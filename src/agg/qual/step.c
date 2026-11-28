@@ -276,7 +276,11 @@ call_unit(const Node *n)
 	{
 		case F_DATE_TIMESTAMP:
 		case F_DATE_TIMESTAMPTZ:
-			return &date_cast_unit;
+			{
+				const StepUnit *inner = call_unit(linitial(f->args));
+
+				return inner != NULL && inner->len > date_cast_unit.len ? inner : &date_cast_unit;
+			}
 		case F_DATE_TRUNC_TEXT_TIMESTAMP:
 		case F_DATE_TRUNC_TEXT_TIMESTAMPTZ:
 		case F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT:

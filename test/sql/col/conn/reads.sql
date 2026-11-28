@@ -10,7 +10,7 @@ SET sift.agg_force = on;
 SET sift.backend_cache_kb = 0;
 SET sift.shared_cache_kb = 0;
 
-CREATE FUNCTION reads(q text, OUT same boolean, OUT scans text, OUT leaf_reads int, OUT heap_fetches int, OUT proofs int)
+CREATE FUNCTION reads(q text, OUT same boolean, OUT scans text, OUT leaf_reads int, OUT heap_fetches int, OUT proofs int, OUT parent_index boolean)
 LANGUAGE plpgsql AS $$
 DECLARE
 	p jsonb;
@@ -28,6 +28,7 @@ BEGIN
 	leaf_reads := coalesce(jsonb_path_query_first(p, '$.**."Parent Leaf Reads"')::text::int, 0);
 	heap_fetches := coalesce(jsonb_path_query_first(p, '$.**."Parent Heap Fetches"')::text::int, 0);
 	proofs := coalesce(jsonb_path_query_first(p, '$.**."Found Proofs"')::text::int, 0);
+	parent_index := jsonb_path_exists(p, '$.** ? (@."Index Name" == "dim_col" && exists(@."Index Cond") && @."Actual Loops" > 0)');
 END $$;
 
 CREATE TABLE dim (id int PRIMARY KEY, region int NOT NULL, label text NOT NULL, opened date NOT NULL, tier numeric(8, 2) NOT NULL) WITH (autovacuum_enabled = false);
@@ -50,12 +51,15 @@ INSERT INTO shapes VALUES
 -- parent to child: the child scanned, the parent's columns as its lookup, the child's columns from its own leaves
 	(5, 'parent to child', 'SELECT d.region, count(f.id), sum(f.v) FROM dim d LEFT JOIN fact f ON f.dim_id = d.id GROUP BY 1 ORDER BY 1'),
 	(6, 'parent to child', 'SELECT d.label, count(f.id) FROM dim d LEFT JOIN fact f ON f.dim_id = d.id AND f.ok GROUP BY 1 ORDER BY 1'),
--- parent to child: the parents that have a child, counted from the child's keys and the flag of the connection
+-- parent to child: scan the parents for the existence of a matching child
 	(7, 'parent to child', 'SELECT count(*) FROM dim d WHERE EXISTS (SELECT 1 FROM fact f WHERE f.dim_id = d.id AND f.v < 3)'),
 	(8, 'parent to child', 'SELECT count(*) FROM dim d WHERE NOT EXISTS (SELECT 1 FROM fact f WHERE f.dim_id = d.id AND f.v < 1)');
 
 SELECT s.n, s.direction, r.same, r.scans, r.leaf_reads > 0 AS parent_leaves, r.heap_fetches AS parent_heap, r.proofs
 	FROM shapes s, LATERAL reads(s.sql) r ORDER BY s.n;
+
+-- the restricted parent lookup executes the qualified index scan
+SELECT parent_index FROM reads((SELECT sql FROM shapes WHERE n = 4));
 
 DROP TABLE fact, dim, shapes CASCADE;
 DROP FUNCTION reads(text);

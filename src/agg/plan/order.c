@@ -232,16 +232,21 @@ wanted_orders(PlannerInfo *root, List *extra)
 }
 
 /* The copies of the path of the groups that leave them in each order wanted the node can give */
-static void
-add_ordered(PlannerInfo *root, RelOptInfo *out, const CustomPath *cp, List *wanted)
+static List *
+order_alternatives(PlannerInfo *root, const CustomPath *cp, List *wanted, List *paths)
 {
 	OrderBuild	b;
 
-	if (cp->path.rows < 2 || !build_begin(&b, &cp->path))
-		return;
+	if (cp->path.rows < 2)
+		return paths;
 	foreach_ptr(List, pathkeys, wanted)
-		if (build_begin(&b, &cp->path) && want_items(&b, wants_of(pathkeys)))
-			add_path(out, &ordered_copy(root, cp, &b, pathkeys)->path);
+	{
+		if (!build_begin(&b, &cp->path))
+			break;
+		if (want_items(&b, wants_of(pathkeys)))
+			paths = lappend(paths, ordered_copy(root, cp, &b, pathkeys));
+	}
+	return paths;
 }
 
 /* The order of the GROUP BY, for a query that reads the groups and sorts them with no LIMIT (that merges the sorted arms of a UNION ALL) */
@@ -255,23 +260,27 @@ merged_order(PlannerInfo *root)
 	return make_pathkeys_for_sortclauses(root, root->processed_groupClause, root->parse->targetList);
 }
 
-/* As a Sort is planned over the cheapest path of the groups only (create_ordered_paths), so is the order of the node */
+/* The paths can estimate different numbers of groups, so compare the cost of each with its order. */
 void
 sift_v6_order_paths(PlannerInfo *root, RelOptInfo *out)
 {
-	Path	   *cheapest = NULL;
+	List	   *wanted = wanted_orders(root, merged_order(root));
+	List	   *paths = NIL;
 
 	foreach_ptr(Path, path, out->pathlist)
-		if (cheapest == NULL || path->total_cost < cheapest->total_cost)
-			cheapest = path;
-	if (cheapest != NULL && IsA(cheapest, CustomPath))
-		add_ordered(root, out, (const CustomPath *) cheapest, wanted_orders(root, merged_order(root)));
+		if (IsA(path, CustomPath))
+			paths = order_alternatives(root, (const CustomPath *) path, wanted, paths);
+	foreach_node(CustomPath, cp, paths)
+		add_path(out, &cp->path);
 }
 
 void
 sift_v6_order_push_paths(PlannerInfo *root, RelOptInfo *out, const CustomPath *cp)
 {
-	add_ordered(root, out, cp, wanted_orders(root, root->group_pathkeys));
+	List	   *paths = order_alternatives(root, cp, wanted_orders(root, root->group_pathkeys), NIL);
+
+	foreach_node(CustomPath, ordered, paths)
+		add_path(out, &ordered->path);
 }
 
 /* A Var of the sub-select rel as the expression of the sub-select that column is; ok false when a Var is of any other rel, or is no plain column of rel */
