@@ -407,7 +407,10 @@ bind_analyzer(List *indexes, bool *contested)
 	return analyzer;
 }
 
-/* The valid, full, single column sift indexes on expr, a column or expression of range table entry relid */
+/*
+ * The valid, full, single column sift indexes on expr, a column or expression of range table entry relid. An index of the list may be gone by the time its lock is
+ * granted: on a hot standby, nothing waits for a reader before the drop of the index a REINDEX CONCURRENTLY replaced is replayed, and it is no index of the key
+ */
 static List *
 keyed_indexes(PlannerInfo *root, Node *expr)
 {
@@ -420,8 +423,10 @@ keyed_indexes(PlannerInfo *root, Node *expr)
 	heap = relation_open(rt_fetch(relid, root->parse->rtable)->relid, AccessShareLock);
 	foreach_oid(indexoid, RelationGetIndexList(heap))
 	{
-		Relation	index = index_open(indexoid, AccessShareLock);
+		Relation	index = try_index_open(indexoid, AccessShareLock);
 
+		if (index == NULL)
+			continue;
 		if (index->rd_rel->relam == sift_catalog()->am && index->rd_index->indisvalid &&
 			heap_attisnull(index->rd_indextuple, Anum_pg_index_indpred, NULL) && index_key_is(index, relid, expr))
 			found = lappend_oid(found, indexoid);
