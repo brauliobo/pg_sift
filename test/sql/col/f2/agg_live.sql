@@ -109,8 +109,10 @@ SELECT same(q) FROM unnest(ARRAY[
 ]) q;
 
 -- 8. Groups beyond the memory of the statement are spilled to files by the hash of their key and merged a partition at a time: low and high cardinality, one key and several, a distinct set, ROLLUP
+-- (the node is forced: the 30,000 groups of id are priced for their spill, and the normal plan runs them in half the time)
 SET work_mem = '64kB';
 SET hash_mem_multiplier = 1;
+SET sift.agg_force = on;
 SELECT same(q) FROM unnest(ARRAY[
 	'SELECT id, count(*), sum(v), min(n), max(f), avg(v) FROM lv GROUP BY id',
 	'SELECT id, count(DISTINCT t), count(*) FROM lv GROUP BY id',
@@ -122,6 +124,7 @@ SELECT same(q) FROM unnest(ARRAY[
 ]) q;
 RESET work_mem;
 RESET hash_mem_multiplier;
+RESET sift.agg_force;
 
 -- 9. A table with an index of each format: the engine of each format plans its own index, and the answers agree whichever the planner keeps
 SET sift.test_create_format1 = on;
