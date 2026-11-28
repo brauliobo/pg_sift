@@ -31,7 +31,8 @@
 	X(COST, "cost", "the normal plan is estimated cheaper than the scan", 0, 1, "None needed, the normal plan is estimated cheaper (compare scan_cost vs normal_cost); run ANALYZE <table> if row estimates are stale.") \
 	X(JOIN, "join", "the statement joins more tables than the scan looks up, or joins them in a way it does not", 0, 0, "Join the fact table to at most 16 small tables, each on equalities of its keys, or aggregate the rest of the join in an outer query.") \
 	X(TWO_ARMS, "two_arms", "the arms of the two level aggregate are not UNION ALL branches of aggregates over one scan, each grouped by a unique row id", 0, 0, "Write the arms as UNION ALL branches of aggregates over one scan, each grouped by a unique row id.") \
-	X(WINDOW_FIRST, "window_first", "the first rows of each group, asked with a window function (rn = 1, rn <= N), are not the one window of a sub-select the scan computes", 0, 0, "Ask the first rows of each group with one window (row_number(), rank() or dense_rank() OVER (PARTITION BY .. ORDER BY ..)) in the sub-select, and compute the others in an outer query.")
+	X(WINDOW_FIRST, "window_first", "the first rows of each group, asked with a window function (rn = 1, rn <= N), are not the one window of a sub-select the scan computes", 0, 0, "Ask the first rows of each group with one window (row_number(), rank() or dense_rank() OVER (PARTITION BY .. ORDER BY ..)) in the sub-select, and compute the others in an outer query.") \
+	X(GROUP_MEMORY, "group_memory", "the groups do not fit the memory of a hash aggregate, and the spill of their partial states makes the scan dearer than the normal plan", 0, 1, "None needed, the normal plan spills for less; raise work_mem or hash_mem_multiplier to hold the groups in memory.")
 
 typedef enum AggRefusal
 {
@@ -60,6 +61,8 @@ extern void sift_agg_refuse(const char *arm, AggRefusal why, const char *detail,
  * or not (cost); an arm that added no path says why (sift_agg_arm_refused, the first reason; _by names what it refused, which is worth making only when sift_agg_arms_noted)
  */
 extern void sift_agg_arm_priced(const char *arm, double scan, double normal);
+/* the same for a path whose cost holds spill for the groups it cannot hold in memory (detail: the bytes of the groups and of the memory): the arm left for that spill is refused for group_memory */
+extern void sift_agg_arm_priced_spill(const char *arm, double scan, double normal, double spill, const char *detail);
 extern void sift_agg_arm_used(const char *arm);
 /* the cheapest path of rel that no arm of the aggregate added, once a LIMIT stops it after k rows (k < 0: all of them); -1: none */
 extern double sift_agg_normal_cost(const RelOptInfo *rel, double k);
