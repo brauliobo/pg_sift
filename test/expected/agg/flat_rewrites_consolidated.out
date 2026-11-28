@@ -467,7 +467,7 @@ SELECT * FROM check_query('comma lateral with a condition the lateral cannot mov
 SELECT * FROM check_query('EXISTS', $q$ SELECT o.id FROM key_sets o WHERE EXISTS (SELECT 1 FROM items i WHERE i.set_id = o.k AND i.amt > 90) $q$);
  label  | in_scan | same | rows 
 --------+---------+------+------
- EXISTS | f       | t    |   41
+ EXISTS | t       | t    |   41
 (1 row)
 
 DROP TABLE key_sets, items;

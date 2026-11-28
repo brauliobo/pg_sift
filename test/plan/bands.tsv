@@ -1104,9 +1104,9 @@ tabletuned	linkjoin_all_parents	scan	0.046	0.18
 tabletuned	linkleft_2000_parents	scan	0.036	0.15
 tabletuned	linkleft_200_parents	scan	0.032	0.13
 tabletuned	linkleft_all_parents	scan	0.034	0.14
-tabletuned	linksemi_2000_parents	scan	0.36	1.5
+tabletuned	linksemi_2000_parents	scan	0.17	0.70
 tabletuned	linksemi_200_parents	scan	0.18	0.71
-tabletuned	linksemi_all_parents	scan	0.37	1.5
+tabletuned	linksemi_all_parents	scan	0.17	0.69
 tabletuned	mean_of_counts	scan	0.036	0.14
 tabletuned	mean_of_means	scan	0.033	0.13
 tabletuned	min_max	scan	0.019	0.077
