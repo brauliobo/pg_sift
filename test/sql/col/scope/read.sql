@@ -52,7 +52,7 @@ FROM (VALUES
 	(1, 3, 'SELECT count(*), sum(v), min(id), max(id) FROM events e WHERE @'),
 	(2, 3, 'SELECT v, count(*) FROM events e WHERE id > 5000 AND @ GROUP BY v ORDER BY v'),
 	(3, 3, 'SELECT count(*), sum(v) FROM events e WHERE @ AND created_at >= timestamptz ''2026-03-01'' AND created_at < timestamptz ''2026-04-01'''),
-	(4, 11, 'SELECT count(*), avg(v) FROM events e WHERE v > 4 AND @'),
+	(4, 11, 'SELECT count(*), avg(v) FROM events e WHERE v > 4 AND id % 198 = 5 AND @'),
 	(5, 99, 'SELECT count(*), sum(v) FROM events e WHERE @'),
 	(6, 5, 'SELECT date_trunc(''month'', created_at) m, count(*) FROM events e WHERE @ GROUP BY 1 ORDER BY 1'),
 	(7, 3, 'SELECT id, created_at FROM events e WHERE @ ORDER BY created_at DESC, id DESC LIMIT 20')) s(n, k, q);

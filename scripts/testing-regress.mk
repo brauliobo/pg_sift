@@ -33,6 +33,7 @@ TESTING_REGRESS += agg/float8_overflow
 TESTING_REGRESS += agg/generic
 TESTING_REGRESS += agg/generic_plan_shapes_f1
 TESTING_REGRESS += agg/gord_group_skip_limit
+TESTING_REGRESS += agg/group/cost_keys_suite
 TESTING_REGRESS += agg/group/cost_keys_suite_f1
 TESTING_REGRESS += agg/group/nospill_run
 TESTING_REGRESS += agg/group/spill_bounds

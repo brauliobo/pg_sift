@@ -43,12 +43,12 @@ BEGIN
 END $$;
 
 -- one number of the EXPLAIN ANALYZE of the pushed plan
-CREATE FUNCTION cs_stat(q text, field text) RETURNS bigint LANGUAGE plpgsql AS $$
+CREATE FUNCTION cs_stat(q text, field jsonpath) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE j jsonb;
 BEGIN
 	PERFORM cs_mode(true);
 	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || q INTO j;
-	RETURN jsonb_path_query_first(j, format('$.**.%I', field)::jsonpath)::bigint;
+	RETURN jsonb_path_query_first(j, field)::bigint;
 END $$;
 
 CREATE TABLE cs_q (tag text PRIMARY KEY, q text NOT NULL);
@@ -92,23 +92,13 @@ SELECT cs_check('SELECT status, count(*) AS n FROM cs WHERE memo @@> $1 GROUP BY
 SELECT cs_check('SELECT status, count(*) AS n FROM cs WHERE memo @@> ($1 || '' wire'') GROUP BY status ORDER BY status', 'cable') AS param_expr;
 SELECT cs_check('SELECT status, count(*) AS n FROM cs WHERE memo @@> $1 GROUP BY status ORDER BY status') AS param_null;
 
--- the scan reads the rows the index matches and no other: the matches, the rows of the units (a rare query reads them by position) and the
--- tuples aggregated, against the rows of the table
-SELECT cs_stat(q, 'Search Matches') = (SELECT count(*) FROM cs WHERE memo @@> 'cable wire') AS matches,
-	   cs_stat(q, 'Rows Scanned') = cs_stat(q, 'Search Matches') AS only_matches,
-	   cs_stat(q, 'Tuples Aggregated') = (SELECT count(*) FROM cs WHERE memo @@> 'cable wire' AND amount > 50) AS aggregated,
-	   cs_stat(q, 'Rows Vetted By Heap') AS vetted
-FROM (SELECT $q$SELECT status, count(*) FROM cs WHERE memo @@> 'cable wire' AND amount > 50 GROUP BY status$q$ AS q) x;
-SELECT cs_stat(q, 'Units') > 1 AS units, cs_stat(q, 'Units Pruned') AS pruned_none
-FROM (SELECT $q$SELECT count(*) FROM cs WHERE memo @@> 'wire'$q$ AS q) x;
-SELECT cs_stat(q, 'Units Pruned') > 0 AS units_without_matches_skipped
-FROM (SELECT $q$SELECT count(*) FROM cs WHERE memo @@> 'zzzzzz'$q$ AS q) x;
--- sift.stats(local => true) counts them as the search selection's, not the zones'
+-- The bridge passes exactly the BM25 matches. The scan has no granule to read when there are no matches.
 SELECT sift.stats_reset();
-SELECT cs_stat($q$SELECT count(*) FROM cs WHERE memo @@> 'zzzzzz'$q$, 'Units Pruned') > 0 AS pruned;
-SELECT (SELECT value FROM sift.stats(local => true) WHERE name = 'units_pruned_search') > 0 AS pruned_by_search,
-       (SELECT value FROM sift.stats(local => true) WHERE name = 'units_pruned_zone') = 0 AS none_by_zone,
-       (SELECT value FROM sift.stats(local => true) WHERE name = 'units_pruned_set') = 0 AS none_by_set;
+SELECT cs_stat(q, '$.**."Bridge TIDs"') = (SELECT count(*) FROM cs WHERE memo @@> 'cable wire') AS matches
+FROM (SELECT $q$SELECT status, count(*) FROM cs WHERE memo @@> 'cable wire' AND amount > 50 GROUP BY status$q$ AS q) x;
+SELECT value AS vetted FROM sift.stats(local => true) WHERE name = 'rows_vetted';
+SELECT cs_stat(q, '$.**."Bridge TIDs"') AS empty_bridge, coalesce(cs_stat(q, '$.**.Granules.Scanned'), 0) AS granules_scanned
+FROM (SELECT $q$SELECT status, count(*) FROM cs WHERE memo @@> 'zzzzzz' GROUP BY status$q$ AS q) x;
 
 BEGIN;
 SELECT cs_mode(true);
@@ -141,8 +131,8 @@ SELECT * FROM cs_stage('rollback');
 VACUUM (FREEZE, DISABLE_PAGE_SKIPPING) cs;
 SELECT * FROM cs_stage('vacuum');
 
--- and after the write buffers become immutable ones
-SELECT sift.col_promote('cs_col');
+-- Format 1 promotes its write buffer. Format 2 already wrote the rows to its own storage.
+SELECT (sift.col_promote('cs_col') > 0) = (SELECT major = 1 FROM sift.index_format('cs_col')) AS promotion_matches_format;
 SELECT * FROM cs_stage('promote');
 
 -- workers: the match set of each is the one of its superblocks
@@ -156,8 +146,10 @@ RESET parallel_setup_cost;
 RESET parallel_tuple_cost;
 RESET min_parallel_table_scan_size;
 
--- a table in column format: the match set is the one of the BM25 index on its virtual TIDs
+-- The V6 table bridge reads the match set of the BM25 index on Format 2 virtual TIDs.
+SET sift.test_create_format1 = off;
 CREATE TABLE cs_t (id serial, store int, status text, amount int, placed date, memo text) USING sift_table;
+RESET sift.test_create_format1;
 INSERT INTO cs_t (store, status, amount, placed, memo) SELECT store, status, amount::int, placed, memo FROM cs ORDER BY id;
 CREATE INDEX cs_t_bm ON cs_t USING sift (memo);
 INSERT INTO cs_t (store, status, amount, placed, memo) SELECT store, status, amount::int, placed, memo FROM cs WHERE id % 5 = 0;
@@ -179,6 +171,6 @@ SELECT cs_check('SELECT store, count(*) AS n FROM cs_l WHERE memo @@> ''fast OR 
 SELECT cs_check('SELECT note, count(*) AS n FROM cs_l WHERE memo @@> ''perfect'' AND note IN (repeat(''a'', 300) || ''0'', repeat(''d'', 300) || ''3'') GROUP BY note ORDER BY note') AS long_in;
 
 DROP TABLE cs_q, cs_l, cs_t, cs;
-DROP FUNCTION cs_words(int), cs_mode(bool), cs_check(text, text), cs_stat(text, text), cs_stage(text);
+DROP FUNCTION cs_words(int), cs_mode(bool), cs_check(text, text), cs_stat(text, jsonpath), cs_stage(text);
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift;
