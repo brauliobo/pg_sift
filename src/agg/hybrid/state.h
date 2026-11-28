@@ -61,6 +61,7 @@ typedef struct HybridState
 	List	   *std_quals;			/* the index quals, over the columns of the store's index */
 	List	   *ext;				/* SiftHybExt of the others */
 	ExprState  *heap_quals;
+	List	   *priced_quals;		/* the heap's forms of the quals the planner's selectivity (est[4]) is of, when a parameter left it a guess: estimated again with its value */
 	List	   *scan_tlist;			/* custom_scan_tlist: the columns of the scan tuple the clauses of the heap's below read */
 	ExprState  *residual_state;		/* SHQ_RESIDUAL clauses, decided on the heap's row (loaded as the scan tuple) */
 	ExprState  *exists_state;		/* SHQ_EXISTS clauses */
