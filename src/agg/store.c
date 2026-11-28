@@ -60,18 +60,16 @@ const SiftCardStatsView *
 sift_v6_rel_card_view(Oid reloid, bool is_table)
 {
 	const SiftStoreOps *ops = sift_store_ops_for_oid(reloid, is_table);
-	SiftStoreStats st;
 
-	return ops != NULL && ops->stats(reloid, is_table, &st) ? st.card_view : NULL;
+	return ops != NULL && ops->card_view != NULL ? ops->card_view(reloid, is_table) : NULL;
 }
 
 int
 sift_v6_rel_card_leaf(Oid indexoid, int col)
 {
 	const SiftStoreOps *ops = sift_store_ops_for_oid(indexoid, false);
-	SiftStoreStats st;
 
-	return ops != NULL && ops->stats(indexoid, false, &st) && st.card_leaf != NULL ? st.card_leaf(indexoid, col) : -1;
+	return ops != NULL && ops->card_leaf != NULL ? ops->card_leaf(indexoid, col) : -1;
 }
 
 double

@@ -489,7 +489,7 @@ fmt_schema(Oid relid, bool is_table, SiftStoreSchema *out)
 static bool
 fmt_stats(Oid relid, bool is_table, SiftStoreStats *out)
 {
-	*out = (SiftStoreStats) {.card_leaf = fmt_card_leaf};
+	*out = (SiftStoreStats) {0};
 	return true;
 }
 
@@ -503,6 +503,7 @@ static const SiftStoreOps test_ops = {
 	.owns_rel = fmt_owns_rel,
 	.schema = fmt_schema,
 	.stats = fmt_stats,
+	.card_leaf = fmt_card_leaf,
 	.open = fmt_open,
 	.leaf_holds = fmt_leaf_holds,
 	.order = &test_order

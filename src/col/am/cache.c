@@ -562,9 +562,7 @@ index_meta_read(Relation index, SiftColLeafMemo *memo)
 		LeafEntry  *e = leaf_cache_entry(index, snap);
 
 		memo->leaves = e->cls[0].st;
-		memo->zones = e->cls[0].zones;
 		memo->scope_leaves = e->cls[1].st;
-		memo->scope_zones = e->cls[1].zones;
 	}
 	pfree(snap);
 	return m;

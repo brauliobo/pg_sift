@@ -85,19 +85,6 @@ typedef struct SiftSrcLayout
 	SiftSrcLeaf *leaf;
 } SiftSrcLayout;
 
-/*
- * The zones of a sample of the source's units, so that the planner tests the constants of a query against the real min and max of each unit
- * instead of assuming how the values spread: lo[leaf] and hi[leaf] are n values each for an integer leaf of rows, NULL for the others. A unit
- * the leaf has no value in has lo > hi. covered: the share of the source's units the sample describes (a write buffer's are not in it).
- */
-typedef struct SiftSrcZones
-{
-	int			n;
-	double		covered;
-	const int64 *lo[SIFT_COLSRC_MAX_LEAVES];
-	const int64 *hi[SIFT_COLSRC_MAX_LEAVES];
-} SiftSrcZones;
-
 /* Planner side: statistics the cost model uses (all estimates, never errors) */
 typedef struct SiftSrcStats
 {
@@ -130,8 +117,6 @@ typedef struct SiftSrcStats
 	uint32		gord_coll[SIFT_COLSRC_MAX_LEAVES];	/* the collation of the text order arrays of a leaf (UINT32_MAX: they differ), 0: the leaf's are not text */
 	bool		gord_bygroup[SIFT_COLSRC_MAX_LEAVES];	/* the leaf, with a value in every row, is the group of the second order of a leaf that holds every row: ORDER BY it reads those orders group after group (gord_open) */
 	int			gord_group[SIFT_COLSRC_MAX_LEAVES];	/* the leaf by which most of the values are also (or only) kept in an order sorted by group (order_array_group): a scan that pins that leaf reads n entries of its group, -1: none */
-	double		zone_span[SIFT_COLSRC_MAX_LEAVES];	/* integer leaves: the mean width of the zone of a unit as a share of the leaf's range (0: the source has no zones to tell) */
-	const SiftSrcZones *zones;	/* the zones of a sample of the units (NULL: the source has none to show, zone_span is the whole of it) */
 	double		elems_per_row[SIFT_COLSRC_MAX_LEAVES];	/* group leaves: average elements per row */
 	double		ovf_units[SIFT_COLSRC_MAX_LEAVES];	/* share of the units flagged with an overflow value of the leaf (at least one unit when ovf: a write buffer may hold one) */
 	double		ovf_frac[SIFT_COLSRC_MAX_LEAVES];	/* of the rows of a unit flagged with an overflow value of the leaf, the share a scan reads again from the heap, from a sample of the flagged units (negative: none could be sampled); of the rows, for an element leaf: its share times the elements of a row */
