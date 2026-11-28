@@ -245,7 +245,7 @@ static SiftColDef
 leaf_def(const SiftSrcLeaf *l)
 {
 	return (SiftColDef) {.id = l->id,.parent = l->parent,.kind = l->kind == SCL_SCALAR ? SIFT_COLK_SCALAR : SIFT_COLK_GROUP,.store = leaf_store(l),
-		.type = OidIsValid(l->typid) ? sift_col_type_of_oid(l->typid) : SIFT_COLT_OTHER,.flags = l->lossy || l->astext ? SIFT_COLD_LOSSY : 0,.attno = l->attno,
+		.type = OidIsValid(l->typid) ? sift_col_type_of_oid(l->typid) : SIFT_COLT_OTHER,.flags = (l->lossy ? SIFT_COLD_LOSSY : 0) | (l->astext ? SIFT_COLD_ASTEXT : 0),.attno = l->attno,
 		.path = l->colpath != NULL ? l->colpath : l->arrhead ? "path" : "",.scale = l->scale};
 }
 
