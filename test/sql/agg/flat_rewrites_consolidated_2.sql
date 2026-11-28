@@ -7,10 +7,8 @@ CREATE EXTENSION pg_sift_helpers;
 CREATE SCHEMA s1;
 GRANT USAGE ON SCHEMA s1 TO PUBLIC;
 SET search_path = s1, public;
-SET sift.test_create_format1 = on;
--- A sum of a numeric column times a value the statement asks once (a sub-select of one row, a parameter) is the sum of the column times that value: the scan computes the sum, the
--- product is made above it. The rows must be those of the scan off, with no worker and with three, for a factor that is NULL, that has more digits than the column, a column with NaN, groups
--- without a value, a HAVING and a filter. An average, a distinct sum, a product of two columns and a factor that changes by row stay as they are.
+-- A bounded numeric product can move above the sum. Compare both plans for typed factors, NULLs, NaN, empty groups, HAVING and FILTER.
+-- Unbounded numerics and floating-point products keep their per-row semantics.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE kinds (id int PRIMARY KEY, w numeric(8,3), n int);
@@ -58,23 +56,42 @@ END $$;
 CREATE FUNCTION factor_rows(q text, scan bool, workers int) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.rows_agg_with_workers_reset(q, scan, workers) $$;
 SELECT n, label, factor_plan(q) AS plan, factor_rows(q, true, 0) = factor_rows(q, false, 0) AS same, factor_rows(q, true, 3) = factor_rows(q, false, 0) AS same_workers FROM factor_q ORDER BY n;
 
--- a parameter is the same for every row of one execution: the generic plan holds the sum
+\pset format unaligned
 SET plan_cache_mode = force_generic_plan;
-PREPARE by_param(numeric) AS SELECT status, sum(value_num * $1) AS s FROM events GROUP BY 1 ORDER BY 1;
-SELECT factor_plan('EXECUTE by_param(2.5)') AS plan;
-CREATE TABLE param_rows AS EXECUTE by_param(2.5);
-CREATE TABLE param_null AS EXECUTE by_param(NULL);
-SET sift.enable_agg = off;
-CREATE TABLE param_rows_off AS EXECUTE by_param(2.5);
-CREATE TABLE param_null_off AS EXECUTE by_param(NULL);
-RESET sift.enable_agg;
-SELECT NOT EXISTS (SELECT * FROM param_rows EXCEPT SELECT * FROM param_rows_off) AND NOT EXISTS (SELECT * FROM param_rows_off EXCEPT SELECT * FROM param_rows) AS same_param,
-       NOT EXISTS (SELECT * FROM param_null EXCEPT SELECT * FROM param_null_off) AND NOT EXISTS (SELECT * FROM param_null_off EXCEPT SELECT * FROM param_null) AS same_null,
-       (SELECT count(*) FROM param_null WHERE s IS NOT NULL) AS not_null_with_null_factor;
-DEALLOCATE by_param;
-RESET plan_cache_mode;
+PREPARE by_int(bigint) AS SELECT status, sum(value_num * $1) AS s FROM events GROUP BY 1;
+SELECT factor_plan('EXECUTE by_int(2)') AS bounded_plan;
+DEALLOCATE by_int;
 
-DROP TABLE param_rows, param_null, param_rows_off, param_null_off;
+-- The finite sum of status 1 is negative, but both signs occur. With an infinite factor the products already sum to NaN.
+UPDATE events SET value_num = -1000 WHERE status = 1 AND id % 2 = 0 AND value_num IS NOT NULL;
+UPDATE events SET loose = CASE WHEN status = 4 THEN 2 WHEN status = 5 THEN NULL WHEN id % 17 <> 0 THEN value_num
+                              WHEN status = 1 AND id % 2 = 0 THEN 'Infinity'::numeric
+                              WHEN status <= 2 THEN '-Infinity'::numeric ELSE 'NaN'::numeric END;
+UPDATE events SET value_num = 'NaN' WHERE status = 3 AND id % 17 = 0;
+VACUUM (FREEZE, ANALYZE) events;
+
+CREATE FUNCTION param_rows(typ text, value_expr text, send text, factor text, scan bool) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE r text;
+BEGIN
+	PERFORM sift_helpers.set_arm(scan);
+	EXECUTE format('PREPARE by_param(%s) AS SELECT status, %s(sum(%s * $1)) FROM events GROUP BY 1', typ, send, value_expr);
+	r := sift_helpers.rows_md5(format('EXECUTE by_param(%L)', factor));
+	DEALLOCATE by_param;
+	RETURN r;
+END $$;
+SELECT f.factor, e.value_expr,
+       param_rows(e.typ, e.value_expr, e.send, f.factor, true) = param_rows(e.typ, e.value_expr, e.send, f.factor, false) AS same_bytes
+FROM (VALUES ('Infinity'), ('-Infinity'), ('NaN'), ('0'), ('-0'), ('2.500'), (NULL)) f(factor)
+CROSS JOIN (VALUES ('numeric', 'value_num', 'numeric_send'), ('numeric', 'loose', 'numeric_send'),
+                   ('real', 'loose::real', 'float4send'), ('double precision', 'loose::float8', 'float8send')) e(typ, value_expr, send)
+ORDER BY e.value_expr, f.factor;
+SELECT param_rows('bigint', 'value_num', 'numeric_send', '0', true) =
+       param_rows('bigint', 'value_num', 'numeric_send', '0', false) AS bounded_zero_same_bytes;
+RESET sift.enable_agg;
+RESET plan_cache_mode;
+\pset format aligned
+
+DROP FUNCTION param_rows(text, text, text, text, bool);
 DROP FUNCTION factor_plan(text);
 DROP FUNCTION factor_rows(text, bool, int);
 DROP TABLE factor_q, events, kinds;

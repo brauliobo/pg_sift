@@ -3,10 +3,14 @@
  */
 #include "postgres.h"
 
+#include <math.h>
+
 #include "catalog/pg_namespace_d.h"
 #include "catalog/pg_aggregate.h"
 #include "catalog/pg_proc.h"
+#include "nodes/nodeFuncs.h"
 #include "nodes/pathnodes.h"
+#include "optimizer/optimizer.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 
@@ -17,6 +21,37 @@
 #include "agg/argext/argext.h"
 #include "agg/argext/sql.h"
 #include "agg/distinct/distinct.h"
+
+static bool
+float_special_factor(Node *n)
+{
+	const Const *c = (const Const *) n;
+	double		x;
+
+	if (!IsA(n, Const))
+		return !contain_var_clause(n);
+	if (c->constisnull)
+		return false;
+	x = c->consttype == FLOAT4OID ? DatumGetFloat4(c->constvalue) : DatumGetFloat8(c->constvalue);
+	return !isfinite(x) || x == 0;
+}
+
+/* The binned sum canonicalizes NaN, and decoding rows in index order cannot preserve PostgreSQL's NaN bits. */
+bool
+sift_v6_float_factor_sum(const Aggref *a)
+{
+	const OpExpr *op;
+	Oid			func;
+
+	if (a->aggfnoid != F_SUM_FLOAT4 && a->aggfnoid != F_SUM_FLOAT8)
+		return false;
+	op = (const OpExpr *) linitial_node(TargetEntry, a->args)->expr;
+	if (!IsA(op, OpExpr))
+		return false;
+	func = get_opcode(op->opno);
+	return (func == F_FLOAT4MUL || func == F_FLOAT8MUL || func == F_FLOAT48MUL || func == F_FLOAT84MUL) &&
+		(float_special_factor(linitial(op->args)) || float_special_factor(lsecond(op->args)));
+}
 
 bool
 sift_v6_agg_kind(const Aggref *a, SiftV6Kind *kind)
@@ -30,7 +65,7 @@ sift_v6_agg_kind(const Aggref *a, SiftV6Kind *kind)
 		*kind = argdir == SIFT_ARG_MAX ? SV6_ARG_MAX : SV6_ARG_MIN;
 		return a->aggfilter == NULL;
 	}
-	if (!catalog || name == NULL || a->aggfilter != NULL || a->aggorder != NIL || a->aggkind != AGGKIND_NORMAL || a->aggvariadic)
+	if (!catalog || name == NULL || a->aggfilter != NULL || a->aggorder != NIL || a->aggkind != AGGKIND_NORMAL || a->aggvariadic || sift_v6_float_factor_sum(a))
 		return false;
 	if (strcmp(name, "count") == 0)
 		*kind = a->aggstar ? SV6_COUNT_STAR : a->aggdistinct != NIL ? SV6_COUNT_DISTINCT : SV6_COUNT;
