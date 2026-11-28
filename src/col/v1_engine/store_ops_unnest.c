@@ -640,6 +640,7 @@ sift_v1_unnest_run(const SiftV6Spec *spec, SiftV6Group *g, Relation heap, Relati
 	UnRun		run;
 
 	sift_v1_unnest_open(&run, spec, g, heap, index, stats, star);
+	run.cube = sift_v1_unnest_count_begin(&run, run.cube);
 	sift_v1_unnest_read(&run, heap, index, keys, nkeys, snap, NULL);
 	sift_v1_unnest_close(&run);
 }

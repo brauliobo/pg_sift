@@ -42,6 +42,11 @@ extern bool sift_col_unit_dead_leaf(const SiftColUnit *unit, int col, uint32 *nd
 
 /* count(*) of a test of a string leaf over the stored segment of the unit, from the row counts of its dictionary, when every unit of the segment is exact (col/v1/scan/unit.c) */
 extern bool sift_col_unit_seg_count(const SiftColUnit *unit, int col, SiftColOp op, const SiftColValue *c, uint64 *rows);
+/*
+ * count(*) of the rows of the stored segment of the unit whose list owns the value of p, an equality on the leaf of the elements of a list, from the point directory of the leaf (which lists a row
+ * once however many of its elements are the value), when every unit of the segment is exact and none holds a list the leaves cannot hold (col/v1/scan/unit.c); false: the segment is read
+ */
+extern bool sift_col_unit_seg_elems(const SiftColUnit *unit, const SiftColPred *p, uint64 *rows);
 /* The key table of leaf col (col/v1/ktab.h) of the stored segment of the unit, every unit of which is exact (col/v1/scan/unit.c); NULL: none */
 extern const SiftCHistDim *sift_col_unit_seg_ktab(const SiftColUnit *unit, int col);
 

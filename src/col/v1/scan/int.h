@@ -477,6 +477,8 @@ extern bool	scan_prune_range_tids(SiftColSource *src, ColCursor *c, int i, int c
 extern bool	scan_prune_set_tids(SiftColSource *src, ColCursor *c, int i, int col, const int64 *set, uint32 nset, uint64 *keep);
 extern bool	scan_prune_places(SiftColSource *src, ColCursor *c, int i, int col, const SiftColPred *p, uint64 *keep);
 extern bool	scan_prune_point(SiftColSource *src, SiftColSegment *seg, ColCursor *c, int i, int col, const SiftCTest *t, uint64 *keep);
+/* The rows of the segment the point directory lists for the one key of the predicate p (an equality); false: it lists none for it (no directory, a key too common to list, a test of several keys) */
+extern bool scan_point_count(SiftColSource *src, SiftColSegment *seg, const SiftColPred *p, uint64 *rows);
 extern bool	scan_keep_cached(SiftColSource *src, const SiftColPred *preds, int npreds, const SiftColPrune *zones);
 extern void	scan_prune_segment(SiftColSource *src, ColCursor *c, const SiftColPred *preds, int npreds, const SiftColPrune *zones, int nzones, uint32 sb_lo, uint32 sb_hi, bool cached);
 extern void	scan_ptid_merge_runs(SiftKey *a, uint32 n);

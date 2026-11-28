@@ -589,6 +589,33 @@ sift_col_unit_seg_count(const SiftColUnit *unit, int col, SiftColOp op, const Si
 	return cu->seg != NULL && !(cu->src->flags & COLO_TABLE) && sift_cseg_dict_counted(cu->seg, col) && seg_exact(cu->src, cu->seg) && sift_cseg_dict_count(cu->seg, col, op, c, rows);
 }
 
+/* some unit of the segment holds a value of leaf col it could not code (an overflow): a row whose list the leaves do not hold, which no directory lists */
+static bool
+seg_overflows(SiftColSegment *seg, int col)
+{
+	SiftCZone	z;
+
+	for (uint32 u = 0; u < seg->nsb; u++)
+	{
+		sift_cseg_zone(seg, col, u, &z);
+		if (z.flags & SIFT_COLZ_OVERFLOW)
+			return true;
+	}
+	return false;
+}
+
+/* the visibility of every unit is asked last: it costs more than the zones and the lookup of the value, which a value the directory does not list stops at */
+bool
+sift_col_unit_seg_elems(const SiftColUnit *unit, const SiftColPred *p, uint64 *rows)
+{
+	ColUnit    *cu = unit->priv;
+	SiftColSegment *seg = cu->seg;
+	const int	group = seg != NULL ? seg->schema->cols[p->col].parent : -1;
+
+	return group >= 0 && !(cu->src->flags & COLO_TABLE) && !seg_overflows(seg, p->col) && !seg_overflows(seg, group) && scan_point_count(cu->src, seg, p, rows) &&
+		seg_exact(cu->src, seg);
+}
+
 /* The key table of leaf col of the stored segment of the unit (col/v1/ktab.h) when every unit of the segment is exact, as for sift_col_unit_seg_count; NULL: the segment is read */
 const SiftCHistDim *
 sift_col_unit_seg_ktab(const SiftColUnit *unit, int col)
