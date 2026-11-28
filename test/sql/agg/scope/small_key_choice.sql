@@ -1,12 +1,11 @@
--- A scope read and the join as written (the first pass of the planner) are priced for the keys the node really has: the entries of the read, over the rows of a key of the average size, are the
--- keys the join is priced for (a price at its knots, linear between them and flat past the last). A key smaller than the average one is a fraction of a key, and the join scans the table whatever
--- the keys, so it costs what it does for one key: the line through the first two knots, taken on below the first, went to 0 where the average key held most of the table and the join took a tenant
--- of three ids of a hundred and twenty for free (it read 60,000 rows where the units read 1,500). The units are read for the small keys, the join for the keys that hold the table, and the rows are the join's.
+-- A statement of the keys of a scope over keys of 3 to 80 ids: the planner prices the scope read (the scan of the facts of the members of the keys) against the plans of the facts with
+-- the pairs as a lookup, the star (a filter of the member column by the pairs the scan tests) and the push (the members as an IN list of the member column), and runs the one priced cheapest.
+-- The members of every key are spread over every granule, so the scope read scans what the star and the push scan and also pays the members of each key: it loses on cost (sift.explain_why
+-- says cost, never a refusal) for one small key as for every key. Every answer is the normal plan's.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET default_statistics_target = 1000;
-SET sift.test_scope_patch = off;
 
 -- 120 ids of 500 events each; the key 23 holds 80 of them, the keys 21 and 22 thirty each, the keys 1 to 20 three each
 CREATE TABLE events (id int PRIMARY KEY, dim_a_id int, created_at date, kind text, amount int) WITH (autovacuum_enabled = false);
@@ -23,14 +22,16 @@ VACUUM (FREEZE, ANALYZE) events, tenant_scope;
 CREATE FUNCTION small_key_sql(keys text) RETURNS text LANGUAGE sql AS
 $$ SELECT 'SELECT kind, sum(amount) AS total, count(*) AS n FROM events e WHERE e.dim_a_id IN (SELECT dim_a_id FROM tenant_scope WHERE tenant_id IN (' || keys || ')) GROUP BY kind' $$;
 
--- the arm the node runs: the scope units, or the join with its reason
+-- the node that answers (a scope read, with the reason of a run that took its join; the push or the star of the facts; the normal plan) and why the scope arm did not, as sift.explain_why says
 CREATE FUNCTION small_key_arm(keys text) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE l text; r text := 'scope units';
+DECLARE l text; p text := ''; why text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || small_key_sql(keys) LOOP
-		IF l ~ 'Scope Fallback' THEN r := trim(regexp_replace(l, 'Scope Fallback: ', 'join, ')); END IF;
+		p := p || l || E'\n';
 	END LOOP;
-	RETURN r;
+	SELECT coalesce(w.slug, 'read') INTO why FROM sift.explain_why(small_key_sql(keys)) w WHERE w.arm = 'scope';
+	RETURN CASE WHEN p ~ 'Scope Fallback' THEN 'scope read, join: ' || substring(p from 'Scope Fallback: ([^\n]*)') WHEN p ~ 'Scope Index' THEN 'scope read'
+				WHEN p ~ 'SiftAggV6Push' THEN 'push' WHEN p ~ 'Star Dimensions' THEN 'star' ELSE 'normal plan' END || ' (scope: ' || coalesce(why, 'not offered') || ')';
 END $$;
 
 CREATE FUNCTION small_key_rows(keys text, enable_agg text) RETURNS text LANGUAGE plpgsql AS $$

@@ -1,12 +1,10 @@
--- A scope read and the join as written are priced for the keys a table of keys gives. The join to a table of keys is a plan that runs whole, whatever the keys: its scan reads every pair
--- of the scope relation (a row each) and hands the pairs of the keys up to the join (a row each, dearer than the lookup of a table), where the keys as constants are a lookup of their own pairs. The
--- price took it for the lookup and under-priced the join of the largest keys by 3 and 4 million instructions: the scope units, cheaper, lost the choice to the join (10 and 30 keys of the 50 that
--- hold most of the table). The units are read where they are cheaper and the join where it is, with the keys from a table as with the keys as constants.
+-- A table of keys (IN (SELECT tenant_id FROM user_keys ..)) is planned as the keys as constants are: the scope read of the members of the keys is priced against the star and the push of
+-- the facts with the pairs as a lookup, and the one priced cheapest runs. The members of the keys are spread over every granule, so the scope read scans what they scan and also pays the
+-- members of each key: it loses on cost (sift.explain_why says cost) for the small keys as for the 30 largest, from a table or as constants. Every answer is the normal plan's.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET default_statistics_target = 1000;
-SET sift.test_scope_patch = off;
 
 -- 5,000 ids of 60 events each in 50 tenants of 8 to 316 ids (the pairs 4,999), user 1 holds the 10 largest, user 2 three small, user 3 one of the middle and user 4 the 30 largest
 CREATE TABLE tenant_scope (dim_a_id int NOT NULL, tenant_id int NOT NULL, PRIMARY KEY (dim_a_id, tenant_id)) WITH (autovacuum_enabled = false);
@@ -25,14 +23,16 @@ VACUUM (FREEZE, ANALYZE) events, tenant_scope, user_keys;
 CREATE FUNCTION key_table_sql(keys text) RETURNS text LANGUAGE sql AS
 $$ SELECT 'SELECT kind, sum(amount) AS total, count(*) AS n FROM events e WHERE e.dim_a_id IN (SELECT dim_a_id FROM tenant_scope WHERE tenant_id IN ' || keys || ') GROUP BY kind' $$;
 
--- the arm the node runs: the scope units, or the join with its reason
+-- the node that answers (a scope read, with the reason of a run that took its join; the push or the star of the facts; the normal plan) and why the scope arm did not, as sift.explain_why says
 CREATE FUNCTION key_table_arm(keys text) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE l text; r text := 'scope units';
+DECLARE l text; p text := ''; why text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || key_table_sql(keys) LOOP
-		IF l ~ 'Scope Fallback' THEN r := trim(regexp_replace(l, 'Scope Fallback: ', 'join, ')); END IF;
+		p := p || l || E'\n';
 	END LOOP;
-	RETURN r;
+	SELECT coalesce(w.slug, 'read') INTO why FROM sift.explain_why(key_table_sql(keys)) w WHERE w.arm = 'scope';
+	RETURN CASE WHEN p ~ 'Scope Fallback' THEN 'scope read, join: ' || substring(p from 'Scope Fallback: ([^\n]*)') WHEN p ~ 'Scope Index' THEN 'scope read'
+				WHEN p ~ 'SiftAggV6Push' THEN 'push' WHEN p ~ 'Star Dimensions' THEN 'star' ELSE 'normal plan' END || ' (scope: ' || coalesce(why, 'not offered') || ')';
 END $$;
 
 CREATE FUNCTION key_table_rows(keys text, enable_agg text) RETURNS text LANGUAGE plpgsql AS $$
