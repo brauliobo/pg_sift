@@ -86,6 +86,12 @@ SELECT pg_xact_status(cur_base_xid::text::xid8) FROM sift._test_log_chan('t_c');
 SELECT cur_flags FROM sift._test_log_chan('t_c', 0);
 VACUUM t;
 SELECT cur_flags FROM sift._test_log_chan('t_c');
+-- ... also by a VACUUM with parallel workers for the indexes: their cleanup runs in the leader under parallel mode, and the re-baseline at the pre-commit of the table
+SELECT cur_flags FROM sift._test_log_chan('t_c', 0);
+SET min_parallel_index_scan_size = 0;
+VACUUM (PARALLEL 2) t;
+RESET min_parallel_index_scan_size;
+SELECT cur_flags FROM sift._test_log_chan('t_c');
 REINDEX INDEX t_c;
 SELECT * FROM report();
 

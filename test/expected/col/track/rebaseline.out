@@ -176,6 +176,22 @@ SELECT cur_flags FROM sift._test_log_chan('t_c');
          3
 (1 row)
 
+-- ... also by a VACUUM with parallel workers for the indexes: their cleanup runs in the leader under parallel mode, and the re-baseline at the pre-commit of the table
+SELECT cur_flags FROM sift._test_log_chan('t_c', 0);
+ cur_flags 
+-----------
+         0
+(1 row)
+
+SET min_parallel_index_scan_size = 0;
+VACUUM (PARALLEL 2) t;
+RESET min_parallel_index_scan_size;
+SELECT cur_flags FROM sift._test_log_chan('t_c');
+ cur_flags 
+-----------
+         3
+(1 row)
+
 REINDEX INDEX t_c;
 SELECT * FROM report();
  heapfree_right | checked_right | flags | heap_free 
