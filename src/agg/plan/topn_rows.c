@@ -133,29 +133,42 @@ rows_sorted(PlannerInfo *root, RelOptInfo *out, Path *path)
 
 /* the rows the node keeps: the best K, and with ties every row of the group of the keys it reads that holds the K-th */
 static double
-rows_kept(const V6Plan *p, uint32 k)
+rows_kept(const V6Plan *p, uint32 k, double offered)
 {
 	List	   *exprs = NIL;
 
 	if (!p->spec.topk_ties)
-		return Min((double) k, p->rel->rows);
+		return Min((double) k, offered);
 	foreach_node(SortGroupClause, sgc, list_copy_head(p->root->parse->sortClause, p->spec.ntopk))
 		exprs = lappend(exprs, get_sortgroupclause_expr(sgc, p->root->parse->targetList));
-	return Min(p->rel->rows, k + p->rel->rows / estimate_num_groups(p->root, exprs, p->rel->rows, NULL, NULL));
+	return Min(offered, k + offered / estimate_num_groups(p->root, exprs, offered, NULL, NULL));
 }
 
-/* the path of the best K rows the scan of cost scan keeps, the heap of the winners priced at the rows that reach it (fed) */
+/* the rows of the OFFSET of the query, when it is a constant */
+static double
+offset_rows(const Query *q)
+{
+	const Const *c = (const Const *) q->limitOffset;
+
+	return c != NULL && IsA(c, Const) && !c->constisnull ? (double) DatumGetInt64(c->constvalue) : 0.0;
+}
+
+/* the path of the best K of the rows offered (those of the relation, or of its join) the scan of cost scan keeps: the heap of the winners priced at the K rows it holds, or at the rows of
+ * the page and what the rows of a deep OFFSET add to the heap when that is more, and the rows that tie the last fetched beside it to be ordered by the keys that follow */
 static Path *
-rows_path(V6Plan *p, uint32 k, Cost scan, double fed, List *dims, Cost dims_startup, Cost dims_total)
+rows_path(V6Plan *p, uint32 k, double offered, Cost scan, double fed, List *dims, Cost dims_startup, Cost dims_total)
 {
 	PlannerInfo *root = p->root;
-	const double kept = rows_kept(p, k);
+	const double kept = rows_kept(p, k, offered),
+				page = Min(Max(k - offset_rows(root->parse), 1.0), offered);
 	List	   *order = p->spec.topk_ties ? make_pathkeys_for_sortclauses(root, list_copy_head(root->parse->sortClause, p->spec.ntopk), root->parse->targetList) : root->sort_pathkeys;
 	Path		price;
 
 	p->spec.topn_desc = sift_v6_topn_desc(root, p->spec.ntopk);
 	p->spec.serial_because = sift_v6_par_rows_serial_why(root, p->rel, dims != NIL);
-	scan += cpu_operator_cost * fed * log2(kept + 1.0) + sort_exprs_cost(root, fed);
+	scan += Max(cpu_operator_cost * fed * log2(Min((double) k, offered) + 1.0),
+				cpu_operator_cost * fed * log2(page + 1.0) + sift_v6_topk_offset_cost(fed, Min((double) k, offered), page)) + sort_exprs_cost(root, fed) +
+		sift_v6_fetch_cost(p->is_table) * (kept - Min((double) k, offered));
 	price = (Path) {.startup_cost = scan + dims_startup,.total_cost = scan + cpu_tuple_cost * kept + dims_total};
 	sift_v6_force_price(&price);
 	return rows_sorted(root, p->out, sift_v6_make_path(p->out, sift_v6_group_path_methods(), price.startup_cost, price.total_cost, kept, order,
@@ -163,9 +176,9 @@ rows_path(V6Plan *p, uint32 k, Cost scan, double fed, List *dims, Cost dims_star
 }
 
 void
-sift_v6_rows_add(V6Plan *p, uint32 k, Cost scan, List *dims, Cost dims_startup, Cost dims_total)
+sift_v6_rows_add(V6Plan *p, uint32 k, double offered, Cost scan, List *dims, Cost dims_startup, Cost dims_total)
 {
-	add_path(p->out, rows_path(p, k, scan, p->rel->rows, dims, dims_startup, dims_total));
+	add_path(p->out, rows_path(p, k, offered, scan, offered, dims, dims_startup, dims_total));
 }
 
 /* the plan of the rows over the sift_table relid and the cost of its scan */
@@ -229,7 +242,7 @@ rows_rel_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, uint32 k, boo
 	{
 		V6Plan		p = {.root = root,.rel = rel,.out = out,.relid = relid,.batch_ok = true,.rows_from_store = from_store};
 
-		return rows_table_scan(&p, relid, k, &scan) ? rows_path(&p, k, scan, rel->rows, NIL, 0, 0) : NULL;
+		return rows_table_scan(&p, relid, k, &scan) ? rows_path(&p, k, rel->rows, scan, rel->rows, NIL, 0, 0) : NULL;
 	}
 	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
 	{
@@ -237,7 +250,7 @@ rows_rel_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, uint32 k, boo
 		double		fed;
 
 		if (rows_index_scan(&p, k, &scan, &fed))
-			return rows_path(&p, k, scan, fed, NIL, 0, 0);
+			return rows_path(&p, k, rel->rows, scan, fed, NIL, 0, 0);
 	}
 	return NULL;
 }

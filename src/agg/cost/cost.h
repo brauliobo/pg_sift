@@ -25,6 +25,9 @@ typedef struct SiftV6CostIn
 } SiftV6CostIn;
 
 extern void sift_v6_scan_cost(const SiftV6CostIn *in, Cost *startup, Cost *total);
+/* What the OFFSET adds to the heap of the best k of n rows that come in no order, over the heap of the page rows it gives: the rows that enter the heap and come out of it in order
+ * (a page is priced by the scan's own terms) */
+extern Cost sift_v6_topk_offset_cost(double n, double k, double page);
 
 /* per row that reaches the aggregates (of the relation, or of its join), what folding it costs beyond the counts and sums of the kernels: the transition function of each generic aggregate,
  * and the distinct values; the same whichever relation the scan reads */

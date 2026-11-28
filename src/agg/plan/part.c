@@ -460,5 +460,5 @@ sift_v6_add_rows_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOp
 	if (!sift_v6_compile_partitions(root, input_rel, output_rel, part_compile, &stmt, &first, &like))
 		return;
 	sift_v6_source_scan_price(root, input_rel, &like, 0, &open, &scan);
-	sift_v6_rows_add(&first, k, scan, NIL, 0, 0);
+	sift_v6_rows_add(&first, k, input_rel->rows, scan, NIL, 0, 0);
 }

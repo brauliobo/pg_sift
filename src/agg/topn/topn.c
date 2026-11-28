@@ -29,6 +29,7 @@
 #include "agg/safety.h"
 #include "agg/source_rel.h"
 #include "agg/cost/card.h"
+#include "agg/cost/cost.h"
 #include "agg/gpu.h"
 #include "agg/explain.h"
 #include "agg/refuse.h"
@@ -370,7 +371,7 @@ index_walk_rows(TopNPlan *p, double k)
 }
 
 static double
-index_total(TopNPlan *p, double k)
+index_total(TopNPlan *p, double k, double page)
 {
 	const double sel = Max(p->rel->rows / Max(p->rel->tuples, 1.0), 1e-9);
 	const bool	ordered = leading_key_ordered(&p->spec);
@@ -387,7 +388,8 @@ index_total(TopNPlan *p, double k)
 		return open + (sift_v6_fetch_cost(false) + cpu_operator_cost) * Min(walked, p->rel->tuples) + cpu_tuple_cost * k;
 	if (!ordered && sift_v6_gpu_topn_forced(&p->spec))
 		return open + cpu_tuple_cost * k;
-	return open + (scan - open) * read / Max(p->rel->tuples, 1.0) + cpu_tuple_cost * k + cpu_operator_cost * read * (p->spec.nkeys + list_length(p->quals));
+	return open + (scan - open) * read / Max(p->rel->tuples, 1.0) + cpu_tuple_cost * k + cpu_operator_cost * read * (p->spec.nkeys + list_length(p->quals)) +
+		sift_v6_topk_offset_cost(ordered ? Min(k, p->rel->rows) : p->rel->rows, k, page);
 }
 
 /* A scan with no tournament (a sift_table, a numeric key): its columns are read whole in vectors, and each row that passes the quals is fetched once into a sort bounded by the limit */
@@ -406,7 +408,7 @@ static void
 topn_add_path(TopNPlan *p)
 {
 	const double k = plan_rows(p->spec.limit, p->spec.offset);
-	const double total = tournament_keys_ok(&p->spec) ? index_total(p, k) : rows_total(p, k);
+	const double total = tournament_keys_ok(&p->spec) ? index_total(p, k, plan_rows(p->spec.limit, NULL)) : rows_total(p, k);
 
 	sift_agg_arm_priced("topn", total, sift_agg_normal_cost(p->out, k));
 	sift_agg_arm_refused_by("topn", AGG_REFUSE_COST, "the normal plan with the LIMIT reads fewer rows");

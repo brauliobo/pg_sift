@@ -58,6 +58,20 @@ sift_v6_quals_sel(PlannerInfo *root, List *quals, int var_relid)
 	return clauselist_selectivity(root, quals, var_relid, JOIN_INNER, NULL);
 }
 
+static Cost
+topk_heap_cost(double n, double k)
+{
+	const double entered = n > k ? k * (1.0 + log(n / k)) : n;
+
+	return cpu_operator_cost * (entered + Min(n, k)) * log2(Max(k, 2.0));
+}
+
+Cost
+sift_v6_topk_offset_cost(double n, double k, double page)
+{
+	return Max(topk_heap_cost(n, k) - topk_heap_cost(n, page), 0.0);
+}
+
 Cost
 sift_v6_aggs_row_cost(PlannerInfo *root, const SiftV6Spec *spec)
 {
