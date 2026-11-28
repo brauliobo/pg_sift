@@ -8,6 +8,7 @@
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
+#include "optimizer/paths.h"
 
 #include "agg/cost/card.h"
 #include "agg/dim_keys.h"
@@ -139,18 +140,6 @@ dim_filter(PlannerInfo *root, const SpecialJoinInfo *sj, Relids rest)
 		lateral_within(root, sj->min_righthand, bms_union(sj->min_lefthand, sj->min_righthand));
 }
 
-/* A single dimension and its lateral function can be built together when PostgreSQL has planned their LEFT JOIN as a relation. */
-static bool
-dim_lateral(PlannerInfo *root, const SpecialJoinInfo *sj, Relids rest)
-{
-	const RelOptInfo *fn;
-
-	if (sj->jointype != JOIN_LEFT || !single_in(sj->min_lefthand, rest) || !single_in(sj->min_righthand, rest))
-		return false;
-	fn = root->simple_rel_array[bms_singleton_member(sj->min_righthand)];
-	return fn != NULL && fn->rtekind == RTE_FUNCTION && bms_equal(fn->lateral_relids, sj->min_lefthand);
-}
-
 /* the relations of the inner dimension of relation r: its own and those joined to it */
 static Relids
 filtered_rels(int r, const List *filters)
@@ -159,11 +148,7 @@ filtered_rels(int r, const List *filters)
 
 	foreach_node(SpecialJoinInfo, sj, filters)
 		if (bms_is_member(r, sj->min_lefthand))
-		{
 			rels = bms_add_members(rels, sj->min_righthand);
-			if (sj->jointype == JOIN_LEFT)
-				rels = bms_add_member(rels, sj->ojrelid);
-		}
 	return rels;
 }
 
@@ -177,10 +162,86 @@ filters_ok(const List *filters, Relids filtering, Relids rest)
 	return bms_is_subset(filtering, rest);
 }
 
+/* a function of the columns of dimension relations only (unnest(d.labels)): the plan of their dimension joins it to them, as the statement does */
+static bool
+dim_function(PlannerInfo *root, Relids rest, int r)
+{
+	const RelOptInfo *rel = root->simple_rel_array[r];
+
+	return rel != NULL && rel->rtekind == RTE_FUNCTION && !bms_is_empty(rel->lateral_relids) && bms_is_subset(rel->lateral_relids, rest);
+}
+
+/* the LEFT JOIN LATERAL of a function of dimension relations; its ON clause is checked where the shape places it (a condition of a relation outside the dimension has no place) */
+static bool
+dim_function_left_join(PlannerInfo *root, const SpecialJoinInfo *sj, Relids rest)
+{
+	return sj->jointype == JOIN_LEFT && single_in(sj->min_righthand, rest) && dim_function(root, rest, bms_singleton_member(sj->min_righthand));
+}
+
+/*
+ * the join of the relations dim of an inner dimension and the function a LEFT JOIN LATERAL adds to them. Joined to the fact table, it is the statement's join: an inner join then a left join of
+ * relations of its one side is that side's left join, inner joined. PostgreSQL makes no such join when the ON clause names no relation (its min_lefthand is then the whole left side): it is made
+ * here, as make_join_rel would with that side's relations as min_lefthand
+ */
+static bool
+left_function_rel(PlannerInfo *root, Relids dim, SpecialJoinInfo *sj)
+{
+	RelOptInfo *outer = bms_membership(dim) == BMS_SINGLETON ? root->simple_rel_array[bms_singleton_member(dim)] : find_join_rel(root, dim);
+	RelOptInfo *inner = root->simple_rel_array[bms_singleton_member(sj->min_righthand)];
+	const Relids joinrelids = bms_add_member(bms_union(dim, inner->relids), sj->ojrelid);
+	SpecialJoinInfo *own;
+	RelOptInfo *rel;
+	List	   *restrictlist;
+
+	if (outer == NULL || find_join_rel(root, joinrelids) != NULL)
+		return outer != NULL;
+	own = copyObject(sj);
+	own->min_lefthand = bms_copy(outer->relids);
+	own->syn_lefthand = bms_copy(outer->relids);
+	rel = build_join_rel(root, joinrelids, outer, inner, own, NIL, &restrictlist);
+	add_paths_to_joinrel(root, rel, outer, inner, JOIN_LEFT, own, restrictlist);
+	set_cheapest(rel);
+	return true;
+}
+
+/* the special join that adds relation r: a LEFT JOIN of a function of dimension relations, or NULL for an inner one */
+static SpecialJoinInfo *
+function_join(PlannerInfo *root, Relids ojs, int r)
+{
+	foreach_node(SpecialJoinInfo, sj, root->join_info_list)
+		if (bms_is_member(foreach_current_index(sj), ojs) && bms_is_member(r, sj->min_righthand))
+			return sj;
+	return NULL;
+}
+
+/* each function of dimension relations joins the inner dimension of the relations it reads, in the join of the two PostgreSQL planned or left_function_rel makes */
+static bool
+fold_dim_functions(PlannerInfo *root, SiftV6JoinShape *sh, Relids funcs, Relids ojs)
+{
+	int			r = -1;
+
+	while ((r = bms_next_member(funcs, r)) >= 0)
+	{
+		SpecialJoinInfo *sj = function_join(root, ojs, r);
+		SiftV6JoinDim *d = sh->dim;
+
+		while (d < sh->dim + sh->nd && !bms_is_subset(root->simple_rel_array[r]->lateral_relids, d->rels))
+			d++;
+		if (d == sh->dim + sh->nd || d->mode != SV6J_INNER_EQUI || (sj != NULL && !left_function_rel(root, d->rels, sj)))
+			return false;
+		d->rels = bms_add_member(bms_copy(d->rels), r);
+		if (sj != NULL)
+			d->rels = bms_add_member(d->rels, sj->ojrelid);
+	}
+	return true;
+}
+
 bool
 sift_v6_join_make_dims(PlannerInfo *root, Relids base, SiftV6JoinShape *sh)
 {
 	Relids		rest = bms_del_member(bms_copy(base), sh->fact->relid);
+	Relids		funcs = NULL,
+				ojs = NULL;
 	SiftV6JoinDim		inner[SIFT_STAR_MAX_DIMS];
 	List	   *filters = NIL;
 	Relids		filtering = NULL;
@@ -193,7 +254,9 @@ sift_v6_join_make_dims(PlannerInfo *root, Relids base, SiftV6JoinShape *sh)
 	{
 		if (!bms_is_empty(sj->commute_above_r) || !bms_is_empty(sj->commute_below_r))
 			return false;
-		if (elem_left_join(root, sh, sj))
+		if (dim_function_left_join(root, sj, rest))
+			ojs = bms_add_member(ojs, foreach_current_index(sj));
+		else if (elem_left_join(root, sh, sj))
 		{
 			if (sh->elem_left)
 				return false;
@@ -201,7 +264,7 @@ sift_v6_join_make_dims(PlannerInfo *root, Relids base, SiftV6JoinShape *sh)
 		}
 		else if (under_semi(sj, root->join_info_list))
 			continue;
-		else if (dim_filter(root, sj, rest) || dim_lateral(root, sj, rest))
+		else if (dim_filter(root, sj, rest))
 		{
 			filters = lappend(filters, sj);
 			filtering = bms_add_members(filtering, sj->min_righthand);
@@ -215,6 +278,11 @@ sift_v6_join_make_dims(PlannerInfo *root, Relids base, SiftV6JoinShape *sh)
 		return false;
 	rest = bms_del_members(rest, filtering);
 	while ((r = bms_next_member(rest, r)) >= 0)
+		if (dim_function(root, rest, r))
+			funcs = bms_add_member(funcs, r);
+	rest = bms_del_members(rest, funcs);
+	r = -1;
+	while ((r = bms_next_member(rest, r)) >= 0)
 	{
 		if (sh->nd + ni >= SIFT_STAR_MAX_DIMS)
 			return false;
@@ -223,7 +291,7 @@ sift_v6_join_make_dims(PlannerInfo *root, Relids base, SiftV6JoinShape *sh)
 	memmove(&sh->dim[ni], &sh->dim[0], sh->nd * sizeof(SiftV6JoinDim));
 	memcpy(&sh->dim[0], inner, ni * sizeof(SiftV6JoinDim));
 	sh->nd += ni;
-	return sh->nd > 0 || sh->elem != NULL;
+	return (sh->nd > 0 || sh->elem != NULL) && fold_dim_functions(root, sh, funcs, ojs);
 }
 
 bool
