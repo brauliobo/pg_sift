@@ -738,7 +738,7 @@ sift_v6_star_open(SiftV6StarRun *r, uint32 pass, uint32 scans)
 	for (int d = 0; d < r->x->ndims; d++)
 		preserves |= sift_star_preserves_dim(r->x->dim[d].mode);
 	for (int d = 0; d < r->x->ndims; d++)
-		if (r->found[d] == NULL && r->dim[d].nrows == 0 && ((r->x->dim[d].mode == SV6J_RIGHT_EQUI && !streams_nulls(r, d)) || r->x->dim[d].mode == SV6J_RANGE_RIGHT))
+		if (r->found[d] == NULL && r->dim[d].nrows == 0 && (((r->x->dim[d].mode == SV6J_RIGHT_EQUI || r->x->dim[d].mode == SV6J_RIGHT_ANTI) && !streams_nulls(r, d)) || r->x->dim[d].mode == SV6J_RANGE_RIGHT))
 			return SSO_EMPTY;
 	return !preserves && sift_v6_star_joins_none(r) ? SSO_EMPTY : SSO_SCAN;
 }
