@@ -60,16 +60,16 @@ SELECT n, plan_of(q) AS plan, reread(q) AS reread, outcome(q) FROM f_q ORDER BY 
        n       |  plan  | reread |                             outcome                              
 ---------------+--------+--------+------------------------------------------------------------------
  a clean leaf  | scan   |      0 | same rows
- and a key     | scan   |      0 | same rows
+ and a key     | scan   |    104 | same rows
  another read  | scan   |     91 | same rows
  cast of jsonb | normal |     -1 | same ERR 22023 cannot cast jsonb string to type double precision
- eq            | scan   |      0 | same rows
- gt, sum       | normal |      0 | same rows
- in list       | scan   |      0 | same rows
+ eq            | scan   |    104 | same rows
+ gt, sum       | scan   |     91 | same rows
+ in list       | scan   |    104 | same rows
  is not null   | scan   |     91 | same rows
  no groups     | scan   |     91 | same rows
  two filters   | scan   |     91 | same rows
- with a where  | scan   |      0 | same rows
+ with a where  | scan   |     83 | same rows
 (11 rows)
 
 -- a value SQL cannot convert: the row raises where it reaches the aggregate, unless a condition of the WHERE drops it
@@ -129,23 +129,23 @@ INSERT INTO f_q VALUES
 SELECT n, plan_of(q) AS plan, outcome(q) FROM f_q ORDER BY n;
              n              |  plan  |                               outcome                                
 ----------------------------+--------+----------------------------------------------------------------------
- and an unfiltered          | normal | same ERR 22P02 invalid input syntax for type double precision: "abc"
+ and an unfiltered          | scan   | same ERR 22P02 invalid input syntax for type double precision: "abc"
  and in the filter          | normal | same ERR 22P02 invalid input syntax for type double precision: "abc"
- and one that does not read | normal | same rows
- argument and filter        | normal | same ERR 22P02 invalid input syntax for type double precision: "abc"
- argument, dropped          | normal | same rows
- argument, filtered         | normal | same rows
+ and one that does not read | scan   | same rows
+ argument and filter        | scan   | same ERR 22P02 invalid input syntax for type double precision: "abc"
+ argument, dropped          | scan   | same rows
+ argument, filtered         | scan   | same rows
  argument, int4             | scan   | same ERR 22P02 invalid input syntax for type integer: "3.5"
- argument, kept             | normal | same ERR 22P02 invalid input syntax for type double precision: "abc"
- case in the argument       | normal | same rows
+ argument, kept             | scan   | same ERR 22P02 invalid input syntax for type double precision: "abc"
+ case in the argument       | scan   | same rows
  filter may raise           | normal | same ERR 22P02 invalid input syntax for type double precision: "abc"
- filter of a bad leaf       | normal | same ERR 22P02 invalid input syntax for type integer: "3.5"
- filter of a leaf           | normal | same ERR 22P02 invalid input syntax for type double precision: "abc"
- in a where                 | normal | same rows
- no groups                  | normal | same rows
+ filter of a bad leaf       | scan   | same ERR 22P02 invalid input syntax for type integer: "3.5"
+ filter of a leaf           | scan   | same ERR 22P02 invalid input syntax for type double precision: "abc"
+ in a where                 | scan   | same rows
+ no groups                  | scan   | same rows
  or in the filter           | scan   | same ERR 22P02 invalid input syntax for type double precision: "abc"
- two arguments              | normal | same rows
- two, one keeps             | normal | same ERR 22P02 invalid input syntax for type double precision: "abc"
+ two arguments              | scan   | same rows
+ two, one keeps             | scan   | same ERR 22P02 invalid input syntax for type double precision: "abc"
 (17 rows)
 
 SET sift.enable_agg = on;
@@ -200,8 +200,8 @@ SELECT n, workers(q) AS parallel, outcome(q) FROM (VALUES
        n        | parallel |                               outcome                                
 ----------------+----------+----------------------------------------------------------------------
  filter, raises | t        | same ERR 22P02 invalid input syntax for type double precision: "abc"
- gated, dropped | f        | same rows
- gated, raises  | f        | same ERR 22P02 invalid input syntax for type double precision: "abc"
+ gated, dropped | t        | same rows
+ gated, raises  | t        | same ERR 22P02 invalid input syntax for type double precision: "abc"
  where, dropped | t        | same rows
  where, raises  | t        | same ERR 22P02 invalid input syntax for type double precision: "abc"
 (5 rows)

@@ -190,7 +190,11 @@ fill_row(SiftV6DimLeaves *l, uint16 r)
 	ExecClearTuple(s);
 	memset(s->tts_isnull, true, s->tts_tupleDescriptor->natts * sizeof(bool));
 	for (int c = 0; c < l->in.ncols; c++)
+	{
+		if (l->b.raises != NULL && l->b.raises[c] != NULL && ((l->b.raises[c][r >> 6] >> (r & 63)) & 1))
+			l->src->raise(l->src, c, l->b.tag[r]);
 		s->tts_values[l->att[c] - 1] = sift_v6_vec_datum(&l->b.col[c], r, l->in.col[c].typid, l->in.col[c].scale, &s->tts_isnull[l->att[c] - 1]);
+	}
 	ExecStoreVirtualTuple(s);
 	MemoryContextSwitchTo(old);
 }
@@ -211,8 +215,6 @@ sift_v6_dim_leaves_next(SiftV6DimLeaves *l)
 		r = (uint16) l->row++;
 		if (l->b.mask != NULL && !((l->b.mask[r >> 6] >> (r & 63)) & 1))
 			continue;
-		if (l->b.raises != NULL && ((l->b.raises[r >> 6] >> (r & 63)) & 1))
-			l->src->raise(l->src, l->b.tag[r]);
 		CHECK_FOR_INTERRUPTS();
 		MemoryContextReset(l->rowcx);
 		ResetExprContext(l->econtext);

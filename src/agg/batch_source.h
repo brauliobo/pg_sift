@@ -59,7 +59,8 @@ typedef struct SiftV6Batch
 	const SiftVexprMaskIn *masks;
 	const uint64 *mask;			/* the rows taken, NULL: all n */
 	const uint64 *tag;			/* a number per row that names it to fetch (a row id of the source), NULL when the operator reads no other column */
-	const uint64 *raises;		/* the rows taken whose value of a column the cast of the statement raises for, NULL: none; the operator raises them after its own quals (SiftV6Source.raise) */
+	const uint64 *const *raises;	/* of each column, the rows taken whose value the cast of the statement raises for (NULL: none of the column); NULL: no column raises. The operator raises
+									 * one of them (SiftV6Source.raise) for a row PostgreSQL casts the value of */
 } SiftV6Batch;
 
 typedef struct SiftV6Source SiftV6Source;
@@ -89,8 +90,8 @@ struct SiftV6Source
 	/* the columns attnos[0 .. n-1] of the table for the row of the tag, as the Datums of their types */
 	bool		(*fetch) (SiftV6Source *s, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull);
 	void		(*close) (SiftV6Source *s);
-	/* raises the error of the cast of the row of the tag, one of the raises of a batch (NULL: the source gives no raises) */
-	void		(*raise) (SiftV6Source *s, uint64 tag);
+	/* raises the error of the cast of column col at the row of the tag, one of the raises of a batch (NULL: the source gives no raises) */
+	void		(*raise) (SiftV6Source *s, int col, uint64 tag);
 	/* adds the granules the source read so far to out (NULL: the format counts none) */
 	void		(*granules) (SiftV6Source *s, SiftV6GranCounts *out);
 };

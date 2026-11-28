@@ -797,6 +797,7 @@ bind_column(SiftV1Src *s, int i)
 		s->jkind[i] = SIFT_V1_JSON_VALUE;
 		s->jatt[i] = sift_v1_att_heap_column(s->lay, l->attno);
 		s->jexc[i] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
+		s->raises[i] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
 	}
 }
 

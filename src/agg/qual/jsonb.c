@@ -507,8 +507,8 @@ int_leaf_fits(const SiftColDef *d, Oid typid)
 
 /*
  * The leaf holds what the column reads: the strings of a text key, the numbers of a float8 key, the booleans of a bool key, the integers of an integer key (the writer keeps a number whose text is
- * no integer, 3.0, aside); the `->>` text of a boolean and the bool and integer casts are read only by a format whose scan reads the other values from the exceptions of their rows (a value of
- * another JSON type is one), as `->>` gives them
+ * no integer, 3.0, aside); the `->>` text of a boolean and the bool cast are read only by a format whose scan reads the other values from the exceptions of their rows (a value of
+ * another JSON type is one), as `->>` gives them, and the integer casts where the plan reads them so (SiftV6Rel.int_casts)
  */
 static bool
 leaf_reads(const SiftV6Rel *rel, int leaf, Oid typid)
@@ -526,7 +526,7 @@ leaf_reads(const SiftV6Rel *rel, int leaf, Oid typid)
 		case INT2OID:
 		case INT4OID:
 		case INT8OID:
-			return exact && int_leaf_fits(d, typid);
+			return rel->int_casts && int_leaf_fits(d, typid);
 		default:
 			return d->store == SIFT_COLS_STR || bool_leaf;
 	}

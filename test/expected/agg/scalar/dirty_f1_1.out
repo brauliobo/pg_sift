@@ -73,8 +73,8 @@ SELECT n, pushed(q) AS pushed, reread(q) AS reread, outcome(q) FROM s_q ORDER BY
  having          | t      |     60 | same rows
  io bool         | t      |      0 | same rows
  io float8       | t      |     60 | same rows
- io int4         | t      |      0 | same rows
- io int8         | t      |      0 | same rows
+ io int4         | t      |     60 | same rows
+ io int8         | t      |     60 | same rows
  key float8      | f      |     -1 | same ERR 22023 cannot cast jsonb null to type double precision
  key io          | t      |     60 | same rows
  no groups       | t      |     60 | same rows
@@ -94,8 +94,8 @@ SELECT n, pushed(q) AS pushed, reread(q) AS reread, outcome(q) FROM s_q WHERE n 
  having          | t      |    148 | same rows
  io bool         | t      |      0 | same rows
  io float8       | t      |    148 | same rows
- io int4         | t      |      0 | same rows
- io int8         | t      |      0 | same rows
+ io int4         | t      |    148 | same rows
+ io int8         | t      |    154 | same rows
  key io          | t      |    148 | same rows
  no groups       | t      |    148 | same rows
  text key beside | t      |    148 | same rows
@@ -151,8 +151,8 @@ INSERT INTO s_q VALUES
 SELECT n, pushed(q) AS pushed, outcome(q) FROM s_q ORDER BY n;
          n         | pushed |                               outcome                                
 -------------------+--------+----------------------------------------------------------------------
- case branch       | f      | same rows
- case branch drops | f      | same rows
+ case branch       | t      | same rows
+ case branch drops | t      | same rows
  sub-select        | t      | same ERR 22P02 invalid input syntax for type double precision: "abc"
  two kinds         | f      | same ERR 22023 cannot cast jsonb string to type double precision
  typeof            | f      | same rows

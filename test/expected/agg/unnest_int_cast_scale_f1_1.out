@@ -58,7 +58,7 @@ SELECT n, left(outcome(sql, true), 60) AS scan, outcome(sql, false) = outcome(sq
  4 | 22P02 invalid input syntax for type integer: "abc"           | t    | t
  5 | [{"sum": 73500}]                                             | t    | t
  6 | [{"max": 30000000000, "sum": 30000012022}]                   | t    | t
- 7 | [{"count": 541}]                                             | t    | f
+ 7 | [{"count": 541}]                                             | t    | t
  8 | 22P02 invalid input syntax for type integer: "true"          | t    | t
 (8 rows)
 
