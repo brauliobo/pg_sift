@@ -3,6 +3,10 @@
 -- fetch did not follow the b-tree's (agg_cost_losers). The aggregates of an entity and of an array of entities keep the scan under both. The rows are those of sift off,
 -- and a cached generic plan is made again when the index it was made for goes and when it comes back.
 CREATE EXTENSION pg_sift;
+-- Format 2 (with the test library the index is Format 2 on every run); agg/generic_plan_shapes_f1 runs the same statements on Format 1.
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+\ir test/common/sql/agg/generic_plan_shapes.sql
+-- Shared by agg/generic_plan_shapes (Format 2) and agg/generic_plan_shapes_f1 (Format 1): the statements and the plans they take, generic and custom.
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 SET sift.async_maintenance = off;
@@ -11,7 +15,10 @@ INSERT INTO events SELECT g, 1 + (500 * power((hashint4(g) & 2147483647) / 21474
 FROM generate_series(1, 200000) g;
 CREATE INDEX events_entity_d ON events (entity, d);
 CREATE INDEX events_col ON events USING sift_col (id, entity, d, kind, amount) WITH (key_columns = 'entity', key_order = 'entity, d');
+-- a sample of every row (300 * 1000 > 200,000), so that the plans do not follow which rows ANALYZE drew
+SET default_statistics_target = 1000;
 VACUUM (FREEZE, ANALYZE) events;
+RESET default_statistics_target;
 PREPARE list200(int) AS SELECT id, d, amount FROM events WHERE entity = $1 ORDER BY d DESC, id LIMIT 200;
 PREPARE by_kind(int) AS SELECT kind, count(*), sum(amount) FROM events WHERE entity = $1 GROUP BY kind;
 PREPARE since(int) AS SELECT kind, count(*), sum(amount) FROM events WHERE entity = $1 AND d >= date '2024-01-01' GROUP BY kind;
