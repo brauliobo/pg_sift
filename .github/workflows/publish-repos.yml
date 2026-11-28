@@ -1,12 +1,16 @@
 name: publish-repos
+run-name: publish-repos ${{ inputs.tag || github.event.workflow_run.display_title || github.ref_name }}
 
-# The signed APT and DNF repositories of pg_sift on GitHub Pages (docs/INSTALL-REPOS.md). When the `release` workflow of a v* tag succeeds, the .deb and .rpm assets of that
-# release and of the KEEP_RELEASES - 1 releases before it are downloaded, packaging/repo/build-apt-dnf-repo.sh builds and verifies the tree (PostgreSQL 17, 18 and 19 for
-# amd64/arm64 and x86_64/aarch64, the Amazon Linux 2023 rpm for AMZN_PGS) and the Pages site is replaced with it. A dispatch republishes the repositories of an existing tag.
-# A pull request or a push that touches the recipe only runs the self-test. Nothing is published unsigned: without the secret REPO_GPG_PRIVATE_KEY the build job fails.
+# The signed APT and DNF repositories of pg_sift on GitHub Pages (docs/INSTALL-REPOS.md). When the `release` workflow of a tag succeeds (a v* tag push, or a dispatch
+# that republishes an existing tag: its run name `release <tag>` names the tag), the .deb and .rpm assets of that release and of the KEEP_RELEASES - 1 releases
+# before it are downloaded oldest first (a newer file of the same name wins; an older release without packages is left out with a warning, the tag itself must
+# have them), packaging/repo/build-apt-dnf-repo.sh builds the tree with its landing page and verifies it (every package of the tag: PostgreSQL 17, 18 and 19 for
+# amd64/arm64 and x86_64/aarch64, the Amazon Linux 2023 rpm for AMZN_PGS), and the Pages site is replaced with it. A dispatch of this workflow republishes the
+# repositories of an existing tag. A pull request or a push to main or 6.0 that touches the recipe only runs the self-test. workflow_run fires only from the
+# copy of this file on the default branch. Nothing is published unsigned: without the secret REPO_GPG_PRIVATE_KEY the build job fails.
 #
 # One-time setup: Settings > Pages > Source "GitHub Actions"; the secret REPO_GPG_PRIVATE_KEY (ASCII-armored private key, no expiry) and, when the key has one,
-# REPO_GPG_PASSPHRASE. The public key is published as pg_sift.asc and apt/pg_sift.gpg.
+# REPO_GPG_PASSPHRASE. The public key is published as pg_sift.asc and apt/pg_sift.gpg; the job summary prints its fingerprint (SECURITY.md lists it).
 
 on:
   workflow_run:
@@ -17,7 +21,7 @@ on:
       - packaging/repo/**
       - .github/workflows/publish-repos.yml
   push:
-    branches: [main]
+    branches: [main, '6.0']
     paths:
       - packaging/repo/**
       - .github/workflows/publish-repos.yml
@@ -54,7 +58,7 @@ jobs:
       - name: Build and verify a repository of empty packages with a throwaway key
         run: packaging/repo/build-apt-dnf-repo.sh --selftest
 
-  # the tag to publish: the one a successful release workflow built, the one of a dispatch, none for a pull request or a push
+  # the tag to publish: the one a successful release workflow published (its run name), the one of a dispatch, none for a pull request or a push
   tag:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -64,13 +68,13 @@ jobs:
       - id: which
         env:
           EVENT: ${{ github.event_name }}
-          RUN_OK: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' }}
-          RUN_REF: ${{ github.event.workflow_run.head_branch }}
+          RUN_OK: ${{ github.event.workflow_run.conclusion == 'success' && contains(fromJSON('["push","workflow_dispatch"]'), github.event.workflow_run.event) }}
+          RUN_TITLE: ${{ github.event.workflow_run.display_title }}
           INPUT: ${{ inputs.tag }}
         run: |
           tag=
           if [ "$EVENT" = workflow_dispatch ]; then tag=$INPUT
-          elif [ "$EVENT" = workflow_run ] && [ "$RUN_OK" = true ] && [[ $RUN_REF == v* ]]; then tag=$RUN_REF; fi
+          elif [ "$EVENT" = workflow_run ] && [ "$RUN_OK" = true ] && [[ $RUN_TITLE =~ ^release\ (v[0-9][^[:space:]]*)$ ]]; then tag=${BASH_REMATCH[1]}; fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "publishing: ${tag:-nothing}"
 
@@ -92,11 +96,16 @@ jobs:
       - name: Install the repository tools
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends createrepo-c rpm dpkg-dev gnupg gpgv
 
-      - name: Download the packages of the release and of the ones before it
+      - name: Download the packages of the release and of the ones before it, oldest first
         run: |
           mkdir pkgs
-          tags=$({ echo "$TAG"; gh release list --exclude-drafts --exclude-pre-releases --limit 20 --json tagName --jq '.[].tagName'; } | awk '!seen[$0]++' | head -n "$KEEP_RELEASES")
-          for t in $tags; do gh release download "$t" --dir pkgs --pattern '*.deb' --pattern '*.rpm' --clobber; done
+          mapfile -t tags < <({ echo "$TAG"; gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName'; } |
+            sort -Vu | sed "/^${TAG//./\\.}\$/q" | tail -n "$KEEP_RELEASES")
+          echo "releases, oldest first: ${tags[*]}"
+          for t in "${tags[@]}"; do
+            if [ "$t" = "$TAG" ]; then gh release download "$t" --dir pkgs --pattern '*.deb' --pattern '*.rpm' --clobber
+            else gh release download "$t" --dir pkgs --pattern '*.deb' --pattern '*.rpm' --clobber || echo "::warning::$t has no .deb or .rpm assets: left out"; fi
+          done
           find pkgs -type f | wc -l
 
       - name: Build and verify the repositories
@@ -111,8 +120,9 @@ jobs:
           GPG_KEY_ID=$(gpg --batch --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')
           SOURCE_DATE_EPOCH=$(date -d "$(gh release view "$TAG" --json publishedAt --jq .publishedAt)" +%s)
           packaging/repo/build-apt-dnf-repo.sh build pkgs site
-          packaging/repo/build-apt-dnf-repo.sh verify site
+          VERSION=${TAG#v} packaging/repo/build-apt-dnf-repo.sh verify site
           echo "key $GPG_KEY_ID, $(du -sh site | cut -f1) in $(find site -type f | wc -l) files"
+          printf '### %s\n\nSigning key fingerprint: <code>%s</code>\n\n%s\n' "$TAG" "$GPG_KEY_ID" "$BASE_URL/" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-pages-artifact@v5
         with:
