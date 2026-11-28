@@ -1,6 +1,6 @@
 \set ECHO none
--- Shared by the agg_preagg* tests that read the plain counters (\ir test/common/sql/agg/preagg_units.sql): pa_units(q) is the granules of the SiftAggV6 node (scanned,
--- pruned or answered), those it answered from the pre-aggregates and the workers planned (NULL: the plan has no SiftAggV6, or the query fails).
+-- Shared by the agg_preagg* tests that read the plain counters (\ir test/common/sql/agg/preagg_units.sql): pa_units(q) is the granules of the SiftAggV6 node that it
+-- scanned or answered (a granule a zone or set summary prunes is neither: it reads no row), those it answered from the pre-aggregates and the workers planned (NULL: the plan has no SiftAggV6, or the query fails).
 CREATE FUNCTION pa_units(q text, OUT units int, OUT pre int, OUT workers int) LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
@@ -10,7 +10,7 @@ BEGIN
 			units := 0;
 			pre := 0;
 		ELSIF l ~ '^\s*Granules: ' THEN
-			units := units + (SELECT sum(m[1]::int) FROM regexp_matches(l, '(?:scanned|pruned_\w+|preagg)=(\d+)', 'g') m);
+			units := units + (SELECT sum(m[1]::int) FROM regexp_matches(l, '(?:scanned|preagg)=(\d+)', 'g') m);
 			pre := pre + coalesce(substring(l from ' preagg=(\d+)')::int, 0);
 		END IF;
 		workers := coalesce(substring(l from 'Workers Planned: (\d+)')::int, workers);
