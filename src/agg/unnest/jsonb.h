@@ -89,18 +89,13 @@ extern bool sift_v6_members_column(V6Plan *p, const Expr *e, SiftV6Col *out);
 /* The type of the values a leaf holds, among those an element column has (InvalidOid: none) */
 extern Oid	sift_v6_leaf_oid(const SiftColDef *d);
 extern bool sift_v6_elem_late(const SiftV6XElem *e, int slot);
-/* The type the scan reads element column c of e as from its leaf: its own, or the type of the leaf it is read from (SiftV6XElem.col_valid_type) */
+/* The bits of the integer type of element column c of e, which the store reads as the cast of its float8 leaf gives it (sift_unnest_int_cells); 0: none */
+extern int	sift_v6_elem_int_bits(const SiftV6XElem *e, int c);
+/* The type the scan reads element column c of e as from its leaf: its own, the float8 of an integer cast, or the type of the leaf of a column read for its NULLs only (SiftV6XElem.col_valid_type) */
+extern bool sift_v6_elem_null_cast_raises(const SiftV6XElem *e, int c);
 extern Oid	sift_v6_elem_read_type(const SiftV6XElem *e, int c);
 /* Element column c of n elements as the statement reads it (type): the values decoded, or, for a column read for its NULLs only, empty texts (in cx) with the validity of its leaf */
 extern SiftVec sift_v6_elem_col_vec(const SiftV6XElem *e, int c, SiftVecType type, const void *data, const uint64 *valid, uint32 n, MemoryContext cx);
-/* Element column c of e is the integer cast of the jsonb of a member a float8 leaf holds (value::int4 of jsonb_each), whose integers sift_v6_elem_cast_values makes */
-extern bool sift_v6_elem_int_cast(const SiftV6XElem *e, int c);
-extern bool sift_v6_elem_null_cast_raises(const SiftV6XElem *e);
-/*
- * Convert the float8 leaf to integers when ints is set. Mark parents of values that need PostgreSQL's cast: integers the float8 does not tell, and JSON nulls on PostgreSQL 17.
- * The layout holds actual map members. A LEFT JOIN supplies its SQL NULLs after the cast.
- */
-extern void sift_v6_elem_cast_values(const SiftV6XElem *e, const SiftArrayLayout *lay, const double *f, const uint64 *valid, int64 *ints, uint64 *poison);
 extern Datum sift_v6_member_text(Datum elem, text *name, bool *isnull);
 /* agg/unnest/table_elems.c: the elements of rte over a column of the sift_table of p that no declared leaves hold, which the scan takes apart from each row; elem_type: a column of them may have the type t */
 extern bool sift_v6_table_elems_seed(const V6Plan *p, SiftV6XElem *e, const SiftV6ElemRte *rte, List **names);

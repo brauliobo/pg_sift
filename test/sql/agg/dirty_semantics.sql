@@ -232,6 +232,32 @@ SELECT same('SELECT t.kind, sum(CAST(r.value AS float8)), count(*) FROM nulls t 
 SELECT same('SELECT t.kind, sum(CAST(r.value AS float8)), count(*) FROM nulls t LEFT JOIN LATERAL jsonb_each(t.doc) r ON r.key = $$m_a$$ WHERE t.id BETWEEN 190 AND 210 GROUP BY 1') AS other_member_string;
 DROP TABLE nulls;
 
+-- the integer cast of a member a float8 leaf holds rounds the decimal of the document: a tie (x.5) and an integer past 2^52 are read from it, and a value out of the range of the type raises only where it is read
+CREATE TABLE rounded (id int PRIMARY KEY, kind text, doc jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO rounded SELECT i, 'cat_' || chr(97 + i % 3), jsonb_build_object('m', (i % 9 - 4) * 0.5, 'n', i % 7) FROM generate_series(1, 2000) i;
+UPDATE rounded SET doc = jsonb_set(doc, '{m}', '2.4999999999999999') WHERE id = 100;
+UPDATE rounded SET doc = jsonb_set(doc, '{m}', '-2.5000000000000001') WHERE id = 101;
+UPDATE rounded SET doc = jsonb_set(doc, '{n}', '9007199254740993') WHERE id = 200;
+UPDATE rounded SET doc = jsonb_set(doc, '{n}', '70000') WHERE id = 300;
+UPDATE rounded SET doc = jsonb_set(doc, '{n}', '3000000000') WHERE id = 400;
+CREATE INDEX rounded_col ON rounded USING sift_col (id, kind, doc) WITH (paths = 'doc.* float8');
+VACUUM ANALYZE rounded;
+CREATE FUNCTION rq(rng text, sel text, key text, grp text DEFAULT 't.kind') RETURNS text LANGUAGE sql AS $f$
+	SELECT 'SELECT ' || grp || ', ' || sel || ' FROM rounded t LEFT JOIN LATERAL jsonb_each(t.doc) r ON r.key = ' || quote_literal(key) || ' WHERE ' || rng || ' GROUP BY ' || grp
+$f$;
+SELECT r.name, same(rq(r.rng, r.sel, r.key)) AS rounded
+FROM (VALUES ('ties', 't.id < 1000', 'sum(CAST(r.value AS integer)), count(*)', 'm'), ('ties as int2', 't.id < 1000', 'sum(CAST(r.value AS smallint))', 'm'),
+             ('below a tie', 't.id BETWEEN 90 AND 110', 'sum(CAST(r.value AS integer))', 'm'), ('past 2^52', 't.id BETWEEN 190 AND 210', 'sum(CAST(r.value AS bigint))', 'n'),
+             ('past 2^52 as int4', 't.id BETWEEN 190 AND 210', 'sum(CAST(r.value AS integer))', 'n'), ('beyond int2', 't.id BETWEEN 290 AND 310', 'sum(CAST(r.value AS smallint))', 'n'),
+             ('beyond int2 dropped', 't.id BETWEEN 290 AND 310 AND t.id <> 300', 'sum(CAST(r.value AS smallint))', 'n'), ('beyond int4', 't.id BETWEEN 390 AND 410', 'sum(CAST(r.value AS integer))', 'n'),
+             ('beyond int4 as int8', 't.id BETWEEN 390 AND 410', 'sum(CAST(r.value AS bigint))', 'n'), ('min and max', 't.id < 2000', 'min(CAST(r.value AS integer)), max(CAST(r.value AS integer))', 'm')) r(name, rng, sel, key)
+ORDER BY r.name;
+SELECT same(rq('t.id < 1000', 'count(*)', 'm', 't.kind, CAST(r.value AS integer)')) AS tie_as_group_key;
+SELECT same(rq('t.id < 1000', 'count(*)', 'm', 't.kind, CAST(r.value AS integer) > 1')) AS tie_in_group_key;
+SELECT same('SELECT t.kind, d.v, sum(CAST(r.value AS integer)) FROM rounded t LEFT JOIN LATERAL jsonb_each(t.doc) r ON r.key = $$m$$ CROSS JOIN (VALUES (1), (2)) d(v) WHERE t.id < 1000 GROUP BY 1, 2') AS ties_beside_dimension;
+DROP FUNCTION rq(text, text, text, text);
+DROP TABLE rounded;
+
 DROP FUNCTION kq(text, text, text, text);
 DROP FUNCTION ex(text);
 DROP FUNCTION iq(text, text, text);

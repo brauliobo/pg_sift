@@ -32,6 +32,7 @@
 #include "col/source_fold.h"
 #include "core/errctx.h"
 #include "core/memtrack.h"
+#include "core/popcount.h"
 #include "nodes/pathnodes.h"
 
 typedef struct FoldCol
@@ -537,7 +538,6 @@ fold_col(const SiftSrcFold *f, int slot)
 	return NULL;
 }
 
-/* the cast of the jsonb of a key is a read of the row, which the text cast of the clauses of the key is not */
 static FoldRaise
 raise_kind(const SiftSrcFold *f, int slot)
 {
@@ -545,7 +545,7 @@ raise_kind(const SiftSrcFold *f, int slot)
 
 	if (c == NULL)
 		return FR_READ;
-	if (f->bq != NULL && !f->in.col[slot].jsonb_cast && reads_vatt((Node *) f->clauses, (void *) &c->vatt))
+	if (f->bq != NULL && (c->jmember > 0 || !f->in.col[slot].jsonb_cast) && reads_vatt((Node *) f->clauses, (void *) &c->vatt))
 		return FR_WHERE;
 	return only_gated(c) ? FR_GATED : FR_READ;
 }
@@ -608,7 +608,7 @@ take_raises(SiftSrcFold *f, const uint64 *const *raises, FoldRaise kind, const u
 			}
 	}
 	for (int w = 0; w < (bs->n_raw + 63) / 64; w++)
-		left += (uint32) pg_popcount64(bs->mask[w] &= ~hit[w]);
+		left += sift_pc64(bs->mask[w] &= ~hit[w]);
 	bs->all_active &= left == bs->n_active;
 	bs->n_active = (uint16) left;
 }

@@ -95,14 +95,18 @@ sift_v6_elem_fn_tests_only(SiftV6ElemFn fn)
 
 /*
  * How the statement reads the value of a member of jsonb_each / jsonb_each_text: through its text, (value #>> '{}')::T or value::T of the text, or as jsonb_each's jsonb cast to T: a string or a
- * boolean raises for the cast and not for the text; or the text of jsonb_each_text as it is, which raises for no value.
+ * boolean raises for the cast and not for the text; or the text of jsonb_each_text as it is, which raises for no value. SV6V_INT*: the jsonb cast to an integer type from the float8 leaf of an index, the type of column 1 then: the store reads the leaf as the
+ * integers the cast gives (sift_unnest_int_cells), and a row with a member the leaf cannot hold, or whose cast only its document decides, from the heap with the cast, whose errors are the statement's.
  */
 typedef enum SiftV6ValueRead
 {
 	SV6V_NONE = 0,
 	SV6V_TEXT,
 	SV6V_RAW,
-	SV6V_CAST
+	SV6V_CAST,
+	SV6V_INT2,
+	SV6V_INT4,
+	SV6V_INT8
 } SiftV6ValueRead;
 
 /*
@@ -125,9 +129,8 @@ typedef struct SiftV6XElem
 	int			col_leaf[SIFT_V6_XELEM_COLS];
 	Oid			col_type[SIFT_V6_XELEM_COLS];
 	bool		col_kind[SIFT_V6_XELEM_COLS];	/* the column is the kind of the value the leaf has in the element (SIFT_ELEM_KIND_*, agg/vec.h), not the value */
-	Oid			col_valid_type[SIFT_V6_XELEM_COLS];	/* the type the leaf of the column is read as when it is not the column's: for the text of a member the statement reads the NULLs of
-													 * only (`e ->> 'k' IS NULL`, count), its typed leaf, whose validity the column has with no text (a row read from the heap has the text);
-													 * FLOAT8OID for the integer cast of jsonb_each's value over a float8 leaf (sift_v6_elem_cast_values); InvalidOid: the leaf has the type */
+	Oid			col_valid_type[SIFT_V6_XELEM_COLS];	/* the text of a member the statement reads the NULLs of only (`e ->> 'k' IS NULL`, count): the type its typed leaf is read as, whose
+													 * validity the column has with no text (a row read from the heap has the text); InvalidOid: a column of values */
 } SiftV6XElem;
 
 /*

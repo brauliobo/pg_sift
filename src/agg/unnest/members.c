@@ -160,49 +160,32 @@ sift_v6_members_column(V6Plan *p, const Expr *e, SiftV6Col *out)
 	return true;
 }
 
+int
+sift_v6_elem_int_bits(const SiftV6XElem *e, int c)
+{
+	if (e->fn != SV6E_EACH || c != 1 || e->vread < SV6V_INT2)
+		return 0;
+	return e->vread == SV6V_INT2 ? 16 : e->vread == SV6V_INT4 ? 32 : 64;
+}
+
 Oid
 sift_v6_elem_read_type(const SiftV6XElem *e, int c)
 {
-	return OidIsValid(e->col_valid_type[c]) ? e->col_valid_type[c] : e->col_type[c];
+	return OidIsValid(e->col_valid_type[c]) ? e->col_valid_type[c] : sift_v6_elem_int_bits(e, c) > 0 ? FLOAT8OID : e->col_type[c];
 }
 
 SiftVec
 sift_v6_elem_col_vec(const SiftV6XElem *e, int c, SiftVecType type, const void *data, const uint64 *valid, uint32 n, MemoryContext cx)
 {
-	if (OidIsValid(e->col_valid_type[c]) && e->col_type[c] == TEXTOID)
+	if (OidIsValid(e->col_valid_type[c]))
 		data = MemoryContextAllocAligned(cx, (Size) Max(n, 1) * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 	return (SiftVec) {.type = type,.data = unconstify(void *, data),.valid = unconstify(uint64 *, valid),.all_valid = false};
 }
 
 bool
-sift_v6_elem_int_cast(const SiftV6XElem *e, int c)
+sift_v6_elem_null_cast_raises(const SiftV6XElem *e, int c)
 {
-	return e->col_valid_type[c] == FLOAT8OID && e->col_type[c] != FLOAT8OID;
-}
-
-bool
-sift_v6_elem_null_cast_raises(const SiftV6XElem *e)
-{
-	return SIFT_JSON_NULL_CAST_RAISES && e->vread == SV6V_CAST;
-}
-
-void
-sift_v6_elem_cast_values(const SiftV6XElem *e, const SiftArrayLayout *lay, const double *f, const uint64 *valid, int64 *ints, uint64 *poison)
-{
-	const bool	null_raises = sift_v6_elem_null_cast_raises(e);
-
-	for (uint32 r = 0; r < lay->n_parents; r++)
-		for (uint32 k = lay->offsets[r]; k < lay->offsets[r + 1]; k++)
-		{
-			const bool	value = (valid[k >> 6] >> (k & 63)) & 1;
-			Datum		d = 0;
-			const bool	recheck = value ? ints != NULL && sift_v6_json_float_int(e->col_type[1], f[k], &d) != SV6JX_VALUE : null_raises;
-
-			if (ints != NULL)
-				ints[k] = value && !recheck ? sift_v6_json_int(e->col_type[1], d) : 0;
-			if (recheck)
-				poison[r >> 6] |= UINT64CONST(1) << (r & 63);
-		}
+	return SIFT_JSON_NULL_CAST_RAISES && e->fn == SV6E_EACH && c == 1 && (e->vread == SV6V_CAST || e->vread >= SV6V_INT2);
 }
 
 bool

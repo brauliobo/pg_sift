@@ -148,11 +148,6 @@ typedef struct UnRun
 	uint32	   *pidx;
 	uint32	   *eidx;
 	MemoryContext bcx;			/* the array of the row being taken apart */
-	MemoryContext cast_cx;		/* the integers of the value of jsonb_each cast from a float8 leaf (sift_v6_elem_int_cast), NULL when the statement reads none */
-	int64	   *cast_ints;
-	uint32		cast_cap;
-	uint64		cast_poison[SIFT_VEC_WORDS + 1];	/* the poison rows of the batch and those whose integer only the heap tells */
-	SiftV1ElemBatch cast_eb;
 } UnRun;
 
 /* the vector of the pipe the flag of test k is: after the derivations */

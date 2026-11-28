@@ -91,10 +91,10 @@ spec_ok(const SiftV6Spec *spec)
 	if (spec->nbins != 0 || spec->nfuncs != 0 || spec->text_queries != NIL || spec->jsonqual != NIL || spec->vqual != NIL || spec->genref != NIL || spec->constant_groups ||
 		spec->lock_k != 0 || spec->rows || spec->affine || spec->naggs < 1 || spec->tid_range || spec->indexqual != NIL)
 		return false;
-	if (x == NULL || !x->unnest || x->ndims != 0 || x->nrcol != 0 || x->ntests != 0 || x->resid != NIL || x->jexpr != NIL || x->elem.left || x->elem.semi || sift_v6_elem_null_cast_raises(&x->elem))
+	if (x == NULL || !x->unnest || x->ndims != 0 || x->nrcol != 0 || x->ntests != 0 || x->resid != NIL || x->jexpr != NIL || x->elem.left || x->elem.semi || sift_v6_elem_null_cast_raises(&x->elem, 1))
 		return false;
 	for (int c = 0; c < x->elem.ncols; c++)
-		if (x->elem.col_kind[c])
+		if (x->elem.col_kind[c] || sift_v6_elem_int_bits(&x->elem, c) > 0)
 			return false;
 	for (int j = 0; j < spec->naggs; j++)
 		if (!agg_ok(&spec->agg[j]))

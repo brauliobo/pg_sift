@@ -171,7 +171,7 @@ SELECT n, pushed(q) AS pushed, outcome(q) FROM (VALUES
  cast float8 deleted | t      | same ERR 22023 cannot cast jsonb string to type double precision
  io float8 deleted   | t      | same rows
  io int4 deleted     | t      | same rows
- only the deleted    | f      | same rows
+ only the deleted    | t      | same rows
 (4 rows)
 
 DROP TABLE s_q;

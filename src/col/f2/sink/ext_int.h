@@ -13,6 +13,7 @@
 #include "col/f2/pull_prune.h"
 #include "col/f2/rowbuf/rowbuf.h"
 #include "col/f2/sink/ext.h"
+#include "agg/unnest/unnest.h"
 #include "core/xid_cache.h"
 
 /* the elements of one array column of the granule being read (a group of the spec) */

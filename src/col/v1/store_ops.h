@@ -126,6 +126,8 @@ typedef struct SiftV1ElemSpec
 	int			child_leaf[SIFT_V1_MAX_ELEM_COLS];
 	SiftVecType child_type[SIFT_V1_MAX_ELEM_COLS];
 	bool		child_kind[SIFT_V1_MAX_ELEM_COLS];	/* the column is the kind of the member (SIFT_ELEM_KIND_VALUE) the leaf holds, not its value: a row that has an element without one cannot tell a missing member from a JSON null */
+	bool		child_null_raises[SIFT_V1_MAX_ELEM_COLS];
+	uint8		child_int_bits[SIFT_V1_MAX_ELEM_COLS];	/* a float8 column read as the integers of this many bits its jsonb cast gives: a row with an element the cast of the leaf cannot give (sift_unnest_float_int) is not held; 0: as it is */
 } SiftV1ElemSpec;
 
 /*

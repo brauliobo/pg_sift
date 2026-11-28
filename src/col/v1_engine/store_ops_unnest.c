@@ -357,43 +357,12 @@ emit_elems(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
 			heap_row(u, b, w * 64 + (uint32) __builtin_ctzll(bits));
 }
 
-/* eb with the casts the leaf can answer and the rows that require PostgreSQL's cast marked as poison */
-static const SiftV1ElemBatch *
-cast_elems(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
-{
-	const int	words = (b->n + 63) / 64;
-
-	if (eb == NULL || (u->cast_cx == NULL && !sift_v6_elem_null_cast_raises(&u->x->elem)))
-		return eb;
-	if (u->cast_cx != NULL && (u->cast_ints == NULL || eb->layout.n_elems > u->cast_cap))
-	{
-		MemoryContextReset(u->cast_cx);
-		u->cast_cap = eb->layout.n_elems;
-		u->cast_ints = MemoryContextAllocAligned(u->cast_cx, (Size) u->cast_cap * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
-	}
-	u->cast_eb = *eb;
-	memcpy(u->cast_poison, eb->poison, words * sizeof(uint64));
-	u->cast_poison[words] = 0;
-	sift_v6_elem_cast_values(&u->x->elem, &eb->layout, eb->child_data[1], eb->child_valid[1], u->cast_ints, u->cast_poison);
-	if (u->cast_ints != NULL)
-		u->cast_eb.child_data[1] = u->cast_ints;
-	u->cast_eb.poison = u->cast_poison;
-	return &u->cast_eb;
-}
-
 void
-sift_v1_unnest_batch(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *const *elems)
+sift_v1_unnest_batch(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *const *eb)
 {
-	const SiftV1ElemBatch *streams[SIFT_V6_XSTREAMS];
-	const SiftV1ElemBatch *const *eb = elems != NULL ? streams : NULL;
 	SiftBatchSel *bs = &u->bs;
 	const int	words = (b->n + 63) / 64;
 
-	if (elems != NULL)
-	{
-		memcpy(streams, elems, u->nst * sizeof(*streams));
-		streams[0] = cast_elems(u, b, streams[0]);
-	}
 	u->stats->batches++;
 	if (u->row_slot >= 0)
 		sift_v6_pipe_semi_reset(u->pipe);
@@ -544,6 +513,11 @@ source_input(UnRun *u, Relation heap, Relation index)
 		u->espec[s].objects = el->fn == SV6E_RECORDSET || el->fn == SV6E_PATH;
 		u->espec[s].null_arrays = el->fn == SV6E_UNNEST;
 		u->espec[s].none_is_null = el->fn != SV6E_PATH;
+		for (int c = 0; c < el->ncols; c++)
+		{
+			u->espec[s].child_int_bits[c] = (uint8) sift_v6_elem_int_bits(el, c);
+			u->espec[s].child_null_raises[c] = sift_v6_elem_null_cast_raises(el, c);
+		}
 	}
 }
 
@@ -610,7 +584,6 @@ sift_v1_unnest_open(UnRun *u, const SiftV6Spec *spec, SiftV6Group *g, Relation h
 	u->ntests = u->x->ntests;
 	u->nst = 1 + u->x->nstreams;
 	u->bcx = sift_mem_allocset_create(CurrentMemoryContext, "sift v1 unnest heap rows");
-	u->cast_cx = sift_v6_elem_int_cast(&u->x->elem, 1) ? sift_mem_allocset_create(CurrentMemoryContext, "sift v1 unnest casts") : NULL;
 	u->pidx = palloc(SIFT_VEC_LEN * sizeof(uint32));
 	u->eidx = palloc(SIFT_VEC_LEN * sizeof(uint32));
 	u->month_key = palloc0((1 << MONTH_BITS) * sizeof(int32));

@@ -12,6 +12,7 @@
 /* check-memory: allow-allocs every array here follows the columns of one statement or the rows of one batch, not the rows of the relation */
 #include "postgres.h"
 
+#include "agg/unnest/unnest.h"
 #include "col/arr_img.h"
 #include "col/v1/store_ops.h"
 #include "col/v1/store_src.h"
@@ -183,7 +184,19 @@ row_null(const SiftSrcVec *group, uint32 o)
 	return group->isnull != NULL && group->isnull[o];
 }
 
-/* the row at ordinal o of the unit has its array in the leaves, and none of its elements holds an overflow value of a column read or may be no object */
+/* whether one of the elements [from, to) of a float8 leaf read as an integer has a value whose cast the leaf cannot give */
+static bool
+range_int_inexact(const SiftSrcVec *v, int bits, uint32 from, uint32 to)
+{
+	int64		i;
+
+	for (uint32 e = from; bits > 0 && e < to; e++)
+		if ((v->isnull == NULL || !v->isnull[e]) && !sift_unnest_float_int(bits, ((const double *) v->data)[e], &i))
+			return true;
+	return false;
+}
+
+/* the row at ordinal o of the unit has its array in the leaves, and none of its elements holds an overflow value of a column read, an integer its leaf cannot give or may be no object */
 static bool
 row_held(const SiftV1Elems *e, const SiftSrcVec *group, const SiftSrcVec *const *child, uint32 o)
 {
@@ -192,7 +205,8 @@ row_held(const SiftV1Elems *e, const SiftSrcVec *group, const SiftSrcVec *const 
 	if (group->ovf != NULL && bit_at(group->ovf, o))
 		return false;
 	for (int c = 0; c < e->spec.nchild; c++)
-		if (range_overflows(child[c]->ovf, group->eoff[o], group->eoff[o + 1]) || (e->spec.child_kind[c] && range_has_null(child[c]->isnull, group->eoff[o], group->eoff[o + 1])))
+		if (range_overflows(child[c]->ovf, group->eoff[o], group->eoff[o + 1]) || ((e->spec.child_kind[c] || e->spec.child_null_raises[c]) && range_has_null(child[c]->isnull, group->eoff[o], group->eoff[o + 1])) ||
+			range_int_inexact(child[c], e->spec.child_int_bits[c], group->eoff[o], group->eoff[o + 1]))
 			return false;
 	for (uint32 el = group->eoff[o]; e->spec.objects && el < group->eoff[o + 1]; el++)
 		if (empty_element(e, child, el))
@@ -211,7 +225,10 @@ put_value(const SiftV1Elems *e, int c, const SiftSrcVec *v, uint32 src, void *da
 	switch (e->spec.child_type[c])
 	{
 		case SVEC_F64:
-			((double *) data)[dst] = ((const double *) v->data)[src];
+			if (e->spec.child_int_bits[c] == 0)
+				((double *) data)[dst] = ((const double *) v->data)[src];
+			else
+				(void) sift_unnest_float_int(e->spec.child_int_bits[c], ((const double *) v->data)[src], &((int64 *) data)[dst]);
 			break;
 		case SVEC_STRVIEW:
 			sift_v1_strview(cx, &((SiftStrView *) data)[dst], v->dict, ((const uint32 *) v->data)[src]);
