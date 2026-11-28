@@ -87,7 +87,6 @@ sql	agg/scope/cost.sql	1	predates the budget of test/README.md
 sql	agg/scope/exact_share.sql	2	predates the budget of test/README.md
 sql	agg/scope/key_table_choice.sql	1	predates the budget of test/README.md
 sql	agg/scope/small_key_choice.sql	1	predates the budget of test/README.md
-sql	agg/scope/sublink.sql	1	predates the budget of test/README.md
 sql	agg/search_key_first.sql	1	predates the budget of test/README.md
 sql	agg/semi_lut_kept.sql	1	predates the budget of test/README.md
 sql	agg/serial_because.sql	1	predates the budget of test/README.md
