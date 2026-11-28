@@ -253,7 +253,6 @@ sift_v1_idx_stats(Relation index, SiftSrcStats *st)
 		wjnull[i] = (meta->stats.wbuf_jnull & SIFT_COL_OVF_BIT(i)) != 0;
 	}
 	sift_src_leaf_stats(meta->cols, meta->ncols, memo.leaves, wovf, wjnull, st);
-	st->miss_pending = true;
 }
 
 /*
@@ -277,6 +276,5 @@ sift_v1_idx_scope_stats(Relation index, SiftSrcStats *st)
 	 * that arrive out of time order makes it an estimate, and the read proves each unit); without a time cut a unit may hold any page and answers only from a clean heap */
 	st->exact_frac = sift_scope_time_leaf(meta->cols, meta->ncols) >= 0 || meta->stats.clean_frac >= 1.0 ? meta->stats.clean_frac : 0.0;
 	sift_src_leaf_stats(meta->cols, meta->ncols, memo.scope_leaves, wovf, wjnull, st);
-	st->miss_pending = true;
 	return true;
 }
