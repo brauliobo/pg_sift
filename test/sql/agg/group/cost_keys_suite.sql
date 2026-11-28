@@ -64,11 +64,11 @@ RESET client_min_messages;
 CREATE SCHEMA s2;
 GRANT USAGE ON SCHEMA s2 TO PUBLIC;
 SET search_path = s2, public;
--- Two prices of a grouped scan that were off, each measured against the normal plan on 200,000 rows:
---  - a filter that leaves a handful of rows to a unit (`counter_id = 62` and a month: 1 row in 800): the dictionary of the group key is mapped for those rows
---    only, not for every entry of the unit (a filter that keeps most rows maps them all, agg_key_entries_cost);
---  - a key that is an expression of an integer column with as many values as rows: each row evaluates the expression and looks up an id in a table of 200,000
---    (the credit for the expressions the normal plan prices at one operator assumed a numeric program, and no id was priced for an integer column).
+-- Two prices of a grouped scan, each measured against the normal plan on 200,000 rows:
+--  - a filter that leaves a handful of rows to a unit (`counter_id = 62` and a month: 1 row in 800) of a text key: the normal plan takes 2.0 ms, the scan 8.0 ms
+--    when forced;
+--  - a key that is an expression of an integer column with as many values as rows: the scan groups by the column and computes the expressions once for each group
+--    (92 ms), where the normal plan hashes the four expressions of every row (222 ms).
 SET max_parallel_workers_per_gather = 0;
 
 CREATE FUNCTION pg_temp.u(bigint, int) RETURNS float8 LANGUAGE sql IMMUTABLE AS $$ SELECT (hashint8extended($1, $2::bigint) & 16777215)::float8 / 16777216 $$;
@@ -96,68 +96,9 @@ RESET client_min_messages;
 -- <<< agg_group_key_cost
 
 -- >>> agg_group_key_lookup
-CREATE SCHEMA s3;
-GRANT USAGE ON SCHEMA s3 TO PUBLIC;
-SET search_path = s3, public;
--- A table filtered to a few rows and joined to a grouped sub-select on the key of its groups wants those groups only. The sub-select asks for them: its keys are looked up in
--- the filtered table first (a semi join), where the groups of the whole table cost a scan or a full index pass. The join above stays as written. The plan of the two forms
--- is set by cost; the rows must be the same as with the scan off, for keys that are NULL, that repeat in the filtered table and that have no row in it, with no worker and
--- with three.
-SET client_min_messages = warning;
-SET max_parallel_workers_per_gather = 0;
-CREATE TABLE tenants (id int PRIMARY KEY, name text NOT NULL, set_id int);
-CREATE UNIQUE INDEX tenants_name ON tenants (name);
-INSERT INTO tenants SELECT g, 'tenant_' || lpad(g::text, 5, '0'), CASE WHEN g % 10 = 0 THEN NULL ELSE 1 + g % 5 END FROM generate_series(1, 4000) g;
--- a table whose key repeats: the filtered rows of a key come twice
-CREATE TABLE marks (tenant_id int, label text);
-INSERT INTO marks SELECT 1 + (g * 13) % 4000, CASE WHEN g % 2 = 0 THEN 'even' ELSE 'odd' END FROM generate_series(1, 6000) g;
-CREATE INDEX marks_label ON marks (label);
--- link_id: NULL for a tenth of the rows and 1 to 400 for the rest
-CREATE TABLE events (id int PRIMARY KEY, tenant_id int NOT NULL, category_id int NOT NULL, value_num numeric(10,2), link_id int) WITH (autovacuum_enabled = false);
-INSERT INTO events SELECT g, 1 + (g * 7919) % 4000, 1 + g % 19, CASE WHEN g % 13 = 0 THEN NULL ELSE (g % 500) / 5.0 END, CASE WHEN g % 10 = 0 THEN NULL ELSE 1 + g % 400 END
-       FROM generate_series(1, 60000) g;
--- tenants 3901 to 4000 have no event
-DELETE FROM events WHERE tenant_id > 3900;
-CREATE INDEX events_tenant ON events (tenant_id, category_id);
-CREATE INDEX events_link ON events (link_id);
-SET client_min_messages = warning;
-CREATE INDEX events_col ON events USING sift_col (id, tenant_id, category_id, value_num, link_id) WITH (key_cut = tenant_id);
-RESET client_min_messages;
-VACUUM (FREEZE, ANALYZE) events, tenants, marks;
-
-CREATE TABLE lookup_q (n int, label text, q text);
-INSERT INTO lookup_q VALUES
-	(1, 'one tenant by its name',            'SELECT t.name, a.n FROM (SELECT tenant_id, count(*) AS n FROM events GROUP BY 1) a JOIN tenants t ON t.id = a.tenant_id WHERE t.name = ''tenant_01234'''),
-	(2, 'a tenant without events',           'SELECT t.name, a.n FROM (SELECT tenant_id, count(*) AS n FROM events GROUP BY 1) a JOIN tenants t ON t.id = a.tenant_id WHERE t.name = ''tenant_03950'''),
-	(3, 'a range of names',                  'SELECT t.name, a.n, a.s FROM (SELECT tenant_id, count(*) AS n, sum(value_num) AS s FROM events GROUP BY 1) a JOIN tenants t ON t.id = a.tenant_id WHERE t.name BETWEEN ''tenant_00100'' AND ''tenant_00130'' ORDER BY 1'),
-	(4, 'a fifth of the tenants',            'SELECT t.name, a.n FROM (SELECT tenant_id, count(*) AS n FROM events GROUP BY 1) a JOIN tenants t ON t.id = a.tenant_id WHERE t.set_id = 3 ORDER BY 1'),
-	(5, 'a key that repeats in the table',   'SELECT m.label, a.tenant_id, a.n FROM (SELECT tenant_id, count(*) AS n FROM events GROUP BY 1) a JOIN marks m ON m.tenant_id = a.tenant_id WHERE m.label = ''odd'' AND m.tenant_id < 40 ORDER BY 2, 1'),
-	(6, 'NULL keys, equal groups',           'SELECT t.name, a.n FROM (SELECT link_id, count(*) AS n FROM events GROUP BY 1) a JOIN tenants t ON t.id = a.link_id WHERE t.name < ''tenant_00005'' ORDER BY 1'),
-	(7, 'a key that is an expression',       'SELECT t.name, a.n FROM (SELECT tenant_id + 0 AS k, count(*) AS n FROM events GROUP BY 1) a JOIN tenants t ON t.id = a.k WHERE t.name = ''tenant_02500'''),
-	(8, 'two tables filtered',               'SELECT t.name, a.n, b.s FROM (SELECT tenant_id, count(*) AS n FROM events GROUP BY 1) a JOIN (SELECT tenant_id, sum(value_num) AS s FROM events GROUP BY 1) b ON b.tenant_id = a.tenant_id JOIN tenants t ON t.id = a.tenant_id WHERE t.name = ''tenant_00777'''),
-	(9, 'a having and an order with a limit', 'SELECT t.name, a.n FROM (SELECT tenant_id, count(*) AS n FROM events GROUP BY 1 HAVING count(*) > 10) a JOIN tenants t ON t.id = a.tenant_id WHERE t.set_id = 2 ORDER BY a.n DESC, t.name LIMIT 5'),
-	(10, 'a left join keeps the groups',     'SELECT t.name, a.n FROM tenants t LEFT JOIN (SELECT tenant_id, count(*) AS n FROM events GROUP BY 1) a ON t.id = a.tenant_id WHERE t.name = ''tenant_03950'''),
-	(11, 'the table on the other side',      'SELECT t.name, a.n FROM tenants t JOIN (SELECT tenant_id, count(*) AS n FROM events GROUP BY 1) a ON a.tenant_id = t.id WHERE t.name IN (''tenant_00042'', ''tenant_03999'', ''tenant_00043'')  ORDER BY 1');
--- the plan of each statement: the keys looked up first (the table events is read by its indexes, no scan), the scan (SiftAgg), or the normal plan; the rows of the two equal
-CREATE FUNCTION lookup_plan(q text) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE l text; scans int := 0; probes int := 0;
-BEGIN
-	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		scans := scans + (l LIKE '%Custom Scan (SiftAgg%')::int;
-		probes := probes + (l LIKE '%Index%events_tenant%' AND l LIKE '%Cond%' OR l LIKE '%Index%Scan%events_tenant%')::int;
-	END LOOP;
-	RETURN CASE WHEN scans > 0 THEN 'scan x' || scans WHEN probes > 0 THEN 'index lookups' ELSE 'normal' END;
-END $$;
-CREATE FUNCTION lookup_rows(q text, scan bool, workers int) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.rows_agg_with_workers_reset(q, scan, workers) $$;
-SELECT n, label, lookup_plan(q) AS plan, lookup_rows(q, false, 0) <> '' AS has_rows, lookup_rows(q, true, 0) = lookup_rows(q, false, 0) AS same, lookup_rows(q, true, 3) = lookup_rows(q, false, 0) AS same_workers FROM lookup_q ORDER BY n;
-
-DROP FUNCTION lookup_plan(text);
-DROP FUNCTION lookup_rows(text, bool, int);
-DROP TABLE lookup_q, events, marks, tenants;
-RESET ALL;
-SET client_min_messages = warning;
-DROP SCHEMA s3 CASCADE;
-RESET client_min_messages;
+-- Format 2 (with the test library the index is Format 2 on every run); agg/group/cost_keys_suite_f1 runs the same statements on Format 1, whose index answers a range of names by its own lookups.
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+\ir test/common/sql/agg/group/cost_keys_lookup.sql
 -- <<< agg_group_key_lookup
 
 -- >>> agg_group_key_width
@@ -169,7 +110,9 @@ SET max_parallel_workers_per_gather=0;
 CREATE TABLE events(id int,a int,b int,c int,d int,e int,f int,g int,h int,payload text);
 INSERT INTO events SELECT i,i%3,i%2,i%3,i%2,i%3,i%2,i%3,
  CASE WHEN i%11=0 THEN NULL ELSE i%2 END,repeat('payload',50) FROM generate_series(1,100000)i;
+SET client_min_messages = warning;
 CREATE INDEX events_col ON events USING sift_col(id,a,b,c,d,e,f,g,h);
+RESET client_min_messages;
 VACUUM(FREEZE,ANALYZE)events;
 CREATE FUNCTION check_query(q text)RETURNS TABLE(pushed bool,differences bigint)LANGUAGE plpgsql AS $$
 DECLARE line text;
@@ -208,67 +151,9 @@ RESET client_min_messages;
 -- <<< agg_group_key_width
 
 -- >>> agg_group_leaf_lossy
-CREATE SCHEMA s5;
-GRANT USAGE ON SCHEMA s5 TO PUBLIC;
-SET search_path = s5, public;
--- The group leaf a set-returning function reads (the jsonb array behind jsonb_array_elements, the object behind jsonb_each) is found by its attribute, its path and
--- its kind alone, with none of the tests a scalar leaf gets (not lossy, no '#' in its name): a group leaf is never lossy and has no name, and the virtual leaves
--- (the presence leaf '<col>#present', the members read as expressions) are scalars, which the kind keeps out. This pins it: an index with a lossy scalar leaf (char
--- without a length), the presence leaf and both group kinds gives the rows of the normal plan.
-SET max_parallel_workers_per_gather = 0;
-SET sift.agg_force = on;
-
-CREATE TABLE gl (id int PRIMARY KEY, g int, c bpchar, doc jsonb, m jsonb) WITH (autovacuum_enabled = false);
-INSERT INTO gl SELECT i, i % 7, CASE i % 4 WHEN 0 THEN 'a' WHEN 1 THEN 'a  ' WHEN 2 THEN 'b' ELSE NULL END,
-	CASE WHEN i % 11 = 0 THEN NULL WHEN i % 13 = 0 THEN '{}'
-		 ELSE jsonb_build_object('items', jsonb_build_array(jsonb_build_object('tag', 't' || i % 5, 'n', i % 9), jsonb_build_object('tag', 't' || (i + 1) % 5, 'n', NULL),
-															 jsonb_build_object('n', i % 3))) END,
-	CASE WHEN i % 17 = 0 THEN NULL ELSE jsonb_build_object('x', i % 5 + 0.5, 'y', i % 3 + 0.25) END
-	FROM generate_series(1, 2000) i;
-SET client_min_messages = warning;
-CREATE INDEX gl_col ON gl USING sift_col (id, g, c, doc, m) WITH (paths = 'doc.items[]{tag text, n int4}, m.* float8');
-RESET client_min_messages;
-VACUUM (FREEZE, ANALYZE) gl;
-
-CREATE FUNCTION rows_of(q text, agg bool) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE r text;
-BEGIN
-	PERFORM set_config('sift.enable_agg', agg::text, true);
-	EXECUTE format('SELECT coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''') FROM (%s) x', q) INTO r;
-	RETURN r;
-END $$;
-
-CREATE FUNCTION uses_sift(q text) RETURNS bool LANGUAGE plpgsql AS $$
-DECLARE l text;
-BEGIN
-	PERFORM set_config('sift.enable_agg', 'true', true);
-	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%SiftAgg%' THEN RETURN true; END IF;
-	END LOOP;
-	RETURN false;
-END $$;
-
-CREATE TABLE shapes (q text PRIMARY KEY, sql text);
-INSERT INTO shapes VALUES
-	('elements by tag', $q$SELECT e->>'tag' AS tag, count(*) AS n, sum((e->>'n')::int) AS s FROM gl, jsonb_array_elements(doc->'items') e GROUP BY 1$q$),
-	('elements by the lossy column', $q$SELECT c, count(*) AS n, sum((e->>'n')::int) AS s FROM gl, jsonb_array_elements(doc->'items') e GROUP BY 1$q$),
-	('elements of a filtered row set', $q$SELECT g, count(*) AS n FROM gl, jsonb_array_elements(doc->'items') e WHERE c = 'a' AND e->>'tag' = 't1' GROUP BY 1$q$),
-	('exists over the elements', $q$SELECT g, count(*) AS n FROM gl WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(doc->'items') e WHERE e->>'tag' = 't2') GROUP BY 1$q$),
-	('document is null beside the elements', $q$SELECT count(*) FILTER (WHERE doc IS NULL) AS nulls, count(*) FILTER (WHERE doc = '{}') AS empty, count(*) AS n FROM gl$q$),
-	('each of the keys', $q$SELECT key, count(*) AS n, sum(value::float8) AS s FROM gl, jsonb_each(m) GROUP BY 1$q$),
-	('each by the lossy column', $q$SELECT c, count(*) AS n FROM gl, jsonb_each(m) GROUP BY 1$q$),
-	('each of a filtered row set', $q$SELECT key, count(*) AS n FROM gl, jsonb_each(m) WHERE c IS NOT NULL AND g < 4 GROUP BY 1$q$),
-	('elements of rows with a column', $q$SELECT g, count(*) AS n FROM gl, jsonb_array_elements(doc->'items') e WHERE c IS NOT NULL GROUP BY 1$q$);
-
-SELECT q, uses_sift(sql) AS on_index, rows_of(sql, true) = rows_of(sql, false) AS same_rows FROM shapes ORDER BY q;
-
-DROP TABLE shapes;
-DROP FUNCTION rows_of(text, bool), uses_sift(text);
-DROP TABLE gl;
-RESET ALL;
-SET client_min_messages = warning;
-DROP SCHEMA s5 CASCADE;
-RESET client_min_messages;
+-- Format 2 (with the test library the index is Format 2 on every run); agg/group/cost_keys_suite_f1 runs the same statements on Format 1, whose scan takes fewer of the shapes.
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+\ir test/common/sql/agg/group/cost_keys_lossy.sql
 -- <<< agg_group_leaf_lossy
 
 -- >>> agg_group_memory
