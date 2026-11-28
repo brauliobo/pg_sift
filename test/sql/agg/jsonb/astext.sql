@@ -11,6 +11,8 @@ SET sift.test_create_format1 = off;
 \endif
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000;
+-- the rows are compared to the last bit: float sums add in the order of the rows, as the normal plan's do
+SET sift.agg_exact_float = on;
 
 CREATE TABLE a_t (id int, grp int, doc jsonb, metrics_a jsonb, items jsonb);
 -- numbers with trailing zeros, exponents, negatives and 20 digits, strings that look like numbers, booleans, JSON nulls and absent keys

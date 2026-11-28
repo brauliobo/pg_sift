@@ -206,8 +206,8 @@ SELECT * FROM t_compare();
  13 | t    | t      | (12900,6480)
  14 | t    | t      | (v3,3225)
  15 | t    | t      | 
- 16 | t    | f      | (13403,4468)
- 17 | t    | f      | 
+ 16 | t    | t      | (13403,4468)
+ 17 | t    | t      | 
  18 | t    | f      | (10181,503730)
  19 | t    | f      | 
  20 | t    | t      | (11825)
@@ -494,12 +494,12 @@ SELECT encodings('u_col');
 (1 row)
 
 SELECT n, t_check(q) FROM u_q ORDER BY n;
- n |  t_check   
----+------------
+ n | t_check 
+---+---------
  1 | same
  2 | same
  3 | same
- 4 | not pushed
+ 4 | same
  5 | same
 (5 rows)
 
@@ -512,12 +512,12 @@ SELECT sift.col_verify('u_col', true);
 -- the rows of the write buffer beside the segments
 INSERT INTO u SELECT i, i % 7, doc(i) FROM generate_series(16001, 17000) i;
 SELECT n, t_check(q) FROM u_q ORDER BY n;
- n |  t_check   
----+------------
+ n | t_check 
+---+---------
  1 | same
  2 | same
  3 | same
- 4 | not pushed
+ 4 | same
  5 | same
 (5 rows)
 
