@@ -25,6 +25,7 @@
 #include "utils/spccache.h"
 
 #include "agg/cost/card.h"
+#include "agg/cost/model.h"
 #include "bm25/am.h"
 #include "bm25/estimate.h"
 #include "bm25/eval/eval.h"
@@ -755,13 +756,15 @@ count_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, Sca
 	ScanCost	sc;
 	double		divisor = parallel_divisor(nworkers);
 	Cost		dict,
+				vet,
 				shared;
 
 	scan_cost(root, input_rel, c, false, &sc);
 	dict = parallel_dict_cost(&sc.idx, nworkers);
-	/* only matches on pages that are not all-visible are checked in the heap, a page at a time */
+	vet = sift_relid_is_sift_table(heapoid) ? sc.docs * SIFT_TABLE_VET_OPS * cpu_operator_cost :
+		Min(sc.docs, Max(input_rel->pages, 1)) * sc.page + sc.docs * cpu_tuple_cost;
 	shared = (sc.idx.known ? sc.idx.cost - dict : 0) +
-		(1 - input_rel->allvisfrac) * (Min(sc.docs, Max(input_rel->pages, 1)) * sc.page + sc.docs * cpu_tuple_cost) +
+		(1.0 - input_rel->allvisfrac) * vet +
 		sc.docs * cpu_operator_cost * POSTING_CPU_FRACTION;
 	cp->path.rows = 1;
 	cp->path.parallel_safe = parallel_ok(output_rel);
