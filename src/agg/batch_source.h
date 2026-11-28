@@ -72,6 +72,8 @@ typedef struct SiftV6GranCounts
 	uint64		read;
 	uint64		pruned_zone;
 	uint64		pruned_skip;
+	uint64		pruned_search;	/* the units none of whose rows is in the match set of the scan's bridge (SiftV6ScanStats.grans_pruned_search) */
+	uint64		bridge_rows;	/* the rows of the units read that the bridge keeps */
 	uint64		rows;
 	uint64		vetted;
 	uint64		reread;			/* the rows whose value the leaves cannot hold, read again from the heap row */

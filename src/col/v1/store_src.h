@@ -47,6 +47,8 @@ typedef struct SiftV1Src
 	const SiftV1ReaderOps *rd;
 	void	   *src;
 	uint64		units_read;		/* the units whose leaves the source decoded */
+	uint64		units_search;	/* the units skipped unread: the bridge holds no TID of their rows */
+	uint64		rows_bridge;	/* the rows of the units read that the bridge keeps */
 	uint64		rows_read;		/* ... and their rows */
 	uint64		rows_reread;	/* ... and the rows of the batches whose value of a JSON key or member the leaves could not hold, read again from the heap row */
 	uint64		reread[SIFT_VEC_WORDS];	/* those rows of the batch in hand */
@@ -129,6 +131,8 @@ extern bool sift_v1_src_fetch_row(SiftV1Src *s, uint64 tag);
 extern void sift_v1_src_bridge_begin(SiftV1Src *s, const SiftTidBridge *bridge);
 /* Narrows the mask of b to the rows the bridge holds, the scores of its hits in the score column; false when none is left */
 extern bool sift_v1_src_bridge_narrow(SiftV1Src *s, SiftV6Batch *b);
+/* The unit in hand may hold a row of the bridge (always without one); false counts it in units_search */
+extern bool sift_v1_src_bridge_unit(SiftV1Src *s);
 
 /* Narrows the mask of b to the rows whose heap row's ctid is in the range of the scan; false when none is left */
 extern bool sift_v1_src_tid_narrow(SiftV1Src *s, SiftV6Batch *b);

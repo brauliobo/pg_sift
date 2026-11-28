@@ -499,6 +499,9 @@ extern bool sift_col_filter_group(const SiftColUnit *unit, const SiftColGroupPre
 
 /* AND with the TID masks of a TIDBitmap (core/filter.c): a BM25 match, a btree or BRIN bitmap */
 extern bool sift_col_filter_tids(const SiftColUnit *unit, const SiftFilter *filter, SiftColSel *sel);
+/* A TID of the bridge may be one of a row of the unit: a unit of one superblock (not key-cut) holds one only when the bridge has a TID in that superblock */
+struct SiftTidBridge;
+extern bool sift_col_unit_bridge_may(const SiftColUnit *unit, const struct SiftTidBridge *bridge);
 
 /*
  * MVCC: keeps the selected rows that are visible to the snapshot: rows of all-visible pages pass, the others are checked

@@ -130,6 +130,8 @@ typedef struct SiftF2GranCounts
 	uint64		scanned;
 	uint64		pruned_zone;
 	uint64		pruned_skip;
+	uint64		pruned_search;	/* the granules none of whose rows is in the match set of a bridge: not read, or only their TIDs */
+	uint64		bridge_rows;	/* the rows of the granules read that the bridge keeps */
 	uint64		point_rows;		/* the rows of the granules read that the point directory named for a predicate: the others were not looked at */
 } SiftF2GranCounts;
 /* The scan adds its granules to counts (which must outlive it); call it before the scan runs */

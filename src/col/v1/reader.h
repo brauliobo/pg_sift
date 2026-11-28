@@ -83,6 +83,8 @@ typedef struct SiftV1ReaderOps
 	bool		(*unit_except) (void *impl, const SiftSrcUnit *unit, int leaf);
 	/* optional (NULL: no unit keeps sketches): the HyperLogLog sketch of leaf (hll_columns) of a unit unit_rows answers for with no dead row, valid until the next call; false when it has none */
 	bool		(*unit_hll) (void *impl, const SiftSrcUnit *unit, int leaf, const uint8 **blob);
+	/* optional (NULL: any unit may): the unit may hold a row of the TIDs of bridge, so it is read; false skips it unread */
+	bool		(*unit_bridge) (void *impl, const SiftSrcUnit *unit, const struct SiftTidBridge *bridge);
 	bool		(*seg_count) (void *impl, const SiftSrcUnit *unit, int leaf, SiftColOp op, const SiftColValue *c, uint64 *rows);
 	/* count(*) of the rows of that segment whose list owns the value of p, an equality on an element leaf, from its point directory (sift_col_unit_seg_elems); false: the segment is read */
 	bool		(*seg_elem_count) (void *impl, const SiftSrcUnit *unit, const SiftColPred *p, uint64 *rows);

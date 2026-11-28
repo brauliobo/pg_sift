@@ -20,11 +20,14 @@ sift_v1_src_bridge_narrow(SiftV1Src *s, SiftV6Batch *b)
 	const int	words = (b->n + 63) / 64;
 	uint64		live[SIFT_VEC_WORDS],
 				root[SIFT_VEC_LEN];
+	int			kept;
 
 	memset(live, 0xFF, words * sizeof(uint64));
 	if (b->n & 63)
 		live[words - 1] = (UINT64CONST(1) << (b->n & 63)) - 1;
-	if (sift_tidbridge_probe_vec(s->bridge, sift_tomb_hot_roots(s->hot, b->tag, b->n, root), live, b->n, s->kept, s->score) == 0)
+	kept = sift_tidbridge_probe_vec(s->bridge, sift_tomb_hot_roots(s->hot, b->tag, b->n, root), live, b->n, s->kept, s->score);
+	s->rows_bridge += kept;
+	if (kept == 0)
 		return false;
 	if (s->score_col >= 0)
 	{
@@ -34,4 +37,13 @@ sift_v1_src_bridge_narrow(SiftV1Src *s, SiftV6Batch *b)
 	}
 	b->mask = s->kept;
 	return true;
+}
+
+bool
+sift_v1_src_bridge_unit(SiftV1Src *s)
+{
+	if (s->bridge == NULL || s->rd->unit_bridge == NULL || s->rd->unit_bridge(s->src, &s->unit, s->bridge))
+		return true;
+	s->units_search++;
+	return false;
 }

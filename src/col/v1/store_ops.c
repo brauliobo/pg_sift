@@ -369,6 +369,8 @@ unit_next(SiftV1Src *s)
 			s->rd->split(s->src, &s->unit);
 			continue;
 		}
+		if (!sift_v1_src_bridge_unit(s))
+			continue;
 		nw = (s->unit.nrow + 63) / 64;
 		s->bits = MemoryContextAllocZero(s->unit_cx, SIFT_COL_NWORDS(s->unit.nrow) * sizeof(uint64));
 		s->rd->live(s->src, &s->unit, s->bits);
@@ -674,6 +676,8 @@ v1_granules(SiftV6Source *base, SiftV6GranCounts *out)
 	SiftV1Src	   *s = (SiftV1Src *) base;
 
 	out->read += s->units_read;
+	out->pruned_search += s->units_search;
+	out->bridge_rows += s->rows_bridge;
 	out->rows += s->rows_read;
 	out->reread += s->rows_reread;
 	s->rd->pruned(s->src, out);

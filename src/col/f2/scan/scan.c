@@ -330,8 +330,6 @@ granule_ruled_out(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2Pa
 	skip = skip || (s->nzones > 0 && sift_f2_zones_exclude(rel, s, schema, pin, g, dir != NULL ? dir[g].nrows : 0, exc, nexc));
 	if (s->bridge_seen)
 		(*s->bridge_seen)++;
-	if (bridge_miss && s->bridge_skipped)
-		(*s->bridge_skipped)++;
 	skip = skip || sift_f2_scan_tid_granule_miss(s, g, tix);
 	if (skip && !ruled)
 	{
@@ -483,9 +481,11 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 							 .decided = win.decided + (Size) wi * np,.zones = offer_zones,.exceptions = offer_exc,.pend_hit = pend_hit,.patch = sift_cdi_scan_granule_map(s, g),.px = px,.vis = SIFT_GVIS_HEAP}))
 				continue;
 		}
-		F2_GRANS(s, scanned);
 		if (s->pinwin != NULL && sift_pin_win_take(s->pinwin, rel, s, schema, pin, pp, g, win.decided + (Size) wi * np, px, snap))
+		{
+			F2_GRANS(s, scanned);
 			continue;
+		}
 		old = MemoryContextSwitchTo(gcx);
 		sift_cfstr_memo_open(gcx);
 		decided = memcpy(palloc((Size) np), win.decided + (Size) wi * np, np);
@@ -518,7 +518,7 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 			if (n & 63)
 				active[n / 64] = (UINT64CONST(1) << (n & 63)) - 1;
 		}
-		live = s->bridge != NULL && sift_f2_scan_bridge_probe(rel, s, g, &lg, &v, dg, px, pend_hit, snap, active) == 0 ? 0 : sift_f2_filter_chunks(rel, s, g, &lg, &v, pp, exceptions, decided, active);
+		live = sift_f2_scan_bridge_probe(rel, s, g, &lg, &v, dg, px, pend_hit, snap, active) == 0 ? 0 : sift_f2_filter_chunks(rel, s, g, &lg, &v, pp, exceptions, decided, active);
 		if (live == 0)
 		{
 			F2_STAT(late_skipped);

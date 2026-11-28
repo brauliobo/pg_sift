@@ -328,6 +328,16 @@ only_gated(const V6Col *c)
 	return c->gates != 0 && !c->ungated && (c->jmember > 0 || (c->json && !c->jtype));
 }
 
+bool *
+sift_f2_v6_dict_leaves(const V6Scan *s)
+{
+	bool	   *dict_leaf = palloc(Max(s->ncols, 1) * sizeof(bool));
+
+	for (int i = 0; i < s->ncols; i++)
+		dict_leaf[i] = (s->cols[i].key_only || s->cols[i].by_code) && s->cols[i].cls == SV6C_TEXT && !s->cols[i].json;
+	return dict_leaf;
+}
+
 void
 sift_f2_v6_cols_setup(V6Scan *s)
 {

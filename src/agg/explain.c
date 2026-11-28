@@ -592,12 +592,13 @@ sift_agg_explain_v6(ExplainState *es, const SiftExplainStatsV6 *st, const char *
 		xl_int(&l, "L0 Slabs Read", "l0_slabs", st->l0_slabs_read, false);
 		xl_end(&l);
 	}
-	if (st->grans_scanned + st->grans_pruned_zone + st->grans_pruned_skip + st->grans_pruned_dict + st->grans_preagg > 0)
+	if (st->grans_scanned + st->grans_pruned_zone + st->grans_pruned_skip + st->grans_pruned_search + st->grans_pruned_dict + st->grans_preagg > 0)
 	{
 		xl_begin(&l, es, "Granules");
 		xl_int(&l, "Scanned", "scanned", st->grans_scanned, true);
 		xl_int(&l, "Pruned By Zone Map", "pruned_zone", st->grans_pruned_zone, true);
 		xl_int(&l, "Pruned By Skip Index", "pruned_skip", st->grans_pruned_skip, true);
+		xl_int(&l, "Pruned By Search", "pruned_search", st->grans_pruned_search, false);
 		xl_int(&l, "Pruned By Dictionary", "pruned_dict", st->grans_pruned_dict, false);
 		xl_int(&l, "Answered By Pre-aggregate", "preagg", st->grans_preagg, false);
 		xl_int(&l, "Corrected For Dead Rows", "preagg_delta", st->grans_preagg_delta, false);
@@ -817,6 +818,7 @@ sift_v6_explain_scan_stats(const SiftV6ScanStats *s, SiftExplainStatsV6 *ex)
 	ex->point_rows = s->point_rows;
 	ex->grans_pruned_skip = s->grans_pruned_skip;
 	ex->grans_pruned_dict = s->grans_pruned_dict;
+	ex->grans_pruned_search = s->grans_pruned_search;
 	ex->grans_preagg = s->grans_preagg;
 	ex->grans_preagg_delta = s->grans_preagg_delta;
 	ex->grans_preagg_super = s->grans_preagg_super;

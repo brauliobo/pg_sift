@@ -170,9 +170,11 @@ extern void sift_f2_sink_verdict(const F2Scan *s, Verdict v, uint64 *live, uint6
 
 /* col/f2/scan/bridge.c */
 extern bool sift_f2_scan_bridge_part_skip(F2Scan *s, const SiftPartitionEntry *e, const SiftPartDesc *d);
-extern bool sift_f2_scan_bridge_granule_miss(const F2Scan *s, uint32 g, const SiftTidIndexEntry *tix);
+/* the match set of the bridge has no TID in the span of granule g: counted as pruned by the search */
+extern bool sift_f2_scan_bridge_granule_miss(F2Scan *s, uint32 g, const SiftTidIndexEntry *tix);
 extern bool sift_f2_scan_tid_part_skip(const F2Scan *s, const SiftPartitionEntry *e, const SiftPartDesc *d);
 extern bool sift_f2_scan_tid_granule_miss(const F2Scan *s, uint32 g, const SiftTidIndexEntry *tix);
+/* the rows of granule g the match set keeps in active (all n of them without a bridge); the granule counts as scanned, or as pruned by the search when it keeps none */
 extern int	sift_f2_scan_bridge_probe(Relation rel, F2Scan *s, uint32 g, SiftLazyGranule *lg, const SiftGranuleView *v, const SiftDvGran *dg, const SiftPendDelIndex *px, bool pend_hit,
 									  Snapshot snap, uint64 *active);
 extern uint64 *sift_f2_scan_slab_bridge(F2Scan *s, const uint64 *tids, int n);
