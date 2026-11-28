@@ -429,7 +429,7 @@ scope_pairs_predicate_in	SiftAggV6Scope	scope:t,single:f:cost
 scope_pairs_predicate_missing	SiftAggV6	scope:f:scope,single:t
 scope_pairs_predicate_in_missing	SiftAggV6	scope:f:scope,single:t
 scope_union_in	SiftAggV6	scope:f:cost,single:t
-scope_union_in_view	-	single:f:cost
+scope_union_in_view	SiftAggV6Scope	scope:t,single:f:cost
 scope_union_join_view	SiftAggV6	scope:f:cost,single:t
 scope_union_join_keys	SiftAggV6	scope:f:cost,single:t
 scope_union_join_every_key	SiftAggV6	scope:f:scope,single:t

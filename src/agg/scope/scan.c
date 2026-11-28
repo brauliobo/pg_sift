@@ -1,7 +1,8 @@
 /*
  * agg/scope/scan.c - the executor of a scope aggregate that no cube answers (agg/scope/plan.c, ScopeSpec.scan): the facts of scope key K are the facts whose member is one of the members the
  * pairs give K under the snapshot, so the aggregate is the scan of the relation with that list among its keys, in the granules of K when the format routes the scan (SiftScopeOps.key_members).
- * The plan prices that scan over every granule; the node counts the granules the keys of its run route to and runs the join as written, its child, when the join costs less for them.
+ * The plan prices that scan over every granule; the node counts the granules the keys of its run route to and the pairs of their members, and runs the join as written, its child, when the join
+ * costs less for them.
  */
 /* check-memory: allow-allocs the members of one key and the keys of one scan */
 #include "postgres.h"
@@ -50,6 +51,7 @@ typedef struct ScopeScanState
 	Cost		open;			/* the price of the plan: opening the relation, reading every granule, leaving the groups */
 	Cost		body;
 	Cost		out;
+	double		pairs;			/* the pairs the planner expected the join to read */
 	const char *fallback;		/* why the run took the join (NULL: it scanned the members) */
 } ScopeScanState;
 
@@ -65,6 +67,7 @@ scan_begin(CustomScanState *node, EState *estate, int eflags)
 	st->open = floatVal(linitial(lthird(cs->custom_private)));
 	st->body = floatVal(lsecond(lthird(cs->custom_private)));
 	st->out = floatVal(lthird(lthird(cs->custom_private)));
+	st->pairs = floatVal(lfourth(lthird(cs->custom_private)));
 	foreach_ptr(Plan, child, cs->custom_plans)
 		node->custom_ps = lappend(node->custom_ps, ExecInitNode(child, estate, eflags));
 	st->ops = sift_store_ops_for_oid(st->spec->relid, false);
@@ -172,6 +175,17 @@ scan_members(ScopeScanState *st, EState *estate, ScanKey keys, ArrayType *member
 	st->ops->zone->scan_run(st->v6, st->group, st->heap, st->rel, keys, st->nkeys + 1, estate->es_snapshot, NULL, 0, router, &st->stats, NULL, NULL, NULL);
 }
 
+/* The price of the join, the child: the planner's for the pairs it expected, which grows with the pairs the members of the keys have */
+static Cost
+join_price(const ScopeScanState *st, const SiftScopeMembers *m)
+{
+	double		pairs = 0;
+
+	for (uint32 i = 0; i < m->n; i++)
+		pairs += m->nkeys[i];
+	return ((Plan *) linitial(((CustomScan *) st->css.ss.ps.plan)->custom_plans))->total_cost * Max(pairs / st->pairs, 1.0);
+}
+
 /*
  * The facts of the members of the keys folded into the groups: a semi join counts a fact once whichever keys its member has, a join once for each pair of its member with the keys, which is a fact
  * folded into the same groups by each pass whose members its member is among. The passes cost the plan's price of the granules the keys route to: the join runs when it costs less.
@@ -198,7 +212,7 @@ scan_run(ScopeScanState *st, EState *estate)
 	MemoryContextSwitchTo(st->gcx);
 	key_members(st, estate, scope_keys, n, &m, &st->router);
 	passes = scan_passes(st, &m);
-	if (st->open + passes * routed_share(st, st->router) * st->body + st->out > ((Plan *) linitial(((CustomScan *) st->css.ss.ps.plan)->custom_plans))->total_cost)
+	if (st->open + passes * routed_share(st, st->router) * st->body + st->out > join_price(st, &m))
 		st->fallback = psprintf("join is cheaper for %d key%s", n, n == 1 ? "" : "s");
 	else
 		for (uint32 p = 1; p <= passes; p++)
