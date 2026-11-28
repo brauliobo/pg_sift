@@ -15,6 +15,7 @@
 #include "agg/ht/ht.h"
 #include "agg/filter/pg.h"
 #include "agg/plan/int.h"
+#include "agg/star/star.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/late.h"
 
@@ -185,6 +186,16 @@ elem_native_step(const V6Plan *p, Node *clause, bool *late)
 	return (Node *) q;
 }
 
+/* every dimension keeps the rows no fact row matches: the table and its unnest are the input of the joins, whose rows its quals decide before any join reads one */
+static bool
+input_of_joins(const SiftV6Ext *x)
+{
+	for (int d = 0; d < x->ndims; d++)
+		if (!sift_star_preserves_dim(x->dim[d].mode))
+			return false;
+	return true;
+}
+
 bool
 sift_v6_unnest_elem_quals(V6Plan *p)
 {
@@ -204,7 +215,7 @@ sift_v6_unnest_elem_quals(V6Plan *p)
 		steps = lappend(steps, q);
 	}
 	/* a member whose cast raises is tested by PostgreSQL's evaluator (sift_v6_late_keep): no step of it may raise first, and no join may drop its row first */
-	if (late && (pg || p->xseed->ndims > 0))
+	if (late && (pg || !input_of_joins(p->xseed)))
 		return false;
 	p->xseed->elem_where = steps;
 	p->xseed->late_where = late ? sift_v6_late_where_plan(p) : NIL;

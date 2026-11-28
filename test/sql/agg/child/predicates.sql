@@ -58,6 +58,30 @@ SELECT * FROM check_query($q$
  ) p ON jsonb_build_array(p.day) = jsonb_build_array(d.day)
  GROUP BY GROUPING SETS ((d.day, p.key), (d.day))
 $q$);
+-- The cast of the filter raises for a row no bucket matches: the filter of the nullable input runs before the join, as in the normal plan.
+CREATE FUNCTION raised(q text, agg bool) RETURNS text LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM set_config('sift.enable_agg', agg::text, true);
+  EXECUTE q;
+  RETURN 'none';
+EXCEPTION WHEN OTHERS THEN
+  RETURN SQLERRM;
+END $f$;
+BEGIN;
+UPDATE events SET metrics = '{"m_total": "x"}' WHERE id = 7;
+SELECT raised(q, false) AS normal, raised(q, true) AS scan
+FROM (VALUES ($q$
+ SELECT d.day, count(*) AS n, avg(p.value) AS value
+ FROM (VALUES (date '2024-01-01'), (date '2024-05-01')) d(day)
+ LEFT JOIN (
+   SELECT e.id, e.day, r.value::float8 AS value
+   FROM events e CROSS JOIN LATERAL jsonb_each(e.metrics) r
+   WHERE e.id < 20000 AND r.value::float8 > 8
+ ) p ON jsonb_build_array(p.day) = jsonb_build_array(d.day)
+ GROUP BY d.day
+$q$)) t(q);
+ROLLBACK;
+DROP FUNCTION raised(text, bool);
 -- Preserve buckets around several nullable-input lookups and their filters.
 CREATE TABLE dim_a (id int, label text);
 INSERT INTO dim_a SELECT i, 'g' || i % 3 FROM generate_series(0, 99) i;
