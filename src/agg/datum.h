@@ -36,9 +36,11 @@ extern bool sift_v6_key_generic(const SiftV6Spec *s, const SiftV6Col *c);
 
 /*
  * The Datum of row r of a native vector, as a value of the base type typid (scale: the digits after the point of a numeric the vector holds as scaled integers); a value passed by reference is made in the
- * current memory context. The vector is of the class of typid: a numeric of NUM64 or NUM128 or of the scaled integers of an INT64 column, an integer of any width, a float, a string view, a uuid or an interval.
+ * current memory context. The vector is of the class of typid: a numeric of NUM64 or NUM128 or of the scaled integers of an INT64 column, an integer of any width, a float, a string view or dictionary code, a uuid or an interval.
  */
 extern Datum sift_v6_native_datum(const SiftVec *v, uint16 r, Oid typid, int scale);
+/* The text of row r of a vector of dictionary codes (SVEC_DICT32), made in the current memory context */
+extern Datum sift_v6_dict_text(const SiftVec *v, uint16 r);
 
 /* The numeric NaN */
 extern Datum sift_v6_numeric_nan(void);

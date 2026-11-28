@@ -28,6 +28,7 @@
 
 #include "core/catname.h"
 #include "core/compat.h"
+#include "agg/datum.h"
 #include "agg/ht/ht.h"
 #include "agg/group/nan.h"
 #include "agg/plan/int.h"
@@ -78,12 +79,7 @@ vec_datum(const V6GenArg *a, int scale, const SiftVec *v, uint16 r, bool *isnull
 				return PointerGetDatum(cstring_to_text_with_len((const char *) sift_strview_bytes(s), s->len));
 			}
 		case SVEC_DICT32:
-			{
-				const SiftGranuleDict *d = v->dict;
-				const uint32 code = ((const uint32 *) v->data)[r];
-
-				return PointerGetDatum(cstring_to_text_with_len((const char *) d->bytes + d->off[code], d->off[code + 1] - d->off[code]));
-			}
+			return sift_v6_dict_text(v, r);
 		case SVEC_DATUM:
 			return ((const Datum *) v->data)[r];
 		default:

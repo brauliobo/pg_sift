@@ -78,6 +78,8 @@ typedef struct V6Plan
 /* An index of format major 2 with no expression; usable also has no predicate (a partial index serves a statement that implies it, which only plan.c judges) */
 extern bool sift_v6_index_owned(const IndexOptInfo *ix);
 extern bool sift_v6_index_usable(const IndexOptInfo *ix);
+/* The copies of the unordered serial group paths of out that leave their groups sorted for the window, the DISTINCT or the ORDER BY of the statement (agg/plan/order.c) */
+extern void sift_v6_order_paths(PlannerInfo *root, RelOptInfo *out);
 
 /* Compiles the keys, aggregates and quals of the statement against p->index; false when the index does not hold what they read */
 extern bool sift_v6_compile_on(V6Plan *p, GroupPathExtraData *extra, List *group_exprs);

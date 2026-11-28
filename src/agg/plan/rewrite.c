@@ -520,6 +520,25 @@ json_unflag(SiftV6Col *c, int flags)
 	c->jmember = flags >> 3;
 }
 
+/* sort items as their count, then four ints each */
+static List *
+items_pack(List *ints, int n, const SiftV6TopKItem *item)
+{
+	ints = lappend_int(ints, n);
+	for (int i = 0; i < n; i++)
+		ints = list_concat(ints, list_make4_int(item[i].pos, (int) item[i].sortop, (int) item[i].collid, item[i].nulls_first));
+	return ints;
+}
+
+static int
+items_unpack(const List *ints, int at, int *n, SiftV6TopKItem *item)
+{
+	*n = list_nth_int(ints, at++);
+	for (int i = 0; i < *n; i++, at += 4)
+		item[i] = (SiftV6TopKItem) {.pos = list_nth_int(ints, at),.sortop = (Oid) list_nth_int(ints, at + 1),.collid = (Oid) list_nth_int(ints, at + 2),.nulls_first = list_nth_int(ints, at + 3)};
+	return at;
+}
+
 List *
 sift_v6_derive_pack(List *ints, const SiftV6Spec *s)
 {
@@ -544,13 +563,11 @@ sift_v6_derive_pack(List *ints, const SiftV6Spec *s)
 		ints = lappend_int(ints, s->fcol[i].derive);
 	ints = lappend_int(lappend_int(ints, s->affine), (int) s->aff_type);
 	ints = put64(put64(ints, s->aff_lo), s->aff_hi);
-	ints = list_concat(ints, list_make5_int(s->rows, (int) s->groups_est, (int) s->topk, s->topk_ties, s->ntopk));
-	for (int i = 0; i < s->ntopk; i++)
-		ints = list_concat(ints, list_make4_int(s->topk_item[i].pos, (int) s->topk_item[i].sortop, (int) s->topk_item[i].collid, s->topk_item[i].nulls_first));
+	ints = items_pack(list_concat(ints, list_make4_int(s->rows, (int) s->groups_est, (int) s->topk, s->topk_ties)), s->ntopk, s->topk_item);
 	ints = lappend_int(ints, s->nout);
 	for (int i = 0; i < s->nout; i++)
 		ints = list_concat(ints, list_make2_int(s->out[i].from, s->out[i].at));
-	return lappend_int(lappend_int(ints, (int) s->lock_k), s->having);
+	return items_pack(lappend_int(lappend_int(ints, (int) s->lock_k), s->having), s->nord, s->ord);
 }
 
 void
@@ -596,16 +613,14 @@ sift_v6_derive_unpack(SiftV6Spec *s, const List *ints, int at)
 	s->groups_est = (uint32) list_nth_int(ints, at + 1);
 	s->topk = (uint32) list_nth_int(ints, at + 2);
 	s->topk_ties = list_nth_int(ints, at + 3);
-	s->ntopk = list_nth_int(ints, at + 4);
-	at += 5;
-	for (int i = 0; i < s->ntopk; i++, at += 4)
-		s->topk_item[i] = (SiftV6TopKItem) {.pos = list_nth_int(ints, at),.sortop = (Oid) list_nth_int(ints, at + 1),.collid = (Oid) list_nth_int(ints, at + 2),.nulls_first = list_nth_int(ints, at + 3)};
+	at = items_unpack(ints, at + 4, &s->ntopk, s->topk_item);
 	s->nout = list_nth_int(ints, at++);
 	s->out = palloc(Max(s->nout, 1) * sizeof(SiftV6RowOut));
 	for (int i = 0; i < s->nout; i++, at += 2)
 		s->out[i] = (SiftV6RowOut) {.from = (SiftV6RowFrom) list_nth_int(ints, at),.at = list_nth_int(ints, at + 1)};
 	s->lock_k = (uint32) list_nth_int(ints, at);
 	s->having = list_nth_int(ints, at + 1);
+	items_unpack(ints, at + 2, &s->nord, s->ord);
 }
 
 /* ---- ORDER BY .. LIMIT of the groups ---- */
@@ -729,7 +744,7 @@ ordered_group_path(PlannerInfo *root, Path *path, RelOptInfo *out, PathTarget *t
 	if (!IsA(path, CustomPath) || cp->methods != sift_v6_group_path_methods() || !equal(path->pathtarget->exprs, target->exprs))
 		return NULL;
 	s = sift_v6_spec_unpack(linitial(cp->custom_private), NULL);
-	if (s->nsets > 0 || s->topk > 0 || s->ext != NULL || s->nparts > 0 || s->par_strategy != 0 || cp->custom_paths != NIL || path->parallel_aware)
+	if (s->nsets > 0 || s->topk > 0 || s->nord > 0 || s->ext != NULL || s->nparts > 0 || s->par_strategy != 0 || cp->custom_paths != NIL || path->parallel_aware)
 		return NULL;
 	s->topk = k;
 	s->having = lthird(cp->custom_private) != NIL;

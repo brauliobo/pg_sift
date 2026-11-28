@@ -23,16 +23,14 @@ SELECT count(*) FROM bk WHERE NOT flag;
 (1 row)
 
 EXPLAIN (COSTS OFF) SELECT grp, count(*), sum(id) FROM bk WHERE flag GROUP BY grp ORDER BY grp;
-                   QUERY PLAN                    
--------------------------------------------------
- Sort
-   Sort Key: grp
-   ->  Custom Scan (SiftAggV6)
-         Index: bk_col
-         Filters: (flag = true)
-         Group Keys: grp
-         Pushed Aggregates: count(*), sum(bk.id)
-(7 rows)
+                QUERY PLAN                 
+-------------------------------------------
+ Custom Scan (SiftAggV6)
+   Index: bk_col
+   Filters: (flag = true)
+   Group Keys: grp
+   Pushed Aggregates: count(*), sum(bk.id)
+(5 rows)
 
 SELECT grp, count(*), sum(id) FROM bk WHERE flag GROUP BY grp ORDER BY grp;
  grp | count |   sum   

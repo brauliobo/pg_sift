@@ -181,8 +181,8 @@ INSERT INTO o_q VALUES
 	-- keys whose ranks do not fit 64 bits together
 	(60, 5, 'SELECT k1 AS c1, k2 AS c2, k3 AS c3, k4 AS c4, k5 AS c5, count(*) AS n FROM ow GROUP BY k1, k2, k3, k4, k5 ORDER BY k1, k2 DESC, k3 NULLS FIRST, k4, k5 DESC', 'ordered'),
 	(61, 5, 'SELECT k1 AS c1, k2 AS c2, k3 AS c3, k4 AS c4, k5 AS c5, count(*) AS n FROM ow GROUP BY k1, k2, k3, k4, k5 ORDER BY k5, k4 DESC, k3, k2, k1 DESC NULLS LAST', 'ordered'),
-	-- a CTE read twice or materialized is a scan of its own: the Sort stays
-	(13, 0, 'WITH g AS MATERIALIZED (SELECT a AS c1, c AS c2, count(*) AS n FROM o GROUP BY a, c) SELECT c1, c2, n, lag(n) OVER (PARTITION BY c1 ORDER BY c2) AS l FROM g', 'sorted above'),
+	-- a materialized CTE with one reader is planned inline when that runs the scan for less (agg/plan/cte.c): the scan gives the window its order
+	(13, 0, 'WITH g AS MATERIALIZED (SELECT a AS c1, c AS c2, count(*) AS n FROM o GROUP BY a, c) SELECT c1, c2, n, lag(n) OVER (PARTITION BY c1 ORDER BY c2) AS l FROM g', 'ordered'),
 	-- an order the keys do not decide (an Incremental Sort on the prefix, or a Sort): a Sort stays above
 	(10, 1, 'SELECT a AS c1, count(*) AS n FROM o GROUP BY a ORDER BY count(*) DESC, a', 'sorted above');
 
@@ -208,6 +208,16 @@ SELECT n, o_rows(q, true) = o_rows(q, false) AS rows FROM o_q ORDER BY n;
 -- a parent that hashes gets the groups unordered, and the same rows
 SELECT o_ordered('SELECT c1, sum(n) AS s FROM (SELECT a AS c1, c AS c2, count(*) AS n FROM o GROUP BY a, c) q GROUP BY c1') AS hashing_parent_ordered,
        o_rows('SELECT c1, sum(n) AS s FROM (SELECT a AS c1, c AS c2, count(*) AS n FROM o GROUP BY a, c) q GROUP BY c1', true) = o_rows('SELECT c1, sum(n) AS s FROM (SELECT a AS c1, c AS c2, count(*) AS n FROM o GROUP BY a, c) q GROUP BY c1', false) AS rows;
+
+
+-- two arms of one index that one pass serves (the follower's groups are filled by the leader's pass), merged in the order of their key: both sort their groups
+CREATE FUNCTION o_lines(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
+BEGIN
+	PERFORM set_config('max_parallel_workers_per_gather', '0', true);
+	RETURN QUERY EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q;
+END $$;
+SELECT (SELECT count(*) FROM o_lines('WITH a AS (SELECT c AS c1, count(*) AS n FROM o GROUP BY c), b AS (SELECT c AS c1, sum(e) AS s FROM o GROUP BY c) SELECT a.c1, a.n, b.s FROM a JOIN b USING (c1) ORDER BY c1') l WHERE l LIKE '%order keys)%') AS ordered_arms,
+       o_rows('WITH a AS (SELECT c AS c1, count(*) AS n FROM o GROUP BY c), b AS (SELECT c AS c1, sum(e) AS s FROM o GROUP BY c) SELECT a.c1, a.n, b.s FROM a JOIN b USING (c1) ORDER BY c1', true) = o_rows('WITH a AS (SELECT c AS c1, count(*) AS n FROM o GROUP BY c), b AS (SELECT c AS c1, sum(e) AS s FROM o GROUP BY c) SELECT a.c1, a.n, b.s FROM a JOIN b USING (c1) ORDER BY c1', false) AS rows;
 
 
 -- adversarial keys: strings that sort differently by collation (case, accents, punctuation, digits, the empty string), numeric with NaN, floats with -0, NaN and infinities,

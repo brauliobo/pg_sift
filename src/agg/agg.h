@@ -33,5 +33,7 @@ extern void sift_hybrid_init(void);
 
 /* agg/plan/cte.c: the planner hook that plans the shared CTEs of a statement inline when that runs the aggregate scan for less */
 extern void sift_agg_cte_init(void);
+/* the parent's order of the scan of a sub-select whose groups leave sorted for it (agg/plan/order.c) */
+extern void sift_v6_order_init(void);
 
 #endif							/* SIFT_AGG_H */
