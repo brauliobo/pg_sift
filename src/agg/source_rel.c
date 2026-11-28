@@ -51,7 +51,7 @@ sift_v6_base_rel_ok(PlannerInfo *root, RelOptInfo *rel)
 {
 	RangeTblEntry *rte;
 
-	if (rel->reloptkind != RELOPT_BASEREL || rel->lateral_relids != NULL || agg_query_has_rls(root))
+	if (rel->reloptkind != RELOPT_BASEREL || IS_DUMMY_REL(rel) || rel->lateral_relids != NULL || agg_query_has_rls(root))
 		return false;
 	rte = planner_rt_fetch(rel->relid, root);
 	return sift_v6_rte_stored(rte) && !rte->inh && rte->tablesample == NULL && sift_v6_rel_has_source(root, rel);
