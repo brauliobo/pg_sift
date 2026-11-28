@@ -13,6 +13,8 @@
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
 #include "optimizer/tlist.h"
+#include "utils/fmgroids.h"
+#include "utils/lsyscache.h"
 #include "utils/selfuncs.h"
 #include "parser/parsetree.h"
 #include "utils/spccache.h"
@@ -174,6 +176,53 @@ fetch_cost(const V6Plan *p, double rows)
 	return rows * sift_v6_fetch_cost(false) + sift_agg_cold_share(p->rel->pages) * Min(rows, (double) p->rel->pages) * spc_random;
 }
 
+/* the column att of rel */
+static bool
+is_att(const Node *n, const RelOptInfo *rel, int att)
+{
+	return IsA(n, Var) && ((const Var *) n)->varno == rel->relid && ((const Var *) n)->varattno == att && ((const Var *) n)->varlevelsup == 0;
+}
+
+/* an equality of rel binds att to a constant */
+static bool
+bound_by_eq(const RelOptInfo *rel, int att)
+{
+	bool		bound = false;
+
+	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
+	{
+		const OpExpr *op = (const OpExpr *) ri->clause;
+
+		bound |= IsA(op, OpExpr) && list_length(op->args) == 2 && get_oprrest(op->opno) == F_EQSEL &&
+			((is_att(linitial(op->args), rel, att) && IsA(lsecond(op->args), Const)) || (IsA(linitial(op->args), Const) && is_att(lsecond(op->args), rel, att)));
+	}
+	return bound;
+}
+
+/*
+ * the rows reach the heap of the winners worst first: an equality binds the first key of the parts, which keep their rows in the order of the first sort key after it, and the statement takes
+ * that key descending, so each row displaces the worst winner
+ */
+static bool
+worst_first(const V6Plan *p)
+{
+	const int	lead = p->ops != NULL && p->ops->order != NULL ? p->ops->order->lead_att(p->relid, p->is_table) : 0;
+	int			atts[2] = {lead, p->spec.ntopk > 0 ? p->spec.key[p->spec.topk_item[0].pos].attno : 0};
+	bool		desc = false;
+
+	return lead > 0 && atts[1] > 0 && atts[1] != lead && OidIsValid(get_equality_op_for_ordering_op(p->spec.topk_item[0].sortop, &desc)) && desc && bound_by_eq(p->rel, lead) &&
+		sift_v6_rel_sorted_by(p->relid, p->is_table, atts, 2);
+}
+
+/* the heap of the kept winners of the rows: as PostgreSQL prices its bounded sort (two operators a comparison, log2(2 * kept) a row) when every row displaces a winner, else a descent a row */
+static Cost
+heap_cost(const V6Plan *p, double kept, double fed)
+{
+	if (worst_first(p))
+		return 2.0 * cpu_operator_cost * fed * log2(2.0 * Max(kept, 1.0));
+	return cpu_operator_cost * fed * log2(kept + 1.0);
+}
+
 /* the rows of the OFFSET of the query, when it is a constant */
 static double
 offset_rows(const Query *q)
@@ -196,7 +245,7 @@ rows_path(V6Plan *p, uint32 k, double offered, Cost scan, double fed, List *dims
 
 	p->spec.topn_desc = sift_v6_topn_desc(root, p->spec.ntopk);
 	p->spec.serial_because = sift_v6_par_rows_serial_why(root, p->rel, dims != NIL);
-	scan += Max(cpu_operator_cost * fed * log2(Min((double) k, offered) + 1.0),
+	scan += Max(heap_cost(p, Min((double) k, offered), fed),
 				cpu_operator_cost * fed * log2(page + 1.0) + sift_v6_topk_offset_cost(fed, Min((double) k, offered), page)) + sort_exprs_cost(root, fed) +
 		sift_v6_fetch_cost(p->is_table) * (kept - Min((double) k, offered));
 	price = (Path) {.startup_cost = scan + dims_startup,.total_cost = scan + cpu_tuple_cost * kept + fetch_cost(p, Max(kept - offset_rows(root->parse), 0.0)) + dims_total};

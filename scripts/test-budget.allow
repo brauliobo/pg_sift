@@ -10,7 +10,6 @@ sql	agg/array/image_native.sql	1	predates the budget of test/README.md
 sql	agg/calendar/periodic_dirty.sql	1	predates the budget of test/README.md
 sql	agg/combo/row.sql	1	predates the budget of test/README.md
 sql	agg/correlated/fanout.sql	1	predates the budget of test/README.md
-sql	agg/cost/losers.sql	1	predates the budget of test/README.md
 sql	agg/cost/speed.sql	1	predates the budget of test/README.md
 sql	agg/ctas_event_trigger.sql	1	predates the budget of test/README.md
 sql	agg/cte/scalar_consumers.sql	1	predates the budget of test/README.md
