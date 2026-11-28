@@ -23,15 +23,6 @@ col_vec_type(const UnCol *c)
 	return c->typid == NUMERICOID ? SVEC_NUM64 : un_vec_type(c->cls);
 }
 
-static bool
-key_is_month(const SiftV6Spec *spec, int key)
-{
-	for (int b = 0; b < spec->nbins; b++)
-		if (spec->bin[b].key == key)
-			return true;
-	return false;
-}
-
 /* the column of the table the statement names, when it is one the batches hold */
 static bool
 reads_batch(const SiftV6Col *c)
@@ -98,7 +89,7 @@ setup_cols(UnRun *u)
 
 	for (int i = 0; i < spec->nkeys; i++)
 		if (reads_batch(&spec->key[i]) && spec->key[i].derive == 0)
-			sift_v1_unnest_col_index(u, &spec->key[i], key_is_month(spec, i));
+			sift_v1_unnest_col_index(u, &spec->key[i], sift_v6_key_bin(spec, i) != NULL);
 	for (int v = 0; v < sift_v6_spec_nvec(spec); v++)
 		if (sift_v6_vec_col(spec, v) != NULL && reads_batch(sift_v6_vec_col(spec, v)) && sift_v6_vec_col(spec, v)->derive == 0)
 			sift_v1_unnest_col_index(u, sift_v6_vec_col(spec, v), false);
@@ -202,7 +193,7 @@ setup_pipe(UnRun *u, SiftV6Group *g, const SiftV6StarRun *star)
 	for (int i = 0; i < u->x->nrcol; i++)
 		u->pipe->rslot[i] = slot_of(u, &u->x->rcol[i], false);
 	for (int i = 0; i < spec->nkeys; i++)
-		u->pipe->key_slot[i] = slot_of(u, &spec->key[i], key_is_month(spec, i));
+		u->pipe->key_slot[i] = slot_of(u, &spec->key[i], sift_v6_key_bin(spec, i) != NULL);
 	for (int v = 0; v < sift_v6_spec_nvec(spec); v++)
 	{
 		const SiftV6Col *c = sift_v6_vec_col(spec, v);
