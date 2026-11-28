@@ -275,17 +275,19 @@ compute_columns(UnRun *u, const SiftV6Batch *b, const SiftBatchSel *bs)
 	}
 }
 
+/* the rows of the batch the WHERE keeps; a row whose array the leaves cannot hold has no flags of the tests, and is the heap's, whose row the whole WHERE decides */
 static void
-restrict_where(UnRun *u, const SiftV6Batch *b)
+restrict_where(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
 {
 	SiftBatchSel *bs = &u->bs;
 	uint64		keep[SIFT_VEC_WORDS];
 
 	for (int i = 0; i < u->spec->nfcols; i++)
-		u->wvecs[i] = u->wcol[i] < 0 ? NULL : (SiftVec *) &b->col[u->wcol[i]];
+		if (u->wcol[i] >= 0)
+			u->wvecs[i] = (SiftVec *) &b->col[u->wcol[i]];
 	sift_clause_eval(&u->where, u->wvecs, b->n, keep);
 	for (int w = 0; w < (b->n + 63) / 64; w++)
-		bs->mask[w] &= keep[w];
+		bs->mask[w] &= keep[w] | (u->where_flags && eb != NULL ? eb->poison[w] : 0);
 }
 
 /* the rows of the batch the quals no scan key says keep, decided on the columns as the statement reads them; a row whose array the leaves cannot hold is the heap's, which tests it */
@@ -384,15 +386,17 @@ sift_v1_unnest_batch(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *elem
 		bs->mask[w] = b->mask != NULL ? b->mask[w] : ~UINT64CONST(0);
 	if (b->n & 63)
 		bs->mask[words - 1] &= (UINT64CONST(1) << (b->n & 63)) - 1;
+	if (u->ntests > 0)
+		sift_v1_unnest_decide_tests(u, b, eb);
 	if (u->has_where)
-		restrict_where(u, b);
+		restrict_where(u, b, eb);
 	compute_columns(u, b, bs);
 	if (u->bq != NULL && eb != NULL)
 		restrict_quals(u, b, eb);
 	for (int w = 0; w < words; w++)
 		u->stats->rows += sift_pc64(bs->mask[w]);
 	if (u->ntests > 0)
-		sift_v1_unnest_run_tests(u, b, eb);
+		sift_v1_unnest_emit_tests(u, b);
 	else if (eb != NULL)
 		emit_elems(u, b, eb);
 	else
@@ -437,10 +441,18 @@ setup_clauses(UnRun *u, Relation host)
 		u->has_where = true;
 		bound = sift_v6_clause_bind(CurrentMemoryContext, u->x->where, spec, &u->where);
 		SIFT_INVARIANT(bound, "the WHERE clause of the aggregate scan of an unnest compiled when it was planned");
-		u->wvecs = palloc(Max(spec->nfcols, 1) * sizeof(SiftVec *));
+		u->wvecs = palloc0(Max(spec->nfcols, 1) * sizeof(SiftVec *));
 		u->wcol = palloc(Max(spec->nfcols, 1) * sizeof(int));
 		for (int i = 0; i < spec->nfcols; i++)
+		{
 			u->wcol[i] = reads_batch(&spec->fcol[i]) ? sift_v1_unnest_col_index(u, &spec->fcol[i], false) : -1;
+			if (sift_v6_col_is_flag(&spec->fcol[i]))
+			{
+				u->where_flags = true;
+				u->flag_used[spec->fcol[i].attno - SIFT_V6_XFLAG_VATT] = true;
+				u->wvecs[i] = &u->flagv[spec->fcol[i].attno - SIFT_V6_XFLAG_VATT];
+			}
+		}
 	}
 	if (u->x->elem_where != NIL)
 		u->eev = sift_v6_elem_eval_open(CurrentMemoryContext, u->x->elem_where);
