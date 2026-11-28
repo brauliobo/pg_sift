@@ -161,4 +161,88 @@ DROP FUNCTION same_rows(text);
 DROP FUNCTION spills_of(text);
 DROP FUNCTION written_blocks(text);
 DROP TABLE want_spills, gj, gs, gstale;
+
+-- Native string_agg replays spilled rows, combines serialized states and merges the groups of parallel workers.
+SET sift.agg_force = on;
+
+CREATE TABLE strings (id int, k int, g int, v text, amount float8) WITH (autovacuum_enabled = false);
+INSERT INTO strings
+SELECT i, i % 12000, i % 4,
+       CASE i % 4 WHEN 0 THEN NULL WHEN 1 THEN '' WHEN 2 THEN 'x' ELSE repeat('text', 4) END,
+       i % 12000
+FROM generate_series(1, 48000) i;
+CREATE INDEX strings_col ON strings USING sift_col (id, k, g, v, amount);
+VACUUM (FREEZE, ANALYZE) strings;
+
+CREATE VIEW string_groups AS
+SELECT k, string_agg(v, '|') AS separated, string_agg(v, '') AS empty_sep,
+       string_agg(v, NULL) AS null_sep, string_agg(v, ' / ') FILTER (WHERE id <= 12000) AS filtered,
+       percentile_cont(0.5) WITHIN GROUP (ORDER BY amount) AS median
+FROM strings GROUP BY k;
+
+SET sift.enable_agg = off;
+CREATE TEMP TABLE pg_groups AS TABLE string_groups;
+CREATE TEMP TABLE pg_states AS
+SELECT k, string_agg(v, '|') AS joined, min(v COLLATE "C") AS least
+FROM strings GROUP BY k;
+RESET sift.enable_agg;
+
+CREATE FUNCTION sift_string_plan(q text) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE j jsonb;
+BEGIN
+	EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF) ' || q INTO j;
+	RETURN j;
+END $$;
+
+SET work_mem = '128kB';
+SET hash_mem_multiplier = 1;
+SELECT jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "SiftAggV6" && @.Sift."I/O & Mem".Spills > 0)') AS v6_spilled
+FROM sift_string_plan('TABLE string_groups') n;
+SELECT count(*) AS differences
+FROM ((TABLE string_groups EXCEPT ALL TABLE pg_groups) UNION ALL
+      (TABLE pg_groups EXCEPT ALL TABLE string_groups)) diff;
+
+SELECT jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "SiftAggV6" && @.Sift."I/O & Mem".Spills > 0)') AS v6_spilled
+FROM sift_string_plan($q$SELECT k, string_agg(v, '|'), min(v COLLATE "C") FROM strings GROUP BY k$q$) n;
+CREATE TEMP TABLE sift_states AS
+SELECT k, string_agg(v, '|') AS joined, min(v COLLATE "C") AS least
+FROM strings GROUP BY k;
+SELECT count(*) AS differences
+FROM ((TABLE sift_states EXCEPT ALL TABLE pg_states) UNION ALL
+      (TABLE pg_states EXCEPT ALL TABLE sift_states)) diff;
+
+SELECT string_agg(v, ':') IS NULL AS all_null FROM strings WHERE k = 0;
+SELECT quote_nullable(string_agg(v, '')) AS empty_delimiter FROM strings WHERE k = 1;
+SELECT quote_nullable(string_agg(v, '|')) AS empty_values FROM strings WHERE k = 1;
+SELECT quote_nullable(string_agg(v, '|')) AS no_rows FROM strings WHERE id < 0;
+
+CREATE VIEW parallel_strings AS
+SELECT g, string_agg(v, ' / ') AS separated, string_agg(v, NULL) AS null_sep
+FROM strings GROUP BY 1;
+
+SET work_mem = '4MB';
+SET sift.enable_agg = off;
+CREATE TEMP TABLE pg_parallel AS TABLE parallel_strings;
+RESET sift.enable_agg;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SET min_parallel_index_scan_size = 0;
+SET max_parallel_workers_per_gather = 2;
+SET sift.test_agg_par_min_rows = 0;
+SELECT jsonb_path_exists(n, '$.** ? (@."Node Type" == "Gather" && @."Workers Launched" > 0)') AS workers,
+       jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "SiftAggV6" && @.Sift.Parallel."Partial Merge" > 0)') AS v6_merged
+FROM sift_string_plan('TABLE parallel_strings') n;
+WITH got AS MATERIALIZED (TABLE parallel_strings)
+SELECT count(*) AS differences
+FROM ((TABLE got EXCEPT ALL TABLE pg_parallel) UNION ALL (TABLE pg_parallel EXCEPT ALL TABLE got)) diff;
+
+SET max_parallel_workers = 0;
+WITH got AS MATERIALIZED (TABLE parallel_strings)
+SELECT count(*) AS differences_without_workers
+FROM ((TABLE got EXCEPT ALL TABLE pg_parallel) UNION ALL (TABLE pg_parallel EXCEPT ALL TABLE got)) diff;
+
+DROP VIEW parallel_strings, string_groups;
+DROP FUNCTION sift_string_plan(text);
+DROP TABLE pg_parallel, pg_groups, pg_states, sift_states, strings;
 DROP EXTENSION pg_sift;

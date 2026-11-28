@@ -1,9 +1,9 @@
 /*
  * agg/group/spill.c - the groups of SiftAggV6 that leave for the spill when the memory of the table is out, and come back one partition at a time.
  *
- * A group whose key is a value the table holds by a code (agg/datum.h) or whose MIN or MAX of text is a string in the arena of the groups stands for memory the record of its
+ * A group whose key is a value the table holds by a code (agg/datum.h) or whose text aggregate keeps its value in the arena of the groups stands for memory the record of its
  * slot does not carry. Its record is made of its values instead (own_flush): the keys as the serialized values of their codes (the hash of the group is that of the values, so that a
- * group meets its other records whatever the codes of the table that made each), the states, and the strings of the text winners. A partition is merged into a table whose codes and arena
+ * group meets its other records whatever the codes of the table that made each), the states, and the bytes of the text aggregates. A partition is merged into a table whose codes and arena
  * are its own (own_begin gives the ones of the partition before it back), and the groups of a spill that is read back are returned from that table, one partition after another
  * (v6g_spill_open, v6g_spill_next): what the groups hold is the memory of the table and of one partition.
  */
@@ -148,11 +148,11 @@ is_generic(const SiftV6Group *g, int k)
 	return g->gkeys != NULL && sift_v6_genkeys_is(g->gkeys, k);
 }
 
-/* the strings of the text winners of a state block: a winner that is not inline (a state of n values has its bytes in the arena of the groups) */
+/* the bytes of the text aggregates of a state block: a winner that is not inline (a state of n values has its bytes in the arena of the groups) */
 static inline bool
-tx_winner(const SiftV6Agg *a, const V6Acc *acc)
+tx_external(const SiftV6Agg *a, const V6Acc *acc)
 {
-	return v6g_is_text_mm(a) && acc->n > 0 && !(((const SiftTextSlot *) acc)->pad & SIFT_TSLOT_INLINE);
+	return v6g_is_text_slot(a) && acc->n > 0 && !(((const SiftTextSlot *) acc)->pad & SIFT_TSLOT_INLINE);
 }
 
 /* A record holds the bytes of a text winner once: the state of a winner equal to the one of an earlier aggregate (MIN and MAX of a group of one value) has that aggregate in its pad, from this bit, plus one */
@@ -160,18 +160,16 @@ tx_winner(const SiftV6Agg *a, const V6Acc *acc)
 
 /* the first aggregate before j whose text winner is the one of j, or -1 */
 static int
-same_winner(const SiftV6Group *g, const uint8 *ext, int j)
+same_text(const SiftV6Group *g, const uint8 *ext, int j)
 {
 	const SiftV6Agg *agg = g->spec->agg;
 	const SiftTextSlot *a = (const SiftTextSlot *) (ext + g->off[j]);
 
-	if (!tx_winner(&agg[j], (const V6Acc *) a))
-		return -1;
 	for (int i = 0; i < j; i++)
 	{
 		const SiftTextSlot *b = (const SiftTextSlot *) (ext + g->off[i]);
 
-		if (tx_winner(&agg[i], (const V6Acc *) b) && b->v1 == a->v1 && memcmp(g->tx.buf + b->v0, g->tx.buf + a->v0, (uint32) a->v1) == 0)
+		if (tx_external(&agg[i], (const V6Acc *) b) && b->v1 == a->v1 && memcmp(g->tx.buf + b->v0, g->tx.buf + a->v0, (uint32) a->v1) == 0)
 			return i;
 	}
 	return -1;
@@ -179,14 +177,14 @@ same_winner(const SiftV6Group *g, const uint8 *ext, int j)
 
 /* where the bytes of the text winner of aggregate i are in a record whose states start at states and whose winners at base */
 static const char *
-record_winner(const SiftV6Group *g, const uint8 *states, const char *base, int i)
+record_text(const SiftV6Group *g, const uint8 *states, const char *base, int i)
 {
 	for (int j = 0; j < i; j++)
 	{
 		SiftTextSlot t;
 
 		memcpy(&t, states + g->off[j], sizeof(t));
-		if (tx_winner(&g->spec->agg[j], (const V6Acc *) &t) && (t.pad >> TSLOT_SAME_SHIFT) == 0)
+		if (tx_external(&g->spec->agg[j], (const V6Acc *) &t) && (t.pad >> TSLOT_SAME_SHIFT) == 0)
 			base += (uint32) t.v1;
 	}
 	return base;
@@ -292,10 +290,11 @@ own_flush(const SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *buf, Sif
 		for (int j = 0; j < spec->naggs; j++)
 		{
 			const V6Acc *acc = (const V6Acc *) (ext + g->off[j]);
-			const int	same = same_winner(g, ext, j);
+			int			same;
 
-			if (!tx_winner(&spec->agg[j], acc))
+			if (!tx_external(&spec->agg[j], acc))
 				continue;
+			same = same_text(g, ext, j);
 			((SiftTextSlot *) (out.data + OWN_HDR + g->off[j]))->pad = (int64) (same + 1) << TSLOT_SAME_SHIFT;
 			if (same < 0)
 				appendBinaryStringInfo(&out, g->tx.buf + ((const SiftTextSlot *) acc)->v0, (int) acc->v1);
@@ -367,32 +366,30 @@ own_merge(const SiftRadixShape *sh, SiftRecMerge *m, const uint8 *rec)
 		}
 	}
 	first = at;
+	dst = sift_ht_ext(m->ht, v6g_slot_of(g, set, m->ht, key, str, nulls));
 	for (int j = 0; j < spec->naggs; j++)
-		if (tx_winner(&spec->agg[j], &src[j]))
+		if (v6g_is_text_slot(&spec->agg[j]) && src[j].n > 0)
 		{
-			SiftTextSlot *t = (SiftTextSlot *) &src[j];
-			const int64 n = t->n;
+			const SiftTextSlot *t = (const SiftTextSlot *) &src[j];
+			const bool inl = (t->pad & SIFT_TSLOT_INLINE) != 0;
 			const int64 same = t->pad >> TSLOT_SAME_SHIFT;
-			const char *bytes = same > 0 ? record_winner(g, rec + OWN_HDR, first, (int) same - 1) : at;
+			const char *bytes = inl ? (const char *) &t->v0 : same > 0 ? record_text(g, rec + OWN_HDR, first, (int) same - 1) : at;
 
-			t->pad = 0;
-			sift_tslot_set(&g->tx, t, bytes, (uint32) t->v1);
-			t->n = n;
-			if (same == 0)
+			v6g_ext_merge_text(g, &spec->agg[j], (V6Acc *) (dst + g->off[j]), &src[j], bytes);
+			if (!inl && same == 0)
 				at += (uint32) t->v1;
 		}
-	dst = sift_ht_ext(m->ht, v6g_slot_of(g, set, m->ht, key, str, nulls));
 	for (int j = 0; j < spec->naggs; j++)
 		if (spec->agg[j].kind == SV6_PCT_CONT)
 			at = sift_v6_pct_take(&g->tx, (V6Acc *) (dst + g->off[j]), &src[j], at, true);
 		else if (g->gen != NULL && g->gen->agg[j] != NULL)
 			at = v6_gen_state_take(g->gen, j, (V6Acc *) (dst + g->off[j]), &src[j], at);
-		else
+		else if (!v6g_is_text_slot(&spec->agg[j]))
 			v6g_merge_acc(g, &spec->agg[j], (V6Acc *) (dst + g->off[j]), &src[j]);
 	v6g_mem_check(g, false);
 }
 
-/* The winners of the text MIN and MAX of the sets of no keys outlive the arena they are in: they are copied out and set again in the one that is empty; their percentile_cont go to their sorts */
+/* Text states of ungrouped aggregates outlive the arena. Copy their values before clearing it and move their percentile_cont values to tuplesort. */
 static void
 tx_reset(SiftV6Group *g)
 {
@@ -407,7 +404,7 @@ tx_reset(SiftV6Group *g)
 
 			if (spec->agg[j].kind == SV6_PCT_CONT)
 				sift_v6_pct_sort(&g->tx, acc, g->pct_kb);
-			else if (tx_winner(&spec->agg[j], acc))
+			else if (tx_external(&spec->agg[j], acc))
 				keep[s * spec->naggs + j] = memcpy(MemoryContextAlloc(tmp, (uint32) acc->v1), g->tx.buf + acc->v0, (uint32) acc->v1);
 		}
 	if (g->tx.buf != NULL)
@@ -505,7 +502,7 @@ v6g_spill_own(SiftV6Group *g)
 	bool		values = g->gkeys != NULL || g->gen != NULL;
 
 	for (int j = 0; j < spec->naggs; j++)
-		values |= v6g_is_text_mm(&spec->agg[j]) || spec->agg[j].kind == SV6_PCT_CONT;
+		values |= v6g_is_text_slot(&spec->agg[j]) || spec->agg[j].kind == SV6_PCT_CONT;
 	if (!values || (g->ndist > 0 && g->gkeys != NULL) || (g->gen != NULL && !gen_spills(g)))
 		return;
 	g->own_recs = true;
@@ -624,7 +621,12 @@ v6g_rows_if_over(SiftV6Group *g)
 {
 	const uint64 lim = g->budget == UINT64_MAX ? UINT64_MAX : g->budget - g->dist_budget;
 
-	if (!g->frozen && over_budget(g) && v6g_rows_cheaper(g) && !arena_full(g) && v6g_group_bytes(g) <= lim + lim / 2)
+	if (g->frozen)
+	{
+		v6g_rows_spill_if_grown(g);
+		v6g_mem_check(g, false);
+	}
+	else if (over_budget(g) && v6g_rows_cheaper(g) && !arena_full(g) && v6g_group_bytes(g) <= lim + lim / 2)
 		v6g_freeze(g);
 	else
 		v6g_spill_if_over(g);

@@ -752,6 +752,7 @@ sift_v6_group_recycle(SiftV6Group *g)
 	v6g_bulk_free(g);
 	if (g->gen != NULL)
 		v6_gen_release(g->gen);
+	g->tx.used = 0;
 }
 
 /* the group tables of the sets that have no compact table to take the groups first */
@@ -821,6 +822,7 @@ sift_v6_group_finish(SiftV6Group *g)
 {
 	MemoryContext old = MemoryContextSwitchTo(g->cx);
 
+	v6g_rows_drain(g);
 	v6g_dist_finish(g);
 	v6g_bulk_settle(g);
 	plain_pcts(g, true);

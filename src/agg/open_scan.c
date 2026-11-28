@@ -35,7 +35,7 @@ class_ok(const SiftV6Col *c)
 static bool
 agg_ok(const SiftV6Agg *a)
 {
-	if (a->kind == SV6_GEN_PG || a->kind == SV6_OSA || a->kind == SV6_PCT_CONT || a->fclause != 0)
+	if (a->kind == SV6_GEN_PG || a->kind == SV6_OSA || a->kind == SV6_PCT_CONT || a->kind == SV6_STRING_AGG || a->fclause != 0)
 		return false;
 	return (!sift_v6_kind_reads_column(a->kind) || class_ok(&a->arg)) && (a->arg2.attno == 0 || class_ok(&a->arg2)) && a->nxcols == 0;
 }

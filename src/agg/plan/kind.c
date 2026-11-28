@@ -7,10 +7,13 @@
 #include "catalog/pg_aggregate.h"
 #include "catalog/pg_proc.h"
 #include "nodes/pathnodes.h"
+#include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 
 #include "agg/engine.h"
 #include "agg/ext.h"
+#include "agg/pct.h"
+#include "agg/plan/int.h"
 #include "agg/argext/argext.h"
 #include "agg/argext/sql.h"
 #include "agg/distinct/distinct.h"
@@ -46,6 +49,35 @@ sift_v6_agg_kind(const Aggref *a, SiftV6Kind *kind)
 	return true;
 }
 
+static const Const *
+string_agg_delimiter(const Aggref *a)
+{
+	if (a->aggfnoid != F_STRING_AGG_TEXT_TEXT || a->aggdistinct != NIL || a->aggorder != NIL)
+		return NULL;
+	const Expr *sep = ((const TargetEntry *) lsecond(a->args))->expr;
+
+	return IsA(sep, Const) ? (const Const *) sep : NULL;
+}
+
+bool
+sift_v6_agg_kind_with_constant(const Aggref *a, SiftV6Agg *g)
+{
+	const Const *sep = string_agg_delimiter(a);
+
+	if (sep != NULL)
+	{
+		g->kind = SV6_STRING_AGG;
+		g->sep = sep->constisnull ? NULL : DatumGetTextPP(sep->constvalue);
+		return true;
+	}
+	if (sift_v6_pct_cont_of(a, &g->frac))
+	{
+		g->kind = SV6_PCT_CONT;
+		return true;
+	}
+	return false;
+}
+
 bool
 sift_v6_kind_takes(SiftV6Kind kind, Oid typid)
 {
@@ -76,6 +108,8 @@ sift_v6_kind_takes(SiftV6Kind kind, Oid typid)
 			return cls == SV6C_BOOL;
 		case SV6_PCT_CONT:
 			return typid == FLOAT8OID;
+		case SV6_STRING_AGG:
+			return typid == TEXTOID;
 		case SV6_ARG_MAX:
 		case SV6_ARG_MIN:
 		case SV6_COUNT_ROWS:

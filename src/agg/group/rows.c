@@ -1,5 +1,5 @@
 /*
- * agg/group/rows.c - the rows of the groups a table that cannot spill its states has no room for (agg/group/rows.h).
+ * agg/group/rows.c - the input rows spilled by a frozen group table (agg/group/rows.h).
  */
 #include "postgres.h"
 
@@ -69,6 +69,7 @@ struct V6Rows
 	StringInfoData rec;
 	uint64		puts;			/* the rows sent to a partition, and their bytes */
 	uint64		bytes;
+	uint64		frozen_text_cap;
 	int			nslots;
 	int			set;
 	uint16		n;
@@ -293,7 +294,7 @@ v6g_rows_cheaper(const SiftV6Group *g)
 	bool		slots = g->gen == NULL && g->ndist == 0 && !g->spilled && rows_only(g->spec);
 
 	for (int j = 0; slots && j < g->spec->naggs; j++)
-		slots = !v6g_is_text_mm(&g->spec->agg[j]) && g->spec->agg[j].kind != SV6_PCT_CONT;
+		slots = !v6g_is_text_mm(&g->spec->agg[j]);
 	return slots && v6g_can_freeze(g);
 }
 
@@ -301,8 +302,10 @@ v6g_rows_cheaper(const SiftV6Group *g)
 void
 v6g_freeze(SiftV6Group *g)
 {
+	V6Rows	   *rs;
+
 	v6g_sets_unfold(g);
-	rows_of(g);
+	rs = rows_of(g);
 	for (int s = 0; s < g->nsets; s++)
 		if (g->set[s].nk > 0)
 		{
@@ -310,7 +313,29 @@ v6g_freeze(SiftV6Group *g)
 			g->set[s].frozen = true;
 			g->set[s].ht.lock_at = Max(g->set[s].ht.count, 1);
 		}
+	rs->frozen_text_cap = g->tx.cap;
 	g->frozen = true;
+}
+
+static void
+rows_unlock(SiftV6Group *g)
+{
+	for (int s = 0; s < g->nsets; s++)
+	{
+		g->set[s].frozen = false;
+		g->set[s].ht.lock_at = 0;
+	}
+	g->frozen = false;
+}
+
+void
+v6g_rows_spill_if_grown(SiftV6Group *g)
+{
+	if (g->own_recs && g->tx.cap > g->rows->frozen_text_cap)
+	{
+		rows_unlock(g);
+		v6g_spill_all(g);
+	}
 }
 
 /* ---- the rows read back ---- */
@@ -596,6 +621,23 @@ out_seal(V6Rows *rs)
 		}
 }
 
+void
+v6g_rows_drain(SiftV6Group *g)
+{
+	V6Rows	   *rs = g->rows;
+
+	if (!g->spilled || rs == NULL)
+		return;
+	out_seal(rs);
+	while (rs->npending > 0)
+	{
+		BufFile    *f = rs->pending[--rs->npending].file;
+
+		file_replay(g, rs, f);
+		BufFileClose(f);
+	}
+}
+
 bool
 v6g_rows_replay(SiftV6Group *g)
 {
@@ -613,21 +655,10 @@ v6g_rows_replay(SiftV6Group *g)
 	sift_v6_group_recycle(g);
 	if (g->gen != NULL)
 		v6_gen_restart(g->gen);
-	for (int s = 0; s < g->nsets; s++)
-	{
-		g->set[s].frozen = false;
-		g->set[s].ht.lock_at = 0;
-	}
-	g->frozen = false;
+	rows_unlock(g);
 	rs->level = next.level;
 	file_replay(g, rs, next.file);
 	BufFileClose(next.file);
-	while (g->spilled && rs->npending > 0)
-	{
-		next = rs->pending[--rs->npending];
-		file_replay(g, rs, next.file);
-		BufFileClose(next.file);
-	}
 	sift_v6_group_finish(g);
 	MemoryContextSwitchTo(old);
 	return true;

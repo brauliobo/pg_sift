@@ -50,7 +50,6 @@
 #include "agg/filter/pg.h"
 #include "agg/gen/gen.h"
 #include "agg/order/cut.h"
-#include "agg/pct.h"
 #include "agg/settings.h"
 #include "agg/plan/rewrite.h"
 #include "agg/refuse.h"
@@ -166,15 +165,11 @@ compile_distinct_row(V6Plan *p, const RowExpr *row, SiftV6Agg *g)
 	return true;
 }
 
-/* the kind of an aggregate of the statement: percentile_cont of a float8 keeps the values of a group in one arena (v6_pct.h) */
 static bool
 agg_kind_of(const V6Plan *p, const Aggref *unfiltered, SiftV6Agg *g)
 {
-	if (sift_v6_pct_cont_of(unfiltered, &g->frac))
-	{
-		g->kind = SV6_PCT_CONT;
+	if (sift_v6_agg_kind_with_constant(unfiltered, g))
 		return true;
-	}
 	if (!sift_v6_agg_kind(unfiltered, &g->kind))
 		return false;
 	if ((g->kind == SV6_COUNT || g->kind == SV6_COUNT_DISTINCT) && sift_v6_count_counts_rows(p->root, unfiltered))
@@ -211,6 +206,7 @@ sift_v6_compile_agg_native(V6Plan *p, Aggref *agg)
 	else if (g.kind != SV6_COUNT_STAR)
 	{
 		const bool	two = g.kind == SV6_ARG_MAX || g.kind == SV6_ARG_MIN;
+		const bool	string_agg = g.kind == SV6_STRING_AGG;
 
 		Expr	   *arg = list_length(unfiltered.args) > 0 ? sift_v6_plan_json_vars(p, ((TargetEntry *) linitial(unfiltered.args))->expr, true) : NULL;
 		foreach_ptr(Var, y, g.kind == SV6_COUNT ? sift_v6_count_present_vars(p->root, &unfiltered) : NIL)
@@ -219,10 +215,10 @@ sift_v6_compile_agg_native(V6Plan *p, Aggref *agg)
 			if (sift_v6_read_of(p, arg, true, &g.arg))
 				break;
 		}
-		const bool	score = !two && !sift_v6_kind_distinct(g.kind) && sift_v6_score_col(p, arg, &g.arg);
+		const bool	score = !two && !string_agg && !sift_v6_kind_distinct(g.kind) && sift_v6_score_col(p, arg, &g.arg);
 		const bool	derived_ok = !two && !sift_v6_kind_valued(g.kind);
 
-		if (list_length(unfiltered.args) != (two ? 2 : 1) ||
+		if (list_length(unfiltered.args) != (two || string_agg ? 2 : 1) ||
 			!(score || ((sift_v6_read_of(p, arg, !two, &g.arg) || (derived_ok && (sift_v6_derived_col(p, arg, false, &g.arg) || sift_v6_pg_derived_col(p, arg, false, &g.arg)))) && sift_v6_kind_takes(g.kind, g.arg.typid))) ||
 			(sift_v6_col_class(&g.arg) == SV6C_DATUM && !(g.kind == SV6_COUNT_DISTINCT && sift_dkey_datum_type(g.arg.typid))))
 			return false;
@@ -236,7 +232,7 @@ sift_v6_compile_agg_native(V6Plan *p, Aggref *agg)
 			return false;
 		cls = sift_v6_class(g.arg.typid);
 		coll = exprCollation((Node *) ((TargetEntry *) linitial(unfiltered.args))->expr);
-		if (cls == SV6C_TEXT && !((g.kind == SV6_MIN || g.kind == SV6_MAX) ? sift_collate_is_c(coll) : sift_text_bytes_equal(coll)))
+		if (cls == SV6C_TEXT && !string_agg && !((g.kind == SV6_MIN || g.kind == SV6_MAX) ? sift_collate_is_c(coll) : sift_text_bytes_equal(coll)))
 			return false;
 	}
 	spec_room(p, false);

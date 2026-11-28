@@ -17,7 +17,7 @@
 #include "agg/osa/round.h"
 #include "agg/pct.h"
 
-#define PCT_CHUNK_FIRST	64
+#define PCT_CHUNK_FIRST	2
 #define PCT_CHUNK_LAST	8192
 #define PCT_SORT_AFTER	16384			/* values a state keeps in the arena before they go to its sort */
 #define PCT_GROUP_KB	64				/* the work_mem of the sort of a group merged from a spill: each group past PCT_SORT_AFTER values has one */

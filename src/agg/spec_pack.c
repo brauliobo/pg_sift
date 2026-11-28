@@ -75,6 +75,21 @@ desc_list(const char *desc)
 	return desc != NULL ? list_make1(makeString(pstrdup(desc))) : NIL;
 }
 
+static List *
+pack_delimiters(const SiftV6Spec *s)
+{
+	List	   *delimiters = NIL;
+
+	for (int j = 0; j < s->naggs; j++)
+		if (s->agg[j].kind == SV6_STRING_AGG)
+		{
+			const text *sep = s->agg[j].sep;
+
+			delimiters = lappend(delimiters, makeConst(TEXTOID, -1, InvalidOid, -1, PointerGetDatum(sep), sep == NULL, false));
+		}
+	return delimiters;
+}
+
 List *
 sift_v6_spec_pack(const SiftV6Spec *s)
 {
@@ -121,7 +136,8 @@ sift_v6_spec_pack(const SiftV6Spec *s)
 	l = list_concat(l, list_make3(desc_list(s->agg_desc), s->jmembers, desc_list(s->serial_because)));
 	l = lappend(l, s->topk_count);
 	l = lappend(l, s->prune != NULL ? list_make3(s->prune, s->prune_rels, s->prune_array) : NIL);
-	return lappend(lappend(lappend(l, s->skip), sift_v6_marker_pack(s->marker)), s->ord_expr);
+	l = lappend(lappend(lappend(l, s->skip), sift_v6_marker_pack(s->marker)), s->ord_expr);
+	return lappend(l, pack_delimiters(s));
 }
 
 SiftV6Spec *
@@ -129,6 +145,8 @@ sift_v6_spec_unpack(const List *l, ParamListInfo params)
 {
 	const List *ints = linitial(l);
 	SiftV6Spec *s = palloc0(sizeof(SiftV6Spec));
+	const List *delimiters = list_nth(l, 18);
+	int			sep_at = 0;
 	int			at = 4;
 
 	s->relid = (Oid) list_nth_int(ints, 0);
@@ -146,6 +164,12 @@ sift_v6_spec_unpack(const List *l, ParamListInfo params)
 		*a = (SiftV6Agg) {.kind = list_nth_int(ints, at),.restype = (Oid) list_nth_int(ints, at + 1),.nxcols = list_nth_int(ints, at + 2)};
 		at += 3;
 		a->frac = bits_f64(take_int64(ints, &at));
+		if (a->kind == SV6_STRING_AGG)
+		{
+			const Const *sep = list_nth(delimiters, sep_at++);
+
+			a->sep = sep->constisnull ? NULL : DatumGetTextPP(sep->constvalue);
+		}
 		a->arg = take_col(ints, &at);
 		a->arg2 = take_col(ints, &at);
 		a->fclause = list_nth_int(ints, at++);
