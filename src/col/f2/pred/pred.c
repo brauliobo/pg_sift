@@ -9,6 +9,7 @@
 #include "col/f2/pred/pred.h"
 #include "col/f2/pred/ext.h"
 #include "col/like/simd.h"
+#include "core/cmp.h"
 #include "core/compat.h"
 #include "core/hash.h"
 #include "port/pg_bitutils.h"
@@ -375,6 +376,22 @@ sift_f2_pred_row(const SiftColDef *d, const SiftColPred *p, SiftPredSet *ps, con
 	if (p->op == SIFT_COLOP_IN || p->op == SIFT_COLOP_NOTIN)
 		return (cv->kind == SIFT_CELL_INT ? sift_f2_in_i64(ps, p, cv->i[r]) : sift_f2_in_f8(ps, p, cv->f[r])) == (p->op == SIFT_COLOP_IN) ? V_YES : V_NO;
 	return sift_f2_cmp_op(p->op, cv->kind == SIFT_CELL_INT ? (cv->i[r] < p->vals[0].v.i ? -1 : cv->i[r] > p->vals[0].v.i) : sift_f2_f8_cmp(cv->f[r], p->vals[0].v.f)) ? V_YES : V_NO;
+}
+
+void
+sift_f2_pred_refuse(const SiftColDef *d, const SiftColPred *p, SiftPredSet *ps, const ColView *cv, int n, uint64 *sel)
+{
+	const bool	cmp = cv->kind == SIFT_CELL_INT && cv->tag == NULL && p->op >= SIFT_COLOP_EQ && p->op <= SIFT_COLOP_GE && !sift_f2_undecided(d, p);
+	const int64 c = cmp ? p->vals[0].v.i : 0;
+
+	for (int w = 0; w * 64 < n; w++)
+		for (uint64 bits = sel[w]; bits != 0; bits &= bits - 1)
+		{
+			const int	r = w * 64 + pg_rightmost_one_pos64(bits);
+
+			if (cmp ? cv->isnull[r] || !sift_f2_cmp_op(p->op, SIFT_CMP3(cv->i[r], c)) : sift_f2_pred_row(d, p, ps, cv, r) == V_NO)
+				sel[w] &= ~(UINT64CONST(1) << (r & 63));
+		}
 }
 
 int

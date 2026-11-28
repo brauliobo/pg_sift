@@ -13,6 +13,8 @@ typedef struct SiftTblF2Prune SiftTblF2Prune;
 extern void sift_tbl_f2_scan_set_prune(TableScanDesc scan, const SiftTblF2Prune *prune);
 /* Granule g of the part has no row that passes the predicates; gm: what the column deltas of the snapshot patch in it */
 extern bool sift_tbl_f2_prune_granule(const SiftTblF2Prune *p, Relation rel, const SiftF2Store *store, SiftF2PartPin *pin, uint32 g, const SiftColDeltaGranMap *gm);
+/* The rows of sel that a predicate refuses on the stored value of its attribute leave it, as the qual of the SeqScan would drop them; the rows left */
+extern uint16 sift_tbl_f2_prune_rows(const SiftTblF2Prune *p, Relation rel, SiftF2GranuleBuf *gb, uint64 *sel);
 /* The executor hook that begins the scans of a plan with their predicates */
 extern void sift_tbl_f2_prune_init(void);
 

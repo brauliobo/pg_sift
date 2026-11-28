@@ -2,6 +2,7 @@
  * table/f2/scan_prune.c - the granules a plain scan of a sift_table (a SeqScan, under a SELECT, an UPDATE or a DELETE) does not read: its quals that the store decides (core/store/table_qual.h)
  * become predicates on the leaves, and a granule whose zone of a leaf says no row passes one of them is skipped before a byte of it is decoded. The SeqScan keeps every qual and judges each row it
  * gets: the zones only take away granules no row of which it would keep. A granule some column delta of the snapshot patches in a column of the quals keeps no zone that holds for it, and is read.
+ * In a granule that is read, a row whose stored integer or float value of an attribute a predicate refuses (the column decoded with the patches the slot would show) gets no slot either.
  *
  * The scan of a SeqScan is begun by the executor at its first row, with no keys: the scans of the plan that the quals can prune are begun when the statement starts, with the predicates, and the
  * executor takes the scan it finds. A parallel scan and the scan of an EvalPlanQual recheck read every granule.
@@ -14,10 +15,13 @@
 
 #include "col/f2/f2.h"
 #include "col/f2/part/pin_scan.h"
+#include "col/f2/pred/pred.h"
+#include "col/f2/store/schema.h"
 #include "col/f2/store/scan.h"
 #include "core/catalog.h"
 #include "core/compat.h"
 #include "core/meta_peek.h"
+#include "core/popcount.h"
 #include "core/store/table_qual.h"
 #include "table/dispatch.h"
 #include "table/f2/col_delta/col_delta.h"
@@ -27,6 +31,7 @@
 struct SiftTblF2Prune
 {
 	SiftColPred *preds;
+	SiftPredSet *psets;
 	int			npreds;
 	uint64		attnum_bloom;	/* of the attributes of the quals, and of the TID remaps: a column delta with any of them leaves its granule to the rows */
 };
@@ -37,6 +42,44 @@ bool
 sift_tbl_f2_prune_granule(const SiftTblF2Prune *p, Relation rel, const SiftF2Store *store, SiftF2PartPin *pin, uint32 g, const SiftColDeltaGranMap *gm)
 {
 	return (gm == NULL || (gm->attnum_bloom & p->attnum_bloom) == 0) && sift_f2_store_zones_exclude(rel, store, pin, p->preds, p->npreds, g);
+}
+
+/* The integer or float column of the granule that holds the attribute of a predicate as the slot reads it (sift_f2_slot_store), decoded; false for any other leaf, which the rows judge */
+static bool
+attr_view(Relation rel, SiftF2GranuleBuf *gb, const SiftColPred *pr, ColView *v)
+{
+	const SiftF2Store *store = gb->store;
+	const SiftF2ColMap *map = gb->pin->col_map;
+	const int	leaf = pr->col,
+				attno = store->leaf_attno[leaf],
+				phys = map != NULL ? map->phys_col[leaf] : leaf;
+	const SiftCellKind kind = store->kinds[leaf];
+
+	if (store->att_first[attno] != leaf || phys < 0 || (kind != SIFT_CELL_INT && kind != SIFT_CELL_F8) || (map != NULL && map->phys_kind[leaf] != kind) ||
+		sift_f2_pred_nleaves(store->schema->cols, pr) != 1)
+		return false;
+	if (!gb->col_decoded[phys])
+		sift_f2_gbuf_decode(gb, phys, kind, sift_tbl_extra(store)->has_wide || sift_f2_attr_may_have_exceptions(TupleDescAttr(RelationGetDescr(rel), attno - 1)));
+	*v = (ColView) {.kind = kind,.isnull = gb->col_isnull[phys],.tag = gb->col_tag[phys],.i = gb->col_i[phys],.f = gb->col_f[phys]};
+	return true;
+}
+
+uint16
+sift_tbl_f2_prune_rows(const SiftTblF2Prune *p, Relation rel, SiftF2GranuleBuf *gb, uint64 *sel)
+{
+	uint16		left = 0;
+
+	for (int k = 0; k < p->npreds; k++)
+	{
+		const SiftColPred *pr = &p->preds[k];
+		ColView		v;
+
+		if (attr_view(rel, gb, pr, &v))
+			sift_f2_pred_refuse(&gb->store->schema->cols[pr->col], pr, &p->psets[k], &v, gb->nrows, sel);
+	}
+	for (int w = 0; w * 64 < gb->nrows; w++)
+		left += (uint16) sift_pc64(sel[w]);
+	return left;
 }
 
 /* The predicates of the quals of the scan the store decides, in the statement's memory; NULL when none */
@@ -64,7 +107,7 @@ prune_of(Relation rel, const List *qual)
 	if (!q.possible || q.npreds == 0)
 		return NULL;
 	p = palloc(sizeof(SiftTblF2Prune));
-	*p = (SiftTblF2Prune) {.preds = q.preds,.npreds = q.npreds,.attnum_bloom = sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP)};
+	*p = (SiftTblF2Prune) {.preds = q.preds,.psets = sift_f2_pred_sets_new(CurrentMemoryContext, q.npreds),.npreds = q.npreds,.attnum_bloom = sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP)};
 	for (int i = 0; i < q.nkeys; i++)
 		p->attnum_bloom |= sift_cd_att_bit(q.keys[i].sk_attno);
 	return p;
