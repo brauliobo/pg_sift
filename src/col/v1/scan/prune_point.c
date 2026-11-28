@@ -501,3 +501,32 @@ scan_prune_point(SiftColSource *src, SiftColSegment *seg, ColCursor *c, int i, i
 	pfree(keys);
 	return ok;
 }
+
+bool
+scan_point_count(SiftColSource *src, SiftColSegment *seg, const SiftColPred *p, uint64 *rows)
+{
+	const SiftColDef *def = &seg->schema->cols[p->col];
+	SiftCTest	t;
+	int			nkeys;
+	int64	   *keys;
+	uint32	   *list,
+				n;
+	bool		ok;
+
+	if (sift_cseg_point_count(seg, p->col) == 0 || sift_cseg_point_is_tid(seg, p->col))
+		return false;
+	if (def->store == SIFT_COLS_STR)
+		seg_test(src, seg, def, p, &t);
+	else
+		make_test(src, def, NULL, p, &t);
+	if ((keys = scan_point_keys(&t, &nkeys)) == NULL)
+		return false;
+	ok = nkeys == 1 && sift_cseg_point_rows(seg, p->col, keys, 1, &list, &n);
+	if (ok)
+	{
+		*rows = n;
+		pfree(list);
+	}
+	pfree(keys);
+	return ok;
+}

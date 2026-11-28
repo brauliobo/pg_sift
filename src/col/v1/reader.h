@@ -82,6 +82,8 @@ typedef struct SiftV1ReaderOps
 	 * false when it keeps none of leaf, or cannot answer net of them */
 	bool		(*unit_except) (void *impl, const SiftSrcUnit *unit, int leaf);
 	bool		(*seg_count) (void *impl, const SiftSrcUnit *unit, int leaf, SiftColOp op, const SiftColValue *c, uint64 *rows);
+	/* count(*) of the rows of that segment whose list owns the value of p, an equality on an element leaf, from its point directory (sift_col_unit_seg_elems); false: the segment is read */
+	bool		(*seg_elem_count) (void *impl, const SiftSrcUnit *unit, const SiftColPred *p, uint64 *rows);
 	/* count(*) of the rows of that segment whose key of leaf lies in r, from the global order of the leaf: the entries of its exact units, and the superblocks of the others in *read (in cx),
 	 * which are read (sift_col_unit_seg_range); false: the segment is read */
 	bool		(*seg_range_count) (void *impl, const SiftSrcUnit *unit, int leaf, const SiftColRange *r, MemoryContext cx, uint64 *rows, Bitmapset **read);

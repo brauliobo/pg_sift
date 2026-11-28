@@ -199,5 +199,10 @@ extern void sift_v1_unnest_read(UnRun *u, Relation heap, Relation index, ScanKey
 extern void sift_v1_unnest_close(UnRun *u);
 /* store_ops_unnest_cube.c: the sink that answers units of the open run from the rollup of their array, into the group of its pipe; NULL when the statement is not one the rollups hold */
 extern SiftV1UnitSink *sift_v1_unnest_cube_begin(UnRun *u);
+/*
+ * store_ops_unnest_count.c: the sink that answers count(*) of the rows whose list owns one value from the point directories of the segments, into the group of the pipe of the open run, next the
+ * sink of the units it does not answer (NULL: they are read); next when the statement is no such count. Not for a participant of a parallel run, whose morsels split the units of a segment
+ */
+extern SiftV1UnitSink *sift_v1_unnest_count_begin(const UnRun *u, SiftV1UnitSink *next);
 
 #endif							/* SIFT_COL_V1_ENGINE_V1_STORE_OPS_UNNEST_H */

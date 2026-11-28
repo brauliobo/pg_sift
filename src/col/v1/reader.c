@@ -422,6 +422,14 @@ idx_seg_count(void *impl, const SiftSrcUnit *unit, int leaf, SiftColOp op, const
 }
 
 static bool
+idx_seg_elem_count(void *impl, const SiftSrcUnit *unit, const SiftColPred *p, uint64 *rows)
+{
+	SiftV1Idx  *r = impl;
+
+	return !r->sel.compact && sift_col_unit_seg_elems(&r->unit, p, rows);
+}
+
+static bool
 idx_seg_range_count(void *impl, const SiftSrcUnit *unit, int leaf, const SiftColRange *range, MemoryContext cx, uint64 *rows, Bitmapset **read)
 {
 	SiftV1Idx  *r = impl;
@@ -469,6 +477,7 @@ const SiftV1ReaderOps sift_v1_idx_reader = {
 	.unit_presence = idx_unit_presence,
 	.unit_seg = idx_unit_seg,
 	.seg_count = idx_seg_count,
+	.seg_elem_count = idx_seg_elem_count,
 	.seg_range_count = idx_seg_range_count,
 	.super = idx_super,
 	.split = idx_split,
