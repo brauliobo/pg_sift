@@ -18,6 +18,7 @@
 #include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
+#include "core/xid_cache.h"
 
 /* An array of n of width bytes, as many as the deletes of a bulk delete or of the adoption of a compaction, which are more than one allocation holds */
 static void *
@@ -407,6 +408,44 @@ index_unbuilt(Relation rel)
 	return rel->rd_rel->relkind == RELKIND_INDEX && !rel->rd_index->indisvalid;
 }
 
+/* A record whose deleter aborted deletes nothing: it goes, so that a later delete of the same row is the one that marks it */
+static int
+drop_aborted(SiftPendDelRec *recs, int n)
+{
+	SiftXidHorizonCache hc;
+	int			out = 0;
+
+	sift_xid_horizon_init(&hc, InvalidFullTransactionId);
+	for (int i = 0; i < n; i++)
+		if (!TransactionIdIsNormal(recs[i].xmax) || sift_xid_horizon_status(&hc, recs[i].xmax) != SIFT_H_ABORTED)
+			recs[out++] = recs[i];
+	return out;
+}
+
+/*
+ * The deletes whose row no part holds that wait in the pending buffer, in *out: those of an index CREATE INDEX CONCURRENTLY has not made valid yet, which is still given rows, and those whose
+ * deleter is running, whose row is in a part its writer has not published yet. The others have nothing left to do: their row was compacted away with its part, or its inserter aborted
+ */
+static int
+unresolved_waiting(Relation rel, const SiftPendDelRec *recs, int n, const bool *done, SiftPendDelRec **out)
+{
+	const bool	unbuilt = index_unbuilt(rel);
+	SiftXidHorizonCache hc;
+	int			nun = 0,
+				k = 0;
+
+	for (int i = 0; i < n; i++)
+		nun += !done[i];
+	if (nun == 0)
+		return 0;
+	sift_xid_horizon_init(&hc, InvalidFullTransactionId);
+	*out = del_array(nun, sizeof(SiftPendDelRec), 0);
+	for (int i = 0; i < n; i++)
+		if (!done[i] && (unbuilt || (TransactionIdIsNormal(recs[i].xmax) && sift_xid_horizon_status(&hc, recs[i].xmax) == SIFT_H_RUNNING)))
+			(*out)[k++] = recs[i];
+	return k;
+}
+
 static int
 del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs_in, int n_in, bool fold, const SiftPartSpec *spec, SiftMemTracker *mem)
 {
@@ -423,10 +462,12 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 				nsettle,
 				npin,
 				nin_recs,
+				nwaiting,
 				resolved = 0;
 	BlockNumber settled = InvalidBlockNumber;
 	SiftPendDelRec *recs,
 			   *keep,
+			   *waiting = NULL,
 			   *pend = NULL;
 	BlockNumber *pend_pages = NULL;
 	bool	   *done,
@@ -454,7 +495,7 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 		memcpy(recs, pend, npend * sizeof(SiftPendDelRec));
 	if (n_in > 0)
 		memcpy(recs + npend, recs_in, n_in * sizeof(SiftPendDelRec));
-	n = sift_pend_del_unpair(recs, npend + n_in, index_unbuilt(rel) ? npend + n_in : 0, &keep, &nkeep);
+	n = drop_aborted(recs, sift_pend_del_unpair(recs, npend + n_in, 0, &keep, &nkeep));
 	nsettle = fold ? nkeep : 0;
 	npin = sift_pend_del_settleable(rel, part_id, pend_pages, fold ? npend_pages : 0, &nin_recs);
 	done = del_array(n, sizeof(bool), MCXT_ALLOC_ZERO);
@@ -520,10 +561,7 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 	sift_u64_set_free(&remapped);
 	sift_cd_remap_free(rm);
 	append_deltas(rel, part_id, parts, pm, nparts, recs, n, taken);
-	if (index_unbuilt(rel))
-		for (int i = 0; i < n; i++)
-			if (!done[i])
-				keep[nkeep++] = recs[i];
+	nwaiting = unresolved_waiting(rel, recs, n, done, &waiting);
 	for (int p = 0; p < nparts; p++)
 		ncow += pm[p].nm > 0 && !taken[p];
 	updated = palloc(Max(ncow, 1) * sizeof(SiftPartDesc));
@@ -562,6 +600,8 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 	sift_pend_del_settle_pages(rel, part_id, pend_pages, npin);
 	if (nkeep > nsettle)
 		(void) sift_pend_del_append(rel, part_id, key_lo, keep + nsettle, nkeep - nsettle);
+	if (nwaiting > 0)
+		(void) sift_pend_del_append(rel, part_id, key_lo, waiting, nwaiting);
 	(void) sift_mem_used(mem);
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 	return resolved;
