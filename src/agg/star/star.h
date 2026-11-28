@@ -193,6 +193,8 @@ extern bool sift_star_dim_add_key(SiftStarDim *d, const SiftStarRow *row);
 /* the index over the rows added */
 extern void sift_star_dim_finish(SiftStarDim *d);
 extern void sift_star_dim_free(SiftStarDim *d);
+/* The finished table as a join of shape sh reads it (its own mode, the payload column c of it in column pay_of[c] of the table): the arrays of the table, never freed through the view */
+extern void sift_star_dim_view(SiftStarDim *view, const SiftStarDim *table, const SiftStarShape *sh, const int *pay_of);
 /* The finished table as one block of bytes (agg/star/flat.c): its size, its copy into dst (MAXALIGN'd), and the table that reads the arrays of such a block in place (never freed, never written) */
 extern uint64 sift_star_dim_flat_bytes(const SiftStarDim *d);
 extern void sift_star_dim_flat_write(const SiftStarDim *d, char *dst);

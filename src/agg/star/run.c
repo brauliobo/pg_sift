@@ -520,7 +520,7 @@ build_dim(SiftV6StarRun *r, int d, uint32 pass)
 	{
 		const bool	keep = pass == 0 && r->nparts[d] == 1 && r->dc[d] != NULL;
 		SiftStarShape sh;
-		const SiftStarDim *hit = NULL;
+		bool		hit = false;
 		SiftV6SharedDim *share = NULL;
 		bool		fits,
 					small,
@@ -530,11 +530,10 @@ build_dim(SiftV6StarRun *r, int d, uint32 pass)
 		if (!keep && pass == 0 && r->nparts[d] == 1)
 		{
 			shape_of(r->x, d, r->budget, &sh);
-			share = sift_v6_shared_dim_open(r->ps[d], &r->x->dim[d], &sh, &hit);
+			share = sift_v6_shared_dim_open(r->ps[d], &r->x->dim[d], &sh, &r->dim[d], &hit);
 		}
-		if (hit != NULL)
+		if (hit)
 		{
-			r->dim[d] = *hit;
 			r->shared[d] = true;
 			r->nshared++;
 			break;

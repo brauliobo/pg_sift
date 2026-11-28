@@ -24,14 +24,15 @@ extern void sift_v6_lookup_mark(const SiftStarDim *d, const uint32 *dim_row, uin
 extern uint32 sift_v6_lookup_unmatched(const SiftStarDim *d, uint32 *next, uint32 *dim_row, uint32 cap);
 
 /*
- * The tables of the dimensions are shared between the nodes of one statement: a dimension that is a plain scan of a table (the arms of a UNION ALL, a CTE read several times, a self join each
- * join the same small table) is read once into a table that lives as long as the statement, and the node that finds it there uses it. The table must be the same: the same relation, columns and
- * conditions of the scan, and the same keys, payload and mode (a dimension a RIGHT or FULL join keeps is marked by its own node, and is not shared).
+ * The tables of the dimensions are shared between the nodes of one statement: a dimension that is a plain or index scan of a table (the arms of a UNION ALL, a CTE read several times, a self join
+ * each join the same small table) is read once into a table that lives as long as the statement, and the node that finds it there uses it. The rows must be the same: the same relation and
+ * conditions of the scan, the same keys, and every payload column the node reads. The mode of the join is the node's own: an inner, semi, anti or left join probes the same table (a dimension a
+ * RIGHT or FULL join keeps is marked by its own node, and is not shared).
  */
 typedef struct SiftV6SharedDim SiftV6SharedDim;
 
-/* NULL when the dimension of plan ps cannot be shared; else *hit is the table another node read (NULL: none yet, and the context to read it into is sift_v6_shared_dim_cx of the result) */
-extern SiftV6SharedDim *sift_v6_shared_dim_open(const PlanState *ps, const SiftV6XDim *xd, const SiftStarShape *sh, const SiftStarDim **hit);
+/* NULL when the dimension of plan ps cannot be shared or *hit: *dim is then the table another node read, as this node's shape reads it; else nothing was read yet, into sift_v6_shared_dim_cx of the result */
+extern SiftV6SharedDim *sift_v6_shared_dim_open(const PlanState *ps, const SiftV6XDim *xd, const SiftStarShape *sh, SiftStarDim *dim, bool *hit);
 extern MemoryContext sift_v6_shared_dim_cx(const SiftV6SharedDim *h);
 /* The table was read in that context: the next node of the statement finds it */
 extern void sift_v6_shared_dim_publish(SiftV6SharedDim *h, const SiftStarDim *dim);

@@ -476,6 +476,24 @@ sift_star_dim_finish(SiftStarDim *d)
 }
 
 void
+sift_star_dim_view(SiftStarDim *view, const SiftStarDim *table, const SiftStarShape *sh, const int *pay_of)
+{
+	*view = *table;
+	view->shape = *sh;
+	for (int c = 0; c < sh->npay; c++)
+	{
+		const int	from = sh->nkeys + pay_of[c];
+
+		view->col[sh->nkeys + c] = table->col[from];
+		view->len[sh->nkeys + c] = table->len[from];
+		view->null[sh->nkeys + c] = table->null[from];
+		view->dpay[c] = table->dpay[pay_of[c]];
+		view->dnull[c] = table->dnull[pay_of[c]];
+		view->dlen[c] = table->dlen[pay_of[c]];
+	}
+}
+
+void
 sift_star_dim_free(SiftStarDim *d)
 {
 	for (int c = 0; c < ncols_of(&d->shape); c++)
