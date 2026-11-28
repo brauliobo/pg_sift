@@ -18,6 +18,7 @@
 #include "agg/dim_cache.h"
 #include "agg/join/lookup.h"
 #include "agg/star/keys.h"
+#include "agg/star/leaves.h"
 #include "agg/star/run.h"
 #include "core/memtrack.h"
 
@@ -27,6 +28,7 @@ struct SiftV6StarRun
 {
 	const SiftV6Ext *x;
 	PlanState  *ps[SIFT_STAR_MAX_DIMS];
+	SiftV6DimLeaves *leaves[SIFT_STAR_MAX_DIMS];	/* the rows of the plan from the leaves of an index of its table (agg/star/leaves.h); NULL: from the plan */
 	SiftStarDim dim[SIFT_STAR_MAX_DIMS];
 	bool		have[SIFT_STAR_MAX_DIMS];
 	bool		read[SIFT_STAR_MAX_DIMS];	/* the plan has run: it is rescanned before it runs again */
@@ -85,6 +87,7 @@ sift_v6_star_begin(const SiftV6Ext *x, PlanState *const *children, MemoryContext
 	for (int d = 0; d < x->ndims; d++)
 	{
 		r->ps[d] = children[d];
+		r->leaves[d] = sift_v6_dim_leaves(children[d], cx);
 		r->nparts[d] = r->nchunks[d] = 1;
 	}
 	return r;
@@ -296,7 +299,7 @@ static TupleTableSlot *
 next_row(SiftV6StarRun *r, int d)
 {
 	MemoryContext old = MemoryContextSwitchTo(r->qcx);
-	TupleTableSlot *slot = ExecProcNode(r->ps[d]);
+	TupleTableSlot *slot = r->leaves[d] != NULL ? sift_v6_dim_leaves_next(r->leaves[d]) : ExecProcNode(r->ps[d]);
 
 	MemoryContextSwitchTo(old);
 	return slot;
@@ -305,7 +308,9 @@ next_row(SiftV6StarRun *r, int d)
 static void
 rewind_dim(SiftV6StarRun *r, int d)
 {
-	if (r->read[d])
+	if (r->read[d] && r->leaves[d] != NULL)
+		sift_v6_dim_leaves_close(r->leaves[d]);
+	else if (r->read[d])
 	{
 		MemoryContext old = MemoryContextSwitchTo(r->qcx);
 
@@ -871,6 +876,16 @@ sift_v6_star_key_filters(const SiftV6StarRun *r)
 }
 
 uint64
+sift_v6_star_leaf_reads(const SiftV6StarRun *r)
+{
+	uint64		n = 0;
+
+	for (int d = 0; d < r->x->ndims; d++)
+		n += r->leaves[d] != NULL ? sift_v6_dim_leaves_reads(r->leaves[d]) : 0;
+	return n;
+}
+
+uint64
 sift_v6_star_bytes(const SiftV6StarRun *r)
 {
 	return r->bytes;
@@ -942,6 +957,8 @@ sift_v6_star_close(SiftV6StarRun *r)
 {
 	for (int d = 0; d < r->x->ndims; d++)
 	{
+		if (r->leaves[d] != NULL)
+			sift_v6_dim_leaves_close(r->leaves[d]);
 		free_dim(r, d);
 		r->dc[d] = NULL;
 		r->found[d] = NULL;
