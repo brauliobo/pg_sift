@@ -552,7 +552,7 @@ build_path(V6Plan *p, SiftV6TestStreams *st, TestBuilt *b)
 	return p->is_table || (sift_v6_unnest_path_quals(p, rte, e, &b->parts) && (!sift_v6_unnest_path_keyed(e) || sift_v6_unnest_doc_leaf(p, rte, &b->test.doc_leaf) || b->test.need == 1));
 }
 
-/* the leaves of the index hold the elements of the array of the array test e: one they do not hold stays a qual of the table, which the scan decides on its image or refuses */
+/* the leaves of the index hold the elements of the array of the array test e: one they do not hold (an array kept as its image alone too) stays a qual of the table, which the scan decides on its image or refuses */
 static bool
 array_elems_held(V6Plan *p, const Node *e)
 {
@@ -562,7 +562,7 @@ array_elems_held(V6Plan *p, const Node *e)
 
 	sift_v6_unnest_array_rte(sift_v6_array_test_array(e), &rte);
 	rte.fn = SV6E_UNNEST;
-	return sift_v6_unnest_elem_seed(p, &rte, false, &el, &names);
+	return sift_v6_unnest_elem_seed(p, &rte, false, &el, &names) && el.image == 0;
 }
 
 /* the tests of the plan for the candidates: their streams, their columns among those of the elements of the stream, and their quals */

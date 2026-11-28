@@ -15,6 +15,7 @@
 #include "agg/unnest/unnest.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/test.h"
+#include "col/am/preds.h"
 
 /* a qual of the element: a clause the scan decides on the vectors (pg NULL), or one PostgreSQL's evaluator decides on the elements still kept */
 typedef struct ElemStep
@@ -490,4 +491,12 @@ sift_v6_ext_required_elems(const SiftV6Ext *x, int s, bool *calls)
 		k++;
 	}
 	return eqs;
+}
+
+bool
+sift_v6_elem_leaf_pred(const SiftV6XElem *el, const OpExpr *eq, SiftColPred *p, SiftColValue *v)
+{
+	const int	c = ((const Var *) linitial(eq->args))->varattno - SIFT_V6_ELEM_VATT;
+
+	return el->image == 0 && !el->col_kind[c] && el->col_leaf[c] >= 0 && sift_col_eq_pred(el->col_leaf[c], eq, p, v);
 }

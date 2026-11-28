@@ -8,7 +8,6 @@
 
 #include "agg/group/int.h"
 #include "agg/unnest/test.h"
-#include "col/am/preds.h"
 
 typedef struct UnCount
 {
@@ -72,14 +71,8 @@ bind_pred(UnCount *c, const UnRun *u)
 	const List *parts = linitial((const List *) linitial(u->x->test_quals));
 	bool		calls;
 	const List *eqs = sift_v6_ext_required_elems(u->x, 0, &calls);
-	const OpExpr *eq;
-	int			col;
 
-	if (list_length(parts) != 1 || list_length(linitial(parts)) != 1 || list_length(eqs) != 1)
-		return false;
-	eq = linitial(eqs);
-	col = ((const Var *) linitial(eq->args))->varattno - SIFT_V6_ELEM_VATT;
-	return !u->x->elem.col_kind[col] && u->x->elem.col_leaf[col] >= 0 && sift_col_eq_pred(u->x->elem.col_leaf[col], eq, &c->pred, &c->val);
+	return list_length(parts) == 1 && list_length(linitial(parts)) == 1 && list_length(eqs) == 1 && sift_v6_elem_leaf_pred(&u->x->elem, linitial(eqs), &c->pred, &c->val);
 }
 
 SiftV1UnitSink *

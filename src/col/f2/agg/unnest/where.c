@@ -86,11 +86,7 @@ sift_f2_unnest_elem_preds(UnRun *u, SiftF2PullSpec *ps)
 	int			n = 0;
 
 	foreach_node(OpExpr, o, eqs)
-	{
-		const int	c = ((const Var *) linitial(o->args))->varattno - SIFT_V6_ELEM_VATT;
-
-		n += !el->col_kind[c] && el->col_leaf[c] >= 0 && sift_col_eq_pred(el->col_leaf[c], o, &preds[n], &vals[n]);
-	}
+		n += sift_v6_elem_leaf_pred(el, o, &preds[n], &vals[n]);
 	ps->nelem_pred = n;
 	ps->elem_pred = preds;
 }
