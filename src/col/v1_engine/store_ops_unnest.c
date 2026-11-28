@@ -514,6 +514,7 @@ source_input(UnRun *u, Relation heap, Relation index)
 	u->has_elems = u->x->elem.image != 0 ? sift_v1_image_spec(lay, u->x->elem.group_leaf, u->x->elem.image, type[0], &u->espec) :
 		sift_v1_elem_spec(lay, u->x->elem.group_leaf, u->nel, leaf, type, u->x->elem.col_kind, &u->espec);
 	u->espec.objects = u->x->elem.fn == SV6E_RECORDSET || u->x->elem.fn == SV6E_PATH;
+	u->espec.null_arrays = u->x->elem.fn == SV6E_UNNEST;
 }
 
 /*

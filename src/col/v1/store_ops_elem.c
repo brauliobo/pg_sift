@@ -4,8 +4,8 @@
  *
  * A row's array is held by the leaves when its lengths leaf has a value that is no overflow (a document that is no array, an array cut by the limits of the shredder or a JSON null where the lengths
  * leaf is NULL are not) and none of its elements has an overflow value in a column read (a value the declared type cannot hold: another JSON type, a number out of range, a text too long, an
- * element that is no object). The rows the leaves cannot hold are poison: the consumer reads their array from the heap row, which also gives the NULL arrays and the errors of PostgreSQL. A row of a
- * NULL lengths leaf is poison too, since the leaf does not tell a NULL array from a JSON null, which PostgreSQL refuses.
+ * element that is no object). The rows the leaves cannot hold are poison: the consumer reads their array from the heap row, which also gives the errors of PostgreSQL. A row of a NULL lengths leaf
+ * is poison too, since the leaf does not tell a NULL array from a JSON null, which PostgreSQL refuses, but in a column of an array type (null_arrays), where it is a NULL array.
  * The elements of an array the index keeps as its image alone are walked from the image of each row (col/arr_img.h): a NULL image is a NULL array, an image the walk does not take is poison.
  */
 /* check-memory: allow-allocs every array here follows the columns of one statement or the rows of one batch, not the rows of the relation */
@@ -158,11 +158,19 @@ empty_element(const SiftV1Elems *e, const SiftSrcVec *const *child, uint32 el)
 	return true;
 }
 
+static bool
+row_null(const SiftSrcVec *group, uint32 o)
+{
+	return group->isnull != NULL && group->isnull[o];
+}
+
 /* the row at ordinal o of the unit has its array in the leaves, and none of its elements holds an overflow value of a column read or may be no object */
 static bool
 row_held(const SiftV1Elems *e, const SiftSrcVec *group, const SiftSrcVec *const *child, uint32 o)
 {
-	if ((group->isnull != NULL && group->isnull[o]) || (group->ovf != NULL && bit_at(group->ovf, o)))
+	if (row_null(group, o))
+		return e->spec.null_arrays;
+	if (group->ovf != NULL && bit_at(group->ovf, o))
 		return false;
 	for (int c = 0; c < e->spec.nchild; c++)
 		if (range_overflows(child[c]->ovf, group->eoff[o], group->eoff[o + 1]) || (e->spec.child_kind[c] && range_has_null(child[c]->isnull, group->eoff[o], group->eoff[o + 1])))
@@ -319,6 +327,8 @@ sift_v1_elems_batch(SiftV1Elems *e, const SiftSrcVec *group, const SiftSrcVec *c
 			bit_set(e->poison, j);
 			continue;
 		}
+		if (row_null(group, ords[j]))
+			continue;
 		bit_set(e->doc_valid, j);
 		e->lengths[j] = group->eoff[ords[j] + 1] - group->eoff[ords[j]];
 		total += e->lengths[j];

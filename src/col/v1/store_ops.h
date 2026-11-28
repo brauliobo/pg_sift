@@ -118,6 +118,7 @@ typedef struct SiftV1ElemSpec
 {
 	bool		objects;		/* the elements are the objects of a jsonb array: one with a value in none of the columns may be no object */
 	SiftArrKind image;			/* the group leaf is the image of an array of elements of this kind (SiftV6XElem.image), its one child the same leaf: the elements are walked from the images; 0: none */
+	bool		null_arrays;	/* the column is of an array type, which has no JSON null: a NULL lengths value is a NULL array, which the leaves hold */
 	int			group_leaf;
 	int			nchild;
 	int			child_leaf[SIFT_V1_MAX_ELEM_COLS];
