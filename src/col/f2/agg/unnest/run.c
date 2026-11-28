@@ -498,8 +498,9 @@ emit_tested(UnRun *u, const SiftF2ExtBatch *b, uint64 *fallback)
 }
 
 void
-sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
+sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *batch)
 {
+	const SiftF2ExtBatch *b = sift_f2_unnest_cast_batch(u, batch);
 	SiftBatchSel *bs = &u->bs;
 	const int	n = b->n;
 	const int	words = (n + 63) / 64;
@@ -809,6 +810,7 @@ unrun_init(UnRun *u, const SiftV6Spec *spec, Relation heap, SiftV6ScanStats *sta
 	u->bcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg v6 unnest batch");
 	sift_mem_init(&u->rmt, "agg_unnest_heap_row", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 1);
 	u->ccx = sift_mem_allocset_create(u->rmt.root_cx, "sift agg v6 unnest heap chunk");
+	u->cast_cx = sift_v6_elem_int_cast(&u->x->elem, 1) ? sift_mem_allocset_create(CurrentMemoryContext, "sift agg v6 unnest casts") : NULL;
 	if (u->x->heap_where != NIL || u->x->elem_array != NIL || u->ntests > 0 || u->st[0].rec != NULL)
 	{
 		MemoryContext old = CurrentMemoryContext;

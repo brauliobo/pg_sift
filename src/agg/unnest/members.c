@@ -169,9 +169,42 @@ sift_v6_elem_read_type(const SiftV6XElem *e, int c)
 SiftVec
 sift_v6_elem_col_vec(const SiftV6XElem *e, int c, SiftVecType type, const void *data, const uint64 *valid, uint32 n, MemoryContext cx)
 {
-	if (OidIsValid(e->col_valid_type[c]))
+	if (OidIsValid(e->col_valid_type[c]) && e->col_type[c] == TEXTOID)
 		data = MemoryContextAllocAligned(cx, (Size) Max(n, 1) * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 	return (SiftVec) {.type = type,.data = unconstify(void *, data),.valid = unconstify(uint64 *, valid),.all_valid = false};
+}
+
+bool
+sift_v6_elem_int_cast(const SiftV6XElem *e, int c)
+{
+	return e->col_valid_type[c] == FLOAT8OID && e->col_type[c] != FLOAT8OID;
+}
+
+/* the integer of element k, false when the leaf holds no number there whose integer it tells */
+static bool
+cast_int(const SiftV6XElem *e, int c, const double *f, const uint64 *valid, uint32 k, int64 *out)
+{
+	const bool	value = (valid[k >> 6] >> (k & 63)) & 1;
+	Datum		d = 0;
+	const bool	held = !value || sift_v6_json_float_int(e->col_type[c], f[k], &d) == SV6JX_VALUE;
+
+	if (value && held)
+		*out = sift_v6_json_int(e->col_type[c], d);
+	return held;
+}
+
+void
+sift_v6_elem_cast_ints(const SiftV6XElem *e, int c, const SiftArrayLayout *lay, uint32 n, const double *f, const uint64 *valid, int64 *out, uint64 *poison)
+{
+	int64		ignored;
+
+	for (uint32 k = 0; k < n; k++)
+		if (!cast_int(e, c, f, valid, k, &out[k]))
+			out[k] = 0;
+	for (uint32 r = 0; r < lay->n_parents; r++)
+		for (uint32 k = lay->offsets[r]; k < lay->offsets[r + 1]; k++)
+			if (!cast_int(e, c, f, valid, k, &ignored))
+				poison[r >> 6] |= UINT64CONST(1) << (r & 63);
 }
 
 bool

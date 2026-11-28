@@ -480,6 +480,26 @@ SELECT same(kq('t.id BETWEEN 90 AND 110', 'count(*), min(t.id)', 'm_a', 'CAST(r.
  same
 (1 row)
 
+-- the integer of a number the float8 of the leaf does not tell (a tie, more digits than a float8 keeps, past 2^53) is cast from the document, also beside a dimension
+CREATE TABLE ties (id int PRIMARY KEY, kind text, doc jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO ties SELECT i, 'cat_' || chr(97 + i % 3),
+	jsonb_build_object('m', (ARRAY[0.49999999999999994, 2.4999999999999996, 2.5, -2.5, 2.4999999999999999999, 9007199254740993, -0.5, 7])[1 + i % 8]) FROM generate_series(1, 3000) i;
+CREATE INDEX ties_col ON ties USING sift_col (id, kind, doc) WITH (paths = 'doc.* float8');
+VACUUM ANALYZE ties;
+SELECT r.name, same(r.q) AS rounds
+FROM (VALUES ('integer', 'SELECT t.kind, sum(CAST(r.value AS integer)) FROM ties t LEFT JOIN LATERAL jsonb_each(t.doc) r ON r.key = $$m$$ WHERE t.id % 8 <> 5 GROUP BY 1'),
+             ('bigint key', 'SELECT CAST(r.value AS bigint) AS v, count(*) FROM ties t LEFT JOIN LATERAL jsonb_each(t.doc) r ON r.key = $$m$$ GROUP BY 1'),
+             ('beside a dimension', 'SELECT d.x, sum(CAST(r.value AS integer) + d.x) FROM ties t CROSS JOIN (VALUES (1), (2)) d(x) LEFT JOIN LATERAL jsonb_each(t.doc) r ON r.key = $$m$$
+              WHERE t.id % 8 <> 5 GROUP BY d.x')) r(name, q)
+ORDER BY r.name;
+        name        | rounds 
+--------------------+--------
+ beside a dimension | same
+ bigint key         | same
+ integer            | same
+(3 rows)
+
+DROP TABLE ties;
 -- the writer's rows
 INSERT INTO events VALUES (4001, 'cat_a', 1, '{"m_a": "5", "m_b": 1}'), (4002, 'cat_b', 1, '{"m_a": 3, "m_b": "n/a"}'), (4003, 'cat_c', 1, '{"m_a": 4, "m_b": 2}');
 SELECT same(kq('t.id = 4001', 'sum(CAST(r.value AS float8))')) AS buffer_selected_dirty;

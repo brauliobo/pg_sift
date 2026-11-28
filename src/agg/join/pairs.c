@@ -9,7 +9,6 @@
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/placeholder.h"
-#include "utils/fmgroids.h"
 
 #include "agg/exists_plan.h"
 #include "agg/expr/pg.h"
@@ -24,7 +23,7 @@ typedef struct PairCtx
 	bool		ok;
 } PairCtx;
 
-/* a column the pairs carry: a column of the fact table, of the element (or the cast of the value of a member) or of a dimension, what the index holds of an expression of the fact table (jsonb_exists(doc, 'k') of an expression column),
+/* a column the pairs carry: a column of the fact table, of the element or of a dimension, what the index holds of an expression of the fact table (jsonb_exists(doc, 'k') of an expression column),
  * or the flag of a test of the row (INDEX_VAR) */
 static bool
 pair_source(V6Plan *p, Node *n, SiftV6Col *out)
@@ -37,7 +36,7 @@ pair_source(V6Plan *p, Node *n, SiftV6Col *out)
 		return sift_v6_col_is_flag(out) && v->varattno - SIFT_V6_XFLAG_VATT < p->xseed->ntests;
 	}
 	if (p->elem_rel != NULL && bms_equal(pull_varnos(p->root, n), p->elem_rel->relids))
-		return sift_v6_unnest_column(p, (const Expr *) n, out) || sift_v6_unnest_value_int(p, (const Expr *) n, out);
+		return sift_v6_unnest_column(p, (const Expr *) n, out);
 	if (!IsA(n, Var))
 		return bms_equal(pull_varnos(p->root, n), p->rel->relids) && sift_v6_read_of(p, (const Expr *) n, false, out) && out->src == SV6SRC_ATTR;
 	if (v->varlevelsup != 0)
@@ -76,16 +75,6 @@ unnulled(Node *n, void *cx)
 	return expression_tree_mutator(n, unnulled, cx);
 }
 
-/* the integer cast of the float8 the pairs hold of the value of a member (sift_v6_unnest_value_int), through numeric as the cast of the jsonb's number */
-static Node *
-as_type(Var *v, Oid type)
-{
-	const Oid	fn = type == INT2OID ? F_INT2_NUMERIC : type == INT4OID ? F_INT4_NUMERIC : F_INT8_NUMERIC;
-	FuncExpr   *num = makeFuncExpr(F_NUMERIC_FLOAT8, NUMERICOID, list_make1(v), InvalidOid, InvalidOid, COERCE_EXPLICIT_CAST);
-
-	return v->vartype == type ? (Node *) v : (Node *) makeFuncExpr(fn, type, list_make1(num), InvalidOid, InvalidOid, COERCE_EXPLICIT_CAST);
-}
-
 /* n as the column of the pairs it is (a Var without the outer joins that null it, which the pairs carry as NULLs, or a call the index holds), or NULL when it is none */
 static Node *
 pair_column(PairCtx *c, Node *n)
@@ -101,7 +90,7 @@ pair_column(PairCtx *c, Node *n)
 	nv = makeVar(1, (AttrNumber) (i + 1), c->p->xseed->rcol[i].typid, exprTypmod(n), exprCollation(n), 0);
 	nv->varnosyn = 1;
 	nv->varattnosyn = nv->varattno;
-	return as_type(nv, exprType(n));
+	return (Node *) nv;
 }
 
 static Node *
