@@ -7,6 +7,7 @@ CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;	-- the NOTICE of the order array gives bytes a row that follow the sample of ANALYZE
 SET default_statistics_target = 10000;
 SET max_parallel_workers_per_gather = 0;
+SET max_parallel_maintenance_workers = 0;
 
 CREATE TABLE nc_entities (id int PRIMARY KEY, kind text NOT NULL);
 INSERT INTO nc_entities SELECT i, (ARRAY['site', 'cat_c', 'cat_a'])[1 + i % 3] FROM generate_series(1, 400) i;
@@ -63,9 +64,9 @@ SELECT e.key, count(DISTINCT r.id) AS ids, round(avg(e.value::float8)::numeric, 
 WHERE r.deleted_at IS NULL AND r.dim_a_id %s GROUP BY e.key ORDER BY 1
 $f$, scope) $$;
 
--- the same without the spine; a month of one entity is a few rows for the btree plan
+-- the same without the spine; a week of one entity is a few rows for the btree plan
 SELECT * FROM same(grouped('<= 300'));
-SELECT * FROM same(grouped('= 7 AND r.day BETWEEN date ''2025-03-01'' AND date ''2025-03-31'''));
+SELECT * FROM same(grouped('= 7 AND r.day BETWEEN date ''2025-03-01'' AND date ''2025-03-07'''));
 DROP FUNCTION grouped(text), spine(text), same(text), plan_of(text), key_filters(text);
 DROP TABLE nc_rows, nc_entities;
 DROP EXTENSION pg_sift_helpers;
