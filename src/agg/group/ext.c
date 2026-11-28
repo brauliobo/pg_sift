@@ -100,6 +100,49 @@ merge_rows(V6Acc *d, const V6Acc *s)
 		d->v1 = s->v1;
 }
 
+static char *
+string_tail(SiftTextArena *ar, SiftTextSlot *s, const text *sep, uint32 len)
+{
+	const uint32 seplen = s->n == 0 || sep == NULL ? 0 : VARSIZE_ANY_EXHDR(sep);
+	const uint64 oldlen = s->v1;
+	const uint64 need = oldlen + seplen + len;
+	const bool inl = s->n == 0 || (s->pad & SIFT_TSLOT_INLINE) != 0;
+	const uint64 room = inl ? SIFT_TSLOT_INLINE_MAX : (uint64) s->pad >> 8;
+	char	   *dst;
+
+	if (need > room)
+	{
+		const bool at_end = !inl && s->v0 + room == ar->used;
+		const uint64 headroom = MaxAllocSize - (at_end ? s->v0 : ar->used);
+		const uint64 grow = Max(need, Min(room * 2, headroom));
+
+		if (at_end)
+			sift_tarena_take(ar, grow - room);
+		else
+		{
+			const uint64 at = sift_tarena_take(ar, grow);
+
+			memcpy(ar->buf + at, inl ? (const char *) &s->v0 : ar->buf + s->v0, oldlen);
+			s->v0 = at;
+		}
+		s->pad = (int64) (grow << 8);
+	}
+	else if (inl)
+		s->pad = SIFT_TSLOT_INLINE;
+	dst = (s->pad & SIFT_TSLOT_INLINE) ? (char *) &s->v0 : ar->buf + s->v0;
+	if (seplen > 0)
+		memcpy(dst + oldlen, VARDATA_ANY(sep), seplen);
+	s->v1 = need;
+	return dst + oldlen + seplen;
+}
+
+static void
+string_append(SiftTextArena *ar, SiftTextSlot *d, const text *sep, const char *p, uint32 len, int64 n)
+{
+	memcpy(string_tail(ar, d, sep, len), p, len);
+	d->n += n;
+}
+
 void
 v6g_ext_fold_row(SiftV6Group *g, const SiftV6Agg *a, V6Acc *acc, const SiftVec *v, uint16 r)
 {
@@ -120,6 +163,13 @@ v6g_ext_fold_row(SiftV6Group *g, const SiftV6Agg *a, V6Acc *acc, const SiftVec *
 			break;
 		case SV6_COUNT_ROWS:
 			count_row(acc, int_at(v, r));
+			break;
+		case SV6_STRING_AGG:
+			{
+				const SiftStrView *s = &((const SiftStrView *) v->data)[r];
+
+				string_append(&g->tx, (SiftTextSlot *) acc, a->sep, (const char *) sift_strview_bytes(s), s->len, 1);
+			}
 			break;
 		default:
 			{
@@ -146,6 +196,20 @@ v6g_ext_plain(SiftV6Group *g, const SiftV6Agg *a, V6Acc *acc, const SiftVec *v, 
 }
 
 void
+v6g_ext_merge_text(SiftV6Group *g, const SiftV6Agg *a, V6Acc *d, const V6Acc *s, const char *bytes)
+{
+	if (s->n == 0)
+		return;
+	if (a->kind == SV6_STRING_AGG)
+		string_append(&g->tx, (SiftTextSlot *) d, a->sep, bytes, (uint32) s->v1, s->n);
+	else
+	{
+		sift_tslot_offer(&g->tx, (SiftTextSlot *) d, a->kind == SV6_MIN, bytes, (uint32) s->v1, NULL, NULL);
+		d->n += s->n - 1;
+	}
+}
+
+void
 v6g_ext_merge(SiftV6Group *g, const SiftV6Agg *a, V6Acc *d, const V6Acc *s)
 {
 	switch (a->kind)
@@ -165,6 +229,17 @@ v6g_ext_merge(SiftV6Group *g, const SiftV6Agg *a, V6Acc *d, const V6Acc *s)
 			break;
 		case SV6_COUNT_ROWS:
 			merge_rows(d, s);
+			break;
+		case SV6_STRING_AGG:
+			if (s->n > 0)
+			{
+				uint32		len = (uint32) s->v1;
+				char	   *tail = string_tail(&g->tx, (SiftTextSlot *) d, a->sep, len);
+				const char *bytes = sift_tslot_bytes(&g->tx, (const SiftTextSlot *) s, &len);
+
+				memcpy(tail, bytes, len);
+				d->n += s->n;
+			}
 			break;
 		default:
 			sift_tslot_merge(&g->tx, (SiftTextSlot *) d, (const SiftTextSlot *) s, a->kind == SV6_MIN, NULL, NULL);

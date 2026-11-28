@@ -33,7 +33,7 @@ END $$;
 CREATE TABLE shapes (n serial, name text, q text);
 INSERT INTO shapes (name, q) VALUES
 	('plain',              'SELECT g, count(*), sum(y) FROM f GROUP BY g'),
-	('generic and float',  'SELECT g, sum(y), string_agg(k::text, '','') FROM f GROUP BY g'),
+	('generic and float',  'SELECT g, sum(y), string_agg(k::text, t) FROM f GROUP BY g'),
 	('spelling of a key',  'SELECT x, count(*) FROM f GROUP BY x'),
 	('joined sum',         'SELECT g, sum(d.w) FROM f JOIN d ON d.id = f.d_id GROUP BY g'),
 	('joined min',         'SELECT g, min(d.name) FROM f JOIN d ON d.id = f.d_id GROUP BY g'),
@@ -55,10 +55,10 @@ SET parallel_tuple_cost = 0;
 SET min_parallel_table_scan_size = 0;
 SET max_parallel_workers_per_gather = 2;
 SELECT n, name, scan_workers(q) FROM shapes ORDER BY n;
- n  |        name        |                                                                scan_workers                                                                 
-----+--------------------+---------------------------------------------------------------------------------------------------------------------------------------------
+ n  |        name        |                                                             scan_workers                                                              
+----+--------------------+---------------------------------------------------------------------------------------------------------------------------------------
   1 | plain              | workers
-  2 | generic and float  | Serial Because: string_agg((f.k)::text, ','::text): its state grows with the rows of a group, and a record of the workers carries one state
+  2 | generic and float  | Serial Because: string_agg((f.k)::text, f.t): its state grows with the rows of a group, and a record of the workers carries one state
   3 | spelling of a key  | Serial Because: a group key of a type the scan does not group by its bytes is held by codes of the process that read it
   4 | joined sum         | Serial Because: the lookup tables of its joins are loaded by the process that runs the scan
   5 | joined min         | Serial Because: the lookup tables of its joins are loaded by the process that runs the scan

@@ -48,12 +48,6 @@ typedef struct ParEnv
 	bool		has_tail;		/* a record of a group may have bytes after its accumulators (tail_build) */
 } ParEnv;
 
-static inline bool
-is_text_ext(const SiftV6Agg *a)
-{
-	return v6g_is_ext(a) && sift_v6_class(a->arg.typid) == SV6C_TEXT;
-}
-
 typedef struct ParLocal
 {
 	ParEnv	   *env;
@@ -79,7 +73,7 @@ tail_build(const ParLocal *l, const V6Acc *acc, StringInfo buf)
 
 		if (v6g_is_gen(a))
 			v6_gen_state_put(l->g->gen, j, &acc[j], buf);
-		else if (is_text_ext(a) && acc[j].n > 0 && !(((const SiftTextSlot *) &acc[j])->pad & SIFT_TSLOT_INLINE))
+		else if (v6g_is_text_slot(a) && acc[j].n > 0 && !(((const SiftTextSlot *) &acc[j])->pad & SIFT_TSLOT_INLINE))
 		{
 			uint32		len;
 			const char *w = sift_tslot_bytes(&l->g->tx, (const SiftTextSlot *) &acc[j], &len);
@@ -89,24 +83,17 @@ tail_build(const ParLocal *l, const V6Acc *acc, StringInfo buf)
 	}
 }
 
-/* The winner of a text state of a record: dst takes it when it is better, and counts the values the record folded */
 static void
 merge_text(ParLocal *l, const SiftV6Agg *a, V6Acc *dst, const V6Acc *src, const char **tail)
 {
 	const SiftTextSlot *s = (const SiftTextSlot *) src;
-	SiftTextSlot *d = (SiftTextSlot *) dst;
-	const char *bytes = (s->pad & SIFT_TSLOT_INLINE) ? (const char *) &s->v0 : *tail;
-	const int64 n = d->n;
+	const bool inl = (s->pad & SIFT_TSLOT_INLINE) != 0;
 
 	if (s->n == 0)
 		return;
-	if (!(s->pad & SIFT_TSLOT_INLINE))
+	v6g_ext_merge_text(l->g, a, dst, src, inl ? (const char *) &s->v0 : *tail);
+	if (!inl)
 		*tail += s->v1;
-	if (n == 0)
-		sift_tslot_set(&l->g->tx, d, bytes, (uint32) s->v1);
-	else
-		sift_tslot_offer(&l->g->tx, d, a->kind == SV6_MIN, bytes, (uint32) s->v1, NULL, NULL);
-	d->n = n + s->n;
 }
 
 static void
@@ -117,7 +104,7 @@ combine_accs(ParLocal *l, V6Acc *dst, const V6Acc *src, const char *tail)
 	for (int j = 0; j < e->spec->naggs; j++)
 		if (v6g_is_gen(&e->spec->agg[j]))
 			tail = v6_gen_state_take(l->g->gen, j, &dst[j], &src[j], tail);
-		else if (is_text_ext(&e->spec->agg[j]))
+		else if (v6g_is_text_slot(&e->spec->agg[j]))
 			merge_text(l, &e->spec->agg[j], &dst[j], &src[j], &tail);
 		else if (v6g_is_ext(&e->spec->agg[j]))
 			v6g_ext_merge(l->g, &e->spec->agg[j], &dst[j], &src[j]);
@@ -671,7 +658,6 @@ par_local_reset(void *local)
 	sift_v6_group_recycle(l->g);
 	if (l->g->gen != NULL)
 		v6_gen_restart(l->g->gen);
-	l->g->tx.used = 0;
 	return true;
 }
 
@@ -721,7 +707,7 @@ sift_v6_par_engine_make(SiftV6ParEngine *eng, const SiftV6Spec *spec, MemoryCont
 	for (int j = 0; j < spec->naggs; j++)
 	{
 		e->op[j] = v6g_acc_op(&spec->agg[j]);
-		e->has_tail |= v6g_is_gen(&spec->agg[j]) || is_text_ext(&spec->agg[j]);
+		e->has_tail |= v6g_is_gen(&spec->agg[j]) || v6g_is_text_slot(&spec->agg[j]);
 	}
 	*eng = (SiftV6ParEngine) {.env = e,.local_new = par_local_new,.scan_new = par_scan_new,.local_free = par_local_free,.scan_hook = par_scan_hook,.scan_morsel = par_scan_morsel,
 		.local_load = par_local_load,.local_export = par_local_export,.local_merge = par_local_merge,.local_merge_block = par_local_merge_block,.local_presize = par_local_presize,

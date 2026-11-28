@@ -191,6 +191,7 @@ int_at(const SiftVec *v, uint16 r)
 /* group_ext.c: stddev, variance, bool_or, bool_and, and min, max of text */
 extern void v6g_ext_fold_row(SiftV6Group *g, const SiftV6Agg *a, V6Acc *acc, const SiftVec *v, uint16 r);
 extern void v6g_ext_plain(SiftV6Group *g, const SiftV6Agg *a, V6Acc *acc, const SiftVec *v, const uint64 *take, uint16 n_raw);
+extern void v6g_ext_merge_text(SiftV6Group *g, const SiftV6Agg *a, V6Acc *d, const V6Acc *s, const char *bytes);
 extern void v6g_ext_merge(SiftV6Group *g, const SiftV6Agg *a, V6Acc *d, const V6Acc *s);
 extern Datum v6g_ext_datum(const SiftV6Group *g, const SiftV6Agg *a, const V6Acc *acc, bool *isnull);
 
@@ -201,9 +202,15 @@ v6g_is_text_mm(const SiftV6Agg *a)
 }
 
 static inline bool
+v6g_is_text_slot(const SiftV6Agg *a)
+{
+	return a->kind == SV6_STRING_AGG || v6g_is_text_mm(a);
+}
+
+static inline bool
 v6g_is_ext(const SiftV6Agg *a)
 {
-	return (a->kind >= SV6_STDDEV_POP && a->kind <= SV6_PCT_CONT) || a->kind == SV6_COUNT_ROWS || v6g_is_text_mm(a);
+	return (a->kind >= SV6_STDDEV_POP && a->kind <= SV6_PCT_CONT) || a->kind == SV6_COUNT_ROWS || v6g_is_text_slot(a);
 }
 
 extern PGDLLIMPORT bool sift_agg_exact_float;
@@ -276,6 +283,7 @@ v6g_acc_op(const SiftV6Agg *a)
 		case SV6_VAR_SAMP:
 		case SV6_BOOL_OR:
 		case SV6_BOOL_AND:
+		case SV6_STRING_AGG:
 		case SV6_PCT_CONT:
 		case SV6_GEN_PG:
 		case SV6_OSA:

@@ -46,7 +46,8 @@ typedef enum SiftV6Kind
 	SV6_OSA,					/* ordered-set / hypothetical-set aggregate (WITHIN GROUP: mode, percentile_disc/cont, rank/dense_rank/...) */
 	SV6_SUM_DISTINCT,			/* sum(DISTINCT x) of an integer, numeric or float column: each distinct value of a group joins the sum of SV6_SUM once (group_dist.c) */
 	SV6_AVG_DISTINCT,
-	SV6_COUNT_ROWS				/* COUNT(DISTINCT x) of pairs of an unnest, x the key of a row of the scanned table: the rows of a group, each counted at its first pair (group/ext.c) */
+	SV6_COUNT_ROWS,				/* COUNT(DISTINCT x) of pairs of an unnest, x the key of a row of the scanned table: the rows of a group, each counted at its first pair (group/ext.c) */
+	SV6_STRING_AGG
 } SiftV6Kind;
 
 /* the aggregates whose values go through the exact set of v6_distinct.h */
@@ -175,6 +176,7 @@ typedef struct SiftV6Agg
 	SiftV6Col	xcol[SIFT_V6_MAX_DCOLS - 1];
 	int			fclause;		/* FILTER (WHERE ..): 1 + the number of its clause in SiftV6Spec.filter, 0 for none */
 	Oid			restype;
+	const text *sep;
 	double		frac;			/* SV6_PCT_CONT: the fraction */
 } SiftV6Agg;
 

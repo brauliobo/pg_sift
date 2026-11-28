@@ -34,7 +34,7 @@ END $$;
 CREATE TABLE shapes (n serial, name text, q text);
 INSERT INTO shapes (name, q) VALUES
 	('plain',              'SELECT g, count(*), sum(y) FROM f GROUP BY g'),
-	('generic and float',  'SELECT g, sum(y), string_agg(k::text, '','') FROM f GROUP BY g'),
+	('generic and float',  'SELECT g, sum(y), string_agg(k::text, t) FROM f GROUP BY g'),
 	('spelling of a key',  'SELECT x, count(*) FROM f GROUP BY x'),
 	('joined sum',         'SELECT g, sum(d.w) FROM f JOIN d ON d.id = f.d_id GROUP BY g'),
 	('joined min',         'SELECT g, min(d.name) FROM f JOIN d ON d.id = f.d_id GROUP BY g'),

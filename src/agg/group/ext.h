@@ -143,7 +143,7 @@ typedef struct SiftTextSlot
 	int64		n;				/* the non-NULL values folded */
 	uint64		v0;				/* the offset in the arena, or the bytes themselves when inline */
 	int64		v1;				/* the length */
-	int64		pad;			/* bit 0: inline; from bit 8: the room of the winner in the arena */
+	int64		pad;			/* bit 0: inline; from bit 8: the room of the value in the arena */
 } SiftTextSlot;
 
 _Static_assert(sizeof(SiftTextSlot) == 32, "a text state is the 32 bytes of an accumulator");
@@ -181,6 +181,24 @@ sift_tslot_cmp(SiftTextCmpFn fn, void *arg, const char *a, uint32 alen, const ch
 	return c != 0 ? c : (alen < blen ? -1 : alen > blen);
 }
 
+static inline uint64
+sift_tarena_take(SiftTextArena *ar, uint64 len)
+{
+	const uint64 at = ar->used;
+	const uint64 need = at + len;
+
+	if (need > ar->cap)
+	{
+		if (need > MaxAllocSize)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the text values of the groups are over 1 GB"),
+							errhint("Group by fewer columns or aggregate shorter values.")));
+		ar->cap = Min(Max(ar->cap * 2, Max(need, 4096)), MaxAllocSize);
+		ar->buf = ar->buf == NULL ? MemoryContextAlloc(ar->cx, ar->cap) : repalloc(ar->buf, ar->cap);
+	}
+	ar->used = need;
+	return at;
+}
+
 static inline void
 sift_tslot_set(SiftTextArena *ar, SiftTextSlot *s, const char *p, uint32 len)
 {
@@ -196,17 +214,8 @@ sift_tslot_set(SiftTextArena *ar, SiftTextSlot *s, const char *p, uint32 len)
 
 		if ((s->pad & SIFT_TSLOT_INLINE) || room < len)
 		{
-			if (ar->used + len > ar->cap)
-			{
-				if (ar->used + len > MaxAllocSize)
-					ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the text MIN or MAX values of the groups are over 1 GB"),
-									errhint("Group by fewer columns or aggregate shorter values.")));
-				ar->cap = Min(Max(ar->cap * 2, Max(ar->used + len, 4096)), MaxAllocSize);
-				ar->buf = ar->buf == NULL ? MemoryContextAlloc(ar->cx, ar->cap) : repalloc(ar->buf, ar->cap);
-			}
-			s->v0 = ar->used;
+			s->v0 = sift_tarena_take(ar, len);
 			s->pad = (int64) ((uint64) len << 8);
-			ar->used += len;
 		}
 		memcpy(ar->buf + s->v0, p, len);
 	}
