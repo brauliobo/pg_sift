@@ -43,6 +43,12 @@
  * 30,000 and 500 groups); a state of a fixed size (sum and avg of a numeric) folds for its transition function alone */
 #define SIFT_GEN_STATE_OPS		3.5
 #define SIFT_DISTINCT_ROW_OPS	3.0
+/* the operators of a probe of the table of a dimension and of a row loaded into it, in its hash form and in its dense form (agg/star/dense.h), which neither hashes nor compares
+ * a key: 21 ns less a fact row of 128, 17 ns less a row loaded of 157, measured on 50,000 fact rows and 20,000 keys */
+#define SIFT_STAR_PROBE_OPS			1.0
+#define SIFT_STAR_DENSE_PROBE_OPS	0.5
+#define SIFT_STAR_LOAD_OPS			2.0
+#define SIFT_STAR_DENSE_LOAD_OPS	1.0
 
 typedef struct SiftCostInputs
 {

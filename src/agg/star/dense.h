@@ -8,11 +8,11 @@
 
 #include "agg/star/star.h"
 
-/* the dimensions that start in the dense form: an equi join on one integer key whose rows no fact row needs to find again (not a RIGHT or FULL join) */
+/* the dimensions that start in the dense form: an equi join on one integer key whose rows no fact row needs to find again (not a RIGHT or FULL join), its keys not known to be too sparse */
 static inline bool
 sift_star_dense_shape(const SiftStarShape *sh)
 {
-	return !sift_star_period(sh->mode) && !sift_star_preserves_dim(sh->mode) && sh->nkeys == 1 && sh->kcls[0] == SSC_INT;
+	return !sh->sparse && !sift_star_period(sh->mode) && !sift_star_preserves_dim(sh->mode) && sh->nkeys == 1 && sh->kcls[0] == SSC_INT;
 }
 
 static inline uint32
@@ -71,6 +71,8 @@ sift_star_pay_len(const SiftStarDim *d, int pay, uint32 i)
 	return d->dense ? d->dlen[pay][i] : d->len[d->shape.nkeys + pay][i];
 }
 
+/* the first slot from s on that holds a row, the empty words of the bitmap skipped; dcap when none does */
+extern uint64 sift_star_dense_next(const SiftStarDim *d, uint64 s);
 /* the bytes the dense form takes in cap slots and an arena of arena_cap bytes */
 extern uint64 sift_star_dense_bytes(const SiftStarShape *sh, uint64 cap, uint64 arena_cap);
 /* room for the row in its slot (the slots widened for its key); false when the table must leave the dense form for it */

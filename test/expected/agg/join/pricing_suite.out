@@ -44,8 +44,8 @@ RESET client_min_messages;
 CREATE SCHEMA s2;
 GRANT USAGE ON SCHEMA s2 TO PUBLIC;
 SET search_path = s2, public;
--- The inner or semi lookup join on a text field of the elements of an array tests the keys of the table on the encoded form of each unit; a sift_table runs the test of the
--- element field through the group filter, as a column index does (it used to stop with "leaf is an element column"). The rows must be those of the normal plan, with no worker and with two.
+-- The inner or semi lookup join on a text field of the elements of an array is a lookup of the scan of the sift_table, its elements unnested in the scan (it used to stop with
+-- "leaf is an element column"): the plan names the table the join looks up. The rows must be those of the normal plan, with no worker and with two.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000; SET random_page_cost = 10000;
@@ -78,14 +78,15 @@ INSERT INTO q VALUES
 	(1, 'a semi join', 'SELECT i.category, count(*) AS n, sum(i.qty) AS units FROM et o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(category text, qty int) WHERE EXISTS (SELECT 1 FROM keys m WHERE m.k = i.category) GROUP BY 1 ORDER BY 1'),
 	(2, 'an inner join by a unique key', 'SELECT m.tag, count(*) AS n, count(DISTINCT o.id) AS orders FROM et o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(category text, qty int) JOIN keys_uniq m ON m.k = i.category GROUP BY 1 ORDER BY 1'),
 	(3, 'a semi join and a condition on the table', 'SELECT i.category, count(*) AS n FROM et o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(category text, qty int) WHERE o.grp < 3 AND EXISTS (SELECT 1 FROM keys m WHERE m.k = i.category) GROUP BY 1 ORDER BY 1');
-CREATE FUNCTION plan_of(q text) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.plan_siftagg_with_text_key_filters(q) $$;
+CREATE FUNCTION plan_of(q text) RETURNS text LANGUAGE sql AS
+$$ SELECT CASE WHEN sift_helpers.plan_pushed(p) THEN concat_ws(', ', 'SiftAgg', substring(p from 'Lookup Joins: [^\n]+')) ELSE 'normal' END FROM sift_helpers.plan_text(q) p $$;
 CREATE FUNCTION elem_rows(q text, scan bool, workers int) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.rows_agg_with_workers_reset(q, scan, workers) $$;
 SELECT n, label, plan_of(q) AS plan, elem_rows(q, false, 0) <> '' AS has_rows, elem_rows(q, true, 0) = elem_rows(q, false, 0) AS same, elem_rows(q, true, 2) = elem_rows(q, false, 0) AS same_workers FROM q ORDER BY n;
- n |                  label                   |            plan            | has_rows | same | same_workers 
----+------------------------------------------+----------------------------+----------+------+--------------
- 1 | a semi join                              | SiftAgg text key filters 1 | t        | t    | t
- 2 | an inner join by a unique key            | SiftAgg text key filters 1 | t        | t    | t
- 3 | a semi join and a condition on the table | SiftAgg text key filters 1 | t        | t    | t
+ n |                  label                   |                plan                | has_rows | same | same_workers 
+---+------------------------------------------+------------------------------------+----------+------+--------------
+ 1 | a semi join                              | SiftAgg, Lookup Joins: keys (semi) | t        | t    | t
+ 2 | an inner join by a unique key            | SiftAgg, Lookup Joins: keys_uniq   | t        | t    | t
+ 3 | a semi join and a condition on the table | SiftAgg, Lookup Joins: keys (semi) | t        | t    | t
 (3 rows)
 
 DROP FUNCTION plan_of(text);
@@ -371,8 +372,9 @@ RESET client_min_messages;
 CREATE SCHEMA s8;
 GRANT USAGE ON SCHEMA s8 TO PUBLIC;
 SET search_path = s8, public;
--- A table is kept as an array of classes over its keys only if the keys span no more than 8 times its rows plus 65,536 (and the lookup budget): the load reads the whole index
--- before it finds that a sparser table does not, so the planner asks the same question (one function) and prices a sparser table as rows. The answers are those of the normal plan.
+-- A table of unique integer keys is held as its payload by key (the dense form) when its statistics say the keys span few enough values for the budget of the lookup, else in the
+-- hash form, which the load starts in: it no longer grows a dense table to the budget before it gives up on it (keys 100 apart ran 22 ms against 9 ms for dense keys). A row loaded
+-- into the hash form and a probe of it cost a little more than in the dense form (9.6 against 8.2 ms here), and the planner prices the form the table takes. The answers are those of the normal plan.
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 CREATE TABLE sp_dense (id int PRIMARY KEY, a smallint) WITH (autovacuum_enabled = false);
@@ -400,7 +402,7 @@ DECLARE r text; BEGIN
 	EXECUTE 'SELECT string_agg(t::text, '';'' ORDER BY t::text) FROM (' || sql || ') t' INTO r;
 	RETURN r;
 END $$;
-SELECT scan_cost('wide') > 1.3 * scan_cost('dense') AS wide_span_costs_more;
+SELECT scan_cost('wide') > 1.1 * scan_cost('dense') AS wide_span_costs_more;
  wide_span_costs_more 
 ----------------------
  t
@@ -426,9 +428,9 @@ RESET client_min_messages;
 CREATE SCHEMA s9;
 GRANT USAGE ON SCHEMA s9 TO PUBLIC;
 SET search_path = s9, public;
--- A parent table whose tests have a few outcomes is kept as classes of its keys: an array over the key values, so the keys must fall within the lookup budget. A table whose
--- keys are spread over a range larger than the budget is read as rows and probed in a hash table, which costs a probe for each tuple (a cache miss each, past the cache): the
--- planner prices the classes only for a table that can be one. The answers are those of the normal plan.
+-- A parent table of unique integer keys within the lookup budget is held as its payload by key (the dense form). A table whose keys are spread over a range larger than the budget
+-- is held in the hash form, a row and a slot of its index each, which passes the budget of 128kB here: the scan is planned with the dense table and not with the sparse one, whose
+-- statement runs the normal plan. The answers are those of the normal plan.
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET work_mem = '128kB';
@@ -447,8 +449,8 @@ CREATE INDEX fact_dense_col ON fact_dense USING sift_col (id, par_id, v);
 CREATE INDEX fact_sparse_col ON fact_sparse USING sift_col (id, par_id, v);
 RESET client_min_messages;
 VACUUM (FREEZE, ANALYZE) par_dense, par_sparse, fact_dense, fact_sparse;
-CREATE FUNCTION scan_cost(kind text) RETURNS float8 LANGUAGE sql AS $$
-	SELECT scan_cost FROM sift.explain_why(format($q$SELECT sum(f.v) FILTER (WHERE p.a = 1), sum(f.v) FILTER (WHERE p.a < 3) FROM fact_%s f JOIN par_%s p ON p.id = f.par_id$q$, kind, kind))
+CREATE FUNCTION scanned(kind text) RETURNS bool LANGUAGE sql AS $$
+	SELECT bool_or(used) FROM sift.explain_why(format($q$SELECT sum(f.v) FILTER (WHERE p.a = 1), sum(f.v) FILTER (WHERE p.a < 3) FROM fact_%s f JOIN par_%s p ON p.id = f.par_id$q$, kind, kind))
 $$;
 CREATE FUNCTION answer(sql text, scan bool) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE r text; BEGIN
@@ -456,11 +458,12 @@ DECLARE r text; BEGIN
 	EXECUTE 'SELECT string_agg(t::text, '';'' ORDER BY t::text) FROM (' || sql || ') t' INTO r;
 	RETURN r;
 END $$;
-SELECT scan_cost('sparse') > 1.3 * scan_cost('dense') AS sparse_keys_cost_more;
- sparse_keys_cost_more 
------------------------
- t
-(1 row)
+SELECT k, scanned(k) AS scanned FROM (VALUES ('dense'), ('sparse')) v (k) ORDER BY k;
+   k    | scanned 
+--------+---------
+ dense  | t
+ sparse | f
+(2 rows)
 
 SELECT answer(format($q$SELECT p.a, sum(f.v) FROM fact_%s f JOIN par_%s p ON p.id = f.par_id GROUP BY 1$q$, k, k), true) =
        answer(format($q$SELECT p.a, sum(f.v) FROM fact_%s f JOIN par_%s p ON p.id = f.par_id GROUP BY 1$q$, k, k), false) AS same_answers, k
@@ -471,7 +474,7 @@ FROM (VALUES ('dense'), ('sparse')) v (k) ORDER BY k;
  t            | sparse
 (2 rows)
 
-DROP FUNCTION scan_cost(text), answer(text, bool);
+DROP FUNCTION scanned(text), answer(text, bool);
 DROP TABLE fact_dense, fact_sparse, par_dense, par_sparse;
 RESET ALL;
 SET client_min_messages = warning;

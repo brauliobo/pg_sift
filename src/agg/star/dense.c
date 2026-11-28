@@ -4,6 +4,8 @@
 /* check-memory: allow-allocs the slots of a dense table are held to the budget of its shape by sift_star_dense_add, which grows them */
 #include "core/host.h"
 
+#include "port/pg_bitutils.h"
+
 #include "agg/star/dense.h"
 
 /* keys past these leave the form: the arithmetic of the slots of any span below them stays in an int64 */
@@ -78,12 +80,10 @@ regrid(SiftStarDim *d, int64 base, uint64 cap)
 		if (sh->pcls[c] == SSC_STR)
 			len[c] = palloc(cap * sizeof(uint32));
 	}
-	for (uint64 s = 0; s < d->dcap; s++)
+	for (uint64 s = sift_star_dense_next(d, 0); s < d->dcap; s = sift_star_dense_next(d, s + 1))
 	{
 		const uint64 t = (uint64) (d->dbase + (int64) s - base);
 
-		if (!sift_star_dense_has(d, s))
-			continue;
 		set_bit(has, t, true);
 		for (int c = 0; c < sh->npay; c++)
 		{
@@ -107,19 +107,46 @@ regrid(SiftStarDim *d, int64 base, uint64 cap)
 	d->dcap = (uint32) cap;
 }
 
-/* slots for key k too, half as many again as the keys span so that the next keys out of it are few; false when they pass the budget */
+/* the most slots the budget leaves room for */
+static uint64
+cap_limit(const SiftStarDim *d)
+{
+	const uint64 limit = Min(d->shape.budget, MaxAllocSize);
+	const uint64 one = sift_star_dense_bytes(&d->shape, 64, 0);
+	const uint64 fixed = sift_star_dense_bytes(&d->shape, 0, d->arena_cap);
+
+	return limit <= fixed ? 0 : (limit - fixed) / one * 64;
+}
+
+/* slots for key k too: twice the span of the keys (within the budget), the room on the side the keys grow to, so that the slots are moved a few times only (the rows of a
+ * table come in the order of their keys more often than not); false when the span itself passes the budget */
 static bool
 widen(SiftStarDim *d, int64 k)
 {
 	const int64 lo = d->nrows > 0 ? Min(d->hull_min, k) : k;
 	const int64 hi = d->nrows > 0 ? Max(d->hull_max, k) : k;
 	const uint64 span = (uint64) (hi - lo) + 1;
-	const uint64 cap = Max(span + span / 2, DENSE_MIN_CAP);
+	const uint64 cap = Min(Max(2 * span, DENSE_MIN_CAP), Min(cap_limit(d), PG_UINT32_MAX / 2));
 
-	if (cap > PG_UINT32_MAX / 2 || sift_star_dense_bytes(&d->shape, cap, d->arena_cap) > Min(d->shape.budget, MaxAllocSize))
+	if (cap < span)
 		return false;
-	regrid(d, lo - (int64) ((cap - span) / 2), cap);
+	regrid(d, d->nrows == 0 ? k - (int64) (cap / 2) : k < d->hull_min ? hi - (int64) cap + 1 : lo, cap);
 	return true;
+}
+
+uint64
+sift_star_dense_next(const SiftStarDim *d, uint64 s)
+{
+	const uint64 nwords = ((uint64) d->dcap + 63) / 64;
+	uint64		w = s >> 6,
+				bits;
+
+	if (s >= d->dcap)
+		return d->dcap;
+	for (bits = d->dhas[w] & (~UINT64CONST(0) << (s & 63)); bits == 0; bits = d->dhas[w])
+		if (++w == nwords)
+			return d->dcap;
+	return (w << 6) + pg_rightmost_one_pos64(bits);
 }
 
 bool
@@ -189,9 +216,8 @@ sift_star_dense_finish(SiftStarDim *d)
 	if (d->nrows <= SIFT_STAR_EXACT_MAX)
 	{
 		d->exact = palloc(Max(d->nrows, 1) * sizeof(int64));
-		for (uint64 s = 0; s < d->dcap; s++)
-			if (sift_star_dense_has(d, s))
-				d->exact[d->nexact++] = d->dbase + (int64) s;
+		for (uint64 s = sift_star_dense_next(d, 0); s < d->dcap; s = sift_star_dense_next(d, s + 1))
+			d->exact[d->nexact++] = d->dbase + (int64) s;
 	}
 	d->finished = true;
 }

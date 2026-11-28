@@ -217,7 +217,7 @@ shape_of(const SiftV6Ext *x, int d, uint64 budget, SiftStarShape *sh)
 {
 	const SiftV6XDim *xd = &x->dim[d];
 
-	*sh = (SiftStarShape) {.mode = xd->mode,.nkeys = xd->nkeys,.npay = xd->npay,.budget = budget,.lo_inc = true,.on = x->on[d] != NIL};
+	*sh = (SiftStarShape) {.mode = xd->mode,.nkeys = xd->nkeys,.npay = xd->npay,.budget = budget,.lo_inc = true,.on = x->on[d] != NIL,.sparse = xd->sparse};
 	for (int k = 0; k < xd->nkeys; k++)
 		sh->kcls[k] = sift_star_period(xd->mode) ? SSC_INT : cls_of_type(xd->ktype[k]);
 	for (int c = 0; c < xd->npay; c++)
