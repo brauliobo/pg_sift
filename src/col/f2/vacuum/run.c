@@ -160,7 +160,8 @@ replan_due(Relation rel, const SiftPartitionEntry *e, FullTransactionId horizon,
 
 /*
  * The groups of one partition, compacted in the order of the plan while the bytes written stay under budget (and, in a worker, while the pacer does not ask it to yield); the bytes written are
- * added to *written. MORE: the budget or the pacer stopped it with groups left, or (in a worker) the groups it wrote leave parts to be planned again, as the plan makes one group of a tier, as
+ * added to *written. A worker asks the pacer once its step has written: a higher tier that waits for a worker (of another database, say) would otherwise send every turn of this one back
+ * with nothing done. MORE: the budget or the pacer stopped it with groups left, or (in a worker) the groups it wrote leave parts to be planned again, as the plan makes one group of a tier, as
  * many parts as the budget holds; DEFERRED: a group found a deletion that is not settled, or the partition under another compaction, and is planned again by a later step.
  */
 static SiftMaintStep
@@ -178,7 +179,7 @@ compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEnt
 		MemoryContext old = MemoryContextSwitchTo(cx);
 		SiftCompactResult res;
 
-		if (*written >= budget || (paced && sift_pacer_should_yield(sift_maint_kind_tier(SIFT_MK_COMPACT_PART), GetCurrentTimestamp())))
+		if (*written >= budget || (paced && *written > 0 && sift_pacer_should_yield(sift_maint_kind_tier(SIFT_MK_COMPACT_PART), GetCurrentTimestamp())))
 		{
 			MemoryContextSwitchTo(old);
 			return SIFT_MSTEP_MORE;
