@@ -1,5 +1,5 @@
 /*
- * agg/dim_keys.c - the plan of a dimension that probes its index by the constant keys of the fact table's filter (agg/dim_keys.h).
+ * agg/dim_keys.c - the plan of a dimension that probes its index by the constant keys of the fact table's filter or joins two dimensions (agg/dim_keys.h).
  */
 #include "postgres.h"
 
@@ -277,4 +277,56 @@ sift_v6_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, Sif
 	if (!enable_indexscan || dim->lateral_relids != NULL || !agg_rel_security_ok(root, dim))
 		return best;
 	return unanalyzed_dim_path(root, fact, dim, relid, nkeys, probe_attno, key, best);
+}
+
+/* the conditions of the inner join of outer and inner into joinrel: the equalities of the classes of the query that join them, and the clauses of either that the two decide */
+static List *
+join_restrictlist(PlannerInfo *root, const RelOptInfo *joinrel, RelOptInfo *outer, RelOptInfo *inner, SpecialJoinInfo *sj)
+{
+	List	   *clauses = generate_join_implied_equalities(root, joinrel->relids, outer->relids, inner, sj);
+
+	foreach_node(RestrictInfo, ri, list_concat_copy(outer->joininfo, inner->joininfo))
+		if (bms_is_subset(ri->required_relids, joinrel->relids))
+			clauses = list_append_unique_ptr(clauses, ri);
+	return clauses;
+}
+
+/* the nested loop of outer over inner: a plan that reads inner whole for each row of outer, or one that probes its index by the columns of outer */
+static Path *
+nested_loop(PlannerInfo *root, RelOptInfo *joinrel, Path *outer, Path *inner)
+{
+	SpecialJoinInfo sj;
+	JoinPathExtraData extra = {0};
+	JoinCostWorkspace ws;
+
+	init_dummy_sjinfo(&sj, outer->parent->relids, inner->parent->relids);
+	extra.sjinfo = &sj;
+	extra.restrictlist = join_restrictlist(root, joinrel, outer->parent, inner->parent, &sj);
+	sift_initial_cost_nestloop(root, &ws, joinrel, outer, inner, &extra);
+	return (Path *) create_nestloop_path(root, joinrel, JOIN_INNER, &ws, &extra, outer, inner, extra.restrictlist, NIL, NULL);
+}
+
+/* the nested loops of outer over inner, and over each plan of the relation of inner that probes an index by columns of outer alone */
+static List *
+nested_loops(PlannerInfo *root, RelOptInfo *joinrel, Path *outer, Path *inner)
+{
+	List	   *joins = list_make1(nested_loop(root, joinrel, outer, inner));
+
+	foreach_ptr(Path, p, inner->parent->pathlist)
+		if (p->param_info != NULL && (IsA(p, IndexPath) || IsA(p, BitmapHeapPath)) && bms_is_subset(PATH_REQ_OUTER(p), outer->parent->relids))
+			joins = lappend(joins, nested_loop(root, joinrel, outer, p));
+	return joins;
+}
+
+List *
+sift_v6_dim_join_paths(PlannerInfo *root, RelOptInfo *joinrel, Path *a, Path *b, bool inner)
+{
+	List	   *paths = NIL;
+
+	foreach_ptr(Path, p, joinrel->pathlist)
+		if (p->param_info == NULL)
+			paths = lappend(paths, p);
+	if (!inner || !sift_nestloop_allowed(joinrel))
+		return paths;
+	return list_concat(paths, list_concat(nested_loops(root, joinrel, a, b), nested_loops(root, joinrel, b, a)));
 }

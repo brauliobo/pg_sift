@@ -5,10 +5,12 @@
 
 #include "nodes/pathnodes.h"
 #include "optimizer/clauses.h"
+#include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
 
 #include "agg/cost/card.h"
+#include "agg/dim_keys.h"
 #include "agg/join/push.h"
 #include "agg/join/shape.h"
 #include "agg/plan/int.h"
@@ -328,11 +330,14 @@ sift_v6_join_elem_nest_ok(const SiftV6JoinShape *sh)
 	return true;
 }
 
-/* a plain inner dimension of one relation joined by its keys alone */
+/* a plain inner dimension joined by its keys alone, or by none: one relation, or the join of the ones chained to it */
 static bool
 chainable_dim(const SiftV6JoinDim *d)
 {
-	return d->mode == SV6J_INNER_EQUI && bms_membership(d->rels) == BMS_SINGLETON && !d->lateral && d->on == NIL && d->nkeys > 0;
+	for (int k = 0; k < d->nkeys; k++)
+		if (d->kexpr[k] != NULL)
+			return false;
+	return d->mode == SV6J_INNER_EQUI && !d->lateral && d->on == NIL;
 }
 
 /* a semi dimension joined by its keys alone (a list of ids an EXISTS tests): PostgreSQL joins it to another relation only as the distinct keys of its rows, so the join keeps each row of the other once */
@@ -342,39 +347,118 @@ scoping_dim(const SiftV6JoinDim *d)
 	return d->mode == SV6J_SEMI_EQUI && !d->lateral && d->on == NIL && d->nkeys > 0;
 }
 
-/* every key of dimension e is probed by a column a key of dimension d is probed by too: the join of the two on those keys is what the statement says of e */
+/* the column of the relations of d that the key of e is probed by; NULL for none */
+static const Var *
+probed_by(const SiftV6JoinDim *e, int i, const SiftV6JoinDim *d)
+{
+	const Var  *v = sift_v6_plain_var(e->probe[i]);
+
+	return v != NULL && bms_is_member(v->varno, d->rels) ? v : NULL;
+}
+
+/* every key of dimension e is probed by a column of d: e is reached through d alone (a table of the sets the rows of d name), which no lookup of the fact table reads */
+static bool
+reached_through(const SiftV6JoinDim *e, const SiftV6JoinDim *d)
+{
+	for (int i = 0; i < e->nkeys; i++)
+		if (probed_by(e, i, d) == NULL)
+			return false;
+	return true;
+}
+
+/*
+ * every key of dimension e is probed by a column of d, or by a column a key of d is probed by too (a list of ids joined to the table of their rows, both to one column of the fact table):
+ * the join of the two on those keys is what the statement says of e
+ */
 static bool
 keys_within(const SiftV6JoinDim *e, const SiftV6JoinDim *d)
 {
 	for (int i = 0; i < e->nkeys; i++)
 	{
-		bool		found = false;
+		bool		found = probed_by(e, i, d) != NULL;
 
 		for (int k = 0; k < d->nkeys && !found; k++)
-			found = e->kexpr[i] == NULL && d->kexpr[k] == NULL && equal(e->probe[i], d->probe[k]);
+			found = equal(e->probe[i], d->probe[k]);
 		if (!found)
 			return false;
 	}
 	return true;
 }
 
-/* the plan of the join PostgreSQL made of dimensions e and d that reads less than their own plans (the keys of e drive an index of d); NULL for none */
 static Path *
-cheaper_join(PlannerInfo *root, const SiftV6JoinDim *e, const SiftV6JoinDim *d)
+read_path(const SiftV6JoinDim *d)
+{
+	return d->path != NULL ? d->path : d->rel->cheapest_total_path;
+}
+
+/* the load of the dimension read with path at the price read: its rows put in the table, and the crossing of every fact row with them when it has no key */
+static Cost
+load_at(const SiftV6JoinShape *sh, const SiftV6JoinDim *d, const Path *path, Cost read)
+{
+	const Cost	cross = d->nkeys == 0 ? sh->fact->rows * path->rows * cpu_operator_cost * 2.0 : 0;
+
+	return read + path->rows * cpu_operator_cost * 2.0 + cross;
+}
+
+Cost
+sift_v6_join_dim_load(const SiftV6JoinShape *sh, const SiftV6JoinDim *d, const Path *path)
+{
+	return load_at(sh, d, path, sift_v6_dim_cost(path));
+}
+
+/* the same as the plans of the dimensions are chosen (sift_v6_read_cost) */
+static Cost
+choice_load(const SiftV6JoinShape *sh, const SiftV6JoinDim *d, const Path *path)
+{
+	return load_at(sh, d, path, sift_v6_read_cost(path));
+}
+
+/*
+ * the plan of the join of dimensions e and d that loads for less than the two (the keys of the rows of one drive an index of the other, or no fact row is crossed with a table), or, of
+ * an e reached through d alone, the one that fits the share of work_mem where the two do not; NULL for none
+ */
+static Path *
+cheaper_join(PlannerInfo *root, const SiftV6JoinShape *sh, const SiftV6JoinDim *e, const SiftV6JoinDim *d)
 {
 	RelOptInfo *rel = find_join_rel(root, bms_union(e->rels, d->rels));
+	const bool	fit = !reached_through(e, d) || (sift_v6_dim_rel_ok(root, e->rel, sh->nd) && sift_v6_dim_rel_ok(root, d->rel, sh->nd));
 	Path	   *best = NULL;
-	Cost		cost = sift_v6_dim_cost(e->rel->cheapest_total_path) + sift_v6_dim_cost(d->rel->cheapest_total_path);
+	Cost		cost = choice_load(sh, e, read_path(e)) + choice_load(sh, d, read_path(d));
 
 	if (rel == NULL || rel->lateral_relids != NULL || !sift_v6_dim_rel_readable(root, rel))
 		return NULL;
-	foreach_ptr(Path, p, rel->pathlist)
-		if (p->param_info == NULL && sift_v6_dim_cost(p) < cost)
+	foreach_ptr(Path, p, sift_v6_dim_join_paths(root, rel, read_path(e), read_path(d), !scoping_dim(e)))
+	{
+		const Cost	price = choice_load(sh, d, p);
+
+		if (price < cost || (!fit && best == NULL))
 		{
 			best = p;
-			cost = sift_v6_dim_cost(p);
+			cost = price;
 		}
+	}
 	return best;
+}
+
+/* joins one dimension not yet joined to the one it is chained to; false when none is */
+static bool
+chain_one(PlannerInfo *root, SiftV6JoinShape *sh, bool *joined)
+{
+	for (int e = 0; e < sh->nd; e++)
+		for (int d = 0; d < sh->nd && !joined[e]; d++)
+		{
+			Path	   *path;
+
+			if (d == e || joined[d] || !(chainable_dim(&sh->dim[e]) || scoping_dim(&sh->dim[e])) || !chainable_dim(&sh->dim[d]) || sh->dim[d].nkeys == 0 || !keys_within(&sh->dim[e], &sh->dim[d]) ||
+				(path = cheaper_join(root, sh, &sh->dim[e], &sh->dim[d])) == NULL)
+				continue;
+			sh->dim[d].rels = path->parent->relids;
+			sh->dim[d].rel = path->parent;
+			sh->dim[d].path = path;
+			joined[e] = true;
+			return true;
+		}
+	return false;
 }
 
 void
@@ -383,19 +467,8 @@ sift_v6_join_chain_dims(PlannerInfo *root, SiftV6JoinShape *sh)
 	bool		joined[SIFT_STAR_MAX_DIMS] = {0};
 	int			n = 0;
 
-	for (int e = 0; e < sh->nd; e++)
-		for (int d = 0; d < sh->nd && !joined[e]; d++)
-		{
-			Path	   *path;
-
-			if (d == e || joined[d] || !(chainable_dim(&sh->dim[e]) || scoping_dim(&sh->dim[e])) || !chainable_dim(&sh->dim[d]) || !keys_within(&sh->dim[e], &sh->dim[d]) ||
-				(path = cheaper_join(root, &sh->dim[e], &sh->dim[d])) == NULL)
-				continue;
-			sh->dim[d].rels = path->parent->relids;
-			sh->dim[d].rel = path->parent;
-			sh->dim[d].path = path;
-			joined[e] = true;
-		}
+	while (chain_one(root, sh, joined))
+		;
 	for (int i = 0; i < sh->nd; i++)
 		if (!joined[i])
 			sh->dim[n++] = sh->dim[i];

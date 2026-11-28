@@ -418,6 +418,16 @@ sift_plain_index_scans_restore(RelOptInfo *rel pg_attribute_unused(), uint64 sav
 
 #endif
 
+/* whether the planner may make a plain nested loop of a join, and its first cost (optimizer/cost.h): 19 reads both from the join relation (pgs_mask), not from enable_nestloop */
+#if PG_VERSION_NUM >= 190000
+#define sift_nestloop_allowed(joinrel)	(((joinrel)->pgs_mask & PGS_NESTLOOP_PLAIN) != 0)
+#define sift_initial_cost_nestloop(root, ws, joinrel, outer, inner, extra) \
+	((extra)->pgs_mask = (joinrel)->pgs_mask, initial_cost_nestloop((root), (ws), JOIN_INNER, PGS_NESTLOOP_PLAIN | PGS_CONSIDER_NONPARTIAL, (outer), (inner), (extra)))
+#else
+#define sift_nestloop_allowed(joinrel)	enable_nestloop
+#define sift_initial_cost_nestloop(root, ws, joinrel, outer, inner, extra)	initial_cost_nestloop((root), (ws), JOIN_INNER, (outer), (inner), (extra))
+#endif
+
 #if PG_VERSION_NUM >= 180000
 
 /* EXPLAIN "Index Searches" of a bitmap index scan */
