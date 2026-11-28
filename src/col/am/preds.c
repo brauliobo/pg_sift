@@ -12,6 +12,7 @@
 #include "nodes/miscnodes.h"
 #include "optimizer/optimizer.h"
 #include "port/pg_bitutils.h"
+#include "utils/array.h"
 #include "utils/builtins.h"
 #include "utils/date.h"
 #include "utils/lsyscache.h"
@@ -201,6 +202,39 @@ key_any(SiftColPred *p, ColKeys *k)
 #define COL_STRAT_NET_FIRST		21
 
 #define COL_STRAT_NET_LAST		25
+
+const Var *
+sift_col_or_consts(const Node *q, Oid *opno, Datum **vals, int *nvals)
+{
+	const List *args = IsA(q, OpExpr) ? ((const OpExpr *) q)->args : IsA(q, ScalarArrayOpExpr) && ((const ScalarArrayOpExpr *) q)->useOr ? ((const ScalarArrayOpExpr *) q)->args : NIL;
+	const bool	flip = IsA(q, OpExpr) && list_length(args) == 2 && IsA(linitial(args), Const);
+	const Var  *v = list_length(args) == 2 ? list_nth(args, flip) : NULL;
+	const Const *c = v != NULL ? list_nth(args, !flip) : NULL;
+	bool	   *nulls;
+	int16		len;
+	bool		byval;
+	char		align;
+	int			n = 0;
+
+	if (v == NULL || !IsA(v, Var) || !IsA(c, Const) || c->constisnull)
+		return NULL;
+	if (IsA(q, OpExpr))
+	{
+		*opno = flip ? get_commutator(((const OpExpr *) q)->opno) : ((const OpExpr *) q)->opno;
+		*vals = palloc_object(Datum);
+		**vals = c->constvalue;
+		*nvals = 1;
+		return v;
+	}
+	*opno = ((const ScalarArrayOpExpr *) q)->opno;
+	get_typlenbyvalalign(ARR_ELEMTYPE(DatumGetArrayTypeP(c->constvalue)), &len, &byval, &align);
+	deconstruct_array(DatumGetArrayTypeP(c->constvalue), ARR_ELEMTYPE(DatumGetArrayTypeP(c->constvalue)), len, byval, align, vals, &nulls, nvals);
+	for (int i = 0; i < *nvals; i++)
+		if (!nulls[i])
+			(*vals)[n++] = (*vals)[i];
+	*nvals = n;
+	return v;
+}
 
 int
 sift_col_shape_op(const SiftColDef *def, StrategyNumber s)

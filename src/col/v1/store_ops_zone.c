@@ -10,6 +10,7 @@
 #include "catalog/pg_type_d.h"
 #include "common/int.h"
 #include "executor/executor.h"
+#include "nodes/nodeFuncs.h"
 #include "utils/array.h"
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
@@ -198,49 +199,77 @@ index_col(Relation index, AttrNumber att)
 	return -1;
 }
 
+/* a way a containment test holds, as the lane bounds it keeps, after *ways; false when it bounds no lane */
+static bool
+lane_way(const SiftColPred *preds, int npreds, List **ways)
+{
+	SiftSrcPrune *ands = palloc(npreds * sizeof(SiftSrcPrune)),
+			   *way = palloc_object(SiftSrcPrune);
+	int			k = 0;
+
+	for (int i = 0; i < npreds; i++)
+		k += lane_entry(&preds[i], &ands[k]);
+	*way = k == 1 ? ands[0] : (SiftSrcPrune) {.nkids = k,.kids = ands};
+	*ways = lappend(*ways, way);
+	return k > 0;
+}
+
 /*
- * A containment test of a range or a network column of the index with a constant (r @> 5, r && '[1,9)', ip <<= '192.0.2.0/24'): the units whose lanes cannot hold a row of any way the test holds are
- * not read (the program still tests the rows); false when it is not one, or when a way of it bounds no lane
+ * The ways a containment test of a range or a network column of the index holds, after *ways: of a constant or an OR list of them (r @> 5, ip <<= '192.0.2.0/24', ip = ANY ('{..}')), or of each arm
+ * of an OR of such tests; false when q is none, or when a way of it bounds no lane
  */
 static bool
-shape_qual(Relation index, const SiftSrcLayout *lay, const Node *q, SiftSrcPrune *out)
+shape_ways(Relation index, const SiftSrcLayout *lay, const Node *q, List **ways)
 {
-	const OpExpr *op = (const OpExpr *) q;
-	const bool	flip = IsA(q, OpExpr) && list_length(op->args) == 2 && IsA(linitial(op->args), Const);
-	const Var  *v = IsA(q, OpExpr) && list_length(op->args) == 2 ? list_nth(op->args, flip) : NULL;
-	const Const *c = v != NULL ? list_nth(op->args, !flip) : NULL;
 	const SiftSrcLeaf *l;
 	const SiftColDef *def;
-	const SiftColPred *alt[2];
-	SiftColWTest t;
-	SiftSrcPrune *ways;
-	int			npred[2],
-				nalt,
+	const Var  *v;
+	Datum	   *vals;
+	Oid			opno;
+	int			nvals,
 				col,
 				shop;
 
-	if (v == NULL || !IsA(v, Var) || !IsA(c, Const) || c->constisnull || (col = index_col(index, v->varattno)) < 0 || (l = sift_v1_att_leaf(lay, col + 1)) == NULL || l->shape == 0)
+	if (is_orclause(q))
+	{
+		foreach_ptr(Node, arm, ((const BoolExpr *) q)->args)
+			if (!shape_ways(index, lay, arm, ways))
+				return false;
+		return true;
+	}
+	if ((v = sift_col_or_consts(q, &opno, &vals, &nvals)) == NULL || nvals == 0 || (col = index_col(index, v->varattno)) < 0 || (l = sift_v1_att_leaf(lay, col + 1)) == NULL || l->shape == 0)
 		return false;
 	def = &sift_col_index_defs(index)->cols[l->id];
-	shop = sift_col_shape_op(def, get_op_opfamily_strategy(flip ? get_commutator(op->opno) : op->opno, index->rd_opfamily[col]));
-	if (shop == 0)
+	if ((shop = sift_col_shape_op(def, get_op_opfamily_strategy(opno, index->rd_opfamily[col]))) == 0)
 		return false;
-	sift_col_shape_test(def, v->vartype, shop, c->constvalue, CurrentMemoryContext, &t);
-	nalt = sift_colw_alts(&t, alt, npred);
-	ways = palloc(Max(nalt, 1) * sizeof(SiftSrcPrune));
-	for (int a = 0; a < nalt; a++)
+	for (int i = 0; i < nvals; i++)
 	{
-		SiftSrcPrune *ands = palloc(npred[a] * sizeof(SiftSrcPrune));
-		int			n = 0;
+		const SiftColPred *alt[2];
+		SiftColWTest t;
+		int			npred[2];
 
-		for (int i = 0; i < npred[a]; i++)
-			n += lane_entry(&alt[a][i], &ands[n]);
-		if (n == 0)
-			return false;
-		ways[a] = n == 1 ? ands[0] : (SiftSrcPrune) {.nkids = n,.kids = ands};
+		sift_col_shape_test(def, v->vartype, shop, vals[i], CurrentMemoryContext, &t);
+		for (int a = 0, nalt = sift_colw_alts(&t, alt, npred); a < nalt; a++)
+			if (!lane_way(alt[a], npred[a], ways))
+				return false;
 	}
-	*out = nalt == 1 ? ways[0] : (SiftSrcPrune) {.any = true,.nkids = nalt,.kids = ways};
-	return nalt > 0;
+	return true;
+}
+
+/* A containment test (shape_ways): the units whose lanes cannot hold a row of any way it holds are not read (the program still tests the rows) */
+static bool
+shape_qual(Relation index, const SiftSrcLayout *lay, const Node *q, SiftSrcPrune *out)
+{
+	List	   *ways = NIL;
+	SiftSrcPrune *kids;
+
+	if (!shape_ways(index, lay, q, &ways) || ways == NIL)
+		return false;
+	kids = palloc(list_length(ways) * sizeof(SiftSrcPrune));
+	foreach_ptr(SiftSrcPrune, w, ways)
+		kids[foreach_current_index(w)] = *w;
+	*out = list_length(ways) == 1 ? kids[0] : (SiftSrcPrune) {.any = true,.nkids = list_length(ways),.kids = kids};
+	return true;
 }
 
 /*

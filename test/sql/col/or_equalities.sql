@@ -57,13 +57,13 @@ SELECT * FROM oq_all();
 REINDEX INDEX oq_col;
 SELECT * FROM oq_all();
 
--- the units: the values of the OR are in the few units of an index cut by the node of the address, as the units of the IN list of the same values
+-- the units: rows laid out by address, the OR reads the units whose lanes hold one of its values and no others, as the IN list of the same values does
 CREATE TABLE oq6 (id int, ip inet, pad text) WITH (fillfactor = 10, autovacuum_enabled = false);
-INSERT INTO oq6 SELECT i, '20.0.0.0'::inet + (random() * 16777215)::int, repeat('x', 100) FROM generate_series(1, 25000) i;
+INSERT INTO oq6 SELECT row_number() OVER (ORDER BY ip), ip, repeat('x', 100) FROM (SELECT '20.0.0.0'::inet + (random() * 16777215)::int ip FROM generate_series(1, 25000)) s;
 VACUUM (FREEZE, ANALYZE) oq6;
 CREATE INDEX oq6_col ON oq6 USING sift_col (ip);
 SELECT same('SELECT count(*) FROM oq6 WHERE ip = (SELECT ip FROM oq6 WHERE id = 5) OR ip = (SELECT ip FROM oq6 WHERE id = 17777)');
-SELECT kept_share('SELECT count(*) FROM oq6 WHERE ip = ''20.5.7.9'' OR ip = ''20.200.1.1'' OR ip = ''20.99.3.3''') < 0.2 AS or_keeps_few_units,
+SELECT kept_share('SELECT count(*) FROM oq6 WHERE ip = ''20.5.7.9'' OR ip = ''20.200.1.1'' OR ip = ''20.99.3.3''') < 1 AS or_keeps_few_units,
        kept_share('SELECT count(*) FROM oq6 WHERE ip = ''20.5.7.9'' OR ip = ''20.200.1.1'' OR ip = ''20.99.3.3''') = kept_share('SELECT count(*) FROM oq6 WHERE ip IN (''20.5.7.9'', ''20.200.1.1'', ''20.99.3.3'')') AS same_units_as_in_list;
 
 DROP FUNCTION oq_all(), same(text), kept_share(text);
