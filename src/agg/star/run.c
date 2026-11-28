@@ -811,14 +811,20 @@ sift_v6_star_one_pass(const SiftV6StarRun *r)
 	return true;
 }
 
-/* The tables as one block: the offset of each from the start, then each table flat (agg/star/flat.c) */
+/* The tables as one block: the offset of each from the start and whether the found flags answer it, then each table flat (agg/star/flat.c), or the answer of the flags (agg/join/found.h) */
+static uint64
+dim_flat_bytes(const SiftV6StarRun *r, int d)
+{
+	return r->found[d] != NULL ? sift_v6_found_flat_bytes(r->found[d]) : sift_star_dim_flat_bytes(&r->dim[d]);
+}
+
 uint64
 sift_v6_star_flat_bytes(const SiftV6StarRun *r)
 {
-	uint64		bytes = MAXALIGN(r->x->ndims * sizeof(uint64));
+	uint64		bytes = MAXALIGN(2 * r->x->ndims * sizeof(uint64));
 
 	for (int d = 0; d < r->x->ndims; d++)
-		bytes += sift_star_dim_flat_bytes(&r->dim[d]);
+		bytes += dim_flat_bytes(r, d);
 	return bytes;
 }
 
@@ -826,15 +832,19 @@ uint64
 sift_v6_star_flat_write(const SiftV6StarRun *r, char *dst)
 {
 	uint64	   *off = (uint64 *) dst;
-	uint64		at = MAXALIGN(r->x->ndims * sizeof(uint64)),
+	uint64		at = MAXALIGN(2 * r->x->ndims * sizeof(uint64)),
 				rows = 0;
 
 	for (int d = 0; d < r->x->ndims; d++)
 	{
-		off[d] = at;
-		sift_star_dim_flat_write(&r->dim[d], dst + at);
-		at += sift_star_dim_flat_bytes(&r->dim[d]);
-		rows += r->dim[d].nrows;
+		off[2 * d] = at;
+		off[2 * d + 1] = r->found[d] != NULL;
+		if (r->found[d] != NULL)
+			sift_v6_found_flat_write(r->found[d], dst + at);
+		else
+			sift_star_dim_flat_write(&r->dim[d], dst + at);
+		at += dim_flat_bytes(r, d);
+		rows += r->found[d] != NULL ? 0 : r->dim[d].nrows;
 	}
 	return rows;
 }
@@ -847,9 +857,10 @@ sift_v6_star_map(SiftV6StarRun *r, const char *src)
 	for (int d = 0; d < r->x->ndims; d++)
 	{
 		free_dim(r, d);
-		sift_star_dim_flat_map(&r->dim[d], src + off[d]);
-		r->have[d] = r->shared[d] = true;
-		r->found[d] = NULL;
+		r->found[d] = off[2 * d + 1] ? sift_v6_found_flat_map(src + off[2 * d], r->cx) : NULL;
+		if (r->found[d] == NULL)
+			sift_star_dim_flat_map(&r->dim[d], src + off[2 * d]);
+		r->have[d] = r->shared[d] = r->found[d] == NULL;
 		r->part[d] = r->chunk[d] = 0;
 		r->nparts[d] = r->nchunks[d] = 1;
 		r->dirty[d] = false;

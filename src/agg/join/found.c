@@ -173,6 +173,45 @@ sift_v6_found_open(const SiftV6FoundFact *fact, const SiftV6Ext *x, int d, PlanS
 	return f;
 }
 
+/* The answer as a block of bytes: its connection, its mode and the counts, then the keys the journal named, then those of them the parent holds */
+typedef struct FoundFlat
+{
+	int			conn;
+	SiftV6JoinMode mode;
+	uint32		nchanged;
+	uint32		npresent;
+} FoundFlat;
+
+uint64
+sift_v6_found_flat_bytes(const SiftV6Found *f)
+{
+	return MAXALIGN(sizeof(FoundFlat)) + ((uint64) f->changed.n + f->present.n) * sizeof(int64);
+}
+
+void
+sift_v6_found_flat_write(const SiftV6Found *f, char *dst)
+{
+	int64	   *keys = (int64 *) (dst + MAXALIGN(sizeof(FoundFlat)));
+
+	*(FoundFlat *) dst = (FoundFlat) {.conn = f->conn,.mode = f->mode,.nchanged = f->changed.n,.npresent = f->present.n};
+	memcpy(keys, f->changed.keys, f->changed.n * sizeof(int64));
+	memcpy(keys + f->changed.n, f->present.keys, f->present.n * sizeof(int64));
+}
+
+SiftV6Found *
+sift_v6_found_flat_map(const char *src, MemoryContext cx)
+{
+	const FoundFlat *h = (const FoundFlat *) src;
+	int64	   *keys = (int64 *) (src + MAXALIGN(sizeof(FoundFlat)));
+	SiftV6Found *f = MemoryContextAllocZero(cx, sizeof(SiftV6Found));
+
+	f->conn = h->conn;
+	f->mode = h->mode;
+	f->changed = (SiftConnKeys) {.keys = keys,.n = h->nchanged};
+	f->present = (SiftConnKeys) {.keys = keys + h->nchanged,.n = h->npresent};
+	return f;
+}
+
 SiftV6Col
 sift_v6_found_col(const SiftV6Found *f)
 {
