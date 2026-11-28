@@ -137,6 +137,14 @@ test/expected/agg/raw_value_children_1.out	59c2e4bbdfcb289a2e3c0c892cc52e0c87476
 test/expected/agg/raw_value_children_1.out	780c165b6df57884341e2476e08df43c14315a15	17	object member | t    | t    | 22023 cannot cast jsonb object to type integer
 test/expected/agg/raw_value_children_1.out	80351ef43cce72d1d141a6a243eb98f8b9da6b61	17	union | t    | t    | [{"n": 13333, "ids": 13333, "category": "all"}, {"n": 622
 test/expected/agg/raw_value_children_1.out	b776ab792d3db09c95ed90e6a0b2a91b24ceb273	17	string member | t    | t    | 22023 cannot cast jsonb string to type integer
+test/expected/agg/raw_value_children_f1_1.out	1f21d12106ba3b329111872ee90eea29f789855a	17	int out of range | t    | t    | 22003 integer out of range
+test/expected/agg/raw_value_children_f1_1.out	2353af1f3580ca0f26d0af68254ac3453f5275e8	17	union all, filter, key | t    | t    | [{"k": 0, "n": 1554, "category": "low"},
+test/expected/agg/raw_value_children_f1_1.out	29011e0c208f895d9662ac9f3943403c794d497e	17	bigint out of range | t    | t    | 22003 bigint out of range
+test/expected/agg/raw_value_children_f1_1.out	3b554b4f258042195cf72622810a4e8f814971a5	17	other key | t    | t    | [{"n": 11111, "category": "low"}, {"n": 13333, "categ
+test/expected/agg/raw_value_children_f1_1.out	59c2e4bbdfcb289a2e3c0c892cc52e0c87476e50	17	excluded row | t    | t    | [{"n": 13333, "category": "all"}, {"n": 6221, "cat
+test/expected/agg/raw_value_children_f1_1.out	780c165b6df57884341e2476e08df43c14315a15	17	object member | t    | t    | 22023 cannot cast jsonb object to type integer
+test/expected/agg/raw_value_children_f1_1.out	80351ef43cce72d1d141a6a243eb98f8b9da6b61	17	union | t    | t    | [{"n": 13333, "ids": 13333, "category": "all"}, {"n": 622
+test/expected/agg/raw_value_children_f1_1.out	b776ab792d3db09c95ed90e6a0b2a91b24ceb273	17	string member | t    | t    | 22023 cannot cast jsonb string to type integer
 test/expected/agg/scalar/dirty_1.out	294d9e4bc2415f209f17e89f4d603cc926d16b8e	17	cast float8 raises    | t      | same ERR 22023 cannot cast jsonb string to typ
 test/expected/agg/scalar/dirty_1.out	3a02e2e359dab9074cb9aef22b7cc7b0ac5a7cb1	17	n        | pushed | reread |  outcome
 test/expected/agg/scalar/dirty_1.out	50f22d4942a479a5e9b35321b1895226c916b208	17	cast float8 deleted | t      | same ERR 22023 cannot cast jsonb string to type
