@@ -39,13 +39,10 @@ SELECT col, result, count(*) FROM (
 GROUP BY 1, 2 ORDER BY 1, 2;
    col   |    result    | count 
 ---------+--------------+-------
- created | global order |     4
- created | units        |     8
- d       | global order |     4
- d       | units        |     8
- score   | global order |     4
- score   | units        |     8
-(6 rows)
+ created | global order |    12
+ d       | global order |    12
+ score   | global order |    12
+(3 rows)
 
 -- a timestamp in heap order has the second order and, beside it, the ends of its plain order: the page of the whole table reads the ends
 SELECT ak_chk('SELECT id, created FROM ak ORDER BY created DESC, id LIMIT 20') AS whole_table_desc, ak_chk('SELECT id, created FROM ak ORDER BY created, id LIMIT 20 OFFSET 30') AS whole_table_asc;
@@ -60,9 +57,9 @@ UPDATE ak SET d = date '2023-12-31' WHERE id IN (5, 6, 7);
 DELETE FROM ak WHERE id % 211 = 0;
 SELECT ak_chk('SELECT id, d FROM ak WHERE ent_id = 7 ORDER BY d DESC, id LIMIT 20') AS buffers,
 	   ak_chk('SELECT id, score FROM ak WHERE ent_id = 7 ORDER BY score, id LIMIT 20') AS buffers_int;
- buffers | buffers_int 
----------+-------------
- units   | units
+   buffers    | buffers_int  
+--------------+--------------
+ global order | global order
 (1 row)
 
 SELECT sift.col_promote('ak_i'::regclass) >= 0 AS promoted;
@@ -79,9 +76,9 @@ SELECT sift.col_merge('ak_i'::regclass, true) >= 0 AS merged;
 
 SELECT ak_chk('SELECT id, d FROM ak WHERE ent_id = 7 ORDER BY d DESC, id LIMIT 20') AS promoted,
 	   ak_chk('SELECT id, score FROM ak WHERE ent_id = 7 ORDER BY score, id LIMIT 20') AS promoted_int;
- promoted | promoted_int 
-----------+--------------
- units    | units
+   promoted   | promoted_int 
+--------------+--------------
+ global order | global order
 (1 row)
 
 SELECT sift.col_verify('ak_i');
@@ -160,12 +157,12 @@ SELECT reloptions FROM pg_class WHERE relname = 'ak5_i';
 
 SELECT ak_chk('SELECT id, created FROM ak5 WHERE ent_id = 7 ORDER BY created DESC, id LIMIT 1') AS cut_latest,
 	   ak_chk('SELECT id, created FROM ak5 WHERE ent_id = 7 ORDER BY created, id LIMIT 20') AS cut_page;
- cut_latest | cut_page 
-------------+----------
- units      | units
+  cut_latest  |   cut_page   
+--------------+--------------
+ global order | global order
 (1 row)
 
--- a filter on the column the units are cut by leaves a few units: the page of a tenant reads them, not the walk of the order array that fetches a heap row for each entry
+-- a filter on the column the units are cut by leaves a few units, but before a VACUUM their rows are vetted in the heap a page at a time: the page of a tenant walks the order array
 CREATE TABLE ak6 (id int, tenant_id int, ent_id int, created timestamp, pad text);
 INSERT INTO ak6 SELECT i, i % 40, abs(hashint4(i)) % 3000, timestamp '2024-01-01' + abs(hashint4(i + 7)) % 5000000 * interval '1 second', md5(i::text) || md5(i::text || 'x') || md5(i::text || 'y') FROM generate_series(1, 120000) i;
 ANALYZE ak6;
@@ -180,9 +177,9 @@ SELECT reloptions FROM pg_class WHERE relname = 'ak6_i';
 
 SELECT ak_chk('SELECT id, created FROM ak6 WHERE tenant_id = 5 ORDER BY created DESC, id LIMIT 20') AS tenant_page,
 	   ak_chk('SELECT id, created FROM ak6 WHERE ent_id = 7 ORDER BY created DESC, id LIMIT 20') AS entity_page;
- tenant_page  | entity_page 
---------------+-------------
- global order | units
+ tenant_page  | entity_page  
+--------------+--------------
+ global order | global order
 (1 row)
 
 DROP TABLE ak, ak1, ak2, ak3, ak4, ak5, ak6;

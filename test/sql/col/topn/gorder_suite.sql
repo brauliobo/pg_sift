@@ -261,7 +261,7 @@ GRANT USAGE ON SCHEMA s5 TO PUBLIC;
 SET search_path = s5, public;
 -- A list page of one group under a test of another column: the order array of the group is walked (a heap fetch for each entry it takes) or the units the zones
 -- leave are read (a row in about 35 instructions, every row of the units, not those the filters pass). The units hold 18,000 of 300,000 rows here: a test that
--- most rows pass finds the page in tens of fetches and walks; one that few pass walks a thousand and reads the units.
+-- most rows pass finds the page in tens of fetches and walks, up to the fetches that cost what the units do (a sixteenth of their rows); one that passes fewer reads the units.
 SET client_min_messages = warning;
 SET max_parallel_maintenance_workers = 0;
 SET sift.async_maintenance = off;

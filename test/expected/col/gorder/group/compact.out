@@ -79,13 +79,16 @@ SELECT shape, result, count(*) AS shapes FROM gc_all() GROUP BY 1, 2 ORDER BY 1,
         shape         | result | shapes 
 ----------------------+--------+--------
  a count              | units  |     33
- a lower bound        | units  |     33
- a range              | units  |     33
- an upper bound, desc | units  |     33
- from the end         | units  |     33
- from the start       | units  |     33
- the latest           | units  |     33
-(7 rows)
+ a lower bound        | units  |      9
+ a lower bound        | walk   |     24
+ a range              | units  |      9
+ a range              | walk   |     24
+ an upper bound, desc | units  |      9
+ an upper bound, desc | walk   |     24
+ from the end         | walk   |     33
+ from the start       | walk   |     33
+ the latest           | walk   |     33
+(10 rows)
 
 -- the walk over the groups, and the latest and the earliest row of every group
 CREATE FUNCTION gc_walk() RETURNS TABLE (result text, n bigint) LANGUAGE sql AS
@@ -110,13 +113,19 @@ SELECT shape, result, count(*) AS shapes FROM gc_all() GROUP BY 1, 2 ORDER BY 1,
         shape         | result | shapes 
 ----------------------+--------+--------
  a count              | units  |     33
- a lower bound        | units  |     33
- a range              | units  |     33
- an upper bound, desc | units  |     33
- from the end         | units  |     33
- from the start       | units  |     33
- the latest           | units  |     33
-(7 rows)
+ a lower bound        | units  |      9
+ a lower bound        | walk   |     24
+ a range              | units  |      9
+ a range              | walk   |     24
+ an upper bound, desc | units  |      9
+ an upper bound, desc | walk   |     24
+ from the end         | units  |      1
+ from the end         | walk   |     32
+ from the start       | units  |      1
+ from the start       | walk   |     32
+ the latest           | units  |      1
+ the latest           | walk   |     32
+(13 rows)
 
 SELECT sift.col_promote('gc_i') >= 0 AS promoted;
  promoted 
@@ -139,26 +148,38 @@ SELECT shape, result, count(*) AS shapes FROM gc_all() GROUP BY 1, 2 ORDER BY 1,
         shape         | result | shapes 
 ----------------------+--------+--------
  a count              | units  |     33
- a lower bound        | units  |     33
- a range              | units  |     33
- an upper bound, desc | units  |     33
- from the end         | units  |     33
- from the start       | units  |     33
- the latest           | units  |     33
-(7 rows)
+ a lower bound        | units  |      9
+ a lower bound        | walk   |     24
+ a range              | units  |      9
+ a range              | walk   |     24
+ an upper bound, desc | units  |      9
+ an upper bound, desc | walk   |     24
+ from the end         | units  |      6
+ from the end         | walk   |     27
+ from the start       | units  |      2
+ from the start       | walk   |     31
+ the latest           | units  |      6
+ the latest           | walk   |     27
+(13 rows)
 
 VACUUM gc;
 SELECT shape, result, count(*) AS shapes FROM gc_all() GROUP BY 1, 2 ORDER BY 1, 2;
         shape         | result | shapes 
 ----------------------+--------+--------
  a count              | units  |     33
- a lower bound        | units  |     33
- a range              | units  |     33
- an upper bound, desc | units  |     33
- from the end         | units  |     33
- from the start       | units  |     33
- the latest           | units  |     33
-(7 rows)
+ a lower bound        | units  |      9
+ a lower bound        | walk   |     24
+ a range              | units  |      9
+ a range              | walk   |     24
+ an upper bound, desc | units  |      9
+ an upper bound, desc | walk   |     24
+ from the end         | units  |      6
+ from the end         | walk   |     27
+ from the start       | units  |      2
+ from the start       | walk   |     31
+ the latest           | units  |      6
+ the latest           | walk   |     27
+(13 rows)
 
 SELECT result, count(*) FROM gc_walk() GROUP BY 1 ORDER BY 1;
  result | count 
@@ -223,13 +244,16 @@ SELECT shape, result, count(*) AS shapes FROM gc_all() GROUP BY 1, 2 ORDER BY 1,
         shape         | result | shapes 
 ----------------------+--------+--------
  a count              | units  |     33
- a lower bound        | units  |     33
- a range              | units  |     33
- an upper bound, desc | units  |     33
- from the end         | units  |     33
- from the start       | units  |     33
- the latest           | units  |     33
-(7 rows)
+ a lower bound        | units  |      9
+ a lower bound        | walk   |     24
+ a range              | units  |      9
+ a range              | walk   |     24
+ an upper bound, desc | units  |      9
+ an upper bound, desc | walk   |     24
+ from the end         | walk   |     33
+ from the start       | walk   |     33
+ the latest           | walk   |     33
+(10 rows)
 
 ALTER INDEX gc_i RESET (order_layout);
 REINDEX INDEX gc_i;
@@ -243,13 +267,16 @@ SELECT shape, result, count(*) AS shapes FROM gc_all() GROUP BY 1, 2 ORDER BY 1,
         shape         | result | shapes 
 ----------------------+--------+--------
  a count              | units  |     33
- a lower bound        | units  |     33
- a range              | units  |     33
- an upper bound, desc | units  |     33
- from the end         | units  |     33
- from the start       | units  |     33
- the latest           | units  |     33
-(7 rows)
+ a lower bound        | units  |      9
+ a lower bound        | walk   |     24
+ a range              | units  |      9
+ a range              | walk   |     24
+ an upper bound, desc | units  |      9
+ an upper bound, desc | walk   |     24
+ from the end         | walk   |     33
+ from the start       | walk   |     33
+ the latest           | walk   |     33
+(10 rows)
 
 SELECT result, count(*) FROM gc_walk() GROUP BY 1 ORDER BY 1;
  result | count 

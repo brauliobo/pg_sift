@@ -341,9 +341,9 @@ SELECT eo_chk('SELECT id, created FROM eo ORDER BY created DESC, id LIMIT 20 OFF
 
 SELECT eo_chk('SELECT id, created FROM eo WHERE tenant_id = 7 ORDER BY created DESC, id LIMIT 20') AS tenant_page,
 	   eo_chk('SELECT id, created FROM eo WHERE ent_id = 7 ORDER BY created DESC, id LIMIT 20') AS entity_page;
- tenant_page  | entity_page 
---------------+-------------
- global order | units
+ tenant_page  | entity_page  
+--------------+--------------
+ global order | global order
 (1 row)
 
 -- rows written after the build, a promotion and a merge keep the answers

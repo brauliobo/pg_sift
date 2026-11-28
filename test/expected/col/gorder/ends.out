@@ -96,7 +96,7 @@ SELECT count(*) FILTER (WHERE global_order(replace(shape_sql(s), '@', 't'))) AS 
 SELECT global_order('SELECT ts FROM t WHERE ts >= TIMESTAMP ''2026-04-01'' ORDER BY ts DESC LIMIT 20') AS a_range_at_the_end, global_order('SELECT ts FROM t WHERE ts BETWEEN TIMESTAMP ''2026-04-01'' AND TIMESTAMP ''2026-05-01'' ORDER BY ts LIMIT 20') AS a_range_in_the_gap;
  a_range_at_the_end | a_range_in_the_gap 
 --------------------+--------------------
- f                  | f
+ t                  | f
 (1 row)
 
 -- ties: a column of 21 values has runs far longer than an end, so no end holds a whole one and the order is read from the units
@@ -226,12 +226,12 @@ FROM (VALUES ('zone_o'), ('zone_r'), ('zone_s')) t(tbl), (VALUES ('counter_a'), 
 ORDER BY 1, 2;
   tbl   |    col    | has_ends | middle_from_the_order 
 --------+-----------+----------+-----------------------
- zone_o | counter_a | f        | f
+ zone_o | counter_a | f        | t
  zone_o | ts        | f        | f
- zone_r | counter_a | f        | f
- zone_r | ts        | f        | f
- zone_s | counter_a | f        | f
- zone_s | ts        | f        | f
+ zone_r | counter_a | f        | t
+ zone_r | ts        | f        | t
+ zone_s | counter_a | f        | t
+ zone_s | ts        | f        | t
 (6 rows)
 
 SELECT sift.col_verify('zone_s_ix');

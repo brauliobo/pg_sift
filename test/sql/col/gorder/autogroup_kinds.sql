@@ -76,7 +76,7 @@ SELECT reloptions FROM pg_class WHERE relname = 'ak5_i';
 SELECT ak_chk('SELECT id, created FROM ak5 WHERE ent_id = 7 ORDER BY created DESC, id LIMIT 1') AS cut_latest,
 	   ak_chk('SELECT id, created FROM ak5 WHERE ent_id = 7 ORDER BY created, id LIMIT 20') AS cut_page;
 
--- a filter on the column the units are cut by leaves a few units: the page of a tenant reads them, not the walk of the order array that fetches a heap row for each entry
+-- a filter on the column the units are cut by leaves a few units, but before a VACUUM their rows are vetted in the heap a page at a time: the page of a tenant walks the order array
 CREATE TABLE ak6 (id int, tenant_id int, ent_id int, created timestamp, pad text);
 INSERT INTO ak6 SELECT i, i % 40, abs(hashint4(i)) % 3000, timestamp '2024-01-01' + abs(hashint4(i + 7)) % 5000000 * interval '1 second', md5(i::text) || md5(i::text || 'x') || md5(i::text || 'y') FROM generate_series(1, 120000) i;
 ANALYZE ak6;

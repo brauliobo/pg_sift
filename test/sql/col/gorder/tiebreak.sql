@@ -7,6 +7,7 @@ SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
 SET sift.async_maintenance = off;
+SET sift.test_create_format1 = on;
 \set VERBOSITY terse
 
 CREATE TABLE tb (id int PRIMARY KEY, g int, d date, gone timestamp, kind int, pad text);
