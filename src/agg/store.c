@@ -81,6 +81,15 @@ sift_v6_rel_row_frac(Oid relid)
 	return ops != NULL && ops->stats(relid, true, &st) ? st.row_frac : 0.0;
 }
 
+double
+sift_v6_index_addr_frac(Oid indexoid)
+{
+	const SiftStoreOps *ops = sift_store_ops_for_oid(indexoid, false);
+	SiftStoreStats st = {0};
+
+	return ops != NULL && ops->stats(indexoid, false, &st) ? st.addr_frac : 0.0;
+}
+
 SiftV6Source *
 sift_v6_rel_open(EState *estate, const SiftV6Input *in, const SiftV6Vexpr *quals, bool sorted)
 {

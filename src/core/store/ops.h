@@ -93,6 +93,7 @@ typedef struct SiftStoreStats
 	uint64		stored_bytes;	/* total on-disk bytes for b_io cost model */
 	double		allvis_frac;	/* [0.0, 1.0] fraction needing no heap vet */
 	double		row_frac;		/* [0.0, 1.0] share of the stored rows kept as rows (write buffers): a scan decodes and vets each, whatever its quals prune */
+	double		addr_frac;		/* [0.0, 1.0] share of the stored rows a delete or a column delta may hit: a scan decodes their addresses to check each */
 } SiftStoreStats;
 
 /* ---- 11 Independent Optional Capability Sub-Vtables (NULL = unsupported) ---- */
