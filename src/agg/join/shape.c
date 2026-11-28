@@ -413,6 +413,37 @@ choice_load(const SiftV6JoinShape *sh, const SiftV6JoinDim *d, const Path *path)
 	return load_at(sh, d, path, sift_v6_read_cost(path));
 }
 
+/* a pair the conditions of a dimension check: its tuple is built (sift_v6_resid_filter), then its ON and the statement's conditions run on it */
+static Cost
+check_cost(PlannerInfo *root, const SiftV6JoinShape *sh, int d)
+{
+	QualCost	on, resid;
+
+	cost_qual_eval(&on, sh->dim[d].on, root);
+	cost_qual_eval(&resid, sh->resid, root);
+	return cpu_tuple_cost + on.per_tuple + resid.per_tuple;
+}
+
+Cost
+sift_v6_join_lookup_cost(PlannerInfo *root, const SiftV6JoinShape *sh, const RelOptInfo *input_rel, Cost *startup)
+{
+	const double kept = sh->elem != NULL ? input_rel->rows / Max(sh->elem->tuples, 1.0) : input_rel->rows;
+	Cost		total = 0;
+
+	*startup = 0;
+	for (int d = 0; d < sh->nd; d++)
+	{
+		const double probes = sift_star_only_marks(sh->dim[d].mode) ? sh->fact->rows : kept;
+		const double pairs = sh->dim[d].nkeys == 0 ? sh->fact->rows * sh->dim[d].path->rows : sift_v6_join_key_pairs(root, sh, probes);
+
+		*startup += sift_v6_dim_cost(sh->dim[d].path);
+		total += sift_v6_join_dim_load(sh, &sh->dim[d], sh->dim[d].path) + probes * cpu_operator_cost;
+		if (sh->dim[d].on != NIL || sh->resid != NIL || sh->splits != NIL)
+			total += pairs * check_cost(root, sh, d);
+	}
+	return total;
+}
+
 /*
  * the plan of the join of dimensions e and d that loads for less than the two (the keys of the rows of one drive an index of the other, or no fact row is crossed with a table), or, of
  * an e reached through d alone, the one that fits the share of work_mem where the two do not; NULL for none
