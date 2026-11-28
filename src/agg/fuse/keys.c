@@ -202,7 +202,7 @@ only_gateable(const SiftV6FuseArm *a, const SiftV6FuseArm *b, int *common)
 static bool
 looks_up(const SiftV6FuseArm *a)
 {
-	return a->spec->ext != NULL && a->spec->ext->ndims > 0;
+	return sift_v6_ext_piped(a->spec->ext);
 }
 
 /*

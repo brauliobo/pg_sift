@@ -38,6 +38,7 @@ typedef struct SiftV6JoinShape
 	RelOptInfo *fact;
 	RelOptInfo *elem;
 	SiftV6ElemRte rte;			/* the function of elem */
+	const FuncExpr *series;		/* elem is generate_series of the fact row, whose values the pipe makes (agg/join/series.h): rte is not read */
 	bool		elem_left;
 	Relids		elem_nest;		/* the lookups the LEFT JOIN of elem joins inside its nullable side, to the element (LEFT JOIN LATERAL (SELECT .. FROM elem LEFT JOIN LATERAL lookup ..) ON true) */
 	bool		semi;			/* elem is the array of an EXISTS: a row of the fact table counts once when some element passes */

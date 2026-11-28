@@ -379,7 +379,7 @@ sift_srcfold_new(const SiftSrcFoldArgs *a, MemoryContext cx)
 		setup_bq(f);
 		setup_pgexprs(f);
 		setup_bins(f);
-		if (spec->ext != NULL && spec->ext->ndims > 0)
+		if (sift_v6_ext_piped(spec->ext))
 			setup_pipe(f);
 	}
 	for (int i = 0; i < f->in.ncols; i++)

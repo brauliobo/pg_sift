@@ -306,6 +306,8 @@ sift_v6_ext_pack(const SiftV6Ext *x)
 	for (int c = 0; c < x->nrcol; c++)
 		ints = put_col(ints, &x->rcol[c]);
 	ints = list_concat(ints, list_make4_int(x->unnest, x->row_tests, x->nstreams, x->ntests));
+	ints = put_int64(list_concat(ints, list_make2_int(x->series.lo, x->series.hi)), x->series.step);
+	ints = list_concat(ints, list_make2_int((int) x->series.type, x->series.left));
 	for (int s = 0; s <= x->nstreams; s++)
 		ints = pack_elem(ints, sift_v6_ext_stream(x, s));
 	for (int t = 0; t < x->ntests; t++)
@@ -485,6 +487,13 @@ sift_v6_ext_unpack(const List *l)
 	x->nstreams = list_nth_int(ints, at + 2);
 	x->ntests = list_nth_int(ints, at + 3);
 	at += 4;
+	x->series.lo = list_nth_int(ints, at);
+	x->series.hi = list_nth_int(ints, at + 1);
+	at += 2;
+	x->series.step = take_int64(ints, &at);
+	x->series.type = (Oid) list_nth_int(ints, at);
+	x->series.left = list_nth_int(ints, at + 1) != 0;
+	at += 2;
 	unpack_elem(ints, &at, &x->elem);
 	for (int s = 0; s < x->nstreams; s++)
 		unpack_elem(ints, &at, &x->streams[s]);

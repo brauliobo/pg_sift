@@ -87,7 +87,7 @@ stock	lateral_dim_limit_one	scan	0.14	0.56
 stock	lateral_first_fact_per_parent	scan	0.15	0.58
 stock	lateral_latest_fact	either	11	43
 stock	lateral_recordset	scan	0.15	0.58
-stock	lateral_series	gap:S113-16	-	-
+stock	lateral_series	scan	0.12	0.50
 stock	left_cross_dims	scan	0.33	1.3
 stock	left_join_active	scan	0.19	0.78
 stock	linkanti_2000_parents	scan	0.23	0.90
@@ -1292,7 +1292,7 @@ tuned	lateral_dim_limit_one	scan	0.073	0.29
 tuned	lateral_first_fact_per_parent	scan	0.084	0.33
 tuned	lateral_latest_fact	either	9.4	37
 tuned	lateral_recordset	scan	0.13	0.52
-tuned	lateral_series	gap:S113-16	-	-
+tuned	lateral_series	scan	0.13	0.51
 tuned	left_cross_dims	scan	0.027	0.11
 tuned	left_join_active	scan	0.080	0.32
 tuned	linkanti_2000_parents	scan	0.34	1.3

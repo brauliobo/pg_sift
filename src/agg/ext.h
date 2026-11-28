@@ -32,6 +32,21 @@ sift_v6_col_is_flag(const SiftV6Col *c)
 /* the dim of the columns of SiftV6Ext.jexpr: a stage after the dimensions, whose payload the pipe computes */
 #define SIFT_V6_JOINED_DIM	SIFT_STAR_MAX_DIMS
 
+/*
+ * A LATERAL generate_series(lo, hi[, step]) of the fact row: the pseudo-dimension SIFT_V6_SERIES_DIM, whose one column (slot 0) the pipe computes from the row (agg/join/series.h) before
+ * the dimensions probe. lo and hi are 1 + their place in SiftV6Ext.kexpr (lo 0: the statement has no series); type is int4 or int8; left: a row with no value is one pair with a NULL one
+ */
+#define SIFT_V6_SERIES_DIM	(SIFT_STAR_MAX_DIMS + 1)
+
+typedef struct SiftV6XSeries
+{
+	int			lo;
+	int			hi;
+	int64		step;
+	Oid			type;
+	bool		left;
+} SiftV6XSeries;
+
 typedef struct SiftV6XDim
 {
 	SiftV6JoinMode mode;
@@ -151,6 +166,7 @@ typedef struct SiftV6Ext
 {
 	int			ndims;
 	SiftV6XDim	dim[SIFT_STAR_MAX_DIMS];
+	SiftV6XSeries series;
 	List	   *kexpr;			/* the probing sides of the keys that are expressions (lower(i.category), o.k + i.n - 3), over the virtual attributes 1.. of rcol like resid: PostgreSQL's evaluator gives their vectors before the dimension is probed */
 	List	   *jexpr;			/* the keys and arguments of the joined rows (coalesce(m.tag, '-'), s.kind || o.source), over the same attributes: PostgreSQL's evaluator gives their vectors after the
 								 * last dimension, the columns of SIFT_V6_JOINED_DIM */
@@ -180,6 +196,13 @@ typedef struct SiftV6Ext
 } SiftV6Ext;
 
 extern SiftV6Ext *sift_v6_ext_new(void);
+
+/* The rows of the scan go through the pipe (agg/pipe.h): to the dimensions of a star join, or to the values of a series */
+static inline bool
+sift_v6_ext_piped(const SiftV6Ext *x)
+{
+	return x != NULL && (x->ndims > 0 || x->series.lo > 0);
+}
 
 /* Every test that reads stream s is one the conditions of the join read (SiftV6XTest.joined), and some test reads it */
 static inline bool
