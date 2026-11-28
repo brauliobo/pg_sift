@@ -15,6 +15,7 @@
 #include "parser/parsetree.h"
 
 #include "agg/agg.h"
+#include "agg/join/push.h"
 #include "agg/plan/int.h"
 #include "agg/settings.h"
 #include "core/compat.h"
@@ -99,35 +100,47 @@ add_item(OrderBuild *b, Expr *e, const PathKey *pk, Oid type)
 	return true;
 }
 
-/* The spec of an unordered serial path of the groups that may leave them in an order: NULL for any other */
+/* The spec of a serial path of the groups (of the scan, or of the scan a join pushes its keys into) that may leave them in an order, with no order: NULL for any other. A path in an order of its own is one of the orders offered for the statement, which another order replaces */
 static SiftV6Spec *
 orderable_spec(const Path *path)
 {
 	const CustomPath *cp = (const CustomPath *) path;
 	SiftV6Spec *s;
 
-	if (!IsA(path, CustomPath) || cp->methods != sift_v6_group_path_methods() || path->parallel_aware || path->pathkeys != NIL)
+	if (!IsA(path, CustomPath) || (cp->methods != sift_v6_group_path_methods() && cp->methods != sift_v6_push_path_methods()) || path->parallel_aware)
 		return NULL;
 	s = sift_v6_spec_unpack(linitial(cp->custom_private), NULL);
-	return s->nord > 0 || s->topk > 0 || s->rows || s->lock_k > 0 || s->par_strategy != 0 || s->nkeys == 0 ? NULL : s;
+	if (s->topk > 0 || s->rows || s->lock_k > 0 || s->par_strategy != 0 || s->nkeys == 0)
+		return NULL;
+	s->nord = 0;
+	s->ord_subst = NIL;
+	return s;
 }
 
-/* The copy of cp whose groups leave in the order b built (pathkeys: the order as the planner of root names it), priced as a Sort of them that hands no rows out */
+/*
+ * The copy of cp whose groups leave in the order b built (pathkeys: the order as the planner of root names it), priced as a Sort of them that hands no rows out. A path in an order already
+ * paid that sort: the order that replaces it is the same sort of the same groups by other keys
+ */
 static CustomPath *
 ordered_copy(PlannerInfo *root, const CustomPath *cp, OrderBuild *b, List *pathkeys)
 {
 	CustomPath *top = makeNode(CustomPath);
-	const Path *sort = &create_sort_path(root, cp->path.parent, (Path *) &cp->path, pathkeys, -1.0)->path;
 
 	*top = *cp;
 	top->path.pathkeys = pathkeys;
-	top->path.startup_cost = sort->startup_cost;
-	top->path.total_cost = Max(sort->total_cost - sift_v6_forced(cpu_operator_cost * sort->rows), sort->startup_cost);
+	if (cp->path.pathkeys == NIL)
+	{
+		const Path *sort = &create_sort_path(root, cp->path.parent, (Path *) &cp->path, pathkeys, -1.0)->path;
+
+		top->path.startup_cost = sort->startup_cost;
+		top->path.total_cost = Max(sort->total_cost - sift_v6_forced(cpu_operator_cost * sort->rows), sort->startup_cost);
 #if PG_VERSION_NUM >= 180000
-	top->path.disabled_nodes = sort->disabled_nodes;
+		top->path.disabled_nodes = sort->disabled_nodes;
 #endif
+	}
 	b->s->ord_subst = b->any_subst ? b->subst : NIL;
-	top->custom_private = list_make3(sift_v6_spec_pack(b->s), lsecond(cp->custom_private), lthird(cp->custom_private));
+	top->custom_private = list_copy(cp->custom_private);
+	linitial(top->custom_private) = sift_v6_spec_pack(b->s);
 	return top;
 }
 
@@ -148,29 +161,50 @@ own_items(OrderBuild *b, List *pathkeys)
 	return true;
 }
 
+/* The orders the statement that groups sorts its groups by: its window, its DISTINCT, its ORDER BY, and extra */
+static List *
+wanted_orders(PlannerInfo *root, List *extra)
+{
+	List	   *wanted = NIL;
+
+	foreach_ptr(List, pathkeys, list_make4(root->window_pathkeys, root->distinct_pathkeys, root->sort_pathkeys, extra))
+		if (pathkeys != NIL && !list_member(wanted, pathkeys))
+			wanted = lappend(wanted, pathkeys);
+	return wanted;
+}
+
+/* The copies of the path of the groups that leave them in each order wanted the node can give */
+static void
+add_ordered(PlannerInfo *root, RelOptInfo *out, const CustomPath *cp, List *wanted)
+{
+	if (cp->path.rows < 2 || orderable_spec(&cp->path) == NULL)
+		return;
+	foreach_ptr(List, pathkeys, wanted)
+	{
+		OrderBuild	b = {.s = orderable_spec(&cp->path),.scan_tlist = lsecond(cp->custom_private)};
+
+		if (own_items(&b, pathkeys))
+			add_path(out, &ordered_copy(root, cp, &b, pathkeys)->path);
+	}
+}
+
 /* As a Sort is planned over the cheapest path of the groups only (create_ordered_paths), so is the order of the node */
 void
 sift_v6_order_paths(PlannerInfo *root, RelOptInfo *out)
 {
-	List	   *wanted = NIL;
 	Path	   *cheapest = NULL;
-	SiftV6Spec *s;
 
 	foreach_ptr(Path, path, out->pathlist)
 		if (cheapest == NULL || path->total_cost < cheapest->total_cost)
 			cheapest = path;
-	if (cheapest == NULL || cheapest->rows < 2 || (s = orderable_spec(cheapest)) == NULL)
-		return;
-	foreach_ptr(List, pathkeys, list_make3(root->window_pathkeys, root->distinct_pathkeys, root->sort_pathkeys))
-		if (pathkeys != NIL && !list_member(wanted, pathkeys))
-			wanted = lappend(wanted, pathkeys);
-	foreach_ptr(List, pathkeys, wanted)
-	{
-		OrderBuild	b = {.s = sift_v6_spec_unpack(linitial(((CustomPath *) cheapest)->custom_private), NULL),.scan_tlist = lsecond(((CustomPath *) cheapest)->custom_private)};
+	if (cheapest != NULL && IsA(cheapest, CustomPath))
+		add_ordered(root, out, (const CustomPath *) cheapest, wanted_orders(root, NIL));
+}
 
-		if (own_items(&b, pathkeys))
-			add_path(out, &ordered_copy(root, (CustomPath *) cheapest, &b, pathkeys)->path);
-	}
+void
+sift_v6_order_push_paths(PlannerInfo *root, RelOptInfo *out, const CustomPath *cp)
+{
+	add_ordered(root, out, cp, wanted_orders(root, root->group_pathkeys));
 }
 
 /* The expression of the sub-select that the column of rel a member of the parent's class is (NULL: none) */

@@ -19,6 +19,8 @@ extern PGDLLIMPORT const CustomScanMethods sift_agg_v6_push_plan_methods;
 /* the relation is one whose join column the push makes the key list of the scan: a table of few rows */
 extern bool sift_v6_push_small_side(PlannerInfo *root, RelOptInfo *rel);
 extern void sift_agg_v6_join_push_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
+/* The methods of the paths of the scan a join pushes its keys into (agg/plan/order.c orders them) */
+extern const CustomPathMethods *sift_v6_push_path_methods(void);
 
 /*
  * The plans of out that probe fact once for each key of a join, which PostgreSQL prices for fewer keys or rows than they read, cost g times more. charged: what they pay already (1: nothing),
