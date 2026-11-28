@@ -102,7 +102,7 @@ selftest() {
 	mutate pkgbuild-curl packaging/PKGBUILD '/^optdepends=/d'
 	mutate deb-curl packaging/debian/control '/^Recommends:/d'
 	mutate rpm-curl packaging/pg_sift.spec '/^Recommends:/d'
-	mutate docker-curl packaging/docker/Dockerfile 's/libcurl4/libcurl3/'
+	mutate docker-curl packaging/docker/Dockerfile 's/libcurl4/libcurl3/g'
 	mutate manifest-tags .github/workflows/release.yml 's/"\${version%.\*}" //'
 	mutate label packaging/docker/Dockerfile 's/image.version=/image.v=/'
 	mutate tarball-arch .github/workflows/release.yml '0,/arch: \[x86_64, aarch64\]/s//arch: [x86_64]/'
