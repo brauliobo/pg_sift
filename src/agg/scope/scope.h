@@ -101,8 +101,9 @@ extern bool sift_v6_scope_pairs_joined(ScopePlan *p);
 extern bool sift_v6_scope_outer_join(const PlannerInfo *root);
 extern bool sift_v6_scope_semi_ok(ScopePlan *p);
 extern bool sift_v6_scope_matches(ScopePlan *p, int ord);
-/* A sub-select or CTE with some form that sets the pairs of scope key K: the first path with its predicate, on its own */
-extern Query *sift_v6_match_two_paths(const Query *q, const SiftScopeLeg legs[2]);
+/* A sub-select or CTE with some form that sets the pairs of scope key K: the first path with its predicate, on its own; NULL and why it is not (*why NULL: no reason of its form). once: the
+ * statement counts a member once (IN, EXISTS), so a UNION ALL of the paths is their pairs too */
+extern Query *sift_v6_match_two_paths(const Query *q, const SiftScopeLeg legs[2], bool once, const char **why);
 
 /* plan.c */
 extern int	sift_v6_scope_index_col(const ScopePlan *p, const Var *v);
