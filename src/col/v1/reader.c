@@ -4,7 +4,6 @@
  */
 #include "postgres.h"
 
-#include "pgstat.h"
 #include "utils/rel.h"
 
 #include "col/am.h"
@@ -26,7 +25,6 @@ sift_v1_idx_init(SiftV1Idx *r, Relation heap, Relation index, Snapshot snapshot,
 	r->index = index;
 	r->snapshot = snapshot;
 	r->cs = sift_col_open(heap, index, snapshot, mcxt, flags, view, keys);
-	pgstat_count_index_scan(index);
 	sift_col_scan_note(index, r->cs);
 	r->lay = sift_v1_idx_layout(index);
 	r->dict = palloc0(sizeof(SiftSrcDict) * r->lay->nleaves);
