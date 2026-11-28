@@ -127,25 +127,21 @@ Datum
 sift_v6_scaled_numeric(SiftI128 v, int scale)
 {
 	int16		digits[V6_NUMERIC_MAX_DIGITS];
-	StringInfoData wire;
-	Datum		out;
+	char		data[(4 + V6_NUMERIC_MAX_DIGITS) * sizeof(uint16)];
+	StringInfoData wire = {.data = data, .maxlen = sizeof(data)};
 	bool		neg;
 	int			weight,
 				nd = sift_v6_i128_digits(v, scale, &neg, digits, &weight);
 
 	if (nd < 0)
 		return scaled_numeric_text(v, scale);
-	/* MEM[MEM-AGG-03]: sift_v6_scaled_numeric wire buffer (StringInfo of 1KB per numeric value, freed after numeric_recv; was left in the group context until the query ended) */
-	initStringInfo(&wire);
-	pq_sendint16(&wire, nd);
-	pq_sendint16(&wire, weight);
-	pq_sendint16(&wire, neg ? V6_NUMERIC_SIGN_NEG : 0);
-	pq_sendint16(&wire, scale);
+	pq_writeint16(&wire, nd);
+	pq_writeint16(&wire, weight);
+	pq_writeint16(&wire, neg ? V6_NUMERIC_SIGN_NEG : 0);
+	pq_writeint16(&wire, scale);
 	for (int i = 0; i < nd; i++)
-		pq_sendint16(&wire, digits[i]);
-	out = DirectFunctionCall3(numeric_recv, PointerGetDatum(&wire), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1));
-	pfree(wire.data);
-	return out;
+		pq_writeint16(&wire, digits[i]);
+	return DirectFunctionCall3(numeric_recv, PointerGetDatum(&wire), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1));
 }
 
 Datum

@@ -67,7 +67,6 @@ struct V6Rows
 	int			npending;
 	int			cap;
 	StringInfoData rec;
-	StringInfoData key;
 	uint64		puts;			/* the rows sent to a partition, and their bytes */
 	uint64		bytes;
 	int			nslots;
@@ -124,7 +123,6 @@ rows_of(SiftV6Group *g)
 	/* check-memory: allow the vectors of the statement's aggregates, not its rows */
 	rs->argvec = palloc0(Max(sift_v6_spec_nvec(g->spec), 1) * sizeof(SiftVec *));
 	initStringInfo(&rs->rec);
-	initStringInfo(&rs->key);
 	initStringInfo(&rs->in);
 	for (int i = 0; i < rs->nslots; i++)
 	{
@@ -155,10 +153,13 @@ string_of(const SiftVec *v, uint16 r, uint32 *len)
 	}
 }
 
-static void
+static inline void
 put_bytes(StringInfo b, const void *p, uint32 len)
 {
-	appendBinaryStringInfo(b, (const char *) p, (int) len);
+	if (unlikely(len >= (uint32) (b->maxlen - b->len)))
+		enlargeStringInfo(b, (int) len);
+	memcpy(b->data + b->len, p, len);
+	b->len += (int) len;
 }
 
 static void
@@ -205,37 +206,6 @@ put_slot(StringInfo b, const SiftVec *v, uint16 r)
 		put_bytes(b, (const uint8 *) v->data + (Size) r * type_width(v->type), (uint32) type_width(v->type));
 }
 
-/* the hash of the group of a row, whichever vectors carry its keys: the integer or the bytes of each */
-static uint64
-row_hash(const SiftV6Group *g, const V6Set *set, SiftVec *const *keyvec, uint16 r, StringInfo key)
-{
-	resetStringInfo(key);
-	for (int i = 0; i < set->nk; i++)
-	{
-		const SiftVec *kv = keyvec[set->kidx[i]];
-		const uint8 valid = is_valid(kv, r);
-
-		put_bytes(key, &valid, 1);
-		if (!valid)
-			continue;
-		if (sift_v6_class(g->spec->key[set->kidx[i]].typid) == SV6C_TEXT)
-		{
-			uint32		len;
-			const uint8 *p = string_of(kv, r, &len);
-
-			put_u32(key, len);
-			put_bytes(key, p, len);
-		}
-		else
-		{
-			const int64 x = int_at(kv, r);
-
-			put_bytes(key, &x, sizeof(x));
-		}
-	}
-	return sift_aggk6_hash1(sift_aggk6_hash_bytes(key->data, (uint32) key->len));
-}
-
 static inline uint32
 part_of(uint64 hash, uint32 level)
 {
@@ -243,10 +213,10 @@ part_of(uint64 hash, uint32 level)
 }
 
 static void
-put_row(SiftV6Group *g, V6Rows *rs, V6Set *set, SiftVec *const *keyvec, SiftVec *const *argvec, uint16 r)
+put_row(SiftV6Group *g, V6Rows *rs, V6Set *set, SiftVec *const *keyvec, SiftVec *const *argvec, uint64 hash, uint16 r)
 {
 	const uint8 s = (uint8) (set - g->set);
-	const uint32 part = part_of(row_hash(g, set, keyvec, r, &rs->key), rs->level);
+	const uint32 part = part_of(hash, rs->level);
 	uint32		len;
 
 	resetStringInfo(&rs->rec);
@@ -283,14 +253,14 @@ v6g_rows_stats(const SiftV6Group *g, uint64 *puts, uint64 *bytes)
 }
 
 uint16
-v6g_rows_split(SiftV6Group *g, V6Set *set, SiftVec *const *keyvec, SiftVec *const *argvec, uint16 n)
+v6g_rows_split(SiftV6Group *g, V6Set *set, SiftVec *const *keyvec, SiftVec *const *argvec, const uint64 *hash, uint16 n)
 {
 	uint16		kept = 0;
 
 	for (uint16 k = 0; k < n; k++)
 	{
 		if (g->slots[k] == NULL)
-			put_row(g, g->rows, set, keyvec, argvec, g->sel[k]);
+			put_row(g, g->rows, set, keyvec, argvec, hash[k], g->sel[k]);
 		else
 		{
 			g->sel[kept] = g->sel[k];

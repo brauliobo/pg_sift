@@ -1,8 +1,8 @@
 /*
  * col/f2/tail.c - the part that holds the end of the file in place. A free run that ends at the high-water mark is cut off the file (sift_fsm_tail_shrink), but a live holder of blocks there
  * pins the mark above the space the ones below it left: a base part, a scope's summary, a projection part, or the pages of a projection directory. When that space is at least
- * SIFT_TAIL_RELOCATE_PCT of the file and the free extents hold the holder (f2_tail_plan.h), it is rewritten into free extents below it that sift_fsm_alloc_below reserves (a base part by the
- * copy on write of a compaction, a projection part by a copy of its granules, a directory by the commit that rewrites its pages), the old blocks are released, and the free run that is left
+ * SIFT_TAIL_RELOCATE_PCT of the file and the free extents hold the holder (f2_tail_plan.h), it is moved into free extents below it that sift_fsm_alloc_below reserves (a clean base part
+ * by copying its stream, a projection part by copying its granules, a directory by rewriting its pages). The old blocks are released, and the free run that is left
  * at the end goes with the next cut. A pass starts with a cut, which matures what a compaction just freed (under the lock of the cut no reader of an older manifest can be there), then
  * moves the holders of a plan one after the other, and plans again for as long as the file ends shorter. The metadata slab that ends the file is a holder too: its pages in use (part headers, the
  * manifest, the lists of the allocator) are taken down into the slabs below (rehome_run) before each plan, so that the slab goes with the next cut.
@@ -308,7 +308,7 @@ typedef enum PiecesMove
 
 /* Under the lock of the compaction of the partition, which would free the blocks of the part meanwhile */
 static PiecesMove
-move_pieces_locked(Relation rel, const TailItem *it, BlockNumber cut)
+move_pieces_locked(Relation rel, const TailItem *it, BlockNumber cut, const SiftTailPick *whole)
 {
 	SiftManifestRead mr;
 	int			at,
@@ -320,7 +320,8 @@ move_pieces_locked(Relation rel, const TailItem *it, BlockNumber cut)
 	SiftPartMove mv;
 	uint64		want;
 
-	if (parts == NULL || (parts[at].flags & SIFT_PART_FLAG_PACKED_SLOT) || (parts[at].ext_flags & SIFT_PART_EXT_REMOTE))
+	if (parts == NULL || (parts[at].flags & SIFT_PART_FLAG_PACKED_SLOT) || (parts[at].ext_flags & SIFT_PART_EXT_REMOTE) ||
+		(whole != NULL && parts[at].dv_blk != InvalidBlockNumber))
 		return PIECES_SKIPPED;
 	planned = parts[at];
 	part = sift_part_open_desc(rel, &planned, (uint32) it->entry->part_id);
@@ -329,8 +330,12 @@ move_pieces_locked(Relation rel, const TailItem *it, BlockNumber cut)
 		return PIECES_SKIPPED;
 	if (want > 0)
 	{
-		to = palloc(Min(want, (uint64) SIFT_TAIL_MAX_PIECES) * sizeof(SiftExtent));
-		nto = sift_fsm_alloc_below(rel, want, cut, true, to, (int) Min(want, (uint64) SIFT_TAIL_MAX_PIECES));
+		const int	max = (int) Min(want, (uint64) SIFT_TAIL_MAX_PIECES);
+
+		to = palloc(max * sizeof(SiftExtent));
+		nto = sift_fsm_alloc_below(rel, want, whole != NULL ? whole->below_part : cut, true, to, max);
+		if (nto == 0 && whole != NULL && whole->below_cut > whole->below_part)
+			nto = sift_fsm_alloc_below(rel, want, whole->below_cut, true, to, max);
 		if (nto == 0)
 			return PIECES_NO_ROOM;
 	}
@@ -343,14 +348,14 @@ move_pieces_locked(Relation rel, const TailItem *it, BlockNumber cut)
  * descriptor keeps its generation and takes a new header): the part is not rewritten whole, which a part larger than the free space below it, or a free space in many pieces, could not be.
  */
 static PiecesMove
-move_pieces(Relation rel, const TailItem *it, BlockNumber cut)
+move_pieces(Relation rel, const TailItem *it, BlockNumber cut, const SiftTailPick *whole)
 {
 	uint64		part_id = it->entry->part_id;
 	PiecesMove	moved;
 
 	if (!ConditionalLockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock))
 		return PIECES_SKIPPED;
-	moved = move_pieces_locked(rel, it, cut);
+	moved = move_pieces_locked(rel, it, cut, whole);
 	UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
 	return moved;
 }
@@ -381,7 +386,7 @@ relocate_pieces(Relation rel, const Tail *t, BlockNumber hw, uint64 free_blocks)
 	while (sift_tail_pick_cut(t->span, t->part, t->n, hw, t->slab_pins, free_blocks, SIFT_TAIL_SHRINK_MIN_BLOCKS, from, &cut))
 	{
 		int			top = top_above(t, cut);
-		PiecesMove	moved = top < 0 ? PIECES_SKIPPED : move_pieces(rel, &t->item[top], cut);
+		PiecesMove	moved = top < 0 ? PIECES_SKIPPED : move_pieces(rel, &t->item[top], cut, NULL);
 
 		if (moved != PIECES_NO_ROOM)
 			return moved == PIECES_MOVED;
@@ -403,10 +408,14 @@ relocate_top(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 		free_blocks += st.class_blocks[k];
 	if (sift_tail_pick(t.span, t.n, meta.high_water, free_blocks, SIFT_TAIL_SHRINK_MIN_BLOCKS, &pick))
 	{
+		const SiftTailPart *part = &t.part[pick.top];
+		const TailItem *it = &t.item[pick.top];
+		const bool	copy = part->nstream > 0 && part->dv_hi == 0;
+
 		*left = *left < 0 ? pick.run : *left;
 		if (*left == 0)
 			return false;
-		if (move_below(rel, store, &t.span[pick.top], &t.item[pick.top], &pick, horizon, hot_cut))
+		if (copy ? move_pieces(rel, it, 0, &pick) == PIECES_MOVED : move_below(rel, store, &t.span[pick.top], it, &pick, horizon, hot_cut))
 		{
 			(*left)--;
 			return true;
@@ -443,7 +452,7 @@ rehome_headers(Relation rel, const Tail *t)
 	for (int i = 0; i < t->n; i++)
 	{
 		if (t->span[i].kind == TAIL_PART && t->part[i].meta_hi == t->high_water &&
-			move_pieces(rel, &t->item[i], HEADER_ONLY) == PIECES_MOVED)
+			move_pieces(rel, &t->item[i], HEADER_ONLY, NULL) == PIECES_MOVED)
 			(void) sift_fsm_reclaim_exclusive(rel);
 		MemoryContextReset(move);
 	}

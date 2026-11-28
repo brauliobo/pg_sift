@@ -314,16 +314,18 @@ v6g_append_key_str(SiftV6Group *g, const char *p, uint32 len)
 }
 
 /* The group of each distinct code of a dictionary, found once for the batch and not for each row: set->ht holds a slot of every group the batch makes, with the bytes sift_wide_batch_build gives a string */
-static SiftAggSlot64 *
+static V6CodeSlot
 code_slot(SiftV6Group *g, V6Set *set, const SiftGranuleDict *d, uint32 code)
 {
 	const bool	null = code == d->n;
+	uint64		hash;
 	bool		found;
 
 	resetStringInfo(&g->kbuf);
 	if (!null)
 		v6g_append_key_str(g, d->bytes + d->off[code], d->off[code + 1] - d->off[code]);
-	return sift_ht_upsert_wide_lazy(&set->ht, sift_aggk6_hash1(sift_aggk6_hash_bytes(g->kbuf.data, g->kbuf.len) ^ null), g->kbuf.data, g->kbuf.len, null, &found);
+	hash = sift_aggk6_hash1(sift_aggk6_hash_bytes(g->kbuf.data, g->kbuf.len) ^ null);
+	return (V6CodeSlot) {.slot = sift_ht_upsert_wide_lazy(&set->ht, hash, g->kbuf.data, g->kbuf.len, null, &found), .hash = hash};
 }
 
 /* A new epoch of code_slots: every code is then unresolved, with no pass over the codes (the epochs are zeroed only when the counter wraps) */
@@ -352,7 +354,7 @@ code_of(const SiftV6Group *g, const SiftVec *kv, uint16 k)
 	return is_valid(kv, g->sel[k]) ? ((const uint32 *) kv->data)[g->sel[k]] : ((const SiftGranuleDict *) kv->dict)->n;
 }
 
-static inline SiftAggSlot64 *
+static inline V6CodeSlot
 code_resolve(SiftV6Group *g, V6Set *set, const SiftGranuleDict *d, uint32 c)
 {
 	if (g->code_epoch[c] != g->code_epoch_cur)
@@ -374,7 +376,10 @@ code_slots(SiftV6Group *g, V6Set *set, const SiftVec *kv, uint16 n)
 	gen = set->ht.gen;
 	for (uint16 k = 0; k < n; k++)
 	{
-		g->slots[k] = code_resolve(g, set, d, code_of(g, kv, k));
+		const V6CodeSlot entry = code_resolve(g, set, d, code_of(g, kv, k));
+
+		g->slots[k] = entry.slot;
+		g->hash[k] = entry.hash;
 		if (set->ht.gen != gen)
 		{
 			code_epoch_next(g, d->n + 1);
@@ -407,7 +412,7 @@ batch_rows(SiftV6Group *g, V6Set *set, const SiftBatchSel *bs, SiftVec *const *k
 	return sift_aggk6->mask_to_sel16(g->sel, hit, bs->n_raw);
 }
 
-void
+const uint64 *
 v6g_grouped_slots(SiftV6Group *g, V6Set *set, uint16 n, SiftVec *const *keyvec)
 {
 	const bool	coded = set->wide && set->nk == 1 && keyvec[set->kidx[0]]->type == SVEC_DICT32;
@@ -429,6 +434,7 @@ v6g_grouped_slots(SiftV6Group *g, V6Set *set, uint16 n, SiftVec *const *keyvec)
 	{
 		sift_wide_batch_build(&g->wb, set->kidx, set->nk, keyvec, g->sel, n);
 		sift_wide_batch_upsert(&set->ht, &g->wb, n, g->slots);
+		return g->wb.hash;
 	}
 	else
 	{
@@ -446,6 +452,7 @@ v6g_grouped_slots(SiftV6Group *g, V6Set *set, uint16 n, SiftVec *const *keyvec)
 		}
 		sift_ht_upsert_batch(&set->ht, g->hash, g->ikey, n, g->slots);
 	}
+	return g->hash;
 }
 
 static uint64
@@ -477,9 +484,10 @@ wide_row_bytes(const V6Set *set, SiftVec *const *keyvec, uint16 r)
 static void
 grouped_slice(SiftV6Group *g, V6Set *set, uint16 n, SiftVec *const *keyvec, SiftVec *const *argvec)
 {
-	v6g_grouped_slots(g, set, n, keyvec);
+	const uint64 *hash = v6g_grouped_slots(g, set, n, keyvec);
+
 	if (set->frozen)
-		n = v6g_rows_split(g, set, keyvec, argvec, n);
+		n = v6g_rows_split(g, set, keyvec, argvec, hash, n);
 	else if (locked(set))
 		n = sift_lock_compact(g->sel, g->slots, n);
 	for (int d = 0; d < g->ndist; d++)
@@ -848,6 +856,7 @@ next_group(SiftV6Group *g, V6Set *set, Datum *values, bool *isnull)
 {
 	const SiftSaltedHT *ht = set->it != NULL ? set->out : &set->ht;
 	const SiftAggSlot64 *s;
+	uint32		ahead;
 
 	if (set->nk == 0)
 	{
@@ -858,14 +867,24 @@ next_group(SiftV6Group *g, V6Set *set, Datum *values, bool *isnull)
 	}
 	for (;;)
 	{
-		while (ht != NULL && set->emit_at < ht->capacity && !(ht->ctrl[set->emit_at] & 0x80))
-			set->emit_at++;
+		if (ht != NULL)
+			set->emit_at = sift_ht_next_occupied(ht, set->emit_at);
 		if (ht != NULL && set->emit_at < ht->capacity)
 			break;
 		if (set->it == NULL || (ht = v6g_spill_next(set)) == NULL)
 			return NULL;
 	}
 	s = &ht->slots[set->emit_at++];
+	ahead = sift_ht_next_occupied(ht, set->emit_at + SIFT_HT_PREFETCH_SLOT);
+
+	if (ahead < ht->capacity)
+	{
+		const SiftAggSlot64 *next = &ht->slots[ahead];
+
+		__builtin_prefetch(sift_ht_ext(ht, next));
+		if (set->wide && next->key.wide.key_len > 0)
+			__builtin_prefetch(ht->arena + next->key.wide.arena_off);
+	}
 	v6g_key_datums(g, set, ht, s, values, isnull, V6_KEYS_ALL);
 	return (const V6Acc *) sift_ht_ext(ht, s);
 }
