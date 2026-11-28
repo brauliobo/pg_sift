@@ -763,10 +763,15 @@ seed_dims(V6Plan *p, const SiftV6JoinShape *sh, GroupPathExtraData *extra)
 		x = p->xseed;
 		x->elem.semi = sh->semi;
 	}
-	else if (extra != NULL && !sift_v6_unnest_tests_seed(p, extra, sh->splits))
+	else if (extra != NULL && sh->splits != NIL && !sift_v6_unnest_tests_seed(p, extra, sh->splits))
 		return false;
-	else if ((x = p->xseed) == NULL)
-		p->xseed = x = sift_v6_ext_new();
+	else
+	{
+		if (extra != NULL && sh->splits == NIL)
+			sift_v6_unnest_exists_seed(p, extra);
+		if ((x = p->xseed) == NULL)
+			p->xseed = x = sift_v6_ext_new();
+	}
 	p->spec.ext = x;
 	for (int d = 0; d < sh->nd; d++)
 	{
