@@ -57,10 +57,23 @@ members_raise(const List *jmembers)
 	return raise;
 }
 
+/* a member the plan reads is one of a map, which the format reads from the document for the rows its leaves cannot hold; the cast of a top-level path of a format that casts the value of such a row
+ * as the statement does (SiftJsonbOps.path_casts) is none */
+static bool
+reads_map_members(const V6Plan *p)
+{
+	const SiftV6Rel rel = sift_v6_plan_rel(p);
+	bool		map = false;
+
+	foreach_ptr(List, m, p->spec.jmembers)
+		map |= !p->ops->jsonb->path_casts || sift_v6_rel_leaves(&rel)->cols[intVal(lsecond(m))].parent >= 0;
+	return map;
+}
+
 bool
 sift_v6_members_again(const V6Plan *p, bool ok)
 {
-	return p->members && p->spec.jmembers != NIL && !p->ops->jsonb->exact_values &&
+	return p->members && reads_map_members(p) && !p->ops->jsonb->exact_values &&
 		(!ok || (members_raise(p->spec.jmembers) && (p->spec.vqual != NIL || p->spec.nfilters > 0 || p->spec.ext != NULL || p->text != NULL)));
 }
 
