@@ -39,7 +39,7 @@ join_set_in_pairs_200	SiftAggV6	single:t
 join_set_in_pairs_1800	SiftAggV6	single:t
 join_set_in_pairs_all	SiftAggV6	single:t
 join_set_cte_materialized	SiftAggV6	single:t
-join_set_bigdim	-	single:f:cost
+join_set_bigdim	SiftAggV6	single:t
 join_set_bigdim_cte	SiftAggV6	single:t
 semi_exists	SiftAggV6Push	index:t
 anti_not_exists	SiftAggV6	single:t
@@ -250,7 +250,7 @@ c2_filter_not_distinct	SiftAggV6	single:t
 c2_filter_extract_year	SiftAggV6	single:t
 c2_orders_month_country	SiftAggV6	single:t
 c2_weblog_error_ratio_hour	-	single:f:cost
-c2_readings_hour_stats	-	single:f:cost
+c2_readings_hour_stats	SiftAggV6	single:t
 c2_events_p_month_status	SiftAggV6	single:t
 c2_eav_pivot_two	SiftAggV6	single:t
 c2_cross_kinds_regions	SiftAggV6	single:t
@@ -355,7 +355,7 @@ c3_jsonb_key_or	SiftAggV6	single:t
 c3_jsonb_key_case	SiftAggV6	single:t
 c3_jsonb_key_not_true	SiftAggV6	single:t
 c3_jsonb_key_read	SiftAggV6	single:t
-c3_jsonb_key_read_and	-	single:f:json_order
+c3_jsonb_key_read_and	SiftAggV6	single:t
 having_count_gt	SiftAggV6	single:t
 having_sum_not_selected	SiftAggV6	single:t
 having_avg_lt	SiftAggV6	single:t
@@ -384,7 +384,7 @@ having_in_cte	SiftAggV6	single:t,two_level:f:two_arms
 c3_case_else_count	SiftAggV6	single:t
 c3_case_else_avg_min	SiftAggV6	single:t
 c3_case_else_value	SiftAggV6	single:t
-bridge_group_join	-	single:f:cost
+bridge_group_join	SiftAggV6	single:t
 bridge_group_left	SiftAggV6	single:t
 bridge_group_distinct	-	single:f:cost
 bridge_group_lateral_exists	SiftAggV6Sip	index:t
@@ -411,7 +411,7 @@ scope_keytable_in	SiftAggV6	scope:f:cost,single:t
 scope_keytable_exists	SiftAggV6	scope:f:cost,single:t
 scope_keytable_empty	SiftAggV6	scope:f:cost,single:t
 scope_keytable_join_one	SiftAggV6	scope:f:scope,single:t
-scope_keytable_join_null	-	index:f:where,scope:f:scope
+scope_keytable_join_null	SiftAggV6	scope:f:scope,single:t
 scope_keytable_join_many	SiftAggV6	scope:f:scope,single:t
 scope_group_key	SiftAggV6Scope	scope:t,single:f:cost
 scope_group_key_status	SiftAggV6	scope:f:scope,single:t
@@ -439,7 +439,7 @@ scope_union_missing	SiftAggV6	scope:f:scope,single:t
 scope_union_param	-	n/a(prepared)
 scope_refused_nested_in	SiftAggV6	scope:f:scope,single:t
 scope_refused_not_in	SiftAggV6	scope:f:scope,single:t
-scope_refused_two_in	-	scope:f:scope,single:f:cost
+scope_refused_two_in	SiftAggV6	scope:f:scope,single:t
 scope_array_any	SiftAggV6	scope:f:cost,single:t
 scope_array_any_keys	SiftAggV6	scope:f:cost,single:t
 scope_array_any_union	SiftAggV6	scope:f:cost,single:t

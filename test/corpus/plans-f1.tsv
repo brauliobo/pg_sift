@@ -39,7 +39,7 @@ join_set_in_pairs_200	SiftAggV6	single:t
 join_set_in_pairs_1800	SiftAggV6	single:t
 join_set_in_pairs_all	SiftAggV6	single:t
 join_set_cte_materialized	SiftAggV6	single:t
-join_set_bigdim	-	single:f:cost
+join_set_bigdim	SiftAggV6	single:t
 join_set_bigdim_cte	SiftAggV6	single:t
 semi_exists	SiftAggV6Push	index:t
 anti_not_exists	SiftAggV6	single:t
@@ -76,10 +76,10 @@ pred_eq_high_card	-	single:f:cost
 pred_in_list_status	SiftAggV6	single:t
 pred_range_amount	-	single:f:cost
 pred_null_heavy	SiftAggV6	single:t
-pred_like_prefix	SiftAggV6	single:t
+pred_like_prefix	-	single:f:cost
 pred_like_suffix	SiftAggV6	single:t
 pred_like_contains	SiftAggV6	single:t
-pred_ilike	SiftAggV6	single:t
+pred_ilike	-	single:f:cost
 pred_regex	-	single:f:cost
 pred_jsonb_contains	-	single:f:where
 pred_jsonb_contains_not_true	-	single:f:where
@@ -94,8 +94,8 @@ pred_jsonb_contains_and_is_false	-	single:f:where
 agg_jsonb_not_key_exists_filter	-	single:f:aggregate
 pred_jsonb_is_null_is_false	-	single:f:where
 pred_jsonb_path	SiftAggV6	single:t
-pred_array_overlap	SiftAggV6	single:t
-pred_array_contains	SiftAggV6	single:t
+pred_array_overlap	-	single:f:cost
+pred_array_contains	-	single:f:cost
 pred_or_mix	SiftAggV6	single:t
 pred_correlated_scalar	-	single:f:cost
 pred_union_all_arms	-	single:f:cost
@@ -371,7 +371,7 @@ having_ungrouped_no_rows	-	single:f:cost
 having_key_only	SiftAggV6	single:t
 having_key_and_count	SiftAggV6	single:t
 having_where_and_having	SiftAggV6	single:t
-having_text_key_count	SiftAggV6	single:t
+having_text_key_count	-	single:f:cost
 having_date_key_count	SiftAggV6	single:t
 having_top_n	SiftAggV6	single:t
 having_with_ties	SiftAggV6	single:t
@@ -384,7 +384,7 @@ having_in_cte	SiftAggV6	single:t,two_level:f:two_arms
 c3_case_else_count	SiftAggV6	single:t
 c3_case_else_avg_min	SiftAggV6	single:t
 c3_case_else_value	SiftAggV6	single:t
-bridge_group_join	-	single:f:cost
+bridge_group_join	SiftAggV6	single:t
 bridge_group_left	SiftAggV6	single:t
 bridge_group_distinct	-	single:f:cost
 bridge_group_lateral_exists	-	single:f:other
@@ -439,7 +439,7 @@ scope_union_missing	SiftAggV6	scope:f:scope,single:t
 scope_union_param	-	n/a(prepared)
 scope_refused_nested_in	SiftAggV6	scope:f:scope,single:t
 scope_refused_not_in	SiftAggV6	scope:f:scope,single:t
-scope_refused_two_in	-	scope:f:scope,single:f:cost
+scope_refused_two_in	SiftAggV6	scope:f:scope,single:t
 scope_array_any	SiftAggV6	scope:f:cost,single:t
 scope_array_any_keys	SiftAggV6	scope:f:cost,single:t
 scope_array_any_union	SiftAggV6	scope:f:cost,single:t
