@@ -13,6 +13,7 @@
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
+#include "utils/fmgroids.h"
 
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/int.h"
@@ -353,5 +354,65 @@ sift_agg_inline_laterals(Query *q, bool apply)
 				return true;
 			found = true;
 		}
+	return found;
+}
+
+static Node **
+inner_member(Node **at, Index rti)
+{
+	JoinExpr   *j = (JoinExpr *) *at;
+	Node	  **member;
+
+	if (IsA(j, RangeTblRef))
+		return ((RangeTblRef *) j)->rtindex == rti ? at : NULL;
+	if (!IsA(j, JoinExpr) || j->jointype != JOIN_INNER || j->alias != NULL || j->usingClause != NIL)
+		return NULL;
+	member = inner_member(&j->larg, rti);
+	return member != NULL ? member : inner_member(&j->rarg, rti);
+}
+
+static bool
+place_dimension_unnest(Query *q, Node **at, bool apply)
+{
+	JoinExpr   *j = (JoinExpr *) *at;
+	const RangeTblEntry *rte;
+	const Node *fn;
+	const Var  *array;
+	Node	  **member;
+
+	if (!IsA(j, JoinExpr) || j->jointype != JOIN_LEFT || j->alias != NULL || j->usingClause != NIL || !on_every_row(j) ||
+		!IsA(j->larg, JoinExpr) || !IsA(j->rarg, RangeTblRef))
+		return false;
+	rte = rt_fetch(((RangeTblRef *) j->rarg)->rtindex, q->rtable);
+	if (rte->rtekind != RTE_FUNCTION || !rte->lateral || list_length(rte->functions) != 1)
+		return false;
+	fn = linitial_node(RangeTblFunction, rte->functions)->funcexpr;
+	if (!IsA(fn, FuncExpr) || ((const FuncExpr *) fn)->funcid != F_UNNEST_ANYARRAY)
+		return false;
+	array = linitial(((const FuncExpr *) fn)->args);
+	if (!IsA(array, Var) || array->varlevelsup != 0 || array->varnullingrels != NULL ||
+		rt_fetch(array->varno, q->rtable)->rtekind != RTE_RELATION || (member = inner_member(&j->larg, array->varno)) == NULL ||
+		contain_volatile_functions((Node *) q))
+		return false;
+	if (apply)
+	{
+		*at = j->larg;
+		j->larg = *member;
+		*member = (Node *) j;
+	}
+	return true;
+}
+
+/* An array unnest reads only its own lookup row. Associate the LEFT JOIN with that input, so the lookup can be built with its expanded rows. */
+bool
+sift_agg_place_dimension_unnests(Query *q, bool apply)
+{
+	bool		found = false;
+	ListCell   *lc;
+
+	if (q->commandType != CMD_SELECT || q->rowMarks != NIL || (!q->hasAggs && q->groupClause == NIL))
+		return false;
+	foreach(lc, q->jointree->fromlist)
+		found |= place_dimension_unnest(q, (Node **) &lfirst(lc), apply);
 	return found;
 }

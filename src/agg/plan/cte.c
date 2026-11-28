@@ -330,7 +330,8 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	if (parse->commandType == CMD_SELECT && sift_json_build_object_calls(parse))
 		sift_json_build_object_swap(parse);
 	cte_walker((Node *) parse, &w);
-	priced = w.found > 0 || sift_agg_flat_decorrelate(parse, false) || sift_agg_lateral_union(parse, false) || sift_agg_invert_parents(parse, false);
+	priced = w.found > 0 || sift_agg_flat_decorrelate(parse, false) || sift_agg_lateral_union(parse, false) || sift_agg_invert_parents(parse, false) ||
+		sift_agg_place_dimension_unnests(parse, false);
 	scoped = !priced && sift_agg_scope && sift_v6_scope_rewrite(parse, false);
 	priced |= scoped;
 	rows = sift_agg_having_to_where(parse, false) | sift_agg_inline_laterals(parse, false);
@@ -342,6 +343,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	cte_walker((Node *) alt, &w);
 	sift_agg_having_to_where(alt, true);
 	sift_agg_inline_laterals(alt, true);
+	sift_agg_place_dimension_unnests(alt, true);
 	sift_agg_flat_decorrelate(alt, true);
 	sift_agg_invert_parents(alt, true);
 	sift_agg_lateral_union(alt, true);
