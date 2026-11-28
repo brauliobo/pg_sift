@@ -7,6 +7,11 @@
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
+-- Format 2 (with the test library the index is Format 2 on every run); agg/jsonb/key_read_f1 runs the same statements on Format 1.
+SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing \gset
+\if :testing
+SET sift.test_create_format1 = off;
+\endif
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_force = on;
 CREATE FUNCTION kr_doc(i int, bad jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
@@ -130,8 +135,10 @@ SET min_parallel_table_scan_size = 0;
 SET min_parallel_index_scan_size = 0;
 SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
-SELECT kr_make('kp', NULL, 20000);
-SELECT kr_make('kq', '"abc"', 20000);
+-- built by one process: the granules are the same whatever workers the build gets
+SET max_parallel_maintenance_workers = 0;
+SELECT kr_make('kp', NULL, 30000);
+SELECT kr_make('kq', '"abc"', 30000);
 VACUUM ANALYZE kp, kq;
 SELECT sift_helpers.plan_mode_two_workers($$SELECT sum((doc ->> 'k')::float8) FILTER (WHERE doc ? 'k'), count(*) FILTER (WHERE doc ? 'k') FROM kp$$) AS plan;
 SET max_parallel_workers_per_gather = 2;
