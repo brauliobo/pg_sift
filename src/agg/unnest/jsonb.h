@@ -57,6 +57,8 @@ extern bool sift_v6_unnest_elem_quals(V6Plan *p);
 extern Expr *sift_v6_unnest_elem_qual(const V6Plan *p, Node *clause);
 /* The column of the statement a virtual attribute of the element is: the vector the pairs of the unnest bring of it */
 extern SiftV6Col sift_v6_elem_vatt_col(int attno, Oid typid);
+/* e with each read of the element that is no column of the lateral relation (the cast of the value of jsonb_each) as a Var of that relation at the virtual attribute of its slot */
+extern Expr *sift_v6_elem_reads_as_vars(V6Plan *p, Expr *e);
 
 /* The leaf holds the values of a vector of type typid (text, an integer, a boolean or a float) as they are stored */
 extern bool sift_v6_leaf_holds(Oid typid, int32 typmod, const SiftColDef *d);

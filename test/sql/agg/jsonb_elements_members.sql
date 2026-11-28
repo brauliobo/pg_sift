@@ -41,7 +41,7 @@ INSERT INTO q VALUES
 	(8, $$SELECT t.kind, sum((e ->> 'score')::float8) FROM ex t CROSS JOIN LATERAL jsonb_array_elements(t.doc -> 'parts') e WHERE t.id < 7007 GROUP BY 1$$),
 	(9, $$SELECT t.kind, sum((e ->> 'score')::float8) FROM ex t CROSS JOIN LATERAL jsonb_array_elements(t.doc -> 'parts') e WHERE e ->> 'kind' = 'k1' AND t.id < 7007 GROUP BY 1$$),
 	(10, $$SELECT e ->> 'kind', count(*) FROM ex t CROSS JOIN LATERAL jsonb_array_elements(t.doc -> 'parts') e GROUP BY 1$$),
-	-- a cast in the argument of a FILTER is the normal plan's: the late error of its element would not be left out with the filter
+	-- a cast in the argument of a FILTER raises for the pairs the filter keeps only (agg/unnest/late.h): the score of 7006 that is no number is of a pair it drops
 	(11, $$SELECT t.kind, sum((e ->> 'score')::float8) FILTER (WHERE e ->> 'kind' = 'k1') FROM ex t CROSS JOIN LATERAL jsonb_array_elements(t.doc -> 'parts') e WHERE t.id < 7007 GROUP BY 1$$),
 	-- a member the index has no leaf of is the normal plan's
 	(12, $$SELECT e ->> 'nope', count(*) FROM ea t CROSS JOIN LATERAL jsonb_array_elements(t.doc -> 'parts') e GROUP BY 1$$);

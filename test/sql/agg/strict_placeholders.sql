@@ -61,6 +61,10 @@ BEGIN
 END $$;
 SELECT name, none_rows(report(expr, 'avg(value) AS value, sum(value) AS total, count(*) FILTER (WHERE value >= 8) AS high')) FROM cases ORDER BY name;
 
+-- without the spine, the arithmetic over the value is computed by the scan as well
+SELECT * FROM check_query($q$SELECT r.key, round(avg((r.value #>> '{}')::float8 * 2 + 1)::numeric, 6) AS a, count(*) FILTER (WHERE (r.value #>> '{}')::float8 * 2 > 9) AS high
+ FROM facts f, jsonb_each(f.metrics_a) r GROUP BY 1$q$);
+
 DROP TABLE cases;
 DROP FUNCTION report(text, text), pushed(text), none_rows(text), check_query(text);
 DROP TABLE facts;
