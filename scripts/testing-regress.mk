@@ -474,6 +474,7 @@ TESTING_REGRESS += col/keystore_prepared_drop
 TESTING_REGRESS += col/leaf_fold
 TESTING_REGRESS += col/leaf_names
 TESTING_REGRESS += col/leaf_stats
+TESTING_REGRESS += col/list_dir
 TESTING_REGRESS += col/list_test_once
 TESTING_REGRESS += col/live_repair
 TESTING_REGRESS += col/log_newer_format
