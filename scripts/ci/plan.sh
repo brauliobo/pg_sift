@@ -119,6 +119,9 @@ tap_perl $(named $SLOW_PERL)
 tap_shell $(named $SLOW_SHELL)
 installcheck $(named $SLOW_REGRESS)
 tap_perl $(rest t .pl $SLOW_PERL)
+# The OLTP latency comparison needs the runner to itself while pgbench samples the tails.
+tap_shell col/auto_merge/oltp_isolation
+[[ ! -v J_SUITE[tap-shell-col/auto_merge/oltp_isolation] ]] || J_AFTER[tap-shell-col/auto_merge/oltp_isolation]=1
 # the scaling gate (a build of the 8-page flavour of the library and 50 s of timings) is a job of the quick tier only when the run was asked for it by the diff: scripts/areas.tsv names its files
 if [[ -n ${SIFT_CI_AFFECTED:-} && tap-shell-core/scaling_slope =~ $SIFT_CI_AFFECTED ]]; then tap_shell $(rest t .sh $SLOW_SHELL mem/slope mem/slope_legacy fault/matrix fault/matrix_standby); else tap_shell $(rest t .sh $SLOW_SHELL mem/slope mem/slope_legacy fault/matrix fault/matrix_standby core/scaling_slope); fi
 slope_shards

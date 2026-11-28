@@ -10,6 +10,8 @@ plan 19
 node_init iso 1 "shared_preload_libraries = 'pg_sift'
 sift.test_create_format1 = off
 autovacuum = off
+sift.async_maintenance = off
+max_wal_size = '256MB'
 shared_buffers = '16MB'
 max_worker_processes = 16
 max_parallel_workers = 4
@@ -25,7 +27,7 @@ node_start iso || bail "start failed"
 sql iso "CREATE EXTENSION pg_sift CASCADE" "CREATE EXTENSION pg_sift_test" >/dev/null || bail "extension setup failed"
 
 D=$(dir iso)
-QUIET_S=1 ACTIVE_S=1 RUNS=3 CLIENTS=4
+SECONDS_PER_WINDOW=1 RUNS=3 CLIENTS=4
 CONN=(-h "$(node_sock iso)" -p "$(port iso)" -U postgres)
 DB=$(node_db iso)
 
@@ -56,30 +58,40 @@ pair() {
 	R_P99=$(p99_us "$D/$tag.r.log.*")
 }
 
-# quiet TAG SCRIPT_W SCRIPT_R: the p99 with the merge off, the median of RUNS windows (one window of a second on a fresh table is as often the cold cache or a busy host as the engine)
-quiet() {
-	local i ws=() rs=() fails=0
+# Each window starts from the same churned fixture, with setup WAL flushed before timing begins.
+measure() {
+	local eng=$1 tbl=$2 rows=$3 i async tag
+	local qw=() qr=() aw=() ar=()
+	local fails=0 seen=0 throttled=0 slept=0 delay=0
 	for i in $(seq "$RUNS"); do
-		pair "$1.$i" off "$2" "$3" $QUIET_S
-		ws+=("$W_P99") rs+=("$R_P99") fails=$((fails + FAILS))
+		for async in off on; do
+			setup_$eng "$tbl" "$rows" >/dev/null || bail "$tbl setup failed"
+			churn_$eng "$tbl" "$rows" | sql iso >/dev/null || bail "$tbl churn failed"
+			sql iso "CHECKPOINT" >/dev/null || bail "$tbl checkpoint failed"
+			tag=$tbl.quiet.$i
+			if [[ $async == on ]]; then
+				enqueue_$eng "$tbl"
+				tag=$tbl.active.$i
+			fi
+			pair "$tag" "$async" "$D/$tbl.w.sql" "$D/$tbl.r.sql" "$SECONDS_PER_WINDOW"
+			fails=$((fails + FAILS))
+			if [[ $async == on ]]; then
+				aw+=("$W_P99") ar+=("$R_P99")
+				seen=$((seen + SEEN)) throttled=$((throttled + THROTTLED)) slept=$((slept + NAPS))
+				((MAX_DELAY > delay)) && delay=$MAX_DELAY
+				wait_for drained 60 || bail "$tbl maintenance did not drain"
+			else
+				qw+=("$W_P99") qr+=("$R_P99")
+			fi
+			if [[ $i != "$RUNS" || $async == off ]]; then
+				sql iso "DROP TABLE $tbl" >/dev/null || bail "$tbl drop failed"
+			fi
+		done
 	done
-	diag "$1 windows: write p99 ${ws[*]} us, select p99 ${rs[*]} us"
-	W_P99=$(median "${ws[@]}") R_P99=$(median "${rs[@]}") FAILS=$fails
-}
-
-# active ENG TBL ROWS: the p99 with the merge on, the median of RUNS windows, each over a churn backlog of its own that the worker merges; the pacer samples and the naps of all of them
-active() {
-	local eng=$1 tbl=$2 i ws=() rs=() fails=0 seen=0 throttled=0 naps=0 delay=0
-	for i in $(seq "$RUNS"); do
-		churn_$eng "$tbl" "$3" | sql iso >/dev/null || bail "$tbl churn failed"
-		enqueue_$eng "$tbl"
-		pair "$tbl.active.$i" on "$D/$tbl.w.sql" "$D/$tbl.r.sql" $ACTIVE_S
-		ws+=("$W_P99") rs+=("$R_P99") fails=$((fails + FAILS)) seen=$((seen + SEEN)) throttled=$((throttled + THROTTLED)) naps=$((naps + NAPS))
-		((MAX_DELAY > delay)) && delay=$MAX_DELAY
-		wait_for drained 10
-	done
-	diag "$tbl active windows: write p99 ${ws[*]} us, select p99 ${rs[*]} us"
-	W_P99=$(median "${ws[@]}") R_P99=$(median "${rs[@]}") FAILS=$fails SEEN=$seen THROTTLED=$throttled NAPS=$naps MAX_DELAY=$delay
+	diag "$tbl quiet windows: write p99 ${qw[*]} us, select p99 ${qr[*]} us"
+	diag "$tbl active windows: write p99 ${aw[*]} us, select p99 ${ar[*]} us"
+	QW_P99=$(median "${qw[@]}") QR_P99=$(median "${qr[@]}") W_P99=$(median "${aw[@]}") R_P99=$(median "${ar[@]}")
+	FAILS=$fails SEEN=$seen THROTTLED=$throttled NAPS=$slept MAX_DELAY=$delay
 }
 median() { printf '%s\n' "$@" | sort -n | awk '{ a[NR] = $1 } END { print a[int((NR + 1) / 2)] }'; }
 
@@ -95,7 +107,7 @@ sample_pacer() {
 	MAX_DELAY=$(awk -F'|' '$3 > m { m = $3 } END { print m + 0 }' "$D/$1.pacer")
 }
 
-drained() { [[ $(sql iso "SELECT workers_active FROM sift_internal.maint_pacer()") -eq 0 ]]; }
+drained() { [[ $(sql iso "SELECT workers_active = 0 AND NOT EXISTS (SELECT 1 FROM sift_internal.maint_queue()) FROM sift_internal.maint_pacer()") == t ]]; }
 enqueue() { # RELATION KIND...: the maintenance requests a trigger would make, with the merge on
 	local rel=$1 kind got
 	shift
@@ -172,14 +184,10 @@ run_engine() {
 	for scale in 1 2; do
 		rows=$((16384 * scale))
 		tbl=${eng}_${scale}x
-		setup_$eng "$tbl" "$rows" >/dev/null || bail "$tbl setup failed"
-		quiet "$tbl.quiet" "$D/$tbl.w.sql" "$D/$tbl.r.sql"
-		local qw=$W_P99 qr=$R_P99
-		fails=$((fails + FAILS))
-		active "$eng" "$tbl" "$rows"
+		measure "$eng" "$tbl" "$rows"
 		fails=$((fails + FAILS)) seen=$((seen + SEEN)) throttled=$((throttled + THROTTLED)) slept=$((slept + NAPS))
-		rw[$scale]=$(ratio "$W_P99" "$qw") rs[$scale]=$(ratio "$R_P99" "$qr")
-		diag "$eng ${scale}x: write p99 ${qw}us -> ${W_P99}us (R ${rw[$scale]}), select p99 ${qr}us -> ${R_P99}us (R ${rs[$scale]}), worker samples $SEEN, throttled samples $THROTTLED, worker naps $NAPS, longest pacer delay ${MAX_DELAY}ms"
+		rw[$scale]=$(ratio "$W_P99" "$QW_P99") rs[$scale]=$(ratio "$R_P99" "$QR_P99")
+		diag "$eng ${scale}x: write p99 ${QW_P99}us -> ${W_P99}us (R ${rw[$scale]}), select p99 ${QR_P99}us -> ${R_P99}us (R ${rs[$scale]}), worker samples $SEEN, throttled samples $THROTTLED, worker naps $NAPS, longest pacer delay ${MAX_DELAY}ms"
 		rel=$(check_$eng "$tbl")
 		check "$eng ${scale}x: sift.check($rel, true) finds no problem" test "$(sql iso "SELECT count(*) FROM sift.check('$rel', true)")" -eq 0
 	done
