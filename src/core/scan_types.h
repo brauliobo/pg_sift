@@ -46,7 +46,7 @@ typedef struct SiftF2Bound
 /*
  * A parallel scan: the leader lists the units of the scan once, in memory a DSM chunk can hold (no pointer), and the participants take runs of the granules of the units. A unit is the granules of one part
  * that the key ranges and the zone maps of the part leave (a part with several ranges has a unit for each) or the L0 slab of a partition, which is one virtual granule. The descriptor of the part is in the
- * unit, so that a worker reads no manifest; the partition's own fields it needs (the column delta chain) are there too. flags: SIFT_PAR_PART_ALL_VISIBLE says the part is frozen with no deletion vector and no pending delete, so that no row of it needs the visibility map.
+ * unit, so that a worker reads no manifest; the partition's own fields it needs (the column delta chain) are there too. flags: SIFT_PAR_PART_ALL_VISIBLE says the inserters of the part are settled for the snapshot, the index heard every delete it sees and the part has no deletion vector and no pending delete, so that no row of it needs the visibility map.
  */
 #define SIFT_PAR_PART_L0_SLAB		(UINT16_C(1) << 0)
 #define SIFT_PAR_PART_ALL_VISIBLE	(UINT16_C(1) << 2)

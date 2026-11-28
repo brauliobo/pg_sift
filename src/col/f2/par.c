@@ -12,6 +12,7 @@
 
 #include "col/f2/scan/par_int.h"
 #include "col/f2/cache.h"
+#include "col/f2/f2.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
@@ -23,6 +24,7 @@ typedef struct PlanBuild
 	const SiftF2Rel *f;
 	SiftF2ParPlan *out;
 	uint32		cap;
+	FullTransactionId heard_xmin;	/* valid: the index heard every delete the snapshot sees (sift_f2_deletes_heard), and the xmin of the snapshot */
 } PlanBuild;
 
 static void
@@ -54,7 +56,7 @@ plan_unit(F2Scan *s, Relation rel, const F2Unit *u, void *arg)
 	part = sift_part_open_desc(rel, u->d, (uint32) u->e->part_id);
 	nspans = sift_f2_granule_spans(rel, part, b->f, &s->keys, &s->keyplan, spans);
 	ref.desc = *u->d;
-	if ((u->d->flags & SIFT_PART_FLAG_ALL_VISIBLE) && u->d->dv_blk == InvalidBlockNumber && u->e->pend_del_blk == InvalidBlockNumber && (u->e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
+	if (sift_vis_part_inserts_settled(u->d, b->heard_xmin) && u->d->dv_blk == InvalidBlockNumber && u->e->pend_del_blk == InvalidBlockNumber && (u->e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
 		ref.flags |= SIFT_PAR_PART_ALL_VISIBLE;
 	if (u->e->pend_del_blk != InvalidBlockNumber)
 		ref.flags |= SIFT_PAR_PART_HAS_PEND_DEL;
@@ -72,7 +74,8 @@ sift_f2_par_plan_build(IndexScanDesc scan, SiftF2ParPlan *out)
 	F2Scan	   *s = scan->opaque;
 	Relation	rel = scan->indexRelation;
 	Snapshot	snap = scan->xs_snapshot != NULL ? scan->xs_snapshot : GetActiveSnapshot();
-	PlanBuild	b = {.f = sift_f2_rel(rel),.out = out,.cap = 16};
+	PlanBuild	b = {.f = sift_f2_rel(rel),.out = out,.cap = 16,
+	.heard_xmin = sift_f2_deletes_heard(rel, scan->heapRelation, snap) ? sift_vis_snap_xmin(snap) : InvalidFullTransactionId};
 	int			nstaged;
 	uint64	   *staged;
 
