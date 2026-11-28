@@ -109,12 +109,12 @@ SELECT * FROM pa_check('ex');
   4 | min and max: scanned           | none | none | yes  | t
   5 | map unnest: count, float avg   | all  | yes  | none | t
   6 | a range of days                | some | yes  | yes  | t
-  7 | no key: the sums               | all  | -    | -    | t
-  8 | IS NOT NULL                    | none | -    | -    | t
+  7 | no key: the sums               | all  | none | none | t
+  8 | IS NOT NULL                    | none | none | none | t
   9 | FILTER on the key              | all  | yes  | none | t
- 10 | a test of the stamp            | none | -    | -    | t
- 11 | count distinct: scanned        | -    | -    | -    | t
- 12 | without the test               | all  | -    | -    | t
+ 10 | a test of the stamp            | none | none | none | t
+ 11 | count distinct: scanned        | none | none | none | t
+ 12 | without the test               | all  | none | none | t
  13 | map unnest: float min: scanned | none | none | yes  | t
 (13 rows)
 
@@ -123,18 +123,18 @@ UPDATE ex SET stamp = timestamptz '2025-07-01' WHERE id < 3000 AND id % 97 = 0;
 SELECT * FROM pa_check('ex');
  n  |             shape              | pre  | net  | scan | same 
 ----+--------------------------------+------+------+------+------
-  1 | by kind: counts, int sums      | some | yes  | none | t
-  2 | by text key                    | some | yes  | none | t
+  1 | by kind: counts, int sums      | some | yes  | yes  | t
+  2 | by text key                    | some | yes  | yes  | t
   3 | map unnest: float sums         | some | yes  | none | t
   4 | min and max: scanned           | none | none | yes  | t
   5 | map unnest: count, float avg   | some | yes  | none | t
   6 | a range of days                | some | yes  | yes  | t
-  7 | no key: the sums               | some | -    | -    | t
-  8 | IS NOT NULL                    | none | -    | -    | t
-  9 | FILTER on the key              | some | yes  | none | t
- 10 | a test of the stamp            | none | -    | -    | t
- 11 | count distinct: scanned        | -    | -    | -    | t
- 12 | without the test               | some | -    | -    | t
+  7 | no key: the sums               | some | none | yes  | t
+  8 | IS NOT NULL                    | none | none | none | t
+  9 | FILTER on the key              | some | yes  | yes  | t
+ 10 | a test of the stamp            | none | none | none | t
+ 11 | count distinct: scanned        | none | none | none | t
+ 12 | without the test               | some | none | none | t
  13 | map unnest: float min: scanned | none | none | yes  | t
 (13 rows)
 
@@ -163,12 +163,12 @@ SELECT * FROM pa_check('ex');
   4 | min and max: scanned           | none | none | yes  | t
   5 | map unnest: count, float avg   | some | yes  | yes  | t
   6 | a range of days                | some | yes  | yes  | t
-  7 | no key: the sums               | some | -    | -    | t
-  8 | IS NOT NULL                    | none | -    | -    | t
+  7 | no key: the sums               | some | none | yes  | t
+  8 | IS NOT NULL                    | none | none | none | t
   9 | FILTER on the key              | some | yes  | yes  | t
- 10 | a test of the stamp            | none | none | yes  | t
- 11 | count distinct: scanned        | -    | -    | -    | t
- 12 | without the test               | some | -    | -    | t
+ 10 | a test of the stamp            | none | none | none | t
+ 11 | count distinct: scanned        | none | none | none | t
+ 12 | without the test               | some | none | none | t
  13 | map unnest: float min: scanned | none | none | yes  | t
 (13 rows)
 
@@ -195,18 +195,18 @@ SELECT array_agg(DISTINCT format ORDER BY format) AS minors FROM sift.col_segmen
 SELECT * FROM pa_check('ex_old');
  n  |             shape              | pre  | net  | scan | same 
 ----+--------------------------------+------+------+------+------
-  1 | by kind: counts, int sums      | none | none | yes  | t
-  2 | by text key                    | none | none | yes  | t
+  1 | by kind: counts, int sums      | none | none | none | t
+  2 | by text key                    | none | none | none | t
   3 | map unnest: float sums         | none | none | yes  | t
-  4 | min and max: scanned           | none | none | yes  | t
+  4 | min and max: scanned           | none | none | none | t
   5 | map unnest: count, float avg   | none | none | yes  | t
-  6 | a range of days                | none | none | yes  | t
-  7 | no key: the sums               | all  | -    | -    | t
-  8 | IS NOT NULL                    | none | -    | -    | t
-  9 | FILTER on the key              | none | none | yes  | t
- 10 | a test of the stamp            | none | none | yes  | t
- 11 | count distinct: scanned        | -    | -    | -    | t
- 12 | without the test               | all  | -    | -    | t
+  6 | a range of days                | none | none | none | t
+  7 | no key: the sums               | all  | none | none | t
+  8 | IS NOT NULL                    | none | none | none | t
+  9 | FILTER on the key              | none | none | none | t
+ 10 | a test of the stamp            | none | none | none | t
+ 11 | count distinct: scanned        | none | none | none | t
+ 12 | without the test               | all  | none | none | t
  13 | map unnest: float min: scanned | none | none | yes  | t
 (13 rows)
 
@@ -220,18 +220,18 @@ SELECT array_agg(DISTINCT format ORDER BY format) AS minors FROM sift.col_segmen
 SELECT * FROM pa_check('ex_old');
  n  |             shape              | pre  | net  | scan | same 
 ----+--------------------------------+------+------+------+------
-  1 | by kind: counts, int sums      | some | yes  | yes  | t
-  2 | by text key                    | some | yes  | yes  | t
+  1 | by kind: counts, int sums      | some | yes  | none | t
+  2 | by text key                    | some | yes  | none | t
   3 | map unnest: float sums         | some | yes  | yes  | t
   4 | min and max: scanned           | none | none | yes  | t
   5 | map unnest: count, float avg   | some | yes  | yes  | t
   6 | a range of days                | some | yes  | yes  | t
-  7 | no key: the sums               | all  | -    | -    | t
-  8 | IS NOT NULL                    | none | -    | -    | t
-  9 | FILTER on the key              | some | yes  | yes  | t
- 10 | a test of the stamp            | none | none | yes  | t
- 11 | count distinct: scanned        | -    | -    | -    | t
- 12 | without the test               | all  | -    | -    | t
+  7 | no key: the sums               | all  | none | none | t
+  8 | IS NOT NULL                    | none | none | none | t
+  9 | FILTER on the key              | some | yes  | none | t
+ 10 | a test of the stamp            | none | none | none | t
+ 11 | count distinct: scanned        | none | none | none | t
+ 12 | without the test               | all  | none | none | t
  13 | map unnest: float min: scanned | none | none | yes  | t
 (13 rows)
 
@@ -244,7 +244,7 @@ CREATE INDEX ex_many_col ON ex_many USING sift_col (id, kind, grp, val, small, a
 SELECT * FROM pa_check('ex_many') WHERE n IN (1, 5);
  n |            shape             | pre  | net  | scan | same 
 ---+------------------------------+------+------+------+------
- 1 | by kind: counts, int sums    | none | none | yes  | t
+ 1 | by kind: counts, int sums    | none | none | none | t
  5 | map unnest: count, float avg | none | none | yes  | t
 (2 rows)
 
@@ -259,7 +259,7 @@ CREATE INDEX ex_out_col ON ex_out USING sift_col (id, kind, grp, val, small, amt
 SELECT * FROM pa_check('ex_out') WHERE n IN (1, 3, 5, 13);
  n  |             shape              | pre  | net  | scan | same 
 ----+--------------------------------+------+------+------+------
-  1 | by kind: counts, int sums      | some | yes  | yes  | t
+  1 | by kind: counts, int sums      | some | yes  | none | t
   3 | map unnest: float sums         | none | none | yes  | t
   5 | map unnest: count, float avg   | none | none | yes  | t
  13 | map unnest: float min: scanned | none | none | yes  | t

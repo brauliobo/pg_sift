@@ -490,52 +490,75 @@ fold_rollup(SiftV1Cube *c, const SiftV1ReaderOps *rd, void *src, const SiftSrcUn
 
 /*
  * A unit the test `leaf IS NULL` leaves undecided, from its histogram net of the exceptions it keeps of the leaf, when no other test is undecided (alone); false: it keeps none, or they do not
- * answer the statement, and the unit is read (counted)
+ * answer the statement, and the unit is read
  */
 static bool
 fold_except(SiftV1Cube *c, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit, int leaf, bool alone)
 {
 	bool		done;
 
-	if (leaf < 0 || rd->unit_except == NULL || !rd->unit_except(src, unit, leaf))
+	if (!alone || c->dist_leaf >= 0 || leaf < 0 || rd->unit_except == NULL || !rd->unit_except(src, unit, leaf))
 		return false;
-	done = alone && c->dist_leaf < 0 && fold_hist(c, rd, src, unit);
+	done = fold_hist(c, rd, src, unit);
 	rd->unit_except(src, unit, -1);
 	c->stats->grans_preagg_net += done;
-	c->stats->grans_except_read += !done;
 	return done;
 }
 
 /* ---- the unit ---- */
+
+/* The cells of the unit the zone leaves rows of (v); false: they do not answer the statement */
+static bool
+fold_cells(SiftV1Cube *c, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *live, SiftV1Verdict v, int except, bool alone)
+{
+	if (c->nkeys > 1)
+		return fold_rollup(c, rd, src, live);
+	if (v == SV1V_SOME)
+		return fold_rollup(c, rd, src, live) || fold_except(c, rd, src, live, except, alone);
+	return (c->nkeys == 0 && !c->filtered && (c->dist_leaf >= 0 || !c->by_group) ? fold_global(c, rd, src, live) : fold_hist(c, rd, src, live)) ||
+		fold_rollup(c, rd, src, live);
+}
+
+/* The unit, whose rows the snapshot sees all of, from its zone (pruned) or its metadata; false: it is read */
+static bool
+fold_unit(SiftV1Cube *c, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit, const SiftSrcUnit *live)
+{
+	int			except;
+	bool		alone,
+				done;
+	SiftV1Verdict v;
+
+	MemoryContextReset(c->ucx);
+	if ((v = unit_verdict(c, rd, src, live, &except, &alone)) == SV1V_NONE)
+	{
+		c->stats->grans_pruned_zone += Max(unit->nsu, 1);
+		return true;
+	}
+	done = fold_cells(c, rd, src, live, v, except, alone);
+	c->stats->grans_preagg += done ? Max(unit->nsu, 1) : 0;
+	c->stats->grans_preagg_super += done && unit->nsu > 0;
+	c->stats->grans_preagg_delta += done && live->nrow < unit->nrow;
+	return done;
+}
+
+/* The unit keeps exceptions of the leaf of a test `leaf IS NULL` of the statement */
+static bool
+keeps_except(const SiftV1Cube *c, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
+{
+	for (int i = 0; i < c->npred && rd->unit_keeps_except != NULL; i++)
+		if (c->pred[i].kind == SV1P_NULL && rd->unit_keeps_except(src, unit, c->pred[i].leaf))
+			return true;
+	return false;
+}
 
 static bool
 offer(void *arg, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
 {
 	SiftV1Cube *c = arg;
 	SiftSrcUnit live = *unit;
-	SiftV1Verdict v;
-	int			except;
-	bool		alone,
-				done;
+	const bool	done = sift_v6_group_takes_cells(c->group) && (live.nrow = rd->unit_rows(src, unit)) >= 0 && fold_unit(c, rd, src, unit, &live);
 
-	if (!sift_v6_group_takes_cells(c->group) || (live.nrow = rd->unit_rows(src, unit)) < 0)
-		return false;
-	MemoryContextReset(c->ucx);
-	if ((v = unit_verdict(c, rd, src, &live, &except, &alone)) == SV1V_NONE)
-	{
-		c->stats->grans_pruned_zone += Max(unit->nsu, 1);
-		return true;
-	}
-	if (c->nkeys > 1)
-		done = fold_rollup(c, rd, src, &live);
-	else if (v == SV1V_SOME)
-		done = fold_rollup(c, rd, src, &live) || fold_except(c, rd, src, &live, except, alone);
-	else
-		done = (c->nkeys == 0 && !c->filtered && (c->dist_leaf >= 0 || !c->by_group) ? fold_global(c, rd, src, &live) : fold_hist(c, rd, src, &live)) ||
-			fold_rollup(c, rd, src, &live);
-	c->stats->grans_preagg += done ? Max(unit->nsu, 1) : 0;
-	c->stats->grans_preagg_super += done && unit->nsu > 0;
-	c->stats->grans_preagg_delta += done && live.nrow < unit->nrow;
+	c->stats->grans_except_read += !done && keeps_except(c, rd, src, unit);
 	return done;
 }
 

@@ -398,6 +398,12 @@ idx_unit_except(void *impl, const SiftSrcUnit *unit, int leaf)
 }
 
 static bool
+idx_unit_keeps_except(void *impl, const SiftSrcUnit *unit, int leaf)
+{
+	return sift_col_unit_keeps_except(&((SiftV1Idx *) impl)->unit, leaf);
+}
+
+static bool
 idx_unit_presence(void *impl, const SiftSrcUnit *unit, int leaf, SiftSrcPresence *p)
 {
 	SiftV1Idx  *r = impl;
@@ -495,6 +501,7 @@ const SiftV1ReaderOps sift_v1_idx_reader = {
 	.super = idx_super,
 	.split = idx_split,
 	.unit_except = idx_unit_except,
+	.unit_keeps_except = idx_unit_keeps_except,
 	.seg_hist = idx_seg_hist,
 	.unit_hll = idx_unit_hll,
 	.unit_bridge = idx_unit_bridge
