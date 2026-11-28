@@ -284,17 +284,30 @@ ranges_of(BoundCtx *c, const Node *d, SiftV6RangeSet *out)
 	return range_add(out, &r);
 }
 
-bool
-sift_v6_or_ranges_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftV6Input *in, SiftV6RangeSet *out)
+/* the ranges of the clause when it is an OR, or (null_test) the one range of a column IS NULL */
+static bool
+range_set_of(MemoryContext keep, const Node *clause, bool null_test, Index relid, ParamListInfo params, SiftV6Input *in, SiftV6RangeSet *out)
 {
 	BoundCtx	c = {.relid = relid,.params = params,.in = in};
 
 	if (IsA(clause, RestrictInfo))
 		clause = (const Node *) ((const RestrictInfo *) clause)->clause;
-	if (!is_orclause(clause))
+	if (!(null_test ? IsA(clause, NullTest) : is_orclause(clause)))
 		return false;
 	*out = (SiftV6RangeSet) {.range = MemoryContextAlloc(keep, SIFT_V6_MAX_RANGES * sizeof(SiftV6Range))};
 	return ranges_of(&c, clause, out);
+}
+
+bool
+sift_v6_or_ranges_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftV6Input *in, SiftV6RangeSet *out)
+{
+	return range_set_of(keep, clause, false, relid, params, in, out);
+}
+
+bool
+sift_v6_null_range_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftV6Input *in, SiftV6RangeSet *out)
+{
+	return range_set_of(keep, clause, true, relid, params, in, out);
 }
 
 bool

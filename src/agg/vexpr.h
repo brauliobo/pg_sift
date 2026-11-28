@@ -139,6 +139,8 @@ extern void sift_v6_bounds_of(const Node *clause, Index relid, ParamListInfo par
  * a disjunct no row passes adds none. false when the clause is no OR, or a disjunct bounds no column or has more ranges than SIFT_V6_MAX_RANGES: then the OR rules nothing out.
  */
 extern bool sift_v6_or_ranges_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftV6Input *in, SiftV6RangeSet *out);
+/* A conjunct that is `column IS NULL` as the one range of a set, as an OR of one disjunct is: a source may leave unread what holds no NULL of the column; false for any other conjunct */
+extern bool sift_v6_null_range_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftV6Input *in, SiftV6RangeSet *out);
 /* The ranges a source leaves the granules outside of unread when it starts: those of an OR, or of an equality of a periodic calendar step (sift_v6_periodic_ranges) */
 extern bool sift_v6_ranges_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftV6Input *in, SiftV6RangeSet *out);
 /*

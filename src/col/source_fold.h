@@ -80,7 +80,7 @@ extern int	sift_srcfold_bounds(const SiftV6Vexpr *quals, SiftSrcBound *out);
 
 #define SIFT_SRC_MAX_SETS	4
 
-/* The OR conjuncts of the quals (sift_srcfold_nsets of them, at most SIFT_SRC_MAX_SETS) as their ranges: a row passes one only inside a range of it, each an AND of the bounds sift_srcfold_range gives (into out, at most SIFT_SRC_MAX_BOUNDS) */
+/* The OR conjuncts and the IS NULL tests of the quals (sift_srcfold_nsets of them, at most SIFT_SRC_MAX_SETS) as their ranges: a row passes one only inside a range of it, each an AND of the bounds sift_srcfold_range gives (into out, at most SIFT_SRC_MAX_BOUNDS) */
 extern int	sift_srcfold_nsets(const SiftV6Vexpr *quals);
 extern int	sift_srcfold_nranges(const SiftV6Vexpr *quals, int set);
 extern int	sift_srcfold_range(const SiftV6Vexpr *quals, int set, int range, SiftSrcBound *out);
