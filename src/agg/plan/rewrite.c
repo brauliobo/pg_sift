@@ -700,6 +700,15 @@ sift_v6_limit_of(const Query *q)
 	return limit_plus_offset(q, SIFT_LOCK_MAX_K);
 }
 
+/* the expression a COLLATE clause sorts in another collation (the sort item keeps the clause's collation), or e itself */
+static const Expr *
+collated(const Expr *e)
+{
+	const Expr *arg = IsA(e, CollateExpr) ? ((const CollateExpr *) e)->arg : IsA(e, RelabelType) ? ((const RelabelType *) e)->arg : NULL;
+
+	return arg != NULL && exprType((const Node *) arg) == exprType((const Node *) e) ? arg : e;
+}
+
 /* the sort columns of clauses as positions of the scan tuple; false when one is not a key or an aggregate the node makes */
 static bool
 order_items(const Query *q, const List *clauses, const List *scan_tlist, SiftV6Spec *s)
@@ -714,7 +723,7 @@ order_items(const Query *q, const List *clauses, const List *scan_tlist, SiftV6S
 
 		foreach_node(TargetEntry, te, scan_tlist)
 		{
-			found = equal(te->expr, e);
+			found = equal(te->expr, collated(e));
 			if (found)
 				break;
 			pos++;

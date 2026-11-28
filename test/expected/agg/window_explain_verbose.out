@@ -63,7 +63,7 @@ FROM (VALUES ('SELECT DISTINCT ON (grp) grp, id, ts FROM we ORDER BY grp, ts'), 
 SELECT * FROM win_plan('SELECT grp, id, row_number() OVER (PARTITION BY grp ORDER BY ts DESC, id) rn FROM wp ORDER BY rn, id', true);
                   win_plan                   
 ---------------------------------------------
- Sort
+ Custom Scan (SiftSort)
    Output: grp, id, (row_number()), ts
    Sort Key: (row_number()), wp.id
    ->  Custom Scan (SiftAggV6Window)

@@ -4,6 +4,8 @@
 /* check-memory: allow-allocs the rows are held up to max_bytes, which the planner takes from work_mem; the arrays follow its rows and partitions */
 #include "core/host.h"
 
+#include <math.h>
+
 #include "agg/batch.h"
 #include "agg/win/par.h"
 #include "agg/win/spill.h"
@@ -83,7 +85,7 @@ row_bytes_of(const SiftVecType *type, int ncols)
 }
 
 bool
-sift_win_regroup_fits(const SiftV6Input *input, const List *vars, double rows, double groups, uint64 max_bytes)
+sift_win_regroup_fits(const SiftV6Input *input, const List *vars, double rows, double groups, uint64 keep, uint64 max_bytes)
 {
 	SiftV6Input in = *input;
 	SiftVecType type[SIFT_V6_MAX_COLS];
@@ -96,6 +98,9 @@ sift_win_regroup_fits(const SiftV6Input *input, const List *vars, double rows, d
 			return false;
 		type[i] = in.col[i].type;
 	}
+	/* keep_best leaves the first keep rows of each partition whenever the rows fill the memory: twice that is what the plan counts on */
+	if (keep > 0)
+		rows = Min(rows, 2.0 * keep * groups);
 	return rows * row_bytes_of(type, in.ncols) + groups * RG_GROUP_BYTE <= max_bytes * 0.9;
 }
 
@@ -263,6 +268,106 @@ spill_row(Regroup *g, const SiftV6Batch *b, uint32 r)
 	sift_win_spill_put(g->sp, b->tag[r], state, cell);
 }
 
+static int
+cell_cmp(const Regroup *g, int c, uint32 i, uint32 j)
+{
+	switch (g->spec.type[c])
+	{
+		case SVEC_I32:
+		{
+			const int32 *p = (const int32 *) g->data[c];
+
+			return p[i] < p[j] ? -1 : p[i] > p[j];
+		}
+		case SVEC_F64:
+		{
+			const double *p = (const double *) g->data[c];
+
+			return isnan(p[i]) || isnan(p[j]) ? (int) isnan(p[i]) - (int) isnan(p[j]) : p[i] < p[j] ? -1 : p[i] > p[j];
+		}
+		case SVEC_NUM128:
+		{
+			const SiftI128 *p = (const SiftI128 *) g->data[c];
+
+			return p[i].hi != p[j].hi ? (p[i].hi < p[j].hi ? -1 : 1) : p[i].lo < p[j].lo ? -1 : p[i].lo > p[j].lo;
+		}
+		default:
+		{
+			const int64 *p = (const int64 *) g->data[c];
+
+			return p[i] < p[j] ? -1 : p[i] > p[j];
+		}
+	}
+}
+
+/* the rows by partition, then in the window order as the partition sort orders them (NULLs where the key puts them, NaN after the values), then in the order they came */
+static int
+row_cmp(const void *a, const void *b, void *arg)
+{
+	const Regroup *g = arg;
+	const uint32 i = *(const uint32 *) a,
+				j = *(const uint32 *) b;
+
+	if (g->gid[i] != g->gid[j])
+		return g->gid[i] < g->gid[j] ? -1 : 1;
+	for (int k = 0; k < g->spec.n_ord; k++)
+	{
+		const SiftWinPsKey *o = &g->spec.ord[k];
+		const uint8 si = g->valid[o->slot][i],
+					sj = g->valid[o->slot][j];
+		int			r;
+
+		if (si == SIFT_CELL_STATE_NULL || sj == SIFT_CELL_STATE_NULL)
+			r = si == sj ? 0 : ((si == SIFT_CELL_STATE_NULL) == o->nulls_first ? -1 : 1);
+		else
+		{
+			r = si != sj ? (si == SIFT_CELL_STATE_NAN ? 1 : -1) : si == SIFT_CELL_STATE_NAN ? 0 : cell_cmp(g, o->slot, i, j);
+			r = o->desc ? -r : r;
+		}
+		if (r != 0)
+			return r;
+	}
+	return i < j ? -1 : i > j;
+}
+
+/* the rows fill the memory: each partition keeps its best keep rows, in the order they came; whether a fourth of the rows is free after */
+static bool
+keep_best(Regroup *g)
+{
+	uint32	   *perm;
+	uint8	   *take;
+	uint32		n = 0;
+
+	if (g->spec.keep == 0)
+		return false;
+	perm = MemoryContextAlloc(g->cx, (Size) g->n * sizeof(uint32));
+	take = MemoryContextAllocZero(g->cx, g->n);
+	for (uint32 i = 0; i < g->n; i++)
+		perm[i] = i;
+	qsort_arg(perm, g->n, sizeof(uint32), row_cmp, g);
+	for (uint32 i = 0, run = 0; i < g->n; i++)
+	{
+		run = i > 0 && g->gid[perm[i]] == g->gid[perm[i - 1]] ? run + 1 : 0;
+		take[perm[i]] = run < g->spec.keep;
+	}
+	for (uint32 i = 0; i < g->n; i++)
+	{
+		if (!take[i] || n++ == i)
+			continue;
+		for (int c = 0; c < g->spec.ncols; c++)
+		{
+			copy_elem(g->data[c], n - 1, g->data[c], i, g->esz[c]);
+			g->valid[c][n - 1] = g->valid[c][i];
+		}
+		g->tag[n - 1] = g->tag[i];
+		g->gid[n - 1] = g->gid[i];
+	}
+	pfree(perm);
+	pfree(take);
+	g->n = n;
+	return (uint64) n * 4 <= (uint64) g->cap * 3;
+}
+
 static void
 append_row(Regroup *g, const SiftV6Batch *b, uint32 r)
 {
@@ -270,7 +375,7 @@ append_row(Regroup *g, const SiftV6Batch *b, uint32 r)
 	uint8		nulls = 0;
 	uint32		gid;
 
-	if (g->sp == NULL && g->n == g->cap && !grow_rows(g))
+	if (g->sp == NULL && g->n == g->cap && !grow_rows(g) && !keep_best(g))
 		start_spill(g);
 	if (g->sp != NULL)
 	{
@@ -464,15 +569,16 @@ sift_win_regroup_open(MemoryContext cx, SiftV6Source *in, const SiftWinRegroupSp
 }
 
 SiftV6Source *
-sift_win_regroup_over(MemoryContext cx, SiftV6Source *src, const SiftV6Input *in, int n_part, const int *part_slot, uint64 max_bytes)
+sift_win_regroup_over(MemoryContext cx, SiftV6Source *src, const SiftV6Input *in, const SiftV6WindowSpec *spec, uint64 max_bytes)
 {
-	SiftWinRegroupSpec rg = {.ncols = in->ncols,.n_part = n_part,.max_bytes = max_bytes};
+	SiftWinRegroupSpec rg = {.ncols = in->ncols,.n_part = spec->win.n_part,.n_ord = spec->win.n_ord,.keep = sift_v6_window_keep(spec),.max_bytes = max_bytes};
 
+	memcpy(rg.part_slot, spec->part_slot, sizeof(rg.part_slot));
+	memcpy(rg.ord, spec->ps.ord, sizeof(rg.ord));
 	for (int i = 0; i < in->ncols; i++)
 	{
 		rg.type[i] = in->col[i].type;
 		rg.scale[i] = in->col[i].scale;
 	}
-	memcpy(rg.part_slot, part_slot, n_part * sizeof(int));
 	return sift_win_regroup_open(cx, src, &rg);
 }

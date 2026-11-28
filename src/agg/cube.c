@@ -8,6 +8,7 @@
 #include "utils/lsyscache.h"
 
 #include "agg/cube.h"
+#include "agg/datum.h"
 #include "agg/expr/pg.h"
 
 static bool
@@ -147,7 +148,7 @@ sift_v6_key_cubeable(const SiftV6Spec *spec, int i)
 	for (int b = 0; b < spec->nbins; b++)
 		if (spec->bin[b].key == i)
 			return false;
-	return k->src == SV6SRC_ATTR && k->jleaf == 0 && k->derive == 0 && (cls == SV6C_I32 || cls == SV6C_I64 || cls == SV6C_BOOL || cls == SV6C_TEXT) && k->typid != NUMERICOID;
+	return k->src == SV6SRC_ATTR && k->jleaf == 0 && k->derive == 0 && (cls == SV6C_I32 || cls == SV6C_I64 || cls == SV6C_BOOL || cls == SV6C_TEXT) && !sift_v6_key_generic(spec, k);
 }
 
 bool

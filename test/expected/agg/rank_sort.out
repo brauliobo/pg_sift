@@ -65,12 +65,12 @@ SELECT n, r_plan(q, 0) plan_serial, r_sum(q, true, 0) = r_sum(q, false, 0) same_
    2 | none        | t           | t
    3 | none        | t           | t
    4 | none        | t           | t
-   5 | SiftSort    | t           | t
-   6 | SiftSort    | t           | t
+   5 | none        | t           | t
+   6 | none        | t           | t
    7 | none        | t           | t
    8 | none        | t           | t
    9 | SiftSort    | t           | t
-  10 | SiftSort    | t           | t
+  10 | none        | t           | t
   11 | SiftSort    | t           | t
   12 | SiftSort    | t           | t
   13 | SiftSort    | t           | t
@@ -89,13 +89,13 @@ SELECT n, r_plan(q, 3) plan_workers FROM r_q ORDER BY n;
   n  | plan_workers 
 -----+--------------
    1 | SiftSort
-   2 | none
-   3 | none
+   2 | SiftSort
+   3 | SiftSort
    4 | none
-   5 | SiftSort
-   6 | SiftSort
-   7 | none
-   8 | none
+   5 | none
+   6 | none
+   7 | SiftSort
+   8 | SiftSort
    9 | SiftSort
   10 | SiftSort
   11 | SiftSort

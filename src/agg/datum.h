@@ -31,7 +31,7 @@ extern void sift_datum_out_init(SiftDatumOut *o, MemoryContext cx, Oid typid);
 extern bool sift_v6_type_native(Oid typid);
 /* A key of this type is grouped by the interner of agg/ht/generic.h: every type but those of the integer, boolean and text classes the table groups by their bytes */
 extern bool sift_v6_type_generic(Oid typid);
-/* Key c of s is grouped by the interner: a key of a generic type, but an extract, a numeric of whole numbers the scan derives as integers */
+/* Key c of s is grouped by the interner: a key of a generic type, but an extract, a numeric of whole numbers the scan derives as integers; a text of a collation that is not its bytes */
 extern bool sift_v6_key_generic(const SiftV6Spec *s, const SiftV6Col *c);
 
 /*

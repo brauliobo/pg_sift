@@ -49,6 +49,7 @@
 #include "agg/star/run.h"
 #include "agg/filter/pg.h"
 #include "agg/gen/gen.h"
+#include "agg/order/cut.h"
 #include "agg/pct.h"
 #include "agg/settings.h"
 #include "agg/plan/rewrite.h"
@@ -332,6 +333,8 @@ compile_aggs(V6Plan *p, Node *e)
 	{
 		if (!IsA(n, Aggref) && !IsA(n, GroupingFunc))
 			continue;
+		if (IsA(n, Aggref))
+			n = (Node *) sift_agg_cut_find(p->cuts, (Aggref *) n);
 		if (scan_tlist_has(p, (Expr *) n))
 			continue;
 		if (IsA(n, Aggref) ? !compile_agg(p, (Aggref *) n) : !compile_grouping(p, (GroupingFunc *) n))
@@ -654,6 +657,7 @@ sift_v6_compile_head(V6Plan *p, GroupPathExtraData *extra, List *group_exprs)
 	p->why_at = NULL;
 	exprs = rewrite_target(p->out->reltarget);
 	having = sift_vn_rewrite_aggs(having);
+	p->cuts = sift_agg_slice_cuts((Node *) exprs, having);
 	return compile_keys(p, group_exprs) && compile_sets(p) && compile_aggs(p, (Node *) exprs) && (having == NULL || compile_aggs(p, having)) && reads_only_scan_tlist(p, exprs, having);
 }
 

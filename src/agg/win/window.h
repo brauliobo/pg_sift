@@ -46,6 +46,13 @@ extern void sift_agg_v6_window_upper_paths(PlannerInfo *root, UpperRelationKind 
 extern Plan *sift_agg_v6_window_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
 /* A window with no PARTITION BY over parts not sorted by its order (agg/win/whole.c): do the rows it holds fit the memory of the sort, and what the sort costs */
+/* the first rows of each partition the engine reads: the K of a ROW_NUMBER <= K, 0 (all of them) for the other functions */
+static inline uint64
+sift_v6_window_keep(const SiftV6WindowSpec *spec)
+{
+	return spec->win.topk.active && spec->win.funcs[spec->win.topk.func].kind == SWIN_ROW_NUMBER ? spec->win.topk.k : 0;
+}
+
 extern bool sift_v6_window_whole_fits(const SiftV6WindowSpec *spec, const SiftV6Input *in, double rows);
 extern Cost sift_v6_window_whole_cost(const SiftV6WindowSpec *spec, double rows);
 

@@ -5,6 +5,7 @@
 #include "postgres.h"
 
 #include "catalog/index.h"
+#include "catalog/pg_collation_d.h"
 #include "commands/explain.h"
 #include "executor/instrument.h"
 #include "nodes/nodeFuncs.h"
@@ -18,6 +19,7 @@
 
 #include "agg/explain.h"
 #include "agg/expr/num.h"
+#include "agg/order/cut.h"
 #include "agg/qual/bqual.h"
 #include "agg/qual/step.h"
 #include "agg/scope/marker.h"
@@ -367,8 +369,11 @@ sift_v6_explain_pushed_aggs(CustomScanState *css, List *ancestors, ExplainState 
 
 	collect_aggs(sift_vn_rewrite_aggs((Node *) ((CustomScan *) css->ss.ps.plan)->custom_scan_tlist), &aggs);
 	initStringInfo(&buf);
-	foreach_ptr(Node, a, aggs)
-		appendStringInfo(&buf, "%s%s", buf.len ? ", " : "", deparse_expression(a, dpcontext, true, false));
+	foreach_node(Aggref, a, aggs)
+	{
+		appendStringInfo(&buf, "%s%s", buf.len ? ", " : "", deparse_expression((Node *) a, dpcontext, true, false));
+		sift_agg_cut_desc(&buf, a);
+	}
 	if (buf.len)
 		ExplainPropertyText("Pushed Aggregates", buf.data, es);
 }
@@ -378,6 +383,7 @@ typedef struct TopNKey
 	SiftV6Col	col;
 	bool		desc;
 	bool		nulls_first;
+	Oid			collid;			/* a COLLATE of the sort that is not the key's own; InvalidOid: none */
 } TopNKey;
 
 static void
@@ -392,7 +398,8 @@ explain_topn(Oid relid, bool is_table, const TopNKey *keys, int nkeys, const cha
 
 		if (name == NULL)
 			return;
-		appendStringInfo(&buf, "%s%s%s%s", i ? ", " : "", name, keys[i].desc ? " DESC" : "",
+		appendStringInfo(&buf, "%s%s%s%s%s", i ? ", " : "", name, OidIsValid(keys[i].collid) ? psprintf(" COLLATE %s", generate_collation_name(keys[i].collid)) : "",
+						 keys[i].desc ? " DESC" : "",
 						 keys[i].desc == keys[i].nulls_first ? "" : keys[i].nulls_first ? " NULLS FIRST" : " NULLS LAST");
 	}
 	ExplainPropertyText("Top-N", psprintf("%s (limit %s)", buf.data, limit), es);
@@ -410,12 +417,15 @@ sift_v6_explain_topn_groups(const SiftV6Spec *spec, ExplainState *es)
 		return;
 	for (int i = 0; i < spec->ntopk; i++)
 	{
+		const SiftV6Col *k = &spec->key[spec->topk_item[i].pos];
+		const Oid	collid = spec->topk_item[i].collid;
 		Oid			opfamily,
 					opcintype;
 		SiftCmpStrategy cmptype;
 
 		get_ordering_op_properties(spec->topk_item[i].sortop, &opfamily, &opcintype, &cmptype);
-		keys[i] = (TopNKey) {.col = spec->key[spec->topk_item[i].pos],.desc = cmptype == SIFT_CMP_GT,.nulls_first = spec->topk_item[i].nulls_first};
+		keys[i] = (TopNKey) {.col = *k,.desc = cmptype == SIFT_CMP_GT,.nulls_first = spec->topk_item[i].nulls_first,
+							 .collid = OidIsValid(collid) && collid != DEFAULT_COLLATION_OID && collid != k->collid ? collid : InvalidOid};
 	}
 	explain_topn(sift_v6_spec_part_oid(spec, 0), sift_v6_spec_part_is_table(spec, 0), keys, spec->ntopk, psprintf("%u", spec->topk), es);
 }

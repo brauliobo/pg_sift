@@ -17,6 +17,7 @@
 
 #include "core/compat.h"
 #include "agg/gen/sort.h"
+#include "agg/order/cut.h"
 
 struct V6GenSort
 {
@@ -25,7 +26,8 @@ struct V6GenSort
 	TupleTableSlot *put;
 	TupleTableSlot *get;
 	int		   *vcol;			/* the column of the tuple, after the group number, that holds argument k; -1: a constant */
-	int			ndcol;			/* DISTINCT: the columns that make two inputs equal, with their equality functions ... */
+	SiftCut		cut;			/* the inputs of each group the transition function takes (agg/order/cut.h) */
+	int			ndcol;			/* DISTINCT, a rank cut: the columns that make two inputs equal (peers), with their equality functions ... */
 	int		   *dcol;
 	FmgrInfo   *deq;
 	int16	   *dlen;
@@ -76,6 +78,7 @@ v6_gen_sort_begin(V6GenAgg *ga, MemoryContext cx, int mem_kb)
 	TupleDesc	desc;
 
 	s->ga = ga;
+	s->cut = ga->distinct ? (SiftCut) {SIFT_CUT_NONE, 0} : sift_agg_cut_of(ref);
 	s->vcol = palloc(Max(ga->nargs, 1) * sizeof(int));
 	nv = number_columns(ga, s->vcol);
 	s->dcol = palloc(Max(list_length(sl), 1) * sizeof(int));
@@ -103,7 +106,7 @@ v6_gen_sort_begin(V6GenAgg *ga, MemoryContext cx, int mem_kb)
 		coll[nk] = exprCollation((Node *) te->expr);
 		nf[nk] = sc->nulls_first;
 		nk++;
-		if (ga->distinct)
+		if (ga->distinct || s->cut.kind == SIFT_CUT_RANK || s->cut.kind == SIFT_CUT_DENSE)
 		{
 			fmgr_info(get_opcode(sc->eqop), &s->deq[s->ndcol]);
 			get_typlenbyval(ga->arg[k].typid, &s->dlen[s->ndcol], &s->dbyval[s->ndcol]);
@@ -166,6 +169,31 @@ same_input(V6GenSort *s, bool samegroup)
 	return false;
 }
 
+/* where the input just read stands in its group: the inputs before it, the rank of its peers, the peer values before it */
+typedef struct CutPos
+{
+	uint64		seen;
+	uint64		rank;
+	uint64		values;
+} CutPos;
+
+/* does the transition function take the input just read: it is among the first n of its group, of rank <= n or of dense_rank <= n */
+static bool
+cut_keeps(V6GenSort *s, CutPos *pos)
+{
+	const uint64 n = (uint64) s->cut.n;
+
+	if (s->cut.kind == SIFT_CUT_NONE)
+		return true;
+	if (s->cut.kind != SIFT_CUT_ROWS && !same_input(s, pos->seen > 0))
+	{
+		pos->rank = pos->seen + 1;
+		pos->values++;
+	}
+	pos->seen++;
+	return s->cut.kind == SIFT_CUT_ROWS ? pos->seen <= n : s->cut.kind == SIFT_CUT_RANK ? pos->rank <= n : pos->values <= n;
+}
+
 static void
 finish_group(V6Gen *gen, V6GenAgg *ga, V6Acc *acc)
 {
@@ -177,6 +205,7 @@ void
 v6_gen_sort_drain(V6Gen *gen, V6GenAgg *ga, V6Acc **accs, uint32 nsid)
 {
 	V6GenSort  *s = ga->sort;
+	CutPos		cut = {0};
 	uint32		cur = UINT32_MAX;
 	Datum		args[FUNC_MAX_ARGS];
 	bool		nulls[FUNC_MAX_ARGS];
@@ -201,7 +230,11 @@ v6_gen_sort_drain(V6Gen *gen, V6GenAgg *ga, V6Acc **accs, uint32 nsid)
 			finish_group(gen, ga, accs[cur]);
 		if (ga->distinct && same_input(s, sid == cur))
 			continue;
+		if (sid != cur)
+			cut = (CutPos) {0};
 		cur = sid;
+		if (!cut_keeps(s, &cut))
+			continue;
 		v6_gen_advance(gen, ga, accs[sid], args, nulls);
 		ResetExprContext(gen->tmp);
 	}
