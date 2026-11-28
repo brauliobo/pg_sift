@@ -66,10 +66,11 @@ union_arm(SiftV6Input *in, SiftV1ElemSpec *es, bool *elems, const UnRun *u, ArmM
 	if (u->has_elems)
 	{
 		if (*elems && (enext.group_leaf != u->espec[0].group_leaf || enext.objects != u->espec[0].objects || enext.image != u->espec[0].image
-					   || enext.null_arrays != u->espec[0].null_arrays))
+					   || enext.null_arrays != u->espec[0].null_arrays || enext.none_is_null != u->espec[0].none_is_null))
 			return false;
 		if (!*elems)
-			enext = (SiftV1ElemSpec) {.objects = u->espec[0].objects,.image = u->espec[0].image,.null_arrays = u->espec[0].null_arrays,.group_leaf = u->espec[0].group_leaf};
+			enext = (SiftV1ElemSpec) {.objects = u->espec[0].objects,.image = u->espec[0].image,.null_arrays = u->espec[0].null_arrays,.none_is_null = u->espec[0].none_is_null,
+				.group_leaf = u->espec[0].group_leaf};
 		for (int c = 0; c < u->espec[0].nchild; c++)
 			if ((m->child[c] = union_child(&enext, &u->espec[0], c)) < 0)
 				return false;

@@ -120,6 +120,7 @@ typedef struct SiftV1ElemSpec
 	bool		objects;		/* the elements are the objects of a jsonb array: one with a value in none of the columns may be no object */
 	SiftArrKind image;			/* the group leaf is the image of an array of elements of this kind (SiftV6XElem.image), its one child the same leaf: the elements are walked from the images; 0: none */
 	bool		null_arrays;	/* the column is of an array type, which has no JSON null: a NULL lengths value is a NULL array, which the leaves hold */
+	bool		none_is_null;	/* the array of a row whose path has no value is NULL (`doc -> 'key'`; a lax jsonpath finds the key in the elements of a document that is an array) */
 	int			group_leaf;
 	int			nchild;
 	int			child_leaf[SIFT_V1_MAX_ELEM_COLS];
@@ -232,6 +233,8 @@ extern bool sift_v1_member_doc(const SiftV1Member *m, Datum doc, MemoryContext c
 /* The elements reader of a source (v1_store_ops_elem.c), which reads the leaves of spec of each unit through the slots of the source's own reads */
 typedef struct SiftV1Elems SiftV1Elems;
 extern SiftV1Elems *sift_v1_elems_new(MemoryContext cx, const SiftV1ElemSpec *spec, const SiftSrcLayout *lay);
+/* the unit the next batches are of, whose rows of live (in cx, until the next unit) the JSON types of its leaf of the lengths may say have no array */
+extern void sift_v1_elems_unit(SiftV1Elems *e, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit, const uint64 *live, MemoryContext cx);
 extern const SiftV1ElemBatch *sift_v1_elems_batch(SiftV1Elems *e, const SiftSrcVec *group, const SiftSrcVec *const *child, const uint32 *ords, int n, const uint64 *mask,
 												  MemoryContext cx);
 
