@@ -52,6 +52,13 @@ extern void sift_v6_card_apply_rel(PlannerInfo *root, RelOptInfo *rel);
 /* range_join.c: the selectivity of each join clause `col <@ range` of rel against a list of constant ranges, from the statistics of the column */
 extern void sift_v6_range_join_rows(PlannerInfo *root, RelOptInfo *rel);
 extern double sift_v6_card_group_estimate(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, List *group_exprs, double rows);
+/* the bytes a record of a row the groups spill takes: its length and set, then a tag, a header and the value of each key and aggregate (agg/group/rows.c) */
+#define SIFT_V6_SPILL_ROW_FIXED		5
+#define SIFT_V6_SPILL_VALUE_BYTES	12
+/* the bytes the table of the groups takes for each group it holds, over those of its slot and accumulators: a capacity of a power of two filled to 7/8, and the old table while it doubles */
+#define SIFT_V6_GROUP_HEADROOM		1.75
+/* What the scan pays for the spill of the groups that do not fit the memory of a hash aggregate, priced as PostgreSQL prices its own; *need_bytes: the bytes of the groups */
+extern Cost sift_v6_group_spill_cost(const SiftV6Spec *spec, double groups, double rows, double *need_bytes);
 extern void sift_v6_agg_cost(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftV6Spec *spec, double groups, Cost *startup, Cost *total);
 
 /* The inputs of that cost (agg/cost/model.h) for a scan that spreads over workers: the bytes decoded, the share of the decoded rows that pass the quals, and the open the workers do not share */

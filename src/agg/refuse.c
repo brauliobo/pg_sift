@@ -64,6 +64,8 @@ typedef struct ArmPrice
 	bool		used;
 	AggRefusal	why;
 	const char *detail;			/* what the arm refused: an expression of the statement, a capability; NULL: none named */
+	double		spill;			/* of the cheapest scan, the cost of the spill of its groups (sift_agg_arm_priced_spill) */
+	const char *spill_detail;
 	bool		of_shape;		/* why is about the shape of one form of the statement: the reason a planning of another form names replaces it */
 } ArmPrice;
 
@@ -160,23 +162,34 @@ arm_of(const char *name)
 			return x;
 	old = MemoryContextSwitchTo(arms_cx);
 	a = palloc(sizeof(ArmPrice));
-	*a = (ArmPrice) {name, get_float8_infinity(), -1, false, AGG_REFUSE_NONE, NULL, false};
+	*a = (ArmPrice) {name, get_float8_infinity(), -1, false, AGG_REFUSE_NONE, NULL, 0, NULL, false};
 	arms = lappend(arms, a);
 	MemoryContextSwitchTo(old);
 	return a;
 }
 
 void
-sift_agg_arm_priced(const char *arm, double scan, double normal)
+sift_agg_arm_priced_spill(const char *arm, double scan, double normal, double spill, const char *detail)
 {
 	ArmPrice   *a;
 
 	if (!noting_arms())
 		return;
 	a = arm_of(arm);
-	a->scan = Min(a->scan, scan);
+	if (scan < a->scan)
+	{
+		a->scan = scan;
+		a->spill = spill;
+		a->spill_detail = detail != NULL ? MemoryContextStrdup(arms_cx, detail) : NULL;
+	}
 	if (normal >= 0)
 		a->normal = a->normal < 0 ? normal : Min(a->normal, normal);
+}
+
+void
+sift_agg_arm_priced(const char *arm, double scan, double normal)
+{
+	sift_agg_arm_priced_spill(arm, scan, normal, 0, NULL);
 }
 
 static bool
@@ -254,7 +267,18 @@ arm_why(const ArmPrice *a)
 {
 	if (a->used)
 		return AGG_REFUSE_NONE;
-	return isinf(a->scan) ? a->why : AGG_REFUSE_COST;
+	if (isinf(a->scan))
+		return a->why;
+	return a->spill > 0 && a->normal >= 0 && a->scan - a->spill <= a->normal ? AGG_REFUSE_GROUP_MEMORY : AGG_REFUSE_COST;
+}
+
+/* what the row of the arm names beside its reason */
+static const char *
+arm_detail(const ArmPrice *a)
+{
+	const AggRefusal why = arm_why(a);
+
+	return why == AGG_REFUSE_GROUP_MEMORY ? a->spill_detail : why == a->why ? a->detail : NULL;
 }
 
 /*
@@ -302,7 +326,7 @@ static bool
 why_arms(void)
 {
 	foreach_ptr(ArmPrice, a, arms)
-		agg_report(a->name, arm_why(a), arm_why(a) == a->why ? a->detail : NULL, a->used, isinf(a->scan) ? 0 : a->scan, a->normal);
+		agg_report(a->name, arm_why(a), arm_detail(a), a->used, isinf(a->scan) ? 0 : a->scan, a->normal);
 	return arms != NIL;
 }
 

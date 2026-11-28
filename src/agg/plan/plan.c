@@ -752,8 +752,10 @@ sift_v6_add_join_path(V6Plan *p, List *group_exprs, List *having, List *child_pa
 {
 	CustomPath *cp = makeNode(CustomPath);
 	Cost		serial_total,
-				passes_extra;
-	double		passes = 1;
+				passes_extra,
+				spill;
+	double		passes = 1,
+				need;
 	const double floor_groups = sift_v6_unnest_floor_groups(p, input_rows),
 				groups = (p->spec.nkeys == 0 ? 1.0 : floor_groups > 0 ? floor_groups : sift_v6_card_group_estimate(p->root, p->rel, p->index, group_exprs, input_rows)) *
 		Max(p->spec.nsets, 1);
@@ -780,8 +782,9 @@ sift_v6_add_join_path(V6Plan *p, List *group_exprs, List *having, List *child_pa
 	cp->path.rows = clamp_row_est(sift_v6_reported_groups(p, group_exprs, groups) * (having == NIL ? 1.0 : sift_v6_quals_sel(p->root, having, 0)));
 	scan_cost(p, groups, &cp->path.startup_cost, &cp->path.total_cost);
 	passes_extra = child_paths == NIL ? 0 : passes_cost(p, child_paths, cp->path.total_cost, &passes);
-	cp->path.startup_cost += extra_startup + passes_extra;
-	cp->path.total_cost += extra_total + passes_extra;
+	spill = sift_v6_group_spill_cost(&p->spec, groups, input_rows, &need);
+	cp->path.startup_cost += extra_startup + passes_extra + spill;
+	cp->path.total_cost += extra_total + passes_extra + spill;
 	cp->methods = &v6_path_methods;
 	cp->custom_paths = child_paths;
 	p->spec.groups_est = (uint32) Min(groups, (double) INT_MAX);
@@ -793,7 +796,8 @@ sift_v6_add_join_path(V6Plan *p, List *group_exprs, List *having, List *child_pa
 	cp->custom_private = list_make3(sift_v6_spec_pack(&p->spec), p->scan_tlist, having);
 	p->spec.lock_k = 0;
 	p->spec.serial_because = NULL;
-	sift_agg_arm_priced("single", cp->path.total_cost, sift_agg_normal_cost(p->out, -1));
+	sift_agg_arm_priced_spill("single", cp->path.total_cost, sift_agg_normal_cost(p->out, -1), spill, spill > 0 && sift_agg_arms_noted() ?
+							  psprintf("%.0f groups need %.0f kB, a hash aggregate gets %zu kB", groups, need / 1024, get_hash_memory_limit() / 1024) : NULL);
 	sift_v6_force_price(&cp->path);
 	add_path(p->out, &cp->path);
 }

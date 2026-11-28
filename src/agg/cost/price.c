@@ -25,7 +25,9 @@
 #include "utils/spccache.h"
 #include "utils/syscache.h"
 
+#include "agg/acc_type.h"
 #include "agg/cost/model.h"
+#include "agg/ht/ht.h"
 #include "agg/safety.h"
 #include "agg/engine.h"
 #include "agg/qual/bqual.h"
@@ -902,4 +904,26 @@ sift_v6_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, A
 	in.qual_row = in_lists_cost(b.view, ix, false, rel->baserestrictinfo) + arrays_intern_ops(root, rel, ix, bms_union(filter, measure), false) * cpu_operator_cost;
 	*open = open_cost(scan_parts(&b));
 	sift_agg_choose_workers(&in, Min(b.surv / (in.g_eff * SIFT_GRANULE_ROWS), 1.0), false, false, *open, 0, &startup, total);
+}
+
+/*
+ * The spill of the groups of a scan that do not fit the memory of a hash aggregate (work_mem x hash_mem_multiplier): the table holds a slot and the accumulators of a group, in a capacity that
+ * is a power of two filled to 7/8 and doubled as it grows (SIFT_V6_GROUP_HEADROOM), and the rows of the groups it has no room for go to files and are read back (agg/group/rows.c), a record of
+ * a few bytes and a value for each key and aggregate. Those pages and rows are priced as PostgreSQL prices the spill of its own hash aggregate (cost_agg), so that the two spills compare.
+ * Only the groups of one key are charged, the distinct values its statistics count: the groups of several keys are estimated as a product of the values of each, which overcounts
+ * keys that vary together many times over (three keys of 11,334 groups are estimated 170,000), and a spill charged on it would refuse a scan five times faster than the normal plan
+ */
+Cost
+sift_v6_group_spill_cost(const SiftV6Spec *spec, double groups, double rows, double *need_bytes)
+{
+	const double per_group = sizeof(SiftAggSlot64) + 1 + Max(spec->naggs, 1) * sizeof(V6Acc),
+				budget = (double) get_hash_memory_limit(),
+				held = budget / (per_group * SIFT_V6_GROUP_HEADROOM),
+				spilled = groups > held ? rows * (1.0 - held / groups) : 0,
+				pages = spilled * (SIFT_V6_SPILL_ROW_FIXED + SIFT_V6_SPILL_VALUE_BYTES * (spec->nkeys + spec->naggs)) / BLCKSZ;
+
+	*need_bytes = groups * per_group;
+	if (*need_bytes <= budget || spec->nkeys != 1 || spec->nsets > 1)
+		return 0;
+	return pages * 2.0 * (random_page_cost + seq_page_cost) + spilled * 2.0 * cpu_tuple_cost;
 }

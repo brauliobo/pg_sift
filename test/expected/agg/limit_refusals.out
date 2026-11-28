@@ -47,6 +47,7 @@ SELECT slug, class FROM sift.refusal_slugs() ORDER BY slug;
  aggregate    | semantic
  cost         | semantic
  format       | semantic
+ group_memory | semantic
  join         | semantic
  json_order   | semantic
  jsonb        | semantic
@@ -58,7 +59,7 @@ SELECT slug, class FROM sift.refusal_slugs() ORDER BY slug;
  two_arms     | semantic
  where        | semantic
  window_first | semantic
-(14 rows)
+(15 rows)
 
 SELECT count(*) = count(*) FILTER (WHERE a.action <> '' AND a.action IS NOT NULL) AS every_slug_has_an_action FROM sift.refusal_slugs() LEFT JOIN sift.refusal_actions() a USING (slug);
  every_slug_has_an_action 
