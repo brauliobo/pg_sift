@@ -157,6 +157,8 @@ join_tag(SiftV6JoinMode mode)
 			return " (preserved)";
 		case SV6J_FULL_EQUI:
 			return " (full)";
+		case SV6J_RIGHT_ANTI:
+			return " (unmatched)";
 		default:
 			return "";
 	}

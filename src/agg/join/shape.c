@@ -70,8 +70,11 @@ special_dim(PlannerInfo *root, SiftV6JoinShape *sh, const SpecialJoinInfo *sj, R
 			if (single_in(r, rest) && bms_equal(bms_intersect(sj->syn_lefthand, before), bms_del_members(bms_copy(before), r)))
 				return preserved_dim(sh, r, SV6J_FULL_EQUI, sj, true);
 			return bms_equal(r, fact) && kept_in(l, rest) && preserved_dim(sh, l, SV6J_FULL_EQUI, sj, false);
-		case JOIN_SEMI:
 		case JOIN_ANTI:
+			if (bms_equal(bms_difference(r, root->outer_join_rels), fact) && single_in(l, rest))
+				return preserved_dim(sh, l, SV6J_RIGHT_ANTI, sj, false);
+			sift_fallthrough;
+		case JOIN_SEMI:
 			return bms_is_subset(bms_difference(r, root->outer_join_rels), rest) && sift_v6_join_add_dim(sh, r, sj->jointype == JOIN_SEMI ? SV6J_SEMI_EQUI : SV6J_ANTI_EQUI);
 		default:
 			return false;
