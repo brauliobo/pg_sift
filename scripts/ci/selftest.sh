@@ -296,12 +296,23 @@ if [[ $MODE == --selftest ]]; then
 		t=$ST/reaper; mkdir "$t"; ( exit 0 ) & dead=$!; wait "$dead"
 		mkdir -p "$t/sift-ci-$dead/lane1/data" "$t/sift-ci-$$/lane1" "$t/sift-ci-1$dead" "$t/sift-ci-1$dead/data"
 		touch "$t/sift-ci-1$dead/kept"
-		( exec -a postgres sleep 60 ) & pm=$!
-		printf '%s\n/x\n' "$pm" >"$t/sift-ci-$dead/lane1/data/postmaster.pid"
-		reap_stale "$t" 2>/dev/null   # the shell reports the postmaster it killed (a job of this shell)
+		mkfifo "$t/ready"
+		( exec -a postgres bash -c 'echo ready; exec -a postgres sleep 60' ) >"$t/ready" & pm=$!
+		read -r _ <"$t/ready"
+		data=$t/sift-ci-$dead/lane1/data
+		printf '%s\n%s\n' "$pm" "$data" >"$data/postmaster.pid"
+		pg_ctl() {
+			[[ $* == "-D $data -m fast -w -s stop" && $stop_ok == 1 ]] || return 1
+			kill -TERM "$pm"
+			wait "$pm" 2>/dev/null
+			rm "$data/postmaster.pid"
+		}
+		stop_ok=0; reap_stale "$t"
+		[[ -f $data/postmaster.pid ]] || { echo "FAIL: a dead run's data is removed after a failed shutdown"; bad=1; }
+		stop_ok=1; reap_stale "$t"
+		unset -f pg_ctl
 		[[ ! -e $t/sift-ci-$dead ]] || { echo "FAIL: the directory of a dead run is not reaped"; bad=1; }
-		{ wait "$pm"; } 2>/dev/null   # the postmaster is a child of this shell: a stopped one is a zombie until it is waited for
-		! kill -0 "$pm" 2>/dev/null || { echo "FAIL: the postmaster in the directory of a dead run is not stopped"; bad=1; kill -KILL "$pm"; }
+		! kill -0 "$pm" 2>/dev/null || { echo "FAIL: the postmaster in the directory of a dead run is not stopped"; bad=1; kill -TERM "$pm"; }
 		[[ -d $t/sift-ci-$$ && -d $t/sift-ci-1$dead ]] || { echo "FAIL: the directory of a live run or a kept one is reaped"; bad=1; }
 		# the scratch cap of the quick tier is the tmpfs budget of ci.sh in scripts/budgets.tsv: a shard that passes it fails
 		cap=$(bash -c 'REPO=$1; set -- --plan quick; MODE=$1; usage() { :; }; . "$REPO/scripts/ci/config.sh"; echo "$MAX_MB"' _ "$REPO")

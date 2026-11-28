@@ -480,7 +480,7 @@ case ${1:-} in
 	tap) tap "${2:-}" ;;
 	ready) ready ;;
 	clean) clean ;;
-	destroy) stop || true; rm -rf "$TMP" ;;
+	destroy) stop && rm -rf "$TMP" ;;
 	clean-build) clean_build ;;
 	sanitizer-report) leak_scan "$SANDIR" ;;
 	*) sed -n "2,32p" "$0"; exit 1 ;;

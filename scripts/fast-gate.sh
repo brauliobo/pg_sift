@@ -396,6 +396,7 @@ lane_run() {
 			else echo "ok 0 no TRAP or memory-context finding in the logs of lane $k" >"$OUT/assert-$k.res"; fi
 		fi
 	fi
+	return "$rc"
 }
 
 summary() {
@@ -417,12 +418,16 @@ summary() {
 }
 
 cleanup() {
-	stop_postmasters "$WORK"
+	local pids
+	pids=$(jobs -pr)
+	[[ -z $pids ]] || kill -TERM $pids 2>/dev/null
+	wait
+	stop_postmasters "$WORK" || return 1
 	[[ -z $KEEP ]] || return 0
 	if [[ -n ${FAILED:-} ]]; then rm -rf "$WORK"/lane*/data "$WORK/initdb" "$WORK/tree" "$WORK/install/build"; else rm -rf "$WORK"; fi
 }
 run_all() {
-	local k pids=()
+	local k pid rc=0 pids=()
 	if [[ -z ${FAST_GATE_NO_CLUSTER:-} ]]; then
 		pgtest_env
 		if [[ $ROOT == "$WORK/root" ]]; then
@@ -434,9 +439,10 @@ run_all() {
 		fi
 		"$REPO/scripts/pgtest.sh" initdb-template "$WORK/initdb" >/dev/null 2>&1 && export SIFT_INITDB_TEMPLATE=$WORK/initdb
 	fi
-	for k in $(LANE_IDS); do lane_run "$k" & pids+=($!); done
-	wait "${pids[@]}"
-	summary || { FAILED=1; return 1; }
+	for k in $(LANE_IDS); do ( trap 'exit 130' TERM; lane_run "$k" ) & pids+=($!); done
+	for pid in "${pids[@]}"; do wait "$pid" || rc=1; done
+	summary || rc=1
+	(( rc == 0 )) || { FAILED=1; return 1; }
 }
 # the environment pgtest.sh and the harnesses read: the format, the library, the root
 pgtest_env() {
@@ -571,7 +577,7 @@ main() {
 	mkdir -p "$base" && WORK=$(mktemp -d "$base/fast-gate-XXXXXX") || { echo "fast-gate: no scratch directory in $base" >&2; exit 2; }
 	OUT=$WORK/out
 	mkdir -p "$OUT"
-	trap cleanup EXIT
+	trap 'rc=$?; trap "" INT TERM; cleanup || { (( rc != 0 )) || rc=1; }; exit "$rc"' EXIT
 	trap 'FAILED=1; exit 130' INT TERM
 	resolve_root
 	write_lifecycle_sql

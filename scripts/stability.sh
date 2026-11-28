@@ -59,7 +59,7 @@ fi
 BASE=${STABILITY_TMP:-/dev/shm/sift-stability-$$}
 mkdir -p "$BASE" && : > "$BASE/results.tsv"
 source "$S/ci/procs.sh"
-cleanup() { stop_postmasters "$BASE"; rm -rf "$BASE"; }
+cleanup() { stop_postmasters "$BASE" && rm -rf "$BASE"; }
 trap cleanup EXIT
 trap 'kill -TERM "${!LANE_OF[@]}" 2>/dev/null; wait; exit 130' INT TERM
 export SIFT_ROOT=$BASE/root SIFT_INITDB_TEMPLATE=$BASE/initdb BUDGET_RESULTS=$BASE/results.tsv BUDGET_STEPS=$BASE/steps.tsv

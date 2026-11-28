@@ -52,7 +52,8 @@ out=$("$BASH" -c '
 # a job that failed sheds its data and keeps its logs: a run of many failures would reach the cap, and the watchdog stops every server of the run at it
 out=$("$BASH" -c '
 	set -uo pipefail
-	eval "$(sed -n "/^shed() {/,/^}/p" "$1/scripts/ci/claim.sh")"
+	source "$1/scripts/ci/procs.sh"
+	source "$1/scripts/ci/claim.sh"
 	SIFT_TMP=$(mktemp -d "$TMP/lane.XXXXXX"); declare -A J_CLUSTER=([x]=0)
 	mkdir -p "$SIFT_TMP/x/node/data/base" "$SIFT_TMP/x/node/tap/log" "$SIFT_TMP/x/regress/t"
 	head -c 100000 /dev/zero >"$SIFT_TMP/x/node/data/base/rel"; echo l >"$SIFT_TMP/x/node/postgres.log"; echo l >"$SIFT_TMP/x/node/tap/log/a.log"; echo d >"$SIFT_TMP/x/regress/t/regression.diffs"

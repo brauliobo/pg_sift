@@ -79,7 +79,7 @@ cleanup() {
 	kill "$WATCHDOG" "$HEARTBEAT" ${STATS:-} 2>/dev/null
 	local pids; pids=$(descendants $$)
 	[[ -z $pids ]] || kill $pids 2>/dev/null
-	stop_postmasters "$BASE"
+	stop_postmasters "$BASE" || { echo "ci: shutdown failed, scratch kept: $BASE" >&2; return 1; }
 	[[ ! -s $LOG/jobs.tsv ]] || { mkdir -p "$SUMMARY_DIR" && cp "$LOG/jobs.tsv" "$SUMMARY_DIR/$MODE-${SHARD}of${NSHARDS:-1}.tsv"; }
 	if [[ -z ${KEEP:-} ]] && { [[ ${failed:-1} == 0 ]] || [[ -n ${interrupted:-} && -z ${SIFT_CI_TMP:-} ]]; }; then rm -rf "$BASE"; else touch "$BASE/kept" 2>/dev/null; echo "scratch kept: $BASE"; fi
 }
