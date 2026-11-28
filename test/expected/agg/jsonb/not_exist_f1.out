@@ -124,11 +124,11 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
   28 | jx: contained by, filter not        | plain same
   29 | jx: contained by, is false          | plain same
   30 | jx: contained by, case else 0       | plain same
-  31 | jx: array element, where            | plain same
-  32 | jx: array element, not              | plain same
-  33 | jx: array element, not and          | plain same
+  31 | jx: array element, where            | scan same
+  32 | jx: array element, not              | scan same
+  33 | jx: array element, not and          | scan same
   34 | jx: array element, filter not       | scan same
-  35 | jx: array element, is false         | plain same
+  35 | jx: array element, is false         | scan same
   36 | jx: array element, case else 0      | scan same
   37 | jx: key exists, where               | plain same
   38 | jx: key exists, not                 | plain same
@@ -250,7 +250,7 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
  154 | jy: contained by, filter not        | plain same
  155 | jy: contained by, is false          | plain same
  156 | jy: contained by, case else 0       | plain same
- 157 | jy: array element, where            | plain same
+ 157 | jy: array element, where            | scan same
  158 | jy: array element, not              | plain same
  159 | jy: array element, not and          | plain same
  160 | jy: array element, filter not       | plain same
@@ -376,7 +376,7 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
  280 | jo: contained by, filter not        | plain same
  281 | jo: contained by, is false          | plain same
  282 | jo: contained by, case else 0       | plain same
- 283 | jo: array element, where            | plain same
+ 283 | jo: array element, where            | scan same
  284 | jo: array element, not              | plain same
  285 | jo: array element, not and          | plain same
  286 | jo: array element, filter not       | plain same
@@ -502,7 +502,7 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
  406 | jd: contained by, filter not        | plain same
  407 | jd: contained by, is false          | plain same
  408 | jd: contained by, case else 0       | plain same
- 409 | jd: array element, where            | plain same
+ 409 | jd: array element, where            | scan same
  410 | jd: array element, not              | plain same
  411 | jd: array element, not and          | plain same
  412 | jd: array element, filter not       | plain same
