@@ -69,9 +69,19 @@ del_removable(const VacState *v, const SiftTblDel *del)
 	return (del->state == SIFT_TBL_DEL_DELETED || del->state == SIFT_TBL_DEL_UPDATED) && TransactionIdPrecedes(del->xid, v->oldest);
 }
 
-/* The chain that goes on at key (the new version of a HOT update) is dead: its end is deleted or updated otherwise, for good. *key: the first link that is not removable */
+/* Is the entry a committed update that every snapshot sees */
 static bool
-chain_dead(const SiftTblRel *st, const VacState *v, uint64 *key)
+removable(const VacState *v, const SiftTomb *e)
+{
+	return TransactionIdDidCommit(e->xid) && TransactionIdPrecedes(e->xid, v->oldest);
+}
+
+/*
+ * The chain that goes on at key (the new version of a HOT update) is dead: its end is deleted or updated otherwise, for good. *key: the first link that is not removable;
+ * passed, when given, gets the links before it
+ */
+static bool
+chain_dead(const SiftTblRel *st, const VacState *v, uint64 *key, TidList *passed)
 {
 	for (;;)
 	{
@@ -82,14 +92,49 @@ chain_dead(const SiftTblRel *st, const VacState *v, uint64 *key)
 			return false;
 		if (!del.hot)
 			return true;
+		if (passed)
+			sift_key_to_tid(*key, tid_push(passed));
 		*key = del.succ;
 	}
 }
 
 /*
+ * The members of HOT chains that the entries of their roots lead past once rewritten: the links of the removable updates from the root on. A member after the first update
+ * that is not removable is not among them even when its own update is (a transaction that took its xid before the updates before it): the link before it leads there
+ */
+static void
+note_passed(SiftTblRel *st, VacState *v)
+{
+	SiftTombWalk w;
+	const SiftTomb *e;
+
+	sift_tomb_walk_begin(&w, &st->tomb);
+	while ((e = sift_tomb_walk_next(&w)) != NULL)
+	{
+		uint64		next = e->succ;
+
+		if (e->kind == SIFT_TOMB_UPDATE && (e->flags & SIFT_TOMB_HOT) && removable(v, e) && !sift_tomb_hot_member(&st->tomb, e->key))
+			(void) chain_dead(st, v, &next, &v->passed);
+	}
+	sift_tomb_walk_end(&w);
+	tid_sort(&v->passed);
+}
+
+/* Does the entry of its root lead past the member key */
+static bool
+passed(VacState *v, uint64 key)
+{
+	ItemPointerData tid;
+
+	sift_key_to_tid(key, &tid);
+	return tid_has(&tid, &v->passed);
+}
+
+/*
  * Is the tombstone entry removable now: aborted, a lock of a finished transaction, or a delete whose row VACUUM has just flagged. The HOT update of
- * a chain member goes with the row (the entry of its root skips it); the one of a root whose chain lives stays, moved past the removable links, with
- * a frozen xid (a log entry is read as the update of a transaction every snapshot sees, and holds no xid back)
+ * a chain member that the entry of its root leads past goes with the row (note_passed); the one of a root whose chain lives stays, moved past the
+ * removable links, and so does the one of a member the root does not lead past, both with a frozen xid (a log entry is read as the update of a
+ * transaction every snapshot sees, and holds no xid back)
  */
 static bool
 tomb_keep(SiftTomb *e, void *arg)
@@ -107,11 +152,13 @@ tomb_keep(SiftTomb *e, void *arg)
 		}
 		return false;
 	}
-	if (TransactionIdDidCommit(e->xid) && TransactionIdPrecedes(e->xid, v->oldest))
+	if (removable(v, e))
 	{
 		uint64		next = e->succ;
 
-		if (e->kind != SIFT_TOMB_UPDATE || !(e->flags & SIFT_TOMB_HOT) || sift_tomb_hot_member(&v->st->tomb, e->key) || chain_dead(v->st, v, &next))
+		if (e->kind != SIFT_TOMB_UPDATE || !(e->flags & SIFT_TOMB_HOT))
+			return false;
+		if (sift_tomb_hot_member(&v->st->tomb, e->key) ? passed(v, e->key) : chain_dead(v->st, v, &next, NULL))
 			return false;
 		e->succ = next;
 		e->xid = FrozenTransactionId;
@@ -153,7 +200,7 @@ vacuum_page(Relation rel, SiftTblRel *st, const SiftTblSeg *seg, uint32 idx, Vac
 					uint64		next = del.succ;
 
 					dead = true;
-					if (del.hot && !chain_dead(st, v, &next))
+					if (del.hot && !chain_dead(st, v, &next, NULL))
 						ItemPointerSet(tid_push(&v->redirects), ph->vblock, off);
 				}
 				else if (del.state == SIFT_TBL_DEL_DELETED || del.state == SIFT_TBL_DEL_UPDATED)
@@ -326,7 +373,7 @@ group_dead(Relation rel, SiftTblRel *st, VacState *v)
 		{
 			uint64		next = e->succ;
 
-			if (!chain_dead(st, v, &next))
+			if (!chain_dead(st, v, &next, NULL))
 				sift_key_to_tid(e->key, tid_push(&v->redirects));
 		}
 		v->sb_lo = Min(v->sb_lo, sb);
@@ -482,6 +529,7 @@ vacuum_space(Relation rel, SiftTblRel *st, VacState *v, bool truncate, bool aggr
 	if (merge_capped && budget < merge_cap)
 		sift_vacuum_say_deferred(elevel, merge_bytes);
 	sift_tbl_net_refresh(rel, st);
+	note_passed(st, v);
 	if (tomb_changes(st, v))
 	{
 		(void) sift_tomb_rewrite(rel, &st->tomb, tomb_keep, v);

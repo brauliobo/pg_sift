@@ -72,6 +72,7 @@ typedef struct VacState
 	/* the dead rows of a batch: VACUUM hands them to the indexes when they fill the budget and starts the next (batch_drain) */
 	TidList	dead_tids;
 	TidList	redirects;			/* of the dead TIDs, the roots of HOT chains that go on: their index entries stay, the log keeps the way to the live version */
+	TidList	passed;				/* sorted: the members of HOT chains the rewritten entries of their roots lead past (note_passed) */
 	SiftTblKeyRuns dead_runs;	/* sorted: the rows of the groups with unfrozen rows whose inserter aborted */
 	uint64		budget;			/* bytes the lists of a batch may hold: half of maintenance_work_mem, the lists double as they grow */
 	uint32		sb_lo,			/* the superblocks of the group rows of the batch */
