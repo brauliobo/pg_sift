@@ -385,7 +385,7 @@ SELECT * FROM report('child written');
  child written |       2 | left_join_flagged_recent_sum_by_region | t            | child
  child written |       2 | left_join_high_or_missing_by_region    | t            | child
  child written |       2 | left_join_orphans_by_flag              | t            | child
- child written |       2 | left_join_small_values_by_region       | t            | parent
+ child written |       2 | left_join_small_values_by_region       | t            | child
  child written |       2 | left_join_top_parents_by_children      | t            | child
 (16 rows)
 
@@ -411,7 +411,7 @@ SELECT * FROM report('own rows');
  own rows |       2 | left_join_flagged_recent_sum_by_region | t            | child
  own rows |       2 | left_join_high_or_missing_by_region    | t            | child
  own rows |       2 | left_join_orphans_by_flag              | t            | child
- own rows |       2 | left_join_small_values_by_region       | t            | parent
+ own rows |       2 | left_join_small_values_by_region       | t            | child
  own rows |       2 | left_join_top_parents_by_children      | t            | child
 (16 rows)
 
