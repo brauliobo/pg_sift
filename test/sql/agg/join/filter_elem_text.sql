@@ -64,7 +64,7 @@ BEGIN
 END $$;
 
 -- an inner join that returns a column of the table (the duplicated key repeats its elements), a join by a sub-select, EXISTS
-SELECT * FROM same($$SELECT k.w, count(*) AS n, sum(ev.amount) AS s FROM ev, jsonb_to_recordset(ev.tags->'items') AS o(sub text, w int) JOIN ks k ON k.k = o.sub GROUP BY 1$$);
+SELECT * FROM same($$SELECT k.w, count(*) AS n, sum(ev.amount) AS s FROM ev, jsonb_to_recordset(ev.tags->'items') AS o(sub text, w float8) JOIN ks k ON k.k = o.sub GROUP BY 1$$);
 SELECT * FROM same($$SELECT ev.grp, count(*) AS n FROM ev, jsonb_to_recordset(ev.tags->'items') AS o(sub text) WHERE o.sub IN (SELECT k FROM ks) GROUP BY 1$$);
 SELECT * FROM same($$SELECT o.sub, count(*) AS n, sum(o.w) AS w FROM ev, jsonb_to_recordset(ev.tags->'items') AS o(sub text, w int) JOIN k10 k ON k.k = o.sub GROUP BY 1$$);
 SELECT * FROM same($$SELECT count(*) AS n FROM ev, jsonb_to_recordset(ev.tags->'items') AS o(sub text) JOIN k200 k ON k.k = o.sub$$);
