@@ -17,6 +17,7 @@
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
+#include "rewrite/rewriteManip.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/selfuncs.h"
@@ -826,6 +827,69 @@ pg_derive_cost(PlannerInfo *root, const SiftV6Spec *spec, Bitmapset **cols)
 	return per_row;
 }
 
+/* the operators PostgreSQL's executor runs for an operator it estimates as a pattern match (LIKE, ILIKE, a regular expression) or as an array containment or overlap, by its estimator; else 0 */
+static double
+match_ops(Oid opno)
+{
+	const RegProcedure rest = get_oprrest(opno);
+
+	if (rest == F_ARRAYCONTSEL)
+		return SIFT_PG_ARRAY_MATCH_OPS;
+	return rest == F_LIKESEL || rest == F_NLIKESEL || rest == F_ICLIKESEL || rest == F_ICNLIKESEL || rest == F_REGEXEQSEL || rest == F_REGEXNESEL || rest == F_ICREGEXEQSEL ||
+		rest == F_ICREGEXNESEL ? SIFT_PG_PATTERN_OPS : 0;
+}
+
+/* the operators of the expression of a document a virtual attribute stands for, as PostgreSQL prices them: two for the type of a key (jsonb_typeof of `->`) or a cast of its text, else one */
+static double
+vatt_ops(AttrNumber attno)
+{
+	const bool	two = attno < SIFT_V6_JTEXT_VATT || (attno >= SIFT_V6_JF8_VATT && attno < SIFT_V6_JPRES_VATT) || (attno >= SIFT_V6_JINT_VATT && attno < SIFT_V6_JMEMBER_VATT);
+
+	return !sift_v6_vatt_is_json(attno) ? 0 : two ? 2.0 : 1.0;
+}
+
+static bool
+match_walker(Node *n, double *ops)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, OpExpr))
+		*ops += match_ops(((OpExpr *) n)->opno);
+	return expression_tree_walker(n, match_walker, ops);
+}
+
+/*
+ * per row decoded, what PostgreSQL's executor costs for the rows the native tests leave beyond the operators it prices (agg/expr/pg.c): the expressions of the documents the virtual
+ * attributes of the clauses stand for, as it prices them, and the matches of a pattern or an array. sel is the share of the rows decoded that every qual passes, so the rows
+ * handed over are that share over the one of the clauses the executor tests.
+ */
+static Cost
+pg_qual_rows_cost(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *ix, const List *vqual, double sel)
+{
+	SiftV6Input in = {.indexoid = ix->indexoid};
+	List	   *pg = NIL;
+	Bitmapset  *cols = NULL;
+	double		ops = 0;
+	int			a = -1;
+
+	sift_v6_input_init_info(&in, ix);
+	foreach_ptr(Expr, clause, (List *) vqual)
+		if (sift_v6_bq_runs_pg(&in, clause))
+		{
+			Node	   *own = copyObject((Node *) clause);
+
+			pull_varattnos(own, SIFT_V6_BQ_RELID, &cols);
+			match_walker(own, &ops);
+			ChangeVarNodes(own, SIFT_V6_BQ_RELID, rel->relid, 0);
+			pg = lappend(pg, own);
+		}
+	if (pg == NIL)
+		return 0;
+	while ((a = bms_next_member(cols, a)) >= 0)
+		ops += vatt_ops(a + FirstLowInvalidHeapAttributeNumber);
+	return Min(sel / Max(clauselist_selectivity(root, pg, rel->relid, JOIN_INNER, NULL), sel), 1.0) * ops * cpu_operator_cost;
+}
+
 SiftV6AggPrice
 sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftV6Spec *spec, double groups)
 {
@@ -853,7 +917,7 @@ sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, co
 	price.in.qual_row = pg_qual_cost(root, ix, spec->vqual) + in_lists_cost(b.view, ix, true, spec->indexqual) +
 		arrays_intern_ops(root, rel, ix, bms_union(filter, measure), true) * cpu_operator_cost;
 	price.selectivity = Min(b.surv / (price.in.g_eff * SIFT_GRANULE_ROWS), 1.0);
-	price.in.qual_row += derive_row * price.selectivity;
+	price.in.qual_row += derive_row * price.selectivity + pg_qual_rows_cost(root, rel, ix, spec->vqual, price.selectivity);
 	price.open = open_cost(scan_parts(&b));
 	price.granule_rows = b.table_rows / b.granules;
 	return price;

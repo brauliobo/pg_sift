@@ -24,6 +24,12 @@
 #define SIFT_TABLE_FETCH_OPS	32.0
 /* ... and of its visibility alone, the vet of a row that decodes no cell (0.25 us warm) */
 #define SIFT_TABLE_VET_OPS		8.0
+/*
+ * the operators of the test of a row by a pattern (LIKE, ILIKE, a regular expression) that PostgreSQL's executor runs, which it prices as one: 60 to 110 ns warm, of which this is the 50 ns
+ * PostgreSQL's sequential scan of the same rows is charged for (0.044 for a heap row of 70 ns); an array containment or overlap of an int[] column measures 38 to 47 ns on the scan
+ */
+#define SIFT_PG_PATTERN_OPS		12.0
+#define SIFT_PG_ARRAY_MATCH_OPS	9.0
 /* a level of the binary search of the constants of an IN list a row is tested against (5.8 ns warm, the branch of each level mispredicted), and the span of the values of a chunk below which the test is a bitmap (SET_BITMAP_BITS of col/granule/cfilt/kern.c) */
 #define SIFT_IN_LEVEL_OPS		2.3
 #define SIFT_IN_BITMAP_SPAN		262144.0

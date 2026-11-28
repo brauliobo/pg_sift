@@ -76,12 +76,12 @@ pred_eq_high_card	-	single:f:cost
 pred_in_list_status	SiftAggV6	single:t
 pred_range_amount	SiftAggV6	single:t
 pred_null_heavy	SiftAggV6	single:t
-pred_like_prefix	-	index:t
+pred_like_prefix	-	single:f:cost
 pred_like_suffix	SiftAggV6	single:t
 pred_like_contains	SiftAggV6	single:t
-pred_ilike	SiftAggV6	single:t
+pred_ilike	-	single:f:cost
 pred_regex	-	single:f:cost
-pred_jsonb_contains	-	index:f:where
+pred_jsonb_contains	-	single:f:cost
 pred_jsonb_contains_not_true	SiftAggV6	single:t
 agg_jsonb_contains_case_pivot	SiftAggV6	single:t
 agg_jsonb_contains_filter_not_true	SiftAggV6	single:t
@@ -94,8 +94,8 @@ pred_jsonb_contains_and_is_false	SiftAggV6	single:t
 agg_jsonb_not_key_exists_filter	SiftAggV6	single:t
 pred_jsonb_is_null_is_false	SiftAggV6	single:t
 pred_jsonb_path	SiftAggV6	single:t
-pred_array_overlap	-	index:f:where
-pred_array_contains	-	index:f:where
+pred_array_overlap	-	single:f:cost
+pred_array_contains	-	single:f:cost
 pred_or_mix	SiftAggV6	single:t
 pred_correlated_scalar	-	single:f:cost
 pred_union_all_arms	-	single:f:cost
@@ -371,7 +371,7 @@ having_ungrouped_no_rows	-	single:f:cost
 having_key_only	SiftAggV6	single:t
 having_key_and_count	SiftAggV6	single:t
 having_where_and_having	SiftAggV6	single:t
-having_text_key_count	SiftAggV6	single:t
+having_text_key_count	-	single:f:cost
 having_date_key_count	SiftAggV6	single:t
 having_top_n	SiftAggV6	single:t
 having_with_ties	SiftAggV6	single:t
