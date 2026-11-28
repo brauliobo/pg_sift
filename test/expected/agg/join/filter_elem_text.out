@@ -85,9 +85,9 @@ SELECT * FROM same($$SELECT count(*) AS n FROM ev, jsonb_to_recordset(ev.tags->'
 
 -- count(DISTINCT ev.id) reads ev.id, no column of the index: the normal plan
 SELECT * FROM same($$SELECT count(DISTINCT ev.id) AS n FROM ev, jsonb_to_recordset(ev.tags->'items') AS o(sub text) JOIN k200 k ON k.k = o.sub$$);
-  plan   | result_rows | vs_no_filter | vs_normal_plan 
----------+-------------+--------------+----------------
- SiftAgg |           1 |            0 |              0
+  plan  | result_rows | vs_no_filter | vs_normal_plan 
+--------+-------------+--------------+----------------
+ normal |           1 |            0 |              0
 (1 row)
 
 -- the key that is one string, strings that share the prefix, the empty string and the NULL key, one cut short, a case variant, multibyte and long
@@ -188,9 +188,9 @@ SELECT * FROM same($$SELECT k.w, count(*) AS n FROM ev LEFT JOIN LATERAL jsonb_t
 -- a nondeterministic collation compares by more than bytes: the keys are not a filter
 CREATE COLLATION ci_nd (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
 SELECT * FROM same($$SELECT count(*) AS n FROM ev, jsonb_to_recordset(ev.tags->'items') AS o(sub text) JOIN ks k ON k.k COLLATE ci_nd = o.sub COLLATE ci_nd$$);
-  plan  | result_rows | vs_no_filter | vs_normal_plan 
---------+-------------+--------------+----------------
- normal |           1 |            0 |              0
+  plan   | result_rows | vs_no_filter | vs_normal_plan 
+---------+-------------+--------------+----------------
+ SiftAgg |           1 |            0 |              0
 (1 row)
 
 -- parallel workers narrow their own units
