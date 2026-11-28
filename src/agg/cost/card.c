@@ -255,6 +255,8 @@ sift_v6_card_query(const List *clauses, Index relid, const IndexOptInfo *ix, Sif
 		{
 			case T_OpExpr:
 				taken = op_pred(out, (OpExpr *) e, relid, ix);
+				if (taken && out->q.npreds > 0 && out->preds[out->q.npreds - 1].kind == SCP_EQ)
+					out->eq[out->q.npreds - 1] = (OpExpr *) e;
 				break;
 			case T_ScalarArrayOpExpr:
 				taken = in_pred(out, (ScalarArrayOpExpr *) e, relid, ix);
@@ -277,6 +279,52 @@ may_leak(PlannerInfo *root, RelOptInfo *rel)
 	return root->parse->hasRowSecurity || agg_rte_has_rls(root, planner_rt_fetch(rel->relid, root));
 }
 
+/* the constant c of the equality op is among the common values of the statistics of vd: a count of it in a sample of the rows */
+static bool
+mcv_has(VariableStatData *vd, const OpExpr *op, const Const *c, bool varonleft)
+{
+	AttStatsSlot sslot;
+	FmgrInfo	eq;
+	bool		found = false;
+
+	if (HeapTupleIsValid(vd->statsTuple) && get_attstatsslot(&sslot, vd->statsTuple, STATISTIC_KIND_MCV, InvalidOid, ATTSTATSSLOT_VALUES))
+	{
+		fmgr_info(get_opcode(op->opno), &eq);
+		for (int i = 0; i < sslot.nvalues && !found; i++)
+			found = DatumGetBool(FunctionCall2Coll(&eq, op->inputcollid, varonleft ? sslot.values[i] : c->constvalue, varonleft ? c->constvalue : sslot.values[i]));
+		free_attstatsslot(&sslot);
+	}
+	return found;
+}
+
+/* the constant of an equality of rel is among the common values of PostgreSQL's statistics of its column */
+static bool
+pg_common(PlannerInfo *root, const RelOptInfo *rel, const OpExpr *op)
+{
+	VariableStatData vd;
+	Node	   *other;
+	bool		varonleft,
+				common = false;
+
+	if (get_restriction_variable(root, op->args, rel->relid, &vd, &other, &varonleft))
+	{
+		common = IsA(other, Const) && mcv_has(&vd, op, (const Const *) other, varonleft);
+		ReleaseVariableStats(vd);
+	}
+	return common;
+}
+
+/* an equality the sampled zones only share out among the values of their ranges, of a value PostgreSQL counted: its estimate stands */
+static bool
+pg_counted(PlannerInfo *root, const RelOptInfo *rel, const SiftV6CardQuery *cq, const SiftCardEst *est)
+{
+	bool		counted = false;
+
+	for (uint32 i = 0; i < cq->q.npreds && !counted; i++)
+		counted = est->shared[i] && cq->eq[i] != NULL && pg_common(root, rel, cq->eq[i]);
+	return counted;
+}
+
 bool
 sift_v6_card_rel(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view)
 {
@@ -288,7 +336,7 @@ sift_v6_card_rel(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, con
 		return false;
 	sift_v6_card_query(rel->baserestrictinfo, rel->relid, ix, &cq);
 	sift_card_estimate(view, &cq.q, &est);
-	if (est.confidence < SIFT_V6_CARD_TRUST)
+	if (est.confidence < SIFT_V6_CARD_TRUST || pg_counted(root, rel, &cq, &est))
 		return false;
 	if (cq.rest != NIL)
 		rest_sel = clauselist_selectivity(root, cq.rest, 0, JOIN_INNER, NULL);

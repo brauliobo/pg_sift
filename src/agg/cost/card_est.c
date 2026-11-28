@@ -429,6 +429,19 @@ zone_decides(const SiftCardPred *p, const SiftCardZone *z, uint32 nrows)
 	}
 }
 
+/* an equality or IN list of known integers: the zones of a sample tell how common its values are where they fall, which the distinct count of the column does not */
+static bool
+zone_valued(const SiftCardPred *p)
+{
+	return (p->kind == SCP_EQ || p->kind == SCP_IN) && !p->is_hash && !p->unknown_len;
+}
+
+static bool
+zone_shared(const SiftCardZone *z)
+{
+	return z->min != z->max;
+}
+
 static double
 zone_sel(const SiftCardPred *p, const PredVals *pv, const SiftCardZone *z, uint32 nrows, double single)
 {
@@ -655,6 +668,7 @@ estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out, V
 
 				pj[i] = pr->col < s->ncols && pr->kind != SCP_SCOPE_IN ?
 					zone_sel(pr, &pv[i], &s->sample_zones[(size_t) pr->col * s->n_sample + g], sgr->nrows, sg[i].sel) : sg[i].sel;
+				out->shared[i] |= pj[i] > 0 && zone_valued(pr) && pr->col < s->ncols && zone_shared(&s->sample_zones[(size_t) pr->col * s->n_sample + g]);
 				if (pj[i] <= 0)
 					pg = 0;
 			}
