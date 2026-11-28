@@ -259,16 +259,6 @@ sift_star_dim_add(SiftStarDim *d, const SiftStarRow *row)
 	return hash_add(d, row);
 }
 
-static bool
-row_has_null_key(const SiftStarDim *d, uint32 i)
-{
-	if (d->dense)
-		return false;
-	for (int k = 0; k < d->shape.nkeys; k++)
-		if (d->null[k][i])
-			return true;
-	return false;
-}
 
 static uint64
 row_hash(const SiftStarDim *d, uint32 i)
@@ -448,7 +438,7 @@ sift_star_dim_finish(SiftStarDim *d)
 
 		if ((i & 1023) == 0)
 			CHECK_FOR_INTERRUPTS();
-		if (row_has_null_key(d, i))
+		if (sift_star_row_null_key(d, i))
 			continue;
 		inserted++;
 		for (slot = (uint32) row_hash(d, i) & (d->ht_cap - 1); d->head[slot] != 0; slot = (slot + 1) & (d->ht_cap - 1))
@@ -638,7 +628,7 @@ sift_star_row_part(const SiftStarShape *sh, const SiftStarRow *row, uint32 npart
 static uint32
 row_part(const SiftStarDim *d, uint32 i, uint32 nparts)
 {
-	return row_has_null_key(d, i) ? 0 : part_of_hash(row_hash(d, i), nparts);
+	return sift_star_row_null_key(d, i) ? 0 : part_of_hash(row_hash(d, i), nparts);
 }
 
 bool

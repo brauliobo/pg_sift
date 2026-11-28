@@ -885,6 +885,38 @@ sift_v6_star_cache(const SiftV6StarRun *r, uint32 *hits, uint32 *built)
 	return r->hits + r->built > 0;
 }
 
+/* the inner and semi dimensions whose keys filter the fact rows: those ahead of the first RIGHT or FULL one, which marks its rows by the fact rows the others keep */
+static bool
+filters_fact(const SiftV6StarRun *r, int d)
+{
+	for (int e = 0; e <= d; e++)
+		if (sift_star_preserves_dim(r->x->dim[e].mode))
+			return false;
+	return r->found[d] == NULL && (r->x->dim[d].mode == SV6J_INNER_EQUI || r->x->dim[d].mode == SV6J_SEMI_EQUI);
+}
+
+int
+sift_v6_star_elem_pushes(const SiftV6StarRun *r, int *elem, const SiftStarDim **dim, int *key, SiftStarPush *push)
+{
+	int			n = 0;
+
+	for (int d = 0; d < r->x->ndims; d++)
+		for (int k = 0; filters_fact(r, d) && k < r->x->dim[d].nkeys; k++)
+			if (r->x->dim[d].fsrc[k] == SV6SRC_ELEM && r->x->dim[d].kx[k] == 0 && (push[n] = sift_star_push(&r->dim[d], k)).kind != SSP_NONE)
+			{
+				elem[n] = r->x->dim[d].fslot[k];
+				dim[n] = &r->dim[d];
+				key[n++] = k;
+			}
+	return n;
+}
+
+void
+sift_v6_star_add_key_filters(SiftV6StarRun *r, uint32 columns)
+{
+	r->key_filters += columns;
+}
+
 ScanKey
 sift_v6_star_scan_keys(SiftV6StarRun *r, Relation index, ScanKey keys, int nkeys, uint32 in_max, int *n)
 {
@@ -894,13 +926,11 @@ sift_v6_star_scan_keys(SiftV6StarRun *r, Relation index, ScanKey keys, int nkeys
 	if (nkeys > 0)
 		memcpy(out, keys, nkeys * sizeof(ScanKeyData));
 	*n = nkeys;
-	for (int d = 0; d < r->x->ndims && !sift_star_preserves_dim(r->x->dim[d].mode); d++)
+	for (int d = 0; d < r->x->ndims; d++)
 	{
 		const SiftV6XDim *xd = &r->x->dim[d];
 
-		if (r->found[d] != NULL || (xd->mode != SV6J_INNER_EQUI && xd->mode != SV6J_SEMI_EQUI))
-			continue;
-		for (int k = 0; k < xd->nkeys; k++)
+		for (int k = 0; filters_fact(r, d) && k < xd->nkeys; k++)
 			if (xd->fsrc[k] == SV6SRC_ATTR && xd->kx[k] == 0 && sift_v6_star_push_keys(xd, &r->dim[d], k, index, in_max, out, n))
 				filtered = bms_add_member(filtered, xd->fatt[k]);
 	}

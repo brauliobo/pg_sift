@@ -209,7 +209,7 @@ flag_slot(const UnRun *u, int k)
 
 /* run.c: the run of spec over its own pull (ps the leaves it reads, pull not begun), one batch of the pull, its end */
 extern void sift_f2_unnest_open(UnRun *u, const SiftV6Spec *spec, SiftV6Group *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftV6ScanStats *stats,
-								const SiftV6StarRun *star);
+								SiftV6StarRun *star);
 extern void sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b);
 extern void sift_f2_unnest_close(UnRun *u);
 /* the granules the pull read since its counts were since, and those its zones ruled out unread; those the cubes answered are their reader's */
@@ -245,8 +245,7 @@ extern void sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row);
  * batches are filtered by the quals again) (where.c); true when every qual is one of them
  */
 extern bool sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar, SiftF2PullSpec *ps);
-
-/* the equalities of the elements of stream 0 every row the statement keeps has, as predicates of its element leaves: the pull reads no element of a granule whose zones rule one out (where.c) */
-extern void sift_f2_unnest_elem_preds(UnRun *u, SiftF2PullSpec *ps);
+/* required element equalities and inner or semi join keys as predicates of the element leaves (where.c) */
+extern void sift_f2_unnest_elem_preds(UnRun *u, const UnLeaves *r, SiftV6StarRun *star, SiftF2PullSpec *ps);
 
 #endif							/* SIFT_COL_F2_V6_UNNEST_INT_H */

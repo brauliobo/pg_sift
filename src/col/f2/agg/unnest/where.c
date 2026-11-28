@@ -12,6 +12,7 @@
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/test.h"
 #include "col/am/preds.h"
+#include "col/f2/point_dir.h"
 #include "col/f2/agg/unnest/int.h"
 
 /* a qual of the table on a column of the index (a comparison, an IN list or a null test with constants) as the key an index scan has of it; false for a virtual column and an OR */
@@ -75,18 +76,72 @@ sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar,
 	return ps->npred == nstar + list_length(u->x->where);
 }
 
-void
-sift_f2_unnest_elem_preds(UnRun *u, SiftF2PullSpec *ps)
+/* value i of what the keys of column k of the table prove, as a constant of the leaf of the element */
+static SiftColValue
+push_value(const SiftStarDim *d, int k, const SiftStarPush *p, uint32 i)
 {
-	const SiftV6XElem *el = u->st[0].el;
-	bool		calls;
-	const List *eqs = sift_v6_ext_required_elems(u->x, 0, &calls);
-	SiftColPred *preds = palloc(Max(list_length(eqs), 1) * sizeof(SiftColPred));
-	SiftColValue *vals = palloc0(Max(list_length(eqs), 1) * sizeof(SiftColValue));
-	int			n = 0;
+	if (d->shape.kcls[k] == SSC_INT)
+		return (SiftColValue) {.v.i = p->keys != NULL ? p->keys[i] : (int64) d->col[k][p->rows[i]]};
+	return (SiftColValue) {.v.s = d->arena + d->col[k][p->rows[i]],.len = d->len[k][p->rows[i]]};
+}
 
+/* the leaf holds values of the class of the keys: integers, or the strings of a text */
+static bool
+leaf_takes(const SiftColDef *def, SiftStarCls cls)
+{
+	if (cls == SSC_INT)
+		return def->type == SIFT_COLT_INT2 || def->type == SIFT_COLT_INT4 || def->type == SIFT_COLT_INT8;
+	return cls == SSC_STR && def->type == SIFT_COLT_TEXT;
+}
+
+/*
+ * The required equalities of the first element stream and the keys of the inner and semi joins on a column of the element as predicates of its leaf (SiftF2PullSpec.elem_pred): a granule in which no element can hold one of them is not read. Not
+ * when a row with no element is kept (LEFT JOIN LATERAL), whose rows a granule of no matching element still gives.
+ */
+void
+sift_f2_unnest_elem_preds(UnRun *u, const UnLeaves *r, SiftV6StarRun *star, SiftF2PullSpec *ps)
+{
+	int			elem[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS],
+				key[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS],
+				n,
+				m = 0;
+	const SiftStarDim *dim[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
+	SiftStarPush push[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
+	bool		calls;
+	const List *eqs = u->table ? NIL : sift_v6_ext_required_elems(u->x, 0, &calls);
+	SiftColPred *preds;
+	SiftColValue *eqvals;
+	Bitmapset  *leaves = NULL;
+
+	n = star != NULL && !u->x->elem.left ? sift_v6_star_elem_pushes(star, elem, dim, key, push) : 0;
+	preds = palloc(Max(list_length(eqs) + 2 * n, 1) * sizeof(SiftColPred));
+	eqvals = palloc0(list_length(eqs) * sizeof(SiftColValue));
 	foreach_node(OpExpr, o, eqs)
-		n += sift_v6_elem_leaf_pred(el, o, &preds[n], &vals[n]);
-	ps->nelem_pred = n;
+		m += sift_v6_elem_leaf_pred(u->st[0].el, o, &preds[m], &eqvals[m]);
+	for (int i = 0; i < n; i++)
+	{
+		const int	leaf = u->x->elem.col_leaf[elem[i]];
+		const SiftStarCls cls = dim[i]->shape.kcls[key[i]];
+		const bool	in = push[i].kind == SSP_EXACT && (cls != SSC_INT || push[i].nkeys <= SIFT_POINT_MAX_VALUES);
+		SiftColValue *vals = palloc(Max(push[i].nkeys, 2) * sizeof(SiftColValue));
+
+		if (u->x->elem.col_kind[elem[i]] || push[i].empty || !leaf_takes(&r->schema->cols[leaf], cls))
+			continue;
+		for (uint32 v = 0; v < push[i].nkeys && in; v++)
+			vals[v] = push_value(dim[i], key[i], &push[i], v);
+		if (in)
+			preds[m++] = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_IN,.nvals = (int) push[i].nkeys,.vals = vals};
+		else
+		{
+			vals[0] = (SiftColValue) {.v.i = push[i].lo};
+			vals[1] = (SiftColValue) {.v.i = push[i].hi};
+			preds[m++] = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_GE,.nvals = 1,.vals = &vals[0]};
+			preds[m++] = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_LE,.nvals = 1,.vals = &vals[1]};
+		}
+		leaves = bms_add_member(leaves, leaf);
+	}
+	ps->nelem_pred = m;
 	ps->elem_pred = preds;
+	if (leaves != NULL)
+		sift_v6_star_add_key_filters(star, (uint32) bms_num_members(leaves));
 }

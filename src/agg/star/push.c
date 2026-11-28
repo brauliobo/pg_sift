@@ -6,15 +6,6 @@
 #include "agg/star/star.h"
 
 static bool
-row_has_null_key(const SiftStarDim *d, uint32 i)
-{
-	for (int k = 0; k < d->shape.nkeys; k++)
-		if (d->null[k][i])
-			return true;
-	return false;
-}
-
-static bool
 same_value(const SiftStarDim *d, int k, uint32 a, uint32 b)
 {
 	if (d->shape.kcls[k] != SSC_STR)
@@ -34,7 +25,7 @@ push_of_column(const SiftStarDim *d, int k)
 	{
 		uint32		j = 0;
 
-		if (row_has_null_key(d, i))
+		if (sift_star_row_null_key(d, i))
 			continue;
 		if (is_int)
 		{

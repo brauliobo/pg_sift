@@ -170,6 +170,16 @@ typedef struct SiftStarDim
 	uint32	   *dlen[SIFT_STAR_MAX_PAY];	/* the length of each string of an SSC_STR column */
 } SiftStarDim;
 
+/* row i (0-based) of a table of the hash form has a NULL key, which no fact row matches (the dense form has no NULL key) */
+static inline bool
+sift_star_row_null_key(const SiftStarDim *d, uint32 i)
+{
+	for (int k = 0; !d->dense && k < d->shape.nkeys; k++)
+		if (d->null[k][i])
+			return true;
+	return false;
+}
+
 extern void sift_star_dim_init(SiftStarDim *d, const SiftStarShape *shape);
 /* The bytes the table takes for nrows rows of str_bytes bytes of strings each, as sift_star_dim_add counts them: what the planner expects of a dimension */
 extern double sift_star_table_est(const SiftStarShape *sh, double nrows, double str_bytes);
