@@ -214,6 +214,30 @@ explain_lookup_reads(CustomScanState *css, const SiftV6Ext *ext, uint64 rows_sha
 	sift_explain_end(&ln);
 }
 
+/* the relations the plan of a dimension reads, each with the join of the mode */
+static List *
+dimension_names(PlanState *ps, SiftV6JoinMode mode, ExplainState *es, List *names)
+{
+	Bitmapset  *rels = NULL;
+	int			rti = -1;
+
+	dimension_rels(ps, &rels);
+	while ((rti = bms_next_member(rels, rti)) >= 0)
+		names = lappend(names, psprintf("%s%s", dimension_name(rt_fetch(rti, es->rtable)), join_tag(mode)));
+	return names;
+}
+
+void
+sift_v6_explain_join_names(List *children, SiftV6JoinMode mode, ExplainState *es)
+{
+	List	   *names = NIL;
+
+	foreach_ptr(PlanState, ps, children)
+		names = dimension_names(ps, mode, es, names);
+	if (names != NIL)
+		ExplainPropertyList("Lookup Joins", names, es);
+}
+
 void
 sift_v6_explain_lookup_joins(CustomScanState *css, const SiftV6Ext *ext, uint64 rows_shared, ExplainState *es)
 {
@@ -222,12 +246,7 @@ sift_v6_explain_lookup_joins(CustomScanState *css, const SiftV6Ext *ext, uint64 
 
 	for (int d = 0; d < ext->ndims; d++)
 	{
-		Bitmapset  *rels = NULL;
-		int			rti = -1;
-
-		dimension_rels(list_nth(css->custom_ps, d), &rels);
-		while ((rti = bms_next_member(rels, rti)) >= 0)
-			names = lappend(names, psprintf("%s%s", dimension_name(rt_fetch(rti, es->rtable)), join_tag(ext->dim[d].mode)));
+		names = dimension_names(list_nth(css->custom_ps, d), ext->dim[d].mode, es, names);
 		first_rows += ext->dim[d].first_row;
 	}
 	if (names != NIL)

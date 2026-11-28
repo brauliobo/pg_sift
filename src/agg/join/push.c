@@ -338,7 +338,8 @@ add_push_path(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra
 	cp->methods = &push_path_methods;
 	cp->custom_paths = list_make1((Path *) dim_path);
 	cp->custom_private = list_make5(sift_v6_spec_pack(&spec), scan_tlist, ((GroupPathExtraData *) extra)->havingQual,
-									list_make2(key_template(j, int_col, get_atttype(planner_rt_fetch(j->fact->relid, root)->relid, j->fact_attno)), copyObject(j->dim_var)),
+									list_make3(key_template(j, int_col, get_atttype(planner_rt_fetch(j->fact->relid, root)->relid, j->fact_attno)), copyObject(j->dim_var),
+											  makeBoolean(j->semi)),
 									scope_route(root, j, ix));
 	sift_v6_force_price(&cp->path);
 	sift_v6_order_push_paths(root, out, cp);
@@ -498,6 +499,7 @@ push_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 	cs->custom_private = list_make2(linitial(best->custom_private),
 									list_make5(linitial(join), makeInteger(resno), makeInteger(dim_var->vartype), makeInteger(scope == NIL ? 0 : intVal(linitial(scope))),
 											   makeBoolean(scope != NIL)));
+	cs->custom_private = lappend(cs->custom_private, lthird(join));
 	cs->custom_exprs = scope == NIL ? NIL : list_make1(lsecond(scope));
 	sift_v6_collect_params((Node *) spec->indexqual, &cs->custom_exprs);
 	sift_v6_collect_params((Node *) spec->vqual, &cs->custom_exprs);
@@ -531,6 +533,7 @@ typedef struct PushState
 	SiftV6ScanStats stats;
 	int			nvalues;
 	bool		ran;
+	bool		semi;			/* the small side is that of a semi join, else a unique key of an inner join */
 } PushState;
 
 static void
@@ -546,6 +549,7 @@ push_begin(CustomScanState *node, EState *estate, int eflags)
 	st->resno = intVal(lsecond(join));
 	st->elemtype = (Oid) intVal(lthird(join));
 	st->scope_ord = intVal(lfourth(join));
+	st->semi = boolVal(lthird(cs->custom_private));
 	if (boolVal(list_nth(join, 4)))
 	{
 		st->scope_key = ExecInitExpr(linitial(cs->custom_exprs), &node->ss.ps);
@@ -789,6 +793,7 @@ push_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 
 	sift_v6_explain_index(es, RelationGetRelid(st->spec->is_table ? st->heap : st->index), st->spec->is_table);
 	ExplainPropertyText("Join", "pushed into the scan as a key", es);
+	sift_v6_explain_join_names(node->custom_ps, st->semi ? SV6J_SEMI_EQUI : SV6J_INNER_EQUI, es);
 	if (st->ran)
 	{
 		ExplainPropertyInteger("Join Keys Pushed", NULL, st->nvalues, es);
