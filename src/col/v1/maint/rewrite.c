@@ -153,7 +153,7 @@ maint_buffer_request(Relation index)
 void
 sift_col_reads_flush(Relation index)
 {
-	sift_reads_flush(index, maint_wbuf_read_due, sift_col_fold_due);
+	sift_reads_flush(index, maint_wbuf_read_due, sift_col_fold_due, NULL);
 }
 
 /* The worker that seals and promotes the open write buffer, when the reads of the server have paid for it (a table that opted out of autovacuum is promoted too: no VACUUM is asked) */

@@ -422,7 +422,7 @@ sift_lane_lock_tail(Relation index, uint64 gen, const BlockNumber *tail, int nla
 
 		for (;;)
 		{
-			if (i == nlanes)
+			if (nlanes == 1 || i == nlanes)
 				LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
 			else if (!ConditionalLockBuffer(buf))
 			{

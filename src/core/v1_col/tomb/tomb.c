@@ -415,6 +415,8 @@ tomb_sync_header(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir, uint6
 		t->keys = SIFT_TOMB_HDR(BufferGetPage(buf))->keys;
 	else
 		memset(&t->keys, 0, sizeof(t->keys));
+	t->append_gen = e->gen;
+	t->append_tail = SiftLaneHdr(BufferGetPage(buf))->lanes[0].tail;
 	*blk = BlockNumberIsValid(t->last) ? t->last : SiftLaneHdr(BufferGetPage(buf))->lanes[0].head;
 	UnlockReleaseBuffer(buf);
 	return e;
