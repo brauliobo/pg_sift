@@ -109,6 +109,37 @@ ring_with_ties(SiftF2Scope *sc, const SiftScopeL2Root *root, int ring, SiftScope
 	return flat;
 }
 
+/* No row of the key has a NULL time under the snapshot: the rows of its months (a month holds the rows whose time is in it) are all its rows. Pair edits may bring rows the summary does not count */
+static bool
+time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root)
+{
+	SiftScopeQueryNeeds q = {.month = SIFT_SCOPE_NO_MONTH};
+	SiftScopeDeltaStats stats = {0};
+	SiftScopeCubeAcc c;
+	int32	   *months;
+	uint32		nm;
+	uint64		all,
+				in_months = 0;
+
+	if (root == NULL || sc->nchanged > 0)
+		return false;
+	if (!sift_scope_cube_live(&sc->meta, root, &q, &sc->entity, &c, &stats))
+		return true;
+	all = c.row_count;
+	sift_scube_free(&c);
+	nm = sift_scope_months_live(&sc->meta, root, &sc->entity, &months);
+	for (uint32 i = 0; i < nm && in_months < all; i++)
+	{
+		q.month = months[i];
+		if (!sift_scope_cube_live(&sc->meta, root, &q, &sc->entity, &c, &stats))
+			continue;
+		in_months += c.row_count;
+		sift_scube_free(&c);
+	}
+	pfree(months);
+	return in_months == all;
+}
+
 /* The cells of the leaves of the first have rows, in order: the rows of the ring and those of the slabs and parts the summary lacks are read from their own places */
 static bool
 topn_cells(SiftF2Scope *sc, const TopRow *c, int have, const int *leaves, int nleaves, SiftF2ScopeCell **out, int *nout)
@@ -153,13 +184,17 @@ sift_v6_scope_topn(SiftF2Scope *sc, const ScopeSpec *sp, int64 key, bool no_key,
 				have,
 				nr = 0;
 	bool		tie_at_cut = false;
+	bool		not_null;
 	SiftScopeNewest *flat = rows;
 	SiftF2ScopeCell *tr = NULL,
 			   *ta = NULL;
 
 	if (!sift_f2_scope_rings(sc))
 		SIFT_CORRUPT(sc->rel, "The summary of scope %d is damaged.", sp->ord);
-	if (ring < 0 || !sift_scope_ring_serves(&sc->meta, ring, sp->nulls_first, sp->leaf_not_null))
+	if (ring < 0)
+		return false;
+	not_null = sp->leaf_not_null || (ring == 0 && time_never_null(sc, root));
+	if (!sift_scope_ring_serves(&sc->meta, ring, sp->nulls_first, not_null))
 		return false;
 	if (ring != 0 && sift_f2_scope_added_rank(sc, key, ring, sp->limit, NULL))
 		return false;
@@ -198,7 +233,7 @@ sift_v6_scope_topn(SiftF2Scope *sc, const ScopeSpec *sp, int64 key, bool no_key,
 	}
 	qsort_arg(c, nr, sizeof(TopRow), top_cmp, &order);
 	have = Min(nr, sp->limit);
-	if (root != NULL && have != sp->limit && !sp->leaf_not_null)
+	if (root != NULL && have != sp->limit && !not_null)
 		return false;
 	if (edited && gained_rank(sc, root, key, have == sp->limit ? c[have - 1].time : PG_INT64_MIN))
 		return false;

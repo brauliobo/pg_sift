@@ -63,17 +63,17 @@ INSERT INTO states VALUES
 \echo clean
 clean
 SELECT * FROM probe();
- n |            label            | verdict |                      route                       
----+-----------------------------+---------+--------------------------------------------------
- 1 | latest 20                   | same    | join (the summary is not exact for the snapshot)
- 2 | latest 20, an output        | same    | join (the summary is not exact for the snapshot)
+ n |            label            | verdict |     route     
+---+-----------------------------+---------+---------------
+ 1 | latest 20                   | same    | ring
+ 2 | latest 20, an output        | same    | ring
  3 | by id, an output            | same    | ring
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | join (the summary is not exact for the snapshot)
+ 6 | an offset                   | same    | ring
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | join (the summary is not exact for the snapshot)
+ 9 | ties, the time alone        | same    | ring
 (9 rows)
 
 SELECT c FROM states, LATERAL unnest(ARRAY[format('SELECT %s AS n, %L AS state', n, label), stmt, 'SELECT * FROM probe()']) WITH ORDINALITY u(c, o) ORDER BY n, o \gexec
@@ -197,15 +197,15 @@ SELECT sift.col_promote('events_col')
 SELECT * FROM probe()
  n |            label            | verdict |                      route                       
 ---+-----------------------------+---------+--------------------------------------------------
- 1 | latest 20                   | same    | join (the summary is not exact for the snapshot)
- 2 | latest 20, an output        | same    | join (the summary is not exact for the snapshot)
+ 1 | latest 20                   | same    | ring
+ 2 | latest 20, an output        | same    | ring
  3 | by id, an output            | same    | join (the summary is not exact for the snapshot)
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | join (the summary is not exact for the snapshot)
+ 6 | an offset                   | same    | ring
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | join (the summary is not exact for the snapshot)
+ 9 | ties, the time alone        | same    | ring
 (9 rows)
 
 SELECT 7 AS n, 'buffered inserts after the promotion' AS state
@@ -218,12 +218,12 @@ INSERT INTO events SELECT 31000 + i, 1 + (i * 17) % 400, timestamptz '2026-12-02
 SELECT * FROM probe()
  n |            label            | verdict |                      route                       
 ---+-----------------------------+---------+--------------------------------------------------
- 1 | latest 20                   | same    | join (the summary is not exact for the snapshot)
- 2 | latest 20, an output        | same    | join (the summary is not exact for the snapshot)
+ 1 | latest 20                   | same    | ring
+ 2 | latest 20, an output        | same    | ring
  3 | by id, an output            | same    | join (the summary is not exact for the snapshot)
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | join (the summary is not exact for the snapshot)
+ 6 | an offset                   | same    | ring
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
  9 | ties, the time alone        | same    | join (the summary is not exact for the snapshot)
@@ -244,15 +244,15 @@ SELECT sift.col_merge('events_col', true)
 SELECT * FROM probe()
  n |            label            | verdict |                      route                       
 ---+-----------------------------+---------+--------------------------------------------------
- 1 | latest 20                   | same    | join (the summary is not exact for the snapshot)
- 2 | latest 20, an output        | same    | join (the summary is not exact for the snapshot)
+ 1 | latest 20                   | same    | ring
+ 2 | latest 20, an output        | same    | ring
  3 | by id, an output            | same    | join (the summary is not exact for the snapshot)
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | join (the summary is not exact for the snapshot)
+ 6 | an offset                   | same    | ring
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | join (the summary is not exact for the snapshot)
+ 9 | ties, the time alone        | same    | ring
 (9 rows)
 
 SELECT 9 AS n, 'deletes of the newest rows' AS state
@@ -265,15 +265,15 @@ DELETE FROM events WHERE id % 13 = 0 AND id > 20000
 SELECT * FROM probe()
  n |            label            | verdict |                      route                       
 ---+-----------------------------+---------+--------------------------------------------------
- 1 | latest 20                   | same    | join (the summary is not exact for the snapshot)
- 2 | latest 20, an output        | same    | join (the summary is not exact for the snapshot)
+ 1 | latest 20                   | same    | ring
+ 2 | latest 20, an output        | same    | ring
  3 | by id, an output            | same    | join (the summary is not exact for the snapshot)
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | join (the summary is not exact for the snapshot)
+ 6 | an offset                   | same    | ring
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | join (the summary is not exact for the snapshot)
+ 9 | ties, the time alone        | same    | ring
 (9 rows)
 
 SELECT 10 AS n, 'vacuumed' AS state
@@ -286,15 +286,15 @@ VACUUM events
 SELECT * FROM probe()
  n |            label            | verdict |                      route                       
 ---+-----------------------------+---------+--------------------------------------------------
- 1 | latest 20                   | same    | join (the summary is not exact for the snapshot)
- 2 | latest 20, an output        | same    | join (the summary is not exact for the snapshot)
+ 1 | latest 20                   | same    | ring
+ 2 | latest 20, an output        | same    | ring
  3 | by id, an output            | same    | join (the summary is not exact for the snapshot)
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | join (the summary is not exact for the snapshot)
+ 6 | an offset                   | same    | ring
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | join (the summary is not exact for the snapshot)
+ 9 | ties, the time alone        | same    | ring
 (9 rows)
 
 SELECT sift.col_verify('events_col', true);
