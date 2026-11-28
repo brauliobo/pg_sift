@@ -20,6 +20,7 @@
 #include "col/f2/agg/bridge.h"
 #include "col/f2/agg/format.h"
 #include "core/catname.h"
+#include "core/f2/col_delta_anchor.h"
 #include "core/sift.h"
 #include "table/f2/tbl.h"
 #include "table/dispatch.h"
@@ -177,6 +178,24 @@ allvis_frac(Relation rel, bool is_table)
 	return frac;
 }
 
+/* The share of the rows in partitions with dead rows, pending deletes or column deltas: a scan of their parts decodes the address of each row to know which are gone or changed */
+static double
+addr_frac(const SiftPlanSnapshot *plan)
+{
+	double		rows = 0,
+				hit = 0;
+
+	for (int i = 0; i < plan->npartitions; i++)
+	{
+		const SiftPartitionEntry *e = &plan->partitions[i];
+
+		rows += e->total_rows;
+		if (e->total_dead > 0 || e->pend_del_blk != InvalidBlockNumber || (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA))
+			hit += e->total_rows;
+	}
+	return rows > 0 ? hit / rows : 0.0;
+}
+
 static bool
 f2_stats(Oid relid, bool is_table, SiftStoreStats *out)
 {
@@ -184,7 +203,7 @@ f2_stats(Oid relid, bool is_table, SiftStoreStats *out)
 	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
 
 	*out = (SiftStoreStats) {.live_rows = (double) (plan->total_rows - Min(plan->total_dead, plan->total_rows)),.stored_bytes = (uint64) RelationGetNumberOfBlocks(rel) * BLCKSZ,
-		.allvis_frac = allvis_frac(rel, is_table)};
+		.allvis_frac = allvis_frac(rel, is_table),.addr_frac = is_table ? 0.0 : addr_frac(plan)};
 	relation_close(rel, AccessShareLock);
 	return true;
 }
