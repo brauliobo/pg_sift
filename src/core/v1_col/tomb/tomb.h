@@ -144,6 +144,8 @@ typedef struct SiftTombLog
 	MemoryContext cxt;
 	SiftDirSnapshot **dir;		/* the owner's slot: the snapshot it holds now */
 	bool		spill;			/* the entries past sift.backend_cache_kb go to sorted runs on temp files */
+	uint64		append_gen;
+	BlockNumber append_tail;
 	/* tombstones, sorted by (key, seq) */
 	uint64		gen;
 	BlockNumber hdr;

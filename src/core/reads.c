@@ -142,6 +142,7 @@ typedef struct Flush
 {
 	const Pending *items;
 	int			n;
+	SiftMetaReads *scans;
 } Flush;
 
 static bool
@@ -162,6 +163,8 @@ add_pending(SiftMetaPageData *meta, void *arg)
 		r->paid += p->paid;
 		changed = true;
 	}
+	if (f->scans != NULL)
+		*f->scans = meta->reads[SIFT_READ_SCANS];
 	return changed;
 }
 
@@ -170,11 +173,11 @@ add_pending(SiftMetaPageData *meta, void *arg)
  * VACUUM they are dropped: it cannot write (sift_catalog_write_ok, as the counter of the scopes).
  */
 void
-sift_reads_flush(Relation index, bool (*wbuf_met) (Relation), bool (*marks_met) (Relation))
+sift_reads_flush(Relation index, bool (*wbuf_met) (Relation), bool (*marks_met) (Relation), SiftMetaReads *scans)
 {
 	Oid			oid = RelationGetRelid(index);
 	Pending		mine[2 * SIFT_META_READS];	/* a buffer or a log of the generation before and one of the generation after is the most a statement notes */
-	Flush		f = {.items = mine};
+	Flush		f = {.items = mine,.scans = scans};
 	bool		met[SIFT_META_READS] = {false};
 	int			kept = 0,
 				n = 0;

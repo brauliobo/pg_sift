@@ -121,7 +121,7 @@ sift_tbl_scan_note(Relation rel, SiftTblRel *st)
 	if (!st->initialized)
 		return;
 	sift_scans_note(rel, &st->dir->meta);
-	sift_reads_flush(rel, NULL, NULL);
+	sift_reads_flush(rel, NULL, NULL, &st->dir->meta.reads[SIFT_READ_SCANS]);
 }
 
 /* Could that many tombstones, with that many reads since the last pass, be enough? The header counts every entry, the removable ones are fewer, and counting them reads the log */
