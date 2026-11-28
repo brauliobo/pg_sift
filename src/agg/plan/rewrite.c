@@ -194,7 +194,7 @@ on_key_columns(const RelOptInfo *rel)
 		if (ri->is_pushed_down || bms_is_empty(ri->outer_relids) || bms_is_member(rel->relid, ri->outer_relids) || !IsA(op, OpExpr) || list_length(op->args) != 2 ||
 			!op_strict(op->opno) || !op_mergejoinable(op->opno, exprType(linitial(op->args))))
 			continue;
-		foreach_node(Node, arg, op->args)
+		foreach_ptr(Node, arg, op->args)
 			if (IsA(arg, Var) && ((const Var *) arg)->varno == rel->relid && ((const Var *) arg)->varattno > 0)
 				cols = bms_add_member(cols, ((const Var *) arg)->varattno);
 	}
