@@ -186,14 +186,22 @@ hops_of(SiftTblRel *st)
 	return st->hops;
 }
 
+/* Does the snapshot pass every member of a chain ended by a committed update no snapshot can miss: the ones that take a committed deletion as one (not the vacuum's) */
+static bool
+passes_settled(Snapshot snapshot)
+{
+	return snapshot->snapshot_type == SNAPSHOT_MVCC || snapshot->snapshot_type == SNAPSHOT_DIRTY || snapshot->snapshot_type == SNAPSHOT_SELF;
+}
+
 /*
- * The version of the HOT chain from key on that the snapshot sees, or the last one; *dead: every update it went past is one no snapshot can miss. An MVCC snapshot starts from where
- * the walks before it found the chain settled: the members ended by such updates are passed by every snapshot, so the walk of a hot row costs the updates since, not its whole chain
+ * The version of the HOT chain from key on that the snapshot sees, or the last one; *dead: every update it went past is one no snapshot can miss. A snapshot that passes
+ * settled members starts from where the walks before it found the chain settled, so the walk of a hot row costs the updates since, not its whole chain: the unique and
+ * ON CONFLICT checks of a hot key (SNAPSHOT_DIRTY) as well as its reads
  */
 uint64
 sift_tbl_chain_skip(Relation rel, SiftTblRel *st, Snapshot snapshot, uint64 key, bool *dead)
 {
-	HTAB	   *hops = snapshot->snapshot_type == SNAPSHOT_MVCC ? hops_of(st) : NULL;
+	HTAB	   *hops = passes_settled(snapshot) ? hops_of(st) : NULL;
 	const uint64 from = key;
 	const TblHop *hop = hops != NULL ? hash_search(hops, &from, HASH_FIND, NULL) : NULL;
 	uint64		settled = hop != NULL ? hop->to : from;
