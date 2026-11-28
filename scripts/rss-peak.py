@@ -22,11 +22,11 @@ def anon_kb(pid):
     return None
 
 
-def cpu_ticks(pid):
+def cpu_ns(pid):
+    """the nanoseconds the process ran on a CPU (/proc/PID/schedstat): the ticks of /proc/PID/stat are 10 ms, a seventh of a statement of 70 ms"""
     try:
-        with open(f"/proc/{pid}/stat") as f:
-            rest = f.read().rsplit(")", 1)[1].split()
-        return int(rest[11]) + int(rest[12])
+        with open(f"/proc/{pid}/schedstat") as f:
+            return int(f.read().split()[0])
     except OSError:
         return None
 
@@ -61,11 +61,11 @@ def main():
                 open(out + ".ready", "w").close()
             peak = max(peak, kb)
             if mode == "pid":
-                cpu1 = cpu_ticks(pid) or cpu1
+                cpu1 = cpu_ns(pid) or cpu1
                 cpu0 = cpu1 if cpu0 is None else cpu0
         time.sleep(0.001)
     with open(out, "w") as f:
-        f.write(f"{base or 0} {peak} {((cpu1 - cpu0) if cpu0 is not None else 0) / os.sysconf('SC_CLK_TCK'):.3f}\n")
+        f.write(f"{base or 0} {peak} {((cpu1 - cpu0) if cpu0 is not None else 0) / 1e9:.4f}\n")
 
 
 main()
