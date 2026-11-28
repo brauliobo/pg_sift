@@ -469,6 +469,7 @@ fn_seed(V6Plan *p, const SiftV6ElemRte *rte, SiftV6XElem *e, const char *key, in
 		case SV6E_UNNEST:
 			return seed_unnest_array(p, e, rte, att);
 		case SV6E_ELEMS_TEXT:
+		case SV6E_ELEMS_INT:
 			return sift_v6_elems_seed(&p->leaves, e, key, att, names);
 		case SV6E_MEMBERS:
 			return sift_v6_members_seed(&p->leaves, e, key, att);

@@ -63,6 +63,7 @@ sift_v6_table_elems_seed(const V6Plan *p, SiftV6XElem *e, const SiftV6ElemRte *r
 			return true;
 		case SV6E_MEMBERS:
 		case SV6E_PATH:
+		case SV6E_ELEMS_INT:
 			return true;
 		case SV6E_EACH:
 		case SV6E_EACH_TEXT:

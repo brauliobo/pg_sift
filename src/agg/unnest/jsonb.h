@@ -67,12 +67,12 @@ extern int	sift_v6_unnest_group_of(const SiftV6Leaves *r, int att, const char *k
 
 /*
  * agg/unnest/array_elem.c, SV6E_ELEMS_TEXT: jsonb_array_elements_text(doc) or (doc -> 'key') over a list of strings the index keeps shredded (`doc.key[] text`: a group leaf of its lengths and a
- * text leaf of its elements). rte: the function of a lateral relation. seed: the group and the element leaf of attribute att, the one column `value`. fn_oid: the PostgreSQL function the rows the
- * leaves cannot hold (a document that is no list of strings) are read with.
+ * text leaf of its elements). rte: the function of a lateral relation. seed: the group and the element leaf of attribute att, the one column `value` (of SV6E_ELEMS_INT, the integers of an integer
+ * leaf, `doc.key[] int4`). fn_oid: the PostgreSQL function the rows the leaves cannot hold (a document that is no list of strings) are read with.
  */
 extern bool sift_v6_elems_rte(const RangeTblFunction *rtf, const Expr *v, SiftV6ElemRte *out);
 extern bool sift_v6_elems_seed(const SiftV6Leaves *r, SiftV6XElem *e, const char *key, int att, List **names);
-/* the text leaf of the elements of group (a list of scalars: the child the list itself names; an array of objects has one child per key instead), -1: none */
+/* the leaf of the elements of group (a list of scalars: the child the list itself names; an array of objects has one child per key instead), -1: none */
 extern int	sift_v6_elems_leaf(const SiftV6Leaves *r, int att, int group);
 extern Oid	sift_v6_elem_fn_oid(SiftV6ElemFn fn);
 /* unnest of an array of elem (an int4, an int8 or a text) whose attribute att the index keeps as its image alone (paths 'auto:'): e reads the elements of the images of its head */

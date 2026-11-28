@@ -32,17 +32,30 @@ sift_v6_elems_leaf(const SiftV6Leaves *r, int att, int group)
 		const SiftColDef *d = &r->schema->cols[i];
 
 		if (d->parent == group && d->kind == SIFT_COLK_SCALAR && d->path != NULL && strcmp(d->path, g->path) == 0)
-			return sift_v6_leaf_holds(TEXTOID, -1, d) ? i : -1;
+			return i;
 	}
 	return -1;
+}
+
+static Oid
+elems_type(const SiftColDef *d, SiftV6ElemFn fn)
+{
+	static const Oid ints[] = {INT2OID, INT4OID, INT8OID};
+
+	if (fn == SV6E_ELEMS_TEXT)
+		return sift_v6_leaf_holds(TEXTOID, -1, d) ? TEXTOID : InvalidOid;
+	for (int i = 0; i < lengthof(ints); i++)
+		if (sift_v6_leaf_holds(ints[i], -1, d))
+			return ints[i];
+	return InvalidOid;
 }
 
 bool
 sift_v6_elems_seed(const SiftV6Leaves *r, SiftV6XElem *e, const char *key, int att, List **names)
 {
-	if (!r->json[att] || (e->group_leaf = sift_v6_unnest_group_of(r, att, key)) < 0 || (e->col_leaf[0] = sift_v6_elems_leaf(r, att, e->group_leaf)) < 0)
+	if (!r->json[att] || (e->group_leaf = sift_v6_unnest_group_of(r, att, key)) < 0 || (e->col_leaf[0] = sift_v6_elems_leaf(r, att, e->group_leaf)) < 0 ||
+		!OidIsValid(e->col_type[0] = elems_type(&r->schema->cols[e->col_leaf[0]], e->fn)))
 		return false;
-	e->col_type[0] = TEXTOID;
 	e->ncols = 1;
 	*names = list_make1(makeString(pstrdup("value")));
 	return true;

@@ -76,14 +76,17 @@ sift_v6_unnest_path_call(const Node *e, bool table)
 	return fid == F_JSONB_PATH_EXISTS || fid == F_JSONB_PATH_EXISTS_OPR || (contains_call(fid) && (table || pattern_array(e) != NULL)) || exists_call(fid);
 }
 
-/* the strings of a containment pattern that is a list of strings, NIL for another pattern */
+static bool numeric_int(Numeric num, int64 *out);
+
+/* the scalars of a containment pattern that is a list of strings (type jbvString: their texts) or of integers (jbvNumeric: their int8 Consts), NIL for another pattern */
 static List *
-pattern_strings(const Node *e)
+pattern_scalars(const Node *e, enum jbvType type)
 {
 	JsonbContainer *arr = contains_call(call_func(e)) ? pattern_array(e) : NULL;
 	JsonbIterator *it;
 	JsonbValue	v;
 	List	   *out = NIL;
+	int64		iv;
 
 	if (arr == NULL)
 		return NIL;
@@ -91,17 +94,31 @@ pattern_strings(const Node *e)
 	(void) JsonbIteratorNext(&it, &v, true);
 	while (JsonbIteratorNext(&it, &v, true) == WJB_ELEM)
 	{
-		if (v.type != jbvString)
+		if (v.type != type || (type == jbvNumeric && !numeric_int(v.val.numeric, &iv)))
 			return NIL;
-		out = lappend(out, cstring_to_text_with_len(v.val.string.val, v.val.string.len));
+		out = lappend(out, type == jbvString ? (void *) cstring_to_text_with_len(v.val.string.val, v.val.string.len) : (void *) makeConst(INT8OID, -1, InvalidOid, 8, Int64GetDatum(iv), false, true));
 	}
 	return out;
+}
+
+static List *
+pattern_strings(const Node *e)
+{
+	return pattern_scalars(e, jbvString);
+}
+
+static List *
+pattern_ints(const Node *e)
+{
+	return pattern_scalars(e, jbvNumeric);
 }
 
 SiftV6ElemFn
 sift_v6_unnest_path_fn(const Node *e)
 {
-	return exists_call(call_func(e)) || pattern_strings(e) != NIL ? SV6E_ELEMS_TEXT : SV6E_PATH;
+	if (exists_call(call_func(e)) || pattern_strings(e) != NIL)
+		return SV6E_ELEMS_TEXT;
+	return pattern_ints(e) != NIL ? SV6E_ELEMS_INT : SV6E_PATH;
 }
 
 /* the array whose elements the filter of a jsonpath tests: $[*] of the document, or $.key[*] of doc -> 'key', which is the array on a document that is an object (the call decides any other row) */
@@ -238,7 +255,7 @@ sift_v6_unnest_path_members(const Node *clause, Expr **rest)
 
 		(void) JsonbIteratorNext(&it, &v, true);
 		test = v.type == jbvBinary && JsonContainerIsArray(v.val.binary.data) ? member_contains(doc, opno, &k, &v) : NULL;
-		if (test != NULL && pattern_strings((const Node *) test) != NIL)
+		if (test != NULL && (pattern_strings((const Node *) test) != NIL || pattern_ints((const Node *) test) != NIL))
 			tests = lappend(tests, test);
 		else
 		{
@@ -600,13 +617,35 @@ string_parts(PathCtx *c, const List *strings, bool any)
 	return parts;
 }
 
+/* doc @> '[1, ..]' of a list of integers: every integer is an element, each a part (NIL: one the integer leaf of the elements holds no element equal to) */
+static List *
+int_parts(PathCtx *c, const List *ints)
+{
+	bool		astext = false;
+	const Oid	type = sift_v6_unnest_member_type(c->p, c->rte, NULL, &astext);
+	List	   *parts = NIL;
+
+	if (list_length(ints) > SIFT_V6_XPARTS || (type != INT2OID && type != INT4OID && type != INT8OID))
+		return NIL;
+	foreach_node(Const, v, ints)
+	{
+		const int64 iv = DatumGetInt64(v->constvalue);
+
+		if (type != INT8OID && (iv < (type == INT4OID ? PG_INT32_MIN : PG_INT16_MIN) || iv > (type == INT4OID ? PG_INT32_MAX : PG_INT16_MAX)))
+			return NIL;
+		parts = lappend(parts, list_make1(list_make1(cmp_pred(0, type, SCMP_EQ, lit_datum(type, NULL, iv)))));
+	}
+	return parts;
+}
+
 bool
 sift_v6_unnest_path_quals(const V6Plan *p, SiftV6ElemRte *rte, const Node *e, List **parts)
 {
 	PathCtx		c = {.p = p,.rte = rte,.ok = true};
 	const Oid	fid = call_func(e);
 	List	   *clauses = exists_call(fid) ? string_parts(&c, exists_keys(e), fid == F_JSONB_EXISTS_ANY) :
-		pattern_strings(e) != NIL ? string_parts(&c, pattern_strings(e), false) : contains_call(fid) ? contains_parts(&c, e) : list_make1(path_clauses(&c, e));
+		pattern_strings(e) != NIL ? string_parts(&c, pattern_strings(e), false) : pattern_ints(e) != NIL ? int_parts(&c, pattern_ints(e)) :
+		contains_call(fid) ? contains_parts(&c, e) : list_make1(path_clauses(&c, e));
 
 	if (!c.ok || clauses == NIL || list_member(clauses, NIL))
 		return false;
