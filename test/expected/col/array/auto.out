@@ -88,12 +88,12 @@ SELECT rep, count(*) FROM aa GROUP BY 1 ORDER BY 1 LIMIT 3;
 -- an array that repeats (rep: 15 different arrays in 12,000 rows, mid: 1,100) gets its elements beside the image too: an element test over the image costs the same
 -- instructions a row whatever the number of different arrays, the elements about a fiftieth of that. Element tests run on the elements and give the rows of the normal plan
 EXPLAIN (COSTS OFF) SELECT count(*) FROM aa WHERE rep @> ARRAY['r2'];
-             QUERY PLAN             
-------------------------------------
+          QUERY PLAN           
+-------------------------------
  Custom Scan (SiftAggV6)
    Index: aa_col
-   Filters: (rep @> '{r2}'::text[])
    Pushed Aggregates: count(*)
+   Unnest: lateral columnar
 (4 rows)
 
 CREATE FUNCTION agree(q text) RETURNS boolean LANGUAGE plpgsql AS $$

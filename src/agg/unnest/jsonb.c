@@ -123,7 +123,7 @@ sift_v6_unnest_rte_col(SiftV6ElemRte *rte, const char *name, Oid type, bool kind
 void
 sift_v6_unnest_array_rte(const Expr *array, SiftV6ElemRte *out)
 {
-	*out = (SiftV6ElemRte) {.fn = SV6E_PATH,.array = array,.base = array};
+	*out = (SiftV6ElemRte) {.fn = SV6E_PATH,.array = array,.base = array,.elem = get_element_type(exprType((const Node *) array))};
 	out->key = field_key(array, &out->base);
 }
 
