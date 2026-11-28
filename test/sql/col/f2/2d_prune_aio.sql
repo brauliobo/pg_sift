@@ -121,8 +121,10 @@ SELECT f2_both_ways('SELECT id, note FROM rs WHERE id BETWEEN 40000 AND 40300');
 SELECT f2_both_ways('SELECT count(*), sum(tenant) FROM rs WHERE amount > 80');
 SELECT f2_both_ways('SELECT * FROM rs WHERE id IN (7, 45000, 90001, 179999)');
 SET sift.test_io_read_stream = off;
+-- the compaction holds every row, so that the only cut is the one of the time: a hot part and a cold one
 DO $$ DECLARE grp text;
 BEGIN
+	SET LOCAL maintenance_work_mem = '256MB';
 	FOREACH grp IN ARRAY string_to_array(sift._test_f2_plan('rs_idx', 1, NULL), ' / ') LOOP
 		CONTINUE WHEN grp = '';
 		PERFORM sift._test_f2_compact('rs_idx', 1, NULL, string_to_array(grp, ',')::int8[]);
