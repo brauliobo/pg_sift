@@ -1,6 +1,7 @@
 -- jsonpath != on every member type: a JSON null differs from every literal, a missing key from none, equal numbers (1 and 1.0) and the empty string compare as values
 -- shape: quals
 -- expect: agg
+-- expect_f1: plain
 -- key: -
 -- scenario: yes
 SELECT grp, count(*) AS n,

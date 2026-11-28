@@ -1,6 +1,7 @@
 -- the query unnests the notes and tests the items of the order against a column of the order: the owners of the items and of the notes are not the same map
 -- shape: items-exists-same-element
 -- expect: agg
+-- expect_f1: plain
 -- sets: K4000
 -- key: -
 -- scenario: yes
