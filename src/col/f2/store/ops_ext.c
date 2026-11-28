@@ -96,6 +96,7 @@ const SiftJsonbOps sift_f2_jsonb_ops = {
 	.exact_values = true,
 	.array_length = true,
 	.unnest_keys = true,
+	.doc_presence = true,
 	.row_quals = true,
 	.raise_after_quals = true,
 	.raise_after_filter = true,

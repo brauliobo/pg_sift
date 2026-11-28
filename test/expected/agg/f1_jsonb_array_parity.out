@@ -83,7 +83,7 @@ SELECT n, check_q(q) FROM (VALUES
  array image    | SiftAggV6 same rows 3
  array length   | SiftAggV6 same rows 8
  count          | SiftAggV6 same rows 1
- not            | normal same rows 1
+ not            | SiftAggV6 same rows 1
  sum            | SiftAggV6 same rows 1
  unnest filter  | SiftAggV6 same rows 3
 (8 rows)

@@ -334,18 +334,18 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
  238 | jy: array and key, filter not       | plain same
  239 | jy: array and key, is false         | plain same
  240 | jy: array and key, case else 0      | plain same
- 241 | jy: document is null, where         | plain same
- 242 | jy: document is null, not           | plain same
- 243 | jy: document is null, not and       | plain same
- 244 | jy: document is null, filter not    | plain same
- 245 | jy: document is null, is false      | plain same
- 246 | jy: document is null, case else 0   | plain same
- 247 | jy: document not null, where        | plain same
- 248 | jy: document not null, not          | plain same
- 249 | jy: document not null, not and      | plain same
- 250 | jy: document not null, filter not   | plain same
- 251 | jy: document not null, is false     | plain same
- 252 | jy: document not null, case else 0  | plain same
+ 241 | jy: document is null, where         | scan same
+ 242 | jy: document is null, not           | scan same
+ 243 | jy: document is null, not and       | scan same
+ 244 | jy: document is null, filter not    | scan same
+ 245 | jy: document is null, is false      | scan same
+ 246 | jy: document is null, case else 0   | scan same
+ 247 | jy: document not null, where        | scan same
+ 248 | jy: document not null, not          | scan same
+ 249 | jy: document not null, not and      | scan same
+ 250 | jy: document not null, filter not   | scan same
+ 251 | jy: document not null, is false     | scan same
+ 252 | jy: document not null, case else 0  | scan same
  253 | jo: text leaf, where                | plain same
  254 | jo: text leaf, not                  | plain same
  255 | jo: text leaf, not and              | plain same
@@ -586,18 +586,18 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
  490 | jd: array and key, filter not       | plain same
  491 | jd: array and key, is false         | plain same
  492 | jd: array and key, case else 0      | plain same
- 493 | jd: document is null, where         | plain same
- 494 | jd: document is null, not           | plain same
- 495 | jd: document is null, not and       | plain same
- 496 | jd: document is null, filter not    | plain same
- 497 | jd: document is null, is false      | plain same
- 498 | jd: document is null, case else 0   | plain same
- 499 | jd: document not null, where        | plain same
- 500 | jd: document not null, not          | plain same
- 501 | jd: document not null, not and      | plain same
- 502 | jd: document not null, filter not   | plain same
- 503 | jd: document not null, is false     | plain same
- 504 | jd: document not null, case else 0  | plain same
+ 493 | jd: document is null, where         | scan same
+ 494 | jd: document is null, not           | scan same
+ 495 | jd: document is null, not and       | scan same
+ 496 | jd: document is null, filter not    | scan same
+ 497 | jd: document is null, is false      | scan same
+ 498 | jd: document is null, case else 0   | scan same
+ 499 | jd: document not null, where        | scan same
+ 500 | jd: document not null, not          | scan same
+ 501 | jd: document not null, not and      | scan same
+ 502 | jd: document not null, filter not   | scan same
+ 503 | jd: document not null, is false     | scan same
+ 504 | jd: document not null, case else 0  | scan same
 (504 rows)
 
 DROP TABLE qs, tests, forms, jx, jy, jo, jd;

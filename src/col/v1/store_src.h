@@ -58,7 +58,7 @@ typedef struct SiftV1Src
 	int			col_read[SIFT_V6_MAX_COLS];		/* of each column and boolean of the input, the entry of read_vec that holds its leaf */
 	SiftV1Member *col_mem[SIFT_V6_MAX_COLS];	/* of each column of the input that is the float8 of a member of a map of a document, its reader: the heap row gives the rows the leaves cannot hold */
 	AttrNumber	mem_att[SIFT_V6_MAX_COLS];
-	uint8		jkind[SIFT_V6_MAX_COLS];	/* of a column that is the leaf of a key of a document: SIFT_V1_JSON_VALUE, whose rows the leaf cannot hold are read from the heap row if the batch keeps them, SIFT_V1_JSON_TYPE, its JSON type, or SIFT_V1_JSON_PRESENT, doc ? 'k' */
+	uint8		jkind[SIFT_V6_MAX_COLS];	/* of a column that is the leaf of a key of a document: SIFT_V1_JSON_VALUE, whose rows the leaf cannot hold are read from the heap row if the batch keeps them, SIFT_V1_JSON_TYPE, its JSON type, SIFT_V1_JSON_PRESENT, doc ? 'k', or SIFT_V1_JSON_HELD, the value the leaf holds (NULL where it could not) */
 	const SiftSrcLeaf *jleaf[SIFT_V6_MAX_COLS];
 	AttrNumber	jatt[SIFT_V6_MAX_COLS];	/* the column of the heap row of the document of a JSON column */
 	uint64	   *jexc[SIFT_V6_MAX_COLS];	/* the rows of the batch whose leaf could not hold the value */
@@ -120,6 +120,7 @@ typedef struct SiftV1Src
 #define SIFT_V1_JSON_VALUE	1
 #define SIFT_V1_JSON_TYPE	2
 #define SIFT_V1_JSON_PRESENT	3
+#define SIFT_V1_JSON_HELD	4
 
 /* The heap row of a tag the source gave: false when the snapshot does not see it */
 extern bool sift_v1_src_fetch(SiftV6Source *base, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull);

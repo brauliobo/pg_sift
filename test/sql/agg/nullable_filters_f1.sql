@@ -53,7 +53,7 @@ SELECT * FROM check_query($q$
  ) f ON f.day = d.day
  GROUP BY 1
 $q$);
--- A computed test that is true for an absent input stays with PostgreSQL: it would be true for the calendar's empty days.
+-- The scan tests document presence before the LEFT JOIN, leaving the derived flag NULL on the calendar's empty days.
 SELECT * FROM check_query($q$
  SELECT d.day, count(*) FILTER (WHERE f.none IS TRUE) AS n
  FROM dates d LEFT JOIN (SELECT f.id, f.day, f.notes IS NULL AS none FROM facts f) f ON f.day = d.day
