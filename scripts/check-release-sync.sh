@@ -12,6 +12,8 @@
 #   SECURITY.md     its table of supported versions is exactly `| MAJOR.MINOR.x | yes |` and `| older | no |` for the release (packaging/PKGBUILD), and the text that
 #                   names the line says MAJOR.MINOR.x too: the newest minor line gets fixes (docs/SUPPORT.md)
 #   placeholders    OWNER (the GitHub owner in docs/ and packaging/README.md) is replaced before a release
+#   signing key     SECURITY.md, docs/INSTALL-REPOS.md and scripts/release-components.tmpl name one repository key fingerprint (40 hex digits), or all
+#                   `pending provisioning` until the key exists (scripts/release.sh stops on that)
 #   PostgreSQL 19   the GA release only: no release candidate in a recipe (19rc1, 19~rc1, 19-rc1); Vulkan stays opt-in (VULKAN=1 in the Makefile, in no recipe)
 #
 #   scripts/check-release-sync.sh [ROOT]    default: the repository
@@ -61,6 +63,9 @@ check() { # ROOT: prints every mismatch; exits 1 if there is one
 	got=$(sed -n '/^## Supported versions$/,/^## [^S]/{/^| [0-9a-z]/p}' "$r/SECURITY.md")
 	[[ $got == "$(printf '| %s.x | yes |\n| older | no |' "${rel%.*}")" ]] || bad+=("SECURITY.md: the table of supported versions is not '${rel%.*}.x yes, older no' (release $rel; docs/SUPPORT.md: the newest minor line gets fixes)")
 	grep -q "newest minor line (${rel%.*}\.x)" "$r/SECURITY.md" || bad+=("SECURITY.md: the text before the report instructions does not name the newest minor line ${rel%.*}.x")
+	got=$(for f in SECURITY.md docs/INSTALL-REPOS.md scripts/release-components.tmpl; do grep -o 'Signing key fingerprint: `[^`]*`' "$r/$f" || echo "$f: none"; done | sort -u)
+	[[ $got =~ ^'Signing key fingerprint: `'([0-9A-F]{40}|pending provisioning)'`'$ ]] ||
+		bad+=("SECURITY.md, docs/INSTALL-REPOS.md and scripts/release-components.tmpl do not name one signing key fingerprint (40 hex digits): $(echo "$got" | tr '\n' ' ')")
 	got=$(cd "$r" && grep -rln 'OWNER' docs packaging/README.md 2>/dev/null || true)
 	[[ -z $got ]] || bad+=("OWNER is not replaced by the GitHub owner in: $(echo "$got" | tr '\n' ' ')")
 	grep -q 'VULKAN=1' "$r/Makefile" || bad+=("Makefile: the VULKAN=1 option is gone")
@@ -77,10 +82,10 @@ selftest() {
 	repo=$(cd "$(dirname "$0")/.." && pwd); cur=$(sed -n 's/^pkgver=//p' "$repo/packaging/PKGBUILD"); cur=${cur%.*}; next=${cur%%.*}.$((${cur#*.} + 1)); d=$(mktemp -d /tmp/sift-cbpkg-sync.XXXXXX); trap 'rm -rf "$d"' EXIT
 	fixture() { # DIR: the files the check reads
 		rm -rf "$1" && mkdir -p "$1/scripts" "$1/.github/workflows" "$1/packaging/docker" "$1/packaging/debian" "$1/packaging/repo" "$1/Formula" "$1/docs"
-		(cd "$repo" && cp scripts/package.sh "$1/scripts/" && cp SECURITY.md "$1/" && cp packaging/PKGBUILD packaging/pg_sift.spec "$1/packaging/" && cp packaging/debian/control "$1/packaging/debian/" &&
+		(cd "$repo" && cp scripts/package.sh scripts/release-components.tmpl "$1/scripts/" && cp SECURITY.md "$1/" && cp docs/INSTALL-REPOS.md "$1/docs/" && cp packaging/PKGBUILD packaging/pg_sift.spec "$1/packaging/" && cp packaging/debian/control "$1/packaging/debian/" &&
 			cp .github/workflows/release.yml .github/workflows/publish-repos.yml "$1/.github/workflows/" &&
 			cp packaging/pgxman.yaml "$1/packaging/" && cp packaging/docker/build.sh packaging/docker/Dockerfile "$1/packaging/docker/" &&
-			cp packaging/repo/build-apt-dnf-repo.sh "$1/packaging/repo/" && cp Formula/pg_sift.rb "$1/Formula/" && cp Makefile "$1/") && echo ok >"$1/docs/INSTALL-REPOS.md"
+			cp packaging/repo/build-apt-dnf-repo.sh "$1/packaging/repo/" && cp Formula/pg_sift.rb "$1/Formula/" && cp Makefile "$1/")
 	}
 	mutate() { # NAME FILE SED: the fixture with one place changed must fail
 		fixture "$d/t"; sed -i "$3" "$d/t/$2"
@@ -118,7 +123,12 @@ selftest() {
 	check "$d/t" >/dev/null 2>&1 || { check "$d/t"; echo "check-release-sync selftest: the $next.x table of a $next.0 release failed" >&2; expect=1; }
 	sed -i "s/^| older | no |\$/| $cur.x | yes |\n| older | no |/" "$d/t/SECURITY.md"
 	check "$d/t" >/dev/null 2>&1 && { echo "check-release-sync selftest: $next.x and $cur.x both supported passed" >&2; expect=1; }
-	mutate owner docs/INSTALL-REPOS.md 's#ok#ghcr.io/OWNER/pg_sift#'
+	mutate owner docs/INSTALL-REPOS.md '$a ghcr.io/OWNER/pg_sift'
+	mutate key-one-file SECURITY.md 's/^Signing key fingerprint: `[^`]*`/Signing key fingerprint: `0123456789ABCDEF0123456789ABCDEF01234567`/'
+	mutate key-not-hex scripts/release-components.tmpl 's/fingerprint: `[^`]*`/fingerprint: `TODO`/'
+	mutate key-missing docs/INSTALL-REPOS.md '/^Signing key fingerprint/d'
+	fixture "$d/t"; sed -i 's/fingerprint: `[^`]*`/fingerprint: `0123456789ABCDEF0123456789ABCDEF01234567`/' "$d/t/SECURITY.md" "$d/t/docs/INSTALL-REPOS.md" "$d/t/scripts/release-components.tmpl"
+	check "$d/t" >/dev/null 2>&1 || { check "$d/t"; echo "check-release-sync selftest: one fingerprint in the three files failed" >&2; expect=1; }
 	mutate vulkan Makefile "s/VULKAN=1/VULKAN_X/g"
 	fixture "$d/t"; echo 'postgres:19rc1' >>"$d/t/packaging/docker/Dockerfile"; mkdir -p "$d/t/docs"
 	if check "$d/t" >/dev/null 2>&1; then echo "check-release-sync selftest: a 19rc1 passed" >&2; expect=1; fi

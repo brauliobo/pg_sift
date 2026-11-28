@@ -52,3 +52,12 @@ the same way with the MariaDB series (`SELECT VERSION()`), the statements and a 
 by design: copy `libsift_udf.so` into the plugin directory only from a source you trust (check it against the release's `SHA256SUMS`) and run
 `mariadb/sql/functions.sql` as a user allowed to do so. The index table is written by the extension: a table edited by hand is not a supported
 input, though a crash on one is still welcome as a report.
+
+## Package signing key
+
+The APT and DNF repositories ([docs/INSTALL-REPOS.md](docs/INSTALL-REPOS.md)), their metadata and every `.rpm` in them are signed with one key, published as
+`https://brauliobo.github.io/pg_sift/pg_sift.asc` and `https://brauliobo.github.io/pg_sift/apt/pg_sift.gpg`.
+
+Signing key fingerprint: `pending provisioning`
+
+`curl -fsSL https://brauliobo.github.io/pg_sift/pg_sift.asc | gpg --show-keys` must print this fingerprint. A package or repository signed with another key is not ours: report it as above.
