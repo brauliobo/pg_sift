@@ -164,14 +164,17 @@ is_type_tag(const SiftV6Col *c)
 	return c->jtype && c->typid != BOOLOID;
 }
 
-/* a column of the table that no typed leaf holds: a whole document, a numeric read as datums, a type no vector holds, the JSON type of a key (the flag of a test of the elements is no column of the table) */
+/*
+ * a column of the table that no typed leaf holds: a whole document, a numeric read as datums, a type no vector holds, the JSON type of a key (the flag of a test of the elements and what the pipe
+ * computes from its inputs, which are tested themselves, are no column of the table)
+ */
 static bool
 is_untyped(const SiftV6Col *col)
 {
 	const SiftV6Col c = sift_v6_vatt_is_json(col->attno) ? sift_v6_vatt_col(col->attno, col->attno, col->typid, col->scale) : *col;
 	const SiftV6Class cls = sift_v6_col_class(&c);
 
-	if (col->src != SV6SRC_ATTR || sift_v6_col_is_flag(col))
+	if (col->src != SV6SRC_ATTR || col->derive != 0 || sift_v6_col_is_flag(col))
 		return false;
 	return is_type_tag(&c) || (c.attno >= SIFT_V6_JLEAF_VATT && c.jleaf == 0) || cls == SV6C_DATUM || cls == SV6C_NONE;
 }
