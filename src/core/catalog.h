@@ -17,13 +17,21 @@ extern uint64 sift_foreign_probes;
 #define SIFT_NOTE_FOREIGN_PROBE() ((void) 0)
 #endif
 
-/* Is the extension installed in this database: a hook of a database without it has nothing to do */
+typedef enum SiftCatalogState
+{
+	SIFT_CATALOG_UNKNOWN,
+	SIFT_CATALOG_ABSENT,
+	SIFT_CATALOG_PRESENT
+} SiftCatalogState;
+
+extern SiftCatalogState sift_catalog_state;
+
 static inline bool
 sift_db_has_extension(void)
 {
-	const SiftCatalog *cat = sift_catalog();
-
-	return cat->am != InvalidOid || cat->col_am != InvalidOid || cat->tbl_am != InvalidOid;
+	if (sift_catalog_state == SIFT_CATALOG_UNKNOWN)
+		(void) sift_catalog();
+	return sift_catalog_state == SIFT_CATALOG_PRESENT;
 }
 
 /*

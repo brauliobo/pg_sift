@@ -220,12 +220,12 @@ one_plain_rel(Query *parse)
 static Query *
 exists_as_arrays(Query *parse)
 {
-	List	   *quals = and_list(parse->jointree != NULL ? parse->jointree->quals : NULL),
+	List	   *quals = and_list(parse->jointree->quals),
 			   *out = NIL;
 	Query	   *alt;
 	bool		changed = false;
 
-	if (parse->commandType != CMD_SELECT || parse->rowMarks != NIL || !has_exists_sublink(quals) || !one_plain_rel(parse) || !has_match((Node *) quals, NULL))
+	if (!has_exists_sublink(quals) || !one_plain_rel(parse) || !has_match((Node *) quals, NULL))
 		return NULL;
 	alt = copyObject(parse);
 	foreach_ptr(Node, q, and_list(alt->jointree->quals))
@@ -258,7 +258,8 @@ is_hybrid_node(Plan *plan)
 static PlannedStmt *
 semi_planner(SIFT_PLANNER_PARAMS)
 {
-	Query	   *alt = sift_enable_scan ? exists_as_arrays(parse) : NULL;
+	Query	   *alt = sift_enable_scan && parse->commandType == CMD_SELECT && parse->hasSubLinks && parse->rowMarks == NIL ?
+		exists_as_arrays(parse) : NULL;
 	PlannedStmt *std = prev_planner_hook ? prev_planner_hook(SIFT_PLANNER_ARGS(parse)) : standard_planner(SIFT_PLANNER_ARGS(parse));
 	PlannedStmt *hyb;
 

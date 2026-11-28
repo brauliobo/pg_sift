@@ -258,12 +258,13 @@ scan_match_clause(PlannerInfo *root, Node *clause, IndexOptInfo *index, bool ran
 bool
 sift_is_score_expr(Node *expr, Index relid, bool *is_max)
 {
-	const SiftCatalog *cat = sift_catalog();
 	FuncExpr   *f;
 	Node	   *arg;
 
 	if (!IsA(expr, FuncExpr))
 		return false;
+	const SiftCatalog *cat = sift_catalog();
+
 	f = (FuncExpr *) expr;
 	if (f->funcid != cat->score_func && f->funcid != cat->max_score_func)
 		return false;
@@ -327,13 +328,13 @@ score_cutoff(Node *clause, Index relid, bool *lower)
 
 	if (!IsA(clause, OpExpr) || list_length((op = (OpExpr *) clause)->args) != 2)
 		return false;
+	score_left = score_operand(linitial(op->args), relid);
+	if (!score_left && !score_operand(lsecond(op->args), relid))
+		return false;
 	if (!OidIsValid(float_family))
 		float_family = get_opclass_family(GetDefaultOpClass(FLOAT8OID, BTREE_AM_OID));
 	strategy = get_op_opfamily_strategy(op->opno, float_family);
 	if (strategy == 0 || strategy == BTEqualStrategyNumber)
-		return false;
-	score_left = score_operand(linitial(op->args), relid);
-	if (!score_left && !score_operand(lsecond(op->args), relid))
 		return false;
 	cutoff = score_left ? lsecond(op->args) : linitial(op->args);
 	if (contain_var_clause(cutoff) || contain_volatile_functions(cutoff) || contain_subplans(cutoff))

@@ -6,10 +6,10 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 TABLES=6
-ROUNDS=$(knob SIFT_HOOK_ROUNDS 4 9)
+ROUNDS=$(knob SIFT_HOOK_ROUNDS 9 9)
 PLAN_RUNS=$(knob SIFT_HOOK_PLAN_RUNS 150 100)
 LOOKUP_RUNS=$(knob SIFT_HOOK_LOOKUP_RUNS 3000 2000)
-WARMUP=20
+WARMUP=100
 plan 10
 
 node_init oz 4 "shared_preload_libraries = 'pg_sift'
@@ -61,30 +61,46 @@ depend_scans() {
 	echo $((after - before))
 }
 
-# the CPU time of the backend for one statement in us, over RUNS statements of one session after WARMUP of them (a scheduler that is busy with other work does not count, nor do the caches a new
-# backend fills at its first statements, which the server with the library fills more of)
+# Batch simple queries to keep client round trips out of the backend CPU samples. Each statement still plans and runs separately.
+statements() {
+	awk -v runs="$1" -v sql="$(<"$2")" 'BEGIN {
+		for (i = 1; i <= runs; i++)
+			printf "%s%s", sql, (i % 10 == 0 || i == runs) ? ";\n" : "\\; "
+	}'
+}
+
 latency() {
 	local node=$1 d=$2 file=$3 runs=$4 start=$(dir "$1")/cpu.start end=$(dir "$1")/cpu.end
 	{
 		echo "SELECT pg_backend_pid() AS pid \\gset"
 		echo "\\setenv BACKEND_PID :pid"
 		echo "\\o /dev/null"
-		yes "$(<"$file");" | head -n "$WARMUP"
+		statements "$WARMUP" "$file"
 		echo "\\! cut -d' ' -f1 /proc/\$BACKEND_PID/schedstat >$start"
-		yes "$(<"$file");" | head -n "$runs"
+		statements "$runs" "$file"
 		echo "\\! cut -d' ' -f1 /proc/\$BACKEND_PID/schedstat >$end"
-	} | psql -X -q -h "$(dir "$node")/sock" -p "$(port "$node")" -U postgres -d "$d" >/dev/null 2>&1
-	awk -v runs="$runs" -v s="$(<"$start")" -v e="$(<"$end")" 'BEGIN { printf "%.1f\n", (e - s) / runs / 1000 }'
+	} | psql -X -q -v ON_ERROR_STOP=1 -h "$(dir "$node")/sock" -p "$(port "$node")" -U postgres -d "$d" >/dev/null || return 1
+	awk -v runs="$runs" -v s="$(<"$start")" -v e="$(<"$end")" 'BEGIN {
+		if (s !~ /^[0-9]+$/ || e !~ /^[0-9]+$/ || e <= s) exit 1
+		printf "%.3f\n", (e - s) / runs / 1000
+	}'
 }
-least() { awk -v a="$1" -v b="$2" 'BEGIN { print (a == "" || b < a) ? b : a }'; }
-# the best of ROUNDS runs on the server that has not loaded the library (un) and on the one that has (oz), taken in turns
+
+# Compare paired rounds, alternating which server goes first. Use the median paired ratio to dampen transient load.
 latencies() {
-	local d=$1 file=$2 runs=$3 rounds=$4 r
-	LAT_UN= LAT_OZ=
-	for r in $(seq "$rounds"); do
-		LAT_UN=$(least "$LAT_UN" "$(latency un "$d" "$file" "$runs")")
-		LAT_OZ=$(least "$LAT_OZ" "$(latency oz "$d" "$file" "$runs")")
+	local d=$1 file=$2 runs=$3 rounds=$4 r un oz un_time oz_time pairs=()
+	for ((r = 0; r < rounds; r++)); do
+		if ((r % 2 == 0)); then
+			un=$(latency un "$d" "$file" "$runs") && oz=$(latency oz "$d" "$file" "$runs") || bail "CPU sample failed"
+		else
+			oz=$(latency oz "$d" "$file" "$runs") && un=$(latency un "$d" "$file" "$runs") || bail "CPU sample failed"
+		fi
+		pairs+=("$un $oz")
+		diag "CPU sample $((r + 1)) $d/${file##*/}: $oz us with the library, $un us without"
 	done
+	read -r un_time oz_time < <(printf '%s\n' "${pairs[@]}" | awk '{ print $0, $2 / $1 }' |
+		sort -k3,3n | awk -v middle="$((rounds / 2 + 1))" 'NR == middle { print $1, $2 }')
+	LAT_UN=$un_time LAT_OZ=$oz_time
 }
 within() { awk -v a="$1" -v b="$2" -v pct="$3" 'BEGIN { exit !(a <= b * (1 + pct / 100)) }'; }
 
