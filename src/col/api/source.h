@@ -336,6 +336,12 @@ extern ItemPointerData *sift_col_wbuf_lookup(SiftColSource *src, const SiftColPr
  */
 extern bool sift_col_point_lazy(const SiftColSource *src);
 extern uint32 sift_col_point_next(SiftColSource *src, SiftKey *out, uint32 max);
+struct SiftColZoneTest;
+/*
+ * The rows a Top-N of want rows by leaf col reads from the units: of the stored units whose zones may pass all of the tests, those whose zone of col reaches the want first rows
+ * of the units before it, and the rows of the write buffers
+ */
+extern uint64 sift_col_zone_rows(SiftColSource *src, const struct SiftColZoneTest *tests, int ntests, int col, bool desc, uint64 want);
 /*
  * The global order of leaf col (col/v1/gorder/gorder.h) as sources of sorted entries, for an ORDER BY .. LIMIT that has the heap say which rows are live: the number of
  * sources (one for each segment, one for the rows of the write buffers), or -1 when it cannot answer. _info: entries and values of source i; _head: the first w entries of

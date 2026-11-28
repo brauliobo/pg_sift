@@ -170,6 +170,16 @@ typedef struct SiftCGOrdWant
 	bool		bygroup;		/* the scan has no condition at all: a leaf with no order of its own may be read through the second order of another leaf (gorder_by_group), which lists every row and tests nothing */
 } SiftCGOrdWant;
 
+/* A test of an integer leaf a unit's zone can rule out (sift_col_zone_rows): a value in [lo, hi] and, when nvals > 0, one of vals */
+typedef struct SiftColZoneTest
+{
+	int			col;
+	int64		lo;
+	int64		hi;
+	int			nvals;
+	int64		vals[SIFT_GORD_PIN_MAX];
+} SiftColZoneTest;
+
 /* Where the entries of a source that is an end of a block stop being the segment's (sift_col_gorder_cuts): the values [lo, hi) it offers, and which of the sides is not the segment's own end */
 typedef struct SiftCGOrdCuts
 {

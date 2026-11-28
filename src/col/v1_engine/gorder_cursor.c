@@ -72,6 +72,7 @@ struct SiftV1GOrd
 	bool		short_;
 	bool		over;
 	uint64		examined;
+	uint64		fetched;
 	bool		last_set;
 	GEnt		last;
 	IndexFetchTableData *fetch;
@@ -221,6 +222,7 @@ fetch_row(SiftV1GOrd *g, const ItemPointerData *entry)
 	bool		call_again = false,
 				all_dead;
 
+	g->fetched++;
 	return ItemPointerGetBlockNumber(&tid) < g->nblocks &&
 		table_index_fetch_tuple(g->fetch, &tid, g->spec.snapshot, g->slot, &call_again, &all_dead);
 }
@@ -247,7 +249,7 @@ sift_v1_gord_next(SiftV1GOrd *g, SiftV1GRow *row)
 
 		if (!merge_step(g, &ent))
 			return false;
-		if (++g->examined > g->spec.budget)
+		if (++g->examined > g->spec.budget || g->fetched > g->spec.fetches)
 		{
 			g->over = true;
 			return false;
@@ -440,9 +442,21 @@ sift_v1_gord_open(MemoryContext cx, const SiftV1GOrdSpec *spec, SiftV1GOrdKeep *
 }
 
 void
-sift_v1_gord_budget(SiftV1GOrd *g, uint64 budget)
+sift_v1_gord_fetches(SiftV1GOrd *g, uint64 fetches)
 {
-	g->spec.budget = budget;
+	g->spec.fetches = fetches;
+}
+
+bool
+sift_v1_gord_skips(const SiftV1GOrd *g)
+{
+	return g->ncur == 1 && sift_col_gorder_clean(g->cs, g->cur[0].src);
+}
+
+uint64
+sift_v1_gord_zone_rows(const SiftV1GOrd *g, const SiftColZoneTest *tests, int ntests)
+{
+	return sift_col_zone_rows(g->cs, tests, ntests, g->spec.leaf, g->spec.desc, g->spec.rows);
 }
 
 int
