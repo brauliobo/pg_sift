@@ -157,17 +157,15 @@ DEALLOCATE ALL;
 -- a driver's Bind: the plan is made for the value
 SELECT format(c.q, 'copy_parts', '$1') || ' ORDER BY 1' AS q FROM classes c WHERE c.n = 1 \gset
 EXPLAIN (COSTS OFF) :q \bind 1 \g
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
- Sort
-   Sort Key: copy_parts.kind
-   ->  Custom Scan (SiftAggV6)
-         Index: copy_parts_p1_tenant_id_id_dim_a_id_created_at_kind_amount_idx
-         Partitions: 1
-         Filters: (tenant_id = 1)
-         Group Keys: kind
-         Pushed Aggregates: count(*), sum(copy_parts.amount)
-(8 rows)
+                               QUERY PLAN                                
+-------------------------------------------------------------------------
+ Custom Scan (SiftAggV6)
+   Index: copy_parts_p1_tenant_id_id_dim_a_id_created_at_kind_amount_idx
+   Partitions: 1
+   Filters: (tenant_id = 1)
+   Group Keys: kind
+   Pushed Aggregates: count(*), sum(copy_parts.amount)
+(6 rows)
 
 :q \bind 3 \g
  kind | count |   sum   

@@ -44,7 +44,9 @@ sift_v6_type_generic(Oid typid)
 bool
 sift_v6_key_generic(const SiftV6Spec *s, const SiftV6Col *c)
 {
-	return sift_v6_type_generic(c->typid) && !(c->derive > 0 && s->derive[c->derive - 1].kind == SVD_EXTRACT);
+	const bool	text_by_collation = sift_v6_class(getBaseType(c->typid)) == SV6C_TEXT && OidIsValid(c->collid) && !sift_text_bytes_equal(c->collid);
+
+	return (sift_v6_type_generic(c->typid) || text_by_collation) && !(c->derive > 0 && s->derive[c->derive - 1].kind == SVD_EXTRACT);
 }
 
 static inline int64
@@ -129,6 +131,15 @@ int_datum(const SiftVec *v, uint16 r, Oid typid, int scale)
 }
 
 Datum
+sift_v6_dict_text(const SiftVec *v, uint16 r)
+{
+	const SiftGranuleDict *d = v->dict;
+	const uint32 code = ((const uint32 *) v->data)[r];
+
+	return PointerGetDatum(cstring_to_text_with_len((const char *) d->bytes + d->off[code], d->off[code + 1] - d->off[code]));
+}
+
+Datum
 sift_v6_native_datum(const SiftVec *v, uint16 r, Oid typid, int scale)
 {
 	switch (v->type)
@@ -152,10 +163,11 @@ sift_v6_native_datum(const SiftVec *v, uint16 r, Oid typid, int scale)
 		case SVEC_DATUM:
 			return ((const Datum *) v->data)[r];
 		case SVEC_DICT32:
+			return sift_v6_dict_text(v, r);
 		case SVEC_NUM256:
 			break;
 	}
-	SIFT_INVARIANT(false, "a vector of dictionary codes or of a numeric product past 128 bits is not turned into datums");
+	SIFT_INVARIANT(false, "a vector of a numeric product past 128 bits is not turned into datums");
 	return (Datum) 0;
 }
 

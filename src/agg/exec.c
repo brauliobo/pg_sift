@@ -23,6 +23,7 @@
 #include "agg/fuse/fuse.h"
 #include "agg/fuse/keys.h"
 #include "agg/gpu.h"
+#include "agg/group/order.h"
 #include "agg/open_scan.h"
 #include "agg/par/node.h"
 #include "agg/part_prune.h"
@@ -62,6 +63,7 @@ typedef struct V6State
 	uint32		star_shared;
 	uint32		star_key_filters;
 	SiftV6TopKRun *topk;
+	SiftV6Order *order;		/* the groups sorted for the pathkeys of the path (agg/group/order.h) */
 	SiftV6Rows *rows;
 	Datum	   *totals;			/* a row Top-N with aggregates of the whole set: their values, which every row it gives carries */
 	bool	   *totals_null;
@@ -684,8 +686,10 @@ v6_parallel(const V6State *st)
 }
 
 static bool
-v6_group_next(V6State *st, TupleTableSlot *slot)
+v6_group_next(void *arg, TupleTableSlot *slot)
 {
+	V6State    *st = arg;
+
 	if (v6_parallel(st))
 		return sift_v6_par_node_next(st->par, slot->tts_values, slot->tts_isnull);
 	if (st->proj.used)
@@ -704,10 +708,14 @@ v6_next(ScanState *ss)
 
 	if (!v6_parallel(st) && !st->ran)
 		v6_run(st, ss->ps.state);
+	/* the groups of an arm are filled by the pass of the cohort's leader, and sorted when the node is first asked for one */
+	if (st->spec->nord > 0 && st->order == NULL)
+		st->order = sift_v6_order_run(st->gcx, st->spec, slot, v6_group_next, st);
 	ExecClearTuple(slot);
 	MemoryContextSwitchTo(ss->ps.ps_ExprContext->ecxt_per_tuple_memory);
 	if (st->rows != NULL ? !v6_next_row(st, slot) :
-		st->topk != NULL ? !sift_v6_topk_run_next(st->topk, slot->tts_values, slot->tts_isnull) : !v6_group_next(st, slot))
+		st->topk != NULL ? !sift_v6_topk_run_next(st->topk, slot->tts_values, slot->tts_isnull) :
+		st->order != NULL ? !sift_v6_order_next(st->order, slot) : !v6_group_next(st, slot))
 		return NULL;
 	return ExecStoreVirtualTuple(slot);
 }
@@ -783,6 +791,8 @@ v6_heaps_end(const V6State *st)
 		sift_v6_topk_run_end(st->topk);
 	if (st->rows != NULL)
 		sift_v6_rows_end(st->rows);
+	if (st->order != NULL)
+		sift_v6_order_end(st->order);
 }
 
 /* the end of a run: its parallel node, its sorts, fetches and GPU, its groups and the contexts of the run; the bytes the groups' context held */
@@ -846,6 +856,7 @@ v6_rescan(CustomScanState *node)
 			UpdateChangedParamSet(child, node->ss.ps.chgParam);
 	st->proj = (SiftProjResult) {0};
 	st->topk = NULL;
+	st->order = NULL;
 	st->stats = (SiftV6ScanStats) {0};
 	sift_v6_fuse_detach(&st->arm);
 }
@@ -903,6 +914,7 @@ v6_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		ex.peak_mem_bytes = sift_v6_group_bytes(st->group);
 		sift_v6_group_spill_stats(st->group, &ex.spill_count, &ex.spill_bytes);
 	}
+	sift_v6_explain_groups(st->spec, st->order, ex.spill_count, es);
 	if (st->spec->ext != NULL && st->spec->ext->ndims > 0)
 	{
 		ExplainPropertyInteger("Star Dimensions", NULL, st->spec->ext->ndims, es);

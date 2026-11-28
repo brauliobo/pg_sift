@@ -470,15 +470,13 @@ key_of(V6Plan *p, Expr *source, SiftV6Col *k)
 	return false;
 }
 
-/* a key of the groups: a datum groups by its image, a text by its bytes, which the collation must not tell apart */
+/* a key of the groups: a datum, or a text under a collation that holds some different bytes equal, groups by the equality of its type and collation (sift_v6_key_generic); any other text by its bytes */
 static bool
 compile_key(V6Plan *p, Expr *source, SiftV6Col *k)
 {
 	if (!key_of(p, source, k))
 		return false;
-	if (sift_v6_col_class(k) == SV6C_DATUM)
-		return sift_genkey_supported(getBaseType(k->typid));
-	return !(sift_v6_class(k->typid) == SV6C_TEXT && !sift_text_bytes_equal(k->collid));
+	return sift_v6_col_class(k) != SV6C_DATUM || sift_genkey_supported(getBaseType(k->typid));
 }
 
 bool
@@ -838,30 +836,11 @@ in_terms_of(PlannerInfo *root, RelOptInfo *rel, Node *e)
 	return adjust_appendrel_attrs_multilevel(root, e, rel, find_base_rel(root, bms_singleton_member(rel->top_parent_relids)));
 }
 
-void
-sift_agg_v6_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
+static void
+group_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
 {
 	List	   *group_exprs = NIL;
 
-	if (stage == UPPERREL_DISTINCT)
-	{
-		sift_v6_distinct_paths(root, input_rel, output_rel);
-		return;
-	}
-	if (stage == UPPERREL_ORDERED)
-	{
-		for (int i = 0; i < sift_store_ops_count(); i++)
-			if (sift_store_ops_at(i)->scope != NULL && sift_store_ops_at(i)->scope->topk_paths != NULL)
-				sift_store_ops_at(i)->scope->topk_paths(root, input_rel, output_rel);
-		if (sift_enable_agg)
-		{
-			sift_v6_topk_paths(root, input_rel, output_rel);
-			sift_v6_add_rows_paths(root, input_rel, output_rel);
-		}
-		return;
-	}
-	if (stage != UPPERREL_GROUP_AGG)
-		return;
 	if (input_rel->reloptkind == RELOPT_JOINREL)
 	{
 		group_exprs = sift_v6_group_exprs_of(root);
@@ -885,6 +864,33 @@ sift_agg_v6_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *
 	sift_v6_unnest_exists_paths(root, input_rel, output_rel, (GroupPathExtraData *) extra, group_exprs);
 	sift_v6_scan_paths(root, input_rel, output_rel, (GroupPathExtraData *) extra, group_exprs);
 	sift_v6_sorted_group_paths(root, output_rel);
+}
+
+void
+sift_agg_v6_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
+{
+
+	if (stage == UPPERREL_DISTINCT)
+	{
+		sift_v6_distinct_paths(root, input_rel, output_rel);
+		return;
+	}
+	if (stage == UPPERREL_ORDERED)
+	{
+		for (int i = 0; i < sift_store_ops_count(); i++)
+			if (sift_store_ops_at(i)->scope != NULL && sift_store_ops_at(i)->scope->topk_paths != NULL)
+				sift_store_ops_at(i)->scope->topk_paths(root, input_rel, output_rel);
+		if (sift_enable_agg)
+		{
+			sift_v6_topk_paths(root, input_rel, output_rel);
+			sift_v6_add_rows_paths(root, input_rel, output_rel);
+		}
+		return;
+	}
+	if (stage != UPPERREL_GROUP_AGG)
+		return;
+	group_agg_paths(root, input_rel, output_rel, extra);
+	sift_v6_order_paths(root, output_rel);
 }
 
 typedef struct DependentCols

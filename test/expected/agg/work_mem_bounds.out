@@ -20,30 +20,26 @@ PREPARE full_star AS SELECT d.label_a, count(f.id), count(d.id) FROM facts f FUL
 PREPARE anti_star AS SELECT f.counter_a, count(*) FROM facts f WHERE NOT EXISTS (SELECT 1 FROM dim_a d WHERE d.id = f.dim_a_id) GROUP BY 1 ORDER BY 1;
 PREPARE left_pairs AS SELECT d.label_a, count(*) FROM facts f LEFT JOIN dim_a d ON d.id = f.dim_a_id AND d.id + f.counter_a > 3 GROUP BY d.label_a ORDER BY 1;
 EXPLAIN (COSTS OFF) EXECUTE left_star;
-             QUERY PLAN              
--------------------------------------
- Sort
-   Sort Key: d.label_a
-   ->  Custom Scan (SiftAggV6)
-         Index: facts_col
-         Pushed Aggregates: count(*)
-         Star Dimensions: 1
-         Lookup Joins: dim_a (left)
-         ->  Seq Scan on dim_a d
-(8 rows)
+          QUERY PLAN           
+-------------------------------
+ Custom Scan (SiftAggV6)
+   Index: facts_col
+   Pushed Aggregates: count(*)
+   Star Dimensions: 1
+   Lookup Joins: dim_a (left)
+   ->  Seq Scan on dim_a d
+(6 rows)
 
 EXPLAIN (COSTS OFF) EXECUTE full_star;
-                    QUERY PLAN                     
----------------------------------------------------
- Sort
-   Sort Key: d.label_a
-   ->  Custom Scan (SiftAggV6)
-         Index: facts_col
-         Pushed Aggregates: count(id), count(d.id)
-         Star Dimensions: 1
-         Lookup Joins: dim_a (full)
-         ->  Seq Scan on dim_a d
-(8 rows)
+                 QUERY PLAN                  
+---------------------------------------------
+ Custom Scan (SiftAggV6)
+   Index: facts_col
+   Pushed Aggregates: count(id), count(d.id)
+   Star Dimensions: 1
+   Lookup Joins: dim_a (full)
+   ->  Seq Scan on dim_a d
+(6 rows)
 
 EXPLAIN (COSTS OFF) EXECUTE anti_star;
              QUERY PLAN              
@@ -60,17 +56,15 @@ EXPLAIN (COSTS OFF) EXECUTE anti_star;
 (9 rows)
 
 EXPLAIN (COSTS OFF) EXECUTE left_pairs;
-             QUERY PLAN              
--------------------------------------
- Sort
-   Sort Key: d.label_a
-   ->  Custom Scan (SiftAggV6)
-         Index: facts_col
-         Pushed Aggregates: count(*)
-         Star Dimensions: 1
-         Lookup Joins: dim_a (left)
-         ->  Seq Scan on dim_a d
-(8 rows)
+          QUERY PLAN           
+-------------------------------
+ Custom Scan (SiftAggV6)
+   Index: facts_col
+   Pushed Aggregates: count(*)
+   Star Dimensions: 1
+   Lookup Joins: dim_a (left)
+   ->  Seq Scan on dim_a d
+(6 rows)
 
 EXECUTE left_star;
  label_a | count  
