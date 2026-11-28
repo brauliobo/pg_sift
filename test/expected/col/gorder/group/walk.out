@@ -44,13 +44,14 @@ $$ SELECT gw_chk(format('SELECT id, g, created FROM @ ORDER BY %s LIMIT %s OFFSE
 SELECT result, count(*) FROM gw_all() GROUP BY 1 ORDER BY 1;
  result | count 
 --------+-------
- units  |    48
-(1 row)
+ units  |    24
+ walk   |    24
+(2 rows)
 
 SELECT gw_chk('SELECT g FROM @ ORDER BY g LIMIT 50 OFFSET 3000') AS g_alone, gw_chk('SELECT g FROM @ ORDER BY g DESC LIMIT 50') AS g_alone_desc;
  g_alone | g_alone_desc 
 ---------+--------------
- units   | units
+ walk    | walk
 (1 row)
 
 -- a condition on another column: the second order lists every row and tests nothing, so the walk is not used (the units are read, as for any other key) and the answers are the table's;
@@ -62,8 +63,9 @@ $$ SELECT gw_chk(format('SELECT id, g, created FROM @ WHERE %s ORDER BY %s LIMIT
 SELECT result, count(*) FROM gw_flt() GROUP BY 1 ORDER BY 1;
  result | count 
 --------+-------
- units  |    72
-(1 row)
+ units  |    30
+ walk   |    42
+(2 rows)
 
 -- the same with the walk off: the scan that does not walk reads the units, under the mask of the condition
 CREATE TABLE gr (LIKE gw);
@@ -110,14 +112,16 @@ INSERT INTO gp SELECT * FROM gw WHERE id > 100000;
 SELECT result, count(*) FROM gw_all() GROUP BY 1 ORDER BY 1;
  result | count 
 --------+-------
- units  |    48
-(1 row)
+ units  |    24
+ walk   |    24
+(2 rows)
 
 SELECT result, count(*) FROM gw_flt() GROUP BY 1 ORDER BY 1;
  result | count 
 --------+-------
- units  |    72
-(1 row)
+ units  |    36
+ walk   |    36
+(2 rows)
 
 SELECT sift.col_promote('gw_i') >= 0 AS promoted;
  promoted 
@@ -129,8 +133,9 @@ VACUUM gw;
 SELECT result, count(*) FROM gw_all() GROUP BY 1 ORDER BY 1;
  result | count 
 --------+-------
- units  |    48
-(1 row)
+ units  |    24
+ walk   |    24
+(2 rows)
 
 DELETE FROM gw WHERE id % 53 = 0;
 DELETE FROM gp WHERE id % 53 = 0;
@@ -139,21 +144,24 @@ UPDATE gp SET g = (g + 1) % 330 WHERE id % 97 = 0;
 SELECT result, count(*) FROM gw_all() GROUP BY 1 ORDER BY 1;
  result | count 
 --------+-------
- units  |    48
-(1 row)
+ units  |    24
+ walk   |    24
+(2 rows)
 
 VACUUM gw;
 SELECT result, count(*) FROM gw_all() GROUP BY 1 ORDER BY 1;
  result | count 
 --------+-------
- units  |    48
-(1 row)
+ units  |    24
+ walk   |    24
+(2 rows)
 
 SELECT result, count(*) FROM gw_flt() GROUP BY 1 ORDER BY 1;
  result | count 
 --------+-------
- units  |    72
-(1 row)
+ units  |    36
+ walk   |    36
+(2 rows)
 
 DROP TABLE gw, gn, gp, gq, gr;
 DROP FUNCTION gw_chk(text), gw_all(), gn_chk(text), gw_flt(), gr_chk(text);

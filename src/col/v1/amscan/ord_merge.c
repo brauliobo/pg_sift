@@ -351,12 +351,31 @@ sift_ordm_repeated(const SiftOrdMerge *g)
 	return g->repeat;
 }
 
-/* The cut is taken again while this many rows of the OFFSET are left to take, at most this many times */
-#define GORD_SKIP_LEFT		32
-#define GORD_SKIP_PASSES	3
+/* The source of the entry sift_ordm_next gave last: with its address, what sift_ordm_values reads */
+int
+sift_ordm_src(const SiftOrdMerge *g)
+{
+	return g->prev->src;
+}
 
-/* An OFFSET of a text key shorter than this is walked: the cut below costs about as many string fetches as the walk of 2,000 entries */
-#define GORD_TEXT_SKIP_MIN	2048
+void
+sift_ordm_values(const SiftOrdMerge *g, int leaf, const int *seg, const SiftKey *tid, uint32 n, int64 *val, uint8 *st)
+{
+	sift_col_gorder_values(g->src, leaf, seg, tid, n, val, st);
+}
+
+bool
+sift_ordm_short(const SiftOrdMerge *g)
+{
+	return g->short_;
+}
+
+const char *
+sift_ordm_str(const SiftOrdMerge *g, uint32 *len)
+{
+	*len = g->last_len;
+	return g->last_str;
+}
 
 bool
 sift_ordm_ends(const SiftOrdMerge *g)

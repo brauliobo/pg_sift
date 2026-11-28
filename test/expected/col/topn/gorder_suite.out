@@ -185,24 +185,24 @@ INSERT INTO tq SELECT row_number() OVER (), q FROM unnest(ARRAY[
 SELECT n, global_order(replace(q, '@', 'tt')) AS global_order, same(q) AS answers FROM tq ORDER BY n;
  n  | global_order | answers 
 ----+--------------+---------
-  1 | f            | t
-  2 | f            | t
-  3 | f            | t
-  4 | f            | t
-  5 | f            | t
-  6 | f            | t
-  7 | f            | t
-  8 | f            | t
+  1 | t            | t
+  2 | t            | t
+  3 | t            | t
+  4 | t            | t
+  5 | t            | t
+  6 | t            | t
+  7 | t            | t
+  8 | t            | t
   9 | f            | t
  10 | f            | t
- 11 | f            | t
+ 11 | t            | t
  12 | f            | t
  13 | f            | t
- 14 | f            | t
+ 14 | t            | t
  15 | f            | t
  16 | f            | t
- 17 | f            | t
- 18 | f            | t
+ 17 | t            | t
+ 18 | t            | t
  19 | f            | t
  20 | f            | t
 (20 rows)

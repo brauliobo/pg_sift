@@ -329,6 +329,7 @@ typedef struct SiftV6Spec
 	uint32		topk;			/* LIMIT + OFFSET of the query when the node gives the best groups in order (0: all groups, unordered) */
 	List	   *topk_count;		/* a row Top-N whose LIMIT and OFFSET an execution gives (expressions of parameters): the two, whose sum is its K (topk is the planner's guess); NIL: topk is the K */
 	Node	   *skip;			/* a row Top-N under a Limit that has no OFFSET: the OFFSET of the statement, whose rows the node passes over itself (NULL: none) */
+	uint64		skip_rows;		/* at run time, a row Top-N of one relation: the rows of skip, the first of which its store may pass over unread (SiftV6ScanStats.rows_skipped) */
 	int			ntopk;
 	SiftV6TopKItem topk_item[SIFT_V6_MAX_TOPK_ITEMS];
 	bool		topk_ties;		/* the best K and every row that ties the K-th on the sort items: the sort keys past them, which the node does not read, are sorted above it */
@@ -677,9 +678,11 @@ typedef struct SiftV6ScanStats
 	uint64		bridge_tids;
 	uint64		bridge_rows;	/* the rows the scan read that the bridges keep: the matches it found in the store */
 	uint64		global_order_reads;	/* row Top-Ns answered off an order of the key the store keeps (the order arrays of Format 1), not off its units */
+	uint64		global_order_fetches;
 	uint32		dist_stream_units;	/* the units a count(DISTINCT) read in the order of the zones of its column (agg/sweep_dist.c), and whether it gave the sweep up */
 	bool		dist_stream_given_up;
 	uint64		run_heads;		/* units of a row Top-N whose best rows the heads of their sorted runs gave, not read (Format 1) */
+	uint64		rows_skipped;	/* the first rows of SiftV6Spec.skip_rows the store passed over unread: the rows of the Top-N follow them */
 } SiftV6ScanStats;
 
 /* The next chunk of the hits of the spec's text query as a finalized bridge that holds no lossy page, false at the end of the hits */

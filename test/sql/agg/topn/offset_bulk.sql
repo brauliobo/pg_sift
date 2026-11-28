@@ -4,6 +4,8 @@
 -- buffer, and a second pass of the same scan (a rewind).
 CREATE EXTENSION pg_sift_test CASCADE;
 CREATE EXTENSION pg_sift_helpers;
+-- the global order is the order arrays of a Format 1 index
+SET sift.test_create_format1 = on;
 SET sift.async_maintenance = off;
 SET max_parallel_maintenance_workers = 0;
 SET max_parallel_workers_per_gather = 0;
@@ -60,7 +62,8 @@ $$ SELECT ob_chk(format('SELECT id, %s AS k FROM ob ORDER BY %s %s NULLS %s, %s,
    FROM unnest(ARRAY['n', 't']) c, unnest(ARRAY['ASC', 'DESC']) d, unnest(ARRAY['FIRST', 'LAST']) nl, unnest(ARRAY['id', 'id DESC', 'dt', 'dt DESC NULLS LAST', 'ts DESC', 'ts NULLS FIRST']) k2,
 	    unnest(ARRAY[2100, 7000]) o GROUP BY 1 ORDER BY 1 $$;
 
--- a condition on a column other than the key (IS NULL, IS NOT NULL, integer and date comparisons, AND and OR) is decided from the units for the entries that are exact, the heap says for the others
+-- a condition on a column other than the key (IS NULL, IS NOT NULL, integer and date comparisons, AND and OR): the groups of ties of n are too small to read their columns from the units, so the walk
+-- would confirm every entry before the OFFSET in the heap, and the units cost less
 CREATE FUNCTION ob_filt() RETURNS TABLE (result text, n bigint) LANGUAGE sql AS
 $$ SELECT ob_chk(format('SELECT id, %s AS k FROM ob WHERE %s ORDER BY %s %s, id LIMIT 20 OFFSET %s', c, w, c, d, o)) AS result, count(*)
    FROM unnest(ARRAY['n']) c, unnest(ARRAY['ASC', 'DESC']) d,
@@ -106,9 +109,9 @@ END $$;
 SELECT o, og_fetches(format('SELECT id, g FROM og ORDER BY g, id LIMIT 20 OFFSET %s', o)) BETWEEN 0 AND 100 AS read_not_fetched FROM unnest(ARRAY[5000, 9000, 15000]) o;
 -- the same under a condition on another column: decided from the units, not by the heap rows of the entries before the OFFSET
 SELECT o, og_fetches(format('SELECT id, g FROM og WHERE %s ORDER BY g, id LIMIT 20 OFFSET %s', w, o)) BETWEEN 0 AND 100 AS cond_read FROM unnest(ARRAY['w IS NOT NULL', 'w >= 0 AND w IS NOT NULL']) w, unnest(ARRAY[3000, 5000]) o;
--- the pages of a table that a third of the rows were updated in are not all-visible: every entry is confirmed by the heap once (the cut's, the group's) and the 20 rows go out
+-- the pages of a table that a third of the rows were updated in are not all-visible: every entry is confirmed by the heap once (the cut's, the group's) and the 20 rows go out with the keys it confirmed
 UPDATE og SET pad = repeat('y', 100) WHERE id % 3 = 0;
-SELECT o, og_fetches(format('SELECT id, g FROM og ORDER BY g, id LIMIT 20 OFFSET %s', o)) = (o / 2000) * 2000 + 2000 + 20 AS one_fetch FROM unnest(ARRAY[5000, 9000, 15000]) o;
+SELECT o, og_fetches(format('SELECT id, g FROM og ORDER BY g, id LIMIT 20 OFFSET %s', o)) = (o / 2000) * 2000 + 2000 AS one_fetch FROM unnest(ARRAY[5000, 9000, 15000]) o;
 DROP FUNCTION og_fetches(text);
 DROP TABLE og;
 

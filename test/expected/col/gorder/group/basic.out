@@ -123,8 +123,8 @@ VACUUM gg;
 SELECT result, count(*) FROM gg_all() GROUP BY 1 ORDER BY 1;
     result    | count 
 --------------+-------
- global order |   262
- units        |    90
+ global order |   264
+ units        |    88
 (2 rows)
 
 SELECT * FROM gg_mm_all();
@@ -148,8 +148,8 @@ SELECT sift.col_verify('gg_i');
 SELECT result, count(*) FROM gg_all() GROUP BY 1 ORDER BY 1;
     result    | count 
 --------------+-------
- global order |   269
- units        |    83
+ global order |   272
+ units        |    80
 (2 rows)
 
 SELECT sift.col_merge('gg_i'::regclass, true) >= 0 AS merged;

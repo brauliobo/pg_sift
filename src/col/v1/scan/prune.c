@@ -614,6 +614,7 @@ sift_col_zone_rows(SiftColSource *src, const SiftColZoneTest *tests, int ntests,
 	uint32		n = 0,
 				cap = 0;
 	ZoneUnit   *zu;
+	const bool	ranked = src->schema->cols[col].store == SIFT_COLS_INT;
 
 	for (int i = 0; i < src->nseg; i++)
 		cap += src->seg[i].seg->nsb;
@@ -629,7 +630,7 @@ sift_col_zone_rows(SiftColSource *src, const SiftColZoneTest *tests, int ntests,
 			if (!zone_kept(src, seg, u, tests, ntests))
 				continue;
 			sift_cseg_zone(seg, col, u, &z);
-			if (z.nvals == 0)
+			if (z.nvals == 0 || !ranked)
 				rows += seg->sbdir[u].nrows;
 			else
 				zu[n++] = (ZoneUnit) {.lo = desc ? ~z.max : z.min,.hi = desc ? ~z.min : z.max,.rows = seg->sbdir[u].nrows};

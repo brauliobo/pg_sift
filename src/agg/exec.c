@@ -35,6 +35,7 @@
 #include "agg/scope/marker.h"
 #include "agg/stats.h"
 #include "agg/topn/rows.h"
+#include "agg/topn/topn.h"
 #include "agg/topn/topk_run.h"
 #include "core/maint/pacer.h"
 #include "access/tableam.h"
@@ -405,6 +406,9 @@ rows_fetch(const SiftV6Spec *spec)
 static void
 v6_run_rows(V6State *st, EState *estate)
 {
+	const int64 skip = sift_v6_offset_value(st->spec->skip, st->css.ss.ps.ps_ExprContext);
+
+	st->spec->skip_rows = st->spec->nparts == 0 ? (uint64) skip : 0;
 	if (st->spec->topk_count != NIL)
 		st->spec->topk = sift_v6_rows_given_k(st->spec->topk_count, st->css.ss.ps.ps_ExprContext);
 	st->rows = sift_v6_rows_new(st->gcx, st->spec);
@@ -423,7 +427,7 @@ v6_run_rows(V6State *st, EState *estate)
 		src->fetch_slot = table_slot_create(src->heap, NULL);
 	}
 	sift_v6_rows_finish(st->rows);
-	sift_v6_rows_skip(st->rows, sift_v6_offset_value(st->spec->skip, st->css.ss.ps.ps_ExprContext));
+	sift_v6_rows_skip(st->rows, skip - (int64) st->stats.rows_skipped);
 	if (st->group != NULL)
 		v6_totals(st);
 }
@@ -446,6 +450,7 @@ v6_next_row(V6State *st, TupleTableSlot *slot)
 	src = &st->sources[source];
 	sift_f2_tid_set(&tid, addr);
 	SIFT_INVARIANT(src->fetch == NULL || table_index_fetch_tuple(src->fetch, &tid, st->css.ss.ps.state->es_snapshot, src->fetch_slot, &again, &dead), "a row the scan kept is not in the heap");
+	st->stats.global_order_fetches += src->fetch != NULL && st->stats.global_order_reads > 0;
 	foreach_node(TargetEntry, te, ((CustomScan *) st->css.ss.ps.plan)->custom_scan_tlist)
 	{
 		const SiftV6RowOut *out = &spec->out[i];
@@ -732,7 +737,10 @@ v6_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	if (st->spec->rows)
 		sift_v6_rows_explain(es, st->spec);
 	if (es->analyze && st->stats.global_order_reads > 0)
+	{
 		ExplainPropertyBool("Global Order", true, es);
+		sift_v6_topn_explain_fetches(es, st->stats.global_order_fetches);
+	}
 	if (es->analyze && st->stats.run_heads > 0)
 		ExplainPropertyUInteger("Units Answered By Run Head", NULL, st->stats.run_heads, es);
 	if (es->analyze && st->rows != NULL && sift_v6_rows_coded_out(st->rows) > 0)

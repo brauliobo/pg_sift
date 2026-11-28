@@ -75,7 +75,7 @@ $$;
 SELECT * FROM on_the_order();
  range_from | range_desc | range_between | offset_in_the_buffer_range | nulls_first 
 ------------+------------+---------------+----------------------------+-------------
- t          | t          | f             | f                          | t
+ t          | t          | f             | t                          | t
 (1 row)
 
 SELECT same('SELECT d AS k FROM @ ORDER BY d LIMIT 700') AS ties_asc, same('SELECT d AS k FROM @ ORDER BY d DESC LIMIT 700') AS ties_desc;
@@ -108,7 +108,7 @@ SELECT * FROM sweep(2);
 SELECT * FROM on_the_order();
  range_from | range_desc | range_between | offset_in_the_buffer_range | nulls_first 
 ------------+------------+---------------+----------------------------+-------------
- t          | t          | f             | f                          | t
+ t          | t          | f             | t                          | t
 (1 row)
 
 -- the buffer promoted, then written again
@@ -130,7 +130,7 @@ SELECT * FROM sweep(3);
 SELECT * FROM on_the_order();
  range_from | range_desc | range_between | offset_in_the_buffer_range | nulls_first 
 ------------+------------+---------------+----------------------------+-------------
- t          | t          | f             | f                          | t
+ t          | t          | f             | t                          | t
 (1 row)
 
 SELECT sift.col_verify('t_ix');

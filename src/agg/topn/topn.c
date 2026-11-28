@@ -38,6 +38,7 @@
 #include "agg/topn/topn.h"
 #include "agg/settings.h"
 #include "core/errctx.h"
+#include "core/explain.h"
 #include "core/memtrack.h"
 
 
@@ -844,6 +845,16 @@ topn_rescan(CustomScanState *node)
 		topn_rewind(st);
 }
 
+void
+sift_v6_topn_explain_fetches(ExplainState *es, uint64 n)
+{
+	SiftExplainLine ln;
+
+	sift_explain_begin(&ln, es, "Top-N Run");
+	sift_explain_int(&ln, "Heap Fetches", NULL, "heap fetches", (int64) n, SIFT_XI_KEEP);
+	sift_explain_end(&ln);
+}
+
 static void
 topn_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 {
@@ -856,6 +867,8 @@ topn_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	sift_v6_gpu_explain(&st->gpu, es);
 	if (st->tourn != NULL && st->src.global_order)
 		ExplainPropertyBool("Global Order", true, es);
+	if (es->analyze && st->src.fetches != NULL)
+		sift_v6_topn_explain_fetches(es, st->src.fetches(st->src.src));
 	if (st->tourn != NULL)
 		sift_v6_explain_count(es, "Top-N Rows", (int64) st->spec->rows);
 	if (st->tourn != NULL)
