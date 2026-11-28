@@ -26,6 +26,7 @@
 #include "agg/qual/qual.h"
 #include "agg/refuse.h"
 #include "agg/scope/marker.h"
+#include "agg/unnest/array_len.h"
 #include "agg/unnest/jsonb.h"
 #include "col/am/preds.h"
 #include "col/col.h"
@@ -382,7 +383,7 @@ batch_clause(V6Plan *p, Expr *where)
 		return false;
 	if (!p->is_table)
 		sift_v6_input_init_info(&in, p->index);
-	clause = sift_v6_plan_json_test(p, where, true);
+	clause = sift_v6_unnest_length_vars(p, sift_v6_plan_json_test(p, where, true));
 	clause = (Expr *) chosen_alternatives((Node *) clause, &rows);
 	ChangeVarNodes((Node *) clause, p->rel->relid, SIFT_V6_BQ_RELID, 0);
 	if (!sift_v6_bq_plan_ok(p->root, &in, clause))

@@ -10,6 +10,7 @@
 #include "nodes/nodeFuncs.h"
 #include "utils/fmgroids.h"
 
+#include "agg/unnest/array_len.h"
 #include "agg/unnest/jsonb.h"
 #include "col/am.h"
 
@@ -82,4 +83,71 @@ sift_v6_elem_fn_oid(SiftV6ElemFn fn)
 		default:
 			return F_JSONB_TO_RECORDSET;
 	}
+}
+
+static int
+length_lane(const FuncExpr *f)
+{
+	if (f->funcid == F_CARDINALITY)
+		return 1;
+	if (f->funcid == F_ARRAY_LENGTH && IsA(lsecond(f->args), Const))
+	{
+		const Const *dim = lsecond_node(Const, f->args);
+
+		if (!dim->constisnull && DatumGetInt32(dim->constvalue) == 1)
+			return 2;
+	}
+	return 0;
+}
+
+static int
+length_leaf(const V6Plan *p, const Expr *arg, int lane)
+{
+	const SiftV6XElem *e = &p->xseed->elem;
+	const Var  *v = (const Var *) arg;
+
+	if (!IsA(arg, Var) || v->varno != p->rel->relid || v->varlevelsup != 0 || v->varattno <= 0)
+		return -1;
+	for (int a = 1; a <= p->index->ncolumns; a++)
+		if (p->index->indexkeys[a - 1] == v->varattno)
+		{
+			const int head = p->leaves.first[a];
+
+			if (sift_col_def_arrlen_head(&p->leaves.schema->cols[head]))
+				return head + lane;
+			if (a == e->attno && lane == 1)
+				return e->group_leaf;
+		}
+	return -1;
+}
+
+static Node *
+length_vars(Node *n, V6Plan *p)
+{
+	if (n != NULL && IsA(n, FuncExpr))
+	{
+		const FuncExpr *f = (const FuncExpr *) n;
+		const int lane = length_lane(f);
+		const int leaf = lane == 0 ? -1 : length_leaf(p, linitial(f->args), lane);
+
+		if (leaf >= 0 && leaf < SIFT_V6_JVIRT_SPAN)
+			return (Node *) makeVar(p->rel->relid, SIFT_V6_JHELD_VATT + leaf, INT4OID, -1, InvalidOid, 0);
+	}
+	return expression_tree_mutator(n, length_vars, p);
+}
+
+Expr *
+sift_v6_unnest_length_vars(V6Plan *p, Expr *qual)
+{
+	if (p->index == NULL || p->xseed == NULL || !p->xseed->unnest || p->xseed->elem.fn != SV6E_UNNEST || p->xseed->elem.group_leaf < 0)
+		return qual;
+	return (Expr *) length_vars((Node *) qual, p);
+}
+
+SiftVec
+sift_v6_unnest_cardinality(const SiftArrayLayout *layout, const uint64 *valid, int64 *values)
+{
+	for (uint32 i = 0; i < layout->n_parents; i++)
+		values[i] = layout->lengths[i];
+	return (SiftVec) {.type = SVEC_I64,.len = layout->n_parents,.data = values,.valid = (uint64 *) valid,.all_valid = valid == NULL,.dense = true};
 }

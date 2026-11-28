@@ -13,6 +13,7 @@
 #include "col/source_fold.h"
 #include "col/v1_engine/store_ops_unnest.h"
 #include "core/popcount.h"
+#include "agg/unnest/array_len.h"
 
 /* the vector a column of the table is read as: a numeric as the scaled integers its leaf holds, or as datums when the plan reads it so (a PostgreSQL qual of the batches) */
 static SiftVecType
@@ -293,6 +294,7 @@ restrict_quals(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
 	SiftBatchSel *bs = &u->bs;
 	const int	words = (b->n + 63) / 64;
 	uint64		heap[SIFT_VEC_WORDS];
+	int64		cardinality[SIFT_VEC_LEN + SIFT_VEC_PAD / sizeof(int64)] pg_attribute_aligned(SIFT_VEC_ALIGN);
 
 	bs->n_raw = b->n;
 	bs->n_active = 0;
@@ -305,7 +307,7 @@ restrict_quals(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
 	bs->all_active = bs->n_active == bs->n_raw;
 	bs->has_sel = false;
 	for (int i = 0; i < u->nbq; i++)
-		u->bqv[i] = u->fv[u->bqcol[i]];
+		u->bqv[i] = u->bqcol[i] < 0 ? sift_v6_unnest_cardinality(&eb->layout, eb->doc_valid, cardinality) : u->fv[u->bqcol[i]];
 	sift_v6_bq_filter(u->bq, bs);
 	for (int w = 0; w < words; w++)
 		bs->mask[w] |= heap[w];
@@ -403,7 +405,7 @@ bq_col(void *arg, const SiftV6InCol *c)
 	UnRun	   *u = arg;
 	const SiftV6Col col = sift_v6_vatt_is_json(c->attno) ? sift_v6_spec_vatt_col(u->spec, c->attno, c->typid, c->scale) : (SiftV6Col) {.attno = c->attno,.typid = c->typid,.scale = c->scale};
 
-	u->bqcol[u->nbq] = sift_v1_unnest_col_index(u, &col, false);
+	u->bqcol[u->nbq] = sift_v6_unnest_cardinality_input(&u->x->elem, c) ? -1 : sift_v1_unnest_col_index(u, &col, false);
 	return &u->bqv[u->nbq++];
 }
 

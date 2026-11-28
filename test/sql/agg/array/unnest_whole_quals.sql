@@ -1,4 +1,4 @@
--- A condition on a whole array beside an unnest (array_length, cardinality, @> of an array column) reads the array itself, which the batches of the unnest
+-- A condition on a whole array beside an unnest (a length without a stored lane, @> of an array column) reads the array itself, which the batches of the unnest
 -- do not hold: the statement keeps the normal plan, and its rows are the normal plan's; a condition on a plain column still runs in the scan.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
@@ -18,7 +18,7 @@ VACUUM (FREEZE, ANALYZE) arw;
 
 SELECT n, runs_in_scan(q) AS in_scan, outcome(q, false) = outcome(q, true) AS same
 FROM (VALUES
-	('length of the unnested array', 'SELECT count(*) FROM arw e, unnest(e.ta) u WHERE array_length(e.ta, 1) = 4'),
+	('length of the unnested array', 'SELECT count(*) FROM arw e, unnest(e.ta) u WHERE array_length(e.ta, CASE WHEN e.org = 0 THEN 2 ELSE 1 END) = 4'),
 	('length of another array', 'SELECT count(*) FROM arw e, unnest(e.tb) u WHERE array_length(e.ma, 2) IS NOT NULL'),
 	('cardinality and containment', 'SELECT min(u), count(DISTINCT e.id) FROM arw e, unnest(e.tb) u WHERE (cardinality(e.na) > 1 OR e.org = 9) AND e.ta @> ARRAY[''t3'']'),
 	('plain column', 'SELECT u, count(*) FROM arw e, unnest(e.ta) u WHERE e.org < 5 GROUP BY 1')) s(n, q)
