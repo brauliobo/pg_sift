@@ -20,8 +20,11 @@ extern bool sift_agg_having_to_where(Query *q, bool apply);
 /* ... a one-row sub-select without FROM joined LATERAL, its columns made the expressions it computes, or the outputs that may raise of one with FROM computed by the query, taken the same way ... */
 extern bool sift_agg_inline_laterals(Query *q, bool apply);
 
-/* ... and a scalar sub-select of one aggregate, an EXISTS or a LATERAL sub-select of aggregates tied to the query by equalities of columns made a join to the table grouped by them, taken when it costs less */
+/* ... a scalar sub-select of one aggregate, an EXISTS or a LATERAL sub-select of aggregates tied to the query by equalities of columns made a join to the table grouped by them, taken when it costs less */
 extern bool sift_agg_flat_decorrelate(Query *q, bool apply);
+
+/* ... and the count of the parents that have (or lack) a child of a unique key counted as the distinct keys of the children, taken when it costs less */
+extern bool sift_agg_invert_parents(Query *q, bool apply);
 
 /*
  * lateral_inline.c, for agg/plan/lateral_union.c: may the columns raising (attnos) of the LATERAL entry rti move to where q reads them: the lateral is joined to the one table of a

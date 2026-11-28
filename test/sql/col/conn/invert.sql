@@ -1,6 +1,6 @@
--- The parents that have a child, counted by the planner as the distinct keys of the children that have a parent (agg/flat/invert.c), and the aggregates of a parent left-joined to its
--- children made for each key of the children first (agg/flat/partial.c): the rows are those of the normal plan whatever happens to either table, and a parent key that is not unique, or a
--- shape that is not a count, keeps the statement as written.
+-- The parents that have a child, counted by the planner as the distinct keys of the children that have a parent (agg/plan/flat_rewrite.c), and the aggregates of a parent left-joined to
+-- its children made by the scan of the children with the parent its preserved lookup: the rows are those of the normal plan whatever happens to either table, and a parent key that is not
+-- unique, or a shape that is not a count, keeps the statement as written.
 CREATE EXTENSION pg_sift;
 -- Format 1: the connection stamps and journals are Format 1.
 SET sift.test_create_format1 = on;
@@ -10,7 +10,7 @@ SET sift.agg_force = on;
 SET sift.backend_cache_kb = 0;
 SET sift.shared_cache_kb = 0;
 
--- the answer under the agg scan and under the normal plan, and whether the child was counted by its keys (the distinct keys of the children, or, for the parents that lack a child, the scan of the children that keeps the parents nothing matched)
+-- the answer under the agg scan and under the normal plan, and whether the child was read first (the distinct keys of the children, or the scan of the children with the parent a preserved lookup)
 CREATE FUNCTION invert_run(q text, OUT same boolean, OUT inverted boolean)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -25,7 +25,7 @@ BEGIN
 	EXECUTE 'SELECT coalesce(json_agg(t)::text, '''') FROM (' || q || ') t' INTO b;
 	SET LOCAL sift.enable_agg = on;
 	same := a = b;
-	inverted := p LIKE '%count(DISTINCT%' OR p LIKE '%"o (subquery) (left)%' OR (p LIKE '%(preserved)%' AND p LIKE '%IS NULL%');
+	inverted := p LIKE '%count(DISTINCT%' OR p LIKE '%(preserved)%';
 END $$;
 
 CREATE TABLE accounts (id int PRIMARY KEY, region int, name text) WITH (autovacuum_enabled = false);
