@@ -7,6 +7,8 @@ LOAD 'pg_sift';
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000;
 SET random_page_cost = 10000;
+-- containment runs in the scan on an index of format 2 (Format 1 keeps the normal plan): the indexes are made in format 2
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE co_clean (id int, g int, doc jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO co_clean
 SELECT i, i % 5,
