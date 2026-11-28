@@ -311,16 +311,17 @@ sift_v6_null_test_folded(const SiftV6Rel *rel, const Node *n)
 {
 	const NullTest *nt = IsA(n, NullTest) ? (const NullTest *) n : NULL;
 	const BooleanTest *bt = IsA(n, BooleanTest) ? (const BooleanTest *) n : NULL;
+	const Expr *arg = bt != NULL ? bt->arg : is_notclause(n) ? get_notclausearg(n) : NULL;
 	NullTest   *flip;
 
 	if (nt != NULL && !nt->argisrow && IsA(nt->arg, Var) && ((const Var *) nt->arg)->varno == rel->relid && ((const Var *) nt->arg)->varlevelsup == 0 &&
 		bms_is_empty(((const Var *) nt->arg)->varnullingrels) && bms_is_member(((const Var *) nt->arg)->varattno, rel->notnull))
 		return (Node *) makeBoolConst(nt->nulltesttype == IS_NOT_NULL, false);
-	if (bt == NULL || !IsA(bt->arg, NullTest))
+	if (arg == NULL || !IsA(arg, NullTest))
 		return NULL;
-	if (bt->booltesttype == IS_TRUE || bt->booltesttype == IS_NOT_FALSE)
-		return copyObject((Node *) bt->arg);
-	flip = copyObject((NullTest *) bt->arg);
+	if (bt != NULL && (bt->booltesttype == IS_TRUE || bt->booltesttype == IS_NOT_FALSE))
+		return copyObject((Node *) arg);
+	flip = copyObject((NullTest *) arg);
 	flip->nulltesttype = flip->nulltesttype == IS_NULL ? IS_NOT_NULL : IS_NULL;
 	return (Node *) flip;
 }
