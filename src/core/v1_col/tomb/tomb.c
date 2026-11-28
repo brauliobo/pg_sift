@@ -283,9 +283,9 @@ tomb_mem_entries(void)
 
 /* The bytes of the batch a statement reads the log in, and sorts: working memory, half of work_mem (the sort makes a copy of its size), within the cache */
 static uint64
-tomb_batch_bytes(void)
+tomb_batch_bytes(int mem_kb)
 {
-	return Min((uint64) sift_backend_cache_kb * 1024, (uint64) work_mem * 1024 / 2);
+	return Min((uint64) sift_backend_cache_kb * 1024, (uint64) mem_kb * 1024 / 2);
 }
 
 /* Drops each row lock the next entry of its version by the same xact ends (FOR UPDATE then UPDATE): readers answer the same, the update decides and gives xmax */
@@ -302,7 +302,7 @@ drop_spent_locks(SiftTomb *a, uint32 n)
 
 /* Adds freshly synced entries: sorted into the small recent array, which joins the main one when it grows; past the memory the log may keep they go to a run */
 static void
-tomb_add(SiftTombLog *t, SiftTomb *batch, uint32 n)
+tomb_add(SiftTombLog *t, SiftTomb *batch, uint32 n, uint64 limit)
 {
 	for (uint32 i = 0; i < n; i++)
 		if (batch[i].kind == SIFT_TOMB_DVEC)
@@ -333,7 +333,7 @@ tomb_add(SiftTombLog *t, SiftTomb *batch, uint32 n)
 		if (t->nrecent > Max(TOMB_RECENT_MAX, t->nents / 4))
 			tomb_flatten(t);
 	}
-	if (t->spill && (uint64) t->nents + t->nrecent > tomb_mem_entries())
+	if (t->spill && (uint64) t->nents + t->nrecent > limit)
 		tomb_spill(t);
 }
 
@@ -421,25 +421,24 @@ tomb_sync_header(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir, uint6
 }
 
 static void
-tomb_sync(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir)
+tomb_sync(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir, bool maintenance)
 {
 	const SiftSegEntry *e;
 	Buffer		buf;
-	uint64		n;
-	BlockNumber blk;
-	SiftTomb *batch = NULL;
-	uint32		nbatch = 0,
-				capbatch = 0,
-				lastcnt;
-	uint64		synced;
-	uint64		chunk = t->spill ? Max(1, tomb_batch_bytes() / SIFT_TOMB_ENTRY_BYTES / 4) : PG_UINT32_MAX;
-	BlockNumber visited = 0,
-				last;
-	MemoryContext bcx,
-				oldcxt = CurrentMemoryContext;
+	SiftTomb   *batch = NULL;
+	uint32		nbatch = 0, capbatch = 0, lastcnt;
+	uint64		n, synced;
+	uint64		batch_bytes = tomb_batch_bytes(maintenance && t->spill ? sift_mem_maint_kb() : work_mem);
+	uint64		working = batch_bytes / SIFT_TOMB_ENTRY_BYTES;
+	uint64		limit = maintenance || t->written > working ? working : tomb_mem_entries();
+	uint64		chunk = t->spill ? Max(1, working / 4) : PG_UINT32_MAX;
+	BlockNumber blk, visited = 0, last;
+	MemoryContext bcx, oldcxt = CurrentMemoryContext;
 
 	if ((e = tomb_sync_header(rel, t, dir, &n, &blk)) == NULL)
 		return;
+	if (t->spill && (uint64) t->nents + t->nrecent > limit)
+		tomb_spill(t);
 	if (n == t->synced)
 		return;
 	/* the header says how many entries are new: the batch holds them, or a chunk of them that the memory of the log allows (appenders may add more while it is read) */
@@ -447,7 +446,7 @@ tomb_sync(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir)
 	bcx = AllocSetContextCreate(CurrentMemoryContext, "sift tomb sync batch", ALLOCSET_SMALL_SIZES);
 	SiftMemTracker mt_tomb_sync_batch;
 
-	sift_mem_init_sub(&mt_tomb_sync_batch, "tomb_sync_batch", bcx, false, tomb_batch_bytes() + 16 * 1024);
+	sift_mem_init_sub(&mt_tomb_sync_batch, "tomb_sync_batch", bcx, false, batch_bytes + 16 * 1024);
 	capbatch = Max(64, Min(n - t->synced, chunk) + SIFT_TOMB_CAP);
 	MemoryContextSwitchTo(bcx);
 	batch = palloc(capbatch * sizeof(SiftTomb));
@@ -488,7 +487,7 @@ tomb_sync(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir)
 		if (nbatch >= chunk)
 		{
 			sift_mem_assert_within(&mt_tomb_sync_batch);
-			tomb_add(t, batch, nbatch);
+			tomb_add(t, batch, nbatch, limit);
 			nbatch = 0;
 			t->synced = synced;
 			t->last = last;
@@ -498,7 +497,7 @@ tomb_sync(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir)
 	if (nbatch > 0)
 	{
 		sift_mem_assert_within(&mt_tomb_sync_batch);
-		tomb_add(t, batch, nbatch);
+		tomb_add(t, batch, nbatch, limit);
 	}
 	t->synced = synced;
 	t->last = last;
@@ -509,7 +508,7 @@ tomb_sync(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir)
 void
 sift_tomb_sync(Relation rel, SiftTombLog *t)
 {
-	tomb_sync(rel, t, *t->dir);
+	tomb_sync(rel, t, *t->dir, false);
 }
 
 void
@@ -529,13 +528,13 @@ sift_tomb_sync_header(Relation rel, SiftTombLog *t)
 void
 sift_tomb_sync_at(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir)
 {
-	tomb_sync(rel, t, dir);
+	tomb_sync(rel, t, dir, false);
 }
 
 void
 sift_tomb_sync_all(Relation rel, SiftTombLog *t)
 {
-	tomb_sync(rel, t, *t->dir);
+	tomb_sync(rel, t, *t->dir, true);
 }
 
 /* The run of entries for key in the sorted array a: its first element and length */
@@ -992,6 +991,7 @@ sift_tomb_forget(SiftTombLog *t)
 void
 sift_tomb_xact_end(SiftTombLog *t)
 {
+	t->written = 0;
 	if (t->spilled.nruns > 0 || t->hotspilled.nruns > 0)
 		tomb_unread(t, t->gen, t->hdr);
 }

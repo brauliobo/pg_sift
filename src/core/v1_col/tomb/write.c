@@ -94,6 +94,7 @@ sift_tomb_append_many(Relation rel, SiftTombLog *t, const SiftTomb *ents, int n)
 	if ((e = sift_tomb_find_seg(*t->dir)) == NULL)
 		corrupt(rel, "There is no tombstone segment.");
 	tomb_append_seg(rel, e, ents, n);
+	t->written += n;
 	UnlockPage(rel, SIFT_TOMB_LOCK_BLKNO, ShareLock);
 }
 
