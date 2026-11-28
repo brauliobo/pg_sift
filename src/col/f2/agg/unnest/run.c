@@ -835,7 +835,7 @@ stream_init(UnRun *u, int s, AttrNumber heap_att)
 }
 
 static void
-unrun_init(UnRun *u, const SiftV6Spec *spec, SiftV6ScanStats *stats)
+unrun_init(UnRun *u, const SiftV6Spec *spec, Relation heap, SiftV6ScanStats *stats)
 {
 	u->spec = spec;
 	u->row_slot = -1;
@@ -856,6 +856,7 @@ unrun_init(UnRun *u, const SiftV6Spec *spec, SiftV6ScanStats *stats)
 		u->estate = CreateExecutorState();
 		MemoryContextSwitchTo(u->estate->es_query_cxt);
 		u->hqual = spec->exec->heap_qual;
+		u->hrow = MakeSingleTupleTableSlot(RelationGetDescr(heap), &TTSOpsVirtual);
 		for (int s = 0; s < u->nst; s++)
 			u->st[s].arr = sift_v6_ext_stream_array(u->x, s) != NULL ? ExecPrepareExpr(unconstify(Expr *, sift_v6_ext_stream_array(u->x, s)), u->estate) : NULL;
 		u->probe = u->st[0].rec != NULL ? sift_v6_late_probe_open(u->x->late_probe, u->x->late_where, u->estate, u->st[0].rec) : NULL;
@@ -909,6 +910,7 @@ sift_f2_unnest_close(UnRun *u)
 	sift_v6_vet_end(&u->vet);
 	if (u->estate != NULL)
 	{
+		ExecDropSingleTupleTableSlot(u->hrow);
 		FreeExprContext(u->econtext, true);
 		FreeExecutorState(u->estate);
 	}
@@ -939,7 +941,7 @@ sift_f2_unnest_open(UnRun *u, const SiftV6Spec *spec, SiftV6Group *g, Relation h
 
 	*u = (UnRun) {.host = index != NULL ? index : heap,.table = index == NULL,.snap = snap};
 	r = host_leaves(u->host, u->table);
-	unrun_init(u, spec, stats);
+	unrun_init(u, spec, heap, stats);
 	setup_cols(u, &r);
 	setup_clauses(u, &r);
 	sift_f2_unnest_setup_bq(u, &r);

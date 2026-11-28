@@ -132,6 +132,7 @@ typedef struct UnRun
 	UnMap		map[SIFT_F2_PULL_MAX_GROUPS];
 	EState	   *estate;			/* the quals of the table as a row of the heap is tested with them */
 	ExprContext *econtext;
+	TupleTableSlot *hrow;		/* the heap row the vet holds, in the virtual slot the node compiled the quals of the table for */
 	ExprState  *hqual;
 	SiftV6LateProbe *probe;		/* the expressions that read a member whose cast raised (SiftV6Ext.late_probe) */
 	SiftClause	where;
