@@ -103,6 +103,23 @@ restricted_rel(PlannerInfo *root, const RelOptInfo *dim, List *conds)
 	return rel;
 }
 
+/* a plan the process of the scan runs alone: not a Gather of workers, which the node prices as a cold read of every page of the table */
+static bool
+serial_plan(const Path *p)
+{
+	return p->param_info == NULL && p->pathtype != T_Gather && p->pathtype != T_GatherMerge;
+}
+
+/* the cheapest plan of rel that the process of the scan runs alone, best if none is cheaper */
+static Path *
+cheapest_serial(const RelOptInfo *rel, Path *best)
+{
+	foreach_ptr(Path, p, rel->pathlist)
+		if (serial_plan(p) && (!serial_plan(best) || p->total_cost < best->total_cost))
+			best = p;
+	return best;
+}
+
 /* CPU work per B-tree entry and heap row, in units of a sequentially read heap row. */
 #define KEYED_TUPLE_COST 2.1
 #define KEYED_SAMPLE_KEYS 16
@@ -178,9 +195,8 @@ key_path(PlannerInfo *root, const IndexOptInfo *ix, RestrictInfo *cond, double e
 }
 
 static Path *
-analyzed_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, int nkeys, const AttrNumber *probe_attno, const Var *const *key)
+analyzed_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, int nkeys, const AttrNumber *probe_attno, const Var *const *key, Path *best)
 {
-	Path	   *best = dim->cheapest_total_path;
 	List	   *conds = NIL;
 	RelOptInfo *rel;
 
@@ -196,16 +212,12 @@ analyzed_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, in
 		return best;
 	rel = restricted_rel(root, dim, conds);
 	create_index_paths(root, rel);
-	foreach_ptr(Path, p, rel->pathlist)
-		if (p->param_info == NULL && p->total_cost < best->total_cost)
-			best = p;
-	return best;
+	return cheapest_serial(rel, best);
 }
 
 static Path *
-unanalyzed_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, Oid relid, int nkeys, const AttrNumber *probe_attno, const Var *const *key)
+unanalyzed_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, Oid relid, int nkeys, const AttrNumber *probe_attno, const Var *const *key, Path *best)
 {
-	Path	   *best = dim->cheapest_total_path;
 
 	for (int k = 0; k < nkeys; k++)
 	{
@@ -241,9 +253,11 @@ unanalyzed_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, 
 Path *
 sift_v6_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, SiftV6JoinMode mode, int nkeys, const AttrNumber *probe_attno, const Var *const *key)
 {
+	Path	   *best = cheapest_serial(dim, dim->cheapest_total_path);
+
 	if (dim->reloptkind != RELOPT_BASEREL || dim->indexlist == NIL || planner_rt_fetch(dim->relid, root)->rtekind != RTE_RELATION ||
 		(mode != SV6J_INNER_EQUI && mode != SV6J_LEFT_EQUI && mode != SV6J_SEMI_EQUI && mode != SV6J_ANTI_EQUI))
-		return dim->cheapest_total_path;
+		return best;
 
 	/* A constant list on a join key is the only shape that can use a keyed dimension scan. */
 	bool has_keys = false;
@@ -251,7 +265,7 @@ sift_v6_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, Sif
 	for (int k = 0; k < nkeys && !has_keys; k++)
 		has_keys = probe_attno[k] != 0 && fact_key_list(fact, probe_attno[k]) != NULL;
 	if (!has_keys)
-		return dim->cheapest_total_path;
+		return best;
 
 	const Oid relid = planner_rt_fetch(dim->relid, root)->relid;
 	Relation heap = table_open(relid, NoLock);
@@ -259,8 +273,8 @@ sift_v6_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, Sif
 
 	table_close(heap, NoLock);
 	if (estimated)
-		return analyzed_dim_path(root, fact, dim, nkeys, probe_attno, key);
+		return analyzed_dim_path(root, fact, dim, nkeys, probe_attno, key, best);
 	if (!enable_indexscan || dim->lateral_relids != NULL || !agg_rel_security_ok(root, dim))
-		return dim->cheapest_total_path;
-	return unanalyzed_dim_path(root, fact, dim, relid, nkeys, probe_attno, key);
+		return best;
+	return unanalyzed_dim_path(root, fact, dim, relid, nkeys, probe_attno, key, best);
 }
