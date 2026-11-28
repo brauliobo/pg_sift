@@ -864,6 +864,7 @@ sift_f2_unnest_count_grans(const UnRun *u, const SiftF2PullStats *since)
 
 	u->stats->grans += (uint64) (now->granules_read - since->granules_read);
 	u->stats->grans_pruned_zone += (uint64) (pruned_grans(now) - pruned_grans(since));
+	u->stats->grans_pruned_dict += (uint64) (now->granules_elem_dict_skipped - since->granules_elem_dict_skipped);
 }
 
 void
@@ -915,6 +916,8 @@ sift_f2_unnest_open(UnRun *u, const SiftV6Spec *spec, SiftV6Group *g, Relation h
 	for (int i = 0; i < u->ncols; i++)
 		u->pcol[i] = i;
 	u->where_preds = !u->table && sift_f2_unnest_where_preds(u, &r, keys, nkeys, &u->ps);
+	if (!u->table)
+		sift_f2_unnest_elem_preds(u, &u->ps);
 }
 
 void

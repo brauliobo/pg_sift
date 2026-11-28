@@ -776,6 +776,7 @@ sift_v6_explain_scan_stats(const SiftV6ScanStats *s, SiftExplainStatsV6 *ex)
 	ex->src_filters = s->src_filters;
 	ex->point_rows = s->point_rows;
 	ex->grans_pruned_skip = s->grans_pruned_skip;
+	ex->grans_pruned_dict = s->grans_pruned_dict;
 	ex->grans_preagg = s->grans_preagg;
 	ex->grans_preagg_delta = s->grans_preagg_delta;
 	ex->grans_preagg_super = s->grans_preagg_super;

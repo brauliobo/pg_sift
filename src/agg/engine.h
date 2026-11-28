@@ -656,6 +656,7 @@ typedef struct SiftV6ScanStats
 	uint64		grans;			/* granules (units) the scan read, and those the zones and the skipping indexes ruled out unread */
 	uint64		grans_pruned_zone;
 	uint64		grans_pruned_skip;
+	uint64		grans_pruned_dict;	/* granules a dictionary of the part said no row of passes, ruled out unread */
 	uint64		point_rows;		/* the rows of the granules read that the point directory of the index named (col/f2/point_dir.h) */
 	uint64		src_filters;	/* the equalities of a periodic calendar step whose ranges the source left the granules outside of unread (agg/periodic.c) */
 	uint64		rows;

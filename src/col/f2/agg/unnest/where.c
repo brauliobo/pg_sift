@@ -1,5 +1,6 @@
 /*
- * col/f2/agg/unnest/where.c - the quals of the table an unnest reads (SiftV6Ext.where) as predicates of the leaves of the index, which the pull of the unnest prunes its granules by.
+ * col/f2/agg/unnest/where.c - the quals of the table an unnest reads (SiftV6Ext.where) as predicates of the leaves of the index, and the equalities of the elements every row it keeps has
+ * (sift_v6_ext_required_elems) as predicates of the element leaves, which the pull of the unnest prunes its granules by.
  */
 /* check-memory: allow-allocs the keys and predicates follow the quals of one statement */
 #include "postgres.h"
@@ -8,6 +9,8 @@
 #include "utils/lsyscache.h"
 
 #include "agg/qual/qual.h"
+#include "agg/unnest/jsonb.h"
+#include "agg/unnest/test.h"
 #include "col/am/preds.h"
 #include "col/f2/agg/unnest/int.h"
 
@@ -70,4 +73,24 @@ sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar,
 	ps->npred = sift_col_preds_keep(preds, n);
 	ps->pred = preds;
 	return ps->npred == nstar + list_length(u->x->where);
+}
+
+void
+sift_f2_unnest_elem_preds(UnRun *u, SiftF2PullSpec *ps)
+{
+	const SiftV6XElem *el = u->st[0].el;
+	bool		calls;
+	const List *eqs = sift_v6_ext_required_elems(u->x, 0, &calls);
+	SiftColPred *preds = palloc(Max(list_length(eqs), 1) * sizeof(SiftColPred));
+	SiftColValue *vals = palloc0(Max(list_length(eqs), 1) * sizeof(SiftColValue));
+	int			n = 0;
+
+	foreach_node(OpExpr, o, eqs)
+	{
+		const int	c = ((const Var *) linitial(o->args))->varattno - SIFT_V6_ELEM_VATT;
+
+		n += !el->col_kind[c] && el->col_leaf[c] >= 0 && sift_col_eq_pred(el->col_leaf[c], o, &preds[n], &vals[n]);
+	}
+	ps->nelem_pred = n;
+	ps->elem_pred = preds;
 }

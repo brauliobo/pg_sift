@@ -1,7 +1,7 @@
 /*
  * col/f2/pull_prune.h - what the predicates of a pull (col/f2/sink/ext.h) leave of an index: the partitions whose key range or time bounds miss them, the parts likewise, the granules of a
  * part outside its key marks (SEC_KEY_MARKS) or the zones of the lead key column, the granules whose zones of a leaf of the predicates say no row passes, and the granules in which no element of an
- * array passes the predicates of the elements. Every test errs towards reading: a predicate that no zone or mark can answer rules out nothing.
+ * array passes the predicates of the elements, by the zones of their leaves or the dictionary of a string leaf in the part. Every test errs towards reading: a predicate that no zone or mark can answer rules out nothing.
  *
  * The slab of a partition (the rows not yet in a part) is never ruled out by the time bounds, which are those of the parts, nor by a zone: only by the key range of its partition.
  */
@@ -38,8 +38,11 @@ typedef struct SiftF2PullPrune
 	int			nfull;			/* the spans the key marks leave of the whole part: spans is their share of a range of it */
 	uint32		full[SIFT_F2_MAX_RANGES][2];
 	SiftZone  **zones;			/* of pred and then elem: the zones of the granules of the leaf, NULL: the part keeps none */
+	bool	   *elem_dict_none;	/* of elem: no string of the dictionary of its leaf in the part passes it */
 	const SiftVariantExcSummary *exc;
 	int			nexc;
+	const SiftVariantExcSummary *patch;	/* of them, the leaves of granules a column delta patches */
+	int			npatch;
 } SiftF2PullPrune;
 
 extern void sift_f2_pull_prune_begin(SiftF2PullPrune *pr, Relation index, const SiftF2PullSpec *spec);
@@ -69,7 +72,15 @@ extern bool sift_f2_pull_prune_all(const SiftF2PullPrune *pr, uint32 g);
 extern void sift_f2_pull_prune_rows(const SiftF2PullPrune *pr, const SiftLazyGranule *lg, const SiftGranuleView *v, uint32 g, uint64 *rows);
 /* The elements of the rows (a bit for each of the n rows of the layout) as ascending runs [runs[k][0], runs[k][1]), allocated in the current memory context; true: they are every element */
 extern bool sift_f2_pull_elem_runs(const SiftArrayLayout *lay, const uint64 *rows, uint32 n, uint32 (**runs)[2], int *nruns);
-/* Whether the zones of the element leaves say that no element of granule g, which has n_elems of them, passes the predicates of the elements */
-extern bool sift_f2_pull_prune_elems(const SiftF2PullPrune *pr, uint32 g, uint32 n_elems);
+typedef enum SiftF2ElemVerdict
+{
+	SIFT_F2_ELEMS_MAYBE,
+	SIFT_F2_ELEMS_NONE_ZONE,	/* the zone of an element leaf of granule g rules every element out */
+	SIFT_F2_ELEMS_NONE_DICT		/* the dictionary of a string leaf of the part holds no string that passes, its chunk in the granule (v), coded by it, holds no value it could not code (a JSON null is
+								 * none), and no column delta patches it */
+} SiftF2ElemVerdict;
+
+/* What the zones of the element leaves and the dictionaries of the part say of the elements of granule g (opened as v), which has n_elems of them, and the predicates of the elements */
+extern SiftF2ElemVerdict sift_f2_pull_prune_elems(const SiftF2PullPrune *pr, const SiftGranuleView *v, uint32 g, uint32 n_elems);
 
 #endif							/* SIFT_COL_F2_PULL_PRUNE_H */

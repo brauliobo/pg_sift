@@ -590,11 +590,11 @@ live_poison(const SiftF2Pull *p)
 	return false;
 }
 
-/* whether the zones of the element leaves say that no element of the granule passes */
-static bool
+/* what the zones and the dictionaries of the element leaves say of the elements of the granule */
+static SiftF2ElemVerdict
 elems_ruled_out(const SiftF2Pull *p)
 {
-	return p->spec.nelem_pred > 0 && p->grp[0].has_layout && sift_f2_pull_prune_elems(&p->prune, p->g, p->grp[0].n_elems);
+	return p->spec.nelem_pred > 0 && p->grp[0].has_layout ? sift_f2_pull_prune_elems(&p->prune, &p->gv, p->g, p->grp[0].n_elems) : SIFT_F2_ELEMS_MAYBE;
 }
 
 /* no element: every row has empty arrays, and the elements are not read; the rows a layout cannot hold are still the consumer's */
@@ -621,7 +621,7 @@ begin_granule(SiftF2Pull *p)
 	const SiftDvGran *dg = p->dv != NULL ? sift_dv_granule(p->dv, p->g) : NULL;
 	uint64		dead[SIFT_DV_MASK_WORDS];
 	bool		any_dead = false;
-	bool		no_elems;
+	SiftF2ElemVerdict elems;
 	MemoryContext old;
 	uint64	   *tids;
 
@@ -646,14 +646,17 @@ begin_granule(SiftF2Pull *p)
 	finish_live(p, any_dead ? dead : NULL);
 	if (p->spec.ngroups > 0)
 		begin_layout(p);
-	no_elems = elems_ruled_out(p);
-	if (no_elems && !live_poison(p))
+	elems = elems_ruled_out(p);
+	if (elems != SIFT_F2_ELEMS_MAYBE && !live_poison(p))
 	{
-		p->stats.granules_elem_skipped++;
+		if (elems == SIFT_F2_ELEMS_NONE_DICT)
+			p->stats.granules_elem_dict_skipped++;
+		else
+			p->stats.granules_elem_skipped++;
 		MemoryContextSwitchTo(old);
 		return false;
 	}
-	if (no_elems)
+	if (elems != SIFT_F2_ELEMS_MAYBE)
 	{
 		empty_layout(p);
 		p->stats.granules_elem_elided++;

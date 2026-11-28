@@ -30,6 +30,7 @@ typedef struct SiftV6ParSummary
 	uint64		grans_scanned;
 	uint64		grans_pruned_zone;
 	uint64		grans_pruned_skip;
+	uint64		grans_pruned_dict;
 	uint64		grans_preagg;
 	uint64		grans_preagg_delta;
 	uint64		grans_preagg_super;

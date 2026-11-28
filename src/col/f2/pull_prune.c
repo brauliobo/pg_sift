@@ -61,22 +61,29 @@ sift_f2_pull_prune_part(const SiftF2PullPrune *pr, const SiftPartitionEntry *e, 
 	return !pr->possible || !sift_f2_part_overlaps(d, &pr->keys) || !sift_f2_part_meets_time(d, &win);
 }
 
+/* exc (n of them, ascending by granule and leaf) names the leaf of granule g */
 static bool
-has_exception(const SiftF2PullPrune *pr, uint32 g, int leaf)
+names(const SiftVariantExcSummary *exc, int n, uint32 g, int leaf)
 {
 	int			lo = 0,
-				hi = pr->nexc;
+				hi = n;
 
 	while (lo < hi)
 	{
 		int			mid = lo + ((hi - lo) >> 1);
 
-		if (pr->exc[mid].granule < g || (pr->exc[mid].granule == g && pr->exc[mid].col < leaf))
+		if (exc[mid].granule < g || (exc[mid].granule == g && exc[mid].col < leaf))
 			lo = mid + 1;
 		else
 			hi = mid;
 	}
-	return lo < pr->nexc && pr->exc[lo].granule == g && pr->exc[lo].col == leaf;
+	return lo < n && exc[lo].granule == g && exc[lo].col == leaf;
+}
+
+static bool
+has_exception(const SiftF2PullPrune *pr, uint32 g, int leaf)
+{
+	return names(pr->exc, pr->nexc, g, leaf);
 }
 
 static SiftZone *
@@ -93,7 +100,7 @@ read_zones(const SiftF2PullPrune *pr, int leaf)
 	return z;
 }
 
-/* a granule whose leaf of a predicate a column delta patches has no zone of it that decides for it */
+/* a granule whose leaf of a predicate a column delta patches has no zone or dictionary of it that decides for it */
 static void
 add_patch_exceptions(SiftF2PullPrune *pr, const SiftColDeltaPartMap *cd)
 {
@@ -102,7 +109,24 @@ add_patch_exceptions(SiftF2PullPrune *pr, const SiftColDeltaPartMap *cd)
 
 	for (int k = 0; k < pr->npred + pr->nelem; k++)
 		pruned_leaf[(k < pr->npred ? pr->pred[k] : pr->elem[k - pr->npred]).col] = true;
+	pr->patch = sift_cdi_exceptions(cd, NULL, 0, pruned_leaf, ncols, &pr->npatch);
 	pr->exc = sift_cdi_exceptions(cd, pr->exc, pr->nexc, pruned_leaf, ncols, &pr->nexc);
+}
+
+/* of each predicate of the elements on a string leaf coded by a dictionary of the part: whether no string of it passes */
+static void
+elem_dicts(SiftF2PullPrune *pr, Relation index, const SiftPart *part)
+{
+	const SiftPartDicts *ds = pr->nelem > 0 ? sift_part_dicts(index, part) : NULL;
+
+	pr->elem_dict_none = palloc0(Max(pr->nelem, 1) * sizeof(bool));
+	for (int k = 0; k < pr->nelem; k++)
+	{
+		const SiftPartDict *d = sift_part_dict_find(ds, pr->elem[k].col, SIFT_DICT_KIND_STR);
+		const SiftDictPredCache *dc = d != NULL && !SIFT_COLOP_IS_EXT(pr->elem[k].op) ? sift_dict_pred_prepare(&pr->elem[k], d->n, d->off, d->bytes) : NULL;
+
+		pr->elem_dict_none[k] = dc != NULL && dc->n_matches + dc->n_maybe == 0;
+	}
 }
 
 void
@@ -123,6 +147,7 @@ sift_f2_pull_prune_open(SiftF2PullPrune *pr, Relation index, const SiftPart *par
 	add_patch_exceptions(pr, cd);
 	for (int k = 0; k < nleaf; k++)
 		pr->zones[k] = read_zones(pr, (k < pr->npred ? pr->pred[k] : pr->elem[k - pr->npred]).col);
+	elem_dicts(pr, index, part);
 	if (pr->npred == 0)
 	{
 		pr->nspans = ng > 0;
@@ -242,8 +267,19 @@ sift_f2_pull_prune_all(const SiftF2PullPrune *pr, uint32 g)
 	return true;
 }
 
-bool
-sift_f2_pull_prune_elems(const SiftF2PullPrune *pr, uint32 g, uint32 n_elems)
+SiftF2ElemVerdict
+sift_f2_pull_prune_elems(const SiftF2PullPrune *pr, const SiftGranuleView *v, uint32 g, uint32 n_elems)
 {
-	return zones_rule_out(pr, pr->npred, pr->nelem, g, n_elems);
+	if (zones_rule_out(pr, pr->npred, pr->nelem, g, n_elems))
+		return SIFT_F2_ELEMS_NONE_ZONE;
+	for (int k = 0; k < pr->nelem; k++)
+	{
+		const int	leaf = pr->elem[k].col;
+
+		const SiftChunkRef *ref = &v->hdr->chunks[leaf + 1];
+
+		if (pr->elem_dict_none[k] && (ref->enc & SIFT_ENC_PART_DICT) && !(ref->flags & SIFT_CHUNK_HAS_OVERFLOW) && !names(pr->patch, pr->npatch, g, leaf))
+			return SIFT_F2_ELEMS_NONE_DICT;
+	}
+	return SIFT_F2_ELEMS_MAYBE;
 }

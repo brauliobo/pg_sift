@@ -119,6 +119,7 @@ typedef struct SiftF2PullStats
 	int64		granules_key_skipped;	/* of the parts read: outside the key marks, or the zones of the lead key column */
 	int64		granules_zone_skipped;	/* by the zones of the leaves of pred */
 	int64		granules_elem_skipped;	/* by the zones of the element leaves of elem_pred: no element passes, and no row the layout cannot hold is live: nothing of the granule was read */
+	int64		granules_elem_dict_skipped;	/* the same by the dictionary of an element leaf in the part */
 	int64		granules_elem_elided;	/* the same, but a live row the layout cannot hold: its columns were read, and no element chunk */
 	int64		granules_read;
 	int64		child_chunks;			/* the chunks of element columns asked of the storage: none when the spec names the lengths and no element column, or the granule has no element */

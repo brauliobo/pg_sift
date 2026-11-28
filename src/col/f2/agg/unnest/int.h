@@ -246,4 +246,7 @@ extern void sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row);
  */
 extern bool sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar, SiftF2PullSpec *ps);
 
+/* the equalities of the elements of stream 0 every row the statement keeps has, as predicates of its element leaves: the pull reads no element of a granule whose zones rule one out (where.c) */
+extern void sift_f2_unnest_elem_preds(UnRun *u, SiftF2PullSpec *ps);
+
 #endif							/* SIFT_COL_F2_V6_UNNEST_INT_H */

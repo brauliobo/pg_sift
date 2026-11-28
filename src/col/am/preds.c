@@ -546,6 +546,18 @@ numeric_preds(const SiftColDef *def, const ScanKeyData *key, SiftColPred *p, Col
 	return true;
 }
 
+bool
+sift_col_eq_pred(int leaf, const OpExpr *eq, SiftColPred *p, SiftColValue *v)
+{
+	const Const *k = lsecond(eq->args);
+
+	if (OidIsValid(eq->inputcollid) && !get_collation_isdeterministic(eq->inputcollid))
+		return false;
+	key_value(k->consttype, k->consttypmod, k->constvalue, v);
+	*p = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_EQ,.nvals = 1,.vals = v,.collid = eq->inputcollid};
+	return true;
+}
+
 /* The leaf holds the scaled integer of a narrow numeric and the bytes of a text: a wide or imaged numeric, a char without a length and a text of a nondeterministic collation are equal by more than their stored form, so the heap decides */
 static bool
 leaf_decides(const SiftColDef *def, Oid typid, Oid collid)

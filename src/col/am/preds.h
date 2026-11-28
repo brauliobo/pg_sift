@@ -45,6 +45,9 @@ extern int	sift_col_shape_op(const SiftColDef *def, StrategyNumber s);
 /* The constant of a key as a predicate value of the leaf (an integer, date, timestamp, boolean, float, text, char(n) or uuid) */
 extern void key_value(Oid argtype, int32 typmod, Datum d, SiftColValue *v);
 
+/* `column = constant` (an OpExpr whose second argument is a Const) as the predicate p of the leaf, its value in v; false when the leaf cannot decide it (a nondeterministic collation) */
+extern bool sift_col_eq_pred(int leaf, const OpExpr *eq, SiftColPred *p, SiftColValue *v);
+
 extern bool xtime_pair(Oid coltype, Oid argtype);
 
 /* Both are integer types, whose stored values are int64 whatever the width: a comparison across them is exact */
