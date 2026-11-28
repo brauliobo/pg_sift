@@ -63,14 +63,14 @@ dim_scan(PlanState *ps, DimScan *ds)
 	*ds = (DimScan) {.varno = scan->scanrelid,.quals = scan->plan.qual,.tlist = scan->plan.targetlist};
 	if (IsA(ps, SeqScanState))
 		ds->desc = RelationGetDescr(((ScanState *) ps)->ss_currentRelation);
-	else if (IsA(ps, IndexOnlyScanState) && ((const IndexOnlyScan *) scan)->indexorderby == NIL &&
-			 sift_store_ops_for_oid(((const IndexOnlyScan *) scan)->indexid, false) != NULL)
+	else if (IsA(ps, IndexOnlyScanState))
 	{
 		const IndexOnlyScan *ios = (const IndexOnlyScan *) scan;
 
+		if (ios->indexqual != NIL || ios->indexorderby != NIL || sift_store_ops_for_oid(ios->indexid, false) == NULL)
+			return false;
 		ds->varno = INDEX_VAR;
 		ds->desc = ExecTypeFromTL(ios->indextlist);
-		ds->quals = list_concat_copy(ios->indexqual, scan->plan.qual);
 		ds->indexoid = ios->indexid;
 	}
 	else

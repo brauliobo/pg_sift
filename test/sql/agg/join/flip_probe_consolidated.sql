@@ -285,7 +285,6 @@ UPDATE parent SET region = (region + 1) % 100 WHERE id % 13 = 0;
 SELECT * FROM report('parent written');
 
 -- the child written: a child of a parent that had none, a child moved to another parent, a key made NULL, rows deleted
--- With workers eligible, the parent scan can load the children with v < 5 by their index after the writes.
 INSERT INTO child SELECT 300000 + i, 20001 + i % 500, i % 50, date '2026-12-01', true FROM generate_series(1, 2000) i;
 UPDATE child SET parent_id = 5 WHERE id % 61 = 0;
 UPDATE child SET parent_id = NULL WHERE id % 71 = 0;
@@ -652,9 +651,8 @@ CREATE SCHEMA s10;
 GRANT USAGE ON SCHEMA s10 TO PUBLIC;
 SET search_path = s10, public;
 SET sift.test_create_format1 = on;
--- A table that was loaded and never vacuumed or analyzed has reltuples = -1 and nothing visible in its visibility map: the planner's own estimate of the rows (from the pages and the row
--- width) decides, as it does for the plans around it, and the plans are the same in the three states. A join and a NOT EXISTS of the large btree table are scans with the table as a
--- lookup, as is a correlated LIMIT 1 child; the EXISTS keeps the normal plan, and the NOT IN is a test of each row against the hashed sub-select, no lookup.
+-- A join, a NOT EXISTS and a correlated LIMIT 1 use a lookup in all three visibility and statistics states.
+-- The EXISTS uses a lookup with statistics and no all-visible pages. The NOT IN tests each row against the hashed sub-select.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;

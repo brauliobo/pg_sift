@@ -9,7 +9,7 @@ SET jit = off;
 SET sift.agg_force = on;
 SET sift.backend_cache_kb = 0;
 SET sift.shared_cache_kb = 0;
-CREATE FUNCTION reads(q text, OUT same boolean, OUT scans text, OUT leaf_reads int, OUT heap_fetches int, OUT proofs int)
+CREATE FUNCTION reads(q text, OUT same boolean, OUT scans text, OUT leaf_reads int, OUT heap_fetches int, OUT proofs int, OUT parent_index boolean)
 LANGUAGE plpgsql AS $$
 DECLARE
 	p jsonb;
@@ -27,6 +27,7 @@ BEGIN
 	leaf_reads := coalesce(jsonb_path_query_first(p, '$.**."Parent Leaf Reads"')::text::int, 0);
 	heap_fetches := coalesce(jsonb_path_query_first(p, '$.**."Parent Heap Fetches"')::text::int, 0);
 	proofs := coalesce(jsonb_path_query_first(p, '$.**."Found Proofs"')::text::int, 0);
+	parent_index := jsonb_path_exists(p, '$.** ? (@."Index Name" == "dim_col" && exists(@."Index Cond") && @."Actual Loops" > 0)');
 END $$;
 CREATE TABLE dim (id int PRIMARY KEY, region int NOT NULL, label text NOT NULL, opened date NOT NULL, tier numeric(8, 2) NOT NULL) WITH (autovacuum_enabled = false);
 INSERT INTO dim SELECT i, i % 7, 'l' || i % 30, date '2026-01-01' + i % 60, i / 4.0 FROM generate_series(1, 20000) i;
@@ -63,22 +64,29 @@ INSERT INTO shapes VALUES
 -- parent to child: the child scanned, the parent's columns as its lookup, the child's columns from its own leaves
 	(5, 'parent to child', 'SELECT d.region, count(f.id), sum(f.v) FROM dim d LEFT JOIN fact f ON f.dim_id = d.id GROUP BY 1 ORDER BY 1'),
 	(6, 'parent to child', 'SELECT d.label, count(f.id) FROM dim d LEFT JOIN fact f ON f.dim_id = d.id AND f.ok GROUP BY 1 ORDER BY 1'),
--- parent to child: the parents that have a child, counted from the child's keys and the flag of the connection
+-- parent to child: scan the parents for the existence of a matching child
 	(7, 'parent to child', 'SELECT count(*) FROM dim d WHERE EXISTS (SELECT 1 FROM fact f WHERE f.dim_id = d.id AND f.v < 3)'),
 	(8, 'parent to child', 'SELECT count(*) FROM dim d WHERE NOT EXISTS (SELECT 1 FROM fact f WHERE f.dim_id = d.id AND f.v < 1)');
 SELECT s.n, s.direction, r.same, r.scans, r.leaf_reads > 0 AS parent_leaves, r.heap_fetches AS parent_heap, r.proofs
 	FROM shapes s, LATERAL reads(s.sql) r ORDER BY s.n;
- n |    direction    | same |      scans       | parent_leaves | parent_heap | proofs 
----+-----------------+------+------------------+---------------+-------------+--------
- 1 | child to parent | t    | fact_col         | t             |           0 |      0
- 2 | child to parent | t    | fact_col         | t             |           0 |      0
- 3 | child to parent | t    | fact_col         | t             |           0 |      0
- 4 | child to parent | t    | fact_col         | t             |           0 |      0
- 5 | parent to child | t    | fact_col         | t             |           0 |      0
- 6 | parent to child | t    | fact_col         | t             |           0 |      0
- 7 | parent to child | t    | fact_col         | f             |           0 |      1
- 8 | parent to child | t    | dim_col fact_col | f             |           0 |      1
+ n |    direction    | same |  scans   | parent_leaves | parent_heap | proofs 
+---+-----------------+------+----------+---------------+-------------+--------
+ 1 | child to parent | t    | fact_col | t             |           0 |      0
+ 2 | child to parent | t    | fact_col | t             |           0 |      0
+ 3 | child to parent | t    | fact_col | t             |           0 |      0
+ 4 | child to parent | t    | fact_col | f             |           0 |      0
+ 5 | parent to child | t    | fact_col | t             |           0 |      0
+ 6 | parent to child | t    | fact_col | t             |           0 |      0
+ 7 | parent to child | t    | dim_col  | f             |           0 |      0
+ 8 | parent to child | t    | dim_col  | f             |           0 |      0
 (8 rows)
+
+-- the restricted parent lookup executes the qualified index scan
+SELECT parent_index FROM reads((SELECT sql FROM shapes WHERE n = 4));
+ parent_index 
+--------------
+ t
+(1 row)
 
 DROP TABLE fact, dim, shapes CASCADE;
 DROP FUNCTION reads(text);
