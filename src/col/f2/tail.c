@@ -489,7 +489,7 @@ rehome_slabs(Relation rel)
 static void
 rehome_run(Relation rel)
 {
-	if (sift_maint_standby_streams() || !ConditionalLockRelation(rel, AccessExclusiveLock))
+	if (sift_maint_standby_streams() || sift_fsm_scanned_here(rel) || !ConditionalLockRelation(rel, AccessExclusiveLock))
 		return;
 	if (rehome_slabs(rel))
 	{

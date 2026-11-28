@@ -240,6 +240,8 @@ typedef struct SiftTailShrinkResult
 } SiftTailShrinkResult;
 
 extern SiftTailShrinkResult sift_fsm_tail_shrink(Relation rel);
+/* A scan or cursor of this backend has the relation open besides its caller: the AccessExclusiveLock of an exclusive cut, which never conflicts with the backend's own locks, keeps no reader of an older manifest out then */
+extern bool sift_fsm_scanned_here(Relation rel);
 
 /* The free blocks this backend holds for the relation file (the extents a move of a part prefers) are dropped with the file: set_new_filelocator and TRUNCATE (core/f2/fsm/cache.c) */
 extern void sift_fsm_cache_discard_rel(Relation rel);

@@ -839,12 +839,20 @@ note_shrink(Relation rel, bool done)
 	sift_xlog_done(&x);
 }
 
+bool
+sift_fsm_scanned_here(Relation rel)
+{
+	return rel->rd_refcnt > 1;
+}
+
 /* The lock of the cut is only ever tried, never queued for: a reader that arrives meanwhile never waits behind the cut, which slips into the first gap between the statements of the readers */
 static bool
 try_lock_truncate(Relation rel, bool foreground)
 {
 	int			attempts = foreground ? SIFT_TAIL_SHRINK_FOREGROUND_TRIES : SIFT_TAIL_SHRINK_BACKGROUND_TRIES;
 
+	if (sift_fsm_scanned_here(rel))
+		return false;
 	while (!ConditionalLockRelation(rel, AccessExclusiveLock))
 	{
 		if (--attempts == 0)
