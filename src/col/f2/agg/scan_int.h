@@ -173,6 +173,8 @@ extern void sift_f2_v6_scan_setup(V6Scan *s, const SiftColDef *defs, const int *
 extern void sift_f2_v6_scan_end(V6Scan *s);
 extern int *sift_f2_v6_scan_leaves(const V6Scan *s);
 extern bool *sift_f2_v6_scan_nan_leaves(const V6Scan *s, int nleaves);
+/* The place among the scan's columns of the first sort column of a row Top-N, -1 when the sort key is computed from a column (a date bin) and no column of the scan holds its values */
+extern int sift_f2_v6_rows_bound_leaf(const V6Scan *s);
 extern void sift_f2_v6_sink(void *arg, const SiftF2Batch *b);
 /* zones.c: the OR quals of the spec, and its equalities of a periodic calendar step, as zone tests of the granules of the index (*n of them; the second kind counted in stats) */
 extern const SiftColPrune *sift_f2_v6_zone_tests(const SiftV6Spec *spec, Relation host, int *n, SiftV6ScanStats *stats);

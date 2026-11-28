@@ -9,6 +9,7 @@
 #include "agg/ext.h"
 #include "agg/pipe.h"
 #include "agg/star/run.h"
+#include "agg/topn/rows.h"
 #include "col/f2/f2.h"
 #include "col/f2/store/scan.h"
 #include "col/f2/agg/preagg.h"
@@ -73,6 +74,11 @@ sift_f2_v6_scan_table_run(V6Scan *s, Relation rel, const SiftStoreQuals *quals, 
 	o.nleaves = s->ncols;
 	o.nan_leaves = sift_f2_v6_scan_nan_leaves(s, store->ncols);
 	s->preagg = quals->possible && !s->spec->tid_range && s->rows == NULL && s->group != NULL ? sift_v6_preagg_begin(s->spec, s->group, store->att_first, NULL, s->stats) : NULL;
+	if (s->rows != NULL && s->group == NULL && sift_v6_rows_bound(s->rows) != NULL && sift_f2_v6_rows_bound_leaf(s) >= 0)
+	{
+		o.bound = sift_v6_rows_bound(s->rows);
+		o.bound_leaf = s->cols[sift_f2_v6_rows_bound_leaf(s)].leaf;
+	}
 	o.gran_sink = s->preagg != NULL ? sift_v6_preagg_try_granule : NULL;
 	o.gran_arg = s->preagg;
 	if (quals->possible && !s->spec->tid_range && next_chunk == NULL && s->pipe == NULL && (s->group != NULL) != (s->rows != NULL))

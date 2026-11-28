@@ -218,6 +218,60 @@ part_read_begin(SiftStorePart *p)
 	p->r->active = MemoryContextAlloc(p->cx, sizeof(int) * Max(s->ncheck, 1));
 }
 
+static bool granule_patched(const SiftStorePart *p, uint32 g);
+
+typedef struct GranRank
+{
+	int64		rank;
+	uint32		g;
+} GranRank;
+
+static int
+gran_rank_cmp(const void *a, const void *b)
+{
+	const GranRank *x = a,
+			   *y = b;
+
+	return x->rank != y->rank ? (x->rank < y->rank ? -1 : 1) : (x->g > y->g) - (x->g < y->g);
+}
+
+/* Where granule g stands for the bound, the lower the better: the best value of its zone of the bound's leaf (its greatest for a descending order), first a granule whose zone does not say */
+static int64
+granule_rank(const SiftStorePart *p, const SiftZone *zones, uint32 g)
+{
+	const SiftF2Bound *b = p->s->o->bound;
+	const SiftZone *z = zones != NULL ? &zones[g] : NULL;
+
+	if (z == NULL || !sift_zone_has_int_range(z) || (b->nulls_first && z->nnull > 0) || granule_patched(p, g))
+		return PG_INT64_MIN;
+	return b->desc ? ~z->max : z->min;
+}
+
+/* A scan with a bound reads the granules of a part best first, so that the heap is filled by the rows that rule the other granules out */
+static void
+part_order_granules(SiftStorePart *p)
+{
+	const int	bleaf = p->s->o->bound_leaf,
+				leaf = p->r->phys != NULL ? p->r->phys[bleaf] : bleaf;
+	const SiftZone *zones = leaf >= 0 ? sift_f2_pin_zones(p->s->o->rel, p->pin, leaf) : NULL;
+	GranRank   *ranks;
+	uint32		n = 0;
+
+	for (int i = 0; i < p->r->nspans; i++)
+		n += p->r->spans[i][1] - p->r->spans[i][0];
+	ranks = MemoryContextAlloc(p->cx, sizeof(GranRank) * Max(n, 1));
+	p->r->order = MemoryContextAlloc(p->cx, sizeof(uint32) * Max(n, 1));
+	n = 0;
+	for (int i = 0; i < p->r->nspans; i++)
+		for (uint32 g = p->r->spans[i][0]; g < p->r->spans[i][1]; g++)
+			ranks[n++] = (GranRank) {granule_rank(p, zones, g), g};
+	qsort(ranks, n, sizeof(GranRank), gran_rank_cmp);
+	for (uint32 i = 0; i < n; i++)
+		p->r->order[i] = ranks[i].g;
+	p->r->norder = n;
+	p->rank = n > 0 ? ranks[0].rank : PG_INT64_MAX;
+}
+
 static void
 part_open_pin(SiftStorePart *p)
 {
@@ -228,6 +282,8 @@ part_open_pin(SiftStorePart *p)
 	p->r->nspans = sift_f2_granule_spans(s->o->rel, p->pin->part, &s->f, &s->ks, &s->plan, p->r->spans);
 	p->r->g = p->r->nspans > 0 ? p->r->spans[0][0] : 0;
 	p->r->phys = sift_f2_store_part_phys(s->store, p->pin->col_map, p->cx);
+	if (s->o->bound != NULL)
+		part_order_granules(p);
 	p->started = true;
 }
 
@@ -310,6 +366,13 @@ part_release_granule(SiftStorePart *p)
 static bool
 part_next_granule_id(SiftStorePart *p, uint32 *g)
 {
+	if (p->r->order != NULL)
+	{
+		if (p->r->next == p->r->norder)
+			return false;
+		*g = p->r->order[p->r->next++];
+		return true;
+	}
 	while (p->r->span < p->r->nspans)
 	{
 		if (p->r->g < p->r->spans[p->r->span][1])
@@ -401,6 +464,26 @@ zones_exclude(const SiftStorePart *p, uint32 g)
 	return sift_f2_store_zones_exclude(s->o->rel, s->store, p->pin, s->o->preds, s->o->npreds, g);
 }
 
+/* No row of granule g beats the worst row of the heap of a row Top-N, by the zone of its first sort column: a patched granule may */
+static bool
+bound_excludes(const SiftStorePart *p, uint32 g)
+{
+	const SiftStoreScanOpts *o = p->s->o;
+	const SiftF2ColMap *map = p->pin->col_map;
+	int			leaf,
+				nexc;
+	const SiftZone *zones;
+	const SiftVariantExcSummary *exc;
+
+	if (o->bound == NULL || !o->bound->active || granule_patched(p, g))
+		return false;
+	leaf = map == NULL ? o->bound_leaf : map->mode[o->bound_leaf] == SIFT_CMAP_DIRECT ? map->phys_col[o->bound_leaf] : -1;
+	if (leaf < 0 || (zones = sift_f2_pin_zones(o->rel, p->pin, leaf)) == NULL)
+		return false;
+	exc = sift_f2_pin_exc(o->rel, p->pin, &nexc);
+	return sift_f2_bound_excludes(o->bound, &zones[g], sift_f2_exc_has(exc, nexc, g, leaf));
+}
+
 /* The granule in the counts of the scan: ruled out by its zones, or read */
 static void
 count_granule(const SiftStoreScan *s, bool pruned)
@@ -425,7 +508,7 @@ part_load_granule(SiftStorePart *p)
 	{
 		bool		pruned;
 
-		if (!granule_wanted(p, g) || granule_answered(p, g))
+		if (!granule_wanted(p, g) || granule_answered(p, g) || bound_excludes(p, g))
 			continue;
 		pruned = zones_exclude(p, g);
 		count_granule(s, pruned);
@@ -681,6 +764,24 @@ sift_f2_store_scan_close(SiftStoreScan *s)
 	MemoryContextDelete(s->cx);
 }
 
+static int
+part_rank_cmp(const ListCell *a, const ListCell *b)
+{
+	const int64 x = ((const SiftStorePart *) lfirst(a))->rank,
+				y = ((const SiftStorePart *) lfirst(b))->rank;
+
+	return (x > y) - (x < y);
+}
+
+/* A scan with a bound reads the parts of a run best first, by the best of their granules */
+static void
+run_order_parts(List *run)
+{
+	foreach_ptr(SiftStorePart, p, run)
+		part_open_pin(p);
+	list_sort(run, part_rank_cmp);
+}
+
 static void
 scan_table(const SiftStoreScanOpts *o, SiftF2Sink sink, void *arg)
 {
@@ -692,9 +793,13 @@ scan_table(const SiftStoreScanOpts *o, SiftF2Sink sink, void *arg)
 	s->sink = sink;
 	s->sink_arg = arg;
 	for (List *run; (run = sift_f2_store_scan_next_run(s, false)) != NIL;)
+	{
+		if (o->bound != NULL)
+			run_order_parts(run);
 		foreach_ptr(SiftStorePart, p, run)
 			while (sift_f2_store_part_next(p, &b))
 				sink(arg, &b);
+	}
 	if (o->pinwin != NULL)
 		o->pinwin_done(arg);
 	sift_f2_store_scan_close(s);

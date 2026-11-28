@@ -79,6 +79,9 @@ typedef struct SiftPartRead
 	uint64		dead[SIFT_DV_MASK_WORDS];
 	uint64		live[SIFT_DV_MASK_WORDS];
 	uint64		maybe[SIFT_DV_MASK_WORDS];
+	uint32	   *order;			/* a scan with a bound: the granules of the spans, best first by the zone of the bound's leaf; NULL: the spans in order */
+	uint32		norder;
+	uint32		next;
 } SiftPartRead;
 
 struct SiftStorePart
@@ -92,6 +95,7 @@ struct SiftStorePart
 	MemoryContext cx;
 	SiftPartRead *r;
 	bool		started;
+	int64		rank;			/* a scan with a bound: the rank of the best granule of the part (granule_rank), its place among the parts of the run */
 };
 
 /* The views of the wanted columns of the granule loaded, from the columns the part holds, the column deltas and the cells a part lacks */

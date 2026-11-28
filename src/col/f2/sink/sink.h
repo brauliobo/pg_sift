@@ -107,6 +107,9 @@ typedef bool (*SiftF2ZoneSink) (void *arg, const SiftPartDesc *d, const SiftF2Pa
 extern void sift_f2_scan_set_zone_sink(IndexScanDesc scan, SiftF2ZoneSink zone_sink);
 
 extern void sift_f2_scan_set_bound(IndexScanDesc scan, int sink_leaf, const SiftF2Bound *bound);
+/* Whether no row of a granule with this zone sorts before the bound (nor ties with it, when a later sort column can tell them apart): a NULL cannot, unless NULLs sort first; a leaf a patch changed
+ * (exceptions) is not what the zone says */
+extern bool sift_f2_bound_excludes(const SiftF2Bound *b, const SiftZone *z, bool exceptions);
 
 /* The sink leaves (by their place among the leaves given to sift_f2_scan_sink; the array must outlive the scan) it takes as the codes of the dictionary of a granule when the chunk has one; call it before the scan runs */
 extern void sift_f2_scan_set_dict_leaves(IndexScanDesc scan, const bool *dict_leaf);
