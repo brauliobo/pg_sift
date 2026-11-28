@@ -732,7 +732,7 @@ table	running_total	scan	0.077	0.31
 table	scope_expression_filter	either	2.9	12
 table	scope_path_filter_in	either	2.9	12
 table	scope_path_filter_join	either	2.9	12
-table	search_count	scan	0.043	0.17
+table	search_count	normal	-	-
 table	search_group	scan	0.014	0.056
 table	search_hybrid_facet	scan	0.23	0.90
 table	search_join	normal	-	-
@@ -1022,7 +1022,7 @@ tabletuned	running_total	scan	0.022	0.087
 tabletuned	scope_expression_filter	either	0.20	0.79
 tabletuned	scope_path_filter_in	either	0.20	0.81
 tabletuned	scope_path_filter_join	either	0.20	0.81
-tabletuned	search_count	scan	0.00044	0.0018
+tabletuned	search_count	normal	-	-
 tabletuned	search_group	scan	0.00065	0.0026
 tabletuned	search_hybrid_facet	scan	0.23	0.90
 tabletuned	search_join	normal	-	-
