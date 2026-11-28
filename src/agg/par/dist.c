@@ -75,16 +75,24 @@ value_head(uint32 plen)
 	return (uint32) sizeof(SiftV6DistRec) + (plen >= PLEN_BIG ? (uint32) sizeof(uint32) : 0);
 }
 
-/* the record of a value: its head, the bytes of its group, the padding */
+/* the head of the record of a value whose group has plen bytes */
 static void
-fill_value(uint8 *rec, uint32 rlen, uint32 slot, uint64 hash, uint64 value, const uint8 *prefix, uint32 plen)
+fill_head(uint8 *rec, uint32 rlen, uint32 slot, uint64 hash, uint64 value, uint32 plen)
 {
 	const SiftV6DistRec h = {.len = rlen,.plen = (uint16) Min(plen, PLEN_BIG),.flags = (uint16) (V6REC_DIST_INT | (slot << 8)),.hash64 = hash,.value = (int64) value};
-	const uint32 at = value_head(plen);
 
 	memcpy(rec, &h, sizeof(h));
 	if (plen >= PLEN_BIG)
 		memcpy(rec + sizeof(h), &plen, sizeof(plen));
+}
+
+/* the record of a value: its head, the bytes of its group, the padding */
+static void
+fill_value(uint8 *rec, uint32 rlen, uint32 slot, uint64 hash, uint64 value, const uint8 *prefix, uint32 plen)
+{
+	const uint32 at = value_head(plen);
+
+	fill_head(rec, rlen, slot, hash, value, plen);
 	memcpy(rec + at, prefix, plen);
 	memset(rec + at + plen, 0, rlen - at - plen);
 }
@@ -151,7 +159,7 @@ put_plain(void *arg, uint64 value)
 	}		   *to = arg;
 	uint8		rec[sizeof(SiftV6DistRec)];
 
-	fill_value(rec, sizeof(rec), to->slot, sift_aggk6_hash1(value), value, NULL, 0);
+	fill_head(rec, sizeof(rec), to->slot, sift_aggk6_hash1(value), value, 0);
 	to->put(to->arg, rec, sizeof(rec));
 }
 
