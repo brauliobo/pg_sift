@@ -162,7 +162,7 @@ SELECT * FROM check_query('read by an aggregate of the outer query', $q$
  SELECT o.grp, count(*) n, sum(x.c) c FROM key_sets o JOIN LATERAL (SELECT i.cat, count(*) c FROM items i WHERE i.set_id = o.k GROUP BY i.cat) x ON true GROUP BY o.grp $q$);
 SELECT * FROM check_query('a condition on a group column above a left join', $q$
  SELECT o.id, x.cat FROM key_sets o LEFT JOIN LATERAL (SELECT i.cat, count(*) c FROM items i WHERE i.set_id = o.k GROUP BY i.cat) x ON true WHERE x.cat IS NULL OR x.cat = 3 $q$);
--- the rewrite shows in explain_why as the arm that is used
+-- explain_why names the arm used: the scan of the rewrite is priced above the lookups of these 500 outer rows, which PostgreSQL runs (1.6 ms; the scan 1.1 ms)
 SELECT bool_or(used) AS rewritten FROM sift.explain_why($q$ SELECT o.id, x.c FROM key_sets o JOIN LATERAL (SELECT i.cat, count(*) c FROM items i WHERE i.set_id = o.k GROUP BY i.cat) x ON true $q$);
 SELECT bool_or(used) AS limited FROM sift.explain_why($q$ SELECT o.id, x.c FROM key_sets o JOIN LATERAL (SELECT i.cat, count(*) c FROM items i WHERE i.set_id = o.k GROUP BY i.cat ORDER BY 1 LIMIT 1) x ON true $q$);
 -- as written: an ORDER BY or a LIMIT, a HAVING without groups (it can drop the one row), grouping sets, an outer column in a group or the HAVING, a scalar sub-select with groups
@@ -179,13 +179,14 @@ SELECT * FROM check_query('scalar in the WHERE', $q$ SELECT o.id FROM key_sets o
 SELECT * FROM check_query('scalar in the WHERE, NULL when none', $q$ SELECT o.id FROM key_sets o WHERE (SELECT max(i.amt) FROM items i WHERE i.set_id = o.k) > 90 $q$);
 SELECT * FROM check_query('scalar under a join and an ORDER BY', $q$
  SELECT o.id, p.name, (SELECT min(i.d) FROM items i WHERE i.set_id = p.k) first_d FROM key_sets o JOIN key_sets p ON p.id = o.id + 1 ORDER BY 3 NULLS FIRST, 1 $q$);
--- a few outer rows: the lookups; many: the scan
+-- a few outer rows use lookups; all 500 use the scan
 SELECT chosen($q$ SELECT o.id, (SELECT sum(i.amt) FROM items i WHERE i.set_id = o.k) s FROM key_sets o WHERE o.id < 3 $q$) AS few, chosen($q$ SELECT o.id, (SELECT sum(i.amt) FROM items i WHERE i.set_id = o.k) s FROM key_sets o $q$) AS many;
 SELECT chosen($q$ SELECT o.id, x.s FROM key_sets o LEFT JOIN LATERAL (SELECT sum(i.amt) s FROM items i WHERE i.set_id = o.k) x ON true WHERE o.id < 3 $q$) AS few,
        chosen($q$ SELECT o.id, x.s FROM key_sets o LEFT JOIN LATERAL (SELECT sum(i.amt) s FROM items i WHERE i.set_id = o.k) x ON true $q$) AS many;
 
 -- as written: the table's column is read outside the equalities, the tie is not an equality of the same type or is an expression, the sub-select groups, limits or joins,
 -- the outer query groups, the join has a condition of its own
+-- An aggregate of a column of the outer row (sum(i.amt * o.grp)) is not one the scan computes for each outer row: PostgreSQL runs that lateral (1.6 ms)
 SELECT * FROM check_query('outer column in an aggregate (the correlated child of before)', $q$ SELECT o.id, x.s FROM key_sets o LEFT JOIN LATERAL (SELECT sum(i.amt * o.grp) s FROM items i WHERE i.set_id = o.k) x ON true $q$);
 SELECT * FROM check_query('an inequality', $q$ SELECT o.id, x.c FROM key_sets o LEFT JOIN LATERAL (SELECT count(*) c FROM items i WHERE i.set_id < o.k AND i.set_id > o.k - 3) x ON true WHERE o.id < 500 $q$);
 SELECT * FROM check_query('an expression of the outer column', $q$ SELECT o.id, x.c FROM key_sets o LEFT JOIN LATERAL (SELECT count(*) c FROM items i WHERE i.set_id = o.k + 1) x ON true $q$);
@@ -213,6 +214,7 @@ SET sift.test_create_format1 = on;
 -- the table grouped by those columns, left joined to the outer query: EXISTS is "a group is there". The answers are the normal plan's, bit for bit: a NULL key has no
 -- group (EXISTS is false, NOT EXISTS true), nor has a key of an empty table, a key that repeats in the outer query gets its answer each time. An EXISTS that the WHERE ANDs
 -- stays a semi join (a NOT EXISTS an anti join), which the scan has arms for. A few outer rows keep the lookups.
+-- Under an OR of the WHERE, PostgreSQL tests the keys of the sub-select hashed once (0.6 ms; the scan of the rewrite 0.9 ms): that plan stays.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 
@@ -316,6 +318,8 @@ SET sift.test_create_format1 = on;
 -- into a join by PostgreSQL: the plan is a semi join with a filter that runs the sub-select for every pair of rows (121,975 runs of a sequential scan for 500 x 425 rows), a cliff on
 -- small link tables. Each arm is a test of one key, so the EXISTS is the key in the union of the keys the arms give, computed once (an IN sub-select, hashed), with the NULL
 -- keys left out so that the answer is true or false as EXISTS is. Each statement gives the rows of the plan without the extension.
+-- The extension plans only statements that read a column index, and none of these tables has one: keys_once is false where PostgreSQL runs the sub-select for
+-- every pair of rows (600 ms; the union of the keys written by hand 0.4 ms).
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 CREATE TABLE dim_a (id int PRIMARY KEY, label text NOT NULL);
@@ -373,6 +377,7 @@ SET sift.test_create_format1 = on;
 -- statement adds up the counts of the groups each filter keeps. The plans are the planner's own (nothing is forced): the split is the scan's where it costs less, and the answers are
 -- those of the normal plan. The tables are 500,000 parents and 1,000,000 rows (under 10 s): the scan saves the sets of the ids only where they are large, and the planner keeps the
 -- plan of a set for each count on smaller tables.
+-- These 15,625 parents get a set for each count (distinct_sets), in about 5 ms either way.
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -484,6 +489,8 @@ INSERT INTO eager_q VALUES
 	(26, 'a count with a filter',           'SELECT e.status, count(*) FILTER (WHERE e.amount > 10) AS n, sum(e.amount * k.rate) AS s FROM events e JOIN kinds k ON k.id = e.kind_id GROUP BY 1'),
 	(27, 'a sum of a column and a count',   'SELECT t.region, count(*) AS n, sum(e.amount) AS a, sum(e.loose) AS l, sum(e.amount * k.rate) AS s FROM events e JOIN tenants t ON t.id = e.tenant_id JOIN kinds k ON k.id = e.kind_id GROUP BY 1');
 -- the plan of each statement: the sums of the factors in the scan (the lookup joined above it), the products in the scan, or the normal plan
+-- The scan joins the lookups and adds up the products of the rows itself: it prices a numeric product of a row below its grouping by the key of the lookup,
+-- so the sums for each key are not taken (10 ms against 0.4 to 3 ms written by hand, PostgreSQL 12 to 15 ms).
 CREATE FUNCTION eager_plan(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; scans int := 0; product int := 0;
 BEGIN
