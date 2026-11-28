@@ -104,6 +104,7 @@ struct SiftV6Scan
 	SiftV6Rows *rows;			/* a row Top-N: the kept rows go here instead of the group */
 	SiftV6BatchFn emit;			/* where the batches go instead of the group: the engine of a participant of a parallel run */
 	void	   *emit_arg;
+	SiftV6Group *into;			/* the group of the participant emit folds the batches of the morsel into: its FILTERs say the rows of a filtered argument (NULL: none) */
 	SiftV6ScanStats *stats;
 	SiftV6Vet	vet;
 	Relation	rows_rel;		/* where a row whose member the leaves cannot answer is read again by its address: the heap of an index, or the sift_table */

@@ -125,6 +125,7 @@ par_morsel(struct SiftV6Scan *scan, struct SiftV6Group *into, const SiftParPartR
 
 	if (m.cube != NULL)
 		sift_v1_cube_set_group(s->cube, into);
+	sift_srcfold_set_into(s->fold, into);
 	sift_srcfold_run(s->fold, open_morsel, &m);
 }
 

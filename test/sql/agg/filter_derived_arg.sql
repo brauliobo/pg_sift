@@ -1,5 +1,5 @@
 -- The argument of an aggregate with a FILTER is computed for the rows the FILTER keeps, as PostgreSQL does: a divisor of zero in a row the FILTER leaves out raises no error, in a row it keeps or in the
--- argument of an aggregate with no FILTER it does. The scan's rows equal those of PostgreSQL's plan.
+-- argument of an aggregate with no FILTER it does. The scan's rows equal those of PostgreSQL's plan, also when two workers read the granules of a larger table.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -22,9 +22,9 @@ INSERT INTO shapes VALUES
 	(7, 'SELECT sum(id / g) FROM fa');
 
 CREATE FUNCTION outcome(q text) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE l text; scan boolean := false; a text; b text;
+DECLARE l text; scan boolean := false; par boolean := false; a text; b text;
 BEGIN
-	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP scan := scan OR l ~ 'Custom Scan \(SiftAgg'; END LOOP;
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP scan := scan OR l ~ 'Custom Scan \(SiftAgg'; par := par OR l ~ 'Parallel Custom Scan \(SiftAgg'; END LOOP;
 	BEGIN
 		EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO a;
 	EXCEPTION WHEN OTHERS THEN a := SQLERRM; END;
@@ -33,11 +33,22 @@ BEGIN
 		EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO b;
 	EXCEPTION WHEN OTHERS THEN b := SQLERRM; END;
 	RESET sift.enable_agg;
-	RETURN CASE WHEN scan THEN 'scan' ELSE 'plain' END || CASE WHEN a = b THEN ' same' ELSE ' DIFF' END || CASE WHEN a ~ '^[0-9a-f]{32}$' THEN '' ELSE ' error: ' || a END;
+	RETURN CASE WHEN par THEN 'parallel scan' WHEN scan THEN 'scan' ELSE 'plain' END || CASE WHEN a = b THEN ' same' ELSE ' DIFF' END || CASE WHEN a ~ '^[0-9a-f]{32}$' THEN '' ELSE ' error: ' || a END;
 END $$;
 
 SELECT n, outcome(q) FROM shapes ORDER BY n;
 
+CREATE TABLE fp (id int, g int, b int);
+INSERT INTO fp SELECT i, i % 5, i % 3 FROM generate_series(1, 40000) i;
+CREATE INDEX fp_col ON fp USING sift_col (id, g, b);
+VACUUM ANALYZE fp;
+SET max_parallel_workers_per_gather = 2;
+SET min_parallel_table_scan_size = 0;
+SET min_parallel_index_scan_size = 0;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SELECT n, outcome(replace(q, 'fa', 'fp')) FROM shapes ORDER BY n;
+
 DROP FUNCTION outcome(text);
-DROP TABLE shapes, fa;
+DROP TABLE shapes, fa, fp;
 DROP EXTENSION pg_sift;
