@@ -1,5 +1,5 @@
 -- `LEFT JOIN LATERAL jsonb_each(doc) r ON r.key = 'k'` is the member k of each row: a row without it stays, with NULL columns. Its value is read at the
--- row level (or by a correlated child through casts), with PostgreSQL's results and errors; before PostgreSQL 18 the cast of a JSON null raises, so a unit that may hold one keeps the normal plan.
+-- row level (or by a correlated child through casts), with PostgreSQL's results and errors; the scan rechecks JSON null members with PostgreSQL's cast when it raises.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -54,13 +54,11 @@ SELECT * FROM check_query('excluded row', $q$SELECT c.category, count(*) AS n FR
 SELECT * FROM check_query('int out of range', $q$SELECT c.category, count(*) AS n FROM facts f LEFT JOIN LATERAL jsonb_each(f.metrics) r ON r.key = 'm_total'
    JOIN LATERAL (SELECT 'all' AS category UNION ALL SELECT CASE WHEN r.value::int > 6 THEN 'high' ELSE 'low' END) c ON true
    WHERE f.id = 20001 GROUP BY 1$q$);
--- a JSON null member is NULL in PostgreSQL 18 and an error before it (the text is not compared: it depends on the version)
+-- A JSON null member gives the same result or error as the native plan.
 INSERT INTO facts VALUES (20004, 4, '{"m_total": null}');
 VACUUM (FREEZE, ANALYZE) facts;
-SELECT label, same FROM check_query('json null', $q$SELECT count(*) AS n, sum(CAST(r.value AS float)) AS total FROM facts f LEFT JOIN LATERAL jsonb_each(f.metrics) r ON r.key = 'm_total' WHERE f.id = 20004$q$);
--- the unit that holds the JSON null keeps the scan from the queries of the member before PostgreSQL 18 (its cast raises there where the scan reads NULL)
-SELECT runs_in_scan($q$SELECT count(*) AS n, sum(CAST(r.value AS float)) AS total FROM facts f LEFT JOIN LATERAL jsonb_each(f.metrics) r ON r.key = 'm_total'$q$)
-       = (current_setting('server_version_num')::int >= 180000) AS json_null_scanned_from_18;
+SELECT * FROM check_query('json null', $q$SELECT count(*) AS n, sum(CAST(r.value AS float)) AS total FROM facts f LEFT JOIN LATERAL jsonb_each(f.metrics) r ON r.key = 'm_total' WHERE f.id = 20004$q$);
+SELECT runs_in_scan($q$SELECT count(*) AS n, sum(CAST(r.value AS float)) AS total FROM facts f LEFT JOIN LATERAL jsonb_each(f.metrics) r ON r.key = 'm_total'$q$) AS json_null_scanned;
 -- a document that is not an object raises PostgreSQL's error for the rows that reach the join, and so does a member that is no number: the scan raises them as the normal plan does
 INSERT INTO facts VALUES (20003, 3, '[1, 2]'), (20005, 5, '{"m_total": "abc"}');
 VACUUM (FREEZE, ANALYZE) facts;

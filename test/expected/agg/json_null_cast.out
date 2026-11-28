@@ -1,4 +1,4 @@
--- PostgreSQL 17 raises when casting a JSON null to a number or boolean. A direct leaf cast keeps the native plan there. The map integer cast evaluates a JSON null
+-- PostgreSQL 17 raises when casting a JSON null to a number or boolean. A direct leaf cast keeps the native plan there. The map scan evaluates a JSON null
 -- member in PostgreSQL, and the text extraction `->>` yields SQL NULL on both versions.
 -- Every result below is the same with the scan off and on; the columns say what differs by version: `scan` (pushed as the version allows) and `raises`.
 CREATE EXTENSION pg_sift;
@@ -42,7 +42,7 @@ SELECT * FROM check_query('cast of a path', $q$SELECT id % 3 AS g, count(*) AS n
  cast of a path | t    | t    | t
 (1 row)
 
-SELECT * FROM check_query('cast of a member', $q$SELECT r.key, count(*) AS n, sum(CAST(r.value AS float)) AS total FROM dim_b, jsonb_each(doc) r GROUP BY 1$q$, true);
+SELECT * FROM check_query('cast of a member', $q$SELECT r.key, count(*) AS n, sum(CAST(r.value AS float)) AS total FROM dim_b, jsonb_each(doc) r GROUP BY 1$q$, true, false);
       label       | scan | same | raises 
 ------------------+------+------+--------
  cast of a member | t    | t    | t

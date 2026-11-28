@@ -541,7 +541,6 @@ value_read(const V6Plan *p, const Expr *e)
 	const SiftV6XElem *el = &p->xseed->elem;
 
 	if (el->fn == SV6E_EACH && IsA(e, FuncExpr) && sift_v6_jsonb_number_cast(((const FuncExpr *) e)->funcid) &&
-		(!SIFT_JSON_NULL_CAST_RAISES || ((const FuncExpr *) e)->funcresulttype != FLOAT8OID) &&
 		is_value_var(p, linitial(((const FuncExpr *) e)->args), JSONBOID))
 		return SV6V_CAST;
 	if (IsA(e, CoerceViaIO) && (el->fn == SV6E_EACH ? is_value_text(p, (const Node *) ((const CoerceViaIO *) e)->arg) :

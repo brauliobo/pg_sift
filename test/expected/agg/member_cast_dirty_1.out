@@ -37,7 +37,7 @@ $$;
 SELECT pushed(mq('e.key, count(*), avg(CAST(e.value AS float8))', 'day < 500')) AS catg_a_window_pushed;
  catg_a_window_pushed 
 ----------------------
- f
+ t
 (1 row)
 
 SELECT same(mq('e.key, count(*), avg(CAST(e.value AS float8)), min(CAST(e.value AS float8))', 'day < 500')) AS catg_a_window;
@@ -154,7 +154,7 @@ SELECT same(mq('avg(CAST(e.value AS float8)) FILTER (WHERE e.key = $$m_total$$)'
 SELECT pushed(mq('avg(CAST(e.value AS float8)) FILTER (WHERE e.key = $$m_total$$)', 'id = 100 OR id = 5990', 't.src')) AS filter_only_pushed;
  filter_only_pushed 
 --------------------
- f
+ t
 (1 row)
 
 SELECT same(mq('sum(CASE WHEN e.key = $$m_total$$ THEN CAST(e.value AS float8) END)', 'id = 100 OR id = 5990', 't.src')) AS case_only;
@@ -168,7 +168,7 @@ SELECT same(mq('avg(CAST(e.value AS float8)) FILTER (WHERE e.key = $$m_total$$)'
        pushed(mq('avg(CAST(e.value AS float8)) FILTER (WHERE e.key = $$m_total$$)', 'id IN (100, 5990)', 't.src')) AS filter_only_list_pushed;
  filter_only_list | filter_only_list_pushed 
 ------------------+-------------------------
- same             | f
+ same             | t
 (1 row)
 
 SELECT label, same(q), left(runq(q, true), 70) AS scan_answer FROM (VALUES
@@ -196,7 +196,7 @@ FROM (VALUES ('arrow cast', 'SELECT t.src, sum((t.metrics -> $$catg_i$$)::float8
  arrow text       | t      | same
  exists           | f      | same
  exists under or  | f      | same
- materialized cte | f      | same
+ materialized cte | t      | same
 (5 rows)
 
 -- a filter on the member of a key beside the members, whose leaf holds values of other types: the rows of the normal plan
@@ -254,14 +254,14 @@ SELECT same(mq('e.key, count(*)', 'CAST(e.value AS float8) > 3 AND id = 5990')) 
 SELECT pushed(mq('e.key, count(*)', 'CAST(e.value AS float8) > 3 AND id = 5990')) AS conjunct_pushed;
  conjunct_pushed 
 -----------------
- f
+ t
 (1 row)
 
 -- a conjunct that tests the member alone casts every member of a row that reaches it: the row raises before the test, whatever the test says
 SELECT pushed(mq('e.key, avg(CAST(e.value AS float8))', 'day < 500 AND CAST(e.value AS float8) > 3')) AS tested_pushed;
  tested_pushed 
 ---------------
- f
+ t
 (1 row)
 
 SELECT same(mq('e.key, avg(CAST(e.value AS float8))', 'day < 500 AND CAST(e.value AS float8) > 3')) AS tested_clean;
@@ -328,13 +328,13 @@ SELECT same(mq('e.key, avg(CAST(e.value AS float8))', 'id = 100 AND e.key <> $$c
 SELECT pushed(mq('e.key, avg(CAST(e.value AS float8))', 'id = 100 AND e.key <> $$catg_i$$ AND CAST(e.value AS float8) > 3')) AS tested_key_first_pushed;
  tested_key_first_pushed 
 -------------------------
- f
+ t
 (1 row)
 
 SELECT pushed(mq('e.key, avg(CAST(e.value AS float8))', 'id = 100 AND (CAST(e.value AS float8) > 3 OR e.key = $$m_total$$)')) AS tested_or_pushed;
  tested_or_pushed 
 ------------------
- f
+ t
 (1 row)
 
 SELECT same(mq('e.key, avg(CAST(e.value AS float8))', 'id = 100 AND (CAST(e.value AS float8) > 3 OR e.key = $$m_total$$)')) AS tested_or;
@@ -364,7 +364,7 @@ SELECT same(mq('e.key, avg(CAST(e.value AS float8))', 'id IN (100, 5990) AND 100
 SELECT pushed(mq('e.key, avg(CAST(e.value AS float8))', 'id IN (100, 5990) AND 100 / (id % 7 + 1) > 3 AND CAST(e.value AS float8) > 3')) AS tested_late_pushed;
  tested_late_pushed 
 --------------------
- f
+ t
 (1 row)
 
 -- rows in the write buffer, updated and deleted ones, and after promotion
@@ -423,7 +423,7 @@ SELECT same(mq('e.key, count(*), avg(CAST(e.value AS float8))')) AS after_delete
 SELECT pushed(mq('e.key, count(*), avg(CAST(e.value AS float8))')) AS after_delete_pushed;
  after_delete_pushed 
 ---------------------
- f
+ t
 (1 row)
 
 SELECT same(mq('e.key, count(*), avg(CAST(e.value AS float8))', 'CAST(e.value AS float8) > 3')) AS after_delete_tested;
@@ -435,7 +435,7 @@ SELECT same(mq('e.key, count(*), avg(CAST(e.value AS float8))', 'CAST(e.value AS
 SELECT pushed(mq('e.key, count(*), avg(CAST(e.value AS float8))', 'CAST(e.value AS float8) > 3')) AS after_delete_tested_pushed;
  after_delete_tested_pushed 
 ----------------------------
- f
+ t
 (1 row)
 
 DROP FUNCTION mq(text, text, text);
