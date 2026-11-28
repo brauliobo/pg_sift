@@ -652,18 +652,6 @@ v1_next(SiftV6Source *base, SiftV6Batch *out)
 	return got;
 }
 
-uint64
-sift_v1_source_units(const SiftV6Source *base)
-{
-	return ((const SiftV1Src *) base)->units_read;
-}
-
-const SiftV1ElemBatch *const *
-sift_v1_source_elems(SiftV6Source *base)
-{
-	return ((SiftV1Src *) base)->elem_batch;
-}
-
 bool
 sift_v1_src_fetch(SiftV6Source *base, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
 {

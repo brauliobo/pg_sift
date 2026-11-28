@@ -383,3 +383,15 @@ sift_v1_src_fill_elems(SiftV1Src *s, const SiftV6Batch *b)
 		s->elem_batch[a] = sift_v1_elems_batch(e->elems, &s->read_vec[e->group], child, s->ords, b->n, b->mask, s->batch_cx);
 	}
 }
+
+uint64
+sift_v1_source_units(const SiftV6Source *base)
+{
+	return ((const SiftV1Src *) base)->units_read;
+}
+
+const SiftV1ElemBatch *const *
+sift_v1_source_elems(SiftV6Source *base)
+{
+	return ((SiftV1Src *) base)->elem_batch;
+}
