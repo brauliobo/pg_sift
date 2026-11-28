@@ -7,10 +7,8 @@
 #include <math.h>
 
 #include "miscadmin.h"
-#include "access/stratnum.h"
 #include "catalog/pg_type_d.h"
 #include "executor/nodeHash.h"
-#include "utils/array.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/rangetypes.h"
@@ -19,6 +17,7 @@
 #include "agg/datum.h"
 #include "agg/dim_cache.h"
 #include "agg/join/lookup.h"
+#include "agg/star/keys.h"
 #include "agg/star/run.h"
 #include "core/memtrack.h"
 
@@ -886,86 +885,24 @@ sift_v6_star_cache(const SiftV6StarRun *r, uint32 *hits, uint32 *built)
 	return r->hits + r->built > 0;
 }
 
-/* A column the zones of the index order by the int64 of its value */
-static bool
-int_key_type(Oid typid)
-{
-	return typid == INT2OID || typid == INT4OID || typid == INT8OID || typid == DATEOID || typid == TIMESTAMPOID || typid == TIMESTAMPTZOID;
-}
-
-static Datum
-key_datum(Oid typid, int64 v)
-{
-	switch (typid)
-	{
-		case INT2OID:
-			return Int16GetDatum((int16) v);
-		case INT4OID:
-		case DATEOID:
-			return Int32GetDatum((int32) v);
-		default:
-			return Int64GetDatum(v);
-	}
-}
-
-static void
-bound_key(Relation index, AttrNumber att, Oid typid, StrategyNumber strategy, Oid opno, int64 v, ScanKey key)
-{
-	ScanKeyEntryInitialize(key, 0, att, strategy, typid, index->rd_indcollation[att - 1], get_opcode(opno), key_datum(typid, v));
-}
-
-/* att = ANY(the keys): the point directory and the marks of a part read the rows of these keys only */
-static void
-in_key(Relation index, AttrNumber att, Oid typid, Oid opno, const SiftStarPush *push, ScanKey key)
-{
-	Datum	   *vals = palloc(push->nkeys * sizeof(Datum));
-	int16		len;
-	bool		byval;
-	char		align;
-
-	for (uint32 i = 0; i < push->nkeys; i++)
-		vals[i] = key_datum(typid, push->keys[i]);
-	get_typlenbyvalalign(typid, &len, &byval, &align);
-	ScanKeyEntryInitialize(key, SK_SEARCHARRAY, att, BTEqualStrategyNumber, typid, index->rd_indcollation[att - 1], get_opcode(opno),
-						   PointerGetDatum(construct_array(vals, (int) push->nkeys, typid, len, byval, align)));
-}
-
-/* A dimension that holds no key joins no fact row: a range no value is in, which the zones of every granule rule out (a preserved dimension still gets its rows) */
-static SiftStarPush
-empty_push(SiftStarPush push)
-{
-	return push.empty ? (SiftStarPush) {.kind = SSP_RANGE,.lo = 1,.hi = 0,.empty = true} : push;
-}
-
 ScanKey
 sift_v6_star_scan_keys(SiftV6StarRun *r, Relation index, ScanKey keys, int nkeys, uint32 in_max, int *n)
 {
-	ScanKey		out = palloc(((Size) nkeys + 3 * r->x->ndims) * sizeof(ScanKeyData));
+	ScanKey		out = palloc(((Size) nkeys + 3 * SIFT_STAR_MAX_KEYS * r->x->ndims) * sizeof(ScanKeyData));
 	Bitmapset  *filtered = NULL;
 
 	if (nkeys > 0)
 		memcpy(out, keys, nkeys * sizeof(ScanKeyData));
 	*n = nkeys;
-	r->key_filters = 0;
 	for (int d = 0; d < r->x->ndims && !sift_star_preserves_dim(r->x->dim[d].mode); d++)
 	{
 		const SiftV6XDim *xd = &r->x->dim[d];
-		const SiftStarPush push = r->found[d] != NULL ? (SiftStarPush) {.kind = SSP_NONE} : empty_push(sift_star_push(&r->dim[d]));
-		const AttrNumber att = (AttrNumber) xd->fatt[0];
-		const Oid	type = xd->ftype[0],
-					family = att >= 1 && att <= index->rd_index->indnatts ? index->rd_opfamily[att - 1] : InvalidOid,
-					ge = OidIsValid(family) ? get_opfamily_member(family, type, type, BTGreaterEqualStrategyNumber) : InvalidOid,
-					le = OidIsValid(family) ? get_opfamily_member(family, type, type, BTLessEqualStrategyNumber) : InvalidOid,
-					eq = OidIsValid(family) ? get_opfamily_member(family, type, type, BTEqualStrategyNumber) : InvalidOid;
 
-		if (push.kind == SSP_NONE || (xd->mode != SV6J_INNER_EQUI && xd->mode != SV6J_SEMI_EQUI) || xd->fsrc[0] != SV6SRC_ATTR || xd->kx[0] != 0 ||
-			type != xd->ktype[0] || !int_key_type(type) || !OidIsValid(ge) || !OidIsValid(le))
+		if (r->found[d] != NULL || (xd->mode != SV6J_INNER_EQUI && xd->mode != SV6J_SEMI_EQUI))
 			continue;
-		bound_key(index, att, type, BTGreaterEqualStrategyNumber, ge, push.lo, &out[(*n)++]);
-		bound_key(index, att, type, BTLessEqualStrategyNumber, le, push.hi, &out[(*n)++]);
-		filtered = bms_add_member(filtered, att);
-		if (push.kind == SSP_EXACT && push.nkeys <= in_max && OidIsValid(eq))
-			in_key(index, att, type, eq, &push, &out[(*n)++]);
+		for (int k = 0; k < xd->nkeys; k++)
+			if (xd->fsrc[k] == SV6SRC_ATTR && xd->kx[k] == 0 && sift_v6_star_push_keys(xd, &r->dim[d], k, index, in_max, out, n))
+				filtered = bms_add_member(filtered, xd->fatt[k]);
 	}
 	r->key_filters = (uint32) bms_num_members(filtered);
 	return out;

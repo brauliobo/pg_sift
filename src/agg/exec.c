@@ -773,8 +773,8 @@ v6_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	sift_v6_explain_doc_reads(st->sources[0].spec, RelationGetDescr(source_host(&st->sources[0])), es);
 	if (st->star_passes > 1)
 		ExplainPropertyInteger("Star Passes", NULL, st->star_passes, es);
-	if (st->star_key_filters > 0)
-		ExplainPropertyInteger("Join Key Filters", NULL, st->star_key_filters, es);
+	if (st->star != NULL && sift_v6_star_key_filters(st->star) > 0)
+		ExplainPropertyInteger("Join Key Filters", NULL, sift_v6_star_key_filters(st->star), es);
 	if (st->star != NULL && sift_v6_star_cache(st->star, &dim_hits, &dim_built))
 		ExplainPropertyText("Dimension Cache", psprintf("%u hit, %u built", dim_hits, dim_built), es);
 	if (st->star_shared > 0)

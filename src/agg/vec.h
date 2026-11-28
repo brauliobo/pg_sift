@@ -55,6 +55,17 @@ typedef struct __attribute__((aligned(16))) SiftUuid16
 	uint64		lo;				/* bytes 8..15 */
 } SiftUuid16;
 
+/* the 16 bytes of the uuid in the order of its text (pg_uuid_t) */
+static inline void
+sift_uuid16_bytes(const SiftUuid16 *u, uint8 *out)
+{
+	for (int i = 0; i < 8; i++)
+	{
+		out[i] = (uint8) (u->hi >> (56 - 8 * i));
+		out[8 + i] = (uint8) (u->lo >> (56 - 8 * i));
+	}
+}
+
 typedef struct __attribute__((aligned(16))) SiftInterval16
 {
 	int64		time;

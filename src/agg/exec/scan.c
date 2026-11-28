@@ -56,7 +56,6 @@ exec_star_finish(V6State *st)
 {
 	st->star_passes = sift_v6_star_passes(st->star);
 	st->star_shared = sift_v6_star_shared(st->star);
-	st->star_key_filters = sift_v6_star_key_filters(st->star);
 	sift_v6_star_close(st->star);
 }
 

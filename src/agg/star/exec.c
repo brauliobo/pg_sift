@@ -534,34 +534,41 @@ typedef struct Cell
 	const char *p;
 	uint32		len;
 	bool		isnull;
+	uint8		uuid[16];		/* the bytes of a uuid of a SVEC_UUID vector, as a dimension holds them (p points here) */
 } Cell;
 
-static Cell
-probe_cell(const SiftVec *v, SiftStarCls cls, uint32 r)
+/* the key of row r of the vector into c: an integer, or the bytes of a string or of a value of a fixed-length type passed by reference */
+static void
+probe_cell(const SiftVec *v, uint32 r, Cell *c)
 {
-	Cell		c = {0};
-
-	c.isnull = !(v->all_valid || ((v->valid[r >> 6] >> (r & 63)) & 1));
-	if (c.isnull)
-		return c;
+	c->isnull = !(v->all_valid || ((v->valid[r >> 6] >> (r & 63)) & 1));
+	if (c->isnull)
+		return;
 	switch (v->type)
 	{
 		case SVEC_STRVIEW:
-			c.p = sift_vstr_bytes(&((const SiftStrView *) v->data)[r]);
-			c.len = ((const SiftStrView *) v->data)[r].len;
+			c->p = sift_vstr_bytes(&((const SiftStrView *) v->data)[r]);
+			c->len = ((const SiftStrView *) v->data)[r].len;
+			break;
+		case SVEC_UUID:
+			sift_uuid16_bytes(&((const SiftUuid16 *) v->data)[r], c->uuid);
+			c->p = (const char *) c->uuid;
+			c->len = sizeof(c->uuid);
+			break;
+		case SVEC_DATUM:
+			c->p = DatumGetPointer(((const Datum *) v->data)[r]);
+			c->len = (uint32) v->typlen;
 			break;
 		case SVEC_I32:
-			c.i = ((const int32 *) v->data)[r];
+			c->i = ((const int32 *) v->data)[r];
 			break;
 		case SVEC_BOOL:
-			c.i = ((const uint8 *) v->data)[r];
+			c->i = ((const uint8 *) v->data)[r];
 			break;
 		default:
-			c.i = ((const int64 *) v->data)[r];
+			c->i = ((const int64 *) v->data)[r];
 			break;
 	}
-	(void) cls;
-	return c;
 }
 
 static bool
@@ -589,12 +596,12 @@ hash_first(const SiftStarDim *d, const SiftStarProbe *p, uint32 r)
 
 	if (d->dense)
 	{
-		k[0] = probe_cell(p->key[0], SSC_INT, r);
+		probe_cell(p->key[0], r, &k[0]);
 		return k[0].isnull ? 0 : sift_star_dense_row(d, k[0].i);
 	}
 	for (int c = 0; c < d->shape.nkeys; c++)
 	{
-		k[c] = probe_cell(p->key[c], d->shape.kcls[c], r);
+		probe_cell(p->key[c], r, &k[c]);
 		if (k[c].isnull)
 			return 0;
 		h = mix64(h * 31 + (d->shape.kcls[c] == SSC_STR ? hash_bytes64(k[c].p, k[c].len) : mix64((uint64) k[c].i)));
@@ -661,8 +668,9 @@ sift_star_probe_part(const SiftStarShape *sh, const SiftStarProbe *p, uint32 r, 
 		return 0;
 	for (int k = 0; k < sh->nkeys; k++)
 	{
-		const Cell	c = probe_cell(p->key[k], sh->kcls[k], r);
+		Cell		c;
 
+		probe_cell(p->key[k], r, &c);
 		if (c.isnull)
 			return 0;
 		h = mix64(h * 31 + (sh->kcls[k] == SSC_STR ? hash_bytes64(c.p, c.len) : mix64((uint64) c.i)));
@@ -812,8 +820,9 @@ sift_star_range_hits(const SiftStarDim *d, int64 x, uint32 *out, uint32 cap)
 static uint32
 range_first(const SiftStarDim *d, const SiftStarProbe *p, uint32 r, SiftStarCursor *cur)
 {
-	const Cell	c = probe_cell(p->key[0], SSC_INT, r);
+	Cell		c;
 
+	probe_cell(p->key[0], r, &c);
 	cur->hit_at = 0;
 	cur->nhit = c.isnull ? 0 : sift_star_range_hits(d, c.i, cur->hit, SIFT_STAR_RANGE_MAX);
 	return cur->nhit > 0 ? cur->hit[0] + 1 : 0;
@@ -895,44 +904,4 @@ bool
 sift_star_cursor_done(const SiftStarCursor *cur, uint16 n)
 {
 	return cur->row >= n;
-}
-
-/* ---- what it proves ---- */
-
-SiftStarPush
-sift_star_push(const SiftStarDim *d)
-{
-	const SiftStarShape *sh = &d->shape;
-	SiftStarPush push = {.kind = SSP_NONE};
-	bool		any;
-
-	if (keeps_fact(sh) || sift_star_anti(sh->mode) || sh->nkeys == 0)
-		return push;
-	if (is_range(sh))
-	{
-		any = d->hull_min <= d->hull_max;
-		push.empty = !any;
-		if (any)
-		{
-			push.kind = SSP_RANGE;
-			push.lo = d->hull_min;
-			push.hi = d->hull_max;
-		}
-		return push;
-	}
-	any = d->hull_min <= d->hull_max;
-	push.empty = d->ndistinct == 0;
-	if (sh->kcls[0] != SSC_INT || !any)
-		return push;
-	if (d->exact != NULL)
-	{
-		push.kind = SSP_EXACT;
-		push.keys = d->exact;
-		push.nkeys = d->nexact;
-	}
-	else
-		push.kind = SSP_RANGE;
-	push.lo = d->hull_min;
-	push.hi = d->hull_max;
-	return push;
 }

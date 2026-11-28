@@ -9,8 +9,11 @@
  */
 #include "postgres.h"
 
+#include "access/nbtree.h"
+#include "catalog/pg_am_d.h"
 #include "catalog/pg_operator.h"
 #include "catalog/pg_statistic.h"
+#include "commands/defrem.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
@@ -68,24 +71,37 @@ text_type(Oid t)
 	return t == TEXTOID || t == VARCHAROID;
 }
 
+/* a fixed-length type passed by reference whose btree equality is the equality of its bytes (uuid): a dimension holds its keys as their bytes */
+static bool
+image_key_type(Oid t)
+{
+	const Oid	opc = GetDefaultOpClass(t, BTREE_AM_OID);
+	Oid			proc;
+
+	if (!OidIsValid(opc) || get_typlen(t) <= 0 || get_typbyval(t))
+		return false;
+	proc = get_opfamily_proc(get_opclass_family(opc), t, t, BTEQUALIMAGE_PROC);
+	return OidIsValid(proc) && DatumGetBool(OidFunctionCall1(proc, ObjectIdGetDatum(get_opclass_input_type(opc))));
+}
+
 /* the join of the keys is one of the bytes' equality of one class: the same type, or two integer types, or two texts the equality compares by a collation whose equality is the bytes' (inputcollid of the operator) */
 bool
 sift_v6_key_types_agree(Oid ftype, Oid dtype, Oid inputcollid)
 {
 	if (text_type(ftype) && text_type(dtype))
 		return sift_text_bytes_equal(inputcollid);
-	if (ftype == DATEOID || ftype == TIMESTAMPOID || ftype == TIMESTAMPTZOID || ftype == BOOLOID)
+	if (ftype == DATEOID || ftype == TIMESTAMPOID || ftype == TIMESTAMPTZOID || ftype == BOOLOID || image_key_type(ftype))
 		return ftype == dtype;
 	return int_type(ftype) && int_type(dtype);
 }
 
-/* a key the tables hold: an integer, a bool or a text */
+/* a key the tables hold: an integer, a bool, a text or the bytes of an image_key_type */
 bool
 sift_v6_key_type_ok(Oid typid)
 {
 	const SiftV6Class cls = sift_v6_class(typid);
 
-	return cls == SV6C_I32 || cls == SV6C_I64 || cls == SV6C_BOOL || cls == SV6C_TEXT;
+	return cls == SV6C_I32 || cls == SV6C_I64 || cls == SV6C_BOOL || cls == SV6C_TEXT || image_key_type(typid);
 }
 
 static int

@@ -573,6 +573,7 @@ sip_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	ExplainPropertyList("Lookup Joins", list_make1(get_rel_name((Oid) list_nth_int(linitial(st->priv), 2))), es);
 	if (st->ran)
 	{
+		ExplainPropertyInteger("Join Key Filters", NULL, 1, es);
 		sift_v6_explain_count(es, "Filter Rows In", (int64) st->stats.rows_in);
 		sift_v6_explain_count(es, "Filter Rows Out", (int64) st->stats.rows_out);
 	}

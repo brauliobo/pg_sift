@@ -709,7 +709,7 @@ probe_col(V6Plan *p, const SiftV6JoinShape *sh, const Var *v, int dim, SiftV6Col
 	bool		ok;
 
 	if (v->varno == p->rel->relid)
-		ok = sift_v6_plan_column(p, (const Expr *) v, false, out);
+		ok = sift_v6_plan_read_column(p, (const Expr *) v, false, out);
 	else if (p->elem_rel != NULL && v->varno == p->elem_rel->relid)
 		ok = sift_v6_unnest_column(p, (const Expr *) v, out);
 	else
