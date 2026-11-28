@@ -67,6 +67,7 @@ typedef struct PushJoin
 	Oid			opno;
 	bool		semi;
 	Relids		semi_rhs;		/* the relations under the EXISTS or IN of a semi join */
+	double		rows;			/* of the join: the fact rows its keys keep, which reach the aggregates */
 } PushJoin;
 
 /* A join column the scan reads as integers: an integer, or a date (its days) */
@@ -333,7 +334,7 @@ add_push_path(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra
 		sift_v6_table_spec_cost(root, j->fact, planner_rt_fetch(j->fact->relid, root)->relid, &spec, groups, &open, &scan);
 	cp->path.startup_cost = dim_path->total_cost + open;
 	cp->path.total_cost = dim_path->total_cost + scan + cpu_tuple_cost * groups + cpu_operator_cost * (dim_path->rows + 2.0 * j->fact->rows) +
-		sift_v6_aggs_row_cost(root, &spec) * j->fact->rows;
+		sift_v6_aggs_row_cost(root, &spec) * j->rows;
 	cp->methods = &push_path_methods;
 	cp->custom_paths = list_make1((Path *) dim_path);
 	cp->custom_private = list_make5(sift_v6_spec_pack(&spec), scan_tlist, ((GroupPathExtraData *) extra)->havingQual,
@@ -466,7 +467,7 @@ sift_agg_v6_join_push_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo
 		return;
 	for (int swap = 0; swap < 2; swap++)
 	{
-		PushJoin	j = {.fact = root->simple_rel_array[swap ? b : a],.dim = root->simple_rel_array[swap ? a : b]};
+		PushJoin	j = {.fact = root->simple_rel_array[swap ? b : a],.dim = root->simple_rel_array[swap ? a : b],.rows = input_rel->rows};
 
 		if (j.fact == NULL || j.dim == NULL || !plain_table(root, j.fact) || !sift_v6_push_small_side(root, j.dim) || !find_join(root, &j) || !(j.semi ? semi_inner(&j) : dim_unique(&j)))
 			continue;
