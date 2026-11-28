@@ -29,6 +29,7 @@
 #include "agg/star/run.h"
 #include "agg/qual/qual.h"
 #include "agg/scan_src.h"
+#include "agg/scope/marker.h"
 #include "agg/stats.h"
 #include "agg/topn/rows.h"
 #include "agg/topn/topk_run.h"
@@ -189,6 +190,7 @@ v6_begin(CustomScanState *node, EState *estate, int eflags)
 	SIFT_TEST_GATE(sift_test_par_gate && IsParallelWorker(), 10);
 	st->spec = sift_v6_spec_unpack(((CustomScan *) node->ss.ps.plan)->custom_private, estate->es_param_list_info);
 	sift_v6_exec_begin(st->spec, &node->ss.ps);
+	sift_v6_marker_begin(st->spec, estate, eflags);
 	sift_v6_part_prune_exec(st->spec, &node->ss.ps, eflags);
 	st->dict_shared0[0] = sift_stat_v[SIFT_STAT_DICT_SHARED_HITS];
 	st->dict_shared0[1] = sift_stat_v[SIFT_STAT_DICT_SHARED_MISSES];
@@ -249,7 +251,7 @@ scan_with_text(V6State *st, const SiftV6ScanSrc *src, Snapshot snap, SiftV6StarR
 {
 	SiftV6Text *text = text_begin(st);
 
-	src->ops->zone->scan_run(src->spec, st->group, src->heap, src->index, src->keys, src->nkeys, snap, st->gpu.skip, st->gpu.nskip, NULL, &st->stats, star,
+	src->ops->zone->scan_run(src->spec, st->group, src->heap, src->index, src->keys, src->nkeys, snap, st->gpu.skip, st->gpu.nskip, sift_v6_marker_router(src->spec), &st->stats, star,
 						 text ? sift_v6_text_chunk : NULL, text);
 	text_end(text);
 }

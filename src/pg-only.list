@@ -103,6 +103,8 @@ agg/safety.c
 agg/safety.h
 agg/scan_src.h
 agg/scope/keys.c
+agg/scope/marker.c
+agg/scope/marker.h
 agg/scope/match.c
 agg/scope/plan.c
 agg/scope/rewrite.c

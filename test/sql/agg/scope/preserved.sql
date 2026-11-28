@@ -2,19 +2,21 @@
 -- scanned table (a small table of periods joined to the events: the dashboard shape), a sub-select or a CTE of the scoped events, an inner join, a lateral child. A conjunct that is not
 -- such a filter stays an ordinary filter of the scan and EXPLAIN says why (Scope Fallback): the ON clause of a join that keeps the scanned rows, a WHERE or an OR over the rows an outer join
 -- made of the unmatched ones, an expression around it, a second scope, a key that is not a constant, a setting. The rows are those of the join to the scope relation in every shape.
--- The test form of the conjunct is the marker sift.in_scope(index, key_name, fk, key); the statements are those of an application, not recognised joins.
+-- The test form of the conjunct is the marker sift.in_scope(index, key_name, fk, key); the statements are those of an application, not recognised joins. The members of a tenant are
+-- neighbours and the events of a member are, so the scan of the members of tenant 3 reads the granules that hold them and skips the others (Scope Units Skipped). Format 2.0 routes them.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
 SET sift.agg_force = on;
+SET sift.test_create_format1 = off;
 
 CREATE TABLE tenant_scope (dim_a_id int, tenant_id int, PRIMARY KEY (dim_a_id, tenant_id));
-INSERT INTO tenant_scope SELECT m, 1 + (m * 5 + j * 7) % 12 FROM generate_series(1, 300) m, generate_series(0, m % 3) j ON CONFLICT DO NOTHING;
+INSERT INTO tenant_scope SELECT m, 1 + ((m - 1) / 25 + j) % 12 FROM generate_series(1, 300) m, generate_series(0, m % 3) j ON CONFLICT DO NOTHING;
 CREATE INDEX tenant_scope_journal ON tenant_scope USING sift_col (dim_a_id, tenant_id) WITH (track_changes = 'ctid');
 CREATE TABLE events (id int PRIMARY KEY, dim_a_id int, created_at date, value_num int, pad text) WITH (autovacuum_enabled = false);
-INSERT INTO events SELECT i, 1 + (i * 7919) % 320, date '2026-01-01' + (i % 300), i % 10, repeat('x', 100) FROM generate_series(1, 20000) i;
+INSERT INTO events SELECT i, 1 + (i - 1) * 320 / 20000, date '2026-01-01' + (i % 300), i % 10, repeat('x', 100) FROM generate_series(1, 20000) i;
 CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, value_num)
 	WITH (scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)');
 REINDEX INDEX events_col;

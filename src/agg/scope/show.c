@@ -23,9 +23,8 @@ scope_name(Relation rel, int ord)
 	return specs != NULL && ord < specs->n ? specs->s[ord]->key_name : "?";
 }
 
-/* The keys a constant names: one, or the distinct elements of an array that are not NULL */
-static int
-const_keys(const Const *c)
+int
+sift_v6_scope_const_keys(const Const *c)
 {
 	ArrayType  *a;
 	Datum	   *vals;
@@ -67,7 +66,7 @@ show_keys(const ScopeShow *s, PlanState *ps, List *ancestors, ExplainState *es)
 	}
 	if (IsA(s->key, Const))
 	{
-		ExplainPropertyInteger("Scope Keys", NULL, const_keys((const Const *) s->key), es);
+		ExplainPropertyInteger("Scope Keys", NULL, sift_v6_scope_const_keys((const Const *) s->key), es);
 		return;
 	}
 	expr = deparse_expression((Node *) s->key, set_deparse_context_plan(es->deparse_cxt, ps->plan, ancestors), es->verbose, false);
