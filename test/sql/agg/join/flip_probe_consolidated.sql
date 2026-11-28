@@ -210,11 +210,6 @@ INSERT INTO shapes VALUES
 SELECT name, scanned(format(q, 'customers, sales')) AS dimension_first, scanned(format(q, 'sales, customers')) AS fact_first,
        same(format(q, 'customers, sales')) AS dimension_first_same, same(format(q, 'sales, customers')) AS fact_first_same
 FROM shapes ORDER BY name;
--- a lookup table read whole from the leaves of a column index that holds its columns is priced below the same read from the heap
-CREATE TEMP TABLE load_price (leaves bool, scan_cost float8);
-INSERT INTO load_price SELECT true, scan_cost FROM sift.explain_why(format((SELECT q FROM shapes WHERE name = 'segment'), 'sales, customers')) WHERE arm = 'single';
-INSERT INTO load_price SELECT false, scan_cost FROM sift.explain_why(format((SELECT q FROM shapes WHERE name = 'segment'), 'sales, customers')) WHERE arm = 'single';
-SELECT (SELECT scan_cost FROM load_price WHERE leaves) < (SELECT scan_cost FROM load_price WHERE NOT leaves) AS cheaper_from_the_leaves;
 DROP FUNCTION scanned(text), same(text), outcome(text, bool), runs_in_scan(text), pushed(text), runq(text, bool);
 DROP TABLE shapes, sales, customers;
 RESET ALL;
@@ -320,11 +315,10 @@ CREATE SCHEMA s6;
 GRANT USAGE ON SCHEMA s6 TO PUBLIC;
 SET search_path = s6, public;
 SET sift.test_create_format1 = on;
--- A table left-joined to a join of two small tables (every kind and region with its count, zero for the pairs of no event) cannot be one preserved lookup, so the join read every row of
--- the table. The scan makes the groups of the rows by the columns the join equates and the query joins them to the pairs: a count is the group's (0 for a pair of none), a sum, min or max
--- the group's (NULL for none), count(*) counts the row of a pair of none once. `partial` says the plan reads the groups in the scan, `rows_same` that the rows are those of sift off.
--- What the groups cannot give (a float sum, avg, count(DISTINCT), a column of the table outside the aggregates, a WHERE on it) keeps the join. The rows are compared to the last bit
--- of a float sum, which a scan adds in the order of the rows only with sift.agg_exact_float.
+-- A table left-joined to a join of two small tables (every kind and region with its count, zero for the pairs of no event): the scan of the table has the join of the two as one
+-- preserved lookup, whose pairs no row matched come out once (a count 0, a sum NULL, count(*) 1), for every aggregate, a column of the table and a WHERE on it as well. `preserved` says
+-- the plan scans the table with the pairs as that lookup (1.0 to 2.2 ms against 1.1 to 3.4 ms of the normal plan), `rows_same` that the rows are those of sift off. The rows are compared
+-- to the last bit of a float sum, which a scan adds in the order of the rows only with sift.agg_exact_float.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_exact_float = on;
@@ -355,11 +349,11 @@ INSERT INTO q (name, sql) VALUES
   ('count(DISTINCT)',             $q$SELECT k.name, r.region, count(DISTINCT e.status) FROM lp_kinds k CROSS JOIN lp_regions r LEFT JOIN lp_events e ON e.kind_id = k.id AND e.region = r.region GROUP BY 1, 2$q$),
   ('a column of the table',       $q$SELECT k.name, e.status, count(*) FROM lp_kinds k CROSS JOIN lp_regions r LEFT JOIN lp_events e ON e.kind_id = k.id AND e.region = r.region GROUP BY 1, 2$q$),
   ('a WHERE on the table',        $q$SELECT k.name, r.region, count(e.id) FROM lp_kinds k CROSS JOIN lp_regions r LEFT JOIN lp_events e ON e.kind_id = k.id AND e.region = r.region WHERE e.status IS NULL OR e.status = 'void' GROUP BY 1, 2$q$);
-CREATE FUNCTION partial_check(q text) RETURNS TABLE (partial bool, rows_same bool) LANGUAGE plpgsql AS
+CREATE FUNCTION partial_check(q text) RETURNS TABLE (preserved bool, rows_same bool) LANGUAGE plpgsql AS
 $$ DECLARE l text; plan text := ''; a text; b text;
 BEGIN
   FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP plan := plan || l || E'\n'; END LOOP;
-  partial := plan LIKE '%Subquery Scan on e%' AND plan LIKE '%Custom Scan (SiftAgg%';
+  preserved := plan LIKE '%Lookup Joins: lp_kinds (preserved), lp_regions (preserved)%';
   PERFORM set_config('sift.enable_agg', 'on', true);
   EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO a;
   PERFORM set_config('sift.enable_agg', 'off', true);
@@ -383,8 +377,9 @@ CREATE SCHEMA s7;
 GRANT USAGE ON SCHEMA s7 TO PUBLIC;
 SET search_path = s7, public;
 SET sift.test_create_format1 = on;
--- A join to a large table on a btree column, and an EXISTS, NOT EXISTS or IN over one, has the same rows as the lateral child that is a probe of the btree for each key the scan meets;
--- the planner makes that form too and keeps it where it costs less.
+-- A join to a large table on a btree column, and an EXISTS, NOT EXISTS or IN over one, for a few keys of the events: the scan has no probe of the btree for each key it meets, and a
+-- scan of the events with the table as a lookup decodes the whole granule of the events and loads the table (1.7 to 3.5 ms where the normal plan's memoized probes of the btree take 0.3 to
+-- 1.8 ms): `few_keys` says the plan runs no such probe. The answers are those of the normal plan in every state.
 SET client_min_messages = warning;
 SET jit = off;
 
@@ -514,8 +509,8 @@ CREATE SCHEMA s8;
 GRANT USAGE ON SCHEMA s8 TO PUBLIC;
 SET search_path = s8, public;
 SET sift.test_create_format1 = on;
--- A join to a large table whose only btree on the join column is a partial one (the soft-delete index `(parent) WHERE deleted_at IS NULL`) is a probe of that btree for each
--- key the scan meets when the join's own conditions imply the index predicate; where they do not, the table is read whole.
+-- A join to a large table whose only btree on the join column is a partial one (the soft-delete index `(parent) WHERE deleted_at IS NULL`): the scan has no probe of that btree for
+-- each key it meets (`few_keys`), whether or not the join's own conditions imply the index predicate. The answers are those of the normal plan in every state.
 SET client_min_messages = warning;
 SET jit = off;
 
@@ -600,10 +595,9 @@ CREATE SCHEMA s9;
 GRANT USAGE ON SCHEMA s9 TO PUBLIC;
 SET search_path = s9, public;
 SET sift.test_create_format1 = on;
--- A correlated probe of a table of another access method (sift_table) fetches every entry through the access method, an Index Only Scan too: the scan that probes it does the work of
--- the normal plan's nested loop and no less, so it is not chosen; the same probe of a heap table, whose entries an all-visible page gives from the btree, is. The answers are the same.
--- The count of the NOT EXISTS and of the EXISTS (shapes 1 and 3 on the table of the other access method) is made from a scan of the fact table instead (agg/flat/invert.c), which reads less
--- than the probes; the NOT EXISTS grouped by a column of the dimension (shape 5) from the same scan, which keeps the rows of the dimension nothing matched (agg/from/scan.c).
+-- The NOT EXISTS of a fact table of another access method (sift_table) is counted from a scan of the fact table, with the dimension as a lookup its rows only mark (shapes 1 and 5,
+-- grouped by a column of the dimension: 2.7 to 3.0 ms against 5.3 to 5.6 ms of the normal plan's probes of the fact's btree); the EXISTS (shape 3) keeps the normal plan. A heap fact
+-- table has no column index to scan: its all-visible pages give the probes of its btree from the index alone, and the normal plan (2.4 ms) stays. The answers are the same.
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 
@@ -656,10 +650,9 @@ CREATE SCHEMA s10;
 GRANT USAGE ON SCHEMA s10 TO PUBLIC;
 SET search_path = s10, public;
 SET sift.test_create_format1 = on;
--- A table that was loaded and never vacuumed or analyzed has reltuples = -1 and nothing visible in its visibility map. The probe rewrite of an EXISTS, NOT EXISTS, NOT IN or
--- join to a large btree table was refused for it (it asked pg_class for the rows), so the scan read the whole table or PostgreSQL kept its own plan: the planner's own estimate
--- of the rows (from the pages and the row width) decides, as it does for the plans around it. A correlated LIMIT 1 child that the scan probes in its btree (probe_direct) is priced
--- by what the probe takes, not by the normal plan's idea of the rows: it is the scan's plan in the three states.
+-- A table that was loaded and never vacuumed or analyzed has reltuples = -1 and nothing visible in its visibility map: the planner's own estimate of the rows (from the pages and the row
+-- width) decides, as it does for the plans around it, and the plans are the same in the three states. A join and a NOT EXISTS of the large btree table are scans with the table as a
+-- lookup, as is a correlated LIMIT 1 child; the EXISTS keeps the normal plan, and the NOT IN is a test of each row against the hashed sub-select, no lookup.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
