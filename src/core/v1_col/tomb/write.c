@@ -18,8 +18,9 @@
 #ifdef SIFT_TESTING
 #include "bm25/build/build.h"
 
-/* the phase the rewrite of the log waits in for the advisory lock of sift.test_phase_gate + this, once the new generation is taken (table/load/write.c: 4 to 6) */
+/* the phases the rewrite of the log waits in for the advisory lock of sift.test_phase_gate + this: once the new generation is taken (table/load/write.c: 4 to 6), and once it is switched in */
 #define SIFT_TBL_PHASE_TOMB		7
+#define SIFT_TBL_PHASE_SWAPPED	18
 #endif
 
 #define corrupt(rel, ...) \
@@ -361,6 +362,7 @@ rewrite_once(Relation rel, SiftTombLog *t, SiftTombKeep keep, SiftTombKeepDv kee
 	INSTR_TIME_SUBTRACT(done, hold);
 	elog(LOG, "sift tomb rewrite: exclusive hold %lld us, %u entries appended meanwhile, %llu kept",
 		 (long long) INSTR_TIME_GET_MICROSEC(done), ntail, (unsigned long long) kept);
+	sift_test_phase_wait(SIFT_TBL_PHASE_SWAPPED);
 #endif
 	pfree(rel_ext);
 	pfree(built);
