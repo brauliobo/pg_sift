@@ -26,19 +26,36 @@ SiftPlanCacheStats sift_plan_cache_stats;
 typedef struct Unpin
 {
 	MemoryContextCallback cb;
-	SiftPlanSnapshot *snap;		/* stays where it is while it is pinned: only a snapshot nobody pins is dropped or reloaded */
+	SiftPlanSnapshot *snap;		/* stays as it is while it is pinned: only a snapshot nobody pins is reloaded or freed */
 } Unpin;
+
+typedef struct PlanEntry
+{
+	RelFileLocator locator;		/* first: the hash key */
+	SiftPlanSnapshot *snap;		/* in its own cx */
+} PlanEntry;
 
 static HTAB *cache;
 static MemoryContext cache_cx;
 static dlist_head lru = DLIST_STATIC_INIT(lru);
 
+/* The snapshot is no more found: it goes now, or with the last pin of a statement that still reads it */
 static void
-drop(SiftPlanSnapshot *s)
+retire(SiftPlanSnapshot *s)
 {
 	dlist_delete(&s->node);
-	MemoryContextDelete(s->cx);
 	hash_search(cache, &s->locator, HASH_REMOVE, NULL);
+	s->retired = true;
+	if (s->pins == 0)
+		MemoryContextDelete(s->cx);
+}
+
+static SiftPlanSnapshot *
+cached(const RelFileLocator *locator)
+{
+	PlanEntry  *e = cache != NULL ? hash_search(cache, locator, HASH_FIND, NULL) : NULL;
+
+	return e != NULL ? e->snap : NULL;
 }
 
 static SiftPlanSnapshot *
@@ -71,7 +88,7 @@ plan_evict_one(void)
 
 	if (s == NULL)
 		return false;
-	drop(s);
+	retire(s);
 	return true;
 }
 
@@ -82,18 +99,14 @@ sift_plan_cache_evict_all(void)
 		;
 }
 
-/* The snapshot of a relation file whose generations start again: one a statement still pins cannot go, it only stops matching any manifest */
+/* The snapshot of a relation file whose generations start again */
 void
 sift_plan_cache_forget(const RelFileLocator *locator)
 {
-	SiftPlanSnapshot *s = cache != NULL ? hash_search(cache, locator, HASH_FIND, NULL) : NULL;
+	SiftPlanSnapshot *s = cached(locator);
 
-	if (s == NULL)
-		return;
-	if (s->pins == 0)
-		drop(s);
-	else
-		s->manifest_version = s->scope_dir_gen = UINT64_MAX;
+	if (s != NULL)
+		retire(s);
 }
 
 static const SiftCacheKind plan_kind = {"col_f2_part_cache", plan_oldest, plan_evict_one, sift_plan_cache_evict_all};
@@ -101,7 +114,7 @@ static const SiftCacheKind plan_kind = {"col_f2_part_cache", plan_oldest, plan_e
 static void
 cache_init(void)
 {
-	HASHCTL		ctl = {.keysize = sizeof(RelFileLocator),.entrysize = sizeof(SiftPlanSnapshot)};
+	HASHCTL		ctl = {.keysize = sizeof(RelFileLocator),.entrysize = sizeof(PlanEntry)};
 
 	cache_cx = sift_cache_create_context("sift cache plan snapshots");
 	ctl.hcxt = cache_cx;
@@ -112,7 +125,10 @@ cache_init(void)
 static void
 unpin(void *arg)
 {
-	((Unpin *) arg)->snap->pins--;
+	SiftPlanSnapshot *s = ((Unpin *) arg)->snap;
+
+	if (--s->pins == 0 && s->retired)
+		MemoryContextDelete(s->cx);
 }
 
 static const SiftPlanSnapshot *
@@ -413,26 +429,29 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 }
 
 static const SiftPlanSnapshot *
-build(Relation rel, const SiftShmIndexMeta *meta, MemoryContext mcxt, bool keep)
+build(Relation rel, const SiftShmIndexMeta *meta, MemoryContext mcxt)
 {
 	SiftPlanSnapshot fresh = {.locator = rel->rd_locator};
 	SiftPlanSnapshot *s;
+	PlanEntry  *e;
 
 	fresh.cx = AllocSetContextCreateInternal(mcxt, "sift cache plan snapshot", ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, SIFT_MEM_MAX_BLOCK);
 	load(&fresh, rel, meta);
-	if (!keep || !sift_cache_room(fresh.size))
+	s = MemoryContextAlloc(fresh.cx, sizeof(fresh));
+	*s = fresh;
+	if (s->size > (Size) sift_backend_cache_kb * 1024)
 	{
-		s = MemoryContextAlloc(fresh.cx, sizeof(fresh));
-		*s = fresh;
 		PLAN_STAT(private_builds, 1);
 		return s;
 	}
-	MemoryContextSetParent(fresh.cx, cache_cx);
-	s = hash_search(cache, &fresh.locator, HASH_ENTER, NULL);
-	*s = fresh;
+	MemoryContextSetParent(s->cx, cache_cx);
+	e = hash_search(cache, &s->locator, HASH_ENTER, NULL);
+	e->snap = s;
 	dlist_push_tail(&lru, &s->node);
 	PLAN_STAT(builds, 1);
-	return pin(s, mcxt);
+	pin(s, mcxt);
+	(void) sift_cache_commit();
+	return s;
 }
 
 /* The version of the manifest as the registry in shared memory has it, without a read of Block 0; from Block 0 when it does not know the index yet, which then tells it */
@@ -466,19 +485,21 @@ sift_plan_cache_get(Relation rel, MemoryContext mcxt)
 
 	if (cache == NULL)
 		cache_init();
-	s = hash_search(cache, &rel->rd_locator, HASH_FIND, NULL);
-	if (s == NULL)
-		return build(rel, &meta, mcxt, true);
-	if (s->manifest_version == meta.manifest_version && s->scope_dir_gen == meta.scope_dir_gen)
+	s = cached(&rel->rd_locator);
+	if (s != NULL && s->manifest_version == meta.manifest_version && s->scope_dir_gen == meta.scope_dir_gen)
 	{
 		PLAN_STAT(hits, 1);
 		return pin(s, mcxt);
 	}
-	if (s->pins > 0)
-		return build(rel, &meta, mcxt, false);
-	load(s, rel, &meta);
-	PLAN_STAT(refreshes, 1);
-	return pin(s, mcxt);
+	if (s != NULL && s->pins == 0)
+	{
+		load(s, rel, &meta);
+		PLAN_STAT(refreshes, 1);
+		return pin(s, mcxt);
+	}
+	if (s != NULL)
+		retire(s);
+	return build(rel, &meta, mcxt);
 }
 
 bool
