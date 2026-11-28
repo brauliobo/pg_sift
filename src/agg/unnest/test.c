@@ -4,7 +4,9 @@
 /* check-memory: allow-allocs every array here follows the columns of one statement, and the elements of one granule */
 #include "postgres.h"
 
+#include "catalog/pg_operator_d.h"
 #include "nodes/makefuncs.h"
+#include "utils/lsyscache.h"
 
 #include "agg/kern/kern.h"
 #include "agg/filter/pg.h"
@@ -411,4 +413,81 @@ sift_v6_row_test_one(SiftV6RowTests *t, int k, const SiftVec *ev, uint32 nel, co
 			return false;
 	}
 	return true;
+}
+
+/* conjunct q of the WHERE keeps the rows test k is true of: flag = true */
+static bool
+flag_required(const Node *q, int k)
+{
+	const OpExpr *o = (const OpExpr *) q;
+	const Var  *v;
+	const Const *c;
+
+	if (!IsA(q, OpExpr) || o->opno != BooleanEqualOperator)
+		return false;
+	v = linitial(o->args);
+	c = lsecond(o->args);
+	return IsA(v, Var) && v->varattno == SIFT_V6_XFLAG_VATT + k && IsA(c, Const) && !c->constisnull && DatumGetBool(c->constvalue);
+}
+
+/* every row the statement keeps passes test k */
+static bool
+test_required(const SiftV6Ext *x, int k)
+{
+	if (x->test[k].need == 1)
+		return true;
+	foreach_ptr(Node, q, x->where)
+		if (flag_required(q, k))
+			return true;
+	return false;
+}
+
+/* q is `element column = constant` the scan decides */
+static bool
+elem_equality(const Node *q)
+{
+	const OpExpr *o = (const OpExpr *) q;
+	const Var  *v;
+	const Const *c;
+
+	if (!IsA(q, OpExpr) || list_length(o->args) != 2)
+		return false;
+	v = linitial(o->args);
+	c = lsecond(o->args);
+	return IsA(v, Var) && v->varattno >= SIFT_V6_ELEM_VATT && v->varattno < SIFT_V6_ELEM_VATT + SIFT_V6_XELEM_COLS && IsA(c, Const) && !c->constisnull &&
+		op_mergejoinable(o->opno, v->vartype);
+}
+
+/* the equalities that lead the quals of a part, before any PostgreSQL evaluates: those decide an element before an error of a later qual can be raised */
+static List *
+part_equalities(const List *quals, List *eqs)
+{
+	foreach_ptr(Node, q, quals)
+	{
+		if (IsA(q, List))
+			break;
+		if (elem_equality(q))
+			eqs = lappend(eqs, q);
+	}
+	return eqs;
+}
+
+List *
+sift_v6_ext_required_elems(const SiftV6Ext *x, int s, bool *calls)
+{
+	List	   *eqs = NIL;
+	int			k = 0;
+
+	*calls = false;
+	foreach_ptr(List, tq, x->test_quals)
+	{
+		const int	n = list_length(eqs);
+
+		if (x->test[k].stream == s && test_required(x, k))
+			foreach_ptr(List, quals, (List *) linitial(tq))
+				eqs = part_equalities(quals, eqs);
+		*calls |= list_length(eqs) > n && lsecond(tq) == NIL;
+		k++;
+	}
+	return eqs;
 }

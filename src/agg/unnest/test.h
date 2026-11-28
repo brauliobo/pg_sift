@@ -56,4 +56,11 @@ extern void sift_v6_row_tests_eval(SiftV6RowTests *t, const SiftV6StreamIn *in, 
  */
 extern bool sift_v6_row_test_one(SiftV6RowTests *t, int k, const SiftVec *ev, uint32 nel, const SiftVec *outer, ErrorData *const *late);
 
+/*
+ * The equalities `element column = constant` (OpExprs over SIFT_V6_ELEM_VATT + the column) of the tests of stream s that every row the statement keeps passes (need 1, or a WHERE that reads the
+ * flag as true): a row the layout holds none of whose elements passes one of them is not kept, so a format may leave unread the units whose elements cannot pass one. calls: one of those tests
+ * is an EXISTS, which a row whose list the layout cannot hold decides by calling its function (that may raise for a JSON null), not by a containment
+ */
+extern List *sift_v6_ext_required_elems(const SiftV6Ext *x, int s, bool *calls);
+
 #endif							/* SIFT_AGG_V6_UNNEST_TEST_H */
