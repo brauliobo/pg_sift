@@ -62,7 +62,7 @@ SELECT * FROM check_query('no outer join', $q$
                                      FROM jsonb_each(e.metrics_a) r LEFT JOIN labels l ON l.foreign_id = e.foreign_id AND l.source_key = r.key) s ON true
  GROUP BY 1
 $q$);
--- on the nullable side of a right join the columns of a sub-select are NULL for the rows the join does not match: not pulled up
+-- on the nullable side of a right join the columns of a sub-select are NULL for the rows the join does not match: the scan computes them before the join
 SELECT * FROM check_query('right join', $q$
  SELECT s.category, z.id, count(e.id) AS n
  FROM (entries e INNER JOIN LATERAL (SELECT 'c'::text AS category FROM jsonb_each(e.metrics_a) r) s ON true)

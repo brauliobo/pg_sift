@@ -186,6 +186,12 @@ extern Expr *sift_v6_tests_bool_qual(V6Plan *p, Expr *clause);
 /* n with each placeholder as its expression nulled by the outer joins that null the placeholder: a strict one through its columns, any other NULL where a join keeps a row without its
  * nullable side (CASE WHEN the element of the unnest, or a NOT NULL column of the fact table, is there): false when the scan cannot tell such a row */
 extern bool sift_v6_placeholder_values(V6Plan *p, Node *n, Node **out);
+/* n is a placeholder sift_v6_placeholder_values leaves as one: the scan computes its expression before the join, which gives NULL where it adds a row no fact row matched */
+extern bool sift_v6_placeholder_below_join(const Node *n);
+/* n with each such placeholder as its expression */
+extern Node *sift_v6_placeholder_strip(Node *n);
+/* n with each such placeholder as a NULL: what n is above the join, besides them */
+extern Node *sift_v6_placeholder_above_join(Node *n);
 /* CASE WHEN cond THEN e END */
 extern Node *sift_v6_case_when(Node *cond, Node *e);
 /* n reads a placeholder an outer join nulls (NULL where the join adds a row with no match, its expression elsewhere), other than of the LEFT JOIN of an unnest, whose pairs say it */

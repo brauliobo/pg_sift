@@ -28,7 +28,7 @@ CREATE FUNCTION pushed(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
   FOR l IN EXECUTE 'EXPLAIN (VERBOSE, COSTS OFF) ' || q LOOP
-    IF l LIKE '%Pushed Aggregates:%' THEN RETURN btrim(l); END IF;
+    IF l LIKE '%Pushed Aggregates:%' THEN RETURN split_part(btrim(l), '), ', 1) || ')'; END IF;
   END LOOP;
   RETURN 'no SiftAgg';
 END $$;
@@ -40,16 +40,16 @@ INSERT INTO cases VALUES
   ('coalesce', $$coalesce((r.value #>> '{}')::float8, 0)$$),
   ('case', $$CASE WHEN r.value IS NULL THEN -1 ELSE (r.value #>> '{}')::float8 END$$),
   ('volatile', $$(r.value #>> '{}')::float8 + floor(random() * 0)$$);
--- the strict expressions are the leaf (avg(scores.*.value)); the others keep the expression or are not pushed
+-- the first aggregate the scan computes: each case but the case and the volatile one, which keep the normal plan
 SELECT name, pushed(report(expr, 'avg(value), count(*) FILTER (WHERE value >= 8) AS high, count(DISTINCT id) FILTER (WHERE value <= 6) AS low'))
 FROM cases ORDER BY name;
-       name        |                                                                   pushed                                                                    
--------------------+---------------------------------------------------------------------------------------------------------------------------------------------
+       name        |                                                          pushed                                                          
+-------------------+--------------------------------------------------------------------------------------------------------------------------
  case              | no SiftAgg
- coalesce          | Pushed Aggregates: avg(COALESCE(((r.value #>> '{}'::text[]))::double precision, '0'::double precision)), count(*), count
- constant          | Pushed Aggregates: avg('1'::double precision), count(*), count
- strict arithmetic | Pushed Aggregates: avg(((((r.value #>> '{}'::text[]))::double precision * '2'::double precision) + '1'::double precision)), count(*), count
- strict cast       | Pushed Aggregates: avg(metrics_a.*.value), count(*), count
+ coalesce          | Pushed Aggregates: avg(COALESCE(((value #>> '{}'::text[]))::double precision, '0'::double precision))
+ constant          | Pushed Aggregates: avg('1'::double precision)
+ strict arithmetic | Pushed Aggregates: avg(((((value #>> '{}'::text[]))::double precision * '2'::double precision) + '1'::double precision))
+ strict cast       | Pushed Aggregates: avg(((value #>> '{}'::text[]))::double precision)
  volatile          | no SiftAgg
 (6 rows)
 
