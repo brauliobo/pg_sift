@@ -21,6 +21,7 @@ TESTING_REGRESS += agg/dict/blocks_lazy
 TESTING_REGRESS += agg/dim_unnest_aggs
 TESTING_REGRESS += agg/distinct/narrow
 TESTING_REGRESS += agg/elem_pg_quals
+TESTING_REGRESS += agg/exists_dirty_lists_f1
 TESTING_REGRESS += agg/f1_jsonb_array_parity
 TESTING_REGRESS += agg/f1_jsonb_nonarray_elem
 TESTING_REGRESS += agg/f1_left_cross_dims

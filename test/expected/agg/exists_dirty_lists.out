@@ -4,14 +4,21 @@
 -- A range never holds two rows that raise different errors: which one comes first is the plan's order, not the query's.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
+-- Format 2 (with the test library the index is Format 2 on every run); agg/exists_dirty_lists_f1 runs the same statements on Format 1.
+SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing \gset
+\if :testing
+SET sift.test_create_format1 = off;
+\endif
+\ir test/common/sql/agg/base.sql
+\set ECHO none
+\ir test/common/sql/agg/exists_dirty_lists.sql
+-- The statements of agg/exists_dirty_lists and agg/exists_dirty_lists_f1, on the index of the format the test sets.
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
 SET random_page_cost = 1000;
 SET enable_indexscan = off;
 SET enable_bitmapscan = off;
 SET enable_indexonlyscan = off;
-\ir test/common/sql/agg/base.sql
-\set ECHO none
 -- the rows or the error must be the same, and the query is meant to be scanned
 CREATE FUNCTION same(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE a text := runq(q, false); b text := runq(q, true);
