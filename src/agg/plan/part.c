@@ -10,6 +10,7 @@
 
 #include "access/genam.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
 #include "parser/parsetree.h"
@@ -19,6 +20,7 @@
 #include "agg/plan/int.h"
 #include "agg/part_prune.h"
 #include "agg/cost/card.h"
+#include "agg/cost/model.h"
 #include "agg/source_rel.h"
 #include "core/memtrack.h"
 
@@ -448,6 +450,10 @@ sift_v6_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *out, SiftV6C
 	}
 }
 
+/*
+ * The row Top-N reads the partitions the values of the parameters leave as it begins, priced as the one of the template (its rows offered), or else every live partition at each start: the open of
+ * each, and the rows of them all
+ */
 void
 sift_v6_add_rows_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k)
 {
@@ -456,9 +462,17 @@ sift_v6_add_rows_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOp
 	V6Plan		first;
 	Cost		open,
 				scan;
+	double		share;
 
 	if (!sift_v6_compile_partitions(root, input_rel, output_rel, part_compile, &stmt, &first, &like))
 		return;
 	sift_v6_source_scan_price(root, input_rel, &like, 0, &open, &scan);
+	share = Min(find_base_rel(root, like.scan_relid)->tuples / Max(input_rel->tuples, 1.0), 1.0);
+	if (sift_v6_part_prune_at_start(&first.spec))
+	{
+		sift_v6_rows_add(&first, k, input_rel->rows * share, scan, NIL, 0, 0);
+		return;
+	}
+	scan = open + (scan - open) / Max(share, 1.0 / first.spec.nparts) + SIFT_OPEN_PART_OPS * cpu_operator_cost * (first.spec.nparts - 1);
 	sift_v6_rows_add(&first, k, input_rel->rows, scan, NIL, 0, 0);
 }

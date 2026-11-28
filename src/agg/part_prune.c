@@ -261,3 +261,15 @@ sift_v6_part_prune_exec(SiftV6Spec *spec, PlanState *ps, int eflags)
 	}
 	keep_parts(spec, keep);
 }
+
+bool
+sift_v6_part_prune_at_start(const SiftV6Spec *spec)
+{
+	if (spec->prune == NULL)
+		return false;
+	foreach_ptr(List, levels, spec->prune->prune_infos)
+		foreach_node(PartitionedRelPruneInfo, pi, levels)
+			if (pi->initial_pruning_steps != NIL)
+				return true;
+	return false;
+}

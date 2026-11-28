@@ -48,6 +48,7 @@ order/rank.c: rank_varied # a test of the executor: false keeps the rank sort, w
 order/rank_plan.c: sort_keys_ok # shape test of a finished plan: false keeps the Sort of PostgreSQL, no arm of the planner is given up
 osa/mode.c: count_pair countable v6_mode_take # helpers and iterators of the v6 planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 osa/osa.c: sift_v6_osa_eligible # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
+part_prune.c: sift_v6_part_prune_at_start # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
 pct.c: sift_v6_pct_cont_of # helpers and iterators of the v6 planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 periodic.c: column_span equality_of operand_of sift_v6_periodic_ranges step_of # shape tests of an equality of a periodic calendar step: false is not this shape, and the source reads the granules the other quals leave
 plan/cols.c: array_length_of column_of datum_column_of document_of index_expr_of join_derive_ok member_of sift_v6_derived_col sift_v6_pg_derived_col undeclared_doc_walker casts_key_jsonb # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
