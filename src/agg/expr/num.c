@@ -678,3 +678,36 @@ sift_vn_rewrite_aggs(Node *expr)
 {
 	return sift_v6_collapse_offset_sums(sift_vn_case_to_filter(expr));
 }
+
+/* an output as the scan computes it; a sorted one stays the expression of its pathkey, which the Sort above finds by equal() */
+static Node *
+rewrite_output(Node *e, Index sortgroupref)
+{
+	return sortgroupref != 0 ? e : sift_vn_rewrite_aggs(e);
+}
+
+List *
+sift_vn_rewrite_tlist(List *tlist)
+{
+	List	   *out = NIL;
+
+	foreach_node(TargetEntry, te, tlist)
+	{
+		TargetEntry *copy = flatCopyTargetEntry(te);
+
+		copy->expr = (Expr *) rewrite_output((Node *) te->expr, te->ressortgroupref);
+		out = lappend(out, copy);
+	}
+	return out;
+}
+
+List *
+sift_vn_rewrite_target(const PathTarget *target)
+{
+	List	   *out = NIL;
+	int			i = 0;
+
+	foreach_ptr(Node, e, target->exprs)
+		out = lappend(out, rewrite_output(e, get_pathtarget_sortgroupref(target, i++)));
+	return out;
+}

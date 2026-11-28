@@ -595,44 +595,11 @@ reads_only_scan_tlist(V6Plan *p, List *exprs, Node *having)
 	return true;
 }
 
-/* an output as the scan computes it (CASE as FILTER, the sums of an offset collapsed); a sorted one stays the expression of its pathkey, which the Sort above finds by equal() */
-static Node *
-rewrite_output(Node *e, Index sortgroupref)
-{
-	return sortgroupref != 0 ? e : sift_vn_rewrite_aggs(e);
-}
-
-static List *
-rewrite_tlist(List *tlist)
-{
-	List	   *out = NIL;
-
-	foreach_node(TargetEntry, te, tlist)
-	{
-		TargetEntry *copy = flatCopyTargetEntry(te);
-
-		copy->expr = (Expr *) rewrite_output((Node *) te->expr, te->ressortgroupref);
-		out = lappend(out, copy);
-	}
-	return out;
-}
-
-static List *
-rewrite_target(const PathTarget *target)
-{
-	List	   *out = NIL;
-	int			i = 0;
-
-	foreach_ptr(Node, e, target->exprs)
-		out = lappend(out, rewrite_output(e, get_pathtarget_sortgroupref(target, i++)));
-	return out;
-}
-
 /* the node returns the expressions of its target as written: a Gather above it finds each of its outputs by equal() */
 static bool
 outputs_as_written(const PathTarget *target)
 {
-	return equal(rewrite_target(target), target->exprs);
+	return equal(sift_vn_rewrite_target(target), target->exprs);
 }
 
 bool
@@ -651,7 +618,7 @@ sift_v6_compile_head(V6Plan *p, GroupPathExtraData *extra, List *group_exprs)
 	p->text_quals = p->text_queries = NIL;
 	p->why = AGG_REFUSE_NONE;
 	p->why_at = NULL;
-	exprs = rewrite_target(p->out->reltarget);
+	exprs = sift_vn_rewrite_target(p->out->reltarget);
 	having = sift_vn_rewrite_aggs(having);
 	p->cuts = sift_agg_slice_cuts((Node *) exprs, having);
 	return compile_keys(p, group_exprs) && compile_sets(p) && compile_aggs(p, (Node *) exprs) && (having == NULL || compile_aggs(p, having)) && reads_only_scan_tlist(p, exprs, having);
@@ -960,7 +927,7 @@ sift_agg_v6_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List
 	SiftV6Spec *spec = sift_v6_spec_unpack(linitial(best->custom_private), NULL);
 
 	sift_agg_arm_used(spec->rows ? "topn" : "single");
-	cs->scan.plan.targetlist = rewrite_tlist(tlist);
+	cs->scan.plan.targetlist = sift_vn_rewrite_tlist(tlist);
 	if (spec->rows)
 		cs->scan.plan.targetlist = (List *) sift_v6_rows_window_aggs((Node *) cs->scan.plan.targetlist);
 	cs->scan.scanrelid = 0;

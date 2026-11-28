@@ -52,5 +52,8 @@ extern Aggref *sift_vn_filter_to_case(const Aggref *a);
 
 /* The expression of the statement as the planner and the plan of SiftAggV6 read it: CASE as FILTER, then the sums of an offset collapsed */
 extern Node *sift_vn_rewrite_aggs(Node *expr);
+/* the entries of a plan's tlist, and the expressions of a path's target, rewritten so but for the sorted ones (the expressions of their pathkeys) */
+extern List *sift_vn_rewrite_tlist(List *tlist);
+extern List *sift_vn_rewrite_target(const PathTarget *target);
 
 #endif							/* SIFT_AGG_V6_EXPR_NUM_H */
