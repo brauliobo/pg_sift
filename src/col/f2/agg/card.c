@@ -235,7 +235,7 @@ fill_ndv(SiftColCardStats *cs, const CardPart *parts, int nparts, int leaf, uint
 }
 
 static void
-fill_leaf(SiftColCardStats *cs, const LeafFold *lf, const SiftF2ZoneFold *zf, bool all_parts, uint64 total_rows, SiftF2MidW *scratch)
+fill_leaf(SiftColCardStats *cs, const LeafFold *lf, const SiftF2ZoneFold *zf, bool all_parts, uint64 total_rows, SiftF2Step *scratch)
 {
 	cs->total_rows = total_rows;
 	if (lf->zones && all_parts)
@@ -337,7 +337,7 @@ build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan)
 	SiftCardStatsView *v;
 	Size		off;
 	char	   *base;
-	SiftF2MidW *scratch;
+	SiftF2Step *scratch;
 
 	for (int k = 0; k < nchosen; k++)
 		granules += chosen[k].ng;
@@ -354,7 +354,7 @@ build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan)
 	}
 	lf.z = palloc(Max(granules, 1) * sizeof(SiftCardZone));
 	lf.nrows = palloc(Max(granules, 1) * sizeof(uint32));
-	scratch = palloc(Max(granules, 1) * sizeof(SiftF2MidW));
+	scratch = palloc(Max(granules, 1) * 2 * sizeof(SiftF2Step));
 	MemoryContextSwitchTo(plan->cx);
 	base = palloc0(view_size(f->ncols, plan->npartitions, nsample));
 	MemoryContextSwitchTo(work);
