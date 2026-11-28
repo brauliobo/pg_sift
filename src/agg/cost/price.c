@@ -710,7 +710,20 @@ sift_v6_dim_cost(const Path *child)
 	return child->total_cost - (1.0 - sift_agg_cold_share(rel->pages)) * rel->pages * spc_seq;
 }
 
-/* per row decoded, what the quals of the scan that PostgreSQL's executor evaluates cost it */
+/* the arrays a clause reads, each resolved from the image of its row before PostgreSQL's executor tests it */
+static int
+clause_arrays(const Expr *clause)
+{
+	List	   *vars = pull_var_clause((Node *) clause, 0);
+	Bitmapset  *arrays = NULL;
+
+	foreach_node(Var, v, vars)
+		if (type_is_array(v->vartype))
+			arrays = bms_add_member(arrays, v->varattno - FirstLowInvalidHeapAttributeNumber);
+	return bms_num_members(arrays);
+}
+
+/* per row decoded, what the quals of the scan that PostgreSQL's executor evaluates cost it, and the arrays they read */
 static Cost
 pg_qual_cost(PlannerInfo *root, const IndexOptInfo *ix, const List *vqual)
 {
@@ -724,7 +737,7 @@ pg_qual_cost(PlannerInfo *root, const IndexOptInfo *ix, const List *vqual)
 			QualCost	qc;
 
 			cost_qual_eval_node(&qc, (Node *) clause, root);
-			per_row += qc.per_tuple;
+			per_row += qc.per_tuple + clause_arrays(clause) * SIFT_ARRAY_IMAGE_ROW_OPS * cpu_operator_cost;
 		}
 	return per_row;
 }

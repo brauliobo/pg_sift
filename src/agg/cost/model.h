@@ -29,6 +29,9 @@
 #define SIFT_IN_BITMAP_SPAN		262144.0
 /* the operators per 64 bytes of the image of an array a unit hashes, interns and inflates the first time it meets it (2.3 ns a byte for text elements, 1.1 for integers, warm) */
 #define SIFT_ARRAY_INTERN_OPS	45.0
+/* the operators of a row a qual PostgreSQL evaluates reads an array of: the image of the row looked up in the batch and its entry resolved to the array (about 170 instructions); a scan of
+ * 100,000 rows that tests `tags @> ARRAY[5]` so runs at 0.7 times a sequential scan of the heap with the test, and with a date range before it at 0.8 times the scan the test is beside */
+#define SIFT_ARRAY_IMAGE_ROW_OPS	3.0
 
 typedef struct SiftCostInputs
 {
