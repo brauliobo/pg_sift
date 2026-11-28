@@ -37,11 +37,11 @@ INSERT INTO forms VALUES
  ('the pairs alone', $q$SELECT count(*) FROM tenant_scope WHERE tenant_id = 3$q$),
  ('the form the scope reads', $q$SELECT kind, sum(amount) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 3 GROUP BY kind$q$);
 SELECT name, label(q) AS plan FROM forms ORDER BY name;
-                     name                      |                                                                            plan                                                                             
------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+                     name                      |                                                                               plan                                                                                
+-----------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------
  UNION ALL of two IN                           | join, no SiftAgg scan of "events" is planned, so its join to the scope relation runs as written (the arms index and single say why the scan is not planned)
- column the index does not hold                | join, the SiftAgg scan of "events" does not take its join to the scope relation of index events_col as a scope read
- condition on a column the index does not hold | join, the SiftAgg scan of "events" does not take its join to the scope relation of index events_col as a scope read
+ column the index does not hold                | join, the scan of the facts of the members does not compute a condition or an output of the facts (the arm single of the statement over the facts alone names it)
+ condition on a column the index does not hold | join, the scan of the facts of the members does not compute a condition or an output of the facts (the arm single of the statement over the facts alone names it)
  left join from the facts                      | join, the SiftAgg scan of "events" does not take its join to the scope relation of index events_col as a scope read
  row lock                                      | join, no SiftAgg scan of "events" is planned, so its join to the scope relation runs as written (the arms index and single say why the scan is not planned)
  rows of a join                                | join, no SiftAgg scan of "events" is planned, so its join to the scope relation runs as written (the arms index and single say why the scan is not planned)

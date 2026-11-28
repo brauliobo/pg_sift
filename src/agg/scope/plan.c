@@ -38,9 +38,11 @@
 #include "agg/safety.h"
 #include "agg/scope/scope.h"
 #include "agg/settings.h"
+#include "agg/vexpr.h"
 #include "core/catname.h"
 
 static Plan *scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
+static void scope_refuse(const char *why, bool of_shape);
 
 static const CustomPathMethods scope_path_methods = {"SiftAggV6Scope", scope_plan_path, NULL};
 
@@ -377,7 +379,11 @@ compile_scan(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out)
 		return false;
 	p->spec = (ScopeSpec) {.relid = p->spec.relid,.is_table = p->spec.is_table,.ord = p->spec.ord,.key_type = p->spec.key_type,.key_given = true,.key_array = p->spec.key_array,.scan = true,
 	.member_col = p->layout.member_col};
-	return sift_v6_compile_fact(p->root, p->fact, out, p->index, extra, &p->v6, &p->v6_tlist);
+	if (sift_v6_compile_fact(p->root, p->fact, out, p->index, extra, &p->v6, &p->v6_tlist))
+		return true;
+	if (p->why == NULL)
+		p->why = "the scan of the facts of the members does not compute a condition or an output of the facts (the arm single of the statement over the facts alone names it)";
+	return false;
 }
 
 /* The statement groups by no column of the pairs but the scope key: a pair's other columns are not in the summary or the scan of the members */
@@ -445,7 +451,7 @@ index_usable(ScopePlan *p, const IndexOptInfo *ix)
 	return ok;
 }
 
-/* The expressions the node evaluates when it starts, in this order when they are there: the key, the lower bound, the upper bound */
+/* The expressions the node evaluates when it starts, in this order when they are there: the key, the lower bound, the upper bound; then the parameters of the batch quals of a members scan */
 static List *
 scope_exprs(const ScopePlan *p)
 {
@@ -457,6 +463,8 @@ scope_exprs(const ScopePlan *p)
 		l = lappend(l, p->lo_expr);
 	if (p->hi_expr != NULL)
 		l = lappend(l, p->hi_expr);
+	if (p->spec.scan)
+		sift_v6_collect_params((Node *) p->v6.vqual, &l);
 	return l;
 }
 
@@ -546,6 +554,14 @@ topk_output(ScopePlan *p, const PathTarget *target)
 }
 
 static bool
+topk_why(ScopePlan *p, bool ok, const char *why)
+{
+	if (!ok && p->why == NULL)
+		p->why = why;
+	return ok;
+}
+
+static bool
 compile_topk(ScopePlan *p, const PathTarget *target)
 {
 	bool		ok = false;
@@ -555,9 +571,13 @@ compile_topk(ScopePlan *p, const PathTarget *target)
 	{
 		reset_spec(p, ord);
 		p->v6_tlist = NIL;
-		ok = sift_v6_scope_matches(p, ord) && sift_v6_scope_key_filter(p) && sift_v6_scope_key_bound(p) && !p->spec.key_array && compile_fact_quals(p) && !p->spec.ranged &&
-			topk_order(p, linitial_node(SortGroupClause, p->root->parse->sortClause)) &&
-			(list_length(p->root->parse->sortClause) == 1 || topk_tie(p, lsecond_node(SortGroupClause, p->root->parse->sortClause))) && topk_output(p, target) && sift_v6_scope_semi_ok(p);
+		ok = sift_v6_scope_matches(p, ord) && sift_v6_scope_key_filter(p) && sift_v6_scope_key_bound(p) &&
+			topk_why(p, !p->spec.key_array, "the newest rows are read from the ring of one scope key: a list of keys runs the join") &&
+			topk_why(p, compile_fact_quals(p) && !p->spec.ranged, "the newest rows of a key are read from its ring alone: a condition on the facts runs the join") &&
+			topk_why(p, topk_order(p, linitial_node(SortGroupClause, p->root->parse->sortClause)), "the ORDER BY is not a leaf the scope keeps a ring of, newest first") &&
+			topk_why(p, list_length(p->root->parse->sortClause) == 1 || topk_tie(p, lsecond_node(SortGroupClause, p->root->parse->sortClause)),
+					 "the second ORDER BY column is not an integer or a time that is never NULL") &&
+			topk_why(p, topk_output(p, target), "the statement returns a column the scan does not decode as it is stored") && sift_v6_scope_semi_ok(p);
 	}
 	relation_close(p->irel, NoLock);
 	p->spec.topk = ok;
@@ -589,6 +609,7 @@ void
 sift_v6_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out)
 {
 	PathTarget *target = root->upper_targets[UPPERREL_ORDERED];
+	const char *why = NULL;
 	int			a,
 				b;
 
@@ -627,7 +648,9 @@ sift_v6_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInf
 				add_path(out, join);
 			return;
 		}
+		why = why != NULL ? why : p.why;
 	}
+	scope_refuse(why, false);
 }
 
 List *

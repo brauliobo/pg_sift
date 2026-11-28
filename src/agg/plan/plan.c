@@ -934,6 +934,12 @@ sift_v6_compile_fact(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *out, Index
 	else
 		sift_v6_plan_table(&p, relid);
 	ok = (ix != NULL || p.is_table) && sift_v6_compile_on(&p, extra, sift_v6_group_exprs_of(root));
+	/* a condition no scan key or leaf test says is a qual over the batches of the scan, which only this node reads (the leaf tests read the exceptions of a document without the heap) */
+	if (!ok && p.why == AGG_REFUSE_WHERE)
+	{
+		p.batch_ok = true;
+		ok = sift_v6_compile_on(&p, extra, sift_v6_group_exprs_of(root));
+	}
 	if (ix != NULL)
 		index_close(rel, NoLock);
 	else

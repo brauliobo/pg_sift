@@ -1,10 +1,11 @@
--- A scope read of a member whose pairs changed (the patch) or that sits in a write buffer (the delta) reads its entity rows, which hold only the leaves the scan asks for. A statement that reads a
--- value the scan computes from a leaf (the length of an array, the members of an object by key, the type of a path, the bound of a range) asks for the leaf the value comes from: the rows of the
--- patch and of the delta must carry it, or the value is NULL there and the conjunct drops the row. Table-driven: each such expression, over the units alone, after the pairs of 14 members moved
--- (patch) and after rows were inserted for members of that and another key (delta); every row is that of the plain join.
+-- A statement that reads a value the scan computes from a leaf (the length of an array, the members of an object by key, the type of a path, the bound of a range) tests it over the
+-- batches of the scan (a batch qual). The scope read of a key is the scan of the facts of its members, which takes those quals as the scan of the facts alone does: the scope arm is priced
+-- for them (sift.explain_why: cost, never a refusal of the join), and the node priced cheapest answers. Table-driven: each such expression, over the facts as built, after the pairs of 14
+-- members moved and after rows were inserted for members of that and another key; every row is that of the plain join.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
+SET sift.test_create_format1 = off;
 SET jit = off;
 SET client_min_messages = warning;
 SET sift.agg_force = on;
@@ -23,21 +24,23 @@ REINDEX INDEX events_col;
 VACUUM (FREEZE, ANALYZE) events;
 VACUUM (ANALYZE) tenant_scope;
 
-CREATE FUNCTION scope_run(q text, plain text, OUT same boolean, OUT stored boolean, OUT patched boolean, OUT delta boolean) LANGUAGE plpgsql AS $$
+CREATE FUNCTION scope_run(q text, plain text, OUT same boolean, OUT node text, OUT scope text) LANGUAGE plpgsql AS $$
 DECLARE
-	p jsonb;
+	p text := '';
+	l text;
 	a text;
 	b text;
 BEGIN
-	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || q INTO p;
+	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
+		p := p || l || E'\n';
+	END LOOP;
 	EXECUTE 'SELECT string_agg(t::text, ''|'' ORDER BY t::text) FROM (' || q || ') t' INTO a;
 	PERFORM set_config('sift.enable_agg', 'off', true);
 	EXECUTE 'SELECT string_agg(t::text, ''|'' ORDER BY t::text) FROM (' || plain || ') t' INTO b;
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	same := a IS NOT DISTINCT FROM b;
-	stored := jsonb_path_exists(p, '$.**."Scope Units Read"');
-	patched := coalesce(jsonb_path_query_first(p, '$.**."Scope Patched Rows"')::text::int, 0) > 0;
-	delta := coalesce(jsonb_path_query_first(p, '$.**."Scope Delta Rows"')::text::int, 0) > 0;
+	node := CASE WHEN p ~ 'Scope Index' THEN 'scope read' WHEN p ~ 'SiftAggV6Push' THEN 'push' WHEN p ~ 'Star Dimensions' THEN 'star' WHEN p ~ 'SiftAgg' THEN 'scan' ELSE 'normal plan' END;
+	SELECT coalesce(w.slug, 'read') INTO scope FROM sift.explain_why(q) w WHERE w.arm = 'scope';
 END $$;
 
 -- c: the condition on the events e, the scope key is 2
@@ -51,7 +54,7 @@ INSERT INTO shapes VALUES
 	(6, 'bound of a range', 'lower(e.span) >= 5'),
 	(7, 'upper bound of a range', 'upper(e.span) < 9');
 
-CREATE FUNCTION run_shapes(state text) RETURNS TABLE (state text, shape text, same boolean, stored boolean, patched boolean, delta boolean) LANGUAGE sql AS $$
+CREATE FUNCTION run_shapes(state text) RETURNS TABLE (state text, shape text, same boolean, node text, scope text) LANGUAGE sql AS $$
 	SELECT $1, h.name, r.*
 	FROM shapes h, LATERAL scope_run(
 		'SELECT count(*), sum(e.id) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 2 AND ' || h.c,
@@ -59,8 +62,8 @@ CREATE FUNCTION run_shapes(state text) RETURNS TABLE (state text, shape text, sa
 	ORDER BY h.n
 $$;
 
--- every row equals the join's, and the scope units were read (not the entity rows)
-SELECT * FROM run_shapes('units alone');
+-- every row equals the join's
+SELECT * FROM run_shapes('built');
 UPDATE tenant_scope SET tenant_id = 2 WHERE dim_a_id % 9 = 0 AND tenant_id <> 2;
 SELECT * FROM run_shapes('pairs moved');
 INSERT INTO events SELECT 10000 + i, 1 + i % 130, jsonb_build_object('kind', 'a', 'parts', jsonb_build_array(jsonb_build_object('cat', 'x'), jsonb_build_object('cat', 'y'))),
