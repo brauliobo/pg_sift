@@ -509,7 +509,7 @@ place_clause(SiftV6JoinShape *sh, RestrictInfo *ri)
 }
 
 /* the conditions of the join in the shape. An EXISTS of the fact row alone is the semi unnest of the join when each main dimension matches a row once (the unnest counts the row once);
- * else it stays a qual of the table, which the tests of the scan decide (seed_dims) */
+ * else it stays a qual of the table, which the tests of the scan decide (sift_v6_join_seed_dims) */
 static bool
 join_clauses(PlannerInfo *root, Relids base, SiftV6JoinShape *sh)
 {
@@ -693,133 +693,6 @@ shape_of(PlannerInfo *root, RelOptInfo *input_rel, Relids base, SiftV6JoinShape 
 	return sift_v6_join_one_dim(root, input_rel->relids, sh) && shape_ok(root, base, sh, rows);
 }
 
-static bool
-rel_outputs(const RelOptInfo *rel, const Var *v)
-{
-	foreach_ptr(Node, n, rel->reltarget->exprs)
-	{
-		const Var  *out = sift_v6_plain_var(n);
-
-		if (out != NULL && out->varattno == v->varattno && out->varno == v->varno)
-			return true;
-	}
-	return false;
-}
-
-/* Are the pairs of dimension d, an earlier inner, left or range join, joined with their payload before dimension dim probes */
-static bool
-payload_before(const SiftV6JoinShape *sh, int d, int dim)
-{
-	return d == SIFT_V6_SERIES_DIM || (d < dim && (sh->dim[d].mode == SV6J_INNER_EQUI || sh->dim[d].mode == SV6J_LEFT_EQUI || sh->dim[d].mode == SV6J_RANGE_SMALL));
-}
-
-/* the column of the probing side a key is: of the index, of the unnest's element, or a payload column of an earlier dimension */
-static bool
-probe_col(V6Plan *p, const SiftV6JoinShape *sh, const Var *v, int dim, SiftV6Col *out)
-{
-	bool		ok;
-
-	if (v->varno == p->rel->relid)
-		ok = sift_v6_plan_read_column(p, (const Expr *) v, false, out);
-	else if (p->elem_rel != NULL && v->varno == p->elem_rel->relid)
-		ok = sift_v6_unnest_column(p, (const Expr *) v, out);
-	else
-		ok = sift_v6_star_column(p, (const Expr *) v, out) && payload_before(sh, out->dim, dim);
-	return ok && sift_v6_key_type_ok(out->typid);
-}
-
-/* a key probed by an expression: the expression over the virtual attributes of the columns of the pairs, each one a column the join can give before the dimension is probed */
-static bool
-seed_key_expr(V6Plan *p, const SiftV6JoinShape *sh, int dim, const Node *probe, SiftV6XDim *xd, int k)
-{
-	Node	   *e = sift_v6_pair_expr(p, (Node *) probe);
-
-	if (e == NULL)
-		return false;
-	foreach_node(Var, v, pull_var_clause(e, PVC_RECURSE_PLACEHOLDERS))
-	{
-		const SiftV6Col *col = &p->xseed->rcol[v->varattno - 1];
-
-		if (col->src == SV6SRC_DIM ? !payload_before(sh, col->dim, dim) : sift_v6_class(col->typid) == SV6C_NONE)
-			return false;
-	}
-	p->xseed->kexpr = lappend(p->xseed->kexpr, e);
-	xd->kx[k] = list_length(p->xseed->kexpr);
-	xd->ftype[k] = exprType(probe);
-	return true;
-}
-
-/* the unnest of the join, or the tests of the elements of the arrays of its rows, and its dimensions */
-static bool
-seed_dims(V6Plan *p, const SiftV6JoinShape *sh, GroupPathExtraData *extra)
-{
-	SiftV6Ext  *x;
-
-	if (sh->series != NULL)
-	{
-		if (!sift_v6_series_seed(p, sh->elem, sh->series, sh->elem_left))
-			return false;
-		x = p->xseed;
-	}
-	else if (sh->elem != NULL)
-	{
-		if (!sift_v6_unnest_seed(p, sh->elem, &sh->rte, sh->elem_left))
-			return false;
-		if (extra != NULL)
-			sift_v6_unnest_tests_beside(p, &sh->rte, p->out, extra, sh->splits);
-		x = p->xseed;
-		x->elem.semi = sh->semi;
-	}
-	else if (extra != NULL && sh->splits != NIL && !sift_v6_unnest_tests_seed(p, extra, sh->splits))
-		return false;
-	else
-	{
-		if (extra != NULL && sh->splits == NIL)
-			sift_v6_unnest_exists_seed(p, extra);
-		if ((x = p->xseed) == NULL)
-			p->xseed = x = sift_v6_ext_new();
-	}
-	p->spec.ext = x;
-	for (int d = 0; d < sh->nd; d++)
-	{
-		const SiftV6JoinDim *jd = &sh->dim[d];
-		SiftV6XDim *xd = &x->dim[d];
-
-		xd->mode = jd->mode;
-		xd->first_row = jd->lateral;
-		xd->nkeys = jd->nkeys;
-		for (int k = 0; k < jd->nkeys; k++)
-		{
-			SiftV6Col	col;
-
-			if (!(sift_star_period(jd->mode) ? jd->rel->rows <= SIFT_STAR_RANGE_MAX : sift_v6_key_type_ok(jd->key[k]->vartype)) || (jd->kexpr[k] == NULL && !rel_outputs(jd->rel, jd->key[k])))
-				return false;
-			if (!IsA(jd->probe[k], Var))
-			{
-				if (!seed_key_expr(p, sh, d, jd->probe[k], xd, k))
-					return false;
-			}
-			else if (probe_col(p, sh, (const Var *) jd->probe[k], d, &col))
-			{
-				xd->fatt[k] = col.attno;
-				xd->ftype[k] = col.typid;
-				xd->fsrc[k] = col.src;
-				xd->fdim[k] = col.dim;
-				xd->fslot[k] = col.slot;
-			}
-			else
-				return false;
-			xd->ktype[k] = jd->key[k]->vartype;
-			xd->kres[k] = jd->kexpr[k] != NULL ? jd->kpos[k] : 0;
-			xd->kcol[k] = jd->key[k]->varattno;
-			xd->kvarno[k] = bms_membership(jd->rels) == BMS_SINGLETON ? 0 : jd->key[k]->varno;
-		}
-		p->dim_rels = lappend(p->dim_rels, jd->rel);
-		x->ndims = d + 1;
-	}
-	return true;
-}
-
 /* a pair the conditions of a dimension check: its tuple is built (sift_v6_resid_filter), then its ON and the statement's conditions run on it */
 static Cost
 check_cost(PlannerInfo *root, const SiftV6JoinShape *sh, int d)
@@ -917,7 +790,7 @@ join_compile(V6Plan *p, const void *arg)
 	const JoinStmt *js = arg;
 
 	p->sub_qual = js->sh->sub_qual;
-	return seed_dims(p, js->sh, js->extra) &&
+	return sift_v6_join_seed_dims(p, js->sh, js->extra) &&
 		(js->topk > 0 ? sift_v6_rows_compile(p, js->topk) : sift_v6_compile_on(p, js->extra, js->group_exprs)) &&
 		(!p->xseed->unnest || sift_v6_unnest_ready(p)) && sift_v6_join_seed_resid(p, js->sh);
 }
