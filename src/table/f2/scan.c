@@ -260,6 +260,10 @@ typedef struct SiftTblF2Scan
 	SiftPendDelIndex *pdel;
 	uint64		pdel_part;
 	bool		pdel_valid;
+	Snapshot	alive_snap;		/* set: the rows of gb this snapshot sees are in alive (sift_tbl_f2_scan_row_alive), by alive_vis and the pending deletes of alive_pdel */
+	SiftTblVis	alive_vis;
+	SiftPendDelIndex *alive_pdel;
+	uint64		alive[SIFT_DV_MASK_WORDS];
 
 	bool		has_range;
 	uint64		mintid;
@@ -397,6 +401,23 @@ sift_tbl_f2_scan_set_snapshot(TableScanDesc scan, Snapshot snapshot)
 }
 
 void
+sift_tbl_f2_scan_judge_alive(TableScanDesc scan, Snapshot snapshot)
+{
+	SiftTblF2Scan *s = (SiftTblF2Scan *) scan;
+
+	s->alive_snap = snapshot;
+	sift_tbl_f2_vis_begin(&s->alive_vis, s->base.rs_rd, snapshot);
+}
+
+bool
+sift_tbl_f2_scan_row_alive(TableScanDesc scan)
+{
+	const SiftTblF2Scan *s = (const SiftTblF2Scan *) scan;
+
+	return (s->alive[s->r / 64] >> (s->r % 64)) & 1;
+}
+
+void
 sift_tbl_f2_scan_set_prune(TableScanDesc scan, const SiftTblF2Prune *prune)
 {
 	((SiftTblF2Scan *) scan)->prune = prune;
@@ -500,6 +521,11 @@ select_pending(SiftTblF2Scan *s, const SiftPartitionEntry *entry)
 		return;
 	sift_pdel_idx_free(s->pdel);
 	s->pdel = sift_tbl_f2_pending_index(s->base.rs_rd, entry, s->base.rs_snapshot);
+	if (s->alive_snap != NULL)
+	{
+		sift_pdel_idx_free(s->alive_pdel);
+		s->alive_pdel = sift_tbl_f2_pending_index(s->base.rs_rd, entry, s->alive_snap);
+	}
 	s->pdel_part = entry->part_id;
 	s->pdel_valid = true;
 }
@@ -534,6 +560,8 @@ load_granule(SiftTblF2Scan *s, int64 G)
 	sift_col_delta_scan_attach(s->delta, &u->entry, s->gb);
 	select_pending(s, &u->entry);
 	n = sift_tbl_f2_vis_granule(&s->vis, s->gb, s->pdel, s->sel);
+	if (s->alive_snap != NULL)
+		(void) sift_tbl_f2_vis_granule(&s->alive_vis, s->gb, s->alive_pdel, s->alive);
 	s->hidden = s->gb->nrows - n;
 	if (n > 0 && s->has_range)
 		clip_to_tid_range(s);
