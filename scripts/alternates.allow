@@ -16,6 +16,25 @@ test/expected/agg/array/image_cost_1.out	ed8254aeaef11e8bfe60afaa7fa9d7ab2dda83c
 test/expected/agg/child/member_value_1.out	a3cd0f22ffbf7eb536454bcc61c88d9d45edce9d	17	float cast | t    | t
 test/expected/agg/child/member_value_1.out	d382ae8e60a98118dc9011f67feb05033c5d9477	17	int cast | t    | t
 test/expected/agg/correlated/fanout_1.out	1620e547ae2fe412ad843d6cd7e06295e86c80a1	17	t      | t        |           0
+test/expected/agg/exists_dirty_lists_1.out	248896a94faef8d476962f19086f7c1dda557e7a	17	two_casts
+test/expected/agg/exists_dirty_lists_1.out	3bebe8a72273692aa52a1e20b6f6f0e932216dbb	17	t
+test/expected/agg/exists_dirty_lists_1.out	43a97b03d18b6a857130a4408ad287b4aa789fe0	17	workers_cast_whole
+test/expected/agg/exists_dirty_lists_1.out	48ab81e88869eb6ad314b8d51216e77f4f4bd671	17	cast_healed
+test/expected/agg/exists_dirty_lists_1.out	53a5e4093f223fd3114fc3d11bb7cc9db329094f	17	first_cast_raises
+test/expected/agg/exists_dirty_lists_1.out	7771ad4ba0e8dfd3cef7f74719dd7299201281ad	17	cast_after_promotion_buffer
+test/expected/agg/exists_dirty_lists_1.out	83ee655f861c8914d42dbabc8a6f4242ec27d3f3	17	other_comparison
+test/expected/agg/exists_dirty_lists_1.out	877713919aab9af0a581159a6180440f862d5328	17	two_conjuncts_cast_second
+test/expected/agg/exists_dirty_lists_1.out	915d1d4b485b6a9fb7a7ede65321ca14c3c4c511	17	cast_after_merge_kept_by_cast
+test/expected/agg/exists_dirty_lists_1.out	97097ca3151542c2ef2aa2072f80cbb99d162bf3	17	name                          |
+test/expected/agg/exists_dirty_lists_1.out	9cfa1760706c7915b8da964f052d5cb292267ae3	17	list_error_kept_among_clean
+test/expected/agg/exists_dirty_lists_1.out	a0a2c903a1a5bd985010e10fb6a41b2e26b378f5	17	two_conjuncts
+test/expected/agg/exists_dirty_lists_1.out	a806e3be78fa6c5f3e816fb7b40e19a61a24a48a	17	cast_after_promotion_kept_by_cast
+test/expected/agg/exists_dirty_lists_1.out	a8ffcdbe604126fdf9e283d67a632a31788cc16c	17	name            |         cast_before_exists
+test/expected/agg/exists_dirty_lists_1.out	c8d5267161d0d5e06d1005028e98d90a9d46a5d2	17	cast_after_vacuum
+test/expected/agg/exists_dirty_lists_1.out	ccb383fc1392487e183e8aed44464edb4f0b47ce	17	cast_buffer_kept
+test/expected/agg/exists_dirty_lists_1.out	d4236ea468ea2cde85728da16593a69628f0f452	17	list_error_kept_by_cast
+test/expected/agg/exists_dirty_lists_1.out	f8e52efb0f25a94805db23ed6300da40cf8bbe4a	17	same
+test/expected/agg/exists_dirty_lists_1.out	fb5994b963cef458743ed9e0ae215bf5d9cc5629	17	workers_cast_error
 test/expected/agg/exists_elements_1.out	1620e547ae2fe412ad843d6cd7e06295e86c80a1	17	t      | t        |           0
 test/expected/agg/explain_sift_1.out	27fe9942929a7ef582728ce2070736dc6237f482	17	sift_lines
 test/expected/agg/explain_sift_1.out	4148b089f33064724d2716c1c96edd654a2b36ad	17	sift_refusals
