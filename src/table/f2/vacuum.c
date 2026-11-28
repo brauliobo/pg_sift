@@ -451,6 +451,49 @@ compact_group(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, con
 	return res.bytes_out;
 }
 
+/* Keep a small overlapping part in the same chunk as its oldest host. */
+static void
+order_chunks(const SiftPartDesc **chosen, int n, bool *attached)
+{
+	const SiftPartDesc **by_age = memcpy(palloc(Max(n, 1) * sizeof(*chosen)), chosen, n * sizeof(*chosen));
+	int		   *first = palloc(Max(n, 1) * sizeof(int));
+	int		   *next = palloc(Max(n, 1) * sizeof(int));
+	bool	   *child = palloc0(Max(n, 1) * sizeof(bool));
+	int			k = 0;
+
+	for (int i = 0; i < n; i++)
+		first[i] = next[i] = -1;
+	for (int s = n - 1; s >= 0; s--)
+	{
+		if (by_age[s]->nbytes >= SIFT_COMPACT_STRAY_BYTES)
+			continue;
+		for (int i = 0; i < n; i++)
+			if (by_age[i]->nbytes >= SIFT_COMPACT_STRAY_BYTES && sift_compact_parts_overlap(by_age[s], by_age[i]))
+			{
+				next[s] = first[i];
+				first[i] = s;
+				child[s] = true;
+				break;
+			}
+	}
+	for (int i = 0; i < n; i++)
+	{
+		if (child[i])
+			continue;
+		attached[k] = false;
+		chosen[k++] = by_age[i];
+		for (int s = first[i]; s >= 0; s = next[s])
+		{
+			attached[k] = true;
+			chosen[k++] = by_age[s];
+		}
+	}
+	pfree(by_age);
+	pfree(first);
+	pfree(next);
+	pfree(child);
+}
+
 /*
  * The parts to compact, the oldest transaction first, in groups that a half of the budget holds (a part that is more than it holds goes alone), each group in one commit of the partition:
  * a crash or a cancel between two keeps what the commits before it did, and the oldest transaction a partition holds only goes up. Once the pass has written sift.vacuum_rewrite_limit
@@ -460,6 +503,7 @@ static void
 compact_chunks(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np, const uint64 *gens, int ngens, FullTransactionId oldest_fx, uint64 *rewrite_left)
 {
 	const SiftPartDesc **chosen = palloc(sizeof(SiftPartDesc *) * ngens);
+	bool	   *attached = palloc(sizeof(bool) * ngens);
 	uint64	   *group = palloc(sizeof(uint64) * ngens);
 	const uint64 budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2);
 	SiftU64Set	want;
@@ -473,13 +517,14 @@ compact_chunks(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, co
 			chosen[n++] = &parts[i];
 	sift_u64set_free(&want);
 	qsort(chosen, n, sizeof(SiftPartDesc *), by_age);
+	order_chunks(chosen, n, attached);
 	for (int i = 0; i < n && *rewrite_left > 0;)
 	{
 		uint64		mem = 0,
 					written;
 		int			k = 0;
 
-		for (; i < n && (k == 0 || mem + part_mem(chosen[i]) <= budget); i++, k++)
+		for (; i < n && (k == 0 || attached[i] || mem + part_mem(chosen[i]) <= budget); i++, k++)
 		{
 			group[k] = chosen[i]->part_gen;
 			mem += part_mem(chosen[i]);
@@ -488,6 +533,7 @@ compact_chunks(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, co
 		*rewrite_left -= Min(written, *rewrite_left);
 	}
 	pfree(chosen);
+	pfree(attached);
 	pfree(group);
 }
 

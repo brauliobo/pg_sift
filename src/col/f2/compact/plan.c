@@ -113,26 +113,94 @@ fit_budget(const SiftPartDesc *const *at, int n, uint64 budget)
 	return taken;
 }
 
-/* The first taken of the parts as the next group of out */
+bool
+sift_compact_parts_overlap(const SiftPartDesc *a, const SiftPartDesc *b)
+{
+	return memcmp(a->key_lo, b->key_hi, SIFT_BOUND_BYTES) <= 0 && memcmp(b->key_lo, a->key_hi, SIFT_BOUND_BYTES) <= 0;
+}
+
+typedef struct Strays
+{
+	const SiftPartDesc *parts;
+	int			nparts;
+	bool	   *stray;
+	bool	   *free;
+	bool	   *planned;
+} Strays;
+
+static bool
+stray_host(const SiftPartDesc *host, const SiftPartDesc *stray)
+{
+	return host->nbytes >= SIFT_COMPACT_STRAY_BYTES && plannable(host, SIFT_MAX_PART_LEVEL, part_is_cold(stray)) && sift_compact_parts_overlap(stray, host);
+}
+
+static bool
+part_is_stray(const SiftPartDesc *parts, int nparts, int s)
+{
+	const SiftPartDesc *d = &parts[s];
+
+	if (d->level == 0 || (d->flags & SIFT_PART_FLAG_UNFROZEN) || (d->ext_flags & SIFT_PART_EXT_REMOTE) || d->nbytes >= SIFT_COMPACT_STRAY_BYTES)
+		return false;
+	for (int i = 0; i < nparts; i++)
+		if (stray_host(&parts[i], d))
+			return true;
+	return false;
+}
+
+static Strays
+strays_of(const SiftPartDesc *parts, int nparts)
+{
+	Size		bytes = Max(nparts, 1) * sizeof(bool);
+	Strays		sx = {parts, nparts, palloc(bytes), palloc(bytes), palloc0(bytes)};
+
+	for (int i = 0; i < nparts; i++)
+		sx.stray[i] = sx.free[i] = part_is_stray(parts, nparts, i);
+	return sx;
+}
+
+/* The parts at hold a larger part of the last level of the stray's tier that it overlaps */
+static bool
+hosts(const SiftPartDesc *const *at, int n, const SiftPartDesc *stray)
+{
+	for (int i = 0; i < n; i++)
+		if (stray_host(at[i], stray))
+			return true;
+	return false;
+}
+
+/* The first taken of the parts as the next group of out, with the free strays of sx (NULL: none) they host */
 static void
-add_group(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *const *at, int taken, bool join)
+add_group(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *const *at, int taken, bool join, Strays *sx)
 {
 	SiftCompactGroup *g = &out[(*ngroups)++];
+	int			hosted = 0;
 
-	g->gens = palloc(taken * sizeof(uint64));
+	for (int s = 0; sx != NULL && s < sx->nparts; s++)
+		hosted += sx->free[s] && hosts(at, taken, &sx->parts[s]);
+	g->gens = palloc((taken + hosted) * sizeof(uint64));
 	for (int i = 0; i < taken; i++)
+	{
 		g->gens[i] = at[i]->part_gen;
+		if (sx != NULL)
+			sx->planned[at[i] - sx->parts] = true;
+	}
 	g->n = taken;
-	g->join = join;
+	for (int s = 0; hosted > 0 && s < sx->nparts; s++)
+		if (sx->free[s] && hosts(at, taken, &sx->parts[s]))
+		{
+			g->gens[g->n++] = sx->parts[s].part_gen;
+			sx->free[s] = false;
+		}
+	g->join = join && hosted == 0;
 }
 
 /* The first of the parts that fit the budget (at least one) as the next group of out; how many it took */
 static int
-append_group(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *const *at, int n, uint64 budget)
+append_group(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *const *at, int n, uint64 budget, Strays *sx)
 {
 	int			taken = fit_budget(at, n, budget);
 
-	add_group(out, ngroups, at, taken, false);
+	add_group(out, ngroups, at, taken, false, sx);
 	return taken;
 }
 
@@ -147,13 +215,13 @@ part_is_joinable(const SiftPartDesc *d, bool rewrites)
 }
 
 static void
-plan_join(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *parts, int nparts, const bool *taken, int level, bool cold, bool rewrites, uint64 budget)
+plan_join(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *parts, int nparts, const bool *taken, int level, bool cold, Strays *sx, uint64 budget)
 {
 	const SiftPartDesc **at = palloc(Max(nparts, 1) * sizeof(SiftPartDesc *));
 	int			n = 0;
 
 	for (int i = 0; i < nparts; i++)
-		if (!taken[i] && plannable(&parts[i], level, cold) && part_is_joinable(&parts[i], rewrites))
+		if (!taken[i] && plannable(&parts[i], level, cold) && part_is_joinable(&parts[i], sx != NULL))
 			at[n++] = &parts[i];
 	qsort(at, n, sizeof(SiftPartDesc *), by_key_lo);
 	for (int i = 0; i < n;)
@@ -165,7 +233,7 @@ plan_join(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *parts, int np
 			run++;
 		fit = run > 1 ? fit_budget(at + i, run, budget) : 1;
 		if (fit > 1)
-			add_group(out, ngroups, at + i, fit, true);
+			add_group(out, ngroups, at + i, fit, true, sx);
 		i += fit;
 	}
 	pfree(at);
@@ -178,9 +246,39 @@ part_is_unsettled_small(const SiftPartDesc *d)
 	return (d->flags & SIFT_PART_FLAG_UNFROZEN) != 0 && part_is_small(d);
 }
 
+/* Each stray no group took, with the larger parts of the last level of its tier it overlaps that no group takes either, when their bytes fit the budget */
+static void
+plan_strays(SiftCompactGroup *out, int *ngroups, Strays *sx, uint64 budget)
+{
+	const SiftPartDesc **at = palloc(Max(sx->nparts, 1) * sizeof(SiftPartDesc *));
+
+	for (int s = 0; s < sx->nparts; s++)
+	{
+		const SiftPartDesc *d = &sx->parts[s];
+		uint64		bytes = d->nbytes;
+		int			n = 1;
+
+		if (!sx->free[s])
+			continue;
+		at[0] = d;
+		for (int i = 0; i < sx->nparts; i++)
+			if (!sx->planned[i] && stray_host(&sx->parts[i], d))
+			{
+				at[n++] = &sx->parts[i];
+				bytes += sx->parts[i].nbytes;
+			}
+		if (n > 1 && bytes <= budget)
+		{
+			sx->free[s] = false;
+			add_group(out, ngroups, at, n, false, sx);
+		}
+	}
+	pfree(at);
+}
+
 /*
  * rewrites: the plan of the VACUUM of a table, which chose the parts with dead rows, the old ones and those of level 0 itself: of the rest it takes the small parts that are not frozen
- * (merged), the parts of a bulk insert to re-tier and the parts to join.
+ * (merged), the parts of a bulk insert to re-tier and the parts to join, and the stray parts with the parts their keys hold.
  */
 static SiftCompactGroup *
 plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut, const SiftCompactChain *chain, bool rewrites, int *ngroups)
@@ -189,6 +287,8 @@ plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut,
 	SiftCompactGroup *out;
 	const SiftPartDesc **at = palloc(Max(nparts, 1) * sizeof(SiftPartDesc *));
 	bool	   *taken = palloc(Max(nparts, 1) * sizeof(bool));
+	Strays		strays = rewrites ? strays_of(parts, nparts) : (Strays) {0};
+	Strays	   *sx = rewrites ? &strays : NULL;
 
 	for (int i = 0; i < nparts; i++)
 		maxlevel = Max(maxlevel, parts[i].level);
@@ -225,11 +325,12 @@ plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut,
 			all = false;
 			dead = aged = chained = 0;
 		}
-		memset(taken, 0, Max(nparts, 1) * sizeof(bool));
+		for (int i = 0; i < nparts; i++)
+			taken[i] = sx != NULL && sx->stray[i];
 		if (all || small >= 2 || dead > 0 || aged > 0 || chained > 0)
 		{
 			for (int i = 0; i < nparts; i++)
-				if (plannable(&parts[i], level, cold) &&
+				if (!taken[i] && plannable(&parts[i], level, cold) &&
 					((all && !part_is_consolidated(&parts[i])) || part_is_dead(&parts[i]) || part_has_aged(&parts[i], hot_cut, chain) || part_has_long_delta_chain(&parts[i], chain) ||
 					 (small >= 2 && (rewrites ? part_is_unsettled_small(&parts[i]) : part_is_small(&parts[i])))))
 				{
@@ -237,9 +338,16 @@ plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut,
 					at[n++] = &parts[i];
 				}
 			qsort(at, n, sizeof(SiftPartDesc *), by_size);
-			(void) append_group(out, ngroups, at, n, budget);
+			(void) append_group(out, ngroups, at, n, budget, sx);
 		}
-		plan_join(out, ngroups, parts, nparts, taken, level, cold, rewrites, budget);
+		plan_join(out, ngroups, parts, nparts, taken, level, cold, sx, budget);
+	}
+	if (sx != NULL)
+	{
+		plan_strays(out, ngroups, sx, budget);
+		pfree(sx->stray);
+		pfree(sx->free);
+		pfree(sx->planned);
 	}
 	pfree(at);
 	pfree(taken);

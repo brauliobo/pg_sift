@@ -37,6 +37,17 @@ sift_compact_merge_read(SiftCompactMerge *m, int i, const SiftRowBuf *rb)
 			memcpy(m->bound[i], rb->keys[r], SIFT_BOUND_BYTES);
 }
 
+bool
+sift_compact_merge_under(const SiftCompactMerge *m, const SiftRowBuf *rb)
+{
+	int			next = sift_compact_merge_next(m);
+
+	for (int r = 0; next >= 0 && r < rb->n; r++)
+		if (memcmp(rb->keys[r], m->bound[next], SIFT_BOUND_BYTES) > 0)
+			return true;
+	return false;
+}
+
 static int
 by_key_then_place(const void *a, const void *b, void *arg)
 {
