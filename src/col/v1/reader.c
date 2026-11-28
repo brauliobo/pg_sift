@@ -127,7 +127,25 @@ idx_begin(void *impl, uint32 sb_lo, uint32 sb_hi, const SiftSrcPrune *prune, int
 	SiftColPred preds[SIFT_SRCZONE_MAX];
 	int			n = sift_srczone_preds(&r->zones, r->cxt, NULL, NULL, prune, nprune, preds);
 
-	sift_col_begin_zones(r->cs, preds, n, r->zones.zone, r->zones.nzone, sb_lo, sb_hi);
+	if (r->elems == NULL)
+	{
+		sift_col_begin_zones(r->cs, preds, n, r->zones.zone, r->zones.nzone, sb_lo, sb_hi);
+		return;
+	}
+	if (r->zones.nzone + 1 > r->nzbuf)
+	{
+		r->nzbuf = r->zones.nzone + 1;
+		r->zbuf = r->zbuf == NULL ? MemoryContextAlloc(r->cxt, r->nzbuf * sizeof(SiftColPrune)) : repalloc(r->zbuf, r->nzbuf * sizeof(SiftColPrune));
+	}
+	memcpy(r->zbuf, r->zones.zone, r->zones.nzone * sizeof(SiftColPrune));
+	r->zbuf[r->zones.nzone] = *r->elems;
+	sift_col_begin_zones(r->cs, preds, n, r->zbuf, r->zones.nzone + 1, sb_lo, sb_hi);
+}
+
+static void
+idx_elems(void *impl, const SiftColPrune *z)
+{
+	((SiftV1Idx *) impl)->elems = z;
 }
 
 static bool
@@ -433,6 +451,7 @@ const SiftV1ReaderOps sift_v1_idx_reader = {
 	.nsb = sift_v1_idx_nsb,
 	.select = sift_v1_idx_select,
 	.begin = idx_begin,
+	.elems = idx_elems,
 	.next = sift_v1_idx_next,
 	.zone = idx_zone,
 	.live = sift_v1_idx_live,

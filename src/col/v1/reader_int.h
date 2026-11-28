@@ -27,6 +27,9 @@ typedef struct SiftV1Idx
 	Snapshot	snapshot;
 	SiftSrcSel	sel;			/* the match set the units are restricted to */
 	SiftSrcZoneTests zones;		/* the zone tests of the prune entries of the last begin */
+	const SiftColPrune *elems;	/* and the test of the elements of a list (SiftV1Scan.elems), NULL: none */
+	SiftColPrune *zbuf;			/* the tests of a begin with it */
+	int			nzbuf;
 	SiftSrcWide *wide;			/* per leaf: the dictionary of a wide leaf in the unit (wgen: the unit it was made for) */
 	uint64	   *wgen;
 	uint64		ugen;			/* the unit the reader is at, counted */
