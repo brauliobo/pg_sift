@@ -236,6 +236,7 @@ SELECT d.tier, sum(s.n) AS n FROM (SELECT parent_id, count(*) AS n FROM events W
 SELECT count(*) AS cells FROM (SELECT parent_id, kind FROM events WHERE deleted_at IS NULL GROUP BY 1, 2) s;
 
 -- name: spine_range_join
+-- area: coexist
 SELECT b.bucket, count(e.id) AS n, sum(e.amount) AS total FROM buckets b
 LEFT JOIN events e ON e.ts >= b.bucket AND e.ts < b.bucket + interval '1 month' AND e.deleted_at IS NULL AND e.kind = 'cat_a' GROUP BY 1 ORDER BY 1;
 
@@ -248,6 +249,7 @@ ORDER BY 1;
 SELECT b.bucket, count(e.id) AS n FROM buckets b LEFT JOIN events e ON date_trunc('month', e.ts)::date = b.bucket AND e.kind = 'cat_a' AND e.deleted_at IS NULL GROUP BY 1 ORDER BY 1;
 
 -- name: spine_span_kind
+-- area: coexist
 SELECT b.span, e.kind, count(*) AS n, sum(e.amount) AS total FROM buckets b JOIN events e ON e.ts >= b.bucket AND e.ts < b.bucket + interval '1 month'
 WHERE e.deleted_at IS NULL GROUP BY 1, 2 ORDER BY 1, 2;
 
