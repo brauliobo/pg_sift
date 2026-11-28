@@ -143,6 +143,24 @@ store_out(V6Plan *p, const Var *v, SiftV6RowOut *out)
 	return true;
 }
 
+/* a sort key of a store that reads the values of its columns as the heap holds them: the winners carry it, no heap row is fetched for it */
+static bool
+sort_key_out(V6Plan *p, const Var *v, SiftV6RowOut *out)
+{
+	const SiftV6Rel rel = sift_v6_plan_rel(p);
+	SiftV6Col	col;
+
+	if (!sift_v6_values_exact(&rel) || !sift_v6_compile_sort_key(p, (Expr *) v, &col))
+		return false;
+	for (int k = 0; k < p->spec.nkeys; k++)
+		if (sift_v6_col_same(&p->spec.key[k], &col))
+		{
+			*out = (SiftV6RowOut) {.from = SV6OUT_KEY,.at = k};
+			return true;
+		}
+	return false;
+}
+
 static bool
 row_out(V6Plan *p, const Node *n, SiftV6RowOut *out)
 {
@@ -158,6 +176,8 @@ row_out(V6Plan *p, const Node *n, SiftV6RowOut *out)
 		return false;
 	if (p->rows_from_store)
 		return store_out(p, v, out);
+	if (sort_key_out(p, v, out))
+		return true;
 	*out = (SiftV6RowOut) {.from = SV6OUT_HEAP};
 	return true;
 }
