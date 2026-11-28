@@ -16,19 +16,19 @@
 extern const TupleTableSlotOps *sift_f2_slot_ops(void);
 
 /*
- * Makes slot hold row of the granule: a reference to gb is kept until the slot is cleared or overwritten. The slot keeps a copy of the frame (of the point cache) of each attribute its last row read
+ * Makes slot hold row of the granule, decoded by the store of rel the reader holds (a store a transaction used lives to its end): a reference to gb is kept until the slot is cleared or overwritten. The slot keeps a copy of the frame (of the point cache) of each attribute its last row read
  * from one until a row of another frame replaces it, so that the rows of a reader in order decode each frame once. gm: the patches of column deltas the reader's snapshot sees on the granule
  * (a granule map of map, which the slot holds a reference of while it reads them; NULL for none, and for a granule whose decoded columns already hold them: the sequential scan's). A slot of
  * another kind is filled with every attribute now, from the copies of the frames the reader keeps by attribute in frames (in the context of the array; NULL for none).
  */
-extern void sift_f2_slot_store(TupleTableSlot *slot, Relation rel, SiftF2GranuleBuf *gb, uint16 row, SiftColDeltaPartMap *map, const SiftColDeltaGranMap *gm, MemoryContext rowcx,
+extern void sift_f2_slot_store(TupleTableSlot *slot, Relation rel, SiftF2Store *store, SiftF2GranuleBuf *gb, uint16 row, SiftColDeltaPartMap *map, const SiftColDeltaGranMap *gm, MemoryContext rowcx,
 							   SiftF2Frame **frames);
 
 /*
  * The same for row blk_row of a block of the row pack of a part (copied now, so blk may go after the call): its cells are read from it, and a cell that is not in it from the granule (the slot
  * takes a reference of gb, or reads the granule through the cache when it has none). The slot keeps a reference of pin while it is lazy. row: the row in its granule; tid: its address.
  */
-extern void sift_f2_slot_store_packed(TupleTableSlot *slot, Relation rel, SiftF2PartPin *pin, uint32 granule_id, uint16 row, const SiftRowPackBlk *blk, uint32 blk_row, uint64 tid, SiftF2GranuleBuf *gb,
+extern void sift_f2_slot_store_packed(TupleTableSlot *slot, Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 granule_id, uint16 row, const SiftRowPackBlk *blk, uint32 blk_row, uint64 tid, SiftF2GranuleBuf *gb,
 									  SiftColDeltaPartMap *map, const SiftColDeltaGranMap *gm, MemoryContext rowcx);
 
 /* Attribute attnum of the row alone, without the attributes before it: the others are decoded when a read of the leading attributes reaches them (PostgreSQL's callbacks ask for a number of leading ones) */

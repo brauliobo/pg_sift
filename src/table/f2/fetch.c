@@ -221,7 +221,7 @@ packed_store(PackedFetch *p, SiftF2PartPin *pin, const SiftPartitionEntry *entry
 		gb = sift_f2_gcache_get(rel, f->store, pin, hit->granule_id);
 		gm = sift_col_delta_scan_map(f->delta, entry, gb);
 	}
-	sift_f2_slot_store_packed(p->slot, rel, pin, hit->granule_id, (uint16) (hit->row_idx - pin->gdir[hit->granule_id].row_base), sift_f2_gcache_row_pack_block(rel, pin, hit->row_idx / SIFT_ROW_PACK_ROWS),
+	sift_f2_slot_store_packed(p->slot, rel, f->store, pin, hit->granule_id, (uint16) (hit->row_idx - pin->gdir[hit->granule_id].row_base), sift_f2_gcache_row_pack_block(rel, pin, hit->row_idx / SIFT_ROW_PACK_ROWS),
 							  hit->row_idx % SIFT_ROW_PACK_ROWS, p->tid, gb, sift_col_delta_scan_part_map(f->delta), gm, f->rowcx);
 	if (gb != NULL)
 		sift_f2_gbuf_unref(gb);
@@ -301,7 +301,7 @@ fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot
 	if (!sift_tbl_f2_vis_point(&f->vis, f->gb, (uint16) row, sift_tbl_f2_pending_dead(&f->vis, &f->entry, tid)))
 		return false;
 	gm = sift_col_delta_scan_map(f->delta, &f->entry, f->gb);
-	sift_f2_slot_store(slot, rel, f->gb, (uint16) row, sift_col_delta_scan_part_map(f->delta), gm, f->rowcx, f->frames);
+	sift_f2_slot_store(slot, rel, f->store, f->gb, (uint16) row, sift_col_delta_scan_part_map(f->delta), gm, f->rowcx, f->frames);
 	return true;
 }
 

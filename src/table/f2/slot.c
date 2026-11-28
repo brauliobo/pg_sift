@@ -31,6 +31,7 @@ typedef struct SiftF2Slot
 {
 	VirtualTupleTableSlot base;
 	Relation	rel;
+	SiftF2Store *store;
 	SiftF2GranuleBuf *gb;		/* referenced while attributes are still to be decoded from it */
 	uint16		row;
 	const SiftColDeltaGranMap *gm;	/* a granule map of the part map the slot holds */
@@ -302,7 +303,6 @@ static void
 f2_slot_getsomeattrs(TupleTableSlot *slot, int natts)
 {
 	SiftF2Slot *ss = (SiftF2Slot *) slot;
-	SiftF2Store *store = sift_f2_store_open(ss->rel);
 	const CellSource src = slot_source(ss);
 	MemoryContext old = MemoryContextSwitchTo(ss->rowcx);
 	bool		decoded = false;
@@ -310,7 +310,7 @@ f2_slot_getsomeattrs(TupleTableSlot *slot, int natts)
 	natts = Min(natts, slot->tts_tupleDescriptor->natts);
 	for (int a = slot->tts_nvalid + 1; a <= natts; a++)
 		if (!is_decoded_ahead(ss, a))
-			decoded |= fill_att(ss->rel, store, &src, ss->gm, slot, a, ss->rowcx);
+			decoded |= fill_att(ss->rel, ss->store, &src, ss->gm, slot, a, ss->rowcx);
 	MemoryContextSwitchTo(old);
 	slot->tts_nvalid = natts;
 	if (decoded && ss->gb != NULL && ss->gb->cached)
@@ -326,7 +326,7 @@ sift_f2_slot_getattr_single(TupleTableSlot *slot, int attnum, bool *isnull)
 	{
 		const CellSource src = slot_source(ss);
 
-		(void) fill_att(ss->rel, sift_f2_store_open(ss->rel), &src, ss->gm, slot, attnum, ss->rowcx);
+		(void) fill_att(ss->rel, ss->store, &src, ss->gm, slot, attnum, ss->rowcx);
 		ss->decoded_ahead[(attnum - 1) / 64] |= UINT64CONST(1) << ((attnum - 1) % 64);
 		ss->decoded_any = true;
 	}
@@ -452,13 +452,12 @@ pack_row(const SiftRowPackBlk *blk, uint32 blk_row, MemoryContext cx)
 }
 
 static void
-store_source(TupleTableSlot *slot, Relation rel, SiftF2PartPin *pin, uint32 granule_id, uint16 row, const SiftRowPackBlk *blk, uint32 blk_row, SiftF2GranuleBuf *gb, uint64 tid,
+store_source(TupleTableSlot *slot, Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 granule_id, uint16 row, const SiftRowPackBlk *blk, uint32 blk_row, SiftF2GranuleBuf *gb, uint64 tid,
 			 SiftColDeltaPartMap *map, const SiftColDeltaGranMap *gm, MemoryContext rowcx, SiftF2Frame **frames)
 {
 	ExecClearTuple(slot);
 	if (slot->tts_ops != &f2_slot_ops)
 	{
-		SiftF2Store *store = sift_f2_store_open(rel);
 		SiftF2GranuleBuf *loaded = gb;
 		const CellSource src = {&loaded, false, pin, granule_id, row, blk != NULL ? pack_row(blk, blk_row, rowcx) : NULL, frames, frames ? GetMemoryChunkContext(frames) : NULL};
 
@@ -473,6 +472,7 @@ store_source(TupleTableSlot *slot, Relation rel, SiftF2PartPin *pin, uint32 gran
 		SiftF2Slot *ss = (SiftF2Slot *) slot;
 
 		ss->rel = rel;
+		ss->store = store;
 		ss->gb = gb != NULL ? sift_f2_gbuf_hold(sift_f2_gbuf_ref(gb)) : NULL;
 		ss->rp = blk != NULL ? pack_row(blk, blk_row, ss->rowcx) : NULL;
 		if (blk != NULL)
@@ -491,15 +491,15 @@ store_source(TupleTableSlot *slot, Relation rel, SiftF2PartPin *pin, uint32 gran
 }
 
 void
-sift_f2_slot_store(TupleTableSlot *slot, Relation rel, SiftF2GranuleBuf *gb, uint16 row, SiftColDeltaPartMap *map, const SiftColDeltaGranMap *gm, MemoryContext rowcx,
+sift_f2_slot_store(TupleTableSlot *slot, Relation rel, SiftF2Store *store, SiftF2GranuleBuf *gb, uint16 row, SiftColDeltaPartMap *map, const SiftColDeltaGranMap *gm, MemoryContext rowcx,
 				   SiftF2Frame **frames)
 {
-	store_source(slot, rel, gb->pin, gb->granule_id, row, NULL, 0, gb, sift_f2_gbuf_tids(gb)[row], map, gm, rowcx, frames);
+	store_source(slot, rel, store, gb->pin, gb->granule_id, row, NULL, 0, gb, sift_f2_gbuf_tids(gb)[row], map, gm, rowcx, frames);
 }
 
 void
-sift_f2_slot_store_packed(TupleTableSlot *slot, Relation rel, SiftF2PartPin *pin, uint32 granule_id, uint16 row, const SiftRowPackBlk *blk, uint32 blk_row, uint64 tid, SiftF2GranuleBuf *gb,
+sift_f2_slot_store_packed(TupleTableSlot *slot, Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 granule_id, uint16 row, const SiftRowPackBlk *blk, uint32 blk_row, uint64 tid, SiftF2GranuleBuf *gb,
 						  SiftColDeltaPartMap *map, const SiftColDeltaGranMap *gm, MemoryContext rowcx)
 {
-	store_source(slot, rel, pin, granule_id, row, blk, blk_row, gb, tid, map, gm, rowcx, NULL);
+	store_source(slot, rel, store, pin, granule_id, row, blk, blk_row, gb, tid, map, gm, rowcx, NULL);
 }
