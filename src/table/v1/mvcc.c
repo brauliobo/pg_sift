@@ -127,11 +127,15 @@ sift_tbl_ver_state(Relation rel, Snapshot snapshot, const SiftColVerSum *sum)
 	return SIFT_TBL_VER_NONE;
 }
 
-/* The tombstone that deletes key for the snapshot, NULL when none does; the writers of the entries before it are a serializable conflict out */
+/*
+ * The newest tombstone that deletes key for the snapshot, NULL when none does; the writers of the entries that do not are a serializable conflict out. The newest: a backend
+ * that follows a rewritten log holds the entry of a HOT root it read before and gets the frozen one of the new log after it, which leads past the members the rewrite cleared
+ */
 static const SiftTomb *
 ended_by(Relation rel, const SiftTblRel *st, Snapshot snapshot, uint64 key)
 {
-	const SiftTomb *e;
+	const SiftTomb *e,
+			   *end = NULL;
 	int			n;
 
 	if ((e = sift_tomb_find(&st->tomb, key, &n)) == NULL)
@@ -141,11 +145,11 @@ ended_by(Relation rel, const SiftTblRel *st, Snapshot snapshot, uint64 key)
 		if (e[i].kind == SIFT_TOMB_LOCK)
 			continue;
 		if (sift_tomb_deletes(snapshot, &e[i]))
-			return &e[i];
-		if (snapshot->snapshot_type == SNAPSHOT_MVCC && TransactionIdIsValid(e[i].xid) && !TransactionIdDidAbort(e[i].xid))
+			end = &e[i];
+		else if (snapshot->snapshot_type == SNAPSHOT_MVCC && TransactionIdIsValid(e[i].xid) && !TransactionIdDidAbort(e[i].xid))
 			CheckForSerializableConflictOut(rel, e[i].xid, snapshot);
 	}
-	return NULL;
+	return end;
 }
 
 bool
