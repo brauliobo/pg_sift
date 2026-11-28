@@ -15,11 +15,13 @@
 #include "optimizer/tlist.h"
 #include "utils/selfuncs.h"
 #include "parser/parsetree.h"
+#include "utils/spccache.h"
 
 #include "agg/plan/int.h"
 #include "agg/engine.h"
 #include "agg/cost/card.h"
 #include "agg/cost/cost.h"
+#include "agg/cost/model.h"
 #include "agg/join/plan.h"
 #include "agg/plan/rewrite.h"
 #include "agg/par/pg.h"
@@ -157,6 +159,21 @@ rows_kept(const V6Plan *p, uint32 k, double offered)
 	return Min(offered, k + offered / estimate_num_groups(p->root, exprs, offered, NULL, NULL));
 }
 
+/* the fetch of the winners by their address, when the node gives a column of their heap row: a tuple each, and a random page for each page they are on (one a row, at most the table's)
+ * that the cache does not hold */
+static Cost
+fetch_cost(const V6Plan *p, double rows)
+{
+	Cost		spc_random;
+
+	if (!sift_v6_spec_rows_fetch(&p->spec))
+		return 0;
+	if (p->is_table)
+		return rows * sift_v6_fetch_cost(true);
+	get_tablespace_page_costs(p->rel->reltablespace, &spc_random, NULL);
+	return rows * sift_v6_fetch_cost(false) + sift_agg_cold_share(p->rel->pages) * Min(rows, (double) p->rel->pages) * spc_random;
+}
+
 /* the rows of the OFFSET of the query, when it is a constant */
 static double
 offset_rows(const Query *q)
@@ -182,7 +199,7 @@ rows_path(V6Plan *p, uint32 k, double offered, Cost scan, double fed, List *dims
 	scan += Max(cpu_operator_cost * fed * log2(Min((double) k, offered) + 1.0),
 				cpu_operator_cost * fed * log2(page + 1.0) + sift_v6_topk_offset_cost(fed, Min((double) k, offered), page)) + sort_exprs_cost(root, fed) +
 		sift_v6_fetch_cost(p->is_table) * (kept - Min((double) k, offered));
-	price = (Path) {.startup_cost = scan + dims_startup,.total_cost = scan + cpu_tuple_cost * kept + dims_total};
+	price = (Path) {.startup_cost = scan + dims_startup,.total_cost = scan + cpu_tuple_cost * kept + fetch_cost(p, Max(kept - offset_rows(root->parse), 0.0)) + dims_total};
 	sift_v6_force_price(&price);
 	return rows_sorted(root, p->out, sift_v6_make_path(p->out, sift_v6_group_path_methods(), price.startup_cost, price.total_cost, kept, order,
 														list_make3(sift_v6_spec_pack(&p->spec), p->scan_tlist, NIL), dims));
