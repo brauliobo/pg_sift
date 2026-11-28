@@ -1,5 +1,5 @@
 -- ranges and networks in a sift_col index keep the bounds of their values as integer lanes: a conjunct with a
--- containment operator is answered from the lanes, "Wide Filters In Source", and the rows must be the heap's: every operator against every constant,
+-- containment operator is answered in the scan (in its Filters, no Filter of PostgreSQL above it), and the rows must be the heap's: every operator against every constant,
 -- before and after writes, a merge and a REINDEX. The bounds that do not fit a lane (2^62 and beyond, timestamp infinity) and an IPv6 mask over 62
 -- bits are decided by PostgreSQL's operator.
 CREATE EXTENSION pg_sift;
@@ -46,17 +46,17 @@ VACUUM (FREEZE, ANALYZE) rt, nt;
 SELECT sift.col_verify('rt_col', true), sift.col_verify('nt_col', true);
 SELECT leaf, path, type, kind FROM sift.col_leaves('rt_col') ORDER BY leaf;
 SELECT leaf, path, type, kind FROM sift.col_leaves('nt_col') ORDER BY leaf;
-SELECT DISTINCT format FROM sift.col_segments('rt_col') WHERE kind = 'immutable';
+SELECT format_major = 2 OR (SELECT bool_and(format >= 37) FROM sift.col_segments('rt_col') WHERE kind = 'immutable') AS keeps_lanes FROM sift.status('rt_col');
 
--- the count of a query with the pushdown (and the lanes' filter in the plan) and without it; rows: the ids the same filter returns through the index scan (the plain
+-- the count of a query with the pushdown (and its filter in the scan) and without it; rows: the ids the same filter returns through the index scan (the plain
 -- index is offered to a statement with no aggregate) are the heap's, and the plan used the index
 CREATE FUNCTION same(q text, OUT equal boolean, OUT lanes boolean, OUT rows boolean) LANGUAGE plpgsql AS $$
-DECLARE n_on bigint; n_off bigint; l text; rq text := replace(q, 'count(*)', 'id'); viaindex boolean := false; got int[] := '{}'; want int[] := '{}'; x int;
+DECLARE n_on bigint; n_off bigint; l text; plan text := ''; rq text := replace(q, 'count(*)', 'id'); viaindex boolean := false; got int[] := '{}'; want int[] := '{}'; x int;
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	PERFORM set_config('sift.agg_force', 'on', true);
-	lanes := false;
-	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP lanes := lanes OR l ~ 'wide filters in source'; END LOOP;
+	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP plan := plan || l || E'\n'; END LOOP;
+	lanes := plan ~ 'Custom Scan \(SiftAgg' AND plan ~ '(^|\n) *Filters: ' AND plan !~ '(^|\n) *Filter: ';
 	EXECUTE q INTO n_on;
 	PERFORM set_config('sift.enable_agg', 'off', true);
 	EXECUTE q INTO n_off;

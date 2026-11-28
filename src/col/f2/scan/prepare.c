@@ -13,6 +13,7 @@
 #include "col/f2/scan/int.h"
 #include "col/f2/cache.h"
 #include "col/f2/view.h"
+#include "col/f2/pred/pred.h"
 
 /* The attributes an index-only scan returns: those its plan node reads (every one the index can return when no node was seen), and the leaf each is held in */
 static void
@@ -123,7 +124,7 @@ sift_f2_scan_prepare(IndexScanDesc scan, F2Scan *s)
 			plain[k - nrows] = all[k];
 	scan->keyData = plain;
 	scan->numberOfKeys = nall - nrows;
-	s->preds = MemoryContextAlloc(s->cx, Max(nall + s->n_ext_preds, 1) * sizeof(SiftColPred));
+	s->preds = MemoryContextAlloc(s->cx, Max(nall * (1 + SIFT_COL_SHAPE_PREDS) + s->n_ext_preds, 1) * sizeof(SiftColPred));
 	s->npreds = scan->numberOfKeys;
 	s->possible = scan_preds(scan, &ck, s->preds);
 	scan->keyData = all;
@@ -131,7 +132,7 @@ sift_f2_scan_prepare(IndexScanDesc scan, F2Scan *s)
 #ifdef SIFT_TESTING
 	sift_col_test_inval(scan->indexRelation);	/* the catalog lookups of the quals can take a lock that reloads the entry */
 #endif
-	s->npreds = s->possible ? sift_f2_scan_append_ext(s, sift_col_preds_keep(s->preds, s->npreds)) : s->npreds;
+	s->npreds = s->possible ? sift_f2_scan_append_ext(s, sift_f2_net_lane_preds(ck.defs, s->preds, sift_col_preds_keep(s->preds, s->npreds))) : s->npreds;
 	plan_keys(scan, s, rows, nrows);
 	return_columns(scan, s);
 	s->recheck_all = ck.recheck;

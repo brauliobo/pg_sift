@@ -110,7 +110,7 @@ windows(const char *s, uint32 len, bool ascii_only, uint64 *out)
 static bool
 usable(const SiftColDef *d)
 {
-	return d->parent < 0 && d->lane == 0 && !sift_col_def_is_wide(d) && !(d->flags & SIFT_COLD_LOSSY) && d->type != SIFT_COLT_VARLENA && d->type != SIFT_COLT_TIMETZ;
+	return sift_col_def_net_lane(d) || (d->parent < 0 && d->lane == 0 && !sift_col_def_is_wide(d) && !(d->flags & SIFT_COLD_LOSSY) && d->type != SIFT_COLT_VARLENA && d->type != SIFT_COLT_TIMETZ);
 }
 
 /* The folded windows of an ICONTAINS pattern are tested whatever the leaf; the windows of the other texts only where the bytes of the leaf decide the predicate */

@@ -70,5 +70,8 @@ extern SiftLikeVerdict sift_f2_str_verdict(const SiftColPred *p, const char *s, 
 
 /* A value the leaf holds in a form the test cannot judge (a wide number, the image of an array or a range, a pattern that folds case): the heap decides */
 extern bool sift_f2_undecided(const SiftColDef *d, const SiftColPred *p);
+/* After the n predicates, the lane predicates every row a network's containment or equality test (SIFT_COLOP_SHAPE, col/shape.c) passes passes too, which the zones, the skipping indexes
+ * and the rows decide as integers: room for SIFT_COL_SHAPE_PREDS more for each; the predicates in all. The test stays for the rows the lanes leave. A range is not: a bound that does not fit leaves its lanes NULL */
+extern int	sift_f2_net_lane_preds(const SiftColDef *defs, SiftColPred *preds, int n);
 
 #endif							/* SIFT_F2_PRED_H */
