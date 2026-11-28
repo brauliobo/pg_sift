@@ -189,6 +189,7 @@ TESTING_REGRESS += agg/subplan_lut
 TESTING_REGRESS += agg/table_jsonb
 TESTING_REGRESS += agg/text_absent_cost
 TESTING_REGRESS += agg/text_collation
+TESTING_REGRESS += agg/text_path_recheck_f1
 TESTING_REGRESS += agg/text_phrase
 TESTING_REGRESS += agg/tid_range_f1
 TESTING_REGRESS += agg/topn/cost_plan_suite

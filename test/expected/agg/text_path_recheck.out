@@ -1,16 +1,21 @@
+-- Format 2 (with the test library the index is Format 2 on every run); agg/text_path_recheck_f1 runs the same statements on Format 1.
+CREATE EXTENSION pg_sift;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+\ir test/common/sql/agg/text_path_recheck.sql
+-- Shared by agg/text_path_recheck (Format 2) and agg/text_path_recheck_f1 (Format 1): the formats push different shapes and read different rows again, with the
+-- rows of the normal plan.
 -- A text path of a sift_col index (`doc ->> 'k'`, an `astext` leaf) cannot store every document: a container where the path is a scalar, and a document
 -- that is an array (lax jsonpath reads the elements of one, so the shredder keeps all its paths as overflow). The text of a value cannot raise, so the
 -- rows that hold one are read again from the heap as `->>` reads them (a container as its JSON text, a key of an array or of a scalar as NULL) and the
 -- scan answers as it does for a clean column. Every query runs with and without the pushdown; the rows must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
 SET random_page_cost = 1000;
-\ir test/common/sql/agg/base.sql
+\ir base.sql
 \set ECHO none
-\ir test/common/sql/agg/same.sql
+\ir same.sql
 \set ECHO none
 -- the rows the scan read again from the heap
 CREATE FUNCTION reread(q text) RETURNS bigint LANGUAGE sql AS $$ SELECT sift_helpers.plan_heap_rereads_forced_on(q) $$;
@@ -73,12 +78,12 @@ FROM kinds k, LATERAL t_q(format('id = %s', k.id)) q ORDER BY k.id;
 SELECT i, pushed(q) AS pushed, reread(q) AS reread, same(q) AS dirty FROM unnest(t_q('true')) WITH ORDINALITY u(q, i) ORDER BY i;
  i | pushed | reread | dirty 
 ---+--------+--------+-------
- 1 | t      |      6 | same
- 2 | t      |      6 | same
- 3 | t      |      6 | same
- 4 | t      |      6 | same
- 5 | t      |      6 | same
- 6 | t      |      6 | same
+ 1 | t      |      2 | same
+ 2 | t      |      2 | same
+ 3 | t      |      2 | same
+ 4 | t      |      2 | same
+ 5 | t      |      2 | same
+ 6 | t      |      2 | same
 (6 rows)
 
 SELECT same('SELECT doc ->> $$k$$ AS k, count(*), sum(n) FROM t WHERE id > 100 GROUP BY 1') AS filtered, same('SELECT grp, doc ->> $$k$$ AS k, count(*) FROM t WHERE id < 4 OR id > 9000 GROUP BY 1, 2') AS few_rows;
@@ -87,20 +92,19 @@ SELECT same('SELECT doc ->> $$k$$ AS k, count(*), sum(n) FROM t WHERE id > 100 G
  same     | same
 (1 row)
 
--- a query that reads the path as the jsonb value keeps the normal plan, and one that tests the JSON type of the path while it reads the text of it is answered by
--- the chunks' types alone (a row read again as text would have the type of its text)
+-- a query that reads the path as the jsonb value, and one that tests the JSON type of the path while it reads the text of it, which the scan answers by the
+-- chunks' types alone (a row read again as text would have the type of its text)
 SELECT pushed('SELECT doc -> $$k$$ AS k, count(*) FROM t GROUP BY 1') AS jsonb_pushed, same('SELECT doc -> $$k$$ AS k, count(*) FROM t GROUP BY 1') AS jsonb_same,
        pushed('SELECT jsonb_typeof(doc -> $$k$$) AS ty, doc ->> $$k$$ AS k, count(*) FROM t GROUP BY 1, 2') AS typeof_key_pushed,
        same('SELECT jsonb_typeof(doc -> $$k$$) AS ty, doc ->> $$k$$ AS k, count(*) FROM t GROUP BY 1, 2') AS typeof_key_same,
        same('SELECT doc ->> $$k$$ AS k, count(*) FROM t WHERE jsonb_typeof(doc -> $$k$$) = $$string$$ GROUP BY 1') AS typeof_filter_same;
  jsonb_pushed | jsonb_same | typeof_key_pushed | typeof_key_same | typeof_filter_same 
 --------------+------------+-------------------+-----------------+--------------------
- f            | same       | f                 | same            | same
+ f            | same       | t                 | same            | same
 (1 row)
 
 -- a JSON type test of the path next to a `->>` read of it: the type is the stored value's (a container is an object or an array, not the string of its text), so the
--- rows of a container cannot be read again as text. A test that keeps a type the path cannot store keeps the normal plan, one that keeps only types it stores is
--- answered by the scan. The normal plan, the scan on its cost and the scan forced by the page costs end alike.
+-- rows of a container cannot be read again as text. The normal plan, the scan on its cost and the scan forced by the page costs end alike.
 CREATE FUNCTION same_costs(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE a text := runq(q, false); b text := runq(q, true); c text;
 BEGIN
@@ -123,22 +127,22 @@ FROM (VALUES
 GROUP BY w.i, w.f ORDER BY w.i;
  i  |                              f                              | pushed | result 
 ----+-------------------------------------------------------------+--------+--------
-  1 | jsonb_typeof(doc -> 'k') <> 'object'                        |      0 | same
-  2 | jsonb_typeof(doc -> 'k') IN ('string', 'array')             |      0 | same
-  3 | jsonb_typeof(doc -> 'k') NOT IN ('string')                  |      0 | same
-  4 | jsonb_typeof(doc -> 'k') = 'array'                          |      0 | same
-  5 | jsonb_typeof(doc -> 'k') IS NULL                            |      0 | same
-  6 | jsonb_typeof(doc -> 'k') IS NOT NULL                        |      0 | same
+  1 | jsonb_typeof(doc -> 'k') <> 'object'                        |      6 | same
+  2 | jsonb_typeof(doc -> 'k') IN ('string', 'array')             |      6 | same
+  3 | jsonb_typeof(doc -> 'k') NOT IN ('string')                  |      6 | same
+  4 | jsonb_typeof(doc -> 'k') = 'array'                          |      6 | same
+  5 | jsonb_typeof(doc -> 'k') IS NULL                            |      6 | same
+  6 | jsonb_typeof(doc -> 'k') IS NOT NULL                        |      6 | same
   7 | jsonb_typeof(doc -> 'k') IN ('string', 'number', 'boolean') |      6 | same
   8 | jsonb_typeof(doc -> 'k') = 'string'                         |      6 | same
   9 | jsonb_typeof(doc) = 'array'                                 |      0 | same
  10 | jsonb_typeof(doc) <> 'object'                               |      0 | same
  11 | jsonb_typeof(doc) IN ('array', 'string', 'number')          |      0 | same
- 12 | doc ? 'k'                                                   |      6 | same
- 13 | NOT (doc ? 'k')                                             |      6 | same
- 14 | doc @> '{"k": "a"}'                                         |      0 | same
+ 12 | doc ? 'k'                                                   |      5 | same
+ 13 | NOT (doc ? 'k')                                             |      5 | same
+ 14 | doc @> '{"k": "a"}'                                         |      6 | same
  15 | doc @> '{"k": {}}' OR doc @> '[]'                           |      0 | same
- 16 | jsonb_typeof(doc -> 'k') <> 'object' AND doc ? 'k'          |      0 | same
+ 16 | jsonb_typeof(doc -> 'k') <> 'object' AND doc ? 'k'          |      5 | same
  17 | jsonb_typeof(doc -> 'k') <> 'object' AND doc @> '{"o": 1}'  |      0 | same
 (17 rows)
 
