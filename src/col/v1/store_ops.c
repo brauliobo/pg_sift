@@ -597,7 +597,7 @@ batch_fill(SiftV1Src *s)
 			s->vet_from = n - k;
 			break;
 		}
-		if (n > 0 && s->elems != NULL)
+		if (n > 0 && s->nelem > 0)
 			break;
 	}
 	for (int i = 0; i < s->in.ncols; i++)
@@ -606,15 +606,20 @@ batch_fill(SiftV1Src *s)
 	return n;
 }
 
-/* the elements of the rows the batch keeps, from the leaves of the unit it is of (a batch of a source that reads elements never spans two) */
+/* the elements of each array of the rows the batch keeps, from the leaves of the unit it is of (a batch of a source that reads elements never spans two) */
 static void
 fill_elems(SiftV1Src *s, const SiftV6Batch *b)
 {
 	const SiftSrcVec *child[SIFT_V1_MAX_ELEM_COLS];
 
-	for (int c = 0; c < s->nelem_child; c++)
-		child[c] = &s->read_vec[s->elem_child[c]];
-	s->elem_batch = sift_v1_elems_batch(s->elems, &s->read_vec[s->elem_group], child, s->ords, b->n, b->mask, s->batch_cx);
+	for (int a = 0; a < s->nelem; a++)
+	{
+		const SiftV1SrcElems *e = &s->elem[a];
+
+		for (int c = 0; c < e->nchild; c++)
+			child[c] = &s->read_vec[e->child[c]];
+		s->elem_batch[a] = sift_v1_elems_batch(e->elems, &s->read_vec[e->group], child, s->ords, b->n, b->mask, s->batch_cx);
+	}
 }
 
 static bool
@@ -639,8 +644,7 @@ next_batch(SiftV1Src *s, SiftV6Batch *out)
 		if (s->vet_from >= 0 && !sift_v1_src_vet(s, out))
 			continue;
 		sift_v1_src_fill_heap(s, out);
-		if (s->elems != NULL)
-			fill_elems(s, out);
+		fill_elems(s, out);
 		return true;
 	}
 	return false;
@@ -660,7 +664,7 @@ v1_next(SiftV6Source *base, SiftV6Batch *out)
 	return got;
 }
 
-const SiftV1ElemBatch *
+const SiftV1ElemBatch *const *
 sift_v1_source_elems(SiftV6Source *base)
 {
 	return ((SiftV1Src *) base)->elem_batch;
@@ -847,13 +851,19 @@ bind_columns(SiftV1Src *s)
 }
 
 static void
-bind_elems(SiftV1Src *s, const SiftV1ElemSpec *spec)
+bind_elems(SiftV1Src *s, const SiftV1ElemSpec *spec, int n)
 {
-	s->elems = sift_v1_elems_new(s->cx, spec, s->lay);
-	s->elem_group = read_slot(s, &s->lay->leaf[spec->group_leaf]);
-	s->nelem_child = spec->nchild;
-	for (int c = 0; c < spec->nchild; c++)
-		s->elem_child[c] = read_slot(s, &s->lay->leaf[spec->child_leaf[c]]);
+	s->nelem = n;
+	for (int a = 0; a < n; a++)
+	{
+		SiftV1SrcElems *e = &s->elem[a];
+
+		e->elems = sift_v1_elems_new(s->cx, &spec[a], s->lay);
+		e->group = read_slot(s, &s->lay->leaf[spec[a].group_leaf]);
+		e->nchild = spec[a].nchild;
+		for (int c = 0; c < spec[a].nchild; c++)
+			e->child[c] = read_slot(s, &s->lay->leaf[spec[a].child_leaf[c]]);
+	}
 }
 
 typedef struct SrcKeys
@@ -927,8 +937,7 @@ sift_v1_source_open(MemoryContext parent, Snapshot snap, const SiftV6Input *in, 
 	s->rd = sift_v1_reader_of(in->is_table);
 	s->lay = s->rd->layout(in->is_table ? s->rels.heap : s->rels.rel);
 	bind_columns(s);
-	if (scan->elem != NULL)
-		bind_elems(s, scan->elem);
+	bind_elems(s, scan->elem, scan->nelem);
 	if (quals != NULL)
 		s->quals = sift_v6_vexpr_dup(cx, quals);
 	s->src = open_reader(s, range);

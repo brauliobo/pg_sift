@@ -171,6 +171,7 @@ const SiftJsonbOps v1_jsonb_ops = {
 	.key_exists = true,
 	.key_presence = true,
 	.unnest_keys = true,
+	.streams = true,
 	.path_declared = jsonb_path_declared,
 	.row_quals = true,
 	.where_flags = true,

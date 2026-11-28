@@ -227,17 +227,17 @@ sift_v1_unnest_cube_begin(UnRun *u)
 	UnCube	   *c;
 	uint64		dims;
 
-	if (!u->has_elems || u->espec.image != 0 || !fn_ok(u->x->elem.fn) || !sift_v6_elem_cells_ok(u->spec, u->eev, &dims))
+	if (!u->has_elems || u->espec[0].image != 0 || !fn_ok(u->x->elem.fn) || !sift_v6_elem_cells_ok(u->spec, u->eev, &dims))
 		return NULL;
 	c = palloc0(sizeof(UnCube));
-	*c = (UnCube) {.sink = {.offer = offer,.arg = c},.u = u,.list = u->espec.group_leaf,.dims = dims};
+	*c = (UnCube) {.sink = {.offer = offer,.arg = c},.u = u,.list = u->espec[0].group_leaf,.dims = dims};
 	if (u->x->heap_where != NIL && (c->rows = sift_v1_zone_tests(u->index, sift_v1_reader_of(false)->layout(u->index), u->x->heap_where)) == NULL)
 		return NULL;
 	c->meas = palloc(u->spec->naggs * sizeof(int));
 	c->acc = palloc(SIFT_VEC_LEN * u->spec->naggs * sizeof(V6Acc));
 	for (int e = 0; e < u->nel; e++)
 		c->ev[e] = (SiftVec) {.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * Max(sizeof(SiftStrView), sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0),
-		.valid = palloc0((SIFT_VEC_WORDS + 1) * sizeof(uint64)),.dense = true,.type = u->etype[e]};
+		.valid = palloc0((SIFT_VEC_WORDS + 1) * sizeof(uint64)),.dense = true,.type = u->st[0].etype[e]};
 	c->cx = sift_mem_allocset_create(CurrentMemoryContext, "sift v1 unnest rollup");
 	return &c->sink;
 }

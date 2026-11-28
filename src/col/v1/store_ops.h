@@ -112,6 +112,7 @@ typedef struct SiftV1UnitSink
 } SiftV1UnitSink;
 
 #define SIFT_V1_MAX_ELEM_COLS	16	/* the columns of the elements of a shredded array a source reads (SIFT_V6_XELEM_COLS of the engine) */
+#define SIFT_V1_MAX_ELEM_ARRAYS	4	/* the shredded arrays of a row a source reads (SIFT_V6_XSTREAMS of the engine) */
 
 /* The shredded array of a scan (an SCL_ARRAY leaf of the lengths with the child leaves of the columns of its elements) that the source reads of each unit besides the columns of its input; the child types are those of the vectors it gives */
 typedef struct SiftV1ElemSpec
@@ -148,7 +149,8 @@ typedef struct SiftV1Scan
 {
 	const SiftV1Range *range;
 	const SiftFilter *keep;
-	const SiftV1ElemSpec *elem;
+	const SiftV1ElemSpec *elem;	/* the arrays whose elements the source reads, nelem of them (NULL: none) */
+	int			nelem;
 	const struct SiftTidBridge *bridge;
 	int			ntypes;
 	SiftV1TypeTest types[SIFT_V1_MAX_TYPE_TESTS];
@@ -199,8 +201,8 @@ extern SiftV1Scan sift_v1_key_scan(Relation index, ScanKey keys, int nkeys, cons
 /* The batches of the columns of in over the snapshot, only the rows that pass quals (NULL: all) and scan (NULL: no more); the source and what it holds open live in parent */
 extern SiftV6Source *sift_v1_source_open(MemoryContext parent, Snapshot snap, const SiftV6Input *in, const SiftV6Vexpr *quals, const SiftV1Scan *scan);
 
-/* The elements of the rows of the last batch of a source opened with a SiftV1Scan.elem */
-extern const SiftV1ElemBatch *sift_v1_source_elems(SiftV6Source *src);
+/* The elements of the rows of the last batch of a source opened with a SiftV1Scan.elem: one batch for each array of the scan, in its order */
+extern const SiftV1ElemBatch *const *sift_v1_source_elems(SiftV6Source *src);
 
 /* The view of the string code of a dictionary: a string of more than 12 bytes is copied into cx */
 extern void sift_v1_strview(MemoryContext cx, SiftStrView *sv, const SiftSrcDict *dict, uint32 code);
