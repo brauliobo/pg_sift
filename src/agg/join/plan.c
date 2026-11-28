@@ -821,7 +821,7 @@ lookup_cost(PlannerInfo *root, const SiftV6JoinShape *sh, const RelOptInfo *inpu
 	{
 		const Cost	read = sift_v6_dim_cost(sh->dim[d].path);
 		const double probes = sift_star_only_marks(sh->dim[d].mode) ? sh->fact->rows : kept;
-		const double pairs = sh->dim[d].nkeys == 0 ? sh->fact->rows * sh->dim[d].path->rows : probes;
+		const double pairs = sh->dim[d].nkeys == 0 ? sh->fact->rows * sh->dim[d].path->rows : sift_v6_join_key_pairs(root, sh, probes);
 
 		*startup += read;
 		total += read + sh->dim[d].path->rows * cpu_operator_cost * 2.0 + probes * cpu_operator_cost;

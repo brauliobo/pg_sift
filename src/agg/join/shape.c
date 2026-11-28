@@ -241,6 +241,29 @@ sift_v6_join_skew_keys(PlannerInfo *root, const SiftV6JoinShape *sh, double inpu
 	return most;
 }
 
+/*
+ * the pairs the keys match, which the conditions no key says are tested on: the rows of the join over the share those of the inner joins keep, at most every pair of the relations. A condition
+ * of the statement is counted only when every join is inner: over an outer or lateral one, PostgreSQL's share of a test of the nullable side is not what the join keeps
+ */
+double
+sift_v6_join_key_pairs(PlannerInfo *root, const SiftV6JoinShape *sh, double probes)
+{
+	List	   *conds = NIL;
+	double		most = sh->fact->rows;
+	bool		inner = true;
+
+	for (int d = 0; d < sh->nd; d++)
+	{
+		const bool	in = sh->dim[d].mode == SV6J_INNER_EQUI && !sh->dim[d].lateral;
+
+		most *= Max(sh->dim[d].path->rows, 1.0);
+		conds = in ? list_concat_copy(conds, sh->dim[d].on) : conds;
+		inner &= in || sh->dim[d].mode == SV6J_SEMI_EQUI;
+	}
+	conds = inner && sh->elem == NULL ? list_concat_copy(conds, sh->resid) : conds;
+	return Max(probes / Max(clauselist_selectivity(root, conds, 0, JOIN_INNER, NULL), probes / most), probes);
+}
+
 /* the probe is NULL for the pair a LEFT JOIN keeps without an element: it reads the element, through functions that are NULL for a NULL (a gate's CASE keeps the probe or NULL) */
 static bool
 null_without_elem(const SiftV6JoinShape *sh, const Node *probe)
