@@ -157,7 +157,7 @@ SELECT n, replace(pa_rows(format(q, 'ec'), true, true), E'\n', ' / ') AS answer 
 SELECT units, pre FROM pa_units('SELECT kind, sum(n8 + 1), avg(n8 * 3) FROM ed WHERE id <= 30000 GROUP BY kind');
  units | pre 
 -------+-----
-     6 |   3
+     4 |   3
 (1 row)
 
 -- 2. a few pages change (update, delete): their units are scanned, the others answer

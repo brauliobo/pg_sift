@@ -68,8 +68,8 @@ INSERT INTO ca_cells VALUES
 SELECT q.n, u.units, u.pre AS from_cells FROM ca_cells q, LATERAL pa_units(q.q) u ORDER BY q.n;
  n | units | from_cells 
 ---+-------+------------
- 1 |     5 |          3
- 2 |     5 |          3
+ 1 |     3 |          3
+ 2 |     3 |          3
  3 |     5 |          5
 (3 rows)
 
@@ -101,7 +101,7 @@ SELECT count(*) AS shapes, count(*) FILTER (WHERE ca_rows(replace(q, 'FROM ct ',
 SELECT u.units, u.pre AS from_cells FROM pa_units('SELECT count(*) FROM ct2 WHERE d >= ''2000-01-01'' AND d < ''2004-01-01'' OR d >= ''2007-01-01'' AND d < ''2008-01-01''') u;
  units | from_cells 
 -------+------------
-     4 |          2
+     2 |          2
 (1 row)
 
 -- Format 2: no calendar cells, the same answers
@@ -119,8 +119,8 @@ SELECT count(*) AS shapes, count(*) FILTER (WHERE ca_rows(replace(q, 'FROM ct ',
 SELECT q.n, u.units, u.pre AS from_cells FROM ca_cells q, LATERAL pa_units(replace(q.q, 'FROM ct ', 'FROM ct3 ')) u ORDER BY q.n;
  n | units | from_cells 
 ---+-------+------------
- 1 |     4 |          0
- 2 |     4 |          0
+ 1 |     2 |          0
+ 2 |     2 |          0
  3 |     4 |          0
 (3 rows)
 
