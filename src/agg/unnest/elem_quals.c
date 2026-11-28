@@ -35,6 +35,24 @@ elem_var(const V6Plan *p, const Node *n, bool late_ok)
 	return (Expr *) makeVar(INDEX_VAR, SIFT_V6_ELEM_VATT + col.slot, exprType(n), exprTypmod(n), exprCollation(n), 0);
 }
 
+static Node *
+elem_reads_mutator(Node *n, V6Plan *p)
+{
+	SiftV6Col	col;
+
+	if (n == NULL || IsA(n, Var))
+		return n;
+	if (sift_v6_unnest_column(p, (const Expr *) n, &col) && col.src == SV6SRC_ELEM)
+		return (Node *) makeVar(p->elem_rel->relid, SIFT_V6_ELEM_VATT + col.slot, exprType(n), exprTypmod(n), exprCollation(n), 0);
+	return expression_tree_mutator(n, elem_reads_mutator, p);
+}
+
+Expr *
+sift_v6_elem_reads_as_vars(V6Plan *p, Expr *e)
+{
+	return p->elem_rel == NULL ? e : (Expr *) elem_reads_mutator((Node *) e, p);
+}
+
 static bool
 text_compares_bytes(const Node *n, Oid collation)
 {

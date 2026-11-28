@@ -373,7 +373,7 @@ arith_walk(Arith *a, const Expr *e)
 		a->max_depth = Max(a->max_depth, ++a->depth);
 		return arith_token(a, SIFT_ARITH_CONST);
 	}
-	return IsA(e, Var) && ((const Var *) e)->vartype == FLOAT8OID && arith_col(a, e);
+	return exprType((const Node *) e) == FLOAT8OID && arith_col(a, e);
 }
 
 /* e is float8 arithmetic over at most five columns of the batches: an operation of at least one operator, so that a column alone stays the column */

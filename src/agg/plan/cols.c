@@ -663,7 +663,7 @@ sift_v6_pg_derived_col(V6Plan *p, Expr *e, bool key, SiftV6Col *col)
 		e = (Expr *) elem_casts_mutator((Node *) e, p);
 	if (SIFT_JSON_NULL_CAST_RAISES && casts_key_jsonb((Node *) e, NULL))
 		return false;
-	e = (Expr *) doc_nulls_mutator((Node *) sift_v6_json_vars(&rel, sift_v6_tests_split(p, e), true, false, member_vatt, p), p);
+	e = (Expr *) doc_nulls_mutator((Node *) sift_v6_elem_reads_as_vars(p, sift_v6_json_vars(&rel, sift_v6_tests_split(p, e), true, false, member_vatt, p)), p);
 	if (undeclared_doc_walker((Node *) e, p))
 		return false;
 	if (!join_derive_ok(p, e))
