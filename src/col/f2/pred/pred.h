@@ -35,6 +35,9 @@ typedef struct SiftPredSet
 /* What the predicate p on the leaf d says of row r of the stored values cv (and of the views after it, sift_f2_pred_nleaves): yes, no, or undecided for the heap (ps: its set of constants, or NULL); the one verdict of every scan of the format */
 extern Verdict sift_f2_pred_row(const SiftColDef *d, const SiftColPred *p, SiftPredSet *ps, const ColView *cv, int r);
 
+/* The rows of sel (of n) that p refuses on the stored values cv leave it, as sift_f2_pred_row says V_NO of them: a comparison of an integer leaf without tags is made in the loop */
+extern void sift_f2_pred_refuse(const SiftColDef *d, const SiftColPred *p, SiftPredSet *ps, const ColView *cv, int n, uint64 *sel);
+
 /* The leaves from p->col on whose views sift_f2_pred_row reads: a test of a range or a network (SIFT_COLOP_SHAPE) reads its lanes, which follow its head */
 static inline int
 sift_f2_pred_nleaves(const SiftColDef *defs, const SiftColPred *p)
