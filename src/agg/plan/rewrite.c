@@ -181,20 +181,43 @@ sift_v6_distinct_key_of_row(const Aggref *a, const RelOptInfo *rel)
 	return a->aggdistinct != NIL && a->aggorder == NIL && x != NULL && IsA(x, Var) && x->varlevelsup == 0 && x->varno == rel->relid && x->varattno > 0 && unique_key(rel, x);
 }
 
+/* the columns of rel a strict equality of the ON clause of an outer join that nulls it reads: a row the join keeps of rel passed the equality, a row it completes has them NULL */
+static Bitmapset *
+on_key_columns(const RelOptInfo *rel)
+{
+	Bitmapset  *cols = NULL;
+
+	foreach_node(RestrictInfo, ri, rel->joininfo)
+	{
+		const OpExpr *op = (const OpExpr *) ri->clause;
+
+		if (ri->is_pushed_down || bms_is_empty(ri->outer_relids) || bms_is_member(rel->relid, ri->outer_relids) || !IsA(op, OpExpr) || list_length(op->args) != 2 ||
+			!op_strict(op->opno) || !op_mergejoinable(op->opno, exprType(linitial(op->args))))
+			continue;
+		foreach_node(Node, arg, op->args)
+			if (IsA(arg, Var) && ((const Var *) arg)->varno == rel->relid && ((const Var *) arg)->varattno > 0)
+				cols = bms_add_member(cols, ((const Var *) arg)->varattno);
+	}
+	return cols;
+}
+
 List *
 sift_v6_count_present_vars(PlannerInfo *root, const Aggref *a)
 {
 	Var		   *x = list_length(a->args) == 1 ? (Var *) ((const TargetEntry *) linitial(a->args))->expr : NULL;
 	const RelOptInfo *rel;
+	Bitmapset  *present;
 	List	   *vars;
 	int			att = 0;
 
 	if (x == NULL || !IsA(x, Var) || x->varlevelsup != 0 || bms_is_empty(x->varnullingrels) || a->aggdistinct != NIL || a->aggorder != NIL ||
-		x->varno >= root->simple_rel_array_size || (rel = root->simple_rel_array[x->varno]) == NULL || rel->rtekind != RTE_RELATION ||
-		!bms_is_member(x->varattno, rel->notnullattnums))
+		x->varno >= root->simple_rel_array_size || (rel = root->simple_rel_array[x->varno]) == NULL || rel->rtekind != RTE_RELATION || x->varattno < 0)
 		return NIL;
-	vars = list_make1(copyObject(x));
-	while ((att = bms_next_member(rel->notnullattnums, att)) > 0)
+	present = bms_union(rel->notnullattnums, on_key_columns(rel));
+	if (x->varattno > 0 && !bms_is_member(x->varattno, rel->notnullattnums))
+		return NIL;
+	vars = x->varattno > 0 ? list_make1(copyObject(x)) : NIL;
+	while ((att = bms_next_member(present, att)) > 0)
 	{
 		Var		   *y = copyObject(x);
 
