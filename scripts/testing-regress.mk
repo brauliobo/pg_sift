@@ -63,6 +63,7 @@ TESTING_REGRESS += agg/jsonb/jsonpath_exists
 TESTING_REGRESS += agg/jsonb/key_forms
 TESTING_REGRESS += agg/jsonb/key_forms_f1
 TESTING_REGRESS += agg/jsonb/key_read
+TESTING_REGRESS += agg/jsonb/key_read_f1
 TESTING_REGRESS += agg/jsonb/map_member
 TESTING_REGRESS += agg/jsonb/not_exist
 TESTING_REGRESS += agg/jsonb/not_exist_f1
