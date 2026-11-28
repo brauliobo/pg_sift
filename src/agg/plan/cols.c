@@ -609,6 +609,19 @@ doc_nulls_mutator(Node *n, const V6Plan *p)
 	return expression_tree_mutator(n, doc_nulls_mutator, (void *) p);
 }
 
+/* a cast of the value of a member of jsonb_each that the unnest reads as a column of the element, as the Var of that column: an expression of it is computed from the column */
+static Node *
+elem_casts_mutator(Node *n, V6Plan *p)
+{
+	SiftV6Col	col;
+
+	if (n == NULL || IsA(n, Var))
+		return n;
+	if (IsA(n, FuncExpr) && sift_v6_unnest_column(p, (const Expr *) n, &col))
+		return (Node *) makeVar(p->elem_rel->relid, (AttrNumber) (SIFT_V6_ELEM_VATT + col.slot), col.typid, -1, exprCollation(n), 0);
+	return expression_tree_mutator(n, elem_casts_mutator, p);
+}
+
 /* e is a key or argument PostgreSQL's executor computes from columns of the scan (v6_pg_expr.h): col is its column, typed as e; an argument has a native vector or holds datums an exact distinct
  * set takes (sift_dkey_datum_type), a key may be of any type that can be grouped */
 bool
@@ -622,6 +635,8 @@ sift_v6_pg_derived_col(V6Plan *p, Expr *e, bool key, SiftV6Col *col)
 	int			at;
 
 	e = index_exprs_as_columns(p, e);
+	if (p->elem_rel != NULL && p->xseed->elem.fn >= SV6E_EACH)
+		e = (Expr *) elem_casts_mutator((Node *) e, p);
 	if (SIFT_JSON_NULL_CAST_RAISES && casts_key_jsonb((Node *) e, NULL))
 		return false;
 	e = (Expr *) doc_nulls_mutator((Node *) sift_v6_json_vars(&rel, sift_v6_tests_split(p, e), true, false, member_vatt, p), p);
