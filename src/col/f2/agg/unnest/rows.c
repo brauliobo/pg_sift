@@ -5,6 +5,7 @@
 #include "postgres.h"
 
 #include "core/popcount.h"
+#include "agg/unnest/array_len.h"
 #include "col/f2/agg/unnest/int.h"
 
 /* the rows of the batch in the TID range of the statement whose row the snapshot sees (a table's live are those already) */
@@ -37,16 +38,19 @@ sift_f2_unnest_restrict_quals(UnRun *u, const SiftF2ExtBatch *b)
 {
 	SiftBatchSel *bs = &u->bs;
 	uint64		heap[SIFT_VEC_WORDS];
+	int64		cardinality[SIFT_VEC_LEN + SIFT_VEC_PAD / sizeof(int64)] pg_attribute_aligned(SIFT_VEC_ALIGN);
 
 	for (int w = 0; w < (b->n + 63) / 64; w++)
 	{
 		heap[w] = bs->mask[w] & u->heap[w];
 		bs->mask[w] &= ~heap[w];
 	}
-	for (int i = 0; i < u->nbq; i++)
-		u->bqv[i] = u->fv[u->bqcol[i]];
 	if (count_active(bs) > 0)
+	{
+		for (int i = 0; i < u->nbq; i++)
+			u->bqv[i] = u->bqcol[i] < 0 ? sift_v6_unnest_cardinality(&b->elem[0].layout, b->elem[0].doc_valid, cardinality) : u->fv[u->bqcol[i]];
 		sift_v6_bq_filter(u->bq, bs);
+	}
 	for (int w = 0; w < (b->n + 63) / 64; w++)
 		bs->mask[w] |= heap[w];
 	return count_active(bs);
@@ -76,7 +80,7 @@ bq_col(void *arg, const SiftV6InCol *c)
 	UnRun	   *u = b->u;
 	const SiftV6Col col = sift_v6_vatt_is_json(c->attno) ? sift_v6_spec_vatt_col(u->spec, c->attno, c->typid, c->scale) : (SiftV6Col) {.attno = c->attno,.typid = c->typid,.scale = c->scale};
 
-	u->bqcol[u->nbq] = sift_f2_unnest_col_index(u, b->r, &col, false);
+	u->bqcol[u->nbq] = sift_v6_unnest_cardinality_input(&u->x->elem, c) ? -1 : sift_f2_unnest_col_index(u, b->r, &col, false);
 	return &u->bqv[u->nbq++];
 }
 
