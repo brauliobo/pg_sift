@@ -863,7 +863,6 @@ group_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel
 	}
 	sift_v6_unnest_exists_paths(root, input_rel, output_rel, (GroupPathExtraData *) extra, group_exprs);
 	sift_v6_scan_paths(root, input_rel, output_rel, (GroupPathExtraData *) extra, group_exprs);
-	sift_v6_sorted_group_paths(root, output_rel);
 }
 
 void

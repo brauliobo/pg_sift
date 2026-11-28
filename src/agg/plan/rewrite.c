@@ -13,7 +13,6 @@
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 
-#include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/paths.h"
 #include "optimizer/pathnode.h"
@@ -757,8 +756,6 @@ ordered_group_path(PlannerInfo *root, Path *path, RelOptInfo *out, PathTarget *t
 	top->path.pathkeys = pathkeys;
 	top->path.rows = Min(clamp_row_est(path->rows), (double) k);
 	top->path.total_cost = path->total_cost + extra;
-	if (k == SIFT_TOPK_ALL)
-		top->path.startup_cost = top->path.total_cost;
 	top->custom_private = list_make3(sift_v6_spec_pack(s), lsecond(cp->custom_private), lthird(cp->custom_private));
 	return &top->path;
 }
@@ -778,27 +775,6 @@ sift_v6_topk_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_
 		if (top != NULL)
 			add_path(output_rel, top);
 	}
-}
-
-void
-sift_v6_sorted_group_paths(PlannerInfo *root, RelOptInfo *output_rel)
-{
-	List	   *pathkeys;
-	List	   *sorted = NIL;
-
-	if (root->parent_root == NULL || root->parent_root->query_pathkeys == NIL || root->parent_root->parse->limitCount != NULL ||
-		(pathkeys = make_pathkeys_for_sortclauses(root, root->processed_groupClause, root->parse->targetList)) == NIL)
-		return;
-	foreach_ptr(Path, path, output_rel->pathlist)
-	{
-		const Cost	sort = 2.0 * cpu_operator_cost * path->rows * log2(Max(path->rows, 2.0));
-		Path	   *top = ordered_group_path(root, path, output_rel, path->pathtarget, SIFT_TOPK_ALL, root->processed_groupClause, pathkeys, sort);
-
-		if (top != NULL)
-			sorted = lappend(sorted, top);
-	}
-	foreach_ptr(Path, top, sorted)
-		add_path(output_rel, top);
 }
 
 /* the pathkey is on a column the sub-select rti gives as a constant: the member of its class for rti is one, or a Var of rti whose target entry is one */

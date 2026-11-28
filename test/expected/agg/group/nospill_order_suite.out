@@ -673,11 +673,11 @@ SELECT n, s_keys(q, true) = s_keys(q, false) AS same_order FROM s_q ORDER BY n;
  8 | t
 (8 rows)
 
--- no window: the scan is not ordered for anything, and the Sort stays; a window whose own order the Sort asks for (the scan serves it already), or asks for first
+-- no window: the scan sorts by a flag of a key as by the key; a window whose own order the Sort asks for (the scan serves it already), or asks for first
 CREATE TABLE s_q2 (n int, q text, sorts int);
 INSERT INTO s_q2 VALUES
 	(1, 'WITH g AS (SELECT COALESCE(a, ''zz'') AS cat, e AS ent, d AS day, count(*) AS n, NULL::bigint AS prev FROM s GROUP BY a, e, d)
-		SELECT * FROM g WHERE n > 3 ORDER BY (cat = ''k3'') DESC, day DESC, ent, cat', 1),
+		SELECT * FROM g WHERE n > 3 ORDER BY (cat = ''k3'') DESC, day DESC, ent, cat', 0),
 	(2, 'WITH g AS (SELECT COALESCE(a, ''zz'') AS cat, e AS ent, d AS day, count(*) AS n FROM s GROUP BY a, e, d),
 		w AS (SELECT g.*, lag(n) OVER (PARTITION BY ent, cat ORDER BY day) AS prev FROM g) SELECT * FROM w ORDER BY ent, cat, day', 0),
 	(3, 'WITH g AS (SELECT COALESCE(a, ''zz'') AS cat, e AS ent, d AS day, count(*) AS n FROM s GROUP BY a, e, d),

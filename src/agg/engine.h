@@ -331,7 +331,7 @@ typedef struct SiftV6Spec
 	bool		having;			/* the node runs a HAVING qual on the groups: the K best are the best that pass it, not the best of all groups */
 	int			nord;			/* the groups leave sorted by ord[0..nord), keys of the node's tuple, for the pathkeys of the path (agg/plan/order.c); 0: in no order */
 	SiftV6TopKItem ord[SIFT_V6_MAX_TOPK_ITEMS];
-	List	   *ord_subst;		/* of each item of ord, the Const its NULLs sort as (a COALESCE(key, constant) the parent sorts by), or NULL; NIL: none has one */
+	List	   *ord_expr;		/* of each item of ord, the expression of its key it sorts by (a COALESCE of the key, a flag), on the node's tuple (Vars of INDEX_VAR), or NULL; NIL: none has one */
 	List	   *pgexpr;			/* the PostgreSQL expressions of the SVD_PG_EXPR derivations: their items (v6_pg_expr.h) */
 	bool		constant_groups;	/* GROUP BY of expressions that read no column: no group when no row is read (the single set of no keys has a row only once a row was folded) */
 	List	   *genref;			/* the Aggref of each SV6_GEN_PG and SV6_OSA aggregate, in the order of agg (v6_gen.h) */

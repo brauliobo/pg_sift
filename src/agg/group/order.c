@@ -1,6 +1,6 @@
 /*
- * agg/group/order.c - the groups of the node in the order of SiftV6Spec.ord (agg/group/order.h). The node's tuple is sorted as it is, with one more column for each item whose NULLs sort as
- * a constant (a COALESCE(key, constant) of the parent): that column is the key with the constant in place of NULL, and the tuple leaves without it.
+ * agg/group/order.c - the groups of the node in the order of SiftV6Spec.ord (agg/group/order.h). The node's tuple is sorted as it is, with one more column for each item that sorts by an
+ * expression of its key (a COALESCE of it, a flag): that column is the expression on the node's tuple, and the tuple leaves without it.
  */
 #include "postgres.h"
 
@@ -8,6 +8,7 @@
 #include "catalog/pg_statistic.h"
 #include "executor/executor.h"
 #include "miscadmin.h"
+#include "nodes/nodeFuncs.h"
 #include "nodes/primnodes.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
@@ -30,37 +31,40 @@ struct SiftV6Order
 	uint32		batches;		/* the bands sorted */
 	uint64		spills;			/* the spills of their group tables */
 	Tuplesortstate *sort;
-	TupleTableSlot *in;			/* the node's tuple and the substituted keys, as the sort takes it */
+	TupleTableSlot *in;			/* the node's tuple and the expressions of the keys, as the sort takes it */
 	TupleTableSlot *out;		/* ... and as it gives it back */
 	int			natts;			/* the columns of the node's tuple */
+	ExprState  *expr[SIFT_V6_MAX_TOPK_ITEMS];	/* of each item that sorts by an expression of its key, that expression on the node's tuple */
+	ExprContext *econtext;
 	uint64		groups;
 };
 
-static const Const *
-subst_of(const SiftV6Spec *spec, int i)
+static const Expr *
+expr_of(const SiftV6Spec *spec, int i)
 {
-	return spec->ord_subst != NIL ? list_nth(spec->ord_subst, i) : NULL;
+	return spec->ord_expr != NIL ? list_nth(spec->ord_expr, i) : NULL;
 }
 
-/* The node's columns, then one for each item whose NULLs sort as a constant */
+/* The node's columns, then one for each item that sorts by an expression of its key */
 static TupleDesc
 sort_desc(const SiftV6Spec *spec, TupleDesc node)
 {
-	int			nsubst = 0;
+	int			nexpr = 0;
 	TupleDesc	d;
 
 	for (int i = 0; i < spec->nord; i++)
-		nsubst += subst_of(spec, i) != NULL;
-	d = CreateTemplateTupleDesc(node->natts + nsubst);
+		nexpr += expr_of(spec, i) != NULL;
+	d = CreateTemplateTupleDesc(node->natts + nexpr);
 	for (int a = 0; a < node->natts; a++)
 		TupleDescCopyEntry(d, a + 1, node, a + 1);
 	for (int i = 0, a = node->natts; i < spec->nord; i++)
 	{
-		const Const *c = subst_of(spec, i);
+		const Node *e = (const Node *) expr_of(spec, i);
 
-		if (c == NULL)
+		if (e == NULL)
 			continue;
-		TupleDescCopyEntry(d, ++a, node, spec->ord[i].pos + 1);
+		TupleDescInitEntry(d, ++a, NULL, exprType(e), exprTypmod(e), 0);
+		TupleDescInitEntryCollation(d, a, exprCollation(e));
 	}
 	sift_tupdesc_finalize(d);
 	return d;
@@ -76,7 +80,7 @@ sort_begin(SiftV6Order *o, const SiftV6Spec *spec, TupleDesc desc)
 
 	for (int i = 0, extra = o->natts; i < spec->nord; i++)
 	{
-		att[i] = subst_of(spec, i) != NULL ? ++extra : spec->ord[i].pos + 1;
+		att[i] = expr_of(spec, i) != NULL ? ++extra : spec->ord[i].pos + 1;
 		op[i] = spec->ord[i].sortop;
 		coll[i] = spec->ord[i].collid;
 		nulls_first[i] = spec->ord[i].nulls_first;
@@ -84,7 +88,7 @@ sort_begin(SiftV6Order *o, const SiftV6Spec *spec, TupleDesc desc)
 	o->sort = tuplesort_begin_heap(desc, spec->nord, att, op, coll, nulls_first, work_mem, NULL, TUPLESORT_NONE);
 }
 
-/* The node's tuple in slot, and the substituted keys, into the sort */
+/* The node's tuple in slot, and the expressions of the keys on it, into the sort */
 static void
 sort_put(SiftV6Order *o, const SiftV6Spec *spec, const TupleTableSlot *slot)
 {
@@ -93,18 +97,17 @@ sort_put(SiftV6Order *o, const SiftV6Spec *spec, const TupleTableSlot *slot)
 	ExecClearTuple(in);
 	memcpy(in->tts_values, slot->tts_values, o->natts * sizeof(Datum));
 	memcpy(in->tts_isnull, slot->tts_isnull, o->natts * sizeof(bool));
-	for (int i = 0, a = o->natts; i < spec->nord; i++)
-	{
-		const Const *c = subst_of(spec, i);
-		const int	pos = spec->ord[i].pos;
-
-		if (c == NULL)
-			continue;
-		in->tts_values[a] = slot->tts_isnull[pos] ? c->constvalue : slot->tts_values[pos];
-		in->tts_isnull[a++] = false;
-	}
+	memset(in->tts_isnull + o->natts, true, (o->desc->natts - o->natts) * sizeof(bool));
 	ExecStoreVirtualTuple(in);
+	o->econtext->ecxt_scantuple = in;
+	for (int i = 0, a = o->natts; i < spec->nord; i++)
+		if (o->expr[i] != NULL)
+		{
+			in->tts_values[a] = ExecEvalExpr(o->expr[i], o->econtext, &in->tts_isnull[a]);
+			a++;
+		}
 	tuplesort_puttupleslot(o->sort, in);
+	ResetExprContext(o->econtext);
 	o->groups++;
 }
 
@@ -142,6 +145,9 @@ sift_v6_order_run(MemoryContext cx, const SiftV6Spec *spec, TupleTableSlot *slot
 	o->desc = sort_desc(spec, slot->tts_tupleDescriptor);
 	o->in = MakeSingleTupleTableSlot(o->desc, &TTSOpsVirtual);
 	o->out = MakeSingleTupleTableSlot(o->desc, &TTSOpsMinimalTuple);
+	o->econtext = CreateStandaloneExprContext();
+	for (int i = 0; i < spec->nord; i++)
+		o->expr[i] = expr_of(spec, i) != NULL ? ExecInitExpr((Expr *) expr_of(spec, i), NULL) : NULL;
 	MemoryContextSwitchTo(old);
 	if (sweep == NULL)
 		sort_groups(o, slot, next, arg);
@@ -192,6 +198,7 @@ sift_v6_order_end(SiftV6Order *o)
 		sift_v6_sweep_end(o->sweep);
 	ExecDropSingleTupleTableSlot(o->in);
 	ExecDropSingleTupleTableSlot(o->out);
+	FreeExprContext(o->econtext, true);
 }
 
 /*
@@ -229,7 +236,7 @@ sift_v6_order_sweep(const SiftV6Spec *spec, const SiftV6ScanSrc *src, int nsourc
 	bool		reverse = false;
 
 	if (spec->nord == 0 || nsources != 1 || src->index == NULL || spec->ext != NULL || OidIsValid(spec->text_indexoid) || spec->nsets > 0 || first->pos >= spec->nkeys ||
-		(spec->ord_subst != NIL && linitial(spec->ord_subst) != NULL) || (double) spec->groups_est * SWEEP_GROUP_BYTES <= (double) get_hash_memory_limit() ||
+		expr_of(spec, 0) != NULL || (double) spec->groups_est * SWEEP_GROUP_BYTES <= (double) get_hash_memory_limit() ||
 		!sift_v6_sweep_lead_col(spec, &spec->key[first->pos], first->pos, &lead))
 		return NULL;
 	if (lead.bin == NULL && !column_spread(src, lead.attno, &lead.value_rows))
