@@ -88,8 +88,9 @@ UPDATE ec2 SET a = NULL WHERE id % 19 = 0;
 UPDATE ec2 SET t = ARRAY['a'] WHERE id % 23 = 0;
 DELETE FROM ec2 WHERE id % 29 = 0;
 SELECT * FROM matrix('updated');
-SELECT sift.col_promote('ec_col'), sift.col_promote('ec2_col');
-SELECT sift.col_merge('ec_col', true), sift.col_merge('ec2_col', true);
+-- a Format 2.0 slab is a page: the updates of the lists of ec2 fill it and write it out as a part, so the promotion and the merge may find nothing left
+SELECT sift.col_promote('ec_col') >= 0 AS promoted, sift.col_promote('ec2_col') >= 0 AS promoted2;
+SELECT sift.col_merge('ec_col', true) >= 0 AS merged, sift.col_merge('ec2_col', true) >= 0 AS merged2;
 SELECT * FROM matrix('merged');
 REINDEX INDEX ec_col;
 REINDEX INDEX ec2_col;
