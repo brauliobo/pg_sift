@@ -74,7 +74,7 @@
 	  "rows a participant of a parallel CREATE INDEX of a sift_col index takes at the least (a worker is launched for each further 150,000 rows of the table)", \
 	  "fewer workers are launched, down to the build of the leader alone: one segment", "max_parallel_maintenance_workers, the parallel_workers option of the table", 1) \
 	X(pre_census_units, "-", "col/am/cache.c", 16, "units", \
-	  "units of each segment of an index the planner counts the pre-aggregate sections of (spread over the segment)", \
+	  "units of each segment of an index whose pre-aggregate sections its census counts (spread over the segment)", \
 	  "the share of the units that hold a section is that of the units counted; a segment of fewer units is counted whole", "-", 1) \
 	X(dict_lookup_min, "CDICT_LOOKUP_MIN", "col/v1/seg_write/int.h", 1024, "strings", \
 	  "strings a segment dictionary needs before it is written in blocks (and with the codes in byte order for a lookup structure), so that a fetch or a lookup reads it in place (column format minor 14)", \

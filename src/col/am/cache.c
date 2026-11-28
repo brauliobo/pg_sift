@@ -131,10 +131,6 @@ leaf_evict_all(void)
 
 static const SiftCacheKind leaf_kind = {"col_leaf_cache", leaf_oldest, leaf_evict_one, leaf_evict_all};
 
-#ifdef SIFT_TESTING
-int64		sift_col_pre_folds[2];
-#endif
-
 /* the sample of the integer scalar leaves, in cx */
 static SiftColZones *
 zones_new(const SiftColIndexMeta *d, MemoryContext cx)
@@ -346,10 +342,6 @@ fold(Relation index, const SiftDirSnapshot *dir, const Fold *f, bool shared, int
 		if (shared)
 			fold_write(f, index->rd_locator.relNumber, fs[nimm], ncols);
 	}
-#ifdef SIFT_TESTING
-	if (f->kind == LSHM_PRE)
-		sift_col_pre_folds[whole]++;
-#endif
 	if (f->kind == LSHM_LEAF)
 	{
 		leaf_dir_flags(d, dir, f->st);

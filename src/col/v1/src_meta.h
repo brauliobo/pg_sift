@@ -95,16 +95,7 @@ typedef struct SiftSrcStats
 	double		allvisible_frac;	/* share of the heap pages that are all-visible (1 for a table) */
 	double		row_frac;		/* share of the pages of a table that are write buffer rows, which no zone prunes (0 for an index) */
 	double		exact_frac;		/* share of the units whose pre-aggregates may answer: those on all-visible pages of a heap, the plain superblocks of a table */
-	double		dim_miss[SIFT_COLSRC_MAX_LEAVES];	/* share of the units without the histogram of a leaf, without its min and max, and without the rollup of a list: units written before the options asked for them (0: the source does not tell) */
-	double		mm_miss[SIFT_COLSRC_MAX_LEAVES];
-	double		roll_miss[SIFT_COLSRC_MAX_LEAVES];
-	double		rows_miss;		/* the same for the rollup of the rows */
-	double		rows_group_frac;	/* the share of the units of a scope read that key groups with the rollup of the rows cover (the group answers for its units), and the units a group has on average */
-	double		rows_group_units;
-	double		sets_frac;		/* the same for the key groups that keep the id sets by calendar month (the groups answer count(DISTINCT) by month for their units) */
-	double		sets_units;
 	bool		scope;			/* the statistics of the scope units of a scope index (SiftSrcProvider.scope_stats): the fields a read of them prices by its units, not the entity units' */
-	bool		miss_pending;	/* the four above are not read yet: counting the sections of the units costs reads, sift_colsrc_miss does it for the plan that prices a pre-aggregate answer */
 	double		ndistinct[SIFT_COLSRC_MAX_LEAVES];	/* distinct values of a scalar leaf: its dictionary's, or the span of an integer range no wider than its rows (0: unknown) */
 	double		null_frac[SIFT_COLSRC_MAX_LEAVES];	/* the share of the values of a leaf that are NULL (of its elements, for a child) */
 	double		min[SIFT_COLSRC_MAX_LEAVES];		/* numeric leaves: smallest and largest value as double (0, 0 unknown) */

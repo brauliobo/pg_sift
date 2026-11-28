@@ -506,7 +506,6 @@ TESTING_REGRESS += col/paths_nested
 TESTING_REGRESS += col/peers_dead_scan
 TESTING_REGRESS += col/plan_dir_reads
 TESTING_REGRESS += col/point/%
-TESTING_REGRESS += col/pre_census_lazy
 TESTING_REGRESS += col/preagg/%
 TESTING_REGRESS += col/proj/analytics_parity
 TESTING_REGRESS += col/proj/live_churn

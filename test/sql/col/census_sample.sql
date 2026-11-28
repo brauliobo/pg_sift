@@ -1,5 +1,5 @@
--- The planner prices an index for the share of its units that hold each pre-aggregate section. Reading the sections of every unit costs a few buffers each, on the
--- first plan of every backend, so the units are counted up to sift.test_limits pre_census_units (16 by default) of each segment, spread over it; the count stands for the units of its segment.
+-- sift._test_col_pre_stats counts the units of an index that hold each pre-aggregate section. Reading the sections of every unit costs a few buffers each, so the
+-- units are counted up to sift.test_limits pre_census_units (16 by default) of each segment, spread over it; the count stands for the units of its segment.
 -- A segment of fewer units is counted whole.
 CREATE EXTENSION pg_sift_test CASCADE;
 -- Format 1: the unit statistics of the segments are Format 1.
