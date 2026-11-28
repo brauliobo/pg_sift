@@ -56,6 +56,7 @@ typedef struct SiftColCardStats
 	uint64		total_rows;
 	uint64		null_rows;
 	uint64		key_present_rows;	/* the documents that hold the key of the leaf */
+	uint64		unheld_rows;	/* the rows with a value of the leaf it cannot store (another JSON type, kept apart): a scan reads them again from the heap; 0: none, or the format does not tell */
 	double		ndv_est;
 	double		avg_comp_bytes_row;
 	double		avg_dec_bytes_row;

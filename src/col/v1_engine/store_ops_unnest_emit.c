@@ -314,6 +314,8 @@ sift_v1_unnest_heap_load(UnRun *u, uint64 tag)
 	found = u->src->fetch(u->src, tag, u->hatt, n, u->hval, u->hnull);
 	SIFT_INVARIANT(found, "a row the aggregate scan keeps is there when it is read from the heap");
 	u->stats->heap_reread_rows++;
+	u->stats->grans_reread += sift_v1_source_units(u->src) != u->reread_unit;
+	u->reread_unit = sift_v1_source_units(u->src);
 	ExecClearTuple(slot);
 	memset(slot->tts_isnull, true, slot->tts_tupleDescriptor->natts * sizeof(bool));
 	for (int i = 0; i < n; i++)

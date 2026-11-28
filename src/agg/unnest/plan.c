@@ -386,18 +386,35 @@ sift_v6_unnest_floor_groups(const V6Plan *p, double input_rows)
  * 20,000 rows of 1.6 elements, jsonb_to_recordset read so runs at 1.0 to 1.4 times the normal plan) */
 #define REREAD_ELEM_TUPLES	2
 
+/* the rows whose array or one of whose elements the leaves cannot hold: the most of the leaves of the array the statement reads, as the store counts them (agg/cost/card_est.h) */
+static double
+unheld_rows(const V6Plan *p)
+{
+	const SiftCardStatsView *v = sift_v6_rel_card_view(p->relid, p->is_table);
+	const SiftV6XElem *e = &p->xseed->elem;
+	double		rows = 0;
+
+	for (int c = -1; v != NULL && c < e->ncols; c++)
+	{
+		const int	leaf = c < 0 ? e->group_leaf : e->col_leaf[c];
+
+		if (leaf >= 0 && (uint32) leaf < v->ncols)
+			rows = Max(rows, (double) v->cols[leaf].unheld_rows);
+	}
+	return Min(rows, p->rel->rows);
+}
+
 /*
- * the rows of a sift_table whose arrays no leaves hold, read again by their address: each is fetched and its array taken apart by the function of the statement, priced as the normal plan prices a
- * call of the function and the tuples of its rows; a qual only the row decides is decided after the fetch, so every row of the table is read again for it
+ * the rows read again by their address, whose arrays no leaves hold (every row of a sift_table without them, else those the store counts): each is fetched and its array taken apart by the
+ * function of the statement, priced as the normal plan prices a call of the function and the tuples of its rows; a qual only the row decides is decided after the fetch, so every row of the table
+ * is read again for it
  */
 static Cost
 reread_cost(const V6Plan *p)
 {
-	const double rows = p->heap_rows ? p->rel->tuples : p->rel->rows;
+	const double rows = p->xseed->elem.group_leaf >= 0 ? unheld_rows(p) : p->heap_rows ? p->rel->tuples : p->rel->rows;
 	const Path *fn = p->elem_rel->cheapest_total_path;
 
-	if (p->xseed->elem.group_leaf >= 0)
-		return 0;
 	return rows * (sift_v6_fetch_cost(p->is_table) + fn->total_cost + p->elem_rel->rows * cpu_tuple_cost * REREAD_ELEM_TUPLES);
 }
 

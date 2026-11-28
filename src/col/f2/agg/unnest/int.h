@@ -171,6 +171,7 @@ typedef struct UnRun
 	void	   *jdata[SIFT_F2_PULL_MAX_COLS];
 	uint64	   *jvalid[SIFT_F2_PULL_MAX_COLS];
 	SiftF2Pull *pull;
+	int64		reread_gran;	/* the granule of the pull (its granules read so far) of the last row read again from the heap: grans_reread counts each once */
 	SiftF2PullSpec ps;
 	int			pcol[SIFT_F2_PULL_MAX_COLS];	/* the column of the pull each column of the run is: itself, or the column of the shared pull of fused arms (arms.c) */
 	Snapshot	snap;
@@ -247,5 +248,8 @@ extern void sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row);
 extern bool sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar, SiftF2PullSpec *ps);
 /* required element equalities and inner or semi join keys as predicates of the element leaves (where.c) */
 extern void sift_f2_unnest_elem_preds(UnRun *u, const UnLeaves *r, SiftV6StarRun *star, SiftF2PullSpec *ps);
+
+/* the pull of the run ends, its granules read and pruned counted (run.c) */
+extern void sift_f2_unnest_pull_end(UnRun *u);
 
 #endif							/* SIFT_COL_F2_V6_UNNEST_INT_H */

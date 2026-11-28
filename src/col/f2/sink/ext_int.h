@@ -112,6 +112,16 @@ struct SiftF2Pull
 extern SiftStrView sift_f2_pull_bool_text(int64 b);
 extern void sift_f2_pull_unholdable(SiftF2Pull *p);
 extern void sift_f2_pull_poison_granule(SiftF2Pull *p);
+/*
+ * The tag of a row's slot of the lengths leaf of an array says the leaves cannot hold the row: a value of another JSON type or a JSON null there, on which PostgreSQL raises. To a consumer that
+ * takes the array through -> (absent_empty) a path that leads to no value (SIFT_COLTAG_NONE, SIFT_COLTAG_ROOTKEY: a document that is no object) is a document without the array, as a missing
+ * key is: no element and nothing to read again
+ */
+static inline bool
+sift_f2_pull_array_unheld(uint8 tag, bool absent_empty)
+{
+	return tag != SIFT_COLTAG_UNKNOWN && !(absent_empty && (tag == SIFT_COLTAG_NONE || tag == SIFT_COLTAG_ROOTKEY));
+}
 extern bool sift_f2_pull_holds_payload(uint8 tag);
 
 /* ext_image.c: the layout and the elements of image group g of the granule (SiftF2PullGroup.image), its head chunk loaded */

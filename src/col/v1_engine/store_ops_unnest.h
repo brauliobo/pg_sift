@@ -83,6 +83,7 @@ typedef struct UnRun
 	SiftV6ScanStats *stats;
 	SiftV6Pipe *pipe;
 	SiftV6Source *src;
+	uint64		reread_unit;	/* the unit of the source (its units decoded so far) of the last row read again from the heap: grans_reread counts each once */
 	SiftBatchSel bs;
 	SiftBatchSel obs;			/* the pairs of a call of emit_pairs */
 	int			ncols;

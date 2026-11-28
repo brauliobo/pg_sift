@@ -81,13 +81,21 @@ zone_overlap(const SiftSrcLeaf *l, const SiftSrcStats *st, const SiftColZones *z
 	return used > 0 ? span / used : 1.0;
 }
 
+/* the rows of leaf i a scan reads again: of the rows of the units flagged with a value the leaf cannot store, the share the sample of them says (all of them when none was sampled) */
+static double
+unheld_rows(const SiftSrcStats *st, int i, double rows)
+{
+	return st->ovf[i] ? rows * st->ovf_units[i] * (st->ovf_frac[i] < 0 ? 1.0 : st->ovf_frac[i]) : 0;
+}
+
 static SiftColCardStats
 leaf_stats(const SiftSrcLeaf *l, const SiftSrcStats *st, double rows, double bytes_row, double overlap)
 {
 	const int	i = l->id;
 	const double vals = l->parent >= 0 ? rows * Max(st->elems_per_row[l->parent], 1.0) : rows;
 	SiftColCardStats cs = {.col = (uint16) i,.total_rows = (uint64) vals,.null_rows = (uint64) (st->null_frac[i] * vals),
-		.avg_comp_bytes_row = bytes_row,.avg_dec_bytes_row = Max(8.0, bytes_row),.zone_overlap_ratio = overlap};
+		.avg_comp_bytes_row = bytes_row,.avg_dec_bytes_row = Max(8.0, bytes_row),.zone_overlap_ratio = overlap,
+	.unheld_rows = (uint64) unheld_rows(st, i, rows)};
 
 	if (l->kind == SCL_SCALAR && st->ndistinct[i] > 0)
 	{

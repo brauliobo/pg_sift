@@ -135,7 +135,7 @@ run_own_pull(UnRun *u)
 	u->pull = sift_f2_pull_begin(u->host, u->snap, &u->ps);
 	while ((b = sift_f2_pull_next(u->pull)) != NULL)
 		sift_f2_unnest_batch(u, b);
-	sift_f2_pull_end(u->pull);
+	sift_f2_unnest_pull_end(u);
 }
 
 void

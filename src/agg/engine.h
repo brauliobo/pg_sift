@@ -669,6 +669,7 @@ typedef struct SiftV6ScanStats
 	uint64		grans_preagg_net;	/* ... those answered net of the rows the statement leaves out that their summaries keep apart (exceptions) */
 	uint64		grans_except_read;	/* the granules whose rows left out were kept apart but that were read all the same */
 	uint64		heap_reread_rows;	/* rows whose value the leaves cannot hold, read again: the document an unnest takes apart from the heap, the value of a JSON key from its payload or heap row */
+	uint64		grans_reread;	/* ... the granules read that hold such a row */
 	uint64		chunks;			/* passes of a scan that takes the hits of a text query as bridges */
 	uint64		bridge_tids;
 	uint64		bridge_rows;	/* the rows the scan read that the bridges keep: the matches it found in the store */

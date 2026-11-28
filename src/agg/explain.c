@@ -599,6 +599,7 @@ sift_agg_explain_v6(ExplainState *es, const SiftExplainStatsV6 *st, const char *
 		xl_int(&l, "Pruned By Zone Map", "pruned_zone", st->grans_pruned_zone, true);
 		xl_int(&l, "Pruned By Skip Index", "pruned_skip", st->grans_pruned_skip, true);
 		xl_int(&l, "Pruned By Search", "pruned_search", st->grans_pruned_search, false);
+		xl_int(&l, "Read Again From The Heap", "heap_reread", st->grans_reread, false);
 		xl_int(&l, "Pruned By Dictionary", "pruned_dict", st->grans_pruned_dict, false);
 		xl_int(&l, "Answered By Pre-aggregate", "preagg", st->grans_preagg, false);
 		xl_int(&l, "Corrected For Dead Rows", "preagg_delta", st->grans_preagg_delta, false);
@@ -824,4 +825,5 @@ sift_v6_explain_scan_stats(const SiftV6ScanStats *s, SiftExplainStatsV6 *ex)
 	ex->grans_preagg_super = s->grans_preagg_super;
 	ex->grans_preagg_net = s->grans_preagg_net;
 	ex->grans_except_read = s->grans_except_read;
+	ex->grans_reread = s->grans_reread;
 }

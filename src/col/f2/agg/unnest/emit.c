@@ -253,6 +253,8 @@ heap_row_kept(UnRun *u, uint64 tid, uint32 row)
 
 	SIFT_INVARIANT(found, "a row the aggregate scan keeps is there when its array is read");
 	u->stats->heap_reread_rows++;
+	u->stats->grans_reread += sift_f2_pull_stats(u->pull)->granules_read != u->reread_gran;
+	u->reread_gran = sift_f2_pull_stats(u->pull)->granules_read;
 	if (u->econtext != NULL)
 	{
 		u->econtext->ecxt_scantuple = ExecCopySlot(u->hrow, u->vet.slot);

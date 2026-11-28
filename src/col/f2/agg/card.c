@@ -31,6 +31,8 @@ typedef struct CardPart
 	SiftGranuleDesc *dir;
 	SiftColStats cs;
 	bool		has_cs;
+	const SiftVariantExcSummary *exc;	/* the granules and leaves that keep values apart (SEC_VARIANT_EXC), NULL: none */
+	uint32		nexc;
 	const int16 *phys;			/* the column of the part that holds each leaf (sift_f2_store_part_phys), NULL: the part's columns are the leaves */
 	uint32		ng;
 	int			seq;			/* the place of the part in the manifest */
@@ -127,6 +129,8 @@ choose_parts(Relation index, const SiftF2Store *store, const SiftPlanSnapshot *p
 		void	   *blob = sift_part_read_section(index, out[k].part, SEC_COL_STATS, &len);
 
 		out[k].has_cs = blob != NULL && sift_col_stats_open(blob, len, out[k].part->hdr.ncols, out[k].ng, &out[k].cs) == NULL;
+		out[k].exc = sift_part_read_section(index, out[k].part, SEC_VARIANT_EXC, &len);
+		out[k].nexc = out[k].exc != NULL ? len / sizeof(SiftVariantExcSummary) : 0;
 	}
 	return n;
 }
@@ -136,6 +140,48 @@ static int
 part_col(const CardPart *p, int leaf)
 {
 	return p->phys != NULL ? p->phys[leaf] : leaf;
+}
+
+/* The leaf a column of the part holds, -1: none */
+static int
+col_leaf(const CardPart *p, int ncols, int col)
+{
+	for (int leaf = 0; leaf < ncols; leaf++)
+		if (part_col(p, leaf) == col)
+			return leaf;
+	return -1;
+}
+
+/*
+ * The values of each leaf a sampled granule keeps apart in a chunk that overflowed (a value of another JSON type, not a JSON null, which the chunk holds as a kind): the rows a scan reads again
+ * from the heap. Only the header of a sampled granule that keeps exceptions is read
+ */
+static void
+sample_unheld(Relation index, const CardPart *parts, const CardSample *at, uint32 nsample, int ncols, uint64 *unheld)
+{
+	for (uint32 s = 0; s < nsample; s++)
+	{
+		const CardPart *p = &parts[at[s].part];
+		SiftLazyGranule lg;
+		SiftGranuleView v;
+		bool		open = false;
+
+		for (uint32 i = 0; i < p->nexc; i++)
+		{
+			const SiftVariantExcSummary *e = &p->exc[i];
+			const int	leaf = e->granule == at[s].g ? col_leaf(p, ncols, e->col) : -1;
+
+			if (leaf < 0)
+				continue;
+			if (!open)
+			{
+				sift_lazy_granule_open_desc(index, p->part, e->granule, &p->dir[e->granule], &lg);
+				v = sift_granule_open_part(index, p->part, lg.rec, lg.gd.data_len, &lg.gd);
+				open = true;
+			}
+			unheld[leaf] += (v.hdr->chunks[e->col + 1].flags & SIFT_CHUNK_HAS_OVERFLOW) ? e->n_entries : 0;
+		}
+	}
 }
 
 static SiftZone *
@@ -338,6 +384,7 @@ build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan)
 	Size		off;
 	char	   *base;
 	SiftF2Step *scratch;
+	uint64	   *unheld;
 
 	for (int k = 0; k < nchosen; k++)
 		granules += chosen[k].ng;
@@ -352,6 +399,8 @@ build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan)
 			g0 += chosen[k++].ng;
 		at[s] = (CardSample) {.part = (int) k,.g = (uint32) (want - g0)};
 	}
+	unheld = palloc0(Max(f->ncols, 1) * sizeof(uint64));
+	sample_unheld(index, chosen, at, nsample, f->ncols, unheld);
 	lf.z = palloc(Max(granules, 1) * sizeof(SiftCardZone));
 	lf.nrows = palloc(Max(granules, 1) * sizeof(uint32));
 	scratch = palloc(Max(granules, 1) * 2 * sizeof(SiftF2Step));
@@ -396,6 +445,7 @@ build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan)
 		fold_leaf(index, chosen, nchosen, c, &lf, &zf);
 		fill_ndv(cs, chosen, nchosen, c, read_rows, live);
 		fill_leaf(cs, &lf, &zf, all_parts, live, scratch);
+		cs->unheld_rows = (uint64) ((double) unheld[c] * stride * live / Max((double) read_rows, 1.0));
 		for (uint32 s = 0; s < nsample; s++)
 			((SiftCardZone *) v->sample_zones)[(size_t) c * nsample + s] = lf.zones && lf.n == granules ? lf.z[(uint64) s * stride] : (SiftCardZone) {.min = INT64_MIN,.max = INT64_MAX};
 	}
