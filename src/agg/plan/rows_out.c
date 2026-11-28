@@ -15,6 +15,7 @@
 #include "utils/lsyscache.h"
 #include "utils/ruleutils.h"
 
+#include "agg/explain.h"
 #include "agg/plan/int.h"
 #include "agg/topn/rows.h"
 
@@ -62,6 +63,7 @@ window_aggref(const WindowFunc *wf)
 	return a;
 }
 
+/* the aggregate as written: over the columns of the table, or of the join (a column of a dimension) */
 static void
 add_agg_desc(V6Plan *p, const Aggref *a)
 {
@@ -69,8 +71,13 @@ add_agg_desc(V6Plan *p, const Aggref *a)
 	Aggref	   *named = (Aggref *) copyObject((const Node *) a);
 	char	   *desc;
 
-	ChangeVarNodes((Node *) named, p->rel->relid, 1, 0);
-	desc = deparse_expression((Node *) named, deparse_context_for(get_rel_name(relid), relid), true, false);
+	if (!bms_is_subset(pull_varnos(p->root, (Node *) a), p->rel->relids))
+		desc = sift_v6_deparse_planning(p->root, (Node *) a, true);
+	else
+	{
+		ChangeVarNodes((Node *) named, p->rel->relid, 1, 0);
+		desc = deparse_expression((Node *) named, deparse_context_for(get_rel_name(relid), relid), true, false);
+	}
 	p->spec.agg_desc = p->spec.agg_desc != NULL ? psprintf("%s, %s", p->spec.agg_desc, desc) : desc;
 }
 

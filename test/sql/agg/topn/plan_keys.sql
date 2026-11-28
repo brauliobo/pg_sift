@@ -1,9 +1,12 @@
 -- A page of a list (ORDER BY .. LIMIT) is served by the top-N of the column index when its keys come from a plan (a scope sub-select over the link tables, a
 -- sub-select over a join) and when the page reads columns of a table joined by its unique key: the scan walks the units from the end of the order and stops
 -- at the page, so the blocks it reads do not grow with the rows that match. Each statement gives the rows of the plan without the extension, in order.
+-- The plans are chosen over indexes of Format 2: over Format 1 the normal plan probes the index by its first key and is the faster one for a page of a table joined by it (0.73 ms against
+-- 1.79) and the scan the slower for a list of keys (1.60 ms against 0.65), so the indexes of Format 1 are checked at the end for the rows of the top-N alone.
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE dim_a (id int PRIMARY KEY, name text NOT NULL, type text NOT NULL, note text);
 INSERT INTO dim_a SELECT g, 'a' || g, 't' || g % 6, CASE WHEN g % 4 <> 0 THEN 'n' || g END FROM generate_series(1, 700) g;
 -- a lookup by a column that is not unique: a row of the events has two
@@ -55,7 +58,8 @@ INSERT INTO forms VALUES
 	('columns of two joined tables, scope', page('e.id, a.type, a.name, c.enabled', 'JOIN dim_a a ON a.id = e.dim_a_id JOIN dim_c c ON c.id = e.foreign_id AND c.enabled IS TRUE', 'AND a.id IN (' || scope(3) || ')')),
 	('a lookup again of the joined column', page('e.id, a.type, t.name', 'JOIN dim_a a ON a.id = e.dim_a_id LEFT JOIN LATERAL (SELECT x.name FROM dim_a x WHERE x.id = e.dim_a_id AND x.type = a.type) t ON true', 'AND a.id IN (' || scope(3) || ')')),
 	('columns with NULLs, a total', page('e.id, a.note, a.name, count(*) OVER ()', 'JOIN dim_a a ON a.id = e.dim_a_id', 'AND a.id IN (' || scope(3) || ')', 'ORDER BY e.updated_at DESC LIMIT 3')),
-	('joined by a column that is not unique', page('e.id, d.label', 'JOIN dim_d d ON d.id = e.foreign_id', 'AND e.dim_a_id IN (' || scope(3) || ')')),
+	('totals of columns of the joined table', page('e.id, a.type, count(a.note) OVER (), sum(e.foreign_id) OVER ()', 'JOIN dim_a a ON a.id = e.dim_a_id', 'AND a.id IN (' || scope(3) || ')', 'ORDER BY e.updated_at DESC LIMIT 3')),
+	('joined by a column that is not unique', page('e.id, d.label', 'JOIN dim_d d ON d.id = e.foreign_id', 'AND e.dim_a_id IN (' || scope(3) || ')', 'ORDER BY e.event_date DESC NULLS LAST, e.id, d.label LIMIT 3')),
 	('a list and the scope on the joined table', page('e.id, a.type, c.enabled', 'JOIN dim_a a ON a.id = e.dim_a_id JOIN dim_c c ON c.id = e.foreign_id AND c.enabled IS TRUE',
 		'AND e.dim_a_id IN (' || (SELECT string_agg(g::text, ',') FROM generate_series(1, 400, 2) g) || ') AND a.id IN (' || scope(3) || ')')),
 	('ascending', page('e.id', 'JOIN dim_a a ON a.id = e.dim_a_id', 'AND a.id IN (' || scope(3) || ')', 'ORDER BY e.event_date, e.id LIMIT 3')),
@@ -120,6 +124,14 @@ SELECT fill(90000);
 VACUUM (FREEZE, ANALYZE) events;
 UPDATE reads r SET large = blocks(f.q) FROM forms f WHERE f.name = r.name;
 SELECT name, large <= small * 1.3 AS flat FROM reads ORDER BY name;
+
+-- the indexes of Format 1: the top-N when forced, with the rows of the normal plan
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'on', false); END IF; END $$;
+DROP INDEX events_col, notes_col;
+CREATE INDEX events_col ON events USING sift_col (dim_a_id, event_date, foreign_id, deleted_at, updated_at);
+CREATE INDEX notes_col ON notes USING sift_col (dim_a_id, event_date);
+VACUUM (FREEZE, ANALYZE) events, notes;
+SELECT name, topn_plan(q, true) AS forced, rows_equal(q) AS rows_equal FROM forms ORDER BY name;
 
 DROP FUNCTION fill(int), scope(int), page(text, text, text, text), topn_plan(text, bool), rows_equal(text), blocks(text);
 DROP TABLE reads, forms, notes, events, links_a, group_dim_a, dim_a, dim_c, dim_d;

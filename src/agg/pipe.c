@@ -252,10 +252,13 @@ update_groups(SiftV6Pipe *p, SiftV6PipeBatch *b)
 		p->argvec[j] = p->arg_slot[j] < 0 ? NULL : &b->vec[p->arg_slot[j]];
 	if (p->sink != NULL)
 		p->sink(p->sink_arg, b->bs, p->keyvec, p->argvec);
-	else if (p->rows != NULL)
-		sift_v6_rows_update(p->rows, b->bs, p->keyvec, (const uint64 *) b->vec[p->nfact - 1].data);
 	else
-		sift_v6_group_update(p->group, b->bs, p->keyvec, p->argvec);
+	{
+		if (p->rows != NULL)
+			sift_v6_rows_update(p->rows, b->bs, p->keyvec, (const uint64 *) b->vec[p->nfact - 1].data);
+		if (p->group != NULL)
+			sift_v6_group_update(p->group, b->bs, p->keyvec, p->argvec);
+	}
 	p->rows_out += b->bs->n_active;
 }
 
