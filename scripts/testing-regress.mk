@@ -74,6 +74,7 @@ TESTING_REGRESS += agg/jsonb/subscript
 TESTING_REGRESS += agg/jsonb/typed_leaves
 TESTING_REGRESS += agg/jsonb/typeof
 TESTING_REGRESS += agg/jsonb/typeof_f1
+TESTING_REGRESS += agg/jsonb/typeof_parallel
 TESTING_REGRESS += agg/jsonb/wide_forms
 TESTING_REGRESS += agg/jsonb/wide_forms_f1
 TESTING_REGRESS += agg/jsonb_exists

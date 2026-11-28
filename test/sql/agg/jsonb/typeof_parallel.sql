@@ -1,5 +1,5 @@
 -- jsonb_typeof(path) = 'type' (and <>, NOT IN, IS [NOT] NULL, a group key, in OR, FILTER and CASE) pushed into the aggregate scan under forced parallel plans: each query must plan as a Gather over a partial Custom
--- Scan (SiftAgg) with two workers, and its rows must be the rows of the normal plan. mode: parallel (Gather over SiftAgg), serial (SiftAgg alone),
+-- Scan (SiftAgg) with two workers (sift.test_agg_par_min_rows = 0: the 20,000 rows are three granules, whose split into parts differs from build to build), and its rows must be the rows of the normal plan. mode: parallel (Gather over SiftAgg), serial (SiftAgg alone),
 -- none (the normal plan). The workers filter their units by type as the leader does; a value a selected row holds that the leaf cannot store
 -- raises in a worker as it does in the leader.
 CREATE EXTENSION pg_sift;
@@ -26,6 +26,7 @@ SET min_parallel_table_scan_size = 0;
 SET min_parallel_index_scan_size = 0;
 SET max_parallel_workers_per_gather = 2;
 SET seq_page_cost = 10000;
+SET sift.test_agg_par_min_rows = 0;
 
 CREATE FUNCTION p_rows(q text, push bool) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.rows_agg(q, push) $$;
 
