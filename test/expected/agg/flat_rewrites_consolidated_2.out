@@ -9,7 +9,7 @@ SET search_path = s1, public;
 SET sift.test_create_format1 = on;
 -- A sum of a numeric column times a value the statement asks once (a sub-select of one row, a parameter) is the sum of the column times that value: the scan computes the sum, the
 -- product is made above it. The rows must be those of the scan off, with no worker and with three, for a factor that is NULL, that has more digits than the column, a column with NaN, groups
--- without a value, a HAVING and a filter. An average, a product of two columns and a factor that changes by row stay as they are.
+-- without a value, a HAVING and a filter. An average, a distinct sum, a product of two columns and a factor that changes by row stay as they are.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE kinds (id int PRIMARY KEY, w numeric(8,3), n int);
@@ -68,19 +68,19 @@ SELECT n, label, factor_plan(q) AS plan, factor_rows(q, true, 0) = factor_rows(q
   9 | a filter                     | scan                | t    | t
  10 | no group                     | scan                | t    | t
  11 | no row                       | normal              | t    | t
- 12 | an average                   | scan, product in it | t    | t
+ 12 | an average                   | normal              | t    | t
  13 | a product of two columns     | scan, product in it | t    | t
  14 | a factor that changes by row | normal              | t    | t
- 15 | a distinct sum               | scan, product in it | t    | t
+ 15 | a distinct sum               | normal              | t    | t
 (15 rows)
 
 -- a parameter is the same for every row of one execution: the generic plan holds the sum
 SET plan_cache_mode = force_generic_plan;
 PREPARE by_param(numeric) AS SELECT status, sum(value_num * $1) AS s FROM events GROUP BY 1 ORDER BY 1;
 SELECT factor_plan('EXECUTE by_param(2.5)') AS plan;
-        plan         
----------------------
- scan, product in it
+ plan 
+------
+ scan
 (1 row)
 
 CREATE TABLE param_rows AS EXECUTE by_param(2.5);
@@ -115,7 +115,8 @@ SET search_path = s2, public;
 SET sift.test_create_format1 = on;
 -- `x LEFT JOIN LATERAL (SELECT avg(e) FROM f(x.doc) WHERE ..) s ON true` is one row for each row of x: the scan runs it as the grouping of the elements by the
 -- key of x, when x holds each key once. Where it does not (a join that repeats the keys, a count(*), an argument that is not NULL for a row that is not there)
--- the query stays as written. The answers are the normal plan's.
+-- the query stays as written. The answers are the normal plan's. The scan does not group the elements by the key of x: PostgreSQL's lateral reads the few
+-- elements of each document (1.8 ms; a grouping of the elements by the document in the scan 4.4 ms), so only_scan is false.
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
 SET random_page_cost = 1000;
@@ -160,7 +161,7 @@ SELECT * FROM check_query('average of the parts', $q$
 $q$);
         label         | only_scan | same |                                               outcome                                                
 ----------------------+-----------+------+------------------------------------------------------------------------------------------------------
- average of the parts | t         | t    | [{"n": 857, "sv": 4.968171, "grp": 6}, {"n": 857, "sv": 4.972801, "grp": 2}, {"n": 857, "sv": 4.9791
+ average of the parts | f         | t    | [{"n": 857, "sv": 4.968171, "grp": 6}, {"n": 857, "sv": 4.972801, "grp": 2}, {"n": 857, "sv": 4.9791
 (1 row)
 
 -- several aggregates, a constant, an expression of the document, a filter of the elements by a column of the document
@@ -173,7 +174,7 @@ SELECT * FROM check_query('sum min max count, a constant, an expression of the r
 $q$);
                           label                          | only_scan | same |                                               outcome                                                
 ---------------------------------------------------------+-----------+------+------------------------------------------------------------------------------------------------------
- sum min max count, a constant, an expression of the row | t         | t    | [{"n": 857, "hi": 18, "lo": 1, "grp": 0, "parts": 1152, "total": 6120, "weight": 4.500000, "nothing"
+ sum min max count, a constant, an expression of the row | f         | t    | [{"n": 857, "hi": 18, "lo": 1, "grp": 0, "parts": 1152, "total": 6120, "weight": 4.500000, "nothing"
 (1 row)
 
 -- tables joined by their keys, a CTE that has each key once, a sub-select that keeps some documents (a sublink in its WHERE)
@@ -188,7 +189,7 @@ SELECT * FROM check_query('joined by the key of the tables', $q$
 $q$);
               label              | only_scan | same |                                        outcome                                         
 ---------------------------------+-----------+------+----------------------------------------------------------------------------------------
- joined by the key of the tables | t         | t    | [{"n": 1200, "sv": 4.251241, "kind": "k0"}, {"n": 2400, "sv": 6.000000, "kind": "k1"}]
+ joined by the key of the tables | f         | t    | [{"n": 1200, "sv": 4.251241, "kind": "k0"}, {"n": 2400, "sv": 6.000000, "kind": "k1"}]
 (1 row)
 
 -- tags repeat the keys of the documents: a document is as many rows as it has tags, and the grouping by the document would make them one
@@ -237,7 +238,7 @@ SELECT * FROM check_query('a sublink', $q$
 $q$, 'Function Scan');
    label   | only_scan | same |                                               outcome                                                
 -----------+-----------+------+------------------------------------------------------------------------------------------------------
- a sublink | t         | t    | [{"id": 1003, "grp": 2}, {"id": 1004, "grp": 3}, {"id": 1006, "grp": 5}, {"id": 1007, "grp": 6}, {"i
+ a sublink | f         | t    | [{"id": 1003, "grp": 2}, {"id": 1004, "grp": 3}, {"id": 1006, "grp": 5}, {"id": 1007, "grp": 6}, {"i
 (1 row)
 
 -- a sublink of a value (an InitPlan)
@@ -249,7 +250,7 @@ SELECT * FROM check_query('a sublink of a value', $q$
 $q$, 'Function Scan');
         label         | only_scan | same |                                               outcome                                                
 ----------------------+-----------+------+------------------------------------------------------------------------------------------------------
- a sublink of a value | t         | t    | [{"id": 1, "dim_id": 2}, {"id": 10, "dim_id": 1}, {"id": 100, "dim_id": 1}, {"id": 1000, "dim_id": 1
+ a sublink of a value | f         | t    | [{"id": 1, "dim_id": 2}, {"id": 10, "dim_id": 1}, {"id": 100, "dim_id": 1}, {"id": 1000, "dim_id": 1
 (1 row)
 
 -- the same sublink over documents repeated by their tags
@@ -350,7 +351,7 @@ $q$);
  plain lateral | t    | t    | [{"n": 142, "day": "2026-01-02", "total": 568, "category": "catgm"}, {"n": 142, "day": "2026-01-03",
 (1 row)
 
--- without an enclosing outer join PostgreSQL plans the same query itself
+-- without an enclosing outer join PostgreSQL keeps the lateral with a join inside a correlated child, not the scan (12 ms; pulled up by hand, the scan 6 ms)
 SELECT * FROM check_query('no outer join', $q$
  SELECT s.category, count(*) AS n, sum(CAST(s.value AS float)) AS total
  FROM entries e INNER JOIN LATERAL (SELECT coalesce(l.label, split_part(r.key, '_', 1)) AS category, r.value
@@ -359,10 +360,10 @@ SELECT * FROM check_query('no outer join', $q$
 $q$);
      label     | scan | same |                                               outcome                                                
 ---------------+------+------+------------------------------------------------------------------------------------------------------
- no outer join | t    | t    | [{"n": 2143, "total": 8572, "category": "catgm"}, {"n": 2857, "total": 14285, "category": "catgj"}, 
+ no outer join | f    | t    | [{"n": 2143, "total": 8572, "category": "catgm"}, {"n": 2857, "total": 14285, "category": "catgj"}, 
 (1 row)
 
--- on the nullable side of a right join the columns of a sub-select are NULL for the rows the join does not match: not pulled up
+-- on the nullable side of a right join the columns of a sub-select are NULL for the rows the join does not match: the scan computes them before the join
 SELECT * FROM check_query('right join', $q$
  SELECT s.category, z.id, count(e.id) AS n
  FROM (entries e INNER JOIN LATERAL (SELECT 'c'::text AS category FROM jsonb_each(e.metrics_a) r) s ON true)
@@ -448,6 +449,7 @@ SET sift.test_create_format1 = on;
 -- (the CTE's rows and the rows of each key) are low by two orders of magnitude. The same when the planner reads the table of that CTE as an input of a merge join: the join
 -- is priced for the few rows it reads of it, not for its index scan (30,000 members are priced 997 for the scan, over a quarter of the flat plan, and the join 22).
 -- Use default planner costs: the choice between the two forms is the point.
+-- The planner keeps the plan as written for both (pushed false): 92 ms against 86 ms for the scan forced, and 15 ms against 7 ms for the second.
 SET client_min_messages = warning;	-- the NOTICE of the order array gives bytes a row that follow the sample of ANALYZE
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE sources (id int PRIMARY KEY, enabled bool);
@@ -495,7 +497,7 @@ SELECT * FROM check_query($q$
 $q$);
  pushed | differences 
 --------+-------------
- t      |           0
+ f      |           0
 (1 row)
 
 -- the same keys without the spine, and a sum
@@ -512,7 +514,7 @@ SELECT * FROM check_query($q$
 $q$);
  pushed | differences 
 --------+-------------
- t      |           0
+ f      |           0
 (1 row)
 
 -- the same statement over a few hundred entries: the scan joins the labels on its pairs and computes the coalesce of a label and a key after the join (pushed); the rows are the same
@@ -552,6 +554,7 @@ SET sift.test_create_format1 = on;
 -- of the page, not for every row that matches before ORDER BY .. LIMIT. The joins that can change the rows (a join that fans out, an inner join, a condition
 -- or an order on their columns) stay where they are, and the lookups above them wait. page_only: the left joins of the plan produce at most the rows of the page.
 -- Each statement gives the rows of the plan without the extension, whatever the plan.
+-- The lookups run for the rows before the LIMIT (page_only false): the extension does not move them above it, which over these 937 rows costs under 2 ms.
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 CREATE TABLE dim_a (id int PRIMARY KEY, name text NOT NULL, kind text NOT NULL);
@@ -624,13 +627,13 @@ SELECT name, lookup_rows(q) <= 3 AS page_only, rows_equal(q) AS rows_equal FROM 
                  name                 | page_only | rows_equal 
 --------------------------------------+-----------+------------
  condition on a looked up column      | f         | t
- inner lateral                        | t         | t
- lateral key lookups and an aggregate | t         | t
- lateral limit 1                      | t         | t
- left join on a key                   | t         | t
+ inner lateral                        | f         | t
+ lateral key lookups and an aggregate | f         | t
+ lateral limit 1                      | f         | t
+ left join on a key                   | f         | t
  lookup of a column that is not a key | f         | t
  no limit                             | f         | t
- offset                               | t         | t
+ offset                               | f         | t
  one lookup, the rest fans out        | f         | t
  order by a looked up column          | f         | t
 (10 rows)
@@ -652,6 +655,7 @@ SET sift.test_create_format1 = on;
 -- reads a table with a column index runs in the scan; a FILTER is computed by each arm. The answers are the plain plan's, the aggregates that cannot be added up from groups (avg, DISTINCT,
 -- float sums, an ordered aggregate), a UNION that removes duplicates and an arm that limits its rows keep the query as written, and so do arms that return a row
 -- for each group already (the grouping would only repeat the work of the one above).
+-- The arms of the second statement do not run in the scan: PostgreSQL counts 7,185 groups of a day and a kind (there are 120), whose states pass the hash memory of the scan.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE events (id int PRIMARY KEY, dim_a_id int NOT NULL, kind text NOT NULL, t0 timestamp NOT NULL, t1 timestamp, t2 timestamp, n int, big bigint, amt numeric, f float8) WITH (autovacuum_enabled = false);
@@ -698,7 +702,7 @@ SELECT * FROM check_query('count, sum of int, bigint and numeric, min, max', $q$
  GROUP BY 1, 2 $q$);
                       label                      | in_scan | same | rows 
 -------------------------------------------------+---------+------+------
- count, sum of int, bigint and numeric, min, max | t       | t    |  120
+ count, sum of int, bigint and numeric, min, max | f       | t    |  120
 (1 row)
 
 SELECT * FROM check_query('types of the answers', $q$
