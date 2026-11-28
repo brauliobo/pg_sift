@@ -1,7 +1,8 @@
 /*
  * agg/plan/order.c - the paths of SiftAggV6 whose groups leave sorted (agg/group/order.h), so that no Sort is planned above the node: for the ORDER BY, the window or the DISTINCT of the
  * statement that groups, and, from the pathlist hook of a sub-select (an inlined CTE), for the order the query that reads its groups sorts them by (its ORDER BY, its window, its ordered
- * aggregates). An order is offered when every pathkey orders by a key of the groups, by a COALESCE of a key and a constant (its NULL group sorts as the constant), or by a constant.
+ * aggregates), through the windows of sub-selects between them: a window keeps its partitions in one run when its parent sorts by its partition keys alone, and the groups sort by the
+ * parent's keys, then the window's own. An order is offered when every pathkey orders by an expression of one key of the groups (the key, a COALESCE of it, a flag), or by a constant.
  * The path pays what a Sort of the groups pays, less the Sort's handing out of its rows.
  */
 #include "postgres.h"
@@ -13,6 +14,7 @@
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
 #include "parser/parsetree.h"
+#include "utils/lsyscache.h"
 
 #include "agg/agg.h"
 #include "agg/join/push.h"
@@ -22,14 +24,23 @@
 
 static set_rel_pathlist_hook_type prev_pathlist_hook;
 
-/* The order being built: the items of the spec and the constant each one's NULLs sort as */
+/* The order being built: the items of the spec and the expression of its key each one sorts by */
 typedef struct OrderBuild
 {
 	SiftV6Spec *s;
 	const List *scan_tlist;
-	List	   *subst;
-	bool		any_subst;
+	bool		paid;			/* the path already sorts its groups (an order of its own) */
+	List	   *exprs;
+	bool		any_expr;
 } OrderBuild;
+
+/* An item the order asks for: its pathkey, and the expressions that may give it where the path being reordered is planned, each with the type the pathkey compares it as */
+typedef struct Want
+{
+	PathKey    *pk;
+	List	   *exprs;
+	List	   *types;
+} Want;
 
 static Node *
 strip_nulling(Node *n, void *context)
@@ -72,49 +83,75 @@ key_pos(const OrderBuild *b, Expr *e)
 	return -1;
 }
 
-/* One more item that orders the groups by e as pathkey pk does (type: the type pk compares); false when e is no key, nor a COALESCE of a key and a constant. A constant needs no item */
+/* An expression of one key the node can sort its groups by: the key, and over it constants, COALESCEs, IS NULL tests and operators that cannot fail (a flag: key = constant) */
+typedef struct KeyRef
+{
+	const OrderBuild *b;
+	int			pos;
+	bool		ok;
+} KeyRef;
+
+static Node *
+key_ref(Node *n, KeyRef *k)
+{
+	int			pos;
+
+	if (n == NULL || !k->ok)
+		return n;
+	if (!IsA(n, RelabelType) && (pos = key_pos(k->b, (Expr *) n)) >= 0)
+	{
+		const Node *key = (const Node *) ((TargetEntry *) list_nth(k->b->scan_tlist, pos))->expr;
+
+		k->ok = k->pos < 0 || k->pos == pos;
+		k->pos = pos;
+		return (Node *) makeVar(INDEX_VAR, pos + 1, exprType(key), exprTypmod(key), exprCollation(key), 0);
+	}
+	if (IsA(n, OpExpr))
+		set_opfuncid((OpExpr *) n);
+	k->ok = IsA(n, List) || IsA(n, Const) || IsA(n, RelabelType) || IsA(n, CoalesceExpr) || IsA(n, NullTest) || (IsA(n, OpExpr) && get_func_leakproof(((OpExpr *) n)->opfuncid));
+	return expression_tree_mutator(n, key_ref, k);
+}
+
+/* One more item that orders the groups by e as pathkey pk does (type: the type pk compares); false when e is no expression of one key the node sorts by. A constant needs no item */
 static bool
 add_item(OrderBuild *b, Expr *e, const PathKey *pk, Oid type)
 {
-	Const	   *subst = NULL;
-	int			pos;
+	KeyRef		k = {.b = b,.pos = -1,.ok = true};
+	Expr	   *by;
 	Oid			sortop;
 
 	e = bare(e);
 	if (IsA(e, Const))
 		return true;
-	pos = key_pos(b, e);
-	if (pos < 0 && IsA(e, CoalesceExpr) && list_length(((CoalesceExpr *) e)->args) == 2 && IsA(lsecond(((CoalesceExpr *) e)->args), Const))
-	{
-		subst = lsecond(((CoalesceExpr *) e)->args);
-		pos = key_pos(b, linitial(((CoalesceExpr *) e)->args));
-		if (pos >= 0 && (subst->constisnull || subst->consttype != exprType(linitial(((CoalesceExpr *) e)->args))))
-			return false;
-	}
+	by = (Expr *) key_ref((Node *) e, &k);
 	sortop = sift_pathkey_sortop(pk, type);
-	if (pos < 0 || b->s->nord == SIFT_V6_MAX_TOPK_ITEMS || !OidIsValid(sortop))
+	if (!k.ok || k.pos < 0 || b->s->nord == SIFT_V6_MAX_TOPK_ITEMS || !OidIsValid(sortop))
 		return false;
-	b->s->ord[b->s->nord++] = (SiftV6TopKItem) {.pos = pos,.sortop = sortop,.collid = pk->pk_eclass->ec_collation,.nulls_first = pk->pk_nulls_first};
-	b->subst = lappend(b->subst, subst);
-	b->any_subst |= subst != NULL;
+	b->s->ord[b->s->nord++] = (SiftV6TopKItem) {.pos = k.pos,.sortop = sortop,.collid = pk->pk_eclass->ec_collation,.nulls_first = pk->pk_nulls_first};
+	b->exprs = lappend(b->exprs, IsA(by, Var) ? NULL : by);
+	b->any_expr |= !IsA(by, Var);
 	return true;
 }
 
-/* The spec of a serial path of the groups (of the scan, or of the scan a join pushes its keys into) that may leave them in an order, with no order: NULL for any other. A path in an order of its own is one of the orders offered for the statement, which another order replaces */
-static SiftV6Spec *
-orderable_spec(const Path *path)
+/*
+ * The build of an order of a serial path of the groups (of the scan, or of the scan a join pushes its keys into) that may leave them in an order, with no order yet: false for any other. A path
+ * in an order of its own is one of the orders offered for the statement, which another order replaces
+ */
+static bool
+build_begin(OrderBuild *b, const Path *path)
 {
 	const CustomPath *cp = (const CustomPath *) path;
 	SiftV6Spec *s;
 
 	if (!IsA(path, CustomPath) || (cp->methods != sift_v6_group_path_methods() && cp->methods != sift_v6_push_path_methods()) || path->parallel_aware)
-		return NULL;
+		return false;
 	s = sift_v6_spec_unpack(linitial(cp->custom_private), NULL);
 	if (s->topk > 0 || s->rows || s->lock_k > 0 || s->par_strategy != 0 || s->nkeys == 0)
-		return NULL;
+		return false;
+	*b = (OrderBuild) {.s = s,.scan_tlist = lsecond(cp->custom_private),.paid = s->nord > 0};
 	s->nord = 0;
-	s->ord_subst = NIL;
-	return s;
+	s->ord_expr = NIL;
+	return true;
 }
 
 /*
@@ -128,32 +165,53 @@ ordered_copy(PlannerInfo *root, const CustomPath *cp, OrderBuild *b, List *pathk
 
 	*top = *cp;
 	top->path.pathkeys = pathkeys;
-	if (cp->path.pathkeys == NIL)
+	if (!b->paid)
 	{
 		const Path *sort = &create_sort_path(root, cp->path.parent, (Path *) &cp->path, pathkeys, -1.0)->path;
 
 		top->path.startup_cost = sort->startup_cost;
 		top->path.total_cost = Max(sort->total_cost - sift_v6_forced(cpu_operator_cost * sort->rows), sort->startup_cost);
-#if PG_VERSION_NUM >= 180000
-		top->path.disabled_nodes = sort->disabled_nodes;
-#endif
 	}
-	b->s->ord_subst = b->any_subst ? b->subst : NIL;
+	b->s->ord_expr = b->any_expr ? b->exprs : NIL;
 	top->custom_private = list_copy(cp->custom_private);
 	linitial(top->custom_private) = sift_v6_spec_pack(b->s);
 	return top;
 }
 
-/* The items of the pathkeys of the statement that groups, each by a member of its class that is a key */
-static bool
-own_items(OrderBuild *b, List *pathkeys)
+/* The wants of pathkeys, by the members of their classes */
+static List *
+wants_of(List *pathkeys)
 {
+	List	   *wants = NIL;
+
 	foreach_node(PathKey, pk, pathkeys)
 	{
-		bool		found = false;
+		Want	   *w = palloc0(sizeof(Want));
 
+		w->pk = pk;
 		foreach_node(EquivalenceMember, em, pk->pk_eclass->ec_members)
-			if (!em->em_is_child && (found = add_item(b, em->em_expr, pk, em->em_datatype)))
+			if (!em->em_is_child)
+			{
+				w->exprs = lappend(w->exprs, bare(em->em_expr));
+				w->types = lappend_oid(w->types, em->em_datatype);
+			}
+		wants = lappend(wants, w);
+	}
+	return wants;
+}
+
+/* The items of the wants, each by the first of its expressions that is one */
+static bool
+want_items(OrderBuild *b, List *wants)
+{
+	foreach_ptr(Want, w, wants)
+	{
+		bool		found = false;
+		ListCell   *e,
+				   *t;
+
+		forboth(e, w->exprs, t, w->types)
+			if ((found = add_item(b, lfirst(e), w->pk, lfirst_oid(t))))
 				break;
 		if (!found)
 			return false;
@@ -177,15 +235,24 @@ wanted_orders(PlannerInfo *root, List *extra)
 static void
 add_ordered(PlannerInfo *root, RelOptInfo *out, const CustomPath *cp, List *wanted)
 {
-	if (cp->path.rows < 2 || orderable_spec(&cp->path) == NULL)
+	OrderBuild	b;
+
+	if (cp->path.rows < 2 || !build_begin(&b, &cp->path))
 		return;
 	foreach_ptr(List, pathkeys, wanted)
-	{
-		OrderBuild	b = {.s = orderable_spec(&cp->path),.scan_tlist = lsecond(cp->custom_private)};
-
-		if (own_items(&b, pathkeys))
+		if (build_begin(&b, &cp->path) && want_items(&b, wants_of(pathkeys)))
 			add_path(out, &ordered_copy(root, cp, &b, pathkeys)->path);
-	}
+}
+
+/* The order of the GROUP BY, for a query that reads the groups and sorts them with no LIMIT (that merges the sorted arms of a UNION ALL) */
+static List *
+merged_order(PlannerInfo *root)
+{
+	const PlannerInfo *parent = root->parent_root;
+
+	if (parent == NULL || parent->query_pathkeys == NIL || parent->parse->limitCount != NULL)
+		return NIL;
+	return make_pathkeys_for_sortclauses(root, root->processed_groupClause, root->parse->targetList);
 }
 
 /* As a Sort is planned over the cheapest path of the groups only (create_ordered_paths), so is the order of the node */
@@ -198,7 +265,7 @@ sift_v6_order_paths(PlannerInfo *root, RelOptInfo *out)
 		if (cheapest == NULL || path->total_cost < cheapest->total_cost)
 			cheapest = path;
 	if (cheapest != NULL && IsA(cheapest, CustomPath))
-		add_ordered(root, out, (const CustomPath *) cheapest, wanted_orders(root, NIL));
+		add_ordered(root, out, (const CustomPath *) cheapest, wanted_orders(root, merged_order(root)));
 }
 
 void
@@ -207,61 +274,28 @@ sift_v6_order_push_paths(PlannerInfo *root, RelOptInfo *out, const CustomPath *c
 	add_ordered(root, out, cp, wanted_orders(root, root->group_pathkeys));
 }
 
-/* The expression of the sub-select that the column of rel a member of the parent's class is (NULL: none) */
-static Expr *
-sub_column(const RelOptInfo *rel, const EquivalenceMember *em)
+/* A Var of the sub-select rel as the expression of the sub-select that column is; ok false when a Var is of any other rel, or is no plain column of rel */
+typedef struct SubMap
 {
-	const Var  *v = (const Var *) bare(em->em_expr);
-	const TargetEntry *te;
+	const RelOptInfo *rel;
+	bool		ok;
+} SubMap;
 
-	if (!IsA(v, Var) || v->varno != rel->relid || v->varlevelsup != 0 || v->varattno <= 0)
-		return NULL;
-	te = get_tle_by_resno(rel->subroot->parse->targetList, v->varattno);
-	return te != NULL && !te->resjunk ? te->expr : NULL;
-}
-
-/* The items of the parent's pathkeys, each by a member that is a column of the sub-select rel */
-static bool
-parent_items(OrderBuild *b, const RelOptInfo *rel, List *pathkeys)
+static Node *
+sub_var(Node *n, SubMap *m)
 {
-	foreach_node(PathKey, pk, pathkeys)
+	if (n == NULL || !m->ok)
+		return n;
+	if (IsA(n, Var))
 	{
-		bool		found = false;
+		const Var  *v = (const Var *) n;
+		const TargetEntry *te = v->varno == m->rel->relid && v->varlevelsup == 0 && v->varattno > 0 ? get_tle_by_resno(m->rel->subroot->parse->targetList, v->varattno) : NULL;
 
-		foreach_node(EquivalenceMember, em, pk->pk_eclass->ec_members)
-		{
-			Expr	   *col = em->em_is_child ? NULL : sub_column(rel, em);
-
-			if (col != NULL && (found = add_item(b, col, pk, em->em_datatype)))
-				break;
-		}
-		if (!found)
-			return false;
+		m->ok = te != NULL && !te->resjunk;
+		return m->ok ? (Node *) bare(te->expr) : n;
 	}
-	return true;
-}
-
-/* path over the ordered copy of the group path at its bottom, under the projections the sub-select puts over the groups; NULL when there is anything else */
-static Path *
-reorder_chain(PlannerInfo *subroot, const RelOptInfo *rel, Path *path, List *pathkeys)
-{
-	SiftV6Spec *s;
-	OrderBuild	b;
-	Path	   *below;
-	ProjectionPath *pp;
-
-	if (IsA(path, ProjectionPath))
-	{
-		below = reorder_chain(subroot, rel, ((ProjectionPath *) path)->subpath, pathkeys);
-		if (below == NULL)
-			return NULL;
-		pp = create_projection_path(subroot, path->parent, below, path->pathtarget);
-		return &pp->path;
-	}
-	if ((s = orderable_spec(path)) == NULL)
-		return NULL;
-	b = (OrderBuild) {.s = s,.scan_tlist = lsecond(((CustomPath *) path)->custom_private)};
-	return parent_items(&b, rel, pathkeys) ? &ordered_copy(subroot, (CustomPath *) path, &b, NIL)->path : NULL;
+	m->ok = !IsA(n, PlaceHolderVar);
+	return expression_tree_mutator(n, sub_var, m);
 }
 
 /* The scan of the sub-select gives its columns as they are, which it does not pay to project (set_subquery_pathlist) */
@@ -276,11 +310,139 @@ trivial_target(const RelOptInfo *rel, Index rti)
 	return attno == list_length(rel->subroot->parse->targetList) + 1;
 }
 
+/* The wants of the parent of the sub-select rel, as expressions of the sub-select: false when one has none left */
+static bool
+sub_wants(const RelOptInfo *rel, List *wants, List **out)
+{
+	*out = NIL;
+	foreach_ptr(Want, w, wants)
+	{
+		Want	   *sw = palloc0(sizeof(Want));
+		ListCell   *e,
+				   *t;
+
+		sw->pk = w->pk;
+		forboth(e, w->exprs, t, w->types)
+		{
+			SubMap		m = {.rel = rel,.ok = true};
+			Node	   *x = sub_var(lfirst(e), &m);
+
+			if (m.ok)
+			{
+				sw->exprs = lappend(sw->exprs, x);
+				sw->types = lappend_oid(sw->types, lfirst_oid(t));
+			}
+		}
+		if (sw->exprs == NIL)
+			return false;
+		*out = lappend(*out, sw);
+	}
+	return true;
+}
+
+/* e reads no column but the window's partition keys part, and no window function */
+static bool
+of_partition(Expr *e, List *part)
+{
+	foreach_ptr(Node, x, pull_var_clause((Node *) e, PVC_INCLUDE_AGGREGATES | PVC_INCLUDE_WINDOWFUNCS | PVC_INCLUDE_PLACEHOLDERS))
+		if (!list_member(part, bare((Expr *) x)))
+			return false;
+	return true;
+}
+
+/*
+ * The wants under the window of wp: those of its parent, which must keep each partition of the window in one run (an expression of the partition keys alone), then the order the window
+ * sorts its input by (its partition keys, then its own order). in: the input of the window, under the Sort planned for it
+ */
+static bool
+window_wants(PlannerInfo *subroot, const WindowAggPath *wp, List *wants, List **out, Path **in)
+{
+	List	   *part = NIL;
+
+	*in = IsA(wp->subpath, SortPath) || IsA(wp->subpath, IncrementalSortPath) ? ((SortPath *) wp->subpath)->subpath : wp->subpath;
+	foreach_node(SortGroupClause, sgc, wp->winclause->partitionClause)
+		part = lappend(part, bare((Expr *) get_sortgroupclause_expr(sgc, subroot->processed_tlist)));
+	*out = NIL;
+	foreach_ptr(Want, w, wants)
+	{
+		Want	   *pw = palloc0(sizeof(Want));
+		ListCell   *e,
+				   *t;
+
+		pw->pk = w->pk;
+		forboth(e, w->exprs, t, w->types)
+			if (of_partition(lfirst(e), part))
+			{
+				pw->exprs = lappend(pw->exprs, lfirst(e));
+				pw->types = lappend_oid(pw->types, lfirst_oid(t));
+			}
+		if (pw->exprs == NIL)
+			return false;
+		*out = lappend(*out, pw);
+	}
+	*out = list_concat(*out, wants_of(wp->subpath->pathkeys));
+	return true;
+}
+
+/* The window of wp over below, a path in the order it sorts its input by */
+static Path *
+window_over(const WindowAggPath *wp, Path *below)
+{
+	WindowAggPath *np = makeNode(WindowAggPath);
+
+	*np = *wp;
+	np->subpath = below;
+	np->path.pathkeys = NIL;
+	np->path.startup_cost += below->startup_cost - wp->subpath->startup_cost;
+	np->path.total_cost += below->total_cost - wp->subpath->total_cost;
+#if PG_VERSION_NUM >= 180000
+	np->path.disabled_nodes += below->disabled_nodes - wp->subpath->disabled_nodes;
+#endif
+	return &np->path;
+}
+
+/*
+ * path, planned by subroot, over the ordered copy of the group path at its bottom that gives the wants (expressions of subroot), under the projections, the windows and the scans of
+ * sub-selects between them; NULL when there is anything else
+ */
+static Path *
+reorder_chain(PlannerInfo *subroot, Path *path, List *wants)
+{
+	OrderBuild	b;
+	List	   *below_wants;
+	Path	   *in;
+	Path	   *below;
+
+	if (IsA(path, ProjectionPath))
+	{
+		below = reorder_chain(subroot, ((ProjectionPath *) path)->subpath, wants);
+		return below != NULL ? &create_projection_path(subroot, path->parent, below, path->pathtarget)->path : NULL;
+	}
+	if (IsA(path, WindowAggPath))
+	{
+		if (!window_wants(subroot, (WindowAggPath *) path, wants, &below_wants, &in) || (below = reorder_chain(subroot, in, below_wants)) == NULL)
+			return NULL;
+		return window_over((WindowAggPath *) path, below);
+	}
+	if (IsA(path, SubqueryScanPath))
+	{
+		RelOptInfo *rel = path->parent;
+
+		if (!sub_wants(rel, wants, &below_wants) || (below = reorder_chain(rel->subroot, ((SubqueryScanPath *) path)->subpath, below_wants)) == NULL)
+			return NULL;
+		return &create_subqueryscan_path(subroot, rel, below, trivial_target(rel, rel->relid), NIL, PATH_REQ_OUTER(path))->path;
+	}
+	if (!build_begin(&b, path) || !want_items(&b, wants))
+		return NULL;
+	return &ordered_copy(subroot, (CustomPath *) path, &b, NIL)->path;
+}
+
 /* The cheapest plan of the sub-select rel of groups leaves them in the order the parent asks for first (its query pathkeys): a scan of it that carries that order */
 static void
 order_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
 {
 	RelOptInfo *final;
+	List	   *wants;
 	Path	   *sub;
 
 	if (prev_pathlist_hook)
@@ -288,7 +450,8 @@ order_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte
 	if (!sift_enable_agg || rte->rtekind != RTE_SUBQUERY || rel->subroot == NULL || root->query_pathkeys == NIL || rel->reloptkind != RELOPT_BASEREL)
 		return;
 	final = fetch_upper_rel(rel->subroot, UPPERREL_FINAL, NULL);
-	if (final->cheapest_total_path != NULL && (sub = reorder_chain(rel->subroot, rel, final->cheapest_total_path, root->query_pathkeys)) != NULL)
+	if (final->cheapest_total_path != NULL && sub_wants(rel, wants_of(root->query_pathkeys), &wants) &&
+		(sub = reorder_chain(rel->subroot, final->cheapest_total_path, wants)) != NULL)
 		add_path(rel, (Path *) create_subqueryscan_path(root, rel, sub, trivial_target(rel, rti), root->query_pathkeys, rel->lateral_relids));
 }
 

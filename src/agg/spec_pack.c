@@ -121,7 +121,7 @@ sift_v6_spec_pack(const SiftV6Spec *s)
 	l = list_concat(l, list_make3(desc_list(s->agg_desc), s->jmembers, desc_list(s->serial_because)));
 	l = lappend(l, s->topk_count);
 	l = lappend(l, s->prune != NULL ? list_make3(s->prune, s->prune_rels, s->prune_array) : NIL);
-	return lappend(lappend(lappend(l, s->skip), sift_v6_marker_pack(s->marker)), s->ord_subst);
+	return lappend(lappend(lappend(l, s->skip), sift_v6_marker_pack(s->marker)), s->ord_expr);
 }
 
 SiftV6Spec *
@@ -214,7 +214,7 @@ sift_v6_spec_unpack(const List *l, ParamListInfo params)
 	s->prune_array = list_nth(l, 14) != NIL ? lthird(list_nth(l, 14)) : NULL;
 	s->skip = list_nth(l, 15);
 	s->marker = sift_v6_marker_unpack(list_nth(l, 16));
-	s->ord_subst = list_nth(l, 17);
+	s->ord_expr = list_nth(l, 17);
 	s->ext = sift_v6_ext_unpack(list_nth(l, 4));
 	sift_v6_bind_params(s, params);
 	return s;
