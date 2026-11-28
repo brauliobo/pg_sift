@@ -5,6 +5,7 @@
 -- rows, pairs inserted, ended and moved, promoted); each is md5 equal to the join under sift.agg_scope = off and to the normal plan, says how it was planned (Scope Keys, Scope Group Key) and what the
 -- group column's type is. The refusals say their reason (sift.explain_why, slug scope).
 CREATE EXTENSION pg_sift;
+SET sift.test_create_format1 = off;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;

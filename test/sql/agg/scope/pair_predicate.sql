@@ -3,6 +3,7 @@
 -- so) and take no other condition. A plain btree has no predicate, hence no other condition. Every statement returns the rows of the join as written (sift.agg_scope = off) and of the normal
 -- plan, after the build and after each change of the pairs, soft deletes included.
 CREATE EXTENSION pg_sift;
+SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET default_statistics_target = 1000;

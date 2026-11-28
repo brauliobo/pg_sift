@@ -2,6 +2,7 @@
 -- Every statement returns the rows of the join as
 -- written (sift.agg_scope = off) and of the normal plan in every state of the pairs, with generic and custom plans.
 CREATE EXTENSION pg_sift;
+SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET default_statistics_target = 1000;

@@ -1,9 +1,10 @@
 -- The keys of the scope conjunct may be the rows of a table: `s.key IN (SELECT key FROM keys WHERE ..)` (nested, as an IN, an EXISTS or a join inside the sub-select) and the join
 -- `JOIN keys k ON k.key = s.key`. The scan reads the table once when it starts, as an InitPlan reads an ARRAY(SELECT ..), under the snapshot of the statement and with the conditions of the
--- table (EXPLAIN: Scope Keys: ARRAY(SELECT ..), the InitPlan below). A semi join counts a row once whichever keys the table gives; a join counts it once for each pair, so it is taken only when the table
+-- table (EXPLAIN: Scope Keys: the output of the InitPlan below). A semi join counts a row once whichever keys the table gives; a join counts it once for each pair, so it is taken only when the table
 -- gives at most one key (a unique index whose columns the conditions all equate to constants or parameters). The table must be a plain table read as itself (no view, row-level security, inheritance,
 -- table the statement modifies) with conditions that read it only. Every near miss keeps the join and names its reason (sift.explain_why, arm scope). Rows are those of the join (sift.agg_scope = off) and of the normal plan.
 CREATE EXTENSION pg_sift;
+SET sift.test_create_format1 = off;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -124,14 +125,15 @@ END $$;
 
 -- what the run did: the keys it read, the reader's refusal, or the keys it patched
 CREATE FUNCTION run_of(q text) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE l text; r text := '';
+DECLARE l text; r text := ''; read boolean := false;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
+		read := read OR l ~ 'Scope Index: ';
 		IF l ~ 'Scope (Fallback|Changed Keys|Patched Keys|Dedupe Keys|Members Listed)' OR l ~ 'Scope Keys: .* keys\)$' THEN
 			r := r || regexp_replace(regexp_replace(l, '^ *Scope ', ''), 'ARRAY\(.*\) \(', '(') || '; ';
 		END IF;
 	END LOOP;
-	RETURN CASE WHEN r = '' THEN 'units' ELSE rtrim(r, '; ') END;
+	RETURN CASE WHEN r <> '' THEN rtrim(r, '; ') WHEN read THEN 'units' ELSE 'join' END;
 END $$;
 
 SELECT name, label(q) AS plan, same(q) AS same_rows FROM forms ORDER BY name COLLATE "C";
