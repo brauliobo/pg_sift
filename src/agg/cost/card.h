@@ -26,6 +26,7 @@ typedef struct SiftV6CardQuery
 	uint32		cap;			/* the values vals has room for */
 	SiftCardQuery q;
 	List	   *rest;
+	const OpExpr *eq[SIFT_CARD_MAX_PREDS];	/* the clause of each equality to a constant */
 } SiftV6CardQuery;
 
 extern void sift_v6_card_query(const List *clauses, Index relid, const IndexOptInfo *ix, SiftV6CardQuery *out);
