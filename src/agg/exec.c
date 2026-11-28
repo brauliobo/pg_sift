@@ -49,6 +49,8 @@ typedef struct V6State
 	SiftV6ScanSrc *sources;		/* the index of the plan, or the index of each live partition of a partitioned table */
 	MemoryContext gcx;
 	MemoryContext rcx;
+	MemoryContext pcx;			/* SiftV6Spec.part_finish: the groups of the partition part_at, given before the next one is read */
+	int			part_at;
 	SiftV6Group *group;
 	SiftV6ScanStats stats;
 	SiftProjResult proj;
@@ -329,17 +331,33 @@ v6_scan(V6State *st, Snapshot snap)
 
 	if (st->spec->nparts == 0 && st->spec->ext == NULL && !OidIsValid(st->spec->text_indexoid))
 		st->group = sift_v6_gpu_agg(st->spec, st->sources[0].heap, st->sources[0].index, snap, st->css.ss.ps.plan->plan_rows, st->css.ss.ps.qual != NULL, st->gcx, desc, &st->gpu);
+	if (st->spec->part_finish)
+		st->pcx = sift_mem_allocset_create(st->gcx, "sift agg v6 partition groups");
 	if (st->group == NULL)
-		st->group = sift_v6_group_new(st->spec, st->gcx, desc);
+		st->group = sift_v6_group_new(st->spec, st->spec->part_finish ? st->pcx : st->gcx, desc);
 	if (st->spec->ext != NULL)
-	{
 		v6_scan_ext(st, snap);
-		sift_v6_group_finish(st->group);
-		return;
-	}
-	for (int k = 0; k < st->nsources; k++)
+	for (int k = 0; st->spec->ext == NULL && k < (st->spec->part_finish ? 1 : st->nsources); k++)
 		v6_scan_source(st, &st->sources[k], snap);
 	sift_v6_group_finish(st->group);
+}
+
+/* The groups of the next partition once those of the last were given: none of its rows is in another partition (SiftV6Spec.part_finish) */
+static bool
+v6_next_part(V6State *st)
+{
+	MemoryContext old;
+
+	if (!st->spec->part_finish || ++st->part_at >= st->nsources)
+		return false;
+	old = MemoryContextSwitchTo(st->rcx);
+	sift_v6_group_free(st->group);
+	MemoryContextReset(st->pcx);
+	st->group = sift_v6_group_new(st->spec, st->pcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
+	v6_scan_source(st, &st->sources[st->part_at], st->css.ss.ps.state->es_snapshot);
+	sift_v6_group_finish(st->group);
+	MemoryContextSwitchTo(old);
+	return true;
 }
 
 /* The groups of an arm, to be filled by the pass that serves it */
@@ -670,7 +688,10 @@ v6_group_next(V6State *st, TupleTableSlot *slot)
 		return sift_v6_par_node_next(st->par, slot->tts_values, slot->tts_isnull);
 	if (st->proj.used)
 		return st->proj_ops->next(&st->proj, slot->tts_values, slot->tts_isnull);
-	return sift_v6_group_next(st->group, slot->tts_values, slot->tts_isnull);
+	while (!sift_v6_group_next(st->group, slot->tts_values, slot->tts_isnull))
+		if (!v6_next_part(st))
+			return false;
+	return true;
 }
 
 static TupleTableSlot *
@@ -812,6 +833,7 @@ v6_rescan(CustomScanState *node)
 	(void) v6_run_end(st);
 	st->rows = NULL;
 	st->gpu = (SiftV6Gpu) {0};
+	st->part_at = 0;
 	st->ran = false;
 	st->star_passes = 0;
 	st->star_shared = 0;
@@ -846,12 +868,7 @@ v6_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 				dim_built;
 
 	sift_v6_explain_index(es, RelationGetRelid(st->sources[0].index == NULL ? st->sources[0].heap : st->sources[0].index), st->sources[0].index == NULL);
-	if (st->spec->nparts > 0)
-	{
-		ExplainPropertyInteger("Partitions", NULL, st->spec->nparts - st->spec->parts_none, es);
-		if (st->spec->parts_removed + st->spec->parts_none > 0)
-			ExplainPropertyInteger("Partitions Removed", NULL, st->spec->parts_removed + st->spec->parts_none, es);
-	}
+	sift_v6_explain_parts(st->spec, es);
 	sift_v6_explain_reads(st->spec, st->sources[0].heap, st->sources[0].index, es);
 	if (st->spec->rows)
 		sift_v6_rows_explain(es, st->spec);
@@ -876,23 +893,8 @@ v6_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	}
 	if (es->analyze && ((st->spec->ext != NULL && st->spec->ext->unnest) || st->spec->jmembers != NIL || st->stats.heap_reread_rows > 0))
 		ExplainPropertyUInteger("Rows Read Again From The Heap", NULL, st->stats.heap_reread_rows, es);
-	if (st->arm.cohort != NULL)
-	{
-		const SiftV6FuseCohort *c = st->arm.cohort;
-
-		ExplainPropertyInteger("Fused Arms", NULL, c->narms, es);
-		ExplainPropertyText("Fused Role", sift_v6_fuse_role(&st->arm), es);
-		ExplainPropertyText("Fused Keys", c->same_keys ? "shared" : "union", es);
-		ExplainPropertyInteger("Shared Rows Vetted", NULL, (int64) c->rows_shared_vetted, es);
-	}
-	if (st->proj.used)
-	{
-		ExplainPropertyText("Projection", st->proj.name, es);
-		ExplainPropertyInteger("Projection Parts", NULL, st->proj.nparts, es);
-		ExplainPropertyInteger("Projection Parts Subtracted", NULL, st->proj.nsubtracted, es);
-		ExplainPropertyInteger("Projection Base Parts", NULL, st->proj.nbase, es);
-		ExplainPropertyInteger("Projection Base Rows", NULL, st->proj.nrest_rows, es);
-	}
+	sift_v6_fuse_explain(&st->arm, es);
+	sift_v6_explain_proj(&st->proj, es);
 	if (st->group != NULL)
 	{
 		ex.group_mode = sift_v6_group_mode(st->group);

@@ -11,6 +11,7 @@
 
 #include "agg/engine.h"
 #include "agg/ext.h"
+#include "core/store/ops.h"
 
 /* Filters (the quals of the scan: the index's and the batches') and Search (the text query of a sift index) of the scan of heap, read through index (NULL for a sift_table) */
 extern void sift_v6_explain_reads(const SiftV6Spec *spec, Relation heap, Relation index, ExplainState *es);
@@ -29,6 +30,12 @@ extern void sift_v6_explain_lookup_joins(CustomScanState *css, const SiftV6Ext *
 
 /* an expression of a statement being planned as the statement names its relations: the columns of every relation of its range table (prefix: qualified by their relation) */
 extern char *sift_v6_deparse_planning(PlannerInfo *root, Node *e, bool prefix);
+
+/* Partitions: the partitions the scan reads and those pruned, and whether it gives the groups of each when its rows end (SiftV6Spec.part_finish) */
+extern void sift_v6_explain_parts(const SiftV6Spec *spec, ExplainState *es);
+
+/* Projection: the projection a statement was served from, its parts and the rows of its base */
+extern void sift_v6_explain_proj(const SiftProjResult *proj, ExplainState *es);
 
 /* Top-N: the sort keys and the limit of the groups (the spec of the aggregate scan, when it gives the best groups in order) */
 extern void sift_v6_explain_topn_groups(const SiftV6Spec *spec, ExplainState *es);

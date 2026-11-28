@@ -4,6 +4,8 @@
 /* check-memory: allow-allocs the registry follows the arms of one statement, a few */
 #include "postgres.h"
 
+#include "commands/explain.h"
+
 #include "agg/vec.h"
 #include "agg/fuse/fuse.h"
 #include "nodes/nodeFuncs.h"
@@ -287,12 +289,17 @@ sift_v6_fuse_detach(SiftV6FuseArm *arm)
 		pfree(c);
 }
 
-const char *
-sift_v6_fuse_role(const SiftV6FuseArm *arm)
+void
+sift_v6_fuse_explain(const SiftV6FuseArm *arm, ExplainState *es)
 {
-	if (arm->cohort == NULL)
-		return NULL;
-	return arm->cohort->arms[0] == arm ? "leader" : "follower";
+	const SiftV6FuseCohort *c = arm->cohort;
+
+	if (c == NULL)
+		return;
+	ExplainPropertyInteger("Fused Arms", NULL, c->narms, es);
+	ExplainPropertyText("Fused Role", c->arms[0] == arm ? "leader" : "follower", es);
+	ExplainPropertyText("Fused Keys", c->same_keys ? "shared" : "union", es);
+	ExplainPropertyInteger("Shared Rows Vetted", NULL, (int64) c->rows_shared_vetted, es);
 }
 
 int

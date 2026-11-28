@@ -372,6 +372,26 @@ sift_v6_compile_partitions(PlannerInfo *root, RelOptInfo *parent, RelOptInfo *ou
 	return true;
 }
 
+/* The groups of a partition end with its rows: one level of partitions and each column of the partition key a key of the group. Only the sets of a DISTINCT aggregate make the
+ * table of every partition large enough for it to matter */
+static bool
+groups_end_with_partition(PlannerInfo *root, const RelOptInfo *parent, const SiftV6Spec *s, List *group_exprs)
+{
+	bool		distinct = false;
+
+	for (int a = 0; a < s->naggs; a++)
+		distinct |= sift_v6_kind_distinct(s->agg[a].kind);
+	if (!distinct || s->nsets > 0 || s->topk > 0 || s->ext != NULL)
+		return false;
+	foreach_node(AppendRelInfo, app, root->append_rel_list)
+		if (app->parent_relid == parent->relid && planner_rt_fetch(app->child_relid, root)->relkind == RELKIND_PARTITIONED_TABLE)
+			return false;
+	for (int i = 0; i < parent->part_scheme->partnatts; i++)
+		if (list_length(parent->partexprs[i]) != 1 || !IsA(linitial(parent->partexprs[i]), Var) || !list_member(group_exprs, linitial(parent->partexprs[i])))
+			return false;
+	return true;
+}
+
 void
 sift_agg_v6_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs)
 {
@@ -379,8 +399,10 @@ sift_agg_v6_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo
 	SiftV6RelSource like;
 	V6Plan		first;
 
-	if (sift_v6_compile_partitions(root, input_rel, output_rel, part_compile, &stmt, &first, &like))
-		sift_v6_add_group_path(&first, output_rel, group_exprs, sift_v6_having(extra));
+	if (!sift_v6_compile_partitions(root, input_rel, output_rel, part_compile, &stmt, &first, &like))
+		return;
+	first.spec.part_finish = groups_end_with_partition(root, input_rel, &first.spec, group_exprs);
+	sift_v6_add_group_path(&first, output_rel, group_exprs, sift_v6_having(extra));
 }
 
 bool

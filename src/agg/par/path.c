@@ -542,6 +542,7 @@ sift_v6_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel,
 	total_groups = gather_rows(&pick, nworkers) * (having == NIL ? 1.0 : sift_v6_quals_sel(root, having, 0));
 	spec.par_strategy = strategy;
 	spec.par_workers = nworkers;
+	spec.part_finish = false;
 	spec.serial_because = NULL;
 	cp = makeNode(CustomPath);
 	cp->path.pathtype = T_CustomScan;
