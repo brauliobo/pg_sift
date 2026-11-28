@@ -8,6 +8,8 @@ DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THE
 \ir test/common/sql/agg/generic_plan_shapes.sql
 -- Shared by agg/generic_plan_shapes (Format 2) and agg/generic_plan_shapes_f1 (Format 1): the statements and the plans they take, generic and custom.
 SET max_parallel_workers_per_gather = 0;
+-- one participant builds the index: a parallel build writes a part for each participant, of the blocks its scan happened to get
+SET max_parallel_maintenance_workers = 0;
 SET client_min_messages = warning;
 SET sift.async_maintenance = off;
 CREATE TABLE events (id int PRIMARY KEY, entity int NOT NULL, d date NOT NULL, kind int NOT NULL, amount int NOT NULL) WITH (autovacuum_enabled = false);
