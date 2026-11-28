@@ -169,8 +169,8 @@ ordered_copy(PlannerInfo *root, const CustomPath *cp, OrderBuild *b, List *pathk
 	{
 		const Path *sort = &create_sort_path(root, cp->path.parent, (Path *) &cp->path, pathkeys, -1.0)->path;
 
-		top->path.startup_cost = sort->startup_cost;
-		top->path.total_cost = Max(sort->total_cost - sift_v6_forced(cpu_operator_cost * sort->rows), sort->startup_cost);
+		top->path.startup_cost = sort->startup_cost - sift_sort_disabled_cost();
+		top->path.total_cost = Max(sort->total_cost - sift_sort_disabled_cost() - sift_v6_forced(cpu_operator_cost * sort->rows), top->path.startup_cost);
 	}
 	b->s->ord_expr = b->any_expr ? b->exprs : NIL;
 	top->custom_private = list_copy(cp->custom_private);

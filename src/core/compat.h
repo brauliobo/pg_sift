@@ -142,6 +142,13 @@ sift_plan_disabled(const Plan *plan, double *cost)
 }
 #endif
 
+/* The penalty in the cost of a Sort path an enable_sort that is off adds: 17 adds disable_cost to its startup cost, 18 counts it in disabled_nodes */
+#if PG_VERSION_NUM >= 180000
+#define sift_sort_disabled_cost()	0.0
+#else
+#define sift_sort_disabled_cost()	(enable_sort ? 0.0 : disable_cost)
+#endif
+
 /* A deliberate case fall-through: 19 builds with -Wimplicit-fallthrough=5, which ignores the comment form (its own is pg_fallthrough, absent in 17 and 18) */
 #if PG_VERSION_NUM >= 190000
 #define sift_fallthrough	pg_fallthrough
