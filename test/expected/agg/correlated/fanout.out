@@ -44,7 +44,7 @@ SELECT * FROM check_query($q$
 $q$);
  pushed | eligible | differences 
 --------+----------+-------------
- f      | f        |           0
+ t      | t        |           0
 (1 row)
 
 SELECT * FROM check_query($q$
@@ -52,7 +52,7 @@ SELECT * FROM check_query($q$
 $q$);
  pushed | eligible | differences 
 --------+----------+-------------
- f      | f        |           0
+ t      | t        |           0
 (1 row)
 
 -- The array of a joined row fans out: duplicates stay, NULL and empty arrays and NULL elements behave as PostgreSQL does.

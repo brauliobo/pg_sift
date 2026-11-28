@@ -420,7 +420,7 @@ sift_f2_v6_scan_setup(V6Scan *s, const SiftColDef *defs, const int *first, SiftV
 			/* MEM[MEM-AGG-05]: SiftV6Scan batch_cx (the json exceptions of a batch, made only when a column reads a JSON key; was made for every scan) */
 			s->batch_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg v6 json exceptions");
 	sift_f2_v6_cols_setup(s);
-	if (x != NULL && x->ndims > 0)
+	if (sift_v6_ext_piped(x))
 		setup_pipe(s, first, star);
 	MemoryContextSwitchTo(old);
 }

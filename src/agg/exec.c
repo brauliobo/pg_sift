@@ -176,7 +176,7 @@ v6_begin(CustomScanState *node, EState *estate, int eflags)
 			begin_table(estate, &st->sources[k], sift_v6_spec_part_oid(st->spec, k));
 		else
 			begin_index(st, node, &st->sources[k], sift_v6_spec_part_oid(st->spec, k));
-	if (st->spec->ext != NULL && st->spec->ext->ndims > 0)
+	if (sift_v6_ext_piped(st->spec->ext))
 		begin_star(st, node, estate, eflags);
 	if (!(eflags & EXEC_FLAG_EXPLAIN_ONLY))
 		for (int k = 0; k < st->nsources; k++)

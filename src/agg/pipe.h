@@ -45,7 +45,11 @@ typedef struct SiftV6Pipe
 	uint32		part[SIFT_STAR_MAX_DIMS];	/* the part of the key the current pass joins */
 	int			fslot[SIFT_STAR_MAX_DIMS][SIFT_STAR_MAX_KEYS];	/* the slots of the fact keys of each dimension */
 	SiftV6KeyExpr *kexpr[SIFT_STAR_MAX_DIMS][SIFT_STAR_MAX_KEYS];	/* the keys that are expressions (NULL: the slot of fslot) */
-	int			pay_slot[SIFT_STAR_MAX_DIMS + 1];	/* the first payload slot of each dimension, and of the expressions of the joined rows (SIFT_V6_JOINED_DIM) */
+	int			pay_slot[SIFT_V6_SERIES_DIM + 1];	/* the first payload slot of each dimension, of the expressions of the joined rows (SIFT_V6_JOINED_DIM) and the value of the series */
+	SiftV6KeyExpr *series_lo;	/* the bounds of the series of each fact row (SiftV6Ext.series), whose pairs go to the dimensions; NULL: no series */
+	SiftV6KeyExpr *series_hi;
+	uint32	   *series_row;		/* the fact row of each pair of the series */
+	SiftV6PipeBatch *series_b;
 	int			njoined;
 	SiftV6KeyExpr **joined;		/* [njoined] the expressions of the joined rows */
 	SiftVecType *type;			/* [nslots] */
@@ -79,7 +83,7 @@ extern SiftV6Pipe *sift_v6_pipe_clone(MemoryContext cx, const SiftV6Pipe *p, Sif
 extern const SiftV6Col *sift_v6_vec_col(const SiftV6Spec *spec, int v);
 /* The FILTER clause (SiftV6Agg.fclause) of the aggregate that takes the vector v: PostgreSQL computes its column for the rows the clause keeps only; 0 for none, or for a column of a FILTER clause */
 extern int	sift_v6_vec_fclause(const SiftV6Spec *spec, int v);
-/* The slot of the payload column of a dimension, or of an expression of the joined rows (SIFT_V6_JOINED_DIM) */
+/* The slot of the payload column of a dimension, of an expression of the joined rows (SIFT_V6_JOINED_DIM) or of the value of the series (SIFT_V6_SERIES_DIM) */
 extern int	sift_v6_pipe_dim_slot(const SiftV6Pipe *p, int dim, int pay);
 /* An EXISTS over the elements: slot is the number of the fact row of each pair, and each batch of rows starts with sift_v6_pipe_semi_reset. A last dimension of a RIGHT or FULL join
  * is probed by the row once its pair passed: the conditions of the join must not read it (the planner keeps them below it) */

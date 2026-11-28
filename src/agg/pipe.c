@@ -7,6 +7,7 @@
 #include <stdalign.h>
 
 #include "catalog/pg_type_d.h"
+#include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "utils/lsyscache.h"
 
@@ -15,6 +16,7 @@
 #include "agg/group/int.h"
 #include "agg/expr/pg.h"
 #include "agg/join/found.h"
+#include "agg/join/series.h"
 #include "agg/pg_exec.h"
 #include "agg/pipe.h"
 #include "agg/topn/rows.h"
@@ -86,6 +88,8 @@ sift_v6_pipe_new(MemoryContext cx, const SiftV6Spec *spec, SiftV6Group *group, S
 	p->rows = rows;
 	p->nfact = nfact;
 	p->ndims = x != NULL ? x->ndims : 0;
+	p->pay_slot[SIFT_V6_SERIES_DIM] = at;
+	at += x != NULL && x->series.lo > 0;
 	for (int d = 0; d < p->ndims; d++)
 	{
 		p->pay_slot[d] = at;
@@ -100,6 +104,13 @@ sift_v6_pipe_new(MemoryContext cx, const SiftV6Spec *spec, SiftV6Group *group, S
 	p->typbyval = MemoryContextAllocZero(cx, p->nslots * sizeof(bool));
 	for (int i = 0; i < nfact; i++)
 		p->type[i] = ftype[i];
+	if (x != NULL && x->series.lo > 0)
+	{
+		p->type[p->pay_slot[SIFT_V6_SERIES_DIM]] = SVEC_I64;
+		p->series_lo = sift_v6_key_expr_new(cx, NULL, x, list_nth(x->kexpr, x->series.lo - 1));
+		p->series_hi = sift_v6_key_expr_new(cx, NULL, x, list_nth(x->kexpr, x->series.hi - 1));
+		p->series_row = MemoryContextAlloc(cx, SIFT_VEC_LEN * sizeof(uint32));
+	}
 	for (int d = 0; d < p->ndims; d++)
 		for (int c = 0; c < x->dim[d].npay; c++)
 		{
@@ -182,23 +193,29 @@ vec_buffer(MemoryContext cx, SiftVecType t)
 	return MemoryContextAllocAligned(cx, SIFT_VEC_LEN * sift_gather_width(t) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 }
 
-/* the batch of level l: level 0 borrows the fact vectors, the others own every slot they can hold */
+/* a batch that owns the slots from own_from on */
 static SiftV6PipeBatch *
-level_of(SiftV6Pipe *p, int l)
+batch_new(SiftV6Pipe *p, int own_from)
 {
-	SiftV6PipeBatch *b = p->lvl[l];
+	SiftV6PipeBatch *b = MemoryContextAllocAligned(p->cx, sizeof(SiftV6PipeBatch), alignof(SiftV6PipeBatch), MCXT_ALLOC_ZERO);
 
-	if (b != NULL)
-		return b;
-	b = p->lvl[l] = MemoryContextAllocAligned(p->cx, sizeof(SiftV6PipeBatch), alignof(SiftV6PipeBatch), MCXT_ALLOC_ZERO);
 	b->vec = MemoryContextAllocZero(p->cx, p->nslots * sizeof(SiftVec));
 	b->valid = MemoryContextAllocZero(p->cx, (size_t) p->nslots * SIFT_VEC_WORDS * sizeof(uint64));
 	b->nan = MemoryContextAllocZero(p->cx, (size_t) p->nslots * SIFT_VEC_WORDS * sizeof(uint64));
 	b->data = MemoryContextAllocZero(p->cx, p->nslots * sizeof(char *));
-	for (int s = l == 0 ? p->nfact : 0; s < p->nslots; s++)
+	for (int s = own_from; s < p->nslots; s++)
 		b->data[s] = vec_buffer(p->cx, p->type[s]);
 	b->bs = &b->own;
 	return b;
+}
+
+/* the batch of level l: level 0 borrows the fact vectors, the others own every slot they can hold */
+static SiftV6PipeBatch *
+level_of(SiftV6Pipe *p, int l)
+{
+	if (p->lvl[l] == NULL)
+		p->lvl[l] = batch_new(p, l == 0 ? p->nfact : 0);
+	return p->lvl[l];
 }
 
 void
@@ -350,26 +367,32 @@ key_expr_vec(SiftV6Pipe *p, SiftV6KeyExpr *ke, SiftV6PipeBatch *b)
 	return &ke->out.vec;
 }
 
-/* the batch of the m pairs (idx[i], dim_row[i]) of dimension d: the columns of the fact side and the earlier dimensions follow their row of b, the payload of d is that of its row (0: NULL) */
-static SiftV6PipeBatch *
-pairs_batch(SiftV6Pipe *p, int d, const SiftV6PipeBatch *b, const uint32 *idx, const uint32 *dim_row, uint32 m)
+/* nb holds the m pairs of the rows idx[i] of b: the slots before own follow their row, the mask has them all */
+static void
+pairs_of(SiftV6PipeBatch *nb, const SiftV6PipeBatch *b, int own, const uint32 *idx, uint32 m)
 {
-	SiftV6PipeBatch *nb = level_of(p, d + 1);
-	const int	nown = p->pay_slot[d];
-
-	for (int s = 0; s < nown; s++)
+	for (int s = 0; s < own; s++)
 		if (b->vec[s].data != NULL)
 		{
 			sift_vec_gather(&nb->vec[s], nb->valid + (size_t) s * SIFT_VEC_WORDS, nb->data[s], &b->vec[s], idx, m);
 			sift_vec_gather_nan(&nb->vec[s], nb->nan + (size_t) s * SIFT_VEC_WORDS, &b->vec[s], idx, m);
 		}
-	gather_payload(p, d, p->dim[d], nb, dim_row, m);
 	memset(nb->own.mask, 0, sizeof(nb->own.mask));
 	for (uint32 i = 0; i < m; i++)
 		nb->own.mask[i >> 6] |= UINT64CONST(1) << (i & 63);
 	nb->own.n_raw = nb->own.n_active = (uint16) m;
 	nb->own.all_active = true;
 	nb->own.has_sel = false;
+}
+
+/* the batch of the m pairs (idx[i], dim_row[i]) of dimension d: the columns of the fact side and the earlier dimensions follow their row of b, the payload of d is that of its row (0: NULL) */
+static SiftV6PipeBatch *
+pairs_batch(SiftV6Pipe *p, int d, const SiftV6PipeBatch *b, const uint32 *idx, const uint32 *dim_row, uint32 m)
+{
+	SiftV6PipeBatch *nb = level_of(p, d + 1);
+
+	pairs_of(nb, b, p->pay_slot[d], idx, m);
+	gather_payload(p, d, p->dim[d], nb, dim_row, m);
 	return nb;
 }
 
@@ -539,6 +562,35 @@ stage(SiftV6Pipe *p, int d, SiftV6PipeBatch *b)
 	stage(p, d + 1, b);
 }
 
+/* the pairs of each fact row of b and the values of its series, a batch of them at a time, go on to the dimensions */
+static void
+series_stage(SiftV6Pipe *p, SiftV6PipeBatch *b)
+{
+	const SiftV6XSeries *xs = &p->spec->ext->series;
+	const int	s = p->pay_slot[SIFT_V6_SERIES_DIM];
+	SiftSeriesIn in = sift_series_in(xs->type, xs->step, xs->left);
+	SiftSeriesCursor cur = {0};
+	SiftV6PipeBatch *nb;
+	uint32		m;
+
+	if (b->bs->n_active == 0)
+		return;
+	if (p->series_b == NULL)
+		p->series_b = batch_new(p, 0);
+	nb = p->series_b;
+	in.lo = key_expr_vec(p, p->series_lo, b);
+	in.hi = key_expr_vec(p, p->series_hi, b);
+	in.active = b->bs->mask;
+	in.n = b->bs->n_raw;
+	while ((m = sift_series_expand(&in, &cur, p->series_row, (int64 *) nb->data[s], nb->valid + (size_t) s * SIFT_VEC_WORDS, SIFT_VEC_LEN)) > 0)
+	{
+		CHECK_FOR_INTERRUPTS();
+		pairs_of(nb, b, p->nfact, p->series_row, m);
+		nb->vec[s] = (SiftVec) {.data = nb->data[s],.valid = nb->valid + (size_t) s * SIFT_VEC_WORDS,.len = (uint16) m,.dense = true,.type = SVEC_I64};
+		stage(p, 0, nb);
+	}
+}
+
 void
 sift_v6_pipe_run(SiftV6Pipe *p, SiftVec *const *fact, SiftBatchSel *bs)
 {
@@ -547,7 +599,10 @@ sift_v6_pipe_run(SiftV6Pipe *p, SiftVec *const *fact, SiftBatchSel *bs)
 	for (int i = 0; i < p->nfact; i++)
 		b->vec[i] = *fact[i];
 	b->bs = bs;
-	stage(p, 0, b);
+	if (p->series_lo != NULL)
+		series_stage(p, b);
+	else
+		stage(p, 0, b);
 }
 
 void

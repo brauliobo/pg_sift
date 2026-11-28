@@ -738,6 +738,8 @@ sift_v6_explain_doc_reads(const SiftV6Spec *spec, TupleDesc desc, ExplainState *
 
 	if (ext != NULL && ext->unnest)
 		ExplainPropertyText("Unnest", ext->elem.left ? "left lateral columnar" : "lateral columnar", es);
+	if (ext != NULL && ext->series.lo > 0)
+		ExplainPropertyText("Series", ext->series.left ? "left lateral generate_series" : "lateral generate_series", es);
 	explain_members(spec, desc, es);
 	if (ext != NULL && ext->unnest && ext->elem.vread != SV6V_NONE)
 		ExplainPropertyText("Unnest Value", psprintf("%s.*.value", NameStr(TupleDescAttr(desc, ext->elem.attno - 1)->attname)), es);

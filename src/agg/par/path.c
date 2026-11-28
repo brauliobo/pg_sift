@@ -491,7 +491,7 @@ plan_serial_why(PlannerInfo *root, const RelOptInfo *rel, const SiftV6Spec *spec
 	if ((why = statement_serial_why(root, rel)) != NULL)
 		return why;
 	*child_paths = parallel_safe_children(root, *child_paths);
-	if (spec->ext != NULL && (spec->ext->unnest ? spec->is_table || spec->nparts > 0 || spec->ext->ndims > 0 : spec->ext->ndims == 0))
+	if (spec->ext != NULL && (spec->ext->unnest ? spec->is_table || spec->nparts > 0 || spec->ext->ndims > 0 : spec->ext->ndims == 0 || spec->ext->series.lo > 0))
 		return "the rows it unnests are made by the process that runs the scan";
 	if (spec->ext != NULL && spec->ext->ndims > 0 && (why = lookup_serial_why(root, spec, *child_paths, passes)) != NULL)
 		return why;

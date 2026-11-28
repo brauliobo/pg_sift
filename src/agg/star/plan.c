@@ -36,6 +36,7 @@
 #include "agg/join/found.h"
 #include "agg/join/pairs.h"
 #include "agg/join/push.h"
+#include "agg/join/series_plan.h"
 #include "agg/source_rel.h"
 #include "agg/star/run.h"
 
@@ -683,7 +684,7 @@ sift_v6_star_joined_col(V6Plan *p, Expr *e, bool key, SiftV6Col *out)
 	const Oid	restype = getBaseType(exprType((Node *) e));
 	Node	   *je;
 
-	if (x == NULL || x->ndims == 0 || !sift_v6_pgexpr_plan_ok(p->root, (Expr *) sift_v6_placeholder_above_join((Node *) e)) || !contain_var_clause((Node *) e) ||
+	if (!sift_v6_ext_piped(x) || !sift_v6_pgexpr_plan_ok(p->root, (Expr *) sift_v6_placeholder_above_join((Node *) e)) || !contain_var_clause((Node *) e) ||
 		!(sift_v6_type_native(restype) || (key && sift_v6_type_generic(restype) && sift_genkey_supported(restype))))
 		return false;
 	if ((je = sift_v6_pair_expr(p, (Node *) e)) == NULL)
@@ -704,6 +705,8 @@ sift_v6_star_column(V6Plan *p, const Expr *e, SiftV6Col *out)
 	SiftV6XDim *xd;
 	Index		varno;
 
+	if (v != NULL && sift_v6_series_column(p, v, out))
+		return true;
 	if (x == NULL || x->ndims == 0 || v == NULL || get_typlen(v->vartype) == -2)
 		return false;
 	for (int i = 0; i < x->ndims; i++)

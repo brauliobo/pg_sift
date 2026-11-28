@@ -33,6 +33,7 @@
 #include "agg/join/pairs.h"
 #include "agg/join/plan.h"
 #include "agg/join/push.h"
+#include "agg/join/series_plan.h"
 #include "agg/source_rel.h"
 #include "agg/join/shape.h"
 #include "agg/lateral_plan.h"
@@ -673,7 +674,7 @@ rows_shape_ok(PlannerInfo *root, const SiftV6JoinShape *sh)
 static bool
 shape_ok(PlannerInfo *root, Relids base, SiftV6JoinShape *sh, bool rows)
 {
-	if (!dim_rels_ok(root, sh) || !equivalence_keys(root, base, sh))
+	if (!dim_rels_ok(root, sh) || !equivalence_keys(root, base, sh) || (sh->series != NULL && !sift_v6_series_quals(sh)))
 		return false;
 	sift_v6_join_chain_dims(root, sh);
 	if (!join_clauses(root, base, sh) || !dims_fit(root, sh) || !sift_v6_exists_main_unique(root, sh))
@@ -688,7 +689,7 @@ shape_of(PlannerInfo *root, RelOptInfo *input_rel, Relids base, SiftV6JoinShape 
 {
 	if (sift_v6_join_make_dims(root, base, sh) && shape_ok(root, base, sh, rows))
 		return true;
-	*sh = (SiftV6JoinShape) {.fact = sh->fact,.elem = sh->elem,.rte = sh->rte};
+	*sh = (SiftV6JoinShape) {.fact = sh->fact,.elem = sh->elem,.rte = sh->rte,.series = sh->series};
 	return sift_v6_join_one_dim(root, input_rel->relids, sh) && shape_ok(root, base, sh, rows);
 }
 
@@ -709,7 +710,7 @@ rel_outputs(const RelOptInfo *rel, const Var *v)
 static bool
 payload_before(const SiftV6JoinShape *sh, int d, int dim)
 {
-	return d < dim && (sh->dim[d].mode == SV6J_INNER_EQUI || sh->dim[d].mode == SV6J_LEFT_EQUI || sh->dim[d].mode == SV6J_RANGE_SMALL);
+	return d == SIFT_V6_SERIES_DIM || (d < dim && (sh->dim[d].mode == SV6J_INNER_EQUI || sh->dim[d].mode == SV6J_LEFT_EQUI || sh->dim[d].mode == SV6J_RANGE_SMALL));
 }
 
 /* the column of the probing side a key is: of the index, of the unnest's element, or a payload column of an earlier dimension */
@@ -754,7 +755,13 @@ seed_dims(V6Plan *p, const SiftV6JoinShape *sh, GroupPathExtraData *extra)
 {
 	SiftV6Ext  *x;
 
-	if (sh->elem != NULL)
+	if (sh->series != NULL)
+	{
+		if (!sift_v6_series_seed(p, sh->elem, sh->series, sh->elem_left))
+			return false;
+		x = p->xseed;
+	}
+	else if (sh->elem != NULL)
 	{
 		if (!sift_v6_unnest_seed(p, sh->elem, &sh->rte, sh->elem_left))
 			return false;
@@ -924,7 +931,7 @@ join_add(V6Plan *p, const void *arg)
 	List	   *children = NIL;
 
 	if (js->sh->elem != NULL)
-		xt += sift_v6_unnest_pairs_cost(p, js->input_rel);
+		xt += js->sh->series != NULL ? sift_v6_series_cost(js->input_rel->rows) : sift_v6_unnest_pairs_cost(p, js->input_rel);
 	for (int d = 0; d < js->sh->nd; d++)
 		children = lappend(children, js->sh->dim[d].path);
 	if (js->topk > 0)
@@ -951,7 +958,8 @@ try_fact(PlannerInfo *root, RelOptInfo *output_rel, RelOptInfo *fact, RelOptInfo
 	double		guess;
 
 	js.sh = &sh;
-	if (!(elem != NULL ? sift_v6_plan_fact_ok(root, fact) && sift_v6_unnest_rte_joined(root, fact, elem, &sh.rte) : sift_v6_join_fact_ok(root, fact)) || !shape_of(root, js.input_rel, base, &sh, js.topk > 0) ||
+	if (!(elem != NULL ? sift_v6_plan_fact_ok(root, fact) && (sift_v6_unnest_rte_joined(root, fact, elem, &sh.rte) || sift_v6_series_rte(root, fact, elem, &sh.series)) :
+		  sift_v6_join_fact_ok(root, fact)) || !shape_of(root, js.input_rel, base, &sh, js.topk > 0) ||
 		(js.topk > 0 && !rows_shape_ok(root, &sh)))
 		return;
 	plan_dims(root, &sh);

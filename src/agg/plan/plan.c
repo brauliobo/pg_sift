@@ -695,7 +695,7 @@ format_lacks(const V6Plan *p)
 		return "more columns than a batch of the format holds";
 	if (p->is_table && OidIsValid(s->text_indexoid) && !ops->zone->table_text)
 		return "a text search of a sift_table";
-	if (p->is_table && s->ext != NULL && s->ext->ndims > 0 && !ops->zone->table_star)
+	if (p->is_table && sift_v6_ext_piped(s->ext) && !ops->zone->table_star)
 		return "a dimension joined to a sift_table";
 	if (s->rows && (ops->order == NULL || ops->order->scan_rows == NULL))
 		return "the rows of an ORDER BY .. LIMIT";
