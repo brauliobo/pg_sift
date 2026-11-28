@@ -24,12 +24,14 @@
 #include "utils/array.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
+#include "utils/typcache.h"
 
 #include "agg/safety.h"
 #include "agg/agg.h"
 #include "agg/plan/int.h"
 #include "agg/engine.h"
 #include "agg/explain.h"
+#include "agg/group/order.h"
 #include "agg/cost/card.h"
 #include "agg/dim_keys.h"
 #include "agg/join/join.h"
@@ -64,10 +66,18 @@ typedef struct PushJoin
 	Relids		semi_rhs;		/* the relations under the EXISTS or IN of a semi join */
 } PushJoin;
 
+/* A join column the scan reads as integers: an integer, or a date (its days) */
 static bool
-int_type(Oid t)
+key_type(Oid t)
 {
-	return t == INT2OID || t == INT4OID || t == INT8OID;
+	return t == INT2OID || t == INT4OID || t == INT8OID || t == DATEOID;
+}
+
+/* The operators of the equality of a join column: its btree family (an integer's holds the equalities of the other integers) */
+static Oid
+key_family(Oid t)
+{
+	return lookup_type_cache(t, TYPECACHE_BTREE_OPFAMILY)->btree_opf;
 }
 
 static bool
@@ -88,9 +98,9 @@ join_vars(const Var *a, const Var *b, PushJoin *j)
 	const Var  *f = fact_first ? a : b,
 			   *d = fact_first ? b : a;
 
-	if ((Index) f->varno != j->fact->relid || (Index) d->varno != j->dim->relid || !int_type(f->vartype) || !int_type(d->vartype))
+	if ((Index) f->varno != j->fact->relid || (Index) d->varno != j->dim->relid || !key_type(f->vartype) || !key_type(d->vartype))
 		return false;
-	j->opno = get_opfamily_member(INTEGER_BTREE_FAM_OID, f->vartype, d->vartype, BTEqualStrategyNumber);
+	j->opno = get_opfamily_member(key_family(f->vartype), f->vartype, d->vartype, BTEqualStrategyNumber);
 	j->fact_attno = f->varattno;
 	j->dim_var = copyObject((Var *) d);
 	return OidIsValid(j->opno);
@@ -119,10 +129,10 @@ static bool
 equal_vars(const OpExpr *op, PushJoin *j)
 {
 	return IsA(op, OpExpr) && list_length(op->args) == 2 && IsA(linitial(op->args), Var) && IsA(lsecond(op->args), Var) &&
-		get_op_opfamily_strategy(op->opno, INTEGER_BTREE_FAM_OID) == BTEqualStrategyNumber && join_vars(linitial(op->args), lsecond(op->args), j);
+		get_op_opfamily_strategy(op->opno, key_family(exprType(linitial(op->args)))) == BTEqualStrategyNumber && join_vars(linitial(op->args), lsecond(op->args), j);
 }
 
-/* The join of the two relations is one clause, fact.col = dim.col over integers, that the key of the scan decides: every other clause that holds a column of each (a class of an expression or a third column, an inequality, an OR) stays with PostgreSQL's join. The clause is the one equivalence class that holds both relations, or the one clause of the semi-join of an IN (sub-select) that no class holds */
+/* The join of the two relations is one clause, fact.col = dim.col over integers or dates, that the key of the scan decides: every other clause that holds a column of each (a class of an expression or a third column, an inequality, an OR) stays with PostgreSQL's join. The clause is the one equivalence class that holds both relations, or the one clause of the semi-join of an IN (sub-select) that no class holds */
 static bool
 find_join(PlannerInfo *root, PushJoin *j)
 {
@@ -272,6 +282,12 @@ static Plan *push_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best
 
 static const CustomPathMethods push_path_methods = {"SiftAggV6Push", push_plan_path, NULL};
 
+const CustomPathMethods *
+sift_v6_push_path_methods(void)
+{
+	return &push_path_methods;
+}
+
 /* The scope of the index whose summary keeps the scan to the granules of the one key the statement binds the small side to: (ordinal, key expression), NIL for none */
 static List *
 scope_route(PlannerInfo *root, const PushJoin *j, IndexOptInfo *ix)
@@ -320,6 +336,7 @@ add_push_path(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra
 									list_make2(key_template(j, int_col, get_atttype(planner_rt_fetch(j->fact->relid, root)->relid, j->fact_attno)), copyObject(j->dim_var)),
 									scope_route(root, j, ix));
 	sift_v6_force_price(&cp->path);
+	sift_v6_order_push_paths(root, out, cp);
 	add_path(out, &cp->path);
 }
 
@@ -479,6 +496,7 @@ typedef struct PushState
 	Relation	index;
 	MemoryContext gcx;
 	SiftV6Group *group;
+	SiftV6Order *order;		/* the groups sorted for the pathkeys of the path (agg/group/order.h) */
 	SiftV6ScanStats stats;
 	int			nvalues;
 	bool		ran;
@@ -514,13 +532,13 @@ push_begin(CustomScanState *node, EState *estate, int eflags)
 static int64
 value_of(Oid typid, Datum d)
 {
-	return typid == INT2OID ? (int64) DatumGetInt16(d) : typid == INT4OID ? (int64) DatumGetInt32(d) : DatumGetInt64(d);
+	return typid == INT2OID ? (int64) DatumGetInt16(d) : typid == INT4OID || typid == DATEOID ? (int64) DatumGetInt32(d) : DatumGetInt64(d);
 }
 
 static Datum
 datum_of(Oid typid, int64 v)
 {
-	return typid == INT2OID ? Int16GetDatum((int16) v) : typid == INT4OID ? Int32GetDatum((int32) v) : Int64GetDatum(v);
+	return typid == INT2OID ? Int16GetDatum((int16) v) : typid == INT4OID || typid == DATEOID ? Int32GetDatum((int32) v) : Int64GetDatum(v);
 }
 
 /* The sorted distinct values of the join column of the small side (n of them, in cx) whatever the plan estimated: the values held are bounded by work_mem */
@@ -653,6 +671,12 @@ push_run(PushState *st, EState *estate)
 	MemoryContextSwitchTo(old);
 }
 
+static bool
+push_group_next(void *arg, TupleTableSlot *slot)
+{
+	return sift_v6_group_next(((PushState *) arg)->group, slot->tts_values, slot->tts_isnull);
+}
+
 static TupleTableSlot *
 push_next(ScanState *ss)
 {
@@ -661,9 +685,11 @@ push_next(ScanState *ss)
 
 	if (!st->ran)
 		push_run(st, ss->ps.state);
+	if (st->spec->nord > 0 && st->order == NULL)
+		st->order = sift_v6_order_run(st->gcx, st->spec, slot, NULL, push_group_next, st);
 	ExecClearTuple(slot);
 	MemoryContextSwitchTo(ss->ps.ps_ExprContext->ecxt_per_tuple_memory);
-	if (!sift_v6_group_next(st->group, slot->tts_values, slot->tts_isnull))
+	if (st->order != NULL ? !sift_v6_order_next(st->order, slot) : !push_group_next(st, slot))
 		return NULL;
 	return ExecStoreVirtualTuple(slot);
 }
@@ -687,6 +713,9 @@ push_exec(CustomScanState *node)
 static void
 push_release(PushState *st)
 {
+	if (st->order != NULL)
+		sift_v6_order_end(st->order);
+	st->order = NULL;
 	if (st->group != NULL)
 		sift_v6_group_free(st->group);
 	if (st->gcx != NULL)
@@ -731,6 +760,7 @@ push_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	ExplainPropertyText("Join", "pushed into the scan as a key", es);
 	if (st->ran)
 		ExplainPropertyInteger("Join Keys Pushed", NULL, st->nvalues, es);
+	sift_v6_explain_groups(st->spec, st->order, 0, es);
 	sift_v6_explain_lookup_reads(node->custom_ps, es);
 	if (st->router != NULL)
 	{
