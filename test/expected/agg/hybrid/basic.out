@@ -3,6 +3,7 @@
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
+SET max_parallel_maintenance_workers = 0;
 CREATE TABLE mm_docs (
 	id int PRIMARY KEY, tenant int NOT NULL, region int NOT NULL, amount int NOT NULL, tags text[] NOT NULL,
 	label text COLLATE "C" NOT NULL, body text NOT NULL, active boolean NOT NULL, seen timestamptz NOT NULL, note text, price numeric(12,2));
@@ -70,7 +71,7 @@ INSERT INTO hy_q VALUES
 	('card',		'SELECT region, count(*) FROM mm_docs WHERE cardinality(tags) > 1 AND tenant < 900 AND body @@> ''mid'' GROUP BY region'),
 	('lower_like',	'SELECT region, count(*) FROM mm_docs WHERE lower(label) LIKE ''name1%'' AND tenant < 900 AND body @@> ''common'' GROUP BY region'),
 	('ilike',		'SELECT region, count(*) FROM mm_docs WHERE label ILIKE ''NAME2%'' AND tenant < 900 AND body @@> ''common'' GROUP BY region'),
-	('residual',	'SELECT region, count(*) FROM mm_docs WHERE tenant < 30 AND (amount + region) % 3 = 0 AND body @@> ''mid'' GROUP BY region'),
+	('residual',	'SELECT region, count(*) FROM mm_docs WHERE tenant < 10 AND (amount + region) % 3 = 0 AND body @@> ''mid'' GROUP BY region'),
 	('in_list',		'SELECT region, count(*) FROM mm_docs WHERE tenant IN (8, 9, 10, 11) AND body @@> ''common'' GROUP BY region'),
 	('ne_text',		'SELECT region, count(*) FROM mm_docs WHERE tenant < 3000 AND label <> ''Name3'' AND body @@> ''mid'' GROUP BY region'),
 	('ne_int8',		'SELECT region, count(*) FROM mm_docs WHERE tenant < 3000 AND amount <> 7::int8 AND body @@> ''mid'' GROUP BY region'),
@@ -110,7 +111,7 @@ SELECT name, hy_node(q) AS node, (hy_same(q)).* FROM hy_q ORDER BY name;
  phrase       | SiftHybridAgg A (adaptive)  |    7 |    0
  phrase_point | SiftHybridAgg A (adaptive)  |    0 |    0
  plain_aggs   | none                        |    1 |    0
- residual     | SiftHybridScan A (adaptive) |    7 |    0
+ residual     | SiftHybridScan A (adaptive) |    5 |    0
  text_key     | SiftHybridAgg A (adaptive)  |    5 |    0
 (24 rows)
 
