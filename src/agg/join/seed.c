@@ -1,0 +1,163 @@
+/*
+ * agg/join/seed.c - the Ext of the scan of a join of the fact table, its dimensions and their keys as the pipe probes them (sift_v6_join_seed_dims, agg/join/pairs.h).
+ */
+#include "postgres.h"
+
+#include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
+#include "optimizer/cost.h"
+#include "optimizer/optimizer.h"
+#include "optimizer/pathnode.h"
+#include "optimizer/paths.h"
+#include "optimizer/tlist.h"
+#include "catalog/pg_collation_d.h"
+#include "catalog/pg_operator_d.h"
+#include "catalog/pg_type_d.h"
+#include "parser/parsetree.h"
+#include "utils/fmgroids.h"
+#include "utils/lsyscache.h"
+
+#include "agg/agg.h"
+#include "agg/plan/int.h"
+#include "agg/cost/card.h"
+#include "agg/dim_keys.h"
+#include "agg/ext.h"
+#include "agg/exists_plan.h"
+#include "agg/join/pairs.h"
+#include "agg/join/plan.h"
+#include "agg/join/push.h"
+#include "agg/join/series_plan.h"
+#include "agg/source_rel.h"
+#include "agg/join/shape.h"
+#include "agg/lateral_plan.h"
+#include "agg/expr/pg.h"
+#include "agg/unnest/exists.h"
+#include "agg/unnest/jsonb.h"
+#include "agg/unique_key.h"
+
+static bool
+rel_outputs(const RelOptInfo *rel, const Var *v)
+{
+	foreach_ptr(Node, n, rel->reltarget->exprs)
+	{
+		const Var  *out = sift_v6_plain_var(n);
+
+		if (out != NULL && out->varattno == v->varattno && out->varno == v->varno)
+			return true;
+	}
+	return false;
+}
+
+/* Are the pairs of dimension d, an earlier inner, left or range join, joined with their payload before dimension dim probes */
+static bool
+payload_before(const SiftV6JoinShape *sh, int d, int dim)
+{
+	return d == SIFT_V6_SERIES_DIM || (d < dim && (sh->dim[d].mode == SV6J_INNER_EQUI || sh->dim[d].mode == SV6J_LEFT_EQUI || sh->dim[d].mode == SV6J_RANGE_SMALL));
+}
+
+/* the column of the probing side a key is: of the index, of the unnest's element, or a payload column of an earlier dimension */
+static bool
+probe_col(V6Plan *p, const SiftV6JoinShape *sh, const Var *v, int dim, SiftV6Col *out)
+{
+	bool		ok;
+
+	if (v->varno == p->rel->relid)
+		ok = sift_v6_plan_read_column(p, (const Expr *) v, false, out);
+	else if (p->elem_rel != NULL && v->varno == p->elem_rel->relid)
+		ok = sift_v6_unnest_column(p, (const Expr *) v, out);
+	else
+		ok = sift_v6_star_column(p, (const Expr *) v, out) && payload_before(sh, out->dim, dim);
+	return ok && sift_v6_key_type_ok(out->typid);
+}
+
+/* a key probed by an expression: the expression over the virtual attributes of the columns of the pairs, each one a column the join can give before the dimension is probed */
+static bool
+seed_key_expr(V6Plan *p, const SiftV6JoinShape *sh, int dim, const Node *probe, SiftV6XDim *xd, int k)
+{
+	Node	   *e = sift_v6_pair_expr(p, (Node *) probe);
+
+	if (e == NULL)
+		return false;
+	foreach_node(Var, v, pull_var_clause(e, PVC_RECURSE_PLACEHOLDERS))
+	{
+		const SiftV6Col *col = &p->xseed->rcol[v->varattno - 1];
+
+		if (col->src == SV6SRC_DIM ? !payload_before(sh, col->dim, dim) : sift_v6_class(col->typid) == SV6C_NONE)
+			return false;
+	}
+	p->xseed->kexpr = lappend(p->xseed->kexpr, e);
+	xd->kx[k] = list_length(p->xseed->kexpr);
+	xd->ftype[k] = exprType(probe);
+	return true;
+}
+
+bool
+sift_v6_join_seed_dims(V6Plan *p, const SiftV6JoinShape *sh, GroupPathExtraData *extra)
+{
+	SiftV6Ext  *x;
+
+	if (sh->series != NULL)
+	{
+		if (!sift_v6_series_seed(p, sh->elem, sh->series, sh->elem_left))
+			return false;
+		x = p->xseed;
+	}
+	else if (sh->elem != NULL)
+	{
+		if (!sift_v6_unnest_seed(p, sh->elem, &sh->rte, sh->elem_left))
+			return false;
+		if (extra != NULL)
+			sift_v6_unnest_tests_beside(p, &sh->rte, p->out, extra, sh->splits);
+		x = p->xseed;
+		x->elem.semi = sh->semi;
+	}
+	else if (extra != NULL && sh->splits != NIL && !sift_v6_unnest_tests_seed(p, extra, sh->splits))
+		return false;
+	else
+	{
+		if (extra != NULL && sh->splits == NIL)
+			sift_v6_unnest_exists_seed(p, extra);
+		if ((x = p->xseed) == NULL)
+			p->xseed = x = sift_v6_ext_new();
+	}
+	p->spec.ext = x;
+	for (int d = 0; d < sh->nd; d++)
+	{
+		const SiftV6JoinDim *jd = &sh->dim[d];
+		SiftV6XDim *xd = &x->dim[d];
+
+		xd->mode = jd->mode;
+		xd->first_row = jd->lateral;
+		xd->nkeys = jd->nkeys;
+		for (int k = 0; k < jd->nkeys; k++)
+		{
+			SiftV6Col	col;
+
+			if (!(sift_star_period(jd->mode) ? jd->rel->rows <= SIFT_STAR_RANGE_MAX : sift_v6_key_type_ok(jd->key[k]->vartype)) || (jd->kexpr[k] == NULL && !rel_outputs(jd->rel, jd->key[k])))
+				return false;
+			if (!IsA(jd->probe[k], Var))
+			{
+				if (!seed_key_expr(p, sh, d, jd->probe[k], xd, k))
+					return false;
+			}
+			else if (probe_col(p, sh, (const Var *) jd->probe[k], d, &col))
+			{
+				xd->fatt[k] = col.attno;
+				xd->ftype[k] = col.typid;
+				xd->fsrc[k] = col.src;
+				xd->fdim[k] = col.dim;
+				xd->fslot[k] = col.slot;
+			}
+			else
+				return false;
+			xd->ktype[k] = jd->key[k]->vartype;
+			xd->kres[k] = jd->kexpr[k] != NULL ? jd->kpos[k] : 0;
+			xd->kcol[k] = jd->key[k]->varattno;
+			xd->kvarno[k] = bms_membership(jd->rels) == BMS_SINGLETON ? 0 : jd->key[k]->varno;
+		}
+		p->dim_rels = lappend(p->dim_rels, jd->rel);
+		x->ndims = d + 1;
+	}
+	return true;
+}
