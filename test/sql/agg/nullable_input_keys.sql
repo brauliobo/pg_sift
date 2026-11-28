@@ -1,4 +1,4 @@
--- A group key computed inside the nullable input of an outer join is NULL for the preserved rows, also when it tests a sub-select (IN is hashed).
+-- A group key computed inside the nullable input of an outer join is NULL for the preserved rows, also when it tests a sub-select (IN is hashed) or is not strict.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -28,6 +28,18 @@ $q$);
 SELECT * FROM check_query($q$
  SELECT d.day, f.attribute, count(f.id) AS n
  FROM dates d LEFT JOIN (SELECT id, day, CASE WHEN country IN (SELECT iso FROM countries_null) THEN 'listed' WHEN country NOT IN (SELECT iso FROM countries_null) THEN 'other' ELSE 'unknown' END AS attribute FROM facts) f ON f.day = d.day
+ GROUP BY 1, 2
+$q$);
+-- A key that is not NULL on NULL (coalesce) is NULL for a day without facts, as the facts a strict ON condition joins have its column; a FULL JOIN keeps
+-- facts without a day too, which nothing tells apart, and keeps the normal plan.
+SELECT * FROM check_query($q$
+ SELECT d.day, f.attribute, count(f.id) AS n
+ FROM dates d LEFT JOIN (SELECT id, day, coalesce(country, 'none') AS attribute FROM facts) f ON f.day = d.day
+ GROUP BY 1, 2
+$q$);
+SELECT * FROM check_query($q$
+ SELECT d.day, f.attribute, count(*) AS n
+ FROM dates d FULL JOIN (SELECT id, day, coalesce(country, 'none') AS attribute FROM facts) f ON f.day = d.day
  GROUP BY 1, 2
 $q$);
 -- Without the calendar the key is the plain expression of one column.

@@ -3,6 +3,7 @@
  */
 #include "postgres.h"
 
+#include "access/sysattr.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -60,6 +61,13 @@ input_nulled_by(PlannerInfo *root, const PlaceHolderVar *phv, Relids oj)
 	return false;
 }
 
+/* a placeholder one relation computes, which the scan of that relation reads as its expression when it is the fact table (sift_v6_placeholder_values) */
+static bool
+one_rel_placeholder(PlannerInfo *root, PlaceHolderVar *phv)
+{
+	return phv->phlevelsup == 0 && bms_membership(find_placeholder_info(root, phv)->ph_eval_at) == BMS_SINGLETON && !contain_volatile_functions((Node *) phv->phexpr);
+}
+
 bool
 sift_v6_nulled_placeholder(Node *n, PlannerInfo *root)
 {
@@ -68,7 +76,7 @@ sift_v6_nulled_placeholder(Node *n, PlannerInfo *root)
 	if (n == NULL)
 		return false;
 	if (IsA(n, PlaceHolderVar) && !bms_is_empty(oj = outer_nulling(root, (const PlaceHolderVar *) n)) && !sift_v6_placeholder_is_expr(root, (PlaceHolderVar *) n) &&
-		(bms_membership(oj) != BMS_SINGLETON || !elem_left_join(root, bms_singleton_member(oj))) && !input_nulled_by(root, (const PlaceHolderVar *) n, oj))
+		(bms_membership(oj) != BMS_SINGLETON || !elem_left_join(root, bms_singleton_member(oj))) && !input_nulled_by(root, (const PlaceHolderVar *) n, oj) && !one_rel_placeholder(root, (PlaceHolderVar *) n))
 		return true;
 	return expression_tree_walker(n, sift_v6_nulled_placeholder, root);
 }
@@ -160,6 +168,42 @@ typedef struct Contents
 	bool		ok;
 } Contents;
 
+/* the condition of the join jt numbers oj in the statement; NULL when there is none */
+static Node *
+join_quals(Node *jt, Index oj)
+{
+	Node	   *q = NULL;
+
+	if (IsA(jt, JoinExpr))
+	{
+		const JoinExpr *j = (const JoinExpr *) jt;
+
+		if (j->rtindex == (int) oj)
+			return j->quals;
+		return (q = join_quals(j->larg, oj)) != NULL ? q : join_quals(j->rarg, oj);
+	}
+	if (IsA(jt, FromExpr))
+		foreach_ptr(Node, item, ((const FromExpr *) jt)->fromlist)
+			if ((q = join_quals(item, oj)) != NULL)
+				return q;
+	return NULL;
+}
+
+/* the attributes of relation relid that no pair of the LEFT JOIN sj has NULL where the row of relid is there: NOT NULL ones, and those its strict condition compares */
+static Bitmapset *
+present_atts(PlannerInfo *root, const SpecialJoinInfo *sj, const RelOptInfo *rel)
+{
+	const List *strict = sj->jointype == JOIN_LEFT ? find_nonnullable_vars(join_quals((Node *) root->parse->jointree, sj->ojrelid)) : NIL;
+	Bitmapset  *atts = bms_copy(rel->notnullattnums);
+	int			b = -1;
+
+	if (rel->relid < (Index) list_length(strict))
+		while ((b = bms_next_member(list_nth(strict, rel->relid), b)) >= 0)
+			if (b + FirstLowInvalidHeapAttributeNumber > 0)
+				atts = bms_add_member(atts, b + FirstLowInvalidHeapAttributeNumber);
+	return atts;
+}
+
 /* a column of the fact table that no row has NULL, as the outer join oj nulls it when it keeps a row of its other side alone; NULL when oj does not null the fact table or the scan reads none */
 static Expr *
 fact_present(V6Plan *p, Index oj)
@@ -170,7 +214,10 @@ fact_present(V6Plan *p, Index oj)
 
 	foreach_node(SpecialJoinInfo, sj, p->root->join_info_list)
 		if (sj->ojrelid == oj && (bms_is_member(rel->relid, sj->min_righthand) || (sj->jointype == JOIN_FULL && bms_is_member(rel->relid, sj->min_lefthand))))
-			while ((att = bms_next_member(rel->notnullattnums, att)) > 0)
+		{
+			const Bitmapset *atts = present_atts(p->root, sj, rel);
+
+			while ((att = bms_next_member(atts, att)) > 0)
 			{
 				Var		   *v = makeVar(rel->relid, (AttrNumber) att, InvalidOid, -1, InvalidOid, 0);
 
@@ -179,6 +226,7 @@ fact_present(V6Plan *p, Index oj)
 				if (sift_v6_read_of(p, (Expr *) v, true, &col))
 					return (Expr *) v;
 			}
+		}
 	return NULL;
 }
 
