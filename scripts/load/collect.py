@@ -257,8 +257,9 @@ def add(*dicts) -> dict:
 
 
 def base(ctx, roles: dict, first: str, **kw) -> dict:
-    """the ops of the role FIRST and the waits of the phase ROLES; run.py adds the unexpected errors of every worker of the case, in every phase"""
-    return {'ops': roles[first].ops, **ctx.obs.metrics(), **kw}
+    """the ops of the role FIRST and the waits of the phase ROLES (the LWLocks waited for most by name); run.py adds the unexpected errors of every worker of the case, in every phase"""
+    waits = ctx.obs.top_waits()
+    return {'ops': roles[first].ops, **ctx.obs.metrics(), **({'waits': waits} if waits else {}), **kw}
 
 
 def until(db, sql: str, cap_s: float) -> int:
