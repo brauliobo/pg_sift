@@ -25,8 +25,6 @@ typedef struct SiftV6CostIn
 } SiftV6CostIn;
 
 extern void sift_v6_scan_cost(const SiftV6CostIn *in, Cost *startup, Cost *total);
-/* The heap of the best k of n rows that come in no order: the rows that enter it and the k it gives in order (the test of each row against the worst held is the caller's) */
-extern Cost sift_v6_topk_heap_cost(double n, double k);
 
 /* The number of attributes of the host the spec reads: the keys, the arguments of the aggregates, the columns of the FILTER clauses and of the quals */
 extern int	sift_v6_spec_ncols_read(const SiftV6Spec *spec);

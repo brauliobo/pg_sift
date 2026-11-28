@@ -29,7 +29,6 @@
 #include "agg/safety.h"
 #include "agg/source_rel.h"
 #include "agg/cost/card.h"
-#include "agg/cost/cost.h"
 #include "agg/gpu.h"
 #include "agg/explain.h"
 #include "agg/refuse.h"
@@ -359,8 +358,7 @@ index_total(const TopNPlan *p, double k)
 		return scan + cpu_tuple_cost * p->rel->rows + cpu_operator_cost * p->rel->rows * (p->spec.nkeys + list_length(p->quals) + log2(Max(p->rel->rows, 2.0)));
 	if (!ordered && sift_v6_gpu_topn_forced(&p->spec))
 		return open + cpu_tuple_cost * k;
-	return open + (scan - open) * read / Max(p->rel->tuples, 1.0) + cpu_tuple_cost * k + cpu_operator_cost * read * (p->spec.nkeys + list_length(p->quals)) +
-		sift_v6_topk_heap_cost(ordered ? Min(k, p->rel->rows) : p->rel->rows, k);
+	return open + (scan - open) * read / Max(p->rel->tuples, 1.0) + cpu_tuple_cost * k + cpu_operator_cost * read * (p->spec.nkeys + list_length(p->quals));
 }
 
 /* A scan with no tournament (a sift_table, a numeric key): its columns are read whole in vectors, and each row that passes the quals is fetched once into a sort bounded by the limit */
