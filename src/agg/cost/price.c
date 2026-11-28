@@ -11,6 +11,7 @@
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/pathnodes.h"
+#include "optimizer/clauses.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
@@ -24,6 +25,7 @@
 #include "agg/acc_type.h"
 #include "agg/cost/model.h"
 #include "agg/ht/ht.h"
+#include "core/compat.h"
 #include "agg/safety.h"
 #include "agg/engine.h"
 #include "agg/qual/bqual.h"
@@ -686,22 +688,75 @@ sift_v6_rel_read_cost(const RelOptInfo *rel)
 	return sift_agg_cold_share(rel->pages) * rel->pages * spc_seq + rel->baserestrictcost.startup + rel->tuples * (cpu_tuple_cost + rel->baserestrictcost.per_tuple);
 }
 
+/* the comparisons of the strings of a key of the index under its collation when it is not C: those of each level of a descent */
+static double
+collate_ops(const Path *scan)
+{
+	const IndexPath *ip = (const IndexPath *) (IsA(scan, BitmapHeapPath) ? ((const BitmapHeapPath *) scan)->bitmapqual : scan);
+	const Oid	coll = IsA(ip, IndexPath) ? ip->indexinfo->indexcollations[0] : InvalidOid;
+
+	return OidIsValid(coll) && !sift_collate_is_c(coll) ? ceil(log2(Max(scan->parent->tuples, 2.0))) * SIFT_COLLATE_CMP_OPS : 0;
+}
+
 /* a scan of an index of a relation the cache holds that gives rows rows: its descents, the entries and rows it finds and the heap pages they are on, and its page reads for the share the cache does not hold */
 static Cost
 cached_index_cost(const Path *scan, double rows, double descents)
 {
 	const RelOptInfo *rel = scan->parent;
-	const Cost	cpu = (descents * SIFT_INDEX_DESCENT_OPS + Min(rows, Max((double) rel->pages, 1.0)) * SIFT_HEAP_VISIT_OPS) * cpu_operator_cost +
+	const Cost	cpu = (descents * (SIFT_INDEX_DESCENT_OPS + collate_ops(scan)) + Min(rows, Max((double) rel->pages, 1.0)) * SIFT_HEAP_VISIT_OPS) * cpu_operator_cost +
 		rows * (cpu_index_tuple_cost + cpu_tuple_cost + rel->baserestrictcost.per_tuple);
 
 	return Min(cpu + sift_agg_cold_share(rel->pages) * scan->total_cost, scan->total_cost);
 }
 
-/* the inner side of a nested loop that probes an index for each row of its outer side */
-static bool
-is_probe(const Path *p)
+/* the plan under the LIMIT, the projections and the scans of a sub-select of a plan */
+static const Path *
+under_wrappers(const Path *p)
 {
-	return p->param_info != NULL && (IsA(p, IndexPath) || IsA(p, BitmapHeapPath));
+	for (;;)
+		if (IsA(p, LimitPath))
+			p = ((const LimitPath *) p)->subpath;
+		else if (IsA(p, ProjectionPath))
+			p = ((const ProjectionPath *) p)->subpath;
+		else if (IsA(p, SubqueryScanPath))
+			p = ((const SubqueryScanPath *) p)->subpath;
+		else
+			return p;
+}
+
+/* an index scan keyed by a parameter: of a parameterized path, or of the plan of a sub-select run for each outer row with the outer columns as parameters */
+static bool
+param_keyed(const Path *scan)
+{
+	const IndexPath *ip = (const IndexPath *) (IsA(scan, BitmapHeapPath) ? ((const BitmapHeapPath *) scan)->bitmapqual : scan);
+
+	if (scan->param_info != NULL)
+		return true;
+	if (!IsA(ip, IndexPath))
+		return false;
+	foreach_node(IndexClause, ic, ip->indexclauses)
+		if (!bms_is_empty(pull_paramids(ic->rinfo->clause)))
+			return true;
+	return false;
+}
+
+/* the index scan the inner side of a nested loop probes for each row of its outer side (under the LIMIT of a sub-select run for each row); NULL for none */
+static const Path *
+probe_of(const Path *inner)
+{
+	const Path *scan = under_wrappers(inner);
+
+	return inner->param_info != NULL && (IsA(scan, IndexPath) || IsA(scan, BitmapHeapPath)) && param_keyed(scan) ? scan : NULL;
+}
+
+Cost
+sift_v6_probe_run_cost(const Path *inner)
+{
+	const Path *probe = probe_of(inner);
+
+	if (probe == NULL)
+		return -1;
+	return cached_index_cost(probe, Min(inner->rows, probe->rows), 1) + (probe != inner ? SIFT_SUBSELECT_RUN_OPS * cpu_operator_cost : 0);
 }
 
 /* the path whose rows child passes on, projected, sorted or gathered from workers; NULL for any other */
@@ -756,9 +811,10 @@ dim_price(const Path *child, bool keyed)
 		const JoinPath *jp = (const JoinPath *) child;
 		const Path *outer = jp->outerjoinpath,
 				   *inner = jp->innerjoinpath;
+		const Cost	run = sift_v6_probe_run_cost(inner);
 
-		if (is_probe(inner))
-			return dim_price(outer, keyed) + outer->rows * cached_index_cost(inner, inner->rows, 1) + child->rows * cpu_tuple_cost;
+		if (run >= 0)
+			return dim_price(outer, keyed) + outer->rows * run + child->rows * cpu_tuple_cost;
 		return dim_price(outer, keyed) + dim_price(inner, keyed) + child->total_cost - outer->total_cost - inner->total_cost;
 	}
 	if (ip != NULL)

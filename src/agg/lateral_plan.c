@@ -20,13 +20,17 @@
 #include "optimizer/tlist.h"
 #include "parser/parse_clause.h"
 #include "parser/parse_oper.h"
+#include "parser/parse_relation.h"
 #include "parser/parsetree.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/selfuncs.h"
 
 #include "agg/safety.h"
 #include "agg/agg.h"
 #include "agg/plan/int.h"
+#include "agg/cost/card.h"
+#include "agg/lateral_keys.h"
 #include "agg/lateral_plan.h"
 #include "agg/source_rel.h"
 #include "agg/expr/pg.h"
@@ -740,6 +744,140 @@ sift_v6_lateral_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelO
 	return true;
 }
 
+/* the keys of the fact rows: SELECT DISTINCT the columns of the fact table the sub-select reads FROM it WHERE those of its own conditions a query of it can take (the others keep more keys) */
+static Query *
+keys_query(PlannerInfo *root, const RelOptInfo *fact, List *cols)
+{
+	Query	   *q = makeNode(Query);
+	RangeTblEntry *rte = copyObject(planner_rt_fetch(fact->relid, root));
+	RangeTblRef *ref = makeNode(RangeTblRef);
+	Index	   *map = palloc0((fact->relid + 1) * sizeof(Index));
+	List	   *quals = NIL;
+	int			resno = 0;
+
+	if (rte->perminfoindex != 0)
+	{
+		q->rteperminfos = list_make1(copyObject(getRTEPermissionInfo(root->parse->rteperminfos, rte)));
+		rte->perminfoindex = 1;
+	}
+	rte->securityQuals = NIL;
+	q->commandType = CMD_SELECT;
+	q->querySource = QSRC_ORIGINAL;
+	q->canSetTag = true;
+	q->rtable = list_make1(rte);
+	ref->rtindex = 1;
+	map[fact->relid] = 1;
+	foreach_node(RestrictInfo, ri, fact->baserestrictinfo)
+	{
+		Remap		m = {map, true};
+		Node	   *c = remap_columns((Node *) ri->clause, &m);
+
+		if (m.ok)
+			quals = lappend(quals, c);
+	}
+	q->jointree = makeFromExpr(list_make1(ref), quals == NIL ? NULL : (Node *) make_ands_explicit(quals));
+	foreach_node(Var, c, cols)
+	{
+		TargetEntry *te = makeTargetEntry((Expr *) makeVar(1, c->varattno, c->vartype, c->vartypmod, c->varcollid, 0), ++resno, NULL, false);
+
+		te->resname = psprintf("sift_col%d", resno);
+
+		q->targetList = lappend(q->targetList, te);
+		q->distinctClause = lappend(q->distinctClause, sort_clause(q, te));
+	}
+	return q;
+}
+
+/*
+ * the sub-select run for each key of the fact rows, as PostgreSQL runs it for each row: SELECT its outputs, the keys FROM (keys_query) k CROSS JOIN LATERAL (the sub-select, its columns of the
+ * fact table those of k) s; a key the sub-select gives no row has none, as the LEFT JOIN of the statement gives its rows no match
+ */
+static Query *
+keyed_query(PlannerInfo *root, const RelOptInfo *lateral, const Query *sub, const RelOptInfo *fact, const Ties *t, List *cols)
+{
+	Query	   *q = makeNode(Query);
+	Query	   *s = sift_v6_key_cols_query(sub, fact->relid, cols);
+	RangeTblRef *refs[2] = {makeNode(RangeTblRef), makeNode(RangeTblRef)};
+	int			k = 0;
+
+	q->commandType = CMD_SELECT;
+	q->querySource = QSRC_ORIGINAL;
+	q->canSetTag = true;
+	q->rtable = list_make2(sift_v6_subquery_rte(keys_query(root, fact, cols), "sift_keys", false), sift_v6_subquery_rte(s, "sift_probe", true));
+	refs[0]->rtindex = 1;
+	refs[1]->rtindex = 2;
+	q->jointree = makeFromExpr(list_make2(refs[0], refs[1]), NULL);
+	foreach_node(TargetEntry, te, s->targetList)
+		if (!te->resjunk)
+		{
+			Expr	   *e = needed_column(lateral, te->resno) ? (Expr *) makeVarFromTargetEntry(2, te) :
+				(Expr *) makeNullConst(exprType((Node *) te->expr), exprTypmod((Node *) te->expr), exprCollation((Node *) te->expr));
+
+			q->targetList = lappend(q->targetList, makeTargetEntry(e, list_length(q->targetList) + 1, te->resname, false));
+		}
+	foreach_ptr(Node, probe, t->probes)
+		q->targetList = lappend(q->targetList, makeTargetEntry((Expr *) sift_v6_key_cols((Node *) probe, fact->relid, cols), list_length(q->targetList) + 1, psprintf("sift_key%d", ++k), false));
+	return q;
+}
+
+/*
+ * The dimension of the lateral relation read by probes of its sub-select for the keys of the fact rows (keyed_query), where the sub-select is cut to its first row and reads nothing outside it
+ * but the columns of the fact table (a plain table) its keys are equal to, so that each key is one row of keys_query, and the planner may make a nested loop of the keys and the sub-select;
+ * NULL for none
+ */
+static RelOptInfo *
+keyed_dim(PlannerInfo *root, RelOptInfo *lateral, Index relid, const RelOptInfo *fact)
+{
+	const RangeTblEntry *lrte = planner_rt_fetch(lateral->relid, root);
+	const RangeTblEntry *frte = planner_rt_fetch(fact->relid, root);
+	Ties		t = {0};
+	List	   *cols;
+	SiftV6LateralDim ld;
+	PlannerInfo *sub;
+	Path	   *path;
+	const JoinPath *loop;
+	Cost		run;
+	int64		from,
+				to;
+
+	if (!sift_nestloop_allowed(lateral) || frte->rtekind != RTE_RELATION || (frte->inh && has_subclass(frte->relid)) || ranked_rows(lrte->subquery, &from, &to) || !split_ties(lrte->subquery, &t))
+		return NULL;
+	cols = sift_v6_fact_cols(lrte->subquery, fact->relid);
+	if (cols == NIL || t.gates != NIL || list_length(cols) != list_length(t.probes))
+		return NULL;
+	foreach_ptr(Node, probe, t.probes)
+		if (!IsA(probe, Var) || ((const Var *) probe)->varno != fact->relid)
+			return NULL;
+	sub = sift_subquery_planner(root->glob, keyed_query(root, lateral, lrte->subquery, fact, &t, cols), root, lrte->eref->aliasname);
+	ld.rel = dimension_rel(root, lateral, relid, sub, &t, &ld);
+	if (ld.rel == NULL || !dimension_quals(ld.rel, lateral, NULL))
+		return NULL;
+	set_cheapest(fetch_upper_rel(sub, UPPERREL_FINAL, NULL));
+	path = fetch_upper_rel(sub, UPPERREL_FINAL, NULL)->cheapest_total_path;
+	loop = (const JoinPath *) (IsA(path, ProjectionPath) ? ((const ProjectionPath *) path)->subpath : path);
+	if (!IsA(loop, NestPath) || (run = sift_v6_probe_run_cost(loop->innerjoinpath)) < 0)
+		return NULL;
+	path = dimension_path(ld.rel, path);
+	path->rows = ld.rel->rows = sift_v6_fact_keys(root, fact, cols);
+	path->total_cost = sift_v6_dim_cost(loop->outerjoinpath) + path->rows * (run + cpu_tuple_cost);
+	ld.rel->pathlist = ld.rel->cheapest_parameterized_paths = list_make1(path);
+	ld.rel->cheapest_startup_path = ld.rel->cheapest_total_path = path;
+	return ld.rel;
+}
+
+/*
+ * what the node pays to read the dimension of rel into its table, as the plans of a dimension are chosen (sift_v6_read_cost): a keyed one the keys of the fact rows read and a run of the
+ * sub-select for each, the other the plan of its query as the cache holds the pages it reads
+ */
+static Cost
+dim_load(const RelOptInfo *rel, bool keyed)
+{
+	const Path *path = rel->cheapest_total_path;
+	const Path *sub = ((const SubqueryScanPath *) path)->subpath;
+
+	return (keyed ? path->total_cost : sift_v6_read_cost(sub) + path->total_cost - sub->total_cost) + rel->rows * cpu_operator_cost * 2.0;
+}
+
 /* the probe of the first key where the outer row passes the gates, else NULL, which matches no row of the sub-select: a row that fails a gate has none, as the sub-select gives it no row */
 static const Node *
 gated_probe(const Node *probe, List *gates)
@@ -763,12 +901,15 @@ sift_v6_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map,
 {
 	SiftV6JoinDim *d = &sh->dim[at];
 	SiftV6LateralDim ld;
+	RelOptInfo *keyed;
 
 	if (!sift_v6_lateral_dim(root, home, map, lateral, relid, &ld))
 		return false;
 	if (ld.gates != NIL)
 		ld.probe[0] = gated_probe(ld.probe[0], ld.gates);
-	d->rel = ld.rel;
+	keyed = map == NULL ? keyed_dim(root, lateral, relid, sh->fact) : NULL;
+	d->probed = keyed != NULL && dim_load(keyed, true) < dim_load(ld.rel, false);
+	d->rel = d->probed ? keyed : ld.rel;
 	d->lateral = true;
 	for (int k = 0; k < ld.nkeys; k++)
 	{

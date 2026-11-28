@@ -50,7 +50,8 @@ typedef struct SiftV6XSeries
 typedef struct SiftV6XDim
 {
 	SiftV6JoinMode mode;
-	bool		first_row;		/* a lateral sub-select cut to its first row (agg/lateral_plan.h) */
+	bool		first_row;		/* a lateral sub-select cut to its first row (agg/lateral_plan.h), read as the first row of each key of its table */
+	bool		probed;			/* ... read by probes of the sub-select for the keys of the fact rows */
 	int			nkeys;
 	int			fatt[SIFT_STAR_MAX_KEYS];	/* the attribute of the index each key is of the fact table (fsrc SV6SRC_ATTR) */
 	Oid			ftype[SIFT_STAR_MAX_KEYS];

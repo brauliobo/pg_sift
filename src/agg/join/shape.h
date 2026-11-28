@@ -31,6 +31,7 @@ typedef struct SiftV6JoinDim
 	int			kpos[SIFT_STAR_MAX_KEYS];	/* the position of a computed key in the tuples of path */
 	const Node *kexpr[SIFT_STAR_MAX_KEYS];	/* the expression of the columns of the dimension that its key is, which its plan computes (NULL: the column key names); key is then a Var of its type only */
 	bool		lateral;		/* a lateral sub-select cut to one row: its keys are the equalities it ties itself to the relations before it with (v6_lateral_plan.h) */
+	bool		probed;			/* ... read by probes of the sub-select for the keys of the fact rows, not as the first row of each key of its table */
 } SiftV6JoinDim;
 
 typedef struct SiftV6JoinShape

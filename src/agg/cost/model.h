@@ -55,6 +55,12 @@
  */
 #define SIFT_INDEX_DESCENT_OPS	27.0
 #define SIFT_HEAP_VISIT_OPS		7.0
+/*
+ * a run of the plan of a sub-select for one key, beyond the probe of its index: its LIMIT and scans started again and its row projected (2.8 us a key warm in all, against 4.7 ms for the table
+ * of 20,000 rows read whole), and a comparison of two strings under a collation other than C at each level of a descent (4.4 us a key under an ICU collation)
+ */
+#define SIFT_SUBSELECT_RUN_OPS	60.0
+#define SIFT_COLLATE_CMP_OPS	3.0
 
 typedef struct SiftCostInputs
 {
