@@ -790,7 +790,10 @@ push_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	sift_v6_explain_index(es, RelationGetRelid(st->spec->is_table ? st->heap : st->index), st->spec->is_table);
 	ExplainPropertyText("Join", "pushed into the scan as a key", es);
 	if (st->ran)
+	{
 		ExplainPropertyInteger("Join Keys Pushed", NULL, st->nvalues, es);
+		ExplainPropertyInteger("Join Key Filters", NULL, 1, es);
+	}
 	sift_v6_explain_groups(st->spec, st->order, 0, es);
 	sift_v6_explain_lookup_reads(node->custom_ps, es);
 	if (st->router != NULL)
