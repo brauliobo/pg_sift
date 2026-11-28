@@ -22,6 +22,12 @@ sift_rowlock_txn_cx(void)
 	return txn_cx;
 }
 
+bool
+sift_cache_room(Size need)
+{
+	return true;
+}
+
 SubTransactionId
 GetCurrentSubTransactionId(void)
 {
@@ -72,7 +78,7 @@ fail(const char *what)
 }
 
 static SiftRowLockKey
-key_of(uint64 tid)
+row_key(uint64 tid)
 {
 	SiftRowLockKey k = {0};
 
@@ -89,7 +95,7 @@ check(void)
 
 	for (int32 i = sift_touched_sub_first(1); i >= 0; i = sift_touched_next((uint32) i))
 	{
-		SiftRowLockKey k = sift_touched_at((uint32) i)->key;
+		SiftRowLockKey k = sift_touched_at((uint32) i).key;
 
 		if ((uint32) i >= ntouched || ++seen > ntouched)
 			fail("the list leaves the array");
@@ -113,7 +119,7 @@ run(uint32 rows, bool model)
 	t0 = clock_ns();
 	for (uint32 i = 0; i < rows; i++)
 	{
-		SiftRowLockKey k = key_of(i + 1);
+		SiftRowLockKey k = row_key(i + 1);
 
 		if (!sift_touched_add(&k, 1) || sift_touched_add(&k, 1))
 			fail("an add is not once");
@@ -129,7 +135,7 @@ run(uint32 rows, bool model)
 
 		if (rnd() % 3 == 0)
 		{
-			SiftRowLockKey k = sift_touched_at(at)->key;
+			SiftRowLockKey k = sift_touched_at(at).key;
 
 			sift_touched_forget(&k);
 			if (is_touched(&k, GetCurrentTransactionId()))
@@ -137,7 +143,7 @@ run(uint32 rows, bool model)
 		}
 		else
 		{
-			SiftRowLockKey k = sift_touched_at(at)->key;
+			SiftRowLockKey k = sift_touched_at(at).key;
 
 			moved = sift_touched_remove(at);
 			(void) next;
@@ -166,7 +172,7 @@ walk(uint32 rows, unsigned modulus)
 	sift_touched_reset();
 	for (uint32 r = 0; r < rows; r++)
 	{
-		SiftRowLockKey k = key_of(r + 1);
+		SiftRowLockKey k = row_key(r + 1);
 
 		(void) sift_touched_add(&k, 1);
 		kept += r % modulus != 0;
@@ -176,7 +182,7 @@ walk(uint32 rows, unsigned modulus)
 		int32		next = sift_touched_next((uint32) i),
 					moved;
 
-		if ((sift_touched_at((uint32) i)->key.tid - 1) % modulus != 0)
+		if ((sift_touched_at((uint32) i).key.tid - 1) % modulus != 0)
 		{
 			i = next;
 			continue;
@@ -193,7 +199,7 @@ walk(uint32 rows, unsigned modulus)
 		fail("the walk left other rows than the ones that did not match");
 	check();
 	for (i = sift_touched_sub_first(1); i >= 0; i = sift_touched_next((uint32) i))
-		if ((sift_touched_at((uint32) i)->key.tid - 1) % modulus == 0)
+		if ((sift_touched_at((uint32) i).key.tid - 1) % modulus == 0)
 			fail("a matching row is left");
 	sift_touched_reset();
 }

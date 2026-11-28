@@ -55,6 +55,12 @@ sift_rowlock_txn_cx(void)
 	return CurrentMemoryContext;
 }
 
+bool
+sift_cache_room(Size need)
+{
+	return true;
+}
+
 TransactionId
 GetCurrentTransactionId(void)
 {
