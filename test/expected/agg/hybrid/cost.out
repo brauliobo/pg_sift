@@ -1,4 +1,4 @@
--- The planner chooses between the hybrid node and PostgreSQL's own plan by cost. A tenant whose ACL names a few items, which a btree probe reads in a fraction of a millisecond, keeps the standard plan; a large one, a generic plan and a plan without nested loops take the hybrid node. Every result is compared with the standard plan.
+-- The planner chooses between the hybrid node and PostgreSQL's own plan by cost. A tenant whose ACL names a few items, which a btree probe reads in a fraction of a millisecond, keeps the standard plan; so does a large one, whose ACL a hash join meets as fast (40,000 rows: 4.7 ms against 6.3 ms for the hybrid node). A mid tenant and a generic plan take the hybrid node. Every result is compared with the standard plan.
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
@@ -42,7 +42,7 @@ $$ SELECT format('SELECT region, count(*), sum(amount), avg(amount), max(amount)
 SELECT name, ct_node(ct_sql(tenant, term, false)) AS custom_plan, (ct_cmp(ct_sql(tenant, term, false), ct_sql(tenant, term, true))).* FROM ct_q ORDER BY name;
      name     |  custom_plan  | rows | diff 
 --------------+---------------+------+------
- large_common | SiftHybridAgg |    1 |    0
+ large_common | standard      |    1 |    0
  large_rare   | standard      |    1 |    0
  mid_common   | SiftHybridAgg |    3 |    0
  mid_rare     | standard      |    3 |    0
@@ -54,7 +54,7 @@ SET enable_nestloop = off;
 SELECT name, ct_node(ct_sql(tenant, term, false)) AS without_nested_loop FROM ct_q ORDER BY name;
      name     | without_nested_loop 
 --------------+---------------------
- large_common | SiftHybridAgg
+ large_common | standard
  large_rare   | standard
  mid_common   | SiftHybridAgg
  mid_rare     | standard
@@ -67,7 +67,7 @@ SET enable_indexscan = off;
 SELECT name, ct_node(ct_sql(tenant, term, false)) AS without_index_scan FROM ct_q ORDER BY name;
      name     | without_index_scan 
 --------------+--------------------
- large_common | SiftHybridAgg
+ large_common | standard
  large_rare   | standard
  mid_common   | SiftHybridAgg
  mid_rare     | standard
@@ -81,10 +81,10 @@ SET effective_cache_size = '8kB';
 SELECT name, ct_node(ct_sql(tenant, term, false)) AS cold_heap FROM ct_q ORDER BY name;
      name     |   cold_heap    
 --------------+----------------
- large_common | SiftHybridAgg
- large_rare   | SiftHybridScan
+ large_common | standard
+ large_rare   | standard
  mid_common   | SiftHybridAgg
- mid_rare     | SiftHybridScan
+ mid_rare     | SiftHybridAgg
  small_common | SiftHybridAgg
  small_rare   | SiftHybridScan
 (6 rows)

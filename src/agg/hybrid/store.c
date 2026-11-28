@@ -271,8 +271,6 @@ init_quals(HybridState *st, CustomScan *cs)
 	st->nexists = list_length(exists_forms);
 }
 
-#define HYB_ARRAY_GUESS 10		/* the values the planner assumes of an array it cannot see (estimate_array_length) */
-
 /* The values of a key set: one of more than the store takes as an IN list is left to the quals the rows are tested by */
 static int
 key_set_size(const ScanKeyData *sk)
@@ -285,11 +283,11 @@ key_set_size(const ScanKeyData *sk)
 	return ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a));
 }
 
-/* The share of the rows a key set of n values keeps, over the HYB_ARRAY_GUESS values the planner assumed of one it cannot see; all the rows for a set the store does not take */
+/* The share of the rows a key set of n values keeps, over the SIFT_HYB_ARRAY_GUESS values the planner assumed of one it cannot see; all the rows for a set the store does not take */
 static double
 key_set_scale(const HybridState *st, int n)
 {
-	return (n > SIFT_HYB_ACL_PUSH_MAX ? st->est[0] : n) / (double) HYB_ARRAY_GUESS;
+	return (n > SIFT_HYB_ACL_PUSH_MAX ? st->est[0] : n) / (double) SIFT_HYB_ARRAY_GUESS;
 }
 
 /*
@@ -408,7 +406,7 @@ sift_hybrid_pick_direction(HybridState *st, bool agg)
 {
 	SiftHybridEst e = {
 		.host = st->host,.rows = st->est[0],.granules = st->est[1],.col_granules = Min(st->est[1], surviving_granules(st)),.heap_fetch = st->est[3],.row_fetch = st->est[3],.sel_col = Min(1.0, st->est[4] * st->key_scale),
-		.sel_bm25 = Min(1.0, sift_plan_docs(st->plan) / Max(st->est[0], 1.0)),.limit = st->est[5],.hit_budget = work_mem * 1024.0,
+		.sel_bm25 = Min(1.0, sift_plan_docs(st->plan) / Max(st->est[0], 1.0)),.postings = Max(sift_plan_est_postings(st->plan), sift_plan_docs(st->plan)),.limit = st->est[5],.hit_budget = work_mem * 1024.0,
 		.ranked = list_nth_int(linitial(((CustomScan *) st->css.ss.ps.plan)->custom_private), SIFT_HYBP_RANKED) != 0,.has_col_quals = sift_hybrid_has_store_quals(st),
 		.covered = st->covered,.sel_acl = 1.0,.has_residual = st->residual,.agg_mode = agg,.allvisfrac = st->est[6]
 	};

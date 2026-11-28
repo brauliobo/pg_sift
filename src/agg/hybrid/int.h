@@ -27,6 +27,7 @@
 #include "bm25/eval/eval.h"
 
 #define SIFT_HYB_ACL_PUSH_MAX		4096	/* the keys the scan takes as an IN list; a larger set filters the rows the scan hands over */
+#define SIFT_HYB_ARRAY_GUESS		10		/* the values the planner assumes of an array it cannot see (estimate_array_length) */
 
 typedef enum SiftHybridPriv
 {

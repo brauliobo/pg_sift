@@ -17,6 +17,8 @@
 #include "core/tidbridge.h"
 
 #define SIFT_HYB_WIN	0.9			/* a direction must cost this fraction of the standard plan */
+#define SIFT_HYB_HEAP_ROW	0.135	/* the heap row of a hit fetched from a warm cache, on the scale of agg/hybrid/hybrid.c: 450 ns */
+#define SIFT_HYB_TABLE_ROW	0.2		/* the row of a sift_table read by its TID and decoded from its store: 650 ns */
 
 typedef enum SiftHybridDir
 {
@@ -44,10 +46,11 @@ typedef struct SiftHybridEst
 	double		row_fetch;				/* cost of giving one hit as a row: the heap fetch, or the fetch of the row of a sift_table by its TID */
 	double		sel_col;				/* rows the structured quals keep, from the skip index and the statistics */
 	double		sel_bm25;				/* rows the query matches, from the dictionaries' document frequencies */
+	double		postings;				/* the postings of the query's terms, which the text scan walks for all of its matches */
 	double		limit;					/* LIMIT of a ranked scan, 0 without */
 	double		hit_budget;				/* bytes of work_mem the ranked search may hold for the hits no LIMIT bounds, 0 for any */
 	bool		ranked;					/* ORDER BY score */
-	bool		has_col_quals;
+	bool		has_col_quals;			/* the store decides structured quals: it decodes their columns on the rows it reads */
 	bool		covered;				/* the store holds every column the query reads */
 	double		sel_acl;				/* rows the semi join of a tenant's key set lets through (1 without one); part of sel_col */
 	bool		has_residual;			/* a qual the store does not decide stays for the heap */
@@ -69,7 +72,7 @@ typedef struct SiftHybridCosts
 /* The fraction of granules of rows_per_granule rows that a selectivity sel leaves when the rows are placed at random */
 extern double sift_hybrid_granule_hit(double sel, double rows_per_granule);
 
-/* A direction of cost beats the standard plan by SIFT_HYB_WIN: a hybrid scan costs at least the setup it pays before its first row */
+/* A direction of cost beats the standard plan by SIFT_HYB_WIN */
 extern bool sift_hybrid_beats(double cost, const SiftHybridCosts *costs);
 
 /* The direction that beats the standard plan by the margin of SIFT_HYB_WIN, SIFT_HYB_NONE when none does; costs (when not NULL) tells why */

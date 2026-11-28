@@ -32,6 +32,7 @@
 #include "utils/selfuncs.h"
 
 #include "agg/agg.h"
+#include "agg/source_rel.h"
 #include "agg/hybrid/core.h"
 #include "agg/hybrid/int.h"
 #include "agg/hybrid/quals.h"
@@ -82,6 +83,8 @@ typedef struct HybridPlan
 	bool		ranked;
 	int64		k;
 	Expr	   *keyset;			/* the hint of hybrid_semi_plan.c, (col = ANY (set)) IS NOT UNKNOWN */
+	ScalarArrayOpExpr *key_set;	/* the key set the store takes */
+	double		key_scale;		/* the values its init plan is estimated to return over the SIFT_HYB_ARRAY_GUESS values its selectivity assumes; 1 when a parameter leaves them unknown */
 } HybridPlan;
 
 /* The column of the store (0-based) a heap attribute is: the column of the index, or the attribute of the table; -1: the store does not hold it */
@@ -228,6 +231,28 @@ classify_table_quals(HybridPlan *h)
 	return true;
 }
 
+/* The keys of the set of an array an init plan makes, as the planner estimates them (the plan's LIMIT bounds them) */
+static double
+init_plan_rows(PlannerInfo *root, Param *param)
+{
+	if (param->paramkind == PARAM_EXEC)
+		foreach_node(SubPlan, sp, root->init_plans)
+			if (list_member_int(sp->setParam, param->paramid))
+				return ((Plan *) list_nth(root->glob->subplans, sp->plan_id - 1))->plan_rows;
+	return 0;
+}
+
+/* The share a key set's init plan is estimated to keep over the share its selectivity took for an array it cannot see, as the executor scales it once the set is bound (key_set_scale of
+ * agg/hybrid/store.c); 1 for a set that is no init plan's */
+static double
+key_set_scale(PlannerInfo *root, ScalarArrayOpExpr *sa, double tuples)
+{
+	Node	   *set = lsecond(sa->args);
+	const double n = IsA(set, Param) ? init_plan_rows(root, (Param *) set) : 0;
+
+	return n <= 0 ? 1.0 : (n > SIFT_HYB_ACL_PUSH_MAX ? Max(tuples, 1.0) : n) / SIFT_HYB_ARRAY_GUESS;
+}
+
 static bool
 classify_quals(HybridPlan *h)
 {
@@ -250,6 +275,7 @@ classify_quals(HybridPlan *h)
 			{
 				h->quals = lappend(h->quals, norm);
 				h->qinfo = lappend_int(lappend_int(lappend_int(h->qinfo, SHQ_KEYSET), q.col), 0);
+				h->key_set = (ScalarArrayOpExpr *) ((BooleanTest *) ri->clause)->arg;
 			}
 			continue;
 		}
@@ -356,17 +382,6 @@ store_covers(HybridPlan *h)
 	return true;
 }
 
-/* The keys of the set of an array an init plan makes, as the planner estimates them (the plan's LIMIT bounds them) */
-static double
-init_plan_rows(PlannerInfo *root, Param *param)
-{
-	if (param->paramkind == PARAM_EXEC)
-		foreach_node(SubPlan, sp, root->init_plans)
-			if (list_member_int(sp->setParam, param->paramid))
-				return ((Plan *) list_nth(root->glob->subplans, sp->plan_id - 1))->plan_rows;
-	return 0;
-}
-
 /* The keys a plan that probes the table by the tenant's key set reads, when a btree starts on the column the set names and the set is known (not a parameter's value); else 0. A query that reads the score gets it from the text index, so no probe serves it */
 static double
 probe_rows(HybridPlan *h)
@@ -390,22 +405,71 @@ probe_rows(HybridPlan *h)
 	return 0;
 }
 
+static bool
+is_exists_subplan(Node *n)
+{
+	if (IsA(n, SubPlan))
+		return ((SubPlan *) n)->subLinkType == EXISTS_SUBLINK;
+	return IsA(n, AlternativeSubPlan) && is_exists_subplan(linitial(((AlternativeSubPlan *) n)->subplans));
+}
+
+/* [(] EXISTS (..) [) IS TRUE]: the sub-select of the planner's key set (agg/hybrid/semi_plan.c) says it as a SubPlan, or the choice between its plans */
+static bool
+is_exists_clause(Expr *clause)
+{
+	Node	   *n = (Node *) clause;
+
+	if (IsA(n, BooleanTest) && ((BooleanTest *) n)->booltesttype == IS_TRUE)
+		n = (Node *) ((BooleanTest *) n)->arg;
+	return is_exists_subplan(n);
+}
+
+/* A qual stays for the heap to check on each match: a residual, but for a tenant's EXISTS whose key set the store takes, which leaves the rows exact (sift_hybrid_rows_exact) */
+static bool
+heap_checks(HybridPlan *h)
+{
+	const bool	set_taken = h->key_set != NULL && h->key_scale * SIFT_HYB_ARRAY_GUESS <= SIFT_HYB_ACL_PUSH_MAX;
+
+	foreach_ptr(Expr, c, h->residuals)
+		if (!(set_taken && is_exists_clause(c)))
+			return true;
+	return false;
+}
+
+/* The share of the granules of the store its zones, TID envelopes and lead key leave for the structured quals (the clauses the store decides) */
+static double
+store_prune(HybridPlan *h)
+{
+	List	   *pushed = NIL;
+
+	foreach_node(RestrictInfo, ri, h->rel->baserestrictinfo)
+		if (ri != h->match && !list_member_ptr(h->residuals, ri->clause))
+			pushed = lappend(pushed, ri);
+	if (h->store.is_table)
+		return sift_v6_table_prune(h->root, h->rel->relid, pushed, sift_v6_table_lead(h->store.relid));
+	return sift_v6_index_prune(h->root, h->rel, h->store.index, pushed);
+}
+
 static void
 estimate(HybridPlan *h, SiftHybridEst *e)
 {
 	RelOptInfo *rel = h->rel;
+	const double key_scale = h->key_scale = h->key_set != NULL && !h->params ? key_set_scale(h->root, h->key_set, rel->tuples) : 1.0;
 	double		rows = Max(rel->tuples, 1.0),
 				granules = Max(1.0, ceil(rows / SIFT_GRANULE_ROWS)),
-				sel_col = h->quals == NIL ? 1.0 : clauselist_selectivity(h->root, h->quals, rel->relid, JOIN_INNER, NULL),
-				cold = 1.0 - Min(1.0, (double) effective_cache_size / Max((double) rel->pages, 1.0));
+				sel_col = h->quals == NIL ? 1.0 : Min(1.0, clauselist_selectivity(h->root, h->quals, rel->relid, JOIN_INNER, NULL) * key_scale),
+				cold = 1.0 - Min(1.0, (double) effective_cache_size / Max((double) rel->pages, 1.0)),
+				sel_bm25 = clause_selectivity(h->root, (Node *) h->match_expr, rel->relid, JOIN_INNER, NULL),
+				postings = sift_query_postings(h->text, list_make1(h->query));
 
 	*e = (SiftHybridEst) {
 		.host = h->store.is_table ? SIFT_HYB_HOST_TABLE : SIFT_HYB_HOST_COL,.rows = rows,.granules = granules,
-		.col_granules = granules * sift_hybrid_granule_hit(sel_col, rows / granules),
-		.heap_fetch = h->store.is_table ? SIFT_TABLE_VET_OPS * cpu_operator_cost : cpu_tuple_cost + random_page_cost * cold,.row_fetch = sift_v6_fetch_cost(h->store.is_table) + random_page_cost * cold,.sel_col = sel_col,
-		.sel_bm25 = clause_selectivity(h->root, (Node *) h->match_expr, rel->relid, JOIN_INNER, NULL),
+		.col_granules = granules * (h->disjunct ? sift_hybrid_granule_hit(sel_col, rows / granules) : store_prune(h)),
+		.heap_fetch = h->store.is_table ? SIFT_TABLE_VET_OPS * cpu_operator_cost : SIFT_HYB_HEAP_ROW + random_page_cost * cold,
+		.row_fetch = (h->store.is_table ? SIFT_HYB_TABLE_ROW : SIFT_HYB_HEAP_ROW) + random_page_cost * cold,.sel_col = sel_col,
+		.sel_bm25 = sel_bm25,.postings = postings > 0 ? postings : rows * sel_bm25,
 		.limit = h->k,.hit_budget = work_mem * 1024.0,.ranked = h->ranked,.has_col_quals = h->quals != NIL,.covered = store_covers(h),
-		.sel_acl = 1.0,.has_residual = h->residual,.bm25_dict_cost = sift_dict_cost(h->text, list_make1(h->query)),.allvisfrac = rel->allvisfrac
+		.sel_acl = 1.0,.has_residual = heap_checks(h),.bm25_dict_cost = sift_dict_cost(h->text, list_make1(h->query)),.allvisfrac = rel->allvisfrac
 	};
 	e->probe_rows = probe_rows(h);
 	e->probeable = e->probe_rows > 0;
@@ -413,9 +477,9 @@ estimate(HybridPlan *h, SiftHybridEst *e)
 
 /* The numbers the executor needs to choose a direction once the query is bound (SIFT_HYB_ADAPTIVE) */
 static List *
-estimate_consts(const SiftHybridEst *e)
+estimate_consts(const HybridPlan *h, const SiftHybridEst *e)
 {
-	const double v[] = {e->rows, e->granules, e->col_granules, e->heap_fetch, e->sel_col, e->limit, e->allvisfrac};
+	const double v[] = {e->rows, e->granules, e->col_granules, e->heap_fetch, e->sel_col / h->key_scale, e->limit, e->allvisfrac};
 	List	   *l = NIL;
 
 	for (int i = 0; i < SIFT_NHYBE; i++)
@@ -444,11 +508,11 @@ add_path_of(HybridPlan *h, const SiftHybridEst *e, SiftHybridDir dir, double cos
 	cp->path.parallel_safe = false;
 	cp->path.parallel_aware = false;
 	cp->methods = &sift_hybrid_path_methods;
-	cp->custom_private = list_make5(ints, h->qinfo, lcons(h->query, h->quals), h->clauses, estimate_consts(e));
+	cp->custom_private = list_make5(ints, h->qinfo, lcons(h->query, h->quals), h->clauses, estimate_consts(h, e));
 	add_path(h->rel, &cp->path);
 }
 
-/* The cost of a bound query is known only at execution: the adaptive scan is priced just under the best path the planner has for a guessed one */
+/* The cost of a bound query is known only at execution: the adaptive scan is priced just under the best path the planner has for a guessed one (of the rel it adds its path to) */
 static double
 cheapest_total(RelOptInfo *rel)
 {
@@ -587,25 +651,6 @@ const CustomPathMethods sift_hybrid_path_methods = {"SiftHybridScan", sift_hybri
 
 /* ---- SiftHybridAgg: the groups folded from the rows of the store, where the statement is one the hybrid scan serves and its aggregates are those of agg/ ---- */
 
-static bool
-is_exists_subplan(Node *n)
-{
-	if (IsA(n, SubPlan))
-		return ((SubPlan *) n)->subLinkType == EXISTS_SUBLINK;
-	return IsA(n, AlternativeSubPlan) && is_exists_subplan(linitial(((AlternativeSubPlan *) n)->subplans));
-}
-
-/* [(] EXISTS (..) [) IS TRUE]: the sub-select of the planner's key set (agg/hybrid/semi_plan.c) says it as a SubPlan, or the choice between its plans */
-static bool
-is_exists_clause(Expr *clause)
-{
-	Node	   *n = (Node *) clause;
-
-	if (IsA(n, BooleanTest) && ((BooleanTest *) n)->booltesttype == IS_TRUE)
-		n = (Node *) ((BooleanTest *) n)->arg;
-	return is_exists_subplan(n);
-}
-
 /* The keys and aggregates of the groups, then the Vars of the rel that the quals read: the executor finds the columns of its quals in the entries of the scan's tlist */
 static List *
 agg_scan_tlist(RelOptInfo *rel, List *scan_tlist, List *exprs)
@@ -651,7 +696,7 @@ add_agg_path(HybridPlan *h, const SiftHybridEst *e, SiftHybridDir dir, double co
 	cp->path.rows = groups;
 	cp->path.startup_cost = cp->path.total_cost = cost + cpu_tuple_cost * groups;
 	cp->methods = &sift_hybrid_agg_path_methods;
-	cp->custom_private = list_make5(list_make3(ints, qinfo, estimate_consts(e)), exprs, sift_v6_spec_pack(spec), agg_scan_tlist(h->rel, scan_tlist, exprs), list_make2(having, makeInteger(list_length(scan_tlist))));
+	cp->custom_private = list_make5(list_make3(ints, qinfo, estimate_consts(h, e)), exprs, sift_v6_spec_pack(spec), agg_scan_tlist(h->rel, scan_tlist, exprs), list_make2(having, makeInteger(list_length(scan_tlist))));
 	add_path(out, &cp->path);
 }
 
@@ -721,7 +766,7 @@ sift_hybrid_agg_paths(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, void 
 		e.reads_score = sift_v6_spec_reads_score(&spec);
 		dir = sift_hybrid_agg_choose(&e, &costs);
 		if (h.params && sift_hybrid_both_apply(&e))
-			add_agg_path(&h, &e, SIFT_HYB_ADAPTIVE, Min(Min(costs.col_to_bm25, costs.bm25_to_col), cheapest_total(rel) * SIFT_HYB_WIN), out, &spec, scan_tlist, group_exprs, having);
+			add_agg_path(&h, &e, SIFT_HYB_ADAPTIVE, Min(Min(costs.col_to_bm25, costs.bm25_to_col), cheapest_total(out) * SIFT_HYB_WIN), out, &spec, scan_tlist, group_exprs, having);
 		else if (dir != SIFT_HYB_NONE)
 			add_agg_path(&h, &e, !h.store.is_table && sift_hybrid_both_apply(&e) ? SIFT_HYB_ADAPTIVE : dir, dir == SIFT_HYB_COL_TO_BM25 ? costs.col_to_bm25 : costs.bm25_to_col, out, &spec, scan_tlist, group_exprs, having);
 	}

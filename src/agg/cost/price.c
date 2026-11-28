@@ -354,11 +354,11 @@ lead_heap_att(const IndexOptInfo *ix)
 /* the share of the granules of the index the quals leave: what the zones of its sampled granules say of the quals the estimator describes, the share of the rows for the others on the
  * sorted lead key lead (a parameter of a generic plan; 0: none), Yao's for the rest */
 static double
-f_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, double granules, AttrNumber lead)
+f_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, double granules, AttrNumber lead, List *clauses)
 {
 	List	   *rest,
 			   *others;
-	const double zones = sift_v6_card_prune(root, rel, ix, view, &rest);
+	const double zones = sift_v6_card_prune(root, rel, ix, view, clauses, &rest);
 	uint64		lo,
 				hi;
 	double		tids = sift_v6_tid_bounds(rel->relid, rest, &lo, &hi, &others) ? tid_share(view, lo, hi) : -1.0;
@@ -369,6 +369,15 @@ f_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCa
 	share = (zones < 0 ? 1.0 : zones) * (tids < 0 ? 1.0 : tids) * sift_v6_clause_prune(root, rest, lead);
 
 	return Min(Max(share, 1.0 / granules), 1.0);
+}
+
+double
+sift_v6_index_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, List *clauses)
+{
+	const SiftCardStatsView *view = index_view(ix);
+	const double granules = view != NULL ? (double) Max(view->total_granules, 1) : Max(1.0, ceil(Max(rel->tuples, 1.0) / SIFT_GRANULE_ROWS));
+
+	return f_prune(root, rel, ix, view, granules, lead_heap_att(ix), clauses);
 }
 
 static int
@@ -634,7 +643,7 @@ scan_bytes(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, AttrNumbe
 	b->io_col_row = b->view != NULL ? Min((double) b->view->total_bytes / (Max(ix->ncolumns, 1) * b->table_rows), SIFT_WORD_BYTES) : SIFT_WORD_BYTES;
 	b->pages = Max((double) (ix != NULL ? ix->pages : rel->pages), 1.0);
 	b->surv = Min(Max(rel->rows, 1.0), b->table_rows);
-	b->f_prune = f_prune(root, rel, ix, b->view, b->granules, lead);
+	b->f_prune = f_prune(root, rel, ix, b->view, b->granules, lead, rel->baserestrictinfo);
 }
 
 static SiftCostInputs

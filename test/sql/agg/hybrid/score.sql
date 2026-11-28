@@ -1,14 +1,15 @@
--- SiftHybridAgg with sift.score(ctid) as the argument of an aggregate: the score of each hit travels with its row through the bridge into the groups, with no heap fetch on an all-visible page.
+-- SiftHybridAgg with sift.score(ctid) as the argument of an aggregate: the score of each hit travels with its row through the bridge into the groups, with no heap fetch on an all-visible page
+-- (the rows carry a payload of 384 bytes, which the scan of the text index reads from the heap for each hit).
 -- Every result is compared with the same query that the hybrid node refuses (a volatile qual is added), and the node is read from EXPLAIN.
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
-CREATE TABLE sc_docs (id int PRIMARY KEY, tenant int NOT NULL, category int NOT NULL, region text NOT NULL, amount numeric(10,2) NOT NULL, created date NOT NULL, body text NOT NULL);
+CREATE TABLE sc_docs (id int PRIMARY KEY, tenant int NOT NULL, category int NOT NULL, region text NOT NULL, amount numeric(10,2) NOT NULL, created date NOT NULL, body text NOT NULL, payload text NOT NULL);
 INSERT INTO sc_docs
 SELECT i, 1 + i % 400, 1 + i % 20, 'r' || (i % 6), ((i * 37) % 100000) / 100.0, DATE '2024-01-01' + (i % 500),
 	concat_ws(' ', CASE WHEN i % 2 = 0 THEN 'common' END, CASE WHEN i % 7 = 0 THEN 'seven' END, CASE WHEN i % 5000 = 0 THEN 'rareterm' END,
 		CASE WHEN i % 3 = 0 THEN 'three three' END, 'tok' || i % 11, 'w' || (i % 29) || ' w' || (i % 31))
-FROM generate_series(1, 40000) i;
+, repeat(md5(i::text), 12) FROM generate_series(1, 40000) i;
 CREATE INDEX sc_text ON sc_docs USING sift (body);
 CREATE INDEX sc_col ON sc_docs USING sift_col (tenant, id, category, region, amount, created);
 ANALYZE sc_docs;

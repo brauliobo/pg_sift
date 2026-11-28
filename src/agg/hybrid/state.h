@@ -85,7 +85,7 @@ typedef struct HybridState
 	IndexRuntimeKeyInfo *hint_rtkeys;
 	ScanKey		scan_keys;		/* the keys the store takes: those of keys but the sets wider than SIFT_HYB_ACL_PUSH_MAX */
 	int			nscan;
-	double		key_scale;		/* the values of the key sets the store takes (all the rows for one it does not) over the HYB_ARRAY_GUESS values the planner assumed of an array it cannot see */
+	double		key_scale;		/* the values of the key sets the store takes (all the rows for one it does not) over the SIFT_HYB_ARRAY_GUESS values the planner assumed of an array it cannot see */
 	int			ncols;
 	HybridCol  *col;
 	int		   *leaves;

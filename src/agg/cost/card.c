@@ -293,17 +293,17 @@ sift_v6_card_rel(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, con
 }
 
 double
-sift_v6_card_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, List **rest)
+sift_v6_card_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, List *clauses, List **rest)
 {
 	SiftV6CardQuery cq;
 	SiftCardEst est;
 
 	if (view == NULL || view->n_sample == 0 || may_leak(root, rel))
 	{
-		*rest = rel->baserestrictinfo;
+		*rest = clauses;
 		return -1;
 	}
-	sift_v6_card_query(rel->baserestrictinfo, rel->relid, ix, &cq);
+	sift_v6_card_query(clauses, rel->relid, ix, &cq);
 	sift_card_estimate(view, &cq.q, &est);
 	*rest = cq.rest;
 	return est.g_total > 0 ? est.g_eff / est.g_total : -1;
