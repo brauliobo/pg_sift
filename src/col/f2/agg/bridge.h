@@ -116,12 +116,6 @@ sift_f2_ndv_union(double max_part, double sum_parts, double read_rows, double to
 	return Max(est, Min(max_part, total_rows));
 }
 
-static inline int64
-sift_f2_mid(int64 lo, int64 hi)
-{
-	return (lo >> 1) + (hi >> 1) + (lo & hi & 1);
-}
-
 /*
  * How the zones of the sample (n zones in the order of the parts, nrows[i] rows each) lie: overlap, the mean share of the whole range [gmin, gmax] a zone spans (0: the zones follow one
  * another, 1: every zone spans all of it), and monotonicity, the share of the pairs that follow one another by their lower bound that rise less those that fall (-1 .. 1).
@@ -153,51 +147,66 @@ sift_f2_zone_shape(const SiftCardZone *z, const uint32 *nrows, uint32 n, int64 g
 	*mono = pairs > 0 ? (double) net / pairs : 0.0;
 }
 
-typedef struct SiftF2MidW
+/* A step of the density of the values of the zones: at value at, the rows a value holds change by dens */
+typedef struct SiftF2Step
 {
-	int64		mid;
-	uint32		w;
-} SiftF2MidW;
+	int64		at;
+	double		dens;
+} SiftF2Step;
 
 static inline int
-sift_f2_midw_cmp(const void *x, const void *y)
+sift_f2_step_cmp(const void *x, const void *y)
 {
-	const SiftF2MidW *a = x,
+	const SiftF2Step *a = x,
 			   *b = y;
 
-	return a->mid < b->mid ? -1 : a->mid > b->mid;
+	return a->at < b->at ? -1 : a->at > b->at;
 }
 
 /*
- * The fences of SIFT_CARD_HIST_BUCKETS equal-depth buckets from the middles of the zones, each weighted by its rows that are not NULL: bounds[0] and bounds[16] are the range, the rest the
- * middle that holds the quantile; 0 when fewer than two zones have values (no histogram). scratch holds n entries.
+ * The fences of SIFT_CARD_HIST_BUCKETS equal-depth buckets of the rows of the zones that are not NULL, each zone's rows spread evenly over its range (zones that each span the whole range give
+ * even buckets, zones that follow one another the quantiles of their order): bounds[0] and bounds[16] are the range; 0 when fewer than two zones have values (no histogram). scratch holds 2n
+ * entries.
  */
 static inline int
-sift_f2_zone_hist(const SiftCardZone *z, const uint32 *nrows, uint32 n, int64 gmin, int64 gmax, int64 *bounds, SiftF2MidW *scratch)
+sift_f2_zone_hist(const SiftCardZone *z, const uint32 *nrows, uint32 n, int64 gmin, int64 gmax, int64 *bounds, SiftF2Step *scratch)
 {
-	uint64		total = 0,
-				acc = 0;
+	double		total = 0,
+				acc = 0,
+				dens = 0;
 	uint32		m = 0,
-				at = 0;
+				zones = 0;
+	int			j = 1;
 
 	for (uint32 i = 0; i < n; i++)
 		if (z[i].nnull < nrows[i])
 		{
-			scratch[m++] = (SiftF2MidW) {.mid = sift_f2_mid(z[i].min, z[i].max),.w = nrows[i] - z[i].nnull};
-			total += nrows[i] - z[i].nnull;
-		}
-	if (m < 2)
-		return 0;
-	qsort(scratch, m, sizeof(SiftF2MidW), sift_f2_midw_cmp);
-	bounds[0] = gmin;
-	for (int j = 1; j < SIFT_CARD_HIST_BUCKETS; j++)
-	{
-		const uint64 want = total * j / SIFT_CARD_HIST_BUCKETS;
+			const double w = (double) (nrows[i] - z[i].nnull),
+						d = w / ((double) z[i].max - (double) z[i].min + 1.0);
 
-		while (at + 1 < m && acc + scratch[at].w <= want)
-			acc += scratch[at++].w;
-		bounds[j] = Max(Min(scratch[at].mid, gmax), bounds[j - 1]);
+			scratch[m++] = (SiftF2Step) {.at = z[i].min,.dens = d};
+			scratch[m++] = (SiftF2Step) {.at = z[i].max == PG_INT64_MAX ? PG_INT64_MAX : z[i].max + 1,.dens = -d};
+			total += w;
+			zones++;
+		}
+	if (zones < 2)
+		return 0;
+	qsort(scratch, m, sizeof(SiftF2Step), sift_f2_step_cmp);
+	bounds[0] = gmin;
+	for (uint32 e = 0; e + 1 < m && j < SIFT_CARD_HIST_BUCKETS; e++)
+	{
+		const double width = (double) scratch[e + 1].at - (double) scratch[e].at;
+
+		dens += scratch[e].dens;
+		while (j < SIFT_CARD_HIST_BUCKETS && dens > 0 && acc + dens * width >= total * j / SIFT_CARD_HIST_BUCKETS)
+		{
+			bounds[j] = Max(Min(scratch[e].at + (int64) ((total * j / SIFT_CARD_HIST_BUCKETS - acc) / dens), gmax), bounds[j - 1]);
+			j++;
+		}
+		acc += dens * width;
 	}
+	for (; j < SIFT_CARD_HIST_BUCKETS; j++)
+		bounds[j] = gmax;
 	bounds[SIFT_CARD_HIST_BUCKETS] = gmax;
 	return SIFT_CARD_HIST_BUCKETS;
 }
