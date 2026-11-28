@@ -6,6 +6,8 @@
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
+#include "optimizer/optimizer.h"
 #include "optimizer/placeholder.h"
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
@@ -14,6 +16,7 @@
 #include "agg/ext.h"
 #include "agg/join/pairs.h"
 #include "agg/plan/int.h"
+#include "agg/star/star.h"
 #include "agg/unnest/jsonb.h"
 
 /* the outer join oj is the LEFT JOIN of an unnest: the scan reads whether a pair has its element */
@@ -43,6 +46,20 @@ outer_nulling(PlannerInfo *root, const PlaceHolderVar *phv)
 #endif
 }
 
+/* the LEFT JOIN oj nulls the whole input of the placeholder: it is computed where the rows of the nullable side are, and is NULL in a row the join adds */
+static bool
+input_nulled_by(PlannerInfo *root, const PlaceHolderVar *phv, Relids oj)
+{
+	const Node *e = (const Node *) phv->phexpr;
+
+	if (bms_membership(oj) != BMS_SINGLETON || phv->phlevelsup != 0 || contain_volatile_functions((Node *) e) || contain_subplans((Node *) e))
+		return false;
+	foreach_node(SpecialJoinInfo, sj, root->join_info_list)
+		if (sj->ojrelid == bms_singleton_member(oj))
+			return sj->jointype == JOIN_LEFT && bms_is_subset(pull_varnos(root, (Node *) e), sj->min_righthand);
+	return false;
+}
+
 bool
 sift_v6_nulled_placeholder(Node *n, PlannerInfo *root)
 {
@@ -51,9 +68,77 @@ sift_v6_nulled_placeholder(Node *n, PlannerInfo *root)
 	if (n == NULL)
 		return false;
 	if (IsA(n, PlaceHolderVar) && !bms_is_empty(oj = outer_nulling(root, (const PlaceHolderVar *) n)) && !sift_v6_placeholder_is_expr(root, (PlaceHolderVar *) n) &&
-		(bms_membership(oj) != BMS_SINGLETON || !elem_left_join(root, bms_singleton_member(oj))))
+		(bms_membership(oj) != BMS_SINGLETON || !elem_left_join(root, bms_singleton_member(oj))) && !input_nulled_by(root, (const PlaceHolderVar *) n, oj))
 		return true;
 	return expression_tree_walker(n, sift_v6_nulled_placeholder, root);
+}
+
+/* the outer join oj of the placeholder is one the star join of p keeps the rows of a dimension for (a spine of buckets LEFT JOIN the rows of the scan), which nulls all the placeholder reads */
+static bool
+kept_dims_join(const V6Plan *p, const PlaceHolderVar *phv, Relids oj)
+{
+	const SiftV6Ext *x = p->xseed;
+	bool		preserved = false;
+
+	if (x == NULL || !input_nulled_by(p->root, phv, oj))
+		return false;
+	for (int d = 0; d < x->ndims; d++)
+		preserved |= sift_star_preserves_dim(x->dim[d].mode);
+	return preserved;
+}
+
+/* the placeholder reads the scanned table and its element only, which every row of the scan has and a row of a dimension no fact row matched has none of */
+static bool
+scan_side(const V6Plan *p, const PlaceHolderVar *phv)
+{
+	Relids		scan = p->elem_rel != NULL ? bms_union(p->rel->relids, p->elem_rel->relids) : p->rel->relids;
+
+	return bms_is_subset(pull_varnos(p->root, (Node *) phv->phexpr), scan);
+}
+
+/* a placeholder the scan computes before its join (sift_v6_placeholder_values): no join nulls it there, and the pipe gives the rows the join adds a NULL of it */
+static Node *
+below_join(const PlaceHolderVar *phv, Node *e)
+{
+	PlaceHolderVar *b = (PlaceHolderVar *) copyObjectImpl(phv);
+
+	b->phexpr = (Expr *) e;
+	b->phnullingrels = NULL;
+	return (Node *) b;
+}
+
+bool
+sift_v6_placeholder_below_join(const Node *n)
+{
+	return n != NULL && IsA(n, PlaceHolderVar) && bms_is_empty(((const PlaceHolderVar *) n)->phnullingrels);
+}
+
+static Node *
+below_join_stripped(Node *n, void *cx)
+{
+	if (sift_v6_placeholder_below_join(n))
+		return below_join_stripped((Node *) ((PlaceHolderVar *) n)->phexpr, cx);
+	return expression_tree_mutator(n, below_join_stripped, cx);
+}
+
+Node *
+sift_v6_placeholder_strip(Node *n)
+{
+	return below_join_stripped(n, NULL);
+}
+
+static Node *
+below_join_as_null(Node *n, void *cx)
+{
+	if (sift_v6_placeholder_below_join(n))
+		return (Node *) makeNullConst(exprType(n), exprTypmod(n), exprCollation(n));
+	return expression_tree_mutator(n, below_join_as_null, cx);
+}
+
+Node *
+sift_v6_placeholder_above_join(Node *n)
+{
+	return below_join_as_null(n, NULL);
 }
 
 /* the outer join of the statement that nulls the element of the unnest of p for a row with none, whose presence the scan reads; 0: none */
@@ -127,6 +212,8 @@ contents_mutator(Node *n, Contents *c)
 		return e;
 	if (sift_v6_placeholder_is_expr(c->p->root, (PlaceHolderVar *) phv))
 		return add_nulling_relids(e, find_placeholder_info(c->p->root, (PlaceHolderVar *) phv)->ph_eval_at, ojs);
+	if (kept_dims_join(c->p, phv, ojs))
+		return scan_side(c->p, phv) ? below_join(phv, e) : sift_v6_case_when(below_join(phv, makeBoolConst(true, false)), e);
 	while ((oj = bms_next_member(ojs, oj)) >= 0)
 	{
 		Node	   *k = kept_by(c, (Index) oj);

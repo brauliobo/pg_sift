@@ -543,7 +543,7 @@ join_derive_ok(const V6Plan *p, const Expr *e)
 		return true;
 	for (int d = 0; d < x->ndims; d++)
 		preserved |= sift_star_preserves_dim(x->dim[d].mode);
-	if (preserved && contain_nonstrict_functions((Node *) e))
+	if (preserved && contain_nonstrict_functions(sift_v6_placeholder_above_join((Node *) e)))
 		return false;
 	foreach_ptr(Var, v, pull_var_clause((Node *) e, PVC_RECURSE_PLACEHOLDERS))
 		if (v->varno != p->rel->relid && (p->elem_rel == NULL || v->varno != p->elem_rel->relid))
@@ -657,6 +657,7 @@ sift_v6_pg_derived_col(V6Plan *p, Expr *e, bool key, SiftV6Col *col)
 	Oid			restype;
 	bool		datum;
 	int			at;
+	bool		below;
 
 	e = index_exprs_as_columns(p, e);
 	if (p->elem_rel != NULL && p->xseed->elem.fn >= SV6E_EACH)
@@ -668,7 +669,9 @@ sift_v6_pg_derived_col(V6Plan *p, Expr *e, bool key, SiftV6Col *col)
 		return false;
 	if (!join_derive_ok(p, e))
 		return sift_v6_star_joined_col(p, e, key, col);
-	if (!sift_v6_pgexpr_derive_of(p->root, &rs, p->rel->relid, e, key || p->xseed != NULL, &d, &restype, &p->spec.pgexpr))
+	below = !equal(e, sift_v6_placeholder_above_join((Node *) e));
+	e = (Expr *) sift_v6_placeholder_strip((Node *) e);
+	if (!sift_v6_pgexpr_derive_of(p->root, &rs, p->rel->relid, e, !below && (key || p->xseed != NULL), &d, &restype, &p->spec.pgexpr))
 		return false;
 	datum = !key && !sift_v6_type_native(restype) && sift_dkey_datum_type(restype);
 	if (!(sift_v6_type_native(restype) || datum || (key && sift_v6_type_generic(restype) && sift_genkey_supported(restype))) || (at = add_derive(p, &d)) == 0)

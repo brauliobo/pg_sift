@@ -30,6 +30,8 @@ pair_source(V6Plan *p, Node *n, SiftV6Col *out)
 {
 	const Var  *v = (const Var *) n;
 
+	if (sift_v6_placeholder_below_join(n))
+		return sift_v6_pg_derived_col(p, (Expr *) n, false, out);
 	if (IsA(n, Var) && v->varno == INDEX_VAR)
 	{
 		*out = (SiftV6Col) {.attno = v->varattno,.typid = BOOLOID};
@@ -83,7 +85,7 @@ pair_column(PairCtx *c, Node *n)
 	Var		   *nv;
 	int			i;
 
-	if (!IsA(src, Var) && (!(IsA(src, FuncExpr) || IsA(src, OpExpr)) || !contain_var_clause(src)))
+	if (!IsA(src, Var) && !sift_v6_placeholder_below_join(src) && (!(IsA(src, FuncExpr) || IsA(src, OpExpr)) || !contain_var_clause(src)))
 		return NULL;
 	if ((i = pair_col(c->p, src)) < 0)
 		return NULL;
@@ -113,6 +115,8 @@ pair_var(Node *n, PairCtx *c)
 		return n;
 	if (IsA(n, PlaceHolderVar) && sift_v6_placeholder_is_expr(c->p->root, (PlaceHolderVar *) n))
 		return pair_var((Node *) ((PlaceHolderVar *) n)->phexpr, c);
+	if (sift_v6_placeholder_below_join(n) && (nv = pair_column(c, n)) != NULL)
+		return nv;
 	if (IsA(n, PlaceHolderVar) || IsA(n, Param) || IsA(n, SubLink) || IsA(n, SubPlan) || IsA(n, Aggref) || IsA(n, WindowFunc))
 	{
 		c->ok = false;

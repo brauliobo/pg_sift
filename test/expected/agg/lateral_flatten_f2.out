@@ -83,7 +83,7 @@ $q$);
  no outer join | f    | t    | [{"n": 2143, "total": 8572, "category": "catgm"}, {"n": 2857, "total": 14285, "category": "catgj"}, 
 (1 row)
 
--- on the nullable side of a right join the columns of a sub-select are NULL for the rows the join does not match: not pulled up
+-- on the nullable side of a right join the columns of a sub-select are NULL for the rows the join does not match: the scan computes them before the join
 SELECT * FROM check_query('right join', $q$
  SELECT s.category, z.id, count(e.id) AS n
  FROM (entries e INNER JOIN LATERAL (SELECT 'c'::text AS category FROM jsonb_each(e.metrics_a) r) s ON true)
@@ -92,7 +92,7 @@ SELECT * FROM check_query('right join', $q$
 $q$);
    label    | scan | same |                                               outcome                                                
 ------------+------+------+------------------------------------------------------------------------------------------------------
- right join | f    | t    | [{"n": 0, "id": 1, "category": null}, {"n": 0, "id": 2, "category": null}, {"n": 0, "id": 3, "catego
+ right join | t    | t    | [{"n": 0, "id": 1, "category": null}, {"n": 0, "id": 2, "category": null}, {"n": 0, "id": 3, "catego
 (1 row)
 
 -- a sub-select that reads the columns of an earlier one
