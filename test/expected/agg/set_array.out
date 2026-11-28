@@ -200,10 +200,12 @@ SELECT * FROM compare_modes('SELECT small_id, count(*) AS n, sum(amount) AS s FR
  SiftAgg |       3 |         0
 (1 row)
 
+-- big_id holds a value in 2 rows spread over every granule: the array is a key of the scan, which decodes the column of each, and the bitmap scan of the 10 values the
+-- planner assumes costs as much (0.4 against 0.5 ms), so a generic plan of = ANY on it keeps the normal plan
 SELECT * FROM compare_modes('SELECT kind, count(*) AS n, sum(amount) AS s FROM ev WHERE big_id = ANY ($1) GROUP BY kind', '''{5000000001,5000000007,5000000011}''::int8[]');
- pushed  | rows_on | rows_diff 
----------+---------+-----------
- SiftAgg |       2 |         0
+ pushed | rows_on | rows_diff 
+--------+---------+-----------
+ normal |       2 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT kind, count(*) AS n FROM ev WHERE dim_a_id = ANY ($1) AND small_id = ANY ($2) GROUP BY kind',
@@ -325,9 +327,9 @@ SELECT * FROM compare_modes('SELECT kind, count(*) AS n, sum(amount) AS s FROM e
 (1 row)
 
 SELECT * FROM compare_modes('SELECT kind, count(*) AS n, sum(amount) AS s FROM ev WHERE big_id = ANY ($1) GROUP BY kind', 'wide_set8(5030000000, 13)');
- pushed  | rows_on | rows_diff 
----------+---------+-----------
- SiftAgg |       4 |         0
+ pushed | rows_on | rows_diff 
+--------+---------+-----------
+ normal |       4 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT kind, count(*) AS n, sum(amount) AS s FROM ev WHERE big_id <> ALL ($1) GROUP BY kind', 'wide_set8(5030000000, 13)');
@@ -337,9 +339,9 @@ SELECT * FROM compare_modes('SELECT kind, count(*) AS n, sum(amount) AS s FROM e
 (1 row)
 
 SELECT * FROM compare_modes('SELECT kind, count(*) AS n, sum(amount) AS s FROM ev WHERE big_id = ANY ($1) GROUP BY kind', 'array_append(wide_set8(5030000000, 13), NULL)');
- pushed  | rows_on | rows_diff 
----------+---------+-----------
- SiftAgg |       4 |         0
+ pushed | rows_on | rows_diff 
+--------+---------+-----------
+ normal |       4 |         0
 (1 row)
 
 -- a short list over a wide range
@@ -368,9 +370,9 @@ SELECT * FROM compare_modes('SELECT kind, count(*) AS n, sum(amount) AS s FROM e
 (1 row)
 
 SELECT * FROM compare_modes('SELECT kind, count(*) AS n, sum(amount) AS s FROM ev WHERE big_id = ANY ($1) GROUP BY kind', '''{5000000001,5000000007,5004000000,5000000011}''::int8[]');
- pushed  | rows_on | rows_diff 
----------+---------+-----------
- SiftAgg |       2 |         0
+ pushed | rows_on | rows_diff 
+--------+---------+-----------
+ normal |       2 |         0
 (1 row)
 
 DROP FUNCTION wide_set(int, int);
@@ -545,15 +547,15 @@ SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk 
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE kt = ANY ($1) GROUP BY g', '''{key-1,key-7,key-2999,key-3000,NULL}''::text[]');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       3 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       3 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE kt = ANY ($1) GROUP BY g', '''{}''::text[]');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       0 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       0 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE kt <> ALL ($1) GROUP BY g', '''{key-1,key-7,key-2999}''::text[]');
@@ -600,16 +602,16 @@ SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk 
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n FROM evk WHERE k8 = ANY ($1) AND kt = ANY ($2) GROUP BY g',
                             '''{5000000001,5000000007,5000000011,5000000013}''::int8[]', '''{key-1,key-7,key-11,key-13}''::text[]');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       3 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       3 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n FROM evk WHERE kt = ANY ($1) GROUP BY g',
                             'key_set(0, 2999, 3)');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       5 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       5 |         0
 (1 row)
 
 DROP TABLE evk;
