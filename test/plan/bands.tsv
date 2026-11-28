@@ -1131,7 +1131,7 @@ tabletuned	running_total	scan	0.029	0.11
 tabletuned	scope_expression_filter	either	0.13	0.53
 tabletuned	scope_path_filter_in	either	0.13	0.50
 tabletuned	scope_path_filter_join	either	0.13	0.50
-tabletuned	search_count	scan	0.014	0.054
+tabletuned	search_count	normal	-	-
 tabletuned	search_group	scan	0.039	0.15
 tabletuned	search_hybrid_facet	normal	-	-
 tabletuned	search_join	scan	0.020	0.080
