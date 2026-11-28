@@ -216,9 +216,9 @@ SELECT cs_mode(true);
 EXPLAIN (COSTS OFF) SELECT status, count(*) FROM cs WHERE memo @@> 'cable wire' AND amount > 50 GROUP BY status;
                QUERY PLAN               
 ----------------------------------------
- Custom Scan (SiftAgg)
+ Custom Scan (SiftAggV6)
    Index: cs_col
-   Filters: amount > '50'::numeric
+   Filters: (amount > '50'::numeric)
    Search: cs_bm @@> 'cable wire'::text
    Group Keys: status
    Pushed Aggregates: count(*)
