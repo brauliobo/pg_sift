@@ -1,9 +1,13 @@
+-- Format 2 (with the test library the index is Format 2 on every run); agg/scope/sublink_f1 runs the same statements on Format 1.
+CREATE EXTENSION pg_sift;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+\ir test/common/sql/agg/scope/sublink.sql
+-- Shared by agg/scope/sublink (Format 2) and agg/scope/sublink_f1 (Format 1).
 -- A scope sublink (IN, EXISTS, NOT EXISTS over a join of the link tables) is a key source: the keys are what PostgreSQL's plan of the sub-select
 -- produces, whatever joins are inside, and the aggregate reads the column index. The shape is in the FROM tree as PostgreSQL leaves it after pulling the
 -- sublink up: a semi or anti join whose right side is a join of two tables, and whose key is a function of columns of both (coalesce of the direct key
 -- and the key of the group). Each statement gets the plan that reads the column index (the FROM list was refused as from_shape) and gives the rows
 -- of the normal plan.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 CREATE TABLE events (id int PRIMARY KEY, dim_a_id int NOT NULL, event_date date NOT NULL, status smallint NOT NULL, value_num numeric(8,2) NOT NULL, deleted_at timestamp) WITH (autovacuum_enabled = false);
