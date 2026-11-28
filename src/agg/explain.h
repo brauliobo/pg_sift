@@ -27,6 +27,8 @@ extern void sift_v6_explain_stream_keys(const List *ints, const List *keys, Expl
 extern void sift_v6_explain_pushed_aggs(CustomScanState *css, List *ancestors, ExplainState *es);
 /* Lookup Joins: the relations the plans of the dimensions of a star join read; rows_shared: the rows of their tables the leader of a parallel scan shared with its workers */
 extern void sift_v6_explain_lookup_joins(CustomScanState *css, const SiftV6Ext *ext, uint64 rows_shared, ExplainState *es);
+/* the Lookup Joins line of a node whose children are the plans of its lookups, all joined as mode */
+extern void sift_v6_explain_join_names(List *children, SiftV6JoinMode mode, ExplainState *es);
 
 /* an expression of a statement being planned as the statement names its relations: the columns of every relation of its range table (prefix: qualified by their relation) */
 extern char *sift_v6_deparse_planning(PlannerInfo *root, Node *e, bool prefix);

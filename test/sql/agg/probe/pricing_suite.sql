@@ -97,9 +97,9 @@ RESET client_min_messages;
 CREATE SCHEMA s3;
 GRANT USAGE ON SCHEMA s3 TO PUBLIC;
 SET search_path = s3, public;
--- The Lookup line of EXPLAIN ANALYZE says what the direct probes of a correlated child did (the keys probed, the leaf pages they moved to, the pages above the leaves they pinned, the heap
--- fetches and the entries of an index-only child that the visibility map answered) and how much of the lookup tables' pages the visibility map holds all-visible; under half of them (a table of
--- 64 pages or more) it adds a hint to VACUUM. The numbers move with the host, so the cases state what must hold of them, and one text line is shown with its digits replaced.
+-- The Lookup line of EXPLAIN ANALYZE says how the scan read the table of a correlated LIMIT 1 child: the rows it read and loaded, the index scans that read them and the tables of the
+-- first row of each key. The child is read once by its index, the first row of each key kept; a covering index is read index-only, through the heap for the pages the visibility map
+-- does not hold all-visible (every row before VACUUM, none after). The numbers move with the host, so the cases state what must hold of them, and one text line is shown with its digits replaced.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 100; SET random_page_cost = 4;
@@ -126,21 +126,17 @@ BEGIN
 END $$;
 -- the node of the scan, as jsonb
 CREATE FUNCTION lookup_props(tab text) RETURNS jsonb LANGUAGE sql AS $$
-  SELECT jsonb_path_query_first(string_agg(l, '')::jsonb, '$[0].Plan.** ? (exists(@."Child Direct Probes"))') FROM lookup_node(tab) l $$;
-CREATE FUNCTION shape(tab text) RETURNS TABLE (probed bool, leaves_bounded bool, pins_counted bool, heap_fetches text, index_only_entries text, all_visible text, hint bool) LANGUAGE sql AS $$
-  SELECT (n->>'Child Direct Probes')::int > 0,
-         (n->>'Child Probe Leaves')::int BETWEEN 1 AND (n->>'Child Direct Probes')::int,
-         (n->>'Child Probe Upper Pages Pinned')::int > 0,
-         CASE WHEN (n->>'Child Probe Heap Fetches')::int = (n->>'Child Direct Probes')::int THEN 'one a probe' WHEN (n->>'Child Probe Heap Fetches')::int = 0 THEN 'none' ELSE 'some' END,
-         CASE WHEN (n->>'Child Probe Index Only Entries')::int = (n->>'Child Direct Probes')::int THEN 'one a probe' WHEN n ? 'Child Probe Index Only Entries' THEN 'some' ELSE 'none' END,
-         (n->>'Lookup Pages All Visible') || ' %',
-         n ? 'Lookup Hint'
-  FROM (SELECT lookup_props(tab) AS n) q $$;
+  SELECT string_agg(l, '')::jsonb -> 0 -> 'Plan' FROM lookup_node(tab) l $$;
+CREATE FUNCTION shape(tab text) RETURNS TABLE (read_whole bool, loaded_whole bool, index_scans int, first_row_tables int, heap_fetches text) LANGUAGE sql AS $$
+  SELECT (n->>'Lookup Rows Read')::int = (SELECT count(*) FROM lk_heap), (n->>'Lookup Rows Loaded')::int = (SELECT count(*) FROM lk_heap),
+         (n->>'Lookup Index Scans')::int, (n->>'First Row Lookup Tables')::int,
+         CASE WHEN c IS NULL THEN 'not index-only' WHEN (c->>'Heap Fetches')::int = 0 THEN 'none' WHEN (c->>'Heap Fetches')::int = (SELECT count(*) FROM lk_heap) THEN 'every row' ELSE 'some' END
+  FROM (SELECT p AS n, jsonb_path_query_first(p, '$.** ? (@."Node Type" == "Index Only Scan")') AS c FROM lookup_props(tab) p) q $$;
 
--- not vacuumed: nothing is all-visible, so the hint comes; the heap table is read through the heap, the covering one too (no page is all-visible)
+-- not vacuumed: the heap table is read through the heap, the covering one index-only with a heap fetch for every row (no page is all-visible)
 SELECT 'heap table' AS lookup, * FROM shape('lk_heap');
 SELECT 'covering index' AS lookup, * FROM shape('lk_cover');
--- vacuumed: the hint is gone; the covering index answers from the visibility map
+-- vacuumed: the covering index answers from the visibility map
 VACUUM (FREEZE, ANALYZE) lk_heap, lk_cover;
 SELECT 'heap table' AS lookup, * FROM shape('lk_heap');
 SELECT 'covering index' AS lookup, * FROM shape('lk_cover');
