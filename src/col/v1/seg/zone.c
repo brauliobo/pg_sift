@@ -227,7 +227,7 @@ zone_stats(const SiftColDef *def, int format, uint32 nsb, const ZoneArrays *z, S
 		}
 		if (def->kind == SIFT_COLK_GROUP)
 			acc->has_sum &= !(z->flags[u] & SIFT_COLZ_NOSUM);
-		else if (def->store == SIFT_COLS_INT && any)
+		if (def->store == SIFT_COLS_INT && any)
 		{
 			acc->min = Min(acc->min, z->min[u]);
 			acc->max = Max(acc->max, z->max[u]);

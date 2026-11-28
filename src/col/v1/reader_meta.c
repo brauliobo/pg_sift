@@ -182,7 +182,7 @@ stats_bygroup(SiftSrcStats *st, const SiftColLeafStats *ls, int ncols)
  * The per-leaf numbers of SiftSrcStats from the zones and dictionaries, counted over the non-NULL values
  * of the leaf (elements for a child). ndistinct: a text leaf with no inline unit is its largest segment dictionary, exact for one segment
  * and a lower bound for several that hold different values; an integer leaf is its range (max - min + 1) when that is no wider than its
- * non-NULL values; any other leaf is unknown (0). min and max: integer leaves, as double. elems_per_row: a group's total count over its rows.
+ * non-NULL values; any other leaf is unknown (0). min and max: integer leaves and the element counts of a group, as double. elems_per_row: a group's total count over its rows.
  */
 void
 sift_src_leaf_stats(const SiftColDef *cols, int ncols, const SiftColLeafStats *ls, const bool *wovf, const bool *wjnull, SiftSrcStats *st)
@@ -202,6 +202,8 @@ sift_src_leaf_stats(const SiftColDef *cols, int ncols, const SiftColLeafStats *l
 		if (def->kind == SIFT_COLK_GROUP)
 		{
 			st->elems_per_row[i] = ls[i].has_sum && ls[i].nvals > 0 ? ls[i].sum / ls[i].nvals : 0;
+			st->min[i] = ls[i].has_range && ls[i].max >= ls[i].min ? (double) ls[i].min : 0;
+			st->max[i] = ls[i].has_range && ls[i].max >= ls[i].min ? (double) ls[i].max : 0;
 			continue;
 		}
 		if (ls[i].set_units > 0)
