@@ -243,14 +243,15 @@ test/expected/col/point/dir_1.out	089b736f352809b9a5e23c37515171e2564f3ccb	17	d 
 test/expected/col/point/dir_1.out	2e3f51aea843ac2ad4e29d2b67cf22ebb119ca8d	17	i2 = 1500
 test/expected/col/scope/covered_1.out	9dc90d1a3b5280912d00be3de0cd619e4094aca7	17	n | same |                   route
 test/expected/col/scope/covered_1.out	f6687a7681a077d6a06956e18d0a3469befbb7eb	17	5 | t    | scan of the facts (the members of the key)
-test/expected/col/scope/dedupe_1.out	2041786e447c773c152035e24ca49a50c38e2704	17	6 | count  | t    | scan of the facts (the members of the key)
+test/expected/col/scope/dedupe_1.out	064a7ac7ef8f60266bb14ed2054b343b45412811	17	2 | groups | t    | scan of the facts (the members of the key)
 test/expected/col/scope/dedupe_1.out	25c3b1872dce24c177c1b70d7a2ef435f6391fe4	17	1 | count | t    | scan of the facts (the members of the key)
-test/expected/col/scope/dedupe_1.out	865db996d574501fcb37e041f46d3bed0f21eaf2	17	1 | count  | t    | scan of the facts (the members of the key)
+test/expected/col/scope/dedupe_1.out	34a601a04686646e54ea67976c3edc133e8eb8e5	17	1 | count  | t    | scan of the facts (the members of the key)
 test/expected/col/scope/dedupe_1.out	8ee5056b85ce3cafd8049a493f39f71c121d24de	17	4 | count | t    | scan of the facts (the members of the key)
-test/expected/col/scope/dedupe_1.out	9201c9e53a4cf6a5d4b1dd129972f504cbb71e0d	17	3 | count  | t    | scan of the facts (the members of the key)
-test/expected/col/scope/dedupe_1.out	93e64ace2b4375ace0beafa7087b9e58ede736d3	17	4 | count  | t    | scan of the facts (the members of the key)
+test/expected/col/scope/dedupe_1.out	adb026c934dcd882dd968e3776b61e26dfba5c74	17	4 | count  | t    | scan of the facts (the members of the key)
 test/expected/col/scope/dedupe_1.out	c03a8f4926ee9ec7264c73841d4c9272e8fb10fe	17	5 | count  | t    | scan of the facts (the members of the key)
 test/expected/col/scope/dedupe_1.out	d9891fd5a822d01769c7614b9cd6bd494ea485cc	17	5 | count | t    | scan of the facts (the members of the key)
+test/expected/col/scope/dedupe_1.out	ecfe492bbf9a951465fd09e639b9113589f54e21	17	3 | count  | t    | scan of the facts (the members of the key)
+test/expected/col/scope/dedupe_1.out	fd127cd5a43141cad4095a63cac18008a4276c12	17	6 | count  | t    | scan of the facts (the members of the key)
 test/expected/col/scope/hot_chain_1.out	9dc90d1a3b5280912d00be3de0cd619e4094aca7	17	n | same |                   route
 test/expected/col/scope/hot_chain_1.out	f6687a7681a077d6a06956e18d0a3469befbb7eb	17	5 | t    | scan of the facts (the members of the key)
 test/expected/col/scope/manymany_1.out	3c4d9706f59c7eeb26267649acf7081abd9363c1	17	n | same |                   route
