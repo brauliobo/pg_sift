@@ -38,6 +38,7 @@ struct SiftV6Rows
 	bool		by_code;		/* the first sort column is a text in byte order: a dictionary lists its strings in that order, so the codes bound the rows as the strings do */
 	bool		desc;
 	uint64		source;			/* the partition being scanned, in the bits of its rows' addresses above SIFT_V6_ROWS_ADDR_BITS */
+	uint64		coded_out;		/* the rows by_code left out by their codes, without a look at their strings */
 };
 
 typedef struct RowCand
@@ -204,6 +205,27 @@ bound_value(Oid typid, Datum d)
 	return typid == INT2OID ? DatumGetInt16(d) : typid == INT4OID || typid == DATEOID ? DatumGetInt32(d) : DatumGetInt64(d);
 }
 
+/* the first sort column is a text in byte order: a dictionary lists its strings in that order, so the codes bound the rows as the strings do */
+static bool
+by_code(const SiftV6Spec *spec)
+{
+	const SiftV6Col *key0 = &spec->key[spec->topk_item[0].pos];
+
+	return key0->derive == 0 && key0->src != SV6SRC_DIM && text_type(key0->typid) && OidIsValid(spec->topk_item[0].collid) && sift_collate_is_c(spec->topk_item[0].collid);
+}
+
+bool
+sift_v6_rows_code_key(const SiftV6Spec *spec, int k)
+{
+	return spec->rows && by_code(spec) && sift_v6_col_same(&spec->key[k], &spec->key[spec->topk_item[0].pos]);
+}
+
+uint64
+sift_v6_rows_coded_out(const SiftV6Rows *r)
+{
+	return r->coded_out;
+}
+
 const SiftF2Bound *
 sift_v6_rows_bound(const SiftV6Rows *r)
 {
@@ -287,7 +309,7 @@ sift_v6_rows_new(MemoryContext cx, const SiftV6Spec *spec)
 	else
 		r->run = sift_v6_topk_run_new(cx, spec, desc);
 	r->bounded = key0->derive == 0 && key0->src != SV6SRC_DIM && bound_type(key0->typid);
-	r->by_code = key0->derive == 0 && key0->src != SV6SRC_DIM && text_type(key0->typid) && OidIsValid(spec->topk_item[0].collid) && sift_collate_is_c(spec->topk_item[0].collid);
+	r->by_code = by_code(spec);
 	if (r->bounded || r->by_code)
 	{
 		Oid			opfamily,
@@ -365,7 +387,10 @@ sift_v6_rows_update(SiftV6Rows *r, const SiftBatchSel *bs, SiftVec *const *keyve
 			RowCand		c = {.r = r,.keyvec = keyvec,.row = (uint16) (w * 64 + __builtin_ctzll(bits))};
 
 			if (coded && is_valid(k0, c.row) && (((const uint32 *) k0->data)[c.row] > hi || ((const uint32 *) k0->data)[c.row] < lo))
+			{
+				r->coded_out++;
 				continue;
+			}
 			if (!rows_wants(r, cand_value, &c))
 				continue;
 			for (int i = 0; i < spec->nkeys; i++)

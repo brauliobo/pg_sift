@@ -364,7 +364,7 @@ setup_spec(V6Scan *s, const int *first)
 
 	for (int i = 0; i < spec->nkeys; i++)
 		if (reads_fact(&spec->key[i]) && !sourceless(s, &spec->key[i]))
-			s->keyvec[i] = &col_for(s, first, spec->key[i], x == NULL && !spec->rows, spec->rows, 0)->vec;
+			s->keyvec[i] = &col_for(s, first, spec->key[i], x == NULL && (!spec->rows || sift_v6_rows_code_key(spec, i)), spec->rows, 0)->vec;
 	for (int v = 0; v < nvec; v++)
 		if (sift_v6_vec_col(spec, v) != NULL && reads_fact(sift_v6_vec_col(spec, v)) && !sourceless(s, sift_v6_vec_col(spec, v)))
 			s->argvec[v] = &col_for(s, first, *sift_v6_vec_col(spec, v), false, sift_v6_vec_takes_nan(spec, v), sift_v6_vec_fclause(spec, v))->vec;
@@ -658,8 +658,8 @@ sift_f2_v6_scan_leaves(const V6Scan *s)
 	return leaves;
 }
 
-static bool *
-dict_leaves(const V6Scan *s)
+bool *
+sift_f2_v6_dict_leaves(const V6Scan *s)
 {
 	bool	   *dict_leaf = palloc(Max(s->ncols, 1) * sizeof(bool));
 
@@ -750,7 +750,7 @@ scan_pass(V6Scan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sna
 	}
 	if (s->preagg != NULL)
 		sift_f2_scan_set_gran_sink(scan, sift_v6_preagg_try_granule, s->preagg);
-	sift_f2_scan_set_dict_leaves(scan, dict_leaves(s));
+	sift_f2_scan_set_dict_leaves(scan, sift_f2_v6_dict_leaves(s));
 	if (s->par != NULL)
 		sift_f2_scan_set_pin_win(scan, sift_v6_par_window(s->par));
 	if (s->pin != NULL)
@@ -910,7 +910,7 @@ sift_v6_scan_begin(const SiftV6Spec *spec, Relation heap, Relation index, ScanKe
 	s->rows_snap = snap;
 	s->scan = sift_index_beginscan(heap, index, snap, nkeys);
 	index_rescan(s->scan, keys, nkeys, NULL, 0);
-	sift_f2_scan_set_dict_leaves(s->scan, dict_leaves(s));
+	sift_f2_scan_set_dict_leaves(s->scan, sift_f2_v6_dict_leaves(s));
 	sift_f2_scan_count_granules(s->scan, &s->grans);
 	zones = sift_f2_v6_zone_tests(spec, index, &nzones, stats);
 	sift_f2_scan_set_zones(s->scan, zones, nzones);

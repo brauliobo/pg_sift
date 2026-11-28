@@ -25,6 +25,19 @@ sift_f2_v6_scan_nan_leaves(const V6Scan *s, int nleaves)
 	return nan_ok;
 }
 
+/* Per leaf of the store: the text leaves a row Top-N takes as dictionary codes */
+static const bool *
+table_dict_leaves(const V6Scan *s, int nleaves)
+{
+	const bool *by_col = sift_f2_v6_dict_leaves(s);
+	bool	   *dict = palloc0(Max(nleaves, 1) * sizeof(bool));
+
+	for (int i = 0; i < s->ncols; i++)
+		if (s->cols[i].leaf >= 0)
+			dict[s->cols[i].leaf] |= by_col[i];
+	return dict;
+}
+
 void
 sift_f2_v6_scan_table_morsels(V6Scan *s, Relation rel, const SiftStoreQuals *quals, Snapshot snap, SiftV6StarRun *star)
 {
@@ -73,6 +86,7 @@ sift_f2_v6_scan_table_run(V6Scan *s, Relation rel, const SiftStoreQuals *quals, 
 	o.zones = sift_f2_v6_zone_tests(s->spec, rel, &o.nzones, s->stats);
 	o.nleaves = s->ncols;
 	o.nan_leaves = sift_f2_v6_scan_nan_leaves(s, store->ncols);
+	o.dict_leaves = s->rows != NULL ? table_dict_leaves(s, store->ncols) : NULL;
 	s->preagg = quals->possible && !s->spec->tid_range && s->rows == NULL && s->group != NULL ? sift_v6_preagg_begin(s->spec, s->group, store->att_first, NULL, s->stats) : NULL;
 	if (s->rows != NULL && s->group == NULL && sift_v6_rows_bound(s->rows) != NULL && sift_f2_v6_rows_bound_leaf(s) >= 0)
 	{
