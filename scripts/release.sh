@@ -10,7 +10,8 @@
 # the next minor needs the one script of its own): `scripts/release.sh VERSION --ext-version` makes that commit on the tree to release; the preflight stops on a tree without it.
 # It does not run the test matrix again: GitHub CI is the gate. In this order, stopping at the first failure:
 #   vocabulary the private wording vocabulary is readable (NEUTRAL_VOCAB_FILE, or the text in NEUTRAL_VOCAB): without it the release stops, a dry run too
-#   preflight  clean tree on main, equal to origin/main; the notes (docs/releases/vVERSION.md), CHANGELOG, control and SQL scripts are in place
+#   preflight  clean tree on main, equal to origin/main; the notes (docs/releases/vVERSION.md), CHANGELOG, control and SQL scripts are in place; the repository
+#              signing key fingerprint is named (SECURITY.md), not pending
 #   checks     at once: ci (a green run of the workflow `ci` with "Full scope" on any ref whose commit has HEAD's build inputs: waited for when it runs,
 #              dispatched when none exists), upgrade (the previous release's library writes a BM25 index, a sift_col index and a sift_table, this
 #              tree takes them over, ALTER EXTENSION UPDATE, verify, REINDEX; then the previous library reads what this one writes in the previous
@@ -185,7 +186,7 @@ selftest() {
 	chk pass "a new minor moves the supported line of SECURITY.md and nothing that only contains it" bash -c '[[ $(cat "$1") == $(printf "| 6.0.x | yes |\n(6.0.x)\n| older | no |\n15.1.x 25.1.xy") ]]' _ "$t/sec"
 	bump_security 6.0 6.0 "$t/sec"
 	chk pass "a patch release leaves it" bash -c '[[ $(head -n 1 "$1") == "| 6.0.x | yes |" ]]' _ "$t/sec"
-	chk pass "the template renders the sections of 4.1.1 to 4.1.4 byte for byte" env REPO="$REPO" bash -c "$(declare -f components)"'; for v in 4.1.1 4.1.2 4.1.3 4.1.4; do [[ $(components $v) == "$(sed -n "/^## Packages/,\$p" "$REPO/docs/releases/v$v.md")" ]] || exit 1; done'
+	chk pass "the template renders the sections of 4.1.1 to 4.1.4 byte for byte from Packages on" env REPO="$REPO" bash -c "$(declare -f components)"'; for v in 4.1.1 4.1.2 4.1.3 4.1.4; do [[ $(components $v | sed -n "/^## Packages/,\$p") == "$(sed -n "/^## Packages/,\$p" "$REPO/docs/releases/v$v.md")" ]] || exit 1; done'
 	# repos: a site that serves the files of the version, signed by the key its page names; not one with a file missing, another version, an unsigned InRelease or another key
 	local s=$t/site k=$t/gk
 	mkdir -p "$s/apt/dists/stable" "$s/rpm" && mkdir -m 700 "$k"
@@ -263,6 +264,7 @@ preflight() {
 	[[ -n $RESUME ]] || sed -n '/^## Unreleased/,/^## [0-9]/p' "$R/CHANGELOG.md" | grep '^- ' >/dev/null || soft "CHANGELOG.md has nothing under Unreleased"
 	ext=$(control_version)
 	ext_version_ok "$ext" "$MM" "$PATCH" || die "pg_sift.control default_version is $ext, not the extension version of $VERSION (from 4.2 a patch release moves it: scripts/release.sh $VERSION --ext-version)"
+	! grep -q 'fingerprint: `pending provisioning`' "$R/SECURITY.md" || soft "the repository signing key is pending: provision it and name its fingerprint (docs/INSTALL-REPOS.md, Maintainers)"
 	sync_checks || die "the tree is not in step with its release: fix what scripts/check-versions.sh and scripts/check-release-sync.sh name"
 	[[ -f $R/sql/pg_sift--$ext.sql ]] || compgen -G "$R/sql/pg_sift--*--$ext.sql" >/dev/null || die "sql/pg_sift--$ext.sql is missing, and no update script goes into $ext"
 	PREV=$(g describe --tags --abbrev=0 --match 'v*' --exclude "$TAG" HEAD) || die "no previous release tag"

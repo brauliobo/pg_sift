@@ -1,3 +1,19 @@
+## Install from the package repositories
+
+The signed APT and DNF repositories carry every package of this release ([INSTALL-REPOS.md](https://github.com/brauliobo/pg_sift/blob/v@VERSION@/docs/INSTALL-REPOS.md), every package on [the repository page](https://brauliobo.github.io/pg_sift/)); replace `18` with the major of the server. Signing key fingerprint: `pending provisioning`
+
+```sh
+# Debian 12/13, Ubuntu 22.04/24.04
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSL https://brauliobo.github.io/pg_sift/apt/pg_sift.gpg -o /etc/apt/keyrings/pg_sift.gpg
+echo "deb [signed-by=/etc/apt/keyrings/pg_sift.gpg] https://brauliobo.github.io/pg_sift/apt stable main" | sudo tee /etc/apt/sources.list.d/pg_sift.list
+sudo apt update && sudo apt install postgresql-18-pg-sift
+
+# RHEL, Rocky, AlmaLinux 9 and 10 (Amazon Linux 2023: rpm/pg_sift-amzn2023.repo)
+sudo curl -fsSL https://brauliobo.github.io/pg_sift/rpm/pg_sift-el.repo -o /etc/yum.repos.d/pg_sift.repo
+sudo dnf install pg_sift_18
+```
+
 ## Packages
 
 x86-64 and arm64 packages for PostgreSQL 17, 18 and 19 are attached below (`SHA256SUMS` covers every asset); other versions build from source with `make USE_PGXS=1`.
