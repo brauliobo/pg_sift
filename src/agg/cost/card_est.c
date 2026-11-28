@@ -505,14 +505,24 @@ part_fraction(const SiftCardQuery *q, const SiftCardPartition *pe)
 	return pe->hi > pe->lo ? clamp01(((double) hi - (double) lo + 1.0) / ((double) pe->hi - (double) pe->lo + 1.0)) : 1.0;
 }
 
+/* a key summary that keeps more of the granules than this is not counted: the scan tests it for nearly nothing (col/v1/amscan/ranges.c sets_kept) */
+#define SKIP_USEFUL	0.85
+
+/* the share of the granules the key summaries of the leaves (SIFT_CSTAT_HAS_SKIP) keep for an equality or an IN: a granule of k distinct keys holds one of a share sel of them with chance 1 - e^(-sel k) */
 static double
-skip_factor(const SiftCardStatsView *s, const SiftCardPred *preds, const Single *sg, uint32 n, double rows_per_granule)
+skip_factor(const SiftCardStatsView *s, const SiftCardPred *preds, const Single *sg, uint32 n)
 {
 	double		f = 1.0;
 
 	for (uint32 i = 0; i < n; i++)
 		if ((preds[i].kind == SCP_EQ || preds[i].kind == SCP_IN) && preds[i].col < s->ncols && (s->cols[preds[i].col].flags & SIFT_CSTAT_HAS_SKIP))
-			f *= clamp01(1.0 - exp(-sg[i].sel * rows_per_granule));
+		{
+			const SiftColCardStats *c = &s->cols[preds[i].col];
+			const double held = 1.0 - exp(-sg[i].sel * c->skip_keys);
+
+			if (held < SKIP_USEFUL)
+				f *= 1.0 - c->skip_cover + c->skip_cover * held;
+		}
 	return f;
 }
 
@@ -685,7 +695,7 @@ estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out, V
 	sel = Max(s_joint, 1.0 / n_rows);
 	out->est_rows = Max(1.0, sel * n_rows);
 	out->selectivity = clamp01(Max(out->est_rows / n_rows, MIN_SELECTIVITY));
-	out->g_eff = out->g_total * Min(s_part, frac_gran) * skip_factor(s, q->preds, sg, np, n_rows / Max(out->g_total, 1.0));
+	out->g_eff = out->g_total * Min(s_part, frac_gran) * skip_factor(s, q->preds, sg, np);
 	for (uint32 i = 0; i < np; i++)
 		if (q->preds[i].col < s->ncols && q->preds[i].kind != SCP_SCOPE_IN)
 			out->b_pred_comp += s->cols[q->preds[i].col].avg_comp_bytes_row * n_rows * Min(s_part, frac_gran);

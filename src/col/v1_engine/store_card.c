@@ -92,6 +92,12 @@ leaf_stats(const SiftSrcLeaf *l, const SiftSrcStats *st, double rows, double byt
 		cs.flags |= SIFT_CSTAT_HAS_MEAN;
 		cs.mean = st->elems_per_row[i] / (1 - st->null_frac[i]);
 	}
+	if (st->set_cover[i] > 0)
+	{
+		cs.flags |= SIFT_CSTAT_HAS_SKIP;
+		cs.skip_cover = st->set_cover[i];
+		cs.skip_keys = st->set_keys[i];
+	}
 	if (has_range(l, st))
 	{
 		cs.flags |= SIFT_CSTAT_HAS_RANGE;
