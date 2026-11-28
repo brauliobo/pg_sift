@@ -606,6 +606,8 @@ typedef struct SiftV6Group SiftV6Group;
 
 /* desc is the tuple the groups leave as: its attributes are the keys then the aggregates */
 extern SiftV6Group *sift_v6_group_new(const SiftV6Spec *spec, MemoryContext cx, TupleDesc desc);
+/* The same with the bytes the groups may hold before they spill (sift_v6_group_new: hash memory) */
+extern SiftV6Group *sift_v6_group_new_within(const SiftV6Spec *spec, MemoryContext cx, TupleDesc desc, uint64 budget);
 /* keyvec[i] is key i and argvec[j] the argument of aggregate j (NULL for count(*)); the rows are those of bs */
 extern void sift_v6_group_update(SiftV6Group *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec);
 /* The derived columns of a batch that go to the groups g (NULL: elsewhere): derive(arg, k, rows) computes column k for rows. A column only the aggregates with a FILTER read is computed for the rows their clauses keep (group_derive.c) */
@@ -622,6 +624,8 @@ extern bool sift_v6_group_next(SiftV6Group *g, Datum *values, bool *isnull);
 extern uint64 sift_v6_group_bytes(const SiftV6Group *g);
 extern void sift_v6_group_spill_stats(const SiftV6Group *g, uint64 *puts, uint64 *bytes);
 extern void sift_v6_group_free(SiftV6Group *g);
+/* The groups of from, a finished table of the same statement and one set of keys, merged into into by their states; false when into spilled (agg/group/rec.c) */
+extern bool sift_v6_group_absorb(SiftV6Group *into, SiftV6Group *from);
 /* A row of a COUNT(DISTINCT) of a participant of a parallel run: the bytes of its key (the group and the value, or the value of a set of no keys) */
 typedef void (*SiftV6DistPut) (void *arg, uint32 set_idx, uint32 slot, const void *bytes, uint32 len);
 extern void sift_v6_group_scan_sink(SiftV6Group *g, SiftV6DistPut put, void *arg);
@@ -652,6 +656,8 @@ typedef struct SiftV6ScanStats
 	uint64		chunks;			/* passes of a scan that takes the hits of a text query as bridges */
 	uint64		bridge_tids;
 	uint64		global_order_reads;	/* row Top-Ns answered off an order of the key the store keeps (the order arrays of Format 1), not off its units */
+	uint32		dist_stream_units;	/* the units a count(DISTINCT) read in the order of the zones of its column (agg/sweep_dist.c), and whether it gave the sweep up */
+	bool		dist_stream_given_up;
 } SiftV6ScanStats;
 
 /* The next chunk of the hits of the spec's text query as a finalized bridge that holds no lossy page, false at the end of the hits */

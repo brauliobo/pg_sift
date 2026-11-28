@@ -135,6 +135,7 @@ typedef struct SiftColZone
 	bool		has_nan;
 	bool		is_const;		/* every non-NULL value equal (min == max) */
 	bool		has_ovf;		/* some value overflowed: min/max/sum/nnull do not describe it; no pruning or metadata answer from this leaf and unit */
+	bool		inline_vals;	/* the unit holds the leaf inline: it has no codes to bound, and min/max are 0 and the largest int64 */
 } SiftColZone;
 
 #define SIFT_COLO_NOWBUF		0x0001	/* skip the write buffers (verification, maintenance reading immutable data) */

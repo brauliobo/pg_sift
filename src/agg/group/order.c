@@ -5,18 +5,30 @@
 #include "postgres.h"
 
 #include "access/tupdesc.h"
+#include "catalog/pg_statistic.h"
 #include "executor/executor.h"
 #include "miscadmin.h"
 #include "nodes/primnodes.h"
 #include "utils/memutils.h"
+#include "utils/rel.h"
+#include "utils/syscache.h"
+#include "utils/lsyscache.h"
 #include "utils/tuplesort.h"
 
 #include "agg/group/order.h"
+#include "agg/scan_src.h"
+#include "agg/sweep.h"
 #include "core/compat.h"
 #include "core/memtrack.h"
 
 struct SiftV6Order
 {
+	MemoryContext cx;
+	const SiftV6Spec *spec;
+	TupleDesc	desc;			/* the tuple the sort takes */
+	SiftV6Sweep *sweep;			/* the groups come as the bands of a sweep, each sorted by itself (NULL: one sort of them all) */
+	uint32		batches;		/* the bands sorted */
+	uint64		spills;			/* the spills of their group tables */
 	Tuplesortstate *sort;
 	TupleTableSlot *in;			/* the node's tuple and the substituted keys, as the sort takes it */
 	TupleTableSlot *out;		/* ... and as it gives it back */
@@ -96,38 +108,75 @@ sort_put(SiftV6Order *o, const SiftV6Spec *spec, const TupleTableSlot *slot)
 	o->groups++;
 }
 
-SiftV6Order *
-sift_v6_order_run(MemoryContext cx, const SiftV6Spec *spec, TupleTableSlot *slot, SiftV6GroupNext next, void *arg)
+/* Every group next gives into a new sort, done (the sorts of the bands of a sweep follow one another) */
+static void
+sort_groups(SiftV6Order *o, TupleTableSlot *slot, SiftV6GroupNext next, void *arg)
 {
-	MemoryContext old = MemoryContextSwitchTo(cx);
+	MemoryContext old = MemoryContextSwitchTo(o->cx);
 	/* MEM[MEM-AGG-25]: agg transient contexts: the group order's per-group scratch (the by-reference values of one group the node makes before the sort copies them; reset after every group) */
-	MemoryContext row = sift_mem_allocset_create(cx, "sift agg group order row");
-	SiftV6Order *o = palloc0(sizeof(SiftV6Order));
-	TupleDesc	desc;
+	MemoryContext row = sift_mem_allocset_create(o->cx, "sift agg group order row");
 
-	o->natts = slot->tts_tupleDescriptor->natts;
-	desc = sort_desc(spec, slot->tts_tupleDescriptor);
-	o->in = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
-	o->out = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
-	sort_begin(o, spec, desc);
+	sort_begin(o, o->spec, o->desc);
 	MemoryContextSwitchTo(row);
 	while (next(arg, slot))
 	{
-		sort_put(o, spec, slot);
+		sort_put(o, o->spec, slot);
 		MemoryContextReset(row);
 	}
-	MemoryContextSwitchTo(cx);
+	MemoryContextSwitchTo(o->cx);
 	MemoryContextDelete(row);
 	tuplesort_performsort(o->sort);
 	MemoryContextSwitchTo(old);
+}
+
+SiftV6Order *
+sift_v6_order_run(MemoryContext cx, const SiftV6Spec *spec, TupleTableSlot *slot, SiftV6Sweep *sweep, SiftV6GroupNext next, void *arg)
+{
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	SiftV6Order *o = palloc0(sizeof(SiftV6Order));
+
+	o->cx = cx;
+	o->spec = spec;
+	o->sweep = sweep;
+	o->natts = slot->tts_tupleDescriptor->natts;
+	o->desc = sort_desc(spec, slot->tts_tupleDescriptor);
+	o->in = MakeSingleTupleTableSlot(o->desc, &TTSOpsVirtual);
+	o->out = MakeSingleTupleTableSlot(o->desc, &TTSOpsMinimalTuple);
+	MemoryContextSwitchTo(old);
+	if (sweep == NULL)
+		sort_groups(o, slot, next, arg);
 	return o;
+}
+
+static bool
+band_next(void *arg, TupleTableSlot *slot)
+{
+	return sift_v6_group_next(arg, slot->tts_values, slot->tts_isnull);
+}
+
+/* The groups of the next band of the sweep, sorted: every group of a band sorts before those of the next. False after the last band */
+static bool
+next_band(SiftV6Order *o, TupleTableSlot *slot)
+{
+	SiftV6Group *g = sift_v6_sweep_next(o->sweep);
+
+	if (g == NULL)
+		return false;
+	if (o->sort != NULL)
+		tuplesort_end(o->sort);
+	sort_groups(o, slot, band_next, g);
+	sift_v6_sweep_done(o->sweep, g);
+	o->batches++;
+	o->spills = sift_v6_sweep_spills(o->sweep);
+	return true;
 }
 
 bool
 sift_v6_order_next(SiftV6Order *o, TupleTableSlot *slot)
 {
-	if (!tuplesort_gettupleslot(o->sort, true, false, o->out, NULL))
-		return false;
+	while (o->sort == NULL || !tuplesort_gettupleslot(o->sort, true, false, o->out, NULL))
+		if (o->sweep == NULL || !next_band(o, slot))
+			return false;
 	slot_getsomeattrs(o->out, o->natts);
 	memcpy(slot->tts_values, o->out->tts_values, o->natts * sizeof(Datum));
 	memcpy(slot->tts_isnull, o->out->tts_isnull, o->natts * sizeof(bool));
@@ -137,23 +186,81 @@ sift_v6_order_next(SiftV6Order *o, TupleTableSlot *slot)
 void
 sift_v6_order_end(SiftV6Order *o)
 {
-	tuplesort_end(o->sort);
+	if (o->sort != NULL)
+		tuplesort_end(o->sort);
+	if (o->sweep != NULL)
+		sift_v6_sweep_end(o->sweep);
 	ExecDropSingleTupleTableSlot(o->in);
 	ExecDropSingleTupleTableSlot(o->out);
+}
+
+/*
+ * The rows of a value of the column, as the statistics of its table say: max_rows those of its most common value, and whether most rows have a value of their own (a key of it groups the rows
+ * one by one, and is no key the sweep reads)
+ */
+static bool
+column_spread(const SiftV6ScanSrc *src, AttrNumber attno, double *max_rows)
+{
+	const AttrNumber hatt = src->index->rd_index->indkey.values[attno - 1];
+	HeapTuple	tp = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(RelationGetRelid(src->heap)), Int16GetDatum(hatt), BoolGetDatum(false));
+	const double rows = src->heap->rd_rel->reltuples;
+	AttStatsSlot mcv;
+	float4		nd;
+
+	*max_rows = 0;
+	if (!HeapTupleIsValid(tp))
+		return true;
+	nd = ((Form_pg_statistic) GETSTRUCT(tp))->stadistinct;
+	if (get_attstatsslot(&mcv, tp, STATISTIC_KIND_MCV, InvalidOid, ATTSTATSSLOT_NUMBERS))
+	{
+		*max_rows = mcv.nnumbers > 0 ? mcv.numbers[0] * rows : 0;
+		free_attstatsslot(&mcv);
+	}
+	ReleaseSysCache(tp);
+	return !(nd < -0.5f || (nd > 0 && nd * 2.0 >= rows));
+}
+
+/* The sweep of the groups in the order of the first order key, when it is a key of a column or a bin of one and the groups the planner expects do not fit hash memory */
+SiftV6Sweep *
+sift_v6_order_sweep(const SiftV6Spec *spec, const SiftV6ScanSrc *src, int nsources, Snapshot snap, SiftV6ScanStats *stats, TupleDesc desc)
+{
+	const SiftV6TopKItem *first = &spec->ord[0];
+	SiftV6SweepLead lead;
+	bool		reverse = false;
+
+	if (spec->nord == 0 || nsources != 1 || src->index == NULL || spec->ext != NULL || OidIsValid(spec->text_indexoid) || spec->nsets > 0 || first->pos >= spec->nkeys ||
+		(spec->ord_subst != NIL && linitial(spec->ord_subst) != NULL) || (double) spec->groups_est * SWEEP_GROUP_BYTES <= (double) get_hash_memory_limit() ||
+		!sift_v6_sweep_lead_col(spec, &spec->key[first->pos], first->pos, &lead))
+		return NULL;
+	if (lead.bin == NULL && !column_spread(src, lead.attno, &lead.value_rows))
+		return NULL;
+	get_equality_op_for_ordering_op(first->sortop, &reverse);
+	lead.desc = reverse;
+	lead.nulls_first = first->nulls_first;
+	return sift_v6_sweep_begin(spec, src, snap, stats, desc, &lead);
 }
 
 void
 sift_v6_explain_groups(const SiftV6Spec *spec, const SiftV6Order *o, uint64 spills, ExplainState *es)
 {
+	StringInfoData line;
+
 	if (o == NULL || !es->analyze)
 		return;
+	spills = o->sweep != NULL ? o->spills : spills;
 	if (es->format != EXPLAIN_FORMAT_TEXT)
 	{
 		ExplainPropertyUInteger("Groups Sorted", NULL, o->groups, es);
 		ExplainPropertyInteger("Group Order Keys", NULL, spec->nord, es);
+		ExplainPropertyUInteger("Group Stream Batches", NULL, o->batches, es);
 		ExplainPropertyUInteger("Group Table Spills", NULL, spills, es);
 		return;
 	}
-	ExplainPropertyText("Group Order", spills == 0 ? psprintf(UINT64_FORMAT " groups (%d order keys)", o->groups, spec->nord) :
-						psprintf(UINT64_FORMAT " groups (%d order keys), " UINT64_FORMAT " group table spills", o->groups, spec->nord, spills), es);
+	initStringInfo(&line);
+	appendStringInfo(&line, UINT64_FORMAT " groups (%d order keys)", o->groups, spec->nord);
+	if (o->batches > 0)
+		appendStringInfo(&line, ", %u group stream batches", o->batches);
+	if (spills > 0)
+		appendStringInfo(&line, ", " UINT64_FORMAT " group table spills", spills);
+	ExplainPropertyText("Group Order", line.data, es);
 }

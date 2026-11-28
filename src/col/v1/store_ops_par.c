@@ -10,6 +10,7 @@
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
+#include "col/am.h"
 #include "col/source_fold.h"
 #include "col/v1/reader.h"
 #include "col/v1/store_ops.h"
@@ -129,6 +130,46 @@ par_morsel(struct SiftV6Scan *scan, struct SiftV6Group *into, const SiftParPartR
 	sift_srcfold_run(s->fold, open_morsel, &m);
 }
 
+/* The units of one superblock as one zone: its stored units and the rows of its write buffer */
+static void
+sb_zone(const SiftV1ReaderOps *rd, void *src, uint32 sb, int leaf, SiftUnitZone *out)
+{
+	SiftSrcUnit unit;
+	SiftSrcZone z;
+
+	*out = (SiftUnitZone) {.exact = true};
+	rd->begin(src, sb, sb + 1, NULL, 0);
+	while (rd->next(src, &unit))
+	{
+		rd->zone(src, &unit, leaf, &z);
+		out->exact &= !z.inexact;
+		if (z.nvals > z.nnull)
+		{
+			out->min = out->rows > out->nnull ? Min(out->min, z.min) : z.min;
+			out->max = out->rows > out->nnull ? Max(out->max, z.max) : z.max;
+		}
+		out->rows += z.nvals;
+		out->nnull += z.nnull;
+	}
+}
+
+static bool
+par_zones(struct SiftV6Scan *scan, const SiftF2ParPlan *plan, AttrNumber attno, SiftUnitZone *out)
+{
+	V1ParScan  *s = (V1ParScan *) scan;
+	const SiftV1ReaderOps *rd = sift_v1_reader_of(s->index == NULL);
+	const int	leaf = s->index != NULL ? sift_col_rel(s->index)->first[attno] : -1;
+	void	   *src;
+
+	if (rd->zone == NULL || leaf < 0)
+		return false;
+	src = rd->open(s->heap, s->index, s->snap, s->cx, plan->nstaged > 0 ? plan->staged_dead : NULL);
+	for (uint32 sb = 0; plan->nrefs > 0 && sb < plan->refs[0].ngranules; sb++)
+		sb_zone(rd, src, sb, leaf, &out[sb]);
+	rd->close(src);
+	return true;
+}
+
 static void
 par_end(struct SiftV6Scan *scan)
 {
@@ -140,5 +181,6 @@ const SiftStoreParOps sift_v1_par_ops = {
 	.plan = par_plan,
 	.morsel_begin = par_morsel_begin,
 	.morsel = par_morsel,
-	.end = par_end
+	.end = par_end,
+	.zones = par_zones
 };

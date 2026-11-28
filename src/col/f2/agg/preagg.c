@@ -71,7 +71,7 @@ typedef struct PartBind
 struct SiftV6Preagg
 {
 	const SiftV6Spec *spec;
-	SiftV6Group *group;
+	SiftV6Group *group;		/* the cells of a granule fold into it; NULL: a morsel with no group, whose rows all go to the emit of the scan */
 	SiftV6Vet  *vet;
 	SiftV6ScanStats *stats;
 	int			key_leaf[SIFT_V6_MAX_KEYS];
@@ -924,7 +924,7 @@ sift_v6_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	int			ndead;
 	bool		done = false;
 
-	if (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) || !sift_v6_group_takes_cells(pa->group))
+	if (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) || pa->group == NULL || !sift_v6_group_takes_cells(pa->group))
 		return false;
 	if ((!pb->bound || pb->gen != o->desc->part_gen) && !bind_part(pa, o))
 		return false;

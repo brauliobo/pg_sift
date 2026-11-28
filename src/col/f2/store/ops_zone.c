@@ -53,5 +53,6 @@ const SiftStoreParOps sift_f2_par_ops = {
 	.plan = sift_v6_scan_plan,
 	.morsel_begin = sift_v6_scan_morsel_begin,
 	.morsel = sift_v6_scan_morsel,
-	.end = sift_v6_scan_end
+	.end = sift_v6_scan_end,
+	.zones = sift_v6_scan_zones
 };
