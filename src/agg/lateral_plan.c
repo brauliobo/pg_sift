@@ -11,6 +11,7 @@
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "nodes/tidbitmap.h"
 #include "optimizer/clauses.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
@@ -367,19 +368,36 @@ total_order(const RangeTblEntry *rte, const Query *q, const Ties *t)
 }
 
 /*
- * The order in which PostgreSQL's plan of the sub-select meets the rows of a key: the heap's (a sequential scan: heap is set), or that of an ordered index, ascending on each
- * column, whose leading columns are the keys (an index scan meets the versions of a key in the order of their entries, which updates leave apart from the order of the heap).
- * NULL with heap unset for any other scan: a bitmap or an unordered index
+ * the index whose entries the scan meets the rows of a key in the order of: an index scan, or the one index of a bitmap heap scan on the keys alone, whose entries of a key are in the
+ * order of their TIDs, as the bitmap meets them while it keeps every TID (no page lossy within work_mem); NULL for any other scan
+ */
+static const IndexOptInfo *
+entry_order(const Path *scan, int nkeys)
+{
+	const IndexPath *ip;
+
+	if (IsA(scan, IndexPath))
+		return ((const IndexPath *) scan)->indexscandir == ForwardScanDirection ? ((const IndexPath *) scan)->indexinfo : NULL;
+	if (!IsA(scan, BitmapHeapPath) || !IsA(((const BitmapHeapPath *) scan)->bitmapqual, IndexPath))
+		return NULL;
+	ip = (const IndexPath *) ((const BitmapHeapPath *) scan)->bitmapqual;
+	return ip->indexinfo->nkeycolumns == nkeys && ip->path.rows < tbm_calculate_entries((Size) work_mem * 1024) ? ip->indexinfo : NULL;
+}
+
+/*
+ * The order in which PostgreSQL's plan of the sub-select meets the rows of a key: the heap's (a sequential scan: heap is set), or that of the entries of an ordered index, ascending
+ * on each column, whose leading columns are the keys (entry_order: the versions of a key in the order of their entries, which updates leave apart from the order of the heap).
+ * NULL with heap unset for any other scan: an unordered index, a backward scan, a bitmap of several indexes
  */
 static const IndexOptInfo *
 native_order(const RelOptInfo *lateral, const Ties *t, bool *heap)
 {
 	const Path *scan = scan_of(native_path(lateral));
-	const IndexOptInfo *ix = IsA(scan, IndexPath) ? ((const IndexPath *) scan)->indexinfo : NULL;
 	const int	nkeys = list_length(t->keys);
+	const IndexOptInfo *ix = entry_order(scan, nkeys);
 
 	*heap = scan->pathtype == T_SeqScan;
-	if (ix == NULL || ix->sortopfamily == NULL || ((const IndexPath *) scan)->indexscandir != ForwardScanDirection || ix->nkeycolumns < nkeys)
+	if (ix == NULL || ix->sortopfamily == NULL || ix->nkeycolumns < nkeys)
 		return NULL;
 	for (int c = 0; c < ix->nkeycolumns; c++)
 	{
