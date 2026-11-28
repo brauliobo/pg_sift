@@ -2,6 +2,7 @@
 src/agg/approx.c	sift_approx_trans	guarded	the type is get_fn_expr_argtype of the call: a type the parser resolved; the function tests the hash function of the entry (OidIsValid) and raises when it has none
 src/agg/ht/generic.c	type_entry	guarded	the type is the result type of a key expression of the statement being planned, which the parser resolved; lookup_type_cache raises for an unknown type, it never returns NULL
 src/agg/order/latest.c	row_bound	guarded	the result of get_opname is assigned and tested against NULL in the same condition, and the bound is refused
+src/agg/plan/key_push.c	join_equality	guarded	the type is the type of a column of a relation of the statement being planned, which the parser resolved; lookup_type_cache never returns NULL (a type that does not exist is its own error) and its eq_opr is compared with the operator of the clause
 src/agg/refuse.c	tables_have_source	guarded	the OID is the relid of an RTE of the statement being planned or executed: the parser locked the relation, so it cannot be dropped before the statement ends
 src/bm25/facet/facet.c	sift_facet_counts	guarded	the heap is the heap of the facet index, which open_index checked (sift_rel_must_exist) and holds open
 src/bm25/funcs.c	keyed_indexes	guarded	the OID is the relid of an RTE of the statement being planned or executed: the parser locked the relation, so it cannot be dropped before the statement ends

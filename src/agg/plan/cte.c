@@ -16,6 +16,7 @@
 #include "agg/agg.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/flat_rewrite.h"
+#include "agg/plan/key_push.h"
 #include "agg/plan/lateral_union.h"
 #include "agg/plan/lineage.h"
 #include "agg/order/order.h"
@@ -309,7 +310,8 @@ plan_query(SIFT_PLANNER_PARAMS)
 /*
  * The statement with its unread laterals dropped and its json_build_object calls on sift.json_build_object planned, or, when it has shared CTEs or the rewrites of flat_rewrite.c, lateral_union.c or
  * of agg/scope/rewrite.c apply, the plan with the CTEs inline and the rewrites made if that one runs the aggregate scan (a scope read, for the rewrites of a scope alone), and costs no more
- * (within CTE_COST_FUZZ) unless it only moved HAVING conditions to WHERE; the loser's memory goes with its context
+ * (within CTE_COST_FUZZ) unless it only moved HAVING conditions to WHERE; grouped sub-selects with pushed keys can use
+ * the cheaper plan with or without the scan. The losing plan is freed with its context.
  */
 static PlannedStmt *
 plan_statement(SIFT_PLANNER_PARAMS)
@@ -322,6 +324,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 			   *rewritten;
 	bool		priced,
 				scoped,
+				keyed,
 				rows;
 
 	if (!sift_enable_agg || !reads_scannable((Node *) parse, NULL))
@@ -334,7 +337,8 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	priced = w.found > 0 || sift_agg_flat_decorrelate(parse, false) || sift_agg_lateral_union(parse, false) || sift_agg_invert_parents(parse, false) ||
 		sift_agg_place_dimension_unnests(parse, false) || sift_agg_window_cut(parse, false);
 	scoped = !priced && sift_agg_scope && sift_v6_scope_rewrite(parse, false);
-	priced |= scoped;
+	keyed = sift_agg_key_push(parse, false);
+	priced |= scoped | keyed;
 	rows = sift_agg_having_to_where(parse, false) | sift_agg_inline_laterals(parse, false);
 	if (!priced && !rows)
 		return plan_query(SIFT_PLANNER_ARGS(parse));
@@ -349,6 +353,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	sift_agg_invert_parents(alt, true);
 	sift_agg_lateral_union(alt, true);
 	sift_agg_window_cut(alt, true);
+	sift_agg_key_push(alt, true);
 	if (sift_agg_scope)
 		sift_v6_scope_rewrite(alt, true);
 	plain = plan_query(SIFT_PLANNER_ARGS(parse));
@@ -356,8 +361,8 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	MemoryContextSwitchTo(cx);
 	rewritten = plan_query(SIFT_PLANNER_ARGS(alt));
 	MemoryContextSwitchTo(caller);
-	if (runs_agg_scan(rewritten) && (!scoped || sift_v6_scope_planned(rewritten)) &&
-		(!priced || sift_agg_force || no_costlier(rewritten->planTree, plain->planTree)))
+	if (runs_agg_scan(rewritten) ? (!scoped || sift_v6_scope_planned(rewritten)) && (!priced || sift_agg_force || no_costlier(rewritten->planTree, plain->planTree)) :
+		keyed && !sift_agg_force && !no_costlier(plain->planTree, rewritten->planTree))
 		return rewritten;
 	MemoryContextDelete(cx);
 	return plain;
