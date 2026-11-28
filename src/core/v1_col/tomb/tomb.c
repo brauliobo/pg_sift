@@ -274,18 +274,18 @@ tomb_spill(SiftTombLog *t)
 	tomb_spill_hot(t);
 }
 
-/* The bytes of entries a backend may keep in memory: what sift.backend_cache_kb allows, and half of work_mem (the arrays are merged into copies of their size) */
-static uint64
-tomb_mem_bytes(void)
-{
-	return Min((uint64) sift_backend_cache_kb * 1024, (uint64) work_mem * 1024 / 2);
-}
-
-/* The entries a backend may keep in memory (SIFT_TOMB_ENTRY_BYTES each) */
+/* The entries a backend keeps in memory across its statements, a cache of sift.backend_cache_kb (SIFT_TOMB_ENTRY_BYTES each) */
 static uint64
 tomb_mem_entries(void)
 {
-	return tomb_mem_bytes() / SIFT_TOMB_ENTRY_BYTES;
+	return (uint64) sift_backend_cache_kb * 1024 / SIFT_TOMB_ENTRY_BYTES;
+}
+
+/* The bytes of the batch a statement reads the log in, and sorts: working memory, half of work_mem (the sort makes a copy of its size), within the cache */
+static uint64
+tomb_batch_bytes(void)
+{
+	return Min((uint64) sift_backend_cache_kb * 1024, (uint64) work_mem * 1024 / 2);
 }
 
 /* Drops each row lock the next entry of its version by the same xact ends (FOR UPDATE then UPDATE): readers answer the same, the update decides and gives xmax */
@@ -432,7 +432,7 @@ tomb_sync(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir)
 				capbatch = 0,
 				lastcnt;
 	uint64		synced;
-	uint64		chunk = t->spill ? Max(1, tomb_mem_entries() / 4) : PG_UINT32_MAX;
+	uint64		chunk = t->spill ? Max(1, tomb_batch_bytes() / SIFT_TOMB_ENTRY_BYTES / 4) : PG_UINT32_MAX;
 	BlockNumber visited = 0,
 				last;
 	MemoryContext bcx,
@@ -447,7 +447,7 @@ tomb_sync(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir)
 	bcx = AllocSetContextCreate(CurrentMemoryContext, "sift tomb sync batch", ALLOCSET_SMALL_SIZES);
 	SiftMemTracker mt_tomb_sync_batch;
 
-	sift_mem_init_sub(&mt_tomb_sync_batch, "tomb_sync_batch", bcx, false, tomb_mem_bytes() + 16 * 1024);
+	sift_mem_init_sub(&mt_tomb_sync_batch, "tomb_sync_batch", bcx, false, tomb_batch_bytes() + 16 * 1024);
 	capbatch = Max(64, Min(n - t->synced, chunk) + SIFT_TOMB_CAP);
 	MemoryContextSwitchTo(bcx);
 	batch = palloc(capbatch * sizeof(SiftTomb));

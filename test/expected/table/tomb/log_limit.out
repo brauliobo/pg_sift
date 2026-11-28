@@ -28,7 +28,14 @@ SELECT count(*) AS lowered_all FROM tl;
         3000
 (1 row)
 
--- under a small work_mem the log spills while the caches are far from their limit: its runs on temp files last as long as the transaction that read it
+-- the runs on temp files last as long as the transaction that read the log
+SELECT count(*) AS temp_files_left FROM pg_ls_tmpdir() WHERE name LIKE 'pgsql_tmp' || pg_backend_pid() || '.%';
+ temp_files_left 
+-----------------
+               0
+(1 row)
+
+-- a small work_mem bounds the batches a statement reads the log in, not what the backend keeps of it: the log stays in memory, and the next statement reads only what is new
 \c -
 SET work_mem = '64kB';
 SELECT count(*) AS small_work_mem FROM tl WHERE id % 4 <> 0;
@@ -37,10 +44,17 @@ SELECT count(*) AS small_work_mem FROM tl WHERE id % 4 <> 0;
            3000
 (1 row)
 
-SELECT count(*) AS temp_files_left FROM pg_ls_tmpdir() WHERE name LIKE 'pgsql_tmp' || pg_backend_pid() || '.%';
- temp_files_left 
------------------
-               0
+DELETE FROM tl WHERE id = 1;
+SELECT count(*) AS small_work_mem_again FROM tl WHERE id % 4 <> 0;
+ small_work_mem_again 
+----------------------
+                 2999
+(1 row)
+
+SELECT count(*) AS no_temp_files FROM pg_ls_tmpdir() WHERE name LIKE 'pgsql_tmp' || pg_backend_pid() || '.%';
+ no_temp_files 
+---------------
+             0
 (1 row)
 
 -- VACUUM consumes the log, whatever its length: the table reads the same
@@ -48,7 +62,7 @@ VACUUM tl;
 SELECT count(*) AS after_vacuum FROM tl;
  after_vacuum 
 --------------
-         3000
+         2999
 (1 row)
 
 -- the entries of a statement's own rows count as well: a DELETE of more rows than the limit holds completes
