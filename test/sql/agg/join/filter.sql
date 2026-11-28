@@ -5,9 +5,10 @@ CREATE EXTENSION pg_sift;
 SET default_statistics_target = 10000;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
+SET max_parallel_maintenance_workers = 0;
 SET seq_page_cost = 10000; SET random_page_cost = 10000;
 
--- events stored in entity order, so that a set of entities is a few units
+-- events stored in entity order, so that a set of entities is a few units (a serial build: the shares of a parallel one make the units differ from run to run)
 CREATE TABLE ev (id int PRIMARY KEY, dim_a_id int, small_id int2, day date, kind text, amount numeric(10, 2)) WITH (autovacuum_enabled = false);
 INSERT INTO ev
 SELECT i, CASE WHEN i % 997 = 0 THEN NULL ELSE 1 + (i - 1) / 20 END, (i % 50)::int2, date '2024-01-01' + i % 700, (ARRAY['a', 'b', 'c', 'd'])[1 + i % 4], (i % 1000) / 10.0
@@ -149,8 +150,11 @@ INSERT INTO ents_far VALUES (1, 'a'), (5001, 'b'), (9000001, 'c'), (14000001, 'd
 VACUUM (FREEZE, ANALYZE) ev_far;
 ANALYZE ents_far;
 SELECT * FROM same($$SELECT e.label, count(*) AS n, sum(amount) AS s FROM ev_far JOIN ents_far e ON e.id = ev_far.dim_a_id GROUP BY 1$$);
--- no unit holds a histogram of dim_a_id (too many groups): the units left are scanned, and with the free parallel costs set above the workers price lower
-SELECT * FROM same($$SELECT count(*) AS n FROM ev_far WHERE dim_a_id IN (5001, 9000001, 14000001, 3)$$);
+-- No unit holds a histogram of dim_a_id. Both formats prune units, and Format 2 uses workers at these parallel costs.
+SELECT plan = CASE WHEN current_setting('sift.test_create_format1', true) = 'on'
+                   THEN 'SiftAgg units pruned' ELSE 'SiftAgg with workers units pruned' END AS expected_plan,
+       result_rows, vs_no_filter, vs_normal_plan
+FROM same($$SELECT count(*) AS n FROM ev_far WHERE dim_a_id IN (5001, 9000001, 14000001, 3)$$);
 
 -- the cost of the SiftAgg node follows the units the keys leave: two entities cost less than all of them, and less than the LEFT join that keeps every event (no filter)
 CREATE FUNCTION agg_cost_of(q text) RETURNS float8 LANGUAGE plpgsql AS $$
