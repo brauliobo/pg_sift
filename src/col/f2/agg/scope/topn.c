@@ -89,6 +89,35 @@ gained_rank(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, int64 cut)
 	return rank;
 }
 
+/* Every row of the key the snapshot sees has a time, the order leaf of ring 0, which no ring keeps a NULL of: the months of the key hold all its rows */
+static bool
+time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key)
+{
+	SiftScopeQueryNeeds q = {.month = SIFT_SCOPE_NO_MONTH};
+	SiftScopeCubeAcc c;
+	int32	   *months;
+	uint32		nm;
+	uint64		all,
+				in_months = 0;
+	bool		exact;
+
+	if (root == NULL || !sift_f2_scope_key_cube(sc, key, &q, &c, &exact))
+		return root != NULL;
+	all = c.row_count;
+	sift_scube_free(&c);
+	nm = sift_scope_months_live(&sc->meta, root, &sc->entity, &months);
+	for (uint32 i = 0; i < nm && in_months < all; i++)
+	{
+		q.month = months[i];
+		if (!sift_f2_scope_key_cube(sc, key, &q, &c, &exact))
+			continue;
+		in_months += c.row_count;
+		sift_scube_free(&c);
+	}
+	pfree(months);
+	return in_months == all;
+}
+
 /* The ties of the value the ring was cut at, in place of the rows with it: the rows to order by the tie leaf; the rows kept, or -1 when the ring holds fewer than it should */
 static SiftScopeNewest *
 ring_with_ties(SiftF2Scope *sc, const SiftScopeL2Root *root, int ring, SiftScopeNewest *rows, int n, int *total)
@@ -107,37 +136,6 @@ ring_with_ties(SiftF2Scope *sc, const SiftScopeL2Root *root, int ring, SiftScope
 	memcpy(flat, rows, keep * sizeof(SiftScopeNewest));
 	memcpy(flat + keep, ties, nties * sizeof(SiftScopeNewest));
 	return flat;
-}
-
-/* No row of the key has a NULL time under the snapshot: the rows of its months (a month holds the rows whose time is in it) are all its rows. Pair edits may bring rows the summary does not count */
-static bool
-time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root)
-{
-	SiftScopeQueryNeeds q = {.month = SIFT_SCOPE_NO_MONTH};
-	SiftScopeDeltaStats stats = {0};
-	SiftScopeCubeAcc c;
-	int32	   *months;
-	uint32		nm;
-	uint64		all,
-				in_months = 0;
-
-	if (root == NULL || sc->nchanged > 0)
-		return false;
-	if (!sift_scope_cube_live(&sc->meta, root, &q, &sc->entity, &c, &stats))
-		return true;
-	all = c.row_count;
-	sift_scube_free(&c);
-	nm = sift_scope_months_live(&sc->meta, root, &sc->entity, &months);
-	for (uint32 i = 0; i < nm && in_months < all; i++)
-	{
-		q.month = months[i];
-		if (!sift_scope_cube_live(&sc->meta, root, &q, &sc->entity, &c, &stats))
-			continue;
-		in_months += c.row_count;
-		sift_scube_free(&c);
-	}
-	pfree(months);
-	return in_months == all;
 }
 
 /* The cells of the leaves of the first have rows, in order: the rows of the ring and those of the slabs and parts the summary lacks are read from their own places */
@@ -183,8 +181,8 @@ sift_v6_scope_topn(SiftF2Scope *sc, const ScopeSpec *sp, int64 key, bool no_key,
 				total,
 				have,
 				nr = 0;
-	bool		tie_at_cut = false;
-	bool		not_null;
+	bool		tie_at_cut = false,
+				not_null;
 	SiftScopeNewest *flat = rows;
 	SiftF2ScopeCell *tr = NULL,
 			   *ta = NULL;
@@ -193,7 +191,7 @@ sift_v6_scope_topn(SiftF2Scope *sc, const ScopeSpec *sp, int64 key, bool no_key,
 		SIFT_CORRUPT(sc->rel, "The summary of scope %d is damaged.", sp->ord);
 	if (ring < 0)
 		return false;
-	not_null = sp->leaf_not_null || (ring == 0 && time_never_null(sc, root));
+	not_null = sp->leaf_not_null || (ring == 0 && sp->nulls_first && time_never_null(sc, root, key));
 	if (!sift_scope_ring_serves(&sc->meta, ring, sp->nulls_first, not_null))
 		return false;
 	if (ring != 0 && sift_f2_scope_added_rank(sc, key, ring, sp->limit, NULL))

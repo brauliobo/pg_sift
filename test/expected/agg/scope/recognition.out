@@ -203,68 +203,68 @@ CREATE FUNCTION states(note text) RETURNS TABLE (state text, name text, run text
 $$;
 DELETE FROM tenant_scope WHERE dim_a_id = 10 AND tenant_id = 1;
 SELECT * FROM states('an ended pair');
-     state     |       name       |                                                     run                                                     | same_rows 
----------------+------------------+-------------------------------------------------------------------------------------------------------------+-----------
- an ended pair | EXISTS, two keys | Read: scan of the facts (the members of the key)                                                            | t
- an ended pair | IN               | Read: scan of the facts (the members of the key)                                                            | t
- an ended pair | IN, three keys   | Read: scan of the facts (the members of the key)                                                            | t
- an ended pair | barrier view, IN | Read: scan of the facts (the members of the key)                                                            | t
- an ended pair | join             | Read: scan of the facts (the members of the key)                                                            | t
- an ended pair | latest 5         | Fallback: the summary is not exact for the snapshot; Read: join (the summary is not exact for the snapshot) | t
- an ended pair | top 5 ids        | Read: scan of the facts (the members of the key)                                                            | t
+     state     |       name       |                       run                        | same_rows 
+---------------+------------------+--------------------------------------------------+-----------
+ an ended pair | EXISTS, two keys | Read: scan of the facts (the members of the key) | t
+ an ended pair | IN               | Read: scan of the facts (the members of the key) | t
+ an ended pair | IN, three keys   | Read: scan of the facts (the members of the key) | t
+ an ended pair | barrier view, IN | Read: scan of the facts (the members of the key) | t
+ an ended pair | join             | Read: scan of the facts (the members of the key) | t
+ an ended pair | latest 5         | Read: ring                                       | t
+ an ended pair | top 5 ids        | Read: scan of the facts (the members of the key) | t
 (7 rows)
 
 INSERT INTO tenant_scope VALUES (370, 3, NULL), (371, 2, NULL), (371, 5, NULL);
 SELECT * FROM states('inserted pairs');
-     state      |       name       |                                                     run                                                     | same_rows 
-----------------+------------------+-------------------------------------------------------------------------------------------------------------+-----------
- inserted pairs | EXISTS, two keys | Read: scan of the facts (the members of the key)                                                            | t
- inserted pairs | IN               | Read: scan of the facts (the members of the key)                                                            | t
- inserted pairs | IN, three keys   | Read: scan of the facts (the members of the key)                                                            | t
- inserted pairs | barrier view, IN | Read: scan of the facts (the members of the key)                                                            | t
- inserted pairs | join             | Read: scan of the facts (the members of the key)                                                            | t
- inserted pairs | latest 5         | Fallback: the summary is not exact for the snapshot; Read: join (the summary is not exact for the snapshot) | t
- inserted pairs | top 5 ids        | Read: scan of the facts (the members of the key)                                                            | t
+     state      |       name       |                       run                        | same_rows 
+----------------+------------------+--------------------------------------------------+-----------
+ inserted pairs | EXISTS, two keys | Read: scan of the facts (the members of the key) | t
+ inserted pairs | IN               | Read: scan of the facts (the members of the key) | t
+ inserted pairs | IN, three keys   | Read: scan of the facts (the members of the key) | t
+ inserted pairs | barrier view, IN | Read: scan of the facts (the members of the key) | t
+ inserted pairs | join             | Read: scan of the facts (the members of the key) | t
+ inserted pairs | latest 5         | Read: ring                                       | t
+ inserted pairs | top 5 ids        | Read: scan of the facts (the members of the key) | t
 (7 rows)
 
 UPDATE events SET dim_a_id = 371 WHERE id <= 40;
 SELECT * FROM states('facts of a member of two keys moved, write buffer');
-                       state                       |       name       |                                                     run                                                     | same_rows 
----------------------------------------------------+------------------+-------------------------------------------------------------------------------------------------------------+-----------
- facts of a member of two keys moved, write buffer | EXISTS, two keys | Read: scan of the facts (the members of the key)                                                            | t
- facts of a member of two keys moved, write buffer | IN               | Read: scan of the facts (the members of the key)                                                            | t
- facts of a member of two keys moved, write buffer | IN, three keys   | Read: scan of the facts (the members of the key)                                                            | t
- facts of a member of two keys moved, write buffer | barrier view, IN | Read: scan of the facts (the members of the key)                                                            | t
- facts of a member of two keys moved, write buffer | join             | Read: scan of the facts (the members of the key)                                                            | t
- facts of a member of two keys moved, write buffer | latest 5         | Fallback: the summary is not exact for the snapshot; Read: join (the summary is not exact for the snapshot) | t
- facts of a member of two keys moved, write buffer | top 5 ids        | Read: scan of the facts (the members of the key)                                                            | t
+                       state                       |       name       |                       run                        | same_rows 
+---------------------------------------------------+------------------+--------------------------------------------------+-----------
+ facts of a member of two keys moved, write buffer | EXISTS, two keys | Read: scan of the facts (the members of the key) | t
+ facts of a member of two keys moved, write buffer | IN               | Read: scan of the facts (the members of the key) | t
+ facts of a member of two keys moved, write buffer | IN, three keys   | Read: scan of the facts (the members of the key) | t
+ facts of a member of two keys moved, write buffer | barrier view, IN | Read: scan of the facts (the members of the key) | t
+ facts of a member of two keys moved, write buffer | join             | Read: scan of the facts (the members of the key) | t
+ facts of a member of two keys moved, write buffer | latest 5         | Read: ring                                       | t
+ facts of a member of two keys moved, write buffer | top 5 ids        | Read: scan of the facts (the members of the key) | t
 (7 rows)
 
 DELETE FROM tenant_scope WHERE dim_a_id = 20;
 SELECT * FROM states('every pair of a member ended');
-            state             |       name       |                                                     run                                                     | same_rows 
-------------------------------+------------------+-------------------------------------------------------------------------------------------------------------+-----------
- every pair of a member ended | EXISTS, two keys | Read: scan of the facts (the members of the key)                                                            | t
- every pair of a member ended | IN               | Read: scan of the facts (the members of the key)                                                            | t
- every pair of a member ended | IN, three keys   | Read: scan of the facts (the members of the key)                                                            | t
- every pair of a member ended | barrier view, IN | Read: scan of the facts (the members of the key)                                                            | t
- every pair of a member ended | join             | Read: scan of the facts (the members of the key)                                                            | t
- every pair of a member ended | latest 5         | Fallback: the summary is not exact for the snapshot; Read: join (the summary is not exact for the snapshot) | t
- every pair of a member ended | top 5 ids        | Read: scan of the facts (the members of the key)                                                            | t
+            state             |       name       |                       run                        | same_rows 
+------------------------------+------------------+--------------------------------------------------+-----------
+ every pair of a member ended | EXISTS, two keys | Read: scan of the facts (the members of the key) | t
+ every pair of a member ended | IN               | Read: scan of the facts (the members of the key) | t
+ every pair of a member ended | IN, three keys   | Read: scan of the facts (the members of the key) | t
+ every pair of a member ended | barrier view, IN | Read: scan of the facts (the members of the key) | t
+ every pair of a member ended | join             | Read: scan of the facts (the members of the key) | t
+ every pair of a member ended | latest 5         | Read: ring                                       | t
+ every pair of a member ended | top 5 ids        | Read: scan of the facts (the members of the key) | t
 (7 rows)
 
 -- a rebuild folds the changed pairs into the summary
 REINDEX INDEX events_col;
 SELECT * FROM states('rebuilt');
-  state  |       name       |                                                     run                                                     | same_rows 
----------+------------------+-------------------------------------------------------------------------------------------------------------+-----------
- rebuilt | EXISTS, two keys | Read: scan of the facts (the members of the key)                                                            | t
- rebuilt | IN               | Read: scan of the facts (the members of the key)                                                            | t
- rebuilt | IN, three keys   | Read: scan of the facts (the members of the key)                                                            | t
- rebuilt | barrier view, IN | Read: scan of the facts (the members of the key)                                                            | t
- rebuilt | join             | Read: scan of the facts (the members of the key)                                                            | t
- rebuilt | latest 5         | Fallback: the summary is not exact for the snapshot; Read: join (the summary is not exact for the snapshot) | t
- rebuilt | top 5 ids        | Read: scan of the facts (the members of the key)                                                            | t
+  state  |       name       |                       run                        | same_rows 
+---------+------------------+--------------------------------------------------+-----------
+ rebuilt | EXISTS, two keys | Read: scan of the facts (the members of the key) | t
+ rebuilt | IN               | Read: scan of the facts (the members of the key) | t
+ rebuilt | IN, three keys   | Read: scan of the facts (the members of the key) | t
+ rebuilt | barrier view, IN | Read: scan of the facts (the members of the key) | t
+ rebuilt | join             | Read: scan of the facts (the members of the key) | t
+ rebuilt | latest 5         | Read: ring                                       | t
+ rebuilt | top 5 ids        | Read: scan of the facts (the members of the key) | t
 (7 rows)
 
 DROP FUNCTION label(text), rows_md5(text), same(text), run_of(text), states(text);

@@ -116,7 +116,7 @@ SELECT * FROM probe()
  6 | an offset                   | same    | join (the summary is not exact for the snapshot)
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | join (the summary is not exact for the snapshot)
+ 9 | ties, the time alone        | same    | ring
 (9 rows)
 
 SELECT 3 AS n, 'pairs removed: ids with the newest rows leave the tenant' AS state
@@ -171,8 +171,8 @@ DELETE FROM events WHERE id > 30000 AND id % 3 = 0; UPDATE events SET created_at
 SELECT * FROM probe()
  n |            label            | verdict |                      route                       
 ---+-----------------------------+---------+--------------------------------------------------
- 1 | latest 20                   | same    | join (the summary is not exact for the snapshot)
- 2 | latest 20, an output        | same    | join (the summary is not exact for the snapshot)
+ 1 | latest 20                   | same    | ring
+ 2 | latest 20, an output        | same    | ring
  3 | by id, an output            | same    | join (the summary is not exact for the snapshot)
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
@@ -252,7 +252,7 @@ SELECT * FROM probe()
  6 | an offset                   | same    | ring
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | ring
+ 9 | ties, the time alone        | same    | join (the summary is not exact for the snapshot)
 (9 rows)
 
 SELECT 9 AS n, 'deletes of the newest rows' AS state
