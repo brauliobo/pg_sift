@@ -243,8 +243,8 @@ emit_chunk(UnRun *u, const SiftVec *fact, const SiftVec *ev, const uint64 *keep,
 }
 
 /*
- * the row of the heap at tid is read, and the quals of the table as the statement has them hold of it: the node prepared them for its virtual scan slot, so they read the row
- * deformed; then its members (row r of the batch) are read from it
+ * the row of the heap at tid is read, and the quals of the table as the statement has them hold of it: the node prepared them for its virtual scan slot, so they read a virtual copy
+ * of the row; then its members (row r of the batch) are read from it
  */
 static bool
 heap_row_kept(UnRun *u, uint64 tid, uint32 row)
@@ -255,8 +255,7 @@ heap_row_kept(UnRun *u, uint64 tid, uint32 row)
 	u->stats->heap_reread_rows++;
 	if (u->econtext != NULL)
 	{
-		slot_getallattrs(u->vet.slot);
-		u->econtext->ecxt_scantuple = u->vet.slot;
+		u->econtext->ecxt_scantuple = ExecCopySlot(u->hrow, u->vet.slot);
 		ResetExprContext(u->econtext);
 	}
 	if (u->hqual != NULL && !ExecQual(u->hqual, u->econtext))
