@@ -1,4 +1,4 @@
--- The two-level aggregate of src/agg/two and the node that groups rows (SiftAggRows), one segment each, in a schema of its own: arms per row and category, outer FILTERs, NULL arm columns,
+-- The two-level aggregate of src/agg/two (SiftAggV6Two), one segment each, in a schema of its own: arms per row and category, outer FILTERs, NULL arm columns,
 -- the spine, GROUPING SETS, a hashed subplan as key, parallel arms and the memory bound of the grouping. Every query runs as the scan and as the normal plan. Replaces fourteen tests.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
@@ -906,9 +906,9 @@ SET search_path = s6, public;
 SET sift.test_create_format1 = on;
 -- The outer aggregate over per-row aggregates (the arms of a UNION ALL grouped by a row id) runs with workers: a row is in one item of work, so the
 -- cells it makes are flushed into the item's table, and the tables of the items are merged (counts, sums, the distinct rows and the distinct ids of a
--- key the arms group by). Each query is planned with workers and gives the rows of the scan without workers and of the normal plan; a float sum is
--- the same with 0, 2 and 4 workers to the last digit. A child plan that runs per combination of leaves keeps one process, a unique-key LIMIT 1 child
--- (read as a table) does not.
+-- key the arms group by). Each query is planned with workers and gives the rows of the scan without workers and of the normal plan. The arms joined to
+-- a table or a lookup run as the two-level node, which has no workers. A float sum as it is (sift.agg_exact_float, the row-order sum of one process)
+-- is the same with 0, 2 and 4 workers to the last digit.
 SET client_min_messages = warning;
 SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
@@ -993,19 +993,19 @@ INSERT INTO p_q (q, par) VALUES
 	(report('round(sum(fs)::numeric, 3) AS fsum, round(avg(fa)::numeric, 4) AS favg, count(*) AS n'), true),
 	(report('round(avg(fa)::numeric, 4) AS favg, count(DISTINCT parent_id) AS parents', 'parent_id, tag'), true),
 	-- a joined table, a lookup of a unique key and one of a key a table holds twice, a sub-select
-	(report('sum(s) AS total, count(DISTINCT parent_id) AS parents', 'parent_id', '', '', 'true', 'JOIN parents pa ON pa.id = t.parent_id AND pa.live'), true),
+	(report('sum(s) AS total, count(DISTINCT parent_id) AS parents', 'parent_id', '', '', 'true', 'JOIN parents pa ON pa.id = t.parent_id AND pa.live'), false),
 	($q$WITH base AS (SELECT t.id, t.parent_id, kk.mk AS mk, p.k, p.n FROM items t CROSS JOIN LATERAL jsonb_to_recordset(t.doc -> 'parts') AS p(k text, n int)
 	                  LEFT JOIN LATERAL (SELECT mk FROM kinds_u m WHERE m.k = p.k LIMIT 1) kk ON true)
 	    SELECT mk, sum(s) AS total, count(*) AS n, count(DISTINCT id) AS ids, count(DISTINCT parent_id) AS parents
 	    FROM (SELECT id, parent_id, mk, sum(n) AS s FROM base GROUP BY id, parent_id, mk
 	          UNION ALL
-	          SELECT id, parent_id, NULL::text, sum(n) FROM base GROUP BY id, parent_id) q GROUP BY mk$q$, true),
+	          SELECT id, parent_id, NULL::text, sum(n) FROM base GROUP BY id, parent_id) q GROUP BY mk$q$, false),
 	($q$WITH base AS (SELECT t.id, t.parent_id, kk.mk AS mk, p.k, p.n FROM items t CROSS JOIN LATERAL jsonb_to_recordset(t.doc -> 'parts') AS p(k text, n int)
 	                  LEFT JOIN LATERAL (SELECT mk FROM kinds m WHERE m.k = p.k LIMIT 1) kk ON true)
 	    SELECT mk, sum(s) AS total, count(*) AS n, count(DISTINCT id) AS ids
 	    FROM (SELECT id, parent_id, mk, sum(n) AS s FROM base GROUP BY id, parent_id, mk
 	          UNION ALL
-	          SELECT id, parent_id, NULL::text, sum(n) FROM base GROUP BY id, parent_id) q GROUP BY mk$q$, true),
+	          SELECT id, parent_id, NULL::text, sum(n) FROM base GROUP BY id, parent_id) q GROUP BY mk$q$, false),
 	-- the arms joined to a spine of buckets: the leader runs its plan once and the workers read the rows from the shared memory; its unmatched rows are the end of the scan
 	($q$WITH base AS (SELECT t.id, t.region, p.k, p.n FROM items t CROSS JOIN LATERAL jsonb_to_recordset(t.doc -> 'parts') AS p(k text, n int)),
 	         sp(region, label) AS (VALUES ('r1', 'one'), ('r2', 'two'), ('r2', 'deux'), ('r9', 'none'))
@@ -1014,8 +1014,8 @@ INSERT INTO p_q (q, par) VALUES
 	                       UNION ALL
 	                       SELECT id, region, NULL::text, sum(n) FROM base GROUP BY id, region) m ON m.region = sp.region GROUP BY sp.label, m.k$q$, true),
 	-- floats as they are
-	(report('sum(fs) AS fsum, avg(fa) AS favg, count(*) AS n'), true),
-	(report('sum(fs) AS fsum, avg(fa) AS favg, count(DISTINCT parent_id) AS parents', 'parent_id, tag', '', 'HAVING count(*) > 1'), true),
+	(report('sum(fs) AS fsum, avg(fa) AS favg, count(*) AS n'), false),
+	(report('sum(fs) AS fsum, avg(fa) AS favg, count(DISTINCT parent_id) AS parents', 'parent_id, tag', '', 'HAVING count(*) > 1'), false),
 	-- a spine and float sums: a worker scans several lanes, and the spine's values get ids in the tables of each
 	($q$WITH base AS (SELECT t.id, t.region, p.k, p.x FROM items t CROSS JOIN LATERAL jsonb_to_recordset(t.doc -> 'parts') AS p(k text, x float8)),
 	         sp(region, label) AS (VALUES ('r1', 'one'), ('r2', 'two'), ('r2', 'deux'), ('r9', 'none'))
@@ -1028,6 +1028,7 @@ CREATE FUNCTION p_compare(pick int[] DEFAULT NULL, OUT n int, OUT mode text, OUT
 DECLARE q text; x bool; r bool; want text; r0 text; r2 text;
 BEGIN
 	FOR n, q, x, r IN SELECT p_q.n, p_q.q, p_q.par, p_q.raw FROM p_q WHERE pick IS NULL OR p_q.n = ANY (pick) ORDER BY p_q.n LOOP
+		PERFORM set_config('sift.agg_exact_float', r::text, true);
 		mode := p_mode(q);
 		want := CASE WHEN x THEN 'parallel' ELSE 'serial' END;
 		mode := CASE WHEN mode = want THEN 'as expected' ELSE mode || ' (expected ' || want || ')' END;
@@ -1078,7 +1079,7 @@ SELECT n, mode, par_same, off_same FROM p_compare(ARRAY[1, 4, 11, 14, 16, 18, 19
 
 RESET parallel_leader_participation;
 -- the workers scanned
-SELECT p_launched(q) AS launched FROM p_q WHERE n IN (1, 3, 9, 14) ORDER BY n;
+SELECT p_launched(q) AS launched FROM p_q WHERE n IN (1, 3, 9, 16) ORDER BY n;
  launched 
 ----------
  t
@@ -1252,11 +1253,9 @@ CREATE SCHEMA s7;
 GRANT USAGE ON SCHEMA s7 TO PUBLIC;
 SET search_path = s7, public;
 SET sift.test_create_format1 = on;
--- The node that groups the rows of a plan (Custom Scan (SiftAggRows)) holds its groups to the end. When the groups it holds pass group_nospill_factor times hash memory, the bytes a scan that cannot spill may take (its estimate
--- of the groups of a join is a guess: 845 for 47,000 here), the statement is run again as PostgreSQL plans it, and a cursor that fetches rows ends with an error that
--- says what to raise. The factor is lowered so that a few thousand groups reach it (group_nospill_base: the 8 MB floor of the hash memory).
+-- A LEFT JOIN of the arms to a spine grouped by a row id as well: the two-level node (Custom Scan (SiftAggV6Two)) folds thousands of cells into as many
+-- groups, and a generic plan made at the default memory gives the rows of the normal plan when it runs under 64 kB, and to a cursor.
 SET max_parallel_workers_per_gather = 0;
--- the node under test: a LEFT JOIN of the arms to the spine is a two-level aggregate by default (agg_two_level_spine), which has no rows to group
 SET seq_page_cost = 1000;
 SET random_page_cost = 1000;
 CREATE TABLE facts (id int PRIMARY KEY, dim_a_id int, bucket int, doc jsonb) WITH (autovacuum_enabled = false);
@@ -1293,12 +1292,12 @@ BEGIN
 	END LOOP;
 	RETURN false;
 END $$;
--- a group for each id and key: tens of thousands of groups
+-- a group for each id and key: thousands of groups
 CREATE FUNCTION many_groups() RETURNS text LANGUAGE sql AS $$
 	SELECT report('count(DISTINCT c.dim_a_id) AS dim_a, count(*) AS n, count(c.id) AS ids', 'true', ', c.id')
 $$;
 DO $$ BEGIN EXECUTE format('CREATE TEMP TABLE want AS %s', many_groups()); END $$;
--- the plan is made at the default factor and has the node; it is run under 1.6 MB (the tables of the arms, 20,000 groups, take 1.2 MB; the 47,000 groups of the node 2 MB)
+-- the plan is made at the default memory and has the node
 SET plan_cache_mode = force_generic_plan;
 SELECT format('PREPARE r AS %s', many_groups()) AS prepare_r \gexec
 PREPARE r AS WITH periods AS (SELECT * FROM (VALUES ('a', 0), ('b', 1), ('c', 2)) p(label, bucket)),
@@ -1311,8 +1310,8 @@ PREPARE r AS WITH periods AS (SELECT * FROM (VALUES ('a', 0), ('b', 1), ('c', 2)
 	                            WHERE true GROUP BY f.id, f.dim_a_id, f.bucket)
 	               SELECT c.k, p.label, count(DISTINCT c.dim_a_id) AS dim_a, count(*) AS n, count(c.id) AS ids
 	               FROM periods p LEFT JOIN cells c ON c.bucket = p.bucket GROUP BY c.k, p.label , c.id
-SELECT plan_has('EXECUTE r', 'SiftAggRows') AS node_at_default_factor;
- node_at_default_factor 
+SELECT plan_has('EXECUTE r', 'SiftAggV6Two') AS node_at_default_memory;
+ node_at_default_memory 
 ------------------------
  t
 (1 row)
@@ -1335,7 +1334,7 @@ SELECT count(*) AS groups, (SELECT count(*) FROM (TABLE want EXCEPT TABLE got) d
    5911 |      0
 (1 row)
 
--- the node spills its groups: a cursor is no different
+-- a cursor is no different
 DO $$
 DECLARE n bigint;
 BEGIN
