@@ -1,4 +1,5 @@
 name: release
+run-name: release ${{ inputs.tag || github.ref_name }}
 
 # A v* tag builds the release assets of that tag and attaches them with one SHA256SUMS to the GitHub release of the tag (created if it
 # does not exist yet):
@@ -17,7 +18,8 @@ name: release
 #     (CREATE EXTENSION in a running container) before the manifests are pushed. A tag or a dispatch pushes; a dry run only builds and tests.
 # The text of the release is docs/releases/<tag>.md: write it before tagging (a PostgreSQL part; scripts/release.sh VERSION --notes appends the Packages part and, for the
 # SQLite or the MariaDB tarball, the "## SQLite extension" or "## MariaDB extension" part; the publish job refuses a missing file or section).
-# workflow_dispatch rebuilds and republishes the assets of an existing tag with the recipes of the selected ref.
+# workflow_dispatch rebuilds and republishes the assets of an existing tag with the recipes of the selected ref. The run name, `release <tag>`, tells publish-repos.yml
+# which tag to put in the APT and DNF repositories after a run that succeeded.
 # Dry run: a pull request or a push to main builds and tests the assets of its commit and publishes nothing; it builds only the assets whose recipes
 # it touches (packaging/, scripts/package*.sh, sqlite/, mariadb/, this file): a push of anything else ends after the first job.
 
