@@ -452,17 +452,28 @@ affine_key(V6Plan *p, Expr *e)
 	return true;
 }
 
+/* the value of e: a COLLATE (which the planner makes a relabel to the same type) changes how a text compares, not its bytes, and the key keeps the collation of e */
+static Expr *
+uncollated(Expr *e)
+{
+	while (IsA(e, RelabelType) && ((RelabelType *) e)->resulttype == exprType((Node *) ((RelabelType *) e)->arg) &&
+		   ((RelabelType *) e)->resulttypmod == exprTypmod((Node *) ((RelabelType *) e)->arg))
+		e = ((RelabelType *) e)->arg;
+	return e;
+}
+
 /* a key: a column, a binned or derived column, or what the executor computes from columns; the table groups the types it has no bytes of by their values (v6_datum.h) */
 static bool
 key_of(V6Plan *p, Expr *source, SiftV6Col *k)
 {
-	Expr	   *e = sift_v6_plan_json_vars(p, source, true);
+	Expr	   *value = uncollated(source);
+	Expr	   *e = sift_v6_plan_json_vars(p, value, true);
 	const Oid	typid = getBaseType(exprType((Node *) e));
 
 	if (sift_v6_read_of(p, e, false, k) || compile_bin(p, e, k) || sift_v6_derived_col(p, e, true, k) || sift_v6_pg_derived_col(p, e, true, k) ||
 		(typid == NUMERICOID && sift_v6_plan_column(p, e, true, k)))
 	{
-		k->collid = exprCollation((Node *) e);
+		k->collid = exprCollation((Node *) (value != source ? source : e));
 		return true;
 	}
 	return false;

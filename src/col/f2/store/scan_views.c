@@ -71,6 +71,26 @@ constant_view(SiftStorePart *p, int leaf, const SiftF2ColMap *map)
 	return v;
 }
 
+/* A text leaf the sink takes as the codes of the granule's dictionary: false when the chunk has none or holds a wide value, which is read from its blob */
+static bool
+codes_view(SiftStorePart *p, int phys, ColView *out)
+{
+	SiftF2GranuleBuf *gb = p->r->gb;
+	uint32	   *codes = MemoryContextAlloc(p->r->gcx, sizeof(uint32) * gb->nrows);	/* check-memory: allow the rows of one granule (SIFT_GRANULE_ROWS at most) */
+	bool	   *nulls = MemoryContextAllocZero(p->r->gcx, gb->nrows);
+	uint8	   *tags = MemoryContextAlloc(p->r->gcx, gb->nrows);
+	SiftGranuleDict *dict = MemoryContextAlloc(p->r->gcx, sizeof(SiftGranuleDict));
+
+	if (!sift_granule_str_codes(&gb->view, phys, codes, nulls, dict))
+		return false;
+	sift_granule_tags(&gb->view, phys, tags);
+	for (int r = 0; r < gb->nrows; r++)
+		if (tags[r] == SIFT_COLTAG_WIDE_BLOB)
+			return false;
+	*out = (ColView) {.kind = SIFT_CELL_STR,.isnull = nulls,.tag = tags,.dcode = codes,.dict = dict};
+	return true;
+}
+
 static ColView
 decoded_view(SiftStorePart *p, int leaf, int phys, SiftCellKind kind)
 {
@@ -78,6 +98,8 @@ decoded_view(SiftStorePart *p, int leaf, int phys, SiftCellKind kind)
 	SiftF2GranuleBuf *gb = p->r->gb;
 	ColView		v = {.kind = kind};
 
+	if (kind == SIFT_CELL_STR && s->o->dict_leaves != NULL && s->o->dict_leaves[leaf] && gb->patch == NULL && codes_view(p, phys, &v))
+		return v;
 	if (!gb->col_decoded[phys])
 		sift_f2_gbuf_decode(gb, phys, kind, s->wide || s->store->hints[leaf] == SIFT_CHINT_NUM64 || sift_f2_leaf_is_path(s->store, leaf));
 	v.isnull = gb->col_isnull[phys];

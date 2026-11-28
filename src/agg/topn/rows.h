@@ -33,6 +33,10 @@ extern void sift_v6_rows_put(SiftV6Rows *r, const Datum *values, const bool *isn
 extern void sift_v6_rows_put_raw(SiftV6Rows *r, const int64 *ival, const char *const *str, const uint32 *slen, const bool *isnull, uint64 tid);
 /* What a row must beat to stay, as the scan takes it (col/f2/sink/sink.h): kept up to date by sift_v6_rows_update; NULL when the first sort column is not an integer the zones of a granule bound */
 extern const SiftF2Bound *sift_v6_rows_bound(const SiftV6Rows *r);
+/* Key k of a row Top-N reads its first sort column, a text in byte order: the scan gives it as the codes of a dictionary, which bound the rows */
+extern bool sift_v6_rows_code_key(const SiftV6Spec *spec, int k);
+/* The rows the first sort column, a text in byte order, left out by their dictionary codes alone (EXPLAIN ANALYZE) */
+extern uint64 sift_v6_rows_coded_out(const SiftV6Rows *r);
 extern void sift_v6_rows_finish(SiftV6Rows *r);
 /* the files of a sort that spilled are closed (the memory goes with the context of the rows) */
 extern void sift_v6_rows_end(SiftV6Rows *r);
