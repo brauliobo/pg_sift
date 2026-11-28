@@ -88,6 +88,7 @@ struct SiftSrcFold
 	bool		raising;		/* a row raises: raise_tag names the first in the order of the heap */
 	uint64		raise_tag;
 	bool		count_only;
+	SiftV6Group *into;			/* the group the emit of a parallel morsel folds the batches into (NULL: none) */
 };
 
 static FoldCol *
@@ -451,9 +452,9 @@ derive_rows(void *arg, int k, const SiftBatchSel *bs)
 static void
 derive_columns(SiftSrcFold *f)
 {
-	const bool	to_group = f->a.emit == NULL && f->pipe == NULL;
+	SiftV6Group *g = f->pipe != NULL ? NULL : f->a.emit == NULL ? f->a.group : f->into;
 
-	sift_v6_derive_batch(to_group ? f->a.group : NULL, f->nderived, &f->bs, f->argvec, derive_rows, f);
+	sift_v6_derive_batch(g, f->nderived, &f->bs, f->argvec, derive_rows, f);
 	if (f->a.spec->affine)
 		sift_vx_affine_check(f->a.spec, f->keyvec[0], &f->bs);
 }
@@ -555,6 +556,12 @@ const uint64 *
 sift_srcfold_tags(const SiftSrcFold *f)
 {
 	return f->tag;
+}
+
+void
+sift_srcfold_set_into(SiftSrcFold *f, SiftV6Group *into)
+{
+	f->into = into;
 }
 
 void

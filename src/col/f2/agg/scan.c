@@ -449,9 +449,9 @@ derive_rows(void *arg, int k, const SiftBatchSel *bs)
 void
 sift_f2_v6_derive_columns(V6Scan *s)
 {
-	const bool	to_group = s->emit == NULL && s->pipe == NULL;
+	SiftV6Group *g = s->pipe != NULL ? NULL : s->emit == NULL ? s->group : s->into;
 
-	sift_v6_derive_batch(to_group ? s->group : NULL, s->nderived, &s->bs, s->argvec, derive_rows, s);
+	sift_v6_derive_batch(g, s->nderived, &s->bs, s->argvec, derive_rows, s);
 	if (s->spec->affine)
 		sift_vx_affine_check(s->spec, s->keyvec[0], &s->bs);
 }
@@ -944,6 +944,7 @@ sift_v6_scan_morsel_begin(SiftV6Scan *s, const uint64 *staged_dead, uint32 nstag
 void
 sift_v6_scan_morsel(SiftV6Scan *s, SiftV6Group *into, const SiftParPartRef *ref, uint32 first, uint32 n)
 {
+	s->into = into;
 	if (s->scan == NULL)
 	{
 		sift_f2_store_scan_morsel(s->store_scan, ref, first, n, sift_f2_v6_sink, s);
