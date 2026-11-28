@@ -86,7 +86,6 @@ emit_tested(UnRun *u, uint32 n, uint64 *fallback)
 	const uint32 words = (n + 63) / 64;
 	uint32		m = 0;
 
-	fill_flags(u, n);
 	for (uint32 w = 0; w < words; w++)
 	{
 		fallback[w] = u->bs.mask[w] & ~u->held[w];
@@ -214,15 +213,21 @@ tests_from_heap(UnRun *u, uint64 tag, uint32 row)
 }
 
 void
-sift_v1_unnest_run_tests(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
+sift_v1_unnest_decide_tests(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
 {
-	const uint32 words = (b->n + 63) / 64;
-	uint64		fallback[SIFT_VEC_WORDS] = {0};
-
 	MemoryContextReset(u->bcx);
 	memset(u->held, 0, sizeof(u->held));
 	if (eb != NULL)
 		decide_tests(u, b, eb);
+	fill_flags(u, b->n);
+}
+
+void
+sift_v1_unnest_emit_tests(UnRun *u, const SiftV6Batch *b)
+{
+	const uint32 words = (b->n + 63) / 64;
+	uint64		fallback[SIFT_VEC_WORDS] = {0};
+
 	emit_tested(u, b->n, fallback);
 	for (uint32 w = 0; w < words; w++)
 		for (uint64 bits = fallback[w]; bits != 0; bits &= bits - 1)

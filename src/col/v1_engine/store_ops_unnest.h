@@ -102,6 +102,7 @@ typedef struct UnRun
 	SiftV6LateProbe *probe;		/* the expressions that read a member whose cast raised (SiftV6Ext.late_probe) */
 	SiftClause	where;
 	bool		has_where;
+	bool		where_flags;	/* the WHERE reads the flags of the tests */
 	SiftVec   **wvecs;
 	int		   *wcol;			/* the column of each vector the WHERE clause reads (-1: not one of the table) */
 	SiftV6Bq   *bq;				/* the quals of the table no scan key says (SiftV6Spec.vqual), NULL: none */
@@ -114,7 +115,7 @@ typedef struct UnRun
 	int			outer_slot[SIFT_V6_XTESTS * SIFT_V6_XCMPS];	/* the column of the batch each comparison of a test is with */
 	AttrNumber	outer_att[SIFT_V6_XTESTS * SIFT_V6_XCMPS];	/* and its column of the heap */
 	ExprState  *heap_test[SIFT_V6_XTESTS];	/* a jsonpath test: the call a row the leaves cannot hold is decided by */
-	bool		flag_used[SIFT_V6_XTESTS];	/* a FILTER of the statement reads the flag of the test */
+	bool		flag_used[SIFT_V6_XTESTS];	/* a FILTER or the WHERE of the statement reads the flag of the test */
 	uint64	   *flag_valid[SIFT_V6_XTESTS];
 	int64	   *flag_data[SIFT_V6_XTESTS];
 	SiftVec		flagv[SIFT_V6_XTESTS];	/* the flag of each row of the batch */
@@ -185,7 +186,9 @@ extern void sift_v1_unnest_heap_att(UnRun *u, AttrNumber att);
 extern void sift_v1_unnest_emit_heap_row(UnRun *u, const SiftV6Batch *b, uint32 row);
 /* the rows of the batch the map's leaves hold: one pair each; the rows they cannot hold are read from the heap */
 /* the tests of the rows of the batch: the rows they keep are one pair each, those the leaves cannot hold are the heap's */
-extern void sift_v1_unnest_run_tests(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb);
+/* the tests of the rows of the batch the leaves hold and the flags the clauses read, before the WHERE; then the pairs of the rows they keep, those the leaves cannot hold from the heap */
+extern void sift_v1_unnest_decide_tests(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb);
+extern void sift_v1_unnest_emit_tests(UnRun *u, const SiftV6Batch *b);
 extern void sift_v1_unnest_setup_tests(UnRun *u);
 /* the run of spec (its source not opened: u->in its columns, u->espec its elements when u->has_elems), one batch of a source with the elements of its rows, its end */
 extern void sift_v1_unnest_open(UnRun *u, const SiftV6Spec *spec, SiftV6Group *g, Relation heap, Relation index, SiftV6ScanStats *stats, const SiftV6StarRun *star);

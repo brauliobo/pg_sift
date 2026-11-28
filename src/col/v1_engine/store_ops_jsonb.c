@@ -173,6 +173,7 @@ const SiftJsonbOps v1_jsonb_ops = {
 	.unnest_keys = true,
 	.path_declared = jsonb_path_declared,
 	.row_quals = true,
+	.where_flags = true,
 	.table_elems = true,
 	.unnest_run = sift_v1_unnest_run,
 	.unnest_arms = sift_v1_unnest_run_arms,

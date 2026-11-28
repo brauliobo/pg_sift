@@ -629,7 +629,7 @@ source_streams(const V6Plan *p)
 static bool
 where_flags(const V6Plan *p)
 {
-	return source_streams(p) && !p->is_table;
+	return p->ops->jsonb != NULL && p->ops->jsonb->where_flags && !p->is_table;
 }
 
 void
