@@ -543,7 +543,7 @@ join_derive_ok(const V6Plan *p, const Expr *e)
 		return true;
 	for (int d = 0; d < x->ndims; d++)
 		preserved |= sift_star_preserves_dim(x->dim[d].mode);
-	if (preserved && contain_nonstrict_functions(sift_v6_placeholder_above_join((Node *) e)))
+	if (preserved && !p->unmatched_null && contain_nonstrict_functions(sift_v6_placeholder_above_join((Node *) e)))
 		return false;
 	foreach_ptr(Var, v, pull_var_clause((Node *) e, PVC_RECURSE_PLACEHOLDERS))
 		if (v->varno != p->rel->relid && (p->elem_rel == NULL || v->varno != p->elem_rel->relid))
@@ -668,7 +668,7 @@ sift_v6_pg_derived_col(V6Plan *p, Expr *e, bool key, SiftV6Col *col)
 	if (undeclared_doc_walker((Node *) e, p))
 		return false;
 	if (!join_derive_ok(p, e))
-		return sift_v6_star_joined_col(p, e, key, col);
+		return !p->unmatched_null && sift_v6_star_joined_col(p, e, key, col);
 	below = !equal(e, sift_v6_placeholder_above_join((Node *) e));
 	e = (Expr *) sift_v6_placeholder_strip((Node *) e);
 	if (!sift_v6_pgexpr_derive_of(p->root, &rs, p->rel->relid, e, !below && (key || p->xseed != NULL), &d, &restype, &p->spec.pgexpr))

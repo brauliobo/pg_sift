@@ -36,6 +36,20 @@ elem_left_join(PlannerInfo *root, Index oj)
 	return false;
 }
 
+/*
+ * the outer join oj nulls the one relation rels on its nullable side alone: a LEFT JOIN to it or a FULL JOIN, which the scan of that relation runs as the dimension it preserves, whose rows
+ * no fact row matched have NULL derivations
+ */
+static bool
+fact_left_join(PlannerInfo *root, Index oj, Relids rels)
+{
+	foreach_node(SpecialJoinInfo, sj, root->join_info_list)
+		if (sj->ojrelid == oj)
+			return bms_membership(rels) == BMS_SINGLETON && (bms_equal(sj->min_righthand, rels) || (sj->jointype == JOIN_FULL && bms_equal(sj->min_lefthand, rels))) &&
+				(sj->jointype == JOIN_LEFT || sj->jointype == JOIN_FULL);
+	return false;
+}
+
 /* the outer joins that null a placeholder: not the grouping of 18, whose grouping sets null their keys in the rows of a super-aggregate, as the scan computes them */
 static Relids
 outer_nulling(PlannerInfo *root, const PlaceHolderVar *phv)
@@ -76,7 +90,8 @@ sift_v6_nulled_placeholder(Node *n, PlannerInfo *root)
 	if (n == NULL)
 		return false;
 	if (IsA(n, PlaceHolderVar) && !bms_is_empty(oj = outer_nulling(root, (const PlaceHolderVar *) n)) && !sift_v6_placeholder_is_expr(root, (PlaceHolderVar *) n) &&
-		(bms_membership(oj) != BMS_SINGLETON || !elem_left_join(root, bms_singleton_member(oj))) && !input_nulled_by(root, (const PlaceHolderVar *) n, oj) && !one_rel_placeholder(root, (PlaceHolderVar *) n))
+		(bms_membership(oj) != BMS_SINGLETON ||
+		 !(elem_left_join(root, bms_singleton_member(oj)) || fact_left_join(root, bms_singleton_member(oj), ((const PlaceHolderVar *) n)->phrels))) && !input_nulled_by(root, (const PlaceHolderVar *) n, oj) && !one_rel_placeholder(root, (PlaceHolderVar *) n))
 		return true;
 	return expression_tree_walker(n, sift_v6_nulled_placeholder, root);
 }
@@ -166,6 +181,9 @@ typedef struct Contents
 	V6Plan	   *p;
 	Index		oj;
 	bool		ok;
+	bool		key;			/* of a group key: a placeholder of the fact table the outer join of a preserved dimension nulls is its expression (unmatched) */
+	bool		unmatched;
+	bool		outer;			/* ... or NULL, to test what the key computes around it */
 } Contents;
 
 /* the condition of the join jt numbers oj in the statement; NULL when there is none */
@@ -202,6 +220,15 @@ present_atts(PlannerInfo *root, const SpecialJoinInfo *sj, const RelOptInfo *rel
 			if (b + FirstLowInvalidHeapAttributeNumber > 0)
 				atts = bms_add_member(atts, b + FirstLowInvalidHeapAttributeNumber);
 	return atts;
+}
+
+/* a placeholder of the fact table of p alone, nulled by the outer join that preserves a dimension: the derivations of the rows of the dimension no fact row matched are NULL, as it is */
+static bool
+fact_nulled(const V6Plan *p, const PlaceHolderVar *phv)
+{
+	const Relids oj = outer_nulling(p->root, phv);
+
+	return bms_membership(oj) == BMS_SINGLETON && bms_equal(phv->phrels, p->rel->relids) && fact_left_join(p->root, bms_singleton_member(oj), phv->phrels);
 }
 
 /* a column of the fact table that no row has NULL, as the outer join oj nulls it when it keeps a row of its other side alone; NULL when oj does not null the fact table or the scan reads none */
@@ -263,13 +290,16 @@ contents_mutator(Node *n, Contents *c)
 	if (kept_dims_join(c->p, phv, ojs))
 		return scan_side(c->p, phv) ? below_join(phv, e) : sift_v6_case_when(below_join(phv, makeBoolConst(true, false)), e);
 	while ((oj = bms_next_member(ojs, oj)) >= 0)
+		kept = lappend(kept, kept_by(c, (Index) oj));
+	if (!list_member_ptr(kept, NULL))
+		return sift_v6_case_when((Node *) make_ands_explicit(kept), e);
+	if (c->key && fact_nulled(c->p, phv))
 	{
-		Node	   *k = kept_by(c, (Index) oj);
-
-		c->ok &= k != NULL;
-		kept = lappend(kept, k);
+		c->unmatched = true;
+		return c->outer ? (Node *) makeNullConst(exprType(e), exprTypmod(e), exprCollation(e)) : e;
 	}
-	return c->ok ? sift_v6_case_when((Node *) make_ands_explicit(kept), e) : e;
+	c->ok = false;
+	return e;
 }
 
 bool
@@ -279,6 +309,17 @@ sift_v6_placeholder_values(V6Plan *p, Node *n, Node **out)
 
 	*out = contents_mutator(n, &c);
 	return c.ok;
+}
+
+bool
+sift_v6_placeholder_key(V6Plan *p, Node *n, Node **out, bool *unmatched)
+{
+	Contents	c = {p, elem_join(p), true, true},
+				o = {p, elem_join(p), true, true, false, true};
+
+	*out = contents_mutator(n, &c);
+	*unmatched = c.unmatched;
+	return c.ok && (!c.unmatched || !contain_nonstrict_functions(sift_v6_placeholder_above_join(contents_mutator(n, &o))));
 }
 
 Node *

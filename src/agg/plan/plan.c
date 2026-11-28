@@ -502,12 +502,15 @@ compile_keys(V6Plan *p, List *group_exprs)
 	{
 		SiftV6Col  *k = &p->spec.key[p->spec.nkeys];
 		Expr	   *e = out;
+		bool		ok;
 
 		if (IsA(e, Const) && !((Const *) e)->constisnull && p->root->parse->groupingSets == NIL)
 			continue;
 		if (affine_key(p, e))
 			continue;
-		if (!sift_v6_placeholder_values(p, (Node *) e, (Node **) &e) || p->spec.nkeys == SIFT_V6_MAX_KEYS || !compile_key(p, e, k))
+		ok = sift_v6_placeholder_key(p, (Node *) e, (Node **) &e, &p->unmatched_null) && p->spec.nkeys < SIFT_V6_MAX_KEYS && compile_key(p, e, k);
+		p->unmatched_null = false;
+		if (!ok)
 			return agg_refused_at(p, AGG_REFUSE_KEY, (Node *) e);
 		p->spec.nkeys++;
 		add_scan_var(p, out);
