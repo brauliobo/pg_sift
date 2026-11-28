@@ -258,26 +258,29 @@ $q$);
  t      | t        |           0
 (1 row)
 
-SELECT * FROM check_query($q$
+-- The CASE beside a map unnest needs separate element streams.
+SELECT pushed AS expected_push, eligible AS expected_eligibility, differences
+FROM check_query($q$
  SELECT e.kind, r.key, count(*) AS n FROM facts f JOIN dim_a e ON e.id = f.dim_a_id CROSS JOIN LATERAL jsonb_each(f.metrics) r
  WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.document -> 'parts') AS o(category text, val text, score float8, dir_a text)
    WHERE o.category = CASE e.kind WHEN 'a' THEN 'catg_l' END)
  GROUP BY 1, 2
 $q$);
- pushed | eligible | differences 
---------+----------+-------------
- t      | t        |           0
+ expected_push | expected_eligibility | differences 
+---------------+----------------------+-------------
+ t             | t                    |           0
 (1 row)
 
-SELECT * FROM check_query($q$
+SELECT pushed AS expected_push, eligible AS expected_eligibility, differences
+FROM check_query($q$
  SELECT e.kind, r.key, count(*) AS n FROM facts f JOIN dim_a e ON e.id = f.dim_a_id CROSS JOIN LATERAL jsonb_each(f.metrics) r
  WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.document -> 'parts') AS o(category text, val text, score float8, dir_a text)
    WHERE o.dir_a = CASE WHEN e.kind IS NULL THEN 'flat' WHEN e.kind = 'a' AND f.id > 15000 THEN 'up' ELSE 'down' END)
  GROUP BY 1, 2
 $q$);
- pushed | eligible | differences 
---------+----------+-------------
- t      | t        |           0
+ expected_push | expected_eligibility | differences 
+---------------+----------------------+-------------
+ t             | t                    |           0
 (1 row)
 
 -- the same over rows whose list is no array: a row the join drops raises nothing, a row it keeps raises, with or without pairs of its unnest
@@ -290,24 +293,24 @@ CREATE FUNCTION dq() RETURNS text LANGUAGE sql AS $f$
   WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.document -> $$parts$$) AS o(category text, val text, score float8, dir_a text)
    WHERE o.category = CASE e.kind WHEN $$a$$ THEN $$catg_l$$ ELSE $$catg_a$$ END) GROUP BY r.key'
 $f$;
-SELECT 'dropped by the join' AS dirty_row, * FROM check_error(dq());
-      dirty_row      | pushed | same | message  
----------------------+--------+------+----------
- dropped by the join | t      | t    | no error
+SELECT 'dropped by the join' AS dirty_row, pushed AS expected_push, same, message FROM check_error(dq());
+      dirty_row      | expected_push | same | message  
+---------------------+---------------+------+----------
+ dropped by the join | t             | t    | no error
 (1 row)
 
 INSERT INTO dirty_facts VALUES (90002, 4, '{"parts": "x"}', '{}');
-SELECT 'kept, no pair' AS dirty_row, * FROM check_error(dq());
-   dirty_row   | pushed | same |                    message                    
----------------+--------+------+-----------------------------------------------
- kept, no pair | t      | t    | cannot call jsonb_to_recordset on a non-array
+SELECT 'kept, no pair' AS dirty_row, pushed AS expected_push, same, message FROM check_error(dq());
+   dirty_row   | expected_push | same |                    message                    
+---------------+---------------+------+-----------------------------------------------
+ kept, no pair | t             | t    | cannot call jsonb_to_recordset on a non-array
 (1 row)
 
 UPDATE dirty_facts SET metrics = '{"m_total": 1}' WHERE id = 90002;
-SELECT 'kept' AS dirty_row, * FROM check_error(dq());
- dirty_row | pushed | same |                    message                    
------------+--------+------+-----------------------------------------------
- kept      | t      | t    | cannot call jsonb_to_recordset on a non-array
+SELECT 'kept' AS dirty_row, pushed AS expected_push, same, message FROM check_error(dq());
+ dirty_row | expected_push | same |                    message                    
+-----------+---------------+------+-----------------------------------------------
+ kept      | t             | t    | cannot call jsonb_to_recordset on a non-array
 (1 row)
 
 DROP FUNCTION check_query(text), check_error(text), dq();

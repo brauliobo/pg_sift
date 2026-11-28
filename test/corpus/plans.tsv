@@ -390,7 +390,7 @@ bridge_group_distinct	-	single:f:cost
 bridge_group_lateral_exists	SiftAggV6Sip	index:t
 bridge_group_lateral_in	SiftAggV6Sip	index:t
 bridge_group_lateral_filter	-	single:f:other
-bridge_group_dim_a_cte	-	single:f:other
+bridge_group_dim_a_cte	-	single:f:cost
 bridge_group_lateral_array	-	single:f:other
 partial_probe_join	SiftAggV6	single:t
 partial_probe_left	SiftAggV6	single:t

@@ -1,5 +1,5 @@
 /*
- * agg/plan/flat_rewrite.h - the rewrites of a statement before it is planned that let the aggregate scan take it (agg/plan/flat_rewrite.c)
+ * agg/plan/flat_rewrite.h - the rewrites of a statement before it is planned that let the aggregate scan take it (agg/plan/flat_rewrite.c, agg/plan/invert.c)
  */
 #ifndef SIFT_AGG_PLAN_FLAT_REWRITE_H
 #define SIFT_AGG_PLAN_FLAT_REWRITE_H
@@ -36,6 +36,12 @@ extern bool sift_agg_lateral_raising_ok(Query *q, Index rti, Bitmapset *raising)
 
 /* flat_rewrite.c, for agg/plan/lateral_inline.c: at most one row, and no effect but its rows: LIMIT 1 (not WITH TIES), no volatile function, no row lock, no data-modifying CTE */
 extern bool sift_agg_one_row_query(Query *sq);
+/* flat_rewrite.c, for agg/plan/invert.c: a query of one table whose rows only its WHERE and GROUP BY pick, whose WHERE cannot raise */
+extern bool sift_agg_one_table(const Query *s);
+/* the WHERE of s split into the equalities that tie it to the query a level up and the rest, which reads only its table */
+extern bool sift_agg_split_ties(const Query *s, List **eqs, List **rest);
+/* `table.column = outer column` of one type, by the equality that groups the type (in: the column of the table, out: the outer one) */
+extern bool sift_agg_key_equality(Node *c, Var **in, Var **out);
 /* the expression with the columns of the grouping entry of 18 as the expressions they group by (in a sub-select of it too), as 17 parses it */
 extern Node *sift_agg_ungroup_expr(Query *q, Node *n);
 
