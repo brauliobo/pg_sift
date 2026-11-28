@@ -1,0 +1,93 @@
+Parsed test spec with 2 sessions
+
+starting permutation: s1rr s2write s1reindex s1same s1end s2same
+step s1rr: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM iso_ri_other;
+count
+-----
+    0
+(1 row)
+
+step s2write: DELETE FROM iso_ri WHERE id % 3 = 0; UPDATE iso_ri SET v = v + 10 WHERE id % 5 = 0;
+step s1reindex: REINDEX TABLE iso_ri;
+step s1same: SELECT * FROM iso_ri_same();
+same
+----
+t   
+(1 row)
+
+step s1end: COMMIT;
+step s2same: SELECT * FROM iso_ri_same();
+same
+----
+t   
+(1 row)
+
+
+starting permutation: s1ser s2write s1reindex s1same s1end s2same
+step s1ser: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT count(*) FROM iso_ri_other;
+count
+-----
+    0
+(1 row)
+
+step s2write: DELETE FROM iso_ri WHERE id % 3 = 0; UPDATE iso_ri SET v = v + 10 WHERE id % 5 = 0;
+step s1reindex: REINDEX TABLE iso_ri;
+step s1same: SELECT * FROM iso_ri_same();
+same
+----
+t   
+(1 row)
+
+step s1end: COMMIT;
+step s2same: SELECT * FROM iso_ri_same();
+same
+----
+t   
+(1 row)
+
+
+starting permutation: s1rr s2write s2reindex s1same s1end s2same
+step s1rr: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM iso_ri_other;
+count
+-----
+    0
+(1 row)
+
+step s2write: DELETE FROM iso_ri WHERE id % 3 = 0; UPDATE iso_ri SET v = v + 10 WHERE id % 5 = 0;
+step s2reindex: REINDEX TABLE iso_ri;
+step s1same: SELECT * FROM iso_ri_same();
+same
+----
+t   
+(1 row)
+
+step s1end: COMMIT;
+step s2same: SELECT * FROM iso_ri_same();
+same
+----
+t   
+(1 row)
+
+
+starting permutation: s1rr s2write s2cluster s1same s1end s2same
+step s1rr: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM iso_ri_other;
+count
+-----
+    0
+(1 row)
+
+step s2write: DELETE FROM iso_ri WHERE id % 3 = 0; UPDATE iso_ri SET v = v + 10 WHERE id % 5 = 0;
+step s2cluster: CLUSTER iso_ri USING iso_ri_k;
+step s1same: SELECT * FROM iso_ri_same();
+same
+----
+t   
+(1 row)
+
+step s1end: COMMIT;
+step s2same: SELECT * FROM iso_ri_same();
+same
+----
+t   
+(1 row)
+

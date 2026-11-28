@@ -497,16 +497,20 @@ sift_tbl_f2_index_build_range_scan(Relation table_rel, Relation index_rel, struc
 	ExprContext *econtext = GetPerTupleExprContext(estate);
 	TupleTableSlot *slot = table_slot_create(table_rel, NULL);
 	ExprState  *predicate = ExecPrepareQual(index_info->ii_Predicate, estate);
-	Snapshot	snapshot = InvalidSnapshot;
+	SnapshotData any_snapshot;
+	Snapshot	snapshot = &any_snapshot;
 	bool		own_scan = scan == NULL;
+	bool		judge_alive = !index_info->ii_Concurrent && (index_info->ii_Unique || index_info->ii_ExclusionOps != NULL);
 	double		reltuples = 0;
 	Datum		values[INDEX_MAX_KEYS];
 	bool		isnull[INDEX_MAX_KEYS];
 
 	econtext->ecxt_scantuple = slot;
+	InitNonVacuumableSnapshot(any_snapshot, GlobalVisTestFor(table_rel));
 	if (own_scan)
 	{
-		snapshot = RegisterSnapshot(index_info->ii_Concurrent ? GetTransactionSnapshot() : GetLatestSnapshot());
+		if (index_info->ii_Concurrent)
+			snapshot = RegisterSnapshot(GetTransactionSnapshot());
 		SIFT_POINT("sift-tbl-index-build-snapshot");
 		scan = table_beginscan_strat(table_rel, snapshot, 0, NULL, true, allow_sync);
 		if (start_blockno != 0 || numblocks != InvalidBlockNumber)
@@ -520,10 +524,9 @@ sift_tbl_f2_index_build_range_scan(Relation table_rel, Relation index_rel, struc
 		}
 	}
 	else if (scan->rs_snapshot->snapshot_type == SNAPSHOT_ANY)
-		/* a parallel build that holds off the writers hands in SnapshotAny, which sees the versions a commit deleted: the index gets the rows the serial build reads. A worker cannot take the latest snapshot */
-		sift_tbl_f2_scan_set_snapshot(scan, SnapshotSelf);
-	/* a row deleted after the snapshot is not in this index, which a snapshot older than the build must not rely on (indcheckxmin) */
-	index_info->ii_BrokenHotChain = true;
+		sift_tbl_f2_scan_set_snapshot(scan, &any_snapshot);
+	if (judge_alive)
+		sift_tbl_f2_scan_judge_alive(scan, SnapshotSelf);
 	while (table_scan_getnextslot(scan, ForwardScanDirection, slot))
 	{
 		CHECK_FOR_INTERRUPTS();
@@ -532,14 +535,14 @@ sift_tbl_f2_index_build_range_scan(Relation table_rel, Relation index_rel, struc
 		if (predicate != NULL && !ExecQual(predicate, econtext))
 			continue;
 		FormIndexDatum(index_info, slot, estate, values, isnull);
-		callback(index_rel, &slot->tts_tid, values, isnull, true, callback_state);
+		callback(index_rel, &slot->tts_tid, values, isnull, !judge_alive || sift_tbl_f2_scan_row_alive(scan), callback_state);
 		if (progress && ((uint64) reltuples & (SIFT_TBL_PROGRESS_ROWS - 1)) == 0)
 			pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_DONE, (int64) reltuples);
 	}
 	if (progress)
 		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_DONE, (int64) reltuples);
 	table_endscan(scan);
-	if (own_scan)
+	if (own_scan && index_info->ii_Concurrent)
 		UnregisterSnapshot(snapshot);
 	ExecDropSingleTupleTableSlot(slot);
 	FreeExecutorState(estate);
