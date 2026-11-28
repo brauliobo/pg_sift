@@ -13,6 +13,7 @@
 
 #include "agg/ext.h"
 #include "agg/vec.h"
+#include "col/col.h"
 
 struct SiftUnnestIn;
 
@@ -62,5 +63,11 @@ extern bool sift_v6_row_test_one(SiftV6RowTests *t, int k, const SiftVec *ev, ui
  * is an EXISTS, which a row whose list the layout cannot hold decides by calling its function (that may raise for a JSON null), not by a containment
  */
 extern List *sift_v6_ext_required_elems(const SiftV6Ext *x, int s, bool *calls);
+
+/*
+ * An equality eq of sift_v6_ext_required_elems as the predicate p of the leaf of its element column, its value in v: false when the column has no leaf of its own (a kind, an array the index
+ * keeps as its image alone, whose leaf holds the whole images) or the leaf cannot decide it
+ */
+extern bool sift_v6_elem_leaf_pred(const SiftV6XElem *el, const OpExpr *eq, SiftColPred *p, SiftColValue *v);
 
 #endif							/* SIFT_AGG_V6_UNNEST_TEST_H */

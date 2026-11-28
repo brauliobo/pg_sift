@@ -10,7 +10,6 @@
 
 #include "nodes/nodeFuncs.h"
 
-#include "col/am/preds.h"
 #include "col/source_fold.h"
 #include "col/v1_engine/store_ops_unnest.h"
 #include "core/popcount.h"
@@ -585,11 +584,7 @@ elem_zone(const UnRun *u)
 	int			n = 0;
 
 	foreach_node(OpExpr, o, eqs)
-	{
-		const int	c = ((const Var *) linitial(o->args))->varattno - SIFT_V6_ELEM_VATT;
-
-		n += !el->col_kind[c] && el->col_leaf[c] >= 0 && sift_col_eq_pred(el->col_leaf[c], o, &preds[n], &vals[n]);
-	}
+		n += sift_v6_elem_leaf_pred(el, o, &preds[n], &vals[n]);
 	if (n == 0)
 		return NULL;
 	held[0] = (SiftColPred) {.col = el->group_leaf,.op = SIFT_COLOP_LT,.nvals = 1,.vals = &vals[n]};
