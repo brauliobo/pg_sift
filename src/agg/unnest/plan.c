@@ -183,11 +183,18 @@ is_datum_numeric(const SiftV6Col *c)
 	return c->src == SV6SRC_ATTR && c->typid == NUMERICOID && c->scale == SIFT_V6_SCALE_DATUM;
 }
 
+/* a whole array of the table: the batches of an unnest hold its elements, no vector of the array */
+static bool
+is_whole_array(const SiftV6Col *c)
+{
+	return c->src == SV6SRC_ATTR && c->derive == 0 && !sift_v6_col_is_flag(c) && !sift_v6_vatt_is_json(c->attno) && type_is_array(c->typid);
+}
+
 /* the store scans the elements of an array (SiftJsonbOps) and reads the columns of the table the statement names beside them */
 static bool
 store_reads_cols(const V6Plan *p)
 {
-	return p->ops->jsonb != NULL && !any_col(&p->spec, is_datum_numeric) && (p->ops->jsonb->exact_values || !any_col(&p->spec, is_untyped));
+	return p->ops->jsonb != NULL && !any_col(&p->spec, is_datum_numeric) && !any_col(&p->spec, is_whole_array) && (p->ops->jsonb->exact_values || !any_col(&p->spec, is_untyped));
 }
 
 /* every row of a table the scan reads again by its address: its arrays are read as the rows the leaves cannot hold */

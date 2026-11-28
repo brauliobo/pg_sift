@@ -27,7 +27,8 @@
 #include "agg/unnest/path.h"
 #include "agg/unnest/test.h"
 
-/* the cost the scan of the table has for each row of it, in operators: the leaves of the elements are read for every granule of the index (the pull prunes none by the quals of the table) */
+/* the cost the scan of the table has for each row of it, in operators, for a test of a document: the leaves of the elements are read for every granule of the index (the pull prunes none by the
+ * quals of the table); a test of an array column compares the elements of the row (sift_v6_array_test_elems) */
 #define EXISTS_ROW_OPERATORS	50
 
 /* a test of the statement: the sub-plan of an EXISTS or the jsonpath call, as the statement has it, and the WHERE clause it is the whole of (NULL: a conjunct of a FILTER) */
@@ -551,14 +552,30 @@ build_path(V6Plan *p, SiftV6TestStreams *st, TestBuilt *b)
 	return p->is_table || (sift_v6_unnest_path_quals(p, rte, e, &b->parts) && (!sift_v6_unnest_path_keyed(e) || sift_v6_unnest_doc_leaf(p, rte, &b->test.doc_leaf) || b->test.need == 1));
 }
 
+/* the leaves of the index hold the elements of the array of the array test e: one they do not hold stays a qual of the table, which the scan decides on its image or refuses */
+static bool
+array_elems_held(V6Plan *p, const Node *e)
+{
+	SiftV6ElemRte rte;
+	SiftV6XElem el;
+	List	   *names;
+
+	sift_v6_unnest_array_rte(sift_v6_array_test_array(e), &rte);
+	rte.fn = SV6E_UNNEST;
+	return sift_v6_unnest_elem_seed(p, &rte, false, &el, &names);
+}
+
 /* the tests of the plan for the candidates: their streams, their columns among those of the elements of the stream, and their quals */
 static bool
 build_tests(V6Plan *p, const List *cands, SiftV6TestStreams *st)
 {
 	foreach_ptr(TestCand, c, cands)
 	{
-		TestBuilt  *b = palloc0(sizeof(TestBuilt));
+		TestBuilt  *b;
 
+		if (c->sp == NULL && sift_v6_array_test_call(c->node) && !array_elems_held(p, c->node))
+			continue;
+		b = palloc0(sizeof(TestBuilt));
 		b->cand = c;
 		b->index = list_length(p->tests);
 		b->test = (SiftV6XTest) {.need = c->where == NULL ? 0 : c->negated ? 2 : 1,.joined = c->bind != NULL,.doc_leaf = -1};
@@ -840,9 +857,13 @@ sift_v6_unnest_test_ri(const V6Plan *p, const RestrictInfo *ri)
 }
 
 Cost
-sift_v6_unnest_exists_cost(const RelOptInfo *rel)
+sift_v6_unnest_exists_cost(const V6Plan *p)
 {
-	return rel->tuples * cpu_operator_cost * EXISTS_ROW_OPERATORS;
+	double		ops = 0;
+
+	foreach_ptr(TestBuilt, b, p->tests)
+		ops = Max(ops, b->cand->sp == NULL && sift_v6_array_test_call(b->cand->node) ? 1 + sift_v6_array_test_elems(p->root, b->cand->node) : EXISTS_ROW_OPERATORS);
+	return p->rel->tuples * cpu_operator_cost * ops;
 }
 
 bool
@@ -853,7 +874,11 @@ sift_v6_unnest_tests_seed(V6Plan *p, GroupPathExtraData *extra, const List *spli
 
 	if (cands == NIL)
 		return true;
-	if (!build_tests(p, cands, &st) || !sift_v6_unnest_seed(p, NULL, &st.rte[0], false) || !seed_streams(p, &st) || !build_exists_quals(p))
+	if (!build_tests(p, cands, &st))
+		return false;
+	if (p->tests == NIL)
+		return true;
+	if (!sift_v6_unnest_seed(p, NULL, &st.rte[0], false) || !seed_streams(p, &st) || !build_exists_quals(p))
 		return false;
 	p->xseed->row_tests = true;
 	return store_tests(p);
@@ -887,7 +912,7 @@ try_source(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtraDa
 	Relation	source = sift_v6_source_open(src->reloid, src->is_table, AccessShareLock, NULL);
 
 	if (sift_v6_plan_bind(&p, src, source) && sift_v6_unnest_exists_seed(&p, extra) && sift_v6_unnest_exists_compile(&p, extra, group_exprs))
-		sift_v6_add_join_path(&p, group_exprs, (List *) extra->havingQual, NIL, 0, sift_v6_unnest_exists_cost(rel), rel->rows);
+		sift_v6_add_join_path(&p, group_exprs, (List *) extra->havingQual, NIL, 0, sift_v6_unnest_exists_cost(&p), rel->rows);
 	sift_v6_source_close(source, src->is_table, NoLock);
 }
 

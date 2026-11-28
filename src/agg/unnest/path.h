@@ -18,8 +18,8 @@
 #include "agg/unnest/jsonb.h"
 
 /*
- * e is a call this file plans: jsonb_path_exists(doc, path[, vars[, silent]]), doc @? path, doc @> constant array, constant array <@ doc, doc ? 'key', doc ?| keys or doc ?& keys; on a
- * sift_table (table), which reads the row again for the call to decide, a containment of any pattern
+ * e is a call this file plans: jsonb_path_exists(doc, path[, vars[, silent]]), doc @? path, doc @> constant array, constant array <@ doc, doc ? 'key', doc ?| keys or doc ?& keys, and on
+ * an index a test of an array column with a constant (sift_v6_array_test_call); on a sift_table (table), which reads the row again for the call to decide, a containment of any pattern
  */
 extern bool sift_v6_unnest_path_call(const Node *e, bool table);
 /* the kind of stream the elements the call tests are: the objects of a jsonpath or a containment, the strings of a key test or of a containment of strings */
@@ -40,5 +40,18 @@ extern const Expr *sift_v6_unnest_path_doc(const Node *clause);
  * exactly when the call is (every object of a containment's pattern is a part, one element passes the whole filter of a jsonpath); false: the leaves do not decide it
  */
 extern bool sift_v6_unnest_path_quals(const V6Plan *p, SiftV6ElemRte *rte, const Node *e, List **parts);
+/* the predicate `element column col <op> constant` (a SiftCmpOp of agg/kern/kern.h) of the type of the column: text, boolean or an integer */
+extern Expr *sift_v6_unnest_cmp_pred(int col, Oid type, int op, Datum value);
+
+/*
+ * agg/unnest/array_test.c: arr @> constant (constant <@ arr), arr && constant and constant = ANY (arr) of an array of text or integers, a call of the planned ones above (on an index, whose leaves of
+ * the elements decide it; a row they cannot hold is decided by the call itself). test_call: e is one; test_array: its array side; test_parts: its parts over the element column (each element of a
+ * containment's constant a part, an overlap or ANY one part of an equality to any of its values)
+ */
+extern bool sift_v6_array_test_call(const Node *e);
+extern const Expr *sift_v6_array_test_array(const Node *e);
+extern List *sift_v6_array_test_parts(const Node *e);
+/* the distinct elements a row of the array of the test e has on average, as the statistics of PostgreSQL say (STATISTIC_KIND_DECHIST); a default without them */
+extern double sift_v6_array_test_elems(PlannerInfo *root, const Node *e);
 
 #endif							/* SIFT_AGG_V6_UNNEST_PATH_H */

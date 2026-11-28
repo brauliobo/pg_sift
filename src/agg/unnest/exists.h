@@ -36,10 +36,10 @@ extern bool sift_v6_unnest_tests_seed(V6Plan *p, GroupPathExtraData *extra, cons
 /* The flag of the test of the split EXISTS sp with the constant value (the virtual attribute SIFT_V6_XFLAG_VATT + it); -1: the plan has none */
 extern int	sift_v6_unnest_split_flag(const V6Plan *p, const SubPlan *sp, const Const *value);
 /* The tests of sift_v6_unnest_tests_seed when the statement has some the scan decides; false, with no Ext, otherwise. A plan so seeded compiles with sift_v6_unnest_exists_compile, and
- * its scan costs sift_v6_unnest_exists_cost more */
+ * its scan costs sift_v6_unnest_exists_cost more: the operators its tests take for each row of the table */
 extern bool sift_v6_unnest_exists_seed(V6Plan *p, GroupPathExtraData *extra);
 extern bool sift_v6_unnest_exists_compile(V6Plan *p, GroupPathExtraData *extra, List *group_exprs);
-extern Cost sift_v6_unnest_exists_cost(const RelOptInfo *rel);
+extern Cost sift_v6_unnest_exists_cost(const V6Plan *p);
 /* The path of the scan of the statement over one table when a qual of the table or a FILTER is such a test; nothing when the statement is not of that shape */
 extern void sift_v6_unnest_exists_paths(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtraData *extra, List *group_exprs);
 
