@@ -535,6 +535,26 @@ star_compile_fn(V6Plan *p, const void *arg)
 	return seed_dims(p, s->dims, s->nd) && (tests ? sift_v6_unnest_exists_compile(p, s->goal->extra, s->goal->group_exprs) : star_compile(p, s->goal));
 }
 
+/* the fewest rows an inner dimension keyed on the lead key of the index keeps of the fact (agg/cost/card.h sift_v6_join_key_share) */
+static void
+key_prune(V6Plan *p, const StarDim *dims, int nd)
+{
+	p->spec.key_share = 1.0;
+	p->spec.key_runs = 0;
+	for (int d = 0; d < nd && p->index != NULL; d++)
+	{
+		double		keys = 0;
+		const double share = dims[d].left || dims[d].nkeys != 1 ? 1.0 :
+			sift_v6_join_key_share(p->root, p->rel, p->index, dims[d].fvar[0], dims[d].rel, dims[d].dvar[0], &keys);
+
+		if (share < p->spec.key_share)
+		{
+			p->spec.key_share = share;
+			p->spec.key_runs = keys;
+		}
+	}
+}
+
 static void
 star_add_fn(V6Plan *p, const void *arg)
 {
@@ -555,6 +575,7 @@ star_add_fn(V6Plan *p, const void *arg)
 			s->input_rows * cpu_operator_cost * (dense ? SIFT_STAR_DENSE_PROBE_OPS : SIFT_STAR_PROBE_OPS);
 	}
 	p->lift_rows = s->lift_rows;
+	key_prune(p, s->dims, s->nd);
 	star_add(p, s->goal, s->input_rows, children, xs, xt + (p->xseed->row_tests ? sift_v6_unnest_exists_cost(p) : 0));
 }
 

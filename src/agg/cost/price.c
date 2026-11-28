@@ -342,9 +342,8 @@ sift_v6_table_prune(PlannerInfo *root, Index relid, const List *clauses, AttrNum
 	return (share >= 0 ? share : block_share(reloid, lo, hi, lead_att)) * sift_v6_clause_prune(root, rest, lead_att);
 }
 
-/* the attribute of the table the parts of the index are sorted by first (0: none) */
-static AttrNumber
-lead_heap_att(const IndexOptInfo *ix)
+AttrNumber
+sift_v6_lead_heap_att(const IndexOptInfo *ix)
 {
 	const SiftStoreOps *ops = ix != NULL ? sift_store_ops_for_oid(ix->indexoid, false) : NULL;
 	const int	lead = ops != NULL && ops->order != NULL ? ops->order->lead_att(ix->indexoid, false) : 0;
@@ -378,7 +377,7 @@ sift_v6_index_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, 
 	const SiftCardStatsView *view = index_view(ix);
 	const double granules = view != NULL ? (double) Max(view->total_granules, 1) : Max(1.0, ceil(Max(rel->tuples, 1.0) / SIFT_GRANULE_ROWS));
 
-	return f_prune(root, rel, ix, view, granules, lead_heap_att(ix), clauses);
+	return f_prune(root, rel, ix, view, granules, sift_v6_lead_heap_att(ix), clauses);
 }
 
 static int
@@ -848,9 +847,14 @@ sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, co
 	double		answered;
 
 	measure = bms_difference(read, filter);
-	scan_bytes(root, rel, ix, lead_heap_att(ix), &b);
+	scan_bytes(root, rel, ix, sift_v6_lead_heap_att(ix), &b);
 	keep = sift_v6_card_undecided(root, rel, ix, b.view);
 	b.surv = Min(Max(clauselist_selectivity(root, rel->baserestrictinfo, rel->relid, JOIN_INNER, NULL) * b.table_rows, 1.0), b.table_rows);
+	if (spec->key_runs > 0)
+	{
+		b.f_prune = Min(b.f_prune, Min(spec->key_share + spec->key_runs / b.granules, 1.0));
+		b.surv = Min(b.surv, b.f_prune * b.table_rows);
+	}
 	price.rows_in_units = Max(b.f_prune * b.table_rows, b.surv);
 	if ((answered = sift_v6_preagg_answered(root, rel, ix, spec)) > 0)
 	{

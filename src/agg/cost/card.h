@@ -53,6 +53,18 @@ extern void sift_v6_card_apply_rel(PlannerInfo *root, RelOptInfo *rel);
 extern double sift_v6_preagg_answered(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *ix, const SiftV6Spec *spec);
 /* range_join.c: the selectivity of each join clause `col <@ range` of rel against a list of constant ranges, from the statistics of the column */
 extern void sift_v6_range_join_rows(PlannerInfo *root, RelOptInfo *rel);
+/* The planned body of the common table expression a CTE scan of root reads; NULL when it is recursive or not planned as a subquery of its own */
+extern PlannerInfo *sift_v6_cte_root(PlannerInfo *root, RangeTblEntry *rte);
+/* The attribute of the table the parts of the index are sorted by first (0: none) */
+extern AttrNumber sift_v6_lead_heap_att(const IndexOptInfo *ix);
+
+/*
+ * key_share.c: the share of the rows of the fact table a join keeps by the key fvar of the fact that the parts of its index ix are sorted by, and in *keys the keys the dimension dvar
+ * of dim passes (0, share 1: the key is not that one). The keys of a CTE whose column is held to constants (`= c`, `= ANY (array)`) are those constants and their rows the share
+ * the statistics of the fact give them; the keys of any other dimension are its rows times those PostgreSQL only guesses of it (sift_v6_lookup_keys_guess), each the mean rows of a key.
+ */
+extern double sift_v6_join_key_share(PlannerInfo *root, RelOptInfo *fact, const IndexOptInfo *ix, const Var *fvar, RelOptInfo *dim, const Var *dvar, double *keys);
+
 extern double sift_v6_card_group_estimate(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, List *group_exprs, double rows);
 /* the bytes a record of a row the groups spill takes: its length and set, then a tag, a header and the value of each key and aggregate (agg/group/rows.c) */
 #define SIFT_V6_SPILL_ROW_FIXED		5
