@@ -20,11 +20,14 @@ FROM generate_series(1, 30000) i;
 INSERT INTO gt (id, g, tie, small, f, n, q) SELECT 40000 + i, 5000 + i, 1, 0, NULL, NULL, NULL FROM generate_series(1, 40) i;
 CREATE INDEX gt_col ON gt USING sift_col (id, g, tie, small, f, n, q);
 VACUUM (FREEZE, DISABLE_PAGE_SKIPPING, ANALYZE) gt;
+-- a parallel participant keeps the n best of the groups it finalizes: whether one of them holds more than n groups depends on how the parts were shared
 CREATE FUNCTION pushed(q text) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE l text; r text := 'normal';
+DECLARE l text; r text := 'normal'; par bool := false;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) ' || q LOOP
-		IF l ~ 'Groups Dropped By Top-N: [1-9]' THEN r := 'dropped'; ELSIF l LIKE '%Custom Scan (SiftAgg%' AND r = 'normal' THEN r := 'SiftAgg'; END IF;
+		par := par OR l LIKE '%Parallel Custom Scan (SiftAgg%';
+		IF l ~ 'Groups Dropped By Top-N: [1-9]' OR (par AND l ~ 'Groups Dropped By Top-N') THEN r := 'dropped';
+		ELSIF l LIKE '%Custom Scan (SiftAgg%' AND r = 'normal' THEN r := 'SiftAgg'; END IF;
 	END LOOP;
 	RETURN r;
 END $$;
