@@ -95,33 +95,35 @@ find_meas(const SiftPreaggCubeDesc *cd, int leaf)
 	return -1;
 }
 
-/* The dimension of the cube that element column c is, -1: none */
+/* The dimension of the cube that element column c is (in a part of a sift_table, the column the store maps its leaf to), -1: none */
 static int
-col_dim(const SiftV6MapPreagg *m, const SiftPreaggCubeDesc *cd, int c)
+col_dim(const SiftV6MapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int c)
 {
+	const int	leaf = sift_f2_offer_leaf(o, m->spec->ext->elem.col_leaf[c]);
+
 	for (int d = 0; d < cd->ndims; d++)
-		if (cd->dim_leaf[d] == m->spec->ext->elem.col_leaf[c])
+		if (cd->dim_leaf[d] == leaf)
 			return d;
 	return -1;
 }
 
 /* Where each aggregate is in the cube; false when one reads what the cube does not keep */
 static bool
-bind_aggs(const SiftV6MapPreagg *m, const SiftPreaggCubeDesc *cd, int *meas)
+bind_aggs(const SiftV6MapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int *meas)
 {
 	const SiftV6XElem *e = &m->spec->ext->elem;
 
 	for (int j = 0; j < m->spec->naggs; j++)
 	{
 		const SiftV6Agg *a = &m->spec->agg[j];
-		const int	d = a->kind == SV6_COUNT ? col_dim(m, cd, a->arg.slot) : -1;
+		const int	d = a->kind == SV6_COUNT ? col_dim(m, o, cd, a->arg.slot) : -1;
 		int			i;
 
 		if (a->kind == SV6_COUNT_STAR)
 			meas[j] = MAP_ROWS_ONLY;
 		else if (d >= 0)
 			meas[j] = MAP_DIM_COUNT(d);
-		else if ((i = find_meas(cd, e->col_leaf[a->arg.slot])) < 0 ||
+		else if ((i = find_meas(cd, sift_f2_offer_leaf(o, e->col_leaf[a->arg.slot]))) < 0 ||
 				 (a->kind != SV6_COUNT && (cd->meas_kind[i] >= SIFT_PMEAS_F4) != (sift_v6_class(a->arg.typid) == SV6C_F64)))
 			return false;
 		else
@@ -132,7 +134,7 @@ bind_aggs(const SiftV6MapPreagg *m, const SiftPreaggCubeDesc *cd, int *meas)
 
 /* Every element column the statement reads as a dimension is one of the cube, as the statement reads it: a string a dimension of codes, an integer one of integers */
 static bool
-bind_dims(const SiftV6MapPreagg *m, const SiftPreaggCubeDesc *cd, MapBind *pb)
+bind_dims(const SiftV6MapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, MapBind *pb)
 {
 	const uint8 kind = elem_fn_map(m->spec->ext->elem.fn) ? SIFT_PCUBE_ELEMENTS : SIFT_PCUBE_KIND;
 
@@ -143,7 +145,7 @@ bind_dims(const SiftV6MapPreagg *m, const SiftPreaggCubeDesc *cd, MapBind *pb)
 		{
 			const SiftVecType want = m->ev[c].type == SVEC_STRVIEW ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64;
 
-			if ((pb->cdim[c] = col_dim(m, cd, c)) < 0 || cd->dim_kind[pb->cdim[c]] != want || (m->ev[c].type != SVEC_STRVIEW && m->ev[c].type != SVEC_I64))
+			if ((pb->cdim[c] = col_dim(m, o, cd, c)) < 0 || cd->dim_kind[pb->cdim[c]] != want || (m->ev[c].type != SVEC_STRVIEW && m->ev[c].type != SVEC_I64))
 				return false;
 		}
 	return true;
@@ -184,7 +186,7 @@ bind_part(SiftV6MapPreagg *m, const SiftF2GranOffer *o)
 	{
 		const SiftPreaggCubeDesc *cd = &pb->pp->cube[k];
 
-		if (cd->ndims < best && bind_dims(m, cd, &try) && bind_aggs(m, cd, try.meas) && bind_dicts(o, cd, &try))
+		if (cd->ndims < best && bind_dims(m, o, cd, &try) && bind_aggs(m, o, cd, try.meas) && bind_dicts(o, cd, &try))
 		{
 			best = cd->ndims;
 			memcpy(pb->cdim, try.cdim, sizeof(pb->cdim));
