@@ -65,7 +65,7 @@ SELECT name, s_scan(q) AS scan, s_diff(q) AS differing_rows FROM s_q ORDER BY na
  row ctid range                            | t    |              0
 (20 rows)
 
--- a bound on the key of the table narrows the granules the scan of the elements reads, as it does a scan of the table alone; the rows stay the heap's
+-- a bound on the key of the table narrows the granules the scan of the elements reads (decoded or answered by their cubes), as it does a scan of the table alone; the rows stay the heap's
 CREATE TABLE ur_p (id int PRIMARY KEY, items jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO ur_p SELECT i, (SELECT jsonb_agg(jsonb_build_object('kind', 'c' || (i + k) % 5, 'n', k)) FROM generate_series(1, 40) k) FROM generate_series(1, 400) i;
 CREATE INDEX ur_p_col ON ur_p USING sift_col (id, items) WITH (paths = 'items[]{kind text, n int4}');
@@ -75,7 +75,7 @@ DECLARE l text;
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || qq LOOP
-		IF l ~ 'Granules: scanned=' THEN RETURN substring(l FROM 'scanned=(\d+)')::int; END IF;
+		IF l ~ 'Granules: scanned=' THEN RETURN substring(l FROM 'scanned=(\d+)')::int + coalesce(substring(l FROM 'preagg=(\d+)')::int, 0); END IF;
 	END LOOP;
 	RETURN NULL;
 END $$;
