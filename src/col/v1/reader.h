@@ -44,6 +44,8 @@ typedef struct SiftV1ReaderOps
 	void		(*select) (void *impl, const SiftFilter *keep);
 	/* a unit whose zones lie outside an entry of prune (which must outlive the scan) is not given; a unit that is given still holds rows the entries exclude */
 	void		(*begin) (void *impl, uint32 sb_lo, uint32 sb_hi, const SiftSrcPrune *prune, int nprune);
+	/* optional (NULL: no unit is ruled out by it): before begin, a zone test of the units beside the entries of prune (SiftV1Scan.elems), which must outlive the scan */
+	void		(*elems) (void *impl, const SiftColPrune *z);
 	bool		(*next) (void *impl, SiftSrcUnit *unit);
 	/* the zone of leaf in the unit next gave: inexact when a value overflowed, the leaf is inline, or the rows are a write buffer's, whose zone is no bound the units are ordered by (NULL: the reader keeps no zones) */
 	void		(*zone) (void *impl, const SiftSrcUnit *unit, int leaf, SiftSrcZone *z);

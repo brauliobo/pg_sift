@@ -85,6 +85,7 @@ typedef struct UnRun
 	bool		has_elems;		/* the leaves of the index hold the elements of the array: the rows they cannot hold are read from the heap */
 	SiftV1ElemSpec espec;
 	SiftV1UnitSink *cube;		/* answers the units whose rollup of the array holds the statement (store_ops_unnest_cube.c), NULL: every unit is read */
+	SiftColPrune *elems;		/* the units the elements of the list rule out (SiftV1Scan.elems), NULL: none */
 	SiftV6Input in;				/* the columns of the table the run reads, as its source gives them */
 	int16		typlen;
 	bool		typbyval;

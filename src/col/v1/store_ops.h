@@ -160,6 +160,7 @@ typedef struct SiftV1Scan
 	uint64		tid_hi;
 	const SiftF2Bound *bound;	/* a row Top-N by the leaf of index attribute bound_att: the units that cannot beat it are not read (sift_col_set_bound); NULL: none */
 	int			bound_att;
+	const SiftColPrune *elems;	/* of an index: a unit it rules out holds no row the elements of whose list the statement keeps (col/v1_engine/store_ops_unnest.c); NULL: none. It outlives the source */
 } SiftV1Scan;
 
 /* scan (NULL: none) bounded by the ctid range of spec */

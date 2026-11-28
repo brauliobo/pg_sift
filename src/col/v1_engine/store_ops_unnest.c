@@ -10,6 +10,7 @@
 
 #include "nodes/nodeFuncs.h"
 
+#include "col/am/preds.h"
 #include "col/source_fold.h"
 #include "col/v1_engine/store_ops_unnest.h"
 #include "core/popcount.h"
@@ -515,6 +516,40 @@ source_input(UnRun *u, Relation heap, Relation index)
 	u->espec.objects = u->x->elem.fn == SV6E_RECORDSET || u->x->elem.fn == SV6E_PATH;
 }
 
+/*
+ * the units of the index none of whose elements passes an equality every row the statement keeps needs (sift_v6_ext_required_elems), but those with a row whose list the leaves cannot hold (an
+ * overflow of the lengths, which a list cut by the shredder is) and, for an EXISTS, those with a NULL lengths value, which a JSON null its function raises for is; NULL: no such equality
+ */
+static SiftColPrune *
+elem_zone(const UnRun *u)
+{
+	bool		calls = false;
+	const List *eqs = u->has_elems && !u->spec->is_table ? sift_v6_ext_required_elems(u->x, 0, &calls) : NIL;
+	const SiftV6XElem *el = &u->x->elem;
+	SiftColPred *preds = palloc(Max(list_length(eqs), 1) * sizeof(SiftColPred));
+	SiftColValue *vals = palloc0((list_length(eqs) + 1) * sizeof(SiftColValue));
+	SiftColPred *held = palloc(2 * sizeof(SiftColPred));
+	SiftColPrune *kids = palloc(3 * sizeof(SiftColPrune));
+	SiftColPrune *z = palloc(sizeof(SiftColPrune));
+	int			n = 0;
+
+	foreach_node(OpExpr, o, eqs)
+	{
+		const int	c = ((const Var *) linitial(o->args))->varattno - SIFT_V6_ELEM_VATT;
+
+		n += !el->col_kind[c] && el->col_leaf[c] >= 0 && sift_col_eq_pred(el->col_leaf[c], o, &preds[n], &vals[n]);
+	}
+	if (n == 0)
+		return NULL;
+	held[0] = (SiftColPred) {.col = el->group_leaf,.op = SIFT_COLOP_LT,.nvals = 1,.vals = &vals[n]};
+	held[1] = (SiftColPred) {.col = el->group_leaf,.op = SIFT_COLOP_ISNULL};
+	kids[0] = (SiftColPrune) {.preds = preds,.npreds = n};
+	kids[1] = (SiftColPrune) {.preds = &held[0],.npreds = 1};
+	kids[2] = (SiftColPrune) {.preds = &held[1],.npreds = 1};
+	*z = (SiftColPrune) {.any = true,.nkids = calls ? 3 : 2,.kids = kids};
+	return z;
+}
+
 void
 sift_v1_unnest_open(UnRun *u, const SiftV6Spec *spec, SiftV6Group *g, Relation heap, Relation index, SiftV6ScanStats *stats, const SiftV6StarRun *star)
 {
@@ -560,6 +595,7 @@ sift_v1_unnest_open(UnRun *u, const SiftV6Spec *spec, SiftV6Group *g, Relation h
 		}
 	source_input(u, heap, index);
 	u->cube = sift_v1_unnest_cube_begin(u);
+	u->elems = elem_zone(u);
 }
 
 /* the units the source read, and those its zones and skipping indexes ruled out unread; those the rollups answered are the cube's */
@@ -578,7 +614,7 @@ void
 sift_v1_unnest_read(UnRun *u, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const SiftV1Range *range)
 {
 	SiftV6Batch b;
-	const SiftV1Scan base = {.range = range,.elem = u->has_elems ? &u->espec : NULL,.cube = u->cube};
+	const SiftV1Scan base = {.range = range,.elem = u->has_elems ? &u->espec : NULL,.cube = u->cube,.elems = u->elems};
 	const SiftV1Scan scan = sift_v1_spec_scan(&base, u->spec);
 
 	u->src = sift_v1_source_open(CurrentMemoryContext, snap, &u->in, source_quals(u, u->spec->is_table ? heap : index, keys, nkeys, &u->in), &scan);
