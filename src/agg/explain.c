@@ -21,6 +21,7 @@
 #include "agg/group/topk.h"
 #include "agg/qual/bqual.h"
 #include "agg/qual/step.h"
+#include "agg/scope/marker.h"
 #include "agg/topn/topn.h"
 #include "core/compat.h"
 #include "core/explain.h"
@@ -70,7 +71,7 @@ explain_filters(const SiftV6Spec *spec, Relation heap, Relation index, ExplainSt
 
 	initStringInfo(&buf);
 	foreach_ptr(Node, q, list_concat_copy(spec->indexqual, spec->vqual))
-		if (!reads_json_type(q, NULL))
+		if (!reads_json_type(q, NULL) && (spec->marker == NULL || q != (Node *) spec->marker->qual))
 		{
 			const int64 step = list_member_ptr(spec->vqual, q) ? sift_v6_bq_step((const Expr *) q) : 0;
 
@@ -115,6 +116,7 @@ void
 sift_v6_explain_reads(const SiftV6Spec *spec, Relation heap, Relation index, ExplainState *es)
 {
 	explain_filters(spec, heap, index, es);
+	sift_v6_marker_explain(spec->marker, spec->relid, es);
 	if (OidIsValid(spec->text_indexoid))
 		ExplainPropertyText("Search", search_desc(spec), es);
 }

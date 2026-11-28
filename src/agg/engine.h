@@ -336,6 +336,7 @@ typedef struct SiftV6Spec
 	uint64		tid_lo;
 	uint64		tid_hi;
 	uint32		lock_k;			/* LIMIT + OFFSET of a query with no ORDER BY, HAVING or DISTINCT: any K groups with their exact aggregates answer it, so the group table takes no group after the K-th (0: all groups) */
+	struct SiftV6Marker *marker;	/* the scope conjunct of the quals (agg/scope/marker.h); NULL: the quals hold none */
 	struct SiftV6Exec *exec;	/* what the node that runs the scan prepared of the expressions above that need the executor (v6_pg_exec.h); set when the node begins, never packed */
 } SiftV6Spec;
 

@@ -25,6 +25,7 @@
 #include "agg/qual/contains.h"
 #include "agg/qual/qual.h"
 #include "agg/refuse.h"
+#include "agg/scope/marker.h"
 #include "agg/unnest/jsonb.h"
 #include "col/am/preds.h"
 #include "col/col.h"
@@ -528,11 +529,12 @@ sift_v6_compile_quals(V6Plan *p)
 {
 	const SiftV6Rel rel = sift_v6_plan_rel(p);
 
+	p->spec.marker = NULL;
 	foreach_node(RestrictInfo, ri, p->rel->baserestrictinfo)
 	{
 		if (unsafe_initplan_walker((Node *) ri->clause, p->root))
 			return false;
-		if (sift_v6_unnest_test_ri(p, ri))
+		if (sift_v6_unnest_test_ri(p, ri) || sift_v6_marker_take(p, ri))
 			continue;
 		if (p->index != NULL && p->index->indpred != NIL && predicate_implied_by(list_make1(ri->clause), p->index->indpred, false))
 			continue;
@@ -545,5 +547,6 @@ sift_v6_compile_quals(V6Plan *p)
 			return false;
 		}
 	}
+	sift_v6_marker_joins(p);
 	return sift_v6_compile_text(p) && !(p->spec.tid_range && p->text != NULL);
 }

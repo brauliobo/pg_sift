@@ -134,6 +134,8 @@ typedef struct ScopeShow
 } ScopeShow;
 
 struct ExplainState;
+/* The keys a constant names: one, or the distinct elements of an array that are not NULL */
+extern int	sift_v6_scope_const_keys(const Const *c);
 extern void sift_v6_scope_show(const ScopeShow *s, PlanState *ps, List *ancestors, struct ExplainState *es);
 
 /* unread.c: why the statement, which holds a relation of a scope of an index of a table it scans, reads no scope summary (NULL: it reads one, or holds none) */
