@@ -8,7 +8,6 @@
 #include "access/sysattr.h"
 #include "access/table.h"
 #include "catalog/index.h"
-#include "catalog/pg_aggregate.h"
 #include "catalog/pg_statistic.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/bitmapset.h"
@@ -17,7 +16,6 @@
 #include "nodes/pathnodes.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
-#include "optimizer/plancat.h"
 #include "parser/parsetree.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
@@ -814,30 +812,6 @@ pg_derive_cost(PlannerInfo *root, const SiftV6Spec *spec, Bitmapset **cols)
 	return per_row;
 }
 
-/* per row that reaches the aggregates, what folding it costs beyond the counts and sums of the kernels: the transition function of each generic aggregate, and the distinct values */
-static Cost
-aggs_row_cost(PlannerInfo *root, const SiftV6Spec *spec)
-{
-	QualCost	trans = {0};
-	double		ops = 0;
-
-	foreach_node(Aggref, ref, spec->genref)
-	{
-		HeapTuple	tup = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(ref->aggfnoid));
-		Form_pg_aggregate ag;
-
-		SIFT_INVARIANT(HeapTupleIsValid(tup), "cache lookup failed for aggregate %u", ref->aggfnoid);
-		ag = (Form_pg_aggregate) GETSTRUCT(tup);
-		add_function_cost(root, ag->aggtransfn, NULL, &trans);
-		ops += (ag->aggtranstype == INTERNALOID || !get_typbyval(ag->aggtranstype) ? SIFT_GEN_STATE_OPS : 0);
-		ReleaseSysCache(tup);
-	}
-	for (int j = 0; j < spec->naggs; j++)
-		if (spec->agg[j].kind == SV6_COUNT_DISTINCT || spec->agg[j].kind == SV6_SUM_DISTINCT)
-			ops += SIFT_DISTINCT_ROW_OPS;
-	return trans.per_tuple + ops * cpu_operator_cost;
-}
-
 SiftV6AggPrice
 sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftV6Spec *spec, double groups)
 {
@@ -849,7 +823,7 @@ sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, co
 			   *read = spec_cols(spec, ix, false, &measure_leaves),
 			   *measure,
 			   *keys = spec_keys(spec);
-	const Cost	fold_row = pg_derive_cost(root, spec, &read) + aggs_row_cost(root, spec);
+	const Cost	derive_row = pg_derive_cost(root, spec, &read);
 	const double *keep;
 
 	measure = bms_difference(read, filter);
@@ -865,7 +839,7 @@ sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, co
 	price.in.qual_row = pg_qual_cost(root, ix, spec->vqual) + in_lists_cost(b.view, ix, true, spec->indexqual) +
 		arrays_intern_ops(root, rel, ix, bms_union(filter, measure), true) * cpu_operator_cost;
 	price.selectivity = Min(b.surv / (price.in.g_eff * SIFT_GRANULE_ROWS), 1.0);
-	price.in.qual_row += fold_row * price.selectivity;
+	price.in.qual_row += derive_row * price.selectivity;
 	price.open = open_cost(scan_parts(&b));
 	price.granule_rows = b.table_rows / b.granules;
 	return price;
