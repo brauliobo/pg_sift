@@ -27,6 +27,7 @@
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
+#include "utils/typcache.h"
 
 #include "agg/engine.h"
 #include "agg/topn/rows.h"
@@ -620,23 +621,31 @@ order_rows_end(SiftRowsKeep *keep)
 	sift_v1_gord_keep_end(keep->state);
 }
 
-static bool
-gorder_rows(const SiftV6Spec *spec, SiftV6Rows *rows, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftV6ScanStats *stats, SiftRowsKeep *keep)
+/* the sort of the row Top-N of spec */
+static GOrdShape
+rows_shape(const SiftV6Spec *spec)
 {
 	const SiftV6TopKItem *item = &spec->topk_item[0];
-	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift v1 gorder");
 	Oid			opfamily,
 				opcintype;
 	SiftCmpStrategy cmptype;
-	GOrdShape	sh = {.nkeys = spec->nkeys,.key = spec->key,.nulls_first = item->nulls_first,.ties = spec->nkeys > 1 || spec->topk_ties,.rows = spec->topk};
+
+	get_ordering_op_properties(item->sortop, &opfamily, &opcintype, &cmptype);
+	return (GOrdShape) {.nkeys = spec->nkeys,.key = spec->key,.desc = cmptype == SIFT_CMP_GT,.nulls_first = item->nulls_first,.ties = spec->nkeys > 1 || spec->topk_ties,
+		.rows = spec->topk};
+}
+
+static bool
+gorder_rows(const SiftV6Spec *spec, SiftV6Rows *rows, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftV6ScanStats *stats, SiftRowsKeep *keep)
+{
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift v1 gorder");
+	const GOrdShape sh = rows_shape(spec);
 	GOrdPlan	p;
 	GOrdWinners w = {0};
 	uint64		examined = 0;
 	List	   *clauses;
 	bool		answered;
 
-	get_ordering_op_properties(item->sortop, &opfamily, &opcintype, &cmptype);
-	sh.desc = cmptype == SIFT_CMP_GT;
 	answered = index != NULL && rows_clauses(spec, index, keys, nkeys, &clauses) && gorder_plan(&sh, heap, index, snap, &p) && gorder_quals(clauses, heap, index, &p) &&
 		gorder_winners(cx, &p, spec->topk, &w, &examined, rows_keep(keep));
 	for (uint32 i = 0; answered && i < w.n; i++)
@@ -781,6 +790,68 @@ order_topn_open(EState *estate, const SiftV6TopNSpec *spec, const SiftV6Input *i
 	return true;
 }
 
+/* ---- the planner's price of the walk of scan_rows ---- */
+
+/* the share of the values of the first sort column the segments keep in a plain order for the walk to read them all in order (as gord_group counts a group order) */
+#define GORD_PLAN_COVER	0.9
+
+/* the leaf of the index column an equality of a clause of indexqual pins to a constant or to a parameter of the execution; -1: none */
+static int
+pinned_leaf(const SiftSrcLayout *lay, const Node *q)
+{
+	const OpExpr *op = (const OpExpr *) q;
+	const Var  *v;
+	const SiftSrcLeaf *leaf;
+
+	if (!IsA(q, OpExpr) || list_length(op->args) != 2 || !IsA(linitial(op->args), Var) || !(IsA(lsecond(op->args), Const) || IsA(lsecond(op->args), Param)))
+		return -1;
+	v = linitial(op->args);
+	if (!int_key_type(v->vartype) || get_op_opfamily_strategy(op->opno, lookup_type_cache(v->vartype, TYPECACHE_BTREE_OPFAMILY)->btree_opf) != BTEqualStrategyNumber)
+		return -1;
+	leaf = sift_v1_att_leaf(lay, v->varattno);
+	return leaf == NULL ? -1 : (int) (leaf - lay->leaf);
+}
+
+/* The entries the walk of scan_rows reads for the best rows of spec, the clauses passing a share sel of the rows: the entries of the group an equality pins when the segments keep the
+ * order by that group, else of the plain order, each confirmed on its heap row; -1 when the order cannot answer (the same shape gorder_rows refuses, or more entries than its budget) */
+static double
+order_walk_rows(const SiftV6Spec *spec, double sel)
+{
+	SiftV1Rel	r;
+	SiftSrcStats st;
+	GOrdShape	sh;
+	GOrdPlan	p;
+	int			natts,
+				group = -1;
+	bool		pinned = false,
+				planned;
+	double		rest,
+				walked;
+
+	if (spec->is_table || spec->naggs > 0 || spec->nderive > 0 || spec->ext != NULL || OidIsValid(spec->text_indexoid) || spec->jsonqual != NIL)
+		return -1;
+	sh = rows_shape(spec);
+	r = sift_v1_rel_open(spec->relid, false);
+	natts = RelationGetNumberOfAttributes(r.heap);
+	planned = gorder_plan(&sh, r.heap, r.rel, NULL, &p);
+	foreach_ptr(Node, q, spec->vqual)
+		planned &= !beyond_heap_row(q, &natts);
+	if (planned)
+	{
+		sift_v1_reader_of(false)->stats(r.rel, &st);
+		group = st.gord_group[p.cur.leaf];
+		foreach_ptr(Node, q, spec->indexqual)
+			pinned |= group >= 0 && pinned_leaf(sift_v1_reader_of(false)->layout(r.rel), q) == group;
+		planned = pinned || st.gord_cover[p.cur.leaf] >= GORD_PLAN_COVER;
+	}
+	sift_v1_rel_close(&r);
+	if (!planned)
+		return -1;
+	rest = pinned && st.ndistinct[group] > 0 ? Min(sel * st.ndistinct[group], 1.0) : sel;
+	walked = sh.rows / Max(rest, 1e-9);
+	return walked <= p.cur.budget ? walked : -1;
+}
+
 static void
 order_scan_rows(const SiftV6Spec *spec, SiftV6Rows *rows, SiftV6Group *totals, struct SiftV6StarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys,
 				const struct SiftStoreQuals *quals, Snapshot snap, SiftV6ScanStats *stats, SiftV6ChunkFn next_chunk, void *chunk_arg, SiftRowsKeep *keep)
@@ -796,5 +867,6 @@ const SiftOrderOps v1_order_ops = {
 	.scan_rows = order_scan_rows,
 	.rows_end = order_rows_end,
 	.rows_serves = SIFT_ROWS_ALL,
+	.walk_rows = order_walk_rows,
 	.topn_open = order_topn_open
 };

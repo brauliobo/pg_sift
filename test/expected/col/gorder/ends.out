@@ -90,7 +90,7 @@ SELECT count(*) FILTER (WHERE same(s.col, shape_sql(s))) AS same, count(*) AS sh
 SELECT count(*) FILTER (WHERE global_order(replace(shape_sql(s), '@', 't'))) AS from_the_order FROM shapes s WHERE lo IS NULL AND hi IS NULL AND lim <= 60 AND col = 'ts' AND (dir, nl) IN (('ASC', 'NULLS LAST'), ('DESC', 'NULLS FIRST'));
  from_the_order 
 ----------------
-              8
+             10
 (1 row)
 
 SELECT global_order('SELECT ts FROM t WHERE ts >= TIMESTAMP ''2026-04-01'' ORDER BY ts DESC LIMIT 20') AS a_range_at_the_end, global_order('SELECT ts FROM t WHERE ts BETWEEN TIMESTAMP ''2026-04-01'' AND TIMESTAMP ''2026-05-01'' ORDER BY ts LIMIT 20') AS a_range_in_the_gap;
