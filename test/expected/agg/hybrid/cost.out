@@ -1,4 +1,4 @@
--- The planner chooses between the hybrid node and PostgreSQL's own plan by cost. A tenant whose ACL names a few items, which a btree probe reads in a fraction of a millisecond, keeps the standard plan; so does a large one, whose ACL a hash join meets as fast (40,000 rows: 4.7 ms against 6.3 ms for the hybrid node). A mid tenant and a generic plan take the hybrid node. Every result is compared with the standard plan.
+-- The planner chooses between the hybrid node and PostgreSQL's own plan by cost. A tenant whose ACL names a few items, which a btree probe reads in a fraction of a millisecond, keeps the standard plan; so does a large one, whose ACL a hash join meets as fast (40,000 rows: 4.7 ms against 6.3 ms for the hybrid node). A mid tenant runs about as fast either way (6.1 ms against 6.7 ms) and keeps the standard plan, which the hybrid node must beat by a margin; a generic plan takes the hybrid node. Every result is compared with the standard plan.
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
@@ -40,14 +40,14 @@ CREATE FUNCTION ct_sql(tenant int, term text, std boolean) RETURNS text LANGUAGE
 $$ SELECT format('SELECT region, count(*), sum(amount), avg(amount), max(amount) FROM ct_docs c WHERE %s EXISTS (SELECT 1 FROM ct_acl a WHERE a.tenant_id = %s AND a.item_id = c.id) AND body @@> %L GROUP BY region',
 	CASE WHEN std THEN 'random() < 2 AND' ELSE '' END, tenant, term) $$;
 SELECT name, ct_node(ct_sql(tenant, term, false)) AS custom_plan, (ct_cmp(ct_sql(tenant, term, false), ct_sql(tenant, term, true))).* FROM ct_q ORDER BY name;
-     name     |  custom_plan  | rows | diff 
---------------+---------------+------+------
- large_common | standard      |    1 |    0
- large_rare   | standard      |    1 |    0
- mid_common   | SiftHybridAgg |    3 |    0
- mid_rare     | standard      |    3 |    0
- small_common | standard      |    3 |    0
- small_rare   | standard      |    1 |    0
+     name     | custom_plan | rows | diff 
+--------------+-------------+------+------
+ large_common | standard    |    1 |    0
+ large_rare   | standard    |    1 |    0
+ mid_common   | standard    |    3 |    0
+ mid_rare     | standard    |    3 |    0
+ small_common | standard    |    3 |    0
+ small_rare   | standard    |    1 |    0
 (6 rows)
 
 SET enable_nestloop = off;

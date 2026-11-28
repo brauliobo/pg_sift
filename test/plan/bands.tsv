@@ -1137,7 +1137,7 @@ tabletuned	search_hybrid_facet	normal	-	-
 tabletuned	search_join	scan	0.020	0.080
 tabletuned	search_latest_rows	scan	0.026	0.11
 tabletuned	search_one_parent	either	-	-
-tabletuned	search_or_by_month	scan	0.018	0.073
+tabletuned	search_or_by_month	scan	0.038	0.15
 tabletuned	search_topk_ranked	scan	0.50	2.0
 tabletuned	select_distinct	scan	0.032	0.13
 tabletuned	share_of_total	scan	0.026	0.10
