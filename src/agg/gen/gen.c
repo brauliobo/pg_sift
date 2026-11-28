@@ -954,7 +954,7 @@ sift_v6_gen_compile(V6Plan *p, Aggref *a, SiftV6Agg *out)
 	Aggref	   *ref;
 	int			col = 0;
 
-	if (a->agglevelsup != 0 || a->aggsplit != AGGSPLIT_SIMPLE || list_length(a->args) > FUNC_MAX_ARGS || volatile_fns(a->aggfnoid) ||
+	if (a->agglevelsup != 0 || a->aggsplit != AGGSPLIT_SIMPLE || list_length(a->args) > FUNC_MAX_ARGS || volatile_fns(a->aggfnoid) || sift_v6_float_factor_sum(a) ||
 		(a->aggkind != AGGKIND_NORMAL && !sift_v6_osa_eligible(a)) || (a->aggdistinct != NIL && a->aggkind != AGGKIND_NORMAL) ||
 		(a->aggdistinct != NIL && list_length(a->aggdistinct) != list_length(a->args)))
 		return NULL;

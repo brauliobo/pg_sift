@@ -1,10 +1,8 @@
 /*
- * agg/plan/factor.c - a sum of a numeric column times a value that is the same for every row is the sum of the column times that value.
- * `sum(v * (SELECT count(*) FROM kinds))` and `sum(v * $1)` (a generic plan) multiply each row by a value the statement asks once: the scan does not compute a product of a column and a
- * parameter (its numeric programs hold constants known when the plan is made). The sum of the products is the product of the sum: numeric multiplication is exact, the display scale of
- * the sum of products is the largest scale of the column plus that of the factor, as that of the product of the sum, and NULL, NaN and the infinities come out the same (a NULL factor
- * makes every product NULL, and the sum of nothing is NULL). The aggregate is the sum of the column, which the scan computes, and the product is made above it, once for each group.
- * The factor is a parameter or sub-selects that give one row (ungrouped aggregates), none of which can raise: the product above evaluates it for a group of no row too.
+ * agg/plan/factor.c - factor a statement-constant multiplier out of an exact, bounded numeric sum.
+ * An infinite multiplier needs the sign of each row: summing mixed signs first loses the NaN
+ * from adding opposite infinities. Bounded numeric operands also keep each product exact.
+ * A NULL multiplier yields NULL, and a NaN in either operand still makes a nonempty sum NaN.
  */
 #include "postgres.h"
 
@@ -47,6 +45,34 @@ same_for_every_row(Node *n)
 	return !asked_walker(n, &asked) && asked > 0 && !contain_vars_of_level(n, 0) && !contain_aggs_of_level(n, 0) && !contain_volatile_functions(n) && !agg_node_may_raise(n);
 }
 
+/* Numeric typmods exclude infinities and bound scale and magnitude. */
+static bool
+bounded_column(Node *n)
+{
+	return IsA(n, Var) && exprType(n) == NUMERICOID && exprTypmod(n) >= VARHDRSZ;
+}
+
+static bool
+bounded_numeric(Node *n)
+{
+	if (IsA(n, FuncExpr))
+	{
+		Oid			f = ((FuncExpr *) n)->funcid;
+
+		return f == F_NUMERIC_INT2 || f == F_NUMERIC_INT4 || f == F_NUMERIC_INT8;
+	}
+	if (IsA(n, SubLink) && ((SubLink *) n)->subLinkType == EXPR_SUBLINK)
+	{
+		Query	   *q = castNode(Query, ((SubLink *) n)->subselect);
+
+		Assert(q->targetList != NIL);
+		return bounded_numeric((Node *) linitial_node(TargetEntry, q->targetList)->expr);
+	}
+	if (IsA(n, Aggref) && ((Aggref *) n)->aggfnoid == F_SUM_NUMERIC)
+		return bounded_column((Node *) linitial_node(TargetEntry, ((Aggref *) n)->args)->expr);
+	return bounded_column(n);
+}
+
 /* the factor of `sum(column * factor)` (either side), NULL for any other aggregate */
 static Node *
 factor_of(const Aggref *a, OpExpr **mul, Node **column)
@@ -63,6 +89,8 @@ factor_of(const Aggref *a, OpExpr **mul, Node **column)
 		return NULL;
 	l = linitial((*mul)->args);
 	r = lsecond((*mul)->args);
+	if (!bounded_numeric(l) || !bounded_numeric(r))
+		return NULL;
 	*column = same_for_every_row(r) && contain_vars_of_level(l, 0) ? l : same_for_every_row(l) && contain_vars_of_level(r, 0) ? r : NULL;
 	return *column == NULL ? NULL : *column == l ? r : l;
 }
