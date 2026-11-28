@@ -78,6 +78,8 @@ extern bool sift_v6_elems_seed(const SiftV6Leaves *r, SiftV6XElem *e, const char
 /* the text leaf of the elements of group (a list of scalars: the child the list itself names; an array of objects has one child per key instead), -1: none */
 extern int	sift_v6_elems_leaf(const SiftV6Leaves *r, int att, int group);
 extern Oid	sift_v6_elem_fn_oid(SiftV6ElemFn fn);
+/* unnest of an array of elem (an int4, an int8 or a text) whose attribute att the index keeps as its image alone (paths 'auto:'): e reads the elements of the images of its head */
+extern bool sift_v6_image_elems_seed(const SiftV6Leaves *r, SiftV6XElem *e, Oid elem, int att);
 
 /*
  * agg/unnest/members.c, SV6E_MEMBERS: jsonb_array_elements(doc) or (doc -> 'key') AS e over a list of objects the index keeps shredded, read by `e ->> 'k'` and `(e ->> 'k')::type`. rte: the function

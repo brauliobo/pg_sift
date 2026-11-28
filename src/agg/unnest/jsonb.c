@@ -383,7 +383,7 @@ seed_unnest_array(V6Plan *p, SiftV6XElem *e, const SiftV6ElemRte *rte, int att)
 	}
 	e->col_type[0] = rte->elem;
 	e->ncols = 1;
-	return e->col_leaf[0] >= 0;
+	return e->col_leaf[0] >= 0 || (!p->is_table && e->group_leaf < 0 && sift_v6_image_elems_seed(r, e, rte->elem, att));
 }
 
 /* the column of the index (0-based) that is the array: the column of the table, or the expression the index was made over when the format evaluates it (-1: none) */

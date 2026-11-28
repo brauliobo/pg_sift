@@ -1,8 +1,9 @@
 -- A test of the elements of an array column that the index holds as whole arrays only (paths = 'auto:') is run row by row: each row looks its image up in the
 -- batch and resolves its entry, 170 instructions a row whatever the number of distinct arrays, where the GIN bitmap of the normal plan answers a containment
 -- of a few rows in a fraction of that. The planner prices the row, so the containment keeps the normal plan, while the tests that read the whole table anyway
--- (= ANY with a range, unnest) stay on the index; with the element lists beside the arrays (paths = '+tags[] int4') the containment is a test of the lists
--- and goes to the index. The rows are those of the normal plan in every case, also when the scan is forced on the images.
+-- (= ANY with a range, unnest, whose elements the scan walks from each image) stay on the index; with the element lists beside the arrays (paths = '+tags[] int4')
+-- PostgreSQL's executor still tests the containment of every row (12 ms against 1.6 and 0.4 ms for the bitmap), so it keeps the normal plan too. The rows are
+-- those of the normal plan in every case, also when the scan is forced on the images.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -38,7 +39,7 @@ FROM shapes, LATERAL sift.explain_why(q) w ORDER BY n;
  4 | t    |      | t         | t
 (4 rows)
 
--- the lists beside the arrays: all four on the index
+-- the lists beside the arrays: the containments keep the normal plan, = ANY and unnest are on the index
 ALTER INDEX ev_col SET (paths = '+tags[] int4');
 ERROR:  cannot change the column definitions of index "ev_col" while it holds data
 DETAIL:  Its segments were written with the options it has now: reads and writes on its table would fail until a REINDEX writes them again.
@@ -49,12 +50,54 @@ SELECT n, w.used, w.slug, rows_md5(q, true) = rows_md5(q, false) AS same_rows
 FROM shapes, LATERAL sift.explain_why(q) w ORDER BY n;
  n | used | slug | same_rows 
 ---+------+------+-----------
- 1 | t    |      | t
- 2 | t    |      | t
+ 1 | f    | cost | t
+ 2 | f    | cost | t
  3 | t    |      | t
  4 | t    |      | t
 (4 rows)
 
+-- unnest takes the elements from each image as PostgreSQL's unnest gives them: NULL elements, NULL and empty arrays, several dimensions, int8 and text elements,
+-- and the images an UPDATE wrote since, with no row read again from the heap
+CREATE TABLE im (id int PRIMARY KEY, k int, i4 int4[], i8 int8[], tx text[]);
+INSERT INTO im
+SELECT g, g % 7,
+       CASE WHEN g % 11 = 0 THEN NULL WHEN g % 13 = 0 THEN '{}' WHEN g % 17 = 0 THEN ARRAY[g % 5, NULL] WHEN g % 19 = 0 THEN ARRAY[[1, 2], [3, g % 4]]
+            ELSE ARRAY[g % 21, (g * 7) % 21] END,
+       CASE WHEN g % 11 = 0 THEN NULL WHEN g % 13 = 0 THEN '{}' ELSE ARRAY[5000000000 + g % 9, NULL, -g % 3]::int8[] END,
+       CASE WHEN g % 11 = 0 THEN NULL WHEN g % 23 = 0 THEN ARRAY[NULL::text] ELSE ARRAY['tag-' || g % 6, repeat('long-element-', 1 + g % 3) || g % 4] END
+FROM generate_series(1, 20000) g;
+CREATE INDEX im_col ON im USING sift_col (id, k, i4, i8, tx) WITH (paths = 'auto:');
+VACUUM (FREEZE, ANALYZE) im;
+UPDATE im SET i4 = ARRAY[77, 78, NULL], tx = ARRAY['updated'] WHERE id % 101 = 0;
+DELETE FROM im WHERE id % 97 = 0;
+CREATE FUNCTION heap_rows(q text) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE l text; n bigint;
+BEGIN
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	PERFORM set_config('sift.agg_force', 'on', true);
+	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
+		n := coalesce(substring(l FROM 'Rows Read Again From The Heap: (\d+)')::bigint, n);
+	END LOOP;
+	RETURN n;
+END $$;
+SELECT n, w.used, heap_rows(q) AS heap_rows, rows_md5(q, true) = rows_md5(q, false) AS same_rows
+FROM (VALUES (1, 'SELECT t, count(*) FROM im, unnest(i4) t GROUP BY 1'),
+             (2, 'SELECT t, count(*) FROM im, unnest(i8) t GROUP BY 1'),
+             (3, 'SELECT k, t, count(*) FROM im, unnest(tx) t GROUP BY 1, 2'),
+             (4, 'SELECT k, t, count(*) FROM im LEFT JOIN LATERAL unnest(i4) t ON true GROUP BY 1, 2'),
+             (5, 'SELECT k, count(*), sum(t) FROM im, unnest(i4) t WHERE t > 5 GROUP BY 1'),
+             (6, 'SELECT k, count(DISTINCT t) FROM im, unnest(tx) t WHERE t LIKE ''tag-%'' GROUP BY 1')) s (n, q), LATERAL sift.explain_why(q) w ORDER BY n;
+ n | used | heap_rows | same_rows 
+---+------+-----------+-----------
+ 1 | t    |         0 | t
+ 2 | t    |         0 | t
+ 3 | t    |         0 | t
+ 4 | t    |         0 | t
+ 5 | t    |         0 | t
+ 6 | t    |         0 | t
+(6 rows)
+
+DROP FUNCTION heap_rows(text);
 DROP FUNCTION rows_md5(text, boolean);
-DROP TABLE shapes, ev;
+DROP TABLE shapes, ev, im;
 DROP EXTENSION pg_sift;

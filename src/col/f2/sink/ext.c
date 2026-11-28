@@ -252,7 +252,7 @@ body_chunks(const SiftF2Pull *p, int *chunks)
 	for (int m = 0; m < p->spec.nmasks; m++)
 		chunks[nc++] = p->spec.mask[m].leaf + 1;
 	for (int g = 0; g < p->spec.ngroups; g++)
-		for (int c = 0; p->grp[g].n_elems > 0 && c < p->spec.group[g].nchild; c++)
+		for (int c = 0; p->grp[g].n_elems > 0 && !p->spec.group[g].image && c < p->spec.group[g].nchild; c++)
 			chunks[nc++] = p->spec.group[g].child[c].leaf + 1;
 	return nc;
 }
@@ -520,7 +520,7 @@ elem_rows(SiftF2Pull *p)
 	memcpy(rows, p->live, ((p->n + 63) / 64) * sizeof(uint64));
 	sift_f2_pull_prune_rows(&p->prune, &p->lg, &p->gv, p->g, rows);
 	for (int g = 0; g < p->spec.ngroups; g++)
-		if (p->grp[g].has_layout)
+		if (p->grp[g].has_layout && !p->spec.group[g].image)
 			p->grp[g].every_elem = sift_f2_pull_elem_runs(&p->grp[g].lay, rows, p->n, &p->grp[g].runs, &p->grp[g].nruns);
 }
 
@@ -557,7 +557,10 @@ begin_layout(SiftF2Pull *p)
 {
 	p->poison = palloc0(((p->n + 63) / 64 + 1) * sizeof(uint64));
 	for (int g = 0; g < p->spec.ngroups; g++)
-		begin_group(p, g);
+		if (p->spec.group[g].image)
+			sift_f2_pull_image_group(p, g);
+		else
+			begin_group(p, g);
 }
 
 static void
@@ -661,7 +664,7 @@ begin_granule(SiftF2Pull *p)
 	for (int g = 0; g < p->spec.ngroups; g++)
 	{
 		p->stats.child_chunks += p->grp[g].n_elems > 0 ? p->spec.group[g].nchild : 0;
-		if (p->grp[g].has_layout)
+		if (p->grp[g].has_layout && !p->spec.group[g].image)
 			decode_children(p, g);
 	}
 	p->stats.granules_read++;

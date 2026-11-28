@@ -230,7 +230,7 @@ static List *
 pack_elem(List *ints, const SiftV6XElem *e)
 {
 	ints = list_concat(ints, list_make4_int((int) e->fn, e->attno, (int) e->type, e->group_leaf));
-	ints = list_concat(ints, list_make4_int(e->left, e->semi, (int) e->vread, e->ncols));
+	ints = list_concat(ints, list_make5_int(e->left, e->semi, (int) e->vread, e->ncols, (int) e->image));
 	for (int c = 0; c < e->ncols; c++)
 		ints = list_concat(ints, list_make4_int(e->col_leaf[c], (int) e->col_type[c], e->col_kind[c], (int) e->col_valid_type[c]));
 	return ints;
@@ -242,8 +242,9 @@ unpack_elem(const List *ints, int *at, SiftV6XElem *e)
 	const int	a = *at;
 
 	*e = (SiftV6XElem) {.fn = (SiftV6ElemFn) list_nth_int(ints, a),.attno = list_nth_int(ints, a + 1),.type = (Oid) list_nth_int(ints, a + 2),.group_leaf = list_nth_int(ints, a + 3),
-	.left = list_nth_int(ints, a + 4),.semi = list_nth_int(ints, a + 5),.vread = (SiftV6ValueRead) list_nth_int(ints, a + 6),.ncols = list_nth_int(ints, a + 7)};
-	*at = a + 8;
+	.left = list_nth_int(ints, a + 4),.semi = list_nth_int(ints, a + 5),.vread = (SiftV6ValueRead) list_nth_int(ints, a + 6),.ncols = list_nth_int(ints, a + 7),
+	.image = (SiftArrKind) list_nth_int(ints, a + 8)};
+	*at = a + 9;
 	for (int c = 0; c < e->ncols; c++, *at += 4)
 	{
 		e->col_leaf[c] = list_nth_int(ints, *at);

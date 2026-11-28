@@ -1,7 +1,7 @@
 /*
  * agg/unnest/array_elem.c - jsonb_array_elements_text over a list of strings the index keeps shredded, as the aggregate scan of an unnest takes it (agg/unnest/jsonb.h): the lengths of the
  * group leaf are the elements of each row, its text leaf their values (a JSON null element is NULL, as the function gives it). A row whose list the leaves cannot hold is read from the heap and
- * taken apart by the function itself.
+ * taken apart by the function itself. An unnest of an int4[], int8[] or text[] the index keeps as its image alone reads the elements of each image.
  */
 #include "postgres.h"
 
@@ -45,6 +45,27 @@ sift_v6_elems_seed(const SiftV6Leaves *r, SiftV6XElem *e, const char *key, int a
 	e->ncols = 1;
 	*names = list_make1(makeString(pstrdup("value")));
 	return true;
+}
+
+/* the leaf of an array that is its whole image: alone, or the head of the lanes of its lengths */
+static bool
+image_leaf(const SiftColDef *d)
+{
+	return d->type == SIFT_COLT_VARLENA && d->lane == 0 && !(d->flags & (SIFT_COLD_SHAPE | SIFT_COLD_NOIMAGE | SIFT_COLD_LOSSY));
+}
+
+bool
+sift_v6_image_elems_seed(const SiftV6Leaves *r, SiftV6XElem *e, Oid elem, int att)
+{
+	const SiftArrKind kind = elem == INT4OID ? SIFT_ARR_INT4 : elem == INT8OID ? SIFT_ARR_INT8 : elem == TEXTOID ? SIFT_ARR_TEXT : 0;
+
+	foreach_att_leaf(i, r, att)
+		if (kind != 0 && image_leaf(&r->schema->cols[i]))
+	{
+		*e = (SiftV6XElem) {.fn = e->fn,.attno = e->attno,.type = e->type,.left = e->left,.image = kind,.group_leaf = i,.ncols = 1,.col_leaf = {i},.col_type = {elem}};
+		return true;
+	}
+	return false;
 }
 
 Oid

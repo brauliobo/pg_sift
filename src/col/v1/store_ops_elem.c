@@ -6,10 +6,12 @@
  * leaf is NULL are not) and none of its elements has an overflow value in a column read (a value the declared type cannot hold: another JSON type, a number out of range, a text too long, an
  * element that is no object). The rows the leaves cannot hold are poison: the consumer reads their array from the heap row, which also gives the NULL arrays and the errors of PostgreSQL. A row of a
  * NULL lengths leaf is poison too, since the leaf does not tell a NULL array from a JSON null, which PostgreSQL refuses.
+ * The elements of an array the index keeps as its image alone are walked from the image of each row (col/arr_img.h): a NULL image is a NULL array, an image the walk does not take is poison.
  */
 /* check-memory: allow-allocs every array here follows the columns of one statement or the rows of one batch, not the rows of the relation */
 #include "postgres.h"
 
+#include "col/arr_img.h"
 #include "col/v1/store_ops.h"
 
 struct SiftV1Elems
@@ -94,6 +96,17 @@ sift_v1_elem_spec(const SiftSrcLayout *lay, int group_leaf, int nchild, const in
 		out->child_type[c] = child_type[c];
 		out->child_kind[c] = kind;
 	}
+	return true;
+}
+
+bool
+sift_v1_image_spec(const SiftSrcLayout *lay, int leaf, SiftArrKind kind, SiftVecType type, SiftV1ElemSpec *out)
+{
+	const SiftSrcLeaf *l = leaf >= 0 && leaf < lay->nleaves ? &lay->leaf[leaf] : NULL;
+
+	if (l == NULL || l->kind != SCL_SCALAR || l->parent >= 0 || l->vtype != SCV_CODE || l->noimage || type != (kind == SIFT_ARR_TEXT ? SVEC_STRVIEW : SVEC_I64))
+		return false;
+	*out = (SiftV1ElemSpec) {.image = kind,.group_leaf = leaf,.nchild = 1,.child_leaf = {leaf},.child_type = {type}};
 	return true;
 }
 
@@ -204,6 +217,81 @@ put_row(SiftV1Elems *e, const SiftSrcVec *group, const SiftSrcVec *const *child,
 		}
 }
 
+/* the layout of the n rows of the batch over their total elements */
+static const SiftV1ElemBatch *
+finish_batch(SiftV1Elems *e, int n, uint32 total)
+{
+	for (int b = 0; b <= n / 64; b++)
+		e->blocks[b] = e->offsets[Min(b * 64, n)];
+	e->out.layout = (SiftArrayLayout) {.n_parents = n,.n_elems = total,.block_elem_off = e->blocks,.lengths = e->lengths,.offsets = e->offsets};
+	e->out.poison = e->poison;
+	e->out.doc_valid = e->doc_valid;
+	return &e->out;
+}
+
+/* the image of the row at ordinal o of the unit, whose head holds a value; false when the walk does not take it */
+static bool
+image_open(const SiftV1Elems *e, const SiftSrcVec *head, uint32 o, SiftArrImg *a, char *buf)
+{
+	uint32		len;
+	const char *p = sift_srcdict_str(head->dict, ((const uint32 *) head->data)[o], &len, buf);
+
+	return (head->ovf == NULL || !bit_at(head->ovf, o)) && sift_arr_img_open(a, e->spec.image, (const uint8 *) p, len);
+}
+
+/* the elements of the image a as the elements [at, ...) of the column: false when the image does not hold one */
+static bool
+put_image(const SiftV1Elems *e, SiftArrImg *a, uint32 at, void *data, uint64 *valid, MemoryContext cx)
+{
+	SiftArrStep step;
+	const uint8 *ep = NULL;
+	uint32		elen = 0;
+	int64		v = 0;
+
+	for (; (step = sift_arr_img_next(a, &ep, &elen, &v)) > SIFT_ARR_END; at++)
+	{
+		if (step == SIFT_ARR_NULL)
+			continue;
+		bit_set(valid, at);
+		if (e->spec.image != SIFT_ARR_TEXT)
+			((int64 *) data)[at] = v;
+		else
+			((SiftStrView *) data)[at] = sift_vstr_make(elen > 12 ? memcpy(MemoryContextAlloc(cx, elen), ep, elen) : (const char *) ep, elen);
+	}
+	return step == SIFT_ARR_END;
+}
+
+/* the elements of the images of the rows the batch keeps: their lengths first, then their values, the rows the walk cannot hold poison */
+static uint32
+image_rows(SiftV1Elems *e, const SiftSrcVec *head, const uint32 *ords, int n, const uint64 *mask, void **data, uint64 **valid, MemoryContext cx)
+{
+	char		buf[SIFT_SRC_DICT_ENTRY];
+	SiftArrImg	a;
+	uint32		total = 0;
+
+	for (int j = 0; j < n; j++)
+	{
+		e->offsets[j] = total;
+		e->lengths[j] = 0;
+		if ((mask != NULL && !bit_at(mask, j)) || (head->isnull != NULL && head->isnull[ords[j]] && (head->ovf == NULL || !bit_at(head->ovf, ords[j]))))
+			continue;
+		if (!image_open(e, head, ords[j], &a, buf))
+		{
+			bit_set(e->poison, j);
+			continue;
+		}
+		bit_set(e->doc_valid, j);
+		total += e->lengths[j] = a.nitems;
+	}
+	e->offsets[n] = total;
+	*data = MemoryContextAllocAligned(cx, Max(total, 1) * cell_size(e->spec.child_type[0]) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
+	*valid = MemoryContextAllocZero(cx, ((total + 63) / 64 + 1) * sizeof(uint64));
+	for (int j = 0; j < n; j++)
+		if (bit_at(e->doc_valid, j) && !(image_open(e, head, ords[j], &a, buf) && put_image(e, &a, e->offsets[j], *data, *valid, cx)))
+			bit_set(e->poison, j);
+	return total;
+}
+
 const SiftV1ElemBatch *
 sift_v1_elems_batch(SiftV1Elems *e, const SiftSrcVec *group, const SiftSrcVec *const *child, const uint32 *ords, int n, const uint64 *mask, MemoryContext cx)
 {
@@ -213,6 +301,13 @@ sift_v1_elems_batch(SiftV1Elems *e, const SiftSrcVec *group, const SiftSrcVec *c
 
 	memset(e->poison, 0, sizeof(e->poison));
 	memset(e->doc_valid, 0, sizeof(e->doc_valid));
+	if (e->spec.image != 0)
+	{
+		total = image_rows(e, group, ords, n, mask, &data[0], &valid[0], cx);
+		e->out.child_data[0] = data[0];
+		e->out.child_valid[0] = valid[0];
+		return finish_batch(e, n, total);
+	}
 	for (int j = 0; j < n; j++)
 	{
 		e->offsets[j] = total;
@@ -229,8 +324,6 @@ sift_v1_elems_batch(SiftV1Elems *e, const SiftSrcVec *group, const SiftSrcVec *c
 		total += e->lengths[j];
 	}
 	e->offsets[n] = total;
-	for (int b = 0; b <= n / 64; b++)
-		e->blocks[b] = e->offsets[Min(b * 64, n)];
 	for (int c = 0; c < e->spec.nchild; c++)
 	{
 		const size_t w = cell_size(e->spec.child_type[c]);
@@ -243,8 +336,5 @@ sift_v1_elems_batch(SiftV1Elems *e, const SiftSrcVec *group, const SiftSrcVec *c
 	for (int j = 0; j < n; j++)
 		if (bit_at(e->doc_valid, j))
 			put_row(e, group, child, ords[j], e->offsets[j], data, valid, cx);
-	e->out.layout = (SiftArrayLayout) {.n_parents = n,.n_elems = total,.block_elem_off = e->blocks,.lengths = e->lengths,.offsets = e->offsets};
-	e->out.poison = e->poison;
-	e->out.doc_valid = e->doc_valid;
-	return &e->out;
+	return finish_batch(e, n, total);
 }
