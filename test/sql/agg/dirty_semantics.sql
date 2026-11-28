@@ -18,13 +18,6 @@ BEGIN
 		CASE WHEN a = b THEN CASE WHEN a LIKE 'ERR%' THEN 'same ' || left(a, 90) ELSE 'same' END ELSE format('DIFF off=%s on=%s', left(a, 200), left(b, 200)) END;
 END $$;
 
--- the scan answers where the normal plan raises: no error of the scan, whatever the normal plan does
-CREATE FUNCTION answers(q text) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE a text := runq(q, false); b text := runq(q, true);
-BEGIN
-	RETURN CASE WHEN a = b THEN 'same' WHEN b LIKE 'ERR%' THEN 'RAISES ' || left(b, 100) WHEN a LIKE 'ERR%' THEN 'answers (the normal plan raises)' ELSE 'DIFF' END;
-END $$;
-
 -- ---- an EXISTS over the elements of a list whose score is dirty in some rows ----
 CREATE TABLE items (id int PRIMARY KEY, kind text, day int, doc jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO items
@@ -171,7 +164,7 @@ SELECT same(kq('t.id BETWEEN 990 AND 1010 AND t.kind = $$cat_b$$', 'sum(CAST(r.v
 -- the member read next to a read of every member, or inside a conditional branch, keeps the normal plan or the same answer
 SELECT same('SELECT t.kind, e.key, sum(CAST(e.value AS float8)) FROM events t JOIN LATERAL jsonb_each(t.doc) e ON true WHERE t.id BETWEEN 99 AND 100 GROUP BY 1, 2') AS every_member;
 SELECT same(kq('t.id BETWEEN 90 AND 110', 'sum(CAST(r.value AS float8)) FILTER (WHERE t.id > 100)')) AS filtered_member;
-SELECT same(kq('t.id BETWEEN 990 AND 1010', 'sum(CASE WHEN t.id < 1000 THEN CAST(r.value AS float8) END)'), false) AS conditional_member;
+SELECT same(kq('t.id BETWEEN 990 AND 1010', 'sum(CASE WHEN t.id < 1000 THEN CAST(r.value AS float8) END)')) AS conditional_member;
 SELECT same(kq('t.id BETWEEN 990 AND 1010 AND CAST(r.value AS float8) > 2', 'count(*)')) AS filtered_on_member;
 SELECT same(kq('t.id BETWEEN 90 AND 110 AND CAST(r.value AS float8) > 2', 'count(*)')) AS filtered_on_clean_member;
 SELECT same(kq('t.id BETWEEN 990 AND 1010 AND CAST(r.value AS float8) + 1 > 3', 'count(*)'), false) AS filtered_on_expression;
@@ -234,15 +227,15 @@ UPDATE nulls SET doc = jsonb_set(doc, '{m_a}', 'null') WHERE id = 100;
 UPDATE nulls SET doc = jsonb_set(doc, '{m_b}', '"x"') WHERE id = 200;
 CREATE INDEX nulls_col ON nulls USING sift_col (id, kind, day, doc) WITH (paths = 'doc.* float8');
 VACUUM ANALYZE nulls;
-SELECT answers('SELECT t.kind, sum(CAST(r.value AS float8)), count(*) FROM nulls t LEFT JOIN LATERAL jsonb_each(t.doc) r ON r.key = $$m_a$$ WHERE t.id BETWEEN 90 AND 110 GROUP BY 1') AS json_null_member;
-SELECT answers('SELECT t.kind, sum(CAST(r.value AS float8)), count(*) FROM nulls t LEFT JOIN LATERAL jsonb_each(t.doc) r ON r.key = $$m_a$$ WHERE t.id BETWEEN 190 AND 210 GROUP BY 1') AS other_member_string;
+SELECT same('SELECT t.kind, sum(CAST(r.value AS float8)), count(*) FROM nulls t LEFT JOIN LATERAL jsonb_each(t.doc) r ON r.key = $$m_a$$ WHERE t.id BETWEEN 90 AND 110 GROUP BY 1')
+ = CASE WHEN current_setting('server_version_num')::int < 180000 THEN 'same ERR 22023 cannot cast jsonb null to type double precision' ELSE 'same' END AS json_null_member;
+SELECT same('SELECT t.kind, sum(CAST(r.value AS float8)), count(*) FROM nulls t LEFT JOIN LATERAL jsonb_each(t.doc) r ON r.key = $$m_a$$ WHERE t.id BETWEEN 190 AND 210 GROUP BY 1') AS other_member_string;
 DROP TABLE nulls;
 
 DROP FUNCTION kq(text, text, text, text);
 DROP FUNCTION ex(text);
 DROP FUNCTION iq(text, text, text);
 DROP FUNCTION pushed(text);
-DROP FUNCTION answers(text);
 DROP FUNCTION same(text, bool);
 DROP FUNCTION runq(text, bool), outcome, runs_in_scan;
 DROP EXTENSION pg_sift;
