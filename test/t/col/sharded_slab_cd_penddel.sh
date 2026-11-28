@@ -4,7 +4,8 @@
 # 4 times the work of one session, lose no row to a crash that follows at once, and the table and the index check clean. (2) 16 sessions that update a column no index holds (the per-column
 # update pages of the partition) while 2 sessions delete rows of the same partition in blocks that fold the pending deletes do at least 5 times the work of one, none of them waits
 # longer than 50 ms for the fold, and the sums are exact. The table and the index are of Format 2.0 on both runs. Writers that each keep a CPU busy cannot do more than the CPUs allow, so
-# the factors are at most 0.6 times the cores (CORES): 2.4 on a runner of 4, the whole 4 and 5 from 7 and 9 cores up.
+# the factors are at most 0.6 times the cores of the share of the host (CORES, the cores over the lanes of scripts/ci.sh): 2.4 on 4 cores of its own, 0.6 for a lane of 4 that share
+# 4 cores, the whole 4 and 5 from 7 and 9 cores up.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 plan 12
