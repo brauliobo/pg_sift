@@ -12,7 +12,7 @@ VACUUM (FREEZE, ANALYZE) gs_facts;
 
 \ir test/common/sql/agg/check_pushed.sql
 
--- two grouping sets; the key computed in the input is in both, the attribute in one; days nothing matches keep a row
+-- two grouping sets: both include the computed key, one includes the attribute, and days without a match retain a row
 SELECT * FROM check_query($q$
  WITH parsed AS (
    SELECT f.id, f.day, f.kind, split_part(e.key, '_', 1) AS category, nullif(split_part(e.key, '_', 2), '') AS val,
@@ -36,17 +36,37 @@ SELECT * FROM check_query($q$
  GROUP BY ROLLUP (p.category, d.day)
 $q$);
 
--- a constant key: the empty set nulls it in the output (before PostgreSQL 18 only a column of the scan tuple is nulled, never a bare constant; from 18 the planner wraps it and the normal plan answers)
-SELECT pushed OR current_setting('server_version_num')::int >= 180000 AS pushed, differences FROM check_query($q$
+-- a constant key: the scan groups by none of it, computes its GROUPING() and the empty set nulls it in the output (PostgreSQL 17 hands it over as the bare constant, 18 as a placeholder)
+SELECT * FROM check_query($q$
  SELECT 'cur'::text AS label, kind, count(*) FROM gs_facts GROUP BY GROUPING SETS ((1, 2), ()) ORDER BY 1 NULLS FIRST, 2 NULLS FIRST
 $q$);
 -- a ROLLUP over a constant and a column; a constant that is no key stays the constant, and so does one read through an expression
-SELECT pushed OR current_setting('server_version_num')::int >= 180000 AS pushed, differences FROM check_query($q$
+SELECT * FROM check_query($q$
  SELECT 'cur'::text AS label, 7 AS seven, kind, 'x' || kind AS tagged, count(*) FROM gs_facts GROUP BY ROLLUP (1, kind) ORDER BY 1 NULLS FIRST, 3 NULLS FIRST
 $q$);
 -- two constants, one of them the key of a set of its own
-SELECT pushed OR current_setting('server_version_num')::int >= 180000 AS pushed, differences FROM check_query($q$
+SELECT * FROM check_query($q$
  SELECT 1 AS one, 'cur'::text AS label, count(*) FROM gs_facts GROUP BY GROUPING SETS ((1), (2), ())
+$q$);
+-- GROUPING() of two constants; a HAVING over one; a NULL constant; a CUBE with an expression of the constant that is no key; a distinct count beside the empty set
+SELECT * FROM check_query($q$
+ SELECT 1 AS one, 'cur'::text AS label, count(*), GROUPING(1, 'cur'::text) AS g FROM gs_facts GROUP BY GROUPING SETS ((1), (2), ())
+$q$);
+SELECT * FROM check_query($q$
+ SELECT 'cur'::text AS label, kind, count(*) FROM gs_facts GROUP BY GROUPING SETS ((1, 2), ()) HAVING 'cur'::text IS NOT NULL
+$q$);
+SELECT * FROM check_query($q$
+ SELECT NULL::text AS label, kind, count(*) FROM gs_facts GROUP BY GROUPING SETS ((1, 2), (2), ())
+$q$);
+SELECT * FROM check_query($q$
+ SELECT 'cur'::text AS label, kind, upper('cur'::text) AS u, count(*) FROM gs_facts GROUP BY CUBE (1, 2)
+$q$);
+SELECT * FROM check_query($q$
+ SELECT 'cur'::text AS label, kind, count(DISTINCT dim_a_id) FROM gs_facts GROUP BY GROUPING SETS ((1, 2), (1), ())
+$q$);
+-- two keys of one constant: their GROUPING() would be one expression, so the normal plan answers
+SELECT * FROM check_query($q$
+ SELECT 'cur'::text AS a, 'cur'::text AS b, count(*) FROM gs_facts GROUP BY GROUPING SETS ((1), (2), ())
 $q$);
 -- Keys that are expressions of a sub-select: PostgreSQL pulls the sub-select up and hands each key to the grouping step as a placeholder that the step nulls.
 -- Each shape is pushed and gives the rows of the normal plan, GROUPING() and the NULL rows of the sets included (kind and dim_a_id hold NULLs of their own).

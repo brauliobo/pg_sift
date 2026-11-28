@@ -283,22 +283,10 @@ key_index_of(const V6Plan *p, Index ref)
 	foreach_node(SortGroupClause, sgc, p->root->processed_groupClause)
 	{
 		if (sgc->tleSortGroupRef == ref)
-			return i;
+			return p->key_bit[i];
 		i++;
 	}
 	return -1;
-}
-
-/* the compile gives up for why at the expression e of the statement (NULL: no one): the first reason is the one sift_v6_compile_on names for the arm */
-static bool
-agg_refused_at(V6Plan *p, AggRefusal why, Node *e)
-{
-	if (p->why == AGG_REFUSE_NONE)
-	{
-		p->why = why;
-		p->why_at = e;
-	}
-	return false;
 }
 
 static bool
@@ -497,26 +485,33 @@ sift_v6_compile_sort_key(V6Plan *p, Expr *e, SiftV6Col *k)
 static bool
 compile_keys(V6Plan *p, List *group_exprs)
 {
+	const bool	sets = p->root->parse->groupingSets != NIL;
+	int			nconst;
+
 	p->spec.key = palloc(Max(list_length(group_exprs), 1) * sizeof(SiftV6Col));
+	p->key_bit = palloc(Max(list_length(group_exprs), 1) * sizeof(int));
 	foreach_ptr(Expr, out, group_exprs)
 	{
 		SiftV6Col  *k = &p->spec.key[p->spec.nkeys];
+		int		   *bit = &p->key_bit[foreach_current_index(out)];
 		Expr	   *e = out;
 		bool		ok;
 
-		if (IsA(e, Const) && !((Const *) e)->constisnull && p->root->parse->groupingSets == NIL)
+		*bit = -1;
+		if ((IsA(e, Const) && !((Const *) e)->constisnull && !sets) || affine_key(p, e))
 			continue;
-		if (affine_key(p, e))
-			continue;
-		ok = sift_v6_placeholder_key(p, (Node *) e, (Node **) &e, &p->unmatched_null) && p->spec.nkeys < SIFT_V6_MAX_KEYS && compile_key(p, e, k);
+		ok = sift_v6_placeholder_key(p, (Node *) e, (Node **) &e, &p->unmatched_null) &&
+			((IsA(e, Const) && sets) || (p->spec.nkeys < SIFT_V6_MAX_KEYS && compile_key(p, e, k)));
 		p->unmatched_null = false;
 		if (!ok)
 			return agg_refused_at(p, AGG_REFUSE_KEY, (Node *) e);
-		p->spec.nkeys++;
-		add_scan_var(p, out);
+		*bit = IsA(e, Const) && sets ? -2 : p->spec.nkeys++;
+		if (*bit >= 0)
+			add_scan_var(p, out);
 	}
-	p->spec.constant_groups = p->spec.nkeys == 0 && p->root->parse->groupClause != NIL && p->root->parse->groupingSets == NIL;
-	if (p->spec.nkeys > 0 || p->spec.constant_groups || group_exprs == NIL)
+	nconst = sift_v6_const_keys_number(p, list_length(group_exprs));
+	p->spec.constant_groups = p->spec.nkeys == 0 && p->root->parse->groupClause != NIL && !sets;
+	if (p->spec.nkeys + nconst <= SIFT_V6_MAX_KEYS && (p->spec.nkeys > 0 || p->spec.constant_groups || group_exprs == NIL || nconst > 0))
 		return true;
 	return agg_refused_at(p, AGG_REFUSE_KEY, NULL);
 }
@@ -620,6 +615,7 @@ bool
 sift_v6_compile_head(V6Plan *p, GroupPathExtraData *extra, List *group_exprs)
 {
 	List	   *exprs;
+	List	   *consts = NIL;
 	Node	   *having = extra != NULL ? extra->havingQual : NULL;
 
 	p->spec = (SiftV6Spec) {.relid = p->relid,.is_table = p->is_table,.ext = p->xseed};
@@ -635,7 +631,7 @@ sift_v6_compile_head(V6Plan *p, GroupPathExtraData *extra, List *group_exprs)
 	exprs = sift_vn_rewrite_target(p->out->reltarget);
 	having = sift_vn_rewrite_aggs(having);
 	p->cuts = sift_agg_slice_cuts((Node *) exprs, having);
-	return compile_keys(p, group_exprs) && compile_sets(p) && compile_aggs(p, (Node *) exprs) && (having == NULL || compile_aggs(p, having)) && reads_only_scan_tlist(p, exprs, having);
+	return compile_keys(p, group_exprs) && compile_sets(p) && sift_v6_const_key_groupings(p, &consts) && compile_aggs(p, (Node *) consts) && compile_aggs(p, (Node *) exprs) && (having == NULL || compile_aggs(p, having)) && reads_only_scan_tlist(p, exprs, having);
 }
 
 static bool
@@ -960,6 +956,7 @@ sift_agg_v6_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List
 	}
 	cs->methods = &sift_agg_v6_plan_methods;
 	cs->scan.plan.qual = (List *) sift_vn_rewrite_aggs((Node *) lthird(best->custom_private));
+	cs->scan.plan.targetlist = sift_v6_const_keys_output(root, cs->scan.plan.targetlist, cs->custom_scan_tlist, &cs->scan.plan.qual);
 	root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->relid);
 	if (OidIsValid(spec->text_indexoid))
 		root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->text_indexoid);
