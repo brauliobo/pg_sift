@@ -36,13 +36,13 @@ CREATE FUNCTION coldiff.feq(x float8, y float8, rel float8, abs_tol float8) RETU
 
 -- The tags of a corpus file. The header is the leading `--` lines: `-- tag: value` for the tags below (any other line is a title),
 -- then the body, or, in the files of bench/sql/analytics, the `--@ pg` section.
---   name shape expect(agg|plain|any) scenario(yes) sets(K10 K400 ...) key(1 2 | -) guc(name = value, repeatable) prepare((types))
+--   name shape expect(agg|plain|any) expect_f1(the expect of a Format 1 index, where it differs) scenario(yes) sets(K10 K400 ...) key(1 2 | -) guc(name = value, repeatable) prepare((types))
 --   args(values of EXECUTE) requires(a SELECT that must return true, repeatable) wrap(subquery) error(yes | either) isolation(serializable ...)
 --   runs(the timed runs of a shape of the plan gate that its scan beats by little: at least that many, whatever --runs says)
 CREATE FUNCTION coldiff.header(txt text) RETURNS jsonb IMMUTABLE LANGUAGE plpgsql AS $$
 DECLARE
 	line text; m text[]; h jsonb := '{}'; sect text; body text[] := '{}'; inhead boolean := true; marked boolean := false;
-	tags text[] := ARRAY['sets','key','tol','name','shape','expect','scenario','guc','prepare','args','requires','wrap','error','isolation','runs'];
+	tags text[] := ARRAY['sets','key','tol','name','shape','expect','expect_f1','scenario','guc','prepare','args','requires','wrap','error','isolation','runs'];
 BEGIN
 	FOREACH line IN ARRAY string_to_array(txt, E'\n') LOOP
 		IF line ~ '^--@ ' THEN
@@ -257,7 +257,7 @@ CREATE FUNCTION coldiff.run_query(scen text, qname text, txt text, variants text
 DECLARE
 	h jsonb := coldiff.header(txt); gucs text[] := ARRAY(SELECT jsonb_array_elements_text(coalesce(h -> 'guc', '[]')));
 	setname text; sets text[]; q text; stmt text; plan text; v text; err_ref text; err_got text; msg text; used boolean; gat boolean;
-	shape_ok boolean; slug text; t0 timestamptz; ref_ms float8; ms float8; times float8[]; name text; expect text := coalesce(h ->> 'expect', 'any');
+	shape_ok boolean; slug text; t0 timestamptz; ref_ms float8; ms float8; times float8[]; name text; expect text := coalesce(CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN h ->> 'expect_f1' END, h ->> 'expect', 'any');
 	keycols int[]; wanted_error boolean := coalesce(h ->> 'error', '') IN ('yes', 'either'); req text; ok boolean; i int; mutated text;
 	shape text := coalesce(h ->> 'shape', CASE WHEN scen = 'analytics' THEN qname END);
 BEGIN

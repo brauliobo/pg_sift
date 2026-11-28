@@ -28,6 +28,7 @@
 #                       the K4000 queries of the shapes that must push down at least 20 times faster, K10 and K400 not slower (0.95)
 #   --bench-workers N   the "on" runs of --bench use max_parallel_workers_per_gather N with the real parallel costs (default 0; the reference stays serial)
 #                       A query whose plan does not meet its `-- expect:` tag (agg: SiftAgg; plain: no SiftAgg) fails.
+#                       `-- expect_f1:` replaces it on Format 1 indexes (--format f1) for a shape that format's readers do not answer.
 #   --strict-shape      a bench target missed fails too (default: reported)
 #   --rel X --abs X     tolerance of float columns: |x - y| <= abs + rel * max(|x|, |y|) (defaults 1e-9 and 1e-12)
 #   --no-index          without the column index: plain against plain (the self-check of the harness); without the flag a missing
