@@ -93,8 +93,6 @@ typedef struct SiftStoreStats
 	uint64		stored_bytes;	/* total on-disk bytes for b_io cost model */
 	double		allvis_frac;	/* [0.0, 1.0] fraction needing no heap vet */
 	double		row_frac;		/* [0.0, 1.0] share of the stored rows kept as rows (write buffers): a scan decodes and vets each, whatever its quals prune */
-	const struct SiftCardStatsView *card_view;	/* optional, NULL if unavailable */
-	int			(*card_leaf) (Oid relid, int col);
 } SiftStoreStats;
 
 /* ---- 11 Independent Optional Capability Sub-Vtables (NULL = unsupported) ---- */
@@ -381,6 +379,9 @@ typedef struct SiftStoreOps
 								  const struct SiftV6Vexpr *quals, bool sorted);
 	/* SiftV6Source already carries next(), skip(), fetch(), close() */
 	bool		(*leaf_holds) (Oid relid, bool is_table, int att, int cls);
+
+	const struct SiftCardStatsView *(*card_view) (Oid relid, bool is_table);
+	int			(*card_leaf) (Oid indexoid, int col);
 
 	/* --- 11 independent optional capability sub-vtables (NULL = unsupported) --- */
 	const SiftOrderOps *order;

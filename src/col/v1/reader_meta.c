@@ -223,33 +223,12 @@ sift_src_leaf_stats(const SiftColDef *cols, int ncols, const SiftColLeafStats *l
 			st->ndistinct[i] = span <= nonnull ? span : 0;
 			st->min[i] = (double) ls[i].min;
 			st->max[i] = (double) ls[i].max;
-			st->zone_span[i] = Min(ls[i].span / Max(ls[i].nzone, 1.0) / span, 1.0);
 		}
 	}	/* an element that overflowed has its row read again: the share of rows is the elements' times those of a row */
 	for (int i = 0; i < ncols && i < SIFT_COLSRC_MAX_LEAVES; i++)
 		if (cols[i].parent >= 0 && st->ovf_frac[i] > 0)
 			st->ovf_frac[i] = Min(1.0, st->ovf_frac[i] * Max(st->elems_per_row[cols[i].parent], 1.0));
 	stats_bygroup(st, ls, ncols);
-}
-
-/* A copy of the sample of the unit zones the planner may read (the memo of the backend can be replaced while the plan is made); only the integer scalar leaves that are not wide. nunits: the units of the family */
-const SiftSrcZones *
-sift_v1_idx_zones(const SiftColZones *zs, const SiftColIndexMeta *meta, double nunits)
-{
-	SiftSrcZones *z;
-
-	if (zs->n == 0 || nunits <= 0)
-		return NULL;
-	z = palloc0(sizeof(SiftSrcZones));
-	z->n = zs->n;
-	z->covered = Min((double) zs->units / nunits, 1.0);
-	for (int i = 0; i < meta->ncols && i < SIFT_COLSRC_MAX_LEAVES; i++)
-		if (zs->lo[i] != NULL && !leaf_wide(&meta->cols[i]))
-		{
-			z->lo[i] = memcpy(palloc(zs->n * sizeof(int64)), zs->lo[i], zs->n * sizeof(int64));
-			z->hi[i] = memcpy(palloc(zs->n * sizeof(int64)), zs->hi[i], zs->n * sizeof(int64));
-		}
-	return z;
 }
 
 void
@@ -274,7 +253,6 @@ sift_v1_idx_stats(Relation index, SiftSrcStats *st)
 		wjnull[i] = (meta->stats.wbuf_jnull & SIFT_COL_OVF_BIT(i)) != 0;
 	}
 	sift_src_leaf_stats(meta->cols, meta->ncols, memo.leaves, wovf, wjnull, st);
-	st->zones = sift_v1_idx_zones(memo.zones, meta, meta->stats.nunits);
 	st->miss_pending = true;
 }
 
@@ -299,7 +277,6 @@ sift_v1_idx_scope_stats(Relation index, SiftSrcStats *st)
 	 * that arrive out of time order makes it an estimate, and the read proves each unit); without a time cut a unit may hold any page and answers only from a clean heap */
 	st->exact_frac = sift_scope_time_leaf(meta->cols, meta->ncols) >= 0 || meta->stats.clean_frac >= 1.0 ? meta->stats.clean_frac : 0.0;
 	sift_src_leaf_stats(meta->cols, meta->ncols, memo.scope_leaves, wovf, wjnull, st);
-	st->zones = sift_v1_idx_zones(memo.scope_zones, meta, memo.scope_zones->units);
 	st->miss_pending = true;
 	return true;
 }

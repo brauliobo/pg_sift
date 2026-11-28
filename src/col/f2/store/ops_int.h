@@ -25,7 +25,6 @@ extern const SiftJsonbOps sift_f2_jsonb_ops;
 /* The core of the table: the parts of a relation are written sorted by the columns of its key_order, the leaf of an attribute that a scan decodes as it is stored */
 extern bool sift_f2_ops_owns_rel(Oid relid, bool is_table);
 extern struct SiftV6Source *sift_f2_ops_open(EState *estate, const struct SiftV6Input *in, const struct SiftV6Vexpr *quals, bool sorted);
-extern int	sift_f2_ops_card_leaf(Oid relid, int col);
 extern bool sift_f2_ops_sorted_by(Oid relid, bool is_table, const int *atts, int n);
 extern bool sift_f2_ops_leaf_holds(Oid relid, bool is_table, int att, int cls);
 /* jsonb_member.c: SiftJsonbOps.member_leaf and path_declared, and the scalar leaf the paths option declares at a path (-1: none) */

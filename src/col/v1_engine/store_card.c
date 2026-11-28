@@ -7,8 +7,12 @@
 
 #include <math.h>
 
+#include "access/genam.h"
+
 #include "agg/cost/card_est.h"
+#include "col/pg.h"
 #include "col/v1/store_ops.h"
+#include "core/catname.h"
 
 #define SAMPLE_UNITS	SIFT_CARD_SAMPLE_GRANULES
 
@@ -56,31 +60,34 @@ leaf_bytes(const SiftSrcLayout *lay, const SiftSrcStats *st, double *per_row)
 
 /* the mean width of the zones of the units over the range of the leaf: 0 when each unit holds one value, 1 when every unit may hold any (no zones) */
 static double
-zone_overlap(const SiftSrcLeaf *l, const SiftSrcStats *st)
+zone_overlap(const SiftSrcLeaf *l, const SiftSrcStats *st, const SiftColZones *z, uint32 nsample)
 {
-	const SiftSrcZones *z = st->zones;
 	const int	i = l->id;
 	double		span = 0;
 	int			used = 0;
 
-	if (z == NULL || z->lo[i] == NULL || !has_range(l, st))
+	if (nsample == 0 || z->lo[i] == NULL || !has_range(l, st))
 		return 1.0;
-	for (int k = 0; k < z->n; k++)
+	for (uint32 g = 0; g < nsample; g++)
+	{
+		const uint32 k = (uint32) ((uint64) g * z->n / nsample);
+
 		if (z->lo[i][k] <= z->hi[i][k])
 		{
 			span += Min(((double) z->hi[i][k] - (double) z->lo[i][k]) / (st->max[i] - st->min[i]), 1.0);
 			used++;
 		}
+	}
 	return used > 0 ? span / used : 1.0;
 }
 
 static SiftColCardStats
-leaf_stats(const SiftSrcLeaf *l, const SiftSrcStats *st, double rows, double bytes_row)
+leaf_stats(const SiftSrcLeaf *l, const SiftSrcStats *st, double rows, double bytes_row, double overlap)
 {
 	const int	i = l->id;
 	const double vals = l->parent >= 0 ? rows * Max(st->elems_per_row[l->parent], 1.0) : rows;
 	SiftColCardStats cs = {.col = (uint16) i,.total_rows = (uint64) vals,.null_rows = (uint64) (st->null_frac[i] * vals),
-		.avg_comp_bytes_row = bytes_row,.avg_dec_bytes_row = Max(8.0, bytes_row),.zone_overlap_ratio = zone_overlap(l, st)};
+		.avg_comp_bytes_row = bytes_row,.avg_dec_bytes_row = Max(8.0, bytes_row),.zone_overlap_ratio = overlap};
 
 	if (l->kind == SCL_SCALAR && st->ndistinct[i] > 0)
 	{
@@ -109,13 +116,12 @@ leaf_stats(const SiftSrcLeaf *l, const SiftSrcStats *st, double rows, double byt
 
 /* the zone of unit k of the sample in leaf i: a unit with no value is all NULL, a unit whose zone overflowed spans the range of the leaf, and the others keep the NULLs of the leaf on average */
 static SiftCardZone
-sample_zone(const SiftSrcLeaf *l, const SiftSrcStats *st, uint32 k, uint32 unit_rows)
+sample_zone(const SiftSrcLeaf *l, const SiftSrcStats *st, const SiftColZones *z, uint32 k, uint32 unit_rows)
 {
-	const SiftSrcZones *z = st->zones;
 	const int	i = l->id;
 	const uint32 nulls = (uint32) (st->null_frac[i] * unit_rows);
 
-	if (z->lo[i] == NULL)
+	if (z->lo[i] == NULL || l->wide)
 		return (SiftCardZone) {.min = INT64_MIN,.max = INT64_MAX,.nnull = nulls};
 	if (z->lo[i][k] > z->hi[i][k])
 		return (SiftCardZone) {.min = INT64_MIN,.max = INT64_MAX,.nnull = unit_rows};
@@ -124,10 +130,10 @@ sample_zone(const SiftSrcLeaf *l, const SiftSrcStats *st, uint32 k, uint32 unit_
 	return (SiftCardZone) {.min = z->lo[i][k],.max = z->hi[i][k],.nnull = nulls};
 }
 
-const SiftCardStatsView *
-sift_v1_card_view(const SiftSrcLayout *lay, const SiftSrcStats *st)
+static const SiftCardStatsView *
+card_view(const SiftSrcLayout *lay, const SiftSrcStats *st, const SiftColZones *z)
 {
-	const uint32 nsample = st->zones != NULL ? Min(st->zones->n, SAMPLE_UNITS) : 0;
+	const uint32 nsample = Min(z->n, SAMPLE_UNITS);
 	const double rows = Max(st->nrows, 1.0);
 	const uint32 unit_rows = (uint32) Min(rows / Max(st->nunits, 1.0), PG_UINT16_MAX);
 	char	   *base = palloc0(MAXALIGN(sizeof(SiftCardStatsView)) + MAXALIGN(lay->nleaves * sizeof(SiftColCardStats)) + MAXALIGN(nsample * sizeof(SiftSampleGranule)) +
@@ -142,25 +148,50 @@ sift_v1_card_view(const SiftSrcLayout *lay, const SiftSrcStats *st)
 	*v = (SiftCardStatsView) {.total_live_rows = (uint64) rows,.total_granules = (uint64) Max(st->nunits, 1.0),.total_bytes = (uint64) st->bytes,.ncols = lay->nleaves,
 		.nfiles = 1,.rows_from_pg = true,.n_sample = nsample,.cols = cols,.sample = sample,.sample_zones = zones};
 	for (int i = 0; i < lay->nleaves; i++)
-		cols[i] = leaf_stats(&lay->leaf[i], st, rows, bytes[i]);
+		cols[i] = leaf_stats(&lay->leaf[i], st, rows, bytes[i], zone_overlap(&lay->leaf[i], st, z, nsample));
 	for (uint32 g = 0; g < nsample; g++)
 	{
-		const uint32 k = (uint32) ((uint64) g * st->zones->n / nsample);
+		const uint32 k = (uint32) ((uint64) g * z->n / nsample);
 
 		sample[g] = (SiftSampleGranule) {.nrows = (uint16) unit_rows,.weight = (float4) (rows / ((double) nsample * Max(unit_rows, 1)))};
 		for (int i = 0; i < lay->nleaves; i++)
-			zones[(size_t) i * nsample + g] = sample_zone(&lay->leaf[i], st, k, unit_rows);
+			zones[(size_t) i * nsample + g] = sample_zone(&lay->leaf[i], st, z, k, unit_rows);
 	}
 	pfree(bytes);
 	return v;
 }
 
-/* the first leaf of column col (0-based) of the index: the leaf the statistics of an attribute are read from */
 int
-sift_v1_card_leaf(const SiftSrcLayout *lay, int col)
+sift_v1_card_leaf(Oid relid, int col)
 {
-	for (int i = 0; i < lay->nleaves; i++)
-		if (lay->leaf[i].attno == col + 1 && lay->leaf[i].parent < 0)
-			return i;
-	return -1;
+	Relation	index = index_open(sift_rel_must_exist(relid), AccessShareLock);
+	const SiftColIndexMeta *meta = sift_col_index_defs(index);
+	int			leaf = -1;
+
+	for (int i = 0; i < meta->ncols; i++)
+		if (meta->cols[i].attno == col + 1 && meta->cols[i].parent < 0)
+		{
+			leaf = i;
+			break;
+		}
+	index_close(index, AccessShareLock);
+	return leaf;
+}
+
+const SiftCardStatsView *
+sift_v1_card_view(Oid relid, bool is_table)
+{
+	SiftSrcStats st;
+	const SiftSrcLayout *layout;
+	const SiftCardStatsView *view;
+	Relation	index;
+
+	if (is_table)
+		return NULL;
+	index = index_open(sift_rel_must_exist(relid), AccessShareLock);
+	layout = sift_v1_idx_layout(index);
+	sift_v1_idx_stats(index, &st);
+	view = card_view(layout, &st, sift_col_zones(index, false));
+	index_close(index, AccessShareLock);
+	return view;
 }

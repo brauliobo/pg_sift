@@ -65,13 +65,11 @@ extern int64 sift_col_pre_folds[2];
 typedef struct SiftColLeafMemo
 {
 	const SiftColLeafStats *leaves;
-	const SiftColZones *zones;
 	const SiftColLeafStats *scope_leaves;	/* the same of the scope segments; NULL: the index has none */
-	const SiftColZones *scope_zones;
 } SiftColLeafMemo;
 /*
  * The leaf list and statistics of a sift_col index (allocates in CurrentMemoryContext; the stats read the directory and the visibility map).
- * With memo, the leaf statistics, zones and pre-aggregate counts of the same directory read come with it.
+ * With memo, the leaf statistics of the same directory read come with it.
  */
 extern SiftColIndexMeta *sift_col_index_meta(Relation index, SiftColLeafMemo *memo);
 /* A hash of what decides the sections a unit is written with: the options preagg, rollup and cube_minmax, and sift.col_format_minor */
