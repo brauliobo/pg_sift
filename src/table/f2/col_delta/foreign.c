@@ -13,6 +13,7 @@
 #include "postgres.h"
 
 #include "access/xact.h"
+#include "access/xlog.h"
 #include "storage/bufmgr.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
@@ -23,6 +24,7 @@
 #include "core/f2/col_delta_anchor.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
+#include "core/part_lock.h"
 #include "table/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/col_delta/dir.h"
@@ -62,7 +64,10 @@ typedef struct ForeignLog
 	SiftColDeltaWatch watch;	/* the pages of the chain the log has read */
 	HeadStamp	head;			/* the newest page as it was when the log was read */
 	BlockNumber anchor_blk;
-	uint32		anchor_pages;
+	BlockNumber manifest_blk;
+	uint64		manifest_gen;
+	uint64		appends;
+	bool		counted;
 	uint64		seq;
 	bool		following;		/* a read of the chain began and did not end (a cancel, out of memory): the records and the watch are not the chain's */
 	int			n;
@@ -361,19 +366,21 @@ log_follow(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnch
 	sift_col_delta_watch_set(&flog->watch, a, &r);
 	flog->head = stamp_of(r.last, r.ent[a->npages - 1].blkno);
 	flog->anchor_blk = a->delta_head_blkno;
-	flog->anchor_pages = a->npages;
 	sift_col_delta_watch_release(&r);
 	log_merge(sorted);
 	flog->following = false;
 }
 
 static bool
-log_current(Relation rel, const SiftColDeltaAnchor *anchor)
+log_current(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *anchor, bool primary, uint64 appends)
 {
 	HeadStamp	now;
 
 	if (flog->watch.npages != (int) anchor->npages || flog->anchor_blk != anchor->delta_head_blkno)
 		return false;
+	if (primary && flog->counted && flog->appends == appends &&
+		flog->manifest_blk == entry->manifest_blk && flog->manifest_gen == entry->manifest_gen)
+		return true;
 	now = stamp_read(rel, flog->head.blk);
 	return stamp_same(&flog->head, &now);
 }
@@ -381,11 +388,18 @@ log_current(Relation rel, const SiftColDeltaAnchor *anchor)
 static const ForeignLog *
 log_of(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *anchor)
 {
+	bool		primary = !RecoveryInProgress();
+	uint64		appends = primary ? sift_part_appends(&rel->rd_locator, (uint32) entry->part_id) : 0;
+
 	log_open(rel, entry->part_id);
 	flog->tick = sift_cache_tick();
 	log_settle();
-	if (!log_current(rel, anchor))
+	if (!log_current(rel, entry, anchor, primary, appends))
 		log_follow(rel, entry, anchor);
+	flog->manifest_blk = entry->manifest_blk;
+	flog->manifest_gen = entry->manifest_gen;
+	flog->appends = appends;
+	flog->counted = primary;
 	flog->tick = sift_cache_tick();
 	sift_cache_commit();
 	return flog;
