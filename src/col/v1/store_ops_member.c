@@ -1,10 +1,11 @@
 /*
- * col/v1/store_ops_member.c - the float8 of a member of a map of a document (`(doc -> 'a' ->> 'k')::float8`, the map `doc.a.*` of the paths option) as a column of a Format 1 source, read from
- * the leaves of the map (col/v1/store_ops.h): the group leaf of the number of members of each row, and its two children, the key (a dictionary code) and the value of each member.
+ * col/v1/store_ops_member.c - a member of a map of a document (`(doc -> 'a' ->> 'k')::float8` of a map of numbers, `doc -> 'a' ->> 'k'` of a map of text, the map `doc.a.*` of the paths option)
+ * as a column of a Format 1 source, read from the leaves of the map (col/v1/store_ops.h): the group leaf of the number of members of each row, and its two children, the key (a dictionary code) and the
+ * value of each member.
  *
  * A row's member is the value of its leaf when the group is NULL (the document, the map or the key is no object member: `->>` of it is NULL), when the map has no member of the key, or when the member's
- * value is a number the leaf holds or a JSON null (NULL). The rows the leaves cannot hold are poison, and the source reads their value from the heap row, which gives PostgreSQL's answers and
- * errors: a map the shredder cut or whose shape it did not take (the group has an overflow bit), a member whose key it could not intern, and the member itself when its value is no number or out of range.
+ * value is one the leaf holds (a number, or a string of a map of text) or a JSON null (NULL). The rows the leaves cannot hold are poison, and the source reads their value from the heap row, which gives PostgreSQL's answers and
+ * errors: a map the shredder cut or whose shape it did not take (the group has an overflow bit), a member whose key it could not intern, and the member itself when its value is not one the leaf holds.
  */
 /* check-memory: allow-allocs every array here follows the columns of one statement, not the rows of the table */
 #include "postgres.h"
@@ -13,6 +14,7 @@
 #include "utils/builtins.h"
 #include "utils/fmgrprotos.h"
 
+#include "agg/vec.h"
 #include "col/v1/store_ops.h"
 
 struct SiftV1Member
@@ -23,6 +25,7 @@ struct SiftV1Member
 	const char *key;
 	const SiftSrcVec *vec[3];
 	const void *dict_id;
+	bool		text;			/* the values are strings (a dictionary code of the unit each), not float8 */
 	bool		coded;			/* the key is in the dictionary of the unit, as code */
 	uint32		code;
 	uint64		poison[SIFT_VEC_WORDS];
@@ -43,6 +46,13 @@ child_of(const SiftSrcLayout *lay, int group, const char *name)
 	return -1;
 }
 
+/* the values of a member the leaf holds as `->>` reads them: the float8 of a map of numbers, the strings of a map of text */
+static bool
+value_leaf(const SiftSrcLeaf *l)
+{
+	return l->vtype == SCV_F64 ? l->typid == FLOAT8OID && !l->astext : l->vtype == SCV_CODE && l->typid == TEXTOID;
+}
+
 int
 sift_v1_member_value_leaf(const SiftSrcLayout *lay, int att, const List *path)
 {
@@ -54,8 +64,7 @@ sift_v1_member_value_leaf(const SiftSrcLayout *lay, int att, const List *path)
 
 		if (l->kind != SCL_OBJECT || l->attno != att || l->parent >= 0 || list_length(l->path) != list_length(path) - 1 || !equal(list_copy_head(path, list_length(path) - 1), l->path))
 			continue;
-		if (key >= 0 && value >= 0 && lay->leaf[key].vtype == SCV_CODE && lay->leaf[value].kind == SCL_SCALAR && lay->leaf[value].vtype == SCV_F64 &&
-			lay->leaf[value].typid == FLOAT8OID && !lay->leaf[value].wide && !lay->leaf[value].astext)
+		if (key >= 0 && value >= 0 && lay->leaf[key].vtype == SCV_CODE && lay->leaf[value].kind == SCL_SCALAR && !lay->leaf[value].wide && value_leaf(&lay->leaf[value]))
 			return value;
 	}
 	return -1;
@@ -72,7 +81,14 @@ sift_v1_member_new(MemoryContext cx, const SiftSrcLayout *lay, int value_leaf, c
 	m->leaf[2] = value_leaf;
 	m->path = path;
 	m->key = strVal(llast(path));
+	m->text = lay->leaf[value_leaf].vtype == SCV_CODE;
 	return m;
+}
+
+bool
+sift_v1_member_text(const SiftV1Member *m)
+{
+	return m->text;
 }
 
 int
@@ -125,46 +141,50 @@ sift_v1_member_batch(SiftV1Member *m)
 	memset(m->poison, 0, sizeof(m->poison));
 }
 
-/* the row at ordinal o of the unit has its member in the leaves: *valid says whether it has a value; false when the leaves cannot hold the row */
+/* the row at ordinal o of the unit has its member in the leaves: *el is the element of its value, -1 when it has none; false when the leaves cannot hold the row */
 static bool
-row_value(const SiftV1Member *m, uint32 o, double *value, bool *valid)
+row_element(const SiftV1Member *m, uint32 o, int64 *el)
 {
 	const SiftSrcVec *group = m->vec[0],
 			   *key = m->vec[1],
 			   *val = m->vec[2];
 
-	*valid = false;
+	*el = -1;
 	if (bit_at(group->ovf, o))
 		return false;
 	if (group->isnull != NULL && group->isnull[o])
 		return true;
 	if (group->eoff == NULL)
 		return false;
-	for (uint32 el = group->eoff[o]; el < group->eoff[o + 1]; el++)
+	for (uint32 e = group->eoff[o]; e < group->eoff[o + 1]; e++)
 	{
-		if ((key->isnull != NULL && key->isnull[el]) || bit_at(key->ovf, el))
+		if ((key->isnull != NULL && key->isnull[e]) || bit_at(key->ovf, e))
 			return false;
-		if (!m->coded || ((const uint32 *) key->data)[el] != m->code)
+		if (!m->coded || ((const uint32 *) key->data)[e] != m->code)
 			continue;
-		if (bit_at(val->ovf, el))
+		if (bit_at(val->ovf, e))
 			return false;
-		*valid = val->isnull == NULL || !val->isnull[el];
-		*value = *valid && ((const double *) val->data)[el] != 0 ? ((const double *) val->data)[el] : 0;
+		*el = val->isnull == NULL || !val->isnull[e] ? (int64) e : -1;
 		return true;
 	}
 	return true;
 }
 
 void
-sift_v1_member_put(SiftV1Member *m, uint32 o, uint32 n, double *data, uint64 *valid)
+sift_v1_member_put(SiftV1Member *m, MemoryContext cx, uint32 o, uint32 n, void *data, uint64 *valid)
 {
-	double		v = 0;
-	bool		has;
+	const SiftSrcVec *val = m->vec[2];
+	int64		el;
 
-	if (!row_value(m, o, &v, &has))
+	if (!row_element(m, o, &el))
 		m->poison[n >> 6] |= UINT64CONST(1) << (n & 63);
-	data[n] = v;
-	valid[n >> 6] |= (uint64) has << (n & 63);
+	if (m->text && el >= 0)
+		sift_v1_strview(cx, &((SiftStrView *) data)[n], val->dict, ((const uint32 *) val->data)[el]);
+	else if (m->text)
+		((SiftStrView *) data)[n] = (SiftStrView) {0};
+	else
+		((double *) data)[n] = el >= 0 && ((const double *) val->data)[el] != 0 ? ((const double *) val->data)[el] : 0;
+	valid[n >> 6] |= (uint64) (el >= 0) << (n & 63);
 }
 
 const uint64 *
@@ -174,11 +194,13 @@ sift_v1_member_poison(const SiftV1Member *m)
 }
 
 bool
-sift_v1_member_doc(const SiftV1Member *m, Datum doc, double *value)
+sift_v1_member_doc(const SiftV1Member *m, Datum doc, MemoryContext cx, void *data, uint32 n)
 {
 	LOCAL_FCINFO(fcinfo, 2);
+	MemoryContext old = MemoryContextSwitchTo(cx);
 	Datum		d = doc;
 	int			at = 0;
+	bool		found = true;
 
 	foreach_node(String, k, m->path)
 	{
@@ -188,9 +210,13 @@ sift_v1_member_doc(const SiftV1Member *m, Datum doc, double *value)
 		fcinfo->args[0] = (NullableDatum) {.value = d};
 		fcinfo->args[1] = (NullableDatum) {.value = PointerGetDatum(cstring_to_text(strVal(k)))};
 		d = last ? jsonb_object_field_text(fcinfo) : jsonb_object_field(fcinfo);
-		if (fcinfo->isnull)
-			return false;
+		if (!(found = !fcinfo->isnull))
+			break;
 	}
-	*value = DatumGetFloat8(DirectFunctionCall1(float8in, CStringGetDatum(text_to_cstring(DatumGetTextPP(d)))));
-	return true;
+	if (found && m->text)
+		((SiftStrView *) data)[n] = sift_vstr_make(VARDATA_ANY(DatumGetTextPP(d)), VARSIZE_ANY_EXHDR(DatumGetTextPP(d)));
+	else if (found)
+		((double *) data)[n] = DatumGetFloat8(DirectFunctionCall1(float8in, CStringGetDatum(text_to_cstring(DatumGetTextPP(d)))));
+	MemoryContextSwitchTo(old);
+	return found;
 }

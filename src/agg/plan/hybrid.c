@@ -46,11 +46,22 @@ compile_once(V6Plan *p, IndexOptInfo *ix, Relation irel, const SiftStoreSchema *
 	return sift_v6_compile_head(p, (GroupPathExtraData *) extra, group_exprs);
 }
 
+/* a member read that may raise for a row its leaves cannot hold (a cast of its text, the length of a value that is no array): all but the `->>` text of a member */
+static bool
+members_raise(const List *jmembers)
+{
+	bool		raise = false;
+
+	foreach_ptr(List, m, jmembers)
+		raise |= intVal(lthird(m)) != TEXTOID;
+	return raise;
+}
+
 bool
 sift_v6_members_again(const V6Plan *p, bool ok)
 {
 	return p->members && p->spec.jmembers != NIL && !p->ops->jsonb->exact_values &&
-		(!ok || p->spec.vqual != NIL || p->spec.nfilters > 0 || p->spec.ext != NULL || p->text != NULL);
+		(!ok || (members_raise(p->spec.jmembers) && (p->spec.vqual != NIL || p->spec.nfilters > 0 || p->spec.ext != NULL || p->text != NULL)));
 }
 
 /* the members of a map are read from the leaves of the index; a format that reads the rows its leaves cannot hold from the document compiles a plan that drops rows after the source without them */

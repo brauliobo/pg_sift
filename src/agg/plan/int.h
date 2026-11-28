@@ -90,7 +90,7 @@ extern bool sift_v6_compile_on(V6Plan *p, GroupPathExtraData *extra, List *group
 
 /*
  * Whether a plan that read members (p->members) is compiled again without them: the format reads the member of a row its leaves cannot hold from the document (no SiftJsonbOps.exact_values), and
- * the plan failed (ok false) or a row the source gives may be left out after it, by a batch qual, a FILTER or a join, or a text bridge folds the rows
+ * the plan failed (ok false), or a read of a member may raise (all but its `->>` text) and a row the source gives may be left out after it, by a batch qual, a FILTER or a join, or a text bridge folds the rows
  */
 extern bool sift_v6_members_again(const V6Plan *p, bool ok);
 
