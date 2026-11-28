@@ -66,7 +66,7 @@ BEGIN
 	SET LOCAL sift.agg_scope = on;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		IF l ~ 'Scope (Keys|Group Key|Fallback)' THEN
-			planned := planned || regexp_replace(regexp_replace(l, '^ *Scope ', ''), 'Keys: (\$|ARRAY).*', 'Keys: parameter') || '; ';
+			planned := planned || regexp_replace(regexp_replace(regexp_replace(l, '^ *Scope ', ''), 'Keys: (\$|ARRAY).*', 'Keys: parameter'), 'InitPlan (expr_|array_)?(\d+)', 'InitPlan \2', 'g') || '; ';
 		END IF;
 	END LOOP;
 	planned := coalesce(nullif(rtrim(planned, '; '), ''), 'no scope read');
