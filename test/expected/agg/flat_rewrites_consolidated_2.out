@@ -649,7 +649,7 @@ SET search_path = s6, public;
 SET sift.test_create_format1 = on;
 -- A GROUP BY over a UNION ALL of selects (`FROM (SELECT t0 AS ts, 1 AS q FROM events WHERE .. UNION ALL SELECT t1, -1 FROM events WHERE ..) ev GROUP BY bucket(ts)`)
 -- groups each arm by the keys and sums, counts, mins and maxes those groups above the union: the arms return one row per group, not one per row, and each arm that
--- reads a table with a column index runs in the scan. The answers are the plain plan's, the aggregates that cannot be added up from groups (avg, DISTINCT, FILTER,
+-- reads a table with a column index runs in the scan; a FILTER is computed by each arm. The answers are the plain plan's, the aggregates that cannot be added up from groups (avg, DISTINCT,
 -- float sums, an ordered aggregate), a UNION that removes duplicates and an arm that limits its rows keep the query as written, and so do arms that return a row
 -- for each group already (the grouping would only repeat the work of the one above).
 SET client_min_messages = warning;
@@ -761,7 +761,7 @@ SELECT * FROM check_query('FILTER', $q$
  SELECT ev.kind, count(*) FILTER (WHERE ev.n > 50) AS a FROM (SELECT e.kind, e.n FROM events e WHERE e.t0 >= timestamp '2025-12-02' UNION ALL SELECT e.kind, e.n FROM events e WHERE e.t1 >= timestamp '2025-12-02') ev GROUP BY 1 $q$);
  label  | in_scan | same | rows 
 --------+---------+------+------
- FILTER | f       | t    |    4
+ FILTER | t       | t    |    4
 (1 row)
 
 SELECT * FROM check_query('ordered aggregate', $q$
