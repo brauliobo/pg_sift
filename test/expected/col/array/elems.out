@@ -785,7 +785,7 @@ INSERT INTO ad SELECT * FROM gen(20001, 24000);
 SELECT sift.col_merge('ae_col', true) > 0 AS merged, sift.col_merge('ad_col', true) > 0 AS merged;
  merged | merged 
 --------+--------
- f      | f
+ t      | t
 (1 row)
 
 SELECT * FROM shapes('merge2', 'ae');

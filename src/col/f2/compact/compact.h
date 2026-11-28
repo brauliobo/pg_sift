@@ -153,6 +153,12 @@ typedef struct SiftCompactChain
 
 extern SiftCompactGroup *sift_compact_plan_chained(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut, const SiftCompactChain *chain, int *ngroups);
 
+/*
+ * What a merge someone forces takes (sift.merge with force): every part of a tier, of any level, as one group, the smallest first and as many as budget holds; a tier of one part when it has dead
+ * rows. Compacted once, the group drops its dead rows and its outputs get the pre-aggregates the spec asks for now.
+ */
+extern SiftCompactGroup *sift_compact_plan_all(const SiftPartDesc *parts, int nparts, uint64 budget, int *ngroups);
+
 /* What the VACUUM of a table adds to the parts it chose itself (those with dead rows, old or of level 0): the small parts that are not frozen merged, the parts of a bulk insert re-tiered, the parts joined */
 extern SiftCompactGroup *sift_compact_plan_rewrites(const SiftPartDesc *parts, int nparts, uint64 budget, int *ngroups);
 

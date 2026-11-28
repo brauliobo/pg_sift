@@ -24,6 +24,7 @@
 
 #include "col/f2/meta.h"
 #include "col/f2/f2.h"
+#include "col/f2/vacuum/run.h"
 #include "core/catname.h"
 #include "core/explain.h"
 #include "core/f2/meta.h"
@@ -163,9 +164,9 @@ f2_maintenance_held(Relation rel)
 	return false;
 }
 
-/* sift_col of Format 2.0: what the VACUUM of its table does for the index, the heap held as VACUUM holds it */
+/* sift_col of Format 2.0: what the VACUUM of its table does for the index, the heap held as VACUUM holds it; force: every part of a partition compacted (sift.merge with force) */
 static void
-maintain_col_f2(const SiftApiRel *r, MaintainResult *res)
+maintain_col_f2(const SiftApiRel *r, MaintainResult *res, bool force)
 {
 	Oid			heapoid = r->rel->rd_index->indrelid;
 	IndexVacuumInfo info = {.index = r->rel};
@@ -180,7 +181,7 @@ maintain_col_f2(const SiftApiRel *r, MaintainResult *res)
 		return;
 	}
 	before = f2_shape(r->rel);
-	(void) sift_f2_amvacuumcleanup(&info, NULL);
+	(void) sift_f2_vacuum_run(&info, NULL, force ? SIFT_F2_VACUUM_MERGE_ALL : SIFT_F2_VACUUM_CLEANUP);
 	after = f2_shape(r->rel);
 	UnlockRelationOid(heapoid, ShareUpdateExclusiveLock);
 	f2_result(&before, &after, res);
@@ -219,9 +220,12 @@ maintain_table_f2(const SiftApiRel *r, MaintainResult *res)
 	f2_result(&before, &after, res);
 }
 
-/* sift.promote and sift.merge of a relation of Format 2.0, which has no directory of segments to seal or merge one by one: the step of sift.maintain, and the slabs and the parts it took away. False for any other relation */
+/*
+ * sift.promote and sift.merge of a relation of Format 2.0, which has no directory of segments to seal or merge one by one: the step of sift.maintain (force: of a sift_col, every part compacted), and
+ * the slabs and the parts it took away. False for any other relation
+ */
 bool
-sift_maintain_f2(Oid relid, const char *what, int32 *promoted, int32 *merged)
+sift_maintain_f2(Oid relid, const char *what, bool force, int32 *promoted, int32 *merged)
 {
 	MaintainResult res = {0};
 	SiftApiRel	r;
@@ -242,7 +246,7 @@ sift_maintain_f2(Oid relid, const char *what, int32 *promoted, int32 *merged)
 	PreventCommandDuringRecovery(what);
 	r = sift_api_open(relid, AccessShareLock);
 	if (r.am == SIFT_API_COL)
-		maintain_col_f2(&r, &res);
+		maintain_col_f2(&r, &res, force);
 	else
 		maintain_table_f2(&r, &res);
 	sift_api_close(&r, AccessShareLock);
@@ -266,7 +270,7 @@ sift_maintain(PG_FUNCTION_ARGS)
 	sift_api_check_desc(rsi->setDesc, maintain_types, MT_NCOLS);
 	r = sift_api_open(PG_GETARG_OID(0), AccessShareLock);
 	if (r.f2 && r.am == SIFT_API_COL)
-		maintain_col_f2(&r, &res);
+		maintain_col_f2(&r, &res, false);
 	else if (r.f2)
 		maintain_table_f2(&r, &res);
 	else if (r.am == SIFT_API_TABLE && r.peek.status == SIFT_FMT_V1)
