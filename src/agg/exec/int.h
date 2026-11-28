@@ -37,7 +37,6 @@ typedef struct V6State
 	SiftV6StarRun *star;		/* the dimensions of a star join */
 	uint32		star_passes;
 	uint32		star_shared;
-	uint32		star_key_filters;
 	SiftV6TopKRun *topk;
 	SiftV6Order *order;		/* the groups sorted for the pathkeys of the path (agg/group/order.h) */
 	SiftV6Sweep *sweep;		/* the groups read in the order of the zones of the first order key, a band at a time (agg/sweep.h) */

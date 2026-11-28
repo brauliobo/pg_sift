@@ -242,24 +242,26 @@ extern uint32 sift_star_range_hits(const SiftStarDim *d, int64 x, uint32 *out, u
 extern uint32 sift_star_expand(const SiftStarDim *d, const SiftStarProbe *p, const uint64 *gate, SiftStarCursor *cur, uint16 *fact_idx, uint32 *dim_row, uint32 cap);
 extern bool sift_star_cursor_done(const SiftStarCursor *cur, uint16 n);
 
-/* What the dimension tells the scan of the fact table, from the keys it holds */
+/* What a key column of the dimension tells the scan of the fact table, from the keys it holds */
 typedef enum SiftStarPushKind
 {
-	SSP_NONE,					/* nothing (an anti join, a left join, a first key that is not an integer) */
-	SSP_EXACT,					/* the first key is one of keys[0 .. nkeys - 1] (sorted, at most SIFT_STAR_EXACT_MAX): an IN list the marks of a part answer exactly */
-	SSP_RANGE					/* the first key is in [lo, hi]: the zones and marks of the parts and granules; a filter on the keys (agg/sip_scan.h) on top when there are many */
+	SSP_NONE,					/* nothing (an anti join, a left join, a float key, more distinct strings than SIFT_STAR_EXACT_MAX) */
+	SSP_EXACT,					/* the key is one of nkeys values (none: the join keeps no fact row): an IN list the marks of a part answer exactly */
+	SSP_RANGE					/* an integer key is in [lo, hi]: the zones and marks of the parts and granules; a filter on the keys (agg/sip_scan.h) on top when there are many */
 } SiftStarPushKind;
 
 typedef struct SiftStarPush
 {
 	SiftStarPushKind kind;
-	const int64 *keys;
+	const int64 *keys;			/* SSP_EXACT of the first integer key: the values, sorted */
+	const uint32 *rows;			/* SSP_EXACT of any other key: a row (0-based) of the table that holds each value */
 	uint32		nkeys;
-	int64		lo;
+	int64		lo;				/* an integer key: the least and the greatest of its values */
 	int64		hi;
 	bool		empty;			/* the join keeps no fact row: the scan need not run */
 } SiftStarPush;
 
-extern SiftStarPush sift_star_push(const SiftStarDim *d);
+/* The push of key column k (palloc'd lists, in the current context) */
+extern SiftStarPush sift_star_push(const SiftStarDim *d, int k);
 
 #endif							/* SIFT_AGG_V6_STAR_H */

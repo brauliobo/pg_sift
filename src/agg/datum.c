@@ -90,11 +90,7 @@ uuid_of(const SiftUuid16 *u)
 {
 	pg_uuid_t  *out = palloc(sizeof(pg_uuid_t));
 
-	for (int i = 0; i < 8; i++)
-	{
-		out->data[i] = (uint8) (u->hi >> (56 - 8 * i));
-		out->data[8 + i] = (uint8) (u->lo >> (56 - 8 * i));
-	}
+	sift_uuid16_bytes(u, out->data);
 	return UUIDPGetDatum(out);
 }
 

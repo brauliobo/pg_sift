@@ -9,6 +9,7 @@
 #include "nodes/nodeFuncs.h"
 #include "nodes/pg_list.h"
 
+#include "agg/datum.h"
 #include "agg/engine.h"
 #include "agg/ext.h"
 #include "agg/plan/int.h"
@@ -533,7 +534,7 @@ column_position(const Plan *plan, Index varno, AttrNumber attno)
 SiftV6Col
 sift_v6_xdim_key_col(const SiftV6XDim *xd, int k)
 {
-	return (SiftV6Col) {.attno = xd->fatt[k],.typid = xd->ftype[k],.src = xd->fsrc[k],.dim = xd->fdim[k],.slot = xd->fslot[k]};
+	return (SiftV6Col) {.attno = xd->fatt[k],.typid = xd->ftype[k],.scale = sift_v6_type_native(xd->ftype[k]) ? 0 : SIFT_V6_SCALE_DATUM,.src = xd->fsrc[k],.dim = xd->fdim[k],.slot = xd->fslot[k]};
 }
 
 void

@@ -39,9 +39,8 @@ extern bool sift_v6_star_joins_none(const SiftV6StarRun *r);
 /* A scan of the pass has read its fact rows: the last one sends the rows of the dimensions of a RIGHT or FULL join that no scan matched through the pipe of that scan */
 extern void sift_v6_star_scan_end(SiftV6StarRun *r, SiftV6Pipe *p);
 /*
- * The keys of a scan of the pass of the fact index: keys and, for each inner or semi dimension keyed by a column of the index, the range of the keys of the pass on it and, when the pass holds
- * at most in_max of them (SiftZoneOps.in_keys_max), the keys themselves as an IN list (no fact row outside them finds a match), which the zones, the marks and the point directory of the parts
- * prune by. None when a join keeps the fact rows that match nothing (left, full). Palloc'd; *n of them.
+ * The keys of a scan of the pass of the fact index: keys and, for each key column of the index an inner or semi dimension ahead of the first RIGHT or FULL one is joined by, what its
+ * keys prove (agg/star/keys.h; in_max is SiftZoneOps.in_keys_max). Palloc'd; *n of them.
  */
 extern ScanKey sift_v6_star_scan_keys(SiftV6StarRun *r, Relation index, ScanKey keys, int nkeys, uint32 in_max, int *n);
 /* The dimensions of the pass for a pipe */
@@ -66,7 +65,7 @@ extern uint64 sift_v6_star_bytes(const SiftV6StarRun *r);
 extern bool sift_v6_star_cache(const SiftV6StarRun *r, uint32 *hits, uint32 *built);
 /* The tables of its dimensions that another node of the statement had read */
 extern uint32 sift_v6_star_shared(const SiftV6StarRun *r);
-/* The dimensions whose keys (their range, and the keys themselves when few) the last scan of the fact table took as its scan keys */
+/* The columns of the fact index the keys of the dimensions filtered in the last scan of it (sift_v6_star_scan_keys); kept after sift_v6_star_close */
 extern uint32 sift_v6_star_key_filters(const SiftV6StarRun *r);
 /* The tables are freed; the next open reads the plans again */
 extern void sift_v6_star_close(SiftV6StarRun *r);
