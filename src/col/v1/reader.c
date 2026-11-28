@@ -404,6 +404,12 @@ idx_unit_presence(void *impl, const SiftSrcUnit *unit, int leaf, SiftSrcPresence
 	return sift_v1_unit_presence(&r->unit, leaf, unit_cx(r), p);
 }
 
+static bool
+idx_unit_hll(void *impl, const SiftSrcUnit *unit, int leaf, const uint8 **blob)
+{
+	return sift_col_unit_hll(&((SiftV1Idx *) impl)->unit, leaf, blob);
+}
+
 static const void *
 idx_unit_seg(void *impl, const SiftSrcUnit *unit)
 {
@@ -482,5 +488,6 @@ const SiftV1ReaderOps sift_v1_idx_reader = {
 	.super = idx_super,
 	.split = idx_split,
 	.unit_except = idx_unit_except,
-	.seg_hist = idx_seg_hist
+	.seg_hist = idx_seg_hist,
+	.unit_hll = idx_unit_hll
 };

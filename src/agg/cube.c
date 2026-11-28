@@ -112,7 +112,7 @@ sift_v6_linear_sum(const SiftV6Linear *lin, SiftI128 sum, int64 n, SiftI128 *out
 }
 
 static bool
-agg_cubeable(const SiftV6Spec *spec, const SiftV6Agg *a)
+agg_cubeable(const SiftV6Spec *spec, const SiftV6Agg *a, bool sketches)
 {
 	const SiftV6Class cls = sift_v6_class(a->arg.typid);
 	SiftV6Linear lin;
@@ -134,6 +134,8 @@ agg_cubeable(const SiftV6Spec *spec, const SiftV6Agg *a)
 			return cls == SV6C_I32 || cls == SV6C_I64 || cls == SV6C_F64;
 		case SV6_COUNT_DISTINCT:
 			return (cls == SV6C_I32 || cls == SV6C_I64 || cls == SV6C_TEXT) && a->arg.typid != NUMERICOID;
+		case SV6_GEN_PG:
+			return sketches && sift_v6_agg_sketch(spec, a);
 		default:
 			return false;
 	}
@@ -152,22 +154,22 @@ sift_v6_key_cubeable(const SiftV6Spec *spec, int i)
 }
 
 bool
-sift_v6_spec_cube_aggs(const SiftV6Spec *spec)
+sift_v6_spec_cube_aggs(const SiftV6Spec *spec, bool sketches)
 {
-	if (spec->nsets != 0 || spec->nfuncs != 0 || spec->ext != NULL || spec->text_queries != NIL || spec->jsonqual != NIL || spec->genref != NIL || spec->constant_groups ||
+	if (spec->nsets != 0 || spec->nfuncs != 0 || spec->ext != NULL || spec->text_queries != NIL || spec->jsonqual != NIL || spec->constant_groups ||
 		spec->lock_k != 0 || spec->rows || spec->affine || spec->naggs < 1)
 		return false;
 	for (int j = 0; j < spec->naggs; j++)
-		if (!agg_cubeable(spec, &spec->agg[j]))
+		if (!agg_cubeable(spec, &spec->agg[j], sketches))
 			return false;
 	return true;
 }
 
 bool
-sift_v6_spec_cubeable(const SiftV6Spec *spec)
+sift_v6_spec_cubeable(const SiftV6Spec *spec, bool sketches)
 {
 	for (int i = 0; i < spec->nkeys; i++)
 		if (!sift_v6_key_cubeable(spec, i))
 			return false;
-	return sift_v6_spec_cube_aggs(spec);
+	return sift_v6_spec_cube_aggs(spec, sketches);
 }

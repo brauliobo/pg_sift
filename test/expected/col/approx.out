@@ -171,44 +171,35 @@ FROM (SELECT 'b' AS c, sift.approx_count_distinct(b) AS a, count(DISTINCT b) AS 
  t | t    | t
 (3 rows)
 
--- EXPLAIN says it: the sketches answer the units, the aggregate says it is approximate; an index without the option scans rows
--- the rows vetted by the heap and its pages are those of the pages a write left not all-visible, which depends on how the major version places the new row versions
--- (3 rows and a page apart on PostgreSQL 19): the line says that some of the rows were vetted, not how many
+-- EXPLAIN says it: the sketches answer the granules (preagg), the aggregate is the approximate one; an index without the option scans them
 CREATE FUNCTION ap_explain(q text) RETURNS TABLE (line text) LANGUAGE plpgsql AS $$
-DECLARE l text; m text[];
+DECLARE l text;
 BEGIN
   SET LOCAL sift.agg_force = on;
   FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-    m := regexp_match(l, 'Rows: (\d+) scanned, (\d+) aggregated, (\d+) vetted by heap, (\d+) heap pages, (.*)$');
-    IF m IS NOT NULL AND m[3]::bigint > 0 AND m[3]::bigint < m[1]::bigint AND m[4]::bigint > 0 THEN
-      l := regexp_replace(l, '\d+ vetted by heap, \d+ heap pages', 'some vetted by heap, some heap pages');
-    END IF;
-    IF l ~ '^\s+(Units|Approximate Distinct|Rows):' THEN RETURN QUERY SELECT trim(l); END IF;
+    IF l ~ '^\s+(Pushed Aggregates|Granules):' THEN RETURN QUERY SELECT trim(l); END IF;
   END LOOP;
 END $$;
 SELECT * FROM ap_explain('SELECT sift.approx_count_distinct(b) FROM ap');
-                                             line                                             
-----------------------------------------------------------------------------------------------
- Approximate Distinct: sift.approx_count_distinct: HyperLogLog, 0.81% relative standard error
- Units: 34 read, 0 without the sketch, 34 from pre-aggregates
- Rows: 0 scanned, 0 aggregated, 1 groups
-(3 rows)
+                           line                            
+-----------------------------------------------------------
+ Pushed Aggregates: sift.approx_count_distinct(ap.b)
+ Granules: scanned=0 pruned_zone=0 pruned_skip=0 preagg=34
+(2 rows)
 
 SELECT * FROM ap_explain('SELECT sift.approx_count_distinct(b) FROM ap_off');
-                                             line                                             
-----------------------------------------------------------------------------------------------
- Approximate Distinct: sift.approx_count_distinct: HyperLogLog, 0.81% relative standard error
- Units: 34 read, 34 without the sketch
- Rows: 60000 scanned, 60000 aggregated, 1 groups
-(3 rows)
+                          line                           
+---------------------------------------------------------
+ Pushed Aggregates: sift.approx_count_distinct(ap_off.b)
+ Granules: scanned=34 pruned_zone=0 pruned_skip=0
+(2 rows)
 
 SELECT * FROM ap_explain('SELECT sift.approx_count_distinct(id) FROM ap');
-                                             line                                             
-----------------------------------------------------------------------------------------------
- Approximate Distinct: sift.approx_count_distinct: HyperLogLog, 0.81% relative standard error
- Units: 34 read, 34 without the sketch
- Rows: 60000 scanned, 60000 aggregated, 1 groups
-(3 rows)
+                         line                         
+------------------------------------------------------
+ Pushed Aggregates: sift.approx_count_distinct(ap.id)
+ Granules: scanned=34 pruned_zone=0 pruned_skip=0
+(2 rows)
 
 SELECT slug FROM sift.explain_why('SELECT sift.approx_count_distinct(id) FROM ap') WHERE arm = 'single';
  slug 
@@ -228,21 +219,19 @@ SELECT ap_rows('SELECT sift.approx_count_distinct(b), sift.approx_count_distinct
 (1 row)
 
 SELECT * FROM ap_explain('SELECT sift.approx_count_distinct(b) FROM ap');
-                                             line                                             
-----------------------------------------------------------------------------------------------
- Approximate Distinct: sift.approx_count_distinct: HyperLogLog, 0.81% relative standard error
- Units: 53 read, 53 without the sketch, 0 from pre-aggregates
- Rows: 62602 scanned, 59666 aggregated, some vetted by heap, some heap pages, 1 groups
-(3 rows)
+                        line                         
+-----------------------------------------------------
+ Pushed Aggregates: sift.approx_count_distinct(ap.b)
+ Granules: scanned=53 pruned_zone=0 pruned_skip=0
+(2 rows)
 
 VACUUM (FREEZE) ap;
 SELECT * FROM ap_explain('SELECT sift.approx_count_distinct(b) FROM ap');
-                                             line                                             
-----------------------------------------------------------------------------------------------
- Approximate Distinct: sift.approx_count_distinct: HyperLogLog, 0.81% relative standard error
- Units: 36 read, 34 without the sketch, 2 from pre-aggregates
- Rows: 60000 scanned, 57064 aggregated, 1 groups
-(3 rows)
+                           line                            
+-----------------------------------------------------------
+ Pushed Aggregates: sift.approx_count_distinct(ap.b)
+ Granules: scanned=34 pruned_zone=0 pruned_skip=0 preagg=2
+(2 rows)
 
 SELECT ap_rows('SELECT sift.approx_count_distinct(b), sift.approx_count_distinct(t), count(DISTINCT b) FROM ap', true, true)
      = ap_rows('SELECT sift.approx_count_distinct(b), sift.approx_count_distinct(t), count(DISTINCT b) FROM ap', false, true) AS vacuumed_same;
@@ -288,12 +277,11 @@ SELECT ap_rows('SELECT sift.approx_count_distinct(u), count(*) FROM ap_exc', tru
 (1 row)
 
 SELECT * FROM ap_explain('SELECT sift.approx_count_distinct(u) FROM ap_exc');
-                                             line                                             
-----------------------------------------------------------------------------------------------
- Approximate Distinct: sift.approx_count_distinct: HyperLogLog, 0.81% relative standard error
- Units: 2 read, 0 without the sketch, 2 from pre-aggregates
- Rows: 0 scanned, 0 aggregated, 1 groups
-(3 rows)
+                           line                           
+----------------------------------------------------------
+ Pushed Aggregates: sift.approx_count_distinct(ap_exc.u)
+ Granules: scanned=0 pruned_zone=0 pruned_skip=0 preagg=2
+(2 rows)
 
 -- the option checks: a column that cannot be hashed the way PostgreSQL does, a name that is not a column, a key_columns leaf
 CREATE TABLE ap_bad (id int, c char(5), nm name, f float8, j jsonb);

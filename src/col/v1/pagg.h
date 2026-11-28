@@ -72,6 +72,9 @@ typedef struct SiftColRange
  */
 extern bool sift_col_unit_seg_range(const SiftColUnit *unit, int col, const SiftColRange *r, MemoryContext cx, uint64 *rows, Bitmapset **read);
 
+/* The HyperLogLog sketch of col in an exact unit (col/hll.h), valid until the next call; false when the unit has none */
+extern bool sift_col_unit_hll(const SiftColUnit *unit, int col, const uint8 **blob);
+
 /* The aggregate of a leaf (zone + exact sums). false when the unit may not answer or the leaf overflowed in it (SIFT_COLZ_OVERFLOW) */
 extern bool sift_col_unit_agg(const SiftColUnit *unit, int col, SiftCAgg *a);
 

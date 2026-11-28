@@ -184,7 +184,7 @@ sift_v1_count_only(const SiftSrcFoldArgs *a, const SiftV1Scan *scan)
 {
 	const SiftV6Spec *spec = a->spec;
 
-	return a->host->rd_index != NULL && a->emit == NULL && a->star == NULL && a->gate == NULL && a->stats != NULL && sift_v6_spec_cubeable(spec) && spec->nkeys == 0 &&
+	return a->host->rd_index != NULL && a->emit == NULL && a->star == NULL && a->gate == NULL && a->stats != NULL && sift_v6_spec_cubeable(spec, false) && spec->nkeys == 0 &&
 		spec->naggs == 1 && spec->agg[0].kind == SV6_COUNT_STAR && spec->agg[0].fclause == 0 &&
 		(scan == NULL || (scan->keep == NULL && scan->bridge == NULL && scan->ntypes == 0 && !scan->tid_range));
 }
