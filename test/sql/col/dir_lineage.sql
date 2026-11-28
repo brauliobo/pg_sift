@@ -9,7 +9,8 @@ SET client_min_messages = warning;
 SET sift.async_maintenance = off;
 SET max_parallel_maintenance_workers = 0;
 SET statement_timeout = '60s';
-CREATE TABLE t (id int, dim int, day date, v int, w int) WITH (autovacuum_enabled = false);
+-- Only this backend can see the rows, so concurrent snapshots cannot pin the VACUUM horizon.
+CREATE TEMP TABLE t (id int, dim int, day date, v int, w int);
 INSERT INTO t SELECT g, 1 + (g::bigint * 7919 % 12)::int, date '2018-01-01' + (((g::bigint * 2654435761) % 4294967296 / 65536) % 2900)::int, g % 100, (g::bigint * 40503 % 1000003)::int FROM generate_series(1, 400000) g;
 VACUUM (FREEZE, ANALYZE) t;
 SET sift.test_col_segment_kb = 128;
