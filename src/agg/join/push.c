@@ -7,6 +7,7 @@
 #include "access/genam.h"
 #include "access/table.h"
 #include "access/stratnum.h"
+#include "catalog/pg_am_d.h"
 #include "catalog/pg_opfamily_d.h"
 #include "catalog/pg_type_d.h"
 #include "commands/explain.h"
@@ -24,6 +25,7 @@
 #include "utils/array.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
+#include "utils/spccache.h"
 #include "utils/typcache.h"
 
 #include "agg/safety.h"
@@ -349,7 +351,7 @@ sift_v6_push_small_side(PlannerInfo *root, RelOptInfo *rel)
 
 /* The scan of the fact a path probes once for each key of a join (a nested loop, under aggregation, sorts and projections): NULL for any other */
 static const Path *
-fact_probe(const Path *p, const RelOptInfo *fact)
+fact_probe(const Path *p, const RelOptInfo *fact, double *loops)
 {
 	for (;;)
 		switch (nodeTag(p))
@@ -371,10 +373,12 @@ fact_probe(const Path *p, const RelOptInfo *fact)
 				break;
 			case T_NestPath:
 				{
-					const Path *inner = ((const JoinPath *) p)->innerjoinpath;
+					const JoinPath *join = (const JoinPath *) p;
+					const Path *inner = join->innerjoinpath;
 
 					if (IsA(inner, MemoizePath))
 						inner = ((const MemoizePath *) inner)->subpath;
+					*loops = join->outerjoinpath->rows;
 					return (IsA(inner, IndexPath) || IsA(inner, BitmapHeapPath)) && inner->param_info != NULL && inner->parent == fact ? inner : NULL;
 				}
 			default:
@@ -393,6 +397,15 @@ sift_v6_skew_charge(PlannerInfo *root, RelOptInfo *fact, AttrNumber att, const R
 	return Min(Max(sift_v6_key_skew(root, fact, att) / PUSH_SKEW_FLOOR, 1.0), Max(fact->rows / Max(input_rows, 1.0), 1.0));
 }
 
+static Cost
+btree_index_only_row_cost(const IndexOptInfo *index)
+{
+	Cost		page_cost;
+
+	get_tablespace_page_costs(index->reltablespace, &page_cost, NULL);
+	return cpu_index_tuple_cost + cpu_tuple_cost + index->pages / Max(index->tuples, 1.0) * page_cost;
+}
+
 void
 sift_v6_charge_probes(const RelOptInfo *fact, double g, double *charged, RelOptInfo *out)
 {
@@ -400,13 +413,28 @@ sift_v6_charge_probes(const RelOptInfo *fact, double g, double *charged, RelOptI
 
 	if (step <= 1.0)
 		return;
-	*charged = g;
 	foreach_ptr(Path, p, out->pathlist)
-		if (fact_probe(p, fact) != NULL)
+	{
+		double		loops;
+		const Path *probe = fact_probe(p, fact, &loops);
+
+		if (probe == NULL)
+			continue;
+		if (probe->pathtype == T_IndexOnlyScan && fact->allvisfrac == 1.0 && ((const IndexPath *) probe)->indexinfo->relam == BTREE_AM_OID)
+		{
+			const IndexOptInfo *index = ((const IndexPath *) probe)->indexinfo;
+			const Cost extra = (g - *charged) * loops * probe->rows * btree_index_only_row_cost(index);
+
+			p->startup_cost += extra;
+			p->total_cost += extra;
+		}
+		else
 		{
 			p->startup_cost *= step;
 			p->total_cost *= step;
 		}
+	}
+	*charged = g;
 }
 
 /*
