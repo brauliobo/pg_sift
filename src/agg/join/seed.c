@@ -128,7 +128,8 @@ sift_v6_join_seed_dims(V6Plan *p, const SiftV6JoinShape *sh, GroupPathExtraData 
 		SiftV6XDim *xd = &x->dim[d];
 
 		xd->mode = jd->mode;
-		xd->first_row = jd->lateral;
+		xd->first_row = jd->lateral && !jd->probed;
+		xd->probed = jd->probed;
 		xd->nkeys = jd->nkeys;
 		for (int k = 0; k < jd->nkeys; k++)
 		{

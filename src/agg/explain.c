@@ -172,6 +172,7 @@ typedef struct LookupReads
 	double		read;
 	double		loaded;
 	double		index_scans;
+	double		probes;
 } LookupReads;
 
 /* the rows the scans of the lookup plans read, the rows they passed on and the index scans they ran, as the Lookup line of SiftAgg counts them */
@@ -195,6 +196,19 @@ lookup_reads(PlanState *ps, LookupReads *r)
 	return planstate_tree_walker(ps, lookup_reads, r);
 }
 
+/* the runs of the sub-select of a probed dimension, one for each key: the loops of its LIMIT */
+static bool
+probe_runs(PlanState *ps, LookupReads *r)
+{
+	if (IsA(ps->plan, Limit) && ps->instrument != NULL)
+	{
+		InstrEndLoop(ps->instrument);
+		r->probes += ps->instrument->nloops;
+		return true;
+	}
+	return planstate_tree_walker(ps, probe_runs, r);
+}
+
 static void
 explain_lookup_reads(CustomScanState *css, const SiftV6Ext *ext, uint64 rows_shared, int first_rows, ExplainState *es)
 {
@@ -204,13 +218,18 @@ explain_lookup_reads(CustomScanState *css, const SiftV6Ext *ext, uint64 rows_sha
 	if (!es->analyze)
 		return;
 	for (int d = 0; d < ext->ndims; d++)
+	{
 		lookup_reads(list_nth(css->custom_ps, d), &r);
+		if (ext->dim[d].probed)
+			probe_runs(list_nth(css->custom_ps, d), &r);
+	}
 	sift_explain_begin(&ln, es, "Lookup");
 	sift_explain_int(&ln, "Lookup Rows Read", NULL, "rows read", (int64) r.read, SIFT_XI_KEEP);
 	sift_explain_int(&ln, "Lookup Rows Loaded", NULL, "rows loaded", (int64) r.loaded, SIFT_XI_KEEP);
 	sift_explain_int(&ln, "Lookup Index Scans", NULL, "index scans", (int64) r.index_scans, SIFT_XI_OPT);
 	sift_explain_int(&ln, "Lookup Rows Shared", NULL, "rows shared", (int64) rows_shared, SIFT_XI_OPT);
 	sift_explain_int(&ln, "First Row Lookup Tables", NULL, "first row tables", first_rows, SIFT_XI_OPT);
+	sift_explain_int(&ln, "Child Direct Probes", NULL, "child direct probes", (int64) r.probes, SIFT_XI_OPT);
 	sift_explain_end(&ln);
 }
 

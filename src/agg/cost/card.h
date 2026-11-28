@@ -107,6 +107,9 @@ extern Cost sift_v6_dim_cost(const Path *child);
  */
 extern Cost sift_v6_read_cost(const Path *child);
 
+/* What one run of the inner side of a nested loop costs when it probes an index for the row of its outer side (a sub-select run for each row: its plan started again as well); -1 when it does not */
+extern Cost sift_v6_probe_run_cost(const Path *inner);
+
 /*
  * How many times more rows the key of a row owns than the mean, for column att of rel: nd * sum(freq^2) over its values, the frequencies of its most common values by PostgreSQL's
  * statistics and the other rows spread evenly; 1 for a flat column or one without statistics. PostgreSQL prices a probe of a key for the mean, and the keys a lookup passes are ones with rows.

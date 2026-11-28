@@ -90,6 +90,8 @@ agg/gj_bits.h
 agg/gpu.c
 agg/gpu.h
 agg/jsonb_order.c
+agg/lateral_keys.c
+agg/lateral_keys.h
 agg/lateral_plan.c
 agg/lateral_plan.h
 agg/live.c

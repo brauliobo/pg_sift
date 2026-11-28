@@ -97,9 +97,10 @@ RESET client_min_messages;
 CREATE SCHEMA s3;
 GRANT USAGE ON SCHEMA s3 TO PUBLIC;
 SET search_path = s3, public;
--- The Lookup line of EXPLAIN ANALYZE says how the scan read the table of a correlated LIMIT 1 child: the rows it read and loaded, the index scans that read them and the tables of the
--- first row of each key. The child is read once by its index, the first row of each key kept; a covering index is read index-only, through the heap for the pages the visibility map
--- does not hold all-visible (every row before VACUUM, none after). The numbers move with the host, so the cases state what must hold of them, and one text line is shown with its digits replaced.
+-- The Lookup line of EXPLAIN ANALYZE says how the scan read the table of a correlated LIMIT 1 child: the rows it read and loaded, the index scans that read them and the runs of the child.
+-- The 400 keys of the fact rows are a small share of the 30,000 rows of the table, so the child is run for each key (an index scan each, the child direct probes) rather than loaded whole;
+-- a covering index is read index-only, through the heap for the rows of the pages the visibility map does not hold all-visible (some before VACUUM, none after). The numbers move with the
+-- host, so the cases state what must hold of them, and one text line is shown with its digits replaced.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 100; SET random_page_cost = 4;
@@ -133,7 +134,7 @@ CREATE FUNCTION shape(tab text) RETURNS TABLE (read_whole bool, loaded_whole boo
          CASE WHEN c IS NULL THEN 'not index-only' WHEN (c->>'Heap Fetches')::int = 0 THEN 'none' WHEN (c->>'Heap Fetches')::int = (SELECT count(*) FROM lk_heap) THEN 'every row' ELSE 'some' END
   FROM (SELECT p AS n, jsonb_path_query_first(p, '$.** ? (@."Node Type" == "Index Only Scan")') AS c FROM lookup_props(tab) p) q $$;
 
--- not vacuumed: the heap table is read through the heap, the covering one index-only with a heap fetch for every row (no page is all-visible)
+-- not vacuumed: the heap table is read through the heap, the covering one index-only with a heap fetch for each row a key reads (no page is all-visible)
 SELECT 'heap table' AS lookup, * FROM shape('lk_heap');
 SELECT 'covering index' AS lookup, * FROM shape('lk_cover');
 -- vacuumed: the covering index answers from the visibility map
@@ -209,10 +210,10 @@ RESET client_min_messages;
 CREATE SCHEMA s5;
 GRANT USAGE ON SCHEMA s5 TO PUBLIC;
 SET search_path = s5, public;
--- A correlated LIMIT 1 child is probed in its btree for each distinct key of the scan (a run: 6,000 to 8,000 instructions, 12,000 to 13,000 under a collation other than C), or the
--- table it reads is loaded whole (1,000 instructions a row) and the keys looked up in it. The probes win up to about a seventh of the rows of the table as keys
--- (a twelfth under an ICU collation); the statements pin both sides for an integer key and a text key under an ICU collation, and the one number of keys between the two
--- crossovers where the two keys choose differently (calibration table in docs/AGG.md).
+-- A correlated LIMIT 1 child is run for each distinct key of the fact rows its own conditions keep (2.8 us a key, 4.4 us under a collation other than C: the btree probe and
+-- the run of the plan of the sub-select), or the table it reads is loaded whole (4.7 ms for these 20,000 rows) and the keys looked up in it. The runs win up to about a tenth of the
+-- rows of the table as keys (a fourteenth under an ICU collation); the statements pin both sides for an integer key and a text key under an ICU collation, and the one number of keys
+-- between the two crossovers where the two keys choose differently (1,700: 3.8 ms against 4.7 for the integer key, 7.1 against 5.6 for the ICU one).
 SET client_min_messages = warning;
 SET jit = off;
 SET max_parallel_workers_per_gather = 0;
@@ -240,7 +241,7 @@ BEGIN
 END $$;
 
 SELECT n, lookup_form('dm_i', 'fk', n) AS integer_key, lookup_form('dm_u', 'fku', n) AS icu_key
-FROM unnest(ARRAY[200, 1000, 2100, 6000, 12000]) n;
+FROM unnest(ARRAY[200, 1000, 1700, 6000, 12000]) n;
 
 DROP FUNCTION lookup_form(text, text, int);
 DROP TABLE ev, dm_i, dm_u;
