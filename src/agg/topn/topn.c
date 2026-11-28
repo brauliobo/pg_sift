@@ -355,12 +355,27 @@ leading_key_clustered(const TopNPlan *p)
 	return leading_key_ordered(&p->spec) ? 1.0 : sift_v6_var_clustered(p->root, (Node *) p->lead, 0);
 }
 
+/* Both nodes walk the same entries for an unfiltered head read. The row scan's estimate does not model the tournament source's OFFSET skipping. */
 static double
-index_total(const TopNPlan *p, double k)
+index_walk_rows(TopNPlan *p, double k)
+{
+	const SiftOrderOps *order = sift_store_ops_for_oid(p->spec.indexoid, false)->order;
+	SiftV6Spec	walk;
+
+	if (order->walk_rows == NULL || p->quals != NIL || p->spec.offset != NULL || k <= 0 || k > SIFT_TOURN_MAX_K || p->spec.with_ties)
+		return -1;
+	walk = (SiftV6Spec) {.relid = p->spec.indexoid,.rows = true,.nkeys = p->spec.nkeys,.key = p->spec.key,.topk = (uint32) k,.ntopk = p->spec.nkeys,
+		.topk_item[0] = {.sortop = p->spec.sortop[0],.nulls_first = p->spec.order[0].nulls_first}};
+	return order->walk_rows(&walk, 1.0);
+}
+
+static double
+index_total(TopNPlan *p, double k)
 {
 	const double sel = Max(p->rel->rows / Max(p->rel->tuples, 1.0), 1e-9);
 	const bool	ordered = leading_key_ordered(&p->spec);
 	const double clustered = leading_key_clustered(p);
+	const double walked = index_walk_rows(p, k);
 	const double read = clustered * Min(p->rel->tuples, k / sel + 4.0 * SIFT_VEC_LEN) + (1.0 - clustered) * p->rel->tuples;
 	Cost		open,
 				scan;
@@ -368,6 +383,8 @@ index_total(const TopNPlan *p, double k)
 	sift_v6_scan_price(p->root, p->rel, p->index, 0, &open, &scan);
 	if (k > SIFT_TOURN_MAX_K)
 		return scan + cpu_tuple_cost * p->rel->rows + cpu_operator_cost * p->rel->rows * (p->spec.nkeys + list_length(p->quals) + log2(Max(p->rel->rows, 2.0)));
+	if (walked >= 0)
+		return open + (sift_v6_fetch_cost(false) + cpu_operator_cost) * Min(walked, p->rel->tuples) + cpu_tuple_cost * k;
 	if (!ordered && sift_v6_gpu_topn_forced(&p->spec))
 		return open + cpu_tuple_cost * k;
 	return open + (scan - open) * read / Max(p->rel->tuples, 1.0) + cpu_tuple_cost * k + cpu_operator_cost * read * (p->spec.nkeys + list_length(p->quals));
