@@ -28,6 +28,7 @@
 #include "agg/refuse.h"
 #include "agg/unnest/exists.h"
 #include "agg/cost/card.h"
+#include "agg/cost/model.h"
 #include "agg/datum.h"
 #include "agg/dim_keys.h"
 #include "agg/ext.h"
@@ -47,6 +48,7 @@ typedef struct StarDim
 	bool		left;			/* the right side of a left join of the query */
 	bool		limited;		/* a sub-select with LIMIT or OFFSET: it must fit twice over (dim_rel_readable) */
 	double		span;			/* SiftV6XDim.span */
+	bool		sparse;			/* SiftV6XDim.sparse */
 	int			nkeys;
 	const Var  *fvar[SIFT_STAR_MAX_KEYS];
 	const Var  *dvar[SIFT_STAR_MAX_KEYS];
@@ -423,6 +425,7 @@ dim_fits(PlannerInfo *root, StarDim *d, uint64 budget)
 	{
 		const double dense = sift_v6_star_dim_bytes(d->left ? SV6J_LEFT_EQUI : SV6J_INNER_EQUI, d->dvar[0]->vartype, ptypes, npay, d->rel->rows, d->rel->reltarget->width, d->span, budget);
 
+		d->sparse = dense < 0;
 		if (dense >= 0)
 			bytes = Min(bytes, dense);
 		else
@@ -469,6 +472,7 @@ seed_dims(V6Plan *p, StarDim *dims, int nd)
 			xd->kcol[k] = dims[d].dvar[k]->varattno;
 		}
 		xd->span = dims[d].span;
+		xd->sparse = dims[d].sparse;
 		p->dim_rels = lappend(p->dim_rels, dims[d].rel);
 	}
 	p->xseed = x;
@@ -543,10 +547,12 @@ star_add_fn(V6Plan *p, const void *arg)
 	{
 		Path	   *child = s->dims[d].path;
 		const bool	found = !p->is_table && sift_v6_found_planned(p->root, p->ops, p->relid, p->spec.ext, d, child);
+		const bool	dense = s->dims[d].span > 0;
 
 		children = lappend(children, child);
 		xs += found ? 0 : sift_v6_dim_cost(child);
-		xt += (found ? 0 : sift_v6_dim_cost(child) + child->rows * cpu_operator_cost * 2.0) + s->input_rows * cpu_operator_cost;
+		xt += (found ? 0 : sift_v6_dim_cost(child) + child->rows * cpu_operator_cost * (dense ? SIFT_STAR_DENSE_LOAD_OPS : SIFT_STAR_LOAD_OPS)) +
+			s->input_rows * cpu_operator_cost * (dense ? SIFT_STAR_DENSE_PROBE_OPS : SIFT_STAR_PROBE_OPS);
 	}
 	p->lift_rows = s->lift_rows;
 	star_add(p, s->goal, s->input_rows, children, xs, xt + (p->xseed->row_tests ? sift_v6_unnest_exists_cost(p) : 0));

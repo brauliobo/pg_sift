@@ -223,13 +223,11 @@ leave_dense(SiftStarDim *d)
 
 	sift_star_dim_init(&h, &d->shape);
 	h.dense = false;
-	for (uint32 s = 0; s < d->dcap; s++)
+	for (uint64 s = sift_star_dense_next(d, 0); s < d->dcap; s = sift_star_dense_next(d, s + 1))
 	{
 		SiftStarRow row;
 
-		if (!sift_star_dense_has(d, s))
-			continue;
-		sift_star_dense_take(d, s, &row);
+		sift_star_dense_take(d, (uint32) s, &row);
 		if (!hash_add(&h, &row))
 		{
 			sift_star_dim_free(&h);
