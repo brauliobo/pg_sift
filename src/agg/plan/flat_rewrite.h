@@ -28,6 +28,9 @@ extern bool sift_agg_flat_decorrelate(Query *q, bool apply);
 /* ... and the count of the parents that have (or lack) a child of a unique key counted as the distinct keys of the children, taken when it costs less */
 extern bool sift_agg_invert_parents(Query *q, bool apply);
 
+/* A sum of a numeric column times a value asked once becomes the sum of the column times that value. */
+extern bool sift_agg_factor_constants(Query *q, bool apply);
+
 /*
  * lateral_inline.c, for agg/plan/lateral_union.c: may the columns raising (attnos) of the LATERAL entry rti move to where q reads them: the lateral is joined to the one table of a
  * grouped q for every row of it, no condition reads them and a key or an aggregate of every row does, so both plans evaluate them for the same rows
