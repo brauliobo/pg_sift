@@ -43,8 +43,8 @@ extern Node *sift_v6_collapse_offset_sums(Node *expr);
 extern bool sift_v6_count_counts_rows(PlannerInfo *root, const Aggref *a);
 /* COUNT(DISTINCT x) where x is a NOT NULL column of the table rel under a unique index of that column alone: x names a row of the table */
 extern bool sift_v6_distinct_key_of_row(const Aggref *a, const RelOptInfo *rel);
-/* count(x) of a NOT NULL column x of a table an outer join nulls counts the rows of the table the join keeps, as count(y) of every NOT NULL column y of the table does:
- * the Vars of those columns, x first; NIL for any other count */
+/* count(x) of a NOT NULL column x or of the whole row x of a table an outer join nulls counts the rows of the table the join keeps, as count(y) of every NOT NULL column y of the table
+ * and of every column y of it the join's ON clause equates does: the Vars of those columns, x first; NIL for any other count */
 extern List *sift_v6_count_present_vars(PlannerInfo *root, const Aggref *a);
 
 /* e is the first key plus delta, a column of type *type (int4 or int8): the first key's Var (not copied) */
