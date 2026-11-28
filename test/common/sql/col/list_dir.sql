@@ -70,8 +70,21 @@ SELECT s.name, chk(s.q) FROM (VALUES
 	('exists number', $q$SELECT count(*) AS c FROM lo WHERE id % 12 <> 4 AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'tags') e WHERE e = '7')$q$)) s(name, q);
 DROP TABLE lo;
 
--- a value no row owns is answered by the directory: no unit is read and no heap row vetted
-CREATE FUNCTION reads(q text) RETURNS SETOF text LANGUAGE sql AS $$ SELECT * FROM sift_helpers.plan_units_and_rows_lines(q) $$;
+-- a value only the rows whose list the leaves cannot hold have (8888.0, a JSON null list) rules out no granule of theirs: the heap decides them, an EXISTS raises as PostgreSQL does
+CREATE TABLE la (id int, doc jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO la SELECT i, (CASE WHEN i % 5000 = 1 THEN '{"ids": [8888.0], "tags": ["t1"]}' WHEN i = 29999 THEN '{"tags": null}'
+	ELSE jsonb_build_object('ids', jsonb_build_array(i % 50), 'tags', jsonb_build_array('t' || i % 9)) END)::jsonb FROM generate_series(1, 30000) i;
+CREATE INDEX la_col ON la USING sift_col (id, doc) WITH (paths = 'doc.tags[] text, doc.ids[] int4');
+VACUUM (FREEZE, ANALYZE) la;
+SELECT s.name, chk(s.q) FROM (VALUES
+	('int overflow only', $q$SELECT count(*) AS c, sum(id) AS s FROM la WHERE doc @> '{"ids": [8888]}'$q$),
+	('absent', $q$SELECT count(*) AS c FROM la WHERE doc @> '{"tags": ["zz"]}'$q$),
+	('exists null list', $q$SELECT count(*) AS c FROM la WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'tags') e WHERE e = 'zz')$q$)) s(name, q);
+DROP TABLE la;
+
+-- a value no element of the list holds rules every granule out unread
+CREATE FUNCTION reads(q text) RETURNS TABLE(scanned int, pruned boolean) LANGUAGE sql AS $$
+	SELECT (regexp_match(g, 'scanned=(\d+)'))[1]::int, g ~ 'pruned_(zone|skip|dict)=[1-9]' FROM sift_helpers.plan_granules_lines(q) g $$;
 SELECT * FROM reads($q$SELECT count(*) FROM ld WHERE doc @> '{"tags": ["zz"]}'$q$);
 DROP TABLE ld;
 DROP FUNCTION gen(int, int), chk(text), shapes(text, text), reads(text);
