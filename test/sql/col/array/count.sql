@@ -23,19 +23,21 @@ VACUUM (FREEZE, ANALYZE) ac;
 
 -- the count with the pushdown against the heap's, and how it was answered
 CREATE FUNCTION cnt(w text, show boolean) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE l text; listed boolean := false; scanned bigint := 0; a bigint; b bigint;
+DECLARE l text; listed boolean := false; scanned bigint; a bigint; b bigint;
 BEGIN
 	SET sift.enable_agg = on;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) SELECT count(*) FROM ac WHERE ' || w LOOP
-		IF l ~ '^ *Units:.*from point directory' THEN listed := true; END IF;
-		IF l ~ '^ *Rows:' THEN scanned := (regexp_match(l, 'Rows: (\d+) scanned'))[1]::bigint; END IF;
+		IF l ~ '^ *Granules:' THEN
+			scanned := (regexp_match(l, 'scanned=(\d+)'))[1]::bigint;
+			listed := l ~ 'from point directory';
+		END IF;
 	END LOOP;
 	EXECUTE 'SELECT count(*) FROM ac WHERE ' || w INTO a;
 	SET sift.enable_agg = off;
 	EXECUTE 'SELECT count(*) FROM ac WHERE ' || w INTO b;
 	RESET sift.enable_agg;
 	RETURN (CASE WHEN a = b THEN 'same ' ELSE 'DIFF ' END) || b ||
-		CASE WHEN NOT show THEN '' ELSE (CASE WHEN scanned < 5000 THEN ' counted' ELSE ' read' END) || CASE WHEN listed THEN ' listed' ELSE '' END END;
+		CASE WHEN NOT show THEN '' ELSE (CASE WHEN scanned = 0 THEN ' counted' ELSE ' read' END) || CASE WHEN listed THEN ' listed' ELSE '' END END;
 END $$;
 
 CREATE FUNCTION shapes(tag text, show boolean DEFAULT true) RETURNS TABLE(shape text, result text) LANGUAGE sql AS $$
