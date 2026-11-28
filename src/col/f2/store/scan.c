@@ -637,7 +637,7 @@ sift_f2_store_scan_open(const SiftStoreScanOpts *o)
 	for (int i = 0; i < o->nleaves; i++)
 		s->want[o->leaves[i]] = true;
 	for (int k = 0; k < o->npreds; k++)
-		s->want[o->preds[k].col] = true;
+		memset(&s->want[o->preds[k].col], true, sift_f2_pred_nleaves(o->store->schema->cols, &o->preds[k]));
 	s->check_cols = MemoryContextAlloc(cx, sizeof(int) * Max(o->store->ncols, 1));
 	for (int leaf = 0; leaf < o->store->ncols && table; leaf++)
 		if (s->want[leaf] && !(o->nan_leaves != NULL && o->nan_leaves[leaf]) && o->store->schema->cols[leaf].parent < 0 && o->store->schema->cols[leaf].kind != SIFT_COLK_GROUP)

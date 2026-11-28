@@ -32,8 +32,15 @@ typedef struct SiftPredSet
 	uint32	   *slots;			/* the place in vals plus one, 0: empty */
 } SiftPredSet;
 
-/* What the predicate p on the leaf d says of row r of the stored values cv: yes, no, or undecided for the heap (ps: its set of constants, or NULL); the one verdict of every scan of the format */
+/* What the predicate p on the leaf d says of row r of the stored values cv (and of the views after it, sift_f2_pred_nleaves): yes, no, or undecided for the heap (ps: its set of constants, or NULL); the one verdict of every scan of the format */
 extern Verdict sift_f2_pred_row(const SiftColDef *d, const SiftColPred *p, SiftPredSet *ps, const ColView *cv, int r);
+
+/* The leaves from p->col on whose views sift_f2_pred_row reads: a test of a range or a network (SIFT_COLOP_SHAPE) reads its lanes, which follow its head */
+static inline int
+sift_f2_pred_nleaves(const SiftColDef *defs, const SiftColPred *p)
+{
+	return p->op == SIFT_COLOP_SHAPE ? defs[p->col].lanes : 1;
+}
 
 extern bool sift_f2_in_i64(SiftPredSet *ps, const SiftColPred *p, int64 v);
 extern bool sift_f2_in_f8(SiftPredSet *ps, const SiftColPred *p, double v);
