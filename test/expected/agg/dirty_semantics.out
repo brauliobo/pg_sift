@@ -181,7 +181,9 @@ SELECT same(iq('t.id BETWEEN 495 AND 505', ex('p.kind = $$cat_a$$ AND p.score > 
  same
 (1 row)
 
-SELECT same(iq('t.id BETWEEN 495 AND 505', ex('p.kind = $$cat_a$$ AND p.score > 3'), 't.kind, sum(jsonb_array_length(t.doc -> $$parts$$))'), false) AS exists_with_length;
+-- Format 1 reads no member of a document beside the elements of an unnest: the normal plan answers the length there
+SELECT coalesce(current_setting('sift.test_create_format1', true), 'off') <> 'on' AS format2 \gset
+SELECT same(iq('t.id BETWEEN 495 AND 505', ex('p.kind = $$cat_a$$ AND p.score > 3'), 't.kind, sum(jsonb_array_length(t.doc -> $$parts$$))'), :'format2'::bool) AS exists_with_length;
  exists_with_length 
 --------------------
  same
