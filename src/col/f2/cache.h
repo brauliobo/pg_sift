@@ -24,7 +24,7 @@ typedef struct SiftPlanPartList
 
 typedef struct SiftPlanSnapshot
 {
-	RelFileLocator locator;		/* first: the hash key */
+	RelFileLocator locator;
 	uint64		manifest_version;
 	uint64		scope_dir_gen;
 	uint64		total_rows;
@@ -43,11 +43,15 @@ typedef struct SiftPlanSnapshot
 	MemoryContext cx;
 	Size		size;
 	int			pins;
+	bool		retired;		/* no more in the cache: its cx goes with the last pin */
 	uint64		used;
 	dlist_node	node;
 } SiftPlanSnapshot;
 
-/* The snapshot of the index as of Block 0 now, valid until mcxt is reset: shared with the backend's later statements while the cache has room for it, private to mcxt else */
+/*
+ * The snapshot of the index as of Block 0 now, valid until mcxt is reset: the newest entry of the cache, shared with the backend's later statements (the budget drops the oldest others for
+ * it), or private to mcxt when it alone passes the budget. A snapshot a statement still pins when the manifest moves leaves the cache to it, and a new one takes its place.
+ */
 extern const SiftPlanSnapshot *sift_plan_cache_get(Relation rel, MemoryContext mcxt);
 
 /* The statistics of the snapshot's version of the manifest, kept with it: a view allocated in snap->cx (one block) is accounted to the snapshot; NULL stands for an index that has none to give */
