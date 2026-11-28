@@ -56,6 +56,7 @@ struct SiftV1GOrd
 	int			ncur;
 	GCur	   *cur;
 	uint32		head;			/* the entries of a chunk decoded when the scan enters it */
+	int			grouped;
 	bool		started;
 	bool		short_;
 	bool		over;
@@ -312,6 +313,12 @@ cur_open(SiftV1GOrd *g, GCur *c, int src)
 	if (entries == 0)
 		return true;
 	sift_col_gorder_range(g->cs, src, g->spec.leaf, &c->vs, &c->ve, &c->ns, &c->ne);
+	if (g->spec.has_lo || g->spec.has_hi)
+		c->ns = c->ne;
+	if (g->spec.has_lo)
+		c->vs = sift_col_gorder_seek(g->cs, src, g->spec.leaf, c->vs, c->ve, g->spec.lo, false, NULL);
+	if (g->spec.has_hi)
+		c->ve = sift_col_gorder_seek(g->cs, src, g->spec.leaf, c->vs, c->ve, g->spec.hi, true, NULL);
 	if (c->vs >= c->ve && c->ns >= c->ne)
 		g->short_ |= cur_cut(g, c, false) || cur_cut(g, c, true);
 	else
@@ -353,15 +360,13 @@ sift_v1_gord_open(MemoryContext cx, const SiftV1GOrdSpec *spec)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftV1GOrd *g = palloc0(sizeof(SiftV1GOrd));
-	const SiftCGOrdWant want = {.rows = spec->rows,.desc = spec->desc,.nulls_first = spec->nulls_first};
-	int			grouped,
-				n;
+	const SiftCGOrdWant want = {.rows = spec->rows,.desc = spec->desc,.nulls_first = spec->nulls_first,.has_lo = spec->has_lo,.has_hi = spec->has_hi,.lo = spec->lo,.hi = spec->hi};
+	int			n;
 
 	g->spec = *spec;
 	g->reader = sift_v1_idx_reader.open(spec->heap, spec->index, spec->snapshot, cx, NULL);
 	g->cs = sift_v1_idx_colsource(g->reader);
-	n = sift_col_gorder_open(g->cs, spec->leaf, spec->rows, 0, NULL, NULL, &grouped, 0, &want);
-	SIFT_INVARIANT(n < 0 || grouped < 0, "the global order of leaf %d of index %u is grouped though the scan pins no group", spec->leaf, RelationGetRelid(spec->index));
+	n = sift_col_gorder_open(g->cs, spec->leaf, spec->rows, spec->npin, spec->pinleaf, spec->pinval, &g->grouped, 0, &want);
 	g->cur = palloc0(Max(n, 1) * sizeof(GCur));
 	for (int i = 0; i < n; i++)
 	{
@@ -388,6 +393,18 @@ sift_v1_gord_open(MemoryContext cx, const SiftV1GOrdSpec *spec)
 	g->nblocks = RelationGetNumberOfBlocks(spec->heap);
 	MemoryContextSwitchTo(old);
 	return g;
+}
+
+void
+sift_v1_gord_budget(SiftV1GOrd *g, uint64 budget)
+{
+	g->spec.budget = budget;
+}
+
+int
+sift_v1_gord_grouped(const SiftV1GOrd *g)
+{
+	return g->grouped;
 }
 
 void

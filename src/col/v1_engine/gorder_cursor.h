@@ -16,6 +16,8 @@
 #include "utils/relcache.h"
 #include "utils/snapshot.h"
 
+#include "col/v1/gorder/gorder.h"
+
 typedef struct SiftV1GOrd SiftV1GOrd;
 
 /* The key leaf of an index: the column of the index that holds the attribute alone, the attribute of the heap, and its type (int2, int4, int8, date, timestamp, timestamptz) */
@@ -31,6 +33,13 @@ typedef struct SiftV1GOrdSpec
 	bool		nulls_first;
 	uint32		rows;			/* the rows the scan will take: the order of the write buffers is sorted for so many */
 	uint64		budget;			/* the entries the walk may examine: past them it ends (sift_v1_gord_over) */
+	bool		has_lo;			/* the keys the walk reads are at least lo and at most hi: it starts at the bound and reads no NULL row */
+	bool		has_hi;
+	int64		lo;
+	int64		hi;
+	int			npin;			/* the equalities pinleaf[i] = pinval[i] of other leaves: a block sorted by one of them gives the entries of those groups only */
+	int			pinleaf[SIFT_GORD_PIN_MAX];
+	int64		pinval[SIFT_GORD_PIN_MAX];
 } SiftV1GOrdSpec;
 
 typedef struct SiftV1GRow
@@ -55,6 +64,10 @@ extern uint64 sift_v1_gord_examined(const SiftV1GOrd *g);
 extern bool sift_v1_gord_over(const SiftV1GOrd *g);
 /* A segment that keeps the ends of its order only has more entries after the last it gave: the rows given are the order's first, those it would give next are not known */
 extern bool sift_v1_gord_short(const SiftV1GOrd *g);
+/* The entries the walk may examine from now on (SiftV1GOrdSpec.budget) */
+extern void sift_v1_gord_budget(SiftV1GOrd *g, uint64 budget);
+/* The leaf of the pins whose groups the walk reads (-1: it reads the plain order, the pins say nothing of its rows) */
+extern int	sift_v1_gord_grouped(const SiftV1GOrd *g);
 extern void sift_v1_gord_close(SiftV1GOrd *g);
 
 #endif							/* SIFT_COL_V1_ENGINE_V1_GORDER_CURSOR_H */

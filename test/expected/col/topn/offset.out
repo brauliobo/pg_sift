@@ -67,8 +67,8 @@ SELECT result, count(*) FROM (
 GROUP BY 1 ORDER BY 1;
  result  | count 
 ---------+-------
- skipped |    48
- units   |    60
+ skipped |   104
+ units   |     4
 (2 rows)
 
 -- rows of the write buffer, deleted rows (the pages are not all-visible until a VACUUM) and updated rows

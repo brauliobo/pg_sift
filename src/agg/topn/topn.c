@@ -36,6 +36,7 @@
 #include "agg/topn/rows.h"
 #include "agg/topn/topn.h"
 #include "agg/settings.h"
+#include "core/errctx.h"
 #include "core/memtrack.h"
 
 
@@ -729,7 +730,7 @@ topn_run(TopNState *st, EState *estate)
 	SiftV6Vexpr quals;
 	bool		compiled,
 				opened;
-	bool		(*topn_open) (EState *estate, const SiftV6TopNSpec *spec, const SiftV6Input *in, const SiftV6Vexpr *quals, SiftV6TopNSource *dst);
+	bool		(*topn_open) (EState *estate, const SiftV6TopNSpec *spec, const SiftV6Input *in, const SiftV6Vexpr *quals, List *clauses, SiftV6TopNSource *dst);
 	Relation	source = sift_v6_source_open(st->spec->indexoid, st->spec->is_table, AccessShareLock, &in);
 
 	st->skip = st->spec->skips_offset ? sift_v6_offset_value(st->spec->offset, st->css.ss.ps.ps_ExprContext) : 0;
@@ -742,7 +743,7 @@ topn_run(TopNState *st, EState *estate)
 	st->ran = true;
 	topn_open = tournament_keys_ok(st->spec) ? sift_store_ops_for_oid(st->spec->indexoid, false)->order->topn_open : NULL;
 	opened = topn_open != NULL && tournament_rows(estate->es_param_list_info, st->spec, &st->spec->rows) &&
-		topn_open(estate, st->spec, &in, st->quals == NIL ? NULL : &quals, &st->src);
+		topn_open(estate, st->spec, &in, st->quals == NIL ? NULL : &quals, st->quals, &st->src);
 	if (!opened)
 	{
 		sift_v6_source_close(source, st->spec->is_table, NoLock);
@@ -762,10 +763,15 @@ topn_next(ScanState *ss)
 {
 	TopNState  *st = (TopNState *) ss;
 	TupleTableSlot *slot = ss->ss_ScanTupleSlot;
+	SiftErrCtx	ctx;
 	bool		fetched;
 
 	if (!st->ran)
+	{
+		sift_errctx_push(&ctx, st->spec->indexoid);
 		topn_run(st, ss->ps.state);
+		sift_errctx_pop(&ctx);
+	}
 	ExecClearTuple(slot);
 	if (st->sort != NULL)
 		return topn_sorted_next(st, slot);

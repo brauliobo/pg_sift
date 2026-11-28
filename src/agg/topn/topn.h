@@ -70,7 +70,7 @@ typedef struct SiftV6TopNSource
 	bool		global_order;	/* the winners are read off an order of the key the store keeps (the order arrays of Format 1), not off its parts */
 } SiftV6TopNSource;
 
-/* SiftOrderOps.topn_open: in is the columns the quals read; the source offers only the rows that pass quals (NULL: all) */
+/* SiftOrderOps.topn_open: in is the columns the quals read; the source offers only the rows that pass quals (NULL: all), which are the clauses of the query (Vars of spec->rti) compiled */
 
 extern PGDLLIMPORT const CustomScanMethods sift_agg_v6_topn_plan_methods;
 

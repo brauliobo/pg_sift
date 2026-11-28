@@ -12,12 +12,18 @@
 #include "postgres.h"
 
 #include "access/genam.h"
+#include "access/stratnum.h"
 #include "access/table.h"
 #include "access/tableam.h"
+#include "catalog/pg_am_d.h"
 #include "catalog/pg_type_d.h"
+#include "commands/defrem.h"
+#include "common/int.h"
 #include "executor/executor.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/primnodes.h"
+#include "rewrite/rewriteManip.h"
+#include "utils/array.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
@@ -143,6 +149,8 @@ rows_fold(const SiftV6Spec *spec, SiftV6Rows *rows, SiftV6Group *totals, struct 
 /* the entries the walk examines at most: a qual that few rows pass, or an order of dead rows, is read faster from the units */
 #define GORD_SCAN_MIN	4096
 #define GORD_SCAN_MULT	64
+/* ... when a filter the walk does not say is left: each entry it examines is a heap row, and past so many a row wanted the units the filter reads cost less */
+#define GORD_QUAL_MULT	16
 
 /* What the two Top-N entries of the store (the rows of scan_rows, the tournament of topn_open) tell of their sort: the columns of the index, the direction of the first, the rows they want */
 typedef struct GOrdShape
@@ -162,7 +170,10 @@ typedef struct GOrdPlan
 	int			nkeys;
 	AttrNumber	att[SIFT_V6_MAX_KEYS];	/* the attribute of the heap of each sort column */
 	Oid			typid[SIFT_V6_MAX_KEYS];
-	ExprState  *quals;
+	List	   *clauses;		/* the conjuncts of the scan over the heap row (Vars of varno 1) */
+	List	   *bounded;		/* ... that the bounds of the walk say */
+	List	   *pinned;			/* ... that pin i says (cur.pinleaf[i]) */
+	ExprState  *quals;			/* ... the others, which the heap row of an entry decides */
 	ExprContext *econtext;
 	bool		ties;			/* more sort columns than the first: the rows that tie on it are all read */
 	uint64		skip;			/* GOrdShape.skip */
@@ -186,6 +197,18 @@ int_key_type(Oid typid)
 	return typid == INT2OID || typid == INT4OID || typid == INT8OID || typid == DATEOID || typid == TIMESTAMPOID || typid == TIMESTAMPTZOID;
 }
 
+static int64
+key_of(Oid typid, Datum d)
+{
+	return typid == INT2OID ? DatumGetInt16(d) : typid == INT4OID || typid == DATEOID ? DatumGetInt32(d) : DatumGetInt64(d);
+}
+
+static Datum
+key_datum(Oid typid, int64 key)
+{
+	return typid == INT2OID ? Int16GetDatum((int16) key) : typid == INT4OID || typid == DATEOID ? Int32GetDatum((int32) key) : Int64GetDatum(key);
+}
+
 /* a node of a clause the heap row alone does not decide: a column that is not an attribute of the table, a parameter or a subquery */
 static bool
 beyond_heap_row(Node *n, void *natts)
@@ -205,28 +228,182 @@ json_key(const ScanKeyData *k)
 	return k->sk_strategy == COL_STRAT_JSONB_EXISTS || k->sk_strategy == COL_STRAT_JSONB_TYPE;
 }
 
-static bool
-gorder_quals(MemoryContext cx, const SiftV6Spec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, GOrdPlan *p)
+/* The index column of a heap attribute whose leaf holds it alone, as the leaf's number; -1: none */
+static int
+heap_att_leaf(Relation index, AttrNumber att)
 {
-	List	   *clauses;
+	const SiftSrcLayout *lay = sift_v1_reader_of(false)->layout(index);
+	const SiftSrcLeaf *leaf;
+
+	for (int i = 0; i < index->rd_index->indnatts; i++)
+		if (index->rd_index->indkey.values[i] == att)
+			return (leaf = sift_v1_att_leaf(lay, i + 1)) == NULL ? -1 : (int) (leaf - lay->leaf);
+	return -1;
+}
+
+/* The comparison a clause makes of an integer column with a constant of its type, as a btree strategy with the column on the left (0: it is not one) */
+static int
+int_cmp(Node *n, AttrNumber *att, int64 *val)
+{
+	const OpExpr *op = (const OpExpr *) n;
+	const Node *l,
+			   *r;
+	const Var  *v;
+	const Const *c;
+	int			strat;
+
+	if (!IsA(n, OpExpr) || list_length(op->args) != 2)
+		return 0;
+	l = linitial(op->args);
+	r = lsecond(op->args);
+	v = (const Var *) (IsA(l, Var) ? l : r);
+	c = (const Const *) (IsA(l, Var) ? r : l);
+	if (!IsA(v, Var) || !IsA(c, Const) || c->constisnull || c->consttype != v->vartype || !int_key_type(v->vartype))
+		return 0;
+	strat = get_op_opfamily_strategy(op->opno, get_opclass_family(GetDefaultOpClass(v->vartype, BTREE_AM_OID)));
+	if ((const Node *) v == r && strat != BTEqualStrategyNumber && strat != 0)
+		strat = BTMaxStrategyNumber + 1 - strat;
+	*att = v->varattno;
+	*val = key_of(v->vartype, c->constvalue);
+	return strat;
+}
+
+/* The bound a comparison sets on the first sort column; false: it sets none the walk can start or stop at */
+static bool
+key_bound(SiftV1GOrdSpec *cur, int strat, int64 val)
+{
+	int64		v = val;
+
+	if ((strat == BTLessStrategyNumber && pg_sub_s64_overflow(val, 1, &v)) || (strat == BTGreaterStrategyNumber && pg_add_s64_overflow(val, 1, &v)))
+		return false;
+	if (strat != BTLessStrategyNumber && strat != BTLessEqualStrategyNumber)
+	{
+		cur->lo = cur->has_lo ? Max(cur->lo, v) : v;
+		cur->has_lo = true;
+	}
+	if (strat != BTGreaterStrategyNumber && strat != BTGreaterEqualStrategyNumber)
+	{
+		cur->hi = cur->has_hi ? Min(cur->hi, v) : v;
+		cur->has_hi = true;
+	}
+	return true;
+}
+
+/* The values a clause pins another leaf to: an equality, or an IN list of constants of the column's type; 0: none (or more than the pins left) */
+static int
+pin_values(Node *n, AttrNumber *att, int64 *vals, int room)
+{
+	const ScalarArrayOpExpr *sa = (const ScalarArrayOpExpr *) n;
+	const Var  *v;
+	const Const *c;
+	Datum	   *elems;
+	bool	   *nulls;
+	int			nel,
+				strat = int_cmp(n, att, vals);
+	int16		len;
+	bool		byval;
+	char		align;
+
+	if (strat != 0 || !IsA(n, ScalarArrayOpExpr))
+		return strat == BTEqualStrategyNumber && room > 0;
+	v = linitial(sa->args);
+	c = lsecond(sa->args);
+	if (!sa->useOr || !IsA(v, Var) || !IsA(c, Const) || c->constisnull || !int_key_type(v->vartype) || get_element_type(c->consttype) != v->vartype ||
+		get_op_opfamily_strategy(sa->opno, get_opclass_family(GetDefaultOpClass(v->vartype, BTREE_AM_OID))) != BTEqualStrategyNumber)
+		return 0;
+	get_typlenbyvalalign(v->vartype, &len, &byval, &align);
+	deconstruct_array(DatumGetArrayTypeP(c->constvalue), v->vartype, len, byval, align, &elems, &nulls, &nel);
+	if (nel == 0 || nel > room)
+		return 0;
+	for (int i = 0; i < nel; i++)
+		if (nulls[i])
+			return 0;
+	for (int i = 0; i < nel; i++)
+		vals[i] = key_of(v->vartype, elems[i]);
+	*att = v->varattno;
+	return nel;
+}
+
+/* What the clauses say the walk reads: the bounds of the first sort column, and the groups of the other leaves they pin (one clause a leaf) */
+static void
+gorder_narrow(GOrdPlan *p, Relation index)
+{
+	foreach_ptr(Node, q, p->clauses)
+	{
+		AttrNumber	att;
+		int64		val;
+		const int	strat = int_cmp(q, &att, &val);
+		int			leaf,
+					n;
+		bool		taken = false;
+
+		if (strat != 0 && att == p->att[0] && key_bound(&p->cur, strat, val))
+		{
+			p->bounded = lappend(p->bounded, q);
+			continue;
+		}
+		n = pin_values(q, &att, p->cur.pinval + p->cur.npin, SIFT_GORD_PIN_MAX - p->cur.npin);
+		if (n == 0 || att == p->att[0] || (leaf = heap_att_leaf(index, att)) < 0)
+			continue;
+		for (int i = 0; i < p->cur.npin; i++)
+			taken |= p->cur.pinleaf[i] == leaf;
+		for (int i = 0; !taken && i < n; i++)
+		{
+			p->cur.pinleaf[p->cur.npin++] = leaf;
+			p->pinned = lappend(p->pinned, q);
+		}
+	}
+}
+
+/* The clauses of the scan over the heap row (Vars of varno 1, no parameter): false when one is not, and the walk cannot decide the rows */
+static bool
+gorder_quals(List *clauses, Relation heap, Relation index, GOrdPlan *p)
+{
 	int			natts = RelationGetNumberOfAttributes(heap);
 
-	for (int i = 0; i < nkeys; i++)
-		if (json_key(&keys[i]))
-			return false;
-	clauses = list_concat(sift_srcfold_scankey_quals(index, keys, nkeys), list_copy(spec->vqual));
 	foreach_ptr(Node, q, clauses)
 		if (beyond_heap_row(q, &natts))
 			return false;
-	if (clauses != NIL)
-	{
-		MemoryContext old = MemoryContextSwitchTo(cx);
+	p->clauses = clauses;
+	gorder_narrow(p, index);
+	return true;
+}
 
-		fix_opfuncids((Node *) clauses);
-		p->quals = ExecInitQual(clauses, NULL);
-		p->econtext = CreateStandaloneExprContext();
-		MemoryContextSwitchTo(old);
+/* The clauses the walk does not say, decided on the heap row of each entry: those of its bounds, and the pins of the leaf whose groups it reads, are the walk's */
+static void
+gorder_residual(MemoryContext cx, GOrdPlan *p, SiftV1GOrd *g)
+{
+	const int	grouped = sift_v1_gord_grouped(g);
+	List	   *rest = NIL;
+	MemoryContext old;
+
+	foreach_ptr(Node, q, p->clauses)
+	{
+		bool		said = list_member_ptr(p->bounded, q);
+
+		for (int i = 0; !said && i < p->cur.npin; i++)
+			said = p->cur.pinleaf[i] == grouped && list_nth(p->pinned, i) == q;
+		if (!said)
+			rest = lappend(rest, q);
 	}
+	if (rest == NIL)
+		return;
+	sift_v1_gord_budget(g, (uint64) GORD_QUAL_MULT * p->cur.rows);
+	old = MemoryContextSwitchTo(cx);
+	fix_opfuncids((Node *) rest);
+	p->quals = ExecInitQual(rest, NULL);
+	p->econtext = CreateStandaloneExprContext();
+	MemoryContextSwitchTo(old);
+}
+
+/* the clauses of the scan keys of the rows path and the quals no key says; false: a key no clause says */
+static bool
+rows_clauses(const SiftV6Spec *spec, Relation index, ScanKey keys, int nkeys, List **clauses)
+{
+	for (int i = 0; i < nkeys; i++)
+		if (json_key(&keys[i]))
+			return false;
+	*clauses = list_concat(sift_srcfold_scankey_quals(index, keys, nkeys), list_copy(spec->vqual));
 	return true;
 }
 
@@ -255,18 +432,6 @@ gorder_plan(const GOrdShape *sh, Relation heap, Relation index, Snapshot snap, G
 	p->cur = (SiftV1GOrdSpec) {.heap = heap,.index = index,.snapshot = snap,.leaf = leaf - lay->leaf,.heap_att = p->att[0],.typid = p->typid[0],.desc = sh->desc,
 		.nulls_first = sh->nulls_first,.rows = sh->rows,.budget = Max(GORD_SCAN_MIN, (uint64) GORD_SCAN_MULT * sh->rows)};
 	return true;
-}
-
-static int64
-key_of(Oid typid, Datum d)
-{
-	return typid == INT2OID ? DatumGetInt16(d) : typid == INT4OID || typid == DATEOID ? DatumGetInt32(d) : DatumGetInt64(d);
-}
-
-static Datum
-key_datum(Oid typid, int64 key)
-{
-	return typid == INT2OID ? Int16GetDatum((int16) key) : typid == INT4OID || typid == DATEOID ? Int32GetDatum((int32) key) : Int64GetDatum(key);
 }
 
 /* false: the row fails the quals of the scan */
@@ -342,7 +507,7 @@ gorder_walk(SiftV1GOrd *g, const GOrdPlan *p, uint32 rows, GOrdWinners *w)
 
 /* the winners of the order the stored segments and the write buffers give, as the snapshot sees them, in cx; false: the order cannot answer, and nothing was kept */
 static bool
-gorder_winners(MemoryContext cx, const GOrdPlan *p, uint32 rows, GOrdWinners *w, uint64 *examined)
+gorder_winners(MemoryContext cx, GOrdPlan *p, uint32 rows, GOrdWinners *w, uint64 *examined)
 {
 	SiftV1GOrd *g = sift_v1_gord_open(cx, &p->cur);
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -351,6 +516,7 @@ gorder_winners(MemoryContext cx, const GOrdPlan *p, uint32 rows, GOrdWinners *w,
 	*w = (GOrdWinners) {.nkeys = p->nkeys};
 	if (g != NULL)
 	{
+		gorder_residual(cx, p, g);
 		answered = gorder_walk(g, p, rows, w);
 		*examined = sift_v1_gord_examined(g);
 		sift_v1_gord_close(g);
@@ -373,11 +539,12 @@ gorder_rows(const SiftV6Spec *spec, SiftV6Rows *rows, Relation heap, Relation in
 	GOrdPlan	p;
 	GOrdWinners w = {0};
 	uint64		examined = 0;
+	List	   *clauses;
 	bool		answered;
 
 	get_ordering_op_properties(item->sortop, &opfamily, &opcintype, &cmptype);
 	sh.desc = cmptype == SIFT_CMP_GT;
-	answered = index != NULL && gorder_plan(&sh, heap, index, snap, &p) && gorder_quals(cx, spec, heap, index, keys, nkeys, &p) &&
+	answered = index != NULL && rows_clauses(spec, index, keys, nkeys, &clauses) && gorder_plan(&sh, heap, index, snap, &p) && gorder_quals(clauses, heap, index, &p) &&
 		gorder_winners(cx, &p, spec->topk, &w, &examined);
 	for (uint32 i = 0; answered && i < w.n; i++)
 		sift_v6_rows_put(rows, w.val + (size_t) i * w.nkeys, w.nul + (size_t) i * w.nkeys, w.tid[i]);
@@ -436,6 +603,17 @@ topn_unused(void *src, SiftTournament *t, const SiftTopNSchedTok *tok)
 	SIFT_INVARIANT(false, "the Top-N source of a Format 1 index has one unit, which is read");
 }
 
+/* the sort column of the heap attribute att (-1: none): its value is the winner's key, which the walk confirmed */
+static int
+sort_col(const GOrdPlan *p, AttrNumber att)
+{
+	for (int j = 0; j < p->nkeys; j++)
+		if (p->att[j] == att)
+			return j;
+	return -1;
+}
+
+/* the columns of a winner: the sort columns from its keys alone, any other from the heap row */
 static bool
 topn_fetch(void *src, const SiftTopNWinRow *w, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
 {
@@ -443,7 +621,20 @@ topn_fetch(void *src, const SiftTopNWinRow *w, const AttrNumber *attnos, int n, 
 	ItemPointerData tid;
 	bool		again = false,
 				dead;
+	int			keyed = 0;
 
+	for (int i = 0; i < n; i++)
+	{
+		const int	j = sort_col(&s->plan, attnos[i]);
+
+		if (j < 0)
+			break;
+		isnull[i] = (w->nulls >> j) & 1;
+		values[i] = isnull[i] ? (Datum) 0 : key_datum(s->plan.typid[j], w->key[j]);
+		keyed++;
+	}
+	if (keyed == n)
+		return true;
 	sift_key_to_tid(w->tid, &tid);
 	if (!table_index_fetch_tuple(s->fetch, &tid, s->snapshot, s->slot, &again, &dead))
 		return false;
@@ -463,9 +654,9 @@ topn_close(void *src)
 	MemoryContextDelete(s->cx);
 }
 
-/* false: the order cannot answer this run (a qual the heap rows decide, a segment that lacks the order, a walk that reads more than the units): the node sorts the rows of the source */
+/* false: the order cannot answer this run (a clause the heap row cannot decide, a segment that lacks the order, a walk that reads more than the units): the node sorts the rows of the source */
 static bool
-order_topn_open(EState *estate, const SiftV6TopNSpec *spec, const SiftV6Input *in, const SiftV6Vexpr *quals, SiftV6TopNSource *dst)
+order_topn_open(EState *estate, const SiftV6TopNSpec *spec, const SiftV6Input *in, const SiftV6Vexpr *quals, List *clauses, SiftV6TopNSource *dst)
 {
 	const GOrdShape sh = {.nkeys = spec->nkeys,.key = spec->key,.desc = spec->order[0].desc,.nulls_first = spec->order[0].nulls_first,.ties = spec->nkeys > 1,
 		.rows = (uint32) Min(spec->rows, SIFT_CORDER_MAX_ROWS + 1),.skip = spec->skip};
@@ -473,9 +664,12 @@ order_topn_open(EState *estate, const SiftV6TopNSpec *spec, const SiftV6Input *i
 	Relation	index = index_open(spec->indexoid, AccessShareLock);
 	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
 	TopNSrc    *s = MemoryContextAllocZero(cx, sizeof(TopNSrc));
+	List	   *heap_clauses = copyObject(clauses);
 	uint64		examined;
 
-	if (quals != NULL || !gorder_plan(&sh, heap, index, estate->es_snapshot, &s->plan) || !gorder_winners(cx, &s->plan, sh.rows, &s->w, &examined))
+	ChangeVarNodes((Node *) heap_clauses, spec->rti, 1, 0);
+	if (!gorder_plan(&sh, heap, index, estate->es_snapshot, &s->plan) || !gorder_quals(heap_clauses, heap, index, &s->plan) ||
+		!gorder_winners(cx, &s->plan, sh.rows, &s->w, &examined))
 	{
 		table_close(heap, NoLock);
 		index_close(index, NoLock);
