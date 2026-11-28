@@ -50,27 +50,28 @@ union_child(SiftV1ElemSpec *es, const SiftV1ElemSpec *a, int c)
 	return es->nchild++;
 }
 
-/* the columns of the run u added to the shared input and elements; false (both unchanged) when they do not fit, the elements are of another array or the run reads a ctid range */
+/* the columns of the run u added to the shared input and elements; false (both unchanged) when they do not fit, the elements are of another array, its tests read other arrays or the run
+ * reads a ctid range */
 static bool
 union_arm(SiftV6Input *in, SiftV1ElemSpec *es, bool *elems, const UnRun *u, ArmMap *m)
 {
 	SiftV6Input next = *in;
 	SiftV1ElemSpec enext = *es;
 
-	if (u->spec->tid_range)
+	if (u->spec->tid_range || u->nst > 1)
 		return false;
 	for (int i = 0; i < u->in.ncols; i++)
 		if ((m->col[i] = union_col(&next, &u->in.col[i])) < 0)
 			return false;
 	if (u->has_elems)
 	{
-		if (*elems && (enext.group_leaf != u->espec.group_leaf || enext.objects != u->espec.objects || enext.image != u->espec.image
-					   || enext.null_arrays != u->espec.null_arrays))
+		if (*elems && (enext.group_leaf != u->espec[0].group_leaf || enext.objects != u->espec[0].objects || enext.image != u->espec[0].image
+					   || enext.null_arrays != u->espec[0].null_arrays))
 			return false;
 		if (!*elems)
-			enext = (SiftV1ElemSpec) {.objects = u->espec.objects,.image = u->espec.image,.null_arrays = u->espec.null_arrays,.group_leaf = u->espec.group_leaf};
-		for (int c = 0; c < u->espec.nchild; c++)
-			if ((m->child[c] = union_child(&enext, &u->espec, c)) < 0)
+			enext = (SiftV1ElemSpec) {.objects = u->espec[0].objects,.image = u->espec[0].image,.null_arrays = u->espec[0].null_arrays,.group_leaf = u->espec[0].group_leaf};
+		for (int c = 0; c < u->espec[0].nchild; c++)
+			if ((m->child[c] = union_child(&enext, &u->espec[0], c)) < 0)
 				return false;
 		*elems = true;
 	}
@@ -91,19 +92,19 @@ arm_batch(UnRun *u, ArmMap *m, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
 	if (u->has_elems)
 	{
 		m->eb = *eb;
-		for (int c = 0; c < u->espec.nchild; c++)
+		for (int c = 0; c < u->espec[0].nchild; c++)
 		{
 			m->eb.child_data[c] = eb->child_data[m->child[c]];
 			m->eb.child_valid[c] = eb->child_valid[m->child[c]];
 		}
 	}
-	sift_v1_unnest_batch(u, &view, u->has_elems ? &m->eb : NULL);
+	sift_v1_unnest_batch(u, &view, u->has_elems ? (const SiftV1ElemBatch *const[]) {&m->eb} : NULL);
 }
 
 static void
 run_own_source(UnRun *u, Snapshot snap)
 {
-	const SiftV1Scan base = {.elem = u->has_elems ? &u->espec : NULL};
+	const SiftV1Scan base = un_scan(u, NULL);
 	const SiftV1Scan scan = sift_v1_spec_scan(&base, u->spec);
 	SiftV6Batch b;
 
@@ -137,6 +138,7 @@ sift_v1_unnest_run_arms(SiftV6FuseCohort *cohort, const SiftV6ScanArm *arms, Rel
 		alone[i] = !union_arm(&in, &es, &elems, &u[i], &m[i]);
 	}
 	scan.elem = elems ? &es : NULL;
+	scan.nelem = elems ? 1 : 0;
 	src = sift_v1_source_open(CurrentMemoryContext, snap, &in, NULL, &scan);
 	for (int i = 0; i < n; i++)
 		if (!alone[i])
@@ -144,7 +146,7 @@ sift_v1_unnest_run_arms(SiftV6FuseCohort *cohort, const SiftV6ScanArm *arms, Rel
 	while (src->next(src, &b))
 		for (int i = 0; i < n; i++)
 			if (!alone[i])
-				arm_batch(&u[i], &m[i], &b, elems ? sift_v1_source_elems(src) : NULL);
+				arm_batch(&u[i], &m[i], &b, elems ? sift_v1_source_elems(src)[0] : NULL);
 	src->close(src);
 	for (int i = 0; i < n; i++)
 	{

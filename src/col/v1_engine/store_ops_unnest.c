@@ -173,7 +173,7 @@ setup_pipe(UnRun *u, SiftV6Group *g, const SiftV6StarRun *star)
 	for (int i = 0; i < u->ncols; i++)
 		type[i] = col_vec_type(&u->cols[i]);
 	for (int c = 0; c < u->nel; c++)
-		type[u->ncols + c] = u->etype[c];
+		type[u->ncols + c] = u->st[0].etype[c];
 	for (int k = 0; k < spec->nderive; k++)
 		type[u->ncols + u->nel + k] = spec->derive[k].kind == SVD_PG_EXPR ? pg_vec_type(spec, &spec->derive[k]) : SVEC_F64;
 	for (int k = 0; k < u->ntests; k++)
@@ -278,7 +278,7 @@ compute_columns(UnRun *u, const SiftV6Batch *b, const SiftBatchSel *bs)
 
 /* the rows of the batch the WHERE keeps; a row whose array the leaves cannot hold has no flags of the tests, and is the heap's, whose row the whole WHERE decides */
 static void
-restrict_where(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
+restrict_where(UnRun *u, const SiftV6Batch *b)
 {
 	SiftBatchSel *bs = &u->bs;
 	uint64		keep[SIFT_VEC_WORDS];
@@ -288,10 +288,10 @@ restrict_where(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
 			u->wvecs[i] = (SiftVec *) &b->col[u->wcol[i]];
 	sift_clause_eval(&u->where, u->wvecs, b->n, keep);
 	for (int w = 0; w < (b->n + 63) / 64; w++)
-		bs->mask[w] &= keep[w] | (u->where_flags && eb != NULL ? eb->poison[w] : 0);
+		bs->mask[w] &= keep[w] | (u->where_flags ? ~u->held[w] : 0);
 }
 
-/* the rows of the batch the quals no scan key says keep, decided on the columns as the statement reads them; a row whose array the leaves cannot hold is the heap's, which tests it */
+/* the rows of the batch the quals no scan key says keep, decided on the columns as the statement reads them; a row whose arrays the leaves cannot hold is the heap's, which tests it */
 static void
 restrict_quals(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
 {
@@ -304,7 +304,7 @@ restrict_quals(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
 	bs->n_active = 0;
 	for (int w = 0; w < words; w++)
 	{
-		heap[w] = bs->mask[w] & eb->poison[w];
+		heap[w] = bs->mask[w] & u->poison[w];
 		bs->mask[w] &= ~heap[w];
 		bs->n_active += sift_pc64(bs->mask[w]);
 	}
@@ -317,18 +317,28 @@ restrict_quals(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
 		bs->mask[w] |= heap[w];
 }
 
+/* a row the leaves cannot hold: its pairs from the heap row, and its tests */
+static void
+heap_row(UnRun *u, const SiftV6Batch *b, uint32 row)
+{
+	if (u->ntests > 0)
+		sift_v1_unnest_tests_from_heap(u, b->tag[row], row);
+	else
+		sift_v1_unnest_emit_heap_row(u, b, row);
+}
+
 /* the pairs of the rows of the batch whose elements the leaves hold; the rows they cannot hold (poison) are read from their heap row */
 static void
 emit_elems(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
 {
 	SiftVec		ev[SIFT_V6_XELEM_COLS];
-	SiftUnnestIn in = {.lay = &eb->layout,.parent_mask = u->bs.mask,.poison = eb->poison,.doc_valid = eb->doc_valid,.left = u->x->elem.left};
+	SiftUnnestIn in = {.lay = &eb->layout,.parent_mask = u->bs.mask,.poison = u->poison,.doc_valid = eb->doc_valid,.left = u->x->elem.left};
 	SiftUnnestCursor cur = {0};
 	uint64		fallback[SIFT_VEC_WORDS] = {0};
 
 	MemoryContextReset(u->bcx);
 	for (int c = 0; c < u->nel; c++)
-		ev[c] = sift_v6_elem_col_vec(&u->x->elem, c, u->etype[c], eb->child_data[c], eb->child_valid[c], eb->layout.n_elems, u->bcx);
+		ev[c] = sift_v6_elem_col_vec(&u->x->elem, c, u->st[0].etype[c], eb->child_data[c], eb->child_valid[c], eb->layout.n_elems, u->bcx);
 	if (u->eev != NULL)
 	{
 		uint64	   *keep = MemoryContextAllocZero(u->bcx, ((eb->layout.n_elems + 63) / 64 + 1) * sizeof(uint64));
@@ -345,7 +355,7 @@ emit_elems(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
 	}
 	for (int w = 0; w < (b->n + 63) / 64; w++)
 		for (uint64 bits = fallback[w]; bits != 0; bits &= bits - 1)
-			sift_v1_unnest_emit_heap_row(u, b, w * 64 + (uint32) __builtin_ctzll(bits));
+			heap_row(u, b, w * 64 + (uint32) __builtin_ctzll(bits));
 }
 
 /* eb with the casts the leaf can answer and the rows that require PostgreSQL's cast marked as poison */
@@ -373,12 +383,18 @@ cast_elems(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
 }
 
 void
-sift_v1_unnest_batch(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *elems)
+sift_v1_unnest_batch(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *const *elems)
 {
-	const SiftV1ElemBatch *eb = cast_elems(u, b, elems);
+	const SiftV1ElemBatch *streams[SIFT_V6_XSTREAMS];
+	const SiftV1ElemBatch *const *eb = elems != NULL ? streams : NULL;
 	SiftBatchSel *bs = &u->bs;
 	const int	words = (b->n + 63) / 64;
 
+	if (elems != NULL)
+	{
+		memcpy(streams, elems, u->nst * sizeof(*streams));
+		streams[0] = cast_elems(u, b, streams[0]);
+	}
 	u->stats->batches++;
 	if (u->row_slot >= 0)
 		sift_v6_pipe_semi_reset(u->pipe);
@@ -387,23 +403,29 @@ sift_v1_unnest_batch(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *elem
 		bs->mask[w] = b->mask != NULL ? b->mask[w] : ~UINT64CONST(0);
 	if (b->n & 63)
 		bs->mask[words - 1] &= (UINT64CONST(1) << (b->n & 63)) - 1;
+	for (int w = 0; eb != NULL && w < words; w++)
+	{
+		u->poison[w] = 0;
+		for (int s = 0; s < u->nst; s++)
+			u->poison[w] |= eb[s]->poison[w];
+	}
 	if (u->ntests > 0)
 		sift_v1_unnest_decide_tests(u, b, eb);
 	if (u->has_where)
-		restrict_where(u, b, eb);
+		restrict_where(u, b);
 	compute_columns(u, b, bs);
 	if (u->bq != NULL && eb != NULL)
-		restrict_quals(u, b, eb);
+		restrict_quals(u, b, eb[0]);
 	for (int w = 0; w < words; w++)
 		u->stats->rows += sift_pc64(bs->mask[w]);
-	if (u->ntests > 0)
-		sift_v1_unnest_emit_tests(u, b);
+	if (u->x->row_tests)
+		sift_v1_unnest_emit_tested(u, b);
 	else if (eb != NULL)
-		emit_elems(u, b, eb);
+		emit_elems(u, b, eb[0]);
 	else
 		for (int w = 0; w < words; w++)
 			for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
-				sift_v1_unnest_emit_heap_row(u, b, w * 64 + (uint32) __builtin_ctzll(bits));
+				heap_row(u, b, w * 64 + (uint32) __builtin_ctzll(bits));
 }
 
 static const SiftVec *
@@ -447,10 +469,10 @@ setup_clauses(UnRun *u, Relation host)
 		for (int i = 0; i < spec->nfcols; i++)
 		{
 			u->wcol[i] = reads_batch(&spec->fcol[i]) ? sift_v1_unnest_col_index(u, &spec->fcol[i], false) : -1;
+			u->wvecs[i] = NULL;
 			if (sift_v6_col_is_flag(&spec->fcol[i]))
 			{
-				u->where_flags = true;
-				u->flag_used[spec->fcol[i].attno - SIFT_V6_XFLAG_VATT] = true;
+				u->flag_used[spec->fcol[i].attno - SIFT_V6_XFLAG_VATT] = u->where_flags = true;
 				u->wvecs[i] = &u->flagv[spec->fcol[i].attno - SIFT_V6_XFLAG_VATT];
 			}
 		}
@@ -493,7 +515,7 @@ source_quals(const UnRun *u, Relation host, ScanKey keys, int nkeys, SiftV6Input
 	return vx;
 }
 
-/* the columns the source of the run gives (u->in) and the elements it reads with them (u->espec when u->has_elems) */
+/* the columns the source of the run gives (u->in) and the elements of each array it reads with them (u->espec when u->has_elems) */
 static void
 source_input(UnRun *u, Relation heap, Relation index)
 {
@@ -508,13 +530,40 @@ source_input(UnRun *u, Relation heap, Relation index)
 	for (int i = 0; i < u->ncols; i++)
 		u->in.col[i] = (SiftV6InCol) {.attno = u->cols[i].attno,.typid = u->cols[i].typid,.scale = u->cols[i].scale,.type = col_vec_type(&u->cols[i])};
 	u->in.ncols = u->ncols;
-	for (int c = 0; c < u->nel; c++)
-		type[c] = un_vec_type(sift_v6_class(sift_v6_elem_read_type(&u->x->elem, c)));
-	memcpy(leaf, u->x->elem.col_leaf, sizeof(leaf));
-	u->has_elems = u->x->elem.image != 0 ? sift_v1_image_spec(lay, u->x->elem.group_leaf, u->x->elem.image, type[0], &u->espec) :
-		sift_v1_elem_spec(lay, u->x->elem.group_leaf, u->nel, leaf, type, u->x->elem.col_kind, &u->espec);
-	u->espec.objects = u->x->elem.fn == SV6E_RECORDSET || u->x->elem.fn == SV6E_PATH;
-	u->espec.null_arrays = u->x->elem.fn == SV6E_UNNEST;
+	u->has_elems = true;
+	for (int s = 0; s < u->nst; s++)
+	{
+		const SiftV6XElem *el = u->st[s].el;
+
+		for (int c = 0; c < el->ncols; c++)
+			type[c] = un_vec_type(sift_v6_class(sift_v6_elem_read_type(el, c)));
+		memcpy(leaf, el->col_leaf, sizeof(leaf));
+		u->has_elems &= el->image != 0 ? sift_v1_image_spec(lay, el->group_leaf, el->image, type[0], &u->espec[s]) :
+			sift_v1_elem_spec(lay, el->group_leaf, el->ncols, leaf, type, el->col_kind, &u->espec[s]);
+		u->espec[s].objects = el->fn == SV6E_RECORDSET || el->fn == SV6E_PATH;
+		u->espec[s].null_arrays = el->fn == SV6E_UNNEST;
+	}
+}
+
+/* array s of the run: its columns, and how a row read from the heap gives it */
+static void
+stream_open(UnRun *u, int s)
+{
+	UnStream   *st = &u->st[s];
+	const SiftV6XElem *el = sift_v6_ext_stream(u->x, s);
+	const Expr *arr = sift_v6_ext_stream_array(u->x, s);
+
+	st->el = el;
+	for (int c = 0; c < el->ncols; c++)
+		st->etype[c] = un_vec_type(sift_v6_class(el->col_type[c]));
+	if (el->fn == SV6E_UNNEST)
+		get_typlenbyvalalign(el->type, &st->typlen, &st->typbyval, &st->typalign);
+	else if (!sift_v6_elem_fn_tests_only(el->fn))
+		st->rec = sift_v6_recfn_new(CurrentMemoryContext, el, sift_v6_ext_stream_names(u->x, s));
+	if (arr != NULL)
+		st->arr = sift_v1_unnest_heap_expr(u, unconstify(Expr *, arr));
+	else
+		sift_v1_unnest_heap_att(u, st->heap_att = un_heap_column(u, el->attno));
 }
 
 /*
@@ -561,13 +610,7 @@ sift_v1_unnest_open(UnRun *u, const SiftV6Spec *spec, SiftV6Group *g, Relation h
 	u->stats = stats;
 	u->nel = u->x->elem.ncols;
 	u->ntests = u->x->ntests;
-	for (int c = 0; c < u->nel; c++)
-		u->etype[c] = un_vec_type(sift_v6_class(u->x->elem.col_type[c]));
-	u->heap_att = un_heap_column(u, u->x->elem.attno);
-	if (u->x->elem.fn == SV6E_UNNEST)
-		get_typlenbyvalalign(u->x->elem.type, &u->typlen, &u->typbyval, &u->typalign);
-	else if (!sift_v6_elem_fn_tests_only(u->x->elem.fn))
-		u->rec = sift_v6_recfn_new(CurrentMemoryContext, &u->x->elem, u->x->elem_names);
+	u->nst = 1 + u->x->nstreams;
 	u->bcx = sift_mem_allocset_create(CurrentMemoryContext, "sift v1 unnest heap rows");
 	u->cast_cx = sift_v6_elem_int_cast(&u->x->elem, 1) ? sift_mem_allocset_create(CurrentMemoryContext, "sift v1 unnest casts") : NULL;
 	u->pidx = palloc(SIFT_VEC_LEN * sizeof(uint32));
@@ -577,11 +620,9 @@ sift_v1_unnest_open(UnRun *u, const SiftV6Spec *spec, SiftV6Group *g, Relation h
 	u->month_unit = CStringGetTextDatum("month");
 	sift_v1_unnest_heap_open(u, heap);
 	u->hqual = sift_v1_unnest_heap_qual(u);
-	if (u->x->elem_array != NIL)
-		u->arr = sift_v1_unnest_heap_expr(u, linitial(u->x->elem_array));
-	else
-		sift_v1_unnest_heap_att(u, u->heap_att);
-	u->probe = u->rec != NULL ? sift_v6_late_probe_open(u->x->late_probe, u->x->late_where, u->estate, u->rec) : NULL;
+	for (int s = 0; s < u->nst; s++)
+		stream_open(u, s);
+	u->probe = u->st[0].rec != NULL ? sift_v6_late_probe_open(u->x->late_probe, u->x->late_where, u->estate, u->st[0].rec) : NULL;
 	foreach_ptr(Var, v, pull_var_clause((Node *) u->x->late_probe, 0))
 		if (v->varno != INNER_VAR)
 			sift_v1_unnest_heap_att(u, v->varattno);
@@ -615,9 +656,11 @@ void
 sift_v1_unnest_read(UnRun *u, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const SiftV1Range *range)
 {
 	SiftV6Batch b;
-	const SiftV1Scan base = {.range = range,.elem = u->has_elems ? &u->espec : NULL,.cube = u->cube,.elems = u->elems};
-	const SiftV1Scan scan = sift_v1_spec_scan(&base, u->spec);
+	SiftV1Scan	scan = un_scan(u, range);
 
+	scan.cube = u->cube;
+	scan.elems = u->elems;
+	scan = sift_v1_spec_scan(&scan, u->spec);
 	u->src = sift_v1_source_open(CurrentMemoryContext, snap, &u->in, source_quals(u, u->spec->is_table ? heap : index, keys, nkeys, &u->in), &scan);
 	while (u->src->next(u->src, &b))
 		sift_v1_unnest_batch(u, &b, u->has_elems ? sift_v1_source_elems(u->src) : NULL);

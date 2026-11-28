@@ -27,6 +27,15 @@ typedef struct SiftV1TextTest
 
 #define SIFT_V1_MAX_TEXT_TESTS	8
 
+/* A shredded array of the scan: its reader, the slots of read_vec of its lengths leaf and of its element columns */
+typedef struct SiftV1SrcElems
+{
+	SiftV1Elems *elems;
+	int			group;
+	int			nchild;
+	int			child[SIFT_V1_MAX_ELEM_COLS];
+} SiftV1SrcElems;
+
 typedef struct SiftV1Src
 {
 	SiftV6Source base;
@@ -62,13 +71,11 @@ typedef struct SiftV1Src
 	const SiftSrcLeaf *mask_leaf[SIFT_V6_MAX_MASKS];
 	int			mask_read[SIFT_V6_MAX_MASKS];
 	int			nread;
-	int			read_leaf[SIFT_V6_MAX_COLS + SIFT_V6_MAX_MASKS + SIFT_V1_MAX_ELEM_COLS + 1];	/* the distinct leaves of a unit that are read: one read of a leaf is valid until the next of the same leaf */
-	SiftSrcVec	read_vec[SIFT_V6_MAX_COLS + SIFT_V6_MAX_MASKS + SIFT_V1_MAX_ELEM_COLS + 1];
-	SiftV1Elems *elems;			/* the shredded array of the scan: the slots of read_vec of its lengths leaf and of its element columns, and its elements for the rows of the batch */
-	int			elem_group;
-	int			nelem_child;
-	int			elem_child[SIFT_V1_MAX_ELEM_COLS];
-	const SiftV1ElemBatch *elem_batch;
+	int			read_leaf[SIFT_V6_MAX_COLS + SIFT_V6_MAX_MASKS + SIFT_V1_MAX_ELEM_ARRAYS * (SIFT_V1_MAX_ELEM_COLS + 1)];	/* the distinct leaves of a unit that are read: one read of a leaf is valid until the next of the same leaf */
+	SiftSrcVec	read_vec[SIFT_V6_MAX_COLS + SIFT_V6_MAX_MASKS + SIFT_V1_MAX_ELEM_ARRAYS * (SIFT_V1_MAX_ELEM_COLS + 1)];
+	int			nelem;			/* the shredded arrays of the scan */
+	SiftV1SrcElems elem[SIFT_V1_MAX_ELEM_ARRAYS];
+	const SiftV1ElemBatch *elem_batch[SIFT_V1_MAX_ELEM_ARRAYS];
 	SiftSrcUnit unit;
 	bool		in_unit;
 	bool		vet_unit;		/* the unit has rows on a heap page that is not all-visible: its rows end the batch, which checks the ones its quals keep (sift_v1_src_vet) */

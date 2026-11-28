@@ -30,38 +30,17 @@ sift_v1_unnest_setup_tests(UnRun *u)
 	}
 }
 
+/* the element columns of array s of the batch */
 static void
-elem_vecs(const UnRun *u, const SiftV1ElemBatch *eb, SiftVec *ev)
+elem_vecs(const UnRun *u, int s, const SiftV1ElemBatch *eb, SiftVec *ev)
 {
-	for (int c = 0; c < u->nel; c++)
-		ev[c] = sift_v6_elem_col_vec(&u->x->elem, c, u->etype[c], eb->child_data[c], eb->child_valid[c], eb->layout.n_elems, u->bcx);
+	const SiftV6XElem *el = sift_v6_ext_stream(u->x, s);
+
+	for (int c = 0; c < el->ncols; c++)
+		ev[c] = sift_v6_elem_col_vec(el, c, u->st[s].etype[c], eb->child_data[c], eb->child_valid[c], eb->layout.n_elems, u->bcx);
 }
 
-/* the tests of the rows of the batch the layout holds, and the rows of those that fail one the statement keeps its rows by leave the batch; the others are the heap's */
-static void
-decide_tests(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
-{
-	const uint32 words = (b->n + 63) / 64;
-	SiftVec		ev[SIFT_V6_XELEM_COLS];
-
-	for (uint32 w = 0; w < words; w++)
-		u->held[w] = u->bs.mask[w] & ~eb->poison[w];
-	elem_vecs(u, eb, ev);
-	sift_v6_row_tests_eval(u->tests, &(SiftV6StreamIn) {.lay = &eb->layout,.doc_valid = eb->doc_valid,.ev = ev}, b->col, u->outer_slot, u->held, u->yes, u->known);
-	for (int k = 0; k < u->ntests; k++)
-	{
-		const SiftV6XTest *xt = &u->x->test[k];
-
-		for (uint32 w = 0; w < words; w++)
-		{
-			const uint64 pass = xt->need == 0 ? ~UINT64CONST(0) : xt->need == 1 ? u->yes[k][w] : xt->nullable ? u->known[k][w] & ~u->yes[k][w] : ~u->yes[k][w];
-
-			u->bs.mask[w] &= ~u->held[w] | pass;
-		}
-	}
-}
-
-/* the flag of each row of the batch the statement's FILTERs read, for the rows the layout holds */
+/* the flag of each row of the batch the statement reads, for the rows the layouts hold */
 static void
 fill_flags(UnRun *u, uint32 n)
 {
@@ -79,16 +58,46 @@ fill_flags(UnRun *u, uint32 n)
 	}
 }
 
-/* the rows of the batch the tests keep: one pair each, whose columns are those of the table and the flags; the rows the leaves cannot hold are the caller's, from the heap */
-static void
-emit_tested(UnRun *u, uint32 n, uint64 *fallback)
+/* the tests of the rows of the batch the layouts hold, and the rows of those that fail one the statement keeps its rows by leave the batch; the others are the heap's */
+void
+sift_v1_unnest_decide_tests(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *const *eb)
 {
-	const uint32 words = (n + 63) / 64;
+	const uint32 words = (b->n + 63) / 64;
+	SiftVec		ev[SIFT_V6_XSTREAMS][SIFT_V6_XELEM_COLS];
+	SiftV6StreamIn in[SIFT_V6_XSTREAMS];
+
+	MemoryContextReset(u->bcx);
+	memset(u->held, 0, sizeof(u->held));
+	for (int s = 0; eb != NULL && s < u->nst; s++)
+	{
+		elem_vecs(u, s, eb[s], ev[s]);
+		in[s] = (SiftV6StreamIn) {.lay = &eb[s]->layout,.doc_valid = eb[s]->doc_valid,.ev = ev[s]};
+	}
+	for (uint32 w = 0; eb != NULL && w < words; w++)
+		u->held[w] = u->bs.mask[w] & ~u->poison[w];
+	if (eb != NULL)
+		sift_v6_row_tests_eval(u->tests, in, b->col, u->outer_slot, u->held, u->yes, u->known);
+	for (int k = 0; k < u->ntests; k++)
+	{
+		const SiftV6XTest *xt = &u->x->test[k];
+
+		for (uint32 w = 0; w < words; w++)
+		{
+			const uint64 pass = xt->need == 0 ? ~UINT64CONST(0) : xt->need == 1 ? u->yes[k][w] : xt->nullable ? u->known[k][w] & ~u->yes[k][w] : ~u->yes[k][w];
+
+			u->bs.mask[w] &= ~u->held[w] | pass;
+		}
+	}
+	fill_flags(u, b->n);
+}
+
+void
+sift_v1_unnest_emit_tested(UnRun *u, const SiftV6Batch *b)
+{
+	const uint32 words = (b->n + 63) / 64;
 	uint32		m = 0;
 
 	for (uint32 w = 0; w < words; w++)
-	{
-		fallback[w] = u->bs.mask[w] & ~u->held[w];
 		for (uint64 bits = u->bs.mask[w] & u->held[w]; bits != 0; bits &= bits - 1)
 		{
 			u->pidx[m] = w * 64 + (uint32) __builtin_ctzll(bits);
@@ -99,9 +108,11 @@ emit_tested(UnRun *u, uint32 n, uint64 *fallback)
 				m = 0;
 			}
 		}
-	}
 	if (m > 0)
 		sift_v1_unnest_emit_pairs(u, u->fv, NULL, m);
+	for (uint32 w = 0; w < words; w++)
+		for (uint64 bits = u->bs.mask[w] & ~u->held[w]; bits != 0; bits &= bits - 1)
+			sift_v1_unnest_tests_from_heap(u, b->tag[w * 64 + (uint32) __builtin_ctzll(bits)], w * 64 + (uint32) __builtin_ctzll(bits));
 }
 
 typedef union HeapCell
@@ -129,20 +140,45 @@ heap_outer(UnRun *u, int k, int c, HeapCell *cell, uint64 *valid)
 	return (SiftVec) {.data = cell,.valid = valid,.len = 1,.all_valid = false,.dense = true,.type = type == FLOAT8OID ? SVEC_F64 : SVEC_I64};
 }
 
-/* every test of the heap row: a jsonpath is the call itself, an EXISTS the test of the elements the function gives; *err: the error of a function the join's conditions alone read */
+/* the tests of array s of the heap row that its elements decide (an EXISTS); *err: the error of a function the join's conditions alone read */
 static void
-heap_flags(UnRun *u, bool *yes, bool *known, ErrorData **err)
+heap_stream_flags(UnRun *u, int s, const bool *elems, bool *yes, ErrorData **err)
 {
 	SiftVec		ev[SIFT_V6_XELEM_COLS] = {0};
+	SiftV6RecFn *rec = u->st[s].rec;
 	ErrorData **late = NULL;
-	uint32		nel = 0;
-	bool		have = false;
+	const uint32 nel = sift_v1_unnest_heap_elems(u, s, ev, sift_v6_stream_joined(u->x, s) ? err : NULL);
 
+	if (*err != NULL)
+		return;
+	if (nel > 0 && rec != NULL)
+	{
+		late = MemoryContextAllocZero(u->bcx, nel * sizeof(ErrorData *));
+		sift_v6_recfn_values(rec, NULL, u->bcx, ev, nel, late);
+	}
 	for (int k = 0; k < u->ntests; k++)
 	{
 		SiftVec		outer[SIFT_V6_XCMPS];
 		HeapCell	cell[SIFT_V6_XCMPS];
 		uint64		valid[SIFT_V6_XCMPS];
+
+		if (!elems[k] || u->x->test[k].stream != s)
+			continue;
+		for (int c = 0; c < u->x->test[k].ncmps; c++)
+			outer[c] = heap_outer(u, k, c, &cell[c], &valid[c]);
+		yes[k] = nel > 0 && sift_v6_row_test_one(u->tests, k, ev, nel, outer, late);
+	}
+}
+
+/* every test of the heap row: a jsonpath is the call itself, an EXISTS the test of the elements of its array */
+static void
+heap_flags(UnRun *u, bool *yes, bool *known, ErrorData **err)
+{
+	bool		elems[SIFT_V6_XTESTS] = {0};
+	bool		streams[SIFT_V6_XSTREAMS] = {0};
+
+	for (int k = 0; k < u->ntests; k++)
+	{
 		bool		isnull;
 
 		known[k] = true;
@@ -155,18 +191,11 @@ heap_flags(UnRun *u, bool *yes, bool *known, ErrorData **err)
 			yes[k] = !isnull && DatumGetBool(d);
 			continue;
 		}
-		if (!have && (nel = sift_v1_unnest_heap_elems(u, ev, sift_v6_stream_joined(u->x, 0) ? err : NULL)) > 0 && u->rec != NULL)
-		{
-			late = MemoryContextAllocZero(u->bcx, nel * sizeof(ErrorData *));
-			sift_v6_recfn_values(u->rec, NULL, u->bcx, ev, nel, late);
-		}
-		have = true;
-		if (*err != NULL)
-			return;
-		for (int c = 0; c < u->x->test[k].ncmps; c++)
-			outer[c] = heap_outer(u, k, c, &cell[c], &valid[c]);
-		yes[k] = nel > 0 && sift_v6_row_test_one(u->tests, k, ev, nel, outer, late);
+		elems[k] = streams[u->x->test[k].stream] = true;
 	}
+	for (int s = 0; *err == NULL && s < u->nst; s++)
+		if (streams[s])
+			heap_stream_flags(u, s, elems, yes, err);
 }
 
 static bool
@@ -175,24 +204,26 @@ need_met(const SiftV6XTest *xt, bool yes, bool known)
 	return xt->need == 0 || (xt->need == 1 ? yes : xt->nullable ? known && !yes : !yes);
 }
 
-/* a row the leaves cannot hold: its tests from the heap row, the pair it gives when the statement keeps it */
-static void
-tests_from_heap(UnRun *u, uint64 tag, uint32 row)
+void
+sift_v1_unnest_tests_from_heap(UnRun *u, uint64 tag, uint32 row)
 {
 	MemoryContext old = MemoryContextSwitchTo(u->bcx);
 	bool		yes[SIFT_V6_XTESTS],
 				known[SIFT_V6_XTESTS];
 	bool		kept = sift_v1_unnest_heap_load(u, tag);
 	ErrorData  *err = NULL;
+	SiftVec		none[SIFT_V6_XELEM_COLS] = {0};
 
 	if (kept)
 		heap_flags(u, yes, known, &err);
 	if (err != NULL)
 	{
+		for (int c = 0; c < u->nel; c++)
+			none[c].type = u->st[0].etype[c];
 		u->pidx[0] = row;
 		u->eidx[0] = SIFT_GATHER_NONE;
 		u->pipe->late_row = err;
-		sift_v1_unnest_emit_pairs(u, u->fv, NULL, 1);
+		sift_v1_unnest_emit_pairs(u, u->fv, none, 1);
 		u->pipe->late_row = NULL;
 		kept = false;
 	}
@@ -203,33 +234,13 @@ tests_from_heap(UnRun *u, uint64 tag, uint32 row)
 		u->flag_data[k][row] = yes[k];
 		u->flag_valid[k][row >> 6] |= (uint64) (!u->x->test[k].nullable || known[k]) << (row & 63);
 	}
-	if (kept)
+	if (kept && u->x->row_tests)
 	{
 		u->pidx[0] = row;
 		u->eidx[0] = SIFT_GATHER_NONE;
 		sift_v1_unnest_emit_pairs(u, u->fv, NULL, 1);
 	}
+	else if (kept)
+		sift_v1_unnest_emit_loaded_row(u, row);
 	MemoryContextSwitchTo(old);
-}
-
-void
-sift_v1_unnest_decide_tests(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
-{
-	MemoryContextReset(u->bcx);
-	memset(u->held, 0, sizeof(u->held));
-	if (eb != NULL)
-		decide_tests(u, b, eb);
-	fill_flags(u, b->n);
-}
-
-void
-sift_v1_unnest_emit_tests(UnRun *u, const SiftV6Batch *b)
-{
-	const uint32 words = (b->n + 63) / 64;
-	uint64		fallback[SIFT_VEC_WORDS] = {0};
-
-	emit_tested(u, b->n, fallback);
-	for (uint32 w = 0; w < words; w++)
-		for (uint64 bits = fallback[w]; bits != 0; bits &= bits - 1)
-			tests_from_heap(u, b->tag[w * 64 + (uint32) __builtin_ctzll(bits)], w * 64 + (uint32) __builtin_ctzll(bits));
 }

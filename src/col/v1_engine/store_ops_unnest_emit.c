@@ -150,17 +150,17 @@ sift_v1_unnest_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, u
 	sift_v1_unnest_run_pairs(u, m);
 }
 
-/* the elements of the array of a row as columns: unnest(array) of a NULL or empty array has none */
+/* the elements of an array of a row as columns: unnest(array) of a NULL or empty array has none */
 static uint32
-array_elems(UnRun *u, Datum d, SiftVec *ev)
+array_elems(UnRun *u, const UnStream *st, Datum d, SiftVec *ev)
 {
 	Datum	   *elems = NULL;
 	bool	   *nulls = NULL;
 	int			nel = 0;
-	const size_t w = sift_gather_width(u->etype[0]);
+	const size_t w = sift_gather_width(st->etype[0]);
 
-	deconstruct_array(DatumGetArrayTypeP(d), u->x->elem.type, u->typlen, u->typbyval, u->typalign, &elems, &nulls, &nel);
-	ev[0] = (SiftVec) {.type = u->etype[0],.all_valid = false};
+	deconstruct_array(DatumGetArrayTypeP(d), st->el->type, st->typlen, st->typbyval, st->typalign, &elems, &nulls, &nel);
+	ev[0] = (SiftVec) {.type = st->etype[0],.all_valid = false};
 	ev[0].data = MemoryContextAllocAligned(u->bcx, Max((size_t) nel, 1) * w + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 	ev[0].valid = palloc0(((nel + 63) / 64 + 1) * sizeof(uint64));
 	for (int k = 0; k < nel; k++)
@@ -168,14 +168,14 @@ array_elems(UnRun *u, Datum d, SiftVec *ev)
 		if (nulls[k])
 			continue;
 		ev[0].valid[k >> 6] |= UINT64CONST(1) << (k & 63);
-		if (u->etype[0] == SVEC_STRVIEW)
+		if (st->etype[0] == SVEC_STRVIEW)
 		{
 			struct varlena *t = pg_detoast_datum_packed((struct varlena *) DatumGetPointer(elems[k]));
 
 			((SiftStrView *) ev[0].data)[k] = sift_vstr_make(VARDATA_ANY(t), VARSIZE_ANY_EXHDR(t));
 		}
 		else
-			((int64 *) ev[0].data)[k] = u->x->elem.type == INT2OID ? DatumGetInt16(elems[k]) : u->x->elem.type == INT4OID ? DatumGetInt32(elems[k]) : DatumGetInt64(elems[k]);
+			((int64 *) ev[0].data)[k] = st->el->type == INT2OID ? DatumGetInt16(elems[k]) : st->el->type == INT4OID ? DatumGetInt32(elems[k]) : DatumGetInt64(elems[k]);
 	}
 	return (uint32) nel;
 }
@@ -328,24 +328,16 @@ sift_v1_unnest_heap_load(UnRun *u, uint64 tag)
 	return u->hqual == NULL || ExecQual(u->hqual, u->econtext);
 }
 
-/* the array of the row loaded: its column, or the expression of the columns of the row */
-static Datum
-heap_array(UnRun *u, bool *isnull)
-{
-	if (u->arr != NULL)
-		return ExecEvalExprSwitchContext(u->arr, u->econtext, isnull);
-	return slot_getattr(u->heap_slot, u->heap_att, isnull);
-}
-
 uint32
-sift_v1_unnest_heap_elems(UnRun *u, SiftVec *ev, ErrorData **err)
+sift_v1_unnest_heap_elems(UnRun *u, int s, SiftVec *ev, ErrorData **err)
 {
+	const UnStream *st = &u->st[s];
 	bool		isnull;
-	const Datum d = heap_array(u, &isnull);
+	const Datum d = st->arr != NULL ? ExecEvalExprSwitchContext(st->arr, u->econtext, &isnull) : slot_getattr(u->heap_slot, st->heap_att, &isnull);
 
 	if (isnull)
 		return 0;
-	return u->rec != NULL ? sift_v6_recfn_call(u->rec, d, u->bcx, ev, err) : array_elems(u, d, ev);
+	return st->rec != NULL ? sift_v6_recfn_call(st->rec, d, u->bcx, ev, err) : array_elems(u, st, d, ev);
 }
 
 /* the row of an EXISTS whose function raised: one pair with no element, which raises the error when it reaches the test (agg/pipe.h) */
@@ -359,9 +351,9 @@ emit_late_row(UnRun *u, const SiftVec *ev, uint32 row, ErrorData *err)
 	u->pipe->late_row = NULL;
 }
 
-/* a row of the batch: the array of its heap row taken apart as the function does, NULL and empty arrays included, errors included */
+/* the row loaded: the array of its heap row taken apart as the function does, NULL and empty arrays included, errors included */
 void
-sift_v1_unnest_emit_heap_row(UnRun *u, const SiftV6Batch *b, uint32 row)
+sift_v1_unnest_emit_loaded_row(UnRun *u, uint32 row)
 {
 	MemoryContext old = MemoryContextSwitchTo(u->bcx);
 	SiftVec		ev[SIFT_V6_XELEM_COLS] = {0};
@@ -371,21 +363,22 @@ sift_v1_unnest_emit_heap_row(UnRun *u, const SiftV6Batch *b, uint32 row)
 	uint32		nel;
 
 	for (int c = 0; c < u->nel; c++)
-		ev[c].type = u->etype[c];
-	MemoryContextReset(u->bcx);
-	if (!sift_v1_unnest_heap_load(u, b->tag[row]))
-	{
-		MemoryContextSwitchTo(old);
-		return;
-	}
-	nel = sift_v1_unnest_heap_elems(u, ev, u->x->elem.semi ? &err : NULL);
+		ev[c].type = u->st[0].etype[c];
+	nel = sift_v1_unnest_heap_elems(u, 0, ev, u->x->elem.semi ? &err : NULL);
 	if (err != NULL)
-	{
 		emit_late_row(u, ev, row, err);
-		MemoryContextSwitchTo(old);
-		return;
+	else
+	{
+		keep = sift_v6_late_keep(u->probe, u->eev, u->st[0].rec, u->econtext, u->bcx, ev, nel, &late);
+		sift_v1_unnest_emit_row(u, u->fv, ev, keep, nel, row, late);
 	}
-	keep = sift_v6_late_keep(u->probe, u->eev, u->rec, u->econtext, u->bcx, ev, nel, &late);
-	sift_v1_unnest_emit_row(u, u->fv, ev, keep, nel, row, late);
 	MemoryContextSwitchTo(old);
+}
+
+void
+sift_v1_unnest_emit_heap_row(UnRun *u, const SiftV6Batch *b, uint32 row)
+{
+	MemoryContextReset(u->bcx);
+	if (sift_v1_unnest_heap_load(u, b->tag[row]))
+		sift_v1_unnest_emit_loaded_row(u, row);
 }
