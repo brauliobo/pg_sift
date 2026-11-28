@@ -49,22 +49,22 @@ leaf_value(const ColView *cv, int r)
 	return v;
 }
 
-static bool
-index_datum(const V6Col *c, const ColView *views, int r, MemoryContext cx, Datum *d)
+bool
+sift_f2_index_datum(const SiftColDef *def, Oid typid, int16 typlen, bool typbyval, const ColView *head, int r, MemoryContext cx, Datum *d)
 {
 	SiftColValue v[SIFT_COL_MAX_LANES];
-	const int	lanes = sift_col_def_value_lanes(c->def);
+	const int	lanes = sift_col_def_value_lanes(def);
 
 	for (int k = 0; k < lanes; k++)
-		v[k] = leaf_value(&views[c->leaf + k], r);
+		v[k] = leaf_value(&head[k], r);
 	if (v[0].isnull)
 	{
-		if (c->def->type != SIFT_COLT_NUMERIC || !nan_cell(&views[c->leaf], r))
+		if (def->type != SIFT_COLT_NUMERIC || !nan_cell(head, r))
 			return false;
 		*d = nan_numeric();
 		return true;
 	}
-	*d = sift_col_values_datum(c->def, c->typid, c->typlen, c->typbyval, v, cx);
+	*d = sift_col_values_datum(def, typid, typlen, typbyval, v, cx);
 	return true;
 }
 
@@ -128,7 +128,7 @@ sift_f2_v6_fill_datum(V6Col *c, const ColView *views, int off, int n, MemoryCont
 
 			if (i >= n)
 				break;
-			if (c->is_table ? table_datum(c, head, off + i, cx, &out[i]) : index_datum(c, views, off + i, cx, &out[i]))
+			if (c->is_table ? table_datum(c, head, off + i, cx, &out[i]) : sift_f2_index_datum(c->def, c->typid, c->typlen, c->typbyval, &views[c->leaf], off + i, cx, &out[i]))
 				c->valid[w] |= UINT64CONST(1) << (i & 63);
 		}
 	v->type = SVEC_DATUM;
