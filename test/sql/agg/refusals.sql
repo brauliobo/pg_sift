@@ -57,7 +57,8 @@ CREATE FUNCTION repeated(n int) RETURNS text LANGUAGE sql AS $$
 	SELECT 'SELECT count(*) FROM events GROUP BY ' || string_agg('id + ' || g, ', ') FROM generate_series(1, n) g
 $$;
 
--- With the table scans off, the pushdown is the plan wherever the query is one it proves; `used` is whether its path beat the normal ones.
+-- With the table scans off, the pushdown is the plan wherever the query is one it proves; `used` is whether its path beat the normal ones. The arm is the planner
+-- that names the shape: single (the grouping scan, which also answers DISTINCT, lookups and spines), topn, two_level, or index when no arm of the pushdown priced it.
 SET enable_seqscan = off;
 SET enable_indexscan = off;
 SET enable_bitmapscan = off;
@@ -74,7 +75,7 @@ INSERT INTO shapes VALUES
  ('unnest leaf', 'single', 'SELECT x->>''k'', count(*) FROM events e, jsonb_array_elements(e.doc->''nope'') x GROUP BY 1'),
  ('where', 'single', 'SELECT kind, count(*) FROM events WHERE length(doc::text) > 3 GROUP BY 1'),
  ('volatile', 'single', 'SELECT kind, count(*) FROM events WHERE random() < 0.5 GROUP BY 1'),
- ('join condition', 'single', 'SELECT count(*) FROM events e, plain p, dims d WHERE p.id = d.id'),
+ ('join condition', 'index', 'SELECT count(*) FROM events e, plain p, dims d WHERE p.id = d.id'),
  ('join child', 'single', 'SELECT count(*) FROM events e JOIN LATERAL (SELECT 1 FROM plain p WHERE p.id = e.id LIMIT 1 FOR UPDATE) s ON true'),
  ('volatile child', 'single', 'SELECT count(*) FROM events e JOIN LATERAL (SELECT 1 FROM plain p WHERE p.id = e.id ORDER BY random() LIMIT 1) s ON true'),
  ('group key', 'single', 'SELECT length(doc::text), count(*) FROM events GROUP BY 1'),
@@ -85,27 +86,27 @@ INSERT INTO shapes VALUES
  ('aggregate', 'single', 'SELECT kind, sum(parent_id) FILTER (WHERE length(doc::text) > 3) FROM events GROUP BY 1'),
  ('volatile filter', 'single', 'SELECT kind, sum(parent_id) FILTER (WHERE random() > 0.5) FROM events GROUP BY 1'),
  ('dirty cast', 'single', 'SELECT sum(CAST(r.value AS integer)), avg(CAST(r.value AS float8)) FROM facts f LEFT JOIN LATERAL jsonb_each(f.metrics) r ON r.key = ''m_total'''),
- ('distinct', 'distinct', 'SELECT DISTINCT kind FROM events'),
- ('distinct on', 'distinct', 'SELECT DISTINCT ON (kind) kind, parent_id FROM events ORDER BY kind, random()'),
+ ('distinct', 'single', 'SELECT DISTINCT kind FROM events'),
+ ('distinct on', 'index', 'SELECT DISTINCT ON (kind) kind, parent_id FROM events ORDER BY kind, random()'),
  ('top n', 'topn', 'SELECT id FROM events ORDER BY parent_id, id LIMIT 3'),
- ('top n order', 'topn', 'SELECT id FROM events ORDER BY doc LIMIT 3'),
- ('top n where', 'topn', 'SELECT id FROM events WHERE length(doc::text) > 3 ORDER BY parent_id LIMIT 3'),
- ('top n volatile', 'topn', 'SELECT id FROM events WHERE random() < 0.5 ORDER BY parent_id LIMIT 3'),
- ('top n locked', 'topn', 'SELECT id FROM events ORDER BY parent_id, id LIMIT 3 FOR UPDATE'),
+ ('top n order', 'index', 'SELECT id FROM events ORDER BY doc LIMIT 3'),
+ ('top n where', 'single', 'SELECT id FROM events WHERE length(doc::text) > 3 ORDER BY parent_id LIMIT 3'),
+ ('top n volatile', 'single', 'SELECT id FROM events WHERE random() < 0.5 ORDER BY parent_id LIMIT 3'),
+ ('top n locked', 'index', 'SELECT id FROM events ORDER BY parent_id, id LIMIT 3 FOR UPDATE'),
  ('top n window', 'topn', 'SELECT id, row_number() OVER () FROM events ORDER BY parent_id, id LIMIT 3'),
- ('top n limit', 'topn', 'SELECT id FROM events ORDER BY parent_id, id LIMIT 3 OFFSET -1'),
- ('top n no index', 'topn', 'SELECT id FROM plain ORDER BY val, id LIMIT 3'),
- ('limit 1 lookup', 'lookup', 'SELECT d.kind, count(*) FROM events e LEFT JOIN LATERAL (SELECT kind FROM plain x WHERE x.id = e.parent_id ORDER BY x.val LIMIT 1) d ON true GROUP BY 1'),
+ ('top n limit', 'index', 'SELECT id FROM events ORDER BY parent_id, id LIMIT 3 OFFSET -1'),
+ ('top n no index', 'index', 'SELECT id FROM plain ORDER BY val, id LIMIT 3'),
+ ('limit 1 lookup', 'single', 'SELECT d.kind, count(*) FROM events e LEFT JOIN LATERAL (SELECT kind FROM plain x WHERE x.id = e.parent_id ORDER BY x.val LIMIT 1) d ON true GROUP BY 1'),
  ('two level', 'two_level', 'SELECT category, avg(score), sum(n)::int FROM ' || arms() || ' GROUP BY 1'),
- ('two level arms', 'two_level', 'SELECT m.kind, sum(m.n) FROM (SELECT id, kind, 1 AS n FROM events UNION ALL SELECT id, kind, 2 FROM plain) m GROUP BY 1'),
+ ('two level arms', 'single', 'SELECT m.kind, sum(m.n) FROM (SELECT id, kind, 1 AS n FROM events UNION ALL SELECT id, kind, 2 FROM plain) m GROUP BY 1'),
  ('two level key', 'two_level', 'SELECT category || ''x'', sum(n) FROM ' || arms() || ' GROUP BY 1'),
  ('two level aggregate', 'two_level', 'SELECT category, max(score) FROM ' || arms() || ' GROUP BY 1'),
  ('spine', 'two_level', spine_q('(SELECT a FROM ticks WHERE a < 100)', 'm.parent_id = sp.k')),
- ('spine join', 'two_level', spine_q('generate_series(1, 20)', 'm.id > sp.k')),
+ ('spine join', 'single', spine_q('generate_series(1, 20)', 'm.id > sp.k')),
  ('spine rows', 'two_level', spine_q('(SELECT a FROM ticks)', 'm.parent_id = sp.k')),
  ('spine grouping sets', 'two_level', spine_q('(SELECT a FROM ticks WHERE a < 100)', 'm.parent_id = sp.k', 'GROUP BY ROLLUP (1, 2)')),
- ('rows', 'rows', spine_q('generate_series(1, 20)', 'm.id > sp.k')),
- ('rows grouping sets', 'rows', spine_q('generate_series(1, 20)', 'm.id = sp.k', 'GROUP BY ROLLUP (1, 2)'));
+ ('rows', 'single', spine_q('generate_series(1, 20)', 'm.id > sp.k')),
+ ('rows grouping sets', 'two_level', spine_q('generate_series(1, 20)', 'm.id = sp.k', 'GROUP BY ROLLUP (1, 2)'));
 SELECT s.name, s.arm, w.used, w.slug FROM shapes s LEFT JOIN LATERAL (SELECT * FROM sift.explain_why(s.q) WHERE arm = s.arm) w ON true ORDER BY s.ctid;
 
 -- a condition on a column the index does not hold names it
@@ -118,7 +119,7 @@ ANALYZE narrow;
 SELECT arm, used, slug, reason FROM sift.explain_why('SELECT kind, count(*) FROM narrow WHERE note > 3 GROUP BY 1');
 DROP TABLE narrow;
 
--- a spine of 12,001 rows is used; one above the memory of the lookups is refused
+-- a spine of 12,001 rows is used, also with a work_mem it does not fit in
 SET work_mem = '1MB';
 SELECT arm, used, slug FROM sift.explain_why(spine_q('(SELECT a FROM ticks)', 'm.parent_id = sp.k')) WHERE arm = 'two_level';
 SET work_mem = '64MB';
@@ -132,11 +133,11 @@ SELECT arm, used, slug, scan_cost > normal_cost AS dearer FROM sift.explain_why(
 -- the costs are those of the grouping stage: a LIMIT above it leaves them as they are
 SELECT a.scan_cost = b.scan_cost AND a.normal_cost = b.normal_cost AS stage_costs
 FROM sift.explain_why('SELECT kind, count(*) FROM events GROUP BY 1') a, sift.explain_why('SELECT kind, count(*) FROM events GROUP BY 1 ORDER BY 1 LIMIT 3') b;
--- the settings that give up before any shape is looked at
+-- the settings that give up before any shape is looked at: no arm priced the statement
 SET sift.enable_agg = off;
 SELECT arm, used, slug FROM sift.explain_why('SELECT kind, count(*) FROM events GROUP BY 1');
 RESET sift.enable_agg;
--- the groups of a DISTINCT ON have to fit in a hash aggregate's memory
+-- a DISTINCT ON that aggregates nothing is not pushed down, whatever the memory of its groups
 SET work_mem = '64kB';
 SET hash_mem_multiplier = 1;
 SELECT arm, used, slug FROM sift.explain_why('SELECT DISTINCT ON (id, kind) id, kind, ts FROM events ORDER BY id, kind, ts');
@@ -174,9 +175,12 @@ SELECT count(*) AS shapes, count(*) FILTER (WHERE plan_of(q, false) <> plan_of(q
 SHOW sift.explain_refusals;
 
 RESET client_min_messages;
--- the refusal of a LIMIT 1 child says what makes its key unique
-SELECT slug, reason ~ 'no unique index on [a-z_, ]+: end the ORDER BY with the primary key, or create a unique index on those columns, a partial one with WHERE .* CLUSTER on it and VACUUM' AS advice
-FROM sift.explain_why($q$SELECT d.kind, count(*) FROM events e LEFT JOIN LATERAL (SELECT kind FROM plain x WHERE x.id = e.parent_id ORDER BY x.val LIMIT 1) d ON true GROUP BY 1$q$) WHERE slug = 'lateral_limit';
+-- a LIMIT 1 child without a unique index on its key is looked up as a dimension of its first rows, with no refusal; two rows of one key keep the first of the ORDER BY
+INSERT INTO plain SELECT id, 'z' || kind, 100 - val FROM plain WHERE id % 3 = 0;
+ANALYZE plain;
+SELECT arm, used, slug FROM sift.explain_why($q$SELECT d.kind, count(*) FROM events e LEFT JOIN LATERAL (SELECT kind FROM plain x WHERE x.id = e.parent_id ORDER BY x.val LIMIT 1) d ON true GROUP BY 1$q$);
+SELECT * FROM sift_helpers.plan_engaged_and_answers_same($q$SELECT d.kind, count(*) FROM events e LEFT JOIN LATERAL (SELECT kind FROM plain x WHERE x.id = e.parent_id ORDER BY x.val LIMIT 1) d ON true GROUP BY 1$q$);
+DELETE FROM plain WHERE kind LIKE 'z%';
 -- a min() planned as a LIMIT 1 sub-select leaves nothing behind for the next statement of the session (the next plan used the freed list of its arms)
 CREATE TABLE minmax_leftover AS SELECT i AS v FROM generate_series(1, 20000) i;
 SET client_min_messages = warning;

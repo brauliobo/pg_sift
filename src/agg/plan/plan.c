@@ -27,7 +27,6 @@
 #include "rewrite/rewriteHandler.h"
 #include "rewrite/rewriteManip.h"
 #include "utils/lsyscache.h"
-#include "utils/ruleutils.h"
 #include "utils/selfuncs.h"
 #include "utils/timestamp.h"
 
@@ -654,27 +653,13 @@ compile_on(V6Plan *p, GroupPathExtraData *extra, List *group_exprs)
 	return true;
 }
 
-/* the expression the compile refused as the statement names it; NULL when it names none or reads another relation than the one planned (a sub-plan reads its own) */
-static char *
-refused_text(V6Plan *p)
-{
-	const Oid	relid = planner_rt_fetch(p->rel->relid, p->root)->relid;
-	Node	   *e;
-
-	if (p->why_at == NULL || !bms_is_subset(pull_varnos(p->root, p->why_at), p->rel->relids) || sift_v6_pgexpr_exec(p->why_at))
-		return NULL;
-	sift_v6_placeholder_values(p, p->why_at, &e);
-	ChangeVarNodes(e, p->rel->relid, 1, 0);
-	return deparse_expression(e, deparse_context_for(get_rel_name(relid), relid), false, false);
-}
-
 bool
 sift_v6_compile_on(V6Plan *p, GroupPathExtraData *extra, List *group_exprs)
 {
 	const bool	ok = compile_on(p, extra, group_exprs);
 
-	if (!ok && sift_agg_arms_noted())
-		sift_agg_arm_refused_by("single", p->why, refused_text(p));
+	if (!ok)
+		sift_v6_single_refused(p);
 	return ok;
 }
 

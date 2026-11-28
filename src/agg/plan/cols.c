@@ -27,6 +27,7 @@
 #include "rewrite/rewriteManip.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/ruleutils.h"
 #include "utils/relcache.h"
 #include "utils/selfuncs.h"
 #include "utils/timestamp.h"
@@ -51,6 +52,7 @@
 #include "agg/gen/gen.h"
 #include "agg/pct.h"
 #include "agg/plan/rewrite.h"
+#include "agg/refuse.h"
 #include "agg/unnest/exists.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/join/plan.h"
@@ -100,6 +102,64 @@ static int
 store_att(const V6Plan *p, int att)
 {
 	return p->tab_att != NULL && att > 0 ? p->tab_att[att - 1] : att;
+}
+
+typedef struct UnheldCtx
+{
+	const V6Plan *p;
+	AttrNumber	att;
+} UnheldCtx;
+
+static bool
+unheld_walker(Node *n, UnheldCtx *c)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, Var) && ((Var *) n)->varno == c->p->rel->relid && ((Var *) n)->varlevelsup == 0 && ((Var *) n)->varattno > 0 &&
+		host_attno(c->p, ((Var *) n)->varattno) == 0)
+	{
+		c->att = ((Var *) n)->varattno;
+		return true;
+	}
+	return expression_tree_walker(n, unheld_walker, c);
+}
+
+/* what makes the WHERE condition clause one the scan cannot test, as the statement says it: a column the index does not hold, or a volatile function it calls; NULL: neither */
+static char *
+sift_v6_where_detail(const V6Plan *p, Node *clause)
+{
+	UnheldCtx	c = {p, InvalidAttrNumber};
+
+	if (unheld_walker(clause, &c))
+		return psprintf("the index does not hold the column \"%s\"", get_attname(planner_rt_fetch(p->rel->relid, p->root)->relid, c.att, false));
+	return contain_volatile_functions(clause) ? pstrdup("the condition calls a volatile function, which PostgreSQL evaluates for every row") : NULL;
+}
+
+/*
+ * the expression the compile refused as the statement names it, or for a WHERE condition what makes it one the scan cannot test (sift_v6_where_detail); NULL when it names none or reads another
+ * relation than the one planned (a sub-plan reads its own)
+ */
+static char *
+refused_text(V6Plan *p)
+{
+	const Oid	relid = planner_rt_fetch(p->rel->relid, p->root)->relid;
+	char	   *detail = p->why == AGG_REFUSE_WHERE && p->why_at != NULL ? sift_v6_where_detail(p, p->why_at) : NULL;
+	Node	   *e;
+
+	if (detail != NULL)
+		return detail;
+	if (p->why_at == NULL || !bms_is_subset(pull_varnos(p->root, p->why_at), p->rel->relids) || sift_v6_pgexpr_exec(p->why_at))
+		return NULL;
+	sift_v6_placeholder_values(p, p->why_at, &e);
+	ChangeVarNodes(e, p->rel->relid, 1, 0);
+	return deparse_expression(e, deparse_context_for(get_rel_name(relid), relid), false, false);
+}
+
+void
+sift_v6_single_refused(V6Plan *p)
+{
+	if (sift_agg_arms_noted())
+		sift_agg_arm_refused_by("single", p->why, refused_text(p));
 }
 
 /* the relation holds attribute att in one leaf the scan decodes as the class says */

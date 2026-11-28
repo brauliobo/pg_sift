@@ -67,6 +67,7 @@ typedef struct ArmPrice
 	double		spill;			/* of the cheapest scan, the cost of the spill of its groups (sift_agg_arm_priced_spill) */
 	const char *spill_detail;
 	bool		of_shape;		/* why is about the shape of one form of the statement: the reason a planning of another form names replaces it */
+	bool		placed;			/* why is the plan's (why_scope_placed): whatever the arm priced, it is the reason */
 } ArmPrice;
 
 static List *arms;
@@ -162,7 +163,7 @@ arm_of(const char *name)
 			return x;
 	old = MemoryContextSwitchTo(arms_cx);
 	a = palloc(sizeof(ArmPrice));
-	*a = (ArmPrice) {name, get_float8_infinity(), -1, false, AGG_REFUSE_NONE, NULL, 0, NULL, false};
+	*a = (ArmPrice) {name, get_float8_infinity(), -1, false, AGG_REFUSE_NONE, NULL, 0, NULL, false, false};
 	arms = lappend(arms, a);
 	MemoryContextSwitchTo(old);
 	return a;
@@ -267,7 +268,7 @@ arm_why(const ArmPrice *a)
 {
 	if (a->used)
 		return AGG_REFUSE_NONE;
-	if (isinf(a->scan))
+	if (isinf(a->scan) || a->placed)
 		return a->why;
 	return a->spill > 0 && a->normal >= 0 && a->scan - a->spill <= a->normal ? AGG_REFUSE_GROUP_MEMORY : AGG_REFUSE_COST;
 }
@@ -306,6 +307,7 @@ why_scope_placed(const PlannedStmt *ps)
 	a = arm_of("scope");
 	a->why = AGG_REFUSE_SCOPE;
 	a->detail = MemoryContextStrdup(arms_cx, why);
+	a->placed = true;
 }
 
 /* the row of the scope arm when no site of the planner named why the statement reads no scope summary */
