@@ -1,6 +1,8 @@
 # FILE<TAB>FUNCTION<TAB>RULE<TAB>REASON: a site that scripts/check-null.sh flags and that cannot be NULL (or empty). A new site is read, then fixed or listed here with the reason.
 src/agg/join/push.c	push_begin	list-first	cs is the CustomScan of push_plan_path, whose custom_private is a list_make2 of the spec and the join
 src/agg/join/push.c	push_plan_path	list-first	best is a CustomPath of this node: its custom_private is the list_make4 of add_push_path (spec, scan tlist, quals, join)
+src/agg/order/rank.c	rank_begin	list-first	cs is the CustomScan of rank_node (agg/order/rank_plan.c), whose custom_private is the list_make4 of the sort's attributes, operators, collations and nulls orders
+src/agg/order/rank.c	rank_explain	list-first	cs is the CustomScan of rank_node (agg/order/rank_plan.c), whose custom_private is the list_make4 of the sort's attributes, operators, collations and nulls orders
 src/agg/plan/rewrite.c	ordered_group_path	list-first	cp is a CustomPath of sift_v6_group_path_methods, whose custom_private is the list_make3 of plan.c (spec, scan tlist, having)
 src/agg/plan/order.c	build_begin	list-first	path is a CustomPath of sift_v6_group_path_methods (the list_make3 of plan.c) or of the push node (the list_make5 of add_push_path), whose custom_private begins with the spec and the scan tlist
 src/agg/plan/order.c	ordered_copy	list-first	cp is a CustomPath build_begin took: its custom_private begins with the spec

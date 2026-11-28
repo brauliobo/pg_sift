@@ -152,6 +152,7 @@ agg/gen/
 agg/group/
 agg/inset/
 agg/join/
+agg/order/
 agg/osa/
 agg/plan/
 agg/qual/
