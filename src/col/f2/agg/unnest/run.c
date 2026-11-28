@@ -232,7 +232,7 @@ pull_spec(const UnRun *u)
 
 		ps.group[s] = (SiftF2PullGroup) {.leaf = st->el->group_leaf,.image = st->el->image,.absent_empty = st->el->fn != SV6E_PATH,.nchild = st->nchild};
 		for (int c = 0; c < st->nchild; c++)
-			ps.group[s].child[c] = (SiftF2PullCol) {.leaf = st->el->col_leaf[c],.type = st->ctype[c],.kind = st->el->col_kind[c]};
+			ps.group[s].child[c] = (SiftF2PullCol) {.leaf = st->el->col_leaf[c],.type = st->ctype[c],.kind = st->el->col_kind[c],.int_bits = (uint8) sift_v6_elem_int_bits(st->el, c),.null_raises = sift_v6_elem_null_cast_raises(st->el, c)};
 	}
 	for (int m = 0; m < u->nmaps; m++)
 		ps.group[ps.ngroups++] = (SiftF2PullGroup) {.leaf = u->map[m].group,.nchild = 2,.child = {{.leaf = u->map[m].key,.type = SVEC_STRVIEW}, {.leaf = u->map[m].value,.type = SVEC_F64}}};
@@ -499,9 +499,8 @@ emit_tested(UnRun *u, const SiftF2ExtBatch *b, uint64 *fallback)
 }
 
 void
-sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *batch)
+sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 {
-	const SiftF2ExtBatch *b = sift_f2_unnest_cast_batch(u, batch);
 	SiftBatchSel *bs = &u->bs;
 	const int	n = b->n;
 	const int	words = (n + 63) / 64;
@@ -811,7 +810,6 @@ unrun_init(UnRun *u, const SiftV6Spec *spec, Relation heap, SiftV6ScanStats *sta
 	u->bcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg v6 unnest batch");
 	sift_mem_init(&u->rmt, "agg_unnest_heap_row", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 1);
 	u->ccx = sift_mem_allocset_create(u->rmt.root_cx, "sift agg v6 unnest heap chunk");
-	u->cast_cx = sift_v6_elem_int_cast(&u->x->elem, 1) ? sift_mem_allocset_create(CurrentMemoryContext, "sift agg v6 unnest casts") : NULL;
 	if (u->x->heap_where != NIL || u->x->elem_array != NIL || u->ntests > 0 || u->st[0].rec != NULL)
 	{
 		MemoryContext old = CurrentMemoryContext;

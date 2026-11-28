@@ -3,6 +3,8 @@
  */
 #include "core/host.h"
 
+#include <math.h>
+
 #include "agg/unnest/unnest.h"
 #include "agg/vexpr/str.h"
 
@@ -214,4 +216,33 @@ sift_unnest_semi(const SiftUnnestIn *in, uint64 *hit_out, uint64 *fallback)
 		}
 	}
 	return n;
+}
+
+bool
+sift_unnest_float_int(int bits, double f, int64 *out)
+{
+	const double r = round(f),
+				lim = ldexp(1.0, bits - 1);
+
+	if (!(fabs(f) < 4503599627370496.0) || fabs(f - r) == 0.5 || r < -lim || r >= lim)
+		return false;
+	*out = (int64) r;
+	return true;
+}
+
+void
+sift_unnest_int_cells(const SiftArrayLayout *lay, int bits, bool null_raises, void *cells, const uint64 *valid, uint64 *poison)
+{
+	uint32		p = 0;
+
+	for (uint32 e = 0; e < lay->n_elems; e++)
+	{
+		const bool	value = bit_at(valid, e);
+
+		if (value ? bits == 0 || sift_unnest_float_int(bits, ((const double *) cells)[e], &((int64 *) cells)[e]) : !null_raises)
+			continue;
+		while (lay->offsets[p + 1] <= e)
+			p++;
+		poison[p >> 6] |= UINT64CONST(1) << (p & 63);
+	}
 }

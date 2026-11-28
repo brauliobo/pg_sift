@@ -84,4 +84,12 @@ extern void sift_unnest_any(const SiftArrayLayout *lay, const uint64 *hits, cons
  */
 extern uint32 sift_unnest_semi(const SiftUnnestIn *in, uint64 *hit_out, uint64 *fallback);
 
+/*
+ * The integer the cast of a jsonb number to an integer of bits (16, 32 or 64) gives, from the float8 a leaf holds of it; false where only the decimal of the document decides: a tie (x.5) and a
+ * magnitude from 2^52, which every decimal the double rounds to it need not cast to, a value out of the range of the type, whose cast raises, NaN and infinity
+ */
+extern bool sift_unnest_float_int(int bits, double f, int64 *out);
+/* The float8 cells of an element column of lay (n_elems of them) read for that cast, as the integers it gives, in place: a parent with an element it cannot give is set in poison */
+extern void sift_unnest_int_cells(const SiftArrayLayout *lay, int bits, bool null_raises, void *cells, const uint64 *valid, uint64 *poison);
+
 #endif							/* SIFT_AGG_V6_UNNEST_H */

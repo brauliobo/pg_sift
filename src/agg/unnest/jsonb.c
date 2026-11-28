@@ -533,34 +533,28 @@ is_value_text(const V6Plan *p, const Node *n)
 	return !path->constisnull && ARR_NDIM(DatumGetArrayTypeP(path->constvalue)) == 0;
 }
 
+/* the read of a cast of jsonb_each's jsonb: to float8, or to an integer (SV6V_NONE for another cast) */
+static SiftV6ValueRead
+number_cast_read(Oid funcid)
+{
+	return funcid == F_INT2_JSONB ? SV6V_INT2 : funcid == F_INT4_JSONB ? SV6V_INT4 : funcid == F_INT8_JSONB ? SV6V_INT8 : funcid == F_FLOAT8_JSONB ? SV6V_CAST : SV6V_NONE;
+}
+
 /*
- * how e reads the value of the member: the cast of its text to the type of the leaf, or of jsonb_each's jsonb as it is, or the text of jsonb_each_text itself; SV6V_NONE for anything else
+ * how e reads the value of the member: the text cast to the leaf type, the jsonb cast to the leaf type, or an integer cast from a float8 leaf of an index (SV6V_INT*)
  */
 static SiftV6ValueRead
 value_read(const V6Plan *p, const Expr *e)
 {
 	const SiftV6XElem *el = &p->xseed->elem;
+	const SiftV6ValueRead cast = IsA(e, FuncExpr) ? number_cast_read(((const FuncExpr *) e)->funcid) : SV6V_NONE;
 
-	if (el->fn == SV6E_EACH && IsA(e, FuncExpr) && sift_v6_jsonb_number_cast(((const FuncExpr *) e)->funcid) &&
-		is_value_var(p, linitial(((const FuncExpr *) e)->args), JSONBOID))
-		return SV6V_CAST;
+	if (el->fn == SV6E_EACH && cast != SV6V_NONE && is_value_var(p, linitial(((const FuncExpr *) e)->args), JSONBOID))
+		return cast == SV6V_CAST || (!p->is_table && (el->vread == cast || el->col_type[1] == FLOAT8OID)) ? cast : SV6V_CAST;
 	if (IsA(e, CoerceViaIO) && (el->fn == SV6E_EACH ? is_value_text(p, (const Node *) ((const CoerceViaIO *) e)->arg) :
 								is_value_var(p, (const Node *) ((const CoerceViaIO *) e)->arg, TEXTOID)))
 		return SV6V_TEXT;
 	return el->fn == SV6E_EACH_TEXT && is_value_var(p, (const Node *) e, TEXTOID) ? SV6V_RAW : SV6V_NONE;
-}
-
-/* the read of the value is read, the one the statement makes: the column of the leaf */
-static bool
-value_slot(V6Plan *p, SiftV6ValueRead read, SiftV6Col *out)
-{
-	SiftV6XElem *el = &p->xseed->elem;
-
-	if (el->vread != SV6V_NONE && el->vread != read)
-		return false;
-	el->vread = read;
-	*out = (SiftV6Col) {.attno = el->attno,.typid = el->col_type[1],.src = SV6SRC_ELEM,.slot = 1};
-	return true;
 }
 
 /*
@@ -592,26 +586,26 @@ present_column(V6Plan *p, SiftV6Col *out)
 	return true;
 }
 
-/* the integer cast of jsonb_each's jsonb over a float8 leaf: the value column becomes that integer, which the scan makes from the float8 (sift_v6_elem_cast_values) */
-static void
-value_int_cast(SiftV6XElem *el, SiftV6ValueRead read, Oid type)
-{
-	if (read == SV6V_CAST && el->vread == SV6V_NONE && el->col_type[1] == FLOAT8OID && (type == INT2OID || type == INT4OID || type == INT8OID))
-	{
-		el->col_valid_type[1] = FLOAT8OID;
-		el->col_type[1] = type;
-	}
-}
-
-/* an expression of the statement that is the value of the member, read as the leaf of the map holds it: the type the leaf has, or an integer cast of a float8 leaf */
+/*
+ * an expression of the statement that is the value of the member, read as the leaf of the map holds it (the type the leaf has), or as the integer its cast gives of a float8 leaf, which the column
+ * of the element then is (sift_unnest_int_cells): one read for the statement
+ */
 static bool
 value_column(V6Plan *p, const Expr *e, SiftV6Col *out)
 {
+	SiftV6XElem *el = &p->xseed->elem;
 	const SiftV6ValueRead read = value_read(p, e);
+	Oid			type;
 
-	if (read != SV6V_NONE)
-		value_int_cast(&p->xseed->elem, read, exprType((const Node *) e));
-	return read != SV6V_NONE && exprType((const Node *) e) == p->xseed->elem.col_type[1] && value_slot(p, read, out);
+	if (read == SV6V_NONE || (el->vread != SV6V_NONE && el->vread != read))
+		return false;
+	type = exprType((const Node *) e);
+	if (read < SV6V_INT2 && type != el->col_type[1])
+		return false;
+	el->vread = read;
+	el->col_type[1] = type;
+	*out = (SiftV6Col) {.attno = el->attno,.typid = type,.src = SV6SRC_ELEM,.slot = 1};
+	return true;
 }
 
 bool
@@ -626,10 +620,10 @@ sift_v6_unnest_column(V6Plan *p, const Expr *e, SiftV6Col *out)
 		return false;
 	if (IsA(e, Var) && v->varno == p->elem_rel->relid && v->varattno == SIFT_V6_ELEM_PRESENT)
 		return present_column(p, out);
-	if (IsA(e, Var) && v->varno == p->elem_rel->relid && v->varattno >= SIFT_V6_ELEM_VATT && v->varattno < SIFT_V6_ELEM_VATT + el->ncols)
+	if (IsA(e, Var) && v->varno == p->elem_rel->relid && v->varattno >= SIFT_V6_ELEM_VATT)
 	{
-		*out = (SiftV6Col) {.attno = el->attno,.typid = v->vartype,.src = SV6SRC_ELEM,.slot = v->varattno - SIFT_V6_ELEM_VATT};
-		return true;
+		*out = sift_v6_elem_vatt_col(v->varattno, v->vartype);
+		return out->src == SV6SRC_ELEM && out->slot < el->ncols && el->col_type[out->slot] == v->vartype;
 	}
 	if (el->fn == SV6E_MEMBERS)
 		return sift_v6_members_column(p, e, out);
@@ -683,6 +677,13 @@ jsonb_cast_fn(Oid type)
 	return type == INT2OID ? F_INT2_JSONB : type == INT4OID ? F_INT4_JSONB : type == INT8OID ? F_INT8_JSONB : F_FLOAT8_JSONB;
 }
 
+/* the cast of jsonb_each's jsonb that a member the leaf cannot hold is read with */
+static Oid
+value_cast_fn(SiftV6ValueRead read, Oid type)
+{
+	return read == SV6V_INT2 ? F_INT2_JSONB : read == SV6V_INT4 ? F_INT4_JSONB : read == SV6V_INT8 ? F_INT8_JSONB : jsonb_cast_fn(type);
+}
+
 /* the columns of the members of jsonb_each and jsonb_each_text: the key and the value, as the function gives them */
 static void
 each_columns(TupleDesc desc, const SiftV6XElem *e)
@@ -730,7 +731,7 @@ sift_v6_recfn_new(MemoryContext cx, const SiftV6XElem *e, const List *names)
 	sift_tupdesc_finalize(f->desc);
 	BlessTupleDesc(f->desc);
 	if (f->fn >= SV6E_EACH)
-		fmgr_info(f->vread == SV6V_CAST ? jsonb_cast_fn(f->type[1]) : F_JSONB_EXTRACT_PATH_TEXT, &f->vfn);
+		fmgr_info(f->vread >= SV6V_CAST ? value_cast_fn(f->vread, f->type[1]) : F_JSONB_EXTRACT_PATH_TEXT, &f->vfn);
 	fmgr_info(f->fn == SV6E_MEMBERS ? F_JSONB_ARRAY_ELEMENTS : sift_v6_elem_fn_oid(f->fn), &f->flinfo);
 	f->econtext = CreateStandaloneExprContext();
 	f->slot = MakeSingleTupleTableSlot(f->desc, &TTSOpsMinimalTuple);
@@ -900,7 +901,7 @@ member_value(SiftV6RecFn *f, uint32 k, bool *isnull)
 	*isnull = f->val_null[k];
 	if (*isnull || f->vread == SV6V_RAW)
 		return d;
-	if (f->vread == SV6V_CAST)
+	if (f->vread >= SV6V_CAST)
 	{
 		InitFunctionCallInfoData(*fcinfo, &f->vfn, 1, InvalidOid, NULL, NULL);
 		fcinfo->args[0] = (NullableDatum) {d, false};

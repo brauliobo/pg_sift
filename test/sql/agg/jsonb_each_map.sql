@@ -76,7 +76,8 @@ FROM em o, jsonb_each(o.metrics) kv GROUP BY 1 ORDER BY 1;
 SELECT m.key, count(*), sum(m.value::float8), min(m.value::float8), max(m.value::float8)
 FROM em o CROSS JOIN LATERAL jsonb_each_text(o.metrics) m WHERE m.key IN ('m_total', 'packaging') OR m.key LIKE 'check%' GROUP BY m.key ORDER BY 1;
 
--- Q-03. The three ways to read the value, over the keys of the map, with and without a key test, with a test on the table, with no group, and grouped by a column of the table as well
+-- Q-03. The three ways to read the value, over the keys of the map, with and without a key test, with a test on the table, with no group, and grouped by a column of the table as well,
+-- and the integer cast of the float8 leaf, which reads the integers the cast rounds the leaf to
 SELECT same(q) FROM unnest(ARRAY[
 	'SELECT kv.key, avg((kv.value #>> ''{}'')::float8) FROM em o, jsonb_each(o.metrics) kv GROUP BY 1',
 	'SELECT kv.key, count(*) FROM em o CROSS JOIN LATERAL jsonb_each(o.metrics) kv GROUP BY 1',
@@ -92,18 +93,17 @@ SELECT same(q) FROM unnest(ARRAY[
 	'SELECT kv.key, count(*) FROM em o, jsonb_each(o.metrics) kv WHERE kv.key IS NOT NULL GROUP BY 1',
 	'SELECT kv.key, sum(kv.value::float8) FILTER (WHERE kv.key LIKE ''m%'' OR kv.key = ''tip'') FROM em o, jsonb_each(o.metrics) kv GROUP BY 1',
 	'SELECT o.g, count(*), count(kv.key), sum(kv.value::float8) FROM em o LEFT JOIN LATERAL jsonb_each(o.metrics) kv ON true GROUP BY 1',
-	'SELECT o.g, kv.key, count(*) FROM em o LEFT JOIN LATERAL jsonb_each(o.metrics) kv ON true GROUP BY 1, 2'
+	'SELECT o.g, kv.key, count(*) FROM em o LEFT JOIN LATERAL jsonb_each(o.metrics) kv ON true GROUP BY 1, 2',
+	'SELECT kv.key, sum(kv.value::int4) FROM em o, jsonb_each(o.metrics) kv WHERE kv.key = ''packaging'' GROUP BY 1'
 ]) q;
 
--- Q-04. What the scan does not take keeps the normal plan and the same answers: a test on the value, the value as it is, a key that an equality fixes (it is no group), and
--- the value read in two ways; a key pattern of another form is PostgreSQL's to test on the members the scan gives (agg/unnest/test.h). The integer cast of a float8 leaf is the
--- scan's, rounded as the cast of the jsonb's number
+-- Q-04. What the scan does not take keeps the normal plan and the same answers: a test on the value, the value as it is, a key that an equality
+-- fixes (it is no group), and the value read in two ways; a key pattern of another form is PostgreSQL's to test on the members the scan gives (agg/unnest/test.h)
 SELECT same(q) FROM unnest(ARRAY[
 	'SELECT kv.key, count(*) FROM em o, jsonb_each(o.metrics) kv WHERE kv.key = ''tip'' GROUP BY 1',
 	'SELECT kv.key, count(*) FROM em o, jsonb_each(o.metrics) kv WHERE kv.value::float8 > 3 GROUP BY 1',
 	'SELECT kv.key, count(*) FROM em o, jsonb_each(o.metrics) kv WHERE kv.key LIKE ''%a'' GROUP BY 1',
 	'SELECT kv.key, count(*) FROM em o, jsonb_each(o.metrics) kv WHERE kv.key NOT LIKE ''check%'' GROUP BY 1',
-	'SELECT kv.key, sum(kv.value::int4) FROM em o, jsonb_each(o.metrics) kv WHERE kv.key = ''packaging'' GROUP BY 1',
 	'SELECT kv.key, count(kv.value) FROM em o, jsonb_each(o.metrics) kv GROUP BY 1',
 	'SELECT kv.key, avg(kv.value::float8), avg((kv.value #>> ''{}'')::float8) FROM em o, jsonb_each(o.metrics) kv GROUP BY 1'
 ]) q;

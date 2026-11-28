@@ -156,6 +156,7 @@ test/expected/agg/scalar/dirty_f1_1.out	3a02e2e359dab9074cb9aef22b7cc7b0ac5a7cb1
 test/expected/agg/scalar/dirty_f1_1.out	50f22d4942a479a5e9b35321b1895226c916b208	17	cast float8 deleted | t      | same ERR 22023 cannot cast jsonb string to type
 test/expected/agg/scalar/dirty_f1_1.out	5a24ace01cfb970250772c8f393f79e96350b82c	17	key float8      | t      |     60 | same rows
 test/expected/agg/scalar/dirty_f1_1.out	5f63fb62821d4d7643ac3c2fd3d3fe483e6e61ee	17	two kinds         | t      | same ERR 22023 cannot cast jsonb string to type do
+test/expected/agg/scalar/dirty_f1_1.out	7c2028eb91978e157ec048eecae9ee12f14fa725	17	only the deleted    | t      | same rows
 test/expected/agg/scalar/dirty_f1_1.out	e0c7a3f0b74c4b0ea4502180aa0f1b95df605633	17	dropped, cast         | t      | same ERR 22023 cannot cast jsonb string to typ
 test/expected/agg/scalar/dirty_filter_1.out	1651bbabdf541b136d28470a470932de1a0b951e	17	n       | plan | reread |                             outcome
 test/expected/agg/scalar/dirty_filter_1.out	2618838ec7352c4df64ac8ce259d1969be67b1fd	17	n         | plan |                               outcome

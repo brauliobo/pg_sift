@@ -40,13 +40,16 @@ static int
 union_child(SiftV1ElemSpec *es, const SiftV1ElemSpec *a, int c)
 {
 	for (int i = 0; i < es->nchild; i++)
-		if (es->child_leaf[i] == a->child_leaf[c] && es->child_type[i] == a->child_type[c] && es->child_kind[i] == a->child_kind[c])
+		if (es->child_leaf[i] == a->child_leaf[c] && es->child_type[i] == a->child_type[c] && es->child_kind[i] == a->child_kind[c] &&
+			es->child_int_bits[i] == a->child_int_bits[c] && es->child_null_raises[i] == a->child_null_raises[c])
 			return i;
 	if (es->nchild == SIFT_V1_MAX_ELEM_COLS)
 		return -1;
 	es->child_leaf[es->nchild] = a->child_leaf[c];
 	es->child_type[es->nchild] = a->child_type[c];
 	es->child_kind[es->nchild] = a->child_kind[c];
+	es->child_int_bits[es->nchild] = a->child_int_bits[c];
+	es->child_null_raises[es->nchild] = a->child_null_raises[c];
 	return es->nchild++;
 }
 
