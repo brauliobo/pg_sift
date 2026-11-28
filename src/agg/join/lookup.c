@@ -160,9 +160,8 @@ struct SiftV6SharedDim
 	const EState *estate;
 	Oid			relid;
 	SiftStarShape shape;
-	AttrNumber	kcol[SIFT_STAR_MAX_KEYS];
-	AttrNumber	pcol[SIFT_STAR_MAX_PAY];
-	List	   *tlist;			/* the columns and conditions of the scan with the relation numbered 1: what makes two scans the same */
+	List	   *key;			/* the expressions of the keys and payload columns and the conditions of the scan, with the relation numbered 1: what makes two tables the same */
+	List	   *pay;
 	List	   *qual;
 	bool		ready;
 	SiftStarDim dim;
@@ -208,22 +207,60 @@ renumber(Node *n, Renumber *c)
 	return expression_tree_mutator(n, renumber, c);
 }
 
+/* the conditions that choose the rows of a scan of the table: those of a sequential scan, and the index conditions of an index scan */
 static bool
-shape_equal(const SiftStarShape *a, const SiftStarShape *b)
+scan_conditions(const Plan *plan, Renumber *rn, List **qual)
 {
-	if (a->mode != b->mode || a->nkeys != b->nkeys || a->npay != b->npay || a->budget != b->budget)
+	List	   *conds = plan->qual;
+
+	if (IsA(plan, IndexScan))
+		conds = list_concat_copy(((const IndexScan *) plan)->indexqualorig, conds);
+	else if (!IsA(plan, SeqScan))
 		return false;
-	for (int k = 0; k < a->nkeys; k++)
-		if (a->kcls[k] != b->kcls[k])
-			return false;
-	for (int c = 0; c < a->npay; c++)
-		if (a->pcls[c] != b->pcls[c] || a->pwidth[c] != b->pwidth[c])
+	*qual = (List *) renumber((Node *) conds, rn);
+	return true;
+}
+
+static List *
+plan_columns(const List *tlist, const AttrNumber *col, int n, Renumber *rn)
+{
+	List	   *out = NIL;
+
+	for (int i = 0; i < n; i++)
+		out = lappend(out, renumber((Node *) ((TargetEntry *) list_nth(tlist, col[i] - 1))->expr, rn));
+	return out;
+}
+
+/* the same rows of the same keys, whatever the join does with them: a range join holds periods, an equi join keys */
+static bool
+keys_equal(const SiftV6SharedDim *e, const SiftStarShape *sh, const List *key)
+{
+	if (sift_star_period(e->shape.mode) != sift_star_period(sh->mode) || e->shape.nkeys != sh->nkeys || e->shape.budget != sh->budget || !equal(e->key, key))
+		return false;
+	for (int k = 0; k < sh->nkeys; k++)
+		if (e->shape.kcls[k] != sh->kcls[k])
 			return false;
 	return true;
 }
 
+/* where the table holds each payload column the node reads: false when it lacks one */
+static bool
+pay_found(const SiftV6SharedDim *e, const SiftStarShape *sh, const List *pay, int *pay_of)
+{
+	for (int c = 0; c < sh->npay; c++)
+	{
+		pay_of[c] = -1;
+		for (int j = 0; j < e->shape.npay && pay_of[c] < 0; j++)
+			if (e->shape.pcls[j] == sh->pcls[c] && e->shape.pwidth[j] == sh->pwidth[c] && equal(list_nth(e->pay, j), list_nth(pay, c)))
+				pay_of[c] = j;
+		if (pay_of[c] < 0)
+			return false;
+	}
+	return true;
+}
+
 SiftV6SharedDim *
-sift_v6_shared_dim_open(const PlanState *ps, const SiftV6XDim *xd, const SiftStarShape *sh, const SiftStarDim **hit)
+sift_v6_shared_dim_open(const PlanState *ps, const SiftV6XDim *xd, const SiftStarShape *sh, SiftStarDim *dim, bool *hit)
 {
 	const Scan *scan = (const Scan *) ps->plan;
 	EState	   *estate = ps->state;
@@ -231,23 +268,25 @@ sift_v6_shared_dim_open(const PlanState *ps, const SiftV6XDim *xd, const SiftSta
 	MemoryContext cx,
 				old;
 	SiftV6SharedDim *h;
-	List	   *tlist,
+	List	   *key,
+			   *pay,
 			   *qual;
 	Oid			relid;
+	int			pay_of[SIFT_STAR_MAX_PAY];
 
-	*hit = NULL;
-	if (!IsA(ps->plan, SeqScan) || sift_star_preserves_dim(sh->mode) || ps->plan->initPlan != NIL || contain_volatile_functions((Node *) ps->plan->qual))
+	*hit = false;
+	if (sift_star_preserves_dim(sh->mode) || ps->plan->initPlan != NIL || contain_volatile_functions((Node *) ps->plan->qual) || !scan_conditions(ps->plan, &rn, &qual))
 		return NULL;
-	tlist = (List *) renumber((Node *) ps->plan->targetlist, &rn);
-	qual = (List *) renumber((Node *) ps->plan->qual, &rn);
+	key = plan_columns(ps->plan->targetlist, xd->kcol, xd->nkeys, &rn);
+	pay = plan_columns(ps->plan->targetlist, xd->pcol, xd->npay, &rn);
 	relid = exec_rt_fetch(scan->scanrelid, estate)->relid;
 	if (!rn.same || !OidIsValid(relid))
 		return NULL;
 	for (SiftV6SharedDim *e = shared_dims; e != NULL; e = e->next)
-		if (e->ready && e->estate == estate && e->relid == relid && shape_equal(&e->shape, sh) &&
-			memcmp(e->kcol, xd->kcol, xd->nkeys * sizeof(AttrNumber)) == 0 && memcmp(e->pcol, xd->pcol, xd->npay * sizeof(AttrNumber)) == 0 && equal(e->tlist, tlist) && equal(e->qual, qual))
+		if (e->ready && e->estate == estate && e->relid == relid && equal(e->qual, qual) && keys_equal(e, sh, key) && pay_found(e, sh, pay, pay_of))
 		{
-			*hit = &e->dim;
+			sift_star_dim_view(dim, &e->dim, sh, pay_of);
+			*hit = true;
 			return NULL;
 		}
 	cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg v6 shared dimension");
@@ -255,11 +294,10 @@ sift_v6_shared_dim_open(const PlanState *ps, const SiftV6XDim *xd, const SiftSta
 	h->estate = estate;
 	h->relid = relid;
 	h->shape = *sh;
-	memcpy(h->kcol, xd->kcol, xd->nkeys * sizeof(AttrNumber));
-	memcpy(h->pcol, xd->pcol, xd->npay * sizeof(AttrNumber));
 	h->cx = cx;
 	old = MemoryContextSwitchTo(cx);
-	h->tlist = copyObject(tlist);
+	h->key = copyObject(key);
+	h->pay = copyObject(pay);
 	h->qual = copyObject(qual);
 	MemoryContextSwitchTo(old);
 	h->forget = (MemoryContextCallback) {.func = shared_dim_forget,.arg = h};

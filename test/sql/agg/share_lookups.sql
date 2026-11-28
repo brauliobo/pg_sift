@@ -55,7 +55,7 @@ SELECT * FROM same($$WITH b AS NOT MATERIALIZED (SELECT ev.*, e.country, e.tier,
 -- other conditions of the table: not the same rows, not shared
 SELECT * FROM same($$SELECT 'a' AS arm, e.tier::text AS k, count(*) AS n FROM ev JOIN ents e ON e.id = ev.dim_a_id WHERE e.country = 3 GROUP BY 2
 	UNION ALL SELECT 'b', e.tier::text, count(*) FROM ev JOIN ents e ON e.id = ev.dim_a_id WHERE e.country = 4 GROUP BY 2$$);
--- the same conditions, another filter on the leaves and other columns read: the rows of the table are the same, loaded once
+-- the same conditions, another filter on the leaves and other columns of the fact read: the arms share the table
 SELECT * FROM same($$SELECT 'a' AS arm, e.tier::text AS k, count(*) AS n FROM ev JOIN ents e ON e.id = ev.dim_a_id WHERE e.country = 3 GROUP BY 2
 	UNION ALL SELECT 'b', e.tier::text || ev.kind, sum(amount)::bigint FROM ev JOIN ents e ON e.id = ev.dim_a_id WHERE e.country = 3 AND day >= '2025-01-01' GROUP BY 2$$);
 -- a semi join and an inner join to the same rows, an anti join and a left join
