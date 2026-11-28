@@ -38,12 +38,19 @@ classify='{
 END { for (k in od) print "o", k, od[k]; for (c in comp) print "c", c, comp[c]; for (l in ln) print "l", l, ln[l]; print "t", "total", tot }'
 
 pss_mb() { # postgres processes of this scratch directory
-	local pid kb=0 k
-	for pid in $(pgrep -u "$UID" -x 'postgres|postmaster' 2>/dev/null); do
-		[[ $(readlink "/proc/$pid/cwd" 2>/dev/null) == "$BASE"/* ]] || continue
-		k=$(awk '/^Pss:/ { print $2 }' "/proc/$pid/smaps_rollup" 2>/dev/null) && kb=$((kb + ${k:-0}))
-	done
-	echo $((kb / 1024))
+	local pidfile pid
+	local -a children
+	while IFS= read -r -d '' pidfile; do
+		{ read -r pid <"$pidfile"; } 2>/dev/null || continue
+		pid=${pid#-}
+		[[ /proc/$pid/cwd -ef ${pidfile%/*} ]] || continue
+		children=()
+		{ read -ra children <"/proc/$pid/task/$pid/children"; } 2>/dev/null
+		printf '/proc/%s/smaps_rollup\n' "$pid" "${children[@]}"
+	done < <(find "$BASE" -type f -name postmaster.pid -print0 2>/dev/null) | awk '
+		{ while ((getline line < $0) > 0) if (line ~ /^Pss:/) { split(line, f); kb += f[2]; break }
+		  close($0) }
+		END { printf "%d\n", kb / 1024 }'
 }
 
 running_jobs() { # claimed jobs without a result, in the lane that wrote its name in the claim
