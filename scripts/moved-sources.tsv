@@ -1072,3 +1072,4 @@ src/agg/ht/test.c	src/agg/ht_test.c
 src/agg/safety.c	src/agg/v6/safety.c	
 src/agg/bridge_test.c	src/agg/v6/bridge_test.c	
 src/agg/distinct/u64_test.c	src/agg/v6/distinct/u64_test.c	
+src/agg/exec/	src/agg/exec.c	exec_

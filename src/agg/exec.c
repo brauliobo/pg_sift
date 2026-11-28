@@ -17,6 +17,7 @@
 #include "utils/timestamp.h"
 
 #include "agg/engine.h"
+#include "agg/exec/int.h"
 #include "agg/vexpr.h"
 #include "agg/ext.h"
 #include "agg/explain.h"
@@ -43,38 +44,6 @@
 #include "core/errctx.h"
 #include "core/memtrack.h"
 #include "core/visibility/visibility.h"
-
-typedef struct V6State
-{
-	CustomScanState css;
-	SiftV6Spec *spec;
-	int			nsources;
-	SiftV6ScanSrc *sources;		/* the index of the plan, or the index of each live partition of a partitioned table */
-	MemoryContext gcx;
-	MemoryContext rcx;
-	MemoryContext pcx;			/* SiftV6Spec.part_finish: the groups of the partition part_at, given before the next one is read */
-	int			part_at;
-	SiftV6Group *group;
-	SiftV6ScanStats stats;
-	SiftProjResult proj;
-	const SiftProjOps *proj_ops;	/* the format that served the statement from a projection */
-	SiftV6Gpu	gpu;
-	SiftV6StarRun *star;		/* the dimensions of a star join */
-	uint32		star_passes;
-	uint32		star_shared;
-	uint32		star_key_filters;
-	SiftV6TopKRun *topk;
-	SiftV6Order *order;		/* the groups sorted for the pathkeys of the path (agg/group/order.h) */
-	SiftV6Sweep *sweep;		/* the groups read in the order of the zones of the first order key, a band at a time (agg/sweep.h) */
-	SiftV6Rows *rows;
-	Datum	   *totals;			/* a row Top-N with aggregates of the whole set: their values, which every row it gives carries */
-	bool	   *totals_null;
-	bool		ran;
-	bool		explain_only;
-	SiftV6FuseArm arm;			/* in the registry of the statement: arms of one index and one set of keys scan once */
-	SiftV6ParNode *par;			/* a parallel node: the participants' scan of the units of the index (v6_par_node.c) */
-	int64		dict_shared0[2];	/* the backend's counts of shared dictionaries hit and missed when the node began */
-} V6State;
 
 /* Arms of equal keys read the same rows: the keys of the scan are constants, so their text tells them apart */
 static uint64
@@ -236,137 +205,6 @@ v6_serve_projection(V6State *st, Snapshot snap)
 	return st->proj_ops->serve(st->spec, src->heap, src->index, keys, nkeys, snap, st->gcx, &st->proj);
 }
 
-/* The hits of the text query of the plan, NULL without one: opened for one scan of the index and closed with it (each pass of a star join reads them again) */
-static SiftV6Text *
-text_begin(const V6State *st)
-{
-	return OidIsValid(st->spec->text_indexoid) ? sift_v6_text_open(st->spec, st->sources[0].heap, st->css.ss.ps.state->es_snapshot, CurrentMemoryContext) : NULL;
-}
-
-static void
-text_end(SiftV6Text *text)
-{
-	if (text != NULL)
-		sift_v6_text_close(text);
-}
-
-static void
-scan_with_text(V6State *st, const SiftV6ScanSrc *src, Snapshot snap, SiftV6StarRun *star)
-{
-	SiftV6Text *text = text_begin(st);
-
-	src->ops->zone->scan_run(src->spec, st->group, src->heap, src->index, src->keys, src->nkeys, snap, st->gpu.skip, st->gpu.nskip, sift_v6_marker_router(src->spec), &st->stats, star,
-						 text ? sift_v6_text_chunk : NULL, text);
-	text_end(text);
-}
-
-static void
-scan_table_with_text(V6State *st, const SiftV6ScanSrc *src, Snapshot snap, SiftV6StarRun *star)
-{
-	SiftV6Text *text = text_begin(st);
-
-	src->ops->zone->scan_table(src->spec, st->group, src->heap, src->quals, snap, st->gpu.skip, st->gpu.nskip, &st->stats, star,
-							   text ? sift_v6_text_chunk : NULL, text);
-	text_end(text);
-}
-
-/* The unnest of an array column: the elements the index or the table keeps */
-static void
-v6_scan_unnest(V6State *st, const SiftV6ScanSrc *src, ScanKey keys, int nkeys, Snapshot snap)
-{
-	src->ops->jsonb->unnest_run(src->spec, st->group, src->heap, src->index, keys, nkeys, snap, &st->stats, st->star);
-}
-
-/* The counts of the dimensions EXPLAIN shows, kept before their tables are freed */
-static void
-star_finish(V6State *st)
-{
-	st->star_passes = sift_v6_star_passes(st->star);
-	st->star_shared = sift_v6_star_shared(st->star);
-	st->star_key_filters = sift_v6_star_key_filters(st->star);
-	sift_v6_star_close(st->star);
-}
-
-/* One scan of a source of the node (a partition of a partitioned table is one each) in a context of its own: what the scan sets up leaves with it, not with the groups */
-static void
-v6_scan_source(V6State *st, const SiftV6ScanSrc *src, Snapshot snap)
-{
-	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg v6 source");
-	MemoryContext old = MemoryContextSwitchTo(cx);
-	const bool	unnest = st->spec->ext != NULL && st->spec->ext->unnest;
-	SiftV6ScanSrc pass = *src;
-
-	if (st->star != NULL && src->index != NULL)
-		pass.keys = sift_v6_star_scan_keys(st->star, src->index, src->keys, unnest ? 0 : src->nkeys, src->ops->zone->in_keys_max, &pass.nkeys);
-	else if (unnest)
-		pass.nkeys = 0;
-	if (unnest)
-		v6_scan_unnest(st, src, pass.keys, pass.nkeys, snap);
-	else if (src->ops->zone == NULL)
-		sift_v6_open_scan_run(src->spec, st->group, src->ops, st->css.ss.ps.state, src->heap, src->index, &st->stats);
-	else if (src->index == NULL)
-		scan_table_with_text(st, src, snap, st->star);
-	else
-		scan_with_text(st, &pass, snap, st->star);
-	MemoryContextSwitchTo(old);
-	MemoryContextDelete(cx);
-}
-
-/* The scans of the fact table of a join or an unnest: once for each pass of the dimensions of a star join (one when they all fit work_mem), each pass reading every source */
-static void
-v6_scan_ext(V6State *st, Snapshot snap)
-{
-	SiftStarOpen open;
-	uint32		pass = 0;
-
-	if (st->spec->ext->unnest && st->star == NULL)
-	{
-		v6_scan_unnest(st, &st->sources[0], NULL, 0, snap);
-		return;
-	}
-	while ((open = sift_v6_star_open(st->star, pass++, st->nsources)) != SSO_DONE)
-		for (int k = 0; open == SSO_SCAN && k < st->nsources; k++)
-			v6_scan_source(st, &st->sources[k], snap);
-	star_finish(st);
-}
-
-static void
-v6_scan(V6State *st, Snapshot snap)
-{
-	TupleDesc	desc = st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor;
-
-	if (st->spec->nparts == 0 && st->spec->ext == NULL && !OidIsValid(st->spec->text_indexoid))
-		st->group = sift_v6_gpu_agg(st->spec, st->sources[0].heap, st->sources[0].index, snap, st->css.ss.ps.plan->plan_rows, st->css.ss.ps.qual != NULL, st->gcx, desc, &st->gpu);
-	if (st->spec->part_finish)
-		st->pcx = sift_mem_allocset_create(st->gcx, "sift agg v6 partition groups");
-	if (st->group == NULL)
-		st->group = sift_v6_group_new(st->spec, st->spec->part_finish ? st->pcx : st->gcx, desc);
-	if (st->spec->ext != NULL)
-		v6_scan_ext(st, snap);
-	else if (st->spec->part_finish || st->gpu.nskip > 0 || !sift_v6_dist_sweep(&st->group, st->gcx, st->spec, st->sources, st->nsources, snap, &st->stats, desc))
-		for (int k = 0; k < (st->spec->part_finish ? 1 : st->nsources); k++)
-			v6_scan_source(st, &st->sources[k], snap);
-	sift_v6_group_finish(st->group);
-}
-
-/* The groups of the next partition once those of the last were given: none of its rows is in another partition (SiftV6Spec.part_finish) */
-static bool
-v6_next_part(V6State *st)
-{
-	MemoryContext old;
-
-	if (!st->spec->part_finish || ++st->part_at >= st->nsources)
-		return false;
-	old = MemoryContextSwitchTo(st->rcx);
-	sift_v6_group_free(st->group);
-	MemoryContextReset(st->pcx);
-	st->group = sift_v6_group_new(st->spec, st->pcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
-	v6_scan_source(st, &st->sources[st->part_at], st->css.ss.ps.state->es_snapshot);
-	sift_v6_group_finish(st->group);
-	MemoryContextSwitchTo(old);
-	return true;
-}
-
 /* The groups of an arm, to be filled by the pass that serves it */
 static SiftV6ScanArm
 arm_groups(V6State *st, EState *estate)
@@ -414,7 +252,7 @@ run_alone(V6State *owner, EState *estate)
 	if (owner->gcx == NULL)
 		owner->gcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg v6 groups");
 	owner->ran = true;
-	v6_scan(owner, estate->es_snapshot);
+	exec_v6_scan(owner, estate->es_snapshot);
 }
 
 /* The pass over, the dimensions of each arm are closed and its groups done */
@@ -426,7 +264,7 @@ finish_arms(const SiftV6FuseCohort *c, const SiftV6ScanArm *arms)
 		V6State    *owner = c->arms[i]->owner;
 
 		if (owner->star != NULL)
-			star_finish(owner);
+			exec_star_finish(owner);
 		sift_v6_group_finish(arms[i].group);
 	}
 }
@@ -510,11 +348,11 @@ proj_stream_next(void *arg, Datum *values, bool *isnull)
 static void
 scan_rows_with_text(V6State *st, const SiftV6ScanSrc *src, Snapshot snap, SiftV6StarRun *star)
 {
-	SiftV6Text *text = text_begin(st);
+	SiftV6Text *text = exec_text_begin(st);
 
 	src->ops->order->scan_rows(src->spec, st->rows, st->group, star, src->heap, src->index, src->keys, src->nkeys, src->quals, snap, &st->stats,
 							   text ? sift_v6_text_chunk : NULL, text);
-	text_end(text);
+	exec_text_end(text);
 }
 
 /* the rows of one source: once for each pass of the dimensions of a join (one when they all fit work_mem) */
@@ -539,7 +377,7 @@ v6_scan_rows(V6State *st, const SiftV6ScanSrc *src, Snapshot snap)
 		MemoryContextSwitchTo(old);
 		MemoryContextDelete(pass_cx);
 	}
-	star_finish(st);
+	exec_star_finish(st);
 }
 
 /* the aggregates of the whole set: the one row of the group the scan folded every row it kept into */
@@ -654,7 +492,7 @@ v6_run_scan(V6State *st, EState *estate)
 	else if (v6_fusable(st) && (c = sift_v6_fuse_lead(estate, &st->arm, false, st->explain_only)) != NULL)
 		v6_run_fused(st, c, estate);
 	else if ((st->sweep = sift_v6_order_sweep(st->spec, st->sources, st->nsources, estate->es_snapshot, &st->stats, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor)) == NULL)
-		v6_scan(st, estate->es_snapshot);
+		exec_v6_scan(st, estate->es_snapshot);
 	if (st->spec->topk > 0)
 	{
 		PlanState  *ps = &st->css.ss.ps;
@@ -698,7 +536,7 @@ v6_group_next(void *arg, TupleTableSlot *slot)
 	if (st->proj.used)
 		return st->proj_ops->next(&st->proj, slot->tts_values, slot->tts_isnull);
 	while (!sift_v6_group_next(st->group, slot->tts_values, slot->tts_isnull))
-		if (!v6_next_part(st))
+		if (!exec_next_part(st))
 			return false;
 	return true;
 }
