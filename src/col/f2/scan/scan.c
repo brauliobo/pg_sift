@@ -287,17 +287,17 @@ probe_skips(Relation rel, const F2Scan *s, const SiftPart *part, const PartPreds
 	return true;
 }
 
-/* The chunks the rows left by the chunks that were filtered still need: the columns of the predicates that were not decided, those an index-only scan returns, and the _tid */
+/* The chunks the rows left by the chunks that were filtered still need: the leaves of the predicates that were not decided, those an index-only scan returns, and the _tid */
 static void
-load_rest(Relation rel, const F2Scan *s, SiftLazyGranule *lg, const bool *decided)
+load_rest(Relation rel, const F2Scan *s, const SiftColSchema *schema, SiftLazyGranule *lg, const bool *decided)
 {
-	int		   *chunks = palloc((s->npreds + s->nret + s->nsink_leaves + 1) * sizeof(int));
+	int		   *chunks = palloc((s->npreds * SIFT_COL_MAX_LANES + s->nret + s->nsink_leaves + 1) * sizeof(int));
 	int			nc = 0;
 
 	chunks[nc++] = SIFT_COL_TID_IDX;
 	for (int k = 0; k < s->npreds; k++)
-		if (!decided[k])
-			chunks[nc++] = s->preds[k].col + 1;
+		for (int c = s->preds[k].col; !decided[k] && c < s->preds[k].col + sift_f2_pred_nleaves(schema->cols, &s->preds[k]); c++)
+			chunks[nc++] = c + 1;
 	for (int j = 0; j < s->nret; j++)
 		chunks[nc++] = s->ret_leaf[j] + 1;
 	for (int j = 0; j < s->nsink_leaves; j++)
@@ -542,17 +542,14 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 			continue;
 		}
 		if (!few)
-			load_rest(rel, s, &lg, decided);
+			load_rest(rel, s, schema, &lg, decided);
 		nrows = active_rows(active, live, n, arows);
 		rows = nrows > 0 ? arows : NULL;
 		views = palloc0(schema->ncols * sizeof(ColView));
 		for (int k = 0; k < s->npreds && !few; k++)
-		{
-			int			c = s->preds[k].col;
-
-			if (!decided[k] && s->preds[k].op != SIFT_COLOP_KEY_EXISTS && views[c].isnull == NULL)
-				views[c] = sift_f2_decode_view(&schema->cols[c], &v, c, n, false, rows, nrows);
-		}
+			for (int c = s->preds[k].col; c < s->preds[k].col + sift_f2_pred_nleaves(schema->cols, &s->preds[k]); c++)
+				if (!decided[k] && s->preds[k].op != SIFT_COLOP_KEY_EXISTS && views[c].isnull == NULL)
+					views[c] = sift_f2_decode_view(&schema->cols[c], &v, c, n, false, rows, nrows);
 		for (int j = 0; j < s->nret && !few; j++)
 			if (views[s->ret_leaf[j]].isnull == NULL)
 				views[s->ret_leaf[j]] = sift_f2_decode_view(&schema->cols[s->ret_leaf[j]], &v, s->ret_leaf[j], n, false, rows, nrows);

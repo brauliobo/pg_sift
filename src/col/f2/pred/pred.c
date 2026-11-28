@@ -308,6 +308,40 @@ numeric_nan_verdict(SiftColOp op)
 	}
 }
 
+/* A test of the integers of a lane: NULL with a tag is a bound the lane does not hold (col/shape.c), which the heap decides */
+static Verdict
+lane_row(const SiftColPred *p, const ColView *cv, int r)
+{
+	if (cv->isnull[r])
+		return cv->tag != NULL && cv->tag[r] != 0 ? V_MAYBE : V_NO;
+	if (p->op == SIFT_COLOP_NOTNULL)
+		return V_YES;
+	if (p->op == SIFT_COLOP_IN)
+		return sift_f2_in_i64(NULL, p, cv->i[r]) ? V_YES : V_NO;
+	return sift_f2_cmp_op(p->op, cv->i[r] < p->vals[0].v.i ? -1 : cv->i[r] > p->vals[0].v.i) ? V_YES : V_NO;
+}
+
+/* A containment or equality test of a range or a network (cv[1 ..]: the views of its lanes): a row that no alternative of its lanes passes fails it, the heap decides the others */
+static Verdict
+shape_row(const SiftColPred *p, const ColView *cv, int r)
+{
+	const SiftColWTest *t = (const SiftColWTest *) p->vals[0].v.s;
+	const SiftColPred *alt[2];
+	int			npred[2];
+	int			nalt = sift_colw_alts(t, alt, npred);
+
+	for (int a = 0; a < nalt; a++)
+	{
+		int			k = 0;
+
+		while (k < npred[a] && lane_row(&alt[a][k], &cv[alt[a][k].col - p->col], r) != V_NO)
+			k++;
+		if (k == npred[a])
+			return V_MAYBE;
+	}
+	return nalt > 0 || t->verdict == SIFT_COLW_NONE ? V_NO : V_MAYBE;
+}
+
 Verdict
 sift_f2_pred_row(const SiftColDef *d, const SiftColPred *p, SiftPredSet *ps, const ColView *cv, int r)
 {
@@ -332,6 +366,8 @@ sift_f2_pred_row(const SiftColDef *d, const SiftColPred *p, SiftPredSet *ps, con
 		return isnull ? V_NO : V_YES;
 	if (isnull)
 		return V_NO;
+	if (p->op == SIFT_COLOP_SHAPE)
+		return shape_row(p, cv, r);
 	if (sift_f2_undecided(d, p))
 		return V_MAYBE;
 	if (cv->kind == SIFT_CELL_STR)
