@@ -138,7 +138,7 @@ NOTICE:  table "ct_b" does not exist, skipping
        | date_nl=same+topn 15   +
        | expr_out=same+topn 8   +
        | few=same 31            +
-       | filters=same 12        +
+       | filters=same+topn 12   +
        | float_all=same+topn 40 +
        | float_asc=same+topn 9  +
        | float_desc=same+topn 9 +
@@ -185,7 +185,7 @@ SELECT * FROM ct_stage('chunks of one superblock');
                           | date_nl=same+topn 15   +
                           | expr_out=same+topn 8   +
                           | few=same 31            +
-                          | filters=same 12        +
+                          | filters=same+topn 12   +
                           | float_all=same+topn 40 +
                           | float_asc=same+topn 9  +
                           | float_desc=same+topn 9 +
@@ -381,7 +381,7 @@ SELECT * FROM ct_stage('insert');
         | date_nl=same+topn 15   +
         | expr_out=same+topn 8   +
         | few=same 36            +
-        | filters=same 12        +
+        | filters=same+topn 12   +
         | float_all=same+topn 40 +
         | float_asc=same+topn 9  +
         | float_desc=same+topn 9 +
@@ -623,7 +623,7 @@ SELECT * FROM ct_stage('vacuum');
         | date_nl=same+topn 15   +
         | expr_out=same+topn 8   +
         | few=same 37            +
-        | filters=same 12        +
+        | filters=same+topn 12   +
         | float_all=same+topn 40 +
         | float_asc=same+topn 9  +
         | float_desc=same+topn 9 +
@@ -676,7 +676,7 @@ SELECT * FROM ct_stage('promote');
          | date_nl=same+topn 15   +
          | expr_out=same+topn 8   +
          | few=same 37            +
-         | filters=same 12        +
+         | filters=same+topn 12   +
          | float_all=same+topn 40 +
          | float_asc=same+topn 9  +
          | float_desc=same+topn 9 +
@@ -727,7 +727,7 @@ SELECT * FROM ct_stage('workers');
          | date_nl=same+topn 15   +
          | expr_out=same+topn 8   +
          | few=same 37            +
-         | filters=same 12        +
+         | filters=same+topn 12   +
          | float_all=same+topn 40 +
          | float_asc=same+topn 9  +
          | float_desc=same+topn 9 +
