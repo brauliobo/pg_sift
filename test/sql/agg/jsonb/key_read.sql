@@ -35,10 +35,10 @@ CREATE FUNCTION kr_doc(i int, bad jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS
 $$;
 
 -- the rows with a value of the bad kind are those of group 4 (i % 20 = 14), a SQL NULL document is one in 41
-CREATE FUNCTION kr_make(tbl text, bad jsonb) RETURNS void LANGUAGE plpgsql AS $$
+CREATE FUNCTION kr_make(tbl text, bad jsonb, n int DEFAULT 800) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
 	EXECUTE format('CREATE TABLE %I (id int, g int, doc jsonb) WITH (autovacuum_enabled = false)', tbl);
-	EXECUTE format('INSERT INTO %I SELECT i, i %% 5, CASE WHEN i %% 41 = 0 THEN NULL ELSE kr_doc(i, %L) END FROM generate_series(1, 800) i', tbl, bad);
+	EXECUTE format('INSERT INTO %I SELECT i, i %% 5, CASE WHEN i %% 41 = 0 THEN NULL ELSE kr_doc(i, %L) END FROM generate_series(1, %s) i', tbl, bad, n);
 	EXECUTE format('CREATE INDEX %I ON %I USING sift_col (id, g, doc) WITH (paths = ''doc.k float8, doc.n int4, doc.s text'')', tbl || '_col', tbl);
 END $$;
 SELECT kr_make('kr', NULL);
@@ -124,13 +124,14 @@ VACUUM kr, kb_text, ko;
 SELECT 'after vacuum' AS stage, tbl, count(*) AS shapes, count(*) FILTER (WHERE res LIKE '%DIFF%') AS different, count(*) FILTER (WHERE res LIKE 'scan%' AND n NOT IN (31, 32)) AS scans
 FROM (VALUES ('kr'), ('kb_text'), ('ko')) t(tbl), shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@', tbl)) AS res) x GROUP BY tbl ORDER BY tbl;
 
--- two workers (the rows read again are the leader's and the workers' alike), on a table whose rows are good and one whose group 4 holds the text that is no number
+-- two workers (the rows read again are the leader's and the workers' alike), on a table whose rows are good and one whose group 4 holds the text that is no number,
+-- of granules enough to share
 SET min_parallel_table_scan_size = 0;
 SET min_parallel_index_scan_size = 0;
 SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
-SELECT kr_make('kp', NULL);
-SELECT kr_make('kq', '"abc"');
+SELECT kr_make('kp', NULL, 20000);
+SELECT kr_make('kq', '"abc"', 20000);
 VACUUM ANALYZE kp, kq;
 SELECT sift_helpers.plan_mode_two_workers($$SELECT sum((doc ->> 'k')::float8) FILTER (WHERE doc ? 'k'), count(*) FILTER (WHERE doc ? 'k') FROM kp$$) AS plan;
 SET max_parallel_workers_per_gather = 2;
@@ -138,6 +139,6 @@ SELECT 'two workers' AS stage, tbl, count(*) AS shapes, count(*) FILTER (WHERE r
 FROM (VALUES ('kp'), ('kq')) t(tbl), shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@', tbl)) AS res) x GROUP BY tbl ORDER BY tbl;
 
 DROP TABLE shapes, tbls, kr, kb_text, kb_bool, kb_array, kb_object, kb_range, ko, ko_text, kp, kq;
-DROP FUNCTION kr_make(text, jsonb), kr_doc(int, jsonb);
+DROP FUNCTION kr_make(text, jsonb, int), kr_doc(int, jsonb);
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift;
