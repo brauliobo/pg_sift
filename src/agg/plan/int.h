@@ -61,6 +61,7 @@ typedef struct V6Plan
 	List	   *dim_rels;		/* the RelOptInfo of each dimension, in the order of xseed->dim */
 	List	   *gen_vars;		/* the columns the generic aggregates read, from any relation of the statement: the position + 1 of a column is the attribute their expressions read it as (v6_gen.h) */
 	RelOptInfo *elem_rel;		/* the relation of the unnest */
+	AttrNumber	pair_doc;		/* the document an inner unnest takes its array from: a row of a NULL document has no element, so every row the statement reads has a value of it; 0: none */
 	bool		members;		/* a member of a map of a document may be a column of the scan of a format that reads the rows its leaves cannot hold from the document (sift_v6_members_again); a format whose scan reads them from the exceptions of its chunks (SiftJsonbOps.exact_values) always may */
 	bool		score_ok;		/* an aggregate over sift.score(ctid): the scan that brings its rows brings their scores (agg/hybrid/plan.c) */
 	IndexOptInfo *text;			/* the sift index of the text queries of the statement, if it has them (v6_text.c) */
@@ -138,6 +139,7 @@ extern bool sift_v6_plan_table(V6Plan *p, Oid relid);
 extern void sift_v6_plan_index(V6Plan *p, Relation irel);
 
 /* The relation of the plan as the scan reads it, and the operator family of an attribute of the host */
+extern Bitmapset *sift_v6_plan_rows_notnull(const V6Plan *p);
 extern SiftV6Rel sift_v6_plan_rel(const V6Plan *p);
 extern Oid sift_v6_plan_opfamily(const V6Plan *p, int att);
 
@@ -195,6 +197,8 @@ extern bool sift_v6_plan_unnest_keys(const V6Plan *p);
 extern Var *sift_v6_doc_present_var(const V6Plan *p, const Expr *doc, int *att);
 /* the conjuncts of a clause, its nested ANDs flattened */
 extern List *sift_v6_conjuncts(Expr *clause);
+/* sift_v6_plan_json_vars without the values of keys: the type and presence tests of keys as their columns, the expressions of the pairs of a join read them by (agg/join/pairs.h) */
+extern Expr *sift_v6_plan_json_presence(V6Plan *p, const Expr *e);
 /* sift_v6_plan_json_vars of a WHERE or FILTER clause, read for its truth alone (sift_v6_json_vars) */
 extern Expr *sift_v6_plan_json_test(V6Plan *p, const Expr *test, bool values);
 /* The scan raises the error of a float8 cast of a key of a document for the rows PostgreSQL's own plan raises it for (agg/jsonb_order.c) */
