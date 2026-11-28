@@ -21,6 +21,8 @@
 #              which the push CI cannot do: a name it lets pass stops the release here) and SIFT_PUBLIC_TREE=true, as the hosted run of the public repository
 #              (its results files stay private): a red one stops the release before the tag
 #   publish    push main and the tag, watch the workflow `release`, verify the assets (names, SHA256SUMS)
+#   repos      watch the workflow `publish-repos` of the tag, then the GitHub Pages site serves index.html (naming VERSION and the fingerprint of pg_sift.asc),
+#              pg_sift.asc, apt/pg_sift.gpg, apt/dists/stable/InRelease (signed by it) and the rpm/*.repo files (gpgcheck on)
 #   formula    the stable stanza of Formula/pg_sift.rb points at the tag tarball (scripts/formula-sha.sh; its hash exists only once the tag does): one more commit on main
 #   aur        packaging/PKGBUILD and pg_sift.install go to the AUR
 # A step that passed is in $RELEASE_STATE/VERSION/manifest (default $XDG_STATE_HOME/pg_sift-release): --resume skips it. --dry-run does it all
@@ -90,6 +92,19 @@ drop_figure_waivers() { awk '!/^figure /' "$1" >"$1.new" && mv "$1.new" "$1"; } 
 # the build inputs of the shipped files: a CI run whose commit differs from HEAD in none of them is evidence for HEAD (notes, versions and docs are not inputs;
 # neither is the allow list of the figure waivers, which the bump itself edits and the lint of the bumped tree reads)
 GUARDED=(src test scripts Makefile pg_sift.control 'sql/pg_sift--*.sql' 'sql/[0-9]*/*.sql' sqlite mariadb ':!*.md' ':!*/VERSION' ':!scripts/release*' ':!scripts/bench-cases.allow')
+# the files the Pages site serves for the repositories; a query string per tag reads past the Pages cache
+PAGES_FILES=(index.html pg_sift.asc apt/pg_sift.gpg apt/dists/stable/InRelease rpm/pg_sift-el.repo rpm/pg_sift-amzn2023.repo)
+pages_check() { # BASE VERSION DIR: BASE serves the repositories of VERSION (downloaded into DIR)
+	local base=$1 ver=$2 d=$3 f fpr
+	mkdir -p "$d/apt/dists/stable" "$d/rpm" && mkdir -m 700 "$d/gnupg"
+	for f in "${PAGES_FILES[@]}"; do curl -fsS -o "$d/$f" "$base/$f?release=v$ver" || { echo "$base/$f is not served"; return 1; }; done
+	gpgv --keyring "$d/apt/pg_sift.gpg" "$d/apt/dists/stable/InRelease" >/dev/null 2>&1 || { echo "$base/apt/dists/stable/InRelease is not signed by apt/pg_sift.gpg"; return 1; }
+	for f in rpm/pg_sift-el.repo rpm/pg_sift-amzn2023.repo; do [[ $(grep -cx 'gpgcheck=1\|repo_gpgcheck=1' "$d/$f") == 2 ]] || { echo "$base/$f does not check signatures"; return 1; }; done
+	grep -q "pg-sift_$ver-" "$d/index.html" || { echo "$base/index.html has no package of $ver"; return 1; }
+	fpr=$(GNUPGHOME=$d/gnupg gpg --batch --with-colons --show-keys "$d/pg_sift.asc" 2>/dev/null | awk -F: '/^fpr/ {print $10; exit}')
+	[[ -n $fpr && $(<"$d/index.html") == *"<code id=\"fingerprint\">$fpr</code>"* ]] || { echo "$base/index.html does not show the fingerprint of pg_sift.asc"; return 1; }
+	echo "repos: $base serves $ver, key $fpr"
+}
 selftest() {
 	local bad=0 v
 	t=$(mktemp -d) && trap 'rm -rf "$t"' EXIT   # global: the trap runs after the function
@@ -171,8 +186,25 @@ selftest() {
 	bump_security 6.0 6.0 "$t/sec"
 	chk pass "a patch release leaves it" bash -c '[[ $(head -n 1 "$1") == "| 6.0.x | yes |" ]]' _ "$t/sec"
 	chk pass "the template renders the sections of 4.1.1 to 4.1.4 byte for byte" env REPO="$REPO" bash -c "$(declare -f components)"'; for v in 4.1.1 4.1.2 4.1.3 4.1.4; do [[ $(components $v) == "$(sed -n "/^## Packages/,\$p" "$REPO/docs/releases/v$v.md")" ]] || exit 1; done'
+	# repos: a site that serves the files of the version, signed by the key its page names; not one with a file missing, another version, an unsigned InRelease or another key
+	local s=$t/site k=$t/gk
+	mkdir -p "$s/apt/dists/stable" "$s/rpm" && mkdir -m 700 "$k"
+	GNUPGHOME=$k gpg --batch --quiet --passphrase '' --quick-generate-key 'selftest <selftest@example.com>' ed25519 sign never 2>/dev/null
+	GNUPGHOME=$k gpg --batch --armor --export >"$s/pg_sift.asc" 2>/dev/null && GNUPGHOME=$k gpg --batch --export >"$s/apt/pg_sift.gpg" 2>/dev/null
+	echo 'Suite: stable' | GNUPGHOME=$k gpg --batch --quiet --clearsign >"$s/apt/dists/stable/InRelease"
+	printf '[pg_sift]\ngpgcheck=1\nrepo_gpgcheck=1\n' | tee "$s/rpm/pg_sift-el.repo" >"$s/rpm/pg_sift-amzn2023.repo"
+	printf '<code id="fingerprint">%s</code> <a href="apt/postgresql-18-pg-sift_9.9.9-1_amd64.deb">\n' "$(GNUPGHOME=$k gpg --batch --with-colons --list-keys 2>/dev/null | awk -F: '/^fpr/ {print $10; exit}')" >"$s/index.html"
+	local pages; pages="$(declare -f pages_check); $(declare -p PAGES_FILES); pages_check \"file://\$1\" \"\$2\" \"\$(mktemp -d -p \"\$3\")/p\" >/dev/null 2>&1"
+	chk pass "repos: the site of 9.9.9 is served" bash -c "$pages" _ "$s" 9.9.9 "$t"
+	chk fail "repos: another version is not" bash -c "$pages" _ "$s" 9.9.10 "$t"
+	cp "$s/index.html" "$t/index"; sed -i 's/fingerprint">./fingerprint">X/' "$s/index.html"
+	chk fail "repos: a page with another fingerprint is not" bash -c "$pages" _ "$s" 9.9.9 "$t"
+	cp "$t/index" "$s/index.html"; echo 'Suite: stable' >"$t/rel"; cp "$t/rel" "$s/apt/dists/stable/InRelease"
+	chk fail "repos: an unsigned InRelease is not" bash -c "$pages" _ "$s" 9.9.9 "$t"
+	rm "$s/apt/dists/stable/InRelease"
+	chk fail "repos: a missing InRelease is not" bash -c "$pages" _ "$s" 9.9.9 "$t"
 	((! bad)) || exit 1
-	echo "release: selftest ok (the notes sections, the vocabulary is required for a release and its lint, the bump drops the figure waivers and moves SECURITY.md, the extension version of a patch release)"
+	echo "release: selftest ok (the notes sections, the vocabulary is required for a release and its lint, the bump drops the figure waivers and moves SECURITY.md, the extension version of a patch release, the repositories on Pages)"
 }
 [[ -z $SELFTEST ]] || { selftest; exit; }
 [[ $VERSION =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "release: the version is MAJOR.MINOR.PATCH" >&2; exit 2; }
@@ -425,6 +457,19 @@ assets() { # the downloads are the files the workflow built: names with the vers
 	done
 	for n in "$d"/*.deb "$d"/*.rpm "$d"/*.tar.gz; do grep -q "$(basename "$n")" "$d/SHA256SUMS" || { echo "$(basename "$n") is not in SHA256SUMS"; return 1; }; done
 }
+repos() { # the run of publish-repos.yml that follows the release workflow (or a dispatch of it for the tag), then the deployed site
+	local id n base
+	[[ -z $DRY ]] || { echo "dry run: publish-repos.yml would publish $TAG to GitHub Pages, and ${PAGES_FILES[*]} would be checked there"; return 0; }
+	for n in $(seq 60); do
+		id=$(gh run list --workflow publish-repos.yml --limit 20 --json databaseId,displayTitle --jq "[.[] | select(.displayTitle | endswith(\" $TAG\"))][0].databaseId // empty")
+		[[ -z $id ]] || break
+		sleep 5
+	done
+	[[ -n $id ]] || { echo "no publish-repos run for $TAG: gh workflow run publish-repos.yml -f tag=$TAG, then --resume"; return 1; }
+	gh run watch "$id" --exit-status >/dev/null || { echo "publish-repos failed: gh run view $id --log-failed (a dispatch republishes: gh workflow run publish-repos.yml -f tag=$TAG)"; return 1; }
+	base=$(gh api 'repos/{owner}/{repo}/pages' --jq .html_url) || { echo "GitHub Pages is not set up (docs/INSTALL-REPOS.md, Maintainers)"; return 1; }
+	pages_check "${base%/}" "$VERSION" "$W/pages"
+}
 formula() {
 	[[ -z $DRY ]] || { echo "dry run: the Formula would point at the tarball of $TAG"; return 0; }
 	"$R/scripts/formula-sha.sh" "$VERSION" "$R/Formula/pg_sift.rb" || return 1
@@ -448,6 +493,7 @@ step lint "$VERSION" lint_release || exit 1
 step publish "$VERSION" publish || exit 1
 step workflow "$VERSION" workflow || exit 1
 step assets "$VERSION" assets || exit 1
+step repos "$VERSION" repos || exit 1
 step formula "$VERSION" formula || exit 1
 step aur "$VERSION" aur || exit 1
 printf 'done\t%s\t%ss\n' "$VERSION" $((SECONDS - T0)) >>"$MAN"
