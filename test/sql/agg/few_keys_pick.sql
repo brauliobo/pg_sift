@@ -32,8 +32,9 @@ SELECT split_part(r.key, '_', 1) AS kind, round(avg((r.value #>> '{}')::float8):
 FROM fk_facts v JOIN parents p ON p.id = v.parent_id, jsonb_each(v.metrics_a) r
 WHERE v.deleted_at IS NULL AND v.ts >= date '2024-03-01' AND v.ts < date '2024-03-01' + %s
 GROUP BY 1 ORDER BY 1$f$, CASE WHEN sub < 4 THEN format('SELECT DISTINCT parent_id AS id FROM fk_scope WHERE scope_id = %s', sub)
-       ELSE $s$SELECT DISTINCT p.id FROM fk_parents p WHERE p.id = ANY ('{201,205,210,215,220,225,230,233,236,239}'::int[])
-       AND p.id IN (SELECT parent_id FROM fk_group WHERE grp = 4)$s$ END, CASE WHEN sub = 1 THEN 31 ELSE 365 END) $$;
+       ELSE $s$SELECT DISTINCT p.id FROM fk_parents p WHERE p.id = ANY ('{201,205,210,215,220,225,230,233,236,239}'::int[])$s$
+       || CASE WHEN sub = 4 THEN ' AND p.id IN (SELECT parent_id FROM fk_group WHERE grp = 4)' ELSE '' END
+       END, CASE WHEN sub = 1 THEN 31 ELSE 365 END) $$;
 
 CREATE FUNCTION fk_plan(sub int, agg text DEFAULT 'on') RETURNS TABLE (plan text, total_cost float8) LANGUAGE plpgsql AS $$
 DECLARE j jsonb;
@@ -61,6 +62,9 @@ END $$;
 SELECT sub AS scope, (SELECT CASE WHEN sub < 4 THEN (SELECT count(*) FROM fk_scope WHERE scope_id = sub) ELSE 10 END) AS parents, a.plan,
        a.total_cost <= 1.2 * n.total_cost AS within_normal_cost, fk_same(sub) AS rows_unlike_normal
 FROM generate_series(1, 4) sub, LATERAL fk_plan(sub, 'on') a, LATERAL fk_plan(sub, 'off') n;
+
+SELECT abs(s.scan_cost - d.scan_cost) <= 0.2 * d.scan_cost AS ten_ids_priced_like_a_direct_list
+FROM sift.explain_why(fk_q(4)) s, sift.explain_why(fk_q(5)) d;
 
 DROP FUNCTION fk_q(int), fk_plan(int, text), fk_same(int);
 DROP TABLE fk_facts, fk_scope, fk_parents, fk_group;
