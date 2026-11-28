@@ -144,7 +144,8 @@ GRANT USAGE ON SCHEMA s4 TO PUBLIC;
 SET search_path = s4, public;
 -- A table of sparse keys (read as rows, not as classes) that only tells whether a key exists (EXISTS, NOT EXISTS, IN) is loaded as its keys alone: no directory of the keys is
 -- built, so its load is priced by the rows it reads and not by the cache misses of a directory, from the heap or from a column index alike. At a million keys the scan
--- that loads it is the plan that stays (70-150 ms against 530-620 ms of the normal plan). The answers are those of the normal plan.
+-- that loads it is the plan that stays (70-150 ms against 530-620 ms of the normal plan). The NOT EXISTS of the table with a column index is a scan of that table instead, the facts its
+-- lookup of the rows no key matched (6.2 ms against 9.2 ms of the normal plan on 50,000 rows). The answers are those of the normal plan.
 SET work_mem = '256MB';
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -181,6 +182,7 @@ CREATE FUNCTION plan_of(sql text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text := 'normal plan'; BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || sql LOOP
 		IF l ~ 'Lookup Joins: ko_\w+( \((semi|anti)\))?$' THEN r := 'scan with the table loaded as keys'; END IF;
+		IF l ~ 'Lookup Joins: ko_fact \(unmatched\)$' THEN r := 'scan of the table, the facts its lookup'; END IF;
 		IF l ~ 'sift_probe' THEN r := 'scan probing the table'; END IF;
 	END LOOP;
 	RETURN r;
