@@ -4,6 +4,7 @@
 #include "postgres.h"
 
 #include "catalog/pg_namespace_d.h"
+#include "catalog/pg_statistic.h"
 #include "catalog/pg_type_d.h"
 #include "datatype/timestamp.h"
 #include "nodes/nodeFuncs.h"
@@ -11,8 +12,10 @@
 #include "optimizer/restrictinfo.h"
 #include "parser/parsetree.h"
 #include "utils/array.h"
+#include "utils/date.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/selfuncs.h"
 
 #include "agg/safety.h"
 #include "agg/engine.h"
@@ -358,11 +361,11 @@ own_quals_sel(PlannerInfo *root, RelOptInfo *rel, const Var *v)
 	return clauselist_selectivity(root, own, 0, JOIN_INNER, NULL);
 }
 
-/* the microseconds a date or timestamp leaf spans under the quals of the table on its column alone, its rows taken as spread over the span */
+/* the microseconds a date or timestamp column spans from lo to hi under the quals of the table on it alone, its rows taken as spread over the span */
 static double
-leaf_span_us(PlannerInfo *root, RelOptInfo *rel, const Var *v, const SiftColCardStats *cs)
+span_us(PlannerInfo *root, RelOptInfo *rel, const Var *v, int64 lo, int64 hi)
 {
-	const double span = (double) cs->max_i64 - (double) cs->min_i64;
+	const double span = (double) hi - (double) lo;
 
 	return (v->vartype == DATEOID ? (span + 1) * USECS_PER_DAY : span) * own_quals_sel(root, rel, v);
 }
@@ -393,19 +396,70 @@ leaf_values(const SiftCardQuery *q, const SiftColCardStats *cs, int leaf)
 	return nd;
 }
 
-/* the groups of a calendar key of one date or timestamp leaf (date_trunc, extract): the units its span holds, where PostgreSQL counts the column's values; -1: no such key */
+/* a value of a date or timestamp column is -infinity or infinity: a range that ends at one has no span that counts calendar units */
+static bool
+value_infinite(const Var *v, int64 x)
+{
+	return v->vartype == DATEOID ? DATE_NOT_FINITE((DateADT) x) : TIMESTAMP_NOT_FINITE(x);
+}
+
+/* the calendar units e counts over the span lo..hi of its column, at most ndv (< 0: unknown); -1: an end of the span is infinite */
+static double
+span_groups(PlannerInfo *root, RelOptInfo *rel, const Var *v, const Node *e, int64 lo, int64 hi, double ndv)
+{
+	double		n;
+
+	if (value_infinite(v, lo) || value_infinite(v, hi) || (n = sift_v6_calendar_values(e, span_us(root, rel, v, lo, hi))) <= 0)
+		return -1;
+	return ndv >= 0 ? Min(n, Max(ndv, 1.0)) : n;
+}
+
+/* the span of the values the statistics of PostgreSQL hold for the column of v (its most common values and its histogram), and the distinct values they count */
+static double
+stats_groups(PlannerInfo *root, RelOptInfo *rel, const Var *v, const Node *e)
+{
+	VariableStatData vd;
+	AttStatsSlot slot;
+	int64		lo = PG_INT64_MAX,
+				hi = PG_INT64_MIN;
+	bool		isdefault;
+	double		ndv;
+
+	examine_variable(root, (Node *) v, 0, &vd);
+	for (int kind = STATISTIC_KIND_MCV; kind <= STATISTIC_KIND_HISTOGRAM; kind++)
+		if (HeapTupleIsValid(vd.statsTuple) && get_attstatsslot(&slot, vd.statsTuple, kind, InvalidOid, ATTSTATSSLOT_VALUES))
+		{
+			for (int i = 0; i < slot.nvalues; i++)
+			{
+				const int64 x = v->vartype == DATEOID ? DatumGetDateADT(slot.values[i]) : DatumGetInt64(slot.values[i]);
+
+				lo = Min(lo, x);
+				hi = Max(hi, x);
+			}
+			free_attstatsslot(&slot);
+		}
+	ndv = get_variable_numdistinct(&vd, &isdefault);
+	ReleaseVariableStats(vd);
+	return lo > hi ? -1 : span_groups(root, rel, v, e, lo, hi, isdefault ? -1 : ndv);
+}
+
+/*
+ * the groups of a calendar key of one date or timestamp column (date_trunc, extract): the units its span holds, where PostgreSQL counts the column's values; the span of its leaf in view,
+ * else of the statistics of PostgreSQL (a table, a column the view has no range of); -1: no such key
+ */
 static double
 calendar_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const Node *e)
 {
 	List	   *vars = pull_var_clause((Node *) e, PVC_RECURSE_PLACEHOLDERS);
 	const Var  *v = list_length(vars) == 1 ? linitial(vars) : NULL;
-	const int	leaf = v != NULL && (v->vartype == DATEOID || v->vartype == TIMESTAMPOID || v->vartype == TIMESTAMPTZOID) ? leaf_of(ix, rel->relid, (Node *) v) : -1;
+	const int	leaf = view != NULL && v != NULL ? leaf_of(ix, rel->relid, (Node *) v) : -1;
 	const SiftColCardStats *cs = leaf >= 0 && (uint32) leaf < view->ncols ? &view->cols[leaf] : NULL;
-	double		n;
 
-	if (cs == NULL || !(cs->flags & SIFT_CSTAT_HAS_RANGE) || (n = sift_v6_calendar_values(e, leaf_span_us(root, rel, v, cs))) <= 0)
+	if (v == NULL || (v->vartype != DATEOID && v->vartype != TIMESTAMPOID && v->vartype != TIMESTAMPTZOID))
 		return -1;
-	return cs->flags & SIFT_CSTAT_HAS_NDV ? Min(n, Max(cs->ndv_est, 1.0)) : n;
+	if (cs == NULL || !(cs->flags & SIFT_CSTAT_HAS_RANGE))
+		return stats_groups(root, rel, v, e);
+	return span_groups(root, rel, v, e, cs->min_i64, cs->max_i64, cs->flags & SIFT_CSTAT_HAS_NDV ? cs->ndv_est : -1);
 }
 
 /* the distinct values of an integer leaf over rows; -1: its statistics have none */
@@ -437,7 +491,7 @@ modulo_groups(const RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStats
 static double
 key_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const SiftCardQuery *q, const Node *e, double rows)
 {
-	const int	leaf = leaf_of(ix, rel->relid, e);
+	const int	leaf = view != NULL ? leaf_of(ix, rel->relid, e) : -1;
 	double		g;
 
 	if (leaf >= 0)
@@ -445,7 +499,7 @@ key_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const Sif
 			sift_card_ndv(leaf_values(q, &view->cols[leaf], leaf), Max((double) view->total_live_rows * own_quals_sel(root, rel, (const Var *) e), 1.0), rows) : -1;
 	if ((g = calendar_groups(root, rel, ix, view, e)) > 0)
 		return Min(g, rows);
-	return modulo_groups(rel, ix, view, e, rows);
+	return view != NULL ? modulo_groups(rel, ix, view, e, rows) : -1;
 }
 
 double
@@ -453,11 +507,12 @@ sift_v6_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, 
 {
 	double		d[SIFT_CARD_MAX_PREDS];
 	int			n = 0;
-	SiftV6CardQuery cq;
+	SiftV6CardQuery cq = {0};
 
-	if (view == NULL || may_leak(root, rel) || list_length(group_exprs) > SIFT_CARD_MAX_PREDS)
+	if (may_leak(root, rel) || list_length(group_exprs) > SIFT_CARD_MAX_PREDS)
 		return -1;
-	sift_v6_card_query(rel->baserestrictinfo, rel->relid, ix, &cq);
+	if (view != NULL)
+		sift_v6_card_query(rel->baserestrictinfo, rel->relid, ix, &cq);
 	foreach_ptr(Node, e, (List *) group_exprs)
 	{
 		const double g = key_groups(root, rel, ix, view, &cq.q, e, rows);

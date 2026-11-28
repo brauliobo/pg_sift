@@ -38,6 +38,9 @@ static const StepUnit field_units[] = {{"minute", USECS_PER_MINUTE, USECS_PER_MI
 	{"month", USECS_PER_DAY, US_MONTH, 12}, {"quarter", USECS_PER_DAY, 3 * US_MONTH, 4}, {"year", USECS_PER_DAY, US_YEAR}, {"isoyear", USECS_PER_DAY, US_YEAR},
 	{"decade", USECS_PER_DAY, 10 * US_YEAR}, {"century", USECS_PER_DAY, 100 * US_YEAR}, {"millennium", USECS_PER_DAY, 1000 * US_YEAR}, {NULL}};
 
+/* a timestamp cast to a date: its day */
+static const StepUnit date_cast_unit = {"day", USECS_PER_DAY, USECS_PER_DAY};
+
 typedef enum Clock
 {
 	CLOCK_ANY,					/* none seen yet, or a timestamp: its values are its clock */
@@ -261,16 +264,19 @@ typedef struct CalUnits
 	bool		bare;			/* a column read outside a calendar call */
 } CalUnits;
 
-/* the unit of a date_trunc, extract or date_part call of a constant unit, of a date or a timestamp; NULL for any other node */
+/* the unit of a date_trunc, extract or date_part call of a constant unit, of a date or a timestamp, or of a cast of a timestamp to a date; NULL for any other node */
 static const StepUnit *
 call_unit(const Node *n)
 {
 	const FuncExpr *f = (const FuncExpr *) n;
 
-	if (!IsA(n, FuncExpr) || list_length(f->args) < 2)
+	if (!IsA(n, FuncExpr))
 		return NULL;
 	switch (f->funcid)
 	{
+		case F_DATE_TIMESTAMP:
+		case F_DATE_TIMESTAMPTZ:
+			return &date_cast_unit;
 		case F_DATE_TRUNC_TEXT_TIMESTAMP:
 		case F_DATE_TRUNC_TEXT_TIMESTAMPTZ:
 		case F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT:
