@@ -182,6 +182,7 @@ typedef struct Sink
 	const SiftPartDicts *adopt;
 	SiftMemTracker *mem;
 	Size		flush_bytes;
+	bool		cut_deferred;
 	Size		row_bytes;		/* the bytes a row of the inputs takes in a row buffer, as the last slice (or measure_row) measured it; 0 before the first */
 	bool		split;
 	const SiftCompactCut *cut;
@@ -277,18 +278,19 @@ sink_held(const Sink *s)
 	return s->rb[0]->mem_bytes + (s->split ? s->rb[1]->mem_bytes : 0);
 }
 
-/*
- * The side that holds more is written while the compaction holds flush_bytes or more and its rows least_held: what the rows of the inputs are in memory is never more than that and what a
- * granule (or a slice of one) adds; the rows of a sliced granule wait for half the share, so that what else the compaction holds (dictionaries, folds) does not cut them into parts of a few rows
- */
+/* Defer an overlapping cut while the merge still has budget to read the other input. */
 static void
-sink_flush_due(Sink *s, Size least_held)
+sink_flush_due(Sink *s, Size least_held, const SiftCompactMerge *merge)
 {
-	while (sift_mem_used(s->mem) >= s->flush_bytes && sink_held(s) >= least_held)
+	s->cut_deferred = false;
+	for (Size used; (used = sift_mem_used(s->mem)) >= s->flush_bytes && sink_held(s) >= least_held;)
 	{
 		int			side = s->split && s->rb[1]->mem_bytes > s->rb[0]->mem_bytes ? 1 : 0;
 
 		if (s->rb[side]->n == 0)
+			return;
+		s->cut_deferred = used < s->mem->budget && sift_compact_merge_under(merge, s->rb[side]);
+		if (s->cut_deferred)
 			return;
 		sink_flush(s, side, true);
 	}
@@ -371,15 +373,13 @@ measure_row(Sink *s, const SiftGranuleView *v, const SiftRowVer *vers, const Sif
 static int
 slice_rows(Sink *s, int nrows, int left)
 {
-	Size		used,
-				held,
-				room;
-
 	if (!granule_sliced(s, nrows))
 		return left;
-	used = sift_mem_used(s->mem);
-	held = sink_held(s);
-	room = Max(used < s->flush_bytes ? s->flush_bytes - used : 0, held < s->flush_bytes / 2 ? s->flush_bytes / 2 - held : 0);
+	Size		used = sift_mem_used(s->mem);
+	Size		held = sink_held(s);
+	Size		limit = s->cut_deferred ? s->mem->budget : s->flush_bytes;
+	Size		room = Max(used < limit ? limit - used : 0, held < s->flush_bytes / 2 ? s->flush_bytes / 2 - held : 0);
+
 	return (int) Min((Size) left, Max(room / s->row_bytes, 1));
 }
 
@@ -445,11 +445,12 @@ add_part_rows(Relation rel, SiftPart *part, const SiftPartDesc *d, uint32 part_i
 			add_slice(sink, &v, vers, r0, r1, code_map, remap, d->part_gen, fold, &gr, merge, input, rel_ext, nrel);
 			least_held = granule_sliced(sink, v.hdr->nrows) ? sink->flush_bytes / 2 : 0;
 			if (r1 < v.hdr->nrows && least_held > 0)
-				sink_flush_due(sink, least_held);
+				sink_flush_due(sink, least_held, merge);
 		}
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(granule_cx);
-		sink_flush_due(sink, least_held);
+		merge->done[input] = g + 1 == g_hi;
+		sink_flush_due(sink, least_held, merge);
 	}
 	MemoryContextDelete(visit_cx);
 	merge->done[input] = *g_lo == g_hi;

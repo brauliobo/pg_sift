@@ -25,6 +25,9 @@ extern int	sift_compact_merge_next(const SiftCompactMerge *m);
 /* The rows of input i just read (a granule or a slice of one): its bound is raised to the greatest key among them */
 extern void sift_compact_merge_read(SiftCompactMerge *m, int i, const SiftRowBuf *rb);
 
+/* An input still to be read has rows under the greatest key of rb: an output of rb written now would overlap the one those rows go to */
+extern bool sift_compact_merge_under(const SiftCompactMerge *m, const SiftRowBuf *rb);
+
 /* The places of the inputs at[0 .. n) by their least key (of those with the same one, in the order given): the order of the shares of a compaction of several participants */
 extern int *sift_compact_key_order(const SiftPartDesc *const *at, int n);
 

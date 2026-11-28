@@ -22,6 +22,8 @@ extern PGDLLIMPORT int sift_test_compact_delete;
 /* Parts of a level are merged into one of the next level when this many are there; a part under the floor is merged with another one under it */
 #define SIFT_COMPACT_FANOUT			4
 #define SIFT_COMPACT_FLOOR_BYTES	(256 * 1024)
+/* A part above level 0 under this is a stray (a row an UPDATE moved in the key): the VACUUM of a table merges it with the last-level parts it overlaps */
+#define SIFT_COMPACT_STRAY_BYTES	(SIFT_COMPACT_FLOOR_BYTES / 16)
 
 /*
  * The parts of level 0 wait for this many of them or this many bytes before they are merged (a part written once is not rewritten at once), and no part is of a level above SIFT_MAX_PART_LEVEL.
@@ -153,6 +155,9 @@ extern SiftCompactGroup *sift_compact_plan_chained(const SiftPartDesc *parts, in
 
 /* What the VACUUM of a table adds to the parts it chose itself (those with dead rows, old or of level 0): the small parts that are not frozen merged, the parts of a bulk insert re-tiered, the parts joined */
 extern SiftCompactGroup *sift_compact_plan_rewrites(const SiftPartDesc *parts, int nparts, uint64 budget, int *ngroups);
+
+/* Some key both parts may hold */
+extern bool sift_compact_parts_overlap(const SiftPartDesc *a, const SiftPartDesc *b);
 
 /*
  * What a host folds into the parts a compaction rewrites besides their rows: a table, the column deltas of the partition (table/f2/col_delta/col_delta.h). The host installs it once; with none,
