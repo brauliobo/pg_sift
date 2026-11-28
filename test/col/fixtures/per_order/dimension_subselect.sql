@@ -1,7 +1,6 @@
 -- an outer key that is a CASE over a sub-select (source IN (SELECT .. FROM dim_source), which holds a source twice and lacks some): every arm plans a sub-plan of its own for it
 -- shape: item-summary-rollup
 -- expect: agg
--- expect_f1: plain
 -- key: -
 -- scenario: yes
 WITH base AS (

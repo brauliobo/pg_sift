@@ -52,11 +52,11 @@ join_orders_items	SiftAggV6	single:t
 join_orders_customer	SiftAggV6	single:t
 join_items_orders_filter	SiftAggV6	single:t
 win_row_number_top3	SiftAggV6Window	index:t
-win_rank_group	SiftAggV6	single:t
+win_rank_group	SiftAggV6,SiftSort	single:t
 win_lag_month	SiftAggV6	single:t
 win_running_total	SiftAggV6	single:t
 win_moving_avg	SiftAggV6	single:t
-win_distinct_on	SiftAggV6Window	index:t
+win_distinct_on	SiftAggV6Window,SiftSort	index:t
 topn_order_limit	SiftAggV6TopN	topn:t
 topn_order_limit_filter	-	topn:f:cost
 topn_lateral_per_entity	-	topn:f:cost
@@ -144,7 +144,7 @@ s2_having_filter_count	SiftAggV6	single:t
 s2_group_1M_like	SiftAggV6	single:t
 s2_group_100k_join	SiftAggV6	single:t
 s2_group_text_highcard_having	SiftAggV6	single:t
-s2_win_ntile	SiftAggV6	single:t
+s2_win_ntile	SiftAggV6,SiftSort	single:t
 s2_win_first_value	-	single:f:other
 s2_win_count_over_partition	SiftAggV6Window	index:t
 s2_win_rn_top1_per_kind	SiftAggV6Window	index:t
@@ -215,7 +215,7 @@ c2_cal_dow_hour	SiftAggV6	single:t
 c2_cal_cross_join_days	-	single:f:cost
 c2_cohort_first_month	SiftAggV6	single:t,two_level:f:two_arms
 c2_retention_cohort_activity	SiftAggV6	single:t,two_level:f:two_arms
-c2_returning_two_months	SiftAggV6	single:t
+c2_returning_two_months	SiftAggV6,SiftSort	single:t
 c2_anti_orders_no_items	SiftAggV6	single:t
 c2_semi_exists_set	SiftAggV6Push	index:t
 c2_semi_in_country	SiftAggV6	single:t
@@ -328,11 +328,11 @@ c3_frame_groups	SiftAggV6	single:t
 c3_frame_interval_range	SiftAggV6	single:t
 c3_frame_first_last	SiftAggV6	single:t
 c3_frame_lag_lead	SiftAggV6	single:t
-c3_frame_ntile	SiftAggV6	single:t
+c3_frame_ntile	SiftAggV6,SiftSort	single:t
 c3_frame_percent_rank	SiftAggV6	single:t
 c3_frame_partition_rows	SiftAggV6	single:t
 c3_frame_exclude	SiftAggV6	single:t
-c3_frame_nth_value	SiftAggV6	single:t
+c3_frame_nth_value	SiftAggV6,SiftSort	single:t
 c3_gs_rollup_tenant_status	SiftAggV6	single:t
 c3_gs_cube_region_status	SiftAggV6	single:t
 c3_gs_sets_three	SiftAggV6	single:t

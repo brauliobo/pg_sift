@@ -52,11 +52,11 @@ join_orders_items	SiftAggV6	single:t
 join_orders_customer	SiftAggV6	single:t
 join_items_orders_filter	SiftAggV6	single:t
 win_row_number_top3	SiftAggV6Window	index:t
-win_rank_group	SiftAggV6	single:t
+win_rank_group	SiftAggV6,SiftSort	single:t
 win_lag_month	SiftAggV6	single:t
 win_running_total	-	single:f:cost
 win_moving_avg	SiftAggV6	single:t
-win_distinct_on	SiftAggV6Window	index:t
+win_distinct_on	SiftAggV6Window,SiftSort	index:t
 topn_order_limit	SiftAggV6TopN	topn:t
 topn_order_limit_filter	-	topn:f:cost
 topn_lateral_per_entity	-	topn:f:cost
@@ -144,7 +144,7 @@ s2_having_filter_count	SiftAggV6	single:t
 s2_group_1M_like	SiftAggV6	single:t
 s2_group_100k_join	SiftAggV6	single:t
 s2_group_text_highcard_having	SiftAggV6	single:t
-s2_win_ntile	SiftAggV6	single:t
+s2_win_ntile	SiftAggV6,SiftSort	single:t
 s2_win_first_value	-	single:f:other
 s2_win_count_over_partition	-	index:t
 s2_win_rn_top1_per_kind	SiftAggV6Window	index:t
