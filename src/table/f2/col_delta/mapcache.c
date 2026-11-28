@@ -3,7 +3,8 @@
  *
  * A part has a slot for the MVCC snapshots and one for the snapshots that take any row, which settle a writer as soon as it ends and would carry the slot past what the next MVCC snapshot
  * can use. A slot is made for the attributes of the first ask: the pages of the chain that patch none of them are not read, and the slot remembers the attributes of those pages. An ask whose attributes meet
- * them makes the slot over, for the attributes of both; every other ask, whatever its attributes, is answered by the slot with one look at the newest page of the chain.
+ * them makes the slot over, for the attributes of both; every other ask is answered by the slot with one look at the newest page of the chain, and the slot reads the pages added since for its
+ * attributes and those of the ask.
  *
  * A map is what a snapshot sees of the records of one part: it depends on the snapshot only through the writers whose fate the snapshot decides. A record whose writer finished before the
  * oldest transaction the snapshot can see (or, for a snapshot that takes any row, whose writer is not running or is the backend's own transaction, until that ends) is committed for every later snapshot or never visible to any, so a map
@@ -307,10 +308,15 @@ slot_catch_up(MapSlot *s, const MapSlot *from, const SiftTblVis *vis, const Sift
 	s->counted = false;
 }
 
-/* The slot made over for the attributes of both its first ask and this one: no map, no page seen */
+/* The slot made for the attributes of this ask too: over, with no map and no page seen, when it left out a page that patches one of them */
 static void
 slot_widen(MapSlot *s, uint64 want)
 {
+	if ((want & s->skipped_bloom) == 0)
+	{
+		s->built_bloom |= want;
+		return;
+	}
 	sift_col_delta_part_map_unref(s->map);
 	s->map = NULL;
 	sift_col_delta_watch_reset(&s->watch);
@@ -530,7 +536,7 @@ sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint6
 	}
 	if (s != NULL && !slot_settled_for(s, vis))
 		return false;
-	if (s != NULL && (want & s->skipped_bloom) != 0)
+	if (s != NULL)
 		slot_widen(s, want);
 	if (s == NULL)
 		s = slot_open(rel, entry->part_id, part_gen, mvcc, want);
