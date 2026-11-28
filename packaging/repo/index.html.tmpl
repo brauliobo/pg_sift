@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pg_sift package repositories</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0D1017;
+  --card: #141925;
+  --border: #30394D;
+  --fg: #E6EDF3;
+  --muted: #9AA6BC;
+  --accent: #FF7666;
+  --link: #38BDF8;
+  --code-bg: #090C12;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 2rem 1rem 3.5rem;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.55;
+}
+main { max-width: 900px; margin: 0 auto; }
+h1 { margin: 0 0 0.4rem; font-size: 1.85rem; }
+h1 span { color: var(--accent); }
+h2 { margin: 0 0 0.75rem; font-size: 1.2rem; color: var(--link); }
+h3 { margin: 1.1rem 0 0.4rem; font-size: 0.98rem; }
+p, li { color: var(--muted); }
+p { margin: 0 0 1rem; }
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.meta { font-size: 0.9rem; margin-bottom: 1.5rem; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 1.25rem 1.4rem; margin-bottom: 1.25rem; }
+.cmd { position: relative; }
+pre {
+  margin: 0.5rem 0 0.9rem;
+  padding: 0.85rem 1rem;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-x: auto;
+  font-size: 0.87rem;
+  line-height: 1.45;
+}
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+pre code { overflow-wrap: normal; }
+button.copy {
+  position: absolute; top: 0.4rem; right: 0.4rem;
+  background: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: 6px;
+  font-size: 0.75rem; padding: 0.15rem 0.55rem; cursor: pointer;
+}
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+th, td { border: 1px solid var(--border); padding: 0.35rem 0.55rem; text-align: left; vertical-align: top; }
+th { color: var(--fg); background: var(--code-bg); }
+td a { display: block; white-space: nowrap; }
+ul { margin: 0.4rem 0 0; padding-left: 1.25rem; font-size: 0.92rem; }
+</style>
+</head>
+<body>
+<main>
+<h1><span>pg_sift</span> package repositories</h1>
+<p class="meta">
+Signed APT and DNF repositories for PostgreSQL @PGS@ on x86-64 and arm64.
+Latest release: <strong>@VERSION@</strong> &middot; Updated @UPDATED@ &middot;
+<a href="https://github.com/@GH_REPO@">GitHub</a> &middot;
+<a href="https://github.com/@GH_REPO@/releases">Releases</a> &middot;
+<a href="https://github.com/@GH_REPO@/blob/main/docs/INSTALL-REPOS.md">INSTALL-REPOS.md</a>
+</p>
+
+<section class="card" id="key">
+<h2>Signing key</h2>
+<p>Every package, <code>InRelease</code> and <code>repomd.xml</code> is signed with this key. Check the fingerprint against
+<a href="https://github.com/@GH_REPO@/blob/main/SECURITY.md">SECURITY.md</a> before you trust it.</p>
+<p>Fingerprint: <code id="fingerprint">@FINGERPRINT@</code></p>
+<ul>
+<li><a href="pg_sift.asc">pg_sift.asc</a> (ASCII armor, for DNF and <code>gpg</code>)</li>
+<li><a href="apt/pg_sift.gpg">apt/pg_sift.gpg</a> (binary keyring, for APT <code>signed-by</code>)</li>
+</ul>
+<div class="cmd"><pre><code>curl -fsSL @BASE_URL@/pg_sift.asc | gpg --show-keys</code></pre></div>
+</section>
+
+<section class="card" id="apt">
+<h2>Debian 12, 13 &middot; Ubuntu 22.04, 24.04 (APT)</h2>
+<div class="cmd"><pre><code>sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSL @BASE_URL@/apt/pg_sift.gpg -o /etc/apt/keyrings/pg_sift.gpg
+echo "deb [signed-by=/etc/apt/keyrings/pg_sift.gpg] @BASE_URL@/apt @SUITE@ main" | sudo tee /etc/apt/sources.list.d/pg_sift.list
+sudo apt update &amp;&amp; sudo apt install postgresql-18-pg-sift</code></pre></div>
+<p>Replace <code>18</code> with the major of the server (<code>SHOW server_version</code>); the server package (<code>postgresql-18</code> from PGDG) comes first.</p>
+</section>
+
+<section class="card" id="dnf">
+<h2>RHEL, Rocky, AlmaLinux 9 and 10 (DNF)</h2>
+<div class="cmd"><pre><code>sudo curl -fsSL @BASE_URL@/rpm/pg_sift-el.repo -o /etc/yum.repos.d/pg_sift.repo
+sudo dnf install pg_sift_18</code></pre></div>
+<p>Needs the PGDG <code>postgresql18-server</code>. <code>gpgcheck</code> and <code>repo_gpgcheck</code> are on.</p>
+<h3>Amazon Linux 2023 (PostgreSQL @AMZN_PGS@)</h3>
+<div class="cmd"><pre><code>sudo curl -fsSL @BASE_URL@/rpm/pg_sift-amzn2023.repo -o /etc/yum.repos.d/pg_sift.repo
+sudo dnf install pg_sift_18</code></pre></div>
+<p>Uses the distribution's own <code>postgresql18-server</code>.</p>
+<p>openSUSE and SLES (Zypper) are not supported: the <code>el9</code> package needs the PGDG server layout. Build from source there.</p>
+</section>
+
+<section class="card" id="other">
+<h2>Other ways to install</h2>
+<ul>
+<li>Arch Linux: <a href="https://aur.archlinux.org/packages/pg_sift">AUR pg_sift</a></li>
+<li>macOS: <a href="https://github.com/@GH_REPO@/blob/main/Formula/pg_sift.rb">Homebrew</a>, <code>brew tap @GH_OWNER@/pg_sift https://github.com/@GH_REPO@.git &amp;&amp; brew install pg_sift</code></li>
+<li>Docker: <code>docker run -d -e POSTGRES_PASSWORD=example ghcr.io/@IMAGE@:pg18</code> (<a href="https://github.com/@GH_REPO@/blob/main/docs/CONTAINERS.md">CONTAINERS.md</a>)</li>
+<li>Single packages, SQLite and MariaDB tarballs, <code>SHA256SUMS</code>: <a href="https://github.com/@GH_REPO@/releases">GitHub Releases</a></li>
+</ul>
+<p>Then, in each database: <code>CREATE EXTENSION pg_sift;</code></p>
+</section>
+
+<section class="card" id="packages">
+<h2>Packages</h2>
+<h3>Debian, Ubuntu (<code>apt/</code>)</h3>
+<div class="scroll">
+@APT_TABLE@
+</div>
+<h3>RHEL, Rocky, AlmaLinux (<code>rpm/el/</code>)</h3>
+<div class="scroll">
+@EL_TABLE@
+</div>
+<h3>Amazon Linux 2023 (<code>rpm/amzn2023/</code>)</h3>
+<div class="scroll">
+@AMZN_TABLE@
+</div>
+</section>
+</main>
+<script>
+for (const box of document.querySelectorAll('.cmd')) {
+  const button = Object.assign(document.createElement('button'), { className: 'copy', type: 'button', textContent: 'Copy' });
+  button.addEventListener('click', () => navigator.clipboard.writeText(box.querySelector('code').innerText).then(() => { button.textContent = 'Copied'; }));
+  box.append(button);
+}
+</script>
+</body>
+</html>
