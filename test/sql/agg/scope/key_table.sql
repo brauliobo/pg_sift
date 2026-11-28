@@ -103,7 +103,7 @@ BEGIN
 		plan := plan || l || E'\n';
 	END LOOP;
 	IF plan ~ 'Scope Index: ' THEN
-		RETURN 'scope read, ' || substring(plan from 'Scope Keys: ([^\n]*)') || ', ' || substring(plan from 'Scope Semantics: ([^\n]*)');
+		RETURN 'scope read, ' || regexp_replace(substring(plan from 'Scope Keys: ([^\n]*)'), 'InitPlan (expr_|array_)?(\d+)', 'InitPlan \2', 'g') || ', ' || substring(plan from 'Scope Semantics: ([^\n]*)');
 	END IF;
 	SELECT regexp_replace(reason, '^.*the join runs as written \((.*)\)$', '\1') INTO r FROM sift.explain_why(q) WHERE arm = 'scope';
 	RETURN CASE WHEN r IS NOT NULL THEN 'join, ' || r WHEN plan ~ 'Lookup Joins' THEN 'join' WHEN plan ~ 'SiftAgg' THEN 'SiftAgg' ELSE 'normal plan' END;
@@ -130,7 +130,7 @@ BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		read := read OR l ~ 'Scope Index: ';
 		IF l ~ 'Scope (Fallback|Changed Keys|Patched Keys|Dedupe Keys|Members Listed)' OR l ~ 'Scope Keys: .* keys\)$' THEN
-			r := r || regexp_replace(regexp_replace(l, '^ *Scope ', ''), 'ARRAY\(.*\) \(', '(') || '; ';
+			r := r || regexp_replace(regexp_replace(regexp_replace(l, '^ *Scope ', ''), 'ARRAY\(.*\) \(', '('), 'InitPlan (expr_|array_)?(\d+)', 'InitPlan \2', 'g') || '; ';
 		END IF;
 	END LOOP;
 	RETURN CASE WHEN r <> '' THEN rtrim(r, '; ') WHEN read THEN 'units' ELSE 'join' END;
