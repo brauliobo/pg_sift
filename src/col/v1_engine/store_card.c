@@ -33,10 +33,13 @@ value_bits(const SiftSrcLeaf *l, const SiftSrcStats *st)
 	return l->vtype == SCV_I32 ? 32 : 64;
 }
 
+/* an integer leaf of more than one value, or a group, whose element counts span a known range once a row has an element */
 static bool
 has_range(const SiftSrcLeaf *l, const SiftSrcStats *st)
 {
-	return l->kind == SCL_SCALAR && !l->wide && (l->vtype == SCV_I32 || l->vtype == SCV_I64) && st->max[l->id] > st->min[l->id];
+	if (l->kind != SCL_SCALAR)
+		return st->max[l->id] > 0;
+	return !l->wide && (l->vtype == SCV_I32 || l->vtype == SCV_I64) && st->max[l->id] > st->min[l->id];
 }
 
 /* the bytes of a row of each leaf: the bytes of the index per row, shared by the width of the values of each leaf (a child's per element, an element count's per row), and no more than that width: the
