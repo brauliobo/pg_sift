@@ -302,6 +302,12 @@ units_walker(Node *n, CalUnits *cu)
 		return false;
 	if ((u = call_unit(n)) != NULL)
 	{
+		CalUnits	inner = {0};
+
+		/* a call of the value of another call (date_trunc('month', day)::date) steps no finer than the inner one */
+		expression_tree_walker(n, units_walker, &inner);
+		if (inner.finest != NULL && !inner.bare && inner.finest->len > u->len)
+			u = inner.finest;
 		cu->calls++;
 		if (cu->finest == NULL || u->len < cu->finest->len)
 			cu->finest = u;
