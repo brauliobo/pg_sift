@@ -191,6 +191,13 @@ vals_lower_bound(const PredVals *pv, int64 x)
 	return lo;
 }
 
+/* the values of the sorted distinct list from at up to hi */
+static double
+zone_vals(const PredVals *pv, uint32 at, int64 hi)
+{
+	return (double) ((hi == INT64_MAX ? pv->n : vals_lower_bound(pv, hi + 1)) - at);
+}
+
 /* the values of the sorted distinct list inside the range of the leaf: [first, end) */
 static void
 in_span(const SiftColCardStats *cs, const SiftCardPred *p, const PredVals *pv, uint32 *first, uint32 *end)
@@ -448,8 +455,7 @@ zone_sel(const SiftCardPred *p, const PredVals *pv, const SiftCardZone *z, uint3
 
 				if (at == pv->n || (int64) pv->vals[at] > z->max)
 					return 0;
-				if (p->nvals == 1 && z->min == z->max && z->nnull == 0)
-					return 1;
+				return Max(single, nn_frac * Min(zone_vals(pv, at, z->max) / ((double) z->max - (double) z->min + 1.0), 1.0));
 			}
 			return single;
 		case SCP_RANGE:
