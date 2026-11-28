@@ -46,6 +46,7 @@ typedef struct V6Plan
 	SiftStoreSchema sch;
 	const AttrNumber *tab_att;	/* a sift_table partition read by the plan of its partitioned table (SiftV6RelSource.part_att): sch is its schema as the attributes of the parent name them; NULL: its own */
 	SiftV6Spec	spec;
+	int		   *key_bit;		/* the bit of the set masks each key of the statement is: its key of the scan, past them a constant of grouping sets (const_keys.c); -1 none */
 	int			cap_aggs;		/* the room of spec.agg and spec.func */
 	int			cap_funcs;
 	List	   *scan_tlist;
@@ -199,6 +200,23 @@ extern Node *sift_v6_placeholder_above_join(Node *n);
 /* the same for a group key, which may also read a placeholder of the fact table that the outer join of a preserved dimension nulls when the scan cannot tell its rows: its expression when
  * the key is strict around it; unmatched says the key reads one (V6Plan.unmatched_null) */
 extern bool sift_v6_placeholder_key(V6Plan *p, Node *n, Node **out, bool *unmatched);
+/* const_keys.c: the keys of grouping sets that are constants (key_bit -2) numbered past the nexprs keys of the scan; their count */
+extern int	sift_v6_const_keys_number(V6Plan *p, int nexprs);
+/* the GROUPING() of each constant key, which the scan computes for its output; false (refused) when two constants are one expression, whose GROUPING() would be one */
+extern bool sift_v6_const_key_groupings(V6Plan *p, List **out);
+/* the outputs of tlist and qual with each constant key the scan computes the GROUPING() of (in scan_tlist) nulled in the sets that do not hold it */
+extern List *sift_v6_const_keys_output(PlannerInfo *root, List *tlist, List *scan_tlist, List **qual);
+/* The first refusal is the one sift_v6_compile_on names for the arm. */
+static inline bool
+agg_refused_at(V6Plan *p, AggRefusal why, Node *e)
+{
+	if (p->why == AGG_REFUSE_NONE)
+	{
+		p->why = why;
+		p->why_at = e;
+	}
+	return false;
+}
 /* CASE WHEN cond THEN e END */
 extern Node *sift_v6_case_when(Node *cond, Node *e);
 /* n reads a placeholder an outer join nulls (NULL where the join adds a row with no match, its expression elsewhere), other than of the LEFT JOIN of an unnest, whose pairs say it, or of a
