@@ -142,6 +142,14 @@ PREPARE pc_q8(int) AS SELECT ts FROM q8 WHERE tenant = $1 ORDER BY ts DESC LIMIT
 SELECT (a).sift AND (b).sift AS sift_scans, (b).startup < (a).startup AS start_prices_the_partition
 FROM (SELECT pc_cost('EXECUTE pc_q2(7)') a, pc_cost('EXECUTE pc_q8(7)') b) s;
 
+PREPARE pc_expr2(int) AS SELECT ts FROM q2 WHERE tenant = $1 ORDER BY ts + interval '1 hour' DESC LIMIT 5;
+PREPARE pc_expr8(int) AS SELECT ts FROM q8 WHERE tenant = $1 ORDER BY ts + interval '1 hour' DESC LIMIT 5;
+SELECT (a).sift AND (b).sift AS sift_scans, (b).startup - (d).startup < 1.5 * ((a).startup - (c).startup) AS expression_prices_the_partition
+FROM (SELECT pc_cost('EXECUTE pc_expr2(7)') a, pc_cost('EXECUTE pc_expr8(7)') b,
+             pc_cost('EXECUTE pc_q2(7)') c, pc_cost('EXECUTE pc_q8(7)') d) s;
+
+DEALLOCATE pc_expr2;
+DEALLOCATE pc_expr8;
 DEALLOCATE pc_q2;
 DEALLOCATE pc_q8;
 DROP FUNCTION pc_cost(text), pc_lat(text), pc_make(text, int);
