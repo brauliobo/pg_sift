@@ -276,16 +276,16 @@ sift_v6_unnest_filter_as_case(const V6Plan *p, Aggref *a)
 /* one operator per pair, and each group of a distinct count or a percentile keeps the values it sees (7 times a pair that folds into a counter, as measured on 3.7M pairs in 60,000 groups) */
 #define HEAVY_AGG_PAIR_FACTOR	6
 
-/* the quals whose values the plan knows: the selectivity of a qual of $n is the guess of a generic plan, which the normal plan is priced with too */
+/* the quals of $n (params) or those whose values the plan knows: the selectivity of a qual of $n is the guess of a generic plan, which the normal plan is priced with too */
 static List *
-known_quals(const List *quals)
+quals_of(const List *quals, bool params)
 {
-	List	   *known = NIL;
+	List	   *out = NIL;
 
 	foreach_node(RestrictInfo, ri, quals)
-		if (!agg_node_has_extern_param((Node *) ri->clause))
-			known = lappend(known, ri);
-	return known;
+		if (agg_node_has_extern_param((Node *) ri->clause) == params)
+			out = lappend(out, ri);
+	return out;
 }
 
 /* the rows PostgreSQL expects of an unnesting function over one row: the join of a lookup it has no statistics for is that many */
@@ -392,20 +392,23 @@ reread_cost(const V6Plan *p)
 
 /*
  * the rows of the granules the zones of the quals of the table leave, which a column the rows are not ordered by does not narrow, are read, and the pairs of the rows the scan keys of the key
- * columns keep are decoded; the pairs of the statement stand for no fewer rows of the table than PostgreSQL clamps its estimate to (one row)
+ * columns keep are decoded; the pairs of the statement stand for no fewer rows of the table than PostgreSQL clamps its estimate to (one row). The rows read take the guess of a generic plan for a
+ * qual of $n, as the rows of the normal plan do: priced for every row against a normal plan priced for the guess, the scan lost to a plan it runs in half the time (col/agg/generic)
  */
 Cost
 sift_v6_unnest_pairs_cost(const V6Plan *p, const RelOptInfo *input_rel)
 {
-	const double sel = Max(clauselist_selectivity(p->root, known_quals(p->rel->baserestrictinfo), 0, JOIN_INNER, NULL), p->rel->rows / Max(p->rel->tuples, 1.0)),
+	const List *quals = p->rel->baserestrictinfo;
+	const double sel = Max(clauselist_selectivity(p->root, quals_of(quals, false), 0, JOIN_INNER, NULL), p->rel->rows / Max(p->rel->tuples, 1.0)),
 				read = Min(sift_v6_granule_rows(p->root, p->rel, &p->spec, 1.0) / Max(p->rel->tuples, 1.0), 1.0),
-				keys = Max(clauselist_selectivity(p->root, known_quals(p->key_quals), 0, JOIN_INNER, NULL), sel),
+				guess = clauselist_selectivity(p->root, quals_of(quals, true), 0, JOIN_INNER, NULL),
+				keys = Max(clauselist_selectivity(p->root, quals_of(p->key_quals, false), 0, JOIN_INNER, NULL), sel),
 				pairs = input_rel->rows / sel;
 	int			heavy = 0;
 
 	for (int j = 0; p->spec.nkeys > 0 && j < p->spec.naggs; j++)
 		heavy += sift_v6_kind_distinct(p->spec.agg[j].kind) || p->spec.agg[j].kind == SV6_PCT_CONT;
-	return (pairs * Min(keys, read) * (1 + HEAVY_AGG_PAIR_FACTOR * heavy) + read * p->rel->tuples * PULL_ROW_OPS) * cpu_operator_cost + reread_cost(p);
+	return (pairs * Min(keys, read) * (1 + HEAVY_AGG_PAIR_FACTOR * heavy) + read * guess * p->rel->tuples * PULL_ROW_OPS) * cpu_operator_cost + reread_cost(p);
 }
 
 static void
