@@ -117,7 +117,22 @@ FROM sift._test_f2_compact('dr4_idx', 1, NULL, (SELECT array_agg(part_gen)::int8
 RESET maintenance_work_mem;
 SELECT sift_helpers.f2_same('SELECT id, status, name, note FROM dr4 WHERE id BETWEEN 15000 AND 25000') AS over_budget_range, sift_helpers.f2_same('SELECT count(*) FROM dr4 WHERE note = ''n7x''') AS after_over_budget;
 
-DROP TABLE c, d, dr1, dr2, dr3, dr4;
+CREATE TABLE tail_copy (id int, p text);
+CREATE INDEX tail_copy_idx ON tail_copy USING sift_col (id, p) WITH (compression = 'none');
+SELECT (sift._test_f2_alloc('tail_copy_idx', 256)).start AS hole \gset
+INSERT INTO tail_copy SELECT i, md5(i::text) || md5((i * 997)::text) FROM generate_series(1, 8192) i;
+SELECT sift.col_promote('tail_copy_idx') IS NOT NULL AS promoted \gset
+SELECT array_agg(part_gen ORDER BY part_gen)::text AS gens FROM sift._test_f2_parts('tail_copy_idx', 1, NULL) \gset
+SELECT pg_relation_size('tail_copy_idx') AS bytes_before \gset
+SELECT sift._test_f2_release('tail_copy_idx', :hole, 256, 'none') IS NOT NULL AS released \gset
+SELECT sift._test_f2_tail_relocate('tail_copy_idx') AS moved \gset
+\pset format unaligned
+SELECT (SELECT array_agg(part_gen ORDER BY part_gen)::text FROM sift._test_f2_parts('tail_copy_idx', 1, NULL)) = :'gens' AS same_generations,
+       pg_relation_size('tail_copy_idx') < :bytes_before AS shrank;
+SELECT sift._test_f2_check('tail_copy_idx') ~ '^parts=1 ' AS consistent;
+\pset format aligned
+
+DROP TABLE c, d, dr1, dr2, dr3, dr4, tail_copy;
 DROP PROCEDURE f2_batches(int, int), f2_dict_load(text);
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test;

@@ -36,6 +36,12 @@ typedef struct V6DictSlot
 	uint64		direct_n;
 } V6DictSlot;
 
+typedef struct V6CodeSlot
+{
+	SiftAggSlot64 *slot;
+	uint64		hash;
+} V6CodeSlot;
+
 typedef struct V6Set
 {
 	struct SiftV6Group *owner;
@@ -144,7 +150,7 @@ struct SiftV6Group
 	SiftInlineKey16 ikey[SIFT_VEC_LEN];
 	SiftAggSlot64 *slots[SIFT_VEC_LEN];
 	V6DistBatch *dbatch;
-	SiftAggSlot64 **code_slots;	/* the group of each code of the dictionary of a batch (code_slot), valid when its code_epoch is code_epoch_cur */
+	V6CodeSlot *code_slots;	/* the group of each code of the dictionary of a batch (code_slot), valid when its code_epoch is code_epoch_cur */
 	uint32	   *code_epoch;
 	uint32		code_cap;
 	uint32		code_epoch_cur;
@@ -280,7 +286,7 @@ v6g_acc_op(const SiftV6Agg *a)
 }
 
 /* The slot of each of the n rows sel[0 .. n-1] of a set of keys in set->ht (g->slots), and for COUNT(DISTINCT) the bytes of its group (g->rkey) */
-extern void v6g_grouped_slots(SiftV6Group *g, V6Set *set, uint16 n, SiftVec *const *keyvec);
+extern const uint64 *v6g_grouped_slots(SiftV6Group *g, V6Set *set, uint16 n, SiftVec *const *keyvec);
 /* The partial state s of aggregate a folded into the state d of a group */
 extern void v6g_merge_acc(SiftV6Group *g, const SiftV6Agg *a, V6Acc *d, const V6Acc *s);
 
