@@ -56,6 +56,9 @@ typedef struct SiftV1ReaderOps
 	/* sift_col_unit_dict_match over the dictionary of text leaf leaf that read gives the unit */
 	bool		(*dict_match) (void *impl, const SiftSrcUnit *unit, int leaf, SiftColOp op, const SiftColValue *c, uint64 *lut);
 	void		(*tids) (void *impl, const SiftSrcUnit *unit, const uint32 *rows, int n, ItemPointerData *tids);
+	/* the want best rows of the unit by leaf (the last ones when desc) with their heap addresses, from the head of its sorted run: false when the unit does not stand for exactly the
+	 * rows the snapshot sees (sift_v1_unit_head) or its head has fewer at that end */
+	bool		(*unit_head) (void *impl, const SiftSrcUnit *unit, int leaf, bool desc, uint32 want, SiftCHeadEnt *out);
 	/* the rows the unit answers for from its pre-aggregates, the live rows the snapshot sees (stored, every heap page all-visible, no dead row or a sidecar net of them), so the two below
 	 * answer for them; -1: the unit is read */
 	int			(*unit_rows) (void *impl, const SiftSrcUnit *unit);
@@ -97,6 +100,9 @@ extern void sift_src_leaf_stats(const SiftColDef *cols, int ncols, const SiftCol
 
 /* What a stored unit answers (col/v1/reader_unit.c); def is the definition of col in the unit's schema, the maps translate the leaves of the source and the columns of the schema (NULL: the same) */
 extern int	sift_v1_unit_rows(SiftColUnit *unit);
+/* The want best keys of leaf col of a stored unit with no dead row on all-visible pages, and the heap addresses of their rows, from the head of its sorted run (col/v1/runs.h): the high end
+ * best first when desc; false when the unit is of a group, has no head (a NULL or an overflowed row), or the head holds fewer than want at that end */
+extern bool sift_v1_unit_head(const SiftColUnit *unit, int col, bool desc, uint32 want, SiftCHeadEnt *out);
 extern bool sift_v1_unit_agg(const SiftColUnit *unit, int col, const SiftColDef *def, SiftSrcUnitAgg *agg);
 extern bool sift_v1_unit_hist(const SiftColUnit *unit, int col, const SiftColDef *def, MemoryContext mcxt, const int *col_of_leaf, const int *leaf_of_col, const SiftSrcRollupNeed *need,
 							  SiftSrcDict *hdict, SiftSrcHist *h);

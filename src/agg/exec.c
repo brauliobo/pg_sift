@@ -732,6 +732,8 @@ v6_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		sift_v6_rows_explain(es, st->spec);
 	if (es->analyze && st->stats.global_order_reads > 0)
 		ExplainPropertyBool("Global Order", true, es);
+	if (es->analyze && st->stats.run_heads > 0)
+		ExplainPropertyUInteger("Units Answered By Run Head", NULL, st->stats.run_heads, es);
 	if (!st->spec->rows)
 	{
 		sift_v6_explain_group_keys(node, ancestors, st->sources[0].spec, es);

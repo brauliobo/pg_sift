@@ -7,6 +7,7 @@
 
 #include "col/v1/pagg.h"
 #include "col/v1/reader.h"
+#include "col/v1/runs.h"
 
 int
 sift_v1_unit_rows(SiftColUnit *unit)
@@ -24,6 +25,27 @@ sift_v1_unit_rows(SiftColUnit *unit)
 		return (int) (unit->nrows - sift_col_unit_net_dead(unit));
 	sift_col_unit_dead(unit, -1, false);
 	return -1;
+}
+
+bool
+sift_v1_unit_head(const SiftColUnit *unit, int col, bool desc, uint32 want, SiftCHeadEnt *out)
+{
+	SiftColSegment *seg;
+	SiftCHeadEnt e[2 * SIFT_CRUN_HEAD_MAX];
+	SiftCRun	r;
+	uint64		at;
+	uint32		u,
+				nlo,
+				nhi;
+
+	if (unit->nsu > 0 || !sift_col_unit_stored(unit, &seg, &u) || !sift_col_unit_exact(unit) || !sift_cseg_run(seg, col, u, &r, &at) || r.heads == 0)
+		return false;
+	sift_crun_head_counts(r.heads, r.n, &nlo, &nhi);
+	if ((desc ? nhi : nlo) < want)
+		return false;
+	sift_cseg_run_heads(seg, at, &r, e);
+	memcpy(out, desc ? e + nlo : e, want * sizeof(SiftCHeadEnt));
+	return true;
 }
 
 bool

@@ -317,6 +317,14 @@ idx_zone(void *impl, const SiftSrcUnit *unit, int leaf, SiftSrcZone *z)
 }
 
 static bool
+idx_unit_head(void *impl, const SiftSrcUnit *unit, int leaf, bool desc, uint32 want, SiftCHeadEnt *out)
+{
+	SiftV1Idx  *r = impl;
+
+	return !r->sel.compact && sift_v1_unit_head(&r->unit, leaf, desc, want, out);
+}
+
+static bool
 idx_unit_agg(void *impl, const SiftSrcUnit *unit, int leaf, SiftSrcUnitAgg *agg)
 {
 	SiftV1Idx  *r = impl;
@@ -434,6 +442,7 @@ const SiftV1ReaderOps sift_v1_idx_reader = {
 	.read = sift_v1_idx_read,
 	.dict_match = idx_dict_match,
 	.tids = sift_v1_idx_tids,
+	.unit_head = idx_unit_head,
 	.unit_rows = idx_unit_rows,
 	.unit_agg = idx_unit_agg,
 	.unit_hist = idx_unit_hist,
