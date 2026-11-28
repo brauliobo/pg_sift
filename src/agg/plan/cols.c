@@ -65,6 +65,24 @@
 #include "core/catname.h"
 
 
+/* The attributes no row of the scan has NULL: the NOT NULL ones of the table, and the document whose array under a key the inner unnest of the statement takes apart (doc -> 'key'), an object in every row */
+Bitmapset *
+sift_v6_plan_rows_notnull(const V6Plan *p)
+{
+	const SiftV6XElem *e = p->elem_rel != NULL && p->xseed != NULL && p->xseed->unnest && !p->is_table ? &p->xseed->elem : NULL;
+	const int	att = e != NULL && !e->left && !e->semi && e->key != NULL ? p->index->indexkeys[e->attno - 1] : 0;
+
+	Bitmapset  *notnull = p->rel->notnullattnums;
+
+	if (att > 0 || p->pair_doc > 0)
+		notnull = bms_copy(notnull);
+	if (att > 0)
+		notnull = bms_add_member(notnull, att);
+	if (p->pair_doc > 0)
+		notnull = bms_add_member(notnull, p->pair_doc);
+	return notnull;
+}
+
 /* The attribute of the host a column of the table is: the column of the index, or the attribute of the table; 0: the host does not hold it */
 static int
 host_attno(const V6Plan *p, AttrNumber attno)
@@ -307,6 +325,12 @@ Expr *
 sift_v6_plan_json_vars(V6Plan *p, const Expr *e, bool values)
 {
 	return json_vars(p, e, values, false);
+}
+
+Expr *
+sift_v6_plan_json_presence(V6Plan *p, const Expr *e)
+{
+	return json_vars(p, e, false, false);
 }
 
 Expr *
