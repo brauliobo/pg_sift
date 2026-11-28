@@ -65,6 +65,8 @@ extern bool sift_v6_join_make_dims(PlannerInfo *root, Relids base, SiftV6JoinSha
 extern double sift_v6_join_guessed_keys(PlannerInfo *root, const SiftV6JoinShape *sh, double input_rows);
 /* How many times more rows than PostgreSQL prices a probe of the fact for the keys of a small inner or semi dimension on one column of the fact own (sift_v6_skew_charge), the most of them */
 extern double sift_v6_join_skew_keys(PlannerInfo *root, const SiftV6JoinShape *sh, double input_rows);
+/* The pairs of the join that its conditions no key says are tested on, of which PostgreSQL counts probes rows: those are what the conditions keep */
+extern double sift_v6_join_key_pairs(PlannerInfo *root, const SiftV6JoinShape *sh, double probes);
 
 /* The lookups inside the nullable side of the LEFT JOIN of the element match no row for a pair without one, and no condition but their keys joins them there */
 extern bool sift_v6_join_elem_nest_ok(const SiftV6JoinShape *sh);
