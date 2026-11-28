@@ -137,7 +137,19 @@ dim_filter(PlannerInfo *root, const SpecialJoinInfo *sj, Relids rest)
 		lateral_within(root, sj->min_righthand, bms_union(sj->min_lefthand, sj->min_righthand));
 }
 
-/* the relations of the inner dimension of relation r: r and those of its filters */
+/* A single dimension and its lateral function can be built together when PostgreSQL has planned their LEFT JOIN as a relation. */
+static bool
+dim_lateral(PlannerInfo *root, const SpecialJoinInfo *sj, Relids rest)
+{
+	const RelOptInfo *fn;
+
+	if (sj->jointype != JOIN_LEFT || !single_in(sj->min_lefthand, rest) || !single_in(sj->min_righthand, rest))
+		return false;
+	fn = root->simple_rel_array[bms_singleton_member(sj->min_righthand)];
+	return fn != NULL && fn->rtekind == RTE_FUNCTION && bms_equal(fn->lateral_relids, sj->min_lefthand);
+}
+
+/* the relations of the inner dimension of relation r: its own and those joined to it */
 static Relids
 filtered_rels(int r, const List *filters)
 {
@@ -145,7 +157,11 @@ filtered_rels(int r, const List *filters)
 
 	foreach_node(SpecialJoinInfo, sj, filters)
 		if (bms_is_member(r, sj->min_lefthand))
+		{
 			rels = bms_add_members(rels, sj->min_righthand);
+			if (sj->jointype == JOIN_LEFT)
+				rels = bms_add_member(rels, sj->ojrelid);
+		}
 	return rels;
 }
 
@@ -183,7 +199,7 @@ sift_v6_join_make_dims(PlannerInfo *root, Relids base, SiftV6JoinShape *sh)
 		}
 		else if (under_semi(sj, root->join_info_list))
 			continue;
-		else if (dim_filter(root, sj, rest))
+		else if (dim_filter(root, sj, rest) || dim_lateral(root, sj, rest))
 		{
 			filters = lappend(filters, sj);
 			filtering = bms_add_members(filtering, sj->min_righthand);

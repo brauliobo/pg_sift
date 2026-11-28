@@ -22,20 +22,20 @@ CREATE FUNCTION check_shape(q text) RETURNS TABLE(pushed bool,eligible bool,diff
 DECLARE line text;
 BEGIN
  SET LOCAL sift.enable_agg=off;
- EXECUTE 'CREATE TEMP TABLE r_off ON COMMIT DROP AS SELECT to_jsonb(q) row FROM ('||q||') q';
+ EXECUTE 'CREATE TEMP TABLE r_off ON COMMIT DROP AS '||q;
  SET LOCAL sift.enable_agg=on;
- EXECUTE 'CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT to_jsonb(q) row FROM ('||q||') q';
+ EXECUTE 'CREATE TEMP TABLE r_on ON COMMIT DROP AS '||q;
  SELECT count(*) INTO differences FROM ((TABLE r_off EXCEPT ALL TABLE r_on) UNION ALL (TABLE r_on EXCEPT ALL TABLE r_off)) d;
  pushed:=false;
  FOR line IN EXECUTE 'EXPLAIN(COSTS OFF) '||q LOOP
-  pushed:=pushed OR line LIKE '%Custom Scan (SiftAgg%';
+  pushed:=pushed OR line LIKE '%Custom Scan (SiftAggV6)%';
  END LOOP;
   SET LOCAL enable_seqscan = off;
   SET LOCAL enable_indexscan = off;
   SET LOCAL enable_bitmapscan = off;
   SET LOCAL enable_indexonlyscan = off;
   eligible := false;
-  FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP eligible := eligible OR line LIKE '%Custom Scan (SiftAgg%'; END LOOP;
+  FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP eligible := eligible OR line LIKE '%Custom Scan (SiftAggV6)%'; END LOOP;
  DROP TABLE r_off,r_on;
  RETURN NEXT;
 END$$;
@@ -50,6 +50,14 @@ SELECT * FROM check_shape($q$
  CROSS JOIN LATERAL jsonb_to_recordset(f.document->'entries') o(bucket text,value float8)
  LEFT JOIN LATERAL unnest(e.labels) label ON true GROUP BY label
 $q$);
+-- The array FILTER and the lateral map read independent streams, which require Format 2.
+BEGIN;
+DO $$ BEGIN
+ IF current_setting('sift.test_create_format1', true) = 'on' THEN
+  PERFORM set_config('sift.test_create_format1', 'off', true);
+  REINDEX INDEX events_col;
+ END IF;
+END $$;
 -- Correlated UNION children read the member of an outer-joined jsonb_each through casts, with their native cast semantics.
 SELECT * FROM check_shape($q$
  SELECT category, count(DISTINCT f.id) AS ids,
@@ -58,6 +66,7 @@ SELECT * FROM check_shape($q$
  JOIN LATERAL (SELECT 'all' AS category UNION ALL SELECT CASE WHEN r.value::int>6 THEN 'high' ELSE 'low' END) c ON true
  GROUP BY category
 $q$);
+ROLLBACK;
 -- Preserve the mean of per-item means across UNION ALL arms and a preserved date relation.
 SELECT * FROM check_shape($q$
  WITH item_values AS (
