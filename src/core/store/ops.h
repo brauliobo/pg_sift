@@ -339,6 +339,8 @@ typedef struct SiftJsonbOps
 	bool		array_length;	/* the scan reads jsonb_array_length of a list the paths option declares as a member whose leaf is the group of the list (SiftV6Col.jmember), and raises PostgreSQL's error for a value that is no array */
 	bool		unnest_keys;	/* its unnest reads whether a document has a key (SIFT_V6_JPRES_VATT) beside the elements, from the chunks of the leaf of the key */
 	bool		row_quals;		/* its unnest narrows the rows of the table by the quals no scan key says (SiftV6Spec.vqual, agg/qual/bqual.h) */
+	bool		path_casts;		/* the scan reads the cast of the jsonb of a declared top-level path to float8, an integer or bool ((doc -> 'key')::bool) from a leaf of that type, and casts a value
+								 * the leaf cannot hold from the document of its row, as PostgreSQL does (exact_values: from the exception of its row, of any member and leaf) */
 	bool		raise_after_quals;	/* the scan raises the error of the cast of a value of an exception (to float8, to bool) only for the rows its batch quals keep, as PostgreSQL's WHERE does */
 	bool		raise_after_filter;	/* the scan raises the error of a column that only aggregates with a FILTER take only for the rows one of those FILTERs keeps, as PostgreSQL casts their arguments */
 	bool		raise_in_groups;	/* the scan of a star join raises the error of a read of a fact row (not of its quals) when the row reaches the groups: a row the join drops raises nothing */

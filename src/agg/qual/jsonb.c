@@ -579,17 +579,16 @@ member_read(const Expr *e, List **path, Oid *typid, bool *jsonb_cast)
 	return x != NULL && (IsA(x, OpExpr) || IsA(x, FuncExpr)) && exprType((const Node *) x) == TEXTOID ? sift_v6_doc_chain(x, path) : NULL;
 }
 
-/* the leaf of a member holds what the read converts: the strings of a text read, any of its numbers from float8, integers to an integer type at least as wide, the booleans of a bool leaf to bool */
+/* the leaf of a member holds what the read converts (text, float8, a wide enough integer, bool); a format without exact values casts the jsonb of a top-level leaf of its type alone (path_casts) */
 static bool
-member_leaf_reads(const SiftV6Rel *rel, int leaf, Oid typid)
+member_leaf_reads(const SiftV6Rel *rel, int leaf, Oid typid, bool jsonb_cast)
 {
 	const SiftColDef *d = &sift_v6_rel_leaves(rel)->cols[leaf];
+	const bool	cast = !jsonb_cast || rel->ops->jsonb->exact_values || (rel->ops->jsonb->path_casts && d->parent < 0 && (typid == FLOAT8OID) == (d->store == SIFT_COLS_F8));
 
-	if (typid == BOOLOID)
-		return d->store == SIFT_COLS_INT && d->type == SIFT_COLT_BOOL;
-	if (typid == TEXTOID)
-		return d->store == SIFT_COLS_STR;
-	return d->store == SIFT_COLS_F8 || (is_int_type(typid) && int_leaf_fits(d, typid));
+	if (typid == BOOLOID || typid == TEXTOID)
+		return cast && (typid == BOOLOID ? d->store == SIFT_COLS_INT && d->type == SIFT_COLT_BOOL : d->store == SIFT_COLS_STR);
+	return cast && (d->store == SIFT_COLS_F8 || (is_int_type(typid) && int_leaf_fits(d, typid)));
 }
 
 bool
@@ -603,7 +602,7 @@ sift_v6_json_map_member(const SiftV6Rel *rel, const Expr *e, SiftV6Col *out, Lis
 				leaf;
 
 	if (jsonb == NULL || jsonb->member_leaf == NULL || (doc = member_read(e, path, &typid, &jsonb_cast)) == NULL || *path == NIL || !doc_of(rel, (const Expr *) doc, &att) ||
-		(jsonb_cast && !jsonb->exact_values) || (leaf = jsonb->member_leaf(rel->reloid, att, *path)) < 0 || !member_leaf_reads(rel, leaf, typid))
+		(leaf = jsonb->member_leaf(rel->reloid, att, *path)) < 0 || !member_leaf_reads(rel, leaf, typid, jsonb_cast))
 		return false;
 	if (sift_v6_rel_leaves(rel)->cols[leaf].parent < 0 && !jsonb_cast)
 		*path = NIL;

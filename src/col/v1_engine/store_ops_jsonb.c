@@ -2,7 +2,8 @@
  * col/v1_engine/store_ops_jsonb.c - SiftJsonbOps of Format 1 (core/store/ops.h).
  *
  * key_leaf: the shredded scalar leaf of a top-level key of a document whose chunks keep the JSON type of each row (a path declared with a type or as text), -1 for any other key. member_leaf: the leaf of
- * the float8 or text values of the map `doc.a.*` that a member `doc -> 'a' ->> 'k'` is read from (v1_store_ops_member.c), -1 for any other path.
+ * the float8 or text values of the map `doc.a.*` that a member `doc -> 'a' ->> 'k'` is read from (v1_store_ops_member.c), or the leaf of a top-level key, -1 for any other path. path_casts: a cast of the jsonb
+ * of a top-level key is a read of its leaf, the values it cannot hold cast from the heap row (store_ops_heap.c).
  * path_declared: the paths option of the index declares the path of a document attribute.
  * key_exists: the source tests doc ? 'k' on the leaf of the key; the rows whose leaf has no value and may be a document that is no object (an array holding the string, the string itself) are
  * read again from the heap (sift_v1_src_filter_key), which also gives the presence column of the key (sift_v1_src_read_presence).
@@ -61,7 +62,7 @@ jsonb_member_leaf(Oid indexoid, int att, const List *path)
 	r = sift_v1_rel_open(indexoid, false);
 	leaf = sift_v1_member_value_leaf(sift_v1_idx_reader.layout(r.rel), att, path);
 	sift_v1_rel_close(&r);
-	return leaf;
+	return leaf >= 0 ? leaf : key_leaf(indexoid, false, att, path);
 }
 
 /* the leaf is at the path, or is the object of free keys (`path.*`) whose member the path is */
@@ -175,6 +176,7 @@ const SiftJsonbOps v1_jsonb_ops = {
 	.path_declared = jsonb_path_declared,
 	.row_quals = true,
 	.where_flags = true,
+	.path_casts = true,
 	.table_elems = true,
 	.unnest_run = sift_v1_unnest_run,
 	.unnest_arms = sift_v1_unnest_run_arms,

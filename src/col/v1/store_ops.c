@@ -789,7 +789,7 @@ bind_column(SiftV1Src *s, int i)
 	const SiftSrcLeaf *l;
 	size_t		width;
 
-	if (c->path != NIL)
+	if (c->path != NIL && s->lay->leaf[c->attno - SIFT_V6_JLEAF_VATT].parent >= 0)
 	{
 		bind_member(s, i);
 		return;

@@ -191,19 +191,27 @@ exception_member(SiftV1Src *s, int i, uint64 tag)
 	return isnull ? NULL : sift_v1_json_member(doc, strVal(linitial(s->col_leaf[i]->path)));
 }
 
-/* the type the exception of column i is read as: the float8 cast of a float8 vector, else the `->>` text */
+/* the type the exception of column i is read as: the `->>` text of a string vector, else the type of the column (float8, an integer or bool) */
 static Oid
 exception_type(const SiftV1Src *s, int i)
 {
-	return s->in.col[i].type == SVEC_F64 ? FLOAT8OID : TEXTOID;
+	return s->in.col[i].type == SVEC_STRVIEW ? TEXTOID : s->in.col[i].typid;
 }
 
-/* its value as `->>` reads it (and its float8 cast, or the float8 cast of the jsonb of a jsonb_cast column); a value whose cast raises is one of the raises of the batch, the operator's to raise */
+/* the integer of a bool or integer value of type typid */
+static int64
+datum_int(Oid typid, Datum d)
+{
+	return typid == BOOLOID ? DatumGetBool(d) : typid == INT2OID ? DatumGetInt16(d) : typid == INT4OID ? DatumGetInt32(d) : DatumGetInt64(d);
+}
+
+/* its value as `->>` reads it (and its float8 cast), or as the cast of the jsonb of a jsonb_cast column; a value whose cast raises is one of the raises of the batch, the operator's to raise */
 static void
 put_exception(SiftV1Src *s, int i, uint32 r, const Jsonb *m)
 {
 	SiftV6JsonValue v;
-	const SiftV6JsonExc x = sift_v6_json_exception_read(exception_type(s, i), s->in.col[i].jsonb_cast, (const char *) m, VARSIZE(m), s->batch_cx, &v);
+	const Oid	typid = exception_type(s, i);
+	const SiftV6JsonExc x = sift_v6_json_exception_read(typid, s->in.col[i].jsonb_cast, (const char *) m, VARSIZE(m), s->batch_cx, &v);
 
 	s->raises[r >> 6] |= (uint64) (x == SV6JX_RAISES) << (r & 63);
 	s->has_raises |= x == SV6JX_RAISES;
@@ -211,6 +219,8 @@ put_exception(SiftV1Src *s, int i, uint32 r, const Jsonb *m)
 		return;
 	if (s->in.col[i].type == SVEC_F64)
 		((double *) s->data[i])[r] = DatumGetFloat8(v.value);
+	else if (s->in.col[i].type == SVEC_I64)
+		((int64 *) s->data[i])[r] = datum_int(typid, v.value);
 	else
 		((SiftStrView *) s->data[i])[r] = sift_vstr_make(v.text, v.tlen);
 	s->valid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
