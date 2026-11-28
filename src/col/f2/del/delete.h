@@ -18,7 +18,7 @@ struct SiftCdRemapMap;
 /* Marks the rows of the part that the unresolved TIDs of recs name (done[i] set for each found, none for a row already dead in base): the number of marks, in *marks (NULL: none). rm: the address changes of the column delta chain, which name a row by the address it has now (NULL: none) */
 extern int	sift_del_locate(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const SiftPendDelRec *recs, int n, bool *done, SiftDvMark **marks, const SiftDv *base, const struct SiftCdRemapMap *rm);
 
-/* Resolves the TIDs (and, when fold is set, the pending buffer of the partition) into the deletion vectors of the parts of the partition; a TID that names no row of a part is dropped: its row was compacted away with its part (or its inserter aborted), so its delete has nothing left to do, and a fold that stopped on it could never finish */
+/* Resolves the TIDs (and, when fold is set, the pending buffer of the partition) into the deletion vectors of the parts of the partition; a TID that names no row of a part is dropped: its row was compacted away with its part (or its inserter aborted), so its delete has nothing left to do, and a fold that stopped on it could never finish. It waits in the pending buffer while its deleter runs (its row is in a part the writer has not published yet) or while CREATE INDEX CONCURRENTLY has not made the index valid */
 extern int	sift_del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs, int n, bool fold, const SiftPartSpec *spec);
 
 /* The path of a delete of n rows of a partition: the buffer below SIFT_BULK_DEL_MIN rows (folded when it has SIFT_PEND_DEL_FOLD_PAGES pages), the bulk path above */

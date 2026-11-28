@@ -1,0 +1,27 @@
+Parsed test spec with 2 sessions
+
+starting permutation: s1one s1begin s1write s1parread s2vacuum s1same s1commit s2same
+step s1one: UPDATE iso_fr SET amount = amount + 494 WHERE k = 'c7701';
+step s1begin: BEGIN;
+step s1write: UPDATE iso_fr SET pad = pad + 1 WHERE k BETWEEN 'c11815' AND 'c11875';
+		  UPDATE iso_fr SET amount = amount + 1 WHERE k BETWEEN 'c8972' AND 'c9032';
+step s1parread: SELECT n > 0 AS read FROM iso_fr_par_read();
+read
+----
+t   
+(1 row)
+
+step s2vacuum: VACUUM iso_fr;
+step s1same: SELECT * FROM iso_fr_same();
+same
+----
+t   
+(1 row)
+
+step s1commit: COMMIT;
+step s2same: SELECT * FROM iso_fr_same();
+same
+----
+t   
+(1 row)
+
