@@ -92,7 +92,7 @@ BEGIN
 	END LOOP;
 	RETURN NULL;
 END $$;
-SELECT n, reread(sql) FROM q WHERE n IN (1, 3, 4, 6, 7, 10) ORDER BY n;
+SELECT n, reread(sql) FROM q WHERE n IN (1, 3, 4, 6, 10) ORDER BY n;
 
 -- an update of a column beside the list (a column delta), a delete and an aborted insert are what the snapshot of the scan sees
 UPDATE tj SET qty = qty + 1 WHERE id % 7 = 0;

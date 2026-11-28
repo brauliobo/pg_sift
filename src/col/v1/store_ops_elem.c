@@ -5,7 +5,8 @@
  * A row's array is held by the leaves when its lengths leaf has a value that is no overflow (a document that is no array, an array cut by the limits of the shredder or a JSON null where the lengths
  * leaf is NULL are not) and none of its elements has an overflow value in a column read (a value the declared type cannot hold: another JSON type, a number out of range, a text too long, an
  * element that is no object). The rows the leaves cannot hold are poison: the consumer reads their array from the heap row, which also gives the errors of PostgreSQL. A row of a NULL lengths leaf
- * is poison too, since the leaf does not tell a NULL array from a JSON null, which PostgreSQL refuses, but in a column of an array type (null_arrays), where it is a NULL array.
+ * is poison too, since the leaf does not tell a NULL array from a JSON null, which PostgreSQL refuses, but in a column of an array type (null_arrays), where it is a NULL array,
+ * and when the JSON types of the unit say its path has no value: a NULL array, with no elements.
  * The elements of an array the index keeps as its image alone are walked from the image of each row (col/arr_img.h): a NULL image is a NULL array, an image the walk does not take is poison.
  */
 /* check-memory: allow-allocs every array here follows the columns of one statement or the rows of one batch, not the rows of the relation */
@@ -17,6 +18,8 @@
 struct SiftV1Elems
 {
 	SiftV1ElemSpec spec;
+	int			group_id;		/* the leaf of the lengths in the units */
+	const uint64 *absent;		/* the rows of the unit whose path has no value (NULL: the unit cannot tell) */
 	SiftSrcVecType vtype[SIFT_V1_MAX_ELEM_COLS];
 	SiftV1ElemBatch out;
 	uint32		offsets[SIFT_VEC_LEN + 1];
@@ -116,9 +119,24 @@ sift_v1_elems_new(MemoryContext cx, const SiftV1ElemSpec *spec, const SiftSrcLay
 	SiftV1Elems *e = MemoryContextAllocZero(cx, sizeof(SiftV1Elems));
 
 	e->spec = *spec;
+	e->group_id = lay->leaf[spec->group_leaf].id;
 	for (int c = 0; c < spec->nchild; c++)
 		e->vtype[c] = lay->leaf[spec->child_leaf[c]].vtype;
 	return e;
+}
+
+void
+sift_v1_elems_unit(SiftV1Elems *e, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit, const uint64 *live, MemoryContext cx)
+{
+	const size_t bytes = SIFT_COL_NWORDS(unit->nrow) * sizeof(uint64);
+	uint64	   *absent;
+	bool		known;
+
+	if (!e->spec.none_is_null)
+		return;
+	absent = memcpy(MemoryContextAlloc(cx, bytes), live, bytes);
+	rd->filter_types(src, unit, e->group_id, SIFT_SRC_JT_NONE, absent, &known);
+	e->absent = known ? absent : NULL;
 }
 
 /* whether one of the elements [from, to) of a leaf has an overflow value */
@@ -324,7 +342,8 @@ sift_v1_elems_batch(SiftV1Elems *e, const SiftSrcVec *group, const SiftSrcVec *c
 			continue;
 		if (group->eoff == NULL || !row_held(e, group, child, ords[j]))
 		{
-			bit_set(e->poison, j);
+			if (e->absent == NULL || !bit_at(e->absent, ords[j]))
+				bit_set(e->poison, j);
 			continue;
 		}
 		if (row_null(group, ords[j]))

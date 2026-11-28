@@ -390,6 +390,8 @@ unit_next(SiftV1Src *s)
 				for (int i = 0; i < s->in.ncols; i++)
 					if (s->col_mem[i] != NULL)
 						sift_v1_member_unit(s->col_mem[i], s->read_vec);
+				for (int a = 0; a < s->nelem; a++)
+					sift_v1_elems_unit(s->elem[a].elems, s->rd, s->src, &s->unit, s->bits, s->unit_cx);
 				s->pos = 0;
 				return true;
 			}

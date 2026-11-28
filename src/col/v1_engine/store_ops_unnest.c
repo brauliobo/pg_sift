@@ -542,6 +542,7 @@ source_input(UnRun *u, Relation heap, Relation index)
 			sift_v1_elem_spec(lay, el->group_leaf, el->ncols, leaf, type, el->col_kind, &u->espec[s]);
 		u->espec[s].objects = el->fn == SV6E_RECORDSET || el->fn == SV6E_PATH;
 		u->espec[s].null_arrays = el->fn == SV6E_UNNEST;
+		u->espec[s].none_is_null = el->fn != SV6E_PATH;
 	}
 }
 
