@@ -101,7 +101,7 @@ typedef struct SiftV6XElem
 	bool		col_kind[SIFT_V6_XELEM_COLS];	/* the column is the kind of the value the leaf has in the element (SIFT_ELEM_KIND_*, agg/vec.h), not the value */
 	Oid			col_valid_type[SIFT_V6_XELEM_COLS];	/* the type the leaf of the column is read as when it is not the column's: for the text of a member the statement reads the NULLs of
 													 * only (`e ->> 'k' IS NULL`, count), its typed leaf, whose validity the column has with no text (a row read from the heap has the text);
-													 * FLOAT8OID for the integer cast of jsonb_each's value over a float8 leaf (sift_v6_elem_cast_ints); InvalidOid: the leaf has the type */
+													 * FLOAT8OID for the integer cast of jsonb_each's value over a float8 leaf (sift_v6_elem_cast_values); InvalidOid: the leaf has the type */
 } SiftV6XElem;
 
 /*

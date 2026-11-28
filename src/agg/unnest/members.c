@@ -180,31 +180,29 @@ sift_v6_elem_int_cast(const SiftV6XElem *e, int c)
 	return e->col_valid_type[c] == FLOAT8OID && e->col_type[c] != FLOAT8OID;
 }
 
-/* the integer of element k, false when the leaf holds no number there whose integer it tells */
-static bool
-cast_int(const SiftV6XElem *e, int c, const double *f, const uint64 *valid, uint32 k, int64 *out)
+bool
+sift_v6_elem_null_cast_raises(const SiftV6XElem *e)
 {
-	const bool	value = (valid[k >> 6] >> (k & 63)) & 1;
-	Datum		d = 0;
-	const bool	held = !value || sift_v6_json_float_int(e->col_type[c], f[k], &d) == SV6JX_VALUE;
-
-	if (value && held)
-		*out = sift_v6_json_int(e->col_type[c], d);
-	return held;
+	return SIFT_JSON_NULL_CAST_RAISES && e->vread == SV6V_CAST;
 }
 
 void
-sift_v6_elem_cast_ints(const SiftV6XElem *e, int c, const SiftArrayLayout *lay, uint32 n, const double *f, const uint64 *valid, int64 *out, uint64 *poison)
+sift_v6_elem_cast_values(const SiftV6XElem *e, const SiftArrayLayout *lay, const double *f, const uint64 *valid, int64 *ints, uint64 *poison)
 {
-	int64		ignored;
+	const bool	null_raises = sift_v6_elem_null_cast_raises(e);
 
-	for (uint32 k = 0; k < n; k++)
-		if (!cast_int(e, c, f, valid, k, &out[k]))
-			out[k] = 0;
 	for (uint32 r = 0; r < lay->n_parents; r++)
 		for (uint32 k = lay->offsets[r]; k < lay->offsets[r + 1]; k++)
-			if (!cast_int(e, c, f, valid, k, &ignored))
+		{
+			const bool	value = (valid[k >> 6] >> (k & 63)) & 1;
+			Datum		d = 0;
+			const bool	recheck = value ? ints != NULL && sift_v6_json_float_int(e->col_type[1], f[k], &d) != SV6JX_VALUE : null_raises;
+
+			if (ints != NULL)
+				ints[k] = value && !recheck ? sift_v6_json_int(e->col_type[1], d) : 0;
+			if (recheck)
 				poison[r >> 6] |= UINT64CONST(1) << (r & 63);
+		}
 }
 
 bool

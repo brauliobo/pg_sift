@@ -533,15 +533,15 @@ is_value_text(const V6Plan *p, const Node *n)
 }
 
 /*
- * how e reads the value of the member: the cast of its text to the type of the leaf, or of jsonb_each's jsonb as it is (not before 18, where the cast of a JSON null raises and the leaf
- * reads it as NULL), or the text of jsonb_each_text itself; SV6V_NONE for anything else
+ * how e reads the value of the member: the cast of its text to the type of the leaf, or of jsonb_each's jsonb as it is, or the text of jsonb_each_text itself; SV6V_NONE for anything else
  */
 static SiftV6ValueRead
 value_read(const V6Plan *p, const Expr *e)
 {
 	const SiftV6XElem *el = &p->xseed->elem;
 
-	if (!SIFT_JSON_NULL_CAST_RAISES && el->fn == SV6E_EACH && IsA(e, FuncExpr) && sift_v6_jsonb_number_cast(((const FuncExpr *) e)->funcid) &&
+	if (el->fn == SV6E_EACH && IsA(e, FuncExpr) && sift_v6_jsonb_number_cast(((const FuncExpr *) e)->funcid) &&
+		(!SIFT_JSON_NULL_CAST_RAISES || ((const FuncExpr *) e)->funcresulttype != FLOAT8OID) &&
 		is_value_var(p, linitial(((const FuncExpr *) e)->args), JSONBOID))
 		return SV6V_CAST;
 	if (IsA(e, CoerceViaIO) && (el->fn == SV6E_EACH ? is_value_text(p, (const Node *) ((const CoerceViaIO *) e)->arg) :
@@ -592,7 +592,7 @@ present_column(V6Plan *p, SiftV6Col *out)
 	return true;
 }
 
-/* the integer cast of jsonb_each's jsonb over a float8 leaf: the value column becomes that integer, which the scan makes from the float8 (sift_v6_elem_cast_ints) */
+/* the integer cast of jsonb_each's jsonb over a float8 leaf: the value column becomes that integer, which the scan makes from the float8 (sift_v6_elem_cast_values) */
 static void
 value_int_cast(SiftV6XElem *el, SiftV6ValueRead read, Oid type)
 {
