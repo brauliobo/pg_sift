@@ -105,22 +105,35 @@ SELECT ct_check('SELECT id, ts FROM ct WHERE memo @@> $1 ORDER BY ts DESC, id LI
 SELECT ct_check('SELECT id, ts FROM ct WHERE memo @@> $1 ORDER BY ts DESC, id LIMIT 10') AS param_null;
 SELECT ct_check('SELECT id, ts FROM ct WHERE memo @@> ''gift'' ORDER BY ts DESC, id LIMIT 10 OFFSET 3') AS offset_lit;
 
--- the heap is read for the rows of the result only, and not at all when the units hold every column of the output; a column that grows with the table lets the scan skip superblocks
-SELECT ct_stat(q, 'Heap Fetches') AS heap_fetches, ct_stat(q, 'Search Matches') > 100 AS many_matches
+-- the search matches many rows, and a row Top-N of a Format 2.0 table reads the granules best first by the zones of its first sort column, so that the heap of the best
+-- rows rules the others out: a column that grows with the table is read from its best end in either direction, a random one is read whole (a copy of ct pinned to Format 2.0)
+SELECT ct_stat(q, 'Bridge TIDs') > 100 AS many_matches
 FROM (SELECT $q$SELECT id, ts, memo FROM ct WHERE memo @@> 'gift' ORDER BY ts DESC, id DESC LIMIT 10$q$ AS q) x;
-SELECT ct_stat(q, 'Heap Fetches') AS heap_fetches
-FROM (SELECT $q$SELECT id, ts FROM ct WHERE memo @@> 'gift' ORDER BY ts DESC, id DESC LIMIT 10$q$ AS q) x;
-SELECT ct_stat(q, 'Superblocks Skipped By Top-N') > 0 AS skipped_desc
-FROM (SELECT $q$SELECT id, seq FROM ct WHERE memo @@> 'thanks' ORDER BY seq DESC LIMIT 10$q$ AS q) x;
-SELECT ct_stat(q, 'Superblocks Skipped By Top-N') > 0 AS skipped_asc
-FROM (SELECT $q$SELECT id, seq FROM ct WHERE memo @@> 'thanks' ORDER BY seq LIMIT 10$q$ AS q) x;
-SELECT ct_stat(q, 'Superblocks Skipped By Top-N') = 0 AS none_skipped_when_random
-FROM (SELECT $q$SELECT id, ts FROM ct WHERE memo @@> 'gift' ORDER BY ts DESC, id DESC LIMIT 10$q$ AS q) x;
-
--- a sort column that grows with the table is read from its best end: the 10 rows are in the newest superblocks, and the units before them are
--- not opened (a visit in table order opened every unit of its window)
-SELECT ct_stat('SELECT id FROM ct WHERE memo @@> ''fast'' ORDER BY id DESC LIMIT 10', 'Units') AS units_desc,
-	   ct_stat('SELECT id FROM ct WHERE memo @@> ''fast'' ORDER BY id LIMIT 10', 'Units') AS units_asc;
+BEGIN;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', true); END IF; END $$;
+CREATE TABLE ct2 (LIKE ct INCLUDING DEFAULTS) USING sift_table;
+INSERT INTO ct2 SELECT * FROM ct ORDER BY id;
+SET LOCAL client_min_messages = warning;
+CREATE INDEX ct2_bm ON ct2 USING sift (memo);
+COMMIT;
+VACUUM (ANALYZE) ct2;
+CREATE FUNCTION ct_granules(q text) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE j jsonb;
+BEGIN
+	PERFORM ct_mode(true);
+	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || q INTO j;
+	RETURN jsonb_path_query_first(j, '$.**."Granules"."Scanned"')::bigint;
+END $$;
+SELECT ct_granules(q) < g AS skipped_desc FROM (SELECT $q$SELECT id, seq FROM ct2 WHERE memo @@> 'thanks' ORDER BY seq DESC LIMIT 10$q$ AS q) x, (SELECT sum(granules) AS g FROM sift.parts('ct2')) t;
+SELECT ct_granules(q) < g AS skipped_asc FROM (SELECT $q$SELECT id, seq FROM ct2 WHERE memo @@> 'thanks' ORDER BY seq LIMIT 10$q$ AS q) x, (SELECT sum(granules) AS g FROM sift.parts('ct2')) t;
+SELECT ct_granules(q) = g AS none_skipped_when_random FROM (SELECT $q$SELECT id, ts FROM ct2 WHERE memo @@> 'gift' ORDER BY ts DESC, id DESC LIMIT 10$q$ AS q) x, (SELECT sum(granules) AS g FROM sift.parts('ct2')) t;
+SELECT ct_granules('SELECT id FROM ct2 WHERE memo @@> ''fast'' ORDER BY id DESC LIMIT 10') BETWEEN 1 AND g - 1 AS id_skipped_desc,
+	   ct_granules('SELECT id FROM ct2 WHERE memo @@> ''fast'' ORDER BY id LIMIT 10') BETWEEN 1 AND g - 1 AS id_skipped_asc
+FROM (SELECT sum(granules) AS g FROM sift.parts('ct2')) t;
+SELECT ct_check('SELECT id, seq FROM ct2 WHERE memo @@> ''thanks'' ORDER BY seq DESC LIMIT 10') AS ct2_desc,
+	   ct_check('SELECT id, ts FROM ct2 WHERE status = ''paid'' ORDER BY ts, id LIMIT 10') AS ct2_asc;
+DROP FUNCTION ct_granules(text);
+DROP TABLE ct2;
 
 -- the GUC
 SELECT ct_plan('SELECT id, ts FROM ct WHERE memo @@> ''gift'' ORDER BY ts DESC, id LIMIT 10') = 'top-n' AS topn_when_on;

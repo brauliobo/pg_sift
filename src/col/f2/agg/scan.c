@@ -692,9 +692,8 @@ part_dict_offer(void *arg, const SiftPartDesc *d, const SiftGranuleDict *dicts)
 	return true;
 }
 
-/* The place among the scan's columns of the first sort column of a row Top-N, -1 when the sort key is computed from a column (a date bin) and no column of the scan holds its values */
-static int
-rows_bound_leaf(const V6Scan *s)
+int
+sift_f2_v6_rows_bound_leaf(const V6Scan *s)
 {
 	const SiftVec *key = s->keyvec[s->spec->topk_item[0].pos];
 
@@ -744,7 +743,7 @@ scan_pass(V6Scan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sna
 	sift_f2_scan_set_zone_sink(scan, zone_offer);
 	if (s->rows != NULL && s->group == NULL && sift_v6_rows_bound(s->rows) != NULL)
 	{
-		const int	leaf = rows_bound_leaf(s);
+		const int	leaf = sift_f2_v6_rows_bound_leaf(s);
 
 		if (leaf >= 0)
 			sift_f2_scan_set_bound(scan, leaf, sift_v6_rows_bound(s->rows));

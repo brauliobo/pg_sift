@@ -50,6 +50,8 @@ typedef struct SiftStoreScanOpts
 	const SiftColPrune *zones;	/* the OR tests of the statement on the zones (col/f2/agg/zones.c): a granule one of them rules out is not read */
 	int			nzones;
 	SiftF2GranCounts *grans;	/* not NULL: the granules the scan reads are counted here, as sift_f2_scan_count_granules counts those of an index */
+	const SiftF2Bound *bound;	/* a sift_table: what a row must beat to stay in the heap of a row Top-N (sift_f2_scan_set_bound): a granule whose zone of bound_leaf holds none is not read */
+	int			bound_leaf;		/* the leaf of the store the first sort column is */
 } SiftStoreScanOpts;
 
 struct SiftF2PartPin;

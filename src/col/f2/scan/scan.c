@@ -102,9 +102,8 @@ pred_zones(Relation rel, const F2Scan *s, SiftF2PartPin *pin, uint32 g0)
 	return z;
 }
 
-/* Whether no row of a granule with this zone sorts before the bound of the sink (nor ties with it, when a later sort column can tell them apart): a NULL cannot, unless NULLs sort first; a leaf a patch changed is not what the zone says */
-static bool
-bound_excludes(const SiftF2Bound *b, const SiftZone *z, bool exceptions)
+bool
+sift_f2_bound_excludes(const SiftF2Bound *b, const SiftZone *z, bool exceptions)
 {
 	if (!b->active || exceptions || (z->flags & SIFT_ZONE_NONE) || (b->nulls_first && z->nnull > 0))
 		return false;
@@ -466,7 +465,7 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 		CHECK_FOR_INTERRUPTS();
 		if (wi == 0)
 			prune_window(rel, s, schema, pin, pp, dir, dir, zones, g0, g, Min(SIFT_PF_WINDOW_GRANULES, g1 - g), (g - g0) / SIFT_PF_WINDOW_GRANULES, exc, nexc, tix, &win);
-		if (win.skipped[wi] || (bound_zones != NULL && bound_excludes(s->bound, &bound_zones[g], sift_f2_exc_has(exc, nexc, g, s->sink_leaves[s->bound_sink_leaf]))))
+		if (win.skipped[wi] || (bound_zones != NULL && sift_f2_bound_excludes(s->bound, &bound_zones[g], sift_f2_exc_has(exc, nexc, g, s->sink_leaves[s->bound_sink_leaf]))))
 			continue;
 		if (s->survey)
 		{
