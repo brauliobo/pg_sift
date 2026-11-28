@@ -56,6 +56,7 @@
 #include "agg/unnest/exists.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/join/plan.h"
+#include "agg/dim_keys.h"
 #include "agg/lateral_plan.h"
 #include "agg/plan/shape.h"
 #include "agg/datum.h"
@@ -979,6 +980,7 @@ sift_agg_v6_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List
 	if (spec->ext != NULL)
 	{
 		sift_v6_lateral_adopt(root, best->custom_paths);
+		sift_v6_dim_keys_plan(root, best->custom_paths);
 		sift_v6_ext_resolve(spec->ext, custom_plans);
 		cs->custom_private = sift_v6_spec_pack(spec);
 	}

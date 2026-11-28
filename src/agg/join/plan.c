@@ -767,6 +767,7 @@ plan_dims(PlannerInfo *root, SiftV6JoinShape *sh)
 				break;
 			}
 	}
+	sift_v6_dim_keys_join(root, sh);
 }
 
 /* the statement, the shape of its join and what the planner of the node needs to make a path of a plan that compiled: the groups of an aggregate, or the best topk rows of the join */

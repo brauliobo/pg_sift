@@ -4,6 +4,9 @@
  * PostgreSQL's own plan of the relation with that list as one more condition on the key, which an index on the key answers by one probe a key instead of a read of the whole table. It is
  * offered for the joins that keep only the dimension rows a fact row matches (inner, left, semi and anti) and priced by the B-tree entries it reads.
  * An unanalyzed non-unique key uses a bounded sample of those entries.
+ *
+ * The keys may also be those of another dimension: a fact row that an inner or semi join of a table on fact.col keeps has a key of that table, so a dimension joined on the same column is read
+ * by the keys the other table holds under its own conditions, ARRAY(SELECT key FROM other WHERE ...), an initplan PostgreSQL runs once before the node reads the dimension.
  */
 #ifndef SIFT_AGG_V6_DIM_KEYS_H
 #define SIFT_AGG_V6_DIM_KEYS_H
@@ -13,6 +16,8 @@
 #include "nodes/pathnodes.h"
 
 #include "agg/star/star.h"
+
+struct SiftV6JoinShape;
 
 /*
  * The plan the join reads dimension dim with: its cheapest plan that the process of the scan runs alone (no Gather), or the cheaper plan that probes it by the constant keys of
@@ -26,5 +31,11 @@ extern Path *sift_v6_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptI
  * the columns of the first (the keys of the rows one keeps), which PostgreSQL drops when it prices the pages of the probes as read from disk
  */
 extern List *sift_v6_dim_join_paths(PlannerInfo *root, RelOptInfo *joinrel, Path *a, Path *b, bool inner);
+
+/* The plan of each dimension of the join of a single key that is cheaper read by the keys of another dimension (the header): the dimensions planned (sift_v6_dim_path) are the input */
+extern void sift_v6_dim_keys_join(PlannerInfo *root, struct SiftV6JoinShape *sh);
+
+/* the initplans of the keys that the plans of the dimensions of a node read (sift_v6_dim_keys_join), made when the node is planned */
+extern void sift_v6_dim_keys_plan(PlannerInfo *root, const List *dim_paths);
 
 #endif							/* SIFT_AGG_V6_DIM_KEYS_H */

@@ -8,12 +8,18 @@
 #include "access/table.h"
 #include "catalog/pg_am_d.h"
 #include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
 #include "optimizer/cost.h"
-#include "optimizer/pathnode.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
+#include "optimizer/planmain.h"
+#include "optimizer/planner.h"
 #include "optimizer/restrictinfo.h"
+#include "optimizer/subselect.h"
+#include "parser/parse_relation.h"
 #include "parser/parsetree.h"
+#include "rewrite/rewriteManip.h"
 #include "utils/array.h"
 #include "utils/lsyscache.h"
 #include "utils/selfuncs.h"
@@ -23,6 +29,8 @@
 #include "agg/cost/card.h"
 #include "agg/cost/model.h"
 #include "agg/dim_keys.h"
+#include "agg/join/shape.h"
+#include "agg/plan/int.h"
 #include "agg/safety.h"
 #include "core/compat.h"
 
@@ -50,10 +58,10 @@ fact_key_list(const RelOptInfo *fact, AttrNumber attno)
 /* a probe a key reads rows scattered over the pages of the table: a list of more than half of the distinct keys reads it whole through the index, and plans the index for nothing */
 #define KEYED_MAX_FRACTION	0.5
 
-static bool
-list_is_selective(PlannerInfo *root, const Var *key, const ScalarArrayOpExpr *sa)
+/* the distinct values the statistics give the key: 0 when they have none */
+static double
+key_ndistinct(PlannerInfo *root, const Var *key)
 {
-	const ArrayType *keys = DatumGetArrayTypeP(((const Const *) lsecond(sa->args))->constvalue);
 	VariableStatData vardata;
 	bool		isdefault;
 	double		ndistinct;
@@ -61,7 +69,16 @@ list_is_selective(PlannerInfo *root, const Var *key, const ScalarArrayOpExpr *sa
 	examine_variable(root, (Node *) key, 0, &vardata);
 	ndistinct = get_variable_numdistinct(&vardata, &isdefault);
 	ReleaseVariableStats(vardata);
-	return !isdefault && ArrayGetNItems(ARR_NDIM(keys), ARR_DIMS(keys)) <= ndistinct * KEYED_MAX_FRACTION;
+	return isdefault ? 0 : ndistinct;
+}
+
+static bool
+list_is_selective(PlannerInfo *root, const Var *key, const ScalarArrayOpExpr *sa)
+{
+	const ArrayType *keys = DatumGetArrayTypeP(((const Const *) lsecond(sa->args))->constvalue);
+	const double ndistinct = key_ndistinct(root, key);
+
+	return ndistinct > 0 && ArrayGetNItems(ARR_NDIM(keys), ARR_DIMS(keys)) <= ndistinct * KEYED_MAX_FRACTION;
 }
 
 /* key = ANY (the array of sa) as a condition of the dimension, when the key is of the column's type */
@@ -76,6 +93,21 @@ key_condition(PlannerInfo *root, const ScalarArrayOpExpr *sa, const Var *key)
 	cond = makeNode(ScalarArrayOpExpr);
 	*cond = *sa;
 	cond->args = list_make2(copyObject((Var *) key), lsecond(sa->args));
+	return make_simple_restrictinfo(root, (Expr *) cond);
+}
+
+/* key = ANY (keys), keys an array of the key's type: the equality of the type, which the join of the key to the fact column is */
+static RestrictInfo *
+any_condition(PlannerInfo *root, const Var *key, Expr *keys)
+{
+	ScalarArrayOpExpr *cond = makeNode(ScalarArrayOpExpr);
+
+	cond->opno = lookup_type_cache(key->vartype, TYPECACHE_EQ_OPR)->eq_opr;
+	cond->opfuncid = get_opcode(cond->opno);
+	cond->useOr = true;
+	cond->inputcollid = key->varcollid;
+	cond->args = list_make2(copyObject((Var *) key), keys);
+	cond->location = -1;
 	return make_simple_restrictinfo(root, (Expr *) cond);
 }
 
@@ -194,11 +226,32 @@ key_path(PlannerInfo *root, const IndexOptInfo *ix, RestrictInfo *cond, double e
 	return &path->path;
 }
 
+/* the cheapest plan of rel without parameters that reads its index, with extra on top, when it costs less than best */
+static Path *
+cheapest_index_path(PlannerInfo *root, RelOptInfo *rel, Path *best, Cost extra)
+{
+	Path	   *found = best;
+	Cost		cost = best->total_cost;
+
+	create_index_paths(root, rel);
+	foreach_ptr(Path, p, rel->pathlist)
+		if (serial_plan(p) && (!serial_plan(found) || p->total_cost + extra < cost))
+		{
+			found = p;
+			cost = p->total_cost + extra;
+		}
+	if (found != best)
+	{
+		found->startup_cost += extra;
+		found->total_cost += extra;
+	}
+	return found;
+}
+
 static Path *
 analyzed_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, int nkeys, const AttrNumber *probe_attno, const Var *const *key, Path *best)
 {
 	List	   *conds = NIL;
-	RelOptInfo *rel;
 
 	for (int k = 0; k < nkeys; k++)
 	{
@@ -208,11 +261,7 @@ analyzed_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, in
 		if (cond != NULL)
 			conds = lappend(conds, cond);
 	}
-	if (conds == NIL)
-		return best;
-	rel = restricted_rel(root, dim, conds);
-	create_index_paths(root, rel);
-	return cheapest_serial(rel, best);
+	return conds == NIL ? best : cheapest_index_path(root, restricted_rel(root, dim, conds), best, 0);
 }
 
 static Path *
@@ -279,6 +328,114 @@ sift_v6_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, Sif
 	return unanalyzed_dim_path(root, fact, dim, relid, nkeys, probe_attno, key, best);
 }
 
+/* a condition of the other table that its own query can take: no parameter, sub-select or placeholder of the statement, nothing volatile */
+static bool
+foreign_walker(Node *n, void *ctx)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, Param) || IsA(n, SubPlan) || IsA(n, AlternativeSubPlan) || IsA(n, PlaceHolderVar))
+		return true;
+	return expression_tree_walker(n, foreign_walker, ctx);
+}
+
+/* SELECT key FROM rel WHERE its conditions, as a query of its own: NULL when a condition reads something outside the table */
+static Query *
+keys_query(PlannerInfo *root, const RelOptInfo *rel, const Var *key)
+{
+	RangeTblEntry *rte = copyObject(planner_rt_fetch(rel->relid, root));
+	Query	   *q = makeNode(Query);
+	RangeTblRef *ref = makeNode(RangeTblRef);
+	Var		   *col = makeVar(1, key->varattno, key->vartype, key->vartypmod, key->varcollid, 0);
+	List	   *quals = NIL;
+
+	if (rte->rtekind != RTE_RELATION || rte->inh || rte->securityQuals != NIL || rel->lateral_relids != NULL)
+		return NULL;
+	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
+	{
+		Node	   *c = (Node *) copyObject(ri->clause);
+
+		if (foreign_walker(c, NULL) || contain_volatile_functions(c))
+			return NULL;
+		ChangeVarNodes(c, rel->relid, 1, 0);
+		quals = lappend(quals, c);
+	}
+	q->rteperminfos = list_make1(copyObject(getRTEPermissionInfo(root->parse->rteperminfos, rte)));
+	rte->perminfoindex = 1;
+	ref->rtindex = 1;
+	q->commandType = CMD_SELECT;
+	q->canSetTag = true;
+	q->rtable = list_make1(rte);
+	q->jointree = makeFromExpr(list_make1(ref), quals == NIL ? NULL : (Node *) make_ands_explicit(quals));
+	q->targetList = list_make1(makeTargetEntry((Expr *) col, 1, pstrdup("key"), false));
+	return q;
+}
+
+/* the plan of dim by the keys of the relation from (its column from_key) when cheaper than best: its rows a share of the table, the read of the keys charged to it */
+static Path *
+keys_of_path(PlannerInfo *root, RelOptInfo *dim, const Var *key, const RelOptInfo *from, const Var *from_key, Path *best)
+{
+	const Oid	arr = get_array_type(key->vartype);
+	const double ndistinct = key_ndistinct(root, key);
+	Query	   *q;
+	PlannerInfo *sub;
+	Path	   *keys;
+	RelOptInfo *rel;
+	Path	   *p;
+
+	if (!OidIsValid(arr) || from_key->vartype != key->vartype || from_key->varcollid != key->varcollid || from->rows > ndistinct * KEYED_MAX_FRACTION ||
+		(q = keys_query(root, from, from_key)) == NULL)
+		return best;
+	sub = sift_subquery_planner(root->glob, q, root, "keys");
+	keys = fetch_upper_rel(sub, UPPERREL_FINAL, NULL)->cheapest_total_path;
+	rel = restricted_rel(root, dim, list_make1(any_condition(root, key, (Expr *) SS_make_initplan_output_param(root, arr, -1, key->varcollid))));
+	rel->rows = clamp_row_est(Min(dim->rows, keys->rows * dim->rows / ndistinct));
+	p = cheapest_index_path(root, rel, best, keys->total_cost);
+	if (p != best)
+		rel->subroot = sub;
+	return p;
+}
+
+/* a dimension whose rows only the fact rows of one key match: an equality of one column of a table to a fact column */
+static bool
+keyed_dim(const SiftV6JoinShape *sh, const SiftV6JoinDim *jd)
+{
+	const Var  *v = sift_v6_plain_var(jd->probe[0]);
+
+	return jd->nkeys == 1 && jd->kexpr[0] == NULL && !jd->lateral && bms_membership(jd->rels) == BMS_SINGLETON && jd->rel->reloptkind == RELOPT_BASEREL &&
+		v != NULL && v->varno == sh->fact->relid;
+}
+
+/* the joins that keep only the dimension rows a fact row matches, and no fact row without one in an inner or semi join */
+static bool
+keys_shape(const SiftV6JoinShape *sh)
+{
+	if (sh->elem != NULL)
+		return false;
+	for (int d = 0; d < sh->nd; d++)
+		if (sh->dim[d].mode != SV6J_INNER_EQUI && sh->dim[d].mode != SV6J_LEFT_EQUI && sh->dim[d].mode != SV6J_SEMI_EQUI && sh->dim[d].mode != SV6J_ANTI_EQUI)
+			return false;
+	return true;
+}
+
+/* the inner or semi joined dimension of the fewest rows on the fact column of dimension d, other than d: -1 when there is none */
+static int
+keys_source(const SiftV6JoinShape *sh, int d)
+{
+	const Var  *probe = sift_v6_plain_var(sh->dim[d].probe[0]);
+	int			best = -1;
+
+	for (int e = 0; e < sh->nd; e++)
+	{
+		const SiftV6JoinDim *je = &sh->dim[e];
+
+		if (e != d && (je->mode == SV6J_INNER_EQUI || je->mode == SV6J_SEMI_EQUI) && keyed_dim(sh, je) &&
+			sift_v6_plain_var(je->probe[0])->varattno == probe->varattno && (best < 0 || je->rel->rows < sh->dim[best].rel->rows))
+			best = e;
+	}
+	return best;
+}
+
 /* the conditions of the inner join of outer and inner into joinrel: the equalities of the classes of the query that join them, and the clauses of either that the two decide */
 static List *
 join_restrictlist(PlannerInfo *root, const RelOptInfo *joinrel, RelOptInfo *outer, RelOptInfo *inner, SpecialJoinInfo *sj)
@@ -329,4 +486,43 @@ sift_v6_dim_join_paths(PlannerInfo *root, RelOptInfo *joinrel, Path *a, Path *b,
 	if (!inner || !sift_nestloop_allowed(joinrel))
 		return paths;
 	return list_concat(paths, list_concat(nested_loops(root, joinrel, a, b), nested_loops(root, joinrel, b, a)));
+}
+
+void
+sift_v6_dim_keys_join(PlannerInfo *root, SiftV6JoinShape *sh)
+{
+	if (!keys_shape(sh))
+		return;
+	for (int d = 0; d < sh->nd; d++)
+	{
+		SiftV6JoinDim *jd = &sh->dim[d];
+		const int	e = keyed_dim(sh, jd) && jd->path == jd->rel->cheapest_total_path && jd->rel->indexlist != NIL ? keys_source(sh, d) : -1;
+
+		if (e >= 0)
+			jd->path = keys_of_path(root, jd->rel, jd->key[0], sh->dim[e].rel, sh->dim[e].key[0], jd->path);
+	}
+}
+
+/* the Param of the keys of the relation: the array of its last condition */
+static Param *
+keys_param(const RelOptInfo *rel)
+{
+	const ScalarArrayOpExpr *sa = (const ScalarArrayOpExpr *) ((const RestrictInfo *) llast(rel->baserestrictinfo))->clause;
+
+	return castNode(Param, lsecond(sa->args));
+}
+
+void
+sift_v6_dim_keys_plan(PlannerInfo *root, const List *dim_paths)
+{
+	foreach_ptr(Path, path, dim_paths)
+	{
+		RelOptInfo *rel = path->parent;
+		PlannerInfo *sub = rel->subroot;
+
+		if (rel->rtekind != RTE_RELATION || sub == NULL)
+			continue;
+		SS_make_initplan_from_plan(root, sub, create_plan(sub, fetch_upper_rel(sub, UPPERREL_FINAL, NULL)->cheapest_total_path), keys_param(rel));
+		llast_node(SubPlan, root->init_plans)->subLinkType = ARRAY_SUBLINK;
+	}
 }
