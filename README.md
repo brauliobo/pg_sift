@@ -311,13 +311,24 @@ SQL Query ──▶ Single-Pass Planner (<2 ms) ──▶ SiftAgg (2,048-row SIM
 
 ## Quick Install
 
-Supports PostgreSQL **17, 18, and 19** on Linux (`x86-64`, `arm64`) and macOS (`arm64`).
+Supports PostgreSQL **17, 18, and 19** on Linux (`x86-64`, `arm64`) and macOS (`arm64`). On Linux, add the signed APT or DNF repository ([docs/INSTALL-REPOS.md](docs/INSTALL-REPOS.md), every package on [the repository page](https://brauliobo.github.io/pg_sift/), signing key in [SECURITY.md](SECURITY.md#package-signing-key)) and replace `18` with the major of your server:
+
+```sh
+# Debian 12/13, Ubuntu 22.04/24.04
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSL https://brauliobo.github.io/pg_sift/apt/pg_sift.gpg -o /etc/apt/keyrings/pg_sift.gpg
+echo "deb [signed-by=/etc/apt/keyrings/pg_sift.gpg] https://brauliobo.github.io/pg_sift/apt stable main" | sudo tee /etc/apt/sources.list.d/pg_sift.list
+sudo apt update && sudo apt install postgresql-18-pg-sift
+
+# RHEL, Rocky, AlmaLinux 9 and 10 (Amazon Linux 2023: rpm/pg_sift-amzn2023.repo)
+sudo curl -fsSL https://brauliobo.github.io/pg_sift/rpm/pg_sift-el.repo -o /etc/yum.repos.d/pg_sift.repo
+sudo dnf install pg_sift_18
+```
 
 | Platform | Install |
 |---|---|
-| Debian 12/13, Ubuntu 22.04/24.04 | Download `.deb` from [Releases][rel], then `sudo apt install ./postgresql-N-pg-sift_*.deb` |
-| RHEL/Rocky/Alma 9–10, AL2023 | Download `.rpm` from [Releases][rel], then `sudo dnf install ./pg_sift_N-*.rpm` |
-| Signed APT / DNF repositories | See [docs/INSTALL-REPOS.md](docs/INSTALL-REPOS.md): `apt install postgresql-N-pg-sift` or `dnf install pg_sift_N` after one repository line |
+| Debian 12/13, Ubuntu 22.04/24.04 | Or download `.deb` from [Releases][rel], then `sudo apt install ./postgresql-N-pg-sift_*.deb` |
+| RHEL/Rocky/Alma 9–10, AL2023 | Or download `.rpm` from [Releases][rel], then `sudo dnf install ./pg_sift_N-*.rpm` |
 | macOS / Arch / Docker | `brew tap brauliobo/pg_sift https://github.com/brauliobo/pg_sift.git && brew install pg_sift` · AUR · [Docker](docs/CONTAINERS.md) |
 | From source (PG 17–19 headers) | `make USE_PGXS=1 && sudo make USE_PGXS=1 install` |
 
