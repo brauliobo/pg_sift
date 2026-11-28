@@ -1,6 +1,6 @@
 -- count(x) of a column of a joined table needs whether x is NULL, not the id of its value: the scan keeps a flag for each joined tuple, with no table of the values
--- (a column with a value in every row made a table of the size of the lookup table's rows). The aggregates that do need the ids (array_agg, count(DISTINCT); not min, max and sum, which are added tuple by tuple) of such a
--- column cost more than those of a column of a few values. The answers are those of the normal plan, the rows of the parents with no child and the NULLs included. count(x + y) has PostgreSQL evaluate the sum for each joined tuple, which costs more than count(x).
+-- (a column with a value in every row made a table of the size of the lookup table's rows). The aggregates that fold each value into a state (array_agg, count(DISTINCT); not min, max and sum, which are added tuple by tuple)
+-- cost more than a count, whatever the number of values of the column. The answers are those of the normal plan, the rows of the parents with no child and the NULLs included. count(x + y) has PostgreSQL evaluate the sum for each joined tuple, which costs more than count(x).
 CREATE EXTENSION pg_sift;
 SET work_mem = '256MB';
 SET max_parallel_workers_per_gather = 0;
@@ -48,8 +48,8 @@ $$;
 -- the lookup join is what is priced: the child grouped by its key first (sift.agg_child_first) is another plan of these statements
 SELECT n, sql, plan(sql), answer(sql, true) = answer(sql, false) AS same_answers FROM shapes ORDER BY n;
 
--- the scan's price: a count needs no ids, and the ids of 300,000 values cost more than those of 1,000
-SELECT scan_cost('count(DISTINCT c.id)') > 1.5 * scan_cost('count(DISTINCT c.v)') AS wide_arg_costs_more, scan_cost('count(c.id)') < scan_cost('array_agg(c.id)') / 2 AS count_costs_less,
+-- the scan's price: a count folds no value (37 ms here), a count(DISTINCT) looks each up in its group (65 ms of 300,000 values, 85 ms of 1,000) and an array_agg copies it (80 ms)
+SELECT scan_cost('count(DISTINCT c.id)') > 1.5 * scan_cost('count(c.id)') AND scan_cost('count(DISTINCT c.v)') > 1.5 * scan_cost('count(c.v)') AS distinct_costs_more, scan_cost('count(c.id)') < scan_cost('array_agg(c.id)') / 2 AS count_costs_less,
        scan_cost('count(c.v + c.id)') > 1.5 * scan_cost('count(c.v)') AS expr_count_costs_more;
 
 DROP FUNCTION plan(text), answer(text, bool), scan_cost(text);

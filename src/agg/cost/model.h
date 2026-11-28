@@ -38,6 +38,11 @@
 /* the operators of a row a qual PostgreSQL evaluates reads an array of: the image of the row looked up in the batch and its entry resolved to the array (about 170 instructions); a scan of
  * 100,000 rows that tests `tags @> ARRAY[5]` so runs at 0.7 times a sequential scan of the heap with the test, and with a date range before it at 0.8 times the scan the test is beside */
 #define SIFT_ARRAY_IMAGE_ROW_OPS	3.0
+/* per row an aggregate folds beyond its transition function: a generic one whose state grows with its values (internal, of no declared size: array_agg, string_agg; the value copied into the
+ * state, the state grown) and a distinct value looked up in the values of its group, against a count of the same scan: 4.4 and 2 to 3.2 operators a row (array_agg of an int, warm,
+ * 30,000 and 500 groups); a state of a fixed size (sum and avg of a numeric) folds for its transition function alone */
+#define SIFT_GEN_STATE_OPS		3.5
+#define SIFT_DISTINCT_ROW_OPS	3.0
 
 typedef struct SiftCostInputs
 {

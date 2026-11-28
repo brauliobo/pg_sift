@@ -35,6 +35,7 @@
 #include "agg/explain.h"
 #include "agg/group/order.h"
 #include "agg/cost/card.h"
+#include "agg/cost/cost.h"
 #include "agg/dim_keys.h"
 #include "agg/join/join.h"
 #include "agg/join/lookup.h"
@@ -331,7 +332,8 @@ add_push_path(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra
 	else
 		sift_v6_table_spec_cost(root, j->fact, planner_rt_fetch(j->fact->relid, root)->relid, &spec, groups, &open, &scan);
 	cp->path.startup_cost = dim_path->total_cost + open;
-	cp->path.total_cost = dim_path->total_cost + scan + cpu_tuple_cost * groups + cpu_operator_cost * (dim_path->rows + 2.0 * j->fact->rows);
+	cp->path.total_cost = dim_path->total_cost + scan + cpu_tuple_cost * groups + cpu_operator_cost * (dim_path->rows + 2.0 * j->fact->rows) +
+		sift_v6_aggs_row_cost(root, &spec) * j->fact->rows;
 	cp->methods = &push_path_methods;
 	cp->custom_paths = list_make1((Path *) dim_path);
 	cp->custom_private = list_make5(sift_v6_spec_pack(&spec), scan_tlist, ((GroupPathExtraData *) extra)->havingQual,

@@ -56,10 +56,10 @@ extern void sift_v6_par_engine_end(SiftV6ParEngine *eng);
 /*
  * Adds the Gather of a parallel node next to the serial path of add_group_path, when sift_v6_par_choose_strategy picks a parallel strategy; the spec of the path carries it. Returns the rule that
  * keeps the scan in one process when none is added (NULL: one is, or the session allows no workers); child_paths: the plans of the lookup tables of its joins, read in passes passes of the
- * scan; as_written: the node returns the expressions of the target as the statement writes them
+ * scan, once_total of serial_total the reads of them no participant shares; as_written: the node returns the expressions of the target as the statement writes them
  */
 extern const char *sift_v6_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const SiftV6Spec *serial_spec, const CustomPathMethods *methods, List *scan_tlist,
-										List *having, double groups, Cost serial_total, List *child_paths, double passes, bool as_written);
+										List *having, double groups, Cost serial_total, Cost once_total, List *child_paths, double passes, bool as_written);
 /* The rule that keeps a Top-N of the rows of rel in one process (NULL: the session allows no workers); joins: it reads the plans of lookup tables */
 extern const char *sift_v6_par_rows_serial_why(PlannerInfo *root, const RelOptInfo *rel, bool joins);
 /* Prices the serial path by the compute threads of the backend that run its scan, when the spec is one they take (agg/par/run.h, agg/par/pinrun.h) */

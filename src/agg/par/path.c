@@ -75,6 +75,7 @@ extern PGDLLIMPORT bool sift_agg_exact_float;
 typedef struct CostPick
 {
 	Cost		serial_total;
+	Cost		once_total;		/* of serial_total, the reads of the lookup tables, which the participants do not share */
 	double		serial_ms;		/* of the serial plan */
 	double		scan_ms;		/* of its scan without the waits for memory of a large table: what the participants share */
 	double		rows;
@@ -289,13 +290,14 @@ pick_workers(void *arg, int max_by_granules)
 	return par >= c->serial_ms * PAR_MIN_GAIN ? 0 : max_by_granules;
 }
 
-/* The cost of the parallel path: the serial cost scaled by the time of the workers; a forced one (sift.test_agg_par_min_rows = 0) stays below the serial path, not below the other plans */
+/* The cost of the parallel path: the serial cost of what the participants share scaled by the time of the workers, and the reads of the lookup tables; a forced one
+ * (sift.test_agg_par_min_rows = 0) stays below the serial path, not below the other plans */
 static Cost
 par_total(const CostPick *c, int nworkers, bool forced)
 {
 	const double share = parallel_ms(c, nworkers) / Max(c->serial_ms, 1e-6);
 
-	return c->serial_total * (forced ? Min(share, PAR_MIN_GAIN) : share);
+	return (c->serial_total - c->once_total) * (forced ? Min(share, PAR_MIN_GAIN) : share) + c->once_total;
 }
 
 /* The compute threads of the backend take the scan: a shape they run, and for the threads of agg/par/run.h the granules that are worth their start */
@@ -507,10 +509,10 @@ plan_serial_why(PlannerInfo *root, const RelOptInfo *rel, const SiftV6Spec *spec
 
 const char *
 sift_v6_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const SiftV6Spec *serial_spec, const CustomPathMethods *methods, List *scan_tlist, List *having, double groups,
-					 Cost serial_total, List *child_paths, double passes, bool as_written)
+					 Cost serial_total, Cost once_total, List *child_paths, double passes, bool as_written)
 {
 	SiftV6Spec	spec = *serial_spec;
-	CostPick	pick = {.serial_total = serial_total,.groups = clamp_row_est(groups)};
+	CostPick	pick = {.serial_total = serial_total,.once_total = once_total,.groups = clamp_row_est(groups)};
 	SiftV6ParInput in;
 	int			nworkers = 0;
 	SiftV6ParStrategy strategy;
