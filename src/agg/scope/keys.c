@@ -201,7 +201,7 @@ sift_v6_scope_key_filter(ScopePlan *p)
 		refuse(p, "the scope key is not bound by an equality or an IN list of constants or parameters");
 	if (nkeys > 1)
 	{
-		refuse(p, "the scope key is bound twice");
+		refuse(p, "the scope key is bound more than once");
 		return false;
 	}
 	if (p->pairs->joininfo != NIL && !p->outer)
