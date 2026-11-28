@@ -181,12 +181,14 @@ sift_v6_join_make_dims(PlannerInfo *root, Relids base, SiftV6JoinShape *sh)
 				return false;
 			sh->elem_left = true;
 		}
+		else if (under_semi(sj, root->join_info_list))
+			continue;
 		else if (dim_filter(root, sj, rest))
 		{
 			filters = lappend(filters, sj);
 			filtering = bms_add_members(filtering, sj->min_righthand);
 		}
-		else if (!under_semi(sj, root->join_info_list) && !special_dim(root, sh, sj, rest))
+		else if (!special_dim(root, sh, sj, rest))
 			return false;
 	}
 	for (int i = 0; i < sh->nd; i++)
