@@ -13,9 +13,9 @@
 #include <math.h>
 
 #define SIFT_COST_GRANULE_ROWS	8192.0
-#define SIFT_COST_BASE_OPS		40000.0	/* operators a scan spends before its first part: the index opened and its plan read (0.1 ms measured warm) */
+#define SIFT_COST_TID_OPEN_OPS	32000.0	/* startup of an index scan returning row addresses */
+#define SIFT_COST_IOS_OPEN_OPS	40000.0	/* startup of an index-only scan collecting the returned columns */
 #define SIFT_COST_OPEN_OPS		7000.0	/* operators a scan spends to open a part: its header, its marks and zones (40 us measured warm) */
-#define SIFT_COST_FILTER_OPS	2.0		/* operators a row costs on a chunk as it is stored, a column of a filter (4 ns measured on a column of numbers no mark prunes) */
 #define SIFT_COST_REST_OPS		1.0		/* ... and a column decoded after the filters */
 #define SIFT_COST_ROW_OPS		10.0	/* ... and a row that passes, in index tuples (a tuple the access method returns: about 0.5 us warm, a cpu_tuple_cost of the plan above it) */
 
@@ -31,12 +31,13 @@ typedef struct SiftScanCostIn
 	double		parts_surv;		/* the parts the time window leaves */
 	double		f_prune;		/* the share of the granules the marks and the window leave */
 	double		sel;			/* the share of the rows that pass every qual */
-	int			n_filt;			/* the columns the filters read */
+	double		filt_ops;		/* operators per row on the filter columns */
 	int			n_rest;			/* the columns read for the rows that pass them */
 	double		filt_share;		/* of the bytes of a row: those of the filter columns, and of the others read */
 	double		rest_share;
 	double		sel_lead;		/* what the most selective filter on a chunk leaves of the rows it is run on */
 	double		io_reuse;		/* (0, 1]: the share of the page reads the pages of an earlier loop do not save (1 for one loop) */
+	bool		index_only;
 	bool		rescan;			/* a probe of a nested loop: the index is open and its plan read, only the parts are opened again */
 } SiftScanCostIn;
 
@@ -73,13 +74,14 @@ sift_scan_cost(const SiftScanCostIn *in)
 	const double floor_bytes = Min(in->total_bytes, Max(in->parts_surv, 1.0) * bytes_per_granule) * in->filt_share;
 	double		bytes = in->total_bytes * in->f_prune * (in->filt_share + rest);
 	const double rows = in->total_rows * in->f_prune;
+	const double open_ops = in->index_only ? SIFT_COST_IOS_OPEN_OPS : SIFT_COST_TID_OPEN_OPS;
 
 	bytes = Max(bytes, floor_bytes);
 	out.bytes_read = bytes;
 	out.rows_read = Max(rows, Min(in->total_rows, SIFT_COST_GRANULE_ROWS));
-	out.startup = in->cpu_operator_cost * ((in->rescan ? 0.0 : SIFT_COST_BASE_OPS) + SIFT_COST_OPEN_OPS * Max(in->parts_surv, 1.0));
+	out.startup = in->cpu_operator_cost * ((in->rescan ? 0.0 : open_ops) + SIFT_COST_OPEN_OPS * Max(in->parts_surv, 1.0));
 	out.total = out.startup + in->seq_page_cost * (bytes / in->block_size) * in->io_reuse +
-		in->cpu_operator_cost * rows * (SIFT_COST_FILTER_OPS * in->n_filt + SIFT_COST_REST_OPS * in->sel_lead * in->n_rest) +
+		in->cpu_operator_cost * rows * (in->filt_ops + SIFT_COST_REST_OPS * in->sel_lead * in->n_rest) +
 		in->cpu_index_tuple_cost * in->total_rows * in->sel * SIFT_COST_ROW_OPS;
 	return out;
 }

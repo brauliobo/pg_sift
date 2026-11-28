@@ -87,14 +87,47 @@ time_selectivity(PlannerInfo *root, const IndexPath *path, const SiftColRel *r, 
 	return sel;
 }
 
-/* the filter columns of the scan: how many, and the share of the rows the most selective one leaves */
+static bool
+row_type(Oid type)
+{
+	return type == INT2OID || type == INT4OID || type == INT8OID || type == DATEOID || type == TIMESTAMPOID || type == TIMESTAMPTZOID;
+}
+
+/* A null test reads the validity bits. Integer comparisons run in the codec; IN searches are priced separately. */
+static double
+filter_ops(PlannerInfo *root, const IndexOptInfo *index, int col, const List *clauses)
+{
+	const Node *expr = (Node *) list_nth_node(TargetEntry, index->indextlist, col)->expr;
+	const bool	integer = row_type(exprType(expr));
+	const Oid	family = index->opfamily[col];
+	double		ops = 0.0;
+
+	foreach_node(RestrictInfo, ri, clauses)
+	{
+		const Expr *clause = ri->clause;
+
+
+		if (IsA(clause, NullTest))
+			ops = Max(ops, 1.0 / 64.0);
+		else if (integer && IsA(clause, OpExpr) && get_op_opfamily_strategy(((const OpExpr *) clause)->opno, family) == BTEqualStrategyNumber)
+			ops = Max(ops, 1.0);
+		else if (integer && IsA(clause, ScalarArrayOpExpr) && IsA(lsecond(((const ScalarArrayOpExpr *) clause)->args), Const) &&
+					 ((const ScalarArrayOpExpr *) clause)->useOr && get_op_opfamily_strategy(((const ScalarArrayOpExpr *) clause)->opno, family) == BTEqualStrategyNumber)
+			ops = Max(ops, estimate_array_length(root, (Node *) lsecond(((const ScalarArrayOpExpr *) clause)->args)) <= 1 ? 1.0 : 0.0);
+		else
+			return 2.0;
+	}
+	return ops;
+}
+
 static int
-filter_columns(PlannerInfo *root, const IndexPath *path, double *lead)
+filter_columns(PlannerInfo *root, const IndexPath *path, bool index_only, double *lead, double *ops)
 {
 	const IndexOptInfo *index = path->indexinfo;
 	int			n = 0;
 
 	*lead = 1.0;
+	*ops = 0.0;
 	for (int c = 0; c < index->ncolumns; c++)
 	{
 		List	   *l = clauses_on(path, c);
@@ -102,6 +135,7 @@ filter_columns(PlannerInfo *root, const IndexPath *path, double *lead)
 		if (l == NIL)
 			continue;
 		n++;
+		*ops += index_only ? 2.0 : filter_ops(root, index, c, l);
 		*lead = Min(*lead, clauselist_selectivity(root, l, index->rel->relid, JOIN_INNER, NULL));
 	}
 	return n;
@@ -149,12 +183,11 @@ returned_columns(const IndexPath *path)
 	return n;
 }
 
-/* The values an equality or a short list asks of a column a point directory answers from three pages each (at most the pages of the index); 0 for any other qual */
+/* The values an equality or a short list asks of the column expr of an index a point directory answers from three pages each (at most the pages of the index); 0 for any other qual */
 static int
-point_values(PlannerInfo *root, const IndexClause *ic, const IndexOptInfo *index)
+point_values(PlannerInfo *root, const IndexClause *ic, const Node *expr)
 {
 	const Node *clause = (const Node *) ic->rinfo->clause;
-	Node	   *expr = (Node *) list_nth_node(TargetEntry, index->indextlist, ic->indexcol)->expr;
 	int			nvals = 0;
 
 	if (!point_type(exprType(expr), exprCollation(expr)))
@@ -166,19 +199,41 @@ point_values(PlannerInfo *root, const IndexClause *ic, const IndexOptInfo *index
 	return nvals <= SIFT_POINT_MAX_VALUES ? nvals : 0;
 }
 
-/* The lookups of the clause that asks the fewest values among those a point directory answers, 0 when none is one; the column that leads the key of the index (lead, or -1) has its marks instead */
+/* Whether a part keeps a directory of the key of the columns exprs: its build keeps one when a sample of the rows of the part holds a quarter of them distinct (col/f2/point_dir.c key_qualifies) */
+static bool
+point_keyed(PlannerInfo *root, const IndexOptInfo *index, List *exprs)
+{
+	const double rows = Max(index->rel->tuples, 1.0);
+
+	return sift_card_ndv(estimate_num_groups(root, exprs, rows, NULL, NULL), rows, SIFT_POINT_SAMPLE) >= SIFT_POINT_SAMPLE / 4;
+}
+
+/*
+ * The lookups of the directory the clauses ask, 0 when it keeps no key of theirs: the values of the clause that asks the fewest among the columns that are keys alone, else the product of the values of
+ * the columns that are one key together; the column that leads the key of the index (lead, or -1) has its marks instead
+ */
 static int
 point_lookups(PlannerInfo *root, const IndexPath *path, int lead)
 {
+	const IndexOptInfo *index = path->indexinfo;
+	List	   *exprs = NIL;
+	double		product = 1;
 	int			fewest = 0;
 
 	foreach_node(IndexClause, ic, path->indexclauses)
 	{
-		const int	nvals = ic->indexcol == lead ? 0 : point_values(root, ic, path->indexinfo);
+		Node	   *expr = (Node *) list_nth_node(TargetEntry, index->indextlist, ic->indexcol)->expr;
+		const int	nvals = ic->indexcol == lead ? 0 : point_values(root, ic, expr);
 
-		if (nvals > 0 && (fewest == 0 || nvals < fewest))
+		if (nvals == 0)
+			continue;
+		if ((fewest == 0 || nvals < fewest) && point_keyed(root, index, list_make1(expr)))
 			fewest = nvals;
+		exprs = lappend(exprs, expr);
+		product *= nvals;
 	}
+	if (fewest == 0 && list_length(exprs) > 1 && list_length(exprs) <= SIFT_POINT_MAX_COMP && product <= SIFT_POINT_MAX_VALUES && point_keyed(root, index, exprs))
+		return (int) product;
 	return fewest;
 }
 
@@ -233,10 +288,11 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 	const double rows = Max((double) plan->total_rows - (double) plan->total_dead, 1.0),
 				f_time = time_selectivity(root, path, r, f),
 				f_mark = f->nkey > 0 ? prefix_selectivity(root, path, r->schema, f->key_cols, f->nkey) : 1.0;
+	const bool	index_only = path->path.pathtype == T_IndexOnlyScan;
 	const int	lookups = rows >= SIFT_POINT_MIN_ROWS ? point_lookups(root, path, f->nkey > 0 ? r->schema->cols[f->key_cols[0]].attno - 1 : -1) : 0;
 	double		lead;
 	SiftScanCostIn in = {.seq_page_cost = seq_page_cost,.cpu_operator_cost = cpu_operator_cost,.cpu_index_tuple_cost = cpu_index_tuple_cost,.block_size = BLCKSZ,.total_rows = rows,
-	.total_bytes = Max((double) plan->total_bytes, 1.0),.total_granules = Max(ceil(rows / SIFT_COST_GRANULE_ROWS), 1.0),.sel = sel,.io_reuse = 1.0};
+	.total_bytes = Max((double) plan->total_bytes, 1.0),.total_granules = Max(ceil(rows / SIFT_COST_GRANULE_ROWS), 1.0),.sel = sel,.io_reuse = 1.0,.index_only = index_only};
 	SiftScanCost c;
 	int			nparts = 0;
 
@@ -244,9 +300,9 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 		nparts += plan->partlists[i].nparts;
 	in.parts_surv = Max(1.0, ceil(nparts * f_time));
 	in.f_prune = sift_f_prune(rows * in.parts_surv / Max(nparts, 1), rows, f_mark, in.total_granules);
-	in.n_filt = filter_columns(root, path, &lead);
+	const int	n_filt = filter_columns(root, path, index_only, &lead, &in.filt_ops);
 	in.n_rest = returned_columns(path);
-	in.filt_share = Min(1.0, Max(in.n_filt, in.n_rest > 0 ? 0 : 1) / (double) Max(index->ncolumns, 1));
+	in.filt_share = Min(1.0, Max(n_filt, in.n_rest > 0 ? 0 : 1) / (double) Max(index->ncolumns, 1));
 	in.rest_share = Min(1.0, in.n_rest / (double) Max(index->ncolumns, 1));
 	in.sel_lead = Max(lead, sel);
 	in.rescan = loop_count > 1.0;
@@ -261,7 +317,7 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 	}
 	*indexStartupCost = c.startup;
 	*indexTotalCost = c.total + sift_v6_in_lists_cost(index, quals) * rows * in.f_prune;
-	if (path->path.pathtype == T_IndexOnlyScan)
+	if (index_only)
 		*indexTotalCost += cpu_index_tuple_cost * F2_RETURN_ROW_FACTOR * Max(sel * rows, 1.0);
 	*indexSelectivity = sel;
 	*indexCorrelation = path->path.pathkeys != NIL && index->sortopfamily != NULL ? lead_correlation(root, index) : 0.0;
@@ -310,12 +366,6 @@ strip_relabel(const Node *n)
 #else
 #define ROWCMP(rc)	((int) (rc)->rctype)
 #endif
-
-static bool
-row_type(Oid type)
-{
-	return type == INT2OID || type == INT4OID || type == INT8OID || type == DATEOID || type == TIMESTAMPOID || type == TIMESTAMPTZOID;
-}
 
 /* The executor compares the members of a row by the comparison function of the family of the column: the operator and that function are both in it */
 static bool
