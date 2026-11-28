@@ -185,14 +185,15 @@ SELECT result, count(*) FROM rs_all() GROUP BY 1 ORDER BY 1;
 SELECT sift.col_promote('gg_i'::regclass) >= 0 AS promoted;
 SELECT result, count(*) FROM rs_all() GROUP BY 1 ORDER BY 1;
 
--- the memory of the query does not grow with the probes: 20,000 probes over ten groups, with a write buffer, the executor state each run of the scan hangs its context from is the size of one
+-- the memory of the query does not grow with the probes: 20,000 probes over ten groups, with a write buffer, the executor state each run of the scan hangs its context from holds
+-- no more at the last probe than at the 200th (it holds the outer rows too, where PostgreSQL 17 keeps a tuplestore)
 INSERT INTO gg (id, g, k, t, s) SELECT 60000 + i, i % 10, i % 700, NULL, 's' || lpad((i % 3000)::text, 4, '0') FROM generate_series(1, 1500) i;
--- the run context of the scan, the parent of its groups, without its children
-CREATE FUNCTION rs_mem() RETURNS bigint LANGUAGE sql AS $$
-	SELECT max(total_bytes) FROM pg_backend_memory_contexts
-	WHERE name = 'sift agg v6 run' AND level = (SELECT min(level) - 1 FROM pg_backend_memory_contexts WHERE name = 'sift agg v6 groups') $$;
+-- the executor state the run context of the scan hangs from, without its children, in one read of the view (each read numbers its contexts again)
+CREATE FUNCTION rs_mem() RETURNS bigint LANGUAGE sql AS
+$$ WITH m AS MATERIALIZED (SELECT name, level, total_bytes FROM pg_backend_memory_contexts)
+	SELECT max(c.total_bytes) FROM m c, m r WHERE r.name = 'sift agg v6 run' AND c.name = 'ExecutorState' AND c.level = r.level - 1 $$;
 SET sift.agg_force = on;
-SELECT max(CASE WHEN v.g = 20000 THEN rs_mem() END) BETWEEN 1 AND 1000000 AS query_memory_is_bounded
+SELECT max(CASE WHEN v.g = 20000 THEN rs_mem() END) - max(CASE WHEN v.g = 200 THEN rs_mem() END) BETWEEN 0 AND 65536 AS query_memory_is_bounded
 FROM generate_series(1, 20000) v(g), LATERAL (SELECT id FROM gg WHERE g = v.g % 10 ORDER BY k DESC, id LIMIT 1) x;
 RESET sift.agg_force;
 DROP FUNCTION rs_mem();
