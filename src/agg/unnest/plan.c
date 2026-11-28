@@ -378,14 +378,16 @@ reread_cost(const V6Plan *p)
 }
 
 /*
- * the share of the work of a pair that each element of a granule read costs whatever its row: its chunks are read and taken apart whole, while only the elements of the rows the scan keys of
- * the key columns leave are decoded (col/f2/sink/ext.h). Measured: 100,000 rows of 12 elements, a range of dates that keeps 3% to 100% of them runs at 4% of the whole scan plus the share it keeps
+ * the operators each row of a granule read costs whatever the scan keys leave of it: the predicates of the rows are tested on it, the key columns, the layout of its arrays and the chunks of the
+ * elements are taken apart whole, and only the elements of the rows the scan keys of the key columns keep are decoded (col/f2/sink/ext.h). Measured: 50 ns a row of 3 map members and 63 ns a row
+ * of 12 past the 6 to 9 ns of the scan of the rows alone, whether the scan keys keep 0.1% or 3% of the rows; on the scale of the normal plans' prices that is 6 to 8 operators (a month of
+ * one entity of agg/natural_cost runs at 2.8 times the b-tree plan, the scan of a map member of the plan gate's bench_each_map at 0.27 times the normal plan)
  */
-#define ELEM_CHUNK_SHARE	0.04
+#define PULL_ROW_OPS	8
 
 /*
- * the pairs of the rows of the granules the zones of the quals of the table leave, which a column the rows are not ordered by does not narrow: their elements are read, and those of the rows
- * the scan keys of the key columns keep are decoded; the pairs of the statement stand for no fewer rows of the table than PostgreSQL clamps its estimate to (one row)
+ * the rows of the granules the zones of the quals of the table leave, which a column the rows are not ordered by does not narrow, are read, and the pairs of the rows the scan keys of the key
+ * columns keep are decoded; the pairs of the statement stand for no fewer rows of the table than PostgreSQL clamps its estimate to (one row)
  */
 Cost
 sift_v6_unnest_pairs_cost(const V6Plan *p, const RelOptInfo *input_rel)
@@ -398,7 +400,7 @@ sift_v6_unnest_pairs_cost(const V6Plan *p, const RelOptInfo *input_rel)
 
 	for (int j = 0; p->spec.nkeys > 0 && j < p->spec.naggs; j++)
 		heavy += sift_v6_kind_distinct(p->spec.agg[j].kind) || p->spec.agg[j].kind == SV6_PCT_CONT;
-	return pairs * (read * ELEM_CHUNK_SHARE + Min(keys, read) * (1 - ELEM_CHUNK_SHARE)) * cpu_operator_cost * (1 + HEAVY_AGG_PAIR_FACTOR * heavy) + reread_cost(p);
+	return (pairs * Min(keys, read) * (1 + HEAVY_AGG_PAIR_FACTOR * heavy) + read * p->rel->tuples * PULL_ROW_OPS) * cpu_operator_cost + reread_cost(p);
 }
 
 static void

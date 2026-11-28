@@ -6,7 +6,7 @@ stock	arms_union	scan	0.10	0.40
 stock	bench_contains_number	gap:S113-03	-	-
 stock	bench_contains_object	gap:S113-03	-	-
 stock	bench_cte_two_readers	scan	0.15	0.60
-stock	bench_each_map	scan	0.055	0.22
+stock	bench_each_map	scan	0.16	0.65
 stock	bench_filter_key_exists	gap:S113-14	-	-
 stock	bench_int_cast_filter	gap:S113-08	-	-
 stock	bench_jsonpath_exists	gap:S113-11	-	-
@@ -1211,7 +1211,7 @@ tuned	arms_union	scan	0.057	0.23
 tuned	bench_contains_number	gap:S113-03	-	-
 tuned	bench_contains_object	gap:S113-03	-	-
 tuned	bench_cte_two_readers	scan	0.044	0.18
-tuned	bench_each_map	scan	0.021	0.083
+tuned	bench_each_map	scan	0.062	0.25
 tuned	bench_filter_key_exists	gap:S113-14	-	-
 tuned	bench_int_cast_filter	gap:S113-08	-	-
 tuned	bench_jsonpath_exists	gap:S113-11	-	-
