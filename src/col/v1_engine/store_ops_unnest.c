@@ -342,9 +342,33 @@ emit_elems(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
 			sift_v1_unnest_emit_heap_row(u, b, w * 64 + (uint32) __builtin_ctzll(bits));
 }
 
-void
-sift_v1_unnest_batch(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
+/* eb with the integers of the value of jsonb_each the statement casts from a float8 leaf, and the rows whose integer the leaf does not tell as poison; eb itself when it reads none */
+static const SiftV1ElemBatch *
+cast_elems(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
 {
+	const int	words = (b->n + 63) / 64;
+
+	if (u->cast_cx == NULL || eb == NULL)
+		return eb;
+	if (u->cast_ints == NULL || eb->layout.n_elems > u->cast_cap)
+	{
+		MemoryContextReset(u->cast_cx);
+		u->cast_cap = eb->layout.n_elems;
+		u->cast_ints = MemoryContextAllocAligned(u->cast_cx, (Size) u->cast_cap * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+	}
+	u->cast_eb = *eb;
+	memcpy(u->cast_poison, eb->poison, words * sizeof(uint64));
+	u->cast_poison[words] = 0;
+	sift_v6_elem_cast_ints(&u->x->elem, 1, &eb->layout, eb->layout.n_elems, eb->child_data[1], eb->child_valid[1], u->cast_ints, u->cast_poison);
+	u->cast_eb.child_data[1] = u->cast_ints;
+	u->cast_eb.poison = u->cast_poison;
+	return &u->cast_eb;
+}
+
+void
+sift_v1_unnest_batch(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *elems)
+{
+	const SiftV1ElemBatch *eb = cast_elems(u, b, elems);
 	SiftBatchSel *bs = &u->bs;
 	const int	words = (b->n + 63) / 64;
 
@@ -493,6 +517,7 @@ sift_v1_unnest_open(UnRun *u, const SiftV6Spec *spec, SiftV6Group *g, Relation h
 	else if (u->x->elem.fn != SV6E_PATH)
 		u->rec = sift_v6_recfn_new(CurrentMemoryContext, &u->x->elem, u->x->elem_names);
 	u->bcx = sift_mem_allocset_create(CurrentMemoryContext, "sift v1 unnest heap rows");
+	u->cast_cx = sift_v6_elem_int_cast(&u->x->elem, 1) ? sift_mem_allocset_create(CurrentMemoryContext, "sift v1 unnest casts") : NULL;
 	u->pidx = palloc(SIFT_VEC_LEN * sizeof(uint32));
 	u->eidx = palloc(SIFT_VEC_LEN * sizeof(uint32));
 	u->month_key = palloc0((1 << MONTH_BITS) * sizeof(int32));

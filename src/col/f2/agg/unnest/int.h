@@ -185,6 +185,12 @@ typedef struct UnRun
 	MemoryContext bcx;			/* the columns of the rows of a batch */
 	SiftMemTracker rmt;			/* a row read from the heap, taken apart (agg_unnest_heap_row): its array or document and the rows of its function, reset after each row */
 	MemoryContext ccx;			/* a chunk of the elements of that row, at most SIFT_VEC_LEN, reset after each */
+	MemoryContext cast_cx;		/* the integers of the value of jsonb_each cast from a float8 leaf (sift_v6_elem_int_cast), NULL when the statement reads none */
+	int64	   *cast_ints;		/* for the elements of the granule, of which a batch fills its own */
+	uint32		cast_cap;
+	uint64		cast_poison[SIFT_VEC_WORDS + 1];	/* the poison rows of the batch and those whose integer only the heap tells */
+	SiftF2ExtBatch cast_batch;
+	SiftF2ElemStream cast_elem[SIFT_F2_PULL_MAX_GROUPS];
 } UnRun;
 
 /* the attribute of the heap a column of the host is: of the index, or the table's own */
@@ -231,6 +237,8 @@ extern void sift_f2_unnest_member_heap_row(UnRun *u, uint32 r);
 extern void sift_f2_unnest_json_column(UnRun *u, int i, const SiftF2ExtBatch *b, const SiftBatchSel *bs);
 /* PostgreSQL's error for the value of a key of a document at row r of the batch that its leaf could not hold, when its cast raises (a row the quals of the statement keep) */
 extern void sift_f2_unnest_json_raise(UnRun *u, uint32 r);
+/* b with the integers of the value of jsonb_each the statement casts from a float8 leaf, and the rows whose integer the leaf does not tell as poison; b itself when it reads none */
+extern const SiftF2ExtBatch *sift_f2_unnest_cast_batch(UnRun *u, const SiftF2ExtBatch *b);
 extern void sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row);
 /*
  * the quals of the table on columns of an index, and the keys of the dimensions of a star join (star), as predicates of their leaves: the pull reads no granule whose zones they leave out (the

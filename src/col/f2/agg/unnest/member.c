@@ -206,3 +206,29 @@ sift_f2_unnest_member_heap_row(UnRun *u, uint32 r)
 		if (u->cols[i].member)
 			(void) slot_member(u, i, r, true);
 }
+
+const SiftF2ExtBatch *
+sift_f2_unnest_cast_batch(UnRun *u, const SiftF2ExtBatch *b)
+{
+	const SiftF2ElemStream *es = b->elem;
+	const int	words = (b->n + 63) / 64;
+
+	if (u->cast_cx == NULL || es == NULL)
+		return b;
+	if (u->cast_ints == NULL || es->n_elems > u->cast_cap)
+	{
+		MemoryContextReset(u->cast_cx);
+		u->cast_cap = es->n_elems;
+		u->cast_ints = MemoryContextAllocAligned(u->cast_cx, (Size) u->cast_cap * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+	}
+	memcpy(u->cast_elem, es, u->ps.ngroups * sizeof(SiftF2ElemStream));
+	memcpy(u->cast_poison, es->poison, words * sizeof(uint64));
+	u->cast_poison[words] = 0;
+	sift_v6_elem_cast_ints(&u->x->elem, 1, &es->layout, es->n_elems, es->child_data[1], es->child_valid[1], u->cast_ints, u->cast_poison);
+	u->cast_elem[0].child_data[1] = u->cast_ints;
+	u->cast_elem[0].child_type[1] = SVEC_I64;
+	u->cast_elem[0].poison = u->cast_poison;
+	u->cast_batch = *b;
+	u->cast_batch.elem = u->cast_elem;
+	return &u->cast_batch;
+}

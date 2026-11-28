@@ -69,18 +69,14 @@ typedef enum SiftV6ElemFn
 
 /*
  * How the statement reads the value of a member of jsonb_each / jsonb_each_text: through its text, (value #>> '{}')::T or value::T of the text, or as jsonb_each's jsonb cast to T: a string or a
- * boolean raises for the cast and not for the text; or the text of jsonb_each_text as it is, which raises for no value. SV6V_INT*: the jsonb cast to an integer type from a float8 leaf, which
- * the pairs hold as the float8 and cast through numeric (sift_v6_unnest_value_int); a member the leaf cannot hold is read with the cast to the integer, whose errors are the statement's.
+ * boolean raises for the cast and not for the text; or the text of jsonb_each_text as it is, which raises for no value.
  */
 typedef enum SiftV6ValueRead
 {
 	SV6V_NONE = 0,
 	SV6V_TEXT,
 	SV6V_RAW,
-	SV6V_CAST,
-	SV6V_INT2,
-	SV6V_INT4,
-	SV6V_INT8
+	SV6V_CAST
 } SiftV6ValueRead;
 
 /*
@@ -103,8 +99,9 @@ typedef struct SiftV6XElem
 	int			col_leaf[SIFT_V6_XELEM_COLS];
 	Oid			col_type[SIFT_V6_XELEM_COLS];
 	bool		col_kind[SIFT_V6_XELEM_COLS];	/* the column is the kind of the value the leaf has in the element (SIFT_ELEM_KIND_*, agg/vec.h), not the value */
-	Oid			col_valid_type[SIFT_V6_XELEM_COLS];	/* the text of a member the statement reads the NULLs of only (`e ->> 'k' IS NULL`, count): the type its typed leaf is read as, whose
-													 * validity the column has with no text (a row read from the heap has the text); InvalidOid: a column of values */
+	Oid			col_valid_type[SIFT_V6_XELEM_COLS];	/* the type the leaf of the column is read as when it is not the column's: for the text of a member the statement reads the NULLs of
+													 * only (`e ->> 'k' IS NULL`, count), its typed leaf, whose validity the column has with no text (a row read from the heap has the text);
+													 * FLOAT8OID for the integer cast of jsonb_each's value over a float8 leaf (sift_v6_elem_cast_ints); InvalidOid: the leaf has the type */
 } SiftV6XElem;
 
 /*
