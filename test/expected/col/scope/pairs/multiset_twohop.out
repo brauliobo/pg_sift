@@ -276,14 +276,14 @@ SELECT 8 AS n, 'one of two rows of a dim_a_id in a group soft deleted: the dim_a
 
 UPDATE memberships SET deleted_at = now() WHERE id IN (SELECT min(id) FROM memberships WHERE dim_a_id IN (5, 10) GROUP BY dim_a_id, group_id HAVING count(*) > 1)
 SELECT * FROM probe()
- n |             label             | verdict |                      route                       
----+-------------------------------+---------+--------------------------------------------------
+ n |             label             | verdict |  route  
+---+-------------------------------+---------+---------
  1 | IN, tenant 1                  | same    | summary
  2 | IN, tenants 2 and 5           | same    | none
  3 | a row for each pair, tenant 1 | same    | summary
  4 | a row for each pair, tenant 3 | same    | summary
  5 | a row for each pair, tenant 5 | same    | summary
- 6 | top 5, tenant 5               | same    | join (the summary is not exact for the snapshot)
+ 6 | top 5, tenant 5               | same    | ring
 (6 rows)
 
 SELECT 9 AS n, 'both rows of a dim_a_id in a group deleted: it leaves the group' AS state
@@ -294,14 +294,14 @@ SELECT 9 AS n, 'both rows of a dim_a_id in a group deleted: it leaves the group'
 
 DELETE FROM memberships WHERE dim_a_id = 35 AND group_id = 1 + 35 % 6
 SELECT * FROM probe()
- n |             label             | verdict |                      route                       
----+-------------------------------+---------+--------------------------------------------------
+ n |             label             | verdict |  route  
+---+-------------------------------+---------+---------
  1 | IN, tenant 1                  | same    | summary
  2 | IN, tenants 2 and 5           | same    | none
  3 | a row for each pair, tenant 1 | same    | summary
  4 | a row for each pair, tenant 3 | same    | summary
  5 | a row for each pair, tenant 5 | same    | summary
- 6 | top 5, tenant 5               | same    | join (the summary is not exact for the snapshot)
+ 6 | top 5, tenant 5               | same    | ring
 (6 rows)
 
 SELECT 10 AS n, 'a row of a dim_a_id added to a group twice' AS state

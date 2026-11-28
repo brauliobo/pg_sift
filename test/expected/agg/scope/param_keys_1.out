@@ -367,32 +367,32 @@ SELECT * FROM states('an ended pair');
 
 INSERT INTO tenant_scope VALUES (370, 3), (371, 2), (371, 5), (371, 3);
 SELECT * FROM states('inserted pairs');
-     state      |     form     |                                                              run                                                               | same_rows 
-----------------+--------------+--------------------------------------------------------------------------------------------------------------------------------+-----------
- inserted pairs | IN, $1       | Keys: $1 (1 keys); Read: scan of the facts (the members of the key)                                                            | t
- inserted pairs | IN, ANY ($1) | Keys: $1 (3 keys); Read: scan of the facts (the members of the key)                                                            | t
- inserted pairs | join, $1     | Keys: $1 (1 keys); Read: scan of the facts (the members of the key)                                                            | t
- inserted pairs | latest 5, $1 | Keys: $1 (1 keys); Fallback: the summary is not exact for the snapshot; Read: join (the summary is not exact for the snapshot) | t
+     state      |     form     |                                 run                                 | same_rows 
+----------------+--------------+---------------------------------------------------------------------+-----------
+ inserted pairs | IN, $1       | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
+ inserted pairs | IN, ANY ($1) | Keys: $1 (3 keys); Read: scan of the facts (the members of the key) | t
+ inserted pairs | join, $1     | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
+ inserted pairs | latest 5, $1 | Keys: $1 (1 keys); Read: ring                                       | t
 (4 rows)
 
 UPDATE events SET dim_a_id = 371 WHERE id <= 40;
 SELECT * FROM states('facts of a member of three keys moved, write buffer');
-                        state                        |     form     |                                                              run                                                               | same_rows 
------------------------------------------------------+--------------+--------------------------------------------------------------------------------------------------------------------------------+-----------
- facts of a member of three keys moved, write buffer | IN, $1       | Keys: $1 (1 keys); Read: scan of the facts (the members of the key)                                                            | t
- facts of a member of three keys moved, write buffer | IN, ANY ($1) | Keys: $1 (3 keys); Read: scan of the facts (the members of the key)                                                            | t
- facts of a member of three keys moved, write buffer | join, $1     | Keys: $1 (1 keys); Read: scan of the facts (the members of the key)                                                            | t
- facts of a member of three keys moved, write buffer | latest 5, $1 | Keys: $1 (1 keys); Fallback: the summary is not exact for the snapshot; Read: join (the summary is not exact for the snapshot) | t
+                        state                        |     form     |                                 run                                 | same_rows 
+-----------------------------------------------------+--------------+---------------------------------------------------------------------+-----------
+ facts of a member of three keys moved, write buffer | IN, $1       | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
+ facts of a member of three keys moved, write buffer | IN, ANY ($1) | Keys: $1 (3 keys); Read: scan of the facts (the members of the key) | t
+ facts of a member of three keys moved, write buffer | join, $1     | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
+ facts of a member of three keys moved, write buffer | latest 5, $1 | Keys: $1 (1 keys); Read: ring                                       | t
 (4 rows)
 
 DELETE FROM tenant_scope WHERE dim_a_id = 20;
 SELECT * FROM states('every pair of a member ended');
-            state             |     form     |                                                              run                                                               | same_rows 
-------------------------------+--------------+--------------------------------------------------------------------------------------------------------------------------------+-----------
- every pair of a member ended | IN, $1       | Keys: $1 (1 keys); Read: scan of the facts (the members of the key)                                                            | t
- every pair of a member ended | IN, ANY ($1) | Keys: $1 (3 keys); Read: scan of the facts (the members of the key)                                                            | t
- every pair of a member ended | join, $1     | Keys: $1 (1 keys); Read: scan of the facts (the members of the key)                                                            | t
- every pair of a member ended | latest 5, $1 | Keys: $1 (1 keys); Fallback: the summary is not exact for the snapshot; Read: join (the summary is not exact for the snapshot) | t
+            state             |     form     |                                 run                                 | same_rows 
+------------------------------+--------------+---------------------------------------------------------------------+-----------
+ every pair of a member ended | IN, $1       | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
+ every pair of a member ended | IN, ANY ($1) | Keys: $1 (3 keys); Read: scan of the facts (the members of the key) | t
+ every pair of a member ended | join, $1     | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
+ every pair of a member ended | latest 5, $1 | Keys: $1 (1 keys); Read: ring                                       | t
 (4 rows)
 
 REINDEX INDEX events_col;
