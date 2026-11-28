@@ -244,6 +244,7 @@ index_docs_as_columns(V6Plan *p, const Expr *e)
 }
 
 static int member_vatt(void *arg, const Expr *e, Oid *typid);
+static int map_member_vatt(void *arg, const Expr *e, Oid *typid);
 
 bool
 sift_v6_plan_unnest_keys(const V6Plan *p)
@@ -257,7 +258,7 @@ json_vars(V6Plan *p, const Expr *e, bool values, bool truth)
 	const SiftV6Rel rel = sift_v6_plan_rel(p);
 
 	if (p->xseed != NULL && p->xseed->unnest)
-		return sift_v6_plan_unnest_keys(p) ? sift_v6_json_unnest_vars(&rel, e, values, truth, member_vatt, p) : (Expr *) e;
+		return sift_v6_plan_unnest_keys(p) ? sift_v6_json_unnest_vars(&rel, e, values, truth, map_member_vatt, p) : (Expr *) e;
 	return sift_v6_json_vars(&rel, index_docs_as_columns(p, e), values, truth, member_vatt, p);
 }
 
@@ -385,24 +386,30 @@ member_of(V6Plan *p, const SiftV6Rel *rel, const Expr *e, SiftV6Col *out)
 	return true;
 }
 
+/* the virtual attribute of the member of a map e reads; InvalidAttrNumber: none */
 static int
-member_vatt(void *arg, const Expr *e, Oid *typid)
+map_member_vatt(void *arg, const Expr *e, Oid *typid)
 {
 	V6Plan	   *p = arg;
 	const SiftV6Rel rel = sift_v6_plan_rel(p);
 	SiftV6Col	col;
 
-	const int	flag = sift_v6_unnest_test_vatt(p, e);
-
-	if (flag != InvalidAttrNumber)
-	{
-		*typid = BOOLOID;
-		return flag;
-	}
 	if (!member_of(p, &rel, e, &col))
 		return InvalidAttrNumber;
 	*typid = col.typid;
 	return sift_v6_col_input_attno(&col);
+}
+
+/* the flag of the test of the elements e is, or the member of a map it reads */
+static int
+member_vatt(void *arg, const Expr *e, Oid *typid)
+{
+	const int	flag = sift_v6_unnest_test_vatt(arg, e);
+
+	if (flag == InvalidAttrNumber)
+		return map_member_vatt(arg, e, typid);
+	*typid = BOOLOID;
+	return flag;
 }
 
 /* A column the scan reads as a value: a column of the index, the text or the float8 of a key of a jsonb document, a payload column of a dimension or the element of the unnest */
