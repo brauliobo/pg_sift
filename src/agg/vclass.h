@@ -88,6 +88,13 @@ sift_v6_vatt_is_presence(int attno)
 	return attno >= SIFT_V6_JPRES_VATT && attno < SIFT_V6_JPRES_VATT + SIFT_V6_JVIRT_SPAN;
 }
 
+/* the integer the leaf of the key holds, NULL for a value it could not hold */
+static inline bool
+sift_v6_vatt_is_held(int attno)
+{
+	return attno >= SIFT_V6_JHELD_VATT && attno < SIFT_V6_JHELD_VATT + SIFT_V6_JVIRT_SPAN;
+}
+
 static inline bool
 sift_v6_vatt_is_type(int attno)
 {

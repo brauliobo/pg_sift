@@ -151,21 +151,10 @@ leaf_serves(const SiftSrcLeaf *l, Oid typid, SiftV6Class cls)
 {
 	if (l->wide || l->arrhead)
 		return cls == SV6C_DATUM && !l->noimage && l->vtype == SCV_CODE;
-	switch (cls)
-	{
-		case SV6C_I32:
-		case SV6C_I64:
-		case SV6C_BOOL:
-			return l->vtype == SCV_I32 || l->vtype == SCV_I64;
-		case SV6C_F64:
-			return l->vtype == SCV_F64;
-		case SV6C_TEXT:
-			return l->vtype == SCV_CODE;
-		case SV6C_DATUM:
-			return datum_by_value(l, typid);
-		default:
-			return false;
-	}
+	if (cls == SV6C_DATUM)
+		return datum_by_value(l, typid);
+	return cls == SV6C_F64 ? l->vtype == SCV_F64 : cls == SV6C_TEXT ? l->vtype == SCV_CODE :
+		(cls == SV6C_I32 || cls == SV6C_I64 || cls == SV6C_BOOL) && (l->vtype == SCV_I32 || l->vtype == SCV_I64);
 }
 
 static const SiftV6Class vec_class[] = {[SVEC_BOOL] = SV6C_BOOL,[SVEC_I32] = SV6C_I32,[SVEC_I64] = SV6C_I64,[SVEC_NUM64] = SV6C_I64,[SVEC_F64] = SV6C_F64,
@@ -495,9 +484,10 @@ put_col(SiftV1Src *s, int i, uint32 r, int n)
 	const SiftSrcLeaf *l = s->col_leaf[i];
 	const bool	datum = s->in.col[i].type == SVEC_DATUM;
 	const bool	ovf = v->ovf != NULL && sift_src_bit(v->ovf, r);
-	const bool	exc = ovf && s->jkind[i] == SIFT_V1_JSON_VALUE;
-	const bool	nan = ovf && !exc && !datum;
-	const bool	valid = (v->isnull == NULL || !v->isnull[r]) && !exc && !nan;
+	const bool	keyed = ovf && s->jkind[i] != 0;
+	const bool	exc = keyed && s->jkind[i] == SIFT_V1_JSON_VALUE;
+	const bool	nan = ovf && !keyed && !datum;
+	const bool	valid = (v->isnull == NULL || !v->isnull[r]) && !keyed && !nan;
 
 	if (nan && !sift_src_nan_leaf(l))
 		unreadable(s, l);
@@ -768,6 +758,8 @@ static void
 bind_column(SiftV1Src *s, int i)
 {
 	SiftV6InCol *c = &s->in.col[i];
+	const bool	held = sift_v6_vatt_is_held(c->attno);
+	const int	att = held ? SIFT_V6_JLEAF_VATT + sift_v6_vatt_leaf(c->attno) : c->attno;
 	const SiftSrcLeaf *l;
 	size_t		width;
 
@@ -782,12 +774,12 @@ bind_column(SiftV1Src *s, int i)
 		bind_doc(s, i);
 		return;
 	}
-	if (sift_v6_vatt_is_json(c->attno))
+	if (sift_v6_vatt_is_json(c->attno) && !held)
 	{
 		bind_type(s, i);
 		return;
 	}
-	l = sift_v6_attno_found(c->attno) >= 0 ? sift_v1_found_leaf(s->rels.rel, s->lay, c->attno) : input_leaf(s, c->attno, vec_class[c->type]);
+	l = sift_v6_attno_found(c->attno) >= 0 ? sift_v1_found_leaf(s->rels.rel, s->lay, c->attno) : input_leaf(s, att, vec_class[c->type]);
 	width = c->type == SVEC_STRVIEW ? sizeof(SiftStrView) : c->type == SVEC_I32 ? sizeof(int32) : c->type == SVEC_BOOL ? 1 : sizeof(int64);
 	SIFT_INVARIANT(c->type != SVEC_NUM64 || l->scale == c->scale, "numeric attribute %d of relation %u is stored at scale %d, not %d", c->attno, s->in.indexoid, l->scale, c->scale);
 	if (c->type == SVEC_DATUM)
@@ -798,7 +790,9 @@ bind_column(SiftV1Src *s, int i)
 	s->col_leaf[i] = l;
 	s->col_read[i] = read_slot(s, l);
 	alloc_column(s, i, width);
-	if (c->attno >= SIFT_V6_JLEAF_VATT)
+	if (held)
+		s->jkind[i] = SIFT_V1_JSON_HELD;
+	else if (att >= SIFT_V6_JLEAF_VATT)
 	{
 		s->jkind[i] = SIFT_V1_JSON_VALUE;
 		s->jatt[i] = sift_v1_att_heap_column(s->lay, l->attno);

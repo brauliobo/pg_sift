@@ -26,6 +26,7 @@
 #include "agg/pipe.h"
 #include "agg/star/run.h"
 #include "agg/vexpr.h"
+#include "col/am.h"
 #include "col/am/preds.h"
 #include "col/source_fold.h"
 #include "core/errctx.h"
@@ -704,6 +705,19 @@ key_operator(Relation index, int a, Oid left, Oid right, int strat)
 	return base == strat || !OidIsValid(opno) ? opno : get_negator(opno);
 }
 
+/* IS [NOT] NULL of a jsonb document reads its "<column>#present" leaf (col/am/preds.c), as the integer the leaf holds */
+static Var *
+doc_present(Relation index, int att)
+{
+	const SiftColSchema *sch = sift_col_rel_private(index, CurrentMemoryContext)->schema;
+
+	for (int c = 0; c < sch->ncols; c++)
+		if (sch->cols[c].attno == att && sift_col_def_is_present(&sch->cols[c]))
+			return makeVar(1, SIFT_V6_JHELD_VATT + c, INT8OID, -1, InvalidOid, 0);
+	ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a scan key of index \"%s\" tests a document that has no presence leaf", RelationGetRelationName(index)),
+					errhint("Run the statement with sift.enable_agg = off.")));
+}
+
 static Node *
 key_clause(Relation index, const ScanKeyData *k)
 {
@@ -718,7 +732,7 @@ key_clause(Relation index, const ScanKeyData *k)
 	{
 		NullTest   *nt = makeNode(NullTest);
 
-		nt->arg = (Expr *) var;
+		nt->arg = (Expr *) (var->vartype == JSONBOID ? doc_present(index, k->sk_attno) : var);
 		nt->nulltesttype = (k->sk_flags & SK_SEARCHNULL) ? IS_NULL : IS_NOT_NULL;
 		return (Node *) nt;
 	}

@@ -150,15 +150,15 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
 -----------+----+----------------------------+-------------------------------------------------------------------
  kr        |  1 | filter sum                 | scan same
  kr        |  2 | grouped                    | scan same
- kr        |  3 | filter drops group 4       | plain same
+ kr        |  3 | filter drops group 4       | scan same
  kr        |  4 | case else 0                | scan same
  kr        |  5 | case avg else 0            | scan same
  kr        |  6 | where                      | scan same
- kr        |  7 | where or                   | plain same
- kr        |  8 | where or two keys          | plain same
- kr        |  9 | any                        | plain same
- kr        | 10 | all                        | plain same
- kr        | 11 | not true                   | plain same
+ kr        |  7 | where or                   | scan same
+ kr        |  8 | where or two keys          | scan same
+ kr        |  9 | any                        | scan same
+ kr        | 10 | all                        | scan same
+ kr        | 11 | not true                   | scan same
  kr        | 12 | count of the read          | scan same
  kr        | 13 | read without filter        | scan same
  kr        | 14 | group by the read          | scan same
@@ -168,14 +168,14 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  kr        | 18 | text key                   | scan same
  kr        | 19 | having                     | scan same
  kr        | 20 | type test too              | plain same
- kr        | 21 | two reads                  | plain same
+ kr        | 21 | two reads                  | scan same
  kr        | 22 | document read              | plain same
  kr        | 23 | path below the key         | plain same
  kr        | 24 | type guard of read         | plain same
  kr        | 25 | undeclared key             | plain same
  kr        | 27 | good rows grouped          | scan same
  kr        | 28 | good rows case             | scan same
- kr        | 29 | good rows or               | plain same
+ kr        | 29 | good rows or               | scan same
  kr        | 30 | good rows text key         | scan same
  kr        | 31 | jsonb cast                 | error
  kr        | 32 | jsonb cast good rows       | same
@@ -190,10 +190,10 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  kr        | 41 | guard keeps strings        | plain same
  kr        | 42 | guard in a case, grouped   | plain same
  kr        | 43 | guard and key test         | plain same
- kr        | 44 | guard of the other key     | plain same
+ kr        | 44 | guard of the other key     | scan same
  kb_text   |  1 | filter sum                 | error: invalid input syntax for type double precision: "abc"
  kb_text   |  2 | grouped                    | error: invalid input syntax for type double precision: "abc"
- kb_text   |  3 | filter drops group 4       | plain same
+ kb_text   |  3 | filter drops group 4       | scan same
  kb_text   |  4 | case else 0                | error: invalid input syntax for type double precision: "abc"
  kb_text   |  5 | case avg else 0            | error: invalid input syntax for type integer: "abc"
  kb_text   |  6 | where                      | error: invalid input syntax for type double precision: "abc"
@@ -201,7 +201,7 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  kb_text   |  8 | where or two keys          | error: invalid input syntax for type double precision: "abc"
  kb_text   |  9 | any                        | error: invalid input syntax for type double precision: "abc"
  kb_text   | 10 | all                        | error: invalid input syntax for type double precision: "abc"
- kb_text   | 11 | not true                   | plain same
+ kb_text   | 11 | not true                   | scan same
  kb_text   | 12 | count of the read          | error: invalid input syntax for type double precision: "abc"
  kb_text   | 13 | read without filter        | error: invalid input syntax for type double precision: "abc"
  kb_text   | 14 | group by the read          | error: invalid input syntax for type double precision: "abc"
@@ -218,7 +218,7 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  kb_text   | 25 | undeclared key             | plain same
  kb_text   | 27 | good rows grouped          | scan same
  kb_text   | 28 | good rows case             | scan same
- kb_text   | 29 | good rows or               | plain same
+ kb_text   | 29 | good rows or               | scan same
  kb_text   | 30 | good rows text key         | scan same
  kb_text   | 31 | jsonb cast                 | error
  kb_text   | 32 | jsonb cast good rows       | error
@@ -233,10 +233,10 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  kb_text   | 41 | guard keeps strings        | error: invalid input syntax for type double precision: "abc"
  kb_text   | 42 | guard in a case, grouped   | plain same
  kb_text   | 43 | guard and key test         | plain same
- kb_text   | 44 | guard of the other key     | plain same
+ kb_text   | 44 | guard of the other key     | scan same
  kb_bool   |  1 | filter sum                 | error: invalid input syntax for type double precision: "true"
  kb_bool   |  2 | grouped                    | error: invalid input syntax for type double precision: "true"
- kb_bool   |  3 | filter drops group 4       | plain same
+ kb_bool   |  3 | filter drops group 4       | scan same
  kb_bool   |  4 | case else 0                | error: invalid input syntax for type double precision: "true"
  kb_bool   |  5 | case avg else 0            | error: invalid input syntax for type integer: "true"
  kb_bool   |  6 | where                      | error: invalid input syntax for type double precision: "true"
@@ -244,7 +244,7 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  kb_bool   |  8 | where or two keys          | error: invalid input syntax for type double precision: "true"
  kb_bool   |  9 | any                        | error: invalid input syntax for type double precision: "true"
  kb_bool   | 10 | all                        | error: invalid input syntax for type double precision: "true"
- kb_bool   | 11 | not true                   | plain same
+ kb_bool   | 11 | not true                   | scan same
  kb_bool   | 12 | count of the read          | error: invalid input syntax for type double precision: "true"
  kb_bool   | 13 | read without filter        | error: invalid input syntax for type double precision: "true"
  kb_bool   | 14 | group by the read          | error: invalid input syntax for type double precision: "true"
@@ -261,7 +261,7 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  kb_bool   | 25 | undeclared key             | plain same
  kb_bool   | 27 | good rows grouped          | scan same
  kb_bool   | 28 | good rows case             | scan same
- kb_bool   | 29 | good rows or               | plain same
+ kb_bool   | 29 | good rows or               | scan same
  kb_bool   | 30 | good rows text key         | scan same
  kb_bool   | 31 | jsonb cast                 | error
  kb_bool   | 32 | jsonb cast good rows       | error
@@ -276,10 +276,10 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  kb_bool   | 41 | guard keeps strings        | plain same
  kb_bool   | 42 | guard in a case, grouped   | plain same
  kb_bool   | 43 | guard and key test         | plain same
- kb_bool   | 44 | guard of the other key     | plain same
+ kb_bool   | 44 | guard of the other key     | scan same
  kb_array  |  1 | filter sum                 | error: invalid input syntax for type double precision: "[1, 2]"
  kb_array  |  2 | grouped                    | error: invalid input syntax for type double precision: "[1, 2]"
- kb_array  |  3 | filter drops group 4       | plain same
+ kb_array  |  3 | filter drops group 4       | scan same
  kb_array  |  4 | case else 0                | error: invalid input syntax for type double precision: "[1, 2]"
  kb_array  |  5 | case avg else 0            | error: invalid input syntax for type integer: "[1, 2]"
  kb_array  |  6 | where                      | error: invalid input syntax for type double precision: "[1, 2]"
@@ -287,7 +287,7 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  kb_array  |  8 | where or two keys          | error: invalid input syntax for type double precision: "[1, 2]"
  kb_array  |  9 | any                        | error: invalid input syntax for type double precision: "[1, 2]"
  kb_array  | 10 | all                        | error: invalid input syntax for type double precision: "[1, 2]"
- kb_array  | 11 | not true                   | plain same
+ kb_array  | 11 | not true                   | scan same
  kb_array  | 12 | count of the read          | error: invalid input syntax for type double precision: "[1, 2]"
  kb_array  | 13 | read without filter        | error: invalid input syntax for type double precision: "[1, 2]"
  kb_array  | 14 | group by the read          | error: invalid input syntax for type double precision: "[1, 2]"
@@ -304,7 +304,7 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  kb_array  | 25 | undeclared key             | plain same
  kb_array  | 27 | good rows grouped          | scan same
  kb_array  | 28 | good rows case             | scan same
- kb_array  | 29 | good rows or               | plain same
+ kb_array  | 29 | good rows or               | scan same
  kb_array  | 30 | good rows text key         | scan same
  kb_array  | 31 | jsonb cast                 | error
  kb_array  | 32 | jsonb cast good rows       | error
@@ -319,10 +319,10 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  kb_array  | 41 | guard keeps strings        | plain same
  kb_array  | 42 | guard in a case, grouped   | plain same
  kb_array  | 43 | guard and key test         | plain same
- kb_array  | 44 | guard of the other key     | plain same
+ kb_array  | 44 | guard of the other key     | scan same
  kb_object |  1 | filter sum                 | error: invalid input syntax for type double precision: "{"a": 1}"
  kb_object |  2 | grouped                    | error: invalid input syntax for type double precision: "{"a": 1}"
- kb_object |  3 | filter drops group 4       | plain same
+ kb_object |  3 | filter drops group 4       | scan same
  kb_object |  4 | case else 0                | error: invalid input syntax for type double precision: "{"a": 1}"
  kb_object |  5 | case avg else 0            | error: invalid input syntax for type integer: "{"a": 1}"
  kb_object |  6 | where                      | error: invalid input syntax for type double precision: "{"a": 1}"
@@ -330,7 +330,7 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  kb_object |  8 | where or two keys          | error: invalid input syntax for type double precision: "{"a": 1}"
  kb_object |  9 | any                        | error: invalid input syntax for type double precision: "{"a": 1}"
  kb_object | 10 | all                        | error: invalid input syntax for type double precision: "{"a": 1}"
- kb_object | 11 | not true                   | plain same
+ kb_object | 11 | not true                   | scan same
  kb_object | 12 | count of the read          | error: invalid input syntax for type double precision: "{"a": 1}"
  kb_object | 13 | read without filter        | error: invalid input syntax for type double precision: "{"a": 1}"
  kb_object | 14 | group by the read          | error: invalid input syntax for type double precision: "{"a": 1}"
@@ -347,7 +347,7 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  kb_object | 25 | undeclared key             | plain same
  kb_object | 27 | good rows grouped          | scan same
  kb_object | 28 | good rows case             | scan same
- kb_object | 29 | good rows or               | plain same
+ kb_object | 29 | good rows or               | scan same
  kb_object | 30 | good rows text key         | scan same
  kb_object | 31 | jsonb cast                 | error
  kb_object | 32 | jsonb cast good rows       | error
@@ -362,18 +362,18 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  kb_object | 41 | guard keeps strings        | plain same
  kb_object | 42 | guard in a case, grouped   | plain same
  kb_object | 43 | guard and key test         | plain same
- kb_object | 44 | guard of the other key     | plain same
+ kb_object | 44 | guard of the other key     | scan same
  kb_range  |  1 | filter sum                 | scan same
  kb_range  |  2 | grouped                    | scan same
- kb_range  |  3 | filter drops group 4       | plain same
+ kb_range  |  3 | filter drops group 4       | scan same
  kb_range  |  4 | case else 0                | scan same
  kb_range  |  5 | case avg else 0            | error: value "3000000000" is out of range for type integer
  kb_range  |  6 | where                      | scan same
- kb_range  |  7 | where or                   | plain same
+ kb_range  |  7 | where or                   | scan same
  kb_range  |  8 | where or two keys          | error: value "3000000000" is out of range for type integer
  kb_range  |  9 | any                        | error: value "3000000000" is out of range for type integer
- kb_range  | 10 | all                        | plain same
- kb_range  | 11 | not true                   | plain same
+ kb_range  | 10 | all                        | scan same
+ kb_range  | 11 | not true                   | scan same
  kb_range  | 12 | count of the read          | scan same
  kb_range  | 13 | read without filter        | scan same
  kb_range  | 14 | group by the read          | scan same
@@ -390,7 +390,7 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  kb_range  | 25 | undeclared key             | plain same
  kb_range  | 27 | good rows grouped          | scan same
  kb_range  | 28 | good rows case             | scan same
- kb_range  | 29 | good rows or               | plain same
+ kb_range  | 29 | good rows or               | scan same
  kb_range  | 30 | good rows text key         | scan same
  kb_range  | 31 | jsonb cast                 | error
  kb_range  | 32 | jsonb cast good rows       | same
@@ -405,18 +405,18 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  kb_range  | 41 | guard keeps strings        | plain same
  kb_range  | 42 | guard in a case, grouped   | error: value "3000000000" is out of range for type integer
  kb_range  | 43 | guard and key test         | plain same
- kb_range  | 44 | guard of the other key     | plain same
+ kb_range  | 44 | guard of the other key     | scan same
  ko        |  1 | filter sum                 | scan same
  ko        |  2 | grouped                    | scan same
- ko        |  3 | filter drops group 4       | plain same
+ ko        |  3 | filter drops group 4       | scan same
  ko        |  4 | case else 0                | scan same
  ko        |  5 | case avg else 0            | scan same
  ko        |  6 | where                      | scan same
- ko        |  7 | where or                   | plain same
- ko        |  8 | where or two keys          | plain same
- ko        |  9 | any                        | plain same
- ko        | 10 | all                        | plain same
- ko        | 11 | not true                   | plain same
+ ko        |  7 | where or                   | scan same
+ ko        |  8 | where or two keys          | scan same
+ ko        |  9 | any                        | scan same
+ ko        | 10 | all                        | scan same
+ ko        | 11 | not true                   | scan same
  ko        | 12 | count of the read          | scan same
  ko        | 13 | read without filter        | scan same
  ko        | 14 | group by the read          | scan same
@@ -426,14 +426,14 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  ko        | 18 | text key                   | scan same
  ko        | 19 | having                     | scan same
  ko        | 20 | type test too              | plain same
- ko        | 21 | two reads                  | plain same
+ ko        | 21 | two reads                  | scan same
  ko        | 22 | document read              | plain same
  ko        | 23 | path below the key         | plain same
  ko        | 24 | type guard of read         | plain same
  ko        | 25 | undeclared key             | plain same
  ko        | 27 | good rows grouped          | scan same
  ko        | 28 | good rows case             | scan same
- ko        | 29 | good rows or               | plain same
+ ko        | 29 | good rows or               | scan same
  ko        | 30 | good rows text key         | scan same
  ko        | 31 | jsonb cast                 | error
  ko        | 32 | jsonb cast good rows       | same
@@ -448,10 +448,10 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  ko        | 41 | guard keeps strings        | plain same
  ko        | 42 | guard in a case, grouped   | plain same
  ko        | 43 | guard and key test         | plain same
- ko        | 44 | guard of the other key     | plain same
+ ko        | 44 | guard of the other key     | scan same
  ko_text   |  1 | filter sum                 | error: invalid input syntax for type double precision: "abc"
  ko_text   |  2 | grouped                    | error: invalid input syntax for type double precision: "abc"
- ko_text   |  3 | filter drops group 4       | plain same
+ ko_text   |  3 | filter drops group 4       | scan same
  ko_text   |  4 | case else 0                | error: invalid input syntax for type double precision: "abc"
  ko_text   |  5 | case avg else 0            | error: invalid input syntax for type integer: "abc"
  ko_text   |  6 | where                      | error: invalid input syntax for type double precision: "abc"
@@ -459,7 +459,7 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  ko_text   |  8 | where or two keys          | error: invalid input syntax for type double precision: "abc"
  ko_text   |  9 | any                        | error: invalid input syntax for type double precision: "abc"
  ko_text   | 10 | all                        | error: invalid input syntax for type double precision: "abc"
- ko_text   | 11 | not true                   | plain same
+ ko_text   | 11 | not true                   | scan same
  ko_text   | 12 | count of the read          | error: invalid input syntax for type double precision: "abc"
  ko_text   | 13 | read without filter        | error: invalid input syntax for type double precision: "abc"
  ko_text   | 14 | group by the read          | error: invalid input syntax for type double precision: "abc"
@@ -476,7 +476,7 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  ko_text   | 25 | undeclared key             | plain same
  ko_text   | 27 | good rows grouped          | scan same
  ko_text   | 28 | good rows case             | scan same
- ko_text   | 29 | good rows or               | plain same
+ ko_text   | 29 | good rows or               | scan same
  ko_text   | 30 | good rows text key         | scan same
  ko_text   | 31 | jsonb cast                 | error
  ko_text   | 32 | jsonb cast good rows       | error
@@ -491,7 +491,7 @@ FROM tbls, shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@'
  ko_text   | 41 | guard keeps strings        | error: invalid input syntax for type double precision: "abc"
  ko_text   | 42 | guard in a case, grouped   | plain same
  ko_text   | 43 | guard and key test         | plain same
- ko_text   | 44 | guard of the other key     | plain same
+ ko_text   | 44 | guard of the other key     | scan same
 (344 rows)
 
 -- the same after writes (new documents of every shape, an update that changes the shape, a delete), and after the vacuum that rewrites the segments
@@ -508,9 +508,9 @@ SELECT 'after writes' AS stage, tbl, count(*) AS shapes, count(*) FILTER (WHERE 
 FROM (VALUES ('kr'), ('kb_text'), ('ko')) t(tbl), shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@', tbl)) AS res) x GROUP BY tbl ORDER BY tbl;
     stage     |   tbl   | shapes | different | scans 
 --------------+---------+--------+-----------+-------
- after writes | kb_text |     43 |         0 |     5
- after writes | ko      |     43 |         0 |    22
- after writes | kr      |     43 |         0 |    22
+ after writes | kb_text |     43 |         0 |     7
+ after writes | ko      |     43 |         0 |    31
+ after writes | kr      |     43 |         0 |    31
 (3 rows)
 
 VACUUM kr, kb_text, ko;
@@ -518,9 +518,9 @@ SELECT 'after vacuum' AS stage, tbl, count(*) AS shapes, count(*) FILTER (WHERE 
 FROM (VALUES ('kr'), ('kb_text'), ('ko')) t(tbl), shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@', tbl)) AS res) x GROUP BY tbl ORDER BY tbl;
     stage     |   tbl   | shapes | different | scans 
 --------------+---------+--------+-----------+-------
- after vacuum | kb_text |     43 |         0 |     5
- after vacuum | ko      |     43 |         0 |    22
- after vacuum | kr      |     43 |         0 |    22
+ after vacuum | kb_text |     43 |         0 |     7
+ after vacuum | ko      |     43 |         0 |    31
+ after vacuum | kr      |     43 |         0 |    31
 (3 rows)
 
 -- two workers (the rows read again are the leader's and the workers' alike), on a table whose rows are good and one whose group 4 holds the text that is no number,
@@ -555,8 +555,8 @@ SELECT 'two workers' AS stage, tbl, count(*) AS shapes, count(*) FILTER (WHERE r
 FROM (VALUES ('kp'), ('kq')) t(tbl), shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@', tbl)) AS res) x GROUP BY tbl ORDER BY tbl;
     stage    | tbl | shapes | different | scans 
 -------------+-----+--------+-----------+-------
- two workers | kp  |     43 |         0 |    22
- two workers | kq  |     43 |         0 |     7
+ two workers | kp  |     43 |         0 |    31
+ two workers | kq  |     43 |         0 |    11
 (2 rows)
 
 DROP TABLE shapes, tbls, kr, kb_text, kb_bool, kb_array, kb_object, kb_range, ko, ko_text, kp, kq;
