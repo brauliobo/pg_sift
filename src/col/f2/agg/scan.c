@@ -363,7 +363,7 @@ setup_spec(V6Scan *s, const int *first)
 	const int	nvec = sift_v6_spec_nvec(spec);
 
 	for (int i = 0; i < spec->nkeys; i++)
-		if (reads_fact(&spec->key[i]))
+		if (reads_fact(&spec->key[i]) && !sourceless(s, &spec->key[i]))
 			s->keyvec[i] = &col_for(s, first, spec->key[i], x == NULL && !spec->rows, spec->rows, 0)->vec;
 	for (int v = 0; v < nvec; v++)
 		if (sift_v6_vec_col(spec, v) != NULL && reads_fact(sift_v6_vec_col(spec, v)) && !sourceless(s, sift_v6_vec_col(spec, v)))
@@ -373,7 +373,7 @@ setup_spec(V6Scan *s, const int *first)
 			if (sift_v6_xdim_key_is_col(&x->dim[d], k) && x->dim[d].fsrc[k] == SV6SRC_ATTR)
 				col_for(s, first, sift_v6_xdim_key_col(&x->dim[d], k), false, false, 0);
 	for (int i = 0; x != NULL && i < x->nrcol; i++)
-		if (x->rcol[i].src == SV6SRC_ATTR)
+		if (x->rcol[i].src == SV6SRC_ATTR && x->rcol[i].derive == 0)
 			col_for(s, first, x->rcol[i], false, false, 0);
 	setup_derived(s, first);
 	for (int i = 0; i < spec->nfcols; i++)

@@ -373,7 +373,7 @@ sift_srcfold_new(const SiftSrcFoldArgs *a, MemoryContext cx)
 			if (sift_v6_star_found_col(a->star, d, &flag))
 				col_for(f, flag, false);
 		for (int i = 0; spec->ext != NULL && i < spec->ext->nrcol; i++)
-			if (spec->ext->rcol[i].src == SV6SRC_ATTR)
+			if (spec->ext->rcol[i].src == SV6SRC_ATTR && spec->ext->rcol[i].derive == 0)
 				col_for(f, spec->ext->rcol[i], false);
 		setup_derived(f);
 		setup_bq(f);
