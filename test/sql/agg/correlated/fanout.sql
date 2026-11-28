@@ -65,6 +65,17 @@ SELECT * FROM check_query($q$
  JOIN LATERAL (SELECT 'all' AS category UNION ALL SELECT CASE WHEN r.value::int > 6 THEN 'high' ELSE 'low' END) c ON true
  GROUP BY 1
 $q$);
+-- unnest of an array of expressions of the row is the UNION ALL of the elements' rows: a NULL element is a row, a NULL column a NULL element.
+SELECT * FROM check_query($q$
+ SELECT x, count(*) AS n, sum(f.amount) AS total
+ FROM facts f CROSS JOIN LATERAL unnest(ARRAY[f.dim_a_id, f.dim_a_id % 5, NULL]) x
+ GROUP BY 1
+$q$);
+SELECT * FROM check_query($q$
+ SELECT u.code, count(DISTINCT f.id) AS ids
+ FROM facts f, unnest(ARRAY[f.code, 'all']) u(code) WHERE f.id < 30000
+ GROUP BY 1
+$q$);
 DROP FUNCTION check_query(text);
 DROP TABLE facts, dim_a;
 DROP EXTENSION pg_sift;
