@@ -140,6 +140,8 @@ extern bool sift_v1_src_vet(SiftV1Src *s, SiftV6Batch *b);
 
 /* The columns of a batch that the leaves cannot hold, read from the heap row of each row the batch keeps (col/v1_engine/store_ops_heap.c): jsonb documents, values of keys, members of maps */
 extern void sift_v1_src_fill_heap(SiftV1Src *s, SiftV6Batch *b);
+/* store_ops_elem.c: the elements of each array of the rows the batch keeps, from the leaves of the unit it is of (a batch of a source that reads elements never spans two) */
+extern void sift_v1_src_fill_elems(SiftV1Src *s, const SiftV6Batch *b);
 /* SiftV6Source.raise: PostgreSQL's error for the row of the tag, one of the raises of a batch */
 extern void sift_v1_src_raise(SiftV6Source *base, uint64 tag);
 
