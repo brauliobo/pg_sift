@@ -18,13 +18,16 @@ dups=$(printf '%s\n' "${pats[@]}" | sort | uniq -d)
 [[ -z $dups ]] || { echo "TESTING_REGRESS: listed twice: $dups"; bad=1; }
 unsorted=$(LC_ALL=C awk '/^TESTING_REGRESS \+= / { if (prev != "" && $3 < prev) print $3 " after " prev; prev = $3; next } { prev = "" }' scripts/testing-regress.mk | LC_ALL=C sort)
 [[ -z $unsorted ]] || { echo "TESTING_REGRESS: not in byte order (LC_ALL=C sort): $unsorted"; bad=1; }
-# the tests that need the test-only build: one perl for all of them
+# the tests that need the test-only build, with the files they include (\ir): one perl for all of them
 mapfile -t sqls < <(find test/sql -name '*.sql' | LC_ALL=C sort)
 # the settings of the test-only build whose names do not say so (sift.agg_force...): a test release-library-regress runs (it names a sift.test_ setting or forces a parallel
 # build, scripts/ci/plan.sh) sets one only after it probed it
 testing=$(scripts/check-test-settings.sh --testing | grep -v '^sift\.test_' | sed 's/\./\\./g' | paste -sd'|' -)
 mapfile -t needing < <(SHIPPED=$shipped TESTING=$testing perl -0777 -ne '
 	BEGIN { $shipped = qr/^(?:$ENV{SHIPPED})$/; $testing = qr/\b(?:$ENV{TESTING})\b/ }
+	sub slurp { my ($f) = @_; open my $h, "<", $f or die "$ARGV: \\ir $f: $!\n"; local $/; my $t = <$h>; (my $d = $f) =~ s{[^/]*$}{}; inline($t, $d) }
+	sub inline { my ($t, $d) = @_; $t =~ s/^\\ir[ \t]+(\S+)[ \t]*$/slurp("$d$1")/gme; $t }
+	$_ = inline($_, "");
 	if (/sift\._test_|^create extension (?:if not exists )?pg_sift_test/mi) { print "$ARGV\n"; next }
 	my %probed = map { $_ => 1 } /current_setting\(\s*\x27(sift\.\w+)\x27\s*,\s*true\s*\)/g;
 	if (/sift\.test_|max_parallel_maintenance_workers (?:=|TO) [1-9]/ && grep { !$probed{$_} } /(?:^[ \t]*(?:set|reset)[ \t]+(?:(?:local|session)[ \t]+)?|set_config\(\s*\x27)($testing)/gmi) { print "$ARGV\n"; next }
