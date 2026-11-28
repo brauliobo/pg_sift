@@ -66,15 +66,6 @@ null_group(const SiftSrcHist *h, uint32 r)
 	return h->has_null && r == h->ngroups - 1;
 }
 
-static const SiftV6Bin *
-bin_of(const SiftV6Spec *spec, int key)
-{
-	for (int b = 0; b < spec->nbins; b++)
-		if (spec->bin[b].key == key)
-			return &spec->bin[b];
-	return NULL;
-}
-
 /* The cells a bin is a union of; 0 for a bin that raises for every row */
 static int
 bin_cells(const SiftV6Bin *b)
@@ -91,7 +82,7 @@ static const SiftSrcLeaf *
 key_leaf(MemoryContext cx, const SiftV6Spec *spec, const SiftSrcLayout *lay, int *cells, SiftV6PgExpr **x)
 {
 	const SiftV6Col *key = &spec->key[0];
-	const SiftV6Bin *bin = bin_of(spec, 0);
+	const SiftV6Bin *bin = sift_v6_key_bin(spec, 0);
 	const SiftV6Derive *d = key->derive > 0 ? &spec->derive[key->derive - 1] : NULL;
 	const SiftSrcLeaf *l;
 	SiftV6PgItem it;
@@ -116,7 +107,7 @@ key_leaf(MemoryContext cx, const SiftV6Spec *spec, const SiftSrcLayout *lay, int
 SiftV1CalKey *
 sift_v1_cal_key_open(MemoryContext cx, const SiftV6Spec *spec, const SiftSrcLayout *lay, int *leaf)
 {
-	const SiftV6Bin *bin = bin_of(spec, 0);
+	const SiftV6Bin *bin = sift_v6_key_bin(spec, 0);
 	SiftV6PgExpr *x = NULL;
 	int			cells = 0;
 	const SiftSrcLeaf *l = key_leaf(cx, spec, lay, &cells, &x);

@@ -113,15 +113,6 @@ sift_f2_unnest_col_index(UnRun *u, const UnLeaves *r, const SiftV6Col *c, bool m
 	return u->ncols++;
 }
 
-static bool
-key_is_month(const SiftV6Spec *spec, int key)
-{
-	for (int b = 0; b < spec->nbins; b++)
-		if (spec->bin[b].key == key)
-			return true;
-	return false;
-}
-
 /* the vector of the pipe a column of the statement is read from: a column of the table, the column of the element, or what the pairs compute from them */
 static int
 slot_of(UnRun *u, const UnLeaves *r, const SiftV6Col *c, bool month)
@@ -153,7 +144,7 @@ attr_cols(const SiftV6Spec *spec, UnColFn fn, void *arg)
 
 	for (int i = 0; i < spec->nkeys; i++)
 		if (spec->key[i].src == SV6SRC_ATTR && spec->key[i].derive == 0)
-			fn(arg, &spec->key[i], key_is_month(spec, i));
+			fn(arg, &spec->key[i], sift_v6_key_bin(spec, i) != NULL);
 	for (int v = 0; v < sift_v6_spec_nvec(spec); v++)
 		if (sift_v6_vec_col(spec, v) != NULL && sift_v6_vec_col(spec, v)->src == SV6SRC_ATTR && sift_v6_vec_col(spec, v)->derive == 0 && !sift_v6_col_is_flag(sift_v6_vec_col(spec, v)))
 			fn(arg, sift_v6_vec_col(spec, v), false);
@@ -298,7 +289,7 @@ setup_pipe(UnRun *u, const UnLeaves *r, SiftV6Group *g, const SiftV6StarRun *sta
 	for (int i = 0; i < u->x->nrcol; i++)
 		u->pipe->rslot[i] = slot_of(u, r, &u->x->rcol[i], false);
 	for (int i = 0; i < spec->nkeys; i++)
-		u->pipe->key_slot[i] = slot_of(u, r, &spec->key[i], key_is_month(spec, i));
+		u->pipe->key_slot[i] = slot_of(u, r, &spec->key[i], sift_v6_key_bin(spec, i) != NULL);
 	for (int v = 0; v < sift_v6_spec_nvec(spec); v++)
 	{
 		const SiftV6Col *c = sift_v6_vec_col(spec, v);

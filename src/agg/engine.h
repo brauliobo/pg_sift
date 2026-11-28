@@ -343,6 +343,16 @@ typedef struct SiftV6Spec
 	struct SiftV6Exec *exec;	/* what the node that runs the scan prepared of the expressions above that need the executor (v6_pg_exec.h); set when the node begins, never packed */
 } SiftV6Spec;
 
+/* the binning of a key that is a date_bin or date_trunc of its column (the column alone does not tell it), NULL for any other key */
+static inline const SiftV6Bin *
+sift_v6_key_bin(const SiftV6Spec *spec, int key)
+{
+	for (int b = 0; b < spec->nbins; b++)
+		if (spec->bin[b].key == key)
+			return &spec->bin[b];
+	return NULL;
+}
+
 /* What the scan of partition k reads (k = 0 when the table is not partitioned) */
 static inline Oid
 sift_v6_spec_part_oid(const SiftV6Spec *s, int k)

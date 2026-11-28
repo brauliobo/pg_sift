@@ -124,17 +124,27 @@ dim_out(V6Plan *p, const Var *v, SiftV6RowOut *out)
 	return true;
 }
 
+/* the key that is the column itself: a binned key reads the same column but gives its bin; nkeys for none */
+static int
+column_key(const V6Plan *p, const SiftV6Col *col)
+{
+	int			k = 0;
+
+	while (k < p->spec.nkeys && (!sift_v6_col_same(&p->spec.key[k], col) || sift_v6_key_bin(&p->spec, k) != NULL))
+		k++;
+	return k;
+}
+
 /* a column of the table the scan decodes as a key the heap of winners carries (the one of a sort key too) */
 static bool
 store_out(V6Plan *p, const Var *v, SiftV6RowOut *out)
 {
 	SiftV6Col	col;
-	int			k = 0;
+	int			k;
 
 	if (!sift_v6_compile_sort_key(p, (Expr *) v, &col))
 		return false;
-	while (k < p->spec.nkeys && !sift_v6_col_same(&p->spec.key[k], &col))
-		k++;
+	k = column_key(p, &col);
 	if (k == SIFT_V6_MAX_KEYS)
 		return false;
 	if (k == p->spec.nkeys)
@@ -149,16 +159,15 @@ sort_key_out(V6Plan *p, const Var *v, SiftV6RowOut *out)
 {
 	const SiftV6Rel rel = sift_v6_plan_rel(p);
 	SiftV6Col	col;
+	int			k;
 
 	if (!sift_v6_values_exact(&rel) || !sift_v6_compile_sort_key(p, (Expr *) v, &col))
 		return false;
-	for (int k = 0; k < p->spec.nkeys; k++)
-		if (sift_v6_col_same(&p->spec.key[k], &col))
-		{
-			*out = (SiftV6RowOut) {.from = SV6OUT_KEY,.at = k};
-			return true;
-		}
-	return false;
+	k = column_key(p, &col);
+	if (k == p->spec.nkeys)
+		return false;
+	*out = (SiftV6RowOut) {.from = SV6OUT_KEY,.at = k};
+	return true;
 }
 
 static bool

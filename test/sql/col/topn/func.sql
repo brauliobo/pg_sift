@@ -107,6 +107,7 @@ INSERT INTO tb_q VALUES
 	('sqrt_abs',        $q$SELECT id, f FROM tb ORDER BY sqrt(abs(f)), id LIMIT 25$q$),
 	('ln_positive',     $q$SELECT id, f FROM tb WHERE f > 0 AND f < 'Infinity' ORDER BY ln(f) DESC, id LIMIT 25$q$),
 	('date_trunc',      $q$SELECT id, t FROM tb ORDER BY date_trunc('month', t) DESC, id LIMIT 25$q$),
+	('date_trunc_where', $q$SELECT id, t FROM tb WHERE t < 'infinity' ORDER BY date_trunc('month', t) DESC, id LIMIT 25$q$),
 	('extract_date',    $q$SELECT id, d FROM tb WHERE d < 'infinity' ORDER BY extract(month FROM d), id LIMIT 25$q$),
 	('make_date',       $q$SELECT id, g FROM tb ORDER BY make_date(2024, 1 + g, 1) DESC, id LIMIT 25$q$),
 	('ts_interval_col', $q$SELECT id, t, g FROM tb ORDER BY t + g * interval '1 hour', id LIMIT 25$q$),
