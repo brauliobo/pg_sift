@@ -34,10 +34,10 @@ CREATE FUNCTION kr_doc(i int, bad jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS
 	END
 $$;
 -- the rows with a value of the bad kind are those of group 4 (i % 20 = 14), a SQL NULL document is one in 41
-CREATE FUNCTION kr_make(tbl text, bad jsonb) RETURNS void LANGUAGE plpgsql AS $$
+CREATE FUNCTION kr_make(tbl text, bad jsonb, n int DEFAULT 800) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
 	EXECUTE format('CREATE TABLE %I (id int, g int, doc jsonb) WITH (autovacuum_enabled = false)', tbl);
-	EXECUTE format('INSERT INTO %I SELECT i, i %% 5, CASE WHEN i %% 41 = 0 THEN NULL ELSE kr_doc(i, %L) END FROM generate_series(1, 800) i', tbl, bad);
+	EXECUTE format('INSERT INTO %I SELECT i, i %% 5, CASE WHEN i %% 41 = 0 THEN NULL ELSE kr_doc(i, %L) END FROM generate_series(1, %s) i', tbl, bad, n);
 	EXECUTE format('CREATE INDEX %I ON %I USING sift_col (id, g, doc) WITH (paths = ''doc.k float8, doc.n int4, doc.s text'')', tbl || '_col', tbl);
 END $$;
 SELECT kr_make('kr', NULL);
@@ -506,9 +506,9 @@ SELECT 'after writes' AS stage, tbl, count(*) AS shapes, count(*) FILTER (WHERE 
 FROM (VALUES ('kr'), ('kb_text'), ('ko')) t(tbl), shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@', tbl)) AS res) x GROUP BY tbl ORDER BY tbl;
     stage     |   tbl   | shapes | different | scans 
 --------------+---------+--------+-----------+-------
- after writes | kb_text |     43 |         0 |     4
- after writes | ko      |     43 |         0 |    27
- after writes | kr      |     43 |         0 |    27
+ after writes | kb_text |     43 |         0 |     6
+ after writes | ko      |     43 |         0 |    29
+ after writes | kr      |     43 |         0 |    29
 (3 rows)
 
 VACUUM kr, kb_text, ko;
@@ -516,23 +516,24 @@ SELECT 'after vacuum' AS stage, tbl, count(*) AS shapes, count(*) FILTER (WHERE 
 FROM (VALUES ('kr'), ('kb_text'), ('ko')) t(tbl), shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@', tbl)) AS res) x GROUP BY tbl ORDER BY tbl;
     stage     |   tbl   | shapes | different | scans 
 --------------+---------+--------+-----------+-------
- after vacuum | kb_text |     43 |         0 |     4
- after vacuum | ko      |     43 |         0 |    27
- after vacuum | kr      |     43 |         0 |    27
+ after vacuum | kb_text |     43 |         0 |     6
+ after vacuum | ko      |     43 |         0 |    29
+ after vacuum | kr      |     43 |         0 |    29
 (3 rows)
 
--- two workers (the rows read again are the leader's and the workers' alike), on a table whose rows are good and one whose group 4 holds the text that is no number
+-- two workers (the rows read again are the leader's and the workers' alike), on a table whose rows are good and one whose group 4 holds the text that is no number,
+-- of granules enough to share
 SET min_parallel_table_scan_size = 0;
 SET min_parallel_index_scan_size = 0;
 SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
-SELECT kr_make('kp', NULL);
+SELECT kr_make('kp', NULL, 20000);
  kr_make 
 ---------
  
 (1 row)
 
-SELECT kr_make('kq', '"abc"');
+SELECT kr_make('kq', '"abc"', 20000);
  kr_make 
 ---------
  
@@ -550,11 +551,11 @@ SELECT 'two workers' AS stage, tbl, count(*) AS shapes, count(*) FILTER (WHERE r
 FROM (VALUES ('kp'), ('kq')) t(tbl), shapes, LATERAL (SELECT sift_helpers.agg_check_outcome(replace(q, '@', tbl)) AS res) x GROUP BY tbl ORDER BY tbl;
     stage    | tbl | shapes | different | scans 
 -------------+-----+--------+-----------+-------
- two workers | kp  |     43 |         0 |    27
- two workers | kq  |     43 |         0 |     8
+ two workers | kp  |     43 |         0 |    29
+ two workers | kq  |     43 |         0 |    10
 (2 rows)
 
 DROP TABLE shapes, tbls, kr, kb_text, kb_bool, kb_array, kb_object, kb_range, ko, ko_text, kp, kq;
-DROP FUNCTION kr_make(text, jsonb), kr_doc(int, jsonb);
+DROP FUNCTION kr_make(text, jsonb, int), kr_doc(int, jsonb);
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift;

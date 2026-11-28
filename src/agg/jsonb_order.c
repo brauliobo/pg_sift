@@ -73,6 +73,8 @@ typedef struct Reads
 	const SiftV6Spec *s;
 	Bitmapset  *leaves;
 	bool		inputs;			/* an expression of SiftV6Spec.pgexpr, whose Vars are its inputs: the inputs read, not the reads */
+	const List *ints;			/* inputs: the ints of the item, which say what each input is */
+	bool		guarded;		/* a read counts as always made because a test of its key comes first: the scan raises it in the order of its columns, not of the expression */
 } Reads;
 
 static void
@@ -116,17 +118,99 @@ reads_raising_var(Node *n, Reads *r)
 	return n != NULL && !IsA(n, Var) && expression_tree_walker(n, reads_raising_var, r);
 }
 
-/* the reads that raise that PostgreSQL evaluates on every row an expression meets: the first operand of an AND, OR or NOT, nothing under an expression that may skip its operands */
+/* the read that raises of an input of an SiftV6Spec.pgexpr item (attno, c), -1: none */
+static int
+input_read(int attno, const SiftV6Col *c)
+{
+	return sift_v6_vatt_is_member(attno) ? member_read(attno) : raising_attno(attno) ? sift_v6_vatt_leaf(attno) : raising_read(c);
+}
+
+/* the read that raises of input idx (1-based) of an SiftV6Spec.pgexpr item, -1: none */
+static int
+input_leaf(const List *ints, int idx)
+{
+	const int	i = 1 + (idx - 1) * SIFT_V6_PGX_INTS;
+	const SiftV6Col in = {.typid = (Oid) list_nth_int(ints, i + 1),.src = (SiftV6Src) list_nth_int(ints, i + 3),.slot = list_nth_int(ints, i + 4)};
+
+	return input_read(list_nth_int(ints, i), &in);
+}
+
+/* the leaf whose key the test n is the presence of (`doc ? 'k'`, alone or `= true`), -1: none */
+static int
+presence_leaf(const Reads *r, Node *n)
+{
+	const OpExpr *op = IsA(n, OpExpr) ? (const OpExpr *) n : NULL;
+	int			attno;
+
+	if (op != NULL && list_length(op->args) == 2 && IsA(lsecond(op->args), Const) && DatumGetBool(((const Const *) lsecond(op->args))->constvalue))
+		n = linitial(op->args);
+	if (!IsA(n, Var))
+		return -1;
+	attno = r->inputs ? list_nth_int(r->ints, 1 + (((const Var *) n)->varattno - 1) * SIFT_V6_PGX_INTS) : ((const Var *) n)->varattno;
+	return sift_v6_vatt_is_presence(attno) ? sift_v6_vatt_leaf(attno) : -1;
+}
+
+static bool always_reads(Node *n, Reads *r);
+
+/*
+ * the reads that raise of n, evaluated only for the rows that hold the key of leaf (a test of its presence came first): those of that leaf are evaluated on every row that can raise them, a row
+ * without the key reading NULL
+ */
+static void
+guarded_reads(Node *n, Reads *r, int leaf)
+{
+	Reads		g = {r->s,.inputs = r->inputs,.ints = r->ints};
+	int			m = -1;
+
+	if (leaf < 0)
+		return;
+	(void) always_reads(n, &g);
+	while ((m = bms_next_member(g.leaves, m)) >= 0)
+		if ((r->inputs ? input_leaf(r->ints, m) : m) == leaf)
+		{
+			r->leaves = bms_add_member(r->leaves, m);
+			r->guarded = true;
+		}
+}
+
+/* the reads that raise of the conjuncts of an AND that PostgreSQL meets on every row: the first one's, and the second one's of the key the first tests the presence of */
+static void
+always_conjuncts(List *quals, Reads *r)
+{
+	if (quals == NIL)
+		return;
+	(void) always_reads(linitial(quals), r);
+	if (list_length(quals) > 1)
+		guarded_reads(lsecond(quals), r, presence_leaf(r, linitial(quals)));
+}
+
+/*
+ * the reads that raise that PostgreSQL evaluates on every row an expression meets: the first operand of an AND (and the second's under a test of its key), OR or NOT, the first condition of a
+ * CASE (and its result's under a test of its key), nothing else under an expression that may skip its operands
+ */
 static bool
 always_reads(Node *n, Reads *r)
 {
-	if (n == NULL || IsA(n, CaseExpr) || IsA(n, CoalesceExpr) || IsA(n, MinMaxExpr))
+	if (n == NULL || IsA(n, CoalesceExpr) || IsA(n, MinMaxExpr))
 		return false;
+	if (IsA(n, CaseExpr))
+	{
+		const CaseWhen *w = ((const CaseExpr *) n)->arg == NULL ? linitial(((const CaseExpr *) n)->args) : NULL;
+
+		if (w != NULL)
+		{
+			(void) always_reads((Node *) w->expr, r);
+			guarded_reads((Node *) w->result, r, presence_leaf(r, (Node *) w->expr));
+		}
+		return false;
+	}
 	if (IsA(n, Var))
 		note_var(r, (const Var *) n);
-	if (IsA(n, BoolExpr))
-		return always_reads(linitial(((const BoolExpr *) n)->args), r);
-	return !IsA(n, Var) && expression_tree_walker(n, always_reads, r);
+	if (is_andclause(n))
+		always_conjuncts(((BoolExpr *) n)->args, r);
+	else if (IsA(n, BoolExpr))
+		(void) always_reads(linitial(((const BoolExpr *) n)->args), r);
+	return !IsA(n, Var) && !IsA(n, BoolExpr) && expression_tree_walker(n, always_reads, r);
 }
 
 static Bitmapset *
@@ -143,7 +227,7 @@ expr_leaves(const SiftV6Spec *s, const Expr *e)
  * keeps, raises as PostgreSQL does only for a read the first conjunct makes on every row (filtered: a clause reads another)
  */
 static Bitmapset *
-filter_leaves(const SiftV6Spec *s, bool *filtered)
+filter_leaves(const SiftV6Spec *s, bool *filtered, bool *guarded)
 {
 	Bitmapset  *leaves = NULL;
 
@@ -152,19 +236,12 @@ filter_leaves(const SiftV6Spec *s, bool *filtered)
 		Reads		always = {s};
 		Bitmapset  *reads = expr_leaves(s, (const Expr *) quals);
 
-		if (quals != NIL)
-			(void) always_reads(linitial(quals), &always);
+		always_conjuncts(quals, &always);
 		*filtered |= !bms_is_subset(reads, always.leaves);
+		*guarded |= always.guarded;
 		leaves = bms_union(leaves, reads);
 	}
 	return leaves;
-}
-
-/* the read that raises of an input of an SiftV6Spec.pgexpr item (attno, c), -1: none */
-static int
-input_read(int attno, const SiftV6Col *c)
-{
-	return sift_v6_vatt_is_member(attno) ? member_read(attno) : raising_attno(attno) ? sift_v6_vatt_leaf(attno) : raising_read(c);
 }
 
 /* the reads that raise of a column an aggregate takes: its own, or of a derived one those of what the derivation computes it from */
@@ -195,11 +272,9 @@ note_arg(const SiftV6Spec *s, Bitmapset **own, Bitmapset **derived, const SiftV6
 static Bitmapset *
 filter_always(const SiftV6Spec *s, int f)
 {
-	const List *quals = list_nth(s->filter, f - 1);
 	Reads		always = {s};
 
-	if (quals != NIL)
-		(void) always_reads(linitial(quals), &always);
+	always_conjuncts(list_nth(s->filter, f - 1), &always);
 	return always.leaves;
 }
 
@@ -230,12 +305,24 @@ filter_misses_raise(const V6Plan *p, const SiftV6Agg *a, const Bitmapset *own, c
 	return derived != NULL || !(filter_is_presence(&p->spec, a->fclause, own) || (p->ops->jsonb->raise_after_filter && p->xseed == NULL && filter_quiet(&p->spec, a->fclause)));
 }
 
+/* made, pairs of a read and a type, holds read as type: an expression converts it so on every row, and PostgreSQL meets that error in the row whatever another expression skips */
+static bool
+converted(const List *made, int read, Oid type)
+{
+	bool		found = false;
+
+	for (int i = 0; i + 1 < list_length(made); i += 2)
+		found |= list_nth_int(made, i) == read && (Oid) list_nth_int(made, i + 1) == type;
+	return found;
+}
+
 /* the leaves the scan converts outside its quals, for the rows it keeps: the keys, the arguments and what is computed from them */
 static Bitmapset *
-read_leaves(const V6Plan *p, bool *filtered, bool *computed)
+read_leaves(const V6Plan *p, bool *filtered, bool *computed, bool *guarded)
 {
 	const SiftV6Spec *s = &p->spec;
-	Bitmapset  *leaves = filter_leaves(s, filtered);
+	List	   *made = NIL;
+	Bitmapset  *leaves = filter_leaves(s, filtered, guarded);
 
 	for (int i = 0; i < s->nkeys; i++)
 		note_col(s, &leaves, &s->key[i]);
@@ -249,27 +336,35 @@ read_leaves(const V6Plan *p, bool *filtered, bool *computed)
 		for (int c = 0; c < s->agg[a].nxcols; c++)
 			note_arg(s, &own, &derived, &s->agg[a].xcol[c]);
 		*filtered |= (own != NULL || derived != NULL) && s->agg[a].fclause != 0 && filter_misses_raise(p, &s->agg[a], own, derived);
+		if (raising_read(&s->agg[a].arg) >= 0 && (s->agg[a].fclause == 0 || filter_is_presence(s, s->agg[a].fclause, own)))
+			made = lappend_int(lappend_int(made, raising_read(&s->agg[a].arg)), (int) s->agg[a].arg.typid);
 		leaves = bms_union(leaves, bms_union(own, derived));
 	}
 	for (int d = 0; d < s->nderive; d++)
 		note_col(s, &leaves, &s->derive[d].src);
-	foreach_ptr(List, item, s->pgexpr)
-	{
-		Reads		always = {s,.inputs = true};
-
-		(void) always_reads(linitial(item), &always);
-		for (int i = 1; i < list_length(lsecond(item)); i += SIFT_V6_PGX_INTS)
+	for (int pass = 0; pass < 2; pass++)
+		foreach_ptr(List, item, s->pgexpr)
 		{
 			const List *ints = lsecond(item);
-			const SiftV6Col in = {.typid = (Oid) list_nth_int(ints, i + 1),.src = (SiftV6Src) list_nth_int(ints, i + 3),.slot = list_nth_int(ints, i + 4)};
-			const int	read = input_read(list_nth_int(ints, i), &in);
+			Reads		always = {s,.inputs = true,.ints = ints};
 
-			if (read < 0)
-				continue;
-			leaves = bms_add_member(leaves, read);
-			*computed |= !bms_is_member(1 + (i - 1) / SIFT_V6_PGX_INTS, always.leaves) && short_circuits(linitial(item), NULL);
+			(void) always_reads(linitial(item), &always);
+			*guarded |= always.guarded;
+			for (int i = 1; i < list_length(ints); i += SIFT_V6_PGX_INTS)
+			{
+				const SiftV6Col in = {.typid = (Oid) list_nth_int(ints, i + 1),.src = (SiftV6Src) list_nth_int(ints, i + 3),.slot = list_nth_int(ints, i + 4)};
+				const int	read = input_read(list_nth_int(ints, i), &in);
+				const bool	every = bms_is_member(1 + (i - 1) / SIFT_V6_PGX_INTS, always.leaves);
+
+				if (read < 0 || (pass == 0 && !every))
+					continue;
+				if (pass == 0)
+					made = lappend_int(lappend_int(made, read), (int) in.typid);
+				else
+					*computed |= !every && !converted(made, read, in.typid) && short_circuits(linitial(item), NULL);
+				leaves = bms_add_member(leaves, read);
+			}
 		}
-	}
 	return leaves;
 }
 
@@ -331,8 +426,9 @@ reads_else(const SiftV6Col *c, const Bitmapset *leaves, Oid type)
 static bool
 reads_as(const SiftV6Spec *s, const Bitmapset *leaves, Oid type)
 {
-	bool		filtered = false;
-	bool		same = !bms_overlap(filter_leaves(s, &filtered), leaves);
+	bool		filtered = false,
+				guarded = false;
+	bool		same = !bms_overlap(filter_leaves(s, &filtered, &guarded), leaves);
 
 	for (int i = 0; i < s->nkeys; i++)
 		same &= !reads_else(&s->key[i], leaves, type);
@@ -395,8 +491,9 @@ sift_v6_json_cast_order_ok(V6Plan *p)
 {
 	const SiftV6Spec *s = &p->spec;
 	bool		filtered = false,
-				computed = false;
-	Bitmapset  *other = read_leaves(p, &filtered, &computed);
+				computed = false,
+				guarded = false;
+	Bitmapset  *other = read_leaves(p, &filtered, &computed, &guarded);
 	List	   *casts = NIL,
 			   *cast_vars = NIL;
 	Bitmapset  *cast_leaves = NULL;
@@ -417,6 +514,8 @@ sift_v6_json_cast_order_ok(V6Plan *p)
 		cast_vars = vars;
 		cast_leaves = bms_union(cast_leaves, leaves);
 	}
+	if (guarded && bms_num_members(conversions(s, bms_union(other, cast_leaves))) > 1)
+		return false;
 	if (join_drops_rows(p->xseed) && (casts != NIL || other != NULL) && (p->xseed->unnest || !p->ops->jsonb->raise_in_groups))
 		return false;
 	if (casts == NIL)
