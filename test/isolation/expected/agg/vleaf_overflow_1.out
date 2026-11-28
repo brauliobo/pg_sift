@@ -6,26 +6,22 @@ step s1prep: BEGIN;
 		  PREPARE len AS SELECT grp, sum(jsonb_array_length(doc -> 'l')) AS s FROM iso_vl GROUP BY grp ORDER BY grp;
 		  EXPLAIN (COSTS OFF) EXECUTE member;
 		  EXPLAIN (COSTS OFF) EXECUTE len;
-QUERY PLAN                                                                  
-----------------------------------------------------------------------------
-Sort                                                                        
-  Sort Key: grp                                                             
-  ->  Custom Scan (SiftAggV6)                                               
-        Index: iso_vl_col                                                   
-        Group Keys: grp                                                     
-        Pushed Aggregates: sum(((iso_vl.m ->> 'a'::text))::double precision)
-        Map Keys: m['a'] double precision                                   
-(7 rows)
+QUERY PLAN                                                            
+----------------------------------------------------------------------
+Custom Scan (SiftAggV6)                                               
+  Index: iso_vl_col                                                   
+  Group Keys: grp                                                     
+  Pushed Aggregates: sum(((iso_vl.m ->> 'a'::text))::double precision)
+  Map Keys: m['a'] double precision                                   
+(5 rows)
 
-QUERY PLAN                                                                   
------------------------------------------------------------------------------
-Sort                                                                         
-  Sort Key: grp                                                              
-  ->  Custom Scan (SiftAggV6)                                                
-        Index: iso_vl_col                                                    
-        Group Keys: grp                                                      
-        Pushed Aggregates: sum(jsonb_array_length((iso_vl.doc -> 'l'::text)))
-(6 rows)
+QUERY PLAN                                                             
+-----------------------------------------------------------------------
+Custom Scan (SiftAggV6)                                                
+  Index: iso_vl_col                                                    
+  Group Keys: grp                                                      
+  Pushed Aggregates: sum(jsonb_array_length((iso_vl.doc -> 'l'::text)))
+(4 rows)
 
 step s2text: INSERT INTO iso_vl VALUES (100001, 0, jsonb_build_object('a', 'x'), jsonb_build_object('l', jsonb_build_array(1)));
 step s1member: EXECUTE member;
@@ -38,26 +34,22 @@ step s1prep: BEGIN;
 		  PREPARE len AS SELECT grp, sum(jsonb_array_length(doc -> 'l')) AS s FROM iso_vl GROUP BY grp ORDER BY grp;
 		  EXPLAIN (COSTS OFF) EXECUTE member;
 		  EXPLAIN (COSTS OFF) EXECUTE len;
-QUERY PLAN                                                                  
-----------------------------------------------------------------------------
-Sort                                                                        
-  Sort Key: grp                                                             
-  ->  Custom Scan (SiftAggV6)                                               
-        Index: iso_vl_col                                                   
-        Group Keys: grp                                                     
-        Pushed Aggregates: sum(((iso_vl.m ->> 'a'::text))::double precision)
-        Map Keys: m['a'] double precision                                   
-(7 rows)
+QUERY PLAN                                                            
+----------------------------------------------------------------------
+Custom Scan (SiftAggV6)                                               
+  Index: iso_vl_col                                                   
+  Group Keys: grp                                                     
+  Pushed Aggregates: sum(((iso_vl.m ->> 'a'::text))::double precision)
+  Map Keys: m['a'] double precision                                   
+(5 rows)
 
-QUERY PLAN                                                                   
------------------------------------------------------------------------------
-Sort                                                                         
-  Sort Key: grp                                                              
-  ->  Custom Scan (SiftAggV6)                                                
-        Index: iso_vl_col                                                    
-        Group Keys: grp                                                      
-        Pushed Aggregates: sum(jsonb_array_length((iso_vl.doc -> 'l'::text)))
-(6 rows)
+QUERY PLAN                                                             
+-----------------------------------------------------------------------
+Custom Scan (SiftAggV6)                                                
+  Index: iso_vl_col                                                    
+  Group Keys: grp                                                      
+  Pushed Aggregates: sum(jsonb_array_length((iso_vl.doc -> 'l'::text)))
+(4 rows)
 
 step s2scalar: INSERT INTO iso_vl VALUES (100002, 0, jsonb_build_object('a', 1), jsonb_build_object('l', 'x'));
 step s1len: EXECUTE len;
@@ -70,26 +62,22 @@ step s1prep: BEGIN;
 		  PREPARE len AS SELECT grp, sum(jsonb_array_length(doc -> 'l')) AS s FROM iso_vl GROUP BY grp ORDER BY grp;
 		  EXPLAIN (COSTS OFF) EXECUTE member;
 		  EXPLAIN (COSTS OFF) EXECUTE len;
-QUERY PLAN                                                                  
-----------------------------------------------------------------------------
-Sort                                                                        
-  Sort Key: grp                                                             
-  ->  Custom Scan (SiftAggV6)                                               
-        Index: iso_vl_col                                                   
-        Group Keys: grp                                                     
-        Pushed Aggregates: sum(((iso_vl.m ->> 'a'::text))::double precision)
-        Map Keys: m['a'] double precision                                   
-(7 rows)
+QUERY PLAN                                                            
+----------------------------------------------------------------------
+Custom Scan (SiftAggV6)                                               
+  Index: iso_vl_col                                                   
+  Group Keys: grp                                                     
+  Pushed Aggregates: sum(((iso_vl.m ->> 'a'::text))::double precision)
+  Map Keys: m['a'] double precision                                   
+(5 rows)
 
-QUERY PLAN                                                                   
------------------------------------------------------------------------------
-Sort                                                                         
-  Sort Key: grp                                                              
-  ->  Custom Scan (SiftAggV6)                                                
-        Index: iso_vl_col                                                    
-        Group Keys: grp                                                      
-        Pushed Aggregates: sum(jsonb_array_length((iso_vl.doc -> 'l'::text)))
-(6 rows)
+QUERY PLAN                                                             
+-----------------------------------------------------------------------
+Custom Scan (SiftAggV6)                                                
+  Index: iso_vl_col                                                    
+  Group Keys: grp                                                      
+  Pushed Aggregates: sum(jsonb_array_length((iso_vl.doc -> 'l'::text)))
+(4 rows)
 
 step s2num: INSERT INTO iso_vl VALUES (100003, 0, jsonb_build_object('a', '7'), jsonb_build_object('l', jsonb_build_array(1)));
 step s1member: EXECUTE member;
@@ -109,16 +97,14 @@ grp|   s
   2|2997
 (3 rows)
 
-QUERY PLAN                                                                  
-----------------------------------------------------------------------------
-Sort                                                                        
-  Sort Key: grp                                                             
-  ->  Custom Scan (SiftAggV6)                                               
-        Index: iso_vl_col                                                   
-        Group Keys: grp                                                     
-        Pushed Aggregates: sum(((iso_vl.m ->> 'a'::text))::double precision)
-        Map Keys: m['a'] double precision                                   
-(7 rows)
+QUERY PLAN                                                            
+----------------------------------------------------------------------
+Custom Scan (SiftAggV6)                                               
+  Index: iso_vl_col                                                   
+  Group Keys: grp                                                     
+  Pushed Aggregates: sum(((iso_vl.m ->> 'a'::text))::double precision)
+  Map Keys: m['a'] double precision                                   
+(5 rows)
 
 step s1drop: DEALLOCATE ALL;
 
@@ -128,26 +114,22 @@ step s1prep: BEGIN;
 		  PREPARE len AS SELECT grp, sum(jsonb_array_length(doc -> 'l')) AS s FROM iso_vl GROUP BY grp ORDER BY grp;
 		  EXPLAIN (COSTS OFF) EXECUTE member;
 		  EXPLAIN (COSTS OFF) EXECUTE len;
-QUERY PLAN                                                                  
-----------------------------------------------------------------------------
-Sort                                                                        
-  Sort Key: grp                                                             
-  ->  Custom Scan (SiftAggV6)                                               
-        Index: iso_vl_col                                                   
-        Group Keys: grp                                                     
-        Pushed Aggregates: sum(((iso_vl.m ->> 'a'::text))::double precision)
-        Map Keys: m['a'] double precision                                   
-(7 rows)
+QUERY PLAN                                                            
+----------------------------------------------------------------------
+Custom Scan (SiftAggV6)                                               
+  Index: iso_vl_col                                                   
+  Group Keys: grp                                                     
+  Pushed Aggregates: sum(((iso_vl.m ->> 'a'::text))::double precision)
+  Map Keys: m['a'] double precision                                   
+(5 rows)
 
-QUERY PLAN                                                                   
------------------------------------------------------------------------------
-Sort                                                                         
-  Sort Key: grp                                                              
-  ->  Custom Scan (SiftAggV6)                                                
-        Index: iso_vl_col                                                    
-        Group Keys: grp                                                      
-        Pushed Aggregates: sum(jsonb_array_length((iso_vl.doc -> 'l'::text)))
-(6 rows)
+QUERY PLAN                                                             
+-----------------------------------------------------------------------
+Custom Scan (SiftAggV6)                                                
+  Index: iso_vl_col                                                    
+  Group Keys: grp                                                      
+  Pushed Aggregates: sum(jsonb_array_length((iso_vl.doc -> 'l'::text)))
+(4 rows)
 
 step s2begin: BEGIN;
 step s2text: INSERT INTO iso_vl VALUES (100001, 0, jsonb_build_object('a', 'x'), jsonb_build_object('l', jsonb_build_array(1)));
