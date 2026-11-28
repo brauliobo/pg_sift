@@ -395,7 +395,11 @@ batch_clause(V6Plan *p, Expr *where)
 static bool
 qual_batch(V6Plan *p, RestrictInfo *ri)
 {
-	return !sift_v6_text_clause(p->rel, ri) && batch_clause(p, ri->clause);
+	const bool	batch = !sift_v6_text_clause(p->rel, ri) && batch_clause(p, ri->clause);
+
+	if (batch)
+		p->batch_quals = lappend(p->batch_quals, ri);
+	return batch;
 }
 
 /* the clauses of the query imply the predicate of a partial index: every row the query reads is in the index */
@@ -530,6 +534,7 @@ sift_v6_compile_quals(V6Plan *p)
 	const SiftV6Rel rel = sift_v6_plan_rel(p);
 
 	p->spec.marker = NULL;
+	p->batch_quals = NIL;
 	foreach_node(RestrictInfo, ri, p->rel->baserestrictinfo)
 	{
 		if (unsafe_initplan_walker((Node *) ri->clause, p->root))

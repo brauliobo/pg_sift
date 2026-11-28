@@ -100,6 +100,7 @@ const SiftJsonbOps sift_f2_jsonb_ops = {
 	.raise_after_quals = true,
 	.raise_after_filter = true,
 	.raise_in_groups = true,
+	.unnest_raise_rows = true,
 	.streams = true,
 	.table_elems = true,
 	.unnest_run = sift_v6_unnest_run,

@@ -9,7 +9,6 @@
 
 #include "agg/pg_exec.h"
 #include "agg/qual/qual.h"
-#include "col/shred/pg.h"
 #include "col/am/preds.h"
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/agg/unnest/run.h"
@@ -352,49 +351,6 @@ month_of(UnRun *u, int32 day)
 	return u->month_val[at];
 }
 
-/* a leaf of a key of a document, with the value of the rows it could not hold read from the payload of their exception, for the rows the statement keeps */
-static void
-json_column(UnRun *u, int i, const SiftF2ExtBatch *b, const SiftBatchSel *bs)
-{
-	const SiftVec *src = &b->col[i];
-	const size_t width = sift_gather_width(src->type);
-	const int	words = (b->n + 63) / 64;
-
-	memcpy(u->jdata[i], src->data, b->n * width);
-	if (src->all_valid)
-		memset(u->jvalid[i], 0xff, words * sizeof(uint64));
-	else
-		memcpy(u->jvalid[i], src->valid, words * sizeof(uint64));
-	for (int w = 0; w < words; w++)
-		for (uint64 bits = bs->mask[w] & ~u->jvalid[i][w]; bits != 0; bits &= bits - 1)
-		{
-			const uint16 r = (uint16) (w * 64 + __builtin_ctzll(bits));
-			uint32		len;
-			const char *payload = sift_f2_pull_payload(u->pull, u->pcol[i], r, &len);
-			const Oid	typid = u->cols[i].cls == SV6C_TEXT ? TEXTOID : u->cols[i].typid;
-			const bool	held = u->cols[i].cls == SV6C_I64 && !u->cols[i].jint;
-			SiftV6JsonValue val;
-			SiftV6JsonExc res = payload == NULL || held ? SV6JX_NULL : sift_v6_json_exception_read(typid, false, payload, len, u->bcx, &val);
-
-			if (res == SV6JX_RAISES)
-				sift_v6_json_exception_raise(typid, false, payload, len, u->bcx);
-			if (held && payload != NULL && sift_shred_held_int(payload, len, &((int64 *) u->jdata[i])[r]))
-				u->jvalid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
-			if (res != SV6JX_VALUE)
-				continue;
-			if (u->cols[i].cls == SV6C_F64)
-				((double *) u->jdata[i])[r] = DatumGetFloat8(val.value);
-			else if (u->cols[i].cls == SV6C_TEXT)
-				((SiftStrView *) u->jdata[i])[r] = sift_vstr_make(val.text, val.tlen);
-			else
-				((int64 *) u->jdata[i])[r] = sift_v6_json_int(typid, val.value);
-			u->jvalid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
-		}
-	u->fv[i].data = u->jdata[i];
-	u->fv[i].valid = u->jvalid[i];
-	u->fv[i].all_valid = false;
-}
-
 /* whether the document of each row of the batch has the key: the mask of the pull, as the 1 or 0 of a column */
 static void
 presence_column(UnRun *u, int i, const SiftF2ExtBatch *b)
@@ -406,10 +362,14 @@ presence_column(UnRun *u, int i, const SiftF2ExtBatch *b)
 	u->fv[i] = (SiftVec) {.data = u->jdata[i],.len = b->n,.all_valid = true,.dense = true,.type = SVEC_I64};
 }
 
-/* the columns of the rows of the batch the statement computes from them, for the rows it keeps */
+/*
+ * the columns of the rows of the batch the statement computes from them, for the rows it keeps; a row whose cast raises is read from the heap (UnRun.heap) with the rows whose array the index
+ * cannot hold, and the quals of the statement decide there whether PostgreSQL reaches the cast
+ */
 static void
 compute_columns(UnRun *u, const SiftF2ExtBatch *b, const SiftBatchSel *bs)
 {
+	memset(u->raised, 0, sizeof(u->raised));
 	for (int i = 0; i < u->ncols; i++)
 	{
 		const SiftVec *src = &b->col[i];
@@ -420,7 +380,7 @@ compute_columns(UnRun *u, const SiftF2ExtBatch *b, const SiftBatchSel *bs)
 		else if (u->cols[i].member)
 			sift_f2_unnest_member_column(u, i, b, bs);
 		else if (u->cols[i].json && u->cols[i].read)
-			json_column(u, i, b, bs);
+			sift_f2_unnest_json_column(u, i, b, bs);
 		if (!u->cols[i].month)
 			continue;
 		memset(u->mvalid[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
@@ -437,6 +397,8 @@ compute_columns(UnRun *u, const SiftF2ExtBatch *b, const SiftBatchSel *bs)
 			}
 		u->fv[i] = (SiftVec) {.data = u->mdata[i],.valid = u->mvalid[i],.len = b->n,.all_valid = false,.dense = true,.type = SVEC_I64};
 	}
+	for (int w = 0; w < (b->n + 63) / 64; w++)
+		u->heap[w] = b->elem->poison[w] | u->raised[w];
 }
 
 static void
@@ -461,7 +423,10 @@ elem_vecs(const UnRun *u, int s, const SiftF2ElemStream *es, SiftVec *ev)
 		ev[c] = sift_v6_elem_col_vec(u->st[s].el, c, u->st[s].etype[c], es->child_data[c], es->child_valid[c], es->n_elems, u->bcx);
 }
 
-/* the tests of the rows of the batch the layouts hold, and the rows of those that fail one the statement keeps its rows by leave the batch; the others are the heap's */
+/*
+ * the tests of the rows of the batch the layouts hold, and in UnRun.failed the rows of those that fail one the statement keeps its rows by: they leave the batch once its columns are computed (a row
+ * whose cast raises is decided from the heap, as PostgreSQL tests the elements after the casts); the others are the heap's
+ */
 static void
 decide_tests(UnRun *u, const SiftF2ExtBatch *b)
 {
@@ -470,6 +435,7 @@ decide_tests(UnRun *u, const SiftF2ExtBatch *b)
 	SiftV6StreamIn in[SIFT_V6_XSTREAMS];
 
 	memset(u->held, 0, sizeof(u->held));
+	memset(u->failed, 0, sizeof(u->failed));
 	for (int s = 0; s < u->nst; s++)
 	{
 		if (b->elem[s].layout.n_parents < (uint32) b->n)
@@ -491,10 +457,11 @@ decide_tests(UnRun *u, const SiftF2ExtBatch *b)
 		{
 			const uint64 pass = xt->need == 0 ? ~UINT64CONST(0) : xt->need == 1 ? u->yes[k][w] : xt->nullable ? u->known[k][w] & ~u->yes[k][w] : ~u->yes[k][w];
 
-			u->bs.mask[w] &= ~u->held[w] | pass;
+			u->failed[w] |= u->held[w] & ~pass;
 		}
 	}
 }
+
 
 /* the flag of each row of the batch the statement's FILTERs read, for the rows the layout holds */
 static void
@@ -567,6 +534,8 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 		return;
 	MemoryContextReset(u->bcx);
 	compute_columns(u, b, bs);
+	if (u->ntests > 0 && !sift_f2_unnest_drop_failed(u, n))
+		return;
 	if (u->bq != NULL && sift_f2_unnest_restrict_quals(u, b) == 0)
 		return;
 	u->stats->rows += bs->n_active;
@@ -578,7 +547,7 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 	else
 	{
 		uint64	   *keep = NULL;
-		SiftUnnestIn in = {.lay = &es->layout,.parent_mask = bs->mask,.poison = es->poison,.doc_valid = es->doc_valid,.left = u->x->elem.left};
+		SiftUnnestIn in = {.lay = &es->layout,.parent_mask = bs->mask,.poison = u->heap,.doc_valid = es->doc_valid,.left = u->x->elem.left};
 		SiftUnnestCursor cur = {0};
 
 		if (u->eev != NULL)

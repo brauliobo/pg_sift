@@ -156,6 +156,9 @@ typedef struct UnRun
 	int64	   *flag_data[SIFT_V6_XTESTS];
 	SiftVec		flagv[SIFT_V6_XTESTS];	/* the flag of each row of the batch */
 	uint64		held[SIFT_VEC_WORDS];	/* the rows of the batch the tests are decided for (those the layout holds) */
+	uint64		failed[SIFT_VEC_WORDS];	/* of those, the ones that fail a test the statement keeps its rows by */
+	uint64		raised[SIFT_VEC_WORDS];	/* the rows of the batch a cast of whose columns raises */
+	uint64		heap[SIFT_VEC_WORDS];	/* the rows of the batch read from the heap: those whose array the index cannot hold, and the raised */
 	uint64		yes[SIFT_V6_XTESTS][SIFT_VEC_WORDS];
 	uint64		known[SIFT_V6_XTESTS][SIFT_VEC_WORDS];
 	SiftVec	   *out[OUT_SLOTS];
@@ -211,6 +214,8 @@ extern void sift_f2_unnest_emit_pairs(UnRun *u, const SiftVec *fact, const SiftV
 /* rows.c: the rows of the batch in the TID range whose heap row the snapshot sees; then those the batch quals keep (u->bq), on the columns as the statement reads them (u->fv) */
 extern uint16 sift_f2_unnest_vet_rows(UnRun *u, const SiftF2ExtBatch *b);
 extern uint16 sift_f2_unnest_restrict_quals(UnRun *u, const SiftF2ExtBatch *b);
+/* the rows the tests failed (UnRun.failed) leave the batch, but those whose cast raises, which the heap decides: false when none is left */
+extern bool sift_f2_unnest_drop_failed(UnRun *u, int n);
 /* the batch quals of the spec (SiftV6Spec.vqual), over the columns of the batch the pull decodes */
 extern void sift_f2_unnest_setup_bq(UnRun *u, const UnLeaves *r);
 /* run.c: the column of the batch that is the column c of the table (its month when month), added to those the pull decodes when it is not one of them */
@@ -222,6 +227,10 @@ extern int	sift_f2_unnest_member_col(UnRun *u, const UnLeaves *r, const SiftV6Co
 extern void sift_f2_unnest_member_column(UnRun *u, int i, const SiftF2ExtBatch *b, const SiftBatchSel *bs);
 /* the members of row r from the heap row the vet holds, once the quals of the table keep it */
 extern void sift_f2_unnest_member_heap_row(UnRun *u, uint32 r);
+/* json.c: the leaf of a key of a document as column i of the batch, with the value of the rows it could not hold read from the payload of their exception, for the rows the statement keeps */
+extern void sift_f2_unnest_json_column(UnRun *u, int i, const SiftF2ExtBatch *b, const SiftBatchSel *bs);
+/* PostgreSQL's error for the value of a key of a document at row r of the batch that its leaf could not hold, when its cast raises (a row the quals of the statement keep) */
+extern void sift_f2_unnest_json_raise(UnRun *u, uint32 r);
 extern void sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row);
 /*
  * the quals of the table on columns of an index, and the keys of the dimensions of a star join (star), as predicates of their leaves: the pull reads no granule whose zones they leave out (the

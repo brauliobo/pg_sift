@@ -1,7 +1,8 @@
 /*
  * col/f2/agg/unnest/member.c - a member of a document read by a path (SiftV6Col.jmember) as a column of the rows of an unnest. The pull reads a map as one more array of the row (its lengths, keys
  * and values), in which the member of each row is found by its key, and a path the index declares as the column of its leaf. The rows whose member the pull cannot hold (the slab, an exception of a
- * chunk, a key the index could not keep, a value no number) are read from the heap, the member from their document; the cast raises for a row the statement keeps, as PostgreSQL's does.
+ * chunk, a key the index could not keep, a value no number) are read from the heap, the member from their document. A row whose cast
+ * raises is read from the heap as well, where the quals of the statement decide it in PostgreSQL's order: the cast raises for a row they keep, as PostgreSQL's does.
  */
 /* check-memory: allow-allocs the maps follow the columns of one statement, the values of a batch live in its batch context */
 #include "postgres.h"
@@ -53,8 +54,8 @@ sift_f2_unnest_member_col(UnRun *u, const UnLeaves *r, const SiftV6Col *c)
 	return u->ncols++;
 }
 
-/* the cast of the member the leaves hold (a number) or the heap gives (a jsonb), at row r of the column: raised for a row the statement keeps, as PostgreSQL's cast is */
-static void
+/* the cast of the member the leaves hold (a number) or the heap gives (a jsonb), at row r of the column; false when the cast raises, which it does not */
+static bool
 put(UnRun *u, int i, uint32 r, bool number, double f, const char *pay, uint32 len)
 {
 	const UnCol *c = &u->cols[i];
@@ -62,35 +63,44 @@ put(UnRun *u, int i, uint32 r, bool number, double f, const char *pay, uint32 le
 	SiftV6JsonExc res = SV6JX_VALUE;
 
 	if (number && c->typid != FLOAT8OID && sift_v6_json_float_int(c->typid, f, &val.value) != SV6JX_VALUE)
-		sift_v6_json_float_int_raise(c->typid, f);
+		return false;
 	if (!number)
 		res = sift_v6_json_exception_read(c->typid, c->jsonb_cast, pay, len, u->bcx, &val);
 	if (res == SV6JX_RAISES)
-		sift_v6_json_exception_raise(c->typid, c->jsonb_cast, pay, len, u->bcx);
+		return false;
 	if (res != SV6JX_VALUE)
-		return;
+		return true;
 	if (c->typid == FLOAT8OID)
 		((double *) u->jdata[i])[r] = DatumGetFloat8(val.value);
 	else
 		((int64 *) u->jdata[i])[r] = sift_v6_json_int(c->typid, val.value);
 	u->jvalid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
+	return true;
 }
 
-/* the number of elements of the list of a row of the heap, whose value that is no array raises as jsonb_array_length does */
-static void
+/* the number of elements of the list of a row of the heap; false for a value that is no array, for which jsonb_array_length raises */
+static bool
 put_length(UnRun *u, int i, uint32 r, const char *pay, uint32 len)
 {
 	int64		n;
 
 	if (!sift_v6_json_array_length(pay, len, u->bcx, &n))
-		sift_v6_json_array_length_raise(pay, len, u->bcx);
+		return false;
 	((int64 *) u->jdata[i])[r] = n;
 	u->jvalid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
+	return true;
 }
 
-/* the member of row r from the document of the heap row in the slot of the vet */
+/* row r of the batch has a member whose cast raises: the row is read from the heap, where the quals of the statement decide whether PostgreSQL reaches the cast */
 static void
-slot_member(UnRun *u, int i, uint32 r)
+raised(UnRun *u, uint32 r)
+{
+	u->raised[r >> 6] |= UINT64CONST(1) << (r & 63);
+}
+
+/* the member of row r from the document of the heap row in the slot of the vet; false when its cast raises, which raise makes it do (a row the quals of the statement keep) */
+static bool
+slot_member(UnRun *u, int i, uint32 r, bool raise)
 {
 	const UnCol *c = &u->cols[i];
 	MemoryContext old = MemoryContextSwitchTo(u->bcx);
@@ -98,10 +108,16 @@ slot_member(UnRun *u, int i, uint32 r)
 	const Datum doc = slot_getattr(u->vet.slot, c->heap_att, &isnull);
 	const char *pay;
 	uint32		len;
+	bool		ok = true;
 
 	if (!isnull && sift_v6_json_payload_member((const char *) DatumGetJsonbP(doc), VARSIZE(DatumGetJsonbP(doc)), c->path, u->bcx, &pay, &len))
-		c->length ? put_length(u, i, r, pay, len) : put(u, i, r, false, 0, pay, len);
+		ok = c->length ? put_length(u, i, r, pay, len) : put(u, i, r, false, 0, pay, len);
+	if (!ok && raise && c->length)
+		sift_v6_json_array_length_raise(pay, len, u->bcx);
+	if (!ok && raise)
+		sift_v6_json_exception_raise(c->typid, c->jsonb_cast, pay, len, u->bcx);
 	MemoryContextSwitchTo(old);
+	return ok;
 }
 
 /* the member of a row the pull cannot hold, from the document of its row of the heap */
@@ -111,7 +127,8 @@ heap_member(UnRun *u, int i, uint64 tid, uint32 r)
 	const bool	found = sift_v6_vet_fetch(&u->vet, tid);
 
 	SIFT_INVARIANT(found, "a row the aggregate scan keeps is there when its map is read");
-	slot_member(u, i, r);
+	if (!slot_member(u, i, r, false))
+		raised(u, r);
 }
 
 /* the number a leaf holds of the member at row r: the document's when the integer of its cast is not known from the leaf */
@@ -122,8 +139,8 @@ number_member(UnRun *u, int i, uint64 tid, uint32 r, double f)
 
 	if (u->cols[i].typid != FLOAT8OID && sift_v6_json_float_int(u->cols[i].typid, f, &ignored) == SV6JX_INEXACT)
 		heap_member(u, i, tid, r);
-	else
-		put(u, i, r, true, f, NULL, 0);
+	else if (!put(u, i, r, true, f, NULL, 0))
+		raised(u, r);
 }
 
 /* the element of the member in the elements [lo, hi) of a row, SIFT_GATHER_NONE for none; false when a key is one the index could not keep */
@@ -187,5 +204,5 @@ sift_f2_unnest_member_heap_row(UnRun *u, uint32 r)
 {
 	for (int i = 0; i < u->ncols; i++)
 		if (u->cols[i].member)
-			slot_member(u, i, r);
+			(void) slot_member(u, i, r, true);
 }

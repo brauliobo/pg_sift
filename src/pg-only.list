@@ -426,6 +426,7 @@ col/f2/agg/source.c
 col/f2/agg/topn.c
 col/f2/agg/zones.c
 col/f2/agg/unnest/emit.c
+col/f2/agg/unnest/json.c
 col/f2/agg/unnest/member.c
 col/f2/agg/unnest/morsel.c
 col/f2/agg/unnest/int.h
