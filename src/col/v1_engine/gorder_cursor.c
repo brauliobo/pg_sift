@@ -11,10 +11,12 @@
 #include "executor/executor.h"
 #include "utils/rel.h"
 
+#include "col/col.h"
 #include "col/v1/gorder/gorder.h"
 #include "col/v1/reader.h"
 #include "col/v1_engine/gorder_cursor.h"
 #include "core/compat.h"
+#include "core/memtrack.h"
 #include "core/sift.h"
 
 #define GORD_HEAD_MIN	32
@@ -48,10 +50,19 @@ typedef struct GEnt
 	uint64		tid;
 } GEnt;
 
+struct SiftV1GOrdKeep
+{
+	MemoryContext cx;			/* the reader's, reset when another is opened */
+	void	   *reader;
+	Oid			index;
+	Snapshot	snapshot;
+};
+
 struct SiftV1GOrd
 {
 	SiftV1GOrdSpec spec;
 	void	   *reader;
+	bool		own;			/* the reader is the cursor's own, closed with it */
 	SiftColSource *cs;
 	int			ncur;
 	GCur	   *cur;
@@ -355,8 +366,39 @@ sift_v1_gord_skip(SiftV1GOrd *g, uint64 n)
 	return skipped;
 }
 
+SiftV1GOrdKeep *
+sift_v1_gord_keep_new(MemoryContext cx)
+{
+	SiftV1GOrdKeep *k = MemoryContextAllocZero(cx, sizeof(SiftV1GOrdKeep));
+
+	k->cx = sift_mem_allocset_create(cx, "sift v1 gorder kept reader");
+	return k;
+}
+
+void
+sift_v1_gord_keep_end(SiftV1GOrdKeep *k)
+{
+	if (k->reader != NULL)
+		sift_v1_idx_reader.close(k->reader);
+	MemoryContextDelete(k->cx);
+}
+
+/* the reader the walks before left when it can read this one, else a new one */
+static void *
+keep_reader(SiftV1GOrdKeep *k, const SiftV1GOrdSpec *spec)
+{
+	if (k->reader != NULL && k->index == RelationGetRelid(spec->index) && k->snapshot == spec->snapshot && sift_col_rescan(sift_v1_idx_colsource(k->reader)))
+		return k->reader;
+	if (k->reader != NULL)
+		sift_v1_idx_reader.close(k->reader);
+	MemoryContextReset(k->cx);
+	k->index = RelationGetRelid(spec->index);
+	k->snapshot = spec->snapshot;
+	return k->reader = sift_v1_idx_reader.open(spec->heap, spec->index, spec->snapshot, k->cx, NULL);
+}
+
 SiftV1GOrd *
-sift_v1_gord_open(MemoryContext cx, const SiftV1GOrdSpec *spec)
+sift_v1_gord_open(MemoryContext cx, const SiftV1GOrdSpec *spec, SiftV1GOrdKeep *keep)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftV1GOrd *g = palloc0(sizeof(SiftV1GOrd));
@@ -364,7 +406,8 @@ sift_v1_gord_open(MemoryContext cx, const SiftV1GOrdSpec *spec)
 	int			n;
 
 	g->spec = *spec;
-	g->reader = sift_v1_idx_reader.open(spec->heap, spec->index, spec->snapshot, cx, NULL);
+	g->own = keep == NULL;
+	g->reader = g->own ? sift_v1_idx_reader.open(spec->heap, spec->index, spec->snapshot, cx, NULL) : keep_reader(keep, spec);
 	g->cs = sift_v1_idx_colsource(g->reader);
 	n = sift_col_gorder_open(g->cs, spec->leaf, spec->rows, spec->npin, spec->pinleaf, spec->pinval, &g->grouped, 0, &want);
 	g->cur = palloc0(Max(n, 1) * sizeof(GCur));
@@ -383,7 +426,8 @@ sift_v1_gord_open(MemoryContext cx, const SiftV1GOrdSpec *spec)
 	MemoryContextSwitchTo(old);
 	if (n < 0)
 	{
-		sift_v1_idx_reader.close(g->reader);
+		if (g->own)
+			sift_v1_idx_reader.close(g->reader);
 		return NULL;
 	}
 	old = MemoryContextSwitchTo(cx);
@@ -412,5 +456,6 @@ sift_v1_gord_close(SiftV1GOrd *g)
 {
 	table_index_fetch_end(g->fetch);
 	ExecDropSingleTupleTableSlot(g->slot);
-	sift_v1_idx_reader.close(g->reader);
+	if (g->own)
+		sift_v1_idx_reader.close(g->reader);
 }

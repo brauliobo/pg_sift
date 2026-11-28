@@ -346,18 +346,18 @@ proj_stream_next(void *arg, Datum *values, bool *isnull)
 
 /* one scan of the rows of a source, with the hits of the text query of the plan */
 static void
-scan_rows_with_text(V6State *st, const SiftV6ScanSrc *src, Snapshot snap, SiftV6StarRun *star)
+scan_rows_with_text(V6State *st, SiftV6ScanSrc *src, Snapshot snap, SiftV6StarRun *star)
 {
 	SiftV6Text *text = exec_text_begin(st);
 
 	src->ops->order->scan_rows(src->spec, st->rows, st->group, star, src->heap, src->index, src->keys, src->nkeys, src->quals, snap, &st->stats,
-							   text ? sift_v6_text_chunk : NULL, text);
+							   text ? sift_v6_text_chunk : NULL, text, &src->keep);
 	exec_text_end(text);
 }
 
 /* the rows of one source: once for each pass of the dimensions of a join (one when they all fit work_mem) */
 static void
-v6_scan_rows(V6State *st, const SiftV6ScanSrc *src, Snapshot snap)
+v6_scan_rows(V6State *st, SiftV6ScanSrc *src, Snapshot snap)
 {
 	SiftStarOpen open;
 	uint32		pass = 0;
@@ -415,6 +415,7 @@ v6_run_rows(V6State *st, EState *estate)
 		SiftV6ScanSrc   *src = &st->sources[k];
 
 		sift_v6_rows_source(st->rows, k);
+		src->keep.cx = estate->es_query_cxt;
 		v6_scan_rows(st, src, estate->es_snapshot);
 		if (!rows_fetch(st->spec))
 			continue;
@@ -672,6 +673,8 @@ v6_end(CustomScanState *node)
 		ExecEndNode(child);
 	for (int k = 0; k < st->nsources; k++)
 	{
+		if (st->sources[k].keep.state != NULL)
+			st->sources[k].ops->order->rows_end(&st->sources[k].keep);
 		table_close(st->sources[k].heap, AccessShareLock);
 		if (st->sources[k].index != NULL)
 			index_close(st->sources[k].index, AccessShareLock);

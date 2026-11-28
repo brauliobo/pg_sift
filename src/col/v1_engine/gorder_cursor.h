@@ -50,8 +50,16 @@ typedef struct SiftV1GRow
 	bool		held;			/* the heap row is in the slot of the cursor */
 } SiftV1GRow;
 
-/* NULL when the stored orders cannot answer (a segment lacks the order of the leaf, a write buffer holds a value the order cannot) */
-extern SiftV1GOrd *sift_v1_gord_open(MemoryContext cx, const SiftV1GOrdSpec *spec);
+/*
+ * The index reader of the walks of one statement over one index (the probes of a LATERAL): a walk reads through the reader the walk before it left, which keeps the exactness of its units, as long
+ * as it has the same snapshot and its segments stand in the directory; otherwise through a new one. Made in cx, the reader closed by sift_v1_gord_keep_end
+ */
+typedef struct SiftV1GOrdKeep SiftV1GOrdKeep;
+extern SiftV1GOrdKeep *sift_v1_gord_keep_new(MemoryContext cx);
+extern void sift_v1_gord_keep_end(SiftV1GOrdKeep *k);
+
+/* NULL when the stored orders cannot answer (a segment lacks the order of the leaf, a write buffer holds a value the order cannot); keep: the reader to read through (NULL: one of its own) */
+extern SiftV1GOrd *sift_v1_gord_open(MemoryContext cx, const SiftV1GOrdSpec *spec, SiftV1GOrdKeep *keep);
 /* The next row the snapshot sees, in order; false at the end, or where the order is not known any further (sift_v1_gord_short) */
 extern bool sift_v1_gord_next(SiftV1GOrd *g, SiftV1GRow *row);
 /* Before the first sift_v1_gord_next: passes over up to n rows of the order by their addresses alone, without their keys (a compact chunk reads those from the heap). Only a lone source (no

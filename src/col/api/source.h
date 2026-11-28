@@ -229,7 +229,10 @@ extern void sift_col_close(SiftColSource *src);
 
 /* the bytes the segments of the source keep for the unit records they read, held after sift_col_close */
 extern Size sift_col_unit_bytes(const SiftColSource *src);
-/* Makes a source that has begun no scan, counted no rows ready for another scan of the statement (the counters at zero, what the global order made forgotten); false when it has, or its directory changed: open again */
+/* Makes a source that has begun no scan of its units ready for another read of the global order in the statement (the counters at zero, what the global order made forgotten, the exactness
+ * of its units kept); false when it has, or its segments left the directory: open again */
+extern bool sift_col_rescan(SiftColSource *src);
+/* Do the segments the source opened still stand in the directory of the index (a promotion adds one and replaces none) */
 extern bool sift_col_current(SiftColSource *src);
 /* Does the source hold the segments a statement confined to keys (NULL: not confined) reads: it was opened for the same keys, or all of the directory */
 extern bool sift_col_covers(const SiftColSource *src, const SiftKeyRange *keys);

@@ -30,6 +30,7 @@ typedef struct SiftV6ScanSrc
 	struct SiftStoreQuals *quals;	/* a sift_table: the keys and the predicates of its scan, made by its format */
 	IndexFetchTableData *fetch;	/* a row Top-N: the winners of the source are fetched from its heap */
 	TupleTableSlot *fetch_slot;
+	SiftRowsKeep keep;			/* what the format keeps of a row Top-N from one run of the node to the next */
 } SiftV6ScanSrc;
 
 /*

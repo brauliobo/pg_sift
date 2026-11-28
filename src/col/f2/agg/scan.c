@@ -985,7 +985,7 @@ sift_v6_scan_run(const SiftV6Spec *spec, SiftV6Group *g, Relation heap, Relation
 
 void
 sift_v6_scan_rows(const SiftV6Spec *spec, SiftV6Rows *rows, SiftV6Group *totals, SiftV6StarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys,
-				  const SiftStoreQuals *quals, Snapshot snap, SiftV6ScanStats *stats, SiftV6ChunkFn next_chunk, void *chunk_arg)
+				  const SiftStoreQuals *quals, Snapshot snap, SiftV6ScanStats *stats, SiftV6ChunkFn next_chunk, void *chunk_arg, SiftRowsKeep *keep)
 {
 	V6Scan		s = {.spec = spec,.rows = rows,.group = totals,.stats = stats};
 

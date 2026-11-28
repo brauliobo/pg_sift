@@ -507,9 +507,9 @@ gorder_walk(SiftV1GOrd *g, const GOrdPlan *p, uint32 rows, GOrdWinners *w)
 
 /* the winners of the order the stored segments and the write buffers give, as the snapshot sees them, in cx; false: the order cannot answer, and nothing was kept */
 static bool
-gorder_winners(MemoryContext cx, GOrdPlan *p, uint32 rows, GOrdWinners *w, uint64 *examined)
+gorder_winners(MemoryContext cx, GOrdPlan *p, uint32 rows, GOrdWinners *w, uint64 *examined, SiftV1GOrdKeep *keep)
 {
-	SiftV1GOrd *g = sift_v1_gord_open(cx, &p->cur);
+	SiftV1GOrd *g = sift_v1_gord_open(cx, &p->cur, keep);
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	bool		answered = false;
 
@@ -527,8 +527,23 @@ gorder_winners(MemoryContext cx, GOrdPlan *p, uint32 rows, GOrdWinners *w, uint6
 
 /* ---- the rows of scan_rows ---- */
 
+/* the reader the walks of the source keep from one run of the node to the next */
+static SiftV1GOrdKeep *
+rows_keep(SiftRowsKeep *keep)
+{
+	if (keep != NULL && keep->state == NULL)
+		keep->state = sift_v1_gord_keep_new(keep->cx);
+	return keep != NULL ? keep->state : NULL;
+}
+
+static void
+order_rows_end(SiftRowsKeep *keep)
+{
+	sift_v1_gord_keep_end(keep->state);
+}
+
 static bool
-gorder_rows(const SiftV6Spec *spec, SiftV6Rows *rows, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftV6ScanStats *stats)
+gorder_rows(const SiftV6Spec *spec, SiftV6Rows *rows, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftV6ScanStats *stats, SiftRowsKeep *keep)
 {
 	const SiftV6TopKItem *item = &spec->topk_item[0];
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift v1 gorder");
@@ -545,7 +560,7 @@ gorder_rows(const SiftV6Spec *spec, SiftV6Rows *rows, Relation heap, Relation in
 	get_ordering_op_properties(item->sortop, &opfamily, &opcintype, &cmptype);
 	sh.desc = cmptype == SIFT_CMP_GT;
 	answered = index != NULL && rows_clauses(spec, index, keys, nkeys, &clauses) && gorder_plan(&sh, heap, index, snap, &p) && gorder_quals(clauses, heap, index, &p) &&
-		gorder_winners(cx, &p, spec->topk, &w, &examined);
+		gorder_winners(cx, &p, spec->topk, &w, &examined, rows_keep(keep));
 	for (uint32 i = 0; answered && i < w.n; i++)
 		sift_v6_rows_put(rows, w.val + (size_t) i * w.nkeys, w.nul + (size_t) i * w.nkeys, w.tid[i]);
 	stats->batches += answered;
@@ -669,7 +684,7 @@ order_topn_open(EState *estate, const SiftV6TopNSpec *spec, const SiftV6Input *i
 
 	ChangeVarNodes((Node *) heap_clauses, spec->rti, 1, 0);
 	if (!gorder_plan(&sh, heap, index, estate->es_snapshot, &s->plan) || !gorder_quals(heap_clauses, heap, index, &s->plan) ||
-		!gorder_winners(cx, &s->plan, sh.rows, &s->w, &examined))
+		!gorder_winners(cx, &s->plan, sh.rows, &s->w, &examined, NULL))
 	{
 		table_close(heap, NoLock);
 		index_close(index, NoLock);
@@ -690,9 +705,9 @@ order_topn_open(EState *estate, const SiftV6TopNSpec *spec, const SiftV6Input *i
 
 static void
 order_scan_rows(const SiftV6Spec *spec, SiftV6Rows *rows, SiftV6Group *totals, struct SiftV6StarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys,
-				const struct SiftStoreQuals *quals, Snapshot snap, SiftV6ScanStats *stats, SiftV6ChunkFn next_chunk, void *chunk_arg)
+				const struct SiftStoreQuals *quals, Snapshot snap, SiftV6ScanStats *stats, SiftV6ChunkFn next_chunk, void *chunk_arg, SiftRowsKeep *keep)
 {
-	if (totals == NULL && star == NULL && next_chunk == NULL && spec->nderive == 0 && gorder_rows(spec, rows, heap, index, keys, nkeys, snap, stats))
+	if (totals == NULL && star == NULL && next_chunk == NULL && spec->nderive == 0 && gorder_rows(spec, rows, heap, index, keys, nkeys, snap, stats, keep))
 		return;
 	rows_fold(spec, rows, totals, star, heap, index, keys, nkeys, quals, snap, stats, next_chunk, chunk_arg);
 }
@@ -701,6 +716,7 @@ const SiftOrderOps v1_order_ops = {
 	.sorted_by = order_sorted_by,
 	.lead_att = order_lead_att,
 	.scan_rows = order_scan_rows,
+	.rows_end = order_rows_end,
 	.rows_serves = SIFT_ROWS_ALL,
 	.topn_open = order_topn_open
 };
