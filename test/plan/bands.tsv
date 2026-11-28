@@ -6,7 +6,7 @@ stock	arms_union	scan	0.10	0.42
 stock	bench_contains_number	gap:S113-03	-	-
 stock	bench_contains_object	scan	0.14	0.58
 stock	bench_cte_two_readers	scan	0.15	0.62
-stock	bench_each_map	scan	0.048	0.19
+stock	bench_each_map	scan	0.17	0.69
 stock	bench_filter_key_exists	scan	0.069	0.28
 stock	bench_int_cast_filter	gap:S113-08	-	-
 stock	bench_jsonpath_exists	gap:S113-11	-	-
@@ -183,7 +183,7 @@ stock4t	arms_union	scan	0.14	0.57
 stock4t	bench_contains_number	gap:S113-03	-	-
 stock4t	bench_contains_object	scan	0.14	0.58
 stock4t	bench_cte_two_readers	scan	0.15	0.62
-stock4t	bench_each_map	scan	0.048	0.19
+stock4t	bench_each_map	scan	0.17	0.69
 stock4t	bench_filter_key_exists	scan	0.069	0.28
 stock4t	bench_int_cast_filter	gap:S113-08	-	-
 stock4t	bench_jsonpath_exists	gap:S113-11	-	-
@@ -676,7 +676,7 @@ table	arms_union	scan	0.28	1.1
 table	bench_contains_number	gap:S113-03	3.7	15
 table	bench_contains_object	scan	0.20	0.79
 table	bench_cte_two_readers	scan	0.42	1.7
-table	bench_each_map	scan	0.16	0.65
+table	bench_each_map	scan	0.39	1.6
 table	bench_filter_key_exists	gap:S113-14	-	-
 table	bench_int_cast_filter	gap:S113-08	-	-
 table	bench_jsonpath_exists	gap:S113-11	3.4	14
@@ -1011,7 +1011,7 @@ tabletuned	arms_union	scan	0.057	0.23
 tabletuned	bench_contains_number	scan	0.14	0.55
 tabletuned	bench_contains_object	scan	0.0074	0.030
 tabletuned	bench_cte_two_readers	scan	0.033	0.13
-tabletuned	bench_each_map	scan	0.028	0.11
+tabletuned	bench_each_map	scan	0.068	0.27
 tabletuned	bench_filter_key_exists	gap:S113-14	-	-
 tabletuned	bench_int_cast_filter	gap:S113-08	-	-
 tabletuned	bench_jsonpath_exists	either	0.14	0.55
@@ -1346,7 +1346,7 @@ tuned	arms_union	scan	0.059	0.24
 tuned	bench_contains_number	gap:S113-03	-	-
 tuned	bench_contains_object	scan	0.0017	0.0069
 tuned	bench_cte_two_readers	scan	0.045	0.18
-tuned	bench_each_map	scan	0.018	0.071
+tuned	bench_each_map	scan	0.063	0.25
 tuned	bench_filter_key_exists	scan	0.00098	0.0039
 tuned	bench_int_cast_filter	gap:S113-08	-	-
 tuned	bench_jsonpath_exists	gap:S113-11	-	-
