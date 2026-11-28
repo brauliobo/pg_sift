@@ -10,6 +10,7 @@
 #include "access/detoast.h"
 #include "access/htup_details.h"
 #include "access/xact.h"
+#include "access/xlog.h"
 #include "catalog/pg_type.h"
 #include "executor/tuptable.h"
 #include "miscadmin.h"
@@ -23,6 +24,7 @@
 #include "core/cachebudget.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/page_io.h"
+#include "core/part_lock.h"
 #include "core/worker.h"
 #include "col/f2/store/schema.h"
 #include "table/f2/chain_cache.h"
@@ -92,13 +94,13 @@ static const char *
 read_typed(SiftColDeltaDiskReader *d, SiftPageType type, BlockNumber blk, char *dst)
 {
 	Buffer		buf = sift_blk_read(d->rel, blk, BUFFER_LOCK_SHARE);
-	Page		page = BufferGetPage(buf);
+	Page		page = dst;
 
+	memcpy(page, BufferGetPage(buf), BLCKSZ);
+	UnlockReleaseBuffer(buf);
 	sift_page_expect_snap(d->rel, page, blk, type, 0, d->part_id, d->snap_manifest_ver);
 	if (!sift_page_sum_ok(page))
 		retry_if_recycled(d->rel, d->snap_manifest_ver);
-	memcpy(dst, page, BLCKSZ);
-	UnlockReleaseBuffer(buf);
 	return NULL;
 }
 
@@ -211,7 +213,9 @@ typedef struct MapKey
 	uint64		part_gen;
 	bool		one_granule;	/* the map holds the patches of the pages that can name granule only */
 	uint32		granule;
-	BlockNumber head_blk;		/* the newest page of the chain as the anchor names it, and its generation, last change and content: a page of a table that is not logged keeps LSN 0 */
+	SiftColDeltaAnchor anchor;
+	uint64		appends;
+	bool		recovery;
 	uint64		head_gen;
 	XLogRecPtr	head_lsn;
 	uint32		head_used;
@@ -323,29 +327,37 @@ patch_decoded(SiftF2GranuleBuf *gb, int phys)
 
 /* The key a map asked for now would have; false for a snapshot whose view of a record can change without the chain changing */
 static bool
-map_key_now(const SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2PartPin *pin, uint32 granule_id, bool one_granule, MapKey *k)
+map_key_now(const SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2PartPin *pin, MapKey *k)
 {
 	Snapshot	snap = ds->vis->snap;
-	SiftColDeltaAnchor a = sift_manifest_read_col_delta(ds->rel, entry);
-	Buffer		buf;
-	Page		page;
 
 	if (snap->snapshot_type != SNAPSHOT_ANY && (snap->snapshot_type != SNAPSHOT_MVCC || snap->snapXactCompletionCount == 0))
 		return false;
-	buf = sift_blk_read(ds->rel, a.delta_head_blkno, BUFFER_LOCK_SHARE);
-	page = BufferGetPage(buf);
-	sift_page_expect_snap(ds->rel, page, a.delta_head_blkno, (a.flags & SIFT_CDLA_INDEXED_DIR) != 0 ? SIFT_PT_COL_DELTA_DIR : SIFT_PT_COL_DELTA, 0, (uint32) entry->part_id, 0);
-	*k = (MapKey) {.part_id = entry->part_id,.part_gen = pin->part_gen,.one_granule = one_granule,.granule = one_granule ? granule_id : 0,.head_blk = a.delta_head_blkno,
-		.head_gen = SiftPageGetOpaque(page)->gen,.head_lsn = PageGetLSN(page),.head_used = SiftPageGetUsed(page),.head_crc = *(const uint32 *) (SiftPageGetData(page) + SIFT_PAGE_CRC_OFF),
+	*k = (MapKey) {.part_id = entry->part_id,.part_gen = pin->part_gen,.anchor = sift_manifest_read_col_delta(ds->rel, entry),.recovery = RecoveryInProgress(),
 		.snap_xcc = snap->snapXactCompletionCount,.snap_xmin = snap->xmin,.snap_xmax = snap->xmax,.curcid = snap->curcid,.subxid = GetCurrentSubTransactionId()};
-	UnlockReleaseBuffer(buf);
+	if (k->recovery)
+	{
+		const SiftColDeltaAnchor *a = &k->anchor;
+		Buffer		buf = sift_blk_read(ds->rel, a->delta_head_blkno, BUFFER_LOCK_SHARE);
+		Page		page = BufferGetPage(buf);
+
+		sift_page_expect_snap(ds->rel, page, a->delta_head_blkno, (a->flags & SIFT_CDLA_INDEXED_DIR) != 0 ? SIFT_PT_COL_DELTA_DIR : SIFT_PT_COL_DELTA, 0, (uint32) entry->part_id, 0);
+		k->head_gen = SiftPageGetOpaque(page)->gen;
+		k->head_lsn = PageGetLSN(page);
+		k->head_used = SiftPageGetUsed(page);
+		k->head_crc = *(const uint32 *) (SiftPageGetData(page) + SIFT_PAGE_CRC_OFF);
+		UnlockReleaseBuffer(buf);
+	}
+	else
+		k->appends = sift_part_appends(&ds->rel->rd_locator, (uint32) entry->part_id);
 	return true;
 }
 
 static bool
 map_key_same(const MapKey *a, const MapKey *b)
 {
-	return a->part_id == b->part_id && a->part_gen == b->part_gen && a->one_granule == b->one_granule && a->granule == b->granule && a->head_blk == b->head_blk &&
+	return a->part_id == b->part_id && a->part_gen == b->part_gen && a->one_granule == b->one_granule && a->granule == b->granule &&
+		a->recovery == b->recovery && a->appends == b->appends && memcmp(&a->anchor, &b->anchor, sizeof(a->anchor)) == 0 &&
 		a->head_gen == b->head_gen && a->head_lsn == b->head_lsn && a->head_used == b->head_used && a->head_crc == b->head_crc && a->snap_xcc == b->snap_xcc && a->snap_xmin == b->snap_xmin && a->snap_xmax == b->snap_xmax &&
 		a->curcid == b->curcid && a->subxid == b->subxid;
 }
@@ -387,8 +399,8 @@ scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entr
 {
 	bool		held = sp->retained && (!sp->key.one_granule || sp->key.granule == granule_id);
 	bool		whole = sp->valid || (held && !sp->key.one_granule);
-	MapKey		now;
-	bool		keyed = false;
+	MapKey		now = {.part_id = entry->part_id,.part_gen = pin->part_gen};
+	bool		keyed = map_key_now(ds, entry, pin, &now);
 	MemoryContext map_cx;
 	MemoryContext old;
 	SiftColDeltaPrune prune = {.part_gen = pin->part_gen,.by_granule = !whole,.granule_lo = granule_id,.granule_hi = granule_id,.attnum_bloom = ds->attnum_bloom};
@@ -396,24 +408,21 @@ scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entr
 	SiftColDeltaPartMap *loaded;
 
 	sp->valid = true;
-	if (held)
-	{
-		keyed = map_key_now(ds, entry, pin, granule_id, !whole, &now);
-		if (keyed && map_key_same(&now, &sp->key))
-			return;
-	}
+	now.one_granule = !whole;
+	now.granule = whole ? 0 : granule_id;
+	if (held && keyed && map_key_same(&now, &sp->key))
+		return;
 	sift_col_delta_part_map_unref(sp->map);
 	sp->map = NULL;
-	keyed = map_key_now(ds, entry, pin, granule_id, false, &now);
 	if (sift_col_delta_mapcache_get(ds->rel, entry, pin->part_gen, pin->part->hdr.ngranules, ds->vis, ds->attnum_bloom, &ds->looks, &loaded, &settled))
 	{
+		now.one_granule = false;
+		now.granule = 0;
 		sp->map = loaded;
-		sp->key = keyed ? now : (MapKey) {.part_id = entry->part_id,.part_gen = pin->part_gen};
+		sp->key = now;
 		sp->retained = keyed && settled;
 		return;
 	}
-	now.one_granule = !whole;
-	now.granule = whole ? 0 : granule_id;
 	map_cx = sift_col_delta_part_map_context(ds->cx);
 	old = MemoryContextSwitchTo(map_cx);
 	loaded = load_part_map(ds->rel, entry, &prune, pin->part->hdr.ngranules, ds->vis, 0, &settled);
