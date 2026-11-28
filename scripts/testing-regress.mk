@@ -53,6 +53,7 @@ TESTING_REGRESS += agg/join/asof_filter
 TESTING_REGRESS += agg/join/filter_elem_text
 TESTING_REGRESS += agg/join/flip_probe_consolidated
 TESTING_REGRESS += agg/join/parity
+TESTING_REGRESS += agg/join/semi_distinct
 TESTING_REGRESS += agg/join/table_parity
 TESTING_REGRESS += agg/join/true
 TESTING_REGRESS += agg/join_lookup

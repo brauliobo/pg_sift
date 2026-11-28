@@ -275,6 +275,7 @@ sift_set_join_pathlist(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outer
 	{
 		sift_agg_v6_join_paths(root, joinrel, outerrel, innerrel, jointype, extra);
 		sift_agg_v6_asof_paths(root, joinrel, outerrel, innerrel, jointype, extra);
+		sift_agg_v6_semi_paths(root, joinrel, outerrel, innerrel, jointype, extra);
 	}
 	if (!holds_all_rels(root, joinrel))
 		carry_join_scores(root, joinrel);
