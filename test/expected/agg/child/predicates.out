@@ -187,8 +187,8 @@ $q$);
 (1 row)
 
 -- A predicate-only lookup examines every candidate for each distinct input tuple.
--- Planning this large child must account for that work without executing the cross product: the scan is priced at 1,394,099 here (floor 1,000,000 below). The normal plan,
--- priced for the join's rows too, is 1.7 s against 0.7 s for the scan (PostgreSQL's own price for it is 791,615), so the scan is the plan the planner takes.
+-- Planning this large child must account for that work without executing the cross product: each of the 49.9M candidate pairs builds a tuple and runs the condition,
+-- as PostgreSQL's nested loop does. The scan is priced at 915,728 here against 791,031 for the nested loop (3.3 s against 3.1 s), so the nested loop is the plan taken.
 DO $$
 DECLARE l text;
   q text = $q$SELECT count(*) FROM events f JOIN generate_series(1, 50000) g(n) ON g.n < f.id WHERE f.id < 1000$q$;
