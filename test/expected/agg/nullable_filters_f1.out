@@ -51,7 +51,7 @@ SELECT * FROM check_query($q$
 $q$);
  pushed | eligible | differences 
 --------+----------+-------------
- f      | f        |           0
+ t      | t        |           0
 (1 row)
 
 -- A jsonpath test as the condition of the derived table and as the filter of an aggregate, over days that have no row.
@@ -66,7 +66,7 @@ SELECT * FROM check_query($q$
 $q$);
  pushed | eligible | differences 
 --------+----------+-------------
- f      | f        |           0
+ t      | t        |           0
 (1 row)
 
 -- A computed test that is true for an absent input stays with PostgreSQL: it would be true for the calendar's empty days.

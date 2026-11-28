@@ -781,7 +781,6 @@ sift_v6_add_join_path(V6Plan *p, List *group_exprs, List *having, List *child_pa
 	add_path(p->out, &cp->path);
 }
 
-
 void
 sift_v6_add_group_path(V6Plan *p, RelOptInfo *output_rel, List *group_exprs, List *having)
 {
@@ -849,7 +848,6 @@ group_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel
 void
 sift_agg_v6_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
 {
-
 	if (stage == UPPERREL_DISTINCT)
 	{
 		sift_v6_distinct_paths(root, input_rel, output_rel);

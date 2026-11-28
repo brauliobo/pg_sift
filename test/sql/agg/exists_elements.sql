@@ -170,13 +170,16 @@ SELECT * FROM check_query($q$
    WHERE o.score IS NOT NULL AND o.category = CASE e.kind WHEN 'a' THEN 'catg_l' ELSE 'catg_a' END)
  GROUP BY r.key
 $q$);
-SELECT * FROM check_query($q$
+-- The CASE beside a map unnest needs separate element streams.
+SELECT pushed AS expected_push, eligible AS expected_eligibility, differences
+FROM check_query($q$
  SELECT e.kind, r.key, count(*) AS n FROM facts f JOIN dim_a e ON e.id = f.dim_a_id CROSS JOIN LATERAL jsonb_each(f.metrics) r
  WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.document -> 'parts') AS o(category text, val text, score float8, dir_a text)
    WHERE o.category = CASE e.kind WHEN 'a' THEN 'catg_l' END)
  GROUP BY 1, 2
 $q$);
-SELECT * FROM check_query($q$
+SELECT pushed AS expected_push, eligible AS expected_eligibility, differences
+FROM check_query($q$
  SELECT e.kind, r.key, count(*) AS n FROM facts f JOIN dim_a e ON e.id = f.dim_a_id CROSS JOIN LATERAL jsonb_each(f.metrics) r
  WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.document -> 'parts') AS o(category text, val text, score float8, dir_a text)
    WHERE o.dir_a = CASE WHEN e.kind IS NULL THEN 'flat' WHEN e.kind = 'a' AND f.id > 15000 THEN 'up' ELSE 'down' END)
@@ -192,11 +195,11 @@ CREATE FUNCTION dq() RETURNS text LANGUAGE sql AS $f$
   WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.document -> $$parts$$) AS o(category text, val text, score float8, dir_a text)
    WHERE o.category = CASE e.kind WHEN $$a$$ THEN $$catg_l$$ ELSE $$catg_a$$ END) GROUP BY r.key'
 $f$;
-SELECT 'dropped by the join' AS dirty_row, * FROM check_error(dq());
+SELECT 'dropped by the join' AS dirty_row, pushed AS expected_push, same, message FROM check_error(dq());
 INSERT INTO dirty_facts VALUES (90002, 4, '{"parts": "x"}', '{}');
-SELECT 'kept, no pair' AS dirty_row, * FROM check_error(dq());
+SELECT 'kept, no pair' AS dirty_row, pushed AS expected_push, same, message FROM check_error(dq());
 UPDATE dirty_facts SET metrics = '{"m_total": 1}' WHERE id = 90002;
-SELECT 'kept' AS dirty_row, * FROM check_error(dq());
+SELECT 'kept' AS dirty_row, pushed AS expected_push, same, message FROM check_error(dq());
 DROP FUNCTION check_query(text), check_error(text), dq();
 DROP TABLE facts, raising, dirty_facts, dim_a, mappings, dates, days_dup;
 DROP EXTENSION pg_sift;
