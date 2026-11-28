@@ -139,7 +139,7 @@ stock	share_of_total	scan	0.13	0.54
 stock	skew_heaviest_parents	scan	0.13	0.54
 stock	skew_join_rows_read	either	0.85	3.4
 stock	skew_rarest_parents	scan	0.13	0.54
-stock	spine_derived_cells	normal	1.2	4.7
+stock	spine_derived_cells	scan	0.37	1.5
 stock	spine_dims_cross	scan	0.10	0.41
 stock	spine_expression_key	scan	0.12	0.49
 stock	spine_range_join	scan	0.29	1.2
@@ -316,7 +316,7 @@ stock4t	share_of_total	scan	0.13	0.54
 stock4t	skew_heaviest_parents	scan	0.13	0.54
 stock4t	skew_join_rows_read	either	0.85	3.4
 stock4t	skew_rarest_parents	scan	0.13	0.54
-stock4t	spine_derived_cells	normal	1.2	4.7
+stock4t	spine_derived_cells	scan	0.37	1.5
 stock4t	spine_dims_cross	scan	0.10	0.41
 stock4t	spine_expression_key	scan	0.12	0.49
 stock4t	spine_range_join	scan	0.29	1.2
@@ -1379,7 +1379,7 @@ tuned	dimexpr_dim_c	scan	0.23	0.92
 tuned	dimexpr_few_sets	normal	0.58	2.3
 tuned	dimexpr_two	scan	0.22	0.87
 tuned	dimfull_dim_b	scan	0.058	0.23
-tuned	dimrate_one	scan	0.052	0.21
+tuned	dimrate_one	scan	0.019	0.077
 tuned	dimrate_two	scan	0.22	0.87
 tuned	dimright_dim_c	scan	0.24	0.95
 tuned	dimright_filtered	scan	0.27	1.1
@@ -1458,8 +1458,8 @@ tuned	partitions_group	either	0.054	0.22
 tuned	partitions_join	scan	0.062	0.25
 tuned	partitions_top	either	0.056	0.23
 tuned	point_day_count	normal	1.1	4.5
-tuned	point_days_ten	normal	0.55	2.2
-tuned	point_days_three	normal	0.91	3.6
+tuned	point_days_ten	scan	0.35	1.4
+tuned	point_days_three	scan	0.38	1.5
 tuned	range_only_by_month	either	0.19	0.76
 tuned	rank_within_month	scan	0.060	0.24
 tuned	running_total	scan	0.066	0.27
@@ -1477,16 +1477,16 @@ tuned	search_topk_ranked	scan	0.50	2.0
 tuned	select_distinct	scan	0.041	0.17
 tuned	share_of_total	scan	0.037	0.15
 tuned	skew_heaviest_parents	scan	0.077	0.31
-tuned	skew_join_rows_read	either	0.82	3.3
+tuned	skew_join_rows_read	either	0.25	1.0
 tuned	skew_rarest_parents	either	0.066	0.27
-tuned	spine_derived_cells	normal	1.2	4.7
+tuned	spine_derived_cells	scan	0.15	0.61
 tuned	spine_dims_cross	scan	0.084	0.33
 tuned	spine_expression_key	scan	0.035	0.14
 tuned	spine_range_join	either	0.19	0.78
 tuned	spine_series	normal	0.81	3.2
 tuned	spine_span_kind	normal	0.63	2.5
 tuned	star_left_dim	scan	0.047	0.19
-tuned	star_selective_dim	scan	0.15	0.59
+tuned	star_selective_dim	scan	0.068	0.27
 tuned	star_snowflake_sip	scan	0.078	0.31
 tuned	star_two_dims	scan	0.074	0.30
 tuned	sub_latest_id_per_parent	normal	31	130

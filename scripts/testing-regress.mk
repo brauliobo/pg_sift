@@ -95,6 +95,7 @@ TESTING_REGRESS += agg/limit_refusals
 TESTING_REGRESS += agg/live_suites
 TESTING_REGRESS += agg/lookup/chain
 TESTING_REGRESS += agg/lookup/index_keys
+TESTING_REGRESS += agg/lookup/rows_read_f1
 TESTING_REGRESS += agg/lookup/scan_memory
 TESTING_REGRESS += agg/lookup_nan
 TESTING_REGRESS += agg/mapped_direct_values

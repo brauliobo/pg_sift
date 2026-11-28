@@ -105,11 +105,11 @@ SELECT name, topn_plan(q) AS topn, topn_plan(q, true) AS forced, rows_equal(q) A
  a lookup again of the joined column      | t    | t      | t
  ascending                                | t    | t      | t
  column of the joined table               | t    | t      | t
- columns of two joined tables, scope      | f    | t      | t
+ columns of two joined tables, scope      | t    | t      | t
  columns with NULLs, a total              | t    | t      | t
  exists                                   | t    | t      | t
  in a join                                | t    | t      | t
- in a list                                | f    | t      | t
+ in a list                                | t    | t      | t
  in one table                             | t    | t      | t
  joined by a column that is not unique    | f    | f      | t
  no scope                                 | t    | t      | t
@@ -125,7 +125,7 @@ SELECT name, topn_plan(q) AS topn, topn_plan(q, true) AS forced, rows_equal(q) A
  scope of one key                         | f    | t      | t
  scope on the joined table                | t    | t      | t
  scope sub-select                         | t    | t      | t
- scope, two joins                         | f    | t      | t
+ scope, two joins                         | t    | t      | t
  totals of columns of the joined table    | t    | t      | t
 (26 rows)
 
