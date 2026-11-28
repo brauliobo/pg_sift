@@ -203,6 +203,8 @@ extern SiftV6Source *sift_v1_source_open(MemoryContext parent, Snapshot snap, co
 
 /* The elements of the rows of the last batch of a source opened with a SiftV1Scan.elem: one batch for each array of the scan, in its order */
 extern const SiftV1ElemBatch *const *sift_v1_source_elems(SiftV6Source *src);
+/* The units the source has decoded so far: the number of the one in hand */
+extern uint64 sift_v1_source_units(const SiftV6Source *src);
 
 /* The view of the string code of a dictionary: a string of more than 12 bytes is copied into cx */
 extern void sift_v1_strview(MemoryContext cx, SiftStrView *sv, const SiftSrcDict *dict, uint32 code);

@@ -42,9 +42,9 @@ DROP TABLE d_t_rows;
 CREATE INDEX d_t_col ON d_t USING sift_col (id, grp, doc) WITH (paths = 'doc.parts[]{c text, n int4, t text, score float8, ok bool}');
 VACUUM ANALYZE d_t;
 
--- Format 1 skips all 120 documents with no array and rereads the 30 with unstorable elements. Format 2 skips 60 documents with no array.
+-- Both formats reread the 30 documents with unstorable elements.
 SELECT pushed(rec_q('o.c, count(*), avg(o.score)')) AS pushed,
-       reread(rec_q('o.c, count(*), avg(o.score)')) = (SELECT CASE major WHEN 1 THEN 30 ELSE 90 END FROM sift.index_format('d_t_col')) AS reread_expected_rows;
+       reread(rec_q('o.c, count(*), avg(o.score)')) = 30 AS reread_expected_rows;
 SELECT same(rec_q('o.c, count(*), avg(o.score), sum(o.n), count(o.ok)')) AS all_leaves;
 SELECT same(rec_q('o.t, count(*), min(o.score), max(o.score)', 'true', 'o.t')) AS text_key;
 SELECT same(rec_q('grp, count(*), sum(o.score)', 'o.c = $$a$$', 'grp')) AS filtered_by_text;

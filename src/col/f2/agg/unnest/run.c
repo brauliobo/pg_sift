@@ -230,7 +230,7 @@ pull_spec(const UnRun *u)
 	{
 		const UnStream *st = &u->st[s];
 
-		ps.group[s] = (SiftF2PullGroup) {.leaf = st->el->group_leaf,.image = st->el->image,.nchild = st->nchild};
+		ps.group[s] = (SiftF2PullGroup) {.leaf = st->el->group_leaf,.image = st->el->image,.absent_empty = st->el->fn != SV6E_PATH,.nchild = st->nchild};
 		for (int c = 0; c < st->nchild; c++)
 			ps.group[s].child[c] = (SiftF2PullCol) {.leaf = st->el->col_leaf[c],.type = st->ctype[c],.kind = st->el->col_kind[c]};
 	}
@@ -920,6 +920,13 @@ sift_f2_unnest_open(UnRun *u, const SiftV6Spec *spec, SiftV6Group *g, Relation h
 }
 
 void
+sift_f2_unnest_pull_end(UnRun *u)
+{
+	sift_f2_unnest_count_grans(u, &(SiftF2PullStats) {0});
+	sift_f2_pull_end(u->pull);
+}
+
+void
 sift_v6_unnest_run(const SiftV6Spec *spec, SiftV6Group *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftV6ScanStats *stats, SiftV6StarRun *star)
 {
 	UnRun		run;
@@ -935,8 +942,7 @@ sift_v6_unnest_run(const SiftV6Spec *spec, SiftV6Group *g, Relation heap, Relati
 	if (map != NULL || !unnest_par(u, g))
 		while ((b = sift_f2_pull_next(u->pull)) != NULL)
 			sift_f2_unnest_batch(u, b);
-	sift_f2_unnest_count_grans(u, &(SiftF2PullStats) {0});
-	sift_f2_pull_end(u->pull);
+	sift_f2_unnest_pull_end(u);
 	if (map != NULL)
 		sift_v6_map_preagg_end(map);
 	sift_f2_unnest_close(u);

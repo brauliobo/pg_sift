@@ -46,6 +46,8 @@ SELECT sift._test_explain_v6(4, 'json');
          "Scanned": 112,                                                               +
          "Pruned By Zone Map": 68,                                                     +
          "Pruned By Skip Index": 84,                                                   +
+         "Pruned By Search": 0,                                                        +
+         "Read Again From The Heap": 0,                                                +
          "Pruned By Dictionary": 0,                                                    +
          "Answered By Pre-aggregate": 0,                                               +
          "Corrected For Dead Rows": 0,                                                 +

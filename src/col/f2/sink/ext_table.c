@@ -115,7 +115,7 @@ table_layout(SiftF2Pull *p, int g)
 	{
 		lengths[r] = cv->isnull[r] ? 0 : (uint32) cv->i[r];
 		offsets[r + 1] = offsets[r] + lengths[r];
-		p->poison[r >> 6] |= (uint64) (cv->tag != NULL && cv->tag[r] != 0) << (r & 63);
+		p->poison[r >> 6] |= (uint64) (cv->tag != NULL && sift_f2_pull_array_unheld(cv->tag[r], p->spec.group[g].absent_empty)) << (r & 63);
 		gr->doc_valid[r >> 6] |= (uint64) !cv->isnull[r] << (r & 63);
 	}
 	for (uint32 k = 0; k <= (p->n + 63) / 64; k++)

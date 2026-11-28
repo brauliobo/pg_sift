@@ -546,7 +546,7 @@ begin_group(SiftF2Pull *p, int g)
 	sift_granule_tags(&p->gv, gl, tag);
 	for (uint32 r = 0; r < p->n; r++)
 	{
-		p->poison[r >> 6] |= (uint64) (tag[r] != 0) << (r & 63);
+		p->poison[r >> 6] |= (uint64) sift_f2_pull_array_unheld(tag[r], p->spec.group[g].absent_empty) << (r & 63);
 		gr->doc_valid[r >> 6] |= (uint64) !isnull[r] << (r & 63);
 	}
 	gr->n_elems = gr->lay.n_elems;

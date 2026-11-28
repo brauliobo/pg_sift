@@ -652,6 +652,12 @@ v1_next(SiftV6Source *base, SiftV6Batch *out)
 	return got;
 }
 
+uint64
+sift_v1_source_units(const SiftV6Source *base)
+{
+	return ((const SiftV1Src *) base)->units_read;
+}
+
 const SiftV1ElemBatch *const *
 sift_v1_source_elems(SiftV6Source *base)
 {

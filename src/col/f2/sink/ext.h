@@ -56,6 +56,7 @@ typedef struct SiftF2PullGroup
 {
 	int			leaf;
 	SiftArrKind image;			/* 0: a leaf of lengths */
+	bool		absent_empty;	/* the consumer takes the array of a document through ->: one that is no object has no element and is no poison (a lax jsonpath unwraps an array: it reads the row) */
 	int			nchild;
 	SiftF2PullCol child[SIFT_F2_PULL_MAX_CHILD];
 } SiftF2PullGroup;
