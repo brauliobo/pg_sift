@@ -496,8 +496,9 @@ tbl_unit_rollup(void *impl, const SiftSrcUnit *unit, int list, const SiftSrcRoll
 {
 	SiftV1Tbl  *t = impl;
 	const TblPart *p = unit->priv;
+	const int	col = list < 0 ? -1 : p->col[list];
 
-	return sift_v1_unit_rollup(&p->unit, list, unit_cx(t), p->col, p->leaf_of_col, need, t->rdict, r);
+	return (list < 0 || col >= 0) && sift_v1_unit_rollup(&p->unit, col, unit_cx(t), p->col, p->leaf_of_col, need, t->rdict, r);
 }
 
 static bool

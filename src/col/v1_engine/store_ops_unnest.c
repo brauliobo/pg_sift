@@ -637,7 +637,7 @@ sift_v1_unnest_open(UnRun *u, const SiftV6Spec *spec, SiftV6Group *g, Relation h
 			u->mvalid[i] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
 		}
 	source_input(u, heap, index);
-	u->cube = sift_v1_unnest_cube_begin(u);
+	u->cube = sift_v1_unnest_cube_begin(u, spec->is_table ? heap : index);
 	u->elems = elem_zone(u);
 }
 

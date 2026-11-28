@@ -216,8 +216,11 @@ extern void sift_v1_unnest_batch(UnRun *u, const SiftV6Batch *b, const SiftV1Ele
 /* the rows of the superblocks of range (NULL: every row) into the groups of the open run; keys: those of the dimensions of a star join, which prune the units it reads */
 extern void sift_v1_unnest_read(UnRun *u, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const SiftV1Range *range);
 extern void sift_v1_unnest_close(UnRun *u);
-/* store_ops_unnest_cube.c: the sink that answers units of the open run from the rollup of their array, into the group of its pipe; NULL when the statement is not one the rollups hold */
-extern SiftV1UnitSink *sift_v1_unnest_cube_begin(UnRun *u);
+/*
+ * store_ops_unnest_cube.c: the sink that answers units of the open run over host (the index, or the sift_table) from the rollup of their array, into the group of its pipe; NULL when the
+ * statement is not one the rollups hold
+ */
+extern SiftV1UnitSink *sift_v1_unnest_cube_begin(UnRun *u, Relation host);
 /*
  * store_ops_unnest_count.c: the sink that answers count(*) of the rows whose list owns one value from the point directories of the segments, into the group of the pipe of the open run, next the
  * sink of the units it does not answer (NULL: they are read); next when the statement is no such count. Not for a participant of a parallel run, whose morsels split the units of a segment

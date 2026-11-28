@@ -222,7 +222,7 @@ offer(void *arg, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
 }
 
 SiftV1UnitSink *
-sift_v1_unnest_cube_begin(UnRun *u)
+sift_v1_unnest_cube_begin(UnRun *u, Relation host)
 {
 	UnCube	   *c;
 	uint64		dims;
@@ -231,7 +231,7 @@ sift_v1_unnest_cube_begin(UnRun *u)
 		return NULL;
 	c = palloc0(sizeof(UnCube));
 	*c = (UnCube) {.sink = {.offer = offer,.arg = c},.u = u,.list = u->espec[0].group_leaf,.dims = dims};
-	if (u->x->heap_where != NIL && (c->rows = sift_v1_zone_tests(u->index, sift_v1_reader_of(false)->layout(u->index), u->x->heap_where)) == NULL)
+	if (u->x->heap_where != NIL && (c->rows = sift_v1_zone_tests(host, sift_v1_reader_of(u->spec->is_table)->layout(host), u->x->heap_where)) == NULL)
 		return NULL;
 	c->meas = palloc(u->spec->naggs * sizeof(int));
 	c->acc = palloc(SIFT_VEC_LEN * u->spec->naggs * sizeof(V6Acc));
