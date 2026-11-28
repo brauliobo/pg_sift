@@ -34,32 +34,32 @@ INSERT INTO qs VALUES ('dim_a0'), ('dim_a1 OR dim_a2'), ('dim_a3 dim_a4'), ('dim
 
 -- nothing kept: the reference (every pass copies all)
 SET sift.backend_cache_kb = 0;
-CREATE TEMP TABLE ref AS SELECT t, q, up, top(t, q, up) AS a FROM qs, unnest(ARRAY['docs_a', 'docs_b']::regclass[]) t, (VALUES (true), (false)) u (up);
+CREATE TABLE blob_cache_ref AS SELECT t, q, up, top(t, q, up) AS a FROM qs, unnest(ARRAY['docs_a', 'docs_b']::regclass[]) t, (VALUES (true), (false)) u (up);
 SELECT found() AS found_nothing;
 SELECT copied() AS all_bytes \gset
 RESET sift.backend_cache_kb;
 
 -- the first pass finds what its own queries repeat, the second one copies only the blobs under 8 kB, which are not kept
 SELECT count(*) > 0 AS reset FROM sift._test_read_stats(true);
-SELECT t, q, up FROM ref WHERE top(t, q, up) IS DISTINCT FROM a;
+SELECT t, q, up FROM blob_cache_ref WHERE top(t, q, up) IS DISTINCT FROM a;
 SELECT copied() AS first_pass \gset
 SELECT :first_pass < :all_bytes AS first_pass_copies_less, found() > 0 AS first_pass_found;
 SELECT count(*) > 0 AS reset FROM sift._test_read_stats(true);
-SELECT t, q, up FROM ref WHERE top(t, q, up) IS DISTINCT FROM a;
+SELECT t, q, up FROM blob_cache_ref WHERE top(t, q, up) IS DISTINCT FROM a;
 SELECT copied() AS second_pass \gset
 SELECT :second_pass < :first_pass AS second_pass_copies_less, found() > 0 AS found;
 -- two indexes of one layout (same generation, offsets and sizes), each with its own rows
-SELECT t, up, a FROM ref WHERE q = 'dim_a0' ORDER BY t, up;
+SELECT t, up, a FROM blob_cache_ref WHERE q = 'dim_a0' ORDER BY t, up;
 
 -- a rebuilt index has a file of its own: the first pass copies again, with the same answers
 SET client_min_messages = warning;
 REINDEX INDEX docs_a_idx;
 RESET client_min_messages;
 SELECT count(*) > 0 AS reset FROM sift._test_read_stats(true);
-SELECT t, q, up FROM ref WHERE t = 'docs_a'::regclass AND top(t, q, up) IS DISTINCT FROM a;
+SELECT t, q, up FROM blob_cache_ref WHERE t = 'docs_a'::regclass AND top(t, q, up) IS DISTINCT FROM a;
 SELECT copied() AS rebuilt_first \gset
 SELECT count(*) > 0 AS reset FROM sift._test_read_stats(true);
-SELECT t, q, up FROM ref WHERE t = 'docs_a'::regclass AND top(t, q, up) IS DISTINCT FROM a;
+SELECT t, q, up FROM blob_cache_ref WHERE t = 'docs_a'::regclass AND top(t, q, up) IS DISTINCT FROM a;
 SELECT :rebuilt_first > copied() AS copies_again;
 
 -- a second segment of the index (same layout, another generation) is read from its own blobs
@@ -82,17 +82,22 @@ SELECT count(*) AS deleted_found FROM docs_a WHERE body @@> 'dim_a0' AND id % 3 
 -- a budget below the working set (the blobs of the six terms are 9 kB each and are kept up to a quarter of the budget, so 4 fit; the shared blob
 -- of 35 kB is not kept): blobs go out as others come in, none that a cursor holds (the query of the six terms finds the budget full of its own
 -- and copies the others for itself), and the answers are those of the backend that keeps nothing
-SELECT t, q, up FROM ref WHERE top(t, q, up) IS DISTINCT FROM a AND t = 'docs_b'::regclass;
-SELECT max(value) FILTER (WHERE key = 'cache_bytes') - max(value) FILTER (WHERE key = 'segcache_bytes') AS others FROM sift._test_read_stats() \gset
-SELECT set_config('sift.backend_cache_kb', ((:others + 40 * 1024 + 1023) / 1024)::text, false) IS NOT NULL AS sized;
+-- Start the constrained pass in a fresh backend so earlier passes cannot leave cache allocations behind.
+\c -
+SELECT t, q, up FROM blob_cache_ref WHERE top(t, q, up) IS DISTINCT FROM a AND t = 'docs_b'::regclass;
+-- Use the memory of the empty cache as the baseline: setting the limit can evict more than segment blobs.
+SET sift.backend_cache_kb = 0;
+SELECT value AS idle_bytes FROM sift._test_read_stats() WHERE key = 'cache_bytes' \gset
+SELECT set_config('sift.backend_cache_kb', ((:idle_bytes + 40 * 1024 + 1023) / 1024)::text, false) IS NOT NULL AS sized;
 SELECT count(*) > 0 AS reset FROM sift._test_read_stats(true);
-SELECT t, q, up FROM ref WHERE top(t, q, up) IS DISTINCT FROM a AND t = 'docs_b'::regclass;
-SELECT t, q, up FROM ref WHERE top(t, q, up) IS DISTINCT FROM a AND t = 'docs_b'::regclass;
+SELECT t, q, up FROM blob_cache_ref WHERE top(t, q, up) IS DISTINCT FROM a AND t = 'docs_b'::regclass;
+SELECT t, q, up FROM blob_cache_ref WHERE top(t, q, up) IS DISTINCT FROM a AND t = 'docs_b'::regclass;
 SELECT max(value) FILTER (WHERE key = 'blob_hits') > 0 AS found, max(value) FILTER (WHERE key = 'segcache_evicted') > 0 AS evicted,
 	   max(value) FILTER (WHERE key = 'segcache_refused') > 0 AS refused, max(value) FILTER (WHERE key = 'cache_bytes') <= pg_size_bytes(current_setting('sift.backend_cache_kb')) AS kept_within_budget
 FROM sift._test_read_stats();
 RESET sift.backend_cache_kb;
 
+DROP TABLE blob_cache_ref;
 DROP TABLE docs_a;
 DROP TABLE docs_b;
 DROP FUNCTION copied();
