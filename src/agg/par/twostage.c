@@ -5,7 +5,7 @@
  * run of one process hands nothing to anyone); the others hand their groups to the partitions as records and take no further part. A table that passes its share of the hash memory is handed over at once, and
  * a chunk pool that ran out (the partitions went to files) is noted: both mean the groups are many, and the flag escalated says so. Barrier: the records are all written. Phase 1: with the flag clear the
  * keeper merges the partitions into its table and emits it, and the others return no tuple; with it set every participant (the keeper hands its table over first, a second barrier) finishes whole
- * partitions and emits them itself, as the radix strategy does.
+ * partitions and emits them itself, as the radix strategy does. The keeper keeps its writer open through the first barrier so the final export appends to any earlier spills.
  *
  * A participant that comes after the barrier has nothing to scan, nothing to hand over and no table: it leaves and returns no tuple.
  */
@@ -39,8 +39,8 @@ scan_and_hand_over(SiftV6ParRun *r)
 		sift_v6_par_export(r);
 		r->eng->local_free(r->local);
 		r->local = NULL;
+		sift_v6_par_finish_stages(r);
 	}
-	sift_v6_par_finish_stages(r);
 	BarrierArriveAndWait(&r->hdr->phase_barrier, sift_v6_par_barrier_event());
 	return keeper;
 }
@@ -55,7 +55,6 @@ merge_all_parts(SiftV6ParRun *r)
 static void
 hand_over_keeper(SiftV6ParRun *r)
 {
-	r->rl = sift_radix_local_new_raw(r->coord);
 	sift_v6_par_export(r);
 	r->eng->local_free(r->local);
 	r->local = NULL;
@@ -72,6 +71,7 @@ run_body(SiftV6ParRun *r)
 		sift_v6_par_leave(r);
 		if (keeper)
 		{
+			sift_v6_par_finish_stages(r);
 			merge_all_parts(r);
 			r->eng->local_finish(r->local);
 		}
