@@ -74,10 +74,15 @@ extern double sift_v6_join_key_pairs(PlannerInfo *root, const SiftV6JoinShape *s
 /* The lookups inside the nullable side of the LEFT JOIN of the element match no row for a pair without one, and no condition but their keys joins them there */
 extern bool sift_v6_join_elem_nest_ok(const SiftV6JoinShape *sh);
 
+/* what reading the dimension with path into the table of the lookup costs, and crossing it with every fact row when it has no key */
+extern Cost sift_v6_join_dim_load(const SiftV6JoinShape *sh, const SiftV6JoinDim *d, const Path *path);
+
 /*
- * An inner dimension of one relation, or a semi one (an EXISTS of a list of ids), whose keys are all keys of another inner one (a list of ids joined to the table of their rows, both to the same
- * column of the fact table) is joined to it in the plan of that one, when PostgreSQL's plan of the join of the two (the ids probing an index of the table) reads less than the two read whole: no
- * fact row the join of the two drops would have met both, and a fact row meets the rows of the join as it met the rows of each (a semi one joins as its distinct keys)
+ * An inner dimension whose keys are all probed by columns of another one (a table of the sets the rows of a dimension name, or of their tenants: a snowflake) or by the columns another one is
+ * probed by (a list of ids joined to the table of their rows, both to one column of the fact table, or a semi one: an EXISTS of a list of ids, which joins as its distinct keys), or that has no
+ * key, is joined to it in the plan of that one when PostgreSQL's plan of the join of the two loads for less than the two (the keys of the rows one keeps drive an index of the other; a fact row
+ * is crossed with no table), or, of one reached through the other alone (which no lookup of the fact table reads), fits the share of work_mem where they do not. A fact row meets the rows of
+ * the join as it met the rows of each, and a chain of them is joined one dimension at a time
  */
 extern void sift_v6_join_chain_dims(PlannerInfo *root, SiftV6JoinShape *sh);
 

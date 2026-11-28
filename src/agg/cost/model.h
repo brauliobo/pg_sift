@@ -49,6 +49,12 @@
 #define SIFT_STAR_DENSE_PROBE_OPS	0.5
 #define SIFT_STAR_LOAD_OPS			2.0
 #define SIFT_STAR_DENSE_LOAD_OPS	1.0
+/*
+ * a btree scan of a table the cache holds: the descent of the index to a key (1.1 us warm: 1,400 probes of one row each ran 2.26 ms), and the visit of a page of the heap its next entry is on
+ * (0.28 us: an entry of rows scattered over the pages took 0.52 us, one of rows that share pages 0.24 us); the entry and its row cost cpu_index_tuple_cost and cpu_tuple_cost
+ */
+#define SIFT_INDEX_DESCENT_OPS	27.0
+#define SIFT_HEAP_VISIT_OPS		7.0
 
 typedef struct SiftCostInputs
 {

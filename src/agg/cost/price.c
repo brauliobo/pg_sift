@@ -4,6 +4,7 @@
 #include "access/sysattr.h"
 #include "access/table.h"
 #include "catalog/index.h"
+#include "catalog/pg_am_d.h"
 #include "catalog/pg_statistic.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/bitmapset.h"
@@ -685,14 +686,15 @@ sift_v6_rel_read_cost(const RelOptInfo *rel)
 	return sift_agg_cold_share(rel->pages) * rel->pages * spc_seq + rel->baserestrictcost.startup + rel->tuples * (cpu_tuple_cost + rel->baserestrictcost.per_tuple);
 }
 
-/* a probe of an index of a relation the cache holds, for each loop of a nested loop: the entries and rows it finds and the operators of a descent, and its page reads for the share the cache does not hold */
+/* a scan of an index of a relation the cache holds that gives rows rows: its descents, the entries and rows it finds and the heap pages they are on, and its page reads for the share the cache does not hold */
 static Cost
-probe_cost(const Path *probe)
+cached_index_cost(const Path *scan, double rows, double descents)
 {
-	const RelOptInfo *rel = probe->parent;
-	const Cost	cpu = Max(probe->rows, 1.0) * (cpu_index_tuple_cost + cpu_tuple_cost + rel->baserestrictcost.per_tuple) + ceil(log2(Max(rel->tuples, 2.0))) * cpu_operator_cost;
+	const RelOptInfo *rel = scan->parent;
+	const Cost	cpu = (descents * SIFT_INDEX_DESCENT_OPS + Min(rows, Max((double) rel->pages, 1.0)) * SIFT_HEAP_VISIT_OPS) * cpu_operator_cost +
+		rows * (cpu_index_tuple_cost + cpu_tuple_cost + rel->baserestrictcost.per_tuple);
 
-	return Min(cpu + sift_agg_cold_share(rel->pages) * probe->total_cost, probe->total_cost);
+	return Min(cpu + sift_agg_cold_share(rel->pages) * scan->total_cost, scan->total_cost);
 }
 
 /* the inner side of a nested loop that probes an index for each row of its outer side */
@@ -717,26 +719,66 @@ passed_on(const Path *child)
 	return NULL;
 }
 
-Cost
-sift_v6_dim_cost(const Path *child)
+/* the IN lists of the keys of an index scan */
+static double
+in_list_keys(const IndexPath *ip)
+{
+	double		keys = 1;
+
+	foreach_node(IndexClause, ic, ip->indexclauses)
+		if (IsA(ic->rinfo->clause, ScalarArrayOpExpr))
+			keys *= Max(sift_v6_const_array_len(lsecond(((const ScalarArrayOpExpr *) ic->rinfo->clause)->args)), 1);
+	return keys;
+}
+
+/* the btree scan a plan reads a relation with for the keys of IN lists: an index scan, or the one of a bitmap scan; NULL for none */
+static const IndexPath *
+keyed_scan_of(const Path *p)
+{
+	if (IsA(p, BitmapHeapPath))
+		p = ((const BitmapHeapPath *) p)->bitmapqual;
+	return IsA(p, IndexPath) && ((const IndexPath *) p)->indexinfo->relam == BTREE_AM_OID && in_list_keys((const IndexPath *) p) > 1 ? (const IndexPath *) p : NULL;
+}
+
+/* the price of a dimension read with child (sift_v6_dim_cost); keyed: a btree read for the keys of IN lists as the cache holds its pages too (sift_v6_read_cost) */
+static Cost
+dim_price(const Path *child, bool keyed)
 {
 	const RelOptInfo *rel = child->parent;
 	const Path *sub = passed_on(child);
+	const IndexPath *ip = keyed && child->param_info == NULL ? keyed_scan_of(child) : NULL;
 	Cost		spc_seq;
 
 	if (sub != NULL)
-		return sift_v6_dim_cost(sub) + child->total_cost - sub->total_cost;
-	if (IsA(child, NestPath) && is_probe(((const JoinPath *) child)->innerjoinpath))
+		return dim_price(sub, keyed) + child->total_cost - sub->total_cost;
+	if (IsA(child, NestPath))
 	{
 		const JoinPath *jp = (const JoinPath *) child;
+		const Path *outer = jp->outerjoinpath,
+				   *inner = jp->innerjoinpath;
 
-		return sift_v6_dim_cost(jp->outerjoinpath) + jp->outerjoinpath->rows * probe_cost(jp->innerjoinpath) + child->rows * cpu_tuple_cost;
+		if (is_probe(inner))
+			return dim_price(outer, keyed) + outer->rows * cached_index_cost(inner, inner->rows, 1) + child->rows * cpu_tuple_cost;
+		return dim_price(outer, keyed) + dim_price(inner, keyed) + child->total_cost - outer->total_cost - inner->total_cost;
 	}
-
+	if (ip != NULL)
+		return cached_index_cost(child, child->rows, Min(in_list_keys(ip), Max((double) ip->indexinfo->pages, 1.0)));
 	if (child->pathtype != T_SeqScan)
 		return child->total_cost;
 	get_tablespace_page_costs(rel->reltablespace, NULL, &spc_seq);
 	return child->total_cost - (1.0 - sift_agg_cold_share(rel->pages)) * rel->pages * spc_seq;
+}
+
+Cost
+sift_v6_dim_cost(const Path *child)
+{
+	return dim_price(child, false);
+}
+
+Cost
+sift_v6_read_cost(const Path *child)
+{
+	return dim_price(child, true);
 }
 
 /* the arrays a clause reads, each resolved from the image of its row before PostgreSQL's executor tests it */

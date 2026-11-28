@@ -93,8 +93,19 @@ extern uint32 sift_v6_const_array_len(const Node *e);
 /* What a sequential read of the relation with its own conditions costs, less the page reads of the share of its pages the cache holds, as sift_v6_dim_cost prices a dimension */
 extern Cost sift_v6_rel_read_cost(const RelOptInfo *rel);
 
-/* What the node pays to read a dimension whole: the price of its plan, less the page reads of the share of its pages the cache holds when a sequential scan takes the table */
+/*
+ * What the node pays to read a dimension whole: the price of its plan, less the page reads of the share of its pages the cache holds when a sequential scan takes the table; a nested
+ * loop is its two sides so priced, and either a probe of the cached index of the inner side for each outer row or PostgreSQL's own price of the loop's rescans and joined rows
+ */
 extern Cost sift_v6_dim_cost(const Path *child);
+
+/*
+ * The same with the btree reads for the keys of IN lists as the cache holds their pages: their descents (one a key the sorted keys do not find on a page already read), their entries and
+ * the heap pages of their rows, as the probes of a nested loop are priced. It chooses among the plans of one dimension (the keyed read or the whole one of a table the statistics say
+ * nothing of, whose index PostgreSQL prices for a heap order it does not know; the plans of the join of chained dimensions); the statement keeps PostgreSQL's price of an index read for
+ * keys, as the normal plan that reads the same index is priced
+ */
+extern Cost sift_v6_read_cost(const Path *child);
 
 /*
  * How many times more rows the key of a row owns than the mean, for column att of rel: nd * sum(freq^2) over its values, the frequencies of its most common values by PostgreSQL's
