@@ -596,8 +596,9 @@ GRANT USAGE ON SCHEMA s9 TO PUBLIC;
 SET search_path = s9, public;
 SET sift.test_create_format1 = on;
 -- The NOT EXISTS of a fact table of another access method (sift_table) is counted from a scan of the fact table, with the dimension as a lookup its rows only mark (shapes 1 and 5,
--- grouped by a column of the dimension: 2.7 to 3.0 ms against 5.3 to 5.6 ms of the normal plan's probes of the fact's btree); the EXISTS (shape 3) keeps the normal plan. A heap fact
--- table has no column index to scan: its all-visible pages give the probes of its btree from the index alone, and the normal plan (2.4 ms) stays. The answers are the same.
+-- grouped by a column of the dimension: 2.7 to 3.0 ms against 5.3 to 5.6 ms of the normal plan's probes of the fact's btree); the EXISTS (shape 3) is the count of the distinct keys of
+-- the same scan with the dimension as its lookup (3.0 ms against 6.2 ms of the semi join on the btree). A heap fact table has no column index to scan: its all-visible pages give the
+-- probes of its btree from the index alone, and the normal plan (2.4 ms) stays. The answers are the same.
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 
