@@ -71,7 +71,7 @@ SELECT * FROM phase();
  4 | t    | 
  5 | t    | summary
  6 | t    | join (the summary is not exact for the snapshot)
- 7 | t    | join (the summary is not exact for the snapshot)
+ 7 | t    | ring
 (7 rows)
 
 -- workers allowed and the price of a Gather at zero: every read answers as the join
@@ -100,7 +100,7 @@ SELECT * FROM phase();
  4 | t    | 
  5 | t    | summary
  6 | t    | join (the summary is not exact for the snapshot)
- 7 | t    | join (the summary is not exact for the snapshot)
+ 7 | t    | ring
 (7 rows)
 
 REINDEX INDEX events_col;
@@ -113,7 +113,7 @@ SELECT * FROM phase();
  4 | t    | 
  5 | t    | summary
  6 | t    | join (the summary is not exact for the snapshot)
- 7 | t    | join (the summary is not exact for the snapshot)
+ 7 | t    | ring
 (7 rows)
 
 -- facts deleted: the heap says which entries are live, in every key of their entity; a VACUUM and a rewrite keep it so
@@ -127,7 +127,7 @@ SELECT * FROM phase();
  4 | t    | scan of the facts (the members of the key)
  5 | t    | summary
  6 | t    | join (the summary is not exact for the snapshot)
- 7 | t    | join (the summary is not exact for the snapshot)
+ 7 | t    | ring
 (7 rows)
 
 VACUUM events;
@@ -140,7 +140,7 @@ SELECT * FROM phase();
  4 | t    | scan of the facts (the members of the key)
  5 | t    | summary
  6 | t    | join (the summary is not exact for the snapshot)
- 7 | t    | join (the summary is not exact for the snapshot)
+ 7 | t    | ring
 (7 rows)
 
 SELECT sift.col_verify('events_col', true);
@@ -160,7 +160,7 @@ SELECT * FROM phase();
  4 | t    | scan of the facts (the members of the key)
  5 | t    | summary
  6 | t    | join (the summary is not exact for the snapshot)
- 7 | t    | join (the summary is not exact for the snapshot)
+ 7 | t    | ring
 (7 rows)
 
 -- promoted, and the same after a merge (col_scope_maint has the states of the maintenance)
@@ -179,7 +179,7 @@ SELECT * FROM phase();
  4 | t    | scan of the facts (the members of the key)
  5 | t    | summary
  6 | t    | join (the summary is not exact for the snapshot)
- 7 | t    | join (the summary is not exact for the snapshot)
+ 7 | t    | ring
 (7 rows)
 
 SELECT sift.col_merge('events_col', true) >= 0 AS merged;
@@ -197,7 +197,7 @@ SELECT * FROM phase();
  4 | t    | scan of the facts (the members of the key)
  5 | t    | summary
  6 | t    | join (the summary is not exact for the snapshot)
- 7 | t    | join (the summary is not exact for the snapshot)
+ 7 | t    | ring
 (7 rows)
 
 SELECT sift.col_verify('events_col', true);

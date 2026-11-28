@@ -57,20 +57,20 @@ BEGIN
 	RETURN QUERY SELECT on_h = off_h, jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}';
 END $$;
 SELECT c.n, c.label, r.* FROM cases c, LATERAL probe(c.stmt) r ORDER BY c.n;
- n  |               label               | same |                      route                       
-----+-----------------------------------+------+--------------------------------------------------
+ n  |               label               | same |  route  
+----+-----------------------------------+------+---------
   1 | count by score, big key           | t    | 
   2 | count and sum by kind, big key    | t    | 
   3 | min and max by score, big key     | t    | 
   4 | sum, no group, two keys           | t    | 
   5 | count in a date range, big key    | t    | summary
   6 | count by kind, small key          | t    | 
-  7 | latest 20, big key                | t    | join (the summary is not exact for the snapshot)
-  8 | latest 20 with a column, mid key  | t    | join (the summary is not exact for the snapshot)
-  9 | latest 20, small key              | t    | join (the summary is not exact for the snapshot)
+  7 | latest 20, big key                | t    | ring
+  8 | latest 20 with a column, mid key  | t    | ring
+  9 | latest 20, small key              | t    | ring
  10 | earliest 20, big key              | t    | 
- 11 | latest by day, lowest id, big key | t    | join (the summary is not exact for the snapshot)
- 12 | latest 300, ties across days      | t    | join (the summary is not exact for the snapshot)
+ 11 | latest by day, lowest id, big key | t    | ring
+ 12 | latest 300, ties across days      | t    | ring
 (12 rows)
 
 -- a pair granted since the build, an event written since, and a promotion: the scope summary still gives the join's answer
@@ -87,8 +87,8 @@ SELECT c.n, r.same, r.route FROM cases c, LATERAL probe(c.stmt) r ORDER BY c.n;
   5 | t    | summary
   6 | t    | 
   7 | t    | join (the summary is not exact for the snapshot)
-  8 | t    | join (the summary is not exact for the snapshot)
-  9 | t    | join (the summary is not exact for the snapshot)
+  8 | t    | ring
+  9 | t    | ring
  10 | t    | 
  11 | t    | join (the summary is not exact for the snapshot)
  12 | t    | join (the summary is not exact for the snapshot)
@@ -101,20 +101,20 @@ SELECT sift.col_promote('events_col') IS NOT NULL AND sift.col_promote('events_t
 (1 row)
 
 SELECT c.n, r.same, r.route FROM cases c, LATERAL probe(c.stmt) r ORDER BY c.n;
- n  | same |                      route                       
-----+------+--------------------------------------------------
+ n  | same |  route  
+----+------+---------
   1 | t    | 
   2 | t    | 
   3 | t    | 
   4 | t    | 
   5 | t    | summary
   6 | t    | 
-  7 | t    | join (the summary is not exact for the snapshot)
-  8 | t    | join (the summary is not exact for the snapshot)
-  9 | t    | join (the summary is not exact for the snapshot)
+  7 | t    | ring
+  8 | t    | ring
+  9 | t    | ring
  10 | t    | 
- 11 | t    | join (the summary is not exact for the snapshot)
- 12 | t    | join (the summary is not exact for the snapshot)
+ 11 | t    | ring
+ 12 | t    | ring
 (12 rows)
 
 SELECT sift.col_verify('events_col', true), sift.col_verify('events_t_col', true);

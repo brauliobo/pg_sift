@@ -150,14 +150,14 @@ SELECT 1
 (1 row)
 
 SELECT * FROM probe()
- n |             label             | verdict |                      route                       
----+-------------------------------+---------+--------------------------------------------------
+ n |             label             | verdict |  route  
+---+-------------------------------+---------+---------
  1 | IN, tenant 1                  | same    | summary
  2 | IN, tenants 2 and 5           | same    | none
  3 | a row for each pair, tenant 1 | same    | summary
  4 | a row for each pair, tenant 3 | same    | summary
  5 | a row for each pair, tenant 5 | same    | summary
- 6 | top 5, tenant 5               | same    | join (the summary is not exact for the snapshot)
+ 6 | top 5, tenant 5               | same    | ring
 (6 rows)
 
 SELECT 2 AS n, 'a direct grant that exists, once more' AS state
@@ -168,14 +168,14 @@ SELECT 2 AS n, 'a direct grant that exists, once more' AS state
 
 INSERT INTO grants VALUES (101, 3, 1, NULL, NULL), (102, 3, 1, NULL, NULL), (103, 2, 8, NULL, NULL)
 SELECT * FROM probe()
- n |             label             | verdict |                      route                       
----+-------------------------------+---------+--------------------------------------------------
+ n |             label             | verdict |  route  
+---+-------------------------------+---------+---------
  1 | IN, tenant 1                  | same    | summary
  2 | IN, tenants 2 and 5           | same    | none
  3 | a row for each pair, tenant 1 | same    | summary
  4 | a row for each pair, tenant 3 | same    | summary
  5 | a row for each pair, tenant 5 | same    | summary
- 6 | top 5, tenant 5               | same    | join (the summary is not exact for the snapshot)
+ 6 | top 5, tenant 5               | same    | ring
 (6 rows)
 
 SELECT 3 AS n, 'one of two direct rows of a pair deleted: the pair stays' AS state
@@ -186,14 +186,14 @@ SELECT 3 AS n, 'one of two direct rows of a pair deleted: the pair stays' AS sta
 
 DELETE FROM grants WHERE id IN (101, 9)
 SELECT * FROM probe()
- n |             label             | verdict |                      route                       
----+-------------------------------+---------+--------------------------------------------------
+ n |             label             | verdict |  route  
+---+-------------------------------+---------+---------
  1 | IN, tenant 1                  | same    | summary
  2 | IN, tenants 2 and 5           | same    | none
  3 | a row for each pair, tenant 1 | same    | summary
  4 | a row for each pair, tenant 3 | same    | summary
  5 | a row for each pair, tenant 5 | same    | summary
- 6 | top 5, tenant 5               | same    | join (the summary is not exact for the snapshot)
+ 6 | top 5, tenant 5               | same    | ring
 (6 rows)
 
 SELECT 4 AS n, 'both direct rows of a pair that its group grants too deleted: the group keeps the pair' AS state
@@ -204,14 +204,14 @@ SELECT 4 AS n, 'both direct rows of a pair that its group grants too deleted: th
 
 DELETE FROM grants WHERE id IN (1, 2)
 SELECT * FROM probe()
- n |             label             | verdict |                      route                       
----+-------------------------------+---------+--------------------------------------------------
+ n |             label             | verdict |  route  
+---+-------------------------------+---------+---------
  1 | IN, tenant 1                  | same    | summary
  2 | IN, tenants 2 and 5           | same    | none
  3 | a row for each pair, tenant 1 | same    | summary
  4 | a row for each pair, tenant 3 | same    | summary
  5 | a row for each pair, tenant 5 | same    | summary
- 6 | top 5, tenant 5               | same    | join (the summary is not exact for the snapshot)
+ 6 | top 5, tenant 5               | same    | ring
 (6 rows)
 
 SELECT 5 AS n, 'one of two group grant rows soft deleted: the pair stays' AS state
@@ -222,14 +222,14 @@ SELECT 5 AS n, 'one of two group grant rows soft deleted: the pair stays' AS sta
 
 UPDATE grants SET deleted_at = now() WHERE id = 3
 SELECT * FROM probe()
- n |             label             | verdict |                      route                       
----+-------------------------------+---------+--------------------------------------------------
+ n |             label             | verdict |  route  
+---+-------------------------------+---------+---------
  1 | IN, tenant 1                  | same    | summary
  2 | IN, tenants 2 and 5           | same    | none
  3 | a row for each pair, tenant 1 | same    | summary
  4 | a row for each pair, tenant 3 | same    | summary
  5 | a row for each pair, tenant 5 | same    | summary
- 6 | top 5, tenant 5               | same    | join (the summary is not exact for the snapshot)
+ 6 | top 5, tenant 5               | same    | ring
 (6 rows)
 
 SELECT 6 AS n, 'both group grant rows soft deleted: the pair is gone (no direct row is left)' AS state
@@ -240,14 +240,14 @@ SELECT 6 AS n, 'both group grant rows soft deleted: the pair is gone (no direct 
 
 UPDATE grants SET deleted_at = now() WHERE id = 4
 SELECT * FROM probe()
- n |             label             | verdict |                      route                       
----+-------------------------------+---------+--------------------------------------------------
+ n |             label             | verdict |  route  
+---+-------------------------------+---------+---------
  1 | IN, tenant 1                  | same    | summary
  2 | IN, tenants 2 and 5           | same    | none
  3 | a row for each pair, tenant 1 | same    | summary
  4 | a row for each pair, tenant 3 | same    | summary
  5 | a row for each pair, tenant 5 | same    | summary
- 6 | top 5, tenant 5               | same    | join (the summary is not exact for the snapshot)
+ 6 | top 5, tenant 5               | same    | ring
 (6 rows)
 
 SELECT 7 AS n, 'a group grant row restored' AS state
@@ -258,14 +258,14 @@ SELECT 7 AS n, 'a group grant row restored' AS state
 
 UPDATE grants SET deleted_at = NULL WHERE id = 4
 SELECT * FROM probe()
- n |             label             | verdict |                      route                       
----+-------------------------------+---------+--------------------------------------------------
+ n |             label             | verdict |  route  
+---+-------------------------------+---------+---------
  1 | IN, tenant 1                  | same    | summary
  2 | IN, tenants 2 and 5           | same    | none
  3 | a row for each pair, tenant 1 | same    | summary
  4 | a row for each pair, tenant 3 | same    | summary
  5 | a row for each pair, tenant 5 | same    | summary
- 6 | top 5, tenant 5               | same    | join (the summary is not exact for the snapshot)
+ 6 | top 5, tenant 5               | same    | ring
 (6 rows)
 
 SELECT 8 AS n, 'one of two rows of a dim_a_id in a group soft deleted: the dim_a_id stays in it' AS state
@@ -353,14 +353,14 @@ SELECT sift.col_promote('facts_col')
 (1 row)
 
 SELECT * FROM probe()
- n |             label             | verdict |                      route                       
----+-------------------------------+---------+--------------------------------------------------
+ n |             label             | verdict |  route  
+---+-------------------------------+---------+---------
  1 | IN, tenant 1                  | same    | summary
  2 | IN, tenants 2 and 5           | same    | none
  3 | a row for each pair, tenant 1 | same    | summary
  4 | a row for each pair, tenant 3 | same    | summary
  5 | a row for each pair, tenant 5 | same    | summary
- 6 | top 5, tenant 5               | same    | join (the summary is not exact for the snapshot)
+ 6 | top 5, tenant 5               | same    | ring
 (6 rows)
 
 SELECT 13 AS n, 'merged' AS state
@@ -376,14 +376,14 @@ SELECT sift.col_merge('facts_col', true)
 (1 row)
 
 SELECT * FROM probe()
- n |             label             | verdict |                      route                       
----+-------------------------------+---------+--------------------------------------------------
+ n |             label             | verdict |  route  
+---+-------------------------------+---------+---------
  1 | IN, tenant 1                  | same    | summary
  2 | IN, tenants 2 and 5           | same    | none
  3 | a row for each pair, tenant 1 | same    | summary
  4 | a row for each pair, tenant 3 | same    | summary
  5 | a row for each pair, tenant 5 | same    | summary
- 6 | top 5, tenant 5               | same    | join (the summary is not exact for the snapshot)
+ 6 | top 5, tenant 5               | same    | ring
 (6 rows)
 
 SELECT 14 AS n, 'rebuilt' AS state
@@ -394,14 +394,14 @@ SELECT 14 AS n, 'rebuilt' AS state
 
 REINDEX INDEX facts_col
 SELECT * FROM probe()
- n |             label             | verdict |                      route                       
----+-------------------------------+---------+--------------------------------------------------
+ n |             label             | verdict |  route  
+---+-------------------------------+---------+---------
  1 | IN, tenant 1                  | same    | summary
  2 | IN, tenants 2 and 5           | same    | none
  3 | a row for each pair, tenant 1 | same    | summary
  4 | a row for each pair, tenant 3 | same    | summary
  5 | a row for each pair, tenant 5 | same    | summary
- 6 | top 5, tenant 5               | same    | join (the summary is not exact for the snapshot)
+ 6 | top 5, tenant 5               | same    | ring
 (6 rows)
 
 SELECT sift.col_verify('facts_col', true);
@@ -413,14 +413,14 @@ SELECT sift.col_verify('facts_col', true);
 -- the index rebuilt over the last state: the same rows
 REINDEX INDEX facts_col;
 SELECT * FROM probe();
- n |             label             | verdict |                      route                       
----+-------------------------------+---------+--------------------------------------------------
+ n |             label             | verdict |  route  
+---+-------------------------------+---------+---------
  1 | IN, tenant 1                  | same    | summary
  2 | IN, tenants 2 and 5           | same    | none
  3 | a row for each pair, tenant 1 | same    | summary
  4 | a row for each pair, tenant 3 | same    | summary
  5 | a row for each pair, tenant 5 | same    | summary
- 6 | top 5, tenant 5               | same    | join (the summary is not exact for the snapshot)
+ 6 | top 5, tenant 5               | same    | ring
 (6 rows)
 
 SELECT sift.col_verify('facts_col', true);
