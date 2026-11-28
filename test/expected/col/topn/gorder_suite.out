@@ -472,12 +472,12 @@ SELECT k, o, wp_walks(format('SELECT id, d FROM wp WHERE g = 17 AND st < %s ORDE
 FROM unnest(ARRAY[100, 20, 4, 1]) k, unnest(ARRAY['d DESC', 'd DESC, id DESC']) o ORDER BY o, k DESC;
   k  |        o        | walks 
 -----+-----------------+-------
- 100 | d DESC          | f
-  20 | d DESC          | f
+ 100 | d DESC          | t
+  20 | d DESC          | t
    4 | d DESC          | f
    1 | d DESC          | f
- 100 | d DESC, id DESC | f
-  20 | d DESC, id DESC | f
+ 100 | d DESC, id DESC | t
+  20 | d DESC, id DESC | t
    4 | d DESC, id DESC | f
    1 | d DESC, id DESC | f
 (8 rows)

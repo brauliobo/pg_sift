@@ -493,7 +493,7 @@ fmt_stats(Oid relid, bool is_table, SiftStoreStats *out)
 	return true;
 }
 
-static bool topn_open(EState *estate, const SiftV6TopNSpec *spec, const SiftV6Input *in, const SiftV6Vexpr *quals, SiftV6TopNSource *dst);
+static bool topn_open(EState *estate, const SiftV6TopNSpec *spec, const SiftV6Input *in, const SiftV6Vexpr *quals, List *clauses, SiftV6TopNSource *dst);
 
 static const SiftOrderOps test_order = {.sorted_by = fmt_sorted_by,.topn_open = topn_open};
 
@@ -610,7 +610,7 @@ topn_close(void *src)
 }
 
 static bool
-topn_open(EState *estate, const SiftV6TopNSpec *spec, const SiftV6Input *in, const SiftV6Vexpr *quals, SiftV6TopNSource *dst)
+topn_open(EState *estate, const SiftV6TopNSpec *spec, const SiftV6Input *in, const SiftV6Vexpr *quals, List *clauses, SiftV6TopNSource *dst)
 {
 	TestTopN   *tn = MemoryContextAllocZero(estate->es_query_cxt, sizeof(TestTopN));
 

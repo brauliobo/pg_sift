@@ -7,6 +7,7 @@
 #include "col/v1/wbuf.h"
 #include "core/cachebudget.h"
 #include "core/cmp.h"
+#include "common/hashfn.h"
 #include "core/hash.h"
 #include "col/v1/scan/gmem.h"
 
@@ -552,6 +553,40 @@ typedef struct GOrdPart
 
 static GOrdPart *gpart;
 
+/* The orders of single groups this backend made by reading every row of the write buffers of one index in one state of their sets: the probes of a LATERAL rescan the index each */
+typedef struct GDirect
+{
+	Oid			db;
+	RelFileNumber rel;
+	int			leaf,
+				gleaf;
+	uint64		tok;
+	int			n;
+} GDirect;
+
+static GDirect gdirect;
+
+static uint64
+gdirect_tok(const SiftColSource *src)
+{
+	return hash_bytes_extended((const unsigned char *) src->wtok, src->nwtok * sizeof(SiftCWbufToken), (uint64) src->nwtok);
+}
+
+static bool
+gdirect_same(const SiftColSource *src, int leaf, int gleaf)
+{
+	return gdirect.db == src->index->rd_locator.dbOid && gdirect.rel == src->index->rd_locator.relNumber && gdirect.leaf == leaf && gdirect.gleaf == gleaf &&
+		gdirect.tok == gdirect_tok(src);
+}
+
+static void
+gdirect_count(const SiftColSource *src, int leaf, int gleaf)
+{
+	if (!gdirect_same(src, leaf, gleaf))
+		gdirect = (GDirect) {.db = src->index->rd_locator.dbOid,.rel = src->index->rd_locator.relNumber,.leaf = leaf,.gleaf = gleaf,.tok = gdirect_tok(src)};
+	gdirect.n++;
+}
+
 static uint32
 gpart_slot(const GOrdPart *p, int64 val)
 {
@@ -685,7 +720,7 @@ gpart_get(SiftColSource *src, int leaf, int gleaf)
 	if (p != NULL && p->db == src->index->rd_locator.dbOid && p->rel == src->index->rd_locator.relNumber && p->leaf == leaf && p->gleaf == gleaf && p->ntok == src->nwtok &&
 		memcmp(p->tok, src->wtok, src->nwtok * sizeof(SiftCWbufToken)) == 0)
 		return p;
-	if (src->gdirect < GPART_AFTER || gord_mem_rows(src) > GKEPT_BYTES / 64)
+	if (!gdirect_same(src, leaf, gleaf) || gdirect.n < GPART_AFTER || gord_mem_rows(src) > GKEPT_BYTES / 64)
 		return NULL;
 	gkept_context();
 	if (gpart != NULL)
@@ -768,8 +803,8 @@ gord_mem(SiftColSource *src, int leaf, uint64 rows, int gleaf, int64 gval, int v
 		return false;
 	}
 	GKEPT_STAT(2);
-	if (gleaf >= 0)
-		src->gdirect++;
+	if (gleaf >= 0 && gkept_named(src))
+		gdirect_count(src, leaf, gleaf);
 	gkept_store(src, cx, leaf, gleaf, gval, collid, v);
 	return true;
 }

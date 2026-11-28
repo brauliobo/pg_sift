@@ -118,7 +118,8 @@ typedef struct SiftOrderOps
 							  Snapshot snap, struct SiftV6ScanStats *stats, bool (*next_chunk) (void *arg, const struct SiftTidBridge **bridge), void *chunk_arg);
 	uint8		rows_serves;	/* what scan_rows takes beyond the best rows of one relation: SIFT_ROWS_* */
 	/* the source of the Top-N tournament over the parts of an index (NULL, or false: the best rows are those of a sort of the rows the source gives) */
-	bool		(*topn_open) (EState *estate, const struct SiftV6TopNSpec *spec, const struct SiftV6Input *in, const struct SiftV6Vexpr *quals, struct SiftV6TopNSource *dst);
+	bool		(*topn_open) (EState *estate, const struct SiftV6TopNSpec *spec, const struct SiftV6Input *in, const struct SiftV6Vexpr *quals, List *clauses,
+							  struct SiftV6TopNSource *dst);
 } SiftOrderOps;
 
 /* 2. Pre-aggregates: whether the parts of the relation keep cubes (preagg is not off) */

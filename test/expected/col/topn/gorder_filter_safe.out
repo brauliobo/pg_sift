@@ -50,10 +50,10 @@ INSERT INTO tq SELECT row_number() OVER (), q FROM unnest(ARRAY[
 SELECT n, global_order(replace(q, '@', 'tt')) AS global_order, same(q) AS answers FROM tq ORDER BY n;
  n  | global_order | answers 
 ----+--------------+---------
-  1 | f            | t
+  1 | t            | t
   2 | f            | t
   3 | f            | t
-  4 | f            | t
+  4 | t            | t
   5 | f            | t
   6 | t            | t
   7 | t            | t
@@ -62,7 +62,7 @@ SELECT n, global_order(replace(q, '@', 'tt')) AS global_order, same(q) AS answer
  10 | t            | t
  11 | t            | t
  12 | t            | t
- 13 | f            | t
+ 13 | t            | t
  14 | f            | t
  15 | t            | t
  16 | t            | t

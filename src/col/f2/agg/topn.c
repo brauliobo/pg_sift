@@ -408,7 +408,7 @@ top_close(void *src)
 }
 
 bool
-sift_f2_v6_topn_open(EState *estate, const SiftV6TopNSpec *spec, const SiftV6Input *in, const SiftV6Vexpr *quals, SiftV6TopNSource *dst)
+sift_f2_v6_topn_open(EState *estate, const SiftV6TopNSpec *spec, const SiftV6Input *in, const SiftV6Vexpr *quals, List *clauses, SiftV6TopNSource *dst)
 {
 	MemoryContext cx = sift_mem_allocset_create(estate->es_query_cxt, "sift f2 v6 topn");
 	MemoryContext old = MemoryContextSwitchTo(cx);
