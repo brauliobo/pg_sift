@@ -26,6 +26,7 @@ test/expected/agg/explain_sift_1.out	9bf5416498207efe633c39b9c1b3379025ac99d3	17
 test/expected/agg/explain_sift_1.out	afcac95d97a4de5a02b27066325e95f6ffe42edd	17	sift_lines
 test/expected/agg/explain_sift_1.out	b2cca5de98d6c09b57bd58a4c85f10262d3a486e	17	sift_lines
 test/expected/agg/explain_sift_1.out	fc30b8dae64f47cfa61b208eb95b51afae25696f	17	sift_lines
+test/expected/agg/first_row_dup_1.out	a58f6662c4ab61b31097259e2c3489cdf00ad151	17	t      |           0 | t
 test/expected/agg/jsonb/cast_order_1.out	20357c606bbb91d84b854fb5bb55515443b39a6d	17	n |                           outcome
 test/expected/agg/jsonb/cast_order_1.out	435e8b17885a467f6b57b01eede229213261d6c1	17	5 | error: cannot cast jsonb string to type double precision why
 test/expected/agg/jsonb_each_key_map_1.out	001be1fb5cfa2a44600fc4dfd9fc3a141466d133	17	5 | same | t    | t
@@ -114,6 +115,10 @@ test/expected/agg/left_each_1.out	bb85101bb7d8f8704b5d599a43ccef33c7c81614	17	ex
 test/expected/agg/left_each_1.out	cce7fb05597567164f58b1326ba5a55c50f16bd8	17	child | t    | t    | [{"n": 14572, "ids": 14572, "category": "low"}, {"n": 200
 test/expected/agg/matrix_join_parity_1.out	739fe00e0cd47b533ec99b08c5e8f34891517d84	19	32 | SiftAggV6 |           2 |       0
 test/expected/agg/matrix_join_parity_1.out	94c8419784ad5e0be51a841d71c5b87544879197	19	32 | SiftAggV6 |           3 |       0
+test/expected/agg/member_cast_dirty_1.out	091674a64d70e7460ebd7431b5f4b257c1569c85	17	same             | t
+test/expected/agg/member_cast_dirty_1.out	3bebe8a72273692aa52a1e20b6f6f0e932216dbb	17	t
+test/expected/agg/member_cast_dirty_1.out	668d2deee427876876b904749e93f4546e434b24	17	materialized cte | t      | same
+test/expected/agg/member_cast_dirty_1.out	9cbd93543fc2b98a99170158e5626d22425af044	17	arrow cast       | t      | same
 test/expected/agg/natural_cost_1.out	34e961520954aa6a017c1cfc71553a64a7cfcfcc	17	key_filters
 test/expected/agg/natural_cost_1.out	4d5fe00f9133c0037b601097b3c8235205f49ea5	17	plan   | result_rows | vs_normal_plan
 test/expected/agg/natural_cost_1.out	5b0e8ace259f103e17e6cd0494cc84bcfd5705dc	17	plan   | result_rows | vs_normal_plan
@@ -124,6 +129,14 @@ test/expected/agg/plan/tables_1.out	a1de4d3fcc0ea5fe62a6f71958da8515d3e1bd6e	19	
 test/expected/agg/plan/tables_1.out	ca1668186929bafd661088ed0aef3fb20f8725aa	19	QUERY PLAN
 test/expected/agg/plan/tables_1.out	e27dc9de096ede2f9088587ed6eb69289afab2e5	19	plan                  | result_rows | vs_normal_plan
 test/expected/agg/preserved_where_1.out	1620e547ae2fe412ad843d6cd7e06295e86c80a1	17	t      | t        |           0
+test/expected/agg/raw_value_children_1.out	1f21d12106ba3b329111872ee90eea29f789855a	17	int out of range | t    | t    | 22003 integer out of range
+test/expected/agg/raw_value_children_1.out	2353af1f3580ca0f26d0af68254ac3453f5275e8	17	union all, filter, key | t    | t    | [{"k": 0, "n": 1554, "category": "low"},
+test/expected/agg/raw_value_children_1.out	29011e0c208f895d9662ac9f3943403c794d497e	17	bigint out of range | t    | t    | 22003 bigint out of range
+test/expected/agg/raw_value_children_1.out	3b554b4f258042195cf72622810a4e8f814971a5	17	other key | t    | t    | [{"n": 11111, "category": "low"}, {"n": 13333, "categ
+test/expected/agg/raw_value_children_1.out	59c2e4bbdfcb289a2e3c0c892cc52e0c87476e50	17	excluded row | t    | t    | [{"n": 13333, "category": "all"}, {"n": 6221, "cat
+test/expected/agg/raw_value_children_1.out	780c165b6df57884341e2476e08df43c14315a15	17	object member | t    | t    | 22023 cannot cast jsonb object to type integer
+test/expected/agg/raw_value_children_1.out	80351ef43cce72d1d141a6a243eb98f8b9da6b61	17	union | t    | t    | [{"n": 13333, "ids": 13333, "category": "all"}, {"n": 622
+test/expected/agg/raw_value_children_1.out	b776ab792d3db09c95ed90e6a0b2a91b24ceb273	17	string member | t    | t    | 22023 cannot cast jsonb string to type integer
 test/expected/agg/scalar/dirty_1.out	294d9e4bc2415f209f17e89f4d603cc926d16b8e	17	cast float8 raises    | t      | same ERR 22023 cannot cast jsonb string to typ
 test/expected/agg/scalar/dirty_1.out	3a02e2e359dab9074cb9aef22b7cc7b0ac5a7cb1	17	n        | pushed | reread |  outcome
 test/expected/agg/scalar/dirty_1.out	50f22d4942a479a5e9b35321b1895226c916b208	17	cast float8 deleted | t      | same ERR 22023 cannot cast jsonb string to type
@@ -190,6 +203,9 @@ test/expected/agg/table_text_match_1.out	f0c7915f000eb2d84dbeead4ba6cedd64258356
 test/expected/agg/table_text_match_1.out	f90c16b017231e407aec6f12ce195efdb88ec056	17	rare|none|0
 test/expected/agg/unnest_int_cast_scale_1.out	0ebcce9191420918a25619f394c021983ee5b60c	17	4 | [{"sum": 6000}]                                    | t    | t
 test/expected/agg/unnest_int_cast_scale_f1_1.out	0ebcce9191420918a25619f394c021983ee5b60c	17	4 | [{"sum": 6000}]                                    | t    | t
+test/expected/agg/unstorable_values_1.out	3bebe8a72273692aa52a1e20b6f6f0e932216dbb	17	t
+test/expected/agg/vleaf_overflow_1.out	40bca7bd474bdea0adf4d57e7ff6f7630e85a66f	17	t                | t                 | t
+test/expected/agg/vleaf_overflow_f1_1.out	40bca7bd474bdea0adf4d57e7ff6f7630e85a66f	17	t                | t                 | t
 test/expected/agg/zone/cost_1.out	5b0e8ace259f103e17e6cd0494cc84bcfd5705dc	17	plan   | result_rows | vs_normal_plan
 test/expected/agg/zone/cost_1.out	5b118e6595000f4e166ab90b4e37af260df65806	17	plan   | result_rows | vs_normal_plan
 test/expected/bm25/conflict_1.out	015a9ef6270ad8053a855f788e25b1ff423d7afe	17	id  | code
