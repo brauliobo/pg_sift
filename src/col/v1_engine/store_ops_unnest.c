@@ -103,15 +103,12 @@ setup_cols(UnRun *u)
 				sift_v1_unnest_col_index(u, &key, false);
 			}
 	for (int i = 0; i < u->x->nrcol; i++)
-		if (reads_batch(&u->x->rcol[i]))
+		if (reads_batch(&u->x->rcol[i]) && u->x->rcol[i].derive == 0)
 			sift_v1_unnest_col_index(u, &u->x->rcol[i], false);
 	for (int k = 0; k < spec->nderive; k++)
 	{
 		const SiftV6Derive *d = &spec->derive[k];
 
-		for (int c = 0; c <= d->ncond; c++)
-			if (reads_batch(c == 0 ? &d->src : &d->cond[c - 1]))
-				sift_v1_unnest_col_index(u, c == 0 ? &d->src : &d->cond[c - 1], false);
 		if (d->kind == SVD_PG_EXPR)
 		{
 			SiftV6PgItem it;
@@ -120,7 +117,11 @@ setup_cols(UnRun *u)
 			for (int c = 0; c < it.nin; c++)
 				if (reads_batch(&it.col[c]))
 					sift_v1_unnest_col_index(u, &it.col[c], false);
+			continue;
 		}
+		for (int c = 0; c <= d->ncond; c++)
+			if (reads_batch(c == 0 ? &d->src : &d->cond[c - 1]))
+				sift_v1_unnest_col_index(u, c == 0 ? &d->src : &d->cond[c - 1], false);
 	}
 	for (int i = 0; u->x->where != NIL && i < spec->nfcols; i++)
 		if (reads_batch(&spec->fcol[i]))

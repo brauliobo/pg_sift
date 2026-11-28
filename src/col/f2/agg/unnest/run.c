@@ -157,15 +157,12 @@ attr_cols(const SiftV6Spec *spec, UnColFn fn, void *arg)
 				fn(arg, &key, false);
 			}
 	for (int i = 0; i < x->nrcol; i++)
-		if (x->rcol[i].src == SV6SRC_ATTR && !sift_v6_col_is_flag(&x->rcol[i]))
+		if (x->rcol[i].src == SV6SRC_ATTR && x->rcol[i].derive == 0 && !sift_v6_col_is_flag(&x->rcol[i]))
 			fn(arg, &x->rcol[i], false);
 	for (int k = 0; k < spec->nderive; k++)
 	{
 		const SiftV6Derive *d = &spec->derive[k];
 
-		for (int c = 0; c <= d->ncond; c++)
-			if ((c == 0 ? d->src : d->cond[c - 1]).src == SV6SRC_ATTR && !sift_v6_col_is_flag(c == 0 ? &d->src : &d->cond[c - 1]))
-				fn(arg, c == 0 ? &d->src : &d->cond[c - 1], false);
 		if (d->kind == SVD_PG_EXPR)
 		{
 			SiftV6PgItem it;
@@ -174,7 +171,11 @@ attr_cols(const SiftV6Spec *spec, UnColFn fn, void *arg)
 			for (int c = 0; c < it.nin; c++)
 				if (it.col[c].src == SV6SRC_ATTR && !sift_v6_col_is_flag(&it.col[c]))
 					fn(arg, &it.col[c], false);
+			continue;
 		}
+		for (int c = 0; c <= d->ncond; c++)
+			if ((c == 0 ? d->src : d->cond[c - 1]).src == SV6SRC_ATTR && !sift_v6_col_is_flag(c == 0 ? &d->src : &d->cond[c - 1]))
+				fn(arg, c == 0 ? &d->src : &d->cond[c - 1], false);
 	}
 	for (int i = 0; x->where != NIL && i < spec->nfcols; i++)
 		if (spec->fcol[i].src == SV6SRC_ATTR && !sift_v6_col_is_flag(&spec->fcol[i]))
