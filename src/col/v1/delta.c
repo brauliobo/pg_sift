@@ -211,9 +211,8 @@ sift_col_unit_dead_leaf(const SiftColUnit *unit, int col, uint32 *ndead, uint32 
 	return true;
 }
 
-/* The measures a subtraction can take rows off: an exact integer sum. The others are dropped, as are the minima and maxima, which a row cannot be taken out of */
-static void
-drop_measures(int *nmeas, int16 *meas, const bool *bad, uint32 **nn, SiftCI128 **sum, double **sumf, int64 **min, int64 **max, double **minf, double **maxf)
+void
+sift_col_drop_measures(int *nmeas, int16 *meas, const bool *bad, uint32 **nn, SiftCI128 **sum, double **sumf, int64 **min, int64 **max, double **minf, double **maxf)
 {
 	int			to = 0;
 
@@ -301,7 +300,7 @@ sift_col_unit_dead_hist(const SiftColUnit *unit, SiftCHistDim *h)
 		}
 	}
 	h->minmax = false;
-	drop_measures(&h->nmeas, h->meas, bad, h->nn, h->sum, h->sumf, h->min, h->max, NULL, NULL);
+	sift_col_drop_measures(&h->nmeas, h->meas, bad, h->nn, h->sum, h->sumf, h->min, h->max, NULL, NULL);
 	return true;
 }
 
@@ -367,6 +366,6 @@ sift_col_unit_dead_rollup(const SiftColUnit *unit, SiftCRollup *r)
 			r->sum[m][lo] -= mc[m].key[j];
 		}
 	}
-	drop_measures(&r->nmeas, r->meas, bad, r->nn, r->sum, r->sumf, r->min, r->max, r->minf, r->maxf);
+	sift_col_drop_measures(&r->nmeas, r->meas, bad, r->nn, r->sum, r->sumf, r->min, r->max, r->minf, r->maxf);
 	return true;
 }

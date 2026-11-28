@@ -125,9 +125,9 @@ SELECT * FROM pa_check('ex');
 ----+--------------------------------+------+------+------+------
   1 | by kind: counts, int sums      | some | yes  | yes  | t
   2 | by text key                    | some | yes  | yes  | t
-  3 | map unnest: float sums         | some | yes  | none | t
+  3 | map unnest: float sums         | some | yes  | yes  | t
   4 | min and max: scanned           | none | none | yes  | t
-  5 | map unnest: count, float avg   | some | yes  | none | t
+  5 | map unnest: count, float avg   | some | yes  | yes  | t
   6 | a range of days                | some | yes  | yes  | t
   7 | no key: the sums               | some | none | yes  | t
   8 | IS NOT NULL                    | none | none | none | t
@@ -197,9 +197,9 @@ SELECT * FROM pa_check('ex_old');
 ----+--------------------------------+------+------+------+------
   1 | by kind: counts, int sums      | none | none | none | t
   2 | by text key                    | none | none | none | t
-  3 | map unnest: float sums         | none | none | yes  | t
+  3 | map unnest: float sums         | none | none | none | t
   4 | min and max: scanned           | none | none | none | t
-  5 | map unnest: count, float avg   | none | none | yes  | t
+  5 | map unnest: count, float avg   | none | none | none | t
   6 | a range of days                | none | none | none | t
   7 | no key: the sums               | all  | none | none | t
   8 | IS NOT NULL                    | none | none | none | t
@@ -207,7 +207,7 @@ SELECT * FROM pa_check('ex_old');
  10 | a test of the stamp            | none | none | none | t
  11 | count distinct: scanned        | none | none | none | t
  12 | without the test               | all  | none | none | t
- 13 | map unnest: float min: scanned | none | none | yes  | t
+ 13 | map unnest: float min: scanned | none | none | none | t
 (13 rows)
 
 REINDEX INDEX ex_old_col;
@@ -222,9 +222,9 @@ SELECT * FROM pa_check('ex_old');
 ----+--------------------------------+------+------+------+------
   1 | by kind: counts, int sums      | some | yes  | none | t
   2 | by text key                    | some | yes  | none | t
-  3 | map unnest: float sums         | some | yes  | yes  | t
+  3 | map unnest: float sums         | some | yes  | none | t
   4 | min and max: scanned           | none | none | yes  | t
-  5 | map unnest: count, float avg   | some | yes  | yes  | t
+  5 | map unnest: count, float avg   | some | yes  | none | t
   6 | a range of days                | some | yes  | yes  | t
   7 | no key: the sums               | all  | none | none | t
   8 | IS NOT NULL                    | none | none | none | t
@@ -245,7 +245,7 @@ SELECT * FROM pa_check('ex_many') WHERE n IN (1, 5);
  n |            shape             | pre  | net  | scan | same 
 ---+------------------------------+------+------+------+------
  1 | by kind: counts, int sums    | none | none | none | t
- 5 | map unnest: count, float avg | none | none | yes  | t
+ 5 | map unnest: count, float avg | none | none | none | t
 (2 rows)
 
 -- 6. a float sum is the unit's minus the exceptions' only when the difference keeps 6 bits of the unit's: rows stamped with values a thousand times the others make it

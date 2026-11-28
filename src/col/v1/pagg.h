@@ -14,8 +14,8 @@
 /* The stored unit behind a source unit; false for an in-memory one (write buffer, delta batch), which has no sidecar (col/v1/scan/unit.c) */
 extern bool sift_col_unit_stored(const SiftColUnit *unit, SiftColSegment **seg, uint32 *u);
 /*
- * Exceptions (docs/COL-PREAGG.md 11): with leaf, a unit whose exceptions are of that leaf answers its histograms for the rows where the leaf IS NULL, net of the exceptions: counts and sums,
- * no minimum or maximum, false when a float sum would lose more than 6 bits to the subtraction or the unit lacks the dim; sift_col_unit_agg refuses the unit. false: the unit keeps no exceptions
+ * Exceptions (docs/COL-PREAGG.md 11): with leaf, a unit whose exceptions are of that leaf answers its histograms and rollups for the rows where the leaf IS NULL, net of the exceptions: counts and sums,
+ * no minimum or maximum (nor a float sum that would lose more than 6 bits to the subtraction), false when the unit lacks the dim; sift_col_unit_agg refuses the unit. false: the unit keeps no exceptions
  * of the leaf. Leaf -1 (and true) returns it to its own rows.
  */
 extern bool sift_col_unit_except(SiftColUnit *unit, int leaf);
@@ -40,6 +40,8 @@ extern bool sift_col_unit_dead_bounds(const SiftColUnit *unit);
 /* ... and the histogram and rollup of the unit minus its dead rows, row by row: false when a leaf cannot be read at them */
 extern bool sift_col_unit_dead_hist(const SiftColUnit *unit, SiftCHistDim *h);
 extern bool sift_col_unit_dead_rollup(const SiftColUnit *unit, SiftCRollup *r);
+/* The measures bad does not mark, without minima and maxima, which a subtraction of rows cannot take rows out of */
+extern void sift_col_drop_measures(int *nmeas, int16 *meas, const bool *bad, uint32 **nn, SiftCI128 **sum, double **sumf, int64 **min, int64 **max, double **minf, double **maxf);
 extern bool sift_col_unit_dead_leaf(const SiftColUnit *unit, int col, uint32 *ndead, uint32 *nnull, SiftCLeafAgg *la);
 
 /* count(*) of a test of a string leaf over the stored segment of the unit, from the row counts of its dictionary, when every unit of the segment is exact (col/v1/scan/unit.c) */
@@ -93,7 +95,7 @@ extern bool sift_col_unit_hist(const SiftColUnit *unit, int dim, MemoryContext m
 /*
  * The rollup of list in the unit (rollup_columns and the lists of the elements of an array, docs/COL-PREAGG.md; -1: of its rows): its tuples of the dims it holds, the dims
  * and measures need names (NULL: all). Arrays palloc'd in mcxt; dict[j] is the dictionary of a STR dim j (zeroed for the other dims). false when the unit may not answer, is a group of units,
- * answers for its exceptions or has no rollup of list.
+ * has no rollup of list, or answers for its exceptions and keeps no rollup of theirs with its dims.
  */
 extern bool sift_col_unit_rollup(const SiftColUnit *unit, int list, MemoryContext mcxt, const SiftCRollupNeed *need, SiftCRollup *r, SiftColDict *dict);
 

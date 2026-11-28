@@ -5,7 +5,8 @@
  * The source offers each unit it is about to read. A unit is answered when its rollup of the array has every element column the statement groups, tests or filters by among its dimensions
  * (agg/unnest/cells.h), the counts, sums, least and greatest of the aggregates among its measures, and the unit stands for exactly the rows the snapshot sees (SiftV1ReaderOps.unit_rows): the
  * tuples go through the derivations, the quals of the element, the FILTER clauses and the sets of keys as the pairs of the run do, when no column of the elements the statement declares holds a
- * value it cannot. A condition on the row is one the zones of a unit decide: a unit they say every row passes is answered. Any other unit is read as it was.
+ * value it cannot. A condition on the row is one the zones of a unit decide: a unit they say every row passes is answered,
+ * and so is one where they leave only a test `leaf IS NULL` undecided, from its rollup net of the exceptions it keeps of the leaf (docs/COL-PREAGG.md 11). Any other unit is read as it was.
  */
 /* check-memory: allow-allocs every array here follows the keys and aggregates of one statement or the tuples of one unit, not the rows of the table */
 #include "col/v1_engine/store_ops_unnest.h"
@@ -37,7 +38,7 @@ typedef struct UnCube
 static bool
 fn_ok(SiftV6ElemFn fn)
 {
-	return fn == SV6E_RECORDSET || fn == SV6E_ELEMS_TEXT || fn == SV6E_MEMBERS;
+	return fn == SV6E_RECORDSET || fn == SV6E_ELEMS_TEXT || fn == SV6E_MEMBERS || fn == SV6E_EACH || fn == SV6E_EACH_TEXT;
 }
 
 /* ---- the rollup of a unit ---- */
@@ -203,22 +204,42 @@ columns_exact(const UnCube *c, const SiftV1ReaderOps *rd, void *src, const SiftS
 	return true;
 }
 
+/* The unit from its rollup, net of the exceptions it keeps of the leaf of a test `leaf IS NULL` (except, -1: none) */
 static bool
-offer(void *arg, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
+fold_unit(UnCube *c, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit, int except)
 {
-	UnCube	   *c = arg;
 	SiftSrcRollup r;
 	MemoryContext old;
 
-	if (unit->nsu != 0 || rd->unit_rollup == NULL || !sift_v6_group_takes_cells(c->u->pipe->group) || rd->unit_rows(src, unit) < 0 || !columns_exact(c, rd, src, unit) ||
-		(c->rows != NULL && !sift_v1_zone_tests_all(c->rows, rd, src, unit)) || !rd->unit_rollup(src, unit, c->list, NULL, &r) || !bind_rollup(c, &r))
+	if (!rd->unit_rollup(src, unit, c->list, NULL, &r) || !bind_rollup(c, &r))
 		return false;
 	MemoryContextReset(c->cx);
 	old = MemoryContextSwitchTo(c->cx);
 	fold(c, &r);
 	MemoryContextSwitchTo(old);
-	c->u->stats->grans_preagg++;
+	c->u->stats->grans_preagg_net += except >= 0;
 	return true;
+}
+
+static bool
+offer(void *arg, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
+{
+	UnCube	   *c = arg;
+	int			except = -1;
+	bool		done;
+
+	done = unit->nsu == 0 && rd->unit_rollup != NULL && sift_v6_group_takes_cells(c->u->pipe->group) && rd->unit_rows(src, unit) >= 0 && columns_exact(c, rd, src, unit) &&
+		(c->rows == NULL || (except = sift_v1_zone_tests_net(c->rows, rd, src, unit)) != SIFT_V1_ZONE_READ) &&
+		(except < 0 || (rd->unit_except != NULL && rd->unit_except(src, unit, except)));
+	if (done)
+	{
+		done = fold_unit(c, rd, src, unit, except);
+		if (except >= 0)
+			rd->unit_except(src, unit, -1);
+	}
+	c->u->stats->grans_preagg += done;
+	c->u->stats->grans_except_read += !done && c->rows != NULL && sift_v1_zone_tests_keep_except(c->rows, rd, src, unit);
+	return done;
 }
 
 SiftV1UnitSink *
