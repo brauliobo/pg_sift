@@ -31,6 +31,7 @@
 #include "col/f2/agg/format.h"
 #include "col/f2/vacuum/run.h"
 #include "col/f2/l0/stage.h"
+#include "core/catalog.h"
 #include "core/cachebudget.h"
 #include "core/dispatch.h"
 #include "core/f2/vm_xlog.h"
@@ -128,7 +129,7 @@ int			sift_vacuum_rewrite_limit = 0;
 
 static relopt_kind sift_relopt_kind;
 static SiftCatalog catalog;
-static bool catalog_valid;
+SiftCatalogState sift_catalog_state;
 
 /* The kinds of background worker and what each one runs (sift_worker_main dispatches to them) */
 static void
@@ -293,7 +294,7 @@ codec_rebind(const SiftCpu *cpu)
 static void
 catalog_invalidate(Datum arg, int cacheid, uint32 hashvalue)
 {
-	catalog_valid = false;
+	sift_catalog_state = SIFT_CATALOG_UNKNOWN;
 }
 
 /*
@@ -397,7 +398,7 @@ sift_func(Oid nsp, const char *name, int nargs, const Oid *argtypes)
 bool
 sift_catalog_absent(void)
 {
-	return catalog_valid && catalog.am == InvalidOid && catalog.col_am == InvalidOid && catalog.tbl_am == InvalidOid;
+	return sift_catalog_state == SIFT_CATALOG_ABSENT;
 }
 
 const SiftCatalog *
@@ -409,14 +410,12 @@ sift_catalog(void)
 	static const Oid any1[] = {ANYOID};
 	Oid			nsp;
 
-	if (catalog_valid)
+	if (sift_catalog_state != SIFT_CATALOG_UNKNOWN)
 		return &catalog;
 	memset(&catalog, 0, sizeof(catalog));
 	catalog.am = get_index_am_oid("sift", true);
 	catalog.col_am = get_index_am_oid("sift_col", true);
 	catalog.tbl_am = get_table_am_oid("sift_table", true);
-#ifdef SIFT_TESTING
-#endif
 	nsp = get_namespace_oid("sift", true);
 	if (OidIsValid(nsp))
 	{
@@ -428,7 +427,7 @@ sift_catalog(void)
 		catalog.max_score_func = sift_func(nsp, "max_score", 1, tid1);
 		catalog.json_build_object_func = sift_func(nsp, "json_build_object", 1, any1);
 	}
-	catalog_valid = true;
+	sift_catalog_state = (OidIsValid(catalog.am) || OidIsValid(catalog.col_am) || OidIsValid(catalog.tbl_am)) ? SIFT_CATALOG_PRESENT : SIFT_CATALOG_ABSENT;
 	return &catalog;
 }
 
