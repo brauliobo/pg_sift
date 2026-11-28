@@ -517,14 +517,17 @@ build_exists(V6Plan *p, SiftV6TestStreams *st, TestBuilt *b)
 	const TestCand *c = b->cand;
 	SiftV6ElemRte one;
 	SiftV6ElemRte *rte;
+	SiftV6ElemFn fn;
 
 	b->elem_rel = sub_rel(c->sub);
-	if (!sift_v6_unnest_exists_rte(planner_rt_fetch(b->elem_rel->relid, (PlannerInfo *) c->sub), c->sp, &one) || !sift_v6_unnest_array_ok(p->root, p->rel, one.array) ||
-		(rte = stream_of(p, st, one.array, one.fn == SV6E_MEMBERS ? SV6E_MEMBERS : SV6E_RECORDSET, &b->test.stream)) == NULL)
+	if (!sift_v6_unnest_exists_rte(planner_rt_fetch(b->elem_rel->relid, (PlannerInfo *) c->sub), c->sp, &one) || !sift_v6_unnest_array_ok(p->root, p->rel, one.array))
 		return false;
-	if (one.fn == SV6E_MEMBERS && rte->array == NULL)
+	fn = one.fn == SV6E_MEMBERS || one.fn == SV6E_ELEMS_TEXT ? one.fn : SV6E_RECORDSET;
+	if ((rte = stream_of(p, st, one.array, fn, &b->test.stream)) == NULL)
+		return false;
+	if (fn != SV6E_RECORDSET && rte->array == NULL)
 		*rte = one;
-	return one.fn == SV6E_MEMBERS || merge_declared(rte, &one, b);
+	return fn != SV6E_RECORDSET || merge_declared(rte, &one, b);
 }
 
 /* a jsonpath or containment test: over an index the quals of the elements of its array, over a table the call itself decides each row, which the scan reads again by its address */
