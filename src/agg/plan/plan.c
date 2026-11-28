@@ -69,11 +69,20 @@
 #include "table/dispatch.h"
 #include "core/catname.h"
 
+/* The attributes no row of the scan has NULL: the NOT NULL ones of the table, and the document whose array under a key the inner unnest of the statement takes apart (doc -> 'key'), an object in every row */
+static Bitmapset *
+rows_notnull(const V6Plan *p)
+{
+	const SiftV6XElem *e = p->elem_rel != NULL && p->xseed != NULL && p->xseed->unnest && !p->is_table ? &p->xseed->elem : NULL;
+	const int	att = e != NULL && !e->left && !e->semi && e->key != NULL ? p->index->indexkeys[e->attno - 1] : 0;
+
+	return att > 0 ? bms_add_member(bms_copy(p->rel->notnullattnums), att) : p->rel->notnullattnums;
+}
+
 SiftV6Rel
 sift_v6_plan_rel(const V6Plan *p)
 {
-	return (SiftV6Rel) {.relid = p->rel->relid,.reloid = p->relid,.index = p->index,.colrel = p->colrel,.table = p->is_table ? &p->sch : NULL,.ops = p->ops,
-	.notnull = p->rel->notnullattnums};
+	return (SiftV6Rel) {.relid = p->rel->relid,.reloid = p->relid,.index = p->index,.colrel = p->colrel,.table = p->is_table ? &p->sch : NULL,.ops = p->ops,.notnull = rows_notnull(p)};
 }
 
 static const CustomPathMethods v6_path_methods = {"SiftAggV6", sift_agg_v6_plan_path, NULL};

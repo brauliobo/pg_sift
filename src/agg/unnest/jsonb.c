@@ -482,7 +482,7 @@ sift_v6_unnest_elem_seed(V6Plan *p, const SiftV6ElemRte *rte, bool left, SiftV6X
 {
 	const char *key = NULL;
 	const int	att = p->is_table ? table_column(p, rte, &key) : rte_column(p, rte, &key) + 1;
-	const SiftV6XElem seed = {.fn = rte->fn,.attno = att,.type = rte->fn == SV6E_UNNEST ? rte->elem : exprType((const Node *) rte->array),.left = left};
+	const SiftV6XElem seed = {.fn = rte->fn,.attno = att,.type = rte->fn == SV6E_UNNEST ? rte->elem : exprType((const Node *) rte->array),.key = (char *) key,.left = left};
 
 	*e = seed;
 	*names = NIL;
