@@ -69,6 +69,28 @@ test/expected/agg/jsonb/int_cast_f1_1.out	88af72ae0bb17848a5bd95b589b9a102a30928
 test/expected/agg/jsonb/int_cast_f1_1.out	8d35616c26baf123b5190ecfc3e7eac9214e008c	17	group key | t    | t    | [{"n": 2222, "score": -3}, {"n": 2666, "score": 3}, {
 test/expected/agg/jsonb/int_cast_f1_1.out	9a536e3eed0cfe43060df459e49a671c1b2360bb	17	bigint past 2^52 | t    | t    | [{"low": -9223372036854775808, "total": -92143
 test/expected/agg/jsonb/int_cast_f1_1.out	d5a44605c7a86c70749b65dc0406f30b9bc44ed3	17	filter clause | t    | t    | [{"n": 20000, "threes": 2666}]
+test/expected/agg/jsonb/key_read_1.out	1181e26c11ffbd8c52bd71747f59f9b5dea42477	17	kb_bool   | 38 | guard and jsonb cast       | scan same
+test/expected/agg/jsonb/key_read_1.out	24466e5ec22cbab3b76b8d91e8f376cc76583918	17	after writes | kb_text |     43 |         0 |     6
+test/expected/agg/jsonb/key_read_1.out	41f63f80401ec4a95abbb4c06e8747f3282ae43e	17	two workers | kp  |     43 |         0 |    29
+test/expected/agg/jsonb/key_read_1.out	7b12dd681c01ac88b0076427c68c25095ff676a2	17	kr        | 38 | guard and jsonb cast       | scan same
+test/expected/agg/jsonb/key_read_1.out	8451334647a2bc4faeb952b81bb6e772bd0407bc	17	ko_text   | 38 | guard and jsonb cast       | scan same
+test/expected/agg/jsonb/key_read_1.out	a2b8887b2c226ef1aa0731b5c3bea16bd2964ddb	17	kb_object | 38 | guard and jsonb cast       | scan same
+test/expected/agg/jsonb/key_read_1.out	aa558054a9c4d2b01165e82a47ec2b80532b8867	17	kb_range  | 38 | guard and jsonb cast       | scan same
+test/expected/agg/jsonb/key_read_1.out	ae0fc25e3e2dc072dd7bbefed0045f5aaa9caabe	17	kb_array  | 38 | guard and jsonb cast       | scan same
+test/expected/agg/jsonb/key_read_1.out	bcecc00124d60cfde3e8fbffa2c73e90532be164	17	after vacuum | kb_text |     43 |         0 |     6
+test/expected/agg/jsonb/key_read_1.out	cd75b5d52fc4af95331939aa2e63207bdae010fe	17	ko        | 38 | guard and jsonb cast       | scan same
+test/expected/agg/jsonb/key_read_1.out	fc35df84194c86575b59db2aece614347774d488	17	kb_text   | 38 | guard and jsonb cast       | scan same
+test/expected/agg/jsonb/key_read_f1_1.out	1181e26c11ffbd8c52bd71747f59f9b5dea42477	17	kb_bool   | 38 | guard and jsonb cast       | scan same
+test/expected/agg/jsonb/key_read_f1_1.out	72fe7818a9a34f1140121086920392001aef3915	17	after writes | kb_text |     43 |         0 |     5
+test/expected/agg/jsonb/key_read_f1_1.out	7b12dd681c01ac88b0076427c68c25095ff676a2	17	kr        | 38 | guard and jsonb cast       | scan same
+test/expected/agg/jsonb/key_read_f1_1.out	8451334647a2bc4faeb952b81bb6e772bd0407bc	17	ko_text   | 38 | guard and jsonb cast       | scan same
+test/expected/agg/jsonb/key_read_f1_1.out	a2b8887b2c226ef1aa0731b5c3bea16bd2964ddb	17	kb_object | 38 | guard and jsonb cast       | scan same
+test/expected/agg/jsonb/key_read_f1_1.out	aa558054a9c4d2b01165e82a47ec2b80532b8867	17	kb_range  | 38 | guard and jsonb cast       | scan same
+test/expected/agg/jsonb/key_read_f1_1.out	acd716f10b860006bca91d902d4e2d2e71dda8a7	17	two workers | kp  |     43 |         0 |    22
+test/expected/agg/jsonb/key_read_f1_1.out	ae0fc25e3e2dc072dd7bbefed0045f5aaa9caabe	17	kb_array  | 38 | guard and jsonb cast       | scan same
+test/expected/agg/jsonb/key_read_f1_1.out	cd75b5d52fc4af95331939aa2e63207bdae010fe	17	ko        | 38 | guard and jsonb cast       | scan same
+test/expected/agg/jsonb/key_read_f1_1.out	e9d6863908ebd150e561eac584b54b6c75dd0ac1	17	after vacuum | kb_text |     43 |         0 |     5
+test/expected/agg/jsonb/key_read_f1_1.out	fc35df84194c86575b59db2aece614347774d488	17	kb_text   | 38 | guard and jsonb cast       | scan same
 test/expected/agg/jsonb_map_keyread_1.out	037aa4c0ada0392d3e71dee50bfc856f3213981a	17	same node ok SELECT attributes['channel'] #>> '{}', avg((metrics['m_total'])::f
 test/expected/agg/jsonb_map_keyread_1.out	28b3388e177383583944c1d378c6b3f4c4ddcf8c	17	same
 test/expected/agg/jsonb_map_keyread_1.out	6b8fd9e0475211bc048938b872bf09a7996a8843	17	Custom Scan (SiftAggV6)
