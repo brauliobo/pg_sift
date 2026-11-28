@@ -43,6 +43,12 @@ extern void sift_v6_star_scan_end(SiftV6StarRun *r, SiftV6Pipe *p);
  * keys prove (agg/star/keys.h; in_max is SiftZoneOps.in_keys_max). Palloc'd; *n of them.
  */
 extern ScanKey sift_v6_star_scan_keys(SiftV6StarRun *r, Relation index, ScanKey keys, int nkeys, uint32 in_max, int *n);
+/*
+ * The keys an unnest scan of the pass can test the elements by: of each inner or semi dimension ahead of the first RIGHT or FULL one keyed by a column of the element (SV6SRC_ELEM), the column
+ * (elem[i]), the table and its key (dim[i], key[i]) and what its keys prove (push[i]), at most SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS of them; the scan adds the columns it filtered.
+ */
+extern int	sift_v6_star_elem_pushes(const SiftV6StarRun *r, int *elem, const SiftStarDim **dim, int *key, SiftStarPush *push);
+extern void sift_v6_star_add_key_filters(SiftV6StarRun *r, uint32 columns);
 /* The dimensions of the pass for a pipe */
 extern void sift_v6_star_attach(const SiftV6StarRun *r, SiftV6Pipe *p);
 /* After pass 0: every dimension fits in one pass (no class of keys or chunk is left for another) */

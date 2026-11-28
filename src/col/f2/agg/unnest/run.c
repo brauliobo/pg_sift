@@ -899,7 +899,7 @@ host_leaves(Relation host, bool table)
 
 void
 sift_f2_unnest_open(UnRun *u, const SiftV6Spec *spec, SiftV6Group *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftV6ScanStats *stats,
-					const SiftV6StarRun *star)
+					SiftV6StarRun *star)
 {
 	UnLeaves	r;
 
@@ -916,12 +916,11 @@ sift_f2_unnest_open(UnRun *u, const SiftV6Spec *spec, SiftV6Group *g, Relation h
 	for (int i = 0; i < u->ncols; i++)
 		u->pcol[i] = i;
 	u->where_preds = !u->table && sift_f2_unnest_where_preds(u, &r, keys, nkeys, &u->ps);
-	if (!u->table)
-		sift_f2_unnest_elem_preds(u, &u->ps);
+	sift_f2_unnest_elem_preds(u, &r, star, &u->ps);
 }
 
 void
-sift_v6_unnest_run(const SiftV6Spec *spec, SiftV6Group *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftV6ScanStats *stats, const SiftV6StarRun *star)
+sift_v6_unnest_run(const SiftV6Spec *spec, SiftV6Group *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftV6ScanStats *stats, SiftV6StarRun *star)
 {
 	UnRun		run;
 	UnRun	   *u = &run;
