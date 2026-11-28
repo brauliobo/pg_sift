@@ -71,7 +71,7 @@ ts_readings_all_daily	SiftAggV6	single:t
 ts_readings_latest	SiftAggV6First	index:t
 ts_sessionize	-	single:f:other
 ts_weblog_status_hour	-	single:f:cost
-pred_eq_low_card	-	single:f:cost
+pred_eq_low_card	SiftAggV6	single:t
 pred_eq_high_card	-	single:f:cost
 pred_in_list_status	SiftAggV6	single:t
 pred_range_amount	-	single:f:cost
