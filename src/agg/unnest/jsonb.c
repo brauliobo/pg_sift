@@ -625,6 +625,11 @@ sift_v6_unnest_column(V6Plan *p, const Expr *e, SiftV6Col *out)
 		return false;
 	if (IsA(e, Var) && v->varno == p->elem_rel->relid && v->varattno == SIFT_V6_ELEM_PRESENT)
 		return present_column(p, out);
+	if (IsA(e, Var) && v->varno == p->elem_rel->relid && v->varattno >= SIFT_V6_ELEM_VATT && v->varattno < SIFT_V6_ELEM_VATT + el->ncols)
+	{
+		*out = (SiftV6Col) {.attno = el->attno,.typid = v->vartype,.src = SV6SRC_ELEM,.slot = v->varattno - SIFT_V6_ELEM_VATT};
+		return true;
+	}
 	if (el->fn == SV6E_MEMBERS)
 		return sift_v6_members_column(p, e, out);
 	if (el->fn >= SV6E_EACH && (!IsA(e, Var) || v->varattno == 2))
