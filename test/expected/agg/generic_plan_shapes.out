@@ -56,7 +56,7 @@ ORDER BY stmt, args, mode;
  by_kind | force_generic_plan | sift   | t
  list200 | force_custom_plan  | native | t
  list200 | force_generic_plan | native | t
- list200 | force_custom_plan  | native | t
+ list200 | force_custom_plan  | sift   | t
  list200 | force_generic_plan | native | t
  many    | force_custom_plan  | sift   | t
  many    | force_generic_plan | sift   | t

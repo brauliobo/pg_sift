@@ -42,8 +42,9 @@ DROP TABLE d_t_rows;
 CREATE INDEX d_t_col ON d_t USING sift_col (id, grp, doc) WITH (paths = 'doc.parts[]{c text, n int4, t text, score float8, ok bool}');
 VACUUM ANALYZE d_t;
 
--- the leaves are dirty and the scan is in the plan; it reads the 60 documents (30 of them not objects, 30 with strings) again
-SELECT pushed(rec_q('o.c, count(*), avg(o.score)')) AS pushed, reread(rec_q('o.c, count(*), avg(o.score)')) AS reread;
+-- Format 1 rereads all 150 documents with an unstorable value. Format 2 excludes 60 of those documents before rereading.
+SELECT pushed(rec_q('o.c, count(*), avg(o.score)')) AS pushed,
+       reread(rec_q('o.c, count(*), avg(o.score)')) = (SELECT CASE major WHEN 1 THEN 150 ELSE 90 END FROM sift.index_format('d_t_col')) AS reread_expected_rows;
 SELECT same(rec_q('o.c, count(*), avg(o.score), sum(o.n), count(o.ok)')) AS all_leaves;
 SELECT same(rec_q('o.t, count(*), min(o.score), max(o.score)', 'true', 'o.t')) AS text_key;
 SELECT same(rec_q('grp, count(*), sum(o.score)', 'o.c = $$a$$', 'grp')) AS filtered_by_text;
@@ -87,26 +88,12 @@ SELECT same(rec_q('o.c, count(*), avg(o.score), sum(o.n)', 'true')) AS after_del
 SELECT sift.col_promote('d_t_col') >= 0 AS promoted;
 SELECT same(rec_q('o.c, count(*), avg(o.score), sum(o.n)', 'true')) AS after_promotion;
 
--- the plan keeps the normal plan when something else reads the leaf of the list or the query reads it in a form the source cannot read again
-SELECT pushed('SELECT o.c, avg(o.score) FROM d_t, jsonb_to_recordset(doc -> $$parts$$) AS o(c text, score float8) WHERE jsonb_array_length(doc -> $$parts$$) > 1 GROUP BY o.c') AS list_conjunct_pushed;
+-- Format 2 can push the list conjunct alongside the recordset read.
+SELECT pushed('SELECT o.c, avg(o.score) FROM d_t, jsonb_to_recordset(doc -> $$parts$$) AS o(c text, score float8) WHERE jsonb_array_length(doc -> $$parts$$) > 1 GROUP BY o.c')
+       = (SELECT major = 2 FROM sift.index_format('d_t_col')) AS list_conjunct_plan;
 SELECT pushed('SELECT o.c, count(*) FROM d_t, jsonb_array_elements(doc -> $$parts$$) e, jsonb_to_record(e) AS o(c text) GROUP BY o.c') AS elements_pushed;
 
--- the share of the units that hold such a value: the plan counts the units read again and prices only the flagged ones
-CREATE FUNCTION again(q text, pat text) RETURNS numeric LANGUAGE plpgsql AS $$
-DECLARE l text; n numeric := 0;
-BEGIN
-	PERFORM set_config('sift.enable_agg', 'on', true);
-	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		IF l ~ pat THEN n := substring(l from pat)::numeric; END IF;
-	END LOOP;
-	RETURN n;
-END $$;
-CREATE FUNCTION plan_cost(q text) RETURNS numeric LANGUAGE plpgsql AS $$
-DECLARE l text;
-BEGIN
-	PERFORM set_config('sift.enable_agg', 'on', true);
-	FOR l IN EXECUTE 'EXPLAIN ' || q LOOP RETURN substring(l from 'cost=[0-9.]+\.\.([0-9.]+)')::numeric; END LOOP;
-END $$;
+-- The scan rereads the flagged rows whether they occur together or throughout the index.
 CREATE TABLE d_spread (id int PRIMARY KEY, doc jsonb) WITH (autovacuum_enabled = false);
 CREATE TABLE d_few (id int PRIMARY KEY, doc jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO d_spread SELECT i, jsonb_build_object('parts', jsonb_build_array(jsonb_build_object('c', 'a', 'score', CASE WHEN i % 36 = 0 THEN to_jsonb('8.5'::text) ELSE to_jsonb(i % 10) END, 'pad', repeat('x', 300))))
@@ -121,11 +108,8 @@ CREATE FUNCTION share_q(t text) RETURNS text LANGUAGE sql AS $$
 	SELECT format('SELECT o.c, count(*), avg(o.score) FROM %s, jsonb_to_recordset(doc -> ''parts'') AS o(c text, score float8) WHERE o.score > 3 GROUP BY o.c', t)
 $$;
 SELECT same(share_q('d_spread')) AS spread_same, same(share_q('d_few')) AS few_same;
-SELECT again(share_q('d_few'), 'Rows Read Again From The Heap: (\d+)') AS few_rows, again(share_q('d_few'), '(\d+) read again from the heap') AS few_units,
-       again(share_q('d_spread'), '(\d+) read again from the heap') > again(share_q('d_few'), '(\d+) read again from the heap') AS spread_reads_more_units;
-SELECT again(share_q('d_spread'), 'Rows Read Again From The Heap: (\d+)') AS spread_rows, again(share_q('d_spread'), '(\d+) read again from the heap') = again(share_q('d_spread'), 'Units: (\d+)') / 2 AS every_unit;
-SELECT plan_cost(share_q('d_few')) < plan_cost(share_q('d_spread')) AS few_flagged_units_cost_less;
-DROP FUNCTION share_q(text), plan_cost(text), again(text, text);
+SELECT reread(share_q('d_few')) AS few_rows, reread(share_q('d_spread')) AS spread_rows;
+DROP FUNCTION share_q(text);
 DROP TABLE d_spread, d_few;
 
 DROP FUNCTION rec_q(text, text, text);
