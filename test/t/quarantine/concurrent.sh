@@ -28,6 +28,7 @@ hold() { # NAME LOCK: a session that holds the advisory lock (the statement LOCK
 }
 DOCS="INSERT INTO t (body) SELECT string_agg(md5(g::text || j::text), ' ') FROM generate_series(1, %s) g, generate_series(1, 30) j GROUP BY g"
 WAITING="SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
+SEALED="SELECT count(*) FROM sift.segments('t_idx') WHERE kind = 'sealed buffer'"
 heap_rows() { sql qc "SET sift.enable_scan = off" "SELECT count(*) FROM t WHERE body @@> '$WORD'"; }
 
 WORD=$(sql qc "SELECT md5('11')")
@@ -39,6 +40,9 @@ for _ in $(seq 120); do
 	sleep 0.25
 done
 check "a background merge holds its claimed segments" test "$(sql qc "$WAITING")" -ge 1
+# the last insert sealed a buffer: its promotion would read the damage first
+promoted() { [[ $(sql qc "$SEALED") == 0 && $(sql qc "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'sift promote'") == 0 ]]; }
+wait_for promoted 60 || bail "the sealed buffers were not promoted"
 sql qc "SELECT sift._test_poke('t_idx', 0, 24, 0, 4)" >/dev/null
 out=$(sql qc "SELECT count(*) FROM t WHERE body @@> '$WORD'" 2>&1)
 check "another session meets the damage and the statement fails once" grep -q 'is corrupted' <<<"$out"
