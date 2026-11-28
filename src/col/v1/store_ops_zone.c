@@ -8,6 +8,7 @@
 
 #include "access/stratnum.h"
 #include "catalog/pg_type_d.h"
+#include "common/int.h"
 #include "executor/executor.h"
 #include "utils/array.h"
 #include "utils/builtins.h"
@@ -17,6 +18,8 @@
 #include "agg/engine.h"
 #include "agg/ext.h"
 #include "col/am.h"
+#include "col/am/preds.h"
+#include "col/pg.h"
 #include "col/source_fold.h"
 #include "col/v1/point.h"
 #include "col/v1/store_ops.h"
@@ -143,12 +146,112 @@ str_key(Relation index, const SiftSrcLayout *lay, const ScanKeyData *k, SiftSrcP
 	return out->nvals > 0;
 }
 
-/* the JSON type tests of an index scan (jsonb_typeof(doc -> 'k') in the tag set of the key, and `doc ? 'k'` as every type but a missing path), and its text equalities */
-SiftV1Scan
-sift_v1_key_scan(Relation index, ScanKey keys, int nkeys)
+static int
+cmp_int64(const void *a, const void *b)
 {
-	/* check-memory: allow the scan keys of one statement */
-	SiftV1Scan	scan = {.strs = palloc(Max(nkeys, 1) * sizeof(SiftSrcPrune))};
+	return pg_cmp_s64(*(const int64 *) a, *(const int64 *) b);
+}
+
+/* a test of a lane of a containment operator (col/shape.c) as the zone it keeps; false for one no zone says */
+static bool
+lane_entry(const SiftColPred *p, SiftSrcPrune *out)
+{
+	const int64 v = p->nvals > 0 ? p->vals[0].v.i : 0;
+	int64	   *set;
+
+	*out = (SiftSrcPrune) {.leaf = p->col,.lo = PG_INT64_MIN,.hi = PG_INT64_MAX};
+	switch (p->op)
+	{
+		case SIFT_COLOP_LE:
+			out->hi = v;
+			return true;
+		case SIFT_COLOP_GE:
+			out->lo = v;
+			return true;
+		case SIFT_COLOP_LT:
+			return !pg_sub_s64_overflow(v, 1, &out->hi);
+		case SIFT_COLOP_GT:
+			return !pg_add_s64_overflow(v, 1, &out->lo);
+		case SIFT_COLOP_EQ:
+			out->lo = out->hi = v;
+			return true;
+		case SIFT_COLOP_IN:
+			/* check-memory: allow the nodes on the way to a network, at most 63 (col/shape.c net_ancestors) */
+			set = palloc(p->nvals * sizeof(int64));
+			for (int i = 0; i < p->nvals; i++)
+				set[i] = p->vals[i].v.i;
+			qsort(set, p->nvals, sizeof(int64), cmp_int64);
+			*out = (SiftSrcPrune) {.leaf = p->col,.lo = set[0],.hi = set[p->nvals - 1],.nvals = p->nvals,.vals = set};
+			return p->nvals > 0;
+		default:
+			return false;
+	}
+}
+
+/* the index column of heap attribute att, -1: none */
+static int
+index_col(Relation index, AttrNumber att)
+{
+	for (int i = 0; i < index->rd_index->indnatts; i++)
+		if (index->rd_index->indkey.values[i] == att)
+			return i;
+	return -1;
+}
+
+/*
+ * A containment test of a range or a network column of the index with a constant (r @> 5, r && '[1,9)', ip <<= '192.0.2.0/24'): the units whose lanes cannot hold a row of any way the test holds are
+ * not read (the program still tests the rows); false when it is not one, or when a way of it bounds no lane
+ */
+static bool
+shape_qual(Relation index, const SiftSrcLayout *lay, const Node *q, SiftSrcPrune *out)
+{
+	const OpExpr *op = (const OpExpr *) q;
+	const bool	flip = IsA(q, OpExpr) && list_length(op->args) == 2 && IsA(linitial(op->args), Const);
+	const Var  *v = IsA(q, OpExpr) && list_length(op->args) == 2 ? list_nth(op->args, flip) : NULL;
+	const Const *c = v != NULL ? list_nth(op->args, !flip) : NULL;
+	const SiftSrcLeaf *l;
+	const SiftColDef *def;
+	const SiftColPred *alt[2];
+	SiftColWTest t;
+	SiftSrcPrune *ways;
+	int			npred[2],
+				nalt,
+				col,
+				shop;
+
+	if (v == NULL || !IsA(v, Var) || !IsA(c, Const) || c->constisnull || (col = index_col(index, v->varattno)) < 0 || (l = sift_v1_att_leaf(lay, col + 1)) == NULL || l->shape == 0)
+		return false;
+	def = &sift_col_index_defs(index)->cols[l->id];
+	shop = sift_col_shape_op(def, get_op_opfamily_strategy(flip ? get_commutator(op->opno) : op->opno, index->rd_opfamily[col]));
+	if (shop == 0)
+		return false;
+	sift_col_shape_test(def, v->vartype, shop, c->constvalue, CurrentMemoryContext, &t);
+	nalt = sift_colw_alts(&t, alt, npred);
+	ways = palloc(Max(nalt, 1) * sizeof(SiftSrcPrune));
+	for (int a = 0; a < nalt; a++)
+	{
+		SiftSrcPrune *ands = palloc(npred[a] * sizeof(SiftSrcPrune));
+		int			n = 0;
+
+		for (int i = 0; i < npred[a]; i++)
+			n += lane_entry(&alt[a][i], &ands[n]);
+		if (n == 0)
+			return false;
+		ways[a] = n == 1 ? ands[0] : (SiftSrcPrune) {.nkids = n,.kids = ands};
+	}
+	*out = nalt == 1 ? ways[0] : (SiftSrcPrune) {.any = true,.nkids = nalt,.kids = ways};
+	return nalt > 0;
+}
+
+/*
+ * the JSON type tests of an index scan (jsonb_typeof(doc -> 'k') in the tag set of the key, and `doc ? 'k'` as every type but a missing path), its text equalities, and the containment tests of its
+ * quals (SiftV6Spec.vqual)
+ */
+SiftV1Scan
+sift_v1_key_scan(Relation index, ScanKey keys, int nkeys, const List *quals)
+{
+	/* check-memory: allow the scan keys and quals of one statement */
+	SiftV1Scan	scan = {.prunes = palloc((nkeys + list_length(quals) + 1) * sizeof(SiftSrcPrune))};
 	const SiftSrcLayout *lay = sift_v1_reader_of(false)->layout(index);
 
 	for (int i = 0; i < nkeys; i++)
@@ -159,7 +262,7 @@ sift_v1_key_scan(Relation index, ScanKey keys, int nkeys)
 
 		if (k->sk_strategy != COL_STRAT_JSONB_TYPE && k->sk_strategy != COL_STRAT_JSONB_EXISTS)
 		{
-			scan.nstrs += str_key(index, lay, k, &scan.strs[scan.nstrs]);
+			scan.nprunes += str_key(index, lay, k, &scan.prunes[scan.nprunes]);
 			continue;
 		}
 		SIFT_INVARIANT(scan.ntypes < SIFT_V1_MAX_TYPE_TESTS, "an aggregate scan of index %u tests the JSON types of more than %d keys", RelationGetRelid(index), SIFT_V1_MAX_TYPE_TESTS);
@@ -172,6 +275,8 @@ sift_v1_key_scan(Relation index, ScanKey keys, int nkeys)
 				.types = SIFT_SRC_JT_ALL & ~SIFT_SRC_JT_NONE,.key = true};
 		}
 	}
+	foreach_ptr(Node, q, quals)
+		scan.nprunes += shape_qual(index, lay, q, &scan.prunes[scan.nprunes]);
 	return scan;
 }
 
@@ -181,7 +286,7 @@ zone_scan_run(const struct SiftV6Spec *spec, struct SiftV6Group *g, Relation hea
 			  void *chunk_arg)
 {
 	SiftSrcFoldArgs a = {.spec = spec,.group = g,.stats = stats,.star = star,.host = index,.quals = sift_srcfold_scankey_quals(index, keys, nkeys)};
-	SiftV1Scan	scan = sift_v1_key_scan(index, keys, nkeys);
+	SiftV1Scan	scan = sift_v1_key_scan(index, keys, nkeys, spec->vqual);
 
 	SIFT_INVARIANT(nskip == 0 && router == NULL, "Format 1 has no device parts or scope summaries to scan index %u by", RelationGetRelid(index));
 	fold_run(&a, snap, &scan, next_chunk, chunk_arg);
@@ -191,7 +296,7 @@ static void
 zone_scan_arms(struct SiftV6FuseCohort *cohort, const struct SiftV6ScanArm *arms, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift v1 zone arms");
-	SiftV1Scan	scan = sift_v1_key_scan(index, keys, nkeys);
+	SiftV1Scan	scan = sift_v1_key_scan(index, keys, nkeys, NIL);
 	V1Open		o = {.cx = cx,.snap = snap,.scan = &scan};
 
 	sift_srcfold_arms(cohort, arms, &(SiftSrcFoldArgs) {.host = index,.quals = sift_srcfold_scankey_quals(index, keys, nkeys)}, open_source, &o);
