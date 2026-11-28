@@ -1,0 +1,134 @@
+Parsed test spec with 2 sessions
+
+starting permutation: s1_ser s2_update s2_cluster s1_plan s1_read s1_range s1_end s2_read
+step s1_ser: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT count(*) FROM iso_ri_other;
+count
+-----
+    0
+(1 row)
+
+step s2_update: UPDATE iso_ri SET amount = amount + 1000, tenant = (tenant + 1) % 10 WHERE k >= 'c2';
+step s2_cluster: CLUSTER iso_ri USING iso_ri_pkey;
+step s1_plan: EXPLAIN (COSTS OFF) SELECT k, amount FROM iso_ri WHERE k IN ('c10', 'c20', 'c35');
+QUERY PLAN                                       
+-------------------------------------------------
+Index Scan using iso_ri_pkey on iso_ri           
+  Index Cond: (k = ANY ('{c10,c20,c35}'::text[]))
+(2 rows)
+
+step s1_read: SELECT k, tenant, amount FROM iso_ri WHERE k IN ('c10', 'c20', 'c35') ORDER BY k;
+k  |tenant|amount
+---+------+------
+c10|     0|    10
+c20|     0|    20
+c35|     5|    35
+(3 rows)
+
+step s1_range: SELECT count(*), sum(amount), max(amount) FILTER (WHERE tenant = 0) FROM iso_ri WHERE k >= 'c';
+count|sum|max
+-----+---+---
+   40|820| 40
+(1 row)
+
+step s1_end: COMMIT;
+step s2_read: SELECT k, tenant, amount FROM iso_ri WHERE k IN ('c10', 'c20', 'c35') ORDER BY k;
+k  |tenant|amount
+---+------+------
+c10|     0|    10
+c20|     1|  1020
+c35|     6|  1035
+(3 rows)
+
+
+starting permutation: s1_rr s2_update s2_delete s2_reindex s1_read s1_range s1_end s2_read
+step s1_rr: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM iso_ri_other;
+count
+-----
+    0
+(1 row)
+
+step s2_update: UPDATE iso_ri SET amount = amount + 1000, tenant = (tenant + 1) % 10 WHERE k >= 'c2';
+step s2_delete: DELETE FROM iso_ri WHERE k = 'c35';
+step s2_reindex: REINDEX TABLE iso_ri;
+step s1_read: SELECT k, tenant, amount FROM iso_ri WHERE k IN ('c10', 'c20', 'c35') ORDER BY k;
+k  |tenant|amount
+---+------+------
+c10|     0|    10
+c20|     0|    20
+c35|     5|    35
+(3 rows)
+
+step s1_range: SELECT count(*), sum(amount), max(amount) FILTER (WHERE tenant = 0) FROM iso_ri WHERE k >= 'c';
+count|sum|max
+-----+---+---
+   40|820| 40
+(1 row)
+
+step s1_end: COMMIT;
+step s2_read: SELECT k, tenant, amount FROM iso_ri WHERE k IN ('c10', 'c20', 'c35') ORDER BY k;
+k  |tenant|amount
+---+------+------
+c10|     0|    10
+c20|     1|  1020
+(2 rows)
+
+
+starting permutation: s1_rr s2_reinsert s2_delete s2_reindex s1_read s2_read s1_end
+step s1_rr: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM iso_ri_other;
+count
+-----
+    0
+(1 row)
+
+step s2_reinsert: DELETE FROM iso_ri WHERE k = 'c10'; INSERT INTO iso_ri VALUES ('c10', 7, 7);
+step s2_delete: DELETE FROM iso_ri WHERE k = 'c35';
+step s2_reindex: REINDEX TABLE iso_ri;
+step s1_read: SELECT k, tenant, amount FROM iso_ri WHERE k IN ('c10', 'c20', 'c35') ORDER BY k;
+k  |tenant|amount
+---+------+------
+c10|     0|    10
+c20|     0|    20
+c35|     5|    35
+(3 rows)
+
+step s2_read: SELECT k, tenant, amount FROM iso_ri WHERE k IN ('c10', 'c20', 'c35') ORDER BY k;
+k  |tenant|amount
+---+------+------
+c10|     7|     7
+c20|     0|    20
+(2 rows)
+
+step s1_end: COMMIT;
+
+starting permutation: s1_ser s2_reinsert s2_cluster s1_read s1_range s1_end s2_read
+step s1_ser: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT count(*) FROM iso_ri_other;
+count
+-----
+    0
+(1 row)
+
+step s2_reinsert: DELETE FROM iso_ri WHERE k = 'c10'; INSERT INTO iso_ri VALUES ('c10', 7, 7);
+step s2_cluster: CLUSTER iso_ri USING iso_ri_pkey;
+step s1_read: SELECT k, tenant, amount FROM iso_ri WHERE k IN ('c10', 'c20', 'c35') ORDER BY k;
+k  |tenant|amount
+---+------+------
+c10|     0|    10
+c20|     0|    20
+c35|     5|    35
+(3 rows)
+
+step s1_range: SELECT count(*), sum(amount), max(amount) FILTER (WHERE tenant = 0) FROM iso_ri WHERE k >= 'c';
+count|sum|max
+-----+---+---
+   40|820| 40
+(1 row)
+
+step s1_end: COMMIT;
+step s2_read: SELECT k, tenant, amount FROM iso_ri WHERE k IN ('c10', 'c20', 'c35') ORDER BY k;
+k  |tenant|amount
+---+------+------
+c10|     7|     7
+c20|     0|    20
+c35|     5|    35
+(3 rows)
+
