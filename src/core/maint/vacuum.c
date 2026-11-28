@@ -240,7 +240,7 @@ vacuumcleanup_index(void *arg)
 		ops->vacuum_seal(index);
 	promote_locked(ops, index, false, false);
 	if (ops->vacuum_log)
-		ops->vacuum_log(index);
+		ops->vacuum_log(info);
 	if (skipped && ops->vacuum_skipped)
 		ops->vacuum_skipped(index, info->heaprel);
 	if (ops->vacuum_heap)

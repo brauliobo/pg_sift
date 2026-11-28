@@ -224,7 +224,7 @@ extern bool	maint_is_col(Relation index);
 
 extern void	maint_bulkdelete_immutable(Relation index, const SiftSegEntry *e, IndexBulkDeleteCallback cb, void *cb_state, IndexBulkDeleteResult *stats);
 
-extern void	maint_vacuum_log(Relation index);
+extern void	maint_vacuum_log(IndexVacuumInfo *info);
 
 /* col/v1/maint/dvfold.c: the deletion records of the tombstone log (core/v1_col/tomb/dv.h) in VACUUM, the fold and the steps that replace segments */
 typedef struct DvSettle DvSettle;

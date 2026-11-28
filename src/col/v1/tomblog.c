@@ -23,6 +23,7 @@
 #include "core/v1_col/tomb/dv.h"
 #include "core/cachebudget.h"
 #include "core/dispatch.h"
+#include "core/maint/vacuum.h"
 #include "core/memtrack.h"
 
 typedef struct LogEnt
@@ -575,20 +576,26 @@ maint_bulkdelete_tomb(Relation index, const SiftSegEntry *e, IndexBulkDeleteCall
 	log_vacuum(index, cb, cb_state, stats);
 }
 
-/* The cleanup of every VACUUM, also one that skipped the vacuuming of the indexes */
-void
-maint_vacuum_log(Relation index)
+static void
+vacuum_rebaseline(Relation index, const void *arg pg_attribute_unused(), int message_level pg_attribute_unused())
 {
 	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
 
-	/*
-	 * the addresses this VACUUM left dead (it skipped the indexes) get their tombstones here, and the entries it freed lose theirs below; a VACUUM with parallel workers for the b-trees
-	 * runs this in the leader under parallel mode, where no transaction id can be assigned: the baseline waits for a VACUUM without them, and the reads check the heap until then
-	 */
-	if (!IsInParallelMode())
-		(void) sift_col_track_rebaseline(index, heap);
+	(void) sift_col_track_rebaseline(index, heap);
 	table_close(heap, NoLock);
-	log_vacuum(index, NULL, NULL, NULL);
+}
+
+/*
+ * The cleanup of every VACUUM, also one that skipped the vacuuming of the indexes: the addresses this VACUUM left dead (it skipped the indexes) get their tombstones in the re-baseline, and the
+ * entries it freed lose theirs below. A VACUUM with parallel workers for the indexes runs this in the leader under parallel mode, where no transaction id can be assigned: the re-baseline is
+ * owed to the pre-commit of the transaction of the table (core/maint/vacuum_owed.c)
+ */
+void
+maint_vacuum_log(IndexVacuumInfo *info)
+{
+	if (!sift_vacuum_owes(info, vacuum_rebaseline, NULL))
+		vacuum_rebaseline(info->index, NULL, info->message_level);
+	log_vacuum(info->index, NULL, NULL, NULL);
 }
 
 /* Test only: the entries the cache holds and the bytes of their contexts */
