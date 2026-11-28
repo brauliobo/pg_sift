@@ -436,15 +436,32 @@ sift_v1_zone_tests(Relation host, const SiftSrcLayout *lay, const List *quals)
 	return t;
 }
 
-bool
-sift_v1_zone_tests_all(const SiftV1ZoneTests *t, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
+int
+sift_v1_zone_tests_net(const SiftV1ZoneTests *t, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
 {
+	int			except = -1;
+
 	for (int i = 0; i < t->n; i++)
 	{
 		SiftSrcUnitAgg z;
+		SiftV1Verdict v;
 
-		if (!rd->unit_agg(src, unit, t->pred[i].leaf, &z) || z.nvals != unit->nrow || sift_v1_pred_verdict(&t->pred[i], &z) != SV1V_ALL)
-			return false;
+		if (!rd->unit_agg(src, unit, t->pred[i].leaf, &z) || z.nvals != unit->nrow)
+			return SIFT_V1_ZONE_READ;
+		if ((v = sift_v1_pred_verdict(&t->pred[i], &z)) == SV1V_ALL)
+			continue;
+		if (v == SV1V_NONE || except >= 0 || t->pred[i].kind != SV1P_NULL)
+			return SIFT_V1_ZONE_READ;
+		except = t->pred[i].leaf;
 	}
-	return true;
+	return except;
+}
+
+bool
+sift_v1_zone_tests_keep_except(const SiftV1ZoneTests *t, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
+{
+	for (int i = 0; i < t->n && rd->unit_keeps_except != NULL; i++)
+		if (t->pred[i].kind == SV1P_NULL && rd->unit_keeps_except(src, unit, t->pred[i].leaf))
+			return true;
+	return false;
 }

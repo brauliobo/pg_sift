@@ -78,7 +78,7 @@ typedef struct SiftV1ReaderOps
 	/* optional (NULL: no unit stands for others): on, next may give a group of units (SiftSrcUnit.nsu) that unit_rows, unit_agg and unit_hist answer for as one; split gives its units one by one */
 	void		(*super) (void *impl, bool on);
 	void		(*split) (void *impl, const SiftSrcUnit *unit);
-	/* optional (NULL: no unit keeps exceptions): unit_hist answers for the rows of the unit where leaf IS NULL, net of the exceptions it keeps of it (docs/COL-PREAGG.md 11), until leaf -1;
+	/* optional (NULL: no unit keeps exceptions): unit_hist and unit_rollup answer for the rows of the unit where leaf IS NULL, net of the exceptions it keeps of it (docs/COL-PREAGG.md 11), until leaf -1;
 	 * false when it keeps none of leaf, or cannot answer net of them */
 	bool		(*unit_except) (void *impl, const SiftSrcUnit *unit, int leaf);
 	bool		(*unit_keeps_except) (void *impl, const SiftSrcUnit *unit, int leaf);	/* the unit keeps exceptions of leaf, whether or not unit_except can answer net of them */

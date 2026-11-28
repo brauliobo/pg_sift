@@ -18,6 +18,7 @@
 #include "col/am.h"
 #include "col/v1/ktab.h"
 #include "col/v1/pagg.h"
+#include "core/cmp.h"
 #include "core/damage.h"
 #include "core/host.h"
 
@@ -242,21 +243,7 @@ hist_subtract(SiftCHistDim *h, const SiftCHistDim *x)
 		}
 	}
 	h->minmax = false;
-	{
-		int			to = 0;
-
-		for (int m = 0; m < h->nmeas; m++)
-			if (!bad[m])
-			{
-				h->meas[to] = h->meas[m];
-				h->nn[to] = h->nn[m];
-				h->sum[to] = h->sum[m];
-				h->sumf[to] = h->sumf[m];
-				h->min[to] = h->max[to] = NULL;
-				to++;
-			}
-		h->nmeas = to;
-	}
+	sift_col_drop_measures(&h->nmeas, h->meas, bad, h->nn, h->sum, h->sumf, h->min, h->max, NULL, NULL);
 	return true;
 }
 
@@ -278,6 +265,77 @@ x_rollup(SiftColSegment *seg, uint32 u, int list, MemoryContext mcxt, SiftCRollu
 		return false;
 	if (!sift_cpagg_rollup_decode(seg->schema, blob, len, mcxt, x))
 		corrupt_cube(seg, u);
+	return true;
+}
+
+/* The order of tuple t of r against tuple i of x, which have the same dims: the dims first to last, a NULL after the values (col/v1/preagg/rollup.c) */
+static int
+tuple_cmp(const SiftCRollup *r, uint32 t, const SiftCRollup *x, uint32 i)
+{
+	for (int k = 0; k < r->ndims; k++)
+	{
+		const bool	rn = r->isnull[k] && r->isnull[k][t],
+					xn = x->isnull[k] && x->isnull[k][i];
+
+		if (rn != xn)
+			return rn ? 1 : -1;
+		if (!rn && r->key[k][t] != x->key[k][i])
+			return r->key[k][t] < x->key[k][i] ? -1 : 1;
+	}
+	return 0;
+}
+
+/* The slot in x of measure leaf, -1: x lacks it */
+static int
+meas_slot(const SiftCRollup *x, int leaf)
+{
+	for (int m = 0; m < x->nmeas; m++)
+		if (x->meas[m] == leaf)
+			return m;
+	return -1;
+}
+
+/*
+ * r minus the tuples of x (the elements of the rows where the exception leaf is not NULL), found by their dims: min and max are gone, and so is a measure x lacks or whose float sum
+ * would cancel. false: x has other dims, or a tuple r lacks
+ */
+static bool
+rollup_subtract(SiftCRollup *r, const SiftCRollup *x)
+{
+	int			slot[SIFT_PAGG_MAX_MEAS];
+	bool		bad[SIFT_PAGG_MAX_MEAS];
+
+	if (x->ndims != r->ndims || memcmp(x->dim, r->dim, r->ndims * sizeof(int16)) != 0)
+		return false;
+	for (int m = 0; m < r->nmeas; m++)
+		bad[m] = (slot[m] = meas_slot(x, r->meas[m])) < 0;
+	for (uint32 i = 0; i < x->ntuples; i++)
+	{
+		uint32		lo = 0,
+					hi = r->ntuples;
+
+		SIFT_BISECT(uint32, mid, lo, hi, tuple_cmp(r, mid, x, i) < 0);
+		if (lo >= r->ntuples || tuple_cmp(r, lo, x, i) != 0 || x->count[i] > r->count[lo])
+			return false;
+		r->count[lo] -= x->count[i];
+		for (int m = 0; m < r->nmeas; m++)
+		{
+			const int	xm = slot[m];
+
+			if (bad[m])
+				continue;
+			if (x->nn[xm][i] > r->nn[m][lo])
+				return false;
+			r->nn[m][lo] -= x->nn[xm][i];
+			if (r->sum[m] && x->sum[xm])
+				r->sum[m][lo] -= x->sum[xm][i];
+			else if (r->sumf[m] && x->sumf[xm])
+				bad[m] = !float_net(r->sumf[m][lo], x->sumf[xm][i], r->nn[m][lo], &r->sumf[m][lo]);
+			else
+				bad[m] = true;
+		}
+	}
+	sift_col_drop_measures(&r->nmeas, r->meas, bad, r->nn, r->sum, r->sumf, r->min, r->max, r->minf, r->maxf);
 	return true;
 }
 
@@ -388,18 +446,21 @@ sift_col_unit_rollup(const SiftColUnit *unit, int list, MemoryContext mcxt, cons
 				len;
 	const uint8 *blob;
 	uint64		rows = 0;
+	SiftCRollup x;
 
-	if (sift_col_unit_super(unit, &seg, &u) || unit->except >= 0 || !sift_col_unit_preagg_ok(unit))
+	if (sift_col_unit_super(unit, &seg, &u) || !sift_col_unit_preagg_ok(unit))
 		return false;
 	sift_col_unit_stored(unit, &seg, &u);
 	if ((blob = sift_col_unit_net(unit) ? sift_cseg_net_rollup(seg, u, list, &len) : sift_cseg_rollup(seg, u, list, &len)) == NULL)
 		return false;
-	if (!sift_cpagg_rollup_decode_need(seg->schema, blob, len, mcxt, sift_col_unit_dead_on(unit) ? NULL : need, r) || r->list != list)
+	if (!sift_cpagg_rollup_decode_need(seg->schema, blob, len, mcxt, sift_col_unit_dead_on(unit) || unit->except >= 0 ? NULL : need, r) || r->list != list)
 		corrupt_cube(seg, u);
 	for (uint32 t = 0; t < r->ntuples; t++)
 		rows += r->count[t];
 	if (list < 0 && rows != unit->nrows - sift_col_unit_net_dead(unit))
 		corrupt_cube(seg, u);
+	if (unit->except >= 0 && !(x_rollup(seg, u, list, mcxt, &x) && rollup_subtract(r, &x)))
+		return false;
 	if (sift_col_unit_dead_on(unit) && !sift_col_unit_dead_rollup(unit, r))
 		return false;
 	for (int j = 0; j < r->ndims; j++)
