@@ -51,7 +51,10 @@ extern Expr *sift_v6_unnest_cmp_pred(int col, Oid type, int op, Datum value);
 extern bool sift_v6_array_test_call(const Node *e);
 extern const Expr *sift_v6_array_test_array(const Node *e);
 extern List *sift_v6_array_test_parts(const Node *e);
-/* the distinct elements a row of the array of the test e has on average, as the statistics of PostgreSQL say (STATISTIC_KIND_DECHIST); a default without them */
-extern double sift_v6_array_test_elems(PlannerInfo *root, const Node *e);
+/*
+ * the operators the test e takes for a row: one, and a comparison of each element of the row with each value of the constant, the distinct elements a row has on average as the statistics of
+ * PostgreSQL say (STATISTIC_KIND_DECHIST), a default without them
+ */
+extern double sift_v6_array_test_ops(PlannerInfo *root, const Node *e);
 
 #endif							/* SIFT_AGG_V6_UNNEST_PATH_H */

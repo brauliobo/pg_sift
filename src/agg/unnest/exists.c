@@ -28,7 +28,7 @@
 #include "agg/unnest/test.h"
 
 /* the cost the scan of the table has for each row of it, in operators, for a test of a document: the leaves of the elements are read for every granule of the index (the pull prunes none by the
- * quals of the table); a test of an array column compares the elements of the row (sift_v6_array_test_elems) */
+ * quals of the table); a test of an array column compares the elements of the row with the values of its constant (sift_v6_array_test_ops) */
 #define EXISTS_ROW_OPERATORS	50
 
 /* a test of the statement: the sub-plan of an EXISTS or the jsonpath call, as the statement has it, and the WHERE clause it is the whole of (NULL: a conjunct of a FILTER) */
@@ -862,7 +862,7 @@ sift_v6_unnest_exists_cost(const V6Plan *p)
 	double		ops = 0;
 
 	foreach_ptr(TestBuilt, b, p->tests)
-		ops = Max(ops, b->cand->sp == NULL && sift_v6_array_test_call(b->cand->node) ? 1 + sift_v6_array_test_elems(p->root, b->cand->node) : EXISTS_ROW_OPERATORS);
+		ops = Max(ops, b->cand->sp == NULL && sift_v6_array_test_call(b->cand->node) ? sift_v6_array_test_ops(p->root, b->cand->node) : EXISTS_ROW_OPERATORS);
 	return p->rel->tuples * cpu_operator_cost * ops;
 }
 
