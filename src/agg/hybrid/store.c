@@ -1,7 +1,7 @@
 /*
  * agg/hybrid/store.c - what SiftHybridScan and SiftHybridAgg do the same way (agg/hybrid/state.h): the right hand sides of the query and of the quals are evaluated when the scan
  * starts (and again after a rescan, when a parameter changed): the query binds, the keys of the index quals and the predicates of agg/hybrid/quals.h are made, and an adaptive scan takes the
- * direction the bound query makes cheaper (sift_hybrid_pick), with the document frequency of the query and the granules the zone maps leave.
+ * direction the bound query makes cheaper (sift_hybrid_pick), with the document frequency of the query, the granules the zone maps leave and the share of the rows the bound quals keep.
  *
  * check-memory: allow-allocs every array here follows one chunk of hits or one batch of rows, which the byte budget of the bridge and the granule bound
  */
@@ -13,6 +13,10 @@
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
+#include "optimizer/pathnode.h"
+#include "parser/parse_relation.h"
+#include "rewrite/rewriteManip.h"
 #include "storage/predicate.h"
 #include "utils/array.h"
 #include "utils/builtins.h"
@@ -227,6 +231,12 @@ map_var(Node *node, VarMap *m)
 	return expression_tree_mutator(node, map_var, m);
 }
 
+static bool
+has_extern_param(Node *node, void *context)
+{
+	return node != NULL && ((IsA(node, Param) && ((Param *) node)->paramkind == PARAM_EXTERN) || expression_tree_walker(node, has_extern_param, context));
+}
+
 static void
 init_quals(HybridState *st, CustomScan *cs)
 {
@@ -234,7 +244,8 @@ init_quals(HybridState *st, CustomScan *cs)
 			   *quals = list_delete_first(list_copy(cs->custom_exprs)),
 			   *heap_forms = NIL,
 			   *residual_forms = NIL,
-			   *exists_forms = NIL;
+			   *exists_forms = NIL,
+			   *set_forms = NIL;
 	VarMap		to_heap = {cs->custom_scan_tlist, NULL, false},
 				to_index = {cs->custom_scan_tlist, st->store_index, st->is_table};
 	int			i = 0;
@@ -247,6 +258,7 @@ init_quals(HybridState *st, CustomScan *cs)
 		{
 			case SHQ_KEYSET:
 				st->hint_quals = lappend(st->hint_quals, map_var((Node *) q, &to_index));
+				set_forms = lappend(set_forms, map_var((Node *) q, &to_heap));
 				break;
 			case SHQ_RESIDUAL:
 				residual_forms = lappend(residual_forms, q);
@@ -266,6 +278,8 @@ init_quals(HybridState *st, CustomScan *cs)
 		i++;
 	}
 	st->heap_quals = ExecInitQual(heap_forms, NULL);
+	if (has_extern_param((Node *) heap_forms, NULL))
+		st->priced_quals = list_concat(set_forms, heap_forms);
 	st->residual_state = ExecInitQual(residual_forms, &st->css.ss.ps);
 	st->exists_state = ExecInitQual(exists_forms, &st->css.ss.ps);
 	st->nexists = list_length(exists_forms);
@@ -401,11 +415,54 @@ sift_hybrid_visible_batch(void *arg, const uint64 *tid, uint64 *live, int n)
 	pfree(allvis);
 }
 
+/* The share of the rows the bound quals keep, as the planner estimates them with the values of their parameters: a relation of its own planned for the heap, as plan_cluster_use_sort does */
+static double
+estimate_bound(HybridState *st)
+{
+	Query	   *query = makeNode(Query);
+	PlannerInfo *root = makeNode(PlannerInfo);
+	RangeTblEntry *rte = makeNode(RangeTblEntry);
+	Node	   *quals = copyObject((Node *) st->priced_quals);
+
+	query->commandType = CMD_SELECT;
+	root->parse = query;
+	root->glob = makeNode(PlannerGlobal);
+	root->glob->boundParams = st->css.ss.ps.state->es_param_list_info;
+	root->query_level = 1;
+	root->planner_cxt = CurrentMemoryContext;
+	root->wt_param_id = -1;
+	root->join_domains = list_make1(makeNode(JoinDomain));
+	rte->rtekind = RTE_RELATION;
+	rte->relid = RelationGetRelid(st->heap);
+	rte->relkind = RELKIND_RELATION;
+	rte->rellockmode = AccessShareLock;
+	rte->inFromCl = true;
+	query->rtable = list_make1(rte);
+	addRTEPermissionInfo(&query->rteperminfos, rte);
+	setup_simple_rel_arrays(root);
+	build_simple_rel(root, 1, NULL);
+	ChangeVarNodes(quals, linitial_node(Var, pull_var_clause(quals, 0))->varno, 1, 0);
+	return clauselist_selectivity(root, (List *) estimate_expression_value(root, quals), 1, JOIN_INNER, NULL);
+}
+
+static double
+bound_selectivity(HybridState *st)
+{
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift hybrid bound selectivity", ALLOCSET_SMALL_SIZES),
+				old = MemoryContextSwitchTo(cx);
+	const double sel = estimate_bound(st);
+
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
+	return sel;
+}
+
 SiftHybridDir
 sift_hybrid_pick_direction(HybridState *st, bool agg)
 {
+	const double sel_col = st->priced_quals != NIL ? bound_selectivity(st) : st->est[4];
 	SiftHybridEst e = {
-		.host = st->host,.rows = st->est[0],.granules = st->est[1],.col_granules = Min(st->est[1], surviving_granules(st)),.heap_fetch = st->est[3],.row_fetch = st->est[3],.sel_col = Min(1.0, st->est[4] * st->key_scale),
+		.host = st->host,.rows = st->est[0],.granules = st->est[1],.col_granules = Min(st->est[1], surviving_granules(st)),.heap_fetch = st->est[3],.row_fetch = st->est[3],.sel_col = Min(1.0, sel_col * st->key_scale),
 		.sel_bm25 = Min(1.0, sift_plan_docs(st->plan) / Max(st->est[0], 1.0)),.postings = Max(sift_plan_est_postings(st->plan), sift_plan_docs(st->plan)),.limit = st->est[5],.hit_budget = work_mem * 1024.0,
 		.ranked = list_nth_int(linitial(((CustomScan *) st->css.ss.ps.plan)->custom_private), SIFT_HYBP_RANKED) != 0,.has_col_quals = sift_hybrid_has_store_quals(st),
 		.covered = st->covered,.sel_acl = 1.0,.has_residual = st->residual,.agg_mode = agg,.allvisfrac = st->est[6]

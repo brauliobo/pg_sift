@@ -179,7 +179,7 @@ SELECT hy_dir('EXECUTE p_point(8, ''common'')') AS generic_point, hy_dir('EXECUT
 SELECT hy_run('EXECUTE p_point(8, ''common'')') AS bound_point, hy_run('EXECUTE p_point(8, ''mid'')') AS bound_point_mid, hy_run('EXECUTE p_range(100, ''mid'')') AS bound_rare, hy_run('EXECUTE p_range(2000, ''common'')') AS bound_wide;
  bound_point  | bound_point_mid |  bound_rare  |  bound_wide  
 --------------+-----------------+--------------+--------------
- A (adaptive) | A (adaptive)    | B (adaptive) | B (adaptive)
+ A (adaptive) | A (adaptive)    | A (adaptive) | B (adaptive)
 (1 row)
 
 SELECT a.args, (hy_cmp(format('EXECUTE p_point%s', a.args), format('EXECUTE p_point_std%s', a.args))).*
