@@ -113,6 +113,8 @@ extern double sift_v6_lookup_keys_guess(PlannerInfo *root, RelOptInfo *rel, Attr
  */
 extern double sift_v6_lookups_guess(PlannerInfo *root, RelOptInfo *rel, const AttrNumber *atts, RelOptInfo *const *lookups, int n, double input_rows);
 
+/* How far the column of a Var follows the order of the rows, from its |correlation|: 0 up to SIFT_CORR_CLUSTERED, 1 at 1 (the first key column lead_att of a sorted store is the order itself) */
+extern double sift_v6_var_clustered(PlannerInfo *root, Node *var, AttrNumber lead_att);
 /* The share of the granules the clauses leave of a relation that has no statistics of its own: a column that follows the order of the rows keeps the share of the rows, any other (Yao) nearly all */
 extern double sift_v6_clause_prune(PlannerInfo *root, const List *clauses, AttrNumber lead_att);
 /* The same for the clauses of the sift_table relid: its ctid bounds keep the share of its sampled granules that have a row on a block of the range, as its scan reads them (PostgreSQL prices
