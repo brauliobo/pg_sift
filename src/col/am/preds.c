@@ -202,9 +202,8 @@ key_any(SiftColPred *p, ColKeys *k)
 
 #define COL_STRAT_NET_LAST		25
 
-/* the SIFT_COLW_* operator of a strategy on the head of a range or a network */
-static int
-shape_op(const SiftColDef *def, StrategyNumber s)
+int
+sift_col_shape_op(const SiftColDef *def, StrategyNumber s)
 {
 	if (s == BTEqualStrategyNumber)
 		return sift_col_def_shape(def) == SIFT_COL_SHAPE_RANGE ? SIFT_COLW_R_EQ : SIFT_COLW_N_EQ;
@@ -212,7 +211,6 @@ shape_op(const SiftColDef *def, StrategyNumber s)
 		return SIFT_COLW_R_CONTAINS + (int) (s - COL_STRAT_RANGE_FIRST);
 	if (s >= COL_STRAT_NET_FIRST && s <= COL_STRAT_NET_LAST)
 		return SIFT_COLW_N_SUB + (int) (s - COL_STRAT_NET_FIRST);
-	SIFT_INVARIANT(false, "sift_col: strategy %d is not an operator of a range or network column", s);
 	return 0;
 }
 
@@ -762,7 +760,8 @@ sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *
 				key_any(p, k);
 				continue;
 			}
-			op = shape_op(&k->defs[leaf], key->sk_strategy);
+			op = sift_col_shape_op(&k->defs[leaf], key->sk_strategy);
+			SIFT_INVARIANT(op != 0, "sift_col: strategy %d is not an operator of a range or network column", key->sk_strategy);
 			sift_colw_test(&k->defs[leaf], att->atttypid, op, 1, &key->sk_argument, &nul, CurrentMemoryContext, t);
 			v->v.s = (const char *) t;
 			p->op = SIFT_COLOP_SHAPE;

@@ -109,7 +109,7 @@ rows_fold(const SiftV6Spec *spec, SiftV6Rows *rows, SiftV6Group *totals, struct 
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift v1 rows");
 	const bool	is_table = index == NULL;
-	RowsOpen	o = {.cx = cx,.snap = snap,.scan = is_table ? (SiftV1Scan) {0} : sift_v1_key_scan(index, keys, nkeys)};
+	RowsOpen	o = {.cx = cx,.snap = snap,.scan = is_table ? (SiftV1Scan) {0} : sift_v1_key_scan(index, keys, nkeys, spec->vqual)};
 	RowsFold	emit = {.rows = rows,.totals = totals};
 	SiftSrcFoldArgs a = {.spec = spec,.stats = stats,.host = is_table ? heap : index,.is_table = is_table,
 		.quals = is_table ? quals->clauses : sift_srcfold_scankey_quals(index, keys, nkeys),.estate = is_table ? quals->estate : NULL};

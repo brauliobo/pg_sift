@@ -36,6 +36,9 @@ typedef struct ColKeys
 
 #define COL_STRAT_NOT_LIKE		9
 
+/* The SIFT_COLW_* operator of strategy s on the head of a range or a network (sift_col_def_shape), 0 for a strategy of no containment operator */
+extern int	sift_col_shape_op(const SiftColDef *def, StrategyNumber s);
+
 /* The constant of a key as a predicate value of the leaf (an integer, date, timestamp, boolean, float, text, char(n) or uuid) */
 extern void key_value(Oid argtype, int32 typmod, Datum d, SiftColValue *v);
 

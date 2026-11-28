@@ -10,6 +10,7 @@
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
+#include "agg/engine.h"
 #include "col/am.h"
 #include "col/source_fold.h"
 #include "col/v1/reader.h"
@@ -46,7 +47,7 @@ par_begin(const struct SiftV6Spec *spec, Relation heap, Relation index, ScanKey 
 
 	SIFT_INVARIANT((index == NULL) == (quals != NULL), "a parallel scan of Format 1 reads a sift_col index by its scan keys or a sift_table by its quals");
 	*s = (V1ParScan) {.spec = spec,.heap = heap,.index = index,.keys = keys,.nkeys = nkeys,.quals = quals,.snap = snap,.stats = stats,.star = star,.emit = emit,.emit_arg = emit_arg,.cx = cx,
-	.key_scan = index != NULL ? sift_v1_key_scan(index, keys, nkeys) : (SiftV1Scan) {0}};
+	.key_scan = index != NULL ? sift_v1_key_scan(index, keys, nkeys, spec->vqual) : (SiftV1Scan) {0}};
 	return (struct SiftV6Scan *) s;
 }
 
