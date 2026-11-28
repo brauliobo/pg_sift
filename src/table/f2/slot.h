@@ -10,6 +10,7 @@
 
 #include "col/f2/gbuf/gbuf.h"
 #include "table/f2/col_delta/col_delta.h"
+#include "table/f2/gcache.h"
 #include "table/f2/row/pack.h"
 
 extern const TupleTableSlotOps *sift_f2_slot_ops(void);
@@ -18,9 +19,10 @@ extern const TupleTableSlotOps *sift_f2_slot_ops(void);
  * Makes slot hold row of the granule: a reference to gb is kept until the slot is cleared or overwritten. The slot keeps a copy of the frame (of the point cache) of each attribute its last row read
  * from one until a row of another frame replaces it, so that the rows of a reader in order decode each frame once. gm: the patches of column deltas the reader's snapshot sees on the granule
  * (a granule map of map, which the slot holds a reference of while it reads them; NULL for none, and for a granule whose decoded columns already hold them: the sequential scan's). A slot of
- * another kind is filled with every attribute now.
+ * another kind is filled with every attribute now, from the copies of the frames the reader keeps by attribute in frames (in the context of the array; NULL for none).
  */
-extern void sift_f2_slot_store(TupleTableSlot *slot, Relation rel, SiftF2GranuleBuf *gb, uint16 row, SiftColDeltaPartMap *map, const SiftColDeltaGranMap *gm, MemoryContext rowcx);
+extern void sift_f2_slot_store(TupleTableSlot *slot, Relation rel, SiftF2GranuleBuf *gb, uint16 row, SiftColDeltaPartMap *map, const SiftColDeltaGranMap *gm, MemoryContext rowcx,
+							   SiftF2Frame **frames);
 
 /*
  * The same for row blk_row of a block of the row pack of a part (copied now, so blk may go after the call): its cells are read from it, and a cell that is not in it from the granule (the slot
