@@ -37,6 +37,7 @@
 #include "col/source_fold.h"
 #include "col/v1/gorder/gorder.h"
 #include "col/v1/reader.h"
+#include "col/v1/runs.h"
 #include "col/v1/store_ops.h"
 #include "col/v1_engine/gorder_cursor.h"
 #include "core/compat.h"
@@ -104,6 +105,65 @@ rows_open(void *arg, const SiftV6Input *in, const SiftV6Vexpr *quals, const stru
 	return sift_v1_source_open(o->cx, o->snap, in, quals, &scan);
 }
 
+/* The units of a row Top-N by one integer column, with no filter, that the heads of their sorted runs answer (col/v1/runs.h): their best rows are offered without the unit being read */
+typedef struct HeadSink
+{
+	SiftV1UnitSink sink;
+	SiftV6Rows *rows;
+	SiftV6ScanStats *stats;
+	int			leaf;
+	bool		desc;
+	uint32		want;
+} HeadSink;
+
+static bool
+head_offer(void *arg, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
+{
+	HeadSink   *h = arg;
+	SiftCHeadEnt e[SIFT_CRUN_HEAD_MAX];
+	const bool	isnull = false;
+
+	if (!rd->unit_head(src, unit, h->leaf, h->desc, h->want, e))
+		return false;
+	for (uint32 i = 0; i < h->want; i++)
+		sift_v6_rows_put_raw(h->rows, &e[i].key, NULL, NULL, &isnull, e[i].addr);
+	h->stats->run_heads++;
+	return true;
+}
+
+static bool
+sort_desc(const SiftV6TopKItem *item)
+{
+	Oid			opfamily,
+				opcintype;
+	SiftCmpStrategy cmptype;
+
+	get_ordering_op_properties(item->sortop, &opfamily, &opcintype, &cmptype);
+	return cmptype == SIFT_CMP_GT;
+}
+
+static bool
+int_key_type(Oid typid)
+{
+	return typid == INT2OID || typid == INT4OID || typid == INT8OID || typid == DATEOID || typid == TIMESTAMPOID || typid == TIMESTAMPTZOID;
+}
+
+/* the sink of the heads when every row of the relation is a candidate and the Top-N keeps no more rows than a head holds at one end */
+static const SiftV1UnitSink *
+head_sink(MemoryContext cx, const SiftV6Spec *spec, SiftV6Rows *rows, Relation host, bool is_table, bool filtered, SiftV6ScanStats *stats)
+{
+	const SiftV6Col *k = &spec->key[spec->topk_item[0].pos];
+	const SiftSrcLayout *lay = sift_v1_reader_of(is_table)->layout(host);
+	const SiftSrcLeaf *leaf = spec->nkeys == 1 && k->jleaf == 0 && int_key_type(k->typid) ? sift_v1_att_leaf(lay, k->attno) : NULL;
+	HeadSink   *h;
+
+	if (filtered || leaf == NULL || spec->nderive > 0 || spec->vqual != NIL || spec->topk == 0 || spec->topk > SIFT_CRUN_HEAD_MAX)
+		return NULL;
+	h = MemoryContextAllocZero(cx, sizeof(HeadSink));
+	*h = (HeadSink) {.sink = {.offer = head_offer,.arg = h},.rows = rows,.stats = stats,.leaf = leaf - lay->leaf,.desc = sort_desc(&spec->topk_item[0]),.want = spec->topk};
+	return &h->sink;
+}
+
 static void
 rows_fold(const SiftV6Spec *spec, SiftV6Rows *rows, SiftV6Group *totals, struct SiftV6StarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys,
 		  const struct SiftStoreQuals *quals, Snapshot snap, SiftV6ScanStats *stats, SiftV6ChunkFn next_chunk, void *chunk_arg)
@@ -129,6 +189,8 @@ rows_fold(const SiftV6Spec *spec, SiftV6Rows *rows, SiftV6Group *totals, struct 
 		a.emit_arg = &emit;
 	}
 	emit.fold = f = sift_srcfold_new(&a, sift_mem_allocset_create(cx, "sift v1 rows fold"));
+	if (totals == NULL && star == NULL && next_chunk == NULL)
+		o.scan.cube = head_sink(cx, spec, rows, a.host, is_table, is_table ? quals->clauses != NIL : nkeys > 0, stats);
 	if (!is_table && totals == NULL && star == NULL && spec->key[spec->topk_item[0].pos].jleaf == 0)
 	{
 		o.scan.bound = sift_v6_rows_bound(rows);
@@ -200,12 +262,6 @@ typedef struct GOrdWinners
 	bool	   *nul;
 	uint64	   *tid;
 } GOrdWinners;
-
-static bool
-int_key_type(Oid typid)
-{
-	return typid == INT2OID || typid == INT4OID || typid == INT8OID || typid == DATEOID || typid == TIMESTAMPOID || typid == TIMESTAMPTZOID;
-}
 
 static int64
 key_of(Oid typid, Datum d)
@@ -626,12 +682,7 @@ static GOrdShape
 rows_shape(const SiftV6Spec *spec)
 {
 	const SiftV6TopKItem *item = &spec->topk_item[0];
-	Oid			opfamily,
-				opcintype;
-	SiftCmpStrategy cmptype;
-
-	get_ordering_op_properties(item->sortop, &opfamily, &opcintype, &cmptype);
-	return (GOrdShape) {.nkeys = spec->nkeys,.key = spec->key,.desc = cmptype == SIFT_CMP_GT,.nulls_first = item->nulls_first,.ties = spec->nkeys > 1 || spec->topk_ties,
+	return (GOrdShape) {.nkeys = spec->nkeys,.key = spec->key,.desc = sort_desc(item),.nulls_first = item->nulls_first,.ties = spec->nkeys > 1 || spec->topk_ties,
 		.rows = spec->topk};
 }
 

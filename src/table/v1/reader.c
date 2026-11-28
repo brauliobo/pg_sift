@@ -453,6 +453,14 @@ tbl_unit_rows(void *impl, const SiftSrcUnit *unit)
 	return ((SiftV1Tbl *) impl)->sel.compact ? -1 : sift_v1_unit_rows(&((TblPart *) unit->priv)->unit);
 }
 
+static bool
+tbl_unit_head(void *impl, const SiftSrcUnit *unit, int leaf, bool desc, uint32 want, SiftCHeadEnt *out)
+{
+	const TblPart *p = unit->priv;
+
+	return !((SiftV1Tbl *) impl)->sel.compact && p->col[leaf] >= 0 && sift_v1_unit_head(&p->unit, p->col[leaf], desc, want, out);
+}
+
 /* a segment of an older layout may lack the column: the unit is read, and the scan gives the default of the catalog */
 static bool
 tbl_unit_agg(void *impl, const SiftSrcUnit *unit, int leaf, SiftSrcUnitAgg *agg)
@@ -539,6 +547,7 @@ const SiftV1ReaderOps sift_v1_tbl_reader = {
 	.read = sift_v1_tbl_read,
 	.dict_match = sift_v1_tbl_dict_match,
 	.tids = sift_v1_tbl_tids,
+	.unit_head = tbl_unit_head,
 	.unit_rows = tbl_unit_rows,
 	.unit_agg = tbl_unit_agg,
 	.unit_hist = tbl_unit_hist,
