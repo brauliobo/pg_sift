@@ -378,6 +378,15 @@ EXPLAIN (COSTS OFF) SELECT count(*) FROM al WHERE ia IS NOT NULL AND cardinality
 
 RESET sift.test_agg_par_min_rows;
 SET max_parallel_workers_per_gather = 0;
+EXPLAIN (COSTS OFF) SELECT count(*) FROM al WHERE ia IS NOT NULL AND cardinality(ia) > 0;
+                      QUERY PLAN                       
+-------------------------------------------------------
+ Custom Scan (SiftAggV6)
+   Index: al_col
+   Filters: (ia IS NOT NULL) AND (cardinality(ia) > 0)
+   Pushed Aggregates: count(*)
+(4 rows)
+
 SELECT * FROM shapes('off');
          shape         |  result   
 -----------------------+-----------
