@@ -30,6 +30,11 @@ sift_mem_allocset_create(MemoryContext parent, const char *name)
 	return CurrentMemoryContext;
 }
 
+void
+sift_cache_charge(MemoryContext cx)
+{
+}
+
 int
 GetCurrentTransactionNestLevel(void)
 {
