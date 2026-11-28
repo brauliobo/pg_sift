@@ -65,6 +65,13 @@ sift_star_preserves_dim(SiftV6JoinMode mode)
 	return mode == SV6J_RIGHT_EQUI || mode == SV6J_FULL_EQUI || mode == SV6J_RANGE_RIGHT || mode == SV6J_RIGHT_ANTI;
 }
 
+/* The fact rows only mark the rows of the dimension they match: the rows the join keeps of it come out when the scan ends, and no pair */
+static inline bool
+sift_star_only_marks(SiftV6JoinMode mode)
+{
+	return mode == SV6J_RIGHT_ANTI;
+}
+
 /* The fact rows that match nothing stay, with a NULL dimension side */
 static inline bool
 sift_star_keeps_fact(SiftV6JoinMode mode)

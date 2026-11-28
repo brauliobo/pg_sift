@@ -802,25 +802,25 @@ seed_dims(V6Plan *p, const SiftV6JoinShape *sh, GroupPathExtraData *extra)
 static Cost
 check_cost(PlannerInfo *root, const SiftV6JoinShape *sh, int d)
 {
-	QualCost	on,
-				resid;
+	QualCost	on, resid;
 
 	cost_qual_eval(&on, sh->dim[d].on, root);
 	cost_qual_eval(&resid, sh->resid, root);
 	return cpu_tuple_cost + on.per_tuple + resid.per_tuple;
 }
 
-/* the lookups probe each row of the fact table the join keeps once, before its elements join it: the rows of the join over PostgreSQL's constant count of rows a call of the element function */
+/* the lookups probe each row of the fact table the join keeps once, before its elements join it (the rows of the join over PostgreSQL's constant count of rows a call of the element function); a lookup the fact rows only mark (the outer side of an anti join of them) is probed by every fact row */
 static Cost
 lookup_cost(PlannerInfo *root, const SiftV6JoinShape *sh, const RelOptInfo *input_rel, Cost *startup)
 {
-	const double probes = sh->elem != NULL ? input_rel->rows / Max(sh->elem->tuples, 1.0) : input_rel->rows;
+	const double kept = sh->elem != NULL ? input_rel->rows / Max(sh->elem->tuples, 1.0) : input_rel->rows;
 	Cost		total = 0;
 
 	*startup = 0;
 	for (int d = 0; d < sh->nd; d++)
 	{
 		const Cost	read = sift_v6_dim_cost(sh->dim[d].path);
+		const double probes = sift_star_only_marks(sh->dim[d].mode) ? sh->fact->rows : kept;
 		const double pairs = sh->dim[d].nkeys == 0 ? sh->fact->rows * sh->dim[d].path->rows : probes;
 
 		*startup += read;
