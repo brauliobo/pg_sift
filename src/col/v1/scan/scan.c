@@ -217,6 +217,27 @@ sift_col_current(SiftColSource *src)
 	return !(src->flags & COLO_TABLE) && segments_current(src);
 }
 
+bool
+sift_col_rescan(SiftColSource *src)
+{
+	if (src->begun || src->super || !sift_col_current(src))
+		return false;
+	if (src->gcx != NULL)
+		MemoryContextReset(src->gcx);
+	memset(src->gmem, 0, sizeof(src->gmem));
+	memset(src->gfmem, 0, sizeof(src->gfmem));
+	src->gb = NULL;
+	src->ngb = 0;
+	src->gfsrc = false;
+	src->gpin_leaf = -1;
+	src->galeaf1 = 0;
+	src->gpin_n = src->gper = 0;
+	memset(&src->cnt, 0, sizeof(src->cnt));
+	src->cnt.segments = src->nseg;
+	src->vis.heap_pages = 0;
+	return true;
+}
+
 int
 sift_col_ncols(const SiftColSource *src)
 {
