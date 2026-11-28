@@ -548,6 +548,22 @@ eclass_member_iterator_next(EquivalenceMemberIterator *it)
 
 #endif
 
+/* The members of a class that are no member of a child of an appendrel (17 keeps those among them, 18 apart) */
+#if PG_VERSION_NUM >= 180000
+#define sift_ec_parent_members(ec)	((ec)->ec_members)
+#else
+static inline List *
+sift_ec_parent_members(const EquivalenceClass *ec)
+{
+	List	   *res = NIL;
+
+	foreach_node(EquivalenceMember, em, ec->ec_members)
+		if (!em->em_is_child)
+			res = lappend(res, em);
+	return res;
+}
+#endif
+
 #if PG_VERSION_NUM >= 180000
 StaticAssertDecl((int) COMPARE_LT == BTLessStrategyNumber && (int) COMPARE_GT == BTGreaterStrategyNumber, "the comparison types of an operator are the strategies of a btree");
 #endif
