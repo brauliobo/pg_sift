@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The fast-test budget of test/README.md ("Test budget"): a new test is small at birth, and the tests that are not yet are listed with the number of sites, which only goes down.
 #   unit   a test/unit/**/*.c (not a *_bench.c: a BENCHES target that no test run executes) with a ROWS constant above 4000 or a fuzz/rounds constant above 500, and no __SANITIZE_THREAD__ / __SANITIZE_ADDRESS__ guard in the file to scale it down
-#   sql    a generate_series of test/sql/*.sql of more than 50000 rows (upper bound minus a literal start) that has no comment (on its line or the line before) saying why the test needs that many rows
+#   sql    a generate_series of test/sql/*.sql or of a body they share (test/common/sql/*.sql, named common/sql/...) of more than 50000 rows (upper bound minus a literal start) that has no comment (on its line or the line before) saying why the test needs that many rows
 #   slow   the number of names in SLOW_REGRESS (scripts/ci/weights.sh), the regress tests that are jobs of their own
 # scripts/test-budget.allow holds the sites that exist today: KIND TAB NAME TAB COUNT TAB REASON. A count that grew, a site that is not listed and a row that no longer matches (the
 # site was fixed: delete the row or lower the count) all fail, so the list can only shrink. Fix a site by scaling it down (a smaller table with sift.test_* knobs, a sanitizer branch, a
@@ -18,7 +18,7 @@ UNIT_ROWS=4000 UNIT_FUZZ=500 SQL_SERIES=50000
 sites() {
 	local dir=$1 units=() sqls=()
 	mapfile -t units < <(find "$dir/test/unit" -name '*.c' ! -name '*_bench.c' 2>/dev/null | LC_ALL=C sort)
-	mapfile -t sqls < <(find "$dir/test/sql" -name '*.sql' 2>/dev/null | LC_ALL=C sort)
+	mapfile -t sqls < <(find "$dir/test/sql" "$dir/test/common/sql" -name '*.sql' 2>/dev/null | LC_ALL=C sort)
 	(( ${#units[@]} == 0 )) || awk -v rows="$UNIT_ROWS" -v fuzz="$UNIT_FUZZ" '
 		function flush() { if (n > 0 && !guarded) { f = file; sub(/^.*test\/unit\//, "", f); print "unit\t" f "\t" n } }
 		function number(def) { if (match(def, /1[ \t]*<<[ \t]*[0-9]+$/)) { sub(/^.*<<[ \t]*/, "", def); return 2 ^ def } match(def, /[0-9]+$/); return substr(def, RSTART) + 0 }
@@ -37,7 +37,7 @@ sites() {
 	' "${units[@]}"
 	(( ${#sqls[@]} == 0 )) || awk -v limit="$SQL_SERIES" '
 		FNR == 1 { if (file != "") flush(); file = FILENAME; n = 0; prev = "" }
-		function flush() { sub(/^.*test\/sql\//, "", file); if (n > 0) print "sql\t" file "\t" n }
+		function flush() { sub(/^.*test\//, "", file); sub(/^sql\//, "", file); if (n > 0) print "sql\t" file "\t" n }
 		{
 			line = tolower($0); rest = line; big = 0
 			while (match(rest, /generate_series\([^,()]*,[ \t]*[0-9][0-9_]*(e[0-9]+)?/)) {
@@ -66,7 +66,7 @@ verify() {
 			what = kind == "unit" ? "ROWS above 4000 or fuzz/rounds above 500 with no __SANITIZE_THREAD__ / __SANITIZE_ADDRESS__ branch that scales it down: scale the test down (test/README.md, Test budget)" \
 			     : kind == "sql" ? "generate_series above 50000 rows with no comment that says why the test needs them: use a smaller table with the sift.test_* knobs, or say in a comment what the size proves" \
 			     : "SLOW_REGRESS grew: a regress test that is a job of its own is a test to make small, not to list"
-			return (kind == "slow" ? "scripts/ci/weights.sh: " : "test/" kind "/" name ": ") n " site(s), " allowed + 0 " allowed: " what }
+			return (kind == "slow" ? "scripts/ci/weights.sh: " : "test/" (name ~ /^common\// ? "" : kind "/") name ": ") n " site(s), " allowed + 0 " allowed: " what }
 	' "$2" <(sites "$1" | LC_ALL=C sort)
 }
 
@@ -101,6 +101,7 @@ if [[ ${1:-} == --selftest ]]; then
 	printf 'select 1 from generate_series(1, :rows);\nselect 1 from generate_series(1, 10) g, generate_series(1, 10) h;\nselect 1 from generate_series(300001, 300300);\n' >"$d/test/sql/vars.sql"
 	expect 'test/sql/big.sql: 3 site'
 	printf 'select 1 from generate_series(1, 70000);\n' >"$d/test/sql/sub/deep.sql"; expect 'test/sql/sub/deep.sql: 1 site'; rm "$d/test/sql/sub/deep.sql"
+	mkdir -p "$d/test/common/sql"; printf 'select 1 from generate_series(1, 70000);\n' >"$d/test/common/sql/body.sql"; expect 'test/common/sql/body.sql: 1 site'; rm -r "$d/test/common"
 	got=$(verify "$d" "$d/allow"); ! grep -qE 'sql/(ok|vars).sql' <<<"$got" || { echo "selftest: a small, commented or variable series is refused: $got"; exit 1; }
 	printf 'slow\t-\t5\tx\nsql\tbig.sql\t3\tx\n' >"$d/allow"; expect none
 	printf 'slow\t-\t5\tx\nsql\tbig.sql\t2\tx\n' >"$d/allow"; expect 'test/sql/big.sql: 3 site(s), 2 allowed'
