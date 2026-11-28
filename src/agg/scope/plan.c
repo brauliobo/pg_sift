@@ -747,7 +747,10 @@ scan_kept(const ScopePlan *p, const RelOptInfo *input_rel)
 	return Min(input_rel->rows / Max(p->fact->rows, 1.0), 1.0);
 }
 
-/* The scan of the members of the keys reads the granules of its keys: the plan keeps its price over every granule, which the node scales by the share the keys of its run route to (scan.c) */
+/*
+ * The scan of the members of the keys reads the granules of its keys: the plan keeps its price over every granule, which the node scales by the share the keys of its run route to (scan.c),
+ * and the pairs the planner expects, by which the node scales the price of the join for the members its keys have
+ */
 static void
 scan_price(ScopePlan *p, RelOptInfo *input_rel, double groups, Path *path, List **prices)
 {
@@ -758,7 +761,8 @@ scan_price(ScopePlan *p, RelOptInfo *input_rel, double groups, Path *path, List 
 	scan += cpu_operator_cost * p->fact->rows - open;
 	path->startup_cost = open;
 	path->total_cost = open + scan_kept(p, input_rel) * scan + cpu_tuple_cost * groups;
-	*prices = list_make3(makeFloat(psprintf("%.17g", open)), makeFloat(psprintf("%.17g", scan)), makeFloat(psprintf("%.17g", cpu_tuple_cost * groups)));
+	*prices = list_make4(makeFloat(psprintf("%.17g", open)), makeFloat(psprintf("%.17g", scan)), makeFloat(psprintf("%.17g", cpu_tuple_cost * groups)),
+						 makeFloat(psprintf("%.17g", clamp_row_est(p->pairs->rows))));
 }
 
 static void
