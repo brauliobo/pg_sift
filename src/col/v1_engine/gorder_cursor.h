@@ -33,6 +33,7 @@ typedef struct SiftV1GOrdSpec
 	bool		nulls_first;
 	uint32		rows;			/* the rows the scan will take: the order of the write buffers is sorted for so many */
 	uint64		budget;			/* the entries the walk may examine: past them it ends (sift_v1_gord_over) */
+	uint64		fetches;		/* the heap rows it may fetch to confirm or test an entry: past them it ends; an exact entry it passes over is not fetched */
 	bool		has_lo;			/* the keys the walk reads are at least lo and at most hi: it starts at the bound and reads no NULL row */
 	bool		has_hi;
 	int64		lo;
@@ -72,8 +73,12 @@ extern uint64 sift_v1_gord_examined(const SiftV1GOrd *g);
 extern bool sift_v1_gord_over(const SiftV1GOrd *g);
 /* A segment that keeps the ends of its order only has more entries after the last it gave: the rows given are the order's first, those it would give next are not known */
 extern bool sift_v1_gord_short(const SiftV1GOrd *g);
-/* The entries the walk may examine from now on (SiftV1GOrdSpec.budget) */
-extern void sift_v1_gord_budget(SiftV1GOrd *g, uint64 budget);
+/* The heap rows the walk may fetch from now on (SiftV1GOrdSpec.fetches) */
+extern void sift_v1_gord_fetches(SiftV1GOrd *g, uint64 fetches);
+/* The walk passes over the entries before an OFFSET without the heap (sift_v1_gord_skip): it has one source, and every entry of it is exact */
+extern bool sift_v1_gord_skips(const SiftV1GOrd *g);
+/* The rows a Top-N of the walk's rows reads from the units of the index after the zones of the tests (sift_col_zone_rows) */
+extern uint64 sift_v1_gord_zone_rows(const SiftV1GOrd *g, const SiftColZoneTest *tests, int ntests);
 /* The leaf of the pins whose groups the walk reads (-1: it reads the plain order, the pins say nothing of its rows) */
 extern int	sift_v1_gord_grouped(const SiftV1GOrd *g);
 extern void sift_v1_gord_close(SiftV1GOrd *g);

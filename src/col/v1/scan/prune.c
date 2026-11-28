@@ -570,3 +570,81 @@ scan_prune_segment(SiftColSource *src, ColCursor *c, const SiftColPred *preds, i
 	c->setcut = pr.setcut;
 }
 
+/* the zone of the sort leaf of a unit the zones of the tests leave, and its rows */
+typedef struct ZoneUnit
+{
+	int64		lo;
+	int64		hi;
+	uint32		rows;
+} ZoneUnit;
+
+static int
+zone_unit_cmp(const void *a, const void *b)
+{
+	return pg_cmp_s64(((const ZoneUnit *) a)->hi, ((const ZoneUnit *) b)->hi);
+}
+
+static bool
+zone_passes(SiftColSegment *seg, uint32 u, const SiftColZoneTest *t)
+{
+	SiftCZone	z;
+	bool		hit = t->nvals == 0;
+
+	sift_cseg_zone(seg, t->col, u, &z);
+	for (int i = 0; !hit && i < t->nvals; i++)
+		hit = t->vals[i] >= z.min && t->vals[i] <= z.max;
+	return hit && z.min <= t->hi && z.max >= t->lo;
+}
+
+static bool
+zone_kept(const SiftColSource *src, SiftColSegment *seg, uint32 u, const SiftColZoneTest *tests, int ntests)
+{
+	for (int t = 0; t < ntests; t++)
+		if (src->schema->cols[tests[t].col].store == SIFT_COLS_INT && !zone_passes(seg, u, &tests[t]))
+			return false;
+	return true;
+}
+
+uint64
+sift_col_zone_rows(SiftColSource *src, const SiftColZoneTest *tests, int ntests, int col, bool desc, uint64 want)
+{
+	uint64		rows = 0,
+				before = 0;
+	int64		cut = PG_INT64_MAX;
+	uint32		n = 0,
+				cap = 0;
+	ZoneUnit   *zu;
+
+	for (int i = 0; i < src->nseg; i++)
+		cap += src->seg[i].seg->nsb;
+	zu = palloc(Max(cap, 1) * sizeof(ZoneUnit));
+	for (int i = 0; i < src->nseg; i++)
+	{
+		SiftColSegment *seg = src->seg[i].seg;
+
+		for (uint32 u = 0; u < seg->nsb; u++)
+		{
+			SiftCZone	z;
+
+			if (!zone_kept(src, seg, u, tests, ntests))
+				continue;
+			sift_cseg_zone(seg, col, u, &z);
+			if (z.nvals == 0)
+				rows += seg->sbdir[u].nrows;
+			else
+				zu[n++] = (ZoneUnit) {.lo = desc ? ~z.max : z.min,.hi = desc ? ~z.min : z.max,.rows = seg->sbdir[u].nrows};
+		}
+	}
+	qsort(zu, n, sizeof(ZoneUnit), zone_unit_cmp);
+	for (uint32 i = 0; i < n && before < want; i++)
+	{
+		before += zu[i].rows;
+		cut = zu[i].hi;
+	}
+	for (uint32 i = 0; i < n; i++)
+		rows += before < want || zu[i].lo <= cut ? zu[i].rows : 0;
+	for (int i = 0; i < src->nmem; i++)
+		rows += src->mem[i].b->nrows;
+	pfree(zu);
+	return rows;
+}

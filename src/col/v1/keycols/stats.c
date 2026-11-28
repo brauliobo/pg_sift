@@ -13,6 +13,7 @@
 #include "storage/proc.h"
 #include "utils/lsyscache.h"
 #include "utils/syscache.h"
+#include "col/am.h"
 #include "col/v1/keycols/int.h"
 #include "core/store/store.h"
 #include "core/restrict.h"

@@ -267,6 +267,8 @@ extern bool sift_col_key_shaped(Relation heap, Relation index, const SiftColSche
 /* ... of the heap column hatt itself (the keys of a sift_table's columns: the leaf's attno) */
 extern bool sift_col_key_attr(Relation heap, AttrNumber hatt, const SiftColSchema *schema, const SiftColDef *d);
 extern bool sift_col_leaf_unique(Relation heap, Relation index, const SiftColDef *d);
+/* The statistics of column hatt of the heap: distinct values, |correlation| with the order of the rows (1 without that statistic), width; false without statistics (col/v1/keycols/stats.c) */
+extern bool keycols_col_stats(Relation heap, AttrNumber hatt, double *ndistinct, double *corr, int32 *width);
 /* The first column of an index on a table shaped like a denormalised copy (a tenant or group key before the entity it was copied by): the key the build cuts and orders by, or NULL (col/v1/keycols/keycols.c) */
 extern const char *sift_col_scope_key(Relation heap, Relation index, bool build);
 #ifdef SIFT_TESTING

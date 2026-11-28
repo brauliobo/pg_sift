@@ -32,6 +32,7 @@
 #include "agg/topn/rows.h"
 #include "agg/topn/topn.h"
 #include "agg/vexpr.h"
+#include "col/am.h"
 #include "col/source_fold.h"
 #include "col/v1/gorder/gorder.h"
 #include "col/v1/reader.h"
@@ -149,8 +150,14 @@ rows_fold(const SiftV6Spec *spec, SiftV6Rows *rows, SiftV6Group *totals, struct 
 /* the entries the walk examines at most: a qual that few rows pass, or an order of dead rows, is read faster from the units */
 #define GORD_SCAN_MIN	4096
 #define GORD_SCAN_MULT	64
-/* ... when a filter the walk does not say is left: each entry it examines is a heap row, and past so many a row wanted the units the filter reads cost less */
-#define GORD_QUAL_MULT	16
+/*
+ * The heap rows the walk of a scan with clauses fetches at most: as many as the units a Top-N reads cost, in fetches. A row of the units costs 1 / GORD_UNIT_FETCH of one, a heap
+ * page they vet GORD_VET_PAGE; a fetch of the walk costs GORD_NEXT_FETCH of one when its row is on the page of the last (|correlation| squared of the sort column, as PostgreSQL prices it)
+ */
+#define GORD_UNIT_FETCH	16
+#define GORD_VET_PAGE	4
+#define GORD_NEXT_FETCH	0.25
+#define GORD_ZONE_TESTS	8
 
 /* What the two Top-N entries of the store (the rows of scan_rows, the tournament of topn_open) tell of their sort: the columns of the index, the direction of the first, the rows they want */
 typedef struct GOrdShape
@@ -175,6 +182,8 @@ typedef struct GOrdPlan
 	List	   *pinned;			/* ... that pin i says (cur.pinleaf[i]) */
 	ExprState  *quals;			/* ... the others, which the heap row of an entry decides */
 	ExprContext *econtext;
+	SiftColZoneTest zone[GORD_ZONE_TESTS];	/* the tests of the clauses that the zones of the units say: what a read of the units would take */
+	int			nzone;
 	bool		ties;			/* more sort columns than the first: the rows that tie on it are all read */
 	uint64		skip;			/* GOrdShape.skip */
 } GOrdPlan;
@@ -268,22 +277,40 @@ int_cmp(Node *n, AttrNumber *att, int64 *val)
 	return strat;
 }
 
+/* the keys [lo, hi] that a comparison of strategy strat with val passes; false: none */
+static bool
+strat_range(int strat, int64 val, int64 *lo, int64 *hi)
+{
+	*lo = PG_INT64_MIN;
+	*hi = PG_INT64_MAX;
+	if (strat == BTLessStrategyNumber)
+		return !pg_sub_s64_overflow(val, 1, hi);
+	if (strat == BTGreaterStrategyNumber)
+		return !pg_add_s64_overflow(val, 1, lo);
+	if (strat != BTGreaterEqualStrategyNumber)
+		*hi = val;
+	if (strat != BTLessEqualStrategyNumber)
+		*lo = val;
+	return true;
+}
+
 /* The bound a comparison sets on the first sort column; false: it sets none the walk can start or stop at */
 static bool
 key_bound(SiftV1GOrdSpec *cur, int strat, int64 val)
 {
-	int64		v = val;
+	int64		lo,
+				hi;
 
-	if ((strat == BTLessStrategyNumber && pg_sub_s64_overflow(val, 1, &v)) || (strat == BTGreaterStrategyNumber && pg_add_s64_overflow(val, 1, &v)))
+	if (!strat_range(strat, val, &lo, &hi))
 		return false;
 	if (strat != BTLessStrategyNumber && strat != BTLessEqualStrategyNumber)
 	{
-		cur->lo = cur->has_lo ? Max(cur->lo, v) : v;
+		cur->lo = cur->has_lo ? Max(cur->lo, lo) : lo;
 		cur->has_lo = true;
 	}
 	if (strat != BTGreaterStrategyNumber && strat != BTGreaterEqualStrategyNumber)
 	{
-		cur->hi = cur->has_hi ? Min(cur->hi, v) : v;
+		cur->hi = cur->has_hi ? Min(cur->hi, hi) : hi;
 		cur->has_hi = true;
 	}
 	return true;
@@ -324,6 +351,25 @@ pin_values(Node *n, AttrNumber *att, int64 *vals, int room)
 	return nel;
 }
 
+/* the test the zones make of a comparison (strat) or a list of n values of leaf */
+static void
+zone_add(GOrdPlan *p, int leaf, int strat, int n, const int64 *vals)
+{
+	SiftColZoneTest *t = &p->zone[p->nzone];
+
+	if (p->nzone == GORD_ZONE_TESTS)
+		return;
+	*t = (SiftColZoneTest) {.col = leaf,.lo = PG_INT64_MIN,.hi = PG_INT64_MAX};
+	if (strat == 0)
+	{
+		memcpy(t->vals, vals, n * sizeof(int64));
+		t->nvals = n;
+	}
+	else if (!strat_range(strat, vals[0], &t->lo, &t->hi))
+		return;
+	p->nzone++;
+}
+
 /* What the clauses say the walk reads: the bounds of the first sort column, and the groups of the other leaves they pin (one clause a leaf) */
 static void
 gorder_narrow(GOrdPlan *p, Relation index)
@@ -331,25 +377,27 @@ gorder_narrow(GOrdPlan *p, Relation index)
 	foreach_ptr(Node, q, p->clauses)
 	{
 		AttrNumber	att;
-		int64		val;
-		const int	strat = int_cmp(q, &att, &val);
-		int			leaf,
-					n;
+		int64		vals[SIFT_GORD_PIN_MAX];
+		const int	strat = int_cmp(q, &att, &vals[0]);
+		const int	n = pin_values(q, &att, vals, SIFT_GORD_PIN_MAX);
+		const int	leaf = strat != 0 || n > 0 ? heap_att_leaf(index, att) : -1;
 		bool		taken = false;
 
-		if (strat != 0 && att == p->att[0] && key_bound(&p->cur, strat, val))
+		if (leaf >= 0)
+			zone_add(p, leaf, strat, n, vals);
+		if (strat != 0 && att == p->att[0] && key_bound(&p->cur, strat, vals[0]))
 		{
 			p->bounded = lappend(p->bounded, q);
 			continue;
 		}
-		n = pin_values(q, &att, p->cur.pinval + p->cur.npin, SIFT_GORD_PIN_MAX - p->cur.npin);
-		if (n == 0 || att == p->att[0] || (leaf = heap_att_leaf(index, att)) < 0)
+		if (n == 0 || n > SIFT_GORD_PIN_MAX - p->cur.npin || att == p->att[0] || leaf < 0)
 			continue;
 		for (int i = 0; i < p->cur.npin; i++)
 			taken |= p->cur.pinleaf[i] == leaf;
 		for (int i = 0; !taken && i < n; i++)
 		{
-			p->cur.pinleaf[p->cur.npin++] = leaf;
+			p->cur.pinleaf[p->cur.npin] = leaf;
+			p->cur.pinval[p->cur.npin++] = vals[i];
 			p->pinned = lappend(p->pinned, q);
 		}
 	}
@@ -388,7 +436,6 @@ gorder_residual(MemoryContext cx, GOrdPlan *p, SiftV1GOrd *g)
 	}
 	if (rest == NIL)
 		return;
-	sift_v1_gord_budget(g, (uint64) GORD_QUAL_MULT * p->cur.rows);
 	old = MemoryContextSwitchTo(cx);
 	fix_opfuncids((Node *) rest);
 	p->quals = ExecInitQual(rest, NULL);
@@ -430,7 +477,7 @@ gorder_plan(const GOrdShape *sh, Relation heap, Relation index, Snapshot snap, G
 	if (leaf == NULL)
 		return false;
 	p->cur = (SiftV1GOrdSpec) {.heap = heap,.index = index,.snapshot = snap,.leaf = leaf - lay->leaf,.heap_att = p->att[0],.typid = p->typid[0],.desc = sh->desc,
-		.nulls_first = sh->nulls_first,.rows = sh->rows,.budget = Max(GORD_SCAN_MIN, (uint64) GORD_SCAN_MULT * sh->rows)};
+		.nulls_first = sh->nulls_first,.rows = sh->rows,.budget = Max(GORD_SCAN_MIN, (uint64) GORD_SCAN_MULT * sh->rows),.fetches = PG_UINT64_MAX};
 	return true;
 }
 
@@ -505,6 +552,37 @@ gorder_walk(SiftV1GOrd *g, const GOrdPlan *p, uint32 rows, GOrdWinners *w)
 	return !sift_v1_gord_over(g) && (done || !sift_v1_gord_short(g));
 }
 
+/*
+ * The heap rows the walk of a scan with clauses may fetch, past those of its winners: as many as the units a Top-N reads and the heap pages that are not all-visible whose rows
+ * they vet cost (no statistics: no correlation). The winners are the rows it gives, less an OFFSET it passes over unread, and no more than the units hold for the scan.
+ * false: the winners alone cost more than the units
+ */
+static bool
+gorder_budget(const GOrdPlan *p, SiftV1GOrd *g)
+{
+	const Form_pg_class rel = p->cur.heap->rd_rel;
+	const double vis = rel->relpages > 0 ? Min(1.0, (double) rel->relallvisible / rel->relpages) : 0;
+	const bool	skips = !p->ties && p->quals == NULL && sift_v1_gord_skips(g);
+	double		rows,
+				fetches,
+				winners,
+				ndistinct,
+				corr = 0;
+	int32		width;
+
+	if (p->clauses == NIL)
+		return true;
+	rows = sift_v1_gord_zone_rows(g, p->zone, p->nzone);
+	if (!keycols_col_stats(p->cur.heap, p->att[0], &ndistinct, &corr, &width))
+		corr = 0;
+	fetches = (rows / GORD_UNIT_FETCH + GORD_VET_PAGE * (1 - vis) * Min(rows, Max(rel->relpages, 1))) / (1 - corr * corr * (1 - GORD_NEXT_FETCH));
+	winners = Min(rows, p->cur.rows - (skips ? Min(p->skip, p->cur.rows) : 0));
+	if (fetches < winners)
+		return false;
+	sift_v1_gord_fetches(g, (uint64) (fetches - winners));
+	return true;
+}
+
 /* the winners of the order the stored segments and the write buffers give, as the snapshot sees them, in cx; false: the order cannot answer, and nothing was kept */
 static bool
 gorder_winners(MemoryContext cx, GOrdPlan *p, uint32 rows, GOrdWinners *w, uint64 *examined, SiftV1GOrdKeep *keep)
@@ -517,7 +595,7 @@ gorder_winners(MemoryContext cx, GOrdPlan *p, uint32 rows, GOrdWinners *w, uint6
 	if (g != NULL)
 	{
 		gorder_residual(cx, p, g);
-		answered = gorder_walk(g, p, rows, w);
+		answered = gorder_budget(p, g) && gorder_walk(g, p, rows, w);
 		*examined = sift_v1_gord_examined(g);
 		sift_v1_gord_close(g);
 	}
