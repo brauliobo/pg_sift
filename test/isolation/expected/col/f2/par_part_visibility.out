@@ -1,0 +1,56 @@
+Parsed test spec with 2 sessions
+
+starting permutation: s1untrack s1update s1same_pv
+step s1untrack: ALTER INDEX iso_pv_c SET (track_changes = 'off');
+step s1update: UPDATE iso_pv SET tenant = (tenant + 1) % 10 WHERE tenant = 8;
+step s1same_pv: SELECT * FROM iso_pv_same('iso_pv');
+same
+----
+t   
+(1 row)
+
+
+starting permutation: s1untrack s1merge s1same_pv
+step s1untrack: ALTER INDEX iso_pv_c SET (track_changes = 'off');
+step s1merge: MERGE INTO iso_pv USING generate_series(2157, 2857) s(i) ON iso_pv.id = s.i WHEN MATCHED AND s.i % 3 = 0 THEN DELETE WHEN MATCHED THEN UPDATE SET amount = iso_pv.amount + 390
+		  WHEN NOT MATCHED THEN INSERT (id, tenant, amount) VALUES (s.i, s.i % 10, s.i);
+step s1same_pv: SELECT * FROM iso_pv_same('iso_pv');
+same
+----
+t   
+(1 row)
+
+
+starting permutation: s1rr s2insert s1reindex s1same_pr s1end
+step s1rr: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM iso_pr WHERE tenant = 2;
+count
+-----
+ 2000
+(1 row)
+
+step s2insert: INSERT INTO iso_pr SELECT i, i % 10, i FROM generate_series(40000050, 40000090) i ON CONFLICT DO NOTHING;
+step s1reindex: REINDEX INDEX iso_pr_c;
+step s1same_pr: SELECT * FROM iso_pv_same('iso_pr');
+same
+----
+t   
+(1 row)
+
+step s1end: COMMIT;
+
+starting permutation: s1ser s2insert s1reindex s1same_pr s1end
+step s1ser: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT count(*) FROM iso_pr WHERE tenant = 2;
+count
+-----
+ 2000
+(1 row)
+
+step s2insert: INSERT INTO iso_pr SELECT i, i % 10, i FROM generate_series(40000050, 40000090) i ON CONFLICT DO NOTHING;
+step s1reindex: REINDEX INDEX iso_pr_c;
+step s1same_pr: SELECT * FROM iso_pv_same('iso_pr');
+same
+----
+t   
+(1 row)
+
+step s1end: COMMIT;
