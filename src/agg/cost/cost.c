@@ -73,3 +73,11 @@ sift_v6_scan_cost(const SiftV6CostIn *in, Cost *startup, Cost *total)
 	sift_agg_estimate_cost(&costs, Min(Max(in->rows, 1.0) / decoded, 1.0), false, false, (SIFT_OPEN_OPS + rows_kept * SIFT_TABLE_VET_OPS) * cpu_operator_cost, 0,
 						   startup, total);
 }
+
+Cost
+sift_v6_topk_heap_cost(double n, double k)
+{
+	const double entered = n > k ? k * (1.0 + log(n / k)) : n;
+
+	return cpu_operator_cost * (entered + Min(n, k)) * log2(Max(k, 2.0));
+}

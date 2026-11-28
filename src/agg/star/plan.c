@@ -473,7 +473,7 @@ star_add(V6Plan *p, const StarGoal *goal, double input_rows, List *children, Cos
 		sift_v6_scan_price(p->root, p->rel, p->index, 0, &open, &scan);
 		foreach_ptr(Path, child, children)
 			dims += Max(child->parent->tuples, child->rows) * (cpu_tuple_cost + cpu_operator_cost * 2.0);
-		sift_v6_rows_add(p, goal->topk, scan, children, dims, dims);
+		sift_v6_rows_add(p, goal->topk, input_rows, scan, children, dims, dims);
 	}
 	else
 		sift_v6_add_join_path(p, goal->group_exprs, sift_v6_having(goal->extra), children, startup, total, input_rows);
