@@ -73,7 +73,7 @@ reads_map_members(const V6Plan *p)
 bool
 sift_v6_members_again(const V6Plan *p, bool ok)
 {
-	return p->members && reads_map_members(p) && !p->ops->jsonb->exact_values &&
+	return p->members && (reads_map_members(p) || (!ok && p->ops->jsonb->int_casts)) && !p->ops->jsonb->exact_values &&
 		(!ok || (members_raise(p->spec.jmembers) && (p->spec.vqual != NIL || p->spec.nfilters > 0 || p->spec.ext != NULL || p->text != NULL)));
 }
 

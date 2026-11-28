@@ -61,21 +61,21 @@ FROM unnest(ARRAY[1000, 33, 2]) k, shapes s ORDER BY k DESC, s.n;
   1000 | list          | t      |     20 | same
   1000 | scalar avg    | t      |     20 | same
   1000 | scalar filter | t      |     20 | same
-  1000 | scalar gated  | f      |      0 | same
+  1000 | scalar gated  | t      |     20 | same
   1000 | scalar max    | t      |     20 | same
   1000 | scalar where  | t      |     20 | same
     33 | elements      | t      |    606 | same
     33 | list          | t      |    606 | same
     33 | scalar avg    | t      |    606 | same
     33 | scalar filter | t      |    606 | same
-    33 | scalar gated  | f      |      0 | same
+    33 | scalar gated  | t      |    606 | same
     33 | scalar max    | t      |    606 | same
     33 | scalar where  | t      |    606 | same
      2 | elements      | t      |  10000 | same
      2 | list          | t      |  10000 | same
      2 | scalar avg    | t      |  10000 | same
      2 | scalar filter | t      |  10000 | same
-     2 | scalar gated  | f      |      0 | same
+     2 | scalar gated  | t      |  10000 | same
      2 | scalar max    | t      |  10000 | same
      2 | scalar where  | t      |  10000 | same
 (21 rows)

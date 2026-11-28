@@ -64,7 +64,7 @@ typedef struct V6Plan
 	RelOptInfo *elem_rel;		/* the relation of the unnest */
 	RelOptInfo *series_rel;		/* the relation of a LATERAL generate_series of the fact row (agg/join/series_plan.h) */
 	AttrNumber	pair_doc;		/* the document an inner unnest takes its array from: a row of a NULL document has no element, so every row the statement reads has a value of it; 0: none */
-	bool		members;		/* a member of a map of a document may be a column of the scan of a format that reads the rows its leaves cannot hold from the document (sift_v6_members_again); a format whose scan reads them from the exceptions of its chunks (SiftJsonbOps.exact_values) always may */
+	bool		members;		/* a member of a map of a document, and the integer cast of a key, may be a column of the scan of a format that reads the rows its leaves cannot hold from the document (sift_v6_members_again); a format whose scan reads them from the exceptions of its chunks (SiftJsonbOps.exact_values) always may */
 	bool		score_ok;		/* an aggregate over sift.score(ctid): the scan that brings its rows brings their scores (agg/hybrid/plan.c) */
 	IndexOptInfo *text;			/* the sift index of the text queries of the statement, if it has them (v6_text.c) */
 	List	   *text_quals;		/* the clauses they come from */
@@ -95,7 +95,7 @@ extern bool sift_v6_compile_on(V6Plan *p, GroupPathExtraData *extra, List *group
 
 /*
  * Whether a plan that read members (p->members) is compiled again without them: the format reads the member of a row its leaves cannot hold from the document (no SiftJsonbOps.exact_values), and
- * the plan failed (ok false), or a read of a member may raise (all but its `->>` text) and a row the source gives may be left out after it, by a batch qual, a FILTER or a join, or a text bridge folds the rows
+ * the plan failed with members or integer casts of keys, or a member read may raise before a batch qual, a FILTER, a join or a text bridge can exclude its row
  */
 extern bool sift_v6_members_again(const V6Plan *p, bool ok);
 

@@ -111,7 +111,7 @@ leaf_measure(const SiftSrcLeaf *l, const SiftV6Agg *a)
 
 /*
  * What the tests of the statement say of every row of the unit: SV1V_NONE when one of them passes none. A test of the histogram's dimension that the zone leaves undecided
- * is made on each group (by_group). *except: the leaf of a test `leaf IS NULL` of another leaf the zones leave undecided, which the exceptions of the unit may decide, -1: none;
+ * is made on each group (by_group). *except: the leaf of a test `leaf IS NULL` of another leaf whose zone the unit holds and leaves undecided, which the exceptions of the unit may decide, -1: none;
  * *alone: it is the only test they leave undecided
  */
 static SiftV1Verdict
@@ -126,16 +126,17 @@ unit_verdict(SiftV1Cube *c, const SiftV1ReaderOps *rd, void *src, const SiftSrcU
 	{
 		const bool	dim = c->pred[i].leaf == c->hist_leaf;
 		SiftSrcUnitAgg z;
+		const bool	zone = rd->unit_agg(src, unit, c->pred[i].leaf, &z) && z.nvals == unit->nrow;
 		SiftV1Verdict v;
 
-		if (!rd->unit_agg(src, unit, c->pred[i].leaf, &z) || z.nvals != unit->nrow)
+		if (!zone)
 			v = SV1V_SOME;
 		else if ((v = sift_v1_pred_verdict(&c->pred[i], &z)) == SV1V_NONE)
 			return SV1V_NONE;
 		c->by_group |= dim && v == SV1V_SOME;
 		all = dim ? all : Min(all, v);
 		some += !dim && v == SV1V_SOME;
-		if (!dim && v == SV1V_SOME && *except < 0 && c->pred[i].kind == SV1P_NULL)
+		if (!dim && zone && v == SV1V_SOME && *except < 0 && c->pred[i].kind == SV1P_NULL)
 			*except = c->pred[i].leaf;
 	}
 	*alone = some == 1;

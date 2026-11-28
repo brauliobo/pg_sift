@@ -339,6 +339,7 @@ typedef struct SiftJsonbOps
 								 * its unnest reads any column of the table beside the elements (without it, the typed leaves only: no whole document, no numeric read as datums) */
 	bool		array_length;	/* the scan reads jsonb_array_length of a list the paths option declares as a member whose leaf is the group of the list (SiftV6Col.jmember), and raises PostgreSQL's error for a value that is no array */
 	bool		unnest_keys;	/* its unnest reads whether a document has a key (SIFT_V6_JPRES_VATT) beside the elements, from the chunks of the leaf of the key */
+	bool		int_casts;		/* the scan reads (doc ->> 'key')::int2, int4 or int8 from the integer leaf of the key, and a value the leaf cannot hold from the exception of its row, as the cast reads it */
 	bool		doc_presence;	/* IS [NOT] NULL of a document is the test of its "<column>#present" leaf: a scan key of the column, and the integer the leaf holds (SIFT_V6_JHELD_VATT) as a column of the batches */
 	bool		row_quals;		/* its unnest narrows the rows of the table by the quals no scan key says (SiftV6Spec.vqual, agg/qual/bqual.h) */
 	bool		path_casts;		/* the scan reads the cast of the jsonb of a declared top-level path to float8, an integer or bool ((doc -> 'key')::bool) from a leaf of that type, and casts a value

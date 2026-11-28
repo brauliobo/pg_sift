@@ -63,7 +63,7 @@ typedef struct SiftV1Src
 	AttrNumber	jatt[SIFT_V6_MAX_COLS];	/* the column of the heap row of the document of a JSON column */
 	uint64	   *jexc[SIFT_V6_MAX_COLS];	/* the rows of the batch whose leaf could not hold the value */
 	bool		has_jexc[SIFT_V6_MAX_COLS];
-	uint64		raises[SIFT_VEC_WORDS];	/* the rows of the batch whose value of a key the cast raises for (SiftV6Batch.raises) */
+	uint64	   *raises[SIFT_V6_MAX_COLS];	/* of a column with jexc, the rows of the batch whose value the cast raises for (SiftV6Batch.raises) */
 	bool		has_raises;
 	uint8	   *jtag[SIFT_V6_MAX_COLS];	/* the JSON type of each row of the unit (the index of json_types), or of a presence column 1 where the document has the key */
 	bool		jrootless[SIFT_V6_MAX_COLS];	/* SiftV1TypeTest.rootless of a presence column */
@@ -147,8 +147,8 @@ extern bool sift_v1_src_vet(SiftV1Src *s, SiftV6Batch *b);
 extern void sift_v1_src_fill_heap(SiftV1Src *s, SiftV6Batch *b);
 /* store_ops_elem.c: the elements of each array of the rows the batch keeps, from the leaves of the unit it is of (a batch of a source that reads elements never spans two) */
 extern void sift_v1_src_fill_elems(SiftV1Src *s, const SiftV6Batch *b);
-/* SiftV6Source.raise: PostgreSQL's error for the row of the tag, one of the raises of a batch */
-extern void sift_v1_src_raise(SiftV6Source *base, uint64 tag);
+/* SiftV6Source.raise: PostgreSQL's error for the cast of column col at the row of the tag, one of the raises of a batch */
+extern void sift_v1_src_raise(SiftV6Source *base, int col, uint64 tag);
 
 /* The type tests of scan and the text quals of its fold that a dictionary leaf decides (col/v1_engine/store_ops_text.c) */
 extern void sift_v1_src_bind_tests(SiftV1Src *s, const SiftV1Scan *scan);

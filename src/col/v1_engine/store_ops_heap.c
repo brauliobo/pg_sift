@@ -213,7 +213,7 @@ put_exception(SiftV1Src *s, int i, uint32 r, const Jsonb *m)
 	const Oid	typid = exception_type(s, i);
 	const SiftV6JsonExc x = sift_v6_json_exception_read(typid, s->in.col[i].jsonb_cast, (const char *) m, VARSIZE(m), s->batch_cx, &v);
 
-	s->raises[r >> 6] |= (uint64) (x == SV6JX_RAISES) << (r & 63);
+	s->raises[i][r >> 6] |= (uint64) (x == SV6JX_RAISES) << (r & 63);
 	s->has_raises |= x == SV6JX_RAISES;
 	if (x != SV6JX_VALUE)
 		return;
@@ -232,8 +232,10 @@ fill_exceptions(SiftV1Src *s, SiftV6Batch *b)
 {
 	MemoryContext old = MemoryContextSwitchTo(s->batch_cx);
 
-	memset(s->raises, 0, sizeof(s->raises));
 	s->has_raises = false;
+	for (int i = 0; i < s->in.ncols; i++)
+		if (s->raises[i] != NULL)
+			memset(s->raises[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
 	for (int i = 0; i < s->in.ncols; i++)
 		for (uint32 r = 0; s->has_jexc[i] && r < b->n; r++)
 		{
@@ -245,23 +247,18 @@ fill_exceptions(SiftV1Src *s, SiftV6Batch *b)
 			if ((m = exception_member(s, i, s->tag[r])) != NULL)
 				put_exception(s, i, r, m);
 		}
-	b->raises = s->has_raises ? s->raises : NULL;
+	b->raises = s->has_raises ? (const uint64 *const *) s->raises : NULL;
 	MemoryContextSwitchTo(old);
 }
 
 void
-sift_v1_src_raise(SiftV6Source *base, uint64 tag)
+sift_v1_src_raise(SiftV6Source *base, int col, uint64 tag)
 {
 	SiftV1Src	   *s = (SiftV1Src *) base;
-	SiftV6JsonValue v;
+	const Jsonb *m = s->jkind[col] == SIFT_V1_JSON_VALUE ? exception_member(s, col, tag) : NULL;
 
-	for (int i = 0; i < s->in.ncols; i++)
-	{
-		const Jsonb *m = s->jkind[i] == SIFT_V1_JSON_VALUE ? exception_member(s, i, tag) : NULL;
-
-		if (m != NULL && sift_v6_json_exception_read(exception_type(s, i), s->in.col[i].jsonb_cast, (const char *) m, VARSIZE(m), s->batch_cx, &v) == SV6JX_RAISES)
-			sift_v6_json_exception_raise(exception_type(s, i), s->in.col[i].jsonb_cast, (const char *) m, VARSIZE(m), s->batch_cx);
-	}
+	if (m != NULL)
+		sift_v6_json_exception_raise(exception_type(s, col), s->in.col[col].jsonb_cast, (const char *) m, VARSIZE(m), s->batch_cx);
 	SIFT_INVARIANT(false, "row " UINT64_FORMAT " of relation %u has a value whose cast raises", tag, s->in.indexoid);
 }
 

@@ -103,8 +103,8 @@ VACUUM FULL pt;
 SELECT * FROM pt_compare();
                                                    query                                                   |  plan   | same 
 -----------------------------------------------------------------------------------------------------------+---------+------
- SELECT (doc->>'w')::int, count(*), min(id) FROM pt WHERE (doc->>'w')::int >= 0 GROUP BY 1                 |         | t
- SELECT count(*) FROM pt WHERE doc->>'ch' = 'b' AND (doc->>'w')::int > 2                                   |         | t
+ SELECT (doc->>'w')::int, count(*), min(id) FROM pt WHERE (doc->>'w')::int >= 0 GROUP BY 1                 | SiftAgg | t
+ SELECT count(*) FROM pt WHERE doc->>'ch' = 'b' AND (doc->>'w')::int > 2                                   | SiftAgg | t
  SELECT count(*), sum(id) FROM pt                                                                          | SiftAgg | t
  SELECT doc->>'ch', count(*), min(id) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1                          | SiftAgg | t
  SELECT doc->>'ch', count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1            | SiftAgg | t
@@ -120,8 +120,8 @@ DELETE FROM pt WHERE id % 13 = 0;
 SELECT * FROM pt_compare();
                                                    query                                                   |  plan   | same 
 -----------------------------------------------------------------------------------------------------------+---------+------
- SELECT (doc->>'w')::int, count(*), min(id) FROM pt WHERE (doc->>'w')::int >= 0 GROUP BY 1                 |         | t
- SELECT count(*) FROM pt WHERE doc->>'ch' = 'b' AND (doc->>'w')::int > 2                                   |         | t
+ SELECT (doc->>'w')::int, count(*), min(id) FROM pt WHERE (doc->>'w')::int >= 0 GROUP BY 1                 | SiftAgg | t
+ SELECT count(*) FROM pt WHERE doc->>'ch' = 'b' AND (doc->>'w')::int > 2                                   | SiftAgg | t
  SELECT count(*), sum(id) FROM pt                                                                          | SiftAgg | t
  SELECT doc->>'ch', count(*), min(id) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1                          | SiftAgg | t
  SELECT doc->>'ch', count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1            | SiftAgg | t
@@ -133,8 +133,8 @@ VACUUM pt;
 SELECT * FROM pt_compare();
                                                    query                                                   |  plan   | same 
 -----------------------------------------------------------------------------------------------------------+---------+------
- SELECT (doc->>'w')::int, count(*), min(id) FROM pt WHERE (doc->>'w')::int >= 0 GROUP BY 1                 |         | t
- SELECT count(*) FROM pt WHERE doc->>'ch' = 'b' AND (doc->>'w')::int > 2                                   |         | t
+ SELECT (doc->>'w')::int, count(*), min(id) FROM pt WHERE (doc->>'w')::int >= 0 GROUP BY 1                 | SiftAgg | t
+ SELECT count(*) FROM pt WHERE doc->>'ch' = 'b' AND (doc->>'w')::int > 2                                   | SiftAgg | t
  SELECT count(*), sum(id) FROM pt                                                                          | SiftAgg | t
  SELECT doc->>'ch', count(*), min(id) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1                          | SiftAgg | t
  SELECT doc->>'ch', count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1            | SiftAgg | t
@@ -147,8 +147,8 @@ INSERT INTO pt VALUES (20001, '{"ch": 5, "w": "12", "items": [{"k": "7", "p": 1}
 SELECT * FROM pt_compare();
                                                    query                                                   |  plan   | same 
 -----------------------------------------------------------------------------------------------------------+---------+------
- SELECT (doc->>'w')::int, count(*), min(id) FROM pt WHERE (doc->>'w')::int >= 0 GROUP BY 1                 |         | t
- SELECT count(*) FROM pt WHERE doc->>'ch' = 'b' AND (doc->>'w')::int > 2                                   |         | t
+ SELECT (doc->>'w')::int, count(*), min(id) FROM pt WHERE (doc->>'w')::int >= 0 GROUP BY 1                 | SiftAgg | t
+ SELECT count(*) FROM pt WHERE doc->>'ch' = 'b' AND (doc->>'w')::int > 2                                   | SiftAgg | t
  SELECT count(*), sum(id) FROM pt                                                                          | SiftAgg | t
  SELECT doc->>'ch', count(*), min(id) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1                          | SiftAgg | t
  SELECT doc->>'ch', count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1            | SiftAgg | t
@@ -160,8 +160,8 @@ VACUUM pt;
 SELECT * FROM pt_compare();
                                                    query                                                   |  plan   | same 
 -----------------------------------------------------------------------------------------------------------+---------+------
- SELECT (doc->>'w')::int, count(*), min(id) FROM pt WHERE (doc->>'w')::int >= 0 GROUP BY 1                 |         | t
- SELECT count(*) FROM pt WHERE doc->>'ch' = 'b' AND (doc->>'w')::int > 2                                   |         | t
+ SELECT (doc->>'w')::int, count(*), min(id) FROM pt WHERE (doc->>'w')::int >= 0 GROUP BY 1                 | SiftAgg | t
+ SELECT count(*) FROM pt WHERE doc->>'ch' = 'b' AND (doc->>'w')::int > 2                                   | SiftAgg | t
  SELECT count(*), sum(id) FROM pt                                                                          | SiftAgg | t
  SELECT doc->>'ch', count(*), min(id) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1                          | SiftAgg | t
  SELECT doc->>'ch', count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1            | SiftAgg | t
@@ -181,8 +181,8 @@ VACUUM FULL pt;
 SELECT * FROM pt_compare();
                                                    query                                                   |  plan   | same 
 -----------------------------------------------------------------------------------------------------------+---------+------
- SELECT (doc->>'w')::int, count(*), min(id) FROM pt WHERE (doc->>'w')::int >= 0 GROUP BY 1                 |         | t
- SELECT count(*) FROM pt WHERE doc->>'ch' = 'b' AND (doc->>'w')::int > 2                                   |         | t
+ SELECT (doc->>'w')::int, count(*), min(id) FROM pt WHERE (doc->>'w')::int >= 0 GROUP BY 1                 | SiftAgg | t
+ SELECT count(*) FROM pt WHERE doc->>'ch' = 'b' AND (doc->>'w')::int > 2                                   | SiftAgg | t
  SELECT count(*), sum(id) FROM pt                                                                          | SiftAgg | t
  SELECT doc->>'ch', count(*), min(id) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1                          | SiftAgg | t
  SELECT doc->>'ch', count(*), sum((doc->>'w')::int) FROM pt WHERE doc->>'ch' <> 'zz' GROUP BY 1            | SiftAgg | t

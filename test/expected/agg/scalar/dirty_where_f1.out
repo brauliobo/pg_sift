@@ -70,14 +70,14 @@ SELECT n, plan_of(q) AS plan, reread(q) AS reread, outcome(q) FROM w_q ORDER BY 
  gt             | scan   |     91 | same rows
  gt and other   | scan   |     73 | same rows
  having         | scan   |     91 | same rows
- in list        | normal |      0 | same rows
- int4 eq        | normal |      0 | same rows
+ in list        | scan   |    104 | same rows
+ int4 eq        | scan   |    104 | same rows
  is not null    | scan   |     91 | same rows
  is null        | scan   |     91 | same rows
- key and filter | normal |      0 | same rows
+ key and filter | scan   |    104 | same rows
  no groups      | scan   |     91 | same rows
  other first    | scan   |     73 | same rows
- range          | normal |      0 | same rows
+ range          | scan   |     91 | same rows
 (14 rows)
 
 -- the units a condition rules out by their range still hold rows that are read again: a unit whose clean values are all below 3
@@ -128,23 +128,23 @@ INSERT INTO w_q VALUES
 SELECT n, plan_of(q) AS plan, outcome(q) FROM w_q ORDER BY n;
           n           |  plan  |                               outcome                                
 ----------------------+--------+----------------------------------------------------------------------
- a clean leaf         | normal | same rows
+ a clean leaf         | scan   | same rows
  cast of jsonb raises | scan   | same ERR 22023 cannot cast jsonb string to type double precision
- dropped by a list    | normal | same rows
+ dropped by a list    | scan   | same rows
  dropped by grp       | scan   | same rows
  dropped by id        | scan   | same rows
- dropped, int4        | normal | same rows
+ dropped, int4        | scan   | same rows
  dropped, written 1st | scan   | same rows
- in list raises       | normal | same ERR 22P02 invalid input syntax for type integer: "3.5"
- int4 raises          | normal | same ERR 22P02 invalid input syntax for type integer: "3.5"
+ in list raises       | scan   | same ERR 22P02 invalid input syntax for type integer: "3.5"
+ int4 raises          | scan   | same ERR 22P02 invalid input syntax for type integer: "3.5"
  is null raises       | scan   | same ERR 22P02 invalid input syntax for type double precision: "abc"
- kept by a list       | normal | same ERR 22P02 invalid input syntax for type double precision: "abc"
+ kept by a list       | scan   | same ERR 22P02 invalid input syntax for type double precision: "abc"
  kept by the rest     | scan   | same ERR 22P02 invalid input syntax for type double precision: "abc"
  raises               | scan   | same ERR 22P02 invalid input syntax for type double precision: "abc"
- raises, in a range   | normal | same ERR 22P02 invalid input syntax for type double precision: "abc"
+ raises, in a range   | scan   | same ERR 22P02 invalid input syntax for type double precision: "abc"
  same cost, c after   | normal | same ERR 22P02 invalid input syntax for type double precision: "abc"
  same cost, c first   | normal | same rows
- the other leaf only  | normal | same ERR 22P02 invalid input syntax for type integer: "3.5"
+ the other leaf only  | scan   | same ERR 22P02 invalid input syntax for type integer: "3.5"
 (17 rows)
 
 -- the cast could run before a condition that drops the row, or a condition raises too: rows or error as the heap
@@ -170,11 +170,11 @@ SELECT n, plan_of(q) AS plan, outcome(q) FROM w_q ORDER BY n;
  against a leaf     | normal | same ERR 22P02 invalid input syntax for type double precision: "abc"
  bool               | normal | same ERR 22P02 invalid input syntax for type boolean: "maybe"
  costlier condition | normal | same ERR 22P02 invalid input syntax for type double precision: "abc"
- expression         | normal | same ERR 22P02 invalid input syntax for type integer: "3.5"
+ expression         | scan   | same ERR 22P02 invalid input syntax for type integer: "3.5"
  in list of floats  | scan   | same ERR 22P02 invalid input syntax for type double precision: "abc"
  may raise too      | normal | same ERR 22P02 invalid input syntax for type double precision: "abc"
  or                 | normal | same ERR 22P02 invalid input syntax for type double precision: "abc"
- read in a case     | normal | same ERR 22P02 invalid input syntax for type double precision: "abc"
+ read in a case     | scan   | same ERR 22P02 invalid input syntax for type double precision: "abc"
  sub-select         | scan   | same ERR 22P02 invalid input syntax for type double precision: "abc"
  two casts          | normal | same ERR 22P02 invalid input syntax for type double precision: "abc"
  two kinds          | normal | same ERR 22023 cannot cast jsonb string to type double precision
@@ -248,7 +248,7 @@ SELECT n, plan_of(q) AS plan, outcome(q) FROM (VALUES
 	('ok deleted',  'SELECT grp, count(*) FROM w_t WHERE (doc ->> ''ok'')::bool GROUP BY grp')) v(n, q) ORDER BY n;
      n      |  plan  |  outcome  
 ------------+--------+-----------
- n deleted  | normal | same rows
+ n deleted  | scan   | same rows
  ok deleted | normal | same rows
  v deleted  | scan   | same rows
 (3 rows)

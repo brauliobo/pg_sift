@@ -7,6 +7,9 @@
  * path_declared: the paths option of the index declares the path of a document attribute.
  * key_exists: the source tests doc ? 'k' on the leaf of the key; the rows whose leaf has no value and may be a document that is no object (an array holding the string, the string itself) are
  * read again from the heap (sift_v1_src_filter_key), which also gives the presence column of the key (sift_v1_src_read_presence).
+ * int_casts: the integer cast of the `->>` text of a key is its integer leaf, a value the leaf cannot hold read from the heap row (col/v1_engine/store_ops_heap.c); raise_after_quals: the fold raises
+ * the error of such a value only for the rows PostgreSQL casts it for (col/source_fold.c), raise_after_filter of an argument only aggregates with a FILTER take for the rows one of
+ * their clauses keeps.
  * unnest_run: the aggregate scan of a LATERAL unnest of an array or a map column, of the keys of a map and of the tests of the elements of a row (v1_store_ops_unnest.c).
  */
 /* check-memory: allow-allocs every array here follows the columns of one statement, not the rows of the table */
@@ -173,11 +176,14 @@ const SiftJsonbOps v1_jsonb_ops = {
 	.key_presence = true,
 	.unnest_keys = true,
 	.streams = true,
+	.int_casts = true,
 	.doc_presence = true,
 	.path_declared = jsonb_path_declared,
 	.row_quals = true,
 	.where_flags = true,
 	.path_casts = true,
+	.raise_after_quals = true,
+	.raise_after_filter = true,
 	.table_elems = true,
 	.unnest_run = sift_v1_unnest_run,
 	.unnest_arms = sift_v1_unnest_run_arms,

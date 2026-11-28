@@ -424,6 +424,7 @@ typedef struct SiftV6Rel
 	const SiftStoreSchema *table;	/* a sift_table: the schema of its store, whose attributes are those of the table */
 	const SiftStoreOps *ops;	/* the format of the index, NULL when it holds nothing of it (a stale index) */
 	const Bitmapset *notnull;	/* the attributes no row of the scan has NULL: a NOT NULL constraint holds them, or an inner unnest takes them apart */
+	bool		int_casts;		/* the integer cast of the `->>` text of a key reads its integer leaf (SiftJsonbOps.int_casts, which a plan may turn off: V6Plan.members) */
 } SiftV6Rel;
 
 /*

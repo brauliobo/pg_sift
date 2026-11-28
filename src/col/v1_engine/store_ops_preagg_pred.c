@@ -76,6 +76,18 @@ qual_leaf(Relation host, const SiftSrcLayout *lay, int heap_att)
 	return NULL;
 }
 
+/*
+ * The leaf of the column IS NULL tests: a column of the heap, or the value of a key of a document (its `->>` text or a cast of it), NULL on the rows where the leaf is when the zone of the unit
+ * says it holds every value (a value the leaf cannot hold is no NULL, and its cast may raise)
+ */
+static const SiftSrcLeaf *
+null_leaf(Relation host, const SiftSrcLayout *lay, int att)
+{
+	if (sift_v6_vatt_is_json(att))
+		return sift_v6_vatt_is_type(att) || sift_v6_vatt_is_held(att) || sift_v6_vatt_is_member(att) ? NULL : sift_v1_att_leaf(lay, SIFT_V6_JLEAF_VATT + sift_v6_vatt_leaf(att));
+	return qual_leaf(host, lay, att);
+}
+
 static const Var *
 heap_var(const Node *n)
 {
@@ -142,7 +154,7 @@ leaf_pred_of(Relation host, const SiftSrcLayout *lay, const Node *clause, SiftV1
 	{
 		const NullTest *nt = (const NullTest *) clause;
 
-		if (nt->argisrow || (var = heap_var((const Node *) nt->arg)) == NULL || (l = qual_leaf(host, lay, var->varattno)) == NULL || l->wide || l->lossy)
+		if (nt->argisrow || (var = heap_var((const Node *) nt->arg)) == NULL || (l = null_leaf(host, lay, var->varattno)) == NULL || l->wide || l->lossy)
 			return false;
 		*p = (SiftV1Pred) {.kind = nt->nulltesttype == IS_NULL ? SV1P_NULL : SV1P_NOTNULL,.leaf = l->id};
 		return true;

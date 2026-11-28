@@ -139,8 +139,8 @@ FROM (VALUES (1, 'tl'), (2, 'tl_text'), (3, 'tl_obj'), (4, 'tl_frac'), (5, 'tl_f
  tl_f1   |  9 | text min max         | scan same why
  tl_f1   | 10 | bool beside a filter | plain same
  tl_f1   | 11 | jsonb group key      | scan same why
- tl_f1   | 12 | int cast compare     | error: invalid input syntax for type integer: "3.5"
- tl_f1   | 13 | int cast in          | error: invalid input syntax for type integer: "3.5"
+ tl_f1   | 12 | int cast compare     | error: invalid input syntax for type integer: "3.5" why
+ tl_f1   | 13 | int cast in          | error: invalid input syntax for type integer: "3.5" why
  tl_f1   | 14 | int cast range       | error: invalid input syntax for type integer: "3.5"
  tl_f1   | 15 | text of an int leaf  | scan same why
 (75 rows)

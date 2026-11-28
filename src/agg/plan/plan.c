@@ -73,7 +73,8 @@
 SiftV6Rel
 sift_v6_plan_rel(const V6Plan *p)
 {
-	return (SiftV6Rel) {.relid = p->rel->relid,.reloid = p->relid,.index = p->index,.colrel = p->colrel,.table = p->is_table ? &p->sch : NULL,.ops = p->ops,.notnull = sift_v6_plan_rows_notnull(p)};
+	return (SiftV6Rel) {.relid = p->rel->relid,.reloid = p->relid,.index = p->index,.colrel = p->colrel,.table = p->is_table ? &p->sch : NULL,.ops = p->ops,.notnull = sift_v6_plan_rows_notnull(p),
+	.int_casts = p->ops != NULL && p->ops->jsonb != NULL && p->ops->jsonb->int_casts && (p->members || p->ops->jsonb->exact_values)};
 }
 
 static const CustomPathMethods v6_path_methods = {"SiftAggV6", sift_agg_v6_plan_path, NULL};
