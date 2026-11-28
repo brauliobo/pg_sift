@@ -117,6 +117,7 @@ typedef struct SiftV1UnitSink
 typedef struct SiftV1ElemSpec
 {
 	bool		objects;		/* the elements are the objects of a jsonb array: one with a value in none of the columns may be no object */
+	SiftArrKind image;			/* the group leaf is the image of an array of elements of this kind (SiftV6XElem.image), its one child the same leaf: the elements are walked from the images; 0: none */
 	int			group_leaf;
 	int			nchild;
 	int			child_leaf[SIFT_V1_MAX_ELEM_COLS];
@@ -201,6 +202,8 @@ extern void sift_v1_strview(MemoryContext cx, SiftStrView *sv, const SiftSrcDict
 
 /* The vector types the leaves of the shredded array of a layout are read as: false when the array or one of the columns of its elements is not one the elements of a source are read from (the array is read from the heap row) */
 extern bool sift_v1_elem_spec(const SiftSrcLayout *lay, int group_leaf, int nchild, const int *child_leaf, const SiftVecType *child_type, const bool *child_kind, SiftV1ElemSpec *out);
+/* The same for the elements of kind of the images of array leaf `leaf` (SiftV6XElem.image), read as type: false when the leaf keeps no image */
+extern bool sift_v1_image_spec(const SiftSrcLayout *lay, int leaf, SiftArrKind kind, SiftVecType type, SiftV1ElemSpec *out);
 
 /*
  * The float8 of a member of a map of a document (v1_store_ops_member.c) as a column of a source: the leaf of the values of the map named by the keys of path (a document attribute att; -1: the index holds

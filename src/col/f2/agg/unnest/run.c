@@ -239,7 +239,7 @@ pull_spec(const UnRun *u)
 	{
 		const UnStream *st = &u->st[s];
 
-		ps.group[s] = (SiftF2PullGroup) {.leaf = st->el->group_leaf,.nchild = st->nchild};
+		ps.group[s] = (SiftF2PullGroup) {.leaf = st->el->group_leaf,.image = st->el->image,.nchild = st->nchild};
 		for (int c = 0; c < st->nchild; c++)
 			ps.group[s].child[c] = (SiftF2PullCol) {.leaf = st->el->col_leaf[c],.type = st->ctype[c],.kind = st->el->col_kind[c]};
 	}

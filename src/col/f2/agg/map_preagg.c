@@ -64,7 +64,7 @@ sift_v6_map_preagg_begin(UnRun *u)
 	SiftV6MapPreagg *m;
 	uint64		dims;
 
-	if (!sift_v6_elem_cells_ok(spec, u->eev, &dims) || !fn_ok(u->x->elem.fn) || (u->x->where != NIL && !u->where_preds))
+	if (u->x->elem.image != 0 || !sift_v6_elem_cells_ok(spec, u->eev, &dims) || !fn_ok(u->x->elem.fn) || (u->x->where != NIL && !u->where_preds))
 		return NULL;
 	m = palloc0(sizeof(SiftV6MapPreagg));
 	*m = (SiftV6MapPreagg) {.u = u,.spec = spec,.dims = dims};

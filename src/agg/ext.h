@@ -93,6 +93,8 @@ typedef struct SiftV6XElem
 	int			attno;
 	Oid			type;			/* unnest: the type of the element */
 	int			group_leaf;
+	SiftArrKind image;			/* unnest of an array the index keeps as its image alone (paths 'auto:'), of elements of this kind: group_leaf and col_leaf[0] are its head, whose images the
+								 * store walks for the elements; 0: none */
 	char	   *key;			/* recordset: the key of the document whose array it takes apart (jsonb_to_recordset(doc -> 'key')); NULL for the document itself */
 	bool		left;			/* LEFT JOIN LATERAL ... ON true: a row with no element is kept with a NULL one */
 	bool		semi;			/* EXISTS over the elements: a row once, when an element passes elem_where, and no element */

@@ -479,7 +479,8 @@ source_input(UnRun *u, Relation heap, Relation index)
 	for (int c = 0; c < u->nel; c++)
 		type[c] = un_vec_type(sift_v6_class(sift_v6_elem_read_type(&u->x->elem, c)));
 	memcpy(leaf, u->x->elem.col_leaf, sizeof(leaf));
-	u->has_elems = sift_v1_elem_spec(lay, u->x->elem.group_leaf, u->nel, leaf, type, u->x->elem.col_kind, &u->espec);
+	u->has_elems = u->x->elem.image != 0 ? sift_v1_image_spec(lay, u->x->elem.group_leaf, u->x->elem.image, type[0], &u->espec) :
+		sift_v1_elem_spec(lay, u->x->elem.group_leaf, u->nel, leaf, type, u->x->elem.col_kind, &u->espec);
 	u->espec.objects = u->x->elem.fn == SV6E_RECORDSET || u->x->elem.fn == SV6E_PATH;
 }
 

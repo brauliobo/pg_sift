@@ -291,12 +291,17 @@ known_quals(const List *quals)
 /* the rows PostgreSQL expects of an unnesting function over one row: the join of a lookup it has no statistics for is that many */
 #define UNNEST_FLOOR_ROWS	100.0
 
-/* the lengths leaf of the array the elements come from: the one the scan reads, or of a table whose rows it reads again by their address, the leaf of the declared list of the column */
+/*
+ * the lengths leaf of the array the elements come from: the one the scan reads, the cardinality lane of the head of an image (an image alone has none), or of a table whose rows it reads
+ * again by their address, the leaf of the declared list of the column
+ */
 static int
 lengths_leaf(const V6Plan *p)
 {
 	const SiftV6XElem *e = &p->xseed->elem;
 
+	if (e->image)
+		return sift_col_def_arrlen_head(&p->leaves.schema->cols[e->group_leaf]) ? e->group_leaf + 1 : -1;
 	return e->group_leaf >= 0 || p->leaves.schema == NULL ? e->group_leaf : sift_v6_unnest_group_of(&p->leaves, e->attno, NULL);
 }
 
@@ -333,7 +338,7 @@ key_leaf(const V6Plan *p, const SiftV6Col *k)
 	if (k->jleaf > 0)
 		return k->jleaf - 1;
 	if (k->src == SV6SRC_ELEM)
-		return k->slot < p->xseed->elem.ncols ? p->xseed->elem.col_leaf[k->slot] : -1;
+		return k->slot < p->xseed->elem.ncols && !p->xseed->elem.image ? p->xseed->elem.col_leaf[k->slot] : -1;
 	return k->src == SV6SRC_ATTR && p->index != NULL ? sift_v6_rel_card_leaf(p->index->indexoid, k->attno - 1) : -1;
 }
 

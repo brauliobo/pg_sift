@@ -48,10 +48,14 @@ typedef struct SiftF2PullMask
 	int			leaf;
 } SiftF2PullMask;
 
-/* An array column: the leaf of its lengths (SIFT_CENC_LIST_LEN) and its element leaves */
+/*
+ * An array column: the leaf of its lengths (SIFT_CENC_LIST_LEN) and its element leaves; or, with image, the head of an array the index keeps as its image alone (paths 'auto:'), whose one child
+ * (the head again, SVEC_I64 or SVEC_STRVIEW) is the elements of its images of that kind, walked in place (col/f2/pred/ext.h), with a row whose image the walk does not take as poison
+ */
 typedef struct SiftF2PullGroup
 {
 	int			leaf;
+	SiftArrKind image;			/* 0: a leaf of lengths */
 	int			nchild;
 	SiftF2PullCol child[SIFT_F2_PULL_MAX_CHILD];
 } SiftF2PullGroup;

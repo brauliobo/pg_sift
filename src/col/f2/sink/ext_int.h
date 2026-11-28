@@ -114,6 +114,9 @@ extern void sift_f2_pull_unholdable(SiftF2Pull *p);
 extern void sift_f2_pull_poison_granule(SiftF2Pull *p);
 extern bool sift_f2_pull_holds_payload(uint8 tag);
 
+/* ext_image.c: the layout and the elements of image group g of the granule (SiftF2PullGroup.image), its head chunk loaded */
+extern void sift_f2_pull_image_group(SiftF2Pull *p, int g);
+
 /* ext_table.c: the host of a sift_table (p->host), its store scan opened on the leaves of the spec */
 extern void sift_f2_pull_table_begin(SiftF2Pull *p);
 
