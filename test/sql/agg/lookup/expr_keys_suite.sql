@@ -177,6 +177,8 @@ SET search_path = s4, public;
 SET work_mem = '64MB';
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
+-- Price the pages of the lookup probes as cached.
+SET random_page_cost = 1;
 
 CREATE TABLE ev (id int, k int, v int) WITH (autovacuum_enabled = false);
 INSERT INTO ev SELECT i, (i * 7) % 100000, i % 11 FROM generate_series(1, 400000) i;
