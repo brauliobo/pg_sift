@@ -250,6 +250,7 @@ typedef struct TopNPlan
 	SiftV6Input in;
 	List	   *scan_tlist;
 	List	   *quals;
+	Var		   *lead;			/* the first sort key */
 } TopNPlan;
 
 /* the key of a Var: of a table the column to fetch, of an index the column of the input the tournament reads */
@@ -286,7 +287,8 @@ compile_keys(TopNPlan *p)
 		s->order[s->nkeys] = (SiftTournKey) {.desc = reverse,.nulls_first = sgc->nulls_first};
 		s->sortop[s->nkeys] = sgc->sortop;
 		s->collation[s->nkeys] = exprCollation(e);
-		s->nkeys++;
+		if (s->nkeys++ == 0)
+			p->lead = (Var *) e;
 	}
 	return true;
 }
@@ -345,12 +347,21 @@ leading_key_ordered(const SiftV6TopNSpec *spec)
 	return !spec->is_table && sift_v6_rel_sorted_by(spec->indexoid, false, &att, 1) && spec->order[0].desc == spec->order[0].nulls_first;
 }
 
+/* How far the granules follow the leading key, best first: all the way when the parts are sorted by it, else as far as its column follows the order of the rows (the zones of the granules
+ * then hold ranges of it that barely overlap, and the tournament stops as soon as one of the next cannot beat the rows it holds) */
+static double
+leading_key_clustered(const TopNPlan *p)
+{
+	return leading_key_ordered(&p->spec) ? 1.0 : sift_v6_var_clustered(p->root, (Node *) p->lead, 0);
+}
+
 static double
 index_total(const TopNPlan *p, double k)
 {
 	const double sel = Max(p->rel->rows / Max(p->rel->tuples, 1.0), 1e-9);
 	const bool	ordered = leading_key_ordered(&p->spec);
-	const double read = ordered ? Min(p->rel->tuples, k / sel + 4.0 * SIFT_VEC_LEN) : p->rel->tuples;
+	const double clustered = leading_key_clustered(p);
+	const double read = clustered * Min(p->rel->tuples, k / sel + 4.0 * SIFT_VEC_LEN) + (1.0 - clustered) * p->rel->tuples;
 	Cost		open,
 				scan;
 

@@ -106,6 +106,12 @@ var_correlation(PlannerInfo *root, Node *var, AttrNumber lead_att)
 	return corr;
 }
 
+double
+sift_v6_var_clustered(PlannerInfo *root, Node *var, AttrNumber lead_att)
+{
+	return Min(Max((var_correlation(root, var, lead_att) - SIFT_CORR_CLUSTERED) / (1.0 - SIFT_CORR_CLUSTERED), 0.0), 1.0);
+}
+
 /* an operator that is an equality or an ordering comparison, by its estimator */
 static bool
 ordering_op(Oid opno)
@@ -135,8 +141,7 @@ clause_share(PlannerInfo *root, RestrictInfo *ri, AttrNumber lead_att)
 {
 	const double sel = zone_answers(ri->clause) ? clause_selectivity(root, (Node *) ri, 0, JOIN_INNER, NULL) : 1.0;
 	List	   *vars = pull_var_clause((Node *) ri->clause, PVC_RECURSE_PLACEHOLDERS);
-	const double corr = list_length(vars) == 1 ? var_correlation(root, linitial(vars), lead_att) : 0;
-	const double alpha = Min(Max((corr - SIFT_CORR_CLUSTERED) / (1.0 - SIFT_CORR_CLUSTERED), 0.0), 1.0);
+	const double alpha = list_length(vars) == 1 ? sift_v6_var_clustered(root, linitial(vars), lead_att) : 0;
 
 	return alpha * sel + (1.0 - alpha) * yao_share(sel);
 }

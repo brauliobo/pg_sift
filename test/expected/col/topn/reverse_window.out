@@ -36,7 +36,7 @@ SELECT n, chk(q) FROM (VALUES
 	(7, 'SELECT id, k FROM rw WHERE k <= 7000 ORDER BY k DESC OFFSET 600 LIMIT 10')) v (n, q) ORDER BY n;
  n |                          chk                           
 ---+--------------------------------------------------------
- 1 | same | Granules: scanned=1 pruned_zone=1 pruned_skip=0
+ 1 | same | Granules Scanned: 1 Granules Pruned: 1
  2 | same | Granules: scanned=1 pruned_zone=1 pruned_skip=0
  3 | same | Granules Scanned: 1 Granules Pruned: 1
  4 | same | Granules: scanned=1 pruned_zone=1 pruned_skip=0
