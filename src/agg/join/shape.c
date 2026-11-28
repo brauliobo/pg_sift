@@ -9,6 +9,7 @@
 #include "optimizer/pathnode.h"
 
 #include "agg/cost/card.h"
+#include "agg/join/push.h"
 #include "agg/join/shape.h"
 #include "agg/plan/int.h"
 
@@ -110,11 +111,58 @@ elem_left_join(PlannerInfo *root, SiftV6JoinShape *sh, const SpecialJoinInfo *sj
 	return true;
 }
 
+/* the relations read nothing of a relation outside within, as the arguments of a lateral function do */
+static bool
+lateral_within(PlannerInfo *root, Relids rels, Relids within)
+{
+	int			r = -1;
+
+	while ((r = bms_next_member(rels, r)) >= 0)
+		if (root->simple_rel_array[r] != NULL && !bms_is_subset(root->simple_rel_array[r]->lateral_relids, within))
+			return false;
+	return true;
+}
+
+/*
+ * a semi or anti join of one dimension to relations that read nothing else (`d.k IN (SELECT ..)`): the join PostgreSQL makes of them is that dimension, with the rows the filter keeps; an EXISTS over
+ * the elements of an array of the fact table is no such filter
+ */
+static bool
+dim_filter(PlannerInfo *root, const SpecialJoinInfo *sj, Relids rest)
+{
+	return (sj->jointype == JOIN_SEMI || sj->jointype == JOIN_ANTI) && single_in(sj->min_lefthand, rest) && bms_is_subset(sj->min_righthand, rest) &&
+		lateral_within(root, sj->min_righthand, bms_union(sj->min_lefthand, sj->min_righthand));
+}
+
+/* the relations of the inner dimension of relation r: r and those of its filters */
+static Relids
+filtered_rels(int r, const List *filters)
+{
+	Relids		rels = bms_make_singleton(r);
+
+	foreach_node(SpecialJoinInfo, sj, filters)
+		if (bms_is_member(r, sj->min_lefthand))
+			rels = bms_add_members(rels, sj->min_righthand);
+	return rels;
+}
+
+/* every filter is of an inner dimension that no filter is of in turn, and the relations it reads are no other dimension's */
+static bool
+filters_ok(const List *filters, Relids filtering, Relids rest)
+{
+	foreach_node(SpecialJoinInfo, sj, filters)
+		if (!bms_is_subset(sj->min_lefthand, rest) || bms_overlap(sj->min_lefthand, filtering))
+			return false;
+	return bms_is_subset(filtering, rest);
+}
+
 bool
 sift_v6_join_make_dims(PlannerInfo *root, Relids base, SiftV6JoinShape *sh)
 {
 	Relids		rest = bms_del_member(bms_copy(base), sh->fact->relid);
 	SiftV6JoinDim		inner[SIFT_STAR_MAX_DIMS];
+	List	   *filters = NIL;
+	Relids		filtering = NULL;
 	int			ni = 0,
 				r = -1;
 
@@ -130,16 +178,24 @@ sift_v6_join_make_dims(PlannerInfo *root, Relids base, SiftV6JoinShape *sh)
 				return false;
 			sh->elem_left = true;
 		}
+		else if (dim_filter(root, sj, rest))
+		{
+			filters = lappend(filters, sj);
+			filtering = bms_add_members(filtering, sj->min_righthand);
+		}
 		else if (!under_semi(sj, root->join_info_list) && !special_dim(root, sh, sj, rest))
 			return false;
 	}
 	for (int i = 0; i < sh->nd; i++)
 		rest = bms_del_members(rest, sh->dim[i].rels);
+	if (!filters_ok(filters, filtering, rest))
+		return false;
+	rest = bms_del_members(rest, filtering);
 	while ((r = bms_next_member(rest, r)) >= 0)
 	{
 		if (sh->nd + ni >= SIFT_STAR_MAX_DIMS)
 			return false;
-		inner[ni++] = (SiftV6JoinDim) {.rels = bms_make_singleton(r),.mode = SV6J_INNER_EQUI};
+		inner[ni++] = (SiftV6JoinDim) {.rels = filtered_rels(r, filters),.mode = SV6J_INNER_EQUI};
 	}
 	memmove(&sh->dim[ni], &sh->dim[0], sh->nd * sizeof(SiftV6JoinDim));
 	memcpy(&sh->dim[0], inner, ni * sizeof(SiftV6JoinDim));
@@ -162,6 +218,22 @@ sift_v6_join_guessed_keys(PlannerInfo *root, const SiftV6JoinShape *sh, double i
 		rels[d] = jd->rel;
 	}
 	return sift_v6_lookups_guess(root, sh->fact, atts, rels, sh->nd, input_rows);
+}
+
+double
+sift_v6_join_skew_keys(PlannerInfo *root, const SiftV6JoinShape *sh, double input_rows)
+{
+	double		most = 1.0;
+
+	for (int d = 0; d < sh->nd; d++)
+	{
+		const SiftV6JoinDim *jd = &sh->dim[d];
+		const Var  *v = jd->nkeys == 1 && jd->kexpr[0] == NULL ? sift_v6_plain_var(jd->probe[0]) : NULL;
+
+		if ((jd->mode == SV6J_INNER_EQUI || jd->mode == SV6J_SEMI_EQUI) && v != NULL && v->varno == sh->fact->relid)
+			most = Max(most, sift_v6_skew_charge(root, sh->fact, v->varattno, jd->rel, input_rows));
+	}
+	return most;
 }
 
 /* the probe is NULL for the pair a LEFT JOIN keeps without an element: it reads the element, through functions that are NULL for a NULL (a gate's CASE keeps the probe or NULL) */

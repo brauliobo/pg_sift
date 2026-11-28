@@ -929,7 +929,7 @@ try_fact(PlannerInfo *root, RelOptInfo *output_rel, RelOptInfo *fact, RelOptInfo
 	plan_dims(root, &sh);
 	guess = sift_v6_join_guessed_keys(root, &sh, js.input_rel->rows);
 	if (js.charge != NULL)
-		sift_v6_charge_probes(fact, guess, &js.charge[fact->relid], output_rel);
+		sift_v6_charge_probes(fact, Max(guess, sift_v6_join_skew_keys(root, &sh, js.input_rel->rows)), &js.charge[fact->relid], output_rel);
 	js.lift_rows = guess > 1.0 ? js.input_rel->rows * guess : 0;
 	sift_v6_fact_paths(root, fact, output_rel, join_compile, join_add, &js);
 }

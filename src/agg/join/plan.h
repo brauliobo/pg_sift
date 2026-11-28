@@ -21,7 +21,7 @@ extern void sift_v6_join_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, Re
 
 /*
  * The paths of the star and of the lookup joins (below) of an aggregate or a DISTINCT over a join; the plans of PostgreSQL that probe a fact relation once a key of a lookup it
- * only guesses are charged for the keys it passes, once whichever planner found the lookup (sift_v6_lookups_guess)
+ * only guesses, or of a small one on a skewed column, are charged for the keys it passes, once whichever planner found the lookup (sift_v6_lookups_guess, sift_v6_join_skew_keys)
  */
 extern void sift_v6_lookup_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs);
 
