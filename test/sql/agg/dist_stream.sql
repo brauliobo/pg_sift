@@ -66,11 +66,14 @@ SELECT * FROM stream_case('SELECT k, count(DISTINCT x) AS d FROM events GROUP BY
 SELECT sift.col_merge('events_col'::regclass, true) >= 0 AS merged;
 SELECT * FROM stream_case('SELECT k, count(DISTINCT x) AS d FROM events GROUP BY k');
 
--- a table without statistics (an index that chooses nothing does not analyze it) expects few groups, and has many: the table of the groups outgrows hash memory, which a sweep does not spill, so
--- the sweep is given up and the scan starts over in its plain order
+-- a filter the planner guesses keeps few rows keeps them all: it expects few groups, and has many. The table of the groups outgrows hash memory, which a sweep does not spill, so the sweep
+-- is given up and the scan starts over in its plain order (groups expected past hash memory never start it)
 CREATE TABLE many (id int, g int, x int, pad text) WITH (autovacuum_enabled = false);
 INSERT INTO many SELECT i, i % 30000, i * 10, repeat('p', 100) FROM generate_series(1, 90000) i;
 CREATE INDEX many_col ON many USING sift_col (id, g, x) WITH (order_array_columns = off);
+SELECT * FROM stream_case('SELECT g, count(DISTINCT x) AS d FROM many WHERE x % 10 = 0 AND x % 5 = 0 GROUP BY g');
+-- analyzed, the table is expected to have its groups: past hash memory, they keep the plain scan
+ANALYZE many;
 SELECT * FROM stream_case('SELECT g, count(DISTINCT x) AS d FROM many GROUP BY g');
 
 DROP TABLE got, plain, want, events, many;

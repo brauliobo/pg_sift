@@ -2,7 +2,8 @@
  * agg/sweep_dist.c - the count(DISTINCT x) of an integer column read in the order of the zones of x (agg/sweep.h). A band holds the values of x below the zone of the next unit, so the distinct
  * values of a band are in no other: its count of each group is a piece of the group's count, and the band's groups fold into the groups of the node (sift_v6_group_absorb) as soon as it is final.
  * The distinct sets then hold the values of the bands in play, not every value of the table. Every other aggregate is one whose states add in any order (counts, integer sums and averages,
- * minimum and maximum), over keys that are integers. When the groups of the node outgrow hash memory, which the sweep does not spill, it is given up and the scan starts over in its plain order.
+ * minimum and maximum), over keys that are integers. When the groups of the node outgrow hash memory, which the sweep does not spill, it is given up and the scan starts over in its plain order;
+ * groups the planner expects past hash memory never start it (5,000 groups under work_mem = 64kB held the band of a superblock past the bound of scripts/par-sorts-gate.py, then gave it up).
  */
 #include "postgres.h"
 
@@ -86,7 +87,7 @@ sift_v6_dist_sweep(SiftV6Group **g, MemoryContext gcx, const SiftV6Spec *spec, c
 	SiftV6Sweep *w;
 	bool		done;
 
-	if (j < 0 || !sift_v6_sweep_lead_col(spec, &spec->agg[j].arg, -1, &lead))
+	if (j < 0 || (double) spec->groups_est * SWEEP_GROUP_BYTES > (double) get_hash_memory_limit() || !sift_v6_sweep_lead_col(spec, &spec->agg[j].arg, -1, &lead))
 		return false;
 	lead.agg = j;
 	if ((w = sift_v6_sweep_begin(spec, src, snap, stats, desc, &lead)) == NULL)
