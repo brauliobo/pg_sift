@@ -15,8 +15,8 @@
 #include "agg/star/star.h"
 
 /*
- * The plan the join reads dimension dim with: its cheapest plan, or the cheaper plan that probes it by the constant keys of the fact table's filter. probe_attno[k] is the fact column
- * (0: none) the column key[k] of the dimension is joined to. dim is a relation of the statement, not a join of relations.
+ * The plan the join reads dimension dim with: its cheapest plan that the process of the scan runs alone (no Gather), or the cheaper plan that probes it by the constant keys of
+ * the fact table's filter. probe_attno[k] is the fact column (0: none) the column key[k] of the dimension is joined to. dim is a relation of the statement, not a join of relations.
  */
 extern Path *sift_v6_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, SiftV6JoinMode mode, int nkeys, const AttrNumber *probe_attno, const Var *const *key);
 
