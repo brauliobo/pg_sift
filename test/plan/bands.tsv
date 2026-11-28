@@ -44,7 +44,7 @@ stock	dimrate_two	scan	0.20	0.80
 stock	dimright_dim_c	either	0.26	1.0
 stock	dimright_filtered	either	0.28	1.1
 stock	dimsum_two	scan	0.21	0.86
-stock	dirty_pages_set	scan	0.49	2.0
+stock	dirty_pages_set	gap:S113-20	0.49	2.0
 stock	distinct_by_kind	scan	0.079	0.32
 stock	distinct_by_month	scan	0.075	0.30
 stock	distinct_global	scan	0.19	0.75
@@ -221,7 +221,7 @@ stock4t	dimrate_two	scan	0.20	0.80
 stock4t	dimright_dim_c	either	0.26	1.0
 stock4t	dimright_filtered	either	0.28	1.1
 stock4t	dimsum_two	scan	0.21	0.86
-stock4t	dirty_pages_set	scan	0.49	2.0
+stock4t	dirty_pages_set	gap:S113-20	0.49	2.0
 stock4t	distinct_by_kind	scan	0.079	0.32
 stock4t	distinct_by_month	scan	0.075	0.30
 stock4t	distinct_global	scan	0.19	0.75
@@ -1413,7 +1413,7 @@ tuned	in_expr_key	scan	0.040	0.16
 tuned	join_active_filter	scan	0.040	0.16
 tuned	join_filter_on_lookup_column	scan	0.041	0.16
 tuned	join_month	scan	0.091	0.36
-tuned	join_other_fact_filter	scan	0.26	1.1
+tuned	join_other_fact_filter	scan	0.13	0.52
 tuned	join_spans_values	scan	0.034	0.14
 tuned	join_tier	scan	0.081	0.32
 tuned	join_two_lookups	either	0.29	1.1
