@@ -1,6 +1,6 @@
 # A scan of a sift_table goes on with the state it opened with while another scan of the same table in the same backend refreshes the
 # table's cache: a cursor is half read, the table is extended, maintained (the write buffers are promoted) and vacuumed, a second scan
-# reads the new directory, and the cursor returns the rows its snapshot sees.
+# reads the new directory, and the cursor returns the rows its snapshot sees. Bitmap scans of sift_table are available from PostgreSQL 18.
 # requires: tam
 
 setup
@@ -14,10 +14,12 @@ setup
 	CREATE FUNCTION iso_sp_open(scan text) RETURNS void LANGUAGE plpgsql AS $$
 	DECLARE
 		c refcursor := 'c1';
+		use_bitmap boolean := scan = 'bmp' AND current_setting('server_version_num')::int >= 180000;
 	BEGIN
-		PERFORM set_config('enable_seqscan', (scan = 'seq')::text, true);
-		PERFORM set_config('enable_bitmapscan', (scan = 'bmp')::text, true);
-		PERFORM set_config('enable_indexscan', false::text, true);
+		PERFORM set_config('enable_seqscan', (NOT use_bitmap)::text, true);
+		PERFORM set_config('enable_bitmapscan', use_bitmap::text, true);
+		PERFORM set_config('enable_indexscan', 'off', true);
+		PERFORM set_config('enable_indexonlyscan', 'off', true);
 		OPEN c FOR SELECT id FROM iso_sp WHERE id BETWEEN 1 AND 6000;
 	END $$;
 
