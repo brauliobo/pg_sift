@@ -2,6 +2,8 @@
 -- raise where the normal plan answers: the rows with such a value are read again from the heap, or the plan stays normal.
 -- Every query runs with and without the pushdown; the rows, or the error, must be the same (a result the normal plan raises for may be answered).
 CREATE EXTENSION pg_sift;
+-- Format 2; agg/unstorable_values_f1 runs the same statements on Format 1.
+SET sift.test_create_format1 = off;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
 SET random_page_cost = 1000;
