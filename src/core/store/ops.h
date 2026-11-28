@@ -125,6 +125,8 @@ typedef struct SiftOrderOps
 							  Snapshot snap, struct SiftV6ScanStats *stats, bool (*next_chunk) (void *arg, const struct SiftTidBridge **bridge), void *chunk_arg, SiftRowsKeep *keep);
 	void		(*rows_end) (SiftRowsKeep *keep);	/* NULL: scan_rows keeps nothing */
 	uint8		rows_serves;	/* what scan_rows takes beyond the best rows of one relation: SIFT_ROWS_* */
+	/* planning: the rows scan_rows reads for the best rows of spec when it walks an order the parts keep, its clauses passing a share sel of the rows (NULL, or -1: it reads every row) */
+	double		(*walk_rows) (const struct SiftV6Spec *spec, double sel);
 	/* the source of the Top-N tournament over the parts of an index (NULL, or false: the best rows are those of a sort of the rows the source gives) */
 	bool		(*topn_open) (EState *estate, const struct SiftV6TopNSpec *spec, const struct SiftV6Input *in, const struct SiftV6Vexpr *quals, List *clauses,
 							  struct SiftV6TopNSource *dst);

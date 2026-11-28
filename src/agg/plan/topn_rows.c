@@ -144,9 +144,9 @@ rows_kept(const V6Plan *p, uint32 k)
 	return Min(p->rel->rows, k + p->rel->rows / estimate_num_groups(p->root, exprs, p->rel->rows, NULL, NULL));
 }
 
-/* the path of the best K rows the scan of cost scan keeps, the heap of the winners priced at the rows it holds */
+/* the path of the best K rows the scan of cost scan keeps, the heap of the winners priced at the rows that reach it (fed) */
 static Path *
-rows_path(V6Plan *p, uint32 k, Cost scan, List *dims, Cost dims_startup, Cost dims_total)
+rows_path(V6Plan *p, uint32 k, Cost scan, double fed, List *dims, Cost dims_startup, Cost dims_total)
 {
 	PlannerInfo *root = p->root;
 	const double kept = rows_kept(p, k);
@@ -155,7 +155,7 @@ rows_path(V6Plan *p, uint32 k, Cost scan, List *dims, Cost dims_startup, Cost di
 
 	p->spec.topn_desc = sift_v6_topn_desc(root, p->spec.ntopk);
 	p->spec.serial_because = sift_v6_par_rows_serial_why(root, p->rel, dims != NIL);
-	scan += cpu_operator_cost * p->rel->rows * log2(kept + 1.0) + sort_exprs_cost(root, p->rel->rows);
+	scan += cpu_operator_cost * fed * log2(kept + 1.0) + sort_exprs_cost(root, fed);
 	price = (Path) {.startup_cost = scan + dims_startup,.total_cost = scan + cpu_tuple_cost * kept + dims_total};
 	sift_v6_force_price(&price);
 	return rows_sorted(root, p->out, sift_v6_make_path(p->out, sift_v6_group_path_methods(), price.startup_cost, price.total_cost, kept, order,
@@ -165,7 +165,7 @@ rows_path(V6Plan *p, uint32 k, Cost scan, List *dims, Cost dims_startup, Cost di
 void
 sift_v6_rows_add(V6Plan *p, uint32 k, Cost scan, List *dims, Cost dims_startup, Cost dims_total)
 {
-	add_path(p->out, rows_path(p, k, scan, dims, dims_startup, dims_total));
+	add_path(p->out, rows_path(p, k, scan, p->rel->rows, dims, dims_startup, dims_total));
 }
 
 /* the plan of the rows over the sift_table relid and the cost of its scan */
@@ -183,12 +183,23 @@ rows_table_scan(V6Plan *p, Oid relid, uint32 k, Cost *scan)
 	return true;
 }
 
-/* the plan of the rows over the index p->index and the cost of its scan */
+/* the rows a scan of the index reads for the best rows of the spec: those of the order its format walks, else every row */
+static double
+rows_index_walked(const V6Plan *p)
+{
+	const SiftOrderOps *order = p->ops->order;
+	const double walked = order->walk_rows != NULL ? order->walk_rows(&p->spec, Max(p->rel->rows / Max(p->rel->tuples, 1.0), 1e-9)) : -1;
+
+	return walked >= 0 ? Min(walked, p->rel->tuples) : -1;
+}
+
+/* the plan of the rows over the index p->index, the cost of its scan and the rows that reach the heap of the winners: a walk of an order confirms each row it reads on the heap */
 static bool
-rows_index_scan(V6Plan *p, uint32 k, Cost *scan)
+rows_index_scan(V6Plan *p, uint32 k, Cost *scan, double *fed)
 {
 	Relation	irel;
 	Cost		open;
+	double		walked;
 	bool		ok;
 
 	if (!sift_v6_index_owned(p->index))
@@ -197,9 +208,14 @@ rows_index_scan(V6Plan *p, uint32 k, Cost *scan)
 	sift_v6_plan_index(p, irel);
 	ok = sift_v6_rows_compile(p, k);
 	index_close(irel, NoLock);
-	if (ok)
-		sift_v6_scan_price(p->root, p->rel, p->index, 0, &open, scan);
-	return ok;
+	if (!ok)
+		return false;
+	sift_v6_scan_price(p->root, p->rel, p->index, 0, &open, scan);
+	walked = rows_index_walked(p);
+	*fed = walked >= 0 ? walked : p->rel->rows;
+	if (walked >= 0)
+		*scan = open + sift_v6_fetch_cost(false) * walked;
+	return true;
 }
 
 /* the path of the best K rows of the one relation of the statement: over its own store when it is a sift_table, else over the first of its indexes that serves it; NULL for none */
@@ -213,14 +229,15 @@ rows_rel_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, uint32 k, boo
 	{
 		V6Plan		p = {.root = root,.rel = rel,.out = out,.relid = relid,.batch_ok = true,.rows_from_store = from_store};
 
-		return rows_table_scan(&p, relid, k, &scan) ? rows_path(&p, k, scan, NIL, 0, 0) : NULL;
+		return rows_table_scan(&p, relid, k, &scan) ? rows_path(&p, k, scan, rel->rows, NIL, 0, 0) : NULL;
 	}
 	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
 	{
 		V6Plan		p = {.root = root,.rel = rel,.out = out,.relid = ix->indexoid,.index = ix,.batch_ok = true,.rows_from_store = from_store};
+		double		fed;
 
-		if (rows_index_scan(&p, k, &scan))
-			return rows_path(&p, k, scan, NIL, 0, 0);
+		if (rows_index_scan(&p, k, &scan, &fed))
+			return rows_path(&p, k, scan, fed, NIL, 0, 0);
 	}
 	return NULL;
 }
