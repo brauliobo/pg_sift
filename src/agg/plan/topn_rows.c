@@ -265,7 +265,8 @@ sift_v6_rows_store_path(PlannerInfo *root, RelOptInfo *rel)
 	return rows_rel_path(root, rel, rel, SIFT_V6_ROWS_ALL, true);
 }
 
-/* the rows of the best K of the rows of one table, or of a fact table joined to its dimensions, with every qual pushed to the scan: the rows go to a heap of the best K (v6_rows_topn.h) */
+/* the rows of the best K of the rows of one table, or of a fact table joined to its dimensions, with every qual pushed to the scan: the rows go to a heap of the best K (v6_rows_topn.h); the
+ * window totals over the whole set are computed by the node, from the rows of the join (the input of the window stage) */
 void
 sift_v6_add_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel)
 {
@@ -283,11 +284,13 @@ sift_v6_add_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out
 		return;
 	if (bms_membership(root->all_baserels) == BMS_MULTIPLE)
 	{
-		if (!q->hasWindowFuncs && input_rel->reloptkind == RELOPT_JOINREL)
+		RelOptInfo *join = q->hasWindowFuncs ? find_join_rel(root, root->all_query_rels) : input_rel;
+
+		if (join != NULL && join->reloptkind == RELOPT_JOINREL)
 		{
 			sift_v6_stage_target(root, UPPERREL_ORDERED, output_rel);
-			sift_v6_star_rows_paths(root, input_rel, output_rel, k);
-			sift_v6_join_rows_paths(root, input_rel, output_rel, k);
+			sift_v6_star_rows_paths(root, join, output_rel, k);
+			sift_v6_join_rows_paths(root, join, output_rel, k);
 		}
 		return;
 	}
