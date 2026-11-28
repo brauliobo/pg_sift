@@ -157,7 +157,7 @@ s2_topn_text_order	-	index:f:where
 s2_topn_offset_deep	SiftAggV6TopN	topn:t
 s2_lateral_count	-	single:f:cost
 s2_lateral_jsonb_each	-	single:f:other
-s2_unnest_array_group	-	single:f:other
+s2_unnest_array_group	SiftAggV6	single:t
 s2_join_self_entities	-	single:f:cost
 s2_exists_two_levels	-	single:f:other
 s2_in_subselect_agg	SiftAggV6	single:t
