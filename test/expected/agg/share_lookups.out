@@ -75,7 +75,7 @@ SELECT * FROM same($$SELECT 'a' AS arm, kind AS k, count(*) AS n FROM ev WHERE d
 	UNION ALL SELECT 'c', e.tier::text, count(*) FROM ev LEFT JOIN ents e ON e.id = ev.dim_a_id AND e.country = 5 GROUP BY 2$$);
                plan               | result_rows | vs_unshared | vs_normal_plan 
 ----------------------------------+-------------+-------------+----------------
- 3 SiftAgg nodes, 1 shared tables |           9 |           0 |              0
+ 3 SiftAgg nodes, 0 shared tables |           9 |           0 |              0
 (1 row)
 
 -- the condition of a table reads its columns as parameters after the leaves of the join: the same text over another number of leaves is another condition

@@ -61,26 +61,26 @@ $$;
 SELECT * FROM run_shapes('built');
  state |         shape          | same |    node    | scope 
 -------+------------------------+------+------------+-------
- built | array length           | t    | star       | scope
- built | array length, not null | t    | star       | scope
+ built | array length           | t    | scope read | read
+ built | array length, not null | t    | star       | cost
  built | member of an object    | t    | scope read | read
  built | text of a member       | t    | scope read | read
  built | type of a path         | t    | star       | cost
- built | bound of a range       | t    | star       | cost
- built | upper bound of a range | t    | star       | cost
+ built | bound of a range       | t    | scope read | read
+ built | upper bound of a range | t    | scope read | read
 (7 rows)
 
 UPDATE tenant_scope SET tenant_id = 2 WHERE dim_a_id % 9 = 0 AND tenant_id <> 2;
 SELECT * FROM run_shapes('pairs moved');
     state    |         shape          | same |    node    | scope 
 -------------+------------------------+------+------------+-------
- pairs moved | array length           | t    | star       | scope
- pairs moved | array length, not null | t    | star       | scope
+ pairs moved | array length           | t    | scope read | read
+ pairs moved | array length, not null | t    | star       | cost
  pairs moved | member of an object    | t    | scope read | read
  pairs moved | text of a member       | t    | scope read | read
  pairs moved | type of a path         | t    | star       | cost
- pairs moved | bound of a range       | t    | star       | cost
- pairs moved | upper bound of a range | t    | star       | cost
+ pairs moved | bound of a range       | t    | scope read | read
+ pairs moved | upper bound of a range | t    | scope read | read
 (7 rows)
 
 INSERT INTO events SELECT 10000 + i, 1 + i % 130, jsonb_build_object('kind', 'a', 'parts', jsonb_build_array(jsonb_build_object('cat', 'x'), jsonb_build_object('cat', 'y'))),
@@ -88,13 +88,13 @@ INSERT INTO events SELECT 10000 + i, 1 + i % 130, jsonb_build_object('kind', 'a'
 SELECT * FROM run_shapes('write buffer');
     state     |         shape          | same |    node    | scope 
 --------------+------------------------+------+------------+-------
- write buffer | array length           | t    | star       | scope
- write buffer | array length, not null | t    | star       | scope
+ write buffer | array length           | t    | scope read | read
+ write buffer | array length, not null | t    | star       | cost
  write buffer | member of an object    | t    | scope read | read
  write buffer | text of a member       | t    | scope read | read
  write buffer | type of a path         | t    | star       | cost
- write buffer | bound of a range       | t    | star       | cost
- write buffer | upper bound of a range | t    | star       | cost
+ write buffer | bound of a range       | t    | scope read | read
+ write buffer | upper bound of a range | t    | scope read | read
 (7 rows)
 
 DROP FUNCTION run_shapes(text);

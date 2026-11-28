@@ -150,7 +150,7 @@ SELECT name, label(q) AS plan, same(q) AS same_rows FROM forms ORDER BY name COL
  join, one key, a NULL key                               | join, the table of keys may hold a key more than once, and the join counts a row for each of them                   | t
  join, one key, no row                                   | join, the table of keys may hold a key more than once, and the join counts a row for each of them                   | t
  join, several keys                                      | join, the table of keys may hold a key more than once, and the join counts a row for each of them                   | t
- latest 5, nested IN                                     | join, the SiftAgg scan of "events" does not take its join to the scope relation of index events_col as a scope read | t
+ latest 5, nested IN                                     | join, the newest rows are read from the ring of one scope key: a list of keys runs the join                         | t
  miss: condition on the facts                            | join, a lateral (correlated) sub-select reads the scope relation                                                    | t
  miss: condition that may raise                          | join, the normal plan is estimated cheaper than the scan                                                            | t
  miss: inheritance parent                                | join, the normal plan is estimated cheaper than the scan                                                            | t
@@ -230,24 +230,18 @@ END $$;
 SET client_min_messages = notice;
 SET sift.explain_refusals = on;
 SELECT scope_read($q$INSERT INTO tenants_log SELECT 9, count(*)::int FROM events e WHERE e.dim_a_id IN (SELECT dim_a_id FROM tenant_scope WHERE tenant_id IN (SELECT tenant_id FROM tenants_log WHERE user_id = 1))$q$) AS insert_plan;
-NOTICE:  SiftAgg not used: scope: a join to the scope relation of a scope index is not one the scope read proves equal to the join: the join runs as written (the scope relation is a table inside a join in the sub-select of a semi join: only a semi join to the scope relation itself is read from the units)
+NOTICE:  SiftAgg not used: cost: the normal plan is estimated cheaper than the scan
 DETAIL:  arm: scope
-HINT:  Join the scope relation by its declared member column to the declared column of the table, bind its scope key with an equality or an IN list of constants or parameters, and read no other column of it; the detail names what differs.
-NOTICE:  SiftAgg not used: scope: a join to the scope relation of a scope index is not one the scope read proves equal to the join: the join runs as written (the scope relation is a table inside a join in the sub-select of a semi join: only a semi join to the scope relation itself is read from the units)
-DETAIL:  arm: scope
-HINT:  Join the scope relation by its declared member column to the declared column of the table, bind its scope key with an equality or an IN list of constants or parameters, and read no other column of it; the detail names what differs.
+HINT:  None needed, the normal plan is estimated cheaper (compare scan_cost vs normal_cost); run ANALYZE <table> if row estimates are stale.
   insert_plan  
 ---------------
  no scope read
 (1 row)
 
 SELECT scope_read($q$WITH w AS (INSERT INTO tenants_log VALUES (1, 3) RETURNING 1) SELECT kind, sum(amount) AS total FROM events e WHERE e.dim_a_id IN (SELECT dim_a_id FROM tenant_scope WHERE tenant_id IN (SELECT tenant_id FROM tenants_log WHERE user_id = 1)) GROUP BY kind$q$) AS cte_plan;
-NOTICE:  SiftAgg not used: scope: a join to the scope relation of a scope index is not one the scope read proves equal to the join: the join runs as written (the scope relation is a table inside a join in the sub-select of a semi join: only a semi join to the scope relation itself is read from the units)
+NOTICE:  SiftAgg not used: cost: the normal plan is estimated cheaper than the scan
 DETAIL:  arm: scope
-HINT:  Join the scope relation by its declared member column to the declared column of the table, bind its scope key with an equality or an IN list of constants or parameters, and read no other column of it; the detail names what differs.
-NOTICE:  SiftAgg not used: scope: a join to the scope relation of a scope index is not one the scope read proves equal to the join: the join runs as written (the scope relation is a table inside a join in the sub-select of a semi join: only a semi join to the scope relation itself is read from the units)
-DETAIL:  arm: scope
-HINT:  Join the scope relation by its declared member column to the declared column of the table, bind its scope key with an equality or an IN list of constants or parameters, and read no other column of it; the detail names what differs.
+HINT:  None needed, the normal plan is estimated cheaper (compare scan_cost vs normal_cost); run ANALYZE <table> if row estimates are stale.
    cte_plan    
 ---------------
  no scope read

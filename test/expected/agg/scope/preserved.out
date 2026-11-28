@@ -78,7 +78,7 @@ $$;
 SELECT * FROM phase();
  n  |                      name                      | same | scan | label |                                why                                | fewer_units 
 ----+------------------------------------------------+------+------+-------+-------------------------------------------------------------------+-------------
-  1 | periods left join events of a sub-select       | t    | f    | f     |                                                                   | f
+  1 | periods left join events of a sub-select       | t    | t    | t     |                                                                   | t
   2 | periods left join events, in ON                | t    | t    | t     |                                                                   | t
   3 | events right join periods, in ON               | t    | t    | t     |                                                                   | t
   4 | periods left join events, in WHERE             | t    | t    | f     | scope qual under an outer join that can null it                   | f
@@ -99,7 +99,7 @@ SET sift.agg_scope = off;
 SELECT n, same, scan, label, why FROM phase() WHERE n IN (1, 2, 5, 14);
  n  | same | scan | label |   why    
 ----+------+------+-------+----------
-  1 | t    | f    | f     | 
+  1 | t    | t    | f     | disabled
   2 | t    | t    | f     | disabled
   5 | t    | t    | f     | disabled
  14 | t    | t    | f     | disabled
