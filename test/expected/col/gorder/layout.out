@@ -102,7 +102,7 @@ FROM shapes s WHERE lo IS NOT NULL AND hi IS NOT NULL AND dir = 'ASC' AND nl = '
 SELECT global_order('SELECT ts AS k FROM t WHERE ts >= TIMESTAMP ''2026-04-01'' ORDER BY ts DESC LIMIT 20') AS a_range_at_the_end;
  a_range_at_the_end 
 --------------------
- f
+ t
 (1 row)
 
 SELECT same('SELECT ts AS k FROM @ WHERE ts BETWEEN TIMESTAMP ''2026-04-01'' AND TIMESTAMP ''2026-04-03'' ORDER BY ts') AS a_range_in_the_middle;

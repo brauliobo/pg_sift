@@ -198,19 +198,19 @@ END $$;
 SELECT 'top desc' AS shape, * FROM gd_check('SELECT ts FROM gd WHERE g = 7 ORDER BY ts DESC LIMIT 20', 10000);
   shape   | global_order | same_rows | dead_it_lists 
 ----------+--------------+-----------+---------------
- top desc | f            | t         | t
+ top desc | t            | t         | t
 (1 row)
 
 SELECT 'top asc' AS shape, * FROM gd_check('SELECT ts FROM gd WHERE g = 8 ORDER BY ts LIMIT 20', 10000);
   shape  | global_order | same_rows | dead_it_lists 
 ---------+--------------+-----------+---------------
- top asc | f            | t         | t
+ top asc | t            | t         | t
 (1 row)
 
 SELECT 'offset' AS shape, * FROM gd_check('SELECT ts FROM gd WHERE g = 9 ORDER BY ts DESC LIMIT 20 OFFSET 200', 10000);
  shape  | global_order | same_rows | dead_it_lists 
 --------+--------------+-----------+---------------
- offset | f            | t         | t
+ offset | t            | t         | t
 (1 row)
 
 DROP TABLE gd;

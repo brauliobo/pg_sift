@@ -53,9 +53,9 @@ INSERT INTO gq (n, q) SELECT row_number() OVER (), q FROM unnest(ARRAY[
 CREATE FUNCTION global_order(q text) RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN PERFORM sift._test_gorder_answered(true); EXECUTE q; RETURN sift._test_gorder_answered(true) > 0; END $$;
 UPDATE gq SET base = global_order(q);
 SELECT string_agg(n::text, ',' ORDER BY n) FILTER (WHERE base) AS walks, string_agg(n::text, ',' ORDER BY n) FILTER (WHERE NOT base) AS units FROM gq;
-    walks     |              units              
---------------+---------------------------------
- 1,2,5,6,8,15 | 3,4,7,9,10,11,12,13,14,16,17,18
+      walks       |            units            
+------------------+-----------------------------
+ 1,2,3,4,5,6,8,15 | 7,9,10,11,12,13,14,16,17,18
 (1 row)
 
 SELECT bool_and(gm_same(q)) AS same_rows_base FROM gq;
@@ -132,7 +132,7 @@ FROM generate_series(1, 100) i;
 SELECT * FROM gm_state();
  lost_the_walk | same_rows 
 ---------------+-----------
- 4             | t
+               | t
 (1 row)
 
 -- a snapshot that holds the rows of a write it rolls back, and the write it keeps
@@ -148,14 +148,14 @@ DELETE FROM gm WHERE id % 5 = 0 AND id > 29000;
 SELECT * FROM gm_state();
  lost_the_walk | same_rows 
 ---------------+-----------
- 4             | t
+               | t
 (1 row)
 
 ROLLBACK TO s;
 SELECT * FROM gm_state();
  lost_the_walk | same_rows 
 ---------------+-----------
- 4             | t
+               | t
 (1 row)
 
 COMMIT;
@@ -184,7 +184,7 @@ SET sift.test_limits = 'gord_free_rows=40000';
 SELECT * FROM gm_state();
  lost_the_walk | same_rows 
 ---------------+-----------
- 4             | t
+               | t
 (1 row)
 
 RESET sift.test_limits;
@@ -218,7 +218,7 @@ INSERT INTO glq (n, q) SELECT row_number() OVER (), q FROM unnest(ARRAY[
 SELECT string_agg(n::text, ',' ORDER BY n) FILTER (WHERE global_order(q)) AS big_overlay_walks, bool_and(gm_same(q)) AS same_rows_big FROM glq;
  big_overlay_walks | same_rows_big 
 -------------------+---------------
- 1,2               | t
+ 1,2,3             | t
 (1 row)
 
 SELECT gm_cost(q) AS walk_cost FROM glq WHERE n = 1 \gset
@@ -239,7 +239,7 @@ SET sift.test_limits = 'gord_free_rows=52000';
 SELECT string_agg(n::text, ',' ORDER BY n) FILTER (WHERE global_order(q)) AS walks_at_the_cap FROM glq;
  walks_at_the_cap 
 ------------------
- 1,2
+ 1,2,3
 (1 row)
 
 RESET sift.test_limits;
@@ -259,7 +259,7 @@ SELECT count(*) AS segments FROM sift.col_segments('gm_ix') WHERE kind = 'immuta
 SELECT * FROM gm_state();
  lost_the_walk | same_rows 
 ---------------+-----------
- 4             | t
+               | t
 (1 row)
 
 SELECT sift.col_verify('gm_ix', true);
@@ -320,7 +320,7 @@ UPDATE giq SET base = global_order(q);
 SELECT string_agg(n::text, ',' ORDER BY n) FILTER (WHERE base) AS group_walks FROM giq;
  group_walks 
 -------------
- 
+ 1,2,3,4,5
 (1 row)
 
 INSERT INTO gi SELECT 30000 + i, CASE WHEN i % 59 = 0 THEN NULL ELSE i % 100 END, CASE WHEN i % 43 = 0 THEN NULL ELSE TIMESTAMP '2025-12-15' + (i::bigint * 6007 % 60029) * INTERVAL '1 minute' END, i % 100

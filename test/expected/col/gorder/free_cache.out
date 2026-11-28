@@ -48,9 +48,9 @@ INSERT INTO fq (n, q) SELECT row_number() OVER (), q FROM unnest(ARRAY[
 CREATE FUNCTION global_order(q text) RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN PERFORM sift._test_gorder_answered(true); EXECUTE q; RETURN sift._test_gorder_answered(true) > 0; END $$;
 UPDATE fq SET base = global_order(q);
 SELECT string_agg(n::text, ',' ORDER BY n) FILTER (WHERE base) AS walks, string_agg(n::text, ',' ORDER BY n) FILTER (WHERE NOT base) AS units FROM fq;
-      walks       |    units     
-------------------+--------------
- 1,2,4,6,10,11,13 | 3,5,7,8,9,12
+        walks         |  units   
+----------------------+----------
+ 1,2,3,4,5,6,10,11,13 | 7,8,9,12
 (1 row)
 
 SELECT bool_and(fo_same(q)) AS same_rows_base FROM fq;

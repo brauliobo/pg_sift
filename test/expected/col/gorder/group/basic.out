@@ -40,20 +40,22 @@ $$ SELECT gg_chk(format('SELECT id, %1$s FROM gg WHERE %2$s ORDER BY %1$s %3$s %
 									 'g IN (3, 4, 5)', 'g IN (0, 8, 8, 3)', 'g IN (100, 101, 500)']) w,
 		unnest(ARRAY['ASC', 'DESC']) d, unnest(ARRAY['NULLS FIRST', 'NULLS LAST']) nl, unnest(ARRAY[1, 10, 100, 2000]) l $$;
 SELECT result, count(*) FROM gg_all() GROUP BY 1 ORDER BY 1;
- result | count 
---------+-------
- units  |   352
-(1 row)
+    result    | count 
+--------------+-------
+ global order |   272
+ units        |    80
+(2 rows)
 
 -- a range of the key and the page after a key inside the group
 SELECT result, count(*) FROM (
 	SELECT gg_chk(format('SELECT id, k FROM gg WHERE g = 5 AND %s ORDER BY k %s, id LIMIT %s', w, d, l)) AS result
 	FROM unnest(ARRAY['k > 250', 'k <= 40', 'k BETWEEN 100 AND 120', 'k = 77', '(k, id) > (250, 5000)', 'k > 1000', 'k < 10 OR k > 490']) w, unnest(ARRAY['ASC', 'DESC']) d, unnest(ARRAY[1, 10, 100]) l) r
 GROUP BY 1 ORDER BY 1;
- result | count 
---------+-------
- units  |    42
-(1 row)
+    result    | count 
+--------------+-------
+ global order |    36
+ units        |     6
+(2 rows)
 
 -- a list of groups is read one group after the other and merged by the key; more values than the scan pins or a NULL in the list read the plain order or the units, and another condition on the group is tested on the heap row of each entry
 SELECT result, count(*) FROM (
@@ -62,17 +64,18 @@ SELECT result, count(*) FROM (
 					  'g IN (500, 501)', 'g IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)', 'g IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)',
 					  'g IN (3, NULL)', 'g IN (3, 4) OR g = 5', 'g NOT IN (3, 4)']) w, unnest(ARRAY['ASC', 'DESC']) d, unnest(ARRAY[1, 10, 100]) l) r
 GROUP BY 1 ORDER BY 1;
- result | count 
---------+-------
- units  |    72
-(1 row)
+    result    | count 
+--------------+-------
+ global order |    48
+ units        |    24
+(2 rows)
 
 -- no pin on the group, or a condition that leaves no bound on the key: the units (two groups written as OR are the list)
 SELECT gg_chk('SELECT id, k FROM gg ORDER BY k, id LIMIT 10') AS no_group, gg_chk('SELECT id, k FROM gg WHERE g > 3 ORDER BY k, id LIMIT 10') AS group_range,
 	   gg_chk('SELECT id, k FROM gg WHERE g = 3 OR g = 4 ORDER BY k, id LIMIT 10') AS two_groups, gg_chk('SELECT id, k FROM gg WHERE g = 3 AND t > TIMESTAMP ''2000-01-02'' ORDER BY k, id LIMIT 10') AS other_column;
  no_group | group_range | two_groups | other_column 
 ----------+-------------+------------+--------------
- units    | units       | units      | units
+ units    | units       | units      | global order
 (1 row)
 
 -- min(k) and max(k) of a group: PostgreSQL plans them as the first row of the group in the order of k that is not NULL, and the scan reads the array for it (an empty group, a group of NULL
@@ -104,10 +107,11 @@ DELETE FROM gg WHERE id % 11 = 0;
 UPDATE gg SET g = coalesce(g, 0) + 1 WHERE id % 7 = 0;
 UPDATE gg SET k = coalesce(k, 0) + 1000 WHERE id % 19 = 0;
 SELECT result, count(*) FROM gg_all() GROUP BY 1 ORDER BY 1;
- result | count 
---------+-------
- units  |   352
-(1 row)
+    result    | count 
+--------------+-------
+ global order |   288
+ units        |    64
+(2 rows)
 
 SELECT * FROM gg_mm_all();
  result | n  
@@ -117,10 +121,11 @@ SELECT * FROM gg_mm_all();
 
 VACUUM gg;
 SELECT result, count(*) FROM gg_all() GROUP BY 1 ORDER BY 1;
- result | count 
---------+-------
- units  |   352
-(1 row)
+    result    | count 
+--------------+-------
+ global order |   262
+ units        |    90
+(2 rows)
 
 SELECT * FROM gg_mm_all();
  result | n  
@@ -141,10 +146,11 @@ SELECT sift.col_verify('gg_i');
 (1 row)
 
 SELECT result, count(*) FROM gg_all() GROUP BY 1 ORDER BY 1;
- result | count 
---------+-------
- units  |   352
-(1 row)
+    result    | count 
+--------------+-------
+ global order |   269
+ units        |    83
+(2 rows)
 
 SELECT sift.col_merge('gg_i'::regclass, true) >= 0 AS merged;
  merged 
@@ -159,36 +165,37 @@ SELECT sift.col_verify('gg_i');
 (1 row)
 
 SELECT result, count(*) FROM gg_all() GROUP BY 1 ORDER BY 1;
- result | count 
---------+-------
- units  |   352
-(1 row)
+    result    | count 
+--------------+-------
+ global order |   272
+ units        |    80
+(2 rows)
 
 -- a write buffer of 5,000 rows is cut into ranges of the key and the few the read touches are sorted: the order answers
 INSERT INTO gg (id, g, k, t) SELECT 50000 + i, 3, i, NULL FROM generate_series(1, 5000) i;
 SELECT gg_chk('SELECT id, k FROM gg WHERE g = 3 ORDER BY k, id LIMIT 10') AS big_buffer;
- big_buffer 
-------------
- units
+  big_buffer  
+--------------
+ global order
 (1 row)
 
 -- the group and the bounds of a probe come from the outer query: a LATERAL join and a correlated sub-select take them at each probe (PARAM_EXEC), where the scan once pinned group 0 for all of them and returned no row
 SELECT gg_chk('SELECT v.g, x.id, x.k FROM generate_series(0, 9) v(g), LATERAL (SELECT id, k FROM gg WHERE g = v.g ORDER BY k DESC, id LIMIT 1) x ORDER BY v.g') AS lateral_group;
  lateral_group 
 ---------------
- units
+ global order
 (1 row)
 
 SELECT gg_chk('SELECT v.g, x.id, x.t FROM generate_series(0, 9) v(g), LATERAL (SELECT id, t FROM gg WHERE g = v.g AND t > TIMESTAMP ''2000-01-01'' + v.g * interval ''2 hours'' ORDER BY t, id LIMIT 3) x ORDER BY v.g, x.t, x.id') AS lateral_group_and_bound;
  lateral_group_and_bound 
 -------------------------
- units
+ global order
 (1 row)
 
 SELECT gg_chk('SELECT v.g, (SELECT k FROM gg WHERE g = v.g ORDER BY k DESC, id LIMIT 1) FROM generate_series(0, 9) v(g) ORDER BY v.g') AS subselect_group;
  subselect_group 
 -----------------
- units
+ global order
 (1 row)
 
 SELECT gg_chk('SELECT v.g, (SELECT max(k) FROM gg WHERE g = v.g) FROM generate_series(0, 9) v(g) ORDER BY v.g') AS subselect_max;
@@ -201,7 +208,7 @@ SELECT gg_chk('SELECT v.g, (SELECT max(k) FROM gg WHERE g = v.g) FROM generate_s
 SELECT gg_chk('SELECT v.i, v.g, x.id, x.k FROM (VALUES (1, 3), (2, 3), (3, NULL), (4, 100), (5, 101), (6, 7), (7, 3), (8, 55)) v(i, g), LATERAL (SELECT id, k FROM gg WHERE g = v.g ORDER BY k DESC, id LIMIT 2) x ORDER BY v.i, x.k DESC, x.id') AS lateral_repeats;
  lateral_repeats 
 -----------------
- units
+ global order
 (1 row)
 
 SELECT gg_chk('SELECT v.g, x.id, x.k FROM generate_series(0, 4) v(g), LATERAL (SELECT id, k FROM gg WHERE k > v.g * 90 ORDER BY k, id LIMIT 2) x ORDER BY v.g, x.k, x.id') AS lateral_bound_only;
