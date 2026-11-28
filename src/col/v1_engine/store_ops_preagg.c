@@ -43,6 +43,7 @@ typedef struct CubeAgg
 	SiftV6Linear lin;
 	int			nf;				/* the conjuncts of its FILTER (WHERE ..), tests of the histogram's dimension each group passes or not; 0: none */
 	SiftV1Pred *f;
+	bool		sketch;			/* sift.approx_count_distinct of the leaf: the sketch the unit keeps of it (sift_v6_agg_sketch) */
 } CubeAgg;
 
 typedef struct SiftV1Cube
@@ -69,6 +70,7 @@ typedef struct SiftV1Cube
 	int			npred;
 	SiftV1Pred *pred;
 	SiftSrcRollupNeed need;
+	MemoryContext ucx;			/* the states of the sketches of the unit offered */
 	V6Acc	   *acc;
 	void	   *kdata;
 	uint64		kvalid[SIFT_VEC_WORDS];
@@ -142,6 +144,17 @@ unit_verdict(SiftV1Cube *c, const SiftV1ReaderOps *rd, void *src, const SiftSrcU
 
 /* ---- cells to states ---- */
 
+static bool
+global_sketch(const SiftV1Cube *c, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit, int leaf, V6Acc *out)
+{
+	const uint8 *blob;
+
+	if (!rd->unit_hll(src, unit, leaf, &blob))
+		return false;
+	sift_v6_sketch_acc(blob, c->ucx, out);
+	return true;
+}
+
 /* The state of the unit's whole rows for aggregate g from the zone of its leaf; false when the unit has no such zone */
 static bool
 global_acc(const SiftV1Cube *c, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit, const CubeAgg *g, V6Acc *out)
@@ -157,6 +170,8 @@ global_acc(const SiftV1Cube *c, const SiftV1ReaderOps *rd, void *src, const Sift
 	}
 	if (g->a->kind == SV6_COUNT_DISTINCT)
 		return true;
+	if (g->sketch)
+		return global_sketch(c, rd, src, unit, g->leaf, out);
 	if (!rd->unit_agg(src, unit, g->leaf, &z) || z.nvals != unit->nrow || z.loose)
 		return false;
 	n = z.nvals - z.nnull;
@@ -268,6 +283,8 @@ bind_hist(SiftV1Cube *c, const SiftSrcHist *h)
 		int			m = 0;
 
 		g->slot = -1;
+		if (g->sketch)
+			return false;
 		if (g->leaf < 0 || g->leaf == c->key_leaf[0] || (g->leaf == c->hist_leaf && g->a->kind == SV6_COUNT))
 			continue;
 		while (m < h->nmeas && h->meas[m] != g->leaf)
@@ -503,6 +520,7 @@ offer(void *arg, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
 
 	if (!sift_v6_group_takes_cells(c->group) || (live.nrow = rd->unit_rows(src, unit)) < 0)
 		return false;
+	MemoryContextReset(c->ucx);
 	if ((v = unit_verdict(c, rd, src, &live, &except, &alone)) == SV1V_NONE)
 	{
 		c->stats->grans_pruned_zone += Max(unit->nsu, 1);
@@ -572,7 +590,7 @@ bind_filter(SiftV1Cube *c, Relation host, const SiftSrcLayout *lay, CubeAgg *g)
 }
 
 static bool
-bind_aggs(SiftV1Cube *c, Relation host, const SiftSrcLayout *lay)
+bind_aggs(SiftV1Cube *c, Relation host, const SiftSrcLayout *lay, const bool *sketches)
 {
 	c->dist_leaf = -1;
 	for (int j = 0; j < c->spec->naggs; j++)
@@ -582,7 +600,13 @@ bind_aggs(SiftV1Cube *c, Relation host, const SiftSrcLayout *lay)
 		const SiftV6Class cls = sift_v6_class(a->arg.typid);
 		CubeAgg    *g = &c->agg[j];
 
-		*g = (CubeAgg) {.a = a,.leaf = l == NULL ? -1 : l->id,.is_float = cls == SV6C_F64,.slot = -1};
+		*g = (CubeAgg) {.a = a,.leaf = l == NULL ? -1 : l->id,.is_float = cls == SV6C_F64,.slot = -1,.sketch = a->kind == SV6_GEN_PG};
+		if (g->sketch)
+		{
+			if (c->nkeys > 0 || !sift_v1_leaf_plain(l) || !sketches[l->id])
+				return false;
+			continue;
+		}
 		g->linear = sift_v6_agg_linear(c->spec, a, &g->lin);
 		if (a->fclause > 0 && !bind_filter(c, host, lay, g))
 			return false;
@@ -719,9 +743,10 @@ sift_v1_cube_begin(const SiftSrcFoldArgs *a, const SiftV1Scan *scan, MemoryConte
 {
 	const SiftV1ReaderOps *rd;
 	const SiftSrcLayout *lay;
+	SiftSrcPreagg pa = {0};
 	SiftV1Cube *c;
 
-	if (a->emit != NULL || a->star != NULL || a->gate != NULL || a->stats == NULL || a->spec->nkeys > CUBE_KEYS || !sift_v6_spec_cube_aggs(a->spec) ||
+	if (a->emit != NULL || a->star != NULL || a->gate != NULL || a->stats == NULL || a->spec->nkeys > CUBE_KEYS || !sift_v6_spec_cube_aggs(a->spec, true) ||
 		(scan != NULL && (scan->keep != NULL || scan->bridge != NULL || scan->ntypes > 0 || scan->tid_range)))
 		return NULL;
 	rd = sift_v1_reader_of(a->host->rd_index == NULL);
@@ -737,7 +762,10 @@ sift_v1_cube_begin(const SiftSrcFoldArgs *a, const SiftV1Scan *scan, MemoryConte
 	c->kdata = MemoryContextAllocAligned(cx, SIFT_VEC_LEN * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 	c->kvp[0] = &c->kvec;
 	c->sink = (SiftV1UnitSink) {.offer = offer,.arg = c};
-	if (!bind_keys(c, lay, cx) || !bind_aggs(c, a->host, lay) || !bind_preds(c, a->host, lay, a->quals))
+	c->ucx = sift_mem_allocset_create(cx, "sift v1 cube sketches");
+	if (rd->unit_hll != NULL)
+		rd->preagg(a->host, &pa);
+	if (!bind_keys(c, lay, cx) || !bind_aggs(c, a->host, lay, pa.hll) || !bind_preds(c, a->host, lay, a->quals))
 		return NULL;
 	hist_of(c, lay, cx);
 	rollup_of(c, cx);

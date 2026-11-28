@@ -6,10 +6,15 @@
  */
 #include "postgres.h"
 
+#include "catalog/pg_aggregate.h"
 #include "fmgr.h"
 #include "utils/builtins.h"
+#include "utils/lsyscache.h"
+#include "utils/syscache.h"
 #include "utils/typcache.h"
 
+#include "agg/cube.h"
+#include "agg/gen/gen.h"
 #include "col/hll.h"
 #include "core/damage.h"
 
@@ -136,4 +141,41 @@ sift_approx_final(PG_FUNCTION_ARGS)
 	if (PG_ARGISNULL(0))
 		PG_RETURN_INT64(0);
 	PG_RETURN_INT64(sift_hll_estimate((SiftHll *) PG_GETARG_POINTER(0)));
+}
+
+static bool
+approx_fn(Oid aggfnoid)
+{
+	HeapTuple	tup = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(aggfnoid));
+	FmgrInfo	fi;
+
+	SIFT_INVARIANT(HeapTupleIsValid(tup), "cache lookup failed for aggregate %u", aggfnoid);
+	fmgr_info(((Form_pg_aggregate) GETSTRUCT(tup))->aggtransfn, &fi);
+	ReleaseSysCache(tup);
+	return fi.fn_addr == sift_approx_trans;
+}
+
+bool
+sift_v6_agg_sketch(const SiftV6Spec *spec, const SiftV6Agg *a)
+{
+	const Aggref *ref;
+	int			at = 0;
+
+	if (a->kind != SV6_GEN_PG || a->fclause != 0 || a->nxcols != 0 || a->arg.src != SV6SRC_ATTR || a->arg.jleaf > 0 || a->arg.derive > 0)
+		return false;
+	for (const SiftV6Agg *b = spec->agg; b < a; b++)
+		at += v6g_is_gen(b);
+	ref = list_nth_node(Aggref, spec->genref, at);
+	return list_length(ref->args) == 1 && ref->aggdistinct == NIL && ref->aggorder == NIL && IsA(linitial_node(TargetEntry, ref->args)->expr, Var) &&
+		(!OidIsValid(ref->inputcollid) || get_collation_isdeterministic(ref->inputcollid)) && approx_fn(ref->aggfnoid);
+}
+
+void
+sift_v6_sketch_acc(const uint8 *blob, MemoryContext cx, V6Acc *out)
+{
+	SiftHll    *h = MemoryContextAlloc(cx, sizeof(SiftHll));
+
+	sift_hll_init(h, cx);
+	sift_hll_merge_blob(h, blob);
+	*out = (V6Acc) {.n = V6GEN_INIT,.v0 = (uint64) PointerGetDatum(h)};
 }

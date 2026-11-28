@@ -4,6 +4,7 @@
 #ifndef SIFT_AGG_V6_CUBE_H
 #define SIFT_AGG_V6_CUBE_H
 
+#include "agg/acc_type.h"
 #include "agg/engine.h"
 
 /* An argument of a sum or an average that is mul * x + add of an integer column x, computed as PostgreSQL does in type (x + k, x - k, k - x, x * k, k * x of int2, int4 or int8 operators) */
@@ -22,11 +23,17 @@ extern bool sift_v6_linear_fits(const SiftV6Linear *lin, int64 lo, int64 hi);
 extern bool sift_v6_linear_sum(const SiftV6Linear *lin, SiftI128 sum, int64 n, SiftI128 *out);
 
 /* No set, bin, derived value (but a line of a column a sum or an average reads), function, extension, text query, document, generated expression, constant group, lock or row output; keys that are columns of an integer, boolean or text class
- * (not numeric), aggregates of a column that count, sum, average, take the least or the greatest of an integer, a float or a text, or count the distinct values of one, under a FILTER or not; the format decides which FILTER and which quals no scan key says (vqual) its cubes test */
-extern bool sift_v6_spec_cubeable(const SiftV6Spec *spec);
+ * (not numeric), aggregates of a column that count, sum, average, take the least or the greatest of an integer, a float or a text, or count the distinct values of one, under a FILTER or not, and with
+ * sketches the estimates of sift.approx_count_distinct a format answers from the sketches it keeps (sift_v6_agg_sketch); the format decides which FILTER and which quals no scan key says (vqual) its cubes test */
+extern bool sift_v6_spec_cubeable(const SiftV6Spec *spec, bool sketches);
 /* The same but for its keys, which a format may compute from what its cubes hold (the calendar cells of Format 1) */
-extern bool sift_v6_spec_cube_aggs(const SiftV6Spec *spec);
+extern bool sift_v6_spec_cube_aggs(const SiftV6Spec *spec, bool sketches);
 /* Key i of spec is one a cube holds as it is: a column of an integer, boolean or text class (not numeric), not binned */
 extern bool sift_v6_key_cubeable(const SiftV6Spec *spec, int i);
+
+/* sift.approx_count_distinct of a column alone, under no FILTER, DISTINCT or nondeterministic collation: the HyperLogLog sketch a unit keeps of the column stands for its rows (agg/approx.c) */
+extern bool sift_v6_agg_sketch(const SiftV6Spec *spec, const SiftV6Agg *a);
+/* The partial state of that aggregate a stored sketch (sift_hll_check passed) is, in cx: it joins the state of a group through the aggregate's combine function, as a worker's would */
+extern void sift_v6_sketch_acc(const uint8 *blob, MemoryContext cx, V6Acc *out);
 
 #endif							/* SIFT_AGG_V6_CUBE_H */

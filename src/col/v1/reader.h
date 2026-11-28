@@ -81,6 +81,8 @@ typedef struct SiftV1ReaderOps
 	/* optional (NULL: no unit keeps exceptions): unit_hist answers for the rows of the unit where leaf IS NULL, net of the exceptions it keeps of it (docs/COL-PREAGG.md 11), until leaf -1;
 	 * false when it keeps none of leaf, or cannot answer net of them */
 	bool		(*unit_except) (void *impl, const SiftSrcUnit *unit, int leaf);
+	/* optional (NULL: no unit keeps sketches): the HyperLogLog sketch of leaf (hll_columns) of a unit unit_rows answers for with no dead row, valid until the next call; false when it has none */
+	bool		(*unit_hll) (void *impl, const SiftSrcUnit *unit, int leaf, const uint8 **blob);
 	bool		(*seg_count) (void *impl, const SiftSrcUnit *unit, int leaf, SiftColOp op, const SiftColValue *c, uint64 *rows);
 	/* count(*) of the rows of that segment whose list owns the value of p, an equality on an element leaf, from its point directory (sift_col_unit_seg_elems); false: the segment is read */
 	bool		(*seg_elem_count) (void *impl, const SiftSrcUnit *unit, const SiftColPred *p, uint64 *rows);
