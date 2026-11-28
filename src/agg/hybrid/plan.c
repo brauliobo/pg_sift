@@ -469,7 +469,8 @@ estimate(HybridPlan *h, SiftHybridEst *e)
 		.row_fetch = (h->store.is_table ? SIFT_HYB_TABLE_ROW : SIFT_HYB_HEAP_ROW) + random_page_cost * cold,.sel_col = sel_col,
 		.sel_bm25 = sel_bm25,.postings = postings > 0 ? postings : rows * sel_bm25,
 		.limit = h->k,.hit_budget = work_mem * 1024.0,.ranked = h->ranked,.has_col_quals = h->quals != NIL,.covered = store_covers(h),
-		.sel_acl = 1.0,.has_residual = heap_checks(h),.bm25_dict_cost = sift_dict_cost(h->text, list_make1(h->query)),.allvisfrac = rel->allvisfrac
+		.sel_acl = 1.0,.has_residual = heap_checks(h),.bm25_dict_cost = sift_dict_cost(h->text, list_make1(h->query)),.allvisfrac = rel->allvisfrac,
+		.reads_score = score_exprs(h->root, rel) != NIL,.heap_blocks = ceil(Max((double) rel->pages, 1.0) / SIFT_BLK_PAGES)
 	};
 	e->probe_rows = probe_rows(h);
 	e->probeable = e->probe_rows > 0;
@@ -479,7 +480,7 @@ estimate(HybridPlan *h, SiftHybridEst *e)
 static List *
 estimate_consts(const HybridPlan *h, const SiftHybridEst *e)
 {
-	const double v[] = {e->rows, e->granules, e->col_granules, e->heap_fetch, e->sel_col / h->key_scale, e->limit, e->allvisfrac};
+	const double v[] = {e->rows, e->granules, e->col_granules, e->heap_fetch, e->sel_col / h->key_scale, e->limit, e->allvisfrac, e->heap_blocks};
 	List	   *l = NIL;
 
 	for (int i = 0; i < SIFT_NHYBE; i++)

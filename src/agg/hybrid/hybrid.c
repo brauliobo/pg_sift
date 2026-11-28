@@ -18,7 +18,8 @@
 #define HYB_BRIDGE_ADD		0.005		/* the TID of a hit into the bridge: 16 ns */
 #define HYB_A_KEPT			0.015		/* a row the structured quals keep into the bridge of direction A: 50 ns (16 on narrow frozen rows, 50 to 74 on the tables of the plan gate and agg/search_key_first) */
 #define HYB_POSTING			0.003		/* a posting of a term of the query walked, unscored: 10 ns */
-#define HYB_SCORE			0.009		/* the score of a matched document: its term frequencies decoded and weighed, 30 ns */
+#define HYB_SCORE			0.05		/* a hit the ranker hands over with its score: its term frequencies decoded and weighed, the hits ordered by it: 165 ns */
+#define HYB_SCORE_BLOCK		0.9			/* a block of heap pages the ranker opens for the hits in it: its terms' cursors, bounds and kernels, 3 us */
 #define HYB_TABLE_ROW		0.01		/* a row of a sift_table read by its TID */
 #define HYB_POINT_TID		0.14		/* a TID read directly (bridge of at most SIFT_TIDB_POINT_MAX), its heap row with it: 470 ns */
 #define HYB_TIX_GRANULE		0.00002		/* the TID index test of a granule */
@@ -42,12 +43,29 @@ sift_hybrid_granule_hit(double sel, double rows_per_granule)
 	return 1.0 - pow(1.0 - Min(Max(sel, 0.0), 1.0), Max(rows_per_granule, 1.0));
 }
 
-/* The text scan that hands over hits of the matches: the postings of the query's terms it walks for them (a share of the postings for a share of the matches), and their scores unless an
- * aggregate that reads none takes them */
+/* The ranker scores hits a block of heap pages at a time: each block that holds one of the hits, then each hit */
 static double
-text_cost(const SiftHybridEst *e, double hits, double postings_share)
+score_cost(const SiftHybridEst *e, double hits)
 {
-	return e->postings * Min(postings_share, 1.0) * HYB_POSTING + (e->agg_mode && !e->reads_score ? 0.0 : hits * HYB_SCORE);
+	const double blocks = Max(e->heap_blocks, 1.0);
+
+	return blocks * (1.0 - exp(-hits / blocks)) * HYB_SCORE_BLOCK + hits * HYB_SCORE;
+}
+
+/* The hits of direction B and of the standard plan come from the ranker when the query orders by the score or reads it; else from the unordered evaluation, which scores nothing.
+ * Direction A and a point bridge always take theirs from the ranker */
+static bool
+scores_hits(const SiftHybridEst *e)
+{
+	return e->ranked || e->reads_score;
+}
+
+/* The text scan that hands over hits of the matches: the postings of the query's terms it walks for them (a share of the postings for a share of the matches), and the scores of the ranker
+ * when it ranks them */
+static double
+text_cost(const SiftHybridEst *e, double hits, double postings_share, bool ranks)
+{
+	return e->postings * Min(postings_share, 1.0) * HYB_POSTING + (ranks ? score_cost(e, hits) : 0.0);
 }
 
 static double
@@ -91,7 +109,7 @@ cost_col_to_bm25(const SiftHybridEst *e)
 				matched = kept * e->sel_bm25,
 				wanted = e->limit > 0 ? Min(matched, e->limit) : matched,
 				scan = e->col_granules * rpg * HYB_F2_ROW,
-				rank = kept <= SIFT_TIDB_POINT_MAX ? kept * HYB_POINT_TID : text_cost(e, matched, e->col_granules / Max(e->granules, 1.0)),
+				rank = kept <= SIFT_TIDB_POINT_MAX ? kept * HYB_POINT_TID : text_cost(e, matched, e->col_granules / Max(e->granules, 1.0), true),
 				fold = kept <= SIFT_TIDB_POINT_MAX ? 0.0 : bridge_pass(e, matched, matched, 1, e->col_granules) + matched * HYB_PAYLOAD_ROW + (e->has_residual ? matched * e->row_fetch : 0.0),
 				verify = !e->agg_mode ? wanted * e->row_fetch : fold;
 
@@ -111,8 +129,8 @@ cost_bm25_to_col(const SiftHybridEst *e)
 				sort = e->ranked && !e->agg_mode ? kept * log2(Max(kept, 2.0)) * HYB_SORT_CMP : 0.0;
 
 	if (matched <= SIFT_TIDB_POINT_MAX)
-		return HYB_SETUP + e->bm25_dict_cost + text_cost(e, matched, 1.0) + matched * HYB_POINT_TID + fetch;
-	return HYB_SETUP + e->bm25_dict_cost + text_cost(e, hits, hits / matches(e)) + bridge_pass(e, hits, kept, passes, e->granules) + kept * HYB_PAYLOAD_ROW + fetch + vis + sort;
+		return HYB_SETUP + e->bm25_dict_cost + text_cost(e, matched, 1.0, true) + matched * HYB_POINT_TID + fetch;
+	return HYB_SETUP + e->bm25_dict_cost + text_cost(e, hits, hits / matches(e), scores_hits(e)) + bridge_pass(e, hits, kept, passes, e->granules) + kept * HYB_PAYLOAD_ROW + fetch + vis + sort;
 }
 
 /* The standard plan reads the rows of the match (the text index first), or those of the key set the tenant's EXISTS gives, whichever are fewer where an index reaches them */
@@ -121,9 +139,10 @@ cost_standard(const SiftHybridEst *e)
 {
 	double		matched = e->rows * e->sel_bm25,
 				fetched = e->ranked && e->limit > 0 ? Min(matched, e->limit / Max(e->sel_col, 1e-6)) : matched,
-				text_first = e->postings * Min(fetched / matches(e), 1.0) * HYB_POSTING + fetched * (HYB_SCORE + e->row_fetch);
+				text_first = text_cost(e, fetched, fetched / matches(e), scores_hits(e)) + fetched * e->row_fetch,
+				probe = (e->probe_rows + 1.0) * e->row_fetch + (scores_hits(e) ? score_cost(e, e->probe_rows + 1.0) : 0.0);
 
-	return e->bm25_dict_cost + (e->probeable ? Min(text_first, (e->probe_rows + 1.0) * (HYB_SCORE + e->row_fetch)) : text_first);
+	return e->bm25_dict_cost + (e->probeable ? Min(text_first, probe) : text_first);
 }
 
 bool

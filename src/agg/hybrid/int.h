@@ -60,7 +60,7 @@ extern PGDLLIMPORT const CustomScanMethods sift_hybrid_agg_plan_methods;
 extern PGDLLIMPORT const CustomPathMethods sift_hybrid_path_methods;
 extern void sift_hybrid_semi_init(void);
 
-/* The numbers of the estimate that go to the executor, in order: rows, granules, col_granules, heap_fetch, sel_col, limit, allvisfrac */
-#define SIFT_NHYBE		7
+/* The numbers of the estimate that go to the executor, in order: rows, granules, col_granules, heap_fetch, sel_col, limit, allvisfrac, heap_blocks */
+#define SIFT_NHYBE		8
 
 #endif							/* SIFT_HYBRID_INT_H */

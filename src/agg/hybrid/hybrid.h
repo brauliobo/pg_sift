@@ -55,11 +55,12 @@ typedef struct SiftHybridEst
 	double		sel_acl;				/* rows the semi join of a tenant's key set lets through (1 without one); part of sel_col */
 	bool		has_residual;			/* a qual the store does not decide stays for the heap */
 	bool		agg_mode;				/* the rows are folded into groups, not returned in score order */
-	bool		reads_score;			/* agg_mode: sift.score is read; without it the text scan is the unordered bitmap evaluation, which scores nothing */
+	bool		reads_score;			/* sift.score is read; without it or ranked the text scan is the unordered bitmap evaluation, which scores nothing */
 	bool		probeable;				/* a plan of the standard kind can reach the rows through an index on the key set of the tenant's EXISTS (a custom plan: the set is known) */
 	double		probe_rows;				/* ... and the keys of the set it probes */
 	double		bm25_dict_cost;			/* the text index's dictionary lookups, which every direction and the standard plan pay */
 	double		allvisfrac;				/* fraction of the heap's pages that are all-visible: the rows of those pages need no heap check */
+	double		heap_blocks;			/* blocks of the heap's pages that the ranker scores one at a time (SIFT_BLK_PAGES) */
 } SiftHybridEst;
 
 typedef struct SiftHybridCosts

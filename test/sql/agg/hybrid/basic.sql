@@ -212,9 +212,9 @@ DROP ROLE hy_agg_reader;
 
 \echo -- GROUPING SETS, DISTINCT arguments and FILTER clauses ride the same fold
 SELECT name, hy_node(q) AS node, (hy_same(q)).* FROM (VALUES
-	('rollup',	'SELECT region, active, count(*) FROM mm_docs WHERE tenant < 600 AND body @@> ''common'' GROUP BY ROLLUP (region, active)'),
-	('distinct','SELECT region, count(DISTINCT amount) FROM mm_docs WHERE tenant < 600 AND body @@> ''common'' GROUP BY region'),
-	('filter',	'SELECT region, count(*) FILTER (WHERE amount < 10) AS few, sum(amount) FILTER (WHERE active) AS total FROM mm_docs WHERE tenant < 600 AND body @@> ''common'' GROUP BY region')) v(name, q) ORDER BY name;
+	('rollup',	'SELECT region, active, count(*) FROM mm_docs WHERE tenant < 100 AND body @@> ''common'' GROUP BY ROLLUP (region, active)'),
+	('distinct','SELECT region, count(DISTINCT amount) FROM mm_docs WHERE tenant < 100 AND body @@> ''common'' GROUP BY region'),
+	('filter',	'SELECT region, count(*) FILTER (WHERE amount < 10) AS few, sum(amount) FILTER (WHERE active) AS total FROM mm_docs WHERE tenant < 100 AND body @@> ''common'' GROUP BY region')) v(name, q) ORDER BY name;
 
 \echo -- a partial index: the query has to imply the predicate (a warm heap: the predicate is a qual the heap checks for each match)
 RESET effective_cache_size;
