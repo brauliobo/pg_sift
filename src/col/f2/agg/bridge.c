@@ -17,6 +17,7 @@
 #include "col/f2/marks.h"
 #include "col/f2/agg/bridge.h"
 #include "col/f2/agg/read.h"
+#include "col/f2/agg/scan_int.h"
 #include "col/f2/pred/pred.h"
 #include "col/f2/part/format.h"
 #include "core/memtrack.h"
@@ -112,7 +113,7 @@ struct F2Src
 	bool		sorted;
 	SiftVexprCtx *vctx;
 	int			nleaves;
-	int			leaves[SIFT_V6_MAX_COLS + SIFT_V6_MAX_MASKS + SIFT_KEY_ORDER_MAX];
+	int			leaves[SIFT_V6_MAX_COLS * SIFT_COL_MAX_LANES + SIFT_V6_MAX_MASKS + SIFT_KEY_ORDER_MAX];
 	int			leaf[SIFT_V6_MAX_COLS];
 	int			mleaf[SIFT_V6_MAX_MASKS];
 	int			bound_leaf[SIFT_V6_MAX_BOUNDS];
@@ -135,6 +136,8 @@ struct F2Src
 	uint64	   *valid[SIFT_V6_MAX_COLS];
 	uint64	   *nan[SIFT_V6_MAX_COLS];	/* of a numeric column: the rows that hold a NaN, which valid says are NULL */
 	bool		has_nan[SIFT_V6_MAX_COLS];
+	int16		typlen[SIFT_V6_MAX_COLS];	/* of a SVEC_DATUM column: its type, whose datum its head leaf and lanes make */
+	bool		typbyval[SIFT_V6_MAX_COLS];
 	SiftVexprMaskIn masks[SIFT_V6_MAX_MASKS];
 	uint64	   *mbits[SIFT_V6_MAX_MASKS];
 	uint64	   *mvalid[SIFT_V6_MAX_MASKS];
@@ -205,7 +208,13 @@ static void
 leaves_of(F2Src *s, const SiftColRel *r, const SiftF2Rel *f)
 {
 	for (int i = 0; i < s->in.ncols; i++)
-		s->leaves[s->nleaves++] = s->leaf[i] = r->first[s->in.col[i].attno];
+	{
+		const int	lanes = s->in.col[i].type == SVEC_DATUM ? sift_col_def_value_lanes(&r->schema->cols[r->first[s->in.col[i].attno]]) : 1;
+
+		s->leaf[i] = r->first[s->in.col[i].attno];
+		for (int k = 0; k < lanes; k++)
+			s->leaves[s->nleaves++] = s->leaf[i] + k;
+	}
 	for (int m = 0; m < s->in.nmasks; m++)
 	{
 		const SiftV6InMask *im = &s->in.mask[m];
@@ -390,6 +399,13 @@ fill_rows(F2Src *s, const F2V6Gran *g, int r0, int n, int k0, bool own_strs)
 		const ColView *v = &g->views[s->leaf[i]];
 		const SiftV6InCol *ic = &s->in.col[i];
 
+		if (ic->type == SVEC_DATUM)
+		{
+			for (int j = 0; j < n; j++)
+				set_bit(s->valid[i], k0 + j, sift_f2_index_datum(&s->c->schema->cols[s->leaf[i]], ic->typid, s->typlen[i], s->typbyval[i], v, r0 + j, s->batch_cx,
+															   &((Datum *) s->data[i])[k0 + j]));
+			continue;
+		}
 		for (int j = 0; j < n; j++)
 		{
 			const int	r = r0 + j,
@@ -723,6 +739,8 @@ sift_f2_v6_eval_new(MemoryContext cx, F2V6Ctx *c, const SiftV6Input *in, const S
 	key_set_init(s);
 	for (int i = 0; i < in->ncols; i++)
 	{
+		if (in->col[i].type == SVEC_DATUM)
+			get_typlenbyval(in->col[i].typid, &s->typlen[i], &s->typbyval[i]);
 		s->data[i] = palloc_aligned((SIFT_VEC_LEN + SIFT_VEC_PAD) * elem_size(in->col[i].type), SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 		s->valid[i] = palloc_aligned(SIFT_VEC_WORDS * sizeof(uint64), SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 		s->nan[i] = palloc_aligned(SIFT_VEC_WORDS * sizeof(uint64), SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
