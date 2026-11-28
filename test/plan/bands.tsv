@@ -1176,7 +1176,7 @@ tabletuned	top_rows_trailing_key	scan	0.044	0.18
 tabletuned	top_rows_trailing_key_desc_offset	scan	0.036	0.15
 tabletuned	top_rows_trailing_key_ties	scan	0.039	0.15
 tabletuned	top_two_keys	scan	0.042	0.17
-tabletuned	two_distincts	scan	0.026	0.10
+tabletuned	two_distincts	scan	0.056	0.23
 tabletuned	two_keys_month	scan	0.041	0.17
 tabletuned	two_keys_parent_kind	scan	0.032	0.13
 tabletuned	two_level_join_outer	scan	0.13	0.54

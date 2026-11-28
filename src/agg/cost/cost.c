@@ -6,12 +6,17 @@
 #include <math.h>
 
 #include "access/sysattr.h"
+#include "catalog/pg_aggregate.h"
+#include "catalog/pg_type_d.h"
 #include "nodes/bitmapset.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/plancat.h"
+#include "utils/syscache.h"
 
 #include "agg/cost/model.h"
 #include "agg/cost/cost.h"
+#include "agg/safety.h"
 #include "agg/stats.h"
 
 static void
@@ -51,6 +56,29 @@ sift_v6_quals_sel(PlannerInfo *root, List *quals, int var_relid)
 		if (!IsA(q, RestrictInfo) || ((RestrictInfo *) q)->norm_selec < 0)
 			sift_stat_add(SIFT_STAT_QUAL_ESTIMATED, 1);
 	return clauselist_selectivity(root, quals, var_relid, JOIN_INNER, NULL);
+}
+
+Cost
+sift_v6_aggs_row_cost(PlannerInfo *root, const SiftV6Spec *spec)
+{
+	QualCost	trans = {0};
+	double		ops = 0;
+
+	foreach_node(Aggref, ref, spec->genref)
+	{
+		HeapTuple	tup = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(ref->aggfnoid));
+		Form_pg_aggregate ag;
+
+		SIFT_INVARIANT(HeapTupleIsValid(tup), "cache lookup failed for aggregate %u", ref->aggfnoid);
+		ag = (Form_pg_aggregate) GETSTRUCT(tup);
+		add_function_cost(root, ag->aggtransfn, NULL, &trans);
+		ops += ag->aggtranstype == INTERNALOID && ag->aggtransspace == 0 ? SIFT_GEN_STATE_OPS : 0;
+		ReleaseSysCache(tup);
+	}
+	for (int j = 0; j < spec->naggs; j++)
+		if (spec->agg[j].kind == SV6_COUNT_DISTINCT || spec->agg[j].kind == SV6_SUM_DISTINCT)
+			ops += SIFT_DISTINCT_ROW_OPS;
+	return trans.per_tuple + ops * cpu_operator_cost;
 }
 
 void
