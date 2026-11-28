@@ -70,6 +70,7 @@ typedef struct SiftTblF2Fetch
 	SnapKey		vis_key;
 	SiftTblVis	vis;
 	SiftColDeltaScan *delta;
+	SiftF2Frame **frames;		/* by attribute, the copy of the frame a virtual slot last read a cell of it from (sift_f2_slot_store) */
 } SiftTblF2Fetch;
 
 StaticAssertDecl(offsetof(SiftTblF2Fetch, ops) == offsetof(SiftTblFetchHeader, ops), "a fetch starts with SiftTblFetchHeader");
@@ -129,6 +130,7 @@ fetch_new(Relation rel, MemoryContext parent, bool held)
 	f->delta = sift_col_delta_scan_begin(rel, &f->vis, parent);
 	/* MEM[MEM-TBL-11]: query-scoped f2 TID fetch ctx + rowcx (ALLOCSET_SMALL_SIZES) */
 	f->rowcx = AllocSetContextCreate(parent, "sift f2 fetch row", ALLOCSET_SMALL_SIZES);
+	f->frames = MemoryContextAllocZero(parent, Max(RelationGetDescr(rel)->natts, 1) * sizeof(SiftF2Frame *));
 	return f;
 }
 
@@ -299,7 +301,7 @@ fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot
 	if (!sift_tbl_f2_vis_point(&f->vis, f->gb, (uint16) row, sift_tbl_f2_pending_dead(&f->vis, &f->entry, tid)))
 		return false;
 	gm = sift_col_delta_scan_map(f->delta, &f->entry, f->gb);
-	sift_f2_slot_store(slot, rel, f->gb, (uint16) row, sift_col_delta_scan_part_map(f->delta), gm, f->rowcx);
+	sift_f2_slot_store(slot, rel, f->gb, (uint16) row, sift_col_delta_scan_part_map(f->delta), gm, f->rowcx, f->frames);
 	return true;
 }
 
