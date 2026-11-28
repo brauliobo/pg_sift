@@ -919,8 +919,8 @@ join_add(V6Plan *p, const void *arg)
 
 		sift_v6_scan_price(p->root, p->rel, p->index, 0, &open, &scan);
 		foreach_ptr(Path, child, children)
-			xt += child->total_cost;
-		sift_v6_rows_add(p, js->topk, scan, children, xs, xt);
+			xt += child->total_cost - sift_v6_dim_cost(child);
+		sift_v6_rows_add(p, js->topk, js->input_rel->rows, scan, children, xs, xt);
 		return;
 	}
 	p->lift_rows = js->lift_rows;
