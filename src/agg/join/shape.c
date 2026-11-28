@@ -281,6 +281,13 @@ chainable_dim(const SiftV6JoinDim *d)
 	return d->mode == SV6J_INNER_EQUI && bms_membership(d->rels) == BMS_SINGLETON && !d->lateral && d->on == NIL && d->nkeys > 0;
 }
 
+/* a semi dimension joined by its keys alone (a list of ids an EXISTS tests): PostgreSQL joins it to another relation only as the distinct keys of its rows, so the join keeps each row of the other once */
+static bool
+scoping_dim(const SiftV6JoinDim *d)
+{
+	return d->mode == SV6J_SEMI_EQUI && !d->lateral && d->on == NIL && d->nkeys > 0;
+}
+
 /* every key of dimension e is probed by a column a key of dimension d is probed by too: the join of the two on those keys is what the statement says of e */
 static bool
 keys_within(const SiftV6JoinDim *e, const SiftV6JoinDim *d)
@@ -327,7 +334,7 @@ sift_v6_join_chain_dims(PlannerInfo *root, SiftV6JoinShape *sh)
 		{
 			Path	   *path;
 
-			if (d == e || joined[d] || !chainable_dim(&sh->dim[e]) || !chainable_dim(&sh->dim[d]) || !keys_within(&sh->dim[e], &sh->dim[d]) ||
+			if (d == e || joined[d] || !(chainable_dim(&sh->dim[e]) || scoping_dim(&sh->dim[e])) || !chainable_dim(&sh->dim[d]) || !keys_within(&sh->dim[e], &sh->dim[d]) ||
 				(path = cheaper_join(root, &sh->dim[e], &sh->dim[d])) == NULL)
 				continue;
 			sh->dim[d].rels = path->parent->relids;
