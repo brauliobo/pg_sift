@@ -599,6 +599,8 @@ sift_v6_spec_source_attno(const SiftV6Spec *spec, int source, AttrNumber attno)
 
 /* The plan as partition source of the node reads it: its batch quals name the attributes of the partition, which numbers its columns as it was made */
 extern const SiftV6Spec *sift_v6_spec_of_source(const SiftV6Spec *spec, int source);
+/* The plan reads the columns of a sift_table only where sift_v6_spec_of_source renames them for a partition that numbers its columns otherwise: no unnest or join, no jsonb key or member, no text search */
+extern bool sift_v6_spec_renames(const SiftV6Spec *spec);
 
 
 /* The groups: keys and aggregates folded from batches, then every group once */

@@ -52,7 +52,8 @@ INSERT INTO pt_q (q) VALUES
 	('SELECT count(*) AS n FROM pt WHERE d < ''2024-02-01'''),
 	('SELECT count(*) AS n FROM pt WHERE id = 1234'),
 	('SELECT id, v FROM pt ORDER BY v DESC, id LIMIT 7'),
-	('SELECT s, g, count(*) AS n FROM pt WHERE s IN (''red'', ''blue'') GROUP BY s, g');
+	('SELECT s, g, count(*) AS n FROM pt WHERE s IN (''red'', ''blue'') GROUP BY s, g'),
+	('SELECT g, count(*) AS n, sum(v) AS s, max(d) AS hi FROM pt WHERE d >= ''2024-04-01'' AND d < ''2024-07-01'' AND s <> ''red'' GROUP BY g');
 SELECT n, plan, result_rows, vs_normal_plan FROM pt_q, LATERAL same(q) ORDER BY n;
 
 -- the same with workers: the partitions are shared between them
@@ -72,15 +73,20 @@ SELECT result_rows, vs_normal_plan FROM same('SELECT k, v FROM ph ORDER BY v DES
 DROP TABLE ph;
 SET seq_page_cost = 10000; SET random_page_cost = 10000;
 
--- a partition of another storage, or with its columns in another order, keeps the normal plan
+-- a partition of another storage keeps the normal plan
 CREATE TABLE pt_h (LIKE pt);
 ALTER TABLE pt DETACH PARTITION pt_rest;
 ALTER TABLE pt ATTACH PARTITION pt_h DEFAULT;
 SELECT plan_of('SELECT g, count(*) FROM pt GROUP BY g');
+-- one with its columns in another order is read by its own attributes, alone too
 CREATE TABLE pt_o (s text, v int, d date NOT NULL, g int, id int) USING sift_table;
 ALTER TABLE pt DETACH PARTITION pt_h;
 ALTER TABLE pt ATTACH PARTITION pt_o DEFAULT;
-SELECT plan_of('SELECT g, count(*) FROM pt GROUP BY g');
+INSERT INTO pt SELECT * FROM pt_rest;
+VACUUM (FREEZE, ANALYZE) pt_o;
+INSERT INTO pt_q (q) VALUES ('SELECT s, count(*) AS n, sum(v) AS sv, min(id) AS lo FROM pt WHERE d >= ''2024-10-01'' AND v > 100 GROUP BY s');
+SET max_parallel_workers_per_gather = 0;
+SELECT n, plan, result_rows, vs_normal_plan FROM pt_q, LATERAL same(q) ORDER BY n;
 
 DROP TABLE pt, pt_h, pt_rest, pt_q;
 DROP FUNCTION plan_of(text), same(text), agg_pushed(text), agg_rows(text, bool);

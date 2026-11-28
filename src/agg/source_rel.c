@@ -188,6 +188,7 @@ sift_v6_plan_bind(V6Plan *p, const SiftV6RelSource *s, Relation rel)
 {
 	p->relid = s->reloid;
 	p->index = s->ix;
+	p->tab_att = s->part_att;
 	if (s->is_table)
 		return sift_v6_plan_table(p, s->reloid);
 	if (!sift_v6_index_owned(s->ix))

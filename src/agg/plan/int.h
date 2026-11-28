@@ -44,6 +44,7 @@ typedef struct V6Plan
 	const SiftStoreOps *ops;	/* the format of the relation; for an index NULL when it holds nothing (a stale index) */
 	bool		is_table;		/* a sift_table: sch is the schema of its store, as it is of an index, whose attributes are those of the table */
 	SiftStoreSchema sch;
+	const AttrNumber *tab_att;	/* a sift_table partition read by the plan of its partitioned table (SiftV6RelSource.part_att): sch is its schema as the attributes of the parent name them; NULL: its own */
 	SiftV6Spec	spec;
 	int			cap_aggs;		/* the room of spec.agg and spec.func */
 	int			cap_funcs;

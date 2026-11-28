@@ -67,12 +67,12 @@ begin_index(V6State *st, CustomScanState *node, SiftV6ScanSrc *src, Oid indexoid
 }
 
 static void
-begin_table(V6State *st, EState *estate, SiftV6ScanSrc *src, Oid tableoid)
+begin_table(EState *estate, SiftV6ScanSrc *src, Oid tableoid)
 {
 	src->heap = table_open(tableoid, AccessShareLock);
 	src->ops = sift_store_ops_for_oid(tableoid, true);
 	if (src->ops->zone != NULL)
-		src->quals = src->ops->zone->compile_quals(src->heap, st->spec->indexqual, st->spec->jsonqual, estate->es_query_cxt);
+		src->quals = src->ops->zone->compile_quals(src->heap, src->spec->indexqual, src->spec->jsonqual, estate->es_query_cxt);
 }
 
 static void
@@ -170,12 +170,12 @@ v6_begin(CustomScanState *node, EState *estate, int eflags)
 	st->nsources = Max(st->spec->nparts, 1);
 	st->sources = palloc0(sizeof(SiftV6ScanSrc) * st->nsources);
 	for (int k = 0; k < st->nsources; k++)
+		st->sources[k].spec = sift_v6_spec_of_source(st->spec, k);
+	for (int k = 0; k < st->nsources; k++)
 		if (sift_v6_spec_part_is_table(st->spec, k))
-			begin_table(st, estate, &st->sources[k], sift_v6_spec_part_oid(st->spec, k));
+			begin_table(estate, &st->sources[k], sift_v6_spec_part_oid(st->spec, k));
 		else
 			begin_index(st, node, &st->sources[k], sift_v6_spec_part_oid(st->spec, k));
-	for (int k = 0; k < st->nsources; k++)
-		st->sources[k].spec = sift_v6_spec_of_source(st->spec, k);
 	if (st->spec->ext != NULL && st->spec->ext->ndims > 0)
 		begin_star(st, node, estate, eflags);
 	if (!(eflags & EXEC_FLAG_EXPLAIN_ONLY))
@@ -727,14 +727,14 @@ v6_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 
 	sift_v6_explain_index(es, RelationGetRelid(st->sources[0].index == NULL ? st->sources[0].heap : st->sources[0].index), st->sources[0].index == NULL);
 	sift_v6_explain_parts(st->spec, es);
-	sift_v6_explain_reads(st->spec, st->sources[0].heap, st->sources[0].index, es);
+	sift_v6_explain_reads(st->sources[0].spec, st->sources[0].heap, st->sources[0].index, es);
 	if (st->spec->rows)
 		sift_v6_rows_explain(es, st->spec);
 	if (es->analyze && st->stats.global_order_reads > 0)
 		ExplainPropertyBool("Global Order", true, es);
 	if (!st->spec->rows)
 	{
-		sift_v6_explain_group_keys(node, ancestors, st->spec, es);
+		sift_v6_explain_group_keys(node, ancestors, st->sources[0].spec, es);
 		sift_v6_explain_sets(st->spec, es);
 		if (st->spec->topk > 0)
 			sift_v6_explain_topn_groups(st->spec, es);
@@ -766,7 +766,7 @@ v6_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		ExplainPropertyInteger("Star Dimensions", NULL, st->spec->ext->ndims, es);
 		sift_v6_explain_lookup_joins(&st->css, st->spec->ext, st->par != NULL ? sift_v6_par_node_lookup_rows(st->par) : 0, es);
 	}
-	sift_v6_explain_doc_reads(st->spec, RelationGetDescr(source_host(&st->sources[0])), es);
+	sift_v6_explain_doc_reads(st->sources[0].spec, RelationGetDescr(source_host(&st->sources[0])), es);
 	if (st->star_passes > 1)
 		ExplainPropertyInteger("Star Passes", NULL, st->star_passes, es);
 	if (st->star_key_filters > 0)

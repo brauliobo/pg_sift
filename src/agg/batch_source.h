@@ -48,6 +48,7 @@ typedef struct SiftV6Input
 	int			nmasks;
 	SiftV6InMask mask[SIFT_V6_MAX_MASKS];
 	EState	   *estate;			/* the execution the program runs in (the values of PARAM_EXEC): NULL while a path is made */
+	const AttrNumber *part_att;	/* a table read as a partition that numbers its columns otherwise (SiftV6RelSource.part_att): its attribute for each attribute the program names; NULL: the same */
 } SiftV6Input;
 
 /* One batch of a scan: rows the visibility of the heap and the deletions of the index leave, the columns of the input as vectors (col[i] is input column i), the booleans as bitmaps */

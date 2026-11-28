@@ -374,7 +374,7 @@ chosen_alternatives(Node *n, double *rows)
 static bool
 batch_clause(V6Plan *p, Expr *where)
 {
-	SiftV6Input in = {.indexoid = p->relid,.is_table = p->is_table,.nkeys = p->is_table ? p->sch.natts : 0};
+	SiftV6Input in = {.indexoid = p->relid,.is_table = p->is_table,.nkeys = p->is_table ? p->sch.natts : 0,.part_att = p->tab_att};
 	double		rows = Max(p->rel->tuples, 1.0);
 	Expr	   *clause;
 
