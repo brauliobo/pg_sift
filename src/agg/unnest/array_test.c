@@ -150,7 +150,7 @@ sift_v6_array_test_parts(const Node *e)
 }
 
 double
-sift_v6_array_test_elems(PlannerInfo *root, const Node *e)
+sift_v6_array_test_ops(PlannerInfo *root, const Node *e)
 {
 	VariableStatData vd;
 	AttStatsSlot sl;
@@ -164,5 +164,5 @@ sift_v6_array_test_elems(PlannerInfo *root, const Node *e)
 		free_attstatsslot(&sl);
 	}
 	ReleaseVariableStats(vd);
-	return n;
+	return 1 + n * list_length(call_values(e, NULL));
 }

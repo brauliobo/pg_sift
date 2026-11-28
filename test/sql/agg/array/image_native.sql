@@ -2,7 +2,7 @@
 -- batch and resolves its entry, 170 instructions a row whatever the number of distinct arrays, where the GIN bitmap of the normal plan answers a containment
 -- of a few rows in a fraction of that. The planner prices the row, so the containment keeps the normal plan, while the tests that read the whole table anyway
 -- (= ANY with a range, unnest, whose elements the scan walks from each image) stay on the index; with the element lists beside the arrays (paths = '+tags[] int4')
--- PostgreSQL's executor still tests the containment of every row (12 ms against 1.6 and 0.4 ms for the bitmap), so it keeps the normal plan too. The rows are
+-- the scan tests the elements of each row, priced by the comparisons of its elements with the values of the constant: one value is on the index, two keep the normal plan. The rows are
 -- those of the normal plan in every case, also when the scan is forced on the images.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
@@ -36,7 +36,7 @@ END $$;
 SELECT n, w.used, w.slug, w.used = (n IN (3, 4)) AS as_priced, rows_md5(q, true) = rows_md5(q, false) AS same_rows
 FROM shapes, LATERAL sift.explain_why(q) w ORDER BY n;
 
--- the lists beside the arrays: the containments keep the normal plan, = ANY and unnest are on the index
+-- the lists beside the arrays: a containment of two values keeps the normal plan, one value, = ANY and unnest are on the index
 ALTER INDEX ev_col SET (paths = '+tags[] int4');
 DROP INDEX ev_col;
 CREATE INDEX ev_col ON ev USING sift_col (id, dim_a_id, d, tags, amount) WITH (paths = '+tags[] int4');
