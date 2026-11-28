@@ -10,6 +10,7 @@
 #include "catalog/pg_proc.h"
 #include "catalog/pg_type.h"
 #include "utils/datum.h"
+#include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
 #include "utils/lsyscache.h"
@@ -201,6 +202,8 @@ sift_v6_gen_serial_why(PlannerInfo *root, Index rti, const Aggref *a)
 
 	if (why == NULL)
 		return NULL;
+	if (!bms_is_subset(pull_varnos(root, (Node *) a), bms_make_singleton(rti)))
+		return psprintf("%s: %s", get_func_name(a->aggfnoid), why);
 	named = copyObjectImpl(a);
 	ChangeVarNodes(named, rti, 1, 0);
 	return psprintf("%s: %s", deparse_expression(named, deparse_context_for(get_rel_name(relid), relid), true, false), why);
