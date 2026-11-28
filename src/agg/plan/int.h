@@ -74,6 +74,7 @@ typedef struct V6Plan
 	const int  *elem_map;		/* the element column of the union of the tests' (SiftV6ElemRte) that column i of the relation of the test being built is; NULL: its own */
 	int			elem_stream;	/* the stream of the Ext (sift_v6_ext_stream) whose elements are the columns of elem_rel */
 	bool		heap_rows;		/* the unnest of a sift_table reads every row again by its address: a qual or a test of the statement only the row itself decides (sift_v6_unnest_ready) */
+	bool		unmatched_null;	/* the key being compiled reads a placeholder the outer join of a preserved dimension nulls (sift_v6_placeholder_key): a derivation, NULL in its unmatched rows */
 	bool		rows_from_store;	/* the columns a row Top-N gives are those its scan decodes, which it carries beside the sort columns: no heap row is fetched (sift_v6_rows_store_path) */
 	List	   *cuts;			/* the aggregates the statement reads only as slices, carrying their cut (agg/order/cut.h) */
 	double		lift_rows;		/* the rows a join of lookups PostgreSQL only guesses passes (sift_v6_lookups_guess), whose groups the path reports to the plan above; 0: its own count */
@@ -194,9 +195,13 @@ extern bool sift_v6_placeholder_below_join(const Node *n);
 extern Node *sift_v6_placeholder_strip(Node *n);
 /* n with each such placeholder as a NULL: what n is above the join, besides them */
 extern Node *sift_v6_placeholder_above_join(Node *n);
+/* the same for a group key, which may also read a placeholder of the fact table that the outer join of a preserved dimension nulls when the scan cannot tell its rows: its expression when
+ * the key is strict around it; unmatched says the key reads one (V6Plan.unmatched_null) */
+extern bool sift_v6_placeholder_key(V6Plan *p, Node *n, Node **out, bool *unmatched);
 /* CASE WHEN cond THEN e END */
 extern Node *sift_v6_case_when(Node *cond, Node *e);
-/* n reads a placeholder an outer join nulls (NULL where the join adds a row with no match, its expression elsewhere), other than of the LEFT JOIN of an unnest, whose pairs say it */
+/* n reads a placeholder an outer join nulls (NULL where the join adds a row with no match, its expression elsewhere), other than of the LEFT JOIN of an unnest, whose pairs say it, or of a
+ * relation alone on the nullable side of an outer join, which may be the fact table of a preserved dimension */
 extern bool sift_v6_nulled_placeholder(Node *n, PlannerInfo *root);
 /* e with the jsonb_typeof(doc -> 'key') of its shredded keys, and with values their `->>` text and its float8 cast, as virtual columns (agg/qual/jsonb.c), for a scan that reads them; e itself when this one cannot */
 extern Expr *sift_v6_plan_json_vars(V6Plan *p, const Expr *e, bool values);
