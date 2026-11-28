@@ -459,7 +459,7 @@ chunk_dim(SiftV6StarRun *r, int d)
 {
 	const SiftV6JoinMode mode = r->x->dim[d].mode;
 
-	if (mode == SV6J_RANGE_SMALL || mode == SV6J_RANGE_RIGHT || (joins_keys(mode) && r->x->on[d] != NIL))
+	if (!sift_star_chunks(mode, r->x->on[d] != NIL))
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("a dimension of a star join does not fit work_mem and no chunks of it answer the join"),
 						errdetail("A range join, or an outer, semi or anti join with a condition on its pairs, is not read in chunks."), errhint("Increase work_mem.")));
 	r->keyed[d] = joins_keys(mode);

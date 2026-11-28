@@ -328,6 +328,15 @@ sift_v6_dim_rel_ok(PlannerInfo *root, RelOptInfo *rel, int ndims)
 	return dim_rel_readable(root, rel, &limited) && dim_hash_bytes(rel) * (limited ? 2 : 1) <= (double) budget;
 }
 
+/* ... or is one the node reads again in chunks when it does not (agg/star/run.h), the same rows at every read: a dimension of the mode, with a condition on its pairs or not */
+bool
+sift_v6_dim_rel_passes(PlannerInfo *root, RelOptInfo *rel, int ndims, SiftV6JoinMode mode, bool on_pairs)
+{
+	bool		limited = false;
+
+	return sift_v6_dim_rel_ok(root, rel, ndims) || (dim_rel_readable(root, rel, &limited) && !limited && sift_star_chunks(mode, on_pairs));
+}
+
 static int64
 key_int(Oid typid, Datum v)
 {
