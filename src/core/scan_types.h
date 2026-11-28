@@ -78,6 +78,23 @@ typedef struct SiftF2ParPlan
 	uint32		nstaged;
 } SiftF2ParPlan;
 
+/*
+ * The zone of one column in a unit of a parallel plan (SiftStoreParOps.zones): a unit is a granule of a ref, the refs in order. exact: every value of the unit lies in [min, max], but those of
+ * its loose rows, which lie in [lmin, lmax] (values written over the unit since its zone was made); a unit no zone describes (the rows of a write buffer) may hold any value. A unit whose rows
+ * are all NULL or loose has no [min, max].
+ */
+typedef struct SiftUnitZone
+{
+	int64		min;
+	int64		max;
+	uint32		rows;
+	uint32		nnull;
+	uint32		loose;
+	int64		lmin;
+	int64		lmax;
+	bool		exact;
+} SiftUnitZone;
+
 /* The rows of one leaf of a batch, decoded as the cell kind the leaf holds */
 typedef struct ColView
 {

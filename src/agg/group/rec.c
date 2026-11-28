@@ -250,3 +250,55 @@ sift_v6_group_fold_rec(SiftV6Group *g, const int64 *key, const SiftV6StrIn *str,
 	v6g_spill_if_over(g);
 	MemoryContextSwitchTo(old);
 }
+
+/* ---- the groups of another table ---- */
+
+/* The groups of a table of set from, each into its group of set into */
+static void
+absorb_table(SiftV6Group *into, V6Set *is, const SiftV6Group *from, const V6Set *fs, const SiftSaltedHT *ht)
+{
+	int64		key[SIFT_V6_MAX_KEYS];
+	SiftV6StrIn str[SIFT_V6_MAX_KEYS];
+	uint64		nulls;
+
+	for (uint32 i = 0; i < ht->capacity; i++)
+	{
+		const SiftAggSlot64 *s = &ht->slots[i];
+		const V6Acc *acc;
+		V6Acc	   *dst;
+
+		if (!(ht->ctrl[i] & 0x80))
+			continue;
+		v6g_slot_keys(from, fs, ht, s, key, str, &nulls);
+		acc = (const V6Acc *) sift_ht_ext(ht, s);
+		dst = (V6Acc *) sift_ht_ext(&is->ht, v6g_slot_of(into, is, &is->ht, key, str, nulls));
+		for (int j = 0; j < into->spec->naggs; j++)
+			v6g_merge_acc(into, &into->spec->agg[j], &dst[j], &acc[j]);
+	}
+}
+
+bool
+sift_v6_group_absorb(SiftV6Group *into, SiftV6Group *from)
+{
+	V6Set	   *is = &into->set[0];
+	V6Set	   *fs = &from->set[0];
+	MemoryContext old = MemoryContextSwitchTo(into->cx);
+
+	SIFT_INVARIANT(into->nsets == 1 && from->spec == into->spec, "a table takes the groups of a table of its own statement and one set of keys");
+	into->dist_done = true;		/* the groups come with the counts of their distinct values, as records do */
+	if (fs->nk == 0)
+	{
+		for (int j = 0; j < into->spec->naggs; j++)
+			v6g_merge_acc(into, &into->spec->agg[j], &is->plain[j], &fs->plain[j]);
+		is->plain_row |= fs->plain_row;
+	}
+	else
+	{
+		v6g_table_only(into, is);
+		for (const SiftSaltedHT *ht = fs->it != NULL ? v6g_spill_next(fs) : &fs->ht; ht != NULL; ht = fs->it != NULL ? v6g_spill_next(fs) : NULL)
+			absorb_table(into, is, from, fs, ht);
+	}
+	v6g_spill_if_over(into);
+	MemoryContextSwitchTo(old);
+	return !into->spilled;
+}

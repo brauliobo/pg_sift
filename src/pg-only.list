@@ -4,6 +4,9 @@
 # (check-portable.sh links the SQLite build without undefined symbols).
 agg/adaptive_test.c
 agg/agg.h
+agg/sweep.c
+agg/sweep.h
+agg/sweep_dist.c
 agg/approx.c
 agg/batch_source.h
 agg/gpu/cfg.h
@@ -987,6 +990,7 @@ col/f2/agg/scan_arms.c
 col/f2/agg/scan_fill.c
 col/f2/agg/member.c
 col/f2/agg/scan_table.c
+col/f2/agg/unit_zones.c
 agg/unique_key.c
 agg/unique_key.h
 agg/jsonpath.c

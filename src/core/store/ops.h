@@ -309,6 +309,8 @@ typedef struct SiftStoreParOps
 	void		(*morsel_begin) (struct SiftV6Scan *s, const uint64 *staged_dead, uint32 nstaged);
 	void		(*morsel) (struct SiftV6Scan *s, struct SiftV6Group *into, const SiftParPartRef *ref, uint32 first, uint32 n);
 	void		(*end) (struct SiftV6Scan *s);
+	/* the zone of index attribute attno in each unit of plan, which out has room for (the granules of the refs, in order); false, or NULL: the store keeps no zone of it the units can be ordered by */
+	bool		(*zones) (struct SiftV6Scan *s, const SiftF2ParPlan *plan, AttrNumber attno, SiftUnitZone *out);
 } SiftStoreParOps;
 
 /* 10. Shredded JSONB: the leaves of the declared paths of a document (a top-level key's keeps whether it is present on a row), and the scan of the elements of an array column (UNNEST) */

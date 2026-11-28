@@ -758,6 +758,12 @@ presize(SiftV6Group *g)
 SiftV6Group *
 sift_v6_group_new(const SiftV6Spec *spec, MemoryContext cx, TupleDesc desc)
 {
+	return sift_v6_group_new_within(spec, cx, desc, get_hash_memory_limit());
+}
+
+SiftV6Group *
+sift_v6_group_new_within(const SiftV6Spec *spec, MemoryContext cx, TupleDesc desc, uint64 budget)
+{
 	SiftV6Group *g = MemoryContextAllocZero(cx, sizeof(SiftV6Group));
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	const uint32 all = spec->nkeys >= 32 ? UINT32_MAX : (((uint32) 1) << spec->nkeys) - 1;
@@ -767,7 +773,7 @@ sift_v6_group_new(const SiftV6Spec *spec, MemoryContext cx, TupleDesc desc)
 	g->spec = g->gkeys != NULL ? sift_v6_genkeys_spec(g->gkeys) : spec;
 	g->cx = cx;
 	g->desc = desc;
-	g->budget = get_hash_memory_limit();
+	g->budget = budget;
 	g->tx.cx = cx;
 	g->dist_off = SIFT_HT_NO_EXT;
 	v6g_dist_init(g);

@@ -306,6 +306,16 @@ idx_unit_rows(void *impl, const SiftSrcUnit *unit)
 	return r->sel.compact ? -1 : sift_v1_unit_rows(&r->unit);
 }
 
+static void
+idx_zone(void *impl, const SiftSrcUnit *unit, int leaf, SiftSrcZone *z)
+{
+	const SiftV1Idx *r = impl;
+	SiftColZone cz;
+
+	sift_col_zone(&r->unit, leaf, &cz);
+	*z = (SiftSrcZone) {.min = cz.min,.max = cz.max,.nvals = cz.nvals,.nnull = cz.nnull,.inexact = cz.has_ovf || cz.inline_vals || r->unit.in_wbuf};
+}
+
 static bool
 idx_unit_agg(void *impl, const SiftSrcUnit *unit, int leaf, SiftSrcUnitAgg *agg)
 {
@@ -416,6 +426,7 @@ const SiftV1ReaderOps sift_v1_idx_reader = {
 	.select = sift_v1_idx_select,
 	.begin = idx_begin,
 	.next = sift_v1_idx_next,
+	.zone = idx_zone,
 	.live = sift_v1_idx_live,
 	.vet_needed = sift_v1_idx_vet_needed,
 	.vet = sift_v1_idx_vet,

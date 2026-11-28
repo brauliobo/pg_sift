@@ -24,6 +24,7 @@
 #include "agg/fuse/keys.h"
 #include "agg/gpu.h"
 #include "agg/group/order.h"
+#include "agg/sweep.h"
 #include "agg/open_scan.h"
 #include "agg/par/node.h"
 #include "agg/part_prune.h"
@@ -64,6 +65,7 @@ typedef struct V6State
 	uint32		star_key_filters;
 	SiftV6TopKRun *topk;
 	SiftV6Order *order;		/* the groups sorted for the pathkeys of the path (agg/group/order.h) */
+	SiftV6Sweep *sweep;		/* the groups read in the order of the zones of the first order key, a band at a time (agg/sweep.h) */
 	SiftV6Rows *rows;
 	Datum	   *totals;			/* a row Top-N with aggregates of the whole set: their values, which every row it gives carries */
 	bool	   *totals_null;
@@ -341,8 +343,9 @@ v6_scan(V6State *st, Snapshot snap)
 		st->group = sift_v6_group_new(st->spec, st->spec->part_finish ? st->pcx : st->gcx, desc);
 	if (st->spec->ext != NULL)
 		v6_scan_ext(st, snap);
-	for (int k = 0; st->spec->ext == NULL && k < (st->spec->part_finish ? 1 : st->nsources); k++)
-		v6_scan_source(st, &st->sources[k], snap);
+	else if (st->spec->part_finish || st->gpu.nskip > 0 || !sift_v6_dist_sweep(&st->group, st->gcx, st->spec, st->sources, st->nsources, snap, &st->stats, desc))
+		for (int k = 0; k < (st->spec->part_finish ? 1 : st->nsources); k++)
+			v6_scan_source(st, &st->sources[k], snap);
 	sift_v6_group_finish(st->group);
 }
 
@@ -650,7 +653,7 @@ v6_run_scan(V6State *st, EState *estate)
 		sift_v6_fuse_detach(&st->arm);
 	else if (v6_fusable(st) && (c = sift_v6_fuse_lead(estate, &st->arm, false, st->explain_only)) != NULL)
 		v6_run_fused(st, c, estate);
-	else
+	else if ((st->sweep = sift_v6_order_sweep(st->spec, st->sources, st->nsources, estate->es_snapshot, &st->stats, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor)) == NULL)
 		v6_scan(st, estate->es_snapshot);
 	if (st->spec->topk > 0)
 	{
@@ -710,7 +713,7 @@ v6_next(ScanState *ss)
 		v6_run(st, ss->ps.state);
 	/* the groups of an arm are filled by the pass of the cohort's leader, and sorted when the node is first asked for one */
 	if (st->spec->nord > 0 && st->order == NULL)
-		st->order = sift_v6_order_run(st->gcx, st->spec, slot, v6_group_next, st);
+		st->order = sift_v6_order_run(st->gcx, st->spec, slot, st->sweep, v6_group_next, st);
 	ExecClearTuple(slot);
 	MemoryContextSwitchTo(ss->ps.ps_ExprContext->ecxt_per_tuple_memory);
 	if (st->rows != NULL ? !v6_next_row(st, slot) :
@@ -857,6 +860,7 @@ v6_rescan(CustomScanState *node)
 	st->proj = (SiftProjResult) {0};
 	st->topk = NULL;
 	st->order = NULL;
+	st->sweep = NULL;
 	st->stats = (SiftV6ScanStats) {0};
 	sift_v6_fuse_detach(&st->arm);
 }
@@ -915,6 +919,7 @@ v6_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		sift_v6_group_spill_stats(st->group, &ex.spill_count, &ex.spill_bytes);
 	}
 	sift_v6_explain_groups(st->spec, st->order, ex.spill_count, es);
+	sift_v6_explain_dist_sweep(&st->stats, es);
 	if (st->spec->ext != NULL && st->spec->ext->ndims > 0)
 	{
 		ExplainPropertyInteger("Star Dimensions", NULL, st->spec->ext->ndims, es);

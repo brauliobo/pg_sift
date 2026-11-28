@@ -501,6 +501,7 @@ sift_col_zone(const SiftColUnit *unit, int col, SiftColZone *zone)
 	zone->has_nan = (z.flags & SIFT_COLZ_NAN) != 0;
 	zone->is_const = (z.flags & SIFT_COLZ_CONST) != 0;
 	zone->has_ovf = (z.flags & SIFT_COLZ_OVERFLOW) != 0;
+	zone->inline_vals = (z.flags & SIFT_COLZ_INLINE) != 0;
 }
 
 /* Every page the unit has rows on is all-visible: the mask is read first, as unit_clean does, and the unit's liveness after it */

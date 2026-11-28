@@ -34,6 +34,7 @@ TESTING_REGRESS += agg/generic_plan_shapes_f1
 TESTING_REGRESS += agg/gord_group_skip_limit
 TESTING_REGRESS += agg/group/nospill_run
 TESTING_REGRESS += agg/group/spill_bounds
+TESTING_REGRESS += agg/group/stream
 TESTING_REGRESS += agg/hybrid/basic
 TESTING_REGRESS += agg/hybrid/cost
 TESTING_REGRESS += agg/hybrid/multimodal_facet
