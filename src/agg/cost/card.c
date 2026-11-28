@@ -11,6 +11,7 @@
 #include "optimizer/restrictinfo.h"
 #include "parser/parsetree.h"
 #include "utils/array.h"
+#include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 
 #include "agg/safety.h"
@@ -407,16 +408,44 @@ calendar_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, cons
 	return cs->flags & SIFT_CSTAT_HAS_NDV ? Min(n, Max(cs->ndv_est, 1.0)) : n;
 }
 
-/* the groups of one key over rows: the distinct values of its leaf that the predicates q of the table leave, over the rows its quals keep, or the units of a calendar key; -1: unknown */
+/* the distinct values of an integer leaf over rows; -1: its statistics have none */
+static double
+leaf_groups(const SiftCardStatsView *view, int leaf, double rows)
+{
+	if (leaf < 0 || (uint32) leaf >= view->ncols || !(view->cols[leaf].flags & SIFT_CSTAT_HAS_NDV))
+		return -1;
+	return sift_card_ndv(view->cols[leaf].ndv_est, Max((double) view->total_live_rows, 1.0), rows);
+}
+
+/* the groups of an integer leaf modulo a constant c (id % 4): at most |c| remainders of a leaf with no negative value, 2|c| - 1 otherwise, and no more than the leaf's values; -1: no such key */
+static double
+modulo_groups(const RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const Node *e, double rows)
+{
+	const OpExpr *op = IsA(e, OpExpr) ? (const OpExpr *) e : NULL;
+	const Const *c = op != NULL && list_length(op->args) == 2 && IsA(lsecond(op->args), Const) ? lsecond_node(Const, op->args) : NULL;
+	const int	leaf = c != NULL && !c->constisnull ? leaf_of(ix, rel->relid, linitial(op->args)) : -1;
+	const double values = leaf >= 0 ? leaf_groups(view, leaf, rows) : -1;
+	int64		m;
+
+	if (leaf < 0 || (op->opfuncid != F_INT2MOD && op->opfuncid != F_INT4MOD && op->opfuncid != F_INT8MOD) || !leaf_value(c->consttype, c->constvalue, &m) || m == 0)
+		return -1;
+	return Min(values >= 0 ? values : rows, (view->cols[leaf].flags & SIFT_CSTAT_HAS_RANGE) && view->cols[leaf].min_i64 >= 0 ? fabs((double) m) : 2.0 * fabs((double) m) - 1);
+}
+
+/* the groups of one key over rows: the distinct values of its leaf that the predicates q of the table leave, over the rows its quals keep, the units of a calendar key,
+ * or the remainders of a modulo; -1: unknown */
 static double
 key_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const SiftCardQuery *q, const Node *e, double rows)
 {
 	const int	leaf = leaf_of(ix, rel->relid, e);
-	double		cal;
+	double		g;
 
-	if (leaf >= 0 && (uint32) leaf < view->ncols && (view->cols[leaf].flags & SIFT_CSTAT_HAS_NDV))
-		return sift_card_ndv(leaf_values(q, &view->cols[leaf], leaf), Max((double) view->total_live_rows * own_quals_sel(root, rel, (const Var *) e), 1.0), rows);
-	return leaf < 0 && (cal = calendar_groups(root, rel, ix, view, e)) > 0 ? Min(cal, rows) : -1;
+	if (leaf >= 0)
+		return (uint32) leaf < view->ncols && (view->cols[leaf].flags & SIFT_CSTAT_HAS_NDV) ?
+			sift_card_ndv(leaf_values(q, &view->cols[leaf], leaf), Max((double) view->total_live_rows * own_quals_sel(root, rel, (const Var *) e), 1.0), rows) : -1;
+	if ((g = calendar_groups(root, rel, ix, view, e)) > 0)
+		return Min(g, rows);
+	return modulo_groups(rel, ix, view, e, rows);
 }
 
 double
