@@ -158,6 +158,26 @@ joint_fits(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *dim
 	return groups < cap;
 }
 
+/* Of dims, in their order, those whose groups fit one cube of at most cap groups together with the ones taken before them, moved to the front: how many */
+static int
+joint_prefix(const SiftRows *rows, const SiftDictEnc *const *dicts, int *dims, uint8 *dkind, int nd, uint32 cap)
+{
+	int			n = 0;
+
+	for (int d = 0; d < nd; d++)
+	{
+		const int	dim = dims[d];
+		const uint8 kind = dkind[d];
+
+		dims[d] = dims[n];
+		dkind[d] = dkind[n];
+		dims[n] = dim;
+		dkind[n] = kind;
+		n += n == 0 || joint_fits(rows, dicts, dims, n + 1, cap);
+	}
+	return n;
+}
+
 /* The leaf is a dimension the rollup of the option preagg declares */
 static bool
 declared_dim(const SiftRows *rows, int c)
@@ -199,8 +219,11 @@ list_dims(const SiftRows *rows, const SiftDictEnc *const *dicts, int l, bool dec
 	return nd;
 }
 
-/* Of the array of objects of lengths column l: the cube of its dimensions together, which answers each of them too, else one of each integer dimension; a declared list the cube of its
- * dimensions together when their groups fit, then one of each integer dimension (those of strings are sift_pag_add_elem_cubes's), with no byte budget */
+/*
+ * Of the array of objects of lengths column l: the cube of the dimensions whose groups fit together (all of them when they do, else those that fit with the ones before them), which answers
+ * each of them too, and one of each integer dimension it leaves out; a declared list the cube of its dimensions together when their groups fit, then one of each integer dimension (those of
+ * strings are sift_pag_add_elem_cubes's), with no byte budget
+ */
 static void
 add_list_cubes(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreaggPlan *plan, int l)
 {
@@ -209,11 +232,12 @@ add_list_cubes(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreagg
 	int			dims[SIFT_PREAGG_MAX_DIMS];
 	uint8		dkind[SIFT_PREAGG_MAX_DIMS];
 	const int	nd = list_dims(rows, dicts, l, declared, dims, dkind);
-	const bool	joint = nd > 1 && plan->ncubes < SIFT_PREAGG_MAX_CUBES && joint_fits(rows, dicts, dims, nd, groups);
+	const bool	room = nd > 1 && plan->ncubes < SIFT_PREAGG_MAX_CUBES;
+	const int	nj = !room ? 0 : declared ? (joint_fits(rows, dicts, dims, nd, groups) ? nd : 0) : joint_prefix(rows, dicts, dims, dkind, nd, groups);
 
-	if (joint)
-		add_cube(rows, plan, SIFT_PCUBE_KIND, dims, dkind, nd, groups);
-	for (int d = 0; (declared || !joint) && d < nd && plan->ncubes < SIFT_PREAGG_MAX_CUBES; d++)
+	if (nj > 1)
+		add_cube(rows, plan, SIFT_PCUBE_KIND, dims, dkind, nj, groups);
+	for (int d = declared || nj < 2 ? 0 : nj; d < nd && plan->ncubes < SIFT_PREAGG_MAX_CUBES; d++)
 		if (dkind[d] == SIFT_PDIM_INT64)
 			add_cube(rows, plan, SIFT_PCUBE_KIND, &dims[d], &dkind[d], 1, groups);
 }
