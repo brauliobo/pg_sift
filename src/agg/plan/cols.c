@@ -257,7 +257,7 @@ json_vars(V6Plan *p, const Expr *e, bool values, bool truth)
 	const SiftV6Rel rel = sift_v6_plan_rel(p);
 
 	if (p->xseed != NULL && p->xseed->unnest)
-		return sift_v6_plan_unnest_keys(p) ? sift_v6_json_presence_vars(&rel, e, truth) : (Expr *) e;
+		return sift_v6_plan_unnest_keys(p) ? sift_v6_json_unnest_vars(&rel, e, values, truth, member_vatt, p) : (Expr *) e;
 	return sift_v6_json_vars(&rel, index_docs_as_columns(p, e), values, truth, member_vatt, p);
 }
 
