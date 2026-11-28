@@ -11,6 +11,7 @@
 #include "agg/cost/card.h"
 #include "agg/first/node.h"
 #include "agg/live.h"
+#include "agg/order/order.h"
 #include "agg/sip_scan.h"
 #include "agg/stream.h"
 #include "agg/topn/topn.h"
@@ -45,4 +46,5 @@ sift_agg_v6_live_register(void)
 	RegisterCustomScanMethods(&sift_agg_v6_first_plan_methods);
 	RegisterCustomScanMethods(&sift_agg_v6_stream_plan_methods);
 	RegisterCustomScanMethods(&sift_agg_v6_sip_plan_methods);
+	RegisterCustomScanMethods(&sift_agg_rank_plan_methods);
 }

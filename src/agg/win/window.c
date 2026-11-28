@@ -193,7 +193,6 @@ void
 sift_v6_window_partsort(SiftV6WindowSpec *spec, const SiftV6Input *in)
 {
 	SiftWinPsSpec *ps = &spec->ps;
-	const bool	row_number = spec->win.topk.active && spec->win.funcs[spec->win.topk.func].kind == SWIN_ROW_NUMBER;
 
 	ps->ncols = in->ncols;
 	for (int i = 0; i < in->ncols; i++)
@@ -205,7 +204,7 @@ sift_v6_window_partsort(SiftV6WindowSpec *spec, const SiftV6Input *in)
 	memcpy(ps->part_slot, spec->part_slot, sizeof(spec->part_slot));
 	ps->n_ord = spec->win.n_ord;
 	ps->max_bytes = (uint64) work_mem * 1024 / 4;
-	ps->keep = row_number ? spec->win.topk.k : 0;
+	ps->keep = sift_v6_window_keep(spec);
 	spec->part_slot[0] = sift_win_ps_part_slot(ps);
 	spec->win.n_part = 1;
 	for (int j = 0; j < spec->win.n_ord; j++)
@@ -460,6 +459,16 @@ vars_of_tlist(const List *tlist)
 	return vars;
 }
 
+/* the first rows of each partition the engine reads, when the plan knows them: the K of a ROW_NUMBER <= K constant; 0 for all */
+static uint64
+planned_keep(const WinPlan *p, const SiftV6WindowSpec *spec)
+{
+	for (int i = 0; i < list_length(p->bound); i += 2)
+		if (!IsA(list_nth(p->bound, i), Const))
+			return 0;
+	return sift_v6_window_keep(spec);
+}
+
 static bool
 window_finish(WinPlan *p, List *pathkeys, double rows)
 {
@@ -489,7 +498,7 @@ window_finish(WinPlan *p, List *pathkeys, double rows)
 		atts[n++] = in.col[spec.part_slot[i]].attno;
 	for (int i = 0; p->part_mode == WIN_EXACT && i < spec.win.n_ord; i++)
 		atts[n++] = in.col[spec.ord_slot[i]].attno;
-	if (p->part_mode == WIN_REGROUP ? !sift_win_regroup_fits(&in, vars_of_tlist(p->scan_tlist), p->rel->rows, estimate_num_groups(p->root, p->part, p->rel->rows, NULL, NULL), (uint64) work_mem * 1024) :
+	if (p->part_mode == WIN_REGROUP ? !sift_win_regroup_fits(&in, vars_of_tlist(p->scan_tlist), p->rel->rows, estimate_num_groups(p->root, p->part, p->rel->rows, NULL, NULL), planned_keep(p, &spec), (uint64) work_mem * 1024) :
 		(n > 0 && !sift_v6_rel_sorted_by(p->src->reloid, p->src->is_table, atts, n)))
 		return false;
 	if (whole && !sift_v6_window_whole_fits(&spec, &in, p->rel->rows))
@@ -878,7 +887,7 @@ window_start(WindowState *st, EState *estate)
 	sorted = !st->spec->partsort || (!st->spec->regroup && st->spec->win.n_part > 0);
 	st->src = sift_v6_source_over_quals(st->cx, sift_v6_rel_open(estate, &open_in, quals.has_machine ? &quals.machine : NULL, sorted), &open_in, &quals);
 	if (st->spec->regroup)
-		st->src = sift_win_regroup_over(st->cx, st->src, &in, st->spec->win.n_part, st->spec->part_slot, (uint64) work_mem * 1024);
+		st->src = sift_win_regroup_over(st->cx, st->src, &in, st->spec, (uint64) work_mem * 1024);
 	if (sift_v6_par_win_wanted(st->spec, &in))
 	{
 		st->threads = sift_v6_par_win_run(st->cx, st->spec, &in, st->src, st->carry, window_emit_vals, st, &st->stats);

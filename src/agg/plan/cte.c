@@ -18,6 +18,7 @@
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/lateral_union.h"
 #include "agg/plan/lineage.h"
+#include "agg/order/order.h"
 #include "agg/refuse.h"
 #include "agg/safety.h"
 #include "agg/scope/scope.h"
@@ -331,7 +332,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		sift_json_build_object_swap(parse);
 	cte_walker((Node *) parse, &w);
 	priced = w.found > 0 || sift_agg_flat_decorrelate(parse, false) || sift_agg_lateral_union(parse, false) || sift_agg_invert_parents(parse, false) ||
-		sift_agg_place_dimension_unnests(parse, false);
+		sift_agg_place_dimension_unnests(parse, false) || sift_agg_window_cut(parse, false);
 	scoped = !priced && sift_agg_scope && sift_v6_scope_rewrite(parse, false);
 	priced |= scoped;
 	rows = sift_agg_having_to_where(parse, false) | sift_agg_inline_laterals(parse, false);
@@ -347,6 +348,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	sift_agg_flat_decorrelate(alt, true);
 	sift_agg_invert_parents(alt, true);
 	sift_agg_lateral_union(alt, true);
+	sift_agg_window_cut(alt, true);
 	if (sift_agg_scope)
 		sift_v6_scope_rewrite(alt, true);
 	plain = plan_query(SIFT_PLANNER_ARGS(parse));
@@ -373,6 +375,8 @@ agg_planner(SIFT_PLANNER_PARAMS)
 		if (col_plan)
 			agg_refusals_begin();
 		stmt = plan_statement(SIFT_PLANNER_ARGS(parse));
+		if (runs_agg_scan(stmt))
+			sift_agg_rank_sorts(stmt);
 		if (col_plan)
 			agg_explain_planned(stmt);
 	}
