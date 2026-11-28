@@ -44,7 +44,7 @@ build_failure() { # FLAVOR LOG: the lines that name the failure (compiler and li
 }
 
 stage_flavor() { # OUT FLAVOR: runs as its own process (--stage), where set -e holds; in a `||` list it would be off and a failed build would go on to be staged
-	local out=$1 f=$2 src=${SIFT_SRC_DIR:-$1/src} isa
+	local out=$1 f=$2 src=${SIFT_SRC_DIR:-$1/src} isa tools=0 isa_st=0
 	fast_build_env "$src"
 	[[ $f != sb8 ]] || { SIFT_SB_DIR="$out/root-sb8" SIFT_MAKE_JOBS="${SIFT_MAKE_JOBS:-$(nproc)}" "$REPO/scripts/scaling-gate.sh" build; return; }
 	[[ -e $src/.sources ]] || { mkdir -p "$src"; copy_git_sources "$REPO" "$src"; touch "$src/.sources"; }
@@ -57,9 +57,10 @@ stage_flavor() { # OUT FLAVOR: runs as its own process (--stage), where set -e h
 		mkdir -p "$out/root-$f/.checks"
 		scripts/isa_check.sh >"$out/root-$f/.checks/isa-baseline" &
 		isa=$!
-		scripts/check-tools-build.sh | tee "$out/root-$f/.checks/tools-build"
-		wait "$isa"
+		scripts/check-tools-build.sh | tee "$out/root-$f/.checks/tools-build" || tools=$?
+		wait "$isa" || isa_st=$?
 		cat "$out/root-$f/.checks/isa-baseline"
+		(( tools == 0 && isa_st == 0 )) || exit 1
 	fi
 	rm -rf "$out/tmp-$f"
 }
@@ -100,6 +101,14 @@ if [[ ${1:-} == --selftest ]]; then
 	git -C "$d/repo" init -q && git -C "$d/repo" add scripts
 	"$d/repo/scripts/ci-build.sh" "$d/out" release >"$d/run.log" 2>&1 && { echo "selftest: a build that failed was reported as staged"; exit 1; }
 	[[ $(grep -c "error: stub compile failure" "$d/run.log") -ge 1 && ! -e $d/out/sift-bin.tar.zst ]] || { echo "selftest: a failed build does not end with its compiler error and no archive"; cat "$d/run.log"; exit 1; }
+	printf '#!/usr/bin/env bash\nexit 0\n' >"$d/repo/scripts/pgtest.sh"
+	printf '#!/usr/bin/env bash\necho .\n' >"$d/repo/scripts/build-id.sh"
+	printf '#!/usr/bin/env bash\necho "src/x.o: calls a libgcc popcount helper"\nexit 1\n' >"$d/repo/scripts/isa_check.sh"
+	printf '#!/usr/bin/env bash\necho tools ok\n' >"$d/repo/scripts/check-tools-build.sh"
+	chmod +x "$d/repo/scripts/"*.sh
+	git -C "$d/repo" add scripts
+	"$d/repo/scripts/ci-build.sh" "$d/out" testing >"$d/run.log" 2>&1 && { echo "selftest: a failed isa_check.sh was reported as staged"; exit 1; }
+	grep -q "calls a libgcc popcount helper" "$d/run.log" || { echo "selftest: a failed isa_check.sh does not print its findings"; cat "$d/run.log"; exit 1; }
 	echo "ci-build selftest ok"
 	exit 0
 fi
