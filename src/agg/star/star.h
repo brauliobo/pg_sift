@@ -79,6 +79,14 @@ sift_star_keeps_fact(SiftV6JoinMode mode)
 	return mode == SV6J_LEFT_EQUI || mode == SV6J_FULL_EQUI;
 }
 
+/* A dimension too big for its share of work_mem is read in chunks of its rows (agg/star/run.h): its keys alone tell which fact rows match a row, so not a range join, nor an outer, semi
+ * or anti join with a condition on its pairs */
+static inline bool
+sift_star_chunks(SiftV6JoinMode mode, bool on_pairs)
+{
+	return !sift_star_period(mode) && !(on_pairs && (sift_star_filters(mode) || sift_star_keeps_fact(mode)));
+}
+
 typedef enum SiftStarCls
 {
 	SSC_INT,					/* int2, int4, int8, date, timestamp, timestamptz, bool: the int64 of the value */

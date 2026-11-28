@@ -163,8 +163,8 @@ dim_rels_ok(PlannerInfo *root, SiftV6JoinShape *sh)
 static bool
 dims_fit(PlannerInfo *root, const SiftV6JoinShape *sh)
 {
-	for (int i = 0; i < sh->nd; i++)
-		if (!sh->dim[i].lateral && !sift_v6_dim_rel_ok(root, sh->dim[i].rel, sh->nd))
+	for (const SiftV6JoinDim *d = sh->dim; d < sh->dim + sh->nd; d++)
+		if (!d->lateral && !sift_v6_dim_rel_passes(root, d->rel, sh->nd, d->mode, d->on != NIL))
 			return false;
 	return true;
 }
@@ -676,7 +676,7 @@ shape_of(PlannerInfo *root, Relids base, SiftV6JoinShape *sh, bool rows)
 	if (!sift_v6_join_make_dims(root, base, sh) || !dim_rels_ok(root, sh) || !equivalence_keys(root, base, sh))
 		return false;
 	sift_v6_join_chain_dims(root, sh);
-	if (!dims_fit(root, sh) || !join_clauses(root, base, sh) || !sift_v6_exists_main_unique(root, sh))
+	if (!join_clauses(root, base, sh) || !dims_fit(root, sh) || !sift_v6_exists_main_unique(root, sh))
 		return false;
 	return pairs_ok(sh) && needs_lookup(root, sh, rows) && preserved_ok(root, sh) && (!sh->semi || semi_resid_ok(root, sh)) && sift_v6_join_elem_nest_ok(sh) &&
 		(sh->splits == NIL || sh->resid == NIL);
