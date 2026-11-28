@@ -58,36 +58,40 @@ SELECT count(*) AS statements FROM trs;
 (1 row)
 
 SELECT result, count(*) FROM (SELECT tr_chk(q) AS result FROM trs WHERE hashtext(q) % 20 = 0) r GROUP BY 1 ORDER BY 1;
- result | count 
---------+-------
- units  |   168
-(1 row)
+    result    | count 
+--------------+-------
+ global order |    23
+ units        |   145
+(2 rows)
 
 -- the rows of the write buffer, deletes, updates of the key, VACUUM, a promotion, a merge and a REINDEX
 CREATE FUNCTION tr_all(stage int) RETURNS TABLE (result text, n bigint) LANGUAGE sql AS
 $$ SELECT result, count(*) FROM (SELECT tr_chk(q) AS result FROM trs WHERE hashtext(q || stage) % 60 = 0) r GROUP BY 1 ORDER BY 1 $$;
 INSERT INTO tr (id, c, l) SELECT 20000 + i, tr_str(i * 13), tr_str(i * 17) FROM generate_series(1, 700) i;
 SELECT * FROM tr_all(1);
- result | n  
---------+----
- units  | 52
-(1 row)
+    result    | n  
+--------------+----
+ global order | 11
+ units        | 41
+(2 rows)
 
 DELETE FROM tr WHERE id % 7 = 0;
 UPDATE tr SET c = 'U' || c WHERE id % 11 = 0;
 UPDATE tr SET l = NULL WHERE id % 13 = 0;
 SELECT * FROM tr_all(2);
- result | n  
---------+----
- units  | 46
-(1 row)
+    result    | n  
+--------------+----
+ global order |  8
+ units        | 38
+(2 rows)
 
 VACUUM tr;
 SELECT * FROM tr_all(3);
- result | n  
---------+----
- units  | 49
-(1 row)
+    result    | n  
+--------------+----
+ global order |  6
+ units        | 43
+(2 rows)
 
 SELECT sift.col_promote('tr_i'::regclass) >= 0 AS promoted;
  promoted 
@@ -102,17 +106,19 @@ SELECT sift.col_verify('tr_i');
 (1 row)
 
 SELECT * FROM tr_all(4);
- result | n  
---------+----
- units  | 47
-(1 row)
+    result    | n  
+--------------+----
+ global order |  5
+ units        | 42
+(2 rows)
 
 INSERT INTO tr (id, c, l) SELECT 30000 + i, tr_str(i * 23), tr_str(i * 29) FROM generate_series(1, 300) i;
 SELECT * FROM tr_all(5);
- result | n  
---------+----
- units  | 54
-(1 row)
+    result    | n  
+--------------+----
+ global order |  9
+ units        | 45
+(2 rows)
 
 SELECT sift.col_merge('tr_i'::regclass, true) >= 0 AS merged;
  merged 
@@ -127,10 +133,11 @@ SELECT sift.col_verify('tr_i');
 (1 row)
 
 SELECT * FROM tr_all(6);
- result | n  
---------+----
- units  | 45
-(1 row)
+    result    | n  
+--------------+----
+ global order |  6
+ units        | 39
+(2 rows)
 
 REINDEX INDEX tr_i;
 NOTICE:  sift_col index "tr_i": 1 automatic choice (order_array_columns), 1 advice (track_changes)
@@ -142,18 +149,19 @@ SELECT sift.col_verify('tr_i');
 (1 row)
 
 SELECT * FROM tr_all(7);
- result | n  
---------+----
- units  | 51
-(1 row)
+    result    | n  
+--------------+----
+ global order |  4
+ units        | 47
+(2 rows)
 
 -- a sort under another collation, and an unbounded condition keep the units or the normal plan, and a condition on another column is tested on the heap row of each entry; the answers are the heap's
 SELECT tr_chk('SELECT c FROM tr WHERE c >= ''a'' AND id > 5 ORDER BY c LIMIT 10') AS other_column, tr_chk('SELECT c FROM tr WHERE c >= ''a'' ORDER BY c COLLATE "POSIX" LIMIT 10') AS posix_sort,
 	   tr_chk('SELECT c FROM tr WHERE c <> ''a'' ORDER BY c LIMIT 10') AS not_equal, tr_chk('SELECT c FROM tr WHERE lower(c) >= ''a'' ORDER BY c LIMIT 10') AS expression,
 	   tr_chk('SELECT l FROM tr WHERE l LIKE ''a%'' ORDER BY l LIMIT 10') AS locale_prefix;
- other_column | posix_sort | not_equal | expression | locale_prefix 
---------------+------------+-----------+------------+---------------
- units        | units      | units     | units      | units
+ other_column | posix_sort |  not_equal   | expression | locale_prefix 
+--------------+------------+--------------+------------+---------------
+ units        | units      | global order | units      | units
 (1 row)
 
 DROP TABLE tr, trq, trs CASCADE;

@@ -65,13 +65,13 @@ SELECT 'offset' AS shape, * FROM gt_check('SELECT u FROM gt ORDER BY u LIMIT 20 
 SELECT 'range' AS shape, * FROM gt_check('SELECT u FROM gt WHERE u BETWEEN 400000 AND 450000 ORDER BY u LIMIT 30', 300);
  shape | global_order | same_rows | pages_it_uses 
 -------+--------------+-----------+---------------
- range | f            | t         | f
+ range | t            | t         | t
 (1 row)
 
 SELECT 'range desc' AS shape, * FROM gt_check('SELECT u FROM gt WHERE u BETWEEN 400000 AND 450000 ORDER BY u DESC LIMIT 30 OFFSET 40', 300);
    shape    | global_order | same_rows | pages_it_uses 
 ------------+--------------+-----------+---------------
- range desc | f            | t         | f
+ range desc | t            | t         | t
 (1 row)
 
 -- a deep OFFSET takes thousands of entries: the rows are the heap's whatever the pages

@@ -338,7 +338,7 @@ extern bool sift_col_point_lazy(const SiftColSource *src);
 extern uint32 sift_col_point_next(SiftColSource *src, SiftKey *out, uint32 max);
 struct SiftColZoneTest;
 /*
- * The rows a Top-N of want rows by leaf col reads from the units: of the stored units whose zones may pass all of the tests, those whose zone of col reaches the want first rows
+ * The rows a Top-N of want rows by leaf col reads from the units: of the stored units whose zones may pass all of the tests, those whose zone of col (an integer leaf: the zones of another do not rank) reaches the want first rows
  * of the units before it, and the rows of the write buffers
  */
 extern uint64 sift_col_zone_rows(SiftColSource *src, const struct SiftColZoneTest *tests, int ntests, int col, bool desc, uint64 want);
@@ -365,6 +365,13 @@ extern bool sift_col_gorder_groups(SiftColSource *src, int i, int col, uint32 *n
 extern void sift_col_gorder_group_at(SiftColSource *src, int i, int col, uint32 gi, int64 *group, uint32 *vs, uint32 *ve, uint32 *ns, uint32 *ne);
 extern void sift_col_gorder_range(SiftColSource *src, int i, int col, uint32 *vs, uint32 *ve, uint32 *ns, uint32 *ne);
 extern uint32 sift_col_gorder_seek(SiftColSource *src, int i, int col, uint32 vs, uint32 ve, int64 key, bool after, struct SiftCGOrdBuf *keep);
+/* Of the entries [vs, ve) of source i, how many come before v in a scan from the front (desc: the back): clo certainly, chi at most (a write buffer certainly none: its rows are not on all-visible pages yet) */
+extern bool sift_col_gorder_before(SiftColSource *src, int i, int col, uint32 vs, uint32 ve, int64 v, bool desc, uint32 *clo, uint32 *chi, struct SiftCGOrdBuf *memo);
+/*
+ * The value of integer leaf col of the rows at the heap addresses tid[k] of the source seg[k], read from the units (entries sift_col_gorder_exact calls exact: live, on all-visible pages, so the unit's value
+ * is the row's): st[k] 1 with val[k] (room for SIFT_COL_PAD bytes past n), 2 a NULL, 0 not read (a write buffer, a key-cut unit, a value the leaf cannot hold): the heap has it.
+ */
+extern void sift_col_gorder_values(SiftColSource *src, int col, const int *seg, const SiftKey *tid, uint32 n, int64 *val, uint8 *st);
 /*
  * sift_col_filter for a source opened with SIFT_COLO_POINTS: a unit may come with the rows that a point directory lists for one predicate of the begin
  * (the rows whose fingerprint matches). Then sel is narrowed to them, that predicate is left out of the filter, and *used is true: the caller has the heap

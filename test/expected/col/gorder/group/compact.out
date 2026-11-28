@@ -97,8 +97,9 @@ $$ SELECT gc_chk(format('SELECT id, g, created FROM @ ORDER BY %s LIMIT %s OFFSE
 SELECT result, count(*) FROM gc_walk() GROUP BY 1 ORDER BY 1;
  result | count 
 --------+-------
- units  |    20
-(1 row)
+ units  |     4
+ walk   |    16
+(2 rows)
 
 SELECT gc_chk('SELECT g, max(created) FROM @ GROUP BY g ORDER BY g') AS latest_of_each, gc_chk('SELECT g, min(created), count(*) FROM @ GROUP BY g ORDER BY g') AS earliest_of_each;
  latest_of_each | earliest_of_each 
@@ -119,13 +120,10 @@ SELECT shape, result, count(*) AS shapes FROM gc_all() GROUP BY 1, 2 ORDER BY 1,
  a range              | walk   |     24
  an upper bound, desc | units  |      9
  an upper bound, desc | walk   |     24
- from the end         | units  |      1
- from the end         | walk   |     32
- from the start       | units  |      1
- from the start       | walk   |     32
- the latest           | units  |      1
- the latest           | walk   |     32
-(13 rows)
+ from the end         | walk   |     33
+ from the start       | walk   |     33
+ the latest           | walk   |     33
+(10 rows)
 
 SELECT sift.col_promote('gc_i') >= 0 AS promoted;
  promoted 
@@ -137,8 +135,9 @@ VACUUM gc;
 SELECT result, count(*) FROM gc_walk() GROUP BY 1 ORDER BY 1;
  result | count 
 --------+-------
- units  |    20
-(1 row)
+ units  |     4
+ walk   |    16
+(2 rows)
 
 DELETE FROM gc WHERE id % 53 = 0;
 DELETE FROM gp WHERE id % 53 = 0;
@@ -154,13 +153,10 @@ SELECT shape, result, count(*) AS shapes FROM gc_all() GROUP BY 1, 2 ORDER BY 1,
  a range              | walk   |     24
  an upper bound, desc | units  |      9
  an upper bound, desc | walk   |     24
- from the end         | units  |      6
- from the end         | walk   |     27
- from the start       | units  |      2
- from the start       | walk   |     31
- the latest           | units  |      6
- the latest           | walk   |     27
-(13 rows)
+ from the end         | walk   |     33
+ from the start       | walk   |     33
+ the latest           | walk   |     33
+(10 rows)
 
 VACUUM gc;
 SELECT shape, result, count(*) AS shapes FROM gc_all() GROUP BY 1, 2 ORDER BY 1, 2;
@@ -173,19 +169,17 @@ SELECT shape, result, count(*) AS shapes FROM gc_all() GROUP BY 1, 2 ORDER BY 1,
  a range              | walk   |     24
  an upper bound, desc | units  |      9
  an upper bound, desc | walk   |     24
- from the end         | units  |      6
- from the end         | walk   |     27
- from the start       | units  |      2
- from the start       | walk   |     31
- the latest           | units  |      6
- the latest           | walk   |     27
-(13 rows)
+ from the end         | walk   |     33
+ from the start       | walk   |     33
+ the latest           | walk   |     33
+(10 rows)
 
 SELECT result, count(*) FROM gc_walk() GROUP BY 1 ORDER BY 1;
  result | count 
 --------+-------
- units  |    20
-(1 row)
+ units  |     4
+ walk   |    16
+(2 rows)
 
 SELECT sift.col_verify('gc_i', true);
  col_verify 
@@ -209,8 +203,9 @@ SELECT sift.col_verify('gc_i', true);
 SELECT result, count(*) FROM gc_walk() GROUP BY 1 ORDER BY 1;
  result | count 
 --------+-------
- units  |    20
-(1 row)
+ units  |     4
+ walk   |    16
+(2 rows)
 
 -- forced compact keeps a chunk with a run of equal keys in a group and the build says so
 SET client_min_messages = notice;
@@ -281,8 +276,9 @@ SELECT shape, result, count(*) AS shapes FROM gc_all() GROUP BY 1, 2 ORDER BY 1,
 SELECT result, count(*) FROM gc_walk() GROUP BY 1 ORDER BY 1;
  result | count 
 --------+-------
- units  |    20
-(1 row)
+ units  |     4
+ walk   |    16
+(2 rows)
 
 DROP TABLE gc, gp, gw, probes;
 DROP FUNCTION gc_chk(text), gc_q(int, float8), gc_all(), gc_walk();

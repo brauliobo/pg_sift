@@ -53,9 +53,9 @@ INSERT INTO gq (n, q) SELECT row_number() OVER (), q FROM unnest(ARRAY[
 CREATE FUNCTION global_order(q text) RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN PERFORM sift._test_gorder_answered(true); EXECUTE q; RETURN sift._test_gorder_answered(true) > 0; END $$;
 UPDATE gq SET base = global_order(q);
 SELECT string_agg(n::text, ',' ORDER BY n) FILTER (WHERE base) AS walks, string_agg(n::text, ',' ORDER BY n) FILTER (WHERE NOT base) AS units FROM gq;
-      walks       |            units            
-------------------+-----------------------------
- 1,2,3,4,5,6,8,15 | 7,9,10,11,12,13,14,16,17,18
+               walks               |   units    
+-----------------------------------+------------
+ 1,2,3,4,5,6,8,9,10,12,13,15,16,17 | 7,11,14,18
 (1 row)
 
 SELECT bool_and(gm_same(q)) AS same_rows_base FROM gq;
@@ -286,7 +286,7 @@ UPDATE gpq SET base = global_order(q);
 SELECT string_agg(n::text, ',' ORDER BY n) FILTER (WHERE base) AS partition_walks FROM gpq;
  partition_walks 
 -----------------
- 1,2,5
+ 1,2,3,5
 (1 row)
 
 INSERT INTO gp SELECT 30000 + i, i % 50, TIMESTAMP '2025-12-15' + (i::bigint * 7919 % 60029) * INTERVAL '1 minute', 'l' || lpad((i::bigint * 7919 % 24001)::text, 6, '0') FROM generate_series(1, 1500) i;

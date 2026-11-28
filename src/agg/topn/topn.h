@@ -65,6 +65,8 @@ typedef struct SiftV6TopNSource
 	/* the columns attnos[0 .. n-1] of the table for a winner, as the Datums of their types (the heap row of its tid, or the leaves of the index) */
 	bool		(*fetch) (void *src, const SiftTopNWinRow *w, const AttrNumber *attnos, int n, Datum *values, bool *isnull);
 	void		(*close) (void *src);
+	/* the heap rows the source read (NULL: it does not count them) */
+	uint64		(*fetches) (void *src);
 	const SiftV6SkipStats *skips;
 	uint64		skipped;		/* the first rows of the order the source passed over unread, of SiftV6TopNSpec.skip: the tournament has rows - skipped */
 	bool		global_order;	/* the winners are read off an order of the key the store keeps (the order arrays of Format 1), not off its parts */
@@ -83,6 +85,7 @@ extern char *sift_v6_topn_limit_text(const Node *limit, const Node *offset);
 /* offset + limit as the planner costs them when a parameter gives them: its value is not known, a typical page of results is */
 #define SIFT_V6_PARAM_ROWS	100
 extern void sift_v6_topn_explain(ExplainState *es, const char *desc, const char *limit);
+extern void sift_v6_topn_explain_fetches(ExplainState *es, uint64 n);
 
 extern List *sift_v6_topn_spec_pack(const SiftV6TopNSpec *s);
 extern SiftV6TopNSpec *sift_v6_topn_spec_unpack(const List *l);

@@ -421,11 +421,13 @@ $$ SELECT c, tx_chk(format('SELECT %1$s FROM tx %6$s ORDER BY %1$s %2$s %3$s LIM
 		unnest(ARRAY['', 'WHERE id > 0', 'WHERE c >= ''customer-0100'' AND c < ''customer-0300''', 'WHERE c >= ''order-''', 'WHERE c < ''a''']) WITH ORDINALITY w(w, wi)
    WHERE (ci + di + nli + limi + oi + wi + stage) % 12 = 0 $$;
 SELECT col, result, count(*) FROM tx_all(0) GROUP BY 1, 2 ORDER BY 1, 2;
- col | result | count 
------+--------+-------
- c   | units  |    27
- l   | units  |    30
-(2 rows)
+ col |    result    | count 
+-----+--------------+-------
+ c   | global order |     2
+ c   | units        |    25
+ l   | global order |    12
+ l   | units        |    18
+(4 rows)
 
 -- rows of the buffer deleted, updated (the key moves), an insert and an update rolled back
 DELETE FROM tx WHERE id > 8000 AND id % 7 = 0;
@@ -442,11 +444,13 @@ SELECT sum(rows) > 4096 AS buffer_over_the_old_limit FROM sift.col_segments('tx_
 (1 row)
 
 SELECT col, result, count(*) FROM tx_all(1) GROUP BY 1, 2 ORDER BY 1, 2;
- col | result | count 
------+--------+-------
- c   | units  |    30
- l   | units  |    27
-(2 rows)
+ col |    result    | count 
+-----+--------------+-------
+ c   | global order |     8
+ c   | units        |    22
+ l   | global order |    20
+ l   | units        |     7
+(4 rows)
 
 SELECT sift.col_promote('tx_i') >= 0 AS promoted;
  promoted 
@@ -457,11 +461,13 @@ SELECT sift.col_promote('tx_i') >= 0 AS promoted;
 INSERT INTO tx SELECT 50000 + i, tx_str(i * 13), tx_str(i * 17), 0 FROM generate_series(1, 5000) i;
 ANALYZE tx;
 SELECT col, result, count(*) FROM tx_all(2) GROUP BY 1, 2 ORDER BY 1, 2;
- col | result | count 
------+--------+-------
- c   | units  |    27
- l   | units  |    20
-(2 rows)
+ col |    result    | count 
+-----+--------------+-------
+ c   | global order |    16
+ c   | units        |    11
+ l   | global order |    19
+ l   | units        |     1
+(4 rows)
 
 -- a buffer past the limit of a locale column: the units answer, the answers are the heap's
 INSERT INTO tx SELECT 100000 + i, tx_str(i * 19), tx_str(i * 23), 0 FROM generate_series(1, 17000) i;
@@ -473,11 +479,12 @@ SELECT sum(rows) > 16384 AS buffer_over_the_locale_limit FROM sift.col_segments(
 (1 row)
 
 SELECT col, result, count(*) FROM tx_all(3) GROUP BY 1, 2 ORDER BY 1, 2;
- col | result | count 
------+--------+-------
- c   | units  |    20
- l   | units  |    12
-(2 rows)
+ col |    result    | count 
+-----+--------------+-------
+ c   | global order |    15
+ c   | units        |     5
+ l   | units        |    12
+(3 rows)
 
 SELECT sift.col_verify('tx_i');
  col_verify 

@@ -1,8 +1,6 @@
 /*
- * col/v1_engine/gorder_cursor.c - the global order of a leaf of a Format 1 index as the rows a snapshot sees (v1_gorder_cursor.h).
- * The sources are the stored segments' blocks and the write buffers' rows, sorted by (key, address): the NULL rows come first or last as the scan says, each source's value entries are read forward or
- * backward and the sources merged by (class, key, address), the addresses backward with the keys of a descending scan. An entry another source repeats (a row in a segment and in a write buffer) is
- * given once. A source that is the ends of a segment's order stops the merge where its entries stop being the segment's.
+ * col/v1_engine/gorder_cursor.c - the global order of a leaf of a Format 1 index as the rows a snapshot sees (gorder_cursor.h): the merge of the order of the sources (col/v1/amscan/ord_merge.h),
+ * each entry confirmed by what its unit knows of the row or by the heap.
  */
 #include "postgres.h"
 
@@ -19,37 +17,6 @@
 #include "core/memtrack.h"
 #include "core/sift.h"
 
-#define GORD_HEAD_MIN	32
-
-/* sift_col_gorder_exact: 1 the row is live and visible to every snapshot; any other answer (the unit holds it live, its segment lost it, it cannot say) leaves the heap to decide */
-#define GORD_EXACT		1
-
-typedef struct GCur
-{
-	int			src;
-	uint32		vs;				/* the value entries [vs, ve) and the NULL ones [ns, ne) the scan reads */
-	uint32		ve;
-	uint32		ns;
-	uint32		ne;
-	bool		ends;			/* the source is the ends of a segment's order (cuts says where they stop being its own) */
-	SiftCGOrdCuts cuts;
-	int			region;			/* 0, 1: the regions in the order of the scan; 2: done */
-	uint32		taken;			/* the entries of the region read */
-	bool		have;			/* cls, k and tid are the cursor's entry */
-	int			cls;			/* 0: NULL rows first, 1: values, 2: NULL rows last */
-	int64		k;
-	uint64		tid;
-	SiftCGOrdBuf *buf;
-} GCur;
-
-typedef struct GEnt
-{
-	int			src;
-	int			cls;
-	int64		key;
-	uint64		tid;
-} GEnt;
-
 struct SiftV1GOrdKeep
 {
 	MemoryContext cx;			/* the reader's, reset when another is opened */
@@ -63,20 +30,13 @@ struct SiftV1GOrd
 	SiftV1GOrdSpec spec;
 	void	   *reader;
 	bool		own;			/* the reader is the cursor's own, closed with it */
-	SiftColSource *cs;
-	int			ncur;
-	GCur	   *cur;
-	uint32		head;			/* the entries of a chunk decoded when the scan enters it */
-	int			grouped;
-	bool		started;
-	bool		short_;
+	SiftOrdMerge *m;
 	bool		over;
 	uint64		examined;
 	uint64		fetched;
-	bool		last_set;
-	GEnt		last;
 	IndexFetchTableData *fetch;
-	TupleTableSlot *slot;
+	TupleTableSlot *slot;		/* the row of the entry sift_v1_gord_next gave */
+	TupleTableSlot *xslot;		/* the row of an exact entry asked for after (sift_v1_gord_row) */
 	BlockNumber nblocks;
 };
 
@@ -95,197 +55,123 @@ key_of(Oid typid, Datum d)
 	}
 }
 
-/* ---- the cursor over one source ---- */
-
-/* the chunk of the entry p is decoded as far as p, doubling when the scan goes on */
-static pg_noinline void
-cur_fill(SiftV1GOrd *g, GCur *c, uint32 p)
-{
-	const SiftCGOrdBuf *b = c->buf;
-	const uint32 w = p - b->at < b->rows ? Max(b->an * 2, g->head) : g->head;
-
-	sift_col_gorder_head(g->cs, c->src, g->spec.leaf, p, w, c->buf);
-}
-
-static void
-cur_at(SiftV1GOrd *g, GCur *c, uint32 p, int64 *key, uint64 *addr)
-{
-	SiftCGOrdBuf *b = c->buf;
-
-	if (p - b->at - b->kfrom >= b->kn || p - b->at - b->afrom >= b->an)
-		cur_fill(g, c, p);
-	*key = b->key[p - b->at];
-	*addr = b->addr[p - b->at];
-}
-
-/* the address of entry p alone: the keys of a compact chunk, which come from the heap, are not read */
-static uint64
-cur_addr(SiftV1GOrd *g, GCur *c, uint32 p)
-{
-	SiftCGOrdBuf *b = c->buf;
-
-	if (p - b->at - b->afrom >= b->an)
-		sift_col_gorder_head(g->cs, c->src, g->spec.leaf, p, UINT32_MAX, b);
-	return b->addr[p - b->at];
-}
-
-/* the region of the cursor that ends (nulls: the NULL rows) is cut short: the segment has entries after its last, in the order of the scan, that the block does not */
 static bool
-cur_cut(const SiftV1GOrd *g, const GCur *c, bool nulls)
-{
-	if (!c->ends)
-		return false;
-	if (nulls)
-		return c->cuts.null_cut;
-	return g->spec.desc ? c->cuts.lo_cut && c->vs <= c->cuts.lo : c->cuts.hi_cut && c->ve >= c->cuts.hi;
-}
-
-/* the NULL rows are read by address, forward in either direction: the rows of a block of the ends that it left out come after the last it has */
-static void
-cur_next(SiftV1GOrd *g, GCur *c)
-{
-	for (; c->region < 2; c->region++, c->taken = 0)
-	{
-		const bool	nulls = (c->region == 0) == g->spec.nulls_first;
-		const uint32 lo = nulls ? c->ns : c->vs;
-		const uint32 hi = nulls ? c->ne : c->ve;
-
-		if (c->taken < hi - lo)
-		{
-			const uint32 p = nulls || !g->spec.desc ? lo + c->taken : hi - 1 - c->taken;
-
-			cur_at(g, c, p, &c->k, &c->tid);
-			c->taken++;
-			c->have = true;
-			c->cls = nulls ? (g->spec.nulls_first ? 0 : 2) : 1;
-			c->k = nulls ? 0 : c->k;
-			return;
-		}
-		if (cur_cut(g, c, nulls))
-		{
-			g->short_ = true;
-			c->region = 2;
-			break;
-		}
-	}
-	c->have = false;
-}
-
-/* < 0: a comes before b in the scan */
-static int
-cand_cmp(const SiftV1GOrd *g, const GCur *a, const GCur *b)
-{
-	if (a->cls != b->cls)
-		return a->cls < b->cls ? -1 : 1;
-	if (a->k != b->k)
-		return (a->k < b->k) != g->spec.desc ? -1 : 1;
-	if (a->tid != b->tid)
-		return (a->tid < b->tid) != (g->spec.desc && a->cls == 1) ? -1 : 1;
-	return 0;
-}
-
-static bool
-merge_step(SiftV1GOrd *g, GEnt *ent)
-{
-	if (!g->started)
-	{
-		for (int i = 0; i < g->ncur; i++)
-			cur_next(g, &g->cur[i]);
-		g->started = true;
-	}
-	while (!g->short_)
-	{
-		GCur	   *best = NULL;
-
-		for (int i = 0; i < g->ncur; i++)
-			if (g->cur[i].have && (best == NULL || cand_cmp(g, &g->cur[i], best) < 0))
-				best = &g->cur[i];
-		if (best == NULL)
-			break;
-		*ent = (GEnt) {.src = best->src,.cls = best->cls,.key = best->k,.tid = best->tid};
-		cur_next(g, best);
-		if (g->last_set && g->last.cls == ent->cls && g->last.key == ent->key && g->last.tid == ent->tid)
-			continue;
-		g->last_set = true;
-		g->last = *ent;
-		return true;
-	}
-	return false;
-}
-
-/* ---- the confirmation of an entry ---- */
-
-static bool
-fetch_row(SiftV1GOrd *g, const ItemPointerData *entry)
+fetch_row(SiftV1GOrd *g, const ItemPointerData *entry, TupleTableSlot *slot)
 {
 	ItemPointerData tid = *entry;
 	bool		call_again = false,
-				all_dead;
+				all_dead,
+				found;
 
-	g->fetched++;
-	return ItemPointerGetBlockNumber(&tid) < g->nblocks &&
-		table_index_fetch_tuple(g->fetch, &tid, g->spec.snapshot, g->slot, &call_again, &all_dead);
+	found = ItemPointerGetBlockNumber(&tid) < g->nblocks && table_index_fetch_tuple(g->fetch, &tid, g->spec.snapshot, slot, &call_again, &all_dead);
+	g->fetched += found;
+	return found;
 }
 
-/* the heap has a version the snapshot sees whose key is the entry's: a row an UPDATE gave another key, or a vacuumed address another row took, holds another */
+/* the key of the heap row is the entry's: a text key compares the string of the entry, an integer one the key (check: the block has it exactly) */
 static bool
-heap_confirms(SiftV1GOrd *g, const SiftV1GRow *row)
+heap_key_is(SiftV1GOrd *g, bool isnull, int64 key, bool check, const char *str, uint32 slen)
 {
 	bool		hnull;
-	Datum		d;
+	Datum		d = slot_getattr(g->slot, g->spec.heap_att, &hnull);
 
-	if (!fetch_row(g, &row->tid))
-		return false;
-	d = slot_getattr(g->slot, g->spec.heap_att, &hnull);
-	return hnull == row->isnull && (hnull || key_of(g->spec.typid, d) == row->key);
+	if (hnull != isnull || hnull)
+		return hnull == isnull;
+	if (OidIsValid(g->spec.collid))
+	{
+		struct varlena *v = pg_detoast_datum_packed((struct varlena *) DatumGetPointer(d));
+
+		return VARSIZE_ANY_EXHDR(v) == slen && memcmp(VARDATA_ANY(v), str, slen) == 0;
+	}
+	return !check || key_of(g->spec.typid, d) == key;
 }
 
 bool
 sift_v1_gord_next(SiftV1GOrd *g, SiftV1GRow *row)
 {
-	for (;;)
+	if (!sift_ordm_next(g->m, &row->key, &row->isnull, &row->tid))
+		return false;
+	if (++g->examined > g->spec.budget || g->fetched > g->spec.fetches)
 	{
-		GEnt		ent;
-
-		if (!merge_step(g, &ent))
-			return false;
-		if (++g->examined > g->spec.budget || g->fetched > g->spec.fetches)
-		{
-			g->over = true;
-			return false;
-		}
-		sift_key_to_tid(ent.tid, &row->tid);
-		row->key = ent.key;
-		row->isnull = ent.cls != 1;
-		row->held = false;
-		if (sift_col_gorder_exact(g->cs, ent.src, ent.tid) == GORD_EXACT)
-			return true;
-		if (heap_confirms(g, row))
-		{
-			row->held = true;
-			return true;
-		}
+		g->over = true;
+		return false;
 	}
+	row->src = sift_ordm_src(g->m);
+	row->str = OidIsValid(g->spec.collid) && !row->isnull ? sift_ordm_str(g->m, &row->slen) : NULL;
+	row->exact = sift_ordm_state(g->m, &row->tid) == SIFT_GORD_EXACT;
+	row->held = false;
+	return true;
+}
+
+bool
+sift_v1_gord_confirm(SiftV1GOrd *g, SiftV1GRow *row)
+{
+	row->held = fetch_row(g, &row->tid, g->slot) && heap_key_is(g, row->isnull, row->key, true, row->str, row->slen);
+	return row->held;
+}
+
+/* the rows of the entries the cut left to the heap: those it finds with the key of their entry */
+static uint64
+pending_rows(SiftV1GOrd *g)
+{
+	uint32		n;
+	uint64		rows = 0;
+	const SiftOrdPend *pend = sift_ordm_pending(g->m, &n);
+
+	for (uint32 i = 0; i < n; i++)
+	{
+		ItemPointerData tid;
+		const char *str = NULL;
+		uint32		slen = 0;
+
+		sift_key_to_tid(pend[i].tid, &tid);
+		if (!fetch_row(g, &tid, g->slot))
+			continue;
+		if (OidIsValid(g->spec.collid))
+			str = sift_ordm_pend_str(g->m, &pend[i], &slen);
+		rows += heap_key_is(g, false, pend[i].key, pend[i].check, str, slen);
+	}
+	sift_ordm_pending_done(g->m);
+	return rows;
+}
+
+uint64
+sift_v1_gord_skip(SiftV1GOrd *g, uint64 n)
+{
+	const uint64 exact = sift_ordm_skip(g->m, (uint32) Min(n, (uint64) PG_UINT32_MAX));
+
+	return exact + pending_rows(g);
 }
 
 TupleTableSlot *
 sift_v1_gord_row(SiftV1GOrd *g, SiftV1GRow *row)
 {
-	if (!row->held)
-	{
-		const bool	found = fetch_row(g, &row->tid);
+	bool		found;
 
-		SIFT_INVARIANT(found, "the heap holds no row at the address (%u,%u) of an exact entry of index %u", ItemPointerGetBlockNumber(&row->tid),
-					   ItemPointerGetOffsetNumber(&row->tid), RelationGetRelid(g->spec.index));
-		row->held = true;
-	}
-	return g->slot;
+	if (row->held)
+		return g->slot;
+	found = fetch_row(g, &row->tid, g->xslot);
+	SIFT_INVARIANT(found, "the heap holds no row at the address (%u,%u) of an exact entry of index %u", ItemPointerGetBlockNumber(&row->tid),
+				   ItemPointerGetOffsetNumber(&row->tid), RelationGetRelid(g->spec.index));
+	return g->xslot;
+}
+
+void
+sift_v1_gord_values(SiftV1GOrd *g, int leaf, const int *src, const SiftKey *tid, uint32 n, int64 *val, uint8 *st)
+{
+	sift_ordm_values(g->m, leaf, src, tid, n, val, st);
+}
+
+uint64
+sift_v1_gord_fetched(const SiftV1GOrd *g)
+{
+	return g->fetched;
 }
 
 bool
 sift_v1_gord_short(const SiftV1GOrd *g)
 {
-	return g->short_;
+	return sift_ordm_short(g->m);
 }
 
 uint64
@@ -298,74 +184,6 @@ bool
 sift_v1_gord_over(const SiftV1GOrd *g)
 {
 	return g->over;
-}
-
-/* ---- open and close ---- */
-
-static SiftCGOrdBuf *
-buf_new(MemoryContext cx, bool desc)
-{
-	SiftCGOrdBuf *b = MemoryContextAllocZero(cx, sizeof(SiftCGOrdBuf));
-
-	b->at = UINT32_MAX;
-	b->desc = desc;
-	return b;
-}
-
-/* false: the source has no entry the scan reads; its end may still be cut, which it says to the merge */
-static bool
-cur_open(SiftV1GOrd *g, GCur *c, int src)
-{
-	uint32		entries,
-				values;
-
-	*c = (GCur) {.src = src};
-	if (!sift_col_gorder_info(g->cs, src, g->spec.leaf, &entries, &values))
-		return false;
-	c->ends = sift_col_gorder_cuts(g->cs, src, g->spec.leaf, &c->cuts);
-	if (entries == 0)
-		return true;
-	sift_col_gorder_range(g->cs, src, g->spec.leaf, &c->vs, &c->ve, &c->ns, &c->ne);
-	if (g->spec.has_lo || g->spec.has_hi)
-		c->ns = c->ne;
-	if (g->spec.has_lo)
-		c->vs = sift_col_gorder_seek(g->cs, src, g->spec.leaf, c->vs, c->ve, g->spec.lo, false, NULL);
-	if (g->spec.has_hi)
-		c->ve = sift_col_gorder_seek(g->cs, src, g->spec.leaf, c->vs, c->ve, g->spec.hi, true, NULL);
-	if (c->vs >= c->ve && c->ns >= c->ne)
-		g->short_ |= cur_cut(g, c, false) || cur_cut(g, c, true);
-	else
-		c->buf = buf_new(CurrentMemoryContext, g->spec.desc);
-	return true;
-}
-
-uint64
-sift_v1_gord_skip(SiftV1GOrd *g, uint64 n)
-{
-	GCur	   *c = g->ncur == 1 && !g->started ? &g->cur[0] : NULL;
-	uint64		skipped = 0;
-
-	while (c != NULL && skipped < n && c->region < 2 && g->examined < g->spec.budget)
-	{
-		const bool	nulls = (c->region == 0) == g->spec.nulls_first;
-		const uint32 lo = nulls ? c->ns : c->vs;
-		const uint32 hi = nulls ? c->ne : c->ve;
-
-		if (c->taken == hi - lo)
-		{
-			if (cur_cut(g, c, nulls))
-				break;
-			c->region++;
-			c->taken = 0;
-			continue;
-		}
-		if (sift_col_gorder_exact(g->cs, c->src, cur_addr(g, c, nulls || !g->spec.desc ? lo + c->taken : hi - 1 - c->taken)) != GORD_EXACT)
-			break;
-		c->taken++;
-		g->examined++;
-		skipped++;
-	}
-	return skipped;
 }
 
 SiftV1GOrdKeep *
@@ -404,41 +222,34 @@ sift_v1_gord_open(MemoryContext cx, const SiftV1GOrdSpec *spec, SiftV1GOrdKeep *
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftV1GOrd *g = palloc0(sizeof(SiftV1GOrd));
-	const SiftCGOrdWant want = {.rows = spec->rows,.desc = spec->desc,.nulls_first = spec->nulls_first,.has_lo = spec->has_lo,.has_hi = spec->has_hi,.lo = spec->lo,.hi = spec->hi};
-	int			n;
 
 	g->spec = *spec;
 	g->own = keep == NULL;
 	g->reader = g->own ? sift_v1_idx_reader.open(spec->heap, spec->index, spec->snapshot, cx, NULL) : keep_reader(keep, spec);
-	g->cs = sift_v1_idx_colsource(g->reader);
-	n = sift_col_gorder_open(g->cs, spec->leaf, spec->rows, spec->npin, spec->pinleaf, spec->pinval, &g->grouped, 0, &want);
-	g->cur = palloc0(Max(n, 1) * sizeof(GCur));
-	for (int i = 0; i < n; i++)
-	{
-		GCur		c;
-
-		if (!cur_open(g, &c, i))
-		{
-			n = -1;
-			break;
-		}
-		if (c.buf != NULL)
-			g->cur[g->ncur++] = c;
-	}
-	MemoryContextSwitchTo(old);
-	if (n < 0)
+	g->m = sift_ordm_open(sift_v1_idx_colsource(g->reader), spec->leaf, (int) spec->rows, spec->desc, spec->nulls_first, spec->collid, spec->bound, cx);
+	if (g->m == NULL)
 	{
 		if (g->own)
 			sift_v1_idx_reader.close(g->reader);
+		MemoryContextSwitchTo(old);
 		return NULL;
 	}
-	old = MemoryContextSwitchTo(cx);
-	g->head = Max(GORD_HEAD_MIN, Min((uint32) SIFT_CGORD_ROWS, g->ncur > 0 ? 5 * spec->rows / (4 * g->ncur) : 0));
 	g->fetch = sift_table_index_fetch_begin(spec->heap);
 	g->slot = table_slot_create(spec->heap, NULL);
+	g->xslot = table_slot_create(spec->heap, NULL);
 	g->nblocks = RelationGetNumberOfBlocks(spec->heap);
 	MemoryContextSwitchTo(old);
 	return g;
+}
+
+void
+sift_v1_gord_close(SiftV1GOrd *g)
+{
+	table_index_fetch_end(g->fetch);
+	ExecDropSingleTupleTableSlot(g->slot);
+	ExecDropSingleTupleTableSlot(g->xslot);
+	if (g->own)
+		sift_v1_idx_reader.close(g->reader);
 }
 
 void
@@ -447,29 +258,14 @@ sift_v1_gord_fetches(SiftV1GOrd *g, uint64 fetches)
 	g->spec.fetches = fetches;
 }
 
-bool
-sift_v1_gord_skips(const SiftV1GOrd *g)
-{
-	return g->ncur == 1 && sift_col_gorder_clean(g->cs, g->cur[0].src);
-}
-
 uint64
 sift_v1_gord_zone_rows(const SiftV1GOrd *g, const SiftColZoneTest *tests, int ntests)
 {
-	return sift_col_zone_rows(g->cs, tests, ntests, g->spec.leaf, g->spec.desc, g->spec.rows);
+	return sift_col_zone_rows(sift_v1_idx_colsource(g->reader), tests, ntests, g->spec.leaf, g->spec.desc, g->spec.rows);
 }
 
 int
 sift_v1_gord_grouped(const SiftV1GOrd *g)
 {
-	return g->grouped;
-}
-
-void
-sift_v1_gord_close(SiftV1GOrd *g)
-{
-	table_index_fetch_end(g->fetch);
-	ExecDropSingleTupleTableSlot(g->slot);
-	if (g->own)
-		sift_v1_idx_reader.close(g->reader);
+	return sift_ordm_group(g->m);
 }
