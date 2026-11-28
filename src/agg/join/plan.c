@@ -693,38 +693,6 @@ shape_of(PlannerInfo *root, RelOptInfo *input_rel, Relids base, SiftV6JoinShape 
 	return sift_v6_join_one_dim(root, input_rel->relids, sh) && shape_ok(root, base, sh, rows);
 }
 
-/* a pair the conditions of a dimension check: its tuple is built (sift_v6_resid_filter), then its ON and the statement's conditions run on it */
-static Cost
-check_cost(PlannerInfo *root, const SiftV6JoinShape *sh, int d)
-{
-	QualCost	on, resid;
-
-	cost_qual_eval(&on, sh->dim[d].on, root);
-	cost_qual_eval(&resid, sh->resid, root);
-	return cpu_tuple_cost + on.per_tuple + resid.per_tuple;
-}
-
-/* the lookups probe each row of the fact table the join keeps once, before its elements join it (the rows of the join over PostgreSQL's constant count of rows a call of the element function); a lookup the fact rows only mark (the outer side of an anti join of them) is probed by every fact row */
-static Cost
-lookup_cost(PlannerInfo *root, const SiftV6JoinShape *sh, const RelOptInfo *input_rel, Cost *startup)
-{
-	const double kept = sh->elem != NULL ? input_rel->rows / Max(sh->elem->tuples, 1.0) : input_rel->rows;
-	Cost		total = 0;
-
-	*startup = 0;
-	for (int d = 0; d < sh->nd; d++)
-	{
-		const double probes = sift_star_only_marks(sh->dim[d].mode) ? sh->fact->rows : kept;
-		const double pairs = sh->dim[d].nkeys == 0 ? sh->fact->rows * sh->dim[d].path->rows : sift_v6_join_key_pairs(root, sh, probes);
-
-		*startup += sift_v6_dim_cost(sh->dim[d].path);
-		total += sift_v6_join_dim_load(sh, &sh->dim[d], sh->dim[d].path) + probes * cpu_operator_cost;
-		if (sh->dim[d].on != NIL || sh->resid != NIL || sh->splits != NIL)
-			total += pairs * check_cost(root, sh, d);
-	}
-	return total;
-}
-
 /* the plan of a dimension with the keys it computes as columns after its own */
 static Path *
 computed_keys_path(PlannerInfo *root, SiftV6JoinDim *jd)
@@ -798,7 +766,7 @@ join_add(V6Plan *p, const void *arg)
 {
 	const JoinStmt *js = arg;
 	Cost		xs,
-				xt = lookup_cost(p->root, js->sh, js->input_rel, &xs);
+				xt = sift_v6_join_lookup_cost(p->root, js->sh, js->input_rel, &xs);
 	List	   *children = NIL;
 
 	if (js->sh->elem != NULL)

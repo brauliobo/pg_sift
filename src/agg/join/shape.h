@@ -78,6 +78,9 @@ extern bool sift_v6_join_elem_nest_ok(const SiftV6JoinShape *sh);
 /* what reading the dimension with path into the table of the lookup costs, and crossing it with every fact row when it has no key */
 extern Cost sift_v6_join_dim_load(const SiftV6JoinShape *sh, const SiftV6JoinDim *d, const Path *path);
 
+/* What the lookups cost: they probe each row of the fact table the join keeps once, before its elements join it (the rows of the join over PostgreSQL's constant count of rows a call of the element function); a lookup the fact rows only mark (the outer side of an anti join of them) is probed by every fact row */
+extern Cost sift_v6_join_lookup_cost(PlannerInfo *root, const SiftV6JoinShape *sh, const RelOptInfo *input_rel, Cost *startup);
+
 /*
  * An inner dimension whose keys are all probed by columns of another one (a table of the sets the rows of a dimension name, or of their tenants: a snowflake) or by the columns another one is
  * probed by (a list of ids joined to the table of their rows, both to one column of the fact table, or a semi one: an EXISTS of a list of ids, which joins as its distinct keys), or that has no
