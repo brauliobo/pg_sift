@@ -113,6 +113,7 @@ CHECKS+=(
 	'perf-select	python3 -I scripts/test-perf-select.py'
 	'perf-gate	python3 -I scripts/perf/selftest.py'
 	'scratch	scripts/check-scratch.sh --selftest && scripts/check-scratch.sh'
+	'no-builtin-popcount	if git grep -nwE "__builtin_popcountl{0,2}" -- src ":(exclude,glob)src/**/avx2.c" ":(exclude,glob)src/**/avx512.c" ":(exclude,glob)src/**/neon.c" ":!src/core/popcount.h" ":!src/core/fmv.h" ":!src/core/visibility/run.h" ":!src/core/f2/bitscatter.c" ":!src/agg/expr/str.c" ":!src/bm25/kernels/int.h" ":!src/bm25/bitmap/kern.h"; then echo "__builtin_popcount* in baseline x86-64 code calls libgcc __popcountdi2 (scripts/isa_check.sh fails the CI build): count bits with sift_pc64() of core/popcount.h, or move the loop into a function with the popcnt target"; exit 1; fi'
 	'no-raw-dsm-registry	! git grep -n "GetNamedDSMSegment" -- src ":!src/col/dsmreg.c" ":!src/col/dictshm/test.c"'
 	'test-settings	scripts/check-test-settings.sh && scripts/check-test-settings.sh --selftest'
 	'catalog-writes	scripts/check-catalog-writes.sh'
