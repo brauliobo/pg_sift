@@ -36,6 +36,9 @@ typedef struct ColKeys
 
 #define COL_STRAT_NOT_LIKE		9
 
+/* The Var a qual tests by *opno with constants OR-ed: one for `v op c` or `c op v` (*opno its commutator), the elements but the NULLs for `v op ANY (c)`; NULL for any other qual */
+extern const Var *sift_col_or_consts(const Node *q, Oid *opno, Datum **vals, int *nvals);
+
 /* The SIFT_COLW_* operator of strategy s on the head of a range or a network (sift_col_def_shape), 0 for a strategy of no containment operator */
 extern int	sift_col_shape_op(const SiftColDef *def, StrategyNumber s);
 
