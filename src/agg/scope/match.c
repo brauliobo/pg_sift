@@ -527,12 +527,13 @@ joined_by_member(const ScopePlan *p, AttrNumber fk)
 {
 	foreach_node(EquivalenceClass, ec, p->root->eq_classes)
 	{
+		List	   *members = sift_ec_parent_members(ec);
 		bool		has_fact = false,
 					has_pairs = false;
 
-		if (ec->ec_has_const || ec->ec_has_volatile || list_length(ec->ec_members) != 2)
+		if (ec->ec_has_const || ec->ec_has_volatile || list_length(members) != 2)
 			continue;
-		foreach_node(EquivalenceMember, em, ec->ec_members)
+		foreach_node(EquivalenceMember, em, members)
 		{
 			const Var  *v = (const Var *) sift_v6_strip_relabel((Node *) em->em_expr);
 
