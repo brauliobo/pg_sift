@@ -48,7 +48,7 @@ GetCurrentTransactionId(void)
 }
 
 static SiftRowLockKey
-key_of(uint32 row)
+row_key(uint32 row)
 {
 	return (SiftRowLockKey) {.locator = {.spcOid = 1663,.dbOid = 5,.relNumber = 16384},.tid = (uint64) row << 16 | 1};
 }
@@ -56,7 +56,7 @@ key_of(uint32 row)
 static void
 add_next(void *arg pg_attribute_unused())
 {
-	SiftRowLockKey k = key_of(next_row);
+	SiftRowLockKey k = row_key(next_row);
 
 	SIFT_CHECK(sift_touched_add(&k, 0));
 	next_row++;
@@ -76,7 +76,7 @@ add_failing(uint32 n, int fail_at, const char *what)
 	SIFT_CHECKF(sift_touched_count() == next_row, "%s: %u rows held after the failure, %u before", what, sift_touched_count(), next_row);
 	for (uint32 r = 0; r < next_row; r++)
 	{
-		SiftRowLockKey k = key_of(r);
+		SiftRowLockKey k = row_key(r);
 
 		SIFT_CHECKF(is_touched(&k, sift_touched_at(r).xid), "%s: row %u is found after the failure", what, r);
 	}
@@ -97,8 +97,9 @@ int
 main(void)
 {
 	add_failing(TOUCHED_INDEXED_AT, 0, "the first index");
-	add_failing(64 + 1, 0, "the rows");
 	add_failing(96 + 1, 0, "a larger index");
+	add_failing(TOUCHED_CHUNK + 1, 0, "a chunk of rows");
+	add_failing(8 * TOUCHED_CHUNK + 1, 0, "the table of the chunks");
 	for (int s = 0; s < 7; s++)
 	{
 		cur_sub++;

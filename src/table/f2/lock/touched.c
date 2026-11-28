@@ -127,6 +127,8 @@ owner_of(const RelFileLocator *loc, uint64 part_id)
 static void
 reserve_row(void)
 {
+	Row		   *chunk;
+
 	if (ntouched < nchunks * TOUCHED_CHUNK)
 		return;
 	if (nchunks == capchunks)
@@ -139,7 +141,8 @@ reserve_row(void)
 	}
 	(void) sift_cache_room(sizeof(Row) * TOUCHED_CHUNK);
 	/* check-memory: allow a chunk of the rows of a transaction in tier 1, which rel_row_cap() of esc.c bounds for each relation */
-	chunks[nchunks++] = MemoryContextAlloc(sift_rowlock_txn_cx(), sizeof(Row) * TOUCHED_CHUNK);
+	chunk = MemoryContextAlloc(sift_rowlock_txn_cx(), sizeof(Row) * TOUCHED_CHUNK);
+	chunks[nchunks++] = chunk;
 }
 
 static void
