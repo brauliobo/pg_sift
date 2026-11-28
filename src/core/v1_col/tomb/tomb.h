@@ -148,6 +148,7 @@ typedef struct SiftTombLog
 	uint64		gen;
 	BlockNumber hdr;
 	uint64		synced;
+	uint64		written;		/* entries appended by this transaction */
 	BlockNumber last;
 	uint32		lastcnt;
 	SiftTombChan chan;			/* the completeness record of the header at the last sync */
