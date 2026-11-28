@@ -63,6 +63,8 @@ typedef struct SiftColCardStats
 	double		zone_monotonicity;	/* -1 .. 1: the order of the zones along the parts */
 	int64		min_i64;
 	int64		max_i64;
+	double		skip_cover;		/* HAS_SKIP: the share of the granules that keep a summary of the distinct keys of the leaf (a list or a bloom filter) */
+	double		skip_keys;		/* ... and the distinct keys such a granule holds on average */
 	double		mean;			/* HAS_MEAN: the mean of the values that are not NULL, of a leaf whose range is not kept (the elements of a row of a lengths leaf) */
 	int64		hist_bounds[SIFT_CARD_HIST_BUCKETS + 1];
 	SiftCardMcv mcvs[SIFT_CARD_MCV_MAX];
