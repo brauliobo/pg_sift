@@ -701,6 +701,24 @@ sift_v6_star_joined_col(V6Plan *p, Expr *e, bool key, SiftV6Col *out)
 	return true;
 }
 
+/* the column of the index an inner join probes key column v of dimension xd with: equal to it on every row the join keeps, of the same type, and one whose equal values are the same value (an integer, a date, a timestamp), so the scan reads it in place of the dimension's */
+static bool
+probing_col(const SiftV6XDim *xd, const Var *v, Index varno, SiftV6Col *out)
+{
+	const SiftV6Class cls = sift_v6_class(v->vartype);
+
+	if (xd->mode != SV6J_INNER_EQUI || (cls != SV6C_I32 && cls != SV6C_I64) || v->vartype == NUMERICOID)
+		return false;
+	for (int k = 0; k < xd->nkeys; k++)
+		if (xd->kcol[k] == v->varattno && xd->kvarno[k] == varno && xd->fsrc[k] == SV6SRC_ATTR && xd->kx[k] == 0 && xd->kres[k] == 0 && xd->ftype[k] == v->vartype &&
+			xd->ktype[k] == v->vartype)
+		{
+			*out = (SiftV6Col) {.attno = xd->fatt[k],.typid = v->vartype,.src = SV6SRC_ATTR};
+			return true;
+		}
+	return false;
+}
+
 bool
 sift_v6_star_column(V6Plan *p, const Expr *e, SiftV6Col *out)
 {
@@ -722,6 +740,8 @@ sift_v6_star_column(V6Plan *p, const Expr *e, SiftV6Col *out)
 		return false;
 	xd = &x->dim[d];
 	varno = ((RelOptInfo *) list_nth(p->dim_rels, d))->relid == 0 ? v->varno : 0;
+	if (probing_col(xd, v, varno, out))
+		return true;
 	for (c = 0; c < xd->npay && (xd->pcol[c] != v->varattno || xd->pvarno[c] != varno); c++)
 		;
 	if (c == xd->npay)

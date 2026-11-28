@@ -182,7 +182,7 @@ v6_begin(CustomScanState *node, EState *estate, int eflags)
 		for (int k = 0; k < st->nsources; k++)
 			sift_v6_source_enter(st->sources[k].index != NULL ? st->sources[k].index : st->sources[k].heap, st->sources[k].index == NULL, estate->es_snapshot);
 	require_formats(st);
-	if (st->star != NULL && st->nsources == 1 && st->spec->par_strategy == 0)
+	if (st->star != NULL && st->nsources == 1)
 		sift_v6_star_fact(st->star, st->spec, &(SiftV6FoundFact) {st->sources[0].ops, st->sources[0].heap, st->sources[0].index, estate->es_snapshot});
 	begin_arm(st, node, estate, eflags);
 	if (st->spec->par_strategy != 0)

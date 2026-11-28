@@ -218,11 +218,18 @@ SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
 SET min_parallel_table_scan_size = 0;
 SET min_parallel_index_scan_size = 0;
+-- the granules of these tables are too few for workers: they are given them
+SET sift.test_agg_par_min_rows = 0;
 SELECT * FROM tphase();
 SELECT * FROM phase();
 SELECT * FROM phase2();
 SELECT bool_or(workers > 0) AS parallel FROM shapes s, LATERAL found_run(s.sql) r;
-RESET max_parallel_workers_per_gather;
+SET max_parallel_workers_per_gather = 0;
+RESET parallel_setup_cost;
+RESET parallel_tuple_cost;
+RESET min_parallel_table_scan_size;
+RESET min_parallel_index_scan_size;
+RESET sift.test_agg_par_min_rows;
 
 -- the parent columns a join reads (not carried) come from the leaves of the parent's index, not its heap
 CREATE TABLE tp (id int PRIMARY KEY, c_int2 int2, c_int4 int4, c_int8 int8, c_date date, c_ts timestamp, c_tstz timestamptz, c_bool boolean, c_text text,

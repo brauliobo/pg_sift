@@ -67,7 +67,7 @@ probe_col(V6Plan *p, const SiftV6JoinShape *sh, const Var *v, int dim, SiftV6Col
 	else if (p->elem_rel != NULL && v->varno == p->elem_rel->relid)
 		ok = sift_v6_unnest_column(p, (const Expr *) v, out);
 	else
-		ok = sift_v6_star_column(p, (const Expr *) v, out) && payload_before(sh, out->dim, dim);
+		ok = sift_v6_star_column(p, (const Expr *) v, out) && (out->src != SV6SRC_DIM || payload_before(sh, out->dim, dim));
 	return ok && sift_v6_key_type_ok(out->typid);
 }
 

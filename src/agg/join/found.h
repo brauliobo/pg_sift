@@ -45,6 +45,10 @@ extern bool sift_v6_found_planned(PlannerInfo *root, const SiftStoreOps *ops, Oi
 extern bool sift_v6_found_serves(const SiftV6Spec *spec, const SiftV6FoundFact *fact);
 /* The answer for dimension d of x, read by the plan ps, in cx; NULL when the flags do not answer it (stats->why says why when they could have) */
 extern SiftV6Found *sift_v6_found_open(const SiftV6FoundFact *fact, const SiftV6Ext *x, int d, PlanState *ps, MemoryContext cx, SiftV6FoundStats *stats);
+/* The answer as a block of bytes (its size, its copy into dst) and the answer that reads such a block in place, in cx: the leader of a parallel scan proves the flags once, its participants map its answer */
+extern uint64 sift_v6_found_flat_bytes(const SiftV6Found *f);
+extern void sift_v6_found_flat_write(const SiftV6Found *f, char *dst);
+extern SiftV6Found *sift_v6_found_flat_map(const char *src, MemoryContext cx);
 /* The column of the fact scan that holds the flag */
 extern SiftV6Col sift_v6_found_col(const SiftV6Found *f);
 /* Clears from the rows of bs those the join does not keep: flag is the column of sift_v6_found_col, key the probing key of the dimension */

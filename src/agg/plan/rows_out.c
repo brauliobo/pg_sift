@@ -109,7 +109,7 @@ total_out(V6Plan *p, const WindowFunc *wf, SiftV6RowOut *out)
 	return true;
 }
 
-/* a column of a dimension is a key the pipe fills for every pair, which the heap of the winners carries (the one of a sort key too) */
+/* a column of a dimension is a key the pipe fills for every pair (or the column of the index that probes it), which the heap of the winners carries (the one of a sort key too) */
 static bool
 dim_out(V6Plan *p, const Var *v, SiftV6RowOut *out)
 {
@@ -119,7 +119,7 @@ dim_out(V6Plan *p, const Var *v, SiftV6RowOut *out)
 	if (!sift_v6_star_column(p, (const Expr *) v, &col))
 		return false;
 	for (k = 0; k < p->spec.nkeys; k++)
-		if (p->spec.key[k].src == SV6SRC_DIM && p->spec.key[k].dim == col.dim && p->spec.key[k].slot == col.slot)
+		if (p->spec.key[k].src == col.src && p->spec.key[k].dim == col.dim && p->spec.key[k].slot == col.slot && p->spec.key[k].attno == col.attno)
 			break;
 	if (k == p->spec.nkeys)
 	{
