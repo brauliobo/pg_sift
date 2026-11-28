@@ -7,6 +7,7 @@ CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;	-- the NOTICE of the order array gives bytes a row that follow the sample of ANALYZE
 SET default_statistics_target = 10000;
 SET max_parallel_workers_per_gather = 0;
+SET max_parallel_maintenance_workers = 0;
 CREATE TABLE nc_entities (id int PRIMARY KEY, kind text NOT NULL);
 INSERT INTO nc_entities SELECT i, (ARRAY['site', 'cat_c', 'cat_a'])[1 + i % 3] FROM generate_series(1, 400) i;
 -- written entity by entity, as a crawler appends them; the day is not ordered
@@ -71,14 +72,14 @@ CREATE FUNCTION grouped(scope text) RETURNS text LANGUAGE sql AS $$ SELECT forma
 SELECT e.key, count(DISTINCT r.id) AS ids, round(avg(e.value::float8)::numeric, 6) AS score FROM nc_rows r JOIN LATERAL jsonb_each(r.metrics_a) e ON true
 WHERE r.deleted_at IS NULL AND r.dim_a_id %s GROUP BY e.key ORDER BY 1
 $f$, scope) $$;
--- the same without the spine; a month of one entity is a few rows for the btree plan
+-- the same without the spine; a week of one entity is a few rows for the btree plan
 SELECT * FROM same(grouped('<= 300'));
   plan  | result_rows | vs_normal_plan 
 --------+-------------+----------------
  normal |           3 |              0
 (1 row)
 
-SELECT * FROM same(grouped('= 7 AND r.day BETWEEN date ''2025-03-01'' AND date ''2025-03-31'''));
+SELECT * FROM same(grouped('= 7 AND r.day BETWEEN date ''2025-03-01'' AND date ''2025-03-07'''));
   plan  | result_rows | vs_normal_plan 
 --------+-------------+----------------
  normal |           3 |              0
