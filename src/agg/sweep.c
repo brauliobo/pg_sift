@@ -16,6 +16,7 @@
 #include "agg/sweep.h"
 #include "agg/tseries_fast.h"
 #include "core/memtrack.h"
+#include "core/popcount.h"
 #include "core/store/ops.h"
 
 #define SWEEP_ACTIVE	64		/* the units whose zones may still hold rows above the next start, at most, for the estimate of what the sweep holds */
@@ -335,7 +336,7 @@ take_band(SiftV6Sweep *w, uint64 *left, uint32 b, uint16 n_raw)
 			if (w->bandof[row] == b)
 				w->sub.mask[x] |= UINT64CONST(1) << (row & 63);
 		}
-		w->sub.n_active += (uint16) __builtin_popcountll(w->sub.mask[x]);
+		w->sub.n_active += (uint16) sift_pc64(w->sub.mask[x]);
 		left[x] &= ~w->sub.mask[x];
 	}
 }
