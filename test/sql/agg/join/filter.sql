@@ -1,6 +1,6 @@
 -- An inner or semi lookup join on an integer leaf of Custom Scan (SiftAgg) tests the leaf against the keys of the loaded table before tuples are made
--- (sift.agg_join_filter; "Join Key Filters" of EXPLAIN ANALYZE): the units the keys' range misses are not read, the other rows are tested as a set.
--- Every statement is run with the filter, with sift.agg_join_filter = off and with sift.enable_agg = off: the rows (and the errors) must be the same.
+-- ("Join Key Filters" of EXPLAIN ANALYZE): the units the keys' range misses are not read, the other rows are tested as a set.
+-- Every statement is run twice and with sift.enable_agg = off: the rows (and the errors) must be the same.
 CREATE EXTENSION pg_sift;
 SET default_statistics_target = 10000;
 SET client_min_messages = warning;
@@ -38,15 +38,15 @@ ANALYZE ents; ANALYZE ents8; ANALYZE pairs; ANALYZE days; ANALYZE nothing; ANALY
 
 -- the filters and pruned units of an EXPLAIN ANALYZE, and whether the plan is the pushed one
 CREATE FUNCTION plan_of(q text) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE l text; r text := 'normal';
+DECLARE l text; pushed bool := false; workers text := ''; filters text := ''; pruned text := '';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAgg%' THEN r := 'SiftAgg'; END IF;
-		IF l ~ 'Join Key Filters: (\d+)' THEN r := r || ' key filters ' || substring(l from 'Join Key Filters: (\d+)'); END IF;
-		IF l ~ '[1-9]\d* pruned' THEN r := r || ' units pruned'; END IF;
-		IF l LIKE '%Workers Launched: _%' AND l NOT LIKE '%Workers Launched: 0%' THEN r := r || ' with workers'; END IF;
+		pushed := pushed OR l LIKE '%Custom Scan (SiftAgg%';
+		IF l ~ 'Join Key Filters: (\d+)' THEN filters := ' key filters ' || substring(l from 'Join Key Filters: (\d+)'); END IF;
+		IF l ~ 'pruned_(zone|skip)=[1-9]' THEN pruned := ' units pruned'; END IF;
+		IF l ~ 'Workers Launched: [1-9]' THEN workers := ' with workers'; END IF;
 	END LOOP;
-	RETURN r;
+	RETURN CASE WHEN pushed THEN 'SiftAgg' || workers || filters || pruned ELSE 'normal' END;
 END $$;
 
 CREATE FUNCTION same(q text) RETURNS TABLE (plan text, result_rows bigint, vs_no_filter bigint, vs_normal_plan bigint) LANGUAGE plpgsql AS $$
@@ -113,6 +113,11 @@ SELECT * FROM same($$WITH periods AS (SELECT * FROM (VALUES ('a', daterange('202
  ks AS MATERIALIZED (SELECT id FROM ents2 WHERE grp IN (7, 8)),
  rev AS (SELECT ev.id, ev.amount, periods.period AS bucket FROM ev JOIN periods ON ev.day <@ range JOIN ents2 e ON e.id = ev.dim_a_id JOIN ks ON ks.id = e.id)
  SELECT all_dates.period, count(DISTINCT rev.id) AS n, sum(rev.amount) AS total FROM all_dates LEFT JOIN rev ON rev.bucket = all_dates.period GROUP BY 1$$);
+-- count(DISTINCT rev.id) reads ev.id, no column of the index: the normal plan. Aggregates of the columns it holds join the calendar to the period of each event's pair
+SELECT * FROM same($$WITH periods AS (SELECT * FROM (VALUES ('a', daterange('2024-02-01', '2024-04-01', '[]')), ('b', daterange('2024-06-01', '2024-07-01', '[]')), ('c', daterange('2030-01-01', '2030-02-01', '[]'))) p (period, range)),
+ all_dates AS (SELECT period FROM periods),
+ rev AS (SELECT ev.amount, periods.period AS bucket FROM ev JOIN periods ON ev.day <@ range JOIN ents2 e ON e.id = ev.dim_a_id WHERE e.grp = 7)
+ SELECT all_dates.period, count(*) AS n, sum(rev.amount) AS total FROM all_dates LEFT JOIN rev ON rev.bucket = all_dates.period GROUP BY 1$$);
 -- a divisor that is zero only on entities outside the table's rows is never evaluated for their events, as in the normal plan; a zero on a matching one raises the same error
 SELECT * FROM same($$SELECT count(*) AS n, sum(amount / e.tier) AS s FROM ev JOIN ents e ON e.id = ev.dim_a_id WHERE e.country = 7 AND e.tier > 0$$);
 CREATE FUNCTION error_of(q text) RETURNS text LANGUAGE plpgsql AS $$
@@ -147,7 +152,7 @@ SELECT * FROM same($$SELECT e.label, count(*) AS n, sum(amount) AS s FROM ev_far
 -- no unit holds a histogram of dim_a_id (too many groups): the units left are scanned, and with the free parallel costs set above the workers price lower
 SELECT * FROM same($$SELECT count(*) AS n FROM ev_far WHERE dim_a_id IN (5001, 9000001, 14000001, 3)$$);
 
--- the cost of the SiftAgg node follows the units the keys leave: two entities cost less than all of them, and less with the filter than without
+-- the cost of the SiftAgg node follows the units the keys leave: two entities cost less than all of them, and less than the LEFT join that keeps every event (no filter)
 CREATE FUNCTION agg_cost_of(q text) RETURNS float8 LANGUAGE plpgsql AS $$
 DECLARE j json;
 BEGIN
@@ -157,9 +162,8 @@ BEGIN
 END $$;
 SELECT agg_cost_of($$SELECT e.label, count(*) FROM ev JOIN ents e ON e.id = ev.dim_a_id WHERE e.id IN (5, 4000) GROUP BY 1$$) <
        agg_cost_of($$SELECT e.label, count(*) FROM ev JOIN ents e ON e.id = ev.dim_a_id WHERE e.id < 15000 GROUP BY 1$$) AS fewer_keys_cost_less;
-CREATE TEMP TABLE with_filter AS SELECT agg_cost_of($$SELECT e.label, count(*) FROM ev JOIN ents e ON e.id = ev.dim_a_id WHERE e.id IN (5, 4000) GROUP BY 1$$) AS c;
-SELECT agg_cost_of($$SELECT e.label, count(*) FROM ev JOIN ents e ON e.id = ev.dim_a_id WHERE e.id IN (5, 4000) GROUP BY 1$$) > (SELECT c FROM with_filter) AS filter_costs_less;
-DROP TABLE with_filter;
+SELECT agg_cost_of($$SELECT e.label, count(*) FROM ev JOIN ents e ON e.id = ev.dim_a_id WHERE e.id IN (5, 4000) GROUP BY 1$$) <
+       agg_cost_of($$SELECT e.label, count(*) FROM ev LEFT JOIN ents e ON e.id = ev.dim_a_id AND e.id IN (5, 4000) GROUP BY 1$$) AS filter_costs_less;
 DROP FUNCTION agg_cost_of(text);
 
 DROP FUNCTION same(text);
