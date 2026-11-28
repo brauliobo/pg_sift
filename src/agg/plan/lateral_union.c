@@ -11,6 +11,7 @@
 #include "parser/parse_coerce.h"
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
+#include "utils/fmgroids.h"
 
 #include "agg/agg.h"
 #include "agg/plan/flat_rewrite.h"
@@ -136,19 +137,46 @@ distinct_from_earlier(const List *cols, int k, const SetOperationStmt *top)
 	return make_andclause(all);
 }
 
-/* SELECT CASE a.i .. END, .. FROM (VALUES (1), (2) ..) a(i) [WHERE CASE a.i WHEN 2 THEN <row 2 is new> .. ELSE true END] */
+/* SELECT CASE a.i WHEN 1 THEN cols[0][c] .. END for each column c, named names, of types and colls, FROM (VALUES (1), (2) ..) a(i) [WHERE keep, the condition of arm a.i] */
 static Query *
-arm_numbers(const Query *setop, const Arms *s)
+by_number(const List *cols, const List *names, const List *types, const List *colls, const List *keep)
 {
 	Query	   *q = makeNode(Query);
 	RangeTblEntry *values = makeNode(RangeTblEntry);
 	RangeTblRef *ref = makeNode(RangeTblRef);
+
+	values->rtekind = RTE_VALUES;
+	for (int k = 1; k <= list_length(cols); k++)
+		values->values_lists = lappend(values->values_lists, list_make1(makeConst(INT4OID, -1, InvalidOid, 4, Int32GetDatum(k), false, true)));
+	values->coltypes = list_make1_oid(INT4OID);
+	values->coltypmods = list_make1_int(-1);
+	values->colcollations = list_make1_oid(InvalidOid);
+	values->eref = makeAlias("arms", list_make1(makeString("i")));
+	values->inFromCl = true;
+	q->commandType = CMD_SELECT;
+	q->canSetTag = true;
+	q->rtable = list_make1(values);
+	for (int c = 0; c < list_length(names); c++)
+	{
+		List	   *v = NIL;
+
+		foreach_ptr(List, arm, cols)
+			v = lappend(v, list_nth(arm, c));
+		q->targetList = lappend(q->targetList, makeTargetEntry(by_arm(v, list_nth_oid(types, c), list_nth_oid(colls, c)), c + 1, list_nth(names, c), false));
+	}
+	ref->rtindex = 1;
+	q->jointree = makeFromExpr(list_make1(ref), keep != NIL ? (Node *) by_arm((List *) keep, BOOLOID, InvalidOid) : NULL);
+	return q;
+}
+
+/* the set operation's: [WHERE CASE a.i WHEN 2 THEN <row 2 is new> .. ELSE true END] for a UNION */
+static Query *
+arm_numbers(const Query *setop, const Arms *s)
+{
 	List	   *cols = NIL;
 	List	   *keep = NIL;
-	int			n = list_length(s->arms);
-	ListCell   *type = list_head(s->top->colTypes),
-			   *coll = list_head(s->top->colCollations);
-	AttrNumber	resno = 0;
+	List	   *names = NIL;
+	Query	   *q;
 
 	foreach_node(Query, arm, s->arms)
 	{
@@ -158,38 +186,17 @@ arm_numbers(const Query *setop, const Arms *s)
 			return NULL;
 		cols = lappend(cols, c);
 	}
-	values->rtekind = RTE_VALUES;
-	for (int k = 1; k <= n; k++)
-		values->values_lists = lappend(values->values_lists, list_make1(makeConst(INT4OID, -1, InvalidOid, 4, Int32GetDatum(k), false, true)));
-	values->coltypes = list_make1_oid(INT4OID);
-	values->coltypmods = list_make1_int(-1);
-	values->colcollations = list_make1_oid(InvalidOid);
-	values->eref = makeAlias("arms", list_make1(makeString("i")));
-	values->inFromCl = true;
-	q->commandType = CMD_SELECT;
-	q->querySource = setop->querySource;
-	q->canSetTag = true;
-	q->rtable = list_make1(values);
 	foreach_node(TargetEntry, te, setop->targetList)
-	{
-		List	   *v = NIL;
-
-		if (te->resjunk)
-			continue;
-		foreach_ptr(List, c, cols)
-			v = lappend(v, list_nth(c, resno));
-		q->targetList = lappend(q->targetList, makeTargetEntry(by_arm(v, lfirst_oid(type), lfirst_oid(coll)), ++resno, te->resname, false));
-		type = lnext(s->top->colTypes, type);
-		coll = lnext(s->top->colCollations, coll);
-	}
+		if (!te->resjunk)
+			names = lappend(names, te->resname);
 	if (!s->top->all)
 	{
 		keep = lappend(keep, makeBoolConst(true, false));
-		for (int k = 1; k < n; k++)
+		for (int k = 1; k < list_length(cols); k++)
 			keep = lappend(keep, distinct_from_earlier(cols, k, s->top));
 	}
-	ref->rtindex = 1;
-	q->jointree = makeFromExpr(list_make1(ref), keep != NIL ? (Node *) by_arm(keep, BOOLOID, InvalidOid) : NULL);
+	q = by_number(cols, names, s->top->colTypes, s->top->colCollations, keep);
+	q->querySource = setop->querySource;
 	return q;
 }
 
@@ -204,6 +211,35 @@ raising_cols(const Query *arms)
 		if (all || agg_node_may_raise((Node *) te->expr))
 			raising = bms_add_member(raising, te->resno);
 	return raising;
+}
+
+/*
+ * LATERAL unnest(ARRAY[e1, e2 ..]) x of expressions of the relations before it: one row of each element for each of their rows, as a UNION ALL of the elements' rows; NULL when rte is
+ * not one (the expressions call no set-returning or volatile function and read no sub-select)
+ */
+static Query *
+array_of_rows(const RangeTblEntry *rte)
+{
+	const RangeTblFunction *f = rte->rtekind == RTE_FUNCTION && list_length(rte->functions) == 1 ? linitial(rte->functions) : NULL;
+	const FuncExpr *fn = f != NULL && IsA(f->funcexpr, FuncExpr) ? (const FuncExpr *) f->funcexpr : NULL;
+	const ArrayExpr *arr;
+	List	   *cols = NIL;
+
+	if (fn == NULL || !rte->lateral || rte->funcordinality || fn->funcid != F_UNNEST_ANYARRAY || list_length(fn->args) != 1 || !IsA(linitial(fn->args), ArrayExpr) ||
+		list_length(rte->eref->colnames) != 1)
+		return NULL;
+	arr = linitial(fn->args);
+	if (arr->multidims || arr->elements == NIL || !contain_vars_of_level((Node *) arr, 0) || contain_volatile_functions((Node *) arr) ||
+		expression_returns_set((Node *) arr) || checkExprHasSubLink((Node *) arr))
+		return NULL;
+	foreach_ptr(Node, e, arr->elements)
+	{
+		Node	   *c = copyObject(e);
+
+		IncrementVarSublevelsUp(c, 1, 0);
+		cols = lappend(cols, list_make1(c));
+	}
+	return by_number(cols, list_make1(strVal(linitial(rte->eref->colnames))), list_make1_oid(arr->element_typeid), list_make1_oid(exprCollation((Node *) arr)), NIL);
 }
 
 /* the sub-select of the arms' numbers that the lateral set operation sub of rte stands for; NULL when it is not one */
@@ -240,11 +276,16 @@ walk(Node *n, Walk *w)
 	{
 		Query	   *arms = union_of_rows(rte);
 
+		if (arms == NULL)
+			arms = array_of_rows(rte);
 		if (arms == NULL || !sift_agg_lateral_raising_ok((Query *) n, foreach_current_index(rte) + 1, raising_cols(arms)))
 			continue;
 		w->found = true;
-		if (w->apply)
-			rte->subquery = arms;
+		if (!w->apply)
+			continue;
+		rte->rtekind = RTE_SUBQUERY;
+		rte->subquery = arms;
+		rte->functions = NIL;
 	}
 	return query_tree_walker((Query *) n, walk, w, 0);
 }
