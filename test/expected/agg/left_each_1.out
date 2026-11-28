@@ -46,7 +46,7 @@ SELECT * FROM check_query('child', $q$
 $q$);
  label | scan | same |                                               outcome                                                
 -------+------+------+------------------------------------------------------------------------------------------------------
- child | f    | t    | [{"n": 14572, "ids": 14572, "category": "low"}, {"n": 20000, "ids": 20000, "category": "all"}, {"n":
+ child | t    | t    | [{"n": 14572, "ids": 14572, "category": "low"}, {"n": 20000, "ids": 20000, "category": "all"}, {"n":
 (1 row)
 
 -- a child that reads the member another way: the normal plan; a read of the key: the scan
@@ -84,7 +84,7 @@ SELECT * FROM check_query('excluded row', $q$SELECT c.category, count(*) AS n FR
    WHERE f.id < 20000 GROUP BY 1$q$);
     label     | scan | same |                                               outcome                                               
 --------------+------+------+-----------------------------------------------------------------------------------------------------
- excluded row | f    | t    | [{"n": 14571, "category": "low"}, {"n": 19999, "category": "all"}, {"n": 5428, "category": "high"}]
+ excluded row | t    | t    | [{"n": 14571, "category": "low"}, {"n": 19999, "category": "all"}, {"n": 5428, "category": "high"}]
 (1 row)
 
 SELECT * FROM check_query('int out of range', $q$SELECT c.category, count(*) AS n FROM facts f LEFT JOIN LATERAL jsonb_each(f.metrics) r ON r.key = 'm_total'
@@ -92,7 +92,7 @@ SELECT * FROM check_query('int out of range', $q$SELECT c.category, count(*) AS 
    WHERE f.id = 20001 GROUP BY 1$q$);
       label       | scan | same |          outcome           
 ------------------+------+------+----------------------------
- int out of range | f    | t    | 22003 integer out of range
+ int out of range | t    | t    | 22003 integer out of range
 (1 row)
 
 -- a JSON null member is NULL in PostgreSQL 18 and an error before it (the text is not compared: it depends on the version)

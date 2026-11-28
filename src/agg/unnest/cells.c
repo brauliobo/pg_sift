@@ -10,6 +10,7 @@
 #include "agg/safety.h"
 #include "agg/settings.h"
 #include "agg/unnest/cells.h"
+#include "agg/unnest/jsonb.h"
 
 /* The aggregate counts the elements, or counts or reads a column of them as it is */
 static bool
@@ -90,7 +91,7 @@ spec_ok(const SiftV6Spec *spec)
 	if (spec->nbins != 0 || spec->nfuncs != 0 || spec->text_queries != NIL || spec->jsonqual != NIL || spec->vqual != NIL || spec->genref != NIL || spec->constant_groups ||
 		spec->lock_k != 0 || spec->rows || spec->affine || spec->naggs < 1 || spec->is_table || spec->tid_range || spec->indexqual != NIL)
 		return false;
-	if (x == NULL || !x->unnest || x->ndims != 0 || x->nrcol != 0 || x->ntests != 0 || x->resid != NIL || x->jexpr != NIL || x->elem.left || x->elem.semi)
+	if (x == NULL || !x->unnest || x->ndims != 0 || x->nrcol != 0 || x->ntests != 0 || x->resid != NIL || x->jexpr != NIL || x->elem.left || x->elem.semi || sift_v6_elem_null_cast_raises(&x->elem))
 		return false;
 	for (int c = 0; c < x->elem.ncols; c++)
 		if (x->elem.col_kind[c])

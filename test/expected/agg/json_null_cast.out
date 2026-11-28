@@ -1,5 +1,5 @@
--- The cast of a JSON null to a number or boolean is NULL in PostgreSQL 18 and an error before it. The scan reads the NULL slot of the leaf, so before 18 the jsonb
--- cast of a leaf keeps the normal plan (which raises for a JSON null), while `->>` and its cast (NULL in every version) keep the scan.
+-- PostgreSQL 17 raises when casting a JSON null to a number or boolean. A direct leaf cast keeps the native plan there. The map integer cast evaluates a JSON null
+-- member in PostgreSQL, and the text extraction `->>` yields SQL NULL on both versions.
 -- Every result below is the same with the scan off and on; the columns say what differs by version: `scan` (pushed as the version allows) and `raises`.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
@@ -30,11 +30,11 @@ BEGIN
   FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP found := found OR line LIKE '%Custom Scan (SiftAgg%'; END LOOP;
   RETURN found;
 END $$;
--- jnull: the query casts a leaf that holds a JSON null. scan: it runs in the scan, which a jsonb cast does from 18 on; raises: it fails, as before 18 it must
-CREATE FUNCTION check_query(name text, q text, jnull bool, jsonb_cast bool DEFAULT true) RETURNS TABLE (label text, scan bool, same bool, raises bool) LANGUAGE plpgsql AS $$
+-- jnull marks a cast that reaches a JSON null. pg17_native marks a cast that stays in the native plan on PostgreSQL 17.
+CREATE FUNCTION check_query(name text, q text, jnull bool, pg17_native bool DEFAULT true) RETURNS TABLE (label text, scan bool, same bool, raises bool) LANGUAGE plpgsql AS $$
 DECLARE old bool := current_setting('server_version_num')::int < 180000;
 BEGIN
-  RETURN QUERY SELECT name, runs_in_scan(q) = NOT (jsonb_cast AND old), outcome(q, false) = outcome(q, true), (outcome(q, true) = 'error 22023') = (jnull AND old);
+  RETURN QUERY SELECT name, runs_in_scan(q) = NOT (pg17_native AND old), outcome(q, false) = outcome(q, true), (outcome(q, true) = 'error 22023') = (jnull AND old);
 END $$;
 SELECT * FROM check_query('cast of a path', $q$SELECT id % 3 AS g, count(*) AS n, sum((doc -> 'k')::float8) AS total FROM docs GROUP BY 1$q$, true);
      label      | scan | same | raises 
@@ -46,6 +46,18 @@ SELECT * FROM check_query('cast of a member', $q$SELECT r.key, count(*) AS n, su
       label       | scan | same | raises 
 ------------------+------+------+--------
  cast of a member | t    | t    | t
+(1 row)
+
+SELECT * FROM check_query('integer cast of a member', $q$SELECT r.key, sum(r.value::int) AS total FROM dim_b LEFT JOIN LATERAL jsonb_each(doc) r ON r.key = 'k' GROUP BY 1$q$, true, false);
+          label           | scan | same | raises 
+--------------------------+------+------+--------
+ integer cast of a member | t    | t    | t
+(1 row)
+
+SELECT * FROM check_query('integer cast of an absent member', $q$SELECT r.key, sum(r.value::int) AS total FROM dim_b LEFT JOIN LATERAL jsonb_each(doc) r ON r.key = 'missing' GROUP BY 1$q$, false, false);
+              label               | scan | same | raises 
+----------------------------------+------+------+--------
+ integer cast of an absent member | t    | t    | t
 (1 row)
 
 SELECT * FROM check_query('integer cast of a path', $q$SELECT id % 3 AS g, sum((doc -> 'k')::int) AS total FROM docs GROUP BY 1$q$, true);

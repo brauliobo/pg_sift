@@ -179,7 +179,7 @@ SELECT same(q) FROM unnest(ARRAY[
  same normal ok SELECT kv.key, count(*) FROM em o, jsonb_each(o.metrics) kv WHERE kv.value::float8 > 3 GROUP BY 1
  same node ok SELECT kv.key, count(*) FROM em o, jsonb_each(o.metrics) kv WHERE kv.key LIKE '%a' GROUP BY 1
  same node ok SELECT kv.key, count(*) FROM em o, jsonb_each(o.metrics) kv WHERE kv.key NOT LIKE 'check%' GROUP BY 1
- same normal ok SELECT kv.key, sum(kv.value::int4) FROM em o, jsonb_each(o.metrics) kv WHERE kv.key = 'packaging' GROUP BY 1
+ same node ok SELECT kv.key, sum(kv.value::int4) FROM em o, jsonb_each(o.metrics) kv WHERE kv.key = 'packaging' GROUP BY 1
  same normal ok SELECT kv.key, count(kv.value) FROM em o, jsonb_each(o.metrics) kv GROUP BY 1
  same normal ok SELECT kv.key, avg(kv.value::float8), avg((kv.value #>> '{}')::float8) FROM em o, jsonb_each(o.metrics) kv GROUP BY 1
 (7 rows)
@@ -193,7 +193,7 @@ SELECT same(q) FROM unnest(ARRAY[
 ]) q;
                                                                 same                                                                 
 -------------------------------------------------------------------------------------------------------------------------------------
- same normal ok SELECT kv.key, sum(kv.value::int4), count(*) FROM ei o, jsonb_each(o.c) kv GROUP BY 1
+ same node ok SELECT kv.key, sum(kv.value::int4), count(*) FROM ei o, jsonb_each(o.c) kv GROUP BY 1
  same node ok SELECT kv.key, sum((kv.value #>> '{}')::int4), max((kv.value #>> '{}')::int4) FROM ei o, jsonb_each(o.c) kv GROUP BY 1
  same node ok SELECT m.key, sum(m.value::int4), min(m.value::int4) FROM ei o, jsonb_each_text(o.c) m GROUP BY 1
  same normal ok SELECT kv.key, sum(kv.value::float8) FROM ei o, jsonb_each(o.c) kv GROUP BY 1
