@@ -663,7 +663,7 @@ table	exists_in_table	scan	0.13	0.53
 table	expression_key	scan	0.093	0.37
 table	filter_clauses	scan	0.10	0.40
 table	flat_list	scan	0.12	0.50
-table	float_metric	scan	0.023	0.091
+table	float_metric	scan	0.079	0.32
 table	float_sum_unrounded	scan	0.023	0.091
 table	global	scan	0.069	0.28
 table	gpu_dense_multi_agg	scan	0.053	0.21
@@ -681,7 +681,7 @@ table	join_filter_on_lookup_column	scan	0.11	0.43
 table	join_month	normal	-	-
 table	join_other_fact_filter	normal	-	-
 table	join_spans_values	normal	-	-
-table	join_tier	normal	-	-
+table	join_tier	scan	0.076	0.30
 table	join_two_lookups	either	0.49	1.9
 table	jsonb_contains_negation	normal	-	-
 table	jsonb_presence_leaf	normal	-	-
@@ -754,7 +754,7 @@ table	spine_span_kind	normal	-	-
 table	star_left_dim	normal	-	-
 table	star_selective_dim	scan	0.031	0.12
 table	star_snowflake_sip	normal	0.51	2.0
-table	star_two_dims	normal	-	-
+table	star_two_dims	scan	0.037	0.15
 table	sub_latest_id_per_parent	normal	28	110
 table	sub_latest_time_per_parent	normal	28	110
 table	sub_latest_time_rare_status	either	0.64	2.5
