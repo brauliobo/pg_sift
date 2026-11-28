@@ -552,7 +552,7 @@ int_key(Oid typid)
 	return cls == SV6C_I32 || cls == SV6C_I64;
 }
 
-/* the join needs the lookup of this node: the planner of the star join or of the unnest alone takes every other, and the push of the keys into the scan (join/push.h) the aggregates of a semi join of a small table */
+/* the join needs the lookup of this node: the planner of the star join (of tables, not of their joins) or of the unnest alone takes every other, and the push of the keys into the scan (join/push.h) the aggregates of a semi join of a small table */
 static bool
 needs_lookup(PlannerInfo *root, const SiftV6JoinShape *sh, bool rows)
 {
@@ -562,7 +562,7 @@ needs_lookup(PlannerInfo *root, const SiftV6JoinShape *sh, bool rows)
 	{
 		const SiftV6JoinDim *d = &sh->dim[i];
 
-		if (d->lateral || d->nkeys == 0 || d->on != NIL || (d->mode == SV6J_INNER_EQUI && bms_membership(d->rels) != BMS_SINGLETON))
+		if (d->lateral || d->nkeys == 0 || d->on != NIL || d->rel->reloptkind != RELOPT_BASEREL || (d->mode == SV6J_INNER_EQUI && bms_membership(d->rels) != BMS_SINGLETON))
 			return true;
 		if (d->mode == SV6J_SEMI_EQUI && (rows || sh->nd > 1 || bms_membership(d->rels) != BMS_SINGLETON || !sift_v6_push_small_side(root, d->rel)))
 			return true;
@@ -671,15 +671,25 @@ rows_shape_ok(PlannerInfo *root, const SiftV6JoinShape *sh)
 }
 
 static bool
-shape_of(PlannerInfo *root, Relids base, SiftV6JoinShape *sh, bool rows)
+shape_ok(PlannerInfo *root, Relids base, SiftV6JoinShape *sh, bool rows)
 {
-	if (!sift_v6_join_make_dims(root, base, sh) || !dim_rels_ok(root, sh) || !equivalence_keys(root, base, sh))
+	if (!dim_rels_ok(root, sh) || !equivalence_keys(root, base, sh))
 		return false;
 	sift_v6_join_chain_dims(root, sh);
 	if (!join_clauses(root, base, sh) || !dims_fit(root, sh) || !sift_v6_exists_main_unique(root, sh))
 		return false;
 	return pairs_ok(sh) && needs_lookup(root, sh, rows) && preserved_ok(root, sh) && (!sh->semi || semi_resid_ok(root, sh)) && sift_v6_join_elem_nest_ok(sh) &&
 		(sh->splits == NIL || sh->resid == NIL);
+}
+
+/* the dimension of each relation, else the join of the others as one (sift_v6_join_one_dim) */
+static bool
+shape_of(PlannerInfo *root, RelOptInfo *input_rel, Relids base, SiftV6JoinShape *sh, bool rows)
+{
+	if (sift_v6_join_make_dims(root, base, sh) && shape_ok(root, base, sh, rows))
+		return true;
+	*sh = (SiftV6JoinShape) {.fact = sh->fact,.elem = sh->elem,.rte = sh->rte};
+	return sift_v6_join_one_dim(root, input_rel->relids, sh) && shape_ok(root, base, sh, rows);
 }
 
 static bool
@@ -936,7 +946,7 @@ try_fact(PlannerInfo *root, RelOptInfo *output_rel, RelOptInfo *fact, RelOptInfo
 	double		guess;
 
 	js.sh = &sh;
-	if (!(elem != NULL ? sift_v6_plan_fact_ok(root, fact) && sift_v6_unnest_rte_joined(root, fact, elem, &sh.rte) : sift_v6_join_fact_ok(root, fact)) || !shape_of(root, base, &sh, js.topk > 0) ||
+	if (!(elem != NULL ? sift_v6_plan_fact_ok(root, fact) && sift_v6_unnest_rte_joined(root, fact, elem, &sh.rte) : sift_v6_join_fact_ok(root, fact)) || !shape_of(root, js.input_rel, base, &sh, js.topk > 0) ||
 		(js.topk > 0 && !rows_shape_ok(root, &sh)))
 		return;
 	plan_dims(root, &sh);

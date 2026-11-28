@@ -224,6 +224,19 @@ sift_v6_join_make_dims(PlannerInfo *root, Relids base, SiftV6JoinShape *sh)
 	return sh->nd > 0 || sh->elem != NULL;
 }
 
+bool
+sift_v6_join_one_dim(PlannerInfo *root, Relids rels, SiftV6JoinShape *sh)
+{
+	Relids		rest = bms_del_member(bms_copy(rels), sh->fact->relid);
+
+	if (sh->elem != NULL || root->join_info_list == NIL)
+		return false;
+	foreach_node(SpecialJoinInfo, sj, root->join_info_list)
+		if (bms_is_member(sh->fact->relid, sj->min_lefthand) || bms_is_member(sh->fact->relid, sj->min_righthand))
+			return false;
+	return sift_v6_join_add_dim(sh, rest, SV6J_INNER_EQUI);
+}
+
 double
 sift_v6_join_guessed_keys(PlannerInfo *root, const SiftV6JoinShape *sh, double input_rows)
 {

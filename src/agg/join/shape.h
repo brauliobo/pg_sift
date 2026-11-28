@@ -60,6 +60,8 @@ extern bool sift_v6_join_add_expr_key(SiftV6JoinDim *d, const Node *probe, const
 extern bool sift_v6_join_add_dim(SiftV6JoinShape *sh, Relids rels, SiftV6JoinMode mode);
 /* the dimensions in the order the pipe probes them: a join of inner relations, then the others in the order the statement joins them, each probing columns of the relations before it */
 extern bool sift_v6_join_make_dims(PlannerInfo *root, Relids base, SiftV6JoinShape *sh);
+/* the relations the fact table joins by inner joins alone, with the special joins among them, as one dimension: the join of them PostgreSQL made (rels: those of the statement) */
+extern bool sift_v6_join_one_dim(PlannerInfo *root, Relids rels, SiftV6JoinShape *sh);
 
 /* How many times more keys than PostgreSQL counts the inner and semi dimensions of one relation on one column of the fact pass to it (sift_v6_lookups_guess) */
 extern double sift_v6_join_guessed_keys(PlannerInfo *root, const SiftV6JoinShape *sh, double input_rows);
