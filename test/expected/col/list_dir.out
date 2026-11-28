@@ -1,12 +1,272 @@
 -- the lists of a jsonb document (paths 'tags[] text, ids[] int4'): a point directory lists the rows that own each value, once however many times the row holds it, and a test on a value reads those rows
 -- and not the units. Every query runs with and without the pushdown and the rows must be the same; the shapes with 'scan' ran the pushdown. The same after every kind of write, and col_verify checks the
 -- directory against the chunks each time.
+-- First on Format 2.0 indexes, then on Format 1 ones.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
 SET random_page_cost = 1000;
 SET client_min_messages = warning;
+SET sift.test_create_format1 = off;
+\ir test/common/sql/col/list_dir.sql
+-- the shapes of col/list_dir on the indexes of the format the session creates (sift.test_create_format1)
+CREATE FUNCTION gen(a int, b int) RETURNS TABLE(id int, doc jsonb) LANGUAGE sql AS $$
+	SELECT i, jsonb_strip_nulls(jsonb_build_object('tags', CASE WHEN i % 13 = 0 THEN NULL::jsonb WHEN i % 17 = 0 THEN '[]'::jsonb WHEN i % 19 = 0 THEN '["t1", null, "u1", "t1"]'::jsonb
+	                                          ELSE jsonb_build_array('t' || i % 500, 'u' || i % 3, 'w' || i % 1000) END,
+	                             'ids', CASE WHEN i % 11 = 0 THEN NULL::jsonb WHEN i % 23 = 0 THEN '[]'::jsonb WHEN i % 29 = 0 THEN '[1, null, 7]'::jsonb
+	                                         ELSE jsonb_build_array(i % 400, i % 5 + 1000, i % 7 + 2000) END))
+	FROM generate_series(a, b) i $$;
+CREATE TABLE ld (id int, doc jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO ld SELECT * FROM gen(1, 30000);
+CREATE INDEX ld_col ON ld USING sift_col (id, doc) WITH (paths = 'doc.tags[] text, doc.ids[] int4');
+VACUUM (FREEZE, ANALYZE) ld;
+SELECT sift.col_verify('ld_col', true);
+ col_verify 
+------------
+ 
+(1 row)
+
+CREATE FUNCTION chk(q text) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.agg_check_outcome(q) $$;
+CREATE FUNCTION shapes(tag text, t text) RETURNS TABLE(shape text, result text) LANGUAGE sql AS $$
+	SELECT tag || ' ' || s.name, chk(format(s.q, t)) FROM (VALUES
+		('rare', $q$SELECT count(*) AS c, sum(id) AS s FROM %1$I WHERE doc @> '{"tags": ["t7"]}'$q$),
+		('common', $q$SELECT count(*) AS c, sum(id) AS s FROM %1$I WHERE doc @> '{"tags": ["u1"]}'$q$),
+		('two', $q$SELECT count(*) AS c, sum(id) AS s FROM %1$I WHERE doc @> '{"tags": ["t7", "u1"]}'$q$),
+		('absent', $q$SELECT count(*) AS c FROM %1$I WHERE doc @> '{"tags": ["zz"]}'$q$),
+		('exists', $q$SELECT count(*) AS c, sum(id) AS s FROM %1$I WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'tags') e WHERE e = 'w5')$q$),
+		('exists in', $q$SELECT count(*) AS c FROM %1$I WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'tags') e WHERE e IN ('t7', 'w999', 'zz'))$q$),
+		('not exists', $q$SELECT count(*) AS c FROM %1$I WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'tags') e WHERE e = 'u2')$q$),
+		('null element', $q$SELECT count(*) AS c FROM %1$I WHERE doc @> '{"tags": ["t1"]}' AND id %% 19 = 0$q$),
+		('group', $q$SELECT doc->'tags'->>1 AS u, count(*) AS c FROM %1$I WHERE doc @> '{"tags": ["t7"]}' GROUP BY 1$q$),
+		('int contains', $q$SELECT count(*) AS c, sum(id) AS s FROM %1$I WHERE doc @> '{"ids": [7]}'$q$),
+		('int two', $q$SELECT count(*) AS c FROM %1$I WHERE doc @> '{"ids": [7, 2003]}'$q$),
+		('int exists', $q$SELECT count(*) AS c FROM %1$I WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(doc->'ids') e WHERE CASE WHEN jsonb_typeof(e) = 'number' THEN (e)::int END = 2004)$q$),
+		('int null element', $q$SELECT count(*) AS c FROM %1$I WHERE doc @> '{"ids": [1]}'$q$)) s(name, q) $$;
+SELECT * FROM shapes('built', 'ld');
+         shape          |   result   
+------------------------+------------
+ built rare             | scan same
+ built common           | scan same
+ built two              | scan same
+ built absent           | scan same
+ built exists           | scan same
+ built exists in        | scan same
+ built not exists       | scan same
+ built null element     | scan same
+ built group            | plain same
+ built int contains     | scan same
+ built int two          | scan same
+ built int exists       | plain same
+ built int null element | scan same
+(13 rows)
+
+INSERT INTO ld SELECT * FROM gen(30001, 34000);
+SELECT * FROM shapes('insert', 'ld');
+          shape          |   result   
+-------------------------+------------
+ insert rare             | scan same
+ insert common           | scan same
+ insert two              | scan same
+ insert absent           | scan same
+ insert exists           | scan same
+ insert exists in        | scan same
+ insert not exists       | scan same
+ insert null element     | scan same
+ insert group            | plain same
+ insert int contains     | scan same
+ insert int two          | scan same
+ insert int exists       | plain same
+ insert int null element | scan same
+(13 rows)
+
+UPDATE ld SET doc = jsonb_build_object('tags', jsonb_build_array('t7', 't' || id % 500), 'ids', jsonb_build_array(7, id % 400)) WHERE id % 11 = 0;
+SELECT * FROM shapes('update', 'ld');
+          shape          |   result   
+-------------------------+------------
+ update rare             | scan same
+ update common           | scan same
+ update two              | scan same
+ update absent           | scan same
+ update exists           | scan same
+ update exists in        | scan same
+ update not exists       | scan same
+ update null element     | scan same
+ update group            | plain same
+ update int contains     | scan same
+ update int two          | scan same
+ update int exists       | plain same
+ update int null element | scan same
+(13 rows)
+
+DELETE FROM ld WHERE id % 7 = 0;
+SELECT * FROM shapes('delete', 'ld');
+          shape          |   result   
+-------------------------+------------
+ delete rare             | scan same
+ delete common           | scan same
+ delete two              | scan same
+ delete absent           | scan same
+ delete exists           | scan same
+ delete exists in        | scan same
+ delete not exists       | scan same
+ delete null element     | scan same
+ delete group            | plain same
+ delete int contains     | scan same
+ delete int two          | scan same
+ delete int exists       | plain same
+ delete int null element | scan same
+(13 rows)
+
+SELECT sift.col_verify('ld_col', true);
+ col_verify 
+------------
+ 
+(1 row)
+
+VACUUM ld;
+SELECT * FROM shapes('vacuum', 'ld');
+          shape          |   result   
+-------------------------+------------
+ vacuum rare             | scan same
+ vacuum common           | scan same
+ vacuum two              | scan same
+ vacuum absent           | scan same
+ vacuum exists           | scan same
+ vacuum exists in        | scan same
+ vacuum not exists       | scan same
+ vacuum null element     | scan same
+ vacuum group            | plain same
+ vacuum int contains     | scan same
+ vacuum int two          | scan same
+ vacuum int exists       | plain same
+ vacuum int null element | scan same
+(13 rows)
+
+SELECT sift.col_merge('ld_col', true) > 0 AS merged;
+ merged 
+--------
+ t
+(1 row)
+
+SELECT * FROM shapes('merge', 'ld');
+         shape          |   result   
+------------------------+------------
+ merge rare             | scan same
+ merge common           | scan same
+ merge two              | scan same
+ merge absent           | scan same
+ merge exists           | scan same
+ merge exists in        | scan same
+ merge not exists       | scan same
+ merge null element     | scan same
+ merge group            | plain same
+ merge int contains     | scan same
+ merge int two          | scan same
+ merge int exists       | plain same
+ merge int null element | scan same
+(13 rows)
+
+INSERT INTO ld SELECT * FROM gen(40001, 44000);
+SELECT sift.col_merge('ld_col', true) > 0 AS merged;
+ merged 
+--------
+ f
+(1 row)
+
+SELECT * FROM shapes('merge2', 'ld');
+          shape          |   result   
+-------------------------+------------
+ merge2 rare             | scan same
+ merge2 common           | scan same
+ merge2 two              | scan same
+ merge2 absent           | scan same
+ merge2 exists           | scan same
+ merge2 exists in        | scan same
+ merge2 not exists       | scan same
+ merge2 null element     | scan same
+ merge2 group            | plain same
+ merge2 int contains     | scan same
+ merge2 int two          | scan same
+ merge2 int exists       | plain same
+ merge2 int null element | scan same
+(13 rows)
+
+SELECT sift.col_verify('ld_col', true);
+ col_verify 
+------------
+ 
+(1 row)
+
+REINDEX INDEX ld_col;
+SELECT * FROM shapes('reindex', 'ld');
+          shape           |   result   
+--------------------------+------------
+ reindex rare             | scan same
+ reindex common           | scan same
+ reindex two              | scan same
+ reindex absent           | scan same
+ reindex exists           | scan same
+ reindex exists in        | scan same
+ reindex not exists       | scan same
+ reindex null element     | scan same
+ reindex group            | plain same
+ reindex int contains     | scan same
+ reindex int two          | scan same
+ reindex int exists       | plain same
+ reindex int null element | scan same
+(13 rows)
+
+-- the integers and strings of lists that hold other JSON values, nulls and no list at all: a row the leaves cannot hold is decided by its heap row
+CREATE TABLE lo (id int, doc jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO lo SELECT i, (CASE i % 12 WHEN 0 THEN '{"ids": [7.0, 1], "tags": ["7"]}' WHEN 1 THEN '{"ids": ["7", 2], "tags": [7]}' WHEN 2 THEN '{"ids": [1.5, 7]}' WHEN 3 THEN '{"ids": [null], "tags": [null]}'
+	WHEN 4 THEN '{"ids": 7, "tags": "t3"}' WHEN 5 THEN '{"ids": [9999999999, 7]}' WHEN 6 THEN '{"ids": [[7]], "tags": [["t3"]]}' WHEN 7 THEN '{"ids": [{"a": 7}]}' WHEN 8 THEN '{"x": 1}'
+	WHEN 9 THEN '[1]' WHEN 10 THEN NULL ELSE jsonb_build_object('ids', jsonb_build_array(i % 50, 7, -3), 'tags', jsonb_build_array('t' || i % 9, '7')) END)::jsonb
+FROM generate_series(1, 30000) i;
+CREATE INDEX lo_col ON lo USING sift_col (id, doc) WITH (paths = 'doc.tags[] text, doc.ids[] int4');
+VACUUM (FREEZE, ANALYZE) lo;
+SELECT s.name, chk(s.q) FROM (VALUES
+	('int', $q$SELECT count(*) AS c, sum(id) AS s FROM lo WHERE doc @> '{"ids": [7]}'$q$),
+	('int two', $q$SELECT count(*) AS c FROM lo WHERE doc @> '{"ids": [7, -3]}'$q$),
+	('int out of range', $q$SELECT count(*) AS c FROM lo WHERE doc @> '{"ids": [9999999999]}'$q$),
+	('int not true', $q$SELECT count(*) AS c FROM lo WHERE (doc @> '{"ids": [7]}') IS NOT TRUE$q$),
+	('int filter', $q$SELECT count(*) FILTER (WHERE doc @> '{"ids": [7]}') AS a, count(*) AS c FROM lo$q$),
+	('int or', $q$SELECT count(*) AS c FROM lo WHERE doc @> '{"ids": [7]}' OR id < 10$q$),
+	('text number', $q$SELECT count(*) AS c FROM lo WHERE doc @> '{"tags": ["7"]}'$q$),
+	('exists', $q$SELECT count(*) AS c FROM lo WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'tags') e WHERE e = 't3')$q$),
+	('not exists', $q$SELECT count(*) AS c FROM lo WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'tags') e WHERE e = 't3')$q$),
+	('exists lists', $q$SELECT count(*) AS c, sum(id) AS s FROM lo WHERE id % 12 <> 4 AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'tags') e WHERE e = 't3')$q$),
+	('exists number', $q$SELECT count(*) AS c FROM lo WHERE id % 12 <> 4 AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'tags') e WHERE e = '7')$q$)) s(name, q);
+       name       |                     chk                      
+------------------+----------------------------------------------
+ int              | scan same
+ int two          | scan same
+ int out of range | plain same
+ int not true     | scan same
+ int filter       | scan same
+ int or           | scan same
+ text number      | scan same
+ exists           | error: cannot extract elements from a scalar
+ not exists       | error: cannot extract elements from a scalar
+ exists lists     | scan same
+ exists number    | scan same
+(11 rows)
+
+DROP TABLE lo;
+-- a value no row owns is answered by the directory: no unit is read and no heap row vetted
+CREATE FUNCTION reads(q text) RETURNS SETOF text LANGUAGE sql AS $$ SELECT * FROM sift_helpers.plan_units_and_rows_lines(q) $$;
+SELECT * FROM reads($q$SELECT count(*) FROM ld WHERE doc @> '{"tags": ["zz"]}'$q$);
+                  reads                  
+-----------------------------------------
+ Units: 0 read, 3 pruned
+ Rows: 0 scanned, 0 aggregated, 1 groups
+(2 rows)
+
+DROP TABLE ld;
+DROP FUNCTION gen(int, int), chk(text), shapes(text, text), reads(text);
+SET sift.test_create_format1 = on;
+\ir test/common/sql/col/list_dir.sql
+-- the shapes of col/list_dir on the indexes of the format the session creates (sift.test_create_format1)
 CREATE FUNCTION gen(a int, b int) RETURNS TABLE(id int, doc jsonb) LANGUAGE sql AS $$
 	SELECT i, jsonb_strip_nulls(jsonb_build_object('tags', CASE WHEN i % 13 = 0 THEN NULL::jsonb WHEN i % 17 = 0 THEN '[]'::jsonb WHEN i % 19 = 0 THEN '["t1", null, "u1", "t1"]'::jsonb
 	                                          ELSE jsonb_build_array('t' || i % 500, 'u' || i % 3, 'w' || i % 1000) END,
@@ -213,6 +473,42 @@ SELECT * FROM shapes('reindex', 'ld');
  reindex int null element | scan same
 (13 rows)
 
+-- the integers and strings of lists that hold other JSON values, nulls and no list at all: a row the leaves cannot hold is decided by its heap row
+CREATE TABLE lo (id int, doc jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO lo SELECT i, (CASE i % 12 WHEN 0 THEN '{"ids": [7.0, 1], "tags": ["7"]}' WHEN 1 THEN '{"ids": ["7", 2], "tags": [7]}' WHEN 2 THEN '{"ids": [1.5, 7]}' WHEN 3 THEN '{"ids": [null], "tags": [null]}'
+	WHEN 4 THEN '{"ids": 7, "tags": "t3"}' WHEN 5 THEN '{"ids": [9999999999, 7]}' WHEN 6 THEN '{"ids": [[7]], "tags": [["t3"]]}' WHEN 7 THEN '{"ids": [{"a": 7}]}' WHEN 8 THEN '{"x": 1}'
+	WHEN 9 THEN '[1]' WHEN 10 THEN NULL ELSE jsonb_build_object('ids', jsonb_build_array(i % 50, 7, -3), 'tags', jsonb_build_array('t' || i % 9, '7')) END)::jsonb
+FROM generate_series(1, 30000) i;
+CREATE INDEX lo_col ON lo USING sift_col (id, doc) WITH (paths = 'doc.tags[] text, doc.ids[] int4');
+VACUUM (FREEZE, ANALYZE) lo;
+SELECT s.name, chk(s.q) FROM (VALUES
+	('int', $q$SELECT count(*) AS c, sum(id) AS s FROM lo WHERE doc @> '{"ids": [7]}'$q$),
+	('int two', $q$SELECT count(*) AS c FROM lo WHERE doc @> '{"ids": [7, -3]}'$q$),
+	('int out of range', $q$SELECT count(*) AS c FROM lo WHERE doc @> '{"ids": [9999999999]}'$q$),
+	('int not true', $q$SELECT count(*) AS c FROM lo WHERE (doc @> '{"ids": [7]}') IS NOT TRUE$q$),
+	('int filter', $q$SELECT count(*) FILTER (WHERE doc @> '{"ids": [7]}') AS a, count(*) AS c FROM lo$q$),
+	('int or', $q$SELECT count(*) AS c FROM lo WHERE doc @> '{"ids": [7]}' OR id < 10$q$),
+	('text number', $q$SELECT count(*) AS c FROM lo WHERE doc @> '{"tags": ["7"]}'$q$),
+	('exists', $q$SELECT count(*) AS c FROM lo WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'tags') e WHERE e = 't3')$q$),
+	('not exists', $q$SELECT count(*) AS c FROM lo WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'tags') e WHERE e = 't3')$q$),
+	('exists lists', $q$SELECT count(*) AS c, sum(id) AS s FROM lo WHERE id % 12 <> 4 AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'tags') e WHERE e = 't3')$q$),
+	('exists number', $q$SELECT count(*) AS c FROM lo WHERE id % 12 <> 4 AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'tags') e WHERE e = '7')$q$)) s(name, q);
+       name       |                     chk                      
+------------------+----------------------------------------------
+ int              | scan same
+ int two          | scan same
+ int out of range | plain same
+ int not true     | scan same
+ int filter       | scan same
+ int or           | scan same
+ text number      | scan same
+ exists           | error: cannot extract elements from a scalar
+ not exists       | error: cannot extract elements from a scalar
+ exists lists     | scan same
+ exists number    | scan same
+(11 rows)
+
+DROP TABLE lo;
 -- a value no row owns is answered by the directory: no unit is read and no heap row vetted
 CREATE FUNCTION reads(q text) RETURNS SETOF text LANGUAGE sql AS $$ SELECT * FROM sift_helpers.plan_units_and_rows_lines(q) $$;
 SELECT * FROM reads($q$SELECT count(*) FROM ld WHERE doc @> '{"tags": ["zz"]}'$q$);
