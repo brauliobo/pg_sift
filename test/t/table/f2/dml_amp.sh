@@ -18,7 +18,7 @@ sift.backend_cache_kb = 2048
 maintenance_work_mem = '4MB'
 temp_file_limit = '1MB'"
 node_start ch || bail "start failed"
-sql ch "CREATE EXTENSION pg_sift" >/dev/null || bail "extension failed"
+sql ch "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || bail "extension failed"
 
 CASE_T0=$SECONDS
 
@@ -39,9 +39,10 @@ done_case() { diag "$1: $((SECONDS - CASE_T0)) s"; CASE_T0=$SECONDS; }
 # mean N...: the mean of the numbers
 mean() { awk '{ s += $1 } END { printf "%.3f", s / NR }' < <(printf '%s\n' "$@"); }
 
-# ANON_KB: the private memory the backend has used at most, in kB: the peak of the process less the shared buffers and the mapped files it has touched
-ANON_KB="(SELECT (regexp_match(s, 'VmHWM:\s+(\d+)'))[1]::int - (regexp_match(s, 'RssShmem:\s+(\d+)'))[1]::int - (regexp_match(s, 'RssFile:\s+(\d+)'))[1]::int
-	 FROM (SELECT pg_read_file('/proc/self/status') AS s) p)"
+# PEAK_START, PEAK_KB: the private memory (RssAnon) the backend uses at most between the two, in kB, sampled by a timer of the backend itself: the peak of the process
+# less the shared buffers it maps at the end is no peak, as the buffers it touches after the private peak raise VmHWM too
+PEAK_START="SELECT sift._test_rss_peak_start() AS peak0"
+PEAK_KB="SELECT sift._test_rss_peak_stop()"
 # CPU_MS: the milliseconds of CPU the backend has run: the time of a statement that the load of the host does not change
 CPU_MS="(SELECT (regexp_match(pg_read_file('/proc/self/sched'), 'sum_exec_runtime\s*:\s*([0-9.]+)'))[1]::numeric)"
 temp_bytes() { sql ch "SELECT temp_bytes FROM pg_stat_database WHERE datname = current_database()"; }
@@ -131,7 +132,7 @@ mem_rows() {
 	shift 2
 	for n in 16384 32768 65536; do
 		"$load" "m$n" "$n"
-		peaks+=("$(printf '%s;\n' "${@//TBL/m$n}" "SELECT $ANON_KB" | sql ch | tail -1)")
+		peaks+=("$(printf '%s;\n' "$PEAK_START" "${@//TBL/m$n}" "$PEAK_KB" | sql ch | tail -1)")
 		sql ch "DROP TABLE m$n" >/dev/null
 	done
 	diag "$case: private peak kB at 16,384 / 32,768 / 65,536 rows: ${peaks[*]}"
@@ -168,15 +169,16 @@ load_narrow hot 32768
 clean=$(footprint hot)
 tb0=$(temp_bytes)
 out=$({
+	echo "$PEAK_START;"
 	for k in $(seq 50); do
 		echo "SELECT $CPU_MS AS c0 \\gset"
 		echo "UPDATE hot SET v1 = v1 + 1 WHERE id % 100 = 0;"
 		echo "SELECT 'T $k ' || round($CPU_MS - :c0, 3);"
-		(( k != 10 && k != 25 && k != 50 )) || echo "SELECT 'M $k ' || $ANON_KB;"
+		(( k != 10 && k != 25 && k != 50 )) || echo "SELECT 'M $k ' || ($PEAK_KB); $PEAK_START \\gset"
 	done
 } | sql ch) || bail "hot key transactions failed"
 t() { awk -v lo="$1" -v hi="$2" '$1 == "T" && $2 >= lo && $2 <= hi { print $3 }' <<<"$out"; }
-m() { awk -v k="$1" '$1 == "M" && $2 == k { print $3 }' <<<"$out"; }
+m() { awk -v k="$1" '$1 == "M" && $2 <= k && $3 > p { p = $3 } END { print p }' <<<"$out"; }
 t1=$(mean $(t 1 10)) t2=$(mean $(t 16 25)) t4=$(mean $(t 41 50))
 ratio_row tbl_f2_hotkey_zipf:alpha_dml_time "$t1" "$t2" "$t4" 1.30
 ratio_row tbl_f2_hotkey_zipf:alpha_mem "$(m 10)" "$(m 25)" "$(m 50)" 1.15
