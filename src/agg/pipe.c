@@ -370,13 +370,6 @@ pairs_batch(SiftV6Pipe *p, int d, const SiftV6PipeBatch *b, const uint32 *idx, c
 	return nb;
 }
 
-/* the fact rows of an anti join of dimension d only mark the rows of it they match: no pair goes on */
-static inline bool
-only_marks(const SiftV6Pipe *p, int d)
-{
-	return p->dim[d]->shape.mode == SV6J_RIGHT_ANTI;
-}
-
 /* a dimension with a key more than once: the pairs of (row, dimension row), a batch of them at a time, go on to the next dimension and then to the groups */
 static void
 expand(SiftV6Pipe *p, int d, SiftV6PipeBatch *b, const SiftStarProbe *pr)
@@ -392,7 +385,7 @@ expand(SiftV6Pipe *p, int d, SiftV6PipeBatch *b, const SiftStarProbe *pr)
 			break;
 		if (p->dim[d]->matched != NULL)
 			sift_v6_lookup_mark(p->dim[d], p->dim_row, m);
-		if (only_marks(p, d))
+		if (sift_star_only_marks(p->dim[d]->shape.mode))
 			continue;
 		for (uint32 i = 0; i < m; i++)
 			idx[i] = p->fact_idx[i];
@@ -454,7 +447,7 @@ expand_on(SiftV6Pipe *p, int d, SiftV6PipeBatch *b, const SiftStarProbe *pr)
 			hit[idx[i]] |= (nb->own.mask[i >> 6] >> (i & 63)) & 1;
 		if (p->dim[d]->matched != NULL)
 			mark_kept(p, d, nb, p->dim_row, m);
-		if (!only_marks(p, d))
+		if (!sift_star_only_marks(p->dim[d]->shape.mode))
 			stage(p, d + 1, nb);
 	}
 	if (sift_star_keeps_fact(mode))
@@ -537,7 +530,7 @@ stage(SiftV6Pipe *p, int d, SiftV6PipeBatch *b)
 	if (dim->matched != NULL)
 		sift_v6_lookup_mark(dim, p->match, bs->n_raw);
 	count_active(bs);
-	if (bs->n_active == 0 || only_marks(p, d))
+	if (bs->n_active == 0 || sift_star_only_marks(p->dim[d]->shape.mode))
 		return;
 	gather_payload(p, d, p->dim[d], b, p->match, bs->n_raw);
 	stage(p, d + 1, b);
