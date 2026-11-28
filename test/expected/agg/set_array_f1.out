@@ -542,15 +542,15 @@ SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk 
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE kt = ANY ($1) GROUP BY g', '''{key-1,key-7,key-2999,key-3000,NULL}''::text[]');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       3 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       3 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE kt = ANY ($1) GROUP BY g', '''{}''::text[]');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       0 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       0 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE kt <> ALL ($1) GROUP BY g', '''{key-1,key-7,key-2999}''::text[]');
@@ -604,9 +604,9 @@ SELECT * FROM compare_modes('SELECT g, count(*) AS n FROM evk WHERE k8 = ANY ($1
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n FROM evk WHERE kt = ANY ($1) GROUP BY g',
                             'key_set(0, 2999, 3)');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       5 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       5 |         0
 (1 row)
 
 DROP TABLE evk;
