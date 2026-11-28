@@ -176,6 +176,10 @@ test/expected/agg/scope/param_keys_2.out	769769bb287bc21f532300fce7765e2a1d84c3d
 test/expected/agg/scope/param_keys_2.out	824c74dbafc3a34ec89f7cc517a1c3892ad23f4b	17 18 18-arm64	latest 5, $1                                      | force_custom_plan  | scope
 test/expected/agg/scope/param_keys_2.out	c0282027dc66f6c42fa6f1ee319bd6ba36a24e6a	17 18 18-arm64	IN, $1                                            | force_custom_plan  | scope
 test/expected/agg/scope/refusals_1.out	bf058ddb00d60ee3be7efa7d189946e8d611bef2	17 18 18-arm64 19	CTE used twice                                          | join, a sub-select ov
+test/expected/agg/scope/refusals_2.out	d9c32841cc23581a067eb32b501be0c9d4075fdb	17	CTE used twice                                          | join, a sub-select ov
+test/expected/agg/scope/virtual_leaf_1.out	6953d6953f4e7eaf7ce941f82f670edae6bc8bcf	17	built | member of an object    | t    | scope read | read
+test/expected/agg/scope/virtual_leaf_1.out	85bcd02130e3285b7589cd782f7000b6686de6da	17	write buffer | member of an object    | t    | scope read | read
+test/expected/agg/scope/virtual_leaf_1.out	b554fa5d1940b59969ec11de079d4eb838edd4e0	17	pairs moved | member of an object    | t    | scope read | read
 test/expected/agg/semi_same_table_1.out	acd646fad5b5064d8b12e1fac7cc927ed7357775	17 19	0 | f
 test/expected/agg/spill_context_1.out	b5baa3c8ff9473ed7d1774d9f629ee41e3d38c5f	17	spill_over_the_li
 test/expected/agg/spill/contexts_1.out	a1a88f183c421b68450005b5a927dbb44c767626	17	kind     | select_ | insert_ | volatile_
