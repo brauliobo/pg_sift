@@ -792,9 +792,16 @@ cell_alone(SiftF2GranuleBuf *gb, int phys, SiftCellKind kind, uint16 row, bool w
 bool
 sift_f2_gbuf_cell(Relation rel, SiftF2GranuleBuf *gb, int phys, SiftCellKind kind, uint16 row, bool wide, SiftF2Cell *cell)
 {
+	const SiftChunkRef *ref = &gb->view.hdr->chunks[phys + 1];
 	bool		decoded = false;
 
 	*cell = (SiftF2Cell) {0};
+	if (gb->lazy != NULL && ref->flags == SIFT_CHUNK_ALL_NULL && ref->len == 0 && ref->nnonnull == 0 &&
+		(ref->enc & SIFT_ENC_MASK) == SIFT_CENC_ALL_NULL)
+	{
+		cell->isnull = true;
+		return false;
+	}
 	if (!gb->col_decoded[phys] && gb->lazy != NULL && gb->point_reads < SIFT_F2_POINT_READS)
 	{
 		const int	chunk = phys + 1;

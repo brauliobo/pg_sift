@@ -119,7 +119,27 @@ INSERT INTO rp_n SELECT g, g % 5, 'status ' || (g % 4) FROM generate_series(1, 2
 SELECT sift.table_maintain('rp_n') IS NOT NULL AS maintained;
 SELECT parts > 0 AS has_parts, hashed AS hashed, packed AS packed FROM sections('rp_n');
 
-DROP FUNCTION same_rows(text, text, int, int, int), rows_md5(text, text), sections(regclass), rp_parts(regclass), rp_stats(bool), rp_policy(int), hash_stats(bool);
 DROP TABLE rp, rp_u, rp_h, rp_n;
+DISCARD ALL;
+\pset format unaligned
+SET sift.test_create_format1 = off;
+SET enable_seqscan = off;
+SET max_parallel_workers_per_gather = 0;
+CREATE TABLE rp_null (id int PRIMARY KEY, v int, body text) USING sift_table;
+INSERT INTO rp_null SELECT g, g % 64, repeat('text', 3) FROM generate_series(1, 8192) g;
+PREPARE rp_update(int, int) AS UPDATE rp_null SET v = v + 1 WHERE id BETWEEN $1 AND $2;
+EXECUTE rp_update(1, 128);
+ALTER TABLE rp_null ADD COLUMN a int, ADD COLUMN b int, ADD COLUMN c int, ADD COLUMN d int,
+	ADD COLUMN e int, ADD COLUMN f int, ADD COLUMN g int, ADD COLUMN h int;
+SELECT rp_policy(0) IS NOT NULL AS disabled_row_pack;
+VACUUM FULL rp_null;
+EXECUTE rp_update(1, 128);
+SELECT v, a IS NULL AND b IS NULL AND c IS NULL AND d IS NULL AND
+	e IS NULL AND f IS NULL AND g IS NULL AND h IS NULL AS nulls_kept FROM rp_null WHERE id = 1;
+SELECT count(*) = 1 AND sum(total_bytes) < 640 * 1024 AS cached_without_null_arrays
+FROM pg_backend_memory_contexts WHERE name = 'sift cache f2 granule';
+DEALLOCATE rp_update;
+DROP TABLE rp_null;
+DROP FUNCTION same_rows(text, text, int, int, int), rows_md5(text, text), sections(regclass), rp_parts(regclass), rp_stats(bool), rp_policy(int), hash_stats(bool);
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;
