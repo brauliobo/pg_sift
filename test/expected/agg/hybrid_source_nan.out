@@ -8,7 +8,7 @@ SET max_parallel_workers_per_gather = 0;
 SET enable_nestloop = off;
 SET effective_cache_size = '8kB';
 CREATE TABLE hn (id int, g int, t int, nf numeric, nc numeric(10, 2), body text) WITH (autovacuum_enabled = false);
-INSERT INTO hn SELECT i, i % 5, i % 3000,
+INSERT INTO hn SELECT i, i % 5, (i - 1) / 10,
        CASE i % 600 WHEN 0 THEN 'NaN' WHEN 1 THEN 'Infinity' WHEN 2 THEN '-Infinity' WHEN 3 THEN 12345678901234567890123456789012345678901234567890.5 WHEN 7 THEN NULL ELSE i / 8.0 END,
        CASE i % 600 WHEN 0 THEN 'NaN' WHEN 4 THEN NULL ELSE (i % 500) / 8.0 END,
        concat_ws(' ', CASE WHEN i % 2 = 0 THEN 'common' END, CASE WHEN i % 6000 < 8 THEN 'rare' END, 'base')
@@ -48,8 +48,8 @@ INSERT INTO cases (q) VALUES
  ('SELECT sum(nc), min(nc), max(nc), count(nc), count(*) FROM %s WHERE t < 3000 AND body @@> ''rare'''),
  ('SELECT g, sum(nc), min(nc), max(nc), count(nc) FROM %s WHERE t < 3000 AND body @@> ''rare'' GROUP BY g'),
  ('SELECT g, sum(nc), min(nc), max(nc), count(nc), sum(nf), max(nf) FROM %s WHERE t < 3000 AND body @@> ''rare'' GROUP BY g'),
- ('SELECT g, sum(nf), min(nf), max(nf), count(nf) FROM %s WHERE t < 3000 AND body @@> ''common'' GROUP BY g'),
- ('SELECT g, sum(nc), min(nc), max(nc), count(nc) FROM %s WHERE t < 3000 AND body @@> ''common'' GROUP BY g'),
+ ('SELECT g, sum(nf), min(nf), max(nf), count(nf) FROM %s WHERE t < 100 AND body @@> ''common'' GROUP BY g'),
+ ('SELECT g, sum(nc), min(nc), max(nc), count(nc) FROM %s WHERE t < 100 AND body @@> ''common'' GROUP BY g'),
  ('SELECT nc IS NULL AS nul, count(*), max(nc) FROM %s WHERE t < 3000 AND body @@> ''rare'' GROUP BY 1');
 SELECT c.n, rel.name AS rel, shape(format(c.q, rel.name)) AS plan,
        answer(format(c.q, rel.name), true) = answer(format(c.q, rel.name), false) AS same

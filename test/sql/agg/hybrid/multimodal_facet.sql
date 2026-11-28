@@ -226,9 +226,9 @@ ALTER TABLE mm_docs DISABLE ROW LEVEL SECURITY;
 DROP OWNED BY hy_reader;
 DROP ROLE hy_reader;
 
-\echo -- granules and parts the bridge skips, after a VACUUM
-PREPARE hy_cl(int) AS SELECT id FROM mm_docs WHERE amount < $1 AND body @@> 'clustered';
-PREPARE hy_cl_std(int) AS SELECT id FROM mm_docs WHERE random() < 2 AND amount < $1 AND body @@> 'clustered';
+\echo -- granules and parts the bridge skips, after a VACUUM: a qual that keeps most rows leaves the clustered word to direction B
+PREPARE hy_cl(int) AS SELECT id FROM mm_docs WHERE amount <> $1 AND body @@> 'clustered';
+PREPARE hy_cl_std(int) AS SELECT id FROM mm_docs WHERE random() < 2 AND amount <> $1 AND body @@> 'clustered';
 SET plan_cache_mode = force_generic_plan;
 SELECT hy_dir('EXECUTE hy_cl(60)') AS direction,
 	hy_prop('EXECUTE hy_cl(60)', 'Granules Skipped')::int > 0 AS skipped_some,

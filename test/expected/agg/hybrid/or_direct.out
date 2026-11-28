@@ -67,7 +67,7 @@ SELECT n, tbl, (da_same(body)).* FROM da_q ORDER BY n, tbl;
   4 | da_col | SiftHybridAgg OR |    3 |    0
   4 | da_tbl | SiftHybridAgg OR |    3 |    0
   5 | da_col | SiftHybridAgg OR |    1 |    0
-  5 | da_tbl | SiftHybridAgg OR |    1 |    0
+  5 | da_tbl | none             |    1 |    0
   6 | da_col | SiftHybridAgg OR |    3 |    0
   6 | da_tbl | SiftHybridAgg OR |    3 |    0
   7 | da_col | SiftHybridAgg OR |    1 |    0
@@ -116,7 +116,7 @@ SELECT n, tbl, (da_same(body)).* FROM da_q ORDER BY n, tbl;
   4 | da_col | SiftHybridAgg OR |    6 |    0
   4 | da_tbl | SiftHybridAgg OR |    6 |    0
   5 | da_col | SiftHybridAgg OR |    1 |    0
-  5 | da_tbl | SiftHybridAgg OR |    1 |    0
+  5 | da_tbl | none             |    1 |    0
   6 | da_col | SiftHybridAgg OR |    6 |    0
   6 | da_tbl | SiftHybridAgg OR |    6 |    0
   7 | da_col | SiftHybridAgg OR |    1 |    0

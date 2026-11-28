@@ -179,7 +179,7 @@ SELECT hy_dir('EXECUTE p_point(8, ''common'')') AS generic_point, hy_dir('EXECUT
 SELECT hy_run('EXECUTE p_point(8, ''common'')') AS bound_point, hy_run('EXECUTE p_point(8, ''mid'')') AS bound_point_mid, hy_run('EXECUTE p_range(100, ''mid'')') AS bound_rare, hy_run('EXECUTE p_range(2000, ''common'')') AS bound_wide;
  bound_point  | bound_point_mid |  bound_rare  |  bound_wide  
 --------------+-----------------+--------------+--------------
- A (adaptive) | A (adaptive)    | B (adaptive) | A (adaptive)
+ A (adaptive) | A (adaptive)    | B (adaptive) | B (adaptive)
 (1 row)
 
 SELECT a.args, (hy_cmp(format('EXECUTE p_point%s', a.args), format('EXECUTE p_point_std%s', a.args))).*
@@ -277,7 +277,7 @@ SELECT name, hy_dir(q) AS direction, (hy_same(q)).* FROM hy_acl ORDER BY name;
 ---------------+-----------+------+------
  acl_arr       | adaptive  |    5 |    0
  acl_empty     | adaptive  |    0 |    0
- acl_large     | adaptive  | 2000 |    0
+ acl_large     | none      | 2000 |    0
  acl_mid       | adaptive  |  151 |    0
  acl_notexists | none      |  399 |    0
  acl_small     | adaptive  |   12 |    0
@@ -306,7 +306,7 @@ END $$;
 SELECT name, hy_shape(q) AS shape FROM hy_acl WHERE name IN ('acl_small', 'acl_mid', 'acl_large', 'acl_two') ORDER BY name;
    name    |                     shape                     
 -----------+-----------------------------------------------
- acl_large | hybrid=t joined=f semi_join=f array_subplan=t
+ acl_large | hybrid=f joined=t semi_join=t array_subplan=f
  acl_mid   | hybrid=t joined=f semi_join=f array_subplan=t
  acl_small | hybrid=t joined=f semi_join=f array_subplan=t
  acl_two   | hybrid=t joined=f semi_join=f array_subplan=t
@@ -471,10 +471,10 @@ RESET ROLE;
 ALTER TABLE mm_docs DISABLE ROW LEVEL SECURITY;
 DROP OWNED BY hy_reader;
 DROP ROLE hy_reader;
-\echo -- granules and parts the bridge skips, after a VACUUM
--- granules and parts the bridge skips, after a VACUUM
-PREPARE hy_cl(int) AS SELECT id FROM mm_docs WHERE amount < $1 AND body @@> 'clustered';
-PREPARE hy_cl_std(int) AS SELECT id FROM mm_docs WHERE random() < 2 AND amount < $1 AND body @@> 'clustered';
+\echo -- granules and parts the bridge skips, after a VACUUM: a qual that keeps most rows leaves the clustered word to direction B
+-- granules and parts the bridge skips, after a VACUUM: a qual that keeps most rows leaves the clustered word to direction B
+PREPARE hy_cl(int) AS SELECT id FROM mm_docs WHERE amount <> $1 AND body @@> 'clustered';
+PREPARE hy_cl_std(int) AS SELECT id FROM mm_docs WHERE random() < 2 AND amount <> $1 AND body @@> 'clustered';
 SET plan_cache_mode = force_generic_plan;
 SELECT hy_dir('EXECUTE hy_cl(60)') AS direction,
 	hy_prop('EXECUTE hy_cl(60)', 'Granules Skipped')::int > 0 AS skipped_some,
@@ -482,7 +482,7 @@ SELECT hy_dir('EXECUTE hy_cl(60)') AS direction,
 	(hy_cmp('EXECUTE hy_cl(60)', 'EXECUTE hy_cl_std(60)')).*;
  direction | skipped_some | seen_some | rows | diff 
 -----------+--------------+-----------+------+------
- adaptive  | t            | t         | 3600 |    0
+ adaptive  | t            | t         | 5940 |    0
 (1 row)
 
 RESET plan_cache_mode;

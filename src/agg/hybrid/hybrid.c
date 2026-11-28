@@ -12,21 +12,23 @@
 #include "agg/hybrid/hybrid.h"
 #include "core/memtrack.h"
 
-/* The cost of one row or granule of each step, in the units of PostgreSQL's cpu_tuple_cost = 0.01 scaled by 0.05 (the vectors of a compressed granule) */
-#define HYB_F2_ROW			0.00025		/* a predicate on the compressed chunks of a row of a surviving granule */
-#define HYB_BRIDGE_ADD		0.0005		/* one TID into the bridge */
-#define HYB_BM25_DOC		0.002		/* one matched document, scored */
-#define HYB_BM25_UNSCORED	0.35		/* the fraction of it that an unordered match costs: no term frequency is decoded, nothing scored, no queue */
+/* The cost of one row or granule of each step, on the scale the V6 scan runs at (300 units a millisecond of a warm backend, 0.0003 a nanosecond), measured on F2 by the best of 11 runs of each
+ * direction forced over 50,000 and 200,000 rows (terms in 1/2 to 1/1000 of the rows, a key that keeps 1/1000 to 6/10 of them) and on the tables of the plan gate */
+#define HYB_F2_ROW			0.002		/* a predicate on the compressed chunks of a row of a surviving granule, its column decoded: 6.5 ns */
+#define HYB_BRIDGE_ADD		0.005		/* the TID of a hit into the bridge: 16 ns */
+#define HYB_A_KEPT			0.015		/* a row the structured quals keep into the bridge of direction A: 50 ns (16 on narrow frozen rows, 50 to 74 on the tables of the plan gate and agg/search_key_first) */
+#define HYB_POSTING			0.003		/* a posting of a term of the query walked, unscored: 10 ns */
+#define HYB_SCORE			0.009		/* the score of a matched document: its term frequencies decoded and weighed, 30 ns */
 #define HYB_TABLE_ROW		0.01		/* a row of a sift_table read by its TID */
-#define HYB_POINT_TID		0.01		/* a TID read directly (bridge of at most SIFT_TIDB_POINT_MAX) */
+#define HYB_POINT_TID		0.14		/* a TID read directly (bridge of at most SIFT_TIDB_POINT_MAX), its heap row with it: 470 ns */
 #define HYB_TIX_GRANULE		0.00002		/* the TID index test of a granule */
-#define HYB_TID_DECODE		0.00005		/* the _tid of a row of a surviving granule */
-#define HYB_TABLE_BATCH_ROW	0.005		/* ... of a sift_table, vetted and probed against the bridge one by one: two operators of its own costs (agg/cost/model.h), 70 ns measured */
-#define HYB_B_HIT			0.008		/* a hit of the bridge of direction B, from the page record to the fold (measured: 0.45 us a hit, with the match scored) */
+#define HYB_TID_DECODE		0.005		/* the _tid and the folded columns of a row of a surviving granule: 16 ns */
+#define HYB_TABLE_BATCH_ROW	0.01		/* ... of a sift_table, vetted and probed against the bridge one by one: 33 ns */
+#define HYB_B_HIT			0.021		/* a hit of the bridge of direction B that the structured quals keep, from the page record to the fold: 70 ns */
 #define HYB_B_PASSES		2			/* passes over the store of a ranked scan that stops after a LIMIT: the first chunk of hits seldom holds the rows */
 #define HYB_SORT_CMP		0.0025		/* one comparison of the sort of the rows of a chunk */
 #define HYB_PAYLOAD_ROW		0.0003		/* the other columns of a row the bridge kept */
-#define HYB_SETUP			4.0			/* the least a hybrid scan costs: it opens the text index, the store and the heap visibility before the first row, 0.15 ms measured, the whole of a standard plan that reaches a few dozen rows */
+#define HYB_SETUP			10.0		/* what a hybrid scan costs before its first row: it opens the text index, the store and the heap visibility, 0.03 ms (an empty bridge) */
 #define HYB_HIT_BYTES		64			/* what the ranked search holds for one hit that no LIMIT bounds */
 
 /* Bytes of the byte budget one hit of a chunk takes at the most: a page record, an ARRAY slot, its pending score, the map of the pages at its fullest */
@@ -40,10 +42,18 @@ sift_hybrid_granule_hit(double sel, double rows_per_granule)
 	return 1.0 - pow(1.0 - Min(Max(sel, 0.0), 1.0), Max(rows_per_granule, 1.0));
 }
 
+/* The text scan that hands over hits of the matches: the postings of the query's terms it walks for them (a share of the postings for a share of the matches), and their scores unless an
+ * aggregate that reads none takes them */
 static double
-bm25_doc(const SiftHybridEst *e)
+text_cost(const SiftHybridEst *e, double hits, double postings_share)
 {
-	return e->agg_mode && !e->reads_score ? HYB_BM25_DOC * HYB_BM25_UNSCORED : HYB_BM25_DOC;
+	return e->postings * Min(postings_share, 1.0) * HYB_POSTING + (e->agg_mode && !e->reads_score ? 0.0 : hits * HYB_SCORE);
+}
+
+static double
+matches(const SiftHybridEst *e)
+{
+	return Max(e->rows * e->sel_bm25, 1.0);
 }
 
 /* The rows of the heap's pages that are not all visible, vetted one by one (a sift_table vets each row of a granule it reads: HYB_TABLE_BATCH_ROW) */
@@ -60,17 +70,19 @@ gives_rows(const SiftHybridEst *e)
 	return e->host == SIFT_HYB_HOST_TABLE && !e->agg_mode;
 }
 
-/* A pass of the store over a bridge of hits: each hit into the bridge and to its fold, the TID index test of each granule, and every row of the granules that hold a hit (granule_batch) */
+/* A pass of the store over a bridge of hits spread over granules of the store: each hit into the bridge, each that the structured quals keep to its fold, the TID index test of each granule,
+ * and every row of the granules that hold a hit (granule_batch) */
 static double
-bridge_pass(const SiftHybridEst *e, double hits, double passes)
+bridge_pass(const SiftHybridEst *e, double hits, double kept, double passes, double granules)
 {
 	const double rpg = e->rows / Max(e->granules, 1.0),
-				read = e->granules * sift_hybrid_granule_hit(hits / Max(e->rows, 1.0), rpg) * rpg;
+				read = granules * sift_hybrid_granule_hit(hits / Max(granules * rpg, 1.0), rpg) * rpg;
 
-	return hits * (HYB_BRIDGE_ADD + HYB_B_HIT) + passes * (e->granules * HYB_TIX_GRANULE + read * (e->host == SIFT_HYB_HOST_TABLE ? HYB_TABLE_BATCH_ROW : HYB_TID_DECODE));
+	return hits * HYB_BRIDGE_ADD + kept * HYB_B_HIT + passes * (e->granules * HYB_TIX_GRANULE + read * ((e->host == SIFT_HYB_HOST_TABLE ? HYB_TABLE_BATCH_ROW : HYB_TID_DECODE) + (e->has_col_quals ? HYB_F2_ROW : 0.0)));
 }
 
-/* An aggregate of this direction over a sift_table folds its rows by a second pass of the store over the hits the bridge of the quals keeps (agg/hybrid/core.c, sift_hybrid_agg_a) */
+/* The ranked search walks the postings of the superblocks the bridge of the quals reaches; an aggregate of this direction folds its rows by a second pass of the store over the hits it keeps
+ * (agg/hybrid/core.c, sift_hybrid_agg_a), a heap check of each when a qual stays for the heap, or reads the heap rows of a point bridge */
 static double
 cost_col_to_bm25(const SiftHybridEst *e)
 {
@@ -79,10 +91,11 @@ cost_col_to_bm25(const SiftHybridEst *e)
 				matched = kept * e->sel_bm25,
 				wanted = e->limit > 0 ? Min(matched, e->limit) : matched,
 				scan = e->col_granules * rpg * HYB_F2_ROW,
-				rank = kept <= SIFT_TIDB_POINT_MAX ? kept * HYB_POINT_TID : matched * bm25_doc(e),
-				verify = !e->agg_mode ? wanted * e->row_fetch : e->host == SIFT_HYB_HOST_TABLE ? bridge_pass(e, matched, 1) + matched * HYB_PAYLOAD_ROW : 0.0;
+				rank = kept <= SIFT_TIDB_POINT_MAX ? kept * HYB_POINT_TID : text_cost(e, matched, e->col_granules / Max(e->granules, 1.0)),
+				fold = kept <= SIFT_TIDB_POINT_MAX ? 0.0 : bridge_pass(e, matched, matched, 1, e->col_granules) + matched * HYB_PAYLOAD_ROW + (e->has_residual ? matched * e->row_fetch : 0.0),
+				verify = !e->agg_mode ? wanted * e->row_fetch : fold;
 
-	return e->bm25_dict_cost + scan + kept * HYB_BRIDGE_ADD + rank + verify;
+	return HYB_SETUP + e->bm25_dict_cost + scan + kept * HYB_A_KEPT + rank + verify;
 }
 
 /* The rows of the bridge that the store keeps; only these are fetched when the heap has a column or a qual the store does not */
@@ -98,8 +111,8 @@ cost_bm25_to_col(const SiftHybridEst *e)
 				sort = e->ranked && !e->agg_mode ? kept * log2(Max(kept, 2.0)) * HYB_SORT_CMP : 0.0;
 
 	if (matched <= SIFT_TIDB_POINT_MAX)
-		return e->bm25_dict_cost + matched * (bm25_doc(e) + HYB_POINT_TID) + fetch;
-	return e->bm25_dict_cost + hits * bm25_doc(e) + bridge_pass(e, hits, passes) + kept * HYB_PAYLOAD_ROW + fetch + vis + sort;
+		return HYB_SETUP + e->bm25_dict_cost + text_cost(e, matched, 1.0) + matched * HYB_POINT_TID + fetch;
+	return HYB_SETUP + e->bm25_dict_cost + text_cost(e, hits, hits / matches(e)) + bridge_pass(e, hits, kept, passes, e->granules) + kept * HYB_PAYLOAD_ROW + fetch + vis + sort;
 }
 
 /* The standard plan reads the rows of the match (the text index first), or those of the key set the tenant's EXISTS gives, whichever are fewer where an index reaches them */
@@ -108,15 +121,15 @@ cost_standard(const SiftHybridEst *e)
 {
 	double		matched = e->rows * e->sel_bm25,
 				fetched = e->ranked && e->limit > 0 ? Min(matched, e->limit / Max(e->sel_col, 1e-6)) : matched,
-				text_first = fetched * (HYB_BM25_DOC + e->row_fetch);
+				text_first = e->postings * Min(fetched / matches(e), 1.0) * HYB_POSTING + fetched * (HYB_SCORE + e->row_fetch);
 
-	return e->bm25_dict_cost + (e->probeable ? Min(text_first, (e->probe_rows + 1.0) * (HYB_BM25_DOC + e->row_fetch)) : text_first);
+	return e->bm25_dict_cost + (e->probeable ? Min(text_first, (e->probe_rows + 1.0) * (HYB_SCORE + e->row_fetch)) : text_first);
 }
 
 bool
 sift_hybrid_beats(double cost, const SiftHybridCosts *c)
 {
-	return Max(cost, HYB_SETUP) < c->standard * SIFT_HYB_WIN;
+	return cost < c->standard * SIFT_HYB_WIN;
 }
 
 SiftHybridDir
@@ -177,7 +190,7 @@ sift_hybrid_or_cost(const SiftHybridEst *e)
 				matched = e->rows * e->sel_bm25,
 				kept_fetch = e->host == SIFT_HYB_HOST_TABLE ? HYB_TABLE_ROW : e->heap_fetch;
 
-	return e->bm25_dict_cost + e->col_granules * rpg * HYB_F2_ROW + kept * (HYB_BRIDGE_ADD + kept_fetch) + matched * (HYB_BM25_DOC * HYB_BM25_UNSCORED + e->heap_fetch);
+	return HYB_SETUP + e->bm25_dict_cost + e->col_granules * rpg * HYB_F2_ROW + kept * (HYB_BRIDGE_ADD + kept_fetch) + e->postings * HYB_POSTING + matched * e->heap_fetch;
 }
 
 double
@@ -186,7 +199,7 @@ sift_hybrid_or_agg_cost(const SiftHybridEst *e)
 	double		rpg = e->rows / Max(e->granules, 1.0),
 				matched = e->rows * e->sel_bm25;
 
-	return e->bm25_dict_cost + e->col_granules * rpg * HYB_F2_ROW + matched * (HYB_BM25_DOC * HYB_BM25_UNSCORED + e->heap_fetch);
+	return HYB_SETUP + e->bm25_dict_cost + e->col_granules * rpg * HYB_F2_ROW + e->postings * HYB_POSTING + matched * e->heap_fetch;
 }
 
 SiftHybridRun *

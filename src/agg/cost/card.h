@@ -36,8 +36,9 @@ extern bool sift_v6_card_rel(PlannerInfo *root, RelOptInfo *rel, const IndexOptI
 /* The first leaf of the statistics of the column (0-based) of the index: a column that is an array or a document takes several leaves, so a later column is not at its own position */
 extern int sift_v6_card_leaf(const IndexOptInfo *ix, int col);
 
-/* The share of the granules of the index the zones of its sampled granules leave for the clauses the estimator describes, and in rest the clauses it does not; -1 (rest: every clause) when the statistics are not used */
-extern double sift_v6_card_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, List **rest);
+/* The share of the granules of the index the zones of its sampled granules leave for the clauses (RestrictInfos of rel) the estimator describes, and in rest the clauses it does not; -1 (rest: every
+ * clause) when the statistics are not used */
+extern double sift_v6_card_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, List *clauses, List **rest);
 
 /* The groups of the keys (Vars of the index) over rows rows; -1 when a key has no distinct count or the relation is under row security */
 /*
@@ -117,5 +118,7 @@ extern double sift_v6_clause_prune(PlannerInfo *root, const List *clauses, AttrN
 /* The same for the clauses of the sift_table relid: its ctid bounds keep the share of its sampled granules that have a row on a block of the range, as its scan reads them (PostgreSQL prices
  * them by the pages of the relation, which are not its TID space); a format that keeps no TID envelope of its granules, the share of the virtual blocks it handed out that the range covers */
 extern double sift_v6_table_prune(PlannerInfo *root, Index relid, const List *clauses, AttrNumber lead_att);
+/* The share of the granules of the sift_col index ix the clauses (RestrictInfos of rel) leave: the zones of its sampled granules, its TID envelopes and its lead key */
+extern double sift_v6_index_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, List *clauses);
 
 #endif							/* SIFT_AGG_V6_CARD_H */

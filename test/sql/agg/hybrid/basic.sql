@@ -7,7 +7,7 @@ CREATE TABLE mm_docs (
 	id int PRIMARY KEY, tenant int NOT NULL, region int NOT NULL, amount int NOT NULL, tags text[] NOT NULL,
 	label text COLLATE "C" NOT NULL, body text NOT NULL, active boolean NOT NULL, seen timestamptz NOT NULL, note text, price numeric(12,2));
 INSERT INTO mm_docs
-SELECT i, i % 3000, i % 7, i % 100, ARRAY['t' || i % 13, 'u' || i % 5],
+SELECT i, (i - 1) / 40, i % 7, i % 100, ARRAY['t' || i % 13, 'u' || i % 5],
 	CASE WHEN i % 997 = 0 THEN E'İstanbul' WHEN i % 1009 = 0 THEN E'Kelvin' ELSE 'Name' || i % 50 END,
 	concat_ws(' ', CASE WHEN i % 2 = 0 THEN 'common' END, CASE WHEN i % 20 = 0 THEN 'mid' END, CASE WHEN i % 6000 = 0 THEN 'rareterm' END, CASE WHEN i <= 6000 THEN 'clustered' END, 'tok' || i % 13, 'base'),
 	i % 10 <> 0, timestamptz '2026-01-01' + i * interval '1 minute', CASE WHEN i % 11 = 0 THEN NULL ELSE 'n' || i END,
@@ -66,26 +66,26 @@ CREATE TABLE hy_q (name text PRIMARY KEY, q text);
 INSERT INTO hy_q VALUES
 	('facet_small',	'SELECT region, count(*), sum(amount), min(amount), max(amount), avg(amount) FROM mm_docs WHERE tenant = 8 AND body @@> ''common'' GROUP BY region'),
 	('facet_wide',	'SELECT region, active, count(*), sum(amount), min(amount), max(amount), avg(amount) FROM mm_docs WHERE tenant < 300 AND body @@> ''mid'' GROUP BY region, active'),
-	('count_all',	'SELECT count(*) FROM mm_docs WHERE tenant < 3000 AND body @@> ''common'''),
+	('count_all',	'SELECT count(*) FROM mm_docs WHERE tenant < 30 AND body @@> ''common'''),
 	('plain_aggs',	'SELECT count(*) AS n, count(note) AS n_note, sum(amount), min(seen), max(seen), avg(region) FROM mm_docs WHERE tenant < 600 AND body @@> ''common'''),
-	('having',		'SELECT region, count(*) FROM mm_docs WHERE tenant < 3000 AND body @@> ''common'' GROUP BY region HAVING count(*) > 8500'),
-	('text_key',	'SELECT label, count(*) FROM mm_docs WHERE tenant < 3000 AND body @@> ''mid'' GROUP BY label'),
+	('having',		'SELECT region, count(*) FROM mm_docs WHERE tenant < 30 AND body @@> ''common'' GROUP BY region HAVING count(*) > 85'),
+	('text_key',	'SELECT label, count(*) FROM mm_docs WHERE tenant < 30 AND body @@> ''mid'' GROUP BY label'),
 	('arr_overlap',	'SELECT region, count(*) FROM mm_docs WHERE tags && ARRAY[''t3'', ''u1''] AND tenant < 900 AND body @@> ''common'' GROUP BY region'),
 	('arr_contains','SELECT region, count(*) FROM mm_docs WHERE tags @> ARRAY[''t3'', ''u3''] AND tenant < 3000 AND body @@> ''common'' GROUP BY region'),
 	('card',		'SELECT region, count(*) FROM mm_docs WHERE cardinality(tags) > 1 AND tenant < 900 AND body @@> ''mid'' GROUP BY region'),
 	('lower_like',	'SELECT region, count(*) FROM mm_docs WHERE lower(label) LIKE ''name1%'' AND tenant < 900 AND body @@> ''common'' GROUP BY region'),
 	('ilike',		'SELECT region, count(*) FROM mm_docs WHERE label ILIKE ''NAME2%'' AND tenant < 900 AND body @@> ''common'' GROUP BY region'),
-	('residual',	'SELECT region, count(*) FROM mm_docs WHERE tenant < 600 AND (amount + region) % 3 = 0 AND body @@> ''mid'' GROUP BY region'),
+	('residual',	'SELECT region, count(*) FROM mm_docs WHERE tenant < 30 AND (amount + region) % 3 = 0 AND body @@> ''mid'' GROUP BY region'),
 	('in_list',		'SELECT region, count(*) FROM mm_docs WHERE tenant IN (8, 9, 10, 11) AND body @@> ''common'' GROUP BY region'),
 	('ne_text',		'SELECT region, count(*) FROM mm_docs WHERE tenant < 3000 AND label <> ''Name3'' AND body @@> ''mid'' GROUP BY region'),
 	('ne_int8',		'SELECT region, count(*) FROM mm_docs WHERE tenant < 3000 AND amount <> 7::int8 AND body @@> ''mid'' GROUP BY region'),
 	('ne_bool',		'SELECT count(*) FROM mm_docs WHERE tenant < 3000 AND active <> true AND body @@> ''common'''),
 	('num_gt',		'SELECT region, count(*), sum(price), min(price), max(price) FROM mm_docs WHERE price > 50.5 AND tenant < 3000 AND body @@> ''mid'' GROUP BY region'),
 	('num_eq',		'SELECT region, count(*) FROM mm_docs WHERE price = 12.5 AND body @@> ''common'' GROUP BY region'),
-	('num_null',	'SELECT count(*) AS n, count(price) AS n_price FROM mm_docs WHERE price IS NULL AND tenant < 3000 AND body @@> ''mid'''),
-	('phrase',		'SELECT region, count(*) FROM mm_docs WHERE tenant < 1500 AND body @@> ''"common tok3"'' GROUP BY region'),
+	('num_null',	'SELECT count(*) AS n, count(price) AS n_price FROM mm_docs WHERE price IS NULL AND tenant < 30 AND body @@> ''mid'''),
+	('phrase',		'SELECT region, count(*) FROM mm_docs WHERE tenant >= 200 AND tenant < 230 AND body @@> ''"common tok3"'' GROUP BY region'),
 	('phrase_point','SELECT region, count(*) FROM mm_docs WHERE tenant = 3 AND body @@> ''"common tok3"'' GROUP BY region'),
-	('negated',		'SELECT region, count(*) FROM mm_docs WHERE tenant < 1500 AND body @@> ''common -tok3'' GROUP BY region'),
+	('negated',		'SELECT region, count(*) FROM mm_docs WHERE tenant < 30 AND body @@> ''common -tok3'' GROUP BY region'),
 	('empty_text',	'SELECT region, count(*) FROM mm_docs WHERE tenant < 1000 AND body @@> ''nosuchword'' GROUP BY region'),
 	('empty_group',	'SELECT count(*), sum(amount) FROM mm_docs WHERE tenant < 1000 AND body @@> ''nosuchword''');
 \echo -- what the planner chooses, and the same groups as the standard plans
@@ -216,17 +216,18 @@ SELECT name, hy_node(q) AS node, (hy_same(q)).* FROM (VALUES
 	('distinct','SELECT region, count(DISTINCT amount) FROM mm_docs WHERE tenant < 600 AND body @@> ''common'' GROUP BY region'),
 	('filter',	'SELECT region, count(*) FILTER (WHERE amount < 10) AS few, sum(amount) FILTER (WHERE active) AS total FROM mm_docs WHERE tenant < 600 AND body @@> ''common'' GROUP BY region')) v(name, q) ORDER BY name;
 
-\echo -- a partial index: the query has to imply the predicate
+\echo -- a partial index: the query has to imply the predicate (a warm heap: the predicate is a qual the heap checks for each match)
+RESET effective_cache_size;
 SET client_min_messages = warning;
 CREATE TABLE mm_part (id int PRIMARY KEY, tenant int NOT NULL, live boolean NOT NULL, body text NOT NULL);
-INSERT INTO mm_part SELECT i, i % 2000, i % 3 <> 0, concat_ws(' ', CASE WHEN i % 2 = 0 THEN 'common' END, 'base') FROM generate_series(1, 30000) i;
+INSERT INTO mm_part SELECT i, (i - 1) / 100, i % 3 <> 0, concat_ws(' ', CASE WHEN i % 2 = 0 THEN 'common' END, 'base') FROM generate_series(1, 200000) i; -- the 30 tenants of the query in one granule of 25: the hybrid node beats the scan (0.5 against 1.3 ms)
 CREATE INDEX mm_part_text ON mm_part USING sift (body);
 CREATE INDEX mm_part_col ON mm_part USING sift_col (id, tenant) WHERE live;
 ANALYZE mm_part;
 RESET client_min_messages;
-SELECT hy_node('SELECT tenant, count(*) FROM mm_part WHERE live AND tenant < 300 AND body @@> ''common'' GROUP BY tenant') AS implied,
-	hy_node('SELECT tenant, count(*) FROM mm_part WHERE tenant < 300 AND body @@> ''common'' GROUP BY tenant') AS not_implied;
-SELECT (hy_cmp('SELECT tenant, count(*) FROM mm_part WHERE live AND tenant < 300 AND body @@> ''common'' GROUP BY tenant', 'SELECT tenant, count(*) FROM mm_part WHERE random() < 2 AND live AND tenant < 300 AND body @@> ''common'' GROUP BY tenant')).*;
+SELECT hy_node('SELECT tenant, count(*) FROM mm_part WHERE live AND tenant < 30 AND body @@> ''common'' GROUP BY tenant') AS implied,
+	hy_node('SELECT tenant, count(*) FROM mm_part WHERE tenant < 30 AND body @@> ''common'' GROUP BY tenant') AS not_implied;
+SELECT (hy_cmp('SELECT tenant, count(*) FROM mm_part WHERE live AND tenant < 30 AND body @@> ''common'' GROUP BY tenant', 'SELECT tenant, count(*) FROM mm_part WHERE random() < 2 AND live AND tenant < 30 AND body @@> ''common'' GROUP BY tenant')).*;
 \echo -- the tenant EXISTS of a query that reads two tables is planned once: no hybrid scan takes a join, so no second plan with the EXISTS as a key set is made (twice the planner memory before)
 CREATE FUNCTION hy_plan_kb(q text) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE l text; kb bigint;

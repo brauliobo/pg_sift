@@ -166,6 +166,16 @@ sift_dict_cost(IndexOptInfo *index, List *queries)
 	return w.dict_cost;
 }
 
+/* The postings of the queries' terms on the index, which a scan of all of their matches walks; 0 when the queries are not known */
+double
+sift_query_postings(IndexOptInfo *index, List *queries)
+{
+	IndexWork	w;
+
+	index_work(index->indexoid, index->reltablespace, queries, &w);
+	return w.known ? w.est.postings : 0;
+}
+
 /*
  * Selectivity comes from the operator's estimator. The index work follows
  * from the dictionary terms the queries resolve to: a few pages per term
