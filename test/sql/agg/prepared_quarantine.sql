@@ -1,7 +1,8 @@
--- A statement planned while an index was in service keeps its plan, which names the index, when the index leaves service without the plan being invalidated (another backend
--- recorded the damage while this transaction holds the locks of the plan, so it takes no invalidation before it runs the plan again). The node of SiftAggV6 that opens the index is
--- refused with SQLSTATE 40001, the one a client retries, and the plans that name the index are dropped, so the retry is planned without it and gives the rows of PostgreSQL's plan. A
--- node must not read the index under the plan of before. Each node has a table of its own: the refusal drops every plan of a table. Needs dblink and pg_sift_test.
+-- A statement planned while an index was in service keeps its plan, which names the index, when the index leaves service without the plan being invalidated (another backend recorded
+-- the damage while this transaction holds the locks of the plan, so it takes no invalidation before it runs the plan again). The other backend keeps its transaction open until the
+-- plans have run: the worker that flags the metapage starts when it ends, and its invalidation would drop the plans whenever this backend catches up on the queue. The node of SiftAggV6
+-- that opens the index is refused with SQLSTATE 40001, the one a client retries, and the plans that name the index are dropped, so the retry is planned without it and gives the rows of
+-- PostgreSQL's plan. A node must not read the index under the plan of before. Each node has a table of its own: the refusal drops every plan of a table. Needs dblink and pg_sift_test.
 CREATE EXTENSION pg_sift_test CASCADE;
 CREATE EXTENSION pg_sift_helpers;
 CREATE EXTENSION IF NOT EXISTS dblink;
@@ -54,12 +55,14 @@ SELECT engine($$EXECUTE agg(1000)$$) AS agg_plan, engine($$EXECUTE top_n(5)$$) A
 BEGIN;
 SELECT sift_helpers.statement_outcome($$EXECUTE agg(1000)$$, ': ') AS agg, sift_helpers.statement_outcome($$EXECUTE top_n(5)$$, ': ') AS top_n, sift_helpers.statement_outcome($$EXECUTE win(3)$$, ': ') AS window;
 SELECT dblink_connect('damage', format('dbname=%s user=%s', current_database(), current_user));
+SELECT dblink_exec('damage', 'BEGIN');
 SELECT r AS damage FROM unnest(ARRAY['ev_agg_col', 'ev_top_col', 'ev_win_col']) i,
 	LATERAL dblink('damage', format($q$SELECT sift_helpers.statement_outcome($$SELECT sift._test_raise_extending(%L, 'index', false)$$, ': ')$q$, i)) t(r text) ORDER BY i;
-SELECT dblink_disconnect('damage');
 SELECT sift_helpers.statement_outcome($$EXECUTE agg(1000)$$, ': ') AS agg_prepared;
 SELECT sift_helpers.statement_outcome($$EXECUTE top_n(5)$$, ': ') AS top_n_prepared;
 SELECT sift_helpers.statement_outcome($$EXECUTE win(3)$$, ': ') AS window_prepared;
+SELECT dblink_exec('damage', 'COMMIT');
+SELECT dblink_disconnect('damage');
 COMMIT;
 SELECT index FROM sift.quarantine ORDER BY 1;
 SELECT sift_helpers.statement_outcome($$EXECUTE agg(1000)$$, ': ') AS agg_planned_again, sift_helpers.statement_outcome($$EXECUTE top_n(5)$$, ': ') AS top_n_planned_again, sift_helpers.statement_outcome($$EXECUTE win(3)$$, ': ') AS window_planned_again;
