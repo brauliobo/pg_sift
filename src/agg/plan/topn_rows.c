@@ -109,13 +109,26 @@ rows_served(const V6Plan *p)
 	return order != NULL && order->scan_rows != NULL && (order->rows_serves & asks) == asks && ((p->spec.nderive == 0 && !p->rows_from_store) || sift_v6_values_exact(&rel));
 }
 
+/* the WHERE of the rows as quals of the scan; a condition it cannot test is the refusal of the single arm */
+static bool
+rows_quals(V6Plan *p)
+{
+	const bool	ok = sift_v6_compile_quals(p);
+
+	if (!ok)
+		sift_v6_single_refused(p);
+	return ok;
+}
+
 bool
 sift_v6_rows_compile(V6Plan *p, uint32 k)
 {
 	p->spec = (SiftV6Spec) {.relid = p->relid,.is_table = p->is_table,.rows = true,.topk = k,.topk_count = sift_v6_rows_count_of(p->root->parse),.ext = p->xseed};
 	p->freg = sift_freg_create(CurrentMemoryContext);
 	p->cap_aggs = p->cap_funcs = 0;
-	return p->ops != NULL && sift_v6_index_complete(p) && rows_keys(p) && sift_v6_rows_outputs(p) && sift_v6_compile_quals(p) && rows_served(p);
+	p->why = AGG_REFUSE_NONE;
+	p->why_at = NULL;
+	return p->ops != NULL && sift_v6_index_complete(p) && rows_keys(p) && sift_v6_rows_outputs(p) && rows_quals(p) && rows_served(p);
 }
 
 /* the rows of the node in the order of the statement: a node that keeps the rows tying on the keys it reads is sorted on the others above it */

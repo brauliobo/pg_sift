@@ -156,6 +156,8 @@ extern Expr *sift_v6_implied_qual(PlannerInfo *root, Expr *clause);
 extern Expr *sift_v6_distinct_tests(const DistinctExpr *d);
 extern bool sift_v6_index_complete(const V6Plan *p);
 extern bool sift_v6_compile_quals(V6Plan *p);
+/* the refusal of the compile (V6Plan.why, why_at) as the reason of the single arm, with the expression or condition it refused */
+extern void sift_v6_single_refused(V6Plan *p);
 
 /* plan_rows_out.c: the columns a row Top-N gives, and the dimensions of its join for EXPLAIN */
 extern bool sift_v6_rows_outputs(V6Plan *p);
