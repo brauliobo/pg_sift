@@ -71,8 +71,9 @@ CREATE SCHEMA s2;
 GRANT USAGE ON SCHEMA s2 TO PUBLIC;
 SET search_path = s2, public;
 SET sift.test_create_format1 = on;
--- sift.agg_child_first gates the plans that scan the child of a LEFT JOIN with the preserved parent as its lookup (and the two rewrites around it, docs/COL-CONNECT.md):
--- on, the statement counts the children of each parent from a scan of the child; off, it is the lookup join, a scan of the parent that loads the child. The answers are the same, also for count(c) of the whole row of the child when most parents have no child (the nullable side: 0 for count(c), 1 for count(*)).
+-- A LEFT JOIN counts the children of each parent from a scan of the child with the preserved parent as its lookup (docs/COL-CONNECT.md), and the whole row of a few children from a
+-- scan of the parent that loads them: 16 ms, 12 ms and 1.7 ms against 39 ms, 35 ms and 3.9 ms of the normal plan. The answers are the same, also for count(c) of the whole row of the
+-- child when most parents have no child (the nullable side: 0 for count(c), 1 for count(*)).
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 CREATE TABLE cf_parent (id int PRIMARY KEY, region int) WITH (autovacuum_enabled = false);
@@ -93,7 +94,7 @@ NOTICE:  sift_col index "cf_child_col" is column format minor 38, which a librar
 DETAIL:  The choice order_array_columns writes it; sift.col_format_minor (15) numbers the formats of 3.x only, up to 15. sift.index_choices('cf_child_col') says how to turn each choice off.
 HINT:  A superuser can SET sift.col_format_minor = 14 before the build to skip the choices that need it.
 VACUUM (FREEZE, ANALYZE) cf_parent, cf_child;
-CREATE FUNCTION joins(q text, child_first bool) RETURNS text LANGUAGE plpgsql AS $$
+CREATE FUNCTION joins(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text := 'none'; BEGIN
 	PERFORM set_config('sift.enable_agg', 'true', true);
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
@@ -101,28 +102,26 @@ DECLARE l text; r text := 'none'; BEGIN
 	END LOOP;
 	RETURN r;
 END $$;
-CREATE FUNCTION answer(q text, scan bool, child_first bool) RETURNS text LANGUAGE plpgsql AS $$
+CREATE FUNCTION answer(q text, scan bool) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE r text; BEGIN
 	PERFORM set_config('sift.enable_agg', scan::text, true);
 	EXECUTE 'SELECT string_agg(t::text, '';'' ORDER BY t::text) FROM (' || q || ') t' INTO r;
 	RETURN r;
 END $$;
-SELECT q.name, joins(q.sql, true) AS child_first_on, joins(q.sql, false) AS child_first_off,
-       answer(q.sql, true, true) = answer(q.sql, false, true) AS on_equals_native,
-       answer(q.sql, true, false) = answer(q.sql, false, true) AS off_equals_native
+SELECT q.name, joins(q.sql) AS lookup, answer(q.sql, true) = answer(q.sql, false) AS equals_native
 FROM (VALUES
 	('count per parent', 'SELECT p.id, count(c.id) FROM cf_parent p LEFT JOIN cf_child c ON c.parent_id = p.id GROUP BY p.id ORDER BY 2 DESC, 1 LIMIT 10'),
 	('sum per region', 'SELECT p.region, count(c.id), sum(c.v) FROM cf_parent p LEFT JOIN cf_child c ON c.parent_id = p.id GROUP BY p.region ORDER BY 1'),
 	('whole row of the child', 'SELECT p.region, count(c) AS c, count(*) AS s FROM cf_parent p LEFT JOIN cf_child c ON c.parent_id = p.id AND c.v = 3 GROUP BY p.region ORDER BY 1')
 ) q (name, sql) ORDER BY q.name;
-          name          |           child_first_on            |        child_first_off        | on_equals_native | off_equals_native 
-------------------------+-------------------------------------+-------------------------------+------------------+-------------------
- count per parent       | Lookup Joins: cf_parent (preserved) | none                          | t                | t
- sum per region         | Lookup Joins: cf_parent (preserved) | none                          | t                | t
- whole row of the child | Lookup Joins: c (subquery) (left)   | Lookup Joins: cf_child (left) | t                | t
+          name          |               lookup                | equals_native 
+------------------------+-------------------------------------+---------------
+ count per parent       | Lookup Joins: cf_parent (preserved) | t
+ sum per region         | Lookup Joins: cf_parent (preserved) | t
+ whole row of the child | Lookup Joins: cf_child (left)       | t
 (3 rows)
 
-DROP FUNCTION joins(text, bool), answer(text, bool, bool);
+DROP FUNCTION joins(text), answer(text, bool);
 DROP TABLE cf_child, cf_parent;
 RESET ALL;
 SET client_min_messages = warning;
