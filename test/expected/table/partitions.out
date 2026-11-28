@@ -49,7 +49,7 @@ INSERT INTO pt_q (q) VALUES
 	('SELECT count(*) AS n FROM pt WHERE id = 1234'),
 	('SELECT id, v FROM pt ORDER BY v DESC, id LIMIT 7'),
 	('SELECT s, g, count(*) AS n FROM pt WHERE s IN (''red'', ''blue'') GROUP BY s, g'),
-	('SELECT g, count(*) AS n, sum(v) AS s, max(d) AS hi FROM pt WHERE d >= ''2024-04-01'' AND d < ''2024-07-01'' AND s <> ''red'' GROUP BY g');
+	('SELECT g, count(*) AS n, sum(v) AS s, max(d) AS hi FROM pt WHERE d >= ''2024-04-01'' AND d < ''2024-07-01'' AND s <> ''absent'' GROUP BY g');
 SELECT n, plan, result_rows, vs_normal_plan FROM pt_q, LATERAL same(q) ORDER BY n;
  n  |   plan    | result_rows | vs_normal_plan 
 ----+-----------+-------------+----------------

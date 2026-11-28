@@ -42,7 +42,7 @@ END $$;
 CREATE TABLE classes (n int PRIMARY KEY, class text, q text);
 INSERT INTO classes VALUES
 	(1, 'sum and count by kind', 'SELECT kind, count(*), sum(amount) FROM %1$s WHERE tenant_id = %2$s GROUP BY kind'),
-	(2, 'sum by kind, one month', 'SELECT kind, count(*), sum(amount) FROM %1$s WHERE tenant_id = %2$s AND created_at >= ''2026-06-01'' AND created_at < ''2026-07-01'' GROUP BY kind'),
+	(2, 'sum by kind, a quarter', 'SELECT kind, count(*), sum(amount) FROM %1$s WHERE tenant_id = %2$s AND created_at >= ''2026-06-01'' AND created_at < ''2026-09-01'' GROUP BY kind'),
 	(3, 'distinct ids by month', 'SELECT date_trunc(''month'', created_at) AS m, count(DISTINCT dim_a_id) FROM %1$s WHERE tenant_id = %2$s GROUP BY 1'),
 	(4, 'top 20 ids by sum', 'SELECT dim_a_id, sum(amount) AS s FROM %1$s WHERE tenant_id = %2$s GROUP BY 1 ORDER BY s DESC, dim_a_id LIMIT 20'),
 	(5, 'latest 20', 'SELECT id, created_at, kind, amount FROM %1$s WHERE tenant_id = %2$s ORDER BY created_at DESC, id LIMIT 20');
