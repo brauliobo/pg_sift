@@ -49,13 +49,13 @@ BEGIN
 	RETURN NEXT;
 END $$;
 
--- three arms of one inlined CTE: the two that read the same aggregate share one pass (their tables are loaded once for it), the third has a pass of its own
+-- three arms of one inlined CTE: the two that read the same aggregate share one pass, the third has a pass of its own; the same join conditions load the table once for all three
 SELECT * FROM same($$WITH b AS NOT MATERIALIZED (SELECT ev.*, e.country, e.tier, s.name FROM ev JOIN ents e ON e.id = ev.dim_a_id JOIN srcs s ON s.id = ev.foreign_id AND s.enabled WHERE e.country < 10)
 	SELECT 'a' AS arm, country::text AS k, count(*) AS n FROM b GROUP BY 2 UNION ALL SELECT 'b', name, count(*) FROM b GROUP BY 2 UNION ALL SELECT 'c', tier::text || kind, sum(amount)::bigint FROM b GROUP BY 2$$);
 -- other conditions of the table: not the same rows, not shared
 SELECT * FROM same($$SELECT 'a' AS arm, e.tier::text AS k, count(*) AS n FROM ev JOIN ents e ON e.id = ev.dim_a_id WHERE e.country = 3 GROUP BY 2
 	UNION ALL SELECT 'b', e.tier::text, count(*) FROM ev JOIN ents e ON e.id = ev.dim_a_id WHERE e.country = 4 GROUP BY 2$$);
--- the same conditions, another filter on the leaves and other columns read: the arms keep their own tables
+-- the same conditions, another filter on the leaves and other columns read: the rows of the table are the same, loaded once
 SELECT * FROM same($$SELECT 'a' AS arm, e.tier::text AS k, count(*) AS n FROM ev JOIN ents e ON e.id = ev.dim_a_id WHERE e.country = 3 GROUP BY 2
 	UNION ALL SELECT 'b', e.tier::text || ev.kind, sum(amount)::bigint FROM ev JOIN ents e ON e.id = ev.dim_a_id WHERE e.country = 3 AND day >= '2025-01-01' GROUP BY 2$$);
 -- a semi join and an inner join to the same rows, an anti join and a left join
