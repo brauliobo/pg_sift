@@ -138,13 +138,14 @@ leak_psql() { psql -X -qAt -v ON_ERROR_STOP=1 -d postgres "$@"; }
 # leak_procs DATA: "pid starttime kB command" of the processes that live as long as the cluster: the postmaster and its
 # auxiliary processes, found by their process titles
 leak_procs() {
-	local pid cmd
+	local pid cmd start kb
 	[[ -d /proc/self ]] || return 0   # no /proc (macOS): the growth check of the long-lived processes is skipped; the log scans and the cluster checks stay
 	for pid in $(head -1 "$1/postmaster.pid") $(pgrep -P "$(head -1 "$1/postmaster.pid")"); do
-		cmd=$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null) || continue
+		cmd=$(tr '\0' ' ' 2>/dev/null <"/proc/$pid/cmdline") || continue
 		[[ $pid == $(head -1 "$1/postmaster.pid") || $cmd =~ ^postgres:\ (checkpointer|background\ writer|walwriter|autovacuum\ launcher|logical\ replication\ launcher|startup|walreceiver|archiver|io\ worker) ]] ||
 			continue
-		echo "$pid $(cut -d' ' -f22 "/proc/$pid/stat") $(leak_anon_kb "$pid") ${cmd:0:40}"
+		start=$(cut -d' ' -f22 "/proc/$pid/stat" 2>/dev/null) && kb=$(leak_anon_kb "$pid") || continue
+		echo "$pid $start $kb ${cmd:0:40}"
 	done
 }
 
@@ -177,8 +178,11 @@ leak_children() {
 	local pm kids=() c t
 	read -r pm <"$1/postmaster.pid"
 	[[ -r /proc/$pm/task/$pm/children ]] || { ps -o args= -p "$(pgrep -P "$pm" | paste -sd, -)" 2>/dev/null; return 0; }
-	read -r -a kids <"/proc/$pm/task/$pm/children"
-	for c in "${kids[@]}"; do IFS= read -r -d '' t <"/proc/$c/cmdline" 2>/dev/null; echo "$t"; done
+	{ read -r -a kids; } 2>/dev/null <"/proc/$pm/task/$pm/children" || [[ ${#kids[@]} -gt 0 ]] || return 0
+	for c in "${kids[@]}"; do
+		{ IFS= read -r -d '' t; } 2>/dev/null <"/proc/$c/cmdline" || continue
+		echo "$t"
+	done
 }
 leak_launchers() { leak_children "$1" | grep -c 'sift maintenance launcher'; }
 leak_shared_tables() {
