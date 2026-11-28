@@ -1,8 +1,13 @@
 -- The keys a CTE of a literal list hands the scan are no more than the constants of its list, for the column the list is of. A CTE that
 -- returns a second column (the partner of the listed row) joined to the parents of the facts on that column has keys of its own: the list says
--- nothing of them, so the scan of an index cut by the key is priced for the keys PostgreSQL expects there, not for the one of the list.
--- The cost of the scan is read from the plan: both statements take it. Every statement is also run with sift.enable_agg = off: the rows must be the same.
+-- nothing of them, so the scan of an index whose parts are sorted by the key is priced for the keys PostgreSQL expects there, not for the one of the list.
+-- The cost of the scan is the price sift.explain_why gives it. Every statement is also run with sift.enable_agg = off: the rows must be the same.
 CREATE EXTENSION pg_sift;
+-- Format 2 (with the test library the index is Format 2 on every run), whose parts key_order sorts; agg/list_key_column_f1 runs the same statements on Format 1, whose units key_cut cuts.
+SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing \gset
+\if :testing
+SET sift.test_create_format1 = off;
+\endif
 SET max_parallel_workers_per_gather = 0;
 
 CREATE TABLE lk_facts (id int PRIMARY KEY, parent_id int NOT NULL, ts date NOT NULL, amount float8 NOT NULL) WITH (autovacuum_enabled = false);
@@ -10,7 +15,7 @@ INSERT INTO lk_facts SELECT i, CASE WHEN i % 4 = 0 THEN 1 ELSE 2 + (i::bigint * 
 	date '2024-01-01' + (i % 700), i % 50 FROM generate_series(1, 400000) i;
 -- the NOTICE of the build gives the bytes of the key lists, which depend on how the parallel workers split the heap: not part of the expected output
 SET client_min_messages = warning;
-CREATE INDEX lk_facts_col ON lk_facts USING sift_col (id, parent_id, ts, amount) WITH (key_cut = parent_id);
+CREATE INDEX lk_facts_col ON lk_facts USING sift_col (id, parent_id, ts, amount) WITH (key_order = parent_id);
 RESET client_min_messages;
 CREATE TABLE lk_dims (id int PRIMARY KEY, partner int NOT NULL, grp int NOT NULL);
 INSERT INTO lk_dims SELECT p, 1 + (p * 31) % 3000, p % 10 FROM generate_series(1, 3000) p;
@@ -27,7 +32,7 @@ DECLARE j jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (FORMAT JSON) ' || lk_q(key_col) INTO j;
 	plan := CASE WHEN j::text LIKE '%"SiftAggV6"%' THEN 'SiftAgg' ELSE 'normal' END;
-	scan_cost := (jsonb_path_query_first(j, '$.** ? (@."Custom Plan Provider" == "SiftAggV6")') ->> 'Total Cost')::float8;
+	scan_cost := (SELECT w.scan_cost FROM sift.explain_why(lk_q(key_col)) w WHERE w.arm = 'single');
 	RETURN NEXT;
 END $$;
 

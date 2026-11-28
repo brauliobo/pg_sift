@@ -92,6 +92,7 @@ TESTING_REGRESS += agg/kll/quantiles
 TESTING_REGRESS += agg/lateral_flatten_f2
 TESTING_REGRESS += agg/lateral_table_params
 TESTING_REGRESS += agg/limit_refusals
+TESTING_REGRESS += agg/list_key_column_f1
 TESTING_REGRESS += agg/live_suites
 TESTING_REGRESS += agg/lookup/chain
 TESTING_REGRESS += agg/lookup/index_keys

@@ -23,30 +23,6 @@
 #include "agg/cost/card.h"
 #include "agg/settings.h"
 
-/* the planned body of the common table expression a CTE scan of root reads; NULL when it is recursive or not planned as a subquery of its own */
-static PlannerInfo *
-cte_root(PlannerInfo *root, RangeTblEntry *rte)
-{
-	PlannerInfo *owner = root;
-	int			ndx = 0;
-
-	for (Index up = rte->ctelevelsup; up > 0 && owner != NULL; up--)
-		owner = owner->parent_root;
-	if (owner == NULL)
-		return NULL;
-	foreach_node(CommonTableExpr, cte, owner->parse->cteList)
-	{
-		if (strcmp(cte->ctename, rte->ctename) == 0)
-		{
-			int			id = !cte->cterecursive && ndx < list_length(owner->cte_plan_ids) ? list_nth_int(owner->cte_plan_ids, ndx) : 0;
-
-			return id > 0 ? list_nth(root->glob->subroots, id - 1) : NULL;
-		}
-		ndx++;
-	}
-	return NULL;
-}
-
 /* the constants of column `resno` of the VALUES list a CTE or a VALUES entry reads, NIL when it is anything else (a filter, a join, an expression that is not a constant) */
 static List *
 list_column(PlannerInfo *root, RangeTblEntry *rte, int resno)
@@ -56,7 +32,7 @@ list_column(PlannerInfo *root, RangeTblEntry *rte, int resno)
 
 	if (rte->rtekind == RTE_CTE)
 	{
-		PlannerInfo *body = cte_root(root, rte);
+		PlannerInfo *body = sift_v6_cte_root(root, rte);
 		Query	   *q;
 		TargetEntry *te = NULL;
 		Var		   *v;

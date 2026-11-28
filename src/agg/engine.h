@@ -320,6 +320,8 @@ typedef struct SiftV6Spec
 	char	   *agg_desc;		/* its aggregates of the whole set (NULL: none) */
 	const char *serial_because;	/* EXPLAIN VERBOSE: the rule that keeps the scan in one process while the session allows workers (NULL: none) */
 	List	   *gen_written;	/* the planner's: the Aggrefs of genref as the statement writes them, which a reason names (not packed) */
+	double		key_share;		/* the planner's: the share of the rows a join keeps by the key the parts are sorted by first (sift_v6_join_key_share), with key_runs keys; key_runs 0: none (not packed) */
+	double		key_runs;
 	int			nout;			/* a row Top-N: the columns the node gives, in the order of its scan tlist */
 	SiftV6RowOut *out;
 	bool		rows;			/* ORDER BY .. LIMIT of the rows of one table, not of groups: the keys are the sort columns (then the columns of the dimensions the rows carry), topk the K, and the node gives the rows it fetches from the heap (v6_rows_topn.h); the aggregates are those of the whole set the rows carry */
