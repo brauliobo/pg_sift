@@ -14,6 +14,7 @@
 
 #include "col/arr_img.h"
 #include "col/v1/store_ops.h"
+#include "col/v1/store_src.h"
 
 struct SiftV1Elems
 {
@@ -366,4 +367,19 @@ sift_v1_elems_batch(SiftV1Elems *e, const SiftSrcVec *group, const SiftSrcVec *c
 		if (bit_at(e->doc_valid, j))
 			put_row(e, group, child, ords[j], e->offsets[j], data, valid, cx);
 	return finish_batch(e, n, total);
+}
+
+void
+sift_v1_src_fill_elems(SiftV1Src *s, const SiftV6Batch *b)
+{
+	const SiftSrcVec *child[SIFT_V1_MAX_ELEM_COLS];
+
+	for (int a = 0; a < s->nelem; a++)
+	{
+		const SiftV1SrcElems *e = &s->elem[a];
+
+		for (int c = 0; c < e->nchild; c++)
+			child[c] = &s->read_vec[e->child[c]];
+		s->elem_batch[a] = sift_v1_elems_batch(e->elems, &s->read_vec[e->group], child, s->ords, b->n, b->mask, s->batch_cx);
+	}
 }

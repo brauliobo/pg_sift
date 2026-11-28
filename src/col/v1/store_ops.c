@@ -608,22 +608,6 @@ batch_fill(SiftV1Src *s)
 	return n;
 }
 
-/* the elements of each array of the rows the batch keeps, from the leaves of the unit it is of (a batch of a source that reads elements never spans two) */
-static void
-fill_elems(SiftV1Src *s, const SiftV6Batch *b)
-{
-	const SiftSrcVec *child[SIFT_V1_MAX_ELEM_COLS];
-
-	for (int a = 0; a < s->nelem; a++)
-	{
-		const SiftV1SrcElems *e = &s->elem[a];
-
-		for (int c = 0; c < e->nchild; c++)
-			child[c] = &s->read_vec[e->child[c]];
-		s->elem_batch[a] = sift_v1_elems_batch(e->elems, &s->read_vec[e->group], child, s->ords, b->n, b->mask, s->batch_cx);
-	}
-}
-
 static bool
 next_batch(SiftV1Src *s, SiftV6Batch *out)
 {
@@ -646,7 +630,7 @@ next_batch(SiftV1Src *s, SiftV6Batch *out)
 		if (s->vet_from >= 0 && !sift_v1_src_vet(s, out))
 			continue;
 		sift_v1_src_fill_heap(s, out);
-		fill_elems(s, out);
+		sift_v1_src_fill_elems(s, out);
 		return true;
 	}
 	return false;
