@@ -63,6 +63,8 @@ extern bool sift_v6_join_make_dims(PlannerInfo *root, Relids base, SiftV6JoinSha
 
 /* How many times more keys than PostgreSQL counts the inner and semi dimensions of one relation on one column of the fact pass to it (sift_v6_lookups_guess) */
 extern double sift_v6_join_guessed_keys(PlannerInfo *root, const SiftV6JoinShape *sh, double input_rows);
+/* How many times more rows than PostgreSQL prices a probe of the fact for the keys of a small inner or semi dimension on one column of the fact own (sift_v6_skew_charge), the most of them */
+extern double sift_v6_join_skew_keys(PlannerInfo *root, const SiftV6JoinShape *sh, double input_rows);
 
 /* The lookups inside the nullable side of the LEFT JOIN of the element match no row for a pair without one, and no condition but their keys joins them there */
 extern bool sift_v6_join_elem_nest_ok(const SiftV6JoinShape *sh);

@@ -25,6 +25,11 @@ extern void sift_agg_v6_join_push_paths(PlannerInfo *root, RelOptInfo *input_rel
  * so that two planners that find the same lookup charge it once, before either adds its paths
  */
 extern void sift_v6_charge_probes(const RelOptInfo *fact, double g, double *charged, RelOptInfo *out);
+/*
+ * How many times more rows than PostgreSQL prices a probe of fact for the keys of column att a small relation passes own: the keys of its rows are the ones that have rows, which hold the skew of
+ * the column (sift_v6_key_skew), up to the rows the fact's own filters keep (input_rows); 1 for a relation of more rows than a small side has
+ */
+extern double sift_v6_skew_charge(PlannerInfo *root, RelOptInfo *fact, AttrNumber att, const RelOptInfo *small, double input_rows);
 
 
 #endif							/* SIFT_AGG_V6_JOIN_PUSH_H */

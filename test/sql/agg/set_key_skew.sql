@@ -23,6 +23,10 @@ INSERT INTO dim_b SELECT 3 + g, g FROM generate_series(1, 30) g;
 VACUUM (FREEZE, ANALYZE) ev, dim, dim_b;
 UPDATE pg_class SET relpages = 3700638, reltuples = 12100000 WHERE oid = 'dim'::regclass;
 
+\ir test/common/sql/agg/base.sql
+
+\ir test/common/sql/agg/same.sql
+
 CREATE FUNCTION plan(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE line text;
 BEGIN
@@ -34,7 +38,12 @@ END $$;
 
 SELECT set_id, plan(format('SELECT d.grp, count(*), sum(v.amount) FROM ev v JOIN dim d ON d.id = v.entity WHERE d.entity IN (SELECT entity FROM dim_b WHERE set_id = %s) GROUP BY 1', set_id)) AS plan
 FROM (VALUES (1), (2)) s(set_id) ORDER BY set_id;
+-- the scan joins the dimension the set filters as PostgreSQL does: its rows
+SELECT set_id, same(format('SELECT d.grp, count(*), sum(v.amount) FROM ev v JOIN dim d ON d.id = v.entity WHERE d.entity IN (SELECT entity FROM dim_b WHERE set_id = %s) GROUP BY 1', set_id)) AS rows
+FROM (VALUES (1), (2)) s(set_id) ORDER BY set_id;
 
 DROP FUNCTION plan(text);
+DROP FUNCTION same(text);
+DROP FUNCTION runq(text, bool), outcome, runs_in_scan, pushed;
 DROP TABLE ev, dim, dim_b;
 DROP EXTENSION pg_sift;

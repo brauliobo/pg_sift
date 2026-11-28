@@ -329,8 +329,6 @@ sift_v6_push_small_side(PlannerInfo *root, RelOptInfo *rel)
 	return plain_table(root, rel) && rel->cheapest_total_path != NULL && rel->rows <= PUSH_ROWS_MAX;
 }
 
-/* The keys a query passes own this many times the mean rows of a key and no fewer than twice it: a statistics sample and a mild unevenness of a column are not skew */
-#define PUSH_SKEW_FLOOR	2.0
 
 /* The scan of the fact a path probes once for each key of a join (a nested loop, under aggregation, sorts and projections): NULL for any other */
 static const Path *
@@ -367,6 +365,17 @@ fact_probe(const Path *p, const RelOptInfo *fact)
 		}
 }
 
+/* The keys a query passes own this many times the mean rows of a key and no fewer than twice it: a statistics sample and a mild unevenness of a column are not skew */
+#define PUSH_SKEW_FLOOR	2.0
+
+double
+sift_v6_skew_charge(PlannerInfo *root, RelOptInfo *fact, AttrNumber att, const RelOptInfo *small, double input_rows)
+{
+	if (small->rows > PUSH_ROWS_MAX)
+		return 1.0;
+	return Min(Max(sift_v6_key_skew(root, fact, att) / PUSH_SKEW_FLOOR, 1.0), Max(fact->rows / Max(input_rows, 1.0), 1.0));
+}
+
 void
 sift_v6_charge_probes(const RelOptInfo *fact, double g, double *charged, RelOptInfo *out)
 {
@@ -394,7 +403,7 @@ price_probes(PlannerInfo *root, const PushJoin *j, RelOptInfo *input_rel, RelOpt
 
 	if (sift_v6_lookup_keys_guess(root, j->fact, j->fact_attno, j->dim) > 1.0)
 		return;
-	sift_v6_charge_probes(j->fact, Min(Max(sift_v6_key_skew(root, j->fact, j->fact_attno) / PUSH_SKEW_FLOOR, 1.0), Max(j->fact->rows / Max(input_rel->rows, 1.0), 1.0)), &charged, out);
+	sift_v6_charge_probes(j->fact, sift_v6_skew_charge(root, j->fact, j->fact_attno, j->dim, input_rel->rows), &charged, out);
 }
 
 void
