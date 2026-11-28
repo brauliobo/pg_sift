@@ -21,7 +21,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 TABLE=${BUDGET_TABLE:-$HERE/budgets.tsv}
 source "$HERE/ci/procs.sh"
 OWN=
-cleanup() { [[ -z $OWN ]] || { stop_postmasters "$OWN"; rm -rf "$OWN"; }; }
+cleanup() { [[ -z $OWN ]] || { stop_postmasters "$OWN" && rm -rf "$OWN"; }; }
 trap cleanup EXIT
 
 limits() {

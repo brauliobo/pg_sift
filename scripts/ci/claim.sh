@@ -6,7 +6,10 @@
 tidy() {
 	local key=${1//\//__}
 	if [[ ${J_CLUSTER[$1]} == 1 ]]; then "$S/pgtest.sh" clean >/dev/null 2>&1
-	else "$S/leakcheck.sh" scan "$SIFT_TMP/$key" >/dev/null 2>&1 && rm -rf "${SIFT_TMP:?}/$key"; fi
+	else
+		stop_postmasters "$SIFT_TMP/$key" &&
+			"$S/leakcheck.sh" scan "$SIFT_TMP/$key" >/dev/null 2>&1 && rm -rf "${SIFT_TMP:?}/$key"
+	fi
 }
 
 # shed ID: the data of a job that failed goes as well, and what the report and the artifact read stays (logs, diffs, outputs, the files of the leak gate): a run with many failures would
@@ -15,6 +18,7 @@ shed() {
 	local key=${1//\//__}
 	if [[ ${J_CLUSTER[$1]} == 1 ]]; then "$S/pgtest.sh" clean >/dev/null 2>&1; return; fi
 	[[ -z ${KEEP:-} && -z ${SIFT_TAP_KEEP:-} ]] || return 0
+	stop_postmasters "$SIFT_TMP/$key" || return 1
 	find "${SIFT_TMP:?}/$key" -type f ! \( -name '*.log' -o -name '*.diffs' -o -name '*.out' -o -name '*.report' -o -name 'asan.*' -o -name 'ubsan.*' -o -name 'leakcheck.*' \) -delete 2>/dev/null
 	find "${SIFT_TMP:?}/$key" -mindepth 1 -type d -empty -delete 2>/dev/null
 	return 0
