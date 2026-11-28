@@ -1,5 +1,5 @@
 /*
- * agg/plan/lateral_union.c - a LATERAL UNION [ALL] of sub-selects without FROM as the sub-select of its arms' numbers (agg/plan/lateral_union.h).
+ * agg/plan/lateral_union.c - a LATERAL UNION [ALL] of sub-selects without FROM, or a LATERAL unnest(ARRAY[..]) of the row, as the sub-select of its arms' numbers (agg/plan/lateral_union.h).
  */
 #include "postgres.h"
 
@@ -137,9 +137,9 @@ distinct_from_earlier(const List *cols, int k, const SetOperationStmt *top)
 	return make_andclause(all);
 }
 
-/* SELECT CASE a.i WHEN 1 THEN cols[0][c] .. END for each column c, named names, of types and colls, FROM (VALUES (1), (2) ..) a(i) [WHERE keep, the condition of arm a.i] */
+/* SELECT CASE a.i WHEN 1 THEN cols[0][c] .. END AS names[c], .. FROM (VALUES (1), (2) ..) a(i) [WHERE keep]: cols holds the output columns of each arm */
 static Query *
-by_number(const List *cols, const List *names, const List *types, const List *colls, const List *keep)
+numbered(const List *cols, const List *types, const List *colls, const List *names, Node *keep)
 {
 	Query	   *q = makeNode(Query);
 	RangeTblEntry *values = makeNode(RangeTblEntry);
@@ -165,17 +165,17 @@ by_number(const List *cols, const List *names, const List *types, const List *co
 		q->targetList = lappend(q->targetList, makeTargetEntry(by_arm(v, list_nth_oid(types, c), list_nth_oid(colls, c)), c + 1, list_nth(names, c), false));
 	}
 	ref->rtindex = 1;
-	q->jointree = makeFromExpr(list_make1(ref), keep != NIL ? (Node *) by_arm((List *) keep, BOOLOID, InvalidOid) : NULL);
+	q->jointree = makeFromExpr(list_make1(ref), keep);
 	return q;
 }
 
-/* the set operation's: [WHERE CASE a.i WHEN 2 THEN <row 2 is new> .. ELSE true END] for a UNION */
+/* the sub-select of the arms' numbers of the set operation setop, which a UNION filters to the arms whose row is new */
 static Query *
 arm_numbers(const Query *setop, const Arms *s)
 {
 	List	   *cols = NIL;
-	List	   *keep = NIL;
 	List	   *names = NIL;
+	List	   *keep = NIL;
 	Query	   *q;
 
 	foreach_node(Query, arm, s->arms)
@@ -195,7 +195,7 @@ arm_numbers(const Query *setop, const Arms *s)
 		for (int k = 1; k < list_length(cols); k++)
 			keep = lappend(keep, distinct_from_earlier(cols, k, s->top));
 	}
-	q = by_number(cols, names, s->top->colTypes, s->top->colCollations, keep);
+	q = numbered(cols, s->top->colTypes, s->top->colCollations, names, keep != NIL ? (Node *) by_arm(keep, BOOLOID, InvalidOid) : NULL);
 	q->querySource = setop->querySource;
 	return q;
 }
@@ -213,35 +213,6 @@ raising_cols(const Query *arms)
 	return raising;
 }
 
-/*
- * LATERAL unnest(ARRAY[e1, e2 ..]) x of expressions of the relations before it: one row of each element for each of their rows, as a UNION ALL of the elements' rows; NULL when rte is
- * not one (the expressions call no set-returning or volatile function and read no sub-select)
- */
-static Query *
-array_of_rows(const RangeTblEntry *rte)
-{
-	const RangeTblFunction *f = rte->rtekind == RTE_FUNCTION && list_length(rte->functions) == 1 ? linitial(rte->functions) : NULL;
-	const FuncExpr *fn = f != NULL && IsA(f->funcexpr, FuncExpr) ? (const FuncExpr *) f->funcexpr : NULL;
-	const ArrayExpr *arr;
-	List	   *cols = NIL;
-
-	if (fn == NULL || !rte->lateral || rte->funcordinality || fn->funcid != F_UNNEST_ANYARRAY || list_length(fn->args) != 1 || !IsA(linitial(fn->args), ArrayExpr) ||
-		list_length(rte->eref->colnames) != 1)
-		return NULL;
-	arr = linitial(fn->args);
-	if (arr->multidims || arr->elements == NIL || !contain_vars_of_level((Node *) arr, 0) || contain_volatile_functions((Node *) arr) ||
-		expression_returns_set((Node *) arr) || checkExprHasSubLink((Node *) arr))
-		return NULL;
-	foreach_ptr(Node, e, arr->elements)
-	{
-		Node	   *c = copyObject(e);
-
-		IncrementVarSublevelsUp(c, 1, 0);
-		cols = lappend(cols, list_make1(c));
-	}
-	return by_number(cols, list_make1(strVal(linitial(rte->eref->colnames))), list_make1_oid(arr->element_typeid), list_make1_oid(exprCollation((Node *) arr)), NIL);
-}
-
 /* the sub-select of the arms' numbers that the lateral set operation sub of rte stands for; NULL when it is not one */
 static Query *
 union_of_rows(const RangeTblEntry *rte)
@@ -249,13 +220,44 @@ union_of_rows(const RangeTblEntry *rte)
 	const Query *sub = rte->subquery;
 	Arms		s = {0};
 
-	if (rte->rtekind != RTE_SUBQUERY || !rte->lateral || sub->setOperations == NULL || sub->sortClause != NIL || sub->limitCount != NULL || sub->limitOffset != NULL ||
-		sub->cteList != NIL || sub->rowMarks != NIL)
+	if (sub->setOperations == NULL || sub->sortClause != NIL || sub->limitCount != NULL || sub->limitOffset != NULL || sub->cteList != NIL || sub->rowMarks != NIL)
 		return NULL;
 	s.top = castNode(SetOperationStmt, sub->setOperations);
 	if (!collect_arms(sub, sub->setOperations, &s) || !contain_vars_of_level((Node *) s.arms, 1))
 		return NULL;
 	return arm_numbers(sub, &s);
+}
+
+/* the sub-select of the arms' numbers, one arm an element, that unnest(ARRAY[e1, e2 ..]) of rte stands for; NULL when it is not one */
+static Query *
+unnest_of_row(const RangeTblEntry *rte)
+{
+	const FuncExpr *fe = list_length(rte->functions) == 1 ? (const FuncExpr *) ((const RangeTblFunction *) linitial(rte->functions))->funcexpr : NULL;
+	const ArrayExpr *a;
+	List	   *cols = NIL;
+
+	if (rte->funcordinality || fe == NULL || list_length(rte->eref->colnames) != 1 || !IsA(fe, FuncExpr) || fe->funcid != F_UNNEST_ANYARRAY || !IsA(linitial(fe->args), ArrayExpr))
+		return NULL;
+	a = linitial(fe->args);
+	if (a->multidims || a->elements == NIL || !contain_vars_of_level((Node *) a, 0) || contain_volatile_functions((Node *) a) ||
+		expression_returns_set((Node *) a) || checkExprHasSubLink((Node *) a))
+		return NULL;
+	foreach_ptr(Node, e, a->elements)
+	{
+		Node	   *c = copyObject(e);
+
+		IncrementVarSublevelsUp(c, 1, 0);
+		cols = lappend(cols, list_make1(c));
+	}
+	return numbered(cols, list_make1_oid(a->element_typeid), list_make1_oid(exprCollation((const Node *) fe)), list_make1(strVal(linitial(rte->eref->colnames))), NULL);
+}
+
+static Query *
+lateral_rows(const RangeTblEntry *rte)
+{
+	if (!rte->lateral)
+		return NULL;
+	return rte->rtekind == RTE_SUBQUERY ? union_of_rows(rte) : rte->rtekind == RTE_FUNCTION ? unnest_of_row(rte) : NULL;
 }
 
 typedef struct Walk
@@ -274,18 +276,17 @@ walk(Node *n, Walk *w)
 		return expression_tree_walker(n, walk, w);
 	foreach_node(RangeTblEntry, rte, ((Query *) n)->rtable)
 	{
-		Query	   *arms = union_of_rows(rte);
+		Query	   *arms = lateral_rows(rte);
 
-		if (arms == NULL)
-			arms = array_of_rows(rte);
 		if (arms == NULL || !sift_agg_lateral_raising_ok((Query *) n, foreach_current_index(rte) + 1, raising_cols(arms)))
 			continue;
 		w->found = true;
-		if (!w->apply)
-			continue;
-		rte->rtekind = RTE_SUBQUERY;
-		rte->subquery = arms;
-		rte->functions = NIL;
+		if (w->apply)
+		{
+			rte->rtekind = RTE_SUBQUERY;
+			rte->subquery = arms;
+			rte->functions = NIL;
+		}
 	}
 	return query_tree_walker((Query *) n, walk, w, 0);
 }

@@ -76,6 +76,23 @@ SELECT * FROM check_query($q$
  FROM facts f, unnest(ARRAY[f.code, 'all']) u(code) WHERE f.id < 30000
  GROUP BY 1
 $q$);
+-- unnest(ARRAY[..]) of expressions of the row is the UNION ALL of its elements: one row per element, NULL and repeated elements included.
+SELECT * FROM check_query($q$
+ SELECT x, count(*) AS n, sum(f.amount) AS total FROM facts f CROSS JOIN LATERAL unnest(ARRAY[f.dim_a_id, f.dim_a_id % 3, f.amount::int]) x GROUP BY 1
+$q$);
+SELECT * FROM check_query($q$
+ SELECT x, count(*) AS n FROM facts f CROSS JOIN LATERAL unnest(ARRAY[f.code, f.code || 'b', 'c']) x GROUP BY 1
+$q$);
+-- Stays native: a LEFT JOIN LATERAL of the arms (as of a UNION ALL), an element that can raise is not computed for rows PostgreSQL's plan would not unnest, and an element of a volatile function is computed once per row.
+SELECT * FROM check_query($q$
+ SELECT x, count(*) AS n FROM facts f LEFT JOIN LATERAL unnest(ARRAY[f.code, 'b']) x ON true GROUP BY 1
+$q$);
+SELECT * FROM check_query($q$
+ SELECT x, count(*) AS n FROM facts f JOIN dim_a e ON e.id = f.dim_a_id CROSS JOIN LATERAL unnest(ARRAY[f.code::int, 0]) x GROUP BY 1
+$q$);
+SELECT pushed FROM check_query($q$
+ SELECT x > 2, count(*) AS n FROM facts f CROSS JOIN LATERAL unnest(ARRAY[f.dim_a_id + random()]) x GROUP BY 1
+$q$);
 DROP FUNCTION check_query(text);
 DROP TABLE facts, dim_a;
 DROP EXTENSION pg_sift;
