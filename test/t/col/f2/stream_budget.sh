@@ -2,7 +2,7 @@
 # The memory, the temporary files, the file size and the time of what VACUUM, autovacuum, CREATE INDEX and a bulk UPDATE do to a Format 2.0 relation do not grow with its rows: every case is run at
 # three sizes (the column cases 32768, 131072 and 524288 rows, the table cases 32768, 65536 and 131072) of text that compresses about 9 times, with the build run at a budget far above the one the maintenance runs at (a 128 MB build writes one compressed
 # part that holds the whole table, a 2 MB VACUUM must not read it back into memory) and with temp_file_limit = 1MB, so that a file in pgsql_tmp fails the case. The resident anonymous memory of the
-# process is sampled every millisecond (scripts/rss-peak.py); the bytes the compaction counts are read from sift._test_mem_highwater().
+# process is sampled every millisecond (scripts/rss-peak.py); the bytes the compaction counts are read from sift._test_mem_highwater(). Autovacuum never analyzes the measured tables: the 30000 rows its ANALYZE copies would be in the peak or not as the sampler stops.
 #   alpha_mem  = peak(largest) / peak(smallest)                     <= 1.15
 #   beta_rss   = (peak(largest) - peak(smallest)) / (rows(largest) - rows(smallest))  <= 8 B/row; beta_exact the same on the counted bytes <= 2 B/row
 #   temp_bytes = the growth of pg_stat_database.temp_bytes         == 0
@@ -97,7 +97,7 @@ for n in "${SCALES[@]}"; do
 	temp0=$(temp_bytes)
 	python3 -I "$RSS" autovacuum "$(head -1 "$D/data/postmaster.pid")" "$stop" "$out" &
 	sampler=$!
-	sql fb "ALTER TABLE c$n SET (autovacuum_enabled = on, autovacuum_vacuum_threshold = 50, autovacuum_vacuum_scale_factor = 0)" >/dev/null
+	sql fb "ALTER TABLE c$n SET (autovacuum_enabled = on, autovacuum_vacuum_threshold = 50, autovacuum_vacuum_scale_factor = 0, autovacuum_analyze_threshold = 2147483647)" >/dev/null
 	wait_for "[[ \$(sql fb \"SELECT last_autovacuum IS NOT NULL FROM pg_stat_user_tables WHERE relname = 'c$n'\") == t ]]" 120 || bail "autovacuum did not vacuum c$n"
 	touch "$stop"
 	wait "$sampler"
