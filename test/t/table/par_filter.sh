@@ -48,7 +48,7 @@ FILTERED=$(took <<<"$out")
 check "a filtered distinct count runs on the threads, on the granules the scan does not prune" test "${FILTERED:-0}" -ge 16 -a "${FILTERED:-0}" -le "$ALL"
 check "and answers as the heap does" test "$(rows <<<"$out")" == "$(heap "$QD")"
 out=$(thr "$QN")
-check "a null test and an IN list run on the threads" test "$(took <<<"$out")" == "$ALL" -a "$(rows <<<"$out")" == "$(ref "$QN")"
+check "a null test and an IN list run on the threads, on the granules their zones keep" test "$(took <<<"$out")" -ge 16 -a "$(took <<<"$out")" -le "$ALL" -a "$(rows <<<"$out")" == "$(ref "$QN")"
 
 held "DELETE FROM pf WHERE id <= 100" "INSERT INTO pf SELECT i, 1, 0, i * 3, 1, date '2024-02-01' FROM generate_series(300001, 301000) i" "UPDATE pf SET v = v + 7 WHERE id BETWEEN 100000 AND 100100"
 out=$(thr "$QD")
