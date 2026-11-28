@@ -328,3 +328,5 @@ sql	table/text_filter.sql	1	predates the budget of test/README.md
 sql	table/vacuum/dead_span.sql	1	predates the budget of test/README.md
 sql	table/zone_prune.sql	1	predates the budget of test/README.md
 sql	bm25/vacuum/truncate.sql	2	predates the budget of test/README.md
+sql	common/sql/agg/generic_plan_shapes.sql	1	predates the budget of test/README.md
+sql	common/sql/agg/scope/sublink.sql	1	predates the budget of test/README.md
