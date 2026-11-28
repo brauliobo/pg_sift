@@ -1096,7 +1096,7 @@ tabletuned	lateral_series	gap:S113-16	-	-
 tabletuned	left_cross_dims	scan	0.030	0.12
 tabletuned	left_join_active	scan	0.026	0.10
 tabletuned	linkanti_2000_parents	scan	0.034	0.14
-tabletuned	linkanti_200_parents	scan	0.18	0.71
+tabletuned	linkanti_200_parents	scan	0.024	0.098
 tabletuned	linkanti_all_parents	scan	0.033	0.13
 tabletuned	linkjoin_2000_parents	scan	0.046	0.18
 tabletuned	linkjoin_200_parents	scan	0.043	0.17
