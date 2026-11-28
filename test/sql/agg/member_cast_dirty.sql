@@ -73,14 +73,15 @@ SELECT label, same(q), left(runq(q, true), 70) AS scan_answer FROM (VALUES
 	('no filter', mq('count(*) FILTER (WHERE e.key = $$m_total$$), max(CAST(e.value AS float8))', 'id IN (100, 101)', 't.src')),
 	('key', mq('CAST(e.value AS float8), count(*)', 'id IN (100, 101)', 'CAST(e.value AS float8)'))) v(label, q);
 -- the `->` and `->>` forms and a materialized CTE read the member in the scan, with the rows or the error of the normal plan; an EXISTS over the members (alone and
--- under an OR) and a filter on the member of a key keep the normal plan
+-- under an OR) keeps the normal plan
 SELECT label, pushed(q) AS pushed, same(q) AS same
 FROM (VALUES ('arrow cast', 'SELECT t.src, sum((t.metrics -> $$catg_i$$)::float8) FROM m_t t WHERE id <= 100 GROUP BY t.src'),
              ('arrow text', 'SELECT t.src, sum((t.metrics ->> $$catg_i$$)::float8) FROM m_t t WHERE id <= 100 GROUP BY t.src'),
              ('exists', 'SELECT t.src, count(*) FROM m_t t WHERE id <= 100 AND EXISTS (SELECT 1 FROM jsonb_each(t.metrics) x WHERE CAST(x.value AS float8) > 100) GROUP BY t.src'),
              ('exists under or', mq('e.key, avg(CAST(e.value AS float8))', 'id <= 100 OR EXISTS (SELECT 1 FROM jsonb_each(t.metrics) x WHERE CAST(x.value AS float8) > 100)')),
-             ('materialized cte', 'WITH x AS MATERIALIZED (SELECT t.id, e.key, e.value FROM m_t t JOIN LATERAL jsonb_each(t.metrics) e ON true) SELECT key, avg(CAST(value AS float8)) FROM x WHERE id <= 100 GROUP BY key'),
-             ('key filter', mq('e.key, avg(CAST(e.value AS float8))', 'id <= 100 AND CAST(jsonb_extract_path(t.metrics, $$catg_k$$) AS integer) > 1'))) v(label, q);
+             ('materialized cte', 'WITH x AS MATERIALIZED (SELECT t.id, e.key, e.value FROM m_t t JOIN LATERAL jsonb_each(t.metrics) e ON true) SELECT key, avg(CAST(value AS float8)) FROM x WHERE id <= 100 GROUP BY key')) v(label, q);
+-- a filter on the member of a key beside the members, whose leaf holds values of other types: the rows of the normal plan
+SELECT same(mq('e.key, avg(CAST(e.value AS float8))', 'id <= 100 AND CAST(jsonb_extract_path(t.metrics, $$catg_k$$) AS integer) > 1')) AS key_filter;
 -- the same cast also in an unconditional aggregate: the dirty member raises
 SELECT same(mq('avg(CAST(e.value AS float8)) FILTER (WHERE e.key = $$m_total$$), count(CAST(e.value AS float8))', 'id = 5990', 't.src')) AS filter_and_plain;
 -- the member cast to two types: the error names the type of the cast that raises first, in the order the aggregates run, which the row read again does not know
