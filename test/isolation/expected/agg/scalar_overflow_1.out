@@ -29,13 +29,14 @@ Custom Scan (SiftAggV6)
   Pushed Aggregates: sum(((iso_sc.doc ->> 'v'::text))::double precision)
 (4 rows)
 
-QUERY PLAN                                                             
------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                
-  Index: iso_sc_col                                                    
-  Group Keys: grp                                                      
-  Pushed Aggregates: sum(((iso_sc.doc -> 'v'::text))::double precision)
-(4 rows)
+QUERY PLAN                    
+------------------------------
+GroupAggregate                
+  Group Key: grp              
+  ->  Sort                    
+        Sort Key: grp         
+        ->  Seq Scan on iso_sc
+(5 rows)
 
 QUERY PLAN                                                               
 -------------------------------------------------------------------------
@@ -111,13 +112,14 @@ Custom Scan (SiftAggV6)
   Pushed Aggregates: sum(((iso_sc.doc ->> 'v'::text))::double precision)
 (4 rows)
 
-QUERY PLAN                                                             
------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                
-  Index: iso_sc_col                                                    
-  Group Keys: grp                                                      
-  Pushed Aggregates: sum(((iso_sc.doc -> 'v'::text))::double precision)
-(4 rows)
+QUERY PLAN                    
+------------------------------
+GroupAggregate                
+  Group Key: grp              
+  ->  Sort                    
+        Sort Key: grp         
+        ->  Seq Scan on iso_sc
+(5 rows)
 
 QUERY PLAN                                                               
 -------------------------------------------------------------------------
@@ -162,13 +164,14 @@ Custom Scan (SiftAggV6)
   Pushed Aggregates: sum(((iso_sc.doc ->> 'v'::text))::double precision)
 (4 rows)
 
-QUERY PLAN                                                             
------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                
-  Index: iso_sc_col                                                    
-  Group Keys: grp                                                      
-  Pushed Aggregates: sum(((iso_sc.doc -> 'v'::text))::double precision)
-(4 rows)
+QUERY PLAN                    
+------------------------------
+GroupAggregate                
+  Group Key: grp              
+  ->  Sort                    
+        Sort Key: grp         
+        ->  Seq Scan on iso_sc
+(5 rows)
 
 QUERY PLAN                                                               
 -------------------------------------------------------------------------
@@ -221,13 +224,14 @@ Custom Scan (SiftAggV6)
   Pushed Aggregates: sum(((iso_sc.doc ->> 'v'::text))::double precision)
 (4 rows)
 
-QUERY PLAN                                                             
------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                
-  Index: iso_sc_col                                                    
-  Group Keys: grp                                                      
-  Pushed Aggregates: sum(((iso_sc.doc -> 'v'::text))::double precision)
-(4 rows)
+QUERY PLAN                    
+------------------------------
+GroupAggregate                
+  Group Key: grp              
+  ->  Sort                    
+        Sort Key: grp         
+        ->  Seq Scan on iso_sc
+(5 rows)
 
 QUERY PLAN                                                               
 -------------------------------------------------------------------------
@@ -272,13 +276,14 @@ Custom Scan (SiftAggV6)
   Pushed Aggregates: sum(((iso_sc.doc ->> 'v'::text))::double precision)
 (4 rows)
 
-QUERY PLAN                                                             
------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                
-  Index: iso_sc_col                                                    
-  Group Keys: grp                                                      
-  Pushed Aggregates: sum(((iso_sc.doc -> 'v'::text))::double precision)
-(4 rows)
+QUERY PLAN                    
+------------------------------
+GroupAggregate                
+  Group Key: grp              
+  ->  Sort                    
+        Sort Key: grp         
+        ->  Seq Scan on iso_sc
+(5 rows)
 
 QUERY PLAN                                                               
 -------------------------------------------------------------------------
@@ -337,13 +342,14 @@ Custom Scan (SiftAggV6)
   Pushed Aggregates: sum(((iso_sc.doc ->> 'v'::text))::double precision)
 (4 rows)
 
-QUERY PLAN                                                             
------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                
-  Index: iso_sc_col                                                    
-  Group Keys: grp                                                      
-  Pushed Aggregates: sum(((iso_sc.doc -> 'v'::text))::double precision)
-(4 rows)
+QUERY PLAN                    
+------------------------------
+GroupAggregate                
+  Group Key: grp              
+  ->  Sort                    
+        Sort Key: grp         
+        ->  Seq Scan on iso_sc
+(5 rows)
 
 QUERY PLAN                                                               
 -------------------------------------------------------------------------
@@ -395,13 +401,14 @@ Custom Scan (SiftAggV6)
   Pushed Aggregates: sum(((iso_sc.doc ->> 'v'::text))::double precision)
 (4 rows)
 
-QUERY PLAN                                                             
------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                
-  Index: iso_sc_col                                                    
-  Group Keys: grp                                                      
-  Pushed Aggregates: sum(((iso_sc.doc -> 'v'::text))::double precision)
-(4 rows)
+QUERY PLAN                    
+------------------------------
+GroupAggregate                
+  Group Key: grp              
+  ->  Sort                    
+        Sort Key: grp         
+        ->  Seq Scan on iso_sc
+(5 rows)
 
 QUERY PLAN                                                               
 -------------------------------------------------------------------------
