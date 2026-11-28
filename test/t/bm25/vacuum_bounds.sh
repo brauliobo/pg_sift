@@ -33,7 +33,7 @@ index_of() {
 }
 
 declare -A M
-# measure N: the VACUUM of the table of N rows in a backend of its own: ms, rss (kB), temp (bytes), exact (bytes of the memory scopes), rewritten, segs, live and file (bytes)
+# measure N: the VACUUM of the table of N rows in a backend of its own: ms, cpu (ms of the backend: a stall of the host is no work), rss (kB), temp (bytes), exact (bytes of the memory scopes), rewritten, segs, live and file (bytes)
 measure() {
 	local n=$1 line
 	make_table "$n" "t$n"
@@ -46,9 +46,13 @@ SELECT pg_stat_force_next_flush();
 SELECT temp_bytes AS t0 FROM pg_stat_database WHERE datname = current_database() \gset
 SELECT sift._test_thp_disable();
 SELECT count(*) FROM (SELECT sift._test_malloc_stats(true)) s;
+SELECT pg_backend_pid() AS pid \gset
+\\setenv PID :pid
 SELECT sift._test_rss_peak_start() AS base \gset
 SELECT clock_timestamp() AS ts0 \gset
+\\! sed 's/.*) //' /proc/\$PID/stat | awk -v k=cpu0 '{ print k "|" (\$12 + \$13) }'
 VACUUM t$n;
+\\! sed 's/.*) //' /proc/\$PID/stat | awk -v k=cpu1 '{ print k "|" (\$12 + \$13) }'
 SELECT 'ms', (extract(epoch FROM clock_timestamp() - :'ts0'::timestamptz) * 1000)::int;
 SELECT 'rss', sift._test_rss_peak_stop() - :base;
 SELECT pg_stat_force_next_flush();
@@ -60,7 +64,8 @@ SELECT 'live', sum(bytes) FROM sift.segments('t${n}_i');
 SELECT 'file', pg_relation_size('t${n}_i');
 EOF
 	)
-	line="rows $n: ${M[$n.ms]} ms, rss ${M[$n.rss]} kB, exact ${M[$n.exact]} B, temp ${M[$n.temp]} B, rewrote ${M[$n.rewritten]} B, ${M[$n.segs]} segments ${M[$n.live]} B, file ${M[$n.file]} B"
+	M[$n.cpu]=$(( (M[$n.cpu1] - M[$n.cpu0]) * 1000 / $(getconf CLK_TCK) ))
+	line="rows $n: ${M[$n.ms]} ms, cpu ${M[$n.cpu]} ms, rss ${M[$n.rss]} kB, exact ${M[$n.exact]} B, temp ${M[$n.temp]} B, rewrote ${M[$n.rewritten]} B, ${M[$n.segs]} segments ${M[$n.live]} B, file ${M[$n.file]} B"
 	diag "$line"
 }
 
@@ -81,9 +86,9 @@ check "... and grows at most 2 B/row" \
 out="rss ${M[$R1.rss]} ${M[$R2.rss]} ${M[$R4.rss]} kB"
 check "its resident peak grows at most 8 B/row" \
 	awk -v a="${M[$R1.rss]}" -v c="${M[$R4.rss]}" -v r=$((R4 - R1)) 'BEGIN { exit !((c - a) * 1024 / r <= 8) }'
-out="ms ${M[$R1.ms]} ${M[$R2.ms]} ${M[$R4.ms]}"
-check "its time grows at most 5.5 times over 4x the rows" \
-	awk -v a="${M[$R1.ms]}" -v c="${M[$R4.ms]}" 'BEGIN { exit !(c <= 5.5 * (a < 20 ? 20 : a)) }'
+out="cpu ms ${M[$R1.cpu]} ${M[$R2.cpu]} ${M[$R4.cpu]}"
+check "its CPU time grows at most 5.5 times over 4x the rows" \
+	awk -v a="${M[$R1.cpu]}" -v c="${M[$R4.cpu]}" 'BEGIN { exit !(c <= 5.5 * (a < 20 ? 20 : a)) }'
 out="file ${M[$R1.file]} ${M[$R2.file]} ${M[$R4.file]} live ${M[$R1.live]} ${M[$R2.live]} ${M[$R4.live]}"
 check "the file stays within twice the live segments at every size" \
 	awk -v a="${M[$R1.file]}" -v b="${M[$R2.file]}" -v c="${M[$R4.file]}" -v x="${M[$R1.live]}" -v y="${M[$R2.live]}" -v z="${M[$R4.live]}" \
