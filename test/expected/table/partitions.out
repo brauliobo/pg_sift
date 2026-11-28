@@ -48,36 +48,39 @@ INSERT INTO pt_q (q) VALUES
 	('SELECT count(*) AS n FROM pt WHERE d < ''2024-02-01'''),
 	('SELECT count(*) AS n FROM pt WHERE id = 1234'),
 	('SELECT id, v FROM pt ORDER BY v DESC, id LIMIT 7'),
-	('SELECT s, g, count(*) AS n FROM pt WHERE s IN (''red'', ''blue'') GROUP BY s, g');
+	('SELECT s, g, count(*) AS n FROM pt WHERE s IN (''red'', ''blue'') GROUP BY s, g'),
+	('SELECT g, count(*) AS n, sum(v) AS s, max(d) AS hi FROM pt WHERE d >= ''2024-04-01'' AND d < ''2024-07-01'' AND s <> ''red'' GROUP BY g');
 SELECT n, plan, result_rows, vs_normal_plan FROM pt_q, LATERAL same(q) ORDER BY n;
- n |                   plan                    | result_rows | vs_normal_plan 
----+-------------------------------------------+-------------+----------------
- 1 | SiftAgg pt_a, pt_b, pt_c0, pt_c1, pt_rest |           1 |              0
- 2 | SiftAgg pt_a, pt_b, pt_c0, pt_c1, pt_rest |          11 |              0
- 3 | SiftAgg pt_a, pt_b, pt_c0, pt_c1, pt_rest |           5 |              0
- 4 | SiftAgg pt_a, pt_b, pt_c0, pt_c1, pt_rest |          14 |              0
- 5 | SiftAgg pt_b, pt_c0, pt_c1                |          11 |              0
- 6 | SiftAgg pt_a, pt_rest                     |           1 |              0
- 7 | SiftAgg pt_a, pt_b, pt_c0, pt_rest        |           1 |              0
- 8 | SiftAgg pt_a, pt_b, pt_c0, pt_c1, pt_rest |           7 |              0
- 9 | SiftAgg pt_a, pt_b, pt_c0, pt_c1, pt_rest |          22 |              0
-(9 rows)
+ n  |   plan    | result_rows | vs_normal_plan 
+----+-----------+-------------+----------------
+  1 | SiftAgg 5 |           1 |              0
+  2 | SiftAgg 5 |          11 |              0
+  3 | SiftAgg 5 |           5 |              0
+  4 | SiftAgg 5 |          14 |              0
+  5 | SiftAgg 3 |          11 |              0
+  6 | SiftAgg 2 |           1 |              0
+  7 | SiftAgg 4 |           1 |              0
+  8 | SiftAgg 5 |           7 |              0
+  9 | SiftAgg 5 |          22 |              0
+ 10 | SiftAgg 1 |          11 |              0
+(10 rows)
 
 -- the same with workers: the partitions are shared between them
 SET max_parallel_workers_per_gather = 2; SET parallel_setup_cost = 0; SET parallel_tuple_cost = 0; SET min_parallel_table_scan_size = 0;
 SELECT n, plan, result_rows, vs_normal_plan FROM pt_q, LATERAL same(q) ORDER BY n;
- n |                          plan                          | result_rows | vs_normal_plan 
----+--------------------------------------------------------+-------------+----------------
- 1 | SiftAgg with workers pt_a, pt_b, pt_c0, pt_c1, pt_rest |           1 |              0
- 2 | SiftAgg with workers pt_a, pt_b, pt_c0, pt_c1, pt_rest |          11 |              0
- 3 | SiftAgg with workers pt_a, pt_b, pt_c0, pt_c1, pt_rest |           5 |              0
- 4 | SiftAgg with workers pt_a, pt_b, pt_c0, pt_c1, pt_rest |          14 |              0
- 5 | SiftAgg with workers pt_b, pt_c0, pt_c1                |          11 |              0
- 6 | SiftAgg with workers pt_a, pt_rest                     |           1 |              0
- 7 | SiftAgg with workers pt_a, pt_b, pt_c0, pt_rest        |           1 |              0
- 8 | SiftAgg with workers pt_a, pt_b, pt_c0, pt_c1, pt_rest |           7 |              0
- 9 | SiftAgg with workers pt_a, pt_b, pt_c0, pt_c1, pt_rest |          22 |              0
-(9 rows)
+ n  |          plan          | result_rows | vs_normal_plan 
+----+------------------------+-------------+----------------
+  1 | SiftAgg with workers 5 |           1 |              0
+  2 | SiftAgg with workers 5 |          11 |              0
+  3 | SiftAgg with workers 5 |           5 |              0
+  4 | SiftAgg with workers 5 |          14 |              0
+  5 | SiftAgg with workers 3 |          11 |              0
+  6 | SiftAgg with workers 2 |           1 |              0
+  7 | SiftAgg 4              |           1 |              0
+  8 | SiftAgg 5              |           7 |              0
+  9 | SiftAgg with workers 5 |          22 |              0
+ 10 | SiftAgg with workers 1 |          11 |              0
+(10 rows)
 
 RESET max_parallel_workers_per_gather;
 -- a Top-N of rows over hash partitions at the default page costs is priced from the sift_table of a partition, not from the parent, which has no store
@@ -96,7 +99,7 @@ SELECT result_rows, vs_normal_plan FROM same('SELECT k, v FROM ph ORDER BY v DES
 
 DROP TABLE ph;
 SET seq_page_cost = 10000; SET random_page_cost = 10000;
--- a partition of another storage, or with its columns in another order, keeps the normal plan
+-- a partition of another storage keeps the normal plan
 CREATE TABLE pt_h (LIKE pt);
 ALTER TABLE pt DETACH PARTITION pt_rest;
 ALTER TABLE pt ATTACH PARTITION pt_h DEFAULT;
@@ -106,14 +109,29 @@ SELECT plan_of('SELECT g, count(*) FROM pt GROUP BY g');
  normal
 (1 row)
 
+-- one with its columns in another order is read by its own attributes, alone too
 CREATE TABLE pt_o (s text, v int, d date NOT NULL, g int, id int) USING sift_table;
 ALTER TABLE pt DETACH PARTITION pt_h;
 ALTER TABLE pt ATTACH PARTITION pt_o DEFAULT;
-SELECT plan_of('SELECT g, count(*) FROM pt GROUP BY g');
- plan_of 
----------
- normal
-(1 row)
+INSERT INTO pt SELECT * FROM pt_rest;
+VACUUM (FREEZE, ANALYZE) pt_o;
+INSERT INTO pt_q (q) VALUES ('SELECT s, count(*) AS n, sum(v) AS sv, min(id) AS lo FROM pt WHERE d >= ''2024-10-01'' AND v > 100 GROUP BY s');
+SET max_parallel_workers_per_gather = 0;
+SELECT n, plan, result_rows, vs_normal_plan FROM pt_q, LATERAL same(q) ORDER BY n;
+ n  |   plan    | result_rows | vs_normal_plan 
+----+-----------+-------------+----------------
+  1 | SiftAgg 5 |           1 |              0
+  2 | SiftAgg 5 |          11 |              0
+  3 | SiftAgg 5 |           5 |              0
+  4 | SiftAgg 5 |          14 |              0
+  5 | SiftAgg 3 |          11 |              0
+  6 | SiftAgg 2 |           1 |              0
+  7 | SiftAgg 4 |           1 |              0
+  8 | SiftAgg 5 |           7 |              0
+  9 | SiftAgg 5 |          22 |              0
+ 10 | SiftAgg 1 |          11 |              0
+ 11 | SiftAgg 1 |           5 |              0
+(11 rows)
 
 DROP TABLE pt, pt_h, pt_rest, pt_q;
 DROP FUNCTION plan_of(text), same(text), agg_pushed(text), agg_rows(text, bool);

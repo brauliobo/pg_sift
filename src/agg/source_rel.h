@@ -24,6 +24,7 @@ typedef struct SiftV6RelSource
 	Index		scan_relid;		/* the range table index of the base relation */
 	SiftV6Input input;			/* its columns, as the batches of the scan give them */
 	IndexOptInfo *ix;			/* the index; NULL for a sift_table */
+	const AttrNumber *part_att;	/* a sift_table partition that numbers its columns otherwise than its partitioned table: its attribute for each of the table's (part_att[attno - 1], 0: none); NULL: the same */
 } SiftV6RelSource;
 
 /* The range table entry is a relation that stores its rows: a table or a materialized view */

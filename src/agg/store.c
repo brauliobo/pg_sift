@@ -45,7 +45,7 @@ sift_v6_input_holds(const SiftV6Input *in, int att, SiftV6Class cls)
 {
 	const SiftStoreOps *ops = sift_store_ops_for_oid(in->indexoid, in->is_table);
 
-	return ops != NULL && ops->leaf_holds(in->indexoid, in->is_table, att, cls);
+	return ops != NULL && ops->leaf_holds(in->indexoid, in->is_table, in->part_att != NULL && att > 0 && att <= in->nkeys ? in->part_att[att - 1] : att, cls);
 }
 
 bool

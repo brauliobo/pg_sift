@@ -301,6 +301,7 @@ typedef struct SourceVars
 {
 	const SiftV6Spec *spec;
 	int			source;
+	bool		table;			/* the source is a sift_table: the columns of the index (INDEX_VAR) are its attributes too */
 } SourceVars;
 
 static Node *
@@ -308,7 +309,7 @@ source_vars(Node *n, SourceVars *sv)
 {
 	Var		   *v;
 
-	if (n == NULL || !IsA(n, Var) || ((Var *) n)->varno != SIFT_V6_BQ_RELID)
+	if (n == NULL || !IsA(n, Var) || (((Var *) n)->varno != SIFT_V6_BQ_RELID && (!sv->table || ((Var *) n)->varno != INDEX_VAR)))
 		return expression_tree_mutator(n, source_vars, sv);
 	v = copyObject((Var *) n);
 	v->varattno = sift_v6_spec_source_attno(sv->spec, sv->source, v->varattno);
@@ -316,18 +317,99 @@ source_vars(Node *n, SourceVars *sv)
 	return (Node *) v;
 }
 
+/* fn(arg, col) for every column the scan reads: the keys, the arguments of the aggregates, the columns of the FILTER clauses and the sources of the derivations */
+static bool
+spec_cols(SiftV6Spec *s, bool (*fn) (void *arg, SiftV6Col *c), void *arg)
+{
+	bool		all = true;
+
+	for (int i = 0; i < s->nkeys; i++)
+		all &= fn(arg, &s->key[i]);
+	for (int j = 0; j < s->naggs; j++)
+	{
+		all &= fn(arg, &s->agg[j].arg) & fn(arg, &s->agg[j].arg2);
+		for (int c = 0; c < s->agg[j].nxcols; c++)
+			all &= fn(arg, &s->agg[j].xcol[c]);
+	}
+	for (int i = 0; i < s->nfcols; i++)
+		all &= fn(arg, &s->fcol[i]);
+	for (int i = 0; i < s->nderive; i++)
+	{
+		all &= fn(arg, &s->derive[i].src);
+		for (int c = 0; c < s->derive[i].ncond; c++)
+			all &= fn(arg, &s->derive[i].cond[c]);
+	}
+	return all;
+}
+
+static bool
+source_col(void *arg, SiftV6Col *c)
+{
+	const SourceVars *sv = arg;
+
+	if (c->src == SV6SRC_ATTR)
+		c->attno = sift_v6_spec_source_attno(sv->spec, sv->source, c->attno);
+	return true;
+}
+
+/* the inputs of each PostgreSQL expression (agg/expr/pg.c): the result type, then SIFT_V6_PGX_INTS ints for each, its attribute and its source the first and the fourth */
+static List *
+source_pgexpr(const List *items, const SourceVars *sv)
+{
+	List	   *out = NIL;
+
+	foreach_ptr(List, item, items)
+	{
+		List	   *ints = list_copy(lsecond(item));
+
+		for (int at = 1; at < list_length(ints); at += SIFT_V6_PGX_INTS)
+			if ((SiftV6Src) list_nth_int(ints, at + 3) == SV6SRC_ATTR)
+				list_nth_cell(ints, at)->int_value = sift_v6_spec_source_attno(sv->spec, sv->source, list_nth_int(ints, at));
+		out = lappend(out, list_make2(linitial(item), ints));
+	}
+	return out;
+}
+
+/* the columns of a sift_table partition as it numbers them */
+static void
+table_columns(SiftV6Spec *own, SourceVars *sv)
+{
+	own->key = memcpy(palloc(Max(own->nkeys, 1) * sizeof(SiftV6Col)), own->key, own->nkeys * sizeof(SiftV6Col));
+	own->agg = memcpy(palloc(Max(own->naggs, 1) * sizeof(SiftV6Agg)), own->agg, own->naggs * sizeof(SiftV6Agg));
+	spec_cols(own, source_col, sv);
+	own->indexqual = (List *) source_vars((Node *) own->indexqual, sv);
+	own->filter = (List *) source_vars((Node *) own->filter, sv);
+	own->pgexpr = source_pgexpr(own->pgexpr, sv);
+}
+
 const SiftV6Spec *
 sift_v6_spec_of_source(const SiftV6Spec *spec, int source)
 {
-	SourceVars	sv = {spec, source};
+	SourceVars	sv = {spec, source, spec->nparts > 0 && spec->part_is_table[source]};
 	SiftV6Spec *own;
 
-	if (spec->nparts == 0 || spec->vqual == NIL)
+	if (spec->nparts == 0 || (spec->vqual == NIL && !sv.table))
 		return spec;
 	own = palloc(sizeof(SiftV6Spec));
 	*own = *spec;
 	own->vqual = (List *) source_vars((Node *) spec->vqual, &sv);
+	if (sv.table)
+		table_columns(own, &sv);
 	return own;
+}
+
+static bool
+plain_col(void *arg, SiftV6Col *c)
+{
+	return c->jleaf == 0 && c->jmember == 0;
+}
+
+bool
+sift_v6_spec_renames(const SiftV6Spec *spec)
+{
+	SiftV6Spec	s = *spec;
+
+	return s.ext == NULL && s.jsonqual == NIL && s.jmembers == NIL && !OidIsValid(s.text_indexoid) && spec_cols(&s, plain_col, NULL);
 }
 
 SiftV6Ext *

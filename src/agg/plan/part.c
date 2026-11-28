@@ -105,20 +105,19 @@ index_as_parent(PlannerInfo *root, const RelOptInfo *leaf, Index top, const Inde
 	return as_parent;
 }
 
-/* A sift_table names the columns of a leaf by its own attributes: the plan of the parent holds for it when they are the parent's, at every level up to the top table */
-static bool
-table_as_parent(PlannerInfo *root, const RelOptInfo *leaf, Index top)
+/* A sift_table names the columns of a leaf by its own attributes: the attribute of the leaf for each of the top table's, NULL when they are the same at every level up to it */
+static const AttrNumber *
+table_attnos(PlannerInfo *root, const RelOptInfo *leaf, const RelOptInfo *top)
 {
-	const AppendRelInfo *app = root->append_rel_array[leaf->relid];
-	int			attno = 0;
+	AttrNumber *att = palloc(Max(top->max_attr, 1) * sizeof(AttrNumber));
+	bool		same = true;
 
-	foreach_ptr(Node, v, app->translated_vars)
+	for (AttrNumber a = 1; a <= top->max_attr; a++)
 	{
-		attno++;
-		if (v != NULL && (!IsA(v, Var) || ((Var *) v)->varattno != attno))
-			return false;
+		att[a - 1] = leaf_attno_of(root, leaf, top->relid, a);
+		same &= att[a - 1] == a;
 	}
-	return app->parent_relid == top || table_as_parent(root, find_base_rel(root, app->parent_relid), top);
+	return same ? NULL : att;
 }
 
 typedef struct LeafSources
@@ -127,9 +126,9 @@ typedef struct LeafSources
 	int			n;
 } LeafSources;
 
-/* What the plan of the parent can read of a leaf: its sift_table, and its indexes with their keys the attributes of the parent */
+/* What the plan of the parent can read of a leaf: its sift_table, by the attributes of the parent, and its indexes with their keys the attributes of the parent */
 static LeafSources
-leaf_sources(PlannerInfo *root, RelOptInfo *leaf, Index top)
+leaf_sources(PlannerInfo *root, RelOptInfo *leaf, const RelOptInfo *top)
 {
 	LeafSources ls = {.src = sift_v6_rel_sources_alloc(root, leaf, &ls.n)};
 	int			kept = 0;
@@ -138,7 +137,9 @@ leaf_sources(PlannerInfo *root, RelOptInfo *leaf, Index top)
 	{
 		SiftV6RelSource *s = &ls.src[i];
 
-		if (s->is_table ? !table_as_parent(root, leaf, top) : !sift_v6_index_usable(s->ix) || (s->ix = index_as_parent(root, leaf, top, s->ix)) == NULL)
+		if (s->is_table)
+			s->part_att = table_attnos(root, leaf, top);
+		else if (!sift_v6_index_usable(s->ix) || (s->ix = index_as_parent(root, leaf, top->relid, s->ix)) == NULL)
 			continue;
 		ls.src[kept++] = *s;
 	}
@@ -234,7 +235,7 @@ compile_source(const PartPlan *pp, const SiftV6RelSource *s, V6Plan *p)
 	bool		ok;
 
 	*p = (V6Plan) {.root = pp->root,.rel = pp->parent,.out = pp->out,.pg_derive = pp->pg_derive,.batch_ok = true};
-	ok = sift_v6_plan_bind(p, s, rel) && pp->compile(p, pp->stmt);
+	ok = sift_v6_plan_bind(p, s, rel) && pp->compile(p, pp->stmt) && (s->part_att == NULL || sift_v6_spec_renames(&p->spec));
 	sift_v6_source_close(rel, s->is_table, NoLock);
 	return ok;
 }
@@ -354,7 +355,7 @@ sift_v6_compile_partitions(PlannerInfo *root, RelOptInfo *parent, RelOptInfo *ou
 	ls = palloc(list_length(pp.leaves) * sizeof(LeafSources));
 	foreach_ptr(RelOptInfo, leaf, pp.leaves)
 	{
-		ls[n] = leaf_sources(root, leaf, parent->relid);
+		ls[n] = leaf_sources(root, leaf, parent);
 		if (ls[n++].n == 0)
 			return false;
 	}

@@ -77,11 +77,18 @@ host_attno(const V6Plan *p, AttrNumber attno)
 	return 0;
 }
 
+/* the attribute of the store a host attribute is: of a sift_table partition read by the plan of its partitioned table, its own attribute (V6Plan.tab_att) */
+static int
+store_att(const V6Plan *p, int att)
+{
+	return p->tab_att != NULL && att > 0 ? p->tab_att[att - 1] : att;
+}
+
 /* the relation holds attribute att in one leaf the scan decodes as the class says */
 static bool
 host_holds(const V6Plan *p, int att, SiftV6Class cls)
 {
-	return att > 0 && p->ops->leaf_holds(p->relid, p->is_table, att, cls);
+	return att > 0 && store_att(p, att) > 0 && p->ops->leaf_holds(p->relid, p->is_table, store_att(p, att), cls);
 }
 
 /* the digits after the point of the scaled integer a numeric attribute is stored as */
@@ -110,12 +117,46 @@ table_leaves(V6Plan *p, Oid relid)
 	p->leaves = (SiftV6Leaves) {.schema = p->sch.leaves,.first = p->sch.att_first,.nleaves = p->sch.att_nleaves,.json = json};
 }
 
+/* The schema of a partition that numbers its columns otherwise, by the attributes of its partitioned table (V6Plan.tab_att); an attribute it does not have has no leaf */
+static void
+schema_as_parent(V6Plan *p)
+{
+	const SiftStoreSchema own = p->sch;
+	const int	natts = p->rel->max_attr;
+	int		   *first = palloc((natts + 1) * sizeof(int));
+	int		   *nleaves = palloc0((natts + 1) * sizeof(int));
+	Oid		   *opfamily = palloc0((natts + 1) * sizeof(Oid));
+	SiftStoreAtt *atts = own.atts != NULL ? palloc0(Max(natts, 1) * sizeof(SiftStoreAtt)) : NULL;
+
+	first[0] = -1;
+	for (int a = 1; a <= natts; a++)
+	{
+		const int	s = p->tab_att[a - 1];
+
+		first[a] = s > 0 ? own.att_first[s] : -1;
+		nleaves[a] = s > 0 ? own.att_nleaves[s] : 0;
+		opfamily[a] = s > 0 ? own.att_opfamily[s] : InvalidOid;
+		if (atts != NULL && s > 0)
+		{
+			atts[a - 1] = own.atts[s - 1];
+			atts[a - 1].attno = (AttrNumber) a;
+		}
+	}
+	p->sch.natts = natts;
+	p->sch.atts = atts;
+	p->sch.att_first = first;
+	p->sch.att_nleaves = nleaves;
+	p->sch.att_opfamily = opfamily;
+}
+
 bool
 sift_v6_plan_table(V6Plan *p, Oid relid)
 {
 	p->ops = sift_store_ops_for_oid(relid, true);
 	p->is_table = p->ops != NULL && p->ops->schema(relid, true, &p->sch);
-	if (p->is_table)
+	if (p->is_table && p->tab_att != NULL)
+		schema_as_parent(p);
+	else if (p->is_table)
 		table_leaves(p, relid);
 #ifdef SIFT_TESTING
 	if (sift_test_col_rel_inval)
@@ -531,7 +572,7 @@ undeclared_doc_walker(Node *n, const V6Plan *p)
 		return expression_tree_walker(n, undeclared_doc_walker, (void *) p);
 	if (p->ops->jsonb == NULL || p->ops->jsonb->path_declared == NULL)
 		return false;
-	return path == NIL || !p->ops->jsonb->path_declared(p->relid, p->is_table, doc_attno(p, doc), path);
+	return path == NIL || !p->ops->jsonb->path_declared(p->relid, p->is_table, store_att(p, doc_attno(p, doc)), path);
 }
 
 /*
