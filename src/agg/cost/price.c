@@ -706,14 +706,30 @@ is_probe(const Path *p)
 	return p->param_info != NULL && (IsA(p, IndexPath) || IsA(p, BitmapHeapPath));
 }
 
+/* the path whose rows child passes on, projected, sorted or gathered from workers; NULL for any other */
+static const Path *
+passed_on(const Path *child)
+{
+	if (IsA(child, ProjectionPath))
+		return ((const ProjectionPath *) child)->subpath;
+	if (IsA(child, SortPath))
+		return ((const SortPath *) child)->subpath;
+	if (IsA(child, GatherPath))
+		return ((const GatherPath *) child)->subpath;
+	if (IsA(child, GatherMergePath))
+		return ((const GatherMergePath *) child)->subpath;
+	return NULL;
+}
+
 Cost
 sift_v6_dim_cost(const Path *child)
 {
 	const RelOptInfo *rel = child->parent;
+	const Path *sub = passed_on(child);
 	Cost		spc_seq;
 
-	if (IsA(child, ProjectionPath))
-		return sift_v6_dim_cost(((const ProjectionPath *) child)->subpath) + child->total_cost - ((const ProjectionPath *) child)->subpath->total_cost;
+	if (sub != NULL)
+		return sift_v6_dim_cost(sub) + child->total_cost - sub->total_cost;
 	if (IsA(child, NestPath) && is_probe(((const JoinPath *) child)->innerjoinpath))
 	{
 		const JoinPath *jp = (const JoinPath *) child;
