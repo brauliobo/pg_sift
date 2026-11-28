@@ -33,7 +33,7 @@ sql	agg/few_keys_pick.sql	1	predates the budget of test/README.md
 sql	agg/filter_hashed_subplan_price.sql	1	predates the budget of test/README.md
 sql	agg/flat_rewrites_consolidated.sql	1	predates the budget of test/README.md
 sql	agg/force.sql	1	predates the budget of test/README.md
-sql	agg/group/cost_keys_suite.sql	5	predates the budget of test/README.md
+sql	agg/group/cost_keys_suite.sql	4	predates the budget of test/README.md
 sql	agg/group/nospill_order_suite.sql	1	predates the budget of test/README.md
 sql	agg/group/startup.sql	1	predates the budget of test/README.md
 sql	agg/group/stream.sql	2	predates the budget of test/README.md
@@ -329,4 +329,5 @@ sql	table/vacuum/dead_span.sql	1	predates the budget of test/README.md
 sql	table/zone_prune.sql	1	predates the budget of test/README.md
 sql	bm25/vacuum/truncate.sql	2	predates the budget of test/README.md
 sql	common/sql/agg/generic_plan_shapes.sql	1	predates the budget of test/README.md
+sql	common/sql/agg/group/cost_keys_lookup.sql	1	predates the budget of test/README.md
 sql	common/sql/agg/scope/sublink.sql	1	predates the budget of test/README.md

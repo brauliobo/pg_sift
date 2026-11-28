@@ -80,11 +80,11 @@ RESET client_min_messages;
 CREATE SCHEMA s2;
 GRANT USAGE ON SCHEMA s2 TO PUBLIC;
 SET search_path = s2, public;
--- Two prices of a grouped scan that were off, each measured against the normal plan on 200,000 rows:
---  - a filter that leaves a handful of rows to a unit (`counter_id = 62` and a month: 1 row in 800): the dictionary of the group key is mapped for those rows
---    only, not for every entry of the unit (a filter that keeps most rows maps them all, agg_key_entries_cost);
---  - a key that is an expression of an integer column with as many values as rows: each row evaluates the expression and looks up an id in a table of 200,000
---    (the credit for the expressions the normal plan prices at one operator assumed a numeric program, and no id was priced for an integer column).
+-- Two prices of a grouped scan, each measured against the normal plan on 200,000 rows:
+--  - a filter that leaves a handful of rows to a unit (`counter_id = 62` and a month: 1 row in 800) of a text key: the normal plan takes 2.0 ms, the scan 8.0 ms
+--    when forced;
+--  - a key that is an expression of an integer column with as many values as rows: the scan groups by the column and computes the expressions once for each group
+--    (92 ms), where the normal plan hashes the four expressions of every row (222 ms).
 SET max_parallel_workers_per_gather = 0;
 CREATE FUNCTION pg_temp.u(bigint, int) RETURNS float8 LANGUAGE sql IMMUTABLE AS $$ SELECT (hashint8extended($1, $2::bigint) & 16777215)::float8 / 16777216 $$;
 CREATE TABLE gk_hits WITH (autovacuum_enabled = false) AS
@@ -103,8 +103,8 @@ SELECT q, used FROM (VALUES
 ) v(q, sql), LATERAL (SELECT bool_or(used) AS used FROM sift.explain_why(v.sql)) w ORDER BY q;
  q | used 
 ---+------
- 1 | t
- 2 | f
+ 1 | f
+ 2 | t
  3 | t
 (3 rows)
 
@@ -115,6 +115,10 @@ DROP SCHEMA s2 CASCADE;
 RESET client_min_messages;
 -- <<< agg_group_key_cost
 -- >>> agg_group_key_lookup
+-- Format 2 (with the test library the index is Format 2 on every run); agg/group/cost_keys_suite_f1 runs the same statements on Format 1, whose index answers a range of names by its own lookups.
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+\ir test/common/sql/agg/group/cost_keys_lookup.sql
+-- Shared by agg/group/cost_keys_suite (Format 2) and agg/group/cost_keys_suite_f1 (Format 1): a grouped sub-select joined to a few rows of a table of keys.
 CREATE SCHEMA s3;
 GRANT USAGE ON SCHEMA s3 TO PUBLIC;
 SET search_path = s3, public;
@@ -200,13 +204,9 @@ SET max_parallel_workers_per_gather=0;
 CREATE TABLE events(id int,a int,b int,c int,d int,e int,f int,g int,h int,payload text);
 INSERT INTO events SELECT i,i%3,i%2,i%3,i%2,i%3,i%2,i%3,
  CASE WHEN i%11=0 THEN NULL ELSE i%2 END,repeat('payload',50) FROM generate_series(1,100000)i;
+SET client_min_messages = warning;
 CREATE INDEX events_col ON events USING sift_col(id,a,b,c,d,e,f,g,h);
-NOTICE:  sift_col index "events_col": 2 automatic choices, 1 advice
-DETAIL:  advice: track_changes = the table has no one-column primary key; rollup_columns = b, d; order_array_columns = id
-HINT:  Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices('events_col');
-NOTICE:  sift_col index "events_col" is column format minor 38, which a library before 3.7 cannot read
-DETAIL:  The choice order_array_columns writes it; sift.col_format_minor (15) numbers the formats of 3.x only, up to 15. sift.index_choices('events_col') says how to turn each choice off.
-HINT:  A superuser can SET sift.col_format_minor = 14 before the build to skip the choices that need it.
+RESET client_min_messages;
 VACUUM(FREEZE,ANALYZE)events;
 CREATE FUNCTION check_query(q text)RETURNS TABLE(pushed bool,differences bigint)LANGUAGE plpgsql AS $$
 DECLARE line text;
@@ -254,6 +254,10 @@ DROP SCHEMA s4 CASCADE;
 RESET client_min_messages;
 -- <<< agg_group_key_width
 -- >>> agg_group_leaf_lossy
+-- Format 2 (with the test library the index is Format 2 on every run); agg/group/cost_keys_suite_f1 runs the same statements on Format 1, whose scan takes fewer of the shapes.
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+\ir test/common/sql/agg/group/cost_keys_lossy.sql
+-- Shared by agg/group/cost_keys_suite (Format 2) and agg/group/cost_keys_suite_f1 (Format 1): the group leaves beside a lossy scalar leaf.
 CREATE SCHEMA s5;
 GRANT USAGE ON SCHEMA s5 TO PUBLIC;
 SET search_path = s5, public;
@@ -305,13 +309,13 @@ SELECT q, uses_sift(sql) AS on_index, rows_of(sql, true) = rows_of(sql, false) A
                   q                   | on_index | same_rows 
 --------------------------------------+----------+-----------
  document is null beside the elements | f        | t
- each by the lossy column             | f        | t
- each of a filtered row set           | f        | t
+ each by the lossy column             | t        | t
+ each of a filtered row set           | t        | t
  each of the keys                     | t        | t
  elements by tag                      | t        | t
- elements by the lossy column         | f        | t
- elements of a filtered row set       | f        | t
- elements of rows with a column       | f        | t
+ elements by the lossy column         | t        | t
+ elements of a filtered row set       | t        | t
+ elements of rows with a column       | t        | t
  exists over the elements             | t        | t
 (9 rows)
 
