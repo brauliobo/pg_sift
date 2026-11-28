@@ -11,10 +11,18 @@
 #include "core/maint/sched.h"
 
 /*
- * The cleanup of a vacuum (force_sync_full false): the stage is written, the matured extents are given back, the slabs that are due become parts and the settled parts are sealed; the
- * rewriting is requested of the maintenance workers, or done within sift.vacuum_rewrite_limit when the queue is not there. force_sync_full (sift.col_maintain()) does all of it, now.
+ * What a run does. CLEANUP, the cleanup of a vacuum: the stage is written, the matured extents are given back, the slabs that are due become parts and the settled parts are sealed; the rewriting is
+ * requested of the maintenance workers, or done within sift.vacuum_rewrite_limit when the queue is not there. FULL (sift.col_maintain()) does all of it, now. MERGE_ALL (sift.merge with force) is
+ * FULL that compacts every part of a partition (sift_compact_plan_all), not the ones its policy picks.
  */
-extern IndexBulkDeleteResult *sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, bool force_sync_full);
+typedef enum SiftF2VacuumMode
+{
+	SIFT_F2_VACUUM_CLEANUP,
+	SIFT_F2_VACUUM_FULL,
+	SIFT_F2_VACUUM_MERGE_ALL
+} SiftF2VacuumMode;
+
+extern IndexBulkDeleteResult *sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2VacuumMode mode);
 
 /* One request of the queue for a sift_col index or a sift_table of format major 2, run by the step of core/maint/step.c */
 extern SiftMaintStep sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim);

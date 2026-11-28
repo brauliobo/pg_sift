@@ -528,7 +528,7 @@ sift_f2_maintain(Relation index)
 
 	LockRelationOid(index->rd_index->indrelid, ShareUpdateExclusiveLock);
 	sift_f2_trace_begin(&tr, index, SIFT_JOB_NONE, true);
-	(void) sift_f2_vacuum_run(&info, NULL, true);
+	(void) sift_f2_vacuum_run(&info, NULL, SIFT_F2_VACUUM_FULL);
 	sift_f2_say_maintain(&tr);
 }
 

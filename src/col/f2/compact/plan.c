@@ -378,3 +378,33 @@ sift_compact_plan_rewrites(const SiftPartDesc *parts, int nparts, uint64 budget,
 {
 	return plan_groups(parts, nparts, budget, PG_INT64_MIN, NULL, true, ngroups);
 }
+
+SiftCompactGroup *
+sift_compact_plan_all(const SiftPartDesc *parts, int nparts, uint64 budget, int *ngroups)
+{
+	SiftCompactGroup *out = palloc(2 * sizeof(SiftCompactGroup));
+	const SiftPartDesc **all = palloc(Max(nparts, 1) * sizeof(SiftPartDesc *));
+	const SiftPartDesc **at = palloc(Max(nparts, 1) * sizeof(SiftPartDesc *));
+	int			n = 0;
+
+	for (int i = 0; i < nparts; i++)
+		if (!(parts[i].ext_flags & SIFT_PART_EXT_REMOTE))
+			all[n++] = &parts[i];
+	qsort(all, n, sizeof(SiftPartDesc *), by_size);
+	*ngroups = 0;
+	for (int cold = 0; cold < 2; cold++)
+	{
+		int			k = 0,
+					taken;
+
+		for (int i = 0; i < n; i++)
+			if (part_is_cold(all[i]) == cold)
+				at[k++] = all[i];
+		taken = k > 0 ? fit_budget(at, k, budget) : 0;
+		if (taken > 1 || (taken == 1 && at[0]->ndead > 0))
+			add_group(out, ngroups, at, taken, false, NULL);
+	}
+	pfree(all);
+	pfree(at);
+	return out;
+}

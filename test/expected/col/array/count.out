@@ -169,7 +169,7 @@ SELECT * FROM shapes('update vacuum');
 SELECT sift.col_merge('ac_col', true) > 0 AS merged;
  merged 
 --------
- f
+ t
 (1 row)
 
 SELECT * FROM shapes('merge');
@@ -179,9 +179,9 @@ SELECT * FROM shapes('merge');
  merge text any    | same 51 read
  merge repeated    | same 1466 read
  merge int         | same 55 read
- merge absent      | same 0 read
+ merge absent      | same 0 counted
  merge too common  | same 9898 read
- merge two         | same 0 read
+ merge two         | same 0 counted
  merge overlap     | same 120 read
  merge not         | same 28521 read
  merge with filter | same 69 read

@@ -126,12 +126,20 @@ settle_due(Relation rel, const SiftPartSpec *spec, FullTransactionId horizon)
 	}
 }
 
-/* The groups the plan makes for a partition: with the parts its column-delta chain has records for, when the chain is long enough to fold (SIFT_COL_DELTA_FOLD_PAGES) or the VACUUM someone runs leaves none */
+/*
+ * The groups the plan makes for a partition: with the parts its column-delta chain has records for, when the chain is long enough to fold (SIFT_COL_DELTA_FOLD_PAGES) or the VACUUM someone runs leaves
+ * none; all: every part (a forced merge)
+ */
 static SiftCompactGroup *
-plan_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np, FullTransactionId horizon, int64 hot_cut, bool fold_short, int *ngroups)
+plan_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np, FullTransactionId horizon, int64 hot_cut, bool fold_short, bool all, int *ngroups)
 {
-	uint64	   *folds = palloc(Max(np, 1) * sizeof(uint64));
-	SiftCompactChain chain = {.fold_gens = folds};
+	uint64	   *folds;
+	SiftCompactChain chain;
+
+	if (all)
+		return sift_compact_plan_all(parts, np, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1), ngroups);
+	folds = palloc(Max(np, 1) * sizeof(uint64));
+	chain = (SiftCompactChain) {.fold_gens = folds};
 
 	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 	{
@@ -153,7 +161,7 @@ replan_due(Relation rel, const SiftPartitionEntry *e, FullTransactionId horizon,
 	if (!sift_manifest_find_entry(rel, e->part_id, e->key_lo, &fresh))
 		return false;
 	parts = sift_manifest_read_parts(rel, &fresh, &np);
-	(void) plan_partition(rel, &fresh, parts, np, horizon, hot_cut, false, &ngroups);
+	(void) plan_partition(rel, &fresh, parts, np, horizon, hot_cut, false, false, &ngroups);
 	pfree(parts);
 	return ngroups > 0;
 }
@@ -165,12 +173,13 @@ replan_due(Relation rel, const SiftPartitionEntry *e, FullTransactionId horizon,
  * many parts as the budget holds; DEFERRED: a group found a deletion that is not settled, or the partition under another compaction, and is planned again by a later step.
  */
 static SiftMaintStep
-compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, FullTransactionId horizon, int64 hot_cut, MemoryContext cx, uint64 budget, uint64 *written, bool paced)
+compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, FullTransactionId horizon, int64 hot_cut, MemoryContext cx, uint64 budget, uint64 *written, bool paced,
+				  bool all)
 {
 	int			np,
 				ngroups;
 	SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
-	SiftCompactGroup *groups = plan_partition(rel, e, parts, np, horizon, hot_cut, !paced && !AmAutoVacuumWorkerProcess(), &ngroups);
+	SiftCompactGroup *groups = plan_partition(rel, e, parts, np, horizon, hot_cut, !paced && !AmAutoVacuumWorkerProcess(), all, &ngroups);
 	SiftMaintStep r = SIFT_MSTEP_DONE;
 	uint64		before = *written;
 
@@ -308,7 +317,7 @@ hand_off(Relation rel, const SiftF2Rel *f, const SiftManifestRead *mr, FullTrans
 					ngroups;
 		SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
 
-		(void) plan_partition(rel, e, parts, np, horizon, hot_cut, false, &ngroups);
+		(void) plan_partition(rel, e, parts, np, horizon, hot_cut, false, false, &ngroups);
 		if (e->l0_slab_blk != InvalidBlockNumber && !sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id))
 			return false;
 		if (ngroups > 0 && !sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, e->part_id))
@@ -380,7 +389,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 		case SIFT_MK_COMPACT_PART:
 			for (int i = 0; i < mr.n && r != SIFT_MSTEP_MORE; i++)
 				if (claimed(claim, &mr.entries[i]))
-					r = later_of(r, compact_partition(rel, spec, &mr.entries[i], horizon, hot_cut, cx, UINT64_MAX, &written, true));
+					r = later_of(r, compact_partition(rel, spec, &mr.entries[i], horizon, hot_cut, cx, UINT64_MAX, &written, true, false));
 			if (written > 0)
 			{
 				seal_parts(rel, horizon, claim->part_id);
@@ -418,8 +427,9 @@ owed_tail(Relation rel, const void *arg pg_attribute_unused(), int message_level
 }
 
 IndexBulkDeleteResult *
-sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, bool force_sync_full)
+sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2VacuumMode mode)
 {
+	const bool	full = mode != SIFT_F2_VACUUM_CLEANUP;
 	Relation	rel = info->index;
 	SiftF2Rel  *f = sift_f2_rel(rel);
 	FullTransactionId horizon = sift_standby_safe_horizon(rel, false);
@@ -431,7 +441,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, bool for
 	SiftF2Trace tr;
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compaction");
 	uint64		written = 0,
-				budget = force_sync_full ? UINT64_MAX : sift_vacuum_rewrite_budget(false);
+				budget = full ? UINT64_MAX : sift_vacuum_rewrite_budget(false);
 	bool		within,
 				here;
 
@@ -447,7 +457,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, bool for
 	sift_stage_flush(rel);
 	sift_f2_journal_trim(rel);
 	sift_f2_trace_phase(&tr, "settle");
-	if (force_sync_full)
+	if (full)
 		(void) sift_f2_settled_manifest(rel, &f->spec);
 	else
 		settle_due(rel, &f->spec, horizon);
@@ -458,12 +468,12 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, bool for
 	sift_f2_trace_phase(&tr, "seal");
 	seal_parts(rel, horizon, 0);
 	sift_f2_tier_maintain(rel, sift_f2_store_open(rel), horizon);
-	here = force_sync_full || !hand_off(rel, f, &mr, horizon, hot_cut);
+	here = full || !hand_off(rel, f, &mr, horizon, hot_cut);
 	if (here)
 	{
 		sift_f2_trace_phase(&tr, "compact");
 		for (int i = 0; i < mr.n; i++)
-			if (compact_partition(rel, &f->spec, &mr.entries[i], horizon, hot_cut, cx, budget, &written, false) == SIFT_MSTEP_MORE)
+			if (compact_partition(rel, &f->spec, &mr.entries[i], horizon, hot_cut, cx, budget, &written, false, mode == SIFT_F2_VACUUM_MERGE_ALL) == SIFT_MSTEP_MORE)
 				break;
 		sift_mem_release_os(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1));
 		within = written < budget;

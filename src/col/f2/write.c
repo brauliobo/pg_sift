@@ -353,5 +353,5 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 IndexBulkDeleteResult *
 sift_f2_amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats)
 {
-	return sift_f2_vacuum_run(info, stats, false);
+	return sift_f2_vacuum_run(info, stats, SIFT_F2_VACUUM_CLEANUP);
 }
