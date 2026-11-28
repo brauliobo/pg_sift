@@ -18,6 +18,7 @@
 #include "col/granule/granule.h"
 #include "col/f2/build/par.h"
 #include "core/f2/gate.h"
+#include "core/f2/progress.h"
 #include "core/parbuild.h"
 
 typedef struct F2BuildShared
@@ -141,6 +142,7 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 #endif
 	reltuples = sift_f2_build_scan(leader, info, sift_table_beginscan_parallel(heap, SCAN_OF(sh)), true);
 	sift_par_wait(ldr);
+	sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
 	sift_f2_build_commit_hands(leader, ldr->parts, sh->nparticipants);
 	res->heap_tuples = reltuples + sh->reltuples;
 	res->index_tuples = sh->indexed;
