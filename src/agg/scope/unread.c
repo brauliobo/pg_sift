@@ -13,6 +13,7 @@
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
+#include "utils/rls.h"
 
 #include "agg/agg.h"
 #include "agg/scope/scope.h"
@@ -292,6 +293,16 @@ sift_v6_scope_placed(const PlannedStmt *ps)
 	return placed_reason(&pl);
 }
 
+/* A relation of the plan has row-level security, which keeps every SiftAgg scan out of the statement even where its role is exempt */
+static bool
+reads_rls(const PlannedStmt *ps)
+{
+	foreach_node(RangeTblEntry, rte, ps->rtable)
+		if (rte->rtekind == RTE_RELATION && check_enable_rls(rte->relid, InvalidOid, true) != RLS_NONE)
+			return true;
+	return false;
+}
+
 static const char *
 unread_reason(const PlannedStmt *ps, Oid heap, Oid index)
 {
@@ -299,6 +310,8 @@ unread_reason(const PlannedStmt *ps, Oid heap, Oid index)
 		return "sift.agg_scope is off";
 	if (!sift_enable_agg)
 		return "sift.enable_agg is off";
+	if (!stmt_has(ps, "SiftAgg") && reads_rls(ps))
+		return "no SiftAgg scan is planned: row-level security is enabled on a relation of the statement";
 	if (!stmt_has(ps, "SiftAgg"))
 		return psprintf("no SiftAgg scan of \"%s\" is planned, so its join to the scope relation runs as written (the arms index and single say why the scan is not planned)",
 						sift_rel_name(heap));
