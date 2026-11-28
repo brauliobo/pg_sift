@@ -3,7 +3,9 @@
  * hold it: the scan reads it from the exception of its chunk and converts it as PostgreSQL does). PostgreSQL raises only for a row that reaches the cast: one that the conditions of the WHERE it tests
  * before, which its own plan orders by cost and then by position, keep. The scan decides its scan keys on every row first and converts the others on the rows they keep, so it raises for the same rows
  * only when no other condition of the statement can drop a row after the cast has run; a format that raises only for the rows its batch quals keep (SiftJsonbOps.raise_after_quals) lets those run too, and
- * converts the value of a WHERE clause on the rows its other batch quals keep, which PostgreSQL tests before it, when those raise no error of their own.
+ * converts the value of a WHERE clause on the rows its other batch quals keep, which PostgreSQL tests before it, when those raise no error of their own. An unnest that reads a row whose cast raises
+ * from the heap (SiftJsonbOps.unnest_raise_rows) has its WHERE clauses decide it there in PostgreSQL's order: the casts of several members, and batch quals or tests of the elements PostgreSQL tests
+ * before or after them, raise as PostgreSQL does.
  */
 /* check-memory: allow-allocs every list here follows the quals of one statement, not the rows of the table */
 #include "postgres.h"
@@ -486,6 +488,66 @@ one_error(const V6Plan *p, const Bitmapset *other, const Bitmapset *cast_reads)
 	return (rows_first && bms_num_members(conversions(s, bms_difference(other, cast_reads))) <= 1) || bms_is_subset(conversions(s, other), conversions(s, cast_reads));
 }
 
+/*
+ * The unnest reads a row whose cast raises from the heap, where the quals of the table decide it in PostgreSQL's order (SiftJsonbOps.unnest_raise_rows), and every clause that casts is a batch qual,
+ * which the scan runs after the casts
+ */
+static bool
+rows_raise(const V6Plan *p, const List *casts)
+{
+	bool		batch = p->xseed != NULL && p->xseed->unnest && p->ops->jsonb->unnest_raise_rows;
+
+	foreach_node(RestrictInfo, ri, casts)
+		batch &= list_member_ptr(p->batch_quals, ri);
+	return batch;
+}
+
+/* the clauses of the table and the casts among them: those the scan tests before it casts, the batch quals and the tests of the elements but the casts left out when the rows raise (rows_raise) */
+static List *
+tested_first(const V6Plan *p, const List *casts, bool raise)
+{
+	List	   *out = NIL;
+
+	foreach_node(RestrictInfo, ri, p->rel->baserestrictinfo)
+		if (!raise || list_member_ptr(casts, ri) || !(list_member_ptr(p->batch_quals, ri) || sift_v6_unnest_test_ri(p, ri)))
+			out = lappend(out, ri);
+	return out;
+}
+
+/* first comes before ri in clauses */
+static bool
+written_before(const List *clauses, const RestrictInfo *first, const RestrictInfo *ri)
+{
+	const RestrictInfo *seen = NULL;
+
+	foreach_node(RestrictInfo, c, clauses)
+		if (seen == NULL && (c == first || c == ri))
+			seen = c;
+	return seen == first;
+}
+
+/* PostgreSQL tests clause ri after clause first: it costs more, or as much and is written after */
+static bool
+tested_after(PlannerInfo *root, const List *clauses, const RestrictInfo *ri, const RestrictInfo *first)
+{
+	const double cost = clause_cost(root, ri),
+				limit = clause_cost(root, first);
+
+	return cost > limit || (cost == limit && written_before(clauses, first, ri));
+}
+
+/* PostgreSQL tests the elements after every cast, as a row read from the heap is tested (rows_raise) */
+static bool
+tests_after_casts(const V6Plan *p, const List *casts)
+{
+	bool		after = true;
+
+	foreach_node(RestrictInfo, ri, p->rel->baserestrictinfo)
+		foreach_node(RestrictInfo, cast, casts)
+			after &= !sift_v6_unnest_test_ri(p, ri) || tested_after(p->root, p->rel->baserestrictinfo, ri, cast);
+	return after;
+}
+
 bool
 sift_v6_json_cast_order_ok(V6Plan *p)
 {
@@ -497,6 +559,8 @@ sift_v6_json_cast_order_ok(V6Plan *p)
 	List	   *casts = NIL,
 			   *cast_vars = NIL;
 	Bitmapset  *cast_leaves = NULL;
+	bool		same_vars = true,
+				raise;
 
 	/* clauses that cast the same values to the same type (a range of a key) raise the same error, whichever of them PostgreSQL tests first */
 	foreach_node(RestrictInfo, ri, p->rel->baserestrictinfo)
@@ -508,12 +572,14 @@ sift_v6_json_cast_order_ok(V6Plan *p)
 		if (leaves == NULL)
 			continue;
 		(void) raising_vars((Node *) e, &vars);
-		if (casts != NIL && !(list_difference(vars, cast_vars) == NIL && list_difference(cast_vars, vars) == NIL))
-			return false;
+		same_vars &= casts == NIL || (list_difference(vars, cast_vars) == NIL && list_difference(cast_vars, vars) == NIL);
 		casts = lappend(casts, ri);
 		cast_vars = vars;
 		cast_leaves = bms_union(cast_leaves, leaves);
 	}
+	raise = rows_raise(p, casts);
+	if (!same_vars && !raise)
+		return false;
 	if (guarded && bms_num_members(conversions(s, bms_union(other, cast_leaves))) > 1)
 		return false;
 	if (join_drops_rows(p->xseed) && (casts != NIL || other != NULL) && (p->xseed->unnest || !p->ops->jsonb->raise_in_groups))
@@ -521,5 +587,5 @@ sift_v6_json_cast_order_ok(V6Plan *p)
 	if (casts == NIL)
 		return other == NULL || (!filtered && !computed && (s->vqual == NIL || p->ops->jsonb->raise_after_quals));
 	return (list_length(s->vqual) == 1 || (p->ops->jsonb->raise_after_quals && others_quiet(s))) && !filtered && !computed && p->text == NULL && one_error(p, other, cast_leaves) &&
-		(list_length(casts) == 1 || reads_as(s, cast_leaves, ((const Var *) linitial(cast_vars))->vartype)) && casts_last(p->root, p->rel->baserestrictinfo, casts);
+		(list_length(casts) == 1 || reads_as(s, cast_leaves, ((const Var *) linitial(cast_vars))->vartype)) && casts_last(p->root, tested_first(p, casts, raise), casts) && (!raise || tests_after_casts(p, casts));
 }

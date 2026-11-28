@@ -244,7 +244,7 @@ emit_chunk(UnRun *u, const SiftVec *fact, const SiftVec *ev, const uint64 *keep,
 
 /*
  * the row of the heap at tid is read, and the quals of the table as the statement has them hold of it: the node prepared them for its virtual scan slot, so they read a virtual copy
- * of the row; then its members (row r of the batch) are read from it
+ * of the row; then its members (row r of the batch) are read from it, and a value of a key whose cast raised in the batch raises
  */
 static bool
 heap_row_kept(UnRun *u, uint64 tid, uint32 row)
@@ -261,6 +261,8 @@ heap_row_kept(UnRun *u, uint64 tid, uint32 row)
 	if (u->hqual != NULL && !ExecQual(u->hqual, u->econtext))
 		return false;
 	sift_f2_unnest_member_heap_row(u, row);
+	if ((u->raised[row >> 6] >> (row & 63)) & 1)
+		sift_f2_unnest_json_raise(u, row);
 	return true;
 }
 

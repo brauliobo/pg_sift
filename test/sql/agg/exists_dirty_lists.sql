@@ -116,6 +116,15 @@ SELECT same(cq('f.id BETWEEN 1390 AND 1415', 'CAST(jsonb_extract_path(f.metrics,
 SELECT same('SELECT o.kind, count(*) FROM facts f JOIN LATERAL jsonb_to_recordset(f.doc -> $$parts$$) AS o(category text, val text, kind text, score float8) ON true ' ||
 	'WHERE f.id BETWEEN 190 AND 310 AND CAST(jsonb_extract_path(f.metrics, $$m_a$$) AS integer) = 3 AND ' ||
 	'EXISTS (SELECT 1 FROM jsonb_to_recordset(f.doc -> $$parts$$) AS p(category text, val text, kind text, score float8) WHERE p.kind = $$type_a$$) GROUP BY o.kind') AS cast_unnest_and_exists;
+-- a row whose cast raises is decided by the quals in PostgreSQL's order: the cast of the second member raises only when the first passes, the EXISTS after the cast drops no raising row
+SELECT same(cq('f.id BETWEEN 1195 AND 1205', 'CAST(jsonb_extract_path(f.metrics, $$m_b$$) AS integer) = 1 AND CAST(jsonb_extract_path(f.metrics, $$m_a$$) AS integer) = 3')) AS second_cast_skipped;
+SELECT same(cq('f.id BETWEEN 1195 AND 1205', 'CAST(jsonb_extract_path(f.metrics, $$m_a$$) AS integer) = 3 AND CAST(jsonb_extract_path(f.metrics, $$m_b$$) AS integer) = 1')) AS first_cast_raises;
+SELECT r.name, same('SELECT o.kind, count(*) FROM facts f JOIN LATERAL jsonb_to_recordset(f.doc -> $$parts$$) AS o(category text, val text, kind text, score float8) ON true ' ||
+	'WHERE ' || r.rng || ' AND CAST(jsonb_extract_path(f.metrics, $$m_a$$) AS integer) = 3 AND ' ||
+	'EXISTS (SELECT 1 FROM jsonb_to_recordset(f.doc -> $$parts$$) AS p(category text, val text, kind text, score float8) WHERE p.kind = $$type_a$$) GROUP BY o.kind') AS cast_before_exists
+FROM (VALUES ('exists false, cast raises', 'f.id BETWEEN 1195 AND 1205'), ('list a string, cast raises', 'f.id BETWEEN 1415 AND 1425'),
+             ('list a string, cast drops', 'f.id BETWEEN 1405 AND 1415 AND f.id <> 1400')) r(name, rng)
+ORDER BY r.name;
 
 -- the writer's rows
 INSERT INTO facts VALUES (4001, 1, 1, '{"parts": [{"category": "cat_a", "val": "x", "kind": "type_a", "score": 1}]}', '{"m_a": 3}'),
@@ -151,8 +160,9 @@ SELECT same(tq('f.id BETWEEN 90 AND 160')) AS after_promotion;
 SELECT same(tq('f.id BETWEEN 395 AND 405')) AS after_promotion_element_a_list;
 SELECT same(tq('f.id BETWEEN 505 AND 515')) AS after_promotion_score_nested;
 SELECT same(tq('f.id IN (4001, 4002, 4003)')) AS after_promotion_buffer;
--- id + 0: the b-tree of the primary key answers a short list of keys (agg_unique_key_in_list), and the scan is the plan under test
-SELECT same(cq('f.id + 0 IN (4002, 4003, 4005)')) AS cast_after_promotion_buffer;
+-- id::int8: the b-tree of the primary key answers a short list of keys (agg_unique_key_in_list), and the scan is the plan under test (id + 0 may raise integer out of range
+-- before the cast, which the scan's batch quals do not test in PostgreSQL's order: it keeps the normal plan)
+SELECT same(cq('f.id::int8 IN (4002, 4003, 4005)')) AS cast_after_promotion_buffer;
 SELECT same(cq('f.id BETWEEN 1390 AND 1430 AND f.id <> 1420')) AS cast_after_promotion_kept_by_cast;
 SELECT sift.col_merge('facts_col', true) >= 0 AS merged;
 SELECT same(tq('f.id BETWEEN 395 AND 405')) AS after_merge_element_a_list;

@@ -31,7 +31,7 @@ count_active(SiftBatchSel *bs)
 	return active;
 }
 
-/* the rows of the batch the quals no scan key says keep, decided on the columns as the statement reads them; a row whose array the index cannot hold is the heap's, which tests it */
+/* the rows of the batch the quals no scan key says keep, decided on the columns as the statement reads them; a row read from the heap (UnRun.heap) is tested there */
 uint16
 sift_f2_unnest_restrict_quals(UnRun *u, const SiftF2ExtBatch *b)
 {
@@ -40,7 +40,7 @@ sift_f2_unnest_restrict_quals(UnRun *u, const SiftF2ExtBatch *b)
 
 	for (int w = 0; w < (b->n + 63) / 64; w++)
 	{
-		heap[w] = bs->mask[w] & b->elem->poison[w];
+		heap[w] = bs->mask[w] & u->heap[w];
 		bs->mask[w] &= ~heap[w];
 	}
 	for (int i = 0; i < u->nbq; i++)
@@ -50,6 +50,17 @@ sift_f2_unnest_restrict_quals(UnRun *u, const SiftF2ExtBatch *b)
 	for (int w = 0; w < (b->n + 63) / 64; w++)
 		bs->mask[w] |= heap[w];
 	return count_active(bs);
+}
+
+bool
+sift_f2_unnest_drop_failed(UnRun *u, int n)
+{
+	for (int w = 0; w < (n + 63) / 64; w++)
+	{
+		u->held[w] &= ~u->raised[w];
+		u->bs.mask[w] &= ~(u->failed[w] & ~u->raised[w]);
+	}
+	return count_active(&u->bs) > 0;
 }
 
 typedef struct BqCols
