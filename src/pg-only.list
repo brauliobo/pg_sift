@@ -73,6 +73,7 @@ agg/dim_keys.c
 agg/dim_keys.h
 agg/engine.h
 agg/exec.c
+agg/exec/
 agg/exists_plan.c
 agg/exists_plan.h
 agg/explain.c
