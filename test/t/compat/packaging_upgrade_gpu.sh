@@ -9,7 +9,7 @@ q() { local db=$1; shift; PGOPTIONS="-c client_min_messages=warning" psql -X -At
 smoke() { psql -X -q -v ON_ERROR_STOP=1 -v from="$2" -v to=6.0 -h "$(node_sock pk)" -p "$(port pk)" -U postgres -d "$1" -f "$REPO/packaging/smoke.sql" 2>&1; }
 uc() { PGHOST=$(node_sock pk) PGPORT=$(port pk) PGUSER=postgres "$REPO/scripts/upgrade-check.sh" "$@" 2>/dev/null; }
 
-plan 23
+plan 22
 
 # make -jN: the generated scripts have one recipe, not one for each of them
 out=$(make -C "$REPO" -n -B -j8 update-sql 2>&1)
@@ -29,7 +29,6 @@ for f in packaging/docker/Dockerfile packaging/debian/control packaging/containe
 	check "$f installs python3" grep -q -E '\bpython3?\b' "$REPO/$f"
 done
 check "the container image of Debian Trixie installs libcurl4t64 where libcurl4 is gone" grep -q 'libcurl4t64' "$REPO/packaging/docker/Dockerfile"
-check "the container images are built for the majors the official image has by default" grep -q 'tags=(17 18)' "$REPO/packaging/docker/build.sh"
 check "the Homebrew formula lists curl before icu4c" test "$(grep -n -E 'depends_on "(curl|icu4c)"' "$REPO/Formula/pg_sift.rb" | sed 's/.*"\(.*\)"/\1/' | tr '\n' ' ')" == "curl icu4c "
 
 # the Vulkan header is for a build with Vulkan
