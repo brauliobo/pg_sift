@@ -59,7 +59,7 @@ BEGIN
 	RETURN NEXT;
 END $$;
 -- an inner join that returns a column of the table (the duplicated key repeats its elements), a join by a sub-select, EXISTS
-SELECT * FROM same($$SELECT k.w, count(*) AS n, sum(ev.amount) AS s FROM ev, jsonb_to_recordset(ev.tags->'items') AS o(sub text, w int) JOIN ks k ON k.k = o.sub GROUP BY 1$$);
+SELECT * FROM same($$SELECT k.w, count(*) AS n, sum(ev.amount) AS s FROM ev, jsonb_to_recordset(ev.tags->'items') AS o(sub text, w float8) JOIN ks k ON k.k = o.sub GROUP BY 1$$);
             plan            | result_rows | vs_no_filter | vs_normal_plan 
 ----------------------------+-------------+--------------+----------------
  SiftAgg text key filters 1 |           9 |            0 |              0
