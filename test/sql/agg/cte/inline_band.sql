@@ -12,7 +12,7 @@ BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP IF l ~ 'Custom Scan \(SiftAgg' THEN n := n + 1; END IF; END LOOP;
 	RETURN n;
 END $$;
--- the shared CTE takes the scan (the arms and the SiftAggRows node above them), and the rows are the normal plan's
+-- the shared CTE takes the scan (one SiftAggV6Two node: the arms, the spine and the outer aggregate), and the rows are the normal plan's
 SELECT scan_nodes(series_query()) AS scan_nodes, differences(series_query()) AS differences;
 DROP FUNCTION differences, scan_nodes, series_query;
 DROP TABLE events, dims, maps;
