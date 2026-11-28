@@ -88,6 +88,13 @@ typedef struct SiftF2GranOffer
 	bool		rows_pass;		/* a pull (col/f2/sink/ext.h): the zones of the granule say that every row passes the predicates of the rows of the pull */
 } SiftF2GranOffer;
 
+/* The column of the part of the offer that holds a leaf of the scan, -1: none */
+static inline int
+sift_f2_offer_leaf(const SiftF2GranOffer *o, int leaf)
+{
+	return o->phys == NULL ? leaf : o->phys[leaf];
+}
+
 typedef bool (*SiftF2GranSink) (void *arg, const SiftF2GranOffer *offer);
 /* The consumer of sift_f2_scan_sink offered the granules too; the argument is the one of the sink */
 extern void sift_f2_scan_set_gran_sink(IndexScanDesc scan, SiftF2GranSink gran_sink, void *gran_arg);

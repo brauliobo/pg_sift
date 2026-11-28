@@ -92,13 +92,6 @@ def_plain(const SiftColDef *d)
 	return d->parent < 0 && d->lane == 0 && !sift_col_def_is_wide(d) && !(d->flags & SIFT_COLD_LOSSY) && (d->path == NULL || d->path[0] == '\0');
 }
 
-/* The column of the part that holds a leaf of the scan, -1: none */
-static int
-part_leaf(const SiftF2GranOffer *o, int leaf)
-{
-	return o->phys == NULL ? leaf : o->phys[leaf];
-}
-
 SiftV6Preagg *
 sift_v6_preagg_begin(const SiftV6Spec *spec, SiftV6Group *g, const int *first, SiftV6Vet *vet, SiftV6ScanStats *stats)
 {
@@ -221,7 +214,7 @@ bind_agg(const SiftV6Preagg *pa, const SiftF2GranOffer *o, const SiftPreaggCubeD
 	const SiftColSchema *schema = o->schema;
 	const SiftV6Agg *a = &pa->spec->agg[j];
 	const int	today = pa->agg_leaf[j],
-				leaf = today < 0 ? today : part_leaf(o, today);
+				leaf = today < 0 ? today : sift_f2_offer_leaf(o, today);
 	const SiftV6Class cls = sift_v6_class(a->arg.typid);
 	const bool	is_float = cls == SV6C_F64,
 				numeric = a->arg.typid == NUMERICOID;
@@ -270,7 +263,7 @@ bind_cube(const SiftV6Preagg *pa, const SiftF2GranOffer *o, const SiftPreaggCube
 		const SiftPreaggDimKind kind = pa->key_text[i] ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64;
 		const SiftColDef *d = &schema->cols[pa->key_leaf[i]];
 
-		pb->key_dim[i] = find_dim(cd, part_leaf(o, pa->key_leaf[i]), kind);
+		pb->key_dim[i] = find_dim(cd, sift_f2_offer_leaf(o, pa->key_leaf[i]), kind);
 		if (pb->key_dim[i] < 0 || !def_plain(d) || (pa->key_text[i] ? d->type != SIFT_COLT_TEXT : d->store != SIFT_COLS_INT))
 			return -1;
 	}
@@ -297,7 +290,7 @@ bind_cube(const SiftV6Preagg *pa, const SiftF2GranOffer *o, const SiftPreaggCube
 	{
 		const SiftColPred *p = &o->preds[k];
 		const SiftColDef *d = &schema->cols[p->col];
-		const int	leaf = part_leaf(o, p->col);
+		const int	leaf = sift_f2_offer_leaf(o, p->col);
 		int			dim = find_dim(cd, leaf, d->store == SIFT_COLS_STR ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64);
 
 		if (dim < 0 && (p->op == SIFT_COLOP_ISNULL || p->op == SIFT_COLOP_NOTNULL))

@@ -131,7 +131,7 @@ typedef struct SiftF2Pull SiftF2Pull;
 
 /*
  * A scan of the index or the sift_table rel over the snapshot (the transaction's staged rows are flushed first); every part and every slab the predicates of the spec leave. A group whose leaf is
- * -1 has no layout: every row is poison. A table reads no mask and offers no granule to a sink.
+ * -1 has no layout: every row is poison. A table reads no mask; its store offers the granules to the sink, with the columns of each part that hold the leaves (SiftF2GranOffer.phys).
  */
 extern SiftF2Pull *sift_f2_pull_begin(Relation rel, Snapshot snap, const SiftF2PullSpec *spec);
 /* The next slice, valid until the next call; NULL after the last */
