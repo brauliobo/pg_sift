@@ -2,8 +2,7 @@
 -- point directory that lists the rows that own a value. Every query runs with and without the pushdown and the rows must be the same; the shapes with 'scan'
 -- ran the pushdown. The same after every kind of write, and col_verify checks the index against the chunks each time. About 17 s: 54 shapes after each of 9 states
 -- on ae, the index that keeps no image of the arrays, and on ad, the one that does in the states built, orders, vacuum and reindex (ad gets the same writes in between),
--- first on Format 2.0 indexes, then on Format 1 ones: only Format 1 keeps the lengths of the arrays as lanes (tags#1, tags#2), and there the element tests of ae run in
--- the normal plan.
+-- first on Format 2.0 indexes, then on Format 1 ones: only Format 1 keeps the lengths of the arrays as lanes (tags#1, tags#2).
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
@@ -166,7 +165,7 @@ SELECT * FROM shapes('built', 'ae') UNION ALL SELECT * FROM shapes('built', 'ad'
  built unnest like        | scan same
  built unnest null        | scan same
  built unnest filtered    | scan same
- built unnest contains    | plain same
+ built unnest contains    | scan same
  built unnest top         | scan same
  built unnest lateral     | scan same
  built unnest left        | scan same
@@ -219,7 +218,7 @@ SELECT * FROM shapes('built', 'ae') UNION ALL SELECT * FROM shapes('built', 'ad'
  built unnest like        | scan same
  built unnest null        | scan same
  built unnest filtered    | scan same
- built unnest contains    | plain same
+ built unnest contains    | scan same
  built unnest top         | scan same
  built unnest lateral     | scan same
  built unnest left        | scan same
@@ -282,7 +281,7 @@ SELECT * FROM shapes('not null', 'an');
  not null unnest like        | scan same
  not null unnest null        | scan same
  not null unnest filtered    | scan same
- not null unnest contains    | plain same
+ not null unnest contains    | scan same
  not null unnest top         | scan same
  not null unnest lateral     | scan same
  not null unnest left        | scan same
@@ -343,7 +342,7 @@ SELECT * FROM shapes('insert', 'ae');
  insert unnest like        | scan same
  insert unnest null        | scan same
  insert unnest filtered    | scan same
- insert unnest contains    | plain same
+ insert unnest contains    | scan same
  insert unnest top         | scan same
  insert unnest lateral     | scan same
  insert unnest left        | scan same
@@ -403,7 +402,7 @@ SELECT * FROM shapes('update', 'ae');
  update unnest like        | scan same
  update unnest null        | scan same
  update unnest filtered    | scan same
- update unnest contains    | plain same
+ update unnest contains    | scan same
  update unnest top         | scan same
  update unnest lateral     | scan same
  update unnest left        | scan same
@@ -472,7 +471,7 @@ SELECT * FROM shapes('orders', 'ae') UNION ALL SELECT * FROM shapes('orders', 'a
  orders unnest like        | scan same
  orders unnest null        | scan same
  orders unnest filtered    | scan same
- orders unnest contains    | plain same
+ orders unnest contains    | scan same
  orders unnest top         | scan same
  orders unnest lateral     | scan same
  orders unnest left        | scan same
@@ -525,7 +524,7 @@ SELECT * FROM shapes('orders', 'ae') UNION ALL SELECT * FROM shapes('orders', 'a
  orders unnest like        | scan same
  orders unnest null        | scan same
  orders unnest filtered    | scan same
- orders unnest contains    | plain same
+ orders unnest contains    | scan same
  orders unnest top         | scan same
  orders unnest lateral     | scan same
  orders unnest left        | scan same
@@ -585,7 +584,7 @@ SELECT * FROM shapes('delete', 'ae');
  delete unnest like        | scan same
  delete unnest null        | scan same
  delete unnest filtered    | scan same
- delete unnest contains    | plain same
+ delete unnest contains    | scan same
  delete unnest top         | scan same
  delete unnest lateral     | scan same
  delete unnest left        | scan same
@@ -651,7 +650,7 @@ SELECT * FROM shapes('vacuum', 'ae') UNION ALL SELECT * FROM shapes('vacuum', 'a
  vacuum unnest like        | scan same
  vacuum unnest null        | scan same
  vacuum unnest filtered    | scan same
- vacuum unnest contains    | plain same
+ vacuum unnest contains    | scan same
  vacuum unnest top         | scan same
  vacuum unnest lateral     | scan same
  vacuum unnest left        | scan same
@@ -704,7 +703,7 @@ SELECT * FROM shapes('vacuum', 'ae') UNION ALL SELECT * FROM shapes('vacuum', 'a
  vacuum unnest like        | scan same
  vacuum unnest null        | scan same
  vacuum unnest filtered    | scan same
- vacuum unnest contains    | plain same
+ vacuum unnest contains    | scan same
  vacuum unnest top         | scan same
  vacuum unnest lateral     | scan same
  vacuum unnest left        | scan same
@@ -768,7 +767,7 @@ SELECT * FROM shapes('merge', 'ae');
  merge unnest like        | scan same
  merge unnest null        | scan same
  merge unnest filtered    | scan same
- merge unnest contains    | plain same
+ merge unnest contains    | scan same
  merge unnest top         | scan same
  merge unnest lateral     | scan same
  merge unnest left        | scan same
@@ -834,7 +833,7 @@ SELECT * FROM shapes('merge2', 'ae');
  merge2 unnest like        | scan same
  merge2 unnest null        | scan same
  merge2 unnest filtered    | scan same
- merge2 unnest contains    | plain same
+ merge2 unnest contains    | scan same
  merge2 unnest top         | scan same
  merge2 unnest lateral     | scan same
  merge2 unnest left        | scan same
@@ -900,7 +899,7 @@ SELECT * FROM shapes('reindex', 'ae') UNION ALL SELECT * FROM shapes('reindex', 
  reindex unnest like        | scan same
  reindex unnest null        | scan same
  reindex unnest filtered    | scan same
- reindex unnest contains    | plain same
+ reindex unnest contains    | scan same
  reindex unnest top         | scan same
  reindex unnest lateral     | scan same
  reindex unnest left        | scan same
@@ -953,7 +952,7 @@ SELECT * FROM shapes('reindex', 'ae') UNION ALL SELECT * FROM shapes('reindex', 
  reindex unnest like        | scan same
  reindex unnest null        | scan same
  reindex unnest filtered    | scan same
- reindex unnest contains    | plain same
+ reindex unnest contains    | scan same
  reindex unnest top         | scan same
  reindex unnest lateral     | scan same
  reindex unnest left        | scan same
@@ -966,13 +965,13 @@ SELECT * FROM shapes('reindex', 'ae') UNION ALL SELECT * FROM shapes('reindex', 
  reindex count              | scan same
 (106 rows)
 
--- the units the scan reads for a value no row owns and for values in a few thousand rows (Format 2.0: Granules; Format 1 runs these in the normal plan, which prints none)
+-- the granules the scan reads for a value no row owns and for values in a few thousand rows
 CREATE FUNCTION reads(q text) RETURNS SETOF text LANGUAGE sql AS $$
 	SELECT trim(l) FROM regexp_split_to_table(sift_helpers.plan_text(q, true), E'\n') WITH ORDINALITY t(l, n) WHERE l ~ '^ *Granules:' ORDER BY n $$;
 SELECT * FROM reads($q$SELECT count(*) FROM ae WHERE tags @> ARRAY['zz']$q$);
-                      reads                      
--------------------------------------------------
- Granules: scanned=6 pruned_zone=0 pruned_skip=0
+                             reads                             
+---------------------------------------------------------------
+ Granules: scanned=0 pruned_zone=0 pruned_skip=0 pruned_dict=6
 (1 row)
 
 CREATE TABLE ar (id int, ids int[]) WITH (autovacuum_enabled = false);
@@ -1114,18 +1113,18 @@ SELECT leaf, path, type FROM sift.col_leaves('ae_col') ORDER BY leaf;
 SELECT * FROM shapes('built', 'ae') UNION ALL SELECT * FROM shapes('built', 'ad');
           shape           |   result   
 --------------------------+------------
- built rare               | plain same
- built common             | plain same
- built two                | plain same
- built absent             | plain same
- built overlap            | plain same
- built any                | plain same
+ built rare               | scan same
+ built common             | scan same
+ built two                | scan same
+ built absent             | scan same
+ built overlap            | scan same
+ built any                | scan same
  built not any            | plain same
  built contained          | plain same
- built not two            | plain same
- built not overlap        | plain same
+ built not two            | scan same
+ built not overlap        | scan same
  built not contained      | plain same
- built null element       | plain same
+ built null element       | scan same
  built group              | plain same
  built empty              | plain same
  built length             | plain same
@@ -1140,16 +1139,16 @@ SELECT * FROM shapes('built', 'ae') UNION ALL SELECT * FROM shapes('built', 'ad'
  built equal group        | plain same
  built int equal          | plain same
  built int equal swapped  | plain same
- built int contains       | plain same
- built int two            | plain same
- built int two listed     | plain same
- built int two dense      | plain same
- built int overlap listed | plain same
- built int overlap        | plain same
- built int any            | plain same
+ built int contains       | scan same
+ built int two            | scan same
+ built int two listed     | scan same
+ built int two dense      | scan same
+ built int overlap listed | scan same
+ built int overlap        | scan same
+ built int any            | scan same
  built int contained      | plain same
  built int not contained  | plain same
- built int null element   | plain same
+ built int null element   | scan same
  built unnest group       | scan same
  built unnest total       | scan same
  built unnest distinct    | scan same
@@ -1193,16 +1192,16 @@ SELECT * FROM shapes('built', 'ae') UNION ALL SELECT * FROM shapes('built', 'ad'
  built equal group        | scan same
  built int equal          | plain same
  built int equal swapped  | plain same
- built int contains       | plain same
- built int two            | plain same
- built int two listed     | plain same
- built int two dense      | plain same
- built int overlap listed | plain same
- built int overlap        | plain same
- built int any            | plain same
+ built int contains       | scan same
+ built int two            | scan same
+ built int two listed     | scan same
+ built int two dense      | scan same
+ built int overlap listed | scan same
+ built int overlap        | scan same
+ built int any            | scan same
  built int contained      | plain same
  built int not contained  | plain same
- built int null element   | plain same
+ built int null element   | scan same
  built unnest group       | scan same
  built unnest total       | scan same
  built unnest distinct    | scan same
@@ -1230,18 +1229,18 @@ VACUUM (FREEZE, ANALYZE) an;
 SELECT * FROM shapes('not null', 'an');
             shape            |   result   
 -----------------------------+------------
- not null rare               | plain same
- not null common             | plain same
- not null two                | plain same
- not null absent             | plain same
- not null overlap            | plain same
- not null any                | plain same
+ not null rare               | scan same
+ not null common             | scan same
+ not null two                | scan same
+ not null absent             | scan same
+ not null overlap            | scan same
+ not null any                | scan same
  not null not any            | plain same
  not null contained          | plain same
- not null not two            | plain same
- not null not overlap        | plain same
+ not null not two            | scan same
+ not null not overlap        | scan same
  not null not contained      | plain same
- not null null element       | plain same
+ not null null element       | scan same
  not null group              | plain same
  not null empty              | plain same
  not null length             | plain same
@@ -1256,16 +1255,16 @@ SELECT * FROM shapes('not null', 'an');
  not null equal group        | plain same
  not null int equal          | plain same
  not null int equal swapped  | plain same
- not null int contains       | plain same
- not null int two            | plain same
- not null int two listed     | plain same
- not null int two dense      | plain same
- not null int overlap listed | plain same
- not null int overlap        | plain same
- not null int any            | plain same
+ not null int contains       | scan same
+ not null int two            | scan same
+ not null int two listed     | scan same
+ not null int two dense      | scan same
+ not null int overlap listed | scan same
+ not null int overlap        | scan same
+ not null int any            | scan same
  not null int contained      | plain same
  not null int not contained  | plain same
- not null int null element   | plain same
+ not null int null element   | scan same
  not null unnest group       | scan same
  not null unnest total       | scan same
  not null unnest distinct    | scan same
@@ -1291,18 +1290,18 @@ INSERT INTO ad SELECT * FROM gen(10001, 14000);
 SELECT * FROM shapes('insert', 'ae');
            shape           |   result   
 ---------------------------+------------
- insert rare               | plain same
- insert common             | plain same
- insert two                | plain same
- insert absent             | plain same
- insert overlap            | plain same
- insert any                | plain same
+ insert rare               | scan same
+ insert common             | scan same
+ insert two                | scan same
+ insert absent             | scan same
+ insert overlap            | scan same
+ insert any                | scan same
  insert not any            | plain same
  insert contained          | plain same
- insert not two            | plain same
- insert not overlap        | plain same
+ insert not two            | scan same
+ insert not overlap        | scan same
  insert not contained      | plain same
- insert null element       | plain same
+ insert null element       | scan same
  insert group              | plain same
  insert empty              | plain same
  insert length             | plain same
@@ -1317,16 +1316,16 @@ SELECT * FROM shapes('insert', 'ae');
  insert equal group        | plain same
  insert int equal          | plain same
  insert int equal swapped  | plain same
- insert int contains       | plain same
- insert int two            | plain same
- insert int two listed     | plain same
- insert int two dense      | plain same
- insert int overlap listed | plain same
- insert int overlap        | plain same
- insert int any            | plain same
+ insert int contains       | scan same
+ insert int two            | scan same
+ insert int two listed     | scan same
+ insert int two dense      | scan same
+ insert int overlap listed | scan same
+ insert int overlap        | scan same
+ insert int any            | scan same
  insert int contained      | plain same
  insert int not contained  | plain same
- insert int null element   | plain same
+ insert int null element   | scan same
  insert unnest group       | scan same
  insert unnest total       | scan same
  insert unnest distinct    | scan same
@@ -1351,18 +1350,18 @@ UPDATE ad SET tags = ARRAY['t7', 't' || id % 500], ids = ARRAY[7, id % 400] WHER
 SELECT * FROM shapes('update', 'ae');
            shape           |   result   
 ---------------------------+------------
- update rare               | plain same
- update common             | plain same
- update two                | plain same
- update absent             | plain same
- update overlap            | plain same
- update any                | plain same
+ update rare               | scan same
+ update common             | scan same
+ update two                | scan same
+ update absent             | scan same
+ update overlap            | scan same
+ update any                | scan same
  update not any            | plain same
  update contained          | plain same
- update not two            | plain same
- update not overlap        | plain same
+ update not two            | scan same
+ update not overlap        | scan same
  update not contained      | plain same
- update null element       | plain same
+ update null element       | scan same
  update group              | plain same
  update empty              | plain same
  update length             | plain same
@@ -1377,16 +1376,16 @@ SELECT * FROM shapes('update', 'ae');
  update equal group        | plain same
  update int equal          | plain same
  update int equal swapped  | plain same
- update int contains       | plain same
- update int two            | plain same
- update int two listed     | plain same
- update int two dense      | plain same
- update int overlap listed | plain same
- update int overlap        | plain same
- update int any            | plain same
+ update int contains       | scan same
+ update int two            | scan same
+ update int two listed     | scan same
+ update int two dense      | scan same
+ update int overlap listed | scan same
+ update int overlap        | scan same
+ update int any            | scan same
  update int contained      | plain same
  update int not contained  | plain same
- update int null element   | plain same
+ update int null element   | scan same
  update unnest group       | scan same
  update unnest total       | scan same
  update unnest distinct    | scan same
@@ -1420,18 +1419,18 @@ UPDATE ad SET tags = '[0:1]={t7,u1}' WHERE id % 79 = 0;
 SELECT * FROM shapes('orders', 'ae') UNION ALL SELECT * FROM shapes('orders', 'ad');
            shape           |   result   
 ---------------------------+------------
- orders rare               | plain same
- orders common             | plain same
- orders two                | plain same
- orders absent             | plain same
- orders overlap            | plain same
- orders any                | plain same
+ orders rare               | scan same
+ orders common             | scan same
+ orders two                | scan same
+ orders absent             | scan same
+ orders overlap            | scan same
+ orders any                | scan same
  orders not any            | plain same
  orders contained          | plain same
- orders not two            | plain same
- orders not overlap        | plain same
+ orders not two            | scan same
+ orders not overlap        | scan same
  orders not contained      | plain same
- orders null element       | plain same
+ orders null element       | scan same
  orders group              | plain same
  orders empty              | plain same
  orders length             | plain same
@@ -1446,16 +1445,16 @@ SELECT * FROM shapes('orders', 'ae') UNION ALL SELECT * FROM shapes('orders', 'a
  orders equal group        | plain same
  orders int equal          | plain same
  orders int equal swapped  | plain same
- orders int contains       | plain same
- orders int two            | plain same
- orders int two listed     | plain same
- orders int two dense      | plain same
- orders int overlap listed | plain same
- orders int overlap        | plain same
- orders int any            | plain same
+ orders int contains       | scan same
+ orders int two            | scan same
+ orders int two listed     | scan same
+ orders int two dense      | scan same
+ orders int overlap listed | scan same
+ orders int overlap        | scan same
+ orders int any            | scan same
  orders int contained      | plain same
  orders int not contained  | plain same
- orders int null element   | plain same
+ orders int null element   | scan same
  orders unnest group       | scan same
  orders unnest total       | scan same
  orders unnest distinct    | scan same
@@ -1499,16 +1498,16 @@ SELECT * FROM shapes('orders', 'ae') UNION ALL SELECT * FROM shapes('orders', 'a
  orders equal group        | scan same
  orders int equal          | plain same
  orders int equal swapped  | plain same
- orders int contains       | plain same
- orders int two            | plain same
- orders int two listed     | plain same
- orders int two dense      | plain same
- orders int overlap listed | plain same
- orders int overlap        | plain same
- orders int any            | plain same
+ orders int contains       | scan same
+ orders int two            | scan same
+ orders int two listed     | scan same
+ orders int two dense      | scan same
+ orders int overlap listed | scan same
+ orders int overlap        | scan same
+ orders int any            | scan same
  orders int contained      | plain same
  orders int not contained  | plain same
- orders int null element   | plain same
+ orders int null element   | scan same
  orders unnest group       | scan same
  orders unnest total       | scan same
  orders unnest distinct    | scan same
@@ -1533,18 +1532,18 @@ DELETE FROM ad WHERE id % 7 = 0;
 SELECT * FROM shapes('delete', 'ae');
            shape           |   result   
 ---------------------------+------------
- delete rare               | plain same
- delete common             | plain same
- delete two                | plain same
- delete absent             | plain same
- delete overlap            | plain same
- delete any                | plain same
+ delete rare               | scan same
+ delete common             | scan same
+ delete two                | scan same
+ delete absent             | scan same
+ delete overlap            | scan same
+ delete any                | scan same
  delete not any            | plain same
  delete contained          | plain same
- delete not two            | plain same
- delete not overlap        | plain same
+ delete not two            | scan same
+ delete not overlap        | scan same
  delete not contained      | plain same
- delete null element       | plain same
+ delete null element       | scan same
  delete group              | plain same
  delete empty              | plain same
  delete length             | plain same
@@ -1559,16 +1558,16 @@ SELECT * FROM shapes('delete', 'ae');
  delete equal group        | plain same
  delete int equal          | plain same
  delete int equal swapped  | plain same
- delete int contains       | plain same
- delete int two            | plain same
- delete int two listed     | plain same
- delete int two dense      | plain same
- delete int overlap listed | plain same
- delete int overlap        | plain same
- delete int any            | plain same
+ delete int contains       | scan same
+ delete int two            | scan same
+ delete int two listed     | scan same
+ delete int two dense      | scan same
+ delete int overlap listed | scan same
+ delete int overlap        | scan same
+ delete int any            | scan same
  delete int contained      | plain same
  delete int not contained  | plain same
- delete int null element   | plain same
+ delete int null element   | scan same
  delete unnest group       | scan same
  delete unnest total       | scan same
  delete unnest distinct    | scan same
@@ -1599,18 +1598,18 @@ VACUUM ad;
 SELECT * FROM shapes('vacuum', 'ae') UNION ALL SELECT * FROM shapes('vacuum', 'ad');
            shape           |   result   
 ---------------------------+------------
- vacuum rare               | plain same
- vacuum common             | plain same
- vacuum two                | plain same
- vacuum absent             | plain same
- vacuum overlap            | plain same
- vacuum any                | plain same
+ vacuum rare               | scan same
+ vacuum common             | scan same
+ vacuum two                | scan same
+ vacuum absent             | scan same
+ vacuum overlap            | scan same
+ vacuum any                | scan same
  vacuum not any            | plain same
  vacuum contained          | plain same
- vacuum not two            | plain same
- vacuum not overlap        | plain same
+ vacuum not two            | scan same
+ vacuum not overlap        | scan same
  vacuum not contained      | plain same
- vacuum null element       | plain same
+ vacuum null element       | scan same
  vacuum group              | plain same
  vacuum empty              | plain same
  vacuum length             | plain same
@@ -1625,16 +1624,16 @@ SELECT * FROM shapes('vacuum', 'ae') UNION ALL SELECT * FROM shapes('vacuum', 'a
  vacuum equal group        | plain same
  vacuum int equal          | plain same
  vacuum int equal swapped  | plain same
- vacuum int contains       | plain same
- vacuum int two            | plain same
- vacuum int two listed     | plain same
- vacuum int two dense      | plain same
- vacuum int overlap listed | plain same
- vacuum int overlap        | plain same
- vacuum int any            | plain same
+ vacuum int contains       | scan same
+ vacuum int two            | scan same
+ vacuum int two listed     | scan same
+ vacuum int two dense      | scan same
+ vacuum int overlap listed | scan same
+ vacuum int overlap        | scan same
+ vacuum int any            | scan same
  vacuum int contained      | plain same
  vacuum int not contained  | plain same
- vacuum int null element   | plain same
+ vacuum int null element   | scan same
  vacuum unnest group       | scan same
  vacuum unnest total       | scan same
  vacuum unnest distinct    | scan same
@@ -1678,16 +1677,16 @@ SELECT * FROM shapes('vacuum', 'ae') UNION ALL SELECT * FROM shapes('vacuum', 'a
  vacuum equal group        | scan same
  vacuum int equal          | plain same
  vacuum int equal swapped  | plain same
- vacuum int contains       | plain same
- vacuum int two            | plain same
- vacuum int two listed     | plain same
- vacuum int two dense      | plain same
- vacuum int overlap listed | plain same
- vacuum int overlap        | plain same
- vacuum int any            | plain same
+ vacuum int contains       | scan same
+ vacuum int two            | scan same
+ vacuum int two listed     | scan same
+ vacuum int two dense      | scan same
+ vacuum int overlap listed | scan same
+ vacuum int overlap        | scan same
+ vacuum int any            | scan same
  vacuum int contained      | plain same
  vacuum int not contained  | plain same
- vacuum int null element   | plain same
+ vacuum int null element   | scan same
  vacuum unnest group       | scan same
  vacuum unnest total       | scan same
  vacuum unnest distinct    | scan same
@@ -1716,18 +1715,18 @@ SELECT sift.col_merge('ae_col', true) > 0 AS merged, sift.col_merge('ad_col', tr
 SELECT * FROM shapes('merge', 'ae');
           shape           |   result   
 --------------------------+------------
- merge rare               | plain same
- merge common             | plain same
- merge two                | plain same
- merge absent             | plain same
- merge overlap            | plain same
- merge any                | plain same
+ merge rare               | scan same
+ merge common             | scan same
+ merge two                | scan same
+ merge absent             | scan same
+ merge overlap            | scan same
+ merge any                | scan same
  merge not any            | plain same
  merge contained          | plain same
- merge not two            | plain same
- merge not overlap        | plain same
+ merge not two            | scan same
+ merge not overlap        | scan same
  merge not contained      | plain same
- merge null element       | plain same
+ merge null element       | scan same
  merge group              | plain same
  merge empty              | plain same
  merge length             | plain same
@@ -1742,16 +1741,16 @@ SELECT * FROM shapes('merge', 'ae');
  merge equal group        | plain same
  merge int equal          | plain same
  merge int equal swapped  | plain same
- merge int contains       | plain same
- merge int two            | plain same
- merge int two listed     | plain same
- merge int two dense      | plain same
- merge int overlap listed | plain same
- merge int overlap        | plain same
- merge int any            | plain same
+ merge int contains       | scan same
+ merge int two            | scan same
+ merge int two listed     | scan same
+ merge int two dense      | scan same
+ merge int overlap listed | scan same
+ merge int overlap        | scan same
+ merge int any            | scan same
  merge int contained      | plain same
  merge int not contained  | plain same
- merge int null element   | plain same
+ merge int null element   | scan same
  merge unnest group       | scan same
  merge unnest total       | scan same
  merge unnest distinct    | scan same
@@ -1782,18 +1781,18 @@ SELECT sift.col_merge('ae_col', true) > 0 AS merged, sift.col_merge('ad_col', tr
 SELECT * FROM shapes('merge2', 'ae');
            shape           |   result   
 ---------------------------+------------
- merge2 rare               | plain same
- merge2 common             | plain same
- merge2 two                | plain same
- merge2 absent             | plain same
- merge2 overlap            | plain same
- merge2 any                | plain same
+ merge2 rare               | scan same
+ merge2 common             | scan same
+ merge2 two                | scan same
+ merge2 absent             | scan same
+ merge2 overlap            | scan same
+ merge2 any                | scan same
  merge2 not any            | plain same
  merge2 contained          | plain same
- merge2 not two            | plain same
- merge2 not overlap        | plain same
+ merge2 not two            | scan same
+ merge2 not overlap        | scan same
  merge2 not contained      | plain same
- merge2 null element       | plain same
+ merge2 null element       | scan same
  merge2 group              | plain same
  merge2 empty              | plain same
  merge2 length             | plain same
@@ -1808,16 +1807,16 @@ SELECT * FROM shapes('merge2', 'ae');
  merge2 equal group        | plain same
  merge2 int equal          | plain same
  merge2 int equal swapped  | plain same
- merge2 int contains       | plain same
- merge2 int two            | plain same
- merge2 int two listed     | plain same
- merge2 int two dense      | plain same
- merge2 int overlap listed | plain same
- merge2 int overlap        | plain same
- merge2 int any            | plain same
+ merge2 int contains       | scan same
+ merge2 int two            | scan same
+ merge2 int two listed     | scan same
+ merge2 int two dense      | scan same
+ merge2 int overlap listed | scan same
+ merge2 int overlap        | scan same
+ merge2 int any            | scan same
  merge2 int contained      | plain same
  merge2 int not contained  | plain same
- merge2 int null element   | plain same
+ merge2 int null element   | scan same
  merge2 unnest group       | scan same
  merge2 unnest total       | scan same
  merge2 unnest distinct    | scan same
@@ -1848,18 +1847,18 @@ REINDEX INDEX ad_col;
 SELECT * FROM shapes('reindex', 'ae') UNION ALL SELECT * FROM shapes('reindex', 'ad');
            shape            |   result   
 ----------------------------+------------
- reindex rare               | plain same
- reindex common             | plain same
- reindex two                | plain same
- reindex absent             | plain same
- reindex overlap            | plain same
- reindex any                | plain same
+ reindex rare               | scan same
+ reindex common             | scan same
+ reindex two                | scan same
+ reindex absent             | scan same
+ reindex overlap            | scan same
+ reindex any                | scan same
  reindex not any            | plain same
  reindex contained          | plain same
- reindex not two            | plain same
- reindex not overlap        | plain same
+ reindex not two            | scan same
+ reindex not overlap        | scan same
  reindex not contained      | plain same
- reindex null element       | plain same
+ reindex null element       | scan same
  reindex group              | plain same
  reindex empty              | plain same
  reindex length             | plain same
@@ -1874,16 +1873,16 @@ SELECT * FROM shapes('reindex', 'ae') UNION ALL SELECT * FROM shapes('reindex', 
  reindex equal group        | plain same
  reindex int equal          | plain same
  reindex int equal swapped  | plain same
- reindex int contains       | plain same
- reindex int two            | plain same
- reindex int two listed     | plain same
- reindex int two dense      | plain same
- reindex int overlap listed | plain same
- reindex int overlap        | plain same
- reindex int any            | plain same
+ reindex int contains       | scan same
+ reindex int two            | scan same
+ reindex int two listed     | scan same
+ reindex int two dense      | scan same
+ reindex int overlap listed | scan same
+ reindex int overlap        | scan same
+ reindex int any            | scan same
  reindex int contained      | plain same
  reindex int not contained  | plain same
- reindex int null element   | plain same
+ reindex int null element   | scan same
  reindex unnest group       | scan same
  reindex unnest total       | scan same
  reindex unnest distinct    | scan same
@@ -1927,16 +1926,16 @@ SELECT * FROM shapes('reindex', 'ae') UNION ALL SELECT * FROM shapes('reindex', 
  reindex equal group        | scan same
  reindex int equal          | plain same
  reindex int equal swapped  | plain same
- reindex int contains       | plain same
- reindex int two            | plain same
- reindex int two listed     | plain same
- reindex int two dense      | plain same
- reindex int overlap listed | plain same
- reindex int overlap        | plain same
- reindex int any            | plain same
+ reindex int contains       | scan same
+ reindex int two            | scan same
+ reindex int two listed     | scan same
+ reindex int two dense      | scan same
+ reindex int overlap listed | scan same
+ reindex int overlap        | scan same
+ reindex int any            | scan same
  reindex int contained      | plain same
  reindex int not contained  | plain same
- reindex int null element   | plain same
+ reindex int null element   | scan same
  reindex unnest group       | scan same
  reindex unnest total       | scan same
  reindex unnest distinct    | scan same
@@ -1956,27 +1955,30 @@ SELECT * FROM shapes('reindex', 'ae') UNION ALL SELECT * FROM shapes('reindex', 
  reindex count              | scan same
 (106 rows)
 
--- the units the scan reads for a value no row owns and for values in a few thousand rows (Format 2.0: Granules; Format 1 runs these in the normal plan, which prints none)
+-- the granules the scan reads for a value no row owns and for values in a few thousand rows
 CREATE FUNCTION reads(q text) RETURNS SETOF text LANGUAGE sql AS $$
 	SELECT trim(l) FROM regexp_split_to_table(sift_helpers.plan_text(q, true), E'\n') WITH ORDINALITY t(l, n) WHERE l ~ '^ *Granules:' ORDER BY n $$;
 SELECT * FROM reads($q$SELECT count(*) FROM ae WHERE tags @> ARRAY['zz']$q$);
- reads 
--------
-(0 rows)
+                      reads                      
+-------------------------------------------------
+ Granules: scanned=0 pruned_zone=1 pruned_skip=0
+(1 row)
 
 CREATE TABLE ar (id int, ids int[]) WITH (autovacuum_enabled = false);
 INSERT INTO ar SELECT id, ids FROM gen(1, 30000);
 CREATE INDEX ar_col ON ar USING sift_col (id, ids) WITH (paths = 'ids[] int4');
 VACUUM (FREEZE, ANALYZE) ar;
 SELECT * FROM reads($q$SELECT count(*) FROM ar WHERE ids @> ARRAY[1001, 2003]$q$);
- reads 
--------
-(0 rows)
+                      reads                      
+-------------------------------------------------
+ Granules: scanned=1 pruned_zone=0 pruned_skip=0
+(1 row)
 
 SELECT * FROM reads($q$SELECT count(*) FROM ar WHERE ids @> ARRAY[1001]$q$);
- reads 
--------
-(0 rows)
+                      reads                      
+-------------------------------------------------
+ Granules: scanned=1 pruned_zone=0 pruned_skip=0
+(1 row)
 
 DROP TABLE ae, ad, ar;
 DROP FUNCTION gen(int, int), chk(text), shapes(text, text), reads(text);

@@ -121,7 +121,7 @@ REINDEX INDEX ae_col;
 REINDEX INDEX ad_col;
 SELECT * FROM shapes('reindex', 'ae') UNION ALL SELECT * FROM shapes('reindex', 'ad');
 
--- the units the scan reads for a value no row owns and for values in a few thousand rows (Format 2.0: Granules; Format 1 runs these in the normal plan, which prints none)
+-- the granules the scan reads for a value no row owns and for values in a few thousand rows
 CREATE FUNCTION reads(q text) RETURNS SETOF text LANGUAGE sql AS $$
 	SELECT trim(l) FROM regexp_split_to_table(sift_helpers.plan_text(q, true), E'\n') WITH ORDINALITY t(l, n) WHERE l ~ '^ *Granules:' ORDER BY n $$;
 SELECT * FROM reads($q$SELECT count(*) FROM ae WHERE tags @> ARRAY['zz']$q$);
