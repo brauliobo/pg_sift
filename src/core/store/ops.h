@@ -132,10 +132,14 @@ typedef struct SiftOrderOps
 							  struct SiftV6TopNSource *dst);
 } SiftOrderOps;
 
-/* 2. Pre-aggregates: whether the parts of the relation keep cubes (preagg is not off) */
+/*
+ * 2. Pre-aggregates: whether the parts of the relation keep cubes (preagg is not off), and for the planner the share of its rows whose units the cubes answer for spec under quals (conjuncts
+ * over the attributes of the table as Vars of varno 1), as the scan would bind them (NULL: the price credits no unit)
+ */
 typedef struct SiftPreaggOps
 {
 	bool		(*keeps_cubes) (Oid relid, bool is_table);
+	double		(*answered) (Oid relid, bool is_table, const struct SiftV6Spec *spec, List *quals);
 } SiftPreaggOps;
 
 /*

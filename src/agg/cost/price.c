@@ -903,11 +903,17 @@ sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, co
 			   *keys = spec_keys(spec);
 	const Cost	derive_row = pg_derive_cost(root, spec, &read);
 	const double *keep;
+	double		answered;
 
 	measure = bms_difference(read, filter);
 	scan_bytes(root, rel, ix, lead_heap_att(ix), &b);
 	keep = sift_v6_card_undecided(root, rel, ix, b.view);
 	b.surv = Min(Max(clauselist_selectivity(root, rel->baserestrictinfo, rel->relid, JOIN_INNER, NULL) * b.table_rows, 1.0), b.table_rows);
+	if ((answered = sift_v6_preagg_answered(root, rel, ix, spec)) > 0)
+	{
+		b.f_prune *= 1.0 - answered;
+		b.surv = Max(b.surv * (1.0 - answered), 1.0);
+	}
 	b.filter_row = filter_bytes(b.view, filter, read, ix, true, rel, keys, false, SIFT_WORD_BYTES, keep) + leaves_bytes(b.view, filter_leaves, false, SIFT_WORD_BYTES);
 	b.measure_row = cols_bytes(b.view, measure, ix, true, rel, keys, false, SIFT_WORD_BYTES) + leaves_bytes(b.view, measure_leaves, false, SIFT_WORD_BYTES);
 	b.filter_io_row = filter_bytes(b.view, filter, read, ix, true, NULL, NULL, true, b.io_col_row, keep) + leaves_bytes(b.view, filter_leaves, true, b.io_col_row);

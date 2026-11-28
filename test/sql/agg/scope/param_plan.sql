@@ -4,6 +4,11 @@
 -- and a prepared statement on the partitioned copy takes its generic plan like one on the single copy.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
+-- Format 2 (with the test library the index is Format 2 on every run); agg/scope/param_plan_f1 runs the same statements on Format 1.
+SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing \gset
+\if :testing
+SET sift.test_create_format1 = off;
+\endif
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;

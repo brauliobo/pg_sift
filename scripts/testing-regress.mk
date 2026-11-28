@@ -160,6 +160,7 @@ TESTING_REGRESS += agg/scope/overlay_parity
 TESTING_REGRESS += agg/scope/pair_edit_live
 TESTING_REGRESS += agg/scope/pair_predicate
 TESTING_REGRESS += agg/scope/param_keys
+TESTING_REGRESS += agg/scope/param_plan_f1
 TESTING_REGRESS += agg/scope/preserved
 TESTING_REGRESS += agg/scope/recognition
 TESTING_REGRESS += agg/scope/small_key_choice

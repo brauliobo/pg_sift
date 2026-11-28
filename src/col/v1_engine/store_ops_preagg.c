@@ -772,3 +772,49 @@ sift_v1_cube_fold_seg(SiftV1UnitSink *sink, const SiftSrcHist *h)
 	c->by_group = c->npred > 0;
 	return fold_groups(c, h);
 }
+
+/* whether the rollup of the rows the index keeps has every leaf of the keys and tests of the cube among its dims */
+static bool
+rows_rollup_holds(const SiftV1Cube *c, const SiftSrcPreagg *pa)
+{
+	for (int r = 0; r < pa->nrollups; r++)
+	{
+		bool		all = pa->rollup[r].list < 0;
+
+		for (int i = 0; all && i < c->nkeys + c->npred; i++)
+		{
+			const int	leaf = i < c->nkeys ? c->key_leaf[i] : c->pred[i - c->nkeys].leaf;
+			bool		dim = false;
+
+			for (int d = 0; d < pa->rollup[r].ndims; d++)
+				dim |= pa->rollup[r].dim[d] == leaf;
+			all = dim;
+		}
+		if (all)
+			return true;
+	}
+	return false;
+}
+
+/* whether a histogram of the leaf is a dimension of the cube of every unit (not the key table of segments only) */
+static bool
+cube_dim(const SiftSrcPreagg *pa, int leaf)
+{
+	for (int d = 0; d < pa->ndims; d++)
+		if (pa->dim[d].leaf == leaf && !pa->dim[d].ktab)
+			return true;
+	return false;
+}
+
+bool
+sift_v1_cube_held(const SiftV1UnitSink *sink, const SiftSrcPreagg *pa)
+{
+	const SiftV1Cube *c = sink->arg;
+	bool		on_hist = c->nkeys < 2 && c->cal_key == NULL;
+
+	for (int i = 0; on_hist && i < c->npred; i++)
+		on_hist = c->pred[i].leaf == c->hist_leaf;
+	if (on_hist && (c->hist_leaf < 0 || cube_dim(pa, c->hist_leaf)))
+		return true;
+	return c->rollup != NULL && rows_rollup_holds(c, pa);
+}
