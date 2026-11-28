@@ -16,6 +16,7 @@
 
 #include "agg/qual/qual.h"
 #include "col/am/preds.h"
+#include "col/f2/pred/pred.h"
 #include "col/am.h"
 #include "col/pg.h"
 #include "col/f2/store/scan.h"
@@ -78,8 +79,10 @@ fill_preds(Relation rel, const SiftF2Store *store, SiftStoreQuals *q)
 {
 	ColKeys		ck = {.defs = store->schema->cols,.ndefs = store->schema->ncols,.first = store->att_first,.idesc = RelationGetDescr(rel)};
 
+	/* check-memory: allow the scan keys of one statement, which the planner passed, and the lanes of their network tests */
+	q->preds = palloc(Max(q->nkeys * (1 + SIFT_COL_SHAPE_PREDS), 1) * sizeof(SiftColPred));
 	q->possible = sift_col_key_preds(q->keys, q->nkeys, &ck, q->preds);
-	q->npreds = q->possible ? sift_col_preds_keep(q->preds, q->nkeys) : 0;
+	q->npreds = q->possible ? sift_f2_net_lane_preds(ck.defs, q->preds, sift_col_preds_keep(q->preds, q->nkeys)) : 0;
 }
 
 void
@@ -87,8 +90,7 @@ sift_f2_store_key_preds(Relation rel, const SiftF2Store *store, const ScanKeyDat
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 
-	/* check-memory: allow the scan keys of one statement, which the planner passed */
-	*out = (SiftStoreQuals) {.keys = (ScanKeyData *) keys,.nkeys = nkeys,.preds = palloc(Max(nkeys, 1) * sizeof(SiftColPred)),.cx = cx};
+	*out = (SiftStoreQuals) {.keys = (ScanKeyData *) keys,.nkeys = nkeys,.cx = cx};
 	fill_preds(rel, store, out);
 	MemoryContextSwitchTo(old);
 }
@@ -144,8 +146,6 @@ sift_f2_store_bind_quals(Relation rel, const SiftF2Store *store, SiftStoreQuals 
 		k->sk_argument = isnull ? (Datum) 0 : datumCopy(d, byval, len);
 		k->sk_flags = isnull ? k->sk_flags | SK_ISNULL : k->sk_flags & ~SK_ISNULL;
 	}
-	/* check-memory: allow the scan keys of one statement, which the planner passed */
-	q->preds = palloc(Max(q->nkeys, 1) * sizeof(SiftColPred));
 	fill_preds(rel, store, q);
 	MemoryContextSwitchTo(old);
 }

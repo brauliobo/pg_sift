@@ -364,7 +364,7 @@ sift_point_dir_open(Relation rel, const SiftPart *part, MemoryContext cx)
 	return pd;
 }
 
-/* A predicate the directory can answer on a column: an equality or a short list on a plain column of one lane (an integer, a uuid, a text of a deterministic collation) whose constants the stored values can be compared with */
+/* A predicate the directory can answer on a column: an equality or a short list on a plain column of one lane (an integer, a uuid, a text of a deterministic collation) or on a lane of a network, whose constants the stored values can be compared with */
 static const SiftColPred *
 leaf_pred(const SiftColSchema *schema, int leaf, const SiftColPred *preds, int npreds)
 {
@@ -374,7 +374,7 @@ leaf_pred(const SiftColSchema *schema, int leaf, const SiftColPred *preds, int n
 	{
 		const SiftColPred *p = &preds[k];
 
-		if (p->col == leaf && (p->op == SIFT_COLOP_EQ || p->op == SIFT_COLOP_IN) && p->nvals <= SIFT_POINT_MAX_VALUES && d->lane == 0 && d->parent < 0 && !(d->flags & SIFT_COLD_ASTEXT) &&
+		if (p->col == leaf && (p->op == SIFT_COLOP_EQ || p->op == SIFT_COLOP_IN) && p->nvals <= SIFT_POINT_MAX_VALUES && (d->lane == 0 || sift_col_def_net_lane(d)) && d->parent < 0 && !(d->flags & SIFT_COLD_ASTEXT) &&
 			!sift_col_def_is_wide(d) && !sift_f2_undecided(d, p) &&
 			(d->store == SIFT_COLS_INT || (d->store == SIFT_COLS_STR && (d->type == SIFT_COLT_TEXT || d->type == SIFT_COLT_UUID))))
 			return p;
@@ -587,3 +587,4 @@ sift_point_cands_verify(const SiftPointCands *pc, const SiftGranuleView *v, uint
 			rows[kept++] = rows[j];
 	return kept;
 }
+

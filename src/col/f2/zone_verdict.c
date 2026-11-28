@@ -156,7 +156,7 @@ sift_f2_zone_verdict(const SiftColDef *d, const SiftColPred *p, const SiftZone *
 		return promo_verdict(z, p);
 	if (d->store == SIFT_COLS_F4 || d->store == SIFT_COLS_F8)
 		return exceptions || p->op == SIFT_COLOP_SHAPE ? Z_MAYBE : float_verdict(d, p, z, nrows);
-	if (d->store != SIFT_COLS_INT || sift_col_def_is_wide(d) || (d->lane > 0 && !sift_f2_card_lane(d)) || exceptions || p->op == SIFT_COLOP_SHAPE)
+	if (d->store != SIFT_COLS_INT || sift_col_def_is_wide(d) || (d->lane > 0 && !sift_f2_card_lane(d) && !sift_col_def_net_lane(d)) || exceptions || p->op == SIFT_COLOP_SHAPE)
 		return Z_MAYBE;
 	return int_verdict(d, p, z);
 }

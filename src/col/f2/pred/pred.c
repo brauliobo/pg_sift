@@ -277,6 +277,8 @@ ext_decided(const SiftColDef *d, const SiftColPred *p)
 bool
 sift_f2_undecided(const SiftColDef *d, const SiftColPred *p)
 {
+	if (sift_col_def_net_lane(d))
+		return false;
 	if (SIFT_COLOP_IS_EXT(p->op))
 		return !ext_decided(d, p);
 	if (d->type == SIFT_COLT_OTHER)
@@ -337,4 +339,23 @@ sift_f2_pred_row(const SiftColDef *d, const SiftColPred *p, SiftPredSet *ps, con
 	if (p->op == SIFT_COLOP_IN || p->op == SIFT_COLOP_NOTIN)
 		return (cv->kind == SIFT_CELL_INT ? sift_f2_in_i64(ps, p, cv->i[r]) : sift_f2_in_f8(ps, p, cv->f[r])) == (p->op == SIFT_COLOP_IN) ? V_YES : V_NO;
 	return sift_f2_cmp_op(p->op, cv->kind == SIFT_CELL_INT ? (cv->i[r] < p->vals[0].v.i ? -1 : cv->i[r] > p->vals[0].v.i) : sift_f2_f8_cmp(cv->f[r], p->vals[0].v.f)) ? V_YES : V_NO;
+}
+
+int
+sift_f2_net_lane_preds(const SiftColDef *defs, SiftColPred *preds, int n)
+{
+	int			out = n;
+
+	for (int i = 0; i < n; i++)
+	{
+		const SiftColPred *alt[2];
+		int			npred[2];
+
+		if (preds[i].op != SIFT_COLOP_SHAPE || sift_col_def_shape(&defs[preds[i].col]) != SIFT_COL_SHAPE_INET ||
+			sift_colw_alts((const SiftColWTest *) preds[i].vals[0].v.s, alt, npred) != 1)
+			continue;
+		memcpy(&preds[out], alt[0], npred[0] * sizeof(SiftColPred));
+		out += npred[0];
+	}
+	return out;
 }
