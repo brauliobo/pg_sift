@@ -592,7 +592,7 @@ batch_fill(SiftV1Src *s)
 		{
 			for (int i = 0; i < s->in.ncols; i++)
 				if (s->col_mem[i] != NULL)
-					sift_v1_member_put(s->col_mem[i], s->ords[j], n + j, s->data[i], s->valid[i]);
+					sift_v1_member_put(s->col_mem[i], s->batch_cx, s->ords[j], n + j, s->data[i], s->valid[i]);
 				else if (s->jkind[i] == SIFT_V1_JSON_TYPE)
 					sift_v1_src_put_type(s, i, s->ords[j], n + j);
 				else if (s->jkind[i] == SIFT_V1_JSON_PRESENT)
@@ -786,7 +786,7 @@ bind_member(SiftV1Src *s, int i)
 		sift_v1_member_bind(m, part, read_slot(s, &s->lay->leaf[sift_v1_member_leaf(m, part)]));
 	s->col_mem[i] = m;
 	s->mem_att[i] = sift_v1_att_heap_column(s->lay, s->lay->leaf[sift_v1_member_leaf(m, 0)].attno);
-	alloc_column(s, i, sizeof(double));
+	alloc_column(s, i, sift_v1_member_text(m) ? sizeof(SiftStrView) : sizeof(double));
 }
 
 static void

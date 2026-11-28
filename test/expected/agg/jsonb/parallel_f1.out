@@ -87,7 +87,7 @@ SELECT n, mode, same FROM p_compare();
  10 | parallel | t
  11 | parallel | t
  12 | parallel | t
- 13 | none     | t
+ 13 | parallel | t
  14 | parallel | t
 (14 rows)
 

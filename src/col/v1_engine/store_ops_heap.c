@@ -265,18 +265,14 @@ fill_members(SiftV1Src *s, const SiftV6Batch *b)
 			Datum		doc;
 			bool		isnull,
 						found;
-			double		v;
 
 			if (!sift_src_bit(sift_v1_member_poison(s->col_mem[i]), r) || (b->mask != NULL && !sift_src_bit(b->mask, r)))
 				continue;
 			s->reread[r >> 6] |= UINT64CONST(1) << (r & 63);
 			found = sift_v1_src_fetch(&s->base, b->tag[r], &s->mem_att[i], 1, &doc, &isnull);
 			SIFT_INVARIANT(found, "a row the aggregate scan keeps is there when its document is read");
-			if (!isnull && sift_v1_member_doc(s->col_mem[i], doc, &v))
-			{
-				((double *) s->data[i])[r] = v;
+			if (!isnull && sift_v1_member_doc(s->col_mem[i], doc, s->batch_cx, s->data[i], r))
 				s->valid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
-			}
 			else
 				s->valid[i][r >> 6] &= ~(UINT64CONST(1) << (r & 63));
 		}
