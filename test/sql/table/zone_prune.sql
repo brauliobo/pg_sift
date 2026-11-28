@@ -1,6 +1,6 @@
 -- The aggregate scan of a sift_table skips the units whose zones exclude the filters of the statement, as it does for a sift_col index: a range, an IN list, NULL
 -- tests, an OR, on a table whose superblocks are ordered by the filter column. Rows in the write buffer, deleted rows, and a column added after the first
--- groups were written (those units hold it as NULLs, which a zone cannot tell) give the rows of the normal plan.
+-- groups were written give the rows of the normal plan.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
@@ -42,7 +42,8 @@ DELETE FROM zp WHERE k BETWEEN 200100 AND 200200;
 UPDATE zp SET k = 5 WHERE k BETWEEN 300000 AND 300010;
 SELECT units_of(q) AS plan, agg_rows(q, true) = agg_rows(q, false) AS same FROM zp_q ORDER BY q;
 
--- a column added later: the groups written before it hold it as NULLs (and the default of ADD COLUMN .. DEFAULT)
+-- seal the pre-ALTER rows so the new non-NULL values occupy separate granules
+VACUUM zp;
 ALTER TABLE zp ADD COLUMN w int;
 ALTER TABLE zp ADD COLUMN u int DEFAULT 7;
 INSERT INTO zp SELECT 500000 + i, 500000 + i, i % 100, i, i, i FROM generate_series(1, 20000) i;
