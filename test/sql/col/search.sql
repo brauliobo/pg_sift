@@ -100,6 +100,19 @@ SELECT value AS vetted FROM sift.stats(local => true) WHERE name = 'rows_vetted'
 SELECT cs_stat(q, '$.**."Bridge TIDs"') AS empty_bridge, coalesce(cs_stat(q, '$.**.Granules.Scanned'), 0) AS granules_scanned
 FROM (SELECT $q$SELECT status, count(*) FROM cs WHERE memo @@> 'zzzzzz' GROUP BY status$q$ AS q) x;
 
+-- the matches of a rare word lie in the first rows of the table: the granules without one are not read
+CREATE TABLE cs_r (id int, store int, memo text, pad text DEFAULT repeat('x', 1500));
+ALTER TABLE cs_r ALTER COLUMN pad SET STORAGE PLAIN;
+INSERT INTO cs_r (id, store, memo) SELECT i, i % 40, CASE WHEN i <= 100 THEN 'rare zebra' ELSE 'plain note' END FROM generate_series(1, 24000) i;
+CREATE INDEX cs_r_bm ON cs_r USING sift (memo);
+CREATE INDEX cs_r_col ON cs_r USING sift_col (store);
+VACUUM (FREEZE, ANALYZE, DISABLE_PAGE_SKIPPING) cs_r;
+SELECT cs_check('SELECT store, count(*) AS n FROM cs_r WHERE memo @@> ''zebra'' GROUP BY store ORDER BY store') AS rare;
+SELECT cs_stat($q$SELECT count(*) FROM cs_r WHERE memo @@> 'zebra'$q$, '$.**.Granules."Pruned By Search"') > 0 AS pruned;
+SELECT (SELECT value FROM sift.stats(local => true) WHERE name = 'units_pruned_search') > 0 AS pruned_by_search,
+       (SELECT value FROM sift.stats(local => true) WHERE name = 'units_pruned_zone') = 0 AS none_by_zone,
+       (SELECT value FROM sift.stats(local => true) WHERE name = 'units_pruned_set') = 0 AS none_by_set;
+
 BEGIN;
 SELECT cs_mode(true);
 EXPLAIN (COSTS OFF) SELECT status, count(*) FROM cs WHERE memo @@> 'cable wire' AND amount > 50 GROUP BY status;
@@ -170,7 +183,7 @@ SELECT cs_check('SELECT store, count(*) AS n FROM cs_l WHERE memo @@> ''gift'' A
 SELECT cs_check('SELECT store, count(*) AS n FROM cs_l WHERE memo @@> ''fast OR late'' AND note LIKE ''cccc%'' GROUP BY store ORDER BY store') AS long_prefix;
 SELECT cs_check('SELECT note, count(*) AS n FROM cs_l WHERE memo @@> ''perfect'' AND note IN (repeat(''a'', 300) || ''0'', repeat(''d'', 300) || ''3'') GROUP BY note ORDER BY note') AS long_in;
 
-DROP TABLE cs_q, cs_l, cs_t, cs;
+DROP TABLE cs_q, cs_l, cs_t, cs_r, cs;
 DROP FUNCTION cs_words(int), cs_mode(bool), cs_check(text, text), cs_stat(text, jsonpath), cs_stage(text);
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift;

@@ -644,6 +644,8 @@ sift_f2_v6_flush_grans(V6Scan *s)
 	s->stats->grans += s->grans.scanned;
 	s->stats->grans_pruned_zone += s->grans.pruned_zone;
 	s->stats->grans_pruned_skip += s->grans.pruned_skip;
+	s->stats->grans_pruned_search += s->grans.pruned_search;
+	s->stats->bridge_rows += s->grans.bridge_rows;
 	s->stats->point_rows += s->grans.point_rows;
 	s->grans = (SiftF2GranCounts) {0};
 }
@@ -656,16 +658,6 @@ sift_f2_v6_scan_leaves(const V6Scan *s)
 	for (int i = 0; i < s->ncols; i++)
 		leaves[i] = s->cols[i].leaf;
 	return leaves;
-}
-
-bool *
-sift_f2_v6_dict_leaves(const V6Scan *s)
-{
-	bool	   *dict_leaf = palloc(Max(s->ncols, 1) * sizeof(bool));
-
-	for (int i = 0; i < s->ncols; i++)
-		dict_leaf[i] = (s->cols[i].key_only || s->cols[i].by_code) && s->cols[i].cls == SV6C_TEXT && !s->cols[i].json;
-	return dict_leaf;
 }
 
 /* A part of a statement that is nothing but the COUNT(DISTINCT) of columns of text, and that the scan would read whole: the strings of its dictionaries are the strings of its rows, and no row is read */

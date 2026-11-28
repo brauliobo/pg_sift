@@ -112,8 +112,8 @@ zone_scan_table(const struct SiftV6Spec *spec, struct SiftV6Group *g, Relation r
 				bool (*next_chunk) (void *arg, const struct SiftTidBridge **bridge), void *chunk_arg)
 {
 	SIFT_INVARIANT(nskip == 0, "Format 1 has no device parts to leave out of the scan of table %u", RelationGetRelid(rel));
-	SIFT_INVARIANT(next_chunk == NULL, "Format 1 tables are not scanned by the hits of a text query (table %u)", RelationGetRelid(rel));
-	fold_run(&(SiftSrcFoldArgs) {.spec = spec,.group = g,.stats = stats,.star = star,.host = rel,.is_table = true,.quals = quals->clauses,.estate = quals->estate}, snap, NULL, NULL, NULL);
+	fold_run(&(SiftSrcFoldArgs) {.spec = spec,.group = g,.stats = stats,.star = star,.host = rel,.is_table = true,.quals = quals->clauses,.estate = quals->estate}, snap, NULL, next_chunk,
+			 chunk_arg);
 }
 
 /* `column = 'text'` or `column = ANY ('{..}'::text[])` of a top-level text leaf, under a collation that compares bytes: its strings, as the dictionaries of a segment hold them */
@@ -342,6 +342,7 @@ const SiftZoneOps sift_v1_zone_ops = {
 	.batch_cols = SIFT_V6_MAX_COLS,
 	.in_keys_max = SIFT_CPOINT_MAX_KEYS,
 	.table_star = true,
+	.table_text = true,
 	.compile_quals = zone_compile_quals,
 	.bind_quals = zone_bind_quals,
 	.quals_keys = zone_quals_keys,

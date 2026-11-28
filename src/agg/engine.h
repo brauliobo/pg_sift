@@ -657,6 +657,7 @@ typedef struct SiftV6ScanStats
 	uint64		grans_pruned_zone;
 	uint64		grans_pruned_skip;
 	uint64		grans_pruned_dict;	/* granules a dictionary of the part said no row of passes, ruled out unread */
+	uint64		grans_pruned_search;	/* ... and those none of whose rows is in the match set of the statement's text query */
 	uint64		point_rows;		/* the rows of the granules read that the point directory of the index named (col/f2/point_dir.h) */
 	uint64		src_filters;	/* the equalities of a periodic calendar step whose ranges the source left the granules outside of unread (agg/periodic.c) */
 	uint64		rows;
@@ -670,6 +671,7 @@ typedef struct SiftV6ScanStats
 	uint64		heap_reread_rows;	/* rows whose value the leaves cannot hold, read again: the document an unnest takes apart from the heap, the value of a JSON key from its payload or heap row */
 	uint64		chunks;			/* passes of a scan that takes the hits of a text query as bridges */
 	uint64		bridge_tids;
+	uint64		bridge_rows;	/* the rows the scan read that the bridges keep: the matches it found in the store */
 	uint64		global_order_reads;	/* row Top-Ns answered off an order of the key the store keeps (the order arrays of Format 1), not off its units */
 	uint32		dist_stream_units;	/* the units a count(DISTINCT) read in the order of the zones of its column (agg/sweep_dist.c), and whether it gave the sweep up */
 	bool		dist_stream_given_up;

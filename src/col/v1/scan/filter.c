@@ -8,6 +8,7 @@
 
 #include "col/am.h"
 #include "core/popcount.h"
+#include "core/tidbridge.h"
 #include "col/v1/seg/seg.h"
 #include "col/v1/scan/int.h"
 #include "col/v1/wbuf.h"
@@ -825,4 +826,12 @@ sift_col_vet(const SiftColUnit *unit, SiftColSel *sel)
 		src->cnt.heap_pages += pages;
 	}
 	return sift_col_sel_count(sel) > 0;
+}
+
+bool
+sift_col_unit_bridge_may(const SiftColUnit *unit, const SiftTidBridge *bridge)
+{
+	const ColUnit *cu = unit->priv;
+
+	return cu->v.keyed || sift_tidbridge_probe_sb(bridge, cu->sb) != NULL;
 }
