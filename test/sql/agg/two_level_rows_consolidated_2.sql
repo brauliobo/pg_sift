@@ -487,7 +487,7 @@ SET sift.test_create_format1 = on;
 -- A group key that holds a hashed sub-select (CASE WHEN kind IN (SELECT id FROM kinds) THEN .. END) is one every arm of the two-level scan groups by: each arm plans
 -- a sub-plan of its own for it, the same test of the same column, so the scan compiles the key once and asks the sub-select once. Every query runs as the two-level
 -- scan, as the arms alone (sift.agg_two_level off) and as the normal plan; the answers must be the same: NULL kinds, kinds the lookup lacks, ids the lookup holds
--- twice, a table whose visibility map is empty. Arms whose sub-selects differ, or are correlated, keep the plain refusal.
+-- twice, a table whose visibility map is empty. Arms whose sub-selects differ each ask their own; a correlated sub-select keeps the plain refusal.
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
 SET random_page_cost = 1000;
@@ -566,7 +566,7 @@ DELETE FROM kinds WHERE id = 'k3';
 INSERT INTO kinds VALUES ('k4', 'new');
 SELECT * FROM check_same(report('events', :'dim', :'dim'));
 
--- keep the plain refusal: the arms test different sub-selects, a sub-select that reads a column of the row
+-- the arms test different sub-selects: each arm asks its own; a sub-select that reads a column of the row keeps the plain refusal
 SELECT * FROM check_same(report('events', :'dim', 'CASE WHEN e.kind IN (SELECT id FROM kinds WHERE label <> ''again'') THEN jsonb_build_object(''id'', e.kind, ''type'', ''kind'') ELSE NULL END'));
 SELECT * FROM check_same(report('events', 'CASE WHEN EXISTS (SELECT 1 FROM kinds k WHERE k.id = e.kind AND k.label <> e.kind) THEN e.kind END',
                                           'CASE WHEN EXISTS (SELECT 1 FROM kinds k WHERE k.id = e.kind AND k.label <> e.kind) THEN e.kind END'));
