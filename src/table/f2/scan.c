@@ -672,7 +672,7 @@ scan_next(SiftTblF2Scan *s, ScanDirection dir, TupleTableSlot *slot)
 		if (r >= 0)
 		{
 			s->r = r;
-			sift_f2_slot_store(slot, s->base.rs_rd, s->gb, (uint16) r, NULL, NULL, s->rowcx, NULL);
+			sift_f2_slot_store(slot, s->base.rs_rd, s->store, s->gb, (uint16) r, NULL, NULL, s->rowcx, NULL);
 					return true;
 		}
 		if (!next_granule(s, step))
@@ -735,7 +735,7 @@ sift_tbl_f2_scan_analyze_next(TableScanDesc scan, TupleTableSlot *slot, double *
 		if (s->loaded && (r = next_selected(s, 1)) >= 0)
 		{
 			s->r = r;
-			sift_f2_slot_store(slot, s->base.rs_rd, s->gb, (uint16) r, NULL, NULL, s->rowcx, NULL);
+			sift_f2_slot_store(slot, s->base.rs_rd, s->store, s->gb, (uint16) r, NULL, NULL, s->rowcx, NULL);
 			return true;
 		}
 		if (s->an_next >= s->an_end)
@@ -890,7 +890,7 @@ page_emit(SiftTblF2Scan *s, TupleTableSlot *slot)
 	if (pg == NULL || pg->pos >= pg->n)
 		return false;
 	MemoryContextReset(s->rowcx);
-	sift_f2_slot_store(slot, s->base.rs_rd, pg->gb[pg->pos], pg->row[pg->pos], pg->pm[pg->pos], pg->gm[pg->pos], s->rowcx, NULL);
+	sift_f2_slot_store(slot, s->base.rs_rd, s->store, pg->gb[pg->pos], pg->row[pg->pos], pg->pm[pg->pos], pg->gm[pg->pos], s->rowcx, NULL);
 	pg->pos++;
 	return true;
 }

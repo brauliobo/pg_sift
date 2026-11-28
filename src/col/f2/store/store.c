@@ -41,7 +41,6 @@ typedef struct StoreEntry
 static HTAB *store_cache = NULL;
 static dlist_head store_lru = DLIST_STATIC_INIT(store_lru);
 static bool store_cache_registered = false;
-static uint64 store_invalidations = 0;	/* what a build that reads the catalogs finds out has changed under it */
 static uint64 store_att_gen = 0;	/* bumped in O(1) on ATTNUM syscache invalidation */
 static uint64 store_idx_gen = 0;	/* bumped in O(1) on INDEXRELID syscache invalidation */
 
@@ -108,7 +107,6 @@ store_invalidate(uint32 hashvalue)
 	HASH_SEQ_STATUS seq;
 	StoreEntry *e;
 
-	store_invalidations++;
 	if (store_cache == NULL)
 		return;
 	hash_seq_init(&seq, store_cache);
@@ -125,14 +123,12 @@ static void
 store_att_bump(Datum arg pg_attribute_unused(), int cacheid pg_attribute_unused(), uint32 hashvalue pg_attribute_unused())
 {
 	store_att_gen++;
-	store_invalidations++;
 }
 
 static void
 store_idx_bump(Datum arg pg_attribute_unused(), int cacheid pg_attribute_unused(), uint32 hashvalue pg_attribute_unused())
 {
 	store_idx_gen++;
-	store_invalidations++;
 }
 
 static uint64
@@ -267,21 +263,6 @@ store_build(Relation rel)
 	return s;
 }
 
-/* The catalogs the build reads may change under it: a store made across an invalidation is made again */
-static SiftF2Store *
-store_build_current(Relation rel)
-{
-	for (;;)
-	{
-		uint64		seen = store_invalidations;
-		SiftF2Store *s = store_build(rel);
-
-		if (seen == store_invalidations)
-			return s;
-		MemoryContextDelete(s->cx);
-	}
-}
-
 SiftF2Store *
 sift_f2_store_open(Relation rel)
 {
@@ -322,16 +303,17 @@ sift_f2_store_open(Relation rel)
 		uint64		isig;
 		SiftF2Store *s;
 
+		/* the catalogs the build reads may change under it: a store made across a shared invalidation message is made again (a reset debug_discard_caches forces is none) */
 		for (;;)
 		{
-			uint64		seen = store_invalidations;
+			uint64		seen = SharedInvalidMessageCounter;
 
 			ag = store_att_gen;
 			ig = store_idx_gen;
 			asig = store_att_sig(rel);
 			isig = store_idx_sig(rel);
-			s = store_build_current(rel);
-			if (seen == store_invalidations)
+			s = store_build(rel);
+			if (seen == SharedInvalidMessageCounter)
 				break;
 			MemoryContextDelete(s->cx);
 		}

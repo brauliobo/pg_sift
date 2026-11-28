@@ -302,7 +302,7 @@ flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const 
 
 	if (p->rb->n == 0)
 		return SIFT_L0_APPENDED;
-	if (!st->by_value && sift_f2_store_open(rel)->host->host_kind == SIFT_F2_HOST_INDEX && p->rb->n <= SIFT_L0_HEAPREF_BATCH_MAX)
+	if (!st->by_value && rel->rd_rel->relkind == RELKIND_INDEX && p->rb->n <= SIFT_L0_HEAPREF_BATCH_MAX)
 		done = append_refs(rel, st, p, run, key_hi);
 	if (done != SIFT_L0_NO_ROOM)
 		return done;
@@ -524,6 +524,7 @@ flush_parts(Relation rel, SiftTxnStage *st, const SiftManifestRead *now, DelRun 
 	{
 		SiftStagePart *p = &st->parts[i];
 
+		CHECK_FOR_INTERRUPTS();
 		if (flush_part(rel, st, p, run_of(runs, nruns, now, p), key_hi_of(now, sift_stage_route(now, p->key_lo))) == SIFT_L0_MOVED)
 			return false;
 		sift_stage_renew_part(st, p);
