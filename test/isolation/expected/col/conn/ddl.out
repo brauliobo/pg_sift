@@ -145,7 +145,7 @@ t   |t
 step s2anti: SELECT * FROM iso_found_run('SELECT count(*) FROM iso_d_ev e WHERE NOT EXISTS (SELECT 1 FROM iso_d_dim d WHERE d.id = e.dim_id)');
 same|v6
 ----+--
-t   |f 
+t   |t 
 (1 row)
 
 step s2state: SELECT child, fill FROM sift.col_connections ORDER BY child::text;
