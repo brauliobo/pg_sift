@@ -52,7 +52,10 @@ DECLARE s record; f text; ok bool; BEGIN
 		RETURN QUERY SELECT label, s.n, f, ok, cache(s.sql);
 	END LOOP;
 END $$;
-CREATE FUNCTION scans(t regclass) RETURNS bigint LANGUAGE sql AS $$ SELECT coalesce(pg_stat_get_xact_numscans(t), 0) $$;
+-- the scans of the table and of its sift_col indexes, whose leaves a dimension may be read from (agg/star/leaves.h)
+CREATE FUNCTION scans(t regclass) RETURNS bigint LANGUAGE sql AS $$
+	SELECT coalesce(pg_stat_get_xact_numscans(t), 0) + coalesce((SELECT sum(pg_stat_get_xact_numscans(i.indexrelid)) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+		JOIN pg_am a ON a.oid = c.relam WHERE i.indrelid = t AND a.amname = 'sift_col'), 0)::bigint $$;
 -- the first statement after a write reads the dimension and keeps it, the next one is served from it: it scans the table that keeps no journal again and the dimension not
 SELECT n, engaged(sql) AS engine FROM shapes ORDER BY n;
 SELECT * FROM report('built', 2);

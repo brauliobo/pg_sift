@@ -117,7 +117,7 @@ var_type(const Var *v)
 }
 
 static int
-input_add(SiftV6Input *in, const Var *v, SiftV6InCol col)
+input_add(SiftV6Input *in, const Var *v, SiftV6InCol col, SiftV6Class cls)
 {
 	const int	i = input_col(in, v->varattno);
 
@@ -127,7 +127,7 @@ input_add(SiftV6Input *in, const Var *v, SiftV6InCol col)
 	for (int k = 0; k < in->ncols; k++)
 		if (in->col[k].attno == col.attno)
 			return k;
-	if (in->ncols == SIFT_V6_MAX_COLS || !sift_v6_input_holds(in, col.attno, sift_v6_class(var_type(v))))
+	if (in->ncols == SIFT_V6_MAX_COLS || !sift_v6_input_holds(in, col.attno, cls))
 		return -1;
 	in->col[in->ncols] = col;
 	return in->ncols++;
@@ -138,7 +138,7 @@ sift_v6_input_add_var(SiftV6Input *in, const Var *v)
 {
 	SiftV6InCol col;
 
-	return sift_v6_vec_type(var_type(v), v->vartypmod, &col) ? input_add(in, v, col) : -1;
+	return sift_v6_vec_type(var_type(v), v->vartypmod, &col) ? input_add(in, v, col, sift_v6_class(var_type(v))) : -1;
 }
 
 int
@@ -146,7 +146,29 @@ sift_v6_input_add_text(SiftV6Input *in, const Var *v)
 {
 	const Oid	typid = var_type(v);
 
-	return typid == TEXTOID || typid == VARCHAROID ? input_add(in, v, (SiftV6InCol) {.typid = typid,.type = SVEC_STRVIEW}) : -1;
+	return typid == TEXTOID || typid == VARCHAROID ? input_add(in, v, (SiftV6InCol) {.typid = typid,.type = SVEC_STRVIEW}, SV6C_TEXT) : -1;
+}
+
+/* the native vector of the values of a type (a numeric of at most 18 digits as its scaled integer), false for one whose values only datums hold exactly */
+static bool
+value_vec(Oid typid, int32 typmod, SiftV6InCol *col)
+{
+	const SiftV6Class cls = sift_v6_class(typid);
+
+	if (sift_v6_vec_type(typid, typmod, col))
+		return col->type != SVEC_NUM128;
+	*col = (SiftV6InCol) {.typid = typid,.type = cls == SV6C_TEXT ? SVEC_STRVIEW : cls == SV6C_BOOL ? SVEC_BOOL : SVEC_F64};
+	return cls == SV6C_TEXT || cls == SV6C_BOOL || cls == SV6C_F64;
+}
+
+int
+sift_v6_input_add_value(SiftV6Input *in, const Var *v)
+{
+	const Oid	typid = var_type(v);
+	SiftV6InCol col;
+	const int	slot = value_vec(typid, v->vartypmod, &col) ? input_add(in, v, col, sift_v6_class(typid)) : -1;
+
+	return slot >= 0 ? slot : input_add(in, v, (SiftV6InCol) {.typid = typid,.type = SVEC_DATUM}, SV6C_DATUM);
 }
 
 typedef enum Domain

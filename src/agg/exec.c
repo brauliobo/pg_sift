@@ -781,6 +781,8 @@ v6_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		ExplainPropertyInteger("Shared Dimensions", NULL, st->star_shared, es);
 	if (st->star != NULL)
 		sift_v6_found_explain(sift_v6_star_found_stats(st->star), es);
+	if (st->star != NULL && sift_v6_star_leaf_reads(st->star) > 0)
+		ExplainPropertyInteger("Parent Leaf Reads", NULL, (int64) sift_v6_star_leaf_reads(st->star), es);
 	sift_v6_gpu_explain(&st->gpu, es);
 	sift_v6_explain_scan_stats(&st->stats, &ex);
 	ex.dict_shared_hits = sift_stat_v[SIFT_STAT_DICT_SHARED_HITS] - st->dict_shared0[0];

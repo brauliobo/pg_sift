@@ -107,6 +107,8 @@ extern int	sift_v6_input_add_var(SiftV6Input *in, const Var *v);
 
 /* A text column of the index as bytes (SVEC_STRVIEW), for the operators that group or order by it without computing on it (the partition sort); -1 for a column of any other type */
 extern int	sift_v6_input_add_text(SiftV6Input *in, const Var *v);
+/* The column of the index that holds the table column of v as the values of its type, as sift_v6_vec_datum makes them: its native vector, else its datums (SVEC_DATUM); -1 when the format holds neither */
+extern int	sift_v6_input_add_value(SiftV6Input *in, const Var *v);
 
 /*
  * The conjunct as an in-set when it is `column = ANY (array)` with a constant or an external parameter array over an int, a date or a timestamp column (the elements may be of any integer type),
