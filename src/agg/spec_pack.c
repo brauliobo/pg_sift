@@ -112,7 +112,7 @@ sift_v6_spec_pack(const SiftV6Spec *s)
 	ints = lappend_int(ints, s->part_ncols);
 	for (int i = 0; i < s->nparts * s->part_ncols; i++)
 		ints = lappend_int(ints, s->part_attno[i]);
-	ints = list_concat(ints, list_make4_int(s->par_strategy, s->par_workers, (int) s->text_indexoid, s->constant_groups));
+	ints = list_concat(ints, list_make5_int(s->par_strategy, s->par_workers, (int) s->text_indexoid, s->constant_groups, s->part_finish));
 	ints = put_int64(put_int64(lappend_int(ints, s->tid_range), (int64) s->tid_lo), (int64) s->tid_hi);
 	ints = sift_v6_derive_pack(ints, s);
 	l = list_make5(ints, s->indexqual, s->filter, s->jsonqual, sift_v6_ext_pack(s->ext));
@@ -190,6 +190,7 @@ sift_v6_spec_unpack(const List *l, ParamListInfo params)
 	s->par_workers = list_nth_int(ints, at++);
 	s->text_indexoid = (Oid) list_nth_int(ints, at++);
 	s->constant_groups = list_nth_int(ints, at++);
+	s->part_finish = list_nth_int(ints, at++);
 	s->tid_range = list_nth_int(ints, at++);
 	s->tid_lo = (uint64) take_int64(ints, &at);
 	s->tid_hi = (uint64) take_int64(ints, &at);

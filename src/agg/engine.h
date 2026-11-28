@@ -284,6 +284,7 @@ typedef struct SiftV6Spec
 	Expr	   *prune_array;	/* the array of `key = ANY (array)` whose elements the steps take one by one (agg/part_prune.c); NULL without one */
 	int			parts_removed;	/* the partitions the steps ruled out when the scan began */
 	bool		parts_none;		/* they ruled out every partition: the first one stands in as the source, and its quals pass no row */
+	bool		part_finish;	/* the partition key is in the group key: a serial scan finishes and gives the groups of a partition when its rows end, and starts the next on an empty table */
 	int			nkeys;
 	SiftV6Col  *key;
 	int			naggs;

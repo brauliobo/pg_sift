@@ -92,8 +92,8 @@ extern SiftV6FuseCohort *sift_v6_fuse_lead(EState *estate, SiftV6FuseArm *arm, b
 /* The arm scans again with other parameters, or ends: it leaves its cohort; the cohort is gone with its last arm */
 extern void sift_v6_fuse_detach(SiftV6FuseArm *arm);
 
-/* What the scan of a cohort did, for EXPLAIN */
-extern const char *sift_v6_fuse_role(const SiftV6FuseArm *arm);
+/* Fused Arms, Fused Role (leader, follower), Fused Keys and Shared Rows Vetted of an arm of a cohort; nothing for a node that scans alone */
+extern void sift_v6_fuse_explain(const SiftV6FuseArm *arm, struct ExplainState *es);
 
 /*
  * The batch of a pass to every arm of the cohort: arm_mask(ctx, i, live, out) puts in out the rows of the shared batch (live: those every arm may take) that arm i takes and returns how

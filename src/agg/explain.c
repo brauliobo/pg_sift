@@ -733,6 +733,30 @@ sift_v6_explain_doc_reads(const SiftV6Spec *spec, TupleDesc desc, ExplainState *
 }
 
 void
+sift_v6_explain_parts(const SiftV6Spec *spec, ExplainState *es)
+{
+	if (spec->nparts == 0)
+		return;
+	ExplainPropertyInteger("Partitions", NULL, spec->nparts - spec->parts_none, es);
+	if (spec->parts_removed + spec->parts_none > 0)
+		ExplainPropertyInteger("Partitions Removed", NULL, spec->parts_removed + spec->parts_none, es);
+	if (spec->part_finish)
+		ExplainPropertyText("Groups Finished", "per partition", es);
+}
+
+void
+sift_v6_explain_proj(const SiftProjResult *proj, ExplainState *es)
+{
+	if (!proj->used)
+		return;
+	ExplainPropertyText("Projection", proj->name, es);
+	ExplainPropertyInteger("Projection Parts", NULL, proj->nparts, es);
+	ExplainPropertyInteger("Projection Parts Subtracted", NULL, proj->nsubtracted, es);
+	ExplainPropertyInteger("Projection Base Parts", NULL, proj->nbase, es);
+	ExplainPropertyInteger("Projection Base Rows", NULL, proj->nrest_rows, es);
+}
+
+void
 sift_v6_explain_scan_stats(const SiftV6ScanStats *s, SiftExplainStatsV6 *ex)
 {
 	ex->heap_vet_rows = s->heap_vet_rows;
