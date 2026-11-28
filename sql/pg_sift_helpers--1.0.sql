@@ -352,7 +352,7 @@ DECLARE l text; r text := 'normal';
 BEGIN
 	FOR l IN SELECT regexp_split_to_table(sift_helpers.plan_text(q, true), E'\n') LOOP
 		IF sift_helpers.plan_pushed(l) THEN r := 'SiftAgg'; END IF;
-		IF l ~ '(\d+) text key filters' THEN r := r || ' text key filters ' || substring(l from '(\d+) text key filters'); END IF;
+		IF l ~ 'Join Key Filters: (\d+)' THEN r := r || ' text key filters ' || substring(l from 'Join Key Filters: (\d+)'); END IF;
 	END LOOP;
 	RETURN r;
 END $$;

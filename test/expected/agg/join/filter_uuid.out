@@ -1,6 +1,6 @@
--- An inner or semi lookup join on a uuid leaf of Custom Scan (SiftAgg) is keyed by the 16 bytes of the uuid and takes the filter of the text leaves (sift.agg_join_filter;
--- "Join Text Filters" of EXPLAIN ANALYZE): a unit that holds none of the keys is not read and the rows of one that holds some are narrowed to those with a key of the table.
--- Every statement is run with the filter, with sift.agg_join_filter = off and with sift.enable_agg = off: the rows must be the same.
+-- An inner or semi lookup join on a uuid leaf of Custom Scan (SiftAgg) is keyed by the 16 bytes of the uuid, and the scan of the leaf takes the keys of the table as an IN list
+-- ("Join Key Filters" of EXPLAIN ANALYZE): a unit that holds none of the keys is not read and the rows of one that holds some are narrowed to those with a key of the table.
+-- Every statement is run twice and with sift.enable_agg = off: the rows must be the same.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
@@ -46,12 +46,12 @@ BEGIN
 	DROP TABLE r_on, r_gen, r_off;
 	RETURN NEXT;
 END $$;
--- the rows the scan read, and those it read without the filter: the units that hold no key are not read
-CREATE FUNCTION scanned(q text, filter bool) RETURNS bigint LANGUAGE plpgsql AS $$
-DECLARE l text; n bigint;
+-- the granules the scan read
+CREATE FUNCTION scanned(q text) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE l text; n bigint := 0;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ 'Rows: (\d+) scanned' THEN n := substring(l from 'Rows: (\d+) scanned')::bigint; END IF;
+		IF l ~ 'Granules: scanned=(\d+)' THEN n := n + substring(l from 'Granules: scanned=(\d+)')::bigint; END IF;
 	END LOOP;
 	RETURN n;
 END $$;
@@ -83,7 +83,7 @@ SELECT * FROM same($$SELECT count(*) AS n FROM ev WHERE EXISTS (SELECT 1 FROM ks
 SELECT * FROM same($$SELECT ev.grp, count(*) AS n FROM ev JOIN ks k ON k.k = ev.acct AND k.w = ev.grp GROUP BY 1$$);
             plan            | result_rows | vs_no_filter | vs_normal_plan 
 ----------------------------+-------------+--------------+----------------
- SiftAgg text key filters 1 |           3 |            0 |              0
+ SiftAgg text key filters 2 |           3 |            0 |              0
 (1 row)
 
 SELECT * FROM same($$SELECT grp, count(*) AS n FROM ev JOIN ks k ON k.k = ev.acct WHERE ev.amount < 500 GROUP BY 1$$);
@@ -127,7 +127,7 @@ SELECT * FROM same($$SELECT count(*) AS n FROM ev WHERE acct IN (SELECT k FROM k
 SELECT * FROM same($$SELECT count(*) AS n FROM ev WHERE acct IN (SELECT k FROM ks) AND acct IN (SELECT k FROM kfew)$$);
             plan            | result_rows | vs_no_filter | vs_normal_plan 
 ----------------------------+-------------+--------------+----------------
- SiftAgg text key filters 2 |           1 |            0 |              0
+ SiftAgg text key filters 1 |           1 |            0 |              0
 (1 row)
 
 SELECT * FROM same($$SELECT count(*) AS n FROM ev WHERE acct IN (SELECT k FROM ks) AND acct <> '00000000-0000-0000-0000-000000000001' AND amount > 100$$);
@@ -199,16 +199,10 @@ SELECT * FROM same($$SELECT count(*) AS n FROM ev WHERE acct NOT IN (SELECT k FR
  SiftAgg |           1 |            0 |              0
 (1 row)
 
--- the keys of two accounts that sit in the first units: the others are not read, where the scan without the filter reads every row
-SELECT scanned($$SELECT count(*) FROM ev WHERE acct IN (SELECT k FROM kfew)$$, true) < scanned($$SELECT count(*) FROM ev WHERE acct IN (SELECT k FROM kfew)$$, false) AS filter_prunes_units;
- filter_prunes_units 
----------------------
- t
-(1 row)
-
-SELECT scanned($$SELECT count(*) FROM ev WHERE acct IN (SELECT k FROM kfew)$$, false) = (SELECT count(*) FROM ev) AS no_filter_reads_all;
- no_filter_reads_all 
----------------------
+-- the keys of two accounts are the IN list of the scan: it reads the granules that list of their values reads
+SELECT scanned($$SELECT count(*) FROM ev WHERE acct IN (SELECT k FROM kfew)$$) = scanned($$SELECT count(*) FROM ev WHERE acct IN (md5('acct-3')::uuid, md5('acct-4')::uuid)$$) AS reads_what_its_keys_read;
+ reads_what_its_keys_read 
+--------------------------
  t
 (1 row)
 
@@ -286,7 +280,7 @@ SELECT * FROM same($$SELECT grp, count(*) AS n, sum(amount) AS s FROM ev WHERE a
  SiftAgg text key filters 1 |           7 |            0 |              0
 (1 row)
 
-DROP FUNCTION same(text), plan_of(text), scanned(text, bool);
+DROP FUNCTION same(text), plan_of(text), scanned(text);
 DROP TABLE ev, evt, evp, ks, kuniq, kfew, kmany, knone;
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift;

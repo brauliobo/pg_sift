@@ -1,4 +1,6 @@
--- Text lookups over long, multibyte and short keys return the same rows as the normal plan.
+-- An inner or semi lookup join on a text leaf of Custom Scan (SiftAgg) takes the keys of the loaded table as an IN list of the scan of the leaf ("Join Key Filters" of
+-- EXPLAIN ANALYZE): a unit that holds none of the keys is not read.
+-- Every statement is run twice and with sift.enable_agg = off: the rows must be the same.
 CREATE EXTENSION pg_sift;
 SET work_mem = '256MB';
 CREATE EXTENSION pg_sift_helpers;

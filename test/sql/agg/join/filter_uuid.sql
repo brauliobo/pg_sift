@@ -1,6 +1,6 @@
--- An inner or semi lookup join on a uuid leaf of Custom Scan (SiftAgg) is keyed by the 16 bytes of the uuid and takes the filter of the text leaves (sift.agg_join_filter;
--- "Join Text Filters" of EXPLAIN ANALYZE): a unit that holds none of the keys is not read and the rows of one that holds some are narrowed to those with a key of the table.
--- Every statement is run with the filter, with sift.agg_join_filter = off and with sift.enable_agg = off: the rows must be the same.
+-- An inner or semi lookup join on a uuid leaf of Custom Scan (SiftAgg) is keyed by the 16 bytes of the uuid, and the scan of the leaf takes the keys of the table as an IN list
+-- ("Join Key Filters" of EXPLAIN ANALYZE): a unit that holds none of the keys is not read and the rows of one that holds some are narrowed to those with a key of the table.
+-- Every statement is run twice and with sift.enable_agg = off: the rows must be the same.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
@@ -51,12 +51,12 @@ BEGIN
 	RETURN NEXT;
 END $$;
 
--- the rows the scan read, and those it read without the filter: the units that hold no key are not read
-CREATE FUNCTION scanned(q text, filter bool) RETURNS bigint LANGUAGE plpgsql AS $$
-DECLARE l text; n bigint;
+-- the granules the scan read
+CREATE FUNCTION scanned(q text) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE l text; n bigint := 0;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ 'Rows: (\d+) scanned' THEN n := substring(l from 'Rows: (\d+) scanned')::bigint; END IF;
+		IF l ~ 'Granules: scanned=(\d+)' THEN n := n + substring(l from 'Granules: scanned=(\d+)')::bigint; END IF;
 	END LOOP;
 	RETURN n;
 END $$;
@@ -91,9 +91,8 @@ SELECT * FROM same($$SELECT k.w, count(*) AS n FROM ev LEFT JOIN ks k ON k.k = e
 SELECT * FROM same($$SELECT count(*) AS n FROM ev WHERE NOT EXISTS (SELECT 1 FROM ks k WHERE k.k = ev.acct)$$);
 SELECT * FROM same($$SELECT count(*) AS n FROM ev WHERE acct NOT IN (SELECT k FROM ks WHERE k IS NOT NULL)$$);
 
--- the keys of two accounts that sit in the first units: the others are not read, where the scan without the filter reads every row
-SELECT scanned($$SELECT count(*) FROM ev WHERE acct IN (SELECT k FROM kfew)$$, true) < scanned($$SELECT count(*) FROM ev WHERE acct IN (SELECT k FROM kfew)$$, false) AS filter_prunes_units;
-SELECT scanned($$SELECT count(*) FROM ev WHERE acct IN (SELECT k FROM kfew)$$, false) = (SELECT count(*) FROM ev) AS no_filter_reads_all;
+-- the keys of two accounts are the IN list of the scan: it reads the granules that list of their values reads
+SELECT scanned($$SELECT count(*) FROM ev WHERE acct IN (SELECT k FROM kfew)$$) = scanned($$SELECT count(*) FROM ev WHERE acct IN (md5('acct-3')::uuid, md5('acct-4')::uuid)$$) AS reads_what_its_keys_read;
 
 -- parallel workers narrow their own units
 SET max_parallel_workers_per_gather = 2; SET parallel_setup_cost = 0; SET parallel_tuple_cost = 0; SET min_parallel_table_scan_size = 0; SET min_parallel_index_scan_size = 0;
@@ -127,7 +126,7 @@ SELECT * FROM same($$SELECT count(*) AS n FROM ev WHERE acct NOT IN (SELECT k FR
 VACUUM ev;
 SELECT * FROM same($$SELECT grp, count(*) AS n, sum(amount) AS s FROM ev WHERE acct IN (SELECT k FROM ks) GROUP BY 1$$);
 
-DROP FUNCTION same(text), plan_of(text), scanned(text, bool);
+DROP FUNCTION same(text), plan_of(text), scanned(text);
 DROP TABLE ev, evt, evp, ks, kuniq, kfew, kmany, knone;
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift;

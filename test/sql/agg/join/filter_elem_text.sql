@@ -1,6 +1,6 @@
 -- An inner or semi lookup join on a text field of the elements of an array (jsonb_to_recordset(tags->'items') joined to a table by o.sub) of Custom Scan (SiftAgg)
--- keeps, in each unit, the rows with an element that holds a key of the table, on the encoded form (sift.agg_join_filter; "text key filters" of EXPLAIN ANALYZE).
--- Every statement is run with the filter, with sift.agg_join_filter = off and with sift.enable_agg = off: the rows must be the same.
+-- tests the elements against the keys of the table ("Join Key Filters" of EXPLAIN ANALYZE): a unit in which no element can hold one of them is not read.
+-- Every statement is run twice and with sift.enable_agg = off: the rows must be the same.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
@@ -68,6 +68,7 @@ SELECT * FROM same($$SELECT k.w, count(*) AS n, sum(ev.amount) AS s FROM ev, jso
 SELECT * FROM same($$SELECT ev.grp, count(*) AS n FROM ev, jsonb_to_recordset(ev.tags->'items') AS o(sub text) WHERE o.sub IN (SELECT k FROM ks) GROUP BY 1$$);
 SELECT * FROM same($$SELECT o.sub, count(*) AS n, sum(o.w) AS w FROM ev, jsonb_to_recordset(ev.tags->'items') AS o(sub text, w int) JOIN k10 k ON k.k = o.sub GROUP BY 1$$);
 SELECT * FROM same($$SELECT count(*) AS n FROM ev, jsonb_to_recordset(ev.tags->'items') AS o(sub text) JOIN k200 k ON k.k = o.sub$$);
+-- count(DISTINCT ev.id) reads ev.id, no column of the index: the normal plan
 SELECT * FROM same($$SELECT count(DISTINCT ev.id) AS n FROM ev, jsonb_to_recordset(ev.tags->'items') AS o(sub text) JOIN k200 k ON k.k = o.sub$$);
 -- the key that is one string, strings that share the prefix, the empty string and the NULL key, one cut short, a case variant, multibyte and long
 SELECT * FROM same($$SELECT count(*) AS n FROM ev, jsonb_to_recordset(ev.tags->'items') AS o(sub text) WHERE o.sub IN (SELECT k FROM ks WHERE w = 3)$$);
