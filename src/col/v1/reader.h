@@ -81,6 +81,7 @@ typedef struct SiftV1ReaderOps
 	/* optional (NULL: no unit keeps exceptions): unit_hist answers for the rows of the unit where leaf IS NULL, net of the exceptions it keeps of it (docs/COL-PREAGG.md 11), until leaf -1;
 	 * false when it keeps none of leaf, or cannot answer net of them */
 	bool		(*unit_except) (void *impl, const SiftSrcUnit *unit, int leaf);
+	bool		(*unit_keeps_except) (void *impl, const SiftSrcUnit *unit, int leaf);	/* the unit keeps exceptions of leaf, whether or not unit_except can answer net of them */
 	/* optional (NULL: no unit keeps sketches): the HyperLogLog sketch of leaf (hll_columns) of a unit unit_rows answers for with no dead row, valid until the next call; false when it has none */
 	bool		(*unit_hll) (void *impl, const SiftSrcUnit *unit, int leaf, const uint8 **blob);
 	/* optional (NULL: any unit may): the unit may hold a row of the TIDs of bridge, so it is read; false skips it unread */

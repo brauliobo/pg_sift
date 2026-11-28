@@ -19,6 +19,8 @@ extern bool sift_col_unit_stored(const SiftColUnit *unit, SiftColSegment **seg, 
  * of the leaf. Leaf -1 (and true) returns it to its own rows.
  */
 extern bool sift_col_unit_except(SiftColUnit *unit, int leaf);
+/* The unit keeps exceptions of the leaf, whether or not it can answer net of them */
+extern bool sift_col_unit_keeps_except(const SiftColUnit *unit, int leaf);
 /* A group of units (sift_col_super): its segment and the index of its group there; false for any other unit */
 extern bool sift_col_unit_super(const SiftColUnit *unit, SiftColSegment **seg, uint32 *k);
 

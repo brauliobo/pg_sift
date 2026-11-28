@@ -136,17 +136,23 @@ x_cube(SiftColSegment *seg, uint32 u, int *leaf, uint32 *len)
 }
 
 bool
-sift_col_unit_except(SiftColUnit *unit, int leaf)
+sift_col_unit_keeps_except(const SiftColUnit *unit, int leaf)
 {
 	SiftColSegment *seg;
 	uint32		u,
 				len;
 	int			xl;
 
+	return sift_col_unit_stored(unit, &seg, &u) && x_cube(seg, u, &xl, &len) != NULL && xl == leaf;
+}
+
+bool
+sift_col_unit_except(SiftColUnit *unit, int leaf)
+{
 	unit->except = -1;
 	if (leaf < 0)
 		return true;
-	if (!sift_col_unit_preagg_ok(unit) || !sift_col_unit_stored(unit, &seg, &u) || x_cube(seg, u, &xl, &len) == NULL || xl != leaf)
+	if (!sift_col_unit_preagg_ok(unit) || !sift_col_unit_keeps_except(unit, leaf))
 		return false;
 	unit->except = leaf;
 	return true;
