@@ -4,6 +4,7 @@
 -- Every query runs with and without the pushdown; the rows, or the error, must be the same.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
+SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
 SET random_page_cost = 1000;
@@ -120,9 +121,9 @@ CREATE FUNCTION share_q(t text) RETURNS text LANGUAGE sql AS $$
 	SELECT format('SELECT o.c, count(*), avg(o.score) FROM %s, jsonb_to_recordset(doc -> ''parts'') AS o(c text, score float8) WHERE o.score > 3 GROUP BY o.c', t)
 $$;
 SELECT same(share_q('d_spread')) AS spread_same, same(share_q('d_few')) AS few_same;
-SELECT again(share_q('d_few'), '(\d+) re-read from the heap') AS few_rows, again(share_q('d_few'), '(\d+) read again from the heap') AS few_units,
+SELECT again(share_q('d_few'), 'Rows Read Again From The Heap: (\d+)') AS few_rows, again(share_q('d_few'), '(\d+) read again from the heap') AS few_units,
        again(share_q('d_spread'), '(\d+) read again from the heap') > again(share_q('d_few'), '(\d+) read again from the heap') AS spread_reads_more_units;
-SELECT again(share_q('d_spread'), '(\d+) re-read from the heap') AS spread_rows, again(share_q('d_spread'), '(\d+) read again from the heap') = again(share_q('d_spread'), 'Units: (\d+)') / 2 AS every_unit;
+SELECT again(share_q('d_spread'), 'Rows Read Again From The Heap: (\d+)') AS spread_rows, again(share_q('d_spread'), '(\d+) read again from the heap') = again(share_q('d_spread'), 'Units: (\d+)') / 2 AS every_unit;
 SELECT plan_cost(share_q('d_few')) < plan_cost(share_q('d_spread')) AS few_flagged_units_cost_less;
 DROP FUNCTION share_q(text), plan_cost(text), again(text, text);
 DROP TABLE d_spread, d_few;

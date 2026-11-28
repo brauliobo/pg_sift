@@ -19,10 +19,10 @@ SET cpu_tuple_cost = 0.5;
 SET sift.enable_agg = on;
 -- plans that price no pre-aggregate answer
 EXPLAIN (COSTS OFF) SELECT id FROM pl ORDER BY ts LIMIT 5;
-         QUERY PLAN          
------------------------------
+            QUERY PLAN             
+-----------------------------------
  Limit
-   ->  Custom Scan (SiftAgg)
+   ->  Custom Scan (SiftAggV6TopN)
          Index: pl_idx
          Top-N: ts (limit 5)
 (4 rows)
@@ -42,21 +42,21 @@ SELECT built, shared FROM sift._test_col_pre_folds();
 
 -- an aggregate that a pre-aggregate answers: counted once, the same plan again counts nothing
 EXPLAIN (COSTS OFF) SELECT cat, count(*), sum(amt) FROM pl GROUP BY cat;
-               QUERY PLAN                
------------------------------------------
- Custom Scan (SiftAgg)
+                 QUERY PLAN                 
+--------------------------------------------
+ Custom Scan (SiftAggV6)
    Index: pl_idx
    Group Keys: cat
-   Pushed Aggregates: count(*), sum(amt)
+   Pushed Aggregates: count(*), sum(pl.amt)
 (4 rows)
 
 EXPLAIN (COSTS OFF) SELECT cat, count(*), sum(amt) FROM pl GROUP BY cat;
-               QUERY PLAN                
------------------------------------------
- Custom Scan (SiftAgg)
+                 QUERY PLAN                 
+--------------------------------------------
+ Custom Scan (SiftAggV6)
    Index: pl_idx
    Group Keys: cat
-   Pushed Aggregates: count(*), sum(amt)
+   Pushed Aggregates: count(*), sum(pl.amt)
 (4 rows)
 
 SELECT built, shared FROM sift._test_col_pre_folds();
@@ -72,12 +72,12 @@ SET max_parallel_workers_per_gather = 0;
 SET cpu_tuple_cost = 0.5;
 SET sift.enable_agg = on;
 EXPLAIN (COSTS OFF) SELECT cat, count(*), sum(amt) FROM pl GROUP BY cat;
-               QUERY PLAN                
------------------------------------------
- Custom Scan (SiftAgg)
+                 QUERY PLAN                 
+--------------------------------------------
+ Custom Scan (SiftAggV6)
    Index: pl_idx
    Group Keys: cat
-   Pushed Aggregates: count(*), sum(amt)
+   Pushed Aggregates: count(*), sum(pl.amt)
 (4 rows)
 
 SELECT built, shared FROM sift._test_col_pre_folds();
@@ -100,10 +100,10 @@ SET max_parallel_workers_per_gather = 0;
 SET cpu_tuple_cost = 0.5;
 SET sift.enable_agg = on;
 EXPLAIN (COSTS OFF) SELECT id FROM pl ORDER BY ts LIMIT 5;
-         QUERY PLAN          
------------------------------
+            QUERY PLAN             
+-----------------------------------
  Limit
-   ->  Custom Scan (SiftAgg)
+   ->  Custom Scan (SiftAggV6TopN)
          Index: pl_idx
          Top-N: ts (limit 5)
 (4 rows)
@@ -115,12 +115,12 @@ SELECT built, shared FROM sift._test_col_pre_folds();
 (1 row)
 
 EXPLAIN (COSTS OFF) SELECT cat, count(*), sum(amt) FROM pl GROUP BY cat;
-               QUERY PLAN                
------------------------------------------
- Custom Scan (SiftAgg)
+                 QUERY PLAN                 
+--------------------------------------------
+ Custom Scan (SiftAggV6)
    Index: pl_idx
    Group Keys: cat
-   Pushed Aggregates: count(*), sum(amt)
+   Pushed Aggregates: count(*), sum(pl.amt)
 (4 rows)
 
 SELECT built, shared FROM sift._test_col_pre_folds();
