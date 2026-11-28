@@ -55,17 +55,26 @@ typedef struct SiftV6XDim
 } SiftV6XDim;
 
 /* The function of the lateral relation: unnest of an array column, or jsonb_to_recordset, jsonb_array_elements_text, jsonb_array_elements of objects read by their members (SV6E_MEMBERS), jsonb_each or
- * jsonb_each_text of a jsonb one; SV6E_PATH: no lateral relation, the tests are over the keys of the objects of a jsonb array (jsonpath, @>) */
+ * jsonb_each_text of a jsonb one; SV6E_PATH: no lateral relation, the tests are over the keys of the objects of a jsonb array (jsonpath, @>); SV6E_ELEMS_INT: no lateral relation, the tests are
+ * over the integers of a list of numbers (@>) */
 typedef enum SiftV6ElemFn
 {
 	SV6E_UNNEST = 0,
 	SV6E_RECORDSET,
 	SV6E_PATH,
 	SV6E_ELEMS_TEXT,
+	SV6E_ELEMS_INT,
 	SV6E_MEMBERS,
 	SV6E_EACH,
 	SV6E_EACH_TEXT
 } SiftV6ElemFn;
+
+/* the function has no lateral relation of its own: only tests read its elements, and a row the leaves cannot hold is decided by the call of its test */
+static inline bool
+sift_v6_elem_fn_tests_only(SiftV6ElemFn fn)
+{
+	return fn == SV6E_PATH || fn == SV6E_ELEMS_INT;
+}
 
 /*
  * How the statement reads the value of a member of jsonb_each / jsonb_each_text: through its text, (value #>> '{}')::T or value::T of the text, or as jsonb_each's jsonb cast to T: a string or a

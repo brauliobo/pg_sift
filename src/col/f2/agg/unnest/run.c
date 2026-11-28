@@ -792,7 +792,7 @@ stream_init(UnRun *u, int s, AttrNumber heap_att)
 	st->heap_att = heap_att;
 	if (el->fn == SV6E_UNNEST)
 		get_typlenbyvalalign(el->type, &st->typlen, &st->typbyval, &st->typalign);
-	else if (el->fn != SV6E_PATH)
+	else if (!sift_v6_elem_fn_tests_only(el->fn))
 		st->rec = sift_v6_recfn_new(CurrentMemoryContext, el, sift_v6_ext_stream_names(u->x, s));
 }
 
