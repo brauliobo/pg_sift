@@ -31,7 +31,7 @@ struct SiftGTopK
 	uint32		n;
 	uint32		at;
 	int			nitems;
-	SiftV6TopKItem items[SIFT_AGG_MAX_TOPK_ITEMS];
+	SiftAggTopKItem items[SIFT_AGG_MAX_TOPK_ITEMS];
 	SortSupportData ssup[SIFT_AGG_MAX_TOPK_ITEMS];
 	TupleDesc	desc;
 	TopRow	   *rows;
@@ -47,7 +47,7 @@ struct SiftGTopK
 };
 
 SiftGTopK *
-sift_gtopk_new(MemoryContext cx, uint32 k, TupleDesc desc, int nitems, const SiftV6TopKItem *items, bool ties)
+sift_gtopk_new(MemoryContext cx, uint32 k, TupleDesc desc, int nitems, const SiftAggTopKItem *items, bool ties)
 {
 	SiftGTopK   *t = MemoryContextAllocZero(cx, sizeof(SiftGTopK));
 
@@ -56,7 +56,7 @@ sift_gtopk_new(MemoryContext cx, uint32 k, TupleDesc desc, int nitems, const Sif
 	t->ties = ties;
 	t->desc = desc;
 	t->nitems = nitems;
-	memcpy(t->items, items, nitems * sizeof(SiftV6TopKItem));
+	memcpy(t->items, items, nitems * sizeof(SiftAggTopKItem));
 	for (int i = 0; i < nitems; i++)
 	{
 		t->ssup[i] = (SortSupportData) {.ssup_cxt = cx,.ssup_collation = items[i].collid,.ssup_nulls_first = items[i].nulls_first,.ssup_attno = items[i].pos + 1};

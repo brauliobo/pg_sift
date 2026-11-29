@@ -19,13 +19,13 @@ typedef struct ArmMap
 } ArmMap;
 
 static bool
-same_col(const SiftV6InCol *a, const SiftV6InCol *b)
+same_col(const SiftAggInCol *a, const SiftAggInCol *b)
 {
 	return a->attno == b->attno && a->typid == b->typid && a->type == b->type && a->scale == b->scale && a->prec == b->prec && a->jsonb_cast == b->jsonb_cast && equal(a->path, b->path);
 }
 
 static int
-union_col(SiftV6Input *in, const SiftV6InCol *c)
+union_col(SiftAggInput *in, const SiftAggInCol *c)
 {
 	for (int i = 0; i < in->ncols; i++)
 		if (same_col(&in->col[i], c))
@@ -56,9 +56,9 @@ union_child(SiftV1ElemSpec *es, const SiftV1ElemSpec *a, int c)
 /* the columns of the run u added to the shared input and elements; false (both unchanged) when they do not fit, the elements are of another array, its tests read other arrays or the run
  * reads a ctid range */
 static bool
-union_arm(SiftV6Input *in, SiftV1ElemSpec *es, bool *elems, const UnRun *u, ArmMap *m)
+union_arm(SiftAggInput *in, SiftV1ElemSpec *es, bool *elems, const UnRun *u, ArmMap *m)
 {
-	SiftV6Input next = *in;
+	SiftAggInput next = *in;
 	SiftV1ElemSpec enext = *es;
 
 	if (u->spec->tid_range || u->nst > 1)
@@ -86,9 +86,9 @@ union_arm(SiftV6Input *in, SiftV1ElemSpec *es, bool *elems, const UnRun *u, ArmM
 
 /* the batch of the shared source as the batch of the arm, its columns and element columns in its own order */
 static void
-arm_batch(UnRun *u, ArmMap *m, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
+arm_batch(UnRun *u, ArmMap *m, const SiftAggBatch *b, const SiftV1ElemBatch *eb)
 {
-	SiftV6Batch view = *b;
+	SiftAggBatch view = *b;
 
 	for (int i = 0; i < u->in.ncols; i++)
 		m->vcol[i] = b->col[m->col[i]];
@@ -110,7 +110,7 @@ run_own_source(UnRun *u, Snapshot snap)
 {
 	const SiftV1Scan base = un_scan(u, NULL);
 	const SiftV1Scan scan = sift_v1_spec_scan(&base, u->spec);
-	SiftV6Batch b;
+	SiftAggBatch b;
 
 	u->src = sift_v1_source_open(CurrentMemoryContext, snap, &u->in, NULL, &scan);
 	while (u->src->next(u->src, &b))
@@ -119,17 +119,17 @@ run_own_source(UnRun *u, Snapshot snap)
 }
 
 void
-sift_v1_unnest_run_arms(SiftV6FuseCohort *cohort, const SiftV6ScanArm *arms, Relation heap, Relation index, Snapshot snap, bool *alone)
+sift_v1_unnest_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Relation heap, Relation index, Snapshot snap, bool *alone)
 {
 	const int	n = cohort->narms;
 	UnRun	   *u = sift_palloc0_aligned(UnRun, n);
 	ArmMap	   *m = palloc0(n * sizeof(ArmMap));
-	SiftV6Input in;
+	SiftAggInput in;
 	SiftV1ElemSpec es = {0};
 	bool		elems = false;
 	SiftV1Scan	scan = {0};
-	SiftV6Source *src;
-	SiftV6Batch b;
+	SiftAggSource *src;
+	SiftAggBatch b;
 
 	for (int i = 0; i < n; i++)
 	{

@@ -45,7 +45,7 @@ typedef struct TwoPlan
 	int			ncols;
 	int			narms;
 	TwoArm		arm[SIFT_AGG_FUSE_MAX_ARMS];
-	SiftV6Spec *spec;			/* the outer aggregate: its columns are the inputs */
+	SiftAggSpec *spec;			/* the outer aggregate: its columns are the inputs */
 	List	   *inputs;			/* the expression of each input over the columns of the FROM item */
 	List	   *scan_tlist;		/* the keys, then the aggregates */
 	List	   *group_exprs;

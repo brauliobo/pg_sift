@@ -16,7 +16,7 @@ typedef struct SiftV1CalKey SiftV1CalKey;
 typedef struct SiftV1CalTest SiftV1CalTest;
 
 /* The first key of spec as such a key, in cx, and its leaf of the layout in *leaf; NULL for any other key */
-extern SiftV1CalKey *sift_v1_cal_key_open(MemoryContext cx, const SiftV6Spec *spec, const SiftSrcLayout *lay, int *leaf);
+extern SiftV1CalKey *sift_v1_cal_key_open(MemoryContext cx, const SiftAggSpec *spec, const SiftSrcLayout *lay, int *leaf);
 
 /* The groups of h give the key of their rows: the values of the leaf, or calendar cells of a grain the expression keeps its value over */
 extern bool sift_v1_cal_key_fits(const SiftV1CalKey *k, const SiftSrcHist *h);

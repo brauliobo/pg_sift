@@ -15,18 +15,18 @@
 #include "bm25/planner/planner.h"
 
 bool
-sift_v6_score_col(V6Plan *p, const Expr *e, SiftV6Col *out)
+sift_v6_score_col(AggPlan *p, const Expr *e, SiftAggCol *out)
 {
 	bool		is_max;
 
 	if (!p->score_ok || e == NULL || !sift_is_score_expr((Node *) e, p->rel->relid, &is_max) || is_max)
 		return false;
-	*out = (SiftV6Col) {.attno = SIFT_AGG_SCORE_ATTNO,.typid = FLOAT4OID};
+	*out = (SiftAggCol) {.attno = SIFT_AGG_SCORE_ATTNO,.typid = FLOAT4OID};
 	return true;
 }
 
 static bool
-compile_once(V6Plan *p, IndexOptInfo *ix, Relation irel, const SiftStoreSchema *table, void *extra, List *group_exprs)
+compile_once(AggPlan *p, IndexOptInfo *ix, Relation irel, const SiftStoreSchema *table, void *extra, List *group_exprs)
 {
 	if (table != NULL)
 	{
@@ -60,9 +60,9 @@ members_raise(const List *jmembers)
 /* a member the plan reads is one of a map, which the format reads from the document for the rows its leaves cannot hold; the cast of a top-level path of a format that casts the value of such a row
  * as the statement does (SiftJsonbOps.path_casts) is none */
 static bool
-reads_map_members(const V6Plan *p)
+reads_map_members(const AggPlan *p)
 {
-	const SiftV6Rel rel = sift_v6_plan_rel(p);
+	const SiftAggRel rel = sift_v6_plan_rel(p);
 	bool		map = false;
 
 	foreach_ptr(List, m, p->spec.jmembers)
@@ -71,7 +71,7 @@ reads_map_members(const V6Plan *p)
 }
 
 bool
-sift_v6_members_again(const V6Plan *p, bool ok)
+sift_v6_members_again(const AggPlan *p, bool ok)
 {
 	return p->members && (reads_map_members(p) || (!ok && p->ops->jsonb->int_casts)) && !p->ops->jsonb->exact_values &&
 		(!ok || (members_raise(p->spec.jmembers) && (p->spec.vqual != NIL || p->spec.nfilters > 0 || p->spec.ext != NULL || p->text != NULL)));
@@ -79,13 +79,13 @@ sift_v6_members_again(const V6Plan *p, bool ok)
 
 /* the members of a map are read from the leaves of the index; a format that reads the rows its leaves cannot hold from the document compiles a plan that drops rows after the source without them */
 void
-sift_v6_source_group_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, const SiftV6RelSource *s, GroupPathExtraData *extra, List *group_exprs)
+sift_v6_source_group_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, const SiftAggRelSource *s, GroupPathExtraData *extra, List *group_exprs)
 {
 	Relation	rel = sift_v6_source_open(s->reloid, s->is_table, AccessShareLock, NULL);
 
 	for (bool members = true;; members = false)
 	{
-		V6Plan		p = {.root = root,.rel = input_rel,.out = output_rel,.batch_ok = true,.members = members};
+		AggPlan		p = {.root = root,.rel = input_rel,.out = output_rel,.batch_ok = true,.members = members};
 		bool		ok;
 
 		if (!sift_v6_plan_bind(&p, s, rel))
@@ -101,17 +101,17 @@ sift_v6_source_group_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *
 }
 
 bool
-sift_v6_compile_aggregate(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, IndexOptInfo *ix, Relation irel, const SiftStoreSchema *table, void *extra, SiftV6Spec *spec, List **scan_tlist,
+sift_v6_compile_aggregate(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, IndexOptInfo *ix, Relation irel, const SiftStoreSchema *table, void *extra, SiftAggSpec *spec, List **scan_tlist,
 						  List **group_exprs)
 {
-	V6Plan		p = {.root = root,.rel = rel,.out = out,.score_ok = true,.members = true};
+	AggPlan		p = {.root = root,.rel = rel,.out = out,.score_ok = true,.members = true};
 
 	*group_exprs = sift_v6_group_exprs_of(root);
 	if (!compile_once(&p, ix, irel, table, extra, *group_exprs))
 		return false;
 	if (sift_v6_members_again(&p, true))
 	{
-		p = (V6Plan) {.root = root,.rel = rel,.out = out,.score_ok = true};
+		p = (AggPlan) {.root = root,.rel = rel,.out = out,.score_ok = true};
 		if (!compile_once(&p, ix, irel, table, extra, *group_exprs))
 			return false;
 	}
@@ -125,7 +125,7 @@ sift_v6_compile_aggregate(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, I
  * searches of one index and the clauses are ANDed, so the arms of the search are the product of their branches, an arm the AND of a branch of each
  */
 bool
-sift_v6_text_qual(V6Plan *p, RestrictInfo *ri)
+sift_v6_text_qual(AggPlan *p, RestrictInfo *ri)
 {
 	List	   *branches;
 	List	   *arms = NIL;
@@ -144,7 +144,7 @@ sift_v6_text_qual(V6Plan *p, RestrictInfo *ri)
 }
 
 bool
-sift_v6_compile_text(V6Plan *p)
+sift_v6_compile_text(AggPlan *p)
 {
 	if (p->text == NULL)
 		return true;

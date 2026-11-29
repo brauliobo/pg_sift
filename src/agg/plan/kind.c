@@ -54,7 +54,7 @@ sift_v6_float_factor_sum(const Aggref *a)
 }
 
 bool
-sift_v6_agg_kind(const Aggref *a, SiftV6Kind *kind)
+sift_v6_agg_kind(const Aggref *a, SiftAggKind *kind)
 {
 	const char *name = get_func_name(a->aggfnoid);
 	const bool	catalog = get_func_namespace(a->aggfnoid) == PG_CATALOG_NAMESPACE;
@@ -62,23 +62,23 @@ sift_v6_agg_kind(const Aggref *a, SiftV6Kind *kind)
 
 	if (argdir >= 0)
 	{
-		*kind = argdir == SIFT_ARG_MAX ? SV6_ARG_MAX : SV6_ARG_MIN;
+		*kind = argdir == SIFT_ARG_MAX ? SAGG_ARG_MAX : SAGG_ARG_MIN;
 		return a->aggfilter == NULL;
 	}
 	if (!catalog || name == NULL || a->aggfilter != NULL || a->aggorder != NIL || a->aggkind != AGGKIND_NORMAL || a->aggvariadic || sift_v6_float_factor_sum(a))
 		return false;
 	if (strcmp(name, "count") == 0)
-		*kind = a->aggstar ? SV6_COUNT_STAR : a->aggdistinct != NIL ? SV6_COUNT_DISTINCT : SV6_COUNT;
+		*kind = a->aggstar ? SAGG_COUNT_STAR : a->aggdistinct != NIL ? SAGG_COUNT_DISTINCT : SAGG_COUNT;
 	else if (strcmp(name, "sum") == 0)
-		*kind = a->aggdistinct != NIL ? SV6_SUM_DISTINCT : SV6_SUM;
+		*kind = a->aggdistinct != NIL ? SAGG_SUM_DISTINCT : SAGG_SUM;
 	else if (strcmp(name, "avg") == 0)
-		*kind = a->aggdistinct != NIL ? SV6_AVG_DISTINCT : SV6_AVG;
+		*kind = a->aggdistinct != NIL ? SAGG_AVG_DISTINCT : SAGG_AVG;
 	else if (a->aggdistinct != NIL)
 		return false;
 	else if (strcmp(name, "min") == 0)
-		*kind = SV6_MIN;
+		*kind = SAGG_MIN;
 	else if (strcmp(name, "max") == 0)
-		*kind = SV6_MAX;
+		*kind = SAGG_MAX;
 	else if (list_length(a->aggargtypes) != 1 || !sift_v6_ext_kind(name, linitial_oid(a->aggargtypes), kind))
 		return false;
 	return true;
@@ -95,60 +95,60 @@ string_agg_delimiter(const Aggref *a)
 }
 
 bool
-sift_v6_agg_kind_with_constant(const Aggref *a, SiftV6Agg *g)
+sift_v6_agg_kind_with_constant(const Aggref *a, SiftAggCall *g)
 {
 	const Const *sep = string_agg_delimiter(a);
 
 	if (sep != NULL)
 	{
-		g->kind = SV6_STRING_AGG;
+		g->kind = SAGG_STRING_AGG;
 		g->sep = sep->constisnull ? NULL : DatumGetTextPP(sep->constvalue);
 		return true;
 	}
 	if (sift_v6_pct_cont_of(a, &g->frac))
 	{
-		g->kind = SV6_PCT_CONT;
+		g->kind = SAGG_PCT_CONT;
 		return true;
 	}
 	return false;
 }
 
 bool
-sift_v6_kind_takes(SiftV6Kind kind, Oid typid)
+sift_v6_kind_takes(SiftAggKind kind, Oid typid)
 {
-	const SiftV6Class cls = sift_v6_class(typid);
+	const SiftAggClass cls = sift_v6_class(typid);
 
 	switch (kind)
 	{
-		case SV6_COUNT:
-			return cls != SV6C_NONE;
-		case SV6_COUNT_DISTINCT:
-			return cls != SV6C_NONE || sift_dkey_datum_type(typid);
-		case SV6_SUM:
-		case SV6_SUM_DISTINCT:
-			return typid != FLOAT4OID && (cls == SV6C_I32 || cls == SV6C_I64 || cls == SV6C_F64);
-		case SV6_AVG:
-		case SV6_AVG_DISTINCT:
-			return cls == SV6C_I32 || cls == SV6C_I64 || cls == SV6C_F64;
-		case SV6_MIN:
-		case SV6_MAX:
-			return cls == SV6C_I32 || cls == SV6C_I64 || cls == SV6C_F64 || cls == SV6C_TEXT;
-		case SV6_STDDEV_POP:
-		case SV6_STDDEV_SAMP:
-		case SV6_VAR_POP:
-		case SV6_VAR_SAMP:
-			return cls == SV6C_F64;
-		case SV6_BOOL_OR:
-		case SV6_BOOL_AND:
-			return cls == SV6C_BOOL;
-		case SV6_PCT_CONT:
+		case SAGG_COUNT:
+			return cls != SAGG_C_NONE;
+		case SAGG_COUNT_DISTINCT:
+			return cls != SAGG_C_NONE || sift_dkey_datum_type(typid);
+		case SAGG_SUM:
+		case SAGG_SUM_DISTINCT:
+			return typid != FLOAT4OID && (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_F64);
+		case SAGG_AVG:
+		case SAGG_AVG_DISTINCT:
+			return cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_F64;
+		case SAGG_MIN:
+		case SAGG_MAX:
+			return cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_F64 || cls == SAGG_C_TEXT;
+		case SAGG_STDDEV_POP:
+		case SAGG_STDDEV_SAMP:
+		case SAGG_VAR_POP:
+		case SAGG_VAR_SAMP:
+			return cls == SAGG_C_F64;
+		case SAGG_BOOL_OR:
+		case SAGG_BOOL_AND:
+			return cls == SAGG_C_BOOL;
+		case SAGG_PCT_CONT:
 			return typid == FLOAT8OID;
-		case SV6_STRING_AGG:
+		case SAGG_STRING_AGG:
 			return typid == TEXTOID;
-		case SV6_ARG_MAX:
-		case SV6_ARG_MIN:
-		case SV6_COUNT_ROWS:
-			return cls == SV6C_I32 || cls == SV6C_I64;
+		case SAGG_ARG_MAX:
+		case SAGG_ARG_MIN:
+		case SAGG_COUNT_ROWS:
+			return cls == SAGG_C_I32 || cls == SAGG_C_I64;
 		default:
 			return true;
 	}

@@ -687,7 +687,7 @@ sift_star_probe_part(const SiftStarShape *sh, const SiftStarProbe *p, uint32 r, 
 uint16
 sift_star_apply(const SiftStarDim *d, const uint32 *match, const uint64 *gate, uint16 n, uint64 *mask)
 {
-	const SiftV6JoinMode mode = d->shape.mode;
+	const SiftAggJoinMode mode = d->shape.mode;
 	uint16		left = 0;
 
 	for (uint16 r = 0; r < n; r++)

@@ -41,7 +41,7 @@ sift_v6_rel_ordered(Oid relid, bool is_table)
 }
 
 bool
-sift_v6_input_holds(const SiftV6Input *in, int att, SiftV6Class cls)
+sift_v6_input_holds(const SiftAggInput *in, int att, SiftAggClass cls)
 {
 	const SiftStoreOps *ops = sift_store_ops_for_oid(in->indexoid, in->is_table);
 
@@ -90,8 +90,8 @@ sift_v6_index_addr_frac(Oid indexoid)
 	return ops != NULL && ops->stats(indexoid, false, &st) ? st.addr_frac : 0.0;
 }
 
-SiftV6Source *
-sift_v6_rel_open(EState *estate, const SiftV6Input *in, const SiftV6Vexpr *quals, bool sorted)
+SiftAggSource *
+sift_v6_rel_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)
 {
 	const SiftStoreOps *ops = sift_store_ops_for_oid(in->indexoid, in->is_table);
 

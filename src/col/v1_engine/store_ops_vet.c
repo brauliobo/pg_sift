@@ -10,7 +10,7 @@
 #include "col/v1/store_src.h"
 
 bool
-sift_v1_src_vet(SiftV1Src *s, SiftV6Batch *b)
+sift_v1_src_vet(SiftV1Src *s, SiftAggBatch *b)
 {
 	const int	words = (b->n + 63) / 64;
 	uint64	   *bits = MemoryContextAllocZero(s->batch_cx, SIFT_COL_NWORDS(s->unit.nrow) * sizeof(uint64));

@@ -49,16 +49,16 @@ typedef struct Cursor
 	int			row;
 } Cursor;
 
-typedef struct V6Src
+typedef struct JoinSrc
 {
-	SiftV6Source base;
+	SiftAggSource base;
 	MemoryContext cx;
 	MemoryContext run_cx;
 	Relation	rel;
 	Relation	heap;
 	SiftF2Store *store;
 	Snapshot	snap;
-	SiftV6Input in;
+	SiftAggInput in;
 	int		   *leaf;			/* of each column of the input, the leaf of the store that holds it */
 	int		   *mask_leaf;
 	bool		sorted;
@@ -70,7 +70,7 @@ typedef struct V6Src
 	int			nheap;
 	HeapVet    *vet;
 	TupleTableSlot *fslot;
-	SiftV6Vexpr quals;
+	SiftAggVexpr quals;
 	bool		has_quals;
 	SiftVexprCtx *vctx;
 	SiftVec		vec[SIFT_AGG_MAX_COLS];
@@ -84,7 +84,7 @@ typedef struct V6Src
 	uint64		mask[SIFT_VEC_WORDS];
 	uint64		tag[SIFT_VEC_LEN];
 	MemoryContext strings;		/* the bytes of the long strings of the batch: the store's own go with the cursor that moves on */
-} V6Src;
+} JoinSrc;
 
 /* ---- the heap rows of an index ---- */
 
@@ -169,7 +169,7 @@ key_cmp(const SiftF2Store *st, const Cursor *a, const Cursor *b)
 }
 
 static void
-heap_swap(V6Src *s, int a, int b)
+heap_swap(JoinSrc *s, int a, int b)
 {
 	Cursor	   *t = s->heap_of[a];
 
@@ -178,13 +178,13 @@ heap_swap(V6Src *s, int a, int b)
 }
 
 static bool
-heap_less(const V6Src *s, int a, int b)
+heap_less(const JoinSrc *s, int a, int b)
 {
 	return key_cmp(s->store, s->heap_of[a], s->heap_of[b]) < 0;
 }
 
 static void
-heap_down(V6Src *s, int i)
+heap_down(JoinSrc *s, int i)
 {
 	for (;;)
 	{
@@ -204,7 +204,7 @@ heap_down(V6Src *s, int i)
 }
 
 static void
-heap_add(V6Src *s, Cursor *c)
+heap_add(JoinSrc *s, Cursor *c)
 {
 	int			i = s->nheap++;
 
@@ -214,7 +214,7 @@ heap_add(V6Src *s, Cursor *c)
 }
 
 static void
-cursor_start(V6Src *s, SiftStorePart *part)
+cursor_start(JoinSrc *s, SiftStorePart *part)
 {
 	Cursor	   *c = MemoryContextAllocZero(s->run_cx, sizeof(Cursor));
 
@@ -226,7 +226,7 @@ cursor_start(V6Src *s, SiftStorePart *part)
 
 /* the next part of the run, or all of them for a sorted source, whose rows are merged; false when the scan has no more */
 static bool
-run_refill(V6Src *s)
+run_refill(JoinSrc *s)
 {
 	if (s->next_part == list_length(s->run))
 	{
@@ -245,7 +245,7 @@ run_refill(V6Src *s)
 
 /* the cursor of the next row of the relation, NULL after the last */
 static Cursor *
-merge_top(V6Src *s)
+merge_top(JoinSrc *s)
 {
 	while (s->nheap == 0)
 		if (!run_refill(s))
@@ -254,7 +254,7 @@ merge_top(V6Src *s)
 }
 
 static void
-merge_pop(V6Src *s)
+merge_pop(JoinSrc *s)
 {
 	Cursor	   *c = s->heap_of[0];
 
@@ -266,14 +266,14 @@ merge_pop(V6Src *s)
 /* ---- the vectors of a batch ---- */
 
 static void
-unreadable(const V6Src *s, int leaf)
+unreadable(const JoinSrc *s, int leaf)
 {
 	ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("column \"%s\" holds a value the stored form cannot hold", s->store->schema->cols[leaf].name),
 					errhint("Run the statement with sift.enable_agg = off.")));
 }
 
 static SiftStrView
-text_cell(V6Src *s, const ColView *cv, int r)
+text_cell(JoinSrc *s, const ColView *cv, int r)
 {
 	SiftStrView v = sift_f2_v6_text_view(cv, r, s->in.is_table);
 
@@ -288,7 +288,7 @@ text_cell(V6Src *s, const ColView *cv, int r)
 }
 
 static void
-put_col(V6Src *s, int i, const ColView *cv, int r, int n)
+put_col(JoinSrc *s, int i, const ColView *cv, int r, int n)
 {
 	const bool	valid = !cv->isnull[r];
 
@@ -318,7 +318,7 @@ put_col(V6Src *s, int i, const ColView *cv, int r, int n)
 }
 
 static void
-put_mask(V6Src *s, int m, const ColView *cv, int r, int n)
+put_mask(JoinSrc *s, int m, const ColView *cv, int r, int n)
 {
 	const bool	valid = !cv->isnull[r];
 
@@ -327,7 +327,7 @@ put_mask(V6Src *s, int m, const ColView *cv, int r, int n)
 }
 
 static void
-put_row(V6Src *s, const SiftF2Batch *b, int r, int n)
+put_row(JoinSrc *s, const SiftF2Batch *b, int r, int n)
 {
 	for (int i = 0; i < s->in.ncols; i++)
 		put_col(s, i, &b->views[s->leaf[i]], r, n);
@@ -337,7 +337,7 @@ put_row(V6Src *s, const SiftF2Batch *b, int r, int n)
 }
 
 static void
-batch_start(V6Src *s)
+batch_start(JoinSrc *s)
 {
 	MemoryContextReset(s->strings);
 	for (int i = 0; i < s->in.ncols; i++)
@@ -355,7 +355,7 @@ batch_start(V6Src *s)
 
 /* up to SIFT_VEC_LEN rows of the relation in the vectors */
 static int
-batch_fill(V6Src *s)
+batch_fill(JoinSrc *s)
 {
 	int			n = 0;
 	Cursor	   *c;
@@ -374,7 +374,7 @@ batch_fill(V6Src *s)
 
 /* the instants of the timestamps of the batch, for the zone a program reads (zone_cover) */
 static void
-cover_zone(const V6Src *s, int n)
+cover_zone(const JoinSrc *s, int n)
 {
 	int64		lo = INT64_MAX,
 				hi = INT64_MIN;
@@ -394,14 +394,14 @@ cover_zone(const V6Src *s, int n)
 }
 
 static bool
-src_next(SiftV6Source *base, SiftV6Batch *out)
+src_next(SiftAggSource *base, SiftAggBatch *out)
 {
-	V6Src	   *s = (V6Src *) base;
+	JoinSrc	   *s = (JoinSrc *) base;
 	int			n;
 
 	while ((n = batch_fill(s)) > 0)
 	{
-		*out = (SiftV6Batch) {.n = (uint16) n,.col = s->vec,.masks = s->masks,.tag = s->tag};
+		*out = (SiftAggBatch) {.n = (uint16) n,.col = s->vec,.masks = s->masks,.tag = s->tag};
 		if (!s->has_quals)
 			return true;
 		cover_zone(s, n);
@@ -415,9 +415,9 @@ src_next(SiftV6Source *base, SiftV6Batch *out)
 }
 
 static bool
-src_fetch(SiftV6Source *base, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
+src_fetch(SiftAggSource *base, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
 {
-	V6Src	   *s = (V6Src *) base;
+	JoinSrc	   *s = (JoinSrc *) base;
 	ItemPointerData tid;
 
 	sift_f2_tid_set(&tid, tag);
@@ -429,9 +429,9 @@ src_fetch(SiftV6Source *base, uint64 tag, const AttrNumber *attnos, int n, Datum
 }
 
 static void
-src_close(SiftV6Source *base)
+src_close(SiftAggSource *base)
 {
-	V6Src	   *s = (V6Src *) base;
+	JoinSrc	   *s = (JoinSrc *) base;
 
 	sift_f2_store_scan_close(s->scan);
 	ExecDropSingleTupleTableSlot(s->fslot);
@@ -454,7 +454,7 @@ leaf_of(const SiftF2Store *st, AttrNumber attno)
 
 /* the leaves of the numeric columns, whose NaN the vectors carry */
 static bool *
-numeric_leaves(const V6Src *s)
+numeric_leaves(const JoinSrc *s)
 {
 	bool	   *nan_leaves = palloc0(Max(s->store->ncols, 1) * sizeof(bool));
 
@@ -465,7 +465,7 @@ numeric_leaves(const V6Src *s)
 
 /* the leaves the scan decodes: those of the columns and of the booleans of the input, and the key when the rows are merged by it */
 static int *
-scan_leaves(V6Src *s, int *nleaves)
+scan_leaves(JoinSrc *s, int *nleaves)
 {
 	int		   *leaves = MemoryContextAlloc(s->cx, (s->in.ncols + s->in.nmasks + s->store->nkey) * sizeof(int));
 	int			n = 0;
@@ -484,7 +484,7 @@ scan_leaves(V6Src *s, int *nleaves)
 }
 
 static void
-vectors_new(V6Src *s)
+vectors_new(JoinSrc *s)
 {
 	for (int i = 0; i < s->in.ncols; i++)
 	{
@@ -502,11 +502,11 @@ vectors_new(V6Src *s)
 	}
 }
 
-SiftV6Source *
-sift_f2_v6_source_open(EState *estate, const SiftV6Input *in, const SiftV6Vexpr *quals, bool sorted)
+SiftAggSource *
+sift_f2_v6_source_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)
 {
 	MemoryContext cx = sift_mem_allocset_create(estate->es_query_cxt, "sift v6 source");
-	V6Src	   *s = MemoryContextAllocZero(cx, sizeof(V6Src));
+	JoinSrc	   *s = MemoryContextAllocZero(cx, sizeof(JoinSrc));
 	MemoryContext old = MemoryContextSwitchTo(cx);
 
 	s->cx = cx;
@@ -533,6 +533,6 @@ sift_f2_v6_source_open(EState *estate, const SiftV6Input *in, const SiftV6Vexpr 
 	vectors_new(s);
 	s->scan = sift_f2_store_scan_open(&s->opts);
 	MemoryContextSwitchTo(old);
-	s->base = (SiftV6Source) {.next = src_next,.fetch = src_fetch,.close = src_close};
+	s->base = (SiftAggSource) {.next = src_next,.fetch = src_fetch,.close = src_close};
 	return &s->base;
 }

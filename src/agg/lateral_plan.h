@@ -23,7 +23,7 @@
 #include "agg/join/shape.h"
 #include "agg/star/star.h"
 
-typedef struct SiftV6LateralDim
+typedef struct SiftAggLateralDim
 {
 	RelOptInfo *rel;			/* the relation of the sub-select as the node reads it: the columns the statement needs, then one for each key */
 	int			nkeys;
@@ -31,16 +31,16 @@ typedef struct SiftV6LateralDim
 	const Var  *key[SIFT_STAR_MAX_KEYS];	/* the column of rel that holds the key */
 	Oid			coll[SIFT_STAR_MAX_KEYS];	/* the collation the equality compares the key by */
 	List	   *gates;			/* the conditions of the sub-select over the relations before it alone (NOT jsonb_exists(f.doc, 'k')), in the terms of the planner of the node */
-} SiftV6LateralDim;
+} SiftAggLateralDim;
 
 /*
  * The dimension of the lateral relation of home, as relation relid of root. home is root, or the planner of an EXISTS sub-select of root, whose relations map (indexed by their relid in home)
  * names in root. false when the sub-select is not of the shape above.
  */
-extern bool sift_v6_lateral_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftV6LateralDim *out);
+extern bool sift_v6_lateral_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftAggLateralDim *out);
 
 /* The same as dimension at in sh: the keys probe the columns of the relations before it (a column of the fact table, of the element or of an earlier dimension), or an expression of them */
-extern bool sift_v6_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftV6JoinShape *sh, int at);
+extern bool sift_v6_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftAggJoinShape *sh, int at);
 
 /* The plan of the node is made: the relations of its dimensions stand for the sub-selects they replace (their plans are read by set_plan_references) */
 extern void sift_v6_lateral_adopt(PlannerInfo *root, const List *dim_paths);

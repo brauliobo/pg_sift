@@ -49,17 +49,17 @@ StaticAssertDecl(SIFT_AGG_XELEM_COLS <= SIFT_F2_PULL_MAX_CHILD, "an element colu
 typedef struct UnCol
 {
 	int			leaf;
-	SiftV6Class cls;
+	SiftAggClass cls;
 	bool		month;			/* the month of the date, which PostgreSQL finds through timestamptz and the zone of the session: a date is asked of it once while it holds its slot */
 	bool		json;			/* the leaf of a key of a jsonb document: a row that holds a value of another JSON type than the leaf's has it as the payload of an exception */
 	Oid			typid;			/* json: the type the statement reads the value as (the `->>` text or its cast) */
-	bool		jint;			/* json: SiftV6Col.jint, the integer cast of the text of an integer leaf */
+	bool		jint;			/* json: SiftAggCol.jint, the integer cast of the text of an integer leaf */
 	bool		read;			/* the statement reads the column itself; it may be only the source of a test of the elements */
-	bool		jsonb_cast;		/* json: SiftV6Col.jsonb_cast, the cast of the jsonb of the value */
+	bool		jsonb_cast;		/* json: SiftAggCol.jsonb_cast, the cast of the jsonb of the value */
 	AttrNumber	heap_att;
 	const char *key;
 	int			keylen;
-	bool		member;			/* a member of a document read by a path (SiftV6Col.jmember), converted as the statement does */
+	bool		member;			/* a member of a document read by a path (SiftAggCol.jmember), converted as the statement does */
 	int			map;			/* member: 1 + the map among those of the pull whose member it is, the leaf of the column its lengths; 0: a path the index declares, the leaf of its values */
 	List	   *path;			/* member: the keys from the document of heap_att to the member, key the last */
 	bool		length;			/* member: jsonb_array_length of the list whose group is the leaf (path: the keys to the list) */
@@ -82,19 +82,19 @@ typedef struct UnArith
 	bool		f64[SIFT_AGG_MAX_CASE + 1];
 } UnArith;
 
-/* An array of the rows whose elements the run reads (a stream of SiftV6Ext): the element columns of the pull, and how a row read from the heap is taken apart */
+/* An array of the rows whose elements the run reads (a stream of SiftAggExt): the element columns of the pull, and how a row read from the heap is taken apart */
 typedef struct UnStream
 {
-	const SiftV6XElem *el;
+	const SiftAggXElem *el;
 	int			nchild;			/* the element columns of the pull and how each is decoded */
 	SiftVecType ctype[SIFT_AGG_XELEM_COLS];
 	SiftVecType etype[SIFT_AGG_XELEM_COLS];	/* the columns of the element as the pairs and the tests read them */
 	AttrNumber	heap_att;		/* the array column of the table */
-	ExprState  *arr;			/* the array of a row of the heap when it is an expression (SiftV6Ext.elem_array), else NULL: the column heap_att */
+	ExprState  *arr;			/* the array of a row of the heap when it is an expression (SiftAggExt.elem_array), else NULL: the column heap_att */
 	int16		typlen;
 	bool		typbyval;
 	char		typalign;
-	SiftV6RecFn *rec;
+	SiftAggRecFn *rec;
 } UnStream;
 
 /* the leaves of the host of the pull, an index or a sift_table: their definitions, the first leaf of each attribute of the host and the leaves of the top-level keys of its documents */
@@ -107,20 +107,20 @@ typedef struct UnLeaves
 
 typedef struct UnRun
 {
-	const SiftV6Spec *spec;
-	const SiftV6Ext *x;
+	const SiftAggSpec *spec;
+	const SiftAggExt *x;
 	Relation	host;			/* the index, or the sift_table */
 	bool		table;
-	SiftV6ScanStats *stats;
-	SiftV6Vet	vet;
-	SiftV6Pipe *pipe;
+	SiftAggScanStats *stats;
+	SiftAggVet	vet;
+	SiftAggPipe *pipe;
 	SiftBatchSel bs;
 	SiftBatchSel obs;			/* the pairs of a call of emit_pairs */
 	int			ncols;
 	UnCol		cols[SIFT_F2_PULL_MAX_COLS];
 	int			nmasks;			/* the columns that are key-presence masks (UnCol.mask) */
 	UnArith		arith[SIFT_AGG_MAX_DERIVE];
-	SiftV6PgExpr *pg[SIFT_AGG_MAX_DERIVE];	/* an SVD_PG_EXPR derivation: its evaluator, the vector of the pairs each of its inputs is, and its result */
+	SiftAggPgExpr *pg[SIFT_AGG_MAX_DERIVE];	/* an SVD_PG_EXPR derivation: its evaluator, the vector of the pairs each of its inputs is, and its result */
 	int			pgslot[SIFT_AGG_MAX_DERIVE][SIFT_AGG_MAX_COLS];
 	SiftVxOut	pgout[SIFT_AGG_MAX_DERIVE];
 	int			nel;			/* the columns of the element of the pairs (stream 0) */
@@ -134,22 +134,22 @@ typedef struct UnRun
 	ExprContext *econtext;
 	TupleTableSlot *hrow;		/* the heap row the vet holds, in the virtual slot the node compiled the quals of the table for */
 	ExprState  *hqual;
-	SiftV6LateProbe *probe;		/* the expressions that read a member whose cast raised (SiftV6Ext.late_probe) */
+	SiftAggLateProbe *probe;		/* the expressions that read a member whose cast raised (SiftAggExt.late_probe) */
 	SiftClause	where;
 	bool		has_where;
 	bool		where_preds;	/* every qual of the table is a predicate of the pull: a granule whose zones say every row passes them needs none */
 	SiftVec   **wvecs;
 	int		   *wcol;			/* the column of each vector the WHERE clause reads */
-	SiftV6ElemEval *eev;		/* the quals of the element of a lateral unnest */
-	SiftV6Bq   *bq;				/* the quals of the table no scan key says (SiftV6Spec.vqual), NULL: none */
+	SiftAggElemEval *eev;		/* the quals of the element of a lateral unnest */
+	SiftAggBq   *bq;				/* the quals of the table no scan key says (SiftAggSpec.vqual), NULL: none */
 	int			nbq;
 	int			bqcol[SIFT_AGG_MAX_COLS];	/* the column of the batch each input of bq is */
 	SiftVec		bqv[SIFT_AGG_MAX_COLS];
-	SiftV6RowTests *tests;		/* the tests of the elements of a row (SiftV6Ext.test), NULL without any */
+	SiftAggRowTests *tests;		/* the tests of the elements of a row (SiftAggExt.test), NULL without any */
 	int			ntests;
 	int			outer_slot[SIFT_AGG_XTESTS * SIFT_AGG_XCMPS];	/* the column of the batch each comparison of a test is with */
 	AttrNumber	outer_att[SIFT_AGG_XTESTS * SIFT_AGG_XCMPS];	/* and its column of the heap */
-	int			doc_slot[SIFT_AGG_XTESTS];	/* the column of the batch that is the presence of the document of a test (SiftV6XTest.doc_leaf), -1: none */
+	int			doc_slot[SIFT_AGG_XTESTS];	/* the column of the batch that is the presence of the document of a test (SiftAggXTest.doc_leaf), -1: none */
 	ExprState  *heap_test[SIFT_AGG_XTESTS];	/* a jsonpath test: the call a row the leaves cannot hold is decided by */
 	bool		flag_used[SIFT_AGG_XTESTS];	/* a FILTER of the statement reads the flag of the test */
 	uint64	   *flag_valid[SIFT_AGG_XTESTS];
@@ -203,13 +203,13 @@ flag_slot(const UnRun *u, int k)
 }
 
 /* run.c: the run of spec over its own pull (ps the leaves it reads, pull not begun), one batch of the pull, its end */
-extern void sift_f2_unnest_open(UnRun *u, const SiftV6Spec *spec, SiftV6Group *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftV6ScanStats *stats,
-								SiftV6StarRun *star);
+extern void sift_f2_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats,
+								SiftAggStarRun *star);
 extern void sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b);
 extern void sift_f2_unnest_close(UnRun *u);
 /* the granules the pull read since its counts were since, and those its zones ruled out unread; those the cubes answered are their reader's */
 /* the m cells of a cube of the elements as pairs of no row, the element columns of the dimensions in ev: those keep has go through the derivations, the FILTER clauses and the sets of keys, acc[c * naggs + j] the state of aggregate j of cell c */
-extern void sift_f2_unnest_emit_cells(UnRun *u, const SiftVec *ev, const uint64 *keep, const V6Acc *acc, uint32 m);
+extern void sift_f2_unnest_emit_cells(UnRun *u, const SiftVec *ev, const uint64 *keep, const AggAcc *acc, uint32 m);
 extern void sift_f2_unnest_count_grans(const UnRun *u, const SiftF2PullStats *since);
 extern void sift_f2_unnest_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m);
 /* rows.c: the rows of the batch in the TID range whose heap row the snapshot sees; then those the batch quals keep (u->bq), on the columns as the statement reads them (u->fv) */
@@ -217,13 +217,13 @@ extern uint16 sift_f2_unnest_vet_rows(UnRun *u, const SiftF2ExtBatch *b);
 extern uint16 sift_f2_unnest_restrict_quals(UnRun *u, const SiftF2ExtBatch *b);
 /* the rows the tests failed (UnRun.failed) leave the batch, but those whose cast raises, which the heap decides: false when none is left */
 extern bool sift_f2_unnest_drop_failed(UnRun *u, int n);
-/* the batch quals of the spec (SiftV6Spec.vqual), over the columns of the batch the pull decodes */
+/* the batch quals of the spec (SiftAggSpec.vqual), over the columns of the batch the pull decodes */
 extern void sift_f2_unnest_setup_bq(UnRun *u, const UnLeaves *r);
 /* run.c: the column of the batch that is the column c of the table (its month when month), added to those the pull decodes when it is not one of them */
-extern int	sift_f2_unnest_col_index(UnRun *u, const UnLeaves *r, const SiftV6Col *c, bool month);
+extern int	sift_f2_unnest_col_index(UnRun *u, const UnLeaves *r, const SiftAggCol *c, bool month);
 extern void sift_f2_unnest_emit_heap_row(UnRun *u, const SiftVec *fact, uint64 tid, uint32 row);
 /* member.c: the column of the batch that is the member c reads by a path, and its values on the rows the statement keeps */
-extern int	sift_f2_unnest_member_col(UnRun *u, const UnLeaves *r, const SiftV6Col *c);
+extern int	sift_f2_unnest_member_col(UnRun *u, const UnLeaves *r, const SiftAggCol *c);
 /* the members of the rows of the batch the layout holds; a row whose array it cannot hold is the heap's, which the quals of the table decide before its members are cast */
 extern void sift_f2_unnest_member_column(UnRun *u, int i, const SiftF2ExtBatch *b, const SiftBatchSel *bs);
 /* the members of row r from the heap row the vet holds, once the quals of the table keep it */
@@ -239,7 +239,7 @@ extern void sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row);
  */
 extern bool sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar, SiftF2PullSpec *ps);
 /* required element equalities and inner or semi join keys as predicates of the element leaves (where.c) */
-extern void sift_f2_unnest_elem_preds(UnRun *u, const UnLeaves *r, SiftV6StarRun *star, SiftF2PullSpec *ps);
+extern void sift_f2_unnest_elem_preds(UnRun *u, const UnLeaves *r, SiftAggStarRun *star, SiftF2PullSpec *ps);
 
 /* the pull of the run ends, its granules read and pruned counted (run.c) */
 extern void sift_f2_unnest_pull_end(UnRun *u);

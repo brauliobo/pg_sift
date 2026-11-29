@@ -31,11 +31,11 @@ typedef struct PsChunk
 
 typedef struct PartSort
 {
-	SiftV6Source src;			/* first: the source handed out */
-	SiftV6Source *in;
+	SiftAggSource src;			/* first: the source handed out */
+	SiftAggSource *in;
 	MemoryContext cx;
 	SiftWinPsSpec spec;
-	SiftV6Batch ib;
+	SiftAggBatch ib;
 	uint16		ipos;
 	bool		ib_live;
 	bool		eof;
@@ -258,7 +258,7 @@ release_chunks(PartSort *ps)
 }
 
 static inline bool
-batch_active(const SiftV6Batch *b, uint32 r)
+batch_active(const SiftAggBatch *b, uint32 r)
 {
 	return b->mask == NULL || ((b->mask[r >> 6] >> (r & 63)) & 1);
 }
@@ -620,7 +620,7 @@ next_partition(PartSort *ps)
 }
 
 static bool
-ps_next(SiftV6Source *s, SiftV6Batch *out)
+ps_next(SiftAggSource *s, SiftAggBatch *out)
 {
 	PartSort   *ps = (PartSort *) s;
 	uint16		m;
@@ -643,12 +643,12 @@ ps_next(SiftV6Source *s, SiftV6Batch *out)
 			return false;
 	}
 	synthetic_column(ps, sift_win_ps_part_slot(&ps->spec), m, NULL);
-	*out = (SiftV6Batch) {.n = m,.col = ps->ovec,.masks = NULL,.mask = NULL,.tag = ps->otag};
+	*out = (SiftAggBatch) {.n = m,.col = ps->ovec,.masks = NULL,.mask = NULL,.tag = ps->otag};
 	return true;
 }
 
 static bool
-ps_fetch(SiftV6Source *s, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
+ps_fetch(SiftAggSource *s, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
 {
 	PartSort   *ps = (PartSort *) s;
 
@@ -656,7 +656,7 @@ ps_fetch(SiftV6Source *s, uint64 tag, const AttrNumber *attnos, int n, Datum *va
 }
 
 static void
-ps_close(SiftV6Source *s)
+ps_close(SiftAggSource *s)
 {
 	PartSort   *ps = (PartSort *) s;
 
@@ -682,8 +682,8 @@ ps_close(SiftV6Source *s)
 	pfree(ps);
 }
 
-SiftV6Source *
-sift_win_partsort_open(MemoryContext cx, SiftV6Source *in, const SiftWinPsSpec *spec)
+SiftAggSource *
+sift_win_partsort_open(MemoryContext cx, SiftAggSource *in, const SiftWinPsSpec *spec)
 {
 	PartSort   *ps = MemoryContextAllocZero(cx, sizeof(PartSort));
 
@@ -703,6 +703,6 @@ sift_win_partsort_open(MemoryContext cx, SiftV6Source *in, const SiftWinPsSpec *
 
 		ps->obuf[i] = MemoryContextAllocAligned(cx, esz * SIFT_VEC_LEN + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 	}
-	ps->src = (SiftV6Source) {.next = ps_next,.skip = NULL,.fetch = ps_fetch,.close = ps_close};
+	ps->src = (SiftAggSource) {.next = ps_next,.skip = NULL,.fetch = ps_fetch,.close = ps_close};
 	return &ps->src;
 }

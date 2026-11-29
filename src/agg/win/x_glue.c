@@ -159,7 +159,7 @@ default_of(const Node *n, Oid typid, int scale, SiftWinxFunc *fs)
 
 /* LAG (value [, offset [, default]]), LEAD likewise, FIRST_VALUE (value): the column is the first argument; the offset and the default are constants */
 static bool
-cell_func_of(SiftV6Input *in, const WindowFunc *wf, SiftV6Winx *w, int f, SiftWinxFunc *fs)
+cell_func_of(SiftAggInput *in, const WindowFunc *wf, SiftAggWinx *w, int f, SiftWinxFunc *fs)
 {
 	const Node *a = wf->args != NIL ? linitial(wf->args) : NULL;
 	int32		offset = 1;
@@ -182,7 +182,7 @@ cell_func_of(SiftV6Input *in, const WindowFunc *wf, SiftV6Winx *w, int f, SiftWi
 
 /* one function: its kind, argument (a column of the input) and filter; false when SiftWinx has not the function (shape.known stays false) */
 static bool
-func_of(SiftV6Input *in, const WindowFunc *wf, SiftV6Winx *w, int f, SiftWinShapeFunc *shape)
+func_of(SiftAggInput *in, const WindowFunc *wf, SiftAggWinx *w, int f, SiftWinShapeFunc *shape)
 {
 	SiftWinxFunc *fs = &w->spec.func[f];
 	SiftWinxKind kind;
@@ -229,13 +229,13 @@ func_of(SiftV6Input *in, const WindowFunc *wf, SiftV6Winx *w, int f, SiftWinShap
 }
 
 bool
-sift_v6_winx_spec(const List *funcs, bool range, SiftV6Input *in, SiftV6Winx *out)
+sift_v6_winx_spec(const List *funcs, bool range, SiftAggInput *in, SiftAggWinx *out)
 {
 	SiftWinShapeFunc shape[SIFT_WINX_MAX_FUNCS];
 	SiftWinShape s = {.nfuncs = list_length(funcs),.func = shape,.frame_from_start = true,.window_mode = true};
 	int			f = 0;
 
-	*out = (SiftV6Winx) {0};
+	*out = (SiftAggWinx) {0};
 	if (s.nfuncs > SIFT_WINX_MAX_FUNCS)
 		return false;
 	out->spec.nfuncs = s.nfuncs;
@@ -253,7 +253,7 @@ sift_v6_winx_spec(const List *funcs, bool range, SiftV6Input *in, SiftV6Winx *ou
 }
 
 bool
-sift_v6_winx_filters(MemoryContext cx, const List *funcs, Index rti, ParamListInfo params, SiftV6Input *in, SiftV6Vexpr *out)
+sift_v6_winx_filters(MemoryContext cx, const List *funcs, Index rti, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out)
 {
 	int			k = 0;
 
@@ -288,7 +288,7 @@ int_datum(Oid typid, int64 v)
 }
 
 Datum
-sift_v6_winx_datum(const SiftV6Winx *w, int f, const SiftWinxVal *v)
+sift_v6_winx_datum(const SiftAggWinx *w, int f, const SiftWinxVal *v)
 {
 	const SiftWinxFunc *fs = &w->spec.func[f];
 	const bool	numeric_arg = fs->arg_type == SVEC_NUM64 || fs->arg_type == SVEC_NUM128;
@@ -338,13 +338,13 @@ sift_v6_winx_datum(const SiftV6Winx *w, int f, const SiftWinxVal *v)
 
 typedef struct Feed
 {
-	SiftV6Source *src;
-	const SiftV6Winx *w;
+	SiftAggSource *src;
+	const SiftAggWinx *w;
 	const int  *part_slot;
 	const int  *ord_slot;
-	const SiftV6Vexpr *filters;
+	const SiftAggVexpr *filters;
 	SiftVexprCtx *vctx;
-	SiftV6Batch b;
+	SiftAggBatch b;
 	uint64		bits[SIFT_WINX_MAX_FILTERS][SIFT_VEC_WORDS];
 } Feed;
 
@@ -374,7 +374,7 @@ feed_next(void *p, SiftWinxBatch *out)
 }
 
 void
-sift_v6_winx_run(MemoryContext cx, const SiftV6Winx *w, const int *part_slot, const int *ord_slot, SiftV6Source *src, const SiftV6Vexpr *filters, SiftWinxEmit emit, void *emit_arg,
+sift_v6_winx_run(MemoryContext cx, const SiftAggWinx *w, const int *part_slot, const int *ord_slot, SiftAggSource *src, const SiftAggVexpr *filters, SiftWinxEmit emit, void *emit_arg,
 				 SiftWinxStats *stats)
 {
 	Feed	   *fd = MemoryContextAllocAligned(cx, sizeof(Feed), _Alignof(Feed), MCXT_ALLOC_ZERO);

@@ -16,13 +16,13 @@
 #include "agg/topn/tourn.h"
 #include "agg/vexpr.h"
 
-typedef struct SiftV6TopNSpec
+typedef struct SiftAggTopNSpec
 {
 	Oid			indexoid;		/* the index, or the sift_table when is_table */
 	bool		is_table;
 	Index		rti;			/* of the table in the query the plan was made for: the Vars of its clauses */
 	int			nkeys;
-	SiftV6Col	key[SIFT_TOURN_MAX_KEYS];
+	SiftAggCol	key[SIFT_TOURN_MAX_KEYS];
 	SiftTournKey order[SIFT_TOURN_MAX_KEYS];
 	Oid			sortop[SIFT_TOURN_MAX_KEYS];
 	Oid			collation[SIFT_TOURN_MAX_KEYS];
@@ -34,32 +34,32 @@ typedef struct SiftV6TopNSpec
 	bool		skips_offset;	/* the node passes over the OFFSET rows itself: the Limit above it has none */
 	char	   *desc;			/* EXPLAIN: the sort keys */
 	const char *serial_because;	/* EXPLAIN VERBOSE: the rule that keeps the scan in one process while the session allows workers (NULL: none) */
-} SiftV6TopNSpec;
+} SiftAggTopNSpec;
 
 /* What a source passed over without reading: partitions and parts whose keys or times leave no row, granules whose zones do */
-typedef struct SiftV6SkipStats
+typedef struct SiftAggSkipStats
 {
 	uint64		partitions;
 	uint64		parts;
 	uint64		granules;
-} SiftV6SkipStats;
+} SiftAggSkipStats;
 
 /* What the device took of the query: its best rows (SiftGpuCand of agg/gpu/scan.h, in order) and the generations of the parts it read, ascending, which the source leaves out */
-typedef struct SiftV6TopNDevice
+typedef struct SiftAggTopNDevice
 {
 	const struct SiftGpuCand *cand;
 	uint32		ncand;
 	const uint64 *skip;
 	int			nskip;
-} SiftV6TopNDevice;
+} SiftAggTopNDevice;
 
 /* The units of the index as the tournament reads them, and the rows of the winners: what the format gives the node */
-typedef struct SiftV6TopNSource
+typedef struct SiftAggTopNSource
 {
 	SiftTournOps ops;
 	void	   *src;
 	/* the rows of the device go to the tournament as the source's own and the parts it read are not scanned; NULL: the source takes nothing of the device */
-	void		(*device) (void *src, const SiftV6TopNDevice *dev);
+	void		(*device) (void *src, const SiftAggTopNDevice *dev);
 	/* queues the partitions and the rows not yet in a part (sift_tourn_push) */
 	void		(*seed) (void *src, SiftTournament *t);
 	/* the columns attnos[0 .. n-1] of the table for a winner, as the Datums of their types (the heap row of its tid, or the leaves of the index) */
@@ -67,10 +67,10 @@ typedef struct SiftV6TopNSource
 	void		(*close) (void *src);
 	/* the heap rows the source read (NULL: it does not count them) */
 	uint64		(*fetches) (void *src);
-	const SiftV6SkipStats *skips;
-	uint64		skipped;		/* the first rows of the order the source passed over unread, of SiftV6TopNSpec.skip: the tournament has rows - skipped */
+	const SiftAggSkipStats *skips;
+	uint64		skipped;		/* the first rows of the order the source passed over unread, of SiftAggTopNSpec.skip: the tournament has rows - skipped */
 	bool		global_order;	/* the winners are read off an order of the key the store keeps (the order arrays of Format 1), not off its parts */
-} SiftV6TopNSource;
+} SiftAggTopNSource;
 
 /* SiftOrderOps.topn_open: in is the columns the quals read; the source offers only the rows that pass quals (NULL: all), which are the clauses of the query (Vars of spec->rti) compiled */
 
@@ -87,10 +87,10 @@ extern char *sift_v6_topn_limit_text(const Node *limit, const Node *offset);
 extern void sift_v6_topn_explain(ExplainState *es, const char *desc, const char *limit);
 extern void sift_v6_topn_explain_fetches(ExplainState *es, uint64 n);
 
-extern List *sift_v6_topn_spec_pack(const SiftV6TopNSpec *s);
-extern SiftV6TopNSpec *sift_v6_topn_spec_unpack(const List *l);
+extern List *sift_v6_topn_spec_pack(const SiftAggTopNSpec *s);
+extern SiftAggTopNSpec *sift_v6_topn_spec_unpack(const List *l);
 
 /* The tournament over the source: the winners in order (valid until sift_tourn_free of *tp) */
-extern const SiftTopNWinRow *sift_v6_topn_run(MemoryContext cxt, const SiftV6TopNSpec *spec, SiftV6TopNSource *src, SiftTournament **tp, uint32 *n);
+extern const SiftTopNWinRow *sift_v6_topn_run(MemoryContext cxt, const SiftAggTopNSpec *spec, SiftAggTopNSource *src, SiftTournament **tp, uint32 *n);
 
 #endif							/* SIFT_AGG_TOPN_TOPN_H */

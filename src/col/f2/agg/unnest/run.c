@@ -15,9 +15,9 @@
 #include "col/f2/store/store.h"
 
 static SiftVecType
-vec_type(SiftV6Class cls)
+vec_type(SiftAggClass cls)
 {
-	return cls == SV6C_F64 ? SVEC_F64 : cls == SV6C_TEXT ? SVEC_STRVIEW : SVEC_I64;
+	return cls == SAGG_C_F64 ? SVEC_F64 : cls == SAGG_C_TEXT ? SVEC_STRVIEW : SVEC_I64;
 }
 
 /* the "<doc>#present" leaf of a shredded document, whose NULL slots are the SQL NULL documents an IS [NOT] NULL of the document tests (agg/plan/qual.c checks it exists); -1: a document stored whole */
@@ -32,7 +32,7 @@ present_leaf(const UnLeaves *r, int attno)
 
 /* the leaf a column of the scan is: the one of a key of a jsonb document a qual or an expression names, the one jleaf names, the presence of a document read whole, or the first one of the attribute */
 static int
-leaf_of(const UnLeaves *r, const SiftV6Col *c)
+leaf_of(const UnLeaves *r, const SiftAggCol *c)
 {
 	int			present;
 
@@ -48,7 +48,7 @@ leaf_of(const UnLeaves *r, const SiftV6Col *c)
 static int
 source_col(UnRun *u, const UnLeaves *r, int leaf, Oid typid)
 {
-	const SiftV6Col c = {.attno = 1,.typid = typid,.jleaf = leaf + 1};
+	const SiftAggCol c = {.attno = 1,.typid = typid,.jleaf = leaf + 1};
 	const int	before = u->ncols;
 	const int	i = sift_f2_unnest_col_index(u, r, &c, false);
 
@@ -58,10 +58,10 @@ source_col(UnRun *u, const UnLeaves *r, int leaf, Oid typid)
 }
 
 /* the vector a leaf of the given store decodes to */
-static SiftV6Class
+static SiftAggClass
 leaf_class(const SiftColDef *d)
 {
-	return d->store == SIFT_COLS_STR ? SV6C_TEXT : d->store == SIFT_COLS_F8 ? SV6C_F64 : SV6C_I64;
+	return d->store == SIFT_COLS_STR ? SAGG_C_TEXT : d->store == SIFT_COLS_F8 ? SAGG_C_F64 : SAGG_C_I64;
 }
 
 /* the column of the batch that is whether the document has the key of a leaf (jsonb_exists): a key-presence mask of the pull, beside which the pull decodes the leaf as it stores it */
@@ -79,7 +79,7 @@ presence_col(UnRun *u, const UnLeaves *r, int leaf)
 }
 
 int
-sift_f2_unnest_col_index(UnRun *u, const UnLeaves *r, const SiftV6Col *c, bool month)
+sift_f2_unnest_col_index(UnRun *u, const UnLeaves *r, const SiftAggCol *c, bool month)
 {
 	const int	leaf = leaf_of(r, c);
 	const char *key;
@@ -89,7 +89,7 @@ sift_f2_unnest_col_index(UnRun *u, const UnLeaves *r, const SiftV6Col *c, bool m
 		return sift_f2_unnest_member_col(u, r, c);
 	if (sift_v6_vatt_is_member(c->attno))
 	{
-		const SiftV6Col m = sift_v6_member_col(u->spec, c->attno);
+		const SiftAggCol m = sift_v6_member_col(u->spec, c->attno);
 
 		return sift_f2_unnest_member_col(u, r, &m);
 	}
@@ -115,7 +115,7 @@ sift_f2_unnest_col_index(UnRun *u, const UnLeaves *r, const SiftV6Col *c, bool m
 
 /* the vector of the pipe a column of the statement is read from: a column of the table, the column of the element, or what the pairs compute from them */
 static int
-slot_of(UnRun *u, const UnLeaves *r, const SiftV6Col *c, bool month)
+slot_of(UnRun *u, const UnLeaves *r, const SiftAggCol *c, bool month)
 {
 	if (sift_v6_col_is_flag(c))
 	{
@@ -124,61 +124,61 @@ slot_of(UnRun *u, const UnLeaves *r, const SiftV6Col *c, bool month)
 	}
 	if (c->derive > 0)
 		return u->ncols + u->nel + c->derive - 1;
-	if (c->src == SV6SRC_ELEM)
+	if (c->src == SAGG_SRC_ELEM)
 	{
 		u->eused[c->slot] = true;
 		return u->ncols + c->slot;
 	}
-	if (c->src == SV6SRC_DIM)
+	if (c->src == SAGG_SRC_DIM)
 		return sift_v6_pipe_dim_slot(u->pipe, c->dim, c->slot);
 	return sift_f2_unnest_col_index(u, r, c, month);
 }
 
 /* Each column of the table the pairs of spec read (a key with month: its month is the key) */
-typedef void (*UnColFn) (void *arg, const SiftV6Col *c, bool month);
+typedef void (*UnColFn) (void *arg, const SiftAggCol *c, bool month);
 
 static void
-attr_cols(const SiftV6Spec *spec, UnColFn fn, void *arg)
+attr_cols(const SiftAggSpec *spec, UnColFn fn, void *arg)
 {
-	const SiftV6Ext *x = spec->ext;
+	const SiftAggExt *x = spec->ext;
 
 	for (int i = 0; i < spec->nkeys; i++)
-		if (spec->key[i].src == SV6SRC_ATTR && spec->key[i].derive == 0)
+		if (spec->key[i].src == SAGG_SRC_ATTR && spec->key[i].derive == 0)
 			fn(arg, &spec->key[i], sift_v6_key_bin(spec, i) != NULL);
 	for (int v = 0; v < sift_v6_spec_nvec(spec); v++)
-		if (sift_v6_vec_col(spec, v) != NULL && sift_v6_vec_col(spec, v)->src == SV6SRC_ATTR && sift_v6_vec_col(spec, v)->derive == 0 && !sift_v6_col_is_flag(sift_v6_vec_col(spec, v)))
+		if (sift_v6_vec_col(spec, v) != NULL && sift_v6_vec_col(spec, v)->src == SAGG_SRC_ATTR && sift_v6_vec_col(spec, v)->derive == 0 && !sift_v6_col_is_flag(sift_v6_vec_col(spec, v)))
 			fn(arg, sift_v6_vec_col(spec, v), false);
 	for (int d = 0; d < x->ndims; d++)
 		for (int k = 0; k < x->dim[d].nkeys; k++)
-			if (sift_v6_xdim_key_is_col(&x->dim[d], k) && x->dim[d].fsrc[k] == SV6SRC_ATTR)
+			if (sift_v6_xdim_key_is_col(&x->dim[d], k) && x->dim[d].fsrc[k] == SAGG_SRC_ATTR)
 			{
-				const SiftV6Col key = sift_v6_xdim_key_col(&x->dim[d], k);
+				const SiftAggCol key = sift_v6_xdim_key_col(&x->dim[d], k);
 
 				fn(arg, &key, false);
 			}
 	for (int i = 0; i < x->nrcol; i++)
-		if (x->rcol[i].src == SV6SRC_ATTR && x->rcol[i].derive == 0 && !sift_v6_col_is_flag(&x->rcol[i]))
+		if (x->rcol[i].src == SAGG_SRC_ATTR && x->rcol[i].derive == 0 && !sift_v6_col_is_flag(&x->rcol[i]))
 			fn(arg, &x->rcol[i], false);
 	for (int k = 0; k < spec->nderive; k++)
 	{
-		const SiftV6Derive *d = &spec->derive[k];
+		const SiftAggDerive *d = &spec->derive[k];
 
 		if (d->kind == SVD_PG_EXPR)
 		{
-			SiftV6PgItem it;
+			SiftAggPgItem it;
 
 			sift_v6_pgexpr_item(spec, d, &it);
 			for (int c = 0; c < it.nin; c++)
-				if (it.col[c].src == SV6SRC_ATTR && !sift_v6_col_is_flag(&it.col[c]))
+				if (it.col[c].src == SAGG_SRC_ATTR && !sift_v6_col_is_flag(&it.col[c]))
 					fn(arg, &it.col[c], false);
 			continue;
 		}
 		for (int c = 0; c <= d->ncond; c++)
-			if ((c == 0 ? d->src : d->cond[c - 1]).src == SV6SRC_ATTR && !sift_v6_col_is_flag(c == 0 ? &d->src : &d->cond[c - 1]))
+			if ((c == 0 ? d->src : d->cond[c - 1]).src == SAGG_SRC_ATTR && !sift_v6_col_is_flag(c == 0 ? &d->src : &d->cond[c - 1]))
 				fn(arg, c == 0 ? &d->src : &d->cond[c - 1], false);
 	}
 	for (int i = 0; x->where != NIL && i < spec->nfcols; i++)
-		if (spec->fcol[i].src == SV6SRC_ATTR && !sift_v6_col_is_flag(&spec->fcol[i]))
+		if (spec->fcol[i].src == SAGG_SRC_ATTR && !sift_v6_col_is_flag(&spec->fcol[i]))
 			fn(arg, &spec->fcol[i], false);
 }
 
@@ -189,7 +189,7 @@ typedef struct ColsOf
 } ColsOf;
 
 static void
-add_col(void *arg, const SiftV6Col *c, bool month)
+add_col(void *arg, const SiftAggCol *c, bool month)
 {
 	const ColsOf *co = arg;
 
@@ -204,8 +204,8 @@ setup_cols(UnRun *u, const UnLeaves *r)
 	{
 		for (int c = 0; c < u->x->test[k].ncmps; c++)
 		{
-			const SiftV6XCmp *cmp = &u->x->test[k].cmp[c];
-			const SiftV6Col outer = {.attno = cmp->outer,.typid = cmp->outer_type};
+			const SiftAggXCmp *cmp = &u->x->test[k].cmp[c];
+			const SiftAggCol outer = {.attno = cmp->outer,.typid = cmp->outer_type};
 
 			u->outer_slot[k * SIFT_AGG_XCMPS + c] = sift_f2_unnest_col_index(u, r, &outer, false);
 		}
@@ -230,7 +230,7 @@ pull_spec(const UnRun *u)
 	{
 		const UnStream *st = &u->st[s];
 
-		ps.group[s] = (SiftF2PullGroup) {.leaf = st->el->group_leaf,.image = st->el->image,.absent_empty = st->el->fn != SV6E_PATH,.nchild = st->nchild};
+		ps.group[s] = (SiftF2PullGroup) {.leaf = st->el->group_leaf,.image = st->el->image,.absent_empty = st->el->fn != SAGG_E_PATH,.nchild = st->nchild};
 		for (int c = 0; c < st->nchild; c++)
 			ps.group[s].child[c] = (SiftF2PullCol) {.leaf = st->el->col_leaf[c],.type = st->ctype[c],.kind = st->el->col_kind[c],.int_bits = (uint8) sift_v6_elem_int_bits(st->el, c),.null_raises = sift_v6_elem_null_cast_raises(st->el, c)};
 	}
@@ -244,23 +244,23 @@ pull_spec(const UnRun *u)
 static void
 bind_pg(UnRun *u, const UnLeaves *r, int k)
 {
-	SiftV6PgItem it;
-	SiftV6PgIn	pin[SIFT_AGG_MAX_COLS];
+	SiftAggPgItem it;
+	SiftAggPgIn	pin[SIFT_AGG_MAX_COLS];
 
 	sift_v6_pgexpr_item(u->spec, &u->spec->derive[k], &it);
 	for (int c = 0; c < it.nin; c++)
 	{
 		u->pgslot[k][c] = slot_of(u, r, &it.col[c], false);
-		pin[c] = (SiftV6PgIn) {.typid = it.col[c].typid,.scale = it.col[c].scale};
+		pin[c] = (SiftAggPgIn) {.typid = it.col[c].typid,.scale = it.col[c].scale};
 	}
 	u->pg[k] = sift_v6_pgexpr_of(CurrentMemoryContext, u->spec, &u->spec->derive[k], &it, pin);
 	sift_vx_out_init(&u->pgout[k], CurrentMemoryContext);
 }
 
 static void
-setup_pipe(UnRun *u, const UnLeaves *r, SiftV6Group *g, const SiftV6StarRun *star)
+setup_pipe(UnRun *u, const UnLeaves *r, SiftAggGroup *g, const SiftAggStarRun *star)
 {
-	const SiftV6Spec *spec = u->spec;
+	const SiftAggSpec *spec = u->spec;
 	SiftVecType type[OUT_SLOTS];
 	const int	nslots = u->ncols + u->nel + spec->nderive + u->ntests + (u->x->elem.semi ? 1 : 0);
 
@@ -283,7 +283,7 @@ setup_pipe(UnRun *u, const UnLeaves *r, SiftV6Group *g, const SiftV6StarRun *sta
 		for (int k = 0; k < u->x->dim[d].nkeys; k++)
 			if (sift_v6_xdim_key_is_col(&u->x->dim[d], k))
 			{
-				const SiftV6Col key = sift_v6_xdim_key_col(&u->x->dim[d], k);
+				const SiftAggCol key = sift_v6_xdim_key_col(&u->x->dim[d], k);
 
 				u->pipe->fslot[d][k] = slot_of(u, r, &key, false);
 			}
@@ -293,13 +293,13 @@ setup_pipe(UnRun *u, const UnLeaves *r, SiftV6Group *g, const SiftV6StarRun *sta
 		u->pipe->key_slot[i] = slot_of(u, r, &spec->key[i], sift_v6_key_bin(spec, i) != NULL);
 	for (int v = 0; v < sift_v6_spec_nvec(spec); v++)
 	{
-		const SiftV6Col *c = sift_v6_vec_col(spec, v);
+		const SiftAggCol *c = sift_v6_vec_col(spec, v);
 
 		u->pipe->arg_slot[v] = c == NULL ? -1 : slot_of(u, r, c, false);
 	}
 	for (int k = 0; k < spec->nderive; k++)
 	{
-		const SiftV6Derive *d = &spec->derive[k];
+		const SiftAggDerive *d = &spec->derive[k];
 		UnArith    *ar = &u->arith[k];
 
 		if (d->kind == SVD_PG_EXPR)
@@ -310,7 +310,7 @@ setup_pipe(UnRun *u, const UnLeaves *r, SiftV6Group *g, const SiftV6StarRun *sta
 		ar->nin = d->ncond + 1;
 		for (int c = 0; c < ar->nin; c++)
 		{
-			const SiftV6Col *col = c == 0 ? &d->src : &d->cond[c - 1];
+			const SiftAggCol *col = c == 0 ? &d->src : &d->cond[c - 1];
 
 			ar->in[c] = slot_of(u, r, col, false);
 			ar->f64[c] = col->typid == FLOAT8OID;
@@ -424,7 +424,7 @@ decide_tests(UnRun *u, const SiftF2ExtBatch *b)
 {
 	const uint32 words = (b->n + 63) / 64;
 	SiftVec		ev[SIFT_AGG_XSTREAMS][SIFT_AGG_XELEM_COLS];
-	SiftV6StreamIn in[SIFT_AGG_XSTREAMS];
+	SiftAggStreamIn in[SIFT_AGG_XSTREAMS];
 
 	memset(u->held, 0, sizeof(u->held));
 	memset(u->failed, 0, sizeof(u->failed));
@@ -433,14 +433,14 @@ decide_tests(UnRun *u, const SiftF2ExtBatch *b)
 		if (b->elem[s].layout.n_parents < (uint32) b->n)
 			return;
 		elem_vecs(u, s, &b->elem[s], ev[s]);
-		in[s] = (SiftV6StreamIn) {.lay = &b->elem[s].layout,.doc_valid = b->elem[s].doc_valid,.ev = ev[s]};
+		in[s] = (SiftAggStreamIn) {.lay = &b->elem[s].layout,.doc_valid = b->elem[s].doc_valid,.ev = ev[s]};
 	}
 	for (uint32 w = 0; w < words; w++)
 		u->held[w] = u->bs.mask[w] & ~b->elem->poison[w];
 	sift_v6_row_tests_eval(u->tests, in, b->col, u->outer_slot, u->held, u->yes, u->known);
 	for (int k = 0; k < u->ntests; k++)
 	{
-		const SiftV6XTest *xt = &u->x->test[k];
+		const SiftAggXTest *xt = &u->x->test[k];
 		const SiftVec *doc = u->doc_slot[k] >= 0 ? &b->col[u->doc_slot[k]] : NULL;
 
 		for (uint32 w = 0; doc != NULL && w < words; w++)
@@ -572,9 +572,9 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 static bool
 par_plain(const UnRun *u)
 {
-	const SiftV6ElemFn fn = u->x->elem.fn;
+	const SiftAggElemFn fn = u->x->elem.fn;
 
-	if ((fn != SV6E_UNNEST && fn != SV6E_RECORDSET) || u->ntests > 0 || u->bq != NULL || u->row_slot >= 0 || u->spec->nderive > 0 || u->x->ndims > 0 ||
+	if ((fn != SAGG_E_UNNEST && fn != SAGG_E_RECORDSET) || u->ntests > 0 || u->bq != NULL || u->row_slot >= 0 || u->spec->nderive > 0 || u->x->ndims > 0 ||
 		(u->eev != NULL && sift_v6_elem_eval_pg(u->eev)))
 		return false;
 	for (int i = 0; i < u->ncols; i++)
@@ -716,9 +716,9 @@ par_redo(void *arg)
 
 /* true: every row is in the groups of g */
 static bool
-unnest_par(UnRun *u, SiftV6Group *g)
+unnest_par(UnRun *u, SiftAggGroup *g)
 {
-	SiftV6UnnestSrc src;
+	SiftAggUnnestSrc src;
 	uint32		eused = 0;
 
 	if (!par_plain(u))
@@ -726,7 +726,7 @@ unnest_par(UnRun *u, SiftV6Group *g)
 	for (int c = 0; c < u->nel; c++)
 		eused |= (uint32) u->eused[c] << c;
 	u->pairs = sift_un_pairs_new(CurrentMemoryContext, u->pipe, u->ncols, u->nel, eused);
-	src = (SiftV6UnnestSrc) {.next = par_next_batch,.fold = par_fold_pairs,.redo = par_redo,.elem_keep = par_elem_keep,.pairs = u->pairs,.pipe = u->pipe,.nel = u->nel,.eused = eused,
+	src = (SiftAggUnnestSrc) {.next = par_next_batch,.fold = par_fold_pairs,.redo = par_redo,.elem_keep = par_elem_keep,.pairs = u->pairs,.pipe = u->pipe,.nel = u->nel,.eused = eused,
 		.left = u->x->elem.left,.arg = u};
 	return sift_v6_unnest_par(u->spec, g, u->host, &src);
 }
@@ -734,7 +734,7 @@ unnest_par(UnRun *u, SiftV6Group *g)
 static void
 setup_clauses(UnRun *u, const UnLeaves *r)
 {
-	const SiftV6Spec *spec = u->spec;
+	const SiftAggSpec *spec = u->spec;
 	bool		bound;
 	int			k = 0;
 
@@ -749,7 +749,7 @@ setup_clauses(UnRun *u, const UnLeaves *r)
 		{
 			const bool	flag = sift_v6_col_is_flag(&spec->fcol[i]);
 
-			u->wcol[i] = spec->fcol[i].src == SV6SRC_ATTR && !flag ? sift_f2_unnest_col_index(u, r, &spec->fcol[i], false) : -1;
+			u->wcol[i] = spec->fcol[i].src == SAGG_SRC_ATTR && !flag ? sift_f2_unnest_col_index(u, r, &spec->fcol[i], false) : -1;
 			if (flag)
 			{
 				u->flag_used[spec->fcol[i].attno - SIFT_AGG_XFLAG_VATT] = true;
@@ -779,7 +779,7 @@ static void
 stream_init(UnRun *u, int s, AttrNumber heap_att)
 {
 	UnStream   *st = &u->st[s];
-	const SiftV6XElem *el = sift_v6_ext_stream(u->x, s);
+	const SiftAggXElem *el = sift_v6_ext_stream(u->x, s);
 
 	st->el = el;
 	st->nchild = el->ncols;
@@ -789,14 +789,14 @@ stream_init(UnRun *u, int s, AttrNumber heap_att)
 		st->etype[c] = vec_type(sift_v6_class(el->col_type[c]));
 	}
 	st->heap_att = heap_att;
-	if (el->fn == SV6E_UNNEST)
+	if (el->fn == SAGG_E_UNNEST)
 		get_typlenbyvalalign(el->type, &st->typlen, &st->typbyval, &st->typalign);
 	else if (!sift_v6_elem_fn_tests_only(el->fn))
 		st->rec = sift_v6_recfn_new(CurrentMemoryContext, el, sift_v6_ext_stream_names(u->x, s));
 }
 
 static void
-unrun_init(UnRun *u, const SiftV6Spec *spec, Relation heap, SiftV6ScanStats *stats)
+unrun_init(UnRun *u, const SiftAggSpec *spec, Relation heap, SiftAggScanStats *stats)
 {
 	u->spec = spec;
 	u->row_slot = -1;
@@ -896,8 +896,8 @@ host_leaves(Relation host, bool table)
 }
 
 void
-sift_f2_unnest_open(UnRun *u, const SiftV6Spec *spec, SiftV6Group *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftV6ScanStats *stats,
-					SiftV6StarRun *star)
+sift_f2_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats,
+					SiftAggStarRun *star)
 {
 	UnLeaves	r;
 
@@ -925,11 +925,11 @@ sift_f2_unnest_pull_end(UnRun *u)
 }
 
 void
-sift_v6_unnest_run(const SiftV6Spec *spec, SiftV6Group *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftV6ScanStats *stats, SiftV6StarRun *star)
+sift_v6_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats, SiftAggStarRun *star)
 {
 	UnRun		run;
 	UnRun	   *u = &run;
-	SiftV6MapPreagg *map;
+	SiftAggMapPreagg *map;
 	const SiftF2ExtBatch *b;
 
 	sift_f2_unnest_open(u, spec, g, heap, index, keys, nkeys, snap, stats, star);

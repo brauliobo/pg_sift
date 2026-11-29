@@ -676,7 +676,7 @@ score_outside_aggs(Node *n, Index *relid)
 }
 
 static void
-add_agg_path(HybridPlan *h, const SiftHybridEst *e, SiftHybridDir dir, double cost, RelOptInfo *out, const SiftV6Spec *spec, List *scan_tlist, List *group_exprs, List *having)
+add_agg_path(HybridPlan *h, const SiftHybridEst *e, SiftHybridDir dir, double cost, RelOptInfo *out, const SiftAggSpec *spec, List *scan_tlist, List *group_exprs, List *having)
 {
 	CustomPath *cp = makeNode(CustomPath);
 	List	   *ints = list_make5_int(dir, h->store.is_table ? SIFT_HYB_HOST_TABLE : SIFT_HYB_HOST_COL, (int) h->text->indexoid,
@@ -715,7 +715,7 @@ or_columns_readable(HybridPlan *h, List *scan_tlist)
 static void
 sift_hybrid_or_agg_path(HybridPlan *h, RelOptInfo *rel, RelOptInfo *out, void *extra)
 {
-	SiftV6Spec	spec;
+	SiftAggSpec	spec;
 	List	   *scan_tlist,
 			   *group_exprs;
 	SiftHybridEst e;
@@ -733,7 +733,7 @@ static void
 sift_hybrid_agg_paths(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, void *extra)
 {
 	HybridPlan	h = {.root = root,.rel = rel};
-	SiftV6Spec	spec;
+	SiftAggSpec	spec;
 	List	   *scan_tlist,
 			   *group_exprs;
 	SiftHybridEst e;

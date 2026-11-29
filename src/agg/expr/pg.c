@@ -203,12 +203,12 @@ sift_v6_pgexpr_renumber(const Expr *e, Index relid, Index elem_relid, const List
 }
 
 bool
-sift_v6_pgexpr_derive_of(PlannerInfo *root, const SiftV6Resolver *rs, Index relid, Expr *e, bool needs_column, SiftV6Derive *d, Oid *restype, List **items)
+sift_v6_pgexpr_derive_of(PlannerInfo *root, const SiftAggResolver *rs, Index relid, Expr *e, bool needs_column, SiftAggDerive *d, Oid *restype, List **items)
 {
 	List	   *vars;
 	List	   *ints;
 	List	   *item;
-	SiftV6Col	col;
+	SiftAggCol	col;
 	int			at = 0;
 
 	if (IsA(e, Var) || !sift_v6_pgexpr_plan_ok(root, e) || !sift_v6_pgexpr_vars(e, relid, rs->elem_relid, &vars) || (vars == NIL && needs_column))
@@ -238,7 +238,7 @@ sift_v6_pgexpr_derive_of(PlannerInfo *root, const SiftV6Resolver *rs, Index reli
 }
 
 void
-sift_v6_pgexpr_item_at(const SiftV6Spec *s, int at, SiftV6PgItem *out)
+sift_v6_pgexpr_item_at(const SiftAggSpec *s, int at, SiftAggPgItem *out)
 {
 	const List *item = list_nth(s->pgexpr, at);
 	const List *ints = lsecond(item);
@@ -250,30 +250,30 @@ sift_v6_pgexpr_item_at(const SiftV6Spec *s, int at, SiftV6PgItem *out)
 	{
 		const int	at = 1 + SIFT_AGG_PGX_INTS * i;
 
-		out->col[i] = (SiftV6Col) {.attno = list_nth_int(ints, at),.typid = (Oid) list_nth_int(ints, at + 1),.scale = list_nth_int(ints, at + 2),
-		.src = (SiftV6Src) list_nth_int(ints, at + 3),.slot = list_nth_int(ints, at + 4)};
+		out->col[i] = (SiftAggCol) {.attno = list_nth_int(ints, at),.typid = (Oid) list_nth_int(ints, at + 1),.scale = list_nth_int(ints, at + 2),
+		.src = (SiftAggSrc) list_nth_int(ints, at + 3),.slot = list_nth_int(ints, at + 4)};
 	}
 }
 
 SiftVecType
-sift_v6_pgexpr_vec_type(const SiftV6Spec *s, const SiftV6Derive *d)
+sift_v6_pgexpr_vec_type(const SiftAggSpec *s, const SiftAggDerive *d)
 {
-	SiftV6PgItem it;
+	SiftAggPgItem it;
 
 	sift_v6_pgexpr_item(s, d, &it);
 	return sift_v6_type_native(it.restype) ? sift_v6_result_vec_type(it.restype) : SVEC_DATUM;
 }
 
 void
-sift_v6_pgexpr_item(const SiftV6Spec *s, const SiftV6Derive *d, SiftV6PgItem *out)
+sift_v6_pgexpr_item(const SiftAggSpec *s, const SiftAggDerive *d, SiftAggPgItem *out)
 {
 	sift_v6_pgexpr_item_at(s, (int) d->aux, out);
 }
 
 bool
-sift_v6_pgexpr_sourceless(const SiftV6Spec *s, const SiftV6Derive *d)
+sift_v6_pgexpr_sourceless(const SiftAggSpec *s, const SiftAggDerive *d)
 {
-	SiftV6PgItem it;
+	SiftAggPgItem it;
 
 	if (d->kind != SVD_PG_EXPR)
 		return false;
@@ -303,12 +303,12 @@ leader_only(PlannerInfo *root, Node *e)
 }
 
 const char *
-sift_v6_spec_serial_why(PlannerInfo *root, const SiftV6Spec *s)
+sift_v6_spec_serial_why(PlannerInfo *root, const SiftAggSpec *s)
 {
 	if (s->constant_groups)
 		return "its group keys read no column: the one group is a row of the process that read some";
 	for (int j = 0; j < s->naggs; j++)
-		if (s->agg[j].kind == SV6_PCT_CONT)
+		if (s->agg[j].kind == SAGG_PCT_CONT)
 			return "percentile_cont keeps the values of a group in the memory of the process that read them";
 	for (int i = 0; i < s->nkeys; i++)
 		if (sift_v6_key_generic(s, &s->key[i]))
@@ -323,7 +323,7 @@ sift_v6_spec_serial_why(PlannerInfo *root, const SiftV6Spec *s)
 }
 
 SiftVecType
-sift_v6_derive_vec_type(const SiftV6Spec *s, const SiftV6Derive *d)
+sift_v6_derive_vec_type(const SiftAggSpec *s, const SiftAggDerive *d)
 {
 	switch (d->kind)
 	{
@@ -338,26 +338,26 @@ sift_v6_derive_vec_type(const SiftV6Spec *s, const SiftV6Derive *d)
 }
 
 bool
-sift_v6_derive_vec_typed(const SiftV6Derive *d)
+sift_v6_derive_vec_typed(const SiftAggDerive *d)
 {
 	return d->kind != SVD_NUM_EXPR && d->kind != SVD_ARITH;
 }
 
 bool
-sift_v6_spec_pg_reads(const SiftV6Spec *s)
+sift_v6_spec_pg_reads(const SiftAggSpec *s)
 {
 	return s->pgexpr != NIL || s->vqual != NIL;
 }
 
 int
-sift_v6_spec_pg_inputs(const SiftV6Spec *s)
+sift_v6_spec_pg_inputs(const SiftAggSpec *s)
 {
 	int			n = 0;
 
 	for (int k = 0; k < s->nderive; k++)
 		if (s->derive[k].kind == SVD_PG_EXPR)
 		{
-			SiftV6PgItem it;
+			SiftAggPgItem it;
 
 			sift_v6_pgexpr_item(s, &s->derive[k], &it);
 			n += it.nin;
@@ -365,17 +365,17 @@ sift_v6_spec_pg_inputs(const SiftV6Spec *s)
 	return n;
 }
 
-SiftV6PgExpr *
-sift_v6_pgexpr_open(MemoryContext cx, PlanState *ps, Expr *e, int nin, const SiftV6PgIn *in)
+SiftAggPgExpr *
+sift_v6_pgexpr_open(MemoryContext cx, PlanState *ps, Expr *e, int nin, const SiftAggPgIn *in)
 {
-	SiftV6PgExpr *x = MemoryContextAllocZero(cx, sizeof(SiftV6PgExpr));
+	SiftAggPgExpr *x = MemoryContextAllocZero(cx, sizeof(SiftAggPgExpr));
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	TupleDesc	desc = CreateTemplateTupleDesc(Max(nin, 1));
 
 	Assert(nin <= SIFT_AGG_MAX_COLS);
 	x->cx = cx;
 	x->nin = nin;
-	memcpy(x->in, in, nin * sizeof(SiftV6PgIn));
+	memcpy(x->in, in, nin * sizeof(SiftAggPgIn));
 	for (int i = 0; i < nin; i++)
 	{
 		x->in[i].typid = getBaseType(in[i].typid);
@@ -399,7 +399,7 @@ sift_v6_pgexpr_open(MemoryContext cx, PlanState *ps, Expr *e, int nin, const Sif
 }
 
 static void
-eval_rows(SiftV6PgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs)
+eval_rows(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs)
 {
 	ExprContext *ec = x->econtext;
 	TupleTableSlot *slot = x->slot;
@@ -422,7 +422,7 @@ eval_rows(SiftV6PgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs)
 }
 
 void
-sift_v6_pgexpr_eval(SiftV6PgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs)
+sift_v6_pgexpr_eval(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs)
 {
 	SiftBatchSel heads;
 	uint16		head_of[SIFT_VEC_LEN];
@@ -447,7 +447,7 @@ sift_v6_pgexpr_eval(SiftV6PgExpr *x, const SiftVec *const *in, const SiftBatchSe
 }
 
 static void
-resolve_result(SiftV6PgExpr *x)
+resolve_result(SiftAggPgExpr *x)
 {
 	x->res_of = x->restype;
 	x->res_native = sift_v6_type_native(x->restype);
@@ -458,7 +458,7 @@ resolve_result(SiftV6PgExpr *x)
 }
 
 void
-sift_v6_pgexpr_derive(SiftV6PgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs, SiftVxOut *out)
+sift_v6_pgexpr_derive(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs, SiftVxOut *out)
 {
 	const Oid	restype = x->restype;
 	bool		native,
@@ -490,27 +490,27 @@ sift_v6_pgexpr_derive(SiftV6PgExpr *x, const SiftVec *const *in, const SiftBatch
 	.type = native ? sift_v6_result_vec_type(restype) : SVEC_DATUM,.typid = native ? InvalidOid : restype,.typlen = x->res_typlen,.typbyval = x->res_typbyval};
 }
 
-SiftV6PgExpr *
-sift_v6_pgexpr_bind(MemoryContext cx, const SiftV6Spec *s, const SiftV6Derive *d, SiftV6BqCol col, void *arg, const SiftVec **in)
+SiftAggPgExpr *
+sift_v6_pgexpr_bind(MemoryContext cx, const SiftAggSpec *s, const SiftAggDerive *d, SiftAggBqCol col, void *arg, const SiftVec **in)
 {
-	SiftV6PgItem it;
-	SiftV6PgIn	pin[SIFT_AGG_MAX_COLS];
+	SiftAggPgItem it;
+	SiftAggPgIn	pin[SIFT_AGG_MAX_COLS];
 
 	sift_v6_pgexpr_item(s, d, &it);
 	for (int i = 0; i < it.nin; i++)
 	{
-		const SiftV6InCol c = {.attno = it.col[i].attno,.typid = it.col[i].typid,.scale = it.col[i].scale};
+		const SiftAggInCol c = {.attno = it.col[i].attno,.typid = it.col[i].typid,.scale = it.col[i].scale};
 
 		in[i] = col(arg, &c);
-		pin[i] = (SiftV6PgIn) {.typid = it.col[i].typid,.scale = it.col[i].scale};
+		pin[i] = (SiftAggPgIn) {.typid = it.col[i].typid,.scale = it.col[i].scale};
 	}
 	return sift_v6_pgexpr_of(cx, s, d, &it, pin);
 }
 
-SiftV6PgExpr *
-sift_v6_pgexpr_of(MemoryContext cx, const SiftV6Spec *s, const SiftV6Derive *d, const SiftV6PgItem *it, const SiftV6PgIn *pin)
+SiftAggPgExpr *
+sift_v6_pgexpr_of(MemoryContext cx, const SiftAggSpec *s, const SiftAggDerive *d, const SiftAggPgItem *it, const SiftAggPgIn *pin)
 {
-	SiftV6PgExpr *x;
+	SiftAggPgExpr *x;
 
 	if (s->exec != NULL && s->exec->item[d->aux] != NULL)
 		return s->exec->item[d->aux];

@@ -19,16 +19,16 @@
 #include "agg/pipe.h"
 #include "core/par/pin.h"
 
-typedef struct SiftV6PinRun SiftV6PinRun;
+typedef struct SiftAggPinRun SiftAggPinRun;
 
 /* A column of the batch of a scan: its leaf, and whether it is an integer without a scale that a thread decodes as the scan does */
-typedef struct SiftV6PinCol
+typedef struct SiftAggPinCol
 {
 	int			leaf;
 	bool		plain_int;
-} SiftV6PinCol;
+} SiftAggPinCol;
 
-typedef struct SiftV6PinDesc
+typedef struct SiftAggPinDesc
 {
 	const char *name;
 	SiftParGroupSpec gs;
@@ -42,14 +42,14 @@ typedef struct SiftV6PinDesc
 	/* The leader: a group, or a partial aggregate of one, to add to the groups of the statement */
 	void		(*fold) (void *arg, const SiftParGroupRow *row);
 	void	   *arg;
-	SiftV6Group *bulk;			/* the groups of the statement when fold adds each group to them once and no two groups have a key alike: they are kept as they come (sift_v6_group_bulk_begin); NULL: folded */
-} SiftV6PinDesc;
+	SiftAggGroup *bulk;			/* the groups of the statement when fold adds each group to them once and no two groups have a key alike: they are kept as they come (sift_v6_group_bulk_begin); NULL: folded */
+} SiftAggPinDesc;
 
 /* The window of the statement's index with the run of d over it (d is copied): the scan offers its granules to sift_v6_pinrun_window */
-extern SiftV6PinRun *sift_v6_pinrun_new(const SiftV6PinDesc *d, const SiftV6Spec *spec, SiftV6ScanStats *stats, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg);
-extern SiftPinWin *sift_v6_pinrun_window(SiftV6PinRun *r);
+extern SiftAggPinRun *sift_v6_pinrun_new(const SiftAggPinDesc *d, const SiftAggSpec *spec, SiftAggScanStats *stats, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg);
+extern SiftPinWin *sift_v6_pinrun_window(SiftAggPinRun *r);
 /* The scan has read every part: the threads fold the granules handed over (or the scan does), and every group is in the groups of the statement. Before the scan ends */
-extern void sift_v6_pinrun_end(SiftV6PinRun *r);
+extern void sift_v6_pinrun_end(SiftAggPinRun *r);
 
 /*
  * What every fill starts with (pure C): the rows of the granule that its deletion vector and predicates leave, as a bitmap of SIFT_PIN_ACTIVE_WORDS words in *active, and the leaves leaf[i] decoded for
@@ -58,15 +58,15 @@ extern void sift_v6_pinrun_end(SiftV6PinRun *r);
 extern bool sift_v6_pin_slot_cols(const SiftPinSlot *sl, SiftArena *a, SiftErr *err, const int *leaf, int nleaves, const bool *codes, ColView *cv, uint64 **active, uint32 *nact);
 
 /* The group of a run of the words of agg/par/wordsink.h, in the form the statement's groups take */
-extern void sift_v6_pin_fold_words(SiftV6Group *g, const SiftV6Spec *spec, const SiftParWordShape *sh, const SiftParGroupRow *row);
+extern void sift_v6_pin_fold_words(SiftAggGroup *g, const SiftAggSpec *spec, const SiftParWordShape *sh, const SiftParGroupRow *row);
 
 /* The statements the operators of this directory take: begin is NULL for the others, or when the backend has no threads for them */
-extern bool sift_v6_pin_wanted(const SiftV6Spec *spec);
-extern SiftV6PinRun *sift_v6_pin_begin(const SiftV6Spec *spec, SiftV6Group *g, SiftV6ScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg,
-									   const SiftV6Pipe *pipe, const SiftV6PinCol *cols, int ncols);
+extern bool sift_v6_pin_wanted(const SiftAggSpec *spec);
+extern SiftAggPinRun *sift_v6_pin_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg,
+									   const SiftAggPipe *pipe, const SiftAggPinCol *cols, int ncols);
 
 /* The group of a run, in the key and accumulator form the statement's groups take: the counts and sums of the aggregates are in the sums of the row as sh says, or (NULL) in the order of the aggregates */
-extern void sift_v6_pin_fold_row(SiftV6Group *g, const SiftV6Spec *spec, const SiftParGroupRow *row, const int64 *key, const SiftV6StrIn *str, uint64 key_nulls,
+extern void sift_v6_pin_fold_row(SiftAggGroup *g, const SiftAggSpec *spec, const SiftParGroupRow *row, const int64 *key, const SiftAggStrIn *str, uint64 key_nulls,
 									 const SiftParWordShape *sh);
 
 #endif							/* SIFT_AGG_PAR_PINRUN_H */

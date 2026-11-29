@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/unnest/where.c - the quals of the table an unnest reads (SiftV6Ext.where) as predicates of the leaves of the index, and the equalities of the elements every row it keeps has
+ * col/f2/agg/unnest/where.c - the quals of the table an unnest reads (SiftAggExt.where) as predicates of the leaves of the index, and the equalities of the elements every row it keeps has
  * (sift_v6_ext_required_elems) as predicates of the element leaves, which the pull of the unnest prunes its granules by.
  */
 /* check-memory: allow-allocs the keys and predicates follow the quals of one statement */
@@ -99,7 +99,7 @@ leaf_takes(const SiftColDef *def, SiftStarCls cls)
  * when a row with no element is kept (LEFT JOIN LATERAL), whose rows a granule of no matching element still gives.
  */
 void
-sift_f2_unnest_elem_preds(UnRun *u, const UnLeaves *r, SiftV6StarRun *star, SiftF2PullSpec *ps)
+sift_f2_unnest_elem_preds(UnRun *u, const UnLeaves *r, SiftAggStarRun *star, SiftF2PullSpec *ps)
 {
 	int			elem[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS],
 				key[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS],

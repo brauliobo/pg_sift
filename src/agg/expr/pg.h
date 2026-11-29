@@ -23,13 +23,13 @@
 #define SIFT_AGG_PGX_RELID		1
 
 /* An input of the expression: the PostgreSQL type of its column and, for a numeric the scan holds as scaled integers, the digits after the point */
-typedef struct SiftV6PgIn
+typedef struct SiftAggPgIn
 {
 	Oid			typid;
 	int			scale;
-} SiftV6PgIn;
+} SiftAggPgIn;
 
-typedef struct SiftV6PgExpr
+typedef struct SiftAggPgExpr
 {
 	MemoryContext cx;
 	Oid			restype;		/* the base type of the result of a derivation (sift_v6_pgexpr_bind) */
@@ -41,11 +41,11 @@ typedef struct SiftV6PgExpr
 	ExprContext *econtext;
 	TupleTableSlot *slot;
 	int			nin;
-	SiftV6PgIn	in[SIFT_AGG_MAX_COLS];
-	SiftV6Step	step;			/* an expression of the calendar step of its one timestamp input (agg/qual/step.h): evaluated for the first row of each run of one step */
+	SiftAggPgIn	in[SIFT_AGG_MAX_COLS];
+	SiftAggStep	step;			/* an expression of the calendar step of its one timestamp input (agg/qual/step.h): evaluated for the first row of each run of one step */
 	Datum		vals[SIFT_VEC_LEN];
 	bool		isnull[SIFT_VEC_LEN];
-} SiftV6PgExpr;
+} SiftAggPgExpr;
 
 /*
  * The expression can run over the native vectors: no volatile function, no set-returning function, no aggregate or window, and only the Vars of the inputs. A sub-plan or an executor parameter it holds
@@ -63,50 +63,50 @@ extern bool sift_v6_jsonb_number_cast(Oid funcid);
 extern bool sift_v6_pgexpr_exec(const Node *e);
 
 /* The expression over the inputs in[0 .. nin - 1], in cx (the state lives as long as cx). With a node (ps), it is that node's own: its sub-plans are the node's, and cx has to live as long as the node */
-extern SiftV6PgExpr *sift_v6_pgexpr_open(MemoryContext cx, PlanState *ps, Expr *e, int nin, const SiftV6PgIn *in);
+extern SiftAggPgExpr *sift_v6_pgexpr_open(MemoryContext cx, PlanState *ps, Expr *e, int nin, const SiftAggPgIn *in);
 
 /* vals[r] and isnull[r] of every active row of bs (of the first row of its run for an expression of a calendar step); in[i] is the vector of input i. The Datums are valid until the next call */
-extern void sift_v6_pgexpr_eval(SiftV6PgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs);
+extern void sift_v6_pgexpr_eval(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs);
 
 /* The same, as the vector of the expression's result: native when its type has a native vector, else a SVEC_DATUM */
-extern void sift_v6_pgexpr_derive(SiftV6PgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs, SiftVxOut *out);
+extern void sift_v6_pgexpr_derive(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs, SiftVxOut *out);
 
 /* The evaluator of the derivation d of a spec: col gives the vector of each column it reads (the scan decodes them), put in in[0 ..] */
-extern SiftV6PgExpr *sift_v6_pgexpr_bind(MemoryContext cx, const SiftV6Spec *s, const SiftV6Derive *d, SiftV6BqCol col, void *arg, const SiftVec **in);
+extern SiftAggPgExpr *sift_v6_pgexpr_bind(MemoryContext cx, const SiftAggSpec *s, const SiftAggDerive *d, SiftAggBqCol col, void *arg, const SiftVec **in);
 
 /*
  * The derivation of a key or an argument the scan evaluates with these: e is an expression (not a column) of at most SIFT_AGG_MAX_COLS columns of the range table entry relid, each one a
  * column rs resolves, and PostgreSQL can run it as it is (sift_v6_pgexpr_plan_ok of root). d is SVD_PG_EXPR with the first column as its source and the place of its item in *items as aux, *restype the base type of
  * the result. An item is the renumbered expression and the ints (result type, then attno, type and scale of each column).
  */
-extern bool sift_v6_pgexpr_derive_of(PlannerInfo *root, const SiftV6Resolver *rs, Index relid, Expr *e, bool needs_column, SiftV6Derive *d, Oid *restype, List **items);
+extern bool sift_v6_pgexpr_derive_of(PlannerInfo *root, const SiftAggResolver *rs, Index relid, Expr *e, bool needs_column, SiftAggDerive *d, Oid *restype, List **items);
 
-typedef struct SiftV6PgItem
+typedef struct SiftAggPgItem
 {
 	Expr	   *expr;
 	Oid			restype;
 	int			nin;
-	SiftV6Col	col[SIFT_AGG_MAX_COLS];
-} SiftV6PgItem;
+	SiftAggCol	col[SIFT_AGG_MAX_COLS];
+} SiftAggPgItem;
 
 /* The evaluator of derivation d of item it whose inputs are pin: the one the node prepared when the expression needs the executor, else one of its own in cx */
-extern SiftV6PgExpr *sift_v6_pgexpr_of(MemoryContext cx, const SiftV6Spec *s, const SiftV6Derive *d, const SiftV6PgItem *it, const SiftV6PgIn *pin);
+extern SiftAggPgExpr *sift_v6_pgexpr_of(MemoryContext cx, const SiftAggSpec *s, const SiftAggDerive *d, const SiftAggPgItem *it, const SiftAggPgIn *pin);
 
 /* The derivation d reads no column of the scan: nothing to decode for it */
-extern bool sift_v6_pgexpr_sourceless(const SiftV6Spec *s, const SiftV6Derive *d);
+extern bool sift_v6_pgexpr_sourceless(const SiftAggSpec *s, const SiftAggDerive *d);
 /* The item of the derivation d (SVD_PG_EXPR) of a spec, or the at-th of its items, and the type of the vector its result is in */
-extern void sift_v6_pgexpr_item(const SiftV6Spec *s, const SiftV6Derive *d, SiftV6PgItem *out);
-extern SiftVecType sift_v6_pgexpr_vec_type(const SiftV6Spec *s, const SiftV6Derive *d);
+extern void sift_v6_pgexpr_item(const SiftAggSpec *s, const SiftAggDerive *d, SiftAggPgItem *out);
+extern SiftVecType sift_v6_pgexpr_vec_type(const SiftAggSpec *s, const SiftAggDerive *d);
 /* The type of the vector a derivation d of the spec gives, for those whose vector has one type for the whole scan (SVD_NUM_EXPR's is a NUM64 or a NUM128 by the batch, SVD_ARITH's an unnest's) */
-extern SiftVecType sift_v6_derive_vec_type(const SiftV6Spec *s, const SiftV6Derive *d);
-extern bool sift_v6_derive_vec_typed(const SiftV6Derive *d);
-extern void sift_v6_pgexpr_item_at(const SiftV6Spec *s, int at, SiftV6PgItem *out);
+extern SiftVecType sift_v6_derive_vec_type(const SiftAggSpec *s, const SiftAggDerive *d);
+extern bool sift_v6_derive_vec_typed(const SiftAggDerive *d);
+extern void sift_v6_pgexpr_item_at(const SiftAggSpec *s, int at, SiftAggPgItem *out);
 /* Why the workers of a parallel scan cannot run the statement (NULL: they can): its PostgreSQL expressions are parallel safe, and its groups are bytes the leader merges (a generic key's codes are the state of one backend, a constant group is a row of the one that read some, a percentile_cont's values are offsets into the arena of one backend) */
-extern const char *sift_v6_spec_serial_why(PlannerInfo *root, const SiftV6Spec *s);
+extern const char *sift_v6_spec_serial_why(PlannerInfo *root, const SiftAggSpec *s);
 /* The spec has derivations or batch quals PostgreSQL evaluates: the text columns they read are given as strings, never as the codes of a dictionary */
-extern bool sift_v6_spec_pg_reads(const SiftV6Spec *s);
+extern bool sift_v6_spec_pg_reads(const SiftAggSpec *s);
 /* The columns the derivations of the spec read, the room the scan's column array needs for them */
-extern int	sift_v6_spec_pg_inputs(const SiftV6Spec *s);
+extern int	sift_v6_spec_pg_inputs(const SiftAggSpec *s);
 
 /* The Vars of e of the range table entries relid and elem_relid (0: none), each once in the order met: their attnos and types; false when there are more than SIFT_AGG_MAX_COLS or e names a column of another range table entry */
 extern bool sift_v6_pgexpr_vars(const Expr *e, Index relid, Index elem_relid, List **vars);

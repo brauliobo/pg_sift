@@ -85,7 +85,7 @@ chunk_new(SiftTextArena *ar, uint32 cap)
 }
 
 void
-sift_v6_pct_add(SiftTextArena *ar, V6Acc *acc, double x)
+sift_v6_pct_add(SiftTextArena *ar, AggAcc *acc, double x)
 {
 	PctChunk   *c;
 
@@ -105,13 +105,13 @@ sift_v6_pct_add(SiftTextArena *ar, V6Acc *acc, double x)
 }
 
 static inline Tuplesortstate *
-sort_of(const V6Acc *acc)
+sort_of(const AggAcc *acc)
 {
 	return (Tuplesortstate *) (uintptr_t) acc->v0;
 }
 
 static void
-sort_put_chunks(const SiftTextArena *ar, Tuplesortstate *ts, const V6Acc *acc)
+sort_put_chunks(const SiftTextArena *ar, Tuplesortstate *ts, const AggAcc *acc)
 {
 	for (uint64 off = acc->n > 0 ? acc->v0 : 0; off != 0; off = chunk_at(ar, off - 1)->next)
 	{
@@ -123,7 +123,7 @@ sort_put_chunks(const SiftTextArena *ar, Tuplesortstate *ts, const V6Acc *acc)
 }
 
 void
-sift_v6_pct_sort(const SiftTextArena *ar, V6Acc *acc, int sort_kb)
+sift_v6_pct_sort(const SiftTextArena *ar, AggAcc *acc, int sort_kb)
 {
 	Tuplesortstate *ts;
 
@@ -136,7 +136,7 @@ sift_v6_pct_sort(const SiftTextArena *ar, V6Acc *acc, int sort_kb)
 }
 
 void
-sift_v6_pct_add_sorted(SiftTextArena *ar, V6Acc *acc, double x, int sort_kb)
+sift_v6_pct_add_sorted(SiftTextArena *ar, AggAcc *acc, double x, int sort_kb)
 {
 	if (acc->n >= PCT_SORT_AFTER)
 		sift_v6_pct_sort(ar, acc, sort_kb);
@@ -150,7 +150,7 @@ sift_v6_pct_add_sorted(SiftTextArena *ar, V6Acc *acc, double x, int sort_kb)
 }
 
 void
-sift_v6_pct_merge(SiftTextArena *ar, V6Acc *d, const V6Acc *s)
+sift_v6_pct_merge(SiftTextArena *ar, AggAcc *d, const AggAcc *s)
 {
 	if (s->n == 0)
 		return;
@@ -171,7 +171,7 @@ sift_v6_pct_merge(SiftTextArena *ar, V6Acc *d, const V6Acc *s)
 }
 
 void
-sift_v6_pct_put_begin(SiftPctPut *p, const SiftTextArena *ar, const V6Acc *acc)
+sift_v6_pct_put_begin(SiftPctPut *p, const SiftTextArena *ar, const AggAcc *acc)
 {
 	*p = (SiftPctPut) {.ar = ar,.left = acc->n,.off = acc->n > 0 ? acc->v0 : 0};
 	if (acc->v1 != PCT_SORTED)
@@ -217,7 +217,7 @@ sift_v6_pct_put(SiftPctPut *p, StringInfo buf)
 }
 
 const char *
-sift_v6_pct_take(SiftTextArena *ar, V6Acc *dst, const V6Acc *src, const char *tail, bool sorts)
+sift_v6_pct_take(SiftTextArena *ar, AggAcc *dst, const AggAcc *src, const char *tail, bool sorts)
 {
 	for (int64 i = 0; i < src->n; i++, tail += sizeof(double))
 	{
@@ -248,7 +248,7 @@ float8_order(const void *a, const void *b, void *arg)
 }
 
 static double *
-gather(const SiftTextArena *ar, const V6Acc *acc)
+gather(const SiftTextArena *ar, const AggAcc *acc)
 {
 	double	   *v = palloc((Size) acc->n * sizeof(double));
 	int64		at = 0;
@@ -284,7 +284,7 @@ sorted_final(Tuplesortstate *ts, int64 n, double frac)
 }
 
 void
-sift_v6_pct_finish(V6Acc *acc, double frac)
+sift_v6_pct_finish(AggAcc *acc, double frac)
 {
 	double		r;
 
@@ -297,14 +297,14 @@ sift_v6_pct_finish(V6Acc *acc, double frac)
 }
 
 void
-sift_v6_pct_release(V6Acc *acc)
+sift_v6_pct_release(AggAcc *acc)
 {
 	if (acc->v1 == PCT_SORTED)
 		tuplesort_end(sort_of(acc));
 }
 
 double
-sift_v6_pct_final(const SiftTextArena *ar, V6Acc *acc, double frac)
+sift_v6_pct_final(const SiftTextArena *ar, AggAcc *acc, double frac)
 {
 	const int64 n = acc->n;
 	const OsaRound *rd = osa_round(false);

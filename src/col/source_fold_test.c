@@ -62,22 +62,22 @@ att_type(Oid relid, bool is_table, int att)
 	return schema.atts[att - 1].typid;
 }
 
-static SiftV6Spec *
+static SiftAggSpec *
 make_spec(const ParQuery *q)
 {
-	SiftV6Spec *spec = palloc0(sizeof(SiftV6Spec));
+	SiftAggSpec *spec = palloc0(sizeof(SiftAggSpec));
 	const Oid	key_type = att_type(q->relid, q->is_table, q->key_att);
 
 	spec->relid = q->relid;
 	spec->is_table = q->is_table;
 	spec->nkeys = 1;
-	spec->key = palloc0(sizeof(SiftV6Col));
-	spec->key[0] = (SiftV6Col) {.attno = q->key_att,.typid = key_type};
+	spec->key = palloc0(sizeof(SiftAggCol));
+	spec->key[0] = (SiftAggCol) {.attno = q->key_att,.typid = key_type};
 	spec->naggs = q->sum_att > 0 ? 2 : 1;
-	spec->agg = palloc0(spec->naggs * sizeof(SiftV6Agg));
-	spec->agg[0] = (SiftV6Agg) {.kind = SV6_COUNT_STAR,.restype = INT8OID};
+	spec->agg = palloc0(spec->naggs * sizeof(SiftAggCall));
+	spec->agg[0] = (SiftAggCall) {.kind = SAGG_COUNT_STAR,.restype = INT8OID};
 	if (q->sum_att > 0)
-		spec->agg[1] = (SiftV6Agg) {.kind = SV6_SUM,.arg = {.attno = q->sum_att,.typid = att_type(q->relid, q->is_table, q->sum_att)},.restype = INT8OID};
+		spec->agg[1] = (SiftAggCall) {.kind = SAGG_SUM,.arg = {.attno = q->sum_att,.typid = att_type(q->relid, q->is_table, q->sum_att)},.restype = INT8OID};
 	return spec;
 }
 
@@ -109,7 +109,7 @@ index_keys(const ParQuery *q, ScanKeyData *key)
 }
 
 static TupleDesc
-group_desc(const SiftV6Spec *spec)
+group_desc(const SiftAggSpec *spec)
 {
 	TupleDesc	desc = CreateTemplateTupleDesc(1 + spec->naggs);
 
@@ -128,10 +128,10 @@ sift_test_store_agg(PG_FUNCTION_ARGS)
 	const ParQuery q = {.relid = PG_GETARG_OID(0),.is_table = PG_GETARG_BOOL(1),.key_att = PG_GETARG_INT32(2),.sum_att = PG_ARGISNULL(3) ? 0 : PG_GETARG_INT32(3),
 		.qual_att = PG_ARGISNULL(4) ? 0 : PG_GETARG_INT32(4),.qual_gt = PG_ARGISNULL(5) ? 0 : PG_GETARG_INT64(5)};
 	const SiftStoreOps *ops = sift_store_ops_for_oid(q.relid, q.is_table);
-	SiftV6Spec *spec = make_spec(&q);
-	SiftV6ScanStats stats = {0};
+	SiftAggSpec *spec = make_spec(&q);
+	SiftAggScanStats stats = {0};
 	TupleDesc	desc = group_desc(spec);
-	SiftV6Group *g = sift_v6_group_new(spec, CurrentMemoryContext, desc);
+	SiftAggGroup *g = sift_v6_group_new(spec, CurrentMemoryContext, desc);
 	Snapshot	snap = GetActiveSnapshot();
 	Relation	rel = relation_open(q.relid, AccessShareLock);
 	Datum		values[3];
@@ -242,11 +242,11 @@ participate(Shared *s, int slot)
 	const SiftStoreParOps *par = sift_store_ops_for_oid(s->q.relid, false)->par;
 	Relation	index = index_open(s->q.relid, AccessShareLock);
 	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
-	SiftV6ScanStats stats = {0};
+	SiftAggScanStats stats = {0};
 	ScanKeyData key;
 	const int	nkeys = index_keys(&s->q, &key);
-	SiftV6Spec *spec = make_spec(&s->q);
-	SiftV6Scan *scan = par->begin(spec, heap, index, &key, nkeys, NULL, GetActiveSnapshot(), &stats, NULL, count_rows, p);
+	SiftAggSpec *spec = make_spec(&s->q);
+	SiftAggScan *scan = par->begin(spec, heap, index, &key, nkeys, NULL, GetActiveSnapshot(), &stats, NULL, count_rows, p);
 	SiftParPartRef ref = {.g_base = 0,.ngranules = s->ngranules};
 	uint32		run;
 
@@ -280,10 +280,10 @@ sift_test_store_par(PG_FUNCTION_ARGS)
 	const SiftStoreParOps *par = sift_store_ops_for_oid(q.relid, false)->par;
 	Relation	index = index_open(q.relid, AccessShareLock);
 	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
-	SiftV6ScanStats stats = {0};
+	SiftAggScanStats stats = {0};
 	ScanKeyData key;
 	const int	nkeys = index_keys(&q, &key);
-	SiftV6Scan *scan = par->begin(make_spec(&q), heap, index, &key, nkeys, NULL, GetActiveSnapshot(), &stats, NULL, NULL, NULL);
+	SiftAggScan *scan = par->begin(make_spec(&q), heap, index, &key, nkeys, NULL, GetActiveSnapshot(), &stats, NULL, NULL, NULL);
 	SiftF2ParPlan plan;
 	ParallelContext *pcxt;
 	Shared	   *s;

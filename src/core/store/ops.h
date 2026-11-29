@@ -37,21 +37,21 @@ struct SiftPartDict;
 struct SiftScopeRouter;
 struct SiftStoreQuals;
 struct SiftTidBridge;
-struct SiftV6Batch;
-struct SiftV6FoldCol;
-struct SiftV6FuseCohort;
-struct SiftV6Group;
-struct SiftV6Input;
-struct SiftV6Rows;
-struct SiftV6Scan;
-struct SiftV6ScanArm;
-struct SiftV6ScanStats;
-struct SiftV6Source;
-struct SiftV6StarRun;
-struct SiftV6TopNSource;
-struct SiftV6TopNSpec;
-struct SiftV6Spec;
-struct SiftV6Vexpr;
+struct SiftAggBatch;
+struct SiftAggFoldCol;
+struct SiftAggFuseCohort;
+struct SiftAggGroup;
+struct SiftAggInput;
+struct SiftAggRows;
+struct SiftAggScan;
+struct SiftAggScanArm;
+struct SiftAggScanStats;
+struct SiftAggSource;
+struct SiftAggStarRun;
+struct SiftAggTopNSource;
+struct SiftAggTopNSpec;
+struct SiftAggSpec;
+struct SiftAggVexpr;
 
 /* Per-attribute descriptor returned by SiftStoreOps.schema */
 typedef struct SiftStoreAtt
@@ -120,15 +120,15 @@ typedef struct SiftOrderOps
 {
 	bool		(*sorted_by) (Oid relid, bool is_table, const int *atts, int n);
 	int			(*lead_att) (Oid relid, bool is_table);
-	void		(*scan_rows) (const struct SiftV6Spec *spec, struct SiftV6Rows *rows, struct SiftV6Group *totals, struct SiftV6StarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals,
-							  Snapshot snap, struct SiftV6ScanStats *stats, bool (*next_chunk) (void *arg, const struct SiftTidBridge **bridge), void *chunk_arg, SiftRowsKeep *keep);
+	void		(*scan_rows) (const struct SiftAggSpec *spec, struct SiftAggRows *rows, struct SiftAggGroup *totals, struct SiftAggStarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals,
+							  Snapshot snap, struct SiftAggScanStats *stats, bool (*next_chunk) (void *arg, const struct SiftTidBridge **bridge), void *chunk_arg, SiftRowsKeep *keep);
 	void		(*rows_end) (SiftRowsKeep *keep);	/* NULL: scan_rows keeps nothing */
 	uint8		rows_serves;	/* what scan_rows takes beyond the best rows of one relation: SIFT_ROWS_* */
 	/* planning: the rows scan_rows reads for the best rows of spec when it walks an order the parts keep, its clauses passing a share sel of the rows (NULL, or -1: it reads every row) */
-	double		(*walk_rows) (const struct SiftV6Spec *spec, double sel);
+	double		(*walk_rows) (const struct SiftAggSpec *spec, double sel);
 	/* the source of the Top-N tournament over the parts of an index (NULL, or false: the best rows are those of a sort of the rows the source gives) */
-	bool		(*topn_open) (EState *estate, const struct SiftV6TopNSpec *spec, const struct SiftV6Input *in, const struct SiftV6Vexpr *quals, List *clauses,
-							  struct SiftV6TopNSource *dst);
+	bool		(*topn_open) (EState *estate, const struct SiftAggTopNSpec *spec, const struct SiftAggInput *in, const struct SiftAggVexpr *quals, List *clauses,
+							  struct SiftAggTopNSource *dst);
 } SiftOrderOps;
 
 /*
@@ -138,7 +138,7 @@ typedef struct SiftOrderOps
 typedef struct SiftPreaggOps
 {
 	bool		(*keeps_cubes) (Oid relid, bool is_table);
-	double		(*answered) (Oid relid, bool is_table, const struct SiftV6Spec *spec, List *quals);
+	double		(*answered) (Oid relid, bool is_table, const struct SiftAggSpec *spec, List *quals);
 } SiftPreaggOps;
 
 /*
@@ -164,7 +164,7 @@ typedef struct SiftProjResult
 
 typedef struct SiftProjOps
 {
-	bool		(*serve) (const struct SiftV6Spec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, MemoryContext cx,
+	bool		(*serve) (const struct SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, MemoryContext cx,
 						  SiftProjResult *out);
 	bool		(*next) (SiftProjResult *r, Datum *values, bool *isnull);
 	bool		(*sort_offered) (const RelOptInfo *rel);
@@ -221,8 +221,8 @@ typedef struct SiftScopeOps
 
 /*
  * 5. BM25 hybrid: the scan of the store a text scan joins (Sift Hybrid Scan names what it reads; the sink takes the rows as a SiftHybridBatch, agg/hybrid/hybrid.h), the survey of the granules
- * its quals leave, whether the predicates a sift_table compiled (zone.compile_quals) leave a scan to do, and the fold of the rows of a scan into the groups of an aggregate (SiftV6Fold,
- * agg/engine.h): begin, the columns it reads, the batch with the scores of its hits, end. A format that reads through a SiftV6Source instead (Format 1) offers can_hybrid,
+ * its quals leave, whether the predicates a sift_table compiled (zone.compile_quals) leave a scan to do, and the fold of the rows of a scan into the groups of an aggregate (SiftAggFold,
+ * agg/engine.h): begin, the columns it reads, the batch with the scores of its hits, end. A format that reads through a SiftAggSource instead (Format 1) offers can_hybrid,
  * open_hybrid with the match set and batch_scores, and leaves the entries above NULL.
  */
 typedef struct SiftHybridScan
@@ -249,16 +249,16 @@ typedef struct SiftHybridOps
 	void		(*scan) (const SiftHybridScan *s, void (*sink) (void *arg, const struct SiftHybridBatch *batch), void *arg);
 	uint64		(*survey) (const SiftHybridScan *s);
 	bool		(*table_has_preds) (const struct SiftStoreQuals *q);
-	struct SiftV6Scan *(*fold_begin) (const struct SiftV6Spec *spec, struct SiftV6Group *g, Relation heap, Relation index, Snapshot snap, struct SiftV6ScanStats *stats,
+	struct SiftAggScan *(*fold_begin) (const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation heap, Relation index, Snapshot snap, struct SiftAggScanStats *stats,
 									  bool (*recheck) (void *arg, uint64 key), void *recheck_arg);
-	const struct SiftV6FoldCol *(*fold_cols) (const struct SiftV6Scan *f, int *n);
-	void		(*fold_batch_scored) (struct SiftV6Scan *f, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, const float4 *score, int n);
-	void		(*fold_end) (struct SiftV6Scan *f);
+	const struct SiftAggFoldCol *(*fold_cols) (const struct SiftAggScan *f, int *n);
+	void		(*fold_batch_scored) (struct SiftAggScan *f, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, const float4 *score, int n);
+	void		(*fold_end) (struct SiftAggScan *f);
 	bool		(*can_hybrid) (Oid relid, bool is_table);
-	struct SiftV6Source *(*open_hybrid) (EState *estate, const struct SiftV6Input *in,
-										 const struct SiftV6Vexpr *quals, const void *match_set,
+	struct SiftAggSource *(*open_hybrid) (EState *estate, const struct SiftAggInput *in,
+										 const struct SiftAggVexpr *quals, const void *match_set,
 										 bool with_scores);
-	bool		(*batch_scores) (struct SiftV6Source *src, const float4 **scores, uint16 *n);
+	bool		(*batch_scores) (struct SiftAggSource *src, const float4 **scores, uint16 *n);
 } SiftHybridOps;
 
 /*
@@ -281,7 +281,7 @@ typedef struct SiftGpuOps
 
 /*
  * 7. Zone-pruned scan: the aggregate scan of the parts of a relation (the granules its zones, dictionaries and skipping indexes leave, the rows its visibility shows), and the predicates of
- * the statement's quals a sift_table decides on its leaves. compile_quals makes them from the index quals and the JSON type and key tests (SiftV6Spec.jsonqual) (a struct the format owns, in cx); bind_quals gives them the values of the
+ * the statement's quals a sift_table decides on its leaves. compile_quals makes them from the index quals and the JSON type and key tests (SiftAggSpec.jsonqual) (a struct the format owns, in cx); bind_quals gives them the values of the
  * runtime keys; quals_keys says whether any row can qualify and the keys of the scan as an index scan's.
  */
 typedef struct SiftZoneOps
@@ -294,13 +294,13 @@ typedef struct SiftZoneOps
 	struct SiftStoreQuals *(*compile_quals) (Relation heap, List *indexqual, List *jsonqual, MemoryContext cx);
 	void		(*bind_quals) (Relation heap, struct SiftStoreQuals *q, ExprContext *econtext);
 	bool		(*quals_keys) (const struct SiftStoreQuals *q, ScanKey *keys, int *nkeys);
-	void		(*scan_table) (const struct SiftV6Spec *spec, struct SiftV6Group *g, Relation rel, const struct SiftStoreQuals *quals, Snapshot snap, const uint64 *skip,
-							   int nskip, struct SiftV6ScanStats *stats, struct SiftV6StarRun *star, bool (*next_chunk) (void *arg, const struct SiftTidBridge **bridge),
+	void		(*scan_table) (const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation rel, const struct SiftStoreQuals *quals, Snapshot snap, const uint64 *skip,
+							   int nskip, struct SiftAggScanStats *stats, struct SiftAggStarRun *star, bool (*next_chunk) (void *arg, const struct SiftTidBridge **bridge),
 							   void *chunk_arg);
-	void		(*scan_run) (const struct SiftV6Spec *spec, struct SiftV6Group *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const uint64 *skip,
-							 int nskip, const struct SiftScopeRouter *router, struct SiftV6ScanStats *stats, struct SiftV6StarRun *star,
+	void		(*scan_run) (const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const uint64 *skip,
+							 int nskip, const struct SiftScopeRouter *router, struct SiftAggScanStats *stats, struct SiftAggStarRun *star,
 							 bool (*next_chunk) (void *arg, const struct SiftTidBridge **bridge), void *chunk_arg);
-	void		(*scan_arms) (struct SiftV6FuseCohort *cohort, const struct SiftV6ScanArm *arms, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap);
+	void		(*scan_arms) (struct SiftAggFuseCohort *cohort, const struct SiftAggScanArm *arms, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap);
 } SiftZoneOps;
 
 /* 8. Dictionary-coded strings: the attribute is kept as the codes of a dictionary a batch aggregates without decoding (a scan then gives SVEC_DICT32) */
@@ -316,16 +316,16 @@ typedef struct SiftDictOps
  */
 typedef struct SiftStoreParOps
 {
-	struct SiftV6Scan *(*begin) (const struct SiftV6Spec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals, Snapshot snap,
-								 struct SiftV6ScanStats *stats, struct SiftV6StarRun *star, void (*emit) (void *arg, const struct SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec),
+	struct SiftAggScan *(*begin) (const struct SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals, Snapshot snap,
+								 struct SiftAggScanStats *stats, struct SiftAggStarRun *star, void (*emit) (void *arg, const struct SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec),
 								 void *emit_arg);
-	void		(*plan) (struct SiftV6Scan *s, SiftF2ParPlan *out);
-	void		(*morsel_begin) (struct SiftV6Scan *s, const uint64 *staged_dead, uint32 nstaged);
-	void		(*morsel) (struct SiftV6Scan *s, struct SiftV6Group *into, const SiftParPartRef *ref, uint32 first, uint32 n);
-	void		(*unmatched) (struct SiftV6Scan *s);
-	void		(*end) (struct SiftV6Scan *s);
+	void		(*plan) (struct SiftAggScan *s, SiftF2ParPlan *out);
+	void		(*morsel_begin) (struct SiftAggScan *s, const uint64 *staged_dead, uint32 nstaged);
+	void		(*morsel) (struct SiftAggScan *s, struct SiftAggGroup *into, const SiftParPartRef *ref, uint32 first, uint32 n);
+	void		(*unmatched) (struct SiftAggScan *s);
+	void		(*end) (struct SiftAggScan *s);
 	/* the zone of index attribute attno in each unit of plan, which out has room for (the granules of the refs, in order); false, or NULL: the store keeps no zone of it the units can be ordered by */
-	bool		(*zones) (struct SiftV6Scan *s, const SiftF2ParPlan *plan, AttrNumber attno, SiftUnitZone *out);
+	bool		(*zones) (struct SiftAggScan *s, const SiftF2ParPlan *plan, AttrNumber attno, SiftUnitZone *out);
 } SiftStoreParOps;
 
 /* 10. Shredded JSONB: the leaves of the declared paths of a document (a top-level key's keeps whether it is present on a row), and the scan of the elements of an array column (UNNEST) */
@@ -338,26 +338,26 @@ typedef struct SiftJsonbOps
 	bool		key_presence;	/* the scan reads whether a document has a key as a column of its batches (SIFT_AGG_JPRES_VATT), the documents that are no object included */
 	bool		exact_values;	/* the scan of the store gives what a document gives the heap: the value of a key that its leaf cannot hold, read from the exception of its row, and the array an index expression computes;
 								 * its unnest reads any column of the table beside the elements (without it, the typed leaves only: no whole document, no numeric read as datums) */
-	bool		array_length;	/* the scan reads jsonb_array_length of a list the paths option declares as a member whose leaf is the group of the list (SiftV6Col.jmember), and raises PostgreSQL's error for a value that is no array */
+	bool		array_length;	/* the scan reads jsonb_array_length of a list the paths option declares as a member whose leaf is the group of the list (SiftAggCol.jmember), and raises PostgreSQL's error for a value that is no array */
 	bool		unnest_keys;	/* its unnest reads whether a document has a key (SIFT_AGG_JPRES_VATT) beside the elements, from the chunks of the leaf of the key */
 	bool		int_casts;		/* the scan reads (doc ->> 'key')::int2, int4 or int8 from the integer leaf of the key, and a value the leaf cannot hold from the exception of its row, as the cast reads it */
 	bool		doc_presence;	/* IS [NOT] NULL of a document is the test of its "<column>#present" leaf: a scan key of the column, and the integer the leaf holds (SIFT_AGG_JHELD_VATT) as a column of the batches */
-	bool		row_quals;		/* its unnest narrows the rows of the table by the quals no scan key says (SiftV6Spec.vqual, agg/qual/bqual.h) */
+	bool		row_quals;		/* its unnest narrows the rows of the table by the quals no scan key says (SiftAggSpec.vqual, agg/qual/bqual.h) */
 	bool		path_casts;		/* the scan reads the cast of the jsonb of a declared top-level path to float8, an integer or bool ((doc -> 'key')::bool) from a leaf of that type, and casts a value
 								 * the leaf cannot hold from the document of its row, as PostgreSQL does (exact_values: from the exception of its row, of any member and leaf) */
 	bool		raise_after_quals;	/* the scan raises the error of the cast of a value of an exception (to float8, to bool) only for the rows its batch quals keep, as PostgreSQL's WHERE does */
 	bool		raise_after_filter;	/* the scan raises the error of a column that only aggregates with a FILTER take only for the rows one of those FILTERs keeps, as PostgreSQL casts their arguments */
 	bool		raise_in_groups;	/* the scan of a star join raises the error of a read of a fact row (not of its quals) when the row reaches the groups: a row the join drops raises nothing */
-	bool		unnest_raise_rows;	/* its unnest reads a row whose cast raises again from the heap, where the quals of the table decide it in PostgreSQL's order (SiftV6Ext.heap_where) */
-	bool		streams;		/* its unnest reads the elements of several arrays of a row (SiftV6Ext.nstreams) */
+	bool		unnest_raise_rows;	/* its unnest reads a row whose cast raises again from the heap, where the quals of the table decide it in PostgreSQL's order (SiftAggExt.heap_where) */
+	bool		streams;		/* its unnest reads the elements of several arrays of a row (SiftAggExt.nstreams) */
 	bool		where_flags;	/* the clauses of the table an unnest of an index decides read the flags of its tests (SIFT_AGG_XFLAG_VATT): a containment of lists in the WHERE is a test */
 	bool		table_elems;	/* its unnest of a sift_table reads the elements of the declared paths of its store; a row they cannot hold, and every row of a statement a qual of which only the row decides, is read again by its address */
 	bool		(*path_declared) (Oid relid, bool is_table, int att, const List *path);	/* the paths option of the index declares the path (a list of String keys) of the document attribute att */
 	/* keys: those of the dimensions of a star join (sift_v6_star_scan_keys) on columns of index, which the scan reads no granule outside of */
-	void		(*unnest_run) (const struct SiftV6Spec *spec, struct SiftV6Group *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, struct SiftV6ScanStats *stats,
-							   struct SiftV6StarRun *star);
+	void		(*unnest_run) (const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, struct SiftAggScanStats *stats,
+							   struct SiftAggStarRun *star);
 	/* the unnests of the arms of a cohort of the index over one pass (agg/fuse/fuse.h); alone[i]: arm i read the index on its own after the pass. NULL: each arm scans alone */
-	void		(*unnest_arms) (struct SiftV6FuseCohort *cohort, const struct SiftV6ScanArm *arms, Relation heap, Relation index, Snapshot snap, bool *alone);
+	void		(*unnest_arms) (struct SiftAggFuseCohort *cohort, const struct SiftAggScanArm *arms, Relation heap, Relation index, Snapshot snap, bool *alone);
 	const SiftStoreParOps *unnest_par;	/* the unnest of an index in the participants of a parallel run, NULL: it runs in one process */
 } SiftJsonbOps;
 
@@ -382,9 +382,9 @@ typedef struct SiftStoreOps
 	bool		(*owns_rel) (Oid relid, bool is_table);
 	bool		(*schema) (Oid relid, bool is_table, SiftStoreSchema *out);
 	bool		(*stats) (Oid relid, bool is_table, SiftStoreStats *out);
-	struct SiftV6Source *(*open) (EState *estate, const struct SiftV6Input *in,
-								  const struct SiftV6Vexpr *quals, bool sorted);
-	/* SiftV6Source already carries next(), skip(), fetch(), close() */
+	struct SiftAggSource *(*open) (EState *estate, const struct SiftAggInput *in,
+								  const struct SiftAggVexpr *quals, bool sorted);
+	/* SiftAggSource already carries next(), skip(), fetch(), close() */
 	bool		(*leaf_holds) (Oid relid, bool is_table, int att, int cls);
 
 	const struct SiftCardStatsView *(*card_view) (Oid relid, bool is_table);

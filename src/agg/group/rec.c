@@ -11,7 +11,7 @@
 #include "agg/group/cmp.h"
 #include "agg/group/compact.h"
 
-typedef struct V6Bulk
+typedef struct AggBulk
 {
 	bool		open;			/* sift_v6_group_fold_rec adds to it */
 	uint64		n;
@@ -19,16 +19,16 @@ typedef struct V6Bulk
 	uint64		at;				/* the next record to read */
 	int64	   *key;			/* spec->nkeys of each record */
 	uint64	   *nulls;
-	V6Acc	   *acc;			/* spec->naggs of each */
-} V6Bulk;
+	AggAcc	   *acc;			/* spec->naggs of each */
+} AggBulk;
 
-static V6Acc
-acc_of_in(const SiftV6Agg *a, const SiftV6AccIn *in)
+static AggAcc
+acc_of_in(const SiftAggCall *a, const SiftAggAccIn *in)
 {
-	V6Acc		acc = {.n = in->n,.v0 = in->v0,.v1 = in->v1};
+	AggAcc		acc = {.n = in->n,.v0 = in->v0,.v1 = in->v1};
 	double		sum;
 
-	if (v6g_acc_op(a) != V6A_SUM_F64)
+	if (v6g_acc_op(a) != AGGA_SUM_F64)
 		return acc;
 	memcpy(&sum, &in->v0, sizeof(sum));
 	return v6fsum_of_double(sum, in->n);
@@ -38,9 +38,9 @@ acc_of_in(const SiftV6Agg *a, const SiftV6AccIn *in)
 
 /* The state of the group of the key, made when it is new (the one state of a set of no keys) */
 static uint8 *
-rec_state(SiftV6Group *g, const int64 *key, const SiftV6StrIn *str, uint64 key_nulls)
+rec_state(SiftAggGroup *g, const int64 *key, const SiftAggStrIn *str, uint64 key_nulls)
 {
-	V6Set	   *set = &g->set[0];
+	AggSet	   *set = &g->set[0];
 	SiftAggSlot64 *slot;
 
 	if (set->nk == 0)
@@ -65,7 +65,7 @@ rec_state(SiftV6Group *g, const int64 *key, const SiftV6StrIn *str, uint64 key_n
 		for (int i = 0; i < set->nk; i++)
 			if (!((key_nulls >> i) & 1))
 			{
-				const SiftV6StrIn *s = str != NULL ? &str[set->kidx[i]] : NULL;
+				const SiftAggStrIn *s = str != NULL ? &str[set->kidx[i]] : NULL;
 
 				if (s != NULL && s->p != NULL)
 					v6g_append_key_str(g, s->p, s->len);
@@ -90,70 +90,70 @@ rec_state(SiftV6Group *g, const int64 *key, const SiftV6StrIn *str, uint64 key_n
 /* ---- the bulk records ---- */
 
 static uint64
-bulk_bytes(const SiftV6Spec *spec, uint64 n)
+bulk_bytes(const SiftAggSpec *spec, uint64 n)
 {
-	return n * (spec->nkeys * sizeof(int64) + sizeof(uint64) + spec->naggs * sizeof(V6Acc));
+	return n * (spec->nkeys * sizeof(int64) + sizeof(uint64) + spec->naggs * sizeof(AggAcc));
 }
 
 bool
-sift_v6_group_bulk_begin(SiftV6Group *g, uint64 records)
+sift_v6_group_bulk_begin(SiftAggGroup *g, uint64 records)
 {
-	const SiftV6Spec *spec = g->spec;
-	V6Bulk	   *b;
+	const SiftAggSpec *spec = g->spec;
+	AggBulk	   *b;
 	MemoryContext old;
 
 	if (g->bulk != NULL || spec->nsets != 0 || g->set[0].nk != spec->nkeys || spec->nkeys == 0 || spec->topk != 0 || g->gkeys != NULL || g->ndist != 0 || g->nfilters != 0 ||
 		g->gen != NULL || g->slab != NULL || bulk_bytes(spec, records) > Min(g->budget, MaxAllocSize))
 		return false;
 	for (int k = 0; k < spec->nkeys; k++)
-		if (sift_v6_class(spec->key[k].typid) != SV6C_I32 && sift_v6_class(spec->key[k].typid) != SV6C_I64)
+		if (sift_v6_class(spec->key[k].typid) != SAGG_C_I32 && sift_v6_class(spec->key[k].typid) != SAGG_C_I64)
 			return false;
 	old = MemoryContextSwitchTo(g->cx);
-	g->bulk = b = palloc0(sizeof(V6Bulk));
+	g->bulk = b = palloc0(sizeof(AggBulk));
 	b->cap = records;
 	/* check-memory: allow the records fit the budget of the group, which is under the largest allocation */
 	b->key = palloc(Max(records, 1) * spec->nkeys * sizeof(int64));
 	b->nulls = palloc(Max(records, 1) * sizeof(uint64));
-	b->acc = palloc(Max(records, 1) * spec->naggs * sizeof(V6Acc));
+	b->acc = palloc(Max(records, 1) * spec->naggs * sizeof(AggAcc));
 	b->open = true;
 	MemoryContextSwitchTo(old);
 	return true;
 }
 
 void
-sift_v6_group_bulk_end(SiftV6Group *g)
+sift_v6_group_bulk_end(SiftAggGroup *g)
 {
 	if (g->bulk != NULL)
 		g->bulk->open = false;
 }
 
 static void
-bulk_put(SiftV6Group *g, const int64 *key, uint64 key_nulls, const SiftV6AccIn *acc)
+bulk_put(SiftAggGroup *g, const int64 *key, uint64 key_nulls, const SiftAggAccIn *acc)
 {
-	V6Bulk	   *b = g->bulk;
-	const SiftV6Spec *spec = g->spec;
-	V6Acc	   *d = b->acc + b->n * spec->naggs;
+	AggBulk	   *b = g->bulk;
+	const SiftAggSpec *spec = g->spec;
+	AggAcc	   *d = b->acc + b->n * spec->naggs;
 
 	Assert(b->n < b->cap);
 	memcpy(b->key + b->n * spec->nkeys, key, spec->nkeys * sizeof(int64));
 	b->nulls[b->n++] = key_nulls;
 	for (int j = 0; j < spec->naggs; j++)
 	{
-		const V6Acc in = acc_of_in(&spec->agg[j], &acc[j]);
+		const AggAcc in = acc_of_in(&spec->agg[j], &acc[j]);
 
-		d[j] = (V6Acc) {0};
+		d[j] = (AggAcc) {0};
 		v6g_merge_acc(g, &spec->agg[j], &d[j], &in);
 	}
 }
 
 uint64
-v6g_bulk_bytes(const SiftV6Group *g)
+v6g_bulk_bytes(const SiftAggGroup *g)
 {
 	return g->bulk == NULL ? 0 : bulk_bytes(g->spec, g->bulk->cap);
 }
 
 void
-v6g_bulk_free(SiftV6Group *g)
+v6g_bulk_free(SiftAggGroup *g)
 {
 	if (g->bulk == NULL)
 		return;
@@ -166,10 +166,10 @@ v6g_bulk_free(SiftV6Group *g)
 
 /* The records into the group table */
 static void
-bulk_flush(SiftV6Group *g)
+bulk_flush(SiftAggGroup *g)
 {
-	const V6Bulk *b = g->bulk;
-	const SiftV6Spec *spec = g->spec;
+	const AggBulk *b = g->bulk;
+	const SiftAggSpec *spec = g->spec;
 	MemoryContext old = MemoryContextSwitchTo(g->cx);
 
 	for (uint64 r = 0; r < b->n; r++)
@@ -177,7 +177,7 @@ bulk_flush(SiftV6Group *g)
 		uint8	   *state = rec_state(g, b->key + r * spec->nkeys, NULL, b->nulls[r]);
 
 		for (int j = 0; j < spec->naggs; j++)
-			v6g_merge_acc(g, &spec->agg[j], (V6Acc *) (state + g->off[j]), &b->acc[r * spec->naggs + j]);
+			v6g_merge_acc(g, &spec->agg[j], (AggAcc *) (state + g->off[j]), &b->acc[r * spec->naggs + j]);
 		v6g_spill_if_over(g);
 	}
 	MemoryContextSwitchTo(old);
@@ -185,22 +185,22 @@ bulk_flush(SiftV6Group *g)
 }
 
 void
-v6g_bulk_settle(SiftV6Group *g)
+v6g_bulk_settle(SiftAggGroup *g)
 {
-	const V6Set *set = &g->set[0];
+	const AggSet *set = &g->set[0];
 
 	if (g->bulk != NULL && (set->ht.count != 0 || (set->cmp != NULL && set->cmp->count != 0) || g->spilled))
 		bulk_flush(g);
 }
 
 bool
-v6g_bulk_next(SiftV6Group *g, Datum *values, bool *isnull)
+v6g_bulk_next(SiftAggGroup *g, Datum *values, bool *isnull)
 {
-	V6Bulk	   *b = g->bulk;
-	const SiftV6Spec *spec = g->spec;
-	const V6Set *set = &g->set[0];
+	AggBulk	   *b = g->bulk;
+	const SiftAggSpec *spec = g->spec;
+	const AggSet *set = &g->set[0];
 	const int64 *key;
-	const V6Acc *acc;
+	const AggAcc *acc;
 	uint64		nulls;
 
 	if (b->at == b->n)
@@ -223,7 +223,7 @@ v6g_bulk_next(SiftV6Group *g, Datum *values, bool *isnull)
 /* ---- the records ---- */
 
 void
-sift_v6_group_fold_rec(SiftV6Group *g, const int64 *key, const SiftV6StrIn *str, uint64 key_nulls, const SiftV6AccIn *acc)
+sift_v6_group_fold_rec(SiftAggGroup *g, const int64 *key, const SiftAggStrIn *str, uint64 key_nulls, const SiftAggAccIn *acc)
 {
 	MemoryContext old = MemoryContextSwitchTo(g->cx);
 	uint8	   *state;
@@ -240,12 +240,12 @@ sift_v6_group_fold_rec(SiftV6Group *g, const int64 *key, const SiftV6StrIn *str,
 	state = rec_state(g, key, str, key_nulls);
 	for (int j = 0; j < g->spec->naggs; j++)
 	{
-		const V6Acc in = acc_of_in(&g->spec->agg[j], &acc[j]);
+		const AggAcc in = acc_of_in(&g->spec->agg[j], &acc[j]);
 
 		if (acc[j].str != NULL)
-			sift_tslot_offer(&g->tx, (SiftTextSlot *) (state + g->off[j]), g->spec->agg[j].kind == SV6_MIN, (const char *) acc[j].str, acc[j].len, NULL, NULL);
+			sift_tslot_offer(&g->tx, (SiftTextSlot *) (state + g->off[j]), g->spec->agg[j].kind == SAGG_MIN, (const char *) acc[j].str, acc[j].len, NULL, NULL);
 		else
-			v6g_merge_acc(g, &g->spec->agg[j], (V6Acc *) (state + g->off[j]), &in);
+			v6g_merge_acc(g, &g->spec->agg[j], (AggAcc *) (state + g->off[j]), &in);
 	}
 	v6g_spill_if_over(g);
 	MemoryContextSwitchTo(old);
@@ -255,33 +255,33 @@ sift_v6_group_fold_rec(SiftV6Group *g, const int64 *key, const SiftV6StrIn *str,
 
 /* The groups of a table of set from, each into its group of set into */
 static void
-absorb_table(SiftV6Group *into, V6Set *is, const SiftV6Group *from, const V6Set *fs, const SiftSaltedHT *ht)
+absorb_table(SiftAggGroup *into, AggSet *is, const SiftAggGroup *from, const AggSet *fs, const SiftSaltedHT *ht)
 {
 	int64		key[SIFT_AGG_MAX_KEYS];
-	SiftV6StrIn str[SIFT_AGG_MAX_KEYS];
+	SiftAggStrIn str[SIFT_AGG_MAX_KEYS];
 	uint64		nulls;
 
 	for (uint32 i = 0; i < ht->capacity; i++)
 	{
 		const SiftAggSlot64 *s = &ht->slots[i];
-		const V6Acc *acc;
-		V6Acc	   *dst;
+		const AggAcc *acc;
+		AggAcc	   *dst;
 
 		if (!(ht->ctrl[i] & 0x80))
 			continue;
 		v6g_slot_keys(from, fs, ht, s, key, str, &nulls);
-		acc = (const V6Acc *) sift_ht_ext(ht, s);
-		dst = (V6Acc *) sift_ht_ext(&is->ht, v6g_slot_of(into, is, &is->ht, key, str, nulls));
+		acc = (const AggAcc *) sift_ht_ext(ht, s);
+		dst = (AggAcc *) sift_ht_ext(&is->ht, v6g_slot_of(into, is, &is->ht, key, str, nulls));
 		for (int j = 0; j < into->spec->naggs; j++)
 			v6g_merge_acc(into, &into->spec->agg[j], &dst[j], &acc[j]);
 	}
 }
 
 bool
-sift_v6_group_absorb(SiftV6Group *into, SiftV6Group *from)
+sift_v6_group_absorb(SiftAggGroup *into, SiftAggGroup *from)
 {
-	V6Set	   *is = &into->set[0];
-	V6Set	   *fs = &from->set[0];
+	AggSet	   *is = &into->set[0];
+	AggSet	   *fs = &from->set[0];
 	MemoryContext old = MemoryContextSwitchTo(into->cx);
 
 	SIFT_INVARIANT(into->nsets == 1 && from->spec == into->spec, "a table takes the groups of a table of its own statement and one set of keys");

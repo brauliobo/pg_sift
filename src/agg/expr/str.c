@@ -162,7 +162,7 @@ extract_rows(const SiftVec *src, const SiftBatchSel *bs, SiftVxOut *o, int64 uni
 
 /* whether every active row has a value */
 static bool
-extract_batch(const SiftV6Derive *d, const SiftVec *src, const SiftBatchSel *bs, SiftVxOut *o)
+extract_batch(const SiftAggDerive *d, const SiftVec *src, const SiftBatchSel *bs, SiftVxOut *o)
 {
 	if (d->aux == 60000000)
 		return extract_rows(src, bs, o, 60000000);
@@ -172,7 +172,7 @@ extract_batch(const SiftV6Derive *d, const SiftVec *src, const SiftBatchSel *bs,
 }
 
 void
-sift_vx_derive(const SiftV6Derive *d, const SiftVec *src, SiftVec *const *cond, const SiftBatchSel *bs, SiftVxOut *o)
+sift_vx_derive(const SiftAggDerive *d, const SiftVec *src, SiftVec *const *cond, const SiftBatchSel *bs, SiftVxOut *o)
 {
 	const SiftStrView *sv = (const SiftStrView *) src->data;
 	SiftStrView *ov = o->data;
@@ -228,7 +228,7 @@ sift_vx_derive(const SiftV6Derive *d, const SiftVec *src, SiftVec *const *cond, 
 }
 
 void
-sift_vx_affine_check(const SiftV6Spec *spec, const SiftVec *key, const SiftBatchSel *bs)
+sift_vx_affine_check(const SiftAggSpec *spec, const SiftVec *key, const SiftBatchSel *bs)
 {
 	FOR_ACTIVE(bs, r)
 	{

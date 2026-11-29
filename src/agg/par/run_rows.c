@@ -14,17 +14,17 @@
 #define ROW_BITS	16
 
 static bool
-sort_key(const SiftV6Spec *sp, int i, ParShape *sh, const int *first)
+sort_key(const SiftAggSpec *sp, int i, ParShape *sh, const int *first)
 {
-	const SiftV6Col *c = &sp->key[i];
-	const SiftV6TopKItem *it = &sp->topk_item[i];
-	const SiftV6Class cls = sift_v6_class(c->typid);
+	const SiftAggCol *c = &sp->key[i];
+	const SiftAggTopKItem *it = &sp->topk_item[i];
+	const SiftAggClass cls = sift_v6_class(c->typid);
 	Oid			opfamily,
 				opcintype;
 	SiftCmpStrategy cmptype;
 
-	sh->rs.str[i] = cls == SV6C_TEXT;
-	if (!par_plain_col(c) || it->pos != i || !(cls == SV6C_I32 || cls == SV6C_I64 || (sh->rs.str[i] && sift_collate_is_c(it->collid))))
+	sh->rs.str[i] = cls == SAGG_C_TEXT;
+	if (!par_plain_col(c) || it->pos != i || !(cls == SAGG_C_I32 || cls == SAGG_C_I64 || (sh->rs.str[i] && sift_collate_is_c(it->collid))))
 		return false;
 	get_ordering_op_properties(it->sortop, &opfamily, &opcintype, &cmptype);
 	sh->rs.desc[i] = cmptype == SIFT_CMP_GT;
@@ -34,7 +34,7 @@ sort_key(const SiftV6Spec *sp, int i, ParShape *sh, const int *first)
 }
 
 static bool
-rows_shape(const SiftV6Spec *sp, const int *first, ParShape *sh)
+rows_shape(const SiftAggSpec *sp, const int *first, ParShape *sh)
 {
 	if (!sp->rows || sp->naggs != 0 || sp->nsets != 0 || sp->nbins != 0 || sp->nderive != 0 || sp->nfcols != 0 || sp->nfilters != 0 || sp->lock_k != 0 || sp->affine ||
 		sp->nkeys < 1 || sp->nkeys > SIFT_PAR_ROWS_MAX_KEYS || sp->ntopk != sp->nkeys || sp->topk_ties || sp->topk < 1 || sp->topk > SIFT_PAR_ROWS_K_MAX)
@@ -58,7 +58,7 @@ rows_sizes(const ParShape *sh, uint32 groups_est, uint64 rows, int nthreads, Par
 #define ROWS_SERIAL_HEAD	2
 
 static void
-rows_setup(SiftV6ParScan *p)
+rows_setup(SiftAggParScan *p)
 {
 	sift_pin_win_serial_head(p->win, ROWS_SERIAL_HEAD);
 	if (!p->sh.rs.str[0])
@@ -66,7 +66,7 @@ rows_setup(SiftV6ParScan *p)
 }
 
 static bool
-rows_skip(SiftV6ParScan *p, uint32 job)
+rows_skip(SiftAggParScan *p, uint32 job)
 {
 	int64		min,
 				max;
@@ -78,7 +78,7 @@ rows_skip(SiftV6ParScan *p, uint32 job)
 static bool
 rows_fill(void *arg, int worker, uint32 lo, uint32 hi, SiftArena *scratch, SiftParRowsBatch *out, SiftErr *err)
 {
-	SiftV6ParScan *p = arg;
+	SiftAggParScan *p = arg;
 	const ParShape *sh = &p->sh;
 	const SiftPinSlot *sl = sift_pin_win_slot(p->win, lo);
 	const int	nk = sh->rs.nkeys;
@@ -138,7 +138,7 @@ rows_fill(void *arg, int worker, uint32 lo, uint32 hi, SiftArena *scratch, SiftP
 static void
 rows_emit(void *arg, const SiftParRowsRow *row)
 {
-	SiftV6ParScan *p = arg;
+	SiftAggParScan *p = arg;
 	const char *str[SIFT_PAR_ROWS_MAX_KEYS] = {0};
 	uint32		slen[SIFT_PAR_ROWS_MAX_KEYS] = {0};
 	bool		isnull[SIFT_PAR_ROWS_MAX_KEYS] = {0};
@@ -155,7 +155,7 @@ rows_emit(void *arg, const SiftParRowsRow *row)
 }
 
 static void *
-rows_create(SiftV6ParScan *p, SiftParArenas *ar, uint64 rows, SiftErr *err)
+rows_create(SiftAggParScan *p, SiftParArenas *ar, uint64 rows, SiftErr *err)
 {
 	const SiftParRowsHooks hooks = {.fill = rows_fill,.emit = rows_emit,.arg = p};
 

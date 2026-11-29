@@ -384,7 +384,7 @@ plan_quals(WalkPlan *p, Relation heap, Relation index, List *clauses)
 static bool
 walk_shape(const SiftV1GWalkShape *sh, Relation heap, Relation index, Snapshot snap, const SiftSrcLayout **lay, SiftV1GOrdSpec *cur)
 {
-	const SiftV6Col *lead = &sh->key[sh->lead];
+	const SiftAggCol *lead = &sh->key[sh->lead];
 	const bool	text = lead->typid == TEXTOID && OidIsValid(sh->collid);
 	Index		relid = sh->relid;
 	const SiftSrcLeaf *leaf;
@@ -393,7 +393,7 @@ walk_shape(const SiftV1GWalkShape *sh, Relation heap, Relation index, Snapshot s
 		return false;
 	for (int i = 0; i < sh->nkeys; i++)
 	{
-		const SiftV6Col *k = &sh->key[i];
+		const SiftAggCol *k = &sh->key[i];
 
 		if (k->attno > index->rd_index->indnatts || k->jleaf != 0 || k->jmember != 0 || k->derive != 0 || index->rd_index->indkey.values[k->attno - 1] == 0)
 			return false;
@@ -417,7 +417,7 @@ walk_plan(WalkPlan *p, const SiftV1GWalkShape *sh, Relation heap, Relation index
 	p->ucol = palloc((SIFT_AGG_MAX_KEYS + RelationGetNumberOfAttributes(heap)) * sizeof(UCol));
 	for (int i = 0; i < sh->nkeys; i++)
 	{
-		const SiftV6Col *k = &sh->key[i];
+		const SiftAggCol *k = &sh->key[i];
 
 		p->att[i] = index->rd_index->indkey.values[k->attno - 1];
 		get_typlenbyval(k->typid, &p->typlen[i], &p->byval[i]);

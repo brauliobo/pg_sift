@@ -51,7 +51,7 @@ typedef struct SiftGpuUnits
 /* The units of the scan of the parts of plan p that the dictionaries cut it in: always at least one when the query reads a text column, NULL when it reads none; why (when not NULL) is the reason the compile of a unit failed */
 extern SiftGpuUnits *sift_gpu_units(const SiftGpuQuery *q, const SiftGpuPlan *p, MemoryContext cx, const char **why);
 /* The text a code of the column slot is in unit u: false when it is NULL's (the code past the strings of the dictionary) */
-extern bool sift_gpu_unit_str(const SiftGpuPlan *p, const SiftGpuUnit *u, int slot, int64 code, SiftV6StrIn *out);
+extern bool sift_gpu_unit_str(const SiftGpuPlan *p, const SiftGpuUnit *u, int slot, int64 code, SiftAggStrIn *out);
 /* Whether column slot `slot` is one the device reads as codes */
 static inline bool
 sift_gpu_slot_is_text(const SiftGpuQuery *q, int slot)
@@ -61,7 +61,7 @@ sift_gpu_slot_is_text(const SiftGpuQuery *q, int slot)
 /* The jobs the scan runs as: a piece of it with no row that can pass is none (a scan with no pieces is one job) */
 extern int	sift_gpu_units_to_run(const SiftGpuUnits *us);
 /* The text of the keys of a group of the unit u that are texts, the strings their codes are in the dictionary of its part (NULL when no key is a text); key_slot is the column slot of each key */
-extern const SiftV6StrIn *sift_gpu_key_strings(const SiftGpuQuery *q, const SiftGpuPlan *p, const SiftGpuUnits *us, const SiftGpuUnit *u, uint32 nkeys, const int *key_slot, const int64 *key,
-											   uint64 nulls, SiftV6StrIn *str);
+extern const SiftAggStrIn *sift_gpu_key_strings(const SiftGpuQuery *q, const SiftGpuPlan *p, const SiftGpuUnits *us, const SiftGpuUnit *u, uint32 nkeys, const int *key_slot, const int64 *key,
+											   uint64 nulls, SiftAggStrIn *str);
 
 #endif							/* SIFT_AGG_GPU_DICT_AGG_H */

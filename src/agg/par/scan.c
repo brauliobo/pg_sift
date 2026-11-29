@@ -20,35 +20,35 @@ sift_v6_par_barrier_event(void)
 
 	if (e == 0)
 	{
-		e = WaitEventExtensionNew("SiftV6ParBarrier");
+		e = WaitEventExtensionNew("SiftAggParBarrier");
 		__atomic_store_n(&ev, e, __ATOMIC_RELAXED);
 	}
 	return e;
 }
 
 uint64
-sift_v6_par_share(const SiftV6ParDsmHdr *hdr)
+sift_v6_par_share(const SiftAggParDsmHdr *hdr)
 {
 	return Max(Min((uint64) get_hash_memory_limit() / ((uint64) hdr->nworkers_planned + 1), SIFT_PAR_LOCAL_BYTES), SIFT_PAR_MIN_SHARE_BYTES);
 }
 
-SiftV6ParRun *
-sift_v6_par_run_new(SiftV6ParDsmHdr *hdr, const SiftV6ParEngine *eng, SiftV6TopKRun *topk)
+SiftAggParRun *
+sift_v6_par_run_new(SiftAggParDsmHdr *hdr, const SiftAggParEngine *eng, SiftAggTopKRun *topk)
 {
-	SiftV6ParRun *r = palloc0(sizeof(SiftV6ParRun));
+	SiftAggParRun *r = palloc0(sizeof(SiftAggParRun));
 
 	SIFT_INVARIANT(hdr->magic == SIFT_AGG_PAR_DSM_MAGIC, "the shared block of the parallel aggregate is initialized");
 	r->hdr = hdr;
 	r->coord = sift_v6_par_coord(hdr);
 	r->eng = eng;
 	r->topk = topk;
-	r->stage = SV6S_NEW;
+	r->stage = SAGG_S_NEW;
 	r->export_cap = sift_v6_par_share(hdr);
 	return r;
 }
 
 bool
-sift_v6_par_local_next(SiftV6ParRun *r, void *local, Datum *values, bool *isnull)
+sift_v6_par_local_next(SiftAggParRun *r, void *local, Datum *values, bool *isnull)
 {
 	if (r->topk == NULL)
 		return r->eng->local_next(local, values, isnull);
@@ -58,7 +58,7 @@ sift_v6_par_local_next(SiftV6ParRun *r, void *local, Datum *values, bool *isnull
 
 /* The place at the barrier: the phase it was in when this participant came, 0 when there is a scan to do */
 int
-sift_v6_par_attach(SiftV6ParRun *r)
+sift_v6_par_attach(SiftAggParRun *r)
 {
 	int			phase;
 
@@ -69,7 +69,7 @@ sift_v6_par_attach(SiftV6ParRun *r)
 }
 
 void
-sift_v6_par_leave(SiftV6ParRun *r)
+sift_v6_par_leave(SiftAggParRun *r)
 {
 	if (!r->attached)
 		return;
@@ -80,7 +80,7 @@ sift_v6_par_leave(SiftV6ParRun *r)
 /* A guarded run on the stack of the process, and the run it is inside of */
 typedef struct Guarded
 {
-	SiftV6ParRun *run;
+	SiftAggParRun *run;
 	struct Guarded *outer;
 } Guarded;
 
@@ -96,7 +96,7 @@ guarded_exit(int code, Datum arg)
 
 /* The hook is made once and never cancelled: a callback another part of the process registers inside the run (the first pin of a shared dictionary) cannot get between it and its cancel */
 void
-sift_v6_par_guarded(SiftV6ParRun *r, void (*body) (SiftV6ParRun *r))
+sift_v6_par_guarded(SiftAggParRun *r, void (*body) (SiftAggParRun *r))
 {
 	static bool hooked;
 	Guarded		g = {r, guarded};
@@ -122,7 +122,7 @@ sift_v6_par_guarded(SiftV6ParRun *r, void (*body) (SiftV6ParRun *r))
 }
 
 void
-sift_v6_par_scan(SiftV6ParRun *r, void (*relief) (void *r))
+sift_v6_par_scan(SiftAggParRun *r, void (*relief) (void *r))
 {
 	SiftMorselQueue *mq = sift_v6_par_morsels(r->hdr);
 	SiftMorsel	m;
@@ -143,11 +143,11 @@ sift_v6_par_scan(SiftV6ParRun *r, void (*relief) (void *r))
 static void
 put_record(void *arg, const uint8 *rec, uint32 len)
 {
-	SiftV6ParRun *r = arg;
-	const SiftV6RecHdr *h = (const SiftV6RecHdr *) rec;
+	SiftAggParRun *r = arg;
+	const SiftAggRecHdr *h = (const SiftAggRecHdr *) rec;
 
 	Assert(len == h->len && len % 8 == 0);
-	if (r->hdr->strategy == SV6P_RADIX_UNGROUPED_DIST && (h->flags & AGGREC_PLAIN))
+	if (r->hdr->strategy == SAGG_P_RADIX_UNGROUPED_DIST && (h->flags & AGGREC_PLAIN))
 	{
 		r->eng->local_merge(r->plocal, rec);
 		return;
@@ -160,7 +160,7 @@ put_record(void *arg, const uint8 *rec, uint32 len)
 static uint8 *
 room_record(void *arg, uint64 hash, uint32 len)
 {
-	SiftV6ParRun *r = arg;
+	SiftAggParRun *r = arg;
 	uint8	   *rec = sift_radix_stage_slot(r->rl, hash, len);
 
 	if (rec != NULL)
@@ -173,37 +173,37 @@ room_record(void *arg, uint64 hash, uint32 len)
 
 /* Hands every group of the participant's table to the partitions (the table is empty afterwards) */
 void
-sift_v6_par_export(SiftV6ParRun *r)
+sift_v6_par_export(SiftAggParRun *r)
 {
-	const SiftV6RecSink sink = {put_record, room_record, r};
+	const SiftAggRecSink sink = {put_record, room_record, r};
 
 	r->eng->local_export(r->local, &sink);
-	if (r->hdr->strategy == SV6P_TWO_STAGE && sift_par_coord_spilled(r->coord))
+	if (r->hdr->strategy == SAGG_P_TWO_STAGE && sift_par_coord_spilled(r->coord))
 		pg_atomic_write_u32(&r->hdr->escalated, 1);
 }
 
 static void
 put_slot(void *arg, const uint8 *rec, uint32 len)
 {
-	SiftV6ParRun *r = arg;
+	SiftAggParRun *r = arg;
 	char	   *slot = (char *) r->hdr + r->hdr->plain_off + (Size) r->pid * r->hdr->plain_slot_bytes;
 
-	SIFT_INVARIANT(len <= r->hdr->plain_slot_bytes && ((const SiftV6RecHdr *) rec)->len == len, "the state of an ungrouped aggregate fits its slot");
+	SIFT_INVARIANT(len <= r->hdr->plain_slot_bytes && ((const SiftAggRecHdr *) rec)->len == len, "the state of an ungrouped aggregate fits its slot");
 	memcpy(slot, rec, len);
 }
 
 /* The distinct strategy: the participant's state of the aggregates (what its plain records merged into) goes to the slot of its number, which the final row reads */
 void
-sift_v6_par_export_plain(SiftV6ParRun *r)
+sift_v6_par_export_plain(SiftAggParRun *r)
 {
-	const SiftV6RecSink sink = {put_slot, NULL, r};
+	const SiftAggRecSink sink = {put_slot, NULL, r};
 
 	r->eng->local_export(r->plocal, &sink);
 }
 
 typedef struct MergeArg
 {
-	const SiftV6ParEngine *eng;
+	const SiftAggParEngine *eng;
 	void	   *into;
 } MergeArg;
 
@@ -217,7 +217,7 @@ merge_block(void *arg, const uint8 *block, uint32 len)
 }
 
 void
-sift_v6_par_merge_part(SiftV6ParRun *r, void *into, uint32 part)
+sift_v6_par_merge_part(SiftAggParRun *r, void *into, uint32 part)
 {
 	MergeArg	m = {r->eng, into};
 
@@ -225,7 +225,7 @@ sift_v6_par_merge_part(SiftV6ParRun *r, void *into, uint32 part)
 }
 
 bool
-sift_v6_par_claim_part(SiftV6ParRun *r, uint32 *part)
+sift_v6_par_claim_part(SiftAggParRun *r, uint32 *part)
 {
 	CHECK_FOR_INTERRUPTS();
 	if (!sift_par_next_part(r->coord, part))
@@ -236,7 +236,7 @@ sift_v6_par_claim_part(SiftV6ParRun *r, uint32 *part)
 
 /* The records of the participant are all in the partitions (or its files), and counted: what the others read after the barrier */
 void
-sift_v6_par_finish_stages(SiftV6ParRun *r)
+sift_v6_par_finish_stages(SiftAggParRun *r)
 {
 	SiftRadixLocal *rl = r->rl;
 
@@ -248,7 +248,7 @@ sift_v6_par_finish_stages(SiftV6ParRun *r)
 }
 
 void
-sift_v6_par_run_end(SiftV6ParRun *r)
+sift_v6_par_run_end(SiftAggParRun *r)
 {
 	sift_v6_par_leave(r);
 	if (r->local != NULL)
@@ -257,9 +257,9 @@ sift_v6_par_run_end(SiftV6ParRun *r)
 		r->eng->local_free(r->plocal);
 	if (r->rl != NULL)
 		sift_radix_local_finish(r->rl);
-	if (r->stage != SV6S_NEW)
+	if (r->stage != SAGG_S_NEW)
 	{
-		SiftV6ParWorkerStats *st = sift_v6_par_stats(r->hdr, r->pid);
+		SiftAggParWorkerStats *st = sift_v6_par_stats(r->hdr, r->pid);
 
 		*st = r->stats;
 		st->topk_dropped = r->topk != NULL ? sift_v6_topk_run_dropped(r->topk) : 0;
@@ -269,17 +269,17 @@ sift_v6_par_run_end(SiftV6ParRun *r)
 }
 
 bool
-sift_v6_par_next(SiftV6ParRun *r, Datum *values, bool *isnull)
+sift_v6_par_next(SiftAggParRun *r, Datum *values, bool *isnull)
 {
-	switch ((SiftV6ParStrategy) r->hdr->strategy)
+	switch ((SiftAggParStrategy) r->hdr->strategy)
 	{
-		case SV6P_TWO_STAGE:
+		case SAGG_P_TWO_STAGE:
 			return sift_v6_par_two_stage_next(r, values, isnull);
-		case SV6P_RADIX_GROUPED:
+		case SAGG_P_RADIX_GROUPED:
 			return sift_v6_par_radix_next(r, values, isnull);
-		case SV6P_RADIX_UNGROUPED_DIST:
+		case SAGG_P_RADIX_UNGROUPED_DIST:
 			return sift_v6_par_dist_next(r, values, isnull);
-		case SV6P_SERIAL:
+		case SAGG_P_SERIAL:
 			break;
 	}
 	SIFT_INVARIANT(false, "a parallel run has a parallel strategy");

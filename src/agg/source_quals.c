@@ -28,15 +28,15 @@ text_clause(const Node *clause, Index relid)
 }
 
 bool
-sift_v6_split_quals(MemoryContext cx, PlannerInfo *root, const List *quals, Index relid, ParamListInfo params, SiftV6Input *in, SiftV6SplitQuals *out)
+sift_v6_split_quals(MemoryContext cx, PlannerInfo *root, const List *quals, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggSplitQuals *out)
 {
 	List	   *machine = NIL;
 
-	*out = (SiftV6SplitQuals) {.text = NIL};
+	*out = (SiftAggSplitQuals) {.text = NIL};
 	foreach_ptr(Node, clause, quals)
 	{
-		SiftV6Input scratch = *in;
-		SiftV6Vexpr probe;
+		SiftAggInput scratch = *in;
+		SiftAggVexpr probe;
 
 		if (sift_v6_vexpr_quals(cx, list_make1(clause), relid, params, &scratch, &probe))
 			machine = lappend(machine, clause);
@@ -57,7 +57,7 @@ sift_v6_split_quals(MemoryContext cx, PlannerInfo *root, const List *quals, Inde
 }
 
 void
-sift_v6_split_quals_columns(SiftV6Input *in, const SiftV6SplitQuals *sq)
+sift_v6_split_quals_columns(SiftAggInput *in, const SiftAggSplitQuals *sq)
 {
 	foreach_ptr(Node, clause, sq->text)
 		foreach_ptr(Var, v, pull_var_clause(clause, 0))
@@ -70,17 +70,17 @@ sift_v6_split_quals_columns(SiftV6Input *in, const SiftV6SplitQuals *sq)
 
 typedef struct QualSource
 {
-	SiftV6Source src;
-	SiftV6Source *inner;
-	SiftV6Bq   *bq;
-	SiftV6Input in;
+	SiftAggSource src;
+	SiftAggSource *inner;
+	SiftAggBq   *bq;
+	SiftAggInput in;
 	SiftVec		held[SIFT_AGG_MAX_COLS];
 	SiftBatchSel *sel;
 	uint64		mask[SIFT_VEC_WORDS];
 } QualSource;
 
 static const SiftVec *
-held_col(void *arg, const SiftV6InCol *col)
+held_col(void *arg, const SiftAggInCol *col)
 {
 	QualSource *q = arg;
 
@@ -91,7 +91,7 @@ held_col(void *arg, const SiftV6InCol *col)
 }
 
 static void
-take_rows(SiftBatchSel *sel, const SiftV6Batch *b)
+take_rows(SiftBatchSel *sel, const SiftAggBatch *b)
 {
 	const int	words = (b->n + 63) / 64;
 
@@ -106,7 +106,7 @@ take_rows(SiftBatchSel *sel, const SiftV6Batch *b)
 }
 
 static bool
-qual_next(SiftV6Source *s, SiftV6Batch *out)
+qual_next(SiftAggSource *s, SiftAggBatch *out)
 {
 	QualSource *q = (QualSource *) s;
 
@@ -122,7 +122,7 @@ qual_next(SiftV6Source *s, SiftV6Batch *out)
 }
 
 static void
-qual_skip(SiftV6Source *s, const int64 *part_key, uint8 part_nulls)
+qual_skip(SiftAggSource *s, const int64 *part_key, uint8 part_nulls)
 {
 	QualSource *q = (QualSource *) s;
 
@@ -131,7 +131,7 @@ qual_skip(SiftV6Source *s, const int64 *part_key, uint8 part_nulls)
 }
 
 static bool
-qual_fetch(SiftV6Source *s, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
+qual_fetch(SiftAggSource *s, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
 {
 	QualSource *q = (QualSource *) s;
 
@@ -139,15 +139,15 @@ qual_fetch(SiftV6Source *s, uint64 tag, const AttrNumber *attnos, int n, Datum *
 }
 
 static void
-qual_close(SiftV6Source *s)
+qual_close(SiftAggSource *s)
 {
 	QualSource *q = (QualSource *) s;
 
 	q->inner->close(q->inner);
 }
 
-SiftV6Source *
-sift_v6_source_over_quals(MemoryContext cx, SiftV6Source *inner, const SiftV6Input *in, const SiftV6SplitQuals *sq)
+SiftAggSource *
+sift_v6_source_over_quals(MemoryContext cx, SiftAggSource *inner, const SiftAggInput *in, const SiftAggSplitQuals *sq)
 {
 	QualSource *q = MemoryContextAllocZero(cx, sizeof(QualSource));
 
@@ -157,6 +157,6 @@ sift_v6_source_over_quals(MemoryContext cx, SiftV6Source *inner, const SiftV6Inp
 	q->in = *in;
 	q->sel = MemoryContextAllocAligned(cx, sizeof(SiftBatchSel), 64, MCXT_ALLOC_ZERO);
 	q->bq = sift_v6_bq_open(cx, sq->text, &q->in, held_col, q, NULL);
-	q->src = (SiftV6Source) {.next = qual_next,.skip = inner->skip != NULL ? qual_skip : NULL,.fetch = qual_fetch,.close = qual_close};
+	q->src = (SiftAggSource) {.next = qual_next,.skip = inner->skip != NULL ? qual_skip : NULL,.fetch = qual_fetch,.close = qual_close};
 	return &q->src;
 }

@@ -33,8 +33,8 @@ typedef struct RangeCount
 {
 	SiftV1UnitSink sink;
 	const SiftV1UnitSink *next;
-	SiftV6Group *group;
-	SiftV6ScanStats *stats;
+	SiftAggGroup *group;
+	SiftAggScanStats *stats;
 	MemoryContext cx;
 	int			leaf;
 	SiftColRange range;
@@ -63,7 +63,7 @@ seg_counted(RangeCount *c, const SiftV1ReaderOps *rd, void *src, const SiftSrcUn
 	MemoryContext old = MemoryContextSwitchTo(c->cx);
 	SegCount   *s = palloc0(sizeof(SegCount));
 	uint64		rows;
-	V6Acc		acc = {0};
+	AggAcc		acc = {0};
 
 	s->seg = seg;
 	s->counted = rd->seg_range_count(src, unit, c->leaf, &c->range, c->cx, &rows, &s->read);

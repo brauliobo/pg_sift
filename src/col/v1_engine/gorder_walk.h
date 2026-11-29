@@ -20,7 +20,7 @@
 typedef struct SiftV1GWalkShape
 {
 	int			nkeys;
-	const SiftV6Col *key;		/* the columns of the index the rows are given with */
+	const SiftAggCol *key;		/* the columns of the index the rows are given with */
 	int			lead;			/* the first sort key: the one whose global order is walked */
 	Oid			collid;			/* its collation, for a text key */
 	bool		desc;

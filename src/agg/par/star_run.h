@@ -9,7 +9,7 @@
 #include "agg/par/pinrun.h"
 
 /* NULL for any other statement, or when a column of the scan is not an integer the threads decode as it is */
-extern SiftV6PinRun *sift_v6_star_pin_begin(const SiftV6Spec *spec, SiftV6Group *g, SiftV6ScanStats *stats, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg, const SiftV6Pipe *pipe,
-										const SiftV6PinCol *cols, int ncols);
+extern SiftAggPinRun *sift_v6_star_pin_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggScanStats *stats, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg, const SiftAggPipe *pipe,
+										const SiftAggPinCol *cols, int ncols);
 
 #endif							/* SIFT_AGG_PAR_STAR_RUN_H */

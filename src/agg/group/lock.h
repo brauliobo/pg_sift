@@ -1,5 +1,5 @@
 /*
- * agg/group/lock.h - GROUP BY .. LIMIT K with no ORDER BY, HAVING or DISTINCT (SiftV6Spec.lock_k): any K groups with their exact aggregates answer it. The group table takes the first K groups
+ * agg/group/lock.h - GROUP BY .. LIMIT K with no ORDER BY, HAVING or DISTINCT (SiftAggSpec.lock_k): any K groups with their exact aggregates answer it. The group table takes the first K groups
  * (SiftSaltedHT.lock_at), and from then on a row of another group is dropped before its aggregates are read; when the first key is an integer column the rows are first cut to those whose first key
  * is one of the K groups', by one vector compare of the batch.
  */

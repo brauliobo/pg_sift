@@ -51,12 +51,12 @@ extern const SiftPreaggOps v1_preagg_ops;
 extern const SiftJsonbOps v1_jsonb_ops;
 /* the same in the participants of a parallel run, by the superblocks each claims (col/v1_engine/store_ops_unnest_par.c) */
 extern const SiftStoreParOps sift_v1_unnest_par_ops;
-extern void sift_v1_unnest_run(const struct SiftV6Spec *spec, struct SiftV6Group *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, struct SiftV6ScanStats *stats,
-							   struct SiftV6StarRun *star);
+extern void sift_v1_unnest_run(const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, struct SiftAggScanStats *stats,
+							   struct SiftAggStarRun *star);
 /* SiftJsonbOps.unnest_arms over Format 1 (col/v1_engine/store_ops_unnest_arms.c) */
-struct SiftV6FuseCohort;
-struct SiftV6ScanArm;
-extern void sift_v1_unnest_run_arms(struct SiftV6FuseCohort *cohort, const struct SiftV6ScanArm *arms, Relation heap, Relation index, Snapshot snap, bool *alone);
+struct SiftAggFuseCohort;
+struct SiftAggScanArm;
+extern void sift_v1_unnest_run_arms(struct SiftAggFuseCohort *cohort, const struct SiftAggScanArm *arms, Relation heap, Relation index, Snapshot snap, bool *alone);
 extern const SiftHybridOps v1_hybrid_ops;
 extern const SiftScopeOps sift_v1_scope_ops;
 
@@ -118,7 +118,7 @@ typedef struct SiftV1UnitSink
 typedef struct SiftV1ElemSpec
 {
 	bool		objects;		/* the elements are the objects of a jsonb array: one with a value in none of the columns may be no object */
-	SiftArrKind image;			/* the group leaf is the image of an array of elements of this kind (SiftV6XElem.image), its one child the same leaf: the elements are walked from the images; 0: none */
+	SiftArrKind image;			/* the group leaf is the image of an array of elements of this kind (SiftAggXElem.image), its one child the same leaf: the elements are walked from the images; 0: none */
 	bool		null_arrays;	/* the column is of an array type, which has no JSON null: a NULL lengths value is a NULL array, which the leaves hold */
 	bool		none_is_null;	/* the array of a row whose path has no value is NULL (`doc -> 'key'`; a lax jsonpath finds the key in the elements of a document that is an array) */
 	int			group_leaf;
@@ -146,7 +146,7 @@ typedef struct SiftV1ElemBatch
 
 /*
  * What narrows a source besides the quals: the superblocks it reads, the units that hold a row of keep, the rows a text bridge holds (the score column of the input, SIFT_AGG_SCORE_ATTNO, is theirs),
- * the JSON types of leaves, the ctid range of the statement (SiftV6Spec.tid_range)
+ * the JSON types of leaves, the ctid range of the statement (SiftAggSpec.tid_range)
  */
 typedef struct SiftV1Scan
 {
@@ -160,7 +160,7 @@ typedef struct SiftV1Scan
 	int			nprunes;
 	SiftSrcPrune *prunes;		/* what the scan keys and the quals of an index say of its units: text equalities and IN lists (SiftSrcPrune.strs), the lanes of containment tests (col/shape.c) */
 	const SiftV1UnitSink *cube;	/* answers the units whose pre-aggregates stand for their rows (NULL: every unit is read) */
-	const struct SiftV6Bq *texts;	/* the batch quals of the fold: a unit no string of whose dictionary passes one of their text quals is not read (NULL: none) */
+	const struct SiftAggBq *texts;	/* the batch quals of the fold: a unit no string of whose dictionary passes one of their text quals is not read (NULL: none) */
 	bool		tid_range;
 	uint64		tid_lo;
 	uint64		tid_hi;
@@ -170,14 +170,14 @@ typedef struct SiftV1Scan
 } SiftV1Scan;
 
 /* scan (NULL: none) bounded by the ctid range of spec */
-struct SiftV6Spec;
-extern SiftV1Scan sift_v1_spec_scan(const SiftV1Scan *scan, const struct SiftV6Spec *spec);
+struct SiftAggSpec;
+extern SiftV1Scan sift_v1_spec_scan(const SiftV1Scan *scan, const struct SiftAggSpec *spec);
 
 /* The cube reader of an aggregate scan (col/v1_engine/store_ops_preagg.c): NULL when the statement is not one the stored cubes answer or the scan reads fewer rows than a unit's; it lives in cx.
  * It folds the units it answers into a->group, or, for a participant of a parallel scan, into the group sift_v1_cube_set_group gives it before each morsel */
 struct SiftSrcFoldArgs;
 extern SiftV1UnitSink *sift_v1_cube_begin(const struct SiftSrcFoldArgs *a, const SiftV1Scan *scan, MemoryContext cx);
-extern void sift_v1_cube_set_group(SiftV1UnitSink *sink, struct SiftV6Group *g);
+extern void sift_v1_cube_set_group(SiftV1UnitSink *sink, struct SiftAggGroup *g);
 struct SiftSrcPreagg;
 extern double sift_v1_rollup_coverage(const SiftV1UnitSink *sink, const struct SiftSrcPreagg *pa, Relation index);
 /* For the key tables of whole segments (col/v1_engine/store_ops_ktab.c): the leaf whose groups decide every test and the key of the statement of the cube (-1: none), and the groups of h,
@@ -201,19 +201,19 @@ extern const SiftSrcLeaf *sift_v1_heap_att_leaf(Relation index, const SiftSrcLay
 extern SiftV1Scan sift_v1_key_scan(Relation index, ScanKey keys, int nkeys, const List *quals);
 
 /* The batches of the columns of in over the snapshot, only the rows that pass quals (NULL: all) and scan (NULL: no more); the source and what it holds open live in parent */
-extern SiftV6Source *sift_v1_source_open(MemoryContext parent, Snapshot snap, const SiftV6Input *in, const SiftV6Vexpr *quals, const SiftV1Scan *scan);
+extern SiftAggSource *sift_v1_source_open(MemoryContext parent, Snapshot snap, const SiftAggInput *in, const SiftAggVexpr *quals, const SiftV1Scan *scan);
 
 /* The elements of the rows of the last batch of a source opened with a SiftV1Scan.elem: one batch for each array of the scan, in its order */
-extern const SiftV1ElemBatch *const *sift_v1_source_elems(SiftV6Source *src);
+extern const SiftV1ElemBatch *const *sift_v1_source_elems(SiftAggSource *src);
 /* The units the source has decoded so far: the number of the one in hand */
-extern uint64 sift_v1_source_units(const SiftV6Source *src);
+extern uint64 sift_v1_source_units(const SiftAggSource *src);
 
 /* The view of the string code of a dictionary: a string of more than 12 bytes is copied into cx */
 extern void sift_v1_strview(MemoryContext cx, SiftStrView *sv, const SiftSrcDict *dict, uint32 code);
 
 /* The vector types the leaves of the shredded array of a layout are read as: false when the array or one of the columns of its elements is not one the elements of a source are read from (the array is read from the heap row) */
 extern bool sift_v1_elem_spec(const SiftSrcLayout *lay, int group_leaf, int nchild, const int *child_leaf, const SiftVecType *child_type, const bool *child_kind, SiftV1ElemSpec *out);
-/* The same for the elements of kind of the images of array leaf `leaf` (SiftV6XElem.image), read as type: false when the leaf keeps no image */
+/* The same for the elements of kind of the images of array leaf `leaf` (SiftAggXElem.image), read as type: false when the leaf keeps no image */
 extern bool sift_v1_image_spec(const SiftSrcLayout *lay, int leaf, SiftArrKind kind, SiftVecType type, SiftV1ElemSpec *out);
 
 /*

@@ -260,22 +260,22 @@ emit_value(SiftGpuEmit *b, const SiftGpuQuery *q, const SiftVexprProg *p, int at
 }
 
 static uint32
-agg_kind_of(SiftGpuEmit *b, SiftV6Kind kind, bool is_float)
+agg_kind_of(SiftGpuEmit *b, SiftAggKind kind, bool is_float)
 {
 	switch (kind)
 	{
-		case SV6_COUNT_STAR:
+		case SAGG_COUNT_STAR:
 			return SIFT_VK_AK_COUNT_STAR;
-		case SV6_COUNT:
+		case SAGG_COUNT:
 			return SIFT_VK_AK_COUNT;
-		case SV6_SUM:
-		case SV6_AVG:
+		case SAGG_SUM:
+		case SAGG_AVG:
 			if (is_float && sift_agg_exact_float)
 				fail(b, "a float sum with sift.agg_exact_float adds in the order of the CPU");
 			return is_float ? SIFT_VK_AK_SUM_F : SIFT_VK_AK_SUM_I;
-		case SV6_MIN:
+		case SAGG_MIN:
 			return is_float ? SIFT_VK_AK_MIN_F : SIFT_VK_AK_MIN;
-		case SV6_MAX:
+		case SAGG_MAX:
 			return is_float ? SIFT_VK_AK_MAX_F : SIFT_VK_AK_MAX;
 		default:
 			fail(b, "an aggregate the device does not compute");
@@ -287,7 +287,7 @@ agg_kind_of(SiftGpuEmit *b, SiftV6Kind kind, bool is_float)
 static void
 emit_distinct(SiftGpuEmit *b, const SiftGpuQuery *q, int a, uint32 act)
 {
-	const SiftV6Agg *ag = &q->spec->agg[a];
+	const SiftAggCall *ag = &q->spec->agg[a];
 	bool		is_float;
 	int			slot = sift_gpu_query_slot(q, ag->arg.attno);
 	uint32		reg;
@@ -312,12 +312,12 @@ emit_aggs(SiftGpuEmit *b, const SiftGpuQuery *q, SiftVkJob *job, uint32 where)
 
 	for (int a = 0; a < q->spec->naggs; a++)
 	{
-		const SiftV6Agg *ag = &q->spec->agg[a];
+		const SiftAggCall *ag = &q->spec->agg[a];
 		SiftVkAgg  *va = &job->agg[na];
 		uint32		act = where;
 		bool		is_float = false;
 
-		if (ag->kind == SV6_COUNT_DISTINCT)
+		if (ag->kind == SAGG_COUNT_DISTINCT)
 		{
 			b->amap[a] = -1;
 			emit_distinct(b, q, a, act);
@@ -336,7 +336,7 @@ emit_aggs(SiftGpuEmit *b, const SiftGpuQuery *q, SiftVkJob *job, uint32 where)
 		}
 		if (sift_v6_kind_reads_column(ag->kind))
 		{
-			if (ag->kind != SV6_COUNT && sift_gpu_slot_is_text(q, sift_gpu_query_slot(q, ag->arg.attno)))
+			if (ag->kind != SAGG_COUNT && sift_gpu_slot_is_text(q, sift_gpu_query_slot(q, ag->arg.attno)))
 				fail(b, "an aggregate of a text other than a COUNT");
 			va->vreg = (uint8) emit_value(b, q, q->arg[a], ag->arg.attno, act, &is_float);
 		}
@@ -350,12 +350,12 @@ emit_keys(SiftGpuEmit *b, const SiftGpuQuery *q, SiftVkJob *job, uint32 where)
 {
 	for (int i = 0; i < q->spec->nkeys; i++)
 	{
-		const SiftV6Col *k = &q->spec->key[i];
-		SiftV6Class cls = sift_v6_class(k->typid);
+		const SiftAggCol *k = &q->spec->key[i];
+		SiftAggClass cls = sift_v6_class(k->typid);
 		bool		is_float;
 
 		b->key_slot[i] = q->key[i] == NULL ? sift_gpu_query_slot(q, k->attno) : -1;
-		if (q->key[i] == NULL && cls != SV6C_I32 && cls != SV6C_I64 && cls != SV6C_BOOL && !(cls == SV6C_TEXT && sift_gpu_slot_is_text(q, b->key_slot[i])))
+		if (q->key[i] == NULL && cls != SAGG_C_I32 && cls != SAGG_C_I64 && cls != SAGG_C_BOOL && !(cls == SAGG_C_TEXT && sift_gpu_slot_is_text(q, b->key_slot[i])))
 			fail(b, "a group key that is a string the parts do not code, a float or a numeric");
 		job->key_reg[i] = (uint8) emit_value(b, q, q->key[i], k->attno, where, &is_float);
 		if (is_float)
@@ -375,7 +375,7 @@ sift_gpu_emit_init(SiftGpuEmit *b)
 const char *
 sift_gpu_emit_agg(SiftGpuEmit *b, const SiftGpuQuery *q, SiftVkJob *job)
 {
-	const SiftV6Spec *s = q->spec;
+	const SiftAggSpec *s = q->spec;
 	uint32		act;
 
 	if (s->nsets > 0 || s->nkeys > SIFT_VK_MAXKEYS || s->naggs > SIFT_VK_MAXAGGS || s->naggs == 0)

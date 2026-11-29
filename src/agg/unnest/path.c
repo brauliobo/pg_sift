@@ -27,8 +27,8 @@
 
 typedef struct PathCtx
 {
-	const V6Plan *p;
-	SiftV6ElemRte *rte;
+	const AggPlan *p;
+	SiftAggElemRte *rte;
 	const Jsonb *vars;
 	bool		strict;
 	bool		ok;
@@ -114,14 +114,14 @@ pattern_ints(const Node *e)
 	return pattern_scalars(e, jbvNumeric);
 }
 
-SiftV6ElemFn
+SiftAggElemFn
 sift_v6_unnest_path_fn(const Node *e)
 {
 	if (sift_v6_array_test_call(e))
-		return SV6E_UNNEST;
+		return SAGG_E_UNNEST;
 	if (exists_call(call_func(e)) || pattern_strings(e) != NIL)
-		return SV6E_ELEMS_TEXT;
-	return pattern_ints(e) != NIL ? SV6E_ELEMS_INT : SV6E_PATH;
+		return SAGG_E_ELEMS_TEXT;
+	return pattern_ints(e) != NIL ? SAGG_E_ELEMS_INT : SAGG_E_PATH;
 }
 
 /* the array whose elements the filter of a jsonpath tests: $[*] of the document, or $.key[*] of doc -> 'key', which is the array on a document that is an object (the call decides any other row) */
@@ -643,7 +643,7 @@ int_parts(PathCtx *c, const List *ints)
 }
 
 bool
-sift_v6_unnest_path_quals(const V6Plan *p, SiftV6ElemRte *rte, const Node *e, List **parts)
+sift_v6_unnest_path_quals(const AggPlan *p, SiftAggElemRte *rte, const Node *e, List **parts)
 {
 	PathCtx		c = {.p = p,.rte = rte,.ok = true};
 	const Oid	fid = call_func(e);

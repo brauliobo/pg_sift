@@ -20,14 +20,14 @@
 #include "agg/stats.h"
 
 static void
-add_col(Bitmapset **cols, SiftV6Col c)
+add_col(Bitmapset **cols, SiftAggCol c)
 {
 	if (c.attno > 0)
 		*cols = bms_add_member(*cols, c.attno - FirstLowInvalidHeapAttributeNumber);
 }
 
 int
-sift_v6_spec_ncols_read(const SiftV6Spec *spec)
+sift_v6_spec_ncols_read(const SiftAggSpec *spec)
 {
 	Bitmapset  *cols = NULL;
 	int			n;
@@ -73,7 +73,7 @@ sift_v6_topk_offset_cost(double n, double k, double page)
 }
 
 Cost
-sift_v6_aggs_row_cost(PlannerInfo *root, const SiftV6Spec *spec)
+sift_v6_aggs_row_cost(PlannerInfo *root, const SiftAggSpec *spec)
 {
 	QualCost	trans = {0};
 	double		ops = 0;
@@ -90,7 +90,7 @@ sift_v6_aggs_row_cost(PlannerInfo *root, const SiftV6Spec *spec)
 		ReleaseSysCache(tup);
 	}
 	for (int j = 0; j < spec->naggs; j++)
-		if (spec->agg[j].kind == SV6_COUNT_DISTINCT || spec->agg[j].kind == SV6_SUM_DISTINCT)
+		if (spec->agg[j].kind == SAGG_COUNT_DISTINCT || spec->agg[j].kind == SAGG_SUM_DISTINCT)
 			ops += SIFT_DISTINCT_ROW_OPS;
 	return trans.per_tuple + ops * cpu_operator_cost;
 }
@@ -118,7 +118,7 @@ sift_v6_distinct_sort_cost(PlannerInfo *root, double group_rows)
 }
 
 void
-sift_v6_scan_cost(const SiftV6CostIn *in, Cost *startup, Cost *total)
+sift_v6_scan_cost(const SiftAggCostIn *in, Cost *startup, Cost *total)
 {
 	const double rows_kept = in->tuples * in->row_frac,
 				stored = in->tuples - rows_kept,

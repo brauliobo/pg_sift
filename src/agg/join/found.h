@@ -19,40 +19,40 @@
 #include "agg/ext.h"
 #include "core/store/ops.h"
 
-typedef struct SiftV6Found SiftV6Found;
+typedef struct SiftAggFound SiftAggFound;
 
 /* What the found flags did for the dimensions of a node: the dimensions they answered, the keys the journals named, the parent btree probes, and why a dimension they could answer was read */
-typedef struct SiftV6FoundStats
+typedef struct SiftAggFoundStats
 {
 	uint32		proofs;
 	uint64		keys;
 	uint64		probes;
 	const char *why;
-} SiftV6FoundStats;
+} SiftAggFoundStats;
 
 /* The scan of the fact table whose dimensions the flags may answer: one index of a format that keeps them, read by the aggregate (not the rows of a Top-N, not an unnest) */
-typedef struct SiftV6FoundFact
+typedef struct SiftAggFoundFact
 {
 	const SiftStoreOps *ops;
 	Relation	heap;
 	Relation	index;
 	Snapshot	snap;
-} SiftV6FoundFact;
+} SiftAggFoundFact;
 
 /* Plan time: may the found flag of the fact index answer dimension d of x, read by child (the executor proves it, or reads the dimension): the node then pays no read of it */
-extern bool sift_v6_found_planned(PlannerInfo *root, const SiftStoreOps *ops, Oid fact_index, const SiftV6Ext *x, int d, const Path *child);
+extern bool sift_v6_found_planned(PlannerInfo *root, const SiftStoreOps *ops, Oid fact_index, const SiftAggExt *x, int d, const Path *child);
 /* Does the scan of spec over the fact read its rows through a fold the flags can join */
-extern bool sift_v6_found_serves(const SiftV6Spec *spec, const SiftV6FoundFact *fact);
+extern bool sift_v6_found_serves(const SiftAggSpec *spec, const SiftAggFoundFact *fact);
 /* The answer for dimension d of x, read by the plan ps, in cx; NULL when the flags do not answer it (stats->why says why when they could have) */
-extern SiftV6Found *sift_v6_found_open(const SiftV6FoundFact *fact, const SiftV6Ext *x, int d, PlanState *ps, MemoryContext cx, SiftV6FoundStats *stats);
+extern SiftAggFound *sift_v6_found_open(const SiftAggFoundFact *fact, const SiftAggExt *x, int d, PlanState *ps, MemoryContext cx, SiftAggFoundStats *stats);
 /* The answer as a block of bytes (its size, its copy into dst) and the answer that reads such a block in place, in cx: the leader of a parallel scan proves the flags once, its participants map its answer */
-extern uint64 sift_v6_found_flat_bytes(const SiftV6Found *f);
-extern void sift_v6_found_flat_write(const SiftV6Found *f, char *dst);
-extern SiftV6Found *sift_v6_found_flat_map(const char *src, MemoryContext cx);
+extern uint64 sift_v6_found_flat_bytes(const SiftAggFound *f);
+extern void sift_v6_found_flat_write(const SiftAggFound *f, char *dst);
+extern SiftAggFound *sift_v6_found_flat_map(const char *src, MemoryContext cx);
 /* The column of the fact scan that holds the flag */
-extern SiftV6Col sift_v6_found_col(const SiftV6Found *f);
+extern SiftAggCol sift_v6_found_col(const SiftAggFound *f);
 /* Clears from the rows of bs those the join does not keep: flag is the column of sift_v6_found_col, key the probing key of the dimension */
-extern void sift_v6_found_apply(const SiftV6Found *f, const SiftVec *flag, const SiftVec *key, SiftBatchSel *bs);
-extern void sift_v6_found_explain(const SiftV6FoundStats *s, ExplainState *es);
+extern void sift_v6_found_apply(const SiftAggFound *f, const SiftVec *flag, const SiftVec *key, SiftBatchSel *bs);
+extern void sift_v6_found_explain(const SiftAggFoundStats *s, ExplainState *es);
 
 #endif							/* SIFT_AGG_JOIN_FOUND_H */

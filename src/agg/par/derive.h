@@ -1,5 +1,5 @@
 /*
- * agg/par/derive.h - the keys and arguments of the statement that the scan computes from columns (SiftV6Derive of agg/engine.h) for the compute threads: the rows of a granule that pass, from the
+ * agg/par/derive.h - the keys and arguments of the statement that the scan computes from columns (SiftAggDerive of agg/engine.h) for the compute threads: the rows of a granule that pass, from the
  * leaves par_load decoded, in pure C (no memory is taken: a text is a view into the bytes of the column or into the spec). The kernels are those of the serial scan (agg/expr/str.h).
  * A NULL in a column it reads is not for a thread: the caller refuses the granule before, and the one that extract gives for an infinite timestamp is its false.
  */
@@ -16,7 +16,7 @@ struct ParLoad;
 /* A key or an argument as the threads read it: the column itself (d is NULL), or d computed from the leaf `at` and the leaves of its conditions */
 typedef struct ParSrc
 {
-	const SiftV6Derive *d;
+	const SiftAggDerive *d;
 	int			at;
 	int			cond[SIFT_AGG_MAX_CASE];
 } ParSrc;

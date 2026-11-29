@@ -29,7 +29,7 @@ typedef struct TwoIn
 
 struct TwoFold
 {
-	SiftV6Group *group;
+	SiftAggGroup *group;
 	ExprContext *econtext;
 	MemoryContext bcx;			/* the bytes of the values of the batch */
 	int			ninputs;
@@ -49,13 +49,13 @@ vec_type(Oid typid)
 		return SVEC_DATUM;
 	switch (sift_v6_class(typid))
 	{
-		case SV6C_I32:
+		case SAGG_C_I32:
 			return SVEC_I32;
-		case SV6C_F64:
+		case SAGG_C_F64:
 			return SVEC_F64;
-		case SV6C_BOOL:
+		case SAGG_C_BOOL:
 			return SVEC_BOOL;
-		case SV6C_TEXT:
+		case SAGG_C_TEXT:
 			return SVEC_STRVIEW;
 		default:
 			return SVEC_I64;
@@ -91,7 +91,7 @@ input_init(TwoIn *in, Expr *e, MemoryContext cx)
 }
 
 TwoFold *
-sift_two_fold_new(const SiftV6Spec *spec, List *inputs, EState *estate, MemoryContext cx, TupleDesc desc)
+sift_two_fold_new(const SiftAggSpec *spec, List *inputs, EState *estate, MemoryContext cx, TupleDesc desc)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	TwoFold    *f = palloc0(sizeof(TwoFold));
@@ -202,7 +202,7 @@ sift_two_fold_cell(TwoFold *f, TupleTableSlot *cell, TupleTableSlot *spine)
 		flush(f);
 }
 
-SiftV6Group *
+SiftAggGroup *
 sift_two_fold_finish(TwoFold *f)
 {
 	flush(f);

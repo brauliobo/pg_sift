@@ -25,12 +25,12 @@
 
 typedef struct UnPar
 {
-	const SiftV6UnnestSrc *src;
-	const SiftV6Spec *spec;
-	SiftV6Group *g;
+	const SiftAggUnnestSrc *src;
+	const SiftAggSpec *spec;
+	SiftAggGroup *g;
 	SiftParWordShape sh;
 	SiftParUnnest *un;
-	SiftV6GSink *sink;
+	SiftAggGSink *sink;
 	SiftParGroup *grp;
 	MemoryContext cx;
 	int			ncols;
@@ -280,7 +280,7 @@ static bool
 op_feed(void *vr, uint32 item)
 {
 	UnPar	   *r = vr;
-	const SiftV6UnnestSrc *src = r->src;
+	const SiftAggUnnestSrc *src = r->src;
 	const SiftF2ExtBatch *b;
 	uint64		mask[SIFT_VEC_WORDS];
 
@@ -361,7 +361,7 @@ un_fold(void *arg, const SiftParGroupRow *row)
 static void
 redo_serial(UnPar *r)
 {
-	const SiftV6UnnestSrc *src = r->src;
+	const SiftAggUnnestSrc *src = r->src;
 	const SiftF2ExtBatch *b;
 	uint64		mask[SIFT_VEC_WORDS];
 	uint32		seq = 0;
@@ -395,7 +395,7 @@ threads_fit(UnPar *r, int nthreads)
 }
 
 bool
-sift_v6_unnest_par(const SiftV6Spec *spec, SiftV6Group *g, Relation index, const SiftV6UnnestSrc *src)
+sift_v6_unnest_par(const SiftAggSpec *spec, SiftAggGroup *g, Relation index, const SiftAggUnnestSrc *src)
 {
 	UnPar		run = {.src = src,.spec = spec,.g = g};
 	UnPar	   *r = &run;

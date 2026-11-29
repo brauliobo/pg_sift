@@ -246,12 +246,12 @@ table_holds_join_column(PlannerInfo *root, const PushJoin *j)
 	const Oid	relid = planner_rt_fetch(j->fact->relid, root)->relid;
 	const SiftStoreOps *ops = sift_store_ops_for_oid(relid, true);
 
-	return ops != NULL && ops->zone != NULL && ops->leaf_holds(relid, true, j->fact_attno, SV6C_I64);
+	return ops != NULL && ops->zone != NULL && ops->leaf_holds(relid, true, j->fact_attno, SAGG_C_I64);
 }
 
 /* The scan of the index ix of the fact (ix NULL: of the sift_table) that the statement's quals and aggregates compile to, and the join column as a column of the index the scan reads as integers */
 static bool
-compile_fact(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra, IndexOptInfo *ix, int *int_col, SiftV6Spec *spec, List **scan_tlist)
+compile_fact(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra, IndexOptInfo *ix, int *int_col, SiftAggSpec *spec, List **scan_tlist)
 {
 	const SiftStoreOps *ops;
 
@@ -264,7 +264,7 @@ compile_fact(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra,
 		return false;
 	*int_col = index_pos(ix, j->fact_attno);
 	ops = sift_store_ops_for_oid(ix->indexoid, false);
-	return *int_col >= 0 && ops->zone != NULL && ops->leaf_holds(ix->indexoid, false, *int_col + 1, SV6C_I64) &&
+	return *int_col >= 0 && ops->zone != NULL && ops->leaf_holds(ix->indexoid, false, *int_col + 1, SAGG_C_I64) &&
 		sift_v6_compile_fact(root, j->fact, out, ix, extra, spec, scan_tlist);
 }
 
@@ -310,7 +310,7 @@ scope_route(PlannerInfo *root, const PushJoin *j, IndexOptInfo *ix)
 static void
 add_push_path(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra, IndexOptInfo *ix)
 {
-	SiftV6Spec	spec;
+	SiftAggSpec	spec;
 	List	   *scan_tlist = NIL,
 			   *group_exprs = NIL;
 	int			int_col;
@@ -473,7 +473,7 @@ sift_agg_v6_join_push_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo
 
 		if (j.fact == NULL || j.dim == NULL || !plain_table(root, j.fact) || !sift_v6_push_small_side(root, j.dim) || !find_join(root, &j) || !(j.semi ? semi_inner(&j) : dim_unique(&j)))
 			continue;
-		j.dim_path = sift_v6_dim_path(root, j.fact, j.dim, j.semi ? SV6J_SEMI_EQUI : SV6J_INNER_EQUI, 1, &j.fact_attno, (const Var *const *) &j.dim_var);
+		j.dim_path = sift_v6_dim_path(root, j.fact, j.dim, j.semi ? SAGG_J_SEMI_EQUI : SAGG_J_INNER_EQUI, 1, &j.fact_attno, (const Var *const *) &j.dim_var);
 		price_probes(root, &j, input_rel, out);
 		add_push_path(root, &j, out, extra, NULL);
 		foreach_ptr(IndexOptInfo, ix, j.fact->indexlist)
@@ -485,7 +485,7 @@ static Plan *
 push_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
 {
 	CustomScan *cs = makeNode(CustomScan);
-	SiftV6Spec *spec = sift_v6_spec_unpack(linitial(best->custom_private), NULL);
+	SiftAggSpec *spec = sift_v6_spec_unpack(linitial(best->custom_private), NULL);
 	List	   *join = lfourth(best->custom_private);
 	List	   *scope = list_nth(best->custom_private, 4);
 	const Var  *dim_var = lsecond(join);
@@ -517,7 +517,7 @@ push_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 typedef struct PushState
 {
 	CustomScanState css;
-	SiftV6Spec *spec;
+	SiftAggSpec *spec;
 	ScalarArrayOpExpr *key;
 	int			resno;
 	Oid			elemtype;
@@ -529,9 +529,9 @@ typedef struct PushState
 	Relation	heap;
 	Relation	index;
 	MemoryContext gcx;
-	SiftV6Group *group;
-	SiftV6Order *order;		/* the groups sorted for the pathkeys of the path (agg/group/order.h) */
-	SiftV6ScanStats stats;
+	SiftAggGroup *group;
+	SiftAggOrder *order;		/* the groups sorted for the pathkeys of the path (agg/group/order.h) */
+	SiftAggScanStats stats;
 	int			nvalues;
 	bool		ran;
 	bool		semi;			/* the small side is that of a semi join, else a unique key of an inner join */
@@ -782,7 +782,7 @@ push_rescan(CustomScanState *node)
 	push_release(st);
 	st->ran = false;
 	st->nvalues = 0;
-	st->stats = (SiftV6ScanStats) {0};
+	st->stats = (SiftAggScanStats) {0};
 	foreach_ptr(PlanState, child, node->custom_ps)
 		ExecReScan(child);
 }
@@ -794,7 +794,7 @@ push_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 
 	sift_v6_explain_index(es, RelationGetRelid(st->spec->is_table ? st->heap : st->index), st->spec->is_table);
 	ExplainPropertyText("Join", "pushed into the scan as a key", es);
-	sift_v6_explain_join_names(node->custom_ps, st->semi ? SV6J_SEMI_EQUI : SV6J_INNER_EQUI, es);
+	sift_v6_explain_join_names(node->custom_ps, st->semi ? SAGG_J_SEMI_EQUI : SAGG_J_INNER_EQUI, es);
 	if (st->ran)
 	{
 		ExplainPropertyInteger("Join Keys Pushed", NULL, st->nvalues, es);
@@ -813,7 +813,7 @@ push_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	}
 	if (es->analyze && st->ran)
 	{
-		SiftExplainStatsV6 ex = {0};
+		SiftAggExplainStats ex = {0};
 
 		sift_v6_explain_scan_stats(&st->stats, &ex);
 		sift_agg_explain_v6(es, &ex, sift_simd_level_name(sift_cpu.active), 0, 0);

@@ -18,17 +18,17 @@ BarrierDetach(Barrier *barrier)
 	return false;
 }
 
-static SiftV6ParDsmHdr hdr[2];
-static SiftV6ParRun runs[2];
+static SiftAggParDsmHdr hdr[2];
+static SiftAggParRun runs[2];
 
 static void
-inner_body(SiftV6ParRun *r)
+inner_body(SiftAggParRun *r)
 {
 	par_host_before_shmem_exit();
 }
 
 static void
-outer_body(SiftV6ParRun *r)
+outer_body(SiftAggParRun *r)
 {
 	sift_v6_par_guarded(&runs[1], inner_body);
 }
@@ -37,7 +37,7 @@ static void
 test_exit_in_a_nested_run_leaves_every_barrier(void)
 {
 	for (int i = 0; i < 2; i++)
-		runs[i] = (SiftV6ParRun) {.hdr = &hdr[i],.attached = true};
+		runs[i] = (SiftAggParRun) {.hdr = &hdr[i],.attached = true};
 	sift_v6_par_guarded(&runs[0], outer_body);
 	SIFT_CHECKF(!runs[0].attached && !runs[1].attached, "outer attached %d, inner attached %d", runs[0].attached, runs[1].attached);
 	SIFT_CHECKF(detached == 2, "%d barriers left", detached);

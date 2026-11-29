@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/member.c - a member of a document that a column of the scan reads by a path (SiftV6Col.jmember) and converts as the statement does: of a map (`doc.* float8`, `doc.a.* text`), found
+ * col/f2/agg/member.c - a member of a document that a column of the scan reads by a path (SiftAggCol.jmember) and converts as the statement does: of a map (`doc.* float8`, `doc.a.* text`), found
  * by its key, where the group leaf of the map gives each row the number of its members, which follow those of the rows before it in the leaves of the keys and of the values; of a path the index
  * declares, its leaf. A value the leaf could not hold is the payload of its exception, and so is a map the leaves could not hold (more members than the index keeps, or no object, which has none);
  * a row whose leaves cannot answer (a key the index could not keep) is read again by its address, and its member is the one of its document.
@@ -34,22 +34,22 @@ typedef struct Cell
 	uint32		plen;
 } Cell;
 
-V6Member *
-sift_f2_v6_member_new(const V6Scan *s, const SiftV6Col *c)
+AggMember *
+sift_f2_v6_member_new(const AggScan *s, const SiftAggCol *c)
 {
 	const SiftColSchema *sch = s->is_table ? sift_f2_store_open(s->host)->schema : sift_col_rel(s->host)->schema;
 	List	   *path = sift_v6_member_path(s->spec, c->jmember);
 	const AttrNumber doc_att = s->is_table ? c->attno : s->host->rd_index->indkey.values[c->attno - 1];
 	const char *name;
-	V6Member   *m = palloc(sizeof(V6Member));
+	AggMember   *m = palloc(sizeof(AggMember));
 
 	if (sch->cols[c->jleaf - 1].kind == SIFT_COLK_GROUP)
 	{
-		*m = (V6Member) {.group = c->jleaf - 1,.key = -1,.path = path,.doc_att = doc_att,.length = true};
+		*m = (AggMember) {.group = c->jleaf - 1,.key = -1,.path = path,.doc_att = doc_att,.length = true};
 		return m;
 	}
 	name = strVal(llast(path));
-	*m = (V6Member) {.group = sch->cols[c->jleaf - 1].parent,.key = -1,.name = name,.len = strlen(name),.path = path,.doc_att = doc_att};
+	*m = (AggMember) {.group = sch->cols[c->jleaf - 1].parent,.key = -1,.name = name,.len = strlen(name),.path = path,.doc_att = doc_att};
 	for (int l = 0; m->group >= 0 && l < sch->ncols; l++)
 		if (sch->cols[l].parent == m->group && strstr(sch->cols[l].path, "#key") != NULL)
 			m->key = l;
@@ -58,20 +58,20 @@ sift_f2_v6_member_new(const V6Scan *s, const SiftV6Col *c)
 }
 
 void
-sift_f2_v6_member_end(V6Scan *s)
+sift_f2_v6_member_end(AggScan *s)
 {
 	if (s->reread.heap != NULL)
 		sift_v6_vet_end(&s->reread);
 }
 
 static uint32
-row_members(const V6Col *c, const ColView *views, int r)
+row_members(const AggCol *c, const ColView *views, int r)
 {
 	return c->member->group < 0 || views[c->member->group].isnull[r] ? 0 : (uint32) views[c->member->group].i[r];
 }
 
 static Cell
-jsonb_cell(V6Scan *s, const char *payload, uint32 len, const char *name)
+jsonb_cell(AggScan *s, const char *payload, uint32 len, const char *name)
 {
 	Cell		c = {.kind = MC_JSONB};
 
@@ -80,7 +80,7 @@ jsonb_cell(V6Scan *s, const char *payload, uint32 len, const char *name)
 
 /* the member from the document of the row, read again by its address: a row whose leaves cannot answer (a key the index could not keep, a map it cut with no payload) */
 static Cell
-row_cell(V6Scan *s, const V6Col *c, uint64 tid)
+row_cell(AggScan *s, const AggCol *c, uint64 tid)
 {
 	MemoryContext old;
 	Cell		m = {.kind = MC_JSONB};
@@ -105,7 +105,7 @@ row_cell(V6Scan *s, const V6Col *c, uint64 tid)
 
 /* a row whose leaves hold no map: no document or no value at the map (no member), a value that is no object (no member either), or a map the index cut, whose payload holds it whole */
 static Cell
-cut_cell(V6Scan *s, const V6Col *c, const ColView *g, int r, uint64 tid)
+cut_cell(AggScan *s, const AggCol *c, const ColView *g, int r, uint64 tid)
 {
 	if (g->tag == NULL || g->tag[r] != SIFT_COLTAG_OBJECT)
 		return (Cell) {.kind = MC_NULL};
@@ -116,7 +116,7 @@ cut_cell(V6Scan *s, const V6Col *c, const ColView *g, int r, uint64 tid)
 
 /* the value at i of a leaf of numbers or strings: the value it holds, the payload of the exception of a value it could not hold, or none */
 static Cell
-leaf_cell(const V6Scan *s, const ColView *v, uint32 i)
+leaf_cell(const AggScan *s, const ColView *v, uint32 i)
 {
 	if (!v->isnull[i] && v->kind == SIFT_CELL_STR)
 		return (Cell) {.kind = MC_TEXT,.str = sift_f2_v6_text_view(v, (int) i, s->is_table)};
@@ -127,7 +127,7 @@ leaf_cell(const V6Scan *s, const ColView *v, uint32 i)
 
 /* a JSON value of the type of the tag that is no array: jsonb_array_length of it raises PostgreSQL's error for an object or for a scalar */
 static Cell
-not_array_cell(V6Scan *s, uint8 tag)
+not_array_cell(AggScan *s, uint8 tag)
 {
 	MemoryContext old = MemoryContextSwitchTo(s->batch_cx);
 	Jsonb	   *jb = DatumGetJsonbP(DirectFunctionCall1(jsonb_in, CStringGetDatum(tag == SIFT_COLTAG_OBJECT ? "{}" : "null")));
@@ -138,7 +138,7 @@ not_array_cell(V6Scan *s, uint8 tag)
 
 /* the list of row r: the number of its elements the group holds, the whole list of one the index cut (its payload, or the row read again), a value that is no array, or none (no value, a SQL NULL) */
 static Cell
-length_cell(V6Scan *s, const V6Col *c, const ColView *g, int r, uint64 tid)
+length_cell(AggScan *s, const AggCol *c, const ColView *g, int r, uint64 tid)
 {
 	const uint8 tag = g->tag != NULL ? g->tag[r] : SIFT_COLTAG_UNKNOWN;
 
@@ -151,7 +151,7 @@ length_cell(V6Scan *s, const V6Col *c, const ColView *g, int r, uint64 tid)
 
 /* the member of row r, whose elements are [first, first + n) of the leaves of the keys and the values of its map; of a path the index declares, its leaf */
 static Cell
-leaves_cell(V6Scan *s, const V6Col *c, const ColView *views, int r, uint32 first, uint32 n, uint64 tid)
+leaves_cell(AggScan *s, const AggCol *c, const ColView *views, int r, uint32 first, uint32 n, uint64 tid)
 {
 	const ColView *g,
 			   *k,
@@ -179,20 +179,20 @@ leaves_cell(V6Scan *s, const V6Col *c, const ColView *views, int r, uint32 first
 
 /* the member of row r: the one of its document when the integer the cast gives of the number its leaf holds is not known from the leaf */
 static Cell
-member_cell(V6Scan *s, const V6Col *c, const ColView *views, int r, uint32 first, uint32 n, uint64 tid)
+member_cell(AggScan *s, const AggCol *c, const ColView *views, int r, uint32 first, uint32 n, uint64 tid)
 {
 	const Cell	m = leaves_cell(s, c, views, r, first, n, tid);
 	Datum		ignored;
 
-	return m.kind == MC_FLOAT && c->typid != FLOAT8OID && sift_v6_json_float_int(c->typid, m.f, &ignored) == SV6JX_INEXACT ? row_cell(s, c, tid) : m;
+	return m.kind == MC_FLOAT && c->typid != FLOAT8OID && sift_v6_json_float_int(c->typid, m.f, &ignored) == SAGG_JX_INEXACT ? row_cell(s, c, tid) : m;
 }
 
 /* the cell as the value of the column at i: false when its cast raises, or the list is no array */
 static bool
-put_cell(V6Scan *s, V6Col *c, int i, const Cell *m)
+put_cell(AggScan *s, AggCol *c, int i, const Cell *m)
 {
-	SiftV6JsonValue val = {0};
-	SiftV6JsonExc res = SV6JX_NULL;
+	SiftAggJsonValue val = {0};
+	SiftAggJsonExc res = SAGG_JX_NULL;
 	int64		n = m->i;
 
 	if (c->member->length && m->kind != MC_NULL)
@@ -207,7 +207,7 @@ put_cell(V6Scan *s, V6Col *c, int i, const Cell *m)
 	if (m->kind == MC_FLOAT && c->typid == FLOAT8OID)
 	{
 		val.value = Float8GetDatum(m->f);
-		res = SV6JX_VALUE;
+		res = SAGG_JX_VALUE;
 	}
 	else if (m->kind == MC_FLOAT)
 		res = sift_v6_json_float_int(c->typid, m->f, &val.value);
@@ -222,8 +222,8 @@ put_cell(V6Scan *s, V6Col *c, int i, const Cell *m)
 		c->valid[i >> 6] |= UINT64CONST(1) << (i & 63);
 		return true;
 	}
-	if (res != SV6JX_VALUE)
-		return res != SV6JX_RAISES;
+	if (res != SAGG_JX_VALUE)
+		return res != SAGG_JX_RAISES;
 	if (c->typid == TEXTOID)
 		((SiftStrView *) c->vec.data)[i] = sift_vstr_make(val.text, val.tlen);
 	else if (c->typid == FLOAT8OID)
@@ -235,7 +235,7 @@ put_cell(V6Scan *s, V6Col *c, int i, const Cell *m)
 }
 
 static uint32
-members_before(const V6Col *c, const ColView *views, int r)
+members_before(const AggCol *c, const ColView *views, int r)
 {
 	uint32		e = 0;
 
@@ -245,7 +245,7 @@ members_before(const V6Col *c, const ColView *views, int r)
 }
 
 uint64 *
-sift_f2_v6_fill_member(V6Scan *s, V6Col *c, const ColView *views, const uint64 *tid, int off, int n)
+sift_f2_v6_fill_member(AggScan *s, AggCol *c, const ColView *views, const uint64 *tid, int off, int n)
 {
 	SiftVec    *v = &c->vec;
 	uint64	   *raises = NULL;
@@ -269,7 +269,7 @@ sift_f2_v6_fill_member(V6Scan *s, V6Col *c, const ColView *views, const uint64 *
 }
 
 void
-sift_f2_v6_member_raise(V6Scan *s, const V6Col *c, const ColView *views, const uint64 *tid, int r)
+sift_f2_v6_member_raise(AggScan *s, const AggCol *c, const ColView *views, const uint64 *tid, int r)
 {
 	const Cell	m = member_cell(s, c, views, r, members_before(c, views, r), row_members(c, views, r), tid != NULL ? tid[r] : 0);
 

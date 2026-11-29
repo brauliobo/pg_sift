@@ -28,7 +28,7 @@
 
 typedef struct Lower
 {
-	const SiftV6Rel *rel;
+	const SiftAggRel *rel;
 	int			att;			/* the column of the index, or the attribute of the table, the document is */
 	List	   *tests;
 } Lower;
@@ -297,7 +297,7 @@ lower_clause(Lower *l, const Expr *clause)
 }
 
 List *
-sift_v6_contains_quals(const SiftV6Rel *rel, const Expr *clause)
+sift_v6_contains_quals(const SiftAggRel *rel, const Expr *clause)
 {
 	Lower		l = {.rel = rel};
 
@@ -307,7 +307,7 @@ sift_v6_contains_quals(const SiftV6Rel *rel, const Expr *clause)
 }
 
 Node *
-sift_v6_null_test_folded(const SiftV6Rel *rel, const Node *n)
+sift_v6_null_test_folded(const SiftAggRel *rel, const Node *n)
 {
 	const NullTest *nt = IsA(n, NullTest) ? (const NullTest *) n : NULL;
 	const BooleanTest *bt = IsA(n, BooleanTest) ? (const BooleanTest *) n : NULL;

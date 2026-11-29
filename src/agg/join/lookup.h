@@ -3,7 +3,7 @@
  * the dimension are marked as the scan matches them and the ones left come out when it ends), and the conditions of the join that no key says (an inequality between the two sides, a WHERE over the
  * columns of a left join), which PostgreSQL's own expression evaluator runs on the pairs of a batch.
  *
- * A key of a dimension may be one more than the fact table's: the element of an unnest, or a payload column of an earlier dimension (SiftV6XDim.fsrc), and the dimension may be the result of any plan of
+ * A key of a dimension may be one more than the fact table's: the element of an unnest, or a payload column of an earlier dimension (SiftAggXDim.fsrc), and the dimension may be the result of any plan of
  * PostgreSQL (a table, a VALUES list, a CTE, a sub-select, a tree of joins) that the node reads whole when the scan starts. The hot paths of the node (a dimension whose keys are all different, probed by
  * one lookup a row, and the filter of the keys pushed into the scan: v6_star.h, v6_sip.h) do not come here.
  */
@@ -29,28 +29,28 @@ extern uint32 sift_v6_lookup_unmatched(const SiftStarDim *d, uint32 *next, uint3
  * conditions of the scan, the same keys, and every payload column the node reads. The mode of the join is the node's own: an inner, semi, anti or left join probes the same table (a dimension a
  * RIGHT or FULL join keeps is marked by its own node, and is not shared).
  */
-typedef struct SiftV6SharedDim SiftV6SharedDim;
+typedef struct SiftAggSharedDim SiftAggSharedDim;
 
 /* NULL when the dimension of plan ps cannot be shared or *hit: *dim is then the table another node read, as this node's shape reads it; else nothing was read yet, into sift_v6_shared_dim_cx of the result */
-extern SiftV6SharedDim *sift_v6_shared_dim_open(const PlanState *ps, const SiftV6XDim *xd, const SiftStarShape *sh, SiftStarDim *dim, bool *hit);
-extern MemoryContext sift_v6_shared_dim_cx(const SiftV6SharedDim *h);
+extern SiftAggSharedDim *sift_v6_shared_dim_open(const PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh, SiftStarDim *dim, bool *hit);
+extern MemoryContext sift_v6_shared_dim_cx(const SiftAggSharedDim *h);
 /* The table was read in that context: the next node of the statement finds it */
-extern void sift_v6_shared_dim_publish(SiftV6SharedDim *h, const SiftStarDim *dim);
+extern void sift_v6_shared_dim_publish(SiftAggSharedDim *h, const SiftStarDim *dim);
 /* The table was not read (it does not fit): the context goes */
-extern void sift_v6_shared_dim_abort(SiftV6SharedDim *h);
+extern void sift_v6_shared_dim_abort(SiftAggSharedDim *h);
 
-typedef struct SiftV6Resid SiftV6Resid;
+typedef struct SiftAggResid SiftAggResid;
 
 /* The conditions a batch is tested with: those of the whole join (SIFT_AGG_RESID_JOIN, x->resid) and those of the ON clause of dimension d (x->on[d]) */
 #define SIFT_AGG_RESID_JOIN	(-1)
 
 /* The evaluators of x->resid and x->on, in cx; NULL when the join has no such condition */
-extern SiftV6Resid *sift_v6_resid_new(MemoryContext cx, const SiftV6Ext *x);
-extern void sift_v6_resid_free(SiftV6Resid *r);
+extern SiftAggResid *sift_v6_resid_new(MemoryContext cx, const SiftAggExt *x);
+extern void sift_v6_resid_free(SiftAggResid *r);
 /* whether there are conditions of that kind */
-extern bool sift_v6_resid_has(const SiftV6Resid *r, int dim);
+extern bool sift_v6_resid_has(const SiftAggResid *r, int dim);
 /* cols[i] is the vector of x->rcol[i], read only for the columns the conditions name; clears the rows of bs the conditions do not keep (NULL is not true) */
-extern void sift_v6_resid_filter(SiftV6Resid *r, int dim, const SiftVec *const *cols, SiftBatchSel *bs);
+extern void sift_v6_resid_filter(SiftAggResid *r, int dim, const SiftVec *const *cols, SiftBatchSel *bs);
 
 /* The Lookup line of EXPLAIN ANALYZE: the rows the plans of the dimensions (dims, their PlanStates) read and passed on, and the index scans they ran */
 extern void sift_v6_explain_lookup_reads(List *dims, ExplainState *es);

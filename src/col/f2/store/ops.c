@@ -64,23 +64,23 @@ sift_f2_ops_leaf_holds(Oid relid, bool is_table, int att, int cls)
 	const SiftF2Store *st = sift_f2_store_from_oid(relid);
 	const SiftColDef *d;
 
-	if ((SiftV6Class) cls == SV6C_DATUM)
+	if ((SiftAggClass) cls == SAGG_C_DATUM)
 		return datum_leaf(st, att);
-	if (st->host->host_kind != SIFT_F2_HOST_INDEX && (SiftV6Class) cls == SV6C_TEXT)
+	if (st->host->host_kind != SIFT_F2_HOST_INDEX && (SiftAggClass) cls == SAGG_C_TEXT)
 		return datum_leaf(st, att) && !(st->schema->cols[st->att_first[att]].flags & SIFT_COLD_LOSSY);
 	d = scalar_leaf(st, att);
 
 	if (d == NULL)
 		return false;
-	switch ((SiftV6Class) cls)
+	switch ((SiftAggClass) cls)
 	{
-		case SV6C_I32:
-		case SV6C_I64:
-		case SV6C_BOOL:
+		case SAGG_C_I32:
+		case SAGG_C_I64:
+		case SAGG_C_BOOL:
 			return d->store == SIFT_COLS_INT;
-		case SV6C_F64:
+		case SAGG_C_F64:
 			return d->store == SIFT_COLS_F4 || d->store == SIFT_COLS_F8;
-		case SV6C_TEXT:
+		case SAGG_C_TEXT:
 			return d->store == SIFT_COLS_STR;
 		default:
 			return false;
@@ -208,14 +208,14 @@ f2_stats(Oid relid, bool is_table, SiftStoreStats *out)
 	return true;
 }
 
-static SiftV6Source *
-f2_open(EState *estate, const SiftV6Input *in, const SiftV6Vexpr *quals, bool sorted)
+static SiftAggSource *
+f2_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)
 {
 	return (in->is_table ? sift_f2_v6_source_open : sift_f2_v6_index_open) (estate, in, quals, sorted);
 }
 
-SiftV6Source *
-sift_f2_ops_open(EState *estate, const SiftV6Input *in, const SiftV6Vexpr *quals, bool sorted)
+SiftAggSource *
+sift_f2_ops_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)
 {
 	return f2_open(estate, in, quals, sorted);
 }

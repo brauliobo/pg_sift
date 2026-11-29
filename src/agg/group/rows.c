@@ -58,7 +58,7 @@ typedef struct RowFile
 	uint32		level;
 } RowFile;
 
-struct V6Rows
+struct AggRows
 {
 	MemoryContext cx;
 	uint32		level;			/* of the rows the table holds now: the ones it sends away are partitioned by the bits of this level */
@@ -103,10 +103,10 @@ type_is_string(SiftVecType t)
 	return t == SVEC_STRVIEW || t == SVEC_DICT32;
 }
 
-static V6Rows *
-rows_of(SiftV6Group *g)
+static AggRows *
+rows_of(SiftAggGroup *g)
 {
-	V6Rows	   *rs;
+	AggRows	   *rs;
 	MemoryContext cx;
 	MemoryContext old;
 
@@ -114,7 +114,7 @@ rows_of(SiftV6Group *g)
 		return g->rows;
 	cx = AllocSetContextCreate(g->cx, "sift agg group rows", ALLOCSET_SMALL_SIZES);
 	old = MemoryContextSwitchTo(cx);
-	rs = g->rows = palloc0(sizeof(V6Rows));
+	rs = g->rows = palloc0(sizeof(AggRows));
 	rs->cx = cx;
 	rs->nslots = g->spec->nkeys + sift_v6_spec_nvec(g->spec);
 	/* check-memory: allow the columns of the statement, not its rows */
@@ -214,7 +214,7 @@ part_of(uint64 hash, uint32 level)
 }
 
 static void
-put_row(SiftV6Group *g, V6Rows *rs, V6Set *set, SiftVec *const *keyvec, SiftVec *const *argvec, uint64 hash, uint16 r)
+put_row(SiftAggGroup *g, AggRows *rs, AggSet *set, SiftVec *const *keyvec, SiftVec *const *argvec, uint64 hash, uint16 r)
 {
 	const uint8 s = (uint8) (set - g->set);
 	const uint32 part = part_of(hash, rs->level);
@@ -247,14 +247,14 @@ put_row(SiftV6Group *g, V6Rows *rs, V6Set *set, SiftVec *const *keyvec, SiftVec 
 }
 
 void
-v6g_rows_stats(const SiftV6Group *g, uint64 *puts, uint64 *bytes)
+v6g_rows_stats(const SiftAggGroup *g, uint64 *puts, uint64 *bytes)
 {
 	*puts += g->rows != NULL ? g->rows->puts : 0;
 	*bytes += g->rows != NULL ? g->rows->bytes : 0;
 }
 
 uint16
-v6g_rows_split(SiftV6Group *g, V6Set *set, SiftVec *const *keyvec, SiftVec *const *argvec, const uint64 *hash, uint16 n)
+v6g_rows_split(SiftAggGroup *g, AggSet *set, SiftVec *const *keyvec, SiftVec *const *argvec, const uint64 *hash, uint16 n)
 {
 	uint16		kept = 0;
 
@@ -272,7 +272,7 @@ v6g_rows_split(SiftV6Group *g, V6Set *set, SiftVec *const *keyvec, SiftVec *cons
 }
 
 bool
-v6g_can_freeze(const SiftV6Group *g)
+v6g_can_freeze(const SiftAggGroup *g)
 {
 	bool		keyed = false;
 
@@ -283,13 +283,13 @@ v6g_can_freeze(const SiftV6Group *g)
 
 /* Nothing folds the partial states of a thread into the table beside the rows (a granule of cells is scanned when the table is frozen): the threads need a pool, the unnest maps an extension, the device a setting */
 static bool
-rows_only(const SiftV6Spec *spec)
+rows_only(const SiftAggSpec *spec)
 {
 	return spec->ext == NULL && sift_gpu_mode == SIFT_GPU_OFF && sift_par_pool_threads() < 2;
 }
 
 bool
-v6g_rows_cheaper(const SiftV6Group *g)
+v6g_rows_cheaper(const SiftAggGroup *g)
 {
 	bool		slots = g->gen == NULL && g->ndist == 0 && !g->spilled && rows_only(g->spec);
 
@@ -300,9 +300,9 @@ v6g_rows_cheaper(const SiftV6Group *g)
 
 /* The groups of the compact tables move to the group tables first: the lock is the groups a table holds, and a frozen state has no compact table to fill or spill */
 void
-v6g_freeze(SiftV6Group *g)
+v6g_freeze(SiftAggGroup *g)
 {
-	V6Rows	   *rs;
+	AggRows	   *rs;
 
 	v6g_sets_unfold(g);
 	rs = rows_of(g);
@@ -318,7 +318,7 @@ v6g_freeze(SiftV6Group *g)
 }
 
 static void
-rows_unlock(SiftV6Group *g)
+rows_unlock(SiftAggGroup *g)
 {
 	for (int s = 0; s < g->nsets; s++)
 	{
@@ -329,7 +329,7 @@ rows_unlock(SiftV6Group *g)
 }
 
 void
-v6g_rows_spill_if_grown(SiftV6Group *g)
+v6g_rows_spill_if_grown(SiftAggGroup *g)
 {
 	if (g->own_recs && g->tx.cap > g->rows->frozen_text_cap)
 	{
@@ -388,7 +388,7 @@ slot_is(const RowSlot *sl, const RowHead *h)
 
 /* the first row of a batch names the types of its vectors: does the row at p have the same ones, and the same set */
 static bool
-row_same(const V6Rows *rs, const uint8 *p)
+row_same(const AggRows *rs, const uint8 *p)
 {
 	if (p[4] != rs->set)
 		return false;
@@ -501,7 +501,7 @@ slot_end(RowSlot *sl, uint16 n)
 }
 
 static void
-batch_run(SiftV6Group *g, V6Rows *rs)
+batch_run(SiftAggGroup *g, AggRows *rs)
 {
 	SiftBatchSel bs;
 
@@ -529,7 +529,7 @@ batch_run(SiftV6Group *g, V6Rows *rs)
 }
 
 static void
-batch_start(V6Rows *rs, const uint8 *p)
+batch_start(AggRows *rs, const uint8 *p)
 {
 	rs->set = p[4];
 	p += ROW_FIXED;
@@ -547,7 +547,7 @@ batch_start(V6Rows *rs, const uint8 *p)
 }
 
 static void
-batch_add(V6Rows *rs, const uint8 *p)
+batch_add(AggRows *rs, const uint8 *p)
 {
 	const uint16 r = rs->n++;
 
@@ -563,7 +563,7 @@ batch_add(V6Rows *rs, const uint8 *p)
 }
 
 static void
-file_replay(SiftV6Group *g, V6Rows *rs, BufFile *f)
+file_replay(SiftAggGroup *g, AggRows *rs, BufFile *f)
 {
 	uint32		len;
 	uint64		n = 0,
@@ -596,7 +596,7 @@ file_replay(SiftV6Group *g, V6Rows *rs, BufFile *f)
 }
 
 static void
-pending_push(V6Rows *rs, BufFile *f, uint32 level)
+pending_push(AggRows *rs, BufFile *f, uint32 level)
 {
 	if (rs->npending == rs->cap)
 	{
@@ -611,7 +611,7 @@ pending_push(V6Rows *rs, BufFile *f, uint32 level)
 
 /* the files the rows of the table went to are the tables to come: the rows of the next level of partitions */
 static void
-out_seal(V6Rows *rs)
+out_seal(AggRows *rs)
 {
 	for (int p = ROW_PARTS - 1; p >= 0; p--)
 		if (rs->out[p] != NULL)
@@ -622,9 +622,9 @@ out_seal(V6Rows *rs)
 }
 
 void
-v6g_rows_drain(SiftV6Group *g)
+v6g_rows_drain(SiftAggGroup *g)
 {
-	V6Rows	   *rs = g->rows;
+	AggRows	   *rs = g->rows;
 
 	if (!g->spilled || rs == NULL)
 		return;
@@ -639,9 +639,9 @@ v6g_rows_drain(SiftV6Group *g)
 }
 
 bool
-v6g_rows_replay(SiftV6Group *g)
+v6g_rows_replay(SiftAggGroup *g)
 {
-	V6Rows	   *rs = g->rows;
+	AggRows	   *rs = g->rows;
 	RowFile		next;
 	MemoryContext old;
 
@@ -665,9 +665,9 @@ v6g_rows_replay(SiftV6Group *g)
 }
 
 void
-v6g_rows_free(SiftV6Group *g)
+v6g_rows_free(SiftAggGroup *g)
 {
-	V6Rows	   *rs = g->rows;
+	AggRows	   *rs = g->rows;
 
 	if (rs == NULL)
 		return;

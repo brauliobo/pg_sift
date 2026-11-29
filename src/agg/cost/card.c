@@ -57,16 +57,16 @@ static int
 leaf_of(const IndexOptInfo *ix, Index relid, const Node *e)
 {
 	const Var  *v = (const Var *) e;
-	SiftV6Class cls;
+	SiftAggClass cls;
 
 	if (e == NULL || !IsA(e, Var) || v->varno != relid || v->varlevelsup != 0)
 		return -1;
 	cls = sift_v6_class(v->vartype);
-	return (cls == SV6C_I32 || cls == SV6C_I64) && v->vartype != NUMERICOID && agg_index_col(ix, v->varattno) >= 0 ? sift_v6_card_leaf(ix, agg_index_col(ix, v->varattno)) : -1;
+	return (cls == SAGG_C_I32 || cls == SAGG_C_I64) && v->vartype != NUMERICOID && agg_index_col(ix, v->varattno) >= 0 ? sift_v6_card_leaf(ix, agg_index_col(ix, v->varattno)) : -1;
 }
 
 static SiftCardPred *
-pred_add(SiftV6CardQuery *o, SiftCardPredKind kind, int leaf)
+pred_add(SiftAggCardQuery *o, SiftCardPredKind kind, int leaf)
 {
 	SiftCardPred *p;
 
@@ -78,7 +78,7 @@ pred_add(SiftV6CardQuery *o, SiftCardPredKind kind, int leaf)
 }
 
 static void
-range_add(SiftV6CardQuery *o, int leaf, bool is_lo, int64 bound)
+range_add(SiftAggCardQuery *o, int leaf, bool is_lo, int64 bound)
 {
 	SiftCardPred *p = NULL;
 
@@ -100,7 +100,7 @@ range_add(SiftV6CardQuery *o, int leaf, bool is_lo, int64 bound)
 }
 
 static bool
-compare_pred(SiftV6CardQuery *o, const char *name, int leaf, int64 c, bool flipped)
+compare_pred(SiftAggCardQuery *o, const char *name, int leaf, int64 c, bool flipped)
 {
 	SiftCardPred *p;
 	const char *op = name;
@@ -130,7 +130,7 @@ compare_pred(SiftV6CardQuery *o, const char *name, int leaf, int64 c, bool flipp
 }
 
 static bool
-op_pred(SiftV6CardQuery *o, const OpExpr *op, Index relid, const IndexOptInfo *ix)
+op_pred(SiftAggCardQuery *o, const OpExpr *op, Index relid, const IndexOptInfo *ix)
 {
 	const Node *l,
 			   *r;
@@ -164,7 +164,7 @@ is_param_list(const Node *e)
 }
 
 static bool
-in_pred(SiftV6CardQuery *o, const ScalarArrayOpExpr *sa, Index relid, const IndexOptInfo *ix)
+in_pred(SiftAggCardQuery *o, const ScalarArrayOpExpr *sa, Index relid, const IndexOptInfo *ix)
 {
 	const Node *arr;
 	const char *name;
@@ -205,7 +205,7 @@ in_pred(SiftV6CardQuery *o, const ScalarArrayOpExpr *sa, Index relid, const Inde
 }
 
 static bool
-null_pred(SiftV6CardQuery *o, const NullTest *nt, Index relid, const IndexOptInfo *ix)
+null_pred(SiftAggCardQuery *o, const NullTest *nt, Index relid, const IndexOptInfo *ix)
 {
 	const int	leaf = nt->argisrow ? -1 : leaf_of(ix, relid, (Node *) nt->arg);
 
@@ -236,9 +236,9 @@ values_bound(const List *clauses)
 }
 
 void
-sift_v6_card_query(const List *clauses, Index relid, const IndexOptInfo *ix, SiftV6CardQuery *out)
+sift_v6_card_query(const List *clauses, Index relid, const IndexOptInfo *ix, SiftAggCardQuery *out)
 {
-	*out = (SiftV6CardQuery) {0};
+	*out = (SiftAggCardQuery) {0};
 	out->cap = values_bound(clauses);
 	out->vals = palloc(Max(out->cap, 1) * sizeof(uint64));
 	foreach_ptr(RestrictInfo, ri, (List *) clauses)
@@ -316,7 +316,7 @@ pg_common(PlannerInfo *root, const RelOptInfo *rel, const OpExpr *op)
 
 /* an equality the sampled zones only share out among the values of their ranges, of a value PostgreSQL counted: its estimate stands */
 static bool
-pg_counted(PlannerInfo *root, const RelOptInfo *rel, const SiftV6CardQuery *cq, const SiftCardEst *est)
+pg_counted(PlannerInfo *root, const RelOptInfo *rel, const SiftAggCardQuery *cq, const SiftCardEst *est)
 {
 	bool		counted = false;
 
@@ -328,7 +328,7 @@ pg_counted(PlannerInfo *root, const RelOptInfo *rel, const SiftV6CardQuery *cq, 
 bool
 sift_v6_card_rel(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view)
 {
-	SiftV6CardQuery cq;
+	SiftAggCardQuery cq;
 	SiftCardEst est;
 	double		rest_sel = 1.0;
 
@@ -347,7 +347,7 @@ sift_v6_card_rel(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, con
 double
 sift_v6_card_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, List *clauses, List **rest)
 {
-	SiftV6CardQuery cq;
+	SiftAggCardQuery cq;
 	SiftCardEst est;
 
 	if (view == NULL || view->n_sample == 0 || may_leak(root, rel))
@@ -364,7 +364,7 @@ sift_v6_card_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 double *
 sift_v6_card_undecided(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view)
 {
-	SiftV6CardQuery cq;
+	SiftAggCardQuery cq;
 	SiftCardEst est;
 	double	   *keep;
 	uint32		n;
@@ -555,7 +555,7 @@ sift_v6_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, 
 {
 	double		d[SIFT_CARD_MAX_PREDS];
 	int			n = 0;
-	SiftV6CardQuery cq = {0};
+	SiftAggCardQuery cq = {0};
 
 	if (may_leak(root, rel) || list_length(group_exprs) > SIFT_CARD_MAX_PREDS)
 		return -1;

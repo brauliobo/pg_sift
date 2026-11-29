@@ -25,7 +25,7 @@ def_for(const SiftProjDef *defs, int ndefs, const SiftManifestProjRef *ref)
 
 /* The attributes a projection reads, as the bloom the column patches of a part are told in */
 static uint64
-projection_attrs(const SiftV6ProjHost *h, const SiftProjDef *def, const SiftProjColumns *cols)
+projection_attrs(const SiftAggProjHost *h, const SiftProjDef *def, const SiftProjColumns *cols)
 {
 	bool	   *used = palloc(Max(cols->n, 1) * sizeof(bool));
 	uint64		bloom = 0;
@@ -39,9 +39,9 @@ projection_attrs(const SiftV6ProjHost *h, const SiftProjDef *def, const SiftProj
 }
 
 static void
-serve_source(const SiftV6ProjCtx *c, SiftV6ProjSource *s)
+serve_source(const SiftAggProjCtx *c, SiftAggProjSource *s)
 {
-	const SiftV6BaseParts *b = &c->base;
+	const SiftAggBaseParts *b = &c->base;
 	uint64		attrs = projection_attrs(c->h, s->def, &c->cols);
 
 	s->serve = palloc(Max(b->n, 1) * sizeof(SiftProjPartServe));
@@ -56,16 +56,16 @@ serve_source(const SiftV6ProjCtx *c, SiftV6ProjSource *s)
 }
 
 static int
-sources(const SiftV6ProjCtx *c, const SiftProjDef *defs, int ndefs, SiftProjKind kind, SiftV6ProjSource **out)
+sources(const SiftAggProjCtx *c, const SiftProjDef *defs, int ndefs, SiftProjKind kind, SiftAggProjSource **out)
 {
 	int			nrefs,
 				ns = 0;
 	SiftManifestProjRef *refs = sift_manifest_read_projs(c->h->rel, &c->meta, &nrefs);
-	SiftV6ProjSource *src = palloc(Max(nrefs, 1) * sizeof(SiftV6ProjSource));
+	SiftAggProjSource *src = palloc(Max(nrefs, 1) * sizeof(SiftAggProjSource));
 
 	for (int i = 0; i < nrefs; i++)
 	{
-		SiftV6ProjSource s = {.ref = &refs[i],.def = def_for(defs, ndefs, &refs[i])};
+		SiftAggProjSource s = {.ref = &refs[i],.def = def_for(defs, ndefs, &refs[i])};
 
 		if (refs[i].kind != kind || refs[i].state != SIFT_PROJ_READY || s.def == NULL)
 			continue;
@@ -80,7 +80,7 @@ sources(const SiftV6ProjCtx *c, const SiftProjDef *defs, int ndefs, SiftProjKind
 
 /* The plan and the metapage of one version of the manifest: a commit between the two reads is met by reading both again, a few times; false when the relation will not hold still */
 static bool
-pin_version(SiftV6ProjCtx *c)
+pin_version(SiftAggProjCtx *c)
 {
 	for (int attempt = 0; attempt < 4; attempt++)
 	{
@@ -100,7 +100,7 @@ pin_version(SiftV6ProjCtx *c)
 
 /* A sift_table's slabs are written out as parts before the plan is pinned (a standby cannot, and reads the relation); a sift_col scan reads its slabs where they are */
 static bool
-settle_slabs(const SiftV6ProjHost *h)
+settle_slabs(const SiftAggProjHost *h)
 {
 	if (h->heap != NULL)
 		return true;
@@ -118,12 +118,12 @@ settle_slabs(const SiftV6ProjHost *h)
 }
 
 bool
-sift_v6_proj_ctx_open(SiftV6ProjCtx *c, const SiftV6ProjHost *h, SiftProjKind kind)
+sift_v6_proj_ctx_open(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind kind)
 {
 	SiftProjDef *defs;
 	int			ndefs;
 
-	*c = (SiftV6ProjCtx) {.h = h};
+	*c = (SiftAggProjCtx) {.h = h};
 	if (!RecoveryInProgress() && sift_stage_has_pending(h->rel))
 		sift_stage_flush(h->rel);
 	if (!settle_slabs(h) || !pin_version(c))
@@ -149,22 +149,22 @@ base_order_of(const SiftF2Store *store)
 	return s;
 }
 
-SiftV6ProjChoice
-sift_v6_proj_ctx_choose(const SiftV6ProjCtx *c, const SiftV6ProjQuery *q)
+SiftAggProjChoice
+sift_v6_proj_ctx_choose(const SiftAggProjCtx *c, const SiftAggProjQuery *q)
 {
-	SiftV6ProjCand *cand = palloc(c->nsrc * sizeof(SiftV6ProjCand));
+	SiftAggProjCand *cand = palloc(c->nsrc * sizeof(SiftAggProjCand));
 	SiftProjSpec base_order = base_order_of(c->h->store);
-	SiftV6ProjInput in;
+	SiftAggProjInput in;
 
 	for (int i = 0; i < c->nsrc; i++)
-		cand[i] = (SiftV6ProjCand) {.ref = c->src[i].ref,.spec = &c->src[i].def->spec,.parts = &c->src[i].parts,.serve = c->src[i].serve};
-	in = (SiftV6ProjInput) {.q = q,.cost = {seq_page_cost, random_page_cost, cpu_tuple_cost, cpu_operator_cost, cpu_index_tuple_cost},.base_order = base_order.nkeys > 0 ? &base_order : NULL,.base = c->base.part,.nbase = c->base.n,
+		cand[i] = (SiftAggProjCand) {.ref = c->src[i].ref,.spec = &c->src[i].def->spec,.parts = &c->src[i].parts,.serve = c->src[i].serve};
+	in = (SiftAggProjInput) {.q = q,.cost = {seq_page_cost, random_page_cost, cpu_tuple_cost, cpu_operator_cost, cpu_index_tuple_cost},.base_order = base_order.nkeys > 0 ? &base_order : NULL,.base = c->base.part,.nbase = c->base.n,
 	.ncols = c->h->store->ncols,.ncand = c->nsrc,.cand = cand};
 	return sift_v6_proj_choose(&in, &c->cols);
 }
 
 const SiftPartDesc *
-sift_v6_proj_part_of(const SiftV6ProjSource *s, uint64 gen)
+sift_v6_proj_part_of(const SiftAggProjSource *s, uint64 gen)
 {
 	int			lo = 0,
 				hi = s->parts.nparts - 1;
@@ -191,7 +191,7 @@ gen_cmp(const void *a, const void *b)
 }
 
 uint64 *
-sift_v6_proj_served_gens(const SiftV6ProjCtx *c, const SiftV6ProjSource *s, int *n)
+sift_v6_proj_served_gens(const SiftAggProjCtx *c, const SiftAggProjSource *s, int *n)
 {
 	uint64	   *gens = palloc(Max(c->base.n, 1) * sizeof(uint64));
 
@@ -203,27 +203,27 @@ sift_v6_proj_served_gens(const SiftV6ProjCtx *c, const SiftV6ProjSource *s, int 
 	return gens;
 }
 
-SiftV6ProjPred
+SiftAggProjPred
 sift_v6_proj_query_pred(const SiftProjPred *p)
 {
-	SiftV6ProjPred q = {.leaf = p->leaf,.fn = SPF_COLUMN,.unit = SPU_NONE,.nvals = p->nvals,.cell = p};
+	SiftAggProjPred q = {.leaf = p->leaf,.fn = SPF_COLUMN,.unit = SPU_NONE,.nvals = p->nvals,.cell = p};
 
 	switch (p->op)
 	{
 		case SPO_EQ:
-			q.op = SV6P_EQ;
+			q.op = SAGG_P_EQ;
 			q.sel = DEFAULT_EQ_SEL;
 			break;
 		case SPO_IN:
-			q.op = SV6P_IN;
+			q.op = SAGG_P_IN;
 			q.sel = Min(1.0, Max(p->nvals, 1) * DEFAULT_EQ_SEL);
 			break;
 		case SPO_NE:
-			q.op = SV6P_NE;
+			q.op = SAGG_P_NE;
 			q.sel = 1.0 - DEFAULT_EQ_SEL;
 			break;
 		default:
-			q.op = SV6P_RANGE;
+			q.op = SAGG_P_RANGE;
 			q.sel = DEFAULT_INEQ_SEL;
 			break;
 	}

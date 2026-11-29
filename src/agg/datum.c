@@ -30,21 +30,21 @@ sift_datum_out_init(SiftDatumOut *o, MemoryContext cx, Oid typid)
 bool
 sift_v6_type_native(Oid typid)
 {
-	return sift_v6_class(getBaseType(typid)) != SV6C_NONE && getBaseType(typid) != NUMERICOID;
+	return sift_v6_class(getBaseType(typid)) != SAGG_C_NONE && getBaseType(typid) != NUMERICOID;
 }
 
 bool
 sift_v6_type_generic(Oid typid)
 {
-	const SiftV6Class cls = sift_v6_class(getBaseType(typid));
+	const SiftAggClass cls = sift_v6_class(getBaseType(typid));
 
-	return cls == SV6C_NONE || cls == SV6C_F64 || getBaseType(typid) == NUMERICOID;
+	return cls == SAGG_C_NONE || cls == SAGG_C_F64 || getBaseType(typid) == NUMERICOID;
 }
 
 bool
-sift_v6_key_generic(const SiftV6Spec *s, const SiftV6Col *c)
+sift_v6_key_generic(const SiftAggSpec *s, const SiftAggCol *c)
 {
-	const bool	text_by_collation = sift_v6_class(getBaseType(c->typid)) == SV6C_TEXT && OidIsValid(c->collid) && !sift_text_bytes_equal(c->collid);
+	const bool	text_by_collation = sift_v6_class(getBaseType(c->typid)) == SAGG_C_TEXT && OidIsValid(c->collid) && !sift_text_bytes_equal(c->collid);
 
 	return (sift_v6_type_generic(c->typid) || text_by_collation) && !(c->derive > 0 && s->derive[c->derive - 1].kind == SVD_EXTRACT);
 }
@@ -189,9 +189,9 @@ sift_v6_result_vec_type(Oid typid)
 {
 	switch (sift_v6_class(getBaseType(typid)))
 	{
-		case SV6C_F64:
+		case SAGG_C_F64:
 			return SVEC_F64;
-		case SV6C_TEXT:
+		case SAGG_C_TEXT:
 			return SVEC_STRVIEW;
 		default:
 			return SVEC_I64;
@@ -264,9 +264,9 @@ sift_v6_key_codes(SiftGenKey *k, const SiftVec *v, Oid typid, int scale, const S
 	MemoryContextSwitchTo(old);
 }
 
-struct SiftV6GenKeys
+struct SiftAggGenKeys
 {
-	SiftV6Spec	spec;
+	SiftAggSpec	spec;
 	MemoryContext scratch;
 	int			nkeys;
 	SiftGenKey *gen[SIFT_AGG_MAX_KEYS];
@@ -280,10 +280,10 @@ struct SiftV6GenKeys
 	SiftVec    *out[SIFT_AGG_MAX_KEYS];
 };
 
-SiftV6GenKeys *
-sift_v6_genkeys_new(MemoryContext cx, const SiftV6Spec *spec)
+SiftAggGenKeys *
+sift_v6_genkeys_new(MemoryContext cx, const SiftAggSpec *spec)
 {
-	SiftV6GenKeys *g = NULL;
+	SiftAggGenKeys *g = NULL;
 
 	for (int i = 0; i < spec->nkeys; i++)
 	{
@@ -291,11 +291,11 @@ sift_v6_genkeys_new(MemoryContext cx, const SiftV6Spec *spec)
 			continue;
 		if (g == NULL)
 		{
-			g = MemoryContextAllocZero(cx, sizeof(SiftV6GenKeys));
+			g = MemoryContextAllocZero(cx, sizeof(SiftAggGenKeys));
 			g->spec = *spec;
 			g->nkeys = spec->nkeys;
-			g->spec.key = MemoryContextAlloc(cx, SIFT_AGG_MAX_KEYS * sizeof(SiftV6Col));
-			memcpy(g->spec.key, spec->key, spec->nkeys * sizeof(SiftV6Col));
+			g->spec.key = MemoryContextAlloc(cx, SIFT_AGG_MAX_KEYS * sizeof(SiftAggCol));
+			memcpy(g->spec.key, spec->key, spec->nkeys * sizeof(SiftAggCol));
 			g->scratch = sift_mem_allocset_create(cx, "sift agg v6 generic key values");
 		}
 		g->typid[i] = getBaseType(spec->key[i].typid);
@@ -310,14 +310,14 @@ sift_v6_genkeys_new(MemoryContext cx, const SiftV6Spec *spec)
 	return g;
 }
 
-const SiftV6Spec *
-sift_v6_genkeys_spec(const SiftV6GenKeys *g)
+const SiftAggSpec *
+sift_v6_genkeys_spec(const SiftAggGenKeys *g)
 {
 	return &g->spec;
 }
 
 SiftVec *const *
-sift_v6_genkeys_apply(SiftV6GenKeys *g, const SiftBatchSel *bs, SiftVec *const *keyvec)
+sift_v6_genkeys_apply(SiftAggGenKeys *g, const SiftBatchSel *bs, SiftVec *const *keyvec)
 {
 	for (int i = 0; i < g->nkeys; i++)
 	{
@@ -333,7 +333,7 @@ sift_v6_genkeys_apply(SiftV6GenKeys *g, const SiftBatchSel *bs, SiftVec *const *
 }
 
 void
-sift_v6_genkeys_resolve(const SiftV6GenKeys *g, Datum *values, const bool *isnull, uint32 want)
+sift_v6_genkeys_resolve(const SiftAggGenKeys *g, Datum *values, const bool *isnull, uint32 want)
 {
 	for (int i = 0; i < g->nkeys; i++)
 		if (g->gen[i] != NULL && ((want >> i) & 1) && !isnull[i])
@@ -341,7 +341,7 @@ sift_v6_genkeys_resolve(const SiftV6GenKeys *g, Datum *values, const bool *isnul
 }
 
 uint64
-sift_v6_genkeys_bytes(const SiftV6GenKeys *g)
+sift_v6_genkeys_bytes(const SiftAggGenKeys *g)
 {
 	uint64		bytes = 0;
 
@@ -352,19 +352,19 @@ sift_v6_genkeys_bytes(const SiftV6GenKeys *g)
 }
 
 bool
-sift_v6_genkeys_is(const SiftV6GenKeys *g, int k)
+sift_v6_genkeys_is(const SiftAggGenKeys *g, int k)
 {
 	return g->gen[k] != NULL;
 }
 
 uint32
-sift_v6_genkeys_hash(const SiftV6GenKeys *g, int k, int64 code)
+sift_v6_genkeys_hash(const SiftAggGenKeys *g, int k, int64 code)
 {
 	return sift_genkey_code_hash(g->gen[k], (uint32) code);
 }
 
 void
-sift_v6_genkeys_put(const SiftV6GenKeys *g, int k, int64 code, StringInfo out)
+sift_v6_genkeys_put(const SiftAggGenKeys *g, int k, int64 code, StringInfo out)
 {
 	const Datum d = sift_genkey_datum(g->gen[k], (uint32) code);
 	const Size	room = datumEstimateSpace(d, false, g->typbyval[k], g->typlen[k]);
@@ -377,7 +377,7 @@ sift_v6_genkeys_put(const SiftV6GenKeys *g, int k, int64 code, StringInfo out)
 }
 
 int64
-sift_v6_genkeys_get(SiftV6GenKeys *g, int k, const char **p)
+sift_v6_genkeys_get(SiftAggGenKeys *g, int k, const char **p)
 {
 	MemoryContext old = MemoryContextSwitchTo(g->scratch);
 	char	   *at = (char *) *p;
@@ -392,7 +392,7 @@ sift_v6_genkeys_get(SiftV6GenKeys *g, int k, const char **p)
 }
 
 void
-sift_v6_genkeys_reset(SiftV6GenKeys *g)
+sift_v6_genkeys_reset(SiftAggGenKeys *g)
 {
 	for (int i = 0; i < g->nkeys; i++)
 		if (g->gen[i] != NULL)
@@ -400,7 +400,7 @@ sift_v6_genkeys_reset(SiftV6GenKeys *g)
 }
 
 void
-sift_v6_genkeys_free(SiftV6GenKeys *g)
+sift_v6_genkeys_free(SiftAggGenKeys *g)
 {
 	for (int i = 0; i < g->nkeys; i++)
 		if (g->gen[i] != NULL)

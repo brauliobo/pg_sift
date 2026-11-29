@@ -38,7 +38,7 @@ typedef struct SiftV1SrcElems
 
 typedef struct SiftV1Src
 {
-	SiftV6Source base;
+	SiftAggSource base;
 	MemoryContext cx;
 	MemoryContext unit_cx;		/* what one unit needs: the bits of its rows, reset when the next one starts */
 	MemoryContext batch_cx;		/* the bytes of the long strings and the datums of one batch, reset when the next one starts */
@@ -52,7 +52,7 @@ typedef struct SiftV1Src
 	uint64		rows_read;		/* ... and their rows */
 	uint64		rows_reread;	/* ... and the rows of the batches whose value of a JSON key or member the leaves could not hold, read again from the heap row */
 	uint64		reread[SIFT_VEC_WORDS];	/* those rows of the batch in hand */
-	SiftV6Input in;
+	SiftAggInput in;
 	const SiftSrcLayout *lay;
 	const SiftSrcLeaf *col_leaf[SIFT_AGG_MAX_COLS];
 	int			col_read[SIFT_AGG_MAX_COLS];		/* of each column and boolean of the input, the entry of read_vec that holds its leaf */
@@ -63,7 +63,7 @@ typedef struct SiftV1Src
 	AttrNumber	jatt[SIFT_AGG_MAX_COLS];	/* the column of the heap row of the document of a JSON column */
 	uint64	   *jexc[SIFT_AGG_MAX_COLS];	/* the rows of the batch whose leaf could not hold the value */
 	bool		has_jexc[SIFT_AGG_MAX_COLS];
-	uint64	   *raises[SIFT_AGG_MAX_COLS];	/* of a column with jexc, the rows of the batch whose value the cast raises for (SiftV6Batch.raises) */
+	uint64	   *raises[SIFT_AGG_MAX_COLS];	/* of a column with jexc, the rows of the batch whose value the cast raises for (SiftAggBatch.raises) */
 	bool		has_raises;
 	uint8	   *jtag[SIFT_AGG_MAX_COLS];	/* the JSON type of each row of the unit (the index of json_types), or of a presence column 1 where the document has the key */
 	bool		jrootless[SIFT_AGG_MAX_COLS];	/* SiftV1TypeTest.rootless of a presence column */
@@ -84,7 +84,7 @@ typedef struct SiftV1Src
 	int			vet_from;		/* the first row of the batch that is of a unit to vet, the last unit of the batch; -1 when the batch has none */
 	uint64	   *bits;			/* the rows of the unit the tombstones leave and nothing has been taken of */
 	int			pos;
-	SiftV6Vexpr *quals;
+	SiftAggVexpr *quals;
 	const SiftTidBridge *bridge;
 	const SiftTombLog *hot;		/* a sift_table with HOT chains: the bridge holds a row by the TID of its chain's root */
 	const SiftV1UnitSink *cube;
@@ -123,7 +123,7 @@ typedef struct SiftV1Src
 #define SIFT_V1_JSON_HELD	4
 
 /* The heap row of a tag the source gave: false when the snapshot does not see it */
-extern bool sift_v1_src_fetch(SiftV6Source *base, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull);
+extern bool sift_v1_src_fetch(SiftAggSource *base, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull);
 
 /* The heap row of tag into fslot: the version the snapshot sees of the chain an index entry names, or the row of a sift_table; false when it sees none */
 extern bool sift_v1_src_fetch_row(SiftV1Src *s, uint64 tag);
@@ -131,24 +131,24 @@ extern bool sift_v1_src_fetch_row(SiftV1Src *s, uint64 tag);
 /* The text bridge of the scan, which names a row of a sift_table by the root of its HOT chain (col/v1_engine/store_ops_bridge.c) */
 extern void sift_v1_src_bridge_begin(SiftV1Src *s, const SiftTidBridge *bridge);
 /* Narrows the mask of b to the rows the bridge holds, the scores of its hits in the score column; false when none is left */
-extern bool sift_v1_src_bridge_narrow(SiftV1Src *s, SiftV6Batch *b);
+extern bool sift_v1_src_bridge_narrow(SiftV1Src *s, SiftAggBatch *b);
 /* The unit in hand may hold a row of the bridge (always without one); false counts it in units_search */
 extern bool sift_v1_src_bridge_unit(SiftV1Src *s);
 
 /* Narrows the mask of b to the rows whose heap row's ctid is in the range of the scan; false when none is left */
-extern bool sift_v1_src_tid_narrow(SiftV1Src *s, SiftV6Batch *b);
+extern bool sift_v1_src_tid_narrow(SiftV1Src *s, SiftAggBatch *b);
 /* The pages of the blocks of the ctid range (of the heap, or of the addresses of a table), every offset of each, in the source's context: the units with no row on them are not read */
 extern const SiftFilter *sift_v1_src_tid_pages(SiftV1Src *s);
 
 /* Narrows the mask of b to the rows of the unit (from vet_from) the snapshot sees, read from the heap for the pages that are not all-visible (col/v1_engine/store_ops_vet.c); false when none is left */
-extern bool sift_v1_src_vet(SiftV1Src *s, SiftV6Batch *b);
+extern bool sift_v1_src_vet(SiftV1Src *s, SiftAggBatch *b);
 
 /* The columns of a batch that the leaves cannot hold, read from the heap row of each row the batch keeps (col/v1_engine/store_ops_heap.c): jsonb documents, values of keys, members of maps */
-extern void sift_v1_src_fill_heap(SiftV1Src *s, SiftV6Batch *b);
+extern void sift_v1_src_fill_heap(SiftV1Src *s, SiftAggBatch *b);
 /* store_ops_elem.c: the elements of each array of the rows the batch keeps, from the leaves of the unit it is of (a batch of a source that reads elements never spans two) */
-extern void sift_v1_src_fill_elems(SiftV1Src *s, const SiftV6Batch *b);
-/* SiftV6Source.raise: PostgreSQL's error for the cast of column col at the row of the tag, one of the raises of a batch */
-extern void sift_v1_src_raise(SiftV6Source *base, int col, uint64 tag);
+extern void sift_v1_src_fill_elems(SiftV1Src *s, const SiftAggBatch *b);
+/* SiftAggSource.raise: PostgreSQL's error for the cast of column col at the row of the tag, one of the raises of a batch */
+extern void sift_v1_src_raise(SiftAggSource *base, int col, uint64 tag);
 
 /* The type tests of scan and the text quals of its fold that a dictionary leaf decides (col/v1_engine/store_ops_text.c) */
 extern void sift_v1_src_bind_tests(SiftV1Src *s, const SiftV1Scan *scan);

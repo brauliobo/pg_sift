@@ -11,42 +11,42 @@
 #include "col/f2/agg/proj/host.h"
 #include "col/f2/meta.h"
 
-typedef struct SiftV6ProjSource
+typedef struct SiftAggProjSource
 {
 	const SiftManifestProjRef *ref;
 	const SiftProjDef *def;
 	SiftProjParts parts;
 	SiftProjPartServe *serve;	/* for each base part */
 	int			nserved;
-} SiftV6ProjSource;
+} SiftAggProjSource;
 
-typedef struct SiftV6ProjCtx
+typedef struct SiftAggProjCtx
 {
-	const SiftV6ProjHost *h;
+	const SiftAggProjHost *h;
 	SiftProjColumns cols;
 	const SiftPlanSnapshot *plan;	/* the one version of the manifest every read of the statement is of: the base parts, the projection directory's refs, the rest of the relation */
 	SiftColMetaPageData meta;	/* of that version */
-	SiftV6BaseParts base;
-	SiftV6ProjSource *src;
+	SiftAggBaseParts base;
+	SiftAggProjSource *src;
 	int			nsrc;
-} SiftV6ProjCtx;
+} SiftAggProjCtx;
 
 /*
  * The sources of the kind that stand for at least one base part; false when there are none. The stage is flushed first (never on a standby, which has none), then the plan and the
  * metapage are read until they are of one version: from there on a commit of any other backend cannot change what the statement reads, so nothing has to be checked after the scan.
  */
-extern bool sift_v6_proj_ctx_open(SiftV6ProjCtx *c, const SiftV6ProjHost *h, SiftProjKind kind);
+extern bool sift_v6_proj_ctx_open(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind kind);
 
 /* The cheapest source for the query: ch->cand indexes c->src, -1 for the relation */
-extern SiftV6ProjChoice sift_v6_proj_ctx_choose(const SiftV6ProjCtx *c, const SiftV6ProjQuery *q);
+extern SiftAggProjChoice sift_v6_proj_ctx_choose(const SiftAggProjCtx *c, const SiftAggProjQuery *q);
 
 /* The projection part a link names; the part must be there */
-extern const SiftPartDesc *sift_v6_proj_part_of(const SiftV6ProjSource *s, uint64 gen);
+extern const SiftPartDesc *sift_v6_proj_part_of(const SiftAggProjSource *s, uint64 gen);
 
 /* The generations of the base parts the source stands for, ascending */
-extern uint64 *sift_v6_proj_served_gens(const SiftV6ProjCtx *c, const SiftV6ProjSource *s, int *n);
+extern uint64 *sift_v6_proj_served_gens(const SiftAggProjCtx *c, const SiftAggProjSource *s, int *n);
 
 /* The predicate of the statement as the choice sees it */
-extern SiftV6ProjPred sift_v6_proj_query_pred(const SiftProjPred *p);
+extern SiftAggProjPred sift_v6_proj_query_pred(const SiftProjPred *p);
 
 #endif							/* SIFT_COL_F2_AGG_PROJ_CTX_H */

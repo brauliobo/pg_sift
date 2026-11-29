@@ -32,9 +32,9 @@ par_add_leaf(ParShape *sh, int leaf, bool codes)
 }
 
 bool
-par_plain_col(const SiftV6Col *c)
+par_plain_col(const SiftAggCol *c)
 {
-	return c->src == SV6SRC_ATTR && c->derive == 0 && c->jleaf == 0 && c->scale == 0 && c->attno > 0;
+	return c->src == SAGG_SRC_ATTR && c->derive == 0 && c->jleaf == 0 && c->scale == 0 && c->attno > 0;
 }
 
 static void
@@ -47,15 +47,15 @@ par_check_leaf(ParShape *sh, int at)
 }
 
 bool
-par_count_sum_of(const SiftV6Agg *a, const SiftV6Spec *sp, const int *first, ParShape *sh)
+par_count_sum_of(const SiftAggCall *a, const SiftAggSpec *sp, const int *first, ParShape *sh)
 {
 	if (a->fclause != 0 || a->nxcols != 0)
 		return false;
-	if (a->kind == SV6_COUNT_STAR)
+	if (a->kind == SAGG_COUNT_STAR)
 		return true;
-	if (a->kind == SV6_COUNT && par_plain_col(&a->arg))
+	if (a->kind == SAGG_COUNT && par_plain_col(&a->arg))
 		par_check_leaf(sh, par_add_leaf(sh, par_leaf_of(first, &a->arg), false));
-	else if ((a->kind == SV6_SUM || a->kind == SV6_AVG) && (a->arg.typid == INT2OID || a->arg.typid == INT4OID) && sh->nsum < SIFT_PAR_GROUP_MAX_SUM &&
+	else if ((a->kind == SAGG_SUM || a->kind == SAGG_AVG) && (a->arg.typid == INT2OID || a->arg.typid == INT4OID) && sh->nsum < SIFT_PAR_GROUP_MAX_SUM &&
 			 par_src_of(sh, sp, first, &a->arg, &sh->sum_src[sh->nsum]))
 		sh->nsum++;
 	else
@@ -64,33 +64,33 @@ par_count_sum_of(const SiftV6Agg *a, const SiftV6Spec *sp, const int *first, Par
 }
 
 bool
-par_keys_of(const SiftV6Spec *sp, const int *first, ParShape *sh)
+par_keys_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 {
 	sh->nk = sp->nkeys;
 	if (sp->nkeys > SIFT_PAR_GROUP_MAX_KEYS)
 		return false;
 	for (int i = 0; i < sp->nkeys; i++)
 	{
-		const SiftV6Class cls = sift_v6_class(sp->key[i].typid);
+		const SiftAggClass cls = sift_v6_class(sp->key[i].typid);
 
-		sh->ktext[i] = cls == SV6C_TEXT;
-		if (!(sh->ktext[i] || cls == SV6C_I32 || cls == SV6C_I64) || sift_v6_key_generic(sp, &sp->key[i]) || !par_src_of(sh, sp, first, &sp->key[i], &sh->key_src[i]))
+		sh->ktext[i] = cls == SAGG_C_TEXT;
+		if (!(sh->ktext[i] || cls == SAGG_C_I32 || cls == SAGG_C_I64) || sift_v6_key_generic(sp, &sp->key[i]) || !par_src_of(sh, sp, first, &sp->key[i], &sh->key_src[i]))
 			return false;
 	}
 	return true;
 }
 
 static bool
-text_result(SiftV6DeriveKind kind)
+text_result(SiftAggDeriveKind kind)
 {
 	return kind == SVD_URL_HOST || kind == SVD_CASE_STR;
 }
 
 bool
-par_src_of(ParShape *sh, const SiftV6Spec *sp, const int *first, const SiftV6Col *c, ParSrc *s)
+par_src_of(ParShape *sh, const SiftAggSpec *sp, const int *first, const SiftAggCol *c, ParSrc *s)
 {
-	const bool	text = sift_v6_class(c->typid) == SV6C_TEXT;
-	const SiftV6Derive *d = c->derive > 0 ? &sp->derive[c->derive - 1] : NULL;
+	const bool	text = sift_v6_class(c->typid) == SAGG_C_TEXT;
+	const SiftAggDerive *d = c->derive > 0 ? &sp->derive[c->derive - 1] : NULL;
 
 	*s = (ParSrc) {.d = d};
 	if (d == NULL)
@@ -100,7 +100,7 @@ par_src_of(ParShape *sh, const SiftV6Spec *sp, const int *first, const SiftV6Col
 			par_check_leaf(sh, s->at);
 		return s->at >= 0;
 	}
-	if (c->src != SV6SRC_ATTR || c->jleaf != 0 || c->scale != 0 || text != text_result(d->kind) || !par_plain_col(&d->src))
+	if (c->src != SAGG_SRC_ATTR || c->jleaf != 0 || c->scale != 0 || text != text_result(d->kind) || !par_plain_col(&d->src))
 		return false;
 	s->at = par_add_leaf(sh, par_leaf_of(first, &d->src), true);
 	par_check_leaf(sh, s->at);
@@ -115,7 +115,7 @@ par_src_of(ParShape *sh, const SiftV6Spec *sp, const int *first, const SiftV6Col
 }
 
 static bool
-shape_of(const SiftV6Spec *spec, const int *first, ParShape *sh)
+shape_of(const SiftAggSpec *spec, const int *first, ParShape *sh)
 {
 	if (spec->nparts != 0 || spec->ext != NULL || spec->jsonqual != NIL || spec->jmembers != NIL || OidIsValid(spec->text_indexoid) || spec->pgexpr != NIL)
 		return false;
@@ -142,7 +142,7 @@ arenas_size(const ParShape *sh, uint32 groups_est, uint64 rows, int nthreads, Pa
 }
 
 bool
-sift_v6_par_wanted(const SiftV6Spec *spec)
+sift_v6_par_wanted(const SiftAggSpec *spec)
 {
 	ParShape	sh;
 	ParSizes	sz;
@@ -199,7 +199,7 @@ par_load(const ParShape *sh, const SiftPinSlot *sl, SiftArena *scratch, SiftErr 
 static bool
 op_feed(void *vp, uint32 item)
 {
-	SiftV6ParScan *p = vp;
+	SiftAggParScan *p = vp;
 	const uint32 jobs = sift_pin_win_items(p->win);
 	uint32		job = p->next_job;
 
@@ -215,13 +215,13 @@ op_feed(void *vp, uint32 item)
 static void
 op_release(void *vp, uint32 item)
 {
-	sift_pin_win_release(((SiftV6ParScan *) vp)->win, item);
+	sift_pin_win_release(((SiftAggParScan *) vp)->win, item);
 }
 
 static void
 op_fallback(void *vp, uint32 item)
 {
-	SiftV6ParScan *p = vp;
+	SiftAggParScan *p = vp;
 
 	p->pending[p->npending++] = p->job_of[item];
 }
@@ -229,7 +229,7 @@ op_fallback(void *vp, uint32 item)
 static bool
 op_phase1(void *vp, int t, uint32 lo, uint32 hi, SiftArena *scratch, uint32 *done, SiftErr *err)
 {
-	SiftV6ParScan *p = vp;
+	SiftAggParScan *p = vp;
 
 	return p->sh.kind->ops->phase1(p->op, t, lo, hi, scratch, done, err);
 }
@@ -237,7 +237,7 @@ op_phase1(void *vp, int t, uint32 lo, uint32 hi, SiftArena *scratch, uint32 *don
 static bool
 op_seal(void *vp, uint32 *nparts, SiftErr *err)
 {
-	SiftV6ParScan *p = vp;
+	SiftAggParScan *p = vp;
 
 	*nparts = 0;
 	return p->sh.kind->ops->seal == NULL || p->sh.kind->ops->seal(p->op, nparts, err);
@@ -246,7 +246,7 @@ op_seal(void *vp, uint32 *nparts, SiftErr *err)
 static bool
 op_phase2(void *vp, int t, uint32 part, SiftArena *work, SiftErr *err)
 {
-	SiftV6ParScan *p = vp;
+	SiftAggParScan *p = vp;
 
 	return p->sh.kind->ops->phase2(p->op, t, part, work, err);
 }
@@ -254,7 +254,7 @@ op_phase2(void *vp, int t, uint32 part, SiftArena *work, SiftErr *err)
 static void
 op_finish(void *vp)
 {
-	SiftV6ParScan *p = vp;
+	SiftAggParScan *p = vp;
 
 	p->finishing = true;
 	if (p->sh.kind->ops->finish != NULL)
@@ -264,7 +264,7 @@ op_finish(void *vp)
 static void
 op_overflow(void *vp, const SiftParRange *left, uint32 nleft)
 {
-	SiftV6ParScan *p = vp;
+	SiftAggParScan *p = vp;
 
 	if (p->sh.kind->drains)
 		p->sh.kind->ops->overflow_drain(p->op, left, nleft);
@@ -273,10 +273,10 @@ op_overflow(void *vp, const SiftParRange *left, uint32 nleft)
 static const SiftParOps run_ops = {.feed_slot = op_feed,.release_slot = op_release,.fallback_item = op_fallback,.phase1 = op_phase1,.seal = op_seal,.phase2 = op_phase2,.finish = op_finish,
 	.overflow_drain = op_overflow};
 
-SiftV6ParScan *
-sift_v6_par_begin(const SiftV6Spec *spec, SiftV6Group *g, SiftV6Rows *rows, SiftV6ScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg)
+SiftAggParScan *
+sift_v6_par_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggRows *rows, SiftAggScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg)
 {
-	SiftV6ParScan *p;
+	SiftAggParScan *p;
 	ParShape	sh;
 	ParSizes	sz;
 	size_t		state;
@@ -285,7 +285,7 @@ sift_v6_par_begin(const SiftV6Spec *spec, SiftV6Group *g, SiftV6Rows *rows, Sift
 	if (nthreads < 2 || !shape_of(spec, first, &sh) || (sh.kind == &par_kind_rows) != (rows != NULL) || (g == NULL) == (rows == NULL) ||
 		!arenas_size(&sh, spec->groups_est, 0, nthreads, &sz, &state))
 		return NULL;
-	p = palloc0(sizeof(SiftV6ParScan));
+	p = palloc0(sizeof(SiftAggParScan));
 	p->spec = spec;
 	p->g = g;
 	p->rows = rows;
@@ -299,27 +299,27 @@ sift_v6_par_begin(const SiftV6Spec *spec, SiftV6Group *g, SiftV6Rows *rows, Sift
 }
 
 SiftPinWin *
-sift_v6_par_window(SiftV6ParScan *p)
+sift_v6_par_window(SiftAggParScan *p)
 {
 	return p->win;
 }
 
 static void
-replay_jobs(SiftV6ParScan *p, const uint32 *jobs, uint32 n)
+replay_jobs(SiftAggParScan *p, const uint32 *jobs, uint32 n)
 {
 	for (uint32 i = 0; i < n; i++)
 		sift_pin_win_replay(p->win, jobs[i]);
 }
 
 static void
-replay_from(SiftV6ParScan *p, uint32 first)
+replay_from(SiftAggParScan *p, uint32 first)
 {
 	for (uint32 j = first; j < sift_pin_win_items(p->win); j++)
 		sift_pin_win_replay(p->win, j);
 }
 
 static void
-run_threads(SiftV6ParScan *p, int nthreads, const ParSizes *sz, size_t state)
+run_threads(SiftAggParScan *p, int nthreads, const ParSizes *sz, size_t state)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg v6 par");
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -357,7 +357,7 @@ run_threads(SiftV6ParScan *p, int nthreads, const ParSizes *sz, size_t state)
 }
 
 void
-sift_v6_par_end(SiftV6ParScan *p)
+sift_v6_par_end(SiftAggParScan *p)
 {
 	const uint32 items = sift_pin_win_items(p->win);
 	const int	nthreads = Min(sift_par_pool_threads(), (int) Max(items, 1));

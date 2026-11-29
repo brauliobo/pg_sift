@@ -14,16 +14,16 @@
 #include "agg/engine.h"
 #include "agg/expr/pg.h"
 
-typedef struct SiftV6Exec
+typedef struct SiftAggExec
 {
 	PlanState  *ps;
-	SiftV6PgExpr *qual;			/* the clauses of SiftV6Spec.vqual that need the executor, as one conjunction (NULL: none) */
-	SiftV6PgExpr **item;		/* of each item of SiftV6Spec.pgexpr, its expression when it needs the executor, else NULL */
-	ExprState  *heap_qual;		/* SiftV6Ext.heap_where, the test of a row an unnest reads again from the heap (NULL: none) */
-	struct SiftV6KeyExpr **joined;	/* of each expression of the joined rows (SiftV6Ext.jexpr), the same; NULL when none needs it */
-} SiftV6Exec;
+	SiftAggPgExpr *qual;			/* the clauses of SiftAggSpec.vqual that need the executor, as one conjunction (NULL: none) */
+	SiftAggPgExpr **item;		/* of each item of SiftAggSpec.pgexpr, its expression when it needs the executor, else NULL */
+	ExprState  *heap_qual;		/* SiftAggExt.heap_where, the test of a row an unnest reads again from the heap (NULL: none) */
+	struct SiftAggKeyExpr **joined;	/* of each expression of the joined rows (SiftAggExt.jexpr), the same; NULL when none needs it */
+} SiftAggExec;
 
 /* An expression context of the node, which heap_qual is evaluated in: its sub-plans and the outputs of its InitPlans are the node's (FreeExprContext when the scan ends) */
-extern ExprContext *sift_v6_exec_context(const SiftV6Spec *spec);
+extern ExprContext *sift_v6_exec_context(const SiftAggSpec *spec);
 
 #endif							/* SIFT_AGG_PG_EXEC_H */

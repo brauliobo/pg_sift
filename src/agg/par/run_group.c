@@ -18,7 +18,7 @@
 #define ALL_GROUPS_MAX	(1u << 20)
 
 static bool
-keys_of(const SiftV6Spec *sp, const int *first, ParShape *sh)
+keys_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 {
 	if (sp->nkeys < 1 || !par_keys_of(sp, first, sh))
 		return false;
@@ -30,7 +30,7 @@ keys_of(const SiftV6Spec *sp, const int *first, ParShape *sh)
 
 /* The count and the sums the aggregates need, and the leaves they read */
 static bool
-aggs_of(const SiftV6Spec *sp, const int *first, ParShape *sh)
+aggs_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 {
 	for (int j = 0; j < sp->naggs; j++)
 		if (!par_count_sum_of(&sp->agg[j], sp, first, sh))
@@ -40,9 +40,9 @@ aggs_of(const SiftV6Spec *sp, const int *first, ParShape *sh)
 
 /* The metric of the item, as the K best rank by it */
 static bool
-metric_of(const SiftV6Spec *sp, const SiftV6TopKItem *m, ParShape *sh)
+metric_of(const SiftAggSpec *sp, const SiftAggTopKItem *m, ParShape *sh)
 {
-	const SiftV6Agg *a;
+	const SiftAggCall *a;
 	Oid			opfamily,
 				opcintype;
 	SiftCmpStrategy cmptype;
@@ -52,10 +52,10 @@ metric_of(const SiftV6Spec *sp, const SiftV6TopKItem *m, ParShape *sh)
 		return false;
 	a = &sp->agg[m->pos - sp->nkeys];
 	for (int j = 0; j < m->pos - sp->nkeys; j++)
-		sum += sp->agg[j].kind == SV6_SUM || sp->agg[j].kind == SV6_AVG;
-	if (a->kind == SV6_COUNT_STAR || a->kind == SV6_COUNT)
+		sum += sp->agg[j].kind == SAGG_SUM || sp->agg[j].kind == SAGG_AVG;
+	if (a->kind == SAGG_COUNT_STAR || a->kind == SAGG_COUNT)
 		sh->gs.order = 0;
-	else if (a->kind == SV6_SUM)
+	else if (a->kind == SAGG_SUM)
 		sh->gs.order = 1 + sum;
 	else
 		return false;
@@ -66,7 +66,7 @@ metric_of(const SiftV6Spec *sp, const SiftV6TopKItem *m, ParShape *sh)
 
 /* The item is key `key` in ascending order (a text in the collation C, which is the order of its bytes) */
 static bool
-key_item(const SiftV6TopKItem *it, int key, const ParShape *sh)
+key_item(const SiftAggTopKItem *it, int key, const ParShape *sh)
 {
 	Oid			opfamily,
 				opcintype;
@@ -78,7 +78,7 @@ key_item(const SiftV6TopKItem *it, int key, const ParShape *sh)
 
 /* The K best groups, by the metric of the first item of ORDER BY (none: by the keys alone) and then by the keys, ascending, after it */
 static bool
-rank_of(const SiftV6Spec *sp, ParShape *sh)
+rank_of(const SiftAggSpec *sp, ParShape *sh)
 {
 	const int	metric = sp->ntopk > 0 && sp->topk_item[0].pos >= sp->nkeys;
 
@@ -96,7 +96,7 @@ rank_of(const SiftV6Spec *sp, ParShape *sh)
 
 /* The K best of the threads when the statement keeps the best groups of all and the order is one they rank; else every group, when the planner expects few: the node ranks them, and runs its HAVING */
 static bool
-order_of(const SiftV6Spec *sp, ParShape *sh)
+order_of(const SiftAggSpec *sp, ParShape *sh)
 {
 	if (sp->topk > 0 && !sp->having && rank_of(sp, sh))
 		return true;
@@ -105,7 +105,7 @@ order_of(const SiftV6Spec *sp, ParShape *sh)
 }
 
 static bool
-group_shape(const SiftV6Spec *sp, const int *first, ParShape *sh)
+group_shape(const SiftAggSpec *sp, const int *first, ParShape *sh)
 {
 	if (sp->rows || sp->nsets != 0 || sp->nbins != 0 || sp->nfcols != 0 || sp->nfilters != 0 || sp->lock_k != 0 || sp->naggs < 1)
 		return false;
@@ -165,7 +165,7 @@ fill_key(const ParShape *sh, int j, const ParLoad *ld, SiftArena *scratch, SiftP
 
 /* The first key is in the range where none of the keys that were elided (the first key plus a constant) overflows: else the scan raises the error of PostgreSQL */
 static bool
-affine_holds(const SiftV6Spec *sp, const uint64 *key, uint32 n)
+affine_holds(const SiftAggSpec *sp, const uint64 *key, uint32 n)
 {
 	for (uint32 i = 0; i < n; i++)
 		if (!sift_vx_affine_holds(sp, (int64) (key[i] ^ PAR_SIGN_FLIP)))
@@ -177,7 +177,7 @@ affine_holds(const SiftV6Spec *sp, const uint64 *key, uint32 n)
 static bool
 group_fill(void *arg, int worker, uint32 lo, uint32 hi, SiftArena *scratch, SiftParGroupBatch *out, SiftErr *err)
 {
-	SiftV6ParScan *p = arg;
+	SiftAggParScan *p = arg;
 	const ParShape *sh = &p->sh;
 	ParLoad		ld;
 
@@ -212,11 +212,11 @@ group_fill(void *arg, int worker, uint32 lo, uint32 hi, SiftArena *scratch, Sift
 static void
 group_emit(void *arg, int worker, const SiftParGroupRow *row)
 {
-	SiftV6ParScan *p = arg;
-	const SiftV6Spec *sp = p->spec;
+	SiftAggParScan *p = arg;
+	const SiftAggSpec *sp = p->spec;
 	int64		key[SIFT_AGG_MAX_KEYS] = {0};
-	SiftV6StrIn str[SIFT_AGG_MAX_KEYS] = {{0}};
-	SiftV6AccIn acc[SIFT_AGG_MAX_KEYS + 16];
+	SiftAggStrIn str[SIFT_AGG_MAX_KEYS] = {{0}};
+	SiftAggAccIn acc[SIFT_AGG_MAX_KEYS + 16];
 	uint64		nulls = 0;
 	int			m = 0;
 
@@ -226,15 +226,15 @@ group_emit(void *arg, int worker, const SiftParGroupRow *row)
 	for (int i = 0; i < p->sh.nk; i++)
 		if (sift_par_group_is_str(&p->sh.gs, i))
 		{
-			str[i] = (SiftV6StrIn) {(const char *) row->str[i].p, row->str[i].len};
+			str[i] = (SiftAggStrIn) {(const char *) row->str[i].p, row->str[i].len};
 			nulls |= (uint64) (row->str[i].len == SIFT_STR_NULL) << i;
 		}
 		else
 			key[i] = (int64) (row->key[i] ^ PAR_SIGN_FLIP);
 	for (int j = 0; j < sp->naggs; j++)
 	{
-		acc[j] = (SiftV6AccIn) {.n = (int64) row->count};
-		if (sp->agg[j].kind == SV6_SUM || sp->agg[j].kind == SV6_AVG)
+		acc[j] = (SiftAggAccIn) {.n = (int64) row->count};
+		if (sp->agg[j].kind == SAGG_SUM || sp->agg[j].kind == SAGG_AVG)
 		{
 			acc[j].v0 = row->sum[m++];
 			acc[j].v1 = (int64) acc[j].v0 < 0 ? -1 : 0;
@@ -244,7 +244,7 @@ group_emit(void *arg, int worker, const SiftParGroupRow *row)
 }
 
 static void *
-group_create(SiftV6ParScan *p, SiftParArenas *ar, uint64 rows, SiftErr *err)
+group_create(SiftAggParScan *p, SiftParArenas *ar, uint64 rows, SiftErr *err)
 {
 	const SiftParGroupHooks hooks = {.fill = group_fill,.emit = group_emit,.arg = p};
 

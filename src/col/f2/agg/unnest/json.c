@@ -11,22 +11,22 @@
 static Oid
 json_type(const UnRun *u, int i)
 {
-	return u->cols[i].cls == SV6C_TEXT ? TEXTOID : u->cols[i].typid;
+	return u->cols[i].cls == SAGG_C_TEXT ? TEXTOID : u->cols[i].typid;
 }
 
 /* column i is an integer the leaf holds as such: a row it could not hold has the integer in its payload */
 static bool
 json_held(const UnRun *u, int i)
 {
-	return u->cols[i].cls == SV6C_I64 && !u->cols[i].jint;
+	return u->cols[i].cls == SAGG_C_I64 && !u->cols[i].jint;
 }
 
 /* the value of row r of column i that its leaf could not hold, from the payload of its exception (*payload, NULL: none) */
-static SiftV6JsonExc
-json_read(UnRun *u, int i, uint16 r, SiftV6JsonValue *val, const char **payload, uint32 *len)
+static SiftAggJsonExc
+json_read(UnRun *u, int i, uint16 r, SiftAggJsonValue *val, const char **payload, uint32 *len)
 {
 	*payload = sift_f2_pull_payload(u->pull, u->pcol[i], r, len);
-	return *payload == NULL || json_held(u, i) ? SV6JX_NULL : sift_v6_json_exception_read(json_type(u, i), false, *payload, *len, u->bcx, val);
+	return *payload == NULL || json_held(u, i) ? SAGG_JX_NULL : sift_v6_json_exception_read(json_type(u, i), false, *payload, *len, u->bcx, val);
 }
 
 void
@@ -47,18 +47,18 @@ sift_f2_unnest_json_column(UnRun *u, int i, const SiftF2ExtBatch *b, const SiftB
 			const uint16 r = (uint16) (w * 64 + __builtin_ctzll(bits));
 			uint32		len;
 			const char *payload;
-			SiftV6JsonValue val;
-			const SiftV6JsonExc res = json_read(u, i, r, &val, &payload, &len);
+			SiftAggJsonValue val;
+			const SiftAggJsonExc res = json_read(u, i, r, &val, &payload, &len);
 
-			if (res == SV6JX_RAISES)
+			if (res == SAGG_JX_RAISES)
 				u->raised[w] |= UINT64CONST(1) << (r & 63);
 			if (json_held(u, i) && payload != NULL && sift_shred_held_int(payload, len, &((int64 *) u->jdata[i])[r]))
 				u->jvalid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
-			if (res != SV6JX_VALUE)
+			if (res != SAGG_JX_VALUE)
 				continue;
-			if (u->cols[i].cls == SV6C_F64)
+			if (u->cols[i].cls == SAGG_C_F64)
 				((double *) u->jdata[i])[r] = DatumGetFloat8(val.value);
-			else if (u->cols[i].cls == SV6C_TEXT)
+			else if (u->cols[i].cls == SAGG_C_TEXT)
 				((SiftStrView *) u->jdata[i])[r] = sift_vstr_make(val.text, val.tlen);
 			else
 				((int64 *) u->jdata[i])[r] = sift_v6_json_int(json_type(u, i), val.value);
@@ -76,10 +76,10 @@ sift_f2_unnest_json_raise(UnRun *u, uint32 r)
 	{
 		uint32		len;
 		const char *payload;
-		SiftV6JsonValue val;
+		SiftAggJsonValue val;
 
 		if (u->cols[i].json && u->cols[i].read && !u->cols[i].member && u->cols[i].mask == 0 && !((u->jvalid[i][r >> 6] >> (r & 63)) & 1) &&
-			json_read(u, i, (uint16) r, &val, &payload, &len) == SV6JX_RAISES)
+			json_read(u, i, (uint16) r, &val, &payload, &len) == SAGG_JX_RAISES)
 			sift_v6_json_exception_raise(json_type(u, i), false, payload, len, u->bcx);
 	}
 }

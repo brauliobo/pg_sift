@@ -31,7 +31,7 @@ offer(void *arg, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
 {
 	UnCount    *c = arg;
 	const void *seg = unit->nsu == 0 ? rd->unit_seg(src, unit) : NULL;
-	V6Acc		acc = {0};
+	AggAcc		acc = {0};
 	uint64		rows;
 
 	if (seg == NULL || list_member_ptr(c->read, seg) || !sift_v6_group_takes_cells(c->u->pipe->group))
@@ -55,10 +55,10 @@ offer(void *arg, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
 static bool
 spec_ok(const UnRun *u)
 {
-	const SiftV6Spec *spec = u->spec;
-	const SiftV6Ext *x = u->x;
+	const SiftAggSpec *spec = u->spec;
+	const SiftAggExt *x = u->x;
 
-	return spec->nkeys == 0 && spec->naggs == 1 && spec->agg[0].kind == SV6_COUNT_STAR && spec->agg[0].fclause == 0 && spec->nsets == 0 && spec->nfilters == 0 && spec->nfuncs == 0 &&
+	return spec->nkeys == 0 && spec->naggs == 1 && spec->agg[0].kind == SAGG_COUNT_STAR && spec->agg[0].fclause == 0 && spec->nsets == 0 && spec->nfilters == 0 && spec->nfuncs == 0 &&
 		spec->text_queries == NIL && spec->jsonqual == NIL && spec->vqual == NIL && spec->pgexpr == NIL && spec->indexqual == NIL && !spec->rows && !spec->is_table && !spec->tid_range &&
 		u->has_elems && x->row_tests && x->ndims == 0 && x->nrcol == 0 && x->resid == NIL && x->nstreams == 0 && x->where == NIL && x->elem_where == NIL && x->ntests == 1 &&
 		x->test[0].need == 1 && x->test[0].ncmps == 0;

@@ -17,16 +17,16 @@
 /* a probe of the btree of the parent costs about 7,000 instructions, a read of the parent a few hundred a row: past this many keys that were deleted or changed the read is cheaper */
 #define FOUND_MAX_PROBES	2048
 
-struct SiftV6Found
+struct SiftAggFound
 {
 	int			conn;
-	SiftV6JoinMode mode;
+	SiftAggJoinMode mode;
 	SiftConnKeys changed;		/* the keys the journal names: a flag set for one of them says nothing */
 	SiftConnKeys present;		/* those of them the parent holds now */
 };
 
 bool
-sift_v6_found_serves(const SiftV6Spec *spec, const SiftV6FoundFact *fact)
+sift_v6_found_serves(const SiftAggSpec *spec, const SiftAggFoundFact *fact)
 {
 	return fact->index != NULL && fact->ops->conn != NULL && !spec->rows && !spec->ext->unnest && spec->ext->resid == NIL;
 }
@@ -39,17 +39,17 @@ int_key(Oid typid)
 
 /* the join asks only whether a parent row has the key: one integer key of the fact index, no condition of the dimension */
 static bool
-found_shape(const SiftV6Ext *x, int d)
+found_shape(const SiftAggExt *x, int d)
 {
-	const SiftV6XDim *xd = &x->dim[d];
+	const SiftAggXDim *xd = &x->dim[d];
 
-	return (xd->mode == SV6J_INNER_EQUI || xd->mode == SV6J_SEMI_EQUI || xd->mode == SV6J_ANTI_EQUI) && xd->nkeys == 1 && xd->fsrc[0] == SV6SRC_ATTR &&
+	return (xd->mode == SAGG_J_INNER_EQUI || xd->mode == SAGG_J_SEMI_EQUI || xd->mode == SAGG_J_ANTI_EQUI) && xd->nkeys == 1 && xd->fsrc[0] == SAGG_SRC_ATTR &&
 		xd->kx[0] == 0 && xd->kres[0] == 0 && xd->kvarno[0] == 0 && x->on[d] == NIL && int_key(xd->ftype[0]) && int_key(xd->ktype[0]);
 }
 
 /* the columns the join reads of the dimension are its key, which a matched row has the value of the fact's key in */
 static bool
-reads_key_only(const SiftV6XDim *xd, PlanState *ps, AttrNumber key)
+reads_key_only(const SiftAggXDim *xd, PlanState *ps, AttrNumber key)
 {
 	AttrNumber	att;
 
@@ -61,7 +61,7 @@ reads_key_only(const SiftV6XDim *xd, PlanState *ps, AttrNumber key)
 
 /* The changed keys the parent holds now: a key only updates that kept it ended is held for every snapshot, the others are probed in its unique btree under the snapshot */
 static void
-present_keys(SiftV6Found *f, Relation parent, AttrNumber key, Snapshot snap, MemoryContext cx, SiftV6FoundStats *stats)
+present_keys(SiftAggFound *f, Relation parent, AttrNumber key, Snapshot snap, MemoryContext cx, SiftAggFoundStats *stats)
 {
 	int64	   *probe = MemoryContextAlloc(cx, Max(f->changed.n, 1) * sizeof(int64));
 	bool	   *one = MemoryContextAlloc(cx, Max(f->changed.n, 1) * sizeof(bool));
@@ -85,7 +85,7 @@ present_keys(SiftV6Found *f, Relation parent, AttrNumber key, Snapshot snap, Mem
 
 /* why the flags of connection c of the fact do not tell the rows of the parent under the snapshot (NULL: they do, and f has the keys outside the proof) */
 static const char *
-prove(const SiftV6FoundFact *fact, Relation parent, Relation pidx, SiftV6Found *f)
+prove(const SiftAggFoundFact *fact, Relation parent, Relation pidx, SiftAggFound *f)
 {
 	SiftConnStamp stamp;
 	bool		clean;
@@ -128,9 +128,9 @@ index_conn(PlannerInfo *root, const SiftStoreOps *ops, Oid fact_index, int fatt,
 }
 
 bool
-sift_v6_found_planned(PlannerInfo *root, const SiftStoreOps *ops, Oid fact_index, const SiftV6Ext *x, int d, const Path *child)
+sift_v6_found_planned(PlannerInfo *root, const SiftStoreOps *ops, Oid fact_index, const SiftAggExt *x, int d, const Path *child)
 {
-	const SiftV6XDim *xd = &x->dim[d];
+	const SiftAggXDim *xd = &x->dim[d];
 
 	if (ops == NULL || ops->conn == NULL || !found_shape(x, d) || !whole_rel(child->parent))
 		return false;
@@ -140,21 +140,21 @@ sift_v6_found_planned(PlannerInfo *root, const SiftStoreOps *ops, Oid fact_index
 	return index_conn(root, ops, fact_index, xd->fatt[0], child->parent, xd->kcol[0]);
 }
 
-SiftV6Found *
-sift_v6_found_open(const SiftV6FoundFact *fact, const SiftV6Ext *x, int d, PlanState *ps, MemoryContext cx, SiftV6FoundStats *stats)
+SiftAggFound *
+sift_v6_found_open(const SiftAggFoundFact *fact, const SiftAggExt *x, int d, PlanState *ps, MemoryContext cx, SiftAggFoundStats *stats)
 {
 	AttrNumber	key;
 	Relation	parent,
 				pidx;
 	Oid			pidxoid;
 	int			conn;
-	SiftV6Found *f;
+	SiftAggFound *f;
 	const char *why;
 
 	if (!found_shape(x, d) || (parent = sift_dimcache_whole_table(ps, x->dim[d].kcol[0], &key)) == NULL || !reads_key_only(&x->dim[d], ps, key) ||
 		(conn = fact->ops->conn->conn(fact->heap, fact->index, x->dim[d].fatt[0], RelationGetRelid(parent), key, &pidxoid)) < 0)
 		return NULL;
-	f = MemoryContextAllocZero(cx, sizeof(SiftV6Found));
+	f = MemoryContextAllocZero(cx, sizeof(SiftAggFound));
 	f->conn = conn;
 	f->mode = x->dim[d].mode;
 	pidx = index_open(pidxoid, AccessShareLock);
@@ -177,19 +177,19 @@ sift_v6_found_open(const SiftV6FoundFact *fact, const SiftV6Ext *x, int d, PlanS
 typedef struct FoundFlat
 {
 	int			conn;
-	SiftV6JoinMode mode;
+	SiftAggJoinMode mode;
 	uint32		nchanged;
 	uint32		npresent;
 } FoundFlat;
 
 uint64
-sift_v6_found_flat_bytes(const SiftV6Found *f)
+sift_v6_found_flat_bytes(const SiftAggFound *f)
 {
 	return MAXALIGN(sizeof(FoundFlat)) + ((uint64) f->changed.n + f->present.n) * sizeof(int64);
 }
 
 void
-sift_v6_found_flat_write(const SiftV6Found *f, char *dst)
+sift_v6_found_flat_write(const SiftAggFound *f, char *dst)
 {
 	int64	   *keys = (int64 *) (dst + MAXALIGN(sizeof(FoundFlat)));
 
@@ -198,12 +198,12 @@ sift_v6_found_flat_write(const SiftV6Found *f, char *dst)
 	memcpy(keys + f->changed.n, f->present.keys, f->present.n * sizeof(int64));
 }
 
-SiftV6Found *
+SiftAggFound *
 sift_v6_found_flat_map(const char *src, MemoryContext cx)
 {
 	const FoundFlat *h = (const FoundFlat *) src;
 	int64	   *keys = (int64 *) (src + MAXALIGN(sizeof(FoundFlat)));
-	SiftV6Found *f = MemoryContextAllocZero(cx, sizeof(SiftV6Found));
+	SiftAggFound *f = MemoryContextAllocZero(cx, sizeof(SiftAggFound));
 
 	f->conn = h->conn;
 	f->mode = h->mode;
@@ -212,10 +212,10 @@ sift_v6_found_flat_map(const char *src, MemoryContext cx)
 	return f;
 }
 
-SiftV6Col
-sift_v6_found_col(const SiftV6Found *f)
+SiftAggCol
+sift_v6_found_col(const SiftAggFound *f)
 {
-	return (SiftV6Col) {.attno = SIFT_AGG_FOUND_ATTNO(f->conn),.typid = BOOLOID,.src = SV6SRC_ATTR};
+	return (SiftAggCol) {.attno = SIFT_AGG_FOUND_ATTNO(f->conn),.typid = BOOLOID,.src = SAGG_SRC_ATTR};
 }
 
 static inline bool
@@ -225,9 +225,9 @@ valid_at(const SiftVec *v, uint32 r)
 }
 
 void
-sift_v6_found_apply(const SiftV6Found *f, const SiftVec *flag, const SiftVec *key, SiftBatchSel *bs)
+sift_v6_found_apply(const SiftAggFound *f, const SiftVec *flag, const SiftVec *key, SiftBatchSel *bs)
 {
-	const bool	anti = f->mode == SV6J_ANTI_EQUI;
+	const bool	anti = f->mode == SAGG_J_ANTI_EQUI;
 
 	SIFT_INVARIANT(flag->dense && key->dense && flag->type == SVEC_I64 && key->type == SVEC_I64, "the found flag and the key of a join are dense integer columns");
 	for (uint32 r = 0; r < bs->n_raw; r++)
@@ -247,7 +247,7 @@ sift_v6_found_apply(const SiftV6Found *f, const SiftVec *flag, const SiftVec *ke
 }
 
 void
-sift_v6_found_explain(const SiftV6FoundStats *s, ExplainState *es)
+sift_v6_found_explain(const SiftAggFoundStats *s, ExplainState *es)
 {
 	if (s->proofs > 0)
 	{

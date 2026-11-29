@@ -26,10 +26,10 @@
 #define OWN_REC		SIFT_REC_OWN
 #define OWN_HDR		24			/* len and kind, the hash, the nulls of the keys */
 
-#define SET_OF(sh)	((V6Set *) ((char *) (sh) - offsetof(V6Set, shape)))
+#define SET_OF(sh)	((AggSet *) ((char *) (sh) - offsetof(AggSet, shape)))
 
 uint64
-v6g_group_bytes(const SiftV6Group *g)
+v6g_group_bytes(const SiftAggGroup *g)
 {
 	uint64		bytes = g->tx.cap + (uint64) g->code_cap * (sizeof(*g->code_slots) + sizeof(*g->code_epoch)) + (g->gkeys != NULL ? sift_v6_genkeys_bytes(g->gkeys) : 0) + g->wb.cap;
 
@@ -52,11 +52,11 @@ v6g_group_bytes(const SiftV6Group *g)
 
 /* The keys of a slot as v6g_slot_of takes them (what sift_v6_group_fold_rec is given): the integer or code of each, the strings of the text keys, and bit i of nulls for the i-th key of the set */
 void
-v6g_slot_keys(const SiftV6Group *g, const V6Set *set, const SiftSaltedHT *ht, const SiftAggSlot64 *s, int64 *key, SiftV6StrIn *str, uint64 *nulls)
+v6g_slot_keys(const SiftAggGroup *g, const AggSet *set, const SiftSaltedHT *ht, const SiftAggSlot64 *s, int64 *key, SiftAggStrIn *str, uint64 *nulls)
 {
 	*nulls = 0;
 	for (int i = 0; i < set->nk; i++)
-		str[set->kidx[i]] = (SiftV6StrIn) {0};
+		str[set->kidx[i]] = (SiftAggStrIn) {0};
 	if (set->packed)
 		for (int i = 0; i < set->nk; i++)
 		{
@@ -83,12 +83,12 @@ v6g_slot_keys(const SiftV6Group *g, const V6Set *set, const SiftSaltedHT *ht, co
 
 			if ((*nulls >> i) & 1)
 				continue;
-			if (sift_v6_class(g->spec->key[k].typid) == SV6C_TEXT)
+			if (sift_v6_class(g->spec->key[k].typid) == SAGG_C_TEXT)
 			{
 				uint32		n;
 
 				memcpy(&n, p, sizeof(n));
-				str[k] = (SiftV6StrIn) {(const char *) p + sizeof(n), n};
+				str[k] = (SiftAggStrIn) {(const char *) p + sizeof(n), n};
 				p += sizeof(n) + n;
 			}
 			else
@@ -101,7 +101,7 @@ v6g_slot_keys(const SiftV6Group *g, const V6Set *set, const SiftSaltedHT *ht, co
 }
 
 SiftAggSlot64 *
-v6g_slot_of(SiftV6Group *g, V6Set *set, SiftSaltedHT *ht, const int64 *key, const SiftV6StrIn *str, uint64 nulls)
+v6g_slot_of(SiftAggGroup *g, AggSet *set, SiftSaltedHT *ht, const int64 *key, const SiftAggStrIn *str, uint64 nulls)
 {
 	sift_ht_reserve(ht, 1);
 	if (set->packed)
@@ -122,7 +122,7 @@ v6g_slot_of(SiftV6Group *g, V6Set *set, SiftSaltedHT *ht, const int64 *key, cons
 		for (int i = 0; i < set->nk; i++)
 			if (!((nulls >> i) & 1))
 			{
-				const SiftV6StrIn *s = str != NULL ? &str[set->kidx[i]] : NULL;
+				const SiftAggStrIn *s = str != NULL ? &str[set->kidx[i]] : NULL;
 
 				if (s != NULL && s->p != NULL)
 					v6g_append_key_str(g, s->p, s->len);
@@ -143,14 +143,14 @@ v6g_slot_of(SiftV6Group *g, V6Set *set, SiftSaltedHT *ht, const int64 *key, cons
 }
 
 static inline bool
-is_generic(const SiftV6Group *g, int k)
+is_generic(const SiftAggGroup *g, int k)
 {
 	return g->gkeys != NULL && sift_v6_genkeys_is(g->gkeys, k);
 }
 
 /* the bytes of the text aggregates of a state block: a winner that is not inline (a state of n values has its bytes in the arena of the groups) */
 static inline bool
-tx_external(const SiftV6Agg *a, const V6Acc *acc)
+tx_external(const SiftAggCall *a, const AggAcc *acc)
 {
 	return v6g_is_text_slot(a) && acc->n > 0 && !(((const SiftTextSlot *) acc)->pad & SIFT_TSLOT_INLINE);
 }
@@ -160,16 +160,16 @@ tx_external(const SiftV6Agg *a, const V6Acc *acc)
 
 /* the first aggregate before j whose text winner is the one of j, or -1 */
 static int
-same_text(const SiftV6Group *g, const uint8 *ext, int j)
+same_text(const SiftAggGroup *g, const uint8 *ext, int j)
 {
-	const SiftV6Agg *agg = g->spec->agg;
+	const SiftAggCall *agg = g->spec->agg;
 	const SiftTextSlot *a = (const SiftTextSlot *) (ext + g->off[j]);
 
 	for (int i = 0; i < j; i++)
 	{
 		const SiftTextSlot *b = (const SiftTextSlot *) (ext + g->off[i]);
 
-		if (tx_external(&agg[i], (const V6Acc *) b) && b->v1 == a->v1 && memcmp(g->tx.buf + b->v0, g->tx.buf + a->v0, (uint32) a->v1) == 0)
+		if (tx_external(&agg[i], (const AggAcc *) b) && b->v1 == a->v1 && memcmp(g->tx.buf + b->v0, g->tx.buf + a->v0, (uint32) a->v1) == 0)
 			return i;
 	}
 	return -1;
@@ -177,14 +177,14 @@ same_text(const SiftV6Group *g, const uint8 *ext, int j)
 
 /* where the bytes of the text winner of aggregate i are in a record whose states start at states and whose winners at base */
 static const char *
-record_text(const SiftV6Group *g, const uint8 *states, const char *base, int i)
+record_text(const SiftAggGroup *g, const uint8 *states, const char *base, int i)
 {
 	for (int j = 0; j < i; j++)
 	{
 		SiftTextSlot t;
 
 		memcpy(&t, states + g->off[j], sizeof(t));
-		if (tx_external(&g->spec->agg[j], (const V6Acc *) &t) && (t.pad >> TSLOT_SAME_SHIFT) == 0)
+		if (tx_external(&g->spec->agg[j], (const AggAcc *) &t) && (t.pad >> TSLOT_SAME_SHIFT) == 0)
 			base += (uint32) t.v1;
 	}
 	return base;
@@ -209,22 +209,22 @@ own_put(StringInfo out, uint64 hash, uint64 nulls, SiftRecPut put, void *arg)
 
 /* the next values of percentile_cont j of a record into out, their number into its state */
 static int64
-own_pct(const SiftV6Group *g, SiftPctPut *pp, int j, StringInfo out)
+own_pct(const SiftAggGroup *g, SiftPctPut *pp, int j, StringInfo out)
 {
 	const int64 n = sift_v6_pct_put(&pp[j], out);
 
-	memcpy(out->data + OWN_HDR + g->off[j] + offsetof(V6Acc, n), &n, sizeof(n));
+	memcpy(out->data + OWN_HDR + g->off[j] + offsetof(AggAcc, n), &n, sizeof(n));
 	return n;
 }
 
 /* the same for each percentile_cont; false when none had values left */
 static bool
-own_pcts(const SiftV6Group *g, SiftPctPut *pp, StringInfo out)
+own_pcts(const SiftAggGroup *g, SiftPctPut *pp, StringInfo out)
 {
 	bool		any = false;
 
 	for (int j = 0; j < g->spec->naggs; j++)
-		if (g->spec->agg[j].kind == SV6_PCT_CONT)
+		if (g->spec->agg[j].kind == SAGG_PCT_CONT)
 			any |= own_pct(g, pp, j, out) > 0;
 	return any;
 }
@@ -236,13 +236,13 @@ own_pcts(const SiftV6Group *g, SiftPctPut *pp, StringInfo out)
 static void
 own_flush(const SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *buf, SiftRecPut put, void *arg)
 {
-	V6Set	   *set = SET_OF(sh);
-	SiftV6Group *g = set->owner;
-	const SiftV6Spec *spec = g->spec;
+	AggSet	   *set = SET_OF(sh);
+	SiftAggGroup *g = set->owner;
+	const SiftAggSpec *spec = g->spec;
 	StringInfoData out;
 	const SiftAggSlot64 *s;
 	int64		key[SIFT_AGG_MAX_KEYS];
-	SiftV6StrIn str[SIFT_AGG_MAX_KEYS];
+	SiftAggStrIn str[SIFT_AGG_MAX_KEYS];
 	SiftPctPut *pp = palloc0(Max(spec->naggs, 1) * sizeof(SiftPctPut));
 
 	initStringInfo(&out);
@@ -289,7 +289,7 @@ own_flush(const SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *buf, Sif
 		keys_end = out.len;
 		for (int j = 0; j < spec->naggs; j++)
 		{
-			const V6Acc *acc = (const V6Acc *) (ext + g->off[j]);
+			const AggAcc *acc = (const AggAcc *) (ext + g->off[j]);
 			int			same;
 
 			if (!tx_external(&spec->agg[j], acc))
@@ -300,13 +300,13 @@ own_flush(const SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *buf, Sif
 				appendBinaryStringInfo(&out, g->tx.buf + ((const SiftTextSlot *) acc)->v0, (int) acc->v1);
 		}
 		for (int j = 0; j < spec->naggs; j++)
-			if (spec->agg[j].kind == SV6_PCT_CONT)
-				sift_v6_pct_put_begin(&pp[j], &g->tx, (const V6Acc *) (ext + g->off[j]));
+			if (spec->agg[j].kind == SAGG_PCT_CONT)
+				sift_v6_pct_put_begin(&pp[j], &g->tx, (const AggAcc *) (ext + g->off[j]));
 		for (int j = 0; j < spec->naggs; j++)
-			if (spec->agg[j].kind == SV6_PCT_CONT)
+			if (spec->agg[j].kind == SAGG_PCT_CONT)
 				own_pct(g, pp, j, &out);
 			else if (g->gen != NULL && g->gen->agg[j] != NULL)
-				v6_gen_state_put(g->gen, j, (const V6Acc *) (ext + g->off[j]), &out);
+				v6_gen_state_put(g->gen, j, (const AggAcc *) (ext + g->off[j]), &out);
 		own_put(&out, hash, nulls, put, arg);
 		for (;;)
 		{
@@ -325,38 +325,38 @@ own_flush(const SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *buf, Sif
 static void
 own_merge(const SiftRadixShape *sh, SiftRecMerge *m, const uint8 *rec)
 {
-	V6Set	   *set = SET_OF(sh);
-	SiftV6Group *g = set->owner;
-	const SiftV6Spec *spec = g->spec;
+	AggSet	   *set = SET_OF(sh);
+	SiftAggGroup *g = set->owner;
+	const SiftAggSpec *spec = g->spec;
 	uint64		nulls;
 	const char *at = (const char *) rec + OWN_HDR + g->stride;
 	const char *first;
 	int64		key[SIFT_AGG_MAX_KEYS];
-	SiftV6StrIn str[SIFT_AGG_MAX_KEYS];
-	V6Acc	   *src;
+	SiftAggStrIn str[SIFT_AGG_MAX_KEYS];
+	AggAcc	   *src;
 	uint8	   *dst;
 
 	memcpy(&nulls, rec + 16, sizeof(nulls));
 	if (m->ext_copy == NULL)
 		m->ext_copy = MemoryContextAllocAligned(m->ht->cxt, g->stride, alignof(SiftI128), 0);
-	src = (V6Acc *) m->ext_copy;
+	src = (AggAcc *) m->ext_copy;
 	memcpy(src, rec + OWN_HDR, g->stride);
 	for (int i = 0; i < set->nk; i++)
 	{
 		const int	k = set->kidx[i];
 
-		str[k] = (SiftV6StrIn) {0};
+		str[k] = (SiftAggStrIn) {0};
 		key[k] = 0;
 		if ((nulls >> i) & 1)
 			continue;
 		if (is_generic(g, k))
 			key[k] = sift_v6_genkeys_get(g->gkeys, k, &at);
-		else if (sift_v6_class(g->spec->key[k].typid) == SV6C_TEXT)
+		else if (sift_v6_class(g->spec->key[k].typid) == SAGG_C_TEXT)
 		{
 			uint32		n;
 
 			memcpy(&n, at, sizeof(n));
-			str[k] = (SiftV6StrIn) {at + sizeof(n), n};
+			str[k] = (SiftAggStrIn) {at + sizeof(n), n};
 			at += sizeof(n) + n;
 		}
 		else
@@ -375,34 +375,34 @@ own_merge(const SiftRadixShape *sh, SiftRecMerge *m, const uint8 *rec)
 			const int64 same = t->pad >> TSLOT_SAME_SHIFT;
 			const char *bytes = inl ? (const char *) &t->v0 : same > 0 ? record_text(g, rec + OWN_HDR, first, (int) same - 1) : at;
 
-			v6g_ext_merge_text(g, &spec->agg[j], (V6Acc *) (dst + g->off[j]), &src[j], bytes);
+			v6g_ext_merge_text(g, &spec->agg[j], (AggAcc *) (dst + g->off[j]), &src[j], bytes);
 			if (!inl && same == 0)
 				at += (uint32) t->v1;
 		}
 	for (int j = 0; j < spec->naggs; j++)
-		if (spec->agg[j].kind == SV6_PCT_CONT)
-			at = sift_v6_pct_take(&g->tx, (V6Acc *) (dst + g->off[j]), &src[j], at, true);
+		if (spec->agg[j].kind == SAGG_PCT_CONT)
+			at = sift_v6_pct_take(&g->tx, (AggAcc *) (dst + g->off[j]), &src[j], at, true);
 		else if (g->gen != NULL && g->gen->agg[j] != NULL)
-			at = v6_gen_state_take(g->gen, j, (V6Acc *) (dst + g->off[j]), &src[j], at);
+			at = v6_gen_state_take(g->gen, j, (AggAcc *) (dst + g->off[j]), &src[j], at);
 		else if (!v6g_is_text_slot(&spec->agg[j]))
-			v6g_merge_acc(g, &spec->agg[j], (V6Acc *) (dst + g->off[j]), &src[j]);
+			v6g_merge_acc(g, &spec->agg[j], (AggAcc *) (dst + g->off[j]), &src[j]);
 	v6g_mem_check(g, false);
 }
 
 /* Text states of ungrouped aggregates outlive the arena. Copy their values before clearing it and move their percentile_cont values to tuplesort. */
 static void
-tx_reset(SiftV6Group *g)
+tx_reset(SiftAggGroup *g)
 {
-	const SiftV6Spec *spec = g->spec;
+	const SiftAggSpec *spec = g->spec;
 	MemoryContext tmp = AllocSetContextCreate(g->cx, "sift agg v6 text winners", ALLOCSET_SMALL_SIZES);
 	char	  **keep = MemoryContextAllocZero(tmp, Max(g->nsets * spec->naggs, 1) * sizeof(char *));
 
 	for (int s = 0; s < g->nsets; s++)
 		for (int j = 0; j < spec->naggs && g->set[s].nk == 0; j++)
 		{
-			V6Acc	   *acc = &g->set[s].plain[j];
+			AggAcc	   *acc = &g->set[s].plain[j];
 
-			if (spec->agg[j].kind == SV6_PCT_CONT)
+			if (spec->agg[j].kind == SAGG_PCT_CONT)
 				sift_v6_pct_sort(&g->tx, acc, g->pct_kb);
 			else if (tx_external(&spec->agg[j], acc))
 				keep[s * spec->naggs + j] = memcpy(MemoryContextAlloc(tmp, (uint32) acc->v1), g->tx.buf + acc->v0, (uint32) acc->v1);
@@ -427,7 +427,7 @@ tx_reset(SiftV6Group *g)
 
 /* The values the groups of the tables point to are given back, when no table of the state holds a code or an offset into them (a compact table holds codes, a locked one does not spill) */
 static void
-values_reset(SiftV6Group *g)
+values_reset(SiftAggGroup *g)
 {
 	for (int s = 0; s < g->nsets; s++)
 		if (g->set[s].cmp != NULL || (g->set[s].nk > 0 && g->set[s].ht.count > 0))
@@ -447,7 +447,7 @@ own_begin(const SiftRadixShape *sh)
 
 /* The bytes of the values the groups point to: the strings of MIN and MAX, the keys of generic types, the states of generic aggregates */
 static uint64
-values_held(const SiftV6Group *g)
+values_held(const SiftAggGroup *g)
 {
 	return g->tx.cap + (g->gkeys != NULL ? sift_v6_genkeys_bytes(g->gkeys) : 0) + (g->gen != NULL ? v6_gen_bytes(g->gen) : 0);
 }
@@ -460,7 +460,7 @@ own_held(const SiftRadixShape *sh)
 
 /* every group is in a table that spills */
 static bool
-all_keyed(const SiftV6Group *g)
+all_keyed(const SiftAggGroup *g)
 {
 	for (int s = 0; s < g->nsets; s++)
 		if (g->set[s].nk == 0 || g->set[s].ht.lock_at != 0)
@@ -470,13 +470,13 @@ all_keyed(const SiftV6Group *g)
 
 /* The states of the generic aggregates leave with the groups when every group is in a table that spills, and every aggregate combines */
 static bool
-gen_spills(const SiftV6Group *g)
+gen_spills(const SiftAggGroup *g)
 {
 	return all_keyed(g) && v6_gen_can_spill(g->gen);
 }
 
 void
-v6g_mem_begin(SiftV6Group *g)
+v6g_mem_begin(SiftAggGroup *g)
 {
 	const bool	spills = all_keyed(g) && (g->gen == NULL || v6_gen_can_spill(g->gen));
 
@@ -485,7 +485,7 @@ v6g_mem_begin(SiftV6Group *g)
 
 /* A participant of a parallel run holds what it may before it hands its groups over (sift_v6_group_scan_sink): no budget of its own to check */
 void
-v6g_mem_check(SiftV6Group *g, bool exact)
+v6g_mem_check(SiftAggGroup *g, bool exact)
 {
 	if (g->budget == UINT64_MAX)
 		return;
@@ -496,13 +496,13 @@ v6g_mem_check(SiftV6Group *g, bool exact)
 }
 
 void
-v6g_spill_own(SiftV6Group *g)
+v6g_spill_own(SiftAggGroup *g)
 {
-	const SiftV6Spec *spec = g->spec;
+	const SiftAggSpec *spec = g->spec;
 	bool		values = g->gkeys != NULL || g->gen != NULL;
 
 	for (int j = 0; j < spec->naggs; j++)
-		values |= v6g_is_text_slot(&spec->agg[j]) || spec->agg[j].kind == SV6_PCT_CONT;
+		values |= v6g_is_text_slot(&spec->agg[j]) || spec->agg[j].kind == SAGG_PCT_CONT;
 	if (!values || (g->ndist > 0 && g->gkeys != NULL) || (g->gen != NULL && !gen_spills(g)))
 		return;
 	g->own_recs = true;
@@ -516,12 +516,12 @@ v6g_spill_own(SiftV6Group *g)
 }
 
 void
-v6g_spill_sets(SiftV6Group *g)
+v6g_spill_sets(SiftAggGroup *g)
 {
 	v6g_sets_settle(g);
 	for (int s = 0; s < g->nsets; s++)
 	{
-		V6Set	   *set = &g->set[s];
+		AggSet	   *set = &g->set[s];
 
 		if (set->nk == 0 || set->ht.count == 0 || set->ht.lock_at != 0)
 			continue;
@@ -544,7 +544,7 @@ v6g_spill_sets(SiftV6Group *g)
 }
 
 void
-v6g_spill_all(SiftV6Group *g)
+v6g_spill_all(SiftAggGroup *g)
 {
 	v6g_spill_sets(g);
 	if (g->own_recs)
@@ -553,7 +553,7 @@ v6g_spill_all(SiftV6Group *g)
 
 /* The bytes that grow with the groups and leave with them: the wide keys and the state blocks of the tables, and the values of the groups when they spill too */
 static uint64
-group_payload(const SiftV6Group *g)
+group_payload(const SiftAggGroup *g)
 {
 	uint64		bytes = g->own_recs ? values_held(g) : 0;
 
@@ -565,7 +565,7 @@ group_payload(const SiftV6Group *g)
 
 /* A key arena allocates up to MaxAllocSize: a table spills before its arena, or the text arena of the groups, doubles past SIFT_SPILL_ARENA_MAX, whatever the budget */
 static bool
-arena_full(const SiftV6Group *g)
+arena_full(const SiftAggGroup *g)
 {
 	if (g->tx.cap >= SIFT_SPILL_ARENA_MAX)
 		return true;
@@ -580,7 +580,7 @@ arena_full(const SiftV6Group *g)
  * Groups of wide keys or long strings are not little, however few they are.
  */
 static bool
-in_local_tables(const SiftV6Group *g)
+in_local_tables(const SiftAggGroup *g)
 {
 	for (int s = 0; s < g->nsets; s++)
 	{
@@ -593,14 +593,14 @@ in_local_tables(const SiftV6Group *g)
 }
 
 static bool
-over_budget(const SiftV6Group *g)
+over_budget(const SiftAggGroup *g)
 {
 	return arena_full(g) || v6g_group_bytes(g) > g->budget - g->dist_budget;
 }
 
-/* MEM[MEM-AGG-02]: SiftV6Group spill budget check (group_bytes of allocated memory against budget - dist_budget; a spill leaves SIFT_SPILL_LOCAL_CAP slots per set; was count * 65B and the whole table kept) */
+/* MEM[MEM-AGG-02]: SiftAggGroup spill budget check (group_bytes of allocated memory against budget - dist_budget; a spill leaves SIFT_SPILL_LOCAL_CAP slots per set; was count * 65B and the whole table kept) */
 void
-v6g_spill_if_over(SiftV6Group *g)
+v6g_spill_if_over(SiftAggGroup *g)
 {
 	v6g_mem_check(g, false);
 	if (g->frozen || !over_budget(g) || (g->spilled && in_local_tables(g)))
@@ -616,7 +616,7 @@ v6g_spill_if_over(SiftV6Group *g)
 }
 
 void
-v6g_rows_if_over(SiftV6Group *g, uint64 arena_cap)
+v6g_rows_if_over(SiftAggGroup *g, uint64 arena_cap)
 {
 	const uint64 lim = g->budget - g->dist_budget;
 	uint64		bytes,
@@ -638,7 +638,7 @@ v6g_rows_if_over(SiftV6Group *g, uint64 arena_cap)
 }
 
 void
-v6g_spill_open(SiftV6Group *g)
+v6g_spill_open(SiftAggGroup *g)
 {
 	for (int s = 0; s < g->nsets; s++)
 		if (g->set[s].nk > 0)
@@ -650,7 +650,7 @@ v6g_spill_open(SiftV6Group *g)
 }
 
 const SiftSaltedHT *
-v6g_spill_next(V6Set *set)
+v6g_spill_next(AggSet *set)
 {
 	set->emit_at = 0;
 	set->out = set->it != NULL ? sift_gspill_iter_next(set->it) : NULL;

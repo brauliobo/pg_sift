@@ -7,21 +7,21 @@
 #include "catalog/pg_type_d.h"
 
 /* The physical class of a column the scan reads: how it decodes (SiftVecType) and what the group makes of it */
-typedef enum SiftV6Class
+typedef enum SiftAggClass
 {
-	SV6C_NONE = 0,
-	SV6C_I32,					/* int2, int4, date */
-	SV6C_I64,					/* int8, timestamp, timestamptz */
-	SV6C_F64,					/* float4, float8 */
-	SV6C_BOOL,
-	SV6C_TEXT,					/* text, varchar */
-	SV6C_DATUM					/* arbitrary PostgreSQL type decoded into SVEC_DATUM */
-} SiftV6Class;
+	SAGG_C_NONE = 0,
+	SAGG_C_I32,					/* int2, int4, date */
+	SAGG_C_I64,					/* int8, timestamp, timestamptz */
+	SAGG_C_F64,					/* float4, float8 */
+	SAGG_C_BOOL,
+	SAGG_C_TEXT,					/* text, varchar */
+	SAGG_C_DATUM					/* arbitrary PostgreSQL type decoded into SVEC_DATUM */
+} SiftAggClass;
 
-/* SiftV6InCol.attno and SiftV6Col.attno of sift.score(ctid), the score of the row's hit: no column of the index; a source given a text bridge fills it as an F64 vector */
+/* SiftAggInCol.attno and SiftAggCol.attno of sift.score(ctid), the score of the row's hit: no column of the index; a source given a text bridge fills it as an F64 vector */
 #define SIFT_AGG_SCORE_ATTNO		(-1)
 
-/* SiftV6InCol.attno of the found flag of connection c of a connected index (SiftConnOps, core/store/ops.h): 1 where the parent row of the key was found, NULL where it was not */
+/* SiftAggInCol.attno of the found flag of connection c of a connected index (SiftConnOps, core/store/ops.h): 1 where the parent row of the key was found, NULL where it was not */
 #define SIFT_AGG_FOUND_ATTNO(c)	(-2 - (c))
 
 /* the connection whose found flag the column of attno is, -1 for any other column */
@@ -34,7 +34,7 @@ sift_v6_attno_found(int attno)
 /* the virtual attribute of a column of the index that an expression of the query is (its indexprs entry): SIFT_AGG_IXPR_VATT + the column, below SIFT_AGG_JLEAF_VATT */
 #define SIFT_AGG_IXPR_VATT		(1 << 13)
 
-/* SiftV6InCol.attno of a column that is a leaf of the layout of the index, not an attribute: SIFT_AGG_JLEAF_VATT + the leaf (a typed path of a document, `doc ->> 'k'`) */
+/* SiftAggInCol.attno of a column that is a leaf of the layout of the index, not an attribute: SIFT_AGG_JLEAF_VATT + the leaf (a typed path of a document, `doc ->> 'k'`) */
 #define SIFT_AGG_JLEAF_VATT		(1 << 14)
 
 /*
@@ -53,7 +53,7 @@ sift_v6_attno_found(int attno)
 #define SIFT_AGG_JHELD_VATT		(SIFT_AGG_JVIRT_VATT + 5 * SIFT_AGG_JVIRT_SPAN)
 #define SIFT_AGG_JINT_VATT		(SIFT_AGG_JVIRT_VATT + 6 * SIFT_AGG_JVIRT_SPAN)
 
-/* the virtual attribute of a member of a document a statement reads by a path (SiftV6Col.jmember): SIFT_AGG_JMEMBER_VATT + 2 * (jmember - 1), + 1 for the cast of its jsonb */
+/* the virtual attribute of a member of a document a statement reads by a path (SiftAggCol.jmember): SIFT_AGG_JMEMBER_VATT + 2 * (jmember - 1), + 1 for the cast of its jsonb */
 #define SIFT_AGG_JMEMBER_VATT	(SIFT_AGG_JVIRT_VATT + 7 * SIFT_AGG_JVIRT_SPAN)
 #define SIFT_AGG_MAX_JMEMBERS	((PG_INT16_MAX - SIFT_AGG_JMEMBER_VATT) / 2)
 

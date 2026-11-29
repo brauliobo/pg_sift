@@ -19,31 +19,31 @@
 #define SIFT_AGG_STREAM_MAX_FILTERS	4
 
 /* An aggregate slot of the engine: the column it folds (an input slot, -1: it counts rows) under a FILTER (an index of the spec's filters, -1: none); aggregates of one column and filter share it */
-typedef struct SiftV6StreamVal
+typedef struct SiftAggStreamVal
 {
 	int			slot;
 	int			filter;
 	Oid			typid;
 	int			scale;			/* of a numeric column */
 	bool		is_f64;
-} SiftV6StreamVal;
+} SiftAggStreamVal;
 
-typedef struct SiftV6StreamAgg
+typedef struct SiftAggStreamAgg
 {
-	SiftV6Kind	kind;			/* SV6_COUNT_STAR, SV6_COUNT, SV6_SUM, SV6_AVG, SV6_MIN or SV6_MAX */
+	SiftAggKind	kind;			/* SAGG_COUNT_STAR, SAGG_COUNT, SAGG_SUM, SAGG_AVG, SAGG_MIN or SAGG_MAX */
 	Oid			restype;
 	int			val;			/* the slot it reads, -1: the rows of the group */
-} SiftV6StreamAgg;
+} SiftAggStreamAgg;
 
 /* A key that is the bucket of a timestamp column: date_bin(stride, column, origin), or date_trunc of a fixed unit over a timestamp, whose bucket never falls as the timestamp rises */
-typedef struct SiftV6StreamBin
+typedef struct SiftAggStreamBin
 {
 	int			key;
 	int64		stride_us;
 	int64		origin;
-} SiftV6StreamBin;
+} SiftAggStreamBin;
 
-typedef struct SiftV6StreamSpec
+typedef struct SiftAggStreamSpec
 {
 	Oid			indexoid;
 	Index		rti;
@@ -51,14 +51,14 @@ typedef struct SiftV6StreamSpec
 	int			key_slot[SIFT_STREAM_MAX_KEYS];	/* the column of the key (the timestamp of a bucket) */
 	Oid			key_typid[SIFT_STREAM_MAX_KEYS];
 	int			nbins;
-	SiftV6StreamBin bin[SIFT_STREAM_MAX_KEYS];
+	SiftAggStreamBin bin[SIFT_STREAM_MAX_KEYS];
 	int			nfilters;
 	const Node *filter[SIFT_AGG_STREAM_MAX_FILTERS];
 	int			nvals;
-	SiftV6StreamVal val[SIFT_STREAM_MAX_VALS];
+	SiftAggStreamVal val[SIFT_STREAM_MAX_VALS];
 	int			naggs;
-	SiftV6StreamAgg agg[SIFT_AGG_STREAM_MAX_AGGS];
-} SiftV6StreamSpec;
+	SiftAggStreamAgg agg[SIFT_AGG_STREAM_MAX_AGGS];
+} SiftAggStreamSpec;
 
 extern PGDLLIMPORT const CustomScanMethods sift_agg_v6_stream_plan_methods;
 
@@ -66,23 +66,23 @@ extern void sift_agg_v6_stream_upper_paths(PlannerInfo *root, UpperRelationKind 
 extern Plan *sift_agg_v6_stream_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
 /* The spec of the plan's private list (the oid of the source, rti, the source is a sift_table; scan tlist; key Vars; Aggref nodes; HAVING; WHERE clauses), its columns added to in; false when the engine does not run it */
-extern bool sift_v6_stream_spec(const List *priv, SiftV6Input *in, SiftV6StreamSpec *out);
+extern bool sift_v6_stream_spec(const List *priv, SiftAggInput *in, SiftAggStreamSpec *out);
 
 /* The result j of a group as the Datum of its PostgreSQL type; false: it is NULL (sum, min and max of no value) */
-extern bool sift_v6_stream_datum(const SiftV6StreamSpec *spec, int j, const SiftStreamGroup *g, Datum *out);
+extern bool sift_v6_stream_datum(const SiftAggStreamSpec *spec, int j, const SiftStreamGroup *g, Datum *out);
 
 /* The key i of a group as the Datum of its type */
-extern Datum sift_v6_stream_key_datum(const SiftV6StreamSpec *spec, int i, const SiftStreamGroup *g);
+extern Datum sift_v6_stream_key_datum(const SiftAggStreamSpec *spec, int i, const SiftStreamGroup *g);
 
 /* The FILTER clauses of the spec compiled for the run (params: its values), into out[spec->nfilters]; false when the machine does not run one */
-extern bool sift_v6_stream_filters(MemoryContext cxt, const SiftV6StreamSpec *spec, ParamListInfo params, SiftV6Input *in, SiftV6Vexpr *out);
+extern bool sift_v6_stream_filters(MemoryContext cxt, const SiftAggStreamSpec *spec, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out);
 
 /* The engine over the source (which gives the rows that pass the WHERE clauses, sorted by the keys): every group goes to emit */
-typedef struct SiftV6StreamRun SiftV6StreamRun;
+typedef struct SiftAggStreamRun SiftAggStreamRun;
 
 /* The engine over src in the memory context cx: the groups come out by step, one batch of the input at a time, as final (emit), false once the input is out */
-extern SiftV6StreamRun *sift_v6_stream_open(MemoryContext cx, SiftV6Source *src, const SiftV6StreamSpec *spec, const SiftV6Vexpr *filters, void (*emit) (void *, const SiftStreamGroup *), void *emit_arg);
-extern bool sift_v6_stream_step(SiftV6StreamRun *r);
-extern void sift_v6_stream_close(SiftV6StreamRun *r);
+extern SiftAggStreamRun *sift_v6_stream_open(MemoryContext cx, SiftAggSource *src, const SiftAggStreamSpec *spec, const SiftAggVexpr *filters, void (*emit) (void *, const SiftStreamGroup *), void *emit_arg);
+extern bool sift_v6_stream_step(SiftAggStreamRun *r);
+extern void sift_v6_stream_close(SiftAggStreamRun *r);
 
 #endif							/* SIFT_AGG_STREAM_H */

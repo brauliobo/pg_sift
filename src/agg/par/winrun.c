@@ -46,9 +46,9 @@ typedef struct ParWin
 {
 	MemoryContext cx;
 	SiftParWinSpec ws;
-	SiftV6Source *src;
+	SiftAggSource *src;
 	SiftWinCarry *carry;
-	SiftV6ParWinEmit emit;
+	SiftAggParWinEmit emit;
 	void	   *emit_arg;
 	int			n_part;
 	int			part_slot[SIFT_WIN_MAX_KEYS];
@@ -56,7 +56,7 @@ typedef struct ParWin
 	int			arg_slot[SIFT_WIN_MAX_FUNCS];
 	WinSlot    *slot;
 	uint32		nslots;
-	SiftV6Batch cur;
+	SiftAggBatch cur;
 	uint32		cpos;
 	bool		cur_live;
 	bool		src_done;
@@ -92,7 +92,7 @@ elem_size(SiftVecType t)
 }
 
 bool
-sift_v6_par_win_wanted(const SiftV6WindowSpec *spec, const SiftV6Input *in)
+sift_v6_par_win_wanted(const SiftAggWindowSpec *spec, const SiftAggInput *in)
 {
 	const SiftWindowSpec *win = &spec->win;
 
@@ -209,7 +209,7 @@ win_cell(const SiftVec *v, uint32 r, uint8 *null)
 }
 
 static inline bool
-batch_row_active(const SiftV6Batch *b, uint32 r)
+batch_row_active(const SiftAggBatch *b, uint32 r)
 {
 	return b->mask == NULL || ((b->mask[r >> 6] >> (r & 63)) & 1);
 }
@@ -472,7 +472,7 @@ static const SiftParOps win_ops = {.feed_slot = win_feed,.release_slot = win_rel
 	.release_emits = true};
 
 static void
-win_open(ParWin *w, const SiftV6WindowSpec *spec, const SiftV6Input *in)
+win_open(ParWin *w, const SiftAggWindowSpec *spec, const SiftAggInput *in)
 {
 	const SiftWindowSpec *win = &spec->win;
 	int			nargs = 0;
@@ -500,7 +500,7 @@ win_open(ParWin *w, const SiftV6WindowSpec *spec, const SiftV6Input *in)
 }
 
 int
-sift_v6_par_win_run(MemoryContext cx, const SiftV6WindowSpec *spec, const SiftV6Input *in, SiftV6Source *src, SiftWinCarry *carry, SiftV6ParWinEmit emit, void *emit_arg,
+sift_v6_par_win_run(MemoryContext cx, const SiftAggWindowSpec *spec, const SiftAggInput *in, SiftAggSource *src, SiftWinCarry *carry, SiftAggParWinEmit emit, void *emit_arg,
 					SiftWinStats *stats)
 {
 	const int	nthreads = sift_par_pool_threads();

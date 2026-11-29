@@ -19,10 +19,10 @@ struct SiftParUnnest
 };
 
 bool
-sift_par_unnest_shape(const SiftV6Spec *spec, SiftParWordShape *sh)
+sift_par_unnest_shape(const SiftAggSpec *spec, SiftParWordShape *sh)
 {
 	*sh = (SiftParWordShape) {0};
-	return spec->ext != NULL && spec->ext->unnest && spec->ext->ndims == 0 && sift_par_word_shape(spec, SV6SRC_ELEM, true, sh);
+	return spec->ext != NULL && spec->ext->unnest && spec->ext->ndims == 0 && sift_par_word_shape(spec, SAGG_SRC_ELEM, true, sh);
 }
 
 void
@@ -43,7 +43,7 @@ sift_un_slot_pairs(SiftUnPairs *p, const SiftUnSlot *sl, bool left, const SiftPa
 }
 
 SiftParUnnest *
-sift_par_unnest_new(MemoryContext cx, const SiftParWordShape *sh, const SiftV6Pipe *pipe, bool left, int nthreads, int ncols, int nel, uint32 eused)
+sift_par_unnest_new(MemoryContext cx, const SiftParWordShape *sh, const SiftAggPipe *pipe, bool left, int nthreads, int ncols, int nel, uint32 eused)
 {
 	SiftParUnnest *un = MemoryContextAllocZero(cx, sizeof(SiftParUnnest));
 
@@ -52,7 +52,7 @@ sift_par_unnest_new(MemoryContext cx, const SiftParWordShape *sh, const SiftV6Pi
 	for (int t = 0; t < nthreads; t++)
 	{
 		SiftParWords *words = sift_par_words_new(cx, sh, SIFT_UN_PAIRS_MAX);
-		SiftV6Pipe *own = sift_v6_pipe_clone(cx, pipe, sift_par_words_sink, words);
+		SiftAggPipe *own = sift_v6_pipe_clone(cx, pipe, sift_par_words_sink, words);
 
 		un->w[t].words = words;
 		un->w[t].pairs = sift_un_pairs_new(cx, own, ncols, nel, eused);

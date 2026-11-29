@@ -2,7 +2,7 @@
  * agg/plan/part.c - Sift Aggregate over a partitioned table: the partitions the planner left after pruning are each a sift_table of Format 2.0 or have a sift_col index of format major 2, and
  * the aggregate reads them one after the other into one set of groups, where an Append over one aggregate for each partition would hash every group once for each. The statement is compiled
  * against a source of the first live partition, with the columns of an index named by the attributes of the parent, and again against a source of every other: the path is made when each
- * has one that compiles to the very same plan, so that the plan names a column of the source and not of a partition. What the statement is compiled as is the caller's (SiftV6CompileFn):
+ * has one that compiles to the very same plan, so that the plan names a column of the source and not of a partition. What the statement is compiled as is the caller's (SiftAggCompileFn):
  * the groups of an aggregate, the best rows, or either of those over the join of a partitioned fact to its dimensions.
  * check-memory: allow-allocs every array here follows the live partitions of one statement
  */
@@ -124,7 +124,7 @@ table_attnos(PlannerInfo *root, const RelOptInfo *leaf, const RelOptInfo *top)
 
 typedef struct LeafSources
 {
-	SiftV6RelSource *src;
+	SiftAggRelSource *src;
 	int			n;
 } LeafSources;
 
@@ -137,7 +137,7 @@ leaf_sources(PlannerInfo *root, RelOptInfo *leaf, const RelOptInfo *top)
 
 	for (int i = 0; i < ls.n; i++)
 	{
-		SiftV6RelSource *s = &ls.src[i];
+		SiftAggRelSource *s = &ls.src[i];
 
 		if (s->is_table)
 			s->part_att = table_attnos(root, leaf, top);
@@ -196,7 +196,7 @@ typedef struct PartStmt
 } PartStmt;
 
 static bool
-part_compile(V6Plan *p, const void *arg)
+part_compile(AggPlan *p, const void *arg)
 {
 	const PartStmt *stmt = arg;
 
@@ -205,7 +205,7 @@ part_compile(V6Plan *p, const void *arg)
 
 /* The attribute of each partition for each attribute of the parent: the partitions number their columns as they were made, the plan names those of the parent */
 static void
-leaf_attnos(PlannerInfo *root, V6Plan *first, const RelOptInfo *parent, List *leaves)
+leaf_attnos(PlannerInfo *root, AggPlan *first, const RelOptInfo *parent, List *leaves)
 {
 	int			at = 0;
 
@@ -221,22 +221,22 @@ typedef struct PartPlan
 	PlannerInfo *root;
 	RelOptInfo *parent;
 	RelOptInfo *out;
-	SiftV6CompileFn compile;
+	SiftAggCompileFn compile;
 	const void *stmt;
 	List	   *leaves;
-	bool		pg_derive;		/* the keys and arguments PostgreSQL's evaluator computes are not computed natively by the partitions that could (V6Plan.pg_derive) */
+	bool		pg_derive;		/* the keys and arguments PostgreSQL's evaluator computes are not computed natively by the partitions that could (AggPlan.pg_derive) */
 	MemoryContext attempt;		/* the plan of a template: kept when every leaf compiles like it, reset for the next template */
 	MemoryContext scratch;		/* the plan of one source of one leaf, reset after it is compared */
 	int			miss;			/* the leaf the last template failed on: the next one tries it first */
 } PartPlan;
 
 static bool
-compile_source(const PartPlan *pp, const SiftV6RelSource *s, V6Plan *p)
+compile_source(const PartPlan *pp, const SiftAggRelSource *s, AggPlan *p)
 {
 	Relation	rel = sift_v6_source_open(s->reloid, s->is_table, AccessShareLock, NULL);
 	bool		ok;
 
-	*p = (V6Plan) {.root = pp->root,.rel = pp->parent,.out = pp->out,.pg_derive = pp->pg_derive,.batch_ok = true};
+	*p = (AggPlan) {.root = pp->root,.rel = pp->parent,.out = pp->out,.pg_derive = pp->pg_derive,.batch_ok = true};
 	ok = sift_v6_plan_bind(p, s, rel) && pp->compile(p, pp->stmt) && (s->part_att == NULL || sift_v6_spec_renames(&p->spec));
 	sift_v6_source_close(rel, s->is_table, NoLock);
 	return ok;
@@ -244,9 +244,9 @@ compile_source(const PartPlan *pp, const SiftV6RelSource *s, V6Plan *p)
 
 /* What the plan is, whichever relation of a partition it reads */
 static List *
-layout_of(const V6Plan *p)
+layout_of(const AggPlan *p)
 {
-	SiftV6Spec	spec = p->spec;
+	SiftAggSpec	spec = p->spec;
 
 	spec.relid = InvalidOid;
 	spec.is_table = false;
@@ -255,17 +255,17 @@ layout_of(const V6Plan *p)
 
 /* The index has the keys and operator families of the template's: the source that most likely compiles alike */
 static bool
-same_definition(const SiftV6RelSource *a, const SiftV6RelSource *b)
+same_definition(const SiftAggRelSource *a, const SiftAggRelSource *b)
 {
 	return a->is_table == b->is_table && (a->is_table || (a->ix->ncolumns == b->ix->ncolumns &&
 		memcmp(a->ix->indexkeys, b->ix->indexkeys, sizeof(int) * a->ix->ncolumns) == 0 && memcmp(a->ix->opfamily, b->ix->opfamily, sizeof(Oid) * a->ix->ncolumns) == 0));
 }
 
 static bool
-compiles_alike(const PartPlan *pp, const SiftV6RelSource *s, List *layout)
+compiles_alike(const PartPlan *pp, const SiftAggRelSource *s, List *layout)
 {
 	MemoryContext old = MemoryContextSwitchTo(pp->scratch);
-	V6Plan		p;
+	AggPlan		p;
 	bool		ok = compile_source(pp, s, &p) && equal(layout_of(&p), layout);
 
 	MemoryContextSwitchTo(old);
@@ -274,8 +274,8 @@ compiles_alike(const PartPlan *pp, const SiftV6RelSource *s, List *layout)
 }
 
 /* The source of the leaf whose plan is the layout, those of the template's definition first; NULL when it has none */
-static const SiftV6RelSource *
-source_alike(const PartPlan *pp, const LeafSources *ls, List *layout, const SiftV6RelSource *template)
+static const SiftAggRelSource *
+source_alike(const PartPlan *pp, const LeafSources *ls, List *layout, const SiftAggRelSource *template)
 {
 	for (int pass = 0; pass < 2; pass++)
 		for (int i = 0; i < ls->n; i++)
@@ -293,7 +293,7 @@ leaf_at(const PartPlan *pp, int k)
 
 /* The path when every leaf has a source that compiles like the template's, the one the first leaf compiled; the plan of the template, with the source of each partition */
 static bool
-compile_alike(PartPlan *pp, const LeafSources *leaves, int nleaves, const SiftV6RelSource *template, V6Plan *first)
+compile_alike(PartPlan *pp, const LeafSources *leaves, int nleaves, const SiftAggRelSource *template, AggPlan *first)
 {
 	Oid		   *rels = palloc(nleaves * sizeof(Oid));
 	bool	   *is_table = palloc(nleaves * sizeof(bool));
@@ -305,7 +305,7 @@ compile_alike(PartPlan *pp, const LeafSources *leaves, int nleaves, const SiftV6
 	for (int at = 0; at < nleaves; at++)
 	{
 		const int	k = leaf_at(pp, at);
-		const SiftV6RelSource *s = k == 0 ? template : source_alike(pp, &leaves[k], layout, template);
+		const SiftAggRelSource *s = k == 0 ? template : source_alike(pp, &leaves[k], layout, template);
 
 		if (s == NULL)
 		{
@@ -325,8 +325,8 @@ compile_alike(PartPlan *pp, const LeafSources *leaves, int nleaves, const SiftV6
 }
 
 /* The first template of the first leaf, compiled natively and then with PostgreSQL's evaluator, that compiles alike on every leaf, NULL when none does; each template's plan in a context of its own */
-static const SiftV6RelSource *
-compile_templates(PartPlan *pp, const LeafSources *ls, int n, V6Plan *first)
+static const SiftAggRelSource *
+compile_templates(PartPlan *pp, const LeafSources *ls, int n, AggPlan *first)
 {
 	for (int pg = 0; pg <= 1; pg++)
 		for (int i = 0; i < ls[0].n; i++)
@@ -345,12 +345,12 @@ compile_templates(PartPlan *pp, const LeafSources *ls, int n, V6Plan *first)
 }
 
 static bool
-sift_v6_compile_partitions(PlannerInfo *root, RelOptInfo *parent, RelOptInfo *out, SiftV6CompileFn compile, const void *stmt, List *leaves, V6Plan *first, SiftV6RelSource *like)
+sift_v6_compile_partitions(PlannerInfo *root, RelOptInfo *parent, RelOptInfo *out, SiftAggCompileFn compile, const void *stmt, List *leaves, AggPlan *first, SiftAggRelSource *like)
 {
 	PartPlan	pp = {root, parent, out, compile, stmt, leaves};
 	LeafSources *ls;
 	int			n = 0;
-	const SiftV6RelSource *template;
+	const SiftAggRelSource *template;
 
 	if (pp.leaves == NIL || list_length(pp.leaves) > UINT16_MAX)
 		return false;
@@ -379,7 +379,7 @@ sift_v6_compile_partitions(PlannerInfo *root, RelOptInfo *parent, RelOptInfo *ou
 /* The groups of a partition end with its rows: one level of partitions and each column of the partition key a key of the group. Only the sets of a DISTINCT aggregate make the
  * table of every partition large enough for it to matter */
 static bool
-groups_end_with_partition(PlannerInfo *root, const RelOptInfo *parent, const SiftV6Spec *s, List *group_exprs)
+groups_end_with_partition(PlannerInfo *root, const RelOptInfo *parent, const SiftAggSpec *s, List *group_exprs)
 {
 	bool		distinct = false;
 
@@ -400,7 +400,7 @@ void
 sift_agg_v6_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs)
 {
 	const PartStmt stmt = {.extra = extra,.group_exprs = group_exprs};
-	V6Plan		first;
+	AggPlan		first;
 
 	if (!sift_v6_compile_partitions(root, input_rel, output_rel, part_compile, &stmt, live_leaves(root, input_rel), &first, NULL))
 		return;
@@ -424,14 +424,14 @@ sift_v6_join_fact_ok(PlannerInfo *root, RelOptInfo *fact)
 }
 
 void
-sift_v6_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *out, SiftV6CompileFn compile, SiftV6AddFn add, const void *stmt)
+sift_v6_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *out, SiftAggCompileFn compile, SiftAggAddFn add, const void *stmt)
 {
-	SiftV6RelSource *src;
+	SiftAggRelSource *src;
 	int			nsrc;
 
 	if (sift_v6_partitioned_rel_ok(root, fact))
 	{
-		V6Plan		first;
+		AggPlan		first;
 
 		if (sift_v6_compile_partitions(root, fact, out, compile, stmt, live_leaves(root, fact), &first, NULL))
 			add(&first, stmt);
@@ -440,7 +440,7 @@ sift_v6_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *out, SiftV6C
 	src = sift_v6_rel_sources_alloc(root, fact, &nsrc);
 	for (int i = 0; i < nsrc; i++)
 	{
-		V6Plan		p = {.root = root,.rel = fact,.out = out,.batch_ok = true};
+		AggPlan		p = {.root = root,.rel = fact,.out = out,.batch_ok = true};
 		Relation	rel = sift_v6_source_open(src[i].reloid, src[i].is_table, AccessShareLock, NULL);
 
 		if (sift_v6_plan_bind(&p, &src[i], rel) && compile(&p, stmt))
@@ -457,8 +457,8 @@ void
 sift_v6_add_rows_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k)
 {
 	const PartStmt stmt = {.topk = k};
-	SiftV6RelSource like;
-	V6Plan		first;
+	SiftAggRelSource like;
+	AggPlan		first;
 	Cost		open,
 				scan;
 	List	   *leaves = live_leaves(root, input_rel);

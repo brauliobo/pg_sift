@@ -25,7 +25,7 @@ text_leaf(const SiftV1Src *s, AttrNumber attno)
 }
 
 static void
-bind_texts(SiftV1Src *s, const SiftV6Bq *bq)
+bind_texts(SiftV1Src *s, const SiftAggBq *bq)
 {
 	const SiftTextQual *q;
 	AttrNumber	attno;

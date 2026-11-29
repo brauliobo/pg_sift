@@ -12,7 +12,7 @@
 
 /* why the input keeps the query serial whatever the workers would cost (NULL: nothing does); no workers asked for is no rule of the query's */
 static const char *
-serial_gate(const SiftV6ParInput *in)
+serial_gate(const SiftAggParInput *in)
 {
 	if (!in->parallel_scan)
 		return "sift.parallel_scan is off";
@@ -25,8 +25,8 @@ serial_gate(const SiftV6ParInput *in)
 	return NULL;
 }
 
-SiftV6ParStrategy
-sift_v6_par_choose_strategy(const SiftV6ParInput *in, int *nworkers, const char **why)
+SiftAggParStrategy
+sift_v6_par_choose_strategy(const SiftAggParInput *in, int *nworkers, const char **why)
 {
 	const int	workers = in->force ? in->max_workers : (int) Min((double) in->max_workers, in->granule_workers);
 	int			w;
@@ -35,18 +35,18 @@ sift_v6_par_choose_strategy(const SiftV6ParInput *in, int *nworkers, const char 
 	*nworkers = 0;
 	*why = NULL;
 	if (in->max_workers <= 0 || (*why = serial_gate(in)) != NULL)
-		return SV6P_SERIAL;
+		return SAGG_P_SERIAL;
 	if (workers < 1 || (w = in->force ? workers : in->cost_workers(in->cost_arg, workers)) <= 0)
 	{
 		*why = workers < 1 ? "it reads too few granules to share with workers" : "the cost model expects the workers to take longer than one process";
-		return SV6P_SERIAL;
+		return SAGG_P_SERIAL;
 	}
 	*nworkers = Min(w, workers);
 	if (in->has_distinct)
-		return in->nkeys == 0 ? SV6P_RADIX_UNGROUPED_DIST : SV6P_RADIX_GROUPED;
+		return in->nkeys == 0 ? SAGG_P_RADIX_UNGROUPED_DIST : SAGG_P_RADIX_GROUPED;
 	ring_bytes = in->est_groups * (double) *nworkers * in->state_bytes;
 	if (in->est_groups <= (double) SIFT_PAR_TWO_STAGE_MAX_GROUPS && in->est_groups * (double) *nworkers <= in->est_rows * SIFT_PAR_TWO_STAGE_MERGE_RATIO &&
 		ring_bytes <= Min(in->hash_limit * 0.5, (double) SIFT_PAR_RING_MAX_BYTES))
-		return SV6P_TWO_STAGE;
-	return SV6P_RADIX_GROUPED;
+		return SAGG_P_TWO_STAGE;
+	return SAGG_P_RADIX_GROUPED;
 }

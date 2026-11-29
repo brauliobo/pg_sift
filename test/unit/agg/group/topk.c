@@ -19,7 +19,7 @@
 
 int			work_mem = 4096;
 
-static const SiftV6TopKItem item = {.pos = 0};
+static const SiftAggTopKItem item = {.pos = 0};
 
 Size
 datumGetSize(Datum value, bool typByVal, int typLen)

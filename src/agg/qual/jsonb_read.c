@@ -71,7 +71,7 @@ text_cast_in(Oid typid)
 }
 
 /* the cast of a jsonb to bool (of a boolean only) or to an integer (of a number only, rounded half away from zero as numeric is, raising for one the type cannot hold) */
-static SiftV6JsonExc
+static SiftAggJsonExc
 jsonb_scalar_read(Oid typid, const char *payload, uint32 len, Datum *out)
 {
 	Jsonb	   *jb = memcpy(palloc(len), payload, len);
@@ -80,16 +80,16 @@ jsonb_scalar_read(Oid typid, const char *payload, uint32 len, Datum *out)
 	int64		v;
 
 	if (!JsonbExtractScalar(&jb->root, &jv) || (jv.type != (typid == BOOLOID ? jbvBool : jbvNumeric) && jv.type != jbvNull))
-		return SV6JX_RAISES;
+		return SAGG_JX_RAISES;
 	if (jv.type == jbvNull)
-		return SV6JX_NULL;
+		return SAGG_JX_NULL;
 	if (typid == BOOLOID)
-		return (*out = BoolGetDatum(jv.val.boolean), SV6JX_VALUE);
+		return (*out = BoolGetDatum(jv.val.boolean), SAGG_JX_VALUE);
 	v = sift_numeric_int8(jv.val.numeric, &err);
 	if (err || (typid == INT4OID && (v < PG_INT32_MIN || v > PG_INT32_MAX)) || (typid == INT2OID && (v < PG_INT16_MIN || v > PG_INT16_MAX)))
-		return SV6JX_RAISES;
+		return SAGG_JX_RAISES;
 	*out = typid == INT8OID ? Int64GetDatum(v) : typid == INT4OID ? Int32GetDatum((int32) v) : Int16GetDatum((int16) v);
-	return SV6JX_VALUE;
+	return SAGG_JX_VALUE;
 }
 
 /* the cast of a jsonb to the type, whose errors are PostgreSQL's */
@@ -111,14 +111,14 @@ jsonb_cast_fn(Oid typid)
 	}
 }
 
-SiftV6JsonExc
-sift_v6_json_exception_read(Oid typid, bool jsonb_cast, const char *payload, uint32 len, MemoryContext cx, SiftV6JsonValue *out)
+SiftAggJsonExc
+sift_v6_json_exception_read(Oid typid, bool jsonb_cast, const char *payload, uint32 len, MemoryContext cx, SiftAggJsonValue *out)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	ErrorSaveContext escontext = {T_ErrorSaveContext};
 	bool		raises = false;
 	char	   *s;
-	SiftV6JsonExc res;
+	SiftAggJsonExc res;
 
 	if (jsonb_cast && typid != FLOAT8OID)
 	{
@@ -127,11 +127,11 @@ sift_v6_json_exception_read(Oid typid, bool jsonb_cast, const char *payload, uin
 		return res;
 	}
 	s = jsonb_cast ? cast_number_text(payload, len, &raises) : exception_text(payload, len);
-	res = raises ? SV6JX_RAISES : s == NULL ? SV6JX_NULL : SV6JX_VALUE;
-	if (res == SV6JX_VALUE && sift_v6_class(typid) == SV6C_TEXT)
-		*out = (SiftV6JsonValue) {.text = s,.tlen = strlen(s)};
-	else if (res == SV6JX_VALUE && !DirectInputFunctionCallSafe(text_cast_in(typid), s, InvalidOid, -1, (Node *) &escontext, &out->value))
-		res = SV6JX_RAISES;
+	res = raises ? SAGG_JX_RAISES : s == NULL ? SAGG_JX_NULL : SAGG_JX_VALUE;
+	if (res == SAGG_JX_VALUE && sift_v6_class(typid) == SAGG_C_TEXT)
+		*out = (SiftAggJsonValue) {.text = s,.tlen = strlen(s)};
+	else if (res == SAGG_JX_VALUE && !DirectInputFunctionCallSafe(text_cast_in(typid), s, InvalidOid, -1, (Node *) &escontext, &out->value))
+		res = SAGG_JX_RAISES;
 	MemoryContextSwitchTo(old);
 	return res;
 }
@@ -150,17 +150,17 @@ sift_v6_json_exception_raise(Oid typid, bool jsonb_cast, const char *payload, ui
 	SIFT_INVARIANT(false, "the conversion of a value of a key that does not convert raises");
 }
 
-SiftV6JsonExc
+SiftAggJsonExc
 sift_v6_json_float_int(Oid typid, double f, Datum *out)
 {
 	const double r = round(f);
 
 	if (fabs(f) < 4503599627370496.0 ? fabs(f - r) == 0.5 : typid == INT8OID && fabs(f) <= 9223372036854775808.0)
-		return SV6JX_INEXACT;
+		return SAGG_JX_INEXACT;
 	if (typid == INT2OID ? !(r >= PG_INT16_MIN && r <= PG_INT16_MAX) : typid == INT4OID ? !(r >= PG_INT32_MIN && r <= PG_INT32_MAX) : !(r >= -9223372036854775808.0 && r < 9223372036854775808.0))
-		return SV6JX_RAISES;
+		return SAGG_JX_RAISES;
 	*out = typid == INT8OID ? Int64GetDatum((int64) r) : typid == INT4OID ? Int32GetDatum((int32) r) : Int16GetDatum((int16) r);
-	return SV6JX_VALUE;
+	return SAGG_JX_VALUE;
 }
 
 void

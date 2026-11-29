@@ -14,11 +14,11 @@
 #include "core/zoneoff.h"
 
 /* The step of an expression: its microseconds, and the clock the steps are counted on (zone: the session's, opened in the caller's context; NULL: the stored values) */
-typedef struct SiftV6Step
+typedef struct SiftAggStep
 {
 	int64		us;
 	ZoneOff    *zone;
-} SiftV6Step;
+} SiftAggStep;
 
 /*
  * The microseconds e keeps its value for: every Var of relid it reads is one timestamp column (*col) read only as the argument of a calendar call, and the step is the finest of those calls
@@ -34,13 +34,13 @@ extern int64 sift_v6_calendar_step(const Node *e, Index relid, const Var **col, 
 extern double sift_v6_calendar_values(const Node *e, double span_us);
 
 /* The step of e as sift_v6_calendar_step finds it, the zone opened in cx when it is on the session's clock; false when e has none */
-extern bool sift_v6_step_open(MemoryContext cx, const Node *e, Index relid, SiftV6Step *out, const Var **col);
+extern bool sift_v6_step_open(MemoryContext cx, const Node *e, Index relid, SiftAggStep *out, const Var **col);
 
 /*
  * The runs of the active rows of bs over the timestamps v: heads the first row of each (the rows of bs in heads->mask), head_of[r] the head of row r's run. A run is the rows in a row of one
  * step and, on the session's clock, of one offset; a NULL or an infinite timestamp is a run of its own.
  */
-extern void sift_v6_step_runs(const SiftV6Step *st, const SiftVec *v, const SiftBatchSel *bs, SiftBatchSel *heads, uint16 *head_of);
+extern void sift_v6_step_runs(const SiftAggStep *st, const SiftVec *v, const SiftBatchSel *bs, SiftBatchSel *heads, uint16 *head_of);
 
 /* e is a constant zone name that PostgreSQL reads now as a zone of offset 0 at every instant: an abbreviation (from PostgreSQL 18 the session zone's first) of offset 0, else a zone of UTC */
 extern bool sift_v6_utc_zone(const Node *e);

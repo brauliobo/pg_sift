@@ -42,7 +42,7 @@ output_grouping(Index ref, const Const *key, List *scan_tlist)
 }
 
 bool
-sift_v6_const_keys_as_written(const V6Plan *p)
+sift_v6_const_keys_as_written(const AggPlan *p)
 {
 	const PathTarget *target = p->out->reltarget;
 
@@ -54,7 +54,7 @@ sift_v6_const_keys_as_written(const V6Plan *p)
 }
 
 int
-sift_v6_const_keys_number(V6Plan *p, int nexprs)
+sift_v6_const_keys_number(AggPlan *p, int nexprs)
 {
 	int			nconst = 0;
 
@@ -65,7 +65,7 @@ sift_v6_const_keys_number(V6Plan *p, int nexprs)
 }
 
 bool
-sift_v6_const_key_groupings(V6Plan *p, List **out)
+sift_v6_const_key_groupings(AggPlan *p, List **out)
 {
 	for (int i = 0; i < list_length(p->root->processed_groupClause); i++)
 	{

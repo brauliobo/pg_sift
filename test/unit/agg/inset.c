@@ -24,7 +24,7 @@ ascending(int n, int64 step)
 }
 
 static uint64
-member_bits(const SiftV6InSet *s, const int64 *probe)
+member_bits(const SiftAggInSet *s, const int64 *probe)
 {
 	SiftVec		col = {.data = (void *) probe,.len = BATCH,.all_valid = true,.dense = true,.type = SVEC_I64};
 	uint64		out[SIFT_VEC_WORDS];
@@ -52,7 +52,7 @@ test_budget(void)
 	const int64 step = 3;
 	int64	   *vals = ascending(n, step),
 				probe[BATCH];
-	SiftV6InSet hashed = {.n = n,.vals = vals},
+	SiftAggInSet hashed = {.n = n,.vals = vals},
 				searched = {.n = n,.vals = vals};
 
 	probes(probe, step);
@@ -70,7 +70,7 @@ static void
 test_small(void)
 {
 	int64	   *vals = ascending(10, 7);
-	SiftV6InSet s = {.n = 10,.vals = vals};
+	SiftAggInSet s = {.n = 10,.vals = vals};
 
 	sift_v6_inset_index(CurrentMemoryContext, &s);
 	SIFT_CHECK(s.table == NULL && s.vmin == vals[0] && s.vmax == vals[9]);

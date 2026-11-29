@@ -1,5 +1,5 @@
 /*
- * col/source_fold.c - the aggregate scan over the batches of a SiftV6Source: the columns the keys, aggregates, derived values, FILTER clauses and quals of the statement read are asked of the source as
+ * col/source_fold.c - the aggregate scan over the batches of a SiftAggSource: the columns the keys, aggregates, derived values, FILTER clauses and quals of the statement read are asked of the source as
  * vectors of the classes the groups take (an integer of any width as SVEC_I64, a float as SVEC_F64, a text as SVEC_STRVIEW), and each batch is narrowed by the quals no scan key says, derived, binned and
  * folded into the groups (or the pipe of a star join, or the emit of a participant of a parallel run). The rows a batch holds are those the source's own visibility and quals leave.
  */
@@ -39,11 +39,11 @@ typedef struct FoldCol
 {
 	int			attno;
 	int			jmember;
-	SiftV6Class cls;
+	SiftAggClass cls;
 	bool		nan_ok;			/* a numeric whose every use is the argument of an aggregate that folds a NaN */
 	int			slot;			/* of the source's input */
 	int			vatt;			/* the attribute the clauses read it by (sift_v6_col_input_attno) */
-	uint64		gates;			/* bit f - 1: an aggregate with FILTER clause f takes the column (SiftV6Agg.fclause) */
+	uint64		gates;			/* bit f - 1: an aggregate with FILTER clause f takes the column (SiftAggCall.fclause) */
 	bool		ungated;		/* something else reads it on every row the batch quals keep: a key, an aggregate with no FILTER, a clause, a derivation */
 } FoldCol;
 
@@ -59,11 +59,11 @@ typedef struct FoldBin
 
 typedef struct FoldDerived
 {
-	const SiftV6Derive *d;
+	const SiftAggDerive *d;
 	const SiftVec *src;
 	SiftVec    *cond[SIFT_AGG_MAX_CASE];
 	const struct FoldDerived *prefix;
-	SiftV6PgExpr *pg;
+	SiftAggPgExpr *pg;
 	const SiftVec *pgin[SIFT_AGG_MAX_COLS];
 	SiftVxOut	out;
 } FoldDerived;
@@ -72,8 +72,8 @@ struct SiftSrcFold
 {
 	SiftSrcFoldArgs a;
 	MemoryContext cx;
-	SiftV6Input in;
-	SiftV6Vexpr *quals;
+	SiftAggInput in;
+	SiftAggVexpr *quals;
 	List	   *residual;		/* the clauses of a.quals the source does not compile: a batch qual of the fold decides them */
 	int			nfold;
 	FoldCol		col[SIFT_AGG_MAX_COLS];
@@ -86,20 +86,20 @@ struct SiftSrcFold
 	int			nderived;
 	FoldDerived *derived;
 	List	   *clauses;		/* of bq */
-	SiftV6Bq   *bq;
-	SiftV6Bq   *bq_uncast;		/* those of them that convert no value of a key that can raise: the rows PostgreSQL keeps before the cast of the others runs (NULL: none) */
+	SiftAggBq   *bq;
+	SiftAggBq   *bq_uncast;		/* those of them that convert no value of a key that can raise: the rows PostgreSQL keeps before the cast of the others runs (NULL: none) */
 	SiftClause *gate_clause;	/* the FILTER clauses of the statement when a column that can raise is read under them only: a row raises when one of its gates keeps it (NULL: none) */
-	SiftV6Pipe *pipe;
+	SiftAggPipe *pipe;
 	SiftBatchSel bs;
 	const uint64 *tag;			/* the heap addresses of the rows of the batch being folded */
 	SiftVec		tidvec;			/* the tags as the last slot of the pipe, which the pairs of a join carry to the best rows (a.rows) */
-	SiftV6Source *src;			/* the source of the run: it raises the errors of the rows of its raises */
+	SiftAggSource *src;			/* the source of the run: it raises the errors of the rows of its raises */
 	bool		raising;		/* a row raises: raise_tag names the first in the order of the heap, raise_col the column whose cast PostgreSQL meets first in it */
 	uint64		raise_tag;
 	int			raise_col;
 	bool		raise_where;	/* that cast is one of a batch qual */
 	bool		count_only;
-	SiftV6Group *into;			/* the group the emit of a parallel morsel folds the batches into (NULL: none) */
+	SiftAggGroup *into;			/* the group the emit of a parallel morsel folds the batches into (NULL: none) */
 };
 
 static FoldCol *
@@ -110,18 +110,18 @@ col_gate(FoldCol *c, int gate)
 	return c;
 }
 
-/* gate: the FILTER clause (SiftV6Agg.fclause) of the aggregate that takes the column, 0 for any other read */
+/* gate: the FILTER clause (SiftAggCall.fclause) of the aggregate that takes the column, 0 for any other read */
 static FoldCol *
-col_for(SiftSrcFold *f, SiftV6Col c, bool takes_nan, int gate)
+col_for(SiftSrcFold *f, SiftAggCol c, bool takes_nan, int gate)
 {
-	SiftV6Class cls;
+	SiftAggClass cls;
 	int			attno;
 
 	if (c.derive > 0)
 		c = f->a.spec->derive[c.derive - 1].src;
 	cls = sift_v6_col_class(&c);
 	attno = sift_v6_col_batch_attno(&c);
-	SIFT_INVARIANT((c.attno > 0 || c.attno == SIFT_AGG_SCORE_ATTNO || sift_v6_attno_found(c.attno) >= 0) && cls != SV6C_NONE, "column %d of relation %s is not one the source fold reads", c.attno, sift_rel_label(f->a.spec->relid));
+	SIFT_INVARIANT((c.attno > 0 || c.attno == SIFT_AGG_SCORE_ATTNO || sift_v6_attno_found(c.attno) >= 0) && cls != SAGG_C_NONE, "column %d of relation %s is not one the source fold reads", c.attno, sift_rel_label(f->a.spec->relid));
 	for (int i = 0; i < f->nfold; i++)
 		if (f->col[i].attno == attno && f->col[i].jmember == c.jmember && f->col[i].cls == cls && f->in.col[f->col[i].slot].jsonb_cast == c.jsonb_cast)
 		{
@@ -130,40 +130,40 @@ col_for(SiftSrcFold *f, SiftV6Col c, bool takes_nan, int gate)
 		}
 	SIFT_INVARIANT(f->nfold < SIFT_AGG_MAX_COLS, "the aggregate scan of %s reads more columns than a batch holds", sift_rel_label(f->a.spec->relid));
 	f->col[f->nfold] = (FoldCol) {.attno = attno,.jmember = c.jmember,.cls = cls,.nan_ok = takes_nan,.slot = f->in.ncols,.vatt = sift_v6_col_input_attno(&c)};
-	f->in.col[f->in.ncols++] = (SiftV6InCol) {.attno = attno,.typid = c.typid,.scale = c.scale,.path = c.jmember > 0 ? sift_v6_member_path(f->a.spec, c.jmember) : NIL,
-		.type = cls == SV6C_F64 ? SVEC_F64 : cls == SV6C_TEXT ? SVEC_STRVIEW : cls == SV6C_DATUM ? SVEC_DATUM : SVEC_I64,.jsonb_cast = c.jsonb_cast};
+	f->in.col[f->in.ncols++] = (SiftAggInCol) {.attno = attno,.typid = c.typid,.scale = c.scale,.path = c.jmember > 0 ? sift_v6_member_path(f->a.spec, c.jmember) : NIL,
+		.type = cls == SAGG_C_F64 ? SVEC_F64 : cls == SAGG_C_TEXT ? SVEC_STRVIEW : cls == SAGG_C_DATUM ? SVEC_DATUM : SVEC_I64,.jsonb_cast = c.jsonb_cast};
 	return col_gate(&f->col[f->nfold++], gate);
 }
 
 static bool
-sourceless(const SiftSrcFold *f, const SiftV6Col *c)
+sourceless(const SiftSrcFold *f, const SiftAggCol *c)
 {
 	return c->derive > 0 && sift_v6_pgexpr_sourceless(f->a.spec, &f->a.spec->derive[c->derive - 1]);
 }
 
 static SiftVec *
-vec_for(SiftSrcFold *f, SiftV6Col c, bool takes_nan)
+vec_for(SiftSrcFold *f, SiftAggCol c, bool takes_nan)
 {
 	return &f->vec[col_for(f, c, takes_nan, 0)->slot];
 }
 
 static int
-slot_of(SiftSrcFold *f, const SiftV6Col *c)
+slot_of(SiftSrcFold *f, const SiftAggCol *c)
 {
 	if (c->derive > 0)
 		return f->in.ncols + c->derive - 1;
-	return c->src == SV6SRC_DIM ? sift_v6_pipe_dim_slot(f->pipe, c->dim, c->slot) : col_for(f, *c, false, 0)->slot;
+	return c->src == SAGG_SRC_DIM ? sift_v6_pipe_dim_slot(f->pipe, c->dim, c->slot) : col_for(f, *c, false, 0)->slot;
 }
 
 static void
 setup_pipe(SiftSrcFold *f)
 {
-	const SiftV6Spec *spec = f->a.spec;
-	const SiftV6Ext *x = spec->ext;
+	const SiftAggSpec *spec = f->a.spec;
+	const SiftAggExt *x = spec->ext;
 	const int	nbin = f->in.ncols + f->nderived;
 	const int	nfact = nbin + f->nbins + (f->a.rows != NULL);
 	SiftVecType *type = palloc(Max(nfact, 1) * sizeof(SiftVecType));
-	SiftV6Col	flag;
+	SiftAggCol	flag;
 
 	for (int i = 0; i < f->in.ncols; i++)
 		type[i] = f->in.col[i].type;
@@ -184,7 +184,7 @@ setup_pipe(SiftSrcFold *f)
 		for (int k = 0; k < x->dim[d].nkeys; k++)
 			if (sift_v6_xdim_key_is_col(&x->dim[d], k))
 			{
-				const SiftV6Col key = sift_v6_xdim_key_col(&x->dim[d], k);
+				const SiftAggCol key = sift_v6_xdim_key_col(&x->dim[d], k);
 
 				f->pipe->fslot[d][k] = slot_of(f, &key);
 			}
@@ -220,7 +220,7 @@ fill_tids(SiftSrcFold *f, uint16 n)
 static void
 setup_derived(SiftSrcFold *f)
 {
-	const SiftV6Spec *spec = f->a.spec;
+	const SiftAggSpec *spec = f->a.spec;
 
 	f->derived = palloc0(Max(spec->nderive, 1) * sizeof(FoldDerived));
 	for (int k = 0; k < spec->nderive; k++)
@@ -251,7 +251,7 @@ setup_derived(SiftSrcFold *f)
 static void
 setup_bins(SiftSrcFold *f)
 {
-	const SiftV6Spec *spec = f->a.spec;
+	const SiftAggSpec *spec = f->a.spec;
 
 	f->bins = palloc0(Max(spec->nbins, 1) * sizeof(FoldBin));
 	for (int b = 0; b < spec->nbins; b++)
@@ -268,11 +268,11 @@ setup_bins(SiftSrcFold *f)
 }
 
 static const SiftVec *
-bq_col(void *arg, const SiftV6InCol *c)
+bq_col(void *arg, const SiftAggInCol *c)
 {
 	const SiftSrcFold *f = arg;
-	const SiftV6Col col = sift_v6_vatt_is_json(c->attno) ? sift_v6_spec_vatt_col(f->a.spec, c->attno, c->typid, c->scale) :
-		(SiftV6Col) {.attno = c->attno,.typid = c->typid,.scale = c->scale};
+	const SiftAggCol col = sift_v6_vatt_is_json(c->attno) ? sift_v6_spec_vatt_col(f->a.spec, c->attno, c->typid, c->scale) :
+		(SiftAggCol) {.attno = c->attno,.typid = c->typid,.scale = c->scale};
 
 	return vec_for(arg, col, false);
 }
@@ -287,7 +287,7 @@ only_gated(const FoldCol *c)
 static void
 setup_gates(SiftSrcFold *f)
 {
-	const SiftV6Spec *spec = f->a.spec;
+	const SiftAggSpec *spec = f->a.spec;
 	bool		any = false;
 
 	for (int i = 0; i < f->nfold; i++)
@@ -309,7 +309,7 @@ reads_raising(Node *n, void *context)
 static void
 setup_bq(SiftSrcFold *f)
 {
-	SiftV6Input in;
+	SiftAggInput in;
 	List	   *uncast = NIL;
 
 	f->clauses = list_concat_copy(f->a.spec->vqual, f->residual);
@@ -339,8 +339,8 @@ setup_pgexprs(SiftSrcFold *f)
 static bool
 source_decides(MemoryContext cx, const SiftSrcFold *f, Node *clause)
 {
-	SiftV6Input scratch = f->in;
-	SiftV6Vexpr probe;
+	SiftAggInput scratch = f->in;
+	SiftAggVexpr probe;
 	MemoryContext trial = AllocSetContextCreate(cx, "sift source fold trial", ALLOCSET_SMALL_SIZES);
 	const bool	ok = sift_v6_vexpr_quals(trial, list_make1(clause), 1, f->a.estate != NULL ? f->a.estate->es_param_list_info : NULL, &scratch, &probe);
 
@@ -354,12 +354,12 @@ setup_ranges(SiftSrcFold *f)
 {
 	foreach_ptr(Node, clause, f->a.spec->vqual)
 	{
-		SiftV6RangeSet set;
+		SiftAggRangeSet set;
 
 		if (!sift_v6_ranges_of(f->cx, clause, 1, f->a.estate != NULL ? f->a.estate->es_param_list_info : NULL, &f->in, &set))
 			continue;
 		if (f->quals == NULL)
-			f->quals = palloc0(sizeof(SiftV6Vexpr));
+			f->quals = palloc0(sizeof(SiftAggVexpr));
 		if (f->quals->nsets == SIFT_AGG_MAX_SETS)
 			return;
 		f->quals->set[f->quals->nsets++] = set;
@@ -385,7 +385,7 @@ setup_quals(SiftSrcFold *f)
 			f->residual = lappend(f->residual, clause);
 	if (source != NIL)
 	{
-		f->quals = palloc0(sizeof(SiftV6Vexpr));
+		f->quals = palloc0(sizeof(SiftAggVexpr));
 		if (!sift_v6_vexpr_quals(f->cx, source, 1, f->a.estate != NULL ? f->a.estate->es_param_list_info : NULL, &f->in, f->quals))
 			SIFT_INVARIANT(false, "the quals of the aggregate scan of %s compiled when each was tried alone", sift_rel_label(f->a.spec->relid));
 	}
@@ -397,9 +397,9 @@ sift_srcfold_new(const SiftSrcFoldArgs *a, MemoryContext cx)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftSrcFold *f = sift_palloc0_aligned(SiftSrcFold, 1);
-	const SiftV6Spec *spec = a->spec;
+	const SiftAggSpec *spec = a->spec;
 	const int	nvec = sift_v6_spec_nvec(spec);
-	SiftV6Col	flag;
+	SiftAggCol	flag;
 
 	f->a = *a;
 	f->cx = cx;
@@ -410,24 +410,24 @@ sift_srcfold_new(const SiftSrcFoldArgs *a, MemoryContext cx)
 	if (!f->count_only)
 	{
 		for (int i = 0; i < spec->nkeys; i++)
-			if (spec->key[i].src != SV6SRC_DIM && !sourceless(f, &spec->key[i]))
+			if (spec->key[i].src != SAGG_SRC_DIM && !sourceless(f, &spec->key[i]))
 				f->keyvec[i] = vec_for(f, spec->key[i], false);
 		for (int v = 0; v < nvec; v++)
 		{
-			const SiftV6Col *c = sift_v6_vec_col(spec, v);
+			const SiftAggCol *c = sift_v6_vec_col(spec, v);
 
-			if (c != NULL && c->src != SV6SRC_DIM && !sourceless(f, c))
+			if (c != NULL && c->src != SAGG_SRC_DIM && !sourceless(f, c))
 				f->argvec[v] = &f->vec[col_for(f, *c, sift_v6_vec_takes_nan(spec, v), sift_v6_vec_fclause(spec, v))->slot];
 		}
 		for (int d = 0; spec->ext != NULL && d < spec->ext->ndims; d++)
 			for (int k = 0; k < spec->ext->dim[d].nkeys; k++)
-				if (sift_v6_xdim_key_is_col(&spec->ext->dim[d], k) && spec->ext->dim[d].fsrc[k] == SV6SRC_ATTR)
+				if (sift_v6_xdim_key_is_col(&spec->ext->dim[d], k) && spec->ext->dim[d].fsrc[k] == SAGG_SRC_ATTR)
 					col_for(f, sift_v6_xdim_key_col(&spec->ext->dim[d], k), false, 0);
 		for (int d = 0; spec->ext != NULL && d < spec->ext->ndims; d++)
 			if (sift_v6_star_found_col(a->star, d, &flag))
 				col_for(f, flag, false, 0);
 		for (int i = 0; spec->ext != NULL && i < spec->ext->nrcol; i++)
-			if (spec->ext->rcol[i].src == SV6SRC_ATTR && spec->ext->rcol[i].derive == 0)
+			if (spec->ext->rcol[i].src == SAGG_SRC_ATTR && spec->ext->rcol[i].derive == 0)
 				col_for(f, spec->ext->rcol[i], false, 0);
 		setup_derived(f);
 		setup_bq(f);
@@ -459,7 +459,7 @@ refuse_nan(const FoldCol *c, const SiftVec *v, const SiftBatchSel *bs)
 }
 
 static void
-batch_rows(SiftSrcFold *f, const SiftV6Batch *b)
+batch_rows(SiftSrcFold *f, const SiftAggBatch *b)
 {
 	SiftBatchSel *bs = &f->bs;
 	const int	words = (b->n + 63) / 64;
@@ -507,7 +507,7 @@ derive_rows(void *arg, int k, const SiftBatchSel *bs)
 static void
 derive_columns(SiftSrcFold *f)
 {
-	SiftV6Group *g = f->pipe != NULL ? NULL : f->a.emit == NULL ? f->a.group : f->into;
+	SiftAggGroup *g = f->pipe != NULL ? NULL : f->a.emit == NULL ? f->a.group : f->into;
 
 	sift_v6_derive_batch(g, f->nderived, &f->bs, f->argvec, derive_rows, f);
 	if (f->a.spec->affine)
@@ -582,7 +582,7 @@ gate_rows(SiftSrcFold *f, uint64 gates, uint64 *out)
 }
 
 /*
- * The rows whose value of a column of the kind the cast raises for (SiftV6Batch.raises) among the rows PostgreSQL casts it for (rows; of a gated column, those its FILTER clauses keep).
+ * The rows whose value of a column of the kind the cast raises for (SiftAggBatch.raises) among the rows PostgreSQL casts it for (rows; of a gated column, those its FILTER clauses keep).
  * The batches of a source are not in the order of the heap, so the fold raises once every batch is read; until then the rows leave the batch
  */
 static void
@@ -645,7 +645,7 @@ bin_keys(SiftSrcFold *f)
 }
 
 void
-sift_srcfold_batch(SiftSrcFold *f, const SiftV6Batch *b)
+sift_srcfold_batch(SiftSrcFold *f, const SiftAggBatch *b)
 {
 	SiftBatchSel *bs = &f->bs;
 
@@ -693,7 +693,7 @@ sift_srcfold_batch(SiftSrcFold *f, const SiftV6Batch *b)
 		sift_v6_group_update(f->a.group, bs, f->keyvec, f->argvec);
 }
 
-const SiftV6Input *
+const SiftAggInput *
 sift_srcfold_input(const SiftSrcFold *f)
 {
 	return &f->in;
@@ -706,7 +706,7 @@ sift_srcfold_tags(const SiftSrcFold *f)
 }
 
 void
-sift_srcfold_set_into(SiftSrcFold *f, SiftV6Group *into)
+sift_srcfold_set_into(SiftSrcFold *f, SiftAggGroup *into)
 {
 	f->into = into;
 }
@@ -714,10 +714,10 @@ sift_srcfold_set_into(SiftSrcFold *f, SiftV6Group *into)
 void
 sift_srcfold_run(SiftSrcFold *f, SiftSrcOpen open, void *open_arg)
 {
-	SiftV6Source *src;
-	SiftV6Batch b;
+	SiftAggSource *src;
+	SiftAggBatch b;
 	SiftErrCtx	ctx;
-	SiftV6GranCounts grans = {0};
+	SiftAggGranCounts grans = {0};
 
 	if (f->pipe != NULL && sift_v6_star_joins_none(f->a.star))
 		return;
@@ -756,7 +756,7 @@ sift_srcfold_unmatched(SiftSrcFold *f)
 }
 
 void
-sift_srcfold_arms(SiftV6FuseCohort *cohort, const SiftV6ScanArm *arms, const SiftSrcFoldArgs *common, SiftSrcOpen open, void *open_arg)
+sift_srcfold_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, const SiftSrcFoldArgs *common, SiftSrcOpen open, void *open_arg)
 {
 	for (int i = 0; i < cohort->narms; i++)
 	{
@@ -779,7 +779,7 @@ StaticAssertDecl(SIFT_SRC_MAX_BOUNDS == SIFT_AGG_MAX_BOUNDS + SIFT_AGG_MAX_INSET
 StaticAssertDecl(SIFT_SRC_MAX_SETS == SIFT_AGG_MAX_SETS && SIFT_SRC_MAX_BOUNDS >= SIFT_AGG_MAX_BOUNDS, "a source takes the OR sets and the bounds of a range the program gives");
 
 int
-sift_srcfold_bounds(const SiftV6Vexpr *quals, SiftSrcBound *out)
+sift_srcfold_bounds(const SiftAggVexpr *quals, SiftSrcBound *out)
 {
 	for (int i = 0; i < quals->nbounds; i++)
 		out[i] = (SiftSrcBound) {.slot = quals->bound[i].slot,.has_lo = quals->bound[i].has_lo,.has_hi = quals->bound[i].has_hi,.lo = quals->bound[i].lo,.hi = quals->bound[i].hi};
@@ -790,21 +790,21 @@ sift_srcfold_bounds(const SiftV6Vexpr *quals, SiftSrcBound *out)
 }
 
 int
-sift_srcfold_nsets(const SiftV6Vexpr *quals)
+sift_srcfold_nsets(const SiftAggVexpr *quals)
 {
 	return quals->nsets;
 }
 
 int
-sift_srcfold_nranges(const SiftV6Vexpr *quals, int set)
+sift_srcfold_nranges(const SiftAggVexpr *quals, int set)
 {
 	return quals->set[set].nranges;
 }
 
 int
-sift_srcfold_range(const SiftV6Vexpr *quals, int set, int range, SiftSrcBound *out)
+sift_srcfold_range(const SiftAggVexpr *quals, int set, int range, SiftSrcBound *out)
 {
-	const SiftV6Range *r = &quals->set[set].range[range];
+	const SiftAggRange *r = &quals->set[set].range[range];
 
 	for (int i = 0; i < r->nbounds; i++)
 		out[i] = (SiftSrcBound) {.slot = r->bound[i].slot,.has_lo = r->bound[i].has_lo,.has_hi = r->bound[i].has_hi,.lo = r->bound[i].lo,.hi = r->bound[i].hi,.isnull = r->bound[i].isnull};
@@ -812,7 +812,7 @@ sift_srcfold_range(const SiftV6Vexpr *quals, int set, int range, SiftSrcBound *o
 }
 
 void
-sift_srcfold_count_chunk(SiftV6ScanStats *stats, const SiftTidBridge *bridge)
+sift_srcfold_count_chunk(SiftAggScanStats *stats, const SiftTidBridge *bridge)
 {
 	stats->chunks++;
 	stats->bridge_tids += bridge->ntids;

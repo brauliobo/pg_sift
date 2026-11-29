@@ -23,11 +23,11 @@ typedef struct ElemStep
 	SiftClause	clause;
 	int			ecol[SIFT_AGG_MAX_FCOLS];	/* the column of the element each vector of the clause is */
 	int			nvec;
-	SiftV6PgExpr *pg;
+	SiftAggPgExpr *pg;
 	int			pcol[SIFT_AGG_MAX_COLS];		/* the column of the element each input of pg is */
 } ElemStep;
 
-struct SiftV6ElemEval
+struct SiftAggElemEval
 {
 	MemoryContext cx;
 	int			nsteps;
@@ -53,21 +53,21 @@ static void
 open_pg(MemoryContext cx, const List *step, ElemStep *st)
 {
 	const List *ints = lsecond(step);
-	SiftV6PgIn	in[SIFT_AGG_MAX_COLS];
+	SiftAggPgIn	in[SIFT_AGG_MAX_COLS];
 	const int	nin = list_length(ints) / 2;
 
 	for (int i = 0; i < nin; i++)
 	{
 		st->pcol[i] = list_nth_int(ints, 2 * i);
-		in[i] = (SiftV6PgIn) {.typid = (Oid) list_nth_int(ints, 2 * i + 1)};
+		in[i] = (SiftAggPgIn) {.typid = (Oid) list_nth_int(ints, 2 * i + 1)};
 	}
 	st->pg = sift_v6_pgexpr_open(cx, NULL, linitial(step), nin, in);
 }
 
-SiftV6ElemEval *
+SiftAggElemEval *
 sift_v6_elem_eval_open(MemoryContext cx, const List *quals)
 {
-	SiftV6ElemEval *ee = MemoryContextAllocZero(cx, sizeof(SiftV6ElemEval));
+	SiftAggElemEval *ee = MemoryContextAllocZero(cx, sizeof(SiftAggElemEval));
 	int			k = 0,
 				nvec = 0;
 
@@ -94,13 +94,13 @@ sift_v6_elem_eval_open(MemoryContext cx, const List *quals)
 }
 
 bool
-sift_v6_elem_eval_pg(const SiftV6ElemEval *ee)
+sift_v6_elem_eval_pg(const SiftAggElemEval *ee)
 {
 	return ee->has_pg;
 }
 
 uint64
-sift_v6_elem_eval_cols(const SiftV6ElemEval *ee)
+sift_v6_elem_eval_cols(const SiftAggElemEval *ee)
 {
 	uint64		cols = 0;
 
@@ -118,7 +118,7 @@ sift_v6_elem_eval_cols(const SiftV6ElemEval *ee)
 
 /* chunk &= the elements of the cnt at at that the native clause of st keeps */
 static void
-eval_native(SiftV6ElemEval *ee, const ElemStep *st, const SiftVec *ev, uint32 at, uint32 cnt, uint64 *chunk)
+eval_native(SiftAggElemEval *ee, const ElemStep *st, const SiftVec *ev, uint32 at, uint32 cnt, uint64 *chunk)
 {
 	const uint32 words = (cnt + 63) / 64;
 	uint64		bits[SIFT_VEC_WORDS];
@@ -169,7 +169,7 @@ eval_pg(const ElemStep *st, const SiftVec *ev, uint32 at, uint32 cnt, uint64 *ch
 
 /* the elements of [lo, hi) of the rows that take part; NULL: all of them */
 static const uint64 *
-active_elems(SiftV6ElemEval *ee, const SiftUnnestIn *rows, uint32 lo, uint32 hi)
+active_elems(SiftAggElemEval *ee, const SiftUnnestIn *rows, uint32 lo, uint32 hi)
 {
 	SiftUnnestIn in;
 	uint32		first,
@@ -190,7 +190,7 @@ active_elems(SiftV6ElemEval *ee, const SiftUnnestIn *rows, uint32 lo, uint32 hi)
 }
 
 void
-sift_v6_elem_eval(SiftV6ElemEval *ee, const SiftVec *ev, uint32 lo, uint32 hi, const SiftUnnestIn *rows, uint64 *keep)
+sift_v6_elem_eval(SiftAggElemEval *ee, const SiftVec *ev, uint32 lo, uint32 hi, const SiftUnnestIn *rows, uint64 *keep)
 {
 	const uint64 *active = active_elems(ee, rows, lo, hi);
 
@@ -219,12 +219,12 @@ sift_v6_unnest_or_arms(List *arms)
 	return list_length(arms) == 1 ? linitial(arms) : makeBoolExpr(OR_EXPR, arms, -1);
 }
 
-struct SiftV6RowTests
+struct SiftAggRowTests
 {
 	MemoryContext cx;
-	const SiftV6Ext *x;
+	const SiftAggExt *x;
 	int			nparts[SIFT_AGG_XTESTS];
-	SiftV6ElemEval *ee[SIFT_AGG_XTESTS][SIFT_AGG_XPARTS];	/* the quals of each part of a test (NULL: none, every element passes) */
+	SiftAggElemEval *ee[SIFT_AGG_XTESTS][SIFT_AGG_XPARTS];	/* the quals of each part of a test (NULL: none, every element passes) */
 	List	   *ors[SIFT_AGG_XTESTS];	/* of each disjunction of test k: the evaluator of its arms over the element columns (NULL: it has none) */
 	uint64		prior[SIFT_VEC_WORDS];	/* the rows every part before the one tested holds of */
 	uint64		scratch[SIFT_VEC_WORDS];
@@ -238,10 +238,10 @@ struct SiftV6RowTests
 	uint64		gvalid[SIFT_VEC_WORDS];
 };
 
-SiftV6RowTests *
-sift_v6_row_tests_open(MemoryContext cx, const SiftV6Ext *x)
+SiftAggRowTests *
+sift_v6_row_tests_open(MemoryContext cx, const SiftAggExt *x)
 {
-	SiftV6RowTests *t = MemoryContextAllocZero(cx, sizeof(SiftV6RowTests));
+	SiftAggRowTests *t = MemoryContextAllocZero(cx, sizeof(SiftAggRowTests));
 	int			k = 0;
 
 	t->cx = cx;
@@ -259,7 +259,7 @@ sift_v6_row_tests_open(MemoryContext cx, const SiftV6Ext *x)
 }
 
 static void
-reserve(SiftV6RowTests *t, uint32 n)
+reserve(SiftAggRowTests *t, uint32 n)
 {
 	if (n <= t->cap)
 		return;
@@ -272,7 +272,7 @@ reserve(SiftV6RowTests *t, uint32 n)
 
 /* the elements [lo, hi) that pass the quals of part i of test k (all of them for a part with none) */
 static void
-keep_quals(SiftV6RowTests *t, int k, int i, const SiftVec *ev, uint32 lo, uint32 hi)
+keep_quals(SiftAggRowTests *t, int k, int i, const SiftVec *ev, uint32 lo, uint32 hi)
 {
 	if (t->ee[k][i] != NULL)
 		sift_v6_elem_eval(t->ee[k][i], ev, lo, hi, NULL, t->keep);
@@ -282,7 +282,7 @@ keep_quals(SiftV6RowTests *t, int k, int i, const SiftVec *ev, uint32 lo, uint32
 
 /* out = the elements of [lo, hi) whose value compares as cmp says with outer, the value of its row (idx: the row of each element; NULL: the one value) */
 static void
-cmp_rows(SiftV6RowTests *t, const SiftV6XCmp *cmp, const SiftVec *e, const SiftVec *outer, const uint32 *idx, uint32 lo, uint32 hi, uint64 *out)
+cmp_rows(SiftAggRowTests *t, const SiftAggXCmp *cmp, const SiftVec *e, const SiftVec *outer, const uint32 *idx, uint32 lo, uint32 hi, uint64 *out)
 {
 	for (uint32 at = lo - lo % 64; at < hi; at += SIFT_VEC_LEN)
 	{
@@ -320,9 +320,9 @@ or_rows(uint64 *dst, const uint64 *src, uint32 lo, uint32 hi)
  * conjunct, and of each disjunction one arm, a comparison of its group or a qual of its element
  */
 static void
-keep_cmps(SiftV6RowTests *t, int k, const SiftVec *ev, const SiftVec *const *outer, const uint32 *idx, uint32 lo, uint32 hi)
+keep_cmps(SiftAggRowTests *t, int k, const SiftVec *ev, const SiftVec *const *outer, const uint32 *idx, uint32 lo, uint32 hi)
 {
-	const SiftV6XTest *xt = &t->x->test[k];
+	const SiftAggXTest *xt = &t->x->test[k];
 	int			g = 0;
 
 	for (int c = 0; c < xt->ncmps; c++)
@@ -331,7 +331,7 @@ keep_cmps(SiftV6RowTests *t, int k, const SiftVec *ev, const SiftVec *const *out
 			cmp_rows(t, &xt->cmp[c], &ev[xt->cmp[c].elem], outer[c], idx, lo, hi, t->arm);
 			and_rows(t->keep, t->arm, lo, hi);
 		}
-	foreach_ptr(SiftV6ElemEval, arms, t->ors[k])
+	foreach_ptr(SiftAggElemEval, arms, t->ors[k])
 	{
 		g++;
 		memset(t->any + lo / 64, 0, ((hi + 63) / 64 - lo / 64) * sizeof(uint64));
@@ -349,7 +349,7 @@ keep_cmps(SiftV6RowTests *t, int k, const SiftVec *ev, const SiftVec *const *out
 
 /* the row of the batch each element of the layout belongs to */
 static void
-parents_of(SiftV6RowTests *t, const SiftArrayLayout *lay)
+parents_of(SiftAggRowTests *t, const SiftArrayLayout *lay)
 {
 	for (uint32 e = lay->offsets[0] - lay->offsets[0] % 64; e < lay->offsets[0]; e++)
 		t->par[e] = 0;
@@ -359,14 +359,14 @@ parents_of(SiftV6RowTests *t, const SiftArrayLayout *lay)
 }
 
 void
-sift_v6_row_tests_eval(SiftV6RowTests *t, const SiftV6StreamIn *in, const SiftVec *col, const int *outer, const uint64 *rows, uint64 yes[][SIFT_VEC_WORDS], uint64 known[][SIFT_VEC_WORDS])
+sift_v6_row_tests_eval(SiftAggRowTests *t, const SiftAggStreamIn *in, const SiftVec *col, const int *outer, const uint64 *rows, uint64 yes[][SIFT_VEC_WORDS], uint64 known[][SIFT_VEC_WORDS])
 {
 	int			par_of = -1;
 
 	for (int k = 0; k < t->x->ntests; k++)
 	{
-		const SiftV6XTest *xt = &t->x->test[k];
-		const SiftV6StreamIn *st = &in[xt->stream];
+		const SiftAggXTest *xt = &t->x->test[k];
+		const SiftAggStreamIn *st = &in[xt->stream];
 		const uint32 lo = st->lay->offsets[0],
 					hi = st->lay->offsets[st->lay->n_parents];
 		const SiftVec *cols[SIFT_AGG_XCMPS];
@@ -389,9 +389,9 @@ sift_v6_row_tests_eval(SiftV6RowTests *t, const SiftV6StreamIn *in, const SiftVe
 }
 
 bool
-sift_v6_row_test_one(SiftV6RowTests *t, int k, const SiftVec *ev, uint32 nel, const SiftVec *outer, ErrorData *const *late)
+sift_v6_row_test_one(SiftAggRowTests *t, int k, const SiftVec *ev, uint32 nel, const SiftVec *outer, ErrorData *const *late)
 {
-	const SiftV6XTest *xt = &t->x->test[k];
+	const SiftAggXTest *xt = &t->x->test[k];
 
 	const SiftVec *cols[SIFT_AGG_XCMPS];
 
@@ -433,7 +433,7 @@ flag_required(const Node *q, int k)
 
 /* every row the statement keeps passes test k */
 static bool
-test_required(const SiftV6Ext *x, int k)
+test_required(const SiftAggExt *x, int k)
 {
 	if (x->test[k].need == 1)
 		return true;
@@ -474,7 +474,7 @@ part_equalities(const List *quals, List *eqs)
 }
 
 List *
-sift_v6_ext_required_elems(const SiftV6Ext *x, int s, bool *calls)
+sift_v6_ext_required_elems(const SiftAggExt *x, int s, bool *calls)
 {
 	List	   *eqs = NIL;
 	int			k = 0;
@@ -494,7 +494,7 @@ sift_v6_ext_required_elems(const SiftV6Ext *x, int s, bool *calls)
 }
 
 bool
-sift_v6_elem_leaf_pred(const SiftV6XElem *el, const OpExpr *eq, SiftColPred *p, SiftColValue *v)
+sift_v6_elem_leaf_pred(const SiftAggXElem *el, const OpExpr *eq, SiftColPred *p, SiftColValue *v)
 {
 	const int	c = ((const Var *) linitial(eq->args))->varattno - SIFT_AGG_ELEM_VATT;
 

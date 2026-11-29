@@ -9,8 +9,8 @@
 #include "agg/par/pinrun.h"
 
 /* Whether the statement is one this operator takes (its shape; the backend's threads are the caller's to ask) */
-extern bool sift_v6_tseries_wanted(const SiftV6Spec *spec);
+extern bool sift_v6_tseries_wanted(const SiftAggSpec *spec);
 /* NULL for any other statement */
-extern SiftV6PinRun *sift_v6_tseries_begin(const SiftV6Spec *spec, SiftV6Group *g, SiftV6ScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg);
+extern SiftAggPinRun *sift_v6_tseries_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg);
 
 #endif							/* SIFT_AGG_PAR_TSERIES_RUN_H */

@@ -22,7 +22,7 @@
 
 struct SiftV1CalKey
 {
-	SiftV6PgExpr *x;			/* a derivation; NULL: a bin */
+	SiftAggPgExpr *x;			/* a derivation; NULL: a bin */
 	SiftDateBin bin;
 	Oid			typid;			/* of the leaf */
 	int			cells;			/* the cells the key keeps its value over (SIFT_AGG_CELL_*) */
@@ -33,7 +33,7 @@ struct SiftV1CalKey
 
 struct SiftV1CalTest
 {
-	SiftV6PgExpr *x;
+	SiftAggPgExpr *x;
 	Oid			typid;			/* of the leaf */
 	int			cells;
 };
@@ -68,7 +68,7 @@ null_group(const SiftSrcHist *h, uint32 r)
 
 /* The cells a bin is a union of; 0 for a bin that raises for every row */
 static int
-bin_cells(const SiftV6Bin *b)
+bin_cells(const SiftAggBin *b)
 {
 	if (b->status != SDB_OK)
 		return 0;
@@ -79,15 +79,15 @@ bin_cells(const SiftV6Bin *b)
 
 /* The leaf a key reads and the cells it keeps its value over, with the evaluator of a derivation in *x; NULL for any other key */
 static const SiftSrcLeaf *
-key_leaf(MemoryContext cx, const SiftV6Spec *spec, const SiftSrcLayout *lay, int *cells, SiftV6PgExpr **x)
+key_leaf(MemoryContext cx, const SiftAggSpec *spec, const SiftSrcLayout *lay, int *cells, SiftAggPgExpr **x)
 {
-	const SiftV6Col *key = &spec->key[0];
-	const SiftV6Bin *bin = sift_v6_key_bin(spec, 0);
-	const SiftV6Derive *d = key->derive > 0 ? &spec->derive[key->derive - 1] : NULL;
+	const SiftAggCol *key = &spec->key[0];
+	const SiftAggBin *bin = sift_v6_key_bin(spec, 0);
+	const SiftAggDerive *d = key->derive > 0 ? &spec->derive[key->derive - 1] : NULL;
 	const SiftSrcLeaf *l;
-	SiftV6PgItem it;
+	SiftAggPgItem it;
 
-	if (key->src != SV6SRC_ATTR || key->jleaf > 0)
+	if (key->src != SAGG_SRC_ATTR || key->jleaf > 0)
 		return NULL;
 	if (bin != NULL)
 	{
@@ -97,18 +97,18 @@ key_leaf(MemoryContext cx, const SiftV6Spec *spec, const SiftSrcLayout *lay, int
 	if (d == NULL || d->kind != SVD_PG_EXPR)
 		return NULL;
 	sift_v6_pgexpr_item(spec, d, &it);
-	l = it.nin == 1 && it.col[0].src == SV6SRC_ATTR ? sift_v1_att_leaf(lay, it.col[0].attno) : NULL;
+	l = it.nin == 1 && it.col[0].src == SAGG_SRC_ATTR ? sift_v1_att_leaf(lay, it.col[0].attno) : NULL;
 	if (l == NULL || (*cells = sift_v6_calendar_grains((const Node *) it.expr, SIFT_AGG_PGX_RELID)) == 0)
 		return NULL;
-	*x = sift_v6_pgexpr_of(cx, spec, d, &it, &(SiftV6PgIn) {.typid = it.col[0].typid,.scale = it.col[0].scale});
+	*x = sift_v6_pgexpr_of(cx, spec, d, &it, &(SiftAggPgIn) {.typid = it.col[0].typid,.scale = it.col[0].scale});
 	return l;
 }
 
 SiftV1CalKey *
-sift_v1_cal_key_open(MemoryContext cx, const SiftV6Spec *spec, const SiftSrcLayout *lay, int *leaf)
+sift_v1_cal_key_open(MemoryContext cx, const SiftAggSpec *spec, const SiftSrcLayout *lay, int *leaf)
 {
-	const SiftV6Bin *bin = sift_v6_key_bin(spec, 0);
-	SiftV6PgExpr *x = NULL;
+	const SiftAggBin *bin = sift_v6_key_bin(spec, 0);
+	SiftAggPgExpr *x = NULL;
 	int			cells = 0;
 	const SiftSrcLeaf *l = key_leaf(cx, spec, lay, &cells, &x);
 	SiftV1CalKey *k;
@@ -198,7 +198,7 @@ sift_v1_cal_test_of(const Node *clause, const List *vars, Oid typid)
 	if ((cells = sift_v6_calendar_grains((const Node *) e, SIFT_AGG_PGX_RELID)) == 0)
 		return NULL;
 	t = palloc(sizeof(SiftV1CalTest));
-	*t = (SiftV1CalTest) {.x = sift_v6_pgexpr_open(CurrentMemoryContext, NULL, e, 1, &(SiftV6PgIn) {.typid = typid}),.typid = typid,.cells = cells};
+	*t = (SiftV1CalTest) {.x = sift_v6_pgexpr_open(CurrentMemoryContext, NULL, e, 1, &(SiftAggPgIn) {.typid = typid}),.typid = typid,.cells = cells};
 	return t;
 }
 

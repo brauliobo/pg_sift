@@ -1,5 +1,5 @@
 /*
- * agg/fuse/fuse.c - the cohorts of SiftV6Fuse (v6_fuse.h).
+ * agg/fuse/fuse.c - the cohorts of SiftAggFuse (v6_fuse.h).
  */
 /* check-memory: allow-allocs the registry follows the arms of one statement, a few */
 #include "postgres.h"
@@ -142,7 +142,7 @@ typedef struct RegEntry
 {
 	struct RegEntry *next;
 	EState	   *estate;
-	SiftV6FuseReg reg;
+	SiftAggFuseReg reg;
 	MemoryContextCallback cb;
 } RegEntry;
 
@@ -161,7 +161,7 @@ reg_gone(void *arg)
 		}
 }
 
-SiftV6FuseReg *
+SiftAggFuseReg *
 sift_v6_fuse_reg(EState *estate)
 {
 	RegEntry   *e;
@@ -179,9 +179,9 @@ sift_v6_fuse_reg(EState *estate)
 }
 
 void
-sift_v6_fuse_arm_add(EState *estate, SiftV6FuseArm *arm)
+sift_v6_fuse_arm_add(EState *estate, SiftAggFuseArm *arm)
 {
-	SiftV6FuseReg *r = sift_v6_fuse_reg(estate);
+	SiftAggFuseReg *r = sift_v6_fuse_reg(estate);
 	MemoryContext old = MemoryContextSwitchTo(estate->es_query_cxt);
 
 	r->arms = lappend(r->arms, arm);
@@ -192,7 +192,7 @@ sift_v6_fuse_arm_add(EState *estate, SiftV6FuseArm *arm)
 }
 
 static bool
-excluded(const SiftV6FuseArm *a)
+excluded(const SiftAggFuseArm *a)
 {
 	return a->parallel || a->param_exec || a->cube_served;
 }
@@ -205,35 +205,35 @@ holds_node(PlanState *ps, void *node)
 
 /* One arm runs inside the plan of the other (a dimension, a sub-plan): the pass of the outer one needs the rows of the inner one first */
 static bool
-nested(const SiftV6FuseArm *a, const SiftV6FuseArm *b)
+nested(const SiftAggFuseArm *a, const SiftAggFuseArm *b)
 {
 	return holds_node(a->owner, b->owner) || holds_node(b->owner, a->owner);
 }
 
 static bool
-may_join(const SiftV6FuseArm *lead, const SiftV6FuseArm *b)
+may_join(const SiftAggFuseArm *lead, const SiftAggFuseArm *b)
 {
 	return b != lead && !b->started && !b->detached && !excluded(b) && b->indexoid == lead->indexoid && b->snap == lead->snap && b->ordered == lead->ordered && b->unnest == lead->unnest &&
 		!nested(lead, b);
 }
 
-SiftV6FuseCohort *
-sift_v6_fuse_lead(EState *estate, SiftV6FuseArm *arm, bool shared_keys_only, bool explain_only)
+SiftAggFuseCohort *
+sift_v6_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, bool explain_only)
 {
-	SiftV6FuseReg *r = sift_v6_fuse_reg(estate);
-	SiftV6FuseCohort *c;
+	SiftAggFuseReg *r = sift_v6_fuse_reg(estate);
+	SiftAggFuseCohort *c;
 
 	if (arm->started || arm->detached || explain_only || excluded(arm))
 	{
 		arm->started = true;
 		return NULL;
 	}
-	c = MemoryContextAllocZero(estate->es_query_cxt, sizeof(SiftV6FuseCohort));
+	c = MemoryContextAllocZero(estate->es_query_cxt, sizeof(SiftAggFuseCohort));
 	c->arms[c->narms++] = arm;
 	c->same_keys = true;
 	c->union_keys = arm->key_set;
 	c->union_time = arm->time_win;
-	foreach_ptr(SiftV6FuseArm, b, r->arms)
+	foreach_ptr(SiftAggFuseArm, b, r->arms)
 	{
 		SiftF2KeySet keys;
 		SiftF2TimeWin time;
@@ -270,9 +270,9 @@ sift_v6_fuse_lead(EState *estate, SiftV6FuseArm *arm, bool shared_keys_only, boo
 }
 
 void
-sift_v6_fuse_detach(SiftV6FuseArm *arm)
+sift_v6_fuse_detach(SiftAggFuseArm *arm)
 {
-	SiftV6FuseCohort *c = arm->cohort;
+	SiftAggFuseCohort *c = arm->cohort;
 
 	arm->detached = true;
 	arm->cohort = NULL;
@@ -281,7 +281,7 @@ sift_v6_fuse_detach(SiftV6FuseArm *arm)
 	for (int i = 0; i < c->narms; i++)
 		if (c->arms[i] == arm)
 		{
-			memmove(&c->arms[i], &c->arms[i + 1], sizeof(SiftV6FuseArm *) * (c->narms - i - 1));
+			memmove(&c->arms[i], &c->arms[i + 1], sizeof(SiftAggFuseArm *) * (c->narms - i - 1));
 			c->narms--;
 			break;
 		}
@@ -290,9 +290,9 @@ sift_v6_fuse_detach(SiftV6FuseArm *arm)
 }
 
 void
-sift_v6_fuse_explain(const SiftV6FuseArm *arm, ExplainState *es)
+sift_v6_fuse_explain(const SiftAggFuseArm *arm, ExplainState *es)
 {
-	const SiftV6FuseCohort *c = arm->cohort;
+	const SiftAggFuseCohort *c = arm->cohort;
 
 	if (c == NULL)
 		return;
@@ -303,7 +303,7 @@ sift_v6_fuse_explain(const SiftV6FuseArm *arm, ExplainState *es)
 }
 
 int
-sift_v6_fuse_dispatch(SiftV6FuseCohort *c, const SiftV6FuseOps *ops, void *ctx, const uint64 *live, uint16 n_live)
+sift_v6_fuse_dispatch(SiftAggFuseCohort *c, const SiftAggFuseOps *ops, void *ctx, const uint64 *live, uint16 n_live)
 {
 	uint64		mask[SIFT_VEC_WORDS];
 	int			consumed = 0;

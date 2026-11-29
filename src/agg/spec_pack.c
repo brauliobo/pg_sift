@@ -20,17 +20,17 @@
 #include "core/errctx.h"
 
 static List *
-put_col(List *l, const SiftV6Col *c)
+put_col(List *l, const SiftAggCol *c)
 {
 	l = lappend_int(lappend_int(lappend_int(l, c->attno), (int) c->typid), c->scale);
 	return lappend_int(lappend_int(lappend_int(lappend_int(lappend_int(lappend_int(lappend_int(lappend_int(l, c->jleaf), c->jmember), ((int) c->jtype | (int) c->jsonb_cast << 1 | (int) c->jint << 2)), (int) c->src), c->dim), c->slot), (int) c->collid), c->derive);
 }
 
-static SiftV6Col
+static SiftAggCol
 take_col(const List *l, int *at)
 {
-	SiftV6Col	c = {.attno = list_nth_int(l, *at),.typid = (Oid) list_nth_int(l, *at + 1),.scale = list_nth_int(l, *at + 2),.jleaf = list_nth_int(l, *at + 3),
-	.jmember = list_nth_int(l, *at + 4),.jtype = (list_nth_int(l, *at + 5) & 1) != 0,.jsonb_cast = (list_nth_int(l, *at + 5) & 2) != 0,.jint = (list_nth_int(l, *at + 5) & 4) != 0,.src = (SiftV6Src) list_nth_int(l, *at + 6),.dim = list_nth_int(l, *at + 7),.slot = list_nth_int(l, *at + 8),
+	SiftAggCol	c = {.attno = list_nth_int(l, *at),.typid = (Oid) list_nth_int(l, *at + 1),.scale = list_nth_int(l, *at + 2),.jleaf = list_nth_int(l, *at + 3),
+	.jmember = list_nth_int(l, *at + 4),.jtype = (list_nth_int(l, *at + 5) & 1) != 0,.jsonb_cast = (list_nth_int(l, *at + 5) & 2) != 0,.jint = (list_nth_int(l, *at + 5) & 4) != 0,.src = (SiftAggSrc) list_nth_int(l, *at + 6),.dim = list_nth_int(l, *at + 7),.slot = list_nth_int(l, *at + 8),
 	.collid = (Oid) list_nth_int(l, *at + 9),.derive = list_nth_int(l, *at + 10)};
 
 	*at += 11;
@@ -77,12 +77,12 @@ desc_list(const char *desc)
 }
 
 static List *
-pack_delimiters(const SiftV6Spec *s)
+pack_delimiters(const SiftAggSpec *s)
 {
 	List	   *delimiters = NIL;
 
 	for (int j = 0; j < s->naggs; j++)
-		if (s->agg[j].kind == SV6_STRING_AGG)
+		if (s->agg[j].kind == SAGG_STRING_AGG)
 		{
 			const text *sep = s->agg[j].sep;
 
@@ -92,7 +92,7 @@ pack_delimiters(const SiftV6Spec *s)
 }
 
 List *
-sift_v6_spec_pack(const SiftV6Spec *s)
+sift_v6_spec_pack(const SiftAggSpec *s)
 {
 	List	   *ints = list_make4_int((int) s->relid, s->nkeys, s->naggs, s->is_table),
 			   *l;
@@ -141,11 +141,11 @@ sift_v6_spec_pack(const SiftV6Spec *s)
 	return lappend(l, pack_delimiters(s));
 }
 
-SiftV6Spec *
+SiftAggSpec *
 sift_v6_spec_unpack(const List *l, ParamListInfo params)
 {
 	const List *ints = linitial(l);
-	SiftV6Spec *s = palloc0(sizeof(SiftV6Spec));
+	SiftAggSpec *s = palloc0(sizeof(SiftAggSpec));
 	const List *delimiters = list_nth(l, 18);
 	int			sep_at = 0;
 	int			at = 4;
@@ -154,18 +154,18 @@ sift_v6_spec_unpack(const List *l, ParamListInfo params)
 	s->is_table = list_nth_int(ints, 3);
 	s->nkeys = list_nth_int(ints, 1);
 	s->naggs = list_nth_int(ints, 2);
-	s->key = palloc(Max(s->nkeys, 1) * sizeof(SiftV6Col));
-	s->agg = palloc(Max(s->naggs, 1) * sizeof(SiftV6Agg));
+	s->key = palloc(Max(s->nkeys, 1) * sizeof(SiftAggCol));
+	s->agg = palloc(Max(s->naggs, 1) * sizeof(SiftAggCall));
 	for (int i = 0; i < s->nkeys; i++)
 		s->key[i] = take_col(ints, &at);
 	for (int j = 0; j < s->naggs; j++)
 	{
-		SiftV6Agg  *a = &s->agg[j];
+		SiftAggCall  *a = &s->agg[j];
 
-		*a = (SiftV6Agg) {.kind = list_nth_int(ints, at),.restype = (Oid) list_nth_int(ints, at + 1),.nxcols = list_nth_int(ints, at + 2)};
+		*a = (SiftAggCall) {.kind = list_nth_int(ints, at),.restype = (Oid) list_nth_int(ints, at + 1),.nxcols = list_nth_int(ints, at + 2)};
 		at += 3;
 		a->frac = bits_f64(take_int64(ints, &at));
-		if (a->kind == SV6_STRING_AGG)
+		if (a->kind == SAGG_STRING_AGG)
 		{
 			const Const *sep = list_nth(delimiters, sep_at++);
 
@@ -182,7 +182,7 @@ sift_v6_spec_unpack(const List *l, ParamListInfo params)
 	for (int i = 0; i < s->nsets; i++)
 		s->set_mask[i] = (uint32) list_nth_int(ints, at++);
 	s->nfuncs = list_nth_int(ints, at++);
-	s->func = palloc(Max(s->nfuncs, 1) * sizeof(SiftV6Func));
+	s->func = palloc(Max(s->nfuncs, 1) * sizeof(SiftAggFunc));
 	for (int f = 0; f < s->nfuncs; f++)
 	{
 		s->func[f].nargs = list_nth_int(ints, at++);
@@ -245,14 +245,14 @@ sift_v6_spec_unpack(const List *l, ParamListInfo params)
 	return s;
 }
 
-SiftV6Ext *
+SiftAggExt *
 sift_v6_ext_new(void)
 {
-	return palloc0(sizeof(SiftV6Ext));
+	return palloc0(sizeof(SiftAggExt));
 }
 
 static List *
-pack_elem(List *ints, const SiftV6XElem *e)
+pack_elem(List *ints, const SiftAggXElem *e)
 {
 	ints = list_concat(ints, list_make4_int((int) e->fn, e->attno, (int) e->type, e->group_leaf));
 	ints = list_concat(ints, list_make5_int(e->left, e->semi, (int) e->vread, e->ncols, (int) e->image));
@@ -262,12 +262,12 @@ pack_elem(List *ints, const SiftV6XElem *e)
 }
 
 static void
-unpack_elem(const List *ints, int *at, SiftV6XElem *e)
+unpack_elem(const List *ints, int *at, SiftAggXElem *e)
 {
 	const int	a = *at;
 
-	*e = (SiftV6XElem) {.fn = (SiftV6ElemFn) list_nth_int(ints, a),.attno = list_nth_int(ints, a + 1),.type = (Oid) list_nth_int(ints, a + 2),.group_leaf = list_nth_int(ints, a + 3),
-	.left = list_nth_int(ints, a + 4),.semi = list_nth_int(ints, a + 5),.vread = (SiftV6ValueRead) list_nth_int(ints, a + 6),.ncols = list_nth_int(ints, a + 7),
+	*e = (SiftAggXElem) {.fn = (SiftAggElemFn) list_nth_int(ints, a),.attno = list_nth_int(ints, a + 1),.type = (Oid) list_nth_int(ints, a + 2),.group_leaf = list_nth_int(ints, a + 3),
+	.left = list_nth_int(ints, a + 4),.semi = list_nth_int(ints, a + 5),.vread = (SiftAggValueRead) list_nth_int(ints, a + 6),.ncols = list_nth_int(ints, a + 7),
 	.image = (SiftArrKind) list_nth_int(ints, a + 8)};
 	*at = a + 9;
 	for (int c = 0; c < e->ncols; c++, *at += 4)
@@ -280,7 +280,7 @@ unpack_elem(const List *ints, int *at, SiftV6XElem *e)
 }
 
 List *
-sift_v6_ext_pack(const SiftV6Ext *x)
+sift_v6_ext_pack(const SiftAggExt *x)
 {
 	List	   *ints;
 	List	   *on = NIL;
@@ -290,7 +290,7 @@ sift_v6_ext_pack(const SiftV6Ext *x)
 	ints = list_make1_int(x->ndims);
 	for (int d = 0; d < x->ndims; d++)
 	{
-		const SiftV6XDim *xd = &x->dim[d];
+		const SiftAggXDim *xd = &x->dim[d];
 
 		ints = lappend_int(lappend_int(lappend_int(lappend_int(lappend_int(ints, (int) xd->mode), xd->first_row), xd->sparse), xd->probed), xd->nkeys);
 		for (int k = 0; k < xd->nkeys; k++)
@@ -312,7 +312,7 @@ sift_v6_ext_pack(const SiftV6Ext *x)
 		ints = pack_elem(ints, sift_v6_ext_stream(x, s));
 	for (int t = 0; t < x->ntests; t++)
 	{
-		const SiftV6XTest *xt = &x->test[t];
+		const SiftAggXTest *xt = &x->test[t];
 
 		ints = lappend_int(list_concat(ints, list_make5_int(xt->need, xt->nullable, xt->stream, xt->doc_leaf, xt->ncmps)), xt->joined);
 		for (int c = 0; c < xt->ncmps; c++)
@@ -326,7 +326,7 @@ sift_v6_ext_pack(const SiftV6Ext *x)
 
 typedef struct SourceVars
 {
-	const SiftV6Spec *spec;
+	const SiftAggSpec *spec;
 	int			source;
 	bool		table;			/* the source is a sift_table: the columns of the index (INDEX_VAR) are its attributes too */
 } SourceVars;
@@ -346,7 +346,7 @@ source_vars(Node *n, SourceVars *sv)
 
 /* fn(arg, col) for every column the scan reads: the keys, the arguments of the aggregates, the columns of the FILTER clauses and the sources of the derivations */
 static bool
-spec_cols(SiftV6Spec *s, bool (*fn) (void *arg, SiftV6Col *c), void *arg)
+spec_cols(SiftAggSpec *s, bool (*fn) (void *arg, SiftAggCol *c), void *arg)
 {
 	bool		all = true;
 
@@ -370,11 +370,11 @@ spec_cols(SiftV6Spec *s, bool (*fn) (void *arg, SiftV6Col *c), void *arg)
 }
 
 static bool
-source_col(void *arg, SiftV6Col *c)
+source_col(void *arg, SiftAggCol *c)
 {
 	const SourceVars *sv = arg;
 
-	if (c->src == SV6SRC_ATTR)
+	if (c->src == SAGG_SRC_ATTR)
 		c->attno = sift_v6_spec_source_attno(sv->spec, sv->source, c->attno);
 	return true;
 }
@@ -390,7 +390,7 @@ source_pgexpr(const List *items, const SourceVars *sv)
 		List	   *ints = list_copy(lsecond(item));
 
 		for (int at = 1; at < list_length(ints); at += SIFT_AGG_PGX_INTS)
-			if ((SiftV6Src) list_nth_int(ints, at + 3) == SV6SRC_ATTR)
+			if ((SiftAggSrc) list_nth_int(ints, at + 3) == SAGG_SRC_ATTR)
 				list_nth_cell(ints, at)->int_value = sift_v6_spec_source_attno(sv->spec, sv->source, list_nth_int(ints, at));
 		out = lappend(out, list_make2(linitial(item), ints));
 	}
@@ -399,25 +399,25 @@ source_pgexpr(const List *items, const SourceVars *sv)
 
 /* the columns of a sift_table partition as it numbers them */
 static void
-table_columns(SiftV6Spec *own, SourceVars *sv)
+table_columns(SiftAggSpec *own, SourceVars *sv)
 {
-	own->key = memcpy(palloc(Max(own->nkeys, 1) * sizeof(SiftV6Col)), own->key, own->nkeys * sizeof(SiftV6Col));
-	own->agg = memcpy(palloc(Max(own->naggs, 1) * sizeof(SiftV6Agg)), own->agg, own->naggs * sizeof(SiftV6Agg));
+	own->key = memcpy(palloc(Max(own->nkeys, 1) * sizeof(SiftAggCol)), own->key, own->nkeys * sizeof(SiftAggCol));
+	own->agg = memcpy(palloc(Max(own->naggs, 1) * sizeof(SiftAggCall)), own->agg, own->naggs * sizeof(SiftAggCall));
 	spec_cols(own, source_col, sv);
 	own->indexqual = (List *) source_vars((Node *) own->indexqual, sv);
 	own->filter = (List *) source_vars((Node *) own->filter, sv);
 	own->pgexpr = source_pgexpr(own->pgexpr, sv);
 }
 
-const SiftV6Spec *
-sift_v6_spec_of_source(const SiftV6Spec *spec, int source)
+const SiftAggSpec *
+sift_v6_spec_of_source(const SiftAggSpec *spec, int source)
 {
 	SourceVars	sv = {spec, source, spec->nparts > 0 && spec->part_is_table[source]};
-	SiftV6Spec *own;
+	SiftAggSpec *own;
 
 	if (spec->nparts == 0 || (spec->vqual == NIL && !sv.table))
 		return spec;
-	own = palloc(sizeof(SiftV6Spec));
+	own = palloc(sizeof(SiftAggSpec));
 	*own = *spec;
 	own->vqual = (List *) source_vars((Node *) spec->vqual, &sv);
 	if (sv.table)
@@ -426,24 +426,24 @@ sift_v6_spec_of_source(const SiftV6Spec *spec, int source)
 }
 
 static bool
-plain_col(void *arg, SiftV6Col *c)
+plain_col(void *arg, SiftAggCol *c)
 {
 	return c->jleaf == 0 && c->jmember == 0;
 }
 
 bool
-sift_v6_spec_renames(const SiftV6Spec *spec)
+sift_v6_spec_renames(const SiftAggSpec *spec)
 {
-	SiftV6Spec	s = *spec;
+	SiftAggSpec	s = *spec;
 
 	return s.ext == NULL && s.jsonqual == NIL && s.jmembers == NIL && !OidIsValid(s.text_indexoid) && spec_cols(&s, plain_col, NULL);
 }
 
-SiftV6Ext *
+SiftAggExt *
 sift_v6_ext_unpack(const List *l)
 {
 	const List *ints;
-	SiftV6Ext  *x;
+	SiftAggExt  *x;
 	int			at = 0;
 
 	if (l == NIL)
@@ -453,9 +453,9 @@ sift_v6_ext_unpack(const List *l)
 	x->ndims = list_nth_int(ints, at++);
 	for (int d = 0; d < x->ndims; d++)
 	{
-		SiftV6XDim *xd = &x->dim[d];
+		SiftAggXDim *xd = &x->dim[d];
 
-		xd->mode = (SiftV6JoinMode) list_nth_int(ints, at++);
+		xd->mode = (SiftAggJoinMode) list_nth_int(ints, at++);
 		xd->first_row = list_nth_int(ints, at++);
 		xd->sparse = list_nth_int(ints, at++);
 		xd->probed = list_nth_int(ints, at++);
@@ -466,7 +466,7 @@ sift_v6_ext_unpack(const List *l)
 			xd->ftype[k] = (Oid) list_nth_int(ints, at + 1);
 			xd->ktype[k] = (Oid) list_nth_int(ints, at + 2);
 			xd->kcol[k] = (AttrNumber) list_nth_int(ints, at + 3);
-			xd->fsrc[k] = (SiftV6Src) list_nth_int(ints, at + 4);
+			xd->fsrc[k] = (SiftAggSrc) list_nth_int(ints, at + 4);
 			xd->fdim[k] = list_nth_int(ints, at + 5);
 			xd->fslot[k] = list_nth_int(ints, at + 6);
 			xd->kvarno[k] = (Index) list_nth_int(ints, at + 7);
@@ -501,13 +501,13 @@ sift_v6_ext_unpack(const List *l)
 		unpack_elem(ints, &at, &x->streams[s]);
 	for (int t = 0; t < x->ntests; t++)
 	{
-		SiftV6XTest *xt = &x->test[t];
+		SiftAggXTest *xt = &x->test[t];
 
-		*xt = (SiftV6XTest) {.need = list_nth_int(ints, at),.nullable = list_nth_int(ints, at + 1) != 0,.stream = list_nth_int(ints, at + 2),.doc_leaf = list_nth_int(ints, at + 3),
+		*xt = (SiftAggXTest) {.need = list_nth_int(ints, at),.nullable = list_nth_int(ints, at + 1) != 0,.stream = list_nth_int(ints, at + 2),.doc_leaf = list_nth_int(ints, at + 3),
 		.ncmps = list_nth_int(ints, at + 4),.joined = list_nth_int(ints, at + 5) != 0};
 		at += 6;
 		for (int c = 0; c < xt->ncmps; c++, at += 5)
-			xt->cmp[c] = (SiftV6XCmp) {.op = list_nth_int(ints, at),.elem = list_nth_int(ints, at + 1),.outer = list_nth_int(ints, at + 2),.outer_type = (Oid) list_nth_int(ints, at + 3),
+			xt->cmp[c] = (SiftAggXCmp) {.op = list_nth_int(ints, at),.elem = list_nth_int(ints, at + 1),.outer = list_nth_int(ints, at + 2),.outer_type = (Oid) list_nth_int(ints, at + 3),
 			.group = list_nth_int(ints, at + 4)};
 	}
 	x->where = lsecond(l);
@@ -542,18 +542,18 @@ column_position(const Plan *plan, Index varno, AttrNumber attno)
 	return 0;
 }
 
-SiftV6Col
-sift_v6_xdim_key_col(const SiftV6XDim *xd, int k)
+SiftAggCol
+sift_v6_xdim_key_col(const SiftAggXDim *xd, int k)
 {
-	return (SiftV6Col) {.attno = xd->fatt[k],.typid = xd->ftype[k],.scale = sift_v6_type_native(xd->ftype[k]) ? 0 : SIFT_AGG_SCALE_DATUM,.src = xd->fsrc[k],.dim = xd->fdim[k],.slot = xd->fslot[k]};
+	return (SiftAggCol) {.attno = xd->fatt[k],.typid = xd->ftype[k],.scale = sift_v6_type_native(xd->ftype[k]) ? 0 : SIFT_AGG_SCALE_DATUM,.src = xd->fsrc[k],.dim = xd->fdim[k],.slot = xd->fslot[k]};
 }
 
 void
-sift_v6_ext_resolve(SiftV6Ext *x, const List *custom_plans)
+sift_v6_ext_resolve(SiftAggExt *x, const List *custom_plans)
 {
 	for (int d = 0; d < x->ndims; d++)
 	{
-		SiftV6XDim *xd = &x->dim[d];
+		SiftAggXDim *xd = &x->dim[d];
 		const Plan *plan = list_nth(custom_plans, d);
 
 		for (int k = 0; k < xd->nkeys; k++)

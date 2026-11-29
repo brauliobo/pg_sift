@@ -191,9 +191,9 @@ typedef struct T10Query
 	int			att_first[C_NCOLS + 2];
 	SiftCellKind kinds[C_NCOLS];
 	uint8		hints[C_NCOLS];
-	SiftV6Col	key[2];
-	SiftV6Agg	agg[SIFT_VK_MAXAGGS];
-	SiftV6Spec	spec;
+	SiftAggCol	key[2];
+	SiftAggCall	agg[SIFT_VK_MAXAGGS];
+	SiftAggSpec	spec;
 	SiftGpuQuery q;
 	SiftGpuEmit em;
 	SiftVexprProg prog[2 + SIFT_VK_MAXAGGS];
@@ -221,9 +221,9 @@ query_init(T10Query *x)
 }
 
 static void
-agg_of(T10Query *x, SiftV6Kind kind, int col)
+agg_of(T10Query *x, SiftAggKind kind, int col)
 {
-	SiftV6Agg  *a = &x->agg[x->spec.naggs++];
+	SiftAggCall  *a = &x->agg[x->spec.naggs++];
 
 	a->kind = kind;
 	a->arg.attno = col + 1;
@@ -312,10 +312,10 @@ static void
 aggregates(T10Query *x, Rng *rng, SiftVkMode mode)
 {
 	static const int agg_cols[] = {C_V32, C_K1, C_DBL, C_BIG, C_NUM, C_K0};
-	static const SiftV6Kind kinds[] = {SV6_COUNT, SV6_SUM, SV6_MIN, SV6_MAX};
+	static const SiftAggKind kinds[] = {SAGG_COUNT, SAGG_SUM, SAGG_MIN, SAGG_MAX};
 	int			n = 1 + (int) (rng_next(rng) % 4);
 
-	agg_of(x, SV6_COUNT_STAR, 0);
+	agg_of(x, SAGG_COUNT_STAR, 0);
 	for (int a = 1; a < n; a++)
 		agg_of(x, kinds[rng_next(rng) % 4], agg_cols[rng_next(rng) % 6]);
 	if (mode != SIFT_VK_UNGROUPED)
@@ -425,7 +425,7 @@ other_queries(SiftVk *dev, const TData *d, Rng *rng, T10Count *cnt)
 		if (v == 5)
 		{
 			if (x->spec.naggs < 2)
-				agg_of(x, SV6_SUM, C_V32);
+				agg_of(x, SAGG_SUM, C_V32);
 			Tree		ft = {0};
 
 			CHECK(sift_vexpr_compile(cmp_node(&ft, &a), &x->prog[1]), "FILTER: the compiler refused the tree");

@@ -201,7 +201,7 @@ serial_out(const Case *c, const uint64 *mask)
 	SiftVec		src = {.data = sv,.len = ROWS,.all_valid = true,.dense = true,.type = SVEC_STRVIEW};
 	SiftVec		cond[NCOND];
 	SiftVec    *condp[NCOND];
-	const SiftV6Derive *d = c->src.d;
+	const SiftAggDerive *d = c->src.d;
 
 	memset(bs, 0, sizeof(SiftBatchSel));
 	for (uint32 r = 0; r < ROWS; r++)
@@ -225,7 +225,7 @@ serial_out(const Case *c, const uint64 *mask)
 static void
 check_texts(const Case *c, const SiftVxOut *so, const uint64 *mask, int nthreads)
 {
-	const SiftV6Derive *d = c->src.d;
+	const SiftAggDerive *d = c->src.d;
 	uint32		i = 0;
 
 	for (uint32 r = 0; r < ROWS; r++)
@@ -261,7 +261,7 @@ check_texts(const Case *c, const SiftVxOut *so, const uint64 *mask, int nthreads
 static void
 check_ints(const Case *c, const SiftVxOut *so, const uint64 *mask, int nthreads)
 {
-	const SiftV6Derive *d = c->src.d;
+	const SiftAggDerive *d = c->src.d;
 	const int64 *si = (const int64 *) so->vec.data;
 	bool		all_ok = true;
 	uint32		i = 0;
@@ -293,7 +293,7 @@ check_ints(const Case *c, const SiftVxOut *so, const uint64 *mask, int nthreads)
 }
 
 static void
-run_case(SiftV6Derive *d, bool coded, const uint64 *mask, int nthreads)
+run_case(SiftAggDerive *d, bool coded, const uint64 *mask, int nthreads)
 {
 	Case	   *c = calloc(1, sizeof(Case));
 	SiftVxOut	so;
@@ -356,7 +356,7 @@ main(void)
 				for (int pattern = 0; pattern < 6; pattern++)
 					for (int nthreads = 1; nthreads <= MAX_THREADS; nthreads += 3)
 					{
-						SiftV6Derive d = {.kind = kind == 0 || kind == 1 ? SVD_STRLEN : kind == 2 ? SVD_URL_HOST : kind == 3 ? SVD_EXTRACT : SVD_CASE_STR,.utf8 = kind == 0,.aux = MINUTE};
+						SiftAggDerive d = {.kind = kind == 0 || kind == 1 ? SVD_STRLEN : kind == 2 ? SVD_URL_HOST : kind == 3 ? SVD_EXTRACT : SVD_CASE_STR,.utf8 = kind == 0,.aux = MINUTE};
 						uint64		mask[(ROWS + 63) / 64];
 
 						if (kind == 4 || kind == 5 || kind == 6)

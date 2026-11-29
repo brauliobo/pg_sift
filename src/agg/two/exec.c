@@ -23,7 +23,7 @@
 typedef struct TwoState
 {
 	CustomScanState css;
-	SiftV6Spec *spec;
+	SiftAggSpec *spec;
 	List	   *inputs;
 	List	   *labels;
 	List	   *sort;
@@ -32,7 +32,7 @@ typedef struct TwoState
 	ExprContext *post_cx;
 	List	   *arms;			/* the PlanState of each arm, which are not the node's custom_ps: EXPLAIN shows no node of them; the spine's is */
 	MemoryContext gcx;
-	SiftV6Group *group;
+	SiftAggGroup *group;
 	Tuplesortstate *sorted;		/* the groups in the order of the GROUP BY, when the plan asks for it */
 	TupleTableSlot *sorted_slot;
 	uint64		cells;

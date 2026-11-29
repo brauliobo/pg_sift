@@ -53,8 +53,8 @@ sift_v6_sip_finish(SiftSipFilter *sip)
 
 typedef struct SipSource
 {
-	SiftV6Source base;
-	SiftV6Source *inner;
+	SiftAggSource base;
+	SiftAggSource *inner;
 	const SiftSipFilter *sip;
 	int			key_slot;
 	SiftSipStats *stats;
@@ -63,7 +63,7 @@ typedef struct SipSource
 } SipSource;
 
 static bool
-wrap_next(SiftV6Source *s, SiftV6Batch *out)
+wrap_next(SiftAggSource *s, SiftAggBatch *out)
 {
 	SipSource  *w = (SipSource *) s;
 
@@ -91,7 +91,7 @@ wrap_next(SiftV6Source *s, SiftV6Batch *out)
 }
 
 static void
-wrap_skip(SiftV6Source *s, const int64 *part_key, uint8 part_nulls)
+wrap_skip(SiftAggSource *s, const int64 *part_key, uint8 part_nulls)
 {
 	SipSource  *w = (SipSource *) s;
 
@@ -100,7 +100,7 @@ wrap_skip(SiftV6Source *s, const int64 *part_key, uint8 part_nulls)
 }
 
 static bool
-wrap_fetch(SiftV6Source *s, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
+wrap_fetch(SiftAggSource *s, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
 {
 	SipSource  *w = (SipSource *) s;
 
@@ -108,7 +108,7 @@ wrap_fetch(SiftV6Source *s, uint64 tag, const AttrNumber *attnos, int n, Datum *
 }
 
 static void
-wrap_close(SiftV6Source *s)
+wrap_close(SiftAggSource *s)
 {
 	SipSource  *w = (SipSource *) s;
 
@@ -116,12 +116,12 @@ wrap_close(SiftV6Source *s)
 	pfree(w);
 }
 
-SiftV6Source *
-sift_v6_sip_wrap(MemoryContext cxt, SiftV6Source *inner, const SiftSipFilter *sip, int key_slot, SiftSipStats *stats)
+SiftAggSource *
+sift_v6_sip_wrap(MemoryContext cxt, SiftAggSource *inner, const SiftSipFilter *sip, int key_slot, SiftSipStats *stats)
 {
 	SipSource  *w = MemoryContextAllocZero(cxt, sizeof(SipSource));
 
-	w->base = (SiftV6Source) {.next = wrap_next,.skip = wrap_skip,.fetch = wrap_fetch,.close = wrap_close};
+	w->base = (SiftAggSource) {.next = wrap_next,.skip = wrap_skip,.fetch = wrap_fetch,.close = wrap_close};
 	w->inner = inner;
 	w->sip = sip;
 	w->key_slot = key_slot;
@@ -217,14 +217,14 @@ clauses_of(const List *restrictinfos)
 
 /* the conditions of the fact table the scan tests on its columns: those the machine compiles, each alone (PostgreSQL tests all of them again on what the scan gives) */
 static List *
-pushable(RelOptInfo *rel, const SiftV6Input *source)
+pushable(RelOptInfo *rel, const SiftAggInput *source)
 {
 	List	   *pushed = NIL;
 
 	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
 	{
-		SiftV6Input in = *source;
-		SiftV6Vexpr probe;
+		SiftAggInput in = *source;
+		SiftAggVexpr probe;
 
 		if (!ri->pseudoconstant && sift_v6_vexpr_quals(CurrentMemoryContext, list_make1(ri->clause), rel->relid, NULL, &in, &probe))
 			pushed = lappend(pushed, ri->clause);
@@ -285,9 +285,9 @@ kept_share(PlannerInfo *root, RelOptInfo *rel, const SipJoin *j)
 }
 
 static bool
-sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftV6RelSource *src, const SipJoin *j)
+sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const SipJoin *j)
 {
-	SiftV6Input in = src->input;
+	SiftAggInput in = src->input;
 	const int	slot = sift_v6_input_add_var(&in, j->fact_key);
 	const double rows = clamp_row_est(rel->rows * j->kept);
 	Cost		open,
@@ -309,7 +309,7 @@ static bool
 sip_join(PlannerInfo *root, RelOptInfo *rel, const Node *fact_key, const Node *dim_key, bool pushed)
 {
 	SipJoin		j;
-	SiftV6RelSource *src;
+	SiftAggRelSource *src;
 	int			nsrc;
 
 	if (!join_of(root, rel, fact_key, dim_key, pushed, &j))
@@ -392,9 +392,9 @@ typedef struct SipState
 	bool	   *fnull;
 	MemoryContext cx;
 	SiftSipFilter *sip;
-	SiftV6Source *src;
+	SiftAggSource *src;
 	SiftSipStats stats;
-	SiftV6Batch b;
+	SiftAggBatch b;
 	uint16		pos;
 	bool		in_batch;
 	bool		ran;
@@ -464,8 +464,8 @@ sip_run(SipState *st, EState *estate)
 {
 	const List *ints = linitial(st->priv);
 	const List *pushed = list_nth(st->priv, PRIV_FACT_QUALS);
-	SiftV6Input in;
-	SiftV6Vexpr quals;
+	SiftAggInput in;
+	SiftAggVexpr quals;
 	const bool	is_table = list_nth_int(ints, 7);
 	Relation	source = sift_v6_source_open((Oid) list_nth_int(ints, 0), is_table, AccessShareLock, &in);
 	const AttrNumber fact_key = (AttrNumber) list_nth_int(ints, 4);

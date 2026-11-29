@@ -24,8 +24,8 @@ typedef struct DictCount
 {
 	SiftV1UnitSink sink;
 	const SiftV1UnitSink *next;
-	SiftV6Group *group;
-	SiftV6ScanStats *stats;
+	SiftAggGroup *group;
+	SiftAggScanStats *stats;
 	MemoryContext cx;
 	int			leaf;
 	SiftColOp	op;
@@ -46,7 +46,7 @@ offer(void *arg, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
 	DictCount  *d = arg;
 	const void *seg = unit->nsu == 0 ? rd->unit_seg(src, unit) : NULL;
 	MemoryContext old;
-	V6Acc		acc = {0};
+	AggAcc		acc = {0};
 
 	if (seg == NULL || list_member_ptr(d->read, seg) || !sift_v6_group_takes_cells(d->group))
 		return pass_on(d, rd, src, unit);
@@ -182,17 +182,17 @@ implied(const DictCount *d, Relation host, const SiftSrcLayout *lay, const Node 
 bool
 sift_v1_count_only(const SiftSrcFoldArgs *a, const SiftV1Scan *scan)
 {
-	const SiftV6Spec *spec = a->spec;
+	const SiftAggSpec *spec = a->spec;
 
 	return a->host->rd_index != NULL && a->emit == NULL && a->star == NULL && a->gate == NULL && a->stats != NULL && sift_v6_spec_cubeable(spec, false) && spec->nkeys == 0 &&
-		spec->naggs == 1 && spec->agg[0].kind == SV6_COUNT_STAR && spec->agg[0].fclause == 0 &&
+		spec->naggs == 1 && spec->agg[0].kind == SAGG_COUNT_STAR && spec->agg[0].fclause == 0 &&
 		(scan == NULL || (scan->keep == NULL && scan->bridge == NULL && scan->ntypes == 0 && !scan->tid_range));
 }
 
 SiftV1UnitSink *
 sift_v1_dict_count_begin(const SiftSrcFoldArgs *a, const SiftV1Scan *scan, MemoryContext cx, SiftV1UnitSink *next)
 {
-	const SiftV6Spec *spec = a->spec;
+	const SiftAggSpec *spec = a->spec;
 	const SiftV1ReaderOps *rd = sift_v1_reader_of(a->host->rd_index == NULL);
 	const SiftSrcLayout *lay;
 	List	   *tests = list_concat_copy(spec->vqual, a->quals);

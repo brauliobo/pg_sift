@@ -12,21 +12,21 @@
 
 #include "agg/group/int.h"
 
-typedef struct V6Rows V6Rows;
+typedef struct AggRows AggRows;
 
 /* the table cannot take more groups, and can send the rows of the others away */
-extern bool v6g_can_freeze(const SiftV6Group *g);
+extern bool v6g_can_freeze(const SiftAggGroup *g);
 /* Spill rows when they take less space than the groups they would create. */
-extern bool v6g_rows_cheaper(const SiftV6Group *g);
-extern void v6g_freeze(SiftV6Group *g);
-extern void v6g_rows_spill_if_grown(SiftV6Group *g);
-extern void v6g_rows_drain(SiftV6Group *g);
+extern bool v6g_rows_cheaper(const SiftAggGroup *g);
+extern void v6g_freeze(SiftAggGroup *g);
+extern void v6g_rows_spill_if_grown(SiftAggGroup *g);
+extern void v6g_rows_drain(SiftAggGroup *g);
 /* the rows sel[0 .. n-1] of the batch whose slot (g->slots) is NULL go to the partitions; the others, with their slots, to the front: their number */
-extern uint16 v6g_rows_split(SiftV6Group *g, V6Set *set, SiftVec *const *keyvec, SiftVec *const *argvec, const uint64 *hash, uint16 n);
+extern uint16 v6g_rows_split(SiftAggGroup *g, AggSet *set, SiftVec *const *keyvec, SiftVec *const *argvec, const uint64 *hash, uint16 n);
 /* the table is emptied and takes the rows of the next partition, its groups final (false: no partition is left); a partition that spills takes the rows of all the partitions left, which are other groups */
-extern bool v6g_rows_replay(SiftV6Group *g);
-extern void v6g_rows_free(SiftV6Group *g);
+extern bool v6g_rows_replay(SiftAggGroup *g);
+extern void v6g_rows_free(SiftAggGroup *g);
 /* the rows sent to the partitions and their bytes, added to *puts and *bytes */
-extern void v6g_rows_stats(const SiftV6Group *g, uint64 *puts, uint64 *bytes);
+extern void v6g_rows_stats(const SiftAggGroup *g, uint64 *puts, uint64 *bytes);
 
 #endif							/* SIFT_AGG_GROUP_ROWS_H */

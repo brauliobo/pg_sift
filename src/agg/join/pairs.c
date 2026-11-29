@@ -18,7 +18,7 @@
 
 typedef struct PairCtx
 {
-	V6Plan	   *p;
+	AggPlan	   *p;
 	int			in_sub;			/* below a sub-plan the evaluator may run (its parameters are its own or of an InitPlan) */
 	bool		ok;
 } PairCtx;
@@ -26,7 +26,7 @@ typedef struct PairCtx
 /* a column the pairs carry: a column of the fact table, of the element or of a dimension, what the index holds of an expression of the fact table (jsonb_exists(doc, 'k') of an expression column),
  * or the flag of a test of the row (INDEX_VAR) */
 static bool
-pair_source(V6Plan *p, Node *n, SiftV6Col *out)
+pair_source(AggPlan *p, Node *n, SiftAggCol *out)
 {
 	const Var  *v = (const Var *) n;
 
@@ -34,13 +34,13 @@ pair_source(V6Plan *p, Node *n, SiftV6Col *out)
 		return sift_v6_pg_derived_col(p, (Expr *) n, false, out);
 	if (IsA(n, Var) && v->varno == INDEX_VAR)
 	{
-		*out = (SiftV6Col) {.attno = v->varattno,.typid = BOOLOID};
+		*out = (SiftAggCol) {.attno = v->varattno,.typid = BOOLOID};
 		return sift_v6_col_is_flag(out) && v->varattno - SIFT_AGG_XFLAG_VATT < p->xseed->ntests;
 	}
 	if (p->elem_rel != NULL && bms_equal(pull_varnos(p->root, n), p->elem_rel->relids))
 		return sift_v6_unnest_column(p, (const Expr *) n, out);
 	if (!IsA(n, Var))
-		return bms_equal(pull_varnos(p->root, n), p->rel->relids) && sift_v6_read_of(p, (const Expr *) n, false, out) && out->src == SV6SRC_ATTR;
+		return bms_equal(pull_varnos(p->root, n), p->rel->relids) && sift_v6_read_of(p, (const Expr *) n, false, out) && out->src == SAGG_SRC_ATTR;
 	if (v->varlevelsup != 0)
 		return false;
 	return sift_v6_plan_read_column(p, (const Expr *) v, true, out);
@@ -48,9 +48,9 @@ pair_source(V6Plan *p, Node *n, SiftV6Col *out)
 
 /* the place of the column n is among the columns of the pairs, which it is added to when new; -1 when the pairs cannot carry it */
 static int
-pair_col(V6Plan *p, Node *n)
+pair_col(AggPlan *p, Node *n)
 {
-	SiftV6Ext  *x = p->xseed;
+	SiftAggExt  *x = p->xseed;
 	int			i;
 
 	for (i = 0; i < x->nrcol; i++)
@@ -150,7 +150,7 @@ sift_v6_placeholder_is_expr(PlannerInfo *root, PlaceHolderVar *phv)
 }
 
 Node *
-sift_v6_pair_expr(V6Plan *p, Node *e)
+sift_v6_pair_expr(AggPlan *p, Node *e)
 {
 	PairCtx		c = {.p = p,.ok = true};
 	Node	   *out = pair_var(sift_v6_plan_unnest_keys(p) ? (Node *) sift_v6_plan_json_vars(p, (Expr *) e, false) : e, &c);
@@ -195,7 +195,7 @@ sift_v6_join_placeholder_in_quals(PlannerInfo *root, Relids base)
 }
 
 static bool
-seed_conditions(V6Plan *p, const List *quals, List **out)
+seed_conditions(AggPlan *p, const List *quals, List **out)
 {
 	foreach_node(RestrictInfo, ri, quals)
 	{
@@ -210,7 +210,7 @@ seed_conditions(V6Plan *p, const List *quals, List **out)
 
 /* the result of the CASE of a split as the flag of its test; NULL when the plan has no test of it */
 static Node *
-split_result(const V6Plan *p, const SiftV6ExistsSplit *sx, const Const *value)
+split_result(const AggPlan *p, const SiftAggExistsSplit *sx, const Const *value)
 {
 	const int	flag = sift_v6_unnest_split_flag(p, sx->sp, value);
 
@@ -219,7 +219,7 @@ split_result(const V6Plan *p, const SiftV6ExistsSplit *sx, const Const *value)
 
 /* the condition of the pairs a split is: its CASE over the flags of its tests */
 static bool
-seed_split(V6Plan *p, const SiftV6ExistsSplit *sx)
+seed_split(AggPlan *p, const SiftAggExistsSplit *sx)
 {
 	CaseExpr   *cx = copyObject(unconstify(CaseExpr *, sx->cx));
 	Node	   *e;
@@ -236,11 +236,11 @@ seed_split(V6Plan *p, const SiftV6ExistsSplit *sx)
 }
 
 bool
-sift_v6_join_seed_resid(V6Plan *p, const SiftV6JoinShape *sh)
+sift_v6_join_seed_resid(AggPlan *p, const SiftAggJoinShape *sh)
 {
 	if (!seed_conditions(p, sh->resid, &p->xseed->resid))
 		return false;
-	foreach_ptr(SiftV6ExistsSplit, sx, sh->splits)
+	foreach_ptr(SiftAggExistsSplit, sx, sh->splits)
 		if (!seed_split(p, sx))
 			return false;
 	for (int d = 0; d < sh->nd; d++)

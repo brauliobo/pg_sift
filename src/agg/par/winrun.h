@@ -17,13 +17,13 @@
 #include "agg/win/carry.h"
 
 /* The row of a result: its tag and the value of each function (NULL where the bit f of res_nulls is set) */
-typedef void (*SiftV6ParWinEmit) (void *arg, uint64 tag, const SiftWinVal *res, uint16 res_nulls);
+typedef void (*SiftAggParWinEmit) (void *arg, uint64 tag, const SiftWinVal *res, uint16 res_nulls);
 
 /* Whether the threads run the window of spec over the input in (before sift_v6_window_partsort changes the slots of the keys) */
-extern bool sift_v6_par_win_wanted(const SiftV6WindowSpec *spec, const SiftV6Input *in);
+extern bool sift_v6_par_win_wanted(const SiftAggWindowSpec *spec, const SiftAggInput *in);
 
 /* Runs it over src (the rows that pass the WHERE clauses, the rows of a partition together); returns the threads it used. carry: the columns of the rows, filled as the source is read (NULL: none) */
-extern int	sift_v6_par_win_run(MemoryContext cx, const SiftV6WindowSpec *spec, const SiftV6Input *in, SiftV6Source *src, SiftWinCarry *carry, SiftV6ParWinEmit emit, void *emit_arg,
+extern int	sift_v6_par_win_run(MemoryContext cx, const SiftAggWindowSpec *spec, const SiftAggInput *in, SiftAggSource *src, SiftWinCarry *carry, SiftAggParWinEmit emit, void *emit_arg,
 								SiftWinStats *stats);
 
 #endif							/* SIFT_AGG_PAR_WINRUN_H */

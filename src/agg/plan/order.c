@@ -27,7 +27,7 @@ static set_rel_pathlist_hook_type prev_pathlist_hook;
 /* The order being built: the items of the spec and the expression of its key each one sorts by */
 typedef struct OrderBuild
 {
-	SiftV6Spec *s;
+	SiftAggSpec *s;
 	const List *scan_tlist;
 	bool		paid;			/* the path already sorts its groups (an order of its own) */
 	List	   *exprs;
@@ -127,7 +127,7 @@ add_item(OrderBuild *b, Expr *e, const PathKey *pk, Oid type)
 	sortop = sift_pathkey_sortop(pk, type);
 	if (!k.ok || k.pos < 0 || b->s->nord == SIFT_AGG_MAX_TOPK_ITEMS || !OidIsValid(sortop))
 		return false;
-	b->s->ord[b->s->nord++] = (SiftV6TopKItem) {.pos = k.pos,.sortop = sortop,.collid = pk->pk_eclass->ec_collation,.nulls_first = pk->pk_nulls_first};
+	b->s->ord[b->s->nord++] = (SiftAggTopKItem) {.pos = k.pos,.sortop = sortop,.collid = pk->pk_eclass->ec_collation,.nulls_first = pk->pk_nulls_first};
 	b->exprs = lappend(b->exprs, IsA(by, Var) ? NULL : by);
 	b->any_expr |= !IsA(by, Var);
 	return true;
@@ -141,7 +141,7 @@ static bool
 build_begin(OrderBuild *b, const Path *path)
 {
 	const CustomPath *cp = (const CustomPath *) path;
-	SiftV6Spec *s;
+	SiftAggSpec *s;
 
 	if (!IsA(path, CustomPath) || (cp->methods != sift_v6_group_path_methods() && cp->methods != sift_v6_push_path_methods()) || path->parallel_aware)
 		return false;

@@ -41,7 +41,7 @@ typedef struct TextArm
 	bool		has;
 } TextArm;
 
-struct SiftV6Text
+struct SiftAggText
 {
 	MemoryContext cx;
 	Relation	index;
@@ -215,7 +215,7 @@ arm_plan(SiftIndexState *ist, List *queries)
 
 /* The heap rows whose text decides the hits the index leaves undecided, read as the snapshot sees them; plan: one whose hits may need them */
 static void
-heap_text_begin(SiftV6Text *t, Relation heap, Snapshot snapshot, const SiftPlan *plan)
+heap_text_begin(SiftAggText *t, Relation heap, Snapshot snapshot, const SiftPlan *plan)
 {
 	sift_vis_begin(&t->vis, heap, snapshot, t->index, sift_plan_dir_version(plan));
 	t->info = BuildIndexInfo(t->index);
@@ -226,7 +226,7 @@ heap_text_begin(SiftV6Text *t, Relation heap, Snapshot snapshot, const SiftPlan 
 
 /* The text of the visible version of the row of the index entry (blk, off) matches the plan */
 static bool
-row_matches(SiftV6Text *t, SiftPlan *plan, BlockNumber blk, int off)
+row_matches(SiftAggText *t, SiftPlan *plan, BlockNumber blk, int off)
 {
 	MemoryContext old = MemoryContextSwitchTo(t->tmp);
 	Datum		values[INDEX_MAX_KEYS];
@@ -251,7 +251,7 @@ row_matches(SiftV6Text *t, SiftPlan *plan, BlockNumber blk, int off)
 
 /* The arm's next page: of the hits that need the recheck (offmask but not sure), those whose rows' text does not match are dropped */
 static void
-arm_next(SiftV6Text *t, TextArm *a)
+arm_next(SiftAggText *t, TextArm *a)
 {
 	SiftPageMatch *pm = &a->pm;
 
@@ -268,12 +268,12 @@ arm_next(SiftV6Text *t, TextArm *a)
 		}
 }
 
-SiftV6Text *
-sift_v6_text_open(const SiftV6Spec *spec, Relation heap, Snapshot snapshot, MemoryContext parent)
+SiftAggText *
+sift_v6_text_open(const SiftAggSpec *spec, Relation heap, Snapshot snapshot, MemoryContext parent)
 {
 	MemoryContext cx = sift_mem_allocset_create(parent, "sift agg v6 text");
 	MemoryContext old = MemoryContextSwitchTo(cx);
-	SiftV6Text *t = palloc0(sizeof(SiftV6Text));
+	SiftAggText *t = palloc0(sizeof(SiftAggText));
 
 	t->cx = cx;
 	t->index = index_open(spec->text_indexoid, AccessShareLock);
@@ -300,7 +300,7 @@ sift_v6_text_open(const SiftV6Spec *spec, Relation heap, Snapshot snapshot, Memo
 
 /* The next page of the union of the arms in heap order: the offsets that any arm having the page matches */
 static bool
-union_page(SiftV6Text *t)
+union_page(SiftAggText *t)
 {
 	bool		found = false;
 
@@ -327,7 +327,7 @@ union_page(SiftV6Text *t)
 static bool
 union_next(void *arg, SiftKey *key, float4 *score)
 {
-	SiftV6Text *t = arg;
+	SiftAggText *t = arg;
 
 	*score = 0;
 	while (!sift_match_page_next(&t->page, &t->word, key))
@@ -339,7 +339,7 @@ union_next(void *arg, SiftKey *key, float4 *score)
 bool
 sift_v6_text_chunk(void *arg, const SiftTidBridge **bridge)
 {
-	SiftV6Text *t = arg;
+	SiftAggText *t = arg;
 
 	if (!sift_hybrid_b_chunk(t->run, union_next, t, false))
 		return false;
@@ -348,7 +348,7 @@ sift_v6_text_chunk(void *arg, const SiftTidBridge **bridge)
 }
 
 void
-sift_v6_text_close(SiftV6Text *t)
+sift_v6_text_close(SiftAggText *t)
 {
 	for (int i = 0; i < t->narms; i++)
 		if (t->arm[i].it != NULL)

@@ -50,7 +50,7 @@ typedef struct UnCol
 	int			attno;			/* of the source: the attribute of the index, or SIFT_AGG_JLEAF_VATT + the leaf of a key of a document */
 	Oid			typid;
 	int			scale;
-	SiftV6Class cls;
+	SiftAggClass cls;
 	bool		month;			/* the month of the date, which PostgreSQL finds through timestamptz and the zone of the session: a date is asked of it once while it holds its slot */
 } UnCol;
 
@@ -62,14 +62,14 @@ typedef struct UnArith
 	bool		f64[SIFT_AGG_MAX_CASE + 1];
 } UnArith;
 
-/* an array whose elements the run reads (stream s of SiftV6Ext: 0 the one of the pairs, the others those of the tests): its columns, and how a row read from the heap gives them */
+/* an array whose elements the run reads (stream s of SiftAggExt: 0 the one of the pairs, the others those of the tests): its columns, and how a row read from the heap gives them */
 typedef struct UnStream
 {
-	const SiftV6XElem *el;
+	const SiftAggXElem *el;
 	SiftVecType etype[SIFT_AGG_XELEM_COLS];
 	AttrNumber	heap_att;		/* the array column of the table, 0: arr */
 	ExprState  *arr;			/* the array as an expression of the heap row, NULL: the column heap_att */
-	SiftV6RecFn *rec;			/* the set-returning function of a recordset or the members of a map, NULL: unnest or jsonpath */
+	SiftAggRecFn *rec;			/* the set-returning function of a recordset or the members of a map, NULL: unnest or jsonpath */
 	int16		typlen;
 	bool		typbyval;
 	char		typalign;
@@ -77,32 +77,32 @@ typedef struct UnStream
 
 typedef struct UnRun
 {
-	const SiftV6Spec *spec;
-	const SiftV6Ext *x;
+	const SiftAggSpec *spec;
+	const SiftAggExt *x;
 	Relation	index;
-	SiftV6ScanStats *stats;
-	SiftV6Pipe *pipe;
-	SiftV6Source *src;
+	SiftAggScanStats *stats;
+	SiftAggPipe *pipe;
+	SiftAggSource *src;
 	uint64		reread_unit;	/* the unit of the source (its units decoded so far) of the last row read again from the heap: grans_reread counts each once */
 	SiftBatchSel bs;
 	SiftBatchSel obs;			/* the pairs of a call of emit_pairs */
 	int			ncols;
 	UnCol		cols[SIFT_AGG_MAX_COLS];
 	UnArith		arith[SIFT_AGG_MAX_DERIVE];
-	SiftV6PgExpr *pg[SIFT_AGG_MAX_DERIVE];	/* an SVD_PG_EXPR derivation: its evaluator, the vector of the pairs each of its inputs is, and its result */
+	SiftAggPgExpr *pg[SIFT_AGG_MAX_DERIVE];	/* an SVD_PG_EXPR derivation: its evaluator, the vector of the pairs each of its inputs is, and its result */
 	int			pgslot[SIFT_AGG_MAX_DERIVE][SIFT_AGG_MAX_COLS];
 	SiftVxOut	pgout[SIFT_AGG_MAX_DERIVE];
 	int			nel;			/* the columns of the element */
 	int			row_slot;		/* the slot of the number of the row of each pair, for an EXISTS over the elements (-1: none) */
 	bool		eused[SIFT_AGG_XELEM_COLS];	/* the statement reads the column; the others are read for the values their leaf cannot hold */
 	bool		has_elems;		/* the leaves of the index hold the elements of every array: the rows they cannot hold are read from the heap */
-	int			nst;			/* the arrays whose elements the run reads: the one of the pairs and those of the tests (SiftV6Ext.nstreams) */
+	int			nst;			/* the arrays whose elements the run reads: the one of the pairs and those of the tests (SiftAggExt.nstreams) */
 	UnStream	st[SIFT_AGG_XSTREAMS];
 	SiftV1ElemSpec espec[SIFT_AGG_XSTREAMS];	/* of each array, its leaves */
 	uint64		poison[SIFT_VEC_WORDS];	/* the rows of the batch whose arrays the leaves cannot hold, of any array */
 	SiftV1UnitSink *cube;		/* answers the units whose rollup of the array holds the statement (store_ops_unnest_cube.c), NULL: every unit is read */
 	SiftColPrune *elems;		/* the units the elements of the list rule out (SiftV1Scan.elems), NULL: none */
-	SiftV6Input in;				/* the columns of the table the run reads, as its source gives them */
+	SiftAggInput in;				/* the columns of the table the run reads, as its source gives them */
 	EState	   *estate;			/* the expressions of a row read from the heap, over a virtual row of the columns they read */
 	ExprContext *econtext;
 	TupleTableSlot *heap_slot;
@@ -110,19 +110,19 @@ typedef struct UnRun
 	AttrNumber	hatt[MaxHeapAttributeNumber];
 	Datum		hval[MaxHeapAttributeNumber];
 	bool		hnull[MaxHeapAttributeNumber];
-	ExprState  *hqual;			/* the clauses of the WHERE only the heap row decides (SiftV6Ext.heap_where), NULL without them */
-	SiftV6LateProbe *probe;		/* the expressions that read a member whose cast raised (SiftV6Ext.late_probe) */
+	ExprState  *hqual;			/* the clauses of the WHERE only the heap row decides (SiftAggExt.heap_where), NULL without them */
+	SiftAggLateProbe *probe;		/* the expressions that read a member whose cast raised (SiftAggExt.late_probe) */
 	SiftClause	where;
 	bool		has_where;
 	bool		where_flags;	/* the WHERE clause reads the flag of a test, which the rows the leaves cannot hold have from the heap */
 	SiftVec   **wvecs;
 	int		   *wcol;			/* the column of each vector the WHERE clause reads (-1: not one of the table) */
-	SiftV6Bq   *bq;				/* the quals of the table no scan key says (SiftV6Spec.vqual), NULL: none */
+	SiftAggBq   *bq;				/* the quals of the table no scan key says (SiftAggSpec.vqual), NULL: none */
 	int			nbq;
 	int			bqcol[SIFT_AGG_MAX_COLS];	/* the column of the batch each input of bq is */
 	SiftVec		bqv[SIFT_AGG_MAX_COLS];
-	SiftV6ElemEval *eev;		/* the quals of the element of a lateral unnest */
-	SiftV6RowTests *tests;		/* the tests of the elements of a row (SiftV6Ext.test), NULL without any */
+	SiftAggElemEval *eev;		/* the quals of the element of a lateral unnest */
+	SiftAggRowTests *tests;		/* the tests of the elements of a row (SiftAggExt.test), NULL without any */
 	int			ntests;
 	int			outer_slot[SIFT_AGG_XTESTS * SIFT_AGG_XCMPS];	/* the column of the batch each comparison of a test is with */
 	AttrNumber	outer_att[SIFT_AGG_XTESTS * SIFT_AGG_XCMPS];	/* and its column of the heap */
@@ -165,9 +165,9 @@ un_heap_column(const UnRun *u, int att)
 }
 
 static inline SiftVecType
-un_vec_type(SiftV6Class cls)
+un_vec_type(SiftAggClass cls)
 {
-	return cls == SV6C_F64 ? SVEC_F64 : cls == SV6C_TEXT ? SVEC_STRVIEW : SVEC_I64;
+	return cls == SAGG_C_F64 ? SVEC_F64 : cls == SAGG_C_TEXT ? SVEC_STRVIEW : SVEC_I64;
 }
 
 /* the arrays of the run the source reads the elements of */
@@ -178,7 +178,7 @@ un_scan(const UnRun *u, const SiftV1Range *range)
 }
 
 /* the column of the batches a column of the statement is read from */
-extern int	sift_v1_unnest_col_index(UnRun *u, const SiftV6Col *c, bool month);
+extern int	sift_v1_unnest_col_index(UnRun *u, const SiftAggCol *c, bool month);
 /* the pairs of (row, element) into the vectors of the pairs, and on to the groups: pidx[i] names the row of fact and eidx[i] the element of elems of pair i (SIFT_GATHER_NONE: a NULL one) */
 extern void sift_v1_unnest_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m);
 /* the pairs of one row whose elements are in ev: those the bitmap keeps (NULL: all), and for a left join a NULL element when it has none */
@@ -186,7 +186,7 @@ extern void sift_v1_unnest_emit_row(UnRun *u, const SiftVec *fact, const SiftVec
 /* the pairs of m rows that are one pair each, the members of a map already gathered */
 extern void sift_v1_unnest_run_pairs(UnRun *u, uint32 m);
 /* the m tuples of a rollup of the elements as pairs of no row, the element columns of the dimensions in ev: those keep has go through the derivations, the FILTER clauses and the sets of keys, acc[t * naggs + j] the state of aggregate j of tuple t */
-extern void sift_v1_unnest_emit_cells(UnRun *u, const SiftVec *ev, const uint64 *keep, const V6Acc *acc, uint32 m);
+extern void sift_v1_unnest_emit_cells(UnRun *u, const SiftVec *ev, const uint64 *keep, const AggAcc *acc, uint32 m);
 extern void sift_v1_unnest_heap_open(UnRun *u, Relation heap);
 extern void sift_v1_unnest_heap_close(UnRun *u);
 /* the elements of array s of the heap row loaded, as columns: how many; with err, the data exception of the function is left there (sift_v6_recfn_call) */
@@ -198,18 +198,18 @@ extern ExprState *sift_v1_unnest_heap_expr(UnRun *u, Expr *e);
 extern ExprState *sift_v1_unnest_heap_qual(UnRun *u);
 extern void sift_v1_unnest_heap_att(UnRun *u, AttrNumber att);
 /* a row the leaves cannot hold: the array of its heap row taken apart and its pairs; _loaded: of the row sift_v1_unnest_heap_load loaded */
-extern void sift_v1_unnest_emit_heap_row(UnRun *u, const SiftV6Batch *b, uint32 row);
+extern void sift_v1_unnest_emit_heap_row(UnRun *u, const SiftAggBatch *b, uint32 row);
 extern void sift_v1_unnest_emit_loaded_row(UnRun *u, uint32 row);
 /* the tests of the rows of the batch on the elements of each array (eb NULL: none, every row is decided from the heap), and the flags the statement reads */
-extern void sift_v1_unnest_decide_tests(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *const *eb);
+extern void sift_v1_unnest_decide_tests(UnRun *u, const SiftAggBatch *b, const SiftV1ElemBatch *const *eb);
 /* the rows of the batch with no lateral relation: the rows the tests keep are one pair each, those the leaves cannot hold are the heap's */
-extern void sift_v1_unnest_emit_tested(UnRun *u, const SiftV6Batch *b);
+extern void sift_v1_unnest_emit_tested(UnRun *u, const SiftAggBatch *b);
 /* a row whose tests the leaves cannot decide: its tests from the heap row, and when the statement keeps it its pair (no lateral relation) or the pairs of its elements */
 extern void sift_v1_unnest_tests_from_heap(UnRun *u, uint64 tag, uint32 row);
 extern void sift_v1_unnest_setup_tests(UnRun *u);
 /* the run of spec (its source not opened: u->in its columns, u->espec its elements when u->has_elems), one batch of a source with the elements of its rows, its end */
-extern void sift_v1_unnest_open(UnRun *u, const SiftV6Spec *spec, SiftV6Group *g, Relation heap, Relation index, SiftV6ScanStats *stats, const SiftV6StarRun *star);
-extern void sift_v1_unnest_batch(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *const *eb);
+extern void sift_v1_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, SiftAggScanStats *stats, const SiftAggStarRun *star);
+extern void sift_v1_unnest_batch(UnRun *u, const SiftAggBatch *b, const SiftV1ElemBatch *const *eb);
 /* the rows of the superblocks of range (NULL: every row) into the groups of the open run; keys: those of the dimensions of a star join, which prune the units it reads */
 extern void sift_v1_unnest_read(UnRun *u, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const SiftV1Range *range);
 extern void sift_v1_unnest_close(UnRun *u);

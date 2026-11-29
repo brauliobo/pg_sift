@@ -2,19 +2,19 @@
  * agg/par/par.h - the parallel Sift Aggregate: two strategies over one scan and one transport, chosen by the planner from the estimated number of groups (no GUC: the constants below are those
  * of the cost model of agg/cost/model.h and of PostgreSQL's own settings).
  *
- *   SV6P_TWO_STAGE            few groups: every participant aggregates its morsels into a table of its own; the first to finish keeps its table and the others hand it their groups as records; after one
+ *   SAGG_P_TWO_STAGE            few groups: every participant aggregates its morsels into a table of its own; the first to finish keeps its table and the others hand it their groups as records; after one
  *                             barrier it merges them and emits the result. Workers return no tuple.
- *   SV6P_RADIX_GROUPED        many groups: a participant aggregates into a small table (SIFT_PAR_LOCAL_BYTES) that stays in its cache and, when it is full, scatters the groups as records into
+ *   SAGG_P_RADIX_GROUPED        many groups: a participant aggregates into a small table (SIFT_PAR_LOCAL_BYTES) that stays in its cache and, when it is full, scatters the groups as records into
  *                             SIFT_PAR_RADIX_PARTS partitions by the hash of the key; after one barrier every participant claims whole partitions, merges and finishes them, and emits their groups itself, through
  *                             the Gather above it: no group is merged by one process alone, none is emitted twice.
- *   SV6P_RADIX_UNGROUPED_DIST count, sum or avg of DISTINCT values of no keys: the distinct values are scattered by the hash of the value, each partition counts its values exactly and adds the count to a shared word (and its sums to the state of its participant); one
+ *   SAGG_P_RADIX_UNGROUPED_DIST count, sum or avg of DISTINCT values of no keys: the distinct values are scattered by the hash of the value, each partition counts its values exactly and adds the count to a shared word (and its sums to the state of its participant); one
  *                             participant emits the row.
  *
- * Both strategies carry the groups as the records of the engine (a header of SiftV6RecHdr and a payload the engine of the node reads: group.c for the node, a table of the test for the tests) through
+ * Both strategies carry the groups as the records of the engine (a header of SiftAggRecHdr and a payload the engine of the node reads: group.c for the node, a table of the test for the tests) through
  * the chunks and the spill files of agg/par/radix.h, so a partial state that outgrows its share of memory leaves for a file and nothing fails. A two-stage run whose groups turn out to be many (a
  * participant's table passes its share of the hash memory, or the chunks run out) sets a flag: after the barrier every participant hands its table over and the run goes on as the radix strategy.
  *
- * The shared state is one block, the DSM chunk of the node, with offsets and no pointer (SiftV6ParDsmHdr); the barrier has three phases: 0 scan, 1 merge, 2 (the distinct strategy only) every partition counted.
+ * The shared state is one block, the DSM chunk of the node, with offsets and no pointer (SiftAggParDsmHdr); the barrier has three phases: 0 scan, 1 merge, 2 (the distinct strategy only) every partition counted.
  */
 #ifndef SIFT_AGG_PAR_PAR_H
 #define SIFT_AGG_PAR_PAR_H
@@ -45,17 +45,17 @@
 #define SIFT_PAR_MAX_DIST			32
 #define SIFT_PAR_DIST_FLAT_SHARE	0.3			/* the share of the rows whose values a participant of a query of no keys hands over: it dedups them first */
 
-typedef enum SiftV6ParStrategy
+typedef enum SiftAggParStrategy
 {
-	SV6P_SERIAL = 0,
-	SV6P_TWO_STAGE = 1,
-	SV6P_RADIX_GROUPED = 2,
-	SV6P_RADIX_UNGROUPED_DIST = 3
-} SiftV6ParStrategy;
+	SAGG_P_SERIAL = 0,
+	SAGG_P_TWO_STAGE = 1,
+	SAGG_P_RADIX_GROUPED = 2,
+	SAGG_P_RADIX_UNGROUPED_DIST = 3
+} SiftAggParStrategy;
 
 /* ---- the planner's decision: numbers in, a strategy out (agg/par/plan.c) ---- */
 
-typedef struct SiftV6ParInput
+typedef struct SiftAggParInput
 {
 	bool		parallel_scan;		/* sift.parallel_scan */
 	bool		has_rls;			/* row security or a security barrier applies */
@@ -76,10 +76,10 @@ typedef struct SiftV6ParInput
 	/* the workers the cost model of agg/cost/model.h picks (0: the serial plan is cheaper) given the most the granules allow */
 	int			(*cost_workers) (void *arg, int max_by_granules);
 	void	   *cost_arg;
-} SiftV6ParInput;
+} SiftAggParInput;
 
-/* SV6P_SERIAL with *why the rule that keeps it serial (NULL: no workers asked for) */
-extern SiftV6ParStrategy sift_v6_par_choose_strategy(const SiftV6ParInput *in, int *nworkers, const char **why);
+/* SAGG_P_SERIAL with *why the rule that keeps it serial (NULL: no workers asked for) */
+extern SiftAggParStrategy sift_v6_par_choose_strategy(const SiftAggParInput *in, int *nworkers, const char **why);
 
 /* ---- the records ---- */
 
@@ -91,46 +91,46 @@ extern SiftV6ParStrategy sift_v6_par_choose_strategy(const SiftV6ParInput *in, i
  * The header of every record, whatever the engine puts after it: the transport reads len (a multiple of 8) and hash64 (at offset 8, where agg/par/radix.h partitions by it); set_idx is the grouping set,
  * key the inline key of the group or the reference of a wide one.
  */
-typedef struct SiftV6RecHdr
+typedef struct SiftAggRecHdr
 {
 	uint32		len;
 	uint16		set_idx;
 	uint16		flags;
 	uint64		hash64;
 	SiftInlineKey16 key;
-} SiftV6RecHdr;
+} SiftAggRecHdr;
 
-StaticAssertDecl(offsetof(SiftV6RecHdr, hash64) == 8 && sizeof(SiftV6RecHdr) == 32, "the hash is where the partitions read it");
+StaticAssertDecl(offsetof(SiftAggRecHdr, hash64) == 8 && sizeof(SiftAggRecHdr) == 32, "the hash is where the partitions read it");
 
-#define AGGREC_DIST_INT		0x0008		/* a value of an integer COUNT(DISTINCT), see SiftV6DistRec */
+#define AGGREC_DIST_INT		0x0008		/* a value of an integer COUNT(DISTINCT), see SiftAggDistRec */
 #define AGGREC_DIST_SLOT(f)	((uint32) (f) >> 8)
 
 /* A value of an integer COUNT(DISTINCT) (v6_par_dist.h): the slot of its aggregate is in the bits of flags above AGGREC_DIST_INT, the plen bytes of its group (its nulls and its key) follow it */
-typedef struct SiftV6DistRec
+typedef struct SiftAggDistRec
 {
 	uint32		len;
 	uint16		plen;
 	uint16		flags;
 	uint64		hash64;
 	int64		value;
-} SiftV6DistRec;
+} SiftAggDistRec;
 
-StaticAssertDecl(offsetof(SiftV6DistRec, hash64) == offsetof(SiftV6RecHdr, hash64) && offsetof(SiftV6DistRec, flags) == offsetof(SiftV6RecHdr, flags), "a record of a value has the head of every record");
+StaticAssertDecl(offsetof(SiftAggDistRec, hash64) == offsetof(SiftAggRecHdr, hash64) && offsetof(SiftAggDistRec, flags) == offsetof(SiftAggRecHdr, flags), "a record of a value has the head of every record");
 
-typedef void (*SiftV6RecPut) (void *arg, const uint8 *rec, uint32 len);
+typedef void (*SiftAggRecPut) (void *arg, const uint8 *rec, uint32 len);
 /* The room for a record of len bytes of the hash that the transport gives, for the engine to build the record in it at once, or NULL when it has none that size (the engine then puts the record) */
-typedef uint8 *(*SiftV6RecRoom) (void *arg, uint64 hash, uint32 len);
+typedef uint8 *(*SiftAggRecRoom) (void *arg, uint64 hash, uint32 len);
 
-typedef struct SiftV6RecSink
+typedef struct SiftAggRecSink
 {
-	SiftV6RecPut put;
-	SiftV6RecRoom room;				/* NULL: every record is put */
+	SiftAggRecPut put;
+	SiftAggRecRoom room;				/* NULL: every record is put */
 	void	   *arg;
-} SiftV6RecSink;
+} SiftAggRecSink;
 
 /* ---- the engine: what a participant folds rows into and what finishes a group; group.c for the node ---- */
 
-typedef struct SiftV6ParWorkerStats
+typedef struct SiftAggParWorkerStats
 {
 	uint64		morsels_stolen;
 	uint64		parts_scanned;
@@ -157,14 +157,14 @@ typedef struct SiftV6ParWorkerStats
 	uint64		topk_dropped;	/* the groups the heap of an ORDER BY .. LIMIT of the participant left out */
 	uint64		workers;		/* 1 for a parallel worker, 0 for the leader: summed, the workers that ran */
 	uint64		pad[PG_CACHE_LINE_SIZE / sizeof(uint64) - 8];
-} SiftV6ParWorkerStats;
+} SiftAggParWorkerStats;
 
 /* the counters of the participants are an array in the shared block, each a whole number of cache lines; a run is palloc'd, so the type has no alignment of its own */
-StaticAssertDecl(sizeof(SiftV6ParWorkerStats) % PG_CACHE_LINE_SIZE == 0, "a participant's counters do not share a cache line with another's");
+StaticAssertDecl(sizeof(SiftAggParWorkerStats) % PG_CACHE_LINE_SIZE == 0, "a participant's counters do not share a cache line with another's");
 
-typedef struct SiftV6TopKRun SiftV6TopKRun;
+typedef struct SiftAggTopKRun SiftAggTopKRun;
 
-typedef struct SiftV6ParEngine
+typedef struct SiftAggParEngine
 {
 	void	   *env;
 	/*
@@ -179,12 +179,12 @@ typedef struct SiftV6ParEngine
 	/* fn(arg) is called after every batch the scan folds into a state, so that a participant that holds too much hands it over between two batches of a morsel, not after the whole of it */
 	void		(*scan_hook) (void *env, void (*fn) (void *arg), void *arg);
 	/* Folds the rows of the morsel (the part is an index into the parts of the shared block) */
-	void		(*scan_morsel) (void *local, const SiftMorsel *m, SiftV6ParWorkerStats *stats);
+	void		(*scan_morsel) (void *local, const SiftMorsel *m, SiftAggParWorkerStats *stats);
 	void		(*scan_unmatched) (void *local);
 	/* The bytes of the groups and distinct values it holds: the participant empties it into the partitions when this passes its export_cap */
 	uint64		(*local_load) (const void *local);
 	/* Every group as records (the state of each, and the pending distinct values); the state is empty afterwards. A set of no keys gives its record even when it holds no row */
-	void		(*local_export) (void *local, const SiftV6RecSink *sink);
+	void		(*local_export) (void *local, const SiftAggRecSink *sink);
 	void		(*local_merge) (void *local, const uint8 *rec);
 	/* The records of a block of a partition (whole records, one after the other), merged with one switch of memory context and one check of the memory for all of them */
 	void		(*local_merge_block) (void *local, const uint8 *block, uint32 len);
@@ -194,7 +194,7 @@ typedef struct SiftV6ParEngine
 	void		(*local_finish) (void *local);
 	bool		(*local_next) (void *local, Datum *values, bool *isnull);
 	/* The final state's groups offered to the heap of a ORDER BY .. LIMIT, which makes the Datums of the keys of those that stay only */
-	void		(*local_offer) (void *local, SiftV6TopKRun *topk);
+	void		(*local_offer) (void *local, SiftAggTopKRun *topk);
 	/* The distinct strategy: the number of distinct values of aggregate slot the partitions merged into local, and the total that the final state is given */
 	uint64		(*local_dist_count) (const void *local, uint32 slot);
 	void		(*local_set_dist) (void *local, uint32 slot, uint64 total);
@@ -203,7 +203,7 @@ typedef struct SiftV6ParEngine
 	/* The state of a partition emptied for the records of the next one (its tables and buffers are kept): a participant counts one partition after another in one state. False when the state
 	 * spilled: its tables and files are gone, and the caller makes another */
 	bool		(*local_reset) (void *local);
-} SiftV6ParEngine;
+} SiftAggParEngine;
 
 /* ---- the shared block ---- */
 
@@ -216,7 +216,7 @@ typedef struct SiftParPartialRing
 	uint32		pad;
 } pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftParPartialRing;
 
-typedef struct SiftV6ParDsmHdr
+typedef struct SiftAggParDsmHdr
 {
 	uint32		magic;
 	uint16		strategy;
@@ -251,12 +251,12 @@ typedef struct SiftV6ParDsmHdr
 	pg_atomic_uint32 escalated pg_attribute_aligned(PG_CACHE_LINE_SIZE);	/* the two-stage run turned into a radix one */
 	SiftParPartialRing ring;
 	pg_atomic_uint64 dist_total[SIFT_PAR_MAX_DIST] pg_attribute_aligned(PG_CACHE_LINE_SIZE);
-} pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftV6ParDsmHdr;
+} pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftAggParDsmHdr;
 
 /* What the block holds, for its size and its offsets */
-typedef struct SiftV6ParShape
+typedef struct SiftAggParShape
 {
-	SiftV6ParStrategy strategy;
+	SiftAggParStrategy strategy;
 	int			nworkers;
 	uint32		n_parts;
 	Size		part_ref_bytes;		/* sizeof(SiftParPartRef) */
@@ -269,31 +269,31 @@ typedef struct SiftV6ParShape
 	uint32		radix_nparts;
 	uint32		plain_slot_bytes;
 	Size		lookup_bytes;
-} SiftV6ParShape;
+} SiftAggParShape;
 
-extern uint32 sift_v6_par_chunks(SiftV6ParStrategy strategy, double expected_bytes);
-extern uint32 sift_v6_par_radix_parts(SiftV6ParStrategy strategy, int nworkers);
-extern Size sift_v6_par_dsm_size(const SiftV6ParShape *sh);
+extern uint32 sift_v6_par_chunks(SiftAggParStrategy strategy, double expected_bytes);
+extern uint32 sift_v6_par_radix_parts(SiftAggParStrategy strategy, int nworkers);
+extern Size sift_v6_par_dsm_size(const SiftAggParShape *sh);
 /* Lays the block out in raw (sift_v6_par_dsm_size bytes) and initializes every shared word; granules[p] is the granules of part p */
-extern SiftV6ParDsmHdr *sift_v6_par_dsm_init(void *raw, dsm_segment *seg, const SiftV6ParShape *sh, const uint32 *granules);
-extern SiftV6ParDsmHdr *sift_v6_par_dsm_block(void *chunk);
-extern void sift_v6_par_dsm_reinit(SiftV6ParDsmHdr *hdr, const uint32 *granules);
+extern SiftAggParDsmHdr *sift_v6_par_dsm_init(void *raw, dsm_segment *seg, const SiftAggParShape *sh, const uint32 *granules);
+extern SiftAggParDsmHdr *sift_v6_par_dsm_block(void *chunk);
+extern void sift_v6_par_dsm_reinit(SiftAggParDsmHdr *hdr, const uint32 *granules);
 
 static inline SiftParCoord *
-sift_v6_par_coord(SiftV6ParDsmHdr *h)
+sift_v6_par_coord(SiftAggParDsmHdr *h)
 {
 	return (SiftParCoord *) ((char *) h + h->coord_off);
 }
 
 /* The deletes the leader's transaction made in relation child that are not written yet: the block holds n_children + 1 offsets (in addresses) of the lists, then the lists */
 static inline uint64 *
-sift_v6_par_staged_starts(const SiftV6ParDsmHdr *h)
+sift_v6_par_staged_starts(const SiftAggParDsmHdr *h)
 {
 	return (uint64 *) ((char *) h + h->staged_dead_off);
 }
 
 static inline const uint64 *
-sift_v6_par_staged_dead(const SiftV6ParDsmHdr *h, uint32 child, uint32 *n)
+sift_v6_par_staged_dead(const SiftAggParDsmHdr *h, uint32 child, uint32 *n)
 {
 	const uint64 *start = sift_v6_par_staged_starts(h);
 
@@ -302,75 +302,75 @@ sift_v6_par_staged_dead(const SiftV6ParDsmHdr *h, uint32 child, uint32 *n)
 }
 
 static inline SiftMorselQueue *
-sift_v6_par_morsels(SiftV6ParDsmHdr *h)
+sift_v6_par_morsels(SiftAggParDsmHdr *h)
 {
 	return (SiftMorselQueue *) ((char *) h + h->morsel_off);
 }
 
-static inline SiftV6ParWorkerStats *
-sift_v6_par_stats(SiftV6ParDsmHdr *h, int pid)
+static inline SiftAggParWorkerStats *
+sift_v6_par_stats(SiftAggParDsmHdr *h, int pid)
 {
-	return (SiftV6ParWorkerStats *) ((char *) h + h->stats_off) + pid;
+	return (SiftAggParWorkerStats *) ((char *) h + h->stats_off) + pid;
 }
 
 /* ---- the run of one participant ---- */
 
-typedef enum SiftV6ParStage
+typedef enum SiftAggParStage
 {
-	SV6S_NEW,
-	SV6S_LOCAL,					/* emitting the table this participant kept */
-	SV6S_PARTS,					/* claiming and emitting partitions */
-	SV6S_DONE
-} SiftV6ParStage;
+	SAGG_S_NEW,
+	SAGG_S_LOCAL,					/* emitting the table this participant kept */
+	SAGG_S_PARTS,					/* claiming and emitting partitions */
+	SAGG_S_DONE
+} SiftAggParStage;
 
-typedef struct SiftV6ParRun
+typedef struct SiftAggParRun
 {
-	SiftV6ParDsmHdr *hdr;
+	SiftAggParDsmHdr *hdr;
 	SiftParCoord *coord;
-	const SiftV6ParEngine *eng;
-	SiftV6TopKRun *topk;			/* the heap the groups of the participant go to instead of the Gather */
+	const SiftAggParEngine *eng;
+	SiftAggTopKRun *topk;			/* the heap the groups of the participant go to instead of the Gather */
 	int			pid;
 	bool		attached;
-	SiftV6ParStage stage;
+	SiftAggParStage stage;
 	void	   *local;				/* the state the scan folds into; the kept table, or the one of the final row */
 	void	   *plocal;				/* the state of the partitions: holds the one being emitted while emitting, else it is empty */
 	bool		emitting;
 	SiftRadixLocal *rl;
 	uint32		parts_seen;
-	SiftV6ParWorkerStats stats;
+	SiftAggParWorkerStats stats;
 	uint64		ring_recs;
 	uint64		ring_bytes;
 	uint64		export_cap;			/* the bytes a table holds before it is handed to the partitions: sift_v6_par_share */
 	uint32		tick;				/* tuples since the last interrupt check */
-} SiftV6ParRun;
+} SiftAggParRun;
 
 /* The bytes a participant of the run folds before it hands them over: its share of the hash memory of the statement, at most SIFT_PAR_LOCAL_BYTES */
-extern uint64 sift_v6_par_share(const SiftV6ParDsmHdr *hdr);
-extern SiftV6ParRun *sift_v6_par_run_new(SiftV6ParDsmHdr *hdr, const SiftV6ParEngine *eng, SiftV6TopKRun *topk);
+extern uint64 sift_v6_par_share(const SiftAggParDsmHdr *hdr);
+extern SiftAggParRun *sift_v6_par_run_new(SiftAggParDsmHdr *hdr, const SiftAggParEngine *eng, SiftAggTopKRun *topk);
 /* The next finished group of this participant, false when it has no more; the first call runs the scan */
-extern bool sift_v6_par_next(SiftV6ParRun *r, Datum *values, bool *isnull);
+extern bool sift_v6_par_next(SiftAggParRun *r, Datum *values, bool *isnull);
 /* The next group of a final state, or with a heap every group of it offered there (false at once) */
-extern bool sift_v6_par_local_next(SiftV6ParRun *r, void *local, Datum *values, bool *isnull);
+extern bool sift_v6_par_local_next(SiftAggParRun *r, void *local, Datum *values, bool *isnull);
 /* Leaves the barrier if this participant is still at it, publishes its counters, frees it */
-extern void sift_v6_par_run_end(SiftV6ParRun *r);
+extern void sift_v6_par_run_end(SiftAggParRun *r);
 /* Runs body, so that an error in it or the exit of the process leaves the barrier of the others at once, not waiting for this participant */
-extern void sift_v6_par_guarded(SiftV6ParRun *r, void (*body) (SiftV6ParRun *r));
+extern void sift_v6_par_guarded(SiftAggParRun *r, void (*body) (SiftAggParRun *r));
 
 /* the pieces the strategies share (v6_par_scan.c) */
-extern int	sift_v6_par_attach(SiftV6ParRun *r);
-extern void sift_v6_par_leave(SiftV6ParRun *r);
-extern void sift_v6_par_scan(SiftV6ParRun *r, void (*relief) (void *r));
-extern void sift_v6_par_export(SiftV6ParRun *r);
-extern void sift_v6_par_export_plain(SiftV6ParRun *r);
-extern void sift_v6_par_finish_stages(SiftV6ParRun *r);
-extern void sift_v6_par_merge_part(SiftV6ParRun *r, void *into, uint32 part);
-extern bool sift_v6_par_claim_part(SiftV6ParRun *r, uint32 *part);
+extern int	sift_v6_par_attach(SiftAggParRun *r);
+extern void sift_v6_par_leave(SiftAggParRun *r);
+extern void sift_v6_par_scan(SiftAggParRun *r, void (*relief) (void *r));
+extern void sift_v6_par_export(SiftAggParRun *r);
+extern void sift_v6_par_export_plain(SiftAggParRun *r);
+extern void sift_v6_par_finish_stages(SiftAggParRun *r);
+extern void sift_v6_par_merge_part(SiftAggParRun *r, void *into, uint32 part);
+extern bool sift_v6_par_claim_part(SiftAggParRun *r, uint32 *part);
 extern uint32 sift_v6_par_barrier_event(void);
 
 /* the strategies (v6_par_twostage.c, v6_par_radix.c) */
-extern bool sift_v6_par_two_stage_next(SiftV6ParRun *r, Datum *values, bool *isnull);
-extern bool sift_v6_par_radix_next(SiftV6ParRun *r, Datum *values, bool *isnull);
-extern bool sift_v6_par_dist_next(SiftV6ParRun *r, Datum *values, bool *isnull);
-extern bool sift_v6_par_emit_parts(SiftV6ParRun *r, Datum *values, bool *isnull);
+extern bool sift_v6_par_two_stage_next(SiftAggParRun *r, Datum *values, bool *isnull);
+extern bool sift_v6_par_radix_next(SiftAggParRun *r, Datum *values, bool *isnull);
+extern bool sift_v6_par_dist_next(SiftAggParRun *r, Datum *values, bool *isnull);
+extern bool sift_v6_par_emit_parts(SiftAggParRun *r, Datum *values, bool *isnull);
 
 #endif							/* SIFT_AGG_PAR_PAR_H */

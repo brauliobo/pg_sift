@@ -56,6 +56,6 @@ extern size_t sift_win_ps_elem_size(SiftVecType t);
 extern bool sift_win_ps_type_ok(SiftVecType t);
 
 /* The source over in (closed with it); the batches live until the next call */
-extern SiftV6Source *sift_win_partsort_open(MemoryContext cx, SiftV6Source *in, const SiftWinPsSpec *spec);
+extern SiftAggSource *sift_win_partsort_open(MemoryContext cx, SiftAggSource *in, const SiftWinPsSpec *spec);
 
 #endif							/* SIFT_AGG_WIN_PARTSORT_H */

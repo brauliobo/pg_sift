@@ -16,7 +16,7 @@
 #include "core/memtrack.h"
 
 /* the pairs of each group of an aggregate, between the hold of a participant's inputs and the records of its groups */
-typedef struct V6OsaHeld
+typedef struct AggOsaHeld
 {
 	MemoryContext cx;
 	uint32		nsid;
@@ -24,7 +24,7 @@ typedef struct V6OsaHeld
 	bool		typbyval;
 	uint32	   *npairs;
 	StringInfoData *bytes;
-} V6OsaHeld;
+} AggOsaHeld;
 
 bool
 sift_v6_osa_shippable(const Aggref *a)
@@ -35,8 +35,8 @@ sift_v6_osa_shippable(const Aggref *a)
 static void
 hold_pair(void *arg, uint32 sid, Datum value, int64 count)
 {
-	V6GenAgg   *ga = arg;
-	V6OsaHeld  *h = ga->held;
+	AggGenAgg   *ga = arg;
+	AggOsaHeld  *h = ga->held;
 	StringInfo	b = &h->bytes[sid];
 	const Size	sz = datumEstimateSpace(value, false, h->typbyval, h->typlen);
 	const uint32 len = (uint32) sz;
@@ -54,13 +54,13 @@ hold_pair(void *arg, uint32 sid, Datum value, int64 count)
 }
 
 void
-v6_osa_hold(V6Gen *gen, V6GenAgg *ga)
+v6_osa_hold(AggGen *gen, AggGenAgg *ga)
 {
 	MemoryContext cx = sift_mem_allocset_create(gen->cx, "sift agg v6 ordered-set inputs held");
 	MemoryContext old = MemoryContextSwitchTo(cx);
 
-	ga->held = palloc0(sizeof(V6OsaHeld));
-	*ga->held = (V6OsaHeld) {.cx = cx,.nsid = ga->nsid,.npairs = palloc0(Max(ga->nsid, 1) * sizeof(uint32)),.bytes = palloc0(Max(ga->nsid, 1) * sizeof(StringInfoData))};
+	ga->held = palloc0(sizeof(AggOsaHeld));
+	*ga->held = (AggOsaHeld) {.cx = cx,.nsid = ga->nsid,.npairs = palloc0(Max(ga->nsid, 1) * sizeof(uint32)),.bytes = palloc0(Max(ga->nsid, 1) * sizeof(StringInfoData))};
 	get_typlenbyval(ga->arg[0].typid, &ga->held->typlen, &ga->held->typbyval);
 	if (ga->mode != NULL)
 		v6_mode_each(ga->mode, hold_pair, ga);
@@ -69,9 +69,9 @@ v6_osa_hold(V6Gen *gen, V6GenAgg *ga)
 }
 
 void
-v6_osa_put(V6GenAgg *ga, uint32 sid, StringInfo buf)
+v6_osa_put(AggGenAgg *ga, uint32 sid, StringInfo buf)
 {
-	const V6OsaHeld *h = ga->held;
+	const AggOsaHeld *h = ga->held;
 
 	Assert(h != NULL && sid < h->nsid);
 	appendBinaryStringInfo(buf, (const char *) &h->npairs[sid], sizeof(uint32));
@@ -80,7 +80,7 @@ v6_osa_put(V6GenAgg *ga, uint32 sid, StringInfo buf)
 }
 
 const char *
-v6_osa_take(V6Gen *gen, V6GenAgg *ga, V6Acc *dst, const char *tail)
+v6_osa_take(AggGen *gen, AggGenAgg *ga, AggAcc *dst, const char *tail)
 {
 	const bool	isnull = false;
 	uint32		npairs;
@@ -117,7 +117,7 @@ v6_osa_take(V6Gen *gen, V6GenAgg *ga, V6Acc *dst, const char *tail)
 }
 
 void
-v6_osa_release(V6GenAgg *ga)
+v6_osa_release(AggGenAgg *ga)
 {
 	if (ga->held == NULL)
 		return;

@@ -1,5 +1,5 @@
 /*
- * agg/group/derive.c - the derived keys and arguments of a batch (SiftV6Spec.derive) for the groups of Sift Aggregate. An argument that only aggregates with a FILTER (WHERE ..) read is computed for the
+ * agg/group/derive.c - the derived keys and arguments of a batch (SiftAggSpec.derive) for the groups of Sift Aggregate. An argument that only aggregates with a FILTER (WHERE ..) read is computed for the
  * rows the clauses of those aggregates keep, as PostgreSQL computes it: a row the FILTER leaves out never raises the error of its argument (sum(id / g) FILTER (WHERE g <> 0)). The columns the
  * clauses, the keys or an aggregate with no FILTER read are computed first, for every active row, so that the clauses can be evaluated.
  */
@@ -11,14 +11,14 @@
 #include "agg/expr/num.h"
 
 static void
-mark_open(bool *open, const SiftV6Col *c)
+mark_open(bool *open, const SiftAggCol *c)
 {
 	if (c->derive > 0)
 		open[c->derive - 1] = true;
 }
 
 static void
-mark_clause(SiftV6Group *g, const SiftV6Col *c, int fclause)
+mark_clause(SiftAggGroup *g, const SiftAggCol *c, int fclause)
 {
 	if (c->derive > 0)
 		g->dclause[c->derive - 1] |= UINT64CONST(1) << (fclause - 1);
@@ -26,9 +26,9 @@ mark_clause(SiftV6Group *g, const SiftV6Col *c, int fclause)
 
 /* dclause[k]: the clauses whose rows the derived column k is computed for, 0 when every active row needs it (a key, a column of a clause, a prefix of another derivation or an aggregate with no FILTER reads it) */
 void
-v6g_derive_init(SiftV6Group *g)
+v6g_derive_init(SiftAggGroup *g)
 {
-	const SiftV6Spec *spec = g->spec;
+	const SiftAggSpec *spec = g->spec;
 	bool		open[SIFT_AGG_MAX_DERIVE] = {false};
 
 	for (int i = 0; i < spec->nkeys; i++)
@@ -40,7 +40,7 @@ v6g_derive_init(SiftV6Group *g)
 			open[j] |= sift_vn_prefix_of(&spec->derive[j], &spec->derive[k]);
 	for (int j = 0; j < spec->naggs; j++)
 	{
-		const SiftV6Agg *a = &spec->agg[j];
+		const SiftAggCall *a = &spec->agg[j];
 
 		if (a->fclause == 0)
 		{
@@ -62,7 +62,7 @@ v6g_derive_init(SiftV6Group *g)
 
 /* the active rows of bs that some clause of clauses keeps */
 static void
-rows_of_clauses(const SiftV6Group *g, uint64 clauses, const SiftBatchSel *bs, SiftBatchSel *out)
+rows_of_clauses(const SiftAggGroup *g, uint64 clauses, const SiftBatchSel *bs, SiftBatchSel *out)
 {
 	const int	words = (bs->n_raw + 63) / 64;
 
@@ -83,7 +83,7 @@ rows_of_clauses(const SiftV6Group *g, uint64 clauses, const SiftBatchSel *bs, Si
 }
 
 void
-sift_v6_derive_batch(SiftV6Group *g, int nderive, const SiftBatchSel *bs, SiftVec *const *argvec, SiftV6DeriveFn derive, void *arg)
+sift_v6_derive_batch(SiftAggGroup *g, int nderive, const SiftBatchSel *bs, SiftVec *const *argvec, SiftAggDeriveFn derive, void *arg)
 {
 	MemoryContext old;
 	bool		later = false;

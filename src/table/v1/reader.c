@@ -216,7 +216,7 @@ sift_v1_tbl_close(void *impl)
 }
 
 static void
-tbl_pruned(void *impl, SiftV6GranCounts *out)
+tbl_pruned(void *impl, SiftAggGranCounts *out)
 {
 	SiftV1Tbl  *t = impl;
 

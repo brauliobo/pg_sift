@@ -1,8 +1,8 @@
 /*
- * agg/par/group_fold.c - the engine of the parallel Sift Aggregate (v6_par.h) over the groups of group.c: the state a participant folds its morsels into is a SiftV6Group, its groups leave as records
+ * agg/par/group_fold.c - the engine of the parallel Sift Aggregate (v6_par.h) over the groups of group.c: the state a participant folds its morsels into is a SiftAggGroup, its groups leave as records
  * and the records of other participants merge into it.
  *
- * A record is a SiftV6RecHdr and the engine's payload. A group of a set of keys is its accumulators and, for a wide key, the bytes of the key after them; the state of a set of no keys is its
+ * A record is a SiftAggRecHdr and the engine's payload. A group of a set of keys is its accumulators and, for a wide key, the bytes of the key after them; the state of a set of no keys is its
  * accumulators (AGGREC_PLAIN); a row of a COUNT(DISTINCT) is the bytes of its key (AGGREC_DIST), which the owner of the hash adds to the exact set of its own state. The hash of a record is the one the
  * group has in its table (of the bytes of the value, for a set of no keys), so every record of a group (its accumulators and its distinct values) reaches the one partition that owns it and the
  * counts of the group are final there. A participant that scans adds the values of its rows to an exact set of its own and hands the keys it holds over as records when the set is full or the scan
@@ -23,25 +23,25 @@
 #define SEEN_ENTRY_BYTES	64		/* what an entry of the set of a participant takes, to tell when it is full */
 
 /* What a group of a table of a participant takes while the table is as full as it may be: two slots of the table (its load is at most 7/8 of a power of 2) and the state block */
-#define SCAN_GROUP_BYTES(spec)	(2 * (sizeof(SiftAggSlot64) + 1) + (Size) Max((spec)->naggs, 1) * sizeof(V6Acc))
+#define SCAN_GROUP_BYTES(spec)	(2 * (sizeof(SiftAggSlot64) + 1) + (Size) Max((spec)->naggs, 1) * sizeof(AggAcc))
 
 typedef struct ParEnv
 {
-	const SiftV6Spec *spec;
-	SiftV6Spec	part_spec;		/* spec for the states of a partition: presized for its share of the groups of the query */
-	SiftV6Spec	scan_spec;		/* spec for the states a participant folds its rows into: presized for the groups that fit its share of the memory */
+	const SiftAggSpec *spec;
+	SiftAggSpec	part_spec;		/* spec for the states of a partition: presized for its share of the groups of the query */
+	SiftAggSpec	scan_spec;		/* spec for the states a participant folds its rows into: presized for the groups that fit its share of the memory */
 	MemoryContext cx;
 	TupleDesc	desc;
 	MemoryContext tuple_cx;		/* what a finished group is made in: the per-tuple memory of the node */
-	SiftV6ParDsmHdr *hdr;
-	const SiftV6ScanSrc *sources;
-	struct SiftV6StarRun *star;	/* the lookup tables of the joins (NULL: none) */
+	SiftAggParDsmHdr *hdr;
+	const SiftAggScanSrc *sources;
+	struct SiftAggStarRun *star;	/* the lookup tables of the joins (NULL: none) */
 	uint32		nsources;
 	Snapshot	snap;
-	SiftV6Scan **scan;			/* of each source, begun by the first morsel of it */
-	SiftV6ScanStats stats;
-	SiftV6ScanStats seen;
-	V6AccOp    *op;
+	SiftAggScan **scan;			/* of each source, begun by the first morsel of it */
+	SiftAggScanStats stats;
+	SiftAggScanStats seen;
+	AggAccOp    *op;
 	struct ParLocal *cur;
 	void		(*relief) (void *arg);	/* what the scan runs after a batch: the participant hands over what it holds over its share */
 	void	   *relief_arg;
@@ -53,24 +53,24 @@ typedef struct ParLocal
 {
 	ParEnv	   *env;
 	MemoryContext cx;
-	SiftV6Group *g;
+	SiftAggGroup *g;
 	bool		scanning;
 	SiftDistinct *seen;			/* the distinct values of the rows scanned since the last hand over, by (set, aggregate) */
 	uint8	   *rec;
 	Size		rec_cap;
-	SiftV6ParDistOut *dist_out;	/* a participant that scans: its COUNT(DISTINCT) rows (v6_par_dist.h) */
-	SiftV6ParDist *dist;		/* the owner of a partition: the values of its COUNT(DISTINCT) aggregates (v6_par_dist.h) */
+	SiftAggParDistOut *dist_out;	/* a participant that scans: its COUNT(DISTINCT) rows (v6_par_dist.h) */
+	SiftAggParDist *dist;		/* the owner of a partition: the values of its COUNT(DISTINCT) aggregates (v6_par_dist.h) */
 	StringInfoData tail;		/* the bytes after the accumulators of the record in hand */
 } ParLocal;
 
 /* The bytes after the accumulators of a record that its states need: the winner of a text state when it does not fit the 8 bytes of the state itself (the offsets of an arena mean nothing to another participant), and the partial state of a generic aggregate */
 static void
-tail_build(const ParLocal *l, const V6Acc *acc, StringInfo buf)
+tail_build(const ParLocal *l, const AggAcc *acc, StringInfo buf)
 {
 	resetStringInfo(buf);
 	for (int j = 0; j < l->env->spec->naggs; j++)
 	{
-		const SiftV6Agg *a = &l->env->spec->agg[j];
+		const SiftAggCall *a = &l->env->spec->agg[j];
 
 		if (v6g_is_gen(a))
 			v6_gen_state_put(l->g->gen, j, &acc[j], buf);
@@ -85,7 +85,7 @@ tail_build(const ParLocal *l, const V6Acc *acc, StringInfo buf)
 }
 
 static void
-merge_text(ParLocal *l, const SiftV6Agg *a, V6Acc *dst, const V6Acc *src, const char **tail)
+merge_text(ParLocal *l, const SiftAggCall *a, AggAcc *dst, const AggAcc *src, const char **tail)
 {
 	const SiftTextSlot *s = (const SiftTextSlot *) src;
 	const bool inl = (s->pad & SIFT_TSLOT_INLINE) != 0;
@@ -98,7 +98,7 @@ merge_text(ParLocal *l, const SiftV6Agg *a, V6Acc *dst, const V6Acc *src, const 
 }
 
 static void
-combine_accs(ParLocal *l, V6Acc *dst, const V6Acc *src, const char *tail)
+combine_accs(ParLocal *l, AggAcc *dst, const AggAcc *src, const char *tail)
 {
 	const ParEnv *e = l->env;
 
@@ -117,7 +117,7 @@ combine_accs(ParLocal *l, V6Acc *dst, const V6Acc *src, const char *tail)
 static uint64
 dist_record_hash(const ParLocal *l, uint32 set_idx, const uint8 *bytes, uint32 len)
 {
-	const V6Set *set = &l->g->set[set_idx];
+	const AggSet *set = &l->g->set[set_idx];
 	uint32		plen;
 	uint64		nulls;
 
@@ -141,10 +141,10 @@ record_room(ParLocal *l, Size len)
 
 /* A distinct value as the record its owner adds to its exact set: the header, the key bytes, the padding; built in the one buffer of the participant and put as it is */
 static void
-put_dist_record(ParLocal *l, uint32 set_idx, uint32 slot, const void *bytes, uint32 len, uint64 hash, SiftV6RecPut put, void *arg)
+put_dist_record(ParLocal *l, uint32 set_idx, uint32 slot, const void *bytes, uint32 len, uint64 hash, SiftAggRecPut put, void *arg)
 {
-	const uint32 rlen = (uint32) MAXALIGN(sizeof(SiftV6RecHdr) + len);
-	SiftV6RecHdr h = {.len = rlen,.set_idx = (uint16) set_idx,.flags = AGGREC_DIST,.hash64 = hash};
+	const uint32 rlen = (uint32) MAXALIGN(sizeof(SiftAggRecHdr) + len);
+	SiftAggRecHdr h = {.len = rlen,.set_idx = (uint16) set_idx,.flags = AGGREC_DIST,.hash64 = hash};
 	uint8	   *rec;
 
 	sift_v6_par_check_record_size(rlen);
@@ -173,7 +173,7 @@ park_dist(void *arg, uint32 set_idx, uint32 slot, const void *bytes, uint32 len)
 typedef struct ExportArg
 {
 	ParLocal   *l;
-	SiftV6RecPut put;
+	SiftAggRecPut put;
 	void	   *arg;
 } ExportArg;
 
@@ -202,10 +202,10 @@ batch_to_local(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVe
 		e->relief(e->relief_arg);
 }
 
-static SiftV6Scan *
+static SiftAggScan *
 open_scan(ParEnv *e, uint32 child)
 {
-	const SiftV6ScanSrc *src = &e->sources[child];
+	const SiftAggScanSrc *src = &e->sources[child];
 	uint32		nstaged;
 	const uint64 *staged = sift_v6_par_staged_dead(e->hdr, child, &nstaged);
 	MemoryContext old = MemoryContextSwitchTo(e->cx);
@@ -217,7 +217,7 @@ open_scan(ParEnv *e, uint32 child)
 }
 
 static ParLocal *
-local_make(ParEnv *e, const SiftV6Spec *spec, bool whole)
+local_make(ParEnv *e, const SiftAggSpec *spec, bool whole)
 {
 	ParLocal   *l = MemoryContextAllocZero(e->cx, sizeof(ParLocal));
 	MemoryContext old = CurrentMemoryContext;
@@ -298,19 +298,19 @@ par_scan_unmatched(void *local)
 {
 	ParLocal   *l = local;
 	ParEnv     *e = l->env;
-	SiftV6Scan *scan = e->scan[0] != NULL ? e->scan[0] : open_scan(e, 0);
+	SiftAggScan *scan = e->scan[0] != NULL ? e->scan[0] : open_scan(e, 0);
 
 	scan_into(l);
 	sift_v6_src_par(&e->sources[0])->unmatched(scan);
 }
 
 static void
-par_scan_morsel(void *local, const SiftMorsel *m, SiftV6ParWorkerStats *st)
+par_scan_morsel(void *local, const SiftMorsel *m, SiftAggParWorkerStats *st)
 {
 	ParLocal   *l = local;
 	ParEnv	   *e = l->env;
 	const SiftParPartRef *ref = (const SiftParPartRef *) ((const char *) e->hdr + e->hdr->parts_off) + m->part;
-	SiftV6Scan *scan = e->scan[ref->child_idx] != NULL ? e->scan[ref->child_idx] : open_scan(e, ref->child_idx);
+	SiftAggScan *scan = e->scan[ref->child_idx] != NULL ? e->scan[ref->child_idx] : open_scan(e, ref->child_idx);
 
 	scan_into(l);
 	sift_v6_src_par(&e->sources[ref->child_idx])->morsel(scan, l->g, ref, m->first, m->n);
@@ -334,7 +334,7 @@ static uint64
 par_local_load(const void *local)
 {
 	const ParLocal *l = local;
-	const SiftV6Group *g = l->g;
+	const SiftAggGroup *g = l->g;
 	uint64		bytes = g->tx.cap + (g->slab != NULL ? sift_strslab_bytes(g->slab) : 0) + (g->gen != NULL ? v6_gen_bytes(g->gen) : 0) + l->rec_cap + l->tail.maxlen;
 
 	if (l->scanning)
@@ -349,7 +349,7 @@ par_local_load(const void *local)
 static void
 release_exported(ParLocal *l)
 {
-	SiftV6Group *g = l->g;
+	SiftAggGroup *g = l->g;
 	MemoryContext old = MemoryContextSwitchTo(l->cx);
 
 	if (l->rec != NULL)
@@ -374,17 +374,17 @@ release_exported(ParLocal *l)
 }
 
 static void
-export_plain(ParLocal *l, int s, SiftV6RecPut put, void *arg)
+export_plain(ParLocal *l, int s, SiftAggRecPut put, void *arg)
 {
-	V6Set	   *set = &l->g->set[s];
-	const Size	accs = (Size) l->env->spec->naggs * sizeof(V6Acc);
+	AggSet	   *set = &l->g->set[s];
+	const Size	accs = (Size) l->env->spec->naggs * sizeof(AggAcc);
 	Size		len;
 	uint8	   *rec;
-	SiftV6RecHdr h = {.set_idx = (uint16) s,.flags = AGGREC_PLAIN};
+	SiftAggRecHdr h = {.set_idx = (uint16) s,.flags = AGGREC_PLAIN};
 
 	if (l->env->has_tail)
 		tail_build(l, set->plain, &l->tail);
-	len = MAXALIGN(sizeof(SiftV6RecHdr) + accs + l->tail.len);
+	len = MAXALIGN(sizeof(SiftAggRecHdr) + accs + l->tail.len);
 	sift_v6_par_check_record_size((uint32) len);
 	h.len = (uint32) len;
 	rec = record_room(l, len);
@@ -396,15 +396,15 @@ export_plain(ParLocal *l, int s, SiftV6RecPut put, void *arg)
 	memset(set->plain, 0, accs);
 }
 
-StaticAssertDecl(sizeof(SiftV6RecHdr) % 8 == 0 && sizeof(V6Acc) % 8 == 0, "a record of an inline key and no tail is a whole number of 8 bytes");
+StaticAssertDecl(sizeof(SiftAggRecHdr) % 8 == 0 && sizeof(AggAcc) % 8 == 0, "a record of an inline key and no tail is a whole number of 8 bytes");
 
 /* A group of an inline key with no tail is a record of one length, built in the room the transport gives; false when it has none that size */
 static bool
-export_fixed(ParLocal *l, const SiftV6RecSink *sink, const V6Set *set, int s, const SiftAggSlot64 *slot)
+export_fixed(ParLocal *l, const SiftAggRecSink *sink, const AggSet *set, int s, const SiftAggSlot64 *slot)
 {
-	const Size	accs = (Size) l->env->spec->naggs * sizeof(V6Acc),
-				len = sizeof(SiftV6RecHdr) + accs;
-	const SiftV6RecHdr h = {.len = (uint32) len,.set_idx = (uint16) s,.hash64 = slot->hash64,.key = slot->key};
+	const Size	accs = (Size) l->env->spec->naggs * sizeof(AggAcc),
+				len = sizeof(SiftAggRecHdr) + accs;
+	const SiftAggRecHdr h = {.len = (uint32) len,.set_idx = (uint16) s,.hash64 = slot->hash64,.key = slot->key};
 	uint8	   *rec = sink->room(sink->arg, slot->hash64, (uint32) len);
 
 	if (rec == NULL)
@@ -415,11 +415,11 @@ export_fixed(ParLocal *l, const SiftV6RecSink *sink, const V6Set *set, int s, co
 }
 
 static void
-export_groups(ParLocal *l, int s, const SiftV6RecSink *sink)
+export_groups(ParLocal *l, int s, const SiftAggRecSink *sink)
 {
-	V6Set	   *set = &l->g->set[s];
-	const Size	accs = (Size) l->env->spec->naggs * sizeof(V6Acc),
-				base = sizeof(SiftV6RecHdr) + accs;
+	AggSet	   *set = &l->g->set[s];
+	const Size	accs = (Size) l->env->spec->naggs * sizeof(AggAcc),
+				base = sizeof(SiftAggRecHdr) + accs;
 	const bool	fixed = !set->wide && !l->env->has_tail && sink->room != NULL;
 	const SiftAggSlot64 *slot;
 
@@ -427,15 +427,15 @@ export_groups(ParLocal *l, int s, const SiftV6RecSink *sink)
 	{
 		uint32		klen = 0;
 		const uint8 *kbytes;
-		const V6Acc *acc;
+		const AggAcc *acc;
 		uint32		rlen;
 		uint8	   *rec;
-		SiftV6RecHdr h = {.set_idx = (uint16) s,.flags = set->wide ? AGGREC_WIDE : 0,.hash64 = slot->hash64,.key = slot->key};
+		SiftAggRecHdr h = {.set_idx = (uint16) s,.flags = set->wide ? AGGREC_WIDE : 0,.hash64 = slot->hash64,.key = slot->key};
 
 		if (fixed && export_fixed(l, sink, set, s, slot))
 			continue;
 		kbytes = set->wide ? sift_ht_wide_key(&set->ht, slot, &klen) : NULL;
-		acc = (const V6Acc *) sift_ht_ext(&set->ht, slot);
+		acc = (const AggAcc *) sift_ht_ext(&set->ht, slot);
 		if (l->env->has_tail)
 			tail_build(l, acc, &l->tail);
 		rlen = (uint32) MAXALIGN(base + klen + l->tail.len);
@@ -458,7 +458,7 @@ export_groups(ParLocal *l, int s, const SiftV6RecSink *sink)
 }
 
 static void
-par_local_export(void *local, const SiftV6RecSink *sink)
+par_local_export(void *local, const SiftAggRecSink *sink)
 {
 	ParLocal   *l = local;
 
@@ -489,11 +489,11 @@ par_local_export(void *local, const SiftV6RecSink *sink)
 static bool
 merge_record(ParLocal *l, const uint8 *rec)
 {
-	SiftV6Group *g = l->g;
-	const SiftV6RecHdr *h = (const SiftV6RecHdr *) rec;
-	V6Set	   *set;
-	const V6Acc *accs = (const V6Acc *) (rec + sizeof(*h));
-	const uint8 *key_bytes = rec + sizeof(*h) + (Size) l->env->spec->naggs * sizeof(V6Acc);
+	SiftAggGroup *g = l->g;
+	const SiftAggRecHdr *h = (const SiftAggRecHdr *) rec;
+	AggSet	   *set;
+	const AggAcc *accs = (const AggAcc *) (rec + sizeof(*h));
+	const uint8 *key_bytes = rec + sizeof(*h) + (Size) l->env->spec->naggs * sizeof(AggAcc);
 	SiftAggSlot64 *slot;
 	bool		found;
 
@@ -523,7 +523,7 @@ merge_record(ParLocal *l, const uint8 *rec)
 		slot = sift_ht_upsert_wide(&set->ht, h->hash64, key_bytes, (uint32) h->key.i64[1], (uint64) h->key.i64[0], &found);
 	else
 		slot = sift_ht_upsert(&set->ht, h->hash64, &h->key, &found);
-	combine_accs(l, (V6Acc *) sift_ht_ext(&set->ht, slot), accs, (const char *) key_bytes + ((h->flags & AGGREC_WIDE) ? (uint32) h->key.i64[1] : 0));
+	combine_accs(l, (AggAcc *) sift_ht_ext(&set->ht, slot), accs, (const char *) key_bytes + ((h->flags & AGGREC_WIDE) ? (uint32) h->key.i64[1] : 0));
 	return true;
 }
 
@@ -555,19 +555,19 @@ typedef struct MergeBatch
 static void
 batch_flush(ParLocal *l, MergeBatch *b)
 {
-	V6Set	   *set = &l->g->set[b->set_idx];
-	const Size	accs = (Size) l->env->spec->naggs * sizeof(V6Acc);
+	AggSet	   *set = &l->g->set[b->set_idx];
+	const Size	accs = (Size) l->env->spec->naggs * sizeof(AggAcc);
 
 	if (b->n == 0)
 		return;
 	sift_ht_upsert_batch(&set->ht, b->hash, b->key, b->n, b->slot);
 	for (uint32 i = 0; i < b->n; i++)
-		combine_accs(l, (V6Acc *) sift_ht_ext(&set->ht, b->slot[i]), (const V6Acc *) (b->rec[i] + sizeof(SiftV6RecHdr)), (const char *) (b->rec[i] + sizeof(SiftV6RecHdr) + accs));
+		combine_accs(l, (AggAcc *) sift_ht_ext(&set->ht, b->slot[i]), (const AggAcc *) (b->rec[i] + sizeof(SiftAggRecHdr)), (const char *) (b->rec[i] + sizeof(SiftAggRecHdr) + accs));
 	b->n = 0;
 }
 
 static inline bool
-batchable(const ParLocal *l, const SiftV6RecHdr *h)
+batchable(const ParLocal *l, const SiftAggRecHdr *h)
 {
 	return !(h->flags & (AGGREC_WIDE | AGGREC_DIST | AGGREC_PLAIN | AGGREC_DIST_INT)) && l->g->set[h->set_idx].ht.lock_at == 0;
 }
@@ -583,7 +583,7 @@ par_local_merge_block(void *local, const uint8 *block, uint32 len)
 	v6g_sets_unfold(l->g);
 	for (uint32 off = 0; off < len;)
 	{
-		const SiftV6RecHdr *h = (const SiftV6RecHdr *) (block + off);
+		const SiftAggRecHdr *h = (const SiftAggRecHdr *) (block + off);
 
 		if (!batchable(l, h))
 		{
@@ -615,7 +615,7 @@ static void
 par_local_presize(void *local, uint64 n)
 {
 	ParLocal   *l = local;
-	SiftV6Group *g = l->g;
+	SiftAggGroup *g = l->g;
 	MemoryContext old = MemoryContextSwitchTo(g->cx);
 	const uint64 room = (g->budget - g->dist_budget) / 4 / (sizeof(SiftAggSlot64) + 1 + g->stride);
 
@@ -650,7 +650,7 @@ par_local_next(void *local, Datum *values, bool *isnull)
 }
 
 static void
-par_local_offer(void *local, SiftV6TopKRun *topk)
+par_local_offer(void *local, SiftAggTopKRun *topk)
 {
 	sift_v6_topk_run_offer_groups(topk, ((ParLocal *) local)->g, NULL, NULL, NULL);
 }
@@ -659,7 +659,7 @@ static uint64
 par_local_dist_count(const void *local, uint32 slot)
 {
 	const ParLocal *l = local;
-	SiftV6Group *g = l->g;
+	SiftAggGroup *g = l->g;
 	MemoryContext old = MemoryContextSwitchTo(g->cx);
 	const uint64 n = l->dist != NULL ? sift_v6_par_dist_count(l->dist, slot) : v6g_dist_count(g, slot);
 
@@ -686,7 +686,7 @@ par_local_reset(void *local)
 static void
 par_local_set_dist(void *local, uint32 slot, uint64 total)
 {
-	SiftV6Group *g = ((ParLocal *) local)->g;
+	SiftAggGroup *g = ((ParLocal *) local)->g;
 
 	if (!((g->dvalued >> slot) & 1))
 		g->set[0].plain[g->dagg[slot]].v0 = total;
@@ -696,7 +696,7 @@ static void
 par_local_take_sums(void *into, const void *from)
 {
 	const ParLocal *f = from;
-	SiftV6Group *t = ((ParLocal *) into)->g;
+	SiftAggGroup *t = ((ParLocal *) into)->g;
 
 	for (int k = 0; k < f->g->ndist; k++)
 		if ((f->g->dvalued >> k) & 1)
@@ -704,8 +704,8 @@ par_local_take_sums(void *into, const void *from)
 }
 
 void
-sift_v6_par_engine_make(SiftV6ParEngine *eng, const SiftV6Spec *spec, MemoryContext cx, MemoryContext tuple_cx, TupleDesc desc, SiftV6ParDsmHdr *hdr, const SiftV6ScanSrc *sources,
-						struct SiftV6StarRun *star, Snapshot snap)
+sift_v6_par_engine_make(SiftAggParEngine *eng, const SiftAggSpec *spec, MemoryContext cx, MemoryContext tuple_cx, TupleDesc desc, SiftAggParDsmHdr *hdr, const SiftAggScanSrc *sources,
+						struct SiftAggStarRun *star, Snapshot snap)
 {
 	ParEnv	   *e = MemoryContextAllocZero(cx, sizeof(ParEnv));
 
@@ -722,15 +722,15 @@ sift_v6_par_engine_make(SiftV6ParEngine *eng, const SiftV6Spec *spec, MemoryCont
 	e->star = star;
 	e->nsources = hdr->n_children;
 	e->snap = snap;
-	e->scan = MemoryContextAllocZero(cx, e->nsources * sizeof(SiftV6Scan *));
+	e->scan = MemoryContextAllocZero(cx, e->nsources * sizeof(SiftAggScan *));
 	e->lean = sift_v6_par_dist_lean(spec);
-	e->op = MemoryContextAlloc(cx, Max(spec->naggs, 1) * sizeof(V6AccOp));
+	e->op = MemoryContextAlloc(cx, Max(spec->naggs, 1) * sizeof(AggAccOp));
 	for (int j = 0; j < spec->naggs; j++)
 	{
 		e->op[j] = v6g_acc_op(&spec->agg[j]);
 		e->has_tail |= v6g_is_gen(&spec->agg[j]) || v6g_is_text_slot(&spec->agg[j]);
 	}
-	*eng = (SiftV6ParEngine) {.env = e,.local_new = par_local_new,.scan_new = par_scan_new,.local_free = par_local_free,.scan_hook = par_scan_hook,.scan_morsel = par_scan_morsel,
+	*eng = (SiftAggParEngine) {.env = e,.local_new = par_local_new,.scan_new = par_scan_new,.local_free = par_local_free,.scan_hook = par_scan_hook,.scan_morsel = par_scan_morsel,
 		.local_load = par_local_load,.local_export = par_local_export,.local_merge = par_local_merge,.local_merge_block = par_local_merge_block,.local_presize = par_local_presize,
 		.local_finish = par_local_finish,.local_next = par_local_next,.local_offer = par_local_offer,.local_dist_count = par_local_dist_count,.local_set_dist = par_local_set_dist,
 		.local_take_sums = par_local_take_sums,.local_reset = par_local_reset};
@@ -740,7 +740,7 @@ sift_v6_par_engine_make(SiftV6ParEngine *eng, const SiftV6Spec *spec, MemoryCont
 }
 
 void
-sift_v6_par_engine_end(SiftV6ParEngine *eng)
+sift_v6_par_engine_end(SiftAggParEngine *eng)
 {
 	ParEnv	   *e = eng->env;
 

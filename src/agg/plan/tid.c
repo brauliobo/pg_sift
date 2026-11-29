@@ -1,6 +1,6 @@
 /*
  * agg/plan/tid.c - the WHERE clauses of a Sift Aggregate statement that bound ctid: = < <= > >= (either side) of a constant TID, and so BETWEEN. Together they make one range of the keys
- * (block << 16 | offset) of SiftV6Spec; the scan keeps the rows whose heap row's ctid is in it (v6_vet.h).
+ * (block << 16 | offset) of SiftAggSpec; the scan keeps the rows whose heap row's ctid is in it (v6_vet.h).
  */
 #include "postgres.h"
 
@@ -112,7 +112,7 @@ sift_v6_tid_bounds(Index relid, const List *clauses, uint64 *lo, uint64 *hi, Lis
 
 /* the scan narrows the rows of the table by their TID: the scan of the one table of the statement or of the fact of its join, or the unnest of its array by a store that runs the quals of its rows (SiftJsonbOps.row_quals) */
 static bool
-scan_narrows_tids(const V6Plan *p)
+scan_narrows_tids(const AggPlan *p)
 {
 	if (p->xseed != NULL && p->xseed->unnest)
 		return p->xseed->ndims == 0 && p->batch_ok;
@@ -121,7 +121,7 @@ scan_narrows_tids(const V6Plan *p)
 
 /* the range of the table of a statement, read by its index or as a sift_table (whose rows are at the TIDs the engine gave them): the TIDs of a partitioned table are those of each partition, and a search has its own batches */
 bool
-sift_v6_tid_qual(V6Plan *p, const RestrictInfo *ri)
+sift_v6_tid_qual(AggPlan *p, const RestrictInfo *ri)
 {
 	Oid			opno;
 	uint64		key;

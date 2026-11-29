@@ -81,7 +81,7 @@ extern void sift_str_batch_upsert(SiftSaltedHT *ht, const SiftVec *kv, const uin
 #define SIFT_STRMM_INLINE_CAP	UINT32_MAX
 
 /*
- * the state of a group: the same 32 bytes as V6Acc (agg/group/int.h). A best string of at most 16 bytes is the state itself (the first 8 bytes in pfx, the rest in u.tail, cap
+ * the state of a group: the same 32 bytes as AggAcc (agg/group/int.h). A best string of at most 16 bytes is the state itself (the first 8 bytes in pfx, the rest in u.tail, cap
  * SIFT_STRMM_INLINE_CAP); a longer one is in the slab, in a block that doubles when a longer string comes (cap bytes, which the group may overwrite), or is another state's (cap 0).
  */
 typedef struct SiftStrMM

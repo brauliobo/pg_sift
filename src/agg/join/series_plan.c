@@ -61,23 +61,23 @@ sift_v6_series_rte(PlannerInfo *root, const RelOptInfo *fact, const RelOptInfo *
 
 /* a bound as an expression of the columns of the pairs, each of a type the evaluator of the pipe takes: 1 + its place in the keys the pipe computes; 0 when it cannot be */
 static int
-bound_expr(V6Plan *p, const Node *bound)
+bound_expr(AggPlan *p, const Node *bound)
 {
 	Node	   *e = sift_v6_pair_expr(p, (Node *) bound);
 
 	if (e == NULL)
 		return 0;
 	foreach_node(Var, v, pull_var_clause(e, PVC_RECURSE_PLACEHOLDERS))
-		if (sift_v6_class(p->xseed->rcol[v->varattno - 1].typid) == SV6C_NONE)
+		if (sift_v6_class(p->xseed->rcol[v->varattno - 1].typid) == SAGG_C_NONE)
 			return 0;
 	p->xseed->kexpr = lappend(p->xseed->kexpr, e);
 	return list_length(p->xseed->kexpr);
 }
 
 bool
-sift_v6_series_seed(V6Plan *p, RelOptInfo *rel, const FuncExpr *fn, bool left)
+sift_v6_series_seed(AggPlan *p, RelOptInfo *rel, const FuncExpr *fn, bool left)
 {
-	SiftV6XSeries *s;
+	SiftAggXSeries *s;
 
 	if (p->xseed == NULL)
 		p->xseed = sift_v6_ext_new();
@@ -89,16 +89,16 @@ sift_v6_series_seed(V6Plan *p, RelOptInfo *rel, const FuncExpr *fn, bool left)
 }
 
 bool
-sift_v6_series_column(const V6Plan *p, const Var *v, SiftV6Col *out)
+sift_v6_series_column(const AggPlan *p, const Var *v, SiftAggCol *out)
 {
 	if (p->series_rel == NULL || v->varno != p->series_rel->relid || v->varlevelsup != 0 || v->varattno != 1)
 		return false;
-	*out = (SiftV6Col) {.typid = v->vartype,.src = SV6SRC_DIM,.dim = SIFT_AGG_SERIES_DIM,.slot = 0};
+	*out = (SiftAggCol) {.typid = v->vartype,.src = SAGG_SRC_DIM,.dim = SIFT_AGG_SERIES_DIM,.slot = 0};
 	return true;
 }
 
 bool
-sift_v6_series_quals(SiftV6JoinShape *sh)
+sift_v6_series_quals(SiftAggJoinShape *sh)
 {
 	if (sh->elem_left && sh->elem->baserestrictinfo != NIL)
 		return false;

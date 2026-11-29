@@ -65,7 +65,7 @@ window_aggref(const WindowFunc *wf)
 
 /* the aggregate as written: over the columns of the table, or of the join (a column of a dimension) */
 static void
-add_agg_desc(V6Plan *p, const Aggref *a)
+add_agg_desc(AggPlan *p, const Aggref *a)
 {
 	const Oid	relid = planner_rt_fetch(p->rel->relid, p->root)->relid;
 	Aggref	   *named = (Aggref *) copyObject((const Node *) a);
@@ -82,7 +82,7 @@ add_agg_desc(V6Plan *p, const Aggref *a)
 }
 
 static bool
-total_out(V6Plan *p, const WindowFunc *wf, SiftV6RowOut *out)
+total_out(AggPlan *p, const WindowFunc *wf, SiftAggRowOut *out)
 {
 	const WindowClause *wc = window_of(p->root->parse, wf);
 	Aggref	   *a;
@@ -105,15 +105,15 @@ total_out(V6Plan *p, const WindowFunc *wf, SiftV6RowOut *out)
 		return false;
 	}
 	add_agg_desc(p, a);
-	*out = (SiftV6RowOut) {.from = SV6OUT_TOTAL,.at = p->spec.naggs - 1};
+	*out = (SiftAggRowOut) {.from = SAGG_OUT_TOTAL,.at = p->spec.naggs - 1};
 	return true;
 }
 
 /* a column of a dimension is a key the pipe fills for every pair (or the column of the index that probes it), which the heap of the winners carries (the one of a sort key too) */
 static bool
-dim_out(V6Plan *p, const Var *v, SiftV6RowOut *out)
+dim_out(AggPlan *p, const Var *v, SiftAggRowOut *out)
 {
-	SiftV6Col	col;
+	SiftAggCol	col;
 	int			k;
 
 	if (!sift_v6_star_column(p, (const Expr *) v, &col))
@@ -127,13 +127,13 @@ dim_out(V6Plan *p, const Var *v, SiftV6RowOut *out)
 			return false;
 		p->spec.key[p->spec.nkeys++] = col;
 	}
-	*out = (SiftV6RowOut) {.from = SV6OUT_KEY,.at = k};
+	*out = (SiftAggRowOut) {.from = SAGG_OUT_KEY,.at = k};
 	return true;
 }
 
 /* the key that is the column itself: a binned key reads the same column but gives its bin; nkeys for none */
 static int
-column_key(const V6Plan *p, const SiftV6Col *col)
+column_key(const AggPlan *p, const SiftAggCol *col)
 {
 	int			k = 0;
 
@@ -144,9 +144,9 @@ column_key(const V6Plan *p, const SiftV6Col *col)
 
 /* a column of the table the scan decodes as a key the heap of winners carries (the one of a sort key too) */
 static bool
-store_out(V6Plan *p, const Var *v, SiftV6RowOut *out)
+store_out(AggPlan *p, const Var *v, SiftAggRowOut *out)
 {
-	SiftV6Col	col;
+	SiftAggCol	col;
 	int			k;
 
 	if (!sift_v6_compile_sort_key(p, (Expr *) v, &col))
@@ -156,16 +156,16 @@ store_out(V6Plan *p, const Var *v, SiftV6RowOut *out)
 		return false;
 	if (k == p->spec.nkeys)
 		p->spec.key[p->spec.nkeys++] = col;
-	*out = (SiftV6RowOut) {.from = SV6OUT_KEY,.at = k};
+	*out = (SiftAggRowOut) {.from = SAGG_OUT_KEY,.at = k};
 	return true;
 }
 
 /* a sort key of a store that reads the values of its columns as the heap holds them: the winners carry it, no heap row is fetched for it */
 static bool
-sort_key_out(V6Plan *p, const Var *v, SiftV6RowOut *out)
+sort_key_out(AggPlan *p, const Var *v, SiftAggRowOut *out)
 {
-	const SiftV6Rel rel = sift_v6_plan_rel(p);
-	SiftV6Col	col;
+	const SiftAggRel rel = sift_v6_plan_rel(p);
+	SiftAggCol	col;
 	int			k;
 
 	if (!sift_v6_values_exact(&rel) || !sift_v6_compile_sort_key(p, (Expr *) v, &col))
@@ -173,12 +173,12 @@ sort_key_out(V6Plan *p, const Var *v, SiftV6RowOut *out)
 	k = column_key(p, &col);
 	if (k == p->spec.nkeys)
 		return false;
-	*out = (SiftV6RowOut) {.from = SV6OUT_KEY,.at = k};
+	*out = (SiftAggRowOut) {.from = SAGG_OUT_KEY,.at = k};
 	return true;
 }
 
 static bool
-row_out(V6Plan *p, const Node *n, SiftV6RowOut *out)
+row_out(AggPlan *p, const Node *n, SiftAggRowOut *out)
 {
 	const Var  *v = (const Var *) n;
 
@@ -194,7 +194,7 @@ row_out(V6Plan *p, const Node *n, SiftV6RowOut *out)
 		return store_out(p, v, out);
 	if (sort_key_out(p, v, out))
 		return true;
-	*out = (SiftV6RowOut) {.from = SV6OUT_HEAP};
+	*out = (SiftAggRowOut) {.from = SAGG_OUT_HEAP};
 	return true;
 }
 
@@ -216,15 +216,15 @@ sift_v6_rows_window_aggs(Node *expr)
 }
 
 bool
-sift_v6_rows_outputs(V6Plan *p)
+sift_v6_rows_outputs(AggPlan *p)
 {
 	List	   *vars = pull_var_clause((Node *) p->out->reltarget->exprs, PVC_INCLUDE_WINDOWFUNCS | PVC_INCLUDE_PLACEHOLDERS);
 
 	p->scan_tlist = NIL;
-	p->spec.out = palloc(Max(list_length(vars), 1) * sizeof(SiftV6RowOut));
+	p->spec.out = palloc(Max(list_length(vars), 1) * sizeof(SiftAggRowOut));
 	foreach_ptr(Node, n, vars)
 	{
-		SiftV6RowOut out;
+		SiftAggRowOut out;
 		Expr	   *entry = (Expr *) sift_v6_rows_window_aggs(n);
 
 		if (tlist_member(entry, p->scan_tlist) != NULL)

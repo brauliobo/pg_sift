@@ -22,15 +22,15 @@
 #include "core/memtrack.h"
 #include "core/store/ops.h"
 
-struct SiftV6DimLeaves
+struct SiftAggDimLeaves
 {
 	Oid			indexoid;
 	EState	   *estate;
-	SiftV6Input in;
+	SiftAggInput in;
 	AttrNumber	att[SIFT_AGG_MAX_COLS];	/* the attribute of the table each column of the input holds */
 	Relation	index;			/* open while a read is: NULL between reads */
-	SiftV6Source *src;
-	SiftV6Batch b;
+	SiftAggSource *src;
+	SiftAggBatch b;
 	int			row;			/* the next row of b */
 	bool		done;
 	TupleTableSlot *scan;		/* the row of the table, of the columns the plan reads */
@@ -91,7 +91,7 @@ scan_atts(const DimScan *ds)
 
 /* the input of the index that holds every attribute of atts as its values, into l; false when it holds one of them not */
 static bool
-index_holds(SiftV6DimLeaves *l, const DimScan *ds, Relation index, const Bitmapset *atts)
+index_holds(SiftAggDimLeaves *l, const DimScan *ds, Relation index, const Bitmapset *atts)
 {
 	int			x = -1;
 
@@ -114,7 +114,7 @@ index_holds(SiftV6DimLeaves *l, const DimScan *ds, Relation index, const Bitmaps
 
 /* the index of the scan, or the first index of the table, of a format whose batches hold every attribute of atts */
 static bool
-pick_index(SiftV6DimLeaves *l, const DimScan *ds, Relation heap, const Bitmapset *atts)
+pick_index(SiftAggDimLeaves *l, const DimScan *ds, Relation heap, const Bitmapset *atts)
 {
 	foreach_oid(oid, OidIsValid(ds->indexoid) ? list_make1_oid(ds->indexoid) : RelationGetIndexList(heap))
 	{
@@ -135,11 +135,11 @@ pick_index(SiftV6DimLeaves *l, const DimScan *ds, Relation heap, const Bitmapset
 	return false;
 }
 
-SiftV6DimLeaves *
+SiftAggDimLeaves *
 sift_v6_dim_leaves(PlanState *ps, MemoryContext cx)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
-	SiftV6DimLeaves *l = palloc0(sizeof(SiftV6DimLeaves));
+	SiftAggDimLeaves *l = palloc0(sizeof(SiftAggDimLeaves));
 	DimScan		ds;
 	Bitmapset  *atts;
 
@@ -164,7 +164,7 @@ sift_v6_dim_leaves(PlanState *ps, MemoryContext cx)
 
 /* the next batch of the source, opened on the first call; false at the end */
 static bool
-next_batch(SiftV6DimLeaves *l)
+next_batch(SiftAggDimLeaves *l)
 {
 	if (l->done)
 		return false;
@@ -182,7 +182,7 @@ next_batch(SiftV6DimLeaves *l)
 
 /* row r of the batch as the tuple of the table */
 static void
-fill_row(SiftV6DimLeaves *l, uint16 r)
+fill_row(SiftAggDimLeaves *l, uint16 r)
 {
 	TupleTableSlot *s = l->scan;
 	MemoryContext old = MemoryContextSwitchTo(l->rowcx);
@@ -200,7 +200,7 @@ fill_row(SiftV6DimLeaves *l, uint16 r)
 }
 
 TupleTableSlot *
-sift_v6_dim_leaves_next(SiftV6DimLeaves *l)
+sift_v6_dim_leaves_next(SiftAggDimLeaves *l)
 {
 	for (;;)
 	{
@@ -225,7 +225,7 @@ sift_v6_dim_leaves_next(SiftV6DimLeaves *l)
 }
 
 void
-sift_v6_dim_leaves_close(SiftV6DimLeaves *l)
+sift_v6_dim_leaves_close(SiftAggDimLeaves *l)
 {
 	if (l->src != NULL)
 	{
@@ -240,7 +240,7 @@ sift_v6_dim_leaves_close(SiftV6DimLeaves *l)
 }
 
 uint64
-sift_v6_dim_leaves_reads(const SiftV6DimLeaves *l)
+sift_v6_dim_leaves_reads(const SiftAggDimLeaves *l)
 {
 	return l->reads;
 }

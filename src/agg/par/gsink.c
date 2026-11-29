@@ -14,7 +14,7 @@ typedef struct GSinkStream
 	SiftRadixOut out;
 } GSinkStream;
 
-struct SiftV6GSink
+struct SiftAggGSink
 {
 	SiftParGroupSpec gs;
 	int			nthreads;
@@ -28,10 +28,10 @@ sift_v6_gsink_record_bytes(const SiftParGroupSpec *gs)
 	return 8 * (gs->nk + gs->nsum + 1) + (uint64) sift_pc64(gs->strs) * SIFT_AGG_GSINK_STR;
 }
 
-SiftV6GSink *
+SiftAggGSink *
 sift_v6_gsink_new(MemoryContext cx, const SiftParGroupSpec *gs, int nthreads, size_t bytes)
 {
-	SiftV6GSink *k = MemoryContextAllocZero(cx, sizeof(SiftV6GSink));
+	SiftAggGSink *k = MemoryContextAllocZero(cx, sizeof(SiftAggGSink));
 
 	k->gs = *gs;
 	k->nthreads = nthreads;
@@ -46,14 +46,14 @@ sift_v6_gsink_new(MemoryContext cx, const SiftParGroupSpec *gs, int nthreads, si
 }
 
 void
-sift_v6_gsink_emit(SiftV6GSink *k, int worker, const SiftParGroupRow *row)
+sift_v6_gsink_emit(SiftAggGSink *k, int worker, const SiftParGroupRow *row)
 {
 	if (!pgk_put_to(&k->gs, &k->s[worker]->out, 0, true, row))
 		atomic_store_explicit(&k->full, true, memory_order_relaxed);
 }
 
 uint64
-sift_v6_gsink_records(const SiftV6GSink *k)
+sift_v6_gsink_records(const SiftAggGSink *k)
 {
 	uint64		n = 0;
 
@@ -63,7 +63,7 @@ sift_v6_gsink_records(const SiftV6GSink *k)
 }
 
 bool
-sift_v6_gsink_full(const SiftV6GSink *k)
+sift_v6_gsink_full(const SiftAggGSink *k)
 {
 	return atomic_load_explicit(&k->full, memory_order_relaxed);
 }
@@ -71,7 +71,7 @@ sift_v6_gsink_full(const SiftV6GSink *k)
 typedef struct Drain
 {
 	const SiftParGroupSpec *gs;
-	SiftV6GSinkFold fold;
+	SiftAggGSinkFold fold;
 	void	   *arg;
 } Drain;
 
@@ -92,7 +92,7 @@ drain_chunk(void *arg, const uint8 *b, uint32 len)
 }
 
 void
-sift_v6_gsink_drain(SiftV6GSink *k, SiftV6GSinkFold fold, void *arg)
+sift_v6_gsink_drain(SiftAggGSink *k, SiftAggGSinkFold fold, void *arg)
 {
 	Drain		d = {.gs = &k->gs,.fold = fold,.arg = arg};
 

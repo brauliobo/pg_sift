@@ -250,25 +250,25 @@ sift_two_cell_expr(TwoPlan *t, Node *e)
 	return !contain_agg_clause(e) && !contain_subplans(e) && !exec_param_walker(e, NULL) && !contain_volatile_functions(e) && !contain_window_function(e);
 }
 
-static SiftV6Col
+static SiftAggCol
 input_col(TwoPlan *t, Expr *e)
 {
 	e = (Expr *) sift_two_phvs((Node *) e, t);
 	const Oid	typid = getBaseType(exprType((Node *) e));
 
-	return (SiftV6Col) {.attno = input_of(t, e),.typid = typid,.scale = sift_v6_type_native(typid) ? 0 : SIFT_AGG_SCALE_DATUM,.collid = exprCollation((Node *) e)};
+	return (SiftAggCol) {.attno = input_of(t, e),.typid = typid,.scale = sift_v6_type_native(typid) ? 0 : SIFT_AGG_SCALE_DATUM,.collid = exprCollation((Node *) e)};
 }
 
 /* a key: grouped by its bytes (a text whose collation tells no two strings of other bytes equal) or by the values a datum key interns */
 static bool
-compile_key(TwoPlan *t, Expr *e, SiftV6Col *k)
+compile_key(TwoPlan *t, Expr *e, SiftAggCol *k)
 {
 	if (!sift_two_cell_expr(t, (Node *) e))
 		return false;
 	*k = input_col(t, e);
-	if (sift_v6_col_class(k) == SV6C_DATUM)
+	if (sift_v6_col_class(k) == SAGG_C_DATUM)
 		return sift_genkey_supported(k->typid);
-	return !(sift_v6_class(k->typid) == SV6C_TEXT && !sift_text_bytes_equal(k->collid));
+	return !(sift_v6_class(k->typid) == SAGG_C_TEXT && !sift_text_bytes_equal(k->collid));
 }
 
 static bool
@@ -276,7 +276,7 @@ compile_keys(TwoPlan *t)
 {
 	const bool	sets = t->root->parse->groupingSets != NIL;
 
-	t->spec->key = palloc(Max(list_length(t->group_exprs), 1) * sizeof(SiftV6Col));
+	t->spec->key = palloc(Max(list_length(t->group_exprs), 1) * sizeof(SiftAggCol));
 	t->sorted = !sets;
 	foreach_ptr(Expr, e, t->group_exprs)
 	{
@@ -331,14 +331,14 @@ compile_sets(TwoPlan *t)
 
 /* The argument of the aggregate as an input: a FILTER is the CASE that gives its argument where the clause holds (a strict aggregate skips the NULL of the others) */
 static Expr *
-agg_input(const Aggref *a, SiftV6Kind *kind)
+agg_input(const Aggref *a, SiftAggKind *kind)
 {
-	Expr	   *arg = *kind == SV6_COUNT_STAR ? (Expr *) makeBoolConst(true, false) : linitial_node(TargetEntry, a->args)->expr;
+	Expr	   *arg = *kind == SAGG_COUNT_STAR ? (Expr *) makeBoolConst(true, false) : linitial_node(TargetEntry, a->args)->expr;
 
 	if (a->aggfilter == NULL)
-		return *kind == SV6_COUNT_STAR ? NULL : arg;
-	if (*kind == SV6_COUNT_STAR)
-		*kind = SV6_COUNT;
+		return *kind == SAGG_COUNT_STAR ? NULL : arg;
+	if (*kind == SAGG_COUNT_STAR)
+		*kind = SAGG_COUNT;
 	return (Expr *) sift_v6_case_when((Node *) a->aggfilter, (Node *) arg);
 }
 
@@ -346,12 +346,12 @@ static bool
 compile_agg(TwoPlan *t, Aggref *a)
 {
 	Aggref		plain = *a;
-	SiftV6Agg	g = {.restype = a->aggtype};
+	SiftAggCall	g = {.restype = a->aggtype};
 	Expr	   *arg;
 
 	plain.aggfilter = NULL;
-	if (a->agglevelsup != 0 || !sift_v6_agg_kind(&plain, &g.kind) || g.kind == SV6_ARG_MAX || g.kind == SV6_ARG_MIN ||
-		(g.kind != SV6_COUNT_STAR && (list_length(a->args) != 1 || IsA(linitial_node(TargetEntry, a->args)->expr, RowExpr))))
+	if (a->agglevelsup != 0 || !sift_v6_agg_kind(&plain, &g.kind) || g.kind == SAGG_ARG_MAX || g.kind == SAGG_ARG_MIN ||
+		(g.kind != SAGG_COUNT_STAR && (list_length(a->args) != 1 || IsA(linitial_node(TargetEntry, a->args)->expr, RowExpr))))
 		return false;
 	if ((arg = agg_input(a, &g.kind)) != NULL)
 	{
@@ -362,7 +362,7 @@ compile_agg(TwoPlan *t, Aggref *a)
 		g.arg = input_col(t, arg);
 		if (!sift_v6_type_native(g.arg.typid) || !sift_v6_kind_takes(g.kind, g.arg.typid))
 			return false;
-		if (sift_v6_class(g.arg.typid) == SV6C_TEXT && !((g.kind == SV6_MIN || g.kind == SV6_MAX) ? sift_collate_is_c(coll) : sift_text_bytes_equal(coll)))
+		if (sift_v6_class(g.arg.typid) == SAGG_C_TEXT && !((g.kind == SAGG_MIN || g.kind == SAGG_MAX) ? sift_collate_is_c(coll) : sift_text_bytes_equal(coll)))
 			return false;
 	}
 	t->spec->agg[t->spec->naggs++] = g;
@@ -372,7 +372,7 @@ compile_agg(TwoPlan *t, Aggref *a)
 static bool
 compile_grouping(TwoPlan *t, GroupingFunc *gf)
 {
-	SiftV6Func	f = {.nargs = list_length(gf->refs)};
+	SiftAggFunc	f = {.nargs = list_length(gf->refs)};
 
 	if (f.nargs > SIFT_AGG_MAX_KEYS || gf->agglevelsup != 0)
 		return false;
@@ -380,7 +380,7 @@ compile_grouping(TwoPlan *t, GroupingFunc *gf)
 		if ((f.key[foreach_current_index(ref)] = key_index_of(t, ref)) < 0)
 			return false;
 	t->spec->func[t->spec->nfuncs] = f;
-	t->spec->agg[t->spec->naggs++] = (SiftV6Agg) {.kind = SV6_GROUPING,.arg = {.attno = t->spec->nfuncs++},.restype = INT4OID};
+	t->spec->agg[t->spec->naggs++] = (SiftAggCall) {.kind = SAGG_GROUPING,.arg = {.attno = t->spec->nfuncs++},.restype = INT4OID};
 	return true;
 }
 
@@ -401,8 +401,8 @@ compile_aggs(TwoPlan *t, List *exprs)
 	foreach_ptr(Node, n, pull_var_clause((Node *) exprs, PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS))
 		if ((IsA(n, Aggref) || IsA(n, GroupingFunc)) && !list_member(aggs, n))
 			aggs = lappend(aggs, n);
-	t->spec->agg = palloc0(Max(list_length(aggs), 1) * sizeof(SiftV6Agg));
-	t->spec->func = palloc0(Max(list_length(aggs), 1) * sizeof(SiftV6Func));
+	t->spec->agg = palloc0(Max(list_length(aggs), 1) * sizeof(SiftAggCall));
+	t->spec->func = palloc0(Max(list_length(aggs), 1) * sizeof(SiftAggFunc));
 	foreach_ptr(Node, n, aggs)
 	{
 		if (in_scan_tlist(t, n))
@@ -499,7 +499,7 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 static pg_noinline void
 compile_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 {
-	SiftV6Spec	spec = {0};
+	SiftAggSpec	spec = {0};
 
 	t->spec = &spec;
 	if (!compile_outer(t, output_rel, having))

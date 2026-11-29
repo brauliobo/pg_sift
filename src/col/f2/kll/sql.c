@@ -223,7 +223,7 @@ typedef struct KllSeen
 	Relation	heap;
 	Snapshot	snap;
 	FullTransactionId heard_xmin;
-	V6VisMap	vis;
+	AggVisMap	vis;
 } KllSeen;
 
 /*

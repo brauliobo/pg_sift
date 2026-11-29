@@ -10,13 +10,13 @@
 #include "col/f2/agg/proj/pred.h"
 #include "col/f2/key/plan.h"
 
-typedef struct SiftV6ProjSeek
+typedef struct SiftAggProjSeek
 {
 	SiftKeySpec ks;
 	SiftKeyPlan plan;
-} SiftV6ProjSeek;
+} SiftAggProjSeek;
 
 /* false: the predicates leave the whole key space (no sort column is bound), so the part is read from its first granule. The key values are allocated in the current context. */
-extern bool sift_v6_proj_seek_plan(const SiftProjPartSpec *pps, const SiftProjSpec *spec, const SiftProjPred *p, int n, SiftV6ProjSeek *out);
+extern bool sift_v6_proj_seek_plan(const SiftProjPartSpec *pps, const SiftProjSpec *spec, const SiftProjPred *p, int n, SiftAggProjSeek *out);
 
 #endif							/* SIFT_COL_F2_AGG_PROJ_SEEK_H */

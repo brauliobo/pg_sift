@@ -26,18 +26,18 @@ col_vec_type(const UnCol *c)
 
 /* the column of the table the statement names, when it is one the batches hold */
 static bool
-reads_batch(const SiftV6Col *c)
+reads_batch(const SiftAggCol *c)
 {
-	return c->src == SV6SRC_ATTR && !sift_v6_col_is_flag(c);
+	return c->src == SAGG_SRC_ATTR && !sift_v6_col_is_flag(c);
 }
 
 /* the column of the batches a column of the statement is read from */
 int
-sift_v1_unnest_col_index(UnRun *u, const SiftV6Col *col, bool month)
+sift_v1_unnest_col_index(UnRun *u, const SiftAggCol *col, bool month)
 {
-	const SiftV6Col *c = col;
-	SiftV6Col	json;
-	SiftV6Class cls;
+	const SiftAggCol *c = col;
+	SiftAggCol	json;
+	SiftAggClass cls;
 	bool		presence;
 	int			attno;
 
@@ -49,7 +49,7 @@ sift_v1_unnest_col_index(UnRun *u, const SiftV6Col *col, bool month)
 	cls = sift_v6_class(c->typid);
 	presence = c->jtype && c->typid == BOOLOID;
 	attno = presence ? sift_v6_col_input_attno(c) : c->jleaf > 0 ? SIFT_AGG_JLEAF_VATT + c->jleaf - 1 : c->attno;
-	if ((c->jtype && !presence) || (c->attno >= SIFT_AGG_JLEAF_VATT && c->jleaf == 0) || cls == SV6C_DATUM || cls == SV6C_NONE)
+	if ((c->jtype && !presence) || (c->attno >= SIFT_AGG_JLEAF_VATT && c->jleaf == 0) || cls == SAGG_C_DATUM || cls == SAGG_C_NONE)
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("the aggregate scan of an unnest over Format 1 reads no column of type %u", c->typid),
 						errhint("Group by and aggregate integer, numeric, date, timestamp, float8 or text columns of the table that is unnested.")));
 	for (int i = 0; i < u->ncols; i++)
@@ -64,7 +64,7 @@ sift_v1_unnest_col_index(UnRun *u, const SiftV6Col *col, bool month)
 
 /* the vector of the pipe a column of the statement is read from: a column of the table, the column of the element, or what the pairs compute from them */
 static int
-slot_of(UnRun *u, const SiftV6Col *c, bool month)
+slot_of(UnRun *u, const SiftAggCol *c, bool month)
 {
 	if (sift_v6_col_is_flag(c))
 	{
@@ -73,9 +73,9 @@ slot_of(UnRun *u, const SiftV6Col *c, bool month)
 	}
 	if (c->derive > 0)
 		return u->ncols + u->nel + c->derive - 1;
-	if (c->src == SV6SRC_DIM)
+	if (c->src == SAGG_SRC_DIM)
 		return sift_v6_pipe_dim_slot(u->pipe, c->dim, c->slot);
-	if (c->src == SV6SRC_ELEM)
+	if (c->src == SAGG_SRC_ELEM)
 	{
 		u->eused[c->slot] = true;
 		return u->ncols + c->slot;
@@ -86,7 +86,7 @@ slot_of(UnRun *u, const SiftV6Col *c, bool month)
 static void
 setup_cols(UnRun *u)
 {
-	const SiftV6Spec *spec = u->spec;
+	const SiftAggSpec *spec = u->spec;
 
 	for (int i = 0; i < spec->nkeys; i++)
 		if (reads_batch(&spec->key[i]) && spec->key[i].derive == 0)
@@ -96,9 +96,9 @@ setup_cols(UnRun *u)
 			sift_v1_unnest_col_index(u, sift_v6_vec_col(spec, v), false);
 	for (int d = 0; d < u->x->ndims; d++)
 		for (int k = 0; k < u->x->dim[d].nkeys; k++)
-			if (sift_v6_xdim_key_is_col(&u->x->dim[d], k) && u->x->dim[d].fsrc[k] == SV6SRC_ATTR)
+			if (sift_v6_xdim_key_is_col(&u->x->dim[d], k) && u->x->dim[d].fsrc[k] == SAGG_SRC_ATTR)
 			{
-				const SiftV6Col key = sift_v6_xdim_key_col(&u->x->dim[d], k);
+				const SiftAggCol key = sift_v6_xdim_key_col(&u->x->dim[d], k);
 
 				sift_v1_unnest_col_index(u, &key, false);
 			}
@@ -107,11 +107,11 @@ setup_cols(UnRun *u)
 			sift_v1_unnest_col_index(u, &u->x->rcol[i], false);
 	for (int k = 0; k < spec->nderive; k++)
 	{
-		const SiftV6Derive *d = &spec->derive[k];
+		const SiftAggDerive *d = &spec->derive[k];
 
 		if (d->kind == SVD_PG_EXPR)
 		{
-			SiftV6PgItem it;
+			SiftAggPgItem it;
 
 			sift_v6_pgexpr_item(spec, d, &it);
 			for (int c = 0; c < it.nin; c++)
@@ -129,17 +129,17 @@ setup_cols(UnRun *u)
 	for (int k = 0; k < u->ntests; k++)
 		for (int c = 0; c < u->x->test[k].ncmps; c++)
 		{
-			const SiftV6XCmp *cmp = &u->x->test[k].cmp[c];
-			const SiftV6Col outer = {.attno = cmp->outer,.typid = cmp->outer_type};
+			const SiftAggXCmp *cmp = &u->x->test[k].cmp[c];
+			const SiftAggCol outer = {.attno = cmp->outer,.typid = cmp->outer_type};
 
 			u->outer_slot[k * SIFT_AGG_XCMPS + c] = sift_v1_unnest_col_index(u, &outer, false);
 		}
 }
 
 static SiftVecType
-pg_vec_type(const SiftV6Spec *spec, const SiftV6Derive *d)
+pg_vec_type(const SiftAggSpec *spec, const SiftAggDerive *d)
 {
-	SiftV6PgItem it;
+	SiftAggPgItem it;
 
 	sift_v6_pgexpr_item(spec, d, &it);
 	return sift_v6_result_vec_type(it.restype);
@@ -149,23 +149,23 @@ pg_vec_type(const SiftV6Spec *spec, const SiftV6Derive *d)
 static void
 bind_pg(UnRun *u, int k)
 {
-	SiftV6PgItem it;
-	SiftV6PgIn	pin[SIFT_AGG_MAX_COLS];
+	SiftAggPgItem it;
+	SiftAggPgIn	pin[SIFT_AGG_MAX_COLS];
 
 	sift_v6_pgexpr_item(u->spec, &u->spec->derive[k], &it);
 	for (int c = 0; c < it.nin; c++)
 	{
 		u->pgslot[k][c] = slot_of(u, &it.col[c], false);
-		pin[c] = (SiftV6PgIn) {.typid = it.col[c].typid,.scale = it.col[c].scale};
+		pin[c] = (SiftAggPgIn) {.typid = it.col[c].typid,.scale = it.col[c].scale};
 	}
 	u->pg[k] = sift_v6_pgexpr_of(CurrentMemoryContext, u->spec, &u->spec->derive[k], &it, pin);
 	sift_vx_out_init(&u->pgout[k], CurrentMemoryContext);
 }
 
 static void
-setup_pipe(UnRun *u, SiftV6Group *g, const SiftV6StarRun *star)
+setup_pipe(UnRun *u, SiftAggGroup *g, const SiftAggStarRun *star)
 {
-	const SiftV6Spec *spec = u->spec;
+	const SiftAggSpec *spec = u->spec;
 	SiftVecType type[OUT_SLOTS];
 	const int	nslots = u->ncols + u->nel + spec->nderive + u->ntests + (u->x->elem.semi ? 1 : 0);
 
@@ -188,7 +188,7 @@ setup_pipe(UnRun *u, SiftV6Group *g, const SiftV6StarRun *star)
 		for (int k = 0; k < u->x->dim[d].nkeys; k++)
 			if (sift_v6_xdim_key_is_col(&u->x->dim[d], k))
 			{
-				const SiftV6Col key = sift_v6_xdim_key_col(&u->x->dim[d], k);
+				const SiftAggCol key = sift_v6_xdim_key_col(&u->x->dim[d], k);
 
 				u->pipe->fslot[d][k] = slot_of(u, &key, false);
 			}
@@ -198,13 +198,13 @@ setup_pipe(UnRun *u, SiftV6Group *g, const SiftV6StarRun *star)
 		u->pipe->key_slot[i] = slot_of(u, &spec->key[i], sift_v6_key_bin(spec, i) != NULL);
 	for (int v = 0; v < sift_v6_spec_nvec(spec); v++)
 	{
-		const SiftV6Col *c = sift_v6_vec_col(spec, v);
+		const SiftAggCol *c = sift_v6_vec_col(spec, v);
 
 		u->pipe->arg_slot[v] = c == NULL ? -1 : slot_of(u, c, false);
 	}
 	for (int k = 0; k < spec->nderive; k++)
 	{
-		const SiftV6Derive *d = &spec->derive[k];
+		const SiftAggDerive *d = &spec->derive[k];
 		UnArith    *ar = &u->arith[k];
 
 		if (d->kind == SVD_PG_EXPR)
@@ -215,7 +215,7 @@ setup_pipe(UnRun *u, SiftV6Group *g, const SiftV6StarRun *star)
 		ar->nin = d->ncond + 1;
 		for (int c = 0; c < ar->nin; c++)
 		{
-			const SiftV6Col *col = c == 0 ? &d->src : &d->cond[c - 1];
+			const SiftAggCol *col = c == 0 ? &d->src : &d->cond[c - 1];
 
 			ar->in[c] = slot_of(u, col, false);
 			ar->f64[c] = col->typid == FLOAT8OID;
@@ -250,7 +250,7 @@ month_of(UnRun *u, int32 day)
 
 /* the columns of the rows of the batch the statement computes from them, for the rows it keeps */
 static void
-compute_columns(UnRun *u, const SiftV6Batch *b, const SiftBatchSel *bs)
+compute_columns(UnRun *u, const SiftAggBatch *b, const SiftBatchSel *bs)
 {
 	for (int i = 0; i < u->ncols; i++)
 	{
@@ -277,7 +277,7 @@ compute_columns(UnRun *u, const SiftV6Batch *b, const SiftBatchSel *bs)
 
 /* the rows of the batch the WHERE keeps; a row whose array the leaves cannot hold has no flags of the tests, and is the heap's, whose row the whole WHERE decides */
 static void
-restrict_where(UnRun *u, const SiftV6Batch *b)
+restrict_where(UnRun *u, const SiftAggBatch *b)
 {
 	SiftBatchSel *bs = &u->bs;
 	uint64		keep[SIFT_VEC_WORDS];
@@ -292,7 +292,7 @@ restrict_where(UnRun *u, const SiftV6Batch *b)
 
 /* the rows of the batch the quals no scan key says keep, decided on the columns as the statement reads them; a row whose arrays the leaves cannot hold is the heap's, which tests it */
 static void
-restrict_quals(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
+restrict_quals(UnRun *u, const SiftAggBatch *b, const SiftV1ElemBatch *eb)
 {
 	SiftBatchSel *bs = &u->bs;
 	const int	words = (b->n + 63) / 64;
@@ -318,7 +318,7 @@ restrict_quals(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
 
 /* a row the leaves cannot hold: its pairs from the heap row, and its tests */
 static void
-heap_row(UnRun *u, const SiftV6Batch *b, uint32 row)
+heap_row(UnRun *u, const SiftAggBatch *b, uint32 row)
 {
 	if (u->ntests > 0)
 		sift_v1_unnest_tests_from_heap(u, b->tag[row], row);
@@ -328,7 +328,7 @@ heap_row(UnRun *u, const SiftV6Batch *b, uint32 row)
 
 /* the pairs of the rows of the batch whose elements the leaves hold; the rows they cannot hold (poison) are read from their heap row */
 static void
-emit_elems(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
+emit_elems(UnRun *u, const SiftAggBatch *b, const SiftV1ElemBatch *eb)
 {
 	SiftVec		ev[SIFT_AGG_XELEM_COLS];
 	SiftUnnestIn in = {.lay = &eb->layout,.parent_mask = u->bs.mask,.poison = u->poison,.doc_valid = eb->doc_valid,.left = u->x->elem.left};
@@ -358,7 +358,7 @@ emit_elems(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
 }
 
 void
-sift_v1_unnest_batch(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *const *eb)
+sift_v1_unnest_batch(UnRun *u, const SiftAggBatch *b, const SiftV1ElemBatch *const *eb)
 {
 	SiftBatchSel *bs = &u->bs;
 	const int	words = (b->n + 63) / 64;
@@ -397,10 +397,10 @@ sift_v1_unnest_batch(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *cons
 }
 
 static const SiftVec *
-bq_col(void *arg, const SiftV6InCol *c)
+bq_col(void *arg, const SiftAggInCol *c)
 {
 	UnRun	   *u = arg;
-	const SiftV6Col col = sift_v6_vatt_is_json(c->attno) ? sift_v6_spec_vatt_col(u->spec, c->attno, c->typid, c->scale) : (SiftV6Col) {.attno = c->attno,.typid = c->typid,.scale = c->scale};
+	const SiftAggCol col = sift_v6_vatt_is_json(c->attno) ? sift_v6_spec_vatt_col(u->spec, c->attno, c->typid, c->scale) : (SiftAggCol) {.attno = c->attno,.typid = c->typid,.scale = c->scale};
 
 	u->bqcol[u->nbq] = sift_v6_unnest_cardinality_input(&u->x->elem, c) ? -1 : sift_v1_unnest_col_index(u, &col, false);
 	return &u->bqv[u->nbq++];
@@ -410,7 +410,7 @@ bq_col(void *arg, const SiftV6InCol *c)
 static void
 setup_bq(UnRun *u, Relation host)
 {
-	SiftV6Input in;
+	SiftAggInput in;
 
 	if (u->spec->vqual == NIL)
 		return;
@@ -424,7 +424,7 @@ setup_bq(UnRun *u, Relation host)
 static void
 setup_clauses(UnRun *u, Relation host)
 {
-	const SiftV6Spec *spec = u->spec;
+	const SiftAggSpec *spec = u->spec;
 	bool		bound;
 
 	if (u->x->where != NIL)
@@ -468,11 +468,11 @@ reads_virtual(Node *node, void *host)
  * the quals of the table over its stored columns, and the keys of the dimensions of a star join on columns of the index (keys), as the source decides them, so that it reads no unit their bounds
  * leave out (the batches are filtered by all the quals, and the pairs by the join, again)
  */
-static SiftV6Vexpr *
-source_quals(const UnRun *u, Relation host, ScanKey keys, int nkeys, SiftV6Input *in)
+static SiftAggVexpr *
+source_quals(const UnRun *u, Relation host, ScanKey keys, int nkeys, SiftAggInput *in)
 {
-	SiftV6Input probe = *in;
-	SiftV6Vexpr *vx = palloc0(sizeof(SiftV6Vexpr));
+	SiftAggInput probe = *in;
+	SiftAggVexpr *vx = palloc0(sizeof(SiftAggVexpr));
 	List	   *stored = NIL;
 
 	foreach_ptr(Node, q, u->x->where)
@@ -498,21 +498,21 @@ source_input(UnRun *u, Relation heap, Relation index)
 	else
 		sift_v6_input_init_rel(&u->in, index);
 	for (int i = 0; i < u->ncols; i++)
-		u->in.col[i] = (SiftV6InCol) {.attno = u->cols[i].attno,.typid = u->cols[i].typid,.scale = u->cols[i].scale,.type = col_vec_type(&u->cols[i])};
+		u->in.col[i] = (SiftAggInCol) {.attno = u->cols[i].attno,.typid = u->cols[i].typid,.scale = u->cols[i].scale,.type = col_vec_type(&u->cols[i])};
 	u->in.ncols = u->ncols;
 	u->has_elems = true;
 	for (int s = 0; s < u->nst; s++)
 	{
-		const SiftV6XElem *el = u->st[s].el;
+		const SiftAggXElem *el = u->st[s].el;
 
 		for (int c = 0; c < el->ncols; c++)
 			type[c] = un_vec_type(sift_v6_class(sift_v6_elem_read_type(el, c)));
 		memcpy(leaf, el->col_leaf, sizeof(leaf));
 		u->has_elems &= el->image != 0 ? sift_v1_image_spec(lay, el->group_leaf, el->image, type[0], &u->espec[s]) :
 			sift_v1_elem_spec(lay, el->group_leaf, el->ncols, leaf, type, el->col_kind, &u->espec[s]);
-		u->espec[s].objects = el->fn == SV6E_RECORDSET || el->fn == SV6E_PATH;
-		u->espec[s].null_arrays = el->fn == SV6E_UNNEST;
-		u->espec[s].none_is_null = el->fn != SV6E_PATH;
+		u->espec[s].objects = el->fn == SAGG_E_RECORDSET || el->fn == SAGG_E_PATH;
+		u->espec[s].null_arrays = el->fn == SAGG_E_UNNEST;
+		u->espec[s].none_is_null = el->fn != SAGG_E_PATH;
 		for (int c = 0; c < el->ncols; c++)
 		{
 			u->espec[s].child_int_bits[c] = (uint8) sift_v6_elem_int_bits(el, c);
@@ -526,13 +526,13 @@ static void
 stream_open(UnRun *u, int s)
 {
 	UnStream   *st = &u->st[s];
-	const SiftV6XElem *el = sift_v6_ext_stream(u->x, s);
+	const SiftAggXElem *el = sift_v6_ext_stream(u->x, s);
 	const Expr *arr = sift_v6_ext_stream_array(u->x, s);
 
 	st->el = el;
 	for (int c = 0; c < el->ncols; c++)
 		st->etype[c] = un_vec_type(sift_v6_class(el->col_type[c]));
-	if (el->fn == SV6E_UNNEST)
+	if (el->fn == SAGG_E_UNNEST)
 		get_typlenbyvalalign(el->type, &st->typlen, &st->typbyval, &st->typalign);
 	else if (!sift_v6_elem_fn_tests_only(el->fn))
 		st->rec = sift_v6_recfn_new(CurrentMemoryContext, el, sift_v6_ext_stream_names(u->x, s));
@@ -551,7 +551,7 @@ elem_zone(const UnRun *u)
 {
 	bool		calls = false;
 	const List *eqs = u->has_elems && !u->spec->is_table ? sift_v6_ext_required_elems(u->x, 0, &calls) : NIL;
-	const SiftV6XElem *el = &u->x->elem;
+	const SiftAggXElem *el = &u->x->elem;
 	SiftColPred *preds = palloc(Max(list_length(eqs), 1) * sizeof(SiftColPred));
 	SiftColValue *vals = palloc0((list_length(eqs) + 1) * sizeof(SiftColValue));
 	SiftColPred *held = palloc(2 * sizeof(SiftColPred));
@@ -573,7 +573,7 @@ elem_zone(const UnRun *u)
 }
 
 void
-sift_v1_unnest_open(UnRun *u, const SiftV6Spec *spec, SiftV6Group *g, Relation heap, Relation index, SiftV6ScanStats *stats, const SiftV6StarRun *star)
+sift_v1_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, SiftAggScanStats *stats, const SiftAggStarRun *star)
 {
 	*u = (UnRun) {.spec = spec};
 	u->row_slot = -1;
@@ -615,7 +615,7 @@ sift_v1_unnest_open(UnRun *u, const SiftV6Spec *spec, SiftV6Group *g, Relation h
 static void
 count_units(const UnRun *u)
 {
-	SiftV6GranCounts grans = {0};
+	SiftAggGranCounts grans = {0};
 
 	u->src->granules(u->src, &grans);
 	u->stats->grans += grans.read;
@@ -626,7 +626,7 @@ count_units(const UnRun *u)
 void
 sift_v1_unnest_read(UnRun *u, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const SiftV1Range *range)
 {
-	SiftV6Batch b;
+	SiftAggBatch b;
 	SiftV1Scan	scan = un_scan(u, range);
 
 	scan.cube = u->cube;
@@ -649,7 +649,7 @@ sift_v1_unnest_close(UnRun *u)
 }
 
 void
-sift_v1_unnest_run(const SiftV6Spec *spec, SiftV6Group *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftV6ScanStats *stats, SiftV6StarRun *star)
+sift_v1_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats, SiftAggStarRun *star)
 {
 	UnRun		run;
 

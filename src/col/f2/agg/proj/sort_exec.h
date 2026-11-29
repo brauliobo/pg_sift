@@ -20,24 +20,24 @@
 #include "col/f2/agg/proj/host.h"
 #include "col/f2/agg/proj/proj.h"
 
-typedef struct SiftV6SortScan SiftV6SortScan;
+typedef struct SiftAggSortScan SiftAggSortScan;
 
 /* Whether the row at tid is visible in the relation (a HOT chain followed from its root) and satisfies the statement's quals: for a row whose cells cannot judge them */
-typedef bool (*SiftV6SortVetFn) (void *arg, uint64 tid);
+typedef bool (*SiftAggSortVetFn) (void *arg, uint64 tid);
 
 /*
  * q is a row query: wants_rows, the columns it reads (nread, read: leaves), its ORDER BY (norder, order) and its limit (limit, -1: none). h->preds are its predicates, tested on the cells of every
  * row; their columns are read too. NULL: no projection answers the statement, read the relation (nothing was changed). Allocates in cx.
  */
-extern SiftV6SortScan *sift_v6_proj_sort_begin(const SiftV6ProjHost *h, const SiftV6ProjQuery *q, SiftV6SortVetFn vet, void *vet_arg, bool vet_all, MemoryContext cx);
+extern SiftAggSortScan *sift_v6_proj_sort_begin(const SiftAggProjHost *h, const SiftAggProjQuery *q, SiftAggSortVetFn vet, void *vet_arg, bool vet_all, MemoryContext cx);
 
 /* The next row: its address and one cell for each column of the relation, of which the columns the query reads are set (the others are NULL); valid until the next call. false after the last. */
-extern bool sift_v6_proj_sort_next(SiftV6SortScan *s, uint64 *tid, const SiftCell **row);
+extern bool sift_v6_proj_sort_next(SiftAggSortScan *s, uint64 *tid, const SiftCell **row);
 
-extern const char *sift_v6_proj_sort_name(const SiftV6SortScan *s);
+extern const char *sift_v6_proj_sort_name(const SiftAggSortScan *s);
 
 /* For EXPLAIN: projection parts read and how many of them were sought by their marks, base parts read from the relation, rows the relation's scan found, granules left out and read so far */
-typedef struct SiftV6SortStats
+typedef struct SiftAggSortStats
 {
 	int			nparts;
 	int			nseeked;
@@ -45,10 +45,10 @@ typedef struct SiftV6SortStats
 	int64		nrest_rows;
 	uint32		granules_skipped;
 	uint32		granules_read;
-} SiftV6SortStats;
+} SiftAggSortStats;
 
-extern SiftV6SortStats sift_v6_proj_sort_stats(const SiftV6SortScan *s);
+extern SiftAggSortStats sift_v6_proj_sort_stats(const SiftAggSortScan *s);
 
-extern void sift_v6_proj_sort_end(SiftV6SortScan *s);
+extern void sift_v6_proj_sort_end(SiftAggSortScan *s);
 
 #endif							/* SIFT_COL_F2_AGG_PROJ_SORT_EXEC_H */

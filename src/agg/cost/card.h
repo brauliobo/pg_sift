@@ -18,7 +18,7 @@
 #define SIFT_AGG_CARD_TRUST	0.5
 
 /* The clauses of a relation as the estimator's query: preds and vals are its storage; rest holds the clauses no predicate describes */
-typedef struct SiftV6CardQuery
+typedef struct SiftAggCardQuery
 {
 	SiftCardPred preds[SIFT_CARD_MAX_PREDS];
 	uint64	   *vals;
@@ -27,9 +27,9 @@ typedef struct SiftV6CardQuery
 	SiftCardQuery q;
 	List	   *rest;
 	const OpExpr *eq[SIFT_CARD_MAX_PREDS];	/* the clause of each equality to a constant */
-} SiftV6CardQuery;
+} SiftAggCardQuery;
 
-extern void sift_v6_card_query(const List *clauses, Index relid, const IndexOptInfo *ix, SiftV6CardQuery *out);
+extern void sift_v6_card_query(const List *clauses, Index relid, const IndexOptInfo *ix, SiftAggCardQuery *out);
 
 /* rel->rows from the statistics; false (rel untouched) when the estimate is not trusted or the relation is under row security */
 extern bool sift_v6_card_rel(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view);
@@ -51,7 +51,7 @@ extern double sift_v6_card_groups(PlannerInfo *root, RelOptInfo *rel, const Inde
 
 /* v6_cost.c: the rows of a relation from the statistics of its index (when trusted), the groups of its keys, and the cost of the aggregate scan */
 extern void sift_v6_card_apply_rel(PlannerInfo *root, RelOptInfo *rel);
-extern double sift_v6_preagg_answered(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *ix, const SiftV6Spec *spec);
+extern double sift_v6_preagg_answered(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec);
 /* range_join.c: the selectivity of each join clause `col <@ range` of rel against a list of constant ranges, from the statistics of the column */
 extern void sift_v6_range_join_rows(PlannerInfo *root, RelOptInfo *rel);
 /* The planned body of the common table expression a CTE scan of root reads; NULL when it is recursive or not planned as a subquery of its own */
@@ -73,20 +73,20 @@ extern double sift_v6_card_group_estimate(PlannerInfo *root, RelOptInfo *rel, co
 /* the bytes the table of the groups takes for each group it holds, over those of its slot and accumulators: a capacity of a power of two filled to 7/8, and the old table while it doubles */
 #define SIFT_AGG_GROUP_HEADROOM		1.75
 /* What the scan pays for the spill of the groups that do not fit the memory of a hash aggregate, priced as PostgreSQL prices its own; *need_bytes: the bytes of the groups */
-extern Cost sift_v6_group_spill_cost(const SiftV6Spec *spec, double groups, double rows, double *need_bytes);
-extern void sift_v6_agg_cost(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftV6Spec *spec, double groups, Cost *startup, Cost *total);
+extern Cost sift_v6_group_spill_cost(const SiftAggSpec *spec, double groups, double rows, double *need_bytes);
+extern void sift_v6_agg_cost(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec, double groups, Cost *startup, Cost *total);
 
 /* The inputs of that cost (agg/cost/model.h) for a scan that spreads over workers: the bytes decoded, the share of the decoded rows that pass the quals, and the open the workers do not share */
-typedef struct SiftV6AggPrice
+typedef struct SiftAggAggPrice
 {
 	SiftCostInputs in;
 	double		selectivity;
 	Cost		open;
 	double		rows_in_units;
 	double		granule_rows;	/* the rows of a granule of the index: what a participant of a parallel scan claims at a time */
-} SiftV6AggPrice;
+} SiftAggAggPrice;
 
-extern SiftV6AggPrice sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftV6Spec *spec, double groups);
+extern SiftAggAggPrice sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec, double groups);
 
 /*
  * The price of reading the columns a scan of the relation needs: those of its quals, and key (a join key the scan tests on every row of the granules the zones leave; 0: none), on the rows of

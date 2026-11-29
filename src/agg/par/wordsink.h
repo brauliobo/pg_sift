@@ -34,8 +34,8 @@ typedef struct SiftParWordShape
 } SiftParWordShape;
 
 /* Whether the statement is one whose rows leave its pipe as words: no sets, bins, filters or derived columns; keys and the arguments of COUNT and of SUM and AVG of int2 and int4 that are
- * the columns of the index as the pipe gathers them, or of the source `via` (SV6SRC_DIM, SV6SRC_ELEM); the text keys of that source (of the index too when attr_text) */
-extern bool sift_par_word_shape(const SiftV6Spec *spec, SiftV6Src via, bool attr_text, SiftParWordShape *sh);
+ * the columns of the index as the pipe gathers them, or of the source `via` (SAGG_SRC_DIM, SAGG_SRC_ELEM); the text keys of that source (of the index too when attr_text) */
+extern bool sift_par_word_shape(const SiftAggSpec *spec, SiftAggSrc via, bool attr_text, SiftParWordShape *sh);
 
 typedef struct SiftParWords SiftParWords;
 
@@ -43,7 +43,7 @@ typedef struct SiftParWords SiftParWords;
 extern SiftParWords *sift_par_words_new(MemoryContext cx, const SiftParWordShape *sh, uint32 cap);
 /* An item starts */
 extern void sift_par_words_reset(SiftParWords *w);
-/* The SiftV6BatchFn of the pipe: its arg is the SiftParWords */
+/* The SiftAggBatchFn of the pipe: its arg is the SiftParWords */
 extern void sift_par_words_sink(void *w, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec);
 /* The item ended or a batch of it was refused: false with err filled (SIFT_ERR_SERIAL, SIFT_ERR_ARENA_FULL), or the words of the rows of the item */
 extern bool sift_par_words_halted(const SiftParWords *w);

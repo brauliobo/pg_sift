@@ -51,7 +51,7 @@ join_kind(PlannerInfo *root, Index elem_rti, bool *left)
 /* what the batches of the scan compute is the month of a date column (the one binning of a key the scan of an unnest does), float8 arithmetic of arguments (agg/plan/rewrite.h) and the PostgreSQL
  * expressions of keys and arguments over the columns of the pairs (v6_pg_expr.h), and no other */
 static bool
-computes_only_months(const SiftV6Spec *s)
+computes_only_months(const SiftAggSpec *s)
 {
 	for (int b = 0; b < s->nbins; b++)
 		if (s->bin[b].stride_us != SIFT_DATEBIN_MONTH || s->key[s->bin[b].key].typid != DATEOID)
@@ -91,14 +91,14 @@ sift_v6_quals_in_order(PlannerInfo *root, List *infos)
 
 /* a column of the table the scan gives as a datum: a key or argument the pipe computes (its derive) is a datum of its own, from the vectors of its inputs */
 static bool
-table_datum(const SiftV6Col *c)
+table_datum(const SiftAggCol *c)
 {
-	return c->src == SV6SRC_ATTR && c->derive == 0 && sift_v6_col_class(c) == SV6C_DATUM;
+	return c->src == SAGG_SRC_ATTR && c->derive == 0 && sift_v6_col_class(c) == SAGG_C_DATUM;
 }
 
 /* a sift_table's rows reach the pairs as the vectors of its scan, which hold the native classes: no datum and no binning */
 static bool
-table_rows_ok(const SiftV6Spec *s)
+table_rows_ok(const SiftAggSpec *s)
 {
 	if (s->nbins > 0)
 		return false;
@@ -111,18 +111,18 @@ table_rows_ok(const SiftV6Spec *s)
 	return true;
 }
 
-typedef bool (*ColTest) (const SiftV6Col *c);
+typedef bool (*ColTest) (const SiftAggCol *c);
 
 /* a column the scan reads, not one it computes: a computed one passes by its inputs */
 static bool
-read_passes(const SiftV6Col *c, ColTest test)
+read_passes(const SiftAggCol *c, ColTest test)
 {
 	return c->derive == 0 && test(c);
 }
 
 /* a column the statement reads from the table, its fact or the elements, passes test: the keys, the arguments, the FILTER columns, the inputs of what the scan computes and of the residual of a join */
 static bool
-any_col(const SiftV6Spec *s, ColTest test)
+any_col(const SiftAggSpec *s, ColTest test)
 {
 	for (int i = 0; i < s->nkeys; i++)
 		if (read_passes(&s->key[i], test))
@@ -138,7 +138,7 @@ any_col(const SiftV6Spec *s, ColTest test)
 			return true;
 	for (int k = 0; k < s->nderive; k++)
 	{
-		SiftV6PgItem it;
+		SiftAggPgItem it;
 
 		if (s->derive[k].kind != SVD_PG_EXPR)
 		{
@@ -159,7 +159,7 @@ any_col(const SiftV6Spec *s, ColTest test)
 
 /* the scan of an unnest reads the values of the leaves of its columns and whether a document has a key, not the type each row's chunk keeps of a key (jsonb_typeof(doc -> 'key')) */
 static bool
-is_type_tag(const SiftV6Col *c)
+is_type_tag(const SiftAggCol *c)
 {
 	return c->jtype && c->typid != BOOLOID;
 }
@@ -169,40 +169,40 @@ is_type_tag(const SiftV6Col *c)
  * computes from its inputs, which are tested themselves, are no column of the table)
  */
 static bool
-is_untyped(const SiftV6Col *col)
+is_untyped(const SiftAggCol *col)
 {
-	const SiftV6Col c = sift_v6_vatt_is_json(col->attno) ? sift_v6_vatt_col(col->attno, col->attno, col->typid, col->scale) : *col;
-	const SiftV6Class cls = sift_v6_col_class(&c);
+	const SiftAggCol c = sift_v6_vatt_is_json(col->attno) ? sift_v6_vatt_col(col->attno, col->attno, col->typid, col->scale) : *col;
+	const SiftAggClass cls = sift_v6_col_class(&c);
 
-	if (col->src != SV6SRC_ATTR || col->derive != 0 || sift_v6_col_is_flag(col))
+	if (col->src != SAGG_SRC_ATTR || col->derive != 0 || sift_v6_col_is_flag(col))
 		return false;
-	return is_type_tag(&c) || (c.attno >= SIFT_AGG_JLEAF_VATT && c.jleaf == 0) || cls == SV6C_DATUM || cls == SV6C_NONE;
+	return is_type_tag(&c) || (c.attno >= SIFT_AGG_JLEAF_VATT && c.jleaf == 0) || cls == SAGG_C_DATUM || cls == SAGG_C_NONE;
 }
 
 /* a numeric of the table the scan reads as datums: the batches of an unnest hold a numeric as its scaled integer (sift_v6_unnest_class) */
 static bool
-is_datum_numeric(const SiftV6Col *c)
+is_datum_numeric(const SiftAggCol *c)
 {
-	return c->src == SV6SRC_ATTR && c->typid == NUMERICOID && c->scale == SIFT_AGG_SCALE_DATUM;
+	return c->src == SAGG_SRC_ATTR && c->typid == NUMERICOID && c->scale == SIFT_AGG_SCALE_DATUM;
 }
 
 /* a whole array of the table: the batches of an unnest hold its elements, no vector of the array */
 static bool
-is_whole_array(const SiftV6Col *c)
+is_whole_array(const SiftAggCol *c)
 {
-	return c->src == SV6SRC_ATTR && c->derive == 0 && !sift_v6_col_is_flag(c) && !sift_v6_vatt_is_json(c->attno) && type_is_array(c->typid);
+	return c->src == SAGG_SRC_ATTR && c->derive == 0 && !sift_v6_col_is_flag(c) && !sift_v6_vatt_is_json(c->attno) && type_is_array(c->typid);
 }
 
 /* the store scans the elements of an array (SiftJsonbOps) and reads the columns of the table the statement names beside them */
 static bool
-store_reads_cols(const V6Plan *p)
+store_reads_cols(const AggPlan *p)
 {
 	return p->ops->jsonb != NULL && !any_col(&p->spec, is_datum_numeric) && !any_col(&p->spec, is_whole_array) && (p->ops->jsonb->exact_values || !any_col(&p->spec, is_untyped));
 }
 
 /* every row of a table the scan reads again by its address: its arrays are read as the rows the leaves cannot hold */
 static void
-rows_from_heap(SiftV6Ext *x)
+rows_from_heap(SiftAggExt *x)
 {
 	x->elem.group_leaf = -1;
 	for (int s = 0; s < x->nstreams; s++)
@@ -210,7 +210,7 @@ rows_from_heap(SiftV6Ext *x)
 }
 
 bool
-sift_v6_unnest_where(V6Plan *p)
+sift_v6_unnest_where(AggPlan *p)
 {
 	SiftClause	clause;
 
@@ -231,13 +231,13 @@ sift_v6_unnest_where(V6Plan *p)
 
 /* the batch quals of the table read their columns as the vectors of the batches of the unnest, which hold the native classes only (a whole array or document is no such vector) */
 static bool
-vquals_native(const V6Plan *p)
+vquals_native(const AggPlan *p)
 {
 	foreach_node(Var, v, pull_var_clause((Node *) p->spec.vqual, PVC_RECURSE_PLACEHOLDERS))
 	{
-		const SiftV6Class cls = sift_v6_unnest_class(v->vartype);
+		const SiftAggClass cls = sift_v6_unnest_class(v->vartype);
 
-		if (!sift_v6_vatt_is_json(v->varattno) && (cls == SV6C_DATUM || cls == SV6C_NONE))
+		if (!sift_v6_vatt_is_json(v->varattno) && (cls == SAGG_C_DATUM || cls == SAGG_C_NONE))
 			return false;
 	}
 	return true;
@@ -245,35 +245,35 @@ vquals_native(const V6Plan *p)
 
 /* the compiled statement is one the scan of an unnest computes over the columns its source gives */
 static bool
-unnest_computes(const V6Plan *p)
+unnest_computes(const AggPlan *p)
 {
 	return (!p->is_table || table_rows_ok(&p->spec)) && computes_only_months(&p->spec) && p->spec.jsonqual == NIL && store_reads_cols(p) && vquals_native(p);
 }
 
 /* the statement compiled on the index to what the scan of an unnest computes */
 bool
-sift_v6_unnest_compile(V6Plan *p, GroupPathExtraData *extra, List *group_exprs)
+sift_v6_unnest_compile(AggPlan *p, GroupPathExtraData *extra, List *group_exprs)
 {
 	return sift_v6_compile_on(p, extra, group_exprs) && unnest_computes(p);
 }
 
 /* what the unnest scan needs of the compiled statement besides its columns: the quals of the element and of the table run on the batches */
 bool
-sift_v6_unnest_ready(V6Plan *p)
+sift_v6_unnest_ready(AggPlan *p)
 {
 	return unnest_computes(p) && !any_col(&p->spec, is_type_tag) && sift_v6_unnest_elem_quals(p) && sift_v6_unnest_where(p);
 }
 
 /* the pairs the filter of an aggregate drops are not skipped by an argument PostgreSQL computes for every pair: as the CASE of its filter, the executor leaves them out of the argument; the members of jsonb_each of a map are float8 leaves, a cast of one that raises is the statement's error only where an expression reads it (agg/unnest/late.h), and its filter is a clause of the pairs */
 Aggref *
-sift_v6_unnest_filter_as_case(const V6Plan *p, Aggref *a)
+sift_v6_unnest_filter_as_case(const AggPlan *p, Aggref *a)
 {
 	TargetEntry *te;
 	CaseWhen   *when;
 	CaseExpr   *c;
 	Aggref	   *plain;
 
-	if (p->elem_rel == NULL || (p->xseed != NULL && p->xseed->elem.fn >= SV6E_EACH) || a->aggfilter == NULL || list_length(a->args) != 1 || a->aggdistinct != NIL || a->aggorder != NIL)
+	if (p->elem_rel == NULL || (p->xseed != NULL && p->xseed->elem.fn >= SAGG_E_EACH) || a->aggfilter == NULL || list_length(a->args) != 1 || a->aggdistinct != NIL || a->aggorder != NIL)
 		return a;
 	te = linitial_node(TargetEntry, a->args);
 	if (IsA(te->expr, Var) || exprType((Node *) te->expr) != FLOAT8OID ||
@@ -315,9 +315,9 @@ quals_of(const List *quals, bool params)
  * again by their address, the leaf of the declared list of the column
  */
 static int
-lengths_leaf(const V6Plan *p)
+lengths_leaf(const AggPlan *p)
 {
-	const SiftV6XElem *e = &p->xseed->elem;
+	const SiftAggXElem *e = &p->xseed->elem;
 
 	if (e->image)
 		return sift_col_def_arrlen_head(&p->leaves.schema->cols[e->group_leaf]) ? e->group_leaf + 1 : -1;
@@ -329,7 +329,7 @@ lengths_leaf(const V6Plan *p)
  * array in the index or the table says how many elements a row has (rows with no array have none)
  */
 static double
-elems_per_row(const V6Plan *p)
+elems_per_row(const AggPlan *p)
 {
 	const SiftCardStatsView *v = sift_v6_rel_card_view(p->relid, p->is_table);
 	const int	gl = lengths_leaf(p);
@@ -339,7 +339,7 @@ elems_per_row(const V6Plan *p)
 }
 
 double
-sift_v6_unnest_rows(const V6Plan *p, const RelOptInfo *input_rel)
+sift_v6_unnest_rows(const AggPlan *p, const RelOptInfo *input_rel)
 {
 	const double per_row = elems_per_row(p);
 
@@ -350,19 +350,19 @@ sift_v6_unnest_rows(const V6Plan *p, const RelOptInfo *input_rel)
 
 /* the leaf of the statistics a key reads: the leaf of a key of a document, the column of an element, the first leaf of an attribute of the index; -1: none */
 static int
-key_leaf(const V6Plan *p, const SiftV6Col *k)
+key_leaf(const AggPlan *p, const SiftAggCol *k)
 {
 	if (k->derive > 0 || k->jmember > 0 || k->jtype)
 		return -1;
 	if (k->jleaf > 0)
 		return k->jleaf - 1;
-	if (k->src == SV6SRC_ELEM)
+	if (k->src == SAGG_SRC_ELEM)
 		return k->slot < p->xseed->elem.ncols && !p->xseed->elem.image ? p->xseed->elem.col_leaf[k->slot] : -1;
-	return k->src == SV6SRC_ATTR && p->index != NULL ? sift_v6_rel_card_leaf(p->index->indexoid, k->attno - 1) : -1;
+	return k->src == SAGG_SRC_ATTR && p->index != NULL ? sift_v6_rel_card_leaf(p->index->indexoid, k->attno - 1) : -1;
 }
 
 double
-sift_v6_unnest_floor_groups(const V6Plan *p, double input_rows)
+sift_v6_unnest_floor_groups(const AggPlan *p, double input_rows)
 {
 	const SiftCardStatsView *v = sift_v6_rel_card_view(p->relid, p->is_table);
 	const double per_row = p->xseed != NULL && p->elem_rel != NULL ? elems_per_row(p) : -1,
@@ -388,10 +388,10 @@ sift_v6_unnest_floor_groups(const V6Plan *p, double input_rows)
 
 /* the rows whose array or one of whose elements the leaves cannot hold: the most of the leaves of the array the statement reads, as the store counts them (agg/cost/card_est.h) */
 static double
-unheld_rows(const V6Plan *p)
+unheld_rows(const AggPlan *p)
 {
 	const SiftCardStatsView *v = sift_v6_rel_card_view(p->relid, p->is_table);
-	const SiftV6XElem *e = &p->xseed->elem;
+	const SiftAggXElem *e = &p->xseed->elem;
 	double		rows = 0;
 
 	for (int c = -1; v != NULL && c < e->ncols; c++)
@@ -410,7 +410,7 @@ unheld_rows(const V6Plan *p)
  * is read again for it
  */
 static Cost
-reread_cost(const V6Plan *p)
+reread_cost(const AggPlan *p)
 {
 	const double rows = p->xseed->elem.group_leaf >= 0 ? unheld_rows(p) : p->heap_rows ? p->rel->tuples : p->rel->rows;
 	const Path *fn = p->elem_rel->cheapest_total_path;
@@ -432,7 +432,7 @@ reread_cost(const V6Plan *p)
  * qual of $n, as the rows of the normal plan do: priced for every row against a normal plan priced for the guess, the scan lost to a plan it runs in half the time (col/agg/generic)
  */
 Cost
-sift_v6_unnest_pairs_cost(const V6Plan *p, const RelOptInfo *input_rel)
+sift_v6_unnest_pairs_cost(const AggPlan *p, const RelOptInfo *input_rel)
 {
 	const List *quals = p->rel->baserestrictinfo;
 	const double sel = Max(clauselist_selectivity(p->root, quals_of(quals, false), 0, JOIN_INNER, NULL), p->rel->rows / Max(p->rel->tuples, 1.0)),
@@ -443,15 +443,15 @@ sift_v6_unnest_pairs_cost(const V6Plan *p, const RelOptInfo *input_rel)
 	int			heavy = 0;
 
 	for (int j = 0; p->spec.nkeys > 0 && j < p->spec.naggs; j++)
-		heavy += sift_v6_kind_distinct(p->spec.agg[j].kind) || p->spec.agg[j].kind == SV6_PCT_CONT;
+		heavy += sift_v6_kind_distinct(p->spec.agg[j].kind) || p->spec.agg[j].kind == SAGG_PCT_CONT;
 	return (pairs * Min(keys, read) * (1 + HEAVY_AGG_PAIR_FACTOR * heavy) + read * guess * p->rel->tuples * PULL_ROW_OPS) * cpu_operator_cost + reread_cost(p);
 }
 
 static void
 try_fact(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, RelOptInfo *fact, RelOptInfo *elem_rel, GroupPathExtraData *extra, List *group_exprs)
 {
-	SiftV6ElemRte rte;
-	SiftV6RelSource *src;
+	SiftAggElemRte rte;
+	SiftAggRelSource *src;
 	int			nsrc;
 	bool		left;
 
@@ -460,7 +460,7 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, RelOp
 	src = sift_v6_rel_sources_alloc(root, fact, &nsrc);
 	for (int i = 0; i < nsrc; i++)
 	{
-		V6Plan		p = {.root = root,.rel = fact,.out = output_rel};
+		AggPlan		p = {.root = root,.rel = fact,.out = output_rel};
 		Relation	rel = sift_v6_source_open(src[i].reloid, src[i].is_table, AccessShareLock, NULL);
 
 		if (sift_v6_plan_bind(&p, &src[i], rel) && sift_v6_unnest_seed(&p, elem_rel, &rte, left))

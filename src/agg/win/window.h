@@ -20,10 +20,10 @@
 #include "agg/win/partsort.h"
 #include "agg/vexpr.h"
 
-struct SiftV6Winx;
+struct SiftAggWinx;
 struct SiftWinCarry;
 
-typedef struct SiftV6WindowSpec
+typedef struct SiftAggWindowSpec
 {
 	Oid			indexoid;
 	Index		rti;
@@ -33,12 +33,12 @@ typedef struct SiftV6WindowSpec
 	int			arg_slot[SIFT_WIN_MAX_FUNCS];
 	Oid			arg_typid[SIFT_WIN_MAX_FUNCS];
 	Oid			res_typid[SIFT_WIN_MAX_FUNCS];
-	struct SiftV6Winx *winx;	/* a function has a FILTER or a numeric argument: SiftWinx runs the window (v6_winx_glue.h), win has only its keys and the number of functions */
+	struct SiftAggWinx *winx;	/* a function has a FILTER or a numeric argument: SiftWinx runs the window (v6_winx_glue.h), win has only its keys and the number of functions */
 	bool		partsort;		/* the parts are sorted by the PARTITION BY keys only: each partition is sorted by the window order as it is read (v6_win_partsort.h) */
 	bool		regroup;		/* with partsort: the parts are not sorted by the keys either: the rows of each partition are put together first (v6_win_par.h) */
 	bool		empty;			/* the run condition of this execution lets no row pass */
 	SiftWinPsSpec ps;
-} SiftV6WindowSpec;
+} SiftAggWindowSpec;
 
 extern PGDLLIMPORT const CustomScanMethods sift_agg_v6_window_plan_methods;
 
@@ -48,13 +48,13 @@ extern Plan *sift_agg_v6_window_plan_path(PlannerInfo *root, RelOptInfo *rel, Cu
 /* A window with no PARTITION BY over parts not sorted by its order (agg/win/whole.c): do the rows it holds fit the memory of the sort, and what the sort costs */
 /* the first rows of each partition the engine reads: the K of a ROW_NUMBER <= K, 0 (all of them) for the other functions */
 static inline uint64
-sift_v6_window_keep(const SiftV6WindowSpec *spec)
+sift_v6_window_keep(const SiftAggWindowSpec *spec)
 {
 	return spec->win.topk.active && spec->win.funcs[spec->win.topk.func].kind == SWIN_ROW_NUMBER ? spec->win.topk.k : 0;
 }
 
-extern bool sift_v6_window_whole_fits(const SiftV6WindowSpec *spec, const SiftV6Input *in, double rows);
-extern Cost sift_v6_window_whole_cost(const SiftV6WindowSpec *spec, double rows);
+extern bool sift_v6_window_whole_fits(const SiftAggWindowSpec *spec, const SiftAggInput *in, double rows);
+extern Cost sift_v6_window_whole_cost(const SiftAggWindowSpec *spec, double rows);
 
 /* A finished plan node (after set_plan_refs): of a Sift Window, the scan tlist with each WindowFunc as a call EXPLAIN prints (agg/win/tlist.c) */
 extern void sift_v6_window_finish_tlist(Plan *plan);
@@ -64,20 +64,20 @@ extern void sift_v6_window_finish_tlist(Plan *plan);
  * does not run it. The planner and the executor make the spec by this one function. params: the values of this execution, NULL when the plan is made (a parameter bound
  * is taken as 1 then).
  */
-extern bool sift_v6_window_spec(const List *priv, SiftV6Input *in, ParamListInfo params, SiftV6WindowSpec *out);
+extern bool sift_v6_window_spec(const List *priv, SiftAggInput *in, ParamListInfo params, SiftAggWindowSpec *out);
 
 /* A spec that sorts partitions, once every column of the input is known (the surrogate columns of the sorted source follow them): the keys of the engine become the surrogates */
-extern void sift_v6_window_partsort(SiftV6WindowSpec *spec, const SiftV6Input *in);
+extern void sift_v6_window_partsort(SiftAggWindowSpec *spec, const SiftAggInput *in);
 
 /* The result f of the engine as the Datum of its PostgreSQL type: a sum or a count that leaves int8 raises what PostgreSQL raises */
-extern Datum sift_v6_window_datum(const SiftV6WindowSpec *spec, int f, const SiftWinVal *v);
+extern Datum sift_v6_window_datum(const SiftAggWindowSpec *spec, int f, const SiftWinVal *v);
 
-typedef struct SiftV6WindowRun SiftV6WindowRun;
+typedef struct SiftAggWindowRun SiftAggWindowRun;
 
 /* The engine over the source (which gives the rows that pass the WHERE clauses, sorted by the keys), in the memory context cxt: the rows come out by step, one batch of the input at a time, each to emit; false once the input is out */
-extern SiftV6WindowRun *sift_v6_window_open(MemoryContext cxt, const SiftV6WindowSpec *spec, SiftV6Source *src, struct SiftWinCarry *carry, SiftWinEmit emit, void *emit_arg);
-extern bool sift_v6_window_step(SiftV6WindowRun *r);
-extern const SiftWinStats *sift_v6_window_stats(const SiftV6WindowRun *r);
-extern void sift_v6_window_close(SiftV6WindowRun *r);
+extern SiftAggWindowRun *sift_v6_window_open(MemoryContext cxt, const SiftAggWindowSpec *spec, SiftAggSource *src, struct SiftWinCarry *carry, SiftWinEmit emit, void *emit_arg);
+extern bool sift_v6_window_step(SiftAggWindowRun *r);
+extern const SiftWinStats *sift_v6_window_stats(const SiftAggWindowRun *r);
+extern void sift_v6_window_close(SiftAggWindowRun *r);
 
 #endif							/* SIFT_AGG_WIN_WINDOW_H */

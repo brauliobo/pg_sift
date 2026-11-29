@@ -15,7 +15,7 @@ sift_v1_src_bridge_begin(SiftV1Src *s, const SiftTidBridge *bridge)
 }
 
 bool
-sift_v1_src_bridge_narrow(SiftV1Src *s, SiftV6Batch *b)
+sift_v1_src_bridge_narrow(SiftV1Src *s, SiftAggBatch *b)
 {
 	const int	words = (b->n + 63) / 64;
 	uint64		live[SIFT_VEC_WORDS],

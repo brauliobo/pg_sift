@@ -14,28 +14,28 @@
 #define LINE(n)		TYPEALIGN(BLOCK_ALIGN, (n))
 
 uint32
-sift_v6_par_radix_parts(SiftV6ParStrategy strategy, int nworkers)
+sift_v6_par_radix_parts(SiftAggParStrategy strategy, int nworkers)
 {
-	if (strategy == SV6P_RADIX_UNGROUPED_DIST)
+	if (strategy == SAGG_P_RADIX_UNGROUPED_DIST)
 		return SIFT_PAR_DIST_PARTS;
 	return nworkers >= SIFT_PAR_WIDE_WORKERS ? SIFT_PAR_RADIX_PARTS_WIDE : SIFT_PAR_RADIX_PARTS;
 }
 
 /* The chunks of the partitions for the bytes the run is expected to hand over (v6_par_node.c, at most work_mem * hash_mem_multiplier); the two-stage strategy holds states, not groups, so it takes a half, at most SIFT_PAR_RING_MAX_BYTES */
 uint32
-sift_v6_par_chunks(SiftV6ParStrategy strategy, double expected_bytes)
+sift_v6_par_chunks(SiftAggParStrategy strategy, double expected_bytes)
 {
-	if (strategy == SV6P_TWO_STAGE)
+	if (strategy == SAGG_P_TWO_STAGE)
 		return (uint32) Max(SIFT_PAR_RADIX_PARTS, Min(expected_bytes / 2, (double) SIFT_PAR_RING_MAX_BYTES) / SIFT_RADIX_CHUNK_SIZE);
 	/* MEM[MEM-AGG-18]: parallel DSM chunk pool (the expected bytes, at most SIFT_PAR_DSM_MAX=256MiB, in SIFT_RADIX_CHUNK_SIZE chunks: a pool short of them sends the partitions to temporary files) */
 	return (uint32) Max(16, Min(4096, Min(expected_bytes, (double) SIFT_PAR_DSM_MAX) / SIFT_RADIX_CHUNK_SIZE));
 }
 
 static void
-lay_out(const SiftV6ParShape *sh, SiftV6ParDsmHdr *h)
+lay_out(const SiftAggParShape *sh, SiftAggParDsmHdr *h)
 {
 	const Size	participants = (Size) sh->nworkers + 1;
-	Size		at = LINE(sizeof(SiftV6ParDsmHdr));
+	Size		at = LINE(sizeof(SiftAggParDsmHdr));
 
 	h->parts_off = at;
 	at = LINE(at + mul_size(sh->n_parts, sh->part_ref_bytes));
@@ -48,23 +48,23 @@ lay_out(const SiftV6ParShape *sh, SiftV6ParDsmHdr *h)
 	h->plain_off = at;
 	at = LINE(at + mul_size(participants, sh->plain_slot_bytes));
 	h->stats_off = at;
-	at = LINE(at + mul_size(participants, sizeof(SiftV6ParWorkerStats)));
+	at = LINE(at + mul_size(participants, sizeof(SiftAggParWorkerStats)));
 	h->lookup_off = at;
 	h->lookup_bytes = sh->lookup_bytes;
 	h->total_bytes = LINE(at + sh->lookup_bytes);
 }
 
 Size
-sift_v6_par_dsm_size(const SiftV6ParShape *sh)
+sift_v6_par_dsm_size(const SiftAggParShape *sh)
 {
-	SiftV6ParDsmHdr h;
+	SiftAggParDsmHdr h;
 
 	lay_out(sh, &h);
 	return h.total_bytes + BLOCK_ALIGN;
 }
 
 static void
-init_shared_words(SiftV6ParDsmHdr *h)
+init_shared_words(SiftAggParDsmHdr *h)
 {
 	BarrierInit(&h->phase_barrier, 0);
 	pg_atomic_init_u32(&h->next_pid, 0);
@@ -78,18 +78,18 @@ init_shared_words(SiftV6ParDsmHdr *h)
 }
 
 /* The block a worker finds in the chunk the leader initialized */
-SiftV6ParDsmHdr *
+SiftAggParDsmHdr *
 sift_v6_par_dsm_block(void *chunk)
 {
-	return (SiftV6ParDsmHdr *) LINE(chunk);
+	return (SiftAggParDsmHdr *) LINE(chunk);
 }
 
-SiftV6ParDsmHdr *
-sift_v6_par_dsm_init(void *raw, dsm_segment *seg, const SiftV6ParShape *sh, const uint32 *granules)
+SiftAggParDsmHdr *
+sift_v6_par_dsm_init(void *raw, dsm_segment *seg, const SiftAggParShape *sh, const uint32 *granules)
 {
-	SiftV6ParDsmHdr *h = sift_v6_par_dsm_block(raw);
+	SiftAggParDsmHdr *h = sift_v6_par_dsm_block(raw);
 
-	Assert(sh->strategy != SV6P_SERIAL && sh->n_dist <= SIFT_PAR_MAX_DIST);
+	Assert(sh->strategy != SAGG_P_SERIAL && sh->n_dist <= SIFT_PAR_MAX_DIST);
 	memset(h, 0, sizeof(*h));
 	lay_out(sh, h);
 	memset((char *) h + h->plain_off, 0, h->lookup_off - h->plain_off);
@@ -114,7 +114,7 @@ sift_v6_par_dsm_init(void *raw, dsm_segment *seg, const SiftV6ParShape *sh, cons
 
 /* A rescan: the scan starts again from the same parts. The files of the scan before it are gone and the new ones carry the next generation in their names. */
 void
-sift_v6_par_dsm_reinit(SiftV6ParDsmHdr *h, const uint32 *granules)
+sift_v6_par_dsm_reinit(SiftAggParDsmHdr *h, const uint32 *granules)
 {
 	memset((char *) h + h->plain_off, 0, h->lookup_off - h->plain_off);
 	init_shared_words(h);

@@ -1,5 +1,5 @@
 /*
- * col/v1_engine/store_ops_unnest_test.c - the tests of the elements of a row's array (SiftV6Ext.test: EXISTS, jsonpath) over Format 1: the rows of a batch whose array the leaves hold are decided on the
+ * col/v1_engine/store_ops_unnest_test.c - the tests of the elements of a row's array (SiftAggExt.test: EXISTS, jsonpath) over Format 1: the rows of a batch whose array the leaves hold are decided on the
  * element columns (agg/unnest/test.h), each row once with a flag for each test; the others are decided from their heap row, which gives the answers and the errors of PostgreSQL.
  */
 /* check-memory: allow-allocs every array here follows the columns of one statement, not the rows of the table */
@@ -34,7 +34,7 @@ sift_v1_unnest_setup_tests(UnRun *u)
 static void
 elem_vecs(const UnRun *u, int s, const SiftV1ElemBatch *eb, SiftVec *ev)
 {
-	const SiftV6XElem *el = sift_v6_ext_stream(u->x, s);
+	const SiftAggXElem *el = sift_v6_ext_stream(u->x, s);
 
 	for (int c = 0; c < el->ncols; c++)
 		ev[c] = sift_v6_elem_col_vec(el, c, u->st[s].etype[c], eb->child_data[c], eb->child_valid[c], eb->layout.n_elems, u->bcx);
@@ -60,18 +60,18 @@ fill_flags(UnRun *u, uint32 n)
 
 /* the tests of the rows of the batch the layouts hold, and the rows of those that fail one the statement keeps its rows by leave the batch; the others are the heap's */
 void
-sift_v1_unnest_decide_tests(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *const *eb)
+sift_v1_unnest_decide_tests(UnRun *u, const SiftAggBatch *b, const SiftV1ElemBatch *const *eb)
 {
 	const uint32 words = (b->n + 63) / 64;
 	SiftVec		ev[SIFT_AGG_XSTREAMS][SIFT_AGG_XELEM_COLS];
-	SiftV6StreamIn in[SIFT_AGG_XSTREAMS];
+	SiftAggStreamIn in[SIFT_AGG_XSTREAMS];
 
 	MemoryContextReset(u->bcx);
 	memset(u->held, 0, sizeof(u->held));
 	for (int s = 0; eb != NULL && s < u->nst; s++)
 	{
 		elem_vecs(u, s, eb[s], ev[s]);
-		in[s] = (SiftV6StreamIn) {.lay = &eb[s]->layout,.doc_valid = eb[s]->doc_valid,.ev = ev[s]};
+		in[s] = (SiftAggStreamIn) {.lay = &eb[s]->layout,.doc_valid = eb[s]->doc_valid,.ev = ev[s]};
 	}
 	for (uint32 w = 0; eb != NULL && w < words; w++)
 		u->held[w] = u->bs.mask[w] & ~u->poison[w];
@@ -79,7 +79,7 @@ sift_v1_unnest_decide_tests(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatc
 		sift_v6_row_tests_eval(u->tests, in, b->col, u->outer_slot, u->held, u->yes, u->known);
 	for (int k = 0; k < u->ntests; k++)
 	{
-		const SiftV6XTest *xt = &u->x->test[k];
+		const SiftAggXTest *xt = &u->x->test[k];
 
 		for (uint32 w = 0; w < words; w++)
 		{
@@ -92,7 +92,7 @@ sift_v1_unnest_decide_tests(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatc
 }
 
 void
-sift_v1_unnest_emit_tested(UnRun *u, const SiftV6Batch *b)
+sift_v1_unnest_emit_tested(UnRun *u, const SiftAggBatch *b)
 {
 	const uint32 words = (b->n + 63) / 64;
 	uint32		m = 0;
@@ -145,7 +145,7 @@ static void
 heap_stream_flags(UnRun *u, int s, const bool *elems, bool *yes, ErrorData **err)
 {
 	SiftVec		ev[SIFT_AGG_XELEM_COLS] = {0};
-	SiftV6RecFn *rec = u->st[s].rec;
+	SiftAggRecFn *rec = u->st[s].rec;
 	ErrorData **late = NULL;
 	const uint32 nel = sift_v1_unnest_heap_elems(u, s, ev, sift_v6_stream_joined(u->x, s) ? err : NULL);
 
@@ -201,7 +201,7 @@ heap_flags(UnRun *u, bool *yes, bool *known, ErrorData **err)
 }
 
 static bool
-need_met(const SiftV6XTest *xt, bool yes, bool known)
+need_met(const SiftAggXTest *xt, bool yes, bool known)
 {
 	return xt->need == 0 || (xt->need == 1 ? yes : xt->nullable ? known && !yes : !yes);
 }

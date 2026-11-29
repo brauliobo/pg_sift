@@ -70,17 +70,17 @@
 #include "table/dispatch.h"
 #include "core/catname.h"
 
-SiftV6Rel
-sift_v6_plan_rel(const V6Plan *p)
+SiftAggRel
+sift_v6_plan_rel(const AggPlan *p)
 {
-	return (SiftV6Rel) {.relid = p->rel->relid,.reloid = p->relid,.index = p->index,.colrel = p->colrel,.table = p->is_table ? &p->sch : NULL,.ops = p->ops,.notnull = sift_v6_plan_rows_notnull(p),
+	return (SiftAggRel) {.relid = p->rel->relid,.reloid = p->relid,.index = p->index,.colrel = p->colrel,.table = p->is_table ? &p->sch : NULL,.ops = p->ops,.notnull = sift_v6_plan_rows_notnull(p),
 	.int_casts = p->ops != NULL && p->ops->jsonb != NULL && p->ops->jsonb->int_casts && (p->members || p->ops->jsonb->exact_values)};
 }
 
 const CustomPathMethods sift_agg_group_path_methods = {"Sift Aggregate", sift_agg_v6_plan_path, NULL};
 
 static void
-scan_cost(const V6Plan *p, double groups, Cost *startup, Cost *total)
+scan_cost(const AggPlan *p, double groups, Cost *startup, Cost *total)
 {
 	if (!p->is_table)
 		sift_v6_agg_cost(p->root, p->rel, p->index, &p->spec, groups, startup, total);
@@ -106,7 +106,7 @@ scan_var_bit(const Expr *e)
 }
 
 static bool
-scan_tlist_has(const V6Plan *p, const Expr *e)
+scan_tlist_has(const AggPlan *p, const Expr *e)
 {
 	const int	bit = scan_var_bit(e);
 
@@ -119,7 +119,7 @@ scan_tlist_has(const V6Plan *p, const Expr *e)
 }
 
 static void
-add_scan_var(V6Plan *p, Expr *e)
+add_scan_var(AggPlan *p, Expr *e)
 {
 	const int	bit = scan_var_bit(e);
 
@@ -132,7 +132,7 @@ add_scan_var(V6Plan *p, Expr *e)
 
 /* Room for one more aggregate and function in the spec: the arrays double */
 static void
-spec_room(V6Plan *p, bool func)
+spec_room(AggPlan *p, bool func)
 {
 	int		   *cap = func ? &p->cap_funcs : &p->cap_aggs;
 	const int	n = func ? p->spec.nfuncs : p->spec.naggs;
@@ -141,14 +141,14 @@ spec_room(V6Plan *p, bool func)
 		return;
 	*cap = Max(*cap * 2, 8);
 	if (func)
-		SIFT_REGROW(p->spec.func, (Size) *cap * sizeof(SiftV6Func));
+		SIFT_REGROW(p->spec.func, (Size) *cap * sizeof(SiftAggFunc));
 	else
-		SIFT_REGROW(p->spec.agg, (Size) *cap * sizeof(SiftV6Agg));
+		SIFT_REGROW(p->spec.agg, (Size) *cap * sizeof(SiftAggCall));
 }
 
 /* COUNT(DISTINCT (a, b, ..)): the columns of the row, each one the exact set of v6_distinct.h can hold */
 static bool
-compile_distinct_row(V6Plan *p, const RowExpr *row, SiftV6Agg *g)
+compile_distinct_row(AggPlan *p, const RowExpr *row, SiftAggCall *g)
 {
 	int			n = 0;
 
@@ -156,10 +156,10 @@ compile_distinct_row(V6Plan *p, const RowExpr *row, SiftV6Agg *g)
 		return false;
 	foreach_ptr(Expr, e, row->args)
 	{
-		SiftV6Col  *col = n == 0 ? &g->arg : &g->xcol[n - 1];
+		SiftAggCol  *col = n == 0 ? &g->arg : &g->xcol[n - 1];
 
-		if (!sift_v6_plan_column(p, e, true, col) || !sift_v6_kind_takes(SV6_COUNT_DISTINCT, col->typid) ||
-			(sift_v6_class(col->typid) == SV6C_TEXT && !sift_text_bytes_equal(exprCollation((Node *) e))))
+		if (!sift_v6_plan_column(p, e, true, col) || !sift_v6_kind_takes(SAGG_COUNT_DISTINCT, col->typid) ||
+			(sift_v6_class(col->typid) == SAGG_C_TEXT && !sift_text_bytes_equal(exprCollation((Node *) e))))
 			return false;
 		n++;
 	}
@@ -168,27 +168,27 @@ compile_distinct_row(V6Plan *p, const RowExpr *row, SiftV6Agg *g)
 }
 
 static bool
-agg_kind_of(const V6Plan *p, const Aggref *unfiltered, SiftV6Agg *g)
+agg_kind_of(const AggPlan *p, const Aggref *unfiltered, SiftAggCall *g)
 {
 	if (sift_v6_agg_kind_with_constant(unfiltered, g))
 		return true;
 	if (!sift_v6_agg_kind(unfiltered, &g->kind))
 		return false;
-	if ((g->kind == SV6_COUNT || g->kind == SV6_COUNT_DISTINCT) && sift_v6_count_counts_rows(p->root, unfiltered))
-		g->kind = SV6_COUNT_STAR;
-	else if (g->kind == SV6_COUNT_DISTINCT && p->elem_rel != NULL && sift_v6_distinct_key_of_row(unfiltered, p->rel))
-		g->kind = SV6_COUNT_ROWS;
+	if ((g->kind == SAGG_COUNT || g->kind == SAGG_COUNT_DISTINCT) && sift_v6_count_counts_rows(p->root, unfiltered))
+		g->kind = SAGG_COUNT_STAR;
+	else if (g->kind == SAGG_COUNT_DISTINCT && p->elem_rel != NULL && sift_v6_distinct_key_of_row(unfiltered, p->rel))
+		g->kind = SAGG_COUNT_ROWS;
 	return true;
 }
 
 /* An aggregate the native kernels of the scan fold, not entered in the scan tlist (the caller decides what the node gives it as) */
 bool
-sift_v6_compile_agg_native(V6Plan *p, Aggref *agg)
+sift_v6_compile_agg_native(AggPlan *p, Aggref *agg)
 {
 	const Aggref *a = sift_v6_unnest_filter_as_case(p, agg);
-	SiftV6Agg	g = {.restype = a->aggtype};
+	SiftAggCall	g = {.restype = a->aggtype};
 	Aggref		unfiltered = *a;
-	SiftV6Class cls;
+	SiftAggClass cls;
 	Oid			coll;
 
 	unfiltered.aggfilter = NULL;
@@ -200,18 +200,18 @@ sift_v6_compile_agg_native(V6Plan *p, Aggref *agg)
 
 		return folded != NULL && sift_v6_compile_agg_native(p, folded);
 	}
-	if (g.kind == SV6_COUNT_DISTINCT && list_length(unfiltered.args) == 1 && IsA(((TargetEntry *) linitial(unfiltered.args))->expr, RowExpr))
+	if (g.kind == SAGG_COUNT_DISTINCT && list_length(unfiltered.args) == 1 && IsA(((TargetEntry *) linitial(unfiltered.args))->expr, RowExpr))
 	{
 		if (!compile_distinct_row(p, (const RowExpr *) ((TargetEntry *) linitial(unfiltered.args))->expr, &g))
 			return false;
 	}
-	else if (g.kind != SV6_COUNT_STAR)
+	else if (g.kind != SAGG_COUNT_STAR)
 	{
-		const bool	two = g.kind == SV6_ARG_MAX || g.kind == SV6_ARG_MIN;
-		const bool	string_agg = g.kind == SV6_STRING_AGG;
+		const bool	two = g.kind == SAGG_ARG_MAX || g.kind == SAGG_ARG_MIN;
+		const bool	string_agg = g.kind == SAGG_STRING_AGG;
 
 		Expr	   *arg = list_length(unfiltered.args) > 0 ? sift_v6_plan_json_vars(p, ((TargetEntry *) linitial(unfiltered.args))->expr, true) : NULL;
-		foreach_ptr(Var, y, g.kind == SV6_COUNT ? sift_v6_count_present_vars(p->root, &unfiltered) : NIL)
+		foreach_ptr(Var, y, g.kind == SAGG_COUNT ? sift_v6_count_present_vars(p->root, &unfiltered) : NIL)
 		{
 			arg = (Expr *) y;
 			if (sift_v6_read_of(p, arg, true, &g.arg))
@@ -222,19 +222,19 @@ sift_v6_compile_agg_native(V6Plan *p, Aggref *agg)
 
 		if (list_length(unfiltered.args) != (two || string_agg ? 2 : 1) ||
 			!(score || ((sift_v6_read_of(p, arg, !two, &g.arg) || (derived_ok && (sift_v6_derived_col(p, arg, false, &g.arg) || sift_v6_pg_derived_col(p, arg, false, &g.arg)))) && sift_v6_kind_takes(g.kind, g.arg.typid))) ||
-			(sift_v6_col_class(&g.arg) == SV6C_DATUM && !(g.kind == SV6_COUNT_DISTINCT && sift_dkey_datum_type(g.arg.typid))))
+			(sift_v6_col_class(&g.arg) == SAGG_C_DATUM && !(g.kind == SAGG_COUNT_DISTINCT && sift_dkey_datum_type(g.arg.typid))))
 			return false;
-		if (sift_v6_class(g.arg.typid) == SV6C_NONE)
+		if (sift_v6_class(g.arg.typid) == SAGG_C_NONE)
 			g.arg.scale = SIFT_AGG_SCALE_DATUM;
-		if (g.arg.derive > 0 && p->spec.derive[g.arg.derive - 1].kind == SVD_PG_EXPR && g.kind >= SV6_STDDEV_POP && g.kind <= SV6_VAR_SAMP)
+		if (g.arg.derive > 0 && p->spec.derive[g.arg.derive - 1].kind == SVD_PG_EXPR && g.kind >= SAGG_STDDEV_POP && g.kind <= SAGG_VAR_SAMP)
 			return false;
-		if (g.arg.derive > 0 && p->spec.derive[g.arg.derive - 1].kind == SVD_NUM_EXPR && g.kind != SV6_SUM && g.kind != SV6_AVG && g.kind != SV6_COUNT)
+		if (g.arg.derive > 0 && p->spec.derive[g.arg.derive - 1].kind == SVD_NUM_EXPR && g.kind != SAGG_SUM && g.kind != SAGG_AVG && g.kind != SAGG_COUNT)
 			return false;
-		if (two && (!sift_v6_plan_column(p, ((TargetEntry *) lsecond(unfiltered.args))->expr, false, &g.arg2) || sift_v6_class(g.arg2.typid) == SV6C_BOOL || sift_v6_class(g.arg2.typid) == SV6C_TEXT))
+		if (two && (!sift_v6_plan_column(p, ((TargetEntry *) lsecond(unfiltered.args))->expr, false, &g.arg2) || sift_v6_class(g.arg2.typid) == SAGG_C_BOOL || sift_v6_class(g.arg2.typid) == SAGG_C_TEXT))
 			return false;
 		cls = sift_v6_class(g.arg.typid);
 		coll = exprCollation((Node *) ((TargetEntry *) linitial(unfiltered.args))->expr);
-		if (cls == SV6C_TEXT && !string_agg && !((g.kind == SV6_MIN || g.kind == SV6_MAX) ? sift_collate_is_c(coll) : sift_text_bytes_equal(coll)))
+		if (cls == SAGG_C_TEXT && !string_agg && !((g.kind == SAGG_MIN || g.kind == SAGG_MAX) ? sift_collate_is_c(coll) : sift_text_bytes_equal(coll)))
 			return false;
 	}
 	spec_room(p, false);
@@ -245,9 +245,9 @@ sift_v6_compile_agg_native(V6Plan *p, Aggref *agg)
 /* any other aggregate, and the ones whose arguments or collation the kernels do not take: PostgreSQL's own functions over the values the scan decodes (v6_gen.h); the arguments are
  * evaluated over the columns of the scan, where a placeholder is the expression it holds */
 static bool
-compile_agg_gen(V6Plan *p, Aggref *a)
+compile_agg_gen(AggPlan *p, Aggref *a)
 {
-	SiftV6Agg	g;
+	SiftAggCall	g;
 	Aggref		unfiltered = *a;
 	Aggref	   *ref;
 
@@ -263,7 +263,7 @@ compile_agg_gen(V6Plan *p, Aggref *a)
 }
 
 static bool
-compile_agg(V6Plan *p, Aggref *a)
+compile_agg(AggPlan *p, Aggref *a)
 {
 	const int	nderive = p->spec.nderive;
 	Aggref	   *on_case = sift_vn_filter_to_case(a);
@@ -278,7 +278,7 @@ compile_agg(V6Plan *p, Aggref *a)
 }
 
 static int
-key_index_of(const V6Plan *p, Index ref)
+key_index_of(const AggPlan *p, Index ref)
 {
 	int			i = 0;
 
@@ -292,9 +292,9 @@ key_index_of(const V6Plan *p, Index ref)
 }
 
 static bool
-compile_grouping(V6Plan *p, GroupingFunc *gf)
+compile_grouping(AggPlan *p, GroupingFunc *gf)
 {
-	SiftV6Func	f = {.nargs = list_length(gf->refs)};
+	SiftAggFunc	f = {.nargs = list_length(gf->refs)};
 	int			i = 0;
 
 	if (f.nargs > SIFT_AGG_MAX_KEYS || gf->agglevelsup != 0)
@@ -308,12 +308,12 @@ compile_grouping(V6Plan *p, GroupingFunc *gf)
 	spec_room(p, true);
 	p->spec.func[p->spec.nfuncs] = f;
 	spec_room(p, false);
-	p->spec.agg[p->spec.naggs++] = (SiftV6Agg) {.kind = SV6_GROUPING,.arg = {.attno = p->spec.nfuncs++},.restype = INT4OID};
+	p->spec.agg[p->spec.naggs++] = (SiftAggCall) {.kind = SAGG_GROUPING,.arg = {.attno = p->spec.nfuncs++},.restype = INT4OID};
 	return true;
 }
 
 static bool
-compile_aggs(V6Plan *p, Node *e)
+compile_aggs(AggPlan *p, Node *e)
 {
 	foreach_ptr(Node, n, pull_var_clause(e, PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS))
 	{
@@ -331,7 +331,7 @@ compile_aggs(V6Plan *p, Node *e)
 }
 
 static bool
-compile_sets(V6Plan *p)
+compile_sets(AggPlan *p)
 {
 	List	   *sets = p->root->parse->groupingSets;
 
@@ -355,20 +355,20 @@ compile_sets(V6Plan *p)
 
 /* a key of date_trunc('month', column) over a timestamp column (the calendar of a timestamp has no zone): k is the column, p->spec.bin the binning by the month */
 static bool
-compile_month(V6Plan *p, const FuncExpr *f, SiftV6Col *k)
+compile_month(AggPlan *p, const FuncExpr *f, SiftAggCol *k)
 {
 	const Const *unit = linitial(f->args);
 
 	if (!IsA(unit, Const) || unit->constisnull || unit->consttype != TEXTOID || strcmp(TextDatumGetCString(unit->constvalue), "month") != 0 ||
 		!sift_v6_plan_column(p, lsecond(f->args), false, k) || k->typid != TIMESTAMPOID)
 		return false;
-	p->spec.bin[p->spec.nbins++] = (SiftV6Bin) {.key = p->spec.nkeys,.stride_us = SIFT_DATEBIN_MONTH,.origin = 0};
+	p->spec.bin[p->spec.nbins++] = (SiftAggBin) {.key = p->spec.nkeys,.stride_us = SIFT_DATEBIN_MONTH,.origin = 0};
 	return true;
 }
 
 /* a key of date_bin(stride, column, origin) over a timestamp or timestamptz column with a constant stride and origin: k is the column, p->spec.bin the binning, or the error PostgreSQL raises for a finite source */
 static bool
-compile_bin(V6Plan *p, Expr *e, SiftV6Col *k)
+compile_bin(AggPlan *p, Expr *e, SiftAggCol *k)
 {
 	const FuncExpr *f = (const FuncExpr *) e;
 	SiftDateBinShape shape = {0};
@@ -376,18 +376,18 @@ compile_bin(V6Plan *p, Expr *e, SiftV6Col *k)
 	SiftShapeVerdict verdict;
 	const Const *stride,
 			   *origin;
-	const SiftV6Resolver rs = {sift_v6_resolve_column, p};
+	const SiftAggResolver rs = {sift_v6_resolve_column, p};
 	const char *fn;
 	int64		trunc_us;
 
 	if (sift_v6_unnest_month_key(p, e, k))
 	{
-		p->spec.bin[p->spec.nbins++] = (SiftV6Bin) {.key = p->spec.nkeys,.stride_us = SIFT_DATEBIN_MONTH,.origin = 0};
+		p->spec.bin[p->spec.nbins++] = (SiftAggBin) {.key = p->spec.nkeys,.stride_us = SIFT_DATEBIN_MONTH,.origin = 0};
 		return true;
 	}
 	if (sift_v6_date_trunc_bin(&rs, e, k, &trunc_us))
 	{
-		p->spec.bin[p->spec.nbins++] = (SiftV6Bin) {.key = p->spec.nkeys,.stride_us = trunc_us,.origin = 0};
+		p->spec.bin[p->spec.nbins++] = (SiftAggBin) {.key = p->spec.nkeys,.stride_us = trunc_us,.origin = 0};
 		return true;
 	}
 	if (!IsA(e, FuncExpr) || get_func_namespace(f->funcid) != PG_CATALOG_NAMESPACE)
@@ -415,18 +415,18 @@ compile_bin(V6Plan *p, Expr *e, SiftV6Col *k)
 	verdict = sift_shape_datebin(&shape, &bin);
 	if (verdict != SSV_OK && verdict != SSV_DATEBIN_MONTHS && verdict != SSV_DATEBIN_STRIDE && verdict != SSV_DATEBIN_ORIGIN)
 		return false;
-	p->spec.bin[p->spec.nbins++] = (SiftV6Bin) {.key = p->spec.nkeys,.stride_us = bin.stride_us,.origin = bin.origin,.status = bin.stride_status};
+	p->spec.bin[p->spec.nbins++] = (SiftAggBin) {.key = p->spec.nkeys,.stride_us = bin.stride_us,.origin = bin.origin,.status = bin.stride_status};
 	return true;
 }
 
-/* a key that is the first key plus a constant: a function of it, made by the projection of the plan; the first key must then stay in range (SiftV6Spec.affine) */
+/* a key that is the first key plus a constant: a function of it, made by the projection of the plan; the first key must then stay in range (SiftAggSpec.affine) */
 static bool
-affine_key(V6Plan *p, Expr *e)
+affine_key(AggPlan *p, Expr *e)
 {
 	int64		delta;
 	Oid			type;
 	const Var  *v = sift_v6_affine_of(e, &delta, &type);
-	SiftV6Col	base;
+	SiftAggCol	base;
 
 	if (v == NULL || p->spec.nkeys == 0 || p->root->parse->groupingSets != NIL || !sift_v6_plan_column(p, (Expr *) v, false, &base) || base.attno != p->spec.key[0].attno ||
 		p->spec.key[0].derive != 0 || p->spec.key[0].typid != type)
@@ -454,7 +454,7 @@ uncollated(Expr *e)
 
 /* a key: a column, a binned or derived column, or what the executor computes from columns; the table groups the types it has no bytes of by their values (v6_datum.h) */
 static bool
-key_of(V6Plan *p, Expr *source, SiftV6Col *k)
+key_of(AggPlan *p, Expr *source, SiftAggCol *k)
 {
 	Expr	   *value = uncollated(source);
 	Expr	   *e = sift_v6_plan_json_vars(p, value, true);
@@ -471,30 +471,30 @@ key_of(V6Plan *p, Expr *source, SiftV6Col *k)
 
 /* a key of the groups: a datum, or a text under a collation that holds some different bytes equal, groups by the equality of its type and collation (sift_v6_key_generic); any other text by its bytes */
 static bool
-compile_key(V6Plan *p, Expr *source, SiftV6Col *k)
+compile_key(AggPlan *p, Expr *source, SiftAggCol *k)
 {
 	if (!key_of(p, source, k))
 		return false;
-	return sift_v6_col_class(k) != SV6C_DATUM || sift_genkey_supported(getBaseType(k->typid));
+	return sift_v6_col_class(k) != SAGG_C_DATUM || sift_genkey_supported(getBaseType(k->typid));
 }
 
 bool
-sift_v6_compile_sort_key(V6Plan *p, Expr *e, SiftV6Col *k)
+sift_v6_compile_sort_key(AggPlan *p, Expr *e, SiftAggCol *k)
 {
 	return key_of(p, e, k);
 }
 
 static bool
-compile_keys(V6Plan *p, List *group_exprs)
+compile_keys(AggPlan *p, List *group_exprs)
 {
 	const bool	sets = p->root->parse->groupingSets != NIL;
 	int			nconst;
 
-	p->spec.key = palloc(Max(list_length(group_exprs), 1) * sizeof(SiftV6Col));
+	p->spec.key = palloc(Max(list_length(group_exprs), 1) * sizeof(SiftAggCol));
 	p->key_bit = palloc(Max(list_length(group_exprs), 1) * sizeof(int));
 	foreach_ptr(Expr, out, group_exprs)
 	{
-		SiftV6Col  *k = &p->spec.key[p->spec.nkeys];
+		SiftAggCol  *k = &p->spec.key[p->spec.nkeys];
 		int		   *bit = &p->key_bit[foreach_current_index(out)];
 		Expr	   *e = out;
 		bool		ok;
@@ -581,7 +581,7 @@ sift_v6_index_usable(const IndexOptInfo *ix)
 static bool
 reads_outside_scan_tlist(Node *e, void *context)
 {
-	const V6Plan *p = context;
+	const AggPlan *p = context;
 
 	if (e == NULL)
 		return false;
@@ -596,7 +596,7 @@ reads_outside_scan_tlist(Node *e, void *context)
 
 /* every output (an expression of exprs, then the HAVING) reads only what the scan gives */
 static bool
-reads_only_scan_tlist(V6Plan *p, List *exprs, Node *having)
+reads_only_scan_tlist(AggPlan *p, List *exprs, Node *having)
 {
 	foreach_ptr(Node, e, exprs)
 		if (reads_outside_scan_tlist(e, p))
@@ -608,7 +608,7 @@ reads_only_scan_tlist(V6Plan *p, List *exprs, Node *having)
 
 /* the node returns the expressions of its target as written: a Gather above it finds each of its outputs by equal() */
 static bool
-outputs_as_written(const V6Plan *p)
+outputs_as_written(const AggPlan *p)
 {
 	const PathTarget *target = p->out->reltarget;
 
@@ -616,13 +616,13 @@ outputs_as_written(const V6Plan *p)
 }
 
 bool
-sift_v6_compile_head(V6Plan *p, GroupPathExtraData *extra, List *group_exprs)
+sift_v6_compile_head(AggPlan *p, GroupPathExtraData *extra, List *group_exprs)
 {
 	List	   *exprs;
 	List	   *consts = NIL;
 	Node	   *having = extra != NULL ? extra->havingQual : NULL;
 
-	p->spec = (SiftV6Spec) {.relid = p->relid,.is_table = p->is_table,.ext = p->xseed};
+	p->spec = (SiftAggSpec) {.relid = p->relid,.is_table = p->is_table,.ext = p->xseed};
 	p->freg = sift_freg_create(CurrentMemoryContext);
 	p->cap_aggs = p->cap_funcs = 0;
 	p->scan_tlist = NIL;
@@ -639,7 +639,7 @@ sift_v6_compile_head(V6Plan *p, GroupPathExtraData *extra, List *group_exprs)
 }
 
 static bool
-compile_on(V6Plan *p, GroupPathExtraData *extra, List *group_exprs)
+compile_on(AggPlan *p, GroupPathExtraData *extra, List *group_exprs)
 {
 	p->why = AGG_REFUSE_NONE;
 	p->why_at = NULL;
@@ -657,7 +657,7 @@ compile_on(V6Plan *p, GroupPathExtraData *extra, List *group_exprs)
 }
 
 bool
-sift_v6_compile_on(V6Plan *p, GroupPathExtraData *extra, List *group_exprs)
+sift_v6_compile_on(AggPlan *p, GroupPathExtraData *extra, List *group_exprs)
 {
 	const bool	ok = compile_on(p, extra, group_exprs);
 
@@ -668,10 +668,10 @@ sift_v6_compile_on(V6Plan *p, GroupPathExtraData *extra, List *group_exprs)
 
 /* what the format of the relation does not serve of the spec (NULL: it serves all): with a zone-pruned scan, the capabilities the spec reads; without one, the batches of open() */
 static const char *
-format_lacks(const V6Plan *p)
+format_lacks(const AggPlan *p)
 {
 	const SiftStoreOps *ops = p->ops;
-	const SiftV6Spec *s = &p->spec;
+	const SiftAggSpec *s = &p->spec;
 
 	if (ops == NULL)
 		return "the index holds nothing this library reads";
@@ -694,7 +694,7 @@ format_lacks(const V6Plan *p)
 
 /* What the node pays again when a dimension is over its share of work_mem: the reads of the dimensions for each part or chunk, and a scan of the fact table for each of the *passes (agg/star/run.h) */
 static Cost
-passes_cost(const V6Plan *p, List *child_paths, Cost scan, double *passes)
+passes_cost(const AggPlan *p, List *child_paths, Cost scan, double *passes)
 {
 	Cost		cost = 0;
 
@@ -712,7 +712,7 @@ passes_cost(const V6Plan *p, List *child_paths, Cost scan, double *passes)
 }
 
 void
-sift_v6_add_join_path(V6Plan *p, List *group_exprs, List *having, List *child_paths, Cost extra_startup, Cost extra_total, double input_rows)
+sift_v6_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_paths, Cost extra_startup, Cost extra_total, double input_rows)
 {
 	CustomPath *cp = makeNode(CustomPath);
 	Cost		serial_total,
@@ -768,7 +768,7 @@ sift_v6_add_join_path(V6Plan *p, List *group_exprs, List *having, List *child_pa
 }
 
 void
-sift_v6_add_group_path(V6Plan *p, RelOptInfo *output_rel, List *group_exprs, List *having)
+sift_v6_add_group_path(AggPlan *p, RelOptInfo *output_rel, List *group_exprs, List *having)
 {
 	p->out = output_rel;
 	sift_v6_add_join_path(p, group_exprs, having, NIL, 0, 0, p->rel->rows);
@@ -811,7 +811,7 @@ void
 sift_v6_scan_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs)
 {
 	int			nsrc;
-	SiftV6RelSource *src = sift_v6_rel_sources_alloc(root, input_rel, &nsrc);
+	SiftAggRelSource *src = sift_v6_rel_sources_alloc(root, input_rel, &nsrc);
 
 	if (nsrc == 0)
 		sift_agg_refuse("single", AGG_REFUSE_NO_SOURCE, NULL, 0, -1);
@@ -920,10 +920,10 @@ sift_v6_group_exprs_of(PlannerInfo *root)
 }
 
 bool
-sift_v6_compile_fact(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *out, IndexOptInfo *ix, GroupPathExtraData *extra, SiftV6Spec *spec, List **scan_tlist)
+sift_v6_compile_fact(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *out, IndexOptInfo *ix, GroupPathExtraData *extra, SiftAggSpec *spec, List **scan_tlist)
 {
 	const Oid	relid = ix != NULL ? ix->indexoid : planner_rt_fetch(fact->relid, root)->relid;
-	V6Plan		p = {.root = root,.rel = fact,.out = out,.relid = relid,.index = ix};
+	AggPlan		p = {.root = root,.rel = fact,.out = out,.relid = relid,.index = ix};
 	Relation	rel = ix != NULL ? index_open(relid, AccessShareLock) : table_open(relid, AccessShareLock);
 	bool		ok;
 
@@ -951,7 +951,7 @@ Plan *
 sift_agg_v6_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
 {
 	CustomScan *cs = makeNode(CustomScan);
-	SiftV6Spec *spec = sift_v6_spec_unpack(linitial(best->custom_private), NULL);
+	SiftAggSpec *spec = sift_v6_spec_unpack(linitial(best->custom_private), NULL);
 
 	sift_agg_arm_used(spec->rows ? "topn" : "single");
 	cs->scan.plan.targetlist = sift_vn_rewrite_tlist(tlist);

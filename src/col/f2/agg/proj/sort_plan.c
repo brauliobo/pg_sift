@@ -68,12 +68,12 @@ typedef struct SortSpec
 	Node	   *limit_expr;
 	Node	   *offset_expr;
 	int			norder;
-	int			order_att[SV6P_MAX];	/* of the order columns: the attribute of the relation the store reads, and of the table the sort reads */
-	AttrNumber	heap_att[SV6P_MAX];
-	Oid			sortop[SV6P_MAX];
-	Oid			collid[SV6P_MAX];
-	bool		desc[SV6P_MAX];
-	bool		nulls_first[SV6P_MAX];
+	int			order_att[SAGG_P_MAX];	/* of the order columns: the attribute of the relation the store reads, and of the table the sort reads */
+	AttrNumber	heap_att[SAGG_P_MAX];
+	Oid			sortop[SAGG_P_MAX];
+	Oid			collid[SAGG_P_MAX];
+	bool		desc[SAGG_P_MAX];
+	bool		nulls_first[SAGG_P_MAX];
 	int			nkeys;
 	ScanKeyData *key;			/* of key_list, made when each scan begins */
 	List	   *key_list;
@@ -247,10 +247,10 @@ sort_unpack(const List *l)
 
 /* ---- what the statement asks, as a projection query ---- */
 
-static SiftV6ProjQuery
+static SiftAggProjQuery
 sort_query(const SortSpec *s, const SiftF2Store *store, const SiftProjPred *preds)
 {
-	SiftV6ProjQuery q = {.wants_rows = true,.norder = s->norder,.limit = s->limit};
+	SiftAggProjQuery q = {.wants_rows = true,.norder = s->norder,.limit = s->limit};
 
 	for (int i = 0; i < s->norder; i++)
 	{
@@ -259,7 +259,7 @@ sort_query(const SortSpec *s, const SiftF2Store *store, const SiftProjPred *pred
 		q.order[i] = (SiftProjKey) {.leaf = leaf,.fn = SPF_COLUMN,.unit = SPU_NONE,.desc = s->desc[i],.nulls_first = s->nulls_first[i]};
 		q.read[q.nread++] = leaf;
 	}
-	for (int k = 0; k < s->nkeys && q.npred < SV6P_MAX; k++)
+	for (int k = 0; k < s->nkeys && q.npred < SAGG_P_MAX; k++)
 	{
 		q.pred[q.npred++] = sift_v6_proj_query_pred(&preds[k]);
 		if (q.nread < lengthof(q.read))
@@ -341,7 +341,7 @@ add_order(SortPlan *p, const PathKey *pk)
 	int			att = v != NULL ? store_att(p, v->varattno) : 0;
 	int			leaf = att > 0 ? p->store->att_first[att] : -1;
 
-	if (leaf < 0 || s->norder == SV6P_MAX || !p->cols.col[leaf].usable || !order_type(v->vartype, ec->ec_collation))
+	if (leaf < 0 || s->norder == SAGG_P_MAX || !p->cols.col[leaf].usable || !order_type(v->vartype, ec->ec_collation))
 		return false;
 	s->order_att[s->norder] = att;
 	s->heap_att[s->norder] = v->varattno;
@@ -509,7 +509,7 @@ pick_projection(SortPlan *p, const SiftProjPred *preds)
 	SiftProjDef *defs = sift_proj_defs_load(p->owner, &p->cols, &ndefs);
 	const SiftProjSpec **spec = palloc(Max(ndefs, 1) * sizeof(SiftProjSpec *));
 	const SiftProjDef **def = palloc(Max(ndefs, 1) * sizeof(SiftProjDef *));
-	SiftV6ProjQuery q = sort_query(&p->spec, p->store, preds);
+	SiftAggProjQuery q = sort_query(&p->spec, p->store, preds);
 	int			best;
 
 	for (int i = 0; i < ndefs; i++)
@@ -708,9 +708,9 @@ typedef struct ProjSortState
 	SortSpec   *spec;
 	Relation	index;
 	SiftF2Store *store;
-	SiftV6ProjHost host;
+	SiftAggProjHost host;
 	MemoryContext cx;
-	SiftV6SortScan *scan;
+	SiftAggSortScan *scan;
 	Tuplesortstate *sort;
 	TupleTableSlot *vet_slot;
 	IndexFetchTableData *fetch;	/* the relation's index fetch: on a sift_col the heap's, which follows a HOT chain from the root the projection holds; on a sift_table the lazy one, which decodes only the columns the statement reads */
@@ -817,7 +817,7 @@ sort_begin_scan(ProjSortState *st)
 {
 	SortSpec   *s = st->spec;
 	SiftProjPred *preds;
-	SiftV6ProjQuery q;
+	SiftAggProjQuery q;
 	MemoryContext old;
 
 	st->began = true;
@@ -828,7 +828,7 @@ sort_begin_scan(ProjSortState *st)
 	s->limit = bound_rows(s, st->css.ss.ps.ps_ExprContext);
 	st->vet_slot = table_slot_create(st->css.ss.ss_currentRelation, NULL);
 	st->fetch = sift_table_index_fetch_begin(st->css.ss.ss_currentRelation);
-	st->host = (SiftV6ProjHost) {.rel = owner_of(st),.store = st->store,.heap = st->index != NULL ? st->css.ss.ss_currentRelation : NULL,
+	st->host = (SiftAggProjHost) {.rel = owner_of(st),.store = st->store,.heap = st->index != NULL ? st->css.ss.ss_currentRelation : NULL,
 		.snap = st->css.ss.ps.state->es_snapshot,.keys = st->index != NULL ? s->key : NULL,.nkeys = st->index != NULL ? s->nkeys : 0,.npreds = s->nkeys};
 	if (!s->null_arg && sift_v6_proj_preds_of_keys(st->store, RelationGetDescr(owner_of(st)), s->key, s->nkeys, &preds, st->cx))
 	{
@@ -946,7 +946,7 @@ sort_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		ExplainPropertyBool("Index Only", true, es);
 	if (es->analyze && st->began)
 	{
-		SiftV6SortStats stats = st->scan != NULL ? sift_v6_proj_sort_stats(st->scan) : (SiftV6SortStats) {0};
+		SiftAggSortStats stats = st->scan != NULL ? sift_v6_proj_sort_stats(st->scan) : (SiftAggSortStats) {0};
 
 		ExplainPropertyText("Source", st->scan != NULL ? "projection" : "relation, bounded sort", es);
 		if (st->spec->ios && st->scan != NULL)

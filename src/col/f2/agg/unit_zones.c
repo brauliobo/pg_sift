@@ -90,9 +90,9 @@ part_zones(Relation index, const SiftParPartRef *ref, int leaf, Snapshot snap, S
 }
 
 bool
-sift_v6_scan_zones(SiftV6Scan *s, const SiftF2ParPlan *plan, AttrNumber attno, SiftUnitZone *out)
+sift_v6_scan_zones(SiftAggScan *s, const SiftF2ParPlan *plan, AttrNumber attno, SiftUnitZone *out)
 {
-	const V6Scan *v = s;
+	const AggScan *v = s;
 	int			leaf;
 
 	if (v->scan == NULL)
