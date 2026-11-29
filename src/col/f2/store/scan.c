@@ -874,7 +874,7 @@ typedef struct MorselPart
 
 typedef struct UnitList
 {
-	SiftF2ParPlan *out;
+	SiftParPlan *out;
 	uint32		cap;
 } UnitList;
 
@@ -893,18 +893,18 @@ add_part_units(SiftStoreScan *s, UnitList *u, const SiftPartitionEntry *e, const
 	for (int i = 0; i < nspans; i++)
 	{
 		ref.g_base = spans[i][0];
-		ref.ngranules = spans[i][1] - spans[i][0];
-		u->out->refs[u->out->nrefs++] = ref;
+		ref.hdr.ngranules = spans[i][1] - spans[i][0];
+		((SiftParPartRef *) u->out->refs)[u->out->nrefs++] = ref;
 	}
 }
 
 void
-sift_f2_store_par_plan(SiftStoreScan *s, SiftF2ParPlan *out)
+sift_f2_store_par_plan(SiftStoreScan *s, SiftParPlan *out)
 {
 	UnitList	u = {.out = out,.cap = 16};
 	int			nstaged;
 
-	*out = (SiftF2ParPlan) {.refs = palloc(u.cap * sizeof(SiftParPartRef))};
+	*out = (SiftParPlan) {.ref_bytes = sizeof(SiftParPartRef),.refs = palloc(u.cap * sizeof(SiftParPartRef))};
 	if (s->view == NULL)
 		s->view = s->o->plan != NULL ? s->o->plan : sift_f2_parallel_view(s->o->rel, s->store, s->cx);
 	for (int i = 0; s->possible && i < s->view->npartitions; i++)

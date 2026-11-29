@@ -22,7 +22,7 @@
 typedef struct PlanBuild
 {
 	const SiftF2Rel *f;
-	SiftF2ParPlan *out;
+	SiftParPlan *out;
 	uint32		cap;
 	FullTransactionId heard_xmin;	/* valid: the index heard every delete the snapshot sees (sift_f2_deletes_heard), and the xmin of the snapshot */
 } PlanBuild;
@@ -32,7 +32,7 @@ plan_add(PlanBuild *b, const SiftParPartRef *ref)
 {
 	if (b->out->nrefs == b->cap)
 		b->out->refs = repalloc(b->out->refs, (b->cap *= 2) * sizeof(SiftParPartRef));
-	b->out->refs[b->out->nrefs++] = *ref;
+	((SiftParPartRef *) b->out->refs)[b->out->nrefs++] = *ref;
 }
 
 static void
@@ -48,8 +48,8 @@ plan_unit(F2Scan *s, Relation rel, const F2Unit *u, void *arg)
 	if (u->d == NULL)
 	{
 		ref.l0_slab_blk = u->e->l0_slab_blk;
-		ref.ngranules = 1;
-		ref.flags = SIFT_PAR_PART_L0_SLAB;
+		ref.hdr.ngranules = 1;
+		ref.hdr.flags = SIFT_PAR_PART_L0_SLAB;
 		plan_add(b, &ref);
 		return;
 	}
@@ -57,19 +57,19 @@ plan_unit(F2Scan *s, Relation rel, const F2Unit *u, void *arg)
 	nspans = sift_f2_granule_spans(rel, part, b->f, &s->keys, &s->keyplan, spans);
 	ref.desc = *u->d;
 	if (sift_vis_part_inserts_settled(u->d, b->heard_xmin) && u->d->dv_blk == InvalidBlockNumber && u->e->pend_del_blk == InvalidBlockNumber && (u->e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
-		ref.flags |= SIFT_PAR_PART_ALL_VISIBLE;
+		ref.hdr.flags |= SIFT_PAR_PART_ALL_VISIBLE;
 	if (u->e->pend_del_blk != InvalidBlockNumber)
-		ref.flags |= SIFT_PAR_PART_HAS_PEND_DEL;
+		ref.hdr.flags |= SIFT_PAR_PART_HAS_PEND_DEL;
 	for (int i = 0; i < nspans; i++)
 	{
 		ref.g_base = spans[i][0];
-		ref.ngranules = spans[i][1] - spans[i][0];
+		ref.hdr.ngranules = spans[i][1] - spans[i][0];
 		plan_add(b, &ref);
 	}
 }
 
 void
-sift_f2_par_plan_build(IndexScanDesc scan, SiftF2ParPlan *out)
+sift_f2_par_plan_build(IndexScanDesc scan, SiftParPlan *out)
 {
 	F2Scan	   *s = scan->opaque;
 	Relation	rel = scan->indexRelation;
@@ -79,7 +79,7 @@ sift_f2_par_plan_build(IndexScanDesc scan, SiftF2ParPlan *out)
 	int			nstaged;
 	uint64	   *staged;
 
-	*out = (SiftF2ParPlan) {.refs = palloc(b.cap * sizeof(SiftParPartRef))};
+	*out = (SiftParPlan) {.ref_bytes = sizeof(SiftParPartRef),.refs = palloc(b.cap * sizeof(SiftParPartRef))};
 	if (!s->prepared)
 		sift_f2_scan_prepare(scan, s);
 	if (!s->possible)
@@ -201,7 +201,7 @@ sift_f2_scan_morsel(IndexScanDesc scan, const SiftParPartRef *ref, uint32 first,
 
 	sift_errctx_push(&ctx, RelationGetRelid(rel));
 	px = morsel_px(rel, m, &e, snap);
-	if (ref->flags & SIFT_PAR_PART_L0_SLAB)
+	if (ref->hdr.flags & SIFT_PAR_PART_L0_SLAB)
 		scan_slab(rel, s, sift_f2_rel(rel), schema, &e, px, snap);
 	else
 	{

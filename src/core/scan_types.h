@@ -9,7 +9,6 @@
 
 #include "storage/itemptr.h"
 
-#include "core/f2/manifest/manifest.h"
 #include "core/range.h"
 
 /* The kind of cell a leaf holds */
@@ -43,40 +42,30 @@ typedef struct SiftF2Bound
 	int64		value;
 } SiftF2Bound;
 
-/*
- * A parallel scan: the leader lists the units of the scan once, in memory a DSM chunk can hold (no pointer), and the participants take runs of the granules of the units. A unit is the granules of one part
- * that the key ranges and the zone maps of the part leave (a part with several ranges has a unit for each) or the L0 slab of a partition, which is one virtual granule. The descriptor of the part is in the
- * unit, so that a worker reads no manifest; the partition's own fields it needs (the column delta chain) are there too. flags: SIFT_PAR_PART_ALL_VISIBLE says the inserters of the part are settled for the snapshot, the index heard every delete it sees and the part has no deletion vector and no pending delete, so that no row of it needs the visibility map.
- */
-#define SIFT_PAR_PART_L0_SLAB		(UINT16_C(1) << 0)
-#define SIFT_PAR_PART_ALL_VISIBLE	(UINT16_C(1) << 2)
-#define SIFT_PAR_PART_HAS_PEND_DEL	(UINT16_C(1) << 3)
-
-typedef struct SiftParPartRef
+/* Every pointer-free provider ref starts with this header. */
+typedef struct SiftParPartHdr
 {
-	SiftPartDesc desc;
-	uint64		part_id;
-	BlockNumber l0_slab_blk;
-	BlockNumber pend_del_blk;
-	uint32		g_base;			/* the first granule of the unit, in its part */
 	uint32		ngranules;
 	uint16		flags;
-	uint16		child_idx;		/* a scan of the partitions of a table: the partition the unit is of, in the order the scan lists them */
-	uint32		entry_flags;	/* SIFT_PARTENTRY_* of its partition: a participant reads the column delta chain the partition has, as the serial scan does */
-	uint64		manifest_gen;	/* where the chain's anchor is read: the partition's list (core/f2/manifest/manifest.h) */
-	BlockNumber manifest_blk;
-	uint32		pad2[13];
-} SiftParPartRef;
+	uint16		child_idx;
+} SiftParPartHdr;
 
-StaticAssertDecl(sizeof(SiftParPartRef) == 320, "a scan unit is five cache lines");
+StaticAssertDecl(sizeof(SiftParPartHdr) == 8, "the scheduling header is eight bytes");
 
-typedef struct SiftF2ParPlan
+typedef struct SiftParPlan
 {
-	SiftParPartRef *refs;
+	void	   *refs;
+	Size		ref_bytes;
 	uint32		nrefs;
 	uint64	   *staged_dead;	/* the TIDs the transaction deleted that no partition holds yet, sorted */
 	uint32		nstaged;
-} SiftF2ParPlan;
+} SiftParPlan;
+
+static inline const SiftParPartHdr *
+sift_par_ref(const void *refs, Size ref_bytes, uint32 i)
+{
+	return (const SiftParPartHdr *) ((const char *) refs + (Size) i * ref_bytes);
+}
 
 /*
  * The zone of one column in a unit of a parallel plan (SiftStoreParOps.zones): a unit is a granule of a ref, the refs in order. exact: every value of the unit lies in [min, max], but those of
@@ -136,11 +125,13 @@ typedef struct SiftF2KeySet
 } SiftF2KeySet;
 
 /* The integers the predicates allow the time columns (SiftF2Rel.spec.time_cols), as closed ranges; a column no predicate narrows is not used (use[s] false) */
+#define SIFT_SCAN_TIME_COLS 2
+
 typedef struct SiftF2TimeWin
 {
-	bool		use[SIFT_MANIFEST_TIME_COLS];
-	int64		lo[SIFT_MANIFEST_TIME_COLS];
-	int64		hi[SIFT_MANIFEST_TIME_COLS];
+	bool		use[SIFT_SCAN_TIME_COLS];
+	int64		lo[SIFT_SCAN_TIME_COLS];
+	int64		hi[SIFT_SCAN_TIME_COLS];
 } SiftF2TimeWin;
 
 /* The address of a heap tuple as the part stores it, and back */

@@ -87,7 +87,7 @@ typedef struct SiftV1Range
 } SiftV1Range;
 
 /* The units of a parallel scan of the index or the sift_table: one run of its superblocks, and the directory view the participants read them by, as the staged words of the plan */
-extern void sift_v1_par_plan(Relation heap, Relation index, Snapshot snap, MemoryContext cx, SiftF2ParPlan *out);
+extern void sift_v1_par_plan(Relation heap, Relation index, Snapshot snap, MemoryContext cx, SiftParPlan *out);
 
 /*
  * Rows of the leaf of the document path that have none of these JSON types (SIFT_SRC_JT_*) are not given. key: the test is doc ? 'k' of the key of the leaf, which a document that is no object

@@ -213,7 +213,7 @@ sift_f2_pull_unit(SiftF2Pull *p, const SiftParPartRef *ref, uint32 first, uint32
 		p->unit_part = NULL;
 	}
 	p->part = NULL;
-	p->slab_pending = (ref->flags & SIFT_PAR_PART_L0_SLAB) != 0;
+	p->slab_pending = (ref->hdr.flags & SIFT_PAR_PART_L0_SLAB) != 0;
 	p->unit_list = (SiftPlanPartList) {.part_id = ref->part_id,.manifest_gen = ref->manifest_gen,.nparts = 1,.parts = &p->unit_pd};
 	p->list = &p->unit_list;
 	p->pi = 1;

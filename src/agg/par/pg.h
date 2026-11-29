@@ -31,7 +31,7 @@ struct SiftAggParNode
 
 	SiftAggParDsmHdr *hdr;		/* NULL: the node runs in one process with no shared memory, as a serial node */
 	SiftAggParShape shape;
-	SiftF2ParPlan plan;			/* the units of every source, each tagged with its source (child_idx); staged_dead is the deletes of every source one after the other */
+	SiftParPlan plan;			/* the units of every source, each tagged with its source (child_idx); staged_dead is the deletes of every source one after the other */
 	uint64	   *staged_start;	/* [nsources + 1]: where the deletes of each source start in staged_dead */
 	SiftAggParEngine eng;
 	SiftAggParRun *run;

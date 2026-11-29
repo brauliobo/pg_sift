@@ -22,6 +22,8 @@
 #include "col/f2/kll/kll.h"
 #include "col/f2/rowbuf/rowbuf.h"
 
+StaticAssertDecl(SIFT_SCAN_TIME_COLS == SIFT_MANIFEST_TIME_COLS, "scan windows cover every manifest time column");
+
 /* What a relation of format major 2 derives from its leaves, kept with the leaves (SiftColRel.f2) */
 typedef struct SiftF2Rel
 {

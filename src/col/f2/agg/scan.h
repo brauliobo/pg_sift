@@ -17,13 +17,13 @@ extern SiftAggScan *sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, 
 									  SiftAggScanStats *stats, struct SiftAggStarRun *star, SiftAggBatchFn emit, void *emit_arg);
 extern void sift_agg_scan_run_ext(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const uint64 *skip, int nskip,
 								 const struct SiftScopeRouter *router, SiftAggScanStats *stats, struct SiftAggStarRun *star, SiftAggChunkFn next_chunk, void *chunk_arg);
-extern void sift_agg_scan_plan(SiftAggScan *s, struct SiftF2ParPlan *out);
+extern void sift_agg_scan_plan(SiftAggScan *s, struct SiftParPlan *out);
 extern void sift_agg_scan_morsel_begin(SiftAggScan *s, const uint64 *staged_dead, uint32 nstaged);
-extern void sift_agg_scan_morsel(SiftAggScan *s, struct SiftAggGroup *into, const struct SiftParPartRef *ref, uint32 first, uint32 n);
+extern void sift_agg_scan_morsel(SiftAggScan *s, struct SiftAggGroup *into, const SiftParPartHdr *ref, uint32 first, uint32 n);
 extern void sift_agg_scan_unmatched(SiftAggScan *s);
 extern void sift_agg_scan_end(SiftAggScan *s);
 /* The zones of index attribute attno in the units of plan (col/f2/agg/unit_zones.c); false for a scan of a sift_table */
-extern bool sift_agg_scan_zones(SiftAggScan *s, const struct SiftF2ParPlan *plan, AttrNumber attno, struct SiftUnitZone *out);
+extern bool sift_agg_scan_zones(SiftAggScan *s, const struct SiftParPlan *plan, AttrNumber attno, struct SiftUnitZone *out);
 extern void sift_agg_scan_rows(const SiftAggSpec *spec, SiftAggRows *rows, SiftAggGroup *totals, struct SiftAggStarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals, Snapshot snap,
 							  SiftAggScanStats *stats, SiftAggChunkFn next_chunk, void *chunk_arg, SiftRowsKeep *keep);
 extern void sift_agg_scan_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap,

@@ -27,6 +27,7 @@
 #include "col/f2/sink/sink.h"
 #include "col/granule/granule.h"
 #include "core/scan_types.h"
+#include "core/f2/par_part.h"
 
 #define SIFT_F2_PULL_MAX_COLS	SIFT_VEXPR_MAX_REGS
 #define SIFT_F2_PULL_MAX_MASKS	SIFT_VEXPR_MAX_MASKS

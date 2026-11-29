@@ -221,7 +221,7 @@ typedef struct SiftAggParDsmHdr
 	uint32		magic;
 	uint16		strategy;
 	uint16		nworkers_planned;
-	uint32		n_parts;			/* the parts (SiftParPartRef) the morsels are over */
+	uint32		n_parts;			/* the parts the morsels are over */
 	uint32		n_staged_dead;
 	uint32		n_aggs;
 	uint32		n_dist;
@@ -234,6 +234,7 @@ typedef struct SiftAggParDsmHdr
 	bool		alone;				/* the leader runs the scan by itself (its lookup tables need passes of the scan, or join no row): the workers return nothing */
 
 	/* byte offsets from this header, each on a cache line */
+	Size		part_ref_bytes;
 	Size		parts_off;
 	Size		staged_dead_off;
 	Size		morsel_off;
@@ -259,7 +260,7 @@ typedef struct SiftAggParShape
 	SiftAggParStrategy strategy;
 	int			nworkers;
 	uint32		n_parts;
-	Size		part_ref_bytes;		/* sizeof(SiftParPartRef) */
+	Size		part_ref_bytes;
 	uint32		n_children;
 	uint32		n_staged_dead;
 	uint32		n_aggs;
