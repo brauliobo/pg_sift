@@ -152,55 +152,57 @@ has_scan_path(RelOptInfo *rel)
 }
 
 /*
- * The base rels of one planning that have a SiftScan path. A join search asks for every pair of rels it builds, after the paths of the base rels are final:
- * they are looked at once, at the first join, and again only when a subquery's planning took the slot.
+ * The sources available to a join search. PostgreSQL builds the base paths before it tries join pairs, so their aggregate eligibility and score-producing
+ * paths can be checked once per planner root.
  */
-typedef struct ScanRels
+typedef struct JoinSources
 {
 	MemoryContextCallback gone;
 	PlannerInfo *root;
-	List	   *rels;
-} ScanRels;
+	List	   *scored;
+	bool		aggregate;
+} JoinSources;
 
-static ScanRels *scan_rels;
+static JoinSources *join_sources;
 
 static void
-scan_rels_gone(void *arg)
+join_sources_gone(void *arg)
 {
-	if (scan_rels == arg)
-		scan_rels = NULL;
+	if (join_sources == arg)
+		join_sources = NULL;
 }
 
-static List *
-scan_rels_of(PlannerInfo *root)
+static JoinSources *
+join_sources_of(PlannerInfo *root)
 {
 	MemoryContext old;
 
-	if (scan_rels != NULL && scan_rels->root == root)
-		return scan_rels->rels;
+	if (join_sources != NULL && join_sources->root == root)
+		return join_sources;
 	old = MemoryContextSwitchTo(root->planner_cxt);
-	scan_rels = palloc0(sizeof(ScanRels));
-	scan_rels->root = root;
-	scan_rels->gone = (MemoryContextCallback) {.func = scan_rels_gone,.arg = scan_rels};
-	MemoryContextRegisterResetCallback(root->planner_cxt, &scan_rels->gone);
+	join_sources = palloc0(sizeof(JoinSources));
+	join_sources->root = root;
+	join_sources->gone = (MemoryContextCallback) {.func = join_sources_gone,.arg = join_sources};
+	MemoryContextRegisterResetCallback(root->planner_cxt, &join_sources->gone);
+	join_sources->aggregate = sift_v6_rels_have_index(root, root->all_baserels);
 	for (int i = 1; i < root->simple_rel_array_size; i++)
 	{
 		RelOptInfo *rel = root->simple_rel_array[i];
 
 		if (rel != NULL && rel->reloptkind == RELOPT_BASEREL && has_scan_path(rel))
-			scan_rels->rels = lappend(scan_rels->rels, rel);
+			join_sources->scored = lappend(join_sources->scored, rel);
 	}
 	MemoryContextSwitchTo(old);
-	return scan_rels->rels;
+	return join_sources;
 }
 
 /* The scores the query reads of the rels under a join that a SiftScan produces */
 static List *
-join_scores(PlannerInfo *root, RelOptInfo *joinrel)
+join_scores(PlannerInfo *root, RelOptInfo *joinrel, List *scored)
 {
 	List	   *scores = NIL;
 
-	foreach_ptr(RelOptInfo, rel, scan_rels_of(root))
+	foreach_ptr(RelOptInfo, rel, scored)
 		if (bms_is_member(rel->relid, joinrel->relids))
 			scores = list_concat_unique(scores, score_exprs(root, rel));
 	return scores;
@@ -247,9 +249,9 @@ carry_parent_scores(PlannerInfo *root, RelOptInfo *rel)
 
 /* The Append of a partitionwise join takes the columns of the joins under it, which do not carry the scores */
 static void
-carry_join_scores(PlannerInfo *root, RelOptInfo *joinrel)
+carry_join_scores(PlannerInfo *root, RelOptInfo *joinrel, List *scored)
 {
-	List	   *scores = join_scores(root, joinrel);
+	List	   *scores = join_scores(root, joinrel, scored);
 
 	if (scores == NIL)
 		return;
@@ -269,16 +271,19 @@ static void
 sift_set_join_pathlist(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel,
 					   JoinType jointype, JoinPathExtraData *extra)
 {
+	const JoinSources *sources;
+
 	if (prev_join_hook)
 		prev_join_hook(root, joinrel, outerrel, innerrel, jointype, extra);
-	if (sift_v6_rels_have_index(root, joinrel->relids))
+	sources = join_sources_of(root);
+	if (sources->aggregate && sift_v6_rels_have_index(root, joinrel->relids))
 	{
 		sift_agg_v6_join_paths(root, joinrel, outerrel, innerrel, jointype, extra);
 		sift_agg_v6_asof_paths(root, joinrel, outerrel, innerrel, jointype, extra);
 		sift_agg_v6_semi_paths(root, joinrel, outerrel, innerrel, jointype, extra);
 	}
-	if (!holds_all_rels(root, joinrel))
-		carry_join_scores(root, joinrel);
+	if (sources->scored != NIL && !holds_all_rels(root, joinrel))
+		carry_join_scores(root, joinrel, sources->scored);
 }
 
 /* A MERGE action's RETURNING is computed from the row its action wrote, which no scan scored */
@@ -564,7 +569,7 @@ sift_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_r
 	sift_agg_v6_live_outer_paths(root, stage, input_rel, output_rel, extra);
 	/* the aggregates read the scores out of the scan/join target, which holds only the Vars they use */
 	if (stage == UPPERREL_GROUP_AGG && input_rel->reloptkind == RELOPT_JOINREL)
-		carry_join_scores(root, input_rel);
+		carry_join_scores(root, input_rel, join_sources_of(root)->scored);
 	else if (stage == UPPERREL_GROUP_AGG && input_rel->reloptkind == RELOPT_BASEREL &&
 			 planner_rt_fetch(input_rel->relid, root)->inh)
 		carry_parent_scores(root, input_rel);
