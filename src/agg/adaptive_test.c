@@ -262,7 +262,7 @@ sift_test_sip_adapt(PG_FUNCTION_ARGS)
 	uint32		reenables_seen = 0;
 
 	sift_rng_seed(&rng, UINT64CONST(0xD1B54A32D192ED03));
-	sift_aggkern6_init();
+	sift_aggkern_init();
 	for (int64 k = 0; k < members; k++)
 		sift_sip_insert_i64(sip, k);
 	sift_sip_finalize(sip);

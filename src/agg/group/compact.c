@@ -223,7 +223,7 @@ key_rows(SiftCompact *c, SiftV6Group *g, const V6Set *set, SiftVec *const *keyve
 
 			g->ikey[k].i64[0] = x;
 			g->ikey[k].i64[1] = !valid;
-			g->hash[k] = sift_aggk6_hash1((uint64) x);
+			g->hash[k] = sift_aggk_hash1((uint64) x);
 		}
 		return true;
 	}
@@ -303,7 +303,7 @@ v6g_compact_batch(SiftV6Group *g, V6Set *set, const SiftBatchSel *bs, SiftVec *c
 		if (c == NULL)
 			return false;
 	}
-	n = sift_aggk6->mask_to_sel16(g->sel, bs->mask, bs->n_raw);
+	n = sift_aggk->mask_to_sel16(g->sel, bs->mask, bs->n_raw);
 	if (!compact_takes(c, g, bs, argvec))
 	{
 		compact_flush(g, set, false);
@@ -553,7 +553,7 @@ flush_upsert(SiftV6Group *g, V6Set *set, const uint64 *slot)
 		if (c->kw == 1)
 		{
 			key = (SiftInlineKey16) {.i64 = {slot == c->null_group ? 0 : (int64) slot[0], slot == c->null_group}};
-			h = sift_aggk6_hash1((uint64) key.i64[0]);
+			h = sift_aggk_hash1((uint64) key.i64[0]);
 		}
 		else
 		{
@@ -569,7 +569,7 @@ flush_upsert(SiftV6Group *g, V6Set *set, const uint64 *slot)
 
 		resetStringInfo(&g->kbuf);
 		key_bytes(c, set, slot, &g->kbuf, &nulls);
-		return sift_ht_upsert_wide(&set->ht, sift_aggk6_hash1(sift_aggk6_hash_bytes(g->kbuf.data, g->kbuf.len) ^ nulls), g->kbuf.data, g->kbuf.len, nulls, &found);
+		return sift_ht_upsert_wide(&set->ht, sift_aggk_hash1(sift_aggk_hash_bytes(g->kbuf.data, g->kbuf.len) ^ nulls), g->kbuf.data, g->kbuf.len, nulls, &found);
 	}
 }
 

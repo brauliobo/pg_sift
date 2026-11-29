@@ -10,7 +10,7 @@
 #include "agg/kern/int.h"
 
 static inline uint16
-gran_and(const SiftAggKernelsV6 *t, uint64 *dst, const uint64 *a, const uint64 *b, uint16 n)
+gran_and(const SiftAggKernels *t, uint64 *dst, const uint64 *a, const uint64 *b, uint16 n)
 {
 	uint32		pc = 0;
 
@@ -22,7 +22,7 @@ gran_and(const SiftAggKernelsV6 *t, uint64 *dst, const uint64 *a, const uint64 *
 static inline uint32
 pair_code(const uint32 *c, const uint64 *valid, uint32 null_code, uint32 r)
 {
-	return !valid || AK6_ROWBIT(valid, r) ? c[r] : null_code;
+	return !valid || AK_ROWBIT(valid, r) ? c[r] : null_code;
 }
 
 static inline __attribute__((always_inline)) void
@@ -38,10 +38,10 @@ pair_gid(uint32 *gid, const uint32 *c0, const uint64 *valid0, uint32 null0, cons
 }
 
 static inline uint16
-sbbf_vec_i64(const SiftAggKernelsV6 *t, const SiftSbbfOps *ops, const SiftSbbfBlock *blocks, uint32 nblocks, int64 lo, int64 hi, const int64 *keys,
+sbbf_vec_i64(const SiftAggKernels *t, const SiftSbbfOps *ops, const SiftSbbfBlock *blocks, uint32 nblocks, int64 lo, int64 hi, const int64 *keys,
 			 uint64 *io_mask, uint16 n)
 {
-	const int	nw = AK6_NW(n);
+	const int	nw = AK_NW(n);
 	uint32		left = 0;
 
 	for (int w = 0; w < nw; w++)
@@ -53,7 +53,7 @@ sbbf_vec_i64(const SiftAggKernelsV6 *t, const SiftSbbfOps *ops, const SiftSbbfBl
 
 		t->cmp_i64(&ge, keys + w * 64, len, SCMP_GE, lo);
 		t->cmp_i64(&le, keys + w * 64, len, SCMP_LE, hi);
-		io_mask[w] &= ge & le & AK6_TAIL(len);
+		io_mask[w] &= ge & le & AK_TAIL(len);
 		if (io_mask[w])
 		{
 			t->hash_i64(h, keys + w * 64, NULL, len, false);
@@ -64,26 +64,26 @@ sbbf_vec_i64(const SiftAggKernelsV6 *t, const SiftSbbfOps *ops, const SiftSbbfBl
 	return (uint16) left;
 }
 
-#define AK6_ADDED_LEVEL(lvl, table, level, attr) \
-	uint16 ak6_mask_and_gran_##lvl(uint64 *dst, const uint64 *a, const uint64 *b, uint16 n) { return gran_and(&table, dst, a, b, n); } \
-	attr void ak6_dict_pair_gid_##lvl(uint32 *gid, const uint32 *c0, const uint64 *valid0, uint32 null0, const uint32 *c1, const uint64 *valid1, \
+#define AK_ADDED_LEVEL(lvl, table, level, attr) \
+	uint16 ak_mask_and_gran_##lvl(uint64 *dst, const uint64 *a, const uint64 *b, uint16 n) { return gran_and(&table, dst, a, b, n); } \
+	attr void ak_dict_pair_gid_##lvl(uint32 *gid, const uint32 *c0, const uint64 *valid0, uint32 null0, const uint32 *c1, const uint64 *valid1, \
 									  uint32 null1, uint32 dom1, const uint16 *sel, uint16 n) \
 	{ pair_gid(gid, c0, valid0, null0, c1, valid1, null1, dom1, sel, n); } \
-	bool ak6_sbbf_probe_any_##lvl(const SiftSbbfBlock *blocks, uint32 nblocks, const uint64 *hashes, uint32 nhashes) \
+	bool ak_sbbf_probe_any_##lvl(const SiftSbbfBlock *blocks, uint32 nblocks, const uint64 *hashes, uint32 nhashes) \
 	{ return sift_sbbf_probe_any_at(sift_sbbf_ops_for(level), blocks, nblocks, hashes, nhashes); } \
-	bool ak6_sbbf_probe_all_##lvl(const SiftSbbfBlock *blocks, uint32 nblocks, const uint64 *hashes, uint32 nhashes) \
+	bool ak_sbbf_probe_all_##lvl(const SiftSbbfBlock *blocks, uint32 nblocks, const uint64 *hashes, uint32 nhashes) \
 	{ return sift_sbbf_probe_all_at(sift_sbbf_ops_for(level), blocks, nblocks, hashes, nhashes); } \
-	uint16 ak6_sbbf_probe_vec_hash_##lvl(const SiftSbbfBlock *blocks, uint32 nblocks, const uint64 *hashes, uint64 *io_mask, uint16 n) \
+	uint16 ak_sbbf_probe_vec_hash_##lvl(const SiftSbbfBlock *blocks, uint32 nblocks, const uint64 *hashes, uint64 *io_mask, uint16 n) \
 	{ return sift_sbbf_probe_batch_at(sift_sbbf_ops_for(level), blocks, nblocks, hashes, io_mask, n); } \
-	uint16 ak6_sbbf_probe_vec_i64_##lvl(const SiftSbbfBlock *blocks, uint32 nblocks, int64 min_key, int64 max_key, const int64 *keys, uint64 *io_mask, \
+	uint16 ak_sbbf_probe_vec_i64_##lvl(const SiftSbbfBlock *blocks, uint32 nblocks, int64 min_key, int64 max_key, const int64 *keys, uint64 *io_mask, \
 										uint16 n) \
 	{ return sbbf_vec_i64(&table, sift_sbbf_ops_for(level), blocks, nblocks, min_key, max_key, keys, io_mask, n); }
 
-AK6_ADDED_LEVEL(scalar, sift_aggkern6_scalar, SIFT_SIMD_SCALAR,)
+AK_ADDED_LEVEL(scalar, sift_aggkern_scalar, SIFT_SIMD_SCALAR,)
 
 #if defined(__x86_64__)
-AK6_ADDED_LEVEL(avx2, sift_aggkern6_avx2, SIFT_SIMD_AVX2, SIFT_TARGET_AVX2)
-AK6_ADDED_LEVEL(avx512, sift_aggkern6_avx512, SIFT_SIMD_AVX512, SIFT_TARGET_AVX512)
+AK_ADDED_LEVEL(avx2, sift_aggkern_avx2, SIFT_SIMD_AVX2, SIFT_TARGET_AVX2)
+AK_ADDED_LEVEL(avx512, sift_aggkern_avx512, SIFT_SIMD_AVX512, SIFT_TARGET_AVX512)
 #elif defined(SIFT_HAVE_NEON)
-AK6_ADDED_LEVEL(neon, sift_aggkern6_neon, SIFT_SIMD_NEON,)
+AK_ADDED_LEVEL(neon, sift_aggkern_neon, SIFT_SIMD_NEON,)
 #endif

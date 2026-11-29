@@ -98,8 +98,7 @@ COLSRC := $(basename $(filter %.c,$(shell grep -v '^[\#]' $(SRC)/portable-col.li
 COLSRC := $(filter-out $(if $(filter none,$(SIMD)),$(foreach s,$(COLSRC),$(if $(filter %_avx2 %_avx512 %/avx2 %/avx2_% %/avx512 %/avx512_%,$(s)),$(s)))),$(COLSRC))
 COLOBJS := $(addprefix $(B)/,$(addsuffix .o,$(COLSRC)))
 COLALIASES := $(if $(filter none,$(SIMD)),$(foreach l,avx2 avx512,-Dsift_col_kernels_$(l)=sift_col_kernels_scalar -Dsift_cc_kernels_$(l)=sift_cc_kernels_scalar \
-	-Dsift_shred_kernels_$(l)=sift_shred_kernels_scalar -Dsift_aggkern_$(l)=sift_aggkern_scalar \
-	-Dsift_aggkern6_$(l)=sift_aggkern6_scalar))
+	-Dsift_shred_kernels_$(l)=sift_shred_kernels_scalar -Dsift_aggkern_$(l)=sift_aggkern_scalar))
 $(COLOBJS): $(B)/%.o: $(SRC)/%.c | $(B)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(COLALIASES) -c -o $@ $<

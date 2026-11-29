@@ -1,5 +1,5 @@
 /*
- * tools/aggkern6/bench.h - the speed of every slot of the 2048-row operators at each level the CPU has, in ns a row (the best of several
+ * tools/aggkern/bench.h - the speed of every slot of the 2048-row operators at each level the CPU has, in ns a row (the best of several
  * runs over one 2048-row batch, hot in the cache), and the speed-up over the scalar table. Included by test.c, which has the tables and
  * the generators:
  *
@@ -8,8 +8,8 @@
  * A row is a row of the batch (the rows a selection vector or a mask leaves out are not counted: a slot on half the rows is timed on the
  * 2048 rows of the batch, as the engine runs it).
  */
-#ifndef SIFT_AGGKERN6_BENCH_H
-#define SIFT_AGGKERN6_BENCH_H
+#ifndef SIFT_AGGKERN_BENCH_H
+#define SIFT_AGGKERN_BENCH_H
 
 #include <time.h>
 
@@ -31,7 +31,7 @@ bench_now(void)
 		double ns_[4] = {0, 0, 0, 0}; \
 		for (int t = 0; t < ntabs; t++) \
 		{ \
-			const SiftAggKernelsV6 *k = tabs[t]; \
+			const SiftAggKernels *k = tabs[t]; \
 			double best_ = 1e30; \
 			for (int run_ = 0; run_ < BENCH_RUNS; run_++) \
 			{ \
@@ -79,7 +79,7 @@ bench_main(void)
 			   *o = xalloc(32 * 8),
 			   *h = xalloc(n * 8);
 	uint16	   *sel = xalloc((n + SIFT_SEL_SLACK) * 2);
-	uint8	   *lut = xalloc(256 + SIFT_AK6_LUT_PAD),
+	uint8	   *lut = xalloc(256 + SIFT_AK_LUT_PAD),
 			   *sbuf = xalloc(2 * n);
 	SiftStrView *sv = xalloc(n * 16),
 			   *svs = xalloc(n * 16);
@@ -132,11 +132,11 @@ bench_main(void)
 		m[w] = rnd();
 		m2[w] = rnd() | rnd();
 	}
-	for (int i = 0; i < 256 + SIFT_AK6_LUT_PAD; i++)
+	for (int i = 0; i < 256 + SIFT_AK_LUT_PAD; i++)
 		lut[i] = rnd() % 2;
 	for (int i = 0; i < 8; i++)
 		set[i] = v64[i * 100];
-	nsel = sift_aggkern6_scalar.mask_to_sel16(sel, m, n);
+	nsel = sift_aggkern_scalar.mask_to_sel16(sel, m, n);
 	target = sv[3];
 
 	printf("%-24s ns a row of a %d row batch, the speed-up over the scalar table in brackets\n", "slot", n);
@@ -197,4 +197,4 @@ bench_main(void)
 	BENCH("mulw_i64", k->mulw_i64(d64, v64, w64, n));
 }
 
-#endif							/* SIFT_AGGKERN6_BENCH_H */
+#endif							/* SIFT_AGGKERN_BENCH_H */

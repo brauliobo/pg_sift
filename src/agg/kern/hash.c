@@ -2,7 +2,7 @@
  * agg/kern/hash.c - the hash of the bytes of a wide group key or a string (agg/kern/kern.h).
  *
  * The bytes are read as 8-byte words (the last one zero padded): the first word seeds one CRC32C lane, the others go to three lanes in turn (24 bytes a round, three CRC instructions that do not wait for
- * one another), and the three 32-bit lanes and the length are mixed by sift_aggk6_hash1. The value is that of the function, whatever runs it: the CRC32C instruction where the CPU has it (SSE4.2 on x86-64,
+ * one another), and the three 32-bit lanes and the length are mixed by sift_aggk_hash1. The value is that of the function, whatever runs it: the CRC32C instruction where the CPU has it (SSE4.2 on x86-64,
  * the function that holds it is picked at run time, the rest of the library stays baseline), else the same CRC32C by tables (AArch64 stays on the tables: its baseline check allows no CRC32 instruction).
  */
 #include "agg/kern/kern.h"
@@ -77,7 +77,7 @@ word_at(const uint8 *p, uint32 n)
 			c2 = CRC(c2, word_at(r + 8, nrest - 8)); \
 		if (nrest > 16) \
 			c0 = CRC(c0, word_at(r + 16, nrest - 16)); \
-		return sift_aggk6_hash1(((uint64) c1 << 32 | c0) ^ ((uint64) c2 * UINT64CONST(0x9E3779B97F4A7C15)) ^ total); \
+		return sift_aggk_hash1(((uint64) c1 << 32 | c0) ^ ((uint64) c2 * UINT64CONST(0x9E3779B97F4A7C15)) ^ total); \
 	}
 
 HASH_CORE(core_sw, , crc_sw)
@@ -120,7 +120,7 @@ view_bytes(const SiftStrView *v)
 	hash_wide_##SUFFIX(uint64 *h, const uint8 *buf, const uint32 *off, const uint32 *len, const uint64 *nulls, uint16 n) \
 	{ \
 		for (uint16 k = 0; k < n; k++) \
-			h[k] = sift_aggk6_hash1(BYTES_HASH(CORE, buf + off[k], len[k]) ^ nulls[k]); \
+			h[k] = sift_aggk_hash1(BYTES_HASH(CORE, buf + off[k], len[k]) ^ nulls[k]); \
 	} \
 	ATTR static void \
 	hash_str_##SUFFIX(uint64 *h, const SiftStrView *v, const uint64 *valid, const uint16 *sel, uint16 n) \
@@ -129,7 +129,7 @@ view_bytes(const SiftStrView *v)
 		{ \
 			const SiftStrView *s = &v[sel[k]]; \
 			if (valid == NULL || ((valid[sel[k] >> 6] >> (sel[k] & 63)) & 1)) \
-				h[k] = sift_aggk6_hash1(LENPFX_HASH(CORE, view_bytes(s), s->len)); \
+				h[k] = sift_aggk_hash1(LENPFX_HASH(CORE, view_bytes(s), s->len)); \
 		} \
 	}
 
@@ -139,7 +139,7 @@ HASH_FUNCS(hw, SIFT_CRC_TARGET, core_hw)
 #endif
 
 uint64
-sift_aggk6_hash_bytes(const void *p, uint32 len)
+sift_aggk_hash_bytes(const void *p, uint32 len)
 {
 #ifdef SIFT_CRC_TARGET
 	if (have_crc())
@@ -149,7 +149,7 @@ sift_aggk6_hash_bytes(const void *p, uint32 len)
 }
 
 uint64
-sift_aggk6_hash_lenpfx(const void *p, uint32 len)
+sift_aggk_hash_lenpfx(const void *p, uint32 len)
 {
 #ifdef SIFT_CRC_TARGET
 	if (have_crc())
@@ -159,7 +159,7 @@ sift_aggk6_hash_lenpfx(const void *p, uint32 len)
 }
 
 void
-sift_aggk6_hash_wide_batch(uint64 *h, const uint8 *buf, const uint32 *off, const uint32 *len, const uint64 *nulls, uint16 n)
+sift_aggk_hash_wide_batch(uint64 *h, const uint8 *buf, const uint32 *off, const uint32 *len, const uint64 *nulls, uint16 n)
 {
 #ifdef SIFT_CRC_TARGET
 	if (have_crc())
@@ -169,7 +169,7 @@ sift_aggk6_hash_wide_batch(uint64 *h, const uint8 *buf, const uint32 *off, const
 }
 
 void
-sift_aggk6_hash_str_batch(uint64 *h, const SiftStrView *v, const uint64 *valid, const uint16 *sel, uint16 n)
+sift_aggk_hash_str_batch(uint64 *h, const SiftStrView *v, const uint64 *valid, const uint16 *sel, uint16 n)
 {
 #ifdef SIFT_CRC_TARGET
 	if (have_crc())

@@ -37,12 +37,12 @@ batch_hash(SiftCompact *c, SiftV6Group *g, const SiftVec *kv, uint16 n)
 				continue;
 			code = ((const uint32 *) kv->data)[g->sel[k]];
 			if (c->code_ent[code] == 0)
-				c->code_ent[code] = cmp_h32(sift_aggk6_hash1(sift_aggk6_hash_lenpfx(d->bytes + d->off[code], d->off[code + 1] - d->off[code])));
+				c->code_ent[code] = cmp_h32(sift_aggk_hash1(sift_aggk_hash_lenpfx(d->bytes + d->off[code], d->off[code + 1] - d->off[code])));
 			g->hash[k] = (uint32) c->code_ent[code];
 		}
 		return;
 	}
-	sift_aggk6_hash_str_batch(g->hash, kv->data, valid, g->sel, n);
+	sift_aggk_hash_str_batch(g->hash, kv->data, valid, g->sel, n);
 	for (uint16 k = 0; k < n; k++)
 		g->hash[k] = valid != NULL && !((valid[g->sel[k] >> 6] >> (g->sel[k] & 63)) & 1) ? 0 : cmp_h32(g->hash[k]);
 }

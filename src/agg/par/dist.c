@@ -159,7 +159,7 @@ put_plain(void *arg, uint64 value)
 	}		   *to = arg;
 	uint8		rec[sizeof(SiftV6DistRec)];
 
-	fill_head(rec, sizeof(rec), to->slot, sift_aggk6_hash1(value), value, 0);
+	fill_head(rec, sizeof(rec), to->slot, sift_aggk_hash1(value), value, 0);
 	to->put(to->arg, rec, sizeof(rec));
 }
 

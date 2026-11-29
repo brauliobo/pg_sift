@@ -122,7 +122,7 @@ dist_record_hash(const ParLocal *l, uint32 set_idx, const uint8 *bytes, uint32 l
 	uint64		nulls;
 
 	if (set->nk == 0)
-		return sift_aggk6_hash1(sift_aggk6_hash_bytes(bytes, len));
+		return sift_aggk_hash1(sift_aggk_hash_bytes(bytes, len));
 	memcpy(&plen, bytes, sizeof(plen));
 	memcpy(&nulls, bytes + sizeof(plen), sizeof(nulls));
 	return v6g_group_hash(set, bytes + sizeof(plen) + sizeof(nulls), plen - (uint32) sizeof(nulls), nulls);

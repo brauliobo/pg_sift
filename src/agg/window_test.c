@@ -357,7 +357,7 @@ sift_test_window(PG_FUNCTION_ARGS)
 	double	   *argf;
 	bool	   *act = NULL;
 
-	sift_aggkern6_init();
+	sift_aggkern_init();
 	InitMaterializedSRF(fcinfo, 0);
 	unpack(PG_GETARG_ARRAYTYPE_P(0), INT8OID, 8, true, 'd', &pd, &pn, &np);
 	unpack(PG_GETARG_ARRAYTYPE_P(1), INT8OID, 8, true, 'd', &od, &on, &no);

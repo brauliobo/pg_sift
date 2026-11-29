@@ -162,7 +162,7 @@ row_hash(const SiftCompact *c, const SiftParGroupSpec *sp, const SiftParGroupRow
 		const uint64 x = !text ? r->key[j] : r->str[j].len == SIFT_STR_NULL ? 0 : cmp_str_hash((const char *) r->str[j].p, r->str[j].len);
 
 		h32[j] = cmp_h32(x);
-		h = sp->nk == 1 ? x : sift_aggk6_hash1(x ^ h);
+		h = sp->nk == 1 ? x : sift_aggk_hash1(x ^ h);
 	}
 	return h;
 }

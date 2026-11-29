@@ -72,7 +72,7 @@ rec_state(SiftV6Group *g, const int64 *key, const SiftV6StrIn *str, uint64 key_n
 				else
 					appendBinaryStringInfo(&g->kbuf, (const char *) &key[set->kidx[i]], sizeof(int64));
 			}
-		slot = sift_ht_upsert_wide(&set->ht, sift_aggk6_hash1(sift_aggk6_hash_bytes(g->kbuf.data, g->kbuf.len) ^ key_nulls), g->kbuf.data, g->kbuf.len, key_nulls, &found);
+		slot = sift_ht_upsert_wide(&set->ht, sift_aggk_hash1(sift_aggk_hash_bytes(g->kbuf.data, g->kbuf.len) ^ key_nulls), g->kbuf.data, g->kbuf.len, key_nulls, &found);
 	}
 	else
 	{
@@ -80,7 +80,7 @@ rec_state(SiftV6Group *g, const int64 *key, const SiftV6StrIn *str, uint64 key_n
 
 		g->ikey[0].i64[0] = x;
 		g->ikey[0].i64[1] = key_nulls & 1;
-		g->hash[0] = sift_aggk6_hash1((uint64) x);
+		g->hash[0] = sift_aggk_hash1((uint64) x);
 		sift_ht_upsert_batch(&set->ht, g->hash, g->ikey, 1, g->slots);
 		slot = g->slots[0];
 	}

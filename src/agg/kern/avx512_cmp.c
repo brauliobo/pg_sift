@@ -1,6 +1,6 @@
 /*
  * agg/kern/avx512_cmp.c - the AVX-512 predicates of the 2048-row engine (agg/kern/cmp.c is the specification): a compare into a mask
- * register gives the bits of 8 or 16 rows directly, the less-than and equal masks give the bits of every operator (ak6_cmp_sel), and the
+ * register gives the bits of 8 or 16 rows directly, the less-than and equal masks give the bits of every operator (ak_cmp_sel), and the
  * operator is a constant of each copy of the body. Doubles take the float8 order from two masks (the NaNs of each side); a 128-bit value
  * is compared on the mask registers of its two halves (unsigned low, signed high). The rows that do not fill a vector are the scalar rows.
  */
@@ -13,7 +13,7 @@
 /* The words of n bits: BITS the bits of the W rows from row j, ROW the bit of the row j of the rows that do not fill a vector */
 #define PRED_BITS(out, n, W, BITS, ROW) \
 	do { \
-		const int nw_ = AK6_NW(n); \
+		const int nw_ = AK_NW(n); \
 		for (int w_ = 0; w_ < nw_; w_++) \
 		{ \
 			const int base_ = w_ * 64, end_ = Min(base_ + 64, (int) (n)); \
@@ -33,13 +33,13 @@
 K5 uint64
 bits_i32(SiftCmpOp op, __m512i x, __m512i y)
 {
-	return ak6_cmp_sel(op, _mm512_cmplt_epi32_mask(x, y), _mm512_cmpeq_epi32_mask(x, y), 0xFFFF);
+	return ak_cmp_sel(op, _mm512_cmplt_epi32_mask(x, y), _mm512_cmpeq_epi32_mask(x, y), 0xFFFF);
 }
 
 K5 uint64
 bits_i64(SiftCmpOp op, __m512i x, __m512i y)
 {
-	return ak6_cmp_sel(op, _mm512_cmplt_epi64_mask(x, y), _mm512_cmpeq_epi64_mask(x, y), 0xFF);
+	return ak_cmp_sel(op, _mm512_cmplt_epi64_mask(x, y), _mm512_cmpeq_epi64_mask(x, y), 0xFF);
 }
 
 /* yn: the lanes of y that are NaN */
@@ -50,7 +50,7 @@ bits_f64(SiftCmpOp op, __m512d x, __m512d y, __mmask8 yn)
 				lt = _mm512_cmp_pd_mask(x, y, _CMP_LT_OQ) | (yn & ~xn),
 				eq = _mm512_cmp_pd_mask(x, y, _CMP_EQ_OQ) | (xn & yn);
 
-	return ak6_cmp_sel(op, lt, eq, 0xFF);
+	return ak_cmp_sel(op, lt, eq, 0xFF);
 }
 
 K5 void
@@ -58,7 +58,7 @@ cmp_i32_k(uint64 *out, const int32 *v, uint16 n, SiftCmpOp op, int32 c)
 {
 	const __m512i cv = SET32(c);
 
-	PRED_BITS(out, n, 16, bits_i32(op, LD(v + j), cv), ak6_op_holds(op, THREE(v[j], c)));
+	PRED_BITS(out, n, 16, bits_i32(op, LD(v + j), cv), ak_op_holds(op, THREE(v[j], c)));
 }
 
 K5 void
@@ -66,7 +66,7 @@ cmp_i64_k(uint64 *out, const int64 *v, uint16 n, SiftCmpOp op, int64 c)
 {
 	const __m512i cv = SET64(c);
 
-	PRED_BITS(out, n, 8, bits_i64(op, LD(v + j), cv), ak6_op_holds(op, THREE(v[j], c)));
+	PRED_BITS(out, n, 8, bits_i64(op, LD(v + j), cv), ak_op_holds(op, THREE(v[j], c)));
 }
 
 K5 void
@@ -75,30 +75,30 @@ cmp_f64_k(uint64 *out, const double *v, uint16 n, SiftCmpOp op, double c)
 	const __m512d cv = _mm512_set1_pd(c);
 	const __mmask8 cn = c != c ? 0xFF : 0;
 
-	PRED_BITS(out, n, 8, bits_f64(op, LDPD(v + j), cv, cn), ak6_op_holds(op, ak6_f8_cmp(v[j], c)));
+	PRED_BITS(out, n, 8, bits_f64(op, LDPD(v + j), cv, cn), ak_op_holds(op, ak_f8_cmp(v[j], c)));
 }
 
 K5 void
 cmp2_i32_k(uint64 *out, const int32 *a, const int32 *b, uint16 n, SiftCmpOp op)
 {
-	PRED_BITS(out, n, 16, bits_i32(op, LD(a + j), LD(b + j)), ak6_op_holds(op, THREE(a[j], b[j])));
+	PRED_BITS(out, n, 16, bits_i32(op, LD(a + j), LD(b + j)), ak_op_holds(op, THREE(a[j], b[j])));
 }
 
 K5 void
 cmp2_i64_k(uint64 *out, const int64 *a, const int64 *b, uint16 n, SiftCmpOp op)
 {
-	PRED_BITS(out, n, 8, bits_i64(op, LD(a + j), LD(b + j)), ak6_op_holds(op, THREE(a[j], b[j])));
+	PRED_BITS(out, n, 8, bits_i64(op, LD(a + j), LD(b + j)), ak_op_holds(op, THREE(a[j], b[j])));
 }
 
 K5 void
 cmp2_f64_k(uint64 *out, const double *a, const double *b, uint16 n, SiftCmpOp op)
 {
 	PRED_BITS(out, n, 8, bits_f64(op, LDPD(a + j), LDPD(b + j), _mm512_cmp_pd_mask(LDPD(b + j), LDPD(b + j), _CMP_UNORD_Q)),
-			  ak6_op_holds(op, ak6_f8_cmp(a[j], b[j])));
+			  ak_op_holds(op, ak_f8_cmp(a[j], b[j])));
 }
 
 X5 void
-ak6_cmp_i32_avx512(uint64 *out, const int32 *v, uint16 n, SiftCmpOp op, int32 c)
+ak_cmp_i32_avx512(uint64 *out, const int32 *v, uint16 n, SiftCmpOp op, int32 c)
 {
 	switch (op)
 	{
@@ -109,7 +109,7 @@ ak6_cmp_i32_avx512(uint64 *out, const int32 *v, uint16 n, SiftCmpOp op, int32 c)
 }
 
 X5 void
-ak6_cmp_i64_avx512(uint64 *out, const int64 *v, uint16 n, SiftCmpOp op, int64 c)
+ak_cmp_i64_avx512(uint64 *out, const int64 *v, uint16 n, SiftCmpOp op, int64 c)
 {
 	switch (op)
 	{
@@ -120,7 +120,7 @@ ak6_cmp_i64_avx512(uint64 *out, const int64 *v, uint16 n, SiftCmpOp op, int64 c)
 }
 
 X5 void
-ak6_cmp_f64_avx512(uint64 *out, const double *v, uint16 n, SiftCmpOp op, double c)
+ak_cmp_f64_avx512(uint64 *out, const double *v, uint16 n, SiftCmpOp op, double c)
 {
 	switch (op)
 	{
@@ -131,7 +131,7 @@ ak6_cmp_f64_avx512(uint64 *out, const double *v, uint16 n, SiftCmpOp op, double 
 }
 
 X5 void
-ak6_cmp2_i32_avx512(uint64 *out, const int32 *a, const int32 *b, uint16 n, SiftCmpOp op)
+ak_cmp2_i32_avx512(uint64 *out, const int32 *a, const int32 *b, uint16 n, SiftCmpOp op)
 {
 	switch (op)
 	{
@@ -142,7 +142,7 @@ ak6_cmp2_i32_avx512(uint64 *out, const int32 *a, const int32 *b, uint16 n, SiftC
 }
 
 X5 void
-ak6_cmp2_i64_avx512(uint64 *out, const int64 *a, const int64 *b, uint16 n, SiftCmpOp op)
+ak_cmp2_i64_avx512(uint64 *out, const int64 *a, const int64 *b, uint16 n, SiftCmpOp op)
 {
 	switch (op)
 	{
@@ -153,7 +153,7 @@ ak6_cmp2_i64_avx512(uint64 *out, const int64 *a, const int64 *b, uint16 n, SiftC
 }
 
 X5 void
-ak6_cmp2_f64_avx512(uint64 *out, const double *a, const double *b, uint16 n, SiftCmpOp op)
+ak_cmp2_f64_avx512(uint64 *out, const double *a, const double *b, uint16 n, SiftCmpOp op)
 {
 	switch (op)
 	{
@@ -175,7 +175,7 @@ bits_i128(SiftCmpOp op, __m512i x, __m512i c)
 				lt = ((ms >> 1) & 0x55) | (hi_eq & (mu & 0x55)),
 				eq = hi_eq & (me & 0x55);
 
-	return ak6_cmp_sel(op, _pext_u32(lt, 0x55), _pext_u32(eq, 0x55), 0xF);
+	return ak_cmp_sel(op, _pext_u32(lt, 0x55), _pext_u32(eq, 0x55), 0xF);
 }
 
 K5 void
@@ -183,11 +183,11 @@ cmp_i128_k(uint64 *out, const SiftI128 *v, uint16 n, SiftCmpOp op, SiftI128 c)
 {
 	const __m512i cv = _mm512_broadcast_i32x4(_mm_loadu_si128((const __m128i *) &c));
 
-	PRED_BITS(out, n, 4, bits_i128(op, LD(v + j), cv), ak6_op_holds(op, ak6_i128_cmp(v[j], c)));
+	PRED_BITS(out, n, 4, bits_i128(op, LD(v + j), cv), ak_op_holds(op, ak_i128_cmp(v[j], c)));
 }
 
 X5 void
-ak6_cmp_i128_avx512(uint64 *out, const SiftI128 *v, uint16 n, SiftCmpOp op, SiftI128 c)
+ak_cmp_i128_avx512(uint64 *out, const SiftI128 *v, uint16 n, SiftCmpOp op, SiftI128 c)
 {
 	switch (op)
 	{
@@ -199,9 +199,9 @@ ak6_cmp_i128_avx512(uint64 *out, const SiftI128 *v, uint16 n, SiftCmpOp op, Sift
 
 /* ---- a lookup table, a set, a string ---- */
 
-/* The bytes of the table are gathered sixteen at a time (a gather reads 4 bytes: SIFT_AK6_LUT_PAD) for the lanes in range */
+/* The bytes of the table are gathered sixteen at a time (a gather reads 4 bytes: SIFT_AK_LUT_PAD) for the lanes in range */
 X5 void
-ak6_lut_u32_avx512(uint64 *out, const uint32 *v, uint16 n, uint32 base, uint32 nlut, const uint8 *lut)
+ak_lut_u32_avx512(uint64 *out, const uint32 *v, uint16 n, uint32 base, uint32 nlut, const uint8 *lut)
 {
 	const __m512i vbase = SET32(base),
 				vn = SET32(nlut),
@@ -218,7 +218,7 @@ ak6_lut_u32_avx512(uint64 *out, const uint32 *v, uint16 n, uint32 base, uint32 n
 }
 
 X5 void
-ak6_in_set_i64_avx512(uint64 *out, const int64 *v, uint16 n, const int64 *set, uint8 nset)
+ak_in_set_i64_avx512(uint64 *out, const int64 *v, uint16 n, const int64 *set, uint8 nset)
 {
 	PRED_BITS(out, n, 8,
 			  ({
@@ -240,17 +240,17 @@ bits_strview(const SiftStrView *v, __m512i t, bool tlong, const SiftStrView *tar
 
 	if (!tlong)
 		return _pext_u32(e & (e >> 1), 0x55);
-	return ((e & 1) && ak6_sv_eq(&v[0], target)) | ((uint64) ((e & 4) && ak6_sv_eq(&v[1], target)) << 1) |
-		((uint64) ((e & 16) && ak6_sv_eq(&v[2], target)) << 2) | ((uint64) ((e & 64) && ak6_sv_eq(&v[3], target)) << 3);
+	return ((e & 1) && ak_sv_eq(&v[0], target)) | ((uint64) ((e & 4) && ak_sv_eq(&v[1], target)) << 1) |
+		((uint64) ((e & 16) && ak_sv_eq(&v[2], target)) << 2) | ((uint64) ((e & 64) && ak_sv_eq(&v[3], target)) << 3);
 }
 
 X5 void
-ak6_cmp_strview_eq_avx512(uint64 *out, const SiftStrView *v, uint16 n, SiftStrView target)
+ak_cmp_strview_eq_avx512(uint64 *out, const SiftStrView *v, uint16 n, SiftStrView target)
 {
 	const __m512i t = _mm512_broadcast_i32x4(_mm_loadu_si128((const __m128i *) &target));
 	const bool	tlong = target.len > 12;
 
-	PRED_BITS(out, n, 4, bits_strview(v + j, t, tlong, &target), ak6_sv_eq(&v[j], &target));
+	PRED_BITS(out, n, 4, bits_strview(v + j, t, tlong, &target), ak_sv_eq(&v[j], &target));
 }
 
 /* ---- the run boundaries ---- */
@@ -269,9 +269,9 @@ bits_run(const int64 *v, int j)
 }
 
 X5 void
-ak6_stream_run_ne_i64_avx512(uint64 *out, const int64 *v, const uint64 *valid, uint16 n)
+ak_stream_run_ne_i64_avx512(uint64 *out, const int64 *v, const uint64 *valid, uint16 n)
 {
-	const int	nw = AK6_NW(n);
+	const int	nw = AK_NW(n);
 
 	PRED_BITS(out, n, 8, bits_run(v, j), j == 0 || v[j] != v[j - 1]);
 	if (valid)
@@ -280,7 +280,7 @@ ak6_stream_run_ne_i64_avx512(uint64 *out, const int64 *v, const uint64 *valid, u
 			const uint64 vw = valid[w],
 						prev = (vw << 1) | (w ? valid[w - 1] >> 63 : 0);
 
-			out[w] = ((vw ^ prev) | (vw & out[w])) & (w == nw - 1 ? AK6_TAIL(n) : ~UINT64CONST(0));
+			out[w] = ((vw ^ prev) | (vw & out[w])) & (w == nw - 1 ? AK_TAIL(n) : ~UINT64CONST(0));
 		}
 	if (nw)
 		out[0] |= 1;

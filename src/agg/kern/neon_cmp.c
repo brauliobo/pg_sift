@@ -19,7 +19,7 @@
  */
 #define PRED_WORDS(out, n, WORD, ROW) \
 	do { \
-		const int nw_ = AK6_NW(n), nfull_ = (n) >> 6; \
+		const int nw_ = AK_NW(n), nfull_ = (n) >> 6; \
 		for (int w_ = 0; w_ < nfull_; w_++) \
 		{ \
 			const int base = w_ * 64; \
@@ -111,7 +111,7 @@ cmp_i32_k(uint64 *out, const int32 *v, uint16 n, SiftCmpOp op, int32 c)
 {
 	const int32x4_t cv = vdupq_n_s32(c);
 
-	PRED_WORDS(out, n, SIFT_NEON_WORD(32, LDI32, v + base, CI32), ak6_op_holds(op, THREE(v[j], c)));
+	PRED_WORDS(out, n, SIFT_NEON_WORD(32, LDI32, v + base, CI32), ak_op_holds(op, THREE(v[j], c)));
 }
 
 NK void
@@ -119,7 +119,7 @@ cmp_i64_k(uint64 *out, const int64 *v, uint16 n, SiftCmpOp op, int64 c)
 {
 	const int64x2_t cv = vdupq_n_s64(c);
 
-	PRED_WORDS(out, n, SIFT_NEON_WORD(64, LDI64, v + base, CI64), ak6_op_holds(op, THREE(v[j], c)));
+	PRED_WORDS(out, n, SIFT_NEON_WORD(64, LDI64, v + base, CI64), ak_op_holds(op, THREE(v[j], c)));
 }
 
 NK void
@@ -128,7 +128,7 @@ cmp_f64_k(uint64 *out, const double *v, uint16 n, SiftCmpOp op, double c)
 	const float64x2_t cv = vdupq_n_f64(c);
 	const uint64x2_t cn = not64(vceqq_f64(cv, cv));
 
-	PRED_WORDS(out, n, SIFT_NEON_WORD(64, LDF64, v + base, CF64), ak6_op_holds(op, ak6_f8_cmp(v[j], c)));
+	PRED_WORDS(out, n, SIFT_NEON_WORD(64, LDF64, v + base, CF64), ak_op_holds(op, ak_f8_cmp(v[j], c)));
 }
 
 /* Between two arrays: the masks of the four (two) rows at base + k */
@@ -168,24 +168,24 @@ nm2_f64(SiftCmpOp op, const double *a, const double *b, int base, int k)
 NK void
 cmp2_i32_k(uint64 *out, const int32 *a, const int32 *b, uint16 n, SiftCmpOp op)
 {
-	PRED_WORDS(out, n, WORD2(32, nm2_i32, a, b, base), ak6_op_holds(op, THREE(a[j], b[j])));
+	PRED_WORDS(out, n, WORD2(32, nm2_i32, a, b, base), ak_op_holds(op, THREE(a[j], b[j])));
 }
 
 NK void
 cmp2_i64_k(uint64 *out, const int64 *a, const int64 *b, uint16 n, SiftCmpOp op)
 {
-	PRED_WORDS(out, n, WORD2(64, nm2_i64, a, b, base), ak6_op_holds(op, THREE(a[j], b[j])));
+	PRED_WORDS(out, n, WORD2(64, nm2_i64, a, b, base), ak_op_holds(op, THREE(a[j], b[j])));
 }
 
 NK void
 cmp2_f64_k(uint64 *out, const double *a, const double *b, uint16 n, SiftCmpOp op)
 {
-	PRED_WORDS(out, n, WORD2(64, nm2_f64, a, b, base), ak6_op_holds(op, ak6_f8_cmp(a[j], b[j])));
+	PRED_WORDS(out, n, WORD2(64, nm2_f64, a, b, base), ak_op_holds(op, ak_f8_cmp(a[j], b[j])));
 }
 
 #define DEF_CMP(name, ARGS, CALLARGS) \
 void \
-ak6_##name##_neon ARGS \
+ak_##name##_neon ARGS \
 { \
 	switch (op) \
 	{ \
@@ -219,14 +219,14 @@ i128_holds(SiftCmpOp op, uint64x2_t x, uint64x2_t c)
 				lt = vgetq_lane_u64(lts, 1) || (hi_eq && vgetq_lane_u64(ltu, 0)),
 				eq128 = hi_eq && vgetq_lane_u64(eq, 0);
 
-	return ak6_cmp_sel(op, lt, eq128, 1);
+	return ak_cmp_sel(op, lt, eq128, 1);
 }
 
 void
-ak6_cmp_i128_neon(uint64 *out, const SiftI128 *v, uint16 n, SiftCmpOp op, SiftI128 c)
+ak_cmp_i128_neon(uint64 *out, const SiftI128 *v, uint16 n, SiftCmpOp op, SiftI128 c)
 {
 	const uint64x2_t cv = vld1q_u64((const uint64 *) &c);
-	const int	nw = AK6_NW(n);
+	const int	nw = AK_NW(n);
 
 	for (int w = 0; w < nw; w++)
 	{
@@ -242,11 +242,11 @@ ak6_cmp_i128_neon(uint64 *out, const SiftI128 *v, uint16 n, SiftCmpOp op, SiftI1
 /* ---- a lookup table, a set, a string ---- */
 
 void
-ak6_lut_u32_neon(uint64 *out, const uint32 *v, uint16 n, uint32 base, uint32 nlut, const uint8 *lut)
+ak_lut_u32_neon(uint64 *out, const uint32 *v, uint16 n, uint32 base, uint32 nlut, const uint8 *lut)
 {
 	const uint32x4_t vbase = vdupq_n_u32(base),
 				vn = vdupq_n_u32(nlut);
-	const int	nw = AK6_NW(n);
+	const int	nw = AK_NW(n);
 
 	for (int w = 0; w < nw; w++)
 	{
@@ -275,9 +275,9 @@ ak6_lut_u32_neon(uint64 *out, const uint32 *v, uint16 n, uint32 base, uint32 nlu
 }
 
 void
-ak6_in_set_i64_neon(uint64 *out, const int64 *v, uint16 n, const int64 *set, uint8 nset)
+ak_in_set_i64_neon(uint64 *out, const int64 *v, uint16 n, const int64 *set, uint8 nset)
 {
-	const int	nw = AK6_NW(n);
+	const int	nw = AK_NW(n);
 
 	for (int w = 0; w < nw; w++)
 	{
@@ -308,11 +308,11 @@ ak6_in_set_i64_neon(uint64 *out, const int64 *v, uint16 n, const int64 *set, uin
 
 /* A view a register: the equal halves say it, and only a view of more than 12 bytes with an equal first half is compared by content */
 void
-ak6_cmp_strview_eq_neon(uint64 *out, const SiftStrView *v, uint16 n, SiftStrView target)
+ak_cmp_strview_eq_neon(uint64 *out, const SiftStrView *v, uint16 n, SiftStrView target)
 {
 	const uint64x2_t t = vld1q_u64((const uint64 *) &target);
 	const bool	tlong = target.len > 12;
-	const int	nw = AK6_NW(n);
+	const int	nw = AK_NW(n);
 
 	for (int w = 0; w < nw; w++)
 	{
@@ -323,7 +323,7 @@ ak6_cmp_strview_eq_neon(uint64 *out, const SiftStrView *v, uint16 n, SiftStrView
 		{
 			const uint64x2_t eq = vceqq_u64(vld1q_u64((const uint64 *) (v + j)), t);
 			const bool	hdr = vgetq_lane_u64(eq, 0) != 0,
-						hit = tlong ? hdr && ak6_sv_eq(&v[j], &target) : hdr && vgetq_lane_u64(eq, 1) != 0;
+						hit = tlong ? hdr && ak_sv_eq(&v[j], &target) : hdr && vgetq_lane_u64(eq, 1) != 0;
 
 			word |= (uint64) hit << (j & 63);
 		}
@@ -334,9 +334,9 @@ ak6_cmp_strview_eq_neon(uint64 *out, const SiftStrView *v, uint16 n, SiftStrView
 /* ---- the run boundaries: the first two rows are the scalar rows ---- */
 
 void
-ak6_stream_run_ne_i64_neon(uint64 *out, const int64 *v, const uint64 *valid, uint16 n)
+ak_stream_run_ne_i64_neon(uint64 *out, const int64 *v, const uint64 *valid, uint16 n)
 {
-	const int	nw = AK6_NW(n);
+	const int	nw = AK_NW(n);
 
 	for (int w = 0; w < nw; w++)
 	{
@@ -358,7 +358,7 @@ ak6_stream_run_ne_i64_neon(uint64 *out, const int64 *v, const uint64 *valid, uin
 			const uint64 vw = valid[w],
 						prev = (vw << 1) | (w ? valid[w - 1] >> 63 : 0);
 
-			out[w] = ((vw ^ prev) | (vw & out[w])) & (w == nw - 1 ? AK6_TAIL(n) : ~UINT64CONST(0));
+			out[w] = ((vw ^ prev) | (vw & out[w])) & (w == nw - 1 ? AK_TAIL(n) : ~UINT64CONST(0));
 		}
 	if (nw)
 		out[0] |= 1;

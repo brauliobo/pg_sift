@@ -54,10 +54,10 @@ sift_lock_set_build(SiftLockSet *ls, const SiftSaltedHT *ht, bool packed, const 
 uint16
 sift_lock_set_rows(const SiftLockSet *ls, const SiftVec *k0, const uint64 *mask, uint16 n_raw, uint64 *out)
 {
-	sift_aggk6->in_set_i64(out, (const int64 *) k0->data, n_raw, ls->v, ls->n);
+	sift_aggk->in_set_i64(out, (const int64 *) k0->data, n_raw, ls->v, ls->n);
 	if (!k0->all_valid)
-		sift_aggk6->mask_and(out, out, k0->valid, n_raw);
-	return sift_aggk6->mask_and(out, out, mask, n_raw);
+		sift_aggk->mask_and(out, out, k0->valid, n_raw);
+	return sift_aggk->mask_and(out, out, mask, n_raw);
 }
 
 uint16

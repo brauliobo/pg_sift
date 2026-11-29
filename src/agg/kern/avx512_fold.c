@@ -16,7 +16,7 @@
 #if defined(__x86_64__)
 
 X5 bool
-ak6_minmax_i32_avx512(int32 *mn, int32 *mx, const int32 *v, const uint64 *mask, uint16 n)
+ak_minmax_i32_avx512(int32 *mn, int32 *mx, const int32 *v, const uint64 *mask, uint16 n)
 {
 	__m512i		lo = SET32(INT32_MAX),
 				hi = SET32(INT32_MIN);
@@ -24,7 +24,7 @@ ak6_minmax_i32_avx512(int32 *mn, int32 *mx, const int32 *v, const uint64 *mask, 
 				b = INT32_MIN;
 	int			i = 0;
 
-	if (!ak6_any_row(mask, n))
+	if (!ak_any_row(mask, n))
 		return false;
 	for (; i + 16 <= n; i += 16)
 	{
@@ -57,7 +57,7 @@ minmax64(int64 *mn, int64 *mx, const void *v, const uint64 *mask, uint16 n, bool
 				b = INT64_MIN;
 	int			i = 0;
 
-	if (!ak6_any_row(mask, n))
+	if (!ak_any_row(mask, n))
 		return false;
 	for (; i + 8 <= n; i += 8)
 	{
@@ -72,7 +72,7 @@ minmax64(int64 *mn, int64 *mx, const void *v, const uint64 *mask, uint16 n, bool
 	for (; i < n; i++)
 		if (!mask || ROWBIT(mask, i))
 		{
-			const int64 x = f8 ? ak6_f8_key(((const double *) v)[i]) : ((const int64 *) v)[i];
+			const int64 x = f8 ? ak_f8_key(((const double *) v)[i]) : ((const int64 *) v)[i];
 
 			a = Min(a, x);
 			b = Max(b, x);
@@ -83,22 +83,22 @@ minmax64(int64 *mn, int64 *mx, const void *v, const uint64 *mask, uint16 n, bool
 }
 
 X5 bool
-ak6_minmax_i64_avx512(int64 *mn, int64 *mx, const int64 *v, const uint64 *mask, uint16 n)
+ak_minmax_i64_avx512(int64 *mn, int64 *mx, const int64 *v, const uint64 *mask, uint16 n)
 {
 	return minmax64(mn, mx, v, mask, n, false);
 }
 
 X5 bool
-ak6_minmax_f64_avx512(double *mn, double *mx, const double *v, const uint64 *mask, uint16 n)
+ak_minmax_f64_avx512(double *mn, double *mx, const double *v, const uint64 *mask, uint16 n)
 {
 	int64		a,
 				b;
 
 	if (!minmax64(&a, &b, v, mask, n, true))
 		return false;
-	*mn = ak6_f8_of_key(a);
-	*mx = ak6_f8_of_key(b);
-	ak6_f8_zero_sign(mn, mx, v, mask, n);
+	*mn = ak_f8_of_key(a);
+	*mx = ak_f8_of_key(b);
+	ak_f8_zero_sign(mn, mx, v, mask, n);
 	return true;
 }
 
@@ -108,7 +108,7 @@ ak6_minmax_f64_avx512(double *mn, double *mx, const double *v, const uint64 *mas
  * loads; the row mask selects the lanes of each reduction.
  */
 X5 bool
-ak6_minmax_i128_avx512(SiftI128 *mn, SiftI128 *mx, const SiftI128 *v, const uint64 *mask, uint16 n)
+ak_minmax_i128_avx512(SiftI128 *mn, SiftI128 *mx, const SiftI128 *v, const uint64 *mask, uint16 n)
 {
 	const __m512i ilo = _mm512_setr_epi64(0, 2, 4, 6, 8, 10, 12, 14),
 				ihi = _mm512_setr_epi64(1, 3, 5, 7, 9, 11, 13, 15);
@@ -122,7 +122,7 @@ ak6_minmax_i128_avx512(SiftI128 *mn, SiftI128 *mx, const SiftI128 *v, const uint
 				lhi = 0;
 	int			i = 0;
 
-	if (!ak6_any_row(mask, n))
+	if (!ak_any_row(mask, n))
 		return false;
 	for (; i + 8 <= n; i += 8)
 	{
@@ -222,7 +222,7 @@ distinct8(__m256i g)
 	} while (0)
 
 X5 void
-ak6_count_gid_avx512(int64 *cnt, const uint32 *gid, const uint16 *sel, uint16 n)
+ak_count_gid_avx512(int64 *cnt, const uint32 *gid, const uint16 *sel, uint16 n)
 {
 	GID_ROWS(gid, sel, n,
 			 _mm512_i32scatter_epi64(cnt, g, _mm512_add_epi64(_mm512_i32gather_epi64(g, cnt, 8), SET64(1)), 8),
@@ -230,19 +230,19 @@ ak6_count_gid_avx512(int64 *cnt, const uint32 *gid, const uint16 *sel, uint16 n)
 }
 
 X5 void
-ak6_sum_gid_i32_avx512(int64 *acc, const uint32 *gid, const int32 *v, const uint16 *sel, uint16 n)
+ak_sum_gid_i32_avx512(int64 *acc, const uint32 *gid, const int32 *v, const uint16 *sel, uint16 n)
 {
 	GID_ROWS(gid, sel, n,
 			 _mm512_i32scatter_epi64(acc, g, _mm512_add_epi64(_mm512_i32gather_epi64(g, acc, 8), ld32x8(v, sel, i)), 8),
-			 ak6_upd_sum_i32(acc, gid[r], v[r]));
+			 ak_upd_sum_i32(acc, gid[r], v[r]));
 }
 
 X5 void
-ak6_sum_gid_i64_avx512(int64 *acc, const uint32 *gid, const int64 *v, const uint16 *sel, uint16 n)
+ak_sum_gid_i64_avx512(int64 *acc, const uint32 *gid, const int64 *v, const uint16 *sel, uint16 n)
 {
 	GID_ROWS(gid, sel, n,
 			 _mm512_i32scatter_epi64(acc, g, _mm512_add_epi64(_mm512_i32gather_epi64(g, acc, 8), ld64x8(v, sel, i)), 8),
-			 ak6_upd_sum_i64(acc, gid[r], v[r]));
+			 ak_upd_sum_i64(acc, gid[r], v[r]));
 }
 
 /* acc += (lo, hi) of the cells of the groups g: the carry out of the low halves goes to the high ones */
@@ -262,23 +262,23 @@ add128_cells(SiftI128 *acc, __m256i g, __m512i vlo, __m512i vhi)
 }
 
 X5 void
-ak6_sum_gid_i64_to_i128_avx512(SiftI128 *acc, const uint32 *gid, const int64 *v, const uint16 *sel, uint16 n)
+ak_sum_gid_i64_to_i128_avx512(SiftI128 *acc, const uint32 *gid, const int64 *v, const uint16 *sel, uint16 n)
 {
 	GID_ROWS(gid, sel, n,
 			 ({ const __m512i x = ld64x8(v, sel, i); add128_cells(acc, g, x, _mm512_srai_epi64(x, 63)); }),
-			 ak6_upd_sum_i64_i128(acc, gid[r], v[r]));
+			 ak_upd_sum_i64_i128(acc, gid[r], v[r]));
 }
 
 X5 void
-ak6_sum_gid_i128_avx512(SiftI128 *acc, const uint32 *gid, const SiftI128 *v, const uint16 *sel, uint16 n)
+ak_sum_gid_i128_avx512(SiftI128 *acc, const uint32 *gid, const SiftI128 *v, const uint16 *sel, uint16 n)
 {
 	GID_ROWS(gid, sel, n,
 			 ({ __m512i lo, hi; ld128x8(v, sel, i, &lo, &hi); add128_cells(acc, g, lo, hi); }),
-			 ak6_upd_sum_i128(acc, gid[r], v[r]));
+			 ak_upd_sum_i128(acc, gid[r], v[r]));
 }
 
 X5 void
-ak6_sum_gid_f64_fast_avx512(double *acc, const uint32 *gid, const double *v, const uint16 *sel, uint16 n)
+ak_sum_gid_f64_fast_avx512(double *acc, const uint32 *gid, const double *v, const uint16 *sel, uint16 n)
 {
 	GID_ROWS(gid, sel, n,
 			 ({
@@ -286,11 +286,11 @@ ak6_sum_gid_f64_fast_avx512(double *acc, const uint32 *gid, const double *v, con
 
 				 _mm512_i32scatter_pd(acc, g, f8norm8(s), 8);
 			 }),
-			 acc[gid[r]] = ak6_add_f64(acc[gid[r]], v[r]));
+			 acc[gid[r]] = ak_add_f64(acc[gid[r]], v[r]));
 }
 
 X5 void
-ak6_minmax_gid_i64_avx512(int64 *mn, int64 *mx, const uint32 *gid, const int64 *v, const uint16 *sel, uint16 n)
+ak_minmax_gid_i64_avx512(int64 *mn, int64 *mx, const uint32 *gid, const int64 *v, const uint16 *sel, uint16 n)
 {
 	GID_ROWS(gid, sel, n,
 			 ({
@@ -299,12 +299,12 @@ ak6_minmax_gid_i64_avx512(int64 *mn, int64 *mx, const uint32 *gid, const int64 *
 				 _mm512_i32scatter_epi64(mn, g, _mm512_min_epi64(_mm512_i32gather_epi64(g, mn, 8), x), 8);
 				 _mm512_i32scatter_epi64(mx, g, _mm512_max_epi64(_mm512_i32gather_epi64(g, mx, 8), x), 8);
 			 }),
-			 ak6_upd_minmax_i64(mn, mx, gid[r], v[r]));
+			 ak_upd_minmax_i64(mn, mx, gid[r], v[r]));
 }
 
-/* ak6_upd_minmax_f64 on eight rows of distinct groups: by compares, so that a zero extreme keeps the sign of the first zero of its group */
+/* ak_upd_minmax_f64 on eight rows of distinct groups: by compares, so that a zero extreme keeps the sign of the first zero of its group */
 X5 void
-ak6_minmax_gid_f64_avx512(double *mn, double *mx, const uint32 *gid, const double *v, const uint16 *sel, uint16 n)
+ak_minmax_gid_f64_avx512(double *mn, double *mx, const uint32 *gid, const double *v, const uint16 *sel, uint16 n)
 {
 	GID_ROWS(gid, sel, n,
 			 ({
@@ -318,7 +318,7 @@ ak6_minmax_gid_f64_avx512(double *mn, double *mx, const uint32 *gid, const doubl
 				 _mm512_i32scatter_pd(mn, g, f8norm8(_mm512_mask_mov_pd(a, lt, x)), 8);
 				 _mm512_i32scatter_pd(mx, g, f8norm8(_mm512_mask_mov_pd(b, gt, x)), 8);
 			 }),
-			 ak6_upd_minmax_f64(mn, mx, gid[r], v[r]));
+			 ak_upd_minmax_f64(mn, mx, gid[r], v[r]));
 }
 
 #endif							/* __x86_64__ */

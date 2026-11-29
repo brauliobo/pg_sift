@@ -1,11 +1,11 @@
 /*
  * agg/kern/cases.h - random cases of the 2048-row operators, shared by the in-backend test (agg/kern/test.c) and the standalone harness
- * (tools/aggkern6). The includer defines AK6C_ALLOC(n) and AK6C_FREE(p) (inputs are allocated with exactly the bytes a kernel may read, so a
- * sanitizer sees an access past them). ak6c_equiv runs every slot of two tables on one random case and counts the slots whose outputs differ
+ * (tools/aggkern). The includer defines AKC_ALLOC(n) and AKC_FREE(p) (inputs are allocated with exactly the bytes a kernel may read, so a
+ * sanitizer sees an access past them). akc_equiv runs every slot of two tables on one random case and counts the slots whose outputs differ
  * bit for bit.
  */
-#ifndef SIFT_AGGKERN6_CASES_H
-#define SIFT_AGGKERN6_CASES_H
+#ifndef SIFT_AGGKERN_CASES_H
+#define SIFT_AGGKERN_CASES_H
 
 #include "agg/kern/int.h"
 
@@ -15,7 +15,7 @@ typedef struct Ak6cRng
 } Ak6cRng;
 
 static inline uint64
-ak6c_rnd(Ak6cRng *r)
+akc_rnd(Ak6cRng *r)
 {
 	r->s ^= r->s << 13;
 	r->s ^= r->s >> 7;
@@ -23,54 +23,54 @@ ak6c_rnd(Ak6cRng *r)
 	return r->s * UINT64CONST(0x2545F4914F6CDD1D);
 }
 
-static const int64 ak6c_edge[] = {0, 1, -1, INT64_MAX, INT64_MIN, INT64_MAX - 1, INT64_MIN + 1, 0xFFFFFFFFLL, 0x100000000LL, -0x100000000LL};
-static const uint64 ak6c_fedge[] = {0, UINT64CONST(0x8000000000000000), UINT64CONST(0x7FF0000000000000), UINT64CONST(0xFFF0000000000000),
+static const int64 akc_edge[] = {0, 1, -1, INT64_MAX, INT64_MIN, INT64_MAX - 1, INT64_MIN + 1, 0xFFFFFFFFLL, 0x100000000LL, -0x100000000LL};
+static const uint64 akc_fedge[] = {0, UINT64CONST(0x8000000000000000), UINT64CONST(0x7FF0000000000000), UINT64CONST(0xFFF0000000000000),
 	UINT64CONST(0x7FF8000000000000), UINT64CONST(0x7FF8000000000001), UINT64CONST(0xFFF8000000000123), UINT64CONST(0x7FEFFFFFFFFFFFFF)};
 
 static inline int64
-ak6c_i64(Ak6cRng *r)
+akc_i64(Ak6cRng *r)
 {
-	return ak6c_rnd(r) & 1 ? ak6c_edge[ak6c_rnd(r) % lengthof(ak6c_edge)] : (int64) ak6c_rnd(r);
+	return akc_rnd(r) & 1 ? akc_edge[akc_rnd(r) % lengthof(akc_edge)] : (int64) akc_rnd(r);
 }
 
 static inline double
-ak6c_f64(Ak6cRng *r)
+akc_f64(Ak6cRng *r)
 {
 	double		d;
 
-	if (ak6c_rnd(r) % 6)
-		return (double) ((int64) (ak6c_rnd(r) % 2000001) - 1000000) / 64.0;
-	memcpy(&d, &ak6c_fedge[ak6c_rnd(r) % lengthof(ak6c_fedge)], 8);
+	if (akc_rnd(r) % 6)
+		return (double) ((int64) (akc_rnd(r) % 2000001) - 1000000) / 64.0;
+	memcpy(&d, &akc_fedge[akc_rnd(r) % lengthof(akc_fedge)], 8);
 	return d;
 }
 
 /* A bitmap of n bits, the bits >= n zero: all, none, random, sparse or dense */
 static inline uint64 *
-ak6c_mask(Ak6cRng *r, int n)
+akc_mask(Ak6cRng *r, int n)
 {
-	const int	nw = AK6_NW(n);
-	const int	kind = ak6c_rnd(r) % 5;
-	uint64	   *m = AK6C_ALLOC(nw * 8 + 1);
+	const int	nw = AK_NW(n);
+	const int	kind = akc_rnd(r) % 5;
+	uint64	   *m = AKC_ALLOC(nw * 8 + 1);
 
 	for (int w = 0; w < nw; w++)
-		m[w] = kind == 0 ? ~UINT64CONST(0) : kind == 1 ? 0 : kind == 2 ? ak6c_rnd(r) :
-			kind == 3 ? ak6c_rnd(r) & ak6c_rnd(r) & ak6c_rnd(r) & ak6c_rnd(r) : ak6c_rnd(r) | ak6c_rnd(r) | ak6c_rnd(r);
+		m[w] = kind == 0 ? ~UINT64CONST(0) : kind == 1 ? 0 : kind == 2 ? akc_rnd(r) :
+			kind == 3 ? akc_rnd(r) & akc_rnd(r) & akc_rnd(r) & akc_rnd(r) : akc_rnd(r) | akc_rnd(r) | akc_rnd(r);
 	if (nw)
-		m[nw - 1] &= AK6_TAIL(n);
+		m[nw - 1] &= AK_TAIL(n);
 	return m;
 }
 
-#define AK6C_DIFF(ok, a, b, len) ((ok) = (ok) && !memcmp(a, b, len))
+#define AKC_DIFF(ok, a, b, len) ((ok) = (ok) && !memcmp(a, b, len))
 
 /* The number of slots of table b whose outputs differ from table a on the case of this seed (a length n, or a random one when n < 0) */
 static inline int
-ak6c_equiv_base(const SiftAggKernelsV6 *a, const SiftAggKernelsV6 *b, uint64 seed, int n)
+akc_equiv_base(const SiftAggKernels *a, const SiftAggKernels *b, uint64 seed, int n)
 {
 	Ak6cRng		rng = {seed * UINT64CONST(0x9E3779B97F4A7C15) | 1},
 			   *r = &rng;
 	int			bad = 0,
-				G = 1 + ak6c_rnd(r) % 300;
-	const SiftAggKernelsV6 *k[2] = {a, b};
+				G = 1 + akc_rnd(r) % 300;
+	const SiftAggKernels *k[2] = {a, b};
 	uint64	   *m,
 			   *del,
 			   *h[2];
@@ -91,71 +91,71 @@ ak6c_equiv_base(const SiftAggKernelsV6 *a, const SiftAggKernelsV6 *b, uint64 see
 			   *f[2];
 	uint32	   *gid;
 	bool		ok;
-	SiftI128	init = {ak6c_rnd(r), ak6c_i64(r)};
+	SiftI128	init = {akc_rnd(r), akc_i64(r)};
 
 	if (n < 0)
 	{
-		const int	edge = (int) (ak6c_rnd(r) % 33) * 64 + (int) (ak6c_rnd(r) % 3) - 1;
+		const int	edge = (int) (akc_rnd(r) % 33) * 64 + (int) (akc_rnd(r) % 3) - 1;
 
-		n = ak6c_rnd(r) % 2 ? (int) (ak6c_rnd(r) % (SIFT_VEC_LEN + 1)) : Min(Max(edge, 0), SIFT_VEC_LEN);
+		n = akc_rnd(r) % 2 ? (int) (akc_rnd(r) % (SIFT_VEC_LEN + 1)) : Min(Max(edge, 0), SIFT_VEC_LEN);
 	}
-	m = ak6c_mask(r, n);
-	del = ak6c_mask(r, n);
-	v32 = AK6C_ALLOC(n * 4 + 1);
-	v64 = AK6C_ALLOC(n * 8 + 1);
-	v128 = AK6C_ALLOC(n * 16 + 1);
-	vf = AK6C_ALLOC(n * 8 + 1);
-	gid = AK6C_ALLOC(n * 4 + 1);
-	hin = AK6C_ALLOC(n * 8 + 1);
+	m = akc_mask(r, n);
+	del = akc_mask(r, n);
+	v32 = AKC_ALLOC(n * 4 + 1);
+	v64 = AKC_ALLOC(n * 8 + 1);
+	v128 = AKC_ALLOC(n * 16 + 1);
+	vf = AKC_ALLOC(n * 8 + 1);
+	gid = AKC_ALLOC(n * 4 + 1);
+	hin = AKC_ALLOC(n * 8 + 1);
 	for (int i = 0; i < n; i++)
 	{
-		v32[i] = (int32) ak6c_i64(r);
-		v64[i] = ak6c_i64(r);
-		v128[i].lo = (uint64) ak6c_i64(r);
-		v128[i].hi = ak6c_i64(r);
-		vf[i] = ak6c_f64(r);
-		gid[i] = ak6c_rnd(r) % G;
-		hin[i] = ak6c_rnd(r);
+		v32[i] = (int32) akc_i64(r);
+		v64[i] = akc_i64(r);
+		v128[i].lo = (uint64) akc_i64(r);
+		v128[i].hi = akc_i64(r);
+		vf[i] = akc_f64(r);
+		gid[i] = akc_rnd(r) % G;
+		hin[i] = akc_rnd(r);
 	}
 	for (int t = 0; t < 2; t++)
 	{
-		sel[t] = AK6C_ALLOC((n + SIFT_SEL_SLACK) * 2);
-		h[t] = AK6C_ALLOC(n * 8 + 1);
-		cn[t] = AK6C_ALLOC(G * 8);
-		s32[t] = AK6C_ALLOC(G * 8);
-		s64[t] = AK6C_ALLOC(G * 8);
-		mn[t] = AK6C_ALLOC(G * 8);
-		mx[t] = AK6C_ALLOC(G * 8);
-		w1[t] = AK6C_ALLOC(G * 16);
-		w2[t] = AK6C_ALLOC(G * 16);
-		f[t] = AK6C_ALLOC(G * 8);
+		sel[t] = AKC_ALLOC((n + SIFT_SEL_SLACK) * 2);
+		h[t] = AKC_ALLOC(n * 8 + 1);
+		cn[t] = AKC_ALLOC(G * 8);
+		s32[t] = AKC_ALLOC(G * 8);
+		s64[t] = AKC_ALLOC(G * 8);
+		mn[t] = AKC_ALLOC(G * 8);
+		mx[t] = AKC_ALLOC(G * 8);
+		w1[t] = AKC_ALLOC(G * 16);
+		w2[t] = AKC_ALLOC(G * 16);
+		f[t] = AKC_ALLOC(G * 8);
 	}
 	{
-		uint64	   *d[2] = {AK6C_ALLOC(AK6_NW(n) * 8 + 1), AK6C_ALLOC(AK6_NW(n) * 8 + 1)};
+		uint64	   *d[2] = {AKC_ALLOC(AK_NW(n) * 8 + 1), AKC_ALLOC(AK_NW(n) * 8 + 1)};
 		uint16		pc[2];
-		uint64	   *an[2] = {AK6C_ALLOC(AK6_NW(n) * 8 + 1), AK6C_ALLOC(AK6_NW(n) * 8 + 1)};
+		uint64	   *an[2] = {AKC_ALLOC(AK_NW(n) * 8 + 1), AKC_ALLOC(AK_NW(n) * 8 + 1)};
 		uint16		pa[2];
 
 		for (int t = 0; t < 2; t++)
 		{
-			memcpy(d[t], m, AK6_NW(n) * 8);
+			memcpy(d[t], m, AK_NW(n) * 8);
 			pc[t] = k[t]->mask_andn_del(d[t], del, n);
 			pa[t] = k[t]->mask_and(an[t], m, del, n);
 			cnt[t] = k[t]->mask_to_sel16(sel[t], del, n);
 		}
 		ok = pc[0] == pc[1] && pa[0] == pa[1] && cnt[0] == cnt[1];
-		AK6C_DIFF(ok, d[0], d[1], AK6_NW(n) * 8);
-		AK6C_DIFF(ok, an[0], an[1], AK6_NW(n) * 8);
-		AK6C_DIFF(ok, sel[0], sel[1], cnt[0] * 2);
+		AKC_DIFF(ok, d[0], d[1], AK_NW(n) * 8);
+		AKC_DIFF(ok, an[0], an[1], AK_NW(n) * 8);
+		AKC_DIFF(ok, sel[0], sel[1], cnt[0] * 2);
 		bad += !ok;
 		for (int t = 0; t < 2; t++)
 		{
-			AK6C_FREE(d[t]);
-			AK6C_FREE(an[t]);
+			AKC_FREE(d[t]);
+			AKC_FREE(an[t]);
 		}
 	}
 	/* the selection of the rows of m feeds the sel forms below */
-	cnt[0] = sift_aggkern6_scalar.mask_to_sel16(sel[0], m, n);
+	cnt[0] = sift_aggkern_scalar.mask_to_sel16(sel[0], m, n);
 	for (int pass = 0; pass < 2; pass++)
 	{
 		const uint16 *s = pass ? sel[0] : NULL;
@@ -170,13 +170,13 @@ ak6c_equiv_base(const SiftAggKernelsV6 *a, const SiftAggKernelsV6 *b, uint64 see
 			memcpy(hh[t], hin, n * 8);
 			k[t]->hash_i64(hh[t], v64, s, nr, mix);
 		}
-		AK6C_DIFF(ok, hh[0], hh[1], nr * 8);
+		AKC_DIFF(ok, hh[0], hh[1], nr * 8);
 		for (int t = 0; t < 2; t++)
 		{
 			memcpy(hh[t], hin, n * 8);
 			k[t]->hash_i32(hh[t], v32, s, nr, !pass);
 		}
-		AK6C_DIFF(ok, hh[0], hh[1], nr * 8);
+		AKC_DIFF(ok, hh[0], hh[1], nr * 8);
 		bad += !ok;
 
 		ok = true;
@@ -201,14 +201,14 @@ ak6c_equiv_base(const SiftAggKernelsV6 *a, const SiftAggKernelsV6 *b, uint64 see
 			k[t]->sum_gid_f64_fast(f[t], gid, vf, s, nr);
 			k[t]->minmax_gid_i64(mn[t], mx[t], gid, v64, s, nr);
 		}
-		AK6C_DIFF(ok, cn[0], cn[1], G * 8);
-		AK6C_DIFF(ok, s32[0], s32[1], G * 8);
-		AK6C_DIFF(ok, s64[0], s64[1], G * 8);
-		AK6C_DIFF(ok, w1[0], w1[1], G * 16);
-		AK6C_DIFF(ok, w2[0], w2[1], G * 16);
-		AK6C_DIFF(ok, f[0], f[1], G * 8);
-		AK6C_DIFF(ok, mn[0], mn[1], G * 8);
-		AK6C_DIFF(ok, mx[0], mx[1], G * 8);
+		AKC_DIFF(ok, cn[0], cn[1], G * 8);
+		AKC_DIFF(ok, s32[0], s32[1], G * 8);
+		AKC_DIFF(ok, s64[0], s64[1], G * 8);
+		AKC_DIFF(ok, w1[0], w1[1], G * 16);
+		AKC_DIFF(ok, w2[0], w2[1], G * 16);
+		AKC_DIFF(ok, f[0], f[1], G * 8);
+		AKC_DIFF(ok, mn[0], mn[1], G * 8);
+		AKC_DIFF(ok, mx[0], mx[1], G * 8);
 		bad += !ok;
 	}
 	for (int pass = 0; pass < 2; pass++)
@@ -237,34 +237,34 @@ ak6c_equiv_base(const SiftAggKernelsV6 *a, const SiftAggKernelsV6 *b, uint64 see
 			any[t] = k[t]->minmax_i128(&mi[t], &ma[t], v128, mk, n);
 		}
 		ok = ok && fit[0] == fit[1] && r64[0] == r64[1] && any[0] == any[1];
-		AK6C_DIFF(ok, &r1[0], &r1[1], 16);
-		AK6C_DIFF(ok, &r2[0], &r2[1], 16);
-		AK6C_DIFF(ok, &fs[0], &fs[1], 8);
-		AK6C_DIFF(ok, &mi[0], &mi[1], 16);
-		AK6C_DIFF(ok, &ma[0], &ma[1], 16);
+		AKC_DIFF(ok, &r1[0], &r1[1], 16);
+		AKC_DIFF(ok, &r2[0], &r2[1], 16);
+		AKC_DIFF(ok, &fs[0], &fs[1], 8);
+		AKC_DIFF(ok, &mi[0], &mi[1], 16);
+		AKC_DIFF(ok, &ma[0], &ma[1], 16);
 		bad += !ok;
 	}
 	for (int t = 0; t < 2; t++)
 	{
-		AK6C_FREE(sel[t]);
-		AK6C_FREE(h[t]);
-		AK6C_FREE(cn[t]);
-		AK6C_FREE(s32[t]);
-		AK6C_FREE(s64[t]);
-		AK6C_FREE(mn[t]);
-		AK6C_FREE(mx[t]);
-		AK6C_FREE(w1[t]);
-		AK6C_FREE(w2[t]);
-		AK6C_FREE(f[t]);
+		AKC_FREE(sel[t]);
+		AKC_FREE(h[t]);
+		AKC_FREE(cn[t]);
+		AKC_FREE(s32[t]);
+		AKC_FREE(s64[t]);
+		AKC_FREE(mn[t]);
+		AKC_FREE(mx[t]);
+		AKC_FREE(w1[t]);
+		AKC_FREE(w2[t]);
+		AKC_FREE(f[t]);
 	}
-	AK6C_FREE(m);
-	AK6C_FREE(del);
-	AK6C_FREE(v32);
-	AK6C_FREE(v64);
-	AK6C_FREE(v128);
-	AK6C_FREE(vf);
-	AK6C_FREE(gid);
-	AK6C_FREE(hin);
+	AKC_FREE(m);
+	AKC_FREE(del);
+	AKC_FREE(v32);
+	AKC_FREE(v64);
+	AKC_FREE(v128);
+	AKC_FREE(vf);
+	AKC_FREE(gid);
+	AKC_FREE(hin);
 	return bad;
 }
 
@@ -273,7 +273,7 @@ ak6c_equiv_base(const SiftAggKernelsV6 *a, const SiftAggKernelsV6 *b, uint64 see
 
 /* A view of the bytes b[0..len): inline up to 12 bytes (prefix, tail, zero padded), else the first four bytes and a pointer to b */
 static inline SiftStrView
-ak6c_view(const uint8 *b, uint32 len)
+akc_view(const uint8 *b, uint32 len)
 {
 	SiftStrView v;
 
@@ -287,102 +287,102 @@ ak6c_view(const uint8 *b, uint32 len)
 	return v;
 }
 
-#define AK6C_NSTR	9
+#define AKC_NSTR	9
 
 /* The strings of the cases: distinct, of lengths around the 4 and 12 byte limits */
 static inline uint32
-ak6c_str_len(int id)
+akc_str_len(int id)
 {
-	static const uint32 len[AK6C_NSTR] = {0, 1, 4, 5, 12, 13, 13, 31, 64};
+	static const uint32 len[AKC_NSTR] = {0, 1, 4, 5, 12, 13, 13, 31, 64};
 
 	return len[id];
 }
 
 static inline void
-ak6c_str_bytes(int id, uint8 *b)
+akc_str_bytes(int id, uint8 *b)
 {
-	for (uint32 i = 0; i < ak6c_str_len(id); i++)
+	for (uint32 i = 0; i < akc_str_len(id); i++)
 		b[i] = (uint8) ('a' + (id == 6 && i == 12 ? 1 : 0) + (i % 3));
 }
 
-#define AK6C_BOTH(f) do { for (int t_ = 0; t_ < 2; t_++) { f; } } while (0)
+#define AKC_BOTH(f) do { for (int t_ = 0; t_ < 2; t_++) { f; } } while (0)
 
 static inline int
-ak6c_equiv_new(const SiftAggKernelsV6 *a, const SiftAggKernelsV6 *b, uint64 seed, int n)
+akc_equiv_new(const SiftAggKernels *a, const SiftAggKernels *b, uint64 seed, int n)
 {
 	Ak6cRng		rng = {(seed + 77) * UINT64CONST(0xD6E8FEB86659FD93) | 1},
 			   *r = &rng;
-	const SiftAggKernelsV6 *k[2] = {a, b};
-	const int	nw = AK6_NW(n);
+	const SiftAggKernels *k[2] = {a, b};
+	const int	nw = AK_NW(n);
 	int			bad = 0;
-	int32	   *v32 = AK6C_ALLOC(n * 4 + 1),
-			   *w32 = AK6C_ALLOC(n * 4 + 1);
-	int64	   *v64 = AK6C_ALLOC(n * 8 + 1),
-			   *w64 = AK6C_ALLOC(n * 8 + 1);
-	SiftI128   *v128 = AK6C_ALLOC(n * 16 + 1);
-	double	   *vf = AK6C_ALLOC(n * 8 + 1),
-			   *wf = AK6C_ALLOC(n * 8 + 1);
-	uint32	   *vu = AK6C_ALLOC(n * 4 + 1),
-			   *gid = AK6C_ALLOC(n * 4 + 1);
-	uint8	   *strb[AK6C_NSTR];
-	SiftStrView *sv = AK6C_ALLOC(n * 16 + 1);
-	uint64	   *m = ak6c_mask(r, n),
-			   *vm = ak6c_mask(r, n),
-			   *o[2] = {AK6C_ALLOC(nw * 8 + 1), AK6C_ALLOC(nw * 8 + 1)},
-			   *h[2] = {AK6C_ALLOC(n * 8 + 1), AK6C_ALLOC(n * 8 + 1)},
-			   *hin = AK6C_ALLOC(n * 8 + 1);
-	uint16	   *sel = AK6C_ALLOC((n + SIFT_SEL_SLACK) * 2);
-	const uint32 nlut = ak6c_rnd(r) % 300;
-	const uint32 base = (uint32) ak6c_rnd(r) >> (ak6c_rnd(r) % 20);
-	uint8	   *lut = AK6C_ALLOC(nlut + SIFT_AK6_LUT_PAD);
+	int32	   *v32 = AKC_ALLOC(n * 4 + 1),
+			   *w32 = AKC_ALLOC(n * 4 + 1);
+	int64	   *v64 = AKC_ALLOC(n * 8 + 1),
+			   *w64 = AKC_ALLOC(n * 8 + 1);
+	SiftI128   *v128 = AKC_ALLOC(n * 16 + 1);
+	double	   *vf = AKC_ALLOC(n * 8 + 1),
+			   *wf = AKC_ALLOC(n * 8 + 1);
+	uint32	   *vu = AKC_ALLOC(n * 4 + 1),
+			   *gid = AKC_ALLOC(n * 4 + 1);
+	uint8	   *strb[AKC_NSTR];
+	SiftStrView *sv = AKC_ALLOC(n * 16 + 1);
+	uint64	   *m = akc_mask(r, n),
+			   *vm = akc_mask(r, n),
+			   *o[2] = {AKC_ALLOC(nw * 8 + 1), AKC_ALLOC(nw * 8 + 1)},
+			   *h[2] = {AKC_ALLOC(n * 8 + 1), AKC_ALLOC(n * 8 + 1)},
+			   *hin = AKC_ALLOC(n * 8 + 1);
+	uint16	   *sel = AKC_ALLOC((n + SIFT_SEL_SLACK) * 2);
+	const uint32 nlut = akc_rnd(r) % 300;
+	const uint32 base = (uint32) akc_rnd(r) >> (akc_rnd(r) % 20);
+	uint8	   *lut = AKC_ALLOC(nlut + SIFT_AK_LUT_PAD);
 	int64		set[20];
-	const int	nset = ak6c_rnd(r) % 21;
+	const int	nset = akc_rnd(r) % 21;
 	int			nsel;
 
-	for (int i = 0; i < AK6C_NSTR; i++)
+	for (int i = 0; i < AKC_NSTR; i++)
 	{
-		strb[i] = AK6C_ALLOC(ak6c_str_len(i) + 1);
-		ak6c_str_bytes(i, strb[i]);
+		strb[i] = AKC_ALLOC(akc_str_len(i) + 1);
+		akc_str_bytes(i, strb[i]);
 	}
 	for (int i = 0; i < n; i++)
 	{
-		const bool	same = ak6c_rnd(r) % 3 == 0;
+		const bool	same = akc_rnd(r) % 3 == 0;
 
-		v32[i] = (int32) ak6c_i64(r);
-		w32[i] = same ? v32[i] : (int32) ak6c_i64(r);
-		v64[i] = ak6c_i64(r);
-		w64[i] = same ? v64[i] : ak6c_i64(r);
-		v128[i].lo = (uint64) ak6c_i64(r);
-		v128[i].hi = ak6c_i64(r) >> (ak6c_rnd(r) % 3 * 30);
-		if (same && ak6c_rnd(r) % 2)
-			v128[i] = v128[ak6c_rnd(r) % (i + 1)];
-		vf[i] = ak6c_f64(r);
-		wf[i] = same ? vf[i] : ak6c_f64(r);
-		vu[i] = ak6c_rnd(r) % 4 ? base + (uint32) (ak6c_rnd(r) % (nlut + 6)) - 2 : (uint32) ak6c_rnd(r);
-		gid[i] = ak6c_rnd(r) % 300;
-		hin[i] = ak6c_rnd(r);
+		v32[i] = (int32) akc_i64(r);
+		w32[i] = same ? v32[i] : (int32) akc_i64(r);
+		v64[i] = akc_i64(r);
+		w64[i] = same ? v64[i] : akc_i64(r);
+		v128[i].lo = (uint64) akc_i64(r);
+		v128[i].hi = akc_i64(r) >> (akc_rnd(r) % 3 * 30);
+		if (same && akc_rnd(r) % 2)
+			v128[i] = v128[akc_rnd(r) % (i + 1)];
+		vf[i] = akc_f64(r);
+		wf[i] = same ? vf[i] : akc_f64(r);
+		vu[i] = akc_rnd(r) % 4 ? base + (uint32) (akc_rnd(r) % (nlut + 6)) - 2 : (uint32) akc_rnd(r);
+		gid[i] = akc_rnd(r) % 300;
+		hin[i] = akc_rnd(r);
 		{
-			const int	id = ak6c_rnd(r) % AK6C_NSTR;
+			const int	id = akc_rnd(r) % AKC_NSTR;
 
-			sv[i] = ak6c_view(strb[id], ak6c_str_len(id));
+			sv[i] = akc_view(strb[id], akc_str_len(id));
 		}
 	}
-	for (uint32 i = 0; i < nlut + SIFT_AK6_LUT_PAD; i++)
-		lut[i] = ak6c_rnd(r) % 3 ? (uint8) ak6c_rnd(r) : 0;
+	for (uint32 i = 0; i < nlut + SIFT_AK_LUT_PAD; i++)
+		lut[i] = akc_rnd(r) % 3 ? (uint8) akc_rnd(r) : 0;
 	for (int i = 0; i < nset; i++)
-		set[i] = n && ak6c_rnd(r) % 4 ? v64[ak6c_rnd(r) % n] : ak6c_i64(r);
+		set[i] = n && akc_rnd(r) % 4 ? v64[akc_rnd(r) % n] : akc_i64(r);
 
 	for (int op = SCMP_EQ; op <= SCMP_GE; op++)
 	{
-		const int32 c32 = n && ak6c_rnd(r) % 4 ? v32[ak6c_rnd(r) % n] : (int32) ak6c_i64(r);
-		const int64 c64 = n && ak6c_rnd(r) % 4 ? v64[ak6c_rnd(r) % n] : ak6c_i64(r);
-		const double cf = n && ak6c_rnd(r) % 4 ? vf[ak6c_rnd(r) % n] : ak6c_f64(r);
-		const SiftI128 c128 = n && ak6c_rnd(r) % 4 ? v128[ak6c_rnd(r) % n] : (SiftI128) {(uint64) ak6c_i64(r), ak6c_i64(r)};
+		const int32 c32 = n && akc_rnd(r) % 4 ? v32[akc_rnd(r) % n] : (int32) akc_i64(r);
+		const int64 c64 = n && akc_rnd(r) % 4 ? v64[akc_rnd(r) % n] : akc_i64(r);
+		const double cf = n && akc_rnd(r) % 4 ? vf[akc_rnd(r) % n] : akc_f64(r);
+		const SiftI128 c128 = n && akc_rnd(r) % 4 ? v128[akc_rnd(r) % n] : (SiftI128) {(uint64) akc_i64(r), akc_i64(r)};
 		bool		ok = true;
 
 #define PRED_RUN(call) \
 		do { \
-			AK6C_BOTH(memset(o[t_], 0xA5, nw * 8); call; if (t_) AK6C_DIFF(ok, o[0], o[1], nw * 8)); \
+			AKC_BOTH(memset(o[t_], 0xA5, nw * 8); call; if (t_) AKC_DIFF(ok, o[0], o[1], nw * 8)); \
 		} while (0)
 		PRED_RUN(k[t_]->cmp_i32(o[t_], v32, n, op, c32));
 		PRED_RUN(k[t_]->cmp_i64(o[t_], v64, n, op, c64));
@@ -395,8 +395,8 @@ ak6c_equiv_new(const SiftAggKernelsV6 *a, const SiftAggKernelsV6 *b, uint64 seed
 	}
 	{
 		bool		ok = true;
-		const int	tid = ak6c_rnd(r) % AK6C_NSTR;
-		const SiftStrView target = ak6c_view(strb[tid], ak6c_str_len(tid));
+		const int	tid = akc_rnd(r) % AKC_NSTR;
+		const SiftStrView target = akc_view(strb[tid], akc_str_len(tid));
 
 		PRED_RUN(k[t_]->lut_u32(o[t_], vu, n, base, nlut, lut));
 		PRED_RUN(k[t_]->in_set_i64(o[t_], v64, n, set, nset));
@@ -411,16 +411,16 @@ ak6c_equiv_new(const SiftAggKernelsV6 *a, const SiftAggKernelsV6 *b, uint64 seed
 
 		for (int neg = 0; neg < 2; neg++)
 		{
-			uint64	   *dv = ak6c_mask(r, n);
+			uint64	   *dv = akc_mask(r, n);
 
-			AK6C_BOTH(memcpy(o[t_], vm, nw * 8); pc[t_] = k[t_]->key_present_apply(o[t_], m, dv, n, neg));
+			AKC_BOTH(memcpy(o[t_], vm, nw * 8); pc[t_] = k[t_]->key_present_apply(o[t_], m, dv, n, neg));
 			ok = ok && pc[0] == pc[1];
-			AK6C_DIFF(ok, o[0], o[1], nw * 8);
-			AK6C_FREE(dv);
+			AKC_DIFF(ok, o[0], o[1], nw * 8);
+			AKC_FREE(dv);
 		}
 		bad += !ok;
 	}
-	nsel = sift_aggkern6_scalar.mask_to_sel16(sel, m, n);
+	nsel = sift_aggkern_scalar.mask_to_sel16(sel, m, n);
 	for (int pass = 0; pass < 2; pass++)
 	{
 		const uint16 *s = pass ? sel : NULL;
@@ -429,10 +429,10 @@ ak6c_equiv_new(const SiftAggKernelsV6 *a, const SiftAggKernelsV6 *b, uint64 seed
 
 		for (int mix = 0; mix < 2; mix++)
 		{
-			AK6C_BOTH(memcpy(h[t_], hin, n * 8); k[t_]->hash_i128(h[t_], v128, s, nr, mix));
-			AK6C_DIFF(ok, h[0], h[1], nr * 8);
-			AK6C_BOTH(memcpy(h[t_], hin, n * 8); k[t_]->hash_strview(h[t_], sv, s, nr, mix));
-			AK6C_DIFF(ok, h[0], h[1], nr * 8);
+			AKC_BOTH(memcpy(h[t_], hin, n * 8); k[t_]->hash_i128(h[t_], v128, s, nr, mix));
+			AKC_DIFF(ok, h[0], h[1], nr * 8);
+			AKC_BOTH(memcpy(h[t_], hin, n * 8); k[t_]->hash_strview(h[t_], sv, s, nr, mix));
+			AKC_DIFF(ok, h[0], h[1], nr * 8);
 		}
 		bad += !ok;
 	}
@@ -460,75 +460,75 @@ ak6c_equiv_new(const SiftAggKernelsV6 *a, const SiftAggKernelsV6 *b, uint64 seed
 		for (int s = 0; s < 4; s++)
 			ok = ok && any[s][0] == any[s][1];
 		ok = ok && mn32[0] == mn32[1] && mx32[0] == mx32[1] && mn64[0] == mn64[1] && mx64[0] == mx64[1];
-		AK6C_DIFF(ok, &mn128[0], &mn128[1], 16);
-		AK6C_DIFF(ok, &mx128[0], &mx128[1], 16);
-		AK6C_DIFF(ok, &mnf[0], &mnf[1], 8);
-		AK6C_DIFF(ok, &mxf[0], &mxf[1], 8);
+		AKC_DIFF(ok, &mn128[0], &mn128[1], 16);
+		AKC_DIFF(ok, &mx128[0], &mx128[1], 16);
+		AKC_DIFF(ok, &mnf[0], &mnf[1], 8);
+		AKC_DIFF(ok, &mxf[0], &mxf[1], 8);
 		bad += !ok;
 	}
 	for (int pass = 0; pass < 2; pass++)
 	{
 		const uint16 *s = pass ? sel : NULL;
 		const int	nr = pass ? nsel : n;
-		double	   *mn[2] = {AK6C_ALLOC(300 * 8), AK6C_ALLOC(300 * 8)},
-				   *mx[2] = {AK6C_ALLOC(300 * 8), AK6C_ALLOC(300 * 8)};
+		double	   *mn[2] = {AKC_ALLOC(300 * 8), AKC_ALLOC(300 * 8)},
+				   *mx[2] = {AKC_ALLOC(300 * 8), AKC_ALLOC(300 * 8)};
 		bool		ok = true;
 
 		for (int g = 0; g < 300; g++)
 		{
-			const double lo = ak6c_rnd(r) % 3 ? __builtin_inf() : ak6c_f64(r),
-						hi = ak6c_rnd(r) % 3 ? -__builtin_inf() : ak6c_f64(r);
+			const double lo = akc_rnd(r) % 3 ? __builtin_inf() : akc_f64(r),
+						hi = akc_rnd(r) % 3 ? -__builtin_inf() : akc_f64(r);
 
 			mn[0][g] = mn[1][g] = lo;
 			mx[0][g] = mx[1][g] = hi;
 		}
-		AK6C_BOTH(k[t_]->minmax_gid_f64(mn[t_], mx[t_], gid, vf, s, nr));
-		AK6C_DIFF(ok, mn[0], mn[1], 300 * 8);
-		AK6C_DIFF(ok, mx[0], mx[1], 300 * 8);
+		AKC_BOTH(k[t_]->minmax_gid_f64(mn[t_], mx[t_], gid, vf, s, nr));
+		AKC_DIFF(ok, mn[0], mn[1], 300 * 8);
+		AKC_DIFF(ok, mx[0], mx[1], 300 * 8);
 		bad += !ok;
 		for (int t = 0; t < 2; t++)
 		{
-			AK6C_FREE(mn[t]);
-			AK6C_FREE(mx[t]);
+			AKC_FREE(mn[t]);
+			AKC_FREE(mx[t]);
 		}
 	}
 	{
-		int64	   *d[2] = {AK6C_ALLOC(n * 8 + 1), AK6C_ALLOC(n * 8 + 1)};
+		int64	   *d[2] = {AKC_ALLOC(n * 8 + 1), AKC_ALLOC(n * 8 + 1)};
 		bool		ok = true;
-		const int32 ka = (int32) ak6c_i64(r),
-					kb = (int32) ak6c_i64(r);
+		const int32 ka = (int32) akc_i64(r),
+					kb = (int32) akc_i64(r);
 
-		AK6C_BOTH(memset(d[t_], 0xA5, n * 8); k[t_]->lin_i64(d[t_], v64, ka, w64, kb, n));
-		AK6C_DIFF(ok, d[0], d[1], n * 8);
-		AK6C_BOTH(memset(d[t_], 0xA5, n * 8); k[t_]->mulw_i64(d[t_], v64, w64, n));
-		AK6C_DIFF(ok, d[0], d[1], n * 8);
-		AK6C_BOTH(memcpy(d[t_], v64, n * 8); k[t_]->mulw_i64(d[t_], d[t_], w64, n));
-		AK6C_DIFF(ok, d[0], d[1], n * 8);
+		AKC_BOTH(memset(d[t_], 0xA5, n * 8); k[t_]->lin_i64(d[t_], v64, ka, w64, kb, n));
+		AKC_DIFF(ok, d[0], d[1], n * 8);
+		AKC_BOTH(memset(d[t_], 0xA5, n * 8); k[t_]->mulw_i64(d[t_], v64, w64, n));
+		AKC_DIFF(ok, d[0], d[1], n * 8);
+		AKC_BOTH(memcpy(d[t_], v64, n * 8); k[t_]->mulw_i64(d[t_], d[t_], w64, n));
+		AKC_DIFF(ok, d[0], d[1], n * 8);
 		bad += !ok;
-		AK6C_FREE(d[0]);
-		AK6C_FREE(d[1]);
+		AKC_FREE(d[0]);
+		AKC_FREE(d[1]);
 	}
-	for (int i = 0; i < AK6C_NSTR; i++)
-		AK6C_FREE(strb[i]);
-	AK6C_FREE(v32);
-	AK6C_FREE(w32);
-	AK6C_FREE(v64);
-	AK6C_FREE(w64);
-	AK6C_FREE(v128);
-	AK6C_FREE(vf);
-	AK6C_FREE(wf);
-	AK6C_FREE(vu);
-	AK6C_FREE(gid);
-	AK6C_FREE(sv);
-	AK6C_FREE(m);
-	AK6C_FREE(vm);
-	AK6C_FREE(o[0]);
-	AK6C_FREE(o[1]);
-	AK6C_FREE(h[0]);
-	AK6C_FREE(h[1]);
-	AK6C_FREE(hin);
-	AK6C_FREE(sel);
-	AK6C_FREE(lut);
+	for (int i = 0; i < AKC_NSTR; i++)
+		AKC_FREE(strb[i]);
+	AKC_FREE(v32);
+	AKC_FREE(w32);
+	AKC_FREE(v64);
+	AKC_FREE(w64);
+	AKC_FREE(v128);
+	AKC_FREE(vf);
+	AKC_FREE(wf);
+	AKC_FREE(vu);
+	AKC_FREE(gid);
+	AKC_FREE(sv);
+	AKC_FREE(m);
+	AKC_FREE(vm);
+	AKC_FREE(o[0]);
+	AKC_FREE(o[1]);
+	AKC_FREE(h[0]);
+	AKC_FREE(h[1]);
+	AKC_FREE(hin);
+	AKC_FREE(sel);
+	AKC_FREE(lut);
 	return bad;
 }
 
@@ -536,15 +536,15 @@ ak6c_equiv_new(const SiftAggKernelsV6 *a, const SiftAggKernelsV6 *b, uint64 seed
 
 /* The number of slots of table b whose outputs differ from table a on the case of this seed (a length n, or a random one when n < 0) */
 static inline int
-ak6c_equiv(const SiftAggKernelsV6 *a, const SiftAggKernelsV6 *b, uint64 seed, int n)
+akc_equiv(const SiftAggKernels *a, const SiftAggKernels *b, uint64 seed, int n)
 {
 	if (n < 0)
 	{
 		Ak6cRng		rng = {seed * UINT64CONST(0x9E3779B97F4A7C15) | 1};
-		const int	edge = (int) (ak6c_rnd(&rng) % 33) * 64 + (int) (ak6c_rnd(&rng) % 3) - 1;
+		const int	edge = (int) (akc_rnd(&rng) % 33) * 64 + (int) (akc_rnd(&rng) % 3) - 1;
 
-		n = ak6c_rnd(&rng) % 2 ? (int) (ak6c_rnd(&rng) % (SIFT_VEC_LEN + 1)) : Min(Max(edge, 0), SIFT_VEC_LEN);
+		n = akc_rnd(&rng) % 2 ? (int) (akc_rnd(&rng) % (SIFT_VEC_LEN + 1)) : Min(Max(edge, 0), SIFT_VEC_LEN);
 	}
-	return ak6c_equiv_base(a, b, seed, n) + ak6c_equiv_new(a, b, seed, n) + ak6c_equiv_sbbf(a, b, seed, n);
+	return akc_equiv_base(a, b, seed, n) + akc_equiv_new(a, b, seed, n) + akc_equiv_sbbf(a, b, seed, n);
 }
-#endif							/* SIFT_AGGKERN6_CASES_H */
+#endif							/* SIFT_AGGKERN_CASES_H */

@@ -1,10 +1,10 @@
 /*
- * tools/aggkern6/cases_wide.h - the cases of the slots of the predicates, the wide hashes, the minimums and maximums and the arithmetic of
+ * tools/aggkern/cases_wide.h - the cases of the slots of the predicates, the wide hashes, the minimums and maximums and the arithmetic of
  * the 2048-row operators, each against a reference written out here (not against the scalar table). Included by test.c, which has the
  * generators, the tables under test and CHECK.
  */
-#ifndef SIFT_AGGKERN6_CASES_WIDE_H
-#define SIFT_AGGKERN6_CASES_WIDE_H
+#ifndef SIFT_AGGKERN_CASES_WIDE_H
+#define SIFT_AGGKERN_CASES_WIDE_H
 
 /* ---- the predicates, the wide hashes, the minimums and maximums, the arithmetic: against references written out here ---- */
 
@@ -27,9 +27,9 @@ ref_f8(double a, double b)
 }
 
 static double
-ref_norm(double d)
+ref_canon_nan(double d)
 {
-	return __builtin_isnan(d) ? __builtin_nan("") : d == 0 ? 0.0 : d;
+	return __builtin_isnan(d) ? __builtin_nan("") : d;
 }
 
 #define BUILD_REF(ref, n, EXPR) \
@@ -45,7 +45,7 @@ ref_norm(double d)
 	do { \
 		for (int t = 0; t < ntabs; t++) \
 		{ \
-			const SiftAggKernelsV6 *k = tabs[t]; \
+			const SiftAggKernels *k = tabs[t]; \
 			memset(got, 0xA5, nw * 8); \
 			CALL; \
 			CHECK(!memcmp(got, ref, nw * 8), "%s " label " differs, n = %d op %d\n", names[t], n, op); \
@@ -97,7 +97,7 @@ case_pred(int n)
 			PRED_CHECK("cmp_i64", k->cmp_i64(got, v64, n, op, c64));
 			BUILD_REF(ref, n, ref_op(op, ref_f8(vf[i], cf)));
 			PRED_CHECK("cmp_f64", k->cmp_f64(got, vf, n, op, cf));
-			BUILD_REF(ref, n, ref_op(op, (__int128) ak6_u128_of(v128[i]) < (__int128) ak6_u128_of(c128) ? -1 : (__int128) ak6_u128_of(v128[i]) > (__int128) ak6_u128_of(c128)));
+			BUILD_REF(ref, n, ref_op(op, (__int128) ak_u128_of(v128[i]) < (__int128) ak_u128_of(c128) ? -1 : (__int128) ak_u128_of(v128[i]) > (__int128) ak_u128_of(c128)));
 			PRED_CHECK("cmp_i128", k->cmp_i128(got, v128, n, op, c128));
 			BUILD_REF(ref, n, ref_op(op, v32[i] < w32[i] ? -1 : v32[i] > w32[i]));
 			PRED_CHECK("cmp2_i32", k->cmp2_i32(got, v32, w32, n, op));
@@ -155,7 +155,7 @@ make_view(const uint8 *b, uint32 len)
 static uint64
 ref_step(uint64 h, uint64 x, int mix)
 {
-	return sift_aggk6_hash1(mix ? ((h << 5) | (h >> 59)) ^ x : x);
+	return sift_aggk_hash1(mix ? ((h << 5) | (h >> 59)) ^ x : x);
 }
 
 static void
@@ -194,11 +194,11 @@ case_set_str(int n)
 	{
 		const uint32 nlut = rnd() % 300;
 		const uint32 base = (uint32) rnd() >> (rnd() % 24);
-		uint8	   *lut = xalloc(nlut + SIFT_AK6_LUT_PAD);
+		uint8	   *lut = xalloc(nlut + SIFT_AK_LUT_PAD);
 		int64		set[20];
 		const int	nset = rnd() % 21;
 
-		for (uint32 i = 0; i < nlut + SIFT_AK6_LUT_PAD; i++)
+		for (uint32 i = 0; i < nlut + SIFT_AK_LUT_PAD; i++)
 			lut[i] = rnd() % 3 ? (uint8) rnd() : 0;
 		for (int i = 0; i < n; i++)
 			vu[i] = rnd() % 4 ? base + (uint32) (rnd() % (nlut + 6)) - 2 : (uint32) rnd();
@@ -267,7 +267,7 @@ case_wide_hash(int n)
 			if (usesel)
 			{
 				sel = xalloc((n + SIFT_SEL_SLACK) * 2);
-				nrows = sift_aggkern6_scalar.mask_to_sel16(sel, m, n);
+				nrows = sift_aggkern_scalar.mask_to_sel16(sel, m, n);
 			}
 			for (int i = 0; i < NSTR; i++)
 			{
@@ -316,7 +316,7 @@ case_wide_hash(int n)
 					href[i] = ref_step(ref_step(h0[i], hdr, mix), tail, 1);
 				}
 				else
-					href[i] = ref_step(h0[i], sift_aggk6_hash_bytes(sv[r].u.ptr, len), mix);
+					href[i] = ref_step(h0[i], sift_aggk_hash_bytes(sv[r].u.ptr, len), mix);
 			}
 			for (int t = 0; t < ntabs; t++)
 			{
@@ -382,7 +382,7 @@ case_minmax(int n)
 			}
 			for (int i = 0; i < n; i++)
 			{
-				const __int128 x = (__int128) ak6_u128_of(v128[i]);
+				const __int128 x = (__int128) ak_u128_of(v128[i]);
 
 				if (m && !rbit(m, i))
 					continue;
@@ -396,16 +396,16 @@ case_minmax(int n)
 				hif = !any || ref_f8(vf[i], hif) > 0 ? vf[i] : hif;
 				any = true;
 			}
-			lof = ref_norm(lof);
-			hif = ref_norm(hif);
+			lof = ref_canon_nan(lof);
+			hif = ref_canon_nan(hif);
 			if (any)
 			{
-				r128l = ak6_i128_of((ak6_u128) lo128);
-				r128h = ak6_i128_of((ak6_u128) hi128);
+				r128l = ak_i128_of((ak_u128) lo128);
+				r128h = ak_i128_of((ak_u128) hi128);
 			}
 			for (int t = 0; t < ntabs; t++)
 			{
-				const SiftAggKernelsV6 *k = tabs[t];
+				const SiftAggKernels *k = tabs[t];
 
 				g32l = g32h = 7;
 				g64l = g64h = 7;
@@ -460,7 +460,7 @@ case_gid_f64(int n)
 			if (usesel)
 			{
 				sel = xalloc((n + SIFT_SEL_SLACK) * 2);
-				nrows = sift_aggkern6_scalar.mask_to_sel16(sel, m, n);
+				nrows = sift_aggkern_scalar.mask_to_sel16(sel, m, n);
 			}
 			for (int i = 0; i < n; i++)
 			{
@@ -489,8 +489,8 @@ case_gid_f64(int n)
 				{
 					const int	r = sel ? sel[i] : i;
 
-					rmn[gid[r]] = ref_norm(ref_f8(vf[r], rmn[gid[r]]) < 0 ? vf[r] : rmn[gid[r]]);
-					rmx[gid[r]] = ref_norm(ref_f8(vf[r], rmx[gid[r]]) > 0 ? vf[r] : rmx[gid[r]]);
+					rmn[gid[r]] = ref_canon_nan(ref_f8(vf[r], rmn[gid[r]]) < 0 ? vf[r] : rmn[gid[r]]);
+					rmx[gid[r]] = ref_canon_nan(ref_f8(vf[r], rmx[gid[r]]) > 0 ? vf[r] : rmx[gid[r]]);
 				}
 				tabs[t]->minmax_gid_f64(mn, mx, gid, vf, sel, nrows);
 				CHECK(!memcmp(mn, rmn, G * 8) && !memcmp(mx, rmx, G * 8), "%s minmax_gid_f64 differs, n = %d\n", names[t], n);
@@ -508,4 +508,4 @@ case_gid_f64(int n)
 		}
 }
 
-#endif							/* SIFT_AGGKERN6_CASES_WIDE_H */
+#endif							/* SIFT_AGGKERN_CASES_WIDE_H */

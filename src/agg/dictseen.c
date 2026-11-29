@@ -59,7 +59,7 @@ run_len(const DictRun *r, uint32 i)
 static inline uint64
 str_hash(const char *p, uint32 len)
 {
-	return sift_aggk6_hash_bytes(p, len) | 1;
+	return sift_aggk_hash_bytes(p, len) | 1;
 }
 
 /* the home slot of a hash in a table of cap slots: the high bits, as the lowest of a hash that is never 0 is always set */

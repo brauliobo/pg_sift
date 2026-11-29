@@ -249,7 +249,7 @@ empty_hash_case(void)
 
 	bad += GetMemoryChunkContext(sip) != cxt;
 	for (int i = 0; i < SIFT_VEC_LEN; i++)
-		hashes[i] = sift_aggk6_hash1((uint64) i);
+		hashes[i] = sift_aggk_hash1((uint64) i);
 	memset(mask, 0xFF, sizeof(mask));
 	bad += sift_sip_probe_hashes(sip, hashes, mask, SIFT_VEC_LEN, NULL) != SIFT_VEC_LEN;
 	sift_sip_finalize(sip);
@@ -265,7 +265,7 @@ sift_test_sip(PG_FUNCTION_ARGS)
 {
 	int64		bad = empty_hash_case();
 
-	sift_aggkern6_init();
+	sift_aggkern_init();
 	sift_rng_seed(&rng, PG_GETARG_INT64(0));
 	for (int i = 0; i < PG_GETARG_INT32(1); i++)
 	{
@@ -292,7 +292,7 @@ sift_test_sip_filter(PG_FUNCTION_ARGS)
 	SiftSipFilter *sip;
 	Batch		b;
 
-	sift_aggkern6_init();
+	sift_aggkern_init();
 	InitMaterializedSRF(fcinfo, 0);
 	deconstruct_array(fact, INT8OID, 8, true, 'd', &fd, &fn, &nf);
 	deconstruct_array(dim, INT8OID, 8, true, 'd', &dd, &dn, &nd);

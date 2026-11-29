@@ -86,7 +86,7 @@ SIFT_TRIGRAM_MAX_BLOCKS	the most blocks of the substring filter of one granule: 
 SIFT_ALP_RD_MAX_LEFT	the widest left part (bits) of a split of a double in the ALP RD coding of a granule: a property of the coding, the values read back are the same
 SIFT_MAX_PART_LEVEL	the levels of the parts of a partition above level 0 (col/f2/compact/compact.h): a compaction policy, no part is rewritten past it and the rows are the same
 SIFT_VSTR_MAX_STEPS	array size of the steps of one text program: held by an assertion where a step is added
-AK6_GID_MAX_NOSEL	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
+AK_GID_MAX_NOSEL	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 BIAS_LIMIT	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 DENSE_MAX_GROUPS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 DIST_MAX_CHUNK	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows

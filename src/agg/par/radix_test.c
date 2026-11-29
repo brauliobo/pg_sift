@@ -165,7 +165,7 @@ scan_morsels(SiftParCoord *c, const SiftRadixShape *sh, const Params *p)
 			{
 				const SiftInlineKey16 k = inline_key(g.d);
 
-				sift_radix_local_upsert(l, sift_aggk6_hash1(g.d), &k, &found);
+				sift_radix_local_upsert(l, sift_aggk_hash1(g.d), &k, &found);
 				continue;
 			}
 			if (p->mode == MODE_WIDE)
@@ -180,7 +180,7 @@ scan_morsels(SiftParCoord *c, const SiftRadixShape *sh, const Params *p)
 			{
 				const SiftInlineKey16 k = inline_key(g.id);
 
-				s = sift_radix_local_upsert(l, sift_aggk6_hash1(g.id), &k, &found);
+				s = sift_radix_local_upsert(l, sift_aggk_hash1(g.id), &k, &found);
 			}
 			sift_slot_cmsm_add(s, g.v);
 			sift_state_sum128_add(&((Ext *) sift_radix_local_ext(l, s))->sum,
@@ -213,7 +213,7 @@ emit_group(SiftRadixSink *sink, const SiftSaltedHT *ht, const SiftAggSlot64 *s, 
 	else
 	{
 		o.id = s->key.u64[0];
-		o.key_ok = s->key.u64[1] == o.id * 7 + 1 && s->hash64 == sift_aggk6_hash1(o.id);
+		o.key_ok = s->key.u64[1] == o.id * 7 + 1 && s->hash64 == sift_aggk_hash1(o.id);
 	}
 	o.cnt = s->agg.i64[0];
 	o.sum = s->agg.i64[1];

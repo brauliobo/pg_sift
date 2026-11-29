@@ -47,7 +47,7 @@ extern bool sift_pack_get(const SiftPackSpec *ps, const SiftInlineKey16 *k, int 
 static inline uint64
 sift_pack_hash(const SiftInlineKey16 *k)
 {
-	return sift_aggk6_hash1(k->u64[0] ^ sift_aggk6_hash1(k->u64[1]));
+	return sift_aggk_hash1(k->u64[0] ^ sift_aggk_hash1(k->u64[1]));
 }
 /* The packed key of the values (a NULL key has bit i of nulls set and its value ignored), and its hash */
 extern uint64 sift_pack_key(const SiftPackSpec *ps, const int64 *x, uint64 nulls, SiftInlineKey16 *k);

@@ -60,7 +60,7 @@ entry_at(const SiftDistSet *s, uint64 cell)
 static inline uint32
 home_of(const SiftDistSet *s, uint64 cell_value, uint32 mask)
 {
-	return (uint32) (s->wide ? entry_at(s, cell_value)->hash : sift_aggk6_hash1(cell_value)) & mask;
+	return (uint32) (s->wide ? entry_at(s, cell_value)->hash : sift_aggk_hash1(cell_value)) & mask;
 }
 
 static void
@@ -116,7 +116,7 @@ sift_dist_add(SiftDistSet *s, uint64 v)
 	}
 	dist_reserve(s);
 	mask = s->cap - 1;
-	for (i = (uint32) sift_aggk6_hash1(v) & mask; s->cells[i] != 0; i = (i + 1) & mask)
+	for (i = (uint32) sift_aggk_hash1(v) & mask; s->cells[i] != 0; i = (i + 1) & mask)
 		if (s->cells[i] == v)
 			return false;
 	s->cells[i] = v;

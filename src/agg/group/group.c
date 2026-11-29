@@ -69,7 +69,7 @@ wide_batch(V6Acc *acc, const SiftVec *v, const uint64 *mk, uint16 n_raw)
 	uint32		r;
 
 	if (v->type == SVEC_NUM64)
-		v6acc_wide_add_i128(acc, sift_aggk6->sum_i64_to_i128(v->data, mk, n_raw, (SiftI128) {0}));
+		v6acc_wide_add_i128(acc, sift_aggk->sum_i64_to_i128(v->data, mk, n_raw, (SiftI128) {0}));
 	else
 		V6_FOR_EACH_ROW(mk, n_raw, r)
 			wide_row(acc, v, (uint16) r);
@@ -214,7 +214,7 @@ plain_batch(SiftV6Group *g, V6Set *set, const SiftBatchSel *bs, SiftVec *const *
 		}
 		if (!v->all_valid)
 		{
-			cnt = sift_aggk6->mask_and(m, mk, v->valid, bs->n_raw);
+			cnt = sift_aggk->mask_and(m, mk, v->valid, bs->n_raw);
 			mk = m;
 		}
 		if (cnt == 0)
@@ -236,16 +236,16 @@ plain_batch(SiftV6Group *g, V6Set *set, const SiftBatchSel *bs, SiftVec *const *
 				else if (v6g_sum_wide(a))
 					wide_batch(acc, v, mk, bs->n_raw);
 				else if (v->type == SVEC_NUM128)
-					v6acc_set_i128(acc, sift_aggk6->sum_i128(v->data, mk, bs->n_raw, v6acc_i128(acc)));
+					v6acc_set_i128(acc, sift_aggk->sum_i128(v->data, mk, bs->n_raw, v6acc_i128(acc)));
 				else if (v->type == SVEC_I32)
 				{
 					SiftI128	s = v6acc_i128(acc);
 
-					sift_i128_add(&s, sift_i128_of_i64(sift_aggk6->sum_i32(v->data, mk, bs->n_raw)));
+					sift_i128_add(&s, sift_i128_of_i64(sift_aggk->sum_i32(v->data, mk, bs->n_raw)));
 					v6acc_set_i128(acc, s);
 				}
 				else
-					v6acc_set_i128(acc, sift_aggk6->sum_i64_to_i128(v->data, mk, bs->n_raw, v6acc_i128(acc)));
+					v6acc_set_i128(acc, sift_aggk->sum_i64_to_i128(v->data, mk, bs->n_raw, v6acc_i128(acc)));
 				acc->n += cnt;
 				break;
 			case SV6_MIN:
@@ -262,7 +262,7 @@ plain_batch(SiftV6Group *g, V6Set *set, const SiftBatchSel *bs, SiftVec *const *
 
 					if (v->type == SVEC_F64)
 					{
-						got = sift_aggk6->minmax_f64(&flo, &fhi, v->data, mk, bs->n_raw);
+						got = sift_aggk->minmax_f64(&flo, &fhi, v->data, mk, bs->n_raw);
 						if (got && (acc->n == 0 || (mn ? v6acc_f8_cmp(flo, v6acc_f64(acc)) < 0 : v6acc_f8_cmp(fhi, v6acc_f64(acc)) > 0)))
 							v6acc_set_f64(acc, mn ? flo : fhi);
 					}
@@ -270,12 +270,12 @@ plain_batch(SiftV6Group *g, V6Set *set, const SiftBatchSel *bs, SiftVec *const *
 					{
 						if (v->type == SVEC_I32)
 						{
-							got = sift_aggk6->minmax_i32(&lo32, &hi32, v->data, mk, bs->n_raw);
+							got = sift_aggk->minmax_i32(&lo32, &hi32, v->data, mk, bs->n_raw);
 							lo = lo32;
 							hi = hi32;
 						}
 						else
-							got = sift_aggk6->minmax_i64(&lo, &hi, v->data, mk, bs->n_raw);
+							got = sift_aggk->minmax_i64(&lo, &hi, v->data, mk, bs->n_raw);
 						if (got && (acc->n == 0 || (mn ? lo < (int64) acc->v0 : hi > (int64) acc->v0)))
 							acc->v0 = (uint64) (mn ? lo : hi);
 					}
@@ -294,7 +294,7 @@ v6g_group_hash(const V6Set *set, const void *key, uint32 klen, uint64 nulls)
 	int64		x;
 
 	if (set->wide)
-		return sift_aggk6_hash1(sift_aggk6_hash_bytes(key, klen) ^ nulls);
+		return sift_aggk_hash1(sift_aggk_hash_bytes(key, klen) ^ nulls);
 	if (set->packed)
 	{
 		SiftInlineKey16 ik;
@@ -303,7 +303,7 @@ v6g_group_hash(const V6Set *set, const void *key, uint32 klen, uint64 nulls)
 		return sift_pack_hash(&ik);
 	}
 	memcpy(&x, key, sizeof(x));
-	return sift_aggk6_hash1((uint64) x);
+	return sift_aggk_hash1((uint64) x);
 }
 
 void
@@ -324,7 +324,7 @@ code_slot(SiftV6Group *g, V6Set *set, const SiftGranuleDict *d, uint32 code)
 	resetStringInfo(&g->kbuf);
 	if (!null)
 		v6g_append_key_str(g, d->bytes + d->off[code], d->off[code + 1] - d->off[code]);
-	hash = sift_aggk6_hash1(sift_aggk6_hash_bytes(g->kbuf.data, g->kbuf.len) ^ null);
+	hash = sift_aggk_hash1(sift_aggk_hash_bytes(g->kbuf.data, g->kbuf.len) ^ null);
 	return (V6CodeSlot) {.slot = sift_ht_upsert_wide_lazy(&set->ht, hash, g->kbuf.data, g->kbuf.len, null, &found), .hash = hash};
 }
 
@@ -403,13 +403,13 @@ batch_rows(SiftV6Group *g, V6Set *set, const SiftBatchSel *bs, SiftVec *const *k
 	uint64		hit[SIFT_VEC_WORDS];
 
 	if (!locked(set))
-		return sift_aggk6->mask_to_sel16(g->sel, bs->mask, bs->n_raw);
+		return sift_aggk->mask_to_sel16(g->sel, bs->mask, bs->n_raw);
 	if (!set->lock.built)
 		sift_lock_set_build(&set->lock, &set->ht, set->packed, &set->pack, k0->type == SVEC_I64);
 	if (!set->lock.usable || k0->type != SVEC_I64)
-		return sift_aggk6->mask_to_sel16(g->sel, bs->mask, bs->n_raw);
+		return sift_aggk->mask_to_sel16(g->sel, bs->mask, bs->n_raw);
 	sift_lock_set_rows(&set->lock, k0, bs->mask, bs->n_raw, hit);
-	return sift_aggk6->mask_to_sel16(g->sel, hit, bs->n_raw);
+	return sift_aggk->mask_to_sel16(g->sel, hit, bs->n_raw);
 }
 
 const uint64 *
@@ -448,7 +448,7 @@ v6g_grouped_slots(SiftV6Group *g, V6Set *set, uint16 n, SiftVec *const *keyvec)
 
 			g->ikey[k].i64[0] = x;
 			g->ikey[k].i64[1] = !valid;
-			g->hash[k] = sift_aggk6_hash1((uint64) x);
+			g->hash[k] = sift_aggk_hash1((uint64) x);
 		}
 		sift_ht_upsert_batch(&set->ht, g->hash, g->ikey, n, g->slots);
 	}

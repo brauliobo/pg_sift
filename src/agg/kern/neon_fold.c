@@ -12,7 +12,7 @@
 #if defined(SIFT_HAVE_NEON)
 
 bool
-ak6_minmax_i32_neon(int32 *mn, int32 *mx, const int32 *v, const uint64 *mask, uint16 n)
+ak_minmax_i32_neon(int32 *mn, int32 *mx, const int32 *v, const uint64 *mask, uint16 n)
 {
 	int32x4_t	lo = vdupq_n_s32(INT32_MAX),
 				hi = vdupq_n_s32(INT32_MIN);
@@ -20,7 +20,7 @@ ak6_minmax_i32_neon(int32 *mn, int32 *mx, const int32 *v, const uint64 *mask, ui
 				b;
 	int			i = 0;
 
-	if (!ak6_any_row(mask, n))
+	if (!ak_any_row(mask, n))
 		return false;
 	for (; i + 4 <= n; i += 4)
 	{
@@ -53,7 +53,7 @@ minmax64(int64 *mn, int64 *mx, const void *v, const uint64 *mask, uint16 n, bool
 				b;
 	int			i = 0;
 
-	if (!ak6_any_row(mask, n))
+	if (!ak_any_row(mask, n))
 		return false;
 	for (; i + 2 <= n; i += 2)
 	{
@@ -70,7 +70,7 @@ minmax64(int64 *mn, int64 *mx, const void *v, const uint64 *mask, uint16 n, bool
 	for (; i < n; i++)
 		if (!mask || ROWBIT(mask, i))
 		{
-			const int64 x = f8 ? ak6_f8_key(((const double *) v)[i]) : ((const int64 *) v)[i];
+			const int64 x = f8 ? ak_f8_key(((const double *) v)[i]) : ((const int64 *) v)[i];
 
 			a = Min(a, x);
 			b = Max(b, x);
@@ -81,22 +81,22 @@ minmax64(int64 *mn, int64 *mx, const void *v, const uint64 *mask, uint16 n, bool
 }
 
 bool
-ak6_minmax_i64_neon(int64 *mn, int64 *mx, const int64 *v, const uint64 *mask, uint16 n)
+ak_minmax_i64_neon(int64 *mn, int64 *mx, const int64 *v, const uint64 *mask, uint16 n)
 {
 	return minmax64(mn, mx, v, mask, n, false);
 }
 
 bool
-ak6_minmax_f64_neon(double *mn, double *mx, const double *v, const uint64 *mask, uint16 n)
+ak_minmax_f64_neon(double *mn, double *mx, const double *v, const uint64 *mask, uint16 n)
 {
 	int64		a,
 				b;
 
 	if (!minmax64(&a, &b, v, mask, n, true))
 		return false;
-	*mn = ak6_f8_of_key(a);
-	*mx = ak6_f8_of_key(b);
-	ak6_f8_zero_sign(mn, mx, v, mask, n);
+	*mn = ak_f8_of_key(a);
+	*mx = ak_f8_of_key(b);
+	ak_f8_zero_sign(mn, mx, v, mask, n);
 	return true;
 }
 
@@ -113,7 +113,7 @@ gt128(uint64x2_t x, uint64x2_t y)
 
 /* One value a register, two rows an iteration (the minimum and the maximum are two chains); the masked-out rows are skipped */
 bool
-ak6_minmax_i128_neon(SiftI128 *mn, SiftI128 *mx, const SiftI128 *v, const uint64 *mask, uint16 n)
+ak_minmax_i128_neon(SiftI128 *mn, SiftI128 *mx, const SiftI128 *v, const uint64 *mask, uint16 n)
 {
 	uint64x2_t	lo = vdupq_n_u64(0),
 				hi = vdupq_n_u64(0);
@@ -140,7 +140,7 @@ ak6_minmax_i128_neon(SiftI128 *mn, SiftI128 *mx, const SiftI128 *v, const uint64
 }
 
 void
-ak6_lin_i64_neon(int64 *dst, const int64 *a, int32 ka, const int64 *b, int32 kb, uint16 n)
+ak_lin_i64_neon(int64 *dst, const int64 *a, int32 ka, const int64 *b, int32 kb, uint16 n)
 {
 	const uint64x2_t va = vdupq_n_u64((uint64) (int64) ka),
 				vb = vdupq_n_u64((uint64) (int64) kb);
@@ -154,7 +154,7 @@ ak6_lin_i64_neon(int64 *dst, const int64 *a, int32 ka, const int64 *b, int32 kb,
 }
 
 void
-ak6_mulw_i64_neon(int64 *dst, const int64 *a, const int64 *b, uint16 n)
+ak_mulw_i64_neon(int64 *dst, const int64 *a, const int64 *b, uint16 n)
 {
 	int			i = 0;
 

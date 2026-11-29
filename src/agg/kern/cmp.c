@@ -8,7 +8,7 @@
 /* The words of n bits, bit i set when HOLDS(i) */
 #define WORDS(out, n, i, HOLDS) \
 	do { \
-		const int nw_ = AK6_NW(n); \
+		const int nw_ = AK_NW(n); \
 		for (int w_ = 0; w_ < nw_; w_++) \
 		{ \
 			const int end_ = Min(w_ * 64 + 64, (n)); \
@@ -22,49 +22,49 @@
 #define THREE(a, b)		((a) < (b) ? -1 : (a) > (b))
 
 void
-ak6_cmp_i32_scalar(uint64 *out, const int32 *v, uint16 n, SiftCmpOp op, int32 c)
+ak_cmp_i32_scalar(uint64 *out, const int32 *v, uint16 n, SiftCmpOp op, int32 c)
 {
-	WORDS(out, n, i, ak6_op_holds(op, THREE(v[i], c)));
+	WORDS(out, n, i, ak_op_holds(op, THREE(v[i], c)));
 }
 
 void
-ak6_cmp_i64_scalar(uint64 *out, const int64 *v, uint16 n, SiftCmpOp op, int64 c)
+ak_cmp_i64_scalar(uint64 *out, const int64 *v, uint16 n, SiftCmpOp op, int64 c)
 {
-	WORDS(out, n, i, ak6_op_holds(op, THREE(v[i], c)));
+	WORDS(out, n, i, ak_op_holds(op, THREE(v[i], c)));
 }
 
 void
-ak6_cmp_f64_scalar(uint64 *out, const double *v, uint16 n, SiftCmpOp op, double c)
+ak_cmp_f64_scalar(uint64 *out, const double *v, uint16 n, SiftCmpOp op, double c)
 {
-	WORDS(out, n, i, ak6_op_holds(op, ak6_f8_cmp(v[i], c)));
+	WORDS(out, n, i, ak_op_holds(op, ak_f8_cmp(v[i], c)));
 }
 
 void
-ak6_cmp_i128_scalar(uint64 *out, const SiftI128 *v, uint16 n, SiftCmpOp op, SiftI128 c)
+ak_cmp_i128_scalar(uint64 *out, const SiftI128 *v, uint16 n, SiftCmpOp op, SiftI128 c)
 {
-	WORDS(out, n, i, ak6_op_holds(op, ak6_i128_cmp(v[i], c)));
+	WORDS(out, n, i, ak_op_holds(op, ak_i128_cmp(v[i], c)));
 }
 
 void
-ak6_cmp2_i32_scalar(uint64 *out, const int32 *a, const int32 *b, uint16 n, SiftCmpOp op)
+ak_cmp2_i32_scalar(uint64 *out, const int32 *a, const int32 *b, uint16 n, SiftCmpOp op)
 {
-	WORDS(out, n, i, ak6_op_holds(op, THREE(a[i], b[i])));
+	WORDS(out, n, i, ak_op_holds(op, THREE(a[i], b[i])));
 }
 
 void
-ak6_cmp2_i64_scalar(uint64 *out, const int64 *a, const int64 *b, uint16 n, SiftCmpOp op)
+ak_cmp2_i64_scalar(uint64 *out, const int64 *a, const int64 *b, uint16 n, SiftCmpOp op)
 {
-	WORDS(out, n, i, ak6_op_holds(op, THREE(a[i], b[i])));
+	WORDS(out, n, i, ak_op_holds(op, THREE(a[i], b[i])));
 }
 
 void
-ak6_cmp2_f64_scalar(uint64 *out, const double *a, const double *b, uint16 n, SiftCmpOp op)
+ak_cmp2_f64_scalar(uint64 *out, const double *a, const double *b, uint16 n, SiftCmpOp op)
 {
-	WORDS(out, n, i, ak6_op_holds(op, ak6_f8_cmp(a[i], b[i])));
+	WORDS(out, n, i, ak_op_holds(op, ak_f8_cmp(a[i], b[i])));
 }
 
 void
-ak6_lut_u32_scalar(uint64 *out, const uint32 *v, uint16 n, uint32 base, uint32 nlut, const uint8 *lut)
+ak_lut_u32_scalar(uint64 *out, const uint32 *v, uint16 n, uint32 base, uint32 nlut, const uint8 *lut)
 {
 	WORDS(out, n, i, (uint32) (v[i] - base) < nlut && lut[v[i] - base] != 0);
 }
@@ -79,20 +79,20 @@ in_set(int64 x, const int64 *set, uint8 nset)
 }
 
 void
-ak6_in_set_i64_scalar(uint64 *out, const int64 *v, uint16 n, const int64 *set, uint8 nset)
+ak_in_set_i64_scalar(uint64 *out, const int64 *v, uint16 n, const int64 *set, uint8 nset)
 {
 	WORDS(out, n, i, in_set(v[i], set, nset));
 }
 
 void
-ak6_cmp_strview_eq_scalar(uint64 *out, const SiftStrView *v, uint16 n, SiftStrView target)
+ak_cmp_strview_eq_scalar(uint64 *out, const SiftStrView *v, uint16 n, SiftStrView target)
 {
-	WORDS(out, n, i, ak6_sv_eq(&v[i], &target));
+	WORDS(out, n, i, ak_sv_eq(&v[i], &target));
 }
 
 void
-ak6_stream_run_ne_i64_scalar(uint64 *out, const int64 *v, const uint64 *valid, uint16 n)
+ak_stream_run_ne_i64_scalar(uint64 *out, const int64 *v, const uint64 *valid, uint16 n)
 {
 	WORDS(out, n, i,
-		  i == 0 || (valid ? AK6_ROWBIT(valid, i) != AK6_ROWBIT(valid, i - 1) || (AK6_ROWBIT(valid, i) && v[i] != v[i - 1]) : v[i] != v[i - 1]));
+		  i == 0 || (valid ? AK_ROWBIT(valid, i) != AK_ROWBIT(valid, i - 1) || (AK_ROWBIT(valid, i) && v[i] != v[i - 1]) : v[i] != v[i - 1]));
 }
