@@ -18,9 +18,9 @@ CREATE TABLE events (id int PRIMARY KEY, dim_a_id int, created_at timestamptz, v
 INSERT INTO events SELECT i, CASE WHEN i = 1 THEN 301 ELSE 1 + i % 100 END, timestamptz '2026-01-01' + (i % 300) * interval '1 day', i % 10 FROM generate_series(1, 6000) i;
 CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, v) WITH (scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)');
 SELECT * FROM reads();
- same |  route  
-------+---------
- t    | summary
+ same |     route      
+------+----------------
+ t    | Stored summary
 (1 row)
 
 -- the pair of that member arrives, then rows of members that have pairs are promoted
@@ -42,9 +42,9 @@ SELECT sift.col_merge('events_col', false) >= 0 AS merged;
 (1 row)
 
 SELECT * FROM reads();
- same |  route  
-------+---------
- t    | summary
+ same |     route      
+------+----------------
+ t    | Stored summary
 (1 row)
 
 SELECT sift.col_maintain('events_col') AS rewritten;
@@ -54,9 +54,9 @@ SELECT sift.col_maintain('events_col') AS rewritten;
 (1 row)
 
 SELECT * FROM reads();
- same |  route  
-------+---------
- t    | summary
+ same |     route      
+------+----------------
+ t    | Stored summary
 (1 row)
 
 SELECT sift.col_verify('events_col', true);

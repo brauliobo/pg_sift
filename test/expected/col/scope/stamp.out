@@ -30,17 +30,17 @@ CREATE TABLE events (id int PRIMARY KEY, dim_a_id int, created_at timestamptz, v
 INSERT INTO events SELECT i, 1 + i % 100, timestamptz '2026-01-01' + (i % 300) * interval '1 day', i % 10 FROM generate_series(1, 5000) i;
 CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, v) WITH (scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)');
 SELECT * FROM reads();
- n | same |  route  
----+------+---------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
 (2 rows)
 
 INSERT INTO tenant_scope SELECT m, 1 + m % 8 FROM generate_series(1, 100) m;
 SELECT * FROM reads();
- n | same |  route  
----+------+---------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
 (2 rows)
 
@@ -52,9 +52,9 @@ SELECT sift.col_promote('events_col') >= 0 AS promoted;
 (1 row)
 
 SELECT * FROM reads();
- n | same |  route  
----+------+---------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
 (2 rows)
 
@@ -65,9 +65,9 @@ SELECT sift.col_maintain('events_col') AS rewritten;
 (1 row)
 
 SELECT * FROM reads();
- n | same |  route  
----+------+---------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
 (2 rows)
 
@@ -93,18 +93,18 @@ SELECT count(*) > 1 AS entity_segments FROM sift.col_segments('events_col') WHER
 (1 row)
 
 SELECT * FROM reads();
- n | same |  route  
----+------+---------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
 (2 rows)
 
 -- the members of the old rows are granted
 INSERT INTO tenant_scope SELECT m, 3 FROM generate_series(101, 140) m;
 SELECT * FROM reads();
- n | same |  route  
----+------+---------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
 (2 rows)
 
@@ -117,9 +117,9 @@ SELECT sift.col_promote('events_col') >= 0 AS promoted;
 (1 row)
 
 SELECT * FROM reads();
- n | same |  route  
----+------+---------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
 (2 rows)
 
@@ -128,9 +128,9 @@ INSERT INTO tenant_scope SELECT m, 5 FROM generate_series(141, 160) m;
 DELETE FROM tenant_scope WHERE dim_a_id IN (105, 110) AND tenant_id = 3;
 UPDATE tenant_scope SET tenant_id = 7 WHERE dim_a_id = 3;
 SELECT * FROM reads();
- n | same |  route  
----+------+---------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
 (2 rows)
 
@@ -142,9 +142,9 @@ SELECT sift.col_promote('events_col') >= 0 AS promoted;
 (1 row)
 
 SELECT * FROM reads();
- n | same |  route  
----+------+---------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
 (2 rows)
 
@@ -155,9 +155,9 @@ SELECT sift.col_maintain('events_col') AS rewritten;
 (1 row)
 
 SELECT * FROM reads();
- n | same |  route  
----+------+---------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
 (2 rows)
 
@@ -177,26 +177,26 @@ CREATE TABLE events (id int PRIMARY KEY, dim_a_id int, created_at timestamptz, v
 INSERT INTO events SELECT i, CASE WHEN i % 2 = 0 THEN 1 + i % 100 ELSE 301 + i % 100 END, timestamptz '2026-01-01' + (i % 300) * interval '1 day', i % 10 FROM generate_series(1, 6000) i;
 CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, v) WITH (scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)');
 SELECT * FROM reads();
- n | same |  route  
----+------+---------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
 (2 rows)
 
 DELETE FROM events WHERE dim_a_id <= 100;
 VACUUM events;
 SELECT * FROM reads();
- n | same |  route  
----+------+---------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
 (2 rows)
 
 INSERT INTO tenant_scope SELECT m, 3 FROM generate_series(301, 400) m;
 SELECT * FROM reads();
- n | same |  route  
----+------+---------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
 (2 rows)
 
@@ -208,9 +208,9 @@ SELECT sift.col_promote('events_col') >= 0 AS promoted;
 (1 row)
 
 SELECT * FROM reads();
- n | same |  route  
----+------+---------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
 (2 rows)
 
@@ -221,9 +221,9 @@ SELECT sift.col_maintain('events_col') AS rewritten;
 (1 row)
 
 SELECT * FROM reads();
- n | same |  route  
----+------+---------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
 (2 rows)
 

@@ -7,6 +7,7 @@
 
 #include "access/tableam.h"
 
+#include "col/f2/cache.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/store/store.h"
@@ -229,7 +230,7 @@ extern uint32 sift_f2s_granule_excl(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uin
 /* f2_scope_over.c: the rows a summary lacks or counts too many, for the snapshot */
 extern uint32 sift_f2s_unseen_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint16 *rows, uint32 n);
 extern void sift_f2s_stored_visibility(SiftF2ScopeParts *p, const SiftManifestRead *mr);
-extern bool sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScopeMeta *m, const SiftScopeMeta *cached);
+extern bool sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m, const SiftScopeMeta *cached);
 /* The pending deletes of the partition of the slot that the snapshot sees (built on the first ask), NULL: none */
 extern const SiftPendDelIndex *sift_f2s_slot_px(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
 /* What the column delta chain says of granule g of the slot for the snapshot, NULL: none (f2_scope_slot.c) */
