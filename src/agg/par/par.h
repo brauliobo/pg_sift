@@ -64,13 +64,12 @@ typedef struct SiftV6ParInput
 	bool		float_sum_avg;		/* a sum or avg of a float */
 	bool		has_distinct;		/* a count(DISTINCT) */
 	bool		force;				/* sift.test_agg_par_min_rows = 0: takes the workers the settings allow, whatever the rows, the granules and the cost say */
-	bool		leader_participates;
 	int			max_workers;		/* max_parallel_workers_per_gather */
 	int			nkeys;
 	int			nsets;
 	int			naggs;
 	double		est_rows;			/* rows the scan accepts */
-	double		g_eff;				/* the granules the scan reads: those the zone maps leave, all of them for a text qual that is not a key */
+	double		granule_workers;	/* the worker budget after accounting for scan granules */
 	double		est_groups;			/* output groups of all the sets of keys, >= 1 */
 	double		state_bytes;		/* of one group: its key and accumulators */
 	double		hash_limit;			/* get_hash_memory_limit() */

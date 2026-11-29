@@ -4,8 +4,7 @@
  *
  * Serial when anything that makes a parallel plan unsafe or not worth its launch is true: sift.parallel_scan off, no workers, row security, a target or qual that is
  * not parallel safe, a float sum under sift.agg_exact_float (the order of the additions is the answer), or too few granules to share with workers.
- * What a launch costs is the cost model's, from parallel_setup_cost: a small table stays serial unless the session makes the launch free. Otherwise the cost model
- * of agg/cost/model.h picks the number of workers (the granules left allow one worker for every SIFT_PAR_MIN_GRANULES_PER_W of them) and the groups pick the strategy.
+ * The cost model picks the number of workers within the granule budget and the groups pick the strategy.
  */
 #include "core/host.h"
 
@@ -29,8 +28,7 @@ serial_gate(const SiftV6ParInput *in)
 SiftV6ParStrategy
 sift_v6_par_choose_strategy(const SiftV6ParInput *in, int *nworkers, const char **why)
 {
-	const double by_granules = in->g_eff / SIFT_PAR_MIN_GRANULES_PER_W - in->leader_participates;
-	const int	workers = in->force ? in->max_workers : (int) Min((double) in->max_workers, by_granules);
+	const int	workers = in->force ? in->max_workers : (int) Min((double) in->max_workers, in->granule_workers);
 	int			w;
 	double		ring_bytes;
 
