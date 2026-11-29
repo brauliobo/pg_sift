@@ -180,6 +180,7 @@ typedef struct SiftV6ParEngine
 	void		(*scan_hook) (void *env, void (*fn) (void *arg), void *arg);
 	/* Folds the rows of the morsel (the part is an index into the parts of the shared block) */
 	void		(*scan_morsel) (void *local, const SiftMorsel *m, SiftV6ParWorkerStats *stats);
+	void		(*scan_unmatched) (void *local);
 	/* The bytes of the groups and distinct values it holds: the participant empties it into the partitions when this passes its export_cap */
 	uint64		(*local_load) (const void *local);
 	/* Every group as records (the state of each, and the pending distinct values); the state is empty afterwards. A set of no keys gives its record even when it holds no row */

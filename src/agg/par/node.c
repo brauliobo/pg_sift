@@ -89,12 +89,21 @@ lookup_read(SiftV6ParNode *pn)
 
 /* The tables go to the shared block (a rescan reads them again: they leave the scan to the leader when they no longer fit the bytes the block has for them) */
 static void
-lookup_share(SiftV6ParNode *pn, SiftV6ParDsmHdr *h, Size bytes)
+lookup_share(SiftV6ParNode *pn, ParallelContext *pcxt, SiftV6ParDsmHdr *h, Size bytes)
 {
-	h->alone = pn->alone || bytes > h->lookup_bytes;
+	const bool alone = pn->alone || bytes > h->lookup_bytes;
+
+	if (alone != h->alone)
+		ReinitializeParallelWorkers(pcxt, alone ? 0 : pcxt->nworkers);
+	h->alone = alone;
 	pn->alone = h->alone;
 	if (!h->alone)
-		pn->lookup_rows = sift_v6_star_flat_write(pn->star, (char *) h + h->lookup_off);
+	{
+		char	   *lookup = (char *) h + h->lookup_off;
+
+		pn->lookup_rows = sift_v6_star_flat_write(pn->star, lookup);
+		sift_v6_star_map(pn->star, lookup);
+	}
 }
 
 void
@@ -241,13 +250,13 @@ sift_v6_par_node_initialize(SiftV6ParNode *pn, ParallelContext *pcxt, void *chun
 	if (pn->plan.nstaged > 0)
 		memcpy(sift_v6_par_staged_starts(h) + pn->nsources + 1, pn->plan.staged_dead, (Size) pn->plan.nstaged * sizeof(uint64));
 	if (pn->star != NULL)
-		lookup_share(pn, h, h->lookup_bytes);
+		lookup_share(pn, pcxt, h, h->lookup_bytes);
 	pn->hdr = h;
 }
 
 /* The scan starts again from the same units; the run of this process is over and so is what the participants left */
 void
-sift_v6_par_node_reinitialize(SiftV6ParNode *pn, void *chunk)
+sift_v6_par_node_reinitialize(SiftV6ParNode *pn, ParallelContext *pcxt, void *chunk)
 {
 	sift_v6_par_node_end(pn);
 	pn->have_total = false;
@@ -258,7 +267,7 @@ sift_v6_par_node_reinitialize(SiftV6ParNode *pn, void *chunk)
 	sift_v6_par_dsm_reinit(pn->hdr, granules);
 	pfree(granules);
 	if (pn->star != NULL)
-		lookup_share(pn, pn->hdr, lookup_read(pn));
+		lookup_share(pn, pcxt, pn->hdr, lookup_read(pn));
 }
 
 void

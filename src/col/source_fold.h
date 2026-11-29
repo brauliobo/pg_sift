@@ -46,6 +46,7 @@ extern void sift_srcfold_run(SiftSrcFold *f, SiftSrcOpen open, void *open_arg);
 extern void sift_srcfold_set_into(SiftSrcFold *f, struct SiftV6Group *into);
 /* The last run of this source is over: after the last source of the star join, the rows of a RIGHT or FULL join's dimensions that no row matched are given, once */
 extern void sift_srcfold_finish(SiftSrcFold *f);
+extern void sift_srcfold_unmatched(SiftSrcFold *f);
 extern void sift_srcfold_free(SiftSrcFold *f);
 /* A text-hit chunk of the scan: the statistics count it and its TIDs */
 extern void sift_srcfold_count_chunk(struct SiftV6ScanStats *stats, const struct SiftTidBridge *bridge);

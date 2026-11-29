@@ -70,6 +70,12 @@ sift_v6_par_emit_parts(SiftV6ParRun *r, Datum *values, bool *isnull)
 }
 
 static void
+wait_for_exports(SiftV6ParRun *r)
+{
+	BarrierArriveAndWait(&r->hdr->phase_barrier, sift_v6_par_barrier_event());
+}
+
+static void
 grouped_body(SiftV6ParRun *r)
 {
 	r->local = r->eng->scan_new(r->eng->env);
@@ -79,14 +85,18 @@ grouped_body(SiftV6ParRun *r)
 	r->eng->local_free(r->local);
 	r->local = NULL;
 	sift_v6_par_finish_stages(r);
-	BarrierArriveAndWait(&r->hdr->phase_barrier, sift_v6_par_barrier_event());
+	wait_for_exports(r);
 }
 
 static void
 run_grouped(SiftV6ParRun *r)
 {
-	if (sift_v6_par_attach(r) == 0)
+	const int phase = sift_v6_par_attach(r);
+
+	if (phase == 0)
 		sift_v6_par_guarded(r, grouped_body);
+	else if (phase == 1 && r->eng->scan_unmatched != NULL)
+		sift_v6_par_guarded(r, wait_for_exports);
 	sift_v6_par_leave(r);
 	r->stage = SV6S_PARTS;
 }

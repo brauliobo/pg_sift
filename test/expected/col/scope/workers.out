@@ -48,10 +48,13 @@ CREATE INDEX t_events_col ON t_events USING sift_col (id, account, kind, v) WITH
 REINDEX INDEX t_events_col;
 CREATE TABLE u_pairs (account uuid NOT NULL, tenant_id uuid NOT NULL, PRIMARY KEY (account, tenant_id));
 INSERT INTO u_pairs SELECT md5(account)::uuid, md5(tenant_id)::uuid FROM t_pairs;
+-- The two selected tenants are a small part of the UUID pairs.
+INSERT INTO u_pairs
+SELECT md5('acct-' || account)::uuid, md5('other-tenant')::uuid FROM generate_series(1001, 21000) account;
 CREATE INDEX u_pairs_journal ON u_pairs USING sift_col (account, tenant_id) WITH (track_changes = 'ctid');
 CREATE TABLE u_events (id int PRIMARY KEY, account uuid, kind int, v int, pad text) WITH (autovacuum_enabled = false);
 INSERT INTO u_events SELECT id, md5(account)::uuid, kind, v, pad FROM t_events;
-CREATE INDEX u_events_col ON u_events USING sift_col (id, account, kind, v) WITH (scope = 'tenant_id: account -> u_pairs(account, tenant_id) max_multiplicity(8)');
+CREATE INDEX u_events_col ON u_events USING sift_col (id, account, kind, v) WITH (key_order = 'account', scope = 'tenant_id: account -> u_pairs(account, tenant_id) max_multiplicity(8)');
 REINDEX INDEX u_events_col;
 VACUUM (FREEZE, ANALYZE) events, gevents, t_events, u_events;
 VACUUM (ANALYZE) tenant_scope, grants, memberships, t_pairs, u_pairs;
@@ -149,7 +152,7 @@ UPDATE tenant_scope SET tenant_id = 8 WHERE tenant_id = 2 AND dim_a_id % 13 = 0 
 INSERT INTO t_pairs SELECT 'acct-' || dim_a_id, 'tenant-' || tenant_id FROM tenant_scope ON CONFLICT DO NOTHING;
 DELETE FROM t_pairs t WHERE NOT EXISTS (SELECT 1 FROM tenant_scope s WHERE 'acct-' || s.dim_a_id = t.account AND 'tenant-' || s.tenant_id = t.tenant_id);
 INSERT INTO u_pairs SELECT md5(account)::uuid, md5(tenant_id)::uuid FROM t_pairs ON CONFLICT DO NOTHING;
-DELETE FROM u_pairs u WHERE NOT EXISTS (SELECT 1 FROM t_pairs t WHERE md5(t.account)::uuid = u.account AND md5(t.tenant_id)::uuid = u.tenant_id);
+DELETE FROM u_pairs u WHERE u.tenant_id <> md5('other-tenant')::uuid AND NOT EXISTS (SELECT 1 FROM t_pairs t WHERE md5(t.account)::uuid = u.account AND md5(t.tenant_id)::uuid = u.tenant_id);
 UPDATE grants SET deleted_at = now() WHERE tenant_id = 4 AND dim_a_id % 5 = 0;
 INSERT INTO grants (tenant_id, group_id) VALUES (4, 3), (6, 5) ON CONFLICT DO NOTHING;
 UPDATE memberships SET deleted_at = now() WHERE group_id = 5 AND dim_a_id % 4 = 0;

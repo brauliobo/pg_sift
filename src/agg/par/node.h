@@ -49,7 +49,7 @@ extern SiftV6ParNode *sift_v6_par_node_begin(const SiftV6Spec *spec, TupleDesc d
 extern bool sift_v6_par_node_attached(const SiftV6ParNode *pn);
 extern Size sift_v6_par_node_estimate(SiftV6ParNode *pn, ParallelContext *pcxt);
 extern void sift_v6_par_node_initialize(SiftV6ParNode *pn, ParallelContext *pcxt, void *chunk);
-extern void sift_v6_par_node_reinitialize(SiftV6ParNode *pn, void *chunk);
+extern void sift_v6_par_node_reinitialize(SiftV6ParNode *pn, ParallelContext *pcxt, void *chunk);
 extern void sift_v6_par_node_worker(SiftV6ParNode *pn, void *chunk);
 extern void sift_v6_par_node_shutdown(SiftV6ParNode *pn);
 extern bool sift_v6_par_node_next(SiftV6ParNode *pn, Datum *values, bool *isnull);

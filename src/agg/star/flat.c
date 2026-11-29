@@ -102,4 +102,5 @@ sift_star_dim_flat_map(SiftStarDim *d, const char *src)
 {
 	*d = *(const SiftStarDim *) src;
 	each_array(d, map_array, (void *) src);
+	d->shared_matches = d->matched != NULL;
 }

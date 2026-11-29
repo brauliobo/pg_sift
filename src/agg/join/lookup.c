@@ -21,7 +21,16 @@ sift_v6_lookup_mark(const SiftStarDim *d, const uint32 *dim_row, uint32 n)
 {
 	for (uint32 i = 0; i < n; i++)
 		if (dim_row[i] != 0)
-			d->matched[(dim_row[i] - 1) >> 6] |= UINT64CONST(1) << ((dim_row[i] - 1) & 63);
+		{
+			const uint32 row = dim_row[i] - 1;
+			uint64     *word = &d->matched[row >> 6];
+			const uint64 bit = UINT64CONST(1) << (row & 63);
+
+			if (!d->shared_matches)
+				*word |= bit;
+			else if (!(__atomic_load_n(word, __ATOMIC_RELAXED) & bit))
+				__atomic_fetch_or(word, bit, __ATOMIC_RELAXED);
+		}
 }
 
 uint32

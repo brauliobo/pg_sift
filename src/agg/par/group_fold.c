@@ -10,6 +10,7 @@
  */
 #include "postgres.h"
 
+#include "agg/ext.h"
 #include "agg/group/int.h"
 #include "agg/gen/gen.h"
 #include "agg/par/dist.h"
@@ -271,12 +272,9 @@ par_scan_hook(void *env, void (*fn) (void *arg), void *arg)
 }
 
 static void
-par_scan_morsel(void *local, const SiftMorsel *m, SiftV6ParWorkerStats *st)
+scan_into(ParLocal *l)
 {
-	ParLocal   *l = local;
-	ParEnv	   *e = l->env;
-	const SiftParPartRef *ref = (const SiftParPartRef *) ((const char *) e->hdr + e->hdr->parts_off) + m->part;
-	SiftV6Scan *scan = e->scan[ref->child_idx] != NULL ? e->scan[ref->child_idx] : open_scan(e, ref->child_idx);
+	ParEnv     *e = l->env;
 
 	if (!l->scanning)
 	{
@@ -293,6 +291,28 @@ par_scan_morsel(void *local, const SiftMorsel *m, SiftV6ParWorkerStats *st)
 		MemoryContextSwitchTo(old);
 	}
 	e->cur = l;
+}
+
+static void
+par_scan_unmatched(void *local)
+{
+	ParLocal   *l = local;
+	ParEnv     *e = l->env;
+	SiftV6Scan *scan = e->scan[0] != NULL ? e->scan[0] : open_scan(e, 0);
+
+	scan_into(l);
+	sift_v6_src_par(&e->sources[0])->unmatched(scan);
+}
+
+static void
+par_scan_morsel(void *local, const SiftMorsel *m, SiftV6ParWorkerStats *st)
+{
+	ParLocal   *l = local;
+	ParEnv	   *e = l->env;
+	const SiftParPartRef *ref = (const SiftParPartRef *) ((const char *) e->hdr + e->hdr->parts_off) + m->part;
+	SiftV6Scan *scan = e->scan[ref->child_idx] != NULL ? e->scan[ref->child_idx] : open_scan(e, ref->child_idx);
+
+	scan_into(l);
 	sift_v6_src_par(&e->sources[ref->child_idx])->morsel(scan, l->g, ref, m->first, m->n);
 	st->rows_scanned += e->stats.rows - e->seen.rows;
 	st->grans_scanned += e->stats.grans - e->seen.grans;
@@ -714,6 +734,9 @@ sift_v6_par_engine_make(SiftV6ParEngine *eng, const SiftV6Spec *spec, MemoryCont
 		.local_load = par_local_load,.local_export = par_local_export,.local_merge = par_local_merge,.local_merge_block = par_local_merge_block,.local_presize = par_local_presize,
 		.local_finish = par_local_finish,.local_next = par_local_next,.local_offer = par_local_offer,.local_dist_count = par_local_dist_count,.local_set_dist = par_local_set_dist,
 		.local_take_sums = par_local_take_sums,.local_reset = par_local_reset};
+	for (int d = 0; spec->ext != NULL && d < spec->ext->ndims; d++)
+		if (sift_star_preserves_dim(spec->ext->dim[d].mode))
+			eng->scan_unmatched = par_scan_unmatched;
 }
 
 void
