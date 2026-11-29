@@ -146,7 +146,7 @@ read_rows(PlannerInfo *root, RelOptInfo *rel, const SiftV6Spec *spec, double gro
 	const IndexOptInfo *ix = spec_index(rel, spec);
 	const SiftV6AggPrice price = ix != NULL ? sift_v6_agg_price(root, rel, ix, spec, groups) : (SiftV6AggPrice) {.granule_rows = GRANULE_ROWS};
 
-	*per_granule = Min(price.granule_rows, GRANULE_ROWS);
+	*per_granule = price.granule_rows;
 	foreach_ptr(Var, v, pull_var_clause((Node *) quals_of(spec), 0))
 		if (sift_v6_class(v->vartype) == SV6C_TEXT && !is_key_column(spec, v->varattno))
 			return rel->tuples;
@@ -352,7 +352,7 @@ distinct_not_partitionable(const SiftV6Spec *spec, uint32 ndist)
 static SiftV6ParInput
 par_input(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const SiftV6Spec *spec, List *having, double groups, CostPick *pick)
 {
-	SiftV6ParInput in = {.parallel_scan = sift_parallel_scan,.max_workers = max_parallel_workers_per_gather,
+	SiftV6ParInput in = {.parallel_scan = sift_parallel_scan,.max_workers = max_parallel_workers_per_gather,.leader_participates = parallel_leader_participation,
 		.exact_float = sift_agg_exact_float,.force = sift_agg_par_min_rows == 0,.nkeys = spec->nkeys,.nsets = spec->nsets,.naggs = spec->naggs,.est_rows = rel->rows,.g_eff = granules_read(root, rel, spec, groups),
 		.est_groups = groups,.hash_limit = (double) get_hash_memory_limit(),.cost_workers = pick_workers,.cost_arg = pick};
 	uint32		ndist = 0;

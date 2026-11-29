@@ -42,7 +42,7 @@ ORDER BY entity, lim;
      40 |   727 |  200 | sift
      40 |   727 | 1000 | sift
     120 |   354 |   20 | native
-    120 |   354 |  200 | sift
+    120 |   354 |  200 | native
     120 |   354 | 1000 | native
     300 |   163 |   20 | native
     300 |   163 |  200 | native

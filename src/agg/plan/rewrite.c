@@ -22,6 +22,7 @@
 #include "agg/group/topk.h"
 #include "agg/plan/rewrite.h"
 #include "agg/safety.h"
+#include "agg/settings.h"
 #include "agg/topn/rows.h"
 #include "agg/topn/topn.h"
 #include "agg/datum.h"
@@ -779,7 +780,7 @@ sift_v6_topk_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_
 		return;
 	foreach_ptr(Path, path, input_rel->pathlist)
 	{
-		Path	   *top = ordered_group_path(root, path, output_rel, target, k, root->parse->sortClause, root->sort_pathkeys, 0.0001 * path->rows);
+		Path	   *top = ordered_group_path(root, path, output_rel, target, k, root->parse->sortClause, root->sort_pathkeys, sift_v6_forced(0.0001 * path->rows));
 
 		if (top != NULL)
 			add_path(output_rel, top);
