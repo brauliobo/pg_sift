@@ -344,10 +344,10 @@ compile_templates(PartPlan *pp, const LeafSources *ls, int n, V6Plan *first)
 	return NULL;
 }
 
-bool
-sift_v6_compile_partitions(PlannerInfo *root, RelOptInfo *parent, RelOptInfo *out, SiftV6CompileFn compile, const void *stmt, V6Plan *first, SiftV6RelSource *like)
+static bool
+sift_v6_compile_partitions(PlannerInfo *root, RelOptInfo *parent, RelOptInfo *out, SiftV6CompileFn compile, const void *stmt, List *leaves, V6Plan *first, SiftV6RelSource *like)
 {
-	PartPlan	pp = {root, parent, out, compile, stmt, live_leaves(root, parent)};
+	PartPlan	pp = {root, parent, out, compile, stmt, leaves};
 	LeafSources *ls;
 	int			n = 0;
 	const SiftV6RelSource *template;
@@ -370,7 +370,8 @@ sift_v6_compile_partitions(PlannerInfo *root, RelOptInfo *parent, RelOptInfo *ou
 		MemoryContextDelete(pp.attempt);
 		return false;
 	}
-	*like = *template;
+	if (like != NULL)
+		*like = *template;
 	sift_v6_part_prune_plan(root, parent, pp.leaves, &first->spec);
 	return true;
 }
@@ -399,10 +400,9 @@ void
 sift_agg_v6_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs)
 {
 	const PartStmt stmt = {.extra = extra,.group_exprs = group_exprs};
-	SiftV6RelSource like;
 	V6Plan		first;
 
-	if (!sift_v6_compile_partitions(root, input_rel, output_rel, part_compile, &stmt, &first, &like))
+	if (!sift_v6_compile_partitions(root, input_rel, output_rel, part_compile, &stmt, live_leaves(root, input_rel), &first, NULL))
 		return;
 	first.spec.part_finish = groups_end_with_partition(root, input_rel, &first.spec, group_exprs);
 	sift_v6_add_group_path(&first, output_rel, group_exprs, sift_v6_having(extra));
@@ -431,10 +431,9 @@ sift_v6_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *out, SiftV6C
 
 	if (sift_v6_partitioned_rel_ok(root, fact))
 	{
-		SiftV6RelSource like;
 		V6Plan		first;
 
-		if (sift_v6_compile_partitions(root, fact, out, compile, stmt, &first, &like))
+		if (sift_v6_compile_partitions(root, fact, out, compile, stmt, live_leaves(root, fact), &first, NULL))
 			add(&first, stmt);
 		return;
 	}
@@ -462,12 +461,17 @@ sift_v6_add_rows_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOp
 	V6Plan		first;
 	Cost		open,
 				scan;
-	double		share;
+	List	   *leaves = live_leaves(root, input_rel);
+	double		tuples = 0,
+				share;
 
-	if (!sift_v6_compile_partitions(root, input_rel, output_rel, part_compile, &stmt, &first, &like))
+	if (!sift_v6_compile_partitions(root, input_rel, output_rel, part_compile, &stmt, leaves, &first, &like))
 		return;
 	sift_v6_source_scan_price(root, input_rel, &like, 0, &open, &scan);
-	share = Min(find_base_rel(root, like.scan_relid)->tuples / Max(input_rel->tuples, 1.0), 1.0);
+	/* PG17 reports the filtered row count as the parent tuple count. */
+	foreach_ptr(RelOptInfo, leaf, leaves)
+		tuples += leaf->tuples;
+	share = linitial_node(RelOptInfo, leaves)->tuples / Max(tuples, 1.0);
 	if (sift_v6_part_prune_at_start(&first.spec))
 	{
 		sift_v6_rows_add(&first, k, input_rel->rows * share, scan, NIL, 0, 0);

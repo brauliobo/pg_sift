@@ -60,25 +60,16 @@ fact_key_list(const RelOptInfo *fact, AttrNumber attno)
 
 /* the distinct values the statistics give the key: 0 when they have none */
 static double
-key_ndistinct(PlannerInfo *root, const Var *key)
+key_ndistinct(PlannerInfo *root, const Var *key, bool require_stats)
 {
 	VariableStatData vardata;
-	bool		isdefault;
+	bool		isdefault = true;
 	double		ndistinct;
 
 	examine_variable(root, (Node *) key, 0, &vardata);
-	ndistinct = get_variable_numdistinct(&vardata, &isdefault);
+	ndistinct = !require_stats || HeapTupleIsValid(vardata.statsTuple) ? get_variable_numdistinct(&vardata, &isdefault) : 0;
 	ReleaseVariableStats(vardata);
 	return isdefault ? 0 : ndistinct;
-}
-
-static bool
-list_is_selective(PlannerInfo *root, const Var *key, const ScalarArrayOpExpr *sa)
-{
-	const ArrayType *keys = DatumGetArrayTypeP(((const Const *) lsecond(sa->args))->constvalue);
-	const double ndistinct = key_ndistinct(root, key);
-
-	return ndistinct > 0 && ArrayGetNItems(ARR_NDIM(keys), ARR_DIMS(keys)) <= ndistinct * KEYED_MAX_FRACTION;
 }
 
 /* key = ANY (the array of sa) as a condition of the dimension, when the key is of the column's type */
@@ -249,51 +240,24 @@ cheapest_index_path(PlannerInfo *root, RelOptInfo *rel, Path *best, Cost extra)
 }
 
 static Path *
-analyzed_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, int nkeys, const AttrNumber *probe_attno, const Var *const *key, Path *best)
+sampled_key_path(PlannerInfo *root, RelOptInfo *dim, Path *best, const Var *key, const ScalarArrayOpExpr *sa, RestrictInfo *cond, ArrayType *keys, int count)
 {
-	List	   *conds = NIL;
+	const Oid	relid = planner_rt_fetch(dim->relid, root)->relid;
+	const double cutoff = dim->tuples / KEYED_TUPLE_COST;
 
-	for (int k = 0; k < nkeys; k++)
+	foreach_ptr(IndexOptInfo, ix, dim->indexlist)
 	{
-		const ScalarArrayOpExpr *sa = probe_attno[k] == 0 ? NULL : fact_key_list(fact, probe_attno[k]);
-		RestrictInfo *cond = sa != NULL && list_is_selective(root, key[k], sa) ? key_condition(root, sa, key[k]) : NULL;
-
-		if (cond != NULL)
-			conds = lappend(conds, cond);
-	}
-	return conds == NIL ? best : cheapest_index_path(root, restricted_rel(root, dim, conds), best, 0);
-}
-
-static Path *
-unanalyzed_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, Oid relid, int nkeys, const AttrNumber *probe_attno, const Var *const *key, Path *best)
-{
-
-	for (int k = 0; k < nkeys; k++)
-	{
-		const ScalarArrayOpExpr *sa = probe_attno[k] == 0 ? NULL : fact_key_list(fact, probe_attno[k]);
-		RestrictInfo *cond = sa == NULL ? NULL : key_condition(root, sa, key[k]);
-
-		if (cond == NULL)
+		if (!key_index(ix, key, sa))
 			continue;
-		foreach_ptr(IndexOptInfo, ix, dim->indexlist)
+		const double entries = count == 0 || (ix->unique && ix->nkeycolumns == 1) ? count :
+			sample_entries(relid, ix, sa, keys, cutoff);
+
+		if (entries < cutoff)
 		{
-			const Cost budget = sift_v6_dim_cost(best);
-			const double cutoff = dim->tuples / KEYED_TUPLE_COST;
+			Path	   *p = key_path(root, ix, cond, entries);
 
-			if (!key_index(ix, key[k], sa))
-				continue;
-			ArrayType *keys = DatumGetArrayTypeP(lsecond_node(Const, sa->args)->constvalue);
-			const int count = ArrayGetNItems(ARR_NDIM(keys), ARR_DIMS(keys));
-			const double entries = count == 0 || (ix->unique && ix->nkeycolumns == 1) ? count :
-				sample_entries(relid, ix, sa, keys, cutoff);
-
-			if (entries < cutoff)
-			{
-				Path	   *p = key_path(root, ix, cond, entries);
-
-				if (p->total_cost < budget)
-					best = p;
-			}
+			if (p->total_cost < sift_v6_dim_cost(best))
+				best = p;
 		}
 	}
 	return best;
@@ -303,29 +267,29 @@ Path *
 sift_v6_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, SiftV6JoinMode mode, int nkeys, const AttrNumber *probe_attno, const Var *const *key)
 {
 	Path	   *best = cheapest_serial(dim, dim->cheapest_total_path);
+	List	   *conds = NIL;
 
 	if (dim->reloptkind != RELOPT_BASEREL || dim->indexlist == NIL || planner_rt_fetch(dim->relid, root)->rtekind != RTE_RELATION ||
 		(mode != SV6J_INNER_EQUI && mode != SV6J_LEFT_EQUI && mode != SV6J_SEMI_EQUI && mode != SV6J_ANTI_EQUI))
 		return best;
 
-	/* A constant list on a join key is the only shape that can use a keyed dimension scan. */
-	bool has_keys = false;
+	for (int k = 0; k < nkeys; k++)
+	{
+		const ScalarArrayOpExpr *sa = probe_attno[k] == 0 ? NULL : fact_key_list(fact, probe_attno[k]);
+		RestrictInfo *cond = sa == NULL ? NULL : key_condition(root, sa, key[k]);
 
-	for (int k = 0; k < nkeys && !has_keys; k++)
-		has_keys = probe_attno[k] != 0 && fact_key_list(fact, probe_attno[k]) != NULL;
-	if (!has_keys)
-		return best;
+		if (cond == NULL)
+			continue;
+		ArrayType  *keys = DatumGetArrayTypeP(lsecond_node(Const, sa->args)->constvalue);
+		const int	count = ArrayGetNItems(ARR_NDIM(keys), ARR_DIMS(keys));
+		const double ndistinct = key_ndistinct(root, key[k], true);
 
-	const Oid relid = planner_rt_fetch(dim->relid, root)->relid;
-	Relation heap = table_open(relid, NoLock);
-	const bool estimated = heap->rd_rel->reltuples >= 0;
-
-	table_close(heap, NoLock);
-	if (estimated)
-		return analyzed_dim_path(root, fact, dim, nkeys, probe_attno, key, best);
-	if (!enable_indexscan || dim->lateral_relids != NULL || !agg_rel_security_ok(root, dim))
-		return best;
-	return unanalyzed_dim_path(root, fact, dim, relid, nkeys, probe_attno, key, best);
+		if (ndistinct > 0 && count <= ndistinct * KEYED_MAX_FRACTION)
+			conds = lappend(conds, cond);
+		else if (ndistinct == 0 && enable_indexscan && dim->lateral_relids == NULL && agg_rel_security_ok(root, dim))
+			best = sampled_key_path(root, dim, best, key[k], sa, cond, keys, count);
+	}
+	return conds == NIL ? best : cheapest_index_path(root, restricted_rel(root, dim, conds), best, 0);
 }
 
 /* a condition of the other table that its own query can take: no parameter, sub-select or placeholder of the statement, nothing volatile */
@@ -376,7 +340,7 @@ static Path *
 keys_of_path(PlannerInfo *root, RelOptInfo *dim, const Var *key, const RelOptInfo *from, const Var *from_key, Path *best)
 {
 	const Oid	arr = get_array_type(key->vartype);
-	const double ndistinct = key_ndistinct(root, key);
+	const double ndistinct = key_ndistinct(root, key, false);
 	Query	   *q;
 	PlannerInfo *sub;
 	Path	   *keys;

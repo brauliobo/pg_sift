@@ -32,6 +32,7 @@ typedef struct SiftV6JoinDim
 	const Node *kexpr[SIFT_STAR_MAX_KEYS];	/* the expression of the columns of the dimension that its key is, which its plan computes (NULL: the column key names); key is then a Var of its type only */
 	bool		lateral;		/* a lateral sub-select cut to one row: its keys are the equalities it ties itself to the relations before it with (v6_lateral_plan.h) */
 	bool		probed;			/* ... read by probes of the sub-select for the keys of the fact rows, not as the first row of each key of its table */
+	Index		key_relid;		/* base relation whose keys can prove uniqueness of the dimension */
 } SiftV6JoinDim;
 
 typedef struct SiftV6JoinShape
@@ -88,6 +89,6 @@ extern Cost sift_v6_join_lookup_cost(PlannerInfo *root, const SiftV6JoinShape *s
  * is crossed with no table), or, of one reached through the other alone (which no lookup of the fact table reads), fits the share of work_mem where they do not. A fact row meets the rows of
  * the join as it met the rows of each, and a chain of them is joined one dimension at a time
  */
-extern void sift_v6_join_chain_dims(PlannerInfo *root, SiftV6JoinShape *sh);
+extern void sift_v6_join_chain_dims(PlannerInfo *root, SiftV6JoinShape *sh, bool rows);
 
 #endif							/* SIFT_AGG_V6_JOIN_SHAPE_H */

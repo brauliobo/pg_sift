@@ -86,7 +86,7 @@ sift_v6_aggs_row_cost(PlannerInfo *root, const SiftV6Spec *spec)
 		SIFT_INVARIANT(HeapTupleIsValid(tup), "cache lookup failed for aggregate %u", ref->aggfnoid);
 		ag = (Form_pg_aggregate) GETSTRUCT(tup);
 		add_function_cost(root, ag->aggtransfn, NULL, &trans);
-		ops += ag->aggtranstype == INTERNALOID && ag->aggtransspace == 0 ? SIFT_GEN_STATE_OPS : 0;
+		ops += ag->aggtranstype == INTERNALOID && ag->aggtransspace <= 0 ? SIFT_GEN_STATE_OPS : 0;
 		ReleaseSysCache(tup);
 	}
 	for (int j = 0; j < spec->naggs; j++)

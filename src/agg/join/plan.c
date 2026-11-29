@@ -134,7 +134,6 @@ dim_key_of(const SiftV6JoinShape *sh, Node *e, const Var **key, const Node **kex
 	return d;
 }
 
-/* the share of work_mem the table of each dimension may take */
 /* the plan of each dimension is one the node reads (a lateral one is cut to a row and must fit already; the others fit once chained dimensions are joined, dims_fit) */
 static bool
 dim_rels_ok(PlannerInfo *root, SiftV6JoinShape *sh)
@@ -157,6 +156,7 @@ dim_rels_ok(PlannerInfo *root, SiftV6JoinShape *sh)
 			return false;
 		else
 			d->rel = rel;
+		d->key_relid = d->rel->rtekind == RTE_RELATION ? d->rel->relid : 0;
 	}
 	return true;
 }
@@ -642,23 +642,23 @@ pairs_ok(const SiftV6JoinShape *sh)
 	return true;
 }
 
-/* the table of the dimension has a unique index on columns of its keys: a fact row matches one of its rows at most (a key an expression computes is no such column) */
+/* A unique index proves the keys identify at most one row, including after the relation is filtered by a semijoin. */
 static bool
 unique_on_keys(PlannerInfo *root, const SiftV6JoinDim *d)
 {
 	int			atts[SIFT_STAR_MAX_KEYS];
 
 	for (int k = 0; k < d->nkeys; k++)
-		atts[k] = d->kexpr[k] == NULL ? d->key[k]->varattno : InvalidAttrNumber;
-	return sift_v6_unique_key(planner_rt_fetch(d->rel->relid, root)->relid, d->nkeys, 0, atts, NULL);
+		atts[k] = d->kexpr[k] == NULL && d->key[k]->varno == d->key_relid ? d->key[k]->varattno : InvalidAttrNumber;
+	return sift_v6_unique_key(planner_rt_fetch(d->key_relid, root)->relid, d->nkeys, 0, atts, NULL);
 }
 
-/* a dimension of the best K rows keeps or drops a fact row and never repeats it: a semi or anti join, or an inner or left join of a table on a unique index */
+/* a dimension of the best K rows keeps or drops a fact row and never repeats it */
 static bool
 rows_dim_ok(PlannerInfo *root, const SiftV6JoinDim *d)
 {
 	return sift_star_filters(d->mode) ||
-		((d->mode == SV6J_INNER_EQUI || d->mode == SV6J_LEFT_EQUI) && d->rel->rtekind == RTE_RELATION && d->on == NIL && unique_on_keys(root, d));
+		((d->mode == SV6J_INNER_EQUI || d->mode == SV6J_LEFT_EQUI) && d->key_relid != 0 && d->on == NIL && unique_on_keys(root, d));
 }
 
 /* the best K rows of the join are fact rows its dimensions keep, each at most once, with no condition on the pairs */
@@ -676,7 +676,7 @@ shape_ok(PlannerInfo *root, Relids base, SiftV6JoinShape *sh, bool rows)
 {
 	if (!dim_rels_ok(root, sh) || !equivalence_keys(root, base, sh) || (sh->series != NULL && !sift_v6_series_quals(sh)))
 		return false;
-	sift_v6_join_chain_dims(root, sh);
+	sift_v6_join_chain_dims(root, sh, rows);
 	if (!join_clauses(root, base, sh) || !dims_fit(root, sh) || !sift_v6_exists_main_unique(root, sh))
 		return false;
 	return pairs_ok(sh) && needs_lookup(root, sh, rows) && preserved_ok(root, sh) && (!sh->semi || semi_resid_ok(root, sh)) && sift_v6_join_elem_nest_ok(sh) &&

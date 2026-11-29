@@ -406,11 +406,10 @@ sift_v6_join_dim_load(const SiftV6JoinShape *sh, const SiftV6JoinDim *d, const P
 	return load_at(sh, d, path, sift_v6_dim_cost(path));
 }
 
-/* the same as the plans of the dimensions are chosen (sift_v6_read_cost) */
 static Cost
-choice_load(const SiftV6JoinShape *sh, const SiftV6JoinDim *d, const Path *path)
+choice_load(const SiftV6JoinShape *sh, const SiftV6JoinDim *d, const Path *path, bool rows)
 {
-	return load_at(sh, d, path, sift_v6_read_cost(path));
+	return load_at(sh, d, path, rows ? path->total_cost : sift_v6_read_cost(path));
 }
 
 /* a pair the conditions of a dimension check: its tuple is built (sift_v6_resid_filter), then its ON and the statement's conditions run on it */
@@ -449,18 +448,18 @@ sift_v6_join_lookup_cost(PlannerInfo *root, const SiftV6JoinShape *sh, const Rel
  * an e reached through d alone, the one that fits the share of work_mem where the two do not; NULL for none
  */
 static Path *
-cheaper_join(PlannerInfo *root, const SiftV6JoinShape *sh, const SiftV6JoinDim *e, const SiftV6JoinDim *d)
+cheaper_join(PlannerInfo *root, const SiftV6JoinShape *sh, const SiftV6JoinDim *e, const SiftV6JoinDim *d, bool rows)
 {
 	RelOptInfo *rel = find_join_rel(root, bms_union(e->rels, d->rels));
 	const bool	fit = !reached_through(e, d) || (sift_v6_dim_rel_ok(root, e->rel, sh->nd) && sift_v6_dim_rel_ok(root, d->rel, sh->nd));
 	Path	   *best = NULL;
-	Cost		cost = choice_load(sh, e, read_path(e)) + choice_load(sh, d, read_path(d));
+	Cost		cost = choice_load(sh, e, read_path(e), rows) + choice_load(sh, d, read_path(d), rows);
 
 	if (rel == NULL || rel->lateral_relids != NULL || !sift_v6_dim_rel_readable(root, rel))
 		return NULL;
 	foreach_ptr(Path, p, sift_v6_dim_join_paths(root, rel, read_path(e), read_path(d), !scoping_dim(e)))
 	{
-		const Cost	price = choice_load(sh, d, p);
+		const Cost	price = choice_load(sh, d, p, rows);
 
 		if (price < cost || (!fit && best == NULL))
 		{
@@ -473,7 +472,7 @@ cheaper_join(PlannerInfo *root, const SiftV6JoinShape *sh, const SiftV6JoinDim *
 
 /* joins one dimension not yet joined to the one it is chained to; false when none is */
 static bool
-chain_one(PlannerInfo *root, SiftV6JoinShape *sh, bool *joined)
+chain_one(PlannerInfo *root, SiftV6JoinShape *sh, bool *joined, bool rows)
 {
 	for (int e = 0; e < sh->nd; e++)
 		for (int d = 0; d < sh->nd && !joined[e]; d++)
@@ -481,8 +480,10 @@ chain_one(PlannerInfo *root, SiftV6JoinShape *sh, bool *joined)
 			Path	   *path;
 
 			if (d == e || joined[d] || !(chainable_dim(&sh->dim[e]) || scoping_dim(&sh->dim[e])) || !chainable_dim(&sh->dim[d]) || sh->dim[d].nkeys == 0 || !keys_within(&sh->dim[e], &sh->dim[d]) ||
-				(path = cheaper_join(root, sh, &sh->dim[e], &sh->dim[d])) == NULL)
+				(path = cheaper_join(root, sh, &sh->dim[e], &sh->dim[d], rows)) == NULL)
 				continue;
+			if (!scoping_dim(&sh->dim[e]))
+				sh->dim[d].key_relid = 0;
 			sh->dim[d].rels = path->parent->relids;
 			sh->dim[d].rel = path->parent;
 			sh->dim[d].path = path;
@@ -493,12 +494,12 @@ chain_one(PlannerInfo *root, SiftV6JoinShape *sh, bool *joined)
 }
 
 void
-sift_v6_join_chain_dims(PlannerInfo *root, SiftV6JoinShape *sh)
+sift_v6_join_chain_dims(PlannerInfo *root, SiftV6JoinShape *sh, bool rows)
 {
 	bool		joined[SIFT_STAR_MAX_DIMS] = {0};
 	int			n = 0;
 
-	while (chain_one(root, sh, joined))
+	while (chain_one(root, sh, joined, rows))
 		;
 	for (int i = 0; i < sh->nd; i++)
 		if (!joined[i])
