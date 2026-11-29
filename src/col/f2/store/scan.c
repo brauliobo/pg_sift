@@ -218,8 +218,6 @@ part_read_begin(SiftStorePart *p)
 	p->r->active = MemoryContextAlloc(p->cx, sizeof(int) * Max(s->ncheck, 1));
 }
 
-static bool granule_patched(const SiftStorePart *p, uint32 g);
-
 typedef struct GranRank
 {
 	int64		rank;
@@ -242,7 +240,7 @@ granule_rank(const SiftStorePart *p, const SiftZone *zones, uint32 g)
 	const SiftF2Bound *b = p->s->o->bound;
 	const SiftZone *z = zones != NULL ? &zones[g] : NULL;
 
-	if (z == NULL || !sift_zone_has_int_range(z) || (b->nulls_first && z->nnull > 0) || granule_patched(p, g))
+	if (z == NULL || !sift_zone_has_int_range(z) || (b->nulls_first && z->nnull > 0))
 		return PG_INT64_MIN;
 	return b->desc ? ~z->max : z->min;
 }
@@ -440,11 +438,14 @@ sift_f2_store_zones_exclude(Relation rel, const SiftF2Store *store, struct SiftF
 
 /* Column deltas patch granule g: a table's scan asks its deltas, any other scan takes every granule of a part with deltas as patched */
 static bool
-granule_patched(const SiftStorePart *p, uint32 g)
+granule_patched(const SiftStorePart *p, uint32 g, uint64 attrs)
 {
+	const SiftColDeltaGranMap *patches;
+
 	if (p->s->delta == NULL)
 		return (p->e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
-	return sift_col_delta_scan_granule(p->s->delta, p->e, p->pin, g) != NULL;
+	patches = sift_col_delta_scan_granule(p->s->delta, p->e, p->pin, g);
+	return patches != NULL && (patches->attnum_bloom & attrs) != 0;
 }
 
 /* No row of granule g passes a predicate of the scan, by the zones: a patched granule keeps none that holds for it */
@@ -455,7 +456,7 @@ zones_exclude(const SiftStorePart *p, uint32 g)
 	int			nexc;
 	const SiftVariantExcSummary *exc;
 
-	if ((s->o->npreds == 0 && s->o->nzones == 0) || granule_patched(p, g))
+	if ((s->o->npreds == 0 && s->o->nzones == 0) || granule_patched(p, g, UINT64_MAX))
 		return false;
 	exc = sift_f2_pin_exc(s->o->rel, p->pin, &nexc);
 	for (int i = 0; i < s->o->nzones; i++)
@@ -464,24 +465,23 @@ zones_exclude(const SiftStorePart *p, uint32 g)
 	return sift_f2_store_zones_exclude(s->o->rel, s->store, p->pin, s->o->preds, s->o->npreds, g);
 }
 
-/* No row of granule g beats the worst row of the heap of a row Top-N, by the zone of its first sort column: a patched granule may */
+/* Only a patch to the first sort column can move a row past its zone's bound */
 static bool
 bound_excludes(const SiftStorePart *p, uint32 g)
 {
 	const SiftStoreScanOpts *o = p->s->o;
-	const SiftF2ColMap *map = p->pin->col_map;
-	int			leaf,
-				nexc;
+	int			leaf, nexc;
 	const SiftZone *zones;
 	const SiftVariantExcSummary *exc;
 
-	if (o->bound == NULL || !o->bound->active || granule_patched(p, g))
+	if (o->bound == NULL || !o->bound->active)
 		return false;
-	leaf = map == NULL ? o->bound_leaf : map->mode[o->bound_leaf] == SIFT_CMAP_DIRECT ? map->phys_col[o->bound_leaf] : -1;
+	leaf = p->r->phys != NULL ? p->r->phys[o->bound_leaf] : o->bound_leaf;
 	if (leaf < 0 || (zones = sift_f2_pin_zones(o->rel, p->pin, leaf)) == NULL)
 		return false;
 	exc = sift_f2_pin_exc(o->rel, p->pin, &nexc);
-	return sift_f2_bound_excludes(o->bound, &zones[g], sift_f2_exc_has(exc, nexc, g, leaf));
+	return sift_f2_bound_excludes(o->bound, &zones[g], sift_f2_exc_has(exc, nexc, g, leaf)) &&
+		!granule_patched(p, g, sift_cd_att_bit(p->s->store->leaf_attno[o->bound_leaf]));
 }
 
 /* The granule in the counts of the scan: ruled out by its zones, or read */
