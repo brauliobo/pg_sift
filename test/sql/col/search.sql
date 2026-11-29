@@ -105,9 +105,15 @@ CREATE TABLE cs_r (id int, store int, memo text, pad text DEFAULT repeat('x', 15
 ALTER TABLE cs_r ALTER COLUMN pad SET STORAGE PLAIN;
 INSERT INTO cs_r (id, store, memo) SELECT i, i % 40, CASE WHEN i <= 100 THEN 'rare zebra' ELSE 'plain note' END FROM generate_series(1, 24000) i;
 CREATE INDEX cs_r_bm ON cs_r USING sift (memo);
+-- Keep multiple granules in one part so the bridge cannot prune them all at the part boundary.
+BEGIN;
+SET LOCAL max_parallel_maintenance_workers = 0;
+SET LOCAL maintenance_work_mem = '64MB';
 CREATE INDEX cs_r_col ON cs_r USING sift_col (store);
+COMMIT;
 VACUUM (FREEZE, ANALYZE, DISABLE_PAGE_SKIPPING) cs_r;
 SELECT cs_check('SELECT store, count(*) AS n FROM cs_r WHERE memo @@> ''zebra'' GROUP BY store ORDER BY store') AS rare;
+DO $$ BEGIN PERFORM sift.stats_reset(); END $$;
 SELECT cs_stat($q$SELECT count(*) FROM cs_r WHERE memo @@> 'zebra'$q$, '$.**.Granules."Pruned By Search"') > 0 AS pruned;
 SELECT (SELECT value FROM sift.stats(local => true) WHERE name = 'units_pruned_search') > 0 AS pruned_by_search,
        (SELECT value FROM sift.stats(local => true) WHERE name = 'units_pruned_zone') = 0 AS none_by_zone,
