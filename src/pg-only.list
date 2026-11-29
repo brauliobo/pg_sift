@@ -242,6 +242,7 @@ bm25/doctext.c
 bm25/doctext.h
 col/am.h
 col/am/
+col/api/journal.h
 col/codec/gen.h
 col/codec/test.c
 col/dictcache.c

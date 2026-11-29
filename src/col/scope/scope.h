@@ -16,7 +16,7 @@
 #include "utils/snapshot.h"
 
 #include "col/col.h"
-#include "col/v1/conn/conn.h"
+#include "col/api/journal.h"
 
 #ifdef SIFT_TESTING
 /* gates of sift.test_phase_gate of a build of either format that are no progress phase: before the locks of the end of the build are taken (the journal a concurrent build makes), before
@@ -233,6 +233,7 @@ extern void sift_scope_floor_get(const struct SiftMetaPageData *meta, int scope,
 /* A segment written under mine is about to be published (a promotion): the floor goes down to them, or is set when the index has no entity segment */
 extern void sift_scope_floor_lower(Relation index, const SiftScopeStamps *mine);
 /* In the switch of the directory of a refill that read the entity segments ents and wrote every scope segment under mine */
+struct SiftDirectoryData;
 extern void sift_scope_floor_raise(struct SiftMetaPageData *meta, const struct SiftDirectoryData *dir, const SiftScopeStamps *mine, const uint64 *ents, int nents);
 /* The end of a build: the oldest stamp of the segments it wrote (that of a fill now for none) */
 extern void sift_scope_floor_after_build(Relation index);

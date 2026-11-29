@@ -7,7 +7,7 @@
 #ifndef SIFT_COL_CONN_ROUTE_H
 #define SIFT_COL_CONN_ROUTE_H
 
-#include "col/v1/conn/conn.h"
+#include "col/api/journal.h"
 
 typedef struct SiftColJournalOps
 {

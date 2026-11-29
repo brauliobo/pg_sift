@@ -28,23 +28,9 @@
 #include "utils/rel.h"
 #include "utils/snapshot.h"
 
-#include "col/col.h"
+#include "col/api/journal.h"
 #include "col/v1/enc/enc.h"
 #include "core/v1_col/tomb/tomb.h"
-
-/* Why the parent cannot vouch (SIFT_CONN_OK: it can). EXPLAIN says it as "fallback: <why>" */
-typedef enum SiftConnWhy
-{
-	SIFT_CONN_OK = 0,
-	SIFT_CONN_NO_JOURNAL,		/* the parent index keeps no journal (no connection was made to it), or is not ready, or is a table that cannot be tracked */
-	SIFT_CONN_NOT_COMPLETE,		/* the tombstone log is not complete for this snapshot: triggers, baseline, concurrent build, subscription target */
-	SIFT_CONN_LINEAGE,			/* the parent index was rebuilt (REINDEX, TRUNCATE, a new file): the stamp names another journal */
-	SIFT_CONN_TRIMMED,			/* records at or after the stamp's horizon were dropped (VACUUM, size cap, a log made complete again) */
-	SIFT_CONN_SNAPSHOT,			/* the snapshot is not an MVCC one, or SERIALIZABLE, or a standby snapshot that cannot be compared with the stamp */
-	SIFT_CONN_OLDER,			/* S.xmin < X: the snapshot may not see what the value was derived from */
-	SIFT_CONN_AGED,				/* the stamp is too old to compare with a current transaction id (wrap-around guard) */
-	SIFT_CONN_OVERFLOW			/* more changed keys than the caller's cap: no keys are returned */
-} SiftConnWhy;
 
 /*
  * A cheap, comparable word for "has the parent's journal moved": two equal generations of one stamp give equal changed sets, so a consumer that cached
@@ -60,24 +46,6 @@ typedef struct SiftConnGen
 
 #define SIFT_CONN_GEN_COMPLETE	0x0001
 
-/* The distinct values of a[0..n), ascending: sorts in place and returns how many */
-extern uint32 sift_conn_keys_sort_unique(int64 *a, uint32 n);
-
-/* The changed keys of changed(S, X): sorted, unique, as int64 (the value of the parent key column widened) */
-typedef struct SiftConnKeys
-{
-	int64	   *keys;
-	bool	   *kept;			/* [n] every record of the key is of an update that wrote a new version of the same key (no delete, no key change): a row holds the key for every snapshot */
-	bool	   *added;			/* [n] the last record of the key is of an entry inserted (changed_by with adds): the key probably has an entry now, which a read of a scope expects to patch */
-	uint32		n;
-	uint32		cap;
-	uint64		nkept;			/* sift_conn_moved: the records of updates that kept their key, which it leaves out (each wrote an entry the insert horizon counts, for a key the index held) */
-} SiftConnKeys;
-
-/* Is key in the set (binary search) */
-extern bool sift_conn_has(const SiftConnKeys *k, int64 key);
-extern void sift_conn_keys_free(SiftConnKeys *k);
-
 /*
  * The parent index gets its journal (a connection is being made to it): created under the lock that holds writers of the parent table out (the caller holds ShareLock
  * on the table: CREATE INDEX and REINDEX of the child do). Idempotent; the parent index must track a key column (sift_col_row_key_on) and be complete. Returns the
@@ -92,8 +60,6 @@ extern uint64 sift_conn_enable(Relation parent_heap, Relation parent_index, bool
 extern void sift_conn_connect(Relation child_index, Relation parent_heap, Relation parent_index);
 /* Only the dependency of the first half: the journal is made when the child has read its table (sift_conn_start) */
 extern void sift_conn_depend(Relation child_index, Relation parent_index);
-/* The sift_col indexes connected to the parent index */
-extern List *sift_conn_children(Oid parent_index);
 /*
  * The build of a parent index (CREATE INDEX, REINDEX, the copy of REINDEX CONCURRENTLY or pg_repack, which the swap puts in the place of an index that has children) makes its journal
  * when children are connected to the index it is or replaces, so that a parent with a connected child never loses it. The writers are out (the lock of the build) or cannot see the
@@ -131,7 +97,6 @@ extern uint32 sift_conn_horizon(Relation parent_index);
 extern SiftConnWhy sift_conn_changed(Relation parent_heap, Relation parent_index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, SiftConnKeys *out);
 /* The same without the keys that only updates which kept the key touched (nkept counts their records, each an entry written for a key the index held): the keys whose parent rows ended or whose key changed, which are the ones a flag filled before the stamp may no longer tell */
 extern SiftConnWhy sift_conn_moved(Relation parent_heap, Relation parent_index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, SiftConnKeys *out);
-typedef struct SiftKeyMap SiftKeyMap;
 /*
  * The same, with the keys of the inserted entries (adds) of a scope relation's journal (col/scope/scope.h) as well, and only of the records of the pairs of the scope keys in tags (NULL: of every key). A
  * record carries the tag of the scope key of its pair when the journal was made for the column the tags are of; a record of no tag, and every record of a journal of another column, is of every key.
@@ -163,9 +128,6 @@ extern SiftConnWhy sift_conn_changed_by(Relation heap, Relation index, const Sif
 extern void sift_conn_ended_row(Relation index, Relation heap, HeapTuple old);
 extern void sift_conn_added_row(Relation index, Relation heap, const Datum *values, const bool *isnull);
 
-/* Short words for EXPLAIN and the tests */
-extern const char *sift_conn_why_name(SiftConnWhy why);
-
 /* Writers: does the index keep a journal, and the KEYCHG record (for the current transaction and statement) for a key of the column type keytype; kept: an update that wrote a new version with the same key; false when it keeps no journal */
 extern bool sift_conn_journal_on(Relation index);
 extern bool sift_conn_record(Relation index, Oid keytype, Datum key, bool kept, SiftTomb *rec);
@@ -174,54 +136,12 @@ extern bool sift_conn_record(Relation index, Oid keytype, Datum key, bool kept, 
 extern SiftConnWhy sift_conn_vouches(Relation parent_heap, Relation parent_index, const SiftConnStamp *stamp, Snapshot snap);
 
 /*
- * ---- the declaration: WITH (connect = 'fk -> [schema.]parent(key); fk2 -> parent2(key)') ----
- *
- * One connection for each column of the index that holds a parent key (the same parent twice through two columns is two connections); each has its own parent index and stamp, and
- * the journal of one parent that does not vouch leaves the others as they are.
- */
-
-typedef struct SiftConnSpec
-{
-	char	   *fk;				/* column of the child index that holds the parent key */
-	char	   *parent_schema;	/* NULL: the schema of the child's table */
-	char	   *parent_table;
-	char	   *parent_key;
-} SiftConnSpec;
-
-typedef struct SiftConnSpecs
-{
-	int			n;
-	bool		automatic;		/* the option is 'auto: ..': the connections were chosen from the foreign keys (sift_conn_auto) */
-	SiftConnSpec *c[SIFT_CONN_MAX_CONNECTIONS];
-} SiftConnSpecs;
-
-/* Parses the option text without the catalog (after an 'auto:'); NULL with *err set to what is wrong */
-extern SiftConnSpecs *sift_conn_parse(const char *text, const char **err);
-/* What the declarations of connect and scope (col/scope/scope.h) share: the name and blank readers of their grammar, the column of the index of a table column, the integer types, and the oid of a named table */
-extern const char *sift_conn_skip_ws(const char *p);
-extern const char *sift_conn_read_name(const char *p, char **out, const char **err);
-extern AttrNumber sift_conn_index_column(Relation index, AttrNumber heap_att);
-extern bool sift_conn_integer_type(Oid typid);
-extern Oid	sift_conn_relation_oid(Oid index_table, const char *schema, const char *name, LOCKMODE lock, bool missing_ok);
-/* The connections a child index declares (ERROR for text that does not parse), NULL when it declares none */
-extern SiftConnSpecs *sift_conn_specs(Relation child_index);
-extern void sift_conn_specs_free(SiftConnSpecs *all);
-
-/*
  * The leaves a connected index takes from its parents (SIFT_COLD_FOUND): for each connection, in the order of the option, the flag that the parent row was found
  * ("<fk>#found"). Appended to defs from n; returns the new count, and found[] the leaf of the flag of each of the *nconn connections.
  */
 extern int	sift_conn_leaves(Relation child_index, SiftColDef *defs, int n, int *found, int *nconn);
 /* The parent index that serves a connection (ERROR with a hint when there is none); the parent table is left open in *parent, locked AccessShare */
 extern Oid	sift_conn_parent_index(Relation child_heap, Relation child_index, const SiftConnSpec *s, Relation *parent);
-/* CREATE INDEX, REINDEX and ALTER INDEX of the child: connects to the parent indexes the option names, or removes the connections */
-extern void sift_conn_resolve(Relation child_heap, Relation child_index);
-/*
- * CREATE INDEX and REINDEX of a child index that has no connect option (or connect = 'auto'): connects it to the parents of its validated foreign keys when sift.col_auto_connect is
- * on, writing the choice into the option as 'auto: <connections>' (what pg_dump writes, so that a restore does not need the constraints) and saying it in a NOTICE.
- */
-extern void sift_conn_auto(Relation child_heap, Relation child_index);
-extern PGDLLIMPORT bool sift_col_auto_connect;
 extern PGDLLIMPORT int sift_col_connect_refresh_pct;
 /*
  * The journals of the parents of a connected child, made when the build of the child has read its table: the writers of a parent table are held out from here to the end of the
@@ -263,38 +183,7 @@ extern bool sift_conn_journal_cheaper_than(uint64 rows, double read_ns);
 typedef struct SiftConnKeySet SiftConnKeySet;
 extern SiftConnKeySet *sift_conn_keyset_load(MemoryContext cx, Relation parent, AttrNumber key, Snapshot snap, Size limit);
 extern bool sift_conn_keyset_has_one(const SiftConnKeySet *set, int64 k);
-/*
- * The code of a column that is not an integer (col/scope/keys.c): a text, varchar or uuid column of a scope relation reaches the machinery as the codes of the value store of the column.
- * sift_keymap_code gives the code of a value in the store; for a value it lacks, a writer interns it and a reader gives it a negative code of the map's own, which no stored unit has; the datum of a code
- * is a palloc'd value of the column's type.
- */
-extern bool sift_keymap_type(Oid typid);
-extern const char *sift_keymap_column_refusal(Oid typid, Oid collation);
-extern bool sift_keymap_same_kind(Oid a, Oid b);
-extern uint64 sift_member_hash(Oid typid, Datum d);
-extern uint64 sift_member_hash_bytes(const char *s, uint32 len);
-#ifdef SIFT_TESTING
-extern PGDLLIMPORT int sift_test_member_hash_bits;
-#endif
-/* A map with no store, for the values of a column that are known by their codes for the length of the map (the members of a scope) */
-extern SiftKeyMap *sift_keymap_transient(Relation rel, AttrNumber att);
-extern SiftKeyMap *sift_keymap_transient_of(Oid typid, Oid collation);
-extern uint32 sift_keymap_transient_n(const SiftKeyMap *m);
-extern SiftKeyMap *sift_keymap_open(Relation rel, AttrNumber att, bool write);
-extern Oid	sift_keymap_collation(const SiftKeyMap *m);
-extern Oid	sift_keymap_typid(const SiftKeyMap *m);
-extern void sift_keymap_collect(SiftKeyMap *m, bool on);
-/* Keeps the store of the map open for a loop that asks for many codes (every hold is released) */
-extern void sift_keymap_hold(SiftKeyMap *m);
-extern void sift_keymap_release(SiftKeyMap *m);
-extern bool sift_keymap_code(SiftKeyMap *m, Datum d, int64 *code);
-extern bool sift_keymap_code_bytes(SiftKeyMap *m, const char *s, uint32 len, int64 *code);
-/* The bytes of the value of a transient code (a map with no store), and the journal word of the value of any code */
-extern const char *sift_keymap_bytes(SiftKeyMap *m, int64 code, uint32 *len);
-extern uint64 sift_keymap_member_hash(SiftKeyMap *m, int64 code);
-extern bool sift_keymap_find_bytes(SiftKeyMap *m, const char *s, uint32 len, int64 *code);
 extern void sift_keymap_batch_codes(SiftKeyMap *m, const struct SiftCDict *dict, const int64 *key, const uint64 *nulls, uint32 nrows, bool intern, int64 *out);
-extern Datum sift_keymap_datum(SiftKeyMap *m, int64 code);
 
 /* Calls f(arg, k, k2) for every visible row of rel whose integer column key (and column key2, InvalidAttrNumber: none, k2 is 0) is not NULL; the keys of a parent table and the pairs of a scope relation. pred_index: a btree of rel that holds both columns, whose entries are the rows (a partial one: those of its predicate), read as an index only scan; InvalidOid: every row, read from the heap */
 extern bool sift_conn_slot_key(TupleTableSlot *slot, AttrNumber att, int64 *k);
@@ -314,10 +203,6 @@ extern void sift_conn_pred_begin(SiftConnPred *pr, Oid btree);
 extern bool sift_conn_pred_test(const SiftConnPred *pr, TupleTableSlot *slot);
 extern void sift_conn_pred_end(SiftConnPred *pr);
 
-/* The btree probe of the keys of a batch (col/v1/conn/probe.c): the other way to know whether the parent has one visible row for a key */
-typedef struct SiftConnProbe SiftConnProbe;
-extern SiftConnProbe *sift_conn_probe_begin(MemoryContext cx, Relation parent, AttrNumber key, Snapshot snap);
-extern void sift_conn_probe_batch(SiftConnProbe *p, const int64 *keys, const uint64 *nulls, uint32 nrows, bool *one);
 /*
  * The probe of any btree by one of its columns: a scan opened for a run of keys, each key looked up with each(arg, slot) called for every visible row of the table it names (the scan
  * stops when it returns false). sift_conn_probe_begin_on names the btree and the probed column of the table (a pair index of a scope relation holds it first or second).
