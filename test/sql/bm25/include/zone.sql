@@ -78,11 +78,13 @@ SELECT sift.promote('docs_idx') >= 0 AND sift.promote('docs_plain_idx') >= 0 AS 
 SELECT * FROM answer_diffs('common');
 SELECT flt, sbs <= total AS within, sbs < total AS fewer, candidates = matching AS exact FROM scan_gaps('common', 'docs') WHERE flt LIKE 'created_at >%' OR flt LIKE 'counter_a%' ORDER BY 1;
 
--- updated and deleted rows, VACUUM, merge
+-- A snapshot between the two updates would let VACUUM remove different document versions from the two indexes.
+BEGIN;
 DELETE FROM docs WHERE id % 5 = 0;
 DELETE FROM docs_plain WHERE id % 5 = 0;
 UPDATE docs SET created_at = created_at + 100, counter_a = counter_a + 7, category_id = category_id + 1 WHERE id % 7 = 0;
 UPDATE docs_plain SET created_at = created_at + 100, counter_a = counter_a + 7, category_id = category_id + 1 WHERE id % 7 = 0;
+COMMIT;
 SELECT * FROM answer_diffs('common');
 VACUUM docs, docs_plain;
 SELECT * FROM answer_diffs('common');
@@ -96,8 +98,10 @@ SELECT flt, sbs FROM scan_gaps('common', 'docs') WHERE flt IN ('created_at < ''2
 INSERT INTO docs SELECT 60000 + g, 'common dim_a' || g % 7 || ' w' || g % 30, g % 100, DATE '2026-09-01' + g / 100, 600000 + g, g % 4, repeat('x', 600)
 FROM generate_series(1, 300) g;
 INSERT INTO docs_plain SELECT * FROM docs WHERE id > 60000 ORDER BY ctid;
+BEGIN;
 DELETE FROM docs WHERE id > 60000 AND id % 10 = 0;
 DELETE FROM docs_plain WHERE id > 60000 AND id % 10 = 0;
+COMMIT;
 VACUUM (INDEX_CLEANUP off) docs, docs_plain;
 SELECT sift.promote('docs_idx') >= 0 AND sift.promote('docs_plain_idx') >= 0 AS promoted_dead;
 SELECT * FROM answer_diffs('common');
