@@ -1,4 +1,4 @@
-"""The next wave of the load gate (Spec 111): the operators of the V6 executor under a tight work_mem, the rewrites and the splits and merges of a sift_table under its writers,
+"""The next wave of the load gate (Spec 111): the operators of the aggregate executor under a tight work_mem, the rewrites and the splits and merges of a sift_table under its writers,
 upserts against foreign keys and unique sift_col and BM25 indexes, a storm of evictions of the tier cache, workers on the high process numbers of a full pool, and a hot standby
 whose queries the recovery cancels (scripts/load/suites: WORKLOADS on test/t/core/load_workloads.sh, REPL on test/t/core/load_repl.sh).
 """
@@ -18,18 +18,18 @@ from suites.common import TWIN, Limits, fd_delta, fds, twin_mismatch  # noqa: E4
 from suites.repl import DIGEST, catchup, snapshot_oracle, standby  # noqa: E402
 from suites.workloads_olap import cancels  # noqa: E402
 
-V6_OPS = ('SELECT DISTINCT ON (grp) grp, id, v FROM e_col ORDER BY grp, v DESC, id',
-          'SELECT grp, percentile_cont(0.5) WITHIN GROUP (ORDER BY v), percentile_disc(0.9) WITHIN GROUP (ORDER BY v) FROM e_col GROUP BY grp ORDER BY grp',
-          'SELECT grp % 8, mode() WITHIN GROUP (ORDER BY v) FROM e_col GROUP BY 1 ORDER BY 1',
-          'SELECT id, count(*) OVER (PARTITION BY grp), sum(v) OVER (PARTITION BY grp) FROM e_col ORDER BY id DESC LIMIT 8',
-          'SELECT d.g, x.n, x.s FROM generate_series(0, 63, 9) d(g) LEFT JOIN LATERAL (SELECT count(*) n, sum(v) s FROM e_col WHERE grp = d.g) x ON true ORDER BY 1',
-          "SELECT d.name, count(*), sum(e.v) FROM e_col e JOIN nd d USING (grp) WHERE d.name LIKE 'n1%' GROUP BY 1 ORDER BY 1",
-          'WITH s AS (SELECT grp, sum(v) v FROM e_col GROUP BY grp) SELECT a.grp, a.v, b.v FROM s a JOIN s b ON b.grp = (a.grp + 1) % 64 ORDER BY 1',
-          "SELECT 'a', count(*), sum(v) FROM e_col WHERE grp < 32 UNION ALL SELECT 'b', count(*), sum(v) FROM e_col WHERE grp >= 32")
+AGG_OPS = ('SELECT DISTINCT ON (grp) grp, id, v FROM e_col ORDER BY grp, v DESC, id',
+           'SELECT grp, percentile_cont(0.5) WITHIN GROUP (ORDER BY v), percentile_disc(0.9) WITHIN GROUP (ORDER BY v) FROM e_col GROUP BY grp ORDER BY grp',
+           'SELECT grp % 8, mode() WITHIN GROUP (ORDER BY v) FROM e_col GROUP BY 1 ORDER BY 1',
+           'SELECT id, count(*) OVER (PARTITION BY grp), sum(v) OVER (PARTITION BY grp) FROM e_col ORDER BY id DESC LIMIT 8',
+           'SELECT d.g, x.n, x.s FROM generate_series(0, 63, 9) d(g) LEFT JOIN LATERAL (SELECT count(*) n, sum(v) s FROM e_col WHERE grp = d.g) x ON true ORDER BY 1',
+           "SELECT d.name, count(*), sum(e.v) FROM e_col e JOIN nd d USING (grp) WHERE d.name LIKE 'n1%' GROUP BY 1 ORDER BY 1",
+           'WITH s AS (SELECT grp, sum(v) v FROM e_col GROUP BY grp) SELECT a.grp, a.v, b.v FROM s a JOIN s b ON b.grp = (a.grp + 1) % 64 ORDER BY 1',
+           "SELECT 'a', count(*), sum(v) FROM e_col WHERE grp < 32 UNION ALL SELECT 'b', count(*), sum(v) FROM e_col WHERE grp >= 32")
 
 
-def olap_v6_ops_tight_mem(ctx):
-    """6 analytic sessions at work_mem 512kB cycle the operators of the V6 executor (DISTINCT ON, percentile_cont, mode(), an unsorted window, LEFT JOIN LATERAL, a join
+def olap_agg_ops_tight_mem(ctx):
+    """6 analytic sessions at work_mem 512kB cycle the operators of the aggregate executor (DISTINCT ON, percentile_cont, mode(), an unsorted window, LEFT JOIN LATERAL, a join
     with a filtered dimension, a CTE read twice, a UNION ALL of two aggregates) and are cancelled at random beside 2 writers of the three engines: every operator answers in one
     snapshot what the heap does, the memory of their backends after the load and the temporary files left"""
     db = ctx.db
@@ -39,14 +39,14 @@ def olap_v6_ops_tight_mem(ctx):
 
     def olap(w, i):
         w.pid
-        w.do(V6_OPS[(w.seed + i) % len(V6_OPS)], KILLED)
+        w.do(AGG_OPS[(w.seed + i) % len(AGG_OPS)], KILLED)
 
     ctx.phase({'r': (ws[:6], olap)}, 0.4)
     before = [ctx_kb(w) for w in ws[:6]], ctx.rss(ws[:6])
     busy = ctx.phase({'w': (ws[6:8], ledger_writes('e')), 'r': (ws[:6], olap), 'c': (ws[8:], cancels(ws[:6]))}, 1.8)
     after = [ctx_kb(w) for w in ws[:6]], ctx.rss(ws[:6])
     db.run("SET work_mem = '512kB'")
-    parity = sum(oracle(db, q, 'sift.enable_agg') for q in V6_OPS)
+    parity = sum(oracle(db, q, 'sift.enable_agg') for q in AGG_OPS)
     db.run('RESET work_mem')
     return base(ctx, busy, 'w', **add(multi_kept(db, 'e', ws[6:8]), {'oracle_mismatch': oracles(db) + parity}), cancelled=busy['r'].expected, olap=busy['r'].ops,
                 **mem_delta(ctx, before, after))
@@ -305,7 +305,7 @@ def repl_standby_conflict_storm(ctx):
 
 
 WORKLOADS = (
-    LoadCase('olap_v6_ops_tight_mem', 'olap', olap_v6_ops_tight_mem, Limits(ctx_kb_delta=1280, rss_mb_delta=16)),
+    LoadCase('olap_agg_ops_tight_mem', 'olap', olap_agg_ops_tight_mem, Limits(ctx_kb_delta=1280, rss_mb_delta=16)),
     LoadCase('ddl_rewrite_split_merge', 'ddl', ddl_rewrite_split_merge, Limits(), formats=(2,)),
     LoadCase('conc_upsert_fk_unique', 'conc', conc_upsert_fk_unique, Limits(), formats=(2,), open='S111-34', intermittent=True),
     LoadCase('feat_tier_cache_evict_storm', 'feat', feat_tier_cache_evict_storm, Limits(fd_delta=0), formats=(2,)),
