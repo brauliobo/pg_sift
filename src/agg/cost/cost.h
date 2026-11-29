@@ -32,6 +32,7 @@ extern Cost sift_v6_topk_offset_cost(double n, double k, double page);
 /* per row that reaches the aggregates (of the relation, or of its join), what folding it costs beyond the counts and sums of the kernels: the transition function of each generic aggregate,
  * and the distinct values; the same whichever relation the scan reads */
 extern Cost sift_v6_aggs_row_cost(PlannerInfo *root, const SiftV6Spec *spec);
+extern Cost sift_v6_distinct_sort_cost(PlannerInfo *root, double group_rows);
 
 /* The number of attributes of the host the spec reads: the keys, the arguments of the aggregates, the columns of the FILTER clauses and of the quals */
 extern int	sift_v6_spec_ncols_read(const SiftV6Spec *spec);

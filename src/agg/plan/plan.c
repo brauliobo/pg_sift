@@ -790,6 +790,32 @@ sift_v6_group_path_methods(void)
 	return &v6_path_methods;
 }
 
+static int
+total_cost_order(const ListCell *a, const ListCell *b)
+{
+	return compare_path_costs(lfirst(a), lfirst(b), TOTAL_COST);
+}
+
+static void
+price_distinct_sorts(PlannerInfo *root, RelOptInfo *out)
+{
+	bool		priced = false;
+
+	foreach_ptr(Path, path, out->pathlist)
+		if (IsA(path, AggPath))
+		{
+			const AggPath *agg = (const AggPath *) path;
+			const double groups = Max(agg->numGroups, 1.0);
+			const Cost	cost = sift_v6_distinct_sort_cost(root, agg->subpath->rows / groups);
+
+			path->startup_cost += cost;
+			path->total_cost += groups * cost;
+			priced |= cost > 0;
+		}
+	if (priced)
+		list_sort(out->pathlist, total_cost_order);
+}
+
 /* The paths of the one relation of input_rel: its table, or each index of it that holds what the statement reads; extra is NULL below the grouping stage (SELECT DISTINCT) */
 void
 sift_v6_scan_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs)
@@ -799,6 +825,8 @@ sift_v6_scan_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_
 
 	if (nsrc == 0)
 		sift_agg_refuse("single", AGG_REFUSE_NO_SOURCE, NULL, 0, -1);
+	else if (extra != NULL && root->numOrderedAggs > 0)
+		price_distinct_sorts(root, output_rel);
 	for (int i = 0; i < nsrc; i++)
 		sift_v6_source_group_path(root, input_rel, output_rel, &src[i], extra, group_exprs);
 }
