@@ -348,6 +348,7 @@ TESTING_REGRESS += col/extent_map
 TESTING_REGRESS += col/f2/2d_prune_aio
 TESTING_REGRESS += col/f2/agg_live
 TESTING_REGRESS += col/f2/am
+TESTING_REGRESS += col/f2/array_root_key
 TESTING_REGRESS += col/f2/arrays
 TESTING_REGRESS += col/f2/cache_lifecycle
 TESTING_REGRESS += col/f2/check_blockmap
