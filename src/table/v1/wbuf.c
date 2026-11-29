@@ -396,7 +396,7 @@ done:
 
 void
 sift_tbl_append(Relation rel, SiftTblRel *st, MinimalTuple mtup, TransactionId xmin, CommandId cmin, uint32 token,
-				ItemPointer tid)
+				ItemPointer tid, SiftTomb *update)
 {
 	SiftTblRec	rec = {.len = mtup->t_len,.xmin = xmin,.cmin = cmin,.token = token};
 	Size		need;
@@ -416,6 +416,7 @@ sift_tbl_append(Relation rel, SiftTblRel *st, MinimalTuple mtup, TransactionId x
 		Page		page;
 		SiftTblPageHdr *ph;
 		char	   *at;
+		SiftTombAppend tomb;
 
 		if (!BlockNumberIsValid(st->tgt_blk))
 		{
@@ -434,6 +435,8 @@ sift_tbl_append(Relation rel, SiftTblRel *st, MinimalTuple mtup, TransactionId x
 			ovf_gen = st->tgt_gen;
 			wide = (mtup->t_len + OVF_PAYLOAD - 1) / OVF_PAYLOAD >= wbuf_vcap(st);
 		}
+		if (update)
+			tomb = sift_tomb_prepare_update(rel, &st->tomb, update);
 		buf = sift_lane_read_locked(rel, st->tgt_blk, BUFFER_LOCK_EXCLUSIVE);
 		page = BufferGetPage(buf);
 		if (!PageIsNew(page) && SiftPageGetOpaque(page)->type == SIFT_PT_WBUFDATA &&
@@ -442,11 +445,11 @@ sift_tbl_append(Relation rel, SiftTblRel *st, MinimalTuple mtup, TransactionId x
 			SiftPageGetOpaque(page)->gen == st->tgt_gen)
 		{
 			uint32		off;
-			SiftPageEdit ed;
+			SiftPageEdit ed[SIFT_EDIT_PAGES];
 
 			ph = TBL_PAGE(page);
-			sift_page_edit_begin(&ed, buf, SIFT_PAGE_DATA_OFFSET + offsetof(SiftTblPageHdr, slot));
-			sift_page_edit_extra(&ed, SIFT_PAGE_DATA_OFFSET + offsetof(SiftTblPageHdr, slot) + ph->nrows * sizeof(ph->slot[0]), sizeof(ph->slot[0]));
+			sift_page_edit_begin(&ed[0], buf, SIFT_PAGE_DATA_OFFSET + offsetof(SiftTblPageHdr, slot));
+			sift_page_edit_extra(&ed[0], SIFT_PAGE_DATA_OFFSET + offsetof(SiftTblPageHdr, slot) + ph->nrows * sizeof(ph->slot[0]), sizeof(ph->slot[0]));
 			at = SiftPageGetData(page) + SiftPageGetUsed(page);
 			memset(at, 0, need);
 			memcpy(at, &rec, sizeof(SiftTblRec));
@@ -456,13 +459,25 @@ sift_tbl_append(Relation rel, SiftTblRel *st, MinimalTuple mtup, TransactionId x
 			off = ++ph->nrows;
 			SiftPageSetUsed(page, SiftPageGetUsed(page) + need);
 			ItemPointerSet(tid, ph->vblock, off);
-			sift_page_edit_end(rel, &ed, 1);
+			if (update)
+			{
+				update->succ = sift_key_from_tid(tid);
+				sift_tomb_edit(&tomb, update, &ed[1]);
+			}
+			sift_page_edit_end(rel, ed, update ? lengthof(ed) : 1);
 			UnlockReleaseBuffer(buf);
+			if (update)
+			{
+				st->tomb.written++;
+				sift_tomb_release_update(rel, &tomb);
+			}
 			if (wide)
 				sift_tbl_close_wbuf(rel, st, 0);
 			return;
 		}
 		UnlockReleaseBuffer(buf);
+		if (update)
+			sift_tomb_release_update(rel, &tomb);
 		st->tgt_blk = InvalidBlockNumber;
 	}
 }

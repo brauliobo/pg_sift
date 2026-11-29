@@ -95,7 +95,7 @@ extern Buffer sift_lane_link(Relation index, uint64 gen, BlockNumber hdr_blk, in
  * generic_redo like any other.
  */
 #define SIFT_EDIT_HEAD	96
-#define SIFT_EDIT_PAGES	2
+#define SIFT_EDIT_PAGES	3
 typedef struct SiftPageEdit
 {
 	Buffer		buf;
