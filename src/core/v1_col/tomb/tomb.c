@@ -379,11 +379,12 @@ sift_tomb_pressure(uint64 entries)
 
 /* Reads the append count and the next data block, refreshing index metadata and following generation changes. */
 static const SiftSegEntry *
-tomb_sync_header(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir, uint64 *n, BlockNumber *blk)
+tomb_sync_header(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir, uint64 *n, BlockNumber *blk, bool *published)
 {
 	const SiftSegEntry *e = sift_tomb_find_seg(dir);
 	Buffer		buf;
 
+	*published = false;
 	if (e == NULL)
 	{
 		tomb_reset(t, NULL);
@@ -396,7 +397,7 @@ tomb_sync_header(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir, uint6
 		else
 			tomb_follow(t, e);
 	}
-	else if (tomb_table_count(rel, e, t, n))
+	else if ((*published = tomb_table_count(rel, e, t, n)))
 	{
 		*blk = t->last;
 		return e;
@@ -429,6 +430,7 @@ tomb_sync(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir, bool mainten
 	SiftTomb   *batch = NULL;
 	uint32		nbatch = 0, capbatch = 0, lastcnt;
 	uint64		n, synced;
+	bool		published;
 	uint64		batch_bytes = tomb_batch_bytes(maintenance && t->spill ? sift_mem_maint_kb() : work_mem);
 	uint64		working = batch_bytes / SIFT_TOMB_ENTRY_BYTES;
 	uint64		limit = maintenance || t->written > working ? working : tomb_mem_entries();
@@ -436,7 +438,7 @@ tomb_sync(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir, bool mainten
 	BlockNumber blk, visited = 0, last;
 	MemoryContext bcx, oldcxt = CurrentMemoryContext;
 
-	if ((e = tomb_sync_header(rel, t, dir, &n, &blk)) == NULL)
+	if ((e = tomb_sync_header(rel, t, dir, &n, &blk, &published)) == NULL)
 		return;
 	if (t->spill && (uint64) t->nents + t->nrecent > limit)
 		tomb_spill(t);
@@ -458,7 +460,7 @@ tomb_sync(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir, bool mainten
 	{
 		uint32		from = blk == last ? lastcnt : 0;
 
-		tomb_read_page(rel, e->gen, blk, from, &read);
+		tomb_read_page(rel, e->gen, blk, from, published && !maintenance, n - synced, &read);
 		/* appenders add pages meanwhile, so the chain is not bounded by the header's count: a chain longer than the file loops */
 		if (++visited > 4096 && visited > RelationGetNumberOfBlocks(rel))
 			corrupt(rel, "The tombstone pages form a loop.");
@@ -512,8 +514,9 @@ sift_tomb_sync_header(Relation rel, SiftTombLog *t)
 {
 	uint64		n;
 	BlockNumber blk;
+	bool		published;
 
-	(void) tomb_sync_header(rel, t, *t->dir, &n, &blk);
+	(void) tomb_sync_header(rel, t, *t->dir, &n, &blk, &published);
 }
 
 /*
