@@ -35,6 +35,8 @@ agg/vexpr/kern.h
 agg/vexpr/str.h
 agg/window.h
 col/api/format.h
+col/api/ident.c
+col/api/ident.h
 col/api/leaf.h
 col/api/meta.h
 col/api/predicate.h

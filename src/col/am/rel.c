@@ -18,6 +18,7 @@
 #include "core/limits.h"
 #include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
+#include "col/api/ident.h"
 #include "col/am/int.h"
 #include "col/v1/am.h"
 #include "col/v1/build.h"
@@ -223,7 +224,7 @@ parse_v5_options(Relation index, SiftColRel *r, SiftColDef *defs, char **names, 
 	{
 		for (const char *p = sift_col_options_key_cut(index); *p != '\0'; p += *p == ',')
 		{
-			char	   *tok = sift_cpagg_name_take(&p, ",");
+			char	   *tok = sift_ident_take(&p, ",");
 			int			id = -1;
 
 			for (int i = 0; i < n && id < 0; i++)

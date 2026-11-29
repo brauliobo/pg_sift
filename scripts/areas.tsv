@@ -180,8 +180,8 @@
 ^scripts/(audit-gucs\.(pl|sh)|guc-disposition\.psv|check-retired\.sh)$	-
 ^(scripts/build-v510-fixture\.sh|test/t/SiftCompat\.pm|test/t/lib/SiftCompat\.pm)$	{compat}|gh:f1
 ^(test/common/sql/col/proj/.*)$	^installcheck-(col/proj/analytics_parity|col/proj/live_churn|col/proj/tail_reclaim)|{ci}
-^src/(col/(v1|f2|granule|skip)|table/(v1|f2)|core/(f2|v1_col)|agg)/	fast:{compat}|{cheap}
-^src/(col/(v1|f2|granule|skip)|table/(v1|f2)|core/(f2|v1_col)|agg)/	{compat}|{any}|gh:f1
+^src/(col/(api|v1|f2|granule|skip)|table/(v1|f2)|core/(f2|v1_col)|agg)/	fast:{compat}|{cheap}
+^src/(col/(api|v1|f2|granule|skip)|table/(v1|f2)|core/(f2|v1_col)|agg)/	{compat}|{any}|gh:f1
 ^(test/mem/slope-v1\.tsv|test/sql/col/f2/index_format_compat\.sql|test/sql/compat/format_v1_v2\.sql|test/sql/compat/v1/scan_cache\.sql|test/sql/compat/v1/scan_dict_memory\.sql|test/sql/compat/v1/store_ops\.sql|test/sql/compat/v1/store_ops_ext\.sql|test/sql/compat/v1/store_ops_par_zone\.sql|test/sql/compat/v1/table_rewrite\.sql|test/sql/compat/v1/tomb_work_mem\.sql|test/sql/compat/v1/track_reindex\.sql|test/sql/compat/v1/unified_datum_fold\.sql|test/sql/compat/v1/unified_gorder_cursor\.sql|test/sql/compat/v1/unified_jsonb_typeof\.sql|test/sql/compat/v1/unified_preagg_cube\.sql|test/sql/compat/v1/unified_rows_scankey\.sql|test/sql/compat/v1/unified_scan\.sql|test/sql/compat/v1/unified_star_keys\.sql|test/sql/compat/v1/unified_text_rows\.sql|test/sql/compat/v1/unified_topn_rows\.sql|test/sql/compat/v1/vacuum_cap\.sql|test/t/col/f2/minimal_wal\.pl|test/t/col/f2/wal\.pl|test/t/compat/v1_slope\.sh|test/t/compat/v51_full\.pl|test/t/compat/dump_restore_tablespace\.pl)$	{compat}|gh:f1
 # the Alpine (musl) build has no GNU IFUNC: `.` (the build, src/core/) runs it; these are what only it reads
 ^(scripts/(check-no-ifunc|musl-check)\.sh|packaging/docker/)	gh:musl
