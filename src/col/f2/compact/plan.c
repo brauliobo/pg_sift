@@ -131,7 +131,8 @@ typedef struct Strays
 static bool
 stray_host(const SiftPartDesc *host, const SiftPartDesc *stray)
 {
-	return host->nbytes >= SIFT_COMPACT_STRAY_BYTES && plannable(host, SIFT_MAX_PART_LEVEL, part_is_cold(stray)) && sift_compact_parts_overlap(stray, host);
+	return host->nbytes >= SIFT_COMPACT_STRAY_BYTES && plannable(host, SIFT_MAX_PART_LEVEL, part_is_cold(stray)) &&
+		memcmp(host->key_lo, stray->key_lo, SIFT_BOUND_BYTES) <= 0 && memcmp(host->key_hi, stray->key_hi, SIFT_BOUND_BYTES) >= 0;
 }
 
 static bool
@@ -246,34 +247,28 @@ part_is_unsettled_small(const SiftPartDesc *d)
 	return (d->flags & SIFT_PART_FLAG_UNFROZEN) != 0 && part_is_small(d);
 }
 
-/* Each stray no group took, with the larger parts of the last level of its tier it overlaps that no group takes either, when their bytes fit the budget */
+/* Each unclaimed stray goes with the smallest unclaimed host that covers its keys. */
 static void
 plan_strays(SiftCompactGroup *out, int *ngroups, Strays *sx, uint64 budget)
 {
-	const SiftPartDesc **at = palloc(Max(sx->nparts, 1) * sizeof(SiftPartDesc *));
-
 	for (int s = 0; s < sx->nparts; s++)
 	{
 		const SiftPartDesc *d = &sx->parts[s];
-		uint64		bytes = d->nbytes;
-		int			n = 1;
+		const SiftPartDesc *host = NULL;
 
 		if (!sx->free[s])
 			continue;
-		at[0] = d;
 		for (int i = 0; i < sx->nparts; i++)
-			if (!sx->planned[i] && stray_host(&sx->parts[i], d))
-			{
-				at[n++] = &sx->parts[i];
-				bytes += sx->parts[i].nbytes;
-			}
-		if (n > 1 && bytes <= budget)
+			if (!sx->planned[i] && stray_host(&sx->parts[i], d) && (host == NULL || sx->parts[i].nbytes < host->nbytes))
+				host = &sx->parts[i];
+		if (host != NULL && host->nbytes + d->nbytes <= budget)
 		{
+			const SiftPartDesc *at[] = {host, d};
+
 			sx->free[s] = false;
-			add_group(out, ngroups, at, n, false, sx);
+			add_group(out, ngroups, at, lengthof(at), false, sx);
 		}
 	}
-	pfree(at);
 }
 
 /*
