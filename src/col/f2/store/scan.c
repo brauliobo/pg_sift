@@ -773,7 +773,7 @@ sift_f2_store_scan_open(const SiftStoreScanOpts *o)
 	{
 		sift_tbl_f2_predicate_scan(o->rel, o->snap);
 		sift_tbl_f2_vis_begin(&s->tvis, o->rel, o->snap);
-		s->delta = sift_col_delta_scan_begin(o->rel, &s->tvis, cx);
+		s->delta = sift_col_delta_scan_begin(o->rel, &s->tvis, cx, false);
 		sift_col_delta_scan_set_attnums(s->delta, wanted_attnum_bloom(s));
 		if (o->pinwin != NULL)
 			sift_pin_win_table_preds(o->pinwin, o->store->schema, o->preds, o->npreds);

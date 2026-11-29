@@ -166,7 +166,7 @@ trail_open_anchor(Trail *t, Relation rel, uint64 part_id, SiftColDeltaAnchor anc
 	{
 		SiftColDeltaDirEntry *ent;
 
-		why = sift_cddir_chain_entries(&anchor, &t->reader, &ent, &t->dir_blks, &t->ndir);
+		why = sift_cddir_chain_entries(&anchor, &t->reader, 0, &ent, &t->dir_blks, &t->ndir);
 		for (int i = 0; why == NULL && i < t->npages; i++)
 			blks[i] = ent[i].blkno;
 		if (why == NULL)

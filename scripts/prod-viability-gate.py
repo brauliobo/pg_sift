@@ -49,16 +49,21 @@ GEN = """select g::bigint as id, g::bigint as k_hi, (g % 2048)::int as k_mid, (g
  (array['wireless','portable','compact','premium','rugged','slim','smart','classic'])[1 + g % 8] || ' ' ||
  (array['charger','speaker','headphones','keyboard','lamp','monitor','camera'])[1 + (g / 8) % 7] || ' term' || (g % 4096) || ' model' || (g % 512) as title
  from generate_series(1, {n}) g"""
-FIXTURES = f"""drop table if exists base_{{s}}, dim_{{s}}, read_col_{{s}}, read_tbl_{{s}}, read_bm_{{s}} cascade;
+FIXTURES = f"""drop table if exists base_{{s}}, read_col_{{s}} cascade;
 create table base_{{s}} with (autovacuum_enabled = off) as {GEN};
-create table dim_{{s}} with (autovacuum_enabled = off) as select g::bigint as id, (g % 7)::int as cls from generate_series(1, {{n}}) g;
 create table read_col_{{s}} with (autovacuum_enabled = off) as select * from base_{{s}};
 create index read_col_{{s}}_col on read_col_{{s}} using sift_col ({COLS}) {ZSTD};
-create index dim_{{s}}_col on dim_{{s}} using sift_col (id, cls);
-create table read_tbl_{{s}} using sift_table as select * from base_{{s}};
-create table read_bm_{{s}} with (autovacuum_enabled = off) as select * from base_{{s}};
-create index read_bm_{{s}}_bm on read_bm_{{s}} using sift (title);
-vacuum analyze base_{{s}}; vacuum analyze dim_{{s}}; vacuum analyze read_col_{{s}}; vacuum analyze read_bm_{{s}};"""
+vacuum analyze base_{{s}}; vacuum analyze read_col_{{s}};"""
+LANE_FIXTURES = {
+    "dim": """drop table if exists dim_{s};
+create table dim_{s} with (autovacuum_enabled = off) as select g::bigint as id, (g % 7)::int as cls from generate_series(1, {n}) g;
+create index dim_{s}_col on dim_{s} using sift_col (id, cls); vacuum analyze dim_{s};""",
+    "table": """drop table if exists read_tbl_{s};
+create table read_tbl_{s} using sift_table as select * from base_{s};""",
+    "bm25": """drop table if exists read_bm_{s};
+create table read_bm_{s} with (autovacuum_enabled = off) as select * from base_{s};
+create index read_bm_{s}_bm on read_bm_{s} using sift (title); vacuum analyze read_bm_{s};""",
+}
 
 
 class Case(NamedTuple):
@@ -80,6 +85,7 @@ class Case(NamedTuple):
     weight: int = 3             # seconds the case takes, to cut the lanes
     settled: bool = False       # its ops start once the rows its setup deleted are dead to every snapshot: a function such as sift.maintain runs in one, whose xmin is the
                                 # oldest transaction of any database, so a statement of the other lane would leave them for later
+    fixtures: tuple = ()
 
 
 def tbl(name, extra=""):
@@ -105,8 +111,8 @@ def updates(n):
     return "\n".join(f"update b4_{{s}} set amount = amount + 1 where id between {1 + i * step} and {64 + i * step};" for i in range(100))
 
 
-def read(name, q, cols, tmp="cap", mb=1):
-    return Case(name, "D", mb, tmp, 8, tuple(q) if not isinstance(q, str) else (q,), cols=cols, runs=2)
+def read(name, q, cols, tmp="cap", mb=1, fixtures=()):
+    return Case(name, "D", mb, tmp, 8, tuple(q) if not isinstance(q, str) else (q,), cols=cols, runs=2, fixtures=fixtures)
 
 
 Z1 = "set temp_file_limit='1MB';"
@@ -140,7 +146,7 @@ CASES = [
          settings="set sift.vacuum_rewrite_limit=1;"),
     Case("maint_autovacuum_isolation", "C", 2, "zero", 12, (), kind="av"),
     Case("maint_disk_amp_3cycles", "C", 2, "zero", 12, (), kind="disk", settings=Z1),
-    read("read_f2_tbl_scan_wide", "select count(*), sum(length(txt)), sum(length(payload)), sum(length(doc->>'msg')) from read_tbl_{s}", "txt", "zero"),
+    read("read_f2_tbl_scan_wide", "select count(*), sum(length(txt)), sum(length(payload)), sum(length(doc->>'msg')) from read_tbl_{s}", "txt", "zero", fixtures=("table",)),
     read("read_v6_group_unique_int", "select k_hi, count(*), sum(amount) from read_col_{s} group by 1", "k_hi, amount"),
     read("read_v6_group_unique_text", "select txt, count(*), sum(amount) from read_col_{s} group by 1", "txt, amount"),
     read("read_v6_gen_agg_highcard", "select k_hi, string_agg(cat, ','), percentile_cont(0.5) within group (order by amount) from read_col_{s} group by 1", "k_hi, cat, amount"),
@@ -150,9 +156,9 @@ CASES = [
     read("read_v6_grace_join_window_unnest", ("select d.cls, count(*), sum(f.amount) from read_col_{s} f join dim_{s} d on d.id = f.k_hi group by d.cls",
                                                "select id, sum(amount) over (partition by k_mid order by id) from read_col_{s}",
                                                "select e.c, count(*), sum(e.q) from read_tbl_{s} t cross join lateral jsonb_to_recordset(t.doc->'items') e(c text, q int) group by 1"),
-         "k_hi, k_mid, amount, doc"),
+         "k_hi, k_mid, amount, doc", fixtures=("dim", "table")),
     read("read_bm25_search", ("select id from read_bm_{s} where title @@> 'wireless charger' order by sift.score(ctid) desc, id limit 10",
-                              "select cat, count(*) from read_bm_{s} where title @@> 'wireless' group by 1"), "title", "zero"),
+                              "select cat, count(*) from read_bm_{s} where title @@> 'wireless' group by 1"), "title", "zero", fixtures=("bm25",)),
     Case("cleanup_tmp_error_limit_cancel", "E", 2, "zero", 8, (), kind="cleanup"),
 ]
 WEIGHTS = {"write_f2_update_all": 20, "write_f2_delete_bulk": 14, "write_f2_col_delta_churn": 12, "write_f2_insert_select": 8, "maint_f2_maintain_api": 7, "maint_f2_col_vacuum_dead": 4, "maint_f2_tbl_vacuum_dead": 4, "maint_f2_tbl_vacuum_freeze": 4,
@@ -663,7 +669,7 @@ def run(args):
     for db in dbs:
         script(env, f"drop database if exists {db} with (force);")
     envs = [dict(env, PGDATABASE=db) for db in dbs]
-    # the fixtures are built once, in the database of the first lane, and the other lanes are copies of it
+    # Copy the shared fixtures before building the fixtures each lane reads.
     script(env, f"create database {dbs[0]};")
     script(envs[0], "create extension pg_sift; create extension pg_sift_test;")
     with concurrent.futures.ThreadPoolExecutor(len(SCALES)) as ex:
@@ -673,6 +679,14 @@ def run(args):
             script(envs[0], f"copy (select {ROWS} from base_{s}) to '{dump_dir}/copy_{s}.bin' (format binary);")
     for db in dbs[1:]:
         script(env, f"create database {db} template {dbs[0]} strategy file_copy;")
+    with concurrent.futures.ThreadPoolExecutor(len(SCALES)) as ex:
+        jobs = []
+        for lane, e in zip(lanes, envs):
+            fixture_sql = "\n".join(LANE_FIXTURES[f] for f in sorted({f for c in lane for f in c.fixtures}))
+            if fixture_sql:
+                jobs.extend(ex.submit(script, e, BUILD + fill(fixture_sql, s, n)) for (s, _), n in zip(SCALES, ns))
+        for job in jobs:
+            job.result()
     results = {}
 
     def run_lane(lane, e, recheck=False):

@@ -368,7 +368,7 @@ sift_tbl_f2_scan_begin(Relation rel, Snapshot snapshot, int nkeys, struct ScanKe
 	s->sample_blk = InvalidBlockNumber;
 	sift_stage_flush(rel);
 	sift_tbl_f2_vis_begin(&s->vis, rel, snapshot);
-	s->delta = sift_col_delta_scan_begin(rel, &s->vis, s->cx);
+	s->delta = sift_col_delta_scan_begin(rel, &s->vis, s->cx, false);
 	sift_tbl_f2_predicate_scan(rel, snapshot);
 	s->fg_sampled = (flags & SO_TYPE_ANALYZE) == 0 && sift_pacer_fg_sample_begin(&s->fg_t0);
 	if (pscan != NULL)

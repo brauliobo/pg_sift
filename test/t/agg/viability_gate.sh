@@ -19,7 +19,7 @@ full_page_writes = off
 restart_after_crash = on
 sift.async_maintenance = off"
 node_init pv 0 "$NODE_CONF
-max_wal_size = 96MB
+max_wal_size = 128MB
 wal_recycle = on"
 node_init pvav 1 "$NODE_CONF
 autovacuum = on

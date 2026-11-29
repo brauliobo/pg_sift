@@ -535,7 +535,7 @@ cd_extend(Relation rel, const SiftPartitionEntry *entry, Slot *s)
 				nnew;
 
 	if (!sift_col_delta_anchor_sane(&a) || (a.flags & SIFT_CDLA_INDEXED_DIR) == 0 || a.npages < held ||
-		sift_cddir_chain_entries(&a, &reader, &ent, &dir_blks, &ndir) != NULL)
+		sift_cddir_chain_entries(&a, &reader, 0, &ent, &dir_blks, &ndir) != NULL)
 		return false;
 	if (!sift_col_delta_log_fits(&a))
 		return false;
