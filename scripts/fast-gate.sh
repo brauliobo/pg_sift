@@ -6,9 +6,9 @@
 #   lane 1   corpus (col, table)       scripts/corpus.sh [--table] [--only GLOB|GLOB]
 #            plangate (col, table, 4t) scripts/plangate.sh --runs 0 --slice smoke|AREA|all [--table | --lane stock-4t]
 #            lifecycle                 DML, VACUUM, ADD COLUMN, ADD PRIMARY KEY, DROP COLUMN, VACUUM FULL, REINDEX and sift.check on a sift_col index and a sift_table
+#            shapes_matrix             test/fuzz/shapes_matrix.py --tier quick
 #   lane 2   coldiff (col, table)      scripts/coldiff.sh --fast [--table]: DML, abort and VACUUM scenarios against the plain plan
-#   lane 3   shapes_matrix             test/fuzz/shapes_matrix.py --tier quick
-#            txn_fuzz                  test/fuzz/txn/cli.py --shapes: two sessions, savepoints, cursors, prepared statements
+#   lane 3   txn_fuzz                  test/fuzz/txn/cli.py --shapes: two sessions, savepoints, cursors, prepared statements
 #            tbl_twin_fuzz             test/fuzz/tbl_twin.py: a sift_table against its heap twin, the longest step (its --seconds and the checks after them)
 #   lane 4   surface_sweep             test/fuzz/surface_sweep.py --tier quick: every SQL function with hostile arguments, the roles; the longest step with --assert, so it has the lane alone
 #            bm25_fuzz, diff_fuzz      only for an area or a harness that names them
@@ -272,7 +272,7 @@ build_plan() {
 			for f in ${facts//,/ }; do [[ $f != tbl* ]] || supports "'$f'" test/fuzz/shapes_matrix.py && kept+=("$f"); done
 			(( ${#kept[@]} )) && a+=(--facts "$(IFS=,; echo "${kept[*]}")")
 		fi
-		add_step shapes_matrix 3 test/fuzz/shapes_matrix.py - "${a[@]}"
+		add_step shapes_matrix 1 test/fuzz/shapes_matrix.py - "${a[@]}"
 		[[ $facts == ALL || ${#kept[@]} -gt 0 ]] || S_SKIP[-1]="shapes_matrix.py has no fact $facts yet"
 	fi
 	if [[ -n ${DEM[txn_fuzz]-} ]]; then
@@ -535,6 +535,10 @@ selftest() {
 	out=$("$0" --dry-run --format f2); [[ $out == *'test_create_format1 = off'* ]] || fail "f2 does not say sift.test_create_format1 = off"
 	out=$("$0" --dry-run --format f1); [[ $out == *'test_create_format1 = on'* ]] || fail "f1 does not say sift.test_create_format1 = on"
 	out=$("$0" --dry-run --format f2 --assert); [[ $out == *'assertions'* ]] || fail "--assert says nothing of assertions"
+	[[ $out == *'steps:     corpus corpus-table plangate plangate-table plangate-4t lifecycle coldiff coldiff-table surface_sweep shapes_matrix txn_fuzz txn_fuzz-table tbl_twin_fuzz'* &&
+	   $out == *'skipped:   -'* ]] || fail "--assert does not plan all quick steps without skips"
+	[[ $(awk '/^lane / { lane=$2 } $1 == "shapes_matrix" || $1 == "txn_fuzz" || $1 == "surface_sweep" { print $1, lane }' <<<"$out") == \
+	   $'shapes_matrix 1:\ntxn_fuzz 3:\nsurface_sweep 4:' ]] || fail "--assert does not distribute the matrix, transaction fuzzer and surface sweep across lanes 1, 3 and 4"
 	out=$("$0" --dry-run --area star,table); [[ $out == *'--slice star'* && $out == *'areas:     star table'* && $out == *'coldiff-table'* ]] || fail "--area star,table does not run the plan slice star and the table stages"
 	out=$("$0" --dry-run --full); [[ $out == *'--slice all'* && $out == *'--tier full'* ]] || fail "--full does not run every plan shape and the full tiers"
 	out=$("$0" --dry-run); [[ $out == *'areas:     all'* && $out == *'--slice smoke'* && $out == *'--tier quick'* ]] || fail "the default (--area all, --quick) does not run the smoke shapes and the quick tiers"
