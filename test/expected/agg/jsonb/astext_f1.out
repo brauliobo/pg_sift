@@ -80,7 +80,7 @@ SELECT query, same, pushed FROM a_compare();
  SELECT s.key, count(*) FROM a_t d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s WHERE s.value ~ '^-?[0-9]+$' OR s.value IN ('true', 'x') GROUP BY 1                                        | t    | t
  SELECT length(s.value) AS len, count(*) FROM a_t d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s GROUP BY 1                                                                                | t    | t
  SELECT d.grp, count(DISTINCT s.value) FROM a_t d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s GROUP BY 1                                                                                  | t    | t
- SELECT e.v->>'kind' AS kind, sum((e.v->>'score')::float8), count(*) FROM a_t d CROSS JOIN LATERAL jsonb_array_elements(d.items) e(v) WHERE e.v->>'score' ~ '^[0-9.]+$' GROUP BY 1              | t    | f
+ SELECT e.v->>'kind' AS kind, sum((e.v->>'score')::float8), count(*) FROM a_t d CROSS JOIN LATERAL jsonb_array_elements(d.items) e(v) WHERE e.v->>'score' ~ '^[0-9.]+$' GROUP BY 1              | t    | t
  SELECT e.v->>'score' AS score, count(*) FROM a_t d CROSS JOIN LATERAL jsonb_array_elements(d.items) e(v) GROUP BY 1                                                                            | t    | t
  SELECT count(DISTINCT e.v->>'score') FROM a_t d CROSS JOIN LATERAL jsonb_array_elements(d.items) e(v)                                                                                          | t    | t
  SELECT e.score, count(*) FROM a_t d CROSS JOIN LATERAL jsonb_to_recordset(d.items) e(kind text, score text) GROUP BY 1                                                                         | t    | t
