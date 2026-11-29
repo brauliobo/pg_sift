@@ -106,13 +106,15 @@ SELECT ct_check('SELECT id, ts FROM ct WHERE memo @@> $1 ORDER BY ts DESC, id LI
 SELECT ct_check('SELECT id, ts FROM ct WHERE memo @@> ''gift'' ORDER BY ts DESC, id LIMIT 10 OFFSET 3') AS offset_lit;
 
 -- the search matches many rows, and a row Top-N of a Format 2.0 table reads the granules best first by the zones of its first sort column, so that the heap of the best
--- rows rules the others out: a column that grows with the table is read from its best end in either direction, a random one is read whole (a copy of ct pinned to Format 2.0)
+-- rows rules the others out. The random timestamps have a higher bound in each granule from rows with no memo, which the text search never returns.
 SELECT ct_stat(q, 'Bridge TIDs') > 100 AS many_matches
 FROM (SELECT $q$SELECT id, ts, memo FROM ct WHERE memo @@> 'gift' ORDER BY ts DESC, id DESC LIMIT 10$q$ AS q) x;
 BEGIN;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', true); END IF; END $$;
 CREATE TABLE ct2 (LIKE ct INCLUDING DEFAULTS) USING sift_table;
-INSERT INTO ct2 SELECT * FROM ct ORDER BY id;
+INSERT INTO ct2
+SELECT id, store, status, amount, placed, CASE WHEN memo IS NULL THEN timestamp '2027-01-01' ELSE ts END, seq, f, memo, pad
+FROM ct ORDER BY id;
 SET LOCAL client_min_messages = warning;
 CREATE INDEX ct2_bm ON ct2 USING sift (memo);
 COMMIT;
@@ -126,7 +128,9 @@ BEGIN
 END $$;
 SELECT ct_granules(q) < g AS skipped_desc FROM (SELECT $q$SELECT id, seq FROM ct2 WHERE memo @@> 'thanks' ORDER BY seq DESC LIMIT 10$q$ AS q) x, (SELECT sum(granules) AS g FROM sift.parts('ct2')) t;
 SELECT ct_granules(q) < g AS skipped_asc FROM (SELECT $q$SELECT id, seq FROM ct2 WHERE memo @@> 'thanks' ORDER BY seq LIMIT 10$q$ AS q) x, (SELECT sum(granules) AS g FROM sift.parts('ct2')) t;
-SELECT ct_granules(q) = g AS none_skipped_when_random FROM (SELECT $q$SELECT id, ts FROM ct2 WHERE memo @@> 'gift' ORDER BY ts DESC, id DESC LIMIT 10$q$ AS q) x, (SELECT sum(granules) AS g FROM sift.parts('ct2')) t;
+SELECT ct_granules(q) = g AS none_skipped_when_random, ct_check(q) AS random_rows
+FROM (SELECT $q$SELECT id, ts FROM ct2 WHERE memo @@> 'gift' ORDER BY ts DESC, id DESC LIMIT 10$q$ AS q) x,
+     (SELECT sum(granules) AS g FROM sift.parts('ct2')) t;
 SELECT ct_granules('SELECT id FROM ct2 WHERE memo @@> ''fast'' ORDER BY id DESC LIMIT 10') BETWEEN 1 AND g - 1 AS id_skipped_desc,
 	   ct_granules('SELECT id FROM ct2 WHERE memo @@> ''fast'' ORDER BY id LIMIT 10') BETWEEN 1 AND g - 1 AS id_skipped_asc
 FROM (SELECT sum(granules) AS g FROM sift.parts('ct2')) t;
