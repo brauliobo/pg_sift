@@ -69,9 +69,13 @@ del_runs(SiftTxnStage *st, const SiftManifestRead *mr, int *nruns)
 {
 	DelRun	   *runs = palloc(Max(st->ndels, 1) * sizeof(DelRun));
 	int			m = 0;
+	int			ordered;
 
 	*nruns = 0;
-	qsort(st->dels, st->ndels, sizeof(SiftStageDel), del_cmp);
+	for (ordered = 1; ordered < st->ndels && del_cmp(&st->dels[ordered - 1], &st->dels[ordered]) < 0; ordered++)
+		;
+	if (ordered < st->ndels)
+		qsort(st->dels, st->ndels, sizeof(SiftStageDel), del_cmp);
 	for (int i = 0, j; i < st->ndels; i = j)
 	{
 		while (m + 1 < mr->n && memcmp(mr->entries[m + 1].key_lo, st->dels[i].key, SIFT_BOUND_BYTES) <= 0)

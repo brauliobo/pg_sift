@@ -8,6 +8,7 @@
 #include "core/host.h"
 
 #include "col/fsst.h"
+#include "core/hash.h"
 #include "core/par/sbuf.h"
 
 #define GENERATIONS		5
@@ -170,13 +171,53 @@ cand_by_gain(const void *a, const void *b)
 	return cand_by_bytes(b, a);
 }
 
-static int
-pair_cmp(const void *a, const void *b)
+typedef struct PairCount
 {
-	uint32		x = *(const uint32 *) a,
-				y = *(const uint32 *) b;
+	uint32		key;
+	uint32		count;
+} PairCount;
 
-	return x < y ? -1 : x > y;
+typedef struct PairCounts
+{
+	PairCount  *slots;
+	uint32		cap;
+	uint32		used;
+} PairCounts;
+
+static PairCount *
+pair_slot(const PairCounts *p, uint32 key)
+{
+	uint32		mask = p->cap - 1;
+	uint32		i = (uint32) (sift_fib64(key) >> 32) & mask;
+
+	while (p->slots[i].count != 0 && p->slots[i].key != key)
+		i = (i + 1) & mask;
+	return &p->slots[i];
+}
+
+static void
+pair_add(PairCounts *p, uint32 key)
+{
+	PairCount  *slot = pair_slot(p, key);
+
+	if (slot->count == 0)
+	{
+		if (p->used == p->cap / 2)
+		{
+			PairCounts	old = *p;
+
+			p->cap *= 2;
+			p->slots = sift_alloc0(p->cap * sizeof(PairCount));
+			for (uint32 i = 0; i < old.cap; i++)
+				if (old.slots[i].count != 0)
+					*pair_slot(p, old.slots[i].key) = old.slots[i];
+			sift_free(old.slots);
+			slot = pair_slot(p, key);
+		}
+		slot->key = key;
+		p->used++;
+	}
+	slot->count++;
 }
 
 typedef struct Sample
@@ -222,9 +263,9 @@ id_bytes(const SiftFsst *t, uint32 id, uint8 *out)
 		out[0] = (uint8) (id - LITERAL);
 }
 
-/* The coded size of the sample, and with count the symbols and pairs it used (pairs: n entries of prev << 10 | id, at most as many as the sample has codes) */
+/* The coded size of the sample, and optionally the counts of the symbols and pairs it used */
 static uint64
-code_sample(const SiftFsst *t, const Sample *sm, uint32 *single, uint32 *pairs, uint32 *npairs)
+code_sample(const SiftFsst *t, const Sample *sm, uint32 *single, PairCounts *pairs)
 {
 	uint64		coded = 0;
 
@@ -244,7 +285,7 @@ code_sample(const SiftFsst *t, const Sample *sm, uint32 *single, uint32 *pairs, 
 			{
 				single[id]++;
 				if (prev != IDS && id_len(t, prev) + l <= SIFT_FSST_SYMBOL_BYTES)
-					pairs[(*npairs)++] = prev << 10 | id;
+					pair_add(pairs, prev * IDS + id);
 			}
 			prev = id;
 			i += l;
@@ -264,38 +305,34 @@ add_cand(Cand *c, uint32 n, const uint8 *bytes, uint32 len, uint64 gain)
 static void
 next_table(SiftFsst *t, const Sample *sm)
 {
-	uint32	   *single = sift_alloc0(IDS * sizeof(uint32)),
-			   *pairs = sift_alloc((sm->bytes + 1) * sizeof(uint32));
-	uint32		npairs = 0,
-				nc = 0,
+	uint32		single[IDS] = {0};
+	PairCounts	pairs = {.cap = IDS};
+	uint32		nc = 0,
 				m = 0;
 	Cand	   *c;
 	uint8		b[SIFT_FSST_SYMBOL_BYTES];
 
-	(void) code_sample(t, sm, single, pairs, &npairs);
-	qsort(pairs, npairs, sizeof(uint32), pair_cmp);
-	c = sift_alloc((IDS + npairs + 1) * sizeof(Cand));
+	pairs.slots = sift_alloc0(pairs.cap * sizeof(PairCount));
+	(void) code_sample(t, sm, single, &pairs);
+	c = sift_alloc((IDS + pairs.used) * sizeof(Cand));
 	for (uint32 id = 0; id < IDS; id++)
 		if (single[id] > 0)
 		{
 			id_bytes(t, id, b);
 			nc = add_cand(c, nc, b, id_len(t, id), (uint64) single[id] * id_len(t, id));
 		}
-	for (uint32 i = 0; i < npairs;)
-	{
-		uint32		j = i,
-					la,
-					lb;
+	for (uint32 i = 0; i < pairs.cap; i++)
+		if (pairs.slots[i].count != 0)
+		{
+			uint32		a = pairs.slots[i].key / IDS,
+						z = pairs.slots[i].key % IDS;
+			uint32		la = id_len(t, a),
+						lz = id_len(t, z);
 
-		while (j < npairs && pairs[j] == pairs[i])
-			j++;
-		la = id_len(t, pairs[i] >> 10);
-		lb = id_len(t, pairs[i] & 1023);
-		id_bytes(t, pairs[i] >> 10, b);
-		id_bytes(t, pairs[i] & 1023, b + la);
-		nc = add_cand(c, nc, b, la + lb, (uint64) (j - i) * (la + lb));
-		i = j;
-	}
+			id_bytes(t, a, b);
+			id_bytes(t, z, b + la);
+			nc = add_cand(c, nc, b, la + lz, (uint64) pairs.slots[i].count * (la + lz));
+		}
 	qsort(c, nc, sizeof(Cand), cand_by_bytes);
 	for (uint32 i = 0; i < nc; i++)
 		if (m > 0 && c[m - 1].len == c[i].len && c[m - 1].key == c[i].key)
@@ -311,8 +348,7 @@ next_table(SiftFsst *t, const Sample *sm)
 		set_symbol(t, i, b, c[i].len);
 	}
 	index_table(t);
-	sift_free(single);
-	sift_free(pairs);
+	sift_free(pairs.slots);
 	sift_free(c);
 }
 
@@ -326,7 +362,7 @@ sift_fsst_train(SiftFsst *t, const char *const *p, const uint32 *len, uint32 n)
 	index_table(t);
 	for (int g = 0; g < GENERATIONS && sm.bytes > 0; g++)
 		next_table(t, &sm);
-	coded = sm.bytes > 0 ? code_sample(t, &sm, NULL, NULL, NULL) : 0;
+	coded = sm.bytes > 0 ? code_sample(t, &sm, NULL, NULL) : 0;
 	sift_free(sm.p);
 	sift_free(sm.len);
 	return sm.bytes > 0 ? (uint32) (coded * 1000 / sm.bytes) : 1000;
