@@ -150,10 +150,10 @@ sift_test_v1_topn(PG_FUNCTION_ARGS)
 	Relation	heap = is_table ? rel : table_open(rel->rd_index->indrelid, AccessShareLock);
 	const AttrNumber heap_att = is_table ? att : rel->rd_index->indkey.values[att - 1];
 	const Oid	typid = TupleDescAttr(RelationGetDescr(heap), heap_att - 1)->atttypid;
-	SiftV6Spec *spec = palloc0(sizeof(SiftV6Spec));
-	SiftV6ScanStats stats = {0};
+	SiftAggSpec *spec = palloc0(sizeof(SiftAggSpec));
+	SiftAggScanStats stats = {0};
 	ScanKeyData key = {0};
-	SiftV6Rows *rows;
+	SiftAggRows *rows;
 	IndexFetchTableData *fetch;
 	TupleTableSlot *slot;
 	Oid			outfn;
@@ -163,9 +163,9 @@ sift_test_v1_topn(PG_FUNCTION_ARGS)
 	int			rank = 0;
 
 	InitMaterializedSRF(fcinfo, 0);
-	*spec = (SiftV6Spec) {.relid = relid,.is_table = is_table,.nkeys = 1,.key = palloc0(sizeof(SiftV6Col)),.rows = true,.topk = k,.ntopk = 1};
-	spec->key[0] = (SiftV6Col) {.attno = att,.typid = typid};
-	spec->topk_item[0] = (SiftV6TopKItem) {.pos = 0,.sortop = order_op(typid, desc),.collid = typid == TEXTOID ? DEFAULT_COLLATION_OID : InvalidOid,.nulls_first = nulls_first};
+	*spec = (SiftAggSpec) {.relid = relid,.is_table = is_table,.nkeys = 1,.key = palloc0(sizeof(SiftAggCol)),.rows = true,.topk = k,.ntopk = 1};
+	spec->key[0] = (SiftAggCol) {.attno = att,.typid = typid};
+	spec->topk_item[0] = (SiftAggTopKItem) {.pos = 0,.sortop = order_op(typid, desc),.collid = typid == TEXTOID ? DEFAULT_COLLATION_OID : InvalidOid,.nulls_first = nulls_first};
 	if (!PG_ARGISNULL(6) && is_table)
 		spec->indexqual = index_qual_gt(att, typid, PG_GETARG_INT64(6));
 	else if (!PG_ARGISNULL(6))
@@ -225,31 +225,31 @@ sift_test_v1_unnest(PG_FUNCTION_ARGS)
 	const Oid	atype = TupleDescAttr(RelationGetDescr(heap), heap_att - 1)->atttypid;
 	const Oid	etype = recordset ? INT4OID : get_element_type(atype);
 	const Oid	gtype = group_att > 0 ? TupleDescAttr(RelationGetDescr(heap), (is_table ? group_att : rel->rd_index->indkey.values[group_att - 1]) - 1)->atttypid : InvalidOid;
-	SiftV6Spec *spec = palloc0(sizeof(SiftV6Spec));
-	SiftV6Ext  *x = palloc0(sizeof(SiftV6Ext));
+	SiftAggSpec *spec = palloc0(sizeof(SiftAggSpec));
+	SiftAggExt  *x = palloc0(sizeof(SiftAggExt));
 	PlanState  *node = (PlanState *) makeNode(CustomScanState);
-	SiftV6ScanStats stats = {0};
+	SiftAggScanStats stats = {0};
 	const int	nelem = recordset ? 2 : 1;
 	const int	nkeys = nelem + (group_att > 0 ? 1 : 0);
 	TupleDesc	desc = CreateTemplateTupleDesc(nkeys + 1);
-	SiftV6Group *g;
+	SiftAggGroup *g;
 	Datum		values[4];
 	bool		nulls[4];
 	int			at = 0;
 
 	InitMaterializedSRF(fcinfo, 0);
 	x->unnest = true;
-	x->elem = (SiftV6XElem) {.fn = recordset ? SV6E_RECORDSET : SV6E_UNNEST,.attno = att,.type = etype,.left = left,.ncols = recordset ? 2 : 1};
+	x->elem = (SiftAggXElem) {.fn = recordset ? SAGG_E_RECORDSET : SAGG_E_UNNEST,.attno = att,.type = etype,.left = left,.ncols = recordset ? 2 : 1};
 	x->elem.col_type[0] = etype;
 	x->elem.col_type[1] = TEXTOID;
 	if (recordset)
 		x->elem_names = list_make2(makeString("a"), makeString("b"));
-	*spec = (SiftV6Spec) {.relid = relid,.is_table = is_table,.nkeys = nkeys,.key = palloc0(nkeys * sizeof(SiftV6Col)),.naggs = 1,.agg = palloc0(sizeof(SiftV6Agg)),.ext = x};
-	spec->agg[0] = (SiftV6Agg) {.kind = SV6_COUNT_STAR,.restype = INT8OID};
+	*spec = (SiftAggSpec) {.relid = relid,.is_table = is_table,.nkeys = nkeys,.key = palloc0(nkeys * sizeof(SiftAggCol)),.naggs = 1,.agg = palloc0(sizeof(SiftAggCall)),.ext = x};
+	spec->agg[0] = (SiftAggCall) {.kind = SAGG_COUNT_STAR,.restype = INT8OID};
 	if (group_att > 0)
-		spec->key[at++] = (SiftV6Col) {.attno = group_att,.typid = gtype};
+		spec->key[at++] = (SiftAggCol) {.attno = group_att,.typid = gtype};
 	for (int c = 0; c < nelem; c++)
-		spec->key[at++] = (SiftV6Col) {.src = SV6SRC_ELEM,.slot = c,.typid = x->elem.col_type[c]};
+		spec->key[at++] = (SiftAggCol) {.src = SAGG_SRC_ELEM,.slot = c,.typid = x->elem.col_type[c]};
 	for (int i = 0; i < nkeys; i++)
 		TupleDescInitEntry(desc, i + 1, NULL, spec->key[i].typid, -1, 0);
 	TupleDescInitEntry(desc, nkeys + 1, NULL, INT8OID, -1, 0);
@@ -323,9 +323,9 @@ sift_test_v1_match(PG_FUNCTION_ARGS)
 	const bool	is_table = PG_GETARG_BOOL(1);
 	const int	att = PG_GETARG_INT32(2);
 	Relation	rel = is_table ? table_open(sift_rel_must_exist(relid), AccessShareLock) : index_open(sift_rel_must_exist(relid), AccessShareLock);
-	SiftV6Input in;
-	SiftV6Source *src;
-	SiftV6Batch b;
+	SiftAggInput in;
+	SiftAggSource *src;
+	SiftAggBatch b;
 	const AttrNumber heap_att = is_table ? att : rel->rd_index->indkey.values[att - 1];
 
 	ops_of(relid, is_table);
@@ -334,7 +334,7 @@ sift_test_v1_match(PG_FUNCTION_ARGS)
 		sift_v6_input_init_table(&in, rel);
 	else
 		sift_v6_input_init_rel(&in, rel);
-	in.col[0] = (SiftV6InCol) {.attno = att,.typid = INT4OID,.type = SVEC_I32};
+	in.col[0] = (SiftAggInCol) {.attno = att,.typid = INT4OID,.type = SVEC_I32};
 	in.ncols = 1;
 	src = sift_v1_source_open(CurrentMemoryContext, GetActiveSnapshot(), &in, NULL, &(SiftV1Scan) {.keep = match_set(PG_GETARG_ARRAYTYPE_P(3))});
 	while (src->next(src, &b))

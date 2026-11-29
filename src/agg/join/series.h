@@ -1,6 +1,6 @@
 /*
  * agg/join/series.h - CROSS JOIN LATERAL generate_series(lo, hi[, step]) of the fact row (or LEFT JOIN LATERAL ... ON true) as the pairs of (row, value) the pipe makes from the bounds each
- * row has (SiftV6Ext.series): the values of the series of a row are no column of any store, so every format joins them the same way. The planner's side is agg/join/series_plan.h.
+ * row has (SiftAggExt.series): the values of the series of a row are no column of any store, so every format joins them the same way. The planner's side is agg/join/series_plan.h.
  *
  * The values are those of PostgreSQL's generate_series of the type: lo, lo + step .. while within hi, the last one before the next would leave the type; a NULL bound gives none, and so does an
  * empty range (lo past hi in the direction of step).

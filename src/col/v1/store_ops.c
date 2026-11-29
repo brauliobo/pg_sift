@@ -147,18 +147,18 @@ datum_by_value(const SiftSrcLeaf *l, Oid typid)
 }
 
 static bool
-leaf_serves(const SiftSrcLeaf *l, Oid typid, SiftV6Class cls)
+leaf_serves(const SiftSrcLeaf *l, Oid typid, SiftAggClass cls)
 {
 	if (l->wide || l->arrhead)
-		return cls == SV6C_DATUM && !l->noimage && l->vtype == SCV_CODE;
-	if (cls == SV6C_DATUM)
+		return cls == SAGG_C_DATUM && !l->noimage && l->vtype == SCV_CODE;
+	if (cls == SAGG_C_DATUM)
 		return datum_by_value(l, typid);
-	return cls == SV6C_F64 ? l->vtype == SCV_F64 : cls == SV6C_TEXT ? l->vtype == SCV_CODE :
-		(cls == SV6C_I32 || cls == SV6C_I64 || cls == SV6C_BOOL) && (l->vtype == SCV_I32 || l->vtype == SCV_I64);
+	return cls == SAGG_C_F64 ? l->vtype == SCV_F64 : cls == SAGG_C_TEXT ? l->vtype == SCV_CODE :
+		(cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL) && (l->vtype == SCV_I32 || l->vtype == SCV_I64);
 }
 
-static const SiftV6Class vec_class[] = {[SVEC_BOOL] = SV6C_BOOL,[SVEC_I32] = SV6C_I32,[SVEC_I64] = SV6C_I64,[SVEC_NUM64] = SV6C_I64,[SVEC_F64] = SV6C_F64,
-	[SVEC_STRVIEW] = SV6C_TEXT,[SVEC_DATUM] = SV6C_DATUM};
+static const SiftAggClass vec_class[] = {[SVEC_BOOL] = SAGG_C_BOOL,[SVEC_I32] = SAGG_C_I32,[SVEC_I64] = SAGG_C_I64,[SVEC_NUM64] = SAGG_C_I64,[SVEC_F64] = SAGG_C_F64,
+	[SVEC_STRVIEW] = SAGG_C_TEXT,[SVEC_DATUM] = SAGG_C_DATUM};
 
 /* ---- what the format tells the planner ---- */
 
@@ -322,9 +322,9 @@ v1_leaf_holds(Oid relid, bool is_table, int att, int cls)
 {
 	const SiftV1Rel r = sift_v1_rel_open(relid, is_table);
 	const SiftSrcLayout *lay = sift_v1_reader_of(is_table)->layout(r.rel);
-	const SiftSrcLeaf *l = cls == SV6C_DATUM ? datum_head(lay, att) : sift_v1_att_leaf(lay, att);
-	const bool	holds = (cls == SV6C_DATUM && doc_holds(lay, att)) ||
-		(l != NULL && leaf_serves(l, sift_v1_att_typid(lay, att), (SiftV6Class) cls) && leaf_complete(&r, is_table, att, l));
+	const SiftSrcLeaf *l = cls == SAGG_C_DATUM ? datum_head(lay, att) : sift_v1_att_leaf(lay, att);
+	const bool	holds = (cls == SAGG_C_DATUM && doc_holds(lay, att)) ||
+		(l != NULL && leaf_serves(l, sift_v1_att_typid(lay, att), (SiftAggClass) cls) && leaf_complete(&r, is_table, att, l));
 
 	sift_v1_rel_close(&r);
 	return holds;
@@ -601,13 +601,13 @@ batch_fill(SiftV1Src *s)
 }
 
 static bool
-next_batch(SiftV1Src *s, SiftV6Batch *out)
+next_batch(SiftV1Src *s, SiftAggBatch *out)
 {
 	int			n;
 
 	while ((n = batch_fill(s)) > 0)
 	{
-		*out = (SiftV6Batch) {.n = (uint16) n,.col = s->vec,.masks = s->masks,.tag = s->tag};
+		*out = (SiftAggBatch) {.n = (uint16) n,.col = s->vec,.masks = s->masks,.tag = s->tag};
 		if (s->bridge != NULL && !sift_v1_src_bridge_narrow(s, out))
 			continue;
 		if (s->quals != NULL)
@@ -630,7 +630,7 @@ next_batch(SiftV1Src *s, SiftV6Batch *out)
 
 /* the decoders of the units report damage against the relation of the scope (core/damage.h): the one the source reads, as its open does */
 static bool
-v1_next(SiftV6Source *base, SiftV6Batch *out)
+v1_next(SiftAggSource *base, SiftAggBatch *out)
 {
 	SiftV1Src	   *s = (SiftV1Src *) base;
 	SiftErrCtx	ctx;
@@ -643,7 +643,7 @@ v1_next(SiftV6Source *base, SiftV6Batch *out)
 }
 
 bool
-sift_v1_src_fetch(SiftV6Source *base, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
+sift_v1_src_fetch(SiftAggSource *base, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
 {
 	SiftV1Src	   *s = (SiftV1Src *) base;
 
@@ -655,7 +655,7 @@ sift_v1_src_fetch(SiftV6Source *base, uint64 tag, const AttrNumber *attnos, int 
 }
 
 static void
-v1_granules(SiftV6Source *base, SiftV6GranCounts *out)
+v1_granules(SiftAggSource *base, SiftAggGranCounts *out)
 {
 	SiftV1Src	   *s = (SiftV1Src *) base;
 
@@ -668,7 +668,7 @@ v1_granules(SiftV6Source *base, SiftV6GranCounts *out)
 }
 
 static void
-v1_close(SiftV6Source *base)
+v1_close(SiftAggSource *base)
 {
 	SiftV1Src	   *s = (SiftV1Src *) base;
 
@@ -693,9 +693,9 @@ read_slot(SiftV1Src *s, const SiftSrcLeaf *l)
 }
 
 static const SiftSrcLeaf *
-input_leaf(const SiftV1Src *s, int att, SiftV6Class cls)
+input_leaf(const SiftV1Src *s, int att, SiftAggClass cls)
 {
-	const SiftSrcLeaf *l = cls == SV6C_DATUM ? datum_head(s->lay, att) : sift_v1_att_leaf(s->lay, att);
+	const SiftSrcLeaf *l = cls == SAGG_C_DATUM ? datum_head(s->lay, att) : sift_v1_att_leaf(s->lay, att);
 
 	SIFT_INVARIANT(l != NULL && leaf_serves(l, sift_v1_att_typid(s->lay, att), cls), "attribute %d of relation %u is not a leaf Format 1 decodes as class %d", att, s->in.indexoid, (int) cls);
 	return l;
@@ -712,7 +712,7 @@ alloc_column(SiftV1Src *s, int i, size_t width)
 static void
 bind_doc(SiftV1Src *s, int i)
 {
-	SiftV6InCol *c = &s->in.col[i];
+	SiftAggInCol *c = &s->in.col[i];
 
 	SIFT_INVARIANT(doc_holds(s->lay, c->attno), "attribute %d of relation %u is not a jsonb document Format 1 reads from the heap row", c->attno, s->in.indexoid);
 	c->typid = JSONBOID;
@@ -744,7 +744,7 @@ bind_type(SiftV1Src *s, int i)
 static void
 bind_member(SiftV1Src *s, int i)
 {
-	const SiftV6InCol *c = &s->in.col[i];
+	const SiftAggInCol *c = &s->in.col[i];
 	SiftV1Member *m = sift_v1_member_new(s->cx, s->lay, c->attno - SIFT_AGG_JLEAF_VATT, c->path);
 
 	for (int part = 0; part < 3; part++)
@@ -757,7 +757,7 @@ bind_member(SiftV1Src *s, int i)
 static void
 bind_column(SiftV1Src *s, int i)
 {
-	SiftV6InCol *c = &s->in.col[i];
+	SiftAggInCol *c = &s->in.col[i];
 	const bool	held = sift_v6_vatt_is_held(c->attno);
 	const int	att = held ? SIFT_AGG_JLEAF_VATT + sift_v6_vatt_leaf(c->attno) : c->attno;
 	const SiftSrcLeaf *l;
@@ -821,7 +821,7 @@ bind_columns(SiftV1Src *s)
 	for (int m = 0; m < s->in.nmasks; m++)
 	{
 		SIFT_INVARIANT(s->in.mask[m].key == NULL, "a source of relation %u was asked for the keys of a document", s->in.indexoid);
-		s->mask_leaf[m] = input_leaf(s, s->in.mask[m].attno, SV6C_BOOL);
+		s->mask_leaf[m] = input_leaf(s, s->in.mask[m].attno, SAGG_C_BOOL);
 		s->mask_read[m] = read_slot(s, s->mask_leaf[m]);
 		s->mbits[m] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
 		s->mvalid[m] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
@@ -889,8 +889,8 @@ open_reader(SiftV1Src *s, const SiftV1Range *range)
 								 k.nbound > 0 && sift_col_key_range_by(s->rels.rel, bound_keys, &k, &keys) ? &keys : NULL);
 }
 
-SiftV6Source *
-sift_v1_source_open(MemoryContext parent, Snapshot snap, const SiftV6Input *in, const SiftV6Vexpr *quals, const SiftV1Scan *scan)
+SiftAggSource *
+sift_v1_source_open(MemoryContext parent, Snapshot snap, const SiftAggInput *in, const SiftAggVexpr *quals, const SiftV1Scan *scan)
 {
 	const SiftV1Scan none = {0};
 	const SiftV1Range *range;
@@ -936,12 +936,12 @@ sift_v1_source_open(MemoryContext parent, Snapshot snap, const SiftV6Input *in, 
 	sift_v1_src_prune_begin(s, scan);
 	sift_errctx_pop(&ctx);
 	MemoryContextSwitchTo(old);
-	s->base = (SiftV6Source) {.next = v1_next,.fetch = sift_v1_src_fetch,.close = v1_close,.granules = v1_granules,.raise = sift_v1_src_raise};
+	s->base = (SiftAggSource) {.next = v1_next,.fetch = sift_v1_src_fetch,.close = v1_close,.granules = v1_granules,.raise = sift_v1_src_raise};
 	return &s->base;
 }
 
-static SiftV6Source *
-v1_open(EState *estate, const SiftV6Input *in, const SiftV6Vexpr *quals, bool sorted)
+static SiftAggSource *
+v1_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)
 {
 	SIFT_INVARIANT(!sorted, "Format 1 sorts nothing: a sorted source of relation %u was asked for", in->indexoid);
 	return sift_v1_source_open(estate->es_query_cxt, estate->es_snapshot, in, quals, NULL);

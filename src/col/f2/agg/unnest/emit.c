@@ -18,7 +18,7 @@ cell_f64(const SiftVec *v, bool f64, uint32 r)
 static void
 arith_pairs(UnRun *u, int k, uint32 m)
 {
-	const SiftV6Derive *d = &u->spec->derive[k];
+	const SiftAggDerive *d = &u->spec->derive[k];
 	const UnArith *ar = &u->arith[k];
 	const int	slot = u->ncols + u->nel + k;
 	double	   *out = u->out_data[slot];
@@ -117,7 +117,7 @@ run_pairs(UnRun *u, uint32 m)
 }
 
 void
-sift_f2_unnest_emit_cells(UnRun *u, const SiftVec *ev, const uint64 *keep, const V6Acc *acc, uint32 m)
+sift_f2_unnest_emit_cells(UnRun *u, const SiftVec *ev, const uint64 *keep, const AggAcc *acc, uint32 m)
 {
 	SiftBatchSel *bs = &u->obs;
 
@@ -447,7 +447,7 @@ heap_flags(UnRun *u, bool *yes, bool *known, ErrorData **err)
 }
 
 static bool
-need_met(const SiftV6XTest *xt, bool yes, bool known)
+need_met(const SiftAggXTest *xt, bool yes, bool known)
 {
 	return xt->need == 0 || (xt->need == 1 ? yes : xt->nullable ? known && !yes : !yes);
 }

@@ -37,11 +37,11 @@ extern bool sift_win_regroup_type_ok(SiftVecType t);
 
 /* Whether rows of the columns of the input (and of these Vars of the table, which join them) in that many partitions are held within max_bytes, keeping the first keep rows of each
  * (0: all of them): the planner's estimate */
-extern bool sift_win_regroup_fits(const SiftV6Input *input, const List *vars, double rows, double groups, uint64 keep, uint64 max_bytes);
+extern bool sift_win_regroup_fits(const SiftAggInput *input, const List *vars, double rows, double groups, uint64 keep, uint64 max_bytes);
 
 /* The source over in (closed with it); the batches live until the next call */
-extern SiftV6Source *sift_win_regroup_open(MemoryContext cx, SiftV6Source *in, const SiftWinRegroupSpec *spec);
+extern SiftAggSource *sift_win_regroup_open(MemoryContext cx, SiftAggSource *in, const SiftWinRegroupSpec *spec);
 /* The same over the columns of the input, by the partition and order keys of the window spec */
-extern SiftV6Source *sift_win_regroup_over(MemoryContext cx, SiftV6Source *src, const SiftV6Input *in, const SiftV6WindowSpec *spec, uint64 max_bytes);
+extern SiftAggSource *sift_win_regroup_over(MemoryContext cx, SiftAggSource *src, const SiftAggInput *in, const SiftAggWindowSpec *spec, uint64 max_bytes);
 
 #endif							/* SIFT_AGG_WIN_PAR_H */

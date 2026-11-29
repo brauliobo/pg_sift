@@ -12,7 +12,7 @@
 uint16
 sift_f2_unnest_vet_rows(UnRun *u, const SiftF2ExtBatch *b)
 {
-	const SiftV6Spec *s = u->spec;
+	const SiftAggSpec *s = u->spec;
 
 	if (s->tid_range && sift_v6_tid_mask(&u->vet, s->tid_lo, s->tid_hi, b->tid, 0, b->n, &u->bs) == 0)
 		return 0;
@@ -74,11 +74,11 @@ typedef struct BqCols
 } BqCols;
 
 static const SiftVec *
-bq_col(void *arg, const SiftV6InCol *c)
+bq_col(void *arg, const SiftAggInCol *c)
 {
 	BqCols	   *b = arg;
 	UnRun	   *u = b->u;
-	const SiftV6Col col = sift_v6_vatt_is_json(c->attno) ? sift_v6_spec_vatt_col(u->spec, c->attno, c->typid, c->scale) : (SiftV6Col) {.attno = c->attno,.typid = c->typid,.scale = c->scale};
+	const SiftAggCol col = sift_v6_vatt_is_json(c->attno) ? sift_v6_spec_vatt_col(u->spec, c->attno, c->typid, c->scale) : (SiftAggCol) {.attno = c->attno,.typid = c->typid,.scale = c->scale};
 
 	u->bqcol[u->nbq] = sift_v6_unnest_cardinality_input(&u->x->elem, c) ? -1 : sift_f2_unnest_col_index(u, b->r, &col, false);
 	return &u->bqv[u->nbq++];
@@ -89,7 +89,7 @@ void
 sift_f2_unnest_setup_bq(UnRun *u, const UnLeaves *r)
 {
 	BqCols		cols = {u, r};
-	SiftV6Input in;
+	SiftAggInput in;
 
 	if (u->spec->vqual == NIL)
 		return;

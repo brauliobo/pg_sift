@@ -354,7 +354,7 @@ join_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 
 /* ---- the node ---- */
 
-typedef struct V6Join
+typedef struct AggJoin
 {
 	CustomScanState css;
 	SiftJoinType type;
@@ -386,12 +386,12 @@ typedef struct V6Join
 	SiftGraceStats stats;
 	Datum	   *vals;
 	bool	   *nulls;
-} V6Join;
+} AggJoin;
 
 static void
 join_begin(CustomScanState *node, EState *estate, int eflags)
 {
-	V6Join	   *st = (V6Join *) node;
+	AggJoin	   *st = (AggJoin *) node;
 	const CustomScan *cs = (const CustomScan *) node->ss.ps.plan;
 	const List *ints = linitial(cs->custom_private);
 	int			at = 4;
@@ -439,7 +439,7 @@ load_side(MemoryContext cx, TupleTableSlot *slot, MinimalTuple *buf, Size *cap, 
 static void
 join_emit(void *arg, const uint8 *probe, uint32 plen, const uint8 *build, uint32 blen)
 {
-	V6Join	   *st = arg;
+	AggJoin	   *st = arg;
 	MemoryContext old = MemoryContextSwitchTo(st->row_cx);
 
 	load_side(st->cx, st->oslot, &st->pbuf, &st->pcap, probe, plen);
@@ -460,7 +460,7 @@ join_emit(void *arg, const uint8 *probe, uint32 plen, const uint8 *build, uint32
 
 /* the key of the tuple in the slot as bytes: true when a column of it is NULL, which no key equals */
 static bool
-key_of(V6Join *st, TupleTableSlot *slot, int side)
+key_of(AggJoin *st, TupleTableSlot *slot, int side)
 {
 	Datum		d[JOIN_MAX_KEYS];
 	bool		n[JOIN_MAX_KEYS];
@@ -483,7 +483,7 @@ key_of(V6Join *st, TupleTableSlot *slot, int side)
 
 /* the tuple of the child as a row of the join: the build side into the table, the probe side joined to it (what it matches is made into rows by join_emit); the key and the copy of the tuple die with the row, what the join allocates (the files of its partitions) lives with the join */
 static void
-take_row(V6Join *st, TupleTableSlot *slot, bool build)
+take_row(AggJoin *st, TupleTableSlot *slot, bool build)
 {
 	MemoryContext old = MemoryContextSwitchTo(st->css.ss.ps.ps_ExprContext->ecxt_per_tuple_memory);
 	bool		free_mt;
@@ -510,7 +510,7 @@ queue_begin(EState *estate)
 }
 
 static void
-join_start(V6Join *st, EState *estate)
+join_start(AggJoin *st, EState *estate)
 {
 	TupleTableSlot *slot = NULL;
 
@@ -529,7 +529,7 @@ join_start(V6Join *st, EState *estate)
 }
 
 static void
-join_probe_done(V6Join *st)
+join_probe_done(AggJoin *st)
 {
 	st->stats = *sift_gjoin_stats(st->gj);
 	sift_gjoin_free(st->gj);
@@ -542,7 +542,7 @@ join_probe_done(V6Join *st)
 #define JOIN_BATCH	1024
 
 static void
-join_fill(V6Join *st)
+join_fill(AggJoin *st)
 {
 	while (st->nwr < JOIN_BATCH && !st->probed)
 	{
@@ -569,7 +569,7 @@ join_fill(V6Join *st)
 static TupleTableSlot *
 join_next(ScanState *ss)
 {
-	V6Join	   *st = (V6Join *) ss;
+	AggJoin	   *st = (AggJoin *) ss;
 
 	if (!st->started)
 		join_start(st, ss->ps.state);
@@ -599,7 +599,7 @@ join_exec(CustomScanState *node)
 }
 
 static void
-join_reset(V6Join *st)
+join_reset(AggJoin *st)
 {
 	if (st->rd != NULL)
 		tuplestore_end(st->rd);
@@ -621,7 +621,7 @@ join_reset(V6Join *st)
 static void
 join_end(CustomScanState *node)
 {
-	V6Join	   *st = (V6Join *) node;
+	AggJoin	   *st = (AggJoin *) node;
 
 	join_reset(st);
 	ExecDropSingleTupleTableSlot(st->oslot);
@@ -634,7 +634,7 @@ join_end(CustomScanState *node)
 static void
 join_rescan(CustomScanState *node)
 {
-	V6Join	   *st = (V6Join *) node;
+	AggJoin	   *st = (AggJoin *) node;
 
 	foreach_ptr(PlanState, child, node->custom_ps)
 	{
@@ -649,7 +649,7 @@ join_rescan(CustomScanState *node)
 static void
 join_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 {
-	V6Join	   *st = (V6Join *) node;
+	AggJoin	   *st = (AggJoin *) node;
 	static const char *const names[] = {"Inner", "Left", "Semi", "Anti"};
 
 	ExplainPropertyText("Join Type", names[st->type], es);
@@ -677,7 +677,7 @@ static const CustomExecMethods join_exec_methods = {
 static Node *
 join_create_state(CustomScan *cscan)
 {
-	V6Join	   *st = (V6Join *) newNode(sizeof(V6Join), T_CustomScanState);
+	AggJoin	   *st = (AggJoin *) newNode(sizeof(AggJoin), T_CustomScanState);
 
 	st->css.methods = &join_exec_methods;
 	st->css.slotOps = &TTSOpsMinimalTuple;

@@ -13,36 +13,36 @@
 #include "agg/par/par.h"
 
 /* every COUNT(DISTINCT) of the spec is of one integer column of a plain GROUP BY: the shapes this path carries */
-extern bool sift_v6_par_dist_lean(const SiftV6Spec *spec);
+extern bool sift_v6_par_dist_lean(const SiftAggSpec *spec);
 
 /* ---- a participant that scans ---- */
 
-typedef struct SiftV6ParDistOut SiftV6ParDistOut;
+typedef struct SiftAggParDistOut SiftAggParDistOut;
 
 /*
  * The state of a participant takes its COUNT(DISTINCT) rows as this: a query of no keys keeps the flat set of the serial run (the values repeat, and the set is small and in the cache), a GROUP BY makes
  * a record of each row at once (a set of pairs is as large as the rows and the owner of a partition, which holds a share of it, counts them in its cache). It is bounded by the share the caller hands it over at.
  */
 /* share: the bytes the participant holds before it hands them over (sift_v6_par_share); the flat sets of a query of no keys have room for that and the values of one more morsel */
-extern SiftV6ParDistOut *sift_v6_par_dist_out_new(SiftV6Group *g, uint64 share);
+extern SiftAggParDistOut *sift_v6_par_dist_out_new(SiftAggGroup *g, uint64 share);
 /* The bytes it holds, and those of the next table a flat set grows into while it takes one more batch: the caller hands the values over before that table passes its share */
-extern uint64 sift_v6_par_dist_load(const SiftV6ParDistOut *o);
+extern uint64 sift_v6_par_dist_load(const SiftAggParDistOut *o);
 /* Everything it holds as records, which are then gone from it */
-extern void sift_v6_par_dist_export(SiftV6ParDistOut *o, SiftV6RecPut put, void *arg);
+extern void sift_v6_par_dist_export(SiftAggParDistOut *o, SiftAggRecPut put, void *arg);
 
 /* ---- the owner of a partition ---- */
 
-typedef struct SiftV6ParDist SiftV6ParDist;
+typedef struct SiftAggParDist SiftAggParDist;
 
-extern SiftV6ParDist *sift_v6_par_dist_new(SiftV6Group *g);
+extern SiftAggParDist *sift_v6_par_dist_new(SiftAggGroup *g);
 /* Takes the record rec (AGGREC_DIST_INT) */
-extern void sift_v6_par_dist_add(SiftV6ParDist *d, const uint8 *rec);
+extern void sift_v6_par_dist_add(SiftAggParDist *d, const uint8 *rec);
 /* The records taken so far are in the sets of the state (the group's finish takes the counts from there) */
-extern void sift_v6_par_dist_flush(SiftV6ParDist *d);
+extern void sift_v6_par_dist_flush(SiftAggParDist *d);
 /* The distinct values of aggregate slot of the set of no keys, final */
-extern uint64 sift_v6_par_dist_count(SiftV6ParDist *d, uint32 slot);
+extern uint64 sift_v6_par_dist_count(SiftAggParDist *d, uint32 slot);
 /* The sets are empty for the records of the next partition */
-extern void sift_v6_par_dist_reset(SiftV6ParDist *d);
+extern void sift_v6_par_dist_reset(SiftAggParDist *d);
 
 /* a record that does not fit a chunk of the partitions is an error that names the way out */
 extern void sift_v6_par_check_record_size(uint32 rlen);

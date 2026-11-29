@@ -33,17 +33,17 @@ plain_leaf(const SiftColDef *d)
 }
 
 static bool
-leaf_serves(const SiftColDef *d, SiftV6Class cls)
+leaf_serves(const SiftColDef *d, SiftAggClass cls)
 {
 	switch (cls)
 	{
-		case SV6C_I32:
-		case SV6C_I64:
-		case SV6C_BOOL:
+		case SAGG_C_I32:
+		case SAGG_C_I64:
+		case SAGG_C_BOOL:
 			return d->store == SIFT_COLS_INT && d->lanes <= 1;
-		case SV6C_F64:
+		case SAGG_C_F64:
 			return d->store == SIFT_COLS_F4 || d->store == SIFT_COLS_F8;
-		case SV6C_TEXT:
+		case SAGG_C_TEXT:
 			return d->store == SIFT_COLS_STR && d->type == SIFT_COLT_TEXT;
 		default:
 			return false;
@@ -65,7 +65,7 @@ sift_f2_v6_order_match(Oid indexoid, int att, bool want_desc, bool want_nulls_fi
 }
 
 bool
-sift_f2_v6_resolve_path(Oid indexoid, int att, const char *path, SiftV6Class cls, int *leaf_out)
+sift_f2_v6_resolve_path(Oid indexoid, int att, const char *path, SiftAggClass cls, int *leaf_out)
 {
 	Relation	ix = index_open(indexoid, AccessShareLock);
 	const SiftColRel *r = sift_col_rel_private(ix, CurrentMemoryContext);
@@ -88,14 +88,14 @@ sift_f2_v6_resolve_path(Oid indexoid, int att, const char *path, SiftV6Class cls
 
 typedef struct F2Run
 {
-	F2V6Part   *part;			/* NULL: the slab */
+	F2AggPart   *part;			/* NULL: the slab */
 	const SiftPartitionEntry *e;
 	MemoryContext cx;			/* the granule in cur, reset when the next is read */
 	uint32		g;				/* the next granule to read */
 	uint32		spans[SIFT_F2_MAX_RANGES][2];	/* the granules the key ranges of the quals can reach: [spans[i][0], spans[i][1]) */
 	int			nspans;
 	int			span;			/* the span of the next granule */
-	F2V6Gran	cur;
+	F2AggGran	cur;
 	int			pos;
 	bool		live;
 	SiftZone  **zones;			/* per bound, the zones of its leaf over the granules; NULL: the part keeps none */
@@ -103,12 +103,12 @@ typedef struct F2Run
 
 struct F2Src
 {
-	SiftV6Source base;
+	SiftAggSource base;
 	MemoryContext cx;
 	MemoryContext batch_cx;		/* the strings a merged batch holds */
-	F2V6Ctx    *c;
-	SiftV6Input in;
-	SiftV6Vexpr quals;
+	F2AggCtx    *c;
+	SiftAggInput in;
+	SiftAggVexpr quals;
 	bool		has_quals;
 	bool		sorted;
 	SiftVexprCtx *vctx;
@@ -121,7 +121,7 @@ struct F2Src
 	SiftF2KeySet keys;			/* the integers of the lead key the bounds of the quals leave */
 	SiftKeyPlan keyplan;		/* and the ranges of the whole key they leave */
 	bool		possible;		/* false: none */
-	SiftV6SkipStats skips;
+	SiftAggSkipStats skips;
 	int			pi;				/* the next partition */
 	MemoryContext part_cx;		/* the runs of the current partition */
 	F2Run	   *runs;			/* the slab and every part of the partition, in part_cx */
@@ -159,7 +159,7 @@ key_set_init(F2Src *s)
 
 	for (int b = 0; f->nkey > 0 && b < s->quals.nbounds; b++)
 	{
-		const SiftV6Bound *bd = &s->quals.bound[b];
+		const SiftAggBound *bd = &s->quals.bound[b];
 
 		if (s->bound_leaf[b] != f->key_cols[0])
 			continue;
@@ -192,7 +192,7 @@ sift_f2_v6_eval_part_meets_keys(const F2Eval *s, const SiftPartDesc *d)
 	return s->possible && sift_f2_part_overlaps(d, &s->keys);
 }
 
-SiftV6SkipStats *
+SiftAggSkipStats *
 sift_f2_v6_eval_skips(F2Eval *s)
 {
 	return &s->skips;
@@ -217,7 +217,7 @@ leaves_of(F2Src *s, const SiftColRel *r, const SiftF2Rel *f)
 	}
 	for (int m = 0; m < s->in.nmasks; m++)
 	{
-		const SiftV6InMask *im = &s->in.mask[m];
+		const SiftAggInMask *im = &s->in.mask[m];
 
 		s->mleaf[m] = im->key == NULL ? r->first[im->attno] : sift_f2_key_leaf(f, im->attno, im->key, strlen(im->key));
 		s->leaves[s->nleaves++] = s->mleaf[m];
@@ -237,7 +237,7 @@ time_window(F2Src *s)
 	for (int b = 0; b < s->quals.nbounds; b++)
 		for (int t = 0; t < SIFT_MANIFEST_TIME_COLS; t++)
 		{
-			const SiftV6Bound *bd = &s->quals.bound[b];
+			const SiftAggBound *bd = &s->quals.bound[b];
 
 			if (f->spec.time_cols[t] != s->bound_leaf[b] + 1)
 				continue;
@@ -255,7 +255,7 @@ sift_f2_v6_ruled_out(const F2Eval *s, SiftZone *const *zones, uint32 g, uint32 n
 {
 	for (int b = 0; b < s->quals.nbounds; b++)
 	{
-		const SiftV6Bound *bd = &s->quals.bound[b];
+		const SiftAggBound *bd = &s->quals.bound[b];
 		const SiftZone *z = zones[b] != NULL ? &zones[b][g] : NULL;
 
 		if (z == NULL || (z->flags & SIFT_ZONE_NONE))
@@ -310,7 +310,7 @@ run_next_granule(F2Src *s, F2Run *r)
 }
 
 static F2Run *
-run_add(F2Src *s, const SiftPartitionEntry *e, F2V6Part *part, const SiftPendDelIndex *px)
+run_add(F2Src *s, const SiftPartitionEntry *e, F2AggPart *part, const SiftPendDelIndex *px)
 {
 	F2Run	   *r = &s->runs[s->nruns++];
 
@@ -392,12 +392,12 @@ set_bit(uint64 *w, int k, bool v)
 
 /* Rows r0 .. r0 + n of granule g into batch rows k0 ..; own_strs: the strings go to memory of the batch (the granule is not there when the batch is given) */
 static void
-fill_rows(F2Src *s, const F2V6Gran *g, int r0, int n, int k0, bool own_strs)
+fill_rows(F2Src *s, const F2AggGran *g, int r0, int n, int k0, bool own_strs)
 {
 	for (int i = 0; i < s->in.ncols; i++)
 	{
 		const ColView *v = &g->views[s->leaf[i]];
-		const SiftV6InCol *ic = &s->in.col[i];
+		const SiftAggInCol *ic = &s->in.col[i];
 
 		if (ic->type == SVEC_DATUM)
 		{
@@ -496,19 +496,19 @@ cover_zone(F2Src *s, int n)
 
 /* The batch of n rows with the rows of live_mask: the quals first, then the heap; false when no row is left */
 static bool
-batch_finish(F2Src *s, int n, SiftV6Batch *out)
+batch_finish(F2Src *s, int n, SiftAggBatch *out)
 {
 	uint16		left;
 
 	for (int i = 0; i < s->in.ncols; i++)
 	{
-		const SiftV6InCol *ic = &s->in.col[i];
+		const SiftAggInCol *ic = &s->in.col[i];
 
 		s->vec[i] = (SiftVec) {.data = s->data[i],.valid = s->valid[i],.nan = s->has_nan[i] ? s->nan[i] : NULL,.len = (uint16) n,.all_valid = false,.dense = true,.type = ic->type,.scale = ic->scale};
 	}
 	for (int m = 0; m < s->in.nmasks; m++)
 		s->masks[m] = (SiftVexprMaskIn) {.bits = s->mbits[m],.valid = s->mvalid[m]};
-	*out = (SiftV6Batch) {.n = (uint16) n,.col = s->vec,.masks = s->masks,.mask = s->live_mask,.tag = s->tag};
+	*out = (SiftAggBatch) {.n = (uint16) n,.col = s->vec,.masks = s->masks,.mask = s->live_mask,.tag = s->tag};
 	cover_zone(s, n);
 	left = sift_v6_vexpr_filter(s->vctx, s->has_quals ? &s->quals : NULL, out, s->mask);
 	for (int w = 0; left > 0 && w < (n + 63) / 64; w++)
@@ -680,7 +680,7 @@ merge_next(F2Src *s)
 }
 
 static bool
-src_next(SiftV6Source *base, SiftV6Batch *out)
+src_next(SiftAggSource *base, SiftAggBatch *out)
 {
 	F2Src	   *s = (F2Src *) base;
 
@@ -697,13 +697,13 @@ src_next(SiftV6Source *base, SiftV6Batch *out)
 }
 
 static bool
-src_fetch(SiftV6Source *base, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
+src_fetch(SiftAggSource *base, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
 {
 	return f2v6_fetch(((F2Src *) base)->c, tag, attnos, n, values, isnull);
 }
 
 static void
-src_close(SiftV6Source *base)
+src_close(SiftAggSource *base)
 {
 	F2Src	   *s = (F2Src *) base;
 
@@ -712,7 +712,7 @@ src_close(SiftV6Source *base)
 }
 
 F2Eval *
-sift_f2_v6_eval_new(MemoryContext cx, F2V6Ctx *c, const SiftV6Input *in, const SiftV6Vexpr *quals, bool sorted)
+sift_f2_v6_eval_new(MemoryContext cx, F2AggCtx *c, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	F2Src	   *s = palloc0(sizeof(F2Src));
@@ -781,10 +781,10 @@ sift_f2_v6_eval_nbounds(const F2Eval *s)
 
 /* The rows of the granule g that cand has (n rows, a bit each) which the quals pass and the heap shows, into pass (the words of cand's size) */
 uint32
-sift_f2_v6_eval_rows(F2Eval *s, const F2V6Gran *g, const uint64 *cand, uint64 *pass)
+sift_f2_v6_eval_rows(F2Eval *s, const F2AggGran *g, const uint64 *cand, uint64 *pass)
 {
 	uint32		total = 0;
-	SiftV6Batch b;
+	SiftAggBatch b;
 
 	memset(pass, 0, (g->n + 63) / 64 * sizeof(uint64));
 	for (int r0 = 0; r0 < g->n; r0 += SIFT_VEC_LEN)
@@ -808,12 +808,12 @@ sift_f2_v6_eval_rows(F2Eval *s, const F2V6Gran *g, const uint64 *cand, uint64 *p
 	return total;
 }
 
-SiftV6Source *
-sift_f2_v6_index_open(EState *estate, const SiftV6Input *in, const SiftV6Vexpr *quals, bool sorted)
+SiftAggSource *
+sift_f2_v6_index_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)
 {
 	MemoryContext cx = sift_mem_allocset_create(estate->es_query_cxt, "sift f2 v6 source");
 	F2Src	   *s = sift_f2_v6_eval_new(cx, f2v6_begin(cx, estate->es_snapshot, in->indexoid), in, quals, sorted);
 
-	s->base = (SiftV6Source) {.next = src_next,.fetch = src_fetch,.close = src_close};
+	s->base = (SiftAggSource) {.next = src_next,.fetch = src_fetch,.close = src_close};
 	return &s->base;
 }

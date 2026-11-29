@@ -17,7 +17,7 @@ run_inset(uint32_t v)
 	int64	   *vals = malloc(sizeof(int64) * v);
 	int64	   *col = malloc(sizeof(int64) * ROWS);
 	uint64	   *keep = malloc(sizeof(uint64) * (BATCH / 64));
-	SiftV6InSet set = {.n = (int) v, .vals = vals};
+	SiftAggInSet set = {.n = (int) v, .vals = vals};
 	uint64_t	left = 0;
 
 	for (uint32_t i = 0; i < v; i++)

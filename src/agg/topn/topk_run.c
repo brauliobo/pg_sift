@@ -17,9 +17,9 @@
 #define INT8_GT_OPERATOR 413
 #define TOPK_RUN		32
 
-struct SiftV6TopKRun
+struct SiftAggTopKRun
 {
-	const SiftV6Spec *spec;
+	const SiftAggSpec *spec;
 	TupleDesc	desc;
 	MemoryContext tmp;
 	SiftGTopK   *heap;
@@ -32,10 +32,10 @@ struct SiftV6TopKRun
 	uint64		put;			/* the candidates it took, some of which a better one pushed out */
 };
 
-SiftV6TopKRun *
-sift_v6_topk_run_new(MemoryContext cx, const SiftV6Spec *spec, TupleDesc desc)
+SiftAggTopKRun *
+sift_v6_topk_run_new(MemoryContext cx, const SiftAggSpec *spec, TupleDesc desc)
 {
-	SiftV6TopKRun *r = MemoryContextAllocZero(cx, sizeof(SiftV6TopKRun));
+	SiftAggTopKRun *r = MemoryContextAllocZero(cx, sizeof(SiftAggTopKRun));
 	const int	n = desc->natts;
 
 	r->spec = spec;
@@ -44,7 +44,7 @@ sift_v6_topk_run_new(MemoryContext cx, const SiftV6Spec *spec, TupleDesc desc)
 	r->tmp = sift_mem_allocset_create(cx, "sift agg v6 top k");
 	r->count_agg = -1;
 	if (spec->ntopk > 0 && spec->topk_item[0].pos >= spec->nkeys && (spec->topk_item[0].sortop == Int8LessOperator || spec->topk_item[0].sortop == INT8_GT_OPERATOR) &&
-		(spec->agg[spec->topk_item[0].pos - spec->nkeys].kind == SV6_COUNT_STAR || spec->agg[spec->topk_item[0].pos - spec->nkeys].kind == SV6_COUNT))
+		(spec->agg[spec->topk_item[0].pos - spec->nkeys].kind == SAGG_COUNT_STAR || spec->agg[spec->topk_item[0].pos - spec->nkeys].kind == SAGG_COUNT))
 	{
 		r->count_agg = spec->topk_item[0].pos - spec->nkeys;
 		r->count_desc = spec->topk_item[0].sortop == INT8_GT_OPERATOR;
@@ -56,7 +56,7 @@ sift_v6_topk_run_new(MemoryContext cx, const SiftV6Spec *spec, TupleDesc desc)
 }
 
 bool
-sift_v6_topk_run_worst(const SiftV6TopKRun *r, int item, Datum *value, bool *isnull)
+sift_v6_topk_run_worst(const SiftAggTopKRun *r, int item, Datum *value, bool *isnull)
 {
 	return sift_gtopk_worst(r->heap, item, value, isnull);
 }
@@ -64,12 +64,12 @@ sift_v6_topk_run_worst(const SiftV6TopKRun *r, int item, Datum *value, bool *isn
 /* a candidate whose sort values are made on demand from a group's slot */
 typedef struct Cand
 {
-	const SiftV6Group *g;
-	const V6Set *set;
+	const SiftAggGroup *g;
+	const AggSet *set;
 	const SiftAggSlot64 *slot;
 	const uint64 *cslot;		/* the slot of the group in the compact table, when it is there (slot is then NULL) */
-	const V6Acc *acc;
-	SiftV6TopKRun *r;
+	const AggAcc *acc;
+	SiftAggTopKRun *r;
 	Datum	   *values;
 	bool	   *isnull;
 	uint32		keys_done;		/* the key columns already in values: the whole tuple of a candidate that stays makes only the others */
@@ -89,7 +89,7 @@ static Datum
 cand_lazy(void *ctx, int item, bool *isnull)
 {
 	Cand	   *c = ctx;
-	const SiftV6Spec *spec = c->g->spec;
+	const SiftAggSpec *spec = c->g->spec;
 	const int	pos = spec->topk_item[item].pos;
 	const int	j = pos - spec->nkeys;
 
@@ -114,7 +114,7 @@ cand_lazy(void *ctx, int item, bool *isnull)
 static void
 cand_whole_tuple(const Cand *c)
 {
-	const SiftV6Spec *spec = c->g->spec;
+	const SiftAggSpec *spec = c->g->spec;
 
 	cand_keys(c, ~c->keys_done);
 	for (int j = 0; j < spec->naggs; j++)
@@ -124,7 +124,7 @@ cand_whole_tuple(const Cand *c)
 
 /* A group is done with: its temporary Datums go with the context every 64 groups, or when it holds 64 kB */
 static inline void
-tmp_release(SiftV6TopKRun *r)
+tmp_release(SiftAggTopKRun *r)
 {
 	if (++r->tmp_uses >= 64 || MemoryContextMemAllocated(r->tmp, false) > 65536)
 	{
@@ -144,7 +144,7 @@ cand_whole(void *ctx, int item, bool *isnull)
 }
 
 static bool
-having_passes(SiftV6TopKRun *r, ExprState *qual, ExprContext *ec, TupleTableSlot *slot, Datum *values, bool *isnull)
+having_passes(SiftAggTopKRun *r, ExprState *qual, ExprContext *ec, TupleTableSlot *slot, Datum *values, bool *isnull)
 {
 	bool		ok;
 
@@ -162,14 +162,14 @@ having_passes(SiftV6TopKRun *r, ExprState *qual, ExprContext *ec, TupleTableSlot
 
 /* a tuple whole: offered whether or not it stays */
 static void
-heap_put(SiftV6TopKRun *r, const Datum *values, const bool *isnull)
+heap_put(SiftAggTopKRun *r, const Datum *values, const bool *isnull)
 {
 	sift_gtopk_put(r->heap, values, isnull);
 	r->put++;
 }
 
 static void
-offer_whole(SiftV6TopKRun *r, Datum *values, bool *isnull, ExprState *qual, ExprContext *ec, TupleTableSlot *slot)
+offer_whole(SiftAggTopKRun *r, Datum *values, bool *isnull, ExprState *qual, ExprContext *ec, TupleTableSlot *slot)
 {
 	Cand		c = {.r = r,.values = values,.isnull = isnull};
 
@@ -182,7 +182,7 @@ offer_whole(SiftV6TopKRun *r, Datum *values, bool *isnull, ExprState *qual, Expr
 }
 
 void
-sift_v6_topk_run_stream(SiftV6TopKRun *r, bool (*next) (void *arg, Datum *values, bool *isnull), void *arg, ExprState *qual, ExprContext *ec, TupleTableSlot *slot)
+sift_v6_topk_run_stream(SiftAggTopKRun *r, bool (*next) (void *arg, Datum *values, bool *isnull), void *arg, ExprState *qual, ExprContext *ec, TupleTableSlot *slot)
 {
 	MemoryContext old = MemoryContextSwitchTo(r->tmp);
 
@@ -204,7 +204,7 @@ typedef struct CountBar
 } CountBar;
 
 static void
-count_bar(const SiftV6TopKRun *r, CountBar *bar)
+count_bar(const SiftAggTopKRun *r, CountBar *bar)
 {
 	Datum		worst;
 	bool		worst_null;
@@ -215,7 +215,7 @@ count_bar(const SiftV6TopKRun *r, CountBar *bar)
 }
 
 static inline bool
-count_loses_n(const SiftV6TopKRun *r, const CountBar *bar, int64 n)
+count_loses_n(const SiftAggTopKRun *r, const CountBar *bar, int64 n)
 {
 	const bool	only = r->spec->ntopk == 1 && !r->spec->topk_ties;
 
@@ -225,13 +225,13 @@ count_loses_n(const SiftV6TopKRun *r, const CountBar *bar, int64 n)
 }
 
 static inline bool
-count_loses(const SiftV6TopKRun *r, const CountBar *bar, const V6Acc *acc)
+count_loses(const SiftAggTopKRun *r, const CountBar *bar, const AggAcc *acc)
 {
 	return bar->set && count_loses_n(r, bar, (int64) acc[r->count_agg].n);
 }
 
 static void
-offer_group(SiftV6TopKRun *r, SiftV6Group *g, const V6Set *set, const SiftAggSlot64 *s, const uint64 *cslot, const V6Acc *acc, CountBar *bar, ExprState *qual, ExprContext *ec, TupleTableSlot *slot)
+offer_group(SiftAggTopKRun *r, SiftAggGroup *g, const AggSet *set, const SiftAggSlot64 *s, const uint64 *cslot, const AggAcc *acc, CountBar *bar, ExprState *qual, ExprContext *ec, TupleTableSlot *slot)
 {
 	Cand		c = {.g = g,.set = set,.slot = s,.cslot = cslot,.acc = acc,.r = r,.values = r->values,.isnull = r->isnull};
 
@@ -261,14 +261,14 @@ offer_group(SiftV6TopKRun *r, SiftV6Group *g, const V6Set *set, const SiftAggSlo
 /* The groups of the compact table of the set, each offered with the state it would have in the group table */
 typedef struct CompactOffer
 {
-	SiftV6TopKRun *r;
-	SiftV6Group *g;
-	const V6Set *set;
+	SiftAggTopKRun *r;
+	SiftAggGroup *g;
+	const AggSet *set;
 	CountBar	bar;
 	ExprState  *qual;
 	ExprContext *ec;
 	TupleTableSlot *slot;
-	V6Acc	   *acc;
+	AggAcc	   *acc;
 } CompactOffer;
 
 static void
@@ -288,9 +288,9 @@ offer_compact(void *arg, const uint64 *s)
 
 /* The state blocks of a run of groups are fetched together before the first is read: the slots stream in table order, their blocks are where the groups were made; the heap is not finished, so the groups of another state can follow */
 void
-sift_v6_topk_run_offer_groups(SiftV6TopKRun *r, SiftV6Group *g, ExprState *qual, ExprContext *ec, TupleTableSlot *slot)
+sift_v6_topk_run_offer_groups(SiftAggTopKRun *r, SiftAggGroup *g, ExprState *qual, ExprContext *ec, TupleTableSlot *slot)
 {
-	const V6Set *set = &g->set[0];
+	const AggSet *set = &g->set[0];
 	const SiftSaltedHT *ht = &set->ht;
 	MemoryContext old = MemoryContextSwitchTo(r->tmp);
 	CountBar	bar;
@@ -310,7 +310,7 @@ sift_v6_topk_run_offer_groups(SiftV6TopKRun *r, SiftV6Group *g, ExprState *qual,
 	}
 	if (set->cmp != NULL)
 	{
-		CompactOffer o = {.r = r,.g = g,.set = set,.qual = qual,.ec = ec,.slot = slot,.acc = MemoryContextAlloc(g->cx, Max(g->spec->naggs, 1) * sizeof(V6Acc)),.bar = bar};
+		CompactOffer o = {.r = r,.g = g,.set = set,.qual = qual,.ec = ec,.slot = slot,.acc = MemoryContextAlloc(g->cx, Max(g->spec->naggs, 1) * sizeof(AggAcc)),.bar = bar};
 
 		v6g_compact_each(set, offer_compact, &o);
 		pfree(o.acc);
@@ -330,21 +330,21 @@ sift_v6_topk_run_offer_groups(SiftV6TopKRun *r, SiftV6Group *g, ExprState *qual,
 			__builtin_prefetch(sift_ht_ext(ht, run[n++]));
 		}
 		for (int i = 0; i < n; i++)
-			offer_group(r, g, set, run[i], NULL, (const V6Acc *) sift_ht_ext(ht, run[i]), &bar, qual, ec, slot);
+			offer_group(r, g, set, run[i], NULL, (const AggAcc *) sift_ht_ext(ht, run[i]), &bar, qual, ec, slot);
 	}
 	MemoryContextReset(r->tmp);
 	MemoryContextSwitchTo(old);
 }
 
 void
-sift_v6_topk_run_groups(SiftV6TopKRun *r, SiftV6Group *g, ExprState *qual, ExprContext *ec, TupleTableSlot *slot)
+sift_v6_topk_run_groups(SiftAggTopKRun *r, SiftAggGroup *g, ExprState *qual, ExprContext *ec, TupleTableSlot *slot)
 {
 	sift_v6_topk_run_offer_groups(r, g, qual, ec, slot);
 	sift_gtopk_finish(r->heap);
 }
 
 bool
-sift_v6_topk_run_next(SiftV6TopKRun *r, Datum *values, bool *isnull)
+sift_v6_topk_run_next(SiftAggTopKRun *r, Datum *values, bool *isnull)
 {
 	const Datum *v;
 	const bool *n;
@@ -357,7 +357,7 @@ sift_v6_topk_run_next(SiftV6TopKRun *r, Datum *values, bool *isnull)
 }
 
 bool
-sift_v6_topk_run_wants(SiftV6TopKRun *r, SiftTopKValue value, void *ctx)
+sift_v6_topk_run_wants(SiftAggTopKRun *r, SiftTopKValue value, void *ctx)
 {
 	const bool	wants = sift_gtopk_wants(r->heap, value, ctx);
 
@@ -366,25 +366,25 @@ sift_v6_topk_run_wants(SiftV6TopKRun *r, SiftTopKValue value, void *ctx)
 }
 
 void
-sift_v6_topk_run_put(SiftV6TopKRun *r, const Datum *values, const bool *isnull)
+sift_v6_topk_run_put(SiftAggTopKRun *r, const Datum *values, const bool *isnull)
 {
 	heap_put(r, values, isnull);
 }
 
 uint64
-sift_v6_topk_run_dropped(const SiftV6TopKRun *r)
+sift_v6_topk_run_dropped(const SiftAggTopKRun *r)
 {
 	return r->refused + r->put - sift_gtopk_count(r->heap);
 }
 
 void
-sift_v6_topk_run_finish(SiftV6TopKRun *r)
+sift_v6_topk_run_finish(SiftAggTopKRun *r)
 {
 	sift_gtopk_finish(r->heap);
 }
 
 void
-sift_v6_topk_run_end(SiftV6TopKRun *r)
+sift_v6_topk_run_end(SiftAggTopKRun *r)
 {
 	sift_gtopk_end(r->heap);
 }

@@ -31,7 +31,7 @@ typedef struct ScopeScanState
 {
 	CustomScanState css;
 	ScopeSpec  *spec;
-	SiftV6Spec *v6;
+	SiftAggSpec *v6;
 	const SiftStoreOps *ops;
 	Relation	rel;			/* the index of the facts */
 	Relation	heap;
@@ -43,9 +43,9 @@ typedef struct ScopeScanState
 	int			nrt;
 	bool		started;
 	MemoryContext gcx;
-	SiftV6Group *group;
+	SiftAggGroup *group;
 	const struct SiftScopeRouter *router;	/* the granules of the key, NULL when the format does not route */
-	SiftV6ScanStats stats;
+	SiftAggScanStats stats;
 	int64		members;
 	int64		nscope_keys;	/* the keys of the run: 0 for a NULL key */
 	Cost		open;			/* the price of the plan: opening the relation, reading every granule, leaving the groups */
@@ -275,7 +275,7 @@ scan_reset(ScopeScanState *st)
 	st->gcx = NULL;
 	st->group = NULL;
 	st->router = NULL;
-	st->stats = (SiftV6ScanStats) {0};
+	st->stats = (SiftAggScanStats) {0};
 	st->members = st->nscope_keys = 0;
 	st->started = false;
 	st->fallback = NULL;

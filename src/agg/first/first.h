@@ -17,7 +17,7 @@
 #define SIFT_AGG_FIRST_MAX_COLS	32
 
 /* the columns of the tuple the groups and the order are of, with the operators of the statement */
-typedef struct SiftV6FirstKeys
+typedef struct SiftAggFirstKeys
 {
 	int			nkey;
 	AttrNumber	key_att[SIFT_AGG_FIRST_MAX_COLS];
@@ -35,24 +35,24 @@ typedef struct SiftV6FirstKeys
 	Oid			sort_op[SIFT_AGG_FIRST_MAX_COLS];
 	Oid			sort_coll[SIFT_AGG_FIRST_MAX_COLS];
 	bool		sort_nulls_first[SIFT_AGG_FIRST_MAX_COLS];
-} SiftV6FirstKeys;
+} SiftAggFirstKeys;
 
-typedef struct SiftV6FirstStats
+typedef struct SiftAggFirstStats
 {
 	uint64		rows;
 	uint64		groups;
 	uint64		spilled_rows;
 	uint32		passes;
-} SiftV6FirstStats;
+} SiftAggFirstStats;
 
-typedef struct SiftV6First SiftV6First;
+typedef struct SiftAggFirst SiftAggFirst;
 
 /* budget: the bytes a pass holds before the groups it has not met go to files; tupdesc: of the rows offered and returned */
-extern SiftV6First *sift_v6_first_new(MemoryContext cx, TupleDesc tupdesc, const SiftV6FirstKeys *keys, uint64 budget);
-extern void sift_v6_first_offer(SiftV6First *f, TupleTableSlot *slot);
+extern SiftAggFirst *sift_v6_first_new(MemoryContext cx, TupleDesc tupdesc, const SiftAggFirstKeys *keys, uint64 budget);
+extern void sift_v6_first_offer(SiftAggFirst *f, TupleTableSlot *slot);
 /* The next group's first row into slot (of tupdesc, minimal tuples); false after the last. The first call ends the input */
-extern bool sift_v6_first_next(SiftV6First *f, TupleTableSlot *slot);
-extern const SiftV6FirstStats *sift_v6_first_stats(const SiftV6First *f);
-extern void sift_v6_first_free(SiftV6First *f);
+extern bool sift_v6_first_next(SiftAggFirst *f, TupleTableSlot *slot);
+extern const SiftAggFirstStats *sift_v6_first_stats(const SiftAggFirst *f);
+extern void sift_v6_first_free(SiftAggFirst *f);
 
 #endif							/* SIFT_AGG_FIRST_FIRST_H */

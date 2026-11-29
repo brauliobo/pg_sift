@@ -264,13 +264,13 @@ sampled_key_path(PlannerInfo *root, RelOptInfo *dim, Path *best, const Var *key,
 }
 
 Path *
-sift_v6_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, SiftV6JoinMode mode, int nkeys, const AttrNumber *probe_attno, const Var *const *key)
+sift_v6_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, SiftAggJoinMode mode, int nkeys, const AttrNumber *probe_attno, const Var *const *key)
 {
 	Path	   *best = cheapest_serial(dim, dim->cheapest_total_path);
 	List	   *conds = NIL;
 
 	if (dim->reloptkind != RELOPT_BASEREL || dim->indexlist == NIL || planner_rt_fetch(dim->relid, root)->rtekind != RTE_RELATION ||
-		(mode != SV6J_INNER_EQUI && mode != SV6J_LEFT_EQUI && mode != SV6J_SEMI_EQUI && mode != SV6J_ANTI_EQUI))
+		(mode != SAGG_J_INNER_EQUI && mode != SAGG_J_LEFT_EQUI && mode != SAGG_J_SEMI_EQUI && mode != SAGG_J_ANTI_EQUI))
 		return best;
 
 	for (int k = 0; k < nkeys; k++)
@@ -362,7 +362,7 @@ keys_of_path(PlannerInfo *root, RelOptInfo *dim, const Var *key, const RelOptInf
 
 /* a dimension whose rows only the fact rows of one key match: an equality of one column of a table to a fact column */
 static bool
-keyed_dim(const SiftV6JoinShape *sh, const SiftV6JoinDim *jd)
+keyed_dim(const SiftAggJoinShape *sh, const SiftAggJoinDim *jd)
 {
 	const Var  *v = sift_v6_plain_var(jd->probe[0]);
 
@@ -372,28 +372,28 @@ keyed_dim(const SiftV6JoinShape *sh, const SiftV6JoinDim *jd)
 
 /* the joins that keep only the dimension rows a fact row matches, and no fact row without one in an inner or semi join */
 static bool
-keys_shape(const SiftV6JoinShape *sh)
+keys_shape(const SiftAggJoinShape *sh)
 {
 	if (sh->elem != NULL)
 		return false;
 	for (int d = 0; d < sh->nd; d++)
-		if (sh->dim[d].mode != SV6J_INNER_EQUI && sh->dim[d].mode != SV6J_LEFT_EQUI && sh->dim[d].mode != SV6J_SEMI_EQUI && sh->dim[d].mode != SV6J_ANTI_EQUI)
+		if (sh->dim[d].mode != SAGG_J_INNER_EQUI && sh->dim[d].mode != SAGG_J_LEFT_EQUI && sh->dim[d].mode != SAGG_J_SEMI_EQUI && sh->dim[d].mode != SAGG_J_ANTI_EQUI)
 			return false;
 	return true;
 }
 
 /* the inner or semi joined dimension of the fewest rows on the fact column of dimension d, other than d: -1 when there is none */
 static int
-keys_source(const SiftV6JoinShape *sh, int d)
+keys_source(const SiftAggJoinShape *sh, int d)
 {
 	const Var  *probe = sift_v6_plain_var(sh->dim[d].probe[0]);
 	int			best = -1;
 
 	for (int e = 0; e < sh->nd; e++)
 	{
-		const SiftV6JoinDim *je = &sh->dim[e];
+		const SiftAggJoinDim *je = &sh->dim[e];
 
-		if (e != d && (je->mode == SV6J_INNER_EQUI || je->mode == SV6J_SEMI_EQUI) && keyed_dim(sh, je) &&
+		if (e != d && (je->mode == SAGG_J_INNER_EQUI || je->mode == SAGG_J_SEMI_EQUI) && keyed_dim(sh, je) &&
 			sift_v6_plain_var(je->probe[0])->varattno == probe->varattno && (best < 0 || je->rel->rows < sh->dim[best].rel->rows))
 			best = e;
 	}
@@ -453,13 +453,13 @@ sift_v6_dim_join_paths(PlannerInfo *root, RelOptInfo *joinrel, Path *a, Path *b,
 }
 
 void
-sift_v6_dim_keys_join(PlannerInfo *root, SiftV6JoinShape *sh)
+sift_v6_dim_keys_join(PlannerInfo *root, SiftAggJoinShape *sh)
 {
 	if (!keys_shape(sh))
 		return;
 	for (int d = 0; d < sh->nd; d++)
 	{
-		SiftV6JoinDim *jd = &sh->dim[d];
+		SiftAggJoinDim *jd = &sh->dim[d];
 		const int	e = keyed_dim(sh, jd) && jd->path->parent == jd->rel && jd->rel->indexlist != NIL ? keys_source(sh, d) : -1;
 
 		if (e >= 0)

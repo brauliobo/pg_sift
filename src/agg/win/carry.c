@@ -80,7 +80,7 @@ sift_win_carry_create(MemoryContext cx, const SiftWinCarrySpec *spec)
 }
 
 SiftWinCarry *
-sift_win_carry_open(MemoryContext cx, SiftV6Input *in, const Var *const *vars, int nvars, uint64 max_bytes)
+sift_win_carry_open(MemoryContext cx, SiftAggInput *in, const Var *const *vars, int nvars, uint64 max_bytes)
 {
 	SiftWinCarrySpec cs = {.nvars = nvars,.max_bytes = max_bytes};
 
@@ -88,7 +88,7 @@ sift_win_carry_open(MemoryContext cx, SiftV6Input *in, const Var *const *vars, i
 		return NULL;
 	for (int i = 0; i < nvars; i++)
 	{
-		SiftV6InCol col;
+		SiftAggInCol col;
 
 		if (!sift_v6_vec_type(vars[i]->vartype, vars[i]->vartypmod, &col) || !sift_win_carry_type_ok(vars[i]->vartype, col.type))
 			return NULL;
@@ -155,7 +155,7 @@ datum_at(Oid typid, const SiftVec *v, uint32 r)
 }
 
 void
-sift_win_carry_put(SiftWinCarry *c, const SiftV6Batch *b)
+sift_win_carry_put(SiftWinCarry *c, const SiftAggBatch *b)
 {
 	const int	nvars = c->spec.nvars;
 	Datum		vals[SIFT_WIN_CARRY_MAX_VARS];

@@ -115,12 +115,12 @@ typedef struct QualEnt
 } QualEnt;
 
 /* the quals of a list in its order, and the order of their hashes to find one by equal() in a binary search */
-typedef struct SiftV6QualSet
+typedef struct SiftAggQualSet
 {
 	int			n;
 	int		   *by_hash;
 	QualEnt		ent[FLEXIBLE_ARRAY_MEMBER];
-} SiftV6QualSet;
+} SiftAggQualSet;
 
 static int
 qual_cmp(const void *x, const void *y, void *arg)
@@ -132,11 +132,11 @@ qual_cmp(const void *x, const void *y, void *arg)
 	return a < b ? -1 : a > b;
 }
 
-static SiftV6QualSet *
+static SiftAggQualSet *
 qual_set(const List *quals)
 {
 	const int	n = list_length(quals);
-	SiftV6QualSet *s = palloc(offsetof(SiftV6QualSet, ent) + n * sizeof(QualEnt) + n * sizeof(int));
+	SiftAggQualSet *s = palloc(offsetof(SiftAggQualSet, ent) + n * sizeof(QualEnt) + n * sizeof(int));
 	int			i = 0;
 
 	s->n = n;
@@ -152,7 +152,7 @@ qual_set(const List *quals)
 }
 
 static bool
-qual_has(const SiftV6QualSet *s, const QualEnt *e)
+qual_has(const SiftAggQualSet *s, const QualEnt *e)
 {
 	int			lo = 0,
 				hi = s->n;
@@ -173,11 +173,11 @@ qual_has(const SiftV6QualSet *s, const QualEnt *e)
 }
 
 static bool
-qual_gateable(QualEnt *e, const SiftV6Spec *spec)
+qual_gateable(QualEnt *e, const SiftAggSpec *spec)
 {
 	if (e->gate < 0)
 	{
-		SiftV6Spec	scratch = *spec;
+		SiftAggSpec	scratch = *spec;
 		SiftClause	gate;
 
 		e->gate = sift_v6_clause_make(CurrentMemoryContext, list_make1((void *) e->q), &scratch, &gate, NULL);
@@ -187,20 +187,20 @@ qual_gateable(QualEnt *e, const SiftV6Spec *spec)
 
 /* every qual of a is one of b or one the gate of a can evaluate; common: how many are of b */
 static bool
-only_gateable(const SiftV6FuseArm *a, const SiftV6FuseArm *b, int *common)
+only_gateable(const SiftAggFuseArm *a, const SiftAggFuseArm *b, int *common)
 {
-	SiftV6QualSet *as = a->qset;
+	SiftAggQualSet *as = a->qset;
 
 	for (int i = 0; i < as->n; i++)
 		if (qual_has(b->qset, &as->ent[i]))
 			(*common)++;
-		else if (!qual_gateable(&as->ent[i], (const SiftV6Spec *) a->spec))
+		else if (!qual_gateable(&as->ent[i], (const SiftAggSpec *) a->spec))
 			return false;
 	return true;
 }
 
 static bool
-looks_up(const SiftV6FuseArm *a)
+looks_up(const SiftAggFuseArm *a)
 {
 	return sift_v6_ext_piped(a->spec->ext);
 }
@@ -210,7 +210,7 @@ looks_up(const SiftV6FuseArm *a)
  * lookup of every row costs more than the gate of an arm, so one pass is cheaper whatever it reads
  */
 static bool
-may_union(const SiftV6FuseArm *a, const SiftV6FuseArm *b)
+may_union(const SiftAggFuseArm *a, const SiftAggFuseArm *b)
 {
 	int			common = 0,
 				none = 0;
@@ -232,17 +232,17 @@ key_range_cmp(const void *x, const void *y)
 }
 
 bool
-sift_v6_fuse_batch_quals_ok(const SiftV6Spec *spec)
+sift_v6_fuse_batch_quals_ok(const SiftAggSpec *spec)
 {
 	return !agg_node_may_raise((Node *) spec->vqual) && !contain_subplans((Node *) spec->vqual);
 }
 
 void
-sift_v6_fuse_describe(SiftV6FuseArm *arm, Relation index, const SiftV6Spec *spec)
+sift_v6_fuse_describe(SiftAggFuseArm *arm, Relation index, const SiftAggSpec *spec)
 {
 	List	   *lead = NIL;
 
-	arm->spec = (const struct SiftV6Spec *) spec;
+	arm->spec = (const struct SiftAggSpec *) spec;
 	arm->lead_att = lead_att_of(index);
 	arm->quals = spec->indexqual;
 	arm->qset = qual_set(spec->indexqual);
@@ -263,9 +263,9 @@ sift_v6_fuse_describe(SiftV6FuseArm *arm, Relation index, const SiftV6Spec *spec
 
 /* the quals every arm of the cohort has: the pass applies them, and no gate does */
 static List *
-common_quals(const SiftV6FuseCohort *c)
+common_quals(const SiftAggFuseCohort *c)
 {
-	const SiftV6QualSet *first = c->arms[0]->qset;
+	const SiftAggQualSet *first = c->arms[0]->qset;
 	List	   *common = NIL;
 
 	for (int e = 0; e < first->n; e++)
@@ -281,9 +281,9 @@ common_quals(const SiftV6FuseCohort *c)
 }
 
 List *
-sift_v6_fuse_union_quals(const SiftV6FuseCohort *c, Relation index, List **common)
+sift_v6_fuse_union_quals(const SiftAggFuseCohort *c, Relation index, List **common)
 {
-	const SiftV6FuseArm *lead = c->arms[0];
+	const SiftAggFuseArm *lead = c->arms[0];
 	const SiftF2KeySet *u = &c->union_keys;
 	List	   *quals = common_quals(c);
 	const Oid	typid = TupleDescAttr(RelationGetDescr(index), lead->lead_att - 1)->atttypid;
@@ -319,9 +319,9 @@ sift_v6_fuse_union_quals(const SiftV6FuseCohort *c, Relation index, List **commo
 }
 
 bool
-sift_v6_fuse_gate(MemoryContext cx, const SiftV6FuseArm *arm, const List *common, const SiftV6Spec *spec, SiftV6Spec **pass_spec, struct SiftClause **gate)
+sift_v6_fuse_gate(MemoryContext cx, const SiftAggFuseArm *arm, const List *common, const SiftAggSpec *spec, SiftAggSpec **pass_spec, struct SiftClause **gate)
 {
-	const SiftV6QualSet *shared = qual_set(common);
+	const SiftAggQualSet *shared = qual_set(common);
 	List	   *own = NIL;
 
 	for (int i = 0; i < arm->qset->n; i++)
@@ -329,7 +329,7 @@ sift_v6_fuse_gate(MemoryContext cx, const SiftV6FuseArm *arm, const List *common
 			own = lappend(own, (void *) arm->qset->ent[i].q);
 	if (own == NIL)
 		return false;
-	*pass_spec = MemoryContextAlloc(cx, sizeof(SiftV6Spec));
+	*pass_spec = MemoryContextAlloc(cx, sizeof(SiftAggSpec));
 	**pass_spec = *spec;
 	*gate = MemoryContextAlloc(cx, sizeof(SiftClause));
 	SIFT_INVARIANT(sift_v6_clause_make(cx, own, *pass_spec, *gate, NULL), "the quals of an arm of index %u are not compiled", spec->relid);

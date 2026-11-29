@@ -61,7 +61,7 @@ typedef struct ScopeState
 	uint64		keys_read;
 	int64		nkeys;			/* the keys the run had (-1: not run) */
 	const char *fallback;		/* why the run took the join (NULL: it read the summary) */
-	SiftV6Spec *v6;				/* the newest rows of a key (spec->topk): the columns of the rows */
+	SiftAggSpec *v6;				/* the newest rows of a key (spec->topk): the columns of the rows */
 	bool		inexact;		/* a minimum or maximum cannot be kept after the pair edits: the join answers */
 	SiftScopeServeMode mode;	/* how the summary served the read */
 } ScopeState;
@@ -156,7 +156,7 @@ i128_of(SiftCI128 v)
 }
 
 static Datum
-sum_datum(const SiftV6Agg *a, SiftCI128 sum)
+sum_datum(const SiftAggCall *a, SiftCI128 sum)
 {
 	if (a->restype == INT8OID && (sum > PG_INT64_MAX || sum < PG_INT64_MIN))
 		ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("bigint out of range")));
@@ -173,15 +173,15 @@ bits_double(int64 bits)
 }
 
 static Datum
-float_datum(const SiftV6Agg *a, const SiftScopeLeafAgg *l, uint64 nn)
+float_datum(const SiftAggCall *a, const SiftScopeLeafAgg *l, uint64 nn)
 {
 	switch (a->kind)
 	{
-		case SV6_SUM:
+		case SAGG_SUM:
 			return Float8GetDatum(l->sum_f);
-		case SV6_AVG:
+		case SAGG_AVG:
 			return Float8GetDatum(l->sum_f / (double) nn);
-		case SV6_MIN:
+		case SAGG_MIN:
 			return Float8GetDatum(bits_double(l->min));
 		default:
 			return Float8GetDatum(bits_double(l->max));
@@ -189,13 +189,13 @@ float_datum(const SiftV6Agg *a, const SiftScopeLeafAgg *l, uint64 nn)
 }
 
 static Datum
-agg_datum(const SiftV6Agg *a, const SiftScopeCubeAcc *c, bool *isnull)
+agg_datum(const SiftAggCall *a, const SiftScopeCubeAcc *c, bool *isnull)
 {
-	const SiftScopeLeafAgg *l = a->kind == SV6_COUNT_STAR ? NULL : &c->leaf[a->arg.attno];
+	const SiftScopeLeafAgg *l = a->kind == SAGG_COUNT_STAR ? NULL : &c->leaf[a->arg.attno];
 	const uint64 nn = l == NULL ? c->row_count : c->row_count - l->nnull;
 
 	*isnull = false;
-	if (a->kind == SV6_COUNT_STAR || a->kind == SV6_COUNT)
+	if (a->kind == SAGG_COUNT_STAR || a->kind == SAGG_COUNT)
 		return Int64GetDatum((int64) nn);
 	if (nn == 0)
 	{
@@ -206,13 +206,13 @@ agg_datum(const SiftV6Agg *a, const SiftScopeCubeAcc *c, bool *isnull)
 		return float_datum(a, l, nn);
 	switch (a->kind)
 	{
-		case SV6_SUM:
+		case SAGG_SUM:
 			return sum_datum(a, l->sum);
-		case SV6_AVG:
+		case SAGG_AVG:
 			return DirectFunctionCall2(numeric_div, sift_v6_scaled_numeric(i128_of(l->sum), a->arg.scale), NumericGetDatum(int64_to_numeric((int64) nn)));
 		default:
 		{
-			const int64 v = a->kind == SV6_MIN ? l->min : l->max;
+			const int64 v = a->kind == SAGG_MIN ? l->min : l->max;
 
 			return a->arg.typid == NUMERICOID ? sift_v6_scaled_numeric((SiftI128) {.lo = (uint64) v,.hi = v < 0 ? -1 : 0}, a->arg.scale) : int_datum(a->arg.typid, v);
 		}
@@ -250,7 +250,7 @@ static bool
 needs_minmax(const ScopeSpec *sp)
 {
 	for (int j = 0; j < sp->naggs; j++)
-		if (sp->agg[j].kind == SV6_MIN || sp->agg[j].kind == SV6_MAX)
+		if (sp->agg[j].kind == SAGG_MIN || sp->agg[j].kind == SAGG_MAX)
 			return true;
 	return false;
 }
@@ -491,13 +491,13 @@ cell_datum(const SiftColDef *d, Oid typid, const SiftF2ScopeCell *c)
 {
 	switch (sift_v6_class(typid))
 	{
-		case SV6C_I32:
+		case SAGG_C_I32:
 			return Int32GetDatum((int32) c->i);
-		case SV6C_I64:
+		case SAGG_C_I64:
 			return typid == NUMERICOID ? sift_v6_scaled_numeric((SiftI128) {.lo = (uint64) c->i,.hi = c->i < 0 ? -1 : 0}, d->scale) : Int64GetDatum(c->i);
-		case SV6C_F64:
+		case SAGG_C_F64:
 			return typid == FLOAT4OID ? Float4GetDatum((float4) c->f) : Float8GetDatum(c->f);
-		case SV6C_BOOL:
+		case SAGG_C_BOOL:
 			return BoolGetDatum(c->i != 0);
 		default:
 			return PointerGetDatum(cstring_to_text_with_len(c->s, c->len));

@@ -10,7 +10,7 @@
 #include "agg/win/func.h"
 
 static bool
-is_arg_type(const SiftV6InCol *c)
+is_arg_type(const SiftAggInCol *c)
 {
 	return c->type == SVEC_I32 || c->type == SVEC_I64 || c->type == SVEC_F64;
 }
@@ -118,7 +118,7 @@ sift_v6_win_order_free(const SiftWindowSpec *w)
 }
 
 bool
-sift_v6_win_func_spec(SiftV6Input *in, const WindowFunc *wf, bool range, SiftV6WindowSpec *s, int f)
+sift_v6_win_func_spec(SiftAggInput *in, const WindowFunc *wf, bool range, SiftAggWindowSpec *s, int f)
 {
 	SiftWinFuncSpec *fs = &s->win.funcs[f];
 	const int	nargs = list_length(wf->args);

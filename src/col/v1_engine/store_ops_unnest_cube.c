@@ -30,15 +30,15 @@ typedef struct UnCube
 	/* the unit in hand */
 	int			cdim[SIFT_AGG_XELEM_COLS];	/* of each element column of dims the dimension of the rollup */
 	int		   *meas;			/* of each aggregate the measure of the rollup it reads, ROWS_ONLY or DIM_COUNT */
-	V6Acc	   *acc;
+	AggAcc	   *acc;
 	SiftVec		ev[SIFT_AGG_XELEM_COLS];	/* the element columns of a batch of tuples */
 	uint64		keep[SIFT_VEC_WORDS + 1];
 } UnCube;
 
 static bool
-fn_ok(SiftV6ElemFn fn)
+fn_ok(SiftAggElemFn fn)
 {
-	return fn == SV6E_RECORDSET || fn == SV6E_ELEMS_TEXT || fn == SV6E_MEMBERS || fn == SV6E_EACH || fn == SV6E_EACH_TEXT;
+	return fn == SAGG_E_RECORDSET || fn == SAGG_E_ELEMS_TEXT || fn == SAGG_E_MEMBERS || fn == SAGG_E_EACH || fn == SAGG_E_EACH_TEXT;
 }
 
 /* ---- the rollup of a unit ---- */
@@ -63,17 +63,17 @@ leaf_meas(const SiftSrcRollup *r, int leaf)
 
 /* The measure of aggregate a in r; false when r does not keep what it reads */
 static bool
-bind_agg(UnCube *c, const SiftSrcRollup *r, const SiftV6Agg *a, int *meas)
+bind_agg(UnCube *c, const SiftSrcRollup *r, const SiftAggCall *a, int *meas)
 {
-	const int	leaf = a->kind == SV6_COUNT_STAR ? -1 : c->u->x->elem.col_leaf[a->arg.slot];
-	const bool	flt = sift_v6_class(a->arg.typid) == SV6C_F64;
+	const int	leaf = a->kind == SAGG_COUNT_STAR ? -1 : c->u->x->elem.col_leaf[a->arg.slot];
+	const bool	flt = sift_v6_class(a->arg.typid) == SAGG_C_F64;
 	const int	d = leaf >= 0 ? leaf_dim(r, leaf) : -1;
 	const int	m = leaf >= 0 ? leaf_meas(r, leaf) : -1;
 
-	*meas = a->kind == SV6_COUNT_STAR ? ROWS_ONLY : a->kind == SV6_COUNT && d >= 0 ? DIM_COUNT(d) : m;
-	if (*meas < 0 || a->kind == SV6_COUNT)
-		return *meas != -1 || a->kind == SV6_COUNT_STAR;
-	if (a->kind == SV6_MIN || a->kind == SV6_MAX)
+	*meas = a->kind == SAGG_COUNT_STAR ? ROWS_ONLY : a->kind == SAGG_COUNT && d >= 0 ? DIM_COUNT(d) : m;
+	if (*meas < 0 || a->kind == SAGG_COUNT)
+		return *meas != -1 || a->kind == SAGG_COUNT_STAR;
+	if (a->kind == SAGG_MIN || a->kind == SAGG_MAX)
 		return flt ? r->minf[m] != NULL && r->maxf[m] != NULL : r->min[m] != NULL && r->max[m] != NULL;
 	return flt ? r->sumf[m] != NULL : r->sum[m] != NULL;
 }
@@ -82,7 +82,7 @@ bind_agg(UnCube *c, const SiftSrcRollup *r, const SiftV6Agg *a, int *meas)
 static bool
 bind_rollup(UnCube *c, const SiftSrcRollup *r)
 {
-	const SiftV6Spec *spec = c->u->spec;
+	const SiftAggSpec *spec = c->u->spec;
 
 	for (int e = 0; e < c->u->nel; e++)
 		if ((c->dims >> e) & 1)
@@ -105,21 +105,21 @@ null_at(const SiftSrcRollup *r, int d, uint32 t)
 }
 
 static void
-tuple_acc(const UnCube *c, const SiftSrcRollup *r, uint32 t, int j, V6Acc *out)
+tuple_acc(const UnCube *c, const SiftSrcRollup *r, uint32 t, int j, AggAcc *out)
 {
-	const SiftV6Agg *a = &c->u->spec->agg[j];
+	const SiftAggCall *a = &c->u->spec->agg[j];
 	const int	m = c->meas[j];
-	const bool	flt = sift_v6_class(a->arg.typid) == SV6C_F64;
+	const bool	flt = sift_v6_class(a->arg.typid) == SAGG_C_F64;
 
-	*out = (V6Acc) {0};
+	*out = (AggAcc) {0};
 	if (m == ROWS_ONLY)
 		out->n = r->count[t];
 	else if (m < ROWS_ONLY)
 		out->n = null_at(r, DIM_COUNT(0) - m, t) ? 0 : r->count[t];
-	else if (a->kind == SV6_COUNT)
+	else if (a->kind == SAGG_COUNT)
 		out->n = r->nn[m][t];
-	else if (a->kind == SV6_MIN || a->kind == SV6_MAX)
-		sift_v1_extreme_acc(flt, a->kind == SV6_MIN, r->nn[m][t], flt ? 0 : r->min[m][t], flt ? 0 : r->max[m][t], flt ? r->minf[m][t] : 0, flt ? r->maxf[m][t] : 0, out);
+	else if (a->kind == SAGG_MIN || a->kind == SAGG_MAX)
+		sift_v1_extreme_acc(flt, a->kind == SAGG_MIN, r->nn[m][t], flt ? 0 : r->min[m][t], flt ? 0 : r->max[m][t], flt ? r->minf[m][t] : 0, flt ? r->maxf[m][t] : 0, out);
 	else
 		sift_v1_sum_acc(flt, r->nn[m][t], flt ? 0 : r->sum[m][t], flt ? r->sumf[m][t] : 0, out);
 }
@@ -195,7 +195,7 @@ fold(UnCube *c, const SiftSrcRollup *r)
 static bool
 columns_exact(const UnCube *c, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
 {
-	const SiftV6XElem *e = &c->u->x->elem;
+	const SiftAggXElem *e = &c->u->x->elem;
 	SiftSrcUnitAgg z;
 
 	for (int col = 0; col < e->ncols; col++)
@@ -255,7 +255,7 @@ sift_v1_unnest_cube_begin(UnRun *u, Relation host)
 	if (u->x->heap_where != NIL && (c->rows = sift_v1_zone_tests(host, sift_v1_reader_of(u->spec->is_table)->layout(host), u->x->heap_where)) == NULL)
 		return NULL;
 	c->meas = palloc(u->spec->naggs * sizeof(int));
-	c->acc = palloc(SIFT_VEC_LEN * u->spec->naggs * sizeof(V6Acc));
+	c->acc = palloc(SIFT_VEC_LEN * u->spec->naggs * sizeof(AggAcc));
 	for (int e = 0; e < u->nel; e++)
 		c->ev[e] = (SiftVec) {.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * Max(sizeof(SiftStrView), sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0),
 		.valid = palloc0((SIFT_VEC_WORDS + 1) * sizeof(uint64)),.dense = true,.type = u->st[0].etype[e]};

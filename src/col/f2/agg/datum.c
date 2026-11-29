@@ -69,7 +69,7 @@ sift_f2_index_datum(const SiftColDef *def, Oid typid, int16 typlen, bool typbyva
 }
 
 static Datum
-int_datum(const V6Col *c, int64 i)
+int_datum(const AggCol *c, int64 i)
 {
 	if (c->def->type == SIFT_COLT_NUMERIC)
 		return sift_col_key_numeric(c->def->scale, i);
@@ -87,7 +87,7 @@ int_datum(const V6Col *c, int64 i)
 }
 
 static bool
-table_datum(const V6Col *c, const ColView *cv, int r, MemoryContext cx, Datum *d)
+table_datum(const AggCol *c, const ColView *cv, int r, MemoryContext cx, Datum *d)
 {
 	if (cv->isnull[r])
 	{
@@ -114,7 +114,7 @@ table_datum(const V6Col *c, const ColView *cv, int r, MemoryContext cx, Datum *d
 }
 
 void
-sift_f2_v6_fill_datum(V6Col *c, const ColView *views, int off, int n, MemoryContext cx, const uint64 *mask)
+sift_f2_v6_fill_datum(AggCol *c, const ColView *views, int off, int n, MemoryContext cx, const uint64 *mask)
 {
 	SiftVec    *v = &c->vec;
 	Datum	   *out = v->data;

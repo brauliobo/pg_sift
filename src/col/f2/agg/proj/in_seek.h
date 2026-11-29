@@ -18,9 +18,9 @@ extern int	sift_v6_in_seek_values(const SiftProjPred *in, SiftProjConst *out);
 extern void sift_v6_in_seek_preds(const SiftProjPred *preds, int n, int in_idx, const SiftProjConst *val, SiftProjPred *out, SiftProjConst *one);
 
 /* The index of the predicate that holds the leading sort column to a list, -1 when no predicate does */
-extern int	sift_v6_in_seek_pred_index(const SiftProjSpec *order, const SiftV6SortUse *use, const SiftProjPred *preds, int n);
+extern int	sift_v6_in_seek_pred_index(const SiftProjSpec *order, const SiftAggSortUse *use, const SiftProjPred *preds, int n);
 
 /* The order of the statement as the sort columns of a spec: what the streams are merged by */
-extern SiftProjSpec sift_v6_in_seek_order(const SiftV6ProjQuery *q);
+extern SiftProjSpec sift_v6_in_seek_order(const SiftAggProjQuery *q);
 
 #endif							/* SIFT_COL_F2_AGG_PROJ_IN_SEEK_H */

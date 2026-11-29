@@ -13,6 +13,6 @@
 #include "agg/unnest/test.h"
 
 /* ee: the quals of the element (NULL: none). True when the cells of a cube answer the spec; *dims, bit c: the element column c is one the cube must have as a dimension */
-extern bool sift_v6_elem_cells_ok(const SiftV6Spec *spec, const SiftV6ElemEval *ee, uint64 *dims);
+extern bool sift_v6_elem_cells_ok(const SiftAggSpec *spec, const SiftAggElemEval *ee, uint64 *dims);
 
 #endif							/* SIFT_AGG_UNNEST_CELLS_H */

@@ -13,19 +13,19 @@
 
 #define SIFT_AGG_FIFO_MIN_KB	1024
 
-typedef struct SiftV6Fifo
+typedef struct SiftAggFifo
 {
 	MemoryContext row_cx;		/* what one tuple takes to be built, reset by put */
 	Tuplestorestate *store;
-} SiftV6Fifo;
+} SiftAggFifo;
 
 /* The queue, in the memory context of the query */
-extern void sift_v6_fifo_open(SiftV6Fifo *f, MemoryContext query_cx);
-extern void sift_v6_fifo_put(SiftV6Fifo *f, TupleDesc desc, const Datum *values, const bool *isnull);
+extern void sift_v6_fifo_open(SiftAggFifo *f, MemoryContext query_cx);
+extern void sift_v6_fifo_put(SiftAggFifo *f, TupleDesc desc, const Datum *values, const bool *isnull);
 /* The next tuple in the slot, NULL (and an empty queue) when there is none */
-extern TupleTableSlot *sift_v6_fifo_get(SiftV6Fifo *f, TupleTableSlot *slot);
+extern TupleTableSlot *sift_v6_fifo_get(SiftAggFifo *f, TupleTableSlot *slot);
 /* Drops the tuples that are not taken */
-extern void sift_v6_fifo_clear(SiftV6Fifo *f);
-extern void sift_v6_fifo_close(SiftV6Fifo *f);
+extern void sift_v6_fifo_clear(SiftAggFifo *f);
+extern void sift_v6_fifo_close(SiftAggFifo *f);
 
 #endif							/* SIFT_AGG_FIFO_H */

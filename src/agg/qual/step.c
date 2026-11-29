@@ -335,7 +335,7 @@ sift_v6_calendar_values(const Node *e, double span_us)
 }
 
 bool
-sift_v6_step_open(MemoryContext cx, const Node *e, Index relid, SiftV6Step *out, const Var **col)
+sift_v6_step_open(MemoryContext cx, const Node *e, Index relid, SiftAggStep *out, const Var **col)
 {
 	bool		local;
 
@@ -359,7 +359,7 @@ finite_at(const SiftVec *v, uint16 r)
 
 /* the zone covers the finite instants of the active rows */
 static void
-cover(const SiftV6Step *st, const SiftVec *v, const SiftBatchSel *bs)
+cover(const SiftAggStep *st, const SiftVec *v, const SiftBatchSel *bs)
 {
 	const int64 *t = v->data;
 	int64		lo = PG_INT64_MAX,
@@ -381,7 +381,7 @@ cover(const SiftV6Step *st, const SiftVec *v, const SiftBatchSel *bs)
 }
 
 void
-sift_v6_step_runs(const SiftV6Step *st, const SiftVec *v, const SiftBatchSel *bs, SiftBatchSel *heads, uint16 *head_of)
+sift_v6_step_runs(const SiftAggStep *st, const SiftVec *v, const SiftBatchSel *bs, SiftBatchSel *heads, uint16 *head_of)
 {
 	const int64 *t = v->data;
 	int64		k = 0,

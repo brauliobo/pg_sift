@@ -13,7 +13,7 @@
 
 #include "agg/engine.h"
 
-typedef struct SiftV6CostIn
+typedef struct SiftAggCostIn
 {
 	double		tuples;			/* the rows of the relation */
 	double		rows;			/* the rows that pass its quals */
@@ -22,20 +22,20 @@ typedef struct SiftV6CostIn
 	double		row_frac;		/* the share of the rows kept as rows (write buffers): each is decoded and vetted, whatever the quals leave */
 	double		groups;
 	int			ncols_read;		/* the attributes of the host the statement reads: keys, aggregate arguments, quals */
-} SiftV6CostIn;
+} SiftAggCostIn;
 
-extern void sift_v6_scan_cost(const SiftV6CostIn *in, Cost *startup, Cost *total);
+extern void sift_v6_scan_cost(const SiftAggCostIn *in, Cost *startup, Cost *total);
 /* What the OFFSET adds to the heap of the best k of n rows that come in no order, over the heap of the page rows it gives: the rows that enter the heap and come out of it in order
  * (a page is priced by the scan's own terms) */
 extern Cost sift_v6_topk_offset_cost(double n, double k, double page);
 
 /* per row that reaches the aggregates (of the relation, or of its join), what folding it costs beyond the counts and sums of the kernels: the transition function of each generic aggregate,
  * and the distinct values; the same whichever relation the scan reads */
-extern Cost sift_v6_aggs_row_cost(PlannerInfo *root, const SiftV6Spec *spec);
+extern Cost sift_v6_aggs_row_cost(PlannerInfo *root, const SiftAggSpec *spec);
 extern Cost sift_v6_distinct_sort_cost(PlannerInfo *root, double group_rows);
 
 /* The number of attributes of the host the spec reads: the keys, the arguments of the aggregates, the columns of the FILTER clauses and of the quals */
-extern int	sift_v6_spec_ncols_read(const SiftV6Spec *spec);
+extern int	sift_v6_spec_ncols_read(const SiftAggSpec *spec);
 
 /* The selectivity of conditions a scan prices: the planner's own for a RestrictInfo it estimated, the scan's own estimate for any other (qual_selectivity_estimated counts those) */
 extern Selectivity sift_v6_quals_sel(PlannerInfo *root, List *quals, int var_relid);

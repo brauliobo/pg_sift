@@ -37,14 +37,14 @@
 typedef struct HybridAggState
 {
 	HybridState h;
-	SiftV6Spec *spec;
+	SiftAggSpec *spec;
 	TupleDesc	group_desc;
 	int			ngroup;				/* the entries of the scan tuple the groups fill: the keys and the aggregates; the Vars of the quals that follow are NULL */
 	MemoryContext gcx;
 	MemoryContext batch_cx;		/* what the rows read from the heap take, until their batch is folded */
-	SiftV6Group *group;
-	SiftV6Fold *fold;
-	SiftV6ScanStats fstats;
+	SiftAggGroup *group;
+	SiftAggFold *fold;
+	SiftAggScanStats fstats;
 	bool		ran;
 	bool		reads_score;		/* an aggregate over sift.score: the hits come ranked, in a bridge that keeps their scores (B) */
 	bool		point_rows;			/* B with a few hits: the rows were read from the heap */
@@ -152,7 +152,7 @@ typedef struct PointCol
 	int			attno;				/* of the heap */
 	Oid			typid;
 	int			scale;				/* a numeric: the digits after the point of the scaled integer the store holds */
-	SiftV6Class cls;
+	SiftAggClass cls;
 	int64	   *i;
 	double	   *f;
 	const char **s;
@@ -169,7 +169,7 @@ sift_hybrid_point_type(Oid typid)
 }
 
 static PointCol *
-point_cols(HybridAggState *st, const SiftV6FoldCol *cols, int n)
+point_cols(HybridAggState *st, const SiftAggFoldCol *cols, int n)
 {
 	HybridState *h = &st->h;
 	PointCol   *pc = palloc0(Max(n, 1) * sizeof(PointCol));
@@ -180,7 +180,7 @@ point_cols(HybridAggState *st, const SiftV6FoldCol *cols, int n)
 		pc[c].typid = TupleDescAttr(h->heapslot->tts_tupleDescriptor, pc[c].attno - 1)->atttypid;
 		pc[c].cls = cols[c].cls;
 		pc[c].scale = cols[c].scale;
-		if (!sift_hybrid_point_type(pc[c].typid) || pc[c].cls == SV6C_DATUM)
+		if (!sift_hybrid_point_type(pc[c].typid) || pc[c].cls == SAGG_C_DATUM)
 			return NULL;
 		pc[c].i = palloc(POINT_BATCH * sizeof(int64));
 		pc[c].f = palloc(POINT_BATCH * sizeof(double));
@@ -268,7 +268,7 @@ point_flush(HybridAggState *st, const uint64 *keys, const float4 *scores, int n)
 }
 
 static void
-point_views(HybridAggState *st, const SiftV6FoldCol *cols, int ncols, const PointCol *pc)
+point_views(HybridAggState *st, const SiftAggFoldCol *cols, int ncols, const PointCol *pc)
 {
 	int			nviews = 0;
 
@@ -280,7 +280,7 @@ point_views(HybridAggState *st, const SiftV6FoldCol *cols, int ncols, const Poin
 }
 
 static void
-fold_point(HybridAggState *st, const SiftV6FoldCol *cols, int ncols, PointCol *pc)
+fold_point(HybridAggState *st, const SiftAggFoldCol *cols, int ncols, PointCol *pc)
 {
 	HybridState *h = &st->h;
 	uint64		keys[POINT_BATCH];
@@ -315,7 +315,7 @@ fold_point(HybridAggState *st, const SiftV6FoldCol *cols, int ncols, PointCol *p
 
 /* A: the candidates of the store scan, the hits of the text scan among them, then the rows of the hits; a few candidates are read from the heap, as the standard plan does */
 static void
-fold_a(HybridAggState *st, PointCol *pc, const SiftV6FoldCol *cols, int ncols, Size budget)
+fold_a(HybridAggState *st, PointCol *pc, const SiftAggFoldCol *cols, int ncols, Size budget)
 {
 	HybridState *h = &st->h;
 	const SiftTidBridge *cand;
@@ -349,7 +349,7 @@ or_sink(void *arg, const SiftHybridBatch *b)
 
 /* OR: the matches the store did not take, read from the heap: visible, and not taken by the structured quals */
 static void
-fold_or_matches(HybridAggState *st, const SiftV6FoldCol *cols, int ncols, PointCol *pc)
+fold_or_matches(HybridAggState *st, const SiftAggFoldCol *cols, int ncols, PointCol *pc)
 {
 	HybridState *h = &st->h;
 	uint64		keys[POINT_BATCH];
@@ -402,7 +402,7 @@ fold_or_matches(HybridAggState *st, const SiftV6FoldCol *cols, int ncols, PointC
 }
 
 static void
-fold_or(HybridAggState *st, const SiftV6FoldCol *cols, int ncols)
+fold_or(HybridAggState *st, const SiftAggFoldCol *cols, int ncols)
 {
 	HybridState *h = &st->h;
 	EState	   *estate = h->css.ss.ps.state;
@@ -422,7 +422,7 @@ fold_or(HybridAggState *st, const SiftV6FoldCol *cols, int ncols)
 }
 
 static void
-fold_rows(HybridAggState *st, const SiftV6FoldCol *cols, int ncols)
+fold_rows(HybridAggState *st, const SiftAggFoldCol *cols, int ncols)
 {
 	HybridState *h = &st->h;
 	EState	   *estate = h->css.ss.ps.state;
@@ -466,7 +466,7 @@ agg_run(HybridAggState *st)
 	HybridState *h = &st->h;
 	EState	   *estate = h->css.ss.ps.state;
 	MemoryContext old = MemoryContextSwitchTo(estate->es_query_cxt);
-	const SiftV6FoldCol *cols;
+	const SiftAggFoldCol *cols;
 	int			ncols;
 
 	st->gcx = sift_mem_allocset_create(estate->es_query_cxt, "sift hybrid agg groups");
@@ -580,7 +580,7 @@ agg_rescan(CustomScanState *node)
 	h->run = NULL;
 	st->ran = false;
 	st->point_rows = false;
-	st->fstats = (SiftV6ScanStats) {0};
+	st->fstats = (SiftAggScanStats) {0};
 	st->a_stats = (SiftHybridStats) {0};
 	ExecScanReScan(&node->ss);
 }

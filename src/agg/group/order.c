@@ -1,5 +1,5 @@
 /*
- * agg/group/order.c - the groups of the node in the order of SiftV6Spec.ord (agg/group/order.h). The node's tuple is sorted as it is, with one more column for each item that sorts by an
+ * agg/group/order.c - the groups of the node in the order of SiftAggSpec.ord (agg/group/order.h). The node's tuple is sorted as it is, with one more column for each item that sorts by an
  * expression of its key (a COALESCE of it, a flag): that column is the expression on the node's tuple, and the tuple leaves without it.
  */
 #include "postgres.h"
@@ -22,12 +22,12 @@
 #include "core/compat.h"
 #include "core/memtrack.h"
 
-struct SiftV6Order
+struct SiftAggOrder
 {
 	MemoryContext cx;
-	const SiftV6Spec *spec;
+	const SiftAggSpec *spec;
 	TupleDesc	desc;			/* the tuple the sort takes */
-	SiftV6Sweep *sweep;			/* the groups come as the bands of a sweep, each sorted by itself (NULL: one sort of them all) */
+	SiftAggSweep *sweep;			/* the groups come as the bands of a sweep, each sorted by itself (NULL: one sort of them all) */
 	uint32		batches;		/* the bands sorted */
 	uint64		spills;			/* the spills of their group tables */
 	Tuplesortstate *sort;
@@ -40,14 +40,14 @@ struct SiftV6Order
 };
 
 static const Expr *
-expr_of(const SiftV6Spec *spec, int i)
+expr_of(const SiftAggSpec *spec, int i)
 {
 	return spec->ord_expr != NIL ? list_nth(spec->ord_expr, i) : NULL;
 }
 
 /* The node's columns, then one for each item that sorts by an expression of its key */
 static TupleDesc
-sort_desc(const SiftV6Spec *spec, TupleDesc node)
+sort_desc(const SiftAggSpec *spec, TupleDesc node)
 {
 	int			nexpr = 0;
 	TupleDesc	d;
@@ -71,7 +71,7 @@ sort_desc(const SiftV6Spec *spec, TupleDesc node)
 }
 
 static void
-sort_begin(SiftV6Order *o, const SiftV6Spec *spec, TupleDesc desc)
+sort_begin(SiftAggOrder *o, const SiftAggSpec *spec, TupleDesc desc)
 {
 	AttrNumber	att[SIFT_AGG_MAX_TOPK_ITEMS];
 	Oid			op[SIFT_AGG_MAX_TOPK_ITEMS],
@@ -90,7 +90,7 @@ sort_begin(SiftV6Order *o, const SiftV6Spec *spec, TupleDesc desc)
 
 /* The node's tuple in slot, and the expressions of the keys on it, into the sort */
 static void
-sort_put(SiftV6Order *o, const SiftV6Spec *spec, const TupleTableSlot *slot)
+sort_put(SiftAggOrder *o, const SiftAggSpec *spec, const TupleTableSlot *slot)
 {
 	TupleTableSlot *in = o->in;
 
@@ -113,7 +113,7 @@ sort_put(SiftV6Order *o, const SiftV6Spec *spec, const TupleTableSlot *slot)
 
 /* Every group next gives into a new sort, done (the sorts of the bands of a sweep follow one another) */
 static void
-sort_groups(SiftV6Order *o, TupleTableSlot *slot, SiftV6GroupNext next, void *arg)
+sort_groups(SiftAggOrder *o, TupleTableSlot *slot, SiftAggGroupNext next, void *arg)
 {
 	MemoryContext old = MemoryContextSwitchTo(o->cx);
 	/* MEM[MEM-AGG-25]: agg transient contexts: the group order's per-group scratch (the by-reference values of one group the node makes before the sort copies them; reset after every group) */
@@ -132,11 +132,11 @@ sort_groups(SiftV6Order *o, TupleTableSlot *slot, SiftV6GroupNext next, void *ar
 	MemoryContextSwitchTo(old);
 }
 
-SiftV6Order *
-sift_v6_order_run(MemoryContext cx, const SiftV6Spec *spec, TupleTableSlot *slot, SiftV6Sweep *sweep, SiftV6GroupNext next, void *arg)
+SiftAggOrder *
+sift_v6_order_run(MemoryContext cx, const SiftAggSpec *spec, TupleTableSlot *slot, SiftAggSweep *sweep, SiftAggGroupNext next, void *arg)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
-	SiftV6Order *o = palloc0(sizeof(SiftV6Order));
+	SiftAggOrder *o = palloc0(sizeof(SiftAggOrder));
 
 	o->cx = cx;
 	o->spec = spec;
@@ -162,9 +162,9 @@ band_next(void *arg, TupleTableSlot *slot)
 
 /* The groups of the next band of the sweep, sorted: every group of a band sorts before those of the next. False after the last band */
 static bool
-next_band(SiftV6Order *o, TupleTableSlot *slot)
+next_band(SiftAggOrder *o, TupleTableSlot *slot)
 {
-	SiftV6Group *g = sift_v6_sweep_next(o->sweep);
+	SiftAggGroup *g = sift_v6_sweep_next(o->sweep);
 
 	if (g == NULL)
 		return false;
@@ -178,7 +178,7 @@ next_band(SiftV6Order *o, TupleTableSlot *slot)
 }
 
 bool
-sift_v6_order_next(SiftV6Order *o, TupleTableSlot *slot)
+sift_v6_order_next(SiftAggOrder *o, TupleTableSlot *slot)
 {
 	while (o->sort == NULL || !tuplesort_gettupleslot(o->sort, true, false, o->out, NULL))
 		if (o->sweep == NULL || !next_band(o, slot))
@@ -190,7 +190,7 @@ sift_v6_order_next(SiftV6Order *o, TupleTableSlot *slot)
 }
 
 void
-sift_v6_order_end(SiftV6Order *o)
+sift_v6_order_end(SiftAggOrder *o)
 {
 	if (o->sort != NULL)
 		tuplesort_end(o->sort);
@@ -206,7 +206,7 @@ sift_v6_order_end(SiftV6Order *o)
  * one by one, and is no key the sweep reads)
  */
 static bool
-column_spread(const SiftV6ScanSrc *src, AttrNumber attno, double *max_rows)
+column_spread(const SiftAggScanSrc *src, AttrNumber attno, double *max_rows)
 {
 	const AttrNumber hatt = src->index->rd_index->indkey.values[attno - 1];
 	HeapTuple	tp = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(RelationGetRelid(src->heap)), Int16GetDatum(hatt), BoolGetDatum(false));
@@ -228,11 +228,11 @@ column_spread(const SiftV6ScanSrc *src, AttrNumber attno, double *max_rows)
 }
 
 /* The sweep of the groups in the order of the first order key, when it is a key of a column or a bin of one and the groups the planner expects do not fit hash memory */
-SiftV6Sweep *
-sift_v6_order_sweep(const SiftV6Spec *spec, const SiftV6ScanSrc *src, int nsources, Snapshot snap, SiftV6ScanStats *stats, TupleDesc desc)
+SiftAggSweep *
+sift_v6_order_sweep(const SiftAggSpec *spec, const SiftAggScanSrc *src, int nsources, Snapshot snap, SiftAggScanStats *stats, TupleDesc desc)
 {
-	const SiftV6TopKItem *first = &spec->ord[0];
-	SiftV6SweepLead lead;
+	const SiftAggTopKItem *first = &spec->ord[0];
+	SiftAggSweepLead lead;
 	bool		reverse = false;
 
 	if (spec->nord == 0 || nsources != 1 || src->index == NULL || spec->ext != NULL || OidIsValid(spec->text_indexoid) || spec->nsets > 0 || first->pos >= spec->nkeys ||
@@ -248,7 +248,7 @@ sift_v6_order_sweep(const SiftV6Spec *spec, const SiftV6ScanSrc *src, int nsourc
 }
 
 void
-sift_v6_explain_groups(const SiftV6Spec *spec, const SiftV6Order *o, uint64 spills, ExplainState *es)
+sift_v6_explain_groups(const SiftAggSpec *spec, const SiftAggOrder *o, uint64 spills, ExplainState *es)
 {
 	StringInfoData line;
 

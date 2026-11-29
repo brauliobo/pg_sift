@@ -70,7 +70,7 @@ with_elem_param(List *quals, Expr **array)
 }
 
 void
-sift_v6_part_prune_plan(PlannerInfo *root, RelOptInfo *parent, List *leaves, SiftV6Spec *spec)
+sift_v6_part_prune_plan(PlannerInfo *root, RelOptInfo *parent, List *leaves, SiftAggSpec *spec)
 {
 	Expr	   *array = NULL;
 	List	   *quals = with_elem_param(extract_actual_clauses(parent->baserestrictinfo, false), &array);
@@ -184,7 +184,7 @@ match_level(PruneLevel *lv, int j, Bitmapset **keep)
 
 /* the values of the template: the elements of the array the execution gives (none of a NULL array), or one run of the steps as they are */
 static List *
-elem_values(const SiftV6Spec *spec, PlanState *ps)
+elem_values(const SiftAggSpec *spec, PlanState *ps)
 {
 	ExprState  *es;
 	Datum		d;
@@ -215,7 +215,7 @@ elem_values(const SiftV6Spec *spec, PlanState *ps)
 
 /* the partitions the steps keep, in their order; the first one when the steps keep none, whose quals then pass no row: the scan has a source, and its groups are those of no row */
 static void
-keep_parts(SiftV6Spec *s, Bitmapset *keep)
+keep_parts(SiftAggSpec *s, Bitmapset *keep)
 {
 	int			n = 0;
 
@@ -233,7 +233,7 @@ keep_parts(SiftV6Spec *s, Bitmapset *keep)
 }
 
 void
-sift_v6_part_prune_exec(SiftV6Spec *spec, PlanState *ps, int eflags)
+sift_v6_part_prune_exec(SiftAggSpec *spec, PlanState *ps, int eflags)
 {
 	List	   *elems;
 	Bitmapset  *keep;
@@ -263,7 +263,7 @@ sift_v6_part_prune_exec(SiftV6Spec *spec, PlanState *ps, int eflags)
 }
 
 bool
-sift_v6_part_prune_at_start(const SiftV6Spec *spec)
+sift_v6_part_prune_at_start(const SiftAggSpec *spec)
 {
 	if (spec->prune == NULL)
 		return false;

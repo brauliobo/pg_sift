@@ -105,25 +105,25 @@ add_col(ScopePlan *p, Expr *e, int what)
 static bool
 compile_agg(ScopePlan *p, Aggref *a)
 {
-	SiftV6Agg	g = {.restype = a->aggtype};
+	SiftAggCall	g = {.restype = a->aggtype};
 	const Expr *arg;
 	int			m;
 
 	if (!sift_v6_agg_kind(a, &g.kind) || sift_v6_kind_distinct(g.kind) || p->spec.ncols == SCOPE_COLS_MAX)
 		return false;
-	if (g.kind != SV6_COUNT_STAR)
+	if (g.kind != SAGG_COUNT_STAR)
 	{
 		arg = list_length(a->args) == 1 ? ((TargetEntry *) linitial(a->args))->expr : NULL;
 		if (arg == NULL || !IsA(arg, Var) || (m = measure_of(p, (const Var *) arg)) < 0)
 			return false;
-		g.arg = (SiftV6Col) {.attno = m,.typid = ((const Var *) arg)->vartype,.scale = p->layout.meas_scale[m]};
-		if (g.kind != SV6_COUNT && !is_int(g.arg.typid) && g.arg.typid != NUMERICOID && !(g.arg.typid == FLOAT8OID && !sift_agg_exact_float))
+		g.arg = (SiftAggCol) {.attno = m,.typid = ((const Var *) arg)->vartype,.scale = p->layout.meas_scale[m]};
+		if (g.kind != SAGG_COUNT && !is_int(g.arg.typid) && g.arg.typid != NUMERICOID && !(g.arg.typid == FLOAT8OID && !sift_agg_exact_float))
 			return false;
 	}
 	if (p->spec.naggs == p->cap_aggs)
 	{
 		p->cap_aggs = p->cap_aggs == 0 ? 16 : p->cap_aggs * 2;
-		p->spec.agg = p->spec.agg ? repalloc(p->spec.agg, (Size) p->cap_aggs * sizeof(SiftV6Agg)) : palloc((Size) p->cap_aggs * sizeof(SiftV6Agg));
+		p->spec.agg = p->spec.agg ? repalloc(p->spec.agg, (Size) p->cap_aggs * sizeof(SiftAggCall)) : palloc((Size) p->cap_aggs * sizeof(SiftAggCall));
 	}
 	p->spec.agg[p->spec.naggs] = g;
 	add_col(p, (Expr *) a, p->spec.naggs++);
@@ -534,14 +534,14 @@ topk_tie(ScopePlan *p, SortGroupClause *sgc)
 	return true;
 }
 
-/* The columns of the rows are columns of the index the scan decodes as they are stored (SiftV6Spec.key of the spec that follows the scope spec in the plan) */
+/* The columns of the rows are columns of the index the scan decodes as they are stored (SiftAggSpec.key of the spec that follows the scope spec in the plan) */
 static bool
 topk_output(ScopePlan *p, const PathTarget *target)
 {
 	const Oid	relid = RelationGetRelid(p->irel);
 
-	p->v6 = (SiftV6Spec) {.relid = relid,.is_table = p->index == NULL};
-	p->v6.key = palloc(Max(list_length(target->exprs), 1) * sizeof(SiftV6Col));
+	p->v6 = (SiftAggSpec) {.relid = relid,.is_table = p->index == NULL};
+	p->v6.key = palloc(Max(list_length(target->exprs), 1) * sizeof(SiftAggCol));
 	foreach_ptr(Expr, e, target->exprs)
 	{
 		const Var  *v = (const Var *) e;
@@ -549,7 +549,7 @@ topk_output(ScopePlan *p, const PathTarget *target)
 
 		if (col < 1 || p->v6.nkeys == SIFT_AGG_MAX_KEYS || !p->ops->leaf_holds(relid, p->index == NULL, col, sift_v6_class(v->vartype)))
 			return false;
-		p->v6.key[p->v6.nkeys++] = (SiftV6Col) {.attno = col,.typid = v->vartype};
+		p->v6.key[p->v6.nkeys++] = (SiftAggCol) {.attno = col,.typid = v->vartype};
 		p->v6_tlist = lappend(p->v6_tlist, makeTargetEntry(copyObject(e), list_length(p->v6_tlist) + 1, NULL, false));
 	}
 	return true;
@@ -708,9 +708,9 @@ sift_v6_scope_spec_unpack(const List *ints)
 	s->once = list_nth_int(ints, 26);
 	for (int i = 0; i < s->ncols; i++)
 		s->col[i] = list_nth_int(ints, at++);
-	s->agg = palloc(Max(s->naggs, 1) * sizeof(SiftV6Agg));
+	s->agg = palloc(Max(s->naggs, 1) * sizeof(SiftAggCall));
 	for (int j = 0; j < s->naggs; j++, at += 5)
-		s->agg[j] = (SiftV6Agg) {.kind = list_nth_int(ints, at),.arg = {.attno = list_nth_int(ints, at + 1),.typid = (Oid) list_nth_int(ints, at + 2),.scale = list_nth_int(ints, at + 4)},
+		s->agg[j] = (SiftAggCall) {.kind = list_nth_int(ints, at),.arg = {.attno = list_nth_int(ints, at + 1),.typid = (Oid) list_nth_int(ints, at + 2),.scale = list_nth_int(ints, at + 4)},
 		.restype = (Oid) list_nth_int(ints, at + 3)};
 	return s;
 }

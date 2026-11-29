@@ -15,21 +15,21 @@
 #define DIRECT_MAX		(1u << 16)
 
 static bool
-int_col(const SiftV6Col *c)
+int_col(const SiftAggCol *c)
 {
-	const SiftV6Class cls = sift_v6_class(c->typid);
+	const SiftAggClass cls = sift_v6_class(c->typid);
 
-	return par_plain_col(c) && (cls == SV6C_I32 || cls == SV6C_I64);
+	return par_plain_col(c) && (cls == SAGG_C_I32 || cls == SAGG_C_I64);
 }
 
 static bool
-text_col(const SiftV6Col *c)
+text_col(const SiftAggCol *c)
 {
-	return par_plain_col(c) && sift_v6_class(c->typid) == SV6C_TEXT;
+	return par_plain_col(c) && sift_v6_class(c->typid) == SAGG_C_TEXT;
 }
 
 static bool
-keys_of(const SiftV6Spec *sp, const int *first, ParShape *sh)
+keys_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 {
 	if (!par_keys_of(sp, first, sh))
 		return false;
@@ -42,7 +42,7 @@ keys_of(const SiftV6Spec *sp, const int *first, ParShape *sh)
 }
 
 static bool
-value_of(const SiftV6Agg *a, const int *first, ParShape *sh)
+value_of(const SiftAggCall *a, const int *first, ParShape *sh)
 {
 	if (!int_col(&a->arg) && !text_col(&a->arg))
 		return false;
@@ -52,18 +52,18 @@ value_of(const SiftV6Agg *a, const int *first, ParShape *sh)
 }
 
 static bool
-min_max_of(const SiftV6Agg *a, const int *first, ParShape *sh)
+min_max_of(const SiftAggCall *a, const int *first, ParShape *sh)
 {
 	if (a->fclause != 0 || a->nxcols != 0 || !text_col(&a->arg) || sh->ds.nmm == SIFT_PAR_DISTINCT_MM_MAX)
 		return false;
-	sh->ds.mm_max |= (a->kind == SV6_MAX) << sh->ds.nmm;
+	sh->ds.mm_max |= (a->kind == SAGG_MAX) << sh->ds.nmm;
 	sh->mm_at[sh->ds.nmm++] = par_add_leaf(sh, par_leaf_of(first, &a->arg), true);
 	return true;
 }
 
 /* The one distinct count, the text minimums and maximums, and the counts and sums that go with them, with the leaves they read */
 static bool
-aggs_of(const SiftV6Spec *sp, const int *first, ParShape *sh)
+aggs_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 {
 	int			ndistinct = 0;
 
@@ -71,15 +71,15 @@ aggs_of(const SiftV6Spec *sp, const int *first, ParShape *sh)
 		return false;
 	for (int j = 0; j < sp->naggs; j++)
 	{
-		const SiftV6Agg *a = &sp->agg[j];
+		const SiftAggCall *a = &sp->agg[j];
 
-		if (a->kind == SV6_COUNT_DISTINCT && a->fclause == 0 && a->nxcols == 0)
+		if (a->kind == SAGG_COUNT_DISTINCT && a->fclause == 0 && a->nxcols == 0)
 		{
 			ndistinct++;
 			if (!value_of(a, first, sh))
 				return false;
 		}
-		else if (a->kind == SV6_MIN || a->kind == SV6_MAX)
+		else if (a->kind == SAGG_MIN || a->kind == SAGG_MAX)
 		{
 			if (!min_max_of(a, first, sh))
 				return false;
@@ -93,7 +93,7 @@ aggs_of(const SiftV6Spec *sp, const int *first, ParShape *sh)
 }
 
 static bool
-distinct_shape(const SiftV6Spec *sp, const int *first, ParShape *sh)
+distinct_shape(const SiftAggSpec *sp, const int *first, ParShape *sh)
 {
 	if (sp->rows || sp->nsets != 0 || sp->nbins != 0 || sp->nfcols != 0 || sp->nfilters != 0 || sp->lock_k != 0 || sp->affine)
 		return false;
@@ -228,7 +228,7 @@ fill_values(const ParShape *sh, const ParLoad *ld, SiftArena *scratch, SiftParDi
 static bool
 distinct_fill(void *arg, int worker, uint32 lo, uint32 hi, SiftArena *scratch, SiftParDistinctBatch *out, SiftErr *err)
 {
-	SiftV6ParScan *p = arg;
+	SiftAggParScan *p = arg;
 	const ParShape *sh = &p->sh;
 	ParLoad		ld;
 
@@ -248,14 +248,14 @@ distinct_fill(void *arg, int worker, uint32 lo, uint32 hi, SiftArena *scratch, S
 
 /* The zone of the one integer key of every granule: the keys of the run are then in a range, which may be narrow */
 static void
-distinct_setup(SiftV6ParScan *p)
+distinct_setup(SiftAggParScan *p)
 {
 	if (p->sh.ds.kw == 1 && !p->sh.ds.kstr && p->sh.key_src[0].d == NULL)
 		sift_pin_win_track_zone(p->win, p->sh.leaf[p->sh.key_src[0].at]);
 }
 
 static void *
-distinct_create(SiftV6ParScan *p, SiftParArenas *ar, uint64 rows, SiftErr *err)
+distinct_create(SiftAggParScan *p, SiftParArenas *ar, uint64 rows, SiftErr *err)
 {
 	const SiftParDistinctHooks hooks = {.fill = distinct_fill,.arg = p};
 	SiftParDistinctSpec *ds = &p->sh.ds;
@@ -275,11 +275,11 @@ distinct_create(SiftV6ParScan *p, SiftParArenas *ar, uint64 rows, SiftErr *err)
 static void
 distinct_emit(void *arg, const SiftParDistinctRow *row)
 {
-	SiftV6ParScan *p = arg;
-	const SiftV6Spec *sp = p->spec;
+	SiftAggParScan *p = arg;
+	const SiftAggSpec *sp = p->spec;
 	int64		key[SIFT_AGG_MAX_KEYS] = {0};
-	SiftV6StrIn str[SIFT_AGG_MAX_KEYS] = {{0}};
-	SiftV6AccIn acc[AGGS_MAX] = {{0}};
+	SiftAggStrIn str[SIFT_AGG_MAX_KEYS] = {{0}};
+	SiftAggAccIn acc[AGGS_MAX] = {{0}};
 	int			word = 0,
 				m = 0,
 				mm = 0;
@@ -287,24 +287,24 @@ distinct_emit(void *arg, const SiftParDistinctRow *row)
 	for (int i = 0; i < sp->nkeys; i++)
 	{
 		if (p->sh.ktext[i])
-			str[i] = (SiftV6StrIn) {(const char *) row->str, row->len};
+			str[i] = (SiftAggStrIn) {(const char *) row->str, row->len};
 		else
 			key[i] = (int64) row->key[word++];
 	}
 	for (int j = 0; j < sp->naggs; j++)
 	{
-		const SiftV6Agg *a = &sp->agg[j];
+		const SiftAggCall *a = &sp->agg[j];
 
-		if (a->kind == SV6_COUNT_DISTINCT)
+		if (a->kind == SAGG_COUNT_DISTINCT)
 			acc[j].v0 = row->distinct;
-		else if (a->kind == SV6_MIN || a->kind == SV6_MAX)
+		else if (a->kind == SAGG_MIN || a->kind == SAGG_MAX)
 		{
 			acc[j].str = row->mm[mm].p;
 			acc[j].len = row->mm[mm++].len;
 		}
 		else
 			acc[j].n = (int64) row->rows;
-		if (a->kind == SV6_SUM || a->kind == SV6_AVG)
+		if (a->kind == SAGG_SUM || a->kind == SAGG_AVG)
 		{
 			acc[j].v0 = row->sum[m++];
 			acc[j].v1 = (int64) acc[j].v0 < 0 ? -1 : 0;
@@ -314,7 +314,7 @@ distinct_emit(void *arg, const SiftParDistinctRow *row)
 }
 
 static void
-distinct_done(SiftV6ParScan *p)
+distinct_done(SiftAggParScan *p)
 {
 	sift_par_distinct_each(p->op, distinct_emit, p);
 }

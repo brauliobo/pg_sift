@@ -19,7 +19,7 @@ cell_f64(const SiftVec *v, bool f64, uint32 r)
 static void
 arith_pairs(UnRun *u, int k, uint32 m)
 {
-	const SiftV6Derive *d = &u->spec->derive[k];
+	const SiftAggDerive *d = &u->spec->derive[k];
 	const UnArith *ar = &u->arith[k];
 	const int	slot = u->ncols + u->nel + k;
 	double	   *out = u->out_data[slot];
@@ -118,7 +118,7 @@ sift_v1_unnest_run_pairs(UnRun *u, uint32 m)
 }
 
 void
-sift_v1_unnest_emit_cells(UnRun *u, const SiftVec *ev, const uint64 *keep, const V6Acc *acc, uint32 m)
+sift_v1_unnest_emit_cells(UnRun *u, const SiftVec *ev, const uint64 *keep, const AggAcc *acc, uint32 m)
 {
 	SiftBatchSel *bs = &u->obs;
 
@@ -293,7 +293,7 @@ sift_v1_unnest_heap_expr(UnRun *u, Expr *e)
 	return state;
 }
 
-/* the clauses of the WHERE the node prepared (SiftV6Exec.heap_qual), a qual of the virtual row sift_v1_unnest_heap_load makes of the columns they read */
+/* the clauses of the WHERE the node prepared (SiftAggExec.heap_qual), a qual of the virtual row sift_v1_unnest_heap_load makes of the columns they read */
 ExprState *
 sift_v1_unnest_heap_qual(UnRun *u)
 {
@@ -378,7 +378,7 @@ sift_v1_unnest_emit_loaded_row(UnRun *u, uint32 row)
 }
 
 void
-sift_v1_unnest_emit_heap_row(UnRun *u, const SiftV6Batch *b, uint32 row)
+sift_v1_unnest_emit_heap_row(UnRun *u, const SiftAggBatch *b, uint32 row)
 {
 	MemoryContextReset(u->bcx);
 	if (sift_v1_unnest_heap_load(u, b->tag[row]))

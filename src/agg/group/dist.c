@@ -5,7 +5,7 @@
  * Each set of keys (a plain GROUP BY is one; GROUPING SETS, ROLLUP and CUBE have one each) has one SiftDistinct whose slots are the COUNT(DISTINCT) aggregates of the statement. A set with no keys
  * counts in them as the set of an ungrouped aggregate does. A set with keys holds the bytes of the group in each key (its nulls and its key bytes, the prefix of v6_distinct.h): the group has no
  * number, which is what lets its accumulators leave for a temporary file when the groups outgrow their share of memory and come back merged. When the scan ends, the set hands the counts of each
- * (aggregate, group), in pieces, to dist_emit, which adds them to the accumulator of the group: V6Acc.v0 of a COUNT(DISTINCT) is a count that merges by addition like COUNT.
+ * (aggregate, group), in pieces, to dist_emit, which adds them to the accumulator of the group: AggAcc.v0 of a COUNT(DISTINCT) is a count that merges by addition like COUNT.
  */
 #include "postgres.h"
 
@@ -15,12 +15,12 @@
 
 #define DICT_PARALLEL_CAP		((uint64) 8 << 20)	/* the strings a participant of a parallel run holds by dictionary before it hands them on: what its own set of distinct values has no budget for either */
 
-static bool dist_by_row(const SiftV6Agg *a);
+static bool dist_by_row(const SiftAggCall *a);
 
 void
-v6g_dist_init(SiftV6Group *g)
+v6g_dist_init(SiftAggGroup *g)
 {
-	const SiftV6Spec *spec = g->spec;
+	const SiftAggSpec *spec = g->spec;
 	int			k = 0;
 
 	g->dslot = palloc(Max(spec->naggs, 1) * sizeof(int));
@@ -36,7 +36,7 @@ v6g_dist_init(SiftV6Group *g)
 		}
 	}
 	g->ndist = k;
-	g->dist_only = spec->naggs == 1 && spec->agg[0].kind == SV6_COUNT_DISTINCT && !dist_by_row(&spec->agg[0]);
+	g->dist_only = spec->naggs == 1 && spec->agg[0].kind == SAGG_COUNT_DISTINCT && !dist_by_row(&spec->agg[0]);
 	g->dist_budget = k > 0 ? g->budget / 2 : 0;
 	sift_dkey_init(&g->dkey, g->cx);
 	sift_dkey_init(&g->pkey, g->cx);
@@ -44,7 +44,7 @@ v6g_dist_init(SiftV6Group *g)
 
 /* The state block of the group a prefix of its nulls and key bytes names in a grouped set: the group is made when it has none */
 static uint8 *
-group_state(V6Set *set, const uint8 *prefix, uint32 plen)
+group_state(AggSet *set, const uint8 *prefix, uint32 plen)
 {
 	SiftAggSlot64 *s;
 	uint64		nulls;
@@ -85,8 +85,8 @@ group_state(V6Set *set, const uint8 *prefix, uint32 plen)
 static void
 dist_emit(void *arg, uint32 slot, const uint8 *prefix, uint32 plen, uint64 count)
 {
-	V6Set	   *set = arg;
-	SiftV6Group *g = set->owner;
+	AggSet	   *set = arg;
+	SiftAggGroup *g = set->owner;
 
 	uint8	   *state;
 
@@ -94,18 +94,18 @@ dist_emit(void *arg, uint32 slot, const uint8 *prefix, uint32 plen, uint64 count
 		return;
 	state = group_state(set, prefix, plen);
 	if (slot < (uint32) g->ndist)
-		((V6Acc *) (state + g->off[g->dagg[slot]]))->v0 += count;
+		((AggAcc *) (state + g->off[g->dagg[slot]]))->v0 += count;
 	v6g_spill_if_over(g);
 }
 
 /* A distinct value (the key of v6_distinct.h: a tag byte and the 8 bytes of an integer, or the bits of a float) joins the sum of its group */
 static void
-add_value(const SiftV6Agg *a, V6Acc *acc, const uint8 *value)
+add_value(const SiftAggCall *a, AggAcc *acc, const uint8 *value)
 {
 	int64		x;
 
 	memcpy(&x, value + 1, sizeof(x));
-	if (sift_v6_class(a->arg.typid) == SV6C_F64)
+	if (sift_v6_class(a->arg.typid) == SAGG_C_F64)
 	{
 		double		d;
 
@@ -126,9 +126,9 @@ add_value(const SiftV6Agg *a, V6Acc *acc, const uint8 *value)
 static void
 value_visit(void *arg, uint32 slot, const void *key, uint32 len)
 {
-	V6Set	   *set = arg;
-	SiftV6Group *g = set->owner;
-	const SiftV6Agg *a = &g->spec->agg[g->dagg[slot]];
+	AggSet	   *set = arg;
+	SiftAggGroup *g = set->owner;
+	const SiftAggCall *a = &g->spec->agg[g->dagg[slot]];
 	const uint8 *k = key;
 	uint32		plen;
 
@@ -138,12 +138,12 @@ value_visit(void *arg, uint32 slot, const void *key, uint32 len)
 		return;
 	}
 	memcpy(&plen, k, sizeof(plen));
-	add_value(a, (V6Acc *) (group_state(set, k + sizeof(plen), plen) + g->off[g->dagg[slot]]), k + sizeof(plen) + plen);
+	add_value(a, (AggAcc *) (group_state(set, k + sizeof(plen), plen) + g->off[g->dagg[slot]]), k + sizeof(plen) + plen);
 	v6g_spill_if_over(g);
 }
 
 static SiftDistinct *
-dist_of(SiftV6Group *g, V6Set *set)
+dist_of(SiftAggGroup *g, AggSet *set)
 {
 	if (set->dist == NULL)
 	{
@@ -169,7 +169,7 @@ move_value(void *arg, uint64 v)
 }
 
 static void
-flat_move(SiftV6Group *g, V6Set *set, uint32 slot)
+flat_move(SiftAggGroup *g, AggSet *set, uint32 slot)
 {
 	struct
 	{
@@ -184,7 +184,7 @@ flat_move(SiftV6Group *g, V6Set *set, uint32 slot)
 }
 
 static void
-flat_add(SiftV6Group *g, V6Set *set, uint32 slot, const uint64 *vals, uint32 n)
+flat_add(SiftAggGroup *g, AggSet *set, uint32 slot, const uint64 *vals, uint32 n)
 {
 	uint32		done = 0;
 
@@ -208,16 +208,16 @@ flat_add(SiftV6Group *g, V6Set *set, uint32 slot, const uint64 *vals, uint32 n)
 
 /* the values of the aggregate go to the exact set as the bytes of a row: it has columns beyond the first, its values are no integers, or the set hands them to a sum */
 static bool
-dist_by_row(const SiftV6Agg *a)
+dist_by_row(const SiftAggCall *a)
 {
-	const SiftV6Class cls = sift_v6_col_class(&a->arg);
+	const SiftAggClass cls = sift_v6_col_class(&a->arg);
 
-	return a->nxcols > 0 || !(cls == SV6C_I32 || cls == SV6C_I64 || cls == SV6C_BOOL) || sift_v6_kind_valued(a->kind);
+	return a->nxcols > 0 || !(cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL) || sift_v6_kind_valued(a->kind);
 }
 
 /* the columns of the row r of aggregate j after what is in the key */
 static void
-append_row(SiftV6Group *g, const SiftV6Agg *a, int j, SiftVec *const *argvec, uint16 r)
+append_row(SiftAggGroup *g, const SiftAggCall *a, int j, SiftVec *const *argvec, uint16 r)
 {
 	sift_dkey_vec(&g->dkey, argvec[j], r, NULL);
 	for (int c = 0; c < a->nxcols; c++)
@@ -228,8 +228,8 @@ append_row(SiftV6Group *g, const SiftV6Agg *a, int j, SiftVec *const *argvec, ui
 static void
 dict_emit(void *arg, const void *bytes, uint32 len)
 {
-	V6DictSlot *ds = arg;
-	SiftV6Group *g = ds->g;
+	AggDictSlot *ds = arg;
+	SiftAggGroup *g = ds->g;
 
 	ds->mixed = true;
 	sift_dkey_reset(&g->dkey);
@@ -240,22 +240,22 @@ dict_emit(void *arg, const void *bytes, uint32 len)
 		sift_distinct_add_dkey(dist_of(g, ds->set), ds->slot, &g->dkey);
 }
 
-static V6DictSlot *
-dict_slot_of(SiftV6Group *g, V6Set *set, uint32 slot)
+static AggDictSlot *
+dict_slot_of(SiftAggGroup *g, AggSet *set, uint32 slot)
 {
 	if (set->dict == NULL)
 	{
-		set->dict = MemoryContextAllocZero(g->cx, Max(g->ndist, 1) * sizeof(V6DictSlot));
+		set->dict = MemoryContextAllocZero(g->cx, Max(g->ndist, 1) * sizeof(AggDictSlot));
 		for (int k = 0; k < g->ndist; k++)
-			set->dict[k] = (V6DictSlot) {.g = g,.set = set,.slot = (uint32) k};
+			set->dict[k] = (AggDictSlot) {.g = g,.set = set,.slot = (uint32) k};
 	}
 	return &set->dict[slot];
 }
 
-static V6DictSlot *
-dict_slot(SiftV6Group *g, V6Set *set, uint32 slot)
+static AggDictSlot *
+dict_slot(SiftAggGroup *g, AggSet *set, uint32 slot)
 {
-	V6DictSlot *ds = dict_slot_of(g, set, slot);
+	AggDictSlot *ds = dict_slot_of(g, set, slot);
 
 	if (ds->seen == NULL)
 		ds->seen = sift_dictseen_create(g->cx, g->dist_budget > 0 ? g->dist_budget / (uint64) g->nsets / 2 : DICT_PARALLEL_CAP);
@@ -264,17 +264,17 @@ dict_slot(SiftV6Group *g, V6Set *set, uint32 slot)
 
 /* The codes of a batch of a column the parts code by dictionaries: false when the dictionary is too large, and the rows are read as strings */
 static bool
-dict_batch(SiftV6Group *g, V6Set *set, int j, const SiftVec *v, uint16 n_raw, const uint64 *take)
+dict_batch(SiftAggGroup *g, AggSet *set, int j, const SiftVec *v, uint16 n_raw, const uint64 *take)
 {
-	V6DictSlot *ds = dict_slot(g, set, (uint32) g->dslot[j]);
+	AggDictSlot *ds = dict_slot(g, set, (uint32) g->dslot[j]);
 
 	return sift_dictseen_batch(ds->seen, v->dict, v->data, take, v->all_valid ? NULL : v->valid, n_raw, dict_emit, ds);
 }
 
 typedef struct DrainArg
 {
-	V6DictSlot *ds;
-	V6DistKeyFn fn;
+	AggDictSlot *ds;
+	AggDistKeyFn fn;
 	void	   *arg;
 } DrainArg;
 
@@ -282,7 +282,7 @@ static void
 drain_emit(void *arg, const void *bytes, uint32 len)
 {
 	const DrainArg *da = arg;
-	SiftV6Group *g = da->ds->g;
+	SiftAggGroup *g = da->ds->g;
 
 	sift_dkey_reset(&g->dkey);
 	sift_dkey_bytes(&g->dkey, bytes, len);
@@ -290,15 +290,15 @@ drain_emit(void *arg, const void *bytes, uint32 len)
 }
 
 bool
-v6g_dist_dict_only(const SiftV6Group *g)
+v6g_dist_dict_only(const SiftAggGroup *g)
 {
 	if (g->nsets != 1 || g->set[0].nk != 0 || g->nfilters != 0 || g->spec->naggs == 0)
 		return false;
 	for (int j = 0; j < g->spec->naggs; j++)
 	{
-		const SiftV6Agg *a = &g->spec->agg[j];
+		const SiftAggCall *a = &g->spec->agg[j];
 
-		if (a->kind != SV6_COUNT_DISTINCT || a->nxcols != 0 || a->arg.derive != 0 || a->fclause != 0)
+		if (a->kind != SAGG_COUNT_DISTINCT || a->nxcols != 0 || a->arg.derive != 0 || a->fclause != 0)
 			return false;
 	}
 	return true;
@@ -311,12 +311,12 @@ v6g_dist_dict_fits(const SiftDictSrc *src)
 }
 
 void
-v6g_dist_dict_part(SiftV6Group *g, int attno, const SiftDictSrc *src)
+v6g_dist_dict_part(SiftAggGroup *g, int attno, const SiftDictSrc *src)
 {
 	for (int j = 0; j < g->spec->naggs; j++)
 		if (g->spec->agg[j].arg.attno == attno)
 		{
-			V6DictSlot *ds = dict_slot(g, &g->set[0], (uint32) g->dslot[j]);
+			AggDictSlot *ds = dict_slot(g, &g->set[0], (uint32) g->dslot[j]);
 
 			sift_dictseen_part(ds->seen, src, dict_emit, ds);
 		}
@@ -324,19 +324,19 @@ v6g_dist_dict_part(SiftV6Group *g, int attno, const SiftDictSrc *src)
 
 /* The strings of a set of no keys that its parts have named, and nothing else has, are counted where they are: they are not rows of the exact set */
 static void
-dict_exact(SiftV6Group *g)
+dict_exact(SiftAggGroup *g)
 {
 	for (int s = 0; s < g->nsets; s++)
 		for (int k = 0; g->dist_put == NULL && g->set[s].nk == 0 && g->set[s].dict != NULL && k < g->ndist; k++)
 		{
-			V6DictSlot *ds = &g->set[s].dict[k];
+			AggDictSlot *ds = &g->set[s].dict[k];
 
 			ds->direct = ds->seen != NULL && !ds->mixed && sift_dictseen_exact(ds->seen, dict_emit, ds, &ds->direct_n) && !ds->mixed;
 		}
 }
 
 void
-v6g_dist_dict_drain(SiftV6Group *g, V6DistKeyFn fn, void *arg)
+v6g_dist_dict_drain(SiftAggGroup *g, AggDistKeyFn fn, void *arg)
 {
 	for (int s = 0; s < g->nsets; s++)
 		for (int k = 0; g->set[s].dict != NULL && k < g->ndist; k++)
@@ -349,7 +349,7 @@ v6g_dist_dict_drain(SiftV6Group *g, V6DistKeyFn fn, void *arg)
 }
 
 uint64
-v6g_dist_dict_load(const SiftV6Group *g)
+v6g_dist_dict_load(const SiftAggGroup *g)
 {
 	uint64		n = 0;
 
@@ -362,18 +362,18 @@ v6g_dist_dict_load(const SiftV6Group *g)
 static void
 dist_finish_add(void *arg, uint32 set_idx, uint32 slot, const void *key, uint32 len)
 {
-	SiftV6Group *g = arg;
+	SiftAggGroup *g = arg;
 
 	sift_distinct_add(dist_of(g, &g->set[set_idx]), slot, key, len);
 }
 
 static void
-v6g_dist_flat(SiftV6Group *g, V6Set *set, int j, uint16 n_raw, const uint64 *take, SiftVec *const *argvec);
+v6g_dist_flat(SiftAggGroup *g, AggSet *set, int j, uint16 n_raw, const uint64 *take, SiftVec *const *argvec);
 
 void
-v6g_dist_plain(SiftV6Group *g, V6Set *set, int j, uint16 n_raw, const uint64 *take, SiftVec *const *argvec)
+v6g_dist_plain(SiftAggGroup *g, AggSet *set, int j, uint16 n_raw, const uint64 *take, SiftVec *const *argvec)
 {
-	const SiftV6Agg *a = &g->spec->agg[j];
+	const SiftAggCall *a = &g->spec->agg[j];
 	const SiftVec *v = argvec[j];
 	SiftDistinct *d;
 	const uint32 slot = (uint32) g->dslot[j];
@@ -412,7 +412,7 @@ v6g_dist_plain(SiftV6Group *g, V6Set *set, int j, uint16 n_raw, const uint64 *ta
 }
 
 static void
-v6g_dist_flat(SiftV6Group *g, V6Set *set, int j, uint16 n_raw, const uint64 *take, SiftVec *const *argvec)
+v6g_dist_flat(SiftAggGroup *g, AggSet *set, int j, uint16 n_raw, const uint64 *take, SiftVec *const *argvec)
 {
 	const SiftVec *v = argvec[j];
 	uint64		vals[SIFT_VEC_LEN];
@@ -428,27 +428,27 @@ v6g_dist_flat(SiftV6Group *g, V6Set *set, int j, uint16 n_raw, const uint64 *tak
 }
 
 /* The group of a slot of the set as the bytes its COUNT(DISTINCT) pairs name it by: its nulls and its key */
-static V6RowKey
-slot_key(const V6Set *set, const SiftAggSlot64 *s)
+static AggRowKey
+slot_key(const AggSet *set, const SiftAggSlot64 *s)
 {
 	if (set->wide)
-		return (V6RowKey) {set->ht.arena + s->key.wide.arena_off, s->key.wide.key_len, s->key.wide.key_nulls};
+		return (AggRowKey) {set->ht.arena + s->key.wide.arena_off, s->key.wide.key_len, s->key.wide.key_nulls};
 	if (set->packed)
-		return (V6RowKey) {&s->key, sizeof(SiftInlineKey16), 0};
-	return (V6RowKey) {&s->key.i64[0], sizeof(int64), (uint64) s->key.i64[1]};
+		return (AggRowKey) {&s->key, sizeof(SiftInlineKey16), 0};
+	return (AggRowKey) {&s->key.i64[0], sizeof(int64), (uint64) s->key.i64[1]};
 }
 
 typedef struct MovePairs
 {
-	SiftV6Group *g;
-	V6Set	   *set;
+	SiftAggGroup *g;
+	AggSet	   *set;
 	uint32		slot;
 	SiftDistinctKey *k;
 	const SiftAggSlot64 **by_gid;
 } MovePairs;
 
 static void
-put_prefix(SiftDistinctKey *k, const V6RowKey *rk)
+put_prefix(SiftDistinctKey *k, const AggRowKey *rk)
 {
 	const uint32 plen = (uint32) sizeof(rk->nulls) + rk->len;
 
@@ -459,7 +459,7 @@ put_prefix(SiftDistinctKey *k, const V6RowKey *rk)
 }
 
 static void
-add_pair_key(SiftV6Group *g, V6Set *set, uint32 slot, SiftDistinctKey *k, const V6RowKey *rk, int64 value)
+add_pair_key(SiftAggGroup *g, AggSet *set, uint32 slot, SiftDistinctKey *k, const AggRowKey *rk, int64 value)
 {
 	put_prefix(k, rk);
 	sift_dkey_i64(k, value);
@@ -467,16 +467,16 @@ add_pair_key(SiftV6Group *g, V6Set *set, uint32 slot, SiftDistinctKey *k, const 
 }
 
 bool
-v6g_dist_groups_in_pairs(const SiftV6Group *g, const V6Set *set)
+v6g_dist_groups_in_pairs(const SiftAggGroup *g, const AggSet *set)
 {
 	return g->dist_only && !g->dist_done && g->dist_put == NULL && set->cmp == NULL;
 }
 
 /* A row with no pair names its group to the set of pairs, which is where the group is when the table spills */
 static void
-note_group(SiftV6Group *g, V6Set *set, uint16 k)
+note_group(SiftAggGroup *g, AggSet *set, uint16 k)
 {
-	V6RowKey	rk;
+	AggRowKey	rk;
 
 	if (g->gid_direct)
 		v6g_compact_rowkey(set, g->gid[k], &rk);
@@ -487,9 +487,9 @@ note_group(SiftV6Group *g, V6Set *set, uint16 k)
 }
 
 static void
-add_pair(SiftV6Group *g, V6Set *set, uint32 slot, SiftDistinctKey *k, const SiftAggSlot64 *s, int64 value)
+add_pair(SiftAggGroup *g, AggSet *set, uint32 slot, SiftDistinctKey *k, const SiftAggSlot64 *s, int64 value)
 {
-	const V6RowKey rk = slot_key(set, s);
+	const AggRowKey rk = slot_key(set, s);
 
 	add_pair_key(g, set, slot, k, &rk, value);
 }
@@ -504,7 +504,7 @@ move_pair(void *arg, uint32 gid, uint64 value)
 
 /* The pairs of the grouped flat set of the slot to the generic set, which names a group by its bytes and so keeps it when the group table is emptied; the slots of the table say what each group number is */
 static void
-gflat_move(SiftV6Group *g, V6Set *set, uint32 slot)
+gflat_move(SiftAggGroup *g, AggSet *set, uint32 slot)
 {
 	SiftDistinctKey k;
 	const SiftAggSlot64 *s;
@@ -523,8 +523,8 @@ gflat_move(SiftV6Group *g, V6Set *set, uint32 slot)
 
 typedef struct CompactPairs
 {
-	SiftV6Group *g;
-	V6Set	   *set;
+	SiftAggGroup *g;
+	AggSet	   *set;
 	uint32		slot;
 	SiftDistinctKey *k;
 } CompactPairs;
@@ -533,7 +533,7 @@ static void
 compact_pair(void *arg, uint32 gid, uint64 value)
 {
 	const CompactPairs *to = arg;
-	V6RowKey	rk;
+	AggRowKey	rk;
 
 	v6g_compact_rowkey(to->set, gid, &rk);
 	add_pair_key(to->g, to->set, to->slot, to->k, &rk, (int64) value);
@@ -541,7 +541,7 @@ compact_pair(void *arg, uint32 gid, uint64 value)
 
 /* The grouped flat set of the slot is full while the groups are in the compact table: its pairs, and the batch's from done on, go to the generic set under the bytes of their groups, and the table is flushed when the batch is done */
 static void
-compact_move(SiftV6Group *g, V6Set *set, uint32 slot, const V6DistBatch *b, uint32 done, uint32 m)
+compact_move(SiftAggGroup *g, AggSet *set, uint32 slot, const AggDistBatch *b, uint32 done, uint32 m)
 {
 	SiftDistinctKey k;
 	CompactPairs to = {g, set, slot, &k};
@@ -558,7 +558,7 @@ compact_move(SiftV6Group *g, V6Set *set, uint32 slot, const V6DistBatch *b, uint
 }
 
 void
-v6g_dist_gflat_flush(SiftV6Group *g, V6Set *set)
+v6g_dist_gflat_flush(SiftAggGroup *g, AggSet *set)
 {
 	for (int k = 0; set->gflat != NULL && k < g->ndist; k++)
 		if (set->gflat[k] != NULL)
@@ -567,7 +567,7 @@ v6g_dist_gflat_flush(SiftV6Group *g, V6Set *set)
 
 /* The grouped flat set of the slot, made when the first pair comes; NULL once its pairs moved to the generic set */
 static SiftDu64G *
-gflat_of(SiftV6Group *g, V6Set *set, uint32 slot)
+gflat_of(SiftAggGroup *g, AggSet *set, uint32 slot)
 {
 	if (set->gflat == NULL)
 	{
@@ -582,10 +582,10 @@ gflat_of(SiftV6Group *g, V6Set *set, uint32 slot)
 }
 
 static void
-row_to_dist(SiftV6Group *g, V6Set *set, int j, SiftVec *const *argvec, uint16 r, const SiftAggSlot64 *s)
+row_to_dist(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 r, const SiftAggSlot64 *s)
 {
-	const SiftV6Agg *a = &g->spec->agg[j];
-	const V6RowKey rk = slot_key(set, s);
+	const SiftAggCall *a = &g->spec->agg[j];
+	const AggRowKey rk = slot_key(set, s);
 	const uint32 plen = (uint32) sizeof(rk.nulls) + rk.len;
 
 	sift_dkey_reset(&g->dkey);
@@ -601,17 +601,17 @@ row_to_dist(SiftV6Group *g, V6Set *set, int j, SiftVec *const *argvec, uint16 r,
 
 /* The rows of a batch of the groups of a set, for aggregate j (g->slots[k] is the group of row g->sel[k]): the pairs of the flat kinds go to the grouped flat set a batch at a time, the others one row at a time */
 void
-v6g_dist_group_rows(SiftV6Group *g, V6Set *set, int j, SiftVec *const *argvec, uint16 n)
+v6g_dist_group_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 n)
 {
-	const SiftV6Agg *a = &g->spec->agg[j];
+	const SiftAggCall *a = &g->spec->agg[j];
 	const bool	flat = g->dist_put == NULL && !dist_by_row(a);
 	SiftDu64G  *d = flat ? gflat_of(g, set, (uint32) g->dslot[j]) : NULL;
-	V6DistBatch *b = g->dbatch;
+	AggDistBatch *b = g->dbatch;
 	uint32		m = 0,
 				done;
 
 	if (b == NULL)
-		b = g->dbatch = MemoryContextAllocZero(g->cx, sizeof(V6DistBatch));
+		b = g->dbatch = MemoryContextAllocZero(g->cx, sizeof(AggDistBatch));
 	for (uint16 k = 0; k < n; k++)
 	{
 		const uint16 r = g->sel[k];
@@ -644,19 +644,19 @@ v6g_dist_group_rows(SiftV6Group *g, V6Set *set, int j, SiftVec *const *argvec, u
 }
 
 void
-v6g_dist_add(SiftV6Group *g, V6Set *set, uint32 slot, const void *key, uint32 len)
+v6g_dist_add(SiftAggGroup *g, AggSet *set, uint32 slot, const void *key, uint32 len)
 {
 	sift_distinct_add(dist_of(g, set), slot, key, len);
 }
 
 void
-v6g_dist_add_dkey(SiftV6Group *g, V6Set *set, uint32 slot, const SiftDistinctKey *k)
+v6g_dist_add_dkey(SiftAggGroup *g, AggSet *set, uint32 slot, const SiftDistinctKey *k)
 {
 	sift_distinct_add_dkey(dist_of(g, set), slot, k);
 }
 
 void
-v6g_dist_recycle(SiftV6Group *g)
+v6g_dist_recycle(SiftAggGroup *g)
 {
 	g->dist_done = false;
 	for (int s = 0; s < g->nsets; s++)
@@ -665,9 +665,9 @@ v6g_dist_recycle(SiftV6Group *g)
 }
 
 uint64
-v6g_dist_count(SiftV6Group *g, uint32 k)
+v6g_dist_count(SiftAggGroup *g, uint32 k)
 {
-	V6Set	   *set = &g->set[0];
+	AggSet	   *set = &g->set[0];
 
 	if (set->dist == NULL)
 		return 0;
@@ -676,7 +676,7 @@ v6g_dist_count(SiftV6Group *g, uint32 k)
 }
 
 static void
-v6g_dist_free_set(V6Set *set)
+v6g_dist_free_set(AggSet *set)
 {
 	if (set->dist != NULL)
 	{
@@ -702,7 +702,7 @@ emit_group(void *arg, uint32 gid, uint64 count)
 {
 	const struct
 	{
-		V6Set	   *set;
+		AggSet	   *set;
 		uint32		off;
 		int			dk;
 	}		   *at = arg;
@@ -710,25 +710,25 @@ emit_group(void *arg, uint32 gid, uint64 count)
 	if (at->set->cmp != NULL)
 		v6g_compact_dist(at->set, at->dk, gid, count);
 	else
-		((V6Acc *) (sift_ht_ext_idx(&at->set->ht, gid) + at->off))->v0 += count;
+		((AggAcc *) (sift_ht_ext_idx(&at->set->ht, gid) + at->off))->v0 += count;
 }
 
 void
-v6g_dist_finish(SiftV6Group *g)
+v6g_dist_finish(SiftAggGroup *g)
 {
 	g->dist_done = true;
 	dict_exact(g);
 	v6g_dist_dict_drain(g, dist_finish_add, g);
 	for (int s = 0; s < g->nsets; s++)
 	{
-		V6Set	   *set = &g->set[s];
+		AggSet	   *set = &g->set[s];
 
 		for (int k = 0; set->gflat != NULL && k < g->ndist; k++)
 			if (set->gflat[k] != NULL)
 			{
 				const struct
 				{
-					V6Set	   *set;
+					AggSet	   *set;
 					uint32		off;
 					int			dk;
 				}			at = {set, g->off[g->dagg[k]], k};
@@ -754,7 +754,7 @@ v6g_dist_finish(SiftV6Group *g)
 }
 
 void
-v6g_dist_free(SiftV6Group *g)
+v6g_dist_free(SiftAggGroup *g)
 {
 	for (int s = 0; s < g->nsets; s++)
 	{

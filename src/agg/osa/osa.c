@@ -1,5 +1,5 @@
 /*
- * agg/osa/osa.c - SV6_OSA: which WITHIN GROUP aggregates the scan runs and which of their inputs count (v6_osa.h)
+ * agg/osa/osa.c - SAGG_OSA: which WITHIN GROUP aggregates the scan runs and which of their inputs count (v6_osa.h)
  */
 #include "postgres.h"
 
@@ -25,7 +25,7 @@ sift_v6_osa_eligible(const Aggref *a)
 }
 
 bool
-v6_osa_takes(const V6GenAgg *ga, const bool *nulls)
+v6_osa_takes(const AggGenAgg *ga, const bool *nulls)
 {
 	return ga->hyp || !nulls[0];
 }

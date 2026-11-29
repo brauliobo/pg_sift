@@ -17,7 +17,7 @@
 #include "agg/join/found.h"
 #include "agg/pipe.h"
 
-typedef struct SiftV6StarRun SiftV6StarRun;
+typedef struct SiftAggStarRun SiftAggStarRun;
 
 typedef enum SiftStarOpen
 {
@@ -26,56 +26,56 @@ typedef enum SiftStarOpen
 	SSO_SCAN					/* the dimensions of the pass are read: scan the fact table */
 } SiftStarOpen;
 
-extern SiftV6StarRun *sift_v6_star_begin(const SiftV6Ext *x, PlanState *const *children, MemoryContext cx);
+extern SiftAggStarRun *sift_v6_star_begin(const SiftAggExt *x, PlanState *const *children, MemoryContext cx);
 /* The scan of the fact table the dimensions are joined to: the found flags of its index may answer a dimension (agg/join/found.h) from the first pass on */
-extern void sift_v6_star_fact(SiftV6StarRun *r, const SiftV6Spec *spec, const SiftV6FoundFact *fact);
+extern void sift_v6_star_fact(SiftAggStarRun *r, const SiftAggSpec *spec, const SiftAggFoundFact *fact);
 /* The column of the fact scan that holds the found flag dimension d is answered by; false when it is read from its plan */
-extern bool sift_v6_star_found_col(const SiftV6StarRun *r, int d, SiftV6Col *col);
-extern const SiftV6FoundStats *sift_v6_star_found_stats(const SiftV6StarRun *r);
+extern bool sift_v6_star_found_col(const SiftAggStarRun *r, int d, SiftAggCol *col);
+extern const SiftAggFoundStats *sift_v6_star_found_stats(const SiftAggStarRun *r);
 /* Reads the dimensions of the pass, which the node joins in scans fact scans (one for each partition of a partitioned fact); the first call (pass 0) chooses the classes of the ones that do not fit */
-extern SiftStarOpen sift_v6_star_open(SiftV6StarRun *r, uint32 pass, uint32 scans);
+extern SiftStarOpen sift_v6_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans);
 /* No fact row of the pass gets past the dimensions before the first one whose rows the join keeps: one of them is an inner or semi join with no row; a scan then reads no fact row */
-extern bool sift_v6_star_joins_none(const SiftV6StarRun *r);
+extern bool sift_v6_star_joins_none(const SiftAggStarRun *r);
 /* A scan of the pass has read its fact rows: the last one sends the rows of the dimensions of a RIGHT or FULL join that no scan matched through the pipe of that scan */
-extern void sift_v6_star_scan_end(SiftV6StarRun *r, SiftV6Pipe *p);
+extern void sift_v6_star_scan_end(SiftAggStarRun *r, SiftAggPipe *p);
 /*
  * The keys of a scan of the pass of the fact index: keys and, for each key column of the index an inner or semi dimension ahead of the first RIGHT or FULL one is joined by, what its
  * keys prove (agg/star/keys.h; in_max is SiftZoneOps.in_keys_max). Palloc'd; *n of them.
  */
-extern ScanKey sift_v6_star_scan_keys(SiftV6StarRun *r, Relation index, ScanKey keys, int nkeys, uint32 in_max, int *n);
+extern ScanKey sift_v6_star_scan_keys(SiftAggStarRun *r, Relation index, ScanKey keys, int nkeys, uint32 in_max, int *n);
 /*
- * The keys an unnest scan of the pass can test the elements by: of each inner or semi dimension ahead of the first RIGHT or FULL one keyed by a column of the element (SV6SRC_ELEM), the column
+ * The keys an unnest scan of the pass can test the elements by: of each inner or semi dimension ahead of the first RIGHT or FULL one keyed by a column of the element (SAGG_SRC_ELEM), the column
  * (elem[i]), the table and its key (dim[i], key[i]) and what its keys prove (push[i]), at most SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS of them; the scan adds the columns it filtered.
  */
-extern int	sift_v6_star_elem_pushes(const SiftV6StarRun *r, int *elem, const SiftStarDim **dim, int *key, SiftStarPush *push);
-extern void sift_v6_star_add_key_filters(SiftV6StarRun *r, uint32 columns);
+extern int	sift_v6_star_elem_pushes(const SiftAggStarRun *r, int *elem, const SiftStarDim **dim, int *key, SiftStarPush *push);
+extern void sift_v6_star_add_key_filters(SiftAggStarRun *r, uint32 columns);
 /* The dimensions of the pass for a pipe */
-extern void sift_v6_star_attach(const SiftV6StarRun *r, SiftV6Pipe *p);
+extern void sift_v6_star_attach(const SiftAggStarRun *r, SiftAggPipe *p);
 /* After pass 0: every dimension fits in one pass (no class of keys or chunk is left for another) */
-extern bool sift_v6_star_one_pass(const SiftV6StarRun *r);
+extern bool sift_v6_star_one_pass(const SiftAggStarRun *r);
 /* The bytes the table of each of ndims dimensions may take: half of the memory a hash table of the statement may take (hash_mem), shared among them */
 extern uint64 sift_v6_star_budget(int ndims);
 /* What the planner expects the dense table (agg/star/dense.h) of a dimension of the mode, one unique key of ktype spanning span values and npay payload columns of ptypes, of rows rows of width bytes, to take within budget; -1 when it would not keep that form */
-extern double sift_v6_star_dim_bytes(SiftV6JoinMode mode, Oid ktype, const Oid *ptypes, int npay, double rows, double width, double span, uint64 budget);
+extern double sift_v6_star_dim_bytes(SiftAggJoinMode mode, Oid ktype, const Oid *ptypes, int npay, double rows, double width, double span, uint64 budget);
 /* What the planner expects of dimension d of rows rows of width bytes: the times the node reads its plan, and in passes the passes of the fact table its parts or chunks make */
-extern double sift_v6_star_reads(const SiftV6Ext *x, int d, double rows, double width, double *passes);
+extern double sift_v6_star_reads(const SiftAggExt *x, int d, double rows, double width, double *passes);
 /* The tables of the pass, every dimension in one (sift_v6_star_one_pass), as one block of bytes: its size, its copy into dst (MAXALIGN'd; returns the rows of the tables), and the run that reads the
  * tables of such a block in place, which it neither writes nor frees: the leader of a parallel scan reads its dimensions once and the participants map them from the shared block */
-extern uint64 sift_v6_star_flat_bytes(const SiftV6StarRun *r);
-extern uint64 sift_v6_star_flat_write(const SiftV6StarRun *r, char *dst);
-extern void sift_v6_star_map(SiftV6StarRun *r, const char *src);
+extern uint64 sift_v6_star_flat_bytes(const SiftAggStarRun *r);
+extern uint64 sift_v6_star_flat_write(const SiftAggStarRun *r, char *dst);
+extern void sift_v6_star_map(SiftAggStarRun *r, const char *src);
 /* The passes the dimensions need (known after pass 0) and the bytes the largest table took */
-extern uint32 sift_v6_star_passes(const SiftV6StarRun *r);
-extern uint64 sift_v6_star_bytes(const SiftV6StarRun *r);
+extern uint32 sift_v6_star_passes(const SiftAggStarRun *r);
+extern uint64 sift_v6_star_bytes(const SiftAggStarRun *r);
 /* The batches of the leaves of their indexes the dimensions read from instead of their plans (agg/star/leaves.h) */
-extern uint64 sift_v6_star_leaf_reads(const SiftV6StarRun *r);
+extern uint64 sift_v6_star_leaf_reads(const SiftAggStarRun *r);
 /* The dimensions read from the cache of the tables of earlier statements, and those read from their plans to be kept (false: neither, no dimension is of a table that keeps a journal) */
-extern bool sift_v6_star_cache(const SiftV6StarRun *r, uint32 *hits, uint32 *built);
+extern bool sift_v6_star_cache(const SiftAggStarRun *r, uint32 *hits, uint32 *built);
 /* The tables of its dimensions that another node of the statement had read */
-extern uint32 sift_v6_star_shared(const SiftV6StarRun *r);
+extern uint32 sift_v6_star_shared(const SiftAggStarRun *r);
 /* The columns of the fact index the keys of the dimensions filtered in the last scan of it (sift_v6_star_scan_keys); kept after sift_v6_star_close */
-extern uint32 sift_v6_star_key_filters(const SiftV6StarRun *r);
+extern uint32 sift_v6_star_key_filters(const SiftAggStarRun *r);
 /* The tables are freed; the next open reads the plans again */
-extern void sift_v6_star_close(SiftV6StarRun *r);
+extern void sift_v6_star_close(SiftAggStarRun *r);
 
 #endif							/* SIFT_AGG_STAR_RUN_H */

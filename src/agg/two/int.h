@@ -5,7 +5,7 @@
  *   custom_plans      = the subquery scan of each arm, whose tuple is the columns of the outer FROM item in order (a cell), then the plan of the spine if there is one
  *   custom_scan_tlist = the keys of the outer aggregate, then its aggregates: the tuple of a group
  *   custom_private    = list_make5(spec, inputs, labels, sort, spine)
- *     spec            = the packed SiftV6Spec of the outer aggregate: its columns are the inputs (attno i + 1 is input i)
+ *     spec            = the packed SiftAggSpec of the outer aggregate: its columns are the inputs (attno i + 1 is input i)
  *     inputs          = the expression of each input over the columns of the FROM item, evaluated for every cell (the Vars name the FROM item; the executor reads them off the cell),
  *                       and over the columns of the spine's tuple (OUTER_VAR)
  *     labels          = TWOL_N String nodes for EXPLAIN

@@ -10,23 +10,23 @@
 #include "core/memtrack.h"
 
 /* The hits of the text query of the plan, NULL without one: opened for one scan of the index and closed with it (each pass of a star join reads them again) */
-SiftV6Text *
-exec_text_begin(const V6State *st)
+SiftAggText *
+exec_text_begin(const SiftAggState *st)
 {
 	return OidIsValid(st->spec->text_indexoid) ? sift_v6_text_open(st->spec, st->sources[0].heap, st->css.ss.ps.state->es_snapshot, CurrentMemoryContext) : NULL;
 }
 
 void
-exec_text_end(SiftV6Text *text)
+exec_text_end(SiftAggText *text)
 {
 	if (text != NULL)
 		sift_v6_text_close(text);
 }
 
 static void
-scan_with_text(V6State *st, const SiftV6ScanSrc *src, Snapshot snap, SiftV6StarRun *star)
+scan_with_text(SiftAggState *st, const SiftAggScanSrc *src, Snapshot snap, SiftAggStarRun *star)
 {
-	SiftV6Text *text = exec_text_begin(st);
+	SiftAggText *text = exec_text_begin(st);
 
 	src->ops->zone->scan_run(src->spec, st->group, src->heap, src->index, src->keys, src->nkeys, snap, st->gpu.skip, st->gpu.nskip, sift_v6_marker_router(src->spec), &st->stats, star,
 						 text ? sift_v6_text_chunk : NULL, text);
@@ -34,9 +34,9 @@ scan_with_text(V6State *st, const SiftV6ScanSrc *src, Snapshot snap, SiftV6StarR
 }
 
 static void
-scan_table_with_text(V6State *st, const SiftV6ScanSrc *src, Snapshot snap, SiftV6StarRun *star)
+scan_table_with_text(SiftAggState *st, const SiftAggScanSrc *src, Snapshot snap, SiftAggStarRun *star)
 {
-	SiftV6Text *text = exec_text_begin(st);
+	SiftAggText *text = exec_text_begin(st);
 
 	src->ops->zone->scan_table(src->spec, st->group, src->heap, src->quals, snap, st->gpu.skip, st->gpu.nskip, &st->stats, star,
 							   text ? sift_v6_text_chunk : NULL, text);
@@ -45,14 +45,14 @@ scan_table_with_text(V6State *st, const SiftV6ScanSrc *src, Snapshot snap, SiftV
 
 /* The unnest of an array column: the elements the index or the table keeps */
 static void
-v6_scan_unnest(V6State *st, const SiftV6ScanSrc *src, ScanKey keys, int nkeys, Snapshot snap)
+v6_scan_unnest(SiftAggState *st, const SiftAggScanSrc *src, ScanKey keys, int nkeys, Snapshot snap)
 {
 	src->ops->jsonb->unnest_run(src->spec, st->group, src->heap, src->index, keys, nkeys, snap, &st->stats, st->star);
 }
 
 /* The counts of the dimensions EXPLAIN shows, kept before their tables are freed */
 void
-exec_star_finish(V6State *st)
+exec_star_finish(SiftAggState *st)
 {
 	st->star_passes = sift_v6_star_passes(st->star);
 	st->star_shared = sift_v6_star_shared(st->star);
@@ -61,12 +61,12 @@ exec_star_finish(V6State *st)
 
 /* One scan of a source of the node (a partition of a partitioned table is one each) in a context of its own: what the scan sets up leaves with it, not with the groups */
 static void
-v6_scan_source(V6State *st, const SiftV6ScanSrc *src, Snapshot snap)
+v6_scan_source(SiftAggState *st, const SiftAggScanSrc *src, Snapshot snap)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg v6 source");
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	const bool	unnest = st->spec->ext != NULL && st->spec->ext->unnest;
-	SiftV6ScanSrc pass = *src;
+	SiftAggScanSrc pass = *src;
 
 	if (st->star != NULL && src->index != NULL)
 		pass.keys = sift_v6_star_scan_keys(st->star, src->index, src->keys, unnest ? 0 : src->nkeys, src->ops->zone->in_keys_max, &pass.nkeys);
@@ -86,7 +86,7 @@ v6_scan_source(V6State *st, const SiftV6ScanSrc *src, Snapshot snap)
 
 /* The scans of the fact table of a join or an unnest: once for each pass of the dimensions of a star join (one when they all fit work_mem), each pass reading every source */
 static void
-v6_scan_ext(V6State *st, Snapshot snap)
+v6_scan_ext(SiftAggState *st, Snapshot snap)
 {
 	SiftStarOpen open;
 	uint32		pass = 0;
@@ -103,7 +103,7 @@ v6_scan_ext(V6State *st, Snapshot snap)
 }
 
 void
-exec_v6_scan(V6State *st, Snapshot snap)
+exec_v6_scan(SiftAggState *st, Snapshot snap)
 {
 	TupleDesc	desc = st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor;
 
@@ -121,9 +121,9 @@ exec_v6_scan(V6State *st, Snapshot snap)
 	sift_v6_group_finish(st->group);
 }
 
-/* The groups of the next partition once those of the last were given: none of its rows is in another partition (SiftV6Spec.part_finish) */
+/* The groups of the next partition once those of the last were given: none of its rows is in another partition (SiftAggSpec.part_finish) */
 bool
-exec_next_part(V6State *st)
+exec_next_part(SiftAggState *st)
 {
 	MemoryContext old;
 

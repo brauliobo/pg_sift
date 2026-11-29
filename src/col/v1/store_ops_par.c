@@ -20,15 +20,15 @@
 
 typedef struct V1ParScan
 {
-	const struct SiftV6Spec *spec;
+	const struct SiftAggSpec *spec;
 	Relation	heap;
 	Relation	index;			/* NULL: heap is a sift_table, which quals decide on */
 	ScanKey		keys;
 	int			nkeys;
 	const struct SiftStoreQuals *quals;
 	Snapshot	snap;
-	struct SiftV6ScanStats *stats;
-	struct SiftV6StarRun *star;	/* the lookup tables of the joins (NULL: none): no unit is answered from its pre-aggregates */
+	struct SiftAggScanStats *stats;
+	struct SiftAggStarRun *star;	/* the lookup tables of the joins (NULL: none): no unit is answered from its pre-aggregates */
 	void		(*emit) (void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec);
 	void	   *emit_arg;
 	MemoryContext cx;
@@ -38,9 +38,9 @@ typedef struct V1ParScan
 	SiftV1UnitSink *cube;		/* answers the units of the morsels from their pre-aggregates into the participant's group (NULL: every unit is read) */
 } V1ParScan;
 
-static struct SiftV6Scan *
-par_begin(const struct SiftV6Spec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals, Snapshot snap, struct SiftV6ScanStats *stats,
-		  struct SiftV6StarRun *star, void (*emit) (void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec), void *emit_arg)
+static struct SiftAggScan *
+par_begin(const struct SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals, Snapshot snap, struct SiftAggScanStats *stats,
+		  struct SiftAggStarRun *star, void (*emit) (void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec), void *emit_arg)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift v1 parallel scan");
 	V1ParScan  *s = MemoryContextAllocZero(cx, sizeof(V1ParScan));
@@ -48,7 +48,7 @@ par_begin(const struct SiftV6Spec *spec, Relation heap, Relation index, ScanKey 
 	SIFT_INVARIANT((index == NULL) == (quals != NULL), "a parallel scan of Format 1 reads a sift_col index by its scan keys or a sift_table by its quals");
 	*s = (V1ParScan) {.spec = spec,.heap = heap,.index = index,.keys = keys,.nkeys = nkeys,.quals = quals,.snap = snap,.stats = stats,.star = star,.emit = emit,.emit_arg = emit_arg,.cx = cx,
 	.key_scan = index != NULL ? sift_v1_key_scan(index, keys, nkeys, spec->vqual) : (SiftV1Scan) {0}};
-	return (struct SiftV6Scan *) s;
+	return (struct SiftAggScan *) s;
 }
 
 void
@@ -76,7 +76,7 @@ sift_v1_par_plan(Relation heap, Relation index, Snapshot snap, MemoryContext cx,
 }
 
 static void
-par_plan(struct SiftV6Scan *scan, SiftF2ParPlan *out)
+par_plan(struct SiftAggScan *scan, SiftF2ParPlan *out)
 {
 	V1ParScan  *s = (V1ParScan *) scan;
 
@@ -84,7 +84,7 @@ par_plan(struct SiftV6Scan *scan, SiftF2ParPlan *out)
 }
 
 static void
-par_morsel_begin(struct SiftV6Scan *scan, const uint64 *view, uint32 nview)
+par_morsel_begin(struct SiftAggScan *scan, const uint64 *view, uint32 nview)
 {
 	V1ParScan  *s = (V1ParScan *) scan;
 	const bool	is_table = s->index == NULL;
@@ -105,8 +105,8 @@ typedef struct V1Morsel
 	const SiftV1UnitSink *cube;	/* NULL: the morsel has no group, every row goes to the emit of the scan */
 } V1Morsel;
 
-static SiftV6Source *
-open_morsel(void *arg, const SiftV6Input *in, const SiftV6Vexpr *quals, const struct SiftV6Bq *texts)
+static SiftAggSource *
+open_morsel(void *arg, const SiftAggInput *in, const SiftAggVexpr *quals, const struct SiftAggBq *texts)
 {
 	const V1Morsel *m = arg;
 	SiftV1Scan	scan = m->s->key_scan;
@@ -120,7 +120,7 @@ open_morsel(void *arg, const SiftV6Input *in, const SiftV6Vexpr *quals, const st
 }
 
 static void
-par_morsel(struct SiftV6Scan *scan, struct SiftV6Group *into, const SiftParPartRef *ref, uint32 first, uint32 n)
+par_morsel(struct SiftAggScan *scan, struct SiftAggGroup *into, const SiftParPartRef *ref, uint32 first, uint32 n)
 {
 	V1ParScan  *s = (V1ParScan *) scan;
 	V1Morsel	m = {.s = s,.range = {.view = s->view,.sb_lo = ref->g_base + first,.sb_hi = ref->g_base + first + n},.cube = into != NULL ? s->cube : NULL};
@@ -155,7 +155,7 @@ sb_zone(const SiftV1ReaderOps *rd, void *src, uint32 sb, int leaf, SiftUnitZone 
 }
 
 static bool
-par_zones(struct SiftV6Scan *scan, const SiftF2ParPlan *plan, AttrNumber attno, SiftUnitZone *out)
+par_zones(struct SiftAggScan *scan, const SiftF2ParPlan *plan, AttrNumber attno, SiftUnitZone *out)
 {
 	V1ParScan  *s = (V1ParScan *) scan;
 	const SiftV1ReaderOps *rd = sift_v1_reader_of(s->index == NULL);
@@ -172,7 +172,7 @@ par_zones(struct SiftV6Scan *scan, const SiftF2ParPlan *plan, AttrNumber attno, 
 }
 
 static void
-par_unmatched(struct SiftV6Scan *scan)
+par_unmatched(struct SiftAggScan *scan)
 {
 	V1ParScan  *s = (V1ParScan *) scan;
 
@@ -180,7 +180,7 @@ par_unmatched(struct SiftV6Scan *scan)
 }
 
 static void
-par_end(struct SiftV6Scan *scan)
+par_end(struct SiftAggScan *scan)
 {
 	MemoryContextDelete(((V1ParScan *) scan)->cx);
 }

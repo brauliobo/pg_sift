@@ -52,7 +52,7 @@ first_col(const PathTarget *t, const SortGroupClause *sgc, AttrNumber *att, Oid 
 
 /* the DISTINCT ON columns and the ORDER BY after them as positions of the input's target; false when a column is not in it or has no hash function or sort operator */
 static bool
-first_keys(const Query *q, const PathTarget *t, SiftV6FirstKeys *k)
+first_keys(const Query *q, const PathTarget *t, SiftAggFirstKeys *k)
 {
 	const int	nd = list_length(q->distinctClause);
 	const List *rest = list_copy_tail(q->sortClause, nd);
@@ -87,7 +87,7 @@ first_keys(const Query *q, const PathTarget *t, SiftV6FirstKeys *k)
 }
 
 static List *
-keys_pack(const SiftV6FirstKeys *k)
+keys_pack(const SiftAggFirstKeys *k)
 {
 	List	   *l = list_make2_int(k->nkey, k->nord);
 
@@ -102,7 +102,7 @@ keys_pack(const SiftV6FirstKeys *k)
 }
 
 static void
-keys_unpack(const List *l, SiftV6FirstKeys *k)
+keys_unpack(const List *l, SiftAggFirstKeys *k)
 {
 	int			at = 2;
 
@@ -140,7 +140,7 @@ reads_owned_table(PlannerInfo *root)
 	for (int i = 1; i < root->simple_rel_array_size; i++)
 	{
 		const RelOptInfo *rel = root->simple_rel_array[i];
-		V6Plan		p = {0};
+		AggPlan		p = {0};
 
 		if (rel == NULL || (rel->reloptkind != RELOPT_BASEREL && rel->reloptkind != RELOPT_OTHER_MEMBER_REL) || planner_rt_fetch(i, root)->rtekind != RTE_RELATION)
 			continue;
@@ -171,7 +171,7 @@ sort_cost(double rows, double width)
 
 /* the rows of the input once, a hash probe for each, the groups' first rows written and read back when they outgrow the hash memory, and the sort of the groups into the order of the statement */
 static void
-first_cost(PlannerInfo *root, const Path *child, const SiftV6FirstKeys *k, const List *key_exprs, Cost *total, double *groups)
+first_cost(PlannerInfo *root, const Path *child, const SiftAggFirstKeys *k, const List *key_exprs, Cost *total, double *groups)
 {
 	const double width = child->pathtarget->width + FIRST_ENTRY_OVERHEAD;
 	const double limit = (double) FIRST_HALF_KB * 1024.0;
@@ -216,7 +216,7 @@ sift_agg_v6_first_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOpt
 static void
 first_add_path(PlannerInfo *root, RelOptInfo *output_rel, Path *child)
 {
-	SiftV6FirstKeys keys = {0};
+	SiftAggFirstKeys keys = {0};
 	List	   *key_exprs = NIL;
 	CustomPath *cp;
 	Cost		total;
@@ -267,11 +267,11 @@ typedef struct FirstState
 {
 	CustomScanState css;
 	PlanState  *child;
-	SiftV6FirstKeys keys;
+	SiftAggFirstKeys keys;
 	MemoryContext cx;
-	SiftV6First *first;
+	SiftAggFirst *first;
 	Tuplesortstate *sorted;
-	SiftV6FirstStats done;
+	SiftAggFirstStats done;
 	bool		ran;			/* the input is read: the groups are in first, or sorted when the statement has an order */
 } FirstState;
 
@@ -305,7 +305,7 @@ first_release(FirstState *st)
 static void
 first_sort(FirstState *st)
 {
-	const SiftV6FirstKeys *k = &st->keys;
+	const SiftAggFirstKeys *k = &st->keys;
 	TupleDesc	desc = st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor;
 	TupleTableSlot *group = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
 
@@ -398,7 +398,7 @@ first_rescan(CustomScanState *node)
 	FirstState *st = (FirstState *) node;
 
 	first_release(st);
-	st->done = (SiftV6FirstStats) {0};
+	st->done = (SiftAggFirstStats) {0};
 	if (node->ss.ps.chgParam != NULL)
 		UpdateChangedParamSet(st->child, node->ss.ps.chgParam);
 	if (st->child->chgParam == NULL)
@@ -409,7 +409,7 @@ static void
 first_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 {
 	FirstState *st = (FirstState *) node;
-	const SiftV6FirstStats *s = st->first != NULL ? sift_v6_first_stats(st->first) : &st->done;
+	const SiftAggFirstStats *s = st->first != NULL ? sift_v6_first_stats(st->first) : &st->done;
 
 	ExplainPropertyInteger("Distinct On Columns", NULL, st->keys.nkey, es);
 	ExplainPropertyInteger("Order Columns", NULL, st->keys.nord, es);

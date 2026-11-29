@@ -107,7 +107,7 @@ source_measure(const SiftProjSpec *p, const SiftProjMeasure *m, int *src, uint8 
 
 /* The query's predicate on a column the projection keeps as date_trunc: the bucket test the bound maps to, when the bound is an edge of a bucket */
 static bool
-bucket_pred(const SiftProjSpec *p, const SiftProjColumns *cols, const SiftV6ProjPred *qp, SiftProjRollup *map, int i)
+bucket_pred(const SiftProjSpec *p, const SiftProjColumns *cols, const SiftAggProjPred *qp, SiftProjRollup *map, int i)
 {
 	const SiftProjPred *c = qp->cell;
 
@@ -131,7 +131,7 @@ bucket_pred(const SiftProjSpec *p, const SiftProjColumns *cols, const SiftV6Proj
 }
 
 bool
-sift_v6_proj_where_covers(const SiftProjSpec *p, const SiftV6ProjQuery *q)
+sift_v6_proj_where_covers(const SiftProjSpec *p, const SiftAggProjQuery *q)
 {
 	for (int w = 0; w < p->nwhere; w++)
 	{
@@ -147,7 +147,7 @@ sift_v6_proj_where_covers(const SiftProjSpec *p, const SiftV6ProjQuery *q)
 
 /* A predicate the projection's WHERE states exactly holds of every stored row, and its column need not be one of the projection's */
 static bool
-stated_by_where(const SiftProjSpec *p, const SiftV6ProjPred *qp)
+stated_by_where(const SiftProjSpec *p, const SiftAggProjPred *qp)
 {
 	for (int w = 0; w < p->nwhere; w++)
 		if (qp->fn == SPF_COLUMN && qp->cell != NULL && sift_proj_pred_is_spec(qp->cell, &p->where[w]))
@@ -156,7 +156,7 @@ stated_by_where(const SiftProjSpec *p, const SiftV6ProjPred *qp)
 }
 
 bool
-sift_v6_proj_match_agg(const SiftProjSpec *p, const SiftProjColumns *cols, const SiftV6ProjQuery *q, SiftProjRollup *map)
+sift_v6_proj_match_agg(const SiftProjSpec *p, const SiftProjColumns *cols, const SiftAggProjQuery *q, SiftProjRollup *map)
 {
 	if (p->kind != SIFT_PROJ_AGG || q->wants_rows || !sift_v6_proj_where_covers(p, q))
 		return false;
@@ -179,9 +179,9 @@ sift_v6_proj_match_agg(const SiftProjSpec *p, const SiftProjColumns *cols, const
 	}
 	for (int i = 0; i < q->npred; i++)
 	{
-		const SiftV6ProjPred *qp = &q->pred[i];
+		const SiftAggProjPred *qp = &q->pred[i];
 
-		if (qp->op == SV6P_OTHER)
+		if (qp->op == SAGG_P_OTHER)
 			return false;
 		if (stated_by_where(p, qp))
 			map->pred_use[i] = SPPU_SKIP;
@@ -194,29 +194,29 @@ sift_v6_proj_match_agg(const SiftProjSpec *p, const SiftProjColumns *cols, const
 	return true;
 }
 
-SiftV6SortUse
-sift_v6_sort_use(const SiftProjSpec *order, const SiftV6ProjQuery *q)
+SiftAggSortUse
+sift_v6_sort_use(const SiftProjSpec *order, const SiftAggProjQuery *q)
 {
-	SiftV6SortUse use = {.prefix_sel = 1.0};
+	SiftAggSortUse use = {.prefix_sel = 1.0};
 	int			eqs = 0,
 				j = 0;
 	bool		ranged = false;
 
 	for (int k = 0; k < order->nkeys && !ranged; k++)
 	{
-		const SiftV6ProjPred *hit = NULL;
+		const SiftAggProjPred *hit = NULL;
 
 		for (int i = 0; i < q->npred && hit == NULL; i++)
 			if (q->pred[i].leaf == order->key[k].leaf && q->pred[i].fn == order->key[k].fn && q->pred[i].unit == order->key[k].unit &&
-				(q->pred[i].op == SV6P_EQ || q->pred[i].op == SV6P_RANGE || (q->pred[i].op == SV6P_IN && q->pred[i].nvals <= SIFT_PROJ_IN_SEEK_MAX)))
+				(q->pred[i].op == SAGG_P_EQ || q->pred[i].op == SAGG_P_RANGE || (q->pred[i].op == SAGG_P_IN && q->pred[i].nvals <= SIFT_PROJ_IN_SEEK_MAX)))
 				hit = &q->pred[i];
 		if (hit == NULL)
 			break;
 		use.prefix++;
 		use.prefix_sel *= hit->sel;
-		if (hit->op == SV6P_EQ && eqs == k)
+		if (hit->op == SAGG_P_EQ && eqs == k)
 			eqs++;
-		else if (hit->op == SV6P_IN && eqs == k && !use.in_merge && hit->nvals > 0)
+		else if (hit->op == SAGG_P_IN && eqs == k && !use.in_merge && hit->nvals > 0)
 		{
 			eqs++;
 			use.in_merge = true;
@@ -237,7 +237,7 @@ sift_v6_sort_use(const SiftProjSpec *order, const SiftV6ProjQuery *q)
 }
 
 bool
-sift_v6_proj_match_sort(const SiftProjSpec *p, const SiftProjColumns *cols, const SiftV6ProjQuery *q, SiftV6SortUse *use)
+sift_v6_proj_match_sort(const SiftProjSpec *p, const SiftProjColumns *cols, const SiftAggProjQuery *q, SiftAggSortUse *use)
 {
 	if (p->kind != SIFT_PROJ_SORT || !q->wants_rows || !sift_v6_proj_where_covers(p, q))
 		return false;
@@ -258,14 +258,14 @@ sift_v6_proj_match_sort(const SiftProjSpec *p, const SiftProjColumns *cols, cons
 }
 
 int
-sift_v6_proj_pick_sort(const SiftProjSpec *const *spec, int n, const SiftProjColumns *cols, const SiftV6ProjQuery *q)
+sift_v6_proj_pick_sort(const SiftProjSpec *const *spec, int n, const SiftProjColumns *cols, const SiftAggProjQuery *q)
 {
 	int			best = -1;
-	SiftV6SortUse best_use = {0};
+	SiftAggSortUse best_use = {0};
 
 	for (int i = 0; i < n; i++)
 	{
-		SiftV6SortUse use;
+		SiftAggSortUse use;
 
 		if (!sift_v6_proj_match_sort(spec[i], cols, q, &use) || (q->norder > 0 && !use.order))
 			continue;
@@ -291,7 +291,7 @@ typedef struct Stream
 } Stream;
 
 static double
-overall_sel(const SiftV6ProjQuery *q)
+overall_sel(const SiftAggProjQuery *q)
 {
 	double		sel = 1.0;
 
@@ -301,10 +301,10 @@ overall_sel(const SiftV6ProjQuery *q)
 }
 
 static double
-stream_cost(const SiftV6ProjInput *in, const Stream *s)
+stream_cost(const SiftAggProjInput *in, const Stream *s)
 {
-	const SiftV6ProjQuery *q = in->q;
-	const SiftV6ProjCost *c = &in->cost;
+	const SiftAggProjQuery *q = in->q;
+	const SiftAggProjCost *c = &in->cost;
 	double		sel_in = Min(overall_sel(q) / Max(s->prune, 1e-9), 1.0),
 				scanned = s->rows * s->prune,
 				cost,
@@ -320,7 +320,7 @@ stream_cost(const SiftV6ProjInput *in, const Stream *s)
 }
 
 static double
-col_frac(const SiftV6ProjQuery *q, int ncols)
+col_frac(const SiftAggProjQuery *q, int ncols)
 {
 	int			touched = q->wants_rows ? q->nread : q->ngroup + q->nagg + q->npred;
 
@@ -328,7 +328,7 @@ col_frac(const SiftV6ProjQuery *q, int ncols)
 }
 
 static int
-width_of(const SiftV6ProjQuery *q)
+width_of(const SiftAggProjQuery *q)
 {
 	return q->npred + q->ngroup + q->nagg;
 }
@@ -361,7 +361,7 @@ add_base(Stream *s, const SiftPartDesc *d)
 }
 
 static Stream
-base_stream(const SiftV6ProjInput *in, const SiftV6SortUse *use)
+base_stream(const SiftAggProjInput *in, const SiftAggSortUse *use)
 {
 	Stream		s = {.col_frac = col_frac(in->q, in->ncols),.prune = in->base_order != NULL ? use->prefix_sel : 1.0,.order_ok = use->order,.width = width_of(in->q)};
 
@@ -370,7 +370,7 @@ base_stream(const SiftV6ProjInput *in, const SiftV6SortUse *use)
 
 /* The cost of reading the base parts the projection does not stand for (all of them without one); *rows: what they hold */
 static double
-base_cost(const SiftV6ProjInput *in, const SiftProjPartServe *serve, const SiftV6SortUse *use, double *rows)
+base_cost(const SiftAggProjInput *in, const SiftProjPartServe *serve, const SiftAggSortUse *use, double *rows)
 {
 	Stream		s = base_stream(in, use);
 
@@ -382,10 +382,10 @@ base_cost(const SiftV6ProjInput *in, const SiftProjPartServe *serve, const SiftV
 }
 
 static double
-agg_cost(const SiftV6ProjInput *in, const SiftV6ProjCand *c, const SiftV6SortUse *base_use, int *served)
+agg_cost(const SiftAggProjInput *in, const SiftAggProjCand *c, const SiftAggSortUse *base_use, int *served)
 {
-	const SiftV6ProjQuery *q = in->q;
-	SiftV6SortUse pu = sift_v6_sort_use(c->spec, q);
+	const SiftAggProjQuery *q = in->q;
+	SiftAggSortUse pu = sift_v6_sort_use(c->spec, q);
 	double		cost = 0,
 				base_rows;
 
@@ -408,9 +408,9 @@ agg_cost(const SiftV6ProjInput *in, const SiftV6ProjCand *c, const SiftV6SortUse
 }
 
 static double
-sort_cost(const SiftV6ProjInput *in, const SiftV6ProjCand *c, const SiftV6SortUse *use, const SiftV6SortUse *base_use, int *served)
+sort_cost(const SiftAggProjInput *in, const SiftAggProjCand *c, const SiftAggSortUse *use, const SiftAggSortUse *base_use, int *served)
 {
-	const SiftV6ProjQuery *q = in->q;
+	const SiftAggProjQuery *q = in->q;
 	double		cost = 0,
 				served_rows = 0,
 				base_rows;
@@ -436,11 +436,11 @@ sort_cost(const SiftV6ProjInput *in, const SiftV6ProjCand *c, const SiftV6SortUs
 	return cost;
 }
 
-SiftV6ProjChoice
-sift_v6_proj_choose(const SiftV6ProjInput *in, const SiftProjColumns *cols)
+SiftAggProjChoice
+sift_v6_proj_choose(const SiftAggProjInput *in, const SiftProjColumns *cols)
 {
-	SiftV6ProjChoice ch = {.cand = -1};
-	SiftV6SortUse base_use = in->base_order != NULL ? sift_v6_sort_use(in->base_order, in->q) : (SiftV6SortUse) {.prefix_sel = 1.0};
+	SiftAggProjChoice ch = {.cand = -1};
+	SiftAggSortUse base_use = in->base_order != NULL ? sift_v6_sort_use(in->base_order, in->q) : (SiftAggSortUse) {.prefix_sel = 1.0};
 	double		best,
 				rows;
 
@@ -450,9 +450,9 @@ sift_v6_proj_choose(const SiftV6ProjInput *in, const SiftProjColumns *cols)
 	ch.cost = best;
 	for (int k = 0; k < in->ncand && k < SIFT_PROJ_MAX; k++)
 	{
-		const SiftV6ProjCand *c = &in->cand[k];
+		const SiftAggProjCand *c = &in->cand[k];
 		SiftProjRollup map;
-		SiftV6SortUse use = {0};
+		SiftAggSortUse use = {0};
 		int			served = 0;
 		double		cost;
 

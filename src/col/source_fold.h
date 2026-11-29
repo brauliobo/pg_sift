@@ -21,11 +21,11 @@ typedef struct SiftSrcFold SiftSrcFold;
 /* What a fold needs of the scan: spec, and where its rows go: group, else emit (a participant of a parallel run), else the pipe of star (into rows for a row Top-N; it hands them to emit when there is one) */
 typedef struct SiftSrcFoldArgs
 {
-	const struct SiftV6Spec *spec;
-	struct SiftV6Group *group;
-	struct SiftV6ScanStats *stats;
-	struct SiftV6StarRun *star;
-	struct SiftV6Rows *rows;	/* the best rows of a row Top-N the pipe of star joins: the heap addresses of the rows ride its last slot */
+	const struct SiftAggSpec *spec;
+	struct SiftAggGroup *group;
+	struct SiftAggScanStats *stats;
+	struct SiftAggStarRun *star;
+	struct SiftAggRows *rows;	/* the best rows of a row Top-N the pipe of star joins: the heap addresses of the rows ride its last slot */
 	const struct SiftClause *gate;	/* an arm of a pass over the union of the keys of its arms: the rows it takes (NULL: all) */
 	void		(*emit) (void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec);
 	void	   *emit_arg;
@@ -36,29 +36,29 @@ typedef struct SiftSrcFoldArgs
 } SiftSrcFoldArgs;
 
 /* The source of the columns of in, over the rows that pass quals (NULL: all); texts: the batch quals of the fold, whose text quals a source may test on a unit's dictionary (NULL: none) */
-struct SiftV6Bq;
-typedef SiftV6Source *(*SiftSrcOpen) (void *arg, const SiftV6Input *in, const SiftV6Vexpr *quals, const struct SiftV6Bq *texts);
+struct SiftAggBq;
+typedef SiftAggSource *(*SiftSrcOpen) (void *arg, const SiftAggInput *in, const SiftAggVexpr *quals, const struct SiftAggBq *texts);
 
 extern SiftSrcFold *sift_srcfold_new(const SiftSrcFoldArgs *a, MemoryContext cx);
 /* Opens the source, folds every batch of it and closes it, unless no fact row joins (sift_v6_star_joins_none); the fold can run again (a morsel of a parallel scan) */
 extern void sift_srcfold_run(SiftSrcFold *f, SiftSrcOpen open, void *open_arg);
 /* The group the emit of a parallel morsel folds its batches into: an argument only aggregates with a FILTER take is derived for the rows those FILTERs keep, as when the fold folds into its group */
-extern void sift_srcfold_set_into(SiftSrcFold *f, struct SiftV6Group *into);
+extern void sift_srcfold_set_into(SiftSrcFold *f, struct SiftAggGroup *into);
 /* The last run of this source is over: after the last source of the star join, the rows of a RIGHT or FULL join's dimensions that no row matched are given, once */
 extern void sift_srcfold_finish(SiftSrcFold *f);
 extern void sift_srcfold_unmatched(SiftSrcFold *f);
 extern void sift_srcfold_free(SiftSrcFold *f);
 /* A text-hit chunk of the scan: the statistics count it and its TIDs */
-extern void sift_srcfold_count_chunk(struct SiftV6ScanStats *stats, const struct SiftTidBridge *bridge);
+extern void sift_srcfold_count_chunk(struct SiftAggScanStats *stats, const struct SiftTidBridge *bridge);
 /* The columns the fold reads (the score of a text hit among them, as SIFT_AGG_SCORE_ATTNO) and the folding of a batch whose vectors are those, in that order: for a caller that has the rows already
  * (and counts them in the statistics: a run counts the rows of the granules its source read) */
-extern const SiftV6Input *sift_srcfold_input(const SiftSrcFold *f);
-extern void sift_srcfold_batch(SiftSrcFold *f, const SiftV6Batch *b);
+extern const SiftAggInput *sift_srcfold_input(const SiftSrcFold *f);
+extern void sift_srcfold_batch(SiftSrcFold *f, const SiftAggBatch *b);
 /* The heap addresses of the rows of the batch the fold is folding: what its emit reads to tell the rows it keeps */
 extern const uint64 *sift_srcfold_tags(const SiftSrcFold *f);
 
 /* The arms of a cohort (agg/fuse/fuse.h) read the same relation with the same keys: each arm folds its rows into its groups, those its gate takes; args gives the relation, quals and estate */
-extern void sift_srcfold_arms(struct SiftV6FuseCohort *cohort, const struct SiftV6ScanArm *arms, const SiftSrcFoldArgs *common, SiftSrcOpen open, void *open_arg);
+extern void sift_srcfold_arms(struct SiftAggFuseCohort *cohort, const struct SiftAggScanArm *arms, const SiftSrcFoldArgs *common, SiftSrcOpen open, void *open_arg);
 
 /* A conjunct of the quals that bounds an integer column of the input (its slot) to a closed range: a source may leave unread a unit that lies wholly outside it */
 #define SIFT_SRC_MAX_BOUNDS	12
@@ -76,14 +76,14 @@ typedef struct SiftSrcBound
 	bool		isnull;			/* a bound of a range of an OR: the column IS NULL */
 } SiftSrcBound;
 
-extern int	sift_srcfold_bounds(const SiftV6Vexpr *quals, SiftSrcBound *out);
+extern int	sift_srcfold_bounds(const SiftAggVexpr *quals, SiftSrcBound *out);
 
 #define SIFT_SRC_MAX_SETS	4
 
 /* The OR conjuncts and the IS NULL tests of the quals (sift_srcfold_nsets of them, at most SIFT_SRC_MAX_SETS) as their ranges: a row passes one only inside a range of it, each an AND of the bounds sift_srcfold_range gives (into out, at most SIFT_SRC_MAX_BOUNDS) */
-extern int	sift_srcfold_nsets(const SiftV6Vexpr *quals);
-extern int	sift_srcfold_nranges(const SiftV6Vexpr *quals, int set);
-extern int	sift_srcfold_range(const SiftV6Vexpr *quals, int set, int range, SiftSrcBound *out);
+extern int	sift_srcfold_nsets(const SiftAggVexpr *quals);
+extern int	sift_srcfold_nranges(const SiftAggVexpr *quals, int set);
+extern int	sift_srcfold_range(const SiftAggVexpr *quals, int set, int range, SiftSrcBound *out);
 
 /* The clauses an index scan's keys say, as conjuncts over the heap attributes (Vars of varno 1) of the table of index: scan keys on a column of the index that is no attribute of the table are refused */
 extern List *sift_srcfold_scankey_quals(Relation index, ScanKey keys, int nkeys);

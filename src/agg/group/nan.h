@@ -1,5 +1,5 @@
 /*
- * agg/group/nan.h - what the accumulator of an aggregate keeps of the NaN rows of a numeric column, apart from the rows that have a value: V6Acc.aux counts them (COUNT DISTINCT: 1 when there
+ * agg/group/nan.h - what the accumulator of an aggregate keeps of the NaN rows of a numeric column, apart from the rows that have a value: AggAcc.aux counts them (COUNT DISTINCT: 1 when there
  * is one). A NaN is not NULL: COUNT counts it, a SUM or an AVG that meets one is NaN, a MAX is NaN, a MIN is NaN when no other row has a value, and COUNT DISTINCT counts it as one more value.
  */
 #ifndef SIFT_AGG_GROUP_NAN_H
@@ -27,9 +27,9 @@ v6acc_nan_rows(const SiftVec *v, const uint64 *take, uint16 n_raw)
 }
 
 static inline void
-v6acc_merge_nan(const SiftV6Agg *a, V6Acc *d, const V6Acc *s)
+v6acc_merge_nan(const SiftAggCall *a, AggAcc *d, const AggAcc *s)
 {
-	if (a->kind == SV6_COUNT_DISTINCT)
+	if (a->kind == SAGG_COUNT_DISTINCT)
 		d->aux |= s->aux;
 	else
 		d->aux += s->aux;
@@ -37,18 +37,18 @@ v6acc_merge_nan(const SiftV6Agg *a, V6Acc *d, const V6Acc *s)
 
 /* the count COUNT and COUNT DISTINCT leave: the rows with a value, or the distinct ones, and the NaN rows */
 static inline int64
-v6acc_count(const SiftV6Agg *a, const V6Acc *acc)
+v6acc_count(const SiftAggCall *a, const AggAcc *acc)
 {
-	if (a->kind == SV6_COUNT_DISTINCT)
+	if (a->kind == SAGG_COUNT_DISTINCT)
 		return (int64) acc->v0 + (acc->aux != 0);
 	return acc->n + acc->aux;
 }
 
 /* is the result of SUM, AVG, MAX or MIN the NaN: a NaN row decides all but a minimum that another row's value is below */
 static inline bool
-v6acc_is_nan(const SiftV6Agg *a, const V6Acc *acc)
+v6acc_is_nan(const SiftAggCall *a, const AggAcc *acc)
 {
-	return acc->aux != 0 && (a->kind != SV6_MIN || acc->n == 0);
+	return acc->aux != 0 && (a->kind != SAGG_MIN || acc->n == 0);
 }
 
 #endif							/* SIFT_AGG_GROUP_NAN_H */

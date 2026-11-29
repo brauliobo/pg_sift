@@ -115,7 +115,7 @@ decline(SiftGpuRun *run, const char *fmt,...)
 static const char *
 keys_out_of_range(const Exec *x)
 {
-	const SiftV6Spec *s = x->q->spec;
+	const SiftAggSpec *s = x->q->spec;
 	const SiftGpuPlan *p = x->plan;
 
 	for (int b = 0; b < s->nbins; b++)
@@ -602,10 +602,10 @@ run_whole(Exec *x, SiftVkJob *job, void (*take) (Exec *, const SiftVkResult *, v
 	return NULL;
 }
 
-static SiftV6AccIn
+static SiftAggAccIn
 acc_in(uint32 kind, const int64 *w)
 {
-	SiftV6AccIn a = {.n = w[2]};
+	SiftAggAccIn a = {.n = w[2]};
 
 	if (kind == SIFT_VK_AK_COUNT_STAR || kind == SIFT_VK_AK_COUNT)
 		a.n = w[0];
@@ -623,16 +623,16 @@ acc_in(uint32 kind, const int64 *w)
 
 /* One group of the device into the groups: w holds the states of the aggregates of the job (NULL when it ran none), distinct the pairs COUNT(DISTINCT) counts of the group */
 static void
-fold_group(const Exec *x, SiftV6Group *g, const int64 *key, uint64 nulls, const int64 *w, int64 distinct)
+fold_group(const Exec *x, SiftAggGroup *g, const int64 *key, uint64 nulls, const int64 *w, int64 distinct)
 {
-	SiftV6AccIn in[SIFT_VK_MAXAGGS];
-	SiftV6StrIn str[SIFT_VK_MAXKEYS];
+	SiftAggAccIn in[SIFT_VK_MAXAGGS];
+	SiftAggStrIn str[SIFT_VK_MAXKEYS];
 
 	for (int a = 0; a < x->q->spec->naggs; a++)
 	{
 		const int	m = x->em->amap[a];
 
-		in[a] = m >= 0 ? acc_in(x->job.agg[m].kind, w + 3 * m) : (SiftV6AccIn) {.v0 = (uint64) distinct};
+		in[a] = m >= 0 ? acc_in(x->job.agg[m].kind, w + 3 * m) : (SiftAggAccIn) {.v0 = (uint64) distinct};
 	}
 	sift_v6_group_fold_rec(g, key, sift_gpu_key_strings(x->q, x->plan, x->units, x->unit, x->job.nkeys, x->em->key_slot, key, nulls, str), nulls, in);
 }
@@ -645,7 +645,7 @@ distinct_of(const Exec *x, uint32 gid)
 
 /* The groups of a DENSE job (or, with no aggregate beside COUNT(DISTINCT), the groups that have a pair): gid counts the digits of the keys up, a slot at a time, so that no slot costs a division */
 static void
-fold_dense(const Exec *x, SiftV6Group *g, const SiftVkResult *res)
+fold_dense(const Exec *x, SiftAggGroup *g, const SiftVkResult *res)
 {
 	const SiftVkJob *j = &x->job;
 	const uint32 stride = 1 + 3 * j->naggs,
@@ -679,12 +679,12 @@ fold_dense(const Exec *x, SiftV6Group *g, const SiftVkResult *res)
 
 typedef struct AggTake
 {
-	SiftV6Group *g;
+	SiftAggGroup *g;
 	MemoryContext cx;
 	TupleDesc	desc;
 } AggTake;
 
-static SiftV6Group *
+static SiftAggGroup *
 take_group_set(Exec *x, AggTake *t)
 {
 	return t->g != NULL ? t->g : (t->g = sift_v6_group_new(x->q->spec, t->cx, t->desc));
@@ -693,7 +693,7 @@ take_group_set(Exec *x, AggTake *t)
 static void
 take_groups(Exec *x, const SiftVkResult *res, void *arg)
 {
-	SiftV6Group *g = take_group_set(x, arg);
+	SiftAggGroup *g = take_group_set(x, arg);
 
 	if (x->job.mode == SIFT_VK_UNGROUPED)
 		fold_group(x, g, NULL, 0, res->acc + 1, distinct_of(x, 0));
@@ -787,7 +787,7 @@ drive(Exec *x, const char *translated, const char *(*run) (Exec *, void *), void
 	return ok;
 }
 
-SiftV6Group *
+SiftAggGroup *
 sift_gpu_v6_agg(const SiftGpuQuery *q, MemoryContext gcx, TupleDesc desc, SiftGpuRun **runp)
 {
 	MemoryContext old = MemoryContextSwitchTo(gcx);

@@ -88,15 +88,15 @@ typedef struct CostPick
 
 /* what a row costs for the column c, which is read as text or as a number; a computed one (length, extract) is made from its source */
 static double
-col_ns(const SiftV6Spec *spec, const SiftV6Col *c, double text_ns, double number_ns)
+col_ns(const SiftAggSpec *spec, const SiftAggCol *c, double text_ns, double number_ns)
 {
 	const Oid	type = c->derive > 0 ? spec->derive[c->derive - 1].src.typid : c->typid;
 
-	return (c->derive > 0 ? PAR_DERIVE_NS : 0.0) + (c->attno > 0 && sift_v6_class(type) == SV6C_TEXT ? text_ns : number_ns);
+	return (c->derive > 0 ? PAR_DERIVE_NS : 0.0) + (c->attno > 0 && sift_v6_class(type) == SAGG_C_TEXT ? text_ns : number_ns);
 }
 
 static bool
-is_key_column(const SiftV6Spec *spec, int attno)
+is_key_column(const SiftAggSpec *spec, int attno)
 {
 	for (int i = 0; i < spec->nkeys; i++)
 		if (spec->key[i].attno == attno && spec->key[i].derive == 0)
@@ -106,20 +106,20 @@ is_key_column(const SiftV6Spec *spec, int attno)
 
 /* what a row is tested by before the aggregate sees it: the quals of the scan keys and the ones that run over the batch */
 static List *
-quals_of(const SiftV6Spec *spec)
+quals_of(const SiftAggSpec *spec)
 {
 	return list_concat_copy(spec->indexqual, spec->vqual);
 }
 
 /* the ns of a row for the text columns the quals of the scan read: their strings are decoded for every row, whether or not it passes; a column the query groups by (of few groups) is read as codes */
 static double
-text_qual_ns(const SiftV6Spec *spec, double groups)
+text_qual_ns(const SiftAggSpec *spec, double groups)
 {
 	Bitmapset  *cols = NULL;
 	double		ns = 0;
 
 	foreach_ptr(Var, v, pull_var_clause((Node *) quals_of(spec), 0))
-		if (sift_v6_class(v->vartype) == SV6C_TEXT && !bms_is_member(v->varattno, cols))
+		if (sift_v6_class(v->vartype) == SAGG_C_TEXT && !bms_is_member(v->varattno, cols))
 		{
 			cols = bms_add_member(cols, v->varattno);
 			ns += groups <= SIFT_DICT_MAX_VALUES && is_key_column(spec, v->varattno) ? PAR_DICT_QUAL_NS : PAR_TEXT_QUAL_NS;
@@ -129,7 +129,7 @@ text_qual_ns(const SiftV6Spec *spec, double groups)
 
 /* the index of the spec among those of the relation; NULL for a table, or the partitions of one */
 static const IndexOptInfo *
-spec_index(const RelOptInfo *rel, const SiftV6Spec *spec)
+spec_index(const RelOptInfo *rel, const SiftAggSpec *spec)
 {
 	if (!spec->is_table && spec->nparts == 0)
 		foreach_ptr(IndexOptInfo, ix, rel->indexlist)
@@ -141,14 +141,14 @@ spec_index(const RelOptInfo *rel, const SiftV6Spec *spec)
 /* the rows of the granules the scan reads: those the zone maps of an index leave to the quals (agg/cost/card.h), the share the quals leave of a table or of partitions, all of them for a
  * qual on a text column that is not a key (a LIKE keeps every granule of the zone maps and decodes it); per_granule: the rows of one of them */
 static double
-read_rows(PlannerInfo *root, RelOptInfo *rel, const SiftV6Spec *spec, double groups, double *per_granule)
+read_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups, double *per_granule)
 {
 	const IndexOptInfo *ix = spec_index(rel, spec);
-	const SiftV6AggPrice price = ix != NULL ? sift_v6_agg_price(root, rel, ix, spec, groups) : (SiftV6AggPrice) {.granule_rows = GRANULE_ROWS};
+	const SiftAggAggPrice price = ix != NULL ? sift_v6_agg_price(root, rel, ix, spec, groups) : (SiftAggAggPrice) {.granule_rows = GRANULE_ROWS};
 
 	*per_granule = price.granule_rows;
 	foreach_ptr(Var, v, pull_var_clause((Node *) quals_of(spec), 0))
-		if (sift_v6_class(v->vartype) == SV6C_TEXT && !is_key_column(spec, v->varattno))
+		if (sift_v6_class(v->vartype) == SAGG_C_TEXT && !is_key_column(spec, v->varattno))
 			return rel->tuples;
 	if (spec->is_table)
 	{
@@ -162,7 +162,7 @@ read_rows(PlannerInfo *root, RelOptInfo *rel, const SiftV6Spec *spec, double gro
 }
 
 double
-sift_v6_granule_rows(PlannerInfo *root, RelOptInfo *rel, const SiftV6Spec *spec, double groups)
+sift_v6_granule_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups)
 {
 	double		per_granule;
 
@@ -174,7 +174,7 @@ sift_v6_granule_rows(PlannerInfo *root, RelOptInfo *rel, const SiftV6Spec *spec,
  * the indivisible source granules left after pruning limit how many participants can help.
  */
 static double
-granule_worker_budget(PlannerInfo *root, RelOptInfo *rel, const SiftV6Spec *spec, double groups)
+granule_worker_budget(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups)
 {
 	double		per_granule;
 	const double rows = read_rows(root, rel, spec, groups, &per_granule);
@@ -202,7 +202,7 @@ index_heap_attno(Oid indexoid, int attno)
 
 /* The distinct values of a key column in the statistics of the table: 0 when it has none */
 static double
-key_distinct(const PlannerInfo *root, const RelOptInfo *rel, const SiftV6Spec *spec, const SiftV6Col *c)
+key_distinct(const PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, const SiftAggCol *c)
 {
 	const AttrNumber attno = c->attno <= 0 ? 0 : spec->is_table ? c->attno : index_heap_attno(spec->relid, c->attno);
 	HeapTuple	tup;
@@ -220,12 +220,12 @@ key_distinct(const PlannerInfo *root, const RelOptInfo *rel, const SiftV6Spec *s
 
 /* the (group, value) pairs the WITHIN GROUP aggregates hand over: at most a pair a row, at most the distinct values of the argument in each group */
 static double
-osa_pairs(const PlannerInfo *root, const RelOptInfo *rel, const SiftV6Spec *spec, double rows, double groups)
+osa_pairs(const PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, double rows, double groups)
 {
 	double		pairs = 0.0;
 
 	for (int j = 0; j < spec->naggs; j++)
-		if (spec->agg[j].kind == SV6_OSA)
+		if (spec->agg[j].kind == SAGG_OSA)
 		{
 			const double nd = key_distinct(root, rel, spec, &spec->agg[j].arg);
 
@@ -236,11 +236,11 @@ osa_pairs(const PlannerInfo *root, const RelOptInfo *rel, const SiftV6Spec *spec
 
 /* a text key of more values than a dictionary holds is compared as a string in the table; one of fewer is a code */
 static double
-cold_ns(const PlannerInfo *root, const RelOptInfo *rel, const SiftV6Spec *spec)
+cold_ns(const PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec)
 {
 	for (int i = 0; i < spec->nkeys; i++)
 	{
-		const SiftV6Col *k = &spec->key[i];
+		const SiftAggCol *k = &spec->key[i];
 		double		nd;
 
 		if (col_ns(spec, k, 1.0, 0.0) - (k->derive > 0 ? PAR_DERIVE_NS : 0.0) > 0.0 && !(k->derive == 0 && (nd = key_distinct(root, rel, spec, k)) > 0.0 && nd <= SIFT_DICT_MAX_VALUES))
@@ -250,7 +250,7 @@ cold_ns(const PlannerInfo *root, const RelOptInfo *rel, const SiftV6Spec *spec)
 }
 
 static double
-scan_ms(const SiftV6Spec *spec, double tuples, double rows, double groups)
+scan_ms(const SiftAggSpec *spec, double tuples, double rows, double groups)
 {
 	const double text_key_ns = groups <= SIFT_DICT_MAX_VALUES ? PAR_DICT_KEY_NS : PAR_TEXT_KEY_NS;
 	double		ns = 0;
@@ -308,14 +308,14 @@ par_total(const CostPick *c, int nworkers, bool forced)
 
 /* The compute threads of the backend take the scan: a shape they run, and for the threads of agg/par/run.h the granules that are worth their start */
 static bool
-threads_take(PlannerInfo *root, RelOptInfo *rel, const SiftV6Spec *spec, double groups)
+threads_take(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups)
 {
 	return sift_v6_pin_wanted(spec) || (sift_v6_par_wanted(spec) && sift_v6_granule_rows(root, rel, spec, groups) / GRANULE_ROWS >= SIFT_PAR_ITEMS_MIN);
 }
 
 /* The threads split the scan as the participants of a Gather do, with no launch; the waits for memory of a large table stay the backend's */
 void
-sift_v6_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftV6Spec *spec, double groups, Path *path)
+sift_v6_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups, Path *path)
 {
 	const double scan = scan_ms(spec, rel->tuples, rel->rows, groups);
 	const double serial = scan + (groups >= PAR_COLD_GROUPS ? rel->rows * cold_ns(root, rel, spec) / 1e6 : 0.0);
@@ -338,7 +338,7 @@ participants(int nworkers)
 }
 
 static bool
-unsafe_for_workers(PlannerInfo *root, const SiftV6Spec *spec, RelOptInfo *output_rel, List *having)
+unsafe_for_workers(PlannerInfo *root, const SiftAggSpec *spec, RelOptInfo *output_rel, List *having)
 {
 	return !is_parallel_safe(root, (Node *) spec->indexqual) || !is_parallel_safe(root, (Node *) spec->filter) ||
 		!is_parallel_safe(root, (Node *) output_rel->reltarget->exprs) || !is_parallel_safe(root, (Node *) having);
@@ -346,7 +346,7 @@ unsafe_for_workers(PlannerInfo *root, const SiftV6Spec *spec, RelOptInfo *output
 
 /* The shapes whose distinct counts cannot be disjoint by group: a count(DISTINCT) beside a set of no keys that also has keys, or more of them than the block has slots */
 static bool
-distinct_not_partitionable(const SiftV6Spec *spec, uint32 ndist)
+distinct_not_partitionable(const SiftAggSpec *spec, uint32 ndist)
 {
 	bool		plain_set = spec->nkeys == 0 && spec->nsets == 0;
 
@@ -355,10 +355,10 @@ distinct_not_partitionable(const SiftV6Spec *spec, uint32 ndist)
 	return ndist > SIFT_PAR_MAX_DIST || (ndist > 0 && plain_set && (spec->nkeys > 0 || spec->nsets > 0));
 }
 
-static SiftV6ParInput
-par_input(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const SiftV6Spec *spec, List *having, double groups, CostPick *pick)
+static SiftAggParInput
+par_input(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const SiftAggSpec *spec, List *having, double groups, CostPick *pick)
 {
-	SiftV6ParInput in = {.parallel_scan = sift_parallel_scan,.max_workers = max_parallel_workers_per_gather,
+	SiftAggParInput in = {.parallel_scan = sift_parallel_scan,.max_workers = max_parallel_workers_per_gather,
 		.exact_float = sift_agg_exact_float,.force = sift_agg_par_min_rows == 0,.nkeys = spec->nkeys,.nsets = spec->nsets,.naggs = spec->naggs,.est_rows = rel->rows,
 		.granule_workers = granule_worker_budget(root, rel, spec, groups),
 		.est_groups = groups,.hash_limit = (double) get_hash_memory_limit(),.cost_workers = pick_workers,.cost_arg = pick};
@@ -367,11 +367,11 @@ par_input(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const Sift
 
 	for (int j = 0; j < spec->naggs; j++)
 	{
-		const SiftV6Agg *a = &spec->agg[j];
+		const SiftAggCall *a = &spec->agg[j];
 
 		ndist += sift_v6_kind_distinct(a->kind);
-		slot_text |= v6g_is_ext(a) && sift_v6_class(a->arg.typid) == SV6C_TEXT;
-		in.float_sum_avg |= (a->kind == SV6_SUM || a->kind == SV6_AVG) && sift_v6_class(a->arg.typid) == SV6C_F64;
+		slot_text |= v6g_is_ext(a) && sift_v6_class(a->arg.typid) == SAGG_C_TEXT;
+		in.float_sum_avg |= (a->kind == SAGG_SUM || a->kind == SAGG_AVG) && sift_v6_class(a->arg.typid) == SAGG_C_F64;
 	}
 	in.has_distinct = ndist > 0;
 	in.has_rls = agg_query_has_rls(root);
@@ -383,13 +383,13 @@ par_input(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const Sift
 		in.hazard = "a condition, an output or the HAVING of it is not parallel safe";
 	else if (distinct_not_partitionable(spec, ndist))
 		in.hazard = "its counts of DISTINCT values cannot be split by group among the workers";
-	in.state_bytes = sizeof(SiftAggSlot64) + (double) spec->naggs * sizeof(V6Acc) + 16.0;
+	in.state_bytes = sizeof(SiftAggSlot64) + (double) spec->naggs * sizeof(AggAcc) + 16.0;
 	return in;
 }
 
 /* ORDER BY .. LIMIT K of the groups, when each participant can keep its best K: HAVING would drop groups after the heap (the node does not run it), and grouping sets have no one order */
 static void
-set_topk(PlannerInfo *root, SiftV6Spec *spec, const List *scan_tlist, const List *having)
+set_topk(PlannerInfo *root, SiftAggSpec *spec, const List *scan_tlist, const List *having)
 {
 	const uint32 k = sift_v6_topk_of(root->parse);
 
@@ -425,13 +425,13 @@ sift_v6_par_rows_serial_why(PlannerInfo *root, const RelOptInfo *rel, bool joins
 
 /* An aggregate reads a column of a lookup table, or an expression of the joined rows */
 static bool
-reads_lookup_column(const SiftV6Spec *spec)
+reads_lookup_column(const SiftAggSpec *spec)
 {
 	for (int v = 0; v < sift_v6_spec_nvec(spec); v++)
 	{
-		const SiftV6Col *c = sift_v6_vec_col(spec, v);
+		const SiftAggCol *c = sift_v6_vec_col(spec, v);
 
-		if (c != NULL && c->src == SV6SRC_DIM)
+		if (c != NULL && c->src == SAGG_SRC_DIM)
 			return true;
 	}
 	return false;
@@ -467,9 +467,9 @@ parallel_safe_children(PlannerInfo *root, List *child_paths)
  * expressions the pipe evaluates must be parallel safe and the lookup tables must be read in one pass.
  */
 static const char *
-lookup_serial_why(PlannerInfo *root, const SiftV6Spec *spec, List *child_paths, double passes)
+lookup_serial_why(PlannerInfo *root, const SiftAggSpec *spec, List *child_paths, double passes)
 {
-	const SiftV6Ext *x = spec->ext;
+	const SiftAggExt *x = spec->ext;
 	bool		preserves = false;
 
 	if (child_paths == NIL)
@@ -491,7 +491,7 @@ lookup_serial_why(PlannerInfo *root, const SiftV6Spec *spec, List *child_paths, 
 
 /* The rules of the plan that keep the scan in one process, before the numbers of the query are looked at: its joins, a LIMIT that stops it, an output a Gather cannot find, what a worker cannot compute */
 static const char *
-plan_serial_why(PlannerInfo *root, const RelOptInfo *rel, const SiftV6Spec *spec, List **child_paths, double passes, bool as_written)
+plan_serial_why(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, List **child_paths, double passes, bool as_written)
 {
 	const char *why;
 
@@ -515,14 +515,14 @@ plan_serial_why(PlannerInfo *root, const RelOptInfo *rel, const SiftV6Spec *spec
 }
 
 const char *
-sift_v6_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const SiftV6Spec *serial_spec, const CustomPathMethods *methods, List *scan_tlist, List *having, double groups,
+sift_v6_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const SiftAggSpec *serial_spec, const CustomPathMethods *methods, List *scan_tlist, List *having, double groups,
 					 Cost serial_total, Cost once_total, List *child_paths, double passes, bool as_written)
 {
-	SiftV6Spec	spec = *serial_spec;
+	SiftAggSpec	spec = *serial_spec;
 	CostPick	pick = {.serial_total = serial_total,.once_total = once_total,.groups = clamp_row_est(groups)};
-	SiftV6ParInput in;
+	SiftAggParInput in;
 	int			nworkers = 0;
-	SiftV6ParStrategy strategy;
+	SiftAggParStrategy strategy;
 	CustomPath *cp;
 	GatherPath *gather;
 	double		total_groups;
@@ -546,7 +546,7 @@ sift_v6_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel,
 	pick.pairs = osa_pairs(root, rel, &spec, pick.rows, pick.groups);
 	in = par_input(root, rel, output_rel, &spec, having, groups, &pick);
 	strategy = sift_v6_par_choose_strategy(&in, &nworkers, &why);
-	if (strategy == SV6P_SERIAL)
+	if (strategy == SAGG_P_SERIAL)
 		return why;
 	total_groups = gather_rows(&pick, nworkers) * (having == NIL ? 1.0 : sift_v6_quals_sel(root, having, 0));
 	spec.par_strategy = strategy;

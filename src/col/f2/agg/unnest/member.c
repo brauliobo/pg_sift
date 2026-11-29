@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/unnest/member.c - a member of a document read by a path (SiftV6Col.jmember) as a column of the rows of an unnest. The pull reads a map as one more array of the row (its lengths, keys
+ * col/f2/agg/unnest/member.c - a member of a document read by a path (SiftAggCol.jmember) as a column of the rows of an unnest. The pull reads a map as one more array of the row (its lengths, keys
  * and values), in which the member of each row is found by its key, and a path the index declares as the column of its leaf. The rows whose member the pull cannot hold (the slab, an exception of a
  * chunk, a key the index could not keep, a value no number) are read from the heap, the member from their document. A row whose cast
  * raises is read from the heap as well, where the quals of the statement decide it in PostgreSQL's order: the cast raises for a row they keep, as PostgreSQL's does.
@@ -35,7 +35,7 @@ map_of(UnRun *u, const UnLeaves *r, int value)
 }
 
 int
-sift_f2_unnest_member_col(UnRun *u, const UnLeaves *r, const SiftV6Col *c)
+sift_f2_unnest_member_col(UnRun *u, const UnLeaves *r, const SiftAggCol *c)
 {
 	const bool	length = r->schema->cols[c->jleaf - 1].kind == SIFT_COLK_GROUP;
 	const int	map = !length && r->schema->cols[c->jleaf - 1].parent >= 0 ? 1 + map_of(u, r, c->jleaf - 1) : 0;
@@ -59,16 +59,16 @@ static bool
 put(UnRun *u, int i, uint32 r, bool number, double f, const char *pay, uint32 len)
 {
 	const UnCol *c = &u->cols[i];
-	SiftV6JsonValue val = {.value = Float8GetDatum(f)};
-	SiftV6JsonExc res = SV6JX_VALUE;
+	SiftAggJsonValue val = {.value = Float8GetDatum(f)};
+	SiftAggJsonExc res = SAGG_JX_VALUE;
 
-	if (number && c->typid != FLOAT8OID && sift_v6_json_float_int(c->typid, f, &val.value) != SV6JX_VALUE)
+	if (number && c->typid != FLOAT8OID && sift_v6_json_float_int(c->typid, f, &val.value) != SAGG_JX_VALUE)
 		return false;
 	if (!number)
 		res = sift_v6_json_exception_read(c->typid, c->jsonb_cast, pay, len, u->bcx, &val);
-	if (res == SV6JX_RAISES)
+	if (res == SAGG_JX_RAISES)
 		return false;
-	if (res != SV6JX_VALUE)
+	if (res != SAGG_JX_VALUE)
 		return true;
 	if (c->typid == FLOAT8OID)
 		((double *) u->jdata[i])[r] = DatumGetFloat8(val.value);
@@ -137,7 +137,7 @@ number_member(UnRun *u, int i, uint64 tid, uint32 r, double f)
 {
 	Datum		ignored;
 
-	if (u->cols[i].typid != FLOAT8OID && sift_v6_json_float_int(u->cols[i].typid, f, &ignored) == SV6JX_INEXACT)
+	if (u->cols[i].typid != FLOAT8OID && sift_v6_json_float_int(u->cols[i].typid, f, &ignored) == SAGG_JX_INEXACT)
 		heap_member(u, i, tid, r);
 	else if (!put(u, i, r, true, f, NULL, 0))
 		raised(u, r);

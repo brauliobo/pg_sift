@@ -10,7 +10,7 @@
 
 #define SIFT_AGG_INSET_PLAIN	16		/* the values searched as they are: a set of more has an index */
 
-typedef struct SiftV6InSet
+typedef struct SiftAggInSet
 {
 	int			slot;			/* the column of the input */
 	int			n;				/* the distinct values */
@@ -23,14 +23,14 @@ typedef struct SiftV6InSet
 	int64	   *table;			/* open-addressed, a half full at most; SIFT_AGG_INSET_EMPTY marks a free slot */
 	uint32		table_mask;
 	bool		has_empty;		/* the value that marks a free slot is in the set */
-} SiftV6InSet;
+} SiftAggInSet;
 
 #define SIFT_AGG_INSET_EMPTY	PG_INT64_MIN
 
 /* the index of a set of vals[0 .. n) (ascending, distinct) in the memory context keep; a set whose table would not fit work_mem has none, and its values are searched */
-extern void sift_v6_inset_index(MemoryContext keep, SiftV6InSet *s);
+extern void sift_v6_inset_index(MemoryContext keep, SiftAggInSet *s);
 
 /* The rows of out (a bitmap over the n rows of col) whose column is in the set stay; left: the rows of out on entry; the rows left on return */
-extern uint16 sift_v6_inset_filter(const SiftV6InSet *s, const SiftVec *col, uint16 n, uint64 *out, uint16 left);
+extern uint16 sift_v6_inset_filter(const SiftAggInSet *s, const SiftVec *col, uint16 n, uint64 *out, uint16 left);
 
 #endif							/* SIFT_AGG_INSET_INSET_H */

@@ -133,7 +133,7 @@ one_qual(Node *clause, const int *first, ParShape *sh)
 }
 
 bool
-par_quals_of(const SiftV6Spec *sp, const int *first, ParShape *sh)
+par_quals_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 {
 	if (sp->vqual == NIL)
 		return true;

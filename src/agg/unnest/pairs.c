@@ -13,7 +13,7 @@
 
 struct SiftUnPairs
 {
-	SiftV6Pipe *pipe;
+	SiftAggPipe *pipe;
 	int			ncols;
 	int			nel;
 	uint32		eused;
@@ -27,7 +27,7 @@ struct SiftUnPairs
 };
 
 SiftUnPairs *
-sift_un_pairs_new(MemoryContext cx, SiftV6Pipe *pipe, int ncols, int nel, uint32 eused)
+sift_un_pairs_new(MemoryContext cx, SiftAggPipe *pipe, int ncols, int nel, uint32 eused)
 {
 	SiftUnPairs *p = MemoryContextAllocAligned(cx, sizeof(SiftUnPairs), alignof(SiftUnPairs), MCXT_ALLOC_ZERO);
 

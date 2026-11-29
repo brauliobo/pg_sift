@@ -170,7 +170,7 @@ value_i64(Oid typid, int scale, Datum d)
 static int
 numeric_scale_of(const TupleDesc desc, AttrNumber att)
 {
-	SiftV6InCol c;
+	SiftAggInCol c;
 
 	return sift_v6_vec_type(NUMERICOID, TupleDescAttr(desc, att - 1)->atttypmod, &c) ? c.scale : 0;
 }
@@ -245,8 +245,8 @@ typedef struct TestCore
 {
 	MemoryContext cx;
 	TestTable  *t;
-	SiftV6Input in;
-	SiftV6Vexpr quals;
+	SiftAggInput in;
+	SiftAggVexpr quals;
 	bool		has_quals;
 	SiftVexprCtx *vctx;
 	SiftVec		vec[SIFT_AGG_MAX_COLS];
@@ -289,7 +289,7 @@ core_zone(TestCore *c)
 }
 
 static TestCore *
-core_new(EState *estate, Oid indexoid, bool sorted, const SiftV6Input *in, const SiftV6Vexpr *quals)
+core_new(EState *estate, Oid indexoid, bool sorted, const SiftAggInput *in, const SiftAggVexpr *quals)
 {
 	MemoryContext cx = sift_mem_allocset_create(estate->es_query_cxt, "sift v6 test source");
 	TestCore   *c = MemoryContextAllocZero(cx, sizeof(TestCore));
@@ -323,7 +323,7 @@ core_new(EState *estate, Oid indexoid, bool sorted, const SiftV6Input *in, const
 static void
 fill_col(TestCore *c, int i, int from, int n)
 {
-	const SiftV6InCol *ic = &c->in.col[i];
+	const SiftAggInCol *ic = &c->in.col[i];
 	const AttrNumber att = c->t->keys[ic->attno - 1];
 
 	memset(c->valid[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
@@ -373,7 +373,7 @@ fill_mask(TestCore *c, int m, int from, int n)
 
 /* the rows from .. from + n of the table as a batch; false when its quals leave none */
 static bool
-core_batch(TestCore *c, int from, int n, SiftV6Batch *b)
+core_batch(TestCore *c, int from, int n, SiftAggBatch *b)
 {
 	for (int i = 0; i < c->in.ncols; i++)
 		fill_col(c, i, from, n);
@@ -381,7 +381,7 @@ core_batch(TestCore *c, int from, int n, SiftV6Batch *b)
 		fill_mask(c, m, from, n);
 	for (int r = 0; r < n; r++)
 		c->tag[r] = (uint64) (from + r);
-	*b = (SiftV6Batch) {.n = (uint16) n,.col = c->vec,.masks = c->masks,.tag = c->tag};
+	*b = (SiftAggBatch) {.n = (uint16) n,.col = c->vec,.masks = c->masks,.tag = c->tag};
 	if (c->has_quals)
 	{
 		if (sift_v6_vexpr_filter(c->vctx, &c->quals, b, c->mask) == 0)
@@ -403,13 +403,13 @@ core_fetch(TestCore *c, uint64 tag, const AttrNumber *attnos, int n, Datum *valu
 
 typedef struct TestSource
 {
-	SiftV6Source base;
+	SiftAggSource base;
 	TestCore   *c;
 	int			pos;
 } TestSource;
 
 static bool
-src_next(SiftV6Source *s, SiftV6Batch *out)
+src_next(SiftAggSource *s, SiftAggBatch *out)
 {
 	TestSource *ts = (TestSource *) s;
 
@@ -426,13 +426,13 @@ src_next(SiftV6Source *s, SiftV6Batch *out)
 }
 
 static bool
-src_fetch(SiftV6Source *s, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
+src_fetch(SiftAggSource *s, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
 {
 	return core_fetch(((TestSource *) s)->c, tag, attnos, n, values, isnull);
 }
 
 static void
-src_close(SiftV6Source *s)
+src_close(SiftAggSource *s)
 {
 	MemoryContextDelete(((TestSource *) s)->c->cx);
 }
@@ -451,7 +451,7 @@ fmt_owns_rel(Oid relid, bool is_table)
 static bool
 fmt_leaf_holds(Oid indexoid, bool is_table, int att, int cls)
 {
-	return cls != SV6C_NONE && sift_v6_class(get_atttype(indexoid, att)) == cls;
+	return cls != SAGG_C_NONE && sift_v6_class(get_atttype(indexoid, att)) == cls;
 }
 
 static bool
@@ -469,13 +469,13 @@ fmt_card_leaf(Oid indexoid, int col)
 	return col;
 }
 
-static SiftV6Source *
-fmt_open(EState *estate, const SiftV6Input *in, const SiftV6Vexpr *quals, bool sorted)
+static SiftAggSource *
+fmt_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)
 {
 	TestSource *ts = palloc0(sizeof(TestSource));
 
 	ts->c = core_new(estate, in->indexoid, sorted, in, quals);
-	ts->base = (SiftV6Source) {.next = src_next,.fetch = src_fetch,.close = src_close};
+	ts->base = (SiftAggSource) {.next = src_next,.fetch = src_fetch,.close = src_close};
 	return &ts->base;
 }
 
@@ -493,7 +493,7 @@ fmt_stats(Oid relid, bool is_table, SiftStoreStats *out)
 	return true;
 }
 
-static bool topn_open(EState *estate, const SiftV6TopNSpec *spec, const SiftV6Input *in, const SiftV6Vexpr *quals, List *clauses, SiftV6TopNSource *dst);
+static bool topn_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst);
 
 static const SiftOrderOps test_order = {.sorted_by = fmt_sorted_by,.topn_open = topn_open};
 
@@ -514,13 +514,13 @@ static const SiftStoreOps test_ops = {
 typedef struct TestTopN
 {
 	TestCore   *c;
-	const SiftV6TopNSpec *spec;
+	const SiftAggTopNSpec *spec;
 } TestTopN;
 
 static int64
 key_of(const TestTopN *tn, HeapTuple row, int j, bool *isnull)
 {
-	const SiftV6Col *k = &tn->spec->key[j];
+	const SiftAggCol *k = &tn->spec->key[j];
 	const AttrNumber att = tn->c->t->keys[k->attno - 1];
 	const Datum d = heap_getattr(row, att, tn->c->t->desc, isnull);
 
@@ -571,7 +571,7 @@ topn_scan(void *src, SiftTournament *t, const SiftTopNSchedTok *tok)
 	TestTopN   *tn = src;
 	const int	from = (int) tok->local_g * TEST_CHUNK,
 				n = Min(TEST_CHUNK, tn->c->t->nrows - from);
-	SiftV6Batch b;
+	SiftAggBatch b;
 
 	if (!core_batch(tn->c, from, n, &b))
 		return;
@@ -611,13 +611,13 @@ topn_close(void *src)
 }
 
 static bool
-topn_open(EState *estate, const SiftV6TopNSpec *spec, const SiftV6Input *in, const SiftV6Vexpr *quals, List *clauses, SiftV6TopNSource *dst)
+topn_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst)
 {
 	TestTopN   *tn = MemoryContextAllocZero(estate->es_query_cxt, sizeof(TestTopN));
 
 	tn->c = core_new(estate, spec->indexoid, false, in, quals);
 	tn->spec = spec;
-	*dst = (SiftV6TopNSource) {.ops = {.expand = topn_unused,.frontier_next = topn_unused,.scan = topn_scan},.src = tn,.seed = topn_seed,.fetch = topn_fetch,.close = topn_close};
+	*dst = (SiftAggTopNSource) {.ops = {.expand = topn_unused,.frontier_next = topn_unused,.scan = topn_scan},.src = tn,.seed = topn_seed,.fetch = topn_fetch,.close = topn_close};
 	return true;
 }
 
@@ -694,7 +694,7 @@ test_rel_hook(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
 	if ((enabled & BR_CARD) && rel->reloptkind == RELOPT_BASEREL && rte->rtekind == RTE_RELATION)
 		foreach_ptr(IndexOptInfo, ix, rel->indexlist)
 		{
-			SiftV6CardQuery cq;
+			SiftAggCardQuery cq;
 
 			if (!fmt_owns_rel(ix->indexoid, false))
 				continue;
@@ -853,9 +853,9 @@ sift_test_agg_filter(PG_FUNCTION_ARGS)
 	RawStmt    *raw;
 	Query	   *q;
 	List	   *quals;
-	SiftV6Input plan_in,
+	SiftAggInput plan_in,
 				run_in;
-	SiftV6Vexpr plan_prog,
+	SiftAggVexpr plan_prog,
 				run_prog;
 	ParamListInfo params = makeParamList(1);
 	EState	   *estate = CreateExecutorState();
@@ -879,7 +879,7 @@ sift_test_agg_filter(PG_FUNCTION_ARGS)
 	for (int from = 0; from < c->t->nrows; from += TEST_BATCH)
 	{
 		const int	n = Min(TEST_BATCH, c->t->nrows - from);
-		SiftV6Batch b;
+		SiftAggBatch b;
 
 		if (!core_batch(c, from, n, &b))
 			continue;

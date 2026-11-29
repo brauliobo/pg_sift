@@ -274,7 +274,7 @@ sift_v6_affine_range(Oid type, int64 delta, int64 *lo, int64 *hi)
 /* ---- date_trunc ---- */
 
 bool
-sift_v6_date_trunc_bin(const SiftV6Resolver *rs, const Expr *e, SiftV6Col *src, int64 *stride_us)
+sift_v6_date_trunc_bin(const SiftAggResolver *rs, const Expr *e, SiftAggCol *src, int64 *stride_us)
 {
 	static const struct
 	{
@@ -302,8 +302,8 @@ sift_v6_date_trunc_bin(const SiftV6Resolver *rs, const Expr *e, SiftV6Col *src, 
 
 typedef struct Arith
 {
-	const SiftV6Resolver *rs;
-	SiftV6Derive *d;
+	const SiftAggResolver *rs;
+	SiftAggDerive *d;
 	int			ncols;			/* the columns so far: the source and the conditions */
 	int			ntok;
 	bool		has_const;
@@ -321,7 +321,7 @@ arith_token(Arith *a, uint8 tok)
 	return true;
 }
 
-static SiftV6Col *
+static SiftAggCol *
 arith_slot(Arith *a, int i)
 {
 	return i == 0 ? &a->d->src : &a->d->cond[i - 1];
@@ -330,7 +330,7 @@ arith_slot(Arith *a, int i)
 static bool
 arith_col(Arith *a, const Expr *e)
 {
-	SiftV6Col	col;
+	SiftAggCol	col;
 	int			at;
 
 	if (!a->rs->column(a->rs->ctx, e, false, &col) || (col.typid != FLOAT8OID && col.typid != INT2OID && col.typid != INT4OID && col.typid != INT8OID))
@@ -379,7 +379,7 @@ arith_walk(Arith *a, const Expr *e)
 
 /* e is float8 arithmetic over at most five columns of the batches: an operation of at least one operator, so that a column alone stays the column */
 static bool
-arith_of(const SiftV6Resolver *rs, const Expr *e, SiftV6Derive *d)
+arith_of(const SiftAggResolver *rs, const Expr *e, SiftAggDerive *d)
 {
 	Arith		a = {.rs = rs,.d = d};
 
@@ -407,15 +407,15 @@ utf8_or_single_byte(void)
 
 /* regexp_replace(text column, '^https?://(?:www\.)?([^/]+)/.*$', '\1') with no flags */
 static bool
-host_of(const SiftV6Resolver *rs, const FuncExpr *f, SiftV6Derive *d)
+host_of(const SiftAggResolver *rs, const FuncExpr *f, SiftAggDerive *d)
 {
 	return list_length(f->args) == 3 && func_named(f->funcid, "regexp_replace") && text_const(lsecond(f->args), "^https?://(?:www\\.)?([^/]+)/.*$") &&
-		text_const(lthird(f->args), "\\1") && rs->column(rs->ctx, linitial(f->args), false, &d->src) && sift_v6_class(d->src.typid) == SV6C_TEXT;
+		text_const(lthird(f->args), "\\1") && rs->column(rs->ctx, linitial(f->args), false, &d->src) && sift_v6_class(d->src.typid) == SAGG_C_TEXT;
 }
 
 /* extract(minute | hour FROM timestamp column) */
 static bool
-extract_of(const SiftV6Resolver *rs, const FuncExpr *f, SiftV6Derive *d)
+extract_of(const SiftAggResolver *rs, const FuncExpr *f, SiftAggDerive *d)
 {
 	if (list_length(f->args) != 2 || !func_named(f->funcid, "extract") || !rs->column(rs->ctx, lsecond(f->args), false, &d->src) || d->src.typid != TIMESTAMPOID)
 		return false;
@@ -425,7 +425,7 @@ extract_of(const SiftV6Resolver *rs, const FuncExpr *f, SiftV6Derive *d)
 
 /* CASE WHEN c1 = k1 [AND ..] THEN text column ELSE text constant END, the conditions on integer columns */
 static bool
-case_of(const SiftV6Resolver *rs, const CaseExpr *c, SiftV6Derive *d)
+case_of(const SiftAggResolver *rs, const CaseExpr *c, SiftAggDerive *d)
 {
 	const CaseWhen *w;
 	const Const *els;
@@ -436,7 +436,7 @@ case_of(const SiftV6Resolver *rs, const CaseExpr *c, SiftV6Derive *d)
 		return false;
 	w = linitial(c->args);
 	els = (const Const *) c->defresult;
-	if (els->constisnull || !rs->column(rs->ctx, w->result, false, &d->src) || sift_v6_class(d->src.typid) != SV6C_TEXT)
+	if (els->constisnull || !rs->column(rs->ctx, w->result, false, &d->src) || sift_v6_class(d->src.typid) != SAGG_C_TEXT)
 		return false;
 	t = DatumGetTextPP(els->constvalue);
 	d->else_len = VARSIZE_ANY_EXHDR(t);
@@ -455,7 +455,7 @@ case_of(const SiftV6Resolver *rs, const CaseExpr *c, SiftV6Derive *d)
 		fn = get_func_name(get_opcode(op->opno));
 		k = lsecond(op->args);
 		if (k->constisnull || fn == NULL || strlen(fn) < 4 || strcmp(fn + strlen(fn) - 2, "eq") != 0 || strncmp(fn, "int", 3) != 0 ||
-			!rs->column(rs->ctx, linitial(op->args), false, &d->cond[d->ncond]) || sift_v6_class(d->cond[d->ncond].typid) != SV6C_I32)
+			!rs->column(rs->ctx, linitial(op->args), false, &d->cond[d->ncond]) || sift_v6_class(d->cond[d->ncond].typid) != SAGG_C_I32)
 			return false;
 		d->cval[d->ncond++] = k->consttype == INT2OID ? DatumGetInt16(k->constvalue) : k->consttype == INT4OID ? DatumGetInt32(k->constvalue) : DatumGetInt64(k->constvalue);
 	}
@@ -463,11 +463,11 @@ case_of(const SiftV6Resolver *rs, const CaseExpr *c, SiftV6Derive *d)
 }
 
 bool
-sift_v6_derive_of(const SiftV6Resolver *rs, const Expr *e, bool key, SiftV6Derive *d, Oid *restype)
+sift_v6_derive_of(const SiftAggResolver *rs, const Expr *e, bool key, SiftAggDerive *d, Oid *restype)
 {
 	const FuncExpr *f = (const FuncExpr *) e;
 
-	*d = (SiftV6Derive) {0};
+	*d = (SiftAggDerive) {0};
 	if (key && IsA(e, FuncExpr) && host_of(rs, f, d))
 		d->kind = SVD_URL_HOST;
 	else if (key && IsA(e, FuncExpr) && extract_of(rs, f, d))
@@ -477,7 +477,7 @@ sift_v6_derive_of(const SiftV6Resolver *rs, const Expr *e, bool key, SiftV6Deriv
 	else if (!key && arith_of(rs, e, d))
 		d->kind = SVD_ARITH;
 	else if (!key && IsA(e, FuncExpr) && list_length(f->args) == 1 && func_named(f->funcid, "length") && utf8_or_single_byte() &&
-			 rs->column(rs->ctx, linitial(f->args), false, &d->src) && sift_v6_class(d->src.typid) == SV6C_TEXT)
+			 rs->column(rs->ctx, linitial(f->args), false, &d->src) && sift_v6_class(d->src.typid) == SAGG_C_TEXT)
 	{
 		d->kind = SVD_STRLEN;
 		d->utf8 = GetDatabaseEncoding() == PG_UTF8;
@@ -506,13 +506,13 @@ get64(const List *ints, int at)
 
 /* what a column reads of a document, as one int: the type of a key, the cast of its jsonb, the integer cast of its text and the member of a map */
 static int
-json_flags(const SiftV6Col *c)
+json_flags(const SiftAggCol *c)
 {
 	return (int) c->jtype | (int) c->jsonb_cast << 1 | (int) c->jint << 2 | c->jmember << 3;
 }
 
 static void
-json_unflag(SiftV6Col *c, int flags)
+json_unflag(SiftAggCol *c, int flags)
 {
 	c->jtype = (flags & 1) != 0;
 	c->jsonb_cast = (flags & 2) != 0;
@@ -522,7 +522,7 @@ json_unflag(SiftV6Col *c, int flags)
 
 /* sort items as their count, then four ints each */
 static List *
-items_pack(List *ints, int n, const SiftV6TopKItem *item)
+items_pack(List *ints, int n, const SiftAggTopKItem *item)
 {
 	ints = lappend_int(ints, n);
 	for (int i = 0; i < n; i++)
@@ -531,21 +531,21 @@ items_pack(List *ints, int n, const SiftV6TopKItem *item)
 }
 
 static int
-items_unpack(const List *ints, int at, int *n, SiftV6TopKItem *item)
+items_unpack(const List *ints, int at, int *n, SiftAggTopKItem *item)
 {
 	*n = list_nth_int(ints, at++);
 	for (int i = 0; i < *n; i++, at += 4)
-		item[i] = (SiftV6TopKItem) {.pos = list_nth_int(ints, at),.sortop = (Oid) list_nth_int(ints, at + 1),.collid = (Oid) list_nth_int(ints, at + 2),.nulls_first = list_nth_int(ints, at + 3)};
+		item[i] = (SiftAggTopKItem) {.pos = list_nth_int(ints, at),.sortop = (Oid) list_nth_int(ints, at + 1),.collid = (Oid) list_nth_int(ints, at + 2),.nulls_first = list_nth_int(ints, at + 3)};
 	return at;
 }
 
 List *
-sift_v6_derive_pack(List *ints, const SiftV6Spec *s)
+sift_v6_derive_pack(List *ints, const SiftAggSpec *s)
 {
 	ints = lappend_int(ints, s->nderive);
 	for (int i = 0; i < s->nderive; i++)
 	{
-		const SiftV6Derive *d = &s->derive[i];
+		const SiftAggDerive *d = &s->derive[i];
 
 		ints = list_concat(ints, list_make5_int(d->kind, d->src.attno, (int) d->src.typid, d->ncond, d->else_len));
 		ints = list_concat(ints, list_make5_int((int) d->src.src, d->src.slot, d->src.scale, d->src.jleaf, json_flags(&d->src)));
@@ -571,15 +571,15 @@ sift_v6_derive_pack(List *ints, const SiftV6Spec *s)
 }
 
 void
-sift_v6_derive_unpack(SiftV6Spec *s, const List *ints, int at)
+sift_v6_derive_unpack(SiftAggSpec *s, const List *ints, int at)
 {
 	s->nderive = list_nth_int(ints, at++);
 	for (int i = 0; i < s->nderive; i++)
 	{
-		SiftV6Derive *d = &s->derive[i];
+		SiftAggDerive *d = &s->derive[i];
 
 		d->kind = list_nth_int(ints, at);
-		d->src = (SiftV6Col) {.attno = list_nth_int(ints, at + 1),.typid = (Oid) list_nth_int(ints, at + 2),.src = (SiftV6Src) list_nth_int(ints, at + 5),.slot = list_nth_int(ints, at + 6),
+		d->src = (SiftAggCol) {.attno = list_nth_int(ints, at + 1),.typid = (Oid) list_nth_int(ints, at + 2),.src = (SiftAggSrc) list_nth_int(ints, at + 5),.slot = list_nth_int(ints, at + 6),
 			.scale = list_nth_int(ints, at + 7),.jleaf = list_nth_int(ints, at + 8)};
 		json_unflag(&d->src, list_nth_int(ints, at + 9));
 		d->ncond = list_nth_int(ints, at + 3);
@@ -589,7 +589,7 @@ sift_v6_derive_unpack(SiftV6Spec *s, const List *ints, int at)
 		at += 13;
 		for (int c = 0; c < d->ncond; c++, at += 8)
 		{
-			d->cond[c] = (SiftV6Col) {.attno = list_nth_int(ints, at),.typid = (Oid) list_nth_int(ints, at + 1),.src = (SiftV6Src) list_nth_int(ints, at + 2),.slot = list_nth_int(ints, at + 3),
+			d->cond[c] = (SiftAggCol) {.attno = list_nth_int(ints, at),.typid = (Oid) list_nth_int(ints, at + 1),.src = (SiftAggSrc) list_nth_int(ints, at + 2),.slot = list_nth_int(ints, at + 3),
 			.jleaf = list_nth_int(ints, at + 4)};
 			json_unflag(&d->cond[c], list_nth_int(ints, at + 5));
 			d->cval[c] = get64(ints, at + 6);
@@ -615,9 +615,9 @@ sift_v6_derive_unpack(SiftV6Spec *s, const List *ints, int at)
 	s->topk_ties = list_nth_int(ints, at + 3);
 	at = items_unpack(ints, at + 4, &s->ntopk, s->topk_item);
 	s->nout = list_nth_int(ints, at++);
-	s->out = palloc(Max(s->nout, 1) * sizeof(SiftV6RowOut));
+	s->out = palloc(Max(s->nout, 1) * sizeof(SiftAggRowOut));
 	for (int i = 0; i < s->nout; i++, at += 2)
-		s->out[i] = (SiftV6RowOut) {.from = (SiftV6RowFrom) list_nth_int(ints, at),.at = list_nth_int(ints, at + 1)};
+		s->out[i] = (SiftAggRowOut) {.from = (SiftAggRowFrom) list_nth_int(ints, at),.at = list_nth_int(ints, at + 1)};
 	s->lock_k = (uint32) list_nth_int(ints, at);
 	s->having = list_nth_int(ints, at + 1);
 	items_unpack(ints, at + 2, &s->nord, s->ord);
@@ -712,7 +712,7 @@ collated(const Expr *e)
 
 /* the sort columns of clauses as positions of the scan tuple; false when one is not a key or an aggregate the node makes */
 static bool
-order_items(const Query *q, const List *clauses, const List *scan_tlist, SiftV6Spec *s)
+order_items(const Query *q, const List *clauses, const List *scan_tlist, SiftAggSpec *s)
 {
 	if (list_length(clauses) > SIFT_AGG_MAX_TOPK_ITEMS)
 		return false;
@@ -731,13 +731,13 @@ order_items(const Query *q, const List *clauses, const List *scan_tlist, SiftV6S
 		}
 		if (!found || !OidIsValid(sgc->sortop) || (pos < s->nkeys && sift_v6_key_generic(s, &s->key[pos])))
 			return false;
-		s->topk_item[s->ntopk++] = (SiftV6TopKItem) {.pos = pos,.sortop = sgc->sortop,.collid = exprCollation((const Node *) e),.nulls_first = sgc->nulls_first};
+		s->topk_item[s->ntopk++] = (SiftAggTopKItem) {.pos = pos,.sortop = sgc->sortop,.collid = exprCollation((const Node *) e),.nulls_first = sgc->nulls_first};
 	}
 	return true;
 }
 
 bool
-sift_v6_topk_items(const Query *q, const List *scan_tlist, SiftV6Spec *s)
+sift_v6_topk_items(const Query *q, const List *scan_tlist, SiftAggSpec *s)
 {
 	return order_items(q, q->sortClause, scan_tlist, s);
 }
@@ -747,7 +747,7 @@ static Path *
 ordered_group_path(PlannerInfo *root, Path *path, RelOptInfo *out, PathTarget *target, uint32 k, const List *clauses, List *pathkeys, Cost extra)
 {
 	const CustomPath *cp = (const CustomPath *) path;
-	SiftV6Spec *s;
+	SiftAggSpec *s;
 	CustomPath *top;
 
 	if (!IsA(path, CustomPath) || cp->methods != sift_v6_group_path_methods() || !equal(path->pathtarget->exprs, target->exprs))

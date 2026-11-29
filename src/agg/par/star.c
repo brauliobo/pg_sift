@@ -16,7 +16,7 @@
 typedef struct StarW
 {
 	int			nfact;
-	SiftV6Pipe *pipe;
+	SiftAggPipe *pipe;
 	SiftVec	  **fact;
 	SiftVec    *vec;
 	int64	  **data;
@@ -34,15 +34,15 @@ struct SiftParStar
 /* ---- the shape ---- */
 
 bool
-sift_par_star_shape(const SiftV6Spec *sp, SiftParWordShape *sh)
+sift_par_star_shape(const SiftAggSpec *sp, SiftParWordShape *sh)
 {
 	*sh = (SiftParWordShape) {0};
 	if (sp->ext == NULL || sp->ext->unnest || sp->ext->ndims < 1 || sp->ext->kexpr != NIL || sp->ext->jexpr != NIL || sp->ext->resid != NIL || sp->nfcols != 0)
 		return false;
 	for (int d = 0; d < sp->ext->ndims; d++)
-		if ((sp->ext->dim[d].mode != SV6J_INNER_EQUI && sp->ext->dim[d].mode != SV6J_LEFT_EQUI) || sp->ext->on[d] != NIL)
+		if ((sp->ext->dim[d].mode != SAGG_J_INNER_EQUI && sp->ext->dim[d].mode != SAGG_J_LEFT_EQUI) || sp->ext->on[d] != NIL)
 			return false;
-	return sift_par_word_shape(sp, SV6SRC_DIM, false, sh);
+	return sift_par_word_shape(sp, SAGG_SRC_DIM, false, sh);
 }
 
 /* The columns of the slice [at, at + cnt) of the granule as the vectors of a batch (what the scan does for a column of integers) */
@@ -101,7 +101,7 @@ sift_par_star_batch(SiftParStar *st, int worker, const SiftParCol *fact, const u
 /* ---- the leader ---- */
 
 static StarW *
-worker_new(MemoryContext cx, const SiftParWordShape *sh, const SiftV6Pipe *pipe)
+worker_new(MemoryContext cx, const SiftParWordShape *sh, const SiftAggPipe *pipe)
 {
 	StarW	   *w = MemoryContextAllocZero(cx, sizeof(StarW));
 	const int	nfact = pipe->nfact;
@@ -123,7 +123,7 @@ worker_new(MemoryContext cx, const SiftParWordShape *sh, const SiftV6Pipe *pipe)
 }
 
 SiftParStar *
-sift_par_star_new(MemoryContext cx, const SiftParWordShape *sh, const SiftV6Pipe *pipe, int nthreads)
+sift_par_star_new(MemoryContext cx, const SiftParWordShape *sh, const SiftAggPipe *pipe, int nthreads)
 {
 	SiftParStar *st = MemoryContextAllocZero(cx, sizeof(SiftParStar));
 

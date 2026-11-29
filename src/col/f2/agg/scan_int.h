@@ -22,30 +22,30 @@
 #include "col/f2/scope/route.h"
 #include "col/f2/store/scan.h"
 
-/* the member a column reads by a path (SiftV6Col.jmember): of a map, its group leaf and the leaf of its keys (the column's own leaf holds the values), and the member's key; of a path the index declares, group -1 */
-typedef struct V6Member
+/* the member a column reads by a path (SiftAggCol.jmember): of a map, its group leaf and the leaf of its keys (the column's own leaf holds the values), and the member's key; of a path the index declares, group -1 */
+typedef struct AggMember
 {
 	int			group;
 	int			key;
 	const char *name;
 	uint32		len;
 	List	   *path;			/* the keys from the document to the member, name the last */
-	AttrNumber	doc_att;		/* the attribute of the row read again (V6Scan.reread) that holds the document */
+	AttrNumber	doc_att;		/* the attribute of the row read again (AggScan.reread) that holds the document */
 	bool		length;			/* the column is jsonb_array_length of the list whose group is the column's own leaf (no key leaf) */
-} V6Member;
+} AggMember;
 
-typedef struct V6Col
+typedef struct AggCol
 {
 	int			leaf;
 	int			attno;
 	int			scale;
 	bool		json;
-	bool		jtype;			/* json: the column is the JSON type of the key (SiftV6Col.jtype), not its value */
-	bool		jsonb_cast;		/* json: SiftV6Col.jsonb_cast, a value of the exception that is no number raises */
-	bool		jint;			/* json: SiftV6Col.jint, the integer cast of the text of an integer leaf */
+	bool		jtype;			/* json: the column is the JSON type of the key (SiftAggCol.jtype), not its value */
+	bool		jsonb_cast;		/* json: SiftAggCol.jsonb_cast, a value of the exception that is no number raises */
+	bool		jint;			/* json: SiftAggCol.jint, the integer cast of the text of an integer leaf */
 	uint8		jbase;			/* jtype: the SIFT_COLTAG_* of a row that holds a value of the leaf (a number, a string, a boolean) */
 	Oid			typid;
-	SiftV6Class cls;
+	SiftAggClass cls;
 	bool		nan_ok;			/* a numeric whose every use is the argument of an aggregate that folds a NaN (sift_v6_agg_takes_nan) */
 	SiftVec		vec;
 	uint64		valid[SIFT_VEC_WORDS];
@@ -60,14 +60,14 @@ typedef struct V6Col
 	bool		bare;			/* is_table, and the cell holds the bare bytes of the value (sift_f2_type_bare_bytes), not its datum image */
 	bool		is_table;		/* the leaf is a cell of a sift_table: the datum of the attribute, not the bytes a sift_col index or the path of a document holds */
 	bool		lane;			/* a leaf the datum of the column before it is made of: it is decoded with that one, and has no vector of its own */
-	int			jmember;		/* SiftV6Col.jmember: the column reads a member of a document by a path (f2_v6_member.c) */
-	const V6Member *member;		/* jmember: the member it reads (of a path the index declares, the column's own leaf holds it) */
-	uint64		gates;			/* bit f - 1: an aggregate with FILTER clause f takes the column (SiftV6Agg.fclause) */
+	int			jmember;		/* SiftAggCol.jmember: the column reads a member of a document by a path (f2_v6_member.c) */
+	const AggMember *member;		/* jmember: the member it reads (of a path the index declares, the column's own leaf holds it) */
+	uint64		gates;			/* bit f - 1: an aggregate with FILTER clause f takes the column (SiftAggCall.fclause) */
 	bool		ungated;		/* something else reads the column on every row the batch quals keep: a key, an aggregate with no FILTER, a clause, a derivation */
-} V6Col;
+} AggCol;
 
-static inline V6Col *
-col_gate(V6Col *c, int gate)
+static inline AggCol *
+col_gate(AggCol *c, int gate)
 {
 	c->gates |= gate > 0 ? UINT64CONST(1) << (gate - 1) : 0;
 	c->ungated |= gate == 0;
@@ -75,7 +75,7 @@ col_gate(V6Col *c, int gate)
 }
 
 /* a key that is date_bin() of a column, or its date_trunc('month'): the batch of the column binned into out, as the vector of the key */
-typedef struct V6Bin
+typedef struct AggBin
 {
 	int			key;
 	bool		month;
@@ -83,47 +83,47 @@ typedef struct V6Bin
 	const SiftVec *src;
 	int64	   *out;
 	SiftVec		vec;
-} V6Bin;
+} AggBin;
 
-/* a key or argument computed from columns (SiftV6Derive): its vector for the batch */
-typedef struct V6Derived
+/* a key or argument computed from columns (SiftAggDerive): its vector for the batch */
+typedef struct AggDerived
 {
-	const SiftV6Derive *d;
+	const SiftAggDerive *d;
 	const SiftVec *src;
 	SiftVec    *cond[SIFT_AGG_MAX_CASE];
-	const struct V6Derived *prefix;	/* SVD_NUM_EXPR: the derivation of the first factors of this one, whose vector it multiplies */
-	SiftV6PgExpr *pg;			/* SVD_PG_EXPR: the evaluator, and the vectors of the columns it reads */
+	const struct AggDerived *prefix;	/* SVD_NUM_EXPR: the derivation of the first factors of this one, whose vector it multiplies */
+	SiftAggPgExpr *pg;			/* SVD_PG_EXPR: the evaluator, and the vectors of the columns it reads */
 	const SiftVec *pgin[SIFT_AGG_MAX_COLS];
 	SiftVxOut	out;
-} V6Derived;
+} AggDerived;
 
-struct SiftV6Scan
+struct SiftAggScan
 {
-	const SiftV6Spec *spec;
-	SiftV6Group *group;
-	SiftV6Rows *rows;			/* a row Top-N: the kept rows go here instead of the group */
-	SiftV6BatchFn emit;			/* where the batches go instead of the group: the engine of a participant of a parallel run */
+	const SiftAggSpec *spec;
+	SiftAggGroup *group;
+	SiftAggRows *rows;			/* a row Top-N: the kept rows go here instead of the group */
+	SiftAggBatchFn emit;			/* where the batches go instead of the group: the engine of a participant of a parallel run */
 	void	   *emit_arg;
-	SiftV6Group *into;			/* the group of the participant emit folds the batches of the morsel into: its FILTERs say the rows of a filtered argument (NULL: none) */
-	SiftV6ScanStats *stats;
-	SiftV6Vet	vet;
+	SiftAggGroup *into;			/* the group of the participant emit folds the batches of the morsel into: its FILTERs say the rows of a filtered argument (NULL: none) */
+	SiftAggScanStats *stats;
+	SiftAggVet	vet;
 	Relation	rows_rel;		/* where a row whose member the leaves cannot answer is read again by its address: the heap of an index, or the sift_table */
 	Snapshot	rows_snap;
-	SiftV6Vet	reread;			/* the fetch of those rows, begun at the first (sift_f2_v6_member_end ends it) */
+	SiftAggVet	reread;			/* the fetch of those rows, begun at the first (sift_f2_v6_member_end ends it) */
 	bool		members;		/* a column reads a member its leaves may not answer (of a map, or the integer cast of a float8 leaf): the batches keep the addresses of their rows */
-	SiftV6Preagg *preagg;		/* the cubes of the granules a part keeps (v6_preagg.h) */
+	SiftAggPreagg *preagg;		/* the cubes of the granules a part keeps (v6_preagg.h) */
 	int			ncols;
-	V6Col	   *cols;
+	AggCol	   *cols;
 	SiftVec   **keyvec;
 	SiftVec   **argvec;
 	int			nbins;
-	V6Bin	   *bins;
+	AggBin	   *bins;
 	int			nderived;
-	V6Derived  *derived;
+	AggDerived  *derived;
 	bool		is_table;		/* the host is a sift_table: the cells of its leaves are the datum of the attribute */
 	Relation	host;			/* the index, or the sift_table, the scan reads: the columns of the quals the keys do not say are those of its input */
-	SiftV6Bq   *bq;				/* those quals (SiftV6Spec.vqual), run over every batch */
-	SiftV6Bq   *bq_uncast;		/* those of them that convert no value of a JSON key that can raise: the rows PostgreSQL keeps before the cast of the others runs (NULL: none) */
+	SiftAggBq   *bq;				/* those quals (SiftAggSpec.vqual), run over every batch */
+	SiftAggBq   *bq_uncast;		/* those of them that convert no value of a JSON key that can raise: the rows PostgreSQL keeps before the cast of the others runs (NULL: none) */
 	SiftBatchSel bs;
 	uint64		read_again[SIFT_VEC_WORDS];	/* the rows of the batch whose value of a JSON key the leaf could not hold, read from the payload of its exception */
 	MemoryContext cx;			/* what the setup of the scan allocates, deleted by sift_f2_v6_scan_end */
@@ -131,10 +131,10 @@ struct SiftV6Scan
 	bool		count_only;
 	bool		minmax_only;	/* every aggregate is a MIN or MAX of an integer column and nothing else is asked: the zones of a part answer it */
 	const SiftPartDesc *visible_part;	/* the part whose rows part_offer found all-visible: its batches are not vetted */
-	V6VisMap	vis;
-	V6ColStat  *stat;			/* an ungrouped aggregate of integer columns: the totals of the parts it has read whole */
+	AggVisMap	vis;
+	AggColStat  *stat;			/* an ungrouped aggregate of integer columns: the totals of the parts it has read whole */
 	const SiftColDef *defs;		/* the leaves of the index or table, by id */
-	SiftV6Pipe *pipe;			/* the dimensions of a star join (v6_pipe.h) */
+	SiftAggPipe *pipe;			/* the dimensions of a star join (v6_pipe.h) */
 	const int  *first;			/* the first leaf of each attribute of the host */
 	SiftVec   **fact;			/* the vectors of the columns, for the pipe, and for a row Top-N the heap addresses of the rows (tidvec) after them */
 	SiftVec		tidvec;
@@ -145,83 +145,83 @@ struct SiftV6Scan
 	SiftStoreScan *store_scan;	/* the same for a sift_table, which has no index to scan */
 	bool		unsatisfiable;	/* a sift_table whose quals no row satisfies */
 	int		   *leaves;
-	SiftV6Recheck recheck;		/* a fold: whether the heap keeps a row the stored values could not decide */
+	SiftAggRecheck recheck;		/* a fold: whether the heap keeps a row the stored values could not decide */
 	void	   *recheck_arg;
 	int			nstore;			/* a fold: the columns that are a column of the index; the others (the score) are the caller's */
-	SiftV6FoldCol *pub;
+	SiftAggFoldCol *pub;
 	SiftClause *gate_clause;	/* the FILTER clauses of the statement when a column that can raise is read under them only: a row raises when one of its gates keeps it (NULL: none) */
-	struct SiftV6ParScan *par;	/* the granules of the scan that the compute threads of the backend fold (agg/par/run.h) */
-	struct SiftV6PinRun *pin;	/* the same for the statements of par/pinrun.h */
+	struct SiftAggParScan *par;	/* the granules of the scan that the compute threads of the backend fold (agg/par/run.h) */
+	struct SiftAggPinRun *pin;	/* the same for the statements of par/pinrun.h */
 	SiftF2GranCounts grans;		/* the granules of the index scan, added to stats after each pass and morsel */
 };
 
-typedef struct SiftV6Scan V6Scan;
+typedef struct SiftAggScan AggScan;
 
 /* the rows of a batch whose casts raise (sift_f2_v6_raise_kept): of each column the rows whose cast raises, the rows PostgreSQL casts them for, and the rows it meets an error in */
-typedef struct V6Raises
+typedef struct AggRaises
 {
 	uint64	   *const *cols;	/* NULL: no cast raises */
 	SiftBatchSel kept;			/* the rows the batch quals keep */
 	SiftBatchSel uncast;		/* the rows the quals PostgreSQL tests before a cast keep */
 	uint64		rows[SIFT_VEC_WORDS];
 	uint64		where[SIFT_VEC_WORDS];	/* of those, the rows whose first error is the cast of a batch qual */
-} V6Raises;
+} AggRaises;
 
 /* f2_v6_scan.c: what the scan of a sift_table (f2_v6_scan_table.c) shares with the scan of an index */
-extern void sift_f2_v6_scan_setup(V6Scan *s, const SiftColDef *defs, const int *first, struct SiftV6StarRun *star);
+extern void sift_f2_v6_scan_setup(AggScan *s, const SiftColDef *defs, const int *first, struct SiftAggStarRun *star);
 /* the end of a scan: the rows it read again for their members, and what its setup allocated */
-extern void sift_f2_v6_scan_end(V6Scan *s);
-extern int *sift_f2_v6_scan_leaves(const V6Scan *s);
-extern bool *sift_f2_v6_scan_nan_leaves(const V6Scan *s, int nleaves);
+extern void sift_f2_v6_scan_end(AggScan *s);
+extern int *sift_f2_v6_scan_leaves(const AggScan *s);
+extern bool *sift_f2_v6_scan_nan_leaves(const AggScan *s, int nleaves);
 /* The place among the scan's columns of the first sort column of a row Top-N, -1 when the sort key is computed from a column (a date bin) and no column of the scan holds its values */
-extern int sift_f2_v6_rows_bound_leaf(const V6Scan *s);
+extern int sift_f2_v6_rows_bound_leaf(const AggScan *s);
 /* Per column of the scan: a text the sink takes as the codes of a granule's dictionary when the chunk has one */
-extern bool *sift_f2_v6_dict_leaves(const V6Scan *s);
+extern bool *sift_f2_v6_dict_leaves(const AggScan *s);
 extern void sift_f2_v6_sink(void *arg, const SiftF2Batch *b);
 /* zones.c: the OR quals of the spec, and its equalities of a periodic calendar step, as zone tests of the granules of the index (*n of them; the second kind counted in stats) */
-extern const SiftColPrune *sift_f2_v6_zone_tests(const SiftV6Spec *spec, Relation host, int *n, SiftV6ScanStats *stats);
+extern const SiftColPrune *sift_f2_v6_zone_tests(const SiftAggSpec *spec, Relation host, int *n, SiftAggScanStats *stats);
 /* The granules the scan counted since the last call, added to its stats */
-extern void sift_f2_v6_flush_grans(V6Scan *s);
-extern int	sift_f2_v6_slot_of(V6Scan *s, const int *first, const SiftV6Col *c, bool takes_nan);
-extern void sift_f2_v6_derive_columns(V6Scan *s);
-extern void sift_f2_v6_bin_keys(V6Scan *s);
+extern void sift_f2_v6_flush_grans(AggScan *s);
+extern int	sift_f2_v6_slot_of(AggScan *s, const int *first, const SiftAggCol *c, bool takes_nan);
+extern void sift_f2_v6_derive_columns(AggScan *s);
+extern void sift_f2_v6_bin_keys(AggScan *s);
 /* The rows of the slice of n rows from off that are live and visible, in s->bs */
-extern uint16 sift_f2_v6_vet_slice(V6Scan *s, const uint64 *live, const uint64 *tid, bool visible, int off, int n);
-extern bool sift_f2_v6_batch_visible(const V6Scan *s, const SiftF2Batch *b);
+extern uint16 sift_f2_v6_vet_slice(AggScan *s, const uint64 *live, const uint64 *tid, bool visible, int off, int n);
+extern bool sift_f2_v6_batch_visible(const AggScan *s, const SiftF2Batch *b);
 /* f2_v6_scan_table.c */
-extern void sift_f2_v6_scan_table_morsels(V6Scan *s, Relation rel, const SiftStoreQuals *quals, Snapshot snap, struct SiftV6StarRun *star);
-extern void sift_f2_v6_scan_table_run(V6Scan *s, Relation rel, const SiftStoreQuals *quals, Snapshot snap, const uint64 *skip, int nskip, struct SiftV6StarRun *star,
-								  SiftV6ChunkFn next_chunk, void *chunk_arg);
+extern void sift_f2_v6_scan_table_morsels(AggScan *s, Relation rel, const SiftStoreQuals *quals, Snapshot snap, struct SiftAggStarRun *star);
+extern void sift_f2_v6_scan_table_run(AggScan *s, Relation rel, const SiftStoreQuals *quals, Snapshot snap, const uint64 *skip, int nskip, struct SiftAggStarRun *star,
+								  SiftAggChunkFn next_chunk, void *chunk_arg);
 
 /* f2_v6_scan_fill.c: the vectors of the columns of a batch from the decoded views of its leaves */
 /* The view of the text of row of the column: the bytes stay where the view of the store holds them */
 extern SiftStrView sift_f2_v6_text_view(const ColView *cv, int row, bool table);
-extern void sift_f2_v6_fill_col(V6Col *c, const ColView *cv, int off, int n, uint64 part_gen, const uint64 *mask);
-extern uint64 **sift_f2_v6_fill_cols(V6Scan *s, const ColView *views, const uint64 *tid, const float4 *score, uint64 part_gen, int off, int n);
-extern void sift_f2_v6_raise_kept(V6Scan *s, const ColView *views, const uint64 *tid, uint64 *const *raises, int off, int n);
-/* The vectors of the columns of the scan, and the FILTER clauses that gate a column that can raise when nothing else reads it (V6Scan.gate_clause) */
-extern void sift_f2_v6_cols_setup(V6Scan *s);
+extern void sift_f2_v6_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_gen, const uint64 *mask);
+extern uint64 **sift_f2_v6_fill_cols(AggScan *s, const ColView *views, const uint64 *tid, const float4 *score, uint64 part_gen, int off, int n);
+extern void sift_f2_v6_raise_kept(AggScan *s, const ColView *views, const uint64 *tid, uint64 *const *raises, int off, int n);
+/* The vectors of the columns of the scan, and the FILTER clauses that gate a column that can raise when nothing else reads it (AggScan.gate_clause) */
+extern void sift_f2_v6_cols_setup(AggScan *s);
 /* The rows of the n rows of a batch PostgreSQL meets an error in, before the batch quals run; and its first error in row i of the batch from off */
-extern void sift_f2_v6_raises(V6Scan *s, uint64 *const *cols, int n, V6Raises *r);
-extern void sift_f2_v6_raise_at(V6Scan *s, const ColView *views, const uint64 *tid, const V6Raises *r, int off, int i);
+extern void sift_f2_v6_raises(AggScan *s, uint64 *const *cols, int n, AggRaises *r);
+extern void sift_f2_v6_raise_at(AggScan *s, const ColView *views, const uint64 *tid, const AggRaises *r, int off, int i);
 /* The rows of a star join whose casts raise, before the batch quals run: each error raised where PostgreSQL meets it, and the rows that raise nothing out of the batch */
-extern void sift_f2_v6_pipe_raises(V6Scan *s, const ColView *views, const uint64 *tid, const V6Raises *r, int off, int n);
-extern void sift_f2_v6_refuse_nans(const V6Scan *s);
+extern void sift_f2_v6_pipe_raises(AggScan *s, const ColView *views, const uint64 *tid, const AggRaises *r, int off, int n);
+extern void sift_f2_v6_refuse_nans(const AggScan *s);
 /* f2_v6_datum.c: the datums of a column of a type no native vector holds: the rows of mask (all n when it is NULL) made in cx */
-extern void sift_f2_v6_fill_datum(V6Col *c, const ColView *views, int off, int n, MemoryContext cx, const uint64 *mask);
+extern void sift_f2_v6_fill_datum(AggCol *c, const ColView *views, int off, int n, MemoryContext cx, const uint64 *mask);
 /* The datum of row r of the column of an index whose head leaf (then its lanes) head is; false for a NULL */
 extern bool sift_f2_index_datum(const SiftColDef *def, Oid typid, int16 typlen, bool typbyval, const ColView *head, int r, MemoryContext cx, Datum *d);
 /* the values of the exceptions of the rows the batch keeps; the rows whose cast raises, NULL: none */
-extern uint64 *sift_f2_v6_fill_exceptions(V6Scan *s, V6Col *c, const ColView *cv, int off, int n);
+extern uint64 *sift_f2_v6_fill_exceptions(AggScan *s, AggCol *c, const ColView *cv, int off, int n);
 /* jsonb_typeof of the key of a leaf: the name of the type each row's chunk keeps (a value of the leaf's own type, an exception's tag, a JSON null), NULL for a row with no value for the key */
-extern void sift_f2_v6_fill_type(V6Col *c, const ColView *cv, int off, int n);
-extern void sift_f2_v6_fill_score(V6Col *c, const float4 *score, int off, int n);
+extern void sift_f2_v6_fill_type(AggCol *c, const ColView *cv, int off, int n);
+extern void sift_f2_v6_fill_score(AggCol *c, const float4 *score, int off, int n);
 /* f2_v6_member.c: the member a column reads by a path, of a map found by its key in the elements of each row; the rows the batch keeps whose cast raises, NULL: none */
-extern V6Member *sift_f2_v6_member_new(const V6Scan *s, const SiftV6Col *c);
-extern uint64 *sift_f2_v6_fill_member(V6Scan *s, V6Col *c, const ColView *views, const uint64 *tid, int off, int n);
+extern AggMember *sift_f2_v6_member_new(const AggScan *s, const SiftAggCol *c);
+extern uint64 *sift_f2_v6_fill_member(AggScan *s, AggCol *c, const ColView *views, const uint64 *tid, int off, int n);
 /* PostgreSQL's error for the cast of the member of row r of the batch */
-extern void sift_f2_v6_member_raise(V6Scan *s, const V6Col *c, const ColView *views, const uint64 *tid, int r);
+extern void sift_f2_v6_member_raise(AggScan *s, const AggCol *c, const ColView *views, const uint64 *tid, int r);
 /* the end of the rows the scan read again for their members */
-extern void sift_f2_v6_member_end(V6Scan *s);
+extern void sift_f2_v6_member_end(AggScan *s);
 
 #endif							/* SIFT_COL_F2_AGG_SCAN_INT_H */

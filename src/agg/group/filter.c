@@ -10,9 +10,9 @@
 #include "core/popcount.h"
 
 void
-v6g_filter_init(SiftV6Group *g)
+v6g_filter_init(SiftAggGroup *g)
 {
-	const SiftV6Spec *spec = g->spec;
+	const SiftAggSpec *spec = g->spec;
 
 	g->nfilters = spec->nfilters;
 	if (g->nfilters == 0)
@@ -27,7 +27,7 @@ v6g_filter_init(SiftV6Group *g)
 
 typedef struct EvalCtx
 {
-	const SiftV6Group *g;
+	const SiftAggGroup *g;
 	SiftVec *const *vecs;
 	uint16		n_raw;
 } EvalCtx;
@@ -41,7 +41,7 @@ eval_clause(void *arg, int f, uint64 *out)
 }
 
 void
-v6g_filter_eval(SiftV6Group *g, const SiftBatchSel *bs, SiftVec *const *argvec)
+v6g_filter_eval(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec)
 {
 	EvalCtx		e = {.g = g,.vecs = argvec + sift_v6_spec_fvec(g->spec),.n_raw = bs->n_raw};
 
@@ -50,7 +50,7 @@ v6g_filter_eval(SiftV6Group *g, const SiftBatchSel *bs, SiftVec *const *argvec)
 }
 
 const uint64 *
-v6g_filter_take(const SiftV6Group *g, const SiftV6Agg *a, const SiftBatchSel *bs, uint16 *n)
+v6g_filter_take(const SiftAggGroup *g, const SiftAggCall *a, const SiftBatchSel *bs, uint16 *n)
 {
 	const uint64 *bits;
 	uint32		count = 0;
@@ -68,7 +68,7 @@ v6g_filter_take(const SiftV6Group *g, const SiftV6Agg *a, const SiftBatchSel *bs
 }
 
 void
-v6g_filter_free(SiftV6Group *g)
+v6g_filter_free(SiftAggGroup *g)
 {
 	if (g->fmasks != NULL)
 		sift_fmasks_free(g->fmasks);

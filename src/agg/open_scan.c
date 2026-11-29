@@ -18,24 +18,24 @@
 
 typedef struct OpenScan
 {
-	const SiftV6Spec *spec;
-	SiftV6Input in;
+	const SiftAggSpec *spec;
+	SiftAggInput in;
 	SiftVec		vec[SIFT_AGG_MAX_COLS];
 	SiftVec    *fact[SIFT_AGG_MAX_COLS];
 } OpenScan;
 
 static bool
-class_ok(const SiftV6Col *c)
+class_ok(const SiftAggCol *c)
 {
-	const SiftV6Class cls = sift_v6_class(c->typid);
+	const SiftAggClass cls = sift_v6_class(c->typid);
 
-	return c->attno > 0 && c->src == SV6SRC_ATTR && c->jleaf == 0 && c->derive == 0 && c->typid != NUMERICOID && (cls == SV6C_I32 || cls == SV6C_I64 || cls == SV6C_F64 || cls == SV6C_TEXT);
+	return c->attno > 0 && c->src == SAGG_SRC_ATTR && c->jleaf == 0 && c->derive == 0 && c->typid != NUMERICOID && (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_F64 || cls == SAGG_C_TEXT);
 }
 
 static bool
-agg_ok(const SiftV6Agg *a)
+agg_ok(const SiftAggCall *a)
 {
-	if (a->kind == SV6_GEN_PG || a->kind == SV6_OSA || a->kind == SV6_PCT_CONT || a->kind == SV6_STRING_AGG || a->fclause != 0)
+	if (a->kind == SAGG_GEN_PG || a->kind == SAGG_OSA || a->kind == SAGG_PCT_CONT || a->kind == SAGG_STRING_AGG || a->fclause != 0)
 		return false;
 	return (!sift_v6_kind_reads_column(a->kind) || class_ok(&a->arg)) && (a->arg2.attno == 0 || class_ok(&a->arg2)) && a->nxcols == 0;
 }
@@ -49,17 +49,17 @@ typedef struct BatchCols
 	{
 		int			attno;
 		int			jmember;
-		SiftV6Class cls;
+		SiftAggClass cls;
 	}			id[SIFT_AGG_MAX_COLS + 1];
 } BatchCols;
 
 static void
-batch_col(BatchCols *bc, const SiftV6Spec *s, SiftV6Col c)
+batch_col(BatchCols *bc, const SiftAggSpec *s, SiftAggCol c)
 {
 	int			attno;
-	SiftV6Class cls;
+	SiftAggClass cls;
 
-	if (c.src == SV6SRC_DIM || bc->n > bc->cap)
+	if (c.src == SAGG_SRC_DIM || bc->n > bc->cap)
 		return;
 	if (c.derive > 0)
 	{
@@ -78,9 +78,9 @@ batch_col(BatchCols *bc, const SiftV6Spec *s, SiftV6Col c)
 }
 
 static void
-derive_cols(BatchCols *bc, const SiftV6Spec *s, const SiftV6Derive *d)
+derive_cols(BatchCols *bc, const SiftAggSpec *s, const SiftAggDerive *d)
 {
-	SiftV6PgItem it;
+	SiftAggPgItem it;
 
 	if (d->kind != SVD_PG_EXPR)
 	{
@@ -96,7 +96,7 @@ derive_cols(BatchCols *bc, const SiftV6Spec *s, const SiftV6Derive *d)
 
 /* The attributes the quals read: a qual the source decides holds a column of the input of its own */
 static int
-qual_cols(const SiftV6Spec *s)
+qual_cols(const SiftAggSpec *s)
 {
 	List	   *vars = pull_var_clause((Node *) list_concat_copy(s->indexqual, s->vqual), PVC_RECURSE_PLACEHOLDERS);
 	Bitmapset  *atts = NULL;
@@ -107,10 +107,10 @@ qual_cols(const SiftV6Spec *s)
 }
 
 bool
-sift_v6_spec_batch_fits(const SiftV6Spec *s, int cap)
+sift_v6_spec_batch_fits(const SiftAggSpec *s, int cap)
 {
 	BatchCols	bc = {.cap = Min(cap, SIFT_AGG_MAX_COLS)};
-	const SiftV6Ext *x = s->ext;
+	const SiftAggExt *x = s->ext;
 
 	for (int i = 0; i < s->nkeys; i++)
 		batch_col(&bc, s, s->key[i]);
@@ -119,10 +119,10 @@ sift_v6_spec_batch_fits(const SiftV6Spec *s, int cap)
 			batch_col(&bc, s, *sift_v6_vec_col(s, v));
 	for (int d = 0; x != NULL && d < x->ndims; d++)
 		for (int k = 0; k < x->dim[d].nkeys; k++)
-			if (sift_v6_xdim_key_is_col(&x->dim[d], k) && x->dim[d].fsrc[k] == SV6SRC_ATTR)
+			if (sift_v6_xdim_key_is_col(&x->dim[d], k) && x->dim[d].fsrc[k] == SAGG_SRC_ATTR)
 				batch_col(&bc, s, sift_v6_xdim_key_col(&x->dim[d], k));
 	for (int i = 0; x != NULL && i < x->nrcol; i++)
-		if (x->rcol[i].src == SV6SRC_ATTR)
+		if (x->rcol[i].src == SAGG_SRC_ATTR)
 			batch_col(&bc, s, x->rcol[i]);
 	for (int k = 0; k < s->nderive; k++)
 		derive_cols(&bc, s, &s->derive[k]);
@@ -130,7 +130,7 @@ sift_v6_spec_batch_fits(const SiftV6Spec *s, int cap)
 }
 
 bool
-sift_v6_open_scan_ok(const SiftV6Spec *s)
+sift_v6_open_scan_ok(const SiftAggSpec *s)
 {
 	if (s->rows || s->nparts != 0 || s->ext != NULL || s->indexqual != NIL || s->jsonqual != NIL || OidIsValid(s->text_indexoid) || s->par_strategy != 0 || s->nderive != 0 || s->nbins != 0 ||
 		s->nfilters != 0 || s->nfcols != 0 || s->affine || s->genref != NIL)
@@ -144,17 +144,17 @@ sift_v6_open_scan_ok(const SiftV6Spec *s)
 	return sift_v6_spec_batch_fits(s, SIFT_AGG_MAX_COLS);
 }
 
-static SiftV6InCol
-wide_col(const SiftV6InCol *c)
+static SiftAggInCol
+wide_col(const SiftAggInCol *c)
 {
-	SiftV6InCol w = *c;
+	SiftAggInCol w = *c;
 
 	switch (sift_v6_class(c->typid))
 	{
-		case SV6C_F64:
+		case SAGG_C_F64:
 			w.type = SVEC_F64;
 			break;
-		case SV6C_TEXT:
+		case SAGG_C_TEXT:
 			w.type = SVEC_STRVIEW;
 			break;
 		default:
@@ -165,7 +165,7 @@ wide_col(const SiftV6InCol *c)
 
 /* the slot of the column of the input that holds attribute attno, added when it is not one yet */
 static int
-slot_of(OpenScan *os, const SiftV6InCol *c)
+slot_of(OpenScan *os, const SiftAggInCol *c)
 {
 	for (int k = 0; k < os->in.ncols; k++)
 		if (os->in.col[k].attno == c->attno)
@@ -176,13 +176,13 @@ slot_of(OpenScan *os, const SiftV6InCol *c)
 }
 
 static int
-col_slot(OpenScan *os, const SiftV6Col *c)
+col_slot(OpenScan *os, const SiftAggCol *c)
 {
-	return slot_of(os, &(SiftV6InCol) {.attno = c->attno,.typid = c->typid,.scale = c->scale});
+	return slot_of(os, &(SiftAggInCol) {.attno = c->attno,.typid = c->typid,.scale = c->scale});
 }
 
 static const SiftVec *
-bq_col(void *arg, const SiftV6InCol *c)
+bq_col(void *arg, const SiftAggInCol *c)
 {
 	OpenScan   *os = arg;
 
@@ -200,12 +200,12 @@ spec_slots(OpenScan *os)
 			col_slot(os, sift_v6_vec_col(os->spec, v));
 }
 
-static SiftV6Pipe *
-pipe_new(OpenScan *os, SiftV6Group *group)
+static SiftAggPipe *
+pipe_new(OpenScan *os, SiftAggGroup *group)
 {
-	const SiftV6Spec *spec = os->spec;
+	const SiftAggSpec *spec = os->spec;
 	SiftVecType type[SIFT_AGG_MAX_COLS];
-	SiftV6Pipe *pipe;
+	SiftAggPipe *pipe;
 
 	for (int i = 0; i < os->in.ncols; i++)
 		type[i] = os->in.col[i].type;
@@ -218,7 +218,7 @@ pipe_new(OpenScan *os, SiftV6Group *group)
 }
 
 static void
-sel_of(SiftBatchSel *bs, const SiftV6Batch *b)
+sel_of(SiftBatchSel *bs, const SiftAggBatch *b)
 {
 	const int	nw = (b->n + 63) / 64;
 	uint16		n = 0;
@@ -238,13 +238,13 @@ sel_of(SiftBatchSel *bs, const SiftV6Batch *b)
 }
 
 void
-sift_v6_open_scan_run(const SiftV6Spec *spec, SiftV6Group *group, const SiftStoreOps *ops, EState *estate, Relation heap, Relation index, SiftV6ScanStats *stats)
+sift_v6_open_scan_run(const SiftAggSpec *spec, SiftAggGroup *group, const SiftStoreOps *ops, EState *estate, Relation heap, Relation index, SiftAggScanStats *stats)
 {
 	OpenScan   *os = palloc0(sizeof(OpenScan));
-	SiftV6Bq   *bq = NULL;
-	SiftV6Pipe *pipe;
-	SiftV6Source *src;
-	SiftV6Batch b;
+	SiftAggBq   *bq = NULL;
+	SiftAggPipe *pipe;
+	SiftAggSource *src;
+	SiftAggBatch b;
 	SiftBatchSel bs;
 
 	os->spec = spec;
@@ -256,7 +256,7 @@ sift_v6_open_scan_run(const SiftV6Spec *spec, SiftV6Group *group, const SiftStor
 	spec_slots(os);
 	if (spec->vqual != NIL)
 	{
-		SiftV6Input probe = os->in;
+		SiftAggInput probe = os->in;
 
 		probe.ncols = 0;
 		bq = sift_v6_bq_open(CurrentMemoryContext, spec->vqual, &probe, bq_col, os, spec->exec);

@@ -31,14 +31,14 @@ typedef struct MapBind
 	SiftKeyDict dict[SIFT_PREAGG_MAX_DIMS];	/* of each dimension of strings */
 } MapBind;
 
-struct SiftV6MapPreagg
+struct SiftAggMapPreagg
 {
 	UnRun	   *u;
-	const SiftV6Spec *spec;
+	const SiftAggSpec *spec;
 	uint64		dims;			/* bit c: element column c is a dimension the statement reads */
 	SiftVec		ev[SIFT_AGG_XELEM_COLS];	/* the element columns of a batch of cells */
 	uint64		keep[SIFT_VEC_WORDS + 1];
-	V6Acc	   *acc;
+	AggAcc	   *acc;
 	MemoryContext pcx;			/* what the part in hand is bound to */
 	MemoryContext gcx;			/* what a granule reads */
 	MapBind		pb;
@@ -46,39 +46,39 @@ struct SiftV6MapPreagg
 
 /* The function takes apart a map (the cube of its members) or an array of objects or strings (a cube of SIFT_PCUBE_LIST) */
 static bool
-elem_fn_map(SiftV6ElemFn fn)
+elem_fn_map(SiftAggElemFn fn)
 {
-	return fn >= SV6E_EACH;
+	return fn >= SAGG_E_EACH;
 }
 
 static bool
-fn_ok(SiftV6ElemFn fn)
+fn_ok(SiftAggElemFn fn)
 {
-	return elem_fn_map(fn) || fn == SV6E_RECORDSET || fn == SV6E_ELEMS_TEXT || fn == SV6E_MEMBERS;
+	return elem_fn_map(fn) || fn == SAGG_E_RECORDSET || fn == SAGG_E_ELEMS_TEXT || fn == SAGG_E_MEMBERS;
 }
 
-SiftV6MapPreagg *
+SiftAggMapPreagg *
 sift_v6_map_preagg_begin(UnRun *u)
 {
-	const SiftV6Spec *spec = u->spec;
-	SiftV6MapPreagg *m;
+	const SiftAggSpec *spec = u->spec;
+	SiftAggMapPreagg *m;
 	uint64		dims;
 
 	if (u->x->elem.image != 0 || !sift_v6_elem_cells_ok(spec, u->eev, &dims) || !fn_ok(u->x->elem.fn) || (u->x->where != NIL && !u->where_preds))
 		return NULL;
-	m = palloc0(sizeof(SiftV6MapPreagg));
-	*m = (SiftV6MapPreagg) {.u = u,.spec = spec,.dims = dims};
+	m = palloc0(sizeof(SiftAggMapPreagg));
+	*m = (SiftAggMapPreagg) {.u = u,.spec = spec,.dims = dims};
 	for (int c = 0; c < u->nel; c++)
 		m->ev[c] = (SiftVec) {.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * Max(sizeof(SiftStrView), sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0),
 		.valid = palloc0((SIFT_VEC_WORDS + 1) * sizeof(uint64)),.dense = true,.type = u->st[0].etype[c]};
-	m->acc = palloc(SIFT_VEC_LEN * spec->naggs * sizeof(V6Acc));
+	m->acc = palloc(SIFT_VEC_LEN * spec->naggs * sizeof(AggAcc));
 	m->pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift v6 map preagg part");
 	m->gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift v6 map preagg granule");
 	return m;
 }
 
 void
-sift_v6_map_preagg_end(SiftV6MapPreagg *m)
+sift_v6_map_preagg_end(SiftAggMapPreagg *m)
 {
 	MemoryContextDelete(m->pcx);
 	MemoryContextDelete(m->gcx);
@@ -97,7 +97,7 @@ find_meas(const SiftPreaggCubeDesc *cd, int leaf)
 
 /* The dimension of the cube that element column c is (in a part of a sift_table, the column the store maps its leaf to), -1: none */
 static int
-col_dim(const SiftV6MapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int c)
+col_dim(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int c)
 {
 	const int	leaf = sift_f2_offer_leaf(o, m->spec->ext->elem.col_leaf[c]);
 
@@ -109,22 +109,22 @@ col_dim(const SiftV6MapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCube
 
 /* Where each aggregate is in the cube; false when one reads what the cube does not keep */
 static bool
-bind_aggs(const SiftV6MapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int *meas)
+bind_aggs(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int *meas)
 {
-	const SiftV6XElem *e = &m->spec->ext->elem;
+	const SiftAggXElem *e = &m->spec->ext->elem;
 
 	for (int j = 0; j < m->spec->naggs; j++)
 	{
-		const SiftV6Agg *a = &m->spec->agg[j];
-		const int	d = a->kind == SV6_COUNT ? col_dim(m, o, cd, a->arg.slot) : -1;
+		const SiftAggCall *a = &m->spec->agg[j];
+		const int	d = a->kind == SAGG_COUNT ? col_dim(m, o, cd, a->arg.slot) : -1;
 		int			i;
 
-		if (a->kind == SV6_COUNT_STAR)
+		if (a->kind == SAGG_COUNT_STAR)
 			meas[j] = MAP_ROWS_ONLY;
 		else if (d >= 0)
 			meas[j] = MAP_DIM_COUNT(d);
 		else if ((i = find_meas(cd, sift_f2_offer_leaf(o, e->col_leaf[a->arg.slot]))) < 0 ||
-				 (a->kind != SV6_COUNT && (cd->meas_kind[i] >= SIFT_PMEAS_F4) != (sift_v6_class(a->arg.typid) == SV6C_F64)))
+				 (a->kind != SAGG_COUNT && (cd->meas_kind[i] >= SIFT_PMEAS_F4) != (sift_v6_class(a->arg.typid) == SAGG_C_F64)))
 			return false;
 		else
 			meas[j] = i;
@@ -134,7 +134,7 @@ bind_aggs(const SiftV6MapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCu
 
 /* Every element column the statement reads as a dimension is one of the cube, as the statement reads it: a string a dimension of codes, an integer one of integers */
 static bool
-bind_dims(const SiftV6MapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, MapBind *pb)
+bind_dims(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, MapBind *pb)
 {
 	const uint8 kind = elem_fn_map(m->spec->ext->elem.fn) ? SIFT_PCUBE_ELEMENTS : SIFT_PCUBE_KIND;
 
@@ -169,7 +169,7 @@ bind_dicts(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, MapBind *pb)
 
 /* The cube of the part that holds the statement with the fewest dimensions */
 static void
-bind_part(SiftV6MapPreagg *m, const SiftF2GranOffer *o)
+bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 {
 	MapBind    *pb = &m->pb;
 	MapBind		try;
@@ -203,7 +203,7 @@ bind_part(SiftV6MapPreagg *m, const SiftF2GranOffer *o)
 
 /* The values of the dimensions of cell grp as row n of the element columns */
 static void
-cell_dims(SiftV6MapPreagg *m, const SiftPreaggGroupHdr *grp, uint32 n)
+cell_dims(SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, uint32 n)
 {
 	const MapBind *pb = &m->pb;
 
@@ -230,11 +230,11 @@ cell_dims(SiftV6MapPreagg *m, const SiftPreaggGroupHdr *grp, uint32 n)
 
 /* The state of aggregate j from cell grp */
 static void
-cell_acc(const SiftV6MapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int j, V6Acc *out)
+cell_acc(const SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int j, AggAcc *out)
 {
 	const int	meas = m->pb.meas[j];
 
-	*out = (V6Acc) {0};
+	*out = (AggAcc) {0};
 	if (meas == MAP_ROWS_ONLY)
 		out->n = grp->row_count;
 	else if (meas < MAP_ROWS_ONLY)
@@ -245,7 +245,7 @@ cell_acc(const SiftV6MapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreag
 
 /* The n cells in the element columns and the states, through the quals of the element, on to the groups */
 static void
-emit_batch(SiftV6MapPreagg *m, uint32 n)
+emit_batch(SiftAggMapPreagg *m, uint32 n)
 {
 	memset(m->keep, 0, sizeof(m->keep));
 	if (m->u->eev != NULL)
@@ -259,7 +259,7 @@ emit_batch(SiftV6MapPreagg *m, uint32 n)
 }
 
 static void
-batch_reset(SiftV6MapPreagg *m)
+batch_reset(SiftAggMapPreagg *m)
 {
 	for (int c = 0; c < m->u->nel; c++)
 		memset(m->ev[c].valid, 0, SIFT_VEC_WORDS * sizeof(uint64));
@@ -267,7 +267,7 @@ batch_reset(SiftV6MapPreagg *m)
 
 /* The cells of the granule that hold elements, a batch at a time */
 static void
-fold_cells(SiftV6MapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran)
+fold_cells(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran)
 {
 	const int	naggs = m->spec->naggs;
 	uint32		n = 0;
@@ -296,7 +296,7 @@ fold_cells(SiftV6MapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGra
 bool
 sift_v6_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 {
-	SiftV6MapPreagg *m = arg;
+	SiftAggMapPreagg *m = arg;
 	const MapBind *pb = &m->pb;
 	uint16		dead[SIFT_PREAGG_DEAD_MAX];
 	MemoryContext old;

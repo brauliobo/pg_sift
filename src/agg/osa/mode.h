@@ -9,16 +9,16 @@
 
 #include "agg/gen/gen.h"
 
-typedef struct V6Mode V6Mode;
+typedef struct AggMode AggMode;
 
 /* the count of a mode() whose values the hash can count, NULL for any other aggregate */
-extern V6Mode *v6_mode_new(const V6GenAgg *ga, MemoryContext cx, int mem_kb);
+extern AggMode *v6_mode_new(const AggGenAgg *ga, MemoryContext cx, int mem_kb);
 /* the value of an input of group sid: counted, or false when the hash was full and moved to the sort (ga->mode is NULL then, and the sort takes this input as well) */
-extern bool v6_mode_take(V6GenAgg *ga, uint32 sid, Datum value);
+extern bool v6_mode_take(AggGenAgg *ga, uint32 sid, Datum value);
 /* the scan has ended: each group of the count has its answer in the results' memory; accs[sid] is the state of group sid */
-extern void v6_mode_finish(V6Gen *gen, V6GenAgg *ga, V6Acc **accs, uint32 nsid);
-extern void v6_mode_free(V6Mode *m);
+extern void v6_mode_finish(AggGen *gen, AggGenAgg *ga, AggAcc **accs, uint32 nsid);
+extern void v6_mode_free(AggMode *m);
 /* every (group, value) pair counted, with its count */
-extern void v6_mode_each(const V6Mode *m, V6PairFn fn, void *arg);
+extern void v6_mode_each(const AggMode *m, AggPairFn fn, void *arg);
 
 #endif							/* SIFT_AGG_OSA_MODE_H */

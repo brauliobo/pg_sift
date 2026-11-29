@@ -30,17 +30,17 @@ typedef struct HybCol
 {
 	int			leaf;
 	int			slot;			/* of the input of the source, -1: the format holds no column of the attribute in one leaf of its class, the heap's row gives it */
-	SiftV6Class cls;
+	SiftAggClass cls;
 } HybCol;
 
 typedef struct HybScan
 {
 	const SiftHybridScan *s;
-	SiftV6Input in;
+	SiftAggInput in;
 	HybCol		col[SIFT_AGG_MAX_COLS];
 	int			ncols;
 	int			nviews;
-	SiftV6Vexpr quals;
+	SiftAggVexpr quals;
 	bool		source_quals;
 	bool		heap_decides;	/* a predicate the source does not decide: every row it keeps is the heap's to judge */
 	const SiftTombLog *hot;		/* a sift_table with HOT chains: a row is handed over by the TID of its chain's root, the one its index entries hold */
@@ -59,17 +59,17 @@ host_of(const SiftHybridScan *s)
 }
 
 static SiftVecType
-vec_type_of(SiftV6Class cls)
+vec_type_of(SiftAggClass cls)
 {
-	return cls == SV6C_F64 ? SVEC_F64 : cls == SV6C_TEXT ? SVEC_STRVIEW : SVEC_I64;
+	return cls == SAGG_C_F64 ? SVEC_F64 : cls == SAGG_C_TEXT ? SVEC_STRVIEW : SVEC_I64;
 }
 
 static bool
-leaf_served(const SiftHybridScan *s, int att, SiftV6Class cls)
+leaf_served(const SiftHybridScan *s, int att, SiftAggClass cls)
 {
 	const SiftStoreOps *ops = sift_store_ops_for_oid(RelationGetRelid(host_of(s)), s->index == NULL);
 
-	return cls != SV6C_NONE && ops->leaf_holds(RelationGetRelid(host_of(s)), s->index == NULL, att, cls);
+	return cls != SAGG_C_NONE && ops->leaf_holds(RelationGetRelid(host_of(s)), s->index == NULL, att, cls);
 }
 
 /* the input of the source: the columns of the leaves the host reads, then those the quals add */
@@ -87,7 +87,7 @@ scan_columns(HybScan *h, const SiftSrcLayout *lay)
 		const int	leaf = s->leaves[i];
 		const int	att = lay->leaf[leaf].attno;
 		const Oid	typid = sift_v1_att_typid(lay, att);
-		const SiftV6Class cls = sift_v6_class(typid);
+		const SiftAggClass cls = sift_v6_class(typid);
 		HybCol	   *c = &h->col[h->ncols++];
 
 		*c = (HybCol) {.leaf = leaf,.slot = -1,.cls = cls};
@@ -100,7 +100,7 @@ scan_columns(HybScan *h, const SiftSrcLayout *lay)
 		if (c->slot < 0)
 		{
 			c->slot = h->in.ncols;
-			h->in.col[h->in.ncols++] = (SiftV6InCol) {.attno = att,.typid = typid,.type = vec_type_of(cls)};
+			h->in.col[h->in.ncols++] = (SiftAggInCol) {.attno = att,.typid = typid,.type = vec_type_of(cls)};
 		}
 	}
 }
@@ -130,7 +130,7 @@ scan_quals(HybScan *h, MemoryContext cx)
 /* ---- the columns of a batch, as the ColViews the host reads ---- */
 
 static void
-view_of_vec(ColView *cv, const SiftVec *v, int n, SiftV6Class cls)
+view_of_vec(ColView *cv, const SiftVec *v, int n, SiftAggClass cls)
 {
 	bool	   *isnull = NULL;
 
@@ -183,7 +183,7 @@ view_of_heap(ColView *cv, int n)
 }
 
 static ColView *
-batch_views(const HybScan *h, const SiftV6Batch *b)
+batch_views(const HybScan *h, const SiftAggBatch *b)
 {
 	ColView    *views = palloc0(Max(h->nviews, 1) * sizeof(ColView));
 
@@ -196,7 +196,7 @@ batch_views(const HybScan *h, const SiftV6Batch *b)
 }
 
 static void
-batch_live(const SiftV6Batch *b, uint64 *live)
+batch_live(const SiftAggBatch *b, uint64 *live)
 {
 	const int	words = (b->n + 63) / 64;
 
@@ -207,7 +207,7 @@ batch_live(const SiftV6Batch *b, uint64 *live)
 }
 
 static void
-scan_batch(const HybScan *h, const SiftV6Batch *b, void (*sink) (void *arg, const SiftHybridBatch *batch), void *arg)
+scan_batch(const HybScan *h, const SiftAggBatch *b, void (*sink) (void *arg, const SiftHybridBatch *batch), void *arg)
 {
 	uint64		live[SIFT_VEC_WORDS],
 				kept[SIFT_VEC_WORDS];
@@ -238,8 +238,8 @@ hybrid_scan(const SiftHybridScan *s, void (*sink) (void *arg, const SiftHybridBa
 	const SiftV1Rel r = sift_v1_rel_open(RelationGetRelid(host_of(s)), s->index == NULL);
 	const SiftSrcLayout *lay = reader_of(s)->layout(r.rel);
 	HybScan		h = {.s = s};
-	SiftV6Source *src;
-	SiftV6Batch b;
+	SiftAggSource *src;
+	SiftAggBatch b;
 
 	scan_columns(&h, lay);
 	scan_quals(&h, cx);
@@ -282,7 +282,7 @@ typedef struct HybFold
 {
 	SiftSrcFold *f;
 	MemoryContext cx;
-	SiftV6ScanStats *stats;
+	SiftAggScanStats *stats;
 	bool		(*recheck) (void *arg, uint64 key);
 	void	   *recheck_arg;
 	int			ncols;
@@ -290,11 +290,11 @@ typedef struct HybFold
 	int			scale[SIFT_AGG_MAX_COLS];	/* the digits after the point of the scaled integer a numeric leaf holds */
 	SiftVec		vec[SIFT_AGG_MAX_COLS];
 	int			npub;
-	SiftV6FoldCol *pub;
+	SiftAggFoldCol *pub;
 } HybFold;
 
-static struct SiftV6Scan *
-hybrid_fold_begin(const struct SiftV6Spec *spec, struct SiftV6Group *g, Relation heap, Relation index, Snapshot snap, struct SiftV6ScanStats *stats,
+static struct SiftAggScan *
+hybrid_fold_begin(const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation heap, Relation index, Snapshot snap, struct SiftAggScanStats *stats,
 				  bool (*recheck) (void *arg, uint64 key), void *recheck_arg)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift v1 hybrid fold");
@@ -302,7 +302,7 @@ hybrid_fold_begin(const struct SiftV6Spec *spec, struct SiftV6Group *g, Relation
 	HybFold    *vf = palloc0(sizeof(HybFold));
 	const SiftV1Rel r = sift_v1_rel_open(RelationGetRelid(index != NULL ? index : heap), index == NULL);
 	const SiftSrcLayout *lay = sift_v1_reader_of(index == NULL)->layout(r.rel);
-	const SiftV6Input *in;
+	const SiftAggInput *in;
 
 	vf->cx = cx;
 	vf->stats = stats;
@@ -311,10 +311,10 @@ hybrid_fold_begin(const struct SiftV6Spec *spec, struct SiftV6Group *g, Relation
 	vf->f = sift_srcfold_new(&(SiftSrcFoldArgs) {.spec = spec,.group = g,.stats = stats,.host = index != NULL ? index : heap,.is_table = index == NULL}, sift_mem_allocset_create(cx, "sift v1 fold"));
 	in = sift_srcfold_input(vf->f);
 	vf->ncols = in->ncols;
-	vf->pub = palloc(Max(in->ncols, 1) * sizeof(SiftV6FoldCol));
+	vf->pub = palloc(Max(in->ncols, 1) * sizeof(SiftAggFoldCol));
 	for (int i = 0; i < in->ncols; i++)
 	{
-		const SiftV6InCol *c = &in->col[i];
+		const SiftAggInCol *c = &in->col[i];
 		const SiftSrcLeaf *l = c->attno == SIFT_AGG_SCORE_ATTNO ? NULL : sift_v1_att_leaf(lay, c->attno);
 
 		vf->leaf[i] = l != NULL ? l->id : -1;
@@ -324,16 +324,16 @@ hybrid_fold_begin(const struct SiftV6Spec *spec, struct SiftV6Group *g, Relation
 		if (c->attno != SIFT_AGG_SCORE_ATTNO)
 		{
 			SIFT_INVARIANT(l != NULL, "the aggregate over the rows of relation %u reads attribute %d, which no leaf of its layout holds", RelationGetRelid(r.rel), c->attno);
-			vf->pub[vf->npub++] = (SiftV6FoldCol) {.attno = c->attno,.leaf = l->id,.cls = sift_v6_class(c->typid),.scale = c->scale};
+			vf->pub[vf->npub++] = (SiftAggFoldCol) {.attno = c->attno,.leaf = l->id,.cls = sift_v6_class(c->typid),.scale = c->scale};
 		}
 	}
 	sift_v1_rel_close(&r);
 	MemoryContextSwitchTo(old);
-	return (struct SiftV6Scan *) vf;
+	return (struct SiftAggScan *) vf;
 }
 
-static const struct SiftV6FoldCol *
-hybrid_fold_cols(const struct SiftV6Scan *f, int *n)
+static const struct SiftAggFoldCol *
+hybrid_fold_cols(const struct SiftAggScan *f, int *n)
 {
 	const HybFold *vf = (const HybFold *) f;
 
@@ -388,10 +388,10 @@ fill_vec(SiftVec *v, const ColView *cv, int scale, const float4 *score, int off,
 static void
 fold_slice(HybFold *vf, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, const float4 *score, int off, int n)
 {
-	const SiftV6Input *in = sift_srcfold_input(vf->f);
+	const SiftAggInput *in = sift_srcfold_input(vf->f);
 	const ColView *cols = views;
 	uint64		mask[SIFT_VEC_WORDS] = {0};
-	SiftV6Batch b = {.n = n,.col = vf->vec,.mask = mask,.tag = tid + off};
+	SiftAggBatch b = {.n = n,.col = vf->vec,.mask = mask,.tag = tid + off};
 
 	memcpy(mask, live + off / 64, ((n + 63) / 64) * sizeof(uint64));
 	if (maybe != NULL)
@@ -407,7 +407,7 @@ fold_slice(HybFold *vf, const uint64 *tid, const uint64 *live, const uint64 *may
 }
 
 static void
-hybrid_fold_batch_scored(struct SiftV6Scan *f, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, const float4 *score, int total)
+hybrid_fold_batch_scored(struct SiftAggScan *f, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, const float4 *score, int total)
 {
 	HybFold    *vf = (HybFold *) f;
 
@@ -416,7 +416,7 @@ hybrid_fold_batch_scored(struct SiftV6Scan *f, const uint64 *tid, const uint64 *
 }
 
 static void
-hybrid_fold_end(struct SiftV6Scan *f)
+hybrid_fold_end(struct SiftAggScan *f)
 {
 	MemoryContextDelete(((HybFold *) f)->cx);
 }

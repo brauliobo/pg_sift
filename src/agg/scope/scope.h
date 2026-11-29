@@ -53,7 +53,7 @@ typedef struct ScopeSpec
 	int			ncols;
 	int			col[SCOPE_COLS_MAX];
 	int			naggs;
-	SiftV6Agg  *agg;
+	SiftAggCall  *agg;
 } ScopeSpec;
 
 /* The statement of the scope planner: the relations it joins, the scope that answers them and the spec the plan carries */
@@ -77,7 +77,7 @@ typedef struct ScopePlan
 	Expr	   *month_expr;
 	List	   *scan_tlist;
 	ScopeSpec	spec;
-	SiftV6Spec	v6;				/* a scan of the facts: its spec and the columns of its tuple */
+	SiftAggSpec	v6;				/* a scan of the facts: its spec and the columns of its tuple */
 	List	   *v6_tlist;
 	int			cap_aggs;
 	bool		semi;			/* the pairs are the right side of a semi join: IN or EXISTS over them */

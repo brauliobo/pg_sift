@@ -13,7 +13,7 @@
 #include "agg/par/unnest.h"
 #include "col/f2/sink/ext.h"
 
-typedef struct SiftV6UnnestSrc
+typedef struct SiftAggUnnestSrc
 {
 	/* The next batch of the index with at least one row to expand, and the rows of it that take part (the rows the index cannot hold are folded by next, from the heap); false after the last */
 	bool		(*next) (void *arg, const SiftF2ExtBatch **b, uint64 *mask);
@@ -24,14 +24,14 @@ typedef struct SiftV6UnnestSrc
 	/* The elements of the batch that pass the quals of the element, bit i for the element offsets[0] + i of its layout; NULL: all of them. Valid until the next call of next */
 	const uint64 *(*elem_keep) (void *arg, const SiftF2ExtBatch *b);
 	SiftUnPairs *pairs;			/* the pairs into the pipe of the statement */
-	const SiftV6Pipe *pipe;		/* the pipe of the statement: its fact slots are the columns of the batch, then the nel columns of the element */
+	const SiftAggPipe *pipe;		/* the pipe of the statement: its fact slots are the columns of the batch, then the nel columns of the element */
 	int			nel;
 	uint32		eused;			/* the columns of the element the statement reads, one bit each */
 	bool		left;
 	void	   *arg;
-} SiftV6UnnestSrc;
+} SiftAggUnnestSrc;
 
 /* false: the statement is not one the threads take (nothing was read). true: every row is in the groups of g */
-extern bool sift_v6_unnest_par(const SiftV6Spec *spec, SiftV6Group *g, Relation index, const SiftV6UnnestSrc *src);
+extern bool sift_v6_unnest_par(const SiftAggSpec *spec, SiftAggGroup *g, Relation index, const SiftAggUnnestSrc *src);
 
 #endif							/* SIFT_COL_F2_AGG_UNNEST_PAR_H */

@@ -44,7 +44,7 @@
 
 /* the part a relation has in the join: the fact table, the element, the index of its dimension, or none */
 static int
-role_of_rel(const SiftV6JoinShape *sh, Index relid)
+role_of_rel(const SiftAggJoinShape *sh, Index relid)
 {
 	if (relid == sh->fact->relid)
 		return ROLE_FACT;
@@ -57,14 +57,14 @@ role_of_rel(const SiftV6JoinShape *sh, Index relid)
 }
 
 int
-sift_v6_join_role(const SiftV6JoinShape *sh, const Var *v)
+sift_v6_join_role(const SiftAggJoinShape *sh, const Var *v)
 {
 	return role_of_rel(sh, v->varno);
 }
 
 /* the part of the latest relation the columns of e are of; ROLE_NONE when it reads a column the join does not know, or none */
 int
-sift_v6_join_expr_role(const SiftV6JoinShape *sh, const Node *e)
+sift_v6_join_expr_role(const SiftAggJoinShape *sh, const Node *e)
 {
 	List	   *vars;
 	int			role = ROLE_FACT;
@@ -95,7 +95,7 @@ same_probe(const Node *a, const Node *b)
 }
 
 bool
-sift_v6_join_add_expr_key(SiftV6JoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid inputcollid)
+sift_v6_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid inputcollid)
 {
 	for (int k = 0; k < d->nkeys; k++)
 		if (same_probe(d->probe[k], probe) && equal(d->kexpr[k], kexpr) && (kexpr != NULL || (d->key[k]->varno == key->varno && d->key[k]->varattno == key->varattno)))
@@ -109,14 +109,14 @@ sift_v6_join_add_expr_key(SiftV6JoinDim *d, const Node *probe, const Var *key, c
 }
 
 bool
-sift_v6_join_add_key(SiftV6JoinDim *d, const Node *probe, const Var *key, Oid inputcollid)
+sift_v6_join_add_key(SiftAggJoinDim *d, const Node *probe, const Var *key, Oid inputcollid)
 {
 	return sift_v6_join_add_expr_key(d, probe, key, NULL, inputcollid);
 }
 
 /* the dimension e is a key of, and the key: a column of it, or an expression of its columns that the plan of the dimension computes (key is then a Var of the type of the expression, and kexpr the expression) */
 static int
-dim_key_of(const SiftV6JoinShape *sh, Node *e, const Var **key, const Node **kexpr)
+dim_key_of(const SiftAggJoinShape *sh, Node *e, const Var **key, const Node **kexpr)
 {
 	const int	d = sift_v6_join_expr_role(sh, e);
 
@@ -136,11 +136,11 @@ dim_key_of(const SiftV6JoinShape *sh, Node *e, const Var **key, const Node **kex
 
 /* the plan of each dimension is one the node reads (a lateral one is cut to a row and must fit already; the others fit once chained dimensions are joined, dims_fit) */
 static bool
-dim_rels_ok(PlannerInfo *root, SiftV6JoinShape *sh)
+dim_rels_ok(PlannerInfo *root, SiftAggJoinShape *sh)
 {
 	for (int i = 0; i < sh->nd; i++)
 	{
-		SiftV6JoinDim *d = &sh->dim[i];
+		SiftAggJoinDim *d = &sh->dim[i];
 		RelOptInfo *rel;
 
 		if (bms_membership(d->rels) == BMS_SINGLETON)
@@ -162,9 +162,9 @@ dim_rels_ok(PlannerInfo *root, SiftV6JoinShape *sh)
 }
 
 static bool
-dims_fit(PlannerInfo *root, const SiftV6JoinShape *sh)
+dims_fit(PlannerInfo *root, const SiftAggJoinShape *sh)
 {
-	for (const SiftV6JoinDim *d = sh->dim; d < sh->dim + sh->nd; d++)
+	for (const SiftAggJoinDim *d = sh->dim; d < sh->dim + sh->nd; d++)
 		if (!d->lateral && !sift_v6_dim_rel_passes(root, d->rel, sh->nd, d->mode, d->on != NIL))
 			return false;
 	return true;
@@ -172,7 +172,7 @@ dims_fit(PlannerInfo *root, const SiftV6JoinShape *sh)
 
 /* the relations are all under one dimension: its plan applies what joins them */
 static bool
-within_one_dim(const SiftV6JoinShape *sh, Relids rels)
+within_one_dim(const SiftAggJoinShape *sh, Relids rels)
 {
 	for (int i = 0; i < sh->nd; i++)
 		if (bms_is_subset(rels, sh->dim[i].rels))
@@ -182,7 +182,7 @@ within_one_dim(const SiftV6JoinShape *sh, Relids rels)
 
 /* a class with an expression of the columns of a dimension (lower(d.t) = f.g) is not a key: its equalities run on the pairs, which is what an inner join of the relations says */
 static bool
-computed_class_ok(const SiftV6JoinShape *sh, Relids rels)
+computed_class_ok(const SiftAggJoinShape *sh, Relids rels)
 {
 	int			r = -1;
 
@@ -190,7 +190,7 @@ computed_class_ok(const SiftV6JoinShape *sh, Relids rels)
 	{
 		const int	role = role_of_rel(sh, r);
 
-		if (role == ROLE_NONE || (role >= 0 && sh->dim[role].mode != SV6J_INNER_EQUI))
+		if (role == ROLE_NONE || (role >= 0 && sh->dim[role].mode != SAGG_J_INNER_EQUI))
 			return false;
 	}
 	return true;
@@ -198,7 +198,7 @@ computed_class_ok(const SiftV6JoinShape *sh, Relids rels)
 
 /* the one part every column of e is of; ROLE_NONE when they are of several */
 static int
-single_role(const SiftV6JoinShape *sh, Node *e)
+single_role(const SiftAggJoinShape *sh, Node *e)
 {
 	int			role = ROLE_NONE;
 
@@ -225,7 +225,7 @@ is_probe(const EquivalenceMember *em, const Node *probe)
 /* every member of the class is the probe, a key of its dimension, or of a part the probe or a key reads already (the planner applies the equality of the members of one relation in its scan):
  * a member of several parts that is no key (coalesce(f.a, d.b)) would drop the equality */
 static bool
-class_keyed(PlannerInfo *root, Relids base, const SiftV6JoinShape *sh, const EquivalenceClass *ec, const Node *probe, int probe_role)
+class_keyed(PlannerInfo *root, Relids base, const SiftAggJoinShape *sh, const EquivalenceClass *ec, const Node *probe, int probe_role)
 {
 	Bitmapset  *keyed = bms_make_singleton(probe_role - ROLE_NONE),
 			   *rest = NULL;
@@ -251,7 +251,7 @@ class_keyed(PlannerInfo *root, Relids base, const SiftV6JoinShape *sh, const Equ
 
 /* every member of the class that is a key of a dimension has a type the hash of the probe takes */
 static bool
-class_key_types_ok(const SiftV6JoinShape *sh, const EquivalenceClass *ec, const Node *probe, int probe_role)
+class_key_types_ok(const SiftAggJoinShape *sh, const EquivalenceClass *ec, const Node *probe, int probe_role)
 {
 	foreach_node(EquivalenceMember, em, ec->ec_members)
 	{
@@ -267,7 +267,7 @@ class_key_types_ok(const SiftV6JoinShape *sh, const EquivalenceClass *ec, const 
 
 /* a class of equal columns and expressions that the planner made of the inner and semi joins (a class of one member, the sort key of a side of a merge join, states no equality): the members that are dimensions are joined to the member before them, the column or expression of the fact table, of the element or of the first dimension */
 static bool
-equivalence_keys(PlannerInfo *root, Relids base, SiftV6JoinShape *sh)
+equivalence_keys(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 {
 	foreach_node(EquivalenceClass, ec, root->eq_classes)
 	{
@@ -316,7 +316,7 @@ equivalence_keys(PlannerInfo *root, Relids base, SiftV6JoinShape *sh)
 
 			if (d < 0 || d == probe_role)
 				continue;
-			if ((sh->dim[d].mode != SV6J_INNER_EQUI && sh->dim[d].mode != SV6J_SEMI_EQUI) || !sift_v6_join_add_expr_key(&sh->dim[d], probe, key, kexpr, ec->ec_collation))
+			if ((sh->dim[d].mode != SAGG_J_INNER_EQUI && sh->dim[d].mode != SAGG_J_SEMI_EQUI) || !sift_v6_join_add_expr_key(&sh->dim[d], probe, key, kexpr, ec->ec_collation))
 				return false;
 		}
 	}
@@ -325,9 +325,9 @@ equivalence_keys(PlannerInfo *root, Relids base, SiftV6JoinShape *sh)
 
 /* an inner join's clause is a condition of the WHERE level; that of an outer or anti join is its own ON clause; a semi join's is either, by how PostgreSQL pulled the sub-select up */
 static bool
-clause_level_ok(const RestrictInfo *ri, SiftV6JoinMode mode)
+clause_level_ok(const RestrictInfo *ri, SiftAggJoinMode mode)
 {
-	return mode == SV6J_SEMI_EQUI || ri->is_pushed_down == (mode == SV6J_INNER_EQUI);
+	return mode == SAGG_J_SEMI_EQUI || ri->is_pushed_down == (mode == SAGG_J_INNER_EQUI);
 }
 
 /* the discrete range types, whose bounds are int64 values: a date or int4 element of the fact table in a range column of a dimension is a period of the range join */
@@ -337,15 +337,15 @@ period_types(Oid elem, Oid range)
 	return (elem == DATEOID && range == DATERANGEOID) || (elem == INT4OID && range == INT4RANGEOID);
 }
 
-/* fact.col <@ dim.range: the dimension is the periods, probed by the column; an inner join multiplies a row by the periods that hold it before its elements are taken apart (SV6J_RANGE_SMALL),
+/* fact.col <@ dim.range: the dimension is the periods, probed by the column; an inner join multiplies a row by the periods that hold it before its elements are taken apart (SAGG_J_RANGE_SMALL),
  * a semi or anti join keeps it by whether one does, a join that preserves the periods adds those no row falls in; a LEFT join of it is the normal plan's */
 static bool
-place_period(SiftV6JoinShape *sh, const RestrictInfo *ri)
+place_period(SiftAggJoinShape *sh, const RestrictInfo *ri)
 {
 	const OpExpr *op = (const OpExpr *) ri->clause;
 	const Var  *col,
 			   *range;
-	SiftV6JoinDim    *d;
+	SiftAggJoinDim    *d;
 
 	if (!IsA(ri->clause, OpExpr) || op->opno != OID_RANGE_ELEM_CONTAINED_OP)
 		return false;
@@ -354,9 +354,9 @@ place_period(SiftV6JoinShape *sh, const RestrictInfo *ri)
 	if (col == NULL || range == NULL || sift_v6_join_role(sh, col) != ROLE_FACT || sift_v6_join_role(sh, range) < 0 || !period_types(col->vartype, range->vartype))
 		return false;
 	d = &sh->dim[sift_v6_join_role(sh, range)];
-	if ((d->mode != SV6J_INNER_EQUI && d->mode != SV6J_SEMI_EQUI && d->mode != SV6J_ANTI_EQUI && d->mode != SV6J_RIGHT_EQUI) || d->nkeys != 0 || !clause_level_ok(ri, d->mode))
+	if ((d->mode != SAGG_J_INNER_EQUI && d->mode != SAGG_J_SEMI_EQUI && d->mode != SAGG_J_ANTI_EQUI && d->mode != SAGG_J_RIGHT_EQUI) || d->nkeys != 0 || !clause_level_ok(ri, d->mode))
 		return false;
-	d->mode = d->mode == SV6J_INNER_EQUI ? SV6J_RANGE_SMALL : d->mode == SV6J_SEMI_EQUI ? SV6J_RANGE_SEMI : d->mode == SV6J_RIGHT_EQUI ? SV6J_RANGE_RIGHT : SV6J_RANGE_ANTI;
+	d->mode = d->mode == SAGG_J_INNER_EQUI ? SAGG_J_RANGE_SMALL : d->mode == SAGG_J_SEMI_EQUI ? SAGG_J_RANGE_SEMI : d->mode == SAGG_J_RIGHT_EQUI ? SAGG_J_RANGE_RIGHT : SAGG_J_RANGE_ANTI;
 	d->probe[0] = (const Node *) col;
 	d->key[0] = range;
 	d->nkeys = 1;
@@ -365,7 +365,7 @@ place_period(SiftV6JoinShape *sh, const RestrictInfo *ri)
 
 /* the equality of a column of a dimension (other) and a column or an expression of the relations before it (arg), as a key of the dimension */
 static bool
-place_key(SiftV6JoinShape *sh, const RestrictInfo *ri, Node *arg, Node *other, Oid inputcollid)
+place_key(SiftAggJoinShape *sh, const RestrictInfo *ri, Node *arg, Node *other, Oid inputcollid)
 {
 	const Var  *key;
 	const Node *kexpr;
@@ -379,7 +379,7 @@ place_key(SiftV6JoinShape *sh, const RestrictInfo *ri, Node *arg, Node *other, O
 }
 
 static bool
-place_key_either(SiftV6JoinShape *sh, const RestrictInfo *ri, Node *a, Node *b, Oid inputcollid)
+place_key_either(SiftAggJoinShape *sh, const RestrictInfo *ri, Node *a, Node *b, Oid inputcollid)
 {
 	return place_key(sh, ri, a, b, inputcollid) || place_key(sh, ri, b, a, inputcollid);
 }
@@ -412,7 +412,7 @@ jsonb_text(Node *e)
  * a date, timestamp, bool or string the same text, a NULL element the same null), so the texts are a key of the dimension, probed by hash where the equality of the arrays tests every pair
  */
 static bool
-place_jsonb_array_key(SiftV6JoinShape *sh, const RestrictInfo *ri)
+place_jsonb_array_key(SiftAggJoinShape *sh, const RestrictInfo *ri)
 {
 	const OpExpr *op = (const OpExpr *) ri->clause;
 	List	   *a,
@@ -429,7 +429,7 @@ place_jsonb_array_key(SiftV6JoinShape *sh, const RestrictInfo *ri)
 
 /* a semi or anti join matches a row once, by its first dimension row: a condition on the pairs would decide on that one only */
 static bool
-matches_once(const SiftV6JoinShape *sh, Relids rels)
+matches_once(const SiftAggJoinShape *sh, Relids rels)
 {
 	for (int i = 0; i < sh->nd; i++)
 		if (sift_star_filters(sh->dim[i].mode) && bms_overlap(sh->dim[i].rels, rels))
@@ -439,21 +439,21 @@ matches_once(const SiftV6JoinShape *sh, Relids rels)
 
 /* the dimension an ON clause belongs to: the last of the dimensions it names, which is the outer join it is the clause of; -1 when no dimension of an outer join */
 static int
-on_dim(const SiftV6JoinShape *sh, Relids rels)
+on_dim(const SiftAggJoinShape *sh, Relids rels)
 {
 	int			last = -1;
 
 	for (int i = 0; i < sh->nd; i++)
 		if (bms_overlap(sh->dim[i].rels, rels))
 			last = i;
-	if (last < 0 || (sh->dim[last].mode != SV6J_LEFT_EQUI && !sift_star_preserves_dim(sh->dim[last].mode)))
+	if (last < 0 || (sh->dim[last].mode != SAGG_J_LEFT_EQUI && !sift_star_preserves_dim(sh->dim[last].mode)))
 		return -1;
 	return last;
 }
 
 /* a condition of the ON clause of a LEFT, RIGHT or FULL join that no key says: it decides which pairs match, so it runs on them before the join keeps or completes the rows */
 static bool
-place_on(SiftV6JoinShape *sh, RestrictInfo *ri)
+place_on(SiftAggJoinShape *sh, RestrictInfo *ri)
 {
 	const int	d = on_dim(sh, ri->required_relids);
 
@@ -465,7 +465,7 @@ place_on(SiftV6JoinShape *sh, RestrictInfo *ri)
 
 /* the RIGHT or FULL join a condition of the relations it nulls is under (it reads them, and its relations do not name the outer join): it drops their rows before the join; -1 for none */
 static int
-preserved_over(const SiftV6JoinShape *sh, const RestrictInfo *ri)
+preserved_over(const SiftAggJoinShape *sh, const RestrictInfo *ri)
 {
 	for (int i = 0; i < sh->nd; i++)
 		if (sift_star_preserves_dim(sh->dim[i].mode) && !bms_is_empty(ri->clause_relids) && !bms_overlap(ri->clause_relids, sh->dim[i].rels) &&
@@ -480,7 +480,7 @@ preserved_over(const SiftV6JoinShape *sh, const RestrictInfo *ri)
  * A condition under a RIGHT join decides which rows a row of the preserved dimension meets, as its ON clause does; the rows a FULL join keeps of the other side would pass no such filter
  */
 static bool
-place_clause(SiftV6JoinShape *sh, RestrictInfo *ri)
+place_clause(SiftAggJoinShape *sh, RestrictInfo *ri)
 {
 	const OpExpr *op = (const OpExpr *) ri->clause;
 	int			d;
@@ -501,7 +501,7 @@ place_clause(SiftV6JoinShape *sh, RestrictInfo *ri)
 	d = preserved_over(sh, ri);
 	if (d < 0)
 		sh->resid = lappend(sh->resid, ri);
-	else if (sh->dim[d].mode == SV6J_RIGHT_EQUI)
+	else if (sh->dim[d].mode == SAGG_J_RIGHT_EQUI)
 		sh->dim[d].on = lappend(sh->dim[d].on, ri);
 	else
 		return false;
@@ -511,7 +511,7 @@ place_clause(SiftV6JoinShape *sh, RestrictInfo *ri)
 /* the conditions of the join in the shape. An EXISTS of the fact row alone is the semi unnest of the join when each main dimension matches a row once (the unnest counts the row once);
  * else it stays a qual of the table, which the tests of the scan decide (sift_v6_join_seed_dims) */
 static bool
-join_clauses(PlannerInfo *root, Relids base, SiftV6JoinShape *sh)
+join_clauses(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 {
 	List	   *seen = NIL;
 	int			r = -1;
@@ -533,7 +533,7 @@ join_clauses(PlannerInfo *root, Relids base, SiftV6JoinShape *sh)
 	}
 	foreach_node(RestrictInfo, ri, sh->fact->baserestrictinfo)
 	{
-		SiftV6JoinShape trial = *sh;
+		SiftAggJoinShape trial = *sh;
 
 		if (sift_v6_exists_clause(ri) && sift_v6_exists_join(root, &trial, ri) && sift_v6_exists_main_unique(root, &trial))
 		{
@@ -548,26 +548,26 @@ join_clauses(PlannerInfo *root, Relids base, SiftV6JoinShape *sh)
 static bool
 int_key(Oid typid)
 {
-	const SiftV6Class cls = sift_v6_class(typid);
+	const SiftAggClass cls = sift_v6_class(typid);
 
-	return cls == SV6C_I32 || cls == SV6C_I64;
+	return cls == SAGG_C_I32 || cls == SAGG_C_I64;
 }
 
 /* the join needs the lookup of this node: the planner of the star join (of tables, not of their joins) or of the unnest alone takes every other, and the push of the keys into the scan (join/push.h) the aggregates of a semi join of a small table */
 static bool
-needs_lookup(PlannerInfo *root, const SiftV6JoinShape *sh, bool rows)
+needs_lookup(PlannerInfo *root, const SiftAggJoinShape *sh, bool rows)
 {
 	if (sh->elem != NULL || sh->resid != NIL || sh->splits != NIL)
 		return true;
 	for (int i = 0; i < sh->nd; i++)
 	{
-		const SiftV6JoinDim *d = &sh->dim[i];
+		const SiftAggJoinDim *d = &sh->dim[i];
 
-		if (d->lateral || d->nkeys == 0 || d->on != NIL || d->rel->reloptkind != RELOPT_BASEREL || (d->mode == SV6J_INNER_EQUI && bms_membership(d->rels) != BMS_SINGLETON))
+		if (d->lateral || d->nkeys == 0 || d->on != NIL || d->rel->reloptkind != RELOPT_BASEREL || (d->mode == SAGG_J_INNER_EQUI && bms_membership(d->rels) != BMS_SINGLETON))
 			return true;
-		if (d->mode == SV6J_SEMI_EQUI && (rows || sh->nd > 1 || bms_membership(d->rels) != BMS_SINGLETON || !sift_v6_push_small_side(root, d->rel)))
+		if (d->mode == SAGG_J_SEMI_EQUI && (rows || sh->nd > 1 || bms_membership(d->rels) != BMS_SINGLETON || !sift_v6_push_small_side(root, d->rel)))
 			return true;
-		if (d->mode != SV6J_INNER_EQUI && d->mode != SV6J_LEFT_EQUI && d->mode != SV6J_SEMI_EQUI)
+		if (d->mode != SAGG_J_INNER_EQUI && d->mode != SAGG_J_LEFT_EQUI && d->mode != SAGG_J_SEMI_EQUI)
 			return true;
 		for (int k = 0; k < d->nkeys; k++)
 			if (d->kexpr[k] != NULL || !IsA(d->probe[k], Var) || sift_v6_join_role(sh, (const Var *) d->probe[k]) != ROLE_FACT || !int_key(exprType(d->probe[k])))
@@ -578,7 +578,7 @@ needs_lookup(PlannerInfo *root, const SiftV6JoinShape *sh, bool rows)
 
 /* the preserved dimension i is the last, and no other is preserved: the rows of it that nothing matched come out with a NULL side for the relations before it, and no later join may drop them */
 static bool
-last_preserved(const SiftV6JoinShape *sh, int i)
+last_preserved(const SiftAggJoinShape *sh, int i)
 {
 	for (int j = 0; j < sh->nd; j++)
 		if (j != i && sift_star_preserves_dim(sh->dim[j].mode))
@@ -588,7 +588,7 @@ last_preserved(const SiftV6JoinShape *sh, int i)
 
 /* a condition on the pairs reads the dimension: of an EXISTS, the pairs run it before they probe a RIGHT or FULL dimension (agg/pipe.h) */
 static bool
-resid_reads(PlannerInfo *root, const SiftV6JoinShape *sh, const SiftV6JoinDim *d)
+resid_reads(PlannerInfo *root, const SiftAggJoinShape *sh, const SiftAggJoinDim *d)
 {
 	foreach_node(RestrictInfo, ri, sh->resid)
 	{
@@ -603,7 +603,7 @@ resid_reads(PlannerInfo *root, const SiftV6JoinShape *sh, const SiftV6JoinDim *d
 /* of an EXISTS, each condition on the pairs is one of its sub-select (it reads the element or a relation of the sub-select): the error of the function of a row is raised before them, as
  * PostgreSQL runs the EXISTS after the other conditions of the join (agg/pipe.h, late_row) */
 static bool
-semi_resid_ok(PlannerInfo *root, const SiftV6JoinShape *sh)
+semi_resid_ok(PlannerInfo *root, const SiftAggJoinShape *sh)
 {
 	foreach_node(RestrictInfo, ri, sh->resid)
 	{
@@ -620,7 +620,7 @@ semi_resid_ok(PlannerInfo *root, const SiftV6JoinShape *sh)
 
 /* a RIGHT or FULL join keeps the rows of its dimension that no pair matched (a row, or a row and an element of its unnest), and nothing else of the statement may change what matches */
 static bool
-preserved_ok(PlannerInfo *root, const SiftV6JoinShape *sh)
+preserved_ok(PlannerInfo *root, const SiftAggJoinShape *sh)
 {
 	for (int i = 0; i < sh->nd; i++)
 		if (sift_star_preserves_dim(sh->dim[i].mode))
@@ -630,11 +630,11 @@ preserved_ok(PlannerInfo *root, const SiftV6JoinShape *sh)
 
 /* a dimension no key joins, or one with a condition on its pairs, is read by the node's own pairs of (row, dimension row): not with the rows of an unnest, and a dimension of a semi or anti join is matched by its keys */
 static bool
-pairs_ok(const SiftV6JoinShape *sh)
+pairs_ok(const SiftAggJoinShape *sh)
 {
 	for (int i = 0; i < sh->nd; i++)
 	{
-		const SiftV6JoinDim *d = &sh->dim[i];
+		const SiftAggJoinDim *d = &sh->dim[i];
 
 		if ((d->nkeys == 0 || d->on != NIL) && (sift_star_filters(d->mode) || sift_star_period(d->mode)))
 			return false;
@@ -644,7 +644,7 @@ pairs_ok(const SiftV6JoinShape *sh)
 
 /* A unique index proves the keys identify at most one row, including after the relation is filtered by a semijoin. */
 static bool
-unique_on_keys(PlannerInfo *root, const SiftV6JoinDim *d)
+unique_on_keys(PlannerInfo *root, const SiftAggJoinDim *d)
 {
 	int			atts[SIFT_STAR_MAX_KEYS];
 
@@ -655,15 +655,15 @@ unique_on_keys(PlannerInfo *root, const SiftV6JoinDim *d)
 
 /* a dimension of the best K rows keeps or drops a fact row and never repeats it */
 static bool
-rows_dim_ok(PlannerInfo *root, const SiftV6JoinDim *d)
+rows_dim_ok(PlannerInfo *root, const SiftAggJoinDim *d)
 {
 	return sift_star_filters(d->mode) ||
-		((d->mode == SV6J_INNER_EQUI || d->mode == SV6J_LEFT_EQUI) && d->key_relid != 0 && d->on == NIL && unique_on_keys(root, d));
+		((d->mode == SAGG_J_INNER_EQUI || d->mode == SAGG_J_LEFT_EQUI) && d->key_relid != 0 && d->on == NIL && unique_on_keys(root, d));
 }
 
 /* the best K rows of the join are fact rows its dimensions keep, each at most once, with no condition on the pairs */
 static bool
-rows_shape_ok(PlannerInfo *root, const SiftV6JoinShape *sh)
+rows_shape_ok(PlannerInfo *root, const SiftAggJoinShape *sh)
 {
 	for (int i = 0; i < sh->nd; i++)
 		if (!rows_dim_ok(root, &sh->dim[i]))
@@ -672,7 +672,7 @@ rows_shape_ok(PlannerInfo *root, const SiftV6JoinShape *sh)
 }
 
 static bool
-shape_ok(PlannerInfo *root, Relids base, SiftV6JoinShape *sh, bool rows)
+shape_ok(PlannerInfo *root, Relids base, SiftAggJoinShape *sh, bool rows)
 {
 	if (!dim_rels_ok(root, sh) || !equivalence_keys(root, base, sh) || (sh->series != NULL && !sift_v6_series_quals(sh)))
 		return false;
@@ -685,17 +685,17 @@ shape_ok(PlannerInfo *root, Relids base, SiftV6JoinShape *sh, bool rows)
 
 /* the dimension of each relation, else the join of the others as one (sift_v6_join_one_dim) */
 static bool
-shape_of(PlannerInfo *root, RelOptInfo *input_rel, Relids base, SiftV6JoinShape *sh, bool rows)
+shape_of(PlannerInfo *root, RelOptInfo *input_rel, Relids base, SiftAggJoinShape *sh, bool rows)
 {
 	if (sift_v6_join_make_dims(root, base, sh) && shape_ok(root, base, sh, rows))
 		return true;
-	*sh = (SiftV6JoinShape) {.fact = sh->fact,.elem = sh->elem,.rte = sh->rte,.series = sh->series};
+	*sh = (SiftAggJoinShape) {.fact = sh->fact,.elem = sh->elem,.rte = sh->rte,.series = sh->series};
 	return sift_v6_join_one_dim(root, input_rel->relids, sh) && shape_ok(root, base, sh, rows);
 }
 
 /* the plan of a dimension with the keys it computes as columns after its own */
 static Path *
-computed_keys_path(PlannerInfo *root, SiftV6JoinDim *jd)
+computed_keys_path(PlannerInfo *root, SiftAggJoinDim *jd)
 {
 	PathTarget *target = copy_pathtarget(jd->path->pathtarget);
 
@@ -711,11 +711,11 @@ computed_keys_path(PlannerInfo *root, SiftV6JoinDim *jd)
 
 /* the plan each dimension is read with: its cheapest, or the one that probes it by the constant keys of the fact table's filter */
 static void
-plan_dims(PlannerInfo *root, SiftV6JoinShape *sh)
+plan_dims(PlannerInfo *root, SiftAggJoinShape *sh)
 {
 	for (int d = 0; d < sh->nd; d++)
 	{
-		SiftV6JoinDim *jd = &sh->dim[d];
+		SiftAggJoinDim *jd = &sh->dim[d];
 		AttrNumber	probe_attno[SIFT_STAR_MAX_KEYS];
 
 		for (int k = 0; k < jd->nkeys; k++)
@@ -744,14 +744,14 @@ typedef struct JoinStmt
 	RelOptInfo *input_rel;
 	GroupPathExtraData *extra;
 	List	   *group_exprs;
-	const SiftV6JoinShape *sh;
+	const SiftAggJoinShape *sh;
 	uint32		topk;
 	double	   *charge;			/* what each fact relation's probes are charged for the lookups PostgreSQL guesses (sift_v6_lookup_paths), by relid; NULL: nothing */
-	double		lift_rows;		/* V6Plan.lift_rows */
+	double		lift_rows;		/* AggPlan.lift_rows */
 } JoinStmt;
 
 static bool
-join_compile(V6Plan *p, const void *arg)
+join_compile(AggPlan *p, const void *arg)
 {
 	const JoinStmt *js = arg;
 
@@ -762,7 +762,7 @@ join_compile(V6Plan *p, const void *arg)
 }
 
 static void
-join_add(V6Plan *p, const void *arg)
+join_add(AggPlan *p, const void *arg)
 {
 	const JoinStmt *js = arg;
 	Cost		xs,
@@ -791,7 +791,7 @@ join_add(V6Plan *p, const void *arg)
 static void
 try_fact(PlannerInfo *root, RelOptInfo *output_rel, RelOptInfo *fact, RelOptInfo *elem, const JoinStmt *stmt)
 {
-	SiftV6JoinShape sh = {.fact = fact,.elem = elem};
+	SiftAggJoinShape sh = {.fact = fact,.elem = elem};
 	JoinStmt	js = *stmt;
 	const Relids base = sift_v6_plan_base_relids(root, js.input_rel);
 	double		guess;

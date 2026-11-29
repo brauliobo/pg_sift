@@ -22,25 +22,25 @@
 
 
 /* How an aggregate combines: the operation is chosen once per aggregate of the statement, from its kind and the class of its argument */
-typedef enum V6AccOp
+typedef enum AggAccOp
 {
-	V6A_NONE = 0,				/* GROUPING: no state */
-	V6A_COUNT,					/* count(*), count(x): n adds */
-	V6A_COUNT_PIECE,			/* count(DISTINCT x) of disjoint groups: v0 adds */
-	V6A_SUM_INT,				/* sum, avg of an integer or a scaled numeric: the 128-bit sum in v0, v1 and the count in n */
-	V6A_SUM_WIDE,				/* sum, avg of a derived numeric: the 192-bit sum in v0, v1, aux and the count in n (v6_acc_wide.h) */
-	V6A_SUM_F64,				/* sum, avg of a float: the three bins of v6_fsum.h */
-	V6A_SUM_F64_ROW,			/* sift.agg_exact_float: the running double sum, in the order of the rows */
-	V6A_MIN_INT,
-	V6A_MAX_INT,
-	V6A_MIN_F64,
-	V6A_MAX_F64,
-	V6A_ARG_MAX,
-	V6A_ARG_MIN
-} V6AccOp;
+	AGGA_NONE = 0,				/* GROUPING: no state */
+	AGGA_COUNT,					/* count(*), count(x): n adds */
+	AGGA_COUNT_PIECE,			/* count(DISTINCT x) of disjoint groups: v0 adds */
+	AGGA_SUM_INT,				/* sum, avg of an integer or a scaled numeric: the 128-bit sum in v0, v1 and the count in n */
+	AGGA_SUM_WIDE,				/* sum, avg of a derived numeric: the 192-bit sum in v0, v1, aux and the count in n (v6_acc_wide.h) */
+	AGGA_SUM_F64,				/* sum, avg of a float: the three bins of v6_fsum.h */
+	AGGA_SUM_F64_ROW,			/* sift.agg_exact_float: the running double sum, in the order of the rows */
+	AGGA_MIN_INT,
+	AGGA_MAX_INT,
+	AGGA_MIN_F64,
+	AGGA_MAX_F64,
+	AGGA_ARG_MAX,
+	AGGA_ARG_MIN
+} AggAccOp;
 
 static inline double
-v6acc_f64(const V6Acc *a)
+v6acc_f64(const AggAcc *a)
 {
 	double		d;
 
@@ -49,19 +49,19 @@ v6acc_f64(const V6Acc *a)
 }
 
 static inline void
-v6acc_set_f64(V6Acc *a, double d)
+v6acc_set_f64(AggAcc *a, double d)
 {
 	memcpy(&a->v0, &d, sizeof(d));
 }
 
 static inline SiftI128
-v6acc_i128(const V6Acc *a)
+v6acc_i128(const AggAcc *a)
 {
 	return (SiftI128) {a->v0, a->v1};
 }
 
 static inline void
-v6acc_set_i128(V6Acc *a, SiftI128 s)
+v6acc_set_i128(AggAcc *a, SiftI128 s)
 {
 	a->v0 = s.lo;
 	a->v1 = s.hi;
@@ -77,27 +77,27 @@ v6acc_f8_cmp(double a, double b)
 }
 
 static inline void
-sift_v6_acc_combine(V6AccOp op, V6Acc *d, const V6Acc *s)
+sift_v6_acc_combine(AggAccOp op, AggAcc *d, const AggAcc *s)
 {
 	switch (op)
 	{
-		case V6A_COUNT:
+		case AGGA_COUNT:
 			d->n += s->n;
 			d->aux += s->aux;
 			break;
-		case V6A_COUNT_PIECE:
+		case AGGA_COUNT_PIECE:
 			d->v0 += s->v0;
 			d->aux |= s->aux;
 			break;
-		case V6A_SUM_F64:
+		case AGGA_SUM_F64:
 			v6fsum_combine(d, s);
 			break;
-		case V6A_SUM_F64_ROW:
+		case AGGA_SUM_F64_ROW:
 			v6acc_set_f64(d, float8_pl(v6acc_f64(d), v6acc_f64(s)));
 			d->n += s->n;
 			d->aux += s->aux;
 			break;
-		case V6A_SUM_INT:
+		case AGGA_SUM_INT:
 			{
 				SiftI128	x = v6acc_i128(d);
 
@@ -107,32 +107,32 @@ sift_v6_acc_combine(V6AccOp op, V6Acc *d, const V6Acc *s)
 				d->aux += s->aux;
 			}
 			break;
-		case V6A_SUM_WIDE:
+		case AGGA_SUM_WIDE:
 			v6acc_wide_combine(d, s);
 			break;
-		case V6A_MIN_INT:
-		case V6A_MAX_INT:
+		case AGGA_MIN_INT:
+		case AGGA_MAX_INT:
 			d->aux += s->aux;
 			if (s->n == 0)
 				break;
-			if (d->n == 0 || (op == V6A_MIN_INT ? (int64) s->v0 < (int64) d->v0 : (int64) s->v0 > (int64) d->v0))
+			if (d->n == 0 || (op == AGGA_MIN_INT ? (int64) s->v0 < (int64) d->v0 : (int64) s->v0 > (int64) d->v0))
 				d->v0 = s->v0;
 			d->n += s->n;
 			break;
-		case V6A_MIN_F64:
-		case V6A_MAX_F64:
+		case AGGA_MIN_F64:
+		case AGGA_MAX_F64:
 			d->aux += s->aux;
 			if (s->n == 0)
 				break;
-			if (d->n == 0 || (op == V6A_MIN_F64 ? v6acc_f8_cmp(v6acc_f64(s), v6acc_f64(d)) < 0 : v6acc_f8_cmp(v6acc_f64(s), v6acc_f64(d)) > 0))
+			if (d->n == 0 || (op == AGGA_MIN_F64 ? v6acc_f8_cmp(v6acc_f64(s), v6acc_f64(d)) < 0 : v6acc_f8_cmp(v6acc_f64(s), v6acc_f64(d)) > 0))
 				d->v0 = s->v0;
 			d->n += s->n;
 			break;
-		case V6A_ARG_MAX:
-		case V6A_ARG_MIN:
-			sift_argacc_merge(&d->n, &d->v0, &d->v1, &d->aux, op == V6A_ARG_MAX ? SIFT_ARG_MAX : SIFT_ARG_MIN, s->n, s->v0, s->v1, s->aux);
+		case AGGA_ARG_MAX:
+		case AGGA_ARG_MIN:
+			sift_argacc_merge(&d->n, &d->v0, &d->v1, &d->aux, op == AGGA_ARG_MAX ? SIFT_ARG_MAX : SIFT_ARG_MIN, s->n, s->v0, s->v1, s->aux);
 			break;
-		case V6A_NONE:
+		case AGGA_NONE:
 			break;
 	}
 }

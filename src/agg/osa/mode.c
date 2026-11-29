@@ -29,7 +29,7 @@ typedef struct ModeEntry
 	Datum		value;
 } ModeEntry;
 
-struct V6Mode
+struct AggMode
 {
 	MemoryContext cx;
 	uint64		limit;			/* the bytes the context may hold */
@@ -72,13 +72,13 @@ countable(Oid typid, Oid collid, Oid sortop)
 	return sortop == tc->lt_opr || sortop == tc->gt_opr;
 }
 
-V6Mode *
-v6_mode_new(const V6GenAgg *ga, MemoryContext cx, int mem_kb)
+AggMode *
+v6_mode_new(const AggGenAgg *ga, MemoryContext cx, int mem_kb)
 {
 	const Aggref *ref = ga->ref;
 	const SortGroupClause *sgc;
 	Oid			typid;
-	V6Mode	   *m;
+	AggMode	   *m;
 
 	if (ref->aggfnoid != F_MODE || ga->nargs != 1 || !ga->arg[0].varies)
 		return NULL;
@@ -86,7 +86,7 @@ v6_mode_new(const V6GenAgg *ga, MemoryContext cx, int mem_kb)
 	typid = ga->arg[0].typid;
 	if (!countable(typid, ref->inputcollid, sgc->sortop))
 		return NULL;
-	m = MemoryContextAllocZero(cx, sizeof(V6Mode));
+	m = MemoryContextAllocZero(cx, sizeof(AggMode));
 	m->cx = sift_mem_allocset_create(cx, "sift agg v6 mode");
 	m->limit = (uint64) mem_kb * 1024;
 	m->typid = typid;
@@ -102,7 +102,7 @@ v6_mode_new(const V6GenAgg *ga, MemoryContext cx, int mem_kb)
 }
 
 void
-v6_mode_free(V6Mode *m)
+v6_mode_free(AggMode *m)
 {
 	MemoryContextDelete(m->cx);
 	pfree(m);
@@ -110,7 +110,7 @@ v6_mode_free(V6Mode *m)
 
 /* a float8 zero of either sign, and a NaN of either sign, is the one value its equality makes it */
 static Datum
-canonical(const V6Mode *m, Datum v)
+canonical(const AggMode *m, Datum v)
 {
 	if (m->typid != FLOAT8OID)
 		return v;
@@ -120,20 +120,20 @@ canonical(const V6Mode *m, Datum v)
 }
 
 static bool
-same_value(const V6Mode *m, Datum a, Datum b)
+same_value(const AggMode *m, Datum a, Datum b)
 {
 	return datum_image_eq(canonical(m, a), canonical(m, b), m->typbyval, m->typlen);
 }
 
 static uint32
-pair_hash(const V6Mode *m, uint32 sid, Datum v)
+pair_hash(const AggMode *m, uint32 sid, Datum v)
 {
 	return hash_combine(murmurhash32(sid), datum_image_hash(canonical(m, v), m->typbyval, m->typlen));
 }
 
 /* the hash at twice the entries: their slots again */
 static void
-grow(V6Mode *m)
+grow(AggMode *m)
 {
 	const uint32 nslot = (m->mask + 1) * 2;
 
@@ -154,7 +154,7 @@ grow(V6Mode *m)
 
 /* false when the hash has no room for one more pair */
 static bool
-count_pair(V6Mode *m, uint32 sid, Datum v)
+count_pair(AggMode *m, uint32 sid, Datum v)
 {
 	const uint32 h = pair_hash(m, sid, v);
 	uint32		at = h & m->mask;
@@ -188,9 +188,9 @@ count_pair(V6Mode *m, uint32 sid, Datum v)
 
 /* every pair counted so far to the sort of the aggregate, as often as it was counted */
 static void
-move_to_sort(V6GenAgg *ga)
+move_to_sort(AggGenAgg *ga)
 {
-	V6Mode	   *m = ga->mode;
+	AggMode	   *m = ga->mode;
 	const bool	isnull = false;
 
 	elog(DEBUG1, "sift: mode() moved to a tuplesort");
@@ -205,7 +205,7 @@ move_to_sort(V6GenAgg *ga)
 }
 
 bool
-v6_mode_take(V6GenAgg *ga, uint32 sid, Datum value)
+v6_mode_take(AggGenAgg *ga, uint32 sid, Datum value)
 {
 	if (count_pair(ga->mode, sid, value))
 		return true;
@@ -214,16 +214,16 @@ v6_mode_take(V6GenAgg *ga, uint32 sid, Datum value)
 }
 
 void
-v6_mode_each(const V6Mode *m, V6PairFn fn, void *arg)
+v6_mode_each(const AggMode *m, AggPairFn fn, void *arg)
 {
 	for (uint32 e = 0; e < m->nentry; e++)
 		fn(arg, m->entry[e].sid, m->entry[e].value, m->entry[e].count);
 }
 
 void
-v6_mode_finish(V6Gen *gen, V6GenAgg *ga, V6Acc **accs, uint32 nsid)
+v6_mode_finish(AggGen *gen, AggGenAgg *ga, AggAcc **accs, uint32 nsid)
 {
-	V6Mode	   *m = ga->mode;
+	AggMode	   *m = ga->mode;
 	/* check-memory: allow one entry number for each group the scan met, which the group table holds as well */
 	uint32	   *best = palloc0(Max(nsid, 1) * sizeof(uint32));
 	MemoryContext old;
@@ -240,7 +240,7 @@ v6_mode_finish(V6Gen *gen, V6GenAgg *ga, V6Acc **accs, uint32 nsid)
 	old = MemoryContextSwitchTo(gen->res);
 	for (uint32 sid = 0; sid < nsid; sid++)
 	{
-		V6Acc	   *acc = accs[sid];
+		AggAcc	   *acc = accs[sid];
 
 		Assert(acc != NULL && best[sid] != 0);
 		acc->v0 = (uint64) datumCopy(m->entry[best[sid] - 1].value, m->typbyval, m->typlen);

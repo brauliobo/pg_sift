@@ -19,9 +19,9 @@
 
 /* the presence column `doc ? 'k'` reads, or e is (sift_v6_plan_json_test made it one); InvalidAttrNumber: neither */
 static int
-presence_of(const V6Plan *p, const Expr *e)
+presence_of(const AggPlan *p, const Expr *e)
 {
-	const SiftV6Rel rel = sift_v6_plan_rel(p);
+	const SiftAggRel rel = sift_v6_plan_rel(p);
 
 	return IsA(e, Var) && sift_v6_vatt_is_presence(((const Var *) e)->varattno) ? ((const Var *) e)->varattno : sift_v6_json_presence(&rel, e);
 }
@@ -31,7 +31,7 @@ presence_of(const V6Plan *p, const Expr *e)
  * keeps neither, but not to NOT, which stays the query's
  */
 static Expr *
-presence_qual(V6Plan *p, Expr *c)
+presence_qual(AggPlan *p, Expr *c)
 {
 	const BooleanTest *bt = IsA(c, BooleanTest) ? (const BooleanTest *) c : NULL;
 	const bool	has = bt == NULL || bt->booltesttype == IS_TRUE;
@@ -45,7 +45,7 @@ presence_qual(V6Plan *p, Expr *c)
 
 /* a conjunct of a FILTER: over the columns of the element, as a qual of the rows of the scan; any other over the columns of the index */
 static Expr *
-filter_qual(V6Plan *p, Expr *c)
+filter_qual(AggPlan *p, Expr *c)
 {
 	const bool	on_elem = p->elem_rel != NULL && bms_is_member(p->elem_rel->relid, pull_varnos(p->root, (Node *) c));
 	Expr	   *q = on_elem ? sift_v6_unnest_elem_qual(p, (Node *) c) : NULL;
@@ -57,7 +57,7 @@ filter_qual(V6Plan *p, Expr *c)
 
 /* a boolean column, or NOT of one, as its comparison with true or false: the forms the quals of a scan take (a NULL passes neither) */
 static Expr *
-bool_compare(V6Plan *p, Expr *c)
+bool_compare(AggPlan *p, Expr *c)
 {
 	const bool	negated = is_notclause(c);
 	Expr	   *arg = negated ? get_notclausearg(c) : c;
@@ -103,11 +103,11 @@ truth_compare(Expr *c)
 	return makeBoolExpr(OR_EXPR, list_make2(test, null), -1);
 }
 
-static Expr *conjunct_qual(V6Plan *p, Expr *conjunct);
+static Expr *conjunct_qual(AggPlan *p, Expr *conjunct);
 
 /* an AND or OR of conjuncts the scan decides: the AND or OR of their quals */
 static Expr *
-bool_qual(V6Plan *p, const BoolExpr *b)
+bool_qual(AggPlan *p, const BoolExpr *b)
 {
 	List	   *arms = NIL;
 
@@ -146,9 +146,9 @@ truth_distribute(Expr *c)
 
 /* a containment whose lists of strings the tests of the plan read: the quals of their flags and of the tests of the leaves of its other members (NULL: none, or one the scan does not decide) */
 static Expr *
-members_qual(V6Plan *p, Expr *c)
+members_qual(AggPlan *p, Expr *c)
 {
-	const SiftV6Rel rel = sift_v6_plan_rel(p);
+	const SiftAggRel rel = sift_v6_plan_rel(p);
 	Expr	   *rest;
 	List	   *quals = sift_v6_tests_contains_quals(p, c, &rest);
 	List	   *tests = quals != NIL && rest != NULL ? sift_v6_contains_quals(&rel, rest) : NIL;
@@ -168,7 +168,7 @@ members_qual(V6Plan *p, Expr *c)
 
 /* a conjunct of a FILTER as a qual the scan decides on the stored values: a test of the elements of the row, a qual of its columns, or an OR of those (NULL: none) */
 static Expr *
-conjunct_qual(V6Plan *p, Expr *conjunct)
+conjunct_qual(AggPlan *p, Expr *conjunct)
 {
 	Expr	   *c = truth_compare(bool_compare(p, conjunct));
 	Expr	   *q = sift_v6_unnest_test_qual(p, (Node *) c);
@@ -179,7 +179,7 @@ conjunct_qual(V6Plan *p, Expr *conjunct)
 }
 
 Expr *
-sift_v6_tests_bool_qual(V6Plan *p, Expr *clause)
+sift_v6_tests_bool_qual(AggPlan *p, Expr *clause)
 {
 	Expr	   *c = p->tests == NIL ? NULL : truth_distribute(clause);
 	Expr	   *q;
@@ -194,9 +194,9 @@ sift_v6_tests_bool_qual(V6Plan *p, Expr *clause)
 
 /* the clause as a boolean PostgreSQL's own functions compute over the datums of its columns: the test that the derived column is true (NULL: none) */
 static Expr *
-derived_qual(V6Plan *p, Expr *e)
+derived_qual(AggPlan *p, Expr *e)
 {
-	SiftV6Col	col;
+	SiftAggCol	col;
 	BooleanTest *bt;
 	int			i = 0;
 
@@ -232,7 +232,7 @@ may_raise(Expr *conjunct)
  * row (NIL: one is neither); an AND or OR the index stores, or its negation, is one
  */
 static List *
-native_filter_quals(V6Plan *p, Expr *filter)
+native_filter_quals(AggPlan *p, Expr *filter)
 {
 	List	   *quals = NIL;
 	Expr	   *whole;
@@ -264,7 +264,7 @@ native_filter_quals(V6Plan *p, Expr *filter)
 
 /* FILTER (WHERE ..): a conjunction of the quals of a scan, over the columns of the index; the same clause of two aggregates is one clause (at most 64 of them: a bit of the mask of a row each) */
 bool
-sift_v6_compile_filter(V6Plan *p, Expr *filter, int *fclause)
+sift_v6_compile_filter(AggPlan *p, Expr *filter, int *fclause)
 {
 	List	   *quals;
 	Expr	   *q;

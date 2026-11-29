@@ -1,6 +1,6 @@
 /*
  * agg/group/ext.h - the states of the aggregates Sift Aggregate added to count, sum, avg, min and max over numbers: stddev and variance of a float column, bool_or and bool_and, min and max of
- * a text column. Each state is the 32 bytes of a V6Acc (agg/group/int.h): n, v0, v1 and pad; the functions here are portable and know nothing of the group around them.
+ * a text column. Each state is the 32 bytes of a AggAcc (agg/group/int.h): n, v0, v1 and pad; the functions here are portable and know nothing of the group around them.
  *
  * The moments are the transition state of PostgreSQL's float8_accum (N, Sx, Sxx, the update of Youngs and Cramer) and its float8_combine, computed the way they compute it, so that a
  * variance over the rows in the order PostgreSQL reads them is the one it gives. The final functions are float8_var_pop, float8_var_samp and their square roots.

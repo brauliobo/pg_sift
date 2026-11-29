@@ -24,7 +24,7 @@
 typedef struct Build
 {
 	MemoryContext cx;
-	SiftV6Col  *fcol;
+	SiftAggCol  *fcol;
 	int		   *nfcols;
 	bool		add;
 	bool		params;			/* $n stands for a constant of its type (param_operand) */
@@ -199,16 +199,16 @@ pred_kind(Oid coltype, Oid valtype, SiftPredOp op, SiftPredKind *kind)
 {
 	switch (sift_v6_class(coltype))
 	{
-		case SV6C_I32:
-		case SV6C_I64:
-		case SV6C_BOOL:
+		case SAGG_C_I32:
+		case SAGG_C_I64:
+		case SAGG_C_BOOL:
 			*kind = SPK_INT;
 			return (is_int_type(coltype) && is_int_type(valtype)) ||
 				(coltype == valtype && (coltype == DATEOID || coltype == TIMESTAMPOID || coltype == TIMESTAMPTZOID || coltype == BOOLOID));
-		case SV6C_F64:
+		case SAGG_C_F64:
 			*kind = SPK_F64;
 			return valtype == FLOAT4OID || valtype == FLOAT8OID;
-		case SV6C_TEXT:
+		case SAGG_C_TEXT:
 			*kind = SPK_STR;
 			return is_text_type(valtype) && (op == SPO_EQ || op == SPO_NE || op == SPO_IN);
 		default:
@@ -394,7 +394,7 @@ pred_in(Build *b, const ScalarArrayOpExpr *sa, SiftPred *p)
 	}
 	p->nin = k;
 	if (n == 0 || k == 0)
-		p->kind = sift_v6_class(v->vartype) == SV6C_F64 ? SPK_F64 : sift_v6_class(v->vartype) == SV6C_TEXT ? SPK_STR : SPK_INT;
+		p->kind = sift_v6_class(v->vartype) == SAGG_C_F64 ? SPK_F64 : sift_v6_class(v->vartype) == SAGG_C_TEXT ? SPK_STR : SPK_INT;
 	return true;
 }
 
@@ -507,7 +507,7 @@ build(Build *b, const List *quals, SiftClause *out)
 }
 
 bool
-sift_v6_clause_make(MemoryContext cx, const List *quals, SiftV6Spec *spec, SiftClause *out, SiftBytes *canon)
+sift_v6_clause_make(MemoryContext cx, const List *quals, SiftAggSpec *spec, SiftClause *out, SiftBytes *canon)
 {
 	Build		b = {.cx = cx,.fcol = spec->fcol,.nfcols = &spec->nfcols,.add = true,.canon = canon};
 
@@ -515,7 +515,7 @@ sift_v6_clause_make(MemoryContext cx, const List *quals, SiftV6Spec *spec, SiftC
 }
 
 bool
-sift_v6_clause_make_params(MemoryContext cx, const List *quals, SiftV6Spec *spec, SiftClause *out, SiftBytes *canon)
+sift_v6_clause_make_params(MemoryContext cx, const List *quals, SiftAggSpec *spec, SiftClause *out, SiftBytes *canon)
 {
 	Build		b = {.cx = cx,.fcol = spec->fcol,.nfcols = &spec->nfcols,.add = true,.params = true,.canon = canon};
 
@@ -523,13 +523,13 @@ sift_v6_clause_make_params(MemoryContext cx, const List *quals, SiftV6Spec *spec
 }
 
 bool
-sift_v6_clause_bind(MemoryContext cx, const List *quals, const SiftV6Spec *spec, SiftClause *out)
+sift_v6_clause_bind(MemoryContext cx, const List *quals, const SiftAggSpec *spec, SiftClause *out)
 {
-	SiftV6Col	fcol[SIFT_AGG_MAX_FCOLS];
+	SiftAggCol	fcol[SIFT_AGG_MAX_FCOLS];
 	int			nfcols = spec->nfcols;
 	Build		b = {.cx = cx,.fcol = fcol,.nfcols = &nfcols,.add = false};
 
-	memcpy(fcol, spec->fcol, sizeof(SiftV6Col) * nfcols);
+	memcpy(fcol, spec->fcol, sizeof(SiftAggCol) * nfcols);
 	return build(&b, quals, out);
 }
 

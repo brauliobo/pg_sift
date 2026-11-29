@@ -35,8 +35,8 @@ typedef struct V1Open
 	const SiftV1UnitSink *cube;
 } V1Open;
 
-static SiftV6Source *
-open_source(void *arg, const SiftV6Input *in, const SiftV6Vexpr *quals, const struct SiftV6Bq *texts)
+static SiftAggSource *
+open_source(void *arg, const SiftAggInput *in, const SiftAggVexpr *quals, const struct SiftAggBq *texts)
 {
 	const V1Open *o = arg;
 	SiftV1Scan	scan = o->scan != NULL ? *o->scan : (SiftV1Scan) {0};
@@ -73,7 +73,7 @@ zone_quals_keys(const struct SiftStoreQuals *q, ScanKey *keys, int *nkeys)
 }
 
 SiftV1Scan
-sift_v1_spec_scan(const SiftV1Scan *scan, const struct SiftV6Spec *spec)
+sift_v1_spec_scan(const SiftV1Scan *scan, const struct SiftAggSpec *spec)
 {
 	SiftV1Scan	out = scan != NULL ? *scan : (SiftV1Scan) {0};
 
@@ -107,8 +107,8 @@ fold_run(const SiftSrcFoldArgs *a, Snapshot snap, const SiftV1Scan *keys, bool (
 }
 
 static void
-zone_scan_table(const struct SiftV6Spec *spec, struct SiftV6Group *g, Relation rel, const struct SiftStoreQuals *quals, Snapshot snap, const uint64 *skip, int nskip,
-				struct SiftV6ScanStats *stats, struct SiftV6StarRun *star,
+zone_scan_table(const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation rel, const struct SiftStoreQuals *quals, Snapshot snap, const uint64 *skip, int nskip,
+				struct SiftAggScanStats *stats, struct SiftAggStarRun *star,
 				bool (*next_chunk) (void *arg, const struct SiftTidBridge **bridge), void *chunk_arg)
 {
 	SIFT_INVARIANT(nskip == 0, "Format 1 has no device parts to leave out of the scan of table %u", RelationGetRelid(rel));
@@ -274,7 +274,7 @@ shape_qual(Relation index, const SiftSrcLayout *lay, const Node *q, SiftSrcPrune
 
 /*
  * the JSON type tests of an index scan (jsonb_typeof(doc -> 'k') in the tag set of the key, and `doc ? 'k'` as every type but a missing path), its text equalities, and the containment tests of its
- * quals (SiftV6Spec.vqual)
+ * quals (SiftAggSpec.vqual)
  */
 SiftV1Scan
 sift_v1_key_scan(Relation index, ScanKey keys, int nkeys, const List *quals)
@@ -310,8 +310,8 @@ sift_v1_key_scan(Relation index, ScanKey keys, int nkeys, const List *quals)
 }
 
 static void
-zone_scan_run(const struct SiftV6Spec *spec, struct SiftV6Group *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const uint64 *skip, int nskip,
-			  const struct SiftScopeRouter *router, struct SiftV6ScanStats *stats, struct SiftV6StarRun *star, bool (*next_chunk) (void *arg, const struct SiftTidBridge **bridge),
+zone_scan_run(const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const uint64 *skip, int nskip,
+			  const struct SiftScopeRouter *router, struct SiftAggScanStats *stats, struct SiftAggStarRun *star, bool (*next_chunk) (void *arg, const struct SiftTidBridge **bridge),
 			  void *chunk_arg)
 {
 	SiftSrcFoldArgs a = {.spec = spec,.group = g,.stats = stats,.star = star,.host = index,.quals = sift_srcfold_scankey_quals(index, keys, nkeys)};
@@ -322,7 +322,7 @@ zone_scan_run(const struct SiftV6Spec *spec, struct SiftV6Group *g, Relation hea
 }
 
 static void
-zone_scan_arms(struct SiftV6FuseCohort *cohort, const struct SiftV6ScanArm *arms, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap)
+zone_scan_arms(struct SiftAggFuseCohort *cohort, const struct SiftAggScanArm *arms, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift v1 zone arms");
 	SiftV1Scan	scan = sift_v1_key_scan(index, keys, nkeys, NIL);

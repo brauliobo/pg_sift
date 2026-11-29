@@ -47,7 +47,7 @@ enum
 };
 
 static bool
-agg_kind(const Aggref *a, SiftV6Kind *kind)
+agg_kind(const Aggref *a, SiftAggKind *kind)
 {
 	const char *name = get_func_name(a->aggfnoid);
 
@@ -55,51 +55,51 @@ agg_kind(const Aggref *a, SiftV6Kind *kind)
 		a->aggkind != AGGKIND_NORMAL || a->aggvariadic || a->agglevelsup != 0)
 		return false;
 	if (strcmp(name, "count") == 0)
-		*kind = a->aggstar ? SV6_COUNT_STAR : SV6_COUNT;
+		*kind = a->aggstar ? SAGG_COUNT_STAR : SAGG_COUNT;
 	else if (strcmp(name, "sum") == 0)
-		*kind = SV6_SUM;
+		*kind = SAGG_SUM;
 	else if (strcmp(name, "avg") == 0)
-		*kind = SV6_AVG;
+		*kind = SAGG_AVG;
 	else if (strcmp(name, "min") == 0)
-		*kind = SV6_MIN;
+		*kind = SAGG_MIN;
 	else if (strcmp(name, "max") == 0)
-		*kind = SV6_MAX;
+		*kind = SAGG_MAX;
 	else
 		return false;
 	return true;
 }
 
 static bool
-key_type(const SiftV6InCol *c)
+key_type(const SiftAggInCol *c)
 {
 	return c->type == SVEC_I32 || c->type == SVEC_I64;
 }
 
 static bool
-is_numeric(const SiftV6InCol *c)
+is_numeric(const SiftAggInCol *c)
 {
 	return c->type == SVEC_NUM64;
 }
 
 static bool
-value_type(const SiftV6InCol *c)
+value_type(const SiftAggInCol *c)
 {
 	return key_type(c) || is_numeric(c) || (c->type == SVEC_F64 && c->typid == FLOAT8OID);
 }
 
 /* The type PostgreSQL gives the aggregate over a column of this one; InvalidOid: the engine does not take it */
 static Oid
-result_type(SiftV6Kind kind, const SiftV6InCol *c)
+result_type(SiftAggKind kind, const SiftAggInCol *c)
 {
 	const bool	summable = c->typid == INT2OID || c->typid == INT4OID || c->typid == INT8OID || is_numeric(c) || c->typid == FLOAT8OID;
 
 	switch (kind)
 	{
-		case SV6_COUNT:
+		case SAGG_COUNT:
 			return INT8OID;
-		case SV6_SUM:
+		case SAGG_SUM:
 			return !summable ? InvalidOid : c->typid == FLOAT8OID ? FLOAT8OID : (is_numeric(c) || c->typid == INT8OID) ? NUMERICOID : INT8OID;
-		case SV6_AVG:
+		case SAGG_AVG:
 			return !summable ? InvalidOid : c->typid == FLOAT8OID ? FLOAT8OID : NUMERICOID;
 		default:
 			return c->typid;
@@ -107,7 +107,7 @@ result_type(SiftV6Kind kind, const SiftV6InCol *c)
 }
 
 static int
-filter_slot(SiftV6StreamSpec *s, const Node *f)
+filter_slot(SiftAggStreamSpec *s, const Node *f)
 {
 	if (f == NULL)
 		return -1;
@@ -121,24 +121,24 @@ filter_slot(SiftV6StreamSpec *s, const Node *f)
 }
 
 static int
-val_slot(SiftV6StreamSpec *s, int slot, int filter, const SiftV6InCol *c)
+val_slot(SiftAggStreamSpec *s, int slot, int filter, const SiftAggInCol *c)
 {
 	for (int i = 0; i < s->nvals; i++)
 		if (s->val[i].slot == slot && s->val[i].filter == filter)
 			return i;
 	if (s->nvals == SIFT_STREAM_MAX_VALS)
 		return -1;
-	s->val[s->nvals] = (SiftV6StreamVal) {.slot = slot,.filter = filter,.typid = c != NULL ? c->typid : InvalidOid,.scale = c != NULL ? c->scale : 0,
+	s->val[s->nvals] = (SiftAggStreamVal) {.slot = slot,.filter = filter,.typid = c != NULL ? c->typid : InvalidOid,.scale = c != NULL ? c->scale : 0,
 	.is_f64 = c != NULL && c->type == SVEC_F64};
 	return s->nvals++;
 }
 
 static bool
-add_agg(SiftV6Input *in, const Aggref *a, SiftV6StreamSpec *s)
+add_agg(SiftAggInput *in, const Aggref *a, SiftAggStreamSpec *s)
 {
-	SiftV6StreamAgg *g = &s->agg[s->naggs];
+	SiftAggStreamAgg *g = &s->agg[s->naggs];
 	const Node *arg;
-	const SiftV6InCol *c = NULL;
+	const SiftAggInCol *c = NULL;
 	int			slot = -1,
 				filter = filter_slot(s, (const Node *) a->aggfilter);
 
@@ -146,7 +146,7 @@ add_agg(SiftV6Input *in, const Aggref *a, SiftV6StreamSpec *s)
 		return false;
 	g->restype = a->aggtype;
 	g->val = -1;
-	if (g->kind == SV6_COUNT_STAR)
+	if (g->kind == SAGG_COUNT_STAR)
 	{
 		if (list_length(a->args) != 0 || g->restype != INT8OID)
 			return false;
@@ -166,7 +166,7 @@ add_agg(SiftV6Input *in, const Aggref *a, SiftV6StreamSpec *s)
 }
 
 static bool
-bin_of(SiftV6Input *in, const Expr *e, SiftV6StreamSpec *s, int *slot)
+bin_of(SiftAggInput *in, const Expr *e, SiftAggStreamSpec *s, int *slot)
 {
 	const FuncExpr *f = (const FuncExpr *) e;
 	const char *name;
@@ -197,7 +197,7 @@ bin_of(SiftV6Input *in, const Expr *e, SiftV6StreamSpec *s, int *slot)
 		if (sift_shape_datebin(&shape, &bin) != SSV_OK)
 			return false;
 		SIFT_INVARIANT(s->nbins < SIFT_STREAM_MAX_KEYS, "a stream has more bins than keys");
-		s->bin[s->nbins++] = (SiftV6StreamBin) {.key = s->nkeys,.stride_us = bin.stride_us,.origin = bin.origin};
+		s->bin[s->nbins++] = (SiftAggStreamBin) {.key = s->nkeys,.stride_us = bin.stride_us,.origin = bin.origin};
 		return true;
 	}
 	if (strcmp(name, "date_trunc") == 0 && list_length(f->args) == 2 && IsA(linitial(f->args), Const) && IsA(lsecond(f->args), Var))
@@ -215,19 +215,19 @@ bin_of(SiftV6Input *in, const Expr *e, SiftV6StreamSpec *s, int *slot)
 		if (stride == 0)
 			return false;
 		SIFT_INVARIANT(s->nbins < SIFT_STREAM_MAX_KEYS, "a stream has more bins than keys");
-		s->bin[s->nbins++] = (SiftV6StreamBin) {.key = s->nkeys,.stride_us = stride,.origin = strcmp(u, "week") == 0 ? 366 * USECS_PER_DAY : 0};
+		s->bin[s->nbins++] = (SiftAggStreamBin) {.key = s->nkeys,.stride_us = stride,.origin = strcmp(u, "week") == 0 ? 366 * USECS_PER_DAY : 0};
 		return true;
 	}
 	return false;
 }
 
 bool
-sift_v6_stream_spec(const List *priv, SiftV6Input *in, SiftV6StreamSpec *out)
+sift_v6_stream_spec(const List *priv, SiftAggInput *in, SiftAggStreamSpec *out)
 {
 	const List *ints = list_nth(priv, PRIV_INTS);
 	const List *keys = list_nth(priv, PRIV_KEYS);
 
-	*out = (SiftV6StreamSpec) {.indexoid = (Oid) list_nth_int(ints, 0),.rti = (Index) list_nth_int(ints, 1)};
+	*out = (SiftAggStreamSpec) {.indexoid = (Oid) list_nth_int(ints, 0),.rti = (Index) list_nth_int(ints, 1)};
 	if (list_length(keys) < 1 || list_length(keys) > SIFT_STREAM_MAX_KEYS)
 		return false;
 	foreach_ptr(Expr, k, (List *) keys)
@@ -250,7 +250,7 @@ sift_v6_stream_spec(const List *priv, SiftV6Input *in, SiftV6StreamSpec *out)
 }
 
 bool
-sift_v6_stream_filters(MemoryContext cxt, const SiftV6StreamSpec *spec, ParamListInfo params, SiftV6Input *in, SiftV6Vexpr *out)
+sift_v6_stream_filters(MemoryContext cxt, const SiftAggStreamSpec *spec, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out)
 {
 	for (int i = 0; i < spec->nfilters; i++)
 		if (!sift_v6_vexpr_compile(cxt, spec->filter[i], spec->rti, params, in, &out[i]))
@@ -259,7 +259,7 @@ sift_v6_stream_filters(MemoryContext cxt, const SiftV6StreamSpec *spec, ParamLis
 }
 
 Datum
-sift_v6_stream_key_datum(const SiftV6StreamSpec *s, int i, const SiftStreamGroup *g)
+sift_v6_stream_key_datum(const SiftAggStreamSpec *s, int i, const SiftStreamGroup *g)
 {
 	switch (s->key_typid[i])
 	{
@@ -280,7 +280,7 @@ val_datum(Oid typid, int64 v)
 }
 
 static Datum
-average(const SiftV6StreamVal *c, const SiftStreamVal *v)
+average(const SiftAggStreamVal *c, const SiftStreamVal *v)
 {
 	SiftNumAvg	avg;
 
@@ -290,7 +290,7 @@ average(const SiftV6StreamVal *c, const SiftStreamVal *v)
 }
 
 static Datum
-sum_datum(const SiftV6StreamAgg *a, const SiftV6StreamVal *c, const SiftStreamVal *v)
+sum_datum(const SiftAggStreamAgg *a, const SiftAggStreamVal *c, const SiftStreamVal *v)
 {
 	if (c->is_f64)
 		return Float8GetDatum(v->fsum);
@@ -302,39 +302,39 @@ sum_datum(const SiftV6StreamAgg *a, const SiftV6StreamVal *c, const SiftStreamVa
 }
 
 bool
-sift_v6_stream_datum(const SiftV6StreamSpec *s, int j, const SiftStreamGroup *g, Datum *out)
+sift_v6_stream_datum(const SiftAggStreamSpec *s, int j, const SiftStreamGroup *g, Datum *out)
 {
-	const SiftV6StreamAgg *a = &s->agg[j];
-	const SiftV6StreamVal *c = a->val >= 0 ? &s->val[a->val] : NULL;
+	const SiftAggStreamAgg *a = &s->agg[j];
+	const SiftAggStreamVal *c = a->val >= 0 ? &s->val[a->val] : NULL;
 	const SiftStreamVal *v = c != NULL ? &g->v[a->val] : NULL;
 
-	if (a->kind == SV6_COUNT_STAR || a->kind == SV6_COUNT)
+	if (a->kind == SAGG_COUNT_STAR || a->kind == SAGG_COUNT)
 	{
 		*out = Int64GetDatum((int64) (v != NULL ? v->n : g->rows));
 		return true;
 	}
 	if (v->n == 0)
 		return false;
-	if (a->kind == SV6_SUM)
+	if (a->kind == SAGG_SUM)
 		*out = sum_datum(a, c, v);
-	else if (a->kind == SV6_AVG)
+	else if (a->kind == SAGG_AVG)
 		*out = c->is_f64 ? Float8GetDatum(v->fsum / (double) v->n) : average(c, v);
 	else if (c->is_f64)
-		*out = Float8GetDatum(a->kind == SV6_MIN ? v->fmin : v->fmax);
+		*out = Float8GetDatum(a->kind == SAGG_MIN ? v->fmin : v->fmax);
 	else if (a->restype == NUMERICOID)
-		*out = sift_v6_numeric_from_i128(sift_i128_of_i64(a->kind == SV6_MIN ? v->min : v->max), c->scale);
+		*out = sift_v6_numeric_from_i128(sift_i128_of_i64(a->kind == SAGG_MIN ? v->min : v->max), c->scale);
 	else
-		*out = val_datum(c->typid, a->kind == SV6_MIN ? v->min : v->max);
+		*out = val_datum(c->typid, a->kind == SAGG_MIN ? v->min : v->max);
 	return true;
 }
 
 typedef struct Feed
 {
-	SiftV6Source *src;
-	const SiftV6StreamSpec *spec;
-	const SiftV6Vexpr *filters;
+	SiftAggSource *src;
+	const SiftAggStreamSpec *spec;
+	const SiftAggVexpr *filters;
 	SiftVexprCtx *vctx;
-	SiftV6Batch b;
+	SiftAggBatch b;
 	SiftBatchSel bs;
 	SiftDateBin bin[SIFT_STREAM_MAX_KEYS];
 	SiftVec		binvec[SIFT_STREAM_MAX_KEYS];
@@ -387,7 +387,7 @@ static bool
 feed_next(void *p, SiftStreamBatch *out)
 {
 	Feed	   *fd = p;
-	const SiftV6StreamSpec *s = fd->spec;
+	const SiftAggStreamSpec *s = fd->spec;
 
 	if (!fd->src->next(fd->src, &fd->b))
 		return false;
@@ -407,16 +407,16 @@ feed_next(void *p, SiftStreamBatch *out)
 	return true;
 }
 
-struct SiftV6StreamRun
+struct SiftAggStreamRun
 {
 	Feed	   *fd;
 	SiftStreamExec se;
 };
 
-SiftV6StreamRun *
-sift_v6_stream_open(MemoryContext cx, SiftV6Source *src, const SiftV6StreamSpec *spec, const SiftV6Vexpr *filters, void (*emit) (void *, const SiftStreamGroup *), void *emit_arg)
+SiftAggStreamRun *
+sift_v6_stream_open(MemoryContext cx, SiftAggSource *src, const SiftAggStreamSpec *spec, const SiftAggVexpr *filters, void (*emit) (void *, const SiftStreamGroup *), void *emit_arg)
 {
-	SiftV6StreamRun *r = MemoryContextAllocAligned(cx, sizeof(SiftV6StreamRun), _Alignof(SiftV6StreamRun), MCXT_ALLOC_ZERO);
+	SiftAggStreamRun *r = MemoryContextAllocAligned(cx, sizeof(SiftAggStreamRun), _Alignof(SiftAggStreamRun), MCXT_ALLOC_ZERO);
 	Feed	   *fd = MemoryContextAllocAligned(cx, sizeof(Feed), _Alignof(Feed), MCXT_ALLOC_ZERO);
 
 	fd->src = src;
@@ -435,13 +435,13 @@ sift_v6_stream_open(MemoryContext cx, SiftV6Source *src, const SiftV6StreamSpec 
 }
 
 bool
-sift_v6_stream_step(SiftV6StreamRun *r)
+sift_v6_stream_step(SiftAggStreamRun *r)
 {
 	return sift_stream_step(&r->se);
 }
 
 void
-sift_v6_stream_close(SiftV6StreamRun *r)
+sift_v6_stream_close(SiftAggStreamRun *r)
 {
 	sift_stream_free(&r->se);
 	pfree(r);
@@ -454,7 +454,7 @@ typedef struct StreamPlan
 	PlannerInfo *root;
 	RelOptInfo *rel;
 	RelOptInfo *out;
-	const SiftV6RelSource *src;
+	const SiftAggRelSource *src;
 	GroupPathExtraData *extra;
 	List	   *keys;
 	List	   *aggs;
@@ -531,9 +531,9 @@ const CustomPathMethods sift_agg_stream_path_methods = {"Sift Streaming Aggregat
 static bool
 stream_try(StreamPlan *p)
 {
-	SiftV6Input in = p->src->input;
-	SiftV6StreamSpec spec;
-	SiftV6Vexpr probe,
+	SiftAggInput in = p->src->input;
+	SiftAggStreamSpec spec;
+	SiftAggVexpr probe,
 				filters[SIFT_AGG_STREAM_MAX_FILTERS];
 	List	   *priv;
 	int			atts[SIFT_STREAM_MAX_KEYS];
@@ -568,7 +568,7 @@ void
 sift_agg_v6_stream_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
 {
 	const Query *q = root->parse;
-	SiftV6RelSource *src;
+	SiftAggRelSource *src;
 	int			nsrc;
 
 	if (stage != UPPERREL_GROUP_AGG || !sift_enable_agg || q->hasTargetSRFs || q->groupingSets != NIL ||
@@ -602,11 +602,11 @@ typedef struct StreamState
 {
 	CustomScanState css;
 	List	   *priv;
-	SiftV6StreamSpec spec;
+	SiftAggStreamSpec spec;
 	MemoryContext cx;			/* one run of the engine */
-	SiftV6Source *src;
-	SiftV6StreamRun *run;
-	SiftV6Fifo	fifo;
+	SiftAggSource *src;
+	SiftAggStreamRun *run;
+	SiftAggFifo	fifo;
 	int		   *entry;			/* of each entry of the scan tlist: its key (0 ..) or -1 - its aggregate */
 	Datum	   *vals;
 	bool	   *nulls;
@@ -684,8 +684,8 @@ stream_emit(void *arg, const SiftStreamGroup *g)
 static void
 stream_start(StreamState *st, EState *estate)
 {
-	SiftV6Input in;
-	SiftV6Vexpr quals,
+	SiftAggInput in;
+	SiftAggVexpr quals,
 				filters[SIFT_AGG_STREAM_MAX_FILTERS];
 	bool		compiled;
 	List	   *where = list_nth(st->priv, PRIV_QUALS);

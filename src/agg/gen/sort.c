@@ -19,9 +19,9 @@
 #include "agg/gen/sort.h"
 #include "agg/order/cut.h"
 
-struct V6GenSort
+struct AggGenSort
 {
-	V6GenAgg   *ga;
+	AggGenAgg   *ga;
 	Tuplesortstate *ts;
 	TupleTableSlot *put;
 	TupleTableSlot *get;
@@ -49,7 +49,7 @@ argument_index(const Aggref *ref, const TargetEntry *te)
 
 /* the fixed-length columns first: the offset of a column after a varlena one is walked to at every comparison and read */
 static int
-number_columns(const V6GenAgg *ga, int *vcol)
+number_columns(const AggGenAgg *ga, int *vcol)
 {
 	int			nv = 0;
 
@@ -62,11 +62,11 @@ number_columns(const V6GenAgg *ga, int *vcol)
 	return nv;
 }
 
-V6GenSort *
-v6_gen_sort_begin(V6GenAgg *ga, MemoryContext cx, int mem_kb)
+AggGenSort *
+v6_gen_sort_begin(AggGenAgg *ga, MemoryContext cx, int mem_kb)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
-	V6GenSort  *s = palloc0(sizeof(V6GenSort));
+	AggGenSort  *s = palloc0(sizeof(AggGenSort));
 	const Aggref *ref = ga->ref;
 	List	   *sl = ga->ordered ? NIL : ref->aggdistinct != NIL ? ref->aggdistinct : ref->aggorder;	/* WITHIN GROUP: the transition function sorts */
 	int			nk = 1,
@@ -125,7 +125,7 @@ v6_gen_sort_begin(V6GenAgg *ga, MemoryContext cx, int mem_kb)
 }
 
 void
-v6_gen_sort_put(V6GenSort *s, uint32 sid, const Datum *args, const bool *nulls)
+v6_gen_sort_put(AggGenSort *s, uint32 sid, const Datum *args, const bool *nulls)
 {
 	ExecClearTuple(s->put);
 	s->put->tts_values[0] = Int32GetDatum((int32) sid);
@@ -142,7 +142,7 @@ v6_gen_sort_put(V6GenSort *s, uint32 sid, const Datum *args, const bool *nulls)
 
 /* DISTINCT: is the tuple just read equal, in every column the DISTINCT list names (NULLs equal), to the one before it of the same group? The tuple becomes the one before when it is not. */
 static bool
-same_input(V6GenSort *s, bool samegroup)
+same_input(AggGenSort *s, bool samegroup)
 {
 	const Oid	collid = s->ga->ref->inputcollid;
 	bool		same = samegroup;
@@ -179,7 +179,7 @@ typedef struct CutPos
 
 /* does the transition function take the input just read: it is among the first n of its group, of rank <= n or of dense_rank <= n */
 static bool
-cut_keeps(V6GenSort *s, CutPos *pos)
+cut_keeps(AggGenSort *s, CutPos *pos)
 {
 	const uint64 n = (uint64) s->cut.n;
 
@@ -195,16 +195,16 @@ cut_keeps(V6GenSort *s, CutPos *pos)
 }
 
 static void
-finish_group(V6Gen *gen, V6GenAgg *ga, V6Acc *acc)
+finish_group(AggGen *gen, AggGenAgg *ga, AggAcc *acc)
 {
 	v6_gen_final(gen, ga, acc);
 	ReScanExprContext(ga->cx);
 }
 
 void
-v6_gen_sort_drain(V6Gen *gen, V6GenAgg *ga, V6Acc **accs, uint32 nsid)
+v6_gen_sort_drain(AggGen *gen, AggGenAgg *ga, AggAcc **accs, uint32 nsid)
 {
-	V6GenSort  *s = ga->sort;
+	AggGenSort  *s = ga->sort;
 	CutPos		cut = {0};
 	uint32		cur = UINT32_MAX;
 	Datum		args[FUNC_MAX_ARGS];
@@ -243,7 +243,7 @@ v6_gen_sort_drain(V6Gen *gen, V6GenAgg *ga, V6Acc **accs, uint32 nsid)
 }
 
 void
-v6_gen_sort_each(V6GenSort *s, V6PairFn fn, void *arg)
+v6_gen_sort_each(AggGenSort *s, AggPairFn fn, void *arg)
 {
 	bool		isnull;
 
@@ -261,7 +261,7 @@ v6_gen_sort_each(V6GenSort *s, V6PairFn fn, void *arg)
 }
 
 void
-v6_gen_sort_end(V6GenSort *s)
+v6_gen_sort_end(AggGenSort *s)
 {
 	tuplesort_end(s->ts);
 	ExecDropSingleTupleTableSlot(s->put);

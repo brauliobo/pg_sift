@@ -63,8 +63,8 @@ order_lead_att(Oid relid, bool is_table)
 
 typedef struct RowsFold
 {
-	SiftV6Rows *rows;
-	SiftV6Group *totals;
+	SiftAggRows *rows;
+	SiftAggGroup *totals;
 	const SiftSrcFold *fold;
 } RowsFold;
 
@@ -85,8 +85,8 @@ typedef struct RowsOpen
 	SiftV1Scan	scan;
 } RowsOpen;
 
-static SiftV6Source *
-rows_open(void *arg, const SiftV6Input *in, const SiftV6Vexpr *quals, const struct SiftV6Bq *texts)
+static SiftAggSource *
+rows_open(void *arg, const SiftAggInput *in, const SiftAggVexpr *quals, const struct SiftAggBq *texts)
 {
 	const RowsOpen *o = arg;
 	SiftV1Scan	scan = o->scan;
@@ -99,8 +99,8 @@ rows_open(void *arg, const SiftV6Input *in, const SiftV6Vexpr *quals, const stru
 typedef struct HeadSink
 {
 	SiftV1UnitSink sink;
-	SiftV6Rows *rows;
-	SiftV6ScanStats *stats;
+	SiftAggRows *rows;
+	SiftAggScanStats *stats;
 	int			leaf;
 	bool		desc;
 	uint32		want;
@@ -122,7 +122,7 @@ head_offer(void *arg, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *u
 }
 
 static bool
-sort_desc(const SiftV6TopKItem *item)
+sort_desc(const SiftAggTopKItem *item)
 {
 	Oid			opfamily,
 				opcintype;
@@ -140,9 +140,9 @@ int_key_type(Oid typid)
 
 /* the sink of the heads when every row of the relation is a candidate and the Top-N keeps no more rows than a head holds at one end */
 static const SiftV1UnitSink *
-head_sink(MemoryContext cx, const SiftV6Spec *spec, SiftV6Rows *rows, Relation host, bool is_table, bool filtered, SiftV6ScanStats *stats)
+head_sink(MemoryContext cx, const SiftAggSpec *spec, SiftAggRows *rows, Relation host, bool is_table, bool filtered, SiftAggScanStats *stats)
 {
-	const SiftV6Col *k = &spec->key[spec->topk_item[0].pos];
+	const SiftAggCol *k = &spec->key[spec->topk_item[0].pos];
 	const SiftSrcLayout *lay = sift_v1_reader_of(is_table)->layout(host);
 	const SiftSrcLeaf *leaf = spec->nkeys == 1 && k->jleaf == 0 && int_key_type(k->typid) ? sift_v1_att_leaf(lay, k->attno) : NULL;
 	HeadSink   *h;
@@ -155,8 +155,8 @@ head_sink(MemoryContext cx, const SiftV6Spec *spec, SiftV6Rows *rows, Relation h
 }
 
 static void
-rows_fold(const SiftV6Spec *spec, SiftV6Rows *rows, SiftV6Group *totals, struct SiftV6StarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys,
-		  const struct SiftStoreQuals *quals, Snapshot snap, SiftV6ScanStats *stats, SiftV6ChunkFn next_chunk, void *chunk_arg)
+rows_fold(const SiftAggSpec *spec, SiftAggRows *rows, SiftAggGroup *totals, struct SiftAggStarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys,
+		  const struct SiftStoreQuals *quals, Snapshot snap, SiftAggScanStats *stats, SiftAggChunkFn next_chunk, void *chunk_arg)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift v1 rows");
 	const bool	is_table = index == NULL;
@@ -223,15 +223,15 @@ order_rows_end(SiftRowsKeep *keep)
 
 /* the sort of the row Top-N of spec */
 static SiftV1GWalkShape
-rows_shape(const SiftV6Spec *spec)
+rows_shape(const SiftAggSpec *spec)
 {
-	const SiftV6TopKItem *item = &spec->topk_item[0];
+	const SiftAggTopKItem *item = &spec->topk_item[0];
 	return (SiftV1GWalkShape) {.nkeys = spec->nkeys,.key = spec->key,.lead = item->pos,.collid = item->collid,.desc = sort_desc(item),
 		.nulls_first = item->nulls_first,.ties = spec->nkeys > 1 || spec->topk_ties,.rows = spec->topk,.skip = spec->skip_rows,.relid = 1};
 }
 
 static bool
-gorder_rows(const SiftV6Spec *spec, SiftV6Rows *rows, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftV6ScanStats *stats, SiftRowsKeep *keep)
+gorder_rows(const SiftAggSpec *spec, SiftAggRows *rows, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats, SiftRowsKeep *keep)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift v1 gorder");
 	SiftV1GWalkShape sh = rows_shape(spec);
@@ -377,7 +377,7 @@ topn_close(void *src)
 
 /* false: the order cannot answer this run (a condition the heap rows cannot decide, a segment that lacks the order, a walk that reads more than the units): the node sorts the rows of the source */
 static bool
-order_topn_open(EState *estate, const SiftV6TopNSpec *spec, const SiftV6Input *in, const SiftV6Vexpr *quals, List *clauses, SiftV6TopNSource *dst)
+order_topn_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst)
 {
 	const SiftV1GWalkShape sh = {.nkeys = spec->nkeys,.key = spec->key,.collid = spec->collation[0],.desc = spec->order[0].desc,.nulls_first = spec->order[0].nulls_first,
 		.ties = spec->nkeys > 1 || spec->with_ties,.rows = Min(spec->rows, SIFT_CORDER_MAX_ROWS + 1),.skip = spec->skip,.clauses = clauses,.relid = spec->rti};
@@ -407,13 +407,13 @@ order_topn_open(EState *estate, const SiftV6TopNSpec *spec, const SiftV6Input *i
 	s->fetch = sift_table_index_fetch_begin(heap);
 	s->slot = table_slot_create(heap, NULL);
 	index_close(index, NoLock);
-	*dst = (SiftV6TopNSource) {.ops = {.expand = topn_unused,.frontier_next = topn_unused,.scan = topn_scan},.src = s,.seed = topn_seed,.fetch = topn_fetch,.close = topn_close,
+	*dst = (SiftAggTopNSource) {.ops = {.expand = topn_unused,.frontier_next = topn_unused,.scan = topn_scan},.src = s,.seed = topn_seed,.fetch = topn_fetch,.close = topn_close,
 		.fetches = topn_fetches,.skipped = s->w.skipped,.global_order = true};
 	return true;
 }
 
 static double
-order_walk_rows(const SiftV6Spec *spec, double sel)
+order_walk_rows(const SiftAggSpec *spec, double sel)
 {
 	SiftV1Rel	r;
 	SiftV1GWalkShape sh;
@@ -430,8 +430,8 @@ order_walk_rows(const SiftV6Spec *spec, double sel)
 }
 
 static void
-order_scan_rows(const SiftV6Spec *spec, SiftV6Rows *rows, SiftV6Group *totals, struct SiftV6StarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys,
-				const struct SiftStoreQuals *quals, Snapshot snap, SiftV6ScanStats *stats, SiftV6ChunkFn next_chunk, void *chunk_arg, SiftRowsKeep *keep)
+order_scan_rows(const SiftAggSpec *spec, SiftAggRows *rows, SiftAggGroup *totals, struct SiftAggStarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys,
+				const struct SiftStoreQuals *quals, Snapshot snap, SiftAggScanStats *stats, SiftAggChunkFn next_chunk, void *chunk_arg, SiftRowsKeep *keep)
 {
 	if (totals == NULL && star == NULL && next_chunk == NULL && spec->nderive == 0 && gorder_rows(spec, rows, heap, index, keys, nkeys, snap, stats, keep))
 		return;

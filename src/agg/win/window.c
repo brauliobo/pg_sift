@@ -56,13 +56,13 @@ typedef enum WinPartMode
 } WinPartMode;
 
 static bool
-is_key_type(const SiftV6InCol *c)
+is_key_type(const SiftAggInCol *c)
 {
 	return c->type == SVEC_I32 || c->type == SVEC_I64;
 }
 
 static int
-key_slot(SiftV6Input *in, const Var *v, bool partsort)
+key_slot(SiftAggInput *in, const Var *v, bool partsort)
 {
 	const int	text = partsort ? sift_v6_input_add_text(in, v) : -1;
 
@@ -70,7 +70,7 @@ key_slot(SiftV6Input *in, const Var *v, bool partsort)
 }
 
 static bool
-add_keys(SiftV6Input *in, const List *vars, int *slots, uint8 *n, bool partsort)
+add_keys(SiftAggInput *in, const List *vars, int *slots, uint8 *n, bool partsort)
 {
 	*n = 0;
 	if (list_length(vars) > SIFT_WIN_MAX_KEYS)
@@ -134,7 +134,7 @@ bound_value(const List *bound, ParamListInfo params)
 
 /* ORDER BY keys of a window that sorts its partitions: the flags of key j in the private ints */
 static void
-ps_order(const List *ints, SiftV6WindowSpec *out)
+ps_order(const List *ints, SiftAggWindowSpec *out)
 {
 	if (!out->partsort)
 		return;
@@ -143,7 +143,7 @@ ps_order(const List *ints, SiftV6WindowSpec *out)
 }
 
 bool
-sift_v6_window_spec(const List *priv, SiftV6Input *in, ParamListInfo params, SiftV6WindowSpec *out)
+sift_v6_window_spec(const List *priv, SiftAggInput *in, ParamListInfo params, SiftAggWindowSpec *out)
 {
 	const List *ints = list_nth(priv, PRIV_INTS);
 	const List *funcs = list_nth(priv, PRIV_FUNCS);
@@ -153,12 +153,12 @@ sift_v6_window_spec(const List *priv, SiftV6Input *in, ParamListInfo params, Sif
 	const bool	ps = mode != WIN_EXACT;
 	int			f = 0;
 
-	*out = (SiftV6WindowSpec) {.indexoid = (Oid) list_nth_int(ints, 0),.rti = (Index) list_nth_int(ints, 1),.partsort = ps,.regroup = mode == WIN_REGROUP};
+	*out = (SiftAggWindowSpec) {.indexoid = (Oid) list_nth_int(ints, 0),.rti = (Index) list_nth_int(ints, 1),.partsort = ps,.regroup = mode == WIN_REGROUP};
 	out->win.mode = (SiftWinMode) list_nth_int(ints, 2);
 	out->win.limit = SIFT_WIN_NO_LIMIT;
 	if (sift_v6_winx_wanted(funcs))
 	{
-		out->winx = palloc0(sizeof(SiftV6Winx));
+		out->winx = palloc0(sizeof(SiftAggWinx));
 		out->win.n_funcs = (uint16) list_length(funcs);
 		if (!(out->win.mode == SWIN_MODE_WINDOW && topk_func < 0 && add_keys(in, list_nth(priv, PRIV_PART), out->part_slot, &out->win.n_part, ps) &&
 			  add_keys(in, list_nth(priv, PRIV_ORD), out->ord_slot, &out->win.n_ord, ps) && sift_v6_winx_spec(funcs, list_nth_int(ints, 4) != 0, in, out->winx)))
@@ -191,7 +191,7 @@ sift_v6_window_spec(const List *priv, SiftV6Input *in, ParamListInfo params, Sif
 }
 
 void
-sift_v6_window_partsort(SiftV6WindowSpec *spec, const SiftV6Input *in)
+sift_v6_window_partsort(SiftAggWindowSpec *spec, const SiftAggInput *in)
 {
 	SiftWinPsSpec *ps = &spec->ps;
 
@@ -218,7 +218,7 @@ sift_v6_window_partsort(SiftV6WindowSpec *spec, const SiftV6Input *in)
 }
 
 Datum
-sift_v6_window_datum(const SiftV6WindowSpec *s, int f, const SiftWinVal *v)
+sift_v6_window_datum(const SiftAggWindowSpec *s, int f, const SiftWinVal *v)
 {
 	const SiftWinFuncSpec *fs = &s->win.funcs[f];
 
@@ -247,17 +247,17 @@ sift_v6_window_datum(const SiftV6WindowSpec *s, int f, const SiftWinVal *v)
 
 typedef struct Feed
 {
-	SiftV6Source *src;
-	const SiftV6WindowSpec *spec;
+	SiftAggSource *src;
+	const SiftAggWindowSpec *spec;
 	SiftWinCarry *carry;
-	SiftV6Batch b;
+	SiftAggBatch b;
 } Feed;
 
 static bool
 feed_next(void *p, SiftWinBatch *out)
 {
 	Feed	   *fd = p;
-	const SiftV6WindowSpec *s = fd->spec;
+	const SiftAggWindowSpec *s = fd->spec;
 
 	if (!fd->src->next(fd->src, &fd->b))
 		return false;
@@ -281,16 +281,16 @@ feed_skip(void *p, const int64 *part_key, uint8 part_nulls)
 	fd->src->skip(fd->src, part_key, part_nulls);
 }
 
-struct SiftV6WindowRun
+struct SiftAggWindowRun
 {
 	Feed		fd;
 	SiftWindowExec *w;
 };
 
-SiftV6WindowRun *
-sift_v6_window_open(MemoryContext cxt, const SiftV6WindowSpec *spec, SiftV6Source *src, SiftWinCarry *carry, SiftWinEmit emit, void *emit_arg)
+SiftAggWindowRun *
+sift_v6_window_open(MemoryContext cxt, const SiftAggWindowSpec *spec, SiftAggSource *src, SiftWinCarry *carry, SiftWinEmit emit, void *emit_arg)
 {
-	SiftV6WindowRun *r = MemoryContextAllocAligned(cxt, sizeof(SiftV6WindowRun), alignof(SiftV6WindowRun), MCXT_ALLOC_ZERO);
+	SiftAggWindowRun *r = MemoryContextAllocAligned(cxt, sizeof(SiftAggWindowRun), alignof(SiftAggWindowRun), MCXT_ALLOC_ZERO);
 
 	r->fd = (Feed) {.src = src,.spec = spec,.carry = carry};
 	r->w = sift_window_create(cxt, &spec->win, (uint64) work_mem * 1024 / 4, feed_next, src->skip != NULL ? feed_skip : NULL, &r->fd, emit, emit_arg);
@@ -298,19 +298,19 @@ sift_v6_window_open(MemoryContext cxt, const SiftV6WindowSpec *spec, SiftV6Sourc
 }
 
 bool
-sift_v6_window_step(SiftV6WindowRun *r)
+sift_v6_window_step(SiftAggWindowRun *r)
 {
 	return sift_window_step(r->w);
 }
 
 const SiftWinStats *
-sift_v6_window_stats(const SiftV6WindowRun *r)
+sift_v6_window_stats(const SiftAggWindowRun *r)
 {
 	return sift_window_stats(r->w);
 }
 
 void
-sift_v6_window_close(SiftV6WindowRun *r)
+sift_v6_window_close(SiftAggWindowRun *r)
 {
 	sift_window_free(r->w);
 	pfree(r);
@@ -323,7 +323,7 @@ typedef struct WinPlan
 	PlannerInfo *root;
 	RelOptInfo *rel;
 	RelOptInfo *out;
-	const SiftV6RelSource *src;
+	const SiftAggRelSource *src;
 	List	   *part;
 	List	   *ord;
 	List	   *funcs;
@@ -373,7 +373,7 @@ vars_of(WinPlan *p, const List *clauses, bool reverse, List **out)
 static bool
 int_vars(const List *vars)
 {
-	SiftV6InCol c;
+	SiftAggInCol c;
 
 	foreach_ptr(Var, v, (List *) vars)
 		if (!sift_v6_vec_type(v->vartype, v->vartypmod, &c) || !is_key_type(&c))
@@ -462,7 +462,7 @@ vars_of_tlist(const List *tlist)
 
 /* the first rows of each partition the engine reads, when the plan knows them: the K of a ROW_NUMBER <= K constant; 0 for all */
 static uint64
-planned_keep(const WinPlan *p, const SiftV6WindowSpec *spec)
+planned_keep(const WinPlan *p, const SiftAggWindowSpec *spec)
 {
 	for (int i = 0; i < list_length(p->bound); i += 2)
 		if (!IsA(list_nth(p->bound, i), Const))
@@ -473,10 +473,10 @@ planned_keep(const WinPlan *p, const SiftV6WindowSpec *spec)
 static bool
 window_finish(WinPlan *p, List *pathkeys, double rows)
 {
-	SiftV6Input in = p->src->input;
-	SiftV6WindowSpec spec;
-	SiftV6SplitQuals probe;
-	SiftV6Vexpr filters[SIFT_WINX_MAX_FUNCS];
+	SiftAggInput in = p->src->input;
+	SiftAggWindowSpec spec;
+	SiftAggSplitQuals probe;
+	SiftAggVexpr filters[SIFT_WINX_MAX_FUNCS];
 	int			atts[2 * SIFT_WIN_MAX_KEYS];
 	int			n = 0;
 	List	   *priv;
@@ -553,7 +553,7 @@ vars_any(WinPlan *p, const List *clauses, List **vars, List **flags)
 		Var		   *v = clause_var(p->root, sgc, p->rel->relid);
 		bool		desc;
 
-		if (v == NULL || !OidIsValid(get_equality_op_for_ordering_op(sgc->sortop, &desc)) || (sift_v6_class(v->vartype) == SV6C_TEXT && !sift_collate_is_c(v->varcollid)))
+		if (v == NULL || !OidIsValid(get_equality_op_for_ordering_op(sgc->sortop, &desc)) || (sift_v6_class(v->vartype) == SAGG_C_TEXT && !sift_collate_is_c(v->varcollid)))
 			return false;
 		*vars = lappend(*vars, v);
 		if (flags != NULL)
@@ -568,7 +568,7 @@ vars_any(WinPlan *p, const List *clauses, List **vars, List **flags)
  * neither (the rows of a partition are put together first, and the rows leave in no order: a path with no pathkeys, so that PostgreSQL sorts them when the statement wants them sorted).
  */
 static bool
-window_try(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, const SiftV6RelSource *src, const WindowClause *wc, WinPartMode mode)
+window_try(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, const SiftAggRelSource *src, const WindowClause *wc, WinPartMode mode)
 {
 	WinPlan		p = {.root = root,.rel = input_rel,.out = output_rel,.src = src,.mode = SWIN_MODE_WINDOW,.part_mode = mode};
 
@@ -594,7 +594,7 @@ window_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel)
 {
 	const Query *q = root->parse;
 	const WindowClause *wc;
-	SiftV6RelSource *src;
+	SiftAggRelSource *src;
 	int			nsrc;
 
 	if (!q->hasWindowFuncs || q->distinctClause != NIL)
@@ -655,7 +655,7 @@ distinct_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel)
 	const int	nd = list_length(q->distinctClause);
 	const List *keys = q->sortClause == NIL ? q->distinctClause : list_copy_head(q->sortClause, nd);
 	const List *rest = list_copy_tail(q->sortClause, nd);
-	SiftV6RelSource *src;
+	SiftAggRelSource *src;
 	int			nsrc;
 
 	if (!q->hasDistinctOn || q->hasWindowFuncs || (q->sortClause != NIL && list_length(q->sortClause) < nd))
@@ -702,12 +702,12 @@ typedef struct WindowState
 	CustomScanState css;
 	List	   *priv;
 	List	   *quals;
-	SiftV6WindowSpec *spec;		/* of its own allocation: a 128-bit member needs more alignment than a node has */
+	SiftAggWindowSpec *spec;		/* of its own allocation: a 128-bit member needs more alignment than a node has */
 	MemoryContext cx;			/* one run of the engine */
-	SiftV6Source *src;
-	SiftV6WindowRun *run;		/* the engine; NULL while SiftWinx, which computes the window whole, runs it */
-	SiftV6Fifo	fifo;
-	SiftV6Vexpr *filters;		/* SiftWinx: the program of each FILTER clause */
+	SiftAggSource *src;
+	SiftAggWindowRun *run;		/* the engine; NULL while SiftWinx, which computes the window whole, runs it */
+	SiftAggFifo	fifo;
+	SiftAggVexpr *filters;		/* SiftWinx: the program of each FILTER clause */
 	AttrNumber *attnos;			/* the columns fetched for a row: the Vars of the scan tlist */
 	const Var **attvar;
 	Datum	   *fetched;
@@ -732,7 +732,7 @@ window_begin(CustomScanState *node, EState *estate, int eflags)
 	int			i = 0;
 
 	st->priv = cs->custom_private;
-	st->spec = palloc_aligned(sizeof(SiftV6WindowSpec), _Alignof(SiftV6WindowSpec), MCXT_ALLOC_ZERO);
+	st->spec = palloc_aligned(sizeof(SiftAggWindowSpec), _Alignof(SiftAggWindowSpec), MCXT_ALLOC_ZERO);
 	st->quals = list_length(cs->custom_private) > PRIV_BOUND + 1 ? list_nth(cs->custom_private, PRIV_BOUND + 1) : NIL;
 	st->attnos = palloc(list_length(tlist) * sizeof(AttrNumber));
 	st->attvar = palloc(list_length(tlist) * sizeof(Var *));
@@ -860,9 +860,9 @@ window_release(WindowState *st)
 static void
 window_start(WindowState *st, EState *estate)
 {
-	SiftV6Input in;
-	SiftV6Input open_in;
-	SiftV6SplitQuals quals;
+	SiftAggInput in;
+	SiftAggInput open_in;
+	SiftAggSplitQuals quals;
 	bool		compiled,
 				sorted;
 	const bool	is_table = list_nth_int(linitial(st->priv), 6);
@@ -873,7 +873,7 @@ window_start(WindowState *st, EState *estate)
 	st->started = true;
 	sift_v6_input_bind(&in, estate);
 	sift_v6_source_close(source, is_table, NoLock);
-	st->filters = MemoryContextAllocZero(st->cx, SIFT_WINX_MAX_FUNCS * sizeof(SiftV6Vexpr));
+	st->filters = MemoryContextAllocZero(st->cx, SIFT_WINX_MAX_FUNCS * sizeof(SiftAggVexpr));
 	compiled = sift_v6_window_spec(st->priv, &in, estate->es_param_list_info, st->spec) && sift_v6_split_quals(st->cx, NULL, st->quals, st->spec->rti, estate->es_param_list_info, &in, &quals) &&
 		(st->spec->winx == NULL || sift_v6_winx_filters(st->cx, list_nth(st->priv, PRIV_FUNCS), st->spec->rti, estate->es_param_list_info, &in, st->filters));
 	SIFT_INVARIANT(compiled, "the window scan of relation %u is not compiled", st->spec->indexoid);

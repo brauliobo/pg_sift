@@ -35,7 +35,7 @@ static void
 fill(void *arg)
 {
 	Fill	   *f = arg;
-	SiftStarShape sh = {.mode = SV6J_INNER_EQUI,.nkeys = 1,.kcls = {SSC_STR},.budget = UINT64_MAX};
+	SiftStarShape sh = {.mode = SAGG_J_INNER_EQUI,.nkeys = 1,.kcls = {SSC_STR},.budget = UINT64_MAX};
 	SiftStarRow r = row_of(f->bytes, BIG);
 
 	sift_star_dim_init(&f->d, &sh);

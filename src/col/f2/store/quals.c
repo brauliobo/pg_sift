@@ -2,7 +2,7 @@
  * col/f2/store/quals.c - the quals of the scan of a sift_table as the keys of an index scan and as predicates on its leaves (col/f2/store/scan.h), through the one conversion a sift_col index scan
  * uses (sift_col_key_preds). The clauses are those a plan keeps for the scan of an index: a comparison, an IN list or a null test on an INDEX_VAR attribute, which for a table is the attribute of the table.
  * The operand of a comparison is a constant, a parameter or a stable expression: the last two take their value when the scan starts (sift_f2_store_bind_quals), as the runtime keys of an index scan do.
- * The JSON type and key tests (SiftV6Spec.jsonqual) follow as the keys an index scan makes of them, over the leaves of the table's declared paths.
+ * The JSON type and key tests (SiftAggSpec.jsonqual) follow as the keys an index scan makes of them, over the leaves of the table's declared paths.
  */
 #include "postgres.h"
 

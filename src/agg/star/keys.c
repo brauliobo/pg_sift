@@ -111,7 +111,7 @@ empty_push(SiftStarPush push, bool is_int)
 }
 
 bool
-sift_v6_star_push_keys(const SiftV6XDim *xd, const SiftStarDim *d, int k, Relation index, uint32 in_max, ScanKey out, int *n)
+sift_v6_star_push_keys(const SiftAggXDim *xd, const SiftStarDim *d, int k, Relation index, uint32 in_max, ScanKey out, int *n)
 {
 	const AttrNumber att = (AttrNumber) xd->fatt[k];
 	const Oid	typid = xd->ftype[k];

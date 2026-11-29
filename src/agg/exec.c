@@ -48,7 +48,7 @@
 
 /* Arms of equal keys read the same rows: the keys of the scan are constants, so their text tells them apart */
 static uint64
-scan_signature(const SiftV6Spec *spec)
+scan_signature(const SiftAggSpec *spec)
 {
 	/* MEM[MEM-AGG-06]: scan_signature nodeToString buffer (the text of the index quals, freed after it is hashed; was left in the query context for every plan execution) */
 	char	   *text = nodeToString(spec->indexqual);
@@ -59,7 +59,7 @@ scan_signature(const SiftV6Spec *spec)
 }
 
 static void
-begin_index(V6State *st, CustomScanState *node, SiftV6ScanSrc *src, Oid indexoid)
+begin_index(SiftAggState *st, CustomScanState *node, SiftAggScanSrc *src, Oid indexoid)
 {
 	src->ops = sift_store_ops_for_oid(indexoid, false);
 	src->index = index_open(indexoid, AccessShareLock);
@@ -68,7 +68,7 @@ begin_index(V6State *st, CustomScanState *node, SiftV6ScanSrc *src, Oid indexoid
 }
 
 static void
-begin_table(EState *estate, SiftV6ScanSrc *src, Oid tableoid)
+begin_table(EState *estate, SiftAggScanSrc *src, Oid tableoid)
 {
 	src->heap = table_open(tableoid, AccessShareLock);
 	src->ops = sift_store_ops_for_oid(tableoid, true);
@@ -77,7 +77,7 @@ begin_table(EState *estate, SiftV6ScanSrc *src, Oid tableoid)
 }
 
 static void
-begin_star(V6State *st, CustomScanState *node, EState *estate, int eflags)
+begin_star(SiftAggState *st, CustomScanState *node, EState *estate, int eflags)
 {
 	PlanState  *children[SIFT_STAR_MAX_DIMS];
 	int			d = 0;
@@ -93,14 +93,14 @@ begin_star(V6State *st, CustomScanState *node, EState *estate, int eflags)
 
 /* the relation whose columns the scan reads: the index, or the table */
 static Relation
-source_host(const SiftV6ScanSrc *src)
+source_host(const SiftAggScanSrc *src)
 {
 	return src->index != NULL ? src->index : src->heap;
 }
 
 /* After the quarantine net of sift_v6_source_enter, which says why an index is out: an index with no format left service some other way (REINDEX CONCURRENTLY marks the replaced one invalid) */
 static void
-require_formats(const V6State *st)
+require_formats(const SiftAggState *st)
 {
 	for (int k = 0; k < st->nsources; k++)
 		if (st->sources[k].ops == NULL)
@@ -111,9 +111,9 @@ require_formats(const V6State *st)
 
 /* the rows the arm reads come from a scan a cohort can share: of the index alone, of a star join, or of an unnest the format runs for several arms (SiftJsonbOps.unnest_arms) */
 static bool
-fusable_source(const V6State *st)
+fusable_source(const SiftAggState *st)
 {
-	const SiftV6Ext *x = st->spec->ext;
+	const SiftAggExt *x = st->spec->ext;
 
 	if (x != NULL && x->unnest)
 		return st->sources[0].ops->jsonb != NULL && st->sources[0].ops->jsonb->unnest_arms != NULL;
@@ -121,21 +121,21 @@ fusable_source(const V6State *st)
 }
 
 static bool
-v6_fusable(const V6State *st)
+v6_fusable(const SiftAggState *st)
 {
 	return st->sources[0].ops->zone != NULL && st->spec->nparts == 0 && !st->spec->is_table && sift_v6_fuse_batch_quals_ok(st->spec) && fusable_source(st) &&
 		st->spec->par_strategy == 0 && !OidIsValid(st->spec->text_indexoid) && !st->spec->rows && st->spec->topk == 0;
 }
 
 static void
-begin_arm(V6State *st, CustomScanState *node, EState *estate, int eflags)
+begin_arm(SiftAggState *st, CustomScanState *node, EState *estate, int eflags)
 {
-	const SiftV6ScanSrc *src = &st->sources[0];
+	const SiftAggScanSrc *src = &st->sources[0];
 
 	if (!v6_fusable(st))
 		return;
 	st->explain_only = (eflags & EXEC_FLAG_EXPLAIN_ONLY) != 0;
-	st->arm = (SiftV6FuseArm) {.owner = st,.indexoid = st->spec->relid,.snap = estate->es_snapshot,.scan_sig = scan_signature(st->spec),
+	st->arm = (SiftAggFuseArm) {.owner = st,.indexoid = st->spec->relid,.snap = estate->es_snapshot,.scan_sig = scan_signature(st->spec),
 	.parallel = node->ss.ps.plan->parallel_aware || IsParallelWorker(),.param_exec = node->ss.ps.plan->extParam != NULL,.unnest = st->spec->ext != NULL && st->spec->ext->unnest};
 	sift_v6_fuse_describe(&st->arm, src->index, st->spec);
 	sift_v6_fuse_arm_add(estate, &st->arm);
@@ -143,7 +143,7 @@ begin_arm(V6State *st, CustomScanState *node, EState *estate, int eflags)
 
 /* The quals of a parallel scan are constants, parameters or stable expressions of the statement: the participants read the values the leader read when the scan began */
 static void
-begin_par(V6State *st, CustomScanState *node, EState *estate)
+begin_par(SiftAggState *st, CustomScanState *node, EState *estate)
 {
 	for (int k = 0; k < st->nsources; k++)
 	{
@@ -159,7 +159,7 @@ begin_par(V6State *st, CustomScanState *node, EState *estate)
 static void
 v6_begin(CustomScanState *node, EState *estate, int eflags)
 {
-	V6State    *st = (V6State *) node;
+	SiftAggState    *st = (SiftAggState *) node;
 
 	SIFT_TEST_GATE(sift_test_par_gate && IsParallelWorker(), 10);
 	st->spec = sift_v6_spec_unpack(((CustomScan *) node->ss.ps.plan)->custom_private, estate->es_param_list_info);
@@ -169,7 +169,7 @@ v6_begin(CustomScanState *node, EState *estate, int eflags)
 	st->dict_shared0[0] = sift_stat_v[SIFT_STAT_DICT_SHARED_HITS];
 	st->dict_shared0[1] = sift_stat_v[SIFT_STAT_DICT_SHARED_MISSES];
 	st->nsources = Max(st->spec->nparts, 1);
-	st->sources = palloc0(sizeof(SiftV6ScanSrc) * st->nsources);
+	st->sources = palloc0(sizeof(SiftAggScanSrc) * st->nsources);
 	for (int k = 0; k < st->nsources; k++)
 		st->sources[k].spec = sift_v6_spec_of_source(st->spec, k);
 	for (int k = 0; k < st->nsources; k++)
@@ -184,16 +184,16 @@ v6_begin(CustomScanState *node, EState *estate, int eflags)
 			sift_v6_source_enter(st->sources[k].index != NULL ? st->sources[k].index : st->sources[k].heap, st->sources[k].index == NULL, estate->es_snapshot);
 	require_formats(st);
 	if (st->star != NULL && st->nsources == 1)
-		sift_v6_star_fact(st->star, st->spec, &(SiftV6FoundFact) {st->sources[0].ops, st->sources[0].heap, st->sources[0].index, estate->es_snapshot});
+		sift_v6_star_fact(st->star, st->spec, &(SiftAggFoundFact) {st->sources[0].ops, st->sources[0].heap, st->sources[0].index, estate->es_snapshot});
 	begin_arm(st, node, estate, eflags);
 	if (st->spec->par_strategy != 0)
 		begin_par(st, node, estate);
 }
 
 static bool
-v6_serve_projection(V6State *st, Snapshot snap)
+v6_serve_projection(SiftAggState *st, Snapshot snap)
 {
-	SiftV6ScanSrc *src = &st->sources[0];
+	SiftAggScanSrc *src = &st->sources[0];
 
 	if (st->spec->nparts > 0 || st->spec->ext != NULL || OidIsValid(st->spec->text_indexoid))
 		return false;
@@ -207,21 +207,21 @@ v6_serve_projection(V6State *st, Snapshot snap)
 }
 
 /* The groups of an arm, to be filled by the pass that serves it */
-static SiftV6ScanArm
-arm_groups(V6State *st, EState *estate)
+static SiftAggScanArm
+arm_groups(SiftAggState *st, EState *estate)
 {
 	if (st->gcx == NULL)
 		st->gcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg v6 groups");
 	st->group = sift_v6_group_new(st->spec, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
 	st->ran = true;
-	return (SiftV6ScanArm) {.spec = st->spec,.group = st->group,.stats = &st->stats};
+	return (SiftAggScanArm) {.spec = st->spec,.group = st->group,.stats = &st->stats};
 }
 
 /* The keys of the pass: those of the leader when every arm has them, else the rest of the quals with the lead key in the union of the values of the arms (each arm takes its own by its gate) */
 static ScanKey
-pass_keys(V6State *st, const SiftV6FuseCohort *c, List *quals, int *nkeys)
+pass_keys(SiftAggState *st, const SiftAggFuseCohort *c, List *quals, int *nkeys)
 {
-	const SiftV6ScanSrc *src = &st->sources[0];
+	const SiftAggScanSrc *src = &st->sources[0];
 	IndexRuntimeKeyInfo *rtkeys = NULL;
 	ScanKey		keys;
 	int			nrt = 0;
@@ -235,7 +235,7 @@ pass_keys(V6State *st, const SiftV6FuseCohort *c, List *quals, int *nkeys)
 
 /* The dimensions of a star join of an arm, read for the pass: false when they need more than one pass or join no fact row (the arm then scans alone) */
 static bool
-star_fits_pass(V6State *owner)
+star_fits_pass(SiftAggState *owner)
 {
 	if (owner->star == NULL)
 		return true;
@@ -247,7 +247,7 @@ star_fits_pass(V6State *owner)
 
 /* An arm of the cohort whose star join cannot share the pass: it leaves the cohort and scans alone, its groups ready when its node is asked */
 static void
-run_alone(V6State *owner, EState *estate)
+run_alone(SiftAggState *owner, EState *estate)
 {
 	sift_v6_fuse_detach(&owner->arm);
 	if (owner->gcx == NULL)
@@ -258,11 +258,11 @@ run_alone(V6State *owner, EState *estate)
 
 /* The pass over, the dimensions of each arm are closed and its groups done */
 static void
-finish_arms(const SiftV6FuseCohort *c, const SiftV6ScanArm *arms)
+finish_arms(const SiftAggFuseCohort *c, const SiftAggScanArm *arms)
 {
 	for (int i = 0; i < c->narms; i++)
 	{
-		V6State    *owner = c->arms[i]->owner;
+		SiftAggState    *owner = c->arms[i]->owner;
 
 		if (owner->star != NULL)
 			exec_star_finish(owner);
@@ -272,16 +272,16 @@ finish_arms(const SiftV6FuseCohort *c, const SiftV6ScanArm *arms)
 
 /* One pass of the unnests of the arms: an arm whose columns the shared read could not take read the index on its own, and leaves the cohort */
 static void
-run_fused_unnest(V6State *st, SiftV6FuseCohort *c, EState *estate)
+run_fused_unnest(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 {
-	const SiftV6ScanSrc *src = &st->sources[0];
-	SiftV6ScanArm *arms = palloc(c->narms * sizeof(SiftV6ScanArm));
+	const SiftAggScanSrc *src = &st->sources[0];
+	SiftAggScanArm *arms = palloc(c->narms * sizeof(SiftAggScanArm));
 	bool		alone[SIFT_AGG_FUSE_MAX_ARMS];
 
 	for (int i = 0; i < c->narms; i++)
 	{
 		arms[i] = arm_groups(c->arms[i]->owner, estate);
-		arms[i].star = ((V6State *) c->arms[i]->owner)->star;
+		arms[i].star = ((SiftAggState *) c->arms[i]->owner)->star;
 	}
 	src->ops->jsonb->unnest_arms(c, arms, src->heap, src->index, estate->es_snapshot, alone);
 	finish_arms(c, arms);
@@ -292,11 +292,11 @@ run_fused_unnest(V6State *st, SiftV6FuseCohort *c, EState *estate)
 
 /* One pass for the arms of the cohort that this node leads: the groups of each are done when its node is asked */
 static void
-v6_run_fused(V6State *st, SiftV6FuseCohort *c, EState *estate)
+v6_run_fused(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 {
-	const SiftV6ScanSrc *src = &st->sources[0];
-	V6State    *alone[SIFT_AGG_FUSE_MAX_ARMS];
-	SiftV6ScanArm *arms;
+	const SiftAggScanSrc *src = &st->sources[0];
+	SiftAggState    *alone[SIFT_AGG_FUSE_MAX_ARMS];
+	SiftAggScanArm *arms;
 	List	   *common = NIL;
 	List	   *quals;
 	const int	narms = c->narms;
@@ -318,11 +318,11 @@ v6_run_fused(V6State *st, SiftV6FuseCohort *c, EState *estate)
 	}
 	quals = c->same_keys ? NIL : sift_v6_fuse_union_quals(c, src->index, &common);
 	keys = pass_keys(st, c, quals, &nkeys);
-	arms = palloc(c->narms * sizeof(SiftV6ScanArm));
+	arms = palloc(c->narms * sizeof(SiftAggScanArm));
 	for (int i = 0; i < c->narms; i++)
 	{
-		V6State    *owner = c->arms[i]->owner;
-		SiftV6Spec *pass_spec;
+		SiftAggState    *owner = c->arms[i]->owner;
+		SiftAggSpec *pass_spec;
 		struct SiftClause *gate;
 
 		arms[i] = arm_groups(owner, estate);
@@ -340,16 +340,16 @@ v6_run_fused(V6State *st, SiftV6FuseCohort *c, EState *estate)
 static bool
 proj_stream_next(void *arg, Datum *values, bool *isnull)
 {
-	V6State    *st = arg;
+	SiftAggState    *st = arg;
 
 	return st->proj_ops->next(&st->proj, values, isnull);
 }
 
 /* one scan of the rows of a source, with the hits of the text query of the plan */
 static void
-scan_rows_with_text(V6State *st, SiftV6ScanSrc *src, Snapshot snap, SiftV6StarRun *star)
+scan_rows_with_text(SiftAggState *st, SiftAggScanSrc *src, Snapshot snap, SiftAggStarRun *star)
 {
-	SiftV6Text *text = exec_text_begin(st);
+	SiftAggText *text = exec_text_begin(st);
 
 	src->ops->order->scan_rows(src->spec, st->rows, st->group, star, src->heap, src->index, src->keys, src->nkeys, src->quals, snap, &st->stats,
 							   text ? sift_v6_text_chunk : NULL, text, &src->keep);
@@ -358,7 +358,7 @@ scan_rows_with_text(V6State *st, SiftV6ScanSrc *src, Snapshot snap, SiftV6StarRu
 
 /* the rows of one source: once for each pass of the dimensions of a join (one when they all fit work_mem) */
 static void
-v6_scan_rows(V6State *st, SiftV6ScanSrc *src, Snapshot snap)
+v6_scan_rows(SiftAggState *st, SiftAggScanSrc *src, Snapshot snap)
 {
 	SiftStarOpen open;
 	uint32		pass = 0;
@@ -383,7 +383,7 @@ v6_scan_rows(V6State *st, SiftV6ScanSrc *src, Snapshot snap)
 
 /* the aggregates of the whole set: the one row of the group the scan folded every row it kept into */
 static void
-v6_totals(V6State *st)
+v6_totals(SiftAggState *st)
 {
 	const int	n = st->spec->naggs;
 
@@ -394,7 +394,7 @@ v6_totals(V6State *st)
 }
 
 static void
-v6_run_rows(V6State *st, EState *estate)
+v6_run_rows(SiftAggState *st, EState *estate)
 {
 	const int64 skip = sift_v6_offset_value(st->spec->skip, st->css.ss.ps.ps_ExprContext);
 
@@ -406,7 +406,7 @@ v6_run_rows(V6State *st, EState *estate)
 		st->group = sift_v6_rows_totals_new(st->gcx, st->spec);
 	for (int k = 0; k < st->nsources; k++)
 	{
-		SiftV6ScanSrc   *src = &st->sources[k];
+		SiftAggScanSrc   *src = &st->sources[k];
 
 		sift_v6_rows_source(st->rows, k);
 		src->keep.cx = estate->es_query_cxt;
@@ -424,16 +424,16 @@ v6_run_rows(V6State *st, EState *estate)
 
 /* the next winner of a row Top-N: its columns from the heap row at its address, in the partition it came from (fetched when the node gives a column of it), or from what the heap of winners and the scan kept of it */
 static bool
-v6_next_row(V6State *st, TupleTableSlot *slot)
+v6_next_row(SiftAggState *st, TupleTableSlot *slot)
 {
-	const SiftV6Spec *spec = st->spec;
+	const SiftAggSpec *spec = st->spec;
 	ItemPointerData tid;
 	bool		again = false,
 				dead = false;
 	uint32		source;
 	uint64		addr;
 	int			i = 0;
-	const SiftV6ScanSrc *src;
+	const SiftAggScanSrc *src;
 
 	if (!sift_v6_rows_next(st->rows, &source, &addr))
 		return false;
@@ -443,12 +443,12 @@ v6_next_row(V6State *st, TupleTableSlot *slot)
 	st->stats.global_order_fetches += src->fetch != NULL && st->stats.global_order_reads > 0;
 	foreach_node(TargetEntry, te, ((CustomScan *) st->css.ss.ps.plan)->custom_scan_tlist)
 	{
-		const SiftV6RowOut *out = &spec->out[i];
-		const AttrNumber attno = out->from != SV6OUT_HEAP ? 0 : sift_v6_spec_source_attno(spec, (int) source, ((Var *) te->expr)->varattno);
+		const SiftAggRowOut *out = &spec->out[i];
+		const AttrNumber attno = out->from != SAGG_OUT_HEAP ? 0 : sift_v6_spec_source_attno(spec, (int) source, ((Var *) te->expr)->varattno);
 
-		if (out->from == SV6OUT_HEAP)
+		if (out->from == SAGG_OUT_HEAP)
 			slot->tts_values[i] = slot_getattr(src->fetch_slot, attno, &slot->tts_isnull[i]);
-		else if (out->from == SV6OUT_KEY)
+		else if (out->from == SAGG_OUT_KEY)
 			slot->tts_values[i] = sift_v6_rows_key(st->rows, out->at, &slot->tts_isnull[i]);
 		else
 		{
@@ -461,10 +461,10 @@ v6_next_row(V6State *st, TupleTableSlot *slot)
 }
 
 static void
-v6_run_scan(V6State *st, EState *estate)
+v6_run_scan(SiftAggState *st, EState *estate)
 {
 	MemoryContext old = MemoryContextSwitchTo(estate->es_query_cxt);
-	SiftV6FuseCohort *c;
+	SiftAggFuseCohort *c;
 
 	for (int k = 0; k < st->nsources; k++)
 	{
@@ -505,7 +505,7 @@ v6_run_scan(V6State *st, EState *estate)
 
 /* One run of the node in 16 feeds the foreground averages the maintenance pacer decides by (core/maint/pacer.h) */
 static void
-v6_run(V6State *st, EState *estate)
+v6_run(SiftAggState *st, EState *estate)
 {
 	TimestampTz t0;
 	const bool	sampled = sift_pacer_fg_sample_begin(&t0);
@@ -517,7 +517,7 @@ v6_run(V6State *st, EState *estate)
 
 /* A parallel node with its shared block runs the participants' scan; a Gather that made no block (no worker could start) leaves the node to the serial run */
 static bool
-v6_parallel(const V6State *st)
+v6_parallel(const SiftAggState *st)
 {
 	return st->par != NULL && sift_v6_par_node_attached(st->par);
 }
@@ -525,7 +525,7 @@ v6_parallel(const V6State *st)
 static bool
 v6_group_next(void *arg, TupleTableSlot *slot)
 {
-	V6State    *st = arg;
+	SiftAggState    *st = arg;
 
 	if (v6_parallel(st))
 		return sift_v6_par_node_next(st->par, slot->tts_values, slot->tts_isnull);
@@ -540,7 +540,7 @@ v6_group_next(void *arg, TupleTableSlot *slot)
 static TupleTableSlot *
 v6_next(ScanState *ss)
 {
-	V6State    *st = (V6State *) ss;
+	SiftAggState    *st = (SiftAggState *) ss;
 	TupleTableSlot *slot = ss->ss_ScanTupleSlot;
 
 	if (!v6_parallel(st) && !st->ran)
@@ -574,11 +574,11 @@ v6_exec(CustomScanState *node)
 }
 
 static void
-v6_fetch_end(V6State *st)
+v6_fetch_end(SiftAggState *st)
 {
 	for (int k = 0; k < st->nsources; k++)
 	{
-		SiftV6ScanSrc   *src = &st->sources[k];
+		SiftAggScanSrc   *src = &st->sources[k];
 
 		if (src->fetch == NULL)
 			continue;
@@ -591,9 +591,9 @@ v6_fetch_end(V6State *st)
 
 /* the counters of sift.stats() a scan adds when it ends: the ones of its EXPLAIN ANALYZE */
 static void
-v6_fold_stats(const V6State *st)
+v6_fold_stats(const SiftAggState *st)
 {
-	SiftV6ParSummary ps = {0};
+	SiftAggParSummary ps = {0};
 	uint64		spills = 0,
 				spill_bytes;
 	uint32		dim_hits = 0,
@@ -623,7 +623,7 @@ v6_fold_stats(const V6State *st)
 
 /* The sorts the heaps of ORDER BY .. LIMIT moved to past work_mem end before their context goes */
 static void
-v6_heaps_end(const V6State *st)
+v6_heaps_end(const SiftAggState *st)
 {
 	if (st->topk != NULL)
 		sift_v6_topk_run_end(st->topk);
@@ -635,7 +635,7 @@ v6_heaps_end(const V6State *st)
 
 /* the end of a run: its parallel node, its sorts, fetches and GPU, its groups and the contexts of the run; the bytes the groups' context held */
 static Size
-v6_run_end(V6State *st)
+v6_run_end(SiftAggState *st)
 {
 	Size		peak;
 
@@ -659,7 +659,7 @@ v6_run_end(V6State *st)
 static void
 v6_end(CustomScanState *node)
 {
-	V6State    *st = (V6State *) node;
+	SiftAggState    *st = (SiftAggState *) node;
 
 	v6_fold_stats(st);
 	/* MEM[MEM-AGG-06]: v6_end teardown (the heap the groups of the query peaked at goes back to the system: sift_mem_release_os with the bytes of the groups context; was never trimmed) */
@@ -680,11 +680,11 @@ v6_end(CustomScanState *node)
 static void
 v6_rescan(CustomScanState *node)
 {
-	V6State    *st = (V6State *) node;
+	SiftAggState    *st = (SiftAggState *) node;
 
 	(void) v6_run_end(st);
 	st->rows = NULL;
-	st->gpu = (SiftV6Gpu) {0};
+	st->gpu = (SiftAggGpu) {0};
 	st->part_at = 0;
 	st->ran = false;
 	st->star_passes = 0;
@@ -698,15 +698,15 @@ v6_rescan(CustomScanState *node)
 	st->topk = NULL;
 	st->order = NULL;
 	st->sweep = NULL;
-	st->stats = (SiftV6ScanStats) {0};
+	st->stats = (SiftAggScanStats) {0};
 	sift_v6_fuse_detach(&st->arm);
 }
 
 /* the groups the heaps of the top-N left out: the node's, or those of every participant of a parallel run */
 static uint64
-topk_dropped(const V6State *st)
+topk_dropped(const SiftAggState *st)
 {
-	SiftV6ParSummary ps = {0};
+	SiftAggParSummary ps = {0};
 
 	if (st->par != NULL)
 		sift_v6_par_node_summary(st->par, &ps);
@@ -716,8 +716,8 @@ topk_dropped(const V6State *st)
 static void
 v6_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 {
-	V6State    *st = (V6State *) node;
-	SiftExplainStatsV6 ex = {.group_mode = "salted-ht"};
+	SiftAggState    *st = (SiftAggState *) node;
+	SiftAggExplainStats ex = {.group_mode = "salted-ht"};
 	uint32		dim_hits,
 				dim_built;
 
@@ -800,31 +800,31 @@ v6_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 static Size
 v6_par_estimate(CustomScanState *node, ParallelContext *pcxt)
 {
-	return sift_v6_par_node_estimate(((V6State *) node)->par, pcxt);
+	return sift_v6_par_node_estimate(((SiftAggState *) node)->par, pcxt);
 }
 
 static void
 v6_par_initialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
 {
-	sift_v6_par_node_initialize(((V6State *) node)->par, pcxt, coordinate);
+	sift_v6_par_node_initialize(((SiftAggState *) node)->par, pcxt, coordinate);
 }
 
 static void
 v6_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
 {
-	sift_v6_par_node_reinitialize(((V6State *) node)->par, pcxt, coordinate);
+	sift_v6_par_node_reinitialize(((SiftAggState *) node)->par, pcxt, coordinate);
 }
 
 static void
 v6_par_worker(CustomScanState *node, shm_toc *toc, void *coordinate)
 {
-	sift_v6_par_node_worker(((V6State *) node)->par, coordinate);
+	sift_v6_par_node_worker(((SiftAggState *) node)->par, coordinate);
 }
 
 static void
 v6_par_shutdown(CustomScanState *node)
 {
-	V6State    *st = (V6State *) node;
+	SiftAggState    *st = (SiftAggState *) node;
 
 	if (st->par != NULL)
 		sift_v6_par_node_shutdown(st->par);
@@ -847,7 +847,7 @@ static const CustomExecMethods v6_exec_methods = {
 static Node *
 v6_create_state(CustomScan *cscan)
 {
-	V6State    *st = (V6State *) newNode(sizeof(V6State), T_CustomScanState);
+	SiftAggState    *st = (SiftAggState *) newNode(sizeof(SiftAggState), T_CustomScanState);
 
 	st->css.methods = &v6_exec_methods;
 	return (Node *) st;

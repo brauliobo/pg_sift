@@ -175,7 +175,7 @@ typedef struct DimHost
 
 /* the columns of the input that hold k and ts, and the parts sorted by them */
 static bool
-sorted_input(SiftV6Input *in, const Idiom *id)
+sorted_input(SiftAggInput *in, const Idiom *id)
 {
 	const int	ks = sift_v6_input_add_var(in, id->dim_k);
 	const int	ts = sift_v6_input_add_var(in, id->dim_ts);
@@ -191,7 +191,7 @@ sorted_input(SiftV6Input *in, const Idiom *id)
 static bool
 sorted_table(const RangeTblEntry *rte, const Idiom *id)
 {
-	SiftV6Input in;
+	SiftAggInput in;
 	Relation	tbl;
 
 	if (!sift_v6_rel_ordered(rte->relid, true))
@@ -205,7 +205,7 @@ sorted_table(const RangeTblEntry *rte, const Idiom *id)
 static bool
 sorted_index(const IndexOptInfo *ix, const Idiom *id)
 {
-	SiftV6Input in;
+	SiftAggInput in;
 
 	if (ix->hypothetical || ix->indpred != NIL || !sift_v6_rel_ordered(ix->indexoid, false))
 		return false;
@@ -350,10 +350,10 @@ asof_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 /* the batches of dim in the order of its parts, as the (k, ts) rows the merge reads */
 typedef struct DimFeed
 {
-	SiftV6Source *src;
+	SiftAggSource *src;
 	int			kslot;
 	int			tslot;
-	SiftV6Batch b;
+	SiftAggBatch b;
 	int64		key[SIFT_VEC_LEN];
 	int64		ts[SIFT_VEC_LEN];
 	uint64		tag[SIFT_VEC_LEN];
@@ -377,7 +377,7 @@ typedef enum AsofPhase
 	ASOF_DONE
 } AsofPhase;
 
-typedef struct V6Asof
+typedef struct AggAsof
 {
 	CustomScanState css;
 	SiftAsofSpec spec;
@@ -413,12 +413,12 @@ typedef struct V6Asof
 	bool	   *nulls;
 	Datum	   *dvals;
 	bool	   *dnulls;
-} V6Asof;
+} AggAsof;
 
 static void
 asof_begin(CustomScanState *node, EState *estate, int eflags)
 {
-	V6Asof	   *st = (V6Asof *) node;
+	AggAsof	   *st = (AggAsof *) node;
 	const CustomScan *cs = (const CustomScan *) node->ss.ps.plan;
 	const List *ints = linitial(cs->custom_private);
 	int			at;
@@ -512,7 +512,7 @@ int_datum(Oid typid, Datum d)
 
 /* the sort of the fact rows that do not arrive in the order of (k, ts), the NULLs last */
 static Tuplesortstate *
-sort_begin(V6Asof *st)
+sort_begin(AggAsof *st)
 {
 	const AttrNumber cols[2] = {st->fact_k, st->fact_ts};
 	const Oid	typs[2] = {st->ktyp, st->tstyp};
@@ -544,7 +544,7 @@ fact_cmp(int64 ak, bool aknull, int64 ats, bool atsnull, int64 bk, bool bknull, 
 
 /* The key and time of a fact row, and whether the row follows the last one that arrived in order (it then joins the run); the first row that does not ends the run */
 static bool
-fact_in_order(V6Asof *st, TupleTableSlot *slot)
+fact_in_order(AggAsof *st, TupleTableSlot *slot)
 {
 	const bool	knull = slot->tts_isnull[st->fact_k - 1],
 				tsnull = slot->tts_isnull[st->fact_ts - 1];
@@ -563,7 +563,7 @@ fact_in_order(V6Asof *st, TupleTableSlot *slot)
 
 /* the input over dim: the columns of its table, or of its index */
 static void
-dim_input(const V6Asof *st, SiftV6Input *in)
+dim_input(const AggAsof *st, SiftAggInput *in)
 {
 	Relation	rel = st->is_table ? table_open(st->indexoid, AccessShareLock) : index_open(st->indexoid, AccessShareLock);
 
@@ -576,9 +576,9 @@ dim_input(const V6Asof *st, SiftV6Input *in)
 
 
 static Merge
-merge_open(V6Asof *st, EState *estate)
+merge_open(AggAsof *st, EState *estate)
 {
-	SiftV6Input in;
+	SiftAggInput in;
 	Var		   *kvar = makeVar(1, st->dim_k, st->ktyp, -1, InvalidOid, 0);
 	Var		   *tvar = makeVar(1, st->dim_ts, st->tstyp, -1, InvalidOid, 0);
 	Merge		m = {.feed = MemoryContextAllocZero(st->cx, sizeof(DimFeed))};
@@ -593,7 +593,7 @@ merge_open(V6Asof *st, EState *estate)
 }
 
 static void
-merge_close(V6Asof *st, Merge *m)
+merge_close(AggAsof *st, Merge *m)
 {
 	const SiftAsofStats *s = sift_asof_stats(m->stream);
 
@@ -607,7 +607,7 @@ merge_close(V6Asof *st, Merge *m)
 
 /* The join row of one fact row, in the scan slot: the match in dim and the columns it gives; false when an inner join has none */
 static bool
-merge_row(V6Asof *st, Merge *m, TupleTableSlot *slot)
+merge_row(AggAsof *st, Merge *m, TupleTableSlot *slot)
 {
 	TupleTableSlot *out = st->css.ss.ss_ScanTupleSlot;
 	MemoryContext old;
@@ -643,7 +643,7 @@ merge_row(V6Asof *st, Merge *m, TupleTableSlot *slot)
 }
 
 static void
-asof_start(V6Asof *st, EState *estate)
+asof_start(AggAsof *st, EState *estate)
 {
 	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg v6 run");
 	st->row_cx = AllocSetContextCreate(st->cx, "sift agg v6 tuple", ALLOCSET_SMALL_SIZES);
@@ -655,7 +655,7 @@ asof_start(V6Asof *st, EState *estate)
 
 /* the sort of the rows that did not arrive in order is done: they are merged against dim read again */
 static void
-asof_sorted(V6Asof *st, EState *estate)
+asof_sorted(AggAsof *st, EState *estate)
 {
 	merge_close(st, &st->merge);
 	st->merge = (Merge) {0};
@@ -676,7 +676,7 @@ asof_sorted(V6Asof *st, EState *estate)
 static TupleTableSlot *
 asof_next(ScanState *ss)
 {
-	V6Asof	   *st = (V6Asof *) ss;
+	AggAsof	   *st = (AggAsof *) ss;
 	EState	   *estate = ss->ps.state;
 
 	if (st->phase == ASOF_IDLE)
@@ -730,7 +730,7 @@ asof_exec(CustomScanState *node)
 }
 
 static void
-asof_release(V6Asof *st)
+asof_release(AggAsof *st)
 {
 	if (st->merge.stream != NULL)
 		merge_close(st, &st->merge);
@@ -747,7 +747,7 @@ asof_release(V6Asof *st)
 static void
 asof_end(CustomScanState *node)
 {
-	V6Asof	   *st = (V6Asof *) node;
+	AggAsof	   *st = (AggAsof *) node;
 
 	asof_release(st);
 	ExecDropSingleTupleTableSlot(st->fslot);
@@ -758,7 +758,7 @@ asof_end(CustomScanState *node)
 static void
 asof_rescan(CustomScanState *node)
 {
-	V6Asof	   *st = (V6Asof *) node;
+	AggAsof	   *st = (AggAsof *) node;
 
 	asof_release(st);
 	if (node->ss.ps.chgParam != NULL)
@@ -770,7 +770,7 @@ asof_rescan(CustomScanState *node)
 static void
 asof_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 {
-	V6Asof	   *st = (V6Asof *) node;
+	AggAsof	   *st = (AggAsof *) node;
 	SiftAsofStats s = st->stats;
 
 	sift_v6_explain_index(es, st->indexoid, st->is_table);
@@ -803,7 +803,7 @@ static const CustomExecMethods asof_exec_methods = {
 static Node *
 asof_create_state(CustomScan *cscan)
 {
-	V6Asof	   *st = (V6Asof *) newNode(sizeof(V6Asof), T_CustomScanState);
+	AggAsof	   *st = (AggAsof *) newNode(sizeof(AggAsof), T_CustomScanState);
 
 	st->css.methods = &asof_exec_methods;
 	st->css.slotOps = &TTSOpsVirtual;

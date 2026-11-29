@@ -14,7 +14,7 @@
 #include "agg/win/window.h"
 
 static double
-rows_held(const SiftV6WindowSpec *spec, double rows)
+rows_held(const SiftAggWindowSpec *spec, double rows)
 {
 	const SiftWinTopK *t = &spec->win.topk;
 
@@ -22,7 +22,7 @@ rows_held(const SiftV6WindowSpec *spec, double rows)
 }
 
 bool
-sift_v6_window_whole_fits(const SiftV6WindowSpec *spec, const SiftV6Input *in, double rows)
+sift_v6_window_whole_fits(const SiftAggWindowSpec *spec, const SiftAggInput *in, double rows)
 {
 	double		row_bytes = sizeof(uint64);
 
@@ -32,7 +32,7 @@ sift_v6_window_whole_fits(const SiftV6WindowSpec *spec, const SiftV6Input *in, d
 }
 
 Cost
-sift_v6_window_whole_cost(const SiftV6WindowSpec *spec, double rows)
+sift_v6_window_whole_cost(const SiftAggWindowSpec *spec, double rows)
 {
 	const double held = Max(rows_held(spec, rows), 2.0);
 

@@ -45,7 +45,7 @@ key_op(SiftProjOp op, int nvals, SiftKeyOp *out)
 
 /* The sort column of the projection the predicate is on, as a column of the key: -1 when it is on none that a cell of the key can be compared with */
 static int
-key_column(const SiftProjSpec *spec, const SiftV6ProjSeek *s, const SiftProjPred *p)
+key_column(const SiftProjSpec *spec, const SiftAggProjSeek *s, const SiftProjPred *p)
 {
 	for (int k = 0; k < s->ks.ncols; k++)
 	{
@@ -69,7 +69,7 @@ key_vals(const SiftProjPred *p)
 }
 
 bool
-sift_v6_proj_seek_plan(const SiftProjPartSpec *pps, const SiftProjSpec *spec, const SiftProjPred *p, int n, SiftV6ProjSeek *out)
+sift_v6_proj_seek_plan(const SiftProjPartSpec *pps, const SiftProjSpec *spec, const SiftProjPred *p, int n, SiftAggProjSeek *out)
 {
 	SiftKeyPred *kp = palloc(Max(n, 1) * sizeof(SiftKeyPred));
 	int			nkp = 0;

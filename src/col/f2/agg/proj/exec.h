@@ -12,13 +12,13 @@
 #include "col/f2/proj/proj.h"
 
 /* false: no projection answers the statement, read the relation (nothing was changed); true: the groups are in out, allocated in cx. h->preds are the statement's predicates. */
-extern bool sift_v6_proj_serve_agg(const SiftV6ProjHost *h, const SiftV6Spec *spec, MemoryContext cx, SiftProjResult *out);
+extern bool sift_v6_proj_serve_agg(const SiftAggProjHost *h, const SiftAggSpec *spec, MemoryContext cx, SiftProjResult *out);
 
 /* The same for a Sift Aggregate node over a sift_col index: the host and its predicates are made from the index, its heap and the keys of the scan */
-extern bool sift_v6_proj_serve(const SiftV6Spec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, MemoryContext cx, SiftProjResult *out);
+extern bool sift_v6_proj_serve(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, MemoryContext cx, SiftProjResult *out);
 
 /* The same for a Sift Aggregate node over a sift_table: the host is the table, which has no heap, and its predicates are those of keys */
-extern bool sift_v6_proj_serve_table(const SiftV6Spec *spec, Relation rel, ScanKey keys, int nkeys, Snapshot snap, MemoryContext cx, SiftProjResult *out);
+extern bool sift_v6_proj_serve_table(const SiftAggSpec *spec, Relation rel, ScanKey keys, int nkeys, Snapshot snap, MemoryContext cx, SiftProjResult *out);
 
 /* The next group as the Datums of the keys then the aggregates; false after the last */
 extern bool sift_v6_proj_next(SiftProjResult *r, Datum *values, bool *isnull);

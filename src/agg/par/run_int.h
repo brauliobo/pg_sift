@@ -55,12 +55,12 @@ typedef struct ParSizes
 	size_t		state_want;
 } ParSizes;
 
-struct SiftV6ParScan
+struct SiftAggParScan
 {
-	const SiftV6Spec *spec;
-	SiftV6Group *g;
-	SiftV6Rows *rows;
-	SiftV6ScanStats *stats;
+	const SiftAggSpec *spec;
+	SiftAggGroup *g;
+	SiftAggRows *rows;
+	SiftAggScanStats *stats;
 	Relation	index;
 	SiftPinWin *win;
 	ParShape	sh;
@@ -80,17 +80,17 @@ struct SiftV6ParScan
 typedef struct ParKind
 {
 	/* Whether the statement is of this kind: fills the shape and the leaves (first: the leaf of each attribute; NULL when only the shape is asked for) */
-	bool		(*shape) (const SiftV6Spec *sp, const int *first, ParShape *sh);
+	bool		(*shape) (const SiftAggSpec *sp, const int *first, ParShape *sh);
 	void		(*sizes) (const ParShape *sh, uint32 groups_est, uint64 rows, int nthreads, ParSizes *sz);
 	/* The operator, in the arenas; NULL with err set when it does not fit them. The leaves are read through the hooks that take p */
-	void	   *(*create) (SiftV6ParScan *p, SiftParArenas *ar, uint64 rows, SiftErr *err);
+	void	   *(*create) (SiftAggParScan *p, SiftParArenas *ar, uint64 rows, SiftErr *err);
 	const SiftParOps *ops;
 	/* The leader, once the window exists (NULL: nothing to set up): what the window tracks of the granules the kind needs */
-	void		(*setup) (SiftV6ParScan *p);
+	void		(*setup) (SiftAggParScan *p);
 	/* The leader, before a granule of the window is fed (NULL: none is left out): whether no row of it can be in the answer */
-	bool		(*skip) (SiftV6ParScan *p, uint32 job);
+	bool		(*skip) (SiftAggParScan *p, uint32 job);
 	/* The leader, after a run that every row went through: the answer into the groups or rows of the statement (NULL: the operator's finish did it) */
-	void		(*done) (SiftV6ParScan *p);
+	void		(*done) (SiftAggParScan *p);
 	/* The operator hands what it folded to the leader when memory runs out (the rest of the items go to the scan); else the whole window is replayed */
 	bool		drains;
 	/* What the threads find joins what the scan found exactly (the K best rows of both are the K best of all): rows the scan read itself are no reason to replay the granules of the window */
@@ -103,22 +103,22 @@ extern const ParKind par_kind_rows;
 
 extern int	par_add_leaf(ParShape *sh, int leaf, bool codes);
 static inline int
-par_leaf_of(const int *first, const SiftV6Col *c)
+par_leaf_of(const int *first, const SiftAggCol *c)
 {
 	return first != NULL ? first[c->attno] : 0;
 }
 
 /* A column that reads as itself: no derivation, no JSON key, no scale */
-extern bool par_plain_col(const SiftV6Col *c);
+extern bool par_plain_col(const SiftAggCol *c);
 
 /* The aggregate that counts or sums: COUNT(*), COUNT(column), SUM and AVG of an int2 or int4 column or of length() of a text column (the sums of sh, and the leaves it reads, which cannot hold a NULL for a thread); false for any other */
-extern bool par_count_sum_of(const SiftV6Agg *a, const SiftV6Spec *sp, const int *first, ParShape *sh);
+extern bool par_count_sum_of(const SiftAggCall *a, const SiftAggSpec *sp, const int *first, ParShape *sh);
 
 /* Whether the column c is a key or an argument the threads read (a plain column, or one the spec computes by a derive of a plain column and plain conditions), with its leaves added to the shape, and to the ones in which a NULL is not for a thread */
-extern bool par_src_of(ParShape *sh, const SiftV6Spec *sp, const int *first, const SiftV6Col *c, ParSrc *s);
+extern bool par_src_of(ParShape *sh, const SiftAggSpec *sp, const int *first, const SiftAggCol *c, ParSrc *s);
 
 /* The keys of the statement: integer or text columns (ktext tells which) the threads read, with their sources in key_src */
-extern bool par_keys_of(const SiftV6Spec *sp, const int *first, ParShape *sh);
+extern bool par_keys_of(const SiftAggSpec *sp, const int *first, ParShape *sh);
 
 /* The rows of a granule that a thread folds, and their leaves decoded */
 typedef struct ParLoad
@@ -134,7 +134,7 @@ typedef struct ParLoad
 extern bool par_load(const ParShape *sh, const SiftPinSlot *sl, SiftArena *scratch, SiftErr *err, ParLoad *ld);
 
 /* qual.c: whether the quals of the spec that no scan key says are ones a thread runs (added to sh, with their leaves), and the rows of ld they leave */
-extern bool par_quals_of(const SiftV6Spec *sp, const int *first, ParShape *sh);
+extern bool par_quals_of(const SiftAggSpec *sp, const int *first, ParShape *sh);
 extern bool par_quals_apply(const ParShape *sh, ParLoad *ld, SiftArena *scratch, SiftErr *err);
 extern bool par_arena_full(SiftArena *a, SiftErr *err);
 extern bool par_serial(SiftErr *err, const char *why);

@@ -27,7 +27,7 @@ raising_attno(int attno)
 	return sift_v6_vatt_raises(attno);
 }
 
-/* the read of a member of a document by a path (SiftV6Col.jmember), its virtual attribute past the leaves */
+/* the read of a member of a document by a path (SiftAggCol.jmember), its virtual attribute past the leaves */
 static int
 member_read(int attno)
 {
@@ -39,7 +39,7 @@ member_read(int attno)
  * that the scan reads by a path, which raises for a value that is no number
  */
 static int
-raising_read(const SiftV6Col *c)
+raising_read(const SiftAggCol *c)
 {
 	if (c->jmember > 0)
 		return member_read(sift_v6_col_input_attno(c));
@@ -50,7 +50,7 @@ raising_read(const SiftV6Col *c)
 
 /* the FILTER of the aggregate is the presence of the one key it reads a value of that raises: a row the FILTER drops has not the key, so no value to convert */
 static bool
-filter_is_presence(const SiftV6Spec *s, int fclause, const Bitmapset *own)
+filter_is_presence(const SiftAggSpec *s, int fclause, const Bitmapset *own)
 {
 	const List *quals = list_nth(s->filter, fclause - 1);
 	const OpExpr *op = list_length(quals) == 1 ? linitial(quals) : NULL;
@@ -72,15 +72,15 @@ short_circuits(Node *n, void *context)
 
 typedef struct Reads
 {
-	const SiftV6Spec *s;
+	const SiftAggSpec *s;
 	Bitmapset  *leaves;
-	bool		inputs;			/* an expression of SiftV6Spec.pgexpr, whose Vars are its inputs: the inputs read, not the reads */
+	bool		inputs;			/* an expression of SiftAggSpec.pgexpr, whose Vars are its inputs: the inputs read, not the reads */
 	const List *ints;			/* inputs: the ints of the item, which say what each input is */
 	bool		guarded;		/* a read counts as always made because a test of its key comes first: the scan raises it in the order of its columns, not of the expression */
 } Reads;
 
 static void
-note_col(const SiftV6Spec *s, Bitmapset **leaves, const SiftV6Col *c)
+note_col(const SiftAggSpec *s, Bitmapset **leaves, const SiftAggCol *c)
 {
 	const int	read = raising_read(c);
 
@@ -99,7 +99,7 @@ note_var(Reads *r, const Var *v)
 	else if (raising_attno(v->varattno))
 		r->leaves = bms_add_member(r->leaves, sift_v6_vatt_leaf(v->varattno));
 	else if (v->varattno >= SIFT_AGG_ELEM_VATT && v->varattno < SIFT_AGG_ELEM_VATT + SIFT_AGG_XELEM_COLS)
-		note_col(r->s, &r->leaves, &(SiftV6Col) {.typid = v->vartype,.src = SV6SRC_ELEM,.slot = v->varattno - SIFT_AGG_ELEM_VATT});
+		note_col(r->s, &r->leaves, &(SiftAggCol) {.typid = v->vartype,.src = SAGG_SRC_ELEM,.slot = v->varattno - SIFT_AGG_ELEM_VATT});
 }
 
 /* the Vars of an expression whose conversion can raise: a key of a document as a type, a member of a map */
@@ -120,19 +120,19 @@ reads_raising_var(Node *n, Reads *r)
 	return n != NULL && !IsA(n, Var) && expression_tree_walker(n, reads_raising_var, r);
 }
 
-/* the read that raises of an input of an SiftV6Spec.pgexpr item (attno, c), -1: none */
+/* the read that raises of an input of an SiftAggSpec.pgexpr item (attno, c), -1: none */
 static int
-input_read(int attno, const SiftV6Col *c)
+input_read(int attno, const SiftAggCol *c)
 {
 	return sift_v6_vatt_is_member(attno) ? member_read(attno) : raising_attno(attno) ? sift_v6_vatt_leaf(attno) : raising_read(c);
 }
 
-/* the read that raises of input idx (1-based) of an SiftV6Spec.pgexpr item, -1: none */
+/* the read that raises of input idx (1-based) of an SiftAggSpec.pgexpr item, -1: none */
 static int
 input_leaf(const List *ints, int idx)
 {
 	const int	i = 1 + (idx - 1) * SIFT_AGG_PGX_INTS;
-	const SiftV6Col in = {.typid = (Oid) list_nth_int(ints, i + 1),.src = (SiftV6Src) list_nth_int(ints, i + 3),.slot = list_nth_int(ints, i + 4)};
+	const SiftAggCol in = {.typid = (Oid) list_nth_int(ints, i + 1),.src = (SiftAggSrc) list_nth_int(ints, i + 3),.slot = list_nth_int(ints, i + 4)};
 
 	return input_read(list_nth_int(ints, i), &in);
 }
@@ -216,7 +216,7 @@ always_reads(Node *n, Reads *r)
 }
 
 static Bitmapset *
-expr_leaves(const SiftV6Spec *s, const Expr *e)
+expr_leaves(const SiftAggSpec *s, const Expr *e)
 {
 	Reads		r = {s};
 
@@ -229,7 +229,7 @@ expr_leaves(const SiftV6Spec *s, const Expr *e)
  * keeps, raises as PostgreSQL does only for a read the first conjunct makes on every row (filtered: a clause reads another)
  */
 static Bitmapset *
-filter_leaves(const SiftV6Spec *s, bool *filtered, bool *guarded)
+filter_leaves(const SiftAggSpec *s, bool *filtered, bool *guarded)
 {
 	Bitmapset  *leaves = NULL;
 
@@ -248,10 +248,10 @@ filter_leaves(const SiftV6Spec *s, bool *filtered, bool *guarded)
 
 /* the reads that raise of a column an aggregate takes: its own, or of a derived one those of what the derivation computes it from */
 static void
-note_arg(const SiftV6Spec *s, Bitmapset **own, Bitmapset **derived, const SiftV6Col *c)
+note_arg(const SiftAggSpec *s, Bitmapset **own, Bitmapset **derived, const SiftAggCol *c)
 {
-	const SiftV6Derive *d = c->derive > 0 ? &s->derive[c->derive - 1] : NULL;
-	SiftV6PgItem it;
+	const SiftAggDerive *d = c->derive > 0 ? &s->derive[c->derive - 1] : NULL;
+	SiftAggPgItem it;
 
 	if (d == NULL)
 		note_col(s, own, c);
@@ -272,7 +272,7 @@ note_arg(const SiftV6Spec *s, Bitmapset **own, Bitmapset **derived, const SiftV6
 
 /* the reads that raise the first conjunct of FILTER clause f makes on every row: PostgreSQL meets their error there before the aggregate casts anything */
 static Bitmapset *
-filter_always(const SiftV6Spec *s, int f)
+filter_always(const SiftAggSpec *s, int f)
 {
 	Reads		always = {s};
 
@@ -280,9 +280,9 @@ filter_always(const SiftV6Spec *s, int f)
 	return always.leaves;
 }
 
-/* FILTER clause f raises no error of its own: neither the clause nor an expression the scan computes for it (SiftV6Spec.pgexpr) applies a function that may raise */
+/* FILTER clause f raises no error of its own: neither the clause nor an expression the scan computes for it (SiftAggSpec.pgexpr) applies a function that may raise */
 static bool
-filter_quiet(const SiftV6Spec *s, int f)
+filter_quiet(const SiftAggSpec *s, int f)
 {
 	if (contain_leaked_vars(list_nth(s->filter, f - 1)))
 		return false;
@@ -298,7 +298,7 @@ filter_quiet(const SiftV6Spec *s, int f)
  * and the FILTER raises nothing of its own, which the scan would meet before the cast of an earlier row. A derivation computes its value from the column for every row
  */
 static bool
-filter_misses_raise(const V6Plan *p, const SiftV6Agg *a, const Bitmapset *own, const Bitmapset *derived)
+filter_misses_raise(const AggPlan *p, const SiftAggCall *a, const Bitmapset *own, const Bitmapset *derived)
 {
 	const Bitmapset *always = filter_always(&p->spec, a->fclause);
 
@@ -320,9 +320,9 @@ converted(const List *made, int read, Oid type)
 
 /* the leaves the scan converts outside its quals, for the rows it keeps: the keys, the arguments and what is computed from them */
 static Bitmapset *
-read_leaves(const V6Plan *p, bool *filtered, bool *computed, bool *guarded)
+read_leaves(const AggPlan *p, bool *filtered, bool *computed, bool *guarded)
 {
-	const SiftV6Spec *s = &p->spec;
+	const SiftAggSpec *s = &p->spec;
 	List	   *made = NIL;
 	Bitmapset  *leaves = filter_leaves(s, filtered, guarded);
 
@@ -354,7 +354,7 @@ read_leaves(const V6Plan *p, bool *filtered, bool *computed, bool *guarded)
 			*guarded |= always.guarded;
 			for (int i = 1; i < list_length(ints); i += SIFT_AGG_PGX_INTS)
 			{
-				const SiftV6Col in = {.typid = (Oid) list_nth_int(ints, i + 1),.src = (SiftV6Src) list_nth_int(ints, i + 3),.slot = list_nth_int(ints, i + 4)};
+				const SiftAggCol in = {.typid = (Oid) list_nth_int(ints, i + 1),.src = (SiftAggSrc) list_nth_int(ints, i + 3),.slot = list_nth_int(ints, i + 4)};
 				const int	read = input_read(list_nth_int(ints, i), &in);
 				const bool	every = bms_is_member(1 + (i - 1) / SIFT_AGG_PGX_INTS, always.leaves);
 
@@ -372,7 +372,7 @@ read_leaves(const V6Plan *p, bool *filtered, bool *computed, bool *guarded)
 
 /* the batch quals other than the one that casts raise no error (their functions are leakproof): the cast's error is the first PostgreSQL raises, whichever row it is */
 static bool
-others_quiet(const SiftV6Spec *s)
+others_quiet(const SiftAggSpec *s)
 {
 	foreach_ptr(Node, q, s->vqual)
 		if (expr_leaves(s, (const Expr *) q) == NULL && contain_leaked_vars(q))
@@ -382,12 +382,12 @@ others_quiet(const SiftV6Spec *s)
 
 /* a join of dimensions that drops fact rows after the scan converted them: an inner, semi, anti or right one, or a condition of the join no key says (a format may raise the cast of a WHERE clause at once, as PostgreSQL tests the quals of the fact table before the join, and hold the errors of the reads of its rows until they reach the groups, SiftJsonbOps.raise_in_groups) */
 static bool
-join_drops_rows(const SiftV6Ext *x)
+join_drops_rows(const SiftAggExt *x)
 {
 	bool		drops = x != NULL && x->resid != NIL;
 
 	for (int d = 0; x != NULL && d < x->ndims; d++)
-		drops |= x->dim[d].mode != SV6J_LEFT_EQUI && x->dim[d].mode != SV6J_FULL_EQUI;
+		drops |= x->dim[d].mode != SAGG_J_LEFT_EQUI && x->dim[d].mode != SAGG_J_FULL_EQUI;
 	return drops;
 }
 
@@ -419,14 +419,14 @@ tested_before(PlannerInfo *root, const List *clauses, const List *casts, const R
 
 /* the column reads a leaf of leaves as another type than type */
 static bool
-reads_else(const SiftV6Col *c, const Bitmapset *leaves, Oid type)
+reads_else(const SiftAggCol *c, const Bitmapset *leaves, Oid type)
 {
 	return raising_read(c) >= 0 && bms_is_member(raising_read(c), leaves) && c->typid != type;
 }
 
 /* every read of the leaves outside the WHERE converts as the clauses that cast them do (to type): a row raises the one error, whichever read PostgreSQL meets first */
 static bool
-reads_as(const SiftV6Spec *s, const Bitmapset *leaves, Oid type)
+reads_as(const SiftAggSpec *s, const Bitmapset *leaves, Oid type)
 {
 	bool		filtered = false,
 				guarded = false;
@@ -460,14 +460,14 @@ casts_last(PlannerInfo *root, const List *clauses, const List *casts)
  * does for the rows of one key, whichever of them comes first
  */
 static Bitmapset *
-conversions(const SiftV6Spec *s, const Bitmapset *reads)
+conversions(const SiftAggSpec *s, const Bitmapset *reads)
 {
 	Bitmapset  *out = NULL;
 	int			r = -1;
 
 	while ((r = bms_next_member(reads, r)) >= 0)
 	{
-		const SiftV6Col c = r < SIFT_AGG_JVIRT_SPAN ? (SiftV6Col) {0} : sift_v6_member_col(s, SIFT_AGG_JMEMBER_VATT + r - SIFT_AGG_JVIRT_SPAN);
+		const SiftAggCol c = r < SIFT_AGG_JVIRT_SPAN ? (SiftAggCol) {0} : sift_v6_member_col(s, SIFT_AGG_JMEMBER_VATT + r - SIFT_AGG_JVIRT_SPAN);
 
 		out = bms_add_member(out, r < SIFT_AGG_JVIRT_SPAN ? r : SIFT_AGG_JVIRT_SPAN + (c.jsonb_cast ? (int) c.typid : 0));
 	}
@@ -480,9 +480,9 @@ conversions(const SiftV6Spec *s, const Bitmapset *reads)
  * time, and its reads convert as the clause does
  */
 static bool
-one_error(const V6Plan *p, const Bitmapset *other, const Bitmapset *cast_reads)
+one_error(const AggPlan *p, const Bitmapset *other, const Bitmapset *cast_reads)
 {
-	const SiftV6Spec *s = &p->spec;
+	const SiftAggSpec *s = &p->spec;
 	const bool	rows_first = p->ops->jsonb->raise_after_quals && (p->xseed == NULL || !p->xseed->unnest);
 
 	return (rows_first && bms_num_members(conversions(s, bms_difference(other, cast_reads))) <= 1) || bms_is_subset(conversions(s, other), conversions(s, cast_reads));
@@ -493,7 +493,7 @@ one_error(const V6Plan *p, const Bitmapset *other, const Bitmapset *cast_reads)
  * which the scan runs after the casts
  */
 static bool
-rows_raise(const V6Plan *p, const List *casts)
+rows_raise(const AggPlan *p, const List *casts)
 {
 	bool		batch = p->xseed != NULL && p->xseed->unnest && p->ops->jsonb->unnest_raise_rows;
 
@@ -504,7 +504,7 @@ rows_raise(const V6Plan *p, const List *casts)
 
 /* the clauses of the table and the casts among them: those the scan tests before it casts, the batch quals and the tests of the elements but the casts left out when the rows raise (rows_raise) */
 static List *
-tested_first(const V6Plan *p, const List *casts, bool raise)
+tested_first(const AggPlan *p, const List *casts, bool raise)
 {
 	List	   *out = NIL;
 
@@ -538,7 +538,7 @@ tested_after(PlannerInfo *root, const List *clauses, const RestrictInfo *ri, con
 
 /* PostgreSQL tests the elements after every cast, as a row read from the heap is tested (rows_raise) */
 static bool
-tests_after_casts(const V6Plan *p, const List *casts)
+tests_after_casts(const AggPlan *p, const List *casts)
 {
 	bool		after = true;
 
@@ -549,9 +549,9 @@ tests_after_casts(const V6Plan *p, const List *casts)
 }
 
 bool
-sift_v6_json_cast_order_ok(V6Plan *p)
+sift_v6_json_cast_order_ok(AggPlan *p)
 {
-	const SiftV6Spec *s = &p->spec;
+	const SiftAggSpec *s = &p->spec;
 	bool		filtered = false,
 				computed = false,
 				guarded = false;

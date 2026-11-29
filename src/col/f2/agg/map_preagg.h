@@ -14,14 +14,14 @@
 #include "agg/vet.h"
 #include "col/f2/sink/sink.h"
 
-typedef struct SiftV6MapPreagg SiftV6MapPreagg;
+typedef struct SiftAggMapPreagg SiftAggMapPreagg;
 
 struct UnRun;
 
 /* The state for one scan of the elements of the open run u into the groups of its pipe; NULL when the statement is not one the cubes of the elements can answer */
-extern SiftV6MapPreagg *sift_v6_map_preagg_begin(struct UnRun *u);
+extern SiftAggMapPreagg *sift_v6_map_preagg_begin(struct UnRun *u);
 /* A SiftF2GranSink: true when the granule was answered and is not to be read */
 extern bool sift_v6_map_preagg_try_granule(void *arg, const SiftF2GranOffer *offer);
-extern void sift_v6_map_preagg_end(SiftV6MapPreagg *m);
+extern void sift_v6_map_preagg_end(SiftAggMapPreagg *m);
 
 #endif							/* SIFT_COL_F2_AGG_MAP_PREAGG_H */

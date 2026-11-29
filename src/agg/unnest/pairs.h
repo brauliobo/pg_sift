@@ -16,7 +16,7 @@
 typedef struct SiftUnPairs SiftUnPairs;
 
 /* Pairs for pipe, whose fact slots are the ncols columns of the row and then the nel columns of the element (their types are those of the pipe); the columns of the element in the bits of eused are the ones the pairs gather */
-extern SiftUnPairs *sift_un_pairs_new(MemoryContext cx, SiftV6Pipe *pipe, int ncols, int nel, uint32 eused);
+extern SiftUnPairs *sift_un_pairs_new(MemoryContext cx, SiftAggPipe *pipe, int ncols, int nel, uint32 eused);
 /* The index lists of the next pairs, SIFT_VEC_LEN of them at most: what sift_unnest_expand fills */
 extern uint32 *sift_un_pairs_pidx(SiftUnPairs *p);
 extern uint32 *sift_un_pairs_eidx(SiftUnPairs *p);

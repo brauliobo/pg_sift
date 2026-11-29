@@ -12,15 +12,15 @@
 #include "col/am.h"
 
 void
-sift_v6_vet_begin(SiftV6Vet *v, Relation heap, Snapshot snap, SiftV6ScanStats *stats)
+sift_v6_vet_begin(SiftAggVet *v, Relation heap, Snapshot snap, SiftAggScanStats *stats)
 {
-	*v = (SiftV6Vet) {.heap = heap,.snap = snap,.stats = stats,.vm_blk = InvalidBlockNumber};
+	*v = (SiftAggVet) {.heap = heap,.snap = snap,.stats = stats,.vm_blk = InvalidBlockNumber};
 	v->fetch = sift_table_index_fetch_begin(heap);
 	v->slot = table_slot_create(heap, NULL);
 }
 
 void
-sift_v6_vet_end(SiftV6Vet *v)
+sift_v6_vet_end(SiftAggVet *v)
 {
 	if (BufferIsValid(v->vmbuf))
 		ReleaseBuffer(v->vmbuf);
@@ -29,7 +29,7 @@ sift_v6_vet_end(SiftV6Vet *v)
 }
 
 bool
-sift_v6_vet_fetch(SiftV6Vet *v, uint64 addr)
+sift_v6_vet_fetch(SiftAggVet *v, uint64 addr)
 {
 	ItemPointerData tid;
 	bool		again = false,
@@ -40,7 +40,7 @@ sift_v6_vet_fetch(SiftV6Vet *v, uint64 addr)
 }
 
 static bool
-row_visible(SiftV6Vet *v, uint64 addr)
+row_visible(SiftAggVet *v, uint64 addr)
 {
 	ItemPointerData tid;
 
@@ -60,7 +60,7 @@ row_visible(SiftV6Vet *v, uint64 addr)
 }
 
 uint16
-sift_v6_vet_mask(SiftV6Vet *v, const uint64 *tid, int off, bool visible, int n, SiftBatchSel *bs)
+sift_v6_vet_mask(SiftAggVet *v, const uint64 *tid, int off, bool visible, int n, SiftBatchSel *bs)
 {
 	const int	words = (n + 63) / 64;
 	uint16		active = 0;
@@ -83,7 +83,7 @@ sift_v6_vet_mask(SiftV6Vet *v, const uint64 *tid, int off, bool visible, int n, 
 }
 
 static bool
-ctid_in(SiftV6Vet *v, uint64 lo, uint64 hi, uint64 addr)
+ctid_in(SiftAggVet *v, uint64 lo, uint64 hi, uint64 addr)
 {
 	ItemPointerData tid;
 	BlockNumber blk;
@@ -104,7 +104,7 @@ ctid_in(SiftV6Vet *v, uint64 lo, uint64 hi, uint64 addr)
 }
 
 uint16
-sift_v6_tid_mask(SiftV6Vet *v, uint64 lo, uint64 hi, const uint64 *tid, int off, int n, SiftBatchSel *bs)
+sift_v6_tid_mask(SiftAggVet *v, uint64 lo, uint64 hi, const uint64 *tid, int off, int n, SiftBatchSel *bs)
 {
 	const int	words = (n + 63) / 64;
 	uint16		active = 0;

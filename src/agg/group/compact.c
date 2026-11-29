@@ -16,7 +16,7 @@
 #define CMP_ROWS_MAX	(UINT64CONST(1) << 31)	/* the rows at which a sum of 32-bit values, or a count of 32 bits, may pass its width */
 #define CMP_MAX_KW		4
 
-static void compact_flush(SiftV6Group *g, V6Set *set, bool spill);
+static void compact_flush(SiftAggGroup *g, AggSet *set, bool spill);
 
 static uint8
 int_width(Oid t)
@@ -25,23 +25,23 @@ int_width(Oid t)
 }
 
 static bool
-agg_fits(const SiftV6Agg *a)
+agg_fits(const SiftAggCall *a)
 {
 	const Oid	t = a->arg.typid;
-	const SiftV6Class cls = sift_v6_col_class(&a->arg);
+	const SiftAggClass cls = sift_v6_col_class(&a->arg);
 
 	if (a->fclause != 0 || a->nxcols != 0)
 		return false;
 	switch (a->kind)
 	{
-		case SV6_COUNT_STAR:
+		case SAGG_COUNT_STAR:
 			return true;
-		case SV6_COUNT_DISTINCT:
-			return (cls == SV6C_I32 || cls == SV6C_I64 || cls == SV6C_BOOL) && t != NUMERICOID;
-		case SV6_COUNT:
+		case SAGG_COUNT_DISTINCT:
+			return (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL) && t != NUMERICOID;
+		case SAGG_COUNT:
 			return t == BOOLOID || t == INT2OID || t == INT4OID || t == INT8OID;
-		case SV6_SUM:
-		case SV6_AVG:
+		case SAGG_SUM:
+		case SAGG_AVG:
 			return t == INT2OID || t == INT4OID;
 		default:
 			return false;
@@ -50,7 +50,7 @@ agg_fits(const SiftV6Agg *a)
 
 /* The numbers of the strings of the codes of the dictionary of a batch: kept while the batches are of the same part, else made again */
 static void
-codes_of_part(SiftCompact *c, const SiftV6Group *g, const SiftKeyDict *kd)
+codes_of_part(SiftCompact *c, const SiftAggGroup *g, const SiftKeyDict *kd)
 {
 	if (kd->gen != 0 && kd->gen == c->map_gen && kd->d.n == c->map_n)
 		return;
@@ -75,7 +75,7 @@ codes_of_part(SiftCompact *c, const SiftV6Group *g, const SiftKeyDict *kd)
 /* ---- the table ---- */
 
 static uint64
-cap_for(const SiftV6Group *g, int sw)
+cap_for(const SiftAggGroup *g, int sw)
 {
 	const uint64 slot_bytes = (uint64) sw * sizeof(uint64);
 	const uint64 room = g->budget / 4 / slot_bytes;
@@ -89,7 +89,7 @@ cap_for(const SiftV6Group *g, int sw)
 
 /* The layout of the key in the table: one integer, or the packed key of the set, or a word for each key column (the integers as they are, the text as its number) */
 static bool
-key_plan(const SiftV6Spec *spec, const V6Set *set, SiftCompact *c)
+key_plan(const SiftAggSpec *spec, const AggSet *set, SiftCompact *c)
 {
 	c->strk = -1;
 	if (set->packed)
@@ -115,7 +115,7 @@ key_plan(const SiftV6Spec *spec, const V6Set *set, SiftCompact *c)
 	{
 		const Oid	t = spec->key[set->kidx[i]].typid;
 
-		if (sift_v6_class(t) == SV6C_TEXT && c->strk < 0)
+		if (sift_v6_class(t) == SAGG_C_TEXT && c->strk < 0)
 			c->strk = i;
 		else if (int_width(t) == 0 && t != NUMERICOID)
 			return false;
@@ -126,9 +126,9 @@ key_plan(const SiftV6Spec *spec, const V6Set *set, SiftCompact *c)
 
 /* Whether the set has a compact table, whatever the state of the scan: what the table would be, in c */
 static bool
-compact_plan(const SiftV6Group *g, const V6Set *set, SiftCompact *c)
+compact_plan(const SiftAggGroup *g, const AggSet *set, SiftCompact *c)
 {
-	const SiftV6Spec *spec = g->spec;
+	const SiftAggSpec *spec = g->spec;
 
 	if (spec->nsets != 0 || g->nfilters != 0 || set->nk == 0 || set->ht.lock_at != 0 || g->gkeys != NULL)
 		return false;
@@ -136,7 +136,7 @@ compact_plan(const SiftV6Group *g, const V6Set *set, SiftCompact *c)
 	{
 		if (!agg_fits(&spec->agg[j]))
 			return false;
-		c->nsum += spec->agg[j].kind == SV6_SUM || spec->agg[j].kind == SV6_AVG;
+		c->nsum += spec->agg[j].kind == SAGG_SUM || spec->agg[j].kind == SAGG_AVG;
 	}
 	c->has_gid = g->ndist > 0;
 	if (!key_plan(spec, set, c) || !cmp_layout(c, set->packed))
@@ -145,7 +145,7 @@ compact_plan(const SiftV6Group *g, const V6Set *set, SiftCompact *c)
 }
 
 bool
-v6g_compact_eligible(const SiftV6Group *g, const V6Set *set)
+v6g_compact_eligible(const SiftAggGroup *g, const AggSet *set)
 {
 	SiftCompact c = {0};
 
@@ -153,9 +153,9 @@ v6g_compact_eligible(const SiftV6Group *g, const V6Set *set)
 }
 
 static SiftCompact *
-compact_new(const SiftV6Group *g, const V6Set *set)
+compact_new(const SiftAggGroup *g, const AggSet *set)
 {
-	const SiftV6Spec *spec = g->spec;
+	const SiftAggSpec *spec = g->spec;
 	SiftCompact *c;
 
 	if (g->dist_put != NULL || g->spilled || set->ht.count != 0 || set->spill != NULL)
@@ -169,7 +169,7 @@ compact_new(const SiftV6Group *g, const V6Set *set)
 	}
 	c->word = MemoryContextAlloc(g->cx, Max(spec->naggs, 1) * sizeof(int8));
 	for (int j = 0, w = 0; j < spec->naggs; j++)
-		c->word[j] = spec->agg[j].kind == SV6_SUM || spec->agg[j].kind == SV6_AVG ? (int8) w++ : -1;
+		c->word[j] = spec->agg[j].kind == SAGG_SUM || spec->agg[j].kind == SAGG_AVG ? (int8) w++ : -1;
 	if (c->strk >= 0 && c->kw >= 2)
 		c->rowk = MemoryContextAlloc(g->cx, (Size) SIFT_VEC_LEN * c->kw * sizeof(uint64));
 	cmp_init(c, cap_for(g, c->sw));
@@ -178,19 +178,19 @@ compact_new(const SiftV6Group *g, const V6Set *set)
 
 /* whether the batch is one the table holds exactly: every argument of its aggregates has a value in every row, and no sum can pass 62 bits */
 static bool
-compact_takes(const SiftCompact *c, const SiftV6Group *g, const SiftBatchSel *bs, SiftVec *const *argvec)
+compact_takes(const SiftCompact *c, const SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec)
 {
 	if ((c->nsum > 0 || c->cnt_hi) && c->rows + bs->n_raw >= CMP_ROWS_MAX)
 		return false;
 	for (int j = 0; j < g->spec->naggs; j++)
-		if (g->spec->agg[j].kind != SV6_COUNT_STAR && g->spec->agg[j].kind != SV6_COUNT_DISTINCT && !argvec[j]->all_valid)
+		if (g->spec->agg[j].kind != SAGG_COUNT_STAR && g->spec->agg[j].kind != SAGG_COUNT_DISTINCT && !argvec[j]->all_valid)
 			return false;
 	return true;
 }
 
 /* The number of the string of row r of a text key vector */
 static uint32
-text_id(SiftCompact *c, const SiftV6Group *g, const SiftVec *kv, uint16 r)
+text_id(SiftCompact *c, const SiftAggGroup *g, const SiftVec *kv, uint16 r)
 {
 	if (kv->type == SVEC_DICT32)
 	{
@@ -206,7 +206,7 @@ text_id(SiftCompact *c, const SiftV6Group *g, const SiftVec *kv, uint16 r)
 
 /* The key words and hash of the rows of the batch (g->ikey, g->hash): false when a row has a NULL column and the table has no room for the flags */
 static bool
-key_rows(SiftCompact *c, SiftV6Group *g, const V6Set *set, SiftVec *const *keyvec, uint16 n)
+key_rows(SiftCompact *c, SiftAggGroup *g, const AggSet *set, SiftVec *const *keyvec, uint16 n)
 {
 	SiftVec    *kvs[SIFT_PACK_MAX_KEYS];
 
@@ -286,7 +286,7 @@ compact_str_fits(const SiftCompact *c, const SiftVec *kv, const uint16 *sel, uin
 }
 
 bool
-v6g_compact_batch(SiftV6Group *g, V6Set *set, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
+v6g_compact_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
 {
 	SiftCompact *c = set->cmp;
 	const SiftVec *sum_vec[CMP_MAX_WORDS];
@@ -365,13 +365,13 @@ v6g_compact_batch(SiftV6Group *g, V6Set *set, const SiftBatchSel *bs, SiftVec *c
 /* ---- the groups ---- */
 
 uint64
-v6g_compact_count(const V6Set *set, const uint64 *slot)
+v6g_compact_count(const AggSet *set, const uint64 *slot)
 {
 	return cmp_count(set->cmp, slot);
 }
 
 void
-v6g_compact_each(const V6Set *set, V6CompactFn fn, void *arg)
+v6g_compact_each(const AggSet *set, AggCompactFn fn, void *arg)
 {
 	const SiftCompact *c = set->cmp;
 
@@ -383,15 +383,15 @@ v6g_compact_each(const V6Set *set, V6CompactFn fn, void *arg)
 }
 
 void
-v6g_compact_acc(const SiftV6Group *g, const V6Set *set, const uint64 *slot, V6Acc *acc)
+v6g_compact_acc(const SiftAggGroup *g, const AggSet *set, const uint64 *slot, AggAcc *acc)
 {
 	const SiftCompact *c = set->cmp;
 
 	for (int j = 0; j < g->spec->naggs; j++)
 	{
-		acc[j] = (V6Acc) {.n = (int64) cmp_count(c, slot)};
-		if (g->spec->agg[j].kind == SV6_COUNT_DISTINCT)
-			acc[j] = (V6Acc) {.v0 = c->dv == NULL ? 0 : c->dv[(uint64) g->dslot[j] * c->ngid + slot[c->gidw]]};
+		acc[j] = (AggAcc) {.n = (int64) cmp_count(c, slot)};
+		if (g->spec->agg[j].kind == SAGG_COUNT_DISTINCT)
+			acc[j] = (AggAcc) {.v0 = c->dv == NULL ? 0 : c->dv[(uint64) g->dslot[j] * c->ngid + slot[c->gidw]]};
 		else if (c->word[j] >= 0)
 			v6acc_set_i128(&acc[j], sift_i128_of_i64((int64) slot[c->sum0 + c->word[j]]));
 	}
@@ -428,7 +428,7 @@ slot_text(const SiftCompact *c, const uint64 *slot, int64 id, const char **p, ui
 }
 
 void
-v6g_compact_key_datums(const SiftV6Group *g, const V6Set *set, const uint64 *slot, Datum *values, bool *isnull, uint32 want)
+v6g_compact_key_datums(const SiftAggGroup *g, const AggSet *set, const uint64 *slot, Datum *values, bool *isnull, uint32 want)
 {
 	const SiftCompact *c = set->cmp;
 
@@ -458,7 +458,7 @@ v6g_compact_key_datums(const SiftV6Group *g, const V6Set *set, const uint64 *slo
 }
 
 void
-v6g_compact_dist(V6Set *set, int dk, uint32 gid, uint64 count)
+v6g_compact_dist(AggSet *set, int dk, uint32 gid, uint64 count)
 {
 	SiftCompact *c = set->cmp;
 
@@ -468,14 +468,14 @@ v6g_compact_dist(V6Set *set, int dk, uint32 gid, uint64 count)
 }
 
 void
-v6g_compact_defer_flush(V6Set *set)
+v6g_compact_defer_flush(AggSet *set)
 {
 	set->cmp->flush_after = true;
 }
 
 /* The slots of the groups by number */
 static void
-by_gid_make(SiftCompact *c, const V6Set *set)
+by_gid_make(SiftCompact *c, const AggSet *set)
 {
 	if (c->by_n == c->ngid && c->by_gid != NULL)
 		return;
@@ -491,7 +491,7 @@ by_gid_make(SiftCompact *c, const V6Set *set)
 }
 
 static void
-key_bytes(const SiftCompact *c, const V6Set *set, const uint64 *slot, StringInfo buf, uint64 *nulls)
+key_bytes(const SiftCompact *c, const AggSet *set, const uint64 *slot, StringInfo buf, uint64 *nulls)
 {
 	*nulls = 0;
 	for (int i = 0; i < set->nk; i++)
@@ -515,7 +515,7 @@ key_bytes(const SiftCompact *c, const V6Set *set, const uint64 *slot, StringInfo
 }
 
 void
-v6g_compact_rowkey(V6Set *set, uint32 gid, V6RowKey *rk)
+v6g_compact_rowkey(AggSet *set, uint32 gid, AggRowKey *rk)
 {
 	SiftCompact *c = set->cmp;
 	const uint64 *slot;
@@ -530,16 +530,16 @@ v6g_compact_rowkey(V6Set *set, uint32 gid, V6RowKey *rk)
 		rk->len = set->owner->kbuf.len;
 	}
 	else if (c->kw == 1)
-		*rk = (V6RowKey) {slot, sizeof(int64), slot == c->null_group};
+		*rk = (AggRowKey) {slot, sizeof(int64), slot == c->null_group};
 	else
-		*rk = (V6RowKey) {slot, sizeof(SiftInlineKey16), 0};
+		*rk = (AggRowKey) {slot, sizeof(SiftInlineKey16), 0};
 }
 
 /* ---- the groups to the group table ---- */
 
 /* The slot of a group in the group table, made with its key: an integer, a packed key, or the bytes of its columns */
 static SiftAggSlot64 *
-flush_upsert(SiftV6Group *g, V6Set *set, const uint64 *slot)
+flush_upsert(SiftAggGroup *g, AggSet *set, const uint64 *slot)
 {
 	const SiftCompact *c = set->cmp;
 	SiftAggSlot64 *s;
@@ -575,7 +575,7 @@ flush_upsert(SiftV6Group *g, V6Set *set, const uint64 *slot)
 
 typedef struct Flush
 {
-	V6Set	   *set;
+	AggSet	   *set;
 	bool		spill;			/* the groups leave for the spill as the table is flushed because the memory is out, each time the groups hold spill_at bytes */
 	uint64		spill_at;
 } Flush;
@@ -584,16 +584,16 @@ static void
 flush_group(void *arg, const uint64 *slot)
 {
 	Flush	   *f = arg;
-	V6Set	   *set = f->set;
+	AggSet	   *set = f->set;
 
-	v6g_compact_acc(set->owner, set, slot, (V6Acc *) sift_ht_ext(&set->ht, flush_upsert(set->owner, set, slot)));
+	v6g_compact_acc(set->owner, set, slot, (AggAcc *) sift_ht_ext(&set->ht, flush_upsert(set->owner, set, slot)));
 	if (f->spill && v6g_group_bytes(set->owner) >= f->spill_at)
 		v6g_spill_sets(set->owner);
 }
 
 /* The groups of the table into the group table: with spill, a quarter of the budget of them at a time (and never a key arena past the one a table spills at), their keys counted, while the compact table holds its own */
 static void
-compact_flush(SiftV6Group *g, V6Set *set, bool spill)
+compact_flush(SiftAggGroup *g, AggSet *set, bool spill)
 {
 	Flush		f = {set, spill && !set->cmp->has_gid, Min((g->budget - g->dist_budget) / 4, SIFT_SPILL_ARENA_MAX)};
 	MemoryContext old;
@@ -617,13 +617,13 @@ compact_flush(SiftV6Group *g, V6Set *set, bool spill)
 }
 
 void
-v6g_compact_flush(SiftV6Group *g, V6Set *set)
+v6g_compact_flush(SiftAggGroup *g, AggSet *set)
 {
 	compact_flush(g, set, false);
 }
 
 uint64
-v6g_compact_bytes(const V6Set *set)
+v6g_compact_bytes(const AggSet *set)
 {
 	const SiftCompact *c = set->cmp;
 
@@ -631,7 +631,7 @@ v6g_compact_bytes(const V6Set *set)
 }
 
 void
-v6g_compact_free(V6Set *set)
+v6g_compact_free(AggSet *set)
 {
 	SiftCompact *c = set->cmp;
 

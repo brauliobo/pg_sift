@@ -15,9 +15,9 @@ typedef struct V1UnPar
 	MemoryContext morsel_cx;	/* the source of a run of superblocks */
 } V1UnPar;
 
-static struct SiftV6Scan *
-par_begin(const SiftV6Spec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals, Snapshot snap, SiftV6ScanStats *stats,
-		  struct SiftV6StarRun *star, SiftV6BatchFn emit, void *emit_arg)
+static struct SiftAggScan *
+par_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals, Snapshot snap, SiftAggScanStats *stats,
+		  struct SiftAggStarRun *star, SiftAggBatchFn emit, void *emit_arg)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift v1 unnest parallel scan");
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -27,11 +27,11 @@ par_begin(const SiftV6Spec *spec, Relation heap, Relation index, ScanKey keys, i
 	*p = (V1UnPar) {.heap = heap,.index = index,.snap = snap,.cx = cx,.morsel_cx = sift_mem_allocset_create(cx, "sift v1 unnest parallel morsel")};
 	sift_v1_unnest_open(&p->u, spec, NULL, heap, index, stats, star);
 	MemoryContextSwitchTo(old);
-	return (struct SiftV6Scan *) p;
+	return (struct SiftAggScan *) p;
 }
 
 static void
-par_plan(struct SiftV6Scan *scan, SiftF2ParPlan *out)
+par_plan(struct SiftAggScan *scan, SiftF2ParPlan *out)
 {
 	V1UnPar    *p = (V1UnPar *) scan;
 
@@ -39,13 +39,13 @@ par_plan(struct SiftV6Scan *scan, SiftF2ParPlan *out)
 }
 
 static void
-par_morsel_begin(struct SiftV6Scan *scan, const uint64 *view, uint32 nview)
+par_morsel_begin(struct SiftAggScan *scan, const uint64 *view, uint32 nview)
 {
 	((V1UnPar *) scan)->view = nview > 0 ? view : NULL;
 }
 
 static void
-par_morsel(struct SiftV6Scan *scan, SiftV6Group *into, const SiftParPartRef *ref, uint32 first, uint32 n)
+par_morsel(struct SiftAggScan *scan, SiftAggGroup *into, const SiftParPartRef *ref, uint32 first, uint32 n)
 {
 	V1UnPar    *p = (V1UnPar *) scan;
 	const SiftV1Range range = {.view = p->view,.sb_lo = ref->g_base + first,.sb_hi = ref->g_base + first + n};
@@ -58,7 +58,7 @@ par_morsel(struct SiftV6Scan *scan, SiftV6Group *into, const SiftParPartRef *ref
 }
 
 static void
-par_end(struct SiftV6Scan *scan)
+par_end(struct SiftAggScan *scan)
 {
 	V1UnPar    *p = (V1UnPar *) scan;
 

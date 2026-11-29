@@ -387,7 +387,7 @@ sift_v1_elems_batch(SiftV1Elems *e, const SiftSrcVec *group, const SiftSrcVec *c
 }
 
 void
-sift_v1_src_fill_elems(SiftV1Src *s, const SiftV6Batch *b)
+sift_v1_src_fill_elems(SiftV1Src *s, const SiftAggBatch *b)
 {
 	const SiftSrcVec *child[SIFT_V1_MAX_ELEM_COLS];
 
@@ -402,13 +402,13 @@ sift_v1_src_fill_elems(SiftV1Src *s, const SiftV6Batch *b)
 }
 
 uint64
-sift_v1_source_units(const SiftV6Source *base)
+sift_v1_source_units(const SiftAggSource *base)
 {
 	return ((const SiftV1Src *) base)->units_read;
 }
 
 const SiftV1ElemBatch *const *
-sift_v1_source_elems(SiftV6Source *base)
+sift_v1_source_elems(SiftAggSource *base)
 {
 	return ((SiftV1Src *) base)->elem_batch;
 }

@@ -44,10 +44,10 @@ sift_v6_lookup_unmatched(const SiftStarDim *d, uint32 *next, uint32 *dim_row, ui
 	return n;
 }
 
-struct SiftV6Resid
+struct SiftAggResid
 {
 	int			ncols;
-	const SiftV6Col *col;
+	const SiftAggCol *col;
 	EState	   *estate;
 	ExprContext *econtext;
 	ExprState  *qual[1 + SIFT_STAR_MAX_DIMS];	/* [0] the conditions of the join, [1 + d] those of the ON clause of dimension d; NULL for none */
@@ -69,15 +69,15 @@ columns_of(List *quals)
 }
 
 bool
-sift_v6_resid_has(const SiftV6Resid *r, int dim)
+sift_v6_resid_has(const SiftAggResid *r, int dim)
 {
 	return r != NULL && r->qual[1 + dim] != NULL;
 }
 
-SiftV6Resid *
-sift_v6_resid_new(MemoryContext cx, const SiftV6Ext *x)
+SiftAggResid *
+sift_v6_resid_new(MemoryContext cx, const SiftAggExt *x)
 {
-	SiftV6Resid *r;
+	SiftAggResid *r;
 	MemoryContext old;
 	TupleDesc	desc;
 	bool		any = x != NULL && x->resid != NIL;
@@ -86,7 +86,7 @@ sift_v6_resid_new(MemoryContext cx, const SiftV6Ext *x)
 		any |= x->on[d] != NIL;
 	if (!any)
 		return NULL;
-	r = MemoryContextAllocZero(cx, sizeof(SiftV6Resid));
+	r = MemoryContextAllocZero(cx, sizeof(SiftAggResid));
 	r->ncols = x->nrcol;
 	r->col = x->rcol;
 	old = MemoryContextSwitchTo(cx);
@@ -115,7 +115,7 @@ sift_v6_resid_new(MemoryContext cx, const SiftV6Ext *x)
 }
 
 void
-sift_v6_resid_free(SiftV6Resid *r)
+sift_v6_resid_free(SiftAggResid *r)
 {
 	if (r == NULL)
 		return;
@@ -124,7 +124,7 @@ sift_v6_resid_free(SiftV6Resid *r)
 }
 
 void
-sift_v6_resid_filter(SiftV6Resid *r, int dim, const SiftVec *const *cols, SiftBatchSel *bs)
+sift_v6_resid_filter(SiftAggResid *r, int dim, const SiftVec *const *cols, SiftBatchSel *bs)
 {
 	ExprState  *qual = r->qual[1 + dim];
 	const Bitmapset *used = r->used[1 + dim];
@@ -155,7 +155,7 @@ sift_v6_resid_filter(SiftV6Resid *r, int dim, const SiftVec *const *cols, SiftBa
 
 /* ---- the tables of the dimensions of the statement ---- */
 
-struct SiftV6SharedDim
+struct SiftAggSharedDim
 {
 	const EState *estate;
 	Oid			relid;
@@ -167,18 +167,18 @@ struct SiftV6SharedDim
 	SiftStarDim dim;
 	MemoryContext cx;
 	MemoryContextCallback forget;
-	SiftV6SharedDim *next;
+	SiftAggSharedDim *next;
 };
 
-static SiftV6SharedDim *shared_dims;
+static SiftAggSharedDim *shared_dims;
 
 static void
 shared_dim_forget(void *arg)
 {
-	for (SiftV6SharedDim **at = &shared_dims; *at != NULL; at = &(*at)->next)
+	for (SiftAggSharedDim **at = &shared_dims; *at != NULL; at = &(*at)->next)
 		if (*at == arg)
 		{
-			*at = ((SiftV6SharedDim *) arg)->next;
+			*at = ((SiftAggSharedDim *) arg)->next;
 			return;
 		}
 }
@@ -233,7 +233,7 @@ plan_columns(const List *tlist, const AttrNumber *col, int n, Renumber *rn)
 
 /* the same rows of the same keys, whatever the join does with them: a range join holds periods, an equi join keys */
 static bool
-keys_equal(const SiftV6SharedDim *e, const SiftStarShape *sh, const List *key)
+keys_equal(const SiftAggSharedDim *e, const SiftStarShape *sh, const List *key)
 {
 	if (sift_star_period(e->shape.mode) != sift_star_period(sh->mode) || e->shape.nkeys != sh->nkeys || e->shape.budget != sh->budget || !equal(e->key, key))
 		return false;
@@ -245,7 +245,7 @@ keys_equal(const SiftV6SharedDim *e, const SiftStarShape *sh, const List *key)
 
 /* where the table holds each payload column the node reads: false when it lacks one */
 static bool
-pay_found(const SiftV6SharedDim *e, const SiftStarShape *sh, const List *pay, int *pay_of)
+pay_found(const SiftAggSharedDim *e, const SiftStarShape *sh, const List *pay, int *pay_of)
 {
 	for (int c = 0; c < sh->npay; c++)
 	{
@@ -259,15 +259,15 @@ pay_found(const SiftV6SharedDim *e, const SiftStarShape *sh, const List *pay, in
 	return true;
 }
 
-SiftV6SharedDim *
-sift_v6_shared_dim_open(const PlanState *ps, const SiftV6XDim *xd, const SiftStarShape *sh, SiftStarDim *dim, bool *hit)
+SiftAggSharedDim *
+sift_v6_shared_dim_open(const PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh, SiftStarDim *dim, bool *hit)
 {
 	const Scan *scan = (const Scan *) ps->plan;
 	EState	   *estate = ps->state;
 	Renumber	rn = {.scanrelid = scan->scanrelid,.same = true};
 	MemoryContext cx,
 				old;
-	SiftV6SharedDim *h;
+	SiftAggSharedDim *h;
 	List	   *key,
 			   *pay,
 			   *qual;
@@ -282,7 +282,7 @@ sift_v6_shared_dim_open(const PlanState *ps, const SiftV6XDim *xd, const SiftSta
 	relid = exec_rt_fetch(scan->scanrelid, estate)->relid;
 	if (!rn.same || !OidIsValid(relid))
 		return NULL;
-	for (SiftV6SharedDim *e = shared_dims; e != NULL; e = e->next)
+	for (SiftAggSharedDim *e = shared_dims; e != NULL; e = e->next)
 		if (e->ready && e->estate == estate && e->relid == relid && equal(e->qual, qual) && keys_equal(e, sh, key) && pay_found(e, sh, pay, pay_of))
 		{
 			sift_star_dim_view(dim, &e->dim, sh, pay_of);
@@ -290,7 +290,7 @@ sift_v6_shared_dim_open(const PlanState *ps, const SiftV6XDim *xd, const SiftSta
 			return NULL;
 		}
 	cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg v6 shared dimension");
-	h = MemoryContextAllocZero(cx, sizeof(SiftV6SharedDim));
+	h = MemoryContextAllocZero(cx, sizeof(SiftAggSharedDim));
 	h->estate = estate;
 	h->relid = relid;
 	h->shape = *sh;
@@ -308,20 +308,20 @@ sift_v6_shared_dim_open(const PlanState *ps, const SiftV6XDim *xd, const SiftSta
 }
 
 MemoryContext
-sift_v6_shared_dim_cx(const SiftV6SharedDim *h)
+sift_v6_shared_dim_cx(const SiftAggSharedDim *h)
 {
 	return h->cx;
 }
 
 void
-sift_v6_shared_dim_publish(SiftV6SharedDim *h, const SiftStarDim *dim)
+sift_v6_shared_dim_publish(SiftAggSharedDim *h, const SiftStarDim *dim)
 {
 	h->dim = *dim;
 	h->ready = true;
 }
 
 void
-sift_v6_shared_dim_abort(SiftV6SharedDim *h)
+sift_v6_shared_dim_abort(SiftAggSharedDim *h)
 {
 	MemoryContextDelete(h->cx);
 }

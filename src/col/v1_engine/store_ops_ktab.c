@@ -15,7 +15,7 @@ typedef struct Ktab
 {
 	SiftV1UnitSink sink;
 	SiftV1UnitSink *cube;
-	SiftV6ScanStats *stats;
+	SiftAggScanStats *stats;
 	MemoryContext cx;
 	int			leaf;
 	List	   *answered;		/* the segments their tables answered */

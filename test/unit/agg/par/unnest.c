@@ -25,7 +25,7 @@
 static int	nchecks;
 
 void
-sift_v6_group_update(SiftV6Group *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
+sift_v6_group_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
 {
 	SIFT_CHECK(false);
 }
@@ -107,9 +107,9 @@ typedef enum Shape
 
 typedef struct Stmt
 {
-	SiftV6Spec	spec;
-	SiftV6Ext	ext;
-	SiftV6Pipe *pipe;
+	SiftAggSpec	spec;
+	SiftAggExt	ext;
+	SiftAggPipe *pipe;
 	SiftParWordShape sh;
 	Shape		shape;
 	bool		left;
@@ -240,15 +240,15 @@ static Stmt *
 make_stmt(Shape shape, bool text_elem, bool left, bool record)
 {
 	Stmt	   *st = calloc(1, sizeof(Stmt));
-	SiftV6Spec *sp = &st->spec;
+	SiftAggSpec *sp = &st->spec;
 	const Oid	etype = text_elem ? TEXTOID : INT4OID;
 	const int	ecol = record && text_elem ? 1 : 0;
-	const SiftV6Col grp = {.attno = 1,.typid = INT4OID},
+	const SiftAggCol grp = {.attno = 1,.typid = INT4OID},
 				qty = {.attno = 2,.typid = INT4OID},
 				label = {.attno = 3,.typid = TEXTOID},
-				elem = {.src = SV6SRC_ELEM,.slot = ecol,.typid = etype},
-				ival = {.src = SV6SRC_ELEM,.slot = 0,.typid = INT4OID},
-				sval = {.src = SV6SRC_ELEM,.slot = 1,.typid = TEXTOID};
+				elem = {.src = SAGG_SRC_ELEM,.slot = ecol,.typid = etype},
+				ival = {.src = SAGG_SRC_ELEM,.slot = 0,.typid = INT4OID},
+				sval = {.src = SAGG_SRC_ELEM,.slot = 1,.typid = TEXTOID};
 
 	st->shape = shape;
 	st->left = left;
@@ -261,21 +261,21 @@ make_stmt(Shape shape, bool text_elem, bool left, bool record)
 	st->type[4] = SVEC_STRVIEW;
 	sp->ext = &st->ext;
 	st->ext.unnest = true;
-	st->ext.elem = (SiftV6XElem) {.attno = 4,.type = etype,.left = left};
-	sp->key = calloc(2, sizeof(SiftV6Col));
-	sp->agg = calloc(2, sizeof(SiftV6Agg));
+	st->ext.elem = (SiftAggXElem) {.attno = 4,.type = etype,.left = left};
+	sp->key = calloc(2, sizeof(SiftAggCol));
+	sp->agg = calloc(2, sizeof(SiftAggCall));
 	sp->nkeys = shape == KEY_GRP_ELEM || shape == KEY_LABEL_ELEM || shape == KEY_RECORD ? 2 : 1;
 	sp->key[0] = shape == KEY_GRP_ELEM ? grp : shape == KEY_ELEM ? elem : shape == KEY_RECORD ? sval : label;
 	sp->key[1] = shape == KEY_RECORD ? ival : elem;
 	sp->naggs = 2;
-	sp->agg[0] = (SiftV6Agg) {.kind = SV6_COUNT_STAR};
-	sp->agg[1] = (SiftV6Agg) {.kind = SV6_SUM,.arg = qty};
+	sp->agg[0] = (SiftAggCall) {.kind = SAGG_COUNT_STAR};
+	sp->agg[1] = (SiftAggCall) {.kind = SAGG_SUM,.arg = qty};
 	SIFT_CHECK(sift_par_unnest_shape(sp, &st->sh));
 	st->pipe = sift_v6_pipe_new(CurrentMemoryContext, sp, NULL, NULL, 3 + st->nel, st->type);
 	st->pipe->key_slot[0] = shape == KEY_GRP_ELEM ? 0 : shape == KEY_ELEM ? 3 + ecol : shape == KEY_RECORD ? 4 : 2;
 	st->pipe->key_slot[1] = shape == KEY_RECORD ? 3 : 3 + ecol;
 	for (int v = 0; v < sift_v6_spec_nvec(sp); v++)
-		st->pipe->arg_slot[v] = sift_v6_vec_col(sp, v) == NULL ? -1 : sift_v6_vec_col(sp, v)->src == SV6SRC_ELEM ? 3 + ecol : 1;
+		st->pipe->arg_slot[v] = sift_v6_vec_col(sp, v) == NULL ? -1 : sift_v6_vec_col(sp, v)->src == SAGG_SRC_ELEM ? 3 + ecol : 1;
 	return st;
 }
 
@@ -533,7 +533,7 @@ static Vec
 replay(Ctx *c, const Stmt *st)
 {
 	SiftParWords *words = sift_par_words_new(CurrentMemoryContext, &st->sh, 1u << 20);
-	SiftV6Pipe *own = sift_v6_pipe_clone(CurrentMemoryContext, st->pipe, sift_par_words_sink, words);
+	SiftAggPipe *own = sift_v6_pipe_clone(CurrentMemoryContext, st->pipe, sift_par_words_sink, words);
 	SiftUnPairs *pairs = sift_un_pairs_new(CurrentMemoryContext, own, 3, st->nel, st->eused);
 	Vec			all = {0},
 				v;

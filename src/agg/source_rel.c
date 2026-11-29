@@ -58,7 +58,7 @@ sift_v6_base_rel_ok(PlannerInfo *root, RelOptInfo *rel)
 }
 
 bool
-sift_v6_source_usable(const SiftV6RelSource *s)
+sift_v6_source_usable(const SiftAggRelSource *s)
 {
 	return s->is_table || agg_index_complete(s->ix);
 }
@@ -78,7 +78,7 @@ qual_cols(RelOptInfo *rel, AttrNumber key)
 static void
 table_scan_price(PlannerInfo *root, RelOptInfo *rel, Oid relid, const Bitmapset *cols, Cost *open, Cost *total)
 {
-	SiftV6CostIn in = {.tuples = rel->tuples,.rows = rel->rows,.pages = rel->pages,.f_prune = sift_v6_table_prune(root, rel->relid, rel->baserestrictinfo, sift_v6_table_lead(relid)),.groups = 1,
+	SiftAggCostIn in = {.tuples = rel->tuples,.rows = rel->rows,.pages = rel->pages,.f_prune = sift_v6_table_prune(root, rel->relid, rel->baserestrictinfo, sift_v6_table_lead(relid)),.groups = 1,
 	.row_frac = sift_v6_rel_row_frac(relid)};
 	Cost		startup;
 
@@ -88,7 +88,7 @@ table_scan_price(PlannerInfo *root, RelOptInfo *rel, Oid relid, const Bitmapset 
 }
 
 void
-sift_v6_source_scan_price(PlannerInfo *root, RelOptInfo *rel, const SiftV6RelSource *s, AttrNumber key, Cost *open, Cost *total)
+sift_v6_source_scan_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *s, AttrNumber key, Cost *open, Cost *total)
 {
 	Bitmapset  *cols = qual_cols(rel, key);
 
@@ -100,7 +100,7 @@ sift_v6_source_scan_price(PlannerInfo *root, RelOptInfo *rel, const SiftV6RelSou
 }
 
 void
-sift_v6_source_filter_price(PlannerInfo *root, RelOptInfo *rel, const SiftV6RelSource *s, AttrNumber key, Cost *open, Cost *total)
+sift_v6_source_filter_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *s, AttrNumber key, Cost *open, Cost *total)
 {
 	if (s->is_table)
 		table_scan_price(root, rel, s->reloid, qual_cols(rel, key), open, total);
@@ -117,16 +117,16 @@ sift_v6_table_lead(Oid relid)
 }
 
 void
-sift_v6_table_spec_cost(PlannerInfo *root, RelOptInfo *rel, Oid relid, const SiftV6Spec *spec, double groups, Cost *startup, Cost *total)
+sift_v6_table_spec_cost(PlannerInfo *root, RelOptInfo *rel, Oid relid, const SiftAggSpec *spec, double groups, Cost *startup, Cost *total)
 {
-	const SiftV6CostIn in = {.tuples = rel->tuples,.pages = rel->pages,.rows = rel->rows,.f_prune = sift_v6_table_prune(root, rel->relid, rel->baserestrictinfo, sift_v6_table_lead(relid)),.groups = groups,
+	const SiftAggCostIn in = {.tuples = rel->tuples,.pages = rel->pages,.rows = rel->rows,.f_prune = sift_v6_table_prune(root, rel->relid, rel->baserestrictinfo, sift_v6_table_lead(relid)),.groups = groups,
 	.row_frac = sift_v6_rel_row_frac(relid),.ncols_read = sift_v6_spec_ncols_read(spec)};
 
 	sift_v6_scan_cost(&in, startup, total);
 }
 
 int
-sift_v6_rel_sources(PlannerInfo *root, RelOptInfo *rel, SiftV6RelSource *out, int max_out)
+sift_v6_rel_sources(PlannerInfo *root, RelOptInfo *rel, SiftAggRelSource *out, int max_out)
 {
 	const Oid	heapoid = planner_rt_fetch(rel->relid, root)->relid;
 	int			n = 0;
@@ -135,7 +135,7 @@ sift_v6_rel_sources(PlannerInfo *root, RelOptInfo *rel, SiftV6RelSource *out, in
 	{
 		Relation	heap = table_open(heapoid, AccessShareLock);
 
-		out[n] = (SiftV6RelSource) {.reloid = heapoid,.heapoid = heapoid,.is_table = true,.scan_relid = rel->relid};
+		out[n] = (SiftAggRelSource) {.reloid = heapoid,.heapoid = heapoid,.is_table = true,.scan_relid = rel->relid};
 		sift_v6_input_init_table(&out[n].input, heap);
 		table_close(heap, NoLock);
 		n++;
@@ -146,24 +146,24 @@ sift_v6_rel_sources(PlannerInfo *root, RelOptInfo *rel, SiftV6RelSource *out, in
 			break;
 		if (!index_is_source(ix))
 			continue;
-		out[n] = (SiftV6RelSource) {.reloid = ix->indexoid,.heapoid = heapoid,.scan_relid = rel->relid,.ix = ix};
+		out[n] = (SiftAggRelSource) {.reloid = ix->indexoid,.heapoid = heapoid,.scan_relid = rel->relid,.ix = ix};
 		sift_v6_input_init_info(&out[n].input, ix);
 		n++;
 	}
 	return n;
 }
 
-SiftV6RelSource *
+SiftAggRelSource *
 sift_v6_rel_sources_alloc(PlannerInfo *root, RelOptInfo *rel, int *n)
 {
-	SiftV6RelSource *out = palloc(SIFT_AGG_REL_SOURCE_CAP(rel) * sizeof(SiftV6RelSource));
+	SiftAggRelSource *out = palloc(SIFT_AGG_REL_SOURCE_CAP(rel) * sizeof(SiftAggRelSource));
 
 	*n = sift_v6_rel_sources(root, rel, out, SIFT_AGG_REL_SOURCE_CAP(rel));
 	return out;
 }
 
 Relation
-sift_v6_source_open(Oid reloid, bool is_table, LOCKMODE lockmode, SiftV6Input *in_out)
+sift_v6_source_open(Oid reloid, bool is_table, LOCKMODE lockmode, SiftAggInput *in_out)
 {
 	Relation	rel = is_table ? table_open(reloid, lockmode) : index_open(reloid, lockmode);
 
@@ -184,7 +184,7 @@ sift_v6_source_close(Relation rel, bool is_table, LOCKMODE lockmode)
 }
 
 bool
-sift_v6_plan_bind(V6Plan *p, const SiftV6RelSource *s, Relation rel)
+sift_v6_plan_bind(AggPlan *p, const SiftAggRelSource *s, Relation rel)
 {
 	p->relid = s->reloid;
 	p->index = s->ix;

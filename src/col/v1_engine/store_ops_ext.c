@@ -25,14 +25,14 @@ preagg_keeps_cubes(Oid relid, bool is_table)
 }
 
 static double
-preagg_answered(Oid relid, bool is_table, const SiftV6Spec *spec, List *quals)
+preagg_answered(Oid relid, bool is_table, const SiftAggSpec *spec, List *quals)
 {
 	if (is_table)
 		return 0.0;
 
 	const SiftV1Rel r = sift_v1_rel_open(relid, is_table);
 	const SiftV1ReaderOps *rd = sift_v1_reader_of(is_table);
-	SiftV6ScanStats stats = {0};
+	SiftAggScanStats stats = {0};
 	SiftSrcStats st = {0};
 	SiftSrcPreagg pa = {0};
 	const SiftV1UnitSink *sink = sift_v1_cube_begin(&(SiftSrcFoldArgs) {.spec = spec,.stats = &stats,.host = r.rel,.is_table = is_table,.quals = quals}, NULL, CurrentMemoryContext);

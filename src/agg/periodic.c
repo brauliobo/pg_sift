@@ -273,17 +273,17 @@ bisect(const Step *s, Timestamp a, Timestamp b, bool above)
 }
 
 static void
-add_range(SiftV6RangeSet *out, int slot, bool has_lo, Timestamp lo, bool has_hi, Timestamp hi)
+add_range(SiftAggRangeSet *out, int slot, bool has_lo, Timestamp lo, bool has_hi, Timestamp hi)
 {
-	SiftV6Range *r = &out->range[out->nranges++];
+	SiftAggRange *r = &out->range[out->nranges++];
 
 	r->nbounds = 1;
-	r->bound[0] = (SiftV6Bound) {.slot = slot,.has_lo = has_lo,.lo = lo,.has_hi = has_hi,.hi = hi};
+	r->bound[0] = (SiftAggBound) {.slot = slot,.has_lo = has_lo,.lo = lo,.has_hi = has_hi,.hi = hi};
 }
 
 /* the interval of the window [ws, we] where f equals the operand, when it has one (inside a window f never goes back), within the span [min, max] */
 static void
-window_range(const Step *s, int slot, Timestamp ws, Timestamp we, Timestamp min, Timestamp max, SiftV6RangeSet *out, double *covered)
+window_range(const Step *s, int slot, Timestamp ws, Timestamp we, Timestamp min, Timestamp max, SiftAggRangeSet *out, double *covered)
 {
 	Timestamp	lo = ws,
 				hi = we;
@@ -306,7 +306,7 @@ window_range(const Step *s, int slot, Timestamp ws, Timestamp we, Timestamp min,
 
 /* the windows of [min, max] and the ranges of each, in a context of their own (the calls of f allocate); false when there are too many or they keep more than a share of the span */
 static bool
-windows_ranges(const Step *s, int slot, Timestamp min, Timestamp max, SiftV6RangeSet *out)
+windows_ranges(const Step *s, int slot, Timestamp min, Timestamp max, SiftAggRangeSet *out)
 {
 	MemoryContext calls = AllocSetContextCreate(CurrentMemoryContext, "sift periodic calendar", ALLOCSET_SMALL_SIZES),
 				old = MemoryContextSwitchTo(calls);
@@ -339,7 +339,7 @@ windows_ranges(const Step *s, int slot, Timestamp min, Timestamp max, SiftV6Rang
 
 /* the span of the column in the statistics of the index, away from the ends of the timestamps (a window there may leave them) and, for a year in text, within the years 1000 to 9999 */
 static bool
-column_span(const SiftV6Input *in, int slot, const Step *s, Timestamp *min, Timestamp *max)
+column_span(const SiftAggInput *in, int slot, const Step *s, Timestamp *min, Timestamp *max)
 {
 	const SiftCardStatsView *view = in->is_table ? NULL : sift_v6_rel_card_view(in->indexoid, false);
 	const int	leaf = view != NULL ? sift_v6_rel_card_leaf(in->indexoid, in->col[slot].attno - 1) : -1;
@@ -357,7 +357,7 @@ column_span(const SiftV6Input *in, int slot, const Step *s, Timestamp *min, Time
 }
 
 bool
-sift_v6_periodic_ranges(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftV6Input *in, SiftV6RangeSet *out)
+sift_v6_periodic_ranges(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggRangeSet *out)
 {
 	Step		s;
 	const Var  *var;
@@ -367,7 +367,7 @@ sift_v6_periodic_ranges(MemoryContext keep, const Node *clause, Index relid, Par
 
 	if (!equality_of(clause, relid, params, &s, &var) || (slot = sift_v6_input_add_var(in, var)) < 0 || !column_span(in, slot, &s, &min, &max))
 		return false;
-	*out = (SiftV6RangeSet) {.range = MemoryContextAlloc(keep, (PERIODIC_MAX_WINDOWS + 2) * sizeof(SiftV6Range)),.periodic = true};
+	*out = (SiftAggRangeSet) {.range = MemoryContextAlloc(keep, (PERIODIC_MAX_WINDOWS + 2) * sizeof(SiftAggRange)),.periodic = true};
 	if (!windows_ranges(&s, slot, min, max, out))
 		return false;
 	/* the statistics may be older than the rows: what lies outside their span is kept */

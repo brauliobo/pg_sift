@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/zones.c - the OR quals of the aggregate scan of an index of format major 2 (SiftV6Spec.vqual), and its equalities of a periodic calendar step, as zone tests of its granules
+ * col/f2/agg/zones.c - the OR quals of the aggregate scan of an index of format major 2 (SiftAggSpec.vqual), and its equalities of a periodic calendar step, as zone tests of its granules
  * (sift_f2_scan_set_zones): a granule that lies outside every range of one holds no row that passes it and is not read. The quals still test every row of the granules that are.
  */
 #include "postgres.h"
@@ -16,7 +16,7 @@
 
 /* a range as the AND of the comparisons of its bounds, on the leaves of the index */
 static bool
-range_test(const SiftV6Input *in, const int *first, const SiftV6Range *r, SiftColPrune *out)
+range_test(const SiftAggInput *in, const int *first, const SiftAggRange *r, SiftColPrune *out)
 {
 	SiftColPred *preds = palloc(2 * r->nbounds * sizeof(SiftColPred));
 	SiftColValue *vals = palloc0(2 * r->nbounds * sizeof(SiftColValue));
@@ -24,7 +24,7 @@ range_test(const SiftV6Input *in, const int *first, const SiftV6Range *r, SiftCo
 
 	for (int b = 0; b < r->nbounds; b++)
 	{
-		const SiftV6Bound *bd = &r->bound[b];
+		const SiftAggBound *bd = &r->bound[b];
 		const int	leaf = first[in->col[bd->slot].attno];
 
 		if (bd->isnull)
@@ -48,7 +48,7 @@ range_test(const SiftV6Input *in, const int *first, const SiftV6Range *r, SiftCo
 
 /* the index column that holds heap attribute att, -1: none */
 static int
-index_col(const SiftV6Input *in, AttrNumber att)
+index_col(const SiftAggInput *in, AttrNumber att)
 {
 	for (int i = 0; i < in->nkeys; i++)
 		if (in->keys[i] == att)
@@ -61,7 +61,7 @@ index_col(const SiftV6Input *in, AttrNumber att)
  * (ip = x, ip = ANY ('{..}'), ip <<= '192.0.2.0/24'), or of each arm of an OR of such tests; false when q is none. A range is not: a bound that does not fit leaves its lanes NULL
  */
 static bool
-net_ways(Relation index, const SiftColRel *cr, const SiftV6Input *in, const Node *q, List **ways)
+net_ways(Relation index, const SiftColRel *cr, const SiftAggInput *in, const Node *q, List **ways)
 {
 	const SiftColDef *def;
 	const Var  *v;
@@ -103,7 +103,7 @@ net_ways(Relation index, const SiftColRel *cr, const SiftV6Input *in, const Node
 
 /* A network test (net_ways) as the OR of its ways: a granule whose lanes hold no row of any is not read */
 static bool
-net_test(Relation index, const SiftColRel *cr, const SiftV6Input *in, const Node *q, SiftColPrune *out)
+net_test(Relation index, const SiftColRel *cr, const SiftAggInput *in, const Node *q, SiftColPrune *out)
 {
 	List	   *ways = NIL;
 	SiftColPrune *kids;
@@ -118,13 +118,13 @@ net_test(Relation index, const SiftColRel *cr, const SiftV6Input *in, const Node
 }
 
 const SiftColPrune *
-sift_f2_v6_zone_tests(const SiftV6Spec *spec, Relation host, int *n, SiftV6ScanStats *stats)
+sift_f2_v6_zone_tests(const SiftAggSpec *spec, Relation host, int *n, SiftAggScanStats *stats)
 {
 	SiftColPrune *zones = palloc(SIFT_AGG_MAX_SETS * sizeof(SiftColPrune));
 	const bool	table = host->rd_rel->relkind != RELKIND_INDEX;
 	const SiftColRel *cr = table ? NULL : sift_col_rel_private(host, CurrentMemoryContext);
 	const int  *first = table ? sift_f2_store_open(host)->att_first : cr->first;
-	SiftV6Input in;
+	SiftAggInput in;
 
 	if (table)
 		sift_v6_input_init_table(&in, host);
@@ -133,7 +133,7 @@ sift_f2_v6_zone_tests(const SiftV6Spec *spec, Relation host, int *n, SiftV6ScanS
 	*n = 0;
 	foreach_ptr(Node, clause, spec->vqual)
 	{
-		SiftV6RangeSet set;
+		SiftAggRangeSet set;
 		SiftColPrune *kids;
 		bool		ok;
 

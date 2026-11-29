@@ -1,5 +1,5 @@
 /*
- * agg/gen/par.c - SV6_GEN_PG in workers: the partial state of a group as the bytes of a parallel record (the serial function's, or a serialized datum), and the
+ * agg/gen/par.c - SAGG_GEN_PG in workers: the partial state of a group as the bytes of a parallel record (the serial function's, or a serialized datum), and the
  * test of which aggregates can run there at all
  */
 #include "postgres.h"
@@ -22,15 +22,15 @@
 /* ---- the partial states of a parallel run ---- */
 
 static bool
-carries_value(const V6Acc *acc)
+carries_value(const AggAcc *acc)
 {
 	return (acc->n & AGGGEN_INIT) && !(acc->n & AGGGEN_NULL);
 }
 
 void
-v6_gen_state_put(V6Gen *gen, int j, const V6Acc *acc, StringInfo buf)
+v6_gen_state_put(AggGen *gen, int j, const AggAcc *acc, StringInfo buf)
 {
-	V6GenAgg   *ga = gen->agg[j];
+	AggGenAgg   *ga = gen->agg[j];
 	MemoryContext old;
 	uint32		len;
 
@@ -73,10 +73,10 @@ v6_gen_state_put(V6Gen *gen, int j, const V6Acc *acc, StringInfo buf)
 }
 
 const char *
-v6_gen_state_take(V6Gen *gen, int j, V6Acc *dst, const V6Acc *src, const char *tail)
+v6_gen_state_take(AggGen *gen, int j, AggAcc *dst, const AggAcc *src, const char *tail)
 {
-	V6GenAgg   *ga = gen->agg[j];
-	V6Acc		s = *src;
+	AggGenAgg   *ga = gen->agg[j];
+	AggAcc		s = *src;
 	uint32		len;
 	MemoryContext old;
 
@@ -116,7 +116,7 @@ v6_gen_state_take(V6Gen *gen, int j, V6Acc *dst, const V6Acc *src, const char *t
 }
 
 void
-v6_gen_release(V6Gen *gen)
+v6_gen_release(AggGen *gen)
 {
 	for (int j = 0; j < gen->spec->naggs; j++)
 		if (gen->agg[j] != NULL)
@@ -127,7 +127,7 @@ v6_gen_release(V6Gen *gen)
 }
 
 void
-v6_gen_unbound(V6Gen *gen)
+v6_gen_unbound(AggGen *gen)
 {
 	gen->limit = UINT64_MAX;
 }

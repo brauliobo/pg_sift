@@ -98,9 +98,9 @@ sift_v6_nulled_placeholder(Node *n, PlannerInfo *root)
 
 /* the outer join oj of the placeholder is one the star join of p keeps the rows of a dimension for (a spine of buckets LEFT JOIN the rows of the scan), which nulls all the placeholder reads */
 static bool
-kept_dims_join(const V6Plan *p, const PlaceHolderVar *phv, Relids oj)
+kept_dims_join(const AggPlan *p, const PlaceHolderVar *phv, Relids oj)
 {
-	const SiftV6Ext *x = p->xseed;
+	const SiftAggExt *x = p->xseed;
 	bool		preserved = false;
 
 	if (x == NULL || !input_nulled_by(p->root, phv, oj))
@@ -112,7 +112,7 @@ kept_dims_join(const V6Plan *p, const PlaceHolderVar *phv, Relids oj)
 
 /* the placeholder reads the scanned table and its element only, which every row of the scan has and a row of a dimension no fact row matched has none of */
 static bool
-scan_side(const V6Plan *p, const PlaceHolderVar *phv)
+scan_side(const AggPlan *p, const PlaceHolderVar *phv)
 {
 	Relids		scan = p->elem_rel != NULL ? bms_union(p->rel->relids, p->elem_rel->relids) : p->rel->relids;
 
@@ -166,7 +166,7 @@ sift_v6_placeholder_above_join(Node *n)
 
 /* the outer join of the statement that nulls the element of the unnest of p for a row with none, whose presence the scan reads; 0: none */
 static Index
-elem_join(const V6Plan *p)
+elem_join(const AggPlan *p)
 {
 	if (p->elem_rel == NULL || p->xseed == NULL || !sift_v6_ext_stream(p->xseed, p->elem_stream)->left)
 		return 0;
@@ -178,7 +178,7 @@ elem_join(const V6Plan *p)
 
 typedef struct Contents
 {
-	V6Plan	   *p;
+	AggPlan	   *p;
 	Index		oj;
 	bool		ok;
 	bool		key;			/* of a group key: a placeholder of the fact table the outer join of a preserved dimension nulls is its expression (unmatched) */
@@ -224,7 +224,7 @@ present_atts(PlannerInfo *root, const SpecialJoinInfo *sj, const RelOptInfo *rel
 
 /* a placeholder of the fact table of p alone, nulled by the outer join that preserves a dimension: the derivations of the rows of the dimension no fact row matched are NULL, as it is */
 static bool
-fact_nulled(const V6Plan *p, const PlaceHolderVar *phv)
+fact_nulled(const AggPlan *p, const PlaceHolderVar *phv)
 {
 	const Relids oj = outer_nulling(p->root, phv);
 
@@ -233,10 +233,10 @@ fact_nulled(const V6Plan *p, const PlaceHolderVar *phv)
 
 /* a column of the fact table that no row has NULL, as the outer join oj nulls it when it keeps a row of its other side alone; NULL when oj does not null the fact table or the scan reads none */
 static Expr *
-fact_present(V6Plan *p, Index oj)
+fact_present(AggPlan *p, Index oj)
 {
 	const RelOptInfo *rel = p->rel;
-	SiftV6Col	col;
+	SiftAggCol	col;
 	int			att = 0;
 
 	foreach_node(SpecialJoinInfo, sj, p->root->join_info_list)
@@ -303,7 +303,7 @@ contents_mutator(Node *n, Contents *c)
 }
 
 bool
-sift_v6_placeholder_values(V6Plan *p, Node *n, Node **out)
+sift_v6_placeholder_values(AggPlan *p, Node *n, Node **out)
 {
 	Contents	c = {p, elem_join(p), true};
 
@@ -312,7 +312,7 @@ sift_v6_placeholder_values(V6Plan *p, Node *n, Node **out)
 }
 
 bool
-sift_v6_placeholder_key(V6Plan *p, Node *n, Node **out, bool *unmatched)
+sift_v6_placeholder_key(AggPlan *p, Node *n, Node **out, bool *unmatched)
 {
 	Contents	c = {p, elem_join(p), true, true},
 				o = {p, elem_join(p), true, true, false, true};

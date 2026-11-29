@@ -33,7 +33,7 @@ table_slot(uint64 h, uint32 mask)
 }
 
 void
-sift_v6_inset_index(MemoryContext keep, SiftV6InSet *s)
+sift_v6_inset_index(MemoryContext keep, SiftAggInSet *s)
 {
 	uint32		words = 64,
 				cap = 32;
@@ -78,7 +78,7 @@ sift_v6_inset_index(MemoryContext keep, SiftV6InSet *s)
 
 /* few values are searched as they are; more are asked of the bloom filter (one word, most of the values that are not in the set stop there), then of the table */
 static inline bool
-member(const SiftV6InSet *s, int64 v)
+member(const SiftAggInSet *s, int64 v)
 {
 	if (v < s->vmin || v > s->vmax)
 		return false;
@@ -116,7 +116,7 @@ member(const SiftV6InSet *s, int64 v)
 }
 
 uint16
-sift_v6_inset_filter(const SiftV6InSet *s, const SiftVec *col, uint16 n, uint64 *out, uint16 left)
+sift_v6_inset_filter(const SiftAggInSet *s, const SiftVec *col, uint16 n, uint64 *out, uint16 left)
 {
 	const int	words = (n + 63) / 64;
 

@@ -15,11 +15,11 @@
 
 #include "core/store/ops.h"
 
-struct SiftV6Spec;
+struct SiftAggSpec;
 
-typedef struct SiftV6ScanSrc
+typedef struct SiftAggScanSrc
 {
-	const struct SiftV6Spec *spec;	/* the plan as this relation reads it: a partition's batch quals name its own attributes */
+	const struct SiftAggSpec *spec;	/* the plan as this relation reads it: a partition's batch quals name its own attributes */
 	Relation	heap;
 	Relation	index;			/* a sift_col index; NULL for a sift_table, which heap is */
 	ScanKey		keys;
@@ -31,7 +31,7 @@ typedef struct SiftV6ScanSrc
 	IndexFetchTableData *fetch;	/* a row Top-N: the winners of the source are fetched from its heap */
 	TupleTableSlot *fetch_slot;
 	SiftRowsKeep keep;			/* what the format keeps of a row Top-N from one run of the node to the next */
-} SiftV6ScanSrc;
+} SiftAggScanSrc;
 
 /*
  * Where an executor starts to read a source, opened by sift_v6_source_open: a plan made before the index went out of service is refused with SQLSTATE 40001 and planned again without it

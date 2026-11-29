@@ -1,9 +1,9 @@
 /*
  * agg/unnest/members.c - jsonb_array_elements(doc) or (doc -> 'key') AS e over a list of objects the index keeps shredded (`doc.key[]{k1 t1, ..}`), read by the members of its elements, `e ->> 'k'`
- * and `(e ->> 'k')::type`, as the aggregate scan of an unnest takes it (agg/unnest/jsonb.h, SV6E_MEMBERS): each member the statement reads is a column of the element, the leaf the same member of a
+ * and `(e ->> 'k')::type`, as the aggregate scan of an unnest takes it (agg/unnest/jsonb.h, SAGG_E_MEMBERS): each member the statement reads is a column of the element, the leaf the same member of a
  * jsonb_to_recordset is. A row whose list the leaves cannot hold is read from the heap and taken apart by the function, the members read as the statement does: the text of the member, and the input
  * function of the cast, whose error is the one of the pair of that element (the late values of agg/unnest/jsonb.h). The same function in the sub-select of an EXISTS reads its stream of the Ext the
- * same way (V6Plan.elem_stream).
+ * same way (AggPlan.elem_stream).
  */
 #include "postgres.h"
 
@@ -19,15 +19,15 @@
 #include "col/am.h"
 
 bool
-sift_v6_members_rte(const RangeTblFunction *rtf, const Expr *v, SiftV6ElemRte *out)
+sift_v6_members_rte(const RangeTblFunction *rtf, const Expr *v, SiftAggElemRte *out)
 {
 	sift_v6_unnest_array_rte(v, out);
-	out->fn = SV6E_MEMBERS;
+	out->fn = SAGG_E_MEMBERS;
 	return exprType((const Node *) v) == JSONBOID && rtf->funccolcount == 1;
 }
 
 bool
-sift_v6_members_seed(const SiftV6Leaves *r, SiftV6XElem *e, const char *key, int att)
+sift_v6_members_seed(const SiftAggLeaves *r, SiftAggXElem *e, const char *key, int att)
 {
 	if (!r->json[att] || (e->group_leaf = sift_v6_unnest_group_of(r, att, key)) < 0)
 		return false;
@@ -37,7 +37,7 @@ sift_v6_members_seed(const SiftV6Leaves *r, SiftV6XElem *e, const char *key, int
 
 /* e ->> 'name' of the element of the lateral relation: the name */
 static const char *
-member_name(const V6Plan *p, const Node *n)
+member_name(const AggPlan *p, const Node *n)
 {
 	const OpExpr *op = (const OpExpr *) n;
 	const Var  *v;
@@ -110,7 +110,7 @@ reads_nulls_only(PlannerInfo *root, const Node *e)
 
 /* the member e reads and the type it has: the text of e ->> 'k', or its cast to an integer or float8 */
 static const char *
-member_read(const V6Plan *p, const Expr *e, Oid *type)
+member_read(const AggPlan *p, const Expr *e, Oid *type)
 {
 	*type = TEXTOID;
 	if (IsA(e, CoerceViaIO) && cast_type(((const CoerceViaIO *) e)->resulttype))
@@ -122,10 +122,10 @@ member_read(const V6Plan *p, const Expr *e, Oid *type)
 }
 
 bool
-sift_v6_members_column(V6Plan *p, const Expr *e, SiftV6Col *out)
+sift_v6_members_column(AggPlan *p, const Expr *e, SiftAggCol *out)
 {
-	SiftV6Ext  *x = p->xseed;
-	SiftV6XElem *el = p->elem_stream == 0 ? &x->elem : &x->streams[p->elem_stream - 1];
+	SiftAggExt  *x = p->xseed;
+	SiftAggXElem *el = p->elem_stream == 0 ? &x->elem : &x->streams[p->elem_stream - 1];
 	List	  **names = p->elem_stream == 0 ? &x->elem_names : (List **) &list_nth_cell(x->stream_names, p->elem_stream - 1)->ptr_value;
 	Oid			type;
 	const char *name = member_read(p, e, &type);
@@ -156,26 +156,26 @@ sift_v6_members_column(V6Plan *p, const Expr *e, SiftV6Col *out)
 		el->ncols++;
 		*names = lappend(*names, makeString(pstrdup(name)));
 	}
-	*out = (SiftV6Col) {.attno = el->attno,.typid = type,.src = SV6SRC_ELEM,.slot = at};
+	*out = (SiftAggCol) {.attno = el->attno,.typid = type,.src = SAGG_SRC_ELEM,.slot = at};
 	return true;
 }
 
 int
-sift_v6_elem_int_bits(const SiftV6XElem *e, int c)
+sift_v6_elem_int_bits(const SiftAggXElem *e, int c)
 {
-	if (e->fn != SV6E_EACH || c != 1 || e->vread < SV6V_INT2)
+	if (e->fn != SAGG_E_EACH || c != 1 || e->vread < SAGG_V_INT2)
 		return 0;
-	return e->vread == SV6V_INT2 ? 16 : e->vread == SV6V_INT4 ? 32 : 64;
+	return e->vread == SAGG_V_INT2 ? 16 : e->vread == SAGG_V_INT4 ? 32 : 64;
 }
 
 Oid
-sift_v6_elem_read_type(const SiftV6XElem *e, int c)
+sift_v6_elem_read_type(const SiftAggXElem *e, int c)
 {
 	return OidIsValid(e->col_valid_type[c]) ? e->col_valid_type[c] : sift_v6_elem_int_bits(e, c) > 0 ? FLOAT8OID : e->col_type[c];
 }
 
 SiftVec
-sift_v6_elem_col_vec(const SiftV6XElem *e, int c, SiftVecType type, const void *data, const uint64 *valid, uint32 n, MemoryContext cx)
+sift_v6_elem_col_vec(const SiftAggXElem *e, int c, SiftVecType type, const void *data, const uint64 *valid, uint32 n, MemoryContext cx)
 {
 	if (OidIsValid(e->col_valid_type[c]))
 		data = MemoryContextAllocAligned(cx, (Size) Max(n, 1) * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
@@ -183,15 +183,15 @@ sift_v6_elem_col_vec(const SiftV6XElem *e, int c, SiftVecType type, const void *
 }
 
 bool
-sift_v6_elem_null_cast_raises(const SiftV6XElem *e, int c)
+sift_v6_elem_null_cast_raises(const SiftAggXElem *e, int c)
 {
-	return SIFT_JSON_NULL_CAST_RAISES && e->fn == SV6E_EACH && c == 1 && (e->vread == SV6V_CAST || e->vread >= SV6V_INT2);
+	return SIFT_JSON_NULL_CAST_RAISES && e->fn == SAGG_E_EACH && c == 1 && (e->vread == SAGG_V_CAST || e->vread >= SAGG_V_INT2);
 }
 
 bool
-sift_v6_elem_late(const SiftV6XElem *e, int slot)
+sift_v6_elem_late(const SiftAggXElem *e, int slot)
 {
-	return e->fn >= SV6E_EACH ? slot == 1 && e->vread != SV6V_RAW : e->fn == SV6E_MEMBERS && e->col_type[slot] != TEXTOID;
+	return e->fn >= SAGG_E_EACH ? slot == 1 && e->vread != SAGG_V_RAW : e->fn == SAGG_E_MEMBERS && e->col_type[slot] != TEXTOID;
 }
 
 Datum

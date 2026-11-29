@@ -110,7 +110,7 @@ sift_v6_array_ints(MemoryContext keep, const Node *arr, Oid vartype, ParamListIn
 }
 
 bool
-sift_v6_inset_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftV6Input *in, SiftV6InSet *out)
+sift_v6_inset_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggInSet *out)
 {
 	const ScalarArrayOpExpr *sa = (const ScalarArrayOpExpr *) clause;
 	const char *name;

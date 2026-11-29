@@ -19,7 +19,7 @@
 typedef struct SiftDimTry SiftDimTry;
 
 /* What a statement may keep of dimension xd (read by the plan ps into a table of shape sh); NULL when the plan is not one whose rows a journal can vouch for. Takes the stamp: call before the read. */
-extern SiftDimTry *sift_dimcache_try(PlanState *ps, const SiftV6XDim *xd, const SiftStarShape *sh, MemoryContext mcx);
+extern SiftDimTry *sift_dimcache_try(PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh, MemoryContext mcx);
 /* The table kept for this one, pinned until mcx is reset, into *out; false when none is, or it is over budget bytes */
 extern bool sift_dimcache_find(SiftDimTry *t, uint64 budget, SiftStarDim *out);
 /* The context to read the table into when it may be kept (a child of the statement's until it is) */

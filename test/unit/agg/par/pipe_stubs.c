@@ -36,7 +36,7 @@ get_typlenbyval(Oid typid, int16 *typlen, bool *typbyval)
 bool
 sift_v6_type_native(Oid typid)
 {
-	return sift_v6_class(typid) != SV6C_NONE && typid != NUMERICOID;
+	return sift_v6_class(typid) != SAGG_C_NONE && typid != NUMERICOID;
 }
 
 void
@@ -57,38 +57,38 @@ sift_v6_lookup_unmatched(const SiftStarDim *d, uint32 *next, uint32 *dim_row, ui
 	SERVER_CALL();
 }
 
-SiftV6Resid *
-sift_v6_resid_new(MemoryContext cx, const SiftV6Ext *x)
+SiftAggResid *
+sift_v6_resid_new(MemoryContext cx, const SiftAggExt *x)
 {
 	return NULL;
 }
 
 void
-sift_v6_resid_free(SiftV6Resid *r)
+sift_v6_resid_free(SiftAggResid *r)
 {
 	Assert(r == NULL);
 }
 
 bool
-sift_v6_resid_has(const SiftV6Resid *r, int dim)
+sift_v6_resid_has(const SiftAggResid *r, int dim)
 {
 	return false;
 }
 
 void
-sift_v6_resid_filter(SiftV6Resid *r, int dim, const SiftVec *const *cols, SiftBatchSel *bs)
+sift_v6_resid_filter(SiftAggResid *r, int dim, const SiftVec *const *cols, SiftBatchSel *bs)
 {
 	SERVER_CALL();
 }
 
-SiftV6PgExpr *
-sift_v6_pgexpr_open(MemoryContext cx, PlanState *ps, Expr *e, int nin, const SiftV6PgIn *in)
+SiftAggPgExpr *
+sift_v6_pgexpr_open(MemoryContext cx, PlanState *ps, Expr *e, int nin, const SiftAggPgIn *in)
 {
 	SERVER_CALL();
 }
 
 void
-sift_v6_pgexpr_derive(SiftV6PgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs, SiftVxOut *out)
+sift_v6_pgexpr_derive(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs, SiftVxOut *out)
 {
 	SERVER_CALL();
 }
@@ -106,7 +106,7 @@ sift_v6_pgexpr_renumber(const Expr *e, Index relid, Index elem_relid, const List
 }
 
 void
-sift_v6_rows_update(SiftV6Rows *r, const SiftBatchSel *bs, SiftVec *const *keyvec, const uint64 *tid)
+sift_v6_rows_update(SiftAggRows *r, const SiftBatchSel *bs, SiftVec *const *keyvec, const uint64 *tid)
 {
 	SERVER_CALL();
 }

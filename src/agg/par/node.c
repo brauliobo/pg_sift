@@ -29,40 +29,40 @@
 const char *
 sift_v6_par_strategy_name(int strategy)
 {
-	switch ((SiftV6ParStrategy) strategy)
+	switch ((SiftAggParStrategy) strategy)
 	{
-		case SV6P_TWO_STAGE:
+		case SAGG_P_TWO_STAGE:
 			return "two-stage";
-		case SV6P_RADIX_GROUPED:
+		case SAGG_P_RADIX_GROUPED:
 			return "radix";
-		case SV6P_RADIX_UNGROUPED_DIST:
+		case SAGG_P_RADIX_UNGROUPED_DIST:
 			return "radix distinct";
-		case SV6P_SERIAL:
+		case SAGG_P_SERIAL:
 			break;
 	}
 	return "serial";
 }
 
-SiftV6ParNode *
-sift_v6_par_node_begin(const SiftV6Spec *spec, TupleDesc desc, const SiftV6ScanSrc *sources, int nsources, SiftV6StarRun *star, Snapshot snap, MemoryContext mcx, MemoryContext tuple_cx)
+SiftAggParNode *
+sift_v6_par_node_begin(const SiftAggSpec *spec, TupleDesc desc, const SiftAggScanSrc *sources, int nsources, SiftAggStarRun *star, Snapshot snap, MemoryContext mcx, MemoryContext tuple_cx)
 {
-	SiftV6ParNode *pn = MemoryContextAllocZero(mcx, sizeof(SiftV6ParNode));
+	SiftAggParNode *pn = MemoryContextAllocZero(mcx, sizeof(SiftAggParNode));
 
-	*pn = (SiftV6ParNode) {.spec = spec,.desc = desc,.base = sources,.nsources = nsources,.star = star,.snap = snap,.mcx = mcx,.tuple_cx = tuple_cx};
-	pn->sources = MemoryContextAlloc(mcx, nsources * sizeof(SiftV6ScanSrc));
-	memcpy(pn->sources, sources, nsources * sizeof(SiftV6ScanSrc));
+	*pn = (SiftAggParNode) {.spec = spec,.desc = desc,.base = sources,.nsources = nsources,.star = star,.snap = snap,.mcx = mcx,.tuple_cx = tuple_cx};
+	pn->sources = MemoryContextAlloc(mcx, nsources * sizeof(SiftAggScanSrc));
+	memcpy(pn->sources, sources, nsources * sizeof(SiftAggScanSrc));
 	return pn;
 }
 
 bool
-sift_v6_par_node_attached(const SiftV6ParNode *pn)
+sift_v6_par_node_attached(const SiftAggParNode *pn)
 {
 	return pn->hdr != NULL && !(pn->hdr->alone && !IsParallelWorker());
 }
 
 /* The index of each source is scanned with the keys of the lookup tables too (the range or the list of the keys a table holds), which every participant computes alike from the same tables */
 static void
-lookup_keys(SiftV6ParNode *pn)
+lookup_keys(SiftAggParNode *pn)
 {
 	MemoryContext old = MemoryContextSwitchTo(pn->mcx);
 
@@ -78,7 +78,7 @@ lookup_keys(SiftV6ParNode *pn)
  * inner join with a table of no row, leaves the scan to the leader alone, which runs it as the serial node does.
  */
 static Size
-lookup_read(SiftV6ParNode *pn)
+lookup_read(SiftAggParNode *pn)
 {
 	pn->alone = sift_v6_star_open(pn->star, 0, (uint32) pn->nsources) != SSO_SCAN || !sift_v6_star_one_pass(pn->star);
 	if (pn->alone)
@@ -89,7 +89,7 @@ lookup_read(SiftV6ParNode *pn)
 
 /* The tables go to the shared block (a rescan reads them again: they leave the scan to the leader when they no longer fit the bytes the block has for them) */
 static void
-lookup_share(SiftV6ParNode *pn, ParallelContext *pcxt, SiftV6ParDsmHdr *h, Size bytes)
+lookup_share(SiftAggParNode *pn, ParallelContext *pcxt, SiftAggParDsmHdr *h, Size bytes)
 {
 	const bool alone = pn->alone || bytes > h->lookup_bytes;
 
@@ -107,9 +107,9 @@ lookup_share(SiftV6ParNode *pn, ParallelContext *pcxt, SiftV6ParDsmHdr *h, Size 
 }
 
 void
-sift_v6_par_node_summary(const SiftV6ParNode *pn, SiftV6ParSummary *out)
+sift_v6_par_node_summary(const SiftAggParNode *pn, SiftAggParSummary *out)
 {
-	*out = (SiftV6ParSummary) {.strategy = sift_v6_par_strategy_name(pn->spec->par_strategy),.ran = pn->have_total,.escalated = pn->escalated,
+	*out = (SiftAggParSummary) {.strategy = sift_v6_par_strategy_name(pn->spec->par_strategy),.ran = pn->have_total,.escalated = pn->escalated,
 		.morsels_stolen = pn->total.morsels_stolen,.radix_parts = pn->radix_parts,.partial_recs = pn->ring_recs,.partial_bytes = pn->ring_bytes,
 		.rows_scanned = pn->total.rows_scanned,.grans_scanned = pn->total.grans_scanned,.grans_pruned_zone = pn->total.grans_pruned_zone,.grans_pruned_skip = pn->total.grans_pruned_skip,.grans_pruned_dict = pn->total.grans_pruned_dict,.grans_preagg = pn->total.grans_preagg,.grans_preagg_delta = pn->total.grans_preagg_delta,
 		.grans_preagg_super = pn->total.grans_preagg_super,.grans_preagg_net = pn->total.grans_preagg_net,.grans_except_read = pn->total.grans_except_read,
@@ -118,19 +118,19 @@ sift_v6_par_node_summary(const SiftV6ParNode *pn, SiftV6ParSummary *out)
 }
 
 uint64
-sift_v6_par_node_lookup_rows(const SiftV6ParNode *pn)
+sift_v6_par_node_lookup_rows(const SiftAggParNode *pn)
 {
 	return pn->alone ? 0 : pn->lookup_rows;
 }
 
 const SiftStoreParOps *
-sift_v6_src_par(const SiftV6ScanSrc *src)
+sift_v6_src_par(const SiftAggScanSrc *src)
 {
 	return src->spec->ext != NULL && src->spec->ext->unnest ? src->ops->jsonb->unnest_par : src->ops->par;
 }
 
 static uint32
-count_distinct(const SiftV6Spec *spec)
+count_distinct(const SiftAggSpec *spec)
 {
 	uint32		n = 0;
 
@@ -145,12 +145,12 @@ count_distinct(const SiftV6Spec *spec)
  * that and not of work_mem: the operating system fills every byte of a segment when it is created. Every partition ends in a chunk that is only partly full: radix_nparts chunks more.
  */
 static double
-chunk_budget(const SiftV6ParNode *pn, int nparticipants, uint32 radix_nparts)
+chunk_budget(const SiftAggParNode *pn, int nparticipants, uint32 radix_nparts)
 {
-	const SiftV6Spec *spec = pn->spec;
+	const SiftAggSpec *spec = pn->spec;
 	double		rows = 0;
 	const double groups = Max((double) spec->groups_est, 1.0);
-	const double rec_size = sizeof(SiftV6RecHdr) + (Size) spec->naggs * sizeof(V6Acc) + 32;
+	const double rec_size = sizeof(SiftAggRecHdr) + (Size) spec->naggs * sizeof(AggAcc) + 32;
 	double		group_recs;
 	double		bytes;
 
@@ -160,28 +160,28 @@ chunk_budget(const SiftV6ParNode *pn, int nparticipants, uint32 radix_nparts)
 	if (count_distinct(spec) == 0)
 		bytes = group_recs * rec_size;
 	else if (!sift_v6_par_dist_lean(spec))
-		bytes = rows * (sizeof(SiftV6RecHdr) + 32);
+		bytes = rows * (sizeof(SiftAggRecHdr) + 32);
 	else if (spec->nkeys == 0)
-		bytes = rows * SIFT_PAR_DIST_FLAT_SHARE * (sizeof(SiftV6DistRec) + 8);
+		bytes = rows * SIFT_PAR_DIST_FLAT_SHARE * (sizeof(SiftAggDistRec) + 8);
 	else
-		bytes = rows * (sizeof(SiftV6DistRec) + 8 * (spec->nkeys + 2)) + group_recs * rec_size;
+		bytes = rows * (sizeof(SiftAggDistRec) + 8 * (spec->nkeys + 2)) + group_recs * rec_size;
 	bytes = bytes * (groups >= SIFT_PAR_POOL_BIG_GROUPS ? SIFT_PAR_POOL_BIG : SIFT_PAR_POOL_SAFETY) + (double) radix_nparts * SIFT_RADIX_CHUNK_SIZE;
 	return Min(Min((double) get_hash_memory_limit(), (double) SIFT_PAR_DSM_MAX), Max(bytes, (double) SIFT_PAR_MIN_POOL_BYTES));
 }
 
 /* The units of every source, one after the other, each tagged with its source, and the deletes of the transaction of every source with where each starts */
 static void
-list_units(SiftV6ParNode *pn)
+list_units(SiftAggParNode *pn)
 {
-	SiftV6ScanStats stats = {0};
+	SiftAggScanStats stats = {0};
 	SiftF2ParPlan *each = palloc(pn->nsources * sizeof(SiftF2ParPlan));
-	SiftV6Scan **scan = palloc(pn->nsources * sizeof(SiftV6Scan *));
+	SiftAggScan **scan = palloc(pn->nsources * sizeof(SiftAggScan *));
 	uint32		nrefs = 0,
 				nstaged = 0;
 
 	for (int k = 0; k < pn->nsources; k++)
 	{
-		const SiftV6ScanSrc *src = &pn->sources[k];
+		const SiftAggScanSrc *src = &pn->sources[k];
 
 		scan[k] = sift_v6_src_par(src)->begin(src->spec, src->heap, src->index, src->keys, src->nkeys, src->quals, pn->snap, &stats, pn->star, NULL, NULL);
 		sift_v6_src_par(src)->plan(scan[k], &each[k]);
@@ -211,25 +211,25 @@ list_units(SiftV6ParNode *pn)
 
 /* The leader lists the units of the scan once; the block holds them for every participant */
 Size
-sift_v6_par_node_estimate(SiftV6ParNode *pn, ParallelContext *pcxt)
+sift_v6_par_node_estimate(SiftAggParNode *pn, ParallelContext *pcxt)
 {
 	MemoryContext old = MemoryContextSwitchTo(pn->mcx);
-	const SiftV6Spec *spec = pn->spec;
-	const uint32 radix_nparts = sift_v6_par_radix_parts((SiftV6ParStrategy) spec->par_strategy, pcxt->nworkers);
+	const SiftAggSpec *spec = pn->spec;
+	const uint32 radix_nparts = sift_v6_par_radix_parts((SiftAggParStrategy) spec->par_strategy, pcxt->nworkers);
 	const Size	lookup_bytes = pn->star != NULL ? lookup_read(pn) : 0;
 
 	list_units(pn);
-	pn->shape = (SiftV6ParShape) {.strategy = (SiftV6ParStrategy) spec->par_strategy,.nworkers = pcxt->nworkers,.n_parts = pn->plan.nrefs,.part_ref_bytes = sizeof(SiftParPartRef),
+	pn->shape = (SiftAggParShape) {.strategy = (SiftAggParStrategy) spec->par_strategy,.nworkers = pcxt->nworkers,.n_parts = pn->plan.nrefs,.part_ref_bytes = sizeof(SiftParPartRef),
 		.n_children = pn->nsources,.n_staged_dead = pn->plan.nstaged,.n_aggs = (uint32) spec->naggs,.n_dist = count_distinct(spec),
-		.max_chunks = sift_v6_par_chunks((SiftV6ParStrategy) spec->par_strategy, chunk_budget(pn, pcxt->nworkers + 1, radix_nparts)),.radix_nparts = radix_nparts,
-		.plain_slot_bytes = (uint32) (sizeof(SiftV6RecHdr) + (Size) Max(spec->naggs, 1) * sizeof(V6Acc)),.lookup_bytes = lookup_bytes};
+		.max_chunks = sift_v6_par_chunks((SiftAggParStrategy) spec->par_strategy, chunk_budget(pn, pcxt->nworkers + 1, radix_nparts)),.radix_nparts = radix_nparts,
+		.plain_slot_bytes = (uint32) (sizeof(SiftAggRecHdr) + (Size) Max(spec->naggs, 1) * sizeof(AggAcc)),.lookup_bytes = lookup_bytes};
 	MemoryContextSwitchTo(old);
 	return sift_v6_par_dsm_size(&pn->shape);
 }
 
 /* MEM[MEM-AGG-17]: parallel granules_of array (nrefs * 4B, freed after the morsel table copied it; was leaked on every init and rescan) */
 static uint32 *
-granules_of(const SiftV6ParNode *pn)
+granules_of(const SiftAggParNode *pn)
 {
 	uint32	   *g = palloc(Max(pn->plan.nrefs, 1) * sizeof(uint32));
 
@@ -239,10 +239,10 @@ granules_of(const SiftV6ParNode *pn)
 }
 
 void
-sift_v6_par_node_initialize(SiftV6ParNode *pn, ParallelContext *pcxt, void *chunk)
+sift_v6_par_node_initialize(SiftAggParNode *pn, ParallelContext *pcxt, void *chunk)
 {
 	uint32	   *granules = granules_of(pn);
-	SiftV6ParDsmHdr *h = sift_v6_par_dsm_init(chunk, pcxt->seg, &pn->shape, granules);
+	SiftAggParDsmHdr *h = sift_v6_par_dsm_init(chunk, pcxt->seg, &pn->shape, granules);
 
 	pfree(granules);
 	memcpy((char *) h + h->parts_off, pn->plan.refs, (Size) pn->plan.nrefs * sizeof(SiftParPartRef));
@@ -256,11 +256,11 @@ sift_v6_par_node_initialize(SiftV6ParNode *pn, ParallelContext *pcxt, void *chun
 
 /* The scan starts again from the same units; the run of this process is over and so is what the participants left */
 void
-sift_v6_par_node_reinitialize(SiftV6ParNode *pn, ParallelContext *pcxt, void *chunk)
+sift_v6_par_node_reinitialize(SiftAggParNode *pn, ParallelContext *pcxt, void *chunk)
 {
 	sift_v6_par_node_end(pn);
 	pn->have_total = false;
-	pn->total = (SiftV6ParWorkerStats) {0};
+	pn->total = (SiftAggParWorkerStats) {0};
 	uint32	   *granules = granules_of(pn);
 
 	pn->hdr = sift_v6_par_dsm_block(chunk);
@@ -271,9 +271,9 @@ sift_v6_par_node_reinitialize(SiftV6ParNode *pn, ParallelContext *pcxt, void *ch
 }
 
 void
-sift_v6_par_node_worker(SiftV6ParNode *pn, void *chunk)
+sift_v6_par_node_worker(SiftAggParNode *pn, void *chunk)
 {
-	SiftV6ParDsmHdr *h = sift_v6_par_dsm_block(chunk);
+	SiftAggParDsmHdr *h = sift_v6_par_dsm_block(chunk);
 
 	SIFT_INVARIANT(h->magic == SIFT_AGG_PAR_DSM_MAGIC, "the leader initialized the shared block of the parallel aggregate");
 	sift_par_worker_attach_custom(sift_v6_par_coord(h), dsm_find_mapping(h->seg_handle));
@@ -286,7 +286,7 @@ sift_v6_par_node_worker(SiftV6ParNode *pn, void *chunk)
 }
 
 bool
-sift_v6_par_node_next(SiftV6ParNode *pn, Datum *values, bool *isnull)
+sift_v6_par_node_next(SiftAggParNode *pn, Datum *values, bool *isnull)
 {
 	MemoryContext old;
 	bool		got;
@@ -308,7 +308,7 @@ sift_v6_par_node_next(SiftV6ParNode *pn, Datum *values, bool *isnull)
 
 /* This process is done with the run: it leaves the barrier and publishes its counters before the segment goes away */
 void
-sift_v6_par_node_end(SiftV6ParNode *pn)
+sift_v6_par_node_end(SiftAggParNode *pn)
 {
 	if (pn->star != NULL)
 		sift_v6_star_close(pn->star);
@@ -323,7 +323,7 @@ sift_v6_par_node_end(SiftV6ParNode *pn)
 }
 
 static void
-add_stats(SiftV6ParWorkerStats *t, const SiftV6ParWorkerStats *s)
+add_stats(SiftAggParWorkerStats *t, const SiftAggParWorkerStats *s)
 {
 	uint64	   *d = (uint64 *) t;
 	const uint64 *p = (const uint64 *) s;
@@ -333,9 +333,9 @@ add_stats(SiftV6ParWorkerStats *t, const SiftV6ParWorkerStats *s)
 }
 
 void
-sift_v6_par_node_shutdown(SiftV6ParNode *pn)
+sift_v6_par_node_shutdown(SiftAggParNode *pn)
 {
-	SiftV6ParDsmHdr *h = pn->hdr;
+	SiftAggParDsmHdr *h = pn->hdr;
 
 	sift_v6_par_node_end(pn);
 	if (h == NULL || pn->have_total)
@@ -353,9 +353,9 @@ sift_v6_par_node_shutdown(SiftV6ParNode *pn)
 }
 
 void
-sift_v6_par_node_explain(const SiftV6ParNode *par, SiftExplainStatsV6 *ex)
+sift_v6_par_node_explain(const SiftAggParNode *par, SiftAggExplainStats *ex)
 {
-	SiftV6ParSummary ps;
+	SiftAggParSummary ps;
 
 	sift_v6_par_node_summary(par, &ps);
 	ex->par_strategy = ps.strategy;

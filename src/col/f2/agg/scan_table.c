@@ -16,7 +16,7 @@
 #include "col/f2/agg/scan_int.h"
 
 bool *
-sift_f2_v6_scan_nan_leaves(const V6Scan *s, int nleaves)
+sift_f2_v6_scan_nan_leaves(const AggScan *s, int nleaves)
 {
 	bool	   *nan_ok = palloc0(Max(nleaves, 1) * sizeof(bool));
 
@@ -27,7 +27,7 @@ sift_f2_v6_scan_nan_leaves(const V6Scan *s, int nleaves)
 
 /* Per leaf of the store: the text leaves a row Top-N takes as dictionary codes */
 static const bool *
-table_dict_leaves(const V6Scan *s, int nleaves)
+table_dict_leaves(const AggScan *s, int nleaves)
 {
 	const bool *by_col = sift_f2_v6_dict_leaves(s);
 	bool	   *dict = palloc0(Max(nleaves, 1) * sizeof(bool));
@@ -39,7 +39,7 @@ table_dict_leaves(const V6Scan *s, int nleaves)
 }
 
 void
-sift_f2_v6_scan_table_morsels(V6Scan *s, Relation rel, const SiftStoreQuals *quals, Snapshot snap, SiftV6StarRun *star)
+sift_f2_v6_scan_table_morsels(AggScan *s, Relation rel, const SiftStoreQuals *quals, Snapshot snap, SiftAggStarRun *star)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 	SiftStoreScanOpts *o = palloc(sizeof(SiftStoreScanOpts));
@@ -60,14 +60,14 @@ sift_f2_v6_scan_table_morsels(V6Scan *s, Relation rel, const SiftStoreQuals *qua
 static void
 table_par_done(void *arg)
 {
-	V6Scan	   *s = arg;
+	AggScan	   *s = arg;
 
 	sift_v6_par_end(s->par);
 	s->par = NULL;
 }
 
 void
-sift_f2_v6_scan_table_run(V6Scan *s, Relation rel, const SiftStoreQuals *quals, Snapshot snap, const uint64 *skip, int nskip, SiftV6StarRun *star, SiftV6ChunkFn next_chunk,
+sift_f2_v6_scan_table_run(AggScan *s, Relation rel, const SiftStoreQuals *quals, Snapshot snap, const uint64 *skip, int nskip, SiftAggStarRun *star, SiftAggChunkFn next_chunk,
 						  void *chunk_arg)
 {
 	const SiftTidBridge *bridge = NULL;
@@ -120,10 +120,10 @@ sift_f2_v6_scan_table_run(V6Scan *s, Relation rel, const SiftStoreQuals *quals, 
 }
 
 void
-sift_v6_scan_table(const SiftV6Spec *spec, SiftV6Group *g, Relation rel, const SiftStoreQuals *quals, Snapshot snap, const uint64 *skip, int nskip,
-				   SiftV6ScanStats *stats, SiftV6StarRun *star, SiftV6ChunkFn next_chunk, void *chunk_arg)
+sift_v6_scan_table(const SiftAggSpec *spec, SiftAggGroup *g, Relation rel, const SiftStoreQuals *quals, Snapshot snap, const uint64 *skip, int nskip,
+				   SiftAggScanStats *stats, SiftAggStarRun *star, SiftAggChunkFn next_chunk, void *chunk_arg)
 {
-	V6Scan		s = {.spec = spec,.group = g,.stats = stats};
+	AggScan		s = {.spec = spec,.group = g,.stats = stats};
 
 	sift_f2_v6_scan_table_run(&s, rel, quals, snap, skip, nskip, star, next_chunk, chunk_arg);
 }

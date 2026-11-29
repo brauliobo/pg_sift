@@ -156,14 +156,14 @@ approx_fn(Oid aggfnoid)
 }
 
 bool
-sift_v6_agg_sketch(const SiftV6Spec *spec, const SiftV6Agg *a)
+sift_v6_agg_sketch(const SiftAggSpec *spec, const SiftAggCall *a)
 {
 	const Aggref *ref;
 	int			at = 0;
 
-	if (a->kind != SV6_GEN_PG || a->fclause != 0 || a->nxcols != 0 || a->arg.src != SV6SRC_ATTR || a->arg.jleaf > 0 || a->arg.derive > 0)
+	if (a->kind != SAGG_GEN_PG || a->fclause != 0 || a->nxcols != 0 || a->arg.src != SAGG_SRC_ATTR || a->arg.jleaf > 0 || a->arg.derive > 0)
 		return false;
-	for (const SiftV6Agg *b = spec->agg; b < a; b++)
+	for (const SiftAggCall *b = spec->agg; b < a; b++)
 		at += v6g_is_gen(b);
 	ref = list_nth_node(Aggref, spec->genref, at);
 	return list_length(ref->args) == 1 && ref->aggdistinct == NIL && ref->aggorder == NIL && IsA(linitial_node(TargetEntry, ref->args)->expr, Var) &&
@@ -171,11 +171,11 @@ sift_v6_agg_sketch(const SiftV6Spec *spec, const SiftV6Agg *a)
 }
 
 void
-sift_v6_sketch_acc(const uint8 *blob, MemoryContext cx, V6Acc *out)
+sift_v6_sketch_acc(const uint8 *blob, MemoryContext cx, AggAcc *out)
 {
 	SiftHll    *h = MemoryContextAlloc(cx, sizeof(SiftHll));
 
 	sift_hll_init(h, cx);
 	sift_hll_merge_blob(h, blob);
-	*out = (V6Acc) {.n = AGGGEN_INIT,.v0 = (uint64) PointerGetDatum(h)};
+	*out = (AggAcc) {.n = AGGGEN_INIT,.v0 = (uint64) PointerGetDatum(h)};
 }

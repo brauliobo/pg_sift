@@ -20,8 +20,8 @@
 
 typedef struct Regroup
 {
-	SiftV6Source src;			/* first: the source handed out */
-	SiftV6Source *in;
+	SiftAggSource src;			/* first: the source handed out */
+	SiftAggSource *in;
 	MemoryContext cx;
 	SiftWinRegroupSpec spec;
 	size_t		esz[SIFT_AGG_MAX_COLS];
@@ -85,9 +85,9 @@ row_bytes_of(const SiftVecType *type, int ncols)
 }
 
 bool
-sift_win_regroup_fits(const SiftV6Input *input, const List *vars, double rows, double groups, uint64 keep, uint64 max_bytes)
+sift_win_regroup_fits(const SiftAggInput *input, const List *vars, double rows, double groups, uint64 keep, uint64 max_bytes)
 {
-	SiftV6Input in = *input;
+	SiftAggInput in = *input;
 	SiftVecType type[SIFT_AGG_MAX_COLS];
 
 	foreach_ptr(Var, v, (List *) vars)
@@ -255,7 +255,7 @@ start_spill(Regroup *g)
 }
 
 static void
-spill_row(Regroup *g, const SiftV6Batch *b, uint32 r)
+spill_row(Regroup *g, const SiftAggBatch *b, uint32 r)
 {
 	uint8		state[SIFT_AGG_MAX_COLS];
 	const char *cell[SIFT_AGG_MAX_COLS];
@@ -369,7 +369,7 @@ keep_best(Regroup *g)
 }
 
 static void
-append_row(Regroup *g, const SiftV6Batch *b, uint32 r)
+append_row(Regroup *g, const SiftAggBatch *b, uint32 r)
 {
 	int64		key[SIFT_WIN_MAX_KEYS] = {0};
 	uint8		nulls = 0;
@@ -441,7 +441,7 @@ sort_rows(Regroup *g)
 static void
 drain(Regroup *g)
 {
-	SiftV6Batch b;
+	SiftAggBatch b;
 
 	while (g->in->next(g->in, &b))
 	{
@@ -493,7 +493,7 @@ spill_batch(Regroup *g)
 }
 
 static bool
-rg_next(SiftV6Source *s, SiftV6Batch *out)
+rg_next(SiftAggSource *s, SiftAggBatch *out)
 {
 	Regroup    *g = (Regroup *) s;
 	uint32		m;
@@ -520,12 +520,12 @@ rg_next(SiftV6Source *s, SiftV6Batch *out)
 		g->ovec[c] = (SiftVec) {.data = g->obuf[c],.valid = all_valid ? NULL : words,.nan = has_nan ? g->onan[c] : NULL,.len = (uint16) m,.all_valid = all_valid,.dense = true,
 								.type = g->spec.type[c],.scale = g->spec.scale[c]};
 	}
-	*out = (SiftV6Batch) {.n = (uint16) m,.col = g->ovec,.tag = g->otag};
+	*out = (SiftAggBatch) {.n = (uint16) m,.col = g->ovec,.tag = g->otag};
 	return true;
 }
 
 static bool
-rg_fetch(SiftV6Source *s, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
+rg_fetch(SiftAggSource *s, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
 {
 	Regroup    *g = (Regroup *) s;
 
@@ -533,7 +533,7 @@ rg_fetch(SiftV6Source *s, uint64 tag, const AttrNumber *attnos, int n, Datum *va
 }
 
 static void
-rg_close(SiftV6Source *s)
+rg_close(SiftAggSource *s)
 {
 	Regroup    *g = (Regroup *) s;
 
@@ -546,8 +546,8 @@ rg_close(SiftV6Source *s)
 	g->order = NULL;
 }
 
-SiftV6Source *
-sift_win_regroup_open(MemoryContext cx, SiftV6Source *in, const SiftWinRegroupSpec *spec)
+SiftAggSource *
+sift_win_regroup_open(MemoryContext cx, SiftAggSource *in, const SiftWinRegroupSpec *spec)
 {
 	Regroup    *g = MemoryContextAllocZero(cx, sizeof(Regroup));
 
@@ -564,12 +564,12 @@ sift_win_regroup_open(MemoryContext cx, SiftV6Source *in, const SiftWinRegroupSp
 	}
 	g->otag = MemoryContextAlloc(cx, SIFT_VEC_LEN * sizeof(uint64));
 	rehash(g, RG_FIRST_SLOTS);
-	g->src = (SiftV6Source) {.next = rg_next,.skip = NULL,.fetch = rg_fetch,.close = rg_close};
+	g->src = (SiftAggSource) {.next = rg_next,.skip = NULL,.fetch = rg_fetch,.close = rg_close};
 	return &g->src;
 }
 
-SiftV6Source *
-sift_win_regroup_over(MemoryContext cx, SiftV6Source *src, const SiftV6Input *in, const SiftV6WindowSpec *spec, uint64 max_bytes)
+SiftAggSource *
+sift_win_regroup_over(MemoryContext cx, SiftAggSource *src, const SiftAggInput *in, const SiftAggWindowSpec *spec, uint64 max_bytes)
 {
 	SiftWinRegroupSpec rg = {.ncols = in->ncols,.n_part = spec->win.n_part,.n_ord = spec->win.n_ord,.keep = sift_v6_window_keep(spec),.max_bytes = max_bytes};
 

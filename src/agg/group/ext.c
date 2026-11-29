@@ -1,8 +1,8 @@
 /*
- * agg/group/ext.c - the aggregates of agg/group/ext.h in the groups of Sift Aggregate: the rows folded into a V6Acc, the states merged when a group is resolved from a spill or a worker, and the
+ * agg/group/ext.c - the aggregates of agg/group/ext.h in the groups of Sift Aggregate: the rows folded into a AggAcc, the states merged when a group is resolved from a spill or a worker, and the
  * Datums they leave as. group.c calls these for the kinds v6g_is_ext names.
  *
- * SV6_COUNT_ROWS counts the rows of a group by the key of the row (unique in the table), each at its first pair: the pairs of a row come one after another, so n is the rows, v0 the key of the
+ * SAGG_COUNT_ROWS counts the rows of a group by the key of the row (unique in the table), each at its first pair: the pairs of a row come one after another, so n is the rows, v0 the key of the
  * first and v1 of the last. A row whose pairs straddle the spill of its group, or a merge of two states, counts once: the later state starts with the row the earlier one ended with.
  */
 #include "postgres.h"
@@ -17,29 +17,29 @@
 static const struct
 {
 	const char *name;
-	SiftV6Kind	kind;
+	SiftAggKind	kind;
 	SiftMomFinal final;
 } moment_kinds[] = {
-	{"stddev", SV6_STDDEV_SAMP, SMF_STDDEV_SAMP},
-	{"stddev_samp", SV6_STDDEV_SAMP, SMF_STDDEV_SAMP},
-	{"stddev_pop", SV6_STDDEV_POP, SMF_STDDEV_POP},
-	{"variance", SV6_VAR_SAMP, SMF_VAR_SAMP},
-	{"var_samp", SV6_VAR_SAMP, SMF_VAR_SAMP},
-	{"var_pop", SV6_VAR_POP, SMF_VAR_POP},
+	{"stddev", SAGG_STDDEV_SAMP, SMF_STDDEV_SAMP},
+	{"stddev_samp", SAGG_STDDEV_SAMP, SMF_STDDEV_SAMP},
+	{"stddev_pop", SAGG_STDDEV_POP, SMF_STDDEV_POP},
+	{"variance", SAGG_VAR_SAMP, SMF_VAR_SAMP},
+	{"var_samp", SAGG_VAR_SAMP, SMF_VAR_SAMP},
+	{"var_pop", SAGG_VAR_POP, SMF_VAR_POP},
 };
 
 static const struct
 {
 	const char *name;
-	SiftV6Kind	kind;
+	SiftAggKind	kind;
 } bool_kinds[] = {
-	{"bool_or", SV6_BOOL_OR},
-	{"bool_and", SV6_BOOL_AND},
-	{"every", SV6_BOOL_AND},
+	{"bool_or", SAGG_BOOL_OR},
+	{"bool_and", SAGG_BOOL_AND},
+	{"every", SAGG_BOOL_AND},
 };
 
 bool
-sift_v6_ext_kind(const char *name, Oid argtype, SiftV6Kind *kind)
+sift_v6_ext_kind(const char *name, Oid argtype, SiftAggKind *kind)
 {
 	if (argtype == FLOAT8OID || argtype == FLOAT4OID)
 		for (int i = 0; i < lengthof(moment_kinds); i++)
@@ -59,7 +59,7 @@ sift_v6_ext_kind(const char *name, Oid argtype, SiftV6Kind *kind)
 }
 
 static SiftMomFinal
-moment_final(SiftV6Kind kind)
+moment_final(SiftAggKind kind)
 {
 	for (int i = 0; i < lengthof(moment_kinds); i++)
 		if (moment_kinds[i].kind == kind)
@@ -69,7 +69,7 @@ moment_final(SiftV6Kind kind)
 }
 
 static void
-count_row(V6Acc *acc, int64 key)
+count_row(AggAcc *acc, int64 key)
 {
 	if (acc->n > 0 && (int64) acc->v1 == key)
 		return;
@@ -79,7 +79,7 @@ count_row(V6Acc *acc, int64 key)
 }
 
 static void
-merge_rows(V6Acc *d, const V6Acc *s)
+merge_rows(AggAcc *d, const AggAcc *s)
 {
 	bool		after,
 				before;
@@ -144,27 +144,27 @@ string_append(SiftTextArena *ar, SiftTextSlot *d, const text *sep, const char *p
 }
 
 void
-v6g_ext_fold_row(SiftV6Group *g, const SiftV6Agg *a, V6Acc *acc, const SiftVec *v, uint16 r)
+v6g_ext_fold_row(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const SiftVec *v, uint16 r)
 {
 	switch (a->kind)
 	{
-		case SV6_STDDEV_POP:
-		case SV6_STDDEV_SAMP:
-		case SV6_VAR_POP:
-		case SV6_VAR_SAMP:
+		case SAGG_STDDEV_POP:
+		case SAGG_STDDEV_SAMP:
+		case SAGG_VAR_POP:
+		case SAGG_VAR_SAMP:
 			sift_mom_add((SiftMom *) acc, ((const double *) v->data)[r], osa_accum_fused());
 			break;
-		case SV6_BOOL_OR:
-		case SV6_BOOL_AND:
-			sift_bool_offer((SiftBoolAcc *) acc, a->kind == SV6_BOOL_OR, int_at(v, r) != 0);
+		case SAGG_BOOL_OR:
+		case SAGG_BOOL_AND:
+			sift_bool_offer((SiftBoolAcc *) acc, a->kind == SAGG_BOOL_OR, int_at(v, r) != 0);
 			break;
-		case SV6_PCT_CONT:
+		case SAGG_PCT_CONT:
 			sift_v6_pct_add(&g->tx, acc, ((const double *) v->data)[r]);
 			break;
-		case SV6_COUNT_ROWS:
+		case SAGG_COUNT_ROWS:
 			count_row(acc, int_at(v, r));
 			break;
-		case SV6_STRING_AGG:
+		case SAGG_STRING_AGG:
 			{
 				const SiftStrView *s = &((const SiftStrView *) v->data)[r];
 
@@ -175,15 +175,15 @@ v6g_ext_fold_row(SiftV6Group *g, const SiftV6Agg *a, V6Acc *acc, const SiftVec *
 			{
 				const SiftStrView *s = &((const SiftStrView *) v->data)[r];
 
-				sift_tslot_offer(&g->tx, (SiftTextSlot *) acc, a->kind == SV6_MIN, (const char *) sift_strview_bytes(s), s->len, NULL, NULL);
+				sift_tslot_offer(&g->tx, (SiftTextSlot *) acc, a->kind == SAGG_MIN, (const char *) sift_strview_bytes(s), s->len, NULL, NULL);
 			}
 	}
 }
 
 void
-v6g_ext_plain(SiftV6Group *g, const SiftV6Agg *a, V6Acc *acc, const SiftVec *v, const uint64 *take, uint16 n_raw)
+v6g_ext_plain(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const SiftVec *v, const uint64 *take, uint16 n_raw)
 {
-	const bool	sorted = a->kind == SV6_PCT_CONT && g->budget != UINT64_MAX;
+	const bool	sorted = a->kind == SAGG_PCT_CONT && g->budget != UINT64_MAX;
 
 	for (uint16 r = 0; r < n_raw; r++)
 		if (((take[r >> 6] >> (r & 63)) & 1) && is_valid(v, r))
@@ -196,41 +196,41 @@ v6g_ext_plain(SiftV6Group *g, const SiftV6Agg *a, V6Acc *acc, const SiftVec *v, 
 }
 
 void
-v6g_ext_merge_text(SiftV6Group *g, const SiftV6Agg *a, V6Acc *d, const V6Acc *s, const char *bytes)
+v6g_ext_merge_text(SiftAggGroup *g, const SiftAggCall *a, AggAcc *d, const AggAcc *s, const char *bytes)
 {
 	if (s->n == 0)
 		return;
-	if (a->kind == SV6_STRING_AGG)
+	if (a->kind == SAGG_STRING_AGG)
 		string_append(&g->tx, (SiftTextSlot *) d, a->sep, bytes, (uint32) s->v1, s->n);
 	else
 	{
-		sift_tslot_offer(&g->tx, (SiftTextSlot *) d, a->kind == SV6_MIN, bytes, (uint32) s->v1, NULL, NULL);
+		sift_tslot_offer(&g->tx, (SiftTextSlot *) d, a->kind == SAGG_MIN, bytes, (uint32) s->v1, NULL, NULL);
 		d->n += s->n - 1;
 	}
 }
 
 void
-v6g_ext_merge(SiftV6Group *g, const SiftV6Agg *a, V6Acc *d, const V6Acc *s)
+v6g_ext_merge(SiftAggGroup *g, const SiftAggCall *a, AggAcc *d, const AggAcc *s)
 {
 	switch (a->kind)
 	{
-		case SV6_STDDEV_POP:
-		case SV6_STDDEV_SAMP:
-		case SV6_VAR_POP:
-		case SV6_VAR_SAMP:
+		case SAGG_STDDEV_POP:
+		case SAGG_STDDEV_SAMP:
+		case SAGG_VAR_POP:
+		case SAGG_VAR_SAMP:
 			sift_mom_merge((SiftMom *) d, (const SiftMom *) s);
 			break;
-		case SV6_BOOL_OR:
-		case SV6_BOOL_AND:
-			sift_bool_merge((SiftBoolAcc *) d, (const SiftBoolAcc *) s, a->kind == SV6_BOOL_OR);
+		case SAGG_BOOL_OR:
+		case SAGG_BOOL_AND:
+			sift_bool_merge((SiftBoolAcc *) d, (const SiftBoolAcc *) s, a->kind == SAGG_BOOL_OR);
 			break;
-		case SV6_PCT_CONT:
+		case SAGG_PCT_CONT:
 			sift_v6_pct_merge(&g->tx, d, s);
 			break;
-		case SV6_COUNT_ROWS:
+		case SAGG_COUNT_ROWS:
 			merge_rows(d, s);
 			break;
-		case SV6_STRING_AGG:
+		case SAGG_STRING_AGG:
 			if (s->n > 0)
 			{
 				uint32		len = (uint32) s->v1;
@@ -242,16 +242,16 @@ v6g_ext_merge(SiftV6Group *g, const SiftV6Agg *a, V6Acc *d, const V6Acc *s)
 			}
 			break;
 		default:
-			sift_tslot_merge(&g->tx, (SiftTextSlot *) d, (const SiftTextSlot *) s, a->kind == SV6_MIN, NULL, NULL);
+			sift_tslot_merge(&g->tx, (SiftTextSlot *) d, (const SiftTextSlot *) s, a->kind == SAGG_MIN, NULL, NULL);
 	}
 }
 
 Datum
-v6g_ext_datum(const SiftV6Group *g, const SiftV6Agg *a, const V6Acc *acc, bool *isnull)
+v6g_ext_datum(const SiftAggGroup *g, const SiftAggCall *a, const AggAcc *acc, bool *isnull)
 {
 	double		x = 0.0;
 
-	if (a->kind == SV6_COUNT_ROWS)
+	if (a->kind == SAGG_COUNT_ROWS)
 	{
 		*isnull = false;
 		return Int64GetDatum(acc->n);
@@ -261,25 +261,25 @@ v6g_ext_datum(const SiftV6Group *g, const SiftV6Agg *a, const V6Acc *acc, bool *
 		return (Datum) 0;
 	switch (a->kind)
 	{
-		case SV6_STDDEV_POP:
-		case SV6_STDDEV_SAMP:
-		case SV6_VAR_POP:
-		case SV6_VAR_SAMP:
+		case SAGG_STDDEV_POP:
+		case SAGG_STDDEV_SAMP:
+		case SAGG_VAR_POP:
+		case SAGG_VAR_SAMP:
 			if (((const SiftMom *) acc)->flags & SIFT_MOM_OVERFLOW)
 				ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("value out of range: overflow")));
 			*isnull = !sift_mom_final(moment_final(a->kind), (const SiftMom *) acc, &x);
 			return *isnull ? (Datum) 0 : Float8GetDatum(x);
-		case SV6_BOOL_OR:
-		case SV6_BOOL_AND:
+		case SAGG_BOOL_OR:
+		case SAGG_BOOL_AND:
 			return BoolGetDatum(((const SiftBoolAcc *) acc)->v != 0);
-		case SV6_PCT_CONT:
-			return Float8GetDatum(sift_v6_pct_final(&g->tx, (V6Acc *) acc, a->frac));
+		case SAGG_PCT_CONT:
+			return Float8GetDatum(sift_v6_pct_final(&g->tx, (AggAcc *) acc, a->frac));
 		default:
 			{
 				uint32		len = 0;
 				const char *p = sift_tslot_bytes(&g->tx, (const SiftTextSlot *) acc, &len);
 
-				Assert(sift_v6_class(a->arg.typid) == SV6C_TEXT);
+				Assert(sift_v6_class(a->arg.typid) == SAGG_C_TEXT);
 				return PointerGetDatum(cstring_to_text_with_len(p, len));
 			}
 	}

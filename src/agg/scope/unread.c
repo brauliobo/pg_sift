@@ -156,7 +156,7 @@ scans_scope(const Placed *pl, const Plan *p)
 		return true;
 	if (IsA(p, CustomScan) && sift_has_v6_spec((const CustomScan *) p))
 	{
-		const SiftV6Spec *spec = sift_v6_spec_unpack(((const CustomScan *) p)->custom_private, NULL);
+		const SiftAggSpec *spec = sift_v6_spec_unpack(((const CustomScan *) p)->custom_private, NULL);
 
 		if (list_member_oid(pl->rels, spec->is_table ? spec->relid : IndexGetRelation(spec->relid, false)))
 			return true;

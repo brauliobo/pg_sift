@@ -31,7 +31,7 @@
 #include "table/f2/tbl.h"
 
 static SiftProjHostVis
-part_vis(const SiftV6ProjHost *h, const SiftPartDesc *d, SiftProjKind kind, FullTransactionId xmin, V6VisMap *vis, BlockNumber *dirty, int *ndirty)
+part_vis(const SiftAggProjHost *h, const SiftPartDesc *d, SiftProjKind kind, FullTransactionId xmin, AggVisMap *vis, BlockNumber *dirty, int *ndirty)
 {
 	SiftVisClass c = sift_vis_part_class(d, false, xmin);
 	SiftProjVisIn in = {.inserts_settled = sift_vis_part_inserts_settled(d, xmin),.has_dv = d->dv_blk != InvalidBlockNumber,.dv_settled = c == SIFT_VIS_PART_SETTLED_DV,
@@ -46,7 +46,7 @@ part_vis(const SiftV6ProjHost *h, const SiftPartDesc *d, SiftProjKind kind, Full
 
 /* The attributes the column patches of a part touch that the snapshot sees; a sift_col's chain moves the heap addresses a projection holds and patches its leaves: every attribute */
 static uint64
-part_patched_attrs(const SiftV6ProjHost *h, SiftTblVis *vis, const SiftPartitionEntry *e, const SiftPartDesc *d)
+part_patched_attrs(const SiftAggProjHost *h, SiftTblVis *vis, const SiftPartitionEntry *e, const SiftPartDesc *d)
 {
 	SiftColDeltaPartMap *map;
 	uint64		bloom;
@@ -64,17 +64,17 @@ part_patched_attrs(const SiftV6ProjHost *h, SiftTblVis *vis, const SiftPartition
 
 /* The addresses of the partition the snapshot sees deleted by a pending delete or by this transaction's own deletes (staged_px, built once for the scan); NULL when there are none */
 static const SiftPendDelIndex *
-partition_pending(const SiftV6ProjHost *h, const SiftPartitionEntry *e, const SiftPendDelIndex *staged_px)
+partition_pending(const SiftAggProjHost *h, const SiftPartitionEntry *e, const SiftPendDelIndex *staged_px)
 {
 	return h->heap == NULL ? sift_tbl_f2_pending_index(h->rel, e, h->snap) : sift_f2_pending_index(h->rel, e, h->snap, staged_px);
 }
 
-SiftV6BaseParts
-sift_v6_host_base(const SiftV6ProjHost *h, const SiftPlanSnapshot *plan, SiftProjKind kind)
+SiftAggBaseParts
+sift_v6_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, SiftProjKind kind)
 {
 	FullTransactionId xmin = sift_vis_snap_xmin(h->snap);
-	SiftV6BaseParts b = {.nseg = plan->npartitions};
-	V6VisMap	vm;
+	SiftAggBaseParts b = {.nseg = plan->npartitions};
+	AggVisMap	vm;
 	SiftTblVis	vis;
 	BlockNumber dirty[SIFT_PROJ_MAX_DIRTY_VM_BLKS];
 	Size		alloc_dirty;
@@ -136,7 +136,7 @@ sift_v6_host_base(const SiftV6ProjHost *h, const SiftPlanSnapshot *plan, SiftPro
 
 typedef struct HeapVisible
 {
-	const SiftV6ProjHost *h;
+	const SiftAggProjHost *h;
 	IndexFetchTableData *fetch;
 	TupleTableSlot *slot;
 } HeapVisible;
@@ -156,7 +156,7 @@ heap_row_visible(void *arg, uint64 tid)
 
 /* The relation a SERIALIZABLE read of the host conflicts on, as its scan does (col/f2/agg/source_rel.c locks the same); NULL outside SERIALIZABLE */
 static Relation
-ssi_rel(const SiftV6ProjHost *h)
+ssi_rel(const SiftAggProjHost *h)
 {
 	Relation	rel = h->heap != NULL ? h->heap : h->rel;
 
@@ -164,7 +164,7 @@ ssi_rel(const SiftV6ProjHost *h)
 }
 
 void
-sift_v6_host_overlay_rows(const SiftV6ProjHost *h, const SiftV6BaseParts *b, int i, const SiftProjLink *link, SiftProjRowFn fn, void *arg)
+sift_v6_host_overlay_rows(const SiftAggProjHost *h, const SiftAggBaseParts *b, int i, const SiftProjLink *link, SiftProjRowFn fn, void *arg)
 {
 	const SiftPartDesc *d = &b->part[i];
 	const SiftPendDelIndex *px = b->seg_pdel[b->part_seg[i]];
@@ -235,7 +235,7 @@ sift_v6_host_overlay_rows(const SiftV6ProjHost *h, const SiftV6BaseParts *b, int
 }
 
 SiftPendDelIndex *
-sift_v6_host_dv_dead(const SiftV6ProjHost *h, const SiftV6BaseParts *b, int i)
+sift_v6_host_dv_dead(const SiftAggProjHost *h, const SiftAggBaseParts *b, int i)
 {
 	const SiftPartDesc *d = &b->part[i];
 	SiftPart   *part = sift_part_open_desc(h->rel, d, b->part_id[i]);
@@ -279,10 +279,10 @@ null_row(int ncols)
 
 typedef struct RestScan
 {
-	const SiftV6ProjHost *h;
+	const SiftAggProjHost *h;
 	const int  *leaves;
 	int			nleaves;
-	SiftV6RowFn fn;
+	SiftAggRowFn fn;
 	void	   *arg;
 	SiftCell   *row;
 	IndexFetchTableData *fetch;
@@ -346,7 +346,7 @@ rest_sink(void *arg, const SiftF2Batch *b)
 }
 
 static bool
-rest_of_col(const SiftV6ProjHost *h, const SiftPlanSnapshot *plan, const uint64 *skip, int nskip, const int *leaves, int nleaves, SiftV6RowFn fn, void *arg)
+rest_of_col(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, const uint64 *skip, int nskip, const int *leaves, int nleaves, SiftAggRowFn fn, void *arg)
 {
 	RestScan	s = {.h = h,.leaves = leaves,.nleaves = nleaves,.fn = fn,.arg = arg,.vm_blk = InvalidBlockNumber};
 	IndexScanDesc scan;
@@ -371,7 +371,7 @@ rest_of_col(const SiftV6ProjHost *h, const SiftPlanSnapshot *plan, const uint64 
 /* ---- a sift_table: the store scan, whose rows are decided by the table's own versions and whose cells have the column deltas of their partition laid over ---- */
 
 static bool
-rest_of_table(const SiftV6ProjHost *h, const SiftPlanSnapshot *plan, const uint64 *skip, int nskip, const int *leaves, int nleaves, SiftV6RowFn fn, void *arg)
+rest_of_table(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, const uint64 *skip, int nskip, const int *leaves, int nleaves, SiftAggRowFn fn, void *arg)
 {
 	RestScan	s = {.h = h,.leaves = leaves,.nleaves = nleaves,.fn = fn,.arg = arg,.row = null_row(h->store->ncols)};
 	SiftStoreQuals q;
@@ -387,7 +387,7 @@ rest_of_table(const SiftV6ProjHost *h, const SiftPlanSnapshot *plan, const uint6
 }
 
 bool
-sift_v6_host_scan_rest(const SiftV6ProjHost *h, const SiftPlanSnapshot *plan, const uint64 *skip, int nskip, const int *leaves, int nleaves, SiftV6RowFn fn, void *arg)
+sift_v6_host_scan_rest(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, const uint64 *skip, int nskip, const int *leaves, int nleaves, SiftAggRowFn fn, void *arg)
 {
 	return h->heap != NULL ? rest_of_col(h, plan, skip, nskip, leaves, nleaves, fn, arg) : rest_of_table(h, plan, skip, nskip, leaves, nleaves, fn, arg);
 }

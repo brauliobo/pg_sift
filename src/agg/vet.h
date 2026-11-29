@@ -13,7 +13,7 @@
 
 #include "agg/engine.h"
 
-typedef struct SiftV6Vet
+typedef struct SiftAggVet
 {
 	Relation	heap;
 	Snapshot	snap;
@@ -23,16 +23,16 @@ typedef struct SiftV6Vet
 	BlockNumber vm_blk;
 	bool		vm_visible;
 	FullTransactionId heard_xmin;	/* valid: the index was told of every delete the snapshot sees, and the xmin of the snapshot */
-	SiftV6ScanStats *stats;
-} SiftV6Vet;
+	SiftAggScanStats *stats;
+} SiftAggVet;
 
-extern void sift_v6_vet_begin(SiftV6Vet *v, Relation heap, Snapshot snap, SiftV6ScanStats *stats);
-extern void sift_v6_vet_end(SiftV6Vet *v);
+extern void sift_v6_vet_begin(SiftAggVet *v, Relation heap, Snapshot snap, SiftAggScanStats *stats);
+extern void sift_v6_vet_end(SiftAggVet *v);
 /* bs->mask holds the n rows to keep if the heap shows them, at tid[off + r] (none is looked at when visible: the page of every row is all-visible): the others are cleared; sets the counts of bs. Returns the rows left */
-extern uint16 sift_v6_vet_mask(SiftV6Vet *v, const uint64 *tid, int off, bool visible, int n, SiftBatchSel *bs);
+extern uint16 sift_v6_vet_mask(SiftAggVet *v, const uint64 *tid, int off, bool visible, int n, SiftBatchSel *bs);
 /* Clears the rows of bs whose heap row's ctid is not in the keys [lo, hi) (block << 16 | offset): the index holds the address of the root of a HOT chain, and the ctid is the visible version's, on the same page, so the rows of the blocks between those of lo and of hi pass and the rows of those two are fetched; a row the snapshot does not see is cleared. Without a heap (a sift_table) the TID is the row's ctid */
-extern uint16 sift_v6_tid_mask(SiftV6Vet *v, uint64 lo, uint64 hi, const uint64 *tid, int off, int n, SiftBatchSel *bs);
+extern uint16 sift_v6_tid_mask(SiftAggVet *v, uint64 lo, uint64 hi, const uint64 *tid, int off, int n, SiftBatchSel *bs);
 /* The heap row at the address into v->slot; false when the snapshot does not see it */
-extern bool sift_v6_vet_fetch(SiftV6Vet *v, uint64 addr);
+extern bool sift_v6_vet_fetch(SiftAggVet *v, uint64 addr);
 
 #endif							/* SIFT_AGG_VET_H */

@@ -32,7 +32,7 @@ extern bool sift_v6_type_native(Oid typid);
 /* A key of this type is grouped by the interner of agg/ht/generic.h: every type but those of the integer, boolean and text classes the table groups by their bytes */
 extern bool sift_v6_type_generic(Oid typid);
 /* Key c of s is grouped by the interner: a key of a generic type, but an extract, a numeric of whole numbers the scan derives as integers; a text of a collation that is not its bytes */
-extern bool sift_v6_key_generic(const SiftV6Spec *s, const SiftV6Col *c);
+extern bool sift_v6_key_generic(const SiftAggSpec *s, const SiftAggCol *c);
 
 /*
  * The Datum of row r of a native vector, as a value of the base type typid (scale: the digits after the point of a numeric the vector holds as scaled integers); a value passed by reference is made in the
@@ -59,30 +59,30 @@ extern SiftVecType sift_v6_result_vec_type(Oid typid);
 extern void sift_v6_key_codes(SiftGenKey *k, const SiftVec *v, Oid typid, int scale, const SiftBatchSel *bs, MemoryContext scratch, int64 *codes, uint64 *valid);
 
 /*
- * The generic keys of the groups of a statement (SiftV6Group): the keys whose type the table does not group by its bytes (sift_v6_key_generic), each with an interner. The batch of such a key goes to the
+ * The generic keys of the groups of a statement (SiftAggGroup): the keys whose type the table does not group by its bytes (sift_v6_key_generic), each with an interner. The batch of such a key goes to the
  * table as its vector of codes, an int8 key like any other (sift_v6_genkeys_apply), and the group leaves with the value of its code (sift_v6_genkeys_resolve). The spec the groups run on is a copy of the
  * statement's in which those keys are int8, so that the packing, the hashing, the compact table and the spill of the group see integers.
  */
-typedef struct SiftV6GenKeys SiftV6GenKeys;
+typedef struct SiftAggGenKeys SiftAggGenKeys;
 
 /* NULL when no key of the spec is generic */
-extern SiftV6GenKeys *sift_v6_genkeys_new(MemoryContext cx, const SiftV6Spec *spec);
-extern const SiftV6Spec *sift_v6_genkeys_spec(const SiftV6GenKeys *g);
+extern SiftAggGenKeys *sift_v6_genkeys_new(MemoryContext cx, const SiftAggSpec *spec);
+extern const SiftAggSpec *sift_v6_genkeys_spec(const SiftAggGenKeys *g);
 /* keyvec with the keys that are generic replaced by their codes for the active rows of bs; valid until the next call */
-extern SiftVec *const *sift_v6_genkeys_apply(SiftV6GenKeys *g, const SiftBatchSel *bs, SiftVec *const *keyvec);
+extern SiftVec *const *sift_v6_genkeys_apply(SiftAggGenKeys *g, const SiftBatchSel *bs, SiftVec *const *keyvec);
 /* values[k] of a key that is generic and not NULL: the value of the code the table holds there (only the keys whose bit of want is set) */
-extern void sift_v6_genkeys_resolve(const SiftV6GenKeys *g, Datum *values, const bool *isnull, uint32 want);
-extern uint64 sift_v6_genkeys_bytes(const SiftV6GenKeys *g);
+extern void sift_v6_genkeys_resolve(const SiftAggGenKeys *g, Datum *values, const bool *isnull, uint32 want);
+extern uint64 sift_v6_genkeys_bytes(const SiftAggGenKeys *g);
 /*
  * Key k as a value that leaves the interner, for the record of a group that goes to a spill: is key k generic; the hash of the value of a code (equal values share it, whatever the codes of the interner
  * they have); the value of a code serialized onto out; and the code of the value serialized at *p (a value this interner meets for the first time gets a new one), *p after it. The interner emptied
  * (sift_v6_genkeys_reset): no table holds a code of it.
  */
-extern bool sift_v6_genkeys_is(const SiftV6GenKeys *g, int k);
-extern uint32 sift_v6_genkeys_hash(const SiftV6GenKeys *g, int k, int64 code);
-extern void sift_v6_genkeys_put(const SiftV6GenKeys *g, int k, int64 code, StringInfo out);
-extern int64 sift_v6_genkeys_get(SiftV6GenKeys *g, int k, const char **p);
-extern void sift_v6_genkeys_reset(SiftV6GenKeys *g);
-extern void sift_v6_genkeys_free(SiftV6GenKeys *g);
+extern bool sift_v6_genkeys_is(const SiftAggGenKeys *g, int k);
+extern uint32 sift_v6_genkeys_hash(const SiftAggGenKeys *g, int k, int64 code);
+extern void sift_v6_genkeys_put(const SiftAggGenKeys *g, int k, int64 code, StringInfo out);
+extern int64 sift_v6_genkeys_get(SiftAggGenKeys *g, int k, const char **p);
+extern void sift_v6_genkeys_reset(SiftAggGenKeys *g);
+extern void sift_v6_genkeys_free(SiftAggGenKeys *g);
 
 #endif							/* SIFT_AGG_DATUM_H */

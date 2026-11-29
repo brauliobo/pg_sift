@@ -30,37 +30,37 @@ typedef enum SiftGpuMode
 } SiftGpuMode;
 
 
-/* The state of an aggregate a device result is folded into the groups as (the layout of V6Acc in agg/group/group.c, without its pad) */
-typedef struct SiftV6AccIn
+/* The state of an aggregate a device result is folded into the groups as (the layout of AggAcc in agg/group/group.c, without its pad) */
+typedef struct SiftAggAccIn
 {
 	int64		n;				/* the values folded: a count, 0 for a state that has none */
 	uint64		v0;				/* the low half of an integer sum, a double sum (its bits), a minimum or maximum (a double: its bits) */
 	int64		v1;				/* the high half of an integer sum */
 	const uint8 *str;			/* the minimum or maximum of a text column: its bytes, which the group copies (NULL: none) */
 	uint32		len;
-} SiftV6AccIn;
+} SiftAggAccIn;
 
 /* The value of a text key of a group of the device: the bytes, which no int64 holds */
-typedef struct SiftV6StrIn
+typedef struct SiftAggStrIn
 {
 	const char *p;
 	uint32		len;
-} SiftV6StrIn;
+} SiftAggStrIn;
 
 /*
  * Folds one group of the device into the set of all the keys of g (a plain GROUP BY): key holds the spec's nkeys values as int64 (the value of the key column, as the group holds it) and
  * bit i of key_nulls says that key i is NULL; str[i] is the value of key i when that is a text (p NULL for the others; str NULL when no key is); acc has one state for each aggregate of the spec. With no key it is the one
  * group of an ungrouped aggregate. Implemented in agg/group/group.c, which merges the states as it merges the groups of its spilled runs.
  */
-extern void sift_v6_group_fold_rec(SiftV6Group *g, const int64 *key, const SiftV6StrIn *str, uint64 key_nulls, const SiftV6AccIn *acc);
+extern void sift_v6_group_fold_rec(SiftAggGroup *g, const int64 *key, const SiftAggStrIn *str, uint64 key_nulls, const SiftAggAccIn *acc);
 
 /*
  * The records that follow, up to `records` of them, are groups no two of which have a key alike (the groups of a parallel run): they are kept as they come and read as they are, not folded into the
  * table, unless the table has groups of its own when the groups are asked for. False (nothing changes: the records are folded one by one) for a statement whose groups the table must hold. The records
  * all come before the end call.
  */
-extern bool sift_v6_group_bulk_begin(SiftV6Group *g, uint64 records);
-extern void sift_v6_group_bulk_end(SiftV6Group *g);
+extern bool sift_v6_group_bulk_begin(SiftAggGroup *g, uint64 records);
+extern void sift_v6_group_bulk_end(SiftAggGroup *g);
 
 /* column [NOT] IN (set of integers without NULL) */
 typedef struct SiftGpuIn
@@ -94,7 +94,7 @@ typedef struct SiftGpuQuery
 	SiftStoreSchema sch;		/* its leaf map and the kind of each leaf */
 	double		live_rows;		/* the rows its parts hold that are not deleted */
 	Snapshot	snap;
-	const SiftV6Spec *spec;		/* NULL for a top-N */
+	const SiftAggSpec *spec;		/* NULL for a top-N */
 	int			ncols;
 	int			leaf[SIFT_VK_MAXCOLS];
 	int8		mask_col[SIFT_VEXPR_MAX_MASKS];
@@ -184,7 +184,7 @@ typedef struct SiftGpuRun
  * The groups of the parts the device reads, in a context of gcx (desc is the tuple the groups leave as); NULL when the device is not used, with *run saying why. *run is always made, in gcx.
  * sift.gpu = off: NULL and nothing loaded, started or opened.
  */
-extern SiftV6Group *sift_gpu_v6_agg(const SiftGpuQuery *q, MemoryContext gcx, TupleDesc desc, SiftGpuRun **run);
+extern SiftAggGroup *sift_gpu_v6_agg(const SiftGpuQuery *q, MemoryContext gcx, TupleDesc desc, SiftGpuRun **run);
 
 /* One row a top-N asks for: the key of the sort expression, and where the row is */
 typedef struct SiftGpuCand

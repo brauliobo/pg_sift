@@ -37,7 +37,7 @@ typedef struct SiftV1ReaderOps
 	void		(*view_export) (void *impl, void *buf);
 	void		(*close) (void *impl);
 	/* adds the units its zones and set summaries ruled out, and the rows it checked against the heap, to out */
-	void		(*pruned) (void *impl, SiftV6GranCounts *out);
+	void		(*pruned) (void *impl, SiftAggGranCounts *out);
 	const SiftSrcLayout *(*source_layout) (const void *impl);
 	uint32		(*nsb) (void *impl);
 	/* the units begin starts: those with a row of the filter, which must outlive them (NULL: all rows) */
@@ -100,7 +100,7 @@ extern const SiftV1ReaderOps sift_v1_idx_reader;
 extern const SiftV1ReaderOps sift_v1_tbl_reader;
 
 /* Adds the units the zones and the set summaries of a column source ruled out, and the rows it checked against the heap, to out */
-extern void sift_v1_units_pruned(const SiftColSource *src, SiftV6GranCounts *out);
+extern void sift_v1_units_pruned(const SiftColSource *src, SiftAggGranCounts *out);
 
 /* The leaf of column def i of a shredded attribute (a sift_col index, or the declared paths of a sift_table): its place in the group tree, its path below the attribute, its kind and vector type; desc names the attribute and gives its type */
 extern void sift_src_def_leaf(const SiftColDef *cols, int i, TupleDesc desc, SiftSrcLeaf *l);

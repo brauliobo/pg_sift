@@ -19,24 +19,24 @@
 static bool
 int_class(Oid typid)
 {
-	const SiftV6Class c = sift_v6_class(typid);
+	const SiftAggClass c = sift_v6_class(typid);
 
-	return c == SV6C_I32 || c == SV6C_I64;
+	return c == SAGG_C_I32 || c == SAGG_C_I64;
 }
 
 /* The state of the aggregate adds in any order */
 static bool
-order_exact(const SiftV6Agg *a)
+order_exact(const SiftAggCall *a)
 {
 	switch (a->kind)
 	{
-		case SV6_COUNT_STAR:
-		case SV6_COUNT:
+		case SAGG_COUNT_STAR:
+		case SAGG_COUNT:
 			return true;
-		case SV6_SUM:
-		case SV6_AVG:
-		case SV6_MIN:
-		case SV6_MAX:
+		case SAGG_SUM:
+		case SAGG_AVG:
+		case SAGG_MIN:
+		case SAGG_MAX:
 			return int_class(a->arg.typid) && a->arg.derive == 0;
 		default:
 			return false;
@@ -45,7 +45,7 @@ order_exact(const SiftV6Agg *a)
 
 /* The one COUNT(DISTINCT) of an integer column of the statement, whose other aggregates add in any order over integer keys of one set; -1 for none */
 static int
-dist_agg(const SiftV6Spec *spec)
+dist_agg(const SiftAggSpec *spec)
 {
 	int			found = -1;
 
@@ -55,7 +55,7 @@ dist_agg(const SiftV6Spec *spec)
 		if (!int_class(spec->key[i].typid) || sift_v6_key_generic(spec, &spec->key[i]))
 			return -1;
 	for (int j = 0; j < spec->naggs; j++)
-		if (spec->agg[j].kind == SV6_COUNT_DISTINCT && spec->agg[j].nxcols == 0 && found < 0)
+		if (spec->agg[j].kind == SAGG_COUNT_DISTINCT && spec->agg[j].nxcols == 0 && found < 0)
 			found = j;
 		else if (!order_exact(&spec->agg[j]))
 			return -1;
@@ -64,9 +64,9 @@ dist_agg(const SiftV6Spec *spec)
 
 /* The bands of the sweep into g: false when its groups had to spill */
 static bool
-sweep_into(SiftV6Group *g, SiftV6Sweep *w)
+sweep_into(SiftAggGroup *g, SiftAggSweep *w)
 {
-	SiftV6Group *band;
+	SiftAggGroup *band;
 
 	while ((band = sift_v6_sweep_next(w)) != NULL)
 	{
@@ -80,11 +80,11 @@ sweep_into(SiftV6Group *g, SiftV6Sweep *w)
 }
 
 bool
-sift_v6_dist_sweep(SiftV6Group **g, MemoryContext gcx, const SiftV6Spec *spec, const SiftV6ScanSrc *src, int nsources, Snapshot snap, SiftV6ScanStats *stats, TupleDesc desc)
+sift_v6_dist_sweep(SiftAggGroup **g, MemoryContext gcx, const SiftAggSpec *spec, const SiftAggScanSrc *src, int nsources, Snapshot snap, SiftAggScanStats *stats, TupleDesc desc)
 {
 	const int	j = nsources == 1 && src->index != NULL ? dist_agg(spec) : -1;
-	SiftV6SweepLead lead;
-	SiftV6Sweep *w;
+	SiftAggSweepLead lead;
+	SiftAggSweep *w;
 	bool		done;
 
 	if (j < 0 || (double) spec->groups_est * SWEEP_GROUP_BYTES > (double) get_hash_memory_limit() || !sift_v6_sweep_lead_col(spec, &spec->agg[j].arg, -1, &lead))
@@ -109,7 +109,7 @@ sift_v6_dist_sweep(SiftV6Group **g, MemoryContext gcx, const SiftV6Spec *spec, c
 }
 
 void
-sift_v6_explain_dist_sweep(const SiftV6ScanStats *stats, ExplainState *es)
+sift_v6_explain_dist_sweep(const SiftAggScanStats *stats, ExplainState *es)
 {
 	SiftExplainLine ln;
 

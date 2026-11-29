@@ -65,7 +65,7 @@ reads_json_type(Node *n, void *context)
 }
 
 static void
-explain_filters(const SiftV6Spec *spec, Relation heap, Relation index, ExplainState *es)
+explain_filters(const SiftAggSpec *spec, Relation heap, Relation index, ExplainState *es)
 {
 	List	   *dpcontext = deparse_context_for(RelationGetRelationName(heap), RelationGetRelid(heap));
 	StringInfoData buf;
@@ -84,7 +84,7 @@ explain_filters(const SiftV6Spec *spec, Relation heap, Relation index, ExplainSt
 
 /* the search that keeps the rows: one query, or the arms of an OR, an arm the AND of its queries (in parentheses beside other arms) */
 static char *
-search_desc(const SiftV6Spec *spec)
+search_desc(const SiftAggSpec *spec)
 {
 	const char *index = get_rel_name(spec->text_indexoid);
 	const bool	nested = list_length(spec->text_queries) > 1;
@@ -114,7 +114,7 @@ sift_v6_deparse_planning(PlannerInfo *root, Node *e, bool prefix)
 }
 
 void
-sift_v6_explain_reads(const SiftV6Spec *spec, Relation heap, Relation index, ExplainState *es)
+sift_v6_explain_reads(const SiftAggSpec *spec, Relation heap, Relation index, ExplainState *es)
 {
 	explain_filters(spec, heap, index, es);
 	sift_v6_marker_explain(spec->marker, spec->relid, es);
@@ -143,24 +143,24 @@ dimension_name(const RangeTblEntry *rte)
 }
 
 static const char *
-join_tag(SiftV6JoinMode mode)
+join_tag(SiftAggJoinMode mode)
 {
 	switch (mode)
 	{
-		case SV6J_LEFT_EQUI:
+		case SAGG_J_LEFT_EQUI:
 			return " (left)";
-		case SV6J_SEMI_EQUI:
-		case SV6J_RANGE_SEMI:
+		case SAGG_J_SEMI_EQUI:
+		case SAGG_J_RANGE_SEMI:
 			return " (semi)";
-		case SV6J_ANTI_EQUI:
-		case SV6J_RANGE_ANTI:
+		case SAGG_J_ANTI_EQUI:
+		case SAGG_J_RANGE_ANTI:
 			return " (anti)";
-		case SV6J_RIGHT_EQUI:
-		case SV6J_RANGE_RIGHT:
+		case SAGG_J_RIGHT_EQUI:
+		case SAGG_J_RANGE_RIGHT:
 			return " (preserved)";
-		case SV6J_FULL_EQUI:
+		case SAGG_J_FULL_EQUI:
 			return " (full)";
-		case SV6J_RIGHT_ANTI:
+		case SAGG_J_RIGHT_ANTI:
 			return " (unmatched)";
 		default:
 			return "";
@@ -210,7 +210,7 @@ probe_runs(PlanState *ps, LookupReads *r)
 }
 
 static void
-explain_lookup_reads(CustomScanState *css, const SiftV6Ext *ext, uint64 rows_shared, int first_rows, ExplainState *es)
+explain_lookup_reads(CustomScanState *css, const SiftAggExt *ext, uint64 rows_shared, int first_rows, ExplainState *es)
 {
 	LookupReads r = {0};
 	SiftExplainLine ln;
@@ -235,7 +235,7 @@ explain_lookup_reads(CustomScanState *css, const SiftV6Ext *ext, uint64 rows_sha
 
 /* the relations the plan of a dimension reads, each with the join of the mode */
 static List *
-dimension_names(PlanState *ps, SiftV6JoinMode mode, ExplainState *es, List *names)
+dimension_names(PlanState *ps, SiftAggJoinMode mode, ExplainState *es, List *names)
 {
 	Bitmapset  *rels = NULL;
 	int			rti = -1;
@@ -247,7 +247,7 @@ dimension_names(PlanState *ps, SiftV6JoinMode mode, ExplainState *es, List *name
 }
 
 void
-sift_v6_explain_join_names(List *children, SiftV6JoinMode mode, ExplainState *es)
+sift_v6_explain_join_names(List *children, SiftAggJoinMode mode, ExplainState *es)
 {
 	List	   *names = NIL;
 
@@ -258,7 +258,7 @@ sift_v6_explain_join_names(List *children, SiftV6JoinMode mode, ExplainState *es
 }
 
 void
-sift_v6_explain_lookup_joins(CustomScanState *css, const SiftV6Ext *ext, uint64 rows_shared, ExplainState *es)
+sift_v6_explain_lookup_joins(CustomScanState *css, const SiftAggExt *ext, uint64 rows_shared, ExplainState *es)
 {
 	List	   *names = NIL;
 	int			first_rows = 0;
@@ -275,12 +275,12 @@ sift_v6_explain_lookup_joins(CustomScanState *css, const SiftV6Ext *ext, uint64 
 
 /* a column of the scan that the statement names as it is, by the name of the table: derived, jsonb, joined and index expression columns have no name, and print no line rather than a made-up one */
 static const char *
-col_name(Oid relid, bool is_table, const SiftV6Col *c)
+col_name(Oid relid, bool is_table, const SiftAggCol *c)
 {
 	Oid			heapoid = relid;
 	AttrNumber	att = c->attno;
 
-	if (c->src != SV6SRC_ATTR || c->attno <= 0 || c->jleaf != 0 || c->derive != 0)
+	if (c->src != SAGG_SRC_ATTR || c->attno <= 0 || c->jleaf != 0 || c->derive != 0)
 		return NULL;
 	if (!is_table)
 	{
@@ -307,7 +307,7 @@ computed_key(StringInfo buf, Expr *e, List *dpcontext)
 }
 
 static bool
-key_computed(const SiftV6Spec *spec, int i)
+key_computed(const SiftAggSpec *spec, int i)
 {
 	for (int b = 0; b < spec->nbins; b++)
 		if (spec->bin[b].key == i)
@@ -316,7 +316,7 @@ key_computed(const SiftV6Spec *spec, int i)
 }
 
 void
-sift_v6_explain_group_keys(CustomScanState *css, List *ancestors, const SiftV6Spec *spec, ExplainState *es)
+sift_v6_explain_group_keys(CustomScanState *css, List *ancestors, const SiftAggSpec *spec, ExplainState *es)
 {
 	const List *tlist = ((CustomScan *) css->ss.ps.plan)->custom_scan_tlist;
 	List	   *dpcontext = set_deparse_context_plan(es->deparse_cxt, css->ss.ps.plan, ancestors);
@@ -342,20 +342,20 @@ sift_v6_explain_group_keys(CustomScanState *css, List *ancestors, const SiftV6Sp
 }
 
 void
-sift_v6_explain_sets(const SiftV6Spec *spec, ExplainState *es)
+sift_v6_explain_sets(const SiftAggSpec *spec, ExplainState *es)
 {
 	if (es->analyze && sift_v6_spec_fold_set(spec) >= 0)
 		ExplainPropertyInteger("Sets Summed From One", NULL, spec->nsets - 1, es);
 }
 
 void
-sift_v6_explain_rows_counted(const SiftV6Spec *spec, ExplainState *es)
+sift_v6_explain_rows_counted(const SiftAggSpec *spec, ExplainState *es)
 {
 	StringInfoData buf;
 
 	initStringInfo(&buf);
 	for (int j = 0; j < spec->naggs; j++)
-		if (spec->agg[j].kind == SV6_COUNT_ROWS)
+		if (spec->agg[j].kind == SAGG_COUNT_ROWS)
 			appendStringInfo(&buf, "%s%s", buf.len ? ", " : "", col_name(sift_v6_spec_part_oid(spec, 0), sift_v6_spec_part_is_table(spec, 0), &spec->agg[j].arg));
 	if (buf.len)
 		ExplainPropertyText("Distinct Rows Counted", buf.data, es);
@@ -418,7 +418,7 @@ sift_v6_explain_pushed_aggs(CustomScanState *css, List *ancestors, ExplainState 
 
 typedef struct TopNKey
 {
-	SiftV6Col	col;
+	SiftAggCol	col;
 	bool		desc;
 	bool		nulls_first;
 	Oid			collid;			/* a COLLATE of the sort that is not the key's own; InvalidOid: none */
@@ -444,7 +444,7 @@ explain_topn(Oid relid, bool is_table, const TopNKey *keys, int nkeys, const cha
 }
 
 void
-sift_v6_explain_topn_groups(const SiftV6Spec *spec, ExplainState *es)
+sift_v6_explain_topn_groups(const SiftAggSpec *spec, ExplainState *es)
 {
 	TopNKey		keys[SIFT_AGG_MAX_TOPK_ITEMS];
 
@@ -455,7 +455,7 @@ sift_v6_explain_topn_groups(const SiftV6Spec *spec, ExplainState *es)
 		return;
 	for (int i = 0; i < spec->ntopk; i++)
 	{
-		const SiftV6Col *k = &spec->key[spec->topk_item[i].pos];
+		const SiftAggCol *k = &spec->key[spec->topk_item[i].pos];
 		const Oid	collid = spec->topk_item[i].collid;
 		Oid			opfamily,
 					opcintype;
@@ -469,7 +469,7 @@ sift_v6_explain_topn_groups(const SiftV6Spec *spec, ExplainState *es)
 }
 
 /*
- * Format 2.0 EXPLAIN (ANALYZE): at most six lines of text, one group of structured properties for each, from the counters of SiftExplainStatsV6 that a run
+ * Format 2.0 EXPLAIN (ANALYZE): at most six lines of text, one group of structured properties for each, from the counters of SiftAggExplainStats that a run
  * collects in a struct of its own per worker and merges once at the end. A zero is left out of the text unless the line keeps it or EXPLAIN (VERBOSE); the
  * structured formats print every counter under the property named in the call. Lines: Parts, Granules, one of SIP Filter, Hybrid and Scope, Exec, I/O & Mem, Fallback.
  */
@@ -576,7 +576,7 @@ pct_of(uint64 part, uint64 whole)
 }
 
 void
-sift_agg_explain_v6(ExplainState *es, const SiftExplainStatsV6 *st, const char *simd, int workers_launched, int workers_planned)
+sift_agg_explain_v6(ExplainState *es, const SiftAggExplainStats *st, const char *simd, int workers_launched, int workers_planned)
 {
 	XLine		l;
 	const bool	hybrid = st->bm25_hits > 0 || st->hybrid_col_grans > 0,
@@ -752,7 +752,7 @@ sift_agg_explain_v6(ExplainState *es, const SiftExplainStatsV6 *st, const char *
 }
 
 static void
-explain_members(const SiftV6Spec *spec, TupleDesc desc, ExplainState *es)
+explain_members(const SiftAggSpec *spec, TupleDesc desc, ExplainState *es)
 {
 	StringInfoData b;
 
@@ -761,7 +761,7 @@ explain_members(const SiftV6Spec *spec, TupleDesc desc, ExplainState *es)
 	initStringInfo(&b);
 	for (int m = 1; m <= list_length(spec->jmembers); m++)
 	{
-		const SiftV6Col c = sift_v6_member_col(spec, sift_v6_member_vatt(m, false));
+		const SiftAggCol c = sift_v6_member_col(spec, sift_v6_member_vatt(m, false));
 
 		appendStringInfo(&b, "%s%s", m > 1 ? ", " : "", NameStr(TupleDescAttr(desc, c.attno - 1)->attname));
 		foreach_node(String, k, sift_v6_member_path(spec, m))
@@ -772,21 +772,21 @@ explain_members(const SiftV6Spec *spec, TupleDesc desc, ExplainState *es)
 }
 
 void
-sift_v6_explain_doc_reads(const SiftV6Spec *spec, TupleDesc desc, ExplainState *es)
+sift_v6_explain_doc_reads(const SiftAggSpec *spec, TupleDesc desc, ExplainState *es)
 {
-	const SiftV6Ext *ext = spec->ext;
+	const SiftAggExt *ext = spec->ext;
 
 	if (ext != NULL && ext->unnest)
 		ExplainPropertyText("Unnest", ext->elem.left ? "left lateral columnar" : "lateral columnar", es);
 	if (ext != NULL && ext->series.lo > 0)
 		ExplainPropertyText("Series", ext->series.left ? "left lateral generate_series" : "lateral generate_series", es);
 	explain_members(spec, desc, es);
-	if (ext != NULL && ext->unnest && ext->elem.vread != SV6V_NONE)
+	if (ext != NULL && ext->unnest && ext->elem.vread != SAGG_V_NONE)
 		ExplainPropertyText("Unnest Value", psprintf("%s.*.value", NameStr(TupleDescAttr(desc, ext->elem.attno - 1)->attname)), es);
 }
 
 void
-sift_v6_explain_parts(const SiftV6Spec *spec, ExplainState *es)
+sift_v6_explain_parts(const SiftAggSpec *spec, ExplainState *es)
 {
 	if (spec->nparts == 0)
 		return;
@@ -810,7 +810,7 @@ sift_v6_explain_proj(const SiftProjResult *proj, ExplainState *es)
 }
 
 void
-sift_v6_explain_scan_stats(const SiftV6ScanStats *s, SiftExplainStatsV6 *ex)
+sift_v6_explain_scan_stats(const SiftAggScanStats *s, SiftAggExplainStats *ex)
 {
 	ex->heap_vet_rows = s->heap_vet_rows;
 	ex->grans_scanned = s->grans;

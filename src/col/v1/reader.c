@@ -84,7 +84,7 @@ sift_v1_idx_close(void *impl)
 }
 
 void
-sift_v1_units_pruned(const SiftColSource *src, SiftV6GranCounts *out)
+sift_v1_units_pruned(const SiftColSource *src, SiftAggGranCounts *out)
 {
 	const SiftColCounters *c = sift_col_counters(src);
 
@@ -95,7 +95,7 @@ sift_v1_units_pruned(const SiftColSource *src, SiftV6GranCounts *out)
 }
 
 static void
-idx_pruned(void *impl, SiftV6GranCounts *out)
+idx_pruned(void *impl, SiftAggGranCounts *out)
 {
 	const SiftV1Idx *r = impl;
 

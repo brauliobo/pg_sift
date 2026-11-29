@@ -33,9 +33,9 @@
 #include "core/store/ops.h"
 
 bool
-sift_v6_vec_type(Oid typid, int32 typmod, SiftV6InCol *out)
+sift_v6_vec_type(Oid typid, int32 typmod, SiftAggInCol *out)
 {
-	*out = (SiftV6InCol) {.typid = typid};
+	*out = (SiftAggInCol) {.typid = typid};
 	switch (typid)
 	{
 		case INT2OID:
@@ -64,36 +64,36 @@ sift_v6_vec_type(Oid typid, int32 typmod, SiftV6InCol *out)
 }
 
 void
-sift_v6_input_init_info(SiftV6Input *in, const IndexOptInfo *ix)
+sift_v6_input_init_info(SiftAggInput *in, const IndexOptInfo *ix)
 {
-	*in = (SiftV6Input) {.indexoid = ix->indexoid,.nkeys = ix->ncolumns};
+	*in = (SiftAggInput) {.indexoid = ix->indexoid,.nkeys = ix->ncolumns};
 	for (int i = 0; i < ix->ncolumns; i++)
 		in->keys[i] = ix->indexkeys[i];
 }
 
 void
-sift_v6_input_bind(SiftV6Input *in, EState *estate)
+sift_v6_input_bind(SiftAggInput *in, EState *estate)
 {
 	in->estate = estate;
 }
 
 void
-sift_v6_input_init_rel(SiftV6Input *in, Relation index)
+sift_v6_input_init_rel(SiftAggInput *in, Relation index)
 {
-	*in = (SiftV6Input) {.indexoid = RelationGetRelid(index),.nkeys = index->rd_index->indnatts};
+	*in = (SiftAggInput) {.indexoid = RelationGetRelid(index),.nkeys = index->rd_index->indnatts};
 	for (int i = 0; i < in->nkeys; i++)
 		in->keys[i] = index->rd_index->indkey.values[i];
 }
 
 void
-sift_v6_input_init_table(SiftV6Input *in, Relation tbl)
+sift_v6_input_init_table(SiftAggInput *in, Relation tbl)
 {
-	*in = (SiftV6Input) {.indexoid = RelationGetRelid(tbl),.is_table = true,.nkeys = RelationGetDescr(tbl)->natts};
+	*in = (SiftAggInput) {.indexoid = RelationGetRelid(tbl),.is_table = true,.nkeys = RelationGetDescr(tbl)->natts};
 }
 
 /* the 0-based column of the input that holds the table column attno (an expression column of an index holds none) */
 static int
-input_col(const SiftV6Input *in, AttrNumber attno)
+input_col(const SiftAggInput *in, AttrNumber attno)
 {
 	if (in->is_table)
 		return attno > 0 && attno <= in->nkeys ? attno - 1 : -1;
@@ -104,7 +104,7 @@ input_col(const SiftV6Input *in, AttrNumber attno)
 }
 
 int
-sift_v6_input_attno(const SiftV6Input *in, int col)
+sift_v6_input_attno(const SiftAggInput *in, int col)
 {
 	return in->is_table ? col : in->keys[col - 1];
 }
@@ -117,7 +117,7 @@ var_type(const Var *v)
 }
 
 static int
-input_add(SiftV6Input *in, const Var *v, SiftV6InCol col, SiftV6Class cls)
+input_add(SiftAggInput *in, const Var *v, SiftAggInCol col, SiftAggClass cls)
 {
 	const int	i = input_col(in, v->varattno);
 
@@ -134,41 +134,41 @@ input_add(SiftV6Input *in, const Var *v, SiftV6InCol col, SiftV6Class cls)
 }
 
 int
-sift_v6_input_add_var(SiftV6Input *in, const Var *v)
+sift_v6_input_add_var(SiftAggInput *in, const Var *v)
 {
-	SiftV6InCol col;
+	SiftAggInCol col;
 
 	return sift_v6_vec_type(var_type(v), v->vartypmod, &col) ? input_add(in, v, col, sift_v6_class(var_type(v))) : -1;
 }
 
 int
-sift_v6_input_add_text(SiftV6Input *in, const Var *v)
+sift_v6_input_add_text(SiftAggInput *in, const Var *v)
 {
 	const Oid	typid = var_type(v);
 
-	return typid == TEXTOID || typid == VARCHAROID ? input_add(in, v, (SiftV6InCol) {.typid = typid,.type = SVEC_STRVIEW}, SV6C_TEXT) : -1;
+	return typid == TEXTOID || typid == VARCHAROID ? input_add(in, v, (SiftAggInCol) {.typid = typid,.type = SVEC_STRVIEW}, SAGG_C_TEXT) : -1;
 }
 
 /* the native vector of the values of a type (a numeric of at most 18 digits as its scaled integer), false for one whose values only datums hold exactly */
 static bool
-value_vec(Oid typid, int32 typmod, SiftV6InCol *col)
+value_vec(Oid typid, int32 typmod, SiftAggInCol *col)
 {
-	const SiftV6Class cls = sift_v6_class(typid);
+	const SiftAggClass cls = sift_v6_class(typid);
 
 	if (sift_v6_vec_type(typid, typmod, col))
 		return col->type != SVEC_NUM128;
-	*col = (SiftV6InCol) {.typid = typid,.type = cls == SV6C_TEXT ? SVEC_STRVIEW : cls == SV6C_BOOL ? SVEC_BOOL : SVEC_F64};
-	return cls == SV6C_TEXT || cls == SV6C_BOOL || cls == SV6C_F64;
+	*col = (SiftAggInCol) {.typid = typid,.type = cls == SAGG_C_TEXT ? SVEC_STRVIEW : cls == SAGG_C_BOOL ? SVEC_BOOL : SVEC_F64};
+	return cls == SAGG_C_TEXT || cls == SAGG_C_BOOL || cls == SAGG_C_F64;
 }
 
 int
-sift_v6_input_add_value(SiftV6Input *in, const Var *v)
+sift_v6_input_add_value(SiftAggInput *in, const Var *v)
 {
 	const Oid	typid = var_type(v);
-	SiftV6InCol col;
+	SiftAggInCol col;
 	const int	slot = value_vec(typid, v->vartypmod, &col) ? input_add(in, v, col, sift_v6_class(typid)) : -1;
 
-	return slot >= 0 ? slot : input_add(in, v, (SiftV6InCol) {.typid = typid,.type = SVEC_DATUM}, SV6C_DATUM);
+	return slot >= 0 ? slot : input_add(in, v, (SiftAggInCol) {.typid = typid,.type = SVEC_DATUM}, SAGG_C_DATUM);
 }
 
 typedef enum Domain
@@ -221,14 +221,14 @@ typedef struct Comp
 	MemoryContext keep;			/* what the program keeps: the zone and the keys of the input */
 	Index		relid;
 	ParamListInfo params;
-	SiftV6Input *in;
+	SiftAggInput *in;
 	ZoneOff    *zone;
 	int			nbounds;
-	SiftV6Bound bound[SIFT_AGG_MAX_BOUNDS];
+	SiftAggBound bound[SIFT_AGG_MAX_BOUNDS];
 	int			ninsets;
-	SiftV6InSet inset[SIFT_AGG_MAX_INSETS];
+	SiftAggInSet inset[SIFT_AGG_MAX_INSETS];
 	int			nsets;
-	SiftV6RangeSet set[SIFT_AGG_MAX_SETS];
+	SiftAggRangeSet set[SIFT_AGG_MAX_SETS];
 } Comp;
 
 static SiftVexprNode *conv(Comp *c, const Node *e);
@@ -283,12 +283,12 @@ zone_of(Comp *c)
 static SiftVexprNode *
 mask_node(Comp *c, AttrNumber attno, const char *key)
 {
-	SiftV6Input *in = c->in;
+	SiftAggInput *in = c->in;
 	const int	i = input_col(in, attno);
 	SiftVexprNode *n;
 	int			m;
 
-	if (i < 0 || !sift_v6_input_holds(in, i + 1, key == NULL ? SV6C_BOOL : SV6C_NONE))
+	if (i < 0 || !sift_v6_input_holds(in, i + 1, key == NULL ? SAGG_C_BOOL : SAGG_C_NONE))
 		return NULL;
 	for (m = 0; m < in->nmasks; m++)
 		if (in->mask[m].attno == i + 1 && (in->mask[m].key == NULL) == (key == NULL) && (key == NULL || strcmp(in->mask[m].key, key) == 0))
@@ -297,7 +297,7 @@ mask_node(Comp *c, AttrNumber attno, const char *key)
 	{
 		if (m == SIFT_AGG_MAX_MASKS)
 			return NULL;
-		in->mask[m] = (SiftV6InMask) {.attno = i + 1,.key = key == NULL ? NULL : MemoryContextStrdup(c->keep, key)};
+		in->mask[m] = (SiftAggInMask) {.attno = i + 1,.key = key == NULL ? NULL : MemoryContextStrdup(c->keep, key)};
 		in->nmasks++;
 	}
 	n = node_new(c, SVX_MASK_IN, SVEC_BOOL);
@@ -308,7 +308,7 @@ mask_node(Comp *c, AttrNumber attno, const char *key)
 static SiftVexprNode *
 numeric_const(Comp *c, Datum value, bool isnull, int32 typmod)
 {
-	SiftV6InCol t;
+	SiftAggInCol t;
 	SiftVexprNode *n;
 	Numeric		num;
 	bool		bad = false;
@@ -340,7 +340,7 @@ numeric_const(Comp *c, Datum value, bool isnull, int32 typmod)
 static SiftVexprNode *
 const_node(Comp *c, Oid typid, int32 typmod, Datum value, bool isnull)
 {
-	SiftV6InCol t;
+	SiftAggInCol t;
 	SiftVexprNode *n;
 
 	if (typid == BOOLOID)
@@ -759,11 +759,11 @@ conv(Comp *c, const Node *e)
 }
 
 static bool
-finish(Comp *c, SiftVexprNode *root, SiftV6Vexpr *out)
+finish(Comp *c, SiftVexprNode *root, SiftAggVexpr *out)
 {
 	bool		ok;
 
-	*out = (SiftV6Vexpr) {.zone = c->zone,.nbounds = c->nbounds,.ninsets = c->ninsets,.nsets = c->nsets};
+	*out = (SiftAggVexpr) {.zone = c->zone,.nbounds = c->nbounds,.ninsets = c->ninsets,.nsets = c->nsets};
 	memcpy(out->bound, c->bound, sizeof(out->bound));
 	memcpy(out->inset, c->inset, sizeof(out->inset));
 	memcpy(out->set, c->set, sizeof(out->set));
@@ -773,13 +773,13 @@ finish(Comp *c, SiftVexprNode *root, SiftV6Vexpr *out)
 }
 
 static Comp
-comp_start(MemoryContext keep, Index relid, ParamListInfo params, SiftV6Input *in)
+comp_start(MemoryContext keep, Index relid, ParamListInfo params, SiftAggInput *in)
 {
 	return (Comp) {.cxt = AllocSetContextCreate(CurrentMemoryContext, "sift v6 vexpr nodes", ALLOCSET_SMALL_SIZES),.keep = keep,.relid = relid,.params = params,.in = in};
 }
 
 bool
-sift_v6_vexpr_compile(MemoryContext cxt, const Node *e, Index relid, ParamListInfo params, SiftV6Input *in, SiftV6Vexpr *out)
+sift_v6_vexpr_compile(MemoryContext cxt, const Node *e, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out)
 {
 	Comp		c = comp_start(cxt, relid, params, in);
 
@@ -787,7 +787,7 @@ sift_v6_vexpr_compile(MemoryContext cxt, const Node *e, Index relid, ParamListIn
 }
 
 bool
-sift_v6_vexpr_quals(MemoryContext cxt, const List *clauses, Index relid, ParamListInfo params, SiftV6Input *in, SiftV6Vexpr *out)
+sift_v6_vexpr_quals(MemoryContext cxt, const List *clauses, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out)
 {
 	Comp		c = comp_start(cxt, relid, params, in);
 	SiftVexprNode *root = NULL;
@@ -815,7 +815,7 @@ sift_v6_vexpr_quals(MemoryContext cxt, const List *clauses, Index relid, ParamLi
 	}
 	if (root == NULL && clauses == NIL)
 	{
-		*out = (SiftV6Vexpr) {0};
+		*out = (SiftAggVexpr) {0};
 		MemoryContextDelete(c.cxt);
 		return true;
 	}
@@ -823,7 +823,7 @@ sift_v6_vexpr_quals(MemoryContext cxt, const List *clauses, Index relid, ParamLi
 }
 
 uint16
-sift_v6_vexpr_filter(SiftVexprCtx *ctx, const SiftV6Vexpr *quals, const SiftV6Batch *b, uint64 *out)
+sift_v6_vexpr_filter(SiftVexprCtx *ctx, const SiftAggVexpr *quals, const SiftAggBatch *b, uint64 *out)
 {
 	const int	words = (b->n + 63) / 64;
 	uint16		left = 0;

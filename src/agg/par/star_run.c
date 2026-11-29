@@ -11,9 +11,9 @@
 
 typedef struct StarRun
 {
-	const SiftV6Spec *spec;
-	SiftV6Group *g;
-	const SiftV6Pipe *pipe;
+	const SiftAggSpec *spec;
+	SiftAggGroup *g;
+	const SiftAggPipe *pipe;
 	SiftParWordShape sh;
 	SiftParStar *st;
 	int			nfact;
@@ -54,12 +54,12 @@ star_fold(void *arg, const SiftParGroupRow *row)
 	sift_v6_pin_fold_words(r->g, r->spec, &r->sh, row);
 }
 
-SiftV6PinRun *
-sift_v6_star_pin_begin(const SiftV6Spec *spec, SiftV6Group *g, SiftV6ScanStats *stats, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg, const SiftV6Pipe *pipe,
-				   const SiftV6PinCol *cols, int ncols)
+SiftAggPinRun *
+sift_v6_star_pin_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggScanStats *stats, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg, const SiftAggPipe *pipe,
+				   const SiftAggPinCol *cols, int ncols)
 {
 	StarRun    *r;
-	SiftV6PinDesc d;
+	SiftAggPinDesc d;
 
 	if (pipe == NULL || ncols > FACT_COLS_MAX)
 		return NULL;
@@ -78,6 +78,6 @@ sift_v6_star_pin_begin(const SiftV6Spec *spec, SiftV6Group *g, SiftV6ScanStats *
 	r->nfact = ncols;
 	for (int i = 0; i < ncols; i++)
 		r->leaf[i] = cols[i].leaf;
-	d = (SiftV6PinDesc) {.name = "star",.gs = r->sh.gs,.leaf = r->leaf,.nleaves = ncols,.scratch_bytes = SCRATCH_BYTES,.prepare = star_prepare,.fill = star_fill,.fold = star_fold,.arg = r};
+	d = (SiftAggPinDesc) {.name = "star",.gs = r->sh.gs,.leaf = r->leaf,.nleaves = ncols,.scratch_bytes = SCRATCH_BYTES,.prepare = star_prepare,.fill = star_fill,.fold = star_fold,.arg = r};
 	return sift_v6_pinrun_new(&d, spec, stats, index, snap, part_ok, part_arg);
 }

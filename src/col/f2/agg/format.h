@@ -12,6 +12,6 @@
 extern void sift_f2_v6_format_init(void);
 
 /* The batches of the input over the relation (SiftStoreOps.open); the source is closed by its close */
-extern SiftV6Source *sift_f2_v6_source_open(EState *estate, const SiftV6Input *in, const SiftV6Vexpr *quals, bool sorted);
+extern SiftAggSource *sift_f2_v6_source_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted);
 
 #endif							/* SIFT_F2_FORMAT_H */

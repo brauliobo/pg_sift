@@ -21,10 +21,10 @@
 
 #define SHORT_TEXT_MAX	126
 
-struct SiftV6Rows
+struct SiftAggRows
 {
-	const SiftV6Spec *spec;
-	SiftV6TopKRun *run;
+	const SiftAggSpec *spec;
+	SiftAggTopKRun *run;
 	Tuplesortstate *sort;		/* instead of run, for a K past SIFT_TOPK_MAX_K: every row the scan keeps, sorted, bounded by K */
 	TupleTableSlot *in;			/* the row offered to the sort */
 	TupleTableSlot *out;		/* the row it gives back */
@@ -43,7 +43,7 @@ struct SiftV6Rows
 
 typedef struct RowCand
 {
-	const SiftV6Rows *r;
+	const SiftAggRows *r;
 	SiftVec *const *keyvec;
 	uint16		row;
 	char		sbuf[SHORT_TEXT_MAX + 1];
@@ -90,9 +90,9 @@ int_key_datum(Oid typid, int64 x)
 }
 
 static Datum
-key_datum(const SiftV6Rows *r, int k, const SiftVec *v, uint16 row, bool *isnull, char *sbuf)
+key_datum(const SiftAggRows *r, int k, const SiftVec *v, uint16 row, bool *isnull, char *sbuf)
 {
-	const SiftV6Col *c = &r->spec->key[k];
+	const SiftAggCol *c = &r->spec->key[k];
 
 	if (v->type == SVEC_DICT32 || ((c->typid == TEXTOID || c->typid == VARCHAROID) && v->type == SVEC_STRVIEW))
 	{
@@ -119,7 +119,7 @@ cand_value(void *ctx, int item, bool *isnull)
 
 typedef struct DatumCand
 {
-	const SiftV6Rows *r;
+	const SiftAggRows *r;
 	const Datum *values;
 	const bool *isnull;
 } DatumCand;
@@ -136,21 +136,21 @@ datum_value(void *ctx, int item, bool *isnull)
 
 /* the first sort column orders the rows alone: a row that ties the worst held loses to it */
 static bool
-one_key(const SiftV6Spec *spec)
+one_key(const SiftAggSpec *spec)
 {
 	return spec->ntopk == 1 && !spec->topk_ties;
 }
 
 /* the row would stay: the heap is not full or the row beats its worst; a sort takes every row */
 static bool
-rows_wants(SiftV6Rows *r, SiftTopKValue value, void *ctx)
+rows_wants(SiftAggRows *r, SiftTopKValue value, void *ctx)
 {
 	return r->sort != NULL || sift_v6_topk_run_wants(r->run, value, ctx);
 }
 
 /* the row of r->values and r->isnull among the best */
 static void
-rows_keep(SiftV6Rows *r)
+rows_keep(SiftAggRows *r)
 {
 	const int	n = r->spec->nkeys + 1;
 
@@ -167,13 +167,13 @@ rows_keep(SiftV6Rows *r)
 
 /* the sort column item of the worst row held, when a full heap has one */
 static bool
-rows_worst(const SiftV6Rows *r, int item, Datum *value, bool *isnull)
+rows_worst(const SiftAggRows *r, int item, Datum *value, bool *isnull)
 {
 	return r->sort == NULL && sift_v6_topk_run_worst(r->run, item, value, isnull);
 }
 
 void
-sift_v6_rows_put(SiftV6Rows *r, const Datum *values, const bool *isnull, uint64 tid)
+sift_v6_rows_put(SiftAggRows *r, const Datum *values, const bool *isnull, uint64 tid)
 {
 	const DatumCand c = {.r = r,.values = values,.isnull = isnull};
 	const int	nkeys = r->spec->nkeys;
@@ -207,27 +207,27 @@ bound_value(Oid typid, Datum d)
 
 /* the first sort column is a text in byte order: a dictionary lists its strings in that order, so the codes bound the rows as the strings do */
 static bool
-by_code(const SiftV6Spec *spec)
+by_code(const SiftAggSpec *spec)
 {
-	const SiftV6Col *key0 = &spec->key[spec->topk_item[0].pos];
+	const SiftAggCol *key0 = &spec->key[spec->topk_item[0].pos];
 
-	return key0->derive == 0 && key0->src != SV6SRC_DIM && text_type(key0->typid) && OidIsValid(spec->topk_item[0].collid) && sift_collate_is_c(spec->topk_item[0].collid);
+	return key0->derive == 0 && key0->src != SAGG_SRC_DIM && text_type(key0->typid) && OidIsValid(spec->topk_item[0].collid) && sift_collate_is_c(spec->topk_item[0].collid);
 }
 
 bool
-sift_v6_rows_code_key(const SiftV6Spec *spec, int k)
+sift_v6_rows_code_key(const SiftAggSpec *spec, int k)
 {
 	return spec->rows && by_code(spec) && sift_v6_col_same(&spec->key[k], &spec->key[spec->topk_item[0].pos]);
 }
 
 uint64
-sift_v6_rows_coded_out(const SiftV6Rows *r)
+sift_v6_rows_coded_out(const SiftAggRows *r)
 {
 	return r->coded_out;
 }
 
 const SiftF2Bound *
-sift_v6_rows_bound(const SiftV6Rows *r)
+sift_v6_rows_bound(const SiftAggRows *r)
 {
 	return r->bounded ? &r->bound : NULL;
 }
@@ -263,9 +263,9 @@ sift_v6_offset_value(const Node *offset, ExprContext *ec)
 
 /* the rows sorted by the sort columns of the spec (the positions of desc, the keys then the address), the first K of them kept */
 static void
-rows_sort_begin(SiftV6Rows *r, TupleDesc desc)
+rows_sort_begin(SiftAggRows *r, TupleDesc desc)
 {
-	const SiftV6Spec *spec = r->spec;
+	const SiftAggSpec *spec = r->spec;
 	AttrNumber	cols[SIFT_AGG_MAX_TOPK_ITEMS];
 	Oid			ops[SIFT_AGG_MAX_TOPK_ITEMS];
 	Oid			colls[SIFT_AGG_MAX_TOPK_ITEMS];
@@ -288,13 +288,13 @@ rows_sort_begin(SiftV6Rows *r, TupleDesc desc)
 	r->out = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
 }
 
-SiftV6Rows *
-sift_v6_rows_new(MemoryContext cx, const SiftV6Spec *spec)
+SiftAggRows *
+sift_v6_rows_new(MemoryContext cx, const SiftAggSpec *spec)
 {
-	SiftV6Rows *r = MemoryContextAllocZero(cx, sizeof(SiftV6Rows));
+	SiftAggRows *r = MemoryContextAllocZero(cx, sizeof(SiftAggRows));
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	TupleDesc	desc = CreateTemplateTupleDesc(spec->nkeys + 1);
-	const SiftV6Col *key0 = &spec->key[spec->topk_item[0].pos];
+	const SiftAggCol *key0 = &spec->key[spec->topk_item[0].pos];
 
 	for (int i = 0; i < spec->nkeys; i++)
 	{
@@ -308,7 +308,7 @@ sift_v6_rows_new(MemoryContext cx, const SiftV6Spec *spec)
 		rows_sort_begin(r, desc);
 	else
 		r->run = sift_v6_topk_run_new(cx, spec, desc);
-	r->bounded = key0->derive == 0 && key0->src != SV6SRC_DIM && bound_type(key0->typid);
+	r->bounded = key0->derive == 0 && key0->src != SAGG_SRC_DIM && bound_type(key0->typid);
 	r->by_code = by_code(spec);
 	if (r->bounded || r->by_code)
 	{
@@ -349,7 +349,7 @@ dict_search(const SiftGranuleDict *d, const uint8 *p, uint32 len, bool strict)
 
 /* The codes of the dictionary of the first sort column that a row must have to beat the heap's worst: the others sort after it, or with a lone sort column are equal to it */
 static void
-code_range(const SiftV6Rows *r, const SiftVec *k0, uint32 *lo, uint32 *hi)
+code_range(const SiftAggRows *r, const SiftVec *k0, uint32 *lo, uint32 *hi)
 {
 	const SiftGranuleDict *d = k0->dict;
 	Datum		worst;
@@ -370,9 +370,9 @@ code_range(const SiftV6Rows *r, const SiftVec *k0, uint32 *lo, uint32 *hi)
 }
 
 void
-sift_v6_rows_update(SiftV6Rows *r, const SiftBatchSel *bs, SiftVec *const *keyvec, const uint64 *tid)
+sift_v6_rows_update(SiftAggRows *r, const SiftBatchSel *bs, SiftVec *const *keyvec, const uint64 *tid)
 {
-	const SiftV6Spec *spec = r->spec;
+	const SiftAggSpec *spec = r->spec;
 	const SiftVec *k0 = keyvec[spec->topk_item[0].pos];
 	const bool	coded = r->by_code && k0->type == SVEC_DICT32;
 	MemoryContext old = MemoryContextSwitchTo(r->tmp);
@@ -416,7 +416,7 @@ sift_v6_rows_update(SiftV6Rows *r, const SiftBatchSel *bs, SiftVec *const *keyve
 
 typedef struct PutCand
 {
-	const SiftV6Rows *r;
+	const SiftAggRows *r;
 	const Datum *values;
 	const bool *isnull;
 } PutCand;
@@ -432,9 +432,9 @@ put_value(void *ctx, int item, bool *isnull)
 }
 
 void
-sift_v6_rows_put_raw(SiftV6Rows *r, const int64 *ival, const char *const *str, const uint32 *slen, const bool *isnull, uint64 tid)
+sift_v6_rows_put_raw(SiftAggRows *r, const int64 *ival, const char *const *str, const uint32 *slen, const bool *isnull, uint64 tid)
 {
-	const SiftV6Spec *spec = r->spec;
+	const SiftAggSpec *spec = r->spec;
 	MemoryContext old = MemoryContextSwitchTo(r->tmp);
 
 	for (int i = 0; i < spec->nkeys; i++)
@@ -456,7 +456,7 @@ sift_v6_rows_put_raw(SiftV6Rows *r, const int64 *ival, const char *const *str, c
 }
 
 void
-sift_v6_rows_finish(SiftV6Rows *r)
+sift_v6_rows_finish(SiftAggRows *r)
 {
 	if (r->sort != NULL)
 		tuplesort_performsort(r->sort);
@@ -465,7 +465,7 @@ sift_v6_rows_finish(SiftV6Rows *r)
 }
 
 void
-sift_v6_rows_end(SiftV6Rows *r)
+sift_v6_rows_end(SiftAggRows *r)
 {
 	if (r->run != NULL)
 	{
@@ -480,10 +480,10 @@ sift_v6_rows_end(SiftV6Rows *r)
 	r->sort = NULL;
 }
 
-SiftV6Group *
-sift_v6_rows_totals_new(MemoryContext cx, const SiftV6Spec *spec)
+SiftAggGroup *
+sift_v6_rows_totals_new(MemoryContext cx, const SiftAggSpec *spec)
 {
-	SiftV6Spec *totals = MemoryContextAlloc(cx, sizeof(SiftV6Spec));
+	SiftAggSpec *totals = MemoryContextAlloc(cx, sizeof(SiftAggSpec));
 	TupleDesc	desc = CreateTemplateTupleDesc(spec->naggs);
 
 	*totals = *spec;
@@ -497,14 +497,14 @@ sift_v6_rows_totals_new(MemoryContext cx, const SiftV6Spec *spec)
 }
 
 void
-sift_v6_rows_source(SiftV6Rows *r, uint32 source)
+sift_v6_rows_source(SiftAggRows *r, uint32 source)
 {
 	r->source = (uint64) source << SIFT_AGG_ROWS_ADDR_BITS;
 }
 
 /* the next best row into r->values and r->isnull, valid until the next one */
 static bool
-rows_next(SiftV6Rows *r)
+rows_next(SiftAggRows *r)
 {
 	const int	n = r->spec->nkeys + 1;
 
@@ -519,7 +519,7 @@ rows_next(SiftV6Rows *r)
 }
 
 bool
-sift_v6_rows_next(SiftV6Rows *r, uint32 *source, uint64 *tid)
+sift_v6_rows_next(SiftAggRows *r, uint32 *source, uint64 *tid)
 {
 	uint64		addr;
 
@@ -532,7 +532,7 @@ sift_v6_rows_next(SiftV6Rows *r, uint32 *source, uint64 *tid)
 }
 
 void
-sift_v6_rows_skip(SiftV6Rows *r, int64 n)
+sift_v6_rows_skip(SiftAggRows *r, int64 n)
 {
 	if (r->sort != NULL)
 		tuplesort_skiptuples(r->sort, n, true);
@@ -542,7 +542,7 @@ sift_v6_rows_skip(SiftV6Rows *r, int64 n)
 }
 
 Datum
-sift_v6_rows_key(const SiftV6Rows *r, int key, bool *isnull)
+sift_v6_rows_key(const SiftAggRows *r, int key, bool *isnull)
 {
 	*isnull = r->isnull[key];
 	return r->values[key];

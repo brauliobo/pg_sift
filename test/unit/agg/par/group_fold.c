@@ -11,12 +11,12 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-static SiftV6Spec spec;
-static SiftV6Agg agg;
+static SiftAggSpec spec;
+static SiftAggCall agg;
 static ParEnv env;
-static SiftV6Group group;
-static V6Set set;
-static V6Acc plain[1];
+static SiftAggGroup group;
+static AggSet set;
+static AggAcc plain[1];
 static ParLocal local;
 static uint64 put_bytes;
 
@@ -40,12 +40,12 @@ set_winner(uint32 len)
 static void
 local_with_winner(uint32 len)
 {
-	agg = (SiftV6Agg) {.kind = SV6_MIN,.arg = {.typid = TEXTOID}};
+	agg = (SiftAggCall) {.kind = SAGG_MIN,.arg = {.typid = TEXTOID}};
 	spec.naggs = 1;
 	spec.agg = &agg;
 	env = (ParEnv) {.spec = &spec,.has_tail = true};
-	group = (SiftV6Group) {.spec = &spec,.cx = CurrentMemoryContext,.nsets = 1,.set = &set};
-	set = (V6Set) {.owner = &group,.plain = plain};
+	group = (SiftAggGroup) {.spec = &spec,.cx = CurrentMemoryContext,.nsets = 1,.set = &set};
+	set = (AggSet) {.owner = &group,.plain = plain};
 	set_winner(len);
 	local = (ParLocal) {.env = &env,.g = &group,.cx = CurrentMemoryContext};
 	initStringInfo(&local.tail);
@@ -72,7 +72,7 @@ static void
 test_export_gives_back_its_buffers(void)
 {
 	const uint32 wide = 8 << 20;
-	SiftV6RecSink sink = {.put = put};
+	SiftAggRecSink sink = {.put = put};
 	uint64		before;
 
 	local_with_winner(wide);

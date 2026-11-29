@@ -20,7 +20,7 @@
 
 typedef struct Factor
 {
-	SiftV6Col	col;
+	SiftAggCol	col;
 	int64		k;
 	bool		neg;
 	int			p;
@@ -85,7 +85,7 @@ numeric_op(const Expr *e)
 }
 
 static bool
-column_factor(const SiftV6Resolver *rs, const Expr *e, Factor *f)
+column_factor(const SiftAggResolver *rs, const Expr *e, Factor *f)
 {
 	*f = (Factor) {0};
 	if (!rs->column(rs->ctx, e, true, &f->col) || f->col.typid != NUMERICOID || f->col.scale > 18)
@@ -96,7 +96,7 @@ column_factor(const SiftV6Resolver *rs, const Expr *e, Factor *f)
 
 /* a column, or a column plus or minus a constant */
 static bool
-factor_of(const SiftV6Resolver *rs, const Expr *e, Factor *f)
+factor_of(const SiftAggResolver *rs, const Expr *e, Factor *f)
 {
 	const OpExpr *op = (const OpExpr *) e;
 	const char *name;
@@ -127,7 +127,7 @@ factor_of(const SiftV6Resolver *rs, const Expr *e, Factor *f)
 }
 
 static bool
-collect(const SiftV6Resolver *rs, const Expr *e, Factor *f, int *n)
+collect(const SiftAggResolver *rs, const Expr *e, Factor *f, int *n)
 {
 	const char *name = numeric_op(e);
 
@@ -137,7 +137,7 @@ collect(const SiftV6Resolver *rs, const Expr *e, Factor *f, int *n)
 }
 
 bool
-sift_vn_derive_of(const SiftV6Resolver *rs, const Expr *e, SiftV6Derive *d)
+sift_vn_derive_of(const SiftAggResolver *rs, const Expr *e, SiftAggDerive *d)
 {
 	Factor		f[SIFT_VN_MAX_FACTORS];
 	int			n = 0,
@@ -164,7 +164,7 @@ sift_vn_derive_of(const SiftV6Resolver *rs, const Expr *e, SiftV6Derive *d)
 }
 
 void
-sift_vn_derive_restore(SiftV6Derive *d)
+sift_vn_derive_restore(SiftAggDerive *d)
 {
 	if (d->kind != SVD_NUM_EXPR)
 		return;
@@ -174,7 +174,7 @@ sift_vn_derive_restore(SiftV6Derive *d)
 }
 
 bool
-sift_vn_prefix_of(const SiftV6Derive *a, const SiftV6Derive *b)
+sift_vn_prefix_of(const SiftAggDerive *a, const SiftAggDerive *b)
 {
 	if (a->kind != SVD_NUM_EXPR || b->kind != SVD_NUM_EXPR || a->ncond >= b->ncond)
 		return false;
@@ -430,7 +430,7 @@ derive_validity(const SiftVec *const *used, int nused, uint32 n, SiftVxOut *o, b
 }
 
 void
-sift_vn_derive(const SiftV6Derive *d, SiftVec *const *cond, const SiftVec *prefix, int nprefix, const SiftBatchSel *bs, SiftVxOut *o)
+sift_vn_derive(const SiftAggDerive *d, SiftVec *const *cond, const SiftVec *prefix, int nprefix, const SiftBatchSel *bs, SiftVxOut *o)
 {
 	Fac			f[SIFT_VN_MAX_FACTORS];
 	const SiftVec *used[SIFT_VN_MAX_FACTORS + 1];

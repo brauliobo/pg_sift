@@ -8,7 +8,7 @@
 #include "test/common/check.h"
 
 static SiftTextArena ar;
-static V6Acc acc;
+static AggAcc acc;
 
 static void
 add_one(void *arg)
@@ -20,7 +20,7 @@ static void
 test_arena_past_max_alloc(void)
 {
 	ar = (SiftTextArena) {.cx = CurrentMemoryContext,.buf = palloc(4096),.cap = (uint64) 1 << 29,.used = ((uint64) 1 << 29) - 16};
-	acc = (V6Acc) {0};
+	acc = (AggAcc) {0};
 	SIFT_CHECK(pgshim_try(add_one, NULL));
 	SIFT_CHECK(ar.cap == MaxAllocSize && ar.used <= ar.cap);
 	pfree(ar.buf);

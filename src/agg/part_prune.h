@@ -11,9 +11,9 @@
 
 #include "agg/engine.h"
 
-extern void sift_v6_part_prune_plan(PlannerInfo *root, RelOptInfo *parent, List *leaves, SiftV6Spec *spec);
-extern void sift_v6_part_prune_exec(SiftV6Spec *spec, PlanState *ps, int eflags);
+extern void sift_v6_part_prune_plan(PlannerInfo *root, RelOptInfo *parent, List *leaves, SiftAggSpec *spec);
+extern void sift_v6_part_prune_exec(SiftAggSpec *spec, PlanState *ps, int eflags);
 /* do the values of the parameters pick the partitions as the scan begins? Else it reads every live partition, at each rescan too (a parameter of the execution prunes nothing) */
-extern bool sift_v6_part_prune_at_start(const SiftV6Spec *spec);
+extern bool sift_v6_part_prune_at_start(const SiftAggSpec *spec);
 
 #endif

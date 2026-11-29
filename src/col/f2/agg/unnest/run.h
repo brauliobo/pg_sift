@@ -13,15 +13,15 @@
 #include "agg/engine.h"
 #include "core/store/ops.h"
 
-struct SiftV6StarRun;
+struct SiftAggStarRun;
 
 /* One pass over the dimensions of star (NULL: the unnest reads no other relation); index NULL: heap is a sift_table, whose store gives the rows and the elements */
-extern void sift_v6_unnest_run(const SiftV6Spec *spec, SiftV6Group *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftV6ScanStats *stats,
-							   struct SiftV6StarRun *star);
+extern void sift_v6_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats,
+							   struct SiftAggStarRun *star);
 
 /* The arms of a cohort over one pull of the index (arms.c); alone[i]: the leaves of arm i did not fit the shared pull and it read its own after it */
-struct SiftV6FuseCohort;
-extern void sift_v6_unnest_run_arms(struct SiftV6FuseCohort *cohort, const SiftV6ScanArm *arms, Relation heap, Relation index, Snapshot snap, bool *alone);
+struct SiftAggFuseCohort;
+extern void sift_v6_unnest_run_arms(struct SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Relation heap, Relation index, Snapshot snap, bool *alone);
 /* The same in the participants of a parallel run, by the units each claims (col/f2/agg/unnest/morsel.c) */
 extern const SiftStoreParOps sift_f2_unnest_par_ops;
 

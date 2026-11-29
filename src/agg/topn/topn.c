@@ -137,14 +137,14 @@ table_key_type_ok(Oid typid)
 }
 
 static bool
-index_key_type_ok(const SiftV6InCol *c)
+index_key_type_ok(const SiftAggInCol *c)
 {
 	return c->typid == NUMERICOID ? c->type == SVEC_NUM64 : int_order_type(c->typid);
 }
 
 /* The tournament orders the keys as int64 and a NULL: a numeric NaN, which sorts above every number, has neither, so a numeric key is sorted by the query's own comparator */
 static bool
-tournament_keys_ok(const SiftV6TopNSpec *spec)
+tournament_keys_ok(const SiftAggTopNSpec *spec)
 {
 	for (int k = 0; k < spec->nkeys; k++)
 		if (spec->key[k].typid == NUMERICOID)
@@ -196,7 +196,7 @@ count_value(const ParamListInfo params, const Node *n, int64 *out)
 
 /* offset + limit for the tournament; false when a run must sort the rows it is given: LIMIT ALL, WITH TIES, a sum past SIFT_TOURN_MAX_K */
 static bool
-tournament_rows(const ParamListInfo params, const SiftV6TopNSpec *spec, uint64 *rows)
+tournament_rows(const ParamListInfo params, const SiftAggTopNSpec *spec, uint64 *rows)
 {
 	int64		limit,
 				offset = 0,
@@ -222,7 +222,7 @@ plan_rows(const Node *limit, const Node *offset)
 }
 
 static bool
-shape_ok(PlannerInfo *root, SiftV6TopNSpec *spec)
+shape_ok(PlannerInfo *root, SiftAggTopNSpec *spec)
 {
 	const Query *q = root->parse;
 	const Const *l = (const Const *) q->limitCount,
@@ -247,10 +247,10 @@ typedef struct TopNPlan
 	PlannerInfo *root;
 	RelOptInfo *rel;
 	RelOptInfo *out;
-	const SiftV6RelSource *src;
+	const SiftAggRelSource *src;
 	const IndexOptInfo *index;	/* NULL for a sift_table */
-	SiftV6TopNSpec spec;
-	SiftV6Input in;
+	SiftAggTopNSpec spec;
+	SiftAggInput in;
 	List	   *scan_tlist;
 	List	   *quals;
 	Var		   *lead;			/* the first sort key */
@@ -258,18 +258,18 @@ typedef struct TopNPlan
 
 /* the key of a Var: of a table the column to fetch, of an index the column of the input the tournament reads */
 static bool
-key_col(TopNPlan *p, const Var *v, SiftV6Col *key)
+key_col(TopNPlan *p, const Var *v, SiftAggCol *key)
 {
 	int			slot;
 
 	if (p->spec.is_table)
 	{
-		*key = (SiftV6Col) {.attno = v->varattno,.typid = v->vartype};
+		*key = (SiftAggCol) {.attno = v->varattno,.typid = v->vartype};
 		return table_key_type_ok(v->vartype);
 	}
 	if ((slot = sift_v6_input_add_var(&p->in, v)) < 0 || !index_key_type_ok(&p->in.col[slot]))
 		return false;
-	*key = (SiftV6Col) {.attno = p->in.col[slot].attno,.typid = p->in.col[slot].typid,.scale = p->in.col[slot].scale};
+	*key = (SiftAggCol) {.attno = p->in.col[slot].attno,.typid = p->in.col[slot].typid,.scale = p->in.col[slot].scale};
 	return true;
 }
 
@@ -281,7 +281,7 @@ compile_keys(TopNPlan *p)
 	foreach_node(SortGroupClause, sgc, q->sortClause)
 	{
 		const Node *e = (Node *) get_sortgroupclause_expr(sgc, q->targetList);
-		SiftV6TopNSpec *s = &p->spec;
+		SiftAggTopNSpec *s = &p->spec;
 		bool		reverse;
 
 		if (!IsA(e, Var) || ((Var *) e)->varno != p->rel->relid || !OidIsValid(get_equality_op_for_ordering_op(sgc->sortop, &reverse)) ||
@@ -298,7 +298,7 @@ compile_keys(TopNPlan *p)
 
 /* The place (0-based) in the tuples the node outputs of the column of the index whose number is col (1-based); -1: it is not one of them */
 static int
-tlist_pos(const List *tlist, const SiftV6Input *in, int col)
+tlist_pos(const List *tlist, const SiftAggInput *in, int col)
 {
 	int			i = 0;
 
@@ -328,7 +328,7 @@ compile_outputs(TopNPlan *p)
 static bool
 compile_quals(TopNPlan *p)
 {
-	SiftV6Vexpr probe;
+	SiftAggVexpr probe;
 
 	foreach_node(RestrictInfo, ri, p->rel->baserestrictinfo)
 	{
@@ -343,7 +343,7 @@ const CustomPathMethods sift_agg_topn_path_methods = {"Sift Top-N", sift_agg_v6_
 
 /* Whether the leading key reads in the order of the parts, or in the reverse of it (NULLs at the other end): the tournament then reads from the best granule on and stops where the rows are enough */
 static bool
-leading_key_ordered(const SiftV6TopNSpec *spec)
+leading_key_ordered(const SiftAggTopNSpec *spec)
 {
 	const int	att = spec->key[0].attno;
 
@@ -363,11 +363,11 @@ static double
 index_walk_rows(TopNPlan *p, double k)
 {
 	const SiftOrderOps *order = sift_store_ops_for_oid(p->spec.indexoid, false)->order;
-	SiftV6Spec	walk;
+	SiftAggSpec	walk;
 
 	if (order->walk_rows == NULL || p->quals != NIL || k <= 0 || k > SIFT_TOURN_MAX_K || p->spec.with_ties)
 		return -1;
-	walk = (SiftV6Spec) {.relid = p->spec.indexoid,.rows = true,.nkeys = p->spec.nkeys,.key = p->spec.key,.topk = (uint32) k,.ntopk = p->spec.nkeys,
+	walk = (SiftAggSpec) {.relid = p->spec.indexoid,.rows = true,.nkeys = p->spec.nkeys,.key = p->spec.key,.topk = (uint32) k,.ntopk = p->spec.nkeys,
 		.topk_item[0] = {.sortop = p->spec.sortop[0],.nulls_first = p->spec.order[0].nulls_first}};
 	return order->walk_rows(&walk, 1.0);
 }
@@ -432,8 +432,8 @@ topn_under(Path **pp)
 static List *
 offset_spec(const CustomPath *cp, Node *offset)
 {
-	SiftV6TopNSpec *topn;
-	SiftV6Spec *rows;
+	SiftAggTopNSpec *topn;
+	SiftAggSpec *rows;
 
 	if (cp->methods == &sift_agg_topn_path_methods)
 	{
@@ -470,8 +470,8 @@ push_offsets(RelOptInfo *final_rel)
 void
 sift_agg_v6_topn_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
 {
-	SiftV6TopNSpec shape = {0};
-	SiftV6RelSource *src;
+	SiftAggTopNSpec shape = {0};
+	SiftAggRelSource *src;
 	int			nsrc;
 
 	if (stage == UPPERREL_FINAL)
@@ -504,14 +504,14 @@ sift_agg_v6_topn_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptI
 Plan *
 sift_agg_v6_topn_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
 {
-	const SiftV6TopNSpec *spec = sift_v6_topn_spec_unpack(linitial(best->custom_private));
+	const SiftAggTopNSpec *spec = sift_v6_topn_spec_unpack(linitial(best->custom_private));
 
 	sift_agg_arm_used("topn");
 	return sift_v6_plan_scan(root, best, tlist, &sift_agg_v6_topn_plan_methods, spec->indexoid, (Node *) list_make3(spec->limit, spec->offset, lthird(best->custom_private)));
 }
 
 List *
-sift_v6_topn_spec_pack(const SiftV6TopNSpec *s)
+sift_v6_topn_spec_pack(const SiftAggTopNSpec *s)
 {
 	List	   *l = list_make4_int((int) s->indexoid, (int) s->rti, s->nkeys, s->is_table);
 
@@ -525,12 +525,12 @@ sift_v6_topn_spec_pack(const SiftV6TopNSpec *s)
 											s->serial_because != NULL ? makeString(pstrdup(s->serial_because)) : NULL), makeBoolConst(s->skips_offset, false)));
 }
 
-SiftV6TopNSpec *
+SiftAggTopNSpec *
 sift_v6_topn_spec_unpack(const List *l)
 {
 	const List *ints = linitial(l);
 	const List *rest = lsecond(l);
-	SiftV6TopNSpec *s = palloc0(sizeof(SiftV6TopNSpec));
+	SiftAggTopNSpec *s = palloc0(sizeof(SiftAggTopNSpec));
 
 	s->indexoid = (Oid) list_nth_int(ints, 0);
 	s->rti = (Index) list_nth_int(ints, 1);
@@ -540,7 +540,7 @@ sift_v6_topn_spec_unpack(const List *l)
 	{
 		const int	at = 4 + 6 * i;
 
-		s->key[i] = (SiftV6Col) {.attno = list_nth_int(ints, at),.typid = (Oid) list_nth_int(ints, at + 1),.scale = list_nth_int(ints, at + 2)};
+		s->key[i] = (SiftAggCol) {.attno = list_nth_int(ints, at),.typid = (Oid) list_nth_int(ints, at + 1),.scale = list_nth_int(ints, at + 2)};
 		s->order[i] = (SiftTournKey) {.desc = list_nth_int(ints, at + 3) & 1,.nulls_first = (list_nth_int(ints, at + 3) >> 1) & 1};
 		s->sortop[i] = (Oid) list_nth_int(ints, at + 4);
 		s->collation[i] = (Oid) list_nth_int(ints, at + 5);
@@ -555,7 +555,7 @@ sift_v6_topn_spec_unpack(const List *l)
 }
 
 const SiftTopNWinRow *
-sift_v6_topn_run(MemoryContext cxt, const SiftV6TopNSpec *spec, SiftV6TopNSource *src, SiftTournament **tp, uint32 *n)
+sift_v6_topn_run(MemoryContext cxt, const SiftAggTopNSpec *spec, SiftAggTopNSource *src, SiftTournament **tp, uint32 *n)
 {
 	SiftTournSpec ts = {.nkeys = (uint8) spec->nkeys,.offset = 0,.limit = spec->rows,.with_ties = spec->with_ties};
 
@@ -570,18 +570,18 @@ sift_v6_topn_run(MemoryContext cxt, const SiftV6TopNSpec *spec, SiftV6TopNSource
 typedef struct TopNState
 {
 	CustomScanState css;
-	SiftV6TopNSpec *spec;
+	SiftAggTopNSpec *spec;
 	AttrNumber *attnos;
 	int			nattrs;
 	List	   *quals;
 	MemoryContext cx;
-	SiftV6TopNSource src;
+	SiftAggTopNSource src;
 	SiftTournament *tourn;
 	const SiftTopNWinRow *rows;
 	uint32		nrows;
 	uint32		pos;
 	int64		skip;			/* the OFFSET rows the node passes over */
-	SiftV6Gpu	gpu;
+	SiftAggGpu	gpu;
 	bool		ran;
 	Tuplesortstate *sort;		/* the run that sorted its rows */
 	TupleTableSlot *sorted;
@@ -624,13 +624,13 @@ topn_release(TopNState *st)
 	st->sort = NULL;
 	st->sorted = NULL;
 	sift_v6_gpu_end(&st->gpu);
-	st->gpu = (SiftV6Gpu) {0};
+	st->gpu = (SiftAggGpu) {0};
 	if (st->src.close != NULL)
 		st->src.close(st->src.src);
 	if (st->cx != NULL)
 		MemoryContextDelete(st->cx);
 	st->tourn = NULL;
-	st->src = (SiftV6TopNSource) {0};
+	st->src = (SiftAggTopNSource) {0};
 	st->cx = NULL;
 	st->ran = false;
 	st->rows = NULL;
@@ -638,15 +638,15 @@ topn_release(TopNState *st)
 
 /* The rows the source gives (opened unsorted: the tuplesort orders them), each with the columns the node outputs, kept to the first offset + limit in order */
 static void
-topn_sort_rows(TopNState *st, EState *estate, const SiftV6Input *in, const SiftV6Vexpr *quals)
+topn_sort_rows(TopNState *st, EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals)
 {
-	const SiftV6TopNSpec *spec = st->spec;
+	const SiftAggTopNSpec *spec = st->spec;
 	TupleDesc	desc = st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor;
 	TupleTableSlot *slot = st->css.ss.ss_ScanTupleSlot;
-	SiftV6Source *src = sift_v6_rel_open(estate, in, quals, false);
+	SiftAggSource *src = sift_v6_rel_open(estate, in, quals, false);
 	List	   *tlist = lsecond(((CustomScan *) st->css.ss.ps.plan)->custom_private);
 	bool		nullsfirst[SIFT_TOURN_MAX_KEYS];
-	SiftV6Batch b;
+	SiftAggBatch b;
 	int64		limit,
 				offset = 0,
 				bound;
@@ -730,9 +730,9 @@ topn_sorted_next(TopNState *st, TupleTableSlot *slot)
 
 /* ORDER BY one key LIMIT n that the order of the parts cannot answer early: the device takes the best rows of the parts it reads, and the tournament the rest */
 static void
-topn_device(TopNState *st, EState *estate, Relation index, SiftV6Input *in)
+topn_device(TopNState *st, EState *estate, Relation index, SiftAggInput *in)
 {
-	SiftV6TopNDevice dev;
+	SiftAggTopNDevice dev;
 	Relation	heap;
 	bool		taken;
 
@@ -758,11 +758,11 @@ topn_rewind(TopNState *st)
 static void
 topn_run(TopNState *st, EState *estate)
 {
-	SiftV6Input in;
-	SiftV6Vexpr quals;
+	SiftAggInput in;
+	SiftAggVexpr quals;
 	bool		compiled,
 				opened;
-	bool		(*topn_open) (EState *estate, const SiftV6TopNSpec *spec, const SiftV6Input *in, const SiftV6Vexpr *quals, List *clauses, SiftV6TopNSource *dst);
+	bool		(*topn_open) (EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst);
 	Relation	source = sift_v6_source_open(st->spec->indexoid, st->spec->is_table, AccessShareLock, &in);
 
 	st->skip = st->spec->skips_offset ? sift_v6_offset_value(st->spec->offset, st->css.ss.ps.ps_ExprContext) : 0;
@@ -875,7 +875,7 @@ topn_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	if (st->tourn != NULL)
 	{
 		const SiftTournStats *ts = sift_tourn_stats(st->tourn);
-		const SiftV6SkipStats none = {0},
+		const SiftAggSkipStats none = {0},
 				   *skips = st->src.skips != NULL ? st->src.skips : &none;
 
 		sift_v6_explain_count(es, "Partitions Skipped", (int64) (ts->partitions_pruned + skips->partitions));

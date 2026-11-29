@@ -6,29 +6,29 @@
 #include "agg/par/topk.h"
 #include "agg/topn/topk_run.h"
 
-struct SiftV6ParTopK
+struct SiftAggParTopK
 {
-	SiftV6TopKRun *run;
+	SiftAggTopKRun *run;
 	bool		drained;
 };
 
-SiftV6ParTopK *
-sift_v6_par_topk_new(MemoryContext cx, const SiftV6Spec *spec, TupleDesc desc)
+SiftAggParTopK *
+sift_v6_par_topk_new(MemoryContext cx, const SiftAggSpec *spec, TupleDesc desc)
 {
-	SiftV6ParTopK *t = MemoryContextAllocZero(cx, sizeof(SiftV6ParTopK));
+	SiftAggParTopK *t = MemoryContextAllocZero(cx, sizeof(SiftAggParTopK));
 
 	t->run = sift_v6_topk_run_new(cx, spec, desc);
 	return t;
 }
 
-SiftV6TopKRun *
-sift_v6_par_topk_heap(const SiftV6ParTopK *t)
+SiftAggTopKRun *
+sift_v6_par_topk_heap(const SiftAggParTopK *t)
 {
 	return t->run;
 }
 
 bool
-sift_v6_par_topk_next(SiftV6ParTopK *t, SiftV6ParRun *r, Datum *values, bool *isnull)
+sift_v6_par_topk_next(SiftAggParTopK *t, SiftAggParRun *r, Datum *values, bool *isnull)
 {
 	if (!t->drained)
 	{
@@ -42,7 +42,7 @@ sift_v6_par_topk_next(SiftV6ParTopK *t, SiftV6ParRun *r, Datum *values, bool *is
 }
 
 void
-sift_v6_par_topk_end(SiftV6ParTopK *t)
+sift_v6_par_topk_end(SiftAggParTopK *t)
 {
 	sift_v6_topk_run_end(t->run);
 }

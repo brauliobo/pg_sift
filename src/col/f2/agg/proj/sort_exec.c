@@ -32,7 +32,7 @@ typedef struct PartStream
 	int			npreds;
 	int			ncols;
 	SiftCell   *row;
-	SiftV6SortVetFn vet;
+	SiftAggSortVetFn vet;
 	void	   *vet_arg;
 	uint32		skipped;
 	uint32		read;
@@ -86,10 +86,10 @@ part_next(void *arg, uint64 *tid, const SiftCell **row)
 	return false;
 }
 
-struct SiftV6SortScan
+struct SiftAggSortScan
 {
-	SiftV6ProjCtx ctx;
-	const SiftV6ProjSource *src;
+	SiftAggProjCtx ctx;
+	const SiftAggProjSource *src;
 	const SiftProjPred *preds;
 	int			npreds;
 	SiftProjPartSpec *pps;
@@ -98,7 +98,7 @@ struct SiftV6SortScan
 	SiftProjTopK *rest;
 	bool		rest_over;		/* the rows of the rest went past work_mem: the statement sorts the relation */
 	SiftProjMerge *merge;
-	SiftV6SortVetFn vet;
+	SiftAggSortVetFn vet;
 	void	   *vet_arg;
 	bool		vet_all;
 	int			nparts;
@@ -111,7 +111,7 @@ struct SiftV6SortScan
 static void
 rest_row(void *arg, uint64 tid, const SiftCell *row)
 {
-	SiftV6SortScan *s = arg;
+	SiftAggSortScan *s = arg;
 
 	if (needs_vet(s->vet_all, s->preds, s->npreds, row) && !s->vet(s->vet_arg, tid))
 		return;
@@ -121,7 +121,7 @@ rest_row(void *arg, uint64 tid, const SiftCell *row)
 
 /* The leaves the rest of the relation is read for: what the statement reads, what its predicates test and the sort columns the merge orders by */
 static int
-rest_leaves(const SiftV6ProjQuery *q, const SiftProjSpec *spec, int *leaves)
+rest_leaves(const SiftAggProjQuery *q, const SiftProjSpec *spec, int *leaves)
 {
 	int			n = 0;
 	const int	nkeys = q->norder > 0 ? spec->nkeys : Min(spec->nkeys, 1);
@@ -140,13 +140,13 @@ rest_leaves(const SiftV6ProjQuery *q, const SiftProjSpec *spec, int *leaves)
 }
 
 /* The statement's own query with its predicates, and the columns they test among the columns it reads */
-static SiftV6ProjQuery
-query_with_preds(const SiftV6ProjHost *h, const SiftV6ProjQuery *rq)
+static SiftAggProjQuery
+query_with_preds(const SiftAggProjHost *h, const SiftAggProjQuery *rq)
 {
-	SiftV6ProjQuery q = *rq;
+	SiftAggProjQuery q = *rq;
 
 	q.npred = 0;
-	for (int k = 0; k < h->npreds && q.npred < SV6P_MAX; k++)
+	for (int k = 0; k < h->npreds && q.npred < SAGG_P_MAX; k++)
 	{
 		bool		read = false;
 
@@ -160,9 +160,9 @@ query_with_preds(const SiftV6ProjHost *h, const SiftV6ProjQuery *rq)
 }
 
 static PartDead *
-part_dead(const SiftV6SortScan *s, int i, const SiftProjLink *link)
+part_dead(const SiftAggSortScan *s, int i, const SiftProjLink *link)
 {
-	const SiftV6BaseParts *b = &s->ctx.base;
+	const SiftAggBaseParts *b = &s->ctx.base;
 	const SiftPendDelIndex *px = b->seg_pdel[b->part_seg[i]];
 	PartDead   *d = palloc0(sizeof(PartDead));
 
@@ -220,11 +220,11 @@ first_key_bounds(const SiftProjPartSpec *pps, const SiftProjSpec *spec, const Si
 
 /* The stream of part i of the projection for the predicates given: sought by its marks when they bound the sort columns */
 static void
-open_stream(SiftV6SortScan *s, int i, const PartDead *dead, const SiftProjPred *preds)
+open_stream(SiftAggSortScan *s, int i, const PartDead *dead, const SiftProjPred *preds)
 {
-	const SiftV6ProjHost *h = s->ctx.h;
+	const SiftAggProjHost *h = s->ctx.h;
 	const SiftProjSpec *spec = &s->src->def->spec;
-	SiftV6ProjSeek seek;
+	SiftAggProjSeek seek;
 	PartStream *p = &s->streams[s->nstreams++];
 	int64		lo,
 				hi;
@@ -243,11 +243,11 @@ open_stream(SiftV6SortScan *s, int i, const PartDead *dead, const SiftProjPred *
 
 /* One stream of each served part for each value of the statement's list, or one stream of each part when it has none */
 static void
-open_part_streams(SiftV6SortScan *s, int i, const SiftV6ProjQuery *q, const SiftProjSpec *ospec)
+open_part_streams(SiftAggSortScan *s, int i, const SiftAggProjQuery *q, const SiftProjSpec *ospec)
 {
-	const SiftV6ProjHost *h = s->ctx.h;
+	const SiftAggProjHost *h = s->ctx.h;
 	const SiftProjSpec *spec = &s->src->def->spec;
-	SiftV6SortUse use = sift_v6_sort_use(spec, q);
+	SiftAggSortUse use = sift_v6_sort_use(spec, q);
 	int			in_idx = sift_v6_in_seek_pred_index(spec, &use, h->preds, h->npreds);
 	PartDead   *dead = part_dead(s, i, sift_proj_link_of(&s->src->parts, s->ctx.base.part[i].part_gen));
 	SiftProjConst vals[SIFT_PROJ_IN_SEEK_MAX];
@@ -267,13 +267,13 @@ open_part_streams(SiftV6SortScan *s, int i, const SiftV6ProjQuery *q, const Sift
 
 /* false: the rest of the relation could not be read as cells, or its rows would not fit in work_mem */
 static bool
-open_streams(SiftV6SortScan *s, const SiftV6ProjQuery *q)
+open_streams(SiftAggSortScan *s, const SiftAggProjQuery *q)
 {
-	const SiftV6ProjHost *h = s->ctx.h;
+	const SiftAggProjHost *h = s->ctx.h;
 	const SiftProjSpec *spec = &s->src->def->spec;
-	SiftV6SortUse use = sift_v6_sort_use(spec, q);
+	SiftAggSortUse use = sift_v6_sort_use(spec, q);
 	SiftProjSpec ospec = use.in_merge ? sift_v6_in_seek_order(q) : *spec;
-	int			leaves[2 * SIFT_PROJ_MAX_COLS + SV6P_MAX];
+	int			leaves[2 * SIFT_PROJ_MAX_COLS + SAGG_P_MAX];
 	int			nleaves = rest_leaves(q, spec, leaves),
 				nskip;
 	uint64	   *skip = sift_v6_proj_served_gens(&s->ctx, s->src, &nskip);
@@ -300,13 +300,13 @@ open_streams(SiftV6SortScan *s, const SiftV6ProjQuery *q)
 	return true;
 }
 
-SiftV6SortScan *
-sift_v6_proj_sort_begin(const SiftV6ProjHost *h, const SiftV6ProjQuery *rq, SiftV6SortVetFn vet, void *vet_arg, bool vet_all, MemoryContext cx)
+SiftAggSortScan *
+sift_v6_proj_sort_begin(const SiftAggProjHost *h, const SiftAggProjQuery *rq, SiftAggSortVetFn vet, void *vet_arg, bool vet_all, MemoryContext cx)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
-	SiftV6SortScan *s = palloc0(sizeof(SiftV6SortScan));
-	SiftV6ProjQuery q = query_with_preds(h, rq);
-	SiftV6ProjChoice ch;
+	SiftAggSortScan *s = palloc0(sizeof(SiftAggSortScan));
+	SiftAggProjQuery q = query_with_preds(h, rq);
+	SiftAggProjChoice ch;
 
 	if (!q.wants_rows || !sift_v6_proj_ctx_open(&s->ctx, h, SIFT_PROJ_SORT))
 		goto none;
@@ -334,21 +334,21 @@ none:
 }
 
 bool
-sift_v6_proj_sort_next(SiftV6SortScan *s, uint64 *tid, const SiftCell **row)
+sift_v6_proj_sort_next(SiftAggSortScan *s, uint64 *tid, const SiftCell **row)
 {
 	return sift_proj_merge_next(s->merge, tid, row);
 }
 
 const char *
-sift_v6_proj_sort_name(const SiftV6SortScan *s)
+sift_v6_proj_sort_name(const SiftAggSortScan *s)
 {
 	return s->src->ref->name;
 }
 
-SiftV6SortStats
-sift_v6_proj_sort_stats(const SiftV6SortScan *s)
+SiftAggSortStats
+sift_v6_proj_sort_stats(const SiftAggSortScan *s)
 {
-	SiftV6SortStats st = {.nparts = s->nparts,.nbase = s->nbase,.nrest_rows = s->nrest_rows,.nseeked = s->nseeked};
+	SiftAggSortStats st = {.nparts = s->nparts,.nbase = s->nbase,.nrest_rows = s->nrest_rows,.nseeked = s->nseeked};
 
 	for (int i = 0; i < s->nparts; i++)
 	{
@@ -365,7 +365,7 @@ sift_v6_proj_sort_stats(const SiftV6SortScan *s)
 }
 
 void
-sift_v6_proj_sort_end(SiftV6SortScan *s)
+sift_v6_proj_sort_end(SiftAggSortScan *s)
 {
 	for (int i = 0; i < s->nparts; i++)
 		stream_close(&s->streams[i]);

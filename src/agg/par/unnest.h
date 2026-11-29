@@ -50,12 +50,12 @@ typedef struct SiftUnSlot
 extern void sift_un_slot_pairs(SiftUnPairs *p, const SiftUnSlot *sl, bool left, const SiftParWords *halt);
 
 /* Whether the statement is one the threads fold: an unnest of an array or of the leaves of a jsonb array (jsonb_array_elements, jsonb_to_recordset) with keys and arguments that are plain columns of the table or the element, as agg/par/wordsink.h says */
-extern bool sift_par_unnest_shape(const SiftV6Spec *spec, SiftParWordShape *sh);
+extern bool sift_par_unnest_shape(const SiftAggSpec *spec, SiftParWordShape *sh);
 
 typedef struct SiftParUnnest SiftParUnnest;
 
 /* The sink, pairs and pipe of each of nthreads threads, over the pipe of the leader (the types of whose fact slots are the ncols columns of the slot, then the nel of the element, those of eused the pairs gather) */
-extern SiftParUnnest *sift_par_unnest_new(MemoryContext cx, const SiftParWordShape *sh, const SiftV6Pipe *pipe, bool left, int nthreads, int ncols, int nel, uint32 eused);
+extern SiftParUnnest *sift_par_unnest_new(MemoryContext cx, const SiftParWordShape *sh, const SiftAggPipe *pipe, bool left, int nthreads, int ncols, int nel, uint32 eused);
 /* Thread `worker`: the words of the pairs of the slot, valid until its next call; SIFT_ERR_SERIAL, SIFT_ERR_ARENA_FULL leave the slot to the leader */
 extern bool sift_par_unnest_batch(SiftParUnnest *un, int worker, const SiftUnSlot *sl, SiftErr *err, SiftParGroupBatch *out);
 

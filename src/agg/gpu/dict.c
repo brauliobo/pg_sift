@@ -118,13 +118,13 @@ sift_gpu_units(const SiftGpuQuery *q, const SiftGpuPlan *p, MemoryContext cx, co
 }
 
 bool
-sift_gpu_unit_str(const SiftGpuPlan *p, const SiftGpuUnit *u, int slot, int64 code, SiftV6StrIn *out)
+sift_gpu_unit_str(const SiftGpuPlan *p, const SiftGpuUnit *u, int slot, int64 code, SiftAggStrIn *out)
 {
 	const SiftPartDict *d = p->ops->dict(p, u->part, slot);
 
 	if (code < 0 || code >= (int64) d->n)
 		return false;
-	*out = (SiftV6StrIn) {.p = d->bytes + d->off[code],.len = d->off[code + 1] - d->off[code]};
+	*out = (SiftAggStrIn) {.p = d->bytes + d->off[code],.len = d->off[code + 1] - d->off[code]};
 	return true;
 }
 
@@ -138,9 +138,9 @@ sift_gpu_units_to_run(const SiftGpuUnits *us)
 	return us != NULL ? n : 1;
 }
 
-const SiftV6StrIn *
+const SiftAggStrIn *
 sift_gpu_key_strings(const SiftGpuQuery *q, const SiftGpuPlan *p, const SiftGpuUnits *us, const SiftGpuUnit *u, uint32 nkeys, const int *key_slot, const int64 *key, uint64 nulls,
-					 SiftV6StrIn *str)
+					 SiftAggStrIn *str)
 {
 	if (us == NULL || !us->text_key)
 		return NULL;

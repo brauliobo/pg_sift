@@ -23,66 +23,66 @@
 #define SIFT_STAR_RANGE_MAX		256
 #define SIFT_STAR_EXACT_MAX		1024	/* the keys a dimension tells the scan as a list; above it only the range of them and a filter do */
 
-typedef enum SiftV6JoinMode
+typedef enum SiftAggJoinMode
 {
-	SV6J_INNER_EQUI = 1,
-	SV6J_LEFT_EQUI,
-	SV6J_SEMI_EQUI,
-	SV6J_ANTI_EQUI,
-	SV6J_RANGE_SMALL,
-	SV6J_RIGHT_EQUI,			/* the dimension is the preserved side: its rows no fact row matched come out once, with a NULL fact side */
-	SV6J_FULL_EQUI,				/* both sides are preserved */
-	SV6J_RANGE_SEMI,			/* a semi join of fact.col <@ dim.range: a fact row stays, once, when a period holds it */
-	SV6J_RANGE_ANTI,			/* its anti join: a fact row stays when no period holds it */
-	SV6J_RANGE_RIGHT,			/* the periods are the preserved side of fact.col <@ dim.range: a period no fact row falls in comes out once, with a NULL fact side */
-	SV6J_RIGHT_ANTI				/* the fact rows are the inner side of an anti join of the dimension: they only mark the rows they match, and the rows no fact row matched come out once */
-} SiftV6JoinMode;
+	SAGG_J_INNER_EQUI = 1,
+	SAGG_J_LEFT_EQUI,
+	SAGG_J_SEMI_EQUI,
+	SAGG_J_ANTI_EQUI,
+	SAGG_J_RANGE_SMALL,
+	SAGG_J_RIGHT_EQUI,			/* the dimension is the preserved side: its rows no fact row matched come out once, with a NULL fact side */
+	SAGG_J_FULL_EQUI,				/* both sides are preserved */
+	SAGG_J_RANGE_SEMI,			/* a semi join of fact.col <@ dim.range: a fact row stays, once, when a period holds it */
+	SAGG_J_RANGE_ANTI,			/* its anti join: a fact row stays when no period holds it */
+	SAGG_J_RANGE_RIGHT,			/* the periods are the preserved side of fact.col <@ dim.range: a period no fact row falls in comes out once, with a NULL fact side */
+	SAGG_J_RIGHT_ANTI				/* the fact rows are the inner side of an anti join of the dimension: they only mark the rows they match, and the rows no fact row matched come out once */
+} SiftAggJoinMode;
 
 /* The dimension is periods a point of the fact row is probed in (fact.col <@ dim.range) */
 static inline bool
-sift_star_period(SiftV6JoinMode mode)
+sift_star_period(SiftAggJoinMode mode)
 {
-	return mode == SV6J_RANGE_SMALL || mode == SV6J_RANGE_SEMI || mode == SV6J_RANGE_ANTI || mode == SV6J_RANGE_RIGHT;
+	return mode == SAGG_J_RANGE_SMALL || mode == SAGG_J_RANGE_SEMI || mode == SAGG_J_RANGE_ANTI || mode == SAGG_J_RANGE_RIGHT;
 }
 
 /* The dimension only filters the fact rows by whether one of its rows matches: a semi or anti join */
 static inline bool
-sift_star_filters(SiftV6JoinMode mode)
+sift_star_filters(SiftAggJoinMode mode)
 {
-	return mode == SV6J_SEMI_EQUI || mode == SV6J_ANTI_EQUI || mode == SV6J_RANGE_SEMI || mode == SV6J_RANGE_ANTI;
+	return mode == SAGG_J_SEMI_EQUI || mode == SAGG_J_ANTI_EQUI || mode == SAGG_J_RANGE_SEMI || mode == SAGG_J_RANGE_ANTI;
 }
 
 static inline bool
-sift_star_anti(SiftV6JoinMode mode)
+sift_star_anti(SiftAggJoinMode mode)
 {
-	return mode == SV6J_ANTI_EQUI || mode == SV6J_RANGE_ANTI;
+	return mode == SAGG_J_ANTI_EQUI || mode == SAGG_J_RANGE_ANTI;
 }
 
 /* The rows of the dimension are kept whether or not a fact row matches them: they are marked as the scan matches them and the ones left come out when it ends (v6_join_lookup.h) */
 static inline bool
-sift_star_preserves_dim(SiftV6JoinMode mode)
+sift_star_preserves_dim(SiftAggJoinMode mode)
 {
-	return mode == SV6J_RIGHT_EQUI || mode == SV6J_FULL_EQUI || mode == SV6J_RANGE_RIGHT || mode == SV6J_RIGHT_ANTI;
+	return mode == SAGG_J_RIGHT_EQUI || mode == SAGG_J_FULL_EQUI || mode == SAGG_J_RANGE_RIGHT || mode == SAGG_J_RIGHT_ANTI;
 }
 
 /* The fact rows only mark the rows of the dimension they match: the rows the join keeps of it come out when the scan ends, and no pair */
 static inline bool
-sift_star_only_marks(SiftV6JoinMode mode)
+sift_star_only_marks(SiftAggJoinMode mode)
 {
-	return mode == SV6J_RIGHT_ANTI;
+	return mode == SAGG_J_RIGHT_ANTI;
 }
 
 /* The fact rows that match nothing stay, with a NULL dimension side */
 static inline bool
-sift_star_keeps_fact(SiftV6JoinMode mode)
+sift_star_keeps_fact(SiftAggJoinMode mode)
 {
-	return mode == SV6J_LEFT_EQUI || mode == SV6J_FULL_EQUI;
+	return mode == SAGG_J_LEFT_EQUI || mode == SAGG_J_FULL_EQUI;
 }
 
 /* A dimension too big for its share of work_mem is read in chunks of its rows (agg/star/run.h): its keys alone tell which fact rows match a row, so not a range join, nor an outer, semi
  * or anti join with a condition on its pairs */
 static inline bool
-sift_star_chunks(SiftV6JoinMode mode, bool on_pairs)
+sift_star_chunks(SiftAggJoinMode mode, bool on_pairs)
 {
 	return !sift_star_period(mode) && !(on_pairs && (sift_star_filters(mode) || sift_star_keeps_fact(mode)));
 }
@@ -106,24 +106,24 @@ typedef struct SiftStarRow
 	uint32		pay_len[SIFT_STAR_MAX_PAY];
 	bool		pay_null[SIFT_STAR_MAX_PAY];
 	int64		lo,
-				hi;				/* SV6J_RANGE_SMALL: the bounds of the period */
+				hi;				/* SAGG_J_RANGE_SMALL: the bounds of the period */
 	bool		lo_null,
 				hi_null;
 } SiftStarRow;
 
 typedef struct SiftStarShape
 {
-	SiftV6JoinMode mode;
+	SiftAggJoinMode mode;
 	int			nkeys;
 	SiftStarCls kcls[SIFT_STAR_MAX_KEYS];
 	int			npay;
 	SiftStarCls pcls[SIFT_STAR_MAX_PAY];
 	uint8		pwidth[SIFT_STAR_MAX_PAY];	/* the bytes of the values of an SSC_INT payload column in a dense table: 1, 2, 4 or 8 (0: 8) */
-	bool		left;			/* SV6J_RANGE_SMALL: a left join (a fact row of no period is kept); the equi joins say it by their mode */
+	bool		left;			/* SAGG_J_RANGE_SMALL: a left join (a fact row of no period is kept); the equi joins say it by their mode */
 	bool		on;				/* a condition of the join runs on the pairs (v6_join_lookup.h): sift_star_expand gives the pairs of the keys, whether or not a fact row has one, and the caller keeps the fact rows no pair passes */
-	bool		lo_inc;			/* SV6J_RANGE_SMALL: the bounds are in the period (BETWEEN) or not (< or >) */
+	bool		lo_inc;			/* SAGG_J_RANGE_SMALL: the bounds are in the period (BETWEEN) or not (< or >) */
 	bool		hi_inc;
-	bool		sparse;			/* SiftV6XDim.sparse: no dense form */
+	bool		sparse;			/* SiftAggXDim.sparse: no dense form */
 	uint64		budget;			/* the bytes the table may take: the work_mem a join may use; adding past it fails */
 } SiftStarShape;
 

@@ -20,7 +20,7 @@ row_str(const SiftVec *kv, uint16 r, const char **p, uint32 *len)
 
 /* The hash of each row of the batch (g->hash), 0 for a NULL key; of a dictionary-coded batch the hash of a code is made once, with its entry */
 static void
-batch_hash(SiftCompact *c, SiftV6Group *g, const SiftVec *kv, uint16 n)
+batch_hash(SiftCompact *c, SiftAggGroup *g, const SiftVec *kv, uint16 n)
 {
 	const uint64 *valid = kv->all_valid ? NULL : kv->valid;
 
@@ -70,7 +70,7 @@ row_group(SiftCompact *c, const SiftVec *kv, uint16 r, uint32 h32)
 }
 
 void
-sstr_batch(SiftCompact *c, SiftV6Group *g, const SiftVec *kv, uint16 n)
+sstr_batch(SiftCompact *c, SiftAggGroup *g, const SiftVec *kv, uint16 n)
 {
 	batch_hash(c, g, kv, n);
 	for (uint16 k = 0; k < n; k++)

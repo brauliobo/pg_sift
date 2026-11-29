@@ -16,21 +16,21 @@
 static bool
 int_class(Oid typid)
 {
-	const SiftV6Class cls = sift_v6_class(typid);
+	const SiftAggClass cls = sift_v6_class(typid);
 
-	return cls == SV6C_I32 || cls == SV6C_I64;
+	return cls == SAGG_C_I32 || cls == SAGG_C_I64;
 }
 
 static bool
-plain_col(const SiftV6Col *c, SiftV6Src via)
+plain_col(const SiftAggCol *c, SiftAggSrc via)
 {
 	if (c->src == via)
 		return c->derive == 0 && c->jleaf == 0;
-	return c->src == SV6SRC_ATTR && c->derive == 0 && c->jleaf == 0 && c->scale == 0 && c->attno > 0;
+	return c->src == SAGG_SRC_ATTR && c->derive == 0 && c->jleaf == 0 && c->scale == 0 && c->attno > 0;
 }
 
 bool
-sift_par_word_shape(const SiftV6Spec *sp, SiftV6Src via, bool attr_text, SiftParWordShape *sh)
+sift_par_word_shape(const SiftAggSpec *sp, SiftAggSrc via, bool attr_text, SiftParWordShape *sh)
 {
 	if (sp->is_table || sp->nparts != 0 || sp->rows || sp->nsets != 0 || sp->nbins != 0 || sp->nderive != 0 || sp->nfilters != 0 || sp->lock_k != 0 || sp->affine || sp->jsonqual != NIL ||
 		OidIsValid(sp->text_indexoid) || sp->naggs < 1 || sp->naggs > SIFT_PAR_WORD_AGGS || sp->topk != 0 || sp->nkeys > SIFT_PAR_GROUP_MAX_KEYS)
@@ -38,28 +38,28 @@ sift_par_word_shape(const SiftV6Spec *sp, SiftV6Src via, bool attr_text, SiftPar
 	*sh = (SiftParWordShape) {.nk = sp->nkeys};
 	for (int i = 0; i < sp->nkeys; i++)
 	{
-		const SiftV6Col *c = &sp->key[i];
+		const SiftAggCol *c = &sp->key[i];
 
 		if (!plain_col(c, via))
 			return false;
-		if (sift_v6_class(c->typid) == SV6C_TEXT && (c->src == via || attr_text))
+		if (sift_v6_class(c->typid) == SAGG_C_TEXT && (c->src == via || attr_text))
 			sh->gs.strs |= 1 << i;
 		else if (!int_class(c->typid))
 			return false;
 	}
 	for (int j = 0; j < sp->naggs; j++)
 	{
-		const SiftV6Agg *a = &sp->agg[j];
-		const bool	sums = a->kind == SV6_SUM || a->kind == SV6_AVG;
+		const SiftAggCall *a = &sp->agg[j];
+		const bool	sums = a->kind == SAGG_SUM || a->kind == SAGG_AVG;
 
 		sh->n_slot[j] = sh->v_slot[j] = -1;
 		if (a->fclause != 0 || a->nxcols != 0)
 			return false;
-		if (a->kind == SV6_COUNT_STAR)
+		if (a->kind == SAGG_COUNT_STAR)
 			continue;
 		if (!plain_col(&a->arg, via) || sh->nsum + sums + 1 > SIFT_PAR_GROUP_MAX_SUM)
 			return false;
-		if (a->kind != SV6_COUNT && !(sums && (a->arg.typid == INT2OID || a->arg.typid == INT4OID)))
+		if (a->kind != SAGG_COUNT && !(sums && (a->arg.typid == INT2OID || a->arg.typid == INT4OID)))
 			return false;
 		sh->slot[sh->nsum] = (SiftParWordSlot) {.agg = j,.valid = true};
 		sh->n_slot[j] = sh->nsum++;

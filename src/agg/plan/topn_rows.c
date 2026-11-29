@@ -47,24 +47,24 @@ proj_sort_offered(const RelOptInfo *rel)
 /* the sort expressions of the query as the keys of the spec: columns of the index and what PostgreSQL's own expression machinery computes from them. The keys past the first that the scan
  * cannot read (a column of the heap the index does not hold) are sorted above the node, which keeps every row that ties its K-th on the keys before them */
 static bool
-rows_keys(V6Plan *p)
+rows_keys(AggPlan *p)
 {
 	const Query *q = p->root->parse;
 
 	if (list_length(q->sortClause) > SIFT_AGG_MAX_TOPK_ITEMS)
 		return false;
-	p->spec.key = palloc(SIFT_AGG_MAX_KEYS * sizeof(SiftV6Col));
+	p->spec.key = palloc(SIFT_AGG_MAX_KEYS * sizeof(SiftAggCol));
 	foreach_node(SortGroupClause, sgc, q->sortClause)
 	{
 		Expr	   *e = (Expr *) get_sortgroupclause_expr(sgc, q->targetList);
-		SiftV6Col  *k = &p->spec.key[p->spec.nkeys];
+		SiftAggCol  *k = &p->spec.key[p->spec.nkeys];
 
 		if (IsA(e, Const) || !sift_v6_compile_sort_key(p, e, k))
 		{
 			p->spec.topk_ties = p->spec.ntopk > 0;
 			return p->spec.topk_ties;
 		}
-		p->spec.topk_item[p->spec.ntopk++] = (SiftV6TopKItem) {.pos = p->spec.nkeys++,.sortop = sgc->sortop,.collid = exprCollation((const Node *) e),.nulls_first = sgc->nulls_first};
+		p->spec.topk_item[p->spec.ntopk++] = (SiftAggTopKItem) {.pos = p->spec.nkeys++,.sortop = sgc->sortop,.collid = exprCollation((const Node *) e),.nulls_first = sgc->nulls_first};
 	}
 	return true;
 }
@@ -90,7 +90,7 @@ sort_exprs_cost(PlannerInfo *root, double rows)
 }
 
 void
-sift_v6_rows_explain(ExplainState *es, const SiftV6Spec *spec)
+sift_v6_rows_explain(ExplainState *es, const SiftAggSpec *spec)
 {
 	const char *limit = spec->topk_count != NIL ? sift_v6_topn_limit_text(linitial(spec->topk_count), lsecond(spec->topk_count)) :
 		spec->topk == SIFT_AGG_ROWS_ALL ? "all" : psprintf("%u", spec->topk);
@@ -103,10 +103,10 @@ sift_v6_rows_explain(ExplainState *es, const SiftV6Spec *spec)
 /* the format keeps the best rows of the relation, and what the spec asks beyond them (the aggregates of the whole set, the keys computed from columns, the dimensions of a join, a text match) when it serves that;
  * a key computed from columns, and a column the node gives from its scan, is the value of the column in the heap row, which only a store that reads its values exactly gives */
 static bool
-rows_served(const V6Plan *p)
+rows_served(const AggPlan *p)
 {
 	const SiftOrderOps *order = p->ops->order;
-	const SiftV6Rel rel = sift_v6_plan_rel(p);
+	const SiftAggRel rel = sift_v6_plan_rel(p);
 	const uint8 asks = (p->spec.naggs > 0 ? SIFT_ROWS_TOTALS : 0) | (p->spec.nderive > 0 ? SIFT_ROWS_DERIVED : 0) | (p->spec.ext != NULL ? SIFT_ROWS_STAR : 0) |
 		(OidIsValid(p->spec.text_indexoid) ? SIFT_ROWS_TEXT : 0);
 
@@ -115,7 +115,7 @@ rows_served(const V6Plan *p)
 
 /* the WHERE of the rows as quals of the scan; a condition it cannot test is the refusal of the single arm */
 static bool
-rows_quals(V6Plan *p)
+rows_quals(AggPlan *p)
 {
 	const bool	ok = sift_v6_compile_quals(p);
 
@@ -125,9 +125,9 @@ rows_quals(V6Plan *p)
 }
 
 bool
-sift_v6_rows_compile(V6Plan *p, uint32 k)
+sift_v6_rows_compile(AggPlan *p, uint32 k)
 {
-	p->spec = (SiftV6Spec) {.relid = p->relid,.is_table = p->is_table,.rows = true,.topk = k,.topk_count = sift_v6_rows_count_of(p->root->parse),.ext = p->xseed};
+	p->spec = (SiftAggSpec) {.relid = p->relid,.is_table = p->is_table,.rows = true,.topk = k,.topk_count = sift_v6_rows_count_of(p->root->parse),.ext = p->xseed};
 	p->freg = sift_freg_create(CurrentMemoryContext);
 	p->cap_aggs = p->cap_funcs = 0;
 	p->why = AGG_REFUSE_NONE;
@@ -150,7 +150,7 @@ rows_sorted(PlannerInfo *root, RelOptInfo *out, Path *path)
 
 /* the rows the node keeps: the best K, and with ties every row of the group of the keys it reads that holds the K-th */
 static double
-rows_kept(const V6Plan *p, uint32 k, double offered)
+rows_kept(const AggPlan *p, uint32 k, double offered)
 {
 	List	   *exprs = NIL;
 
@@ -164,7 +164,7 @@ rows_kept(const V6Plan *p, uint32 k, double offered)
 /* the fetch of the winners by their address, when the node gives a column of their heap row: a tuple each, and a random page for each page they are on (one a row, at most the table's)
  * that the cache does not hold */
 static Cost
-fetch_cost(const V6Plan *p, double rows)
+fetch_cost(const AggPlan *p, double rows)
 {
 	Cost		spc_random;
 
@@ -204,7 +204,7 @@ bound_by_eq(const RelOptInfo *rel, int att)
  * that key descending, so each row displaces the worst winner
  */
 static bool
-worst_first(const V6Plan *p)
+worst_first(const AggPlan *p)
 {
 	const int	lead = p->ops != NULL && p->ops->order != NULL ? p->ops->order->lead_att(p->relid, p->is_table) : 0;
 	int			atts[2] = {lead, p->spec.ntopk > 0 ? p->spec.key[p->spec.topk_item[0].pos].attno : 0};
@@ -216,7 +216,7 @@ worst_first(const V6Plan *p)
 
 /* the heap of the kept winners of the rows: as PostgreSQL prices its bounded sort (two operators a comparison, log2(2 * kept) a row) when every row displaces a winner, else a descent a row */
 static Cost
-heap_cost(const V6Plan *p, double kept, double fed)
+heap_cost(const AggPlan *p, double kept, double fed)
 {
 	if (worst_first(p))
 		return 2.0 * cpu_operator_cost * fed * log2(2.0 * Max(kept, 1.0));
@@ -235,7 +235,7 @@ offset_rows(const Query *q)
 /* the path of the best K of the rows offered (those of the relation, or of its join) the scan of cost scan keeps: the heap of the winners priced at the K rows it holds, or at the rows of
  * the page and what the rows of a deep OFFSET add to the heap when that is more, and the rows that tie the last fetched beside it to be ordered by the keys that follow */
 static Path *
-rows_path(V6Plan *p, uint32 k, double offered, Cost scan, double fed, List *dims, Cost dims_startup, Cost dims_total)
+rows_path(AggPlan *p, uint32 k, double offered, Cost scan, double fed, List *dims, Cost dims_startup, Cost dims_total)
 {
 	PlannerInfo *root = p->root;
 	const double kept = rows_kept(p, k, offered),
@@ -255,21 +255,21 @@ rows_path(V6Plan *p, uint32 k, double offered, Cost scan, double fed, List *dims
 }
 
 void
-sift_v6_rows_add(V6Plan *p, uint32 k, double offered, Cost scan, List *dims, Cost dims_startup, Cost dims_total)
+sift_v6_rows_add(AggPlan *p, uint32 k, double offered, Cost scan, List *dims, Cost dims_startup, Cost dims_total)
 {
 	add_path(p->out, rows_path(p, k, offered, scan, offered, dims, dims_startup, dims_total));
 }
 
 /* the plan of the rows over the sift_table relid and the cost of its scan */
 static bool
-rows_table_scan(V6Plan *p, Oid relid, uint32 k, Cost *scan)
+rows_table_scan(AggPlan *p, Oid relid, uint32 k, Cost *scan)
 {
 	Cost		open;
-	SiftV6CostIn in;
+	SiftAggCostIn in;
 
 	if (!sift_v6_plan_table(p, relid) || !sift_v6_rows_compile(p, k))
 		return false;
-	in = (SiftV6CostIn) {.tuples = p->rel->tuples,.rows = p->rel->rows,.f_prune = sift_v6_clause_prune(p->root, p->rel->baserestrictinfo, p->ops->order != NULL ? p->ops->order->lead_att(p->relid, true) : 0),.groups = k,
+	in = (SiftAggCostIn) {.tuples = p->rel->tuples,.rows = p->rel->rows,.f_prune = sift_v6_clause_prune(p->root, p->rel->baserestrictinfo, p->ops->order != NULL ? p->ops->order->lead_att(p->relid, true) : 0),.groups = k,
 	.row_frac = sift_v6_rel_row_frac(p->relid),.ncols_read = sift_v6_spec_ncols_read(&p->spec)};
 	sift_v6_scan_cost(&in, &open, scan);
 	return true;
@@ -277,7 +277,7 @@ rows_table_scan(V6Plan *p, Oid relid, uint32 k, Cost *scan)
 
 /* the rows a scan of the index reads for the best rows of the spec: those of the order its format walks, else every row */
 static double
-rows_index_walked(const V6Plan *p)
+rows_index_walked(const AggPlan *p)
 {
 	const SiftOrderOps *order = p->ops->order;
 	const double walked = order->walk_rows != NULL ? order->walk_rows(&p->spec, Max(p->rel->rows / Max(p->rel->tuples, 1.0), 1e-9)) : -1;
@@ -287,7 +287,7 @@ rows_index_walked(const V6Plan *p)
 
 /* the plan of the rows over the index p->index, the cost of its scan and the rows that reach the heap of the winners: a walk of an order confirms each row it reads on the heap */
 static bool
-rows_index_scan(V6Plan *p, uint32 k, Cost *scan, double *fed)
+rows_index_scan(AggPlan *p, uint32 k, Cost *scan, double *fed)
 {
 	Relation	irel;
 	Cost		open;
@@ -321,13 +321,13 @@ rows_rel_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, uint32 k, boo
 
 	if (sift_v6_rel_owned(relid, true))
 	{
-		V6Plan		p = {.root = root,.rel = rel,.out = out,.relid = relid,.batch_ok = true,.rows_from_store = from_store};
+		AggPlan		p = {.root = root,.rel = rel,.out = out,.relid = relid,.batch_ok = true,.rows_from_store = from_store};
 
 		return rows_table_scan(&p, relid, k, &scan) ? rows_path(&p, k, rel->rows, scan, rel->rows, NIL, 0, 0) : NULL;
 	}
 	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
 	{
-		V6Plan		p = {.root = root,.rel = rel,.out = out,.relid = ix->indexoid,.index = ix,.batch_ok = true,.rows_from_store = from_store};
+		AggPlan		p = {.root = root,.rel = rel,.out = out,.relid = ix->indexoid,.index = ix,.batch_ok = true,.rows_from_store = from_store};
 		double		fed;
 
 		if (rows_index_scan(&p, k, &scan, &fed))

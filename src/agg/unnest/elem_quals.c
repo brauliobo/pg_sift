@@ -1,5 +1,5 @@
 /*
- * agg/unnest/elem_quals.c - the quals of the element of an unnest (SiftV6Ext.elem_where, agg/unnest/test.h): a comparison of a column of the element the scan decides, or a clause PostgreSQL's
+ * agg/unnest/elem_quals.c - the quals of the element of an unnest (SiftAggExt.elem_where, agg/unnest/test.h): a comparison of a column of the element the scan decides, or a clause PostgreSQL's
  * evaluator runs on the elements the quals before it keep, in the order the executor of the statement runs them.
  */
 #include "postgres.h"
@@ -20,36 +20,36 @@
 #include "agg/unnest/late.h"
 
 static bool
-col_late(const V6Plan *p, int slot)
+col_late(const AggPlan *p, int slot)
 {
 	return sift_v6_elem_late(sift_v6_ext_stream(p->xseed, p->elem_stream), slot);
 }
 
 /* the column of the element that n is, as the virtual attribute of its slot; a late one (the value of a member) when late_ok */
 static Expr *
-elem_var(const V6Plan *p, const Node *n, bool late_ok)
+elem_var(const AggPlan *p, const Node *n, bool late_ok)
 {
-	SiftV6Col	col;
+	SiftAggCol	col;
 
-	if (n == NULL || !sift_v6_unnest_column((V6Plan *) p, (const Expr *) n, &col) || col.src != SV6SRC_ELEM || (!late_ok && col_late(p, col.slot)))
+	if (n == NULL || !sift_v6_unnest_column((AggPlan *) p, (const Expr *) n, &col) || col.src != SAGG_SRC_ELEM || (!late_ok && col_late(p, col.slot)))
 		return NULL;
 	return (Expr *) makeVar(INDEX_VAR, SIFT_AGG_ELEM_VATT + col.slot, exprType(n), exprTypmod(n), exprCollation(n), 0);
 }
 
 static Node *
-elem_reads_mutator(Node *n, V6Plan *p)
+elem_reads_mutator(Node *n, AggPlan *p)
 {
-	SiftV6Col	col;
+	SiftAggCol	col;
 
 	if (n == NULL || IsA(n, Var))
 		return n;
-	if (sift_v6_unnest_column(p, (const Expr *) n, &col) && col.src == SV6SRC_ELEM)
+	if (sift_v6_unnest_column(p, (const Expr *) n, &col) && col.src == SAGG_SRC_ELEM)
 		return (Node *) makeVar(p->elem_rel->relid, SIFT_AGG_ELEM_VATT + col.slot, exprType(n), exprTypmod(n), exprCollation(n), 0);
 	return expression_tree_mutator(n, elem_reads_mutator, p);
 }
 
 Expr *
-sift_v6_elem_reads_as_vars(V6Plan *p, Expr *e)
+sift_v6_elem_reads_as_vars(AggPlan *p, Expr *e)
 {
 	return p->elem_rel == NULL ? e : (Expr *) elem_reads_mutator((Node *) e, p);
 }
@@ -57,12 +57,12 @@ sift_v6_elem_reads_as_vars(V6Plan *p, Expr *e)
 static bool
 text_compares_bytes(const Node *n, Oid collation)
 {
-	return sift_v6_class(exprType(n)) != SV6C_TEXT || sift_text_bytes_equal(collation);
+	return sift_v6_class(exprType(n)) != SAGG_C_TEXT || sift_text_bytes_equal(collation);
 }
 
 /* a comparison of a column of the element with a constant, an IN list of constants, a null test or IS DISTINCT FROM a constant, over the virtual attribute of the column; or an AND, OR or NOT of such tests */
 static Expr *
-elem_qual(const V6Plan *p, Node *clause)
+elem_qual(const AggPlan *p, Node *clause)
 {
 	Expr	   *tests = IsA(clause, DistinctExpr) ? sift_v6_distinct_tests((const DistinctExpr *) clause) : NULL;
 
@@ -129,7 +129,7 @@ elem_qual(const V6Plan *p, Node *clause)
 }
 
 Expr *
-sift_v6_unnest_elem_qual(const V6Plan *p, Node *clause)
+sift_v6_unnest_elem_qual(const AggPlan *p, Node *clause)
 {
 	return elem_qual(p, clause);
 }
@@ -140,7 +140,7 @@ sift_v6_unnest_elem_qual(const V6Plan *p, Node *clause)
  */
 /* each column of the element in n (a member `e ->> 'k'` too) as a column of the lateral relation numbered by its virtual attribute, the input of the step it is */
 static Node *
-elem_cols_mutator(Node *n, const V6Plan *p)
+elem_cols_mutator(Node *n, const AggPlan *p)
 {
 	const Var  *e = n == NULL || IsA(n, Var) ? NULL : (const Var *) elem_var(p, n, false);
 
@@ -150,7 +150,7 @@ elem_cols_mutator(Node *n, const V6Plan *p)
 }
 
 static Node *
-elem_pg_step(const V6Plan *p, Expr *clause)
+elem_pg_step(const AggPlan *p, Expr *clause)
 {
 	List	   *vars,
 			   *ints = NIL;
@@ -172,7 +172,7 @@ elem_pg_step(const V6Plan *p, Expr *clause)
 
 /* the qual of the element as a comparison the scan decides (one its clause compiles), else NULL; late: it reads a late column */
 static Node *
-elem_native_step(const V6Plan *p, Node *clause, bool *late)
+elem_native_step(const AggPlan *p, Node *clause, bool *late)
 {
 	Expr	   *q = elem_qual(p, clause);
 	SiftClause *compiled = palloc(sizeof(SiftClause));
@@ -188,7 +188,7 @@ elem_native_step(const V6Plan *p, Node *clause, bool *late)
 
 /* every dimension keeps the rows no fact row matches: the table and its unnest are the input of the joins, whose rows its quals decide before any join reads one */
 static bool
-input_of_joins(const SiftV6Ext *x)
+input_of_joins(const SiftAggExt *x)
 {
 	for (int d = 0; d < x->ndims; d++)
 		if (!sift_star_preserves_dim(x->dim[d].mode))
@@ -197,7 +197,7 @@ input_of_joins(const SiftV6Ext *x)
 }
 
 bool
-sift_v6_unnest_elem_quals(V6Plan *p)
+sift_v6_unnest_elem_quals(AggPlan *p)
 {
 	List	   *steps = NIL;
 	bool		late = false,
@@ -225,7 +225,7 @@ sift_v6_unnest_elem_quals(V6Plan *p)
 bool
 sift_v6_unnest_elem_clause(MemoryContext cx, const List *quals, SiftClause *out, int *col, int *nvec)
 {
-	SiftV6Spec	tmp = {0};
+	SiftAggSpec	tmp = {0};
 
 	if (!sift_v6_clause_make(cx, quals, &tmp, out, NULL))
 		return false;

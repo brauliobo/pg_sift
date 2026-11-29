@@ -3,7 +3,7 @@
  * partition is queued with the bounds of its time column when the leading key is that column; a partition is opened into its parts, a part (opened once, with its deletion vector) into the one
  * frontier granule of a part that reads in the order of the query or the reverse of it, and into all its granules, each with the zones of its keys, otherwise. A granule is read by its leaves
  * of the keys first: the rows that cannot beat theta are dropped before the quals and the heap are looked at; the rows left are judged as the source of batches judges them (f2_v6_bridge.c).
- * The parts the device read (SiftV6TopNDevice) are not opened: its best rows are offered first, with the addresses read from their granules, and tighten theta before the slab is scanned.
+ * The parts the device read (SiftAggTopNDevice) are not opened: its best rows are offered first, with the addresses read from their granules, and tighten theta before the slab is scanned.
  */
 #include "postgres.h"
 
@@ -18,7 +18,7 @@
 
 typedef struct TopPart
 {
-	F2V6Part   *part;
+	F2AggPart   *part;
 	SiftZone   *keyz[SIFT_TOURN_MAX_KEYS];
 	SiftZone   *boundz[SIFT_AGG_MAX_BOUNDS];
 	SiftF2OrderMatch match;
@@ -35,12 +35,12 @@ typedef struct TopSrc
 {
 	MemoryContext cx;
 	MemoryContext gcx;			/* one granule */
-	F2V6Ctx    *c;
+	F2AggCtx    *c;
 	F2Eval	   *ev;
-	SiftV6TopNSpec spec;
+	SiftAggTopNSpec spec;
 	int			key_leaf[SIFT_TOURN_MAX_KEYS];
 	int			time_slot[SIFT_TOURN_MAX_KEYS];	/* the time column (0, 1) a key is, -1: none */
-	SiftV6TopNDevice dev;		/* what the device took; no rows and no parts when it took nothing */
+	SiftAggTopNDevice dev;		/* what the device took; no rows and no parts when it took nothing */
 	bool		lead_key;		/* the leading key of the query is the leading key column of the index, an integer: the keys of a partition or a part bound it */
 	unsigned	lead_flags;
 	TopPartition *partitions;
@@ -202,7 +202,7 @@ offer_device(TopSrc *s, SiftTournament *t)
 	uint32	   *order;
 	int			nparts;
 	const SiftGpuCand *at = NULL;
-	F2V6Gran	g;
+	F2AggGran	g;
 	const DevPart *part = NULL;
 
 	if (s->dev.ncand == 0)
@@ -241,7 +241,7 @@ offer_device(TopSrc *s, SiftTournament *t)
 }
 
 static void
-top_device(void *src, const SiftV6TopNDevice *dev)
+top_device(void *src, const SiftAggTopNDevice *dev)
 {
 	((TopSrc *) src)->dev = *dev;
 }
@@ -251,7 +251,7 @@ top_seed(void *src, SiftTournament *t)
 {
 	TopSrc	   *s = src;
 	const SiftPlanSnapshot *plan = s->c->plan;
-	SiftV6SkipStats *skips = sift_f2_v6_eval_skips(s->ev);
+	SiftAggSkipStats *skips = sift_f2_v6_eval_skips(s->ev);
 
 	offer_device(s, t);
 	for (int i = 0; i < plan->npartitions; i++)
@@ -337,7 +337,7 @@ key_of(const ColView *v, int r)
 
 /* A row whose leading key is worse than theta cannot be among the winners */
 static void
-drop_worse_than_theta(TopSrc *s, SiftTournament *t, const F2V6Gran *g, uint64 *cand)
+drop_worse_than_theta(TopSrc *s, SiftTournament *t, const F2AggGran *g, uint64 *cand)
 {
 	const ColView *v = &g->views[s->key_leaf[0]];
 	const SiftTournKey *o = &s->spec.order[0];
@@ -352,7 +352,7 @@ drop_worse_than_theta(TopSrc *s, SiftTournament *t, const F2V6Gran *g, uint64 *c
 }
 
 static void
-offer(TopSrc *s, SiftTournament *t, const F2V6Gran *g, const uint64 *pass, uint32 slot, uint32 granule)
+offer(TopSrc *s, SiftTournament *t, const F2AggGran *g, const uint64 *pass, uint32 slot, uint32 granule)
 {
 	for (int w = 0; w < (g->n + 63) / 64; w++)
 		for (uint64 bits = pass[w]; bits != 0; bits &= bits - 1)
@@ -376,7 +376,7 @@ top_scan(void *src, SiftTournament *t, const SiftTopNSchedTok *tok)
 {
 	TopSrc	   *s = src;
 	MemoryContext old;
-	F2V6Gran	g;
+	F2AggGran	g;
 	uint64	   *pass;
 
 	MemoryContextReset(s->gcx);
@@ -408,7 +408,7 @@ top_close(void *src)
 }
 
 bool
-sift_f2_v6_topn_open(EState *estate, const SiftV6TopNSpec *spec, const SiftV6Input *in, const SiftV6Vexpr *quals, List *clauses, SiftV6TopNSource *dst)
+sift_f2_v6_topn_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst)
 {
 	MemoryContext cx = sift_mem_allocset_create(estate->es_query_cxt, "sift f2 v6 topn");
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -443,6 +443,6 @@ sift_f2_v6_topn_open(EState *estate, const SiftV6TopNSpec *spec, const SiftV6Inp
 	s->lead_key = s->c->f->nkey > 0 && s->key_leaf[0] == s->c->f->key_cols[0] && rel->schema->cols[s->key_leaf[0]].store == SIFT_COLS_INT;
 	s->lead_flags = s->c->f->spec.sort_flags[0];
 	MemoryContextSwitchTo(old);
-	*dst = (SiftV6TopNSource) {.ops = {.expand = top_expand,.frontier_next = top_frontier_next,.scan = top_scan},.src = s,.device = top_device,.seed = top_seed,.fetch = top_fetch,.close = top_close,.skips = sift_f2_v6_eval_skips(s->ev)};
+	*dst = (SiftAggTopNSource) {.ops = {.expand = top_expand,.frontier_next = top_frontier_next,.scan = top_scan},.src = s,.device = top_device,.seed = top_seed,.fetch = top_fetch,.close = top_close,.skips = sift_f2_v6_eval_skips(s->ev)};
 	return true;
 }

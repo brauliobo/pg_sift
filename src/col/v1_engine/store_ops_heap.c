@@ -152,7 +152,7 @@ sift_v1_src_put_type(SiftV1Src *s, int i, uint32 r, int n)
 
 /* the jsonb documents of the rows the batch keeps: each one as PostgreSQL reads it from the heap row the snapshot sees (a NULL one is not valid) */
 static void
-fill_docs(SiftV1Src *s, const SiftV6Batch *b)
+fill_docs(SiftV1Src *s, const SiftAggBatch *b)
 {
 	for (uint32 r = 0; s->ndocs > 0 && r < b->n; r++)
 	{
@@ -209,13 +209,13 @@ datum_int(Oid typid, Datum d)
 static void
 put_exception(SiftV1Src *s, int i, uint32 r, const Jsonb *m)
 {
-	SiftV6JsonValue v;
+	SiftAggJsonValue v;
 	const Oid	typid = exception_type(s, i);
-	const SiftV6JsonExc x = sift_v6_json_exception_read(typid, s->in.col[i].jsonb_cast, (const char *) m, VARSIZE(m), s->batch_cx, &v);
+	const SiftAggJsonExc x = sift_v6_json_exception_read(typid, s->in.col[i].jsonb_cast, (const char *) m, VARSIZE(m), s->batch_cx, &v);
 
-	s->raises[i][r >> 6] |= (uint64) (x == SV6JX_RAISES) << (r & 63);
-	s->has_raises |= x == SV6JX_RAISES;
-	if (x != SV6JX_VALUE)
+	s->raises[i][r >> 6] |= (uint64) (x == SAGG_JX_RAISES) << (r & 63);
+	s->has_raises |= x == SAGG_JX_RAISES;
+	if (x != SAGG_JX_VALUE)
 		return;
 	if (s->in.col[i].type == SVEC_F64)
 		((double *) s->data[i])[r] = DatumGetFloat8(v.value);
@@ -228,7 +228,7 @@ put_exception(SiftV1Src *s, int i, uint32 r, const Jsonb *m)
 
 /* the rows the batch keeps whose leaf of a key could not hold its value, read from the heap row of each */
 static void
-fill_exceptions(SiftV1Src *s, SiftV6Batch *b)
+fill_exceptions(SiftV1Src *s, SiftAggBatch *b)
 {
 	MemoryContext old = MemoryContextSwitchTo(s->batch_cx);
 
@@ -252,7 +252,7 @@ fill_exceptions(SiftV1Src *s, SiftV6Batch *b)
 }
 
 void
-sift_v1_src_raise(SiftV6Source *base, int col, uint64 tag)
+sift_v1_src_raise(SiftAggSource *base, int col, uint64 tag)
 {
 	SiftV1Src	   *s = (SiftV1Src *) base;
 	const Jsonb *m = s->jkind[col] == SIFT_V1_JSON_VALUE ? exception_member(s, col, tag) : NULL;
@@ -264,7 +264,7 @@ sift_v1_src_raise(SiftV6Source *base, int col, uint64 tag)
 
 /* the members of the rows the batch keeps whose leaves cannot hold them: as PostgreSQL reads them from the document of the heap row the snapshot sees */
 static void
-fill_members(SiftV1Src *s, const SiftV6Batch *b)
+fill_members(SiftV1Src *s, const SiftAggBatch *b)
 {
 	for (int i = 0; i < s->in.ncols; i++)
 		for (uint32 r = 0; s->col_mem[i] != NULL && r < b->n; r++)
@@ -286,7 +286,7 @@ fill_members(SiftV1Src *s, const SiftV6Batch *b)
 }
 
 void
-sift_v1_src_fill_heap(SiftV1Src *s, SiftV6Batch *b)
+sift_v1_src_fill_heap(SiftV1Src *s, SiftAggBatch *b)
 {
 	memset(s->reread, 0, sizeof(s->reread));
 	fill_docs(s, b);
@@ -345,7 +345,7 @@ sift_v1_src_tid_pages(SiftV1Src *s)
 
 /* only the rows of the batch whose heap row's ctid is in the range of the scan */
 bool
-sift_v1_src_tid_narrow(SiftV1Src *s, SiftV6Batch *b)
+sift_v1_src_tid_narrow(SiftV1Src *s, SiftAggBatch *b)
 {
 	const int	words = (b->n + 63) / 64;
 	uint64		left = 0;

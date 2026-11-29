@@ -9,7 +9,7 @@
 #include "agg/fifo.h"
 
 void
-sift_v6_fifo_open(SiftV6Fifo *f, MemoryContext query_cx)
+sift_v6_fifo_open(SiftAggFifo *f, MemoryContext query_cx)
 {
 	MemoryContext old = MemoryContextSwitchTo(query_cx);
 
@@ -19,14 +19,14 @@ sift_v6_fifo_open(SiftV6Fifo *f, MemoryContext query_cx)
 }
 
 void
-sift_v6_fifo_put(SiftV6Fifo *f, TupleDesc desc, const Datum *values, const bool *isnull)
+sift_v6_fifo_put(SiftAggFifo *f, TupleDesc desc, const Datum *values, const bool *isnull)
 {
 	tuplestore_putvalues(f->store, desc, (Datum *) values, (bool *) isnull);
 	MemoryContextReset(f->row_cx);
 }
 
 TupleTableSlot *
-sift_v6_fifo_get(SiftV6Fifo *f, TupleTableSlot *slot)
+sift_v6_fifo_get(SiftAggFifo *f, TupleTableSlot *slot)
 {
 	if (tuplestore_gettupleslot(f->store, true, false, slot))
 		return slot;
@@ -35,17 +35,17 @@ sift_v6_fifo_get(SiftV6Fifo *f, TupleTableSlot *slot)
 }
 
 void
-sift_v6_fifo_clear(SiftV6Fifo *f)
+sift_v6_fifo_clear(SiftAggFifo *f)
 {
 	tuplestore_clear(f->store);
 }
 
 void
-sift_v6_fifo_close(SiftV6Fifo *f)
+sift_v6_fifo_close(SiftAggFifo *f)
 {
 	if (f->store != NULL)
 		tuplestore_end(f->store);
 	if (f->row_cx != NULL)
 		MemoryContextDelete(f->row_cx);
-	*f = (SiftV6Fifo) {0};
+	*f = (SiftAggFifo) {0};
 }

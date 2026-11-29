@@ -47,8 +47,8 @@ typedef struct StarDim
 	Path	   *path;			/* the plan the node reads it with */
 	bool		left;			/* the right side of a left join of the query */
 	bool		limited;		/* a sub-select with LIMIT or OFFSET: it must fit twice over (dim_rel_readable) */
-	double		span;			/* SiftV6XDim.span */
-	bool		sparse;			/* SiftV6XDim.sparse */
+	double		span;			/* SiftAggXDim.span */
+	bool		sparse;			/* SiftAggXDim.sparse */
 	int			nkeys;
 	const Var  *fvar[SIFT_STAR_MAX_KEYS];
 	const Var  *dvar[SIFT_STAR_MAX_KEYS];
@@ -108,9 +108,9 @@ sift_v6_key_types_agree(Oid ftype, Oid dtype, Oid inputcollid)
 bool
 sift_v6_key_type_ok(Oid typid)
 {
-	const SiftV6Class cls = sift_v6_class(typid);
+	const SiftAggClass cls = sift_v6_class(typid);
 
-	return cls == SV6C_I32 || cls == SV6C_I64 || cls == SV6C_BOOL || cls == SV6C_TEXT || image_key_type(typid);
+	return cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT || image_key_type(typid);
 }
 
 static int
@@ -355,7 +355,7 @@ sift_v6_dim_rel_ok(PlannerInfo *root, RelOptInfo *rel, int ndims)
 
 /* ... or is one the node reads again in chunks when it does not (agg/star/run.h), the same rows at every read: a dimension of the mode, with a condition on its pairs or not */
 bool
-sift_v6_dim_rel_passes(PlannerInfo *root, RelOptInfo *rel, int ndims, SiftV6JoinMode mode, bool on_pairs)
+sift_v6_dim_rel_passes(PlannerInfo *root, RelOptInfo *rel, int ndims, SiftAggJoinMode mode, bool on_pairs)
 {
 	bool		limited = false;
 
@@ -423,7 +423,7 @@ dim_fits(PlannerInfo *root, StarDim *d, uint64 budget)
 			ptypes[npay++] = exprType(n);
 	if (d->span > 0)
 	{
-		const double dense = sift_v6_star_dim_bytes(d->left ? SV6J_LEFT_EQUI : SV6J_INNER_EQUI, d->dvar[0]->vartype, ptypes, npay, d->rel->rows, d->rel->reltarget->width, d->span, budget);
+		const double dense = sift_v6_star_dim_bytes(d->left ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI, d->dvar[0]->vartype, ptypes, npay, d->rel->rows, d->rel->reltarget->width, d->span, budget);
 
 		d->sparse = dense < 0;
 		if (dense >= 0)
@@ -448,20 +448,20 @@ sift_v6_in_target(const RelOptInfo *rel, const Var *v)
 }
 
 static bool
-seed_dims(V6Plan *p, StarDim *dims, int nd)
+seed_dims(AggPlan *p, StarDim *dims, int nd)
 {
-	SiftV6Ext  *x = p->xseed != NULL ? p->xseed : sift_v6_ext_new();
+	SiftAggExt  *x = p->xseed != NULL ? p->xseed : sift_v6_ext_new();
 
 	x->ndims = nd;
 	for (int d = 0; d < nd; d++)
 	{
-		SiftV6XDim *xd = &x->dim[d];
+		SiftAggXDim *xd = &x->dim[d];
 
-		xd->mode = dims[d].left ? SV6J_LEFT_EQUI : SV6J_INNER_EQUI;
+		xd->mode = dims[d].left ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI;
 		xd->nkeys = dims[d].nkeys;
 		for (int k = 0; k < xd->nkeys; k++)
 		{
-			SiftV6Col	col;
+			SiftAggCol	col;
 
 			if (!sift_v6_plan_column(p, (const Expr *) dims[d].fvar[k], false, &col) || !sift_v6_key_type_ok(col.typid) ||
 				!sift_v6_in_target(dims[d].rel, dims[d].dvar[k]))
@@ -490,7 +490,7 @@ typedef struct StarGoal
 
 /* the statement compiled against the fact index and the dimensions seeded in it */
 static bool
-star_compile(V6Plan *p, const StarGoal *goal)
+star_compile(AggPlan *p, const StarGoal *goal)
 {
 	if (goal->topk > 0)
 		return sift_v6_rows_compile(p, goal->topk);
@@ -498,7 +498,7 @@ star_compile(V6Plan *p, const StarGoal *goal)
 }
 
 static void
-star_add(V6Plan *p, const StarGoal *goal, double input_rows, List *children, Cost startup, Cost total)
+star_add(AggPlan *p, const StarGoal *goal, double input_rows, List *children, Cost startup, Cost total)
 {
 	if (goal->topk > 0)
 	{
@@ -522,12 +522,12 @@ typedef struct StarStmt
 	int			nd;
 	const StarGoal *goal;
 	double		input_rows;
-	double		lift_rows;		/* V6Plan.lift_rows */
+	double		lift_rows;		/* AggPlan.lift_rows */
 } StarStmt;
 
 /* the tests of the elements of the fact's arrays among its quals and FILTERs make each row of it one pair of the scan of an unnest, which probes the dimensions (not a sift_table's pipe of rows) */
 static bool
-star_compile_fn(V6Plan *p, const void *arg)
+star_compile_fn(AggPlan *p, const void *arg)
 {
 	const StarStmt *s = arg;
 	const bool	tests = s->goal->topk == 0 && !p->is_table && sift_v6_unnest_exists_seed(p, s->goal->extra);
@@ -537,7 +537,7 @@ star_compile_fn(V6Plan *p, const void *arg)
 
 /* the fewest rows an inner dimension keyed on the lead key of the index keeps of the fact (agg/cost/card.h sift_v6_join_key_share) */
 static void
-key_prune(V6Plan *p, const StarDim *dims, int nd)
+key_prune(AggPlan *p, const StarDim *dims, int nd)
 {
 	p->spec.key_share = 1.0;
 	p->spec.key_runs = 0;
@@ -556,7 +556,7 @@ key_prune(V6Plan *p, const StarDim *dims, int nd)
 }
 
 static void
-star_add_fn(V6Plan *p, const void *arg)
+star_add_fn(AggPlan *p, const void *arg)
 {
 	const StarStmt *s = arg;
 	List	   *children = NIL;
@@ -589,7 +589,7 @@ plan_dims(PlannerInfo *root, const RelOptInfo *fact, StarDim *dims, int nd)
 
 		for (int k = 0; k < dims[d].nkeys; k++)
 			probe_attno[k] = dims[d].fvar[k]->varattno;
-		dims[d].path = sift_v6_dim_path(root, fact, dims[d].rel, dims[d].left ? SV6J_LEFT_EQUI : SV6J_INNER_EQUI, dims[d].nkeys, probe_attno, dims[d].dvar);
+		dims[d].path = sift_v6_dim_path(root, fact, dims[d].rel, dims[d].left ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI, dims[d].nkeys, probe_attno, dims[d].dvar);
 	}
 }
 
@@ -711,9 +711,9 @@ sift_v6_star_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *ou
  * dimension on the values each joined row has (the NULLs of the unmatched side of an outer join too). col is its column, a slot of the pipe after the payload of the dimensions
  */
 bool
-sift_v6_star_joined_col(V6Plan *p, Expr *e, bool key, SiftV6Col *out)
+sift_v6_star_joined_col(AggPlan *p, Expr *e, bool key, SiftAggCol *out)
 {
-	SiftV6Ext  *x = p->spec.ext;
+	SiftAggExt  *x = p->spec.ext;
 	const Oid	restype = getBaseType(exprType((Node *) e));
 	Node	   *je;
 
@@ -723,37 +723,37 @@ sift_v6_star_joined_col(V6Plan *p, Expr *e, bool key, SiftV6Col *out)
 	if ((je = sift_v6_pair_expr(p, (Node *) e)) == NULL)
 		return false;
 	x->jexpr = lappend(x->jexpr, je);
-	*out = (SiftV6Col) {.typid = restype,.scale = sift_v6_type_native(restype) ? 0 : SIFT_AGG_SCALE_DATUM,.src = SV6SRC_DIM,.dim = SIFT_AGG_JOINED_DIM,
+	*out = (SiftAggCol) {.typid = restype,.scale = sift_v6_type_native(restype) ? 0 : SIFT_AGG_SCALE_DATUM,.src = SAGG_SRC_DIM,.dim = SIFT_AGG_JOINED_DIM,
 	.slot = list_length(x->jexpr) - 1,.collid = exprCollation((Node *) e)};
 	return true;
 }
 
 /* the column of the index an inner join probes key column v of dimension xd with: equal to it on every row the join keeps, of the same type, and one whose equal values are the same value (an integer, a date, a timestamp), so the scan reads it in place of the dimension's */
 static bool
-probing_col(const SiftV6XDim *xd, const Var *v, Index varno, SiftV6Col *out)
+probing_col(const SiftAggXDim *xd, const Var *v, Index varno, SiftAggCol *out)
 {
-	const SiftV6Class cls = sift_v6_class(v->vartype);
+	const SiftAggClass cls = sift_v6_class(v->vartype);
 
-	if (xd->mode != SV6J_INNER_EQUI || (cls != SV6C_I32 && cls != SV6C_I64) || v->vartype == NUMERICOID)
+	if (xd->mode != SAGG_J_INNER_EQUI || (cls != SAGG_C_I32 && cls != SAGG_C_I64) || v->vartype == NUMERICOID)
 		return false;
 	for (int k = 0; k < xd->nkeys; k++)
-		if (xd->kcol[k] == v->varattno && xd->kvarno[k] == varno && xd->fsrc[k] == SV6SRC_ATTR && xd->kx[k] == 0 && xd->kres[k] == 0 && xd->ftype[k] == v->vartype &&
+		if (xd->kcol[k] == v->varattno && xd->kvarno[k] == varno && xd->fsrc[k] == SAGG_SRC_ATTR && xd->kx[k] == 0 && xd->kres[k] == 0 && xd->ftype[k] == v->vartype &&
 			xd->ktype[k] == v->vartype)
 		{
-			*out = (SiftV6Col) {.attno = xd->fatt[k],.typid = v->vartype,.src = SV6SRC_ATTR};
+			*out = (SiftAggCol) {.attno = xd->fatt[k],.typid = v->vartype,.src = SAGG_SRC_ATTR};
 			return true;
 		}
 	return false;
 }
 
 bool
-sift_v6_star_column(V6Plan *p, const Expr *e, SiftV6Col *out)
+sift_v6_star_column(AggPlan *p, const Expr *e, SiftAggCol *out)
 {
 	const Var  *v = sift_v6_plain_var((const Node *) e);
-	SiftV6Ext  *x = p->spec.ext;
+	SiftAggExt  *x = p->spec.ext;
 	int			d = -1,
 				c;
-	SiftV6XDim *xd;
+	SiftAggXDim *xd;
 	Index		varno;
 
 	if (v != NULL && sift_v6_series_column(p, v, out))
@@ -780,6 +780,6 @@ sift_v6_star_column(V6Plan *p, const Expr *e, SiftV6Col *out)
 		xd->pvarno[c] = varno;
 		xd->npay++;
 	}
-	*out = (SiftV6Col) {.typid = v->vartype,.scale = sift_v6_type_native(v->vartype) ? 0 : SIFT_AGG_SCALE_DATUM,.src = SV6SRC_DIM,.dim = d,.slot = c};
+	*out = (SiftAggCol) {.typid = v->vartype,.scale = sift_v6_type_native(v->vartype) ? 0 : SIFT_AGG_SCALE_DATUM,.src = SAGG_SRC_DIM,.dim = d,.slot = c};
 	return true;
 }

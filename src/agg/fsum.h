@@ -6,7 +6,7 @@
  * larger anchor drops the whole lowest bins (what a number has below the three bins is not kept, in any order). The three bins hold the 53 bits of a number whose top bit is in the anchor bin, so the sum of
  * one number is that number. The columns have 37 bits of room above a digit: a group may hold 2^37 numbers.
  *
- * The state is a V6Acc whose columns are v0, v1 and aux (the anchor bin, then the two below). n holds the count of rows in its low 48 bits, the anchor bin + 1 above them (0: no number but zeros yet) and
+ * The state is a AggAcc whose columns are v0, v1 and aux (the anchor bin, then the two below). n holds the count of rows in its low 48 bits, the anchor bin + 1 above them (0: no number but zeros yet) and
  * the flags of the numbers that are not finite. A NaN, or an infinity of each sign, is a flag: the sum is NaN when a NaN or both infinities were met, else that infinity.
  */
 #ifndef SIFT_AGG_FSUM_H
@@ -30,32 +30,32 @@
 #define SIFT_AGG_FSUM_MAX_ROWS		137438953472	/* 2^37 */
 
 static inline int64
-v6fsum_count(const V6Acc *a)
+v6fsum_count(const AggAcc *a)
 {
 	return (int64) ((uint64) a->n & SIFT_AGG_FSUM_COUNT_MASK);
 }
 
 /* the anchor bin, -1 when no number but zeros was folded */
 static inline int
-v6fsum_top(const V6Acc *a)
+v6fsum_top(const AggAcc *a)
 {
 	return (int) (((uint64) a->n >> SIFT_AGG_FSUM_TOP_SHIFT) & 0xff) - 1;
 }
 
 static inline unsigned
-v6fsum_flags(const V6Acc *a)
+v6fsum_flags(const AggAcc *a)
 {
 	return (unsigned) ((uint64) a->n >> SIFT_AGG_FSUM_FLAG_SHIFT);
 }
 
 static inline void
-v6fsum_set_top(V6Acc *a, int top)
+v6fsum_set_top(AggAcc *a, int top)
 {
 	a->n = (int64) (((uint64) a->n & ~((UINT64CONST(0xff)) << SIFT_AGG_FSUM_TOP_SHIFT)) | ((uint64) (top + 1) << SIFT_AGG_FSUM_TOP_SHIFT));
 }
 
 static inline void
-v6fsum_cols(const V6Acc *a, int64 c[3])
+v6fsum_cols(const AggAcc *a, int64 c[3])
 {
 	c[0] = (int64) a->v0;
 	c[1] = a->v1;
@@ -63,7 +63,7 @@ v6fsum_cols(const V6Acc *a, int64 c[3])
 }
 
 static inline void
-v6fsum_set_cols(V6Acc *a, const int64 c[3])
+v6fsum_set_cols(AggAcc *a, const int64 c[3])
 {
 	a->v0 = (uint64) c[0];
 	a->v1 = c[1];
@@ -79,7 +79,7 @@ v6fsum_shift(int64 c[3], int delta)
 }
 
 static inline void
-v6fsum_raise(V6Acc *a, int top)
+v6fsum_raise(AggAcc *a, int top)
 {
 	const int	cur = v6fsum_top(a);
 
@@ -96,7 +96,7 @@ v6fsum_raise(V6Acc *a, int top)
 
 /* one finite number that is not zero: its sign, mantissa and the grid position of the mantissa's lowest bit */
 static inline void
-v6fsum_deposit(V6Acc *a, double x)
+v6fsum_deposit(AggAcc *a, double x)
 {
 	uint64		u;
 	uint64		m;
@@ -134,7 +134,7 @@ v6fsum_deposit(V6Acc *a, double x)
 
 /* a float of any kind into the bins and flags; the caller counts the row */
 static inline void
-v6fsum_add(V6Acc *a, double x)
+v6fsum_add(AggAcc *a, double x)
 {
 	if (isnan(x))
 		a->n |= (int64) SIFT_AGG_FSUM_NAN << SIFT_AGG_FSUM_FLAG_SHIFT;
@@ -146,7 +146,7 @@ v6fsum_add(V6Acc *a, double x)
 
 /* a state of the same group folded into d: the sum of the columns under the higher anchor */
 static inline void
-v6fsum_combine(V6Acc *d, const V6Acc *s)
+v6fsum_combine(AggAcc *d, const AggAcc *s)
 {
 	const int	stop = v6fsum_top(s);
 	const int64 n = v6fsum_count(d) + v6fsum_count(s);
@@ -170,10 +170,10 @@ v6fsum_combine(V6Acc *d, const V6Acc *s)
 }
 
 /* a plain double sum of count numbers (a device's partial result) as a state */
-static inline V6Acc
+static inline AggAcc
 v6fsum_of_double(double sum, int64 count)
 {
-	V6Acc		a = {.n = count};
+	AggAcc		a = {.n = count};
 
 	v6fsum_add(&a, sum);
 	return a;
@@ -181,7 +181,7 @@ v6fsum_of_double(double sum, int64 count)
 
 /* the sum as the double nearest to what the three bins hold */
 static inline double
-v6fsum_value(const V6Acc *a)
+v6fsum_value(const AggAcc *a)
 {
 	const unsigned flags = v6fsum_flags(a);
 	int64		c[3];

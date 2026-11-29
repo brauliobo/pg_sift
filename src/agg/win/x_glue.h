@@ -18,7 +18,7 @@
 #include "agg/win/datebin.h"
 #include "agg/vexpr.h"
 
-typedef struct SiftV6Winx
+typedef struct SiftAggWinx
 {
 	SiftWinxSpec spec;
 	int			arg_slot[SIFT_WINX_MAX_FUNCS];	/* the slot of the input of each function's argument (-1: none) */
@@ -26,18 +26,18 @@ typedef struct SiftV6Winx
 	Oid			res_typid[SIFT_WINX_MAX_FUNCS];
 	int			nfilters;
 	int			filter_func[SIFT_WINX_MAX_FILTERS];	/* the function whose FILTER each clause is */
-} SiftV6Winx;
+} SiftAggWinx;
 
 /* Does a function of the window (a List of WindowFunc) carry a FILTER, or take a numeric: the executor of agg/window.h takes neither */
 extern bool sift_v6_winx_wanted(const List *funcs);
 /* The spec of SiftWinx for the functions; false when it does not have one of them. range: RANGE, not ROWS */
-extern bool sift_v6_winx_spec(const List *funcs, bool range, SiftV6Input *in, SiftV6Winx *out);
+extern bool sift_v6_winx_spec(const List *funcs, bool range, SiftAggInput *in, SiftAggWinx *out);
 /* The programs of the FILTER clauses, out[k] for the k-th clause of the spec; their columns are added to in. false: the machine does not run one */
-extern bool sift_v6_winx_filters(MemoryContext cx, const List *funcs, Index rti, ParamListInfo params, SiftV6Input *in, SiftV6Vexpr *out);
-extern Datum sift_v6_winx_datum(const SiftV6Winx *w, int f, const SiftWinxVal *v);
+extern bool sift_v6_winx_filters(MemoryContext cx, const List *funcs, Index rti, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out);
+extern Datum sift_v6_winx_datum(const SiftAggWinx *w, int f, const SiftWinxVal *v);
 
 /* Runs SiftWinx over the source: every row it emits goes to emit */
-extern void sift_v6_winx_run(MemoryContext cx, const SiftV6Winx *w, const int *part_slot, const int *ord_slot, SiftV6Source *src, const SiftV6Vexpr *filters,
+extern void sift_v6_winx_run(MemoryContext cx, const SiftAggWinx *w, const int *part_slot, const int *ord_slot, SiftAggSource *src, const SiftAggVexpr *filters,
 							 SiftWinxEmit emit, void *emit_arg, SiftWinxStats *stats);
 
 #endif							/* SIFT_AGG_WIN_X_GLUE_H */

@@ -54,11 +54,11 @@ typedef struct FirstSpill
 	int			level;
 } FirstSpill;
 
-struct SiftV6First
+struct SiftAggFirst
 {
 	MemoryContext cx;
 	TupleDesc	desc;
-	SiftV6FirstKeys k;
+	SiftAggFirstKeys k;
 	uint64		budget;
 	FmgrInfo	hashfn[SIFT_AGG_FIRST_MAX_COLS];
 	FmgrInfo	eqfn[SIFT_AGG_FIRST_MAX_COLS];
@@ -72,13 +72,13 @@ struct SiftV6First
 	TupleTableSlot *sget;
 	MemoryContext row_cx;		/* what the hash, equality and sort functions of a row allocate */
 	bool		started;
-	SiftV6FirstStats st;
+	SiftAggFirstStats st;
 };
 
-SiftV6First *
-sift_v6_first_new(MemoryContext cx, TupleDesc tupdesc, const SiftV6FirstKeys *keys, uint64 budget)
+SiftAggFirst *
+sift_v6_first_new(MemoryContext cx, TupleDesc tupdesc, const SiftAggFirstKeys *keys, uint64 budget)
 {
-	SiftV6First *f = MemoryContextAllocZero(cx, sizeof(SiftV6First));
+	SiftAggFirst *f = MemoryContextAllocZero(cx, sizeof(SiftAggFirst));
 	MemoryContext old = MemoryContextSwitchTo(cx);
 
 	f->cx = cx;
@@ -115,9 +115,9 @@ sift_v6_first_new(MemoryContext cx, TupleDesc tupdesc, const SiftV6FirstKeys *ke
 
 /* the sort of a pass of the last level: the key, the order, then the seq of the row, so that of rows that tie the first one offered comes first */
 static Tuplesortstate *
-sort_new(const SiftV6First *f)
+sort_new(const SiftAggFirst *f)
 {
-	const SiftV6FirstKeys *k = &f->k;
+	const SiftAggFirstKeys *k = &f->k;
 	const int	n = k->nkey + k->nord + 1;
 	AttrNumber	att[SIFT_AGG_FIRST_MAX_COLS * 2 + 1];
 	Oid			op[SIFT_AGG_FIRST_MAX_COLS * 2 + 1],
@@ -146,7 +146,7 @@ sort_new(const SiftV6First *f)
 }
 
 static FirstPass *
-pass_new(SiftV6First *f, int level)
+pass_new(SiftAggFirst *f, int level)
 {
 	FirstPass  *p = MemoryContextAllocZero(f->cx, sizeof(FirstPass));
 
@@ -164,7 +164,7 @@ pass_new(SiftV6First *f, int level)
 }
 
 static uint32
-row_hash(const SiftV6First *f, TupleTableSlot *slot, int level)
+row_hash(const SiftAggFirst *f, TupleTableSlot *slot, int level)
 {
 	uint32		h = murmurhash32((uint32) level + 1);
 
@@ -180,7 +180,7 @@ row_hash(const SiftV6First *f, TupleTableSlot *slot, int level)
 }
 
 static bool
-same_group(const SiftV6First *f, TupleTableSlot *a, TupleTableSlot *b)
+same_group(const SiftAggFirst *f, TupleTableSlot *a, TupleTableSlot *b)
 {
 	for (int i = 0; i < f->k.nkey; i++)
 	{
@@ -197,7 +197,7 @@ same_group(const SiftV6First *f, TupleTableSlot *a, TupleTableSlot *b)
 
 /* does the row sort strictly before the one held: of rows that tie the first one offered stays */
 static bool
-sorts_before(SiftV6First *f, TupleTableSlot *row, TupleTableSlot *held)
+sorts_before(SiftAggFirst *f, TupleTableSlot *row, TupleTableSlot *held)
 {
 	for (int i = 0; i < f->k.nord; i++)
 	{
@@ -239,14 +239,14 @@ tab_grow(FirstPass *p)
 }
 
 static bool
-over_budget(const SiftV6First *f, const FirstPass *p, uint32 add)
+over_budget(const SiftAggFirst *f, const FirstPass *p, uint32 add)
 {
 	return p->n > 0 &&
 		(MemoryContextMemAllocated(p->cx, false) + add + (uint64) Max(p->cap, FIRST_MIN_CAP) * sizeof(FirstEntry) > f->budget || p->cap >= MaxAllocSize / sizeof(FirstEntry) / 4);
 }
 
 static void
-spill_row(SiftV6First *f, FirstPass *p, TupleTableSlot *slot, uint32 hash)
+spill_row(SiftAggFirst *f, FirstPass *p, TupleTableSlot *slot, uint32 hash)
 {
 	const int	part = (hash >> 24) % FIRST_PARTS;
 	MemoryContext old = MemoryContextSwitchTo(f->cx);
@@ -260,7 +260,7 @@ spill_row(SiftV6First *f, FirstPass *p, TupleTableSlot *slot, uint32 hash)
 
 /* the row with its seq into the sort of a pass of the last level */
 static void
-sort_offer(SiftV6First *f, FirstPass *p, TupleTableSlot *slot)
+sort_offer(SiftAggFirst *f, FirstPass *p, TupleTableSlot *slot)
 {
 	const int	natts = slot->tts_tupleDescriptor->natts;
 
@@ -275,7 +275,7 @@ sort_offer(SiftV6First *f, FirstPass *p, TupleTableSlot *slot)
 }
 
 static void
-hash_offer(SiftV6First *f, FirstPass *p, TupleTableSlot *slot)
+hash_offer(SiftAggFirst *f, FirstPass *p, TupleTableSlot *slot)
 {
 	const uint32 hash = row_hash(f, slot, p->level);
 	MemoryContext old;
@@ -318,7 +318,7 @@ hash_offer(SiftV6First *f, FirstPass *p, TupleTableSlot *slot)
 }
 
 static void
-pass_offer(SiftV6First *f, FirstPass *p, TupleTableSlot *slot)
+pass_offer(SiftAggFirst *f, FirstPass *p, TupleTableSlot *slot)
 {
 	MemoryContext old = MemoryContextSwitchTo(f->row_cx);
 
@@ -331,7 +331,7 @@ pass_offer(SiftV6First *f, FirstPass *p, TupleTableSlot *slot)
 }
 
 void
-sift_v6_first_offer(SiftV6First *f, TupleTableSlot *slot)
+sift_v6_first_offer(SiftAggFirst *f, TupleTableSlot *slot)
 {
 	Assert(!f->started);
 	if (f->cur == NULL)
@@ -342,7 +342,7 @@ sift_v6_first_offer(SiftV6First *f, TupleTableSlot *slot)
 
 /* the partitions of a pass that took all its rows wait their turn; the last one pushed is solved first, so that the files open are those of one path down */
 static void
-pass_park_partitions(SiftV6First *f, FirstPass *p)
+pass_park_partitions(SiftAggFirst *f, FirstPass *p)
 {
 	MemoryContext old = MemoryContextSwitchTo(f->cx);
 
@@ -369,7 +369,7 @@ pass_free(FirstPass *p)
 
 /* the next group of the sort of a pass of the last level into slot: its first row, the rows of the same key after it skipped */
 static bool
-sort_next(SiftV6First *f, FirstPass *p, TupleTableSlot *slot)
+sort_next(SiftAggFirst *f, FirstPass *p, TupleTableSlot *slot)
 {
 	bool		got;
 	MemoryContext old;
@@ -405,7 +405,7 @@ sort_next(SiftV6First *f, FirstPass *p, TupleTableSlot *slot)
 
 /* the rows of a partition into a pass of the next level */
 static FirstPass *
-pass_of_spill(SiftV6First *f, FirstSpill *s)
+pass_of_spill(SiftAggFirst *f, FirstSpill *s)
 {
 	FirstPass  *p = pass_new(f, s->level);
 
@@ -421,7 +421,7 @@ pass_of_spill(SiftV6First *f, FirstSpill *s)
 }
 
 bool
-sift_v6_first_next(SiftV6First *f, TupleTableSlot *slot)
+sift_v6_first_next(SiftAggFirst *f, TupleTableSlot *slot)
 {
 	if (!f->started)
 	{
@@ -459,14 +459,14 @@ sift_v6_first_next(SiftV6First *f, TupleTableSlot *slot)
 	return false;
 }
 
-const SiftV6FirstStats *
-sift_v6_first_stats(const SiftV6First *f)
+const SiftAggFirstStats *
+sift_v6_first_stats(const SiftAggFirst *f)
 {
 	return &f->st;
 }
 
 void
-sift_v6_first_free(SiftV6First *f)
+sift_v6_first_free(SiftAggFirst *f)
 {
 	if (f->cur != NULL)
 	{

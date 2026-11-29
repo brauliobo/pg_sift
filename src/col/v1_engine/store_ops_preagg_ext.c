@@ -10,11 +10,11 @@
 #include "col/v1_engine/store_ops_preagg_ext.h"
 
 bool
-sift_v1_line_acc(const SiftV6Linear *lin, int64 n, SiftSrcI128 sum, int64 lo, int64 hi, V6Acc *out)
+sift_v1_line_acc(const SiftAggLinear *lin, int64 n, SiftSrcI128 sum, int64 lo, int64 hi, AggAcc *out)
 {
 	SiftI128	s;
 
-	*out = (V6Acc) {.n = n};
+	*out = (AggAcc) {.n = n};
 	if (n == 0)
 		return true;
 	if (!sift_v6_linear_fits(lin, lo, hi) || !sift_v6_linear_sum(lin, (SiftI128) {(uint64) sum, (int64) (sum >> 64)}, n, &s))
@@ -24,7 +24,7 @@ sift_v1_line_acc(const SiftV6Linear *lin, int64 n, SiftSrcI128 sum, int64 lo, in
 }
 
 void
-sift_v1_sum_acc(bool is_float, int64 n, SiftSrcI128 isum, double fsum, V6Acc *out)
+sift_v1_sum_acc(bool is_float, int64 n, SiftSrcI128 isum, double fsum, AggAcc *out)
 {
 	out->n = n;
 	if (n == 0)
@@ -36,7 +36,7 @@ sift_v1_sum_acc(bool is_float, int64 n, SiftSrcI128 isum, double fsum, V6Acc *ou
 }
 
 void
-sift_v1_extreme_acc(bool is_float, bool min, int64 n, int64 imin, int64 imax, double fmin, double fmax, V6Acc *out)
+sift_v1_extreme_acc(bool is_float, bool min, int64 n, int64 imin, int64 imax, double fmin, double fmax, AggAcc *out)
 {
 	out->n = n;
 	if (n == 0)
@@ -48,7 +48,7 @@ sift_v1_extreme_acc(bool is_float, bool min, int64 n, int64 imin, int64 imax, do
 }
 
 static void
-flush(SiftV6Group *g, int agg, SiftVec *v, uint16 n)
+flush(SiftAggGroup *g, int agg, SiftVec *v, uint16 n)
 {
 	SiftVec    *keys[1] = {v};
 
@@ -57,7 +57,7 @@ flush(SiftV6Group *g, int agg, SiftVec *v, uint16 n)
 }
 
 void
-sift_v1_hist_merge_dist(SiftV6Group *g, int agg, const SiftSrcHist *h, bool text, void *buf, SiftV1HistKeep keep, const void *arg)
+sift_v1_hist_merge_dist(SiftAggGroup *g, int agg, const SiftSrcHist *h, bool text, void *buf, SiftV1HistKeep keep, const void *arg)
 {
 	SiftVec		v = {.data = buf,.dense = true,.all_valid = true,.type = text ? SVEC_STRVIEW : SVEC_I64};
 	uint16		n = 0;
@@ -81,7 +81,7 @@ sift_v1_hist_merge_dist(SiftV6Group *g, int agg, const SiftSrcHist *h, bool text
 }
 
 static uint16
-put_key(SiftV6Group *g, int agg, SiftVec *v, uint16 n, int64 key)
+put_key(SiftAggGroup *g, int agg, SiftVec *v, uint16 n, int64 key)
 {
 	((int64 *) v->data)[n++] = key;
 	if (n < SIFT_VEC_LEN)
@@ -91,7 +91,7 @@ put_key(SiftV6Group *g, int agg, SiftVec *v, uint16 n, int64 key)
 }
 
 void
-sift_v1_presence_merge_dist(SiftV6Group *g, int agg, const SiftSrcPresence *p, int64 *buf)
+sift_v1_presence_merge_dist(SiftAggGroup *g, int agg, const SiftSrcPresence *p, int64 *buf)
 {
 	SiftVec		v = {.data = buf,.dense = true,.all_valid = true,.type = SVEC_I64};
 	uint16		n = 0;

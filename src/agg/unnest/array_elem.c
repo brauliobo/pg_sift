@@ -15,15 +15,15 @@
 #include "col/am.h"
 
 bool
-sift_v6_elems_rte(const RangeTblFunction *rtf, const Expr *v, SiftV6ElemRte *out)
+sift_v6_elems_rte(const RangeTblFunction *rtf, const Expr *v, SiftAggElemRte *out)
 {
 	sift_v6_unnest_array_rte(v, out);
-	out->fn = SV6E_ELEMS_TEXT;
+	out->fn = SAGG_E_ELEMS_TEXT;
 	return exprType((const Node *) v) == JSONBOID && rtf->funccolcount == 1;
 }
 
 int
-sift_v6_elems_leaf(const SiftV6Leaves *r, int att, int group)
+sift_v6_elems_leaf(const SiftAggLeaves *r, int att, int group)
 {
 	const SiftColDef *g = &r->schema->cols[group];
 
@@ -38,11 +38,11 @@ sift_v6_elems_leaf(const SiftV6Leaves *r, int att, int group)
 }
 
 static Oid
-elems_type(const SiftColDef *d, SiftV6ElemFn fn)
+elems_type(const SiftColDef *d, SiftAggElemFn fn)
 {
 	static const Oid ints[] = {INT2OID, INT4OID, INT8OID};
 
-	if (fn == SV6E_ELEMS_TEXT)
+	if (fn == SAGG_E_ELEMS_TEXT)
 		return sift_v6_leaf_holds(TEXTOID, -1, d) ? TEXTOID : InvalidOid;
 	for (int i = 0; i < lengthof(ints); i++)
 		if (sift_v6_leaf_holds(ints[i], -1, d))
@@ -51,7 +51,7 @@ elems_type(const SiftColDef *d, SiftV6ElemFn fn)
 }
 
 bool
-sift_v6_elems_seed(const SiftV6Leaves *r, SiftV6XElem *e, const char *key, int att, List **names)
+sift_v6_elems_seed(const SiftAggLeaves *r, SiftAggXElem *e, const char *key, int att, List **names)
 {
 	if (!r->json[att] || (e->group_leaf = sift_v6_unnest_group_of(r, att, key)) < 0 || (e->col_leaf[0] = sift_v6_elems_leaf(r, att, e->group_leaf)) < 0 ||
 		!OidIsValid(e->col_type[0] = elems_type(&r->schema->cols[e->col_leaf[0]], e->fn)))
@@ -69,29 +69,29 @@ image_leaf(const SiftColDef *d)
 }
 
 bool
-sift_v6_image_elems_seed(const SiftV6Leaves *r, SiftV6XElem *e, Oid elem, int att)
+sift_v6_image_elems_seed(const SiftAggLeaves *r, SiftAggXElem *e, Oid elem, int att)
 {
 	const SiftArrKind kind = elem == INT4OID ? SIFT_ARR_INT4 : elem == INT8OID ? SIFT_ARR_INT8 : elem == TEXTOID ? SIFT_ARR_TEXT : 0;
 
 	foreach_att_leaf(i, r, att)
 		if (kind != 0 && image_leaf(&r->schema->cols[i]))
 	{
-		*e = (SiftV6XElem) {.fn = e->fn,.attno = e->attno,.type = e->type,.left = e->left,.image = kind,.group_leaf = i,.ncols = 1,.col_leaf = {i},.col_type = {elem}};
+		*e = (SiftAggXElem) {.fn = e->fn,.attno = e->attno,.type = e->type,.left = e->left,.image = kind,.group_leaf = i,.ncols = 1,.col_leaf = {i},.col_type = {elem}};
 		return true;
 	}
 	return false;
 }
 
 Oid
-sift_v6_elem_fn_oid(SiftV6ElemFn fn)
+sift_v6_elem_fn_oid(SiftAggElemFn fn)
 {
 	switch (fn)
 	{
-		case SV6E_EACH:
+		case SAGG_E_EACH:
 			return F_JSONB_EACH;
-		case SV6E_EACH_TEXT:
+		case SAGG_E_EACH_TEXT:
 			return F_JSONB_EACH_TEXT;
-		case SV6E_ELEMS_TEXT:
+		case SAGG_E_ELEMS_TEXT:
 			return F_JSONB_ARRAY_ELEMENTS_TEXT;
 		default:
 			return F_JSONB_TO_RECORDSET;
@@ -114,9 +114,9 @@ length_lane(const FuncExpr *f)
 }
 
 static int
-length_leaf(const V6Plan *p, const Expr *arg, int lane)
+length_leaf(const AggPlan *p, const Expr *arg, int lane)
 {
-	const SiftV6XElem *e = &p->xseed->elem;
+	const SiftAggXElem *e = &p->xseed->elem;
 	const Var  *v = (const Var *) arg;
 
 	if (!IsA(arg, Var) || v->varno != p->rel->relid || v->varlevelsup != 0 || v->varattno <= 0)
@@ -135,7 +135,7 @@ length_leaf(const V6Plan *p, const Expr *arg, int lane)
 }
 
 static Node *
-length_vars(Node *n, V6Plan *p)
+length_vars(Node *n, AggPlan *p)
 {
 	if (n != NULL && IsA(n, FuncExpr))
 	{
@@ -150,9 +150,9 @@ length_vars(Node *n, V6Plan *p)
 }
 
 Expr *
-sift_v6_unnest_length_vars(V6Plan *p, Expr *qual)
+sift_v6_unnest_length_vars(AggPlan *p, Expr *qual)
 {
-	if (p->index == NULL || p->xseed == NULL || !p->xseed->unnest || p->xseed->elem.fn != SV6E_UNNEST || p->xseed->elem.group_leaf < 0)
+	if (p->index == NULL || p->xseed == NULL || !p->xseed->unnest || p->xseed->elem.fn != SAGG_E_UNNEST || p->xseed->elem.group_leaf < 0)
 		return qual;
 	return (Expr *) length_vars((Node *) qual, p);
 }

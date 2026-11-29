@@ -266,7 +266,7 @@ scan_expr(const PlanState *ps, int col)
 
 /* the rows a table stands for: the table and the user, the plan's filters and index, and the columns it is read into (what a statement may find for it) */
 static char *
-identity(const PlanState *ps, const DimScan *s, const SiftV6XDim *xd, const SiftStarShape *sh)
+identity(const PlanState *ps, const DimScan *s, const SiftAggXDim *xd, const SiftStarShape *sh)
 {
 	StringInfoData id;
 
@@ -308,7 +308,7 @@ sift_dimcache_whole_table(PlanState *ps, int col, AttrNumber *att)
 }
 
 SiftDimTry *
-sift_dimcache_try(PlanState *ps, const SiftV6XDim *xd, const SiftStarShape *sh, MemoryContext mcx)
+sift_dimcache_try(PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh, MemoryContext mcx)
 {
 	DimScan		s = {0};
 	SiftDimTry *t;

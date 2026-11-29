@@ -32,9 +32,9 @@ extern bool sift_win_carry_type_ok(Oid typid, SiftVecType type);
 
 extern SiftWinCarry *sift_win_carry_create(MemoryContext cx, const SiftWinCarrySpec *spec);
 /* The carry of these Vars of the table when every one is a column of the input held as the heap holds it (the Vars join the columns the scan decodes), NULL when one is not */
-extern SiftWinCarry *sift_win_carry_open(MemoryContext cx, SiftV6Input *in, const Var *const *vars, int nvars, uint64 max_bytes);
+extern SiftWinCarry *sift_win_carry_open(MemoryContext cx, SiftAggInput *in, const Var *const *vars, int nvars, uint64 max_bytes);
 /* the rows of the batch that pass its mask, under their tags */
-extern void sift_win_carry_put(SiftWinCarry *c, const SiftV6Batch *b);
+extern void sift_win_carry_put(SiftWinCarry *c, const SiftAggBatch *b);
 /* The variables of the row of the tag (values[i], isnull[i] of variable i) and the row forgotten; false when the carry does not hold the row */
 extern bool sift_win_carry_take(SiftWinCarry *c, uint64 tag, Datum *values, bool *isnull);
 extern void sift_win_carry_free(SiftWinCarry *c);

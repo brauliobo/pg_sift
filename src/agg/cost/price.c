@@ -274,7 +274,7 @@ sift_v6_lookups_guess(PlannerInfo *root, RelOptInfo *rel, const AttrNumber *atts
 #define SIFT_AGG_LIFT_GROUPS	1000
 
 double
-sift_v6_reported_groups(const V6Plan *p, List *group_exprs, double groups)
+sift_v6_reported_groups(const AggPlan *p, List *group_exprs, double groups)
 {
 	if (p->lift_rows <= 0 || p->spec.nkeys == 0)
 		return groups;
@@ -549,14 +549,14 @@ leaves_bytes(const SiftCardStatsView *view, const Bitmapset *leaves, bool stored
 
 /* the leaf a virtual attribute reads: of a key of a document, or the values of the map of a member */
 static void
-add_vatt_leaf(const SiftV6Spec *spec, Bitmapset **leaves, int attno)
+add_vatt_leaf(const SiftAggSpec *spec, Bitmapset **leaves, int attno)
 {
 	*leaves = bms_add_member(*leaves, sift_v6_spec_vatt_col(spec, attno, FLOAT8OID, 0).jleaf - 1);
 }
 
 /* the columns of the index the clauses (filter: of the scan keys over the index, of the batch quals over the table) or the keys and arguments read, and the leaves of the keys of documents they read instead of the document: a scan decodes those alone */
 static Bitmapset *
-spec_cols(const SiftV6Spec *spec, const IndexOptInfo *ix, bool filter, Bitmapset **leaves)
+spec_cols(const SiftAggSpec *spec, const IndexOptInfo *ix, bool filter, Bitmapset **leaves)
 {
 	Bitmapset  *cols = NULL;
 
@@ -588,7 +588,7 @@ spec_cols(const SiftV6Spec *spec, const IndexOptInfo *ix, bool filter, Bitmapset
 	}
 	for (int i = 0; i < spec->nkeys + spec->naggs; i++)
 	{
-		const SiftV6Col c = i < spec->nkeys ? spec->key[i] : spec->agg[i - spec->nkeys].arg;
+		const SiftAggCol c = i < spec->nkeys ? spec->key[i] : spec->agg[i - spec->nkeys].arg;
 
 		if (c.jleaf > 0)
 			*leaves = bms_add_member(*leaves, c.jleaf - 1);
@@ -600,7 +600,7 @@ spec_cols(const SiftV6Spec *spec, const IndexOptInfo *ix, bool filter, Bitmapset
 
 /* the columns of the index the scan groups by: their strings are hashed and compared, at least their width a row (the arguments of the aggregates and the quals cost the decode the statistics say) */
 static Bitmapset *
-spec_keys(const SiftV6Spec *spec)
+spec_keys(const SiftAggSpec *spec)
 {
 	Bitmapset  *keys = NULL;
 
@@ -692,7 +692,7 @@ clause_arrays(const Expr *clause)
 static Cost
 pg_qual_cost(PlannerInfo *root, const IndexOptInfo *ix, const List *vqual)
 {
-	SiftV6Input in = {.indexoid = ix->indexoid};
+	SiftAggInput in = {.indexoid = ix->indexoid};
 	Cost		per_row = 0;
 
 	sift_v6_input_init_info(&in, ix);
@@ -721,7 +721,7 @@ in_test_ops(const SiftCardStatsView *view, const IndexOptInfo *ix, bool index_co
 	const Oid	type = exprType(arg);
 	const double n = sift_v6_const_array_len(lsecond(sa->args));
 
-	if (n <= 1 || !sa->useOr || type == NUMERICOID || (sift_v6_class(type) != SV6C_I32 && sift_v6_class(type) != SV6C_I64))
+	if (n <= 1 || !sa->useOr || type == NUMERICOID || (sift_v6_class(type) != SAGG_C_I32 && sift_v6_class(type) != SAGG_C_I64))
 		return 0;
 	if (c != NULL && ((double) c->max_i64 - (double) c->min_i64) * Max(c->zone_overlap_ratio, 1.0 / Max(view->total_granules, 1)) < SIFT_IN_BITMAP_SPAN)
 		return 1.0;
@@ -755,7 +755,7 @@ sift_v6_in_lists_cost(const IndexOptInfo *ix, const List *clauses)
  * one for each input put in the slot, and the virtual tuple held separately by each additional expression; the columns of the index they read are added to cols
  */
 static Cost
-pg_derive_cost(PlannerInfo *root, const SiftV6Spec *spec, Bitmapset **cols)
+pg_derive_cost(PlannerInfo *root, const SiftAggSpec *spec, Bitmapset **cols)
 {
 	Cost		per_row = 0;
 	int			pg_exprs = 0;
@@ -763,7 +763,7 @@ pg_derive_cost(PlannerInfo *root, const SiftV6Spec *spec, Bitmapset **cols)
 	for (int i = 0; i < spec->nderive; i++)
 		if (spec->derive[i].kind == SVD_PG_EXPR)
 		{
-			SiftV6PgItem it;
+			SiftAggPgItem it;
 			QualCost	qc;
 
 			sift_v6_pgexpr_item(spec, &spec->derive[i], &it);
@@ -771,7 +771,7 @@ pg_derive_cost(PlannerInfo *root, const SiftV6Spec *spec, Bitmapset **cols)
 			per_row += qc.per_tuple + it.nin * cpu_operator_cost;
 			pg_exprs++;
 			for (int k = 0; k < it.nin; k++)
-				if (it.col[k].src == SV6SRC_ATTR && it.col[k].attno > 0)
+				if (it.col[k].src == SAGG_SRC_ATTR && it.col[k].attno > 0)
 					*cols = bms_add_member(*cols, it.col[k].attno - FirstLowInvalidHeapAttributeNumber);
 		}
 	return per_row + 2 * Max(pg_exprs - 1, 0) * cpu_operator_cost;
@@ -816,7 +816,7 @@ match_walker(Node *n, double *ops)
 static Cost
 pg_qual_rows_cost(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *ix, const List *vqual, double sel)
 {
-	SiftV6Input in = {.indexoid = ix->indexoid};
+	SiftAggInput in = {.indexoid = ix->indexoid};
 	List	   *pg = NIL;
 	Bitmapset  *cols = NULL;
 	double		ops = 0;
@@ -840,11 +840,11 @@ pg_qual_rows_cost(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *
 	return Min(sel / Max(clauselist_selectivity(root, pg, rel->relid, JOIN_INNER, NULL), sel), 1.0) * ops * cpu_operator_cost;
 }
 
-SiftV6AggPrice
-sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftV6Spec *spec, double groups)
+SiftAggAggPrice
+sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec, double groups)
 {
 	ScanBytes	b;
-	SiftV6AggPrice price;
+	SiftAggAggPrice price;
 	Bitmapset  *filter_leaves = NULL,
 			   *measure_leaves = NULL,
 			   *filter = spec_cols(spec, ix, true, &filter_leaves),
@@ -886,9 +886,9 @@ sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, co
 }
 
 void
-sift_v6_agg_cost(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftV6Spec *spec, double groups, Cost *startup, Cost *total)
+sift_v6_agg_cost(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec, double groups, Cost *startup, Cost *total)
 {
-	const SiftV6AggPrice price = sift_v6_agg_price(root, rel, ix, spec, groups);
+	const SiftAggAggPrice price = sift_v6_agg_price(root, rel, ix, spec, groups);
 
 	sift_agg_choose_workers(&price.in, price.selectivity, false, false, price.open, 0, startup, total);
 }
@@ -929,9 +929,9 @@ sift_v6_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, A
  * keys that vary together many times over (three keys of 11,334 groups are estimated 170,000), and a spill charged on it would refuse a scan five times faster than the normal plan
  */
 Cost
-sift_v6_group_spill_cost(const SiftV6Spec *spec, double groups, double rows, double *need_bytes)
+sift_v6_group_spill_cost(const SiftAggSpec *spec, double groups, double rows, double *need_bytes)
 {
-	const double per_group = sizeof(SiftAggSlot64) + 1 + Max(spec->naggs, 1) * sizeof(V6Acc),
+	const double per_group = sizeof(SiftAggSlot64) + 1 + Max(spec->naggs, 1) * sizeof(AggAcc),
 				budget = (double) get_hash_memory_limit(),
 				held = budget / (per_group * SIFT_AGG_GROUP_HEADROOM),
 				spilled = groups > held ? rows * (1.0 - held / groups) : 0,

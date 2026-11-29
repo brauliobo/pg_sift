@@ -51,21 +51,21 @@ typedef struct Piece
 	double		rows;
 } Piece;
 
-struct SiftV6Sweep
+struct SiftAggSweep
 {
-	const SiftV6Spec *spec;
-	SiftV6SweepLead lead;
+	const SiftAggSpec *spec;
+	SiftAggSweepLead lead;
 	TupleDesc	desc;
 	MemoryContext cx;
 	const SiftStoreParOps *par;
-	SiftV6Scan *scan;
+	SiftAggScan *scan;
 	SiftF2ParPlan plan;
 	Unit	   *unit;
 	Place	   *front;			/* front[b]: the start of unit b + 1, the rows of band b lie below it */
 	uint32		n;
 	uint32		read;			/* the units read */
 	uint32		emit;			/* the next band to give */
-	SiftV6Group **band;
+	SiftAggGroup **band;
 	MemoryContext *bcx;
 	int64		out;			/* the band the caller holds, -1: none */
 	uint64		spills;
@@ -84,7 +84,7 @@ place_cmp(Place a, Place b)
 }
 
 static Place
-value_place(const SiftV6Sweep *w, int64 v)
+value_place(const SiftAggSweep *w, int64 v)
 {
 	const uint64 u = (uint64) v ^ (UINT64CONST(1) << 63);
 
@@ -92,7 +92,7 @@ value_place(const SiftV6Sweep *w, int64 v)
 }
 
 static Place
-null_place(const SiftV6Sweep *w)
+null_place(const SiftAggSweep *w)
 {
 	return (Place) {.tier = w->lead.nulls_first ? 0 : 2};
 }
@@ -107,7 +107,7 @@ place_d(Place p)
 
 /* The value of the lead for a value of its column: the bin of it, or itself; false when the bin of it raises */
 static bool
-lead_value(const SiftV6Sweep *w, int64 v, int64 *out)
+lead_value(const SiftAggSweep *w, int64 v, int64 *out)
 {
 	*out = v;
 	return w->lead.bin == NULL || sift_datebin_row(v, w->lead.bin->origin, w->lead.bin->stride_us, out) == SDB_OK;
@@ -115,7 +115,7 @@ lead_value(const SiftV6Sweep *w, int64 v, int64 *out)
 
 /* The lowest and the highest place of two values of the lead */
 static void
-places_of(const SiftV6Sweep *w, int64 a, int64 b, Place *lo, double *dlo, double *dhi)
+places_of(const SiftAggSweep *w, int64 a, int64 b, Place *lo, double *dlo, double *dhi)
 {
 	const Place pa = value_place(w, a),
 				pb = value_place(w, b);
@@ -126,7 +126,7 @@ places_of(const SiftV6Sweep *w, int64 a, int64 b, Place *lo, double *dlo, double
 }
 
 static void
-unit_of(const SiftV6Sweep *w, const SiftUnitZone *z, Unit *u)
+unit_of(const SiftAggSweep *w, const SiftUnitZone *z, Unit *u)
 {
 	const uint32 nnull = Min(z->nnull, z->rows - Min(z->loose, z->rows));
 	const bool	vals = nnull + z->loose < z->rows;
@@ -249,7 +249,7 @@ sweep_pays(Unit *u, uint32 n)
 
 /* The units in the order of their starts, when the sweep pays: no value of the lead holds more rows than a unit, and sweep_pays */
 static bool
-units_take(SiftV6Sweep *w, const SiftUnitZone *zones, uint32 n)
+units_take(SiftAggSweep *w, const SiftUnitZone *zones, uint32 n)
 {
 	uint32		i = 0,
 				most = 0;
@@ -278,14 +278,14 @@ units_take(SiftV6Sweep *w, const SiftUnitZone *zones, uint32 n)
 	for (i = 0; i + 1 < n; i++)
 		w->front[i] = w->unit[i + 1].lo;
 	w->front[n - 1] = (Place) {.tier = 3};
-	w->band = palloc0(n * sizeof(SiftV6Group *));
+	w->band = palloc0(n * sizeof(SiftAggGroup *));
 	w->bcx = palloc0(n * sizeof(MemoryContext));
 	return true;
 }
 
 /* The band of a place: the first not yet final whose front lies above it (a row of the unit being read lies at or past its start) */
 static uint32
-band_of(const SiftV6Sweep *w, Place p)
+band_of(const SiftAggSweep *w, Place p)
 {
 	uint32		lo = w->read,
 				hi = w->n - 1;
@@ -302,8 +302,8 @@ band_of(const SiftV6Sweep *w, Place p)
 	return lo;
 }
 
-static SiftV6Group *
-band_group(SiftV6Sweep *w, uint32 b)
+static SiftAggGroup *
+band_group(SiftAggSweep *w, uint32 b)
 {
 	if (w->band[b] == NULL)
 	{
@@ -322,7 +322,7 @@ vec_int(const SiftVec *v, uint32 r)
 
 /* The rows of the bitmap left whose band is b, out of left, as the selection of the batch to the band */
 static void
-take_band(SiftV6Sweep *w, uint64 *left, uint32 b, uint16 n_raw)
+take_band(SiftAggSweep *w, uint64 *left, uint32 b, uint16 n_raw)
 {
 	memset(w->sub.mask, 0, sizeof(w->sub.mask));
 	w->sub.n_raw = n_raw;
@@ -345,7 +345,7 @@ take_band(SiftV6Sweep *w, uint64 *left, uint32 b, uint16 n_raw)
 static void
 route(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
 {
-	SiftV6Sweep *w = arg;
+	SiftAggSweep *w = arg;
 	const SiftVec *v = w->lead.key >= 0 ? keyvec[w->lead.key] : argvec[w->lead.agg];
 	uint64		left[SIFT_VEC_WORDS] = {0};
 	SiftBatchIter it;
@@ -369,7 +369,7 @@ route(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const 
 }
 
 static void
-read_unit(SiftV6Sweep *w)
+read_unit(SiftAggSweep *w)
 {
 	const Unit *u = &w->unit[w->read];
 	MemoryContext old = MemoryContextSwitchTo(w->cx);
@@ -379,13 +379,13 @@ read_unit(SiftV6Sweep *w)
 	w->read++;
 }
 
-SiftV6Sweep *
-sift_v6_sweep_begin(const SiftV6Spec *spec, const SiftV6ScanSrc *src, Snapshot snap, SiftV6ScanStats *stats, TupleDesc desc, const SiftV6SweepLead *lead)
+SiftAggSweep *
+sift_v6_sweep_begin(const SiftAggSpec *spec, const SiftAggScanSrc *src, Snapshot snap, SiftAggScanStats *stats, TupleDesc desc, const SiftAggSweepLead *lead)
 {
 	const SiftStoreParOps *par = src->ops->par;
 	MemoryContext cx,
 				old;
-	SiftV6Sweep *w;
+	SiftAggSweep *w;
 	SiftUnitZone *zones;
 	uint32		n = 0;
 
@@ -394,8 +394,8 @@ sift_v6_sweep_begin(const SiftV6Spec *spec, const SiftV6ScanSrc *src, Snapshot s
 	/* MEM[MEM-AGG-25]: agg transient contexts: the sweep of a scan, its plan, its units and the scan of its source */
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg sweep");
 	old = MemoryContextSwitchTo(cx);
-	w = sift_palloc0_aligned(SiftV6Sweep, 1);
-	*w = (SiftV6Sweep) {.spec = spec,.lead = *lead,.desc = desc,.cx = cx,.par = par,.out = -1};
+	w = sift_palloc0_aligned(SiftAggSweep, 1);
+	*w = (SiftAggSweep) {.spec = spec,.lead = *lead,.desc = desc,.cx = cx,.par = par,.out = -1};
 	w->scan = par->begin(spec, src->heap, src->index, src->keys, src->nkeys, src->quals, snap, stats, NULL, route, w);
 	par->plan(w->scan, &w->plan);
 	for (uint32 r = 0; r < w->plan.nrefs; r++)
@@ -414,8 +414,8 @@ sift_v6_sweep_begin(const SiftV6Spec *spec, const SiftV6ScanSrc *src, Snapshot s
 	return w;
 }
 
-SiftV6Group *
-sift_v6_sweep_next(SiftV6Sweep *w)
+SiftAggGroup *
+sift_v6_sweep_next(SiftAggSweep *w)
 {
 	SIFT_INVARIANT(w->out < 0, "the band of a sweep is handed back before the next");
 	for (;;)
@@ -437,7 +437,7 @@ sift_v6_sweep_next(SiftV6Sweep *w)
 }
 
 static void
-band_free(SiftV6Sweep *w, uint32 b)
+band_free(SiftAggSweep *w, uint32 b)
 {
 	uint64		puts,
 				bytes;
@@ -450,7 +450,7 @@ band_free(SiftV6Sweep *w, uint32 b)
 }
 
 void
-sift_v6_sweep_done(SiftV6Sweep *w, SiftV6Group *g)
+sift_v6_sweep_done(SiftAggSweep *w, SiftAggGroup *g)
 {
 	SIFT_INVARIANT(w->out >= 0 && w->band[w->out] == g, "the band handed back is the one the sweep gave");
 	band_free(w, (uint32) w->out);
@@ -458,25 +458,25 @@ sift_v6_sweep_done(SiftV6Sweep *w, SiftV6Group *g)
 }
 
 double
-sift_v6_sweep_rows(const SiftV6Sweep *w)
+sift_v6_sweep_rows(const SiftAggSweep *w)
 {
 	return w->rows;
 }
 
 uint32
-sift_v6_sweep_units(const SiftV6Sweep *w)
+sift_v6_sweep_units(const SiftAggSweep *w)
 {
 	return w->read;
 }
 
 uint64
-sift_v6_sweep_spills(const SiftV6Sweep *w)
+sift_v6_sweep_spills(const SiftAggSweep *w)
 {
 	return w->spills;
 }
 
 void
-sift_v6_sweep_end(SiftV6Sweep *w)
+sift_v6_sweep_end(SiftAggSweep *w)
 {
 	for (uint32 b = 0; b < w->n; b++)
 		if (w->band[b] != NULL)
@@ -486,13 +486,13 @@ sift_v6_sweep_end(SiftV6Sweep *w)
 }
 
 bool
-sift_v6_sweep_lead_col(const SiftV6Spec *spec, const SiftV6Col *c, int key, SiftV6SweepLead *lead)
+sift_v6_sweep_lead_col(const SiftAggSpec *spec, const SiftAggCol *c, int key, SiftAggSweepLead *lead)
 {
-	const SiftV6Class cls = sift_v6_class(c->typid);
+	const SiftAggClass cls = sift_v6_class(c->typid);
 
-	if (c->src != SV6SRC_ATTR || c->attno <= 0 || c->jleaf != 0 || c->jmember != 0 || c->derive != 0 || c->scale != 0 || (cls != SV6C_I32 && cls != SV6C_I64))
+	if (c->src != SAGG_SRC_ATTR || c->attno <= 0 || c->jleaf != 0 || c->jmember != 0 || c->derive != 0 || c->scale != 0 || (cls != SAGG_C_I32 && cls != SAGG_C_I64))
 		return false;
-	*lead = (SiftV6SweepLead) {.key = key,.agg = -1,.attno = (AttrNumber) c->attno};
+	*lead = (SiftAggSweepLead) {.key = key,.agg = -1,.attno = (AttrNumber) c->attno};
 	for (int i = 0; key >= 0 && i < spec->nbins; i++)
 		if (spec->bin[i].key == key)
 		{

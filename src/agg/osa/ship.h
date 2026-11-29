@@ -11,12 +11,12 @@
 /* Whether the scan can hand the inputs of a over between participants */
 extern bool sift_v6_osa_shippable(const Aggref *a);
 /* The values of every group of ga taken out of its count and its sort, as the pairs of each group; its inputs start over empty */
-extern void v6_osa_hold(V6Gen *gen, V6GenAgg *ga);
+extern void v6_osa_hold(AggGen *gen, AggGenAgg *ga);
 /* The pairs of group sid (held) as bytes of its record */
-extern void v6_osa_put(V6GenAgg *ga, uint32 sid, StringInfo buf);
+extern void v6_osa_put(AggGenAgg *ga, uint32 sid, StringInfo buf);
 /* The pairs of a record into the group of state dst; the tail after them */
-extern const char *v6_osa_take(V6Gen *gen, V6GenAgg *ga, V6Acc *dst, const char *tail);
+extern const char *v6_osa_take(AggGen *gen, AggGenAgg *ga, AggAcc *dst, const char *tail);
 /* The held pairs are gone: the records went out */
-extern void v6_osa_release(V6GenAgg *ga);
+extern void v6_osa_release(AggGenAgg *ga);
 
 #endif							/* SIFT_AGG_OSA_SHIP_H */

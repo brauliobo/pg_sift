@@ -26,7 +26,7 @@ static int	nchecks;
 
 /* the pipe of a compute thread never reaches the groups of the backend */
 void
-sift_v6_group_update(SiftV6Group *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
+sift_v6_group_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
 {
 	SIFT_CHECK(false);
 }
@@ -99,7 +99,7 @@ free_fact(Fact *f)
 
 /* A dimension of NDIM_ROWS keys, each `copies` times (copies > 1: a key more than once), with payload g (int, NULL for some) and name (text, short and long, NULL for some) */
 static Dim *
-make_dim(int copies, SiftV6JoinMode mode)
+make_dim(int copies, SiftAggJoinMode mode)
 {
 	Dim		   *d = calloc(1, sizeof(Dim));
 	SiftStarShape sh = {.mode = mode,.nkeys = 1,.npay = 2,.budget = UINT64_MAX};
@@ -136,37 +136,37 @@ make_dim(int copies, SiftV6JoinMode mode)
 
 typedef struct Stmt
 {
-	SiftV6Spec	spec;
-	SiftV6Ext	ext;
-	SiftV6Pipe *pipe;
+	SiftAggSpec	spec;
+	SiftAggExt	ext;
+	SiftAggPipe *pipe;
 	SiftParWordShape sh;
 	bool		text_key;
 } Stmt;
 
-static const SiftV6Col fact_col[3] = {{.attno = 1,.typid = INT8OID}, {.attno = 2,.typid = INT4OID}, {.attno = 3,.typid = INT4OID}};
+static const SiftAggCol fact_col[3] = {{.attno = 1,.typid = INT8OID}, {.attno = 2,.typid = INT4OID}, {.attno = 3,.typid = INT4OID}};
 
 /* keys: the payload g of the dimension and the second fact column (or the text payload alone); aggregates: count(*), sum(measure), count(measure) */
 static Stmt *
-make_stmt(Dim *d, SiftV6JoinMode mode, bool text_key, bool with_count)
+make_stmt(Dim *d, SiftAggJoinMode mode, bool text_key, bool with_count)
 {
 	Stmt	   *st = calloc(1, sizeof(Stmt));
-	SiftV6Spec *sp = &st->spec;
+	SiftAggSpec *sp = &st->spec;
 	SiftVecType ftype[3] = {SVEC_I64, SVEC_I64, SVEC_I64};
 
 	st->text_key = text_key;
 	sp->ext = &st->ext;
 	st->ext.ndims = 1;
-	st->ext.dim[0] = (SiftV6XDim) {.mode = mode,.nkeys = 1,.fatt = {1},.ftype = {INT8OID},.ktype = {INT8OID},.npay = 2,.ptype = {INT4OID, TEXTOID}};
-	sp->key = calloc(2, sizeof(SiftV6Col));
+	st->ext.dim[0] = (SiftAggXDim) {.mode = mode,.nkeys = 1,.fatt = {1},.ftype = {INT8OID},.ktype = {INT8OID},.npay = 2,.ptype = {INT4OID, TEXTOID}};
+	sp->key = calloc(2, sizeof(SiftAggCol));
 	sp->nkeys = text_key ? 1 : 2;
-	sp->key[0] = text_key ? (SiftV6Col) {.src = SV6SRC_DIM,.dim = 0,.slot = 1,.typid = TEXTOID} : (SiftV6Col) {.src = SV6SRC_DIM,.dim = 0,.slot = 0,.typid = INT4OID};
+	sp->key[0] = text_key ? (SiftAggCol) {.src = SAGG_SRC_DIM,.dim = 0,.slot = 1,.typid = TEXTOID} : (SiftAggCol) {.src = SAGG_SRC_DIM,.dim = 0,.slot = 0,.typid = INT4OID};
 	sp->key[1] = fact_col[1];
-	sp->agg = calloc(3, sizeof(SiftV6Agg));
+	sp->agg = calloc(3, sizeof(SiftAggCall));
 	sp->naggs = with_count ? 3 : 2;
-	sp->agg[0] = (SiftV6Agg) {.kind = SV6_COUNT_STAR};
-	sp->agg[1] = (SiftV6Agg) {.kind = SV6_SUM,.arg = fact_col[2]};
+	sp->agg[0] = (SiftAggCall) {.kind = SAGG_COUNT_STAR};
+	sp->agg[1] = (SiftAggCall) {.kind = SAGG_SUM,.arg = fact_col[2]};
 	if (with_count)
-		sp->agg[2] = (SiftV6Agg) {.kind = SV6_COUNT,.arg = fact_col[2]};
+		sp->agg[2] = (SiftAggCall) {.kind = SAGG_COUNT,.arg = fact_col[2]};
 	SIFT_CHECK(sift_par_star_shape(sp, &st->sh));
 	st->pipe = sift_v6_pipe_new(CurrentMemoryContext, sp, NULL, NULL, 3, ftype);
 	st->pipe->dim[0] = &d->table;
@@ -260,7 +260,7 @@ merged(Vec *in, int n)
 #define SIGN	(UINT64CONST(1) << 63)
 
 static Vec
-reference(const Fact *f, const Dim *d, const Stmt *st, SiftV6JoinMode mode)
+reference(const Fact *f, const Dim *d, const Stmt *st, SiftAggJoinMode mode)
 {
 	Vec			v = {0},
 				out;
@@ -275,7 +275,7 @@ reference(const Fact *f, const Dim *d, const Stmt *st, SiftV6JoinMode mode)
 		for (int j = 0; j < d->n && !f->isnull[0][i]; j++)
 			if (d->key[j] == f->k[0][i])
 				match[nmatch++] = j;
-		if (nmatch == 0 && mode != SV6J_LEFT_EQUI)
+		if (nmatch == 0 && mode != SAGG_J_LEFT_EQUI)
 			continue;
 		for (int q = 0; q < Max(nmatch, 1); q++)
 		{
@@ -406,7 +406,7 @@ same(const Vec *a, const Vec *b)
 }
 
 static void
-check_parity(SiftV6JoinMode mode, int copies, bool text_key, bool with_count, bool null_measure, const char *what)
+check_parity(SiftAggJoinMode mode, int copies, bool text_key, bool with_count, bool null_measure, const char *what)
 {
 	Fact	   *f = make_fact(null_measure);
 	Dim		   *d = make_dim(copies, mode);
@@ -435,8 +435,8 @@ static void
 check_scan(bool null_measure, int copies, int expect_code)
 {
 	Fact	   *f = make_fact(null_measure);
-	Dim		   *d = make_dim(copies, SV6J_INNER_EQUI);
-	Stmt	   *st = make_stmt(d, SV6J_INNER_EQUI, false, true);
+	Dim		   *d = make_dim(copies, SAGG_J_INNER_EQUI);
+	Stmt	   *st = make_stmt(d, SAGG_J_INNER_EQUI, false, true);
 	SiftParStar *star = sift_par_star_new(CurrentMemoryContext, &st->sh, st->pipe, 1);
 	SiftParCol	col[3];
 	SiftParGroupBatch out = {0};
@@ -462,15 +462,15 @@ int
 main(void)
 {
 	pgshim_keep();
-	check_parity(SV6J_INNER_EQUI, 1, false, false, false, "inner, int keys");
-	check_parity(SV6J_INNER_EQUI, 1, false, true, false, "inner, int keys, count(col)");
-	check_parity(SV6J_LEFT_EQUI, 1, false, true, false, "left, int keys");
-	check_parity(SV6J_INNER_EQUI, 1, true, true, false, "inner, text key");
-	check_parity(SV6J_LEFT_EQUI, 1, true, false, false, "left, text key");
-	check_parity(SV6J_INNER_EQUI, 2, false, true, false, "inner, a key twice in the dimension");
-	check_parity(SV6J_LEFT_EQUI, 3, true, true, false, "left, a key three times, text key");
-	check_parity(SV6J_INNER_EQUI, 1, false, true, true, "inner, NULL measures counted and summed");
-	check_parity(SV6J_LEFT_EQUI, 1, true, true, true, "left, text key, NULL measures counted and summed");
+	check_parity(SAGG_J_INNER_EQUI, 1, false, false, false, "inner, int keys");
+	check_parity(SAGG_J_INNER_EQUI, 1, false, true, false, "inner, int keys, count(col)");
+	check_parity(SAGG_J_LEFT_EQUI, 1, false, true, false, "left, int keys");
+	check_parity(SAGG_J_INNER_EQUI, 1, true, true, false, "inner, text key");
+	check_parity(SAGG_J_LEFT_EQUI, 1, true, false, false, "left, text key");
+	check_parity(SAGG_J_INNER_EQUI, 2, false, true, false, "inner, a key twice in the dimension");
+	check_parity(SAGG_J_LEFT_EQUI, 3, true, true, false, "left, a key three times, text key");
+	check_parity(SAGG_J_INNER_EQUI, 1, false, true, true, "inner, NULL measures counted and summed");
+	check_parity(SAGG_J_LEFT_EQUI, 1, true, true, true, "left, text key, NULL measures counted and summed");
 	check_scan(false, 1, 0);
 	check_scan(true, 1, 0);
 	check_scan(false, 4, SIFT_ERR_ARENA_FULL);

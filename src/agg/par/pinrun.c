@@ -21,15 +21,15 @@
 #define STATE_MIN		(8u << 20)
 #define SINK_MIN_BYTES	(1u << 20)
 
-struct SiftV6PinRun
+struct SiftAggPinRun
 {
-	SiftV6PinDesc d;
-	const SiftV6Spec *spec;
-	SiftV6ScanStats *stats;
+	SiftAggPinDesc d;
+	const SiftAggSpec *spec;
+	SiftAggScanStats *stats;
 	Relation	index;
 	SiftPinWin *win;
 	SiftParGroup *grp;
-	SiftV6GSink *sink;
+	SiftAggGSink *sink;
 	uint32		fed;
 	uint32		npending;
 	uint32	   *pending;		/* the granules a thread left to the leader */
@@ -43,7 +43,7 @@ struct SiftV6PinRun
 static void
 pin_emit(void *arg, int worker, const SiftParGroupRow *row)
 {
-	sift_v6_gsink_emit(((SiftV6PinRun *) arg)->sink, worker, row);
+	sift_v6_gsink_emit(((SiftAggPinRun *) arg)->sink, worker, row);
 }
 
 /* ---- a thread ---- */
@@ -51,7 +51,7 @@ pin_emit(void *arg, int worker, const SiftParGroupRow *row)
 static bool
 pin_fill(void *arg, int worker, uint32 lo, uint32 hi, SiftArena *scratch, SiftParGroupBatch *out, SiftErr *err)
 {
-	SiftV6PinRun *r = arg;
+	SiftAggPinRun *r = arg;
 
 	if (!r->d.fill(r->d.arg, worker, sift_pin_win_slot(r->win, lo), scratch, out, err))
 		return false;
@@ -64,7 +64,7 @@ pin_fill(void *arg, int worker, uint32 lo, uint32 hi, SiftArena *scratch, SiftPa
 static bool
 op_feed(void *vr, uint32 item)
 {
-	SiftV6PinRun *r = vr;
+	SiftAggPinRun *r = vr;
 	const bool	fed = sift_pin_win_feed(r->win, item, item);
 
 	r->fed += fed;
@@ -74,13 +74,13 @@ op_feed(void *vr, uint32 item)
 static void
 op_release(void *vr, uint32 item)
 {
-	sift_pin_win_release(((SiftV6PinRun *) vr)->win, item);
+	sift_pin_win_release(((SiftAggPinRun *) vr)->win, item);
 }
 
 static void
 op_fallback(void *vr, uint32 item)
 {
-	SiftV6PinRun *r = vr;
+	SiftAggPinRun *r = vr;
 
 	r->pending[r->npending++] = item;
 }
@@ -88,40 +88,40 @@ op_fallback(void *vr, uint32 item)
 static bool
 op_phase1(void *vr, int t, uint32 lo, uint32 hi, SiftArena *scratch, uint32 *done, SiftErr *err)
 {
-	return sift_par_group_ops.phase1(((SiftV6PinRun *) vr)->grp, t, lo, hi, scratch, done, err);
+	return sift_par_group_ops.phase1(((SiftAggPinRun *) vr)->grp, t, lo, hi, scratch, done, err);
 }
 
 static bool
 op_seal(void *vr, uint32 *nparts, SiftErr *err)
 {
-	return sift_par_group_ops.seal(((SiftV6PinRun *) vr)->grp, nparts, err);
+	return sift_par_group_ops.seal(((SiftAggPinRun *) vr)->grp, nparts, err);
 }
 
 static bool
 op_phase2(void *vr, int t, uint32 part, SiftArena *work, SiftErr *err)
 {
-	return sift_par_group_ops.phase2(((SiftV6PinRun *) vr)->grp, t, part, work, err);
+	return sift_par_group_ops.phase2(((SiftAggPinRun *) vr)->grp, t, part, work, err);
 }
 
 static void
 op_finish(void *vr)
 {
-	sift_par_group_ops.finish(((SiftV6PinRun *) vr)->grp);
+	sift_par_group_ops.finish(((SiftAggPinRun *) vr)->grp);
 }
 
 static void
 op_overflow(void *vr, const SiftParRange *left, uint32 nleft)
 {
-	sift_par_group_ops.overflow_drain(((SiftV6PinRun *) vr)->grp, left, nleft);
+	sift_par_group_ops.overflow_drain(((SiftAggPinRun *) vr)->grp, left, nleft);
 }
 
 static const SiftParOps pin_ops = {.feed_slot = op_feed,.release_slot = op_release,.fallback_item = op_fallback,.phase1 = op_phase1,.seal = op_seal,.phase2 = op_phase2,
 	.finish = op_finish,.overflow_drain = op_overflow};
 
-SiftV6PinRun *
-sift_v6_pinrun_new(const SiftV6PinDesc *d, const SiftV6Spec *spec, SiftV6ScanStats *stats, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg)
+SiftAggPinRun *
+sift_v6_pinrun_new(const SiftAggPinDesc *d, const SiftAggSpec *spec, SiftAggScanStats *stats, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg)
 {
-	SiftV6PinRun *r = palloc0(sizeof(SiftV6PinRun));
+	SiftAggPinRun *r = palloc0(sizeof(SiftAggPinRun));
 
 	r->d = *d;
 	r->spec = spec;
@@ -132,20 +132,20 @@ sift_v6_pinrun_new(const SiftV6PinDesc *d, const SiftV6Spec *spec, SiftV6ScanSta
 }
 
 SiftPinWin *
-sift_v6_pinrun_window(SiftV6PinRun *r)
+sift_v6_pinrun_window(SiftAggPinRun *r)
 {
 	return r->win;
 }
 
 static void
-replay_items(SiftV6PinRun *r, const uint32 *items, uint32 n)
+replay_items(SiftAggPinRun *r, const uint32 *items, uint32 n)
 {
 	for (uint32 i = 0; i < n; i++)
 		sift_pin_win_replay(r->win, items[i]);
 }
 
 static void
-replay_from(SiftV6PinRun *r, uint32 first)
+replay_from(SiftAggPinRun *r, uint32 first)
 {
 	for (uint32 i = first; i < sift_pin_win_items(r->win); i++)
 		sift_pin_win_replay(r->win, i);
@@ -156,7 +156,7 @@ replay_from(SiftV6PinRun *r, uint32 first)
  * arenas (the planner's number of groups is no bound of either: a window of rows holds at most that many groups, and a state arena that fills hands what it folded to the scan)
  */
 static bool
-arenas_fit(const SiftV6PinRun *r, int nthreads, size_t *state, size_t *sink)
+arenas_fit(const SiftAggPinRun *r, int nthreads, size_t *state, size_t *sink)
 {
 	const SiftParGroupSpec *gs = &r->d.gs;
 	const uint64 rows = sift_pin_win_rows(r->win);
@@ -176,7 +176,7 @@ arenas_fit(const SiftV6PinRun *r, int nthreads, size_t *state, size_t *sink)
 }
 
 static void
-run_threads(SiftV6PinRun *r, int nthreads, size_t state, size_t sink)
+run_threads(SiftAggPinRun *r, int nthreads, size_t state, size_t sink)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg v6 pin run");
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -223,7 +223,7 @@ run_threads(SiftV6PinRun *r, int nthreads, size_t state, size_t sink)
 }
 
 void
-sift_v6_pinrun_end(SiftV6PinRun *r)
+sift_v6_pinrun_end(SiftAggPinRun *r)
 {
 	const uint32 items = sift_pin_win_items(r->win);
 	const int	nthreads = Min(sift_par_pool_threads(), (int) Max(items, 1));
@@ -284,18 +284,18 @@ sift_v6_pin_slot_cols(const SiftPinSlot *sl, SiftArena *a, SiftErr *err, const i
 }
 
 void
-sift_v6_pin_fold_row(SiftV6Group *g, const SiftV6Spec *spec, const SiftParGroupRow *row, const int64 *key, const SiftV6StrIn *str, uint64 key_nulls, const SiftParWordShape *sh)
+sift_v6_pin_fold_row(SiftAggGroup *g, const SiftAggSpec *spec, const SiftParGroupRow *row, const int64 *key, const SiftAggStrIn *str, uint64 key_nulls, const SiftParWordShape *sh)
 {
-	SiftV6AccIn acc[SIFT_PAR_WORD_AGGS];
+	SiftAggAccIn acc[SIFT_PAR_WORD_AGGS];
 	int			m = 0;
 
 	Assert(spec->naggs <= lengthof(acc));
 	for (int j = 0; j < spec->naggs; j++)
 	{
 		const int	n_at = sh != NULL ? sh->n_slot[j] : -1,
-					v_at = sh != NULL ? sh->v_slot[j] : spec->agg[j].kind == SV6_SUM || spec->agg[j].kind == SV6_AVG ? m++ : -1;
+					v_at = sh != NULL ? sh->v_slot[j] : spec->agg[j].kind == SAGG_SUM || spec->agg[j].kind == SAGG_AVG ? m++ : -1;
 
-		acc[j] = (SiftV6AccIn) {.n = (int64) (n_at >= 0 ? row->sum[n_at] : row->count)};
+		acc[j] = (SiftAggAccIn) {.n = (int64) (n_at >= 0 ? row->sum[n_at] : row->count)};
 		if (v_at >= 0)
 		{
 			acc[j].v0 = row->sum[v_at];
@@ -306,10 +306,10 @@ sift_v6_pin_fold_row(SiftV6Group *g, const SiftV6Spec *spec, const SiftParGroupR
 }
 
 void
-sift_v6_pin_fold_words(SiftV6Group *g, const SiftV6Spec *spec, const SiftParWordShape *sh, const SiftParGroupRow *row)
+sift_v6_pin_fold_words(SiftAggGroup *g, const SiftAggSpec *spec, const SiftParWordShape *sh, const SiftParGroupRow *row)
 {
 	int64		key[SIFT_AGG_MAX_KEYS] = {0};
-	SiftV6StrIn str[SIFT_AGG_MAX_KEYS] = {{0}};
+	SiftAggStrIn str[SIFT_AGG_MAX_KEYS] = {{0}};
 	uint64		nulls = 0;
 
 	for (int i = 0; i < sh->nk; i++)
@@ -319,7 +319,7 @@ sift_v6_pin_fold_words(SiftV6Group *g, const SiftV6Spec *spec, const SiftParWord
 
 		nulls |= (uint64) null << i;
 		if (text)
-			str[i] = (SiftV6StrIn) {(const char *) row->str[i].p, row->str[i].len};
+			str[i] = (SiftAggStrIn) {(const char *) row->str[i].p, row->str[i].len};
 		else
 			key[i] = null ? 0 : (int64) (row->key[i] ^ (UINT64CONST(1) << 63));
 	}
@@ -327,14 +327,14 @@ sift_v6_pin_fold_words(SiftV6Group *g, const SiftV6Spec *spec, const SiftParWord
 }
 
 bool
-sift_v6_pin_wanted(const SiftV6Spec *spec)
+sift_v6_pin_wanted(const SiftAggSpec *spec)
 {
 	return sift_par_pool_threads() > 1 && spec->jmembers == NIL && sift_v6_tseries_wanted(spec);
 }
 
-SiftV6PinRun *
-sift_v6_pin_begin(const SiftV6Spec *spec, SiftV6Group *g, SiftV6ScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg,
-				  const SiftV6Pipe *pipe, const SiftV6PinCol *cols, int ncols)
+SiftAggPinRun *
+sift_v6_pin_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg,
+				  const SiftAggPipe *pipe, const SiftAggPinCol *cols, int ncols)
 {
 	if (sift_par_pool_threads() < 2 || spec->jmembers != NIL)
 		return NULL;

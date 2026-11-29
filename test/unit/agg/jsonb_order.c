@@ -34,7 +34,7 @@ test_prefix_operator_filter(void)
 	Var			v = {.xpr.type = T_Var,.varattno = 1};
 	OpExpr		op = {.xpr.type = T_OpExpr,.args = list_of(1, (void *[]) {&v})};
 	List	   *quals = list_of(1, (void *[]) {&op});
-	SiftV6Spec	s = {.filter = list_of(1, (void *[]) {quals})};
+	SiftAggSpec	s = {.filter = list_of(1, (void *[]) {quals})};
 
 	SIFT_CHECK(!filter_is_presence(&s, 1, NULL));
 	list_free_all(s.filter);

@@ -42,29 +42,29 @@ typedef struct StoreScan
 	Oid			relid;
 	bool		is_table;
 	SiftStoreSchema schema;
-	SiftV6Input in;
+	SiftAggInput in;
 	int			nreq;
 	Oid			outfn[SIFT_AGG_MAX_COLS];
 } StoreScan;
 
-static SiftV6Class
+static SiftAggClass
 class_of(const SiftStoreAtt *a)
 {
 	switch (a->vec_type)
 	{
 		case SVEC_BOOL:
-			return SV6C_BOOL;
+			return SAGG_C_BOOL;
 		case SVEC_I32:
-			return SV6C_I32;
+			return SAGG_C_I32;
 		case SVEC_I64:
 		case SVEC_NUM64:
-			return SV6C_I64;
+			return SAGG_C_I64;
 		case SVEC_F64:
-			return SV6C_F64;
+			return SAGG_C_F64;
 		case SVEC_STRVIEW:
-			return SV6C_TEXT;
+			return SAGG_C_TEXT;
 		default:
-			return SV6C_DATUM;
+			return SAGG_C_DATUM;
 	}
 }
 
@@ -84,7 +84,7 @@ ops_of(Oid relid, bool is_table)
 /* ---- the quals ---- */
 
 /* column > value, over an integer attribute of the input */
-static SiftV6Vexpr *
+static SiftAggVexpr *
 quals_gt(StoreScan *sc, int att, int64 value)
 {
 	const SiftStoreAtt *a = &sc->schema.atts[att - 1];
@@ -92,7 +92,7 @@ quals_gt(StoreScan *sc, int att, int64 value)
 	Var		   *var = makeVar(1, sc->is_table ? att : sc->in.keys[att - 1], a->typid, -1, InvalidOid, 0);
 	Const	   *c = makeConst(a->typid, -1, InvalidOid, a->typid == INT2OID ? 2 : a->typid == INT4OID ? 4 : 8, d, false, true);
 	OpExpr	   *op = (OpExpr *) make_opclause(OpernameGetOprid(list_make1(makeString(">")), a->typid, a->typid), BOOLOID, false, (Expr *) var, (Expr *) c, InvalidOid, InvalidOid);
-	SiftV6Vexpr *out = palloc0(sizeof(SiftV6Vexpr));
+	SiftAggVexpr *out = palloc0(sizeof(SiftAggVexpr));
 	bool		ok;
 
 	set_opfuncid(op);
@@ -149,7 +149,7 @@ datum_text(StoreScan *sc, int i, Datum d)
 }
 
 static ArrayType *
-row_values(StoreScan *sc, const SiftV6Batch *b, int r)
+row_values(StoreScan *sc, const SiftAggBatch *b, int r)
 {
 	Datum		vals[SIFT_AGG_MAX_COLS];
 	bool		nulls[SIFT_AGG_MAX_COLS];
@@ -179,7 +179,7 @@ row_values(StoreScan *sc, const SiftV6Batch *b, int r)
 
 /* The same attributes of the heap row the tag names, by the source's own fetch: NULL when it finds none */
 static ArrayType *
-fetched_values(StoreScan *sc, SiftV6Source *src, uint64 tag)
+fetched_values(StoreScan *sc, SiftAggSource *src, uint64 tag)
 {
 	Datum		vals[SIFT_AGG_MAX_COLS];
 	bool		nulls[SIFT_AGG_MAX_COLS];
@@ -219,7 +219,7 @@ scan_start(StoreScan *sc, Oid relid, bool is_table, ArrayType *atts)
 
 		if (!ops->leaf_holds(relid, is_table, want[i], class_of(a)))
 			ereport(ERROR, (errmsg("attribute %d of relation %u is not a leaf the format decodes as class %d", want[i], relid, (int) class_of(a))));
-		sc->in.col[i] = (SiftV6InCol) {.attno = want[i],.typid = a->typid,.type = a->vec_type,.scale = a->scale,.prec = a->prec};
+		sc->in.col[i] = (SiftAggInCol) {.attno = want[i],.typid = a->typid,.type = a->vec_type,.scale = a->scale,.prec = a->prec};
 		getTypeOutputInfo(a->typid, &sc->outfn[i], &out_is_varlena);
 	}
 	sc->in.ncols = sc->nreq;
@@ -236,9 +236,9 @@ sift_test_store_rows(PG_FUNCTION_ARGS)
 	const SiftStoreOps *ops = ops_of(relid, is_table);
 	EState	   *estate = CreateExecutorState();
 	MemoryContext old = MemoryContextSwitchTo(estate->es_query_cxt);
-	SiftV6Vexpr *quals = NULL;
-	SiftV6Source *src;
-	SiftV6Batch b;
+	SiftAggVexpr *quals = NULL;
+	SiftAggSource *src;
+	SiftAggBatch b;
 	int			batch = 0;
 
 	InitMaterializedSRF(fcinfo, 0);

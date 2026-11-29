@@ -12,31 +12,31 @@
 
 /* Counts, sums and averages of integers and numerics, minima and maxima: float sums would add in another order than the rows came in, the others keep what does not add */
 static bool
-fold_agg(const SiftV6Agg *a)
+fold_agg(const SiftAggCall *a)
 {
-	const SiftV6Class c = sift_v6_col_class(&a->arg);
+	const SiftAggClass c = sift_v6_col_class(&a->arg);
 
 	if (a->fclause != 0)
 		return false;
 	switch (a->kind)
 	{
-		case SV6_COUNT_STAR:
-		case SV6_COUNT:
-		case SV6_GROUPING:
+		case SAGG_COUNT_STAR:
+		case SAGG_COUNT:
+		case SAGG_GROUPING:
 			return true;
-		case SV6_SUM:
-		case SV6_AVG:
-			return c == SV6C_I32 || c == SV6C_I64;
-		case SV6_MIN:
-		case SV6_MAX:
-			return c == SV6C_I32 || c == SV6C_I64 || c == SV6C_F64 || c == SV6C_TEXT;
+		case SAGG_SUM:
+		case SAGG_AVG:
+			return c == SAGG_C_I32 || c == SAGG_C_I64;
+		case SAGG_MIN:
+		case SAGG_MAX:
+			return c == SAGG_C_I32 || c == SAGG_C_I64 || c == SAGG_C_F64 || c == SAGG_C_TEXT;
 		default:
 			return false;
 	}
 }
 
 int
-sift_v6_spec_fold_set(const SiftV6Spec *spec)
+sift_v6_spec_fold_set(const SiftAggSpec *spec)
 {
 	if (spec->nsets < 2 || spec->topk > 0)
 		return -1;
@@ -57,14 +57,14 @@ sift_v6_spec_fold_set(const SiftV6Spec *spec)
 
 /* The groups of a set: one for the set of no keys, whose table is never made */
 static uint32
-set_groups(const V6Set *set)
+set_groups(const AggSet *set)
 {
 	return set->nk == 0 ? 1 : set->ht.count;
 }
 
 /* The set with the fewest groups among those summed already that holds every key of set t (a set written twice holds the other) */
 static int
-parent_of(const SiftV6Group *g, int t, const bool *done)
+parent_of(const SiftAggGroup *g, int t, const bool *done)
 {
 	int			best = -1;
 
@@ -76,7 +76,7 @@ parent_of(const SiftV6Group *g, int t, const bool *done)
 }
 
 static void
-fold_into(SiftV6Group *g, const V6Set *from, V6Set *to)
+fold_into(SiftAggGroup *g, const AggSet *from, AggSet *to)
 {
 	const SiftSaltedHT *ht = &from->ht;
 	int			pos[SIFT_AGG_MAX_KEYS];
@@ -94,26 +94,26 @@ fold_into(SiftV6Group *g, const V6Set *from, V6Set *to)
 	for (uint32 i = 0; i < ht->capacity; i++)
 	{
 		int64		key[SIFT_AGG_MAX_KEYS];
-		SiftV6StrIn str[SIFT_AGG_MAX_KEYS];
+		SiftAggStrIn str[SIFT_AGG_MAX_KEYS];
 		uint64		nulls,
 					to_nulls = 0;
-		const V6Acc *src;
-		V6Acc	   *dst;
+		const AggAcc *src;
+		AggAcc	   *dst;
 
 		if (!(ht->ctrl[i] & 0x80))
 			continue;
 		v6g_slot_keys(g, from, ht, &ht->slots[i], key, str, &nulls);
 		for (int k = 0; k < to->nk; k++)
 			to_nulls |= ((nulls >> pos[k]) & 1) << k;
-		src = (const V6Acc *) sift_ht_ext(ht, &ht->slots[i]);
-		dst = to->nk == 0 ? to->plain : (V6Acc *) sift_ht_ext(&to->ht, v6g_slot_of(g, to, &to->ht, key, str, to_nulls));
+		src = (const AggAcc *) sift_ht_ext(ht, &ht->slots[i]);
+		dst = to->nk == 0 ? to->plain : (AggAcc *) sift_ht_ext(&to->ht, v6g_slot_of(g, to, &to->ht, key, str, to_nulls));
 		for (int j = 0; j < g->spec->naggs; j++)
 			v6g_merge_acc(g, &g->spec->agg[j], &dst[j], &src[j]);
 	}
 }
 
 void
-v6g_sets_settle(SiftV6Group *g)
+v6g_sets_settle(SiftAggGroup *g)
 {
 	MemoryContext old;
 	bool	   *done;
@@ -136,7 +136,7 @@ v6g_sets_settle(SiftV6Group *g)
 }
 
 void
-v6g_sets_unfold(SiftV6Group *g)
+v6g_sets_unfold(SiftAggGroup *g)
 {
 	v6g_sets_settle(g);
 	g->fold_off = true;

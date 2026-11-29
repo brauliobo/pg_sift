@@ -649,7 +649,7 @@ dimension_quals(RelOptInfo *dim, const RelOptInfo *lateral, const Index *map)
 
 /* the relation of the sub-select as the node reads it: relation relid, not lateral, planned by sub, with the key columns after the outputs */
 static RelOptInfo *
-dimension_rel(PlannerInfo *root, const RelOptInfo *lateral, Index relid, PlannerInfo *sub, const Ties *t, SiftV6LateralDim *out)
+dimension_rel(PlannerInfo *root, const RelOptInfo *lateral, Index relid, PlannerInfo *sub, const Ties *t, SiftAggLateralDim *out)
 {
 	RelOptInfo *dim = makeNode(RelOptInfo);
 	PathTarget *target = create_empty_pathtarget();
@@ -695,7 +695,7 @@ dimension_rel(PlannerInfo *root, const RelOptInfo *lateral, Index relid, Planner
 }
 
 bool
-sift_v6_lateral_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftV6LateralDim *out)
+sift_v6_lateral_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftAggLateralDim *out)
 {
 	const RangeTblEntry *lrte = planner_rt_fetch(lateral->relid, home);
 	const RangeTblEntry *rte;
@@ -832,7 +832,7 @@ keyed_dim(PlannerInfo *root, RelOptInfo *lateral, Index relid, const RelOptInfo 
 	const RangeTblEntry *frte = planner_rt_fetch(fact->relid, root);
 	Ties		t = {0};
 	List	   *cols;
-	SiftV6LateralDim ld;
+	SiftAggLateralDim ld;
 	PlannerInfo *sub;
 	Path	   *path;
 	const JoinPath *loop;
@@ -897,10 +897,10 @@ gated_probe(const Node *probe, List *gates)
 }
 
 bool
-sift_v6_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftV6JoinShape *sh, int at)
+sift_v6_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftAggJoinShape *sh, int at)
 {
-	SiftV6JoinDim *d = &sh->dim[at];
-	SiftV6LateralDim ld;
+	SiftAggJoinDim *d = &sh->dim[at];
+	SiftAggLateralDim ld;
 	RelOptInfo *keyed;
 
 	if (!sift_v6_lateral_dim(root, home, map, lateral, relid, &ld))

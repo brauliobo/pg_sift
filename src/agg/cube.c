@@ -42,7 +42,7 @@ int_op(Oid func)
 
 /* e is x op k or k op x over the one input of an expression: the line it is */
 static bool
-linear_of(const Expr *e, SiftV6Linear *lin)
+linear_of(const Expr *e, SiftAggLinear *lin)
 {
 	const OpExpr *op = (const OpExpr *) e;
 	const Node *l,
@@ -65,33 +65,33 @@ linear_of(const Expr *e, SiftV6Linear *lin)
 	kv = const_int(k);
 	if (o == '-' && var_left && kv == PG_INT64_MIN)
 		return false;
-	*lin = (SiftV6Linear) {.mul = o == '*' ? kv : o == '-' && !var_left ? -1 : 1,.add = o == '*' ? 0 : o == '+' || !var_left ? kv : -kv,.type = op->opresulttype};
+	*lin = (SiftAggLinear) {.mul = o == '*' ? kv : o == '-' && !var_left ? -1 : 1,.add = o == '*' ? 0 : o == '+' || !var_left ? kv : -kv,.type = op->opresulttype};
 	return true;
 }
 
 bool
-sift_v6_agg_linear(const SiftV6Spec *spec, const SiftV6Agg *a, SiftV6Linear *lin)
+sift_v6_agg_linear(const SiftAggSpec *spec, const SiftAggCall *a, SiftAggLinear *lin)
 {
-	const SiftV6Derive *d;
-	SiftV6PgItem it;
+	const SiftAggDerive *d;
+	SiftAggPgItem it;
 
-	if (a->arg.derive <= 0 || (a->kind != SV6_SUM && a->kind != SV6_AVG))
+	if (a->arg.derive <= 0 || (a->kind != SAGG_SUM && a->kind != SAGG_AVG))
 		return false;
 	d = &spec->derive[a->arg.derive - 1];
 	if (d->kind != SVD_PG_EXPR)
 		return false;
 	sift_v6_pgexpr_item(spec, d, &it);
-	return it.nin == 1 && it.col[0].src == SV6SRC_ATTR && it.col[0].jleaf == 0 && int_type(it.col[0].typid) && linear_of(it.expr, lin);
+	return it.nin == 1 && it.col[0].src == SAGG_SRC_ATTR && it.col[0].jleaf == 0 && int_type(it.col[0].typid) && linear_of(it.expr, lin);
 }
 
 static __int128
-line_at(const SiftV6Linear *lin, int64 x)
+line_at(const SiftAggLinear *lin, int64 x)
 {
 	return (__int128) lin->mul * x + lin->add;
 }
 
 bool
-sift_v6_linear_fits(const SiftV6Linear *lin, int64 lo, int64 hi)
+sift_v6_linear_fits(const SiftAggLinear *lin, int64 lo, int64 hi)
 {
 	const int64 tmin = lin->type == INT2OID ? PG_INT16_MIN : lin->type == INT4OID ? PG_INT32_MIN : PG_INT64_MIN,
 				tmax = lin->type == INT2OID ? PG_INT16_MAX : lin->type == INT4OID ? PG_INT32_MAX : PG_INT64_MAX;
@@ -100,7 +100,7 @@ sift_v6_linear_fits(const SiftV6Linear *lin, int64 lo, int64 hi)
 }
 
 bool
-sift_v6_linear_sum(const SiftV6Linear *lin, SiftI128 sum, int64 n, SiftI128 *out)
+sift_v6_linear_sum(const SiftAggLinear *lin, SiftI128 sum, int64 n, SiftI128 *out)
 {
 	const __int128 s = (__int128) (((unsigned __int128) (uint64) sum.hi << 64) | sum.lo);
 	__int128	r;
@@ -112,29 +112,29 @@ sift_v6_linear_sum(const SiftV6Linear *lin, SiftI128 sum, int64 n, SiftI128 *out
 }
 
 static bool
-agg_cubeable(const SiftV6Spec *spec, const SiftV6Agg *a, bool sketches)
+agg_cubeable(const SiftAggSpec *spec, const SiftAggCall *a, bool sketches)
 {
-	const SiftV6Class cls = sift_v6_class(a->arg.typid);
-	SiftV6Linear lin;
+	const SiftAggClass cls = sift_v6_class(a->arg.typid);
+	SiftAggLinear lin;
 
-	if (a->nxcols != 0 || a->arg.src != SV6SRC_ATTR || a->arg.jleaf > 0)
+	if (a->nxcols != 0 || a->arg.src != SAGG_SRC_ATTR || a->arg.jleaf > 0)
 		return false;
 	if (a->arg.derive > 0)
 		return sift_v6_agg_linear(spec, a, &lin);
 	switch (a->kind)
 	{
-		case SV6_COUNT_STAR:
+		case SAGG_COUNT_STAR:
 			return true;
-		case SV6_COUNT:
+		case SAGG_COUNT:
 			return a->arg.attno > 0;
-		case SV6_SUM:
-		case SV6_AVG:
-		case SV6_MIN:
-		case SV6_MAX:
-			return cls == SV6C_I32 || cls == SV6C_I64 || cls == SV6C_F64;
-		case SV6_COUNT_DISTINCT:
-			return (cls == SV6C_I32 || cls == SV6C_I64 || cls == SV6C_TEXT) && a->arg.typid != NUMERICOID;
-		case SV6_GEN_PG:
+		case SAGG_SUM:
+		case SAGG_AVG:
+		case SAGG_MIN:
+		case SAGG_MAX:
+			return cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_F64;
+		case SAGG_COUNT_DISTINCT:
+			return (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_TEXT) && a->arg.typid != NUMERICOID;
+		case SAGG_GEN_PG:
 			return sketches && sift_v6_agg_sketch(spec, a);
 		default:
 			return false;
@@ -142,19 +142,19 @@ agg_cubeable(const SiftV6Spec *spec, const SiftV6Agg *a, bool sketches)
 }
 
 bool
-sift_v6_key_cubeable(const SiftV6Spec *spec, int i)
+sift_v6_key_cubeable(const SiftAggSpec *spec, int i)
 {
-	const SiftV6Col *k = &spec->key[i];
-	const SiftV6Class cls = sift_v6_class(k->typid);
+	const SiftAggCol *k = &spec->key[i];
+	const SiftAggClass cls = sift_v6_class(k->typid);
 
 	for (int b = 0; b < spec->nbins; b++)
 		if (spec->bin[b].key == i)
 			return false;
-	return k->src == SV6SRC_ATTR && k->jleaf == 0 && k->derive == 0 && (cls == SV6C_I32 || cls == SV6C_I64 || cls == SV6C_BOOL || cls == SV6C_TEXT) && !sift_v6_key_generic(spec, k);
+	return k->src == SAGG_SRC_ATTR && k->jleaf == 0 && k->derive == 0 && (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT) && !sift_v6_key_generic(spec, k);
 }
 
 bool
-sift_v6_spec_cube_aggs(const SiftV6Spec *spec, bool sketches)
+sift_v6_spec_cube_aggs(const SiftAggSpec *spec, bool sketches)
 {
 	if (spec->nsets != 0 || spec->nfuncs != 0 || spec->ext != NULL || spec->text_queries != NIL || spec->jsonqual != NIL || spec->constant_groups ||
 		spec->lock_k != 0 || spec->rows || spec->affine || spec->naggs < 1)
@@ -166,7 +166,7 @@ sift_v6_spec_cube_aggs(const SiftV6Spec *spec, bool sketches)
 }
 
 bool
-sift_v6_spec_cubeable(const SiftV6Spec *spec, bool sketches)
+sift_v6_spec_cubeable(const SiftAggSpec *spec, bool sketches)
 {
 	for (int i = 0; i < spec->nkeys; i++)
 		if (!sift_v6_key_cubeable(spec, i))

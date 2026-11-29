@@ -14,42 +14,42 @@
 
 /* The aggregate counts the elements, or counts or reads a column of them as it is */
 static bool
-agg_ok(const SiftV6Agg *a)
+agg_ok(const SiftAggCall *a)
 {
-	const SiftV6Class cls = sift_v6_class(a->arg.typid);
+	const SiftAggClass cls = sift_v6_class(a->arg.typid);
 
 	if (a->nxcols != 0 || a->arg.derive > 0)
 		return false;
-	if (a->kind == SV6_COUNT_STAR)
+	if (a->kind == SAGG_COUNT_STAR)
 		return true;
-	if (a->arg.src != SV6SRC_ELEM)
+	if (a->arg.src != SAGG_SRC_ELEM)
 		return false;
-	if (a->kind == SV6_COUNT)
+	if (a->kind == SAGG_COUNT)
 		return true;
-	if (sift_agg_exact_float && cls == SV6C_F64 && (a->kind == SV6_SUM || a->kind == SV6_AVG))
+	if (sift_agg_exact_float && cls == SAGG_C_F64 && (a->kind == SAGG_SUM || a->kind == SAGG_AVG))
 		return false;
-	return (a->kind == SV6_SUM || a->kind == SV6_AVG || a->kind == SV6_MIN || a->kind == SV6_MAX) && (cls == SV6C_I32 || cls == SV6C_I64 || cls == SV6C_F64);
+	return (a->kind == SAGG_SUM || a->kind == SAGG_AVG || a->kind == SAGG_MIN || a->kind == SAGG_MAX) && (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_F64);
 }
 
-static bool derive_dims(const SiftV6Spec *spec, int k, uint64 *dims);
+static bool derive_dims(const SiftAggSpec *spec, int k, uint64 *dims);
 
 /* The column is an element column, or a derivation of element columns: those are dimensions */
 static bool
-col_dims(const SiftV6Spec *spec, const SiftV6Col *c, uint64 *dims)
+col_dims(const SiftAggSpec *spec, const SiftAggCol *c, uint64 *dims)
 {
 	if (c->derive > 0)
 		return derive_dims(spec, c->derive - 1, dims);
-	if (c->src != SV6SRC_ELEM)
+	if (c->src != SAGG_SRC_ELEM)
 		return false;
 	*dims |= UINT64CONST(1) << c->slot;
 	return true;
 }
 
 static bool
-derive_dims(const SiftV6Spec *spec, int k, uint64 *dims)
+derive_dims(const SiftAggSpec *spec, int k, uint64 *dims)
 {
-	const SiftV6Derive *d = &spec->derive[k];
-	SiftV6PgItem it;
+	const SiftAggDerive *d = &spec->derive[k];
+	SiftAggPgItem it;
 
 	if (d->kind != SVD_PG_EXPR)
 	{
@@ -67,7 +67,7 @@ derive_dims(const SiftV6Spec *spec, int k, uint64 *dims)
 
 /* Bit i: the clause of some FILTER (WHERE ..) reads fcol[i]; the others are columns of the WHERE of the rows */
 static uint64
-filter_cols(const SiftV6Spec *spec)
+filter_cols(const SiftAggSpec *spec)
 {
 	uint64		cols = 0;
 	SiftClause	cl;
@@ -84,9 +84,9 @@ filter_cols(const SiftV6Spec *spec)
 }
 
 static bool
-spec_ok(const SiftV6Spec *spec)
+spec_ok(const SiftAggSpec *spec)
 {
-	const SiftV6Ext *x = spec->ext;
+	const SiftAggExt *x = spec->ext;
 
 	if (spec->nbins != 0 || spec->nfuncs != 0 || spec->text_queries != NIL || spec->jsonqual != NIL || spec->vqual != NIL || spec->genref != NIL || spec->constant_groups ||
 		spec->lock_k != 0 || spec->rows || spec->affine || spec->naggs < 1 || spec->tid_range || spec->indexqual != NIL)
@@ -104,14 +104,14 @@ spec_ok(const SiftV6Spec *spec)
 
 /* A qual of the element or a derivation PostgreSQL evaluates may raise for some value: on the cells it would meet the values in another order than on the elements, and raise another error */
 static bool
-may_raise(const SiftV6Spec *spec)
+may_raise(const SiftAggSpec *spec)
 {
 	foreach_ptr(Node, q, spec->ext->elem_where)
 		if (agg_node_may_raise(IsA(q, List) ? linitial((List *) q) : q))
 			return true;
 	for (int k = 0; k < spec->nderive; k++)
 	{
-		SiftV6PgItem it;
+		SiftAggPgItem it;
 
 		if (spec->derive[k].kind != SVD_PG_EXPR)
 			continue;
@@ -123,7 +123,7 @@ may_raise(const SiftV6Spec *spec)
 }
 
 bool
-sift_v6_elem_cells_ok(const SiftV6Spec *spec, const SiftV6ElemEval *ee, uint64 *dims)
+sift_v6_elem_cells_ok(const SiftAggSpec *spec, const SiftAggElemEval *ee, uint64 *dims)
 {
 	*dims = ee != NULL ? sift_v6_elem_eval_cols(ee) : 0;
 	if (!spec_ok(spec) || may_raise(spec))

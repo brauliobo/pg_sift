@@ -20,7 +20,7 @@ sift_v6_table_elem_type(Oid t)
 
 /* the declared columns of jsonb_to_recordset, of the types the vectors of the elements hold */
 static bool
-seed_declared(SiftV6XElem *e, const SiftV6ElemRte *rte, List **names)
+seed_declared(SiftAggXElem *e, const SiftAggElemRte *rte, List **names)
 {
 	int			c = 0;
 
@@ -39,34 +39,34 @@ seed_declared(SiftV6XElem *e, const SiftV6ElemRte *rte, List **names)
 }
 
 bool
-sift_v6_table_elems_seed(const V6Plan *p, SiftV6XElem *e, const SiftV6ElemRte *rte, List **names)
+sift_v6_table_elems_seed(const AggPlan *p, SiftAggXElem *e, const SiftAggElemRte *rte, List **names)
 {
 	const Var  *v = (const Var *) rte->base;
 
-	if (!IsA(v, Var) || v->varattno <= 0 || v->varattno > p->sch.natts || (rte->fn != SV6E_UNNEST && v->vartype != JSONBOID))
+	if (!IsA(v, Var) || v->varattno <= 0 || v->varattno > p->sch.natts || (rte->fn != SAGG_E_UNNEST && v->vartype != JSONBOID))
 		return false;
 	e->attno = v->varattno;
 	e->group_leaf = e->col_leaf[0] = -1;
 	e->ncols = 0;
 	switch (rte->fn)
 	{
-		case SV6E_UNNEST:
+		case SAGG_E_UNNEST:
 			e->col_type[0] = rte->elem;
 			e->ncols = 1;
 			return rte->key == NULL;
-		case SV6E_RECORDSET:
+		case SAGG_E_RECORDSET:
 			return seed_declared(e, rte, names);
-		case SV6E_ELEMS_TEXT:
+		case SAGG_E_ELEMS_TEXT:
 			e->col_type[0] = TEXTOID;
 			e->ncols = 1;
 			*names = list_make1(makeString(pstrdup("value")));
 			return true;
-		case SV6E_MEMBERS:
-		case SV6E_PATH:
-		case SV6E_ELEMS_INT:
+		case SAGG_E_MEMBERS:
+		case SAGG_E_PATH:
+		case SAGG_E_ELEMS_INT:
 			return true;
-		case SV6E_EACH:
-		case SV6E_EACH_TEXT:
+		case SAGG_E_EACH:
+		case SAGG_E_EACH_TEXT:
 			e->col_leaf[1] = -1;
 			e->col_type[0] = TEXTOID;
 			e->col_type[1] = FLOAT8OID;

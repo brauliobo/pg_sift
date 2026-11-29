@@ -9,7 +9,7 @@
 #include "col/f2/agg/proj/sort_plan.h"
 
 static bool
-proj_serve(const SiftV6Spec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, MemoryContext cx, SiftProjResult *out)
+proj_serve(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, MemoryContext cx, SiftProjResult *out)
 {
 	if (index != NULL)
 		return sift_v6_proj_serve(spec, heap, index, keys, nkeys, snap, cx, out);

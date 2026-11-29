@@ -23,15 +23,15 @@
 #include "core/popcount.h"
 
 /* A key the probing side computes: the expression over the columns rcol[col[0 ..]], whose vector comes out of PostgreSQL's evaluator before the dimension is probed */
-struct SiftV6KeyExpr
+struct SiftAggKeyExpr
 {
-	SiftV6PgExpr *x;
+	SiftAggPgExpr *x;
 	int			nin;
 	int			col[SIFT_AGG_MAX_COLS];
 	SiftVxOut	out;
 };
 
-struct SiftV6PipeBatch
+struct SiftAggPipeBatch
 {
 	SiftVec    *vec;			/* [nslots] */
 	uint64	   *valid;			/* [nslots * SIFT_VEC_WORDS] */
@@ -42,21 +42,21 @@ struct SiftV6PipeBatch
 };
 
 /* the virtual attribute of a Var of the expression is the 1-based place of its column in x->rcol: the inputs of the evaluator are those the expression reads */
-SiftV6KeyExpr *
-sift_v6_key_expr_new(MemoryContext cx, PlanState *ps, const SiftV6Ext *x, Expr *e)
+SiftAggKeyExpr *
+sift_v6_key_expr_new(MemoryContext cx, PlanState *ps, const SiftAggExt *x, Expr *e)
 {
-	SiftV6KeyExpr *ke = MemoryContextAllocZero(cx, sizeof(SiftV6KeyExpr));
-	SiftV6PgIn	pin[SIFT_AGG_MAX_COLS];
+	SiftAggKeyExpr *ke = MemoryContextAllocZero(cx, sizeof(SiftAggKeyExpr));
+	SiftAggPgIn	pin[SIFT_AGG_MAX_COLS];
 	List	   *vars;
 
 	SIFT_INVARIANT(sift_v6_pgexpr_vars(e, SIFT_AGG_PGX_RELID, 0, &vars), "a key of the join is an expression of at most %d columns", SIFT_AGG_MAX_COLS);
 	ke->nin = list_length(vars);
 	for (int j = 0; j < ke->nin; j++)
 	{
-		const SiftV6Col *c = &x->rcol[((const Var *) list_nth(vars, j))->varattno - 1];
+		const SiftAggCol *c = &x->rcol[((const Var *) list_nth(vars, j))->varattno - 1];
 
 		ke->col[j] = (int) (c - x->rcol);
-		pin[j] = (SiftV6PgIn) {.typid = c->typid,.scale = c->scale};
+		pin[j] = (SiftAggPgIn) {.typid = c->typid,.scale = c->scale};
 	}
 	ke->x = sift_v6_pgexpr_open(cx, ps, sift_v6_pgexpr_renumber(e, SIFT_AGG_PGX_RELID, 0, vars), ke->nin, pin);
 	ke->x->restype = getBaseType(exprType((Node *) e));
@@ -65,21 +65,21 @@ sift_v6_key_expr_new(MemoryContext cx, PlanState *ps, const SiftV6Ext *x, Expr *
 }
 
 /* expression j of the joined rows: the one the node opened when it runs a sub-plan (agg/pg_exec.h), else one of the pipe */
-static SiftV6KeyExpr *
-joined_expr(SiftV6Pipe *p, int j)
+static SiftAggKeyExpr *
+joined_expr(SiftAggPipe *p, int j)
 {
-	const SiftV6Exec *e = p->spec->exec;
+	const SiftAggExec *e = p->spec->exec;
 
 	if (e != NULL && e->joined != NULL && e->joined[j] != NULL)
 		return e->joined[j];
 	return sift_v6_key_expr_new(p->cx, NULL, p->spec->ext, list_nth(p->spec->ext->jexpr, j));
 }
 
-SiftV6Pipe *
-sift_v6_pipe_new(MemoryContext cx, const SiftV6Spec *spec, SiftV6Group *group, SiftV6Rows *rows, int nfact, const SiftVecType *ftype)
+SiftAggPipe *
+sift_v6_pipe_new(MemoryContext cx, const SiftAggSpec *spec, SiftAggGroup *group, SiftAggRows *rows, int nfact, const SiftVecType *ftype)
 {
-	SiftV6Pipe *p = MemoryContextAllocZero(cx, sizeof(SiftV6Pipe));
-	const SiftV6Ext *x = spec->ext;
+	SiftAggPipe *p = MemoryContextAllocZero(cx, sizeof(SiftAggPipe));
+	const SiftAggExt *x = spec->ext;
 	int			at = nfact;
 
 	p->cx = cx;
@@ -115,15 +115,15 @@ sift_v6_pipe_new(MemoryContext cx, const SiftV6Spec *spec, SiftV6Group *group, S
 		for (int c = 0; c < x->dim[d].npay; c++)
 		{
 			const Oid	typid = x->dim[d].ptype[c];
-			const SiftV6Class cls = sift_v6_class(typid);
+			const SiftAggClass cls = sift_v6_class(typid);
 
 			const int	s = p->pay_slot[d] + c;
 
-			p->type[s] = !sift_v6_type_native(typid) ? SVEC_DATUM : cls == SV6C_F64 ? SVEC_F64 : cls == SV6C_TEXT ? SVEC_STRVIEW : SVEC_I64;
+			p->type[s] = !sift_v6_type_native(typid) ? SVEC_DATUM : cls == SAGG_C_F64 ? SVEC_F64 : cls == SAGG_C_TEXT ? SVEC_STRVIEW : SVEC_I64;
 			if (p->type[s] == SVEC_DATUM)
 				get_typlenbyval(typid, &p->typlen[s], &p->typbyval[s]);
 		}
-	p->joined = MemoryContextAlloc(cx, Max(p->njoined, 1) * sizeof(SiftV6KeyExpr *));
+	p->joined = MemoryContextAlloc(cx, Max(p->njoined, 1) * sizeof(SiftAggKeyExpr *));
 	for (int j = 0; j < p->njoined; j++)
 	{
 		const int	s = p->pay_slot[SIFT_AGG_JOINED_DIM] + j;
@@ -153,13 +153,13 @@ sift_v6_pipe_new(MemoryContext cx, const SiftV6Spec *spec, SiftV6Group *group, S
 }
 
 /* the column the vector v of a batch is: argvec[j] is the argument of aggregate j, argvec[naggs + j] its second, then the columns of the COUNT(DISTINCT ..) rows and those of the FILTER clauses */
-const SiftV6Col *
-sift_v6_vec_col(const SiftV6Spec *spec, int v)
+const SiftAggCol *
+sift_v6_vec_col(const SiftAggSpec *spec, int v)
 {
 	if (v < spec->naggs)
 		return sift_v6_kind_reads_column(spec->agg[v].kind) && (!v6g_is_gen(&spec->agg[v]) || OidIsValid(spec->agg[v].arg.typid)) ? &spec->agg[v].arg : NULL;
 	if (v < 2 * spec->naggs)
-		return spec->agg[v - spec->naggs].kind == SV6_ARG_MAX || spec->agg[v - spec->naggs].kind == SV6_ARG_MIN || (v6g_is_gen(&spec->agg[v - spec->naggs]) && OidIsValid(spec->agg[v - spec->naggs].arg2.typid)) ? &spec->agg[v - spec->naggs].arg2 : NULL;
+		return spec->agg[v - spec->naggs].kind == SAGG_ARG_MAX || spec->agg[v - spec->naggs].kind == SAGG_ARG_MIN || (v6g_is_gen(&spec->agg[v - spec->naggs]) && OidIsValid(spec->agg[v - spec->naggs].arg2.typid)) ? &spec->agg[v - spec->naggs].arg2 : NULL;
 	if (v >= sift_v6_spec_fvec(spec))
 		return &spec->fcol[v - sift_v6_spec_fvec(spec)];
 	for (int j = 0; j < spec->naggs; j++)
@@ -169,7 +169,7 @@ sift_v6_vec_col(const SiftV6Spec *spec, int v)
 }
 
 int
-sift_v6_vec_fclause(const SiftV6Spec *spec, int v)
+sift_v6_vec_fclause(const SiftAggSpec *spec, int v)
 {
 	if (v >= sift_v6_spec_fvec(spec))
 		return 0;
@@ -182,7 +182,7 @@ sift_v6_vec_fclause(const SiftV6Spec *spec, int v)
 }
 
 int
-sift_v6_pipe_dim_slot(const SiftV6Pipe *p, int dim, int pay)
+sift_v6_pipe_dim_slot(const SiftAggPipe *p, int dim, int pay)
 {
 	return p->pay_slot[dim] + pay;
 }
@@ -194,10 +194,10 @@ vec_buffer(MemoryContext cx, SiftVecType t)
 }
 
 /* a batch that owns the slots from own_from on */
-static SiftV6PipeBatch *
-batch_new(SiftV6Pipe *p, int own_from)
+static SiftAggPipeBatch *
+batch_new(SiftAggPipe *p, int own_from)
 {
-	SiftV6PipeBatch *b = MemoryContextAllocAligned(p->cx, sizeof(SiftV6PipeBatch), alignof(SiftV6PipeBatch), MCXT_ALLOC_ZERO);
+	SiftAggPipeBatch *b = MemoryContextAllocAligned(p->cx, sizeof(SiftAggPipeBatch), alignof(SiftAggPipeBatch), MCXT_ALLOC_ZERO);
 
 	b->vec = MemoryContextAllocZero(p->cx, p->nslots * sizeof(SiftVec));
 	b->valid = MemoryContextAllocZero(p->cx, (size_t) p->nslots * SIFT_VEC_WORDS * sizeof(uint64));
@@ -210,8 +210,8 @@ batch_new(SiftV6Pipe *p, int own_from)
 }
 
 /* the batch of level l: level 0 borrows the fact vectors, the others own every slot they can hold */
-static SiftV6PipeBatch *
-level_of(SiftV6Pipe *p, int l)
+static SiftAggPipeBatch *
+level_of(SiftAggPipe *p, int l)
 {
 	if (p->lvl[l] == NULL)
 		p->lvl[l] = batch_new(p, l == 0 ? p->nfact : 0);
@@ -219,17 +219,17 @@ level_of(SiftV6Pipe *p, int l)
 }
 
 void
-sift_v6_pipe_take_emit(SiftV6Pipe *p, SiftV6BatchFn *emit, void **emit_arg)
+sift_v6_pipe_take_emit(SiftAggPipe *p, SiftAggBatchFn *emit, void **emit_arg)
 {
 	p->sink = *emit;
 	p->sink_arg = *emit_arg;
 	*emit = NULL;
 }
 
-SiftV6Pipe *
-sift_v6_pipe_clone(MemoryContext cx, const SiftV6Pipe *p, SiftV6BatchFn sink, void *sink_arg)
+SiftAggPipe *
+sift_v6_pipe_clone(MemoryContext cx, const SiftAggPipe *p, SiftAggBatchFn sink, void *sink_arg)
 {
-	SiftV6Pipe *c = sift_v6_pipe_new(cx, p->spec, NULL, NULL, p->nfact, p->type);
+	SiftAggPipe *c = sift_v6_pipe_new(cx, p->spec, NULL, NULL, p->nfact, p->type);
 
 	c->sink = sink;
 	c->sink_arg = sink_arg;
@@ -259,9 +259,9 @@ count_active(SiftBatchSel *bs)
 }
 
 static void
-update_groups(SiftV6Pipe *p, SiftV6PipeBatch *b)
+update_groups(SiftAggPipe *p, SiftAggPipeBatch *b)
 {
-	const SiftV6Spec *spec = p->spec;
+	const SiftAggSpec *spec = p->spec;
 
 	for (int i = 0; i < spec->nkeys; i++)
 		p->keyvec[i] = &b->vec[p->key_slot[i]];
@@ -280,7 +280,7 @@ update_groups(SiftV6Pipe *p, SiftV6PipeBatch *b)
 }
 
 void
-sift_v6_pipe_semi(SiftV6Pipe *p, int slot)
+sift_v6_pipe_semi(SiftAggPipe *p, int slot)
 {
 	p->semi_slot = slot;
 	p->semi_seen = MemoryContextAllocZero(p->cx, SIFT_VEC_WORDS * sizeof(uint64));
@@ -289,14 +289,14 @@ sift_v6_pipe_semi(SiftV6Pipe *p, int slot)
 }
 
 void
-sift_v6_pipe_semi_reset(SiftV6Pipe *p)
+sift_v6_pipe_semi_reset(SiftAggPipe *p)
 {
 	memset(p->semi_seen, 0, SIFT_VEC_WORDS * sizeof(uint64));
 }
 
 /* of the pairs of a fact row, only the first that went through everything goes on: the row counts once */
 static void
-semi_once(SiftV6Pipe *p, SiftV6PipeBatch *b)
+semi_once(SiftAggPipe *p, SiftAggPipeBatch *b)
 {
 	SiftBatchSel *bs = b->bs;
 	const int64 *row = (const int64 *) b->vec[p->semi_slot].data;
@@ -317,7 +317,7 @@ semi_once(SiftV6Pipe *p, SiftV6PipeBatch *b)
 
 /* the payload columns of dimension d for the rows b holds, from the rows of its table dim that dim_row names (0: none, a NULL) */
 static void
-gather_payload(SiftV6Pipe *p, int d, const SiftStarDim *dim, SiftV6PipeBatch *b, const uint32 *dim_row, uint32 n)
+gather_payload(SiftAggPipe *p, int d, const SiftStarDim *dim, SiftAggPipeBatch *b, const uint32 *dim_row, uint32 n)
 {
 	for (int c = 0; c < p->spec->ext->dim[d].npay; c++)
 	{
@@ -343,7 +343,7 @@ gather_payload(SiftV6Pipe *p, int d, const SiftStarDim *dim, SiftV6PipeBatch *b,
 }
 
 static void
-restrict_part(SiftV6Pipe *p, int d, SiftV6PipeBatch *b, const SiftStarProbe *pr)
+restrict_part(SiftAggPipe *p, int d, SiftAggPipeBatch *b, const SiftStarProbe *pr)
 {
 	SiftBatchSel *bs = b->bs;
 
@@ -353,11 +353,11 @@ restrict_part(SiftV6Pipe *p, int d, SiftV6PipeBatch *b, const SiftStarProbe *pr)
 	count_active(bs);
 }
 
-static void stage(SiftV6Pipe *p, int d, SiftV6PipeBatch *b);
+static void stage(SiftAggPipe *p, int d, SiftAggPipeBatch *b);
 
 /* the vector of the key for the rows of the batch, from the columns the batch holds before the dimension */
 static const SiftVec *
-key_expr_vec(SiftV6Pipe *p, SiftV6KeyExpr *ke, SiftV6PipeBatch *b)
+key_expr_vec(SiftAggPipe *p, SiftAggKeyExpr *ke, SiftAggPipeBatch *b)
 {
 	const SiftVec *in[SIFT_AGG_MAX_COLS];
 
@@ -369,7 +369,7 @@ key_expr_vec(SiftV6Pipe *p, SiftV6KeyExpr *ke, SiftV6PipeBatch *b)
 
 /* nb holds the m pairs of the rows idx[i] of b: the slots before own follow their row, the mask has them all */
 static void
-pairs_of(SiftV6PipeBatch *nb, const SiftV6PipeBatch *b, int own, const uint32 *idx, uint32 m)
+pairs_of(SiftAggPipeBatch *nb, const SiftAggPipeBatch *b, int own, const uint32 *idx, uint32 m)
 {
 	for (int s = 0; s < own; s++)
 		if (b->vec[s].data != NULL)
@@ -386,10 +386,10 @@ pairs_of(SiftV6PipeBatch *nb, const SiftV6PipeBatch *b, int own, const uint32 *i
 }
 
 /* the batch of the m pairs (idx[i], dim_row[i]) of dimension d: the columns of the fact side and the earlier dimensions follow their row of b, the payload of d is that of its row (0: NULL) */
-static SiftV6PipeBatch *
-pairs_batch(SiftV6Pipe *p, int d, const SiftV6PipeBatch *b, const uint32 *idx, const uint32 *dim_row, uint32 m)
+static SiftAggPipeBatch *
+pairs_batch(SiftAggPipe *p, int d, const SiftAggPipeBatch *b, const uint32 *idx, const uint32 *dim_row, uint32 m)
 {
-	SiftV6PipeBatch *nb = level_of(p, d + 1);
+	SiftAggPipeBatch *nb = level_of(p, d + 1);
 
 	pairs_of(nb, b, p->pay_slot[d], idx, m);
 	gather_payload(p, d, p->dim[d], nb, dim_row, m);
@@ -398,7 +398,7 @@ pairs_batch(SiftV6Pipe *p, int d, const SiftV6PipeBatch *b, const uint32 *idx, c
 
 /* a dimension with a key more than once: the pairs of (row, dimension row), a batch of them at a time, go on to the next dimension and then to the groups */
 static void
-expand(SiftV6Pipe *p, int d, SiftV6PipeBatch *b, const SiftStarProbe *pr)
+expand(SiftAggPipe *p, int d, SiftAggPipeBatch *b, const SiftStarProbe *pr)
 {
 	SiftStarCursor cur = {0};
 	uint32		idx[SIFT_VEC_LEN];
@@ -421,7 +421,7 @@ expand(SiftV6Pipe *p, int d, SiftV6PipeBatch *b, const SiftStarProbe *pr)
 
 /* the dimension rows of the pairs a condition kept, which a RIGHT or FULL join counts as matched; the others are not */
 static void
-mark_kept(SiftV6Pipe *p, int d, const SiftV6PipeBatch *nb, const uint32 *dim_row, uint32 m)
+mark_kept(SiftAggPipe *p, int d, const SiftAggPipeBatch *nb, const uint32 *dim_row, uint32 m)
 {
 	for (uint32 i = 0; i < m; i++)
 		p->match[i] = (nb->own.mask[i >> 6] >> (i & 63)) & 1 ? dim_row[i] : 0;
@@ -430,7 +430,7 @@ mark_kept(SiftV6Pipe *p, int d, const SiftV6PipeBatch *nb, const uint32 *dim_row
 
 /* the rows of b no pair of a condition kept, for a LEFT or FULL join: each is one pair with no dimension row */
 static void
-keep_unmatched(SiftV6Pipe *p, int d, SiftV6PipeBatch *b, const SiftStarProbe *pr, const uint8 *hit)
+keep_unmatched(SiftAggPipe *p, int d, SiftAggPipeBatch *b, const SiftStarProbe *pr, const uint8 *hit)
 {
 	uint32	   *idx = palloc(SIFT_VEC_LEN * sizeof(uint32));
 	uint32	   *none = palloc0(SIFT_VEC_LEN * sizeof(uint32));
@@ -447,9 +447,9 @@ keep_unmatched(SiftV6Pipe *p, int d, SiftV6PipeBatch *b, const SiftStarProbe *pr
 
 /* a dimension with a condition on its pairs (the ON clause of an outer join that no key says): the pairs the condition keeps are the matches; a fact row of a LEFT or FULL join with none stays, with no dimension row */
 static void
-expand_on(SiftV6Pipe *p, int d, SiftV6PipeBatch *b, const SiftStarProbe *pr)
+expand_on(SiftAggPipe *p, int d, SiftAggPipeBatch *b, const SiftStarProbe *pr)
 {
-	const SiftV6JoinMode mode = p->dim[d]->shape.mode;
+	const SiftAggJoinMode mode = p->dim[d]->shape.mode;
 	SiftStarCursor cur = {0};
 	uint32	   *idx = palloc(SIFT_VEC_LEN * sizeof(uint32));
 	uint8	   *hit = palloc0(pr->n);
@@ -458,7 +458,7 @@ expand_on(SiftV6Pipe *p, int d, SiftV6PipeBatch *b, const SiftStarProbe *pr)
 	{
 		const uint32 m = sift_star_expand(p->dim[d], pr, NULL, &cur, p->fact_idx, p->dim_row, SIFT_VEC_LEN);
 		const SiftVec *rv[SIFT_AGG_RESID_COLS];
-		SiftV6PipeBatch *nb;
+		SiftAggPipeBatch *nb;
 
 		if (m == 0)
 			break;
@@ -484,7 +484,7 @@ expand_on(SiftV6Pipe *p, int d, SiftV6PipeBatch *b, const SiftStarProbe *pr)
 
 /* the conditions of the join no key says, and of the pairs of a row of an EXISTS the first that passed them: false when no pair is left */
 static bool
-pairs_pass(SiftV6Pipe *p, SiftV6PipeBatch *b)
+pairs_pass(SiftAggPipe *p, SiftAggPipeBatch *b)
 {
 	SiftBatchSel *bs = b->bs;
 
@@ -505,7 +505,7 @@ pairs_pass(SiftV6Pipe *p, SiftV6PipeBatch *b)
 }
 
 static void
-stage(SiftV6Pipe *p, int d, SiftV6PipeBatch *b)
+stage(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 {
 	SiftBatchSel *bs = b->bs;
 	const SiftStarDim *dim;
@@ -564,13 +564,13 @@ stage(SiftV6Pipe *p, int d, SiftV6PipeBatch *b)
 
 /* the pairs of each fact row of b and the values of its series, a batch of them at a time, go on to the dimensions */
 static void
-series_stage(SiftV6Pipe *p, SiftV6PipeBatch *b)
+series_stage(SiftAggPipe *p, SiftAggPipeBatch *b)
 {
-	const SiftV6XSeries *xs = &p->spec->ext->series;
+	const SiftAggXSeries *xs = &p->spec->ext->series;
 	const int	s = p->pay_slot[SIFT_AGG_SERIES_DIM];
 	SiftSeriesIn in = sift_series_in(xs->type, xs->step, xs->left);
 	SiftSeriesCursor cur = {0};
-	SiftV6PipeBatch *nb;
+	SiftAggPipeBatch *nb;
 	uint32		m;
 
 	if (b->bs->n_active == 0)
@@ -592,9 +592,9 @@ series_stage(SiftV6Pipe *p, SiftV6PipeBatch *b)
 }
 
 void
-sift_v6_pipe_run(SiftV6Pipe *p, SiftVec *const *fact, SiftBatchSel *bs)
+sift_v6_pipe_run(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs)
 {
-	SiftV6PipeBatch *b = level_of(p, 0);
+	SiftAggPipeBatch *b = level_of(p, 0);
 
 	for (int i = 0; i < p->nfact; i++)
 		b->vec[i] = *fact[i];
@@ -606,9 +606,9 @@ sift_v6_pipe_run(SiftV6Pipe *p, SiftVec *const *fact, SiftBatchSel *bs)
 }
 
 void
-sift_v6_pipe_cells(SiftV6Pipe *p, SiftVec *const *fact, const SiftBatchSel *bs, const V6Acc *acc)
+sift_v6_pipe_cells(SiftAggPipe *p, SiftVec *const *fact, const SiftBatchSel *bs, const AggAcc *acc)
 {
-	const SiftV6Spec *spec = p->spec;
+	const SiftAggSpec *spec = p->spec;
 
 	SIFT_INVARIANT(p->ndims == 0 && p->njoined == 0 && p->sink == NULL && p->rows == NULL, "the cells of relation %u reached a pipe whose rows go elsewhere than to its groups", spec->relid);
 	for (int i = 0; i < spec->nkeys; i++)
@@ -619,14 +619,14 @@ sift_v6_pipe_cells(SiftV6Pipe *p, SiftVec *const *fact, const SiftBatchSel *bs, 
 }
 
 void
-sift_v6_pipe_unmatched(SiftV6Pipe *p, int d, const SiftStarDim *dim)
+sift_v6_pipe_unmatched(SiftAggPipe *p, int d, const SiftStarDim *dim)
 {
 	uint32		next = 0,
 				m;
 
 	while ((m = sift_v6_lookup_unmatched(dim, &next, p->dim_row, SIFT_VEC_LEN)) > 0)
 	{
-		SiftV6PipeBatch *nb = level_of(p, d + 1);
+		SiftAggPipeBatch *nb = level_of(p, d + 1);
 
 		for (int s = 0; s < p->pay_slot[d]; s++)
 		{
@@ -648,7 +648,7 @@ sift_v6_pipe_unmatched(SiftV6Pipe *p, int d, const SiftStarDim *dim)
 }
 
 void
-sift_v6_pipe_finish(SiftV6Pipe *p)
+sift_v6_pipe_finish(SiftAggPipe *p)
 {
 	for (int d = 0; d < p->ndims; d++)
 		if (p->dim[d]->matched != NULL)

@@ -16,16 +16,16 @@
 #include "agg/scan_src.h"
 #include "agg/vexpr.h"
 
-typedef struct SiftV6RelSource
+typedef struct SiftAggRelSource
 {
 	Oid			reloid;			/* what the scan reads: the sift_table, or the sift_col index */
 	Oid			heapoid;		/* the table of the base relation */
 	bool		is_table;
 	Index		scan_relid;		/* the range table index of the base relation */
-	SiftV6Input input;			/* its columns, as the batches of the scan give them */
+	SiftAggInput input;			/* its columns, as the batches of the scan give them */
 	IndexOptInfo *ix;			/* the index; NULL for a sift_table */
 	const AttrNumber *part_att;	/* a sift_table partition that numbers its columns otherwise than its partitioned table: its attribute for each of the table's (part_att[attno - 1], 0: none); NULL: the same */
-} SiftV6RelSource;
+} SiftAggRelSource;
 
 /* The range table entry is a relation that stores its rows: a table or a materialized view */
 static inline bool
@@ -44,28 +44,28 @@ extern bool sift_v6_rel_has_source(PlannerInfo *root, RelOptInfo *rel);
 extern bool sift_v6_base_rel_ok(PlannerInfo *root, RelOptInfo *rel);
 
 /* An operator may scan the source: a table holds every row of itself, an index when it has no predicate the query does not imply */
-extern bool sift_v6_source_usable(const SiftV6RelSource *s);
+extern bool sift_v6_source_usable(const SiftAggRelSource *s);
 
 /* The price of reading the columns a scan of the source needs: of an index sift_v6_scan_price, of a sift_table the decode of those columns over the granules its quals leave (sift_v6_scan_cost) */
-extern void sift_v6_source_scan_price(PlannerInfo *root, RelOptInfo *rel, const SiftV6RelSource *s, AttrNumber key, Cost *open, Cost *total);
+extern void sift_v6_source_scan_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *s, AttrNumber key, Cost *open, Cost *total);
 
 /* The price of a scan of the source that decodes only the key and the columns of the quals, and fetches the columns of the rows it keeps by their tags (the fetches are the caller's) */
-extern void sift_v6_source_filter_price(PlannerInfo *root, RelOptInfo *rel, const SiftV6RelSource *s, AttrNumber key, Cost *open, Cost *total);
+extern void sift_v6_source_filter_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *s, AttrNumber key, Cost *open, Cost *total);
 
 /* The attribute of the sift_table relid that sorts its rows first (0: none) */
 extern AttrNumber sift_v6_table_lead(Oid relid);
 /* The price of the compiled statement over the sift_table relid as its aggregate scan runs it: the columns of spec decoded over the granules the quals of rel leave, into groups */
-extern void sift_v6_table_spec_cost(PlannerInfo *root, RelOptInfo *rel, Oid relid, const SiftV6Spec *spec, double groups, Cost *startup, Cost *total);
+extern void sift_v6_table_spec_cost(PlannerInfo *root, RelOptInfo *rel, Oid relid, const SiftAggSpec *spec, double groups, Cost *startup, Cost *total);
 
 /* The sources of the relation, the table first, then its indexes; out has room for max_out (SIFT_AGG_REL_SOURCE_CAP); the number of them */
-extern int	sift_v6_rel_sources(PlannerInfo *root, RelOptInfo *rel, SiftV6RelSource *out, int max_out);
-extern SiftV6RelSource *sift_v6_rel_sources_alloc(PlannerInfo *root, RelOptInfo *rel, int *n);
+extern int	sift_v6_rel_sources(PlannerInfo *root, RelOptInfo *rel, SiftAggRelSource *out, int max_out);
+extern SiftAggRelSource *sift_v6_rel_sources_alloc(PlannerInfo *root, RelOptInfo *rel, int *n);
 
 /* The relation of a source: the table or the index, with its input made when in_out is given; closed by sift_v6_source_close with the kind it was opened as */
-extern Relation sift_v6_source_open(Oid reloid, bool is_table, LOCKMODE lockmode, SiftV6Input *in_out);
+extern Relation sift_v6_source_open(Oid reloid, bool is_table, LOCKMODE lockmode, SiftAggInput *in_out);
 extern void sift_v6_source_close(Relation rel, bool is_table, LOCKMODE lockmode);
 
 /* Binds the plan to a source of its relation, opened as rel: its oid, index and the format that owns it; false when no format scans it, or the index is not one of Format 2.0 (the format of a test may own others) */
-extern bool sift_v6_plan_bind(V6Plan *p, const SiftV6RelSource *s, Relation rel);
+extern bool sift_v6_plan_bind(AggPlan *p, const SiftAggRelSource *s, Relation rel);
 
 #endif							/* SIFT_AGG_SOURCE_REL_H */

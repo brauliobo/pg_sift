@@ -15,19 +15,19 @@
 #include "col/f2/sink/sink.h"
 #include "col/f2/agg/scan_int.h"
 
-typedef struct V6Arms
+typedef struct AggArms
 {
-	V6Scan	   *s;				/* [narms], the leader first */
-	SiftV6FuseCohort *cohort;
+	AggScan	   *s;				/* [narms], the leader first */
+	SiftAggFuseCohort *cohort;
 	const SiftF2Batch *b;		/* the slice being given: its rows and the offset of the slice in the granule */
 	int			off;
 	int			n;
 	uint16		n_live;			/* the rows of the slice that are visible and live */
 	uint64		live[SIFT_VEC_WORDS];
-} V6Arms;
+} AggArms;
 
 static void
-arms_select(const V6Arms *a, V6Scan *s, const uint64 *mask, uint16 n_active)
+arms_select(const AggArms *a, AggScan *s, const uint64 *mask, uint16 n_active)
 {
 	memcpy(s->bs.mask, mask, SIFT_VEC_WORDS * sizeof(uint64));
 	s->bs.n_raw = a->n;
@@ -37,7 +37,7 @@ arms_select(const V6Arms *a, V6Scan *s, const uint64 *mask, uint16 n_active)
 }
 
 static uint64 **
-arms_fill(const V6Arms *a, V6Scan *s, const uint64 *mask, uint16 n_active)
+arms_fill(const AggArms *a, AggScan *s, const uint64 *mask, uint16 n_active)
 {
 	arms_select(a, s, mask, n_active);
 	return sift_f2_v6_fill_cols(s, a->b->views, a->b->tid, NULL, a->b->part != NULL ? a->b->part->part_gen : 0, a->off, a->n);
@@ -45,7 +45,7 @@ arms_fill(const V6Arms *a, V6Scan *s, const uint64 *mask, uint16 n_active)
 
 /* the arm takes every live row of the pass: no gate of its own quals and no quals that no scan key says (its batch quals) */
 static bool
-takes_all(const V6Scan *s)
+takes_all(const AggScan *s)
 {
 	return s->gate == NULL && s->bq == NULL;
 }
@@ -57,8 +57,8 @@ takes_all(const V6Scan *s)
 static uint16
 arms_mask(void *ctx, int arm, const uint64 *live, uint64 *out)
 {
-	V6Arms	   *a = ctx;
-	V6Scan	   *s = &a->s[arm];
+	AggArms	   *a = ctx;
+	AggScan	   *s = &a->s[arm];
 	uint64		allowed[SIFT_VEC_WORDS];
 	uint64	  **raises;
 	uint16		n = 0;
@@ -85,8 +85,8 @@ arms_mask(void *ctx, int arm, const uint64 *live, uint64 *out)
 static void
 arms_consume(void *ctx, int arm, const uint64 *mask, uint16 n_active)
 {
-	V6Arms	   *a = ctx;
-	V6Scan	   *s = &a->s[arm];
+	AggArms	   *a = ctx;
+	AggScan	   *s = &a->s[arm];
 
 	if (takes_all(s))
 		sift_f2_v6_raise_kept(s, a->b->views, a->b->tid, arms_fill(a, s, mask, n_active), a->off, a->n);
@@ -105,9 +105,9 @@ arms_consume(void *ctx, int arm, const uint64 *mask, uint16 n_active)
 static void
 arms_sink(void *arg, const SiftF2Batch *b)
 {
-	static const SiftV6FuseOps ops = {.arm_mask = arms_mask,.consume = arms_consume};
-	V6Arms	   *a = arg;
-	V6Scan	   *lead = &a->s[0];
+	static const SiftAggFuseOps ops = {.arm_mask = arms_mask,.consume = arms_consume};
+	AggArms	   *a = arg;
+	AggScan	   *lead = &a->s[0];
 
 	for (int off = 0; off < b->n; off += SIFT_VEC_LEN)
 	{
@@ -124,17 +124,17 @@ arms_sink(void *arg, const SiftF2Batch *b)
 }
 
 void
-sift_v6_scan_run_arms(SiftV6FuseCohort *cohort, const SiftV6ScanArm *arms, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap)
+sift_v6_scan_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap)
 {
-	V6Arms		a = {.cohort = cohort};
+	AggArms		a = {.cohort = cohort};
 	IndexScanDesc scan;
 	int		   *leaves;
 	int			nleaves = 0;
 
-	a.s = sift_palloc0_aligned(V6Scan, cohort->narms);
+	a.s = sift_palloc0_aligned(AggScan, cohort->narms);
 	for (int i = 0; i < cohort->narms; i++)
 	{
-		a.s[i] = (V6Scan) {.spec = arms[i].spec,.group = arms[i].group,.stats = arms[i].stats,.gate = arms[i].gate,.host = index,.rows_rel = heap,.rows_snap = snap};
+		a.s[i] = (AggScan) {.spec = arms[i].spec,.group = arms[i].group,.stats = arms[i].stats,.gate = arms[i].gate,.host = index,.rows_rel = heap,.rows_snap = snap};
 		sift_f2_v6_scan_setup(&a.s[i], sift_col_rel(index)->schema->cols, sift_col_rel(index)->first, arms[i].star);
 		nleaves += a.s[i].ncols;
 	}

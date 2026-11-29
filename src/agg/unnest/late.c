@@ -50,7 +50,7 @@ always(void)
 }
 
 static List *
-item_of(const V6Plan *p, Expr *filter, List *args)
+item_of(const AggPlan *p, Expr *filter, List *args)
 {
 	ToExec		t = {.fact = p->rel->relid,.elem = p->elem_rel->relid};
 	Node	   *f = to_exec((Node *) filter, &t);
@@ -64,7 +64,7 @@ item_of(const V6Plan *p, Expr *filter, List *args)
 }
 
 static bool
-has_late_column(const SiftV6XElem *e)
+has_late_column(const SiftAggXElem *e)
 {
 	for (int c = 0; c < e->ncols; c++)
 		if (sift_v6_elem_late(e, c))
@@ -73,7 +73,7 @@ has_late_column(const SiftV6XElem *e)
 }
 
 List *
-sift_v6_late_probe_plan(const V6Plan *p)
+sift_v6_late_probe_plan(const AggPlan *p)
 {
 	List	   *items = NIL;
 	List	   *item;
@@ -101,7 +101,7 @@ sift_v6_late_probe_plan(const V6Plan *p)
 }
 
 List *
-sift_v6_late_where_plan(const V6Plan *p)
+sift_v6_late_where_plan(const AggPlan *p)
 {
 	ToExec		t = {.fact = p->rel->relid,.elem = p->elem_rel->relid};
 	List	   *where = NIL;
@@ -119,20 +119,20 @@ typedef struct LateItem
 	ExprState **args;
 } LateItem;
 
-struct SiftV6LateProbe
+struct SiftAggLateProbe
 {
 	int			nitems;
 	LateItem   *item;
-	const SiftV6RecFn *rec;
+	const SiftAggRecFn *rec;
 	TupleTableSlot *member;		/* the member of the pair as the function gives it: its key and value of jsonb_each, the element of jsonb_array_elements */
-	ExprState  *where;			/* SiftV6Ext.late_where; NULL: none */
+	ExprState  *where;			/* SiftAggExt.late_where; NULL: none */
 };
 
-SiftV6LateProbe *
-sift_v6_late_probe_open(const List *items, const List *where, EState *estate, const SiftV6RecFn *rec)
+SiftAggLateProbe *
+sift_v6_late_probe_open(const List *items, const List *where, EState *estate, const SiftAggRecFn *rec)
 {
 	MemoryContext old = MemoryContextSwitchTo(estate->es_query_cxt);
-	SiftV6LateProbe *lp = palloc0(sizeof(SiftV6LateProbe));
+	SiftAggLateProbe *lp = palloc0(sizeof(SiftAggLateProbe));
 	int			i = 0;
 
 	lp->rec = rec;
@@ -156,10 +156,10 @@ sift_v6_late_probe_open(const List *items, const List *where, EState *estate, co
 }
 
 static TupleTableSlot *
-member_slot(SiftV6LateProbe *lp, uint32 k)
+member_slot(SiftAggLateProbe *lp, uint32 k)
 {
-	const SiftV6RecFn *f = lp->rec;
-	const int	v = f->fn >= SV6E_EACH ? 1 : 0;
+	const SiftAggRecFn *f = lp->rec;
+	const int	v = f->fn >= SAGG_E_EACH ? 1 : 0;
 
 	ExecClearTuple(lp->member);
 	if (v == 1)
@@ -173,7 +173,7 @@ member_slot(SiftV6LateProbe *lp, uint32 k)
 }
 
 void
-sift_v6_late_probe_check(SiftV6LateProbe *lp, ExprContext *econtext, uint32 k, ErrorData *err)
+sift_v6_late_probe_check(SiftAggLateProbe *lp, ExprContext *econtext, uint32 k, ErrorData *err)
 {
 	econtext->ecxt_innertuple = member_slot(lp, k);
 	for (int i = 0; i < lp->nitems; i++)
@@ -191,7 +191,7 @@ sift_v6_late_probe_check(SiftV6LateProbe *lp, ExprContext *econtext, uint32 k, E
 }
 
 uint64 *
-sift_v6_late_keep(SiftV6LateProbe *lp, SiftV6ElemEval *ee, SiftV6RecFn *rec, ExprContext *econtext, MemoryContext cx, SiftVec *ev, uint32 nel, ErrorData ***late)
+sift_v6_late_keep(SiftAggLateProbe *lp, SiftAggElemEval *ee, SiftAggRecFn *rec, ExprContext *econtext, MemoryContext cx, SiftVec *ev, uint32 nel, ErrorData ***late)
 {
 	const bool	where = lp != NULL && lp->where != NULL;
 	uint64	   *keep = NULL;

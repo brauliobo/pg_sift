@@ -42,7 +42,7 @@ sift_v6_in_seek_preds(const SiftProjPred *preds, int n, int in_idx, const SiftPr
 }
 
 int
-sift_v6_in_seek_pred_index(const SiftProjSpec *order, const SiftV6SortUse *use, const SiftProjPred *preds, int n)
+sift_v6_in_seek_pred_index(const SiftProjSpec *order, const SiftAggSortUse *use, const SiftProjPred *preds, int n)
 {
 	if (!use->in_merge)
 		return -1;
@@ -53,7 +53,7 @@ sift_v6_in_seek_pred_index(const SiftProjSpec *order, const SiftV6SortUse *use, 
 }
 
 SiftProjSpec
-sift_v6_in_seek_order(const SiftV6ProjQuery *q)
+sift_v6_in_seek_order(const SiftAggProjQuery *q)
 {
 	SiftProjSpec s = {.kind = SIFT_PROJ_SORT,.nkeys = q->norder,.distinct_leaf = -1};
 

@@ -22,7 +22,7 @@
 
 /* sum and avg of a float: PostgreSQL's float8 sum raises the overflow of finite numbers, and the bins of a group hold at most SIFT_AGG_FSUM_MAX_ROWS */
 static Datum
-sum_f64_datum(const SiftV6Agg *a, const V6Acc *acc, bool *isnull)
+sum_f64_datum(const SiftAggCall *a, const AggAcc *acc, bool *isnull)
 {
 	const int64 n = sift_agg_exact_float ? acc->n : v6fsum_count(acc);
 	const double sum = sift_agg_exact_float ? v6acc_f64(acc) : v6fsum_value(acc);
@@ -34,9 +34,9 @@ sum_f64_datum(const SiftV6Agg *a, const V6Acc *acc, bool *isnull)
 		ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("float8 sum over more than %lld rows", (long long) SIFT_AGG_FSUM_MAX_ROWS)));
 	if (isinf(sum) && !sift_agg_exact_float && v6fsum_flags(acc) == 0)
 		float_overflow_error();
-	if (sift_v6_kind_base(a->kind) == SV6_SUM && a->arg.typid == FLOAT4OID)
+	if (sift_v6_kind_base(a->kind) == SAGG_SUM && a->arg.typid == FLOAT4OID)
 		return Float4GetDatum((float4) sum);
-	return Float8GetDatum(sift_v6_kind_base(a->kind) == SV6_SUM ? sum : sum / (double) n);
+	return Float8GetDatum(sift_v6_kind_base(a->kind) == SAGG_SUM ? sum : sum / (double) n);
 }
 
 /* the numeric of the n decimal digits rev (least significant first, at least scale + 1 of them): scale of them are after the point */
@@ -76,9 +76,9 @@ scaled_numeric_text(SiftI128 v, int scale)
 	return numeric_of_digits(rev, n, neg, scale);
 }
 
-/* the numeric of the 192-bit sum of a V6A_SUM_WIDE state: the 128-bit path when it fits, else its decimal digits */
+/* the numeric of the 192-bit sum of a AGGA_SUM_WIDE state: the 128-bit path when it fits, else its decimal digits */
 static Datum
-wide_numeric(const V6Acc *acc, int scale)
+wide_numeric(const AggAcc *acc, int scale)
 {
 	const bool	neg = acc->aux < 0;
 	uint64		m[3] = {acc->v0, (uint64) acc->v1, (uint64) acc->aux};
@@ -110,14 +110,14 @@ wide_numeric(const V6Acc *acc, int scale)
 }
 
 static Datum
-wide_sum_datum(const SiftV6Agg *a, const V6Acc *acc, bool *isnull)
+wide_sum_datum(const SiftAggCall *a, const AggAcc *acc, bool *isnull)
 {
 	if (v6acc_wide_is_nan(acc))
 		return sift_v6_numeric_nan();
 	*isnull = acc->n == 0;
 	if (acc->n == 0)
 		return (Datum) 0;
-	if (sift_v6_kind_base(a->kind) == SV6_AVG)
+	if (sift_v6_kind_base(a->kind) == SAGG_AVG)
 		return DirectFunctionCall2(numeric_div, wide_numeric(acc, a->arg.scale), NumericGetDatum(int64_to_numeric(acc->n)));
 	return wide_numeric(acc, a->arg.scale);
 }
@@ -170,7 +170,7 @@ v6g_int_datum(Oid typid, int64 x)
 }
 
 static Datum
-grouping_datum(const SiftV6Func *f, uint32 mask)
+grouping_datum(const SiftAggFunc *f, uint32 mask)
 {
 	int32		v = 0;
 
@@ -180,34 +180,34 @@ grouping_datum(const SiftV6Func *f, uint32 mask)
 }
 
 Datum
-v6g_agg_datum(const SiftV6Group *g, const SiftV6Agg *a, const V6Acc *acc, uint32 mask, bool *isnull)
+v6g_agg_datum(const SiftAggGroup *g, const SiftAggCall *a, const AggAcc *acc, uint32 mask, bool *isnull)
 {
-	const SiftV6Spec *spec = g->spec;
+	const SiftAggSpec *spec = g->spec;
 
 	*isnull = false;
 	if (v6g_is_gen(a))
-		return v6_gen_datum(g->gen, (int) (a - spec->agg), (V6Acc *) acc, isnull);
+		return v6_gen_datum(g->gen, (int) (a - spec->agg), (AggAcc *) acc, isnull);
 	if (v6g_is_ext(a))
 		return v6g_ext_datum(g, a, acc, isnull);
 	switch (a->kind)
 	{
-		case SV6_GROUPING:
+		case SAGG_GROUPING:
 			return grouping_datum(&spec->func[a->arg.attno], mask);
-		case SV6_COUNT_STAR:
+		case SAGG_COUNT_STAR:
 			return Int64GetDatum(acc->n);
-		case SV6_COUNT:
+		case SAGG_COUNT:
 			return Int64GetDatum(v6acc_count(a, acc));
-		case SV6_ARG_MAX:
-		case SV6_ARG_MIN:
+		case SAGG_ARG_MAX:
+		case SAGG_ARG_MIN:
 			*isnull = acc->n == 0 || acc->aux != 0;
 			return *isnull ? (Datum) 0 : v6g_int_datum(a->arg.typid, acc->v1);
-		case SV6_COUNT_DISTINCT:
+		case SAGG_COUNT_DISTINCT:
 			return Int64GetDatum(v6acc_count(a, acc));
-		case SV6_SUM:
-		case SV6_AVG:
-		case SV6_SUM_DISTINCT:
-		case SV6_AVG_DISTINCT:
-			if (sift_v6_class(a->arg.typid) == SV6C_F64)
+		case SAGG_SUM:
+		case SAGG_AVG:
+		case SAGG_SUM_DISTINCT:
+		case SAGG_AVG_DISTINCT:
+			if (sift_v6_class(a->arg.typid) == SAGG_C_F64)
 				return sum_f64_datum(a, acc, isnull);
 			if (v6g_sum_wide(a))
 				return wide_sum_datum(a, acc, isnull);
@@ -216,7 +216,7 @@ v6g_agg_datum(const SiftV6Group *g, const SiftV6Agg *a, const V6Acc *acc, uint32
 			*isnull = acc->n == 0;
 			if (acc->n == 0)
 				return (Datum) 0;
-			if (sift_v6_kind_base(a->kind) == SV6_AVG)
+			if (sift_v6_kind_base(a->kind) == SAGG_AVG)
 				return DirectFunctionCall2(numeric_div, sift_v6_scaled_numeric(v6acc_i128(acc), a->arg.scale), NumericGetDatum(int64_to_numeric(acc->n)));
 			if (a->restype == INT8OID)
 			{
@@ -233,7 +233,7 @@ v6g_agg_datum(const SiftV6Group *g, const SiftV6Agg *a, const V6Acc *acc, uint32
 			*isnull = acc->n == 0;
 			if (acc->n == 0)
 				return (Datum) 0;
-			if (sift_v6_class(a->arg.typid) == SV6C_TEXT)
+			if (sift_v6_class(a->arg.typid) == SAGG_C_TEXT)
 			{
 				uint8		buf[16];
 
@@ -250,9 +250,9 @@ v6g_agg_datum(const SiftV6Group *g, const SiftV6Agg *a, const V6Acc *acc, uint32
 }
 
 static void
-raw_key_datums(const SiftV6Group *g, const V6Set *set, const SiftSaltedHT *ht, const SiftAggSlot64 *s, Datum *values, bool *isnull, uint32 want)
+raw_key_datums(const SiftAggGroup *g, const AggSet *set, const SiftSaltedHT *ht, const SiftAggSlot64 *s, Datum *values, bool *isnull, uint32 want)
 {
-	const SiftV6Spec *spec = g->spec;
+	const SiftAggSpec *spec = g->spec;
 
 	if (set->packed)
 	{
@@ -287,7 +287,7 @@ raw_key_datums(const SiftV6Group *g, const V6Set *set, const SiftSaltedHT *ht, c
 				values[k] = (Datum) 0;
 			if (isnull[k])
 				continue;
-			if (sift_v6_class(spec->key[k].typid) == SV6C_TEXT)
+			if (sift_v6_class(spec->key[k].typid) == SAGG_C_TEXT)
 			{
 				uint32		n;
 
@@ -310,7 +310,7 @@ raw_key_datums(const SiftV6Group *g, const V6Set *set, const SiftSaltedHT *ht, c
 }
 
 void
-v6g_key_datums(const SiftV6Group *g, const V6Set *set, const SiftSaltedHT *ht, const SiftAggSlot64 *s, Datum *values, bool *isnull, uint32 want)
+v6g_key_datums(const SiftAggGroup *g, const AggSet *set, const SiftSaltedHT *ht, const SiftAggSlot64 *s, Datum *values, bool *isnull, uint32 want)
 {
 	raw_key_datums(g, set, ht, s, values, isnull, want);
 	if (g->gkeys != NULL)

@@ -1,5 +1,5 @@
 /*
- * agg/expr/num.h - the exact numeric arguments of the scan of Sift Aggregate (SVD_NUM_EXPR of SiftV6Derive): the product of up to three affine factors of numeric columns,
+ * agg/expr/num.h - the exact numeric arguments of the scan of Sift Aggregate (SVD_NUM_EXPR of SiftAggDerive): the product of up to three affine factors of numeric columns,
  *   a * (1 - b) * (1 + c)      l_extendedprice * (1 - l_discount) * (1 + l_tax)
  * where a factor is a column, or a column plus or minus a constant, and every column is a scaled integer (value * 10^scale, up to 18 digits) of the index. The product of scales is the sum of the
  * scales, as numeric_mul gives it, and a sum of scales aligns to the larger one, as numeric_add does: the result is the integer PostgreSQL's numeric holds, at the scale of its display.
@@ -8,7 +8,7 @@
  * leaves those (SVEC_NUM256: the sums of SUM and AVG are 192-bit too, v6_acc_wide.h); a product of 2^191 or more (57 digits) is an error the statement can avoid with sift.enable_agg = off. A factor of one derivation that is the first factors of another (the discounted price of the charge) is computed once: the longer one multiplies
  * the vector of the shorter. A NULL column makes the row NULL, else a NaN one makes it NaN (the vector's nan bitmap, as for a column): the scan lets the NaN of these columns through.
  *
- * A factor is stored in the fields of SiftV6Derive that the plan carries: cond[i] its column, cval[i] its constant k (at the scale s of the factor) and four bytes of else_bytes: negated (the factor is
+ * A factor is stored in the fields of SiftAggDerive that the plan carries: cond[i] its column, cval[i] its constant k (at the scale s of the factor) and four bytes of else_bytes: negated (the factor is
  * k - x), p (x is multiplied by 10^p to the scale of the factor), s, and the scale of the column; aux is the scale of the result.
  */
 #ifndef SIFT_AGG_EXPR_NUM_H
@@ -22,23 +22,23 @@
 #define SIFT_VN_MAX_FACTORS	3
 
 /* e is the product of factors over numeric columns of the index (not one plain column): its derivation; the scale of its result is d->aux */
-extern bool sift_vn_derive_of(const SiftV6Resolver *rs, const Expr *e, SiftV6Derive *d);
+extern bool sift_vn_derive_of(const SiftAggResolver *rs, const Expr *e, SiftAggDerive *d);
 
 /* The derivation d carries the NaN of its columns to its vector: the scan does not refuse it */
 static inline bool
-sift_vn_carries_nan(const SiftV6Derive *d)
+sift_vn_carries_nan(const SiftAggDerive *d)
 {
 	return d->kind == SVD_NUM_EXPR;
 }
 
 /* The scales of the columns of a derivation the plan carried as integers (they are not in the integers): after sift_v6_derive_unpack */
-extern void sift_vn_derive_restore(SiftV6Derive *d);
+extern void sift_vn_derive_restore(SiftAggDerive *d);
 
 /* The derivation a is the first factors of the derivation b: b is a's vector times the others */
-extern bool sift_vn_prefix_of(const SiftV6Derive *a, const SiftV6Derive *b);
+extern bool sift_vn_prefix_of(const SiftAggDerive *a, const SiftAggDerive *b);
 
 /* The vector of d for the rows of bs: cond[i] is the vector of the column of d->cond[i], prefix the vector of the first nprefix factors (the derivation sift_vn_prefix_of names; NULL: none) */
-extern void sift_vn_derive(const SiftV6Derive *d, SiftVec *const *cond, const SiftVec *prefix, int nprefix, const SiftBatchSel *bs, SiftVxOut *out);
+extern void sift_vn_derive(const SiftAggDerive *d, SiftVec *const *cond, const SiftVec *prefix, int nprefix, const SiftBatchSel *bs, SiftVxOut *out);
 
 /*
  * CASE WHEN cond THEN val [ELSE 0 | NULL] END as the argument of sum() or count() is the aggregate with FILTER (WHERE cond) over val: sum(CASE WHEN c THEN x ELSE NULL END) is sum(x) FILTER (WHERE c), the
