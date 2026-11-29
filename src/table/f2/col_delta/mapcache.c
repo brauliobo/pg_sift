@@ -3,8 +3,7 @@
  *
  * A part has a slot for the MVCC snapshots and one for the snapshots that take any row, which settle a writer as soon as it ends and would carry the slot past what the next MVCC snapshot
  * can use. A slot is made for the attributes of the first ask: the pages of the chain that patch none of them are not read, and the slot remembers the attributes of those pages. An ask whose attributes meet
- * them makes the slot over, for the attributes of both; every other ask is answered by the slot with one look at the newest page of the chain, and the slot reads the pages added since for its
- * attributes and those of the ask.
+ * them makes the slot over, for the attributes of both. The slot checks the partition's append count and reads the pages it gained for its attributes and those of the ask.
  *
  * A map is what a snapshot sees of the records of one part: it depends on the snapshot only through the writers whose fate the snapshot decides. A record whose writer finished before the
  * oldest transaction the snapshot can see (or, for a snapshot that takes any row, whose writer is not running or is the backend's own transaction, until that ends) is committed for every later snapshot or never visible to any, so a map
@@ -19,8 +18,6 @@
 
 #include "access/transam.h"
 #include "access/xact.h"
-#include "access/xlog.h"
-#include "storage/bufmgr.h"
 #include "storage/procarray.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
@@ -28,7 +25,6 @@
 #include "core/cachebudget.h"
 #include "core/dispatch.h"
 #include "core/f2/col_delta_anchor.h"
-#include "core/f2/meta.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
@@ -51,14 +47,13 @@ typedef struct MapSlot
 	bool		own;			/* the map holds records of the backend's transaction, which its abort (or a subtransaction's, or a PREPARE) takes back */
 	SiftColDeltaPartMap *map;	/* the slot's reference; NULL: the part has no patch the records show */
 	SiftColDeltaWatch watch;	/* the pages of the chain the map covers, the newest as far as its copy says */
-	SiftColDeltaAnchor anchor;	/* the chain the watch covers as the manifest named it */
 	uint64		built_bloom;	/* the attributes the pages were chosen for; ALL_ATTRS: every page */
 	uint64		skipped_bloom;	/* the attributes of the pages left out */
 	TransactionId max_xmin;		/* the newest writer of a record the map covers */
 	bool		has_xmin;
 	bool		cut;			/* the watch ends at a record whose writer, cut_xmin, was not settled */
 	TransactionId cut_xmin;
-	uint64		appends;		/* the writes in place of the partition's newest page counted before the watch was taken or last found the page as it is */
+	uint64		appends;		/* the writes in place of the partition's newest page counted before the watch read it */
 	bool		counted;
 	uint64		tick;
 } MapSlot;
@@ -297,7 +292,6 @@ slot_catch_up(MapSlot *s, const MapSlot *from, const SiftTblVis *vis, const Sift
 	sift_col_delta_part_map_unref(s->map);
 	s->map = sift_col_delta_part_map_ref(from->map);
 	sift_col_delta_watch_copy(&s->watch, &from->watch);
-	s->anchor = from->anchor;
 	s->built_bloom = from->built_bloom;
 	s->skipped_bloom = from->skipped_bloom;
 	s->max_xmin = from->max_xmin;
@@ -305,7 +299,8 @@ slot_catch_up(MapSlot *s, const MapSlot *from, const SiftTblVis *vis, const Sift
 	s->own = from->own;
 	s->cut = from->cut;
 	s->cut_xmin = from->cut_xmin;
-	s->counted = false;
+	s->appends = from->appends;
+	s->counted = from->counted;
 }
 
 /* The slot made for the attributes of this ask too: over, with no map and no page seen, when it left out a page that patches one of them */
@@ -377,7 +372,6 @@ slot_cover(MapSlot *s, const SiftColDeltaAnchor *a, const SiftColDeltaWatchRead 
 		sift_col_delta_watch_cover(&s->watch, r, sift_col_delta_page_hdr(n->cut_page)->chain_pages, n->cut_page, n->cut_used);
 	else
 		sift_col_delta_watch_set(&s->watch, a, r);
-	s->anchor = *a;
 	s->skipped_bloom |= r->skipped_bloom;
 	if (n->st.any && (!s->has_xmin || TransactionIdFollows(n->st.newest, s->max_xmin)))
 		s->max_xmin = n->st.newest;
@@ -432,86 +426,9 @@ slot_advance(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, uint32 n
 
 /* ---- the ask ---- */
 
-typedef struct HeadStamp
-{
-	BlockNumber blk;
-	uint64		gen;
-	XLogRecPtr	lsn;
-	uint32		used;
-	uint32		crc;
-} HeadStamp;
-
-static HeadStamp
-stamp_of(const char *page, BlockNumber blk)
-{
-	return (HeadStamp) {blk, SiftPageGetOpaque((Page) page)->gen, PageGetLSN((Page) page), SiftPageGetUsed((Page) page), *(const uint32 *) (SiftPageGetData((Page) page) + SIFT_PAGE_CRC_OFF)};
-}
-
-/* The newest page of the chain as the scan looked at it first: a scan asks for each part of a partition in turn, and its snapshot sees no record written after its first look. A
- * SERIALIZABLE one reads the page again: a record written since is a conflict out of the reader */
-static SiftColDeltaLook *
-look_of(SiftColDeltaLooks *looks, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a, BlockNumber blk)
-{
-	for (int i = 0; i < SIFT_COL_DELTA_LOOKS; i++)
-		if (looks->v[i].set && looks->v[i].part_id == entry->part_id && looks->v[i].blk == blk && memcmp(&looks->v[i].anchor, a, sizeof(*a)) == 0)
-			return &looks->v[i];
-	return NULL;
-}
-
-/* The stamp of the newest page: the one the statement saw of it, else read now (*read) */
-static HeadStamp
-head_now(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a, const SiftTblVis *vis, SiftColDeltaLooks *looks, BlockNumber blk, bool *read)
-{
-	bool		scoped = looks != NULL && vis->snap->snapshot_type == SNAPSHOT_MVCC && !vis->serializable;
-	SiftColDeltaLook *l = scoped ? look_of(looks, entry, a, blk) : NULL;
-	Buffer		buf;
-	HeadStamp	st;
-
-	*read = l == NULL;
-	if (l != NULL)
-		return (HeadStamp) {l->blk, l->gen, l->lsn, l->used, l->crc};
-	buf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
-	st = stamp_of(BufferGetPage(buf), blk);
-	UnlockReleaseBuffer(buf);
-	if (scoped)
-	{
-		looks->v[looks->next] = (SiftColDeltaLook) {.set = true,.part_id = entry->part_id,.anchor = *a,.blk = blk,.gen = st.gen,.lsn = st.lsn,.used = st.used,.crc = st.crc};
-		looks->next = (looks->next + 1) % SIFT_COL_DELTA_LOOKS;
-	}
-	return st;
-}
-
-/*
- * The newest page of the chain is the one the slot saw, with the records it held and no more: with the same anchor, the chain is the slot's. A slot that covers the whole chain knows it
- * without reading the page while no write in place of the newest page was counted since (appends, taken before any page of the ask was read). Only a read of the page vouches for the
- * count: the stamp a statement kept of the page is as old as that statement
- */
-static bool
-chain_unchanged(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, const SiftColDeltaAnchor *a, const SiftTblVis *vis, SiftColDeltaLooks *looks, uint64 appends)
-{
-	HeadStamp	seen,
-				now;
-	bool		read;
-
-	if (s->watch.npages == 0 || memcmp(&s->anchor, a, sizeof(*a)) != 0)
-		return false;
-	if (s->counted && !s->cut && s->appends == appends)
-		return true;
-	seen = (HeadStamp) {s->watch.blks[s->watch.npages - 1], s->watch.head.gen, s->watch.head.lsn, s->watch.head.used, s->watch.head.crc};
-	now = head_now(rel, entry, a, vis, looks, seen.blk, &read);
-	if (seen.gen != now.gen || seen.lsn != now.lsn || seen.used != now.used || seen.crc != now.crc)
-		return false;
-	if (read)
-	{
-		s->appends = appends;
-		s->counted = true;
-	}
-	return true;
-}
-
 bool
-sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint64 part_gen, uint32 ngranules, uint32 granule, SiftTblVis *vis, uint64 attnum_bloom, SiftColDeltaLooks *looks, SiftColDeltaPartMap **map,
-							bool *settled)
+sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint64 part_gen, uint32 ngranules, uint32 granule, SiftTblVis *vis,
+							uint64 attnum_bloom, SiftColDeltaPartMap **map, bool *settled)
 {
 	SiftColDeltaAnchor a;
 	MapSlot    *s;
@@ -542,7 +459,7 @@ sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint6
 	if (s == NULL)
 		s = slot_open(rel, entry->part_id, part_gen, mvcc, want);
 	slot_catch_up(s, slot_find(rel, entry->part_id, part_gen, !mvcc), vis, &a, want);
-	hit = chain_unchanged(rel, entry, s, &a, vis, looks, appends);
+	hit = s->counted && !s->cut && s->appends == appends && sift_col_delta_watch_matches(&s->watch, entry, &a);
 	if (hit)
 		*map = sift_col_delta_part_map_ref(s->map);
 	else

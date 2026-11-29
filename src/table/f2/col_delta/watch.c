@@ -35,6 +35,8 @@ sift_col_delta_watch_copy(SiftColDeltaWatch *w, const SiftColDeltaWatch *from)
 		pfree(w->blks);
 	w->blks = MemoryContextAlloc(w->cx, sizeof(BlockNumber) * Max(from->npages, 1));
 	memcpy(w->blks, from->blks, sizeof(BlockNumber) * from->npages);
+	w->manifest_blk = from->manifest_blk;
+	w->manifest_gen = from->manifest_gen;
 	w->npages = from->npages;
 	w->head = from->head;
 }
@@ -56,15 +58,8 @@ records_sum(const char *page, uint32 used)
 static SiftColDeltaHeadSeen
 head_seen_to(const char *page, uint32 used)
 {
-	return (SiftColDeltaHeadSeen) {.gen = SiftPageGetOpaque((Page) page)->gen,.lsn = PageGetLSN((Page) page),.used = used,
-								   .crc = *(const uint32 *) (SiftPageGetData((Page) page) + SIFT_PAGE_CRC_OFF),.sum = records_sum(page, used),
+	return (SiftColDeltaHeadSeen) {.gen = SiftPageGetOpaque((Page) page)->gen,.used = used,.sum = records_sum(page, used),
 								   .chain_pages = sift_col_delta_page_hdr(page)->chain_pages,.prev_blk = sift_col_delta_page_hdr(page)->prev_blk};
-}
-
-SiftColDeltaHeadSeen
-sift_col_delta_head_seen(const char *page)
-{
-	return head_seen_to(page, SiftPageGetUsed(page));
 }
 
 /* The newest page of the watch as the chain has it now: the same page (its generation, depth and link), and its records the ones it held */
@@ -111,29 +106,29 @@ chain_entries(const SiftColDeltaAnchor *a, const SiftColDeltaPageReader *reader,
 	return true;
 }
 
+/* A manifest entry names an immutable list of blocks. Only the newest page can grow in place. */
 bool
-sift_col_delta_watch_read(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a, const SiftColDeltaWatch *w, const SiftColDeltaPrune *prune, SiftColDeltaPageVisit visit, void *arg,
-						  SiftColDeltaWatchRead *r)
+sift_col_delta_watch_matches(const SiftColDeltaWatch *w, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a)
 {
-	SiftColDeltaDiskReader d = {.rel = rel,.part_id = (uint32) entry->part_id};
-	SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&d);
-	char	   *page;
-	bool		ok;
+	return w->npages == (int) a->npages && w->manifest_blk == entry->manifest_blk && w->manifest_gen == entry->manifest_gen;
+}
 
-	*r = (SiftColDeltaWatchRead) {0};
-	if (!sift_col_delta_anchor_sane(a) || a->npages < w->npages)
-		return false;
-	page = palloc(BLCKSZ);
-	r->last = palloc(BLCKSZ);
-	ok = chain_entries(a, &reader, r, page);
+static bool
+watch_read_head(const SiftColDeltaPageReader *reader, const SiftColDeltaWatch *w, SiftColDeltaPageVisit visit, void *arg, char *page)
+{
+	return read_page(reader, w->blks[w->npages - 1], page) && same_head(&w->head, page) && visit(arg, page, w->head.used);
+}
+
+static bool
+watch_read_pages(const SiftColDeltaPageReader *reader, const SiftColDeltaAnchor *a, const SiftColDeltaWatch *w, const SiftColDeltaPrune *prune,
+				 SiftColDeltaPageVisit visit, void *arg, SiftColDeltaWatchRead *r)
+{
+	bool		ok = chain_entries(a, reader, r, r->last);
+
 	for (int i = 0; i < w->npages && ok; i++)
 		ok = r->ent[i].blkno == w->blks[i];
 	if (ok && w->npages > 0)
-	{
-		ok = read_page(&reader, w->blks[w->npages - 1], page) && same_head(&w->head, page);
-		memcpy(r->last, page, BLCKSZ);
-		ok = ok && visit(arg, page, w->head.used);
-	}
+		ok = watch_read_head(reader, w, visit, arg, r->last);
 	for (int i = w->npages; i < a->npages && ok; i++)
 	{
 		if (i < a->npages - 1 && prune != NULL && !sift_cddir_entry_wanted(&r->ent[i], prune))
@@ -142,11 +137,28 @@ sift_col_delta_watch_read(Relation rel, const SiftPartitionEntry *entry, const S
 				r->skipped_bloom |= r->ent[i].attnum_bloom;
 			continue;
 		}
-		ok = read_page(&reader, r->ent[i].blkno, page) && sift_col_delta_check_link(page, i + 1, i > 0 ? r->ent[i - 1].blkno : InvalidBlockNumber) == NULL;
-		memcpy(r->last, page, BLCKSZ);
-		ok = ok && visit(arg, page, 0);
+		ok = read_page(reader, r->ent[i].blkno, r->last) &&
+			sift_col_delta_check_link(r->last, i + 1, i > 0 ? r->ent[i - 1].blkno : InvalidBlockNumber) == NULL && visit(arg, r->last, 0);
 	}
-	pfree(page);
+	return ok;
+}
+
+bool
+sift_col_delta_watch_read(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a, const SiftColDeltaWatch *w, const SiftColDeltaPrune *prune, SiftColDeltaPageVisit visit, void *arg,
+						  SiftColDeltaWatchRead *r)
+{
+	SiftColDeltaDiskReader d = {.rel = rel,.part_id = (uint32) entry->part_id};
+	SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&d);
+	bool		ok;
+
+	*r = (SiftColDeltaWatchRead) {.manifest_blk = entry->manifest_blk,.manifest_gen = entry->manifest_gen};
+	if (!sift_col_delta_anchor_sane(a) || !sift_col_delta_anchor_has_chain(a) || a->npages < w->npages)
+		return false;
+	r->last = palloc(BLCKSZ);
+	if (sift_col_delta_watch_matches(w, entry, a))
+		ok = watch_read_head(&reader, w, visit, arg, r->last);
+	else
+		ok = watch_read_pages(&reader, a, w, prune, visit, arg, r);
 	if (!ok)
 		sift_col_delta_watch_release(r);
 	return ok;
@@ -155,9 +167,14 @@ sift_col_delta_watch_read(Relation rel, const SiftPartitionEntry *entry, const S
 void
 sift_col_delta_watch_cover(SiftColDeltaWatch *w, const SiftColDeltaWatchRead *r, int npages, const char *head, uint32 used)
 {
-	w->blks = w->blks == NULL ? MemoryContextAlloc(w->cx, sizeof(BlockNumber) * npages) : repalloc(w->blks, sizeof(BlockNumber) * npages);
-	for (int i = 0; i < npages; i++)
-		w->blks[i] = r->ent[i].blkno;
+	if (r->ent != NULL)
+	{
+		w->blks = w->blks == NULL ? MemoryContextAlloc(w->cx, sizeof(BlockNumber) * npages) : repalloc(w->blks, sizeof(BlockNumber) * npages);
+		for (int i = 0; i < npages; i++)
+			w->blks[i] = r->ent[i].blkno;
+	}
+	w->manifest_blk = r->manifest_blk;
+	w->manifest_gen = r->manifest_gen;
 	w->head = head_seen_to(head, used);
 	w->npages = npages;
 }
