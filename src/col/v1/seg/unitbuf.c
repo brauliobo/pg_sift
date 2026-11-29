@@ -85,11 +85,32 @@ sift_cseg_unit_bytes(const SiftColSegment *seg)
 	return PRIV(seg)->unitcap;
 }
 
+static void
+unit_take_spare(SegPriv *pv, Size need)
+{
+	int			best = nunit_spare - 1;
+
+	for (int i = 0; i < nunit_spare - 1; i++)
+	{
+		Size		cap = unit_spare[i].cap;
+		Size		pick = unit_spare[best].cap;
+
+		if (pick < need ? cap > pick : cap >= need && cap < pick)
+			best = i;
+	}
+	pv->unitbuf = unit_spare[best].buf;
+	pv->unitcap = unit_spare[best].cap;
+	unit_spare[best] = unit_spare[--nunit_spare];
+}
+
 /* The buffer of a unit record holds len bytes and the SIFT_COL_PAD bytes the kernels read past the packed payload of its last chunk */
 void
 sift_cseg_unit_room(SiftColSegment *seg, SegPriv *pv, uint32 len)
 {
-	if (len + SIFT_COL_PAD <= pv->unitcap)
+	Size		need = (Size) len + SIFT_COL_PAD;
+	Size		grow = 2 * pv->unitcap;
+
+	if (need <= pv->unitcap)
 		return;
 	if (!pv->unit_kept)
 	{
@@ -106,13 +127,10 @@ sift_cseg_unit_room(SiftColSegment *seg, SegPriv *pv, uint32 len)
 		pv->unit_kept = true;
 	}
 	if (pv->unitbuf == NULL && nunit_spare > 0)
+		unit_take_spare(pv, need);
+	if (need > pv->unitcap)
 	{
-		pv->unitbuf = unit_spare[--nunit_spare].buf;
-		pv->unitcap = unit_spare[nunit_spare].cap;
-	}
-	if (len + SIFT_COL_PAD > pv->unitcap)
-	{
-		Size		cap = Max(len + SIFT_COL_PAD, 2 * pv->unitcap);
+		Size		cap = Max(need, grow);
 
 		pv->unitbuf = pv->unitbuf ? repalloc_huge(pv->unitbuf, cap) : MemoryContextAlloc(unit_spare_cx, cap);
 		pv->unitcap = cap;

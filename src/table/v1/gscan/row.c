@@ -131,7 +131,7 @@ sift_tbl_gscan_fill(SiftTblGroupScan *g, uint32 token, uint32 pos, int from, int
 			values[a - 1] = (Datum) 0;
 			isnull[a - 1] = true;
 		}
-	if (g->park_fill)
+	if (g->point)
 		gscan_park(g);
 	return true;
 }

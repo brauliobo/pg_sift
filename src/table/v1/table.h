@@ -409,7 +409,7 @@ extern void sift_tbl_gscan_ref(SiftTblGroupScan *g);
 extern void sift_tbl_gscan_unref(SiftTblGroupScan *g);
 /* Makes the unit of the live row tid the current one of the table's fetch scan: *token and *pos are what sift_tbl_slot_store_group takes */
 extern bool sift_tbl_group_locate(Relation rel, SiftTblRel *st, ItemPointer tid, SiftTblGroupScan **g, uint32 *token, uint32 *pos);
-extern SiftTblGroupScan *sift_tbl_gscan_begin(Relation rel, TupleDesc desc, SiftTblRel *st, const SiftDirSnapshot *dir, Snapshot snapshot);
+extern SiftTblGroupScan *sift_tbl_gscan_begin(Relation rel, TupleDesc desc, SiftTblRel *st, const SiftDirSnapshot *dir, Snapshot snapshot, uint32 fetch_sb);
 extern void sift_tbl_gscan_end(SiftTblGroupScan *g);
 extern void sift_tbl_gscan_range(SiftTblGroupScan *g, uint32 sb_lo, uint32 sb_hi);	/* [sb_lo, sb_hi), restarts */
 extern bool sift_tbl_gscan_next(SiftTblGroupScan *g, SiftTblRowVer *rv);

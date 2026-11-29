@@ -7,7 +7,9 @@
 
 #include "lib/ilist.h"
 #include "access/table.h"
+#include "utils/inval.h"
 #include "utils/relcache.h"
+#include "utils/syscache.h"
 #include "agg/stats.h"
 #include "col/leafshm.h"
 #include "core/limits.h"
@@ -59,13 +61,46 @@ typedef struct LeafEntry
 
 static HTAB *leaf_cache;
 static dlist_head leaf_lru = DLIST_STATIC_INIT(leaf_lru);
+static bool leaf_relations_changed;
 
 static void
 leaf_entry_free(LeafEntry *e)
 {
+	Oid			key = e->index;
+
 	MemoryContextDelete(e->cx);
-	e->cx = NULL;
 	dlist_delete(&e->lru);
+	hash_search(leaf_cache, &key, HASH_REMOVE, NULL);
+}
+
+static void
+leaf_inval(Datum arg, int cacheid, uint32 hashvalue)
+{
+	leaf_relations_changed = true;
+}
+
+static void
+leaf_reap(Oid current)
+{
+	dlist_mutable_iter it;
+
+	if (!leaf_relations_changed)
+		return;
+	leaf_relations_changed = false;
+	dlist_foreach_modify(it, &leaf_lru)
+	{
+		LeafEntry *e = dlist_container(LeafEntry, lru, it.cur);
+
+		if (e->index == current)
+			continue;
+		if (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(e->index)))
+		{
+			if (am_leaf_plan != 0 && e->checked == am_leaf_plan)
+				leaf_relations_changed = true;
+			else
+				leaf_entry_free(e);
+		}
+	}
 }
 
 static void
@@ -102,13 +137,10 @@ static bool
 leaf_evict_one(void)
 {
 	LeafEntry  *e = leaf_victim();
-	Oid			key;
 
 	if (e == NULL)
 		return false;
-	key = e->index;
 	leaf_entry_free(e);
-	hash_search(leaf_cache, &key, HASH_REMOVE, NULL);
 	return true;
 }
 
@@ -120,12 +152,10 @@ leaf_evict_all(void)
 	dlist_foreach_modify(it, &leaf_lru)
 	{
 		LeafEntry *e = dlist_container(LeafEntry, lru, it.cur);
-		Oid key = e->index;
 
 		if (am_leaf_plan != 0 && e->checked == am_leaf_plan)
 			continue;
 		leaf_entry_free(e);
-		hash_search(leaf_cache, &key, HASH_REMOVE, NULL);
 	}
 }
 
@@ -402,6 +432,7 @@ leaf_cache_entry(Relation index, const SiftDirSnapshot *snap)
 	LeafEntry  *e;
 	LeafEntry	fresh;
 
+	leaf_reap(key);
 	if (am_leaf_plan != 0 && leaf_cache != NULL)
 	{
 		e = hash_search(leaf_cache, &key, HASH_FIND, NULL);
@@ -438,6 +469,7 @@ leaf_cache_entry(Relation index, const SiftDirSnapshot *snap)
 		HASHCTL		ctl = {.keysize = sizeof(Oid), .entrysize = sizeof(LeafEntry), .hcxt = sift_cache_root_context()};
 
 		leaf_cache = hash_create("sift_col leaf statistics", 64, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		CacheRegisterSyscacheCallback(RELOID, leaf_inval, (Datum) 0);
 		sift_cache_register(&leaf_kind);
 	}
 	e = hash_search(leaf_cache, &key, HASH_FIND, NULL);
@@ -450,10 +482,7 @@ leaf_cache_entry(Relation index, const SiftDirSnapshot *snap)
 		return e;
 	}
 	if (e != NULL)
-	{
 		leaf_entry_free(e);
-		hash_search(leaf_cache, &key, HASH_REMOVE, NULL);
-	}
 	fresh = leaf_build(index, dir, sdir, stamp, base);
 	leaf_dirs_free(own, sdir);
 	sift_cache_room((Size) 2 * ncols * (sizeof(SiftColLeafStats) + SIFT_COL_ZONE_SAMPLE * 2 * sizeof(int64)));
