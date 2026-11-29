@@ -246,6 +246,7 @@ vm_redo(XLogReaderState *r)
 			redo_clear(r);
 			break;
 		case SIFT_XLOG_CD_APPEND:
+		case SIFT_XLOG_CD_APPEND_ONE:
 			sift_col_delta_append_redo(r);
 			break;
 		default:
@@ -265,9 +266,10 @@ static void
 vm_desc(StringInfo buf, XLogReaderState *r)
 {
 	const char *rec = XLogRecGetData(r);
-	const bool	set = (XLogRecGetInfo(r) & ~XLR_INFO_MASK) == SIFT_XLOG_VM_SET;
+	const uint8	info = XLogRecGetInfo(r) & ~XLR_INFO_MASK;
+	const bool	set = info == SIFT_XLOG_VM_SET;
 
-	if ((XLogRecGetInfo(r) & ~XLR_INFO_MASK) == SIFT_XLOG_CD_APPEND)
+	if (info == SIFT_XLOG_CD_APPEND || info == SIFT_XLOG_CD_APPEND_ONE)
 		sift_col_delta_append_desc(buf, r);
 	else if (XLogRecGetDataLen(r) < (set ? sizeof(SiftXlVmSet) : sizeof(SiftXlVmClear)))
 		appendStringInfo(buf, "short record of %u bytes", XLogRecGetDataLen(r));
@@ -297,6 +299,8 @@ vm_identify(uint8 info)
 			return "VM_CLEAR";
 		case SIFT_XLOG_CD_APPEND:
 			return "CD_APPEND";
+		case SIFT_XLOG_CD_APPEND_ONE:
+			return "CD_APPEND_ONE";
 	}
 	return NULL;
 }

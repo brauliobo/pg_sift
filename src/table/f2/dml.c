@@ -343,18 +343,6 @@ sift_tbl_f2_tuple_complete_speculative(Relation rel, TupleTableSlot *slot, uint3
 
 /* ---- the row as it is ---- */
 
-/* The row as it is now, or NULL when it left the table: a TTL drop of its part (col/f2/ttl.h) between the scan that found it and this statement is a delete by another statement */
-static TupleTableSlot *
-fetch_current(Relation rel, ItemPointer tid)
-{
-	TupleTableSlot *slot = MakeSingleTupleTableSlot(RelationGetDescr(rel), &TTSOpsVirtual);
-
-	if (sift_tbl_f2_tuple_fetch_row_version(rel, tid, SnapshotAny, slot))
-		return slot;
-	ExecDropSingleTupleTableSlot(slot);
-	return NULL;
-}
-
 static bool
 crosscheck_fails(Relation rel, ItemPointer tid, Snapshot crosscheck)
 {
@@ -456,32 +444,25 @@ sift_tbl_f2_attr_equal(Form_pg_attribute att, Datum a, bool anull, Datum b, bool
 	return datumIsEqual(a, b, att->attbyval, att->attlen);
 }
 
-/* The patch an UPDATE of a row of a published part would be, or why it is none; false when the row left the table */
-static bool
-plan_col_delta(Relation rel, SiftF2Store *store, uint64 tid, TupleTableSlot *old, TupleTableSlot *new, SiftColDeltaPlan *plan)
-{
-	SiftF2Loc	loc;
-
-	if (!sift_f2_locate_cached(rel, store, tid, &loc))
-		return false;
-	sift_col_delta_plan(rel, store, &loc, old, new, plan);
-	sift_f2_gbuf_unref(loc.gb);
-	return true;
-}
-
 /* The columns of the unique and primary keys are as they were: the update takes a lock that a foreign key check on the row does not conflict with */
 static bool
 key_intact(Relation rel, SiftF2Store *store, TupleTableSlot *old, TupleTableSlot *new)
 {
 	int			a = -1;
 
-	slot_getallattrs(old);
-	slot_getallattrs(new);
 	while ((a = bms_next_member(sift_tbl_extra(store)->key_attrs, a)) >= 0)
 	{
 		int			attno = a + FirstLowInvalidHeapAttributeNumber;
+		bool		oldnull,
+					newnull;
+		Datum		oldval,
+					newval;
 
-		if (attno > 0 && !sift_tbl_f2_attr_equal(TupleDescAttr(RelationGetDescr(rel), attno - 1), old->tts_values[attno - 1], old->tts_isnull[attno - 1], new->tts_values[attno - 1], new->tts_isnull[attno - 1]))
+		if (attno <= 0)
+			continue;
+		oldval = sift_f2_slot_getattr_single(old, attno, &oldnull);
+		newval = sift_f2_slot_getattr_single(new, attno, &newnull);
+		if (!sift_tbl_f2_attr_equal(TupleDescAttr(RelationGetDescr(rel), attno - 1), oldval, oldnull, newval, newnull))
 			return false;
 	}
 	return true;
@@ -494,38 +475,46 @@ update_row(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, 
 	SiftF2Store *store = sift_f2_store_open(rel);
 	uint64		old_packed = sift_tbl_tid_pack(otid),
 				new_packed;
+	SiftF2Loc	loc;
 	TupleTableSlot *old;
 	TM_Result	res;
 	bool		waited;
 	uint8		old_key[SIFT_BOUND_BYTES];
 	SiftColDeltaPlan patch;
 
-	old = fetch_current(rel, otid);
-	if (old == NULL)
+	if (!sift_f2_locate_cached_read(rel, store, old_packed, &loc))
 		return TM_Deleted;
+	old = MakeSingleTupleTableSlot(RelationGetDescr(rel), sift_f2_slot_ops());
+	/* A change to an index key always makes a new TID. */
+	sift_f2_slot_store(old, rel, store, loc.gb, loc.row, NULL, NULL, CurrentMemoryContext, NULL);
+	sift_f2_gbuf_unref(loc.gb);
 	*lockmode = key_intact(rel, store, old, slot) ? LockTupleNoKeyExclusive : LockTupleExclusive;
-	res = sift_tbl_f2_lock_for_modify(rel, old_packed, *lockmode, wait, snapshot, cid, tmfd, &waited, NULL);
-	if (res == TM_Ok && crosscheck != InvalidSnapshot && crosscheck_fails(rel, otid, crosscheck))
-	{
-		tmfd->ctid = *otid;
-		res = TM_Updated;
-	}
+	res = sift_tbl_f2_lock_for_modify(rel, old_packed, *lockmode, wait, snapshot, cid, tmfd, &waited, &loc);
 	if (res != TM_Ok)
 	{
 		ExecDropSingleTupleTableSlot(old);
 		return res;
 	}
-	if (waited)
+	if (crosscheck != InvalidSnapshot && crosscheck_fails(rel, otid, crosscheck))
 	{
+		tmfd->ctid = *otid;
+		sift_f2_gbuf_unhold(loc.gb);
 		ExecDropSingleTupleTableSlot(old);
-		old = fetch_current(rel, otid);
+		return TM_Updated;
 	}
-	if (old == NULL || !plan_col_delta(rel, store, old_packed, old, slot, &patch))
+	if ((loc.gb->pin->desc.ext_flags & SIFT_PART_EXT_SLAB) != 0)
 	{
-		if (old != NULL)
+		sift_f2_gbuf_unhold(loc.gb);
+		if (!sift_f2_locate_cached(rel, store, old_packed, &loc))
+		{
 			ExecDropSingleTupleTableSlot(old);
-		return TM_Deleted;
+			return TM_Deleted;
+		}
+		loc.gb = sift_f2_gbuf_hold(loc.gb);
 	}
+	sift_tbl_f2_store_locked_row(rel, store, &loc, old);
+	sift_col_delta_plan(rel, store, &loc, old, slot, &patch);
+	sift_f2_gbuf_unhold(loc.gb);
 	sift_tbl_f2_conflict_in(rel, old_packed);
 	sift_tbl_vm_clear(rel, ItemPointerGetBlockNumber(otid));
 	if (patch.reason == SIFT_CD_OK)

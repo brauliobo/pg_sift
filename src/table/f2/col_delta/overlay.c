@@ -316,9 +316,28 @@ shrink_pool(SiftColDeltaPartMap *m)
 		m->grans[g].patches = m->patch_pool + at;
 }
 
-/* Where the patches of a map under construction go, in the order of (granule, attribute, row) */
+/* The first of the n patches at or after (attnum, row) */
+static const SiftColDeltaPatch *
+first_not_before(const SiftColDeltaPatch *v, uint32 n, int16 attnum, int32 row)
+{
+	uint32		lo = 0,
+				hi = n;
+
+	while (lo < hi)
+	{
+		uint32		mid = lo + (hi - lo) / 2;
+		const SiftColDeltaPatch *p = &v[mid];
+
+		if (p->attnum < attnum || (p->attnum == attnum && p->row_ordinal < row))
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return v + lo;
+}
+
 static void
-map_put(SiftColDeltaPartMap *m, uint32 granule, const SiftColDeltaPatch *p)
+map_put(SiftColDeltaPartMap *m, uint32 granule, const SiftColDeltaPatch *p, uint32 n, uint64 bloom)
 {
 	SiftColDeltaGranMap *g;
 
@@ -328,11 +347,13 @@ map_put(SiftColDeltaPartMap *m, uint32 granule, const SiftColDeltaPatch *p)
 		*g = (SiftColDeltaGranMap) {.granule_id = granule,.patches = &m->patch_pool[m->npatches]};
 		m->granule_dirty_bits[granule / 64] |= UINT64CONST(1) << (granule % 64);
 	}
-	g = &m->grans[m->ndirty_granules - 1];
-	m->patch_pool[m->npatches++] = *p;
-	g->npatches++;
-	g->attnum_bloom |= sift_cd_att_bit(p->attnum);
-	m->dirty_attnum_bloom |= sift_cd_att_bit(p->attnum);
+	else
+		g = &m->grans[m->ndirty_granules - 1];
+	memcpy(m->patch_pool + m->npatches, p, sizeof(*p) * n);
+	m->npatches += n;
+	g->npatches += n;
+	g->attnum_bloom |= bloom;
+	m->dirty_attnum_bloom |= bloom;
 }
 
 /* The patches of the newest layers of a map, granule by granule, that a merge takes in */
@@ -362,6 +383,25 @@ old_begin(OldCells *o, const SiftColDeltaPartMap *m, int nlayers)
 	old_next(o);
 }
 
+static void
+put_old_before(SiftColDeltaPartMap *m, OldCells *o, const Collected *next)
+{
+	const SiftColDeltaGranMap *g = &o->m->grans[o->g];
+	const SiftColDeltaPatch *end = o->p + 1;
+	uint64		bloom = sift_cd_att_bit(o->p->attnum);
+
+	if (o->it.n == 1)
+	{
+		end = o->it.end[0];
+		if (next != NULL && next->granule == g->granule_id)
+			end = first_not_before(o->p, end - o->p, next->p.attnum, next->p.row_ordinal);
+		o->it.at[0] = end;
+		bloom = g->attnum_bloom;
+	}
+	map_put(m, g->granule_id, o->p, end - o->p, bloom);
+	old_next(o);
+}
+
 /* The own patches of the newest nlayers layers of the map */
 static uint32
 top_patches(const SiftColDeltaPartMap *m, int nlayers)
@@ -378,7 +418,7 @@ top_patches(const SiftColDeltaPartMap *m, int nlayers)
  * itself, front to back (a patch is no longer than the Collected it is read from), and the map keeps that array, cut to them
  */
 static SiftColDeltaPartMap *
-map_of(const SiftColDeltaPartMap *old, int nlayers, Collected *v, int nv, uint64 part_gen, uint32 ngranules, uint64 tid_bloom, bool in_place)
+map_of(const SiftColDeltaPartMap *old, int nlayers, Collected *v, int nv, uint64 part_gen, uint32 ngranules, uint64 tid_bloom, bool in_place, bool strings)
 {
 	SiftColDeltaPartMap *m = palloc0(sizeof(SiftColDeltaPartMap));
 	OldCells	o;
@@ -402,20 +442,21 @@ map_of(const SiftColDeltaPartMap *old, int nlayers, Collected *v, int nv, uint64
 		int			c = o.p == NULL ? 1 : ni >= nv ? -1 : cell_cmp(old->grans[o.g].granule_id, o.p, v[ni].granule, &v[ni].p);
 
 		if (c < 0)
-			map_put(m, old->grans[o.g].granule_id, o.p);
+			put_old_before(m, &o, ni < nv ? &v[ni] : NULL);
 		else
 		{
 			SiftColDeltaPatch p = v[ni].p;
 
-			map_put(m, v[ni].granule, &p);
+			map_put(m, v[ni].granule, &p, 1, sift_cd_att_bit(p.attnum));
 			ni++;
+			if (c == 0)
+				old_next(&o);
 		}
-		if (c <= 0)
-			old_next(&o);
 	}
 	if (in_place)
 		shrink_pool(m);
-	own_strings(m);
+	if (strings)
+		own_strings(m);
 	return m;
 }
 
@@ -465,6 +506,7 @@ sift_col_delta_part_map_merge(SiftColDeltaPartMap *old, bool old_goes, SiftColDe
 	SiftColDeltaPartMap *under = old;
 	uint32		size = n;
 	int			taken = 0;
+	bool		strings = c->strs != NULL;
 	SiftColDeltaPartMap *m;
 
 	for (bool frees = old_goes; under != NULL; under = under->under, taken++)
@@ -473,8 +515,9 @@ sift_col_delta_part_map_merge(SiftColDeltaPartMap *old, bool old_goes, SiftColDe
 		if (!(frees && size >= under->npatches) && under->nlayers < SIFT_COL_DELTA_MAP_LAYERS)
 			break;
 		size += under->npatches;
+		strings |= under->strpool != NULL;
 	}
-	m = map_of(old, taken, c->v, n, part_gen, ngranules, c->tid_bloom, false);
+	m = map_of(old, taken, c->v, n, part_gen, ngranules, c->tid_bloom, false, strings);
 	if (under != NULL)
 		lay_over(m, under);
 	return m;
@@ -487,7 +530,7 @@ sift_col_delta_part_map_take(SiftColDeltaCollector *c, uint64 part_gen, uint32 n
 
 	if (c->n == 0)
 		return NULL;
-	m = map_of(NULL, 0, c->v, latest_only(c->v, c->n), part_gen, ngranules, c->tid_bloom, true);
+	m = map_of(NULL, 0, c->v, latest_only(c->v, c->n), part_gen, ngranules, c->tid_bloom, true, c->strs != NULL);
 	c->v = NULL;
 	c->n = c->cap = 0;
 	return m;
@@ -604,26 +647,6 @@ sift_col_delta_gran_map(const SiftColDeltaPartMap *m, uint32 granule_id)
 }
 
 /* ---- the patches of a column ---- */
-
-/* The first of the n patches at or after (attnum, row) */
-static const SiftColDeltaPatch *
-first_not_before(const SiftColDeltaPatch *v, uint32 n, int16 attnum, int32 row)
-{
-	uint32		lo = 0,
-				hi = n;
-
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-		const SiftColDeltaPatch *p = &v[mid];
-
-		if (p->attnum < attnum || (p->attnum == attnum && p->row_ordinal < row))
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return v + lo;
-}
 
 /* The layers of the granule from the newest, at most nlayers, each the patches [lo(layer), hi(layer)) it has of the range */
 static void
