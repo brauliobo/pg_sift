@@ -67,7 +67,7 @@ subtest 'the aggregate scan sees what the snapshot sees across a promotion and a
 	my $agg = 'SET cpu_tuple_cost = 0.5; SELECT count(*) || $$:$$ || sum(id) || $$:$$ || count(note) FROM g';
 	my $off = 'SET sift.enable_agg = off; ' . $agg;
 	$primary->safe_psql('postgres', 'CREATE TABLE g (id int, note text) USING sift_table; INSERT INTO g SELECT x, $$n$$ FROM generate_series(1, 5000) x');
-	like($primary->safe_psql('postgres', "SET cpu_tuple_cost = 0.5; EXPLAIN (COSTS OFF) SELECT count(*) FROM g"), qr/SiftAgg/, 'the plan is a SiftAgg');
+	like($primary->safe_psql('postgres', "SET cpu_tuple_cost = 0.5; EXPLAIN (COSTS OFF) SELECT count(*) FROM g"), qr/Custom Scan \(Sift Aggregate\)/, 'the plan is a SiftAgg');
 	my $writer = $primary->background_psql('postgres');
 	$writer->query_safe('BEGIN');
 	$writer->query_safe('DELETE FROM g WHERE id <= 1000');

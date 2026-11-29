@@ -1,5 +1,5 @@
 /*
- * agg/vexpr/str.h - the text kernels the expression compiler of SiftAggV6 uses beside the register machine of agg/vexpr/vexpr.h: lower, btrim and split_part of a text column (a
+ * agg/vexpr/str.h - the text kernels the expression compiler of Sift Aggregate uses beside the register machine of agg/vexpr/vexpr.h: lower, btrim and split_part of a text column (a
  * pipeline of steps over the strings of a batch), comparisons and IN lists of text with the three-valued logic of SQL and a pool of the strings a batch makes.
  *
  * A string result is a SiftStrView: a slice of its input when it can be (btrim, split_part), a string of the arena of the batch when it cannot (lower); the arena is reset for every batch of

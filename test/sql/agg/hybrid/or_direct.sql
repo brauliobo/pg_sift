@@ -1,4 +1,4 @@
--- A text match ORed with structured quals under an aggregate (SIFT_HYB_OR): one SiftHybridAgg folds the rows the quals take from the store, then the matches they do not take from the heap,
+-- A text match ORed with structured quals under an aggregate (SIFT_HYB_OR): one Sift Hybrid Aggregate folds the rows the quals take from the store, then the matches they do not take from the heap,
 -- with no tuple handed to a HashAggregate. Every result is compared with the same query that the hybrid node refuses (a volatile qual is added), and the node is read from EXPLAIN.
 -- The statements run on a sift_col of a heap and on a sift_table, with committed, updated, inserted and deleted rows, and again in the transaction that changed them.
 SET client_min_messages = warning;
@@ -26,7 +26,7 @@ CREATE FUNCTION da_node(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; n text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftHybridAgg\)' THEN n := 'SiftHybridAgg'; END IF;
+		IF l ~ 'Custom Scan \(Sift Hybrid Aggregate\)' THEN n := 'Sift Hybrid Aggregate'; END IF;
 		IF l ~ 'Hybrid Direction: OR' THEN n := n || ' OR'; END IF;
 		IF l ~ 'HashAggregate|GroupAggregate' AND n = 'none' THEN n := 'Aggregate above the scan'; END IF;
 	END LOOP;

@@ -1,4 +1,4 @@
--- SiftAggV6 over jsonb_to_recordset(index expression -> 'key'): the list of objects that a key of an index expression holds is read from the index (a column of the index is an expression, its leaves
+-- Sift Aggregate over jsonb_to_recordset(index expression -> 'key'): the list of objects that a key of an index expression holds is read from the index (a column of the index is an expression, its leaves
 -- those of the key), the rows whose document the leaves cannot hold are evaluated from the heap row (the expression is evaluated, then the key taken), and the cast of a text element column runs in
 -- PostgreSQL's executor. Each statement runs with the cost settings of the coverage proofs (a page costs 10000) and with sift.enable_agg = off, and the rows must be the same.
 CREATE EXTENSION pg_sift;
@@ -61,8 +61,8 @@ BEGIN
 	SET LOCAL random_page_cost = 10000;
 	SET LOCAL enable_memoize = off;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAggV6)%' THEN engine := 'SiftAggV6'; END IF;
-		IF l LIKE '%Custom Scan (SiftAggV6Two)%' THEN engine := 'SiftAggV6Two'; END IF;
+		IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN engine := 'Sift Aggregate'; END IF;
+		IF l LIKE '%Custom Scan (Sift Two-Level Aggregate)%' THEN engine := 'Sift Two-Level Aggregate'; END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT x::text AS r FROM (%s) x', q);
 	SET LOCAL sift.enable_agg = off;

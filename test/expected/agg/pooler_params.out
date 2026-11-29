@@ -28,7 +28,7 @@ DECLARE l text; r text[] := '{}';
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan' THEN r := r || substring(l from 'Custom Scan \(([A-Za-z0-9]+)\)'); END IF;
+		IF l ~ 'Custom Scan' THEN r := r || substring(l from 'Custom Scan \((Sift [^)]+)\)'); END IF;
 	END LOOP;
 	RETURN coalesce(nullif(array_to_string(r, ','), ''), 'normal');
 END $$;
@@ -61,27 +61,27 @@ FROM (VALUES ('win_lt', '3'), ('win_lt', '1'), ('win_lt', 'NULL'), ('win_le', '3
 	('push', '3'), ('push', '5'), ('push', 'NULL'), ('push', '0'),
 	('num', '50'), ('num', '''NaN'''), ('num', '''Infinity'''), ('num', '''-Infinity'''), ('num', '99999999999999999999')) s(stmt, args)
 ORDER BY stmt, args;
-  stmt  |         args         |     engine      | same 
---------+----------------------+-----------------+------
- num    | '-Infinity'          | SiftAggV6       | t
- num    | 'Infinity'           | SiftAggV6       | t
- num    | 'NaN'                | SiftAggV6       | t
- num    | 50                   | SiftAggV6       | t
- num    | 99999999999999999999 | SiftAggV6       | t
- push   | 0                    | SiftAggV6Push   | t
- push   | 3                    | SiftAggV6Push   | t
- push   | 5                    | SiftAggV6Push   | t
- push   | NULL                 | SiftAggV6Push   | t
- tn     | 0, 0                 | SiftAggV6       | t
- tn     | 1000, 10             | SiftAggV6       | t
- tn     | 3, 0                 | SiftAggV6       | t
- tn     | 3, 495               | SiftAggV6       | t
- tn     | NULL, NULL           | SiftAggV6       | t
- win_le | 1                    | SiftAggV6Window | t
- win_le | 3                    | SiftAggV6Window | t
- win_lt | 1                    | SiftAggV6Window | t
- win_lt | 3                    | SiftAggV6Window | t
- win_lt | NULL                 | SiftAggV6Window | t
+  stmt  |         args         |         engine          | same 
+--------+----------------------+-------------------------+------
+ num    | '-Infinity'          | Sift Aggregate          | t
+ num    | 'Infinity'           | Sift Aggregate          | t
+ num    | 'NaN'                | Sift Aggregate          | t
+ num    | 50                   | Sift Aggregate          | t
+ num    | 99999999999999999999 | Sift Aggregate          | t
+ push   | 0                    | Sift Join Key Aggregate | t
+ push   | 3                    | Sift Join Key Aggregate | t
+ push   | 5                    | Sift Join Key Aggregate | t
+ push   | NULL                 | Sift Join Key Aggregate | t
+ tn     | 0, 0                 | Sift Ordered Scan       | t
+ tn     | 1000, 10             | Sift Ordered Scan       | t
+ tn     | 3, 0                 | Sift Ordered Scan       | t
+ tn     | 3, 495               | Sift Ordered Scan       | t
+ tn     | NULL, NULL           | Sift Ordered Scan       | t
+ win_le | 1                    | Sift Window             | t
+ win_le | 3                    | Sift Window             | t
+ win_lt | 1                    | Sift Window             | t
+ win_lt | 3                    | Sift Window             | t
+ win_lt | NULL                 | Sift Window             | t
 (19 rows)
 
 SELECT count(*) AS lt_3 FROM (SELECT row_number() OVER (PARTITION BY g ORDER BY k) rn FROM win) s WHERE rn < 3;
@@ -128,12 +128,12 @@ SELECT shape, engine(q) AS engine, same(q) AS same FROM (VALUES
 	('join and filter',  'SELECT x.v, s.c FROM (VALUES (0), (NULL), (1), (2)) x(v) LEFT JOIN LATERAL (SELECT count(*) c FROM win JOIN win_dim ON win_dim.d = win.d WHERE win.g = x.v AND win_dim.tag = 1) s ON true'),
 	('aggregate',        'SELECT x.v, s.c FROM (VALUES (0), (NULL), (1), (2)) x(v) LEFT JOIN LATERAL (SELECT count(*) c FROM win WHERE g = x.v) s ON true')
 ) t(shape, q) ORDER BY shape;
-      shape      |     engine      | same 
------------------+-----------------+------
- aggregate       | SiftAggV6       | t
- join and filter | SiftAggV6       | t
- top-n by group  | SiftAggV6       | t
- window run      | SiftAggV6Window | t
+      shape      |      engine       | same 
+-----------------+-------------------+------
+ aggregate       | Sift Aggregate    | t
+ join and filter | Sift Aggregate    | t
+ top-n by group  | Sift Ordered Scan | t
+ window run      | Sift Window       | t
 (4 rows)
 
 SELECT x.v, s.k FROM (VALUES (0), (NULL), (1), (2), (1)) x(v) LEFT JOIN LATERAL (SELECT k FROM win WHERE g = x.v ORDER BY k LIMIT 1) s ON true;

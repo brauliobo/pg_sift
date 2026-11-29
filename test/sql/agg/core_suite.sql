@@ -8,10 +8,10 @@ CREATE SCHEMA s2;
 GRANT USAGE ON SCHEMA s2 TO PUBLIC;
 SET search_path = s2, public;
 -- the compact lines of EXPLAIN (ANALYZE) of the Format 2.0 engine: four scans in text, the pruning one in JSON, and the zero counters of VERBOSE
-SELECT sift._test_explain_v6(s, 'text') FROM generate_series(1, 4) s;
-SELECT sift._test_explain_v6(4, 'json');
-SELECT sift._test_explain_v6(2, 'text', true);
-SELECT s, array_length(string_to_array(trim(trailing E'\n' from sift._test_explain_v6(s, 'text')), E'\n'), 1) <= 6 AS at_most_six_lines FROM generate_series(1, 4) s;
+SELECT sift._test_agg_explain(s, 'text') FROM generate_series(1, 4) s;
+SELECT sift._test_agg_explain(4, 'json');
+SELECT sift._test_agg_explain(2, 'text', true);
+SELECT s, array_length(string_to_array(trim(trailing E'\n' from sift._test_agg_explain(s, 'text')), E'\n'), 1) <= 6 AS at_most_six_lines FROM generate_series(1, 4) s;
 RESET ALL;
 SET client_min_messages = warning;
 DROP SCHEMA s2 CASCADE;
@@ -72,7 +72,7 @@ RESET client_min_messages;
 CREATE SCHEMA s5;
 GRANT USAGE ON SCHEMA s5 TO PUBLIC;
 SET search_path = s5, public;
--- The plans of the parallel SiftAggV6 (Spec 44): a Gather over a SiftAggV6 that names its strategy, the strategy the shape of each query asks for, and the settings that keep a query serial.
+-- The plans of the parallel Sift Aggregate (Spec 44): a Gather over a Sift Aggregate that names its strategy, the strategy the shape of each query asks for, and the settings that keep a query serial.
 -- Needs the extension (the first query is the proof that the sift path is taken); expected output is not generated here: run it in the integration tree, REGEN there.
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
@@ -97,7 +97,7 @@ BEGIN
 END $f$;
 CREATE FUNCTION undo(n text, v text) RETURNS boolean LANGUAGE plpgsql AS $f$ BEGIN PERFORM set_config(n, v, false); RETURN true; END $f$;
 -- every shape of agg_v6_parallel_2stage.sql: a Gather above the node, the strategy the node names, and that the workers stole morsels
-SELECT shape, plan::text LIKE '%"Node Type": "Gather"%' AS gathers, plan::text LIKE '%"Custom Plan Provider": "SiftAggV6"%' AS sift_node,
+SELECT shape, plan::text LIKE '%"Node Type": "Gather"%' AS gathers, plan::text LIKE '%"Custom Plan Provider": "Sift Aggregate"%' AS sift_node,
        substring(plan::text from '"Parallel Strategy": "([^"]*)"') AS strategy, plan::text LIKE '%"Morsels Stolen"%' AS morsels
 FROM (VALUES ('q4', 'SELECT g, count(*) AS c, sum(v) AS s, min(v) AS mn, max(n) AS mx, avg(n) AS a FROM pe GROUP BY g'),
              ('q5', 'SELECT count(DISTINCT d) AS dd, count(DISTINCT t) AS dt, count(DISTINCT g) AS dg FROM pe'),
@@ -125,7 +125,7 @@ RESET client_min_messages;
 CREATE SCHEMA s6;
 GRANT USAGE ON SCHEMA s6 TO PUBLIC;
 SET search_path = s6, public;
--- SiftAggV6 takes the hits of a BM25 `sift` index as a TID bridge: the aggregate of a text qual and structured filters is read from the sift_col index in chunks,
+-- Sift Aggregate takes the hits of a BM25 `sift` index as a TID bridge: the aggregate of a text qual and structured filters is read from the sift_col index in chunks,
 -- and the groups equal those of the standard plan (sift.enable_agg = off), also after deletes, updates and a transaction's own changes
 SET client_min_messages = warning;
 SET sift.test_create_format1 = off;
@@ -144,7 +144,7 @@ CREATE FUNCTION ti_plan(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text := '';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'SiftAggV6|Search' THEN r := r || btrim(l) || '; '; END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)|Search' THEN r := r || btrim(l) || '; '; END IF;
 	END LOOP;
 	RETURN r;
 END $$;
@@ -264,7 +264,7 @@ DECLARE n_md5 text; i_md5 text; h_md5 text;
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	PERFORM set_config('enable_seqscan', 'off', true);
-	node_plan := plan_of('SELECT count(*) FROM rt') LIKE '%SiftAggV6%';
+	node_plan := plan_of('SELECT count(*) FROM rt') ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
 	SELECT count(*) INTO node FROM rt;
 	n_md5 := groups_md5();
 	PERFORM set_config('sift.enable_agg', 'off', true);

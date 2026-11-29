@@ -50,7 +50,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE format('SELECT coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''') FROM (%s) x', q) INTO b;
 	SET LOCAL sift.enable_agg = on;
-	node := coalesce((regexp_match(p, 'Custom Scan \((Sift\w+)\)'))[1], 'none');
+	node := coalesce((regexp_match(p, 'Custom Scan \((Sift [^)]+)\)'))[1], 'none');
 	same := a = b;
 	RETURN NEXT;
 END $$;
@@ -63,108 +63,108 @@ BEGIN
 	SET LOCAL sift.enable_agg = off;
 	BEGIN EXECUTE q; EXCEPTION WHEN OTHERS THEN b := SQLERRM; END;
 	SET LOCAL sift.enable_agg = on;
-	node := coalesce((regexp_match(p, 'Custom Scan \((Sift\w+)\)'))[1], 'none');
+	node := coalesce((regexp_match(p, 'Custom Scan \((Sift [^)]+)\)'))[1], 'none');
 	same := a = b;
 	err := left(b, 60);
 	RETURN NEXT;
 END $$;
 -- the rows the leaves hold, with the others (NULL, scalar and array documents and maps, missing members, JSON nulls, -0, large numbers, a number the leaf cannot hold) kept out by the quals
 SELECT * FROM check_q($$SELECT grp, sum((doc -> 'metrics' ->> 'm_a')::float8), avg((doc -> 'metrics' ->> 'm_b')::float8), count(*) FROM m WHERE id <= 3000 GROUP BY 1$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT grp, round(avg((doc -> 'metrics' ->> 'm_a')::float8)::numeric, 3), count(*) FROM m WHERE id <= 3000 AND ts >= date '2024-01-10' GROUP BY 1$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT (doc -> 'metrics' ->> 'm_a')::float8 AS a, count(*) FROM m WHERE id <= 3000 GROUP BY 1$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT count((doc -> 'metrics' ->> 'm_a')::float8), min((doc -> 'metrics' ->> 'm_a')::float8), max((doc -> 'metrics' ->> 'm_a')::float8) FROM m WHERE id <= 3000$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT 'a' AS arm, avg((doc -> 'metrics' ->> 'm_a')::float8), count(*) FROM m WHERE id <= 3000 UNION ALL SELECT 'b', avg((doc -> 'metrics' ->> 'm_b')::float8), count(*) FROM m WHERE id <= 3000$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 -- each row of the other kinds on its own: it comes from the heap row, and the answer is PostgreSQL's
 SELECT id, r.* FROM generate_series(5001, 5014) id, LATERAL check_q(format($$SELECT sum((doc -> 'metrics' ->> 'm_a')::float8), count((doc -> 'metrics' ->> 'm_a')::float8) FROM m WHERE id = %s$$, id)) r;
-  id  |   node    | same 
-------+-----------+------
- 5001 | SiftAggV6 | t
- 5002 | SiftAggV6 | t
- 5003 | SiftAggV6 | t
- 5004 | SiftAggV6 | t
- 5005 | SiftAggV6 | t
- 5006 | SiftAggV6 | t
- 5007 | SiftAggV6 | t
- 5008 | SiftAggV6 | t
- 5009 | SiftAggV6 | t
- 5010 | SiftAggV6 | t
- 5011 | SiftAggV6 | t
- 5012 | SiftAggV6 | t
- 5013 | SiftAggV6 | t
- 5014 | SiftAggV6 | t
+  id  |      node      | same 
+------+----------------+------
+ 5001 | Sift Aggregate | t
+ 5002 | Sift Aggregate | t
+ 5003 | Sift Aggregate | t
+ 5004 | Sift Aggregate | t
+ 5005 | Sift Aggregate | t
+ 5006 | Sift Aggregate | t
+ 5007 | Sift Aggregate | t
+ 5008 | Sift Aggregate | t
+ 5009 | Sift Aggregate | t
+ 5010 | Sift Aggregate | t
+ 5011 | Sift Aggregate | t
+ 5012 | Sift Aggregate | t
+ 5013 | Sift Aggregate | t
+ 5014 | Sift Aggregate | t
 (14 rows)
 
 SELECT id, r.* FROM generate_series(5015, 5023) id, LATERAL check_err(format($$SELECT sum((doc -> 'metrics' ->> 'm_a')::float8) FROM m WHERE id = %s$$, id)) r;
-  id  |   node    | same |                             err                              
-------+-----------+------+--------------------------------------------------------------
- 5015 | SiftAggV6 | t    | invalid input syntax for type double precision: "abc"
- 5016 | SiftAggV6 | t    | invalid input syntax for type double precision: "true"
- 5017 | SiftAggV6 | t    | invalid input syntax for type double precision: "{"x": 1}"
- 5018 | SiftAggV6 | t    | invalid input syntax for type double precision: "[1]"
- 5019 | SiftAggV6 | t    | "10000000000000000000000000000000000000000000000000000000000
- 5020 | SiftAggV6 | t    | "0.000000000000000000000000000000000000000000000000000000000
- 5021 | SiftAggV6 | t    | none
- 5022 | SiftAggV6 | t    | none
- 5023 | SiftAggV6 | t    | none
+  id  |      node      | same |                             err                              
+------+----------------+------+--------------------------------------------------------------
+ 5015 | Sift Aggregate | t    | invalid input syntax for type double precision: "abc"
+ 5016 | Sift Aggregate | t    | invalid input syntax for type double precision: "true"
+ 5017 | Sift Aggregate | t    | invalid input syntax for type double precision: "{"x": 1}"
+ 5018 | Sift Aggregate | t    | invalid input syntax for type double precision: "[1]"
+ 5019 | Sift Aggregate | t    | "10000000000000000000000000000000000000000000000000000000000
+ 5020 | Sift Aggregate | t    | "0.000000000000000000000000000000000000000000000000000000000
+ 5021 | Sift Aggregate | t    | none
+ 5022 | Sift Aggregate | t    | none
+ 5023 | Sift Aggregate | t    | none
 (9 rows)
 
 SELECT id, r.* FROM (VALUES (5021), (5022), (5023)) v(id), LATERAL check_q(format($$SELECT sum((doc -> 'metrics' ->> 'm_a')::float8), count(*) FROM m WHERE id = %s$$, id)) r;
-  id  |   node    | same 
-------+-----------+------
- 5021 | SiftAggV6 | t
- 5022 | SiftAggV6 | t
- 5023 | SiftAggV6 | t
+  id  |      node      | same 
+------+----------------+------
+ 5021 | Sift Aggregate | t
+ 5022 | Sift Aggregate | t
+ 5023 | Sift Aggregate | t
 (3 rows)
 
 -- all of them together: the first one that raises, as PostgreSQL's
 SELECT * FROM check_err($$SELECT grp, sum((doc -> 'metrics' ->> 'm_a')::float8) FROM m GROUP BY 1$$);
-   node    | same |                          err                          
------------+------+-------------------------------------------------------
- SiftAggV6 | t    | invalid input syntax for type double precision: "abc"
+      node      | same |                          err                          
+----------------+------+-------------------------------------------------------
+ Sift Aggregate | t    | invalid input syntax for type double precision: "abc"
 (1 row)
 
 SELECT * FROM check_q($$SELECT grp, sum((doc -> 'metrics' ->> 'm_a')::float8) FROM m WHERE id < 5015 OR id = 5021 GROUP BY 1$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 -- a FILTER and a HAVING over the member
 SELECT * FROM check_q($$SELECT grp, sum((doc -> 'metrics' ->> 'm_a')::float8) FILTER (WHERE ts >= date '2024-01-20') FROM m WHERE id <= 3000 GROUP BY 1$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT grp, sum((doc -> 'metrics' ->> 'm_a')::float8) FROM m WHERE id <= 3000 GROUP BY 1 HAVING sum((doc -> 'metrics' ->> 'm_a')::float8) > 0$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 -- a member the index does not declare, and a member of the document itself, are not read from a map
@@ -187,40 +187,40 @@ UPDATE m SET doc = jsonb_set(doc, '{metrics,m_a}', '100') WHERE id BETWEEN 10 AN
 UPDATE m SET doc = '{"metrics": {"m_a": "bad"}}' WHERE id = 30;
 DELETE FROM m WHERE id BETWEEN 40 AND 60 OR id = 6300;
 SELECT * FROM check_q($$SELECT grp, sum((doc -> 'metrics' ->> 'm_a')::float8), count(*) FROM m WHERE id <= 3000 AND id <> 30 GROUP BY 1$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT grp, sum((doc -> 'metrics' ->> 'm_a')::float8), count(*) FROM m WHERE id >= 6000 GROUP BY 1$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_err($$SELECT sum((doc -> 'metrics' ->> 'm_a')::float8) FROM m WHERE id <= 3000$$);
-   node    | same |                          err                          
------------+------+-------------------------------------------------------
- SiftAggV6 | t    | invalid input syntax for type double precision: "bad"
+      node      | same |                          err                          
+----------------+------+-------------------------------------------------------
+ Sift Aggregate | t    | invalid input syntax for type double precision: "bad"
 (1 row)
 
 SELECT * FROM check_q($$SELECT sum((doc -> 'metrics' ->> 'm_a')::float8) FROM m WHERE id BETWEEN 40 AND 60$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 VACUUM m;
 SELECT * FROM check_q($$SELECT grp, sum((doc -> 'metrics' ->> 'm_a')::float8), count(*) FROM m WHERE id <= 3000 AND id <> 30 GROUP BY 1$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT grp, sum((doc -> 'metrics' ->> 'm_a')::float8), count(*) FROM m WHERE id >= 6000 AND id <> 6300 GROUP BY 1$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 DROP TABLE m;

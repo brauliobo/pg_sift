@@ -1,4 +1,4 @@
--- A CTE that two arms of a UNION ALL read over a LATERAL jsonb_to_recordset is planned inline when the arms run on the Format 2.0 index (one SiftAggV6 node per arm), and each arm reads the table as a
+-- A CTE that two arms of a UNION ALL read over a LATERAL jsonb_to_recordset is planned inline when the arms run on the Format 2.0 index (one Sift Aggregate node per arm), and each arm reads the table as a
 -- snapshot sees it: after a DELETE and an UPDATE of scalar columns (a column delta of the part), in the transaction that writes, after its rollback and after VACUUM, the rows of the arms are the
 -- rows of the normal plan (sift.enable_agg off), serial and with workers allowed. Every row of the result says the CTE was planned as two nodes and that the rows agree.
 -- requires: build col

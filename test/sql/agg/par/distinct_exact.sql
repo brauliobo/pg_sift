@@ -1,4 +1,4 @@
--- SUM(DISTINCT) and AVG(DISTINCT) in the parallel SiftAggV6 (the owner of a group adds each distinct value of it once, as it counts them for COUNT(DISTINCT)), and the float8 sum and average,
+-- SUM(DISTINCT) and AVG(DISTINCT) in the parallel Sift Aggregate (the owner of a group adds each distinct value of it once, as it counts them for COUNT(DISTINCT)), and the float8 sum and average,
 -- which give the same bits for any order of the rows and any number of workers (the bins of v6_fsum.h): every answer of a parallel run is the heap's own, or, for a float, the same at 0, 1, 2 and 4 workers.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
@@ -38,12 +38,12 @@ BEGIN
 	EXECUTE 'SELECT coalesce(string_agg(t::text, E''\n'' ORDER BY t::text), '''') FROM (' || q || ') AS t' INTO a;
 	RETURN a;
 END $f$;
--- q runs under the SiftAggV6 node (in a Gather when parallel is asked), and answers what the heap answers (the rows of both in the order of their text)
+-- q runs under the Sift Aggregate node (in a Gather when parallel is asked), and answers what the heap answers (the rows of both in the order of their text)
 CREATE FUNCTION held(q text, OUT v6 boolean, OUT parallel boolean, OUT same boolean) LANGUAGE plpgsql AS $f$
 DECLARE par text; ref text; p text := plan_of(q);
 BEGIN
-	v6 := p LIKE '%SiftAggV6%';
-	parallel := p LIKE '%Gather%' AND p LIKE '%Parallel Custom Scan (SiftAggV6)%';
+	v6 := p ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
+	parallel := p LIKE '%Gather%' AND p LIKE '%Parallel Custom Scan (Sift Aggregate)%';
 	par := answer_of(q);
 	SET LOCAL sift.enable_agg = off;
 	SET LOCAL max_parallel_workers_per_gather = 0;
@@ -62,7 +62,7 @@ BEGIN
 		r := r || answer_of(q);
 		IF w = 2 THEN p := plan_of(q); END IF;
 	END LOOP;
-	RETURN r[1] = r[2] AND r[2] = r[3] AND r[3] = r[4] AND p LIKE '%Workers Planned: 2%' AND p LIKE '%Parallel Custom Scan (SiftAggV6)%';
+	RETURN r[1] = r[2] AND r[2] = r[3] AND r[3] = r[4] AND p LIKE '%Workers Planned: 2%' AND p LIKE '%Parallel Custom Scan (Sift Aggregate)%';
 END $f$;
 
 -- ---- SUM(DISTINCT) and AVG(DISTINCT): every width, NULLs (group 99 has only NULLs), a FILTER, HAVING ----

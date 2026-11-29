@@ -1,5 +1,5 @@
 /*
- * col/v1_engine/store_ops_rollup.h - the statements a Format 1 unit answers from the rollup of its rows (rollup_columns, docs/COL-PREAGG.md) for SiftAggV6 (col/v1_engine/store_ops_preagg.c):
+ * col/v1_engine/store_ops_rollup.h - the statements a Format 1 unit answers from the rollup of its rows (rollup_columns, docs/COL-PREAGG.md) for Sift Aggregate (col/v1_engine/store_ops_preagg.c):
  * a GROUP BY of two leaves, or tests of several leaves, which no histogram of one leaf holds. The tuples of the rollup are the groups of the unit by every leaf the statement reads; those its
  * tests keep fold into the groups of their keys.
  */

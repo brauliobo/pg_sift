@@ -1,4 +1,4 @@
--- A declarative partitioned table with a sift_col index on each partition: the aggregates over the live partitions are one SiftAggV6 that reads the indexes of all of them into one set of
+-- A declarative partitioned table with a sift_col index on each partition: the aggregates over the live partitions are one Sift Aggregate that reads the indexes of all of them into one set of
 -- groups, a partition pruned away is not read, a partition the plan cannot read keeps the plan of the table, and a point query is an index scan of the partition. Each answer is the heap's.
 \set VERBOSITY terse
 SET client_min_messages = warning;
@@ -23,7 +23,7 @@ CREATE FUNCTION plan_of(sqltxt text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; parts text := '';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || sqltxt LOOP
-		IF l LIKE '%Custom Scan (SiftAggV6)%' THEN parts := 'SiftAggV6'; END IF;
+		IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN parts := 'Sift Aggregate'; END IF;
 		IF l LIKE '%Partitions: %' THEN parts := parts || ' ' || trim(l); END IF;
 		IF l LIKE '%Index Only Scan%' AND parts = '' THEN parts := 'Index Only Scan'; END IF;
 	END LOOP;

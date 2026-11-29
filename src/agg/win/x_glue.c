@@ -1,5 +1,5 @@
 /*
- * agg/win/x_glue.c - SiftWinx as the executor of the window node of SiftAggV6 (v6_winx_glue.h).
+ * agg/win/x_glue.c - SiftWinx as the executor of the window node of Sift Aggregate (v6_winx_glue.h).
  */
 /* check-memory: allow-allocs every array here follows the functions of one window, not the rows of the table */
 #include "postgres.h"

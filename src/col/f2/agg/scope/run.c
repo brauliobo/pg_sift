@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/scope/run.c - the executor of the scope aggregate of SiftAggV6 over a summary of Format 2 (planned by agg/scope/plan.c): the cube of each key the statement reads, or of each
+ * col/f2/agg/scope/run.c - the executor of the scope aggregate of Sift Aggregate over a summary of Format 2 (planned by agg/scope/plan.c): the cube of each key the statement reads, or of each
  * month of it, or the newest rows of its ring, as the tuples of the scan.
  * The summary, with the rows of the parts it does not count read as the snapshot sees them, answers only when the index has heard of every change the snapshot sees (sift_f2_scope_open_keys) and the cubes can say what the statement asks
  * (months are those of UTC: a timestamptz is cut into them only where the session writes its times in UTC); when they cannot, the node runs the aggregate over the join as the planner priced it,
@@ -699,7 +699,7 @@ scope_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 }
 
 static const CustomExecMethods scope_exec_methods = {
-	.CustomName = "SiftAggV6Scope",
+	.CustomName = "Sift Scope Summary",
 	.BeginCustomScan = scope_begin,
 	.ExecCustomScan = scope_exec,
 	.EndCustomScan = scope_end,
@@ -716,4 +716,4 @@ scope_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_agg_v6_scope_plan_methods = {"SiftAggV6Scope", scope_create_state};
+const CustomScanMethods sift_agg_v6_scope_plan_methods = {"Sift Scope Summary", scope_create_state};

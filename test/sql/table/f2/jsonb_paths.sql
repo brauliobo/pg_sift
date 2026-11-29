@@ -1,4 +1,4 @@
--- The paths a sift_table of format major 2 declares with sift.table_set_paths are leaves of its store, beside the exact bytes of the document, and SiftAggV6 reads them as it reads those of a sift_col index:
+-- The paths a sift_table of format major 2 declares with sift.table_set_paths are leaves of its store, beside the exact bytes of the document, and Sift Aggregate reads them as it reads those of a sift_col index:
 -- the text of a key, its float8 cast, jsonb_typeof of a key, a group key and a conjunct (a type test that guards the value of its key is a test of the scan, decided before the value is read), over a document of every JSON type. Every statement runs over the table and over a heap twin (the truth):
 -- the first word says that the answers agree, the second whether the plan is the node's. A part written before the declaration lacks the leaves, and the table keeps the normal plan until a
 -- rewrite (VACUUM FULL) has taken those parts out; neither a compaction nor a freeze makes a part that lacks them look as if it had them.
@@ -16,7 +16,7 @@ END $$;
 CREATE FUNCTION same(q text, t text, h text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE a text; b text; line text; node boolean := false;
 BEGIN
-	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', t) LOOP node := node OR line LIKE '%SiftAgg%'; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', t) LOOP node := node OR line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)'; END LOOP;
 	BEGIN
 		EXECUTE format('SELECT coalesce(md5(string_agg(r::text, ''|'' ORDER BY r::text)), '''') FROM (%s) r', replace(q, '@T', t)) INTO a;
 	EXCEPTION WHEN OTHERS THEN a := 'error: ' || SQLERRM;

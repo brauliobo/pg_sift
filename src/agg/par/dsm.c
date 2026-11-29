@@ -1,5 +1,5 @@
 /*
- * agg/par/dsm.c - the shared block of the parallel SiftAggV6: its layout in the DSM chunk of the node, and (PostgreSQL only) the five callbacks of a parallel custom scan that make it, attach to it,
+ * agg/par/dsm.c - the shared block of the parallel Sift Aggregate: its layout in the DSM chunk of the node, and (PostgreSQL only) the five callbacks of a parallel custom scan that make it, attach to it,
  * reset it for a rescan and read its counters back before the segment is unmapped.
  *
  * The block is one allocation with offsets and no pointer (v6_par.h): the header with the barrier and the cache-line-isolated words, the parts of the scan, the staged deletes of the transaction, the morsel

@@ -1,5 +1,5 @@
 -- A role that reads through a SECURITY BARRIER view or a table with row-level security sees the rows PostgreSQL's plan gives, and a predicate of its own that is not LEAKPROOF (a division that raises when it
--- meets the one hidden row) never meets a row the policy or the view hides: SiftAggV6 reads the columns of an index and not the table, so it is used only where no barrier and no policy applies, whatever the
+-- meets the one hidden row) never meets a row the policy or the view hides: Sift Aggregate reads the columns of an index and not the table, so it is used only where no barrier and no policy applies, whatever the
 -- node (the aggregate, the Top-N, the window, a star join with a dimension that has a policy, EXISTS, LATERAL, a keyset page) and whatever the table (a sift_table, a sift_col index, a
 -- partitioned table whose partitions have policies, which PostgreSQL does not apply to a read of the parent). A table with no policy of the same shape is the control that the node answers it.
 -- A text column of a nondeterministic collation compares as the collation says in a FILTER, an IN list and a LIKE, as PostgreSQL does.
@@ -23,7 +23,7 @@ DECLARE l text; r text[] := '{}';
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan' THEN r := r || substring(l from 'Custom Scan \(([A-Za-z0-9]+)\)'); END IF;
+		IF l ~ 'Custom Scan' THEN r := r || substring(l from 'Custom Scan \((Sift [^)]+)\)'); END IF;
 	END LOOP;
 	RETURN coalesce(nullif(array_to_string(r, ','), ''), 'normal');
 END $$;
@@ -90,17 +90,17 @@ INSERT INTO rls_shapes VALUES
 GRANT SELECT ON shapes, rls_shapes TO sbr_alice;
 SET ROLE sbr_alice;
 SELECT s.name, c.* FROM shapes s, LATERAL check_shape(s.q) c ORDER BY s.name;
-         name          |  engine   | same | leaked 
------------------------+-----------+------+--------
- barrier aggregate     | normal    | t    | f
- barrier col aggregate | normal    | t    | f
- barrier col top-n     | normal    | t    | f
- barrier exists        | normal    | t    | f
- barrier keyset        | normal    | t    | f
- barrier lateral       | normal    | t    | f
- barrier top-n         | normal    | t    | f
- barrier window        | normal    | t    | f
- control aggregate     | SiftAggV6 | t    | f
+         name          |     engine     | same | leaked 
+-----------------------+----------------+------+--------
+ barrier aggregate     | normal         | t    | f
+ barrier col aggregate | normal         | t    | f
+ barrier col top-n     | normal         | t    | f
+ barrier exists        | normal         | t    | f
+ barrier keyset        | normal         | t    | f
+ barrier lateral       | normal         | t    | f
+ barrier top-n         | normal         | t    | f
+ barrier window        | normal         | t    | f
+ control aggregate     | Sift Aggregate | t    | f
 (9 rows)
 
 RESET ROLE;
@@ -159,15 +159,15 @@ SELECT shape, c.* FROM (VALUES
 	('col filter equal', $q$SELECT kind, count(*) FILTER (WHERE name = 'alice') FROM hnames GROUP BY kind$q$),
 	('col filter like', $q$SELECT count(*) FILTER (WHERE name LIKE 'al%') FROM hnames$q$),
 	('where equal',     $q$SELECT count(*) FROM names WHERE name = 'alice'$q$)) t(shape, q), LATERAL check_shape(t.q) c ORDER BY shape;
-      shape       |  engine   | same | leaked 
-------------------+-----------+------+--------
- col filter equal | SiftAggV6 | t    | f
- col filter like  | SiftAggV6 | t    | f
- filter equal     | SiftAggV6 | t    | f
- filter in        | SiftAggV6 | t    | f
- filter like      | SiftAggV6 | t    | f
- filter not in    | SiftAggV6 | t    | f
- where equal      | SiftAggV6 | t    | f
+      shape       |     engine     | same | leaked 
+------------------+----------------+------+--------
+ col filter equal | Sift Aggregate | t    | f
+ col filter like  | Sift Aggregate | t    | f
+ filter equal     | Sift Aggregate | t    | f
+ filter in        | Sift Aggregate | t    | f
+ filter like      | Sift Aggregate | t    | f
+ filter not in    | Sift Aggregate | t    | f
+ where equal      | Sift Aggregate | t    | f
 (7 rows)
 
 SELECT count(*) FILTER (WHERE name = 'alice') AS equal_rows, count(*) FILTER (WHERE name IN ('alice', 'nobody')) AS in_rows FROM names;

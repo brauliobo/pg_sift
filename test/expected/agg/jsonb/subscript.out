@@ -1,4 +1,4 @@
--- doc['k'] (and doc['o']['a']) is doc -> 'k' (doc -> 'o' -> 'a') for every document: both read the member of an object and give NULL for an array or a scalar. SiftAggV6 reads a subscript of
+-- doc['k'] (and doc['o']['a']) is doc -> 'k' (doc -> 'o' -> 'a') for every document: both read the member of an object and give NULL for an array or a scalar. Sift Aggregate reads a subscript of
 -- constant object keys as it reads the chain of ->: a comparison of a member, a group key on Format 1, a key under ->>. A key an array reads as the index of an element ('0', ' 1') or an integer
 -- subscript is not one, and keeps the normal plan. Each statement runs with the scan and without it: `scan` or `plain`, then whether the rows are the same; `why`: an arm the plan uses.
 CREATE EXTENSION pg_sift_test CASCADE;

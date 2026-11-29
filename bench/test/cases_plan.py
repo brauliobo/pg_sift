@@ -7,8 +7,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 from cases import measure, registry, run, server  # noqa: E402
 
 HEAP = ['Seq Scan on orders']
-UNDER = ['Custom Scan (SiftAggV6)', '  ->  Seq Scan on orders']
-SCAN = ['Custom Scan (SiftAggV6)', '  Index: orders_col']
+UNDER = ['Custom Scan (Sift Aggregate)', '  ->  Seq Scan on orders']
+SCAN = ['Custom Scan (Sift Aggregate)', '  Index: orders_col']
 
 
 class Session:
@@ -25,7 +25,7 @@ class Session:
 
 
 def case(head=''):
-    row = ['x', '-', 'orders', 'default', r'Custom Scan \(SiftAggV6\)', 'native', '-', 'ms', 'faster33', 'no', '-']
+    row = ['x', '-', 'orders', 'default', r'Custom Scan \(Sift Aggregate\)', 'native', '-', 'ms', 'faster33', 'no', '-']
     return registry.Case(row, '-- x\n-- label: l\n%s--@ pg\nSELECT 1\n' % head)
 
 

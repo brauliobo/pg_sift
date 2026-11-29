@@ -1,4 +1,4 @@
--- The plans a Format 2.0 sift_table gets: the aggregate engine of Format 2.0 (SiftAggV6) reads the table itself, with the quals it decides on the stored values, the answer of a projection where a
+-- The plans a Format 2.0 sift_table gets: the aggregate engine of Format 2.0 (Sift Aggregate) reads the table itself, with the quals it decides on the stored values, the answer of a projection where a
 -- ready one stands for parts, and the same rows as the heap twin. The plans are those of EXPLAIN (COSTS off); a node that is not offered shows as the standard plan.
 -- requires: build col
 CREATE EXTENSION IF NOT EXISTS pg_sift;
@@ -22,7 +22,7 @@ END $$;
 SELECT plan('SELECT grp, count(*), sum(qty) FROM pt GROUP BY grp') AS group_by_key;
                group_by_key               
 ------------------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
  Table: pt
  Group Keys: grp
  Pushed Aggregates: count(*), sum(pt.qty)
@@ -31,7 +31,7 @@ SELECT plan('SELECT grp, count(*), sum(qty) FROM pt GROUP BY grp') AS group_by_k
 SELECT plan('SELECT grp, sum(amount) FROM pt WHERE qty >= 5 AND grp IN (1, 2, 3) GROUP BY grp') AS filtered_numeric_sum;
                     filtered_numeric_sum                    
 ------------------------------------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
  Table: pt
  Filters: (qty >= 5) AND (grp = ANY ('{1,2,3}'::integer[]))
  Group Keys: grp
@@ -41,7 +41,7 @@ SELECT plan('SELECT grp, sum(amount) FROM pt WHERE qty >= 5 AND grp IN (1, 2, 3)
 SELECT plan('SELECT date_bin(interval ''1 hour'', at, timestamptz ''2030-01-01''), count(*) FROM pt GROUP BY 1') AS date_bin;
                                                           date_bin                                                          
 ----------------------------------------------------------------------------------------------------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
  Table: pt
  Group Keys: at: date_bin('@ 1 hour'::interval, pt.at, 'Tue Jan 01 00:00:00 2030 PST'::timestamp with time zone) (per hour)
  Pushed Aggregates: count(*)
@@ -49,9 +49,9 @@ SELECT plan('SELECT date_bin(interval ''1 hour'', at, timestamptz ''2030-01-01''
 
 SET sift.agg_force = on;
 SELECT plan('SELECT count(*) FROM pt WHERE id < 100') AS key_range_count;
-       key_range_count       
------------------------------
- Custom Scan (SiftAggV6)
+       key_range_count        
+------------------------------
+ Custom Scan (Sift Aggregate)
  Table: pt
  Filters: (id < 100)
  Pushed Aggregates: count(*)
@@ -59,9 +59,9 @@ SELECT plan('SELECT count(*) FROM pt WHERE id < 100') AS key_range_count;
 
 RESET sift.agg_force;
 SELECT plan('SELECT kind, count(*) FROM pt GROUP BY kind') AS text_key;
-          text_key           
------------------------------
- Custom Scan (SiftAggV6)
+           text_key           
+------------------------------
+ Custom Scan (Sift Aggregate)
  Table: pt
  Group Keys: kind
  Pushed Aggregates: count(*)

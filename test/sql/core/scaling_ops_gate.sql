@@ -141,17 +141,17 @@ SELECT pg_temp.mk_point(2000), pg_temp.mk_point(16000), pg_temp.mk_scope(16000),
 -- the shapes about an index node are measured without the sequential scan: at 2,000 rows the cost of a plan prices it cheaper, and the gate is about the blocks the index reads
 SELECT pg_temp.gate('point lookup', 'SELECT val FROM pt2k WHERE id = 1234', 'SELECT val FROM pt16k WHERE id = 12340', 'Index Scan', 1.8, NULL,
 					'{"enable_seqscan = off"}', '{"enable_seqscan = off"}');
-SELECT pg_temp.gate('scope count, clean', pg_temp.scope_count(16), pg_temp.scope_count(128), 'SiftAggV6Scope', 1.8);
+SELECT pg_temp.gate('scope count, clean', pg_temp.scope_count(16), pg_temp.scope_count(128), 'Sift Scope Summary', 1.8);
 SELECT pg_temp.dirty_scope(16000), pg_temp.dirty_scope(128000) \gset
-SELECT pg_temp.gate('scope count, dirty', pg_temp.scope_count(16), pg_temp.scope_count(128), 'SiftAggV6Scope', 1.8);
-SELECT pg_temp.gate('scope top 20, dirty', pg_temp.scope_top(16), pg_temp.scope_top(128), 'SiftAggV6Scope', 2.0, 'Spec 66 #3: dirty ring and added slab (63D-Scope)');
+SELECT pg_temp.gate('scope count, dirty', pg_temp.scope_count(16), pg_temp.scope_count(128), 'Sift Scope Summary', 1.8);
+SELECT pg_temp.gate('scope top 20, dirty', pg_temp.scope_top(16), pg_temp.scope_top(128), 'Sift Scope Summary', 2.0, 'Spec 66 #3: dirty ring and added slab (63D-Scope)');
 SELECT pg_temp.gate('bulk delete', 'DELETE FROM tb2k WHERE id % 8 = 0', 'DELETE FROM tb16k WHERE id % 8 = 0', 'ModifyTable', 10.5);
 SELECT pg_temp.gate('column update', 'UPDATE tb2k SET v = v + 1 WHERE id % 8 = 0', 'UPDATE tb16k SET v = v + 1 WHERE id % 8 = 0', 'ModifyTable', 10.5);
-SELECT pg_temp.gate('in list', pg_temp.inlist(2, 2000), pg_temp.inlist(16, 16000), 'SiftAggV6', 10.0, NULL, '{"sift.agg_force = on"}', '{"sift.agg_force = on"}');
+SELECT pg_temp.gate('in list', pg_temp.inlist(2, 2000), pg_temp.inlist(16, 16000), 'Sift Aggregate', 10.0, NULL, '{"sift.agg_force = on"}', '{"sift.agg_force = on"}');
 SELECT pg_temp.gate('star range join', 'SELECT d.cat, count(*), sum(f.val) FROM fx2k f JOIN dm2k d ON f.ts >= d.lo AND f.ts < d.hi GROUP BY d.cat',
-					'SELECT d.cat, count(*), sum(f.val) FROM fx16k f JOIN dm16k d ON f.ts >= d.lo AND f.ts < d.hi GROUP BY d.cat', 'SiftAggV6', 11.5, NULL,
+					'SELECT d.cat, count(*), sum(f.val) FROM fx16k f JOIN dm16k d ON f.ts >= d.lo AND f.ts < d.hi GROUP BY d.cat', 'Sift Aggregate', 11.5, NULL,
 					'{"sift.agg_force = on"}', '{"sift.agg_force = on"}');
-SELECT pg_temp.gate('bm25 terms', pg_temp.terms(2, 16), pg_temp.terms(16, 128), 'SiftScan', 11.5);
+SELECT pg_temp.gate('bm25 terms', pg_temp.terms(2, 16), pg_temp.terms(16, 128), 'Sift BM25 Search', 11.5);
 
 DROP TABLE pt2k, pt16k, ev16k, ev128k, ep16k, ep128k, tb2k, tb16k, fx2k, fx16k, dm2k, dm16k, bm2k, bm16k;
 DROP EXTENSION pg_sift;

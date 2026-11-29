@@ -27,7 +27,7 @@ INSERT INTO tvt_q VALUES
 CREATE FUNCTION tvt_pushed(q text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE l text; r bool := false;
 BEGIN
-	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP r := r OR l ~ 'Custom Scan \(SiftAgg'; END LOOP;
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP r := r OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)'; END LOOP;
 	RETURN r;
 END $$;
 

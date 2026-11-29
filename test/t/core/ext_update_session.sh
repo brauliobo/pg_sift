@@ -13,11 +13,11 @@ node_start eu || bail "start failed"
 # one round of statements: the answers of the round are lines "<tag>|<value>"
 round() {
 	cat <<EOF
-SELECT '$1 agg|' || plan_has('SELECT g, count(*) FROM t GROUP BY g', 'SiftAgg');
+SELECT '$1 agg|' || plan_has('SELECT g, count(*) FROM t GROUP BY g', 'Sift Aggregate');
 SELECT '$1 read|' || plan_has('SELECT id FROM t WHERE g = 3', 'Index Only Scan using t_');
 SELECT '$1 read_rows|' || (ARRAY(SELECT id FROM t WHERE g = 3 ORDER BY id)
                          = ARRAY(SELECT generate_series(3, 20000, 10)));
-SELECT '$1 search|' || plan_has('SELECT id FROM d WHERE body @@> ''w3'' ORDER BY sift.score(ctid) DESC LIMIT 3', 'SiftScan');
+SELECT '$1 search|' || plan_has('SELECT id FROM d WHERE body @@> ''w3'' ORDER BY sift.score(ctid) DESC LIMIT 3', 'Sift BM25 Search');
 SELECT '$1 source|' || NOT coalesce(bool_or(slug = 'no_source'), false) FROM sift.explain_why('SELECT id FROM t WHERE g = 3');
 SELECT '$1 rows|' || (SELECT count(*) FROM d WHERE body @@> 'w3') || ',' || (SELECT sum(c) FROM (SELECT count(*) c FROM t GROUP BY g) x);
 CREATE INDEX t_ddl ON t USING sift_col (id, g);

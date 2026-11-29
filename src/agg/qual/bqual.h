@@ -1,5 +1,5 @@
 /*
- * agg/qual/bqual.h - the quals of the scan of SiftAggV6 that no scan key says (SiftV6Spec.vqual): a column against a column (l_commitdate < l_receiptdate), an OR of quals, a numeric against a
+ * agg/qual/bqual.h - the quals of the scan of Sift Aggregate that no scan key says (SiftV6Spec.vqual): a column against a column (l_commitdate < l_receiptdate), an OR of quals, a numeric against a
  * constant of its own or another scale, any Boolean of the columns the machine of agg/vexpr/vexpr.h runs. The scan decodes the columns the clauses read for each batch and narrows its rows to those for
  * which every clause is true (an unknown is not), as PostgreSQL's executor does for a filter: a dense int4 or date column is handed to the machine as int32, a numeric as its scaled integer.
  * The clauses are over the columns of the relation as Vars of varno 1.

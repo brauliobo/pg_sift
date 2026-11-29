@@ -1,4 +1,4 @@
--- A materialized view stored in a sift_table is read by SiftAggV6 row for row as its heap twin is answered, before and after REFRESH MATERIALIZED VIEW and REFRESH MATERIALIZED VIEW CONCURRENTLY
+-- A materialized view stored in a sift_table is read by Sift Aggregate row for row as its heap twin is answered, before and after REFRESH MATERIALIZED VIEW and REFRESH MATERIALIZED VIEW CONCURRENTLY
 -- (which writes the difference of the old and the new rows into the view). Every check prints the engine that answered and whether the rows are the twin's.
 -- requires: build col
 \set ON_ERROR_STOP on
@@ -20,7 +20,7 @@ CREATE FUNCTION same(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE a text; b text; plan text; engine text := 'native';
 BEGIN
 	FOR plan IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF plan LIKE '%SiftAggV6%' THEN engine := 'v6'; END IF;
+		IF plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN engine := 'v6'; END IF;
 	END LOOP;
 	EXECUTE 'SELECT coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''') FROM (' || q || ') x' INTO a;
 	EXECUTE 'SELECT coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''') FROM (' || regexp_replace(q, '\mmvt\M', 'mvh', 'g') || ') x' INTO b;

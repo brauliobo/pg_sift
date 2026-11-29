@@ -1,6 +1,6 @@
--- The parallel SiftAggV6 reads the rows a column delta patched (an UPDATE of a text or document leaf appends a record to the part instead of ending the row): the morsel scan applies the chain of
+-- The parallel Sift Aggregate reads the rows a column delta patched (an UPDATE of a text or document leaf appends a record to the part instead of ending the row): the morsel scan applies the chain of
 -- each partition as the serial scan does, so no updated row is dropped and every patched value is the new one. Every shape runs with four workers on the index and on the heap twin, and the
--- answers are compared; the first word of a plan row says the node is the parallel SiftAggV6. Every check prints t.
+-- answers are compared; the first word of a plan row says the node is the parallel Sift Aggregate. Every check prints t.
 -- requires: build col
 SET client_min_messages = warning;
 CREATE EXTENSION IF NOT EXISTS pg_sift;
@@ -32,7 +32,7 @@ DECLARE line text; gather boolean := false; node boolean := false;
 BEGIN
 	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || q LOOP
 		gather := gather OR line LIKE '%Gather%';
-		node := node OR line LIKE '%Parallel Custom Scan (SiftAggV6)%';
+		node := node OR line LIKE '%Parallel Custom Scan (Sift Aggregate)%';
 	END LOOP;
 	RETURN gather AND node;
 END $$;

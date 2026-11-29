@@ -45,7 +45,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = off;
 	b := outcome(q);
 	SET LOCAL sift.enable_agg = on;
-	node := coalesce((regexp_match(p, 'Custom Scan \((Sift\w+)\)'))[1], 'none');
+	node := coalesce((regexp_match(p, 'Custom Scan \((Sift [^)]+)\)'))[1], 'none');
 	same := a = b;
 	err := CASE WHEN b LIKE 'ERROR:%' THEN b ELSE 'none' END;
 	RETURN NEXT;

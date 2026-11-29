@@ -33,7 +33,7 @@ BEGIN
 	SET LOCAL enable_memoize = off;
 	SET LOCAL enable_tidscan = off;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAggV6)%' THEN engine := 'SiftAggV6'; END IF;
+		IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN engine := 'Sift Aggregate'; END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT x::text AS r FROM (%s) x', q);
 	SET LOCAL sift.enable_agg = off;
@@ -74,29 +74,29 @@ INSERT INTO stmts VALUES
 -- an aggregate in the HAVING and in the ORDER BY of a join: a member of an equivalence class that is no key
 (21, 'SELECT t.country, sum(o.total) FROM o JOIN t ON t.id = o.tenant GROUP BY 1 HAVING sum(o.total) > 100 ORDER BY 2 DESC LIMIT 3');
 SELECT s.id, r.* FROM stmts s, LATERAL same(s.q) r ORDER BY s.id;
- id |  engine   | result_rows | vs_heap 
-----+-----------+-------------+---------
-  1 | SiftAggV6 |           1 |       0
-  2 | SiftAggV6 |           1 |       0
-  3 | SiftAggV6 |           6 |       0
-  4 | SiftAggV6 |           1 |       0
-  5 | SiftAggV6 |           1 |       0
-  6 | SiftAggV6 |           6 |       0
-  7 | SiftAggV6 |           1 |       0
-  8 | SiftAggV6 |           1 |       0
-  9 | SiftAggV6 |           6 |       0
- 10 | SiftAggV6 |           4 |       0
- 11 | SiftAggV6 |           4 |       0
- 12 | SiftAggV6 |           5 |       0
- 13 | SiftAggV6 |          10 |       0
- 14 | SiftAggV6 |           4 |       0
- 15 | SiftAggV6 |           4 |       0
- 16 | SiftAggV6 |           4 |       0
- 17 | SiftAggV6 |           4 |       0
- 18 | SiftAggV6 |           5 |       0
- 19 | SiftAggV6 |           3 |       0
- 20 | SiftAggV6 |           4 |       0
- 21 | SiftAggV6 |           3 |       0
+ id |     engine     | result_rows | vs_heap 
+----+----------------+-------------+---------
+  1 | Sift Aggregate |           1 |       0
+  2 | Sift Aggregate |           1 |       0
+  3 | Sift Aggregate |           6 |       0
+  4 | Sift Aggregate |           1 |       0
+  5 | Sift Aggregate |           1 |       0
+  6 | Sift Aggregate |           6 |       0
+  7 | Sift Aggregate |           1 |       0
+  8 | Sift Aggregate |           1 |       0
+  9 | Sift Aggregate |           6 |       0
+ 10 | Sift Aggregate |           4 |       0
+ 11 | Sift Aggregate |           4 |       0
+ 12 | Sift Aggregate |           5 |       0
+ 13 | Sift Aggregate |          10 |       0
+ 14 | Sift Aggregate |           4 |       0
+ 15 | Sift Aggregate |           4 |       0
+ 16 | Sift Aggregate |           4 |       0
+ 17 | Sift Aggregate |           4 |       0
+ 18 | Sift Aggregate |           5 |       0
+ 19 | Sift Aggregate |           3 |       0
+ 20 | Sift Aggregate |           4 |       0
+ 21 | Sift Aggregate |           3 |       0
 (21 rows)
 
 DROP FUNCTION same(text);

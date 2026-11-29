@@ -13,13 +13,13 @@ VACUUM ANALYZE os;
 -- the plan is one ranked scan with both queries
 SET enable_seqscan = off;
 EXPLAIN (COSTS OFF) SELECT id, sift.score(ctid) FROM os WHERE body @@> 'alpha' OR body @@> 'beta' ORDER BY sift.score(ctid) DESC, id LIMIT 5;
-                  QUERY PLAN                   
------------------------------------------------
+                    QUERY PLAN                    
+--------------------------------------------------
  Limit
    ->  Incremental Sort
          Sort Key: (sift.score(ctid)) DESC, id
          Presorted Key: (sift.score(ctid))
-         ->  Custom Scan (SiftScan) on os
+         ->  Custom Scan (Sift BM25 Search) on os
                Index: os_idx
                Query: '{alpha,beta}'::text[]
                Order: score DESC
@@ -34,7 +34,7 @@ EXPLAIN (COSTS OFF) SELECT id, sift.score(ctid) FROM os WHERE body @@> 'alpha' O
    ->  Incremental Sort
          Sort Key: (sift.score(ctid)) DESC, id
          Presorted Key: (sift.score(ctid))
-         ->  Custom Scan (SiftScan) on os
+         ->  Custom Scan (Sift BM25 Search) on os
                Index: os_idx
                Query: '{alpha,beta,gamma}'::text[]
                Order: score DESC
@@ -135,7 +135,7 @@ BEGIN
 	FROM unnest((ARRAY['alpha', 'beta', 'gamma', 'delta', 'omega', 'sigma', 'kappa', 'zeta', 'red', 'green', 'blue', 'cyan', 'wire', 'cable', 'rope', 'pad', 'x17'])[1:n]) w;
 	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) SELECT id FROM os WHERE ' || q || ' ORDER BY sift.score(ctid) DESC LIMIT 3'
 	LOOP
-		found := found OR line LIKE '%SiftScan%';
+		found := found OR line LIKE '%Sift BM25 Search%';
 	END LOOP;
 	RETURN found;
 END $$;

@@ -49,7 +49,7 @@ CREATE FUNCTION subplan_check(q text) RETURNS TABLE (scan bool, same bool, par_s
 $$ DECLARE l text; plan text := ''; off text;
 BEGIN
   FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP plan := plan || l || E'\n'; END LOOP;
-  scan := plan LIKE '%Custom Scan (SiftAgg%';
+  scan := plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
   PERFORM set_config('sift.enable_agg', 'off', true);
   off := rows_md5(q);
   PERFORM set_config('sift.enable_agg', 'on', true);

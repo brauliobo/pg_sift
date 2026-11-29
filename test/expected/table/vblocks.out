@@ -37,12 +37,12 @@ SELECT vb_agree('express'), vb_agree('standard'), vb_agree('shipping');
 SET sift.prefetch = on;
 SET sift.enable_agg = off;
 EXPLAIN (COSTS OFF) SELECT id, body FROM vb WHERE body @@> 'express' ORDER BY id LIMIT 3;
-                QUERY PLAN                
-------------------------------------------
+                    QUERY PLAN                    
+--------------------------------------------------
  Limit
    ->  Sort
          Sort Key: id
-         ->  Custom Scan (SiftScan) on vb
+         ->  Custom Scan (Sift BM25 Search) on vb
                Index: vb_body
                Query: 'express'::text
 (6 rows)

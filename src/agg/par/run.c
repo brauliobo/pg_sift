@@ -1,5 +1,5 @@
 /*
- * agg/par/run.c - SiftAggV6 on the compute threads of the backend (agg/par/run.h): the lifecycle every operator shares. The scan hands its granules to the window; at the end of the scan
+ * agg/par/run.c - Sift Aggregate on the compute threads of the backend (agg/par/run.h): the lifecycle every operator shares. The scan hands its granules to the window; at the end of the scan
  * the leader sizes the arenas of the threads from what the window holds, feeds the granules to the threads through the ring of core/par/morsel.h, and puts the answer of the operator into the groups
  * or the rows of the statement. What a thread does with a granule calls nothing of the server (par_load, then the operator's fill).
  *

@@ -1,10 +1,10 @@
 /*
  * agg/bridge_test.c - test-only SQL functions sift._test_v6_*, compiled only with SIFT_TESTING and registered by the pg_sift_test extension: the guards of agg/safety.h and the
- * bridges of SiftAggV6 (v6_topn.h, v6_window.h, v6_stream.h, v6_sip.h, v6_card.h, v6_vexpr.h) held to PostgreSQL's own answer.
+ * bridges of Sift Aggregate (v6_topn.h, v6_window.h, v6_stream.h, v6_sip.h, v6_card.h, v6_vexpr.h) held to PostgreSQL's own answer.
  *
  * The format the bridges run over is a table: an index whose name ends in _v6 is one the test format owns, its columns are the columns of the table it names, the parts are the rows
  * sorted by them (ascending, NULLs last), and a source reads the table with the snapshot of the statement into batches of TEST_BATCH rows. The bridges are put in the planner by the hooks
- * of sift._test_v6_check, which runs a query with them and without and compares the plan and the rows.
+ * of sift._test_agg_check, which runs a query with them and without and compares the plan and the rows.
  *
  * check-memory: allow-allocs the arrays follow the rows of a test table, a few thousand
  */
@@ -48,9 +48,9 @@
 
 PG_FUNCTION_INFO_V1(sift_test_agg_guards);
 PG_FUNCTION_INFO_V1(sift_test_agg_query_rls);
-PG_FUNCTION_INFO_V1(sift_test_v6_filter);
-PG_FUNCTION_INFO_V1(sift_test_v6_check);
-PG_FUNCTION_INFO_V1(sift_test_v6_card);
+PG_FUNCTION_INFO_V1(sift_test_agg_filter);
+PG_FUNCTION_INFO_V1(sift_test_agg_check);
+PG_FUNCTION_INFO_V1(sift_test_agg_card);
 
 #define TEST_BATCH		700
 #define TEST_CHUNK		256
@@ -445,7 +445,7 @@ fmt_owns_rel(Oid relid, bool is_table)
 	const char *name = get_rel_name(relid);
 	const size_t len = name == NULL ? 0 : strlen(name);
 
-	return !is_table && len > 3 && strcmp(name + len - 3, "_v6") == 0;
+	return !is_table && len > 4 && strcmp(name + len - 4, "_agg") == 0;
 }
 
 static bool
@@ -759,7 +759,7 @@ run_lines(const char *sql, int bridges)
 	PG_TRY();
 	{
 		if (SPI_execute(sql, false, 0) < 0)
-			elog(ERROR, "sift._test_v6: the statement failed");
+			elog(ERROR, "sift._test_agg_check: the statement failed");
 		for (uint64 r = 0; r < SPI_processed; r++)
 		{
 			StringInfoData line;
@@ -793,9 +793,9 @@ cmp_cstr(const ListCell *a, const ListCell *b)
 	return strcmp(lfirst(a), lfirst(b));
 }
 
-/* sift._test_v6_check(query, node, bridges, ordered): 'ok', or what differs between the plan and the rows with the bridges and without */
+/* sift._test_agg_check(query, node, bridges, ordered): 'ok', or what differs between the plan and the rows with the bridges and without */
 Datum
-sift_test_v6_check(PG_FUNCTION_ARGS)
+sift_test_agg_check(PG_FUNCTION_ARGS)
 {
 	const char *sql = text_to_cstring(PG_GETARG_TEXT_PP(0));
 	const char *node = text_to_cstring(PG_GETARG_TEXT_PP(1));
@@ -811,7 +811,7 @@ sift_test_v6_check(PG_FUNCTION_ARGS)
 	register_once();
 	plan = run_lines(psprintf("EXPLAIN (COSTS OFF) %s", sql), bridges);
 	foreach_ptr(char, l, plan)
-		found |= strstr(l, node[0] == '\0' ? "SiftAggV6" : node) != NULL;
+		found |= strstr(l, node[0] == '\0' ? "Custom Scan (Sift " : node) != NULL;
 	with = run_lines(sql, bridges);
 	without = run_lines(sql, 0);
 	if (node[0] != '\0' && !found)
@@ -839,11 +839,11 @@ sift_test_v6_check(PG_FUNCTION_ARGS)
 }
 
 /*
- * sift._test_v6_filter(index, where, param): the ids of the rows of the table of the index (its column id) that pass the WHERE clause (over its columns, $1 an int8) as the machine
+ * sift._test_agg_filter(index, where, param): the ids of the rows of the table of the index (its column id) that pass the WHERE clause (over its columns, $1 an int8) as the machine
  * evaluates it, in the order of the table; NULL when the machine does not run it. The program is made twice as the planner and the executor do: with no parameters, then with this one.
  */
 Datum
-sift_test_v6_filter(PG_FUNCTION_ARGS)
+sift_test_agg_filter(PG_FUNCTION_ARGS)
 {
 	const Oid	indexoid = PG_GETARG_OID(0);
 	const char *where = text_to_cstring(PG_GETARG_TEXT_PP(1));
@@ -902,9 +902,9 @@ sift_test_v6_filter(PG_FUNCTION_ARGS)
 	}
 }
 
-/* sift._test_v6_card(query): what the clauses of the table the query reads become, as the planner hook of the card bridge saw them */
+/* sift._test_agg_card(query): what the clauses of the table the query reads become, as the planner hook of the card bridge saw them */
 Datum
-sift_test_v6_card(PG_FUNCTION_ARGS)
+sift_test_agg_card(PG_FUNCTION_ARGS)
 {
 	const char *sql = text_to_cstring(PG_GETARG_TEXT_PP(0));
 	TupleDesc	desc;
@@ -917,7 +917,7 @@ sift_test_v6_card(PG_FUNCTION_ARGS)
 	(void) run_lines(psprintf("EXPLAIN (COSTS OFF) %s", sql), BR_CARD);
 	SPI_finish();
 	if (get_call_result_type(fcinfo, NULL, &desc) != TYPEFUNC_COMPOSITE)
-		elog(ERROR, "sift._test_v6_card returns a row");
+		elog(ERROR, "sift._test_agg_card returns a row");
 	values[0] = Int32GetDatum(card_result.npreds);
 	values[1] = Int32GetDatum(card_result.nrest);
 	values[2] = BoolGetDatum(card_result.replaced);

@@ -1,5 +1,5 @@
 /*
- * agg/group/topk.h - ORDER BY .. LIMIT K [OFFSET M] of the groups of SiftAggV6 as a heap of the best K = LIMIT + OFFSET of them (CB-4). The groups are not all boxed as Datums and handed to a Sort:
+ * agg/group/topk.h - ORDER BY .. LIMIT K [OFFSET M] of the groups of Sift Aggregate as a heap of the best K = LIMIT + OFFSET of them (CB-4). The groups are not all boxed as Datums and handed to a Sort:
  * a group is offered by the values of its sort columns (made only as far as the first column that tells it from the worst group held), and only a group that stays is copied out whole. The planner side
  * (agg/plan/rewrite.h, sift_v6_topk_paths) adds a path of the same node with the order of the query's ORDER BY, so that no Sort is planned above it.
  */

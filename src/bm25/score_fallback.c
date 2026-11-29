@@ -1,5 +1,5 @@
 /*
- * bm25/score_fallback.c - SiftScoreScan: the scores of a relation that no sift index scan serves (no index, an index that does
+ * bm25/score_fallback.c - Sift BM25 Score Scan: the scores of a relation that no sift index scan serves (no index, an index that does
  * not answer the match, sift.enable_scan off, a policy that keeps the index scan away).
  *
  * The scan reads the heap twice. The first pass counts the corpus (the rows that pass the security quals and have a text) and the
@@ -498,7 +498,7 @@ fb_rescan(CustomScanState *node)
 }
 
 static const CustomExecMethods fb_exec_methods = {
-	.CustomName = "SiftScoreScan",
+	.CustomName = "Sift BM25 Score Scan",
 	.BeginCustomScan = fb_begin,
 	.ExecCustomScan = fb_exec,
 	.EndCustomScan = fb_end,
@@ -627,8 +627,8 @@ fallback_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist,
 	return &cs->scan.plan;
 }
 
-const CustomPathMethods sift_fallback_path_methods = {"SiftScoreScan", fallback_plan, NULL};
-const CustomScanMethods sift_fallback_plan_methods = {"SiftScoreScan", fb_create_state};
+const CustomPathMethods sift_fallback_path_methods = {"Sift BM25 Score Scan", fallback_plan, NULL};
+const CustomScanMethods sift_fallback_plan_methods = {"Sift BM25 Score Scan", fb_create_state};
 
 /* Two reads of the heap, and the work of the analyzer on every row of the first */
 void

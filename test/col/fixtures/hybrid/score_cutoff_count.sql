@@ -1,4 +1,4 @@
--- count(*) of the rows above a minimum score: not a SiftCount of the match
+-- count(*) of the rows above a minimum score: not a Sift BM25 Count of the match
 -- shape: bm25
 -- expect: plain
 -- key: -

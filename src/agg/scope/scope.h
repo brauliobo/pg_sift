@@ -1,5 +1,5 @@
 /*
- * agg/scope/scope.h - the planner of the scope aggregate of SiftAggV6 (plan.c, keys.c, match.c): a join of the facts with the pairs of a scope of the relation that keeps a summary of it, answered
+ * agg/scope/scope.h - the planner of the scope aggregate of Sift Aggregate (plan.c, keys.c, match.c): a join of the facts with the pairs of a scope of the relation that keeps a summary of it, answered
  * from the summary by the executor of the format that owns the relation (SiftScopeOps.exec). The planner reaches the format through SiftScopeOps only; the plan carries the statement as a spec.
  */
 #ifndef SIFT_AGG_SCOPE_SCOPE_H

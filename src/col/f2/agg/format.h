@@ -8,7 +8,7 @@
 
 #include "agg/vexpr.h"
 
-/* Registers the format at load, so that the operators of SiftAggV6 that read through it (the joins among them) are offered */
+/* Registers the format at load, so that the operators of Sift Aggregate that read through it (the joins among them) are offered */
 extern void sift_f2_v6_format_init(void);
 
 /* The batches of the input over the relation (SiftStoreOps.open); the source is closed by its close */

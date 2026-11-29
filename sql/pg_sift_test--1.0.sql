@@ -757,8 +757,8 @@ CREATE FUNCTION sift._test_xstamp_union(a text, b text) RETURNS text
 	AS 'MODULE_PATHNAME', 'sift_test_xstamp_union' LANGUAGE C STRICT;
 
 -- the scope summary (col/scope_v6/) against a brute force over a synthetic entity table: the lines of one scenario, the last one failures=N
-CREATE FUNCTION sift._test_scope_v6(scenario text, seed int8) RETURNS text
-	AS 'MODULE_PATHNAME', 'sift_test_scope_v6' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_scope_summary(scenario text, seed int8) RETURNS text
+	AS 'MODULE_PATHNAME', 'sift_test_scope_summary' LANGUAGE C STRICT;
 
 CREATE FUNCTION sift._test_hf_taken(reset bool DEFAULT false) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_hf_taken' LANGUAGE C STRICT;
@@ -871,6 +871,6 @@ CREATE FUNCTION sift._test_col_arena_status(OUT slots_in_use int4, OUT slots int
 											OUT seals_forced int8, OUT rows_rebuilt int8, OUT segments int4, OUT bytes_taken int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_col_arena_status' LANGUAGE C STRICT STABLE;
 
--- src/agg/v6/distinct/u64_test.c: the external sorts of the aggregation over n pairs with mem_kb of memory
+-- src/agg/distinct/u64_test.c: the external sorts of the aggregation over n pairs with mem_kb of memory
 CREATE FUNCTION sift._test_sorts(kind text, n int8, mem_kb int4) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_sorts' LANGUAGE C STRICT;

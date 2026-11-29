@@ -1,4 +1,4 @@
--- The rows of a Top-N scan of SiftAggV6 (ORDER BY text keys, LIMIT) read from a part whose text columns are stored as a dictionary: the scan hands its keys to the heap of the best rows as
+-- The rows of a Top-N scan of Sift Aggregate (ORDER BY text keys, LIMIT) read from a part whose text columns are stored as a dictionary: the scan hands its keys to the heap of the best rows as
 -- the strings, not as the codes of the dictionary (which the groups of an aggregate fold as they are). Every query is run with the node and without it (sift.enable_agg) and the two
 -- answers are compared in order; the first word says they agree, the second that the plan is the node's.
 CREATE EXTENSION pg_sift;
@@ -29,7 +29,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = off;
 	SET LOCAL enable_sort = on;
 	b := answer(q);
-	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan LIKE '%SiftAgg%' THEN 'node' ELSE 'normal' END) || ' ' || q;
+	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'node' ELSE 'normal' END) || ' ' || q;
 END $$;
 SELECT same(q) FROM unnest(ARRAY[
 	'SELECT id, source FROM tr ORDER BY source, id LIMIT 20',

@@ -1,5 +1,5 @@
 /*
- * bm25/parallel.h - shared state of a parallel-aware SiftScan / SiftCount
+ * bm25/parallel.h - shared state of a parallel-aware Sift BM25 Search / Sift BM25 Count
  *
  *
  * The state lives in the custom scan node's DSM chunk. Range scans (heap-order

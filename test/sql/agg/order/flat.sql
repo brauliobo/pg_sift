@@ -36,7 +36,7 @@ DECLARE l text; r text := '';
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'true', true);
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS off, TIMING off, BUFFERS off) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAgg%' THEN r := r || 'scan '; END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN r := r || 'scan '; END IF;
 	END LOOP;
 	RETURN trim(r);
 END $$;

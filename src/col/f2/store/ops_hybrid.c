@@ -1,5 +1,5 @@
 /*
- * col/f2/store/ops_hybrid.c - SiftHybridOps of format major 2: the scan of the store a BM25 text scan joins (SiftHybridScan names what it reads), the survey of the granules the structured quals
+ * col/f2/store/ops_hybrid.c - SiftHybridOps of format major 2: the scan of the store a BM25 text scan joins (Sift Hybrid Scan names what it reads), the survey of the granules the structured quals
  * leave, and the fold of the rows of a scan into the groups of an aggregate (f2_v6_scan.c). A sift_table's store decides visibility and has no undecided rows or scores; an index's scan hands the
  * rows over with the ones a leaf could not decide and the scores of the bridge.
  */

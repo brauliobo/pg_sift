@@ -1,4 +1,4 @@
-# A join of a child that has a connected index (docs/COL-CONNECT.md) to its parent, answered by Custom Scan (SiftAggV6), while another session writes the parent:
+# A join of a child that has a connected index (docs/COL-CONNECT.md) to its parent, answered by Custom Scan (Sift Aggregate), while another session writes the parent:
 # its writes that are still open are not the reader's, after the commit they are, after the abort none is. The rows are those of the normal plan in every step.
 # requires: col
 
@@ -21,7 +21,7 @@ setup
 		EXECUTE 'SELECT coalesce(json_agg(t)::text, '''') FROM (' || q || ') t' INTO b;
 		SET LOCAL sift.enable_agg = on;
 		same := a = b;
-		v6 := p::text LIKE '%SiftAggV6%';
+		v6 := p::text ~ '"Custom Plan Provider": "Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)"';
 	END $$;
 	CREATE TABLE iso_f_dim (id int PRIMARY KEY, label text, note int) WITH (autovacuum_enabled = off);
 	INSERT INTO iso_f_dim SELECT i, 'l' || i, 0 FROM generate_series(1, 200) i;

@@ -1,5 +1,5 @@
 /*
- * agg/group/rows.h - the groups of SiftAggV6 whose table has outgrown the memory and whose rows are cheaper to spill than their states: the states are slots and values in their arena (v6g_rows_cheaper),
+ * agg/group/rows.h - the groups of Sift Aggregate whose table has outgrown the memory and whose rows are cheaper to spill than their states: the states are slots and values in their arena (v6g_rows_cheaper),
  * or they cannot leave for the spill at all (a generic aggregate with no combine function, one that sorts its inputs, a statement with a set of no keys beside the sets of keys).
  *
  * The table is frozen: the groups it has keep their rows (the batch upserts make no group past the count it had: SiftSaltedHT.lock_at), and the rows of every other group go to the files of

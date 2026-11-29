@@ -34,7 +34,7 @@ setup
 			ORDER BY sift.score(ctid) DESC', q, flt) LOOP
 			p := p || l;
 		END LOOP;
-		RETURN p ~ 'SiftScan' AND p ~ 'Bitmap Index Scan';
+		RETURN p ~ 'Sift BM25 Search' AND p ~ 'Bitmap Index Scan';
 	END $$;
 
 	-- a statement of its own, with the filter pushed down, against the reference

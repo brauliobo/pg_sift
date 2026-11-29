@@ -111,7 +111,7 @@ SET sift.enable_agg = on;
 EXPLAIN (COSTS OFF) SELECT count(*) FROM st WHERE extract(dow FROM ts) = 3;
                          QUERY PLAN                         
 ------------------------------------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    Index: st_col
    Filters: (EXTRACT(dow FROM ts) = '3'::numeric) (per day)
    Pushed Aggregates: count(*)
@@ -120,7 +120,7 @@ EXPLAIN (COSTS OFF) SELECT count(*) FROM st WHERE extract(dow FROM ts) = 3;
 EXPLAIN (COSTS OFF) SELECT count(*) FROM st WHERE extract(hour FROM tz) = 5 OR extract(minute FROM tz) = 7;
                                                   QUERY PLAN                                                  
 --------------------------------------------------------------------------------------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    Index: st_col
    Filters: ((EXTRACT(hour FROM tz) = '5'::numeric) OR (EXTRACT(minute FROM tz) = '7'::numeric)) (per minute)
    Pushed Aggregates: count(*)
@@ -129,7 +129,7 @@ EXPLAIN (COSTS OFF) SELECT count(*) FROM st WHERE extract(hour FROM tz) = 5 OR e
 EXPLAIN (COSTS OFF) SELECT count(*) FROM st WHERE to_char(tz, 'D') = '4';
                    QUERY PLAN                    
 -------------------------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    Index: st_col
    Filters: (to_char(tz, 'D'::text) = '4'::text)
    Pushed Aggregates: count(*)

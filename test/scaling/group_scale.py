@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The scale-growth gate of the groups of SiftAggV6 that spill (test/scaling/group_scale.tsv): what a GROUP BY holds in memory and writes to temp files at 1x, 2x and 4x rows, work_mem at 1 MB.
+"""The scale-growth gate of the groups of Sift Aggregate that spill (test/scaling/group_scale.tsv): what a GROUP BY holds in memory and writes to temp files at 1x, 2x and 4x rows, work_mem at 1 MB.
 
 Every measurement is a backend of its own on a table of N, 2N and 4N rows: the statement runs once in a session that disconnects (the warm run), then in the measured backend, which samples
 its own anonymous memory (sift._test_rss_peak_start) and counts the bytes of its memory scopes (sift._test_mem_highwater). A case passes when, across the three sizes,

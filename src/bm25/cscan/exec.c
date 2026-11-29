@@ -1,5 +1,5 @@
 /*
- * bm25/cscan/exec.c - executor side of SiftScan and SiftCount: the LIMIT hint, begin, exec, end, rescan, EXPLAIN and the parallel (DSM) hooks.
+ * bm25/cscan/exec.c - executor side of Sift BM25 Search and Sift BM25 Count: the LIMIT hint, begin, exec, end, rescan, EXPLAIN and the parallel (DSM) hooks.
  */
 /* check-memory: allow-allocs every array here follows the keys, predicates, slots or constants of one plan or query, not the rows of the table */
 #include "postgres.h"
@@ -549,7 +549,7 @@ sift_initialize_worker(CustomScanState *node, shm_toc *toc, void *coordinate)
 }
 
 static const CustomExecMethods sift_exec_methods = {
-	.CustomName = "SiftScan",
+	.CustomName = "Sift BM25 Search",
 	.BeginCustomScan = sift_begin,
 	.ExecCustomScan = sift_exec,
 	.EndCustomScan = sift_end,

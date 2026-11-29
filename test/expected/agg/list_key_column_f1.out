@@ -28,7 +28,7 @@ CREATE FUNCTION lk_cost(key_col text) RETURNS TABLE (plan text, scan_cost float8
 DECLARE j jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (FORMAT JSON) ' || lk_q(key_col) INTO j;
-	plan := CASE WHEN j::text LIKE '%"SiftAggV6"%' THEN 'SiftAgg' ELSE 'normal' END;
+	plan := CASE WHEN j::text LIKE '%"Sift Aggregate"%' THEN 'SiftAgg' ELSE 'normal' END;
 	scan_cost := (SELECT w.scan_cost FROM sift.explain_why(lk_q(key_col)) w WHERE w.arm = 'single');
 	RETURN NEXT;
 END $$;

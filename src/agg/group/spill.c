@@ -1,5 +1,5 @@
 /*
- * agg/group/spill.c - the groups of SiftAggV6 that leave for the spill when the memory of the table is out, and come back one partition at a time.
+ * agg/group/spill.c - the groups of Sift Aggregate that leave for the spill when the memory of the table is out, and come back one partition at a time.
  *
  * A group whose key is a value the table holds by a code (agg/datum.h) or whose text aggregate keeps its value in the arena of the groups stands for memory the record of its
  * slot does not carry. Its record is made of its values instead (own_flush): the keys as the serialized values of their codes (the hash of the group is that of the values, so that a

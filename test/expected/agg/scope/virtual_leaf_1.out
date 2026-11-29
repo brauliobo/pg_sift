@@ -37,7 +37,7 @@ BEGIN
 	EXECUTE 'SELECT string_agg(t::text, ''|'' ORDER BY t::text) FROM (' || plain || ') t' INTO b;
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	same := a IS NOT DISTINCT FROM b;
-	node := CASE WHEN p ~ 'Scope Index' THEN 'scope read' WHEN p ~ 'SiftAggV6Push' THEN 'push' WHEN p ~ 'Star Dimensions' THEN 'star' WHEN p ~ 'SiftAgg' THEN 'scan' ELSE 'normal plan' END;
+	node := CASE WHEN p ~ 'Scope Index' THEN 'scope read' WHEN p ~ 'Sift Join Key Aggregate' THEN 'push' WHEN p ~ 'Star Dimensions' THEN 'star' WHEN p ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'scan' ELSE 'normal plan' END;
 	SELECT coalesce(w.slug, 'read') INTO scope FROM sift.explain_why(q) w WHERE w.arm = 'scope';
 END $$;
 -- c: the condition on the events e, the scope key is 2

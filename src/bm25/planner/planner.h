@@ -2,7 +2,7 @@
  * bm25/planner/planner.h - contract between the planner hooks (bm25/planner/planner.c) and
  * the custom scan executor (bm25/cscan/cscan.c).
  *
- * CustomScan layout (both SiftScan and SiftCount):
+ * CustomScan layout (both Sift BM25 Search and Sift BM25 Count):
  *   custom_private = list of Const/Integer nodes, see SiftPrivateField
  *   custom_exprs   = five lists: the query right-hand sides (Const or Param), ANDed; the residual quals; the LIMIT
  *                    (OFFSET) Params of a generic plan; the leading sort keys of a keyed scan (SIFT_PRIV_KEYOPS);
@@ -10,10 +10,10 @@
  *                    for a scan of a relation under a policy or security barrier view (sift.rls_scores), a sixth entry, a
  *                    NIL list (SIFT_EXPR_SECURE): EXPLAIN ANALYZE then keeps the counters of the whole index to itself
  *   custom_scan_tlist:
- *     SiftScan:  needed Vars of the rel, then every sift.score/max_score
+ *     Sift BM25 Search:  needed Vars of the rel, then every sift.score/max_score
  *                expression of the rel (setrefs maps them to INDEX_VAR;
  *                the executor finds them with sift_is_score_expr)
- *     SiftCount: the count(*) Aggrefs
+ *     Sift BM25 Count: the count(*) Aggrefs
  */
 #ifndef SIFT_PLANNER_H
 #define SIFT_PLANNER_H

@@ -150,7 +150,7 @@ SELECT chk($q$SELECT e AS k, count(*) AS c FROM al, unnest(ta) e WHERE array_len
 EXPLAIN (COSTS OFF) SELECT count(*) FROM al WHERE ia IS NOT NULL AND cardinality(ia) > 0;
                       QUERY PLAN                       
 -------------------------------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    Index: al_col
    Filters: (ia IS NOT NULL) AND (cardinality(ia) > 0)
    Pushed Aggregates: count(*)
@@ -159,7 +159,7 @@ EXPLAIN (COSTS OFF) SELECT count(*) FROM al WHERE ia IS NOT NULL AND cardinality
 EXPLAIN (COSTS OFF) SELECT grp, avg(cardinality(ta)), max(array_length(ma, 1)) FROM al GROUP BY grp;
                                 QUERY PLAN                                 
 ---------------------------------------------------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    Index: al_col
    Group Keys: grp
    Pushed Aggregates: avg(cardinality(al.ta)), max(array_length(al.ma, 1))
@@ -369,7 +369,7 @@ EXPLAIN (COSTS OFF) SELECT count(*) FROM al WHERE ia IS NOT NULL AND cardinality
 -------------------------------------------------------------
  Gather
    Workers Planned: 2
-   ->  Parallel Custom Scan (SiftAggV6)
+   ->  Parallel Custom Scan (Sift Aggregate)
          Index: al_col
          Filters: (ia IS NOT NULL) AND (cardinality(ia) > 0)
          Pushed Aggregates: count(*)
@@ -381,7 +381,7 @@ SET max_parallel_workers_per_gather = 0;
 EXPLAIN (COSTS OFF) SELECT count(*) FROM al WHERE ia IS NOT NULL AND cardinality(ia) > 0;
                       QUERY PLAN                       
 -------------------------------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    Index: al_col
    Filters: (ia IS NOT NULL) AND (cardinality(ia) > 0)
    Pushed Aggregates: count(*)

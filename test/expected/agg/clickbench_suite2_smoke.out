@@ -46,7 +46,7 @@ CREATE FUNCTION node_of(q text) RETURNS text LANGUAGE plpgsql SET sift.enable_ag
 DECLARE l text; r text := 'normal plan';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(Sift[A-Za-z0-9]*\)' THEN r := substring(l from 'Custom Scan \((Sift[A-Za-z0-9]*)\)'); EXIT; END IF;
+		IF l ~ 'Custom Scan \(Sift [^)]+\)' THEN r := substring(l from 'Custom Scan \((Sift [^)]+)\)'); EXIT; END IF;
 		IF l ~ 'Index (Only )?Scan using hits_' THEN r := 'index scan'; END IF;
 		IF l ~ 'Bitmap Index Scan on hits_bm' THEN r := 'bm25 bitmap'; END IF;
 	END LOOP;
@@ -65,25 +65,25 @@ BEGIN
 	RETURN r;
 END $$;
 SELECT n, label, node_of(sql) AS node, answer_on(sql) = answer_off(sql) AS same_answer FROM shapes ORDER BY n;
- n  |                  label                  |    node     | same_answer 
-----+-----------------------------------------+-------------+-------------
-  1 | count                                   | SiftAggV6   | t
-  2 | count with a filter                     | SiftAggV6   | t
-  3 | sum, count, avg                         | SiftAggV6   | t
-  4 | avg of a bigint                         | SiftAggV6   | t
-  5 | count distinct of a bigint              | SiftAggV6   | t
-  6 | count distinct of a text                | SiftAggV6   | t
-  7 | min and max of a date                   | SiftAggV6   | t
-  8 | group by a small key, ordered           | SiftAggV6   | t
-  9 | group by region, distinct users, top 10 | SiftAggV6   | t
- 10 | group by a text with a filter, top 10   | SiftAggV6   | t
- 11 | group by two keys, top 10               | SiftAggV6   | t
- 12 | group by an expression of a timestamp   | SiftAggV6   | t
- 13 | a point lookup of a user                | normal plan | t
- 14 | LIKE on a text, count                   | SiftAggV6   | t
- 15 | rows ordered by time, limit             | SiftAggV6   | t
- 16 | date-bucketed star join                 | SiftAggV6   | t
- 17 | BM25 search with a facet                | SiftAggV6   | t
+ n  |                  label                  |       node        | same_answer 
+----+-----------------------------------------+-------------------+-------------
+  1 | count                                   | Sift Aggregate    | t
+  2 | count with a filter                     | Sift Aggregate    | t
+  3 | sum, count, avg                         | Sift Aggregate    | t
+  4 | avg of a bigint                         | Sift Aggregate    | t
+  5 | count distinct of a bigint              | Sift Aggregate    | t
+  6 | count distinct of a text                | Sift Aggregate    | t
+  7 | min and max of a date                   | Sift Aggregate    | t
+  8 | group by a small key, ordered           | Sift Aggregate    | t
+  9 | group by region, distinct users, top 10 | Sift Aggregate    | t
+ 10 | group by a text with a filter, top 10   | Sift Aggregate    | t
+ 11 | group by two keys, top 10               | Sift Aggregate    | t
+ 12 | group by an expression of a timestamp   | Sift Aggregate    | t
+ 13 | a point lookup of a user                | normal plan       | t
+ 14 | LIKE on a text, count                   | Sift Aggregate    | t
+ 15 | rows ordered by time, limit             | Sift Ordered Scan | t
+ 16 | date-bucketed star join                 | Sift Aggregate    | t
+ 17 | BM25 search with a facet                | Sift Aggregate    | t
 (17 rows)
 
 DROP FUNCTION node_of(text), answer_on(text), answer_off(text);

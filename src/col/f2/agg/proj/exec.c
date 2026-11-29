@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/proj/exec.c - the groups of a SiftAggV6 node from the projections of its relation. A SIFT_PROJ_AGG projection that is ready, has a definition that still parses and can answer the
+ * col/f2/agg/proj/exec.c - the groups of a Sift Aggregate node from the projections of its relation. A SIFT_PROJ_AGG projection that is ready, has a definition that still parses and can answer the
  * statement (f2_v6_proj.h) stands for some of the base parts under the snapshot (a link of the part as it is now, or of a part whose dead rows can be taken away; the heap shows every address of
  * a sift_col part to every snapshot) and costs less than the scan. The cells of those parts are rolled up into the groups of the query and the rows the deletion vectors have since killed are taken
  * away; every row of the rest of the relation (the parts it does not stand for, the slabs, the partitions with deletes pending) comes from the host's scan and is added. The aggregates are then

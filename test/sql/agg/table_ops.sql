@@ -1,4 +1,4 @@
--- A sift_table with no sift_col index is read by the semi-join pushdown, the Top-N, the streaming aggregate, the window and DISTINCT ON of SiftAggV6, row for row as its heap twin is answered. Every check prints t. Run: psql -X -v ON_ERROR_STOP=1 -f this file, on a build with sift_table.
+-- A sift_table with no sift_col index is read by the semi-join pushdown, the Top-N, the streaming aggregate, the window and DISTINCT ON of Sift Aggregate, row for row as its heap twin is answered. Every check prints t. Run: psql -X -v ON_ERROR_STOP=1 -f this file, on a build with sift_table.
 -- requires: build col
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 CREATE EXTENSION pg_sift_helpers;
@@ -58,7 +58,7 @@ BEGIN
 END $$;
 
 -- the keys of a small dimension prune the fact table before PostgreSQL joins it
-SELECT plan_has('SELECT f.id, f.grp FROM @T f JOIN @D d ON d.k = f.k WHERE d.label = ''l5''', 'Custom Scan (SiftAggV6Sip)') AS sip_served_by_agg_v6;
+SELECT plan_has('SELECT f.id, f.grp FROM @T f JOIN @D d ON d.k = f.k WHERE d.label = ''l5''', 'Custom Scan (Sift Join Filter)') AS sip_served_by_agg_v6;
 SELECT plan_has('SELECT f.id, f.grp FROM @T f JOIN @D d ON d.k = f.k WHERE d.label = ''l5''', 'Table: ot') AS sip_reads_the_table;
 SELECT NOT plan_has('SELECT f.id, f.grp FROM @T f JOIN @D d ON d.k = f.k WHERE d.label = ''l5''', 'Index:') AS sip_reads_no_index;
 SELECT parity('SELECT f.id, f.grp, d.label FROM @T f JOIN @D d ON d.k = f.k WHERE d.label = ''l5''') AS sip_one_label;
@@ -88,10 +88,10 @@ DEALLOCATE topn_t;
 DEALLOCATE topn_h;
 
 -- the groups of a table sorted by its key, streamed in the order of the key: its parts, and the rows written after them
-SELECT plan_has('SELECT k, count(*), sum(amount) FROM @S GROUP BY k ORDER BY k', 'Custom Scan (SiftAggV6Stream)') AS stream_served_by_agg_v6;
+SELECT plan_has('SELECT k, count(*), sum(amount) FROM @S GROUP BY k ORDER BY k', 'Custom Scan (Sift Streaming Aggregate)') AS stream_served_by_agg_v6;
 SELECT plan_has('SELECT k, count(*), sum(amount) FROM @S GROUP BY k ORDER BY k', 'Table: os') AS stream_reads_the_table;
 SELECT NOT plan_has('SELECT k, count(*), sum(amount) FROM @S GROUP BY k ORDER BY k', 'Index:') AS stream_reads_no_index;
-SELECT plan_has('SELECT id, count(*) FROM @T GROUP BY id ORDER BY id', 'Custom Scan (SiftAggV6Stream)') AS stream_by_primary_key;
+SELECT plan_has('SELECT id, count(*) FROM @T GROUP BY id ORDER BY id', 'Custom Scan (Sift Streaming Aggregate)') AS stream_by_primary_key;
 SELECT parity_ordered('SELECT k, count(*), sum(amount), min(grp), max(grp), avg(amount) FROM @S GROUP BY k ORDER BY k') AS stream_one_key;
 SELECT parity_ordered('SELECT k, at, count(*), min(grp) FROM @S WHERE grp < 8 GROUP BY k, at ORDER BY k, at') AS stream_two_keys_and_quals;
 SELECT parity_ordered('SELECT k, date_trunc(''day'', at) AS d, count(*), sum(amount) FROM @S GROUP BY 1, 2 ORDER BY 1, 2') AS stream_truncated_timestamp;
@@ -99,7 +99,7 @@ SELECT parity_ordered('SELECT k, count(*), count(amount) FILTER (WHERE grp = 3) 
 SELECT parity_ordered('SELECT id, count(*), sum(grp) FROM @T WHERE k < 20 GROUP BY id ORDER BY id') AS stream_primary_key;
 
 -- the window functions and DISTINCT ON over the partitions of a table sorted by its key
-SELECT plan_has('SELECT id, k, row_number() OVER (PARTITION BY k ORDER BY at) FROM @S', 'Custom Scan (SiftAggV6Window)') AS window_served_by_agg_v6;
+SELECT plan_has('SELECT id, k, row_number() OVER (PARTITION BY k ORDER BY at) FROM @S', 'Custom Scan (Sift Window)') AS window_served_by_agg_v6;
 SELECT plan_has('SELECT id, k, row_number() OVER (PARTITION BY k ORDER BY at) FROM @S', 'Table: os') AS window_reads_the_table;
 SELECT NOT plan_has('SELECT id, k, row_number() OVER (PARTITION BY k ORDER BY at) FROM @S', 'Index:') AS window_reads_no_index;
 SELECT parity('SELECT id, k, at, row_number() OVER (PARTITION BY k ORDER BY at, id) FROM @S') AS window_row_number;
@@ -107,7 +107,7 @@ SELECT parity('SELECT id, k, rank() OVER (PARTITION BY k ORDER BY amount DESC NU
 SELECT parity('SELECT id, k, sum(amount) OVER (PARTITION BY k ORDER BY at, id), count(*) OVER (PARTITION BY k ORDER BY at, id) FROM @S WHERE grp < 12') AS window_running_aggregates_and_quals;
 SELECT parity('SELECT id, k, lag(amount) OVER (PARTITION BY k ORDER BY at, id), lead(id, 2) OVER (PARTITION BY k ORDER BY at, id) FROM @S') AS window_lag_and_lead;
 SELECT parity('SELECT id, k, rn FROM (SELECT id, k, row_number() OVER (PARTITION BY k ORDER BY at, id) AS rn FROM @S) w WHERE rn <= 2') AS window_first_rows_of_each_partition;
-SELECT plan_has('SELECT DISTINCT ON (k) k, at FROM @S ORDER BY k, at', 'Custom Scan (SiftAggV6Window)') AS distinct_on_served_by_agg_v6;
+SELECT plan_has('SELECT DISTINCT ON (k) k, at FROM @S ORDER BY k, at', 'Custom Scan (Sift Window)') AS distinct_on_served_by_agg_v6;
 SELECT plan_has('SELECT DISTINCT ON (k) k, at FROM @S ORDER BY k, at', 'Table: os') AS distinct_on_reads_the_table;
 SELECT parity('SELECT DISTINCT ON (k) k, at, grp, id FROM @S WHERE id <= 40000 ORDER BY k, at') AS distinct_on_first_row;
 SELECT parity('SELECT DISTINCT ON (k) k, at FROM @S WHERE grp > 2 ORDER BY k, at DESC') AS distinct_on_last_row;
@@ -123,11 +123,11 @@ DELETE FROM os WHERE id % 13 = 0;
 DELETE FROM osh WHERE id % 13 = 0;
 SELECT parity('SELECT id, k, row_number() OVER (PARTITION BY k ORDER BY at, id), sum(amount) OVER (PARTITION BY k ORDER BY at, id) FROM @S') AS window_after_updates_and_deletes;
 SELECT parity('SELECT DISTINCT ON (k) k, at FROM @S ORDER BY k, at') AS distinct_on_after_updates_and_deletes;
-SELECT plan_has('SELECT id, k, row_number() OVER (PARTITION BY k ORDER BY at) FROM @S', 'Custom Scan (SiftAggV6Window)') AS window_served_after_updates_and_deletes;
-SELECT plan_has('SELECT k, count(*), sum(amount), min(grp) FROM @S GROUP BY k ORDER BY k', 'Custom Scan (SiftAggV6Stream)') AS stream_served_after_updates_and_deletes;
+SELECT plan_has('SELECT id, k, row_number() OVER (PARTITION BY k ORDER BY at) FROM @S', 'Custom Scan (Sift Window)') AS window_served_after_updates_and_deletes;
+SELECT plan_has('SELECT k, count(*), sum(amount), min(grp) FROM @S GROUP BY k ORDER BY k', 'Custom Scan (Sift Streaming Aggregate)') AS stream_served_after_updates_and_deletes;
 SELECT parity_ordered('SELECT k, count(*), sum(amount), min(grp) FROM @S GROUP BY k ORDER BY k') AS stream_after_updates_and_deletes;
 SELECT parity_ordered('SELECT id, amount FROM @T WHERE grp = 3 ORDER BY amount DESC, id LIMIT 30') AS topn_after_updates_and_deletes;
-SELECT plan_has('SELECT f.id, f.grp FROM @T f JOIN @D d ON d.k = f.k WHERE d.label = ''l5''', 'Custom Scan (SiftAggV6Sip)') AS sip_served_after_updates_and_deletes;
+SELECT plan_has('SELECT f.id, f.grp FROM @T f JOIN @D d ON d.k = f.k WHERE d.label = ''l5''', 'Custom Scan (Sift Join Filter)') AS sip_served_after_updates_and_deletes;
 SELECT parity('SELECT f.id, f.grp, d.label FROM @T f JOIN @D d ON d.k = f.k WHERE d.label = ''l5''') AS sip_after_updates_and_deletes;
 
 -- rows written before the table was given its key_order are not in that order, so no group is streamed over them
@@ -137,7 +137,7 @@ INSERT INTO ou SELECT g, g % 9, g FROM generate_series(1, 6000) g;
 INSERT INTO ouh SELECT * FROM ou;
 SELECT sift.table_set_option('ou', 'key_order', 'grp, id');
 SELECT same_ordered('SELECT grp, count(*), sum(v) FROM ou GROUP BY grp ORDER BY grp', 'SELECT grp, count(*), sum(v) FROM ouh GROUP BY grp ORDER BY grp') AS group_after_key_order_set;
-SELECT NOT plan_has('SELECT grp, count(*) FROM ou GROUP BY grp ORDER BY grp', 'SiftAggV6Stream') AS no_stream_over_older_parts;
+SELECT NOT plan_has('SELECT grp, count(*) FROM ou GROUP BY grp ORDER BY grp', 'Sift Streaming Aggregate') AS no_stream_over_older_parts;
 INSERT INTO ou SELECT g, g % 9, g FROM generate_series(6001, 7000) g;
 INSERT INTO ouh SELECT * FROM ou WHERE id > 6000;
 SELECT same_ordered('SELECT grp, count(*), sum(v) FROM ou GROUP BY grp ORDER BY grp', 'SELECT grp, count(*), sum(v) FROM ouh GROUP BY grp ORDER BY grp') AS group_with_newer_parts;

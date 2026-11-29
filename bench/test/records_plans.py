@@ -15,7 +15,7 @@ import schema  # noqa: E402
 class PlanShape(unittest.TestCase):
     JOIN = {'Node Type': 'Hash Join', 'Join Type': 'Inner', 'Total Cost': 1.0, 'Actual Rows': 9, 'Plans': [
         {'Node Type': 'Seq Scan', 'Relation Name': 'orders', 'Actual Total Time': 3.0},
-        {'Node Type': 'Hash', 'Plans': [{'Node Type': 'Custom Scan', 'Custom Plan Provider': 'SiftAgg', 'Relation Name': 'probe'}]}]}
+        {'Node Type': 'Hash', 'Plans': [{'Node Type': 'Custom Scan', 'Custom Plan Provider': 'Sift Aggregate', 'Relation Name': 'probe'}]}]}
 
     def test_the_shape_names_the_join_method_and_what_is_read_and_nothing_that_varies_between_runs(self):
         shape = collect.plan_shape(self.JOIN)

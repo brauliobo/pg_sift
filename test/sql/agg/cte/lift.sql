@@ -18,7 +18,7 @@ DECLARE j jsonb;
 BEGIN
 	EXECUTE format('EXPLAIN (FORMAT JSON) WITH g AS MATERIALIZED (%s) SELECT k.id, g.n FROM g JOIN kinds k ON k.id = g.kind_id', body) INTO j;
 	RETURN coalesce(jsonb_path_query_first(j, '$.** ? (@."Node Type" == "CTE Scan" && @."CTE Name" == "g")'),
-	                jsonb_path_query_first(j, '$.** ? (@."Custom Plan Provider" starts with "SiftAgg")')) ->> 'Plan Rows';
+	                jsonb_path_query_first(j, '$.** ? (@."Custom Plan Provider" like_regex "^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$")')) ->> 'Plan Rows';
 END $$;
 
 -- 20 groups out of 20,000 rows: the estimate of the groups stands

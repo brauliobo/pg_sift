@@ -1,7 +1,7 @@
 -- A text query (body @@> 'q') among the quals of an aggregate of a sift_table with a sift text index: the scan of the table reads the rows of the hits only, the hits of the query going to it in heap
 -- order as the chunks of a bridge (agg/text.c), as they go to the scan of a sift_col index. Every check compares the statement with the same statement that carries a volatile qual (which
 -- keeps the text query out of the scan) and asserts the node that read the table and, where the text intake is the point, the text index it names. A scan of an unnest or a star join takes no
--- text intake. SiftAggV6 can still group the right side of a semi join to get its distinct keys. A text query that hits no row or a few rows is left to the text index's own scan.
+-- text intake. Sift Aggregate can still group the right side of a semi join to get its distinct keys. A text query that hits no row or a few rows is left to the text index's own scan.
 -- requires: build col
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -25,8 +25,8 @@ CREATE FUNCTION node_of(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; n text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS off) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftAggV6' THEN n := 'SiftAggV6'; END IF;
-		IF n = 'SiftAggV6' AND l ~ 'Search: tm_text' THEN n := 'SiftAggV6 text'; END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN n := 'Sift Aggregate'; END IF;
+		IF n = 'Sift Aggregate' AND l ~ 'Search: tm_text' THEN n := 'Sift Aggregate text'; END IF;
 	END LOOP;
 	RETURN n;
 END $$;

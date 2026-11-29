@@ -1,7 +1,7 @@
 -- A text query (body @@> 'q') among the quals of an aggregate of a sift_table with a sift text index: the scan of the table reads the rows of the hits only, the hits of the query going to it in heap
 -- order as the chunks of a bridge (agg/text.c), as they go to the scan of a sift_col index. Every check compares the statement with the same statement that carries a volatile qual (which
 -- keeps the text query out of the scan) and asserts the node that read the table and, where the text intake is the point, the text index it names. A scan of an unnest or a star join takes no
--- text intake. SiftAggV6 can still group the right side of a semi join to get its distinct keys. A text query that hits no row or a few rows is left to the text index's own scan.
+-- text intake. Sift Aggregate can still group the right side of a semi join to get its distinct keys. A text query that hits no row or a few rows is left to the text index's own scan.
 -- requires: build col
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -23,8 +23,8 @@ CREATE FUNCTION node_of(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; n text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS off) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftAggV6' THEN n := 'SiftAggV6'; END IF;
-		IF n = 'SiftAggV6' AND l ~ 'Search: tm_text' THEN n := 'SiftAggV6 text'; END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN n := 'Sift Aggregate'; END IF;
+		IF n = 'Sift Aggregate' AND l ~ 'Search: tm_text' THEN n := 'Sift Aggregate text'; END IF;
 	END LOOP;
 	RETURN n;
 END $$;
@@ -60,23 +60,23 @@ INSERT INTO tm_q VALUES
 -- the answers are those of the statement without the text intake, and the node that read the table
 SELECT name, (text_same(q)).* FROM tm_q ORDER BY name;
 name|node|diff
-count|SiftAggV6 text|0
-distinct|SiftAggV6 text|0
-groups|SiftAggV6 text|0
-having|SiftAggV6 text|0
-like_qual|SiftAggV6 text|0
-no_match|SiftAggV6 text|0
-or_terms|SiftAggV6 text|0
-phrase|SiftAggV6 text|0
-rare|SiftAggV6 text|0
-rows_topn|SiftAggV6 text|0
-rows_topn_or|SiftAggV6 text|0
-rows_topn_text|SiftAggV6 text|0
-semi_join|SiftAggV6|0
-semi_join_matches|SiftAggV6|0
-text_key|SiftAggV6 text|0
-text_qual|SiftAggV6 text|0
-topn|SiftAggV6 text|0
+count|Sift Aggregate text|0
+distinct|Sift Aggregate text|0
+groups|Sift Aggregate text|0
+having|Sift Aggregate text|0
+like_qual|Sift Aggregate text|0
+no_match|Sift Aggregate text|0
+or_terms|Sift Aggregate text|0
+phrase|Sift Aggregate text|0
+rare|Sift Aggregate text|0
+rows_topn|Sift Aggregate text|0
+rows_topn_or|Sift Aggregate text|0
+rows_topn_text|Sift Aggregate text|0
+semi_join|Sift Aggregate|0
+semi_join_matches|Sift Aggregate|0
+text_key|Sift Aggregate text|0
+text_qual|Sift Aggregate text|0
+topn|Sift Aggregate text|0
 unnest|none|0
 (18 rows)
 \echo -- after updates, deletes and inside the transaction that changed them
@@ -85,22 +85,22 @@ UPDATE tm SET body = body || ' mid' WHERE id % 53 = 0;
 DELETE FROM tm WHERE id % 41 = 0;
 SELECT name, (text_same(q)).* FROM tm_q WHERE name IN ('count', 'groups', 'text_qual', 'text_key', 'rows_topn', 'rows_topn_text') ORDER BY name;
 name|node|diff
-count|SiftAggV6 text|0
-groups|SiftAggV6 text|0
-rows_topn|SiftAggV6 text|0
-rows_topn_text|SiftAggV6 text|0
-text_key|SiftAggV6 text|0
-text_qual|SiftAggV6 text|0
+count|Sift Aggregate text|0
+groups|Sift Aggregate text|0
+rows_topn|Sift Aggregate text|0
+rows_topn_text|Sift Aggregate text|0
+text_key|Sift Aggregate text|0
+text_qual|Sift Aggregate text|0
 (6 rows)
 BEGIN;
 UPDATE tm SET body = 'mid gone' WHERE id % 61 = 0;
 INSERT INTO tm SELECT 100000 + i, i, i % 7, i, 'tag1', 'mid fresh', ARRAY[i] FROM generate_series(1, 500) i;
 SELECT name, (text_same(q)).* FROM tm_q WHERE name IN ('count', 'groups', 'text_qual', 'text_key') ORDER BY name;
 name|node|diff
-count|SiftAggV6 text|0
-groups|SiftAggV6 text|0
-text_key|SiftAggV6 text|0
-text_qual|SiftAggV6 text|0
+count|Sift Aggregate text|0
+groups|Sift Aggregate text|0
+text_key|Sift Aggregate text|0
+text_qual|Sift Aggregate text|0
 (4 rows)
 ROLLBACK;
 \echo -- a prepared statement

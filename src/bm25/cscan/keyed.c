@@ -1,5 +1,5 @@
 /*
- * bm25/cscan/keyed.c - SiftScan ordered by leading sort keys, then score: the rounds of a keyed scan.
+ * bm25/cscan/keyed.c - Sift BM25 Search ordered by leading sort keys, then score: the rounds of a keyed scan.
  */
 /* check-memory: allow-allocs every array here follows the keys, predicates, slots or constants of one plan or query, not the rows of the table */
 #include "postgres.h"

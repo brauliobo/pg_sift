@@ -1,4 +1,4 @@
--- A statement of SiftAggV6 that spills to temporary files (an exact COUNT(DISTINCT) over a work_mem it does not fit) says which of its files it was at when the file fails (temp_file_limit
+-- A statement of Sift Aggregate that spills to temporary files (an exact COUNT(DISTINCT) over a work_mem it does not fit) says which of its files it was at when the file fails (temp_file_limit
 -- here, a full disk as well), and what to change: the context of the error names the partition and says that more work_mem spills less. The statement that is within the limit gives the
 -- rows of the normal plan. The numbers of the partitions are those of the hash of the rows, so the context is printed without them.
 CREATE EXTENSION pg_sift;

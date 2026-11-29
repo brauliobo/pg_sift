@@ -30,84 +30,84 @@ BEGIN
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE format('SELECT coalesce(string_agg(r::text, E''\n''), '''') FROM (%s) r', q) INTO y;
 	SET LOCAL sift.enable_agg = on;
-	node := coalesce((regexp_match(p, 'Custom Scan \((SiftAgg\w*|SiftHybridAgg)\)'))[1], 'none');
+	node := coalesce((regexp_match(p, 'Custom Scan \((Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary|Hybrid Aggregate))\)'))[1], 'none');
 	same := x = y;
 	RETURN NEXT;
 END $$;
 -- a join on an expression of the columns of the dimension: IN, an inner join, a left join and its ON clause
 SELECT * FROM check_q($$SELECT kind, count(*) AS n, sum(amount) AS total FROM t WHERE parent_id IN (SELECT id + 1 FROM dims WHERE active) AND gone IS NULL GROUP BY 1 ORDER BY 1$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT d.tier, count(*) AS n, sum(t.qty) AS q FROM t JOIN dims d ON d.id * 2 = t.parent_id WHERE t.gone IS NULL GROUP BY 1 ORDER BY 1$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT t.kind, count(d.id) AS n FROM t LEFT JOIN dims d ON d.id + 3 = t.parent_id AND d.active WHERE t.gone IS NULL GROUP BY 1 ORDER BY 1$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 -- the month of a date and of a timestamp, and the keys PostgreSQL computes, under a join
 SELECT * FROM check_q($$SELECT d.tier, date_trunc('month', t.ts)::date AS month, count(*) AS n FROM t JOIN dims d ON d.id = t.parent_id WHERE t.gone IS NULL GROUP BY 1, 2 ORDER BY 1, 2$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT d.tier, date_trunc('month', t.at) AS month, sum(t.amount) AS total FROM t JOIN dims d ON d.id = t.parent_id GROUP BY 1, 2 ORDER BY 1, 2$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT d.tier, date_bin('7 days', t.at, timestamp '2024-01-01') AS week, count(*) AS n FROM t JOIN dims d ON d.id = t.parent_id GROUP BY 1, 2 ORDER BY 1, 2$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT d.tier, lower(t.kind) || '-' || (t.qty % 3) AS k, count(*) AS n FROM t JOIN dims d ON d.id = t.parent_id GROUP BY 1, 2 ORDER BY 1, 2$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT d.tier, t.qty + 1 AS q, count(*) AS n FROM t JOIN dims d ON d.id = t.parent_id GROUP BY 1, 2 ORDER BY 1, 2$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 -- the arguments the scan derives, and a FILTER on one
 SELECT * FROM check_q($$SELECT d.tier, sum(length(t.kind)) AS chars, count(*) FILTER (WHERE length(t.kind) > 3) AS long FROM t JOIN dims d ON d.id = t.parent_id GROUP BY 1 ORDER BY 1$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT d.tier, sum(t.qty * 2.5) AS scaled FROM t JOIN dims d ON d.id = t.parent_id GROUP BY 1 ORDER BY 1$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 -- a text search of the fact table joined to a dimension
 SELECT * FROM check_q($$SELECT d.tier, count(*) AS n FROM t JOIN dims d ON d.id = t.parent_id WHERE t.memo @@> 'plug' AND t.gone IS NULL GROUP BY 1 ORDER BY 1$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT d.tier, date_trunc('month', t.ts)::date AS month, count(*) AS n FROM t JOIN dims d ON d.id = t.parent_id WHERE t.memo @@> 'cable wire' GROUP BY 1, 2 ORDER BY 1, 2$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 DROP TABLE t, dims;

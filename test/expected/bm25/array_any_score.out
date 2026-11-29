@@ -12,10 +12,10 @@ VACUUM ANALYZE t;
 SET enable_seqscan = off;
 -- the scored plan, top-N, the count and the match list
 EXPLAIN (COSTS OFF) SELECT id, sift.score(ctid) FROM t WHERE body @@> ANY (ARRAY['omega', 'sigma']) ORDER BY 2 DESC LIMIT 5;
-               QUERY PLAN               
-----------------------------------------
+                QUERY PLAN                 
+-------------------------------------------
  Limit
-   ->  Custom Scan (SiftScan) on t
+   ->  Custom Scan (Sift BM25 Search) on t
          Index: t_idx
          Query: '{omega,sigma}'::text[]
          Order: score DESC
@@ -23,9 +23,9 @@ EXPLAIN (COSTS OFF) SELECT id, sift.score(ctid) FROM t WHERE body @@> ANY (ARRAY
 (6 rows)
 
 EXPLAIN (COSTS OFF) SELECT id, sift.score(ctid) FROM t WHERE body @@> ANY (ARRAY['omega', 'sigma']);
-            QUERY PLAN            
-----------------------------------
- Custom Scan (SiftScan) on t
+             QUERY PLAN              
+-------------------------------------
+ Custom Scan (Sift BM25 Search) on t
    Index: t_idx
    Query: '{omega,sigma}'::text[]
    Order: score DESC
@@ -34,7 +34,7 @@ EXPLAIN (COSTS OFF) SELECT id, sift.score(ctid) FROM t WHERE body @@> ANY (ARRAY
 EXPLAIN (COSTS OFF) SELECT count(*) FROM t WHERE body @@> ANY (ARRAY['omega', 'sigma']);
             QUERY PLAN            
 ----------------------------------
- Custom Scan (SiftCount)
+ Custom Scan (Sift BM25 Count)
    Index: t_idx
    Query: '{omega,sigma}'::text[]
 (3 rows)

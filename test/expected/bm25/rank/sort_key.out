@@ -1,7 +1,7 @@
 -- ORDER BY <column>, sift.score(ctid) DESC LIMIT n. The score only breaks the ties of the leading key, so a search
 -- that wants the first n rows by the column has to score the rows tied with its n-th, not every match: like
 -- ORDER BY sift.score(ctid) DESC LIMIT n, where the ranker scores the blocks that can reach the top n and verifies
--- about n candidates. A SiftScan that scores and hands up every match for the Sort above it costs a multiple of the
+-- about n candidates. A Sift BM25 Search that scores and hands up every match for the Sort above it costs a multiple of the
 -- unranked search (a heap check per candidate in each of its searches) and grows with the matches, not with n.
 --
 -- The check is the rows the index scores ("Candidates" of the ranked scans in EXPLAIN ANALYZE) against n, so that it
@@ -88,10 +88,10 @@ RESET client_min_messages;
 ANALYZE wide_keys;
 SET work_mem = '512kB';
 EXPLAIN (COSTS OFF) SELECT id FROM wide_keys WHERE body @@> 'honey' ORDER BY k, sift.score(ctid) DESC LIMIT 400;
-                QUERY PLAN                 
--------------------------------------------
+                    QUERY PLAN                     
+---------------------------------------------------
  Limit
-   ->  Custom Scan (SiftScan) on wide_keys
+   ->  Custom Scan (Sift BM25 Search) on wide_keys
          Index: wide_keys_sift
          Query: 'honey'::text
          Order: k, score DESC

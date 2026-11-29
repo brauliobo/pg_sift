@@ -1,4 +1,4 @@
--- The joins of Custom Scan (SiftAggV6) that look a key up in a relation that may hold it more than once or be any plan: every statement runs on the node and with sift.enable_agg = off,
+-- The joins of Custom Scan (Sift Aggregate) that look a key up in a relation that may hold it more than once or be any plan: every statement runs on the node and with sift.enable_agg = off,
 -- and the rows must be the same. inner, left, right, full, semi and anti joins, an inequality beside the key, VALUES, CTE, sub-select and join-tree dimensions, a composite key,
 -- and the same dimensions under the unnest of a jsonb array; keys and arguments that are expressions of the columns of the joined rows.
 CREATE EXTENSION pg_sift;
@@ -31,8 +31,8 @@ DECLARE l text;
 BEGIN
 	engine := 'normal';
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAggV6)%' THEN engine := 'SiftAggV6'; END IF;
-		IF l LIKE '%SiftAggV6Push%' THEN engine := 'push'; END IF;
+		IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN engine := 'Sift Aggregate'; END IF;
+		IF l LIKE '%Sift Join Key Aggregate%' THEN engine := 'push'; END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT x::text AS r FROM (%s) x', q);
 	SET LOCAL sift.enable_agg = off;
@@ -86,7 +86,7 @@ DECLARE l text;
 BEGIN
 	nodes := 0; shared_dimensions := 0;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		nodes := nodes + (l LIKE '%Custom Scan (SiftAggV6)%')::int;
+		nodes := nodes + (l LIKE '%Custom Scan (Sift Aggregate)%')::int;
 		shared_dimensions := shared_dimensions + coalesce(substring(l from 'Shared Dimensions: (\d+)')::int, 0);
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT x::text AS r FROM (%s) x', q);

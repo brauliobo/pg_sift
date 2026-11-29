@@ -1,5 +1,5 @@
 -- sift.explain_why names the arm that made the plan. A top-N whose sort keys the scan holds only in part is a Sort over the scan (the first keys come
--- in order, the Sort puts the rest in order): the arm is used, not refused for its cost. A bare count over a word is planned as SiftCount: the aggregate
+-- in order, the Sort puts the rest in order): the arm is used, not refused for its cost. A bare count over a word is planned as Sift BM25 Count: the aggregate
 -- scan, dearer, is the arm that lost.
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
@@ -18,7 +18,7 @@ CREATE FUNCTION plan_of(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; p text := '';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP p := p || l; END LOOP;
-	RETURN CASE WHEN p ~ 'SiftCount' THEN 'SiftCount' WHEN p ~ 'Top-N' THEN 'SiftAgg top-N' WHEN p ~ 'SiftAgg' THEN 'SiftAgg' ELSE 'normal' END;
+	RETURN CASE WHEN p ~ 'Sift BM25 Count' THEN 'Sift BM25 Count' WHEN p ~ 'Top-N' THEN 'SiftAgg top-N' WHEN p ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'SiftAgg' ELSE 'normal' END;
 END $$;
 
 SELECT q.name, plan_of(q.sql) AS plan, w.arm, w.used, w.slug

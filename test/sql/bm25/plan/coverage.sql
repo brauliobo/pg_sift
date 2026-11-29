@@ -1,4 +1,4 @@
--- SiftScan on materialized views; the statements that cannot use it say so; LIMIT $1 of a generic plan; SERIALIZABLE; RLS
+-- Sift BM25 Search on materialized views; the statements that cannot use it say so; LIMIT $1 of a generic plan; SERIALIZABLE; RLS
 CREATE EXTENSION pg_sift;
 \set VERBOSITY terse
 
@@ -20,7 +20,7 @@ INSERT INTO pc VALUES (5000, 'x', 'alpha beta beta beta beta zzz');
 REFRESH MATERIALIZED VIEW pcm;
 SELECT id FROM pcm WHERE body @@> 'zzz' ORDER BY sift.score(ctid) DESC LIMIT 3;
 
--- rows that are locked, updated or deleted have no SiftScan to rank them
+-- rows that are locked, updated or deleted have no Sift BM25 Search to rank them
 SELECT id FROM pc WHERE body @@> 'zzz' FOR UPDATE;
 SELECT id FROM pc WHERE body @@> 'zzz' ORDER BY sift.score(ctid) DESC LIMIT 1 FOR UPDATE;
 UPDATE pc SET owner = owner WHERE body @@> 'zzz';

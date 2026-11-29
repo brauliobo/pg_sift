@@ -1,4 +1,4 @@
--- COUNT(DISTINCT integer column) in the parallel SiftAggV6: a participant hands the values of its rows to the partitions as records (a query of no keys dedups them in a flat set first), the owner of a
+-- COUNT(DISTINCT integer column) in the parallel Sift Aggregate: a participant hands the values of its rows to the partitions as records (a query of no keys dedups them in a flat set first), the owner of a
 -- partition counts them in a flat set of its own, and a set that outgrows its memory moves to the exact generic set: every answer of a parallel run equals the heap's own aggregate.
 CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;

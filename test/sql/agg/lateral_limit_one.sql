@@ -1,5 +1,5 @@
 -- A LATERAL sub-select of one table cut to one row (LIMIT 1) is the dimension of a join on Format 2.0, also inside an EXISTS over the elements of an array: each statement runs with the cost settings of the coverage proofs (a page costs 10000,
--- no Memoize) and with sift.enable_agg = off, and the rows must be the same. The engine column is the plan of the first run: SiftAggV6 for a sub-select the node reads whole, normal for one
+-- no Memoize) and with sift.enable_agg = off, and the rows must be the same. The engine column is the plan of the first run: Sift Aggregate for a sub-select the node reads whole, normal for one
 -- whose rows depend on the row it is joined to (an OFFSET, an inequality, a join) or that is not the first of a table.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
@@ -65,7 +65,7 @@ BEGIN
 	SET LOCAL enable_memoize = off;
 	SET LOCAL enable_tidscan = off;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAggV6)%' THEN engine := 'SiftAggV6'; END IF;
+		IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN engine := 'Sift Aggregate'; END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT x::text AS r FROM (%s) x', q);
 	SET LOCAL sift.enable_agg = off;
@@ -160,7 +160,7 @@ SELECT * FROM plan_of('SELECT s.v, count(*) FROM o LEFT JOIN LATERAL (SELECT v F
 -- an EXISTS over the items with a lookup for each item: the elements are the unnest of the node, the lookup is its dimension, and no sub-plan is left under it
 SELECT * FROM plan_of('SELECT u.kind, count(*), count(DISTINCT d.id), sum(d.total) FROM d JOIN u ON u.id = d.tenant WHERE EXISTS (SELECT 1 FROM LATERAL (SELECT coalesce(m.derived, i.category) AS category FROM jsonb_to_recordset(d.items) AS i(category text, kind text, qty int) LEFT JOIN LATERAL (SELECT mp.derived FROM mp WHERE mp.store_kind = u.kind AND mp.category = i.category AND mp.kind = i.kind AND mp.derived IS NOT NULL LIMIT 1) m ON true WHERE i.qty IS NOT NULL) x WHERE x.category IN (''x'', ''c2'')) GROUP BY u.kind') WHERE plan_of ~ 'Custom Scan|Unnest|Scan on|Unique|Sort Key|SubPlan';
 -- the same under EXPLAIN VERBOSE: the columns of the dimension are named
-SELECT count(*) FILTER (WHERE plan_of ~ 'Custom Scan \(SiftAggV6\)') AS nodes FROM plan_of('SELECT s.v, count(*) FROM o LEFT JOIN LATERAL (SELECT v FROM tie WHERE tie.k = o.grp + 1 LIMIT 1) s ON true GROUP BY s.v', 'VERBOSE, COSTS OFF');
+SELECT count(*) FILTER (WHERE plan_of ~ 'Custom Scan \(Sift Aggregate\)') AS nodes FROM plan_of('SELECT s.v, count(*) FROM o LEFT JOIN LATERAL (SELECT v FROM tie WHERE tie.k = o.grp + 1 LIMIT 1) s ON true GROUP BY s.v', 'VERBOSE, COSTS OFF');
 
 DROP FUNCTION same(text);
 DROP FUNCTION plan_of(text, text);

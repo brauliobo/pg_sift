@@ -1,5 +1,5 @@
 -- sift.test_agg_par_min_rows: a parallel aggregate scan takes the workers the settings allow on a table far under the rows and granules a plan needs to launch them, and
--- its rows are those of the heap plan (sift.agg_force: the forced scan is priced, and the heap plan with workers is cheaper on so few rows). Without the setting the same small scan is not a parallel SiftAggV6 node.
+-- its rows are those of the heap plan (sift.agg_force: the forced scan is priced, and the heap plan with workers is cheaper on so few rows). Without the setting the same small scan is not a parallel Sift Aggregate node.
 CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
@@ -18,7 +18,7 @@ CREATE FUNCTION workers_of(q text) RETURNS int LANGUAGE plpgsql AS $$
 DECLARE l text; w int := 0; node boolean := false;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		node := node OR l ~ 'Parallel Custom Scan \(SiftAggV6\)';
+		node := node OR l ~ 'Parallel Custom Scan \(Sift Aggregate\)';
 		IF l ~ 'Workers Planned: ' THEN w := substring(l from 'Workers Planned: (\d+)')::int; END IF;
 	END LOOP;
 	RETURN CASE WHEN node THEN w ELSE 0 END;

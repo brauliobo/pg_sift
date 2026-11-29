@@ -29,7 +29,7 @@ setup
 		FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
 			plan := plan || l;
 		END LOOP;
-		RETURN current_setting('iso.mode', true) IS DISTINCT FROM 'sift' OR plan LIKE '%Parallel Custom Scan (SiftScan)%';
+		RETURN current_setting('iso.mode', true) IS DISTINCT FROM 'sift' OR plan LIKE '%Parallel Custom Scan (Sift BM25 Search)%';
 	END $$;
 }
 

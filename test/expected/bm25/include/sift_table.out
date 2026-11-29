@@ -56,14 +56,14 @@ SELECT (SELECT array_agg(id ORDER BY id) FROM (SELECT id FROM t_rows WHERE body 
 
 -- the columns the index holds are filtered inside the scan of the index
 EXPLAIN (COSTS OFF) SELECT id FROM t_rows WHERE body @@> 'w3 OR w5' AND n = 3 ORDER BY sift.score(ctid) DESC, id LIMIT 20;
-                        QUERY PLAN                        
-----------------------------------------------------------
+                         QUERY PLAN                         
+------------------------------------------------------------
  Limit
    ->  Incremental Sort
          Sort Key: (sift.score(ctid)) DESC, id
          Presorted Key: (sift.score(ctid))
          ->  Result
-               ->  Custom Scan (SiftHybridScan) on t_rows
+               ->  Custom Scan (Sift Hybrid Scan) on t_rows
                      Filter: (n = 3)
                      Hybrid Direction: A
                      Hybrid Store: sift_table

@@ -18,7 +18,7 @@ CREATE FUNCTION fc_node(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftHybrid' THEN RETURN substring(l from 'Custom Scan \((SiftHybrid[A-Za-z]+)\)'); END IF;
+		IF l ~ 'Custom Scan \(Sift Hybrid ' THEN RETURN substring(l from 'Custom Scan \((Sift Hybrid (?:Scan|Aggregate))\)'); END IF;
 	END LOOP;
 	RETURN 'none';
 END $$;

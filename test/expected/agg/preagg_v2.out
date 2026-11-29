@@ -1,4 +1,4 @@
--- SEC_PREAGG version 2 answered by SiftAggV6: the cubes of a part (zero to four group keys, the sums, minima and maxima of integers, numerics and floats, and the sets of
+-- SEC_PREAGG version 2 answered by Sift Aggregate: the cubes of a part (zero to four group keys, the sums, minima and maxima of integers, numerics and floats, and the sets of
 -- distinct values) serve the granules that are clean, and a granule that is not is scanned alone. Every query is run with the node and without it (sift.enable_agg) and the two
 -- answers are compared; the first word says they agree, the second that granules of the answer came from the cubes (preagg) or that none did (scan).
 CREATE EXTENSION IF NOT EXISTS pg_sift;

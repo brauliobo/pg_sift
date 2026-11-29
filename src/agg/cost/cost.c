@@ -1,5 +1,5 @@
 /*
- * agg/cost/cost.c - the price of a SiftAggV6 scan (v6_cost.h).
+ * agg/cost/cost.c - the price of a Sift Aggregate scan (v6_cost.h).
  */
 #include "postgres.h"
 

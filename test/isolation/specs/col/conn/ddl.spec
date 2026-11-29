@@ -1,5 +1,5 @@
 # A connected index (docs/COL-CONNECT.md) read by a REPEATABLE READ session while another session writes the parent, refreshes the child, or runs REINDEX CONCURRENTLY, DROP INDEX
-# CONCURRENTLY and CREATE INDEX CONCURRENTLY on the child or the parent: the rows of the SiftAggV6 plan are those of the normal plan in the snapshot of the reader in every step (same),
+# CONCURRENTLY and CREATE INDEX CONCURRENTLY on the child or the parent: the rows of the Sift Aggregate plan are those of the normal plan in the snapshot of the reader in every step (same),
 # the DDL that has to wait for the reader waits, and an index that something is connected to cannot be dropped from under it.
 # requires: col
 
@@ -22,7 +22,7 @@ setup
 		EXECUTE 'SELECT coalesce(json_agg(t)::text, '''') FROM (' || q || ') t' INTO b;
 		SET LOCAL sift.enable_agg = on;
 		same := a = b;
-		v6 := p::text LIKE '%SiftAggV6%';
+		v6 := p::text ~ '"Custom Plan Provider": "Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)"';
 	END $$;
 	CREATE TABLE iso_d_dim (id int PRIMARY KEY, label text) WITH (autovacuum_enabled = off);
 	INSERT INTO iso_d_dim SELECT i, 'l' || i FROM generate_series(1, 200) i;

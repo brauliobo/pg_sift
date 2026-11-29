@@ -176,7 +176,7 @@ sift_handler_test_gucs(void)
 							 "Testing: a directory change that releases extents waits for advisory lock (0x51F7, 6) once its xid is taken, before it locks the directory.",
 							 NULL, &sift_test_release_gate, false, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
 	DefineCustomBoolVariable("sift.test_export_gate",
-							 "Testing: the leader of a parallel SiftScan waits for advisory lock (0x51F7, 5) once it exported the directory its participants bind on, before the workers start.",
+							 "Testing: the leader of a parallel Sift BM25 Search waits for advisory lock (0x51F7, 5) once it exported the directory its participants bind on, before the workers start.",
 							 NULL, &sift_test_export_gate, false, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
 	DefineCustomBoolVariable("sift.test_drop_gate",
 							 "Testing: the transaction that deletes a tracked index waits for advisory lock (0x51F7, 9) just before it removes the triggers of the index.",

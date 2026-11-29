@@ -1,5 +1,5 @@
 /*
- * agg/gpu.h - SiftAggV6 asks the device for the parts it can read (agg/gpu/scan.h) before the CPU scans the rest.
+ * agg/gpu.h - Sift Aggregate asks the device for the parts it can read (agg/gpu/scan.h) before the CPU scans the rest.
  */
 #ifndef SIFT_AGG_V6_GPU_H
 #define SIFT_AGG_V6_GPU_H

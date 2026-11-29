@@ -131,7 +131,7 @@ check "the standby answers the soft-delete filter as the primary and the heap do
 out=$(sql standby "SET seq_page_cost = 10000" "SET max_parallel_workers_per_gather = 0" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) $GONE" \
 	"SELECT string_agg(kind || ':' || rows || ':' || units || ':' || dirty || ':' || dead_rows, ' ') FROM sift.col_segments('o_col')")
 out="$(grep -E 'tuples:' <<<"$vac")"$'\n'"$out"
-check "the standby answers the soft-delete filter from the merged segment" grep -qE "Custom Scan \(SiftAggV6\)" <<<"$out"
+check "the standby answers the soft-delete filter from the merged segment" grep -qE "Custom Scan \(Sift Aggregate\)" <<<"$out"
 out=
 APPROX="SELECT sift.approx_count_distinct(qty) || ' ' || sift.approx_count_distinct(status) || ' ' || sift.approx_count_distinct(tenant_id) FROM orders"
 check "the standby merges the sketches of its units to the number the primary's heap gives" \
@@ -141,7 +141,7 @@ check "sift.check walks the indexes of the standby, a server in recovery, and fi
 	test "$(sql standby "SELECT pg_is_in_recovery() AND NOT EXISTS (SELECT 1 FROM sift.check(heapallindexed => true))")" == t
 TYPED="SELECT count(*) || ' ' || sum((doc->>'weight')::float8) FROM orders WHERE jsonb_typeof(doc->'weight') = 'number'"
 check "a type filter plans as an aggregate scan on the standby" \
-	test "$(sql standby "SET seq_page_cost = 10000" "EXPLAIN (COSTS OFF) $TYPED" | grep -c SiftAgg)" == 1
+	test "$(sql standby "SET seq_page_cost = 10000" "EXPLAIN (COSTS OFF) $TYPED" | grep -c 'Custom Scan (Sift Aggregate)')" == 1
 check "the standby's type filter returns what its heap returns" test "$(sql standby "SELECT typeof_same()")" == t
 check "and what the primary's returns" \
 	test "$(sql standby "SET seq_page_cost = 10000" "$TYPED")" == "$(sql primary "SET seq_page_cost = 10000" "$TYPED")"
@@ -190,7 +190,7 @@ sql primary "SET sift.async_maintenance = off" "VACUUM (disable_page_skipping) n
 catchup primary standby
 MINMAX="SELECT grp, min(v), max(v), count(*) FROM net_d GROUP BY grp ORDER BY grp"
 check "the standby answers the minima and maxima of a table net of the dead rows its primary's VACUUM left" \
-	grep -qE "Custom Scan \(SiftAggV6\)" <<<"$(sql standby "SET seq_page_cost = 10000" "SET max_parallel_workers_per_gather = 0" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) $MINMAX")"
+	grep -qE "Custom Scan \(Sift Aggregate\)" <<<"$(sql standby "SET seq_page_cost = 10000" "SET max_parallel_workers_per_gather = 0" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) $MINMAX")"
 check "... and gives the groups of the heap" test "$(sql standby "SET seq_page_cost = 10000" "$MINMAX" | "$REPO/scripts/sha256.sh")" == "$(sql primary "SET sift.enable_agg = off" "$MINMAX" | "$REPO/scripts/sha256.sh")"
 check "... and the index verifies there" test -z "$(sql standby "SELECT sift.col_verify('net_d_col', true)" 2>&1)"
 

@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/bridge.h - what the index of format major 2 gives the operators of SiftAggV6 (agg/vexpr.h): the format that owns an index, says what it holds and how it is sorted,
+ * col/f2/agg/bridge.h - what the index of format major 2 gives the operators of Sift Aggregate (agg/vexpr.h): the format that owns an index, says what it holds and how it is sorted,
  * opens its batches (f2_v6_bridge.c), the Top-N tournament source (f2_v6_topn.c) and the statistics for the planner (f2_v6_card.c). All of it is bound once at load by sift_f2_v6_format_init() (f2_v6_format.c).
  *
  * The functions below that take no server are the decisions the sources make about the order of a part: whether the leading key of a part reads in the order the query asks, or in the
@@ -246,7 +246,7 @@ extern const SiftCardStatsView *sift_f2_v6_card_view(Oid relid, bool is_table);
 extern bool sift_f2_v6_resolve_path(Oid indexoid, int att, const char *path, SiftV6Class cls, int *leaf_out);
 
 /*
- * The attributes atts[0 .. n-1] of the index against the order its parts keep (ascending, NULLs last: the sort the operators of SiftAggV6 ask for), as the number of leading attributes
+ * The attributes atts[0 .. n-1] of the index against the order its parts keep (ascending, NULLs last: the sort the operators of Sift Aggregate ask for), as the number of leading attributes
  * that match, and for the leading key the direction and the place of its NULLs (want_desc, want_nulls_first) against the parts': a Top-N or a window may read a part backwards.
  */
 extern SiftF2OrderMatch sift_f2_v6_order_match(Oid indexoid, int att, bool want_desc, bool want_nulls_first);

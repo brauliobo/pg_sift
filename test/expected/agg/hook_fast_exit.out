@@ -47,7 +47,7 @@ BEGIN
   PERFORM set_config('sift.enable_agg', 'off', true);
   b := plan_text(q);
   PERFORM set_config('sift.enable_agg', 'on', true);
-  RETURN a = b AND a NOT LIKE '%SiftAgg%';
+  RETURN a = b AND a !~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
 END $$;
 SELECT name, plan_same(q) AS same_plan FROM plain_q ORDER BY ord;
          name         | same_plan 
@@ -86,7 +86,7 @@ INSERT INTO scan_q (name, q) VALUES
   ('case pivot',         $q$SELECT g, sum(CASE WHEN a > 500 THEN a ELSE 0 END) FROM ft GROUP BY g$q$),
   ('aggregate in a cte', $q$WITH c AS (SELECT g, count(*) n FROM ft GROUP BY g) SELECT * FROM c WHERE n > 1$q$),
   ('aggregate in a sub-link', $q$SELECT d.g FROM fd d WHERE (SELECT count(*) FROM ft t WHERE t.g = d.g) > 399$q$);
-CREATE FUNCTION in_scan(q text) RETURNS bool LANGUAGE sql AS $$ SELECT plan_text(q) LIKE '%SiftAgg%' $$;
+CREATE FUNCTION in_scan(q text) RETURNS bool LANGUAGE sql AS $$ SELECT plan_text(q) ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' $$;
 SELECT name, in_scan(q) AS in_scan FROM scan_q ORDER BY ord;
           name           | in_scan 
 -------------------------+---------

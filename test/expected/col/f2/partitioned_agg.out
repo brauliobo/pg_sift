@@ -1,4 +1,4 @@
--- A declarative partitioned table with a sift_col index on each partition: the aggregates over the live partitions are one SiftAggV6 that reads the indexes of all of them into one set of
+-- A declarative partitioned table with a sift_col index on each partition: the aggregates over the live partitions are one Sift Aggregate that reads the indexes of all of them into one set of
 -- groups, a partition pruned away is not read, a partition the plan cannot read keeps the plan of the table, and a point query is an index scan of the partition. Each answer is the heap's.
 \set VERBOSITY terse
 SET client_min_messages = warning;
@@ -31,7 +31,7 @@ CREATE FUNCTION plan_of(sqltxt text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; parts text := '';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || sqltxt LOOP
-		IF l LIKE '%Custom Scan (SiftAggV6)%' THEN parts := 'SiftAggV6'; END IF;
+		IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN parts := 'Sift Aggregate'; END IF;
 		IF l LIKE '%Partitions: %' THEN parts := parts || ' ' || trim(l); END IF;
 		IF l LIKE '%Index Only Scan%' AND parts = '' THEN parts := 'Index Only Scan'; END IF;
 	END LOOP;
@@ -46,15 +46,15 @@ END $$;
 -- Exercise the covering path when the heap pages are expensive to fetch.
 SET random_page_cost = 200;
 SELECT name, plan_of(sql) AS plan FROM q ORDER BY name;
-        name        |          plan           
---------------------+-------------------------
- cross_count        | SiftAggV6 Partitions: 8
- cross_filtered_sum | SiftAggV6 Partitions: 8
- cross_groupby      | SiftAggV6 Partitions: 8
- cross_sum          | SiftAggV6 Partitions: 8
+        name        |             plan             
+--------------------+------------------------------
+ cross_count        | Sift Aggregate Partitions: 8
+ cross_filtered_sum | Sift Aggregate Partitions: 8
+ cross_groupby      | Sift Aggregate Partitions: 8
+ cross_sum          | Sift Aggregate Partitions: 8
  point_k            | Index Only Scan
- pruned_count       | SiftAggV6 Partitions: 2
- pruned_groupby     | SiftAggV6 Partitions: 1
+ pruned_count       | Sift Aggregate Partitions: 2
+ pruned_groupby     | Sift Aggregate Partitions: 1
 (7 rows)
 
 CREATE TEMP TABLE fast AS SELECT name, digest(sql) AS d FROM q;
@@ -88,9 +88,9 @@ CREATE INDEX pt2_1_i ON pt2_1 USING sift_col (k, id, tenant, status, amount);
 VACUUM ANALYZE pt2;
 SET enable_partitionwise_aggregate = on;
 SELECT plan_of('SELECT k, count(*), sum(amount) FROM pt2 GROUP BY k') AS plan;
-   plan    
------------
- SiftAggV6
+      plan      
+----------------
+ Sift Aggregate
 (1 row)
 
 SELECT digest('SELECT k, count(*), sum(amount) FROM pt2 GROUP BY k') AS fast \gset

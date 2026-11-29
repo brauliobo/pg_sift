@@ -15,7 +15,7 @@ CREATE FUNCTION plan_of(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE j jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (FORMAT JSON) ' || q INTO j;
-	RETURN CASE WHEN j::text LIKE '%"SiftAgg%' THEN 'SiftAgg' ELSE 'normal' END;
+	RETURN CASE WHEN j::text ~ '"Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)"' THEN 'SiftAgg' ELSE 'normal' END;
 END $$;
 CREATE FUNCTION same(q text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE a bigint;

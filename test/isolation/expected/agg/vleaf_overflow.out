@@ -10,7 +10,7 @@ QUERY PLAN
 ----------------------------------------------------------------------------
 Sort                                                                        
   Sort Key: grp                                                             
-  ->  Custom Scan (SiftAggV6)                                               
+                                           ->  Custom Scan (Sift Aggregate) 
         Index: iso_vl_col                                                   
         Group Keys: grp                                                     
         Pushed Aggregates: sum(((iso_vl.m ->> 'a'::text))::double precision)
@@ -41,7 +41,7 @@ QUERY PLAN
 ----------------------------------------------------------------------------
 Sort                                                                        
   Sort Key: grp                                                             
-  ->  Custom Scan (SiftAggV6)                                               
+                                           ->  Custom Scan (Sift Aggregate) 
         Index: iso_vl_col                                                   
         Group Keys: grp                                                     
         Pushed Aggregates: sum(((iso_vl.m ->> 'a'::text))::double precision)
@@ -72,7 +72,7 @@ QUERY PLAN
 ----------------------------------------------------------------------------
 Sort                                                                        
   Sort Key: grp                                                             
-  ->  Custom Scan (SiftAggV6)                                               
+                                           ->  Custom Scan (Sift Aggregate) 
         Index: iso_vl_col                                                   
         Group Keys: grp                                                     
         Pushed Aggregates: sum(((iso_vl.m ->> 'a'::text))::double precision)
@@ -110,7 +110,7 @@ QUERY PLAN
 ----------------------------------------------------------------------------
 Sort                                                                        
   Sort Key: grp                                                             
-  ->  Custom Scan (SiftAggV6)                                               
+                                           ->  Custom Scan (Sift Aggregate) 
         Index: iso_vl_col                                                   
         Group Keys: grp                                                     
         Pushed Aggregates: sum(((iso_vl.m ->> 'a'::text))::double precision)
@@ -129,7 +129,7 @@ QUERY PLAN
 ----------------------------------------------------------------------------
 Sort                                                                        
   Sort Key: grp                                                             
-  ->  Custom Scan (SiftAggV6)                                               
+                                           ->  Custom Scan (Sift Aggregate) 
         Index: iso_vl_col                                                   
         Group Keys: grp                                                     
         Pushed Aggregates: sum(((iso_vl.m ->> 'a'::text))::double precision)

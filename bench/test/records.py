@@ -78,7 +78,7 @@ class Collect(unittest.TestCase):
                 elif sql.startswith('EXPLAIN'):
                     return (1, [json.dumps([{'Plan': self.plans(self.on)}])], '')
                 return (1, [], '')
-        sift = {'Node Type': 'Custom Scan', 'Custom Plan Provider': 'SiftAgg'}
+        sift = {'Node Type': 'Custom Scan', 'Custom Plan Provider': 'Sift Aggregate'}
         index = {'Node Type': 'Index Scan', 'Index Name': 'ix'}
         seq = {'Node Type': 'Seq Scan'}
         # the sift plan is lost once the sequential scan is off: the arm is the first try, no settings
@@ -96,7 +96,7 @@ class Collect(unittest.TestCase):
 
     def test_an_arm_whose_executed_plan_is_not_its_structure_is_unavailable(self):
         # the plain EXPLAIN names the sift node; when it runs it falls back to a scan of the heap
-        sift = {'Node Type': 'Custom Scan', 'Custom Plan Provider': 'SiftAgg'}
+        sift = {'Node Type': 'Custom Scan', 'Custom Plan Provider': 'Sift Aggregate'}
         ran = dict(sift, Plans=[{'Node Type': 'Seq Scan', 'Relation Name': 't'}])
 
         class Planner:
@@ -115,7 +115,7 @@ class Collect(unittest.TestCase):
         self.assertEqual(caught.exception.structure, 'mixed')
 
     def changed_plan_rows(self, first, final, mode):
-        plans = {'sift': {'Node Type': 'Custom Scan', 'Custom Plan Provider': 'SiftAgg'},
+        plans = {'sift': {'Node Type': 'Custom Scan', 'Custom Plan Provider': 'Sift Aggregate'},
                  'btree': {'Node Type': 'Index Scan', 'Index Name': 'ix'}, 'heap': {'Node Type': 'Seq Scan'}}
 
         class Planner:
@@ -261,7 +261,7 @@ class Collect(unittest.TestCase):
         self.assertEqual(collect.plan_structure(plan({'Node Type': 'Seq Scan'}), AM), 'heap')
         self.assertEqual(collect.plan_structure(plan({'Node Type': 'Bitmap Heap Scan', 'Plans': [{'Node Type': 'Bitmap Index Scan', 'Index Name': 'gx'}]}), AM), 'gin')
         self.assertEqual(collect.plan_structure(plan({'Node Type': 'Index Only Scan', 'Index Name': 'sx'}), AM), 'sift')
-        self.assertEqual(collect.plan_structure(plan({'Node Type': 'Custom Scan', 'Custom Plan Provider': 'SiftAgg'}), AM), 'sift')
+        self.assertEqual(collect.plan_structure(plan({'Node Type': 'Custom Scan', 'Custom Plan Provider': 'Sift Aggregate'}), AM), 'sift')
         self.assertEqual(collect.plan_structure(plan({'Node Type': 'Seq Scan'}, {'Node Type': 'Index Scan', 'Index Name': 'ix'}), AM), 'mixed')
         self.assertEqual(collect.plan_structure(plan({'Node Type': 'Result'}), AM), 'mixed')
         self.assertEqual(collect.plan_structure(plan({'Node Type': 'Index Scan', 'Index Name': 'unknown'}), AM), 'mixed')

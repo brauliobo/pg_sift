@@ -1,5 +1,5 @@
 /*
- * agg/explain.h - the EXPLAIN lines of SiftAggV6 that name what the scan reads (v6_explain.c)
+ * agg/explain.h - the EXPLAIN lines of Sift Aggregate that name what the scan reads (v6_explain.c)
  */
 #ifndef SIFT_AGG_V6_EXPLAIN_H
 #define SIFT_AGG_V6_EXPLAIN_H

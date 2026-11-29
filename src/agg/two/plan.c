@@ -1,7 +1,7 @@
 /*
- * agg/two/plan.c - the path of SiftAggV6Two (agg/two/two.h): the outer statement reads one sub-select, or a UNION ALL of them, whose arms PostgreSQL planned as SiftAggV6
+ * agg/two/plan.c - the path of Sift Two-Level Aggregate (agg/two/two.h): the outer statement reads one sub-select, or a UNION ALL of them, whose arms PostgreSQL planned as Sift Aggregate
  * aggregates of the same tables, each grouped by a unique row id. The outer keys and aggregates are compiled over inputs, the expressions of a cell the node computes for every
- * cell; the arms are the subquery scans of their SiftAggV6 paths.
+ * cell; the arms are the subquery scans of their Sift Aggregate paths.
  */
 /* check-memory: allow-allocs every array here follows the arms, keys and aggregates of one statement, not the rows of the table */
 #include "postgres.h"
@@ -37,7 +37,7 @@
 
 static Plan *two_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
-const CustomPathMethods sift_agg_two_path_methods = {"SiftAggV6Two", two_plan_path, NULL};
+const CustomPathMethods sift_agg_two_path_methods = {"Sift Two-Level Aggregate", two_plan_path, NULL};
 
 static bool
 refused(TwoPlan *t, char *why)
@@ -67,7 +67,7 @@ exec_param_walker(Node *n, void *context)
 	return expression_tree_walker(n, exec_param_walker, context);
 }
 
-/* The path of the arm's statement that is its SiftAggV6 aggregate, under the projection of its final target */
+/* The path of the arm's statement that is its Sift Aggregate aggregate, under the projection of its final target */
 static Path *
 arm_v6_path(PlannerInfo *sub)
 {

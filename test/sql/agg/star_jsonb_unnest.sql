@@ -1,4 +1,4 @@
--- SiftAggV6 over an index of format major 2 beyond one table of plain columns: the shredded scalars of a jsonb column (doc->>'k' and (doc->>'k')::float8), star joins of the fact
+-- Sift Aggregate over an index of format major 2 beyond one table of plain columns: the shredded scalars of a jsonb column (doc->>'k' and (doc->>'k')::float8), star joins of the fact
 -- table with inner and left dimensions (unique or not, up to sixteen, and a dimension that does not fit work_mem in one pass), and LATERAL unnest of an array column.
 -- Every query is run with the node and without it (sift.enable_agg) and the two answers are compared; the first word says they agree, the second that the plan is the node's.
 CREATE EXTENSION pg_sift;
@@ -58,7 +58,7 @@ BEGIN
 	a := answer(q);
 	SET LOCAL sift.enable_agg = off;
 	b := answer(q);
-	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan LIKE '%SiftAggV6%' THEN 'node' ELSE 'normal' END) || ' ' || q;
+	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'node' ELSE 'normal' END) || ' ' || q;
 END $$;
 
 CREATE FUNCTION passes(q text) RETURNS int LANGUAGE plpgsql AS $$

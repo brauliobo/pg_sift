@@ -1,5 +1,5 @@
 /*
- * agg/fsum.h - the float8 sum of SiftAggV6 that gives the same bits for any order of the rows and any split of them between processes.
+ * agg/fsum.h - the float8 sum of Sift Aggregate that gives the same bits for any order of the rows and any split of them between processes.
  *
  * A float is split along a fixed grid of 26-bit bins whose edges are bit positions of the number line (bit P of the grid is 2^(P - 1074)). The state keeps the three top bins, from the bin of the largest
  * number met (its anchor) down, each as the plain integer sum of the bin's digits of every number: the digits of a number do not depend on the other numbers, an integer sum is exact in any order, and a

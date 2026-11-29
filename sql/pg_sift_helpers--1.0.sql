@@ -1,7 +1,7 @@
 \echo Use "CREATE EXTENSION pg_sift_helpers" to load this file. \quit
 
 -- The SQL helpers the regression tests share (test/sql). SQL only: it needs no test build of the library, so the tests that use it also run on the release library
--- (scripts/release-library-check.sh). Never installed by a normal make install. A plan "has the pushdown" when a line names a SiftAgg* custom scan (SiftAgg, SiftAggV6, SiftAggV6Sip...).
+-- (scripts/release-library-check.sh). Never installed by a normal make install. A plan "has the pushdown" when a line names a SiftAgg* custom scan (SiftAgg, Sift Aggregate, Sift Join Filter...).
 
 -- The tests that run as a role without rights (row security, grants) call the helpers too
 GRANT USAGE ON SCHEMA sift_helpers TO PUBLIC;
@@ -32,7 +32,7 @@ CREATE FUNCTION sift_helpers.plan_last(plan text, rx text) RETURNS text LANGUAGE
 	SELECT substring(l from rx) FROM regexp_split_to_table(plan, E'\n') WITH ORDINALITY t(l, n) WHERE l ~ rx ORDER BY n DESC LIMIT 1 $$;
 
 -- plan_pushed: the plan has a SiftAgg* node
-CREATE FUNCTION sift_helpers.plan_pushed(plan text) RETURNS bool LANGUAGE sql IMMUTABLE AS $$ SELECT plan LIKE '%Custom Scan (SiftAgg%' $$;
+CREATE FUNCTION sift_helpers.plan_pushed(plan text) RETURNS bool LANGUAGE sql IMMUTABLE AS $$ SELECT plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' $$;
 
 -- plan_label: SiftAgg or normal for the plan, with the partitions it names and ' with workers' for each line that plans workers
 CREATE FUNCTION sift_helpers.plan_label(q text, partitions bool DEFAULT false) RETURNS text LANGUAGE plpgsql AS $$
@@ -252,7 +252,7 @@ CREATE FUNCTION sift_helpers.plan_mentions_siftagg_regex(q text) RETURNS bool LA
 CREATE FUNCTION sift_helpers.plan_siftagg_or_normal(q text) RETURNS text LANGUAGE sql AS $$
 	SELECT CASE WHEN sift_helpers.plan_pushed(sift_helpers.plan_text(q)) THEN 'SiftAgg' ELSE 'normal' END $$;
 CREATE FUNCTION sift_helpers.plan_is_agg_scan(q text) RETURNS bool LANGUAGE sql AS $$
-	SELECT sift_helpers.plan_pushed(p) AND p !~ '(SiftAggRows|GroupAggregate|HashAggregate)' FROM (SELECT sift_helpers.plan_text(q) p) x $$;
+	SELECT sift_helpers.plan_pushed(p) AND p !~ '(Sift Ordered Scan|GroupAggregate|HashAggregate)' FROM (SELECT sift_helpers.plan_text(q) p) x $$;
 CREATE FUNCTION sift_helpers.plan_label_with_partitions_and_workers(q text) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.plan_label(q, true) $$;
 CREATE FUNCTION sift_helpers.plan_siftagg_with_workers_label(q text) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.plan_label(q) $$;
 CREATE FUNCTION sift_helpers.plan_mode_workers(q text, workers int, planned text DEFAULT '') RETURNS text LANGUAGE plpgsql AS $$
@@ -267,9 +267,9 @@ CREATE FUNCTION sift_helpers.plan_mode_two_workers(q text) RETURNS text LANGUAGE
 CREATE FUNCTION sift_helpers.agg_plan_has_workers(q text) RETURNS bool LANGUAGE plpgsql AS $$
 BEGIN PERFORM sift_helpers.set_arm(true); RETURN sift_helpers.plan_text(q) LIKE '%Workers Planned%'; END $$;
 CREATE FUNCTION sift_helpers.plan_siftagg_nodes(q text) RETURNS int LANGUAGE sql AS $$
-	SELECT count(*)::int FROM regexp_matches(sift_helpers.plan_text(q), 'Custom Scan \(SiftAgg', 'g') $$;
+	SELECT count(*)::int FROM regexp_matches(sift_helpers.plan_text(q), 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)', 'g') $$;
 CREATE FUNCTION sift_helpers.plan_siftagg_nodes_cached_tables(q text) RETURNS text LANGUAGE sql AS $$
-	SELECT format('%s SiftAgg nodes, %s cached tables', (SELECT count(*) FROM regexp_matches(p, 'Custom Scan \(SiftAgg', 'g')),
+	SELECT format('%s SiftAgg nodes, %s cached tables', (SELECT count(*) FROM regexp_matches(p, 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)', 'g')),
 		(SELECT coalesce(sum(m[1]::int), 0) FROM regexp_matches(p, 'Dimension Cache: (\d+) hit', 'g') m)) FROM (SELECT sift_helpers.plan_text(q, true) p) x $$;
 CREATE FUNCTION sift_helpers.plan_limit_hint(q text) RETURNS int LANGUAGE sql AS $$
 	SELECT coalesce(substring(sift_helpers.plan_text(q) from 'Limit Hint: (\d+)')::int, 0) $$;
@@ -284,7 +284,7 @@ BEGIN
 	PERFORM sift_helpers.set_arm(true);
 	RETURN coalesce((SELECT string_agg(trim(l), '' ORDER BY n) FROM regexp_split_to_table(sift_helpers.plan_text(q), E'\n') WITH ORDINALITY t(l, n) WHERE l LIKE '%Group Keys:%'), '');
 END $$;
--- plan_granules_lines: the Granules lines of the SiftAggV6 nodes of an EXPLAIN ANALYZE (read, pruned and answered from the pre-aggregates), one after the other
+-- plan_granules_lines: the Granules lines of the Sift Aggregate nodes of an EXPLAIN ANALYZE (read, pruned and answered from the pre-aggregates), one after the other
 CREATE FUNCTION sift_helpers.plan_granules_lines(q text) RETURNS text LANGUAGE sql AS $$
 	SELECT coalesce(string_agg(' ' || trim(l), '' ORDER BY n), '') FROM regexp_split_to_table(sift_helpers.plan_text(q, true), E'\n') WITH ORDINALITY t(l, n) WHERE l ~ '^ *Granules: ' $$;
 CREATE FUNCTION sift_helpers.plan_heap_rereads_forced_on(q text) RETURNS bigint LANGUAGE plpgsql AS $$
@@ -303,13 +303,13 @@ BEGIN
 	EXECUTE q;
 	RETURN (SELECT value FROM sift.stats(local => true) WHERE name = 'rows_decoded') - r0;
 END $$;
--- plan_granules_read: the granules the SiftAggV6 nodes of an EXPLAIN ANALYZE read (scanned or answered from the pre-aggregates)
+-- plan_granules_read: the granules the Sift Aggregate nodes of an EXPLAIN ANALYZE read (scanned or answered from the pre-aggregates)
 CREATE FUNCTION sift_helpers.plan_granules_read(plan text) RETURNS int LANGUAGE sql IMMUTABLE AS $$
 	SELECT coalesce(sum(m[1]::int), 0)::int FROM regexp_matches(plan, '(?:scanned|preagg)=(\d+)', 'g') m $$;
--- plan_granules_pruned: the granules the zones and the skipping indexes of the SiftAggV6 nodes ruled out unread
+-- plan_granules_pruned: the granules the zones and the skipping indexes of the Sift Aggregate nodes ruled out unread
 CREATE FUNCTION sift_helpers.plan_granules_pruned(plan text) RETURNS int LANGUAGE sql IMMUTABLE AS $$
 	SELECT coalesce(sum(m[1]::int), 0)::int FROM regexp_matches(plan, 'pruned_(?:zone|skip)=(\d+)', 'g') m $$;
--- agg_units_read: 'normal', or the granules the SiftAggV6 nodes of the plan read and those they pruned
+-- agg_units_read: 'normal', or the granules the Sift Aggregate nodes of the plan read and those they pruned
 CREATE FUNCTION sift_helpers.agg_units_read(q text) RETURNS text LANGUAGE sql AS $$
 	SELECT CASE WHEN NOT sift_helpers.plan_pushed(p) THEN 'normal' ELSE format('SiftAgg read %s pruned %s', sift_helpers.plan_granules_read(p), sift_helpers.plan_granules_pruned(p)) END
 	FROM (SELECT sift_helpers.plan_text(q, true) p) x $$;

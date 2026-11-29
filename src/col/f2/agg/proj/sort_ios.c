@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/proj/sort_ios.c - the row of SiftProjSortScan from the cells of the projection (col/f2/agg/proj/sort_ios.h).
+ * col/f2/agg/proj/sort_ios.c - the row of Sift Projection Scan from the cells of the projection (col/f2/agg/proj/sort_ios.h).
  */
 #include "postgres.h"
 

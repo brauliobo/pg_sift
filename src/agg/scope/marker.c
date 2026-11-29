@@ -1,5 +1,5 @@
 /*
- * agg/scope/marker.c - the scope conjunct of a scan of SiftAggV6 (agg/scope/marker.h). The marker sift.in_scope(index, key_name, fk, key or keys) of the testing extension is true for the rows
+ * agg/scope/marker.c - the scope conjunct of a scan of Sift Aggregate (agg/scope/marker.h). The marker sift.in_scope(index, key_name, fk, key or keys) of the testing extension is true for the rows
  * whose fk has a pair with one of the keys in the scope relation under the snapshot: the scan reads it as `fk = ANY (members)`, the members the format gives the keys when the scan begins, in
  * the granules of the keys when it routes them. The scan reads one marker: of the relation it scans, the conjunct itself, of the scanned index, the keys constants. A marker anywhere else stays
  * an ordinary filter and EXPLAIN says why: in the ON clause of a join that keeps the scanned rows (it filters the matches, not the rows), over the rows an outer join made of the other side's

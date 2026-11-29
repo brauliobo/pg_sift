@@ -243,7 +243,7 @@ def md5(sess, sql):
 
 def plan_words(txt):
     """what the plan names of a sift read: the arm of the statement"""
-    words = sorted(set(re.findall(r'(Scope Index|Scope Units|Scope Fallback: [^\n]*|Lookup Join|SiftAgg[A-Za-z ]*|Index Only Scan|Parallel Seq Scan|Seq Scan|Hash Semi Join|Nested Loop)', txt)))
+    words = sorted(set(re.findall(r'(Scope Index|Scope Units|Scope Fallback: [^\n]*|Lookup Join|Sift [^)\n]+(?=\))|Index Only Scan|Parallel Seq Scan|Seq Scan|Hash Semi Join|Nested Loop)', txt)))
     return '; '.join(w.strip() for w in words)[:160]
 
 

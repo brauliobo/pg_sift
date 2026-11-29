@@ -1,5 +1,5 @@
 /*
- * agg/hybrid/quals.h - the structured quals of SiftHybridScan: which a sift_col index of format major 2 decides exactly (the planner's side), and how the ones that no index qual makes
+ * agg/hybrid/quals.h - the structured quals of Sift Hybrid Scan: which a sift_col index of format major 2 decides exactly (the planner's side), and how the ones that no index qual makes
  * (lower(col) LIKE 'p%', lower(col) = 'x', col ILIKE 'p%', array && and @>, cardinality(array) op k) become predicates of the scan once their right hand sides are known (the executor's).
  *
  * A qual is pushed with a Const or a Param (a prepared statement's, a LATERAL's, an uncorrelated sub-select's) or any other stable expression without a Var on its right hand side. The
@@ -26,7 +26,7 @@ typedef enum SiftHybQualKind
 	SHQ_ARR_CONTAINS,			/* col @> rhs */
 	SHQ_CARD,					/* cardinality(col) <op> rhs */
 	SHQ_NE,						/* col <> rhs: a column the store compares by value, with a constant of the same kind */
-	SHQ_RESIDUAL,				/* a clause of an aggregate's scan that the store does not decide: the heap does (never pushed by SiftHybridScan, whose rows keep it as a qual) */
+	SHQ_RESIDUAL,				/* a clause of an aggregate's scan that the store does not decide: the heap does (never pushed by Sift Hybrid Scan, whose rows keep it as a qual) */
 	SHQ_EXISTS,					/* a tenant EXISTS of an aggregate's scan: the heap decides it unless the key sets of every SHQ_KEYSET were taken by the store */
 	SHQ_KEYSET					/* (col = ANY (rhs)) IS NOT UNKNOWN: a key set that skips what it misses, true of every row (hybrid_semi_plan.c) */
 } SiftHybQualKind;

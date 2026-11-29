@@ -1,5 +1,5 @@
 /*
- * agg/join/asof_run.c - the ASOF join of SiftAggV6: the path of PostgreSQL's idiom
+ * agg/join/asof_run.c - the ASOF join of Sift Aggregate: the path of PostgreSQL's idiom
  *
  *   FROM fact f LEFT | INNER JOIN LATERAL (SELECT .. FROM dim d WHERE d.k = f.k AND d.ts <= f.ts ORDER BY d.ts DESC LIMIT 1) x ON true
  *
@@ -256,7 +256,7 @@ resolvable(const RelOptInfo *joinrel, const RelOptInfo *innerrel, const Path *fa
 
 static Plan *asof_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
-const CustomPathMethods sift_agg_asof_path_methods = {"SiftAggV6Asof", asof_plan_path, NULL};
+const CustomPathMethods sift_agg_asof_path_methods = {"Sift As-Of Join", asof_plan_path, NULL};
 
 void
 sift_agg_v6_asof_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)
@@ -792,7 +792,7 @@ asof_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 }
 
 static const CustomExecMethods asof_exec_methods = {
-	.CustomName = "SiftAggV6Asof",
+	.CustomName = "Sift As-Of Join",
 	.BeginCustomScan = asof_begin,
 	.ExecCustomScan = asof_exec,
 	.EndCustomScan = asof_end,
@@ -810,4 +810,4 @@ asof_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_agg_v6_asof_plan_methods = {"SiftAggV6Asof", asof_create_state};
+const CustomScanMethods sift_agg_v6_asof_plan_methods = {"Sift As-Of Join", asof_create_state};

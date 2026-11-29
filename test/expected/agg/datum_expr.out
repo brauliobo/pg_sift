@@ -1,7 +1,7 @@
--- SiftAggV6 keys and quals that are PostgreSQL expressions or types the native vectors do not hold: float and numeric group keys (a table of interned values: -0.0 with 0.0, every NaN together, NULL apart),
+-- Sift Aggregate keys and quals that are PostgreSQL expressions or types the native vectors do not hold: float and numeric group keys (a table of interned values: -0.0 with 0.0, every NaN together, NULL apart),
 -- expressions of columns as keys (text, integer, interval and array results) and as arguments, the quals of any Boolean expression over the columns that no scan key or native predicate says (LIKE, ILIKE, ~,
 -- IS DISTINCT FROM, ANY, CASE, a stable function), a group by of an expression that reads no column over no rows, and an expression that is evaluated for the rows the quals keep only.
--- Every statement runs over the index and over a heap twin that has none (the truth) and the two answers are compared; each prints whether it ran as SiftAggV6.
+-- Every statement runs over the index and over a heap twin that has none (the truth) and the two answers are compared; each prints whether it ran as Sift Aggregate.
 -- requires: build col
 SET client_min_messages = warning;
 CREATE EXTENSION IF NOT EXISTS pg_sift;
@@ -26,7 +26,7 @@ VACUUM (FREEZE, ANALYZE) dc;
 CREATE FUNCTION same(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE a text; b text; line text; node boolean := false;
 BEGIN
-	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'dc') LOOP node := node OR line LIKE '%SiftAggV6%'; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'dc') LOOP node := node OR line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)'; END LOOP;
 	EXECUTE format('SELECT coalesce(md5(string_agg(r::text, ''|'' ORDER BY r::text)), '''') FROM (%s) r', replace(q, '@T', 'dc')) INTO a;
 	EXECUTE format('SELECT coalesce(md5(string_agg(r::text, ''|'' ORDER BY r::text)), '''') FROM (%s) r', replace(q, '@T', 'dx')) INTO b;
 	RETURN (CASE WHEN a = b THEN 'same' ELSE 'DIFFERENT' END) || ' ' || (CASE WHEN node THEN 'node' ELSE 'normal' END) || ' ' || q;

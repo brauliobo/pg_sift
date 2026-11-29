@@ -1,5 +1,5 @@
 /*
- * agg/plan/qual.c - the WHERE clauses of a SiftAggV6 statement: the quals of the index scan (a comparison, an IN list or a null test of one column with a constant or a parameter) and
+ * agg/plan/qual.c - the WHERE clauses of a Sift Aggregate statement: the quals of the index scan (a comparison, an IN list or a null test of one column with a constant or a parameter) and
  * the test that the index holds every row the statement reads.
  */
 /* check-memory: allow-allocs every list here follows the quals of one statement, not the rows of the table */

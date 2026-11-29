@@ -1,5 +1,5 @@
 -- The scope of two paths of the stock benchmark (a direct grant, or a grant on a group through the memberships) on an index of format major 2: a statement over the view of the pairs written as IN,
--- EXISTS or a join is answered by the node of the scope (SiftAggV6Scope), from the summary of the key, the ring of its newest rows, or the scan of the facts of its members, never by the
+-- EXISTS or a join is answered by the node of the scope (Sift Scope Summary), from the summary of the key, the ring of its newest rows, or the scan of the facts of its members, never by the
 -- join of the facts with the view. Each line is a statement of the classes of bench/sql/scope_stock/queries: whether its rows are those of the join as written (sift.enable_agg = off) and
 -- what the plan read. The classes the cubes cannot answer (a group by a leaf that is no flag, a count of distinct members) scan the facts of the members of the key: the parts are sorted by
 -- the member, so that scan reads the granules of the key alone.
@@ -54,7 +54,7 @@ BEGIN
 	EXECUTE 'SELECT md5(coalesce(string_agg(r::text, ''|'' ORDER BY r::text), '''')) FROM (' || q || ') r' INTO a;
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE 'SELECT md5(coalesce(string_agg(r::text, ''|'' ORDER BY r::text), '''')) FROM (' || q || ') r' INTO b;
-	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan LIKE '%SiftAggV6Scope%' THEN 'scope, ' || read WHEN plan LIKE '%SiftAggV6%' THEN 'aggregate scan' ELSE 'normal' END);
+	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan ~ 'Custom Scan \(Sift Scope (Scan|Summary)\)' THEN 'scope, ' || read WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'aggregate scan' ELSE 'normal' END);
 END $$;
 
 -- the nine classes, for the members one tenant reaches

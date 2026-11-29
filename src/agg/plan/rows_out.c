@@ -1,5 +1,5 @@
 /*
- * agg/plan/rows_out.c - the columns a row Top-N of SiftAggV6 gives (agg/topn/rows.h): the columns of the table, which the node fetches from the heap rows of the winners or the scan decodes, the columns of the
+ * agg/plan/rows_out.c - the columns a row Top-N of Sift Aggregate gives (agg/topn/rows.h): the columns of the table, which the node fetches from the heap rows of the winners or the scan decodes, the columns of the
  * dimensions of a join, which the heap of the winners carries as keys the pipe fills, and the window aggregates over the whole set (count(*) OVER (), sum(x) OVER ()), which the scan folds from every
  * row it keeps into one group that every winner shows.
  */

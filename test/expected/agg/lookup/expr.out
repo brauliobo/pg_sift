@@ -1,5 +1,5 @@
 -- An expression of the columns of a joined table (a presence mask of its text columns), whether a sift_col index of the table holds it or not, is computed by
--- SiftAggV6. The answers are those of the normal plan (NULL, blank and unmatched values, a left join, where the expression of a row nothing matched is not NULL,
+-- Sift Aggregate. The answers are those of the normal plan (NULL, blank and unmatched values, a left join, where the expression of a row nothing matched is not NULL,
 -- rows the transaction changed, workers).
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
@@ -59,7 +59,7 @@ INSERT INTO shapes VALUES
 		GROUP BY 1 ORDER BY 1$q$),
  (14, $q$SELECT fe.id % 5, count(DISTINCT dq.k) FILTER (WHERE dq.a IS NOT NULL AND dq.c IS NOT NULL), count(DISTINCT dq.k) FILTER (WHERE dq.a IS NULL OR dq.c IS NULL)
 		FROM fe JOIN dq ON dq.k = fe.k GROUP BY 1 ORDER BY 1$q$);
--- the rows of the answer, and whether SiftAggV6 answers
+-- the rows of the answer, and whether Sift Aggregate answers
 CREATE FUNCTION answer(sql text, scan bool) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE r text; BEGIN
 	PERFORM set_config('sift.enable_agg', scan::text, true);
@@ -70,7 +70,7 @@ CREATE FUNCTION scanned(sql text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE l text; r bool := false; BEGIN
 	PERFORM set_config('sift.enable_agg', 'true', true);
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || sql LOOP
-		r := r OR l ~ 'Custom Scan \(SiftAgg';
+		r := r OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
 	END LOOP;
 	RETURN r;
 END $$;

@@ -1,5 +1,5 @@
 /*
- * col/v1_engine/store_ops_dict_count.c - SiftAggV6 answering count(*) of one test of a string leaf of a Format 1 index from the dictionaries of its segments (option count_columns).
+ * col/v1_engine/store_ops_dict_count.c - Sift Aggregate answering count(*) of one test of a string leaf of a Format 1 index from the dictionaries of its segments (option count_columns).
  *
  * The dictionary of such a leaf keeps the rows of each string in byte order, so the rows of a segment that pass an equality, a range under the C collation or a LIKE prefix are two
  * bisections. A segment answers when every unit of it is exact (col/v1/scan/unit.c sift_col_unit_seg_count), once, at the first unit of it the source offers; its other units add

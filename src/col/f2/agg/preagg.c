@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/preagg.c - SiftAggV6 answering granules from the cubes of SEC_PREAGG version 2 (col/f2/agg/preagg.h).
+ * col/f2/agg/preagg.c - Sift Aggregate answering granules from the cubes of SEC_PREAGG version 2 (col/f2/agg/preagg.h).
  */
 /* check-memory: allow-allocs every array here follows the keys, aggregates and predicates of one statement or the groups of one granule, not the rows of the table */
 #include "postgres.h"

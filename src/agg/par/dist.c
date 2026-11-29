@@ -1,5 +1,5 @@
 /*
- * agg/par/dist.c - COUNT(DISTINCT integer column) of the parallel SiftAggV6 over the flat sets of v6_distinct_u64.h (v6_par_dist.h).
+ * agg/par/dist.c - COUNT(DISTINCT integer column) of the parallel Sift Aggregate over the flat sets of v6_distinct_u64.h (v6_par_dist.h).
  *
  * A participant of a query of no keys leaves the values of its rows to the flat set the serial run fills (group_dist.c) and empties it into the partitions when it is full: its values repeat, so a
  * third of the rows is what it hands over. A participant of a GROUP BY makes a record of every row through the sink of group_dist.c: the set of (group, value) pairs is as large as the rows, and

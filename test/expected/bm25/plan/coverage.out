@@ -1,4 +1,4 @@
--- SiftScan on materialized views; the statements that cannot use it say so; LIMIT $1 of a generic plan; SERIALIZABLE; RLS
+-- Sift BM25 Search on materialized views; the statements that cannot use it say so; LIMIT $1 of a generic plan; SERIALIZABLE; RLS
 CREATE EXTENSION pg_sift;
 \set VERBOSITY terse
 CREATE TABLE pc (id int, owner text, body text);
@@ -11,10 +11,10 @@ CREATE MATERIALIZED VIEW pcm AS SELECT id, body FROM pc;
 CREATE INDEX pcm_idx ON pcm USING sift (body);
 ANALYZE pcm;
 EXPLAIN (COSTS OFF) SELECT id FROM pcm WHERE body @@> 'beta' ORDER BY sift.score(ctid) DESC LIMIT 3;
-             QUERY PLAN              
--------------------------------------
+                 QUERY PLAN                  
+---------------------------------------------
  Limit
-   ->  Custom Scan (SiftScan) on pcm
+   ->  Custom Scan (Sift BM25 Search) on pcm
          Index: pcm_idx
          Query: 'beta'::text
          Order: score DESC
@@ -22,9 +22,9 @@ EXPLAIN (COSTS OFF) SELECT id FROM pcm WHERE body @@> 'beta' ORDER BY sift.score
 (6 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM pcm WHERE body @@> 'beta 17';
-        QUERY PLAN        
---------------------------
- Custom Scan (SiftCount)
+          QUERY PLAN           
+-------------------------------
+ Custom Scan (Sift BM25 Count)
    Index: pcm_idx
    Query: 'beta 17'::text
 (3 rows)
@@ -51,7 +51,7 @@ SELECT id FROM pcm WHERE body @@> 'zzz' ORDER BY sift.score(ctid) DESC LIMIT 3;
  5000
 (1 row)
 
--- rows that are locked, updated or deleted have no SiftScan to rank them
+-- rows that are locked, updated or deleted have no Sift BM25 Search to rank them
 SELECT id FROM pc WHERE body @@> 'zzz' FOR UPDATE;
   id  
 ------
@@ -115,10 +115,10 @@ EXECUTE lim('beta', 3, 2);
 (3 rows)
 
 EXPLAIN (COSTS OFF) EXECUTE lim('beta', 3, 2);
-             QUERY PLAN             
-------------------------------------
+                 QUERY PLAN                 
+--------------------------------------------
  Limit
-   ->  Custom Scan (SiftScan) on pc
+   ->  Custom Scan (Sift BM25 Search) on pc
          Index: pc_idx
          Query: $1
          Order: score DESC

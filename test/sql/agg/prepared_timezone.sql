@@ -79,7 +79,7 @@ CREATE FUNCTION engine(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE plan text;
 BEGIN
 	FOR plan IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF plan LIKE '%SiftAggV6%' THEN RETURN 'v6'; END IF;
+		IF plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN RETURN 'v6'; END IF;
 	END LOOP;
 	RETURN 'native';
 END $$;

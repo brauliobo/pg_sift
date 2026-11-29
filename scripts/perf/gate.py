@@ -76,9 +76,9 @@ def has_family(root, family):
     if family == 'none':
         return True
     if family == 'agg':
-        return any(custom_provider(n).startswith(canaries.AGG_FAMILY) for n in nodes)
+        return any(custom_provider(n) in canaries.AGG_FAMILY for n in nodes)
     if family == 'bm25':
-        return any(custom_provider(n).startswith(canaries.BM25_FAMILY) for n in nodes)
+        return any(custom_provider(n) in canaries.BM25_FAMILY for n in nodes)
     index = family.removeprefix('idx:')
     return any(n.get('Node Type', '').startswith(('Index Scan', 'Index Only Scan', 'Bitmap Index Scan')) and n.get('Index Name') == index for n in nodes)
 
@@ -126,7 +126,7 @@ def plan_failures(cn, explain):
     out = []
     if not any(has_family(root, f) for f in cn.plan):
         out.append(f'no {" / ".join(cn.plan)} in the plan: ' + ', '.join(sorted({custom_provider(n) or n['Node Type'] for n in nodes})))
-    if all(f.startswith('idx:') for f in cn.plan) and any(custom_provider(n).startswith(canaries.SIFT_FAMILY) for n in nodes):
+    if all(f.startswith('idx:') for f in cn.plan) and any(custom_provider(n) in canaries.SIFT_FAMILY for n in nodes):
         out.append('a sift scan took a lookup the B-tree answers')
     if cn.no_seq and any(n['Node Type'] == 'Seq Scan' for n in nodes):
         out.append('Seq Scan in the plan')

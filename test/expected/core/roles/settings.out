@@ -143,18 +143,18 @@ rs_user | SELECT count(*) FROM rs.docs WHERE body @@> 'alpha'
 rs_user | RESET sift.enable_scan
 rs_user | EXPLAIN SELECT id FROM rs.docs WHERE body @@> 'alpha'
 $$);
- n  |  role   |                                          stmt                                          |                 result                 
-----+---------+----------------------------------------------------------------------------------------+----------------------------------------
+ n  |  role   |                                          stmt                                          |                 result                  
+----+---------+----------------------------------------------------------------------------------------+-----------------------------------------
   1 | rs_own  | CREATE TABLE rs.docs (id int, body text, g int)                                        | ok
   2 | rs_own  | INSERT INTO rs.docs SELECT i, 'alpha beta ' || i, i % 3 FROM generate_series(1, 300) i | ok (300)
   3 | rs_own  | CREATE INDEX docs_idx ON rs.docs USING sift (body)                                     | ok
   4 | rs_own  | GRANT SELECT ON rs.docs TO rs_user, rs_grant                                           | ok
-  5 | rs_user | EXPLAIN SELECT id FROM rs.docs WHERE body @@> 'alpha'                                  | ok: plan Custom Scan (SiftScan)
+  5 | rs_user | EXPLAIN SELECT id FROM rs.docs WHERE body @@> 'alpha'                                  | ok: plan Custom Scan (Sift BM25 Search)
   6 | rs_user | SET sift.enable_scan = off                                                             | ok
   7 | rs_user | EXPLAIN SELECT id FROM rs.docs WHERE body @@> 'alpha'                                  | ok: plan Bitmap Index Scan on docs_idx
   8 | rs_user | SELECT count(*) FROM rs.docs WHERE body @@> 'alpha'                                    | ok: (300)
   9 | rs_user | RESET sift.enable_scan                                                                 | ok
- 10 | rs_user | EXPLAIN SELECT id FROM rs.docs WHERE body @@> 'alpha'                                  | ok: plan Custom Scan (SiftScan)
+ 10 | rs_user | EXPLAIN SELECT id FROM rs.docs WHERE body @@> 'alpha'                                  | ok: plan Custom Scan (Sift BM25 Search)
 (10 rows)
 
 DROP SCHEMA rs CASCADE;

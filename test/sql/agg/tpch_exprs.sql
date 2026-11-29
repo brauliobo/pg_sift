@@ -1,7 +1,7 @@
--- SiftAggV6 over the expressions of the TPC-H queries, over a sift_col index and a sift_table, as the heap answers them: the exact scaled-integer product of up to three affine factors of numeric
+-- Sift Aggregate over the expressions of the TPC-H queries, over a sift_col index and a sift_table, as the heap answers them: the exact scaled-integer product of up to three affine factors of numeric
 -- columns (a * (1 - b) * (1 + c), with NULLs, negative values and values wide enough that a product leaves int64 and 128 bits), a column against a column (l_commitdate < l_receiptdate), OR of quals, a numeric
 -- against a constant of another scale, and CASE WHEN .. THEN .. ELSE 0 END as FILTER (ungrouped and grouped, over groups with no row that passes and over no rows). Every check prints t; plan_ok prints t
--- when the statement ran as SiftAggV6.
+-- when the statement ran as Sift Aggregate.
 -- requires: build col
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift;
@@ -37,15 +37,15 @@ $$ SELECT sift_helpers.same_rows(replace(q, '@T', 'tc'), replace(q, '@T', 'th'))
 CREATE FUNCTION plan_ok(q text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE line text; n int := 0;
 BEGIN
-	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'tc') LOOP n := n + (line LIKE '%SiftAggV6%')::int; END LOOP;
-	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'tt') LOOP n := n + (line LIKE '%SiftAggV6%')::int; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'tc') LOOP n := n + (line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)')::int; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'tt') LOOP n := n + (line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)')::int; END LOOP;
 	RETURN n = 2;
 END $$;
 
 CREATE FUNCTION plan_index(q text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE line text; n int := 0;
 BEGIN
-	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || q LOOP n := n + (line LIKE '%SiftAggV6%')::int; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || q LOOP n := n + (line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)')::int; END LOOP;
 	RETURN n = 1;
 END $$;
 

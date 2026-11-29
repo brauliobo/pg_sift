@@ -1,5 +1,5 @@
 /*
- * agg/group/group.c - the groups of SiftAggV6: the keys and aggregates of a batch of up to 2048 rows folded into a table of groups, and the groups as the Datums of the plan.
+ * agg/group/group.c - the groups of Sift Aggregate: the keys and aggregates of a batch of up to 2048 rows folded into a table of groups, and the groups as the Datums of the plan.
  *
  * A set of keys with none: one set of accumulators folded by the vector kernels. A key of one column of 64 bits or less is the key of a slot of agg/ht/ht.h; any other key is
  * the bytes of its columns (8 for a number, 4 and the string for a text) in the arena of a wide table. The state of an aggregate is a V6Acc in the state block of the

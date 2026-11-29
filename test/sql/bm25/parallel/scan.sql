@@ -1,4 +1,4 @@
--- Parallel SiftScan and SiftCount: workers take morsels of superblocks, a ranked scan shares its
+-- Parallel Sift BM25 Search and Sift BM25 Count: workers take morsels of superblocks, a ranked scan shares its
 -- threshold, and every shape returns what the serial plan returns (rows, scores, ties by ctid),
 -- under write buffers, dead rows, HOT chains, uncommitted deletes and a rescanned Gather
 --

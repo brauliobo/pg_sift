@@ -1,4 +1,4 @@
--- Parallel SiftScan with a pushed down filter, and over partitions: a ranked scan whose other quals are a bitmap of a btree runs in workers that each build the bitmap from the same snapshot,
+-- Parallel Sift BM25 Search with a pushed down filter, and over partitions: a ranked scan whose other quals are a bitmap of a btree runs in workers that each build the bitmap from the same snapshot,
 -- and every shape returns what the serial plan returns (rows, scores, ties by id), under write buffers, dead rows, a lossy bitmap and a rescanned Gather. A partitioned table is scanned
 -- by Parallel Append of its partitions' scans; a ranked scan over partitions is a Merge Append that keeps the order of the ties.
 SET client_min_messages = warning;
@@ -79,7 +79,7 @@ INSERT INTO pfl_q VALUES
 
 \echo -- the plan: a Gather Merge over a parallel scan that carries the bitmap of the filter
 SELECT pfl_plan('SELECT id FROM pfl WHERE body @@> ''fox'' AND g = 3 ORDER BY sift.score(ctid) DESC LIMIT 10', 'par') ~ 'Gather Merge' AS gather_merge,
-	pfl_plan('SELECT id FROM pfl WHERE body @@> ''fox'' AND g = 3 ORDER BY sift.score(ctid) DESC LIMIT 10', 'par') ~ 'Parallel Custom Scan \(SiftScan\)' AS parallel_scan,
+	pfl_plan('SELECT id FROM pfl WHERE body @@> ''fox'' AND g = 3 ORDER BY sift.score(ctid) DESC LIMIT 10', 'par') ~ 'Parallel Custom Scan \(Sift BM25 Search\)' AS parallel_scan,
 	pfl_plan('SELECT id FROM pfl WHERE body @@> ''fox'' AND g = 3 ORDER BY sift.score(ctid) DESC LIMIT 10', 'par') ~ 'Bitmap Index Scan on pfl_g' AS pushed_bitmap;
 
 \echo -- the top rows, the scores and the ties of the parallel scan are those of the serial plan

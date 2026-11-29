@@ -13,7 +13,7 @@ BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	PERFORM set_config('enable_indexonlyscan', 'on', true);
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftAggV6' THEN r := 'SiftAggV6'; ELSIF l ~ 'Index Only Scan using' AND r = 'normal' THEN r := 'Index Only Scan'; END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN r := 'Sift Aggregate'; ELSIF l ~ 'Index Only Scan using' AND r = 'normal' THEN r := 'Index Only Scan'; END IF;
 	END LOOP;
 	RETURN r;
 END $$;
@@ -61,7 +61,7 @@ SELECT n, check_q(q) FROM (VALUES
 ------------+-------------------------------
  array      | normal same rows 3
  in list    | Index Only Scan same rows 100
- key groups | SiftAggV6 same rows 3
+ key groups | Sift Aggregate same rows 3
 (3 rows)
 
 -- the forms of the key test and the unnest beside a leaf filter, forced onto the scan
@@ -76,16 +76,16 @@ SELECT n, check_q(q) FROM (VALUES
 	('array length',   $$SELECT status, avg(cardinality(tags)) FROM fa GROUP BY 1$$),
 	('unnest filter',  $$SELECT i.kind, count(*) FROM fu t CROSS JOIN LATERAL jsonb_to_recordset(t.doc -> 'items') i(kind text, score float8) WHERE t.doc ->> 'channel' = 'ch_1' GROUP BY 1$$)
 ) v(n, q) ORDER BY n;
-       n        |        check_q        
-----------------+-----------------------
- absent key     | SiftAggV6 same rows 1
- array contains | SiftAggV6 same rows 3
- array image    | SiftAggV6 same rows 3
- array length   | SiftAggV6 same rows 8
- count          | SiftAggV6 same rows 1
- not            | SiftAggV6 same rows 1
- sum            | SiftAggV6 same rows 1
- unnest filter  | SiftAggV6 same rows 3
+       n        |          check_q           
+----------------+----------------------------
+ absent key     | Sift Aggregate same rows 1
+ array contains | Sift Aggregate same rows 3
+ array image    | Sift Aggregate same rows 3
+ array length   | Sift Aggregate same rows 8
+ count          | Sift Aggregate same rows 1
+ not            | Sift Aggregate same rows 1
+ sum            | Sift Aggregate same rows 1
+ unnest filter  | Sift Aggregate same rows 3
 (8 rows)
 
 DROP FUNCTION check_q(text), rows_of(text, bool), plan_of(text);

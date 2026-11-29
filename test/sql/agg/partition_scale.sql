@@ -1,4 +1,4 @@
--- A table of 600 sift_table partitions (more than the 512 manifest slots, the 256 pinned partitions and the 128 column-delta map slots of a backend) is read by one SiftAggV6 node row for row as its heap twin is answered,
+-- A table of 600 sift_table partitions (more than the 512 manifest slots, the 256 pinned partitions and the 128 column-delta map slots of a backend) is read by one Sift Aggregate node row for row as its heap twin is answered,
 -- after narrow updates that go to the column delta: the memory the backend holds for sift stays under 64 MB, and the statement takes no lock on a relation outside the partitioned table (PostgreSQL takes one on each partition).
 -- requires: build col
 \set ON_ERROR_STOP on
@@ -21,7 +21,7 @@ CREATE FUNCTION same(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE a text; b text; plan text; engine text := 'native';
 BEGIN
 	FOR plan IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF plan LIKE '%SiftAggV6%' THEN engine := 'v6'; END IF;
+		IF plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN engine := 'v6'; END IF;
 	END LOOP;
 	EXECUTE 'SELECT coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''') FROM (' || q || ') x' INTO a;
 	EXECUTE 'SELECT coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''') FROM (' || regexp_replace(q, '\msp\M', 'sph', 'g') || ') x' INTO b;

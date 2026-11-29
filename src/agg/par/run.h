@@ -1,5 +1,5 @@
 /*
- * agg/par/run.h - SiftAggV6 on the compute threads of the backend (core/par/pool.h): the grouped aggregation ORDER BY count or sum LIMIT K of integer or text keys, which the scan hands over
+ * agg/par/run.h - Sift Aggregate on the compute threads of the backend (core/par/pool.h): the grouped aggregation ORDER BY count or sum LIMIT K of integer or text keys, which the scan hands over
  * granule by granule (core/par/pin.h) and the threads filter, decode and fold (agg/par/group.h), each keeping its K best groups.
  *
  * The K best of the threads are the answer only when every row of the statement went through them: the scan folds on the backend thread what it could not hand over, and a thread says

@@ -1,5 +1,5 @@
 /*
- * agg/plan/shape.h - what the planner of SiftAggV6 asks of a statement before it offers the path of an operator of this directory, as functions of plain descriptions of the statement:
+ * agg/plan/shape.h - what the planner of Sift Aggregate asks of a statement before it offers the path of an operator of this directory, as functions of plain descriptions of the statement:
  * the adapters that read PostgreSQL's nodes (v6_filter_pg.c, join.c, join_asof.c, v6_datebin_plan.c, v6_winx_glue.c) fill a description and take the verdict, and these functions need no server, so
  * the standalone tests run every shape, the ones that are taken and each reason one is refused for.
  *

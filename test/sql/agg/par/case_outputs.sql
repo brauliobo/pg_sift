@@ -26,7 +26,7 @@ DECLARE l text; scan bool := false; gather bool := false;
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'true', true);
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		scan := scan OR l LIKE '%SiftAggV6%';
+		scan := scan OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
 		gather := gather OR l LIKE '%Gather%';
 	END LOOP;
 	RETURN CASE WHEN NOT scan THEN 'normal' WHEN gather THEN 'parallel' ELSE 'serial' END;

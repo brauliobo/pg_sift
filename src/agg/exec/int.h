@@ -1,5 +1,5 @@
 /*
- * agg/exec/int.h - the state of the executor node of SiftAggV6 (agg/exec.c), shared by the files of its node.
+ * agg/exec/int.h - the state of the executor node of Sift Aggregate (agg/exec.c), shared by the files of its node.
  */
 #ifndef SIFT_AGG_EXEC_INT_H
 #define SIFT_AGG_EXEC_INT_H

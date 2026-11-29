@@ -30,7 +30,7 @@ BEGIN
 		IF l LIKE '%Scope Read: %' THEN read := split_part(trim(substr(l, position('Scope Read: ' in l) + 12)), ' (', 1); END IF;
 		IF l ~ 'Seq Scan|Bitmap Heap Scan' AND l NOT LIKE '%never executed%' THEN scans := scans + 1; END IF;
 	END LOOP;
-	RETURN (CASE WHEN plan LIKE '%SiftAggV6Scope%' THEN 'node ' ELSE 'normal ' END) || read || ' ' || scans;
+	RETURN (CASE WHEN plan ~ 'Custom Scan \(Sift Scope (Scan|Summary)\)' THEN 'node ' ELSE 'normal ' END) || read || ' ' || scans;
 END $$;
 
 CREATE FUNCTION topk_check(parent int, filt text, ord text, dir text, lim int) RETURNS text LANGUAGE plpgsql AS $$

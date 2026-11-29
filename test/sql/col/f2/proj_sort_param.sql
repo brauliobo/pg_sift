@@ -1,4 +1,4 @@
--- A sort projection (SiftProjSortScan) bounded by a LIMIT and an OFFSET that change with the outer row, or that a generic plan holds as parameters, gives the rows of the heap: the bound is
+-- A sort projection (Sift Projection Scan) bounded by a LIMIT and an OFFSET that change with the outer row, or that a generic plan holds as parameters, gives the rows of the heap: the bound is
 -- read when each scan starts, after the outer row has set the parameters, and EXPLAIN of a generic plan reads no parameter (S119-15)
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
@@ -17,7 +17,7 @@ SET enable_bitmapscan = off;
 CREATE FUNCTION ps_plan(q text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE l text; seen bool := false;
 BEGIN
-	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP seen := seen OR l ~ 'SiftProjSortScan'; END LOOP;
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP seen := seen OR l ~ 'Sift Projection Scan'; END LOOP;
 	RETURN seen;
 END $$;
 

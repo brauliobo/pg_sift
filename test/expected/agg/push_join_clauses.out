@@ -1,4 +1,4 @@
--- SiftAggV6Push answers the join of a fact and a small relation with the values of one column pair as the key of the scan, so it takes a join only when that equality is the whole join: any other clause that
+-- Sift Join Key Aggregate answers the join of a fact and a small relation with the values of one column pair as the key of the scan, so it takes a join only when that equality is the whole join: any other clause that
 -- holds a column of each side (an equality with an expression of the outer row, a second column, an inequality, an OR, a second correlation of the sub-select) stays with PostgreSQL's join. Every query is
 -- run with the node and without it (sift.enable_agg): the answers are the same rows, and not empty.
 -- requires: build col

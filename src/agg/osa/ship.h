@@ -1,5 +1,5 @@
 /*
- * agg/osa/ship.h - the inputs of a WITHIN GROUP aggregate of one argument (mode, percentile_disc, percentile_cont) in a parallel run of SiftAggV6. The state of such an aggregate is every value of its
+ * agg/osa/ship.h - the inputs of a WITHIN GROUP aggregate of one argument (mode, percentile_disc, percentile_cont) in a parallel run of Sift Aggregate. The state of such an aggregate is every value of its
  * group, which no combine function merges: a participant hands the values of each group over with the record of the group, as (count, value) pairs (a value its mode() count holds once with its count,
  * a value of its sort once for each input), and the owner of the group takes them into its own count or sort, from which the group's answer is made as in one process.
  */

@@ -23,7 +23,7 @@ CREATE FUNCTION ct_node(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; n text := 'standard';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftHybrid' THEN n := substring(l from 'Custom Scan \((SiftHybrid[A-Za-z]+)\)'); END IF;
+		IF l ~ 'Custom Scan \(Sift Hybrid ' THEN n := substring(l from 'Custom Scan \((Sift Hybrid (?:Scan|Aggregate))\)'); END IF;
 	END LOOP;
 	RETURN n;
 END $$;

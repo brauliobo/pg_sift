@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/read.h - the granules of an index of format major 2 read one at a time for the operators of SiftAggV6 (f2_v6_bridge.c, f2_v6_topn.c): a snapshot of the index with the
+ * col/f2/agg/read.h - the granules of an index of format major 2 read one at a time for the operators of Sift Aggregate (f2_v6_bridge.c, f2_v6_topn.c): a snapshot of the index with the
  * deletions its pending deletes and its transaction's staged rows give, a part opened once with its deletion vector, and a granule or a slab decoded for the leaves asked, with the rows the
  * deletion vector and the pending deletes leave as a bitmap. The scan of the access method (f2_scan.c) does the same for the predicates of a query; here the quals are the operator's.
  */

@@ -1,5 +1,5 @@
 /*
- * agg/group/out.c - the groups of SiftAggV6 as the Datums of the plan: the numeric of a scaled 128-bit integer, the key columns of a slot, and the value of each aggregate from its state.
+ * agg/group/out.c - the groups of Sift Aggregate as the Datums of the plan: the numeric of a scaled 128-bit integer, the key columns of a slot, and the value of each aggregate from its state.
  */
 #include "postgres.h"
 

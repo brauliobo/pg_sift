@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/map_preagg.c - SiftAggV6 answering granules of a map or an array from the cubes of its elements (col/f2/agg/map_preagg.h).
+ * col/f2/agg/map_preagg.c - Sift Aggregate answering granules of a map or an array from the cubes of its elements (col/f2/agg/map_preagg.h).
  */
 /* check-memory: allow-allocs every array here follows the aggregates of one statement or the keys of one granule, not the rows of the table */
 #include "postgres.h"

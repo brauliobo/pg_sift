@@ -14,7 +14,7 @@ BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	PERFORM set_config('enable_indexonlyscan', 'on', true);
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftAggV6' THEN r := 'SiftAggV6'; ELSIF l ~ 'Index Only Scan using' AND r = 'normal' THEN r := 'Index Only Scan'; END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN r := 'Sift Aggregate'; ELSIF l ~ 'Index Only Scan using' AND r = 'normal' THEN r := 'Index Only Scan'; END IF;
 	END LOOP;
 	RETURN r;
 END $$;

@@ -17,7 +17,7 @@ CREATE FUNCTION fc_node(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftHybrid' THEN RETURN substring(l from 'Custom Scan \((SiftHybrid[A-Za-z]+)\)'); END IF;
+		IF l ~ 'Custom Scan \(Sift Hybrid ' THEN RETURN substring(l from 'Custom Scan \((Sift Hybrid (?:Scan|Aggregate))\)'); END IF;
 	END LOOP;
 	RETURN 'none';
 END $$;
@@ -36,14 +36,14 @@ FROM (VALUES
 	('c_ilike',		$q$SELECT count(*), sum(id) FROM fc_docs WHERE label COLLATE "C" ILIKE 'k' AND tenant < 20 AND body @@> 'common'$q$),
 	('c_lower',		$q$SELECT count(*), sum(id) FROM fc_docs WHERE lower(label COLLATE "C") LIKE 'ke%' AND tenant < 20 AND body @@> 'common'$q$)) v(name, q)
 ORDER BY name;
-     name     |      node      | same_rows 
---------------+----------------+-----------
- c_ilike      | SiftHybridScan | t
- c_lower      | SiftHybridAgg  | t
- ilike_eq     | SiftHybridScan | t
- ilike_prefix | SiftHybridScan | t
- lower_eq     | SiftHybridScan | t
- lower_like   | SiftHybridScan | t
+     name     |         node          | same_rows 
+--------------+-----------------------+-----------
+ c_ilike      | Sift Hybrid Scan      | t
+ c_lower      | Sift Hybrid Aggregate | t
+ ilike_eq     | Sift Hybrid Scan      | t
+ ilike_prefix | Sift Hybrid Scan      | t
+ lower_eq     | Sift Hybrid Scan      | t
+ lower_like   | Sift Hybrid Scan      | t
 (6 rows)
 
 DROP FUNCTION fc_node(text), fc_rows(text);

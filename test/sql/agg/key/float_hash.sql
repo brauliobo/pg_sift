@@ -22,7 +22,7 @@ DECLARE l text; got text; want text;
 BEGIN
 	scan := false;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		scan := scan OR l LIKE '%SiftAgg%';
+		scan := scan OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
 	END LOOP;
 	EXECUTE 'SELECT md5(string_agg(t::text, ''|'' ORDER BY t::text)) FROM (' || q || ') t' INTO got;
 	SET LOCAL sift.enable_agg = off;

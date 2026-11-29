@@ -140,7 +140,7 @@ CREATE FUNCTION plan_of(q text, settings text) RETURNS text LANGUAGE plpgsql AS 
 DECLARE l text; r text := 'normal plan'; BEGIN
 	PERFORM set_up(settings, true);
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftAgg' THEN r := 'scan'; END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN r := 'scan'; END IF;
 	END LOOP;
 	RETURN r;
 END $$;
@@ -631,7 +631,7 @@ END $$;
 CREATE FUNCTION plan(sql text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text := 'normal'; BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || sql LOOP
-		IF l ~ 'Custom Scan \(SiftAgg' THEN r := 'SiftAgg'; END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN r := 'SiftAgg'; END IF;
 	END LOOP;
 	RETURN r;
 END $$;

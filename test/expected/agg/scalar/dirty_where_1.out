@@ -225,7 +225,7 @@ HINT:  Guard the cast with a type test of the same key (jsonb_typeof(doc -> 'k')
 EXPLAIN (COSTS OFF) SELECT grp, count(*) FROM w_t WHERE (doc ->> 'ok')::bool GROUP BY grp;
           QUERY PLAN           
 -------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    Index: w_t_col
    Group Keys: grp
    Pushed Aggregates: count(*)

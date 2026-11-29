@@ -1,8 +1,8 @@
 /*
- * agg/hybrid/exec_fold.c - the executor of SiftHybridAgg: the groups of an aggregate over one text query and structured quals, folded from the columns of the sift_col store (agg/) with
+ * agg/hybrid/exec_fold.c - the executor of Sift Hybrid Aggregate: the groups of an aggregate over one text query and structured quals, folded from the columns of the sift_col store (agg/) with
  * no tuple of the scan and no heap fetch for a row the store decides, one tuple for each group when the first is asked for. B (agg/hybrid/core.h): the hits of the text scan, in heap order
  * and unscored, make a bridge for each chunk of them and the store scan folds the rows of the bridge. A: the store scan fills the bridge of the candidates, the text scan reads the hits among
- * them, and the store scan folds the rows of the hits. The steps shared with SiftHybridScan are in hybrid_store.c.
+ * them, and the store scan folds the rows of the hits. The steps shared with Sift Hybrid Scan are in hybrid_store.c.
  *
  * A row the stored values cannot decide (a value the leaf did not hold, a clause of the heap's: the residuals, a tenant EXISTS whose key set the store did not take) is decided by the heap's
  * version of the row before it is folded.
@@ -611,7 +611,7 @@ agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 }
 
 static const CustomExecMethods agg_exec_methods = {
-	.CustomName = "SiftHybridAgg",
+	.CustomName = "Sift Hybrid Aggregate",
 	.BeginCustomScan = agg_begin,
 	.ExecCustomScan = agg_exec,
 	.EndCustomScan = agg_end,
@@ -628,4 +628,4 @@ agg_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_hybrid_agg_plan_methods = {"SiftHybridAgg", agg_create_state};
+const CustomScanMethods sift_hybrid_agg_plan_methods = {"Sift Hybrid Aggregate", agg_create_state};

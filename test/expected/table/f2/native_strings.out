@@ -1,5 +1,5 @@
 -- A Format 2.0 sift_table keeps text, varchar, char(n), bytea and name as bare bytes and a uuid as its 16 bytes, as a sift_col index does (SIFT_COMPAT_NATIVE_STRINGS): their leaves are exact, so the
--- aggregate engine of Format 2.0 (SiftAggV6) reads them. Every check runs the same statement on the table and on a heap twin and compares the rows.
+-- aggregate engine of Format 2.0 (Sift Aggregate) reads them. Every check runs the same statement on the table and on a heap twin and compares the rows.
 -- requires: build col
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 CREATE EXTENSION IF NOT EXISTS pageinspect;
@@ -253,9 +253,9 @@ SELECT sift.table_maintain('ns') IS NOT NULL AS maintained_again;
 (1 row)
 
 SELECT plan('SELECT t, count(*) FROM ns GROUP BY t') AS text_key;
-          text_key           
------------------------------
- Custom Scan (SiftAggV6)
+           text_key           
+------------------------------
+ Custom Scan (Sift Aggregate)
  Table: ns
  Group Keys: t
  Pushed Aggregates: count(*)
@@ -264,7 +264,7 @@ SELECT plan('SELECT t, count(*) FROM ns GROUP BY t') AS text_key;
 SELECT plan('SELECT v, count(*) FROM ns WHERE t = ''text 3'' GROUP BY v') AS text_filter;
           text_filter          
 -------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
  Table: ns
  Filters: (t = 'text 3'::text)
  Group Keys: v

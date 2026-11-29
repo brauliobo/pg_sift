@@ -56,7 +56,7 @@ BEGIN
 	EXECUTE 'SELECT row(t)::text FROM (' || q || ') t' INTO a;
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE 'SELECT row(t)::text FROM (' || q || ') t' INTO b;
-	RETURN CASE WHEN a <> b THEN 'DIFFERENT' ELSE 'same' END || CASE WHEN plan::text LIKE '%SiftAggV6Scope%' THEN ', from the scope node' ELSE ', as the join' END;
+	RETURN CASE WHEN a <> b THEN 'DIFFERENT' ELSE 'same' END || CASE WHEN plan::text ~ '"Custom Plan Provider": "Sift Scope (Scan|Summary)"' THEN ', from the scope node' ELSE ', as the join' END;
 EXCEPTION WHEN OTHERS THEN
 	RETURN sqlerrm;
 END $$;

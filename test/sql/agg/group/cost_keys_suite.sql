@@ -22,7 +22,7 @@ CREATE FUNCTION est_rows(q text) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAgg%' THEN RETURN substring(l FROM 'rows=(\d+)')::bigint; END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN RETURN substring(l FROM 'rows=(\d+)')::bigint; END IF;
 	END LOOP;
 	RETURN NULL;
 END $$;
@@ -124,7 +124,7 @@ BEGIN
  EXECUTE 'CREATE TEMP TABLE r_on ON COMMIT DROP AS '||q;
  SELECT count(*)INTO differences FROM((TABLE r_off EXCEPT ALL TABLE r_on)UNION ALL(TABLE r_on EXCEPT ALL TABLE r_off))d;
  pushed:=false;
- FOR line IN EXECUTE 'EXPLAIN(COSTS OFF) '||q LOOP pushed:=pushed OR line LIKE '%Custom Scan (SiftAgg%';END LOOP;
+ FOR line IN EXECUTE 'EXPLAIN(COSTS OFF) '||q LOOP pushed:=pushed OR line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';END LOOP;
  DROP TABLE r_off,r_on;
  RETURN NEXT;
 END$$;
@@ -240,7 +240,7 @@ DECLARE plan jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (FORMAT JSON) ' || q INTO plan;
 	plan := plan->0->'Plan';
-	RETURN CASE WHEN plan->>'Custom Plan Provider' IS DISTINCT FROM 'SiftAggV6' THEN 'normal'
+	RETURN CASE WHEN plan->>'Custom Plan Provider' IS DISTINCT FROM 'Sift Aggregate' THEN 'normal'
 		    WHEN (plan->>'Plan Rows')::int BETWEEN 24 AND 25 THEN 'scan'
 		    ELSE 'scan with wrong group estimate' END;
 END $$;

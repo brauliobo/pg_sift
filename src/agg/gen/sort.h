@@ -1,5 +1,5 @@
 /*
- * agg/gen/sort.h - the inputs of the DISTINCT, ORDER BY and WITHIN GROUP aggregates of SiftAggV6 (v6_gen.h): one tuplesort for each aggregate of (the number of the group's sort,
+ * agg/gen/sort.h - the inputs of the DISTINCT, ORDER BY and WITHIN GROUP aggregates of Sift Aggregate (v6_gen.h): one tuplesort for each aggregate of (the number of the group's sort,
  * the arguments that vary), ordered by the number and the sort keys of the call as nodeAgg orders the input of such an aggregate (the sort operator, the input collation and the
  * NULLS FIRST/LAST of each key; DISTINCT sorts on its own list, which starts with the ORDER BY keys). The memory is work_mem; a larger input goes to disk. DISTINCT drops an input
  * equal to the one before it in the same group.

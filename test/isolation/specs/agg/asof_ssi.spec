@@ -1,4 +1,4 @@
-# SERIALIZABLE and the ASOF join of SiftAggV6Asof over the sift_col index of the dim table (Format 2.0): two transactions that each join the facts to the latest dim row before them
+# SERIALIZABLE and the ASOF join of Sift As-Of Join over the sift_col index of the dim table (Format 2.0): two transactions that each join the facts to the latest dim row before them
 # and then insert, the one a fact and the other a dim row, are a write skew, and the second one to commit fails with 40001: the dim side, read from the index, locks the dim heap.
 # requires: col
 
@@ -16,7 +16,7 @@ setup
 	DECLARE l text; found bool := false;
 	BEGIN
 		FOR l IN EXPLAIN (COSTS OFF) SELECT f.id, q.px FROM iso_af f LEFT JOIN LATERAL (SELECT px FROM iso_ad d WHERE d.k = f.k AND d.ts <= f.ts ORDER BY d.ts DESC LIMIT 1) q ON true WHERE f.k = 3 LOOP
-			found := found OR l LIKE '%SiftAggV6Asof%';
+			found := found OR l LIKE '%Sift As-Of Join%';
 		END LOOP;
 		RETURN found;
 	END $$;

@@ -1,4 +1,4 @@
-# A SiftAggV6 aggregate of a Format 2.0 sift_table answered from the cubes of its parts shows the rows of its snapshot, as the normal plan does, with a writer in flight, committed after the snapshot,
+# A Sift Aggregate aggregate of a Format 2.0 sift_table answered from the cubes of its parts shows the rows of its snapshot, as the normal plan does, with a writer in flight, committed after the snapshot,
 # rolled back, and with VACUUM run while an old snapshot still sees the rows it removes: a granule whose rows are not settled for the snapshot is scanned.
 # requires: tam
 
@@ -25,7 +25,7 @@ setup
 		PERFORM set_config('sift.enable_agg', 'on', true);
 		EXECUTE format('SELECT string_agg(x::text, '','' ORDER BY x::text) FROM (%s) x', q) INTO a;
 		FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-			node := node OR l ~ 'Custom Scan \(SiftAggV6\)';
+			node := node OR l ~ 'Custom Scan \(Sift Aggregate\)';
 			hits := hits + coalesce(substring(l from 'preagg=(\d+)')::int, 0);
 		END LOOP;
 		same := a = b;

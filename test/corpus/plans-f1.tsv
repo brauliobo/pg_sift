@@ -1,84 +1,84 @@
 # slug	Sift nodes of the plan	sift.explain_why per arm (t: used, f:SLUG: refused); pinned by test/corpus/run.py, rewritten by scripts/corpus.sh --update; a node ~ leaves a cost-borderline case unpinned (rows are still compared), --update keeps it
-agg_count_star	SiftAggV6	single:t
+agg_count_star	Sift Aggregate	single:t
 agg_basic_five	-	single:f:cost
-agg_filter_clause	SiftAggV6	single:t
-agg_having	SiftAggV6	single:t
-agg_distinct_pk	SiftAggV6	single:t
-agg_distinct_entity	SiftAggV6	single:t
-agg_distinct_multi	SiftAggV6	single:t
-agg_percentile	SiftAggV6	single:t
-agg_mode	SiftAggV6	single:t
-agg_array_agg	SiftAggV6	single:t
-agg_string_agg	SiftAggV6	single:t
+agg_filter_clause	Sift Aggregate	single:t
+agg_having	Sift Aggregate	single:t
+agg_distinct_pk	Sift Aggregate	single:t
+agg_distinct_entity	Sift Aggregate	single:t
+agg_distinct_multi	Sift Aggregate	single:t
+agg_percentile	Sift Aggregate	single:t
+agg_mode	Sift Aggregate	single:t
+agg_array_agg	Sift Aggregate	single:t
+agg_string_agg	Sift Aggregate	single:t
 agg_json_agg	-	single:f:cost
-agg_jsonb_object_agg	SiftAggV6	single:t,two_level:f:two_arms
-agg_rollup	SiftAggV6	single:t
-agg_cube	SiftAggV6	single:t
-agg_grouping_sets	SiftAggV6	single:t
-agg_group_date_month	SiftAggV6	single:t
-agg_group_date_week	SiftAggV6	single:t
-agg_group_extract	SiftAggV6	single:t
-agg_group_case	SiftAggV6	single:t
-agg_group_many_cols	SiftAggV6	single:t
-agg_group_highcard_50k	SiftAggV6	single:t
-agg_group_highcard_300k	SiftAggV6	single:t
-agg_group_highcard_limit	SiftAggV6	single:t
+agg_jsonb_object_agg	Sift Aggregate	single:t,two_level:f:two_arms
+agg_rollup	Sift Aggregate	single:t
+agg_cube	Sift Aggregate	single:t
+agg_grouping_sets	Sift Aggregate	single:t
+agg_group_date_month	Sift Aggregate	single:t
+agg_group_date_week	Sift Aggregate	single:t
+agg_group_extract	Sift Aggregate	single:t
+agg_group_case	Sift Aggregate	single:t
+agg_group_many_cols	Sift Aggregate	single:t
+agg_group_highcard_50k	Sift Aggregate	single:t
+agg_group_highcard_300k	Sift Aggregate	single:t
+agg_group_highcard_limit	Sift Aggregate	single:t
 agg_no_group_filter	-	single:f:cost
-agg_null_heavy	SiftAggV6	single:t
-agg_text_minmax	SiftAggV6	single:t
-agg_numeric_sum	SiftAggV6	single:t
-join_one_dim	SiftAggV6	single:t
-join_two_dims	SiftAggV6	single:t
-join_four_dims	SiftAggV6	single:t
-join_left_dim	SiftAggV6	single:t
-join_set_in_subselect_11	SiftAggV6Push	index:t
+agg_null_heavy	Sift Aggregate	single:t
+agg_text_minmax	Sift Aggregate	single:t
+agg_numeric_sum	Sift Aggregate	single:t
+join_one_dim	Sift Aggregate	single:t
+join_two_dims	Sift Aggregate	single:t
+join_four_dims	Sift Aggregate	single:t
+join_left_dim	Sift Aggregate	single:t
+join_set_in_subselect_11	Sift Join Key Aggregate	index:t
 join_set_in_subselect_75_group	-	single:f:cost
-join_set_in_subselect_1000	SiftAggV6Push	index:t
-join_set_in_pairs_10	SiftAggV6	single:t
-join_set_in_pairs_200	SiftAggV6	single:t
-join_set_in_pairs_1800	SiftAggV6	single:t
-join_set_in_pairs_all	SiftAggV6	single:t
-join_set_cte_materialized	SiftAggV6	single:t
-join_set_bigdim	SiftAggV6	single:t
-join_set_bigdim_cte	SiftAggV6	single:t
-semi_exists	SiftAggV6Push	index:t
-anti_not_exists	SiftAggV6	single:t
-anti_not_in	SiftAggV6	single:t
+join_set_in_subselect_1000	Sift Join Key Aggregate	index:t
+join_set_in_pairs_10	Sift Aggregate	single:t
+join_set_in_pairs_200	Sift Aggregate	single:t
+join_set_in_pairs_1800	Sift Aggregate	single:t
+join_set_in_pairs_all	Sift Aggregate	single:t
+join_set_cte_materialized	Sift Aggregate	single:t
+join_set_bigdim	Sift Aggregate	single:t
+join_set_bigdim_cte	Sift Aggregate	single:t
+semi_exists	Sift Join Key Aggregate	index:t
+anti_not_exists	Sift Aggregate	single:t
+anti_not_in	Sift Aggregate	single:t
 in_array_10	-	single:f:cost
 in_values_1k	-	single:f:cost
-in_array_1k_gen	SiftAggV6	single:t
+in_array_1k_gen	Sift Aggregate	single:t
 in_array_100k	-	single:f:cost
-join_orders_items	SiftAggV6	single:t
-join_orders_customer	SiftAggV6	single:t
-join_items_orders_filter	SiftAggV6	single:t
-win_row_number_top3	SiftAggV6Window	index:t
-win_rank_group	SiftAggV6,SiftSort	single:t
-win_lag_month	SiftAggV6	single:t
+join_orders_items	Sift Aggregate	single:t
+join_orders_customer	Sift Aggregate	single:t
+join_items_orders_filter	Sift Aggregate	single:t
+win_row_number_top3	Sift Window	index:t
+win_rank_group	Sift Aggregate,Sift Sort	single:t
+win_lag_month	Sift Aggregate	single:t
 win_running_total	-	single:f:cost
-win_moving_avg	SiftAggV6	single:t
-win_distinct_on	SiftAggV6Window,SiftSort	index:t
-topn_order_limit	SiftAggV6TopN	topn:t
+win_moving_avg	Sift Aggregate	single:t
+win_distinct_on	Sift Sort,Sift Window	index:t
+topn_order_limit	Sift Top-N	topn:t
 topn_order_limit_filter	-	topn:f:cost
 topn_lateral_per_entity	-	topn:f:cost
 page_keyset	-	index:t
 page_offset	-	topn:f:cost
-minmax_by_group	SiftAggV6	single:t
+minmax_by_group	Sift Aggregate	single:t
 ts_daily_gapfill	-	single:f:cost
-ts_last_30_days	SiftAggV6	single:t
-ts_yoy_selfjoin	SiftAggV6	single:t
+ts_last_30_days	Sift Aggregate	single:t
+ts_yoy_selfjoin	Sift Aggregate	single:t
 ts_readings_bucket	-	single:f:cost
-ts_readings_all_daily	SiftAggV6	single:t
-ts_readings_latest	SiftAggV6First	index:t
+ts_readings_all_daily	Sift Aggregate	single:t
+ts_readings_latest	Sift Distinct On	index:t
 ts_sessionize	-	single:f:other
 ts_weblog_status_hour	-	single:f:cost
 pred_eq_low_card	-	single:f:cost
 pred_eq_high_card	-	single:f:cost
-pred_in_list_status	SiftAggV6	single:t
+pred_in_list_status	Sift Aggregate	single:t
 pred_range_amount	-	single:f:cost
-pred_null_heavy	SiftAggV6	single:t
+pred_null_heavy	Sift Aggregate	single:t
 pred_like_prefix	-	single:f:cost
-pred_like_suffix	SiftAggV6	single:t
-pred_like_contains	SiftAggV6	single:t
+pred_like_suffix	Sift Aggregate	single:t
+pred_like_contains	Sift Aggregate	single:t
 pred_ilike	-	single:f:cost
 pred_regex	-	single:f:cost
 pred_jsonb_contains	-	single:f:where
@@ -89,17 +89,17 @@ pred_jsonb_contains_or_not_true	-	single:f:where
 pred_jsonb_not_contains	-	single:f:where
 pred_jsonb_contains_is_false	-	single:f:where
 agg_jsonb_not_contains_filter	-	single:f:aggregate
-pred_jsonb_is_null	SiftAggV6	single:t
+pred_jsonb_is_null	Sift Aggregate	single:t
 pred_jsonb_contains_and_is_false	-	single:f:where
-agg_jsonb_not_key_exists_filter	SiftAggV6	single:t
-pred_jsonb_is_null_is_false	SiftAggV6	single:t
-pred_jsonb_path	SiftAggV6	single:t
+agg_jsonb_not_key_exists_filter	Sift Aggregate	single:t
+pred_jsonb_is_null_is_false	Sift Aggregate	single:t
+pred_jsonb_path	Sift Aggregate	single:t
 pred_array_overlap	-	single:f:cost
 pred_array_contains	-	single:f:cost
-pred_or_mix	SiftAggV6	single:t
+pred_or_mix	Sift Aggregate	single:t
 pred_correlated_scalar	-	single:f:cost
 pred_union_all_arms	-	single:f:cost
-pred_cte_inlined	SiftAggV6	single:t,two_level:f:two_arms,two_level:f:two_arms
+pred_cte_inlined	Sift Aggregate	single:t,two_level:f:two_arms,two_level:f:two_arms
 acc_point_pk	-	index:f:where
 acc_point_in_small	-	index:f:where
 acc_entity_list	-	topn:f:cost
@@ -110,65 +110,65 @@ acc_prepared_auto	-	n/a(prepared)
 acc_prepared_generic_set	-	n/a(prepared)
 acc_partition_prune	-	single:f:cost
 acc_partition_entity	-	single:f:cost
-acc_partition_all	SiftAggV6	single:t
+acc_partition_all	Sift Aggregate	single:t
 acc_wide_toast	-	single:f:aggregate
-acc_dup_nonunique	SiftAggV6	single:t
-acc_unique_in_group	SiftAggV6	single:t,two_level:f:cost
-arch_key_dashboard	SiftAggV6	single:t
-arch_ecom_revenue_day	SiftAggV6	single:t
-arch_ecom_top_products	SiftAggV6	single:t
-arch_ecom_customer_ltv	SiftAggV6	single:t
+acc_dup_nonunique	Sift Aggregate	single:t
+acc_unique_in_group	Sift Aggregate	single:t,two_level:f:cost
+arch_key_dashboard	Sift Aggregate	single:t
+arch_ecom_revenue_day	Sift Aggregate	single:t
+arch_ecom_top_products	Sift Aggregate	single:t
+arch_ecom_customer_ltv	Sift Aggregate	single:t
 arch_ledger_balance	-	single:f:cost
-arch_ledger_monthly	SiftAggV6	single:t
-arch_weblog_top_paths	SiftAggV6	single:t
-arch_weblog_errors	SiftAggV6	single:t
+arch_ledger_monthly	Sift Aggregate	single:t
+arch_weblog_top_paths	Sift Aggregate	single:t
+arch_weblog_errors	Sift Aggregate	single:t
 arch_eav_pivot	-	single:f:cost
 arch_eav_attr_count	-	single:f:cost
-arch_graph_degree	SiftAggV6	single:t
+arch_graph_degree	Sift Aggregate	single:t
 arch_graph_two_hop	-	single:f:cost
-arch_facets_three	SiftAggV6	single:t
-arch_facets_one_query	SiftAggV6	single:t
-s2_stddev_variance	SiftAggV6	single:t
-s2_corr_regr	SiftAggV6	single:t
-s2_bool_agg	SiftAggV6	single:t
-s2_count_distinct_filter	SiftAggV6	single:t
-s2_avg_nulls	SiftAggV6	single:t
-s2_sum_case_pivot	SiftAggV6	single:t
-s2_group_lower_text	SiftAggV6	single:t
+arch_facets_three	Sift Aggregate	single:t
+arch_facets_one_query	Sift Aggregate	single:t
+s2_stddev_variance	Sift Aggregate	single:t
+s2_corr_regr	Sift Aggregate	single:t
+s2_bool_agg	Sift Aggregate	single:t
+s2_count_distinct_filter	Sift Aggregate	single:t
+s2_avg_nulls	Sift Aggregate	single:t
+s2_sum_case_pivot	Sift Aggregate	single:t
+s2_group_lower_text	Sift Aggregate	single:t
 s2_group_date_bin	~	cost-borderline across majors
-s2_group_substr	SiftAggV6	single:t
-s2_group_jsonb_key	SiftAggV6	single:t
-s2_nested_group	SiftAggV6	single:t,two_level:f:two_arms
-s2_count_over_all	SiftAggV6	single:t
-s2_having_filter_count	SiftAggV6	single:t
-s2_group_1M_like	SiftAggV6	single:t
-s2_group_100k_join	SiftAggV6	single:t
-s2_group_text_highcard_having	SiftAggV6	single:t
-s2_win_ntile	SiftAggV6,SiftSort	single:t
+s2_group_substr	Sift Aggregate	single:t
+s2_group_jsonb_key	Sift Aggregate	single:t
+s2_nested_group	Sift Aggregate	single:t,two_level:f:two_arms
+s2_count_over_all	Sift Aggregate	single:t
+s2_having_filter_count	Sift Aggregate	single:t
+s2_group_1M_like	Sift Aggregate	single:t
+s2_group_100k_join	Sift Aggregate	single:t
+s2_group_text_highcard_having	Sift Aggregate	single:t
+s2_win_ntile	Sift Aggregate,Sift Sort	single:t
 s2_win_first_value	-	single:f:other
 s2_win_count_over_partition	-	index:t
-s2_win_rn_top1_per_kind	SiftAggV6Window	index:t
-s2_win_sum_over_group	SiftAggV6	single:t
-s2_win_lag_per_entity	SiftAggV6	single:t
-s2_topn_multi_order	SiftAggV6	topn:t
-s2_topn_ties	SiftAggV6TopN	topn:t
-s2_topn_group_limit	SiftAggV6	single:t
+s2_win_rn_top1_per_kind	Sift Window	index:t
+s2_win_sum_over_group	Sift Aggregate	single:t
+s2_win_lag_per_entity	Sift Aggregate	single:t
+s2_topn_multi_order	Sift Ordered Scan	topn:t
+s2_topn_ties	Sift Top-N	topn:t
+s2_topn_group_limit	Sift Aggregate	single:t
 s2_topn_text_order	-	index:f:where
-s2_topn_offset_deep	SiftAggV6TopN	topn:t
+s2_topn_offset_deep	Sift Top-N	topn:t
 s2_lateral_count	-	single:f:cost
 s2_lateral_jsonb_each	-	single:f:other
-s2_unnest_array_group	SiftAggV6	single:t
+s2_unnest_array_group	Sift Aggregate	single:t
 s2_join_self_entities	-	single:f:cost
-s2_exists_two_levels	SiftAggV6	single:t
-s2_in_subselect_agg	SiftAggV6	single:t
-s2_cte_two_aggs_join	SiftAggV6	single:t,two_level:f:two_arms
-s2_cross_join_gs	SiftAggV6	single:t
-s2_union_all_groups	SiftAggV6	single:t
-s2_orders_items_nested	SiftAggV6	single:t,two_level:f:two_arms
+s2_exists_two_levels	Sift Aggregate	single:t
+s2_in_subselect_agg	Sift Aggregate	single:t
+s2_cte_two_aggs_join	Sift Aggregate	single:t,two_level:f:two_arms
+s2_cross_join_gs	Sift Aggregate	single:t
+s2_union_all_groups	Sift Aggregate	single:t
+s2_orders_items_nested	Sift Aggregate	single:t,two_level:f:two_arms
 s2_small_group_one_entity	-	single:f:cost
 s2_small_max_date_entity	-	single:f:cost
 s2_small_count_entity_kind	-	single:f:cost
-s2_small_tenant_status	SiftAggV6	single:t
+s2_small_tenant_status	Sift Aggregate	single:t
 s2_small_exists_entity	-	index:f:where
 s2_small_two_entities_sum	-	single:f:cost
 s2_small_distinct_kinds	-	single:f:cost
@@ -179,82 +179,82 @@ s2_small_graph_out	-	index:f:where
 s2_small_ledger_recent	-	topn:f:cost
 s2_pred_between_ts	-	single:f:cost
 s2_pred_in_text_many	-	single:f:cost
-s2_pred_text_eq_group	SiftAggV6	single:t
-s2_pred_not_equal	SiftAggV6	single:t
-s2_pred_coalesce	SiftAggV6	single:t
-s2_pred_func_lower	SiftAggV6	single:t
+s2_pred_text_eq_group	Sift Aggregate	single:t
+s2_pred_not_equal	Sift Aggregate	single:t
+s2_pred_coalesce	Sift Aggregate	single:t
+s2_pred_func_lower	Sift Aggregate	single:t
 s2_pred_text_range	-	single:f:cost
-s2_pred_exists_jsonb_key	SiftAggV6	single:t
-s2_pred_array_any	SiftAggV6	single:t
-s2_pred_bool_flag	SiftAggV6	single:t
-s2_pred_not_null_group	SiftAggV6	single:t
-c2_roll3_month_sum	SiftAggV6	single:t
+s2_pred_exists_jsonb_key	Sift Aggregate	single:t
+s2_pred_array_any	Sift Aggregate	single:t
+s2_pred_bool_flag	Sift Aggregate	single:t
+s2_pred_not_null_group	Sift Aggregate	single:t
+c2_roll3_month_sum	Sift Aggregate	single:t
 c2_roll4_week_avg_count	-	single:f:cost
 c2_roll_range_interval_days	-	single:f:cost
 c2_cum_entity_month	-	single:f:cost
-c2_roll_lag_delta_quarter	SiftAggV6	single:t
-c2_pct_total_status	SiftAggV6	single:t
-c2_pct_total_region_kind	SiftAggV6	single:t
-c2_ratio_paid_share	SiftAggV6	single:t
-c2_ratio_avg_over_avg	SiftAggV6	single:t
-c2_pct_of_grand_total_cte	SiftAggV6	single:t,two_level:f:two_arms
-c2_cd_filter_status	SiftAggV6	single:t
-c2_cd_filter_month_active	SiftAggV6	single:t
-c2_having_cd_kind	SiftAggV6	single:t
-c2_having_avg_count	SiftAggV6	single:t
-c2_having_sum_ratio	SiftAggV6	single:t
-c2_topk_tenant_amount	SiftAggV6Window	index:t
-c2_topk_rank_kind_score	SiftAggV6Window	index:t
+c2_roll_lag_delta_quarter	Sift Aggregate	single:t
+c2_pct_total_status	Sift Aggregate	single:t
+c2_pct_total_region_kind	Sift Aggregate	single:t
+c2_ratio_paid_share	Sift Aggregate	single:t
+c2_ratio_avg_over_avg	Sift Aggregate	single:t
+c2_pct_of_grand_total_cte	Sift Aggregate	single:t,two_level:f:two_arms
+c2_cd_filter_status	Sift Aggregate	single:t
+c2_cd_filter_month_active	Sift Aggregate	single:t
+c2_having_cd_kind	Sift Aggregate	single:t
+c2_having_avg_count	Sift Aggregate	single:t
+c2_having_sum_ratio	Sift Aggregate	single:t
+c2_topk_tenant_amount	Sift Window	index:t
+c2_topk_rank_kind_score	Sift Window	index:t
 c2_topk_dense_region_qty	-	index:f:where
-c2_topk_array_slice	SiftAggV6	single:t
-c2_topk_two_columns_entity	SiftAggV6Window	index:t
-c2_cal_week_gapfill	SiftAggV6	single:t
-c2_cal_month_gapfill_sum	SiftAggV6	single:t
-c2_cal_quarter_kind	SiftAggV6	single:t
-c2_cal_dow_hour	SiftAggV6	single:t
+c2_topk_array_slice	Sift Aggregate	single:t
+c2_topk_two_columns_entity	Sift Window	index:t
+c2_cal_week_gapfill	Sift Aggregate	single:t
+c2_cal_month_gapfill_sum	Sift Aggregate	single:t
+c2_cal_quarter_kind	Sift Aggregate	single:t
+c2_cal_dow_hour	Sift Aggregate	single:t
 c2_cal_cross_join_days	-	single:f:cost
-c2_cohort_first_month	SiftAggV6	single:t,two_level:f:two_arms
-c2_retention_cohort_activity	SiftAggV6	single:t,two_level:f:two_arms
-c2_returning_two_months	SiftAggV6	single:t
-c2_anti_orders_no_items	SiftAggV6	single:t
-c2_semi_exists_set	SiftAggV6Push	index:t
-c2_semi_in_country	SiftAggV6	single:t
-c2_union_arms_filters	SiftAggV6	single:t
-c2_union_all_sources_daily	SiftAggV6	single:t,two_level:f:two_arms
-c2_cte_twice_selfjoin	SiftAggV6	single:t
-c2_cte_two_levels	SiftAggV6	single:t,two_level:f:two_arms
-c2_scalar_total_in_select	SiftAggV6	single:t
+c2_cohort_first_month	Sift Aggregate	single:t,two_level:f:two_arms
+c2_retention_cohort_activity	Sift Aggregate	single:t,two_level:f:two_arms
+c2_returning_two_months	Sift Aggregate	single:t
+c2_anti_orders_no_items	Sift Aggregate	single:t
+c2_semi_exists_set	Sift Join Key Aggregate	index:t
+c2_semi_in_country	Sift Aggregate	single:t
+c2_union_arms_filters	Sift Aggregate	single:t
+c2_union_all_sources_daily	Sift Aggregate	single:t,two_level:f:two_arms
+c2_cte_twice_selfjoin	Sift Aggregate	single:t
+c2_cte_two_levels	Sift Aggregate	single:t,two_level:f:two_arms
+c2_scalar_total_in_select	Sift Aggregate	single:t
 c2_lateral_top3_amount	-	topn:f:cost
-c2_coalesce_measures	SiftAggV6	single:t
-c2_case_size_bands	SiftAggV6	single:t
-c2_string_agg_status_entity	SiftAggV6	single:t
+c2_coalesce_measures	Sift Aggregate	single:t
+c2_case_size_bands	Sift Aggregate	single:t
+c2_string_agg_status_entity	Sift Aggregate	single:t
 c2_jsonb_agg_entity	-	single:f:cost
-c2_array_agg_kinds_region	SiftAggV6	single:t
-c2_bool_or_and_region	SiftAggV6	single:t
-c2_minmax_ts_span	SiftAggV6	single:t
-c2_age_fixed_ref	SiftAggV6	single:t
-c2_interval_filter_window	SiftAggV6	single:t
-c2_percentile_array	SiftAggV6	single:t
-c2_percentile_disc_kind	SiftAggV6	single:t
-c2_mode_status_kind	SiftAggV6	single:t
-c2_group_limit_offset	SiftAggV6	single:t
-c2_group_count_page	SiftAggV6	single:t
-c2_distinct_on_latest_kind	SiftAggV6Window	index:t
-c2_distinct_on_entity_status	SiftAggV6,SiftAggV6First	topn:t
-c2_cross_values_status	SiftAggV6	single:t
-c2_filter_lower_label	SiftAggV6	single:t
-c2_filter_date_trunc_eq	SiftAggV6	single:t
-c2_filter_cast_date	SiftAggV6	single:t
-c2_filter_like_prefix	SiftAggV6	single:t
-c2_filter_not_distinct	SiftAggV6	single:t
-c2_filter_extract_year	SiftAggV6	single:t
-c2_orders_month_country	SiftAggV6	single:t
+c2_array_agg_kinds_region	Sift Aggregate	single:t
+c2_bool_or_and_region	Sift Aggregate	single:t
+c2_minmax_ts_span	Sift Aggregate	single:t
+c2_age_fixed_ref	Sift Aggregate	single:t
+c2_interval_filter_window	Sift Aggregate	single:t
+c2_percentile_array	Sift Aggregate	single:t
+c2_percentile_disc_kind	Sift Aggregate	single:t
+c2_mode_status_kind	Sift Aggregate	single:t
+c2_group_limit_offset	Sift Aggregate	single:t
+c2_group_count_page	Sift Aggregate	single:t
+c2_distinct_on_latest_kind	Sift Window	index:t
+c2_distinct_on_entity_status	Sift Distinct On,Sift Ordered Scan	topn:t
+c2_cross_values_status	Sift Aggregate	single:t
+c2_filter_lower_label	Sift Aggregate	single:t
+c2_filter_date_trunc_eq	Sift Aggregate	single:t
+c2_filter_cast_date	Sift Aggregate	single:t
+c2_filter_like_prefix	Sift Aggregate	single:t
+c2_filter_not_distinct	Sift Aggregate	single:t
+c2_filter_extract_year	Sift Aggregate	single:t
+c2_orders_month_country	Sift Aggregate	single:t
 c2_weblog_error_ratio_hour	-	single:f:cost
 c2_readings_hour_stats	-	single:f:cost
-c2_events_p_month_status	SiftAggV6	single:t
+c2_events_p_month_status	Sift Aggregate	single:t
 c2_eav_pivot_two	-	single:f:cost
-c2_cross_kinds_regions	SiftAggV6	single:t
-c2_cross_kinds_regions_sums	SiftAggV6	single:t
+c2_cross_kinds_regions	Sift Aggregate	single:t
+c2_cross_kinds_regions_sums	Sift Aggregate	single:t
 c3_range_overlap_count	-	single:f:cost
 c3_range_bounds_plain	-	single:f:cost
 c3_range_group_by_range	-	single:f:cost
@@ -262,9 +262,9 @@ c3_range_contains_by_tenant	-	single:f:cost
 c3_range_seen_overlap	-	single:f:cost
 c3_range_contained	-	single:f:cost
 c3_range_adjacent	-	single:f:cost
-c3_range_self_overlap	SiftAggV6	single:t
+c3_range_self_overlap	Sift Aggregate	single:t
 c3_range_agg_tenant	-	single:f:cost
-c3_range_lower_month	SiftAggV6	single:t
+c3_range_lower_month	Sift Aggregate	single:t
 c3_range_not_empty	-	single:f:cost
 c3_range_upper_inf_false	-	single:f:cost
 c3_range_lower_inc	-	single:f:cost
@@ -278,123 +278,123 @@ c3_range_filter_pivot	-	single:f:cost
 c3_range_case_pivot	-	single:f:cost
 c3_range_or_windows	-	single:f:cost
 c3_range_not_overlap	-	single:f:cost
-c3_having_scalar_avg	SiftAggV6	single:t
-c3_having_count_scalar	SiftAggV6	single:t
-c3_having_in_list	SiftAggV6	single:t
-c3_having_in_expression_key	SiftAggV6	single:t
-c3_having_exists_kind	SiftAggV6	single:t
-c3_having_max_recent	SiftAggV6	single:t
-c3_having_avg_region	SiftAggV6	single:t
-c3_having_corr_count	SiftAggV6	single:f:no_source,single:t
-c3_having_not_exists_deleted	SiftAggV6	single:t
-c3_having_select_scalar	SiftAggV6	single:t
-c3_having_avg_of_groups	SiftAggV6	single:t,two_level:f:two_arms
-c3_having_two_sub	SiftAggV6	single:t,two_level:f:two_arms,two_level:f:two_arms
-c3_wide_sum_all_float	SiftAggV6	single:t
-c3_wide_sum_all_int	SiftAggV6	single:t
-c3_wide_avg_mixed	SiftAggV6	single:t
-c3_wide_minmax	SiftAggV6	single:t
-c3_wide_count_cols	SiftAggV6	single:t
-c3_wide_filter_each	SiftAggV6	single:t
+c3_having_scalar_avg	Sift Aggregate	single:t
+c3_having_count_scalar	Sift Aggregate	single:t
+c3_having_in_list	Sift Aggregate	single:t
+c3_having_in_expression_key	Sift Aggregate	single:t
+c3_having_exists_kind	Sift Aggregate	single:t
+c3_having_max_recent	Sift Aggregate	single:t
+c3_having_avg_region	Sift Aggregate	single:t
+c3_having_corr_count	Sift Aggregate	single:f:no_source,single:t
+c3_having_not_exists_deleted	Sift Aggregate	single:t
+c3_having_select_scalar	Sift Aggregate	single:t
+c3_having_avg_of_groups	Sift Aggregate	single:t,two_level:f:two_arms
+c3_having_two_sub	Sift Aggregate	single:t,two_level:f:two_arms,two_level:f:two_arms
+c3_wide_sum_all_float	Sift Aggregate	single:t
+c3_wide_sum_all_int	Sift Aggregate	single:t
+c3_wide_avg_mixed	Sift Aggregate	single:t
+c3_wide_minmax	Sift Aggregate	single:t
+c3_wide_count_cols	Sift Aggregate	single:t
+c3_wide_filter_each	Sift Aggregate	single:t
 c3_wide_expr_sums	-	single:f:cost
 c3_span_length_max	-	single:f:cost
 c3_span_length_expr	-	single:f:cost
 c3_span_length_avg_max	-	single:f:cost
-c3_wide_three_keys	SiftAggV6	single:t
+c3_wide_three_keys	Sift Aggregate	single:t
 c3_wide_ungrouped_many	-	single:f:format
-c3_wide_stddev	SiftAggV6	single:t
-c3_wide_live_only	SiftAggV6	single:t
-c3_wide_deleted_share	SiftAggV6	single:t
-c3_wide_month_series	SiftAggV6	single:t
-c3_groups_label_count	SiftAggV6	single:t
-c3_groups_label_having	SiftAggV6	single:t
-c3_groups_entity_kind	SiftAggV6	single:t
-c3_groups_entity_day	SiftAggV6	single:t
-c3_groups_top_labels	SiftAggV6	single:t
-c3_groups_one_group	SiftAggV6	single:t
-c3_groups_distinct_entities	SiftAggV6	single:t
-c3_groups_ids_modulo	SiftAggV6	single:t
-c3_tenant_status	SiftAggV6	single:t
+c3_wide_stddev	Sift Aggregate	single:t
+c3_wide_live_only	Sift Aggregate	single:t
+c3_wide_deleted_share	Sift Aggregate	single:t
+c3_wide_month_series	Sift Aggregate	single:t
+c3_groups_label_count	Sift Aggregate	single:t
+c3_groups_label_having	Sift Aggregate	single:t
+c3_groups_entity_kind	Sift Aggregate	single:t
+c3_groups_entity_day	Sift Aggregate	single:t
+c3_groups_top_labels	Sift Aggregate	single:t
+c3_groups_one_group	Sift Aggregate	single:t
+c3_groups_distinct_entities	Sift Aggregate	single:t
+c3_groups_ids_modulo	Sift Aggregate	single:t
+c3_tenant_status	Sift Aggregate	single:t
 c3_tenant_in_list	-	single:f:cost
 c3_tenant_range_created	-	single:f:cost
-c3_tenant_live_wide	SiftAggV6	single:t
+c3_tenant_live_wide	Sift Aggregate	single:t
 c3_tenant_deleted_only	-	single:f:cost
-c3_tenant_join_dim	SiftAggV6	single:t
-c3_frame_centered	SiftAggV6	single:t
+c3_tenant_join_dim	Sift Aggregate	single:t
+c3_frame_centered	Sift Aggregate	single:t
 c3_frame_range_days	-	single:f:cost
-c3_frame_running	SiftAggV6	single:t
-c3_frame_following	SiftAggV6	single:t
-c3_frame_groups	SiftAggV6	single:t
-c3_frame_interval_range	SiftAggV6	single:t
-c3_frame_first_last	SiftAggV6	single:t
-c3_frame_lag_lead	SiftAggV6	single:t
-c3_frame_ntile	SiftAggV6	single:t
-c3_frame_percent_rank	SiftAggV6	single:t
-c3_frame_partition_rows	SiftAggV6	single:t
-c3_frame_exclude	SiftAggV6	single:t
-c3_frame_nth_value	SiftAggV6	single:t
-c3_gs_rollup_tenant_status	SiftAggV6	single:t
-c3_gs_cube_region_status	SiftAggV6	single:t
-c3_gs_sets_three	SiftAggV6	single:t
-c3_gs_grouping_fn	SiftAggV6	single:t
-c3_gs_rollup_month	SiftAggV6	single:t
-c3_gs_filtered	SiftAggV6	single:t
-c3_gs_cube_three	SiftAggV6	single:t
-c3_gs_rollup_limit	SiftAggV6	single:t
-c3_gs_count_distinct	SiftAggV6	single:t
-c3_gs_join_rollup	SiftAggV6	single:t
-c3_gs_rollup_avg	SiftAggV6	single:t
-c3_gs_wide_rollup	SiftAggV6	single:t
-c3_select_lookup	SiftAggV6	single:t
-c3_select_exists	SiftAggV6	single:t
-c3_having_outer_agg_sub	SiftAggV6	single:f:no_source,single:t
-c3_having_not_in_count	SiftAggV6	single:f:no_source,single:t
-c3_rollup_subselect	SiftAggV6	single:f:no_source,single:t
-c3_jsonb_key_filter	SiftAggV6	single:t
-c3_jsonb_key_or	SiftAggV6	single:t
-c3_jsonb_key_case	SiftAggV6	single:t
-c3_jsonb_key_not_true	SiftAggV6	single:t
-c3_jsonb_key_read	SiftAggV6	single:t
-c3_jsonb_key_read_and	SiftAggV6	single:t
-having_count_gt	SiftAggV6	single:t
-having_sum_not_selected	SiftAggV6	single:t
-having_avg_lt	SiftAggV6	single:t
-having_min_max_dates	SiftAggV6	single:t
-having_range_of_values	SiftAggV6	single:t
+c3_frame_running	Sift Aggregate	single:t
+c3_frame_following	Sift Aggregate	single:t
+c3_frame_groups	Sift Aggregate	single:t
+c3_frame_interval_range	Sift Aggregate	single:t
+c3_frame_first_last	Sift Aggregate	single:t
+c3_frame_lag_lead	Sift Aggregate	single:t
+c3_frame_ntile	Sift Aggregate	single:t
+c3_frame_percent_rank	Sift Aggregate	single:t
+c3_frame_partition_rows	Sift Aggregate	single:t
+c3_frame_exclude	Sift Aggregate	single:t
+c3_frame_nth_value	Sift Aggregate	single:t
+c3_gs_rollup_tenant_status	Sift Aggregate	single:t
+c3_gs_cube_region_status	Sift Aggregate	single:t
+c3_gs_sets_three	Sift Aggregate	single:t
+c3_gs_grouping_fn	Sift Aggregate	single:t
+c3_gs_rollup_month	Sift Aggregate	single:t
+c3_gs_filtered	Sift Aggregate	single:t
+c3_gs_cube_three	Sift Aggregate	single:t
+c3_gs_rollup_limit	Sift Aggregate	single:t
+c3_gs_count_distinct	Sift Aggregate	single:t
+c3_gs_join_rollup	Sift Aggregate	single:t
+c3_gs_rollup_avg	Sift Aggregate	single:t
+c3_gs_wide_rollup	Sift Aggregate	single:t
+c3_select_lookup	Sift Aggregate	single:t
+c3_select_exists	Sift Aggregate	single:t
+c3_having_outer_agg_sub	Sift Aggregate	single:f:no_source,single:t
+c3_having_not_in_count	Sift Aggregate	single:f:no_source,single:t
+c3_rollup_subselect	Sift Aggregate	single:f:no_source,single:t
+c3_jsonb_key_filter	Sift Aggregate	single:t
+c3_jsonb_key_or	Sift Aggregate	single:t
+c3_jsonb_key_case	Sift Aggregate	single:t
+c3_jsonb_key_not_true	Sift Aggregate	single:t
+c3_jsonb_key_read	Sift Aggregate	single:t
+c3_jsonb_key_read_and	Sift Aggregate	single:t
+having_count_gt	Sift Aggregate	single:t
+having_sum_not_selected	Sift Aggregate	single:t
+having_avg_lt	Sift Aggregate	single:t
+having_min_max_dates	Sift Aggregate	single:t
+having_range_of_values	Sift Aggregate	single:t
 having_null_sum	-	single:f:cost
-having_filter_agg	SiftAggV6	single:t
-having_percentile	SiftAggV6	single:t
-having_array_length	SiftAggV6	single:t
-having_ungrouped_passes	SiftAggV6	single:t
-having_ungrouped_fails	SiftAggV6	single:t
+having_filter_agg	Sift Aggregate	single:t
+having_percentile	Sift Aggregate	single:t
+having_array_length	Sift Aggregate	single:t
+having_ungrouped_passes	Sift Aggregate	single:t
+having_ungrouped_fails	Sift Aggregate	single:t
 having_ungrouped_no_rows	-	single:f:cost
-having_key_only	SiftAggV6	single:t
-having_key_and_count	SiftAggV6	single:t
-having_where_and_having	SiftAggV6	single:t
+having_key_only	Sift Aggregate	single:t
+having_key_and_count	Sift Aggregate	single:t
+having_where_and_having	Sift Aggregate	single:t
 having_text_key_count	-	single:f:cost
-having_date_key_count	SiftAggV6	single:t
-having_top_n	SiftAggV6	single:t
-having_with_ties	SiftAggV6	single:t
-having_rollup_count	SiftAggV6	single:t
-having_cube_sum	SiftAggV6	single:t
-having_join_lookup	SiftAggV6	single:t
-having_window_over_groups	SiftAggV6	single:t
-having_count_whole_row	SiftAggV6	single:t
-having_in_cte	SiftAggV6	single:t,two_level:f:two_arms
-c3_case_else_count	SiftAggV6	single:t
-c3_case_else_avg_min	SiftAggV6	single:t
-c3_case_else_value	SiftAggV6	single:t
-bridge_group_join	SiftAggV6	single:t
-bridge_group_left	SiftAggV6	single:t
+having_date_key_count	Sift Aggregate	single:t
+having_top_n	Sift Aggregate	single:t
+having_with_ties	Sift Aggregate	single:t
+having_rollup_count	Sift Aggregate	single:t
+having_cube_sum	Sift Aggregate	single:t
+having_join_lookup	Sift Aggregate	single:t
+having_window_over_groups	Sift Aggregate	single:t
+having_count_whole_row	Sift Aggregate	single:t
+having_in_cte	Sift Aggregate	single:t,two_level:f:two_arms
+c3_case_else_count	Sift Aggregate	single:t
+c3_case_else_avg_min	Sift Aggregate	single:t
+c3_case_else_value	Sift Aggregate	single:t
+bridge_group_join	Sift Aggregate	single:t
+bridge_group_left	Sift Aggregate	single:t
 bridge_group_distinct	-	single:f:cost
 bridge_group_lateral_exists	-	single:f:other
 bridge_group_lateral_in	-	single:f:other
 bridge_group_lateral_filter	-	single:f:other
 bridge_group_dim_a_cte	-	single:f:cost
 bridge_group_lateral_array	-	single:f:other
-partial_probe_join	SiftAggV6	single:t
-partial_probe_left	SiftAggV6	single:t
-partial_probe_not_implied	SiftAggV6	single:t
+partial_probe_join	Sift Aggregate	single:t
+partial_probe_left	Sift Aggregate	single:t
+partial_probe_not_implied	Sift Aggregate	single:t
 pair_group_lateral_exists	-	single:f:other
 pair_group_lateral_inner	-	single:f:other
 pair_group_lateral_filter	-	single:f:other
@@ -405,71 +405,71 @@ scope_param_array_generic	-	n/a(prepared)
 scope_param_array_nulls	-	n/a(prepared)
 scope_param_null	-	n/a(prepared)
 scope_param_topn_generic	-	n/a(prepared)
-scope_initplan_array	SiftAggV6Scope	scope:t,single:f:cost
-scope_initplan_scalar	SiftAggV6	scope:f:cost,single:f:no_source,single:t
-scope_keytable_in	SiftAggV6	scope:f:cost,single:t
-scope_keytable_exists	SiftAggV6	scope:f:cost,single:t
-scope_keytable_empty	SiftAggV6	scope:f:cost,single:t
-scope_keytable_join_one	SiftAggV6	scope:f:scope,single:t
-scope_keytable_join_null	SiftAggV6	scope:f:scope,single:t
-scope_keytable_join_many	SiftAggV6	scope:f:scope,single:t
-scope_group_key	SiftAggV6	scope:f:scope,single:t
-scope_group_key_status	SiftAggV6	scope:f:scope,single:t
-scope_group_key_keys	SiftAggV6	scope:f:scope,single:t
-scope_group_key_distinct	SiftAggV6	scope:f:scope,single:t
-scope_group_key_topn	SiftAggV6	scope:f:scope,single:t
+scope_initplan_array	Sift Scope Scan	scope:t,single:f:cost
+scope_initplan_scalar	Sift Aggregate	scope:f:cost,single:f:no_source,single:t
+scope_keytable_in	Sift Aggregate	scope:f:cost,single:t
+scope_keytable_exists	Sift Aggregate	scope:f:cost,single:t
+scope_keytable_empty	Sift Aggregate	scope:f:cost,single:t
+scope_keytable_join_one	Sift Aggregate	scope:f:scope,single:t
+scope_keytable_join_null	Sift Aggregate	scope:f:scope,single:t
+scope_keytable_join_many	Sift Aggregate	scope:f:scope,single:t
+scope_group_key	Sift Aggregate	scope:f:scope,single:t
+scope_group_key_status	Sift Aggregate	scope:f:scope,single:t
+scope_group_key_keys	Sift Aggregate	scope:f:scope,single:t
+scope_group_key_distinct	Sift Aggregate	scope:f:scope,single:t
+scope_group_key_topn	Sift Aggregate	scope:f:scope,single:t
 scope_group_key_param	-	n/a(prepared)
-scope_group_key_expr	SiftAggV6	scope:f:scope,single:t
+scope_group_key_expr	Sift Aggregate	scope:f:scope,single:t
 scope_choice_array_one	-	n/a(prepared)
 scope_choice_array_many	-	n/a(prepared)
 scope_choice_pairs_few	-	n/a(prepared)
 scope_choice_pairs_many	-	n/a(prepared)
-scope_pairs_predicate_join	SiftAggV6	scope:f:cost,single:t
-scope_pairs_predicate_in	SiftAggV6Scope	scope:t,single:f:cost
-scope_pairs_predicate_missing	SiftAggV6	scope:f:scope,single:t
-scope_pairs_predicate_in_missing	SiftAggV6	scope:f:scope,single:t
-scope_union_in	SiftAggV6	scope:f:cost,single:t
-scope_union_in_view	SiftAggV6Scope	scope:t,single:f:cost
-scope_union_join_view	SiftAggV6	scope:f:cost,single:t
-scope_union_join_keys	SiftAggV6	scope:f:cost,single:t
-scope_union_join_every_key	SiftAggV6	scope:f:scope,single:t
-scope_union_group_key	SiftAggV6	scope:f:scope,single:t
-scope_union_join_all	SiftAggV6	scope:f:scope,single:t
-scope_union_missing	SiftAggV6	scope:f:scope,single:t
+scope_pairs_predicate_join	Sift Aggregate	scope:f:cost,single:t
+scope_pairs_predicate_in	Sift Scope Scan	scope:t,single:f:cost
+scope_pairs_predicate_missing	Sift Aggregate	scope:f:scope,single:t
+scope_pairs_predicate_in_missing	Sift Aggregate	scope:f:scope,single:t
+scope_union_in	Sift Aggregate	scope:f:cost,single:t
+scope_union_in_view	Sift Scope Scan	scope:t,single:f:cost
+scope_union_join_view	Sift Aggregate	scope:f:cost,single:t
+scope_union_join_keys	Sift Aggregate	scope:f:cost,single:t
+scope_union_join_every_key	Sift Aggregate	scope:f:scope,single:t
+scope_union_group_key	Sift Aggregate	scope:f:scope,single:t
+scope_union_join_all	Sift Aggregate	scope:f:scope,single:t
+scope_union_missing	Sift Aggregate	scope:f:scope,single:t
 scope_union_param	-	n/a(prepared)
-scope_refused_nested_in	SiftAggV6	scope:f:scope,single:t
-scope_refused_not_in	SiftAggV6	scope:f:scope,single:t
-scope_refused_two_in	SiftAggV6	scope:f:scope,single:t
-scope_array_any	SiftAggV6	scope:f:scope,single:t
-scope_array_any_keys	SiftAggV6	scope:f:scope,single:t
-scope_array_any_union	SiftAggV6	scope:f:scope,single:t
-scope_array_limit	SiftAggV6	scope:f:scope,single:t
+scope_refused_nested_in	Sift Aggregate	scope:f:scope,single:t
+scope_refused_not_in	Sift Aggregate	scope:f:scope,single:t
+scope_refused_two_in	Sift Aggregate	scope:f:scope,single:t
+scope_array_any	Sift Aggregate	scope:f:scope,single:t
+scope_array_any_keys	Sift Aggregate	scope:f:scope,single:t
+scope_array_any_union	Sift Aggregate	scope:f:scope,single:t
+scope_array_limit	Sift Aggregate	scope:f:scope,single:t
 scope_array_or	-	scope:f:scope,single:f:cost
-sip_materialize_nl	SiftAggV6	single:t
-sip_materialize_twice	SiftAggV6	single:t
-sip_materialize_semi	SiftAggV6	single:t
+sip_materialize_nl	Sift Aggregate	single:t
+sip_materialize_twice	Sift Aggregate	single:t
+sip_materialize_semi	Sift Aggregate	single:t
 param_rescan_scalar	-	single:f:cost
 param_rescan_max	-	single:f:cost
 param_rescan_exists	-	single:f:cost
-param_rescan_lateral_group	SiftAggV6	single:t
+param_rescan_lateral_group	Sift Aggregate	single:t
 param_rescan_having	-	single:f:cost
-tbl_keyset_desc_first	SiftAggV6	topn:t
-tbl_keyset_desc_next	SiftAggV6	topn:t
-tbl_keyset_desc_entity	SiftAggV6	topn:t
-tbl_group_write_stage	SiftAggV6	single:t
-tbl_pk_range	SiftAggV6	single:t
-search_join_star	SiftScan	index:f:no_source
-search_join_tenant	SiftScan	index:f:no_source
-search_join_topk	SiftScan	index:f:no_source
-distinct_dict_text	SiftAggV6	single:t
-distinct_dict_global	SiftAggV6	single:t
-distinct_wide_types	SiftAggV6	single:t
-distinct_wide_filter	SiftAggV6	single:t
-lateral_jsonb_unnest	SiftAggV6	single:t
+tbl_keyset_desc_first	Sift Ordered Scan	topn:t
+tbl_keyset_desc_next	Sift Ordered Scan	topn:t
+tbl_keyset_desc_entity	Sift Ordered Scan	topn:t
+tbl_group_write_stage	Sift Aggregate	single:t
+tbl_pk_range	Sift Aggregate	single:t
+search_join_star	Sift BM25 Search	index:f:no_source
+search_join_tenant	Sift BM25 Search	index:f:no_source
+search_join_topk	Sift BM25 Search	index:f:no_source
+distinct_dict_text	Sift Aggregate	single:t
+distinct_dict_global	Sift Aggregate	single:t
+distinct_wide_types	Sift Aggregate	single:t
+distinct_wide_filter	Sift Aggregate	single:t
+lateral_jsonb_unnest	Sift Aggregate	single:t
 lateral_jsonb_unnest_filter	-	single:f:where
 lateral_jsonb_unnest_exists	-	single:f:cost
 rls_heap_fetch	-	single:f:other
 rls_indexed_agg	-	single:f:other
 rls_join_dim	-	single:f:other
-scope_union_in@19	SiftAgg	single:t,two_level:f:two_arms
-scope_union_missing@19	SiftAgg	scope:f:scope,single:t,two_level:f:two_arms
+scope_union_in@19	Sift Aggregate	single:t,two_level:f:two_arms
+scope_union_missing@19	Sift Aggregate	scope:f:scope,single:t,two_level:f:two_arms

@@ -22,7 +22,7 @@ CREATE FUNCTION cn_plan(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE line text; plan text := '';
 BEGIN
 	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP plan := plan || line || ' / '; END LOOP;
-	RETURN CASE WHEN plan ~ 'SiftAgg' THEN 'scan' ELSE 'normal' END;
+	RETURN CASE WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'scan' ELSE 'normal' END;
 END $$;
 
 SELECT tag, cn_plan(q) AS plan FROM cn_q ORDER BY tag COLLATE "C";

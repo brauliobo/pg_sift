@@ -1,6 +1,6 @@
--- SiftAggV6 reads uuid, bytea, char(n), name and numeric columns of a sift_table as group keys, COUNT(DISTINCT) arguments, quals and aggregate arguments, with PostgreSQL's equality (the datum
+-- Sift Aggregate reads uuid, bytea, char(n), name and numeric columns of a sift_table as group keys, COUNT(DISTINCT) arguments, quals and aggregate arguments, with PostgreSQL's equality (the datum
 -- decode of the store gives it the values as PostgreSQL holds them). Every check runs the statement on the table and on a heap twin holding the same rows and compares the rows as text (so the
--- padding of a char(n) and the display scale of a numeric(30,5) are compared too); the plan of the table is asserted to be SiftAggV6.
+-- padding of a char(n) and the display scale of a numeric(30,5) are compared too); the plan of the table is asserted to be Sift Aggregate.
 -- requires: build col
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -70,7 +70,7 @@ BEGIN
 	RETURN plan;
 END $$;
 
--- v6: expect SiftAggV6 for the table (true), or another plan (false; NULL: either); the rows of the table and of the heap twin are the same either way
+-- v6: expect Sift Aggregate for the table (true), or another plan (false; NULL: either); the rows of the table and of the heap twin are the same either way
 CREATE FUNCTION same(name text, q text, v6 boolean, as_text boolean DEFAULT true) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE a int; b int; t text; h text; used boolean;
 BEGIN
@@ -84,8 +84,8 @@ BEGIN
 		EXECUTE format('SELECT count(*) FROM ((%s) EXCEPT ALL (%s)) y', h, t) INTO b;
 	END IF;
 	IF a + b > 0 THEN RAISE EXCEPTION 'FAILED %: % rows only in the table, % only in the heap', name, a, b; END IF;
-	used := plan_of(q) LIKE '%SiftAggV6%';
-	IF used IS DISTINCT FROM v6 AND v6 IS NOT NULL THEN RAISE EXCEPTION 'FAILED %: SiftAggV6 %', name, CASE WHEN used THEN 'chosen' ELSE 'not chosen' END; END IF;
+	used := plan_of(q) ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
+	IF used IS DISTINCT FROM v6 AND v6 IS NOT NULL THEN RAISE EXCEPTION 'FAILED %: Sift Aggregate %', name, CASE WHEN used THEN 'chosen' ELSE 'not chosen' END; END IF;
 	RETURN name || ': ok';
 END $$;
 

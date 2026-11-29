@@ -1,4 +1,4 @@
--- SiftAggV6 over the keys of jsonb documents (src/agg/qual/jsonb.c): `doc ? 'k'`, jsonb_exists, jsonb_typeof(doc -> 'k') = 'type' and the `->>` text and float8 cast of a key
+-- Sift Aggregate over the keys of jsonb documents (src/agg/qual/jsonb.c): `doc ? 'k'`, jsonb_exists, jsonb_typeof(doc -> 'k') = 'type' and the `->>` text and float8 cast of a key
 -- are read from the leaves of the index of format major 2, a row whose value the leaf cannot hold from the payload of its exception, and the scope aggregate of a join (src/agg/scope/plan.c)
 -- scans the facts of a scope key when a qual of the facts is not one the cubes tell. Every query is run with the node and without it (sift.enable_agg) and the answers are compared: the
 -- first word says they agree, the second that the plan is the node's, the third how many rows the node read again from the heap and how many scans of the table the plan runs.
@@ -37,7 +37,7 @@ BEGIN
 	EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO a;
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO b;
-	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan LIKE '%SiftAggV6%' THEN 'node' ELSE 'normal' END) || ' ' ||
+	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'node' ELSE 'normal' END) || ' ' ||
 		vetted || ' ' || scans || ' ' || q;
 END $$;
 

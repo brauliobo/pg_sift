@@ -1,5 +1,5 @@
 /*
- * agg/stream.h - GROUP BY of one table over an index of format major 2 whose parts are sorted by the group keys, as a SiftAggV6Stream node (UPPERREL_GROUP_AGG): equal keys are adjacent in the
+ * agg/stream.h - GROUP BY of one table over an index of format major 2 whose parts are sorted by the group keys, as a Sift Streaming Aggregate node (UPPERREL_GROUP_AGG): equal keys are adjacent in the
  * batches the format gives, so agg/stream_exec.h folds a group in the memory of one group and emits it as soon as the key changes: no hash table, no spill, and the groups leave in key order, which
  * the path declares to the planner. One to four keys of int4, int8, date or timestamp, or buckets of a timestamp (date_bin, date_trunc of a fixed unit);
  * count(*), and count, sum, avg, min and max of columns of int2, int4, int8, float8, numeric(p <= 18), date and timestamp, each under its FILTER; HAVING over them stays with the node as its qual. Not chosen under row security.

@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import check  # noqa: E402
 import collect  # noqa: E402
 
-SHAPES = {'sift': 'Custom Scan SiftAgg t', 'btree': 'Index Scan t_ix', 'heap': 'Seq Scan t'}
+SHAPES = {'sift': 'Custom Scan Sift Aggregate t', 'btree': 'Index Scan t_ix', 'heap': 'Seq Scan t'}
 
 
 def shape(structure):

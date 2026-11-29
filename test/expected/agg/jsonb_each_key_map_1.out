@@ -1,4 +1,4 @@
--- jsonb_each and jsonb_each_text over a map a key of the document holds (paths `doc.metrics.* float8`): the members are the keys and values of the map's leaves, in SiftAggV6, on both formats.
+-- jsonb_each and jsonb_each_text over a map a key of the document holds (paths `doc.metrics.* float8`): the members are the keys and values of the map's leaves, in Sift Aggregate, on both formats.
 -- Each statement is run with the node and without it (sift.enable_agg); scan says the plan is the node's and explain_why that its arm was used.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;

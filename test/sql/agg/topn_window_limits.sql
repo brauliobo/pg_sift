@@ -1,5 +1,5 @@
 -- ORDER BY .. LIMIT, window functions over aggregates, pushed aggregates and the limits of a sift_table (the rows W04 W08 W10 W11 W12 W13 W16 W17 W18 W19 W20 L03 L09 of docs/COVERAGE.md): every
--- statement answers the rows the heap answers with sift.enable_agg = off, on a sift_col index, on a sift_table and over the partitions of a table; plan_ok prints t when it ran as SiftAggV6.
+-- statement answers the rows the heap answers with sift.enable_agg = off, on a sift_col index, on a sift_table and over the partitions of a table; plan_ok prints t when it ran as Sift Aggregate.
 -- requires: build col
 SET client_min_messages = warning;
 CREATE EXTENSION IF NOT EXISTS pg_sift;
@@ -55,7 +55,7 @@ CREATE FUNCTION parity(q text) RETURNS boolean LANGUAGE sql AS $$ SELECT rows_of
 CREATE FUNCTION plan_ok(q text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE line text; n int := 0;
 BEGIN
-	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || q LOOP n := n + (line LIKE '%SiftAggV6%')::int; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || q LOOP n := n + (line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)')::int; END LOOP;
 	RETURN n = 1;
 END $$;
 

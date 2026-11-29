@@ -1,5 +1,5 @@
 -- The jsonb element functions over a sift_table (sift.table_set_paths ... doc->items[]->kind text, doc->items[]->score float8): the table keeps the array of a row whole and the scan takes it apart
--- with the function itself, so jsonb_to_recordset, jsonb_array_elements read by members and jsonb_array_elements_text run in SiftAggV6 like unnest(array), on both formats.
+-- with the function itself, so jsonb_to_recordset, jsonb_array_elements read by members and jsonb_array_elements_text run in Sift Aggregate like unnest(array), on both formats.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;

@@ -1,4 +1,4 @@
--- SiftAggV6 over jsonb_to_recordset(index expression -> 'key'): the list of objects that a key of an index expression holds is read from the index (a column of the index is an expression, its leaves
+-- Sift Aggregate over jsonb_to_recordset(index expression -> 'key'): the list of objects that a key of an index expression holds is read from the index (a column of the index is an expression, its leaves
 -- those of the key), the rows whose document the leaves cannot hold are evaluated from the heap row (the expression is evaluated, then the key taken), and the cast of a text element column runs in
 -- PostgreSQL's executor. Each statement runs with the cost settings of the coverage proofs (a page costs 10000) and with sift.enable_agg = off, and the rows must be the same.
 CREATE EXTENSION pg_sift;
@@ -57,8 +57,8 @@ BEGIN
 	SET LOCAL random_page_cost = 10000;
 	SET LOCAL enable_memoize = off;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAggV6)%' THEN engine := 'SiftAggV6'; END IF;
-		IF l LIKE '%Custom Scan (SiftAggV6Two)%' THEN engine := 'SiftAggV6Two'; END IF;
+		IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN engine := 'Sift Aggregate'; END IF;
+		IF l LIKE '%Custom Scan (Sift Two-Level Aggregate)%' THEN engine := 'Sift Two-Level Aggregate'; END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT x::text AS r FROM (%s) x', q);
 	SET LOCAL sift.enable_agg = off;
@@ -112,25 +112,25 @@ INSERT INTO stmts VALUES
 (16, 'SELECT i.category, count(*) FROM ux r, jsonb_to_recordset(coalesce(r.doc, ''{}'') -> ''parts'') AS i(category text, score text) GROUP BY 1'),
 (17, 'SELECT i.category, count(*), sum(i.score) FROM ux r, jsonb_to_recordset(ux_norm(r.doc) -> ''parts'') AS i(category text, score float8) WHERE r.id IN (10, 11, 25) GROUP BY 1');
 SELECT s.id, r.* FROM stmts s, LATERAL same(s.q) r ORDER BY s.id;
- id |    engine    | result_rows | vs_heap 
-----+--------------+-------------+---------
-  1 | SiftAggV6    |          37 |       0
-  2 | SiftAggV6    |          45 |       0
-  3 | SiftAggV6    |           1 |       0
-  4 | SiftAggV6    |           5 |       0
-  5 | SiftAggV6    |         420 |       0
-  6 | SiftAggV6    |          37 |       0
-  7 | SiftAggV6    |          37 |       0
-  8 | SiftAggV6    |          37 |       0
-  9 | SiftAggV6    |           7 |       0
- 10 | SiftAggV6    |          37 |       0
- 11 | SiftAggV6Two |          36 |       0
- 12 | SiftAggV6Two |          36 |       0
- 13 | SiftAggV6    |           4 |       0
- 14 | SiftAggV6    |           5 |       0
- 15 | normal       |           0 |       0
- 16 | normal       |          37 |       0
- 17 | SiftAggV6    |           3 |       0
+ id |          engine          | result_rows | vs_heap 
+----+--------------------------+-------------+---------
+  1 | Sift Aggregate           |          37 |       0
+  2 | Sift Aggregate           |          45 |       0
+  3 | Sift Aggregate           |           1 |       0
+  4 | Sift Aggregate           |           5 |       0
+  5 | Sift Aggregate           |         420 |       0
+  6 | Sift Aggregate           |          37 |       0
+  7 | Sift Aggregate           |          37 |       0
+  8 | Sift Aggregate           |          37 |       0
+  9 | Sift Aggregate           |           7 |       0
+ 10 | Sift Aggregate           |          37 |       0
+ 11 | Sift Two-Level Aggregate |          36 |       0
+ 12 | Sift Two-Level Aggregate |          36 |       0
+ 13 | Sift Aggregate           |           4 |       0
+ 14 | Sift Aggregate           |           5 |       0
+ 15 | normal                   |           0 |       0
+ 16 | normal                   |          37 |       0
+ 17 | Sift Aggregate           |           3 |       0
 (17 rows)
 
 -- values only the heap row gives (statement 17): a score written as a string, a category that is a nested object
@@ -152,15 +152,15 @@ INSERT INTO ux VALUES
 	(1001, 1, NULL, '{"parts": [{"category": "late", "score": "4.5"}, {"category": "late", "score": 6}]}'),
 	(1002, 2, NULL, '{"parts": [{"category": {"deep": [1, 2]}, "score": 1}]}');
 SELECT * FROM same('SELECT i.category, count(*), sum(i.score) FROM ux r, jsonb_to_recordset(ux_norm(r.doc) -> ''parts'') AS i(category text, score float8) GROUP BY 1');
-  engine   | result_rows | vs_heap 
------------+-------------+---------
- SiftAggV6 |          39 |       0
+     engine     | result_rows | vs_heap 
+----------------+-------------+---------
+ Sift Aggregate |          39 |       0
 (1 row)
 
 SELECT * FROM same('SELECT i.category, count(*), sum(CASE WHEN i.score ~ ''^[0-9.]+$'' THEN i.score::float8 END) FROM ux r, jsonb_to_recordset(ux_txt(r.doc) -> ''parts'') AS i(category text, score text) GROUP BY 1');
-  engine   | result_rows | vs_heap 
------------+-------------+---------
- SiftAggV6 |          39 |       0
+     engine     | result_rows | vs_heap 
+----------------+-------------+---------
+ Sift Aggregate |          39 |       0
 (1 row)
 
 -- rows changed after the index was built
@@ -168,13 +168,13 @@ UPDATE ux SET doc = jsonb_build_object('parts', jsonb_build_array(jsonb_build_ob
 DELETE FROM ux WHERE id % 61 = 0;
 INSERT INTO ux SELECT 2000 + i, i % 7, NULL, jsonb_build_object('parts', jsonb_build_array(jsonb_build_object('category', 'new' || i % 3, 'score', i * 0.5))) FROM generate_series(1, 40) i;
 SELECT s.id, r.* FROM stmts s, LATERAL same(s.q) r WHERE s.id IN (1, 2, 8, 11, 12) ORDER BY s.id;
- id |    engine    | result_rows | vs_heap 
-----+--------------+-------------+---------
-  1 | SiftAggV6    |          41 |       0
-  2 | SiftAggV6    |          73 |       0
-  8 | SiftAggV6    |          41 |       0
- 11 | SiftAggV6Two |          40 |       0
- 12 | SiftAggV6Two |          40 |       0
+ id |          engine          | result_rows | vs_heap 
+----+--------------------------+-------------+---------
+  1 | Sift Aggregate           |          41 |       0
+  2 | Sift Aggregate           |          73 |       0
+  8 | Sift Aggregate           |          41 |       0
+ 11 | Sift Two-Level Aggregate |          40 |       0
+ 12 | Sift Two-Level Aggregate |          40 |       0
 (5 rows)
 
 -- an error of the function is the error of the statement, from the index and from the heap alike

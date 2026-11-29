@@ -1,5 +1,5 @@
 /*
- * agg/scope/plan.c - the planning of the scope aggregate of SiftAggV6: `facts f JOIN pairs s ON s.member = f.fk WHERE s.key = K` with count, sum, avg, min and max of the integer, float8 and
+ * agg/scope/plan.c - the planning of the scope aggregate of Sift Aggregate: `facts f JOIN pairs s ON s.member = f.fk WHERE s.key = K` with count, sum, avg, min and max of the integer, float8 and
  * numeric leaves of the summary the relation that keeps the facts holds for the scope (an index of the facts, or the facts themselves when they are a table of a format that keeps one) is the cube
  * of the key K, read without a row of the facts: one tuple for the key, or for every key of the summary when the statement groups by the key without naming one, or for every month of it when it
  * groups by date_trunc('month') of the time leaf. The facts may be limited to a window of whole months of the time leaf and to the rows whose soft-delete leaf is NULL; the pairs may be the relation
@@ -46,7 +46,7 @@
 static Plan *scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 static void scope_refuse(const char *why, bool of_shape);
 
-const CustomPathMethods sift_agg_scope_path_methods = {"SiftAggV6Scope", scope_plan_path, NULL};
+const CustomPathMethods sift_agg_scope_path_methods = {"Sift Scope Summary", scope_plan_path, NULL};
 
 /* The column of the relation that keeps the summary a Var of the facts is: the attribute of a table, the position in the index of an index */
 int

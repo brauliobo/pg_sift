@@ -1,5 +1,5 @@
 /*
- * agg/hybrid/plan.c - the path of SiftHybridScan: a single heap relation with one text query (body @@> 'const' or $1) on a sift index and at least one structured qual, of which a sift_col
+ * agg/hybrid/plan.c - the path of Sift Hybrid Scan: a single heap relation with one text query (body @@> 'const' or $1) on a sift index and at least one structured qual, of which a sift_col
  * index of format major 2 (whole, or partial with a predicate the query implies) decides those agg/hybrid/quals.h names exactly: the others stay as quals of the scan for the heap (a query
  * of the text alone is the text index's own scan). A sift_table is its own store and takes the comparisons and NULL tests of a constant. Nothing else the scan could not serve (a row-level
  * policy, a volatile function, a score in a qual, a join). A parameter in the query or a qual leaves the direction to the executor (SIFT_HYB_ADAPTIVE) when both apply; sift_hybrid_choose
@@ -648,9 +648,9 @@ sift_hybrid_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List
 	return &cs->scan.plan;
 }
 
-const CustomPathMethods sift_hybrid_path_methods = {"SiftHybridScan", sift_hybrid_plan_path, NULL};
+const CustomPathMethods sift_hybrid_path_methods = {"Sift Hybrid Scan", sift_hybrid_plan_path, NULL};
 
-/* ---- SiftHybridAgg: the groups folded from the rows of the store, where the statement is one the hybrid scan serves and its aggregates are those of agg/ ---- */
+/* ---- Sift Hybrid Aggregate: the groups folded from the rows of the store, where the statement is one the hybrid scan serves and its aggregates are those of agg/ ---- */
 
 /* The keys and aggregates of the groups, then the Vars of the rel that the quals read: the executor finds the columns of its quals in the entries of the scan's tlist */
 static List *
@@ -794,7 +794,7 @@ sift_hybrid_agg_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, 
 	return &cs->scan.plan;
 }
 
-static const CustomPathMethods sift_hybrid_agg_path_methods = {"SiftHybridAgg", sift_hybrid_agg_plan_path, NULL};
+static const CustomPathMethods sift_hybrid_agg_path_methods = {"Sift Hybrid Aggregate", sift_hybrid_agg_plan_path, NULL};
 
 static void
 sift_hybrid_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)

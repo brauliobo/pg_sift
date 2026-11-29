@@ -89,7 +89,7 @@ subtest 'with sift.async_maintenance off the writer promotes it itself' => sub {
 
 # whoever looks at the table asks again once the transaction is over: a scan, and a SiftAgg aggregate (which does not scan the table)
 my %readers = ('a table scan' => ['SET sift.enable_agg = off', 'SELECT count(*) FROM s', qr/Seq Scan/],
-			   'a SiftAgg aggregate' => ['SET sift.enable_agg = on', 'SELECT count(*), sum(id) FROM s', qr/SiftAgg/]);
+			   'a SiftAgg aggregate' => ['SET sift.enable_agg = on', 'SELECT count(*), sum(id) FROM s', qr/Custom Scan \(Sift Aggregate\)/]);
 foreach my $reader (sort keys %readers)
 {
 	subtest "a request that found only uncommitted rows is not lost ($reader)" => sub {

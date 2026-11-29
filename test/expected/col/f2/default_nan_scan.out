@@ -23,15 +23,15 @@ CREATE FUNCTION d_nodes(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'SiftAggV6' THEN RETURN btrim(l); END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN RETURN btrim(l); END IF;
 	END LOOP;
-	RETURN 'not SiftAggV6';
+	RETURN 'not Sift Aggregate';
 END $$;
 \set q 'SELECT count(tag) AS tags, min(tag) AS tag, count(score) AS scores, sum(score) AS score_sum, min(length(wide_txt)) AS wide FROM d'
 SELECT d_nodes(:'q');
-         d_nodes         
--------------------------
- Custom Scan (SiftAggV6)
+           d_nodes            
+------------------------------
+ Custom Scan (Sift Aggregate)
 (1 row)
 
 :q;

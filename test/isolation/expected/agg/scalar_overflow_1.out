@@ -13,17 +13,17 @@ step s1prep: BEGIN;
 		  EXPLAIN (COSTS OFF) EXECUTE io;
 		  EXPLAIN (COSTS OFF) EXECUTE jc;
 		  EXPLAIN (COSTS OFF) EXECUTE el;
-QUERY PLAN                   
------------------------------
-Custom Scan (SiftAggV6)      
-  Index: iso_sc_col          
-  Group Keys: grp            
-  Pushed Aggregates: count(*)
+          QUERY PLAN          
+------------------------------
+Custom Scan (Sift Aggregate) 
+            Index: iso_sc_col 
+              Group Keys: grp 
+  Pushed Aggregates: count(*) 
 (4 rows)
 
 QUERY PLAN                                                              
 ------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                 
+Custom Scan (Sift Aggregate)                                            
   Index: iso_sc_col                                                     
   Group Keys: grp                                                       
   Pushed Aggregates: sum(((iso_sc.doc ->> 'v'::text))::double precision)
@@ -40,7 +40,7 @@ GroupAggregate
 
 QUERY PLAN                                                               
 -------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                  
+Custom Scan (Sift Aggregate)                                             
   Index: iso_sc_col                                                      
   Group Keys: grp                                                        
   Pushed Aggregates: avg(((p.value ->> 'score'::text))::double precision)
@@ -96,17 +96,17 @@ step s1prep: BEGIN;
 		  EXPLAIN (COSTS OFF) EXECUTE io;
 		  EXPLAIN (COSTS OFF) EXECUTE jc;
 		  EXPLAIN (COSTS OFF) EXECUTE el;
-QUERY PLAN                   
------------------------------
-Custom Scan (SiftAggV6)      
-  Index: iso_sc_col          
-  Group Keys: grp            
-  Pushed Aggregates: count(*)
+          QUERY PLAN          
+------------------------------
+Custom Scan (Sift Aggregate) 
+            Index: iso_sc_col 
+              Group Keys: grp 
+  Pushed Aggregates: count(*) 
 (4 rows)
 
 QUERY PLAN                                                              
 ------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                 
+Custom Scan (Sift Aggregate)                                            
   Index: iso_sc_col                                                     
   Group Keys: grp                                                       
   Pushed Aggregates: sum(((iso_sc.doc ->> 'v'::text))::double precision)
@@ -123,7 +123,7 @@ GroupAggregate
 
 QUERY PLAN                                                               
 -------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                  
+Custom Scan (Sift Aggregate)                                             
   Index: iso_sc_col                                                      
   Group Keys: grp                                                        
   Pushed Aggregates: avg(((p.value ->> 'score'::text))::double precision)
@@ -148,17 +148,17 @@ step s1prep: BEGIN;
 		  EXPLAIN (COSTS OFF) EXECUTE io;
 		  EXPLAIN (COSTS OFF) EXECUTE jc;
 		  EXPLAIN (COSTS OFF) EXECUTE el;
-QUERY PLAN                   
------------------------------
-Custom Scan (SiftAggV6)      
-  Index: iso_sc_col          
-  Group Keys: grp            
-  Pushed Aggregates: count(*)
+          QUERY PLAN          
+------------------------------
+Custom Scan (Sift Aggregate) 
+            Index: iso_sc_col 
+              Group Keys: grp 
+  Pushed Aggregates: count(*) 
 (4 rows)
 
 QUERY PLAN                                                              
 ------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                 
+Custom Scan (Sift Aggregate)                                            
   Index: iso_sc_col                                                     
   Group Keys: grp                                                       
   Pushed Aggregates: sum(((iso_sc.doc ->> 'v'::text))::double precision)
@@ -175,7 +175,7 @@ GroupAggregate
 
 QUERY PLAN                                                               
 -------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                  
+Custom Scan (Sift Aggregate)                                             
   Index: iso_sc_col                                                      
   Group Keys: grp                                                        
   Pushed Aggregates: avg(((p.value ->> 'score'::text))::double precision)
@@ -208,17 +208,17 @@ step s1prep: BEGIN;
 		  EXPLAIN (COSTS OFF) EXECUTE io;
 		  EXPLAIN (COSTS OFF) EXECUTE jc;
 		  EXPLAIN (COSTS OFF) EXECUTE el;
-QUERY PLAN                   
------------------------------
-Custom Scan (SiftAggV6)      
-  Index: iso_sc_col          
-  Group Keys: grp            
-  Pushed Aggregates: count(*)
+          QUERY PLAN          
+------------------------------
+Custom Scan (Sift Aggregate) 
+            Index: iso_sc_col 
+              Group Keys: grp 
+  Pushed Aggregates: count(*) 
 (4 rows)
 
 QUERY PLAN                                                              
 ------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                 
+Custom Scan (Sift Aggregate)                                            
   Index: iso_sc_col                                                     
   Group Keys: grp                                                       
   Pushed Aggregates: sum(((iso_sc.doc ->> 'v'::text))::double precision)
@@ -235,7 +235,7 @@ GroupAggregate
 
 QUERY PLAN                                                               
 -------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                  
+Custom Scan (Sift Aggregate)                                             
   Index: iso_sc_col                                                      
   Group Keys: grp                                                        
   Pushed Aggregates: avg(((p.value ->> 'score'::text))::double precision)
@@ -260,17 +260,17 @@ step s1prep: BEGIN;
 		  EXPLAIN (COSTS OFF) EXECUTE io;
 		  EXPLAIN (COSTS OFF) EXECUTE jc;
 		  EXPLAIN (COSTS OFF) EXECUTE el;
-QUERY PLAN                   
------------------------------
-Custom Scan (SiftAggV6)      
-  Index: iso_sc_col          
-  Group Keys: grp            
-  Pushed Aggregates: count(*)
+          QUERY PLAN          
+------------------------------
+Custom Scan (Sift Aggregate) 
+            Index: iso_sc_col 
+              Group Keys: grp 
+  Pushed Aggregates: count(*) 
 (4 rows)
 
 QUERY PLAN                                                              
 ------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                 
+Custom Scan (Sift Aggregate)                                            
   Index: iso_sc_col                                                     
   Group Keys: grp                                                       
   Pushed Aggregates: sum(((iso_sc.doc ->> 'v'::text))::double precision)
@@ -287,7 +287,7 @@ GroupAggregate
 
 QUERY PLAN                                                               
 -------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                  
+Custom Scan (Sift Aggregate)                                             
   Index: iso_sc_col                                                      
   Group Keys: grp                                                        
   Pushed Aggregates: avg(((p.value ->> 'score'::text))::double precision)
@@ -326,17 +326,17 @@ step s1prep: BEGIN;
 		  EXPLAIN (COSTS OFF) EXECUTE io;
 		  EXPLAIN (COSTS OFF) EXECUTE jc;
 		  EXPLAIN (COSTS OFF) EXECUTE el;
-QUERY PLAN                   
------------------------------
-Custom Scan (SiftAggV6)      
-  Index: iso_sc_col          
-  Group Keys: grp            
-  Pushed Aggregates: count(*)
+          QUERY PLAN          
+------------------------------
+Custom Scan (Sift Aggregate) 
+            Index: iso_sc_col 
+              Group Keys: grp 
+  Pushed Aggregates: count(*) 
 (4 rows)
 
 QUERY PLAN                                                              
 ------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                 
+Custom Scan (Sift Aggregate)                                            
   Index: iso_sc_col                                                     
   Group Keys: grp                                                       
   Pushed Aggregates: sum(((iso_sc.doc ->> 'v'::text))::double precision)
@@ -353,7 +353,7 @@ GroupAggregate
 
 QUERY PLAN                                                               
 -------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                  
+Custom Scan (Sift Aggregate)                                             
   Index: iso_sc_col                                                      
   Group Keys: grp                                                        
   Pushed Aggregates: avg(((p.value ->> 'score'::text))::double precision)
@@ -385,17 +385,17 @@ step s1prep: BEGIN;
 		  EXPLAIN (COSTS OFF) EXECUTE io;
 		  EXPLAIN (COSTS OFF) EXECUTE jc;
 		  EXPLAIN (COSTS OFF) EXECUTE el;
-QUERY PLAN                   
------------------------------
-Custom Scan (SiftAggV6)      
-  Index: iso_sc_col          
-  Group Keys: grp            
-  Pushed Aggregates: count(*)
+          QUERY PLAN          
+------------------------------
+Custom Scan (Sift Aggregate) 
+            Index: iso_sc_col 
+              Group Keys: grp 
+  Pushed Aggregates: count(*) 
 (4 rows)
 
 QUERY PLAN                                                              
 ------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                 
+Custom Scan (Sift Aggregate)                                            
   Index: iso_sc_col                                                     
   Group Keys: grp                                                       
   Pushed Aggregates: sum(((iso_sc.doc ->> 'v'::text))::double precision)
@@ -412,7 +412,7 @@ GroupAggregate
 
 QUERY PLAN                                                               
 -------------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                  
+Custom Scan (Sift Aggregate)                                             
   Index: iso_sc_col                                                      
   Group Keys: grp                                                        
   Pushed Aggregates: avg(((p.value ->> 'score'::text))::double precision)

@@ -1,5 +1,5 @@
 /*
- * col/f2/cube/test/refresh.c - the scenarios of sift._test_scope_v6 (col/f2/cube/test/core.c) about the refresh of a summary: the nodes of a key that
+ * col/f2/cube/test/refresh.c - the scenarios of sift._test_scope_summary (col/f2/cube/test/core.c) about the refresh of a summary: the nodes of a key that
  * changed are built again and the others copied as they are, the level-0 slices that no node names any more leave the pool, and a compaction of
  * entity parts moves the refs of the nodes that held the old parts.
  */

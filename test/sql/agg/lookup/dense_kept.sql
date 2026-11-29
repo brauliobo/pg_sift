@@ -1,5 +1,5 @@
 -- A joined table no journal vouches for (no index connects to it) is read again by every statement, settled, written, with workers or with the caches off: the
--- Dimension Cache of SiftAggV6 keeps only a journaled parent (docs/ARCHITECTURE.md), and the answers are those of the normal plan.
+-- Dimension Cache of Sift Aggregate keeps only a journaled parent (docs/ARCHITECTURE.md), and the answers are those of the normal plan.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;

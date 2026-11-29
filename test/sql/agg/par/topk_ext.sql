@@ -1,4 +1,4 @@
--- The parallel SiftAggV6 with ORDER BY .. LIMIT of the groups (every participant keeps its best K groups and only those cross the Gather) and with the aggregates whose states are not plain
+-- The parallel Sift Aggregate with ORDER BY .. LIMIT of the groups (every participant keeps its best K groups and only those cross the Gather) and with the aggregates whose states are not plain
 -- accumulators (min and max of text, stddev, variance, bool_or, bool_and): the answers of a parallel run equal the heap's own aggregate, in the order the query asks.
 CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;

@@ -32,68 +32,68 @@ BEGIN
 	EXECUTE format('SELECT coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''') FROM (%s) x', q) INTO a;
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE format('SELECT coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''') FROM (%s) x', q) INTO b;
-	node := coalesce((regexp_match(p, 'Custom Scan \((Sift\w+)\)'))[1], 'none');
+	node := coalesce((regexp_match(p, 'Custom Scan \((Sift [^)]+)\)'))[1], 'none');
 	same := a = b;
 	RETURN NEXT;
 END $$;
 SELECT * FROM check_q($$SELECT ch, count(*) FROM d GROUP BY ch$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT mo, count(*), max(mo) FROM d GROUP BY mo$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT ia, count(*) FROM d GROUP BY ia$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT m, count(*), sum(m), max(m) FROM d GROUP BY m$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT iv, count(*), max(iv) FROM d GROUP BY iv$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT u, count(*) FROM d GROUP BY u$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT grp, bool_or(n > 40), sum(n) FILTER (WHERE n > 40), avg(n) FILTER (WHERE n < 10) FROM d GROUP BY grp$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT grp, count(*) FILTER (WHERE nf > 5 OR iv > interval '1 day'), sum(nf) FILTER (WHERE m > '10.00') FROM d GROUP BY grp$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT grp, count(DISTINCT n) FILTER (WHERE grp > 1), min(nf), max(nf) FROM d GROUP BY grp$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+      node      | same 
+----------------+------
+ Sift Aggregate | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT id, total FROM p ORDER BY total DESC, id LIMIT 5$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+       node        | same 
+-------------------+------
+ Sift Ordered Scan | t
 (1 row)
 
 DROP FUNCTION check_q(text);

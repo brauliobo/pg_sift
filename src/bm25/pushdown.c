@@ -1,6 +1,6 @@
 /*
  * bm25/pushdown.c - bitmap paths for the filter-mask pushdown of the ranked
- * SiftScan (bm25/pushdown.h).
+ * Sift BM25 Search (bm25/pushdown.h).
  *
  * The planner builds a bitmap scan for a relation's restrictions in
  * create_index_paths, which is not exported in pieces. It is run again over the

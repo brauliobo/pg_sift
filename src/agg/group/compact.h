@@ -1,5 +1,5 @@
 /*
- * agg/group/compact.h - the compact group table of SiftAggV6: the groups of a set whose keys are fixed-width integers and whose aggregates are COUNT(*) and the COUNT, SUM and AVG of integer
+ * agg/group/compact.h - the compact group table of Sift Aggregate: the groups of a set whose keys are fixed-width integers and whose aggregates are COUNT(*) and the COUNT, SUM and AVG of integer
  * columns of 32 bits or less (Q15, Q30, Q31, Q32, Q35). A slot is 16, 32 or 64 bytes (the key words, then the count of the rows, then one 64-bit sum for each SUM or AVG), so that finding a group and
  * updating it touch one cache line, where a slot of agg/ht/ht.h and its state block are two or three. The slot is empty when its count is 0. A batch hashes all its rows, then probes with the slot
  * of the row 16 ahead prefetched.

@@ -52,7 +52,7 @@ DECLARE a jsonb; b jsonb; l text; pushed bool := false;
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'true', true);
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		pushed := pushed OR l LIKE '%SiftAgg%';
+		pushed := pushed OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
 	END LOOP;
 	a := kf_rows(q, true);
 	b := kf_rows(q, false);

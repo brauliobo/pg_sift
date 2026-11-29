@@ -1,5 +1,5 @@
 /*
- * agg/stream.c - the path and the node of SiftAggV6Stream. As in v6_window.c the plan's private list describes the node and sift_v6_stream_spec makes the spec of the engine
+ * agg/stream.c - the path and the node of Sift Streaming Aggregate. As in v6_window.c the plan's private list describes the node and sift_v6_stream_spec makes the spec of the engine
  * (agg/stream_exec.h) from it, in the planner to know that the engine runs the query and in the node to run it.
  */
 #include "postgres.h"
@@ -526,7 +526,7 @@ collect(StreamPlan *p)
 	return true;
 }
 
-const CustomPathMethods sift_agg_stream_path_methods = {"SiftAggV6Stream", sift_agg_v6_stream_plan_path, NULL};
+const CustomPathMethods sift_agg_stream_path_methods = {"Sift Streaming Aggregate", sift_agg_v6_stream_plan_path, NULL};
 
 static bool
 stream_try(StreamPlan *p)
@@ -780,7 +780,7 @@ stream_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 }
 
 static const CustomExecMethods stream_exec_methods = {
-	.CustomName = "SiftAggV6Stream",
+	.CustomName = "Sift Streaming Aggregate",
 	.BeginCustomScan = stream_begin,
 	.ExecCustomScan = stream_exec,
 	.EndCustomScan = stream_end,
@@ -798,4 +798,4 @@ stream_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_agg_v6_stream_plan_methods = {"SiftAggV6Stream", stream_create_state};
+const CustomScanMethods sift_agg_v6_stream_plan_methods = {"Sift Streaming Aggregate", stream_create_state};

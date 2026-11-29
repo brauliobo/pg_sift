@@ -105,12 +105,12 @@ SELECT tp_mode(true);
 (1 row)
 
 EXPLAIN (COSTS OFF) SELECT d.k, x.id FROM generate_series(1, 5) d(k) CROSS JOIN LATERAL (SELECT id FROM tp WHERE dev = d.k ORDER BY ts DESC, id LIMIT 3) x;
-                 QUERY PLAN                 
---------------------------------------------
+                 QUERY PLAN                  
+---------------------------------------------
  Nested Loop
    ->  Function Scan on generate_series d
    ->  Limit
-         ->  Custom Scan (SiftAggV6)
+         ->  Custom Scan (Sift Ordered Scan)
                Index: tp_col
                Filters: (dev = $0)
                Top-N: ts DESC, id (limit 3)
@@ -308,7 +308,7 @@ EXPLAIN (COSTS OFF) EXECUTE tp_p(ARRAY[5, 3], 4);
  Nested Loop
    ->  Function Scan on unnest d
    ->  Limit
-         ->  Custom Scan (SiftAggV6)
+         ->  Custom Scan (Sift Ordered Scan)
                Index: tp_col
                Filters: (dev = $0)
                Top-N: ts DESC, id (limit by parameter)

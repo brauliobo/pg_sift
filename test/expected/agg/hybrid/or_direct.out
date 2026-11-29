@@ -1,4 +1,4 @@
--- A text match ORed with structured quals under an aggregate (SIFT_HYB_OR): one SiftHybridAgg folds the rows the quals take from the store, then the matches they do not take from the heap,
+-- A text match ORed with structured quals under an aggregate (SIFT_HYB_OR): one Sift Hybrid Aggregate folds the rows the quals take from the store, then the matches they do not take from the heap,
 -- with no tuple handed to a HashAggregate. Every result is compared with the same query that the hybrid node refuses (a volatile qual is added), and the node is read from EXPLAIN.
 -- The statements run on a sift_col of a heap and on a sift_table, with committed, updated, inserted and deleted rows, and again in the transaction that changed them.
 SET client_min_messages = warning;
@@ -25,7 +25,7 @@ CREATE FUNCTION da_node(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; n text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftHybridAgg\)' THEN n := 'SiftHybridAgg'; END IF;
+		IF l ~ 'Custom Scan \(Sift Hybrid Aggregate\)' THEN n := 'Sift Hybrid Aggregate'; END IF;
 		IF l ~ 'Hybrid Direction: OR' THEN n := n || ' OR'; END IF;
 		IF l ~ 'HashAggregate|GroupAggregate' AND n = 'none' THEN n := 'Aggregate above the scan'; END IF;
 	END LOOP;
@@ -56,44 +56,44 @@ FROM (VALUES
 	(10, 'SELECT count(*), sum(amt) FROM @T WHERE (body @@> ''rareterm'' OR amt > 110.5)')
 ) w(n, w), (VALUES ('da_col'), ('da_tbl')) t(t);
 SELECT n, tbl, (da_same(body)).* FROM da_q ORDER BY n, tbl;
- n  |  tbl   |       node       | rows | diff 
-----+--------+------------------+------+------
-  1 | da_col | SiftHybridAgg OR |    3 |    0
-  1 | da_tbl | SiftHybridAgg OR |    3 |    0
-  2 | da_col | SiftHybridAgg OR |    1 |    0
-  2 | da_tbl | SiftHybridAgg OR |    1 |    0
-  3 | da_col | SiftHybridAgg OR |    2 |    0
-  3 | da_tbl | SiftHybridAgg OR |    2 |    0
-  4 | da_col | SiftHybridAgg OR |    3 |    0
-  4 | da_tbl | SiftHybridAgg OR |    3 |    0
-  5 | da_col | SiftHybridAgg OR |    1 |    0
-  5 | da_tbl | none             |    1 |    0
-  6 | da_col | SiftHybridAgg OR |    3 |    0
-  6 | da_tbl | SiftHybridAgg OR |    3 |    0
-  7 | da_col | SiftHybridAgg OR |    1 |    0
-  7 | da_tbl | SiftHybridAgg OR |    1 |    0
-  8 | da_col | SiftHybridAgg OR |    3 |    0
-  8 | da_tbl | SiftHybridAgg OR |    3 |    0
-  9 | da_col | SiftHybridAgg OR |    3 |    0
-  9 | da_tbl | SiftHybridAgg OR |    3 |    0
- 10 | da_col | SiftHybridAgg OR |    1 |    0
- 10 | da_tbl | SiftHybridAgg OR |    1 |    0
+ n  |  tbl   |           node           | rows | diff 
+----+--------+--------------------------+------+------
+  1 | da_col | Sift Hybrid Aggregate OR |    3 |    0
+  1 | da_tbl | Sift Hybrid Aggregate OR |    3 |    0
+  2 | da_col | Sift Hybrid Aggregate OR |    1 |    0
+  2 | da_tbl | Sift Hybrid Aggregate OR |    1 |    0
+  3 | da_col | Sift Hybrid Aggregate OR |    2 |    0
+  3 | da_tbl | Sift Hybrid Aggregate OR |    2 |    0
+  4 | da_col | Sift Hybrid Aggregate OR |    3 |    0
+  4 | da_tbl | Sift Hybrid Aggregate OR |    3 |    0
+  5 | da_col | Sift Hybrid Aggregate OR |    1 |    0
+  5 | da_tbl | none                     |    1 |    0
+  6 | da_col | Sift Hybrid Aggregate OR |    3 |    0
+  6 | da_tbl | Sift Hybrid Aggregate OR |    3 |    0
+  7 | da_col | Sift Hybrid Aggregate OR |    1 |    0
+  7 | da_tbl | Sift Hybrid Aggregate OR |    1 |    0
+  8 | da_col | Sift Hybrid Aggregate OR |    3 |    0
+  8 | da_tbl | Sift Hybrid Aggregate OR |    3 |    0
+  9 | da_col | Sift Hybrid Aggregate OR |    3 |    0
+  9 | da_tbl | Sift Hybrid Aggregate OR |    3 |    0
+ 10 | da_col | Sift Hybrid Aggregate OR |    1 |    0
+ 10 | da_tbl | Sift Hybrid Aggregate OR |    1 |    0
 (20 rows)
 
 -- the plan is the one node, and EXPLAIN says it folds the OR
 EXPLAIN (COSTS OFF) SELECT region, count(*) FROM da_col WHERE (body @@> 'rareterm' OR tenant = 5) GROUP BY region;
-         QUERY PLAN          
------------------------------
- Custom Scan (SiftHybridAgg)
+             QUERY PLAN              
+-------------------------------------
+ Custom Scan (Sift Hybrid Aggregate)
    Hybrid Direction: OR
    Hybrid Store: sift_col
    Index: da_col_col
 (4 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*), sum(price) FROM da_tbl WHERE (body @@> 'seven' OR tenant = 5);
-         QUERY PLAN          
------------------------------
- Custom Scan (SiftHybridAgg)
+             QUERY PLAN              
+-------------------------------------
+ Custom Scan (Sift Hybrid Aggregate)
    Hybrid Direction: OR
    Hybrid Store: sift_table
 (3 rows)
@@ -105,38 +105,38 @@ UPDATE da_col SET tenant = 5, body = 'moved seven' WHERE id % 1000 = 7;
 UPDATE da_tbl SET tenant = 5, body = 'moved seven' WHERE id % 1000 = 7;
 DELETE FROM da_col WHERE id % 900 = 0;
 SELECT n, tbl, (da_same(body)).* FROM da_q ORDER BY n, tbl;
- n  |  tbl   |       node       | rows | diff 
-----+--------+------------------+------+------
-  1 | da_col | SiftHybridAgg OR |    6 |    0
-  1 | da_tbl | SiftHybridAgg OR |    6 |    0
-  2 | da_col | SiftHybridAgg OR |    1 |    0
-  2 | da_tbl | SiftHybridAgg OR |    1 |    0
-  3 | da_col | SiftHybridAgg OR |   11 |    0
-  3 | da_tbl | SiftHybridAgg OR |   11 |    0
-  4 | da_col | SiftHybridAgg OR |    6 |    0
-  4 | da_tbl | SiftHybridAgg OR |    6 |    0
-  5 | da_col | SiftHybridAgg OR |    1 |    0
-  5 | da_tbl | none             |    1 |    0
-  6 | da_col | SiftHybridAgg OR |    6 |    0
-  6 | da_tbl | SiftHybridAgg OR |    6 |    0
-  7 | da_col | SiftHybridAgg OR |    1 |    0
-  7 | da_tbl | SiftHybridAgg OR |    1 |    0
-  8 | da_col | SiftHybridAgg OR |    3 |    0
-  8 | da_tbl | SiftHybridAgg OR |    3 |    0
-  9 | da_col | SiftHybridAgg OR |    3 |    0
-  9 | da_tbl | SiftHybridAgg OR |    3 |    0
- 10 | da_col | SiftHybridAgg OR |    1 |    0
- 10 | da_tbl | SiftHybridAgg OR |    1 |    0
+ n  |  tbl   |           node           | rows | diff 
+----+--------+--------------------------+------+------
+  1 | da_col | Sift Hybrid Aggregate OR |    6 |    0
+  1 | da_tbl | Sift Hybrid Aggregate OR |    6 |    0
+  2 | da_col | Sift Hybrid Aggregate OR |    1 |    0
+  2 | da_tbl | Sift Hybrid Aggregate OR |    1 |    0
+  3 | da_col | Sift Hybrid Aggregate OR |   11 |    0
+  3 | da_tbl | Sift Hybrid Aggregate OR |   11 |    0
+  4 | da_col | Sift Hybrid Aggregate OR |    6 |    0
+  4 | da_tbl | Sift Hybrid Aggregate OR |    6 |    0
+  5 | da_col | Sift Hybrid Aggregate OR |    1 |    0
+  5 | da_tbl | none                     |    1 |    0
+  6 | da_col | Sift Hybrid Aggregate OR |    6 |    0
+  6 | da_tbl | Sift Hybrid Aggregate OR |    6 |    0
+  7 | da_col | Sift Hybrid Aggregate OR |    1 |    0
+  7 | da_tbl | Sift Hybrid Aggregate OR |    1 |    0
+  8 | da_col | Sift Hybrid Aggregate OR |    3 |    0
+  8 | da_tbl | Sift Hybrid Aggregate OR |    3 |    0
+  9 | da_col | Sift Hybrid Aggregate OR |    3 |    0
+  9 | da_tbl | Sift Hybrid Aggregate OR |    3 |    0
+ 10 | da_col | Sift Hybrid Aggregate OR |    1 |    0
+ 10 | da_tbl | Sift Hybrid Aggregate OR |    1 |    0
 (20 rows)
 
 VACUUM da_col;
 SELECT n, tbl, (da_same(body)).* FROM da_q WHERE tbl = 'da_col' AND n IN (1, 2, 9, 10) ORDER BY n;
- n  |  tbl   |       node       | rows | diff 
-----+--------+------------------+------+------
-  1 | da_col | SiftHybridAgg OR |    6 |    0
-  2 | da_col | SiftHybridAgg OR |    1 |    0
-  9 | da_col | SiftHybridAgg OR |    3 |    0
- 10 | da_col | SiftHybridAgg OR |    1 |    0
+ n  |  tbl   |           node           | rows | diff 
+----+--------+--------------------------+------+------
+  1 | da_col | Sift Hybrid Aggregate OR |    6 |    0
+  2 | da_col | Sift Hybrid Aggregate OR |    1 |    0
+  9 | da_col | Sift Hybrid Aggregate OR |    3 |    0
+ 10 | da_col | Sift Hybrid Aggregate OR |    1 |    0
 (4 rows)
 
 BEGIN;
@@ -144,12 +144,12 @@ INSERT INTO da_col VALUES (40001, 5, 2, 'r1', 3.5, 4.5, 'rareterm inside'), (400
 UPDATE da_col SET body = 'rareterm updated' WHERE id = 10;
 DELETE FROM da_col WHERE id = 20;
 SELECT n, tbl, (da_same(body)).* FROM da_q WHERE tbl = 'da_col' AND n IN (1, 2, 5, 9) ORDER BY n;
- n |  tbl   |       node       | rows | diff 
----+--------+------------------+------+------
- 1 | da_col | SiftHybridAgg OR |    6 |    0
- 2 | da_col | SiftHybridAgg OR |    1 |    0
- 5 | da_col | SiftHybridAgg OR |    1 |    0
- 9 | da_col | SiftHybridAgg OR |    3 |    0
+ n |  tbl   |           node           | rows | diff 
+---+--------+--------------------------+------+------
+ 1 | da_col | Sift Hybrid Aggregate OR |    6 |    0
+ 2 | da_col | Sift Hybrid Aggregate OR |    1 |    0
+ 5 | da_col | Sift Hybrid Aggregate OR |    1 |    0
+ 9 | da_col | Sift Hybrid Aggregate OR |    3 |    0
 (4 rows)
 
 ROLLBACK;

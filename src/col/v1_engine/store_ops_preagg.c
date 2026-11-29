@@ -1,5 +1,5 @@
 /*
- * col/v1_engine/store_ops_preagg.c - SiftAggV6 answering the stored units of a Format 1 index or sift_table from their pre-aggregates (col/v1/store_ops.h SiftV1UnitSink).
+ * col/v1_engine/store_ops_preagg.c - Sift Aggregate answering the stored units of a Format 1 index or sift_table from their pre-aggregates (col/v1/store_ops.h SiftV1UnitSink).
  *
  * The source offers each unit it is about to read. A unit is answered when the statement is one the cubes hold (no key, or one key that is a dimension of the unit's histogram, and aggregates that are
  * counts, sums (of a leaf or of a line of one), least and greatest of the leaves the histogram has measures of, or of the zone of the unit when there is no key, and the distinct values of

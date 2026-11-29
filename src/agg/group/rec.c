@@ -1,5 +1,5 @@
 /*
- * agg/group/rec.c - the groups of SiftAggV6 that come as records, a key and the states of its aggregates (sift_v6_group_fold_rec). A record goes into the group table, which finds the group of its
+ * agg/group/rec.c - the groups of Sift Aggregate that come as records, a key and the states of its aggregates (sift_v6_group_fold_rec). A record goes into the group table, which finds the group of its
  * key and merges the states. The records of a parallel run have no two of one key, so they need no table: sift_v6_group_bulk_begin keeps them as they come, and when the groups are read they are
  * the groups, at the price of the pass that reads them (a table of them costs a probe and a state block for each, and a second pass over the table to read them out). A group table that has groups
  * of its own by then takes them in (v6g_bulk_settle).

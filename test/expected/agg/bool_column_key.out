@@ -10,7 +10,7 @@ SET sift.agg_force = on;
 EXPLAIN (COSTS OFF) SELECT count(*) FROM bk WHERE NOT flag;
           QUERY PLAN           
 -------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    Index: bk_col
    Filters: (flag = false)
    Pushed Aggregates: count(*)
@@ -25,7 +25,7 @@ SELECT count(*) FROM bk WHERE NOT flag;
 EXPLAIN (COSTS OFF) SELECT grp, count(*), sum(id) FROM bk WHERE flag GROUP BY grp ORDER BY grp;
                 QUERY PLAN                 
 -------------------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    Index: bk_col
    Filters: (flag = true)
    Group Keys: grp

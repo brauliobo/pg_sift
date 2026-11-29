@@ -26,7 +26,7 @@ BEGIN
   SELECT count(*) INTO differences FROM ((TABLE r_off EXCEPT ALL TABLE r_on) UNION ALL (TABLE r_on EXCEPT ALL TABLE r_off)) d;
   pushed := false; first_rows := false;
   FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-    pushed := pushed OR l LIKE '%Custom Scan (SiftAgg%';
+    pushed := pushed OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
     first_rows := first_rows OR l ~ '[1-9]\d* first row tables';
   END LOOP;
   DROP TABLE r_off, r_on;

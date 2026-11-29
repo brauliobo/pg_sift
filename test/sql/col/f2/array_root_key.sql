@@ -1,5 +1,5 @@
 -- A document that is an array or a string has no member t, and a path that declares t as an array of elements does not make it have one: jsonb_exists of '[1, 2]' and '"s"' is false
--- through SiftAggV6 and the bitmap scan, as the heap says, while the array that holds the string t and the string t itself (the key as a root) stay true.
+-- through Sift Aggregate and the bitmap scan, as the heap says, while the array that holds the string t and the string t itself (the key as a root) stay true.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;

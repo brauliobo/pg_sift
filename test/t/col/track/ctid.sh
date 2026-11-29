@@ -43,7 +43,7 @@ pages() {
 	sql "$1" "BEGIN; ${!m}" "PREPARE q AS $Q" "EXECUTE q" "$n" "EXECUTE q" "$n" "SELECT 'P:' || pg_relation_size('events', 'vm') / 8192" "COMMIT" |
 		sed -n 's/^P://p' | paste -sd' ' | awk '{print $2 - $1 - $3}'
 }
-planned() { sql "$1" "${MODE_free}" "EXPLAIN (COSTS OFF) $Q" | grep -q SiftAgg; }
+planned() { sql "$1" "${MODE_free}" "EXPLAIN (COSTS OFF) $Q" | grep -q 'Custom Scan (Sift Aggregate)'; }
 agree() { local f=$(ans "$1" free) c=$(ans "$1" checked) o=$(ans "$1" oracle); [[ $f == "$c" && $f == "$o" ]] || { diag "$1: free $f checked $c oracle $o"; return 1; }; }
 saves() { [[ $(pages "$1" free) -lt $(pages "$1" checked) ]]; }
 sound() { agree "$1" && saves "$1"; }

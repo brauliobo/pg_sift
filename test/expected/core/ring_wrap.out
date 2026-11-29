@@ -350,111 +350,111 @@ CREATE INDEX bm_body ON bm USING sift (body);
 ANALYZE bm;
 SELECT format('EXPLAIN (COSTS OFF) SELECT count(*) FROM bm WHERE body @@> ''word%s'' AND tenant < 20', g) FROM generate_series(1, 12) g \gexec
 EXPLAIN (COSTS OFF) SELECT count(*) FROM bm WHERE body @@> 'word1' AND tenant < 20
-             QUERY PLAN             
-------------------------------------
- Aggregate
-   ->  Custom Scan (SiftScan) on bm
-         Index: bm_body
-         Query: 'word1'::text
+                 QUERY PLAN                 
+--------------------------------------------
+ Aggregate                                  
+ ->  Custom Scan (Sift BM25 Search) on bm   
+ Index: bm_body                             
+ Query: 'word1'::text                       
 (4 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM bm WHERE body @@> 'word2' AND tenant < 20
-             QUERY PLAN             
-------------------------------------
- Aggregate
-   ->  Custom Scan (SiftScan) on bm
-         Index: bm_body
-         Query: 'word2'::text
+                 QUERY PLAN                 
+--------------------------------------------
+ Aggregate                                  
+ ->  Custom Scan (Sift BM25 Search) on bm   
+ Index: bm_body                             
+ Query: 'word2'::text                       
 (4 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM bm WHERE body @@> 'word3' AND tenant < 20
-             QUERY PLAN             
-------------------------------------
- Aggregate
-   ->  Custom Scan (SiftScan) on bm
-         Index: bm_body
-         Query: 'word3'::text
+                 QUERY PLAN                 
+--------------------------------------------
+ Aggregate                                  
+ ->  Custom Scan (Sift BM25 Search) on bm   
+ Index: bm_body                             
+ Query: 'word3'::text                       
 (4 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM bm WHERE body @@> 'word4' AND tenant < 20
-             QUERY PLAN             
-------------------------------------
- Aggregate
-   ->  Custom Scan (SiftScan) on bm
-         Index: bm_body
-         Query: 'word4'::text
+                 QUERY PLAN                 
+--------------------------------------------
+ Aggregate                                  
+ ->  Custom Scan (Sift BM25 Search) on bm   
+ Index: bm_body                             
+ Query: 'word4'::text                       
 (4 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM bm WHERE body @@> 'word5' AND tenant < 20
-             QUERY PLAN             
-------------------------------------
- Aggregate
-   ->  Custom Scan (SiftScan) on bm
-         Index: bm_body
-         Query: 'word5'::text
+                 QUERY PLAN                 
+--------------------------------------------
+ Aggregate                                  
+ ->  Custom Scan (Sift BM25 Search) on bm   
+ Index: bm_body                             
+ Query: 'word5'::text                       
 (4 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM bm WHERE body @@> 'word6' AND tenant < 20
-             QUERY PLAN             
-------------------------------------
- Aggregate
-   ->  Custom Scan (SiftScan) on bm
-         Index: bm_body
-         Query: 'word6'::text
+                 QUERY PLAN                 
+--------------------------------------------
+ Aggregate                                  
+ ->  Custom Scan (Sift BM25 Search) on bm   
+ Index: bm_body                             
+ Query: 'word6'::text                       
 (4 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM bm WHERE body @@> 'word7' AND tenant < 20
-             QUERY PLAN             
-------------------------------------
- Aggregate
-   ->  Custom Scan (SiftScan) on bm
-         Index: bm_body
-         Query: 'word7'::text
+                 QUERY PLAN                 
+--------------------------------------------
+ Aggregate                                  
+ ->  Custom Scan (Sift BM25 Search) on bm   
+ Index: bm_body                             
+ Query: 'word7'::text                       
 (4 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM bm WHERE body @@> 'word8' AND tenant < 20
-             QUERY PLAN             
-------------------------------------
- Aggregate
-   ->  Custom Scan (SiftScan) on bm
-         Index: bm_body
-         Query: 'word8'::text
+                 QUERY PLAN                 
+--------------------------------------------
+ Aggregate                                  
+ ->  Custom Scan (Sift BM25 Search) on bm   
+ Index: bm_body                             
+ Query: 'word8'::text                       
 (4 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM bm WHERE body @@> 'word9' AND tenant < 20
-             QUERY PLAN             
-------------------------------------
- Aggregate
-   ->  Custom Scan (SiftScan) on bm
-         Index: bm_body
-         Query: 'word9'::text
+                 QUERY PLAN                 
+--------------------------------------------
+ Aggregate                                  
+ ->  Custom Scan (Sift BM25 Search) on bm   
+ Index: bm_body                             
+ Query: 'word9'::text                       
 (4 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM bm WHERE body @@> 'word10' AND tenant < 20
-             QUERY PLAN             
-------------------------------------
- Aggregate
-   ->  Custom Scan (SiftScan) on bm
-         Index: bm_body
-         Query: 'word10'::text
+                 QUERY PLAN                 
+--------------------------------------------
+ Aggregate                                  
+ ->  Custom Scan (Sift BM25 Search) on bm   
+ Index: bm_body                             
+ Query: 'word10'::text                      
 (4 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM bm WHERE body @@> 'word11' AND tenant < 20
-             QUERY PLAN             
-------------------------------------
- Aggregate
-   ->  Custom Scan (SiftScan) on bm
-         Index: bm_body
-         Query: 'word11'::text
+                 QUERY PLAN                 
+--------------------------------------------
+ Aggregate                                  
+ ->  Custom Scan (Sift BM25 Search) on bm   
+ Index: bm_body                             
+ Query: 'word11'::text                      
 (4 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM bm WHERE body @@> 'word12' AND tenant < 20
-             QUERY PLAN             
-------------------------------------
- Aggregate
-   ->  Custom Scan (SiftScan) on bm
-         Index: bm_body
-         Query: 'word12'::text
+                 QUERY PLAN                 
+--------------------------------------------
+ Aggregate                                  
+ ->  Custom Scan (Sift BM25 Search) on bm   
+ Index: bm_body                             
+ Query: 'word12'::text                      
 (4 rows)
 
 -- the verdicts of eight transactions in a tombstone log

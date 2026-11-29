@@ -1,5 +1,5 @@
 /*
- * agg/sip_scan.c - the path and the node of SiftAggV6Sip, and the wrapper that applies a filter to the batches of a source.
+ * agg/sip_scan.c - the path and the node of Sift Join Filter, and the wrapper that applies a filter to the batches of a source.
  */
 #include "postgres.h"
 
@@ -232,7 +232,7 @@ pushable(RelOptInfo *rel, const SiftV6Input *source)
 	return pushed;
 }
 
-const CustomPathMethods sift_agg_sip_path_methods = {"SiftAggV6Sip", sift_agg_v6_sip_plan_path, NULL};
+const CustomPathMethods sift_agg_sip_path_methods = {"Sift Join Filter", sift_agg_v6_sip_plan_path, NULL};
 
 /* the scan gives the columns of the table, not its system columns (ctid): a condition or output that reads one is the heap's */
 static bool
@@ -581,7 +581,7 @@ sip_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 }
 
 static const CustomExecMethods sip_exec_methods = {
-	.CustomName = "SiftAggV6Sip",
+	.CustomName = "Sift Join Filter",
 	.BeginCustomScan = sip_begin,
 	.ExecCustomScan = sip_exec,
 	.EndCustomScan = sip_end,
@@ -599,4 +599,4 @@ sip_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_agg_v6_sip_plan_methods = {"SiftAggV6Sip", sip_create_state};
+const CustomScanMethods sift_agg_v6_sip_plan_methods = {"Sift Join Filter", sip_create_state};

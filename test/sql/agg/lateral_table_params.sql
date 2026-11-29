@@ -1,4 +1,4 @@
--- A LATERAL sub-select cut to the first or the latest row of a sift_table, keyed by the row it is joined to (an equality or an inequality, a NULL key, a parent with no fact), is read by SiftAggV6 once for each
+-- A LATERAL sub-select cut to the first or the latest row of a sift_table, keyed by the row it is joined to (an equality or an inequality, a NULL key, a parent with no fact), is read by Sift Aggregate once for each
 -- row of the outer table, with the parameters of that row; the rows must be the heap's own (sift.enable_agg = off), on a table of Format 1 and of Format 2.0, with the scans of the heap forced off.
 CREATE EXTENSION pg_sift_test CASCADE;
 SET client_min_messages = warning;
@@ -35,7 +35,7 @@ BEGIN
 	SET LOCAL enable_bitmapscan = off;
 	SET LOCAL enable_indexonlyscan = off;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAggV6%' THEN engine := substring(l FROM 'Custom Scan \((SiftAggV6\w*)\)'); END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN engine := substring(l FROM 'Custom Scan \((Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary))\)'); END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT x::text AS r FROM (%s) x', q);
 	RESET enable_seqscan;

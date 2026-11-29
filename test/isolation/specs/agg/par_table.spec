@@ -1,6 +1,6 @@
 # The participants of a parallel aggregate over a sift_table scan what the snapshot of the leader sees, whenever each of them opened the table: the leader
 # opens and holds on the test gate, the table is maintained and vacuumed (write buffers promoted, tombstones and liveness rewritten), then the workers open and
-# take the items. The aggregate (a grouping of the table, by Parallel Custom Scan (SiftAggV6)) is the heap's at the snapshot. With the item gate every
+# take the items. The aggregate (a grouping of the table, by Parallel Custom Scan (Sift Aggregate)) is the heap's at the snapshot. With the item gate every
 # participant has opened before the table changes.
 # requires: tam gates
 
@@ -31,7 +31,7 @@ setup
 		PERFORM set_config('sift.agg_force', 'on', true);
 		parallel := false;
 		FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-			parallel := parallel OR l ~ 'Parallel Custom Scan \(SiftAggV6\)';
+			parallel := parallel OR l ~ 'Parallel Custom Scan \(Sift Aggregate\)';
 		END LOOP;
 		PERFORM set_config('sift.test_col_open_gate', gate::text, true);
 		PERFORM set_config('sift.test_item_gate', igate::text, true);

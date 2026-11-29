@@ -1,5 +1,5 @@
 /*
- * agg/plan/plan.c - the path of SiftAggV6: an aggregate of one table that has a sift_col index of format major 2 holding every column the query reads. Its WHERE clauses are the
+ * agg/plan/plan.c - the path of Sift Aggregate: an aggregate of one table that has a sift_col index of format major 2 holding every column the query reads. Its WHERE clauses are the
  * quals of the index scan the scan of the index decides on the stored values; the groups are plain columns, the aggregates count, sum, avg, min, max and count(DISTINCT) of one column.
  */
 /* check-memory: allow-allocs every array here follows the keys and aggregates of one statement, not the rows of the table */
@@ -77,7 +77,7 @@ sift_v6_plan_rel(const V6Plan *p)
 	.int_casts = p->ops != NULL && p->ops->jsonb != NULL && p->ops->jsonb->int_casts && (p->members || p->ops->jsonb->exact_values)};
 }
 
-const CustomPathMethods sift_agg_group_path_methods = {"SiftAggV6", sift_agg_v6_plan_path, NULL};
+const CustomPathMethods sift_agg_group_path_methods = {"Sift Aggregate", sift_agg_v6_plan_path, NULL};
 
 static void
 scan_cost(const V6Plan *p, double groups, Cost *startup, Cost *total)
@@ -973,7 +973,7 @@ sift_agg_v6_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List
 		sift_v6_ext_resolve(spec->ext, custom_plans);
 		cs->custom_private = sift_v6_spec_pack(spec);
 	}
-	cs->methods = &sift_agg_v6_plan_methods;
+	cs->methods = spec->rows ? &sift_agg_v6_ordered_plan_methods : &sift_agg_v6_plan_methods;
 	cs->scan.plan.qual = (List *) sift_vn_rewrite_aggs((Node *) lthird(best->custom_private));
 	cs->scan.plan.targetlist = sift_v6_const_keys_output(root, cs->scan.plan.targetlist, cs->custom_scan_tlist, &cs->scan.plan.qual);
 	root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->relid);

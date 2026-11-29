@@ -1,4 +1,4 @@
--- The joins of Custom Scan (SiftAggV6) that look a key up in a relation that may hold it more than once or be any plan: every statement runs on the node and with sift.enable_agg = off,
+-- The joins of Custom Scan (Sift Aggregate) that look a key up in a relation that may hold it more than once or be any plan: every statement runs on the node and with sift.enable_agg = off,
 -- and the rows must be the same. inner, left, right, full, semi and anti joins, an inequality beside the key, VALUES, CTE, sub-select and join-tree dimensions, a composite key,
 -- and the same dimensions under the unnest of a jsonb array; keys and arguments that are expressions of the columns of the joined rows.
 CREATE EXTENSION pg_sift;
@@ -28,8 +28,8 @@ DECLARE l text;
 BEGIN
 	engine := 'normal';
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAggV6)%' THEN engine := 'SiftAggV6'; END IF;
-		IF l LIKE '%SiftAggV6Push%' THEN engine := 'push'; END IF;
+		IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN engine := 'Sift Aggregate'; END IF;
+		IF l LIKE '%Sift Join Key Aggregate%' THEN engine := 'push'; END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT x::text AS r FROM (%s) x', q);
 	SET LOCAL sift.enable_agg = off;
@@ -74,36 +74,36 @@ INSERT INTO stmts VALUES
 -- a key of the joined rows that reads a key of a document of the fact table beside a column of the dimension
 (28, 'SELECT CASE WHEN f.doc ->> ''t'' IS NOT NULL THEN f.doc ->> ''t'' ELSE d.t END, count(*), sum(f.v) FROM f LEFT JOIN d ON d.k = f.k GROUP BY 1');
 SELECT id, (same(q)).* FROM stmts ORDER BY id;
- id |  engine   | result_rows | vs_heap 
-----+-----------+-------------+---------
-  1 | SiftAggV6 |           4 |       0
-  2 | SiftAggV6 |           4 |       0
-  3 | SiftAggV6 |           6 |       0
-  4 | SiftAggV6 |          22 |       0
-  5 | SiftAggV6 |           4 |       0
-  6 | SiftAggV6 |           4 |       0
-  7 | SiftAggV6 |           4 |       0
-  8 | SiftAggV6 |           4 |       0
-  9 | SiftAggV6 |           4 |       0
- 10 | SiftAggV6 |           3 |       0
- 11 | SiftAggV6 |           4 |       0
- 12 | SiftAggV6 |          15 |       0
- 13 | SiftAggV6 |           1 |       0
- 14 | SiftAggV6 |           3 |       0
- 15 | SiftAggV6 |           4 |       0
- 16 | SiftAggV6 |           1 |       0
- 17 | SiftAggV6 |           4 |       0
- 18 | SiftAggV6 |           4 |       0
- 19 | SiftAggV6 |           1 |       0
- 20 | SiftAggV6 |           3 |       0
- 21 | SiftAggV6 |           3 |       0
- 22 | SiftAggV6 |          16 |       0
- 23 | SiftAggV6 |           7 |       0
- 24 | SiftAggV6 |           4 |       0
- 25 | SiftAggV6 |           4 |       0
- 26 | SiftAggV6 |           4 |       0
- 27 | SiftAggV6 |          20 |       0
- 28 | SiftAggV6 |           9 |       0
+ id |     engine     | result_rows | vs_heap 
+----+----------------+-------------+---------
+  1 | Sift Aggregate |           4 |       0
+  2 | Sift Aggregate |           4 |       0
+  3 | Sift Aggregate |           6 |       0
+  4 | Sift Aggregate |          22 |       0
+  5 | Sift Aggregate |           4 |       0
+  6 | Sift Aggregate |           4 |       0
+  7 | Sift Aggregate |           4 |       0
+  8 | Sift Aggregate |           4 |       0
+  9 | Sift Aggregate |           4 |       0
+ 10 | Sift Aggregate |           3 |       0
+ 11 | Sift Aggregate |           4 |       0
+ 12 | Sift Aggregate |          15 |       0
+ 13 | Sift Aggregate |           1 |       0
+ 14 | Sift Aggregate |           3 |       0
+ 15 | Sift Aggregate |           4 |       0
+ 16 | Sift Aggregate |           1 |       0
+ 17 | Sift Aggregate |           4 |       0
+ 18 | Sift Aggregate |           4 |       0
+ 19 | Sift Aggregate |           1 |       0
+ 20 | Sift Aggregate |           3 |       0
+ 21 | Sift Aggregate |           3 |       0
+ 22 | Sift Aggregate |          16 |       0
+ 23 | Sift Aggregate |           7 |       0
+ 24 | Sift Aggregate |           4 |       0
+ 25 | Sift Aggregate |           4 |       0
+ 26 | Sift Aggregate |           4 |       0
+ 27 | Sift Aggregate |          20 |       0
+ 28 | Sift Aggregate |           9 |       0
 (28 rows)
 
 -- the arms of a statement that join the same table (the same columns and conditions, the same keys) read it once: the second node uses the first one's table
@@ -112,7 +112,7 @@ DECLARE l text;
 BEGIN
 	nodes := 0; shared_dimensions := 0;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		nodes := nodes + (l LIKE '%Custom Scan (SiftAggV6)%')::int;
+		nodes := nodes + (l LIKE '%Custom Scan (Sift Aggregate)%')::int;
 		shared_dimensions := shared_dimensions + coalesce(substring(l from 'Shared Dimensions: (\d+)')::int, 0);
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT x::text AS r FROM (%s) x', q);

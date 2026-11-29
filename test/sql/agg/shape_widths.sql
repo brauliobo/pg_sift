@@ -86,7 +86,7 @@ CREATE FUNCTION shape(kind text, n int) RETURNS text LANGUAGE sql AS $$
 	END
 $$;
 
--- width and the default of the legacy engine (combos: the 8 expressions SiftAggV6 computes, SIFT_V6_MAX_DERIVE); SiftAggV6 holds its own widths (src/agg/engine.h),
+-- width and the default of the legacy engine (combos: the 8 expressions Sift Aggregate computes, SIFT_V6_MAX_DERIVE); Sift Aggregate holds its own widths (src/agg/engine.h),
 -- so a row says what it does at and one past that default
 CREATE TABLE widths (kind text, dflt int);
 INSERT INTO widths VALUES

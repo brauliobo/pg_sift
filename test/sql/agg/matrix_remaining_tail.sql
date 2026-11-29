@@ -1,5 +1,5 @@
 -- The last variants of the format matrix that Format 1 pushes and Format 2.0 left to PostgreSQL: ORDER BY .. LIMIT past the Top-N cap. Every statement answers the rows the heap answers with
--- sift.enable_agg = off, on a sift_col index and on a sift_table; plan_ok prints t when it ran as SiftAggV6 (the Top-N node or the aggregate node).
+-- sift.enable_agg = off, on a sift_col index and on a sift_table; plan_ok prints t when it ran as Sift Aggregate (the Top-N node or the aggregate node).
 -- requires: build col
 SET client_min_messages = warning;
 CREATE EXTENSION IF NOT EXISTS pg_sift;
@@ -33,7 +33,7 @@ CREATE FUNCTION parity(q text) RETURNS boolean LANGUAGE sql AS $$ SELECT rows_of
 CREATE FUNCTION plan_ok(q text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE line text; n int := 0;
 BEGIN
-	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || q LOOP n := n + (line LIKE '%SiftAggV6%')::int; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || q LOOP n := n + (line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)')::int; END LOOP;
 	RETURN n >= 1;
 END $$;
 

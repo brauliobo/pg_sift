@@ -1,5 +1,5 @@
 /*
- * agg/engine.h - SiftAggV6, the aggregate scan of an index of format major 2: the rows the scan of col/f2/scan/scan.c accepts (its pruning, its filters on the compressed
+ * agg/engine.h - Sift Aggregate, the aggregate scan of an index of format major 2: the rows the scan of col/f2/scan/scan.c accepts (its pruning, its filters on the compressed
  * chunks, its deletion vectors and pending deletes) are vetted against the heap in batches, decoded to the vectors of agg/vec.h and folded into the groups of agg/ht/ht.h
  * by the kernels of agg/kern/kern.h; one tuple leaves for each group. The planner side adds the path for a single table whose sift_col index of format major 2 holds every
  * column the query reads.
@@ -578,6 +578,7 @@ extern void sift_v6_json_array_length_raise(const char *payload, uint32 len, Mem
 extern int	sift_v6_json_presence(const SiftV6Rel *rel, const Expr *clause);
 
 extern PGDLLIMPORT const CustomScanMethods sift_agg_v6_plan_methods;
+extern PGDLLIMPORT const CustomScanMethods sift_agg_v6_ordered_plan_methods;
 
 /* Prepares the expressions of spec that need the executor (agg/pg_exec.h) under the node ps, which begins: spec.exec */
 extern void sift_v6_exec_begin(SiftV6Spec *spec, struct PlanState *ps);

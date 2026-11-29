@@ -1,4 +1,4 @@
--- A join of a fact table with a small relation on an integer column is answered by the scan of the fact table's index with the values of the small side as a key (SiftAggV6Push). Every shape is
+-- A join of a fact table with a small relation on an integer column is answered by the scan of the fact table's index with the values of the small side as a key (Sift Join Key Aggregate). Every shape is
 -- run with the aggregate on and off and the rows must be the same: an inner join on a key the small side holds once, an inner join that the small side may repeat (no key: PostgreSQL's join stays),
 -- the semi-join of an IN (sub-select), grouped and not, with a filter on the fact and a HAVING, and a small side with no row. The statements the node answered are counted.
 \set ON_ERROR_STOP on
@@ -39,7 +39,7 @@ BEGIN
 			PERFORM set_config('sift.enable_agg', 'on', true);
 			EXECUTE 'SELECT coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''') FROM (' || q || ') x' INTO a;
 			FOR plan IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-				IF plan LIKE '%SiftAggV6Push%' THEN pushed := pushed + 1; END IF;
+				IF plan LIKE '%Sift Join Key Aggregate%' THEN pushed := pushed + 1; END IF;
 			END LOOP;
 			PERFORM set_config('sift.enable_agg', 'off', true);
 			EXECUTE 'SELECT coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''') FROM (' || q || ') x' INTO b;

@@ -1,6 +1,6 @@
 # SERIALIZABLE write skew through the deletion vector a projection reads past: s2 deletes a row of a sift_table and commits, a vacuum folds the delete into the deletion
-# vector of the part while s1 still holds the snapshot that sees the row, and s1 reads the table through its pre-aggregate (SiftAggV6, the dead rows subtracted) or its sort
-# projection (SiftProjSortScan, the dead rows left out; sift.agg_force, which would plan the Top-N node instead, is off for it). s1 read past a delete it does not see,
+# vector of the part while s1 still holds the snapshot that sees the row, and s1 reads the table through its pre-aggregate (Sift Aggregate, the dead rows subtracted) or its sort
+# projection (Sift Projection Scan, the dead rows left out; sift.agg_force, which would plan the Top-N node instead, is off for it). s1 read past a delete it does not see,
 # s2 read what s1 then writes: s1 fails with 40001, as the read of the table does.
 # requires: col
 
@@ -40,7 +40,7 @@ setup
 	DECLARE l text; r text := 'table';
 	BEGIN
 		FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-			IF l ~ 'Custom Scan \(Sift' THEN r := substring(l from 'Custom Scan \((Sift[A-Za-z0-9]+)\)'); END IF;
+			IF l ~ 'Custom Scan \(Sift' THEN r := substring(l from 'Custom Scan \((Sift [^)]+)\)'); END IF;
 			IF l ~ 'Projection: ' THEN r := r || ', ' || trim(l); END IF;
 		END LOOP;
 		RETURN r;

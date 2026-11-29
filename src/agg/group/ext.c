@@ -1,5 +1,5 @@
 /*
- * agg/group/ext.c - the aggregates of agg/group/ext.h in the groups of SiftAggV6: the rows folded into a V6Acc, the states merged when a group is resolved from a spill or a worker, and the
+ * agg/group/ext.c - the aggregates of agg/group/ext.h in the groups of Sift Aggregate: the rows folded into a V6Acc, the states merged when a group is resolved from a spill or a worker, and the
  * Datums they leave as. group.c calls these for the kinds v6g_is_ext names.
  *
  * SV6_COUNT_ROWS counts the rows of a group by the key of the row (unique in the table), each at its first pair: the pairs of a row come one after another, so n is the rows, v0 the key of the

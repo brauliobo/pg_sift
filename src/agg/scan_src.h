@@ -1,5 +1,5 @@
 /*
- * agg/scan_src.h - a relation the node of SiftAggV6 reads, as it opened it: a sift_col index with the keys of its scan, or a sift_table (no index) with the quals its format made of the
+ * agg/scan_src.h - a relation the node of Sift Aggregate reads, as it opened it: a sift_col index with the keys of its scan, or a sift_table (no index) with the quals its format made of the
  * statement's. A partitioned table has one for each live partition.
  */
 #ifndef SIFT_AGG_V6_SCAN_SRC_H

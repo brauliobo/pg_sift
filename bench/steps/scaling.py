@@ -54,7 +54,7 @@ def build(db, parts):
 
 def plan_of(db, gucs, stmt):
     text = psql(db, gucs + ['EXPLAIN (COSTS OFF) ' + stmt], False)[1]
-    return 'SiftAgg' if 'SiftAgg' in text else 'Index Scan' if 'Index Scan' in text else 'Seq Scan' if 'Seq Scan' in text else 'other'
+    return 'SiftAgg' if 'Custom Scan (Sift ' in text else 'Index Scan' if 'Index Scan' in text else 'Seq Scan' if 'Seq Scan' in text else 'other'
 
 
 def server_pid(db):

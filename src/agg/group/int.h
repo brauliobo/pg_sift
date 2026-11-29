@@ -1,5 +1,5 @@
 /*
- * agg/group/int.h - the state of the groups of SiftAggV6 that group.c shares with the files of its operators (group_dist.c: the exact COUNT(DISTINCT), group_filter.c: FILTER (WHERE ..)).
+ * agg/group/int.h - the state of the groups of Sift Aggregate that group.c shares with the files of its operators (group_dist.c: the exact COUNT(DISTINCT), group_filter.c: FILTER (WHERE ..)).
  */
 #ifndef SIFT_AGG_V6_GROUP_INT_H
 #define SIFT_AGG_V6_GROUP_INT_H

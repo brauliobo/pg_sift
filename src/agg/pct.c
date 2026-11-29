@@ -1,5 +1,5 @@
 /*
- * agg/pct.c - percentile_cont in the groups of SiftAggV6 (agg/pct.h).
+ * agg/pct.c - percentile_cont in the groups of Sift Aggregate (agg/pct.h).
  */
 /* check-memory: allow-allocs the chunks of a state follow the rows of one group, which the work_mem of the statement bounds as the sort of PostgreSQL's own aggregate does */
 #include "postgres.h"

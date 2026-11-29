@@ -34,7 +34,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE format('SELECT coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''') FROM (%s) x', q) INTO b;
 	SET LOCAL sift.enable_agg = on;
-	node := coalesce((regexp_match(p, 'Custom Scan \((Sift\w+)\)'))[1], 'none');
+	node := coalesce((regexp_match(p, 'Custom Scan \((Sift [^)]+)\)'))[1], 'none');
 	unnest := coalesce((regexp_match(p, 'Unnest: ([a-z ]+)'))[1], '-');
 	same := a = b;
 	RETURN NEXT;
@@ -48,27 +48,27 @@ BEGIN
 	SET LOCAL sift.enable_agg = off;
 	BEGIN EXECUTE q; EXCEPTION WHEN OTHERS THEN b := SQLERRM; END;
 	SET LOCAL sift.enable_agg = on;
-	node := coalesce((regexp_match(p, 'Custom Scan \((Sift\w+)\)'))[1], 'none');
+	node := coalesce((regexp_match(p, 'Custom Scan \((Sift [^)]+)\)'))[1], 'none');
 	same := a = b;
 	err := left(b, 60);
 	RETURN NEXT;
 END $$;
 SELECT * FROM check_q($$SELECT grp, round(avg((doc -> 'metrics' ->> 'm_a')::float8)::numeric, 3), count(*) FROM j WHERE ts >= date '2024-01-10' GROUP BY 1$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT grp, sum((doc -> 'metrics' ->> 'm_a')::float8), avg((doc -> 'metrics' ->> 'm_b')::float8) FROM j GROUP BY 1$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT count((doc -> 'metrics' ->> 'm_a')::float8), count(*) FROM j$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 -- a member or a path the index does not declare is not on the scan
@@ -85,27 +85,27 @@ SELECT * FROM check_q($$SELECT sum((doc -> 'other' ->> 'm_a')::float8) FROM j$$)
 (1 row)
 
 SELECT * FROM check_q($$SELECT grp, max((doc -> 'metrics' ->> 'm_b')::float8), min((doc -> 'metrics' ->> 'm_b')::float8) FROM j WHERE grp > 1 GROUP BY 1$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT 'a' AS arm, avg((doc -> 'metrics' ->> 'm_a')::float8), count(*) FROM j UNION ALL SELECT 'b', avg((doc -> 'metrics' ->> 'm_b')::float8), count(*) FROM j$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT (doc -> 'metrics' ->> 'm_b')::int AS m, count(*) FROM j GROUP BY 1$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT doc -> 'metrics' ->> 'm_a' AS m, count(*) FROM j GROUP BY 1$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 -- rows the write buffer holds, new versions of rows and deleted ones
@@ -114,37 +114,37 @@ UPDATE j SET doc = '{"metrics": {"m_a": 9.5}}' WHERE id % 50 = 0;
 UPDATE j SET doc = NULL WHERE id % 71 = 0;
 DELETE FROM j WHERE id % 97 = 0;
 SELECT * FROM check_q($$SELECT grp, round(avg((doc -> 'metrics' ->> 'm_a')::float8)::numeric, 3), count(*) FROM j GROUP BY 1$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT grp, sum((doc -> 'metrics' ->> 'm_a')::float8), count(*) FROM j WHERE ts >= date '2024-01-10' GROUP BY 1$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 -- a value the cast to float8 refuses is the error of the heap, a NULL document and a key that is missing are NULL
 UPDATE j SET doc = '{"metrics": {"m_a": "abc"}}' WHERE id = 7;
 SELECT * FROM check_err($$SELECT sum((doc -> 'metrics' ->> 'm_a')::float8) FROM j$$);
-   node    | same |                          err                          
------------+------+-------------------------------------------------------
- SiftAggV6 | t    | invalid input syntax for type double precision: "abc"
+      node      | same |                          err                          
+----------------+------+-------------------------------------------------------
+ Sift Aggregate | t    | invalid input syntax for type double precision: "abc"
 (1 row)
 
 UPDATE j SET doc = '{"metrics": {"m_a": 1e400}}' WHERE id = 7;
 SELECT * FROM check_err($$SELECT sum((doc -> 'metrics' ->> 'm_a')::float8) FROM j$$);
-   node    | same |                             err                              
------------+------+--------------------------------------------------------------
- SiftAggV6 | t    | "10000000000000000000000000000000000000000000000000000000000
+      node      | same |                             err                              
+----------------+------+--------------------------------------------------------------
+ Sift Aggregate | t    | "10000000000000000000000000000000000000000000000000000000000
 (1 row)
 
 UPDATE j SET doc = '{"metrics": {"m_a": 1}}' WHERE id = 7;
 SELECT * FROM check_err($$SELECT sum((doc -> 'metrics' ->> 'm_a')::float8) FROM j$$);
-   node    | same | err  
------------+------+------
- SiftAggV6 | t    | none
+      node      | same | err  
+----------------+------+------
+ Sift Aggregate | t    | none
 (1 row)
 
 -- the arrays: NULL, empty, NULL elements, several dimensions, long strings, an array that is no array, an element that is no object, a value its column cannot hold
@@ -161,50 +161,50 @@ INSERT INTO e SELECT 100 + i, 100 + i, ARRAY['t' || i % 3, 't' || i % 4], ARRAY[
 CREATE INDEX e_col ON e USING sift_col (id, g, tags, nums, items) WITH (paths = 'tags[] text, nums[] int4, items[]{k text, v float8}');
 VACUUM (FREEZE, ANALYZE) e;
 SELECT * FROM check_q($$SELECT u.t, count(*) FROM e CROSS JOIN LATERAL unnest(e.tags) AS u(t) GROUP BY u.t$$);
-   node    |      unnest      | same 
------------+------------------+------
- SiftAggV6 | lateral columnar | t
+      node      |      unnest      | same 
+----------------+------------------+------
+ Sift Aggregate | lateral columnar | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT u.n, count(*), sum(u.n) FROM e LEFT JOIN LATERAL unnest(e.nums) AS u(n) ON true GROUP BY u.n$$);
-   node    |        unnest         | same 
------------+-----------------------+------
- SiftAggV6 | left lateral columnar | t
+      node      |        unnest         | same 
+----------------+-----------------------+------
+ Sift Aggregate | left lateral columnar | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT u.n, count(*) FROM e CROSS JOIN LATERAL unnest(e.nums) AS u(n) WHERE e.id > 100 AND u.n > 2 GROUP BY u.n$$);
-   node    |      unnest      | same 
------------+------------------+------
- SiftAggV6 | lateral columnar | t
+      node      |      unnest      | same 
+----------------+------------------+------
+ Sift Aggregate | lateral columnar | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT r.k, count(*), sum(r.v) FROM e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS r(k text, v float8) GROUP BY r.k$$);
-   node    |      unnest      | same 
------------+------------------+------
- SiftAggV6 | lateral columnar | t
+      node      |      unnest      | same 
+----------------+------------------+------
+ Sift Aggregate | lateral columnar | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT count(*), count(r.k) FROM e LEFT JOIN LATERAL jsonb_to_recordset(e.items) AS r(k text, v float8) ON true WHERE e.id < 8$$);
-   node    |        unnest         | same 
------------+-----------------------+------
- SiftAggV6 | left lateral columnar | t
+      node      |        unnest         | same 
+----------------+-----------------------+------
+ Sift Aggregate | left lateral columnar | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT r.k, sum(r.v) FROM e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS r(k text, v float8) WHERE e.id > 100 AND r.v > 100 GROUP BY r.k$$);
-   node    |      unnest      | same 
------------+------------------+------
- SiftAggV6 | lateral columnar | t
+      node      |      unnest      | same 
+----------------+------------------+------
+ Sift Aggregate | lateral columnar | t
 (1 row)
 
 -- each row of the first kinds alone, then the rows that are in no way an array of objects, one at a time: PostgreSQL's own error, or its answer
-SELECT count(*) AS rows, count(*) FILTER (WHERE c.node = 'SiftAggV6') AS node, count(*) FILTER (WHERE NOT c.same) AS differ
+SELECT count(*) AS rows, count(*) FILTER (WHERE c.node = 'Sift Aggregate') AS node, count(*) FILTER (WHERE NOT c.same) AS differ
 FROM e, LATERAL check_q(format($$SELECT u.t, count(*) FROM e CROSS JOIN LATERAL unnest(e.tags) AS u(t) WHERE e.g = %s GROUP BY u.t$$, e.id)) c WHERE e.id < 8;
  rows | node | differ 
 ------+------+--------
     7 |    7 |      0
 (1 row)
 
-SELECT count(*) AS rows, count(*) FILTER (WHERE c.node = 'SiftAggV6') AS node, count(*) FILTER (WHERE NOT c.same) AS differ
+SELECT count(*) AS rows, count(*) FILTER (WHERE c.node = 'Sift Aggregate') AS node, count(*) FILTER (WHERE NOT c.same) AS differ
 FROM e, LATERAL check_q(format($$SELECT r.k, count(*), sum(r.v) FROM e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS r(k text, v float8) WHERE e.g = %s GROUP BY r.k$$, e.id)) c WHERE e.id < 8;
  rows | node | differ 
 ------+------+--------
@@ -216,20 +216,20 @@ INSERT INTO e VALUES (5000, 5000, '{x}', '{1}', 'null'), (5001, 5001, '{x}', '{1
 	(5008, 5008, '{x}', '{1}', '[{"k": {"x": 1}, "v": 1}]'), (5009, 5009, '{x}', '{1}', '[{"k": "a", "v": 1e400}]'), (5010, 5010, '{x}', '{1}', '[{}]'), (5011, 5011, '{x}', '{1}', '7');
 SELECT e.id, c.node, c.same, c.err FROM e, LATERAL check_err(format($$SELECT r.k, count(*), sum(r.v) FROM e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS r(k text, v float8) WHERE e.g = %s GROUP BY r.k$$, e.id)) c
 WHERE e.id >= 5000 ORDER BY e.id;
-  id  |   node    | same |                             err                              
-------+-----------+------+--------------------------------------------------------------
- 5000 | SiftAggV6 | t    | cannot call jsonb_to_recordset on a non-array
- 5001 | SiftAggV6 | t    | cannot call jsonb_to_recordset on a non-array
- 5002 | SiftAggV6 | t    | cannot call jsonb_to_recordset on a non-array
- 5003 | SiftAggV6 | t    | argument of jsonb_to_recordset must be an array of objects
- 5004 | SiftAggV6 | t    | argument of jsonb_to_recordset must be an array of objects
- 5005 | SiftAggV6 | t    | argument of jsonb_to_recordset must be an array of objects
- 5006 | SiftAggV6 | t    | none
- 5007 | SiftAggV6 | t    | invalid input syntax for type double precision: "abc"
- 5008 | SiftAggV6 | t    | none
- 5009 | SiftAggV6 | t    | "10000000000000000000000000000000000000000000000000000000000
- 5010 | SiftAggV6 | t    | none
- 5011 | SiftAggV6 | t    | cannot call jsonb_to_recordset on a non-array
+  id  |      node      | same |                             err                              
+------+----------------+------+--------------------------------------------------------------
+ 5000 | Sift Aggregate | t    | cannot call jsonb_to_recordset on a non-array
+ 5001 | Sift Aggregate | t    | cannot call jsonb_to_recordset on a non-array
+ 5002 | Sift Aggregate | t    | cannot call jsonb_to_recordset on a non-array
+ 5003 | Sift Aggregate | t    | argument of jsonb_to_recordset must be an array of objects
+ 5004 | Sift Aggregate | t    | argument of jsonb_to_recordset must be an array of objects
+ 5005 | Sift Aggregate | t    | argument of jsonb_to_recordset must be an array of objects
+ 5006 | Sift Aggregate | t    | none
+ 5007 | Sift Aggregate | t    | invalid input syntax for type double precision: "abc"
+ 5008 | Sift Aggregate | t    | none
+ 5009 | Sift Aggregate | t    | "10000000000000000000000000000000000000000000000000000000000
+ 5010 | Sift Aggregate | t    | none
+ 5011 | Sift Aggregate | t    | cannot call jsonb_to_recordset on a non-array
 (12 rows)
 
 -- rows the write buffer holds, new versions and deleted rows, and the rows of the kinds above that are left in the table
@@ -237,28 +237,28 @@ INSERT INTO e SELECT 2000 + i, 2000 + i, ARRAY['w' || i % 3, NULL], ARRAY[i], js
 UPDATE e SET tags = '{u1,u2}', nums = '{9}', items = '[{"k": "u", "v": 7}]' WHERE id % 50 = 0 AND id < 1200;
 DELETE FROM e WHERE id % 61 = 0;
 SELECT * FROM check_q($$SELECT u.t, count(*) FROM e CROSS JOIN LATERAL unnest(e.tags) AS u(t) GROUP BY u.t$$);
-   node    |      unnest      | same 
------------+------------------+------
- SiftAggV6 | lateral columnar | t
+      node      |      unnest      | same 
+----------------+------------------+------
+ Sift Aggregate | lateral columnar | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT u.n, count(*), sum(u.n) FROM e LEFT JOIN LATERAL unnest(e.nums) AS u(n) ON true GROUP BY u.n$$);
-   node    |        unnest         | same 
------------+-----------------------+------
- SiftAggV6 | left lateral columnar | t
+      node      |        unnest         | same 
+----------------+-----------------------+------
+ Sift Aggregate | left lateral columnar | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT r.k, count(*), sum(r.v) FROM e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS r(k text, v float8) WHERE e.id < 5000 GROUP BY r.k$$);
-   node    |      unnest      | same 
------------+------------------+------
- SiftAggV6 | lateral columnar | t
+      node      |      unnest      | same 
+----------------+------------------+------
+ Sift Aggregate | lateral columnar | t
 (1 row)
 
 DELETE FROM e WHERE id >= 5000;
 SELECT * FROM check_q($$SELECT r.k, count(*), sum(r.v) FROM e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS r(k text, v float8) GROUP BY r.k$$);
-   node    |      unnest      | same 
------------+------------------+------
- SiftAggV6 | lateral columnar | t
+      node      |      unnest      | same 
+----------------+------------------+------
+ Sift Aggregate | lateral columnar | t
 (1 row)
 
 -- the JSON type of a key of a document and its values, from the leaf of the key and, for a value the leaf cannot hold (a number under a text key, a string under a float8 key), from the heap row the
@@ -280,96 +280,96 @@ INSERT INTO tp SELECT id, grp, doc FROM t;
 VACUUM FULL tp;
 VACUUM (FREEZE, ANALYZE) t;
 SELECT * FROM check_q($$SELECT count(*) FROM t WHERE jsonb_typeof(doc -> 'm') <> 'number'$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT count(*) FROM t WHERE jsonb_typeof(doc -> 'm') IS NULL$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT count(*) FROM t WHERE jsonb_typeof(doc -> 'm') = 'null' OR grp = 2$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT count(*) FILTER (WHERE jsonb_typeof(doc -> 'm') = 'number') AS nums, count(*) FILTER (WHERE jsonb_typeof(doc -> 'm') IS NULL) AS missing FROM t$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT jsonb_typeof(doc -> 'a') AS ty, count(*) FROM t GROUP BY 1$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT count(*) FROM tp WHERE jsonb_typeof(doc -> 'm') = 'number'$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT jsonb_typeof(doc -> 'm') AS ty, count(*) FROM tp GROUP BY 1$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT doc ->> 'a' AS a, count(*) FROM t GROUP BY 1$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT grp, sum((doc ->> 'm')::float8) FROM t WHERE jsonb_typeof(doc -> 'm') = 'number' GROUP BY 1$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT grp, count(*) FROM t WHERE (doc ->> 'm')::float8 > 100 AND grp IN (0, 1, 5) AND jsonb_typeof(doc -> 'm') = 'number' GROUP BY 1$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 SELECT * FROM check_err($$SELECT sum((doc ->> 'm')::float8) FROM t$$);
-   node    | same |                          err                           
------------+------+--------------------------------------------------------
- SiftAggV6 | t    | invalid input syntax for type double precision: "true"
+      node      | same |                          err                           
+----------------+------+--------------------------------------------------------
+ Sift Aggregate | t    | invalid input syntax for type double precision: "true"
 (1 row)
 
 SELECT * FROM check_err($$SELECT grp, count(*) FROM t WHERE (doc ->> 'm')::float8 > 1 AND grp IN (0, 1) GROUP BY grp$$);
-   node    | same |                          err                           
------------+------+--------------------------------------------------------
- SiftAggV6 | t    | invalid input syntax for type double precision: "true"
+      node      | same |                          err                           
+----------------+------+--------------------------------------------------------
+ Sift Aggregate | t    | invalid input syntax for type double precision: "true"
 (1 row)
 
 INSERT INTO t SELECT 3000 + i, i % 7, jsonb_build_object('m', i * 0.5, 'a', i) FROM generate_series(1, 100) i;
 UPDATE t SET doc = '{"m": "7", "a": false}' WHERE id % 50 = 0;
 DELETE FROM t WHERE id % 97 = 0;
 SELECT * FROM check_q($$SELECT jsonb_typeof(doc -> 'a') AS ty, count(*) FROM t GROUP BY 1$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT grp, count(*) FILTER (WHERE jsonb_typeof(doc -> 'm') = 'string') AS s, count(*) FILTER (WHERE jsonb_typeof(doc -> 'm') IS NULL) AS missing FROM t GROUP BY 1$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT doc ->> 'a' AS a, count(*) FROM t WHERE grp < 3 GROUP BY 1$$);
-   node    | unnest | same 
------------+--------+------
- SiftAggV6 | -      | t
+      node      | unnest | same 
+----------------+--------+------
+ Sift Aggregate | -      | t
 (1 row)
 
 DROP TABLE j, e, t, tp;

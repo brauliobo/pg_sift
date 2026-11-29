@@ -1,7 +1,7 @@
 /*
  * bm25/planner/planner.c - planner side of the index: amcostestimate, the matching of
- * expressions to index keys, and the hooks that add SiftScan (heap-order or
- * ranked) and SiftCount paths. Execution is in bm25/cscan/cscan.c.
+ * expressions to index keys, and the hooks that add Sift BM25 Search (heap-order or
+ * ranked) and Sift BM25 Count paths. Execution is in bm25/cscan/cscan.c.
  */
 #include "postgres.h"
 
@@ -113,7 +113,7 @@ check_partition_scores(RelOptInfo *rel, List *scores)
 					 errhint("Call it on one partition, or use sift.score().")));
 }
 
-/* Is the path a SiftScan, or an Append of them, projected or not? */
+/* Is the path a Sift BM25 Search, or an Append of them, projected or not? */
 static bool
 scans_only(Path *path)
 {
@@ -196,7 +196,7 @@ join_sources_of(PlannerInfo *root)
 	return join_sources;
 }
 
-/* The scores the query reads of the rels under a join that a SiftScan produces */
+/* The scores the query reads of the rels under a join that a Sift BM25 Search produces */
 static List *
 join_scores(PlannerInfo *root, RelOptInfo *joinrel, List *scored)
 {
@@ -688,6 +688,7 @@ sift_planner_init(void)
 	RegisterCustomScanMethods(&sift_count_plan_methods);
 	RegisterCustomScanMethods(&sift_fallback_plan_methods);
 	RegisterCustomScanMethods(&sift_agg_v6_plan_methods);
+	RegisterCustomScanMethods(&sift_agg_v6_ordered_plan_methods);
 	RegisterCustomScanMethods(&sift_agg_v6_join_plan_methods);
 	RegisterCustomScanMethods(&sift_agg_v6_asof_plan_methods);
 	RegisterCustomScanMethods(&sift_agg_v6_push_plan_methods);

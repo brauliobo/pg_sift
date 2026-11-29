@@ -1,4 +1,4 @@
--- A SERIALIZABLE transaction that reads a table through a node of SiftAggV6 holds the read lock of the whole table (a SIReadLock on the relation), as the scan of any table method does: the
+-- A SERIALIZABLE transaction that reads a table through a node of Sift Aggregate holds the read lock of the whole table (a SIReadLock on the relation), as the scan of any table method does: the
 -- writer of another transaction that adds a row the read would have counted is told about it, and one of the two fails with 40001 (two transactions that each sum a group and add a
 -- withdrawal, whose total goes negative, are the write skew). Each statement runs in a transaction of its own and lists the relations it holds the lock of: the table (and the index the
 -- scan read) of a sift_col index and of a sift_table, for the scan of the aggregate, the Top-N, the window and the join of a small side.
@@ -27,7 +27,7 @@ CREATE FUNCTION engine(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text[] := '{}';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan' THEN r := r || substring(l from 'Custom Scan \(([A-Za-z0-9]+)\)'); END IF;
+		IF l ~ 'Custom Scan' THEN r := r || substring(l from 'Custom Scan \((Sift [^)]+)\)'); END IF;
 	END LOOP;
 	RETURN coalesce(nullif(array_to_string(r, ','), ''), 'normal');
 END $$;

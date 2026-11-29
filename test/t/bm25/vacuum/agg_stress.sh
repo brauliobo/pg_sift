@@ -29,7 +29,7 @@ sql vg "CREATE EXTENSION pg_sift" "CREATE TABLE st (id serial, body text, cat te
 	EXECUTE 'SELECT string_agg(cat || ''='' || c || ''/'' || s, '','' ORDER BY cat) FROM (SELECT cat, count(*) c, sum(n) s FROM st WHERE body ~ ''(^| )x7( |\$)'' GROUP BY cat) g' INTO b;
 	IF a IS DISTINCT FROM b THEN INSERT INTO diffs VALUES (a, b); END IF;
 END \$\$" >/dev/null || bail "setup failed"
-check "the aggregate runs as SiftAgg with the search" test "$(sql vg "SET enable_seqscan = off" "SET sift.enable_scan = off" "EXPLAIN (COSTS OFF) SELECT cat, count(*) FROM st WHERE body @@> 'x7' GROUP BY cat" | grep -c "SiftAgg")" == 1
+check "the aggregate runs as SiftAgg with the search" test "$(sql vg "SET enable_seqscan = off" "SET sift.enable_scan = off" "EXPLAIN (COSTS OFF) SELECT cat, count(*) FROM st WHERE body @@> 'x7' GROUP BY cat" | grep -c 'Custom Scan (Sift Aggregate)')" == 1
 
 # a testing build also sleeps up to a millisecond before each read of the map, which widens the window the aggregate has to be wrong in
 printf '%s\n' "LOAD 'pg_sift';" "SELECT current_setting('sift.test_vis_jitter_us', true) IS NOT NULL AS jit \\gset" '\if :jit' 'SET sift.test_vis_jitter_us = 1000;' '\endif' \

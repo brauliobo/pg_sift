@@ -1,5 +1,5 @@
 /*
- * agg/plan/hybrid.c - what a scan that brings its own rows asks of the planner of SiftAggV6: the aggregate compiled without its quals (agg/hybrid/plan.c), sift.score(ctid) as the argument of an
+ * agg/plan/hybrid.c - what a scan that brings its own rows asks of the planner of Sift Aggregate: the aggregate compiled without its quals (agg/hybrid/plan.c), sift.score(ctid) as the argument of an
  * aggregate, and the text query of the statement (body @@> 'q') read from the quals for the intake of its hits as bridges (v6_text.c).
  */
 #include "postgres.h"

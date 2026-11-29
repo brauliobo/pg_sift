@@ -1,5 +1,5 @@
 /*
- * agg/par/pinrun.h - a grouped aggregation of SiftAggV6 whose every group the compute threads of the backend (core/par/pool.h) deliver, run over the granules the scan hands over (core/par/pin.h):
+ * agg/par/pinrun.h - a grouped aggregation of Sift Aggregate whose every group the compute threads of the backend (core/par/pool.h) deliver, run over the granules the scan hands over (core/par/pin.h):
  * the one driver that the time-bucket (par/tseries.h), star-join (par/star.h) and unnest (par/unnest.h) operators plug into.
  *
  * An operator says what a thread does with a granule (fill: pure C, a batch of key and argument words for agg/par/group.h) and what the leader does with each group the threads

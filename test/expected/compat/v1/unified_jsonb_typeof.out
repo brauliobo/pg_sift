@@ -46,7 +46,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE format('SELECT coalesce(string_agg(r::text, E''\n'' ORDER BY r::text), '''') FROM (%s) r', q) INTO y;
 	SET LOCAL sift.enable_agg = on;
-	node := coalesce((regexp_match(p, 'Custom Scan \((Sift\w+)\)'))[1], 'none');
+	node := coalesce((regexp_match(p, 'Custom Scan \((Sift [^)]+)\)'))[1], 'none');
 	same := x = y;
 	RETURN NEXT;
 END $$;
@@ -75,52 +75,52 @@ INSERT INTO stmts VALUES
 	(21, $$SELECT count(*) FROM @T WHERE jsonb_typeof(doc -> 'tag') = 'string' OR jsonb_typeof(doc -> 'parts') = 'object'$$),
 	(22, $$SELECT count(*) FILTER (WHERE jsonb_typeof(doc -> 'parts') = 'array') FROM @T WHERE grp = 2$$);
 SELECT t, n, (check_q(replace(q, '@T', t))).* FROM unnest(ARRAY['d1', 'd2']) t, stmts ORDER BY t, n;
- t  | n  |   node    | same 
-----+----+-----------+------
- d1 |  1 | SiftAggV6 | t
- d1 |  2 | SiftAggV6 | t
- d1 |  3 | SiftAggV6 | t
- d1 |  4 | SiftAggV6 | t
- d1 |  5 | SiftAggV6 | t
- d1 |  6 | SiftAggV6 | t
- d1 |  7 | SiftAggV6 | t
- d1 |  8 | SiftAggV6 | t
- d1 |  9 | SiftAggV6 | t
- d1 | 10 | none      | t
- d1 | 11 | none      | t
- d1 | 12 | SiftAggV6 | t
- d1 | 13 | SiftAggV6 | t
- d1 | 14 | SiftAggV6 | t
- d1 | 15 | SiftAggV6 | t
- d1 | 16 | SiftAggV6 | t
- d1 | 17 | SiftAggV6 | t
- d1 | 18 | none      | t
- d1 | 19 | none      | t
- d1 | 20 | SiftAggV6 | t
- d1 | 21 | none      | t
- d1 | 22 | SiftAggV6 | t
- d2 |  1 | none      | t
- d2 |  2 | none      | t
- d2 |  3 | none      | t
- d2 |  4 | none      | t
- d2 |  5 | none      | t
- d2 |  6 | none      | t
- d2 |  7 | none      | t
- d2 |  8 | SiftAggV6 | t
- d2 |  9 | SiftAggV6 | t
- d2 | 10 | none      | t
- d2 | 11 | none      | t
- d2 | 12 | none      | t
- d2 | 13 | none      | t
- d2 | 14 | none      | t
- d2 | 15 | SiftAggV6 | t
- d2 | 16 | none      | t
- d2 | 17 | none      | t
- d2 | 18 | none      | t
- d2 | 19 | none      | t
- d2 | 20 | SiftAggV6 | t
- d2 | 21 | none      | t
- d2 | 22 | none      | t
+ t  | n  |      node      | same 
+----+----+----------------+------
+ d1 |  1 | Sift Aggregate | t
+ d1 |  2 | Sift Aggregate | t
+ d1 |  3 | Sift Aggregate | t
+ d1 |  4 | Sift Aggregate | t
+ d1 |  5 | Sift Aggregate | t
+ d1 |  6 | Sift Aggregate | t
+ d1 |  7 | Sift Aggregate | t
+ d1 |  8 | Sift Aggregate | t
+ d1 |  9 | Sift Aggregate | t
+ d1 | 10 | none           | t
+ d1 | 11 | none           | t
+ d1 | 12 | Sift Aggregate | t
+ d1 | 13 | Sift Aggregate | t
+ d1 | 14 | Sift Aggregate | t
+ d1 | 15 | Sift Aggregate | t
+ d1 | 16 | Sift Aggregate | t
+ d1 | 17 | Sift Aggregate | t
+ d1 | 18 | none           | t
+ d1 | 19 | none           | t
+ d1 | 20 | Sift Aggregate | t
+ d1 | 21 | none           | t
+ d1 | 22 | Sift Aggregate | t
+ d2 |  1 | none           | t
+ d2 |  2 | none           | t
+ d2 |  3 | none           | t
+ d2 |  4 | none           | t
+ d2 |  5 | none           | t
+ d2 |  6 | none           | t
+ d2 |  7 | none           | t
+ d2 |  8 | Sift Aggregate | t
+ d2 |  9 | Sift Aggregate | t
+ d2 | 10 | none           | t
+ d2 | 11 | none           | t
+ d2 | 12 | none           | t
+ d2 | 13 | none           | t
+ d2 | 14 | none           | t
+ d2 | 15 | Sift Aggregate | t
+ d2 | 16 | none           | t
+ d2 | 17 | none           | t
+ d2 | 18 | none           | t
+ d2 | 19 | none           | t
+ d2 | 20 | Sift Aggregate | t
+ d2 | 21 | none           | t
+ d2 | 22 | none           | t
 (44 rows)
 
 -- the counts themselves, of the table on Format 1 against the heap

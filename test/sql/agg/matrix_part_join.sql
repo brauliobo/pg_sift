@@ -1,5 +1,5 @@
 -- A partitioned fact table, whose partitions are sift_tables and heaps with a sift_col index, joined to a dimension (inner, left, right, full, semi and anti join, in either order, with a key held more than
--- once, a filter that prunes partitions, an empty partition) is one SiftAggV6 over its partitions, and so are SELECT DISTINCT and SELECT DISTINCT ON of the partitioned table and SELECT DISTINCT of a
+-- once, a filter that prunes partitions, an empty partition) is one Sift Aggregate over its partitions, and so are SELECT DISTINCT and SELECT DISTINCT ON of the partitioned table and SELECT DISTINCT of a
 -- dimension's column over the join. Every answer is the heap twin's, which has the same rows and no sift relation. A key or an argument computed from columns of a join is the computed value.
 -- Every check prints t.
 -- requires: build col
@@ -94,7 +94,7 @@ INSERT INTO cases VALUES
 	('distinct of the partitions over a full join', 'SELECT DISTINCT d.kind, f.k FROM @P f FULL JOIN pd d ON d.id = f.k');
 
 SELECT name, parity(q) AS same_as_heap FROM cases ORDER BY name;
-SELECT name, plan_has(q, 'Custom Scan (SiftAggV6') AS served_by_agg_v6 FROM cases ORDER BY name;
+SELECT name, plan_has(q, CASE name WHEN 'distinct on' THEN 'Custom Scan (Sift Distinct On)' ELSE 'Custom Scan (Sift Aggregate)' END) AS served_by_agg_v6 FROM cases ORDER BY name;
 SELECT name, plan_has(q, 'Partitions: ') AS reads_the_partitions FROM cases WHERE q LIKE '%@P%' AND name <> 'distinct on' ORDER BY name;
 
 DROP TABLE cases, pf, ph, pc, pch, pd, pdup, pd2;

@@ -1,7 +1,7 @@
--- A numeric NaN is not NULL under SiftAggV6Window: over a sift_col index the window functions over a numeric(p, s) column answer as the heap does -- sum, avg, min, max, the variances, lag, lead and
+-- A numeric NaN is not NULL under Sift Window: over a sift_col index the window functions over a numeric(p, s) column answer as the heap does -- sum, avg, min, max, the variances, lag, lead and
 -- first_value fold or hand back the NaN, count counts it, an ORDER BY puts it above every value (and first in a descending order) with the NaN rows of a partition as peers of each other -- in the three ways the
 -- node makes its partitions (the parts sorted by the keys and the order, by the keys only, by neither). A numeric(30, 4), an unconstrained numeric (NaN, +-Infinity, 40 digits) and the functions the node
--- does not take stay with PostgreSQL and answer the same, on a sift_col index and on a sift_table. Every check prints t; plan_ok prints t when the statement ran as SiftAggV6Window.
+-- does not take stay with PostgreSQL and answer the same, on a sift_col index and on a sift_table. Every check prints t; plan_ok prints t when the statement ran as Sift Window.
 -- requires: build col
 SET client_min_messages = warning;
 CREATE EXTENSION IF NOT EXISTS pg_sift;
@@ -60,8 +60,8 @@ $$ SELECT sift_helpers.same_rows(replace(q, '@T', 'wr'), replace(q, '@T', 'wh'))
 CREATE FUNCTION plan_ok(q text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE line text; n int := 0;
 BEGIN
-	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'wr') LOOP n := n + (line LIKE '%SiftAggV6Window%')::int; END LOOP;
-	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'wg') LOOP n := n + (line LIKE '%SiftAggV6Window%')::int; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'wr') LOOP n := n + (line LIKE '%Sift Window%')::int; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'wg') LOOP n := n + (line LIKE '%Sift Window%')::int; END LOOP;
 	RETURN n = 2;
 END $$;
 -- the partitions of a sorted window (wg: the parts are sorted by grp and id), of the sort of each partition (wg, ORDER BY n) and of the regroup (wr: the parts are sorted by id)

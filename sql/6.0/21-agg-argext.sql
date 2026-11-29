@@ -1,6 +1,6 @@
 -- sift.arg_max(val, cmp) and sift.arg_min(val, cmp): the val of the row with the greatest (least) cmp, as ClickHouse's argMax and argMin. A row whose cmp is NULL is ignored; a NULL val on the winning row
 -- is the result; a group with no row that has a cmp gives NULL. cmp is compared in the btree order of its type under the collation of the call, so it may be any type that has one (and is not the type of val).
--- The aggregates are ordinary PARALLEL SAFE aggregates, so a query that SiftAggV6 does not take (or SET sift.enable_agg = off) gives the same answer from the heap; SiftAggV6 folds them in its vector loops.
+-- The aggregates are ordinary PARALLEL SAFE aggregates, so a query that Sift Aggregate does not take (or SET sift.enable_agg = off) gives the same answer from the heap; Sift Aggregate folds them in its vector loops.
 --
 -- cmp is anycompatible, not anyelement: arg_max(name, created_at) is the use, and with both anyelement the two arguments would have to be of one type.
 

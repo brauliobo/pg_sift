@@ -60,7 +60,7 @@ setup
 		PERFORM set_config('sift.test_par_gate', 'off', true);
 		EXECUTE 'EXPLAIN (COSTS OFF, TIMING OFF, SUMMARY OFF, ANALYZE, FORMAT JSON) ' || q INTO p;
 		parallel := coalesce(jsonb_path_query_first(p, '$.**."Workers Launched"')::text::int, 0) > 0;
-		v6 := p::text LIKE '%SiftAggV6%';
+		v6 := p::text ~ '"Custom Plan Provider": "Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)"';
 		PERFORM set_config('sift.enable_agg', 'off', true);
 		EXECUTE 'SELECT count(*) || '':'' || sum(v) FROM iso_sp s WHERE s.dim_a_id IN (SELECT dim_a_id FROM iso_sp_pairs s2 WHERE group_id = 3)' INTO b;
 		agree := a = b;

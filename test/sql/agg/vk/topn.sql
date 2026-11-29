@@ -1,4 +1,4 @@
--- The top-N of the 6.0 node (SiftAggV6TopN) on the Vulkan device: the best rows of the parts the device reads and the tournament of the CPU over the rest (the slab, the parts
+-- The top-N of the 6.0 node (Sift Top-N) on the Vulkan device: the best rows of the parts the device reads and the tournament of the CPU over the rest (the slab, the parts
 -- the device refuses) must give the rows the tournament gives alone, the rows of the aggregate engine and the rows of the heap. The test prints only whether they agree, so the output
 -- is the same on a build without the backend, on one without a device, and on one with a device; EXPLAIN says whether the device ran. The WARNINGs of sift.gpu = on are not shown.
 CREATE EXTENSION pg_sift;
@@ -57,7 +57,7 @@ BEGIN
 	RETURN false;
 END $$;
 
-SELECT explained($$SELECT id, a FROM gn ORDER BY a DESC LIMIT 25$$, false, 'SiftAggV6TopN') AS node_chosen;
+SELECT explained($$SELECT id, a FROM gn ORDER BY a DESC LIMIT 25$$, false, 'Sift Top-N') AS node_chosen;
 SELECT explained($$SELECT id, a FROM gn ORDER BY a DESC LIMIT 25$$, true, 'GPU:') AS gpu_reported;
 
 -- whole numbers, dates and instants, both directions, an offset, a filter

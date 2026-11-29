@@ -123,7 +123,7 @@ sift_distinct_row_key(SiftDistinctKey *k, int ncols, const Oid *typids, const Da
 				break;
 			default:
 				ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("count distinct: no exact key for type %u", typids[c]),
-								errhint("Plan the query without SiftAggV6 (SET sift.enable_agg = off).")));
+								errhint("Plan the query without Sift Aggregate (SET sift.enable_agg = off).")));
 		}
 	}
 }

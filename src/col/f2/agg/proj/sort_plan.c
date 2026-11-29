@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/proj/sort_plan.c - the path and the node of SiftProjSortScan (col/f2/agg/proj/sort_plan.h).
+ * col/f2/agg/proj/sort_plan.c - the path and the node of Sift Projection Scan (col/f2/agg/proj/sort_plan.h).
  */
 /* check-memory: allow-allocs every array here follows the columns and quals of one statement, not the rows of the table */
 #include "postgres.h"
@@ -961,7 +961,7 @@ sort_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 }
 
 static const CustomExecMethods sort_exec_methods = {
-	.CustomName = "SiftProjSortScan",
+	.CustomName = "Sift Projection Scan",
 	.BeginCustomScan = sort_begin,
 	.ExecCustomScan = sort_exec,
 	.EndCustomScan = sort_end,
@@ -979,8 +979,8 @@ sort_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-static const CustomPathMethods sort_path_methods = {"SiftProjSortScan", sort_plan_path, NULL};
-static const CustomScanMethods sort_plan_methods = {"SiftProjSortScan", sort_create_state};
+static const CustomPathMethods sort_path_methods = {"Sift Projection Scan", sort_plan_path, NULL};
+static const CustomScanMethods sort_plan_methods = {"Sift Projection Scan", sort_create_state};
 
 void
 sift_v6_proj_sort_plan_init(void)

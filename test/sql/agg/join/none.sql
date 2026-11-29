@@ -35,7 +35,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	units := -1;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftAgg' THEN units := greatest(units, 0); END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN units := greatest(units, 0); END IF;
 		IF l ~ '^\s+Granules: scanned=' THEN units := units + sign(substring(l from 'scanned=(\d+)')::bigint); END IF;
 	END LOOP;
 	DROP TABLE r_on, r_off;

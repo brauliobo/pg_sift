@@ -1,4 +1,4 @@
--- A Sort of many rows over the groups of a scan is done by a SiftSort node: the distinct values of each sort key are sorted once with the comparator of the key
+-- A Sort of many rows over the groups of a scan is done by a Sift Sort node: the distinct values of each sort key are sorted once with the comparator of the key
 -- (its sort operator, collation and nulls order), and the rows by the ranks. The rows come out in the order of the Sort they replace, for text, numeric, float, date
 -- and expression keys, DESC, NULLS FIRST and LAST, ties, a scroll cursor read backwards, a merge join, a rescan, with workers, and the Sort under a Limit stays.
 CREATE EXTENSION pg_sift;
@@ -31,14 +31,14 @@ BEGIN
 	RETURN r;
 END $$;
 
--- whether the plan of the statement has a SiftSort node, and a Sort
+-- whether the plan of the statement has a Sift Sort node, and a Sort
 CREATE FUNCTION r_plan(q text, workers int) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text[] := '{}';
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	PERFORM set_config('max_parallel_workers_per_gather', workers::text, true);
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftSort\)' THEN r := r || 'SiftSort'::text; ELSIF l ~ '^\s*(-> +)?Sort$' THEN r := r || 'Sort'::text; END IF;
+		IF l ~ 'Custom Scan \(Sift Sort\)' THEN r := r || 'Sift Sort'::text; ELSIF l ~ '^\s*(-> +)?Sort$' THEN r := r || 'Sort'::text; END IF;
 	END LOOP;
 	RETURN CASE WHEN cardinality(r) = 0 THEN 'none' ELSE array_to_string(r, ' ') END;
 END $$;
@@ -63,7 +63,7 @@ INSERT INTO r_q VALUES
 -- the group keys alone are ordered by the scan itself: the same shapes behind a measure, so that the Sort stays
 INSERT INTO r_q SELECT n + 100, replace(q, 'ORDER BY ', 'ORDER BY count(*) % 3, ') FROM r_q WHERE n BETWEEN 2 AND 8;
 
--- every shape: a SiftSort in the plan (a Sort when the node is not offered), and the rows equal to the normal plan's, without and with workers
+-- every shape: a Sift Sort in the plan (a Sort when the node is not offered), and the rows equal to the normal plan's, without and with workers
 SELECT n, r_plan(q, 0) plan_serial, r_sum(q, true, 0) = r_sum(q, false, 0) same_serial, r_sum(q, true, 3) = r_sum(q, false, 0) same_workers FROM r_q ORDER BY n;
 SELECT n, r_plan(q, 3) plan_workers FROM r_q ORDER BY n;
 

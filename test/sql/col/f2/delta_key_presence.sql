@@ -1,6 +1,6 @@
 -- An UPDATE of a document of a row of a published part is a column delta record when it changes few leaves. A key the UPDATE added or removed, a promoted value it moved out of the
 -- range of the zone, and a sort value it moved past the zone of a granule must be decided on the new row, not on the zones of the part: the rows are those of the heap twin the same
--- UPDATEs ran on: ? through the bitmap scan and SiftAggV6, a promoted leaf and the top-N of 40 tenants through SiftAggV6, and ?|, ?&, @>, @? as the heap decides them.
+-- UPDATEs ran on: ? through the bitmap scan and Sift Aggregate, a promoted leaf and the top-N of 40 tenants through Sift Aggregate, and ?|, ?&, @>, @? as the heap decides them.
 CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
 SET sift.async_maintenance = off;
@@ -54,7 +54,7 @@ BEGIN
 	PERFORM set_config('enable_bitmapscan', (mode = 'index')::text, true);
 	PERFORM set_config('enable_sort', (mode <> 'agg')::text, true);
 	FOR pl IN EXECUTE 'EXPLAIN (COSTS off) ' || format(q, rel) LOOP
-		used := used OR (mode = 'agg' AND pl LIKE '%Custom Scan (SiftAgg%') OR (mode = 'index' AND pl LIKE '%Bitmap Index Scan%');
+		used := used OR (mode = 'agg' AND pl ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)') OR (mode = 'index' AND pl LIKE '%Bitmap Index Scan%');
 	END LOOP;
 	EXECUTE 'SELECT string_agg(x::text, '','' ORDER BY ord) FROM (SELECT row_number() OVER () AS ord, * FROM (' || format(q, rel) || ') r) x' INTO ra;
 	PERFORM set_config('sift.enable_agg', 'false', true);

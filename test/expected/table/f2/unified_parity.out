@@ -1,4 +1,4 @@
--- A sift_table answers aggregates through SiftAggV6, the projections and the hybrid scan from its own store, row for row as its heap twin does: numeric(p <= 18, s) as scaled integers (NaN kept),
+-- A sift_table answers aggregates through Sift Aggregate, the projections and the hybrid scan from its own store, row for row as its heap twin does: numeric(p <= 18, s) as scaled integers (NaN kept),
 -- FILTER, date_bin, IN lists, null tests, rows updated by column deltas and rows deleted. A NaN is read back as it was written; a statement whose quals or columns meet a NaN is refused by the aggregate engine (sift.enable_agg = off lets the heap decide), so the row is deleted before the other checks. Every check prints t. Run: psql -X -v ON_ERROR_STOP=1 -f this file, on a build with sift_table.
 -- requires: build col
 CREATE EXTENSION IF NOT EXISTS pg_sift;
@@ -104,7 +104,7 @@ SELECT parity('SELECT grp, count(*) FROM @T WHERE grp IN (1, 4, 9) AND qty >= 5 
  t
 (1 row)
 
-SELECT plan_has('SELECT grp, count(*) FROM @T GROUP BY grp', 'SiftAggV6') AS served_by_agg_v6;
+SELECT plan_has('SELECT grp, count(*) FROM @T GROUP BY grp', 'Sift Aggregate') AS served_by_agg_v6;
  served_by_agg_v6 
 ------------------
  t

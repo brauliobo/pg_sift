@@ -1,5 +1,5 @@
 /*
- * agg/argext/argext.h - sift.arg_max(val, cmp) and sift.arg_min(val, cmp) in SiftAggV6, with ClickHouse's argMax / argMin semantics: the value of val on the row where cmp is greatest
+ * agg/argext/argext.h - sift.arg_max(val, cmp) and sift.arg_min(val, cmp) in Sift Aggregate, with ClickHouse's argMax / argMin semantics: the value of val on the row where cmp is greatest
  * (least); a row whose cmp is NULL is ignored, a NULL val on the winning row is the result (NULL), and a group with no row whose cmp is not NULL has no result (NULL). When two rows tie on cmp the first
  * one offered wins, as with ORDER BY .. LIMIT 1 over a stable scan; which of them PostgreSQL's own aggregate returns after a parallel combine is as unspecified as its ORDER BY is.
  *

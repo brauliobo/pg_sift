@@ -21,7 +21,7 @@ INSERT INTO shapes VALUES
 CREATE FUNCTION outcome(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; scan boolean := false; par boolean := false; a text; b text;
 BEGIN
-	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP scan := scan OR l ~ 'Custom Scan \(SiftAgg'; par := par OR l ~ 'Parallel Custom Scan \(SiftAgg'; END LOOP;
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP scan := scan OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)'; par := par OR l ~ 'Parallel Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)'; END LOOP;
 	BEGIN
 		EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO a;
 	EXCEPTION WHEN OTHERS THEN a := SQLERRM; END;

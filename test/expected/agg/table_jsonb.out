@@ -1,4 +1,4 @@
--- SiftAggV6 over a jsonb column of a sift_table: the `->>` text of a key as a group key, a DISTINCT argument, a cast aggregate argument and a qual is answered like the heap (sift.enable_agg = off);
+-- Sift Aggregate over a jsonb column of a sift_table: the `->>` text of a key as a group key, a DISTINCT argument, a cast aggregate argument and a qual is answered like the heap (sift.enable_agg = off);
 -- the first word says the answers agree, the second whether the plan is the node's
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
@@ -24,7 +24,7 @@ BEGIN
 	EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO a;
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO b;
-	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan LIKE '%SiftAggV6%' THEN 'node' ELSE 'normal' END) || ' ' || q;
+	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'node' ELSE 'normal' END) || ' ' || q;
 END $$;
 SELECT same(q) FROM unnest(ARRAY[
 	'SELECT doc ->> ''k'', count(*) FROM tj GROUP BY 1',

@@ -1,4 +1,4 @@
-# Custom Scan (SiftAggV6) answering a sift_table grouped by calendar periods of a timestamp and of a date column while writers and VACUUM move rows around it: snapshots older
+# Custom Scan (Sift Aggregate) answering a sift_table grouped by calendar periods of a timestamp and of a date column while writers and VACUUM move rows around it: snapshots older
 # than a committed insert or delete, uncommitted and rolled back inserts and deletes, promotion by VACUUM. The step prints the rows the
 # snapshot must see (plain plan), whether the pushed-down result with and without pre-aggregates equals it, and how many granules the pre-aggregates answered.
 # requires: tam

@@ -60,7 +60,7 @@ CREATE FUNCTION rr_check(k text, q text, OUT n int, OUT same boolean, OUT scan b
 BEGIN
 	n := jsonb_array_length(rr_rows(q));
 	same := rr_rows(q) = (SELECT rows FROM rr_ref r WHERE r.k = rr_check.k);
-	scan := rr_plan('EXPLAIN (COSTS OFF) ' || q) ~ 'SiftScan';
+	scan := rr_plan('EXPLAIN (COSTS OFF) ' || q) ~ 'Sift BM25 Search';
 END $$;
 GRANT EXECUTE ON FUNCTION rr_check(text, text) TO sift_t_rr_user, sift_t_rr_owner, sift_t_rr_bypass;
 
@@ -177,8 +177,8 @@ CREATE POLICY own ON rr_a USING (tenant = current_user);
 CREATE POLICY own ON rr_b USING (tenant = current_user);
 SET sift.rls_scores = on;
 SET ROLE sift_t_rr_user;
-SELECT rr_plan('EXPLAIN SELECT id FROM rr_a WHERE body @@> ''needle'' ORDER BY sift.score(ctid) DESC LIMIT 5') ~ 'SiftScan' AS scan_a,
-	   rr_plan('EXPLAIN SELECT id FROM rr_b WHERE body @@> ''needle'' ORDER BY sift.score(ctid) DESC LIMIT 5') ~ 'SiftScan' AS scan_b;
+SELECT rr_plan('EXPLAIN SELECT id FROM rr_a WHERE body @@> ''needle'' ORDER BY sift.score(ctid) DESC LIMIT 5') ~ 'Sift BM25 Search' AS scan_a,
+	   rr_plan('EXPLAIN SELECT id FROM rr_b WHERE body @@> ''needle'' ORDER BY sift.score(ctid) DESC LIMIT 5') ~ 'Sift BM25 Search' AS scan_b;
 SELECT replace(rr_plan('EXPLAIN SELECT id FROM rr_a WHERE body @@> ''needle'' ORDER BY sift.score(ctid) DESC LIMIT 5'), 'rr_a', 'rr_x')
 	 = replace(rr_plan('EXPLAIN SELECT id FROM rr_b WHERE body @@> ''needle'' ORDER BY sift.score(ctid) DESC LIMIT 5'), 'rr_b', 'rr_x') AS same_plan_and_estimates;
 SELECT replace(rr_plan('EXPLAIN SELECT id FROM rr_a WHERE body @@> ''needle'' ORDER BY sift.score(ctid) DESC'), 'rr_a', 'rr_x')

@@ -1,5 +1,5 @@
 /*
- * agg/group/derive.c - the derived keys and arguments of a batch (SiftV6Spec.derive) for the groups of SiftAggV6. An argument that only aggregates with a FILTER (WHERE ..) read is computed for the
+ * agg/group/derive.c - the derived keys and arguments of a batch (SiftV6Spec.derive) for the groups of Sift Aggregate. An argument that only aggregates with a FILTER (WHERE ..) read is computed for the
  * rows the clauses of those aggregates keep, as PostgreSQL computes it: a row the FILTER leaves out never raises the error of its argument (sum(id / g) FILTER (WHERE g <> 0)). The columns the
  * clauses, the keys or an aggregate with no FILTER read are computed first, for every active row, so that the clauses can be evaluated.
  */

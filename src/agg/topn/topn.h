@@ -1,5 +1,5 @@
 /*
- * agg/topn/topn.h - ORDER BY k0 [, k1 ..] LIMIT n OFFSET m of one table over the sorted parts of an index of format major 2, as a SiftAggV6TopN node (UPPERREL_ORDERED): the tournament of
+ * agg/topn/topn.h - ORDER BY k0 [, k1 ..] LIMIT n OFFSET m of one table over the sorted parts of an index of format major 2, as a Sift Top-N node (UPPERREL_ORDERED): the tournament of
  * agg/topn/tourn.h reads the units whose zones can hold a better row first and stops when none can. The node gives the best offset + n rows in order (with WITH TIES, every row that ties
  * the last) and keeps the pathkeys of the sort, so that the Limit above it takes the offset and the rows; it reads nothing the query's WHERE clauses do not pass (compiled by
  * v6_vexpr.h) and is not chosen under row security or, of an index, for a key the order of whose int64 is not the order of the type (a sift_table sorts the rows it fetches with the comparator and the collation of the query, so it takes uuid, bytea, char(n), name and numeric keys too). The limit and the offset

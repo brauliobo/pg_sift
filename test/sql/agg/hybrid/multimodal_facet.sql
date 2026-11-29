@@ -1,4 +1,4 @@
--- Spec 51: SiftHybridScan with runtime Params, the adaptive direction, array / case-folded predicates, residual quals, and a tenant EXISTS said as a key set.
+-- Spec 51: Sift Hybrid Scan with runtime Params, the adaptive direction, array / case-folded predicates, residual quals, and a tenant EXISTS said as a key set.
 -- Every result is compared with the same query that the hybrid scan refuses (a volatile qual is added), and the node and its direction are read from EXPLAIN.
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift;
@@ -165,7 +165,7 @@ CREATE FUNCTION hy_shape(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; hybrid boolean := false; semi boolean := false; joined boolean := false; arr boolean := false;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		hybrid := hybrid OR l ~ 'SiftHybrid';
+		hybrid := hybrid OR l ~ 'Sift Hybrid ';
 		semi := semi OR l ~ 'Semi Join';
 		joined := joined OR l ~ '(Join|Nested Loop)';
 		arr := arr OR l ~ '(InitPlan|SubPlan|ARRAY)';

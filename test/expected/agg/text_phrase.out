@@ -1,4 +1,4 @@
--- A text query with a phrase (memo @@> '"cable wire"') needs the text of its hits when the rows are in the write buffer of the text index, which keeps no positions: SiftAggV6 decides
+-- A text query with a phrase (memo @@> '"cable wire"') needs the text of its hits when the rows are in the write buffer of the text index, which keeps no positions: Sift Aggregate decides
 -- those hits on the text of their rows in the heap, as the text index's own scan rechecks them, so that rows with the words in another order ('wire cable new') are left out, before and
 -- after the rows reach a segment. So do ANDed searches and the queries a generic plan takes as parameters. Every query is run with the node and without it (sift.enable_agg) and the
 -- two answers are compared in order; the first word says they agree, the second that the plan is the node's.
@@ -28,7 +28,7 @@ BEGIN
 	a := answer(q);
 	SET LOCAL sift.enable_agg = off;
 	b := answer(q);
-	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan LIKE '%SiftAggV6%' THEN 'node' ELSE 'normal' END);
+	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'node' ELSE 'normal' END);
 END $$;
 CREATE FUNCTION check_all() RETURNS TABLE (n int, outcome text) LANGUAGE sql AS $$
 	SELECT row_number() OVER ()::int, same(q) FROM unnest(ARRAY[
@@ -109,7 +109,7 @@ BEGIN
 	SELECT md5(string_agg(x::text, '|' ORDER BY x::text)) INTO b FROM pb x;
 	DROP TABLE pa, pb;
 	DEALLOCATE ALL;
-	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan LIKE '%SiftAggV6%' THEN 'node' ELSE 'normal' END) || ' ' || args;
+	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'node' ELSE 'normal' END) || ' ' || args;
 END $$;
 INSERT INTO ph SELECT 20000 + i, i % 40, 'yy', 'wire cable later' FROM generate_series(1, 10) i;
 SELECT same_p(a) FROM unnest(ARRAY[$a$'"cable wire"', 'parcel'$a$, $a$'"cable wire"', NULL$a$, 'NULL, NULL', $a$'later', '"wire cable"'$a$]) a;

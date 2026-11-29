@@ -1,5 +1,5 @@
 /*
- * agg/plan/rewrite.h - what the planner of SiftAggV6 does to an aggregate query before it compiles it (CB-4):
+ * agg/plan/rewrite.h - what the planner of Sift Aggregate does to an aggregate query before it compiles it (CB-4):
  *   SUM(x + C) of an int2 column x and a constant C is SUM(x) + C * COUNT(x) (NULL where COUNT(x) is 0): ninety such sums are two accumulators;
  *   a key that is the first key plus or minus a constant (ClientIP - 1 next to ClientIP) is a function of it: the scan groups by the first and the plan's projection makes the others;
  *   DATE_TRUNC('minute', t) of a timestamp is the date_bin of a fixed stride (the bin the scan has);

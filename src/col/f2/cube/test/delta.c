@@ -1,5 +1,5 @@
 /*
- * col/f2/cube/test/delta.c - the scenarios of sift._test_scope_v6 (col/f2/cube/test/core.c) about the memory of a build and the dead rows of a table:
+ * col/f2/cube/test/delta.c - the scenarios of sift._test_scope_summary (col/f2/cube/test/core.c) about the memory of a build and the dead rows of a table:
  * the build that spills level-2 month cubes under a small budget, and the read-time delta of dead rows (clean parts, the 5% rule, one granule
  * replaced alone, only the dead rows decoded, float and distinct guards).
  */

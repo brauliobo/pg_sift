@@ -1,5 +1,5 @@
 /*
- * agg/topn/rows.h - ORDER BY .. LIMIT K of the rows of one table in SiftAggV6: the rows the scan keeps are offered to a heap of the best K by their sort columns (a row is built only as far as the
+ * agg/topn/rows.h - ORDER BY .. LIMIT K of the rows of one table in Sift Aggregate: the rows the scan keeps are offered to a heap of the best K by their sort columns (a row is built only as far as the
  * first column that tells it from the worst row held), and the heap keeps each winner's sort columns and its heap address; the node fetches the winners from the heap in order, so a statement that reads
  * 105 columns reads them for K rows.
  */

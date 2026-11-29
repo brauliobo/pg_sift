@@ -1,5 +1,5 @@
 -- What a statement reads of the keys of a jsonb document when some documents hold what the leaf of the key cannot store (a numeric string, a boolean, a container, an array or a scalar root, a value
--- of another type than the column of a recordset), as SiftAggV6 answers it from the index of format major 2 without the settings of the tests: the `->>` text of a key and its float8 cast in the
+-- of another type than the column of a recordset), as Sift Aggregate answers it from the index of format major 2 without the settings of the tests: the `->>` text of a key and its float8 cast in the
 -- WHERE clause, the keys, the arguments and the FILTER of a statement, and jsonb_to_recordset of `doc -> 'key'`. Every statement runs over the index and over a heap twin (the truth), errors included:
 -- the first word says that the answers agree (the text of an error is part of the answer), the second whether the plan is the node's. A cast raises for a row that PostgreSQL's own plan reaches
 -- with it and for no other: where the node cannot be sure of the order of PostgreSQL's conditions it keeps the normal plan.
@@ -46,7 +46,7 @@ VACUUM (FREEZE, ANALYZE) jc;
 CREATE FUNCTION same(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE a text; b text; line text; node boolean := false;
 BEGIN
-	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'jc') LOOP node := node OR line LIKE '%SiftAgg%'; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'jc') LOOP node := node OR line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)'; END LOOP;
 	BEGIN
 		EXECUTE format('SELECT coalesce(md5(string_agg(r::text, ''|'' ORDER BY r::text)), '''') FROM (%s) r', replace(q, '@T', 'jc')) INTO a;
 	EXCEPTION WHEN OTHERS THEN a := 'error: ' || SQLERRM;

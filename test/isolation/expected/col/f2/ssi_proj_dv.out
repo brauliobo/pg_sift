@@ -17,9 +17,9 @@ step s2d: DELETE FROM iso_pd WHERE id = 8;
 step s2c: COMMIT;
 step s3v: VACUUM iso_pd;
 step s1agg: SELECT iso_pd_node($$SELECT k, count(*), sum(v) FROM iso_pd GROUP BY k$$) AS node; SELECT k, count(*), sum(v) FROM iso_pd GROUP BY k ORDER BY k;
-node                         
------------------------------
-SiftAggV6, Projection: pd_agg
+node                              
+----------------------------------
+Sift Aggregate, Projection: pd_agg
 (1 row)
 
 k|count| sum
@@ -51,9 +51,9 @@ step s2d: DELETE FROM iso_pd WHERE id = 8;
 step s2c: COMMIT;
 step s3v: VACUUM iso_pd;
 step s1sort: SET LOCAL sift.agg_force = off; SELECT iso_pd_node($$SELECT id FROM iso_pd WHERE v = 8 ORDER BY v, id LIMIT 2$$) AS node; SELECT id FROM iso_pd WHERE v = 8 ORDER BY v, id LIMIT 2;
-node                                 
--------------------------------------
-SiftProjSortScan, Projection: pd_sort
+node                                     
+-----------------------------------------
+Sift Projection Scan, Projection: pd_sort
 (1 row)
 
 id
@@ -83,9 +83,9 @@ step s2cd: DELETE FROM iso_pc WHERE id = 8;
 step s2c: COMMIT;
 step s3cv: VACUUM iso_pc;
 step s1cagg: SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SELECT iso_pd_node($$SELECT k, count(*), sum(v) FROM iso_pc GROUP BY k$$) AS node; SELECT k, count(*), sum(v) FROM iso_pc GROUP BY k ORDER BY k;
-node                         
------------------------------
-SiftAggV6, Projection: pc_agg
+node                              
+----------------------------------
+Sift Aggregate, Projection: pc_agg
 (1 row)
 
 k|count| sum
@@ -117,9 +117,9 @@ step s2cd: DELETE FROM iso_pc WHERE id = 8;
 step s2c: COMMIT;
 step s3cv: VACUUM iso_pc;
 step s1csort: SET LOCAL sift.agg_force = off; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SELECT iso_pd_node($$SELECT id FROM iso_pc WHERE v = 8 ORDER BY v, id LIMIT 2$$) AS node; SELECT id FROM iso_pc WHERE v = 8 ORDER BY v, id LIMIT 2;
-node                                 
--------------------------------------
-SiftProjSortScan, Projection: pc_sort
+node                                     
+-----------------------------------------
+Sift Projection Scan, Projection: pc_sort
 (1 row)
 
 id

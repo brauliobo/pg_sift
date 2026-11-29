@@ -1,4 +1,4 @@
--- The parallel SiftAggV6 (Spec 44) where a plan does not run to its end or runs again: a LIMIT that stops the Gather early, a rescan of the node under a nested loop, a statement cancelled in the
+-- The parallel Sift Aggregate (Spec 44) where a plan does not run to its end or runs again: a LIMIT that stops the Gather early, a rescan of the node under a nested loop, a statement cancelled in the
 -- middle of each phase of the radix and the two-stage strategies, a query with no worker launched and one with every worker busy. After every one the server answers, and no temporary file or
 -- segment of the cancelled statement is left. Needs the extension; the answers are held to the heap's own aggregate (sift.enable_agg = off).
 CREATE EXTENSION pg_sift;

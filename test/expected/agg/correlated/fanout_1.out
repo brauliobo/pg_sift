@@ -1,4 +1,4 @@
--- A function or UNION that reads a joined row fans it out: the rows are those of the normal plan. A UNION [ALL] of arms without FROM is a join of the arms' numbers, which SiftAggV6 runs.
+-- A function or UNION that reads a joined row fans it out: the rows are those of the normal plan. A UNION [ALL] of arms without FROM is a join of the arms' numbers, which Sift Aggregate runs.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET default_statistics_target = 10000;

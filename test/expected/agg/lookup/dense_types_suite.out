@@ -5,7 +5,7 @@ CREATE EXTENSION pg_sift_helpers;
 CREATE SCHEMA s1;
 GRANT USAGE ON SCHEMA s1 TO PUBLIC;
 SET search_path = s1, public;
--- A joined table of more than 524,288 keys is a lookup join of SiftAggV6: the answers are those of the normal plan, NULL keys and keys the table does not have included.
+-- A joined table of more than 524,288 keys is a lookup join of Sift Aggregate: the answers are those of the normal plan, NULL keys and keys the table does not have included.
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -34,16 +34,16 @@ CREATE FUNCTION node(sql text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; BEGIN
 	PERFORM set_config('sift.agg_force', 'true', true);
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) ' || sql LOOP
-		IF l ~ 'Custom Scan \(SiftAgg' THEN RETURN substring(l from 'Custom Scan \((SiftAgg\w*)\)'); END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN RETURN substring(l from 'Custom Scan \((Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary))\)'); END IF;
 	END LOOP;
 	RETURN 'normal';
 END $$;
 SELECT n, node(sql), answer(sql, true) = answer(sql, false) AS same_answers FROM shapes ORDER BY n;
- n |   node    | same_answers 
----+-----------+--------------
- 1 | SiftAggV6 | t
- 2 | SiftAggV6 | t
- 3 | SiftAggV6 | t
+ n |      node      | same_answers 
+---+----------------+--------------
+ 1 | Sift Aggregate | t
+ 2 | Sift Aggregate | t
+ 3 | Sift Aggregate | t
 (3 rows)
 
 DROP FUNCTION answer(text, bool), node(text);
@@ -177,7 +177,7 @@ RESET client_min_messages;
 CREATE SCHEMA s4;
 GRANT USAGE ON SCHEMA s4 TO PUBLIC;
 SET search_path = s4, public;
--- Whatever the types, the repeated keys, the NULLs and the number of distinct values, the rows of a join must be the same read by SiftAggV6, read with the
+-- Whatever the types, the repeated keys, the NULLs and the number of distinct values, the rows of a join must be the same read by Sift Aggregate, read with the
 -- caches off and read by the normal plan. No journal vouches for the joined table, so the Dimension Cache never has it.
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000; SET random_page_cost = 10000;

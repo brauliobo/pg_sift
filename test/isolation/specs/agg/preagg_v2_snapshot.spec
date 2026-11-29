@@ -1,4 +1,4 @@
-# A SiftAggV6 aggregate answered from the cubes of SEC_PREAGG version 2 shows the rows of its snapshot, as the normal plan does, with a writer in flight, committed after the snapshot,
+# A Sift Aggregate aggregate answered from the cubes of SEC_PREAGG version 2 shows the rows of its snapshot, as the normal plan does, with a writer in flight, committed after the snapshot,
 # rolled back, and with VACUUM run while an old snapshot still sees the rows it removes: a granule whose heap pages are not all visible is scanned.
 # requires: build col
 
@@ -22,7 +22,7 @@ setup
 		PERFORM set_config('sift.enable_agg', 'on', true);
 		SELECT string_agg(x::text, ',' ORDER BY x::text) INTO a FROM (SELECT g, count(*), sum(v), min(v), max(v), sum(w) FROM iso_pa2 GROUP BY g) x;
 		FOR l IN EXPLAIN (COSTS OFF) SELECT g, count(*), sum(v), min(v), max(v), sum(w) FROM iso_pa2 GROUP BY g LOOP
-			node := node OR l ~ 'Custom Scan \(SiftAggV6\)';
+			node := node OR l ~ 'Custom Scan \(Sift Aggregate\)';
 		END LOOP;
 		PERFORM set_config('sift.enable_agg', 'off', true);
 		SELECT string_agg(x::text, ',' ORDER BY x::text) INTO b FROM (SELECT g, count(*), sum(v), min(v), max(v), sum(w) FROM iso_pa2 GROUP BY g) x;

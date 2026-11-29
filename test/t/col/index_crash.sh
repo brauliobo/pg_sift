@@ -27,7 +27,7 @@ sql crash "CREATE EXTENSION pg_sift_test CASCADE" \
 ok "setup"
 FORMAT=$(sql crash "SELECT format_major FROM sift.status('o_col')")
 plan $((ITERS + 5 + (FORMAT == 1 ? 1 : 2)))
-check "the type filter plans as an aggregate scan" test "$(sql crash "SET seq_page_cost = 10000" "EXPLAIN (COSTS OFF) SELECT count(*) FROM orders WHERE jsonb_typeof(doc->'weight') = 'number'" | grep -c SiftAgg)" == 1
+check "the type filter plans as an aggregate scan" test "$(sql crash "SET seq_page_cost = 10000" "EXPLAIN (COSTS OFF) SELECT count(*) FROM orders WHERE jsonb_typeof(doc->'weight') = 'number'" | grep -c 'Custom Scan (Sift Aggregate)')" == 1
 
 D=$(dir crash)
 cat >"$D/ins.sql" <<'EOF'

@@ -1,5 +1,5 @@
 /*
- * agg/exec/scan.c - the scan of the sources of the executor node of SiftAggV6 (agg/exec.c) into its groups: the index, each live partition, the fact table of a star join or of an unnest.
+ * agg/exec/scan.c - the scan of the sources of the executor node of Sift Aggregate (agg/exec.c) into its groups: the index, each live partition, the fact table of a star join or of an unnest.
  */
 #include "postgres.h"
 

@@ -31,7 +31,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE format('SELECT coalesce(string_agg(r::text, E''\n''), '''') FROM (%s) r', q) INTO y;
 	SET LOCAL sift.enable_agg = on;
-	node := coalesce((regexp_match(p, 'Custom Scan \((SiftAgg\w*|SiftHybridAgg)\)'))[1], 'none');
+	node := coalesce((regexp_match(p, 'Custom Scan \((Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary|Hybrid Aggregate))\)'))[1], 'none');
 	same := x = y;
 	RETURN NEXT;
 END $$;

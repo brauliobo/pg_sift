@@ -1,5 +1,5 @@
 /*
- * agg/batch_source.c - what a storage format asks of the operators of SiftAggV6 while it makes the batches of a scan (agg/batch_source.h): to keep the program of the quals as long as
+ * agg/batch_source.c - what a storage format asks of the operators of Sift Aggregate while it makes the batches of a scan (agg/batch_source.h): to keep the program of the quals as long as
  * the source and to cover the zone of the timestamps of a batch before the program reads them.
  */
 #include "postgres.h"

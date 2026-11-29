@@ -35,7 +35,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE format('SELECT coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''') FROM (%s) x', q) INTO b;
 	SET LOCAL sift.enable_agg = on;
-	node := coalesce((regexp_match(p, 'Custom Scan \((Sift\w+)\)'))[1], 'none');
+	node := coalesce((regexp_match(p, 'Custom Scan \((Sift [^)]+)\)'))[1], 'none');
 	unnest := coalesce((regexp_match(p, 'Unnest: ([a-z ]+)'))[1], '-');
 	same := a = b;
 	RETURN NEXT;
@@ -50,7 +50,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = off;
 	BEGIN EXECUTE q; EXCEPTION WHEN OTHERS THEN b := SQLERRM; END;
 	SET LOCAL sift.enable_agg = on;
-	node := coalesce((regexp_match(p, 'Custom Scan \((Sift\w+)\)'))[1], 'none');
+	node := coalesce((regexp_match(p, 'Custom Scan \((Sift [^)]+)\)'))[1], 'none');
 	same := a = b;
 	err := left(b, 60);
 	RETURN NEXT;
@@ -105,9 +105,9 @@ SELECT * FROM check_q($$SELECT count(*), count(r.k) FROM e LEFT JOIN LATERAL jso
 SELECT * FROM check_q($$SELECT r.k, sum(r.v) FROM e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS r(k text, v float8) WHERE e.id > 100 AND r.v > 100 GROUP BY r.k$$);
 
 -- each row of the first kinds alone, then the rows that are in no way an array of objects, one at a time: PostgreSQL's own error, or its answer
-SELECT count(*) AS rows, count(*) FILTER (WHERE c.node = 'SiftAggV6') AS node, count(*) FILTER (WHERE NOT c.same) AS differ
+SELECT count(*) AS rows, count(*) FILTER (WHERE c.node = 'Sift Aggregate') AS node, count(*) FILTER (WHERE NOT c.same) AS differ
 FROM e, LATERAL check_q(format($$SELECT u.t, count(*) FROM e CROSS JOIN LATERAL unnest(e.tags) AS u(t) WHERE e.g = %s GROUP BY u.t$$, e.id)) c WHERE e.id < 8;
-SELECT count(*) AS rows, count(*) FILTER (WHERE c.node = 'SiftAggV6') AS node, count(*) FILTER (WHERE NOT c.same) AS differ
+SELECT count(*) AS rows, count(*) FILTER (WHERE c.node = 'Sift Aggregate') AS node, count(*) FILTER (WHERE NOT c.same) AS differ
 FROM e, LATERAL check_q(format($$SELECT r.k, count(*), sum(r.v) FROM e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS r(k text, v float8) WHERE e.g = %s GROUP BY r.k$$, e.id)) c WHERE e.id < 8;
 INSERT INTO e VALUES (5000, 5000, '{x}', '{1}', 'null'), (5001, 5001, '{x}', '{1}', '"str"'), (5002, 5002, '{x}', '{1}', '{"k": "a"}'), (5003, 5003, '{x}', '{1}', '[{"k": "a"}, 5]'),
 	(5004, 5004, '{x}', '{1}', '[{"k": "a"}, null]'), (5005, 5005, '{x}', '{1}', '[[1], [2]]'), (5006, 5006, '{x}', '{1}', '[{"k": 5, "v": 1}]'), (5007, 5007, '{x}', '{1}', '[{"k": "a", "v": "abc"}]'),

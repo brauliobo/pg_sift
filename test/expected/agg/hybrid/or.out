@@ -1,4 +1,4 @@
--- SiftHybridScan with SIFT_HYB_OR: a text match ORed with structured quals that the store decides (a sift_col index of a heap, the store of a sift_table). The rows the quals take come
+-- Sift Hybrid Scan with SIFT_HYB_OR: a text match ORed with structured quals that the store decides (a sift_col index of a heap, the store of a sift_table). The rows the quals take come
 -- from one scan of the store and the matches they do not take follow, so no index on the other column is needed. Every result is compared with the same query that the hybrid node refuses
 -- (a volatile qual is added) and the node is read from EXPLAIN. The statements run on tables with committed, updated, inserted and deleted rows, and again in the transaction that changed them.
 SET client_min_messages = warning;
@@ -25,7 +25,7 @@ CREATE FUNCTION oc_node(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; n text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ 'Hybrid Direction: OR' THEN n := 'SiftHybridScan OR'; END IF;
+		IF l ~ 'Hybrid Direction: OR' THEN n := 'Sift Hybrid Scan OR'; END IF;
 	END LOOP;
 	RETURN n;
 END $$;
@@ -56,29 +56,29 @@ FROM (VALUES
 INSERT INTO oc_q VALUES (11, 'oc_col', 'SELECT id, tenant, category FROM oc_col WHERE (body @@> ''rareterm'' OR region = ''r2'')');
 -- the plan and the rows of every statement, on the committed rows
 SELECT n, tbl, s.* FROM oc_q, LATERAL oc_same(body) s ORDER BY n, tbl;
- n  |  tbl   |       node        | rows  | diff 
-----+--------+-------------------+-------+------
-  1 | oc_col | SiftHybridScan OR |   108 |    0
-  1 | oc_tbl | SiftHybridScan OR |   108 |    0
-  2 | oc_col | SiftHybridScan OR |  5800 |    0
-  2 | oc_tbl | SiftHybridScan OR |  5800 |    0
-  3 | oc_col | SiftHybridScan OR |   108 |    0
-  3 | oc_tbl | SiftHybridScan OR |   108 |    0
-  4 | oc_col | SiftHybridScan OR |     8 |    0
-  4 | oc_tbl | SiftHybridScan OR |     8 |    0
-  5 | oc_col | SiftHybridScan OR |   104 |    0
-  5 | oc_tbl | SiftHybridScan OR |   104 |    0
-  6 | oc_col | SiftHybridScan OR | 13400 |    0
-  6 | oc_tbl | SiftHybridScan OR | 13400 |    0
-  7 | oc_col | SiftHybridScan OR |   100 |    0
-  7 | oc_tbl | SiftHybridScan OR |   100 |    0
-  8 | oc_col | SiftHybridScan OR |     8 |    0
-  8 | oc_tbl | SiftHybridScan OR |     8 |    0
-  9 | oc_col | SiftHybridScan OR |  2857 |    0
-  9 | oc_tbl | SiftHybridScan OR |  2857 |    0
- 10 | oc_col | SiftHybridScan OR |   208 |    0
- 10 | oc_tbl | none              |   208 |    0
- 11 | oc_col | SiftHybridScan OR |  6672 |    0
+ n  |  tbl   |        node         | rows  | diff 
+----+--------+---------------------+-------+------
+  1 | oc_col | Sift Hybrid Scan OR |   108 |    0
+  1 | oc_tbl | Sift Hybrid Scan OR |   108 |    0
+  2 | oc_col | Sift Hybrid Scan OR |  5800 |    0
+  2 | oc_tbl | Sift Hybrid Scan OR |  5800 |    0
+  3 | oc_col | Sift Hybrid Scan OR |   108 |    0
+  3 | oc_tbl | Sift Hybrid Scan OR |   108 |    0
+  4 | oc_col | Sift Hybrid Scan OR |     8 |    0
+  4 | oc_tbl | Sift Hybrid Scan OR |     8 |    0
+  5 | oc_col | Sift Hybrid Scan OR |   104 |    0
+  5 | oc_tbl | Sift Hybrid Scan OR |   104 |    0
+  6 | oc_col | Sift Hybrid Scan OR | 13400 |    0
+  6 | oc_tbl | Sift Hybrid Scan OR | 13400 |    0
+  7 | oc_col | Sift Hybrid Scan OR |   100 |    0
+  7 | oc_tbl | Sift Hybrid Scan OR |   100 |    0
+  8 | oc_col | Sift Hybrid Scan OR |     8 |    0
+  8 | oc_tbl | Sift Hybrid Scan OR |     8 |    0
+  9 | oc_col | Sift Hybrid Scan OR |  2857 |    0
+  9 | oc_tbl | Sift Hybrid Scan OR |  2857 |    0
+ 10 | oc_col | Sift Hybrid Scan OR |   208 |    0
+ 10 | oc_tbl | none                |   208 |    0
+ 11 | oc_col | Sift Hybrid Scan OR |  6672 |    0
 (21 rows)
 
 -- what the node does not take: three branches, two matches, a qual a sift_table's store does not decide
@@ -96,11 +96,11 @@ SELECT n, s.* FROM (VALUES
 	(2, 'SELECT category, count(*), sum(id) FROM oc_tbl WHERE (body @@> ''seven'' OR tenant < 4) GROUP BY category'),
 	(3, 'SELECT id FROM (SELECT id FROM oc_tbl WHERE (body @@> ''rareterm'' OR tenant = 5) ORDER BY id LIMIT 5) l')
 ) a(n, body), LATERAL oc_same(body) s ORDER BY n;
- n |       node        | rows | diff 
----+-------------------+------+------
- 1 | SiftHybridScan OR |  400 |    0
- 2 | SiftHybridScan OR |   20 |    0
- 3 | SiftHybridScan OR |    5 |    0
+ n |        node         | rows | diff 
+---+---------------------+------+------
+ 1 | Sift Hybrid Scan OR |  400 |    0
+ 2 | Sift Hybrid Scan OR |   20 |    0
+ 3 | Sift Hybrid Scan OR |    5 |    0
 (3 rows)
 
 -- rows that changed: moved into and out of the quals and the match, inserted and deleted
@@ -115,29 +115,29 @@ DELETE FROM oc_tbl WHERE id % 500 = 2;
 INSERT INTO oc_col SELECT 40000 + i, 5, 1, 'r1', 'rareterm fresh' FROM generate_series(1, 30) i;
 INSERT INTO oc_tbl SELECT * FROM oc_col WHERE id > 40000;
 SELECT n, tbl, s.* FROM oc_q, LATERAL oc_same(body) s ORDER BY n, tbl;
- n  |  tbl   |       node        | rows  | diff 
-----+--------+-------------------+-------+------
-  1 | oc_col | SiftHybridScan OR |   218 |    0
-  1 | oc_tbl | SiftHybridScan OR |   218 |    0
-  2 | oc_col | SiftHybridScan OR |  5853 |    0
-  2 | oc_tbl | SiftHybridScan OR |  5853 |    0
-  3 | oc_col | SiftHybridScan OR |   218 |    0
-  3 | oc_tbl | SiftHybridScan OR |   218 |    0
-  4 | oc_col | SiftHybridScan OR |   118 |    0
-  4 | oc_tbl | SiftHybridScan OR |   118 |    0
-  5 | oc_col | SiftHybridScan OR |   136 |    0
-  5 | oc_tbl | SiftHybridScan OR |   136 |    0
-  6 | oc_col | SiftHybridScan OR | 13374 |    0
-  6 | oc_tbl | SiftHybridScan OR | 13374 |    0
-  7 | oc_col | SiftHybridScan OR |   170 |    0
-  7 | oc_tbl | SiftHybridScan OR |   170 |    0
-  8 | oc_col | SiftHybridScan OR |    78 |    0
-  8 | oc_tbl | SiftHybridScan OR |    78 |    0
-  9 | oc_col | SiftHybridScan OR |  2846 |    0
-  9 | oc_tbl | SiftHybridScan OR |  2846 |    0
- 10 | oc_col | SiftHybridScan OR |   243 |    0
- 10 | oc_tbl | none              |   243 |    0
- 11 | oc_col | SiftHybridScan OR |  6715 |    0
+ n  |  tbl   |        node         | rows  | diff 
+----+--------+---------------------+-------+------
+  1 | oc_col | Sift Hybrid Scan OR |   218 |    0
+  1 | oc_tbl | Sift Hybrid Scan OR |   218 |    0
+  2 | oc_col | Sift Hybrid Scan OR |  5853 |    0
+  2 | oc_tbl | Sift Hybrid Scan OR |  5853 |    0
+  3 | oc_col | Sift Hybrid Scan OR |   218 |    0
+  3 | oc_tbl | Sift Hybrid Scan OR |   218 |    0
+  4 | oc_col | Sift Hybrid Scan OR |   118 |    0
+  4 | oc_tbl | Sift Hybrid Scan OR |   118 |    0
+  5 | oc_col | Sift Hybrid Scan OR |   136 |    0
+  5 | oc_tbl | Sift Hybrid Scan OR |   136 |    0
+  6 | oc_col | Sift Hybrid Scan OR | 13374 |    0
+  6 | oc_tbl | Sift Hybrid Scan OR | 13374 |    0
+  7 | oc_col | Sift Hybrid Scan OR |   170 |    0
+  7 | oc_tbl | Sift Hybrid Scan OR |   170 |    0
+  8 | oc_col | Sift Hybrid Scan OR |    78 |    0
+  8 | oc_tbl | Sift Hybrid Scan OR |    78 |    0
+  9 | oc_col | Sift Hybrid Scan OR |  2846 |    0
+  9 | oc_tbl | Sift Hybrid Scan OR |  2846 |    0
+ 10 | oc_col | Sift Hybrid Scan OR |   243 |    0
+ 10 | oc_tbl | none                |   243 |    0
+ 11 | oc_col | Sift Hybrid Scan OR |  6715 |    0
 (21 rows)
 
 -- in the transaction that changes them
@@ -149,16 +149,16 @@ DELETE FROM oc_tbl WHERE id % 333 = 1;
 INSERT INTO oc_col VALUES (50001, 5, 2, 'r0', 'inside'), (50002, 1, 2, 'r0', 'rareterm inside');
 INSERT INTO oc_tbl VALUES (50001, 5, 2, 'r0', 'inside'), (50002, 1, 2, 'r0', 'rareterm inside');
 SELECT n, tbl, s.* FROM oc_q, LATERAL oc_same(body) s WHERE n IN (1, 2, 5, 6) ORDER BY n, tbl;
- n |  tbl   |       node        | rows  | diff 
----+--------+-------------------+-------+------
- 1 | oc_col | SiftHybridScan OR |   271 |    0
- 1 | oc_tbl | SiftHybridScan OR |   271 |    0
- 2 | oc_col | SiftHybridScan OR |  5888 |    0
- 2 | oc_tbl | SiftHybridScan OR |  5888 |    0
- 5 | oc_col | SiftHybridScan OR |   139 |    0
- 5 | oc_tbl | SiftHybridScan OR |   139 |    0
- 6 | oc_col | SiftHybridScan OR | 13322 |    0
- 6 | oc_tbl | SiftHybridScan OR | 13322 |    0
+ n |  tbl   |        node         | rows  | diff 
+---+--------+---------------------+-------+------
+ 1 | oc_col | Sift Hybrid Scan OR |   271 |    0
+ 1 | oc_tbl | Sift Hybrid Scan OR |   271 |    0
+ 2 | oc_col | Sift Hybrid Scan OR |  5888 |    0
+ 2 | oc_tbl | Sift Hybrid Scan OR |  5888 |    0
+ 5 | oc_col | Sift Hybrid Scan OR |   139 |    0
+ 5 | oc_tbl | Sift Hybrid Scan OR |   139 |    0
+ 6 | oc_col | Sift Hybrid Scan OR | 13322 |    0
+ 6 | oc_tbl | Sift Hybrid Scan OR | 13322 |    0
 (8 rows)
 
 ROLLBACK;

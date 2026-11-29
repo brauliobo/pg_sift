@@ -1,5 +1,5 @@
 /*
- * agg/argext/sql.h - sift.arg_max and sift.arg_min as PostgreSQL aggregates (the heap path, identical to what SiftAggV6 computes), and the test of the planner for them.
+ * agg/argext/sql.h - sift.arg_max and sift.arg_min as PostgreSQL aggregates (the heap path, identical to what Sift Aggregate computes), and the test of the planner for them.
  */
 #ifndef SIFT_AGG_V6_ARGEXT_SQL_H
 #define SIFT_AGG_V6_ARGEXT_SQL_H

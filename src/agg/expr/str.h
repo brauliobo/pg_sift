@@ -1,5 +1,5 @@
 /*
- * agg/expr/str.h - the keys and arguments the scan of SiftAggV6 computes from its columns (SiftV6Derive of agg/engine.h), over the active rows of a batch:
+ * agg/expr/str.h - the keys and arguments the scan of Sift Aggregate computes from its columns (SiftV6Derive of agg/engine.h), over the active rows of a batch:
  *   length(text)          the characters of each string (AVX2 over UTF-8: the bytes that are not continuation bytes), the bytes in a single-byte encoding;
  *   regexp_replace(c, '^https?://(?:www\.)?([^/]+)/.*$', '\1')   the host of an URL as a view into the bytes of the column (a string that does not match is itself, as for regexp_replace);
  *   extract(minute | hour FROM timestamp)   the unit of the microseconds, NULL for an infinite timestamp;

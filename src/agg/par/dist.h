@@ -1,5 +1,5 @@
 /*
- * agg/par/dist.h - COUNT(DISTINCT integer column) in the parallel SiftAggV6, with the flat sets of the serial run (v6_distinct_u64.h) on both sides of the partitions: a participant folds the values of
+ * agg/par/dist.h - COUNT(DISTINCT integer column) in the parallel Sift Aggregate, with the flat sets of the serial run (v6_distinct_u64.h) on both sides of the partitions: a participant folds the values of
  * its rows into the flat set of its own state (no per-row call, no hash of bytes), hands the values it holds to the partitions as records of V6REC_DIST_INT routed by the hash of their group (of the
  * value, for a query of no keys), and the owner of a partition adds the records of each aggregate to a flat set of its own, which the group of the owner then finishes as a serial run does. Every
  * value of a group reaches the one partition that owns the group, so the count of each group is final there and no set of one participant is merged into another's.

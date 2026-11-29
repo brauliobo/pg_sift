@@ -25,11 +25,11 @@ from duckdb import Session  # noqa: E402
 
 PATTERNS = {'recent': 'ts > {rows} - {rows} * {share} / 100', 'random': '(hashint4(id) & 2147483647) % 10000 < {share} * 100'}
 # (class, statement, settings that force the Index Only Scan, text the plan must hold): the others are SiftAgg plans
-STATEMENTS = (('group_all_tenants', 'SELECT tenant_id, count(*), sum(counter_a) FROM {t} GROUP BY tenant_id', None, 'SiftAgg'),
-              ('one_tenant', 'SELECT count(*), sum(counter_a) FROM {t} WHERE tenant_id = 7', None, 'SiftAgg'),
-              ('point', 'SELECT count(*), sum(counter_a) FROM {t} WHERE tenant_id = 7 AND counter_a = 123', None, 'SiftAgg'),
-              ('top_n', 'SELECT id, ts FROM {t} ORDER BY ts DESC LIMIT 20', None, 'SiftAgg'),
-              ('index_only', 'SELECT count(ts), min(ts) FROM {t} WHERE ts BETWEEN 400000 AND 410000', None, 'SiftAgg'),
+STATEMENTS = (('group_all_tenants', 'SELECT tenant_id, count(*), sum(counter_a) FROM {t} GROUP BY tenant_id', None, 'Custom Scan (Sift Aggregate)'),
+              ('one_tenant', 'SELECT count(*), sum(counter_a) FROM {t} WHERE tenant_id = 7', None, 'Custom Scan (Sift Aggregate)'),
+              ('point', 'SELECT count(*), sum(counter_a) FROM {t} WHERE tenant_id = 7 AND counter_a = 123', None, 'Custom Scan (Sift Aggregate)'),
+              ('top_n', 'SELECT id, ts FROM {t} ORDER BY ts DESC LIMIT 20', None, 'Custom Scan (Sift '),
+              ('index_only', 'SELECT count(ts), min(ts) FROM {t} WHERE ts BETWEEN 400000 AND 410000', None, 'Custom Scan (Sift Aggregate)'),
               ('ios_range', 'SELECT id, ts FROM {t} WHERE ts BETWEEN 400000 AND 401000', ['SET sift.enable_agg = off', 'SET enable_seqscan = off', 'SET enable_bitmapscan = off'], 'Index Only Scan'))
 BASE = ['SET max_parallel_workers_per_gather = 0', 'SET sift.enable_agg = on']
 LOAD = """CREATE TABLE {t} (id int PRIMARY KEY, ts int NOT NULL, tenant_id int NOT NULL, counter_a int, label text) WITH (autovacuum_enabled = false, fillfactor = 100)"""

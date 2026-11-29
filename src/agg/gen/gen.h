@@ -1,5 +1,5 @@
 /*
- * agg/gen/gen.h - SV6_GEN_PG and SV6_OSA in the groups of SiftAggV6: any PostgreSQL aggregate, run through its own transition, combine and final functions.
+ * agg/gen/gen.h - SV6_GEN_PG and SV6_OSA in the groups of Sift Aggregate: any PostgreSQL aggregate, run through its own transition, combine and final functions.
  *
  * The aggregate runs as ExecAgg runs it: the state of a group is a Datum of the transition type, made by aggtransfn through fmgr with an AggState as its context
  * (AggCheckCallContext, AggGetAggref, AggRegisterCallback), in memory that lives as long as the scan. A state is the 32 bytes of a V6Acc: n the flags below, v0 the state

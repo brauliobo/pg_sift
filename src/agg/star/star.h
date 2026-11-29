@@ -1,5 +1,5 @@
 /*
- * agg/star/star.h - the small relations a scan of SiftAggV6 joins to its fact rows before it groups them: each (a dimension) is read whole into a table of columns and a hash index (or, one
+ * agg/star/star.h - the small relations a scan of Sift Aggregate joins to its fact rows before it groups them: each (a dimension) is read whole into a table of columns and a hash index (or, one
  * unique integer key that spans few more values than it has rows, its payload by key: agg/star/dense.h), then the
  * 2048-row batches of the fact table probe it. An inner, a left, a semi and an anti join on one to four equalities of integer, date, timestamp or text columns, and the join of a range of the
  * fact (recorded_on BETWEEN lo AND hi) with the rows of a table of at most SIFT_STAR_RANGE_MAX periods, which one fact row may match more than once.

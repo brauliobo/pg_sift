@@ -1,5 +1,5 @@
 /*
- * bm25/planner/plan.c - the plans of the SiftScan and SiftCount paths: target lists, quals and private data of the
+ * bm25/planner/plan.c - the plans of the Sift BM25 Search and Sift BM25 Count paths: target lists, quals and private data of the
  * custom scans, and the path and plan methods.
  */
 #include "postgres.h"
@@ -136,7 +136,7 @@ sift_plan_count(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlis
 	return &cs->scan.plan;
 }
 
-const CustomPathMethods sift_scan_path_methods = {"SiftScan", sift_plan_scan, NULL};
-const CustomPathMethods sift_count_path_methods = {"SiftCount", sift_plan_count, NULL};
-const CustomScanMethods sift_scan_plan_methods = {"SiftScan", sift_create_scan_state};
-const CustomScanMethods sift_count_plan_methods = {"SiftCount", sift_create_scan_state};
+const CustomPathMethods sift_scan_path_methods = {"Sift BM25 Search", sift_plan_scan, NULL};
+const CustomPathMethods sift_count_path_methods = {"Sift BM25 Count", sift_plan_count, NULL};
+const CustomScanMethods sift_scan_plan_methods = {"Sift BM25 Search", sift_create_scan_state};
+const CustomScanMethods sift_count_plan_methods = {"Sift BM25 Count", sift_create_scan_state};

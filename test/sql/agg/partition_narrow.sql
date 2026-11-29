@@ -32,7 +32,7 @@ END $$;
 CREATE FUNCTION scanned(q text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE l text; s bool := false;
 BEGIN
-	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP s := s OR l LIKE '%SiftAgg%'; END LOOP;
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP s := s OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)'; END LOOP;
 	RETURN s;
 END $$;
 

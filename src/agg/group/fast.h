@@ -1,5 +1,5 @@
 /*
- * agg/group/fast.h - the fast paths of the groups of SiftAggV6 (CB-2):
+ * agg/group/fast.h - the fast paths of the groups of Sift Aggregate (CB-2):
  *   - a key of several fixed-width integer columns of at most 12 bytes in all (Q30, Q31, Q32, Q40, Q41) is packed into the 16 bytes of one inline slot key, so that the batch of a set of such keys
  *     takes the 16-ahead prefetching upsert of agg/ht/ht.h and builds no bytes, no arena and no hash of bytes;
  *   - the keys with a text column (Q10..Q18, Q33..Q39) build the bytes of the rows of a batch into one buffer, hash them in one pass, and upsert with the group and slot of a row SIFT_HT_PREFETCH

@@ -1,5 +1,5 @@
 /*
- * agg/group/dist.c - count(DISTINCT) of the groups of SiftAggV6 through the exact set of v6_distinct.h: any number of such aggregates in a statement, on one column or on a row of several
+ * agg/group/dist.c - count(DISTINCT) of the groups of Sift Aggregate through the exact set of v6_distinct.h: any number of such aggregates in a statement, on one column or on a row of several
  * (COUNT(DISTINCT (a, b))), with or without keys, whatever the number of groups.
  *
  * Each set of keys (a plain GROUP BY is one; GROUPING SETS, ROLLUP and CUBE have one each) has one SiftDistinct whose slots are the COUNT(DISTINCT) aggregates of the statement. A set with no keys

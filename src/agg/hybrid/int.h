@@ -1,7 +1,7 @@
 /*
- * agg/hybrid/int.h - shared between hybrid_plan.c and hybrid_exec.c: the layout of the SiftHybridScan plan and the entry points of its path and executor.
+ * agg/hybrid/int.h - shared between hybrid_plan.c and hybrid_exec.c: the layout of the Sift Hybrid Scan plan and the entry points of its path and executor.
  *
- * SiftHybridAgg lays its plan out the same way (custom_private = ints, qinfo, estimate, then the packed SiftV6Spec; custom_exprs = the query, the pushed quals, then the clauses the heap
+ * Sift Hybrid Aggregate lays its plan out the same way (custom_private = ints, qinfo, estimate, then the packed SiftV6Spec; custom_exprs = the query, the pushed quals, then the clauses the heap
  * decides, whose qinfo kinds are SHQ_RESIDUAL and SHQ_EXISTS), with scanrelid 0 and a custom_scan_tlist of the keys and aggregates of the groups followed by the Vars the quals read.
  *
  * CustomScan layout (scanrelid is the heap, custom_scan_tlist the Vars of the rel the query reads, then every sift.score of it):

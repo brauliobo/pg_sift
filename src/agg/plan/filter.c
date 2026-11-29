@@ -1,5 +1,5 @@
 /*
- * agg/plan/filter.c - the FILTER (WHERE ..) clause of an aggregate of SiftAggV6: the scan decides it on the stored values, or PostgreSQL's own functions decide it over the datums of its columns.
+ * agg/plan/filter.c - the FILTER (WHERE ..) clause of an aggregate of Sift Aggregate: the scan decides it on the stored values, or PostgreSQL's own functions decide it over the datums of its columns.
  */
 /* check-memory: allow-allocs every list here follows the clauses of one statement, not the rows of the table */
 #include "postgres.h"

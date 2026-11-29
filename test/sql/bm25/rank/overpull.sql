@@ -16,7 +16,7 @@ ANALYZE ov_keep;
 SET enable_hashjoin = off;
 SET enable_mergejoin = off;
 SELECT sift_plan('SELECT o.id FROM ov o JOIN ov_keep k ON k.id = o.id WHERE o.body @@> ''alpha OR beta''
-	ORDER BY sift.score(o.ctid) DESC LIMIT 30') ~ 'Nested Loop(.|\n)*SiftScan' AS nested_loop_over_scan;
+	ORDER BY sift.score(o.ctid) DESC LIMIT 30') ~ 'Nested Loop(.|\n)*Sift BM25 Search' AS nested_loop_over_scan;
 
 -- the scores of the 30 best joined rows are those of the full ranking filtered by the join
 SELECT (SELECT array_agg(s) FROM (SELECT sift.score(o.ctid) AS s FROM ov o JOIN ov_keep k ON k.id = o.id

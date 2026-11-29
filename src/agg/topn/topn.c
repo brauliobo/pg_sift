@@ -1,5 +1,5 @@
 /*
- * agg/topn/topn.c - the path and the node of SiftAggV6TopN: the query is recognized at UPPERREL_ORDERED, the keys and the clauses are checked against the index, and the node runs the
+ * agg/topn/topn.c - the path and the node of Sift Top-N: the query is recognized at UPPERREL_ORDERED, the keys and the clauses are checked against the index, and the node runs the
  * tournament (agg/topn/tourn.h) over the units the format opens, then gives the winners' columns in order.
  */
 #include "postgres.h"
@@ -339,7 +339,7 @@ compile_quals(TopNPlan *p)
 	return sift_v6_vexpr_quals(CurrentMemoryContext, p->quals, p->rel->relid, NULL, &p->in, &probe);
 }
 
-const CustomPathMethods sift_agg_topn_path_methods = {"SiftAggV6TopN", sift_agg_v6_topn_plan_path, NULL};
+const CustomPathMethods sift_agg_topn_path_methods = {"Sift Top-N", sift_agg_v6_topn_plan_path, NULL};
 
 /* Whether the leading key reads in the order of the parts, or in the reverse of it (NULLs at the other end): the tournament then reads from the best granule on and stops where the rows are enough */
 static bool
@@ -418,7 +418,7 @@ topn_add_path(TopNPlan *p)
 					 list_make3(sift_v6_topn_spec_pack(&p->spec), p->scan_tlist, p->quals), NIL);
 }
 
-/* the Top-N scan a path of the final relation reads, through the projection that computes the output columns from its rows: this node's, or the row Top-N of SiftAggV6; NULL: none */
+/* the Top-N scan a path of the final relation reads, through the projection that computes the output columns from its rows: this node's, or the row Top-N of Sift Aggregate; NULL: none */
 static CustomPath **
 topn_under(Path **pp)
 {
@@ -886,7 +886,7 @@ topn_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 }
 
 static const CustomExecMethods topn_exec_methods = {
-	.CustomName = "SiftAggV6TopN",
+	.CustomName = "Sift Top-N",
 	.BeginCustomScan = topn_begin,
 	.ExecCustomScan = topn_exec,
 	.EndCustomScan = topn_end,
@@ -903,4 +903,4 @@ topn_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_agg_v6_topn_plan_methods = {"SiftAggV6TopN", topn_create_state};
+const CustomScanMethods sift_agg_v6_topn_plan_methods = {"Sift Top-N", topn_create_state};

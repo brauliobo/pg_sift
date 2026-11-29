@@ -1,5 +1,5 @@
 /*
- * agg/plan/order.c - the paths of SiftAggV6 whose groups leave sorted (agg/group/order.h), so that no Sort is planned above the node: for the ORDER BY, the window or the DISTINCT of the
+ * agg/plan/order.c - the paths of Sift Aggregate whose groups leave sorted (agg/group/order.h), so that no Sort is planned above the node: for the ORDER BY, the window or the DISTINCT of the
  * statement that groups, and, from the pathlist hook of a sub-select (an inlined CTE), for the order the query that reads its groups sorts them by (its ORDER BY, its window, its ordered
  * aggregates), through the windows of sub-selects between them: a window keeps its partitions in one run when its parent sorts by its partition keys alone, and the groups sort by the
  * parent's keys, then the window's own. An order is offered when every pathkey orders by an expression of one key of the groups (the key, a COALESCE of it, a flag), or by a constant.

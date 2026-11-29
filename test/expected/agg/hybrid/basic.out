@@ -1,4 +1,4 @@
--- Spec 51 Pillar 5: SiftHybridAgg, the groups of a faceted aggregate folded from the store, with runtime Params, the adaptive direction, a tenant EXISTS, residual quals, rescans and DML.
+-- Spec 51 Pillar 5: Sift Hybrid Aggregate, the groups of a faceted aggregate folded from the store, with runtime Params, the adaptive direction, a tenant EXISTS, residual quals, rescans and DML.
 -- Every result is compared with the same query that the hybrid node refuses (a volatile qual is added), and the node and its direction are read from EXPLAIN.
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift;
@@ -35,7 +35,7 @@ CREATE FUNCTION hy_node(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; n text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftHybrid' THEN n := substring(l from 'Custom Scan \((SiftHybrid[A-Za-z]+)\)'); END IF;
+		IF l ~ 'Custom Scan \(Sift Hybrid ' THEN n := substring(l from 'Custom Scan \((Sift Hybrid (?:Scan|Aggregate))\)'); END IF;
 		IF n <> 'none' AND l ~ 'Hybrid Direction: ' THEN n := n || ' ' || substring(l from 'Hybrid Direction: (.+)$'); END IF;
 	END LOOP;
 	RETURN n;
@@ -87,41 +87,41 @@ INSERT INTO hy_q VALUES
 \echo -- what the planner chooses, and the same groups as the standard plans
 -- what the planner chooses, and the same groups as the standard plans
 SELECT name, hy_node(q) AS node, (hy_same(q)).* FROM hy_q ORDER BY name;
-     name     |            node             | rows | diff 
---------------+-----------------------------+------+------
- arr_contains | SiftHybridAgg B (adaptive)  |    7 |    0
- arr_overlap  | SiftHybridAgg A (adaptive)  |    7 |    0
- card         | SiftHybridAgg A (adaptive)  |    7 |    0
- count_all    | SiftHybridAgg A (adaptive)  |    1 |    0
- empty_group  | none                        |    1 |    0
- empty_text   | none                        |    0 |    0
- facet_small  | SiftHybridAgg A (adaptive)  |    7 |    0
- facet_wide   | none                        |    7 |    0
- having       | SiftHybridAgg A (adaptive)  |    5 |    0
- ilike        | SiftHybridAgg A (adaptive)  |    7 |    0
- in_list      | SiftHybridAgg A (adaptive)  |    7 |    0
- lower_like   | SiftHybridAgg A (adaptive)  |    7 |    0
- ne_bool      | none                        |    1 |    0
- ne_int8      | SiftHybridAgg B (adaptive)  |    7 |    0
- ne_text      | SiftHybridAgg B (adaptive)  |    7 |    0
- negated      | SiftHybridAgg A (adaptive)  |    7 |    0
- num_eq       | SiftHybridAgg A (adaptive)  |    7 |    0
- num_gt       | SiftHybridAgg B (adaptive)  |    7 |    0
- num_null     | SiftHybridAgg A (adaptive)  |    1 |    0
- phrase       | SiftHybridAgg A (adaptive)  |    7 |    0
- phrase_point | SiftHybridAgg A (adaptive)  |    0 |    0
- plain_aggs   | none                        |    1 |    0
- residual     | SiftHybridScan A (adaptive) |    5 |    0
- text_key     | SiftHybridAgg A (adaptive)  |    5 |    0
+     name     |                node                | rows | diff 
+--------------+------------------------------------+------+------
+ arr_contains | Sift Hybrid Aggregate B (adaptive) |    7 |    0
+ arr_overlap  | Sift Hybrid Aggregate A (adaptive) |    7 |    0
+ card         | Sift Hybrid Aggregate A (adaptive) |    7 |    0
+ count_all    | Sift Hybrid Aggregate A (adaptive) |    1 |    0
+ empty_group  | none                               |    1 |    0
+ empty_text   | none                               |    0 |    0
+ facet_small  | Sift Hybrid Aggregate A (adaptive) |    7 |    0
+ facet_wide   | none                               |    7 |    0
+ having       | Sift Hybrid Aggregate A (adaptive) |    5 |    0
+ ilike        | Sift Hybrid Aggregate A (adaptive) |    7 |    0
+ in_list      | Sift Hybrid Aggregate A (adaptive) |    7 |    0
+ lower_like   | Sift Hybrid Aggregate A (adaptive) |    7 |    0
+ ne_bool      | none                               |    1 |    0
+ ne_int8      | Sift Hybrid Aggregate B (adaptive) |    7 |    0
+ ne_text      | Sift Hybrid Aggregate B (adaptive) |    7 |    0
+ negated      | Sift Hybrid Aggregate A (adaptive) |    7 |    0
+ num_eq       | Sift Hybrid Aggregate A (adaptive) |    7 |    0
+ num_gt       | Sift Hybrid Aggregate B (adaptive) |    7 |    0
+ num_null     | Sift Hybrid Aggregate A (adaptive) |    1 |    0
+ phrase       | Sift Hybrid Aggregate A (adaptive) |    7 |    0
+ phrase_point | Sift Hybrid Aggregate A (adaptive) |    0 |    0
+ plain_aggs   | none                               |    1 |    0
+ residual     | Sift Hybrid Scan A (adaptive)      |    5 |    0
+ text_key     | Sift Hybrid Aggregate A (adaptive) |    5 |    0
 (24 rows)
 
 \echo -- the existing switches keep their meaning: no aggregate scan without sift.enable_agg, no hybrid node at all without sift.enable_scan
 -- the existing switches keep their meaning: no aggregate scan without sift.enable_agg, no hybrid node at all without sift.enable_scan
 SET sift.enable_agg = off;
 SELECT hy_node(q) AS agg_off FROM hy_q WHERE name = 'facet_small';
-           agg_off           
------------------------------
- SiftHybridScan A (adaptive)
+            agg_off            
+-------------------------------
+ Sift Hybrid Scan A (adaptive)
 (1 row)
 
 RESET sift.enable_agg;
@@ -140,16 +140,16 @@ PREPARE g_point_std(int, text) AS SELECT region, count(*), sum(amount) FROM mm_d
 PREPARE g_range(int, text) AS SELECT count(*), sum(amount), min(amount), max(amount) FROM mm_docs WHERE tenant < $1 AND body @@> $2;
 PREPARE g_range_std(int, text) AS SELECT count(*), sum(amount), min(amount), max(amount) FROM mm_docs WHERE random() < 2 AND tenant < $1 AND body @@> $2;
 SELECT hy_node('EXECUTE g_point(8, ''common'')') AS custom_point, hy_node('EXECUTE g_range(100, ''mid'')') AS custom_range;
-        custom_point        | custom_range 
-----------------------------+--------------
- SiftHybridAgg A (adaptive) | none
+            custom_point            | custom_range 
+------------------------------------+--------------
+ Sift Hybrid Aggregate A (adaptive) | none
 (1 row)
 
 SET plan_cache_mode = force_generic_plan;
 SELECT hy_node('EXECUTE g_point(8, ''common'')') AS generic_point, hy_node('EXECUTE g_range(100, ''mid'')') AS generic_range;
-       generic_point        |       generic_range        
-----------------------------+----------------------------
- SiftHybridAgg A (adaptive) | SiftHybridAgg A (adaptive)
+           generic_point            |           generic_range            
+------------------------------------+------------------------------------
+ Sift Hybrid Aggregate A (adaptive) | Sift Hybrid Aggregate A (adaptive)
 (1 row)
 
 SELECT a.args, (hy_cmp(format('EXECUTE g_point%s', a.args), format('EXECUTE g_point_std%s', a.args))).*
@@ -226,9 +226,9 @@ SELECT count(*) AS correlated_diff FROM
 (1 row)
 
 SELECT hy_node('SELECT a.n, (SELECT count(*) FROM mm_docs WHERE tenant = a.n AND body @@> a.w) FROM mm_args a') AS rescan_node;
-        rescan_node         
-----------------------------
- SiftHybridAgg B (adaptive)
+            rescan_node             
+------------------------------------
+ Sift Hybrid Aggregate B (adaptive)
 (1 row)
 
 \echo -- the tenant EXISTS: a key set the store takes, one it does not, an empty one, NOT EXISTS, two of them
@@ -243,15 +243,15 @@ INSERT INTO hy_acl VALUES
 	('acl_not',		'SELECT region, count(*) FROM mm_docs c WHERE c.body @@> ''mid'' AND c.tenant < 200 AND NOT EXISTS (SELECT 1 FROM mm_acl tl WHERE tl.tenant_id = 1 AND tl.item_id = c.id) GROUP BY region'),
 	('acl_two',		'SELECT region, count(*) FROM mm_docs c WHERE c.body @@> ''common'' AND EXISTS (SELECT 1 FROM mm_acl a WHERE a.tenant_id = 4 AND a.item_id = c.id) AND EXISTS (SELECT 1 FROM mm_acl b WHERE b.tenant_id = 2 AND b.item_id = c.id) GROUP BY region');
 SELECT name, hy_node(q) AS node, (hy_same(q)).* FROM hy_acl ORDER BY name;
-   name    |            node             | rows | diff 
------------+-----------------------------+------+------
- acl_arr   | SiftHybridScan A (adaptive) |    5 |    0
- acl_empty | SiftHybridAgg A (adaptive)  |    1 |    0
- acl_large | none                        |    7 |    0
- acl_mid   | SiftHybridScan A (adaptive) |    7 |    0
- acl_not   | none                        |    7 |    0
- acl_small | SiftHybridAgg A (adaptive)  |    7 |    0
- acl_two   | SiftHybridAgg A (adaptive)  |    7 |    0
+   name    |                node                | rows | diff 
+-----------+------------------------------------+------+------
+ acl_arr   | Sift Hybrid Scan A (adaptive)      |    5 |    0
+ acl_empty | Sift Hybrid Aggregate A (adaptive) |    1 |    0
+ acl_large | none                               |    7 |    0
+ acl_mid   | Sift Hybrid Scan A (adaptive)      |    7 |    0
+ acl_not   | none                               |    7 |    0
+ acl_small | Sift Hybrid Aggregate A (adaptive) |    7 |    0
+ acl_two   | Sift Hybrid Aggregate A (adaptive) |    7 |    0
 (7 rows)
 
 SELECT name, hy_prop(q, 'Heap Decides Rows') AS heap_decides FROM hy_acl ORDER BY name;
@@ -271,9 +271,9 @@ PREPARE p_acl(int, text) AS SELECT region, count(*), sum(amount) FROM mm_docs c 
 PREPARE p_acl_std(int, text) AS SELECT region, count(*), sum(amount) FROM mm_docs c WHERE random() < 2 AND c.body @@> $2 AND c.tags && ARRAY['t3', 't4'] AND lower(c.label) LIKE 'name1%'
 	AND EXISTS (SELECT 1 FROM mm_acl tl WHERE tl.tenant_id = $1 AND tl.deleted_at IS NULL AND tl.item_id = c.id) GROUP BY region;
 SELECT hy_node('EXECUTE p_acl(4, ''common'')') AS custom_node;
-         custom_node         
------------------------------
- SiftHybridScan A (adaptive)
+          custom_node          
+-------------------------------
+ Sift Hybrid Scan A (adaptive)
 (1 row)
 
 SELECT a.args, (hy_cmp(format('EXECUTE p_acl%s', a.args), format('EXECUTE p_acl_std%s', a.args))).*
@@ -289,9 +289,9 @@ FROM (VALUES ('(4, ''common'')'), ('(2, ''mid'')'), ('(1, ''common'')'), ('(3, '
 
 SET plan_cache_mode = force_generic_plan;
 SELECT hy_node('EXECUTE p_acl(4, ''common'')') AS generic_node;
-        generic_node        
-----------------------------
- SiftHybridAgg A (adaptive)
+            generic_node            
+------------------------------------
+ Sift Hybrid Aggregate A (adaptive)
 (1 row)
 
 SELECT a.args, (hy_cmp(format('EXECUTE p_acl%s', a.args), format('EXECUTE p_acl_std%s', a.args))).*
@@ -312,7 +312,7 @@ CREATE FUNCTION hy_shape(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; hybrid boolean := false; semi boolean := false; joined boolean := false; arr boolean := false;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		hybrid := hybrid OR l ~ 'SiftHybrid';
+		hybrid := hybrid OR l ~ 'Sift Hybrid ';
 		semi := semi OR l ~ 'Semi Join';
 		joined := joined OR l ~ '(Join|Nested Loop)';
 		arr := arr OR l ~ '(InitPlan|SubPlan|ARRAY)';
@@ -345,14 +345,14 @@ UPDATE mm_docs SET note = 'edited' WHERE id % 6 = 0 AND tenant < 100;
 UPDATE mm_docs SET tenant = 8 WHERE id % 50 = 1 AND tenant < 100;
 INSERT INTO mm_docs VALUES (500001, 8, 1, 1, ARRAY['t3'], 'Name1', 'common fresh', true, now(), NULL, 1.5);
 SELECT name, hy_node(q) AS node, (hy_same(q)).* FROM hy_q WHERE name IN ('facet_small', 'facet_wide', 'arr_overlap', 'lower_like', 'residual', 'plain_aggs') ORDER BY name;
-    name     |            node             | rows | diff 
--------------+-----------------------------+------+------
- arr_overlap | SiftHybridAgg A (adaptive)  |    7 |    0
- facet_small | SiftHybridAgg A (adaptive)  |    7 |    0
- facet_wide  | none                        |    7 |    0
- lower_like  | SiftHybridAgg A (adaptive)  |    7 |    0
- plain_aggs  | none                        |    1 |    0
- residual    | SiftHybridScan A (adaptive) |    0 |    0
+    name     |                node                | rows | diff 
+-------------+------------------------------------+------+------
+ arr_overlap | Sift Hybrid Aggregate A (adaptive) |    7 |    0
+ facet_small | Sift Hybrid Aggregate A (adaptive) |    7 |    0
+ facet_wide  | none                               |    7 |    0
+ lower_like  | Sift Hybrid Aggregate A (adaptive) |    7 |    0
+ plain_aggs  | none                               |    1 |    0
+ residual    | Sift Hybrid Scan A (adaptive)      |    0 |    0
 (6 rows)
 
 SELECT count(*) AS own_row FROM mm_docs WHERE tenant = 8 AND tags && ARRAY['t3'] AND body @@> 'fresh';
@@ -403,9 +403,9 @@ SELECT count(*) AS left_after_delete FROM hy_sink;
 -- a read-only transaction, a cursor
 BEGIN READ ONLY;
 SELECT hy_node('SELECT region, count(*) FROM mm_docs WHERE tenant = 8 AND body @@> ''common'' GROUP BY region') AS read_only_node;
-       read_only_node       
-----------------------------
- SiftHybridAgg A (adaptive)
+           read_only_node           
+------------------------------------
+ Sift Hybrid Aggregate A (adaptive)
 (1 row)
 
 DECLARE hy_cur SCROLL CURSOR FOR SELECT region, count(*) FROM mm_docs WHERE tenant < 900 AND tags && ARRAY['t3', 't4'] AND body @@> 'common' GROUP BY region ORDER BY region;
@@ -466,11 +466,11 @@ SELECT name, hy_node(q) AS node, (hy_same(q)).* FROM (VALUES
 	('rollup',	'SELECT region, active, count(*) FROM mm_docs WHERE tenant < 100 AND body @@> ''common'' GROUP BY ROLLUP (region, active)'),
 	('distinct','SELECT region, count(DISTINCT amount) FROM mm_docs WHERE tenant < 100 AND body @@> ''common'' GROUP BY region'),
 	('filter',	'SELECT region, count(*) FILTER (WHERE amount < 10) AS few, sum(amount) FILTER (WHERE active) AS total FROM mm_docs WHERE tenant < 100 AND body @@> ''common'' GROUP BY region')) v(name, q) ORDER BY name;
-   name   |            node            | rows | diff 
-----------+----------------------------+------+------
- distinct | SiftHybridAgg A (adaptive) |    7 |    0
- filter   | SiftHybridAgg A (adaptive) |    7 |    0
- rollup   | SiftHybridAgg A (adaptive) |   22 |    0
+   name   |                node                | rows | diff 
+----------+------------------------------------+------+------
+ distinct | Sift Hybrid Aggregate A (adaptive) |    7 |    0
+ filter   | Sift Hybrid Aggregate A (adaptive) |    7 |    0
+ rollup   | Sift Hybrid Aggregate A (adaptive) |   22 |    0
 (3 rows)
 
 \echo -- a partial index: the query has to imply the predicate (a warm heap: the predicate is a qual the heap checks for each match)
@@ -485,9 +485,9 @@ ANALYZE mm_part;
 RESET client_min_messages;
 SELECT hy_node('SELECT tenant, count(*) FROM mm_part WHERE live AND tenant < 30 AND body @@> ''common'' GROUP BY tenant') AS implied,
 	hy_node('SELECT tenant, count(*) FROM mm_part WHERE tenant < 30 AND body @@> ''common'' GROUP BY tenant') AS not_implied;
-     implied      | not_implied 
-------------------+-------------
- SiftHybridScan A | none
+      implied       | not_implied 
+--------------------+-------------
+ Sift Hybrid Scan A | none
 (1 row)
 
 SELECT (hy_cmp('SELECT tenant, count(*) FROM mm_part WHERE live AND tenant < 30 AND body @@> ''common'' GROUP BY tenant', 'SELECT tenant, count(*) FROM mm_part WHERE random() < 2 AND live AND tenant < 30 AND body @@> ''common'' GROUP BY tenant')).*;

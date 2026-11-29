@@ -40,7 +40,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | GROUP BY keys of a scan that a parallel plan groups | `5 keys` | the scan runs without parallel workers | — | `agg/par/group.h` `SIFT_PAR_GROUP_MAX_KEYS` |
 | sum and avg aggregates of int2 and int4 columns of one scan that a parallel plan groups | `6 aggregates` | the scan runs without parallel workers | — | `agg/par/group.h` `SIFT_PAR_GROUP_MAX_SUM` |
 | ORDER BY columns of a Top-N of rows that a parallel plan sorts | `3 columns` | the scan runs without parallel workers | — | `agg/par/rows.h` `SIFT_PAR_ROWS_MAX_KEYS` |
-| ORDER BY columns of a DISTINCT ON that SiftAggV6First keeps the first row of each group by (the DISTINCT ON columns are among them) | `32 columns` | the normal plan sorts the rows and keeps the first of each group | — | `agg/first/first.h` `SIFT_V6_FIRST_MAX_COLS` |
+| ORDER BY columns of a DISTINCT ON that Sift Distinct On keeps the first row of each group by (the DISTINCT ON columns are among them) | `32 columns` | the normal plan sorts the rows and keeps the first of each group | — | `agg/first/first.h` `SIFT_V6_FIRST_MAX_COLS` |
 | rows one group adds in the float8 sum or average of a Format Major 2 scan (its bins are 64-bit integer sums of 26-bit digits) | `137,438,953,472 rows` | an error (the float8 sum is over more rows than the bins hold) | — | `agg/fsum.h` `V6FSUM_MAX_ROWS` |
 
 ## Column index (`src/col`)

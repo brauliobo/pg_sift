@@ -1,5 +1,5 @@
--- A sift_table answers aggregates through SiftAggV6 under a Gather (workers steal the granules of its parts with the table's own versions), a partitioned table of sift_tables, or of sift_tables and heaps
--- with a sift_col index, is one SiftAggV6 over its partitions, and so is the parallel one that steals granules across all of them. Every answer is the heap twin's, also with rows, deletes and updates
+-- A sift_table answers aggregates through Sift Aggregate under a Gather (workers steal the granules of its parts with the table's own versions), a partitioned table of sift_tables, or of sift_tables and heaps
+-- with a sift_col index, is one Sift Aggregate over its partitions, and so is the parallel one that steals granules across all of them. Every answer is the heap twin's, also with rows, deletes and updates
 -- of the open transaction (and of a savepoint it rolled back) that the workers see through the transaction's own versions.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
@@ -53,7 +53,7 @@ BEGIN
 END $$;
 
 -- one table
-SELECT plan_has('SELECT a, sum(v) FROM ts GROUP BY a', 'Custom Scan (SiftAggV6)') AS table_served;
+SELECT plan_has('SELECT a, sum(v) FROM ts GROUP BY a', 'Custom Scan (Sift Aggregate)') AS table_served;
 SELECT plan_has('SELECT a, sum(v) FROM ts GROUP BY a', 'Workers Planned') AS table_parallel;
 SELECT launched('SELECT a, sum(v) FROM ts GROUP BY a') > 0 AS table_workers_launched;
 SELECT parity('SELECT a, b, count(*), sum(v), min(n), max(n), avg(v) FROM @T GROUP BY a, b', 'ts', 'th') AS table_groups;
@@ -107,7 +107,7 @@ INSERT INTO pp SELECT g, g % 7, g % 101, g % 1000, (g % 997) / 8.0 FROM generate
 INSERT INTO ph SELECT * FROM pp;
 ANALYZE pp;
 ANALYZE ph;
-SELECT plan_has('SELECT a, sum(v) FROM pp GROUP BY a', 'Custom Scan (SiftAggV6)') AS partitioned_served;
+SELECT plan_has('SELECT a, sum(v) FROM pp GROUP BY a', 'Custom Scan (Sift Aggregate)') AS partitioned_served;
 SELECT plan_has('SELECT a, sum(v) FROM pp GROUP BY a', 'Partitions: 4') AS partitioned_reads_all_partitions;
 SELECT plan_has('SELECT a, sum(v) FROM pp GROUP BY a', 'Workers Planned') AS partitioned_parallel;
 SELECT launched('SELECT a, sum(v) FROM pp GROUP BY a') > 0 AS partitioned_workers_launched;
@@ -142,7 +142,7 @@ INSERT INTO pm SELECT * FROM ph WHERE id < 140000;
 ANALYZE pm;
 CREATE TABLE pmh (LIKE pm);
 INSERT INTO pmh SELECT * FROM pm;
-SELECT plan_has('SELECT a, sum(v) FROM pm GROUP BY a', 'Custom Scan (SiftAggV6)') AS mixed_served;
+SELECT plan_has('SELECT a, sum(v) FROM pm GROUP BY a', 'Custom Scan (Sift Aggregate)') AS mixed_served;
 SELECT plan_has('SELECT a, sum(v) FROM pm GROUP BY a', 'Partitions: 4') AS mixed_reads_all_partitions;
 SELECT plan_has('SELECT a, sum(v) FROM pm GROUP BY a', 'Workers Planned') AS mixed_parallel;
 SELECT launched('SELECT a, sum(v) FROM pm GROUP BY a') > 0 AS mixed_workers_launched;

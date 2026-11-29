@@ -1,4 +1,4 @@
-# The participants of a parallel unranked SiftScan bind the index on one directory: the leader's, exported before the workers start. The leader holds on the test
+# The participants of a parallel unranked Sift BM25 Search bind the index on one directory: the leader's, exported before the workers start. The leader holds on the test
 # gate once it exported, rows are inserted, sealed, promoted, deleted and vacuumed, then the workers start and read the write buffers and segments the exported
 # directory names: the result is the reference matches of the scan's snapshot.
 # requires: build insert vacuum scan promote verify score gates
@@ -18,7 +18,7 @@ setup
 		FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
 			plan := plan || l;
 		END LOOP;
-		RETURN current_setting('iso.mode', true) IS DISTINCT FROM 'sift' OR plan LIKE '%Parallel Custom Scan (SiftScan)%';
+		RETURN current_setting('iso.mode', true) IS DISTINCT FROM 'sift' OR plan LIKE '%Parallel Custom Scan (Sift BM25 Search)%';
 	END $$;
 }
 

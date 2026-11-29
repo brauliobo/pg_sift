@@ -90,7 +90,7 @@ CREATE FUNCTION form_check(tpl text, tbl text, pred text) RETURNS TABLE (scan bo
 $$ DECLARE l text; plan text := ''; sql text := replace(replace(tpl, '@T', tbl), '@P', '(' || pred || ')'); off text;
 BEGIN
   FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || sql LOOP plan := plan || l || E'\n'; END LOOP;
-  scan := plan LIKE '%Custom Scan (SiftAgg%';
+  scan := plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
   src := scan AND plan !~ '\mFilter:';
   PERFORM set_config('sift.enable_agg', 'off', true);
   off := rows_md5(sql);

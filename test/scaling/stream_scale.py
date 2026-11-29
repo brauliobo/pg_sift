@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The scale gate of the streaming, window, ASOF, Grace join and DISTINCT ON nodes of SiftAggV6 (test/scaling/stream_scale.tsv): every case runs at 1x, 2x and 4x rows in a fresh backend that first runs the statement over the 1x tables (what a backend takes once is not the statement's).
+"""The scale gate of the streaming, window, ASOF, Grace join and DISTINCT ON nodes of Sift Aggregate (test/scaling/stream_scale.tsv): every case runs at 1x, 2x and 4x rows in a fresh backend that first runs the statement over the 1x tables (what a backend takes once is not the statement's).
 
 A node that holds work_mem and not the table has the same peak at every size and writes no temporary file it need not. For each case the harness reports
 

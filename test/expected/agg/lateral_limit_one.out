@@ -1,5 +1,5 @@
 -- A LATERAL sub-select of one table cut to one row (LIMIT 1) is the dimension of a join on Format 2.0, also inside an EXISTS over the elements of an array: each statement runs with the cost settings of the coverage proofs (a page costs 10000,
--- no Memoize) and with sift.enable_agg = off, and the rows must be the same. The engine column is the plan of the first run: SiftAggV6 for a sub-select the node reads whole, normal for one
+-- no Memoize) and with sift.enable_agg = off, and the rows must be the same. The engine column is the plan of the first run: Sift Aggregate for a sub-select the node reads whole, normal for one
 -- whose rows depend on the row it is joined to (an OFFSET, an inequality, a join) or that is not the first of a table.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
@@ -62,7 +62,7 @@ BEGIN
 	SET LOCAL enable_memoize = off;
 	SET LOCAL enable_tidscan = off;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAggV6)%' THEN engine := 'SiftAggV6'; END IF;
+		IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN engine := 'Sift Aggregate'; END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT x::text AS r FROM (%s) x', q);
 	SET LOCAL sift.enable_agg = off;
@@ -138,53 +138,53 @@ INSERT INTO stmts VALUES
 (44, 'SELECT s.kind, count(*) FROM o LEFT JOIN LATERAL (SELECT kind FROM u WHERE u.id = o.tenant LIMIT 2) s ON true GROUP BY s.kind'),
 (45, 'SELECT s.kind, count(*) FROM o LEFT JOIN LATERAL (SELECT u.kind FROM u JOIN tie ON tie.k = u.id WHERE u.id = o.tenant LIMIT 1) s ON true GROUP BY s.kind');
 SELECT s.id, r.* FROM stmts s, LATERAL same(s.q) r ORDER BY s.id;
- id |  engine   | result_rows | vs_heap 
-----+-----------+-------------+---------
-  1 | SiftAggV6 |           5 |       0
-  2 | SiftAggV6 |           5 |       0
-  3 | SiftAggV6 |          25 |       0
-  4 | SiftAggV6 |           1 |       0
-  5 | SiftAggV6 |          30 |       0
-  6 | SiftAggV6 |           5 |       0
-  7 | SiftAggV6 |           8 |       0
-  8 | SiftAggV6 |           8 |       0
-  9 | SiftAggV6 |           2 |       0
- 10 | SiftAggV6 |           8 |       0
- 11 | SiftAggV6 |           2 |       0
- 12 | SiftAggV6 |           8 |       0
- 13 | SiftAggV6 |           6 |       0
- 14 | SiftAggV6 |          29 |       0
- 15 | SiftAggV6 |          28 |       0
- 16 | SiftAggV6 |           5 |       0
- 17 | SiftAggV6 |           1 |       0
- 18 | SiftAggV6 |           0 |       0
- 19 | SiftAggV6 |           1 |       0
- 20 | SiftAggV6 |           5 |       0
- 21 | SiftAggV6 |          25 |       0
- 22 | SiftAggV6 |           5 |       0
- 23 | SiftAggV6 |          16 |       0
- 24 | SiftAggV6 |           8 |       0
- 25 | SiftAggV6 |           5 |       0
- 26 | SiftAggV6 |           5 |       0
- 27 | SiftAggV6 |           2 |       0
- 28 | SiftAggV6 |           2 |       0
- 29 | SiftAggV6 |           5 |       0
- 30 | SiftAggV6 |           2 |       0
- 31 | SiftAggV6 |           1 |       0
- 32 | SiftAggV6 |           5 |       0
- 33 | SiftAggV6 |           5 |       0
- 34 | SiftAggV6 |           6 |       0
- 35 | SiftAggV6 |           5 |       0
- 36 | SiftAggV6 |           1 |       0
- 37 | SiftAggV6 |           1 |       0
- 38 | normal    |           5 |       0
- 39 | normal    |           5 |       0
- 40 | SiftAggV6 |           5 |       0
- 41 | normal    |           4 |       0
- 42 | normal    |           5 |       0
- 43 | normal    |           5 |       0
- 44 | normal    |           5 |       0
- 45 | normal    |           5 |       0
+ id |     engine     | result_rows | vs_heap 
+----+----------------+-------------+---------
+  1 | Sift Aggregate |           5 |       0
+  2 | Sift Aggregate |           5 |       0
+  3 | Sift Aggregate |          25 |       0
+  4 | Sift Aggregate |           1 |       0
+  5 | Sift Aggregate |          30 |       0
+  6 | Sift Aggregate |           5 |       0
+  7 | Sift Aggregate |           8 |       0
+  8 | Sift Aggregate |           8 |       0
+  9 | Sift Aggregate |           2 |       0
+ 10 | Sift Aggregate |           8 |       0
+ 11 | Sift Aggregate |           2 |       0
+ 12 | Sift Aggregate |           8 |       0
+ 13 | Sift Aggregate |           6 |       0
+ 14 | Sift Aggregate |          29 |       0
+ 15 | Sift Aggregate |          28 |       0
+ 16 | Sift Aggregate |           5 |       0
+ 17 | Sift Aggregate |           1 |       0
+ 18 | Sift Aggregate |           0 |       0
+ 19 | Sift Aggregate |           1 |       0
+ 20 | Sift Aggregate |           5 |       0
+ 21 | Sift Aggregate |          25 |       0
+ 22 | Sift Aggregate |           5 |       0
+ 23 | Sift Aggregate |          16 |       0
+ 24 | Sift Aggregate |           8 |       0
+ 25 | Sift Aggregate |           5 |       0
+ 26 | Sift Aggregate |           5 |       0
+ 27 | Sift Aggregate |           2 |       0
+ 28 | Sift Aggregate |           2 |       0
+ 29 | Sift Aggregate |           5 |       0
+ 30 | Sift Aggregate |           2 |       0
+ 31 | Sift Aggregate |           1 |       0
+ 32 | Sift Aggregate |           5 |       0
+ 33 | Sift Aggregate |           5 |       0
+ 34 | Sift Aggregate |           6 |       0
+ 35 | Sift Aggregate |           5 |       0
+ 36 | Sift Aggregate |           1 |       0
+ 37 | Sift Aggregate |           1 |       0
+ 38 | normal         |           5 |       0
+ 39 | normal         |           5 |       0
+ 40 | Sift Aggregate |           5 |       0
+ 41 | normal         |           4 |       0
+ 42 | normal         |           5 |       0
+ 43 | normal         |           5 |       0
+ 44 | normal         |           5 |       0
+ 45 | normal         |           5 |       0
 (45 rows)
 
 -- the plan of a statement: the node reads the dimension once, as the plan of the query PostgreSQL makes of it
@@ -199,16 +199,16 @@ BEGIN
 	END LOOP;
 END $$;
 SELECT * FROM plan_of('SELECT s.kind, count(*) FROM o LEFT JOIN LATERAL (SELECT kind FROM u WHERE u.id = o.tenant LIMIT 1) s ON true GROUP BY s.kind') WHERE plan_of ~ 'Custom Scan|Scan on|Unique|Sort';
-         plan_of         
--------------------------
- Custom Scan (SiftAggV6)
+           plan_of            
+------------------------------
+ Custom Scan (Sift Aggregate)
    ->  Seq Scan on u
 (2 rows)
 
 SELECT * FROM plan_of('SELECT s.v, count(*) FROM o LEFT JOIN LATERAL (SELECT v FROM tie WHERE tie.k = o.grp + 1 LIMIT 1) s ON true GROUP BY s.v') WHERE plan_of ~ 'Custom Scan|Scan on|Unique|Sort';
                     plan_of                    
 -----------------------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    ->  Subquery Scan on s
          ->  Unique
                ->  Sort
@@ -220,7 +220,7 @@ SELECT * FROM plan_of('SELECT s.v, count(*) FROM o LEFT JOIN LATERAL (SELECT v F
 SELECT * FROM plan_of('SELECT u.kind, count(*), count(DISTINCT d.id), sum(d.total) FROM d JOIN u ON u.id = d.tenant WHERE EXISTS (SELECT 1 FROM LATERAL (SELECT coalesce(m.derived, i.category) AS category FROM jsonb_to_recordset(d.items) AS i(category text, kind text, qty int) LEFT JOIN LATERAL (SELECT mp.derived FROM mp WHERE mp.store_kind = u.kind AND mp.category = i.category AND mp.kind = i.kind AND mp.derived IS NOT NULL LIMIT 1) m ON true WHERE i.qty IS NOT NULL) x WHERE x.category IN (''x'', ''c2'')) GROUP BY u.kind') WHERE plan_of ~ 'Custom Scan|Unnest|Scan on|Unique|Sort Key|SubPlan';
                                   plan_of                                   
 ----------------------------------------------------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    Unnest: lateral columnar
    ->  Seq Scan on u
    ->  Subquery Scan on m
@@ -230,7 +230,7 @@ SELECT * FROM plan_of('SELECT u.kind, count(*), count(DISTINCT d.id), sum(d.tota
 (7 rows)
 
 -- the same under EXPLAIN VERBOSE: the columns of the dimension are named
-SELECT count(*) FILTER (WHERE plan_of ~ 'Custom Scan \(SiftAggV6\)') AS nodes FROM plan_of('SELECT s.v, count(*) FROM o LEFT JOIN LATERAL (SELECT v FROM tie WHERE tie.k = o.grp + 1 LIMIT 1) s ON true GROUP BY s.v', 'VERBOSE, COSTS OFF');
+SELECT count(*) FILTER (WHERE plan_of ~ 'Custom Scan \(Sift Aggregate\)') AS nodes FROM plan_of('SELECT s.v, count(*) FROM o LEFT JOIN LATERAL (SELECT v FROM tie WHERE tie.k = o.grp + 1 LIMIT 1) s ON true GROUP BY s.v', 'VERBOSE, COSTS OFF');
  nodes 
 -------
      1

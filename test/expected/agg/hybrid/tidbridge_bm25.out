@@ -1,4 +1,4 @@
--- Spec 27 T5: SiftHybridScan, the structured scan of a sift_col index and the ranked text scan of a sift index handing each other their TIDs as a bridge.
+-- Spec 27 T5: Sift Hybrid Scan, the structured scan of a sift_col index and the ranked text scan of a sift index handing each other their TIDs as a bridge.
 -- Direction A (a selective structured filter and a wide query), direction B (a selective query, or a wide one with a structured filter or an aggregate), lossy bridges under a small
 -- work_mem, rows that were deleted and updated (HOT and not), a transaction's own changes, cursors, rescans and parameters: every result is compared with the same query that
 -- the hybrid scan cannot serve (a qual of its own that no store decides is added), and the node and its direction are read from EXPLAIN.

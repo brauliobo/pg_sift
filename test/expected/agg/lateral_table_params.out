@@ -1,4 +1,4 @@
--- A LATERAL sub-select cut to the first or the latest row of a sift_table, keyed by the row it is joined to (an equality or an inequality, a NULL key, a parent with no fact), is read by SiftAggV6 once for each
+-- A LATERAL sub-select cut to the first or the latest row of a sift_table, keyed by the row it is joined to (an equality or an inequality, a NULL key, a parent with no fact), is read by Sift Aggregate once for each
 -- row of the outer table, with the parameters of that row; the rows must be the heap's own (sift.enable_agg = off), on a table of Format 1 and of Format 2.0, with the scans of the heap forced off.
 CREATE EXTENSION pg_sift_test CASCADE;
 NOTICE:  installing required extension "pg_sift"
@@ -50,7 +50,7 @@ BEGIN
 	SET LOCAL enable_bitmapscan = off;
 	SET LOCAL enable_indexonlyscan = off;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAggV6%' THEN engine := substring(l FROM 'Custom Scan \((SiftAggV6\w*)\)'); END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN engine := substring(l FROM 'Custom Scan \((Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary))\)'); END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT x::text AS r FROM (%s) x', q);
 	RESET enable_seqscan;
@@ -78,18 +78,18 @@ INSERT INTO stmts VALUES
 SELECT id, f.fmt, s.*
 FROM stmts, (VALUES ('f1'), ('f2')) f(fmt), LATERAL same(format(stmts.q, f.fmt)) s
 ORDER BY id, f.fmt;
- id | fmt |     engine     | result_rows | vs_heap 
-----+-----+----------------+-------------+---------
-  1 | f1  | SiftAggV6      |           4 |       0
-  1 | f2  | SiftAggV6      |           4 |       0
-  2 | f1  | SiftAggV6      |           4 |       0
-  2 | f2  | SiftAggV6      |           4 |       0
-  3 | f1  | SiftAggV6      |           4 |       0
-  3 | f2  | SiftAggV6      |           4 |       0
-  4 | f1  | SiftAggV6      |           4 |       0
-  4 | f2  | SiftAggV6      |           4 |       0
-  5 | f1  | SiftAggV6First |           4 |       0
-  5 | f2  | SiftAggV6First |           4 |       0
+ id | fmt |      engine       | result_rows | vs_heap 
+----+-----+-------------------+-------------+---------
+  1 | f1  | Sift Ordered Scan |           4 |       0
+  1 | f2  | Sift Ordered Scan |           4 |       0
+  2 | f1  | Sift Ordered Scan |           4 |       0
+  2 | f2  | Sift Ordered Scan |           4 |       0
+  3 | f1  | Sift Ordered Scan |           4 |       0
+  3 | f2  | Sift Ordered Scan |           4 |       0
+  4 | f1  | Sift Ordered Scan |           4 |       0
+  4 | f2  | Sift Ordered Scan |           4 |       0
+  5 | f1  | Sift Distinct On  |           4 |       0
+  5 | f2  | Sift Distinct On  |           4 |       0
 (10 rows)
 
 DROP TABLE stmts, events_f1, facts_f1, events_f2, facts_f2;

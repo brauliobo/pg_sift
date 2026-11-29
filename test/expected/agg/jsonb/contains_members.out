@@ -1,4 +1,4 @@
--- doc @> '{..}' (and its NOT, constant <@ doc, doc -> 'k' = 'scalar') and doc IS [NOT] NULL on an index of format major 2: SiftAggV6 tests the leaves of the paths the constant names. A
+-- doc @> '{..}' (and its NOT, constant <@ doc, doc -> 'k' = 'scalar') and doc IS [NOT] NULL on an index of format major 2: Sift Aggregate tests the leaves of the paths the constant names. A
 -- string or a boolean is the JSON type and the `->>` text of its leaf, an integer the one an integer leaf holds (3.0 is 3, 42.5 and a string "42" are none), a JSON null the type null; IS NULL is
 -- the presence leaf of the document. A float, an array, an empty object or an undeclared path keeps the normal plan, and so does Format 1. The documents hold values of other JSON types than their
 -- leaves, documents that are no object and SQL NULL documents. Each statement runs with the scan and without it: `scan` or `plain`, then whether the rows are the same; `why`: an arm the plan uses.

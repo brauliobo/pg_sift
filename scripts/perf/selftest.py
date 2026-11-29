@@ -26,7 +26,7 @@ def node(kind='Seq Scan', plans=(), **kw):
     return {'Node Type': kind, 'Shared Hit Blocks': 0, 'Shared Read Blocks': 0, 'Plans': list(plans), **kw}
 
 
-def scan(provider='SiftAggV6', **kw):
+def scan(provider='Sift Aggregate', **kw):
     return node('Custom Scan', **{'Custom Plan Provider': provider, **kw})
 
 

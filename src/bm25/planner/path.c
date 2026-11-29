@@ -1,5 +1,5 @@
 /*
- * bm25/planner/path.c - the costs of an index scan and the SiftScan and SiftCount paths: heap-order, ranked, keyed,
+ * bm25/planner/path.c - the costs of an index scan and the Sift BM25 Search and Sift BM25 Count paths: heap-order, ranked, keyed,
  * parallel and gated scans, and the counts.
  */
 #include "postgres.h"

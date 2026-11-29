@@ -1,4 +1,4 @@
--- SiftAggV6, live over an index of format major 2 (src/agg/): the aggregate of one table whose sift_col index of format major 2 holds the columns it reads is answered by the
+-- Sift Aggregate, live over an index of format major 2 (src/agg/): the aggregate of one table whose sift_col index of format major 2 holds the columns it reads is answered by the
 -- scan of the index (its pruning, filters on the stored values, deletion vectors and pending deletes) with the rows the heap does not show to the snapshot left out, and folded in batches
 -- into the groups. Every query is run with the node and without it (sift.enable_agg) and the two answers are compared; the first word says they agree, the second that the plan is the node's.
 CREATE EXTENSION pg_sift_test CASCADE;
@@ -28,7 +28,7 @@ BEGIN
 	EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO a;
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO b;
-	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan LIKE '%SiftAggV6%' THEN 'node' ELSE 'normal' END) || ' ' || q;
+	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'node' ELSE 'normal' END) || ' ' || q;
 END $$;
 
 -- 1. Ungrouped and grouped aggregates of every column type, NULL keys and NULL values, the rows an UPDATE and a DELETE ended and those an INSERT after the VACUUM added
@@ -175,7 +175,7 @@ BEGIN
 	EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO a;
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO b;
-	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan LIKE '%SiftAggV6Scope%' THEN 'scope' ELSE 'normal' END) || ' ' ||
+	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan ~ 'Custom Scan \(Sift Scope (Scan|Summary)\)' THEN 'scope' ELSE 'normal' END) || ' ' ||
 		split_part(read, ' (', 1) || ' ' || q;
 END $$;
 

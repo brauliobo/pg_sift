@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/proj/proj.h - the choice of the source of a SiftAggV6 query among the base parts and the projections of the relation (col/f2/proj/proj.h): which projections can answer the query exactly,
+ * col/f2/agg/proj/proj.h - the choice of the source of a Sift Aggregate query among the base parts and the projections of the relation (col/f2/proj/proj.h): which projections can answer the query exactly,
  * which of the base parts each of them stands for under the snapshot, and which source costs least. No part is read here and no GUC is read: the five costs are those of the planner.
  *
  * A projection can answer an aggregate query (SIFT_PROJ_AGG) when every group column of the query is a group column of the projection (or a coarser date_trunc of it), every predicate is on a

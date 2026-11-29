@@ -1,5 +1,5 @@
 /*
- * agg/topn/topk_run.c - the groups of SiftAggV6 into the heap of the best K (agg/topn/topk_run.h).
+ * agg/topn/topk_run.c - the groups of Sift Aggregate into the heap of the best K (agg/topn/topk_run.h).
  */
 #include "postgres.h"
 

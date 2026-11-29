@@ -1,4 +1,4 @@
--- SiftHybridAgg with sift.score(ctid) as the argument of an aggregate: the score of each hit travels with its row through the bridge into the groups, with no heap fetch on an all-visible page
+-- Sift Hybrid Aggregate with sift.score(ctid) as the argument of an aggregate: the score of each hit travels with its row through the bridge into the groups, with no heap fetch on an all-visible page
 -- (the rows carry a payload of 384 bytes, which the scan of the text index reads from the heap for each hit).
 -- Every result is compared with the same query that the hybrid node refuses (a volatile qual is added), and the node is read from EXPLAIN.
 SET client_min_messages = warning;
@@ -31,7 +31,7 @@ CREATE FUNCTION sc_node(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; n text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftHybrid' THEN n := substring(l from 'Custom Scan \((SiftHybrid[A-Za-z]+)\)'); END IF;
+		IF l ~ 'Custom Scan \(Sift Hybrid ' THEN n := substring(l from 'Custom Scan \((Sift Hybrid (?:Scan|Aggregate))\)'); END IF;
 		IF n <> 'none' AND l ~ 'Hybrid Direction: ' THEN n := n || ' ' || substring(l from 'Hybrid Direction: (.+)$'); END IF;
 	END LOOP;
 	RETURN n;

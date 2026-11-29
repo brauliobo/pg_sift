@@ -1,5 +1,5 @@
 /*
- * agg/par/topk.h - ORDER BY .. LIMIT of the groups inside a participant of the parallel SiftAggV6. The groups a participant finishes (the partitions it claims hold every record of
+ * agg/par/topk.h - ORDER BY .. LIMIT of the groups inside a participant of the parallel Sift Aggregate. The groups a participant finishes (the partitions it claims hold every record of
  * their keys, so their accumulators are final) are offered to the heap of the best K = LIMIT + OFFSET of agg/topn/topk_run.h by their sort values: the Datums of the keys are made only for
  * the groups that stay. Only those K tuples leave through the Gather, which the Sort above it orders again with the K of every other participant.
  */

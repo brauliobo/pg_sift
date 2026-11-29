@@ -3,11 +3,15 @@
  */
 #include "postgres.h"
 
+#include "nodes/extensible.h"
+
 #include "col/f2/store/ops_int.h"
 #include "col/f2/agg/format.h"
+#include "col/f2/agg/scope/int.h"
 
 void
 sift_f2_v6_format_init(void)
 {
 	sift_store_ops_register(&sift_f2_store_ops);
+	RegisterCustomScanMethods(&sift_agg_v6_scope_plan_methods);
 }

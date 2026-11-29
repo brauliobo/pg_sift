@@ -42,7 +42,7 @@ sift_is_scope_scan(const CustomScan *cs)
 bool
 sift_has_v6_spec(const CustomScan *cs)
 {
-	return cs->methods == &sift_agg_v6_plan_methods;
+	return cs->methods == &sift_agg_v6_plan_methods || cs->methods == &sift_agg_v6_ordered_plan_methods;
 }
 
 bool

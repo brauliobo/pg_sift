@@ -1,4 +1,4 @@
--- SiftAggV6 against the heap, for the operands a plan reads when the scan starts: float parameters and constants (NaN and the infinities are values of the order of PostgreSQL, so the
+-- Sift Aggregate against the heap, for the operands a plan reads when the scan starts: float parameters and constants (NaN and the infinities are values of the order of PostgreSQL, so the
 -- scan decides them as the heap does), and the PARAM_EXEC of a correlated scan (a lateral join, which rescans it with the value of each outer row) and of a sub-select that runs first.
 -- Every statement is run with the node (sift.enable_agg), without it, and through the index scan of the same index; the first word says the answers agree, the second the plan the node's.
 CREATE EXTENSION IF NOT EXISTS pg_sift;
@@ -39,7 +39,7 @@ BEGIN
 	c := answer(q);
 	PERFORM set_config('enable_seqscan', 'on', true);
 	RETURN (CASE WHEN a = b AND b = c THEN 'same' ELSE 'DIFFERENT' END) || ' ' ||
-		(CASE WHEN plan LIKE '%SiftAggV6Sip%' THEN 'sip' WHEN plan LIKE '%SiftAggV6%' THEN 'node' ELSE 'normal' END) || ' ' || q;
+		(CASE WHEN plan LIKE '%Sift Join Filter%' THEN 'sip' WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'node' ELSE 'normal' END) || ' ' || q;
 END $$;
 -- a float constant or parameter against a float8 and a float4 column: NaN, the infinities, NULL, a value the column holds and one it does not
 SELECT same(format('SELECT count(*), min(id), max(id) FROM fp WHERE %s %s %L::%s', col, o, v, ty))

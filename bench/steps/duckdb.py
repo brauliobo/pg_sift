@@ -144,7 +144,7 @@ def cell(session, q, arm, table, args, box):
                 return [], None, 'not supported: ' + reason[:110], sql, []
             sql, note = text(q.sec['duck'], args.rows, table), 'substring LIKE form (tsvector is not supported)'
     elif arm == 'sift':
-        note = 'SiftAgg' if any('SiftAgg' in l for l in session.run('EXPLAIN ' + sql)[1]) else 'normal plan'
+        note = 'SiftAgg' if any('Custom Scan (Sift Aggregate)' in l for l in session.run('EXPLAIN ' + sql)[1]) else 'normal plan'
     out, times, cpus, i = [], [], [], 0
     # the first run is not timed; a cell whose runs spread by more than SPREAD of their median is run again, up to three times --runs (the harness's rule for noisy cells)
     while i <= args.runs or (len(times) < 3 * args.runs and max(times) - min(times) > SPREAD * statistics.median(times)):

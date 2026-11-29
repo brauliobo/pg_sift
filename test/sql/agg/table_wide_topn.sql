@@ -1,4 +1,4 @@
--- ORDER BY .. LIMIT over the uuid, bytea, char(n), name and numeric columns of a sift_table (a numeric that has no scaled integer leaf: no precision, or over 18 digits) is a SiftAggV6TopN scan:
+-- ORDER BY .. LIMIT over the uuid, bytea, char(n), name and numeric columns of a sift_table (a numeric that has no scaled integer leaf: no precision, or over 18 digits) is a Sift Top-N scan:
 -- the rows that pass the quals go to a sort bounded by the limit, ordered by the comparator and the collation of the query, so every key is ordered exactly as PostgreSQL orders it. Every check
 -- runs the statement on the table and on a heap twin holding the same rows and compares the rows as text in their order (a unique id ends each ORDER BY, so the order is one; WITH TIES
 -- compares the rows as a set), and asserts the node that read the table.
@@ -69,9 +69,9 @@ BEGIN
 	RETURN plan;
 END $$;
 
--- node: topn (SiftAggV6TopN or the Top-N of the rows scan reading the table, never an index) or NULL (no assertion)
+-- node: topn (Sift Top-N or the Top-N of the rows scan reading the table, never an index) or NULL (no assertion)
 CREATE FUNCTION node_ok(plan text, node text) RETURNS boolean LANGUAGE sql AS $$
-	SELECT node IS NULL OR (plan ~ 'Custom Scan \(SiftAggV6(TopN)?\)' AND plan LIKE '%Table: qt%' AND plan NOT LIKE '%Index:%') $$;
+	SELECT node IS NULL OR (plan ~ 'Custom Scan \(Sift (Ordered Scan|Top-N)\)' AND plan LIKE '%Table: qt%' AND plan NOT LIKE '%Index:%') $$;
 
 CREATE FUNCTION text_of(q text, ordered boolean) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE t text;
@@ -191,9 +191,9 @@ ANALYZE qx;
 ANALYZE qxh;
 SELECT text_of('SELECT id, cx FROM qx ORDER BY cx DESC, id LIMIT 40', true) = text_of('SELECT id, cx FROM qxh ORDER BY cx DESC, id LIMIT 40', true) AS bpchar_parity;
 SELECT text_of('SELECT id, cx FROM qx ORDER BY cx NULLS FIRST, id LIMIT 40 OFFSET 3', true) = text_of('SELECT id, cx FROM qxh ORDER BY cx NULLS FIRST, id LIMIT 40 OFFSET 3', true) AS bpchar_nulls_first_parity;
-SELECT plan_of('SELECT id, cx FROM qx ORDER BY cx, id LIMIT 8') ~ 'SiftAggV6(TopN)?\).*Table: qx' AS bpchar_is_topn;
+SELECT plan_of('SELECT id, cx FROM qx ORDER BY cx, id LIMIT 8') ~ 'Sift (Ordered Scan|Top-N)\).*Table: qx' AS bpchar_is_topn;
 SELECT text_of('SELECT id, c4 FROM qx ORDER BY c4, id LIMIT 40', true) = text_of('SELECT id, c4 FROM qxh ORDER BY c4, id LIMIT 40', true) AS char4_parity;
-SELECT plan_of('SELECT id, c4 FROM qx ORDER BY c4, id LIMIT 8') ~ 'SiftAggV6(TopN)?\).*Table: qx' AS char4_is_topn;
+SELECT plan_of('SELECT id, c4 FROM qx ORDER BY c4, id LIMIT 8') ~ 'Sift (Ordered Scan|Top-N)\).*Table: qx' AS char4_is_topn;
 
 DROP TABLE qt, qh, qx, qxh;
 DROP VIEW qbulk, qedge;

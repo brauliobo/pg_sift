@@ -1,4 +1,4 @@
--- DISTINCT ON without a sorted index (SiftAggV6Window, which puts the rows of each partition together in memory, or SiftAggV6First over the rows) and the per-order arms over a CTE (SiftAggV6 with a column of the order that its key decides) on Format 2.0: each statement runs with the cost
+-- DISTINCT ON without a sorted index (Sift Window, which puts the rows of each partition together in memory, or Sift Distinct On over the rows) and the per-order arms over a CTE (Sift Aggregate with a column of the order that its key decides) on Format 2.0: each statement runs with the cost
 -- settings of the coverage proofs (a page costs 10000) and with sift.enable_agg = off, and the rows must be the same. The engine column is the plan of the first run; spilled says that the groups outgrew
 -- the hash memory of the node and went to partitions on temporary files.
 CREATE EXTENSION pg_sift;
@@ -38,10 +38,10 @@ BEGIN
 		SET LOCAL hash_mem_multiplier = 1;
 	END IF;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, BUFFERS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAggV6First)%' THEN engine := 'SiftAggV6First'; END IF;
-		IF l LIKE '%Custom Scan (SiftAggV6Window)%' THEN engine := 'SiftAggV6Window'; END IF;
-		IF l LIKE '%Custom Scan (SiftAggV6Two)%' THEN engine := 'SiftAggV6Two'; END IF;
-		IF l LIKE '%Custom Scan (SiftAggV6)%' AND engine = 'normal' THEN engine := 'SiftAggV6'; END IF;
+		IF l LIKE '%Custom Scan (Sift Distinct On)%' THEN engine := 'Sift Distinct On'; END IF;
+		IF l LIKE '%Custom Scan (Sift Window)%' THEN engine := 'Sift Window'; END IF;
+		IF l LIKE '%Custom Scan (Sift Two-Level Aggregate)%' THEN engine := 'Sift Two-Level Aggregate'; END IF;
+		IF l LIKE '%Custom Scan (Sift Aggregate)%' AND engine = 'normal' THEN engine := 'Sift Aggregate'; END IF;
 		IF l ~ 'Spilled Rows: [1-9]' THEN spilled := true; END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT x::text AS r FROM (%s) x', q);
@@ -94,31 +94,31 @@ INSERT INTO stmts VALUES
             'SELECT k, avg(a) AS value, count(DISTINCT rid) AS items, count(DISTINCT pid) AS tenants FROM (SELECT rid, pid, k, avg(n) AS a FROM base GROUP BY rid, pid, k UNION ALL SELECT rid, pid, NULL::text, avg(n) FROM base GROUP BY rid, pid) x GROUP BY k ORDER BY k NULLS FIRST'),
 (20, false, 'SELECT o.id, o.status, i.category, sum(i.qty) AS qty FROM o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(category text, qty int) WHERE o.tenant < 8 GROUP BY o.id, i.category ORDER BY o.id, i.category');
 SELECT s.id, r.engine, r.spilled, r.result_rows, r.vs_heap FROM stmts s, LATERAL same(s.q, s.forced) r ORDER BY s.id;
- id |     engine      | spilled | result_rows | vs_heap 
-----+-----------------+---------+-------------+---------
-  1 | SiftAggV6Window | f       |          40 |       0
-  2 | SiftAggV6Window | f       |          40 |       0
-  3 | SiftAggV6First  | f       |          80 |       0
-  4 | SiftAggV6First  | f       |          80 |       0
-  5 | SiftAggV6First  | f       |           6 |       0
-  6 | SiftAggV6First  | f       |           6 |       0
-  7 | SiftAggV6Window | f       |          40 |       0
-  8 | SiftAggV6Window | f       |          40 |       0
-  9 | SiftAggV6First  | f       |          40 |       0
- 10 | SiftAggV6First  | f       |          40 |       0
- 11 | SiftAggV6First  | f       |           6 |       0
- 12 | SiftAggV6First  | f       |           4 |       0
- 13 | SiftAggV6Window | f       |           7 |       0
- 14 | SiftAggV6First  | f       |           3 |       0
- 15 | SiftAggV6First  | f       |           0 |       0
- 16 | SiftAggV6First  | t       |        1501 |       0
- 17 | SiftAggV6First  | t       |        3000 |       0
- 18 | SiftAggV6Two    | f       |           6 |       0
- 19 | SiftAggV6       | f       |           6 |       0
- 20 | SiftAggV6       | f       |         925 |       0
+ id |          engine          | spilled | result_rows | vs_heap 
+----+--------------------------+---------+-------------+---------
+  1 | Sift Window              | f       |          40 |       0
+  2 | Sift Window              | f       |          40 |       0
+  3 | Sift Distinct On         | f       |          80 |       0
+  4 | Sift Distinct On         | f       |          80 |       0
+  5 | Sift Distinct On         | f       |           6 |       0
+  6 | Sift Distinct On         | f       |           6 |       0
+  7 | Sift Window              | f       |          40 |       0
+  8 | Sift Window              | f       |          40 |       0
+  9 | Sift Distinct On         | f       |          40 |       0
+ 10 | Sift Distinct On         | f       |          40 |       0
+ 11 | Sift Distinct On         | f       |           6 |       0
+ 12 | Sift Distinct On         | f       |           4 |       0
+ 13 | Sift Window              | f       |           7 |       0
+ 14 | Sift Distinct On         | f       |           3 |       0
+ 15 | Sift Distinct On         | f       |           0 |       0
+ 16 | Sift Distinct On         | t       |        1501 |       0
+ 17 | Sift Distinct On         | t       |        3000 |       0
+ 18 | Sift Two-Level Aggregate | f       |           6 |       0
+ 19 | Sift Aggregate           | f       |           6 |       0
+ 20 | Sift Aggregate           | f       |         925 |       0
 (20 rows)
 
--- the input of SiftAggV6First is every row of the table decoded from the columns of the index, sorted by the ORDER BY with no heap row read, when the index holds every column
+-- the input of Sift Distinct On is every row of the table decoded from the columns of the index, sorted by the ORDER BY with no heap row read, when the index holds every column
 -- the statement reads (a column it lacks, note, keeps the rows of the heap); the groups outgrow the hash memory
 CREATE FUNCTION store_input(q text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE l text; first boolean := false; store boolean := false;
@@ -128,7 +128,7 @@ BEGIN
 	SET LOCAL work_mem = '64kB';
 	SET LOCAL hash_mem_multiplier = 1;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		first := first OR l LIKE '%Custom Scan (SiftAggV6First)%';
+		first := first OR l LIKE '%Custom Scan (Sift Distinct On)%';
 		store := store OR l LIKE '%Top-N: % (limit all)';
 	END LOOP;
 	RETURN first AND store;
@@ -136,11 +136,11 @@ END $$;
 SELECT r.*, store_input(q) AS store_input FROM unnest(ARRAY['SELECT DISTINCT ON (id) id, tenant, status, placed, total FROM o ORDER BY id',
 	'SELECT DISTINCT ON (status, tenant) tenant, status, id, placed FROM o WHERE tenant < 25 ORDER BY tenant, status, placed DESC, id',
 	'SELECT DISTINCT ON (status, tenant) tenant, status, id, note FROM o WHERE tenant < 25 ORDER BY tenant, status, placed DESC, id']) q, LATERAL same(q, true) r;
-     engine     | spilled | result_rows | vs_heap | store_input 
-----------------+---------+-------------+---------+-------------
- SiftAggV6First | t       |        3000 |       0 | t
- SiftAggV6First | f       |          48 |       0 | t
- SiftAggV6First | f       |          48 |       0 | f
+      engine      | spilled | result_rows | vs_heap | store_input 
+------------------+---------+-------------+---------+-------------
+ Sift Distinct On | t       |        3000 |       0 | t
+ Sift Distinct On | f       |          48 |       0 | t
+ Sift Distinct On | f       |          48 |       0 | f
 (3 rows)
 
 DROP FUNCTION store_input(text);
@@ -171,11 +171,11 @@ VACUUM (FREEZE, ANALYZE) fm;
 CREATE FUNCTION first_bytes() RETURNS bigint LANGUAGE sql VOLATILE AS $$ SELECT sum(total_bytes)::bigint FROM pg_backend_memory_contexts WHERE name LIKE 'sift agg v6 first%' $$;
 SELECT r.engine, r.spilled, r.result_rows, r.vs_heap FROM unnest(ARRAY['SELECT DISTINCT ON (n) n, id, v FROM fm ORDER BY n, v DESC, id',
 	'SELECT DISTINCT ON (c) c::text AS c, id, v FROM fm WHERE id <= 10000 ORDER BY c, v DESC, id', 'SELECT DISTINCT ON (c) c::text AS c FROM fm WHERE id <= 10000']) q, LATERAL same(q, true) r;
-     engine     | spilled | result_rows | vs_heap 
-----------------+---------+-------------+---------
- SiftAggV6First | t       |       15000 |       0
- SiftAggV6First | t       |        5000 |       0
- SiftAggV6First | t       |        5000 |       0
+      engine      | spilled | result_rows | vs_heap 
+------------------+---------+-------------+---------
+ Sift Distinct On | t       |       15000 |       0
+ Sift Distinct On | t       |        5000 |       0
+ Sift Distinct On | t       |        5000 |       0
 (3 rows)
 
 BEGIN;

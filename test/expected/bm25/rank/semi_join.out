@@ -1,5 +1,5 @@
 -- A ranked search restricted by a subquery on another table (the items of a tenant). The planner prices the
--- ranked SiftScan from the matches the index counts, also on a key whose index has fields (where `@@>` is the call
+-- ranked Sift BM25 Search from the matches the index counts, also on a key whose index has fields (where `@@>` is the call
 -- sift.match_idx, which has no RESTRICT of its own), and prices draining it past its limit hint at what that costs.
 -- A join that keeps enough of the matches takes them from the scan with a Nested Loop Semi Join, which stops at the
 -- limit; one that keeps few drains the scan, and a hash or merge join is cheaper. The answers (rows, scores, ties)
@@ -17,7 +17,7 @@ BEGIN
 	EXECUTE 'SELECT count(*) FROM (' || q || ') t' INTO act;
 	RETURN round((plan->0->'Plan'->>'Plan Rows')::numeric / act, 1);
 END $$;
--- a cost of the SiftScan node of a query
+-- a cost of the Sift BM25 Search node of a query
 CREATE FUNCTION scan_cost(q text, what text) RETURNS numeric LANGUAGE plpgsql AS $$
 DECLARE
 	plan json;
@@ -84,7 +84,7 @@ $$ SELECT format(CASE form
 		WHERE (i.name || chr(29) || i.city) @@> %2$L ORDER BY sift.score(i.ctid) DESC, i.id LIMIT 20$q$
 	END, tenant, term) $$;
 CREATE FUNCTION tenant_shape(form text, tenant int, term text) RETURNS text LANGUAGE sql AS
-$$ SELECT CASE WHEN p !~ 'SiftScan' THEN 'no scan' WHEN p ~ 'Nested Loop Semi Join' THEN 'ranked scan, nested loop semi join'
+$$ SELECT CASE WHEN p !~ 'Sift BM25 Search' THEN 'no scan' WHEN p ~ 'Nested Loop Semi Join' THEN 'ranked scan, nested loop semi join'
 	ELSE 'ranked scan, other join' END FROM (SELECT sift_plan(tenant_query(form, tenant, term)) p) s $$;
 -- the tenant owns half of the heap, so a few rows of the scan reach the limit: a nested loop, for a broad and a narrow term;
 -- it owns twenty rows, fewer than the limit, so the scan is drained whatever the join: not a nested loop

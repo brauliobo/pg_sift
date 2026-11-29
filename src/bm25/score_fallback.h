@@ -1,5 +1,5 @@
 /*
- * bm25/score_fallback.h - SiftScoreScan: sift.score() and sift.max_score() of a relation that no sift index scan serves.
+ * bm25/score_fallback.h - Sift BM25 Score Scan: sift.score() and sift.max_score() of a relation that no sift index scan serves.
  */
 #ifndef SIFT_SCORE_FALLBACK_H
 #define SIFT_SCORE_FALLBACK_H

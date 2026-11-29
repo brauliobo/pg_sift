@@ -1,5 +1,5 @@
 # sift.score() in UPDATE and FOR UPDATE on a row a concurrent transaction changed: EvalPlanQual hands the scan the new row version, which is matched and
-# scored from its own text, on a table with a sift index (SiftScan) and on one without (SiftScoreScan). A version that no longer matches is no row.
+# scored from its own text, on a table with a sift index (Sift BM25 Search) and on one without (Sift BM25 Score Scan). A version that no longer matches is no row.
 # requires: build scan score
 
 setup

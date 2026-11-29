@@ -43,7 +43,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE format('SELECT coalesce(string_agg(r::text, E''\n'' ORDER BY r::text), '''') FROM (%s) r', q) INTO y;
 	SET LOCAL sift.enable_agg = on;
-	node := coalesce((regexp_match(p, 'Custom Scan \((Sift\w+)\)'))[1], 'none');
+	node := coalesce((regexp_match(p, 'Custom Scan \((Sift [^)]+)\)'))[1], 'none');
 	unnest := coalesce((regexp_match(p, 'Unnest: ([a-z ]+)'))[1], '-');
 	same := x = y;
 	RETURN NEXT;
@@ -58,7 +58,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = off;
 	BEGIN EXECUTE q; EXCEPTION WHEN OTHERS THEN y := SQLERRM; END;
 	SET LOCAL sift.enable_agg = on;
-	node := coalesce((regexp_match(p, 'Custom Scan \((Sift\w+)\)'))[1], 'none');
+	node := coalesce((regexp_match(p, 'Custom Scan \((Sift [^)]+)\)'))[1], 'none');
 	same := x = y;
 	err := left(y, 60);
 	RETURN NEXT;

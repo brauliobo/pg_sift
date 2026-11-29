@@ -1,4 +1,4 @@
--- ORDER BY ts DESC, id DESC LIMIT N of the hits of a text query (memo @@> 'cable wire') in Custom Scan (SiftAggV6) when the hits tie on ts across several granules: the best rows are the hits of the
+-- ORDER BY ts DESC, id DESC LIMIT N of the hits of a text query (memo @@> 'cable wire') in Custom Scan (Sift Aggregate) when the hits tie on ts across several granules: the best rows are the hits of the
 -- query with the largest ids of the newest day. Each statement runs with the node and without it (sift.enable_agg off) and the rows must be the same.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
@@ -15,7 +15,7 @@ CREATE FUNCTION rows_chk(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r record; node text; a text := ''; b text := '';
 BEGIN
 	SET LOCAL sift.enable_agg = on; SET LOCAL sift.agg_force = on;
-	FOR l IN EXECUTE 'EXPLAIN (COSTS off) ' || q LOOP node := coalesce(node, substring(l FROM 'Custom Scan \((SiftAggV6\w*)\)')); END LOOP;
+	FOR l IN EXECUTE 'EXPLAIN (COSTS off) ' || q LOOP node := coalesce(node, substring(l FROM 'Custom Scan \((Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary))\)')); END LOOP;
 	FOR r IN EXECUTE q LOOP a := a || r::text || ';'; END LOOP;
 	SET LOCAL sift.enable_agg = off;
 	FOR r IN EXECUTE q LOOP b := b || r::text || ';'; END LOOP;

@@ -29,7 +29,7 @@ case ${1:-plans} in
 			opts=(); [[ $pass == forced ]] && opts=(-c "SET enable_seqscan=off" -c "SET enable_indexscan=off" -c "SET enable_bitmapscan=off")
 			for f in "${files[@]}"; do
 				echo "== $pass $(basename "$f")"
-				sql "${opts[@]}" -f "$f" 2>&1 | grep -E "^--|SiftAgg|Seq Scan|HashAggregate|GroupAggregate|Lookup Joins|Pushed|Fused|ERROR|Index Scan|Bitmap" || true
+				sql "${opts[@]}" -f "$f" 2>&1 | grep -E "^--|Custom Scan \(Sift |Seq Scan|HashAggregate|GroupAggregate|Lookup Joins|Pushed|Fused|ERROR|Index Scan|Bitmap" || true
 			done
 		done ;;
 	time)

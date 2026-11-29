@@ -1,5 +1,5 @@
 /*
- * agg/scope/marker.h - the scope conjunct of a scan of SiftAggV6: the testing marker sift.in_scope(index, key_name, fk, key or keys) among the quals of the relation an index of it scans is read
+ * agg/scope/marker.h - the scope conjunct of a scan of Sift Aggregate: the testing marker sift.in_scope(index, key_name, fk, key or keys) among the quals of the relation an index of it scans is read
  * as the list of the members the pairs give the keys under the snapshot, the granules of the keys when the format routes the scan (SiftScopeOps.key_members); a marker that stays an ordinary
  * filter says why (EXPLAIN: Scope Fallback, or Scope Filter Left beside a marker that is read).
  */

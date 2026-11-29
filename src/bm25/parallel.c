@@ -1,6 +1,6 @@
 /*
  * bm25/parallel.c - work distribution and threshold sharing of a parallel
- * SiftScan (bm25/parallel.h).
+ * Sift BM25 Search (bm25/parallel.h).
  */
 #include "core/host.h"
 

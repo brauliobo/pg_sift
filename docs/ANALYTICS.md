@@ -1,6 +1,6 @@
 # Columnar Analytics (`sift_col`)
 
-A `sift_col` index stores a compressed columnar copy of selected columns beside an ordinary PostgreSQL heap table. Keep your primary keys, foreign keys, MVCC semantics, and existing SQL — PostgreSQL's planner runs aggregations, filtered group-bys, top-N, and JSONB analytics through a `Custom Scan` of the `SiftAgg` family: `SiftAggV6` and its operators for Format Major 2 (section 11), `SiftAgg` for the Format Major 1 indexes of 5.x.
+A `sift_col` index stores a compressed columnar copy of selected columns beside an ordinary PostgreSQL heap table. Keep your primary keys, foreign keys, MVCC semantics, and existing SQL — PostgreSQL's planner runs aggregations, filtered group-bys, top-N, and JSONB analytics through a `Custom Scan` of the `Sift Aggregate` family: `Sift Aggregate` and its operators for Format Major 2 (section 11), `Sift Aggregate` for the Format Major 1 indexes of 5.x.
 
 ## 1. Designing a `sift_col` Index
 
@@ -34,7 +34,7 @@ A `sift_col` index created by 5.x (Format Major 1) keeps serving queries and tak
 | Native columnar table, no heap copy | `sift_table` *(table)* | `CREATE TABLE ... USING sift_table` | Compressed columns only ([TABLES.md](TABLES.md)) |
 | Exact BM25 full-text search | `sift` *(index)* | `CREATE INDEX ... USING sift (body)` | Inverted index ([SEARCH.md](SEARCH.md)) |
 
-A `sift` index and a `sift_col` index on the same heap table cooperate automatically (`SiftHybridScan`), so a text match and an aggregate run in one plan. The same holds on a `sift_table`, where the `sift` index shares the table's own row addresses and the combined plan needs no heap fetch. A `sift_col` index on a `sift_table` is refused: the table already runs `SiftAgg` natively, with every option of this page (`key_order`, `paths`, `preagg`, `connect`, `scope`, `sketches`, `skip_index`) set through `sift.table_set_option` ([TABLES.md](TABLES.md#3-per-table-options-10-options)).
+A `sift` index and a `sift_col` index on the same heap table cooperate automatically (`Sift Hybrid Scan`), so a text match and an aggregate run in one plan. The same holds on a `sift_table`, where the `sift` index shares the table's own row addresses and the combined plan needs no heap fetch. A `sift_col` index on a `sift_table` is refused: the table already runs `Sift Aggregate` natively, with every option of this page (`key_order`, `paths`, `preagg`, `connect`, `scope`, `sketches`, `skip_index`) set through `sift.table_set_option` ([TABLES.md](TABLES.md#3-per-table-options-10-options)).
 
 - **Keep B-trees for primary-key and OLTP point lookups.** `sift_col` excels at scans, aggregates, and multi-column filters; B-trees remain faster for single-row `WHERE id = $1` lookups.
 - **Omit high-churn, unqueried columns.** Updating a column outside `sift_col` stays a PostgreSQL HOT update with zero index write cost.
@@ -70,11 +70,11 @@ A keyset page, `WHERE (a, b) > ($1, $2) ORDER BY a, b LIMIT 50`, reaches the sca
 
 - the row comparison names up to the first 3 key columns, each of type `int2`, `int4`, `int8`, `date`, `timestamp`, or `timestamptz`, compared with the operator of the column's family and with parameters or stable expressions on the right;
 - the operator classes of the typed families carry the two-argument comparison of their B-tree family as `FUNCTION 1`, which the executor needs for a row comparison, on a fresh install and after `ALTER EXTENSION pg_sift UPDATE`; an index made before keeps the class it was made with;
-- `SiftAggV6` expands `(a, b) > (x, y)` into `a > x OR (a = x AND b > y)` so that zone maps, summaries, and kernels test each comparison, and a keyset page of an aggregate reads the granules from the key on.
+- `Sift Aggregate` expands `(a, b) > (x, y)` into `a > x OR (a = x AND b > y)` so that zone maps, summaries, and kernels test each comparison, and a keyset page of an aggregate reads the granules from the key on.
 
 ### Adaptive `PREWHERE` and Lazy Column Reads
 
-For a filtered scan, `SiftAgg` ranks the conjuncts of the `WHERE` clause by `(cpu + io) / (1 - pass rate)`: seeded from the per-column `SEC_COL_STATS` section (compressed bytes, distinct estimate, dominant encoding) before the first granule, then refined by an exponentially weighted moving average of the observed pass rate. `SiftLazyGranule` then reads and tests only the chunks of the cheapest, most selective filter column first; a conjunct the zone maps already decided is not read at all, payload columns are read only for a granule with a surviving row, and a sparse selection decodes only its own rows. The conjuncts run on the stored form (dictionary codes, runs, frame-of-reference, delta, bit-packed booleans, ALP, FSST) before any decoding, and error-raising conjuncts keep their SQL evaluation order. A scan whose predicates are on key columns alone reads the next granules ahead through the server read stream (`io_uring` on PostgreSQL 18), so a cold scan keeps the device queue full instead of stalling on serial 8 KB reads.
+For a filtered scan, `Sift Aggregate` ranks the conjuncts of the `WHERE` clause by `(cpu + io) / (1 - pass rate)`: seeded from the per-column `SEC_COL_STATS` section (compressed bytes, distinct estimate, dominant encoding) before the first granule, then refined by an exponentially weighted moving average of the observed pass rate. `SiftLazyGranule` then reads and tests only the chunks of the cheapest, most selective filter column first; a conjunct the zone maps already decided is not read at all, payload columns are read only for a granule with a surviving row, and a sparse selection decodes only its own rows. The conjuncts run on the stored form (dictionary codes, runs, frame-of-reference, delta, bit-packed booleans, ALP, FSST) before any decoding, and error-raising conjuncts keep their SQL evaluation order. A scan whose predicates are on key columns alone reads the next granules ahead through the server read stream (`io_uring` on PostgreSQL 18), so a cold scan keeps the device queue full instead of stalling on serial 8 KB reads.
 
 ### Substring Search Pushdown (`LIKE '%...%'`)
 
@@ -112,7 +112,7 @@ The workers of a parallel aggregate over a `sift_col` index answer granules from
 
 ## 4. Shredding `JSONB` Columns (`paths`)
 
-Declare typed paths inside `JSONB` columns so `SiftAgg` evaluates `payload->>'channel'`, `(payload->>'discount')::float8`, `@>`, `?`, and `jsonb_array_elements()` directly on compressed columns.
+Declare typed paths inside `JSONB` columns so `Sift Aggregate` evaluates `payload->>'channel'`, `(payload->>'discount')::float8`, `@>`, `?`, and `jsonb_array_elements()` directly on compressed columns.
 
 ```sql
 -- Inspect a sample of documents to generate a paths specification:
@@ -143,7 +143,7 @@ type  := bool | int2 | int4 | int8 | float4 | float8 | text[(N)] | astext[(N)]
 
 ### Star-Schema Broadcast Lookup Joins
 
-`SiftAgg` pushes inner, left, semi, and anti joins against dimension tables directly into the columnar scan when the dimension fits the lookup budget (`work_mem / 2`). Dimension lookup tables are shared across parallel workers and cached inside `sift.shared_cache_kb`.
+`Sift Aggregate` pushes inner, left, semi, and anti joins against dimension tables directly into the columnar scan when the dimension fits the lookup budget (`work_mem / 2`). Dimension lookup tables are shared across parallel workers and cached inside `sift.shared_cache_kb`.
 
 ```sql
 SELECT p.brand, count(*), sum(o.amount)
@@ -169,7 +169,7 @@ CREATE INDEX orders_col ON orders
   WITH (connect = 'customer_id -> customers(id)');
 ```
 
-A connection is made in the format of the indexes it joins: in a `6.0` database the parent and the child are both Format Major 2, and `connect` composes with `UNIQUE` and `INCLUDE`. The parent index keeps a key journal (a connection gives it the key it joins by when its `track_changes` has not chosen one); `sift.col_connection_state` shows its lineage and records, and `sift.check` verifies it. A Format 2.0 aggregate (`SiftAggV6`) keeps the dimension of a star join that is a plain scan of a parent table for the next statement of the backend, in the shared cache budget (`sift.backend_cache_kb`), and reads it again as soon as the journal does not vouch for it (a write of the parent, committed or not, DDL, another user, row level security, a filter that is not immutable); EXPLAIN ANALYZE shows `Dimension Cache: N hit, M built`. `ALTER INDEX .. SET (connect = ..)` and `RESET (connect)` change the connection of an index that holds data. A parent and a child of Format Major 1 (built before 6.0) stay together in Format Major 1, and a connection never joins two formats: `REINDEX` the parent, then the child, to move both.
+A connection is made in the format of the indexes it joins: in a `6.0` database the parent and the child are both Format Major 2, and `connect` composes with `UNIQUE` and `INCLUDE`. The parent index keeps a key journal (a connection gives it the key it joins by when its `track_changes` has not chosen one); `sift.col_connection_state` shows its lineage and records, and `sift.check` verifies it. A Format 2.0 aggregate (`Sift Aggregate`) keeps the dimension of a star join that is a plain scan of a parent table for the next statement of the backend, in the shared cache budget (`sift.backend_cache_kb`), and reads it again as soon as the journal does not vouch for it (a write of the parent, committed or not, DDL, another user, row level security, a filter that is not immutable); EXPLAIN ANALYZE shows `Dimension Cache: N hit, M built`. `ALTER INDEX .. SET (connect = ..)` and `RESET (connect)` change the connection of an index that holds data. A parent and a child of Format Major 1 (built before 6.0) stay together in Format Major 1, and a connection never joins two formats: `REINDEX` the parent, then the child, to move both.
 
 Inspect active connections and staleness via `SELECT * FROM sift.col_connections;`. Between `sift_table`s, real foreign keys are connected automatically from `pg_constraint`; declare `connect` through `sift.table_set_option` only for a soft foreign key that has no constraint.
 
@@ -194,9 +194,9 @@ WHERE kind = 'cat_a' AND created_at >= '2026-03-01' AND created_at < '2026-03-02
 | `sift.col_text_ops` | `text`, `varchar` | `=`, `LIKE 'prefix%'`, `^@`, `= ANY`, `IS [NOT] NULL` |
 | `sift.col_bpchar_ops`, `col_uuid_ops` | `char(n)`, `uuid` | `=`, `= ANY`, `IS [NOT] NULL` |
 
-The classes of the integers, floats, `numeric`, `bool`, `date`, `timestamp`, `timestamptz`, `text` (and `varchar`), `char(n)` and `bpchar`, and `uuid` are the default of their types, so `CREATE INDEX ... USING sift_col (id)` binds them and `INSERT ... ON CONFLICT (id)` finds the equality of a `UNIQUE` index with no class written. The leaf decides the keys it holds exactly (a `numeric(p, s)` with `p` up to 18, the bytes of a text under a deterministic collation, a `char(n)`); the heap decides the rest (a wider or unconstrained `numeric`, `NaN` and the infinities, a `char` without a length, a `text` under a nondeterministic collation). An index made before keeps the class it was made with. The `sift.col_ops` class supports both `SiftAgg` and row-returning bitmap filters on any column subset, and is the default of every other type.
+The classes of the integers, floats, `numeric`, `bool`, `date`, `timestamp`, `timestamptz`, `text` (and `varchar`), `char(n)` and `bpchar`, and `uuid` are the default of their types, so `CREATE INDEX ... USING sift_col (id)` binds them and `INSERT ... ON CONFLICT (id)` finds the equality of a `UNIQUE` index with no class written. The leaf decides the keys it holds exactly (a `numeric(p, s)` with `p` up to 18, the bytes of a text under a deterministic collation, a `char(n)`); the heap decides the rest (a wider or unconstrained `numeric`, `NaN` and the infinities, a `char` without a length, a `text` under a nondeterministic collation). An index made before keeps the class it was made with. The `sift.col_ops` class supports both `Sift Aggregate` and row-returning bitmap filters on any column subset, and is the default of every other type.
 
-On Format Major 2, the classes of integers, floats, booleans, text, uuid, the temporal types, and numeric also answer `col <> value` from the rows whose value is not `NULL` and differs from the constant, which is what `SiftAgg` folds without a second look. The opt-in `sift.col_array_ops` class (`CREATE INDEX ON t USING sift_col (id, tags sift.col_array_ops)`) lets the planner offer the index for `tags && ARRAY['a', 'b']`: the index keeps the rows whose array is not `NULL` and the executor tests the elements. Range and network classes keep their containment operators and have no `<>`.
+On Format Major 2, the classes of integers, floats, booleans, text, uuid, the temporal types, and numeric also answer `col <> value` from the rows whose value is not `NULL` and differs from the constant, which is what `Sift Aggregate` folds without a second look. The opt-in `sift.col_array_ops` class (`CREATE INDEX ON t USING sift_col (id, tags sift.col_array_ops)`) lets the planner offer the index for `tags && ARRAY['a', 'b']`: the index keeps the rows whose array is not `NULL` and the executor tests the elements. Range and network classes keep their containment operators and have no `<>`.
 
 ## 7. Range and Network Containment
 
@@ -269,7 +269,7 @@ The index records each changed row by its heap address (`ctid`) from one `AFTER 
 - **From 5.x scripts:** `track_changes = '<column>'` is rejected with a hint that Format Major 2 tracks by heap address and needs no column. Existing Format Major 1 indexes keep their stored setting until `REINDEX INDEX CONCURRENTLY` moves them to Format Major 2 ([UPGRADING.md](UPGRADING.md)).
 - **A `sift_table` needs none of this:** its changes are native MVCC rows, so it has no `track_changes` option.
 
-## 10. ClickHouse-Class SQL in `SiftAgg`
+## 10. ClickHouse-Class SQL in `Sift Aggregate`
 
 These are answered exactly as PostgreSQL would (`SET sift.enable_agg = off` to compare) and add no setting:
 
@@ -282,25 +282,25 @@ These are answered exactly as PostgreSQL would (`SET sift.enable_agg = off` to c
 | `ASOF` join | The `LEFT/INNER JOIN LATERAL (... WHERE d.k = f.k AND d.ts <= f.ts ORDER BY d.ts DESC LIMIT 1) x ON true` idiom runs as a sorted merge when the dimension is ordered by `(k, ts)` (or has a matching `SIFT_PROJ_SORT` projection), and by binary search otherwise |
 | `date_bin()` and windows | `date_bin(interval, ts, origin)` compiles into the vector program with the server's errors in the server's order; `SiftWindowExec` adds `FILTER`, exact `NUMERIC` `AVG`, `LAG`/`LEAD` with defaults, and `ROWS BETWEEN N PRECEDING AND M FOLLOWING` frames |
 
-## 11. The `SiftAggV6` Engine
+## 11. The `Sift Aggregate` Engine
 
-Every Format Major 2 relation, `sift_col` index and `sift_table` alike, is read by one vectorized engine, `SiftAggV6`. The scan accepts rows by the pruning, the filters on the compressed chunks, the deletion vectors, and the pending deletes of the Format Major 2 store; the rows are vetted against the heap in batches when the relation has one, decoded to column vectors, and folded into the groups by SIMD kernels; one tuple leaves for each group. A `sift_table` runs the same engine with no heap to vet against, and the planner prices each path with one cost model. What the engine cannot prove equal to PostgreSQL's own plan it refuses with a stable slug (`sift.explain_why()`, `sift.refusal_slugs()`) and PostgreSQL plans as usual; `SET sift.enable_agg = off` compares the two.
+Every Format Major 2 relation, `sift_col` index and `sift_table` alike, is read by one vectorized engine, `Sift Aggregate`. The scan accepts rows by the pruning, the filters on the compressed chunks, the deletion vectors, and the pending deletes of the Format Major 2 store; the rows are vetted against the heap in batches when the relation has one, decoded to column vectors, and folded into the groups by SIMD kernels; one tuple leaves for each group. A `sift_table` runs the same engine with no heap to vet against, and the planner prices each path with one cost model. What the engine cannot prove equal to PostgreSQL's own plan it refuses with a stable slug (`sift.explain_why()`, `sift.refusal_slugs()`) and PostgreSQL plans as usual; `SET sift.enable_agg = off` compares the two.
 
 | `EXPLAIN` node | What it runs |
 |---|---|
-| `SiftAggV6` | Filtered aggregates and group-bys of one table, with fused pipelines and star-join lookups of small dimensions |
-| `SiftAggV6TopN` | `ORDER BY ... LIMIT` (up to 8 sort columns): a tournament over the units of the format, then the winners' columns in order |
-| `SiftAggV6Join` | A partitioned (Grace) hash join of inner, left, semi, and anti equality joins whose build side exceeds half of `work_mem`, spilling by partition |
-| `SiftAggV6Asof` | The `LATERAL (... d.ts <= f.ts ORDER BY d.ts DESC LIMIT 1)` idiom as one merge of two sorted inputs |
-| `SiftAggV6Window` and `SiftAggV6Stream` | Window functions and CTE streams over the batches |
-| `SiftAggV6Scope` | Scope aggregates read from the summary ([SCOPES.md](SCOPES.md)) |
-| `SiftProjSortScan`, `SiftHybridScan`, `SiftHybridAgg` | Sort projections ([TABLES.md](TABLES.md#8-secondary-projections-siftcreate_projection)) and combined BM25 plus column plans ([SEARCH.md](SEARCH.md)) |
+| `Sift Aggregate` | Filtered aggregates and group-bys of one table, with fused pipelines and star-join lookups of small dimensions |
+| `Sift Top-N` | `ORDER BY ... LIMIT` (up to 8 sort columns): a tournament over the units of the format, then the winners' columns in order |
+| `Sift Hash Join` | A partitioned (Grace) hash join of inner, left, semi, and anti equality joins whose build side exceeds half of `work_mem`, spilling by partition |
+| `Sift As-Of Join` | The `LATERAL (... d.ts <= f.ts ORDER BY d.ts DESC LIMIT 1)` idiom as one merge of two sorted inputs |
+| `Sift Window` and `Sift Streaming Aggregate` | Window functions and CTE streams over the batches |
+| `Sift Scope Summary` | Scope aggregates read from the summary ([SCOPES.md](SCOPES.md)) |
+| `Sift Projection Scan`, `Sift Hybrid Scan`, `Sift Hybrid Aggregate` | Sort projections ([TABLES.md](TABLES.md#8-secondary-projections-siftcreate_projection)) and combined BM25 plus column plans ([SEARCH.md](SEARCH.md)) |
 
-A Format Major 1 index keeps the older `SiftAgg` node with the same exactness rule. `EXPLAIN (ANALYZE, SIFT)` (PG 18+) prints the counters of whichever node ran ([ARCHITECTURE.md](ARCHITECTURE.md#3-2048-row-simd-vectorized-execution-siftagg)). The four `sift.gpu*` settings select the optional Vulkan path of `SiftAggV6` ([GPU.md](GPU.md)).
+The same exactness rule applies to scans of a Format Major 1 index. `EXPLAIN (ANALYZE, SIFT)` (PG 18+) prints the counters of whichever node ran ([ARCHITECTURE.md](ARCHITECTURE.md#3-2048-row-simd-vectorized-execution-sift-aggregate)). The four `sift.gpu*` settings select the optional Vulkan path of `Sift Aggregate` ([GPU.md](GPU.md)).
 
 ## 12. Parallel Execution
 
-`sift.parallel_scan` is `on` by default: the planner may run a `SiftAggV6` scan under a `Gather`, with the granules of the parts handed out in morsels. The planner picks the strategy from the estimated number of groups; there is no setting for it:
+`sift.parallel_scan` is `on` by default: the planner may run a `Sift Aggregate` scan under a `Gather`, with the granules of the parts handed out in morsels. The planner picks the strategy from the estimated number of groups; there is no setting for it:
 
 - **Few groups (two-stage):** every participant aggregates its morsels into a table of its own; after one barrier the first to finish merges the others' groups and emits the result.
 - **Many groups (radix):** a participant aggregates into a small cache-resident table and, when it fills, scatters the groups into hash partitions; after the barrier each participant claims whole partitions, merges them, and emits their groups itself, so no process merges all groups and none are emitted twice.

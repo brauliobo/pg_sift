@@ -1,5 +1,5 @@
 /*
- * agg/plan/cols.c - the columns of a statement SiftAggV6 reads: a column of the host (the index or the table), a datum, an index or generated expression, and what the scan computes from them.
+ * agg/plan/cols.c - the columns of a statement Sift Aggregate reads: a column of the host (the index or the table), a datum, an index or generated expression, and what the scan computes from them.
  */
 /* check-memory: allow-allocs every array here follows the keys and aggregates of one statement, not the rows of the table */
 #include "postgres.h"

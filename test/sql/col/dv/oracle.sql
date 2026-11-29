@@ -21,7 +21,7 @@ BEGIN
 	sift_plan := false;
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	FOR ex IN EXECUTE 'EXPLAIN (COSTS OFF) SELECT tenant_id, count(*), sum(counter_a) FROM events GROUP BY 1' LOOP
-		sift_plan := sift_plan OR ex LIKE '%SiftAgg%';
+		sift_plan := sift_plan OR ex ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
 	END LOOP;
 	FOREACH q IN ARRAY ARRAY[
 		'SELECT tenant_id, count(*), sum(counter_a) FROM events GROUP BY 1 ORDER BY 1',

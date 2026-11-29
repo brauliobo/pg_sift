@@ -1,7 +1,7 @@
--- SiftAggV6 over the columns of the small tables a statement joins and over the elements it unnests: PostgreSQL's own aggregates (stddev, corr, array_agg(DISTINCT .. ORDER BY ..), string_agg, mode, sum of float4,
+-- Sift Aggregate over the columns of the small tables a statement joins and over the elements it unnests: PostgreSQL's own aggregates (stddev, corr, array_agg(DISTINCT .. ORDER BY ..), string_agg, mode, sum of float4,
 -- interval and numeric) over a lookup-joined column or an expression of columns of the unnested items, count(DISTINCT parent id) with FILTER clauses on the items, a lookup join keyed by an unnested element,
 -- and the variance family under a page cost that prices every read of a table the cache holds as a read of the disk. Every statement runs over the heap twin (the truth) and the sift_col index; each prints
--- whether they answer alike and whether the index ran as SiftAggV6. The plans come from PostgreSQL's own cost settings only, so the file runs on the release library too.
+-- whether they answer alike and whether the index ran as Sift Aggregate. The plans come from PostgreSQL's own cost settings only, so the file runs on the release library too.
 -- The float statistics are rounded: the last digits of an accumulation depend on the order of the rows.
 -- requires: build col
 SET client_min_messages = warning;
@@ -46,7 +46,7 @@ CREATE FUNCTION ran(rel text, q text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE line text;
 BEGIN
 	FOR line IN EXECUTE format('EXPLAIN (COSTS OFF) %s', format(q, rel)) LOOP
-		IF line LIKE '%Custom Scan (SiftAggV6)%' THEN RETURN true; END IF;
+		IF line LIKE '%Custom Scan (Sift Aggregate)%' THEN RETURN true; END IF;
 	END LOOP;
 	RETURN false;
 END $$;

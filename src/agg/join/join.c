@@ -1,5 +1,5 @@
 /*
- * agg/join/join.c - the partitioned (Grace) hash join of SiftAggV6: the path of an inner, left, semi or anti join of columns compared for equality whose build side does not fit in half of work_mem, and
+ * agg/join/join.c - the partitioned (Grace) hash join of Sift Aggregate: the path of an inner, left, semi or anti join of columns compared for equality whose build side does not fit in half of work_mem, and
  * the node that runs it through v6_grace_join.h instead of the batches of PostgreSQL's hash join.
  *
  * The path takes the cheapest unparameterized paths of the two sides as its children (PostgreSQL plans them, with every scan and filter of its own), the outer side is probed and the inner one built. The
@@ -267,7 +267,7 @@ resolvable(const RelOptInfo *joinrel, const Path *op, const Path *ip, SiftJoinTy
 
 static Plan *join_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
-const CustomPathMethods sift_agg_join_path_methods = {"SiftAggV6Join", join_plan_path, NULL};
+const CustomPathMethods sift_agg_join_path_methods = {"Sift Hash Join", join_plan_path, NULL};
 
 void
 sift_agg_v6_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)
@@ -666,7 +666,7 @@ join_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 }
 
 static const CustomExecMethods join_exec_methods = {
-	.CustomName = "SiftAggV6Join",
+	.CustomName = "Sift Hash Join",
 	.BeginCustomScan = join_begin,
 	.ExecCustomScan = join_exec,
 	.EndCustomScan = join_end,
@@ -684,4 +684,4 @@ join_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_agg_v6_join_plan_methods = {"SiftAggV6Join", join_create_state};
+const CustomScanMethods sift_agg_v6_join_plan_methods = {"Sift Hash Join", join_create_state};

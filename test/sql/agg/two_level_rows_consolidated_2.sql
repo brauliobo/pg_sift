@@ -1,4 +1,4 @@
--- The two-level aggregate of src/agg/two (SiftAggV6Two), one segment each, in a schema of its own: arms per row and category, outer FILTERs, NULL arm columns,
+-- The two-level aggregate of src/agg/two (Sift Two-Level Aggregate), one segment each, in a schema of its own: arms per row and category, outer FILTERs, NULL arm columns,
 -- the spine, GROUPING SETS, a hashed subplan as key, parallel arms and the memory bound of the grouping. Every query runs as the scan and as the normal plan. Replaces fourteen tests.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
@@ -815,7 +815,7 @@ CREATE SCHEMA s7;
 GRANT USAGE ON SCHEMA s7 TO PUBLIC;
 SET search_path = s7, public;
 SET sift.test_create_format1 = on;
--- A LEFT JOIN of the arms to a spine grouped by a row id as well: the two-level node (Custom Scan (SiftAggV6Two)) folds thousands of cells into as many
+-- A LEFT JOIN of the arms to a spine grouped by a row id as well: the two-level node (Custom Scan (Sift Two-Level Aggregate)) folds thousands of cells into as many
 -- groups, and a generic plan made at the default memory gives the rows of the normal plan when it runs under 64 kB, and to a cursor.
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -866,7 +866,7 @@ DO $$ BEGIN EXECUTE format('CREATE TEMP TABLE want AS %s', many_groups()); END $
 -- the plan is made at the default memory and has the node
 SET plan_cache_mode = force_generic_plan;
 SELECT format('PREPARE r AS %s', many_groups()) AS prepare_r \gexec
-SELECT plan_has('EXECUTE r', 'SiftAggV6Two') AS node_at_default_memory;
+SELECT plan_has('EXECUTE r', 'Sift Two-Level Aggregate') AS node_at_default_memory;
 CREATE TEMP TABLE got AS EXECUTE r;
 SELECT count(*) AS groups, (SELECT count(*) FROM (TABLE want EXCEPT TABLE got) d) AS differ FROM got;
 DROP TABLE got;

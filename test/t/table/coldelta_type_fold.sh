@@ -41,7 +41,7 @@ sums() { sql cf "SET sift.enable_agg = $2" "SELECT sum(p) FILTER (WHERE p < 'Inf
 check "the UPDATEs keep the rows in their parts, a chain of patches of both kinds" test "$(used w)" -gt "$w0"
 check "the rows of the plain scan are the heap's" test "$(rows w off)" == "$(rows wh off)"
 out=$(sql cf "EXPLAIN (COSTS OFF) SELECT sum(p) FROM w")
-check "the aggregate scan reads the column" grep -q SiftAgg <<<"$out"
+check "the aggregate scan reads the column" grep -q 'Custom Scan (Sift Aggregate)' <<<"$out"
 check "the sums of the aggregate scan are the heap's" test "$(sums w on)" == "$(sums wh off)"
 sql cf "VACUUM w" >/dev/null
 check "after VACUUM folds the patches the rows are the heap's" test "$(rows w on)" == "$(rows wh off)" -a "$(sums w on)" == "$(sums wh off)"

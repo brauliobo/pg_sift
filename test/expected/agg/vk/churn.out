@@ -65,7 +65,7 @@ BEGIN
 	FOR shape, q IN VALUES ('ungrouped', 'SELECT count(*), sum(w), min(q), max(q) FROM ch WHERE k >= 2'),
 	                       ('dense', 'SELECT g, count(*), sum(w) FROM ch GROUP BY g'),
 	                       ('hash', 'SELECT w, count(*), sum(q) FROM ch GROUP BY w') LOOP
-		gpu := '(the scan was not a SiftAggV6)';
+		gpu := '(the scan was not a Sift Aggregate)';
 		FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS off, TIMING off, SUMMARY off, BUFFERS off) ' || q LOOP
 			line := regexp_replace(trim(l), '; the CPU would take.*$', '');
 			IF line LIKE 'GPU:%' OR line LIKE 'GPU Parts:%' THEN

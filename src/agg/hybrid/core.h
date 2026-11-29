@@ -1,5 +1,5 @@
 /*
- * agg/hybrid/core.h - SiftHybridAgg without the executor: the rows of a ranked text match and a structured scan, folded into groups with no heap fetch where the store decides
+ * agg/hybrid/core.h - Sift Hybrid Aggregate without the executor: the rows of a ranked text match and a structured scan, folded into groups with no heap fetch where the store decides
  * visibility, and no score computed where the query never reads one. It drives the two directions of agg/hybrid/hybrid.h and hands every batch to a fold: the executor's fold is the
  * vectors and groups of agg/, the test's a handful of accumulators. Portable (core/host.h).
  *

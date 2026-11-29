@@ -1,5 +1,5 @@
-# SERIALIZABLE write skew through the reads of a sift_col index of format major 2 that leave the heap out: the scope aggregate that scans the facts of a key (SiftAggV6Scope), the
-# summary of a scope, and the scan of a sort projection (SiftProjSortScan). Two transactions each read the rows of one key and delete a row the other one read. The delete writes no index
+# SERIALIZABLE write skew through the reads of a sift_col index of format major 2 that leave the heap out: the scope aggregate that scans the facts of a key (Sift Scope Summary), the
+# summary of a scope, and the scan of a sort projection (Sift Projection Scan). Two transactions each read the rows of one key and delete a row the other one read. The delete writes no index
 # entry, so the SIREAD lock of the index relation that index_beginscan takes does not see it: every read must leave the lock of the whole table, and the second committer fails with 40001.
 # requires: col
 
@@ -36,7 +36,7 @@ setup
 	DECLARE l text; r text := 'heap';
 	BEGIN
 		FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-			IF r = 'heap' AND l ~ 'Custom Scan \(Sift' THEN r := substring(l from 'Custom Scan \((Sift[A-Za-z0-9]+)\)'); END IF;
+			IF r = 'heap' AND l ~ 'Custom Scan \(Sift' THEN r := substring(l from 'Custom Scan \((Sift [^)]+)\)'); END IF;
 			IF r = 'heap' AND l ~ 'Index Only Scan using ' THEN r := substring(l from '(Index Only Scan using [a-z_]+)'); END IF;
 			IF l ~ 'Scope Read: ' THEN r := r || ', ' || split_part(trim(substr(l, position('Scope Read: ' in l) + 12)), ' (', 1); END IF;
 		END LOOP;

@@ -1,4 +1,4 @@
--- EXPLAIN and EXPLAIN VERBOSE of every kind of SiftAggV6Window plan: the partitions read sorted by the keys and the order, sorted by the keys, put together in memory, DISTINCT ON,
+-- EXPLAIN and EXPLAIN VERBOSE of every kind of Sift Window plan: the partitions read sorted by the keys and the order, sorted by the keys, put together in memory, DISTINCT ON,
 -- and a Sort, a projection or an outer query over the window output. PostgreSQL 18 prints a window function only under its WindowAgg; the scan prints it as the call.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
@@ -29,7 +29,7 @@ BEGIN
 END $$;
 
 -- the window node is in the plan, both EXPLAINs print, and the rows are those of the normal plan
-SELECT q AS query, (SELECT bool_or(l LIKE '%SiftAggV6Window%') FROM win_plan(q, false) l) AS window_node,
+SELECT q AS query, (SELECT bool_or(l LIKE '%Sift Window%') FROM win_plan(q, false) l) AS window_node,
 	(SELECT count(*) > 0 FROM win_plan(q, true)) AS verbose, agg_rows(q, true) IS NOT DISTINCT FROM agg_rows(q, false) AS same
 FROM (VALUES ('SELECT grp, id, row_number() OVER (PARTITION BY grp ORDER BY ts) FROM we'),
 	('SELECT grp, id, rank() OVER (PARTITION BY grp ORDER BY ts DESC, id) FROM wp'),
@@ -41,7 +41,7 @@ FROM (VALUES ('SELECT grp, id, row_number() OVER (PARTITION BY grp ORDER BY ts) 
 	('SELECT grp, id, sum(n) OVER (PARTITION BY grp ORDER BY ts DESC, id) FROM wp'),
 	('SELECT max(r), count(*) FROM (SELECT rank() OVER (PARTITION BY grp ORDER BY ts) r FROM wg) s')) z(q) ORDER BY 1;
 
--- DISTINCT ON: the window node on Format 2, SiftAggV6First over the index-only scan on Format 1
+-- DISTINCT ON: the window node on Format 2, Sift Distinct On over the index-only scan on Format 1
 SELECT q AS query, (SELECT count(*) > 0 FROM win_plan(q, true)) AS verbose, agg_rows(q, true) IS NOT DISTINCT FROM agg_rows(q, false) AS same
 FROM (VALUES ('SELECT DISTINCT ON (grp) grp, id, ts FROM we ORDER BY grp, ts'), ('SELECT DISTINCT ON (grp) grp, id, ts FROM wg ORDER BY grp, ts DESC')) z(q) ORDER BY 1;
 

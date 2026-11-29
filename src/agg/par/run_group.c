@@ -1,5 +1,5 @@
 /*
- * agg/par/run_group.c - the grouped aggregation ORDER BY count or sum LIMIT K of SiftAggV6 on the compute threads (agg/par/run.h), by integer and text keys in the order of the statement: the
+ * agg/par/run_group.c - the grouped aggregation ORDER BY count or sum LIMIT K of Sift Aggregate on the compute threads (agg/par/run.h), by integer and text keys in the order of the statement: the
  * keys and sums a thread decodes of a granule are given to agg/par/group.h as arrays of 64-bit words and of texts. The key word of an integer is the value with its sign bit flipped, so that the
  * unsigned order of the words is the signed order of the values (the K best are ranked by the count or a sum, then by the keys in ascending order, as the statement says).
  */

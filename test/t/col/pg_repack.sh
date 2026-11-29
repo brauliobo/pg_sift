@@ -47,7 +47,7 @@ check "the writer's transactions all committed" test ! -s "$D/writer.err"
 check "the rebuilt sift_col and sift indexes have the definitions of the old ones" test "$(defs)" == "$before_defs"
 check "the sift_col index verifies against the heap" test -z "$(sql rp "SELECT sift.col_verify('facts_col', true)" 2>&1)"
 check "the BM25 index verifies against the heap" test -z "$(sql rp "SELECT sift.verify('facts_bm', true)" 2>&1)"
-check "the column scan is the plan" test "$(sql rp "SET max_parallel_workers_per_gather = 0" "SET seq_page_cost = 1000" "EXPLAIN (COSTS OFF) $SCAN" | grep -c SiftAgg)" == 1
+check "the column scan is the plan" test "$(sql rp "SET max_parallel_workers_per_gather = 0" "SET seq_page_cost = 1000" "EXPLAIN (COSTS OFF) $SCAN" | grep -c 'Custom Scan (Sift Aggregate)')" == 1
 check "the column scan answers as the heap does" test "$(answers on)" == "$(answers off)"
 check "the BM25 index finds the rows the heap has" test "$(sql rp "SELECT count(*) FROM facts WHERE title @@> 'alpha beta 7'")" == "$(sql rp "SELECT count(*) FROM facts WHERE title LIKE 'alpha beta 7'")"
 check "the new order tightens the zones of grp (units an equality touches: $before_points before)" test "$(points)" -lt "$before_points"
@@ -57,7 +57,7 @@ sql rp "VACUUM (FREEZE, DISABLE_PAGE_SKIPPING, ANALYZE) facts" >/dev/null
 # the copy is a full rewrite under a snapshot and the writers of the run were applied to it by statements, so its log is complete: the triggers of the table are the ones that keep it so
 check "the rebuilt sift_col index tracks its changes again (track_changes, triggers, complete, heap_free)" test "$(sql rp "SELECT concat_ws(',', track_changes, triggers, complete, heap_free) FROM sift.col_tracking('facts_col')")" == "t,t,t,t"
 check "a grouped read of the rebuilt index is a SiftAgg scan that visits no heap page" test "$(sql rp "SET max_parallel_workers_per_gather = 0" "SET seq_page_cost = 1000" "SET sift.enable_agg = on" \
-	"EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) $SCAN" | grep -cE 'SiftAgg|Heap Pages' | tr '\n' ' ')" == "1 "
+	"EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) $SCAN" | grep -cE 'Sift Aggregate|Heap Pages' | tr '\n' ' ')" == "1 "
 sql rp "DELETE FROM facts WHERE id % 97 = 3" "UPDATE facts SET id = id + 500000 WHERE id % 89 = 5" >/dev/null
 check "rows deleted and keys changed after the rewrite are heard by the triggers of the table: the column scan answers as the heap does" test "$(answers on)" == "$(answers off)" -a "$(sql rp "SELECT heap_free FROM sift.col_tracking('facts_col')")" == t
 check "after VACUUM the visibility map is set again" test "$(sql rp "SELECT relallvisible = relpages AND relpages > 0 FROM pg_class WHERE oid = 'facts'::regclass")" == t

@@ -197,7 +197,7 @@ SELECT sift._test_tbl_hot_probes() >= 0 AS probes_reset;
  t
 (1 row)
 
-SELECT plan_has('SELECT count(*), sum(v) FROM big WHERE body @@> ''smart''', 'Custom Scan \(Sift\w*Agg\w*\)') AS reads_the_table;
+SELECT plan_has('SELECT count(*), sum(v) FROM big WHERE body @@> ''smart''', 'Custom Scan \(Sift (Aggregate|Streaming Aggregate|Two-Level Aggregate|Join Key Aggregate|Hybrid Aggregate)\)') AS reads_the_table;
  reads_the_table 
 -----------------
  t

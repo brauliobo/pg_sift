@@ -17,7 +17,7 @@ typedef struct TwoArm
 	PlannerInfo *sub;
 	List	   *cols;			/* of each column of the outer FROM item, the expression of the arm's target list it is */
 	Node	   *id;				/* the group expression of the arm that is the unique row id */
-	Path	   *path;			/* the subquery scan of the arm over its SiftAggV6 path, whose tuple is a cell */
+	Path	   *path;			/* the subquery scan of the arm over its Sift Aggregate path, whose tuple is a cell */
 } TwoArm;
 
 /* A relation the outer statement joins the arms to (spine JOIN arms, spine LEFT JOIN arms) on equalities of an expression of the arms and one of the spine */
@@ -52,7 +52,7 @@ typedef struct TwoPlan
 	bool		sorted;			/* the groups can leave in the order of the GROUP BY: no grouping sets, and a sort operator for every key */
 	List	   *sort;			/* of each key of the GROUP BY: its column of the group tuple, sort operator, collation and nulls_first */
 	char	   *why;			/* the first reason the statement is no two-level aggregate */
-	bool		candidate;		/* an arm is a SiftAggV6 aggregate: a refusal of the arms is worth reporting (a statement whose arms the scan does not answer names none) */
+	bool		candidate;		/* an arm is a Sift Aggregate scan: a refusal of the arms is worth reporting (a statement whose arms the scan does not answer names none) */
 } TwoPlan;
 
 /* The FROM item of the arms and the spine of the input of the outer aggregate (agg/two/spine.c): false when it is neither a sub-select nor its join to one relation on equalities */

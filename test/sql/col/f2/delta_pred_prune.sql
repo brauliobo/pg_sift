@@ -1,6 +1,6 @@
 -- An UPDATE of an indexed column of a row of a published part is a column delta record (the part is not rewritten, no row goes to the buffer). A predicate, a bound or a sort on the column
 -- that the UPDATE changed must be decided on the new value, not on the zones and time bounds of the part: a value moved past the stored least or greatest, into a range from outside it and out
--- of it. Every query runs on a plain heap table with a sift_col index (the index scan and SiftAggV6), on a sift_table and on a partitioned heap table with the index on the parent, and
+-- of it. Every query runs on a plain heap table with a sift_col index (the index scan and Sift Aggregate), on a sift_table and on a partitioned heap table with the index on the parent, and
 -- the rows must be those of the heap twin the same UPDATEs ran on (no index, no sift settings).
 CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
@@ -62,7 +62,7 @@ BEGIN
 	PERFORM set_config('enable_bitmapscan', 'false', true);
 	PERFORM set_config('enable_sort', (mode <> 'agg')::text, true);
 	FOR pl IN EXECUTE 'EXPLAIN (COSTS off) ' || format(q, rel) LOOP
-		used := used OR (mode = 'agg' AND pl LIKE '%Custom Scan (SiftAgg%') OR (mode = 'index' AND pl LIKE '%Index%Scan using%') OR rel = 's';
+		used := used OR (mode = 'agg' AND pl ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)') OR (mode = 'index' AND pl LIKE '%Index%Scan using%') OR rel = 's';
 	END LOOP;
 	EXECUTE 'SELECT string_agg(x::text, '','' ORDER BY ord) FROM (SELECT row_number() OVER () AS ord, * FROM (' || format(q, rel) || ') r) x' INTO ra;
 	PERFORM set_config('sift.enable_agg', 'false', true);

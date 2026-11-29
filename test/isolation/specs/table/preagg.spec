@@ -1,4 +1,4 @@
-# Custom Scan (SiftAggV6) answering the granules of a sift_table from their pre-aggregates while writers and VACUUM move rows around it: snapshots older
+# Custom Scan (Sift Aggregate) answering the granules of a sift_table from their pre-aggregates while writers and VACUUM move rows around it: snapshots older
 # than a committed insert or delete, uncommitted and rolled back inserts and deletes, promotion by VACUUM. The step prints the rows the
 # snapshot must see (plain plan), whether the pushed-down result with and without pre-aggregates equals it, and how many granules the pre-aggregates answered.
 # requires: tam

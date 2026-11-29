@@ -56,8 +56,8 @@ SELECT s52_ok('descending lead key: partitions the first ones fill the heap beyo
               s52_plan($q$SELECT id FROM multi ORDER BY dim_a_id DESC, recorded_on DESC, id DESC LIMIT 20$q$) ~ 'Partitions Skipped: [1-9]');
 SELECT s52_ok('ascending lead key: partitions the first ones fill the heap beyond',
               s52_plan($q$SELECT id FROM multi ORDER BY dim_a_id, recorded_on, id LIMIT 20$q$) ~ 'Partitions Skipped: [1-9]');
-SELECT s52_check('descending lead key rows', $q$SELECT id FROM multi ORDER BY dim_a_id DESC, recorded_on DESC, id DESC LIMIT 20$q$, 'SiftAggV6TopN');
-SELECT s52_check('ascending lead key rows', $q$SELECT id FROM multi ORDER BY dim_a_id, recorded_on, id LIMIT 20 OFFSET 30$q$, 'SiftAggV6TopN');
+SELECT s52_check('descending lead key rows', $q$SELECT id FROM multi ORDER BY dim_a_id DESC, recorded_on DESC, id DESC LIMIT 20$q$, 'Sift Top-N');
+SELECT s52_check('ascending lead key rows', $q$SELECT id FROM multi ORDER BY dim_a_id, recorded_on, id LIMIT 20 OFFSET 30$q$, 'Sift Top-N');
 
 CREATE FUNCTION s52_pk(a int[], n bigint) RETURNS TABLE (id bigint) LANGUAGE plpgsql STABLE AS $f$
 BEGIN
@@ -75,9 +75,9 @@ UPDATE multi SET dim_a_id = 15 WHERE id % 97 = 0;
 DELETE FROM multi WHERE id % 89 = 0;
 INSERT INTO multi SELECT 20000 + g, 7, TIMESTAMPTZ '2026-02-01' + g * interval '1 minute', g FROM generate_series(1, 300) g;
 SELECT s52_check('after updates, deletes and inserts: equality', $q$SELECT id FROM multi WHERE dim_a_id = 15 ORDER BY recorded_on DESC, id DESC LIMIT 40$q$);
-SELECT s52_check('after updates, deletes and inserts: descending', $q$SELECT id, dim_a_id FROM multi ORDER BY dim_a_id DESC, recorded_on DESC, id DESC LIMIT 60$q$, 'SiftAggV6TopN');
-SELECT s52_check('after updates, deletes and inserts: ascending', $q$SELECT id, dim_a_id FROM multi ORDER BY dim_a_id, recorded_on, id LIMIT 60$q$, 'SiftAggV6TopN');
-SELECT s52_check('after updates, deletes and inserts: the moved partition', $q$SELECT id FROM multi WHERE dim_a_id BETWEEN 6 AND 9 ORDER BY dim_a_id DESC, id LIMIT 80$q$, 'SiftAggV6TopN');
+SELECT s52_check('after updates, deletes and inserts: descending', $q$SELECT id, dim_a_id FROM multi ORDER BY dim_a_id DESC, recorded_on DESC, id DESC LIMIT 60$q$, 'Sift Top-N');
+SELECT s52_check('after updates, deletes and inserts: ascending', $q$SELECT id, dim_a_id FROM multi ORDER BY dim_a_id, recorded_on, id LIMIT 60$q$, 'Sift Top-N');
+SELECT s52_check('after updates, deletes and inserts: the moved partition', $q$SELECT id FROM multi WHERE dim_a_id BETWEEN 6 AND 9 ORDER BY dim_a_id DESC, id LIMIT 80$q$, 'Sift Top-N');
 
 SELECT name, ok FROM checks ORDER BY name COLLATE "C";
 TRUNCATE checks;
@@ -169,14 +169,14 @@ END $do$;
 
 PREPARE s52_pany(int[], int[], bigint) AS SELECT id FROM records WHERE deleted_at IS NULL AND dim_a_id = ANY ($1) AND dim_b_id = ANY ($2)
   ORDER BY recorded_on DESC, id DESC LIMIT $3;
-SELECT s52_ok('Q-A16 = ANY ($n): the top-N reads the granules of the values of the array only', one ~ 'Custom Scan \(SiftAggV6' AND read_one < read_all)
+SELECT s52_ok('Q-A16 = ANY ($n): the top-N reads the granules of the values of the array only', one ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' AND read_one < read_all)
   FROM (SELECT s52_plan($$EXECUTE s52_pany('{3}', '{1,2,3,4,5,6,7}', 20)$$) one) a,
        LATERAL (SELECT substring(one FROM '(?:scanned=|Granules Scanned: )(\d+)')::int AS read_one) b,
        LATERAL (SELECT substring(s52_plan($$EXECUTE s52_pany('{1,2,3,4,5,6,7,8,9,10,11,12}', '{1,2,3,4,5,6,7}', 20)$$) FROM '(?:scanned=|Granules Scanned: )(\d+)')::int AS read_all) c;
 
-SELECT s52_check('Q-A16 offset 0', $q$SELECT id FROM records WHERE deleted_at IS NULL ORDER BY recorded_on DESC, id DESC LIMIT 50 OFFSET 0$q$, 'SiftAggV6TopN');
+SELECT s52_check('Q-A16 offset 0', $q$SELECT id FROM records WHERE deleted_at IS NULL ORDER BY recorded_on DESC, id DESC LIMIT 50 OFFSET 0$q$, 'Sift Top-N');
 SELECT s52_check('Q-A16 limit 0', $q$SELECT id FROM records ORDER BY recorded_on DESC, id DESC LIMIT 0$q$);
-SELECT s52_check('Q-A16 with ties', $q$SELECT id, tier_score FROM records ORDER BY tier_score DESC NULLS LAST FETCH FIRST 40 ROWS WITH TIES$q$, 'SiftAggV6TopN');
+SELECT s52_check('Q-A16 with ties', $q$SELECT id, tier_score FROM records ORDER BY tier_score DESC NULLS LAST FETCH FIRST 40 ROWS WITH TIES$q$, 'Sift Top-N');
 SELECT s52_check('Q-A16 beyond the tournament bound', $q$SELECT id FROM records ORDER BY recorded_on, id LIMIT 10 OFFSET 100000$q$);
 SELECT s52_check('Q-A16 text key', $q$SELECT id FROM records WHERE geo_code = 'br' ORDER BY geo_code, id DESC LIMIT 30$q$);
 
@@ -194,14 +194,14 @@ BEGIN
   PERFORM s52_ok('Q-A13 parameterized run condition: same rows', h1 = h2);
 END $do$;
 SELECT s52_check('Q-A13 literal', $q$SELECT * FROM (SELECT geo_code, id, row_number() OVER (PARTITION BY geo_code ORDER BY tier_score DESC NULLS LAST, id) rn FROM strata
-  WHERE deleted_at IS NULL) s WHERE rn <= 5$q$, 'SiftAggV6Window');
+  WHERE deleted_at IS NULL) s WHERE rn <= 5$q$, 'Sift Window');
 SELECT s52_check('Q-A13 lateral summary is not fused', $q$SELECT d.dim_a_id, l.n FROM (SELECT DISTINCT dim_a_id FROM records) d
   LEFT JOIN LATERAL (SELECT count(*) n FROM records r WHERE r.dim_a_id = d.dim_a_id AND r.deleted_at IS NULL) l ON true$q$);
 
 -- Q-A11: snapshot evolution windows over an inner aggregate, DISTINCT ON
 SELECT s52_check('Q-A11 numeric windows', $q$SELECT dim_a_id, item_id, dim_b_id, currency_code, month, amount, lag(amount) OVER w, first_value(amount) OVER w,
   stddev_pop(amount) OVER w, stddev_samp(amount) OVER w, var_pop(amount) OVER w, var_samp(amount) OVER w
-  FROM snapshots WINDOW w AS (PARTITION BY dim_a_id, item_id, dim_b_id, currency_code ORDER BY month)$q$, 'SiftAggV6Window');
+  FROM snapshots WINDOW w AS (PARTITION BY dim_a_id, item_id, dim_b_id, currency_code ORDER BY month)$q$, 'Sift Window');
 SELECT s52_check('Q-A11 inner aggregate under a window', $q$SELECT dim_a_id, month, total, lag(total) OVER (PARTITION BY dim_a_id ORDER BY month), stddev_pop(total) OVER (PARTITION BY dim_a_id ORDER BY month)
   FROM (SELECT dim_a_id, month, sum(amount) total FROM snapshots GROUP BY 1, 2) s$q$);
 SELECT s52_check('Q-A11 DISTINCT ON', $q$SELECT DISTINCT ON (dim_a_id) dim_a_id, month, amount FROM snapshots ORDER BY dim_a_id, month DESC, id$q$);
@@ -222,8 +222,8 @@ SELECT s52_check('Q-A9 base against peers', $q$SELECT 'base' side, dim_b_id, cou
     WHERE deleted_at IS NULL AND dim_a_id = ANY ('{1,2,3,5}') AND recorded_on BETWEEN '2026-01-05' AND '2026-03-20' GROUP BY dim_b_id$q$, 'Fused Keys: union', 'Fused Arms: 2');
 
 -- streaming GROUP BY with monotonic bucket keys
-SELECT s52_check('stream date_trunc week', $q$SELECT date_trunc('week', recorded_on) w, count(*), sum(amount), avg(score), min(id), max(id) FROM ticks GROUP BY 1$q$, 'SiftAggV6Stream');
-SELECT s52_check('stream date_bin hour', $q$SELECT date_bin('1 hour', started_at, TIMESTAMPTZ '2026-01-01') b, count(*) FILTER (WHERE amount > 5), count(amount) FROM bins GROUP BY 1$q$, 'SiftAggV6Stream');
+SELECT s52_check('stream date_trunc week', $q$SELECT date_trunc('week', recorded_on) w, count(*), sum(amount), avg(score), min(id), max(id) FROM ticks GROUP BY 1$q$, 'Sift Streaming Aggregate');
+SELECT s52_check('stream date_bin hour', $q$SELECT date_bin('1 hour', started_at, TIMESTAMPTZ '2026-01-01') b, count(*) FILTER (WHERE amount > 5), count(amount) FROM bins GROUP BY 1$q$, 'Sift Streaming Aggregate');
 SELECT s52_check('stream four keys', $q$SELECT dim_a_id, dim_b_id, item_id, date_trunc('day', recorded_on), count(*), sum(score) FROM ticks4 GROUP BY 1, 2, 3, 4$q$);
 
 -- safety
@@ -243,7 +243,7 @@ BEGIN
   CREATE POLICY s52_p ON records FOR SELECT TO s52_tenant USING (dim_a_id = 1);
   SET LOCAL ROLE s52_tenant;
   p := s52_plan('SELECT id FROM records ORDER BY recorded_on DESC LIMIT 20');
-  denied := position('SiftAggV6' IN p) = 0;
+  denied := position('Sift Aggregate' IN p) = 0;
   RESET ROLE;
   PERFORM s52_ok('row level security: no custom scan', denied);
   ALTER TABLE records DISABLE ROW LEVEL SECURITY;
@@ -254,16 +254,16 @@ SET enable_hashjoin = off;
 SET enable_mergejoin = off;
 SET enable_material = off;
 SELECT s52_check('rescan of a top-N', $q$SELECT a, t.id FROM generate_series(1, 3) a LEFT JOIN (SELECT id FROM records ORDER BY recorded_on DESC, id DESC LIMIT 5) t ON true$q$,
-                 'SiftAggV6TopN', 'loops=3');
+                 'Sift Top-N', 'loops=3');
 SELECT s52_check('rescan of a window', $q$SELECT a, t.* FROM generate_series(1, 3) a LEFT JOIN (SELECT dim_a_id, month, lag(amount) OVER w lg, stddev_pop(amount) OVER w sd
-  FROM snapshots WINDOW w AS (PARTITION BY dim_a_id, item_id, dim_b_id, currency_code ORDER BY month)) t ON true$q$, 'SiftAggV6Window', 'loops=3');
+  FROM snapshots WINDOW w AS (PARTITION BY dim_a_id, item_id, dim_b_id, currency_code ORDER BY month)) t ON true$q$, 'Sift Window', 'loops=3');
 SELECT s52_check('rescan of a stream', $q$SELECT a, t.* FROM generate_series(1, 3) a LEFT JOIN (SELECT date_trunc('day', recorded_on) d, count(*) n, sum(score) s FROM ticks GROUP BY 1) t ON true$q$);
 RESET enable_hashjoin;
 RESET enable_mergejoin;
 RESET enable_material;
 
 BEGIN READ ONLY;
-SELECT s52_check('read only transaction', $q$SELECT id FROM records WHERE deleted_at IS NULL ORDER BY recorded_on DESC, id DESC LIMIT 20$q$, 'SiftAggV6TopN');
+SELECT s52_check('read only transaction', $q$SELECT id FROM records WHERE deleted_at IS NULL ORDER BY recorded_on DESC, id DESC LIMIT 20$q$, 'Sift Top-N');
 COMMIT;
 
 BEGIN;

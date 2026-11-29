@@ -1,4 +1,4 @@
--- A joined table of one int4 key is a lookup join of SiftAggV6 whatever its columns take: few or many tuples of values, a key twice, a negative key, a text column,
+-- A joined table of one int4 key is a lookup join of Sift Aggregate whatever its columns take: few or many tuples of values, a key twice, a negative key, a text column,
 -- the key itself read by an inner join (shape 10) or a left join (shapes 11 and 12). The answers are those of the normal plan (keys the table has no row for, NULL
 -- columns, rows the transaction changed, a left join, a distinct count by a column of the table, workers).
 CREATE EXTENSION pg_sift;
@@ -47,7 +47,7 @@ INSERT INTO shapes VALUES
  (10, $q$SELECT dd.lvl, count(*), sum(dd.k), max(dd.k) FROM ev JOIN dd ON dd.k = ev.k GROUP BY 1 ORDER BY 1$q$),
  (11, $q$SELECT dd.lvl, count(DISTINCT dd.k), count(DISTINCT dd.k) FILTER (WHERE dd.grade = 1) FROM ev LEFT JOIN dd ON dd.k = ev.k GROUP BY 1 ORDER BY 1$q$),
  (12, $q$SELECT dd.lvl, count(*), sum(dd.k) FROM ev LEFT JOIN dd ON dd.k = ev.k GROUP BY 1 ORDER BY 1$q$);
--- the rows of the answer, and whether SiftAggV6 joins the table
+-- the rows of the answer, and whether Sift Aggregate joins the table
 CREATE FUNCTION answer(sql text, scan bool) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE r text; BEGIN
 	PERFORM set_config('sift.enable_agg', scan::text, true);
