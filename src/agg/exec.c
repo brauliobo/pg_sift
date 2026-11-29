@@ -810,7 +810,7 @@ v6_par_initialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate
 static void
 v6_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
 {
-	sift_v6_par_node_reinitialize(((V6State *) node)->par, coordinate);
+	sift_v6_par_node_reinitialize(((V6State *) node)->par, pcxt, coordinate);
 }
 
 static void

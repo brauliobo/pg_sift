@@ -8,6 +8,10 @@ SET client_min_messages = warning;
 
 CREATE TABLE dates (day date PRIMARY KEY, label text);
 INSERT INTO dates SELECT d::date, 'd' || (d::date - '2026-01-01') FROM generate_series('2026-01-01'::date, '2026-02-10', '1 day') d;
+CREATE TABLE dates_nullable AS SELECT * FROM dates;
+INSERT INTO dates_nullable VALUES (NULL, 'missing date');
+CREATE INDEX ON dates_nullable (day);
+ANALYZE dates_nullable;
 CREATE TABLE facts (id int PRIMARY KEY, day date, grp int, amount float8, qty int) WITH (autovacuum_enabled = false);
 INSERT INTO facts
 SELECT i, '2026-01-01'::date + (i % 23), i % 7, CASE WHEN i % 29 = 0 THEN NULL ELSE ((hashint4(i) & 2147483647) % 3000)::float8 / 10 END, (hashint4(i + 2) & 2147483647) % 400
@@ -53,11 +57,21 @@ INSERT INTO shapes (name, q) VALUES
 	('chained preserved', 'SELECT l.tag, count(f.id), sum(f.qty::float8) FROM links l LEFT JOIN (laned f JOIN dims m ON m.id = f.qty % 7) ON l.id = m.nxt GROUP BY l.tag'),
 	-- the rows of a CTE are the leader's: it shares them as a lookup table
 	('cte lookup',        'WITH ps AS MATERIALIZED (SELECT id, nxt FROM dims WHERE id < 6) SELECT l.tag, count(*), sum(f.qty::float8), avg(f.qty::float8) FROM laned f JOIN ps ON ps.id = f.qty % 7 JOIN links l ON l.id = ps.nxt GROUP BY l.tag'),
+	('nullable dates',    'SELECT d.day, count(f.id), count(*) FROM dates_nullable d LEFT JOIN facts f ON f.day = d.day GROUP BY d.day'),
 	('distinct filter',   'SELECT f.grp % 3, count(DISTINCT m.name) FILTER (WHERE f.qty > 100), count(DISTINCT m.w) FROM facts f LEFT JOIN dims m ON m.id = f.grp - 1 GROUP BY 1');
 
 CREATE FUNCTION rows_of(q text, push bool, workers int, leader bool DEFAULT true) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.rows_agg_with_workers_and_leader(q, push, workers, leader) $$;
 
-CREATE FUNCTION mode_of(q text, workers int) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.plan_mode_workers(q, workers) $$;
+CREATE FUNCTION mode_of(q text, workers int) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE p text;
+BEGIN
+	PERFORM sift_helpers.set_arm(true);
+	PERFORM set_config('max_parallel_workers_per_gather', workers::text, true);
+	PERFORM set_config('parallel_leader_participation', 'off', true);
+	p := sift_helpers.plan_text(q, true);
+	RETURN CASE WHEN p LIKE '%Parallel Custom Scan (SiftAggV6)%' AND p ~ 'Workers Launched: [1-9]' AND p ~ 'morsels_stolen=[1-9]' THEN 'parallel'
+	            WHEN sift_helpers.plan_pushed(p) THEN 'serial' ELSE 'none' END;
+END $$;
 
 SELECT s.name, mode_of(s.q, 4) AS mode,
        rows_of(s.q, true, 0) = rows_of(s.q, false, 0) AS scan_w0,
@@ -79,7 +93,7 @@ SELECT s.name, rows_of(s.q, true, 0) = rows_of(s.q, false, 0) AS dirty_w0, rows_
        rows_of(s.q, true, 4) = rows_of(s.q, false, 0) AS dirty_w4
 FROM shapes s ORDER BY s.n;
 
-DROP TABLE facts, laned, dates, dims, links, shapes;
+DROP TABLE facts, laned, dates, dates_nullable, dims, links, shapes;
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift;
 DROP FUNCTION mode_of, rows_of;

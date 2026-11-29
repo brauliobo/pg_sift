@@ -172,6 +172,14 @@ par_zones(struct SiftV6Scan *scan, const SiftF2ParPlan *plan, AttrNumber attno, 
 }
 
 static void
+par_unmatched(struct SiftV6Scan *scan)
+{
+	V1ParScan  *s = (V1ParScan *) scan;
+
+	sift_srcfold_unmatched(s->fold);
+}
+
+static void
 par_end(struct SiftV6Scan *scan)
 {
 	MemoryContextDelete(((V1ParScan *) scan)->cx);
@@ -182,6 +190,7 @@ const SiftStoreParOps sift_v1_par_ops = {
 	.plan = par_plan,
 	.morsel_begin = par_morsel_begin,
 	.morsel = par_morsel,
+	.unmatched = par_unmatched,
 	.end = par_end,
 	.zones = par_zones
 };

@@ -884,7 +884,6 @@ sift_v6_fold_end(SiftV6Fold *s)
 	sift_f2_v6_scan_end(s);
 }
 
-/* A scan of a parallel run: begun by the leader to list the units of the scan, and by each participant to read the runs of granules it takes; its batches go to emit, through the lookup tables of star */
 SiftV6Scan *
 sift_v6_scan_begin(const SiftV6Spec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, const SiftStoreQuals *quals, Snapshot snap, SiftV6ScanStats *stats,
 				   SiftV6StarRun *star, SiftV6BatchFn emit, void *emit_arg)
@@ -956,6 +955,12 @@ sift_v6_scan_morsel(SiftV6Scan *s, SiftV6Group *into, const SiftParPartRef *ref,
 	sift_f2_scan_morsel(s->scan, ref, first, n);
 	sift_f2_v6_flush_grans(s);
 	s->all_visible = false;
+}
+
+void
+sift_v6_scan_unmatched(SiftV6Scan *s)
+{
+	sift_v6_pipe_finish(s->pipe);
 }
 
 void

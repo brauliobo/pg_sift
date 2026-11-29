@@ -457,12 +457,13 @@ parallel_safe_children(PlannerInfo *root, List *child_paths)
 
 /*
  * The rules of the lookup joins that keep the scan in one process. The leader reads each lookup table once and the participants probe it in the shared block (agg/par/lookup.h), so its plan and the
- * expressions the pipe evaluates must be parallel safe, it must be read in one pass, and no participant may owe the rows of a preserved table that no fact row matched (each sees only its own rows).
+ * expressions the pipe evaluates must be parallel safe and the lookup tables must be read in one pass.
  */
 static const char *
 lookup_serial_why(PlannerInfo *root, const SiftV6Spec *spec, List *child_paths, double passes)
 {
 	const SiftV6Ext *x = spec->ext;
+	bool		preserves = false;
 
 	if (child_paths == NIL)
 		return "the plan of a lookup table is not parallel safe";
@@ -472,12 +473,11 @@ lookup_serial_why(PlannerInfo *root, const SiftV6Spec *spec, List *child_paths, 
 	{
 		if (!is_parallel_safe(root, (Node *) x->on[d]))
 			return "an expression of its joins is not parallel safe";
-		if (sift_star_preserves_dim(x->dim[d].mode))
-			return "the rows of a preserved lookup table that no fact row matched are known once every process has scanned";
+		preserves |= sift_star_preserves_dim(x->dim[d].mode);
 	}
 	if (passes > 1)
 		return "a lookup table past its share of work_mem is joined in passes of the scan";
-	if (reads_lookup_column(spec) && sift_v6_spec_fold_set(spec) < 0)
+	if (!preserves && reads_lookup_column(spec) && sift_v6_spec_fold_set(spec) < 0)
 		return LOOKUP_LOADED;
 	return NULL;
 }

@@ -136,6 +136,8 @@ sift_v6_par_scan(SiftV6ParRun *r, void (*relief) (void *r))
 		r->stats.morsels_stolen++;
 		relief(r);
 	}
+	if (r->eng->scan_unmatched != NULL && BarrierArriveAndWait(&r->hdr->phase_barrier, sift_v6_par_barrier_event()))
+		r->eng->scan_unmatched(r->local);
 }
 
 static void
