@@ -116,7 +116,7 @@ SiftPaceDecision
 sift_pacer_decide(const SiftPaceLoad *l)
 {
 	double		heavy = (double) l->active_oltp / Max(l->cpu_slots, 2);
-	double		busy = (double) l->active_oltp / Max(l->parallel_slots, 2);
+	double		busy = l->active_oltp < 2 ? 0.0 : (double) l->active_oltp / Max(l->parallel_slots, 2);
 	double		spike = (double) l->lat_ewma_us / Max(l->lat_base_us, LAT_FLOOR_US);
 
 	if (heavy >= 0.75 || spike >= 2.5 || l->lock_yields > 0)

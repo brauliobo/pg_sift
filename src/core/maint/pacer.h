@@ -5,11 +5,13 @@
  * dead-row and space pass of a table) and P3 (space: the cut of the free end of a file, the sweep of orphan blocks). The load of the foreground decides how long a step sleeps for the pages it
  * writes and whether a P2 or P3 step starts at all:
  *
- *   L = running client backends / max(2, max_parallel_workers)       S = fast average of the duration of a scan / its slow average (at least 1 ms)
+ *   B = running client backends / parallel slots (at least two slots), zero for fewer than two clients
+ *   H = running client backends / CPU slots after reserving one for maintenance (at least two slots)
+ *   S = fast average of the duration of a scan / its slow average (at least 1 ms)
  *
- *   FULL       L < 0.25, S < 1.5, no lock yielded    P0 0 ms      P1, P2, P3 sift.maintenance_cost_delay
- *   MODERATE   L < 0.75, S < 2.5                     P0 0 ms      P1 2..15 ms, P2 and P3 10..30 ms (never less than sift.maintenance_cost_delay)
- *   THROTTLED  otherwise                             P0 0..2 ms   P1 20..50 ms, P2 and P3 do not start: they ask again after 5..30 s (mode DEFERRED while one waits)
+ *   THROTTLED  H >= 0.75, S >= 2.5 or a lock yielded  P0 0..2 ms   P1 20..50 ms, P2 and P3 do not start: they ask again after 5..30 s (mode DEFERRED while one waits)
+ *   MODERATE   otherwise if B >= 0.25 or S >= 1.5    P0 0 ms      P1 2..15 ms, P2 and P3 10..30 ms (never less than sift.maintenance_cost_delay)
+ *   FULL       otherwise                             P0 0 ms      P1, P2, P3 sift.maintenance_cost_delay
  *
  * (a delay is per 16 pages, 128 kB, as sift.maintenance_cost_delay always was; the point in the range is the share of the way to the next regime). The telemetry is a few atomics in the
  * shared memory of the directory (col/dsmreg.h): the backends that finish a scan feed the averages (one scan of 64, one operation of 16 for the engines of sift_pacer_fg_sample_begin). A worker samples active backends every 25 ms until throttled and every 250 ms thereafter. A foreground that

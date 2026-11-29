@@ -13,6 +13,7 @@ SELECT v.load, sift._test_pacer_decide(v.active, v.slots, v.ewma_us, v.base_us, 
 FROM (VALUES
  ('idle',                      0,  8, 1000, 1000, 0,   0),
  ('one backend, an operator floor of 5 ms', 1, 8, 1000, 1000, 0, 5),
+ ('one backend on four slots', 1,  4, 1000, 1000, 0,   0),
  ('a quarter of the CPU',      2,  8, 1000, 1000, 0,   0),
  ('half of the CPU',           4,  8, 1000, 1000, 0,   0),
  ('scans twice as slow as usual', 0, 8, 2000, 1000, 0, 0),
@@ -24,12 +25,13 @@ FROM (VALUES
  ('a step gave way for a lock', 0, 8, 1000, 1000, 1,   0),
  ('an operator floor of 100 ms', 0, 8, 1000, 1000, 0, 100),
  ('an operator floor of 100 ms at half the CPU', 4, 8, 1000, 1000, 0, 100),
- ('one slot of CPU counts as two', 1, 1, 1000, 1000, 0, 0)
+ ('one slot of CPU counts as two', 2, 1, 1000, 1000, 0, 0)
 ) AS v(load, active, slots, ewma_us, base_us, yields, base_delay);
                      load                      |                decision                 
 -----------------------------------------------+-----------------------------------------
  idle                                          | FULL share=0 delays=0/0/0/0
  one backend, an operator floor of 5 ms        | FULL share=0 delays=0/5/5/5
+ one backend on four slots                     | FULL share=0 delays=0/0/0/0
  a quarter of the CPU                          | MODERATE share=0 delays=0/2/10/10
  half of the CPU                               | MODERATE share=500 delays=0/8/20/20
  scans twice as slow as usual                  | MODERATE share=500 delays=0/8/20/20
@@ -41,8 +43,8 @@ FROM (VALUES
  a step gave way for a lock                    | THROTTLED share=0 delays=0/20/-1/-1
  an operator floor of 100 ms                   | FULL share=0 delays=0/100/100/100
  an operator floor of 100 ms at half the CPU   | MODERATE share=500 delays=0/100/100/100
- one slot of CPU counts as two                 | MODERATE share=500 delays=0/8/20/20
-(14 rows)
+ one slot of CPU counts as two                 | THROTTLED share=333 delays=0/29/-1/-1
+(15 rows)
 
 -- the priority: a request of a tier that found no free worker makes the workers of the tiers after it leave, for as long as sift.maintenance_naptime (2 s), and no worker leaves for a lower tier
 SHOW sift.maintenance_naptime;

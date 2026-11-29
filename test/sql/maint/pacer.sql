@@ -9,6 +9,7 @@ SELECT v.load, sift._test_pacer_decide(v.active, v.slots, v.ewma_us, v.base_us, 
 FROM (VALUES
  ('idle',                      0,  8, 1000, 1000, 0,   0),
  ('one backend, an operator floor of 5 ms', 1, 8, 1000, 1000, 0, 5),
+ ('one backend on four slots', 1,  4, 1000, 1000, 0,   0),
  ('a quarter of the CPU',      2,  8, 1000, 1000, 0,   0),
  ('half of the CPU',           4,  8, 1000, 1000, 0,   0),
  ('scans twice as slow as usual', 0, 8, 2000, 1000, 0, 0),
@@ -20,7 +21,7 @@ FROM (VALUES
  ('a step gave way for a lock', 0, 8, 1000, 1000, 1,   0),
  ('an operator floor of 100 ms', 0, 8, 1000, 1000, 0, 100),
  ('an operator floor of 100 ms at half the CPU', 4, 8, 1000, 1000, 0, 100),
- ('one slot of CPU counts as two', 1, 1, 1000, 1000, 0, 0)
+ ('one slot of CPU counts as two', 2, 1, 1000, 1000, 0, 0)
 ) AS v(load, active, slots, ewma_us, base_us, yields, base_delay);
 
 -- the priority: a request of a tier that found no free worker makes the workers of the tiers after it leave, for as long as sift.maintenance_naptime (2 s), and no worker leaves for a lower tier
