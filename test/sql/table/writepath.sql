@@ -135,7 +135,7 @@ CREATE FUNCTION plan_settings(variant text) RETURNS text[] LANGUAGE sql AS $$
 $$;
 CREATE FUNCTION plan_node(variant text) RETURNS text LANGUAGE sql AS $$
 	SELECT CASE variant WHEN 'seq' THEN 'Seq Scan' WHEN 'index' THEN 'Index Scan' WHEN 'bitmap' THEN 'Bitmap Heap Scan'
-		WHEN 'parallel' THEN 'Parallel Seq Scan' WHEN 'agg' THEN 'SiftAgg' END
+		WHEN 'parallel' THEN 'Parallel Seq Scan' WHEN 'agg' THEN 'Custom Scan (Sift Aggregate)' END
 $$;
 -- variant and its answer (the plan text when explain is set)
 CREATE FUNCTION plan_run(t regclass, variant text, explain bool) RETURNS text LANGUAGE plpgsql AS $$

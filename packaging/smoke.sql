@@ -49,7 +49,7 @@ BEGIN
 	SET LOCAL cpu_tuple_cost = 0.5;
 	SET LOCAL max_parallel_workers_per_gather = 0;
 	FOREACH tbl IN ARRAY ARRAY['facts', 'tfacts'] LOOP
-		ASSERT (SELECT string_agg(l, E'\n') FROM pg_temp.explain(format('SELECT g, count(*), sum(v) FROM %s GROUP BY g', tbl)) l) ~ 'Custom Scan \(SiftAgg', tbl;
+		ASSERT (SELECT string_agg(l, E'\n') FROM pg_temp.explain(format('SELECT g, count(*), sum(v) FROM %s GROUP BY g', tbl)) l) ~ 'Custom Scan \(Sift Aggregate', tbl;
 		EXECUTE format('SELECT string_agg(g || '':'' || c || '':'' || s, '','' ORDER BY g) FROM (SELECT g, count(*) AS c, sum(v) AS s FROM %s GROUP BY g) x', tbl) INTO got;
 		ASSERT got = want, tbl;
 	END LOOP;

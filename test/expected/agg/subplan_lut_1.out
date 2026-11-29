@@ -278,7 +278,7 @@ SELECT plan_of($$SELECT kind, count(*) FROM ev WHERE dim_a_id IN (SELECT dim_a_i
 EXPLAIN (COSTS OFF) SELECT kind, count(*) FROM ev WHERE dim_a_id NOT IN (SELECT dim_a_id FROM blocked) GROUP BY kind;
                QUERY PLAN               
 ----------------------------------------
- Custom Scan (Sift Aggregate)           
+ Custom Scan (Sift Aggregate)
    Index: ev_col
    Filters: (NOT (ANY (dim_a_id = $0)))
    Group Keys: kind
