@@ -198,6 +198,16 @@ check_batch(const uint8 *rec, uint32 avail, const SiftColDeltaEntryHdr *h, SiftC
 	return why;
 }
 
+static void
+bloom_of_col(SiftColDeltaBatch *b, const SiftColDeltaPatch *col)
+{
+	b->attnum_bloom |= sift_cd_att_bit(col->attnum);
+	if (col->attnum == SIFT_CD_ATT_TID_REMAP)
+		b->tid_bloom |= sift_cd_tid_bit((uint64) col->val.i);
+	else
+		b->page_flags |= SIFT_CDPG_LEAVES;
+}
+
 static const char *
 record_check(const uint8 *rec, uint32 avail, SiftColDeltaBatch *summary)
 {
@@ -221,6 +231,8 @@ record_check(const uint8 *rec, uint32 avail, SiftColDeltaBatch *summary)
 		return "a record has flags or a column count the format does not allow";
 	if (h.row_ordinal >= SIFT_COL_DELTA_MAX_ROW_ORDINAL || h.tid_off == 0)
 		return "a record names a row the format does not have";
+	if (summary != NULL)
+		bloom_of_hdr(summary, &h);
 	leaf_addr = (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0;
 	p = rec + sizeof(h);
 	end = rec + h.rec_bytes;
@@ -236,6 +248,8 @@ record_check(const uint8 *rec, uint32 avail, SiftColDeltaBatch *summary)
 			return "a column of a record is of a kind its flags do not allow";
 		if (col.attnum <= prev)
 			return "the columns of a record are not in ascending order of attribute";
+		if (summary != NULL)
+			bloom_of_col(summary, &col);
 		prev = col.attnum;
 	}
 	if (end - p >= 8)
@@ -274,11 +288,7 @@ bloom_of_record(SiftColDeltaBatch *b, const SiftColDeltaEntryHdr *h, const uint8
 
 		p = sift_col_delta_decode_col(p, end, &col);
 		SIFT_INVARIANT(p != NULL, "a column delta record was added to a batch before it was checked");
-		b->attnum_bloom |= sift_cd_att_bit(col.attnum);
-		if (col.attnum == SIFT_CD_ATT_TID_REMAP)
-			b->tid_bloom |= sift_cd_tid_bit((uint64) col.val.i);
-		else
-			b->page_flags |= SIFT_CDPG_LEAVES;
+		bloom_of_col(b, &col);
 	}
 }
 
@@ -408,8 +418,6 @@ check_records(const char *page, const SiftColDeltaPageData *h)
 		if (why != NULL)
 			return why;
 		memcpy(&rh, p, sizeof(rh));
-		if ((rh.flags & SIFT_CDENT_FLAG_BATCH) == 0)
-			bloom_of_record(&seen, &rh, p);
 		n += (int) sift_col_delta_rec_rows(p);
 		p += rh.rec_bytes;
 	}

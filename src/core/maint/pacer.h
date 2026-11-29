@@ -12,7 +12,7 @@
  *   THROTTLED  otherwise                             P0 0..2 ms   P1 20..50 ms, P2 and P3 do not start: they ask again after 5..30 s (mode DEFERRED while one waits)
  *
  * (a delay is per 16 pages, 128 kB, as sift.maintenance_cost_delay always was; the point in the range is the share of the way to the next regime). The telemetry is a few atomics in the
- * shared memory of the directory (col/dsmreg.h): the backends that finish a scan feed the averages (one scan of 64, one operation of 16 for the engines of sift_pacer_fg_sample_begin), and only a maintenance worker looks at the backends, once per 250 ms. A foreground that
+ * shared memory of the directory (col/dsmreg.h): the backends that finish a scan feed the averages (one scan of 64, one operation of 16 for the engines of sift_pacer_fg_sample_begin). A worker samples active backends every 25 ms until throttled and every 250 ms thereafter. A foreground that
  * stays silent for a second is over: the averages fall back to the usual, the backoff of a heavy regime ends with the load, and a read of the pacer after the workers have left looks again.
  * A request for a worker that finds none free marks its tier; the workers of a lower tier leave after the step they are in, so a P0 request is served before a P1 one, and so on.
  * The reads and writes of a worker go through a BAS_VACUUM ring, so a merge never takes the buffers of the queries. SIGTERM, a cancel and the end of the postmaster wake a sleep at once.
@@ -49,8 +49,8 @@ typedef enum SiftPacerMode
 typedef struct SiftPaceLoad
 {
 	uint32		active_oltp;	/* client backends that run a statement now */
-	uint32		parallel_slots;	/* max(max_parallel_workers, 2): the share of them the backends take is the moderate regime */
-	uint32		cpu_slots;		/* max(max_parallel_workers, the online CPUs, 2): the share of them is the heavy regime, which holds P2 and P3 back */
+	uint32		parallel_slots;	/* max_parallel_workers within the available CPUs: the occupancy for moderate pacing */
+	uint32		cpu_slots;		/* CPU capacity allowing for a maintenance worker: the occupancy for throttling */
 	uint64		lat_ewma_us;	/* fast average of the duration of a scan */
 	uint64		lat_base_us;	/* slow average */
 	uint32		lock_yields;	/* locks a step gave way for since the last look */

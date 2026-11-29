@@ -76,15 +76,6 @@ lock_held(Relation rel, const SiftRowState *rs, uint64 tid, LockTupleMode mode, 
 	return lock_entry_or_partition(rel, tid, rs->part_id, mode, wait_policy, tmfd, reread, took);
 }
 
-/* The row a lock was just taken or raised for is read again: a writer that ended between the first read and the lock left its change on disk, and its entry may be gone with it */
-static TM_Result
-reread_raised(Relation rel, uint64 tid, CommandId cid, TM_FailureData *tmfd)
-{
-	SiftRowState rs = sift_row_state_read(rel, tid);
-
-	return sift_row_state_result(&rs, cid, tmfd, tid);
-}
-
 /* A request that is not granted after all holds no more than before it: a new entry goes, a raised holder goes back to its mode */
 static void
 undo_raise(Relation rel, uint64 tid, uint64 part_id, const SiftRowLockResult *took)
@@ -100,6 +91,7 @@ static TM_Result
 lock_row(Relation rel, uint64 tid, LockTupleMode mode, LockWaitPolicy wait_policy, Snapshot snap, CommandId cid, TM_FailureData *tmfd, bool judge_delta, bool *waited)
 {
 	ItemPointerData waiting_for;
+	Snapshot	delta_snapshot = judge_delta && mode != LockTupleKeyShare ? snap : NULL;
 
 	sift_tbl_tid_unpack(&waiting_for, tid);
 	memset(tmfd, 0, sizeof(*tmfd));
@@ -124,10 +116,8 @@ lock_row(Relation rel, uint64 tid, LockTupleMode mode, LockWaitPolicy wait_polic
 			continue;
 		}
 		raised = took.added || (int) mode > took.prev_mode;
-		if (res == TM_Ok && raised)
-			res = reread_raised(rel, tid, cid, tmfd);
-		if (res == TM_Ok && judge_delta && mode != LockTupleKeyShare)
-			res = sift_row_delta_result(rel, tid, cid, snap, tmfd);
+		if (res == TM_Ok && (raised || delta_snapshot != NULL))
+			res = sift_row_locked_result(rel, tid, cid, raised, delta_snapshot, tmfd);
 		if (res != TM_Ok && raised)
 			undo_raise(rel, tid, rs.part_id, &took);
 		if (res != TM_BeingModified || wait_policy != LockWaitBlock)

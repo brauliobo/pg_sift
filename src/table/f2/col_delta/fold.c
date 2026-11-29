@@ -19,6 +19,7 @@
 #include "core/compat.h"
 #include "core/crash_point.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/f2/pace.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
@@ -364,6 +365,8 @@ survey(Fold *f)
 		RecIter		it = trail_iter(&f->trail, i);
 
 		sift_vacuum_delay_point();
+		sift_f2_pace_pages(1);
+		sift_f2_pace_pay();
 		while (rec_next(&it))
 		{
 			bool		settled;
