@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 9
-[[ -n ${SIFT_TESTING:-} ]] || { skip 9 "needs Format 1 table creation"; finish; }
+plan 10
+[[ -n ${SIFT_TESTING:-} ]] || { skip 10 "needs Format 1 table creation"; finish; }
 node_init uw 1 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = on
@@ -18,6 +18,13 @@ INSERT INTO grow VALUES (repeat('x', 3000));
 SELECT pg_relation_size('grow') = :bytes + current_setting('block_size')::bigint, count(*)
 FROM pg_get_wal_block_info(:'from_lsn', pg_current_wal_insert_lsn(), false)
 WHERE resource_manager = 'XLOG' AND record_type = 'FPI' AND relfilenode = pg_relation_filenode('grow');
+SELECT count(*) = 1 AND max(delta) <= 100
+FROM (
+  SELECT sum(block_data_length) AS delta
+  FROM pg_get_wal_block_info(:'from_lsn', pg_current_wal_insert_lsn(), false)
+  WHERE resource_manager = 'Generic' AND relfilenode = pg_relation_filenode('grow')
+  GROUP BY start_lsn HAVING count(*) = 3
+) AS growth;
 CREATE TABLE hot (id bigint PRIMARY KEY, grp int, v bigint, body text) USING sift_table;
 INSERT INTO hot VALUES (1, 1, 9, '');
 UPDATE hot SET v = 9 WHERE id = 1;
@@ -42,11 +49,13 @@ SQL
 ) || bail "WAL inspection failed"
 {
 	IFS= read -r extension
+	IFS= read -r growth_delta
 	IFS= read -r update_delta
 	IFS= read -r lock_delta
 	IFS= read -r atomic_update
 } <<<"$out"
 check "single-page extensions initialize their pages in the extension record" test "$extension" = "t|0"
+check "the page link omits zero-filled row slots" test "$growth_delta" = "t"
 check "the update delta omits zero padding and unchanged bytes" test "$update_delta" = "t"
 check "the lock delta omits zero padding and unchanged bytes" test "$lock_delta" = "t"
 check "the replacement row and both tombstone pages share one WAL record" test "$atomic_update" = "1|3"

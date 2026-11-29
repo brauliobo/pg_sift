@@ -418,11 +418,12 @@ sift_tbl_append(Relation rel, SiftTblRel *st, MinimalTuple mtup, TransactionId x
 		char	   *at;
 		SiftTombAppend tomb;
 
-		if (!BlockNumberIsValid(st->tgt_blk))
+		if (!BlockNumberIsValid(st->tgt_blk) || st->tgt_room < need)
 		{
 			uint32		vb;
 
 			st->tgt_blk = claim_page(rel, st, 0, &vb, &st->tgt_gen);
+			st->tgt_room = SIFT_PAGE_PAYLOAD - TBL_PAGE_INIT;
 		}
 		if ((rec.flags & SIFT_TBL_REC_OVF) && ovf_gen != st->tgt_gen)
 		{
@@ -458,6 +459,7 @@ sift_tbl_append(Relation rel, SiftTblRel *st, MinimalTuple mtup, TransactionId x
 			ph->slot[ph->nrows] = at - SiftPageGetData(page);
 			off = ++ph->nrows;
 			SiftPageSetUsed(page, SiftPageGetUsed(page) + need);
+			st->tgt_room = off == SIFT_TBL_MAX_OFF ? 0 : SiftLaneRoom(page);
 			ItemPointerSet(tid, ph->vblock, off);
 			if (update)
 			{

@@ -141,6 +141,7 @@ typedef struct SiftTblRel
 	/* the page this backend appends to */
 	uint64		tgt_gen;
 	BlockNumber tgt_blk;
+	Size		tgt_room;
 	/* column groups (table/v1/seg.c) */
 	struct SiftTblLayout *layout;
 	struct SiftTblGroupCache *gcache;
