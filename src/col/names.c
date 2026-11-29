@@ -40,7 +40,6 @@
 #include "utils/syscache.h"
 
 #include "col/am.h"
-#include "col/f2/proj/proj.h"
 #include "col/names.h"
 #include "col/pg.h"
 #include "col/keystore/keystore.h"

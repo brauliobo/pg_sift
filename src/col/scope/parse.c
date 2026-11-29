@@ -10,7 +10,6 @@
 
 #include "core/ring.h"
 #include "col/am.h"
-#include "col/f2/store/store.h"
 #include "col/scope/scope.h"
 #include "col/scope/memo.h"
 #include "core/cachebudget.h"
@@ -252,7 +251,7 @@ static const SiftCacheKind specs_kind = {"col_scope_specs", specs_oldest, specs_
 SiftScopeSpecs *
 sift_scope_specs(Relation index)
 {
-	const char *text = index->rd_index != NULL ? sift_col_options_scope(index) : sift_f2_store_open(index)->opts.scope;
+	const char *text = index->rd_index != NULL ? sift_col_options_scope(index) : sift_table_scope_option(index);
 	static bool registered;
 	const char *err = NULL;
 	SiftScopeSpecs *s;

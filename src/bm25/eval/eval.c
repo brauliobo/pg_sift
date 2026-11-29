@@ -20,6 +20,7 @@
 #include "bm25/prefix.h"
 #include "bm25/segment/segment.h"
 #include "core/memtrack.h"
+#include "core/f1/store/store.h"
 
 static EvalNode nothing = {EN_NOTHING, .phrase = -1};
 static EvalNode all = {EN_ALL, .phrase = -1};

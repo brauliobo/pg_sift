@@ -1,5 +1,5 @@
 /*
- * col/schema_test.c - L1 tests: schemas and dictionaries.
+ * col/v1/schema_test.c - L1 tests: schemas and dictionaries.
  */
 #include "postgres.h"
 

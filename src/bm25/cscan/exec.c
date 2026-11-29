@@ -27,6 +27,7 @@
 #include "core/compat.h"
 #include "core/errctx.h"
 #include "core/explain.h"
+#include "core/f1/store/store.h"
 #include "core/memtrack.h"
 
 #include "bm25/cscan/int.h"

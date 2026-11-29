@@ -20,6 +20,7 @@
 #include "bm25/segment/segment.h"
 #include "bm25/wmemo.h"
 #include "bm25/wbuf.h"
+#include "core/f1/store/store.h"
 
 /* The bounds carry the rounding of the weights: a score above theta needs a bound that clears it by more */
 #define BOUND_SLACK		(1.0f + 1.0f / 65536)

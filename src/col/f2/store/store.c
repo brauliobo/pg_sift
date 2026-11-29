@@ -337,6 +337,12 @@ sift_f2_store_open(Relation rel)
 	return e->store;
 }
 
+const char *
+sift_table_scope_option(Relation rel)
+{
+	return sift_f2_store_open(rel)->opts.scope;
+}
+
 void
 sift_f2_store_invalidate(Relation rel)
 {

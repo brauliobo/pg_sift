@@ -10,6 +10,7 @@
 #include "bm25/wmemo.h"
 #include "bm25/kernels/kernels.h"
 #include "bm25/wbuf.h"
+#include "core/f1/store/store.h"
 
 /*
  * Write buffers are not indexed by term: their docs are matched one by

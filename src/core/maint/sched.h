@@ -471,6 +471,7 @@ extern void sift_maint_assign_naptime(int newval, void *extra);
 
 /* The step of every claim the workers of the queue run (core/maint/step.c) */
 extern SiftMaintStep sift_maint_step(const SiftMaintClaim *claim, void *arg);
+extern SiftMaintStep sift_maint_storage_step(Relation rel, const SiftMaintClaim *claim);
 #endif
 
 #endif							/* SIFT_MAINT_SCHED_H */

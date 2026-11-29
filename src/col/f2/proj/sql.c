@@ -28,6 +28,7 @@
 
 #include "col/f2/meta.h"
 #include "col/f2/proj/proj.h"
+#include "col/names.h"
 #include "col/f2/store/store.h"
 #include "col/am.h"
 #include "col/pg.h"

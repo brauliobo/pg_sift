@@ -36,6 +36,7 @@
 #include "bm25/facet/rls.h"
 #include "bm25/wbuf.h"
 #include "bm25/segment/segment.h"
+#include "core/f1/store/store.h"
 #include "core/quarantine/quarantine.h"
 #include "core/sql/sql.h"
 #include "core/cmp.h"

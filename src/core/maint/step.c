@@ -12,26 +12,10 @@
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
 
-#include "col/f2/f2.h"
-#include "col/f2/vacuum/run.h"
 #include "core/maint/maint.h"
 #include "core/maint/pacer.h"
 #include "core/maint/sched.h"
-#include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
-#include "table/dispatch.h"
-
-static bool
-is_f2_table(Relation rel)
-{
-	return rel->rd_rel->relkind == RELKIND_RELATION && sift_tbl_is_table(rel) && sift_meta_resolve_major(rel) == SIFT_FORMAT2_MAJOR;
-}
-
-static bool
-is_f2_index(Relation rel)
-{
-	return rel->rd_rel->relkind == RELKIND_INDEX && sift_meta_is_f2(rel);
-}
 
 static LOCKMODE
 step_lock(SiftMaintKind kind)
@@ -62,9 +46,7 @@ step_of(Relation rel, const SiftMaintClaim *claim)
 		return SIFT_MSTEP_DONE;
 	if (claim->kind == SIFT_MK_BM25_MERGE)
 		return bm25_step(rel);
-	if (!is_f2_index(rel) && !is_f2_table(rel))
-		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is not an index of format major 2 or a sift_table of format major 2", RelationGetRelationName(rel))));
-	return sift_f2_maint_step(rel, claim);
+	return sift_maint_storage_step(rel, claim);
 }
 
 /* The lock of the table of the claim, without waiting: a step that waited for a VACUUM or an ALTER TABLE would hold the slot of its database the while */

@@ -31,6 +31,7 @@
 #include "bm25/eval/eval.h"
 #include "bm25/query/int.h"
 #include "core/compat.h"
+#include "core/f1/store/store.h"
 #include "core/memtrack.h"
 
 #define DETAIL_BYTES		256
