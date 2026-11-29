@@ -157,22 +157,21 @@ tbl_multi_insert(Relation rel, TupleTableSlot **slots, int nslots, CommandId cid
 
 /*
  * Decides whether the version at tid may be deleted, updated or locked now. TM_Ok: the tuple lock is held, *del is the state
- * of the row, the caller appends its tombstone and releases it. Anything else: the lock is released and tmfd filled.
+ * of the row, the caller owns the fetched row and releases the lock. Anything else: the lock is released and tmfd filled.
  */
 static TM_Result
 tomb_claim(Relation rel, SiftTblRel *st, ItemPointer tid, CommandId cid, bool wait, LockWaitPolicy policy,
-		   bool locking, TM_FailureData *tmfd, SiftTblDel *del)
+		   bool locking, TM_FailureData *tmfd, SiftTblDel *del, SiftTblRowVer *rv)
 {
 	sift_tbl_auto_defrag_tick(rel, st);
 	for (;;)
 	{
-		SiftTblRowVer rv;
 		TransactionId waitxid;
 
 		LockTuple(rel, tid, ExclusiveLock);
 		sift_tbl_refresh(rel, st);
 		sift_tomb_sync(rel, &st->tomb);
-		if (!sift_tbl_fetch_lazy(rel, st, tid, &rv))
+		if (!sift_tbl_fetch_lazy(rel, st, tid, rv))
 		{
 			UnlockTuple(rel, tid, ExclusiveLock);
 			if (locking)
@@ -182,13 +181,15 @@ tomb_claim(Relation rel, SiftTblRel *st, ItemPointer tid, CommandId cid, bool wa
 				return TM_Deleted;
 			}
 			SIFT_INVARIANT(false, "attempted to modify invisible tuple (%u,%u) of \"%s\"", ItemPointerGetBlockNumberNoCheck(tid),
-						   ItemPointerGetOffsetNumberNoCheck(tid), RelationGetRelationName(rel));
+							   ItemPointerGetOffsetNumberNoCheck(tid), RelationGetRelationName(rel));
 		}
-		sift_tbl_free_row(&rv);
-		sift_tbl_del_state(st, rv.key, del);
+		sift_tbl_del_state(st, rv->key, del);
 		tmfd->ctid = *tid;
 		tmfd->xmax = del->xid;
 		tmfd->cmax = del->cid;
+		if (del->state == SIFT_TBL_DEL_NONE && !TransactionIdIsValid(del->lockxid))
+			return TM_Ok;
+		sift_tbl_free_row(rv);
 		switch (del->state)
 		{
 			case SIFT_TBL_DEL_SELF:
@@ -211,8 +212,6 @@ tomb_claim(Relation rel, SiftTblRel *st, ItemPointer tid, CommandId cid, bool wa
 				waitxid = del->lockxid;	/* another transaction's row lock excludes us as well (docs/COL-TAM.md section 1) */
 				break;
 		}
-		if (!TransactionIdIsValid(waitxid))
-			return TM_Ok;
 		UnlockTuple(rel, tid, ExclusiveLock);
 		tmfd->xmax = waitxid;
 		if (locking && policy == LockWaitSkip)
@@ -227,42 +226,22 @@ tomb_claim(Relation rel, SiftTblRel *st, ItemPointer tid, CommandId cid, bool wa
 	}
 }
 
-/* The logical record of a change to the row at otid; its current version is the old row (replica identity) */
-static void
-log_old_row(Relation rel, SiftTblRel *st, SiftTblOp op, ItemPointer otid, MinimalTuple newrow)
-{
-	SiftTblRowVer rv;
-
-	if (!sift_tbl_fetch_row(rel, st, otid, &rv))
-		SIFT_TBL_RETRY("could not read the old row of \"%s\" for logical decoding", RelationGetRelationName(rel));
-	sift_tbl_log_change(rel, op, newrow, rv.tuple);
-	heap_freetuple(rv.tuple);
-}
-
 static TM_Result
 tbl_tuple_delete(Relation rel, ItemPointer tid, CommandId cid, Snapshot snapshot, Snapshot crosscheck, bool wait,
 				 TM_FailureData *tmfd, bool changingPart)
 {
 	SiftTblRel *st = sift_tbl_rel(rel);
 	SiftTblDel	del;
+	SiftTblRowVer rv;
 	TM_Result	result;
 	uint64		key = sift_key_from_tid(tid);
 	bool		logical = sift_tbl_check_publication(rel);
 
-	result = tomb_claim(rel, st, tid, cid, wait, LockWaitBlock, false, tmfd, &del);
+	result = tomb_claim(rel, st, tid, cid, wait, LockWaitBlock, false, tmfd, &del, &rv);
 	if (result != TM_Ok)
 		return result;
-	if (crosscheck != InvalidSnapshot)
-	{
-		SiftTblRowVer rv;
-
-		if (sift_tbl_fetch_lazy(rel, st, tid, &rv))
-		{
-			if (!sift_tbl_visible(rel, st, crosscheck, &rv))
-				result = TM_Updated;
-			sift_tbl_free_row(&rv);
-		}
-	}
+	if (crosscheck != InvalidSnapshot && !sift_tbl_visible(rel, st, crosscheck, &rv))
+		result = TM_Updated;
 	if (result == TM_Ok)
 	{
 		uint64		moved;
@@ -274,9 +253,13 @@ tbl_tuple_delete(Relation rel, ItemPointer tid, CommandId cid, Snapshot snapshot
 							 changingPart ? SIFT_TOMB_UPDATE : SIFT_TOMB_DELETE, 0, changingPart ? moved : 0);
 		CheckForSerializableConflictIn(rel, NULL, InvalidBlockNumber);
 		if (logical)
-			log_old_row(rel, st, SIFT_TBL_OP_DELETE, tid, NULL);
+		{
+			sift_tbl_fetch_tuple(rel, st, tid, &rv);
+			sift_tbl_log_change(rel, SIFT_TBL_OP_DELETE, NULL, rv.tuple);
+		}
 		pgstat_count_heap_delete(rel);
 	}
+	sift_tbl_free_row(&rv);
 	UnlockTuple(rel, tid, ExclusiveLock);
 	return result;
 }
@@ -288,17 +271,17 @@ tbl_tuple_delete(Relation rel, ItemPointer tid, CommandId cid, Snapshot snapshot
  * of their TIDs follows the chain (sift_tbl_filter_page).
  */
 static bool
-index_columns_kept(Relation rel, SiftTblRel *st, ItemPointer otid, MinimalTuple mtup)
+index_columns_kept(Relation rel, SiftTblRel *st, ItemPointer otid, SiftTblRowVer *rv, MinimalTuple mtup)
 {
 	Bitmapset  *attrs = RelationGetIndexAttrBitmap(rel, INDEX_ATTR_BITMAP_HOT_BLOCKING);
 	TupleDesc	desc = RelationGetDescr(rel);
 	HeapTupleData new = {.t_len = mtup->t_len + MINIMAL_TUPLE_OFFSET,.t_data = (HeapTupleHeader) ((char *) mtup - MINIMAL_TUPLE_OFFSET)};
-	SiftTblRowVer rv;
 	bool		same = true;
 
-	if (!sift_tbl_opt_bool(st, SIFT_TBLOPT_HOT_UPDATE) || bms_is_empty(attrs) || !bms_is_empty(RelationGetIndexAttrBitmap(rel, INDEX_ATTR_BITMAP_SUMMARIZED)) ||
-		!sift_tbl_fetch_row(rel, st, otid, &rv))
+	if (!sift_tbl_opt_bool(st, SIFT_TBLOPT_HOT_UPDATE) || bms_is_empty(attrs) ||
+		!bms_is_empty(RelationGetIndexAttrBitmap(rel, INDEX_ATTR_BITMAP_SUMMARIZED)))
 		return false;
+	sift_tbl_fetch_tuple(rel, st, otid, rv);
 	for (int attr = -1; same && (attr = bms_next_member(attrs, attr)) >= 0;)
 	{
 		AttrNumber	a = attr + FirstLowInvalidHeapAttributeNumber;
@@ -314,11 +297,10 @@ index_columns_kept(Relation rel, SiftTblRel *st, ItemPointer otid, MinimalTuple 
 			break;
 		}
 		att = TupleDescAttr(desc, a - 1);
-		old = heap_getattr(rv.tuple, a, desc, &onull);
+		old = heap_getattr(rv->tuple, a, desc, &onull);
 		fresh = heap_getattr(&new, a, desc, &nnull);
 		same = onull == nnull && (onull || datumIsEqual(old, fresh, att->attbyval, att->attlen));
 	}
-	sift_tbl_free_row(&rv);
 	return same;
 }
 
@@ -329,6 +311,7 @@ tbl_tuple_update(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId
 {
 	SiftTblRel *st = sift_tbl_rel(rel);
 	SiftTblDel	del;
+	SiftTblRowVer rv;
 	TM_Result	result;
 	bool		logical = sift_tbl_check_publication(rel);
 	/* the caller may pass the address of the slot's tid, which the append of the new version rewrites: the claim, its unlock and the tombstone name the old one */
@@ -336,25 +319,16 @@ tbl_tuple_update(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId
 
 	*lockmode = LockTupleExclusive;
 	*update_indexes = TU_All;
-	result = tomb_claim(rel, st, &old, cid, wait, LockWaitBlock, false, tmfd, &del);
+	result = tomb_claim(rel, st, &old, cid, wait, LockWaitBlock, false, tmfd, &del, &rv);
 	if (result != TM_Ok)
 		return result;
-	if (crosscheck != InvalidSnapshot)
-	{
-		SiftTblRowVer rv;
-
-		if (sift_tbl_fetch_lazy(rel, st, &old, &rv))
-		{
-			if (!sift_tbl_visible(rel, st, crosscheck, &rv))
-				result = TM_Updated;
-			sift_tbl_free_row(&rv);
-		}
-	}
+	if (crosscheck != InvalidSnapshot && !sift_tbl_visible(rel, st, crosscheck, &rv))
+		result = TM_Updated;
 	if (result == TM_Ok)
 	{
 		bool		free_mtup;
 		MinimalTuple mtup = sift_tbl_detoast_slot_tuple(rel, slot, &free_mtup);
-		bool		hot = index_columns_kept(rel, st, &old, mtup);
+		bool		hot = index_columns_kept(rel, st, &old, &rv, mtup);
 
 		TransactionId xid = GetCurrentTransactionId();
 		SiftTomb	update = {.key = sift_key_from_tid(&old),.xid = xid,.cid = cid,.kind = SIFT_TOMB_UPDATE,.flags = hot ? SIFT_TOMB_HOT : 0};
@@ -362,7 +336,10 @@ tbl_tuple_update(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId
 		sift_tbl_append(rel, st, mtup, xid, cid, 0, &slot->tts_tid, &update);
 		slot->tts_tableOid = RelationGetRelid(rel);
 		if (logical)
-			log_old_row(rel, st, SIFT_TBL_OP_UPDATE, &old, mtup);
+		{
+			sift_tbl_fetch_tuple(rel, st, &old, &rv);
+			sift_tbl_log_change(rel, SIFT_TBL_OP_UPDATE, mtup, rv.tuple);
+		}
 		if (free_mtup)
 			heap_free_minimal_tuple(mtup);
 		CheckForSerializableConflictIn(rel, NULL, InvalidBlockNumber);
@@ -370,6 +347,7 @@ tbl_tuple_update(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId
 			*update_indexes = TU_None;
 		pgstat_count_heap_update(rel, hot, false);
 	}
+	sift_tbl_free_row(&rv);
 	UnlockTuple(rel, &old, ExclusiveLock);
 	return result;
 }
@@ -388,7 +366,7 @@ tbl_tuple_lock(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTableSlot 
 	{
 		SiftTblDel	del;
 		SiftTblRowVer rv;
-		TM_Result	result = tomb_claim(rel, st, tid, cid, true, wait_policy, true, tmfd, &del);
+		TM_Result	result = tomb_claim(rel, st, tid, cid, true, wait_policy, true, tmfd, &del, &rv);
 
 		if (result == TM_Updated && (flags & TUPLE_LOCK_FLAG_FIND_LAST_VERSION))
 		{
@@ -409,8 +387,7 @@ tbl_tuple_lock(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTableSlot 
 		if (!del.self_locked)
 			sift_tomb_append(rel, &st->tomb, sift_key_from_tid(tid), GetCurrentTransactionId(), cid, SIFT_TOMB_LOCK, 0, 0);
 		UnlockTuple(rel, tid, ExclusiveLock);
-		if (!sift_tbl_fetch_row(rel, st, tid, &rv))
-			SIFT_TBL_RETRY("could not read the locked tuple of \"%s\"", RelationGetRelationName(rel));
+		sift_tbl_fetch_tuple(rel, st, tid, &rv);
 		sift_tbl_store(slot, rv.tuple);
 		return TM_Ok;
 	}

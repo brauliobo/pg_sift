@@ -42,24 +42,33 @@ take_free(Relation index, BlockNumber blk, int idx, uint32 n)
 }
 
 /* P3: the new last block's full image restores the physical size on replay */
-static BlockNumber
-extend(Relation index, Buffer metabuf, uint32 n)
+static Buffer
+extend(Relation index, Buffer metabuf, uint32 n, SiftPageType type, uint64 gen, BlockNumber *first)
 {
-	BlockNumber first = META(BufferGetPage(metabuf))->high_water;
 	SiftXlog state;
 	Buffer		buf;
 
-	if ((uint64) first + n > MaxBlockNumber)
+	*first = META(BufferGetPage(metabuf))->high_water;
+	if ((uint64) *first + n > MaxBlockNumber)
 		ereport(ERROR,
 				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 				 errmsg("sift index \"%s\" cannot grow past %u blocks",
 						RelationGetRelationName(index), MaxBlockNumber),
 				 errhint("A relation holds at most 32 TB with 8 kB blocks: partition the table so that each index stays below it.")));
-	buf = sift_extend_zeroed_to(index, first + n);
+	buf = sift_extend_zeroed_to(index, *first + n);
 	state = sift_xlog_start(index);
-	META(sift_xlog_register(&state, metabuf, 0))->high_water = first + n;
-	sift_page_init(sift_xlog_register(&state, buf, GENERIC_XLOG_FULL_IMAGE), SIFT_PT_FREE, 0);
+	META(sift_xlog_register(&state, metabuf, 0))->high_water = *first + n;
+	sift_page_init(sift_xlog_register(&state, buf, GENERIC_XLOG_FULL_IMAGE), type, gen);
 	sift_xlog_finish(&state);
+	return buf;
+}
+
+static BlockNumber
+extend_free(Relation index, Buffer metabuf, uint32 n)
+{
+	BlockNumber first;
+	Buffer		buf = extend(index, metabuf, n, SIFT_PT_FREE, 0, &first);
+
 	UnlockReleaseBuffer(buf);
 	return first;
 }
@@ -111,6 +120,22 @@ pick_free(BlockNumber blk, const SiftFreeListData *fl, void *arg)
 	return true;
 }
 
+static BlockNumber
+reuse_blocks(Relation index, Buffer metabuf, uint32 want, uint32 min, uint32 *got)
+{
+	FreePick	p = {index, want, min, InvalidBlockNumber, -1, 0, 0, InvalidFullTransactionId, InvalidFullTransactionId};
+
+	sift_freelist_walk(index, metabuf, pick_free, &p);
+	SIFT_INVARIANT(!(space_exclusive && BlockNumberIsValid(space_limit) && p.idx < 0),
+				   "sift: relocation reservation no longer fits below its planned end");
+	if (p.idx < 0)
+		return InvalidBlockNumber;
+	*got = Min(want, p.nblocks);
+	if (FullTransactionIdIsValid(p.safexid) && !space_exclusive)
+		(void) sift_wal_snapshot_conflict(index, p.blk, p.safexid);
+	return take_free(index, p.blk, p.idx, *got);
+}
+
 /*
  * Takes up to want contiguous blocks (at least min): the lowest reusable
  * free-list record holding want (the file fills from its start, and the end
@@ -120,15 +145,12 @@ pick_free(BlockNumber blk, const SiftFreeListData *fl, void *arg)
 BlockNumber
 alloc_blocks(Relation index, Buffer metabuf, uint32 want, uint32 min, uint32 *got)
 {
-	FreePick	p = {index, want, min, InvalidBlockNumber, -1, 0, 0, InvalidFullTransactionId, InvalidFullTransactionId};
+	BlockNumber first = reuse_blocks(index, metabuf, want, min, got);
 
-	sift_freelist_walk(index, metabuf, pick_free, &p);
-	SIFT_INVARIANT(!(space_exclusive && BlockNumberIsValid(space_limit) && p.idx < 0),
-				   "sift: relocation reservation no longer fits below its planned end");
-	*got = p.idx >= 0 ? Min(want, p.nblocks) : want;
-	if (p.idx >= 0 && FullTransactionIdIsValid(p.safexid) && !space_exclusive)
-		(void) sift_wal_snapshot_conflict(index, p.blk, p.safexid);
-	return p.idx >= 0 ? take_free(index, p.blk, p.idx, *got) : extend(index, metabuf, want);
+	if (BlockNumberIsValid(first))
+		return first;
+	*got = want;
+	return extend_free(index, metabuf, want);
 }
 
 /*
@@ -195,9 +217,16 @@ sift_alloc_extent(Relation index, uint32 nblocks, SiftPageType type, uint64 gen,
 Buffer
 sift_alloc_page(Relation index, SiftPageType type, uint64 gen)
 {
+	Buffer		metabuf = lock_meta(index, BUFFER_LOCK_EXCLUSIVE);
 	Buffer		buf;
+	uint32		got;
+	BlockNumber first = reuse_blocks(index, metabuf, 1, 1, &got);
 
-	sift_alloc_extent(index, 1, type, gen, &buf);
+	if (BlockNumberIsValid(first))
+		init_new_pages(index, first, 1, type, gen, &buf);
+	else
+		buf = extend(index, metabuf, 1, type, gen, &first);
+	UnlockReleaseBuffer(metabuf);
 	return buf;
 }
 
@@ -484,7 +513,7 @@ rewrite_chain(Relation index, Buffer metabuf, FreeChain *c, bool trim)
 			return InvalidBlockNumber;
 		}
 		if (j == c->n)
-			blks[i] = extend(index, metabuf, 1);
+			blks[i] = extend_free(index, metabuf, 1);
 		else
 		{
 			blks[i] = c->ext[j].start++;
