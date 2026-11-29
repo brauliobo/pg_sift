@@ -101,6 +101,10 @@ SELECT scope_same($$SELECT count(*), sum(v) FROM s WHERE name IN ('name1-3', 'na
 	AS scan_tests_equal_the_heap;
 SELECT scope_same('SELECT name, v FROM s ORDER BY name, v, id LIMIT 5') AS order_codes_equal_the_heap;
 
+SELECT bool_and(c.triggers) AS tracked_triggers
+FROM unnest(ARRAY['grants_by_member'::regclass, 'grants_by_group', 'memberships_by_member', 't_c']) i,
+	LATERAL sift.col_tracking(i) c;
+
 -- every ring that handed out slots crossed the wrap of its count
 SELECT site, wraps >= 1 AS crossed_the_wrap FROM sift._test_ring_sites() ORDER BY site;
 SELECT sift._test_ring_start(0);

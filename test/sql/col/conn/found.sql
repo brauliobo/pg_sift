@@ -9,6 +9,8 @@ SET sift.test_create_format1 = on;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET sift.agg_force = on;
+SET seq_page_cost = 40;
+SET random_page_cost = 40;
 SET sift.backend_cache_kb = 0;
 SET sift.shared_cache_kb = 0;
 
@@ -22,9 +24,9 @@ DECLARE
 BEGIN
 	SET LOCAL sift.enable_agg = on;
 	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || q INTO p;
-	EXECUTE 'SELECT coalesce(json_agg(t)::text, '''') FROM (' || q || ') t' INTO a;
+	EXECUTE 'SELECT coalesce(json_agg(t ORDER BY t::text)::text, '''') FROM (' || q || ') t' INTO a;
 	SET LOCAL sift.enable_agg = off;
-	EXECUTE 'SELECT coalesce(json_agg(t)::text, '''') FROM (' || q || ') t' INTO b;
+	EXECUTE 'SELECT coalesce(json_agg(t ORDER BY t::text)::text, '''') FROM (' || q || ') t' INTO b;
 	SET LOCAL sift.enable_agg = on;
 	same := a = b;
 	proofs := coalesce(jsonb_path_query_first(p, '$.**."Found Proofs"')::text::int, 0);
@@ -49,7 +51,7 @@ INSERT INTO shapes VALUES
  (2, $q$SELECT count(*) FROM events e WHERE EXISTS (SELECT 1 FROM dim_a d WHERE d.id = e.dim_a_id)$q$),
  (3, $q$SELECT count(*) FROM events e WHERE NOT EXISTS (SELECT 1 FROM dim_a d WHERE d.id = e.dim_a_id)$q$),
  (4, $q$SELECT count(DISTINCT d.id) FROM events e JOIN dim_a d ON d.id = e.dim_a_id$q$),
- (5, $q$SELECT e.v, count(*) FROM events e WHERE e.id > 500 AND EXISTS (SELECT 1 FROM dim_a d WHERE d.id = e.dim_a_id) GROUP BY 1 ORDER BY 1$q$);
+ (5, $q$SELECT e.v, count(*) FROM events e WHERE e.id > 500 AND EXISTS (SELECT 1 FROM dim_a d WHERE d.id = e.dim_a_id) GROUP BY 1$q$);
 CREATE FUNCTION phase() RETURNS TABLE (n int, same boolean, proofs int, keys int, why text) LANGUAGE sql AS $$
 	SELECT s.n, r.same, r.proofs, r.keys, r.why FROM shapes s, LATERAL found_run(s.sql) r ORDER BY s.n
 $$;

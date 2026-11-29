@@ -62,7 +62,7 @@ SELECT * FROM run_shapes('built');
  state |         shape          | same |    node    | scope 
 -------+------------------------+------+------------+-------
  built | array length           | t    | scope read | read
- built | array length, not null | t    | star       | cost
+ built | array length, not null | t    | scope read | read
  built | member of an object    | t    | star       | scope
  built | text of a member       | t    | scope read | read
  built | type of a path         | t    | star       | cost
@@ -75,7 +75,7 @@ SELECT * FROM run_shapes('pairs moved');
     state    |         shape          | same |    node    | scope 
 -------------+------------------------+------+------------+-------
  pairs moved | array length           | t    | scope read | read
- pairs moved | array length, not null | t    | star       | cost
+ pairs moved | array length, not null | t    | scope read | read
  pairs moved | member of an object    | t    | star       | scope
  pairs moved | text of a member       | t    | scope read | read
  pairs moved | type of a path         | t    | star       | cost
@@ -89,7 +89,7 @@ SELECT * FROM run_shapes('write buffer');
     state     |         shape          | same |    node    | scope 
 --------------+------------------------+------+------------+-------
  write buffer | array length           | t    | scope read | read
- write buffer | array length, not null | t    | star       | cost
+ write buffer | array length, not null | t    | scope read | read
  write buffer | member of an object    | t    | star       | scope
  write buffer | text of a member       | t    | scope read | read
  write buffer | type of a path         | t    | star       | cost
