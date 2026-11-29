@@ -2,6 +2,7 @@
  * test/bench_on/host.c - the calls of the server the standalone harnesses make (allocation, sort, ereport), linked into each by test/bench_on/run.sh: an error raised fails the run.
  */
 #include "postgres.h"
+#include "core/memtrack.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,6 +11,8 @@
 #undef qsort
 
 MemoryContext CurrentMemoryContext = NULL;
+
+void sift_mem_release_os(Size freed_bytes) {}
 
 void *
 palloc(Size size)

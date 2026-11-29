@@ -1,6 +1,5 @@
--- A sift_table whose column segments were written under several layouts (ADD COLUMN between them) is read by one source a layout: each source opens the segments of
--- its own layout and no other, so a scan, and the fetch scan that serves the fetches of an index into one superblock, open every segment once however many
--- layouts there are (a source that opened them all kept what it read of the others until the end of the scan, and a fetch scan until the directory changed).
+-- Each source opens only the segments of its layout. A full scan opens all six segments once.
+-- The three index fetches share a superblock covered by one segment, which they open once.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the column segments of a sift_table are Format 1
@@ -15,7 +14,7 @@ SELECT sift._test_col_segments_opened(true) = (SELECT count(*) FROM sift.table_s
 SET enable_seqscan = off;
 SET enable_bitmapscan = off;
 SELECT id, v, c1, c6 FROM lo WHERE id IN (3500, 3501, 3502) ORDER BY id;
-SELECT sift._test_col_segments_opened(true) = (SELECT count(*) FROM sift.table_segments('lo') WHERE kind = 'columns') AS fetches_open_each_once;
+SELECT sift._test_col_segments_opened(true) = 1 AS fetches_open_each_once;
 RESET enable_seqscan;
 RESET enable_bitmapscan;
 RESET sift.test_create_format1;
