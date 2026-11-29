@@ -51,6 +51,8 @@ typedef struct Trail
 	BlockNumber *dir_blks;
 	int			ndir;
 	uint32		nrecords;
+	uint64		head_gen;
+	bool		prefix_held;
 	FullTransactionId min_xid;	/* the oldest writer of the pages (invalid with none) */
 	PGAlignedBlock page;		/* the page that was read last */
 } Trail;
@@ -91,34 +93,59 @@ flat_blocks(Trail *t, const SiftColDeltaAnchor *anchor, BlockNumber *blks)
 	return why;
 }
 
+/* Only the newest page of a prepared trail can have grown. Its generation also distinguishes a replacement chain. */
+static bool
+trail_same_prefix(Trail *t, const BlockNumber *blks, const Trail *pre)
+{
+	int last;
+
+	if (pre == NULL || t->npages < pre->npages)
+		return false;
+	last = pre->npages - 1;
+	for (int i = 0; i <= last; i++)
+		if (blks[i] != pre->pages[i].blk)
+			return false;
+	return trail_read(t, blks[last]) == NULL && SiftPageGetOpaque((Page) t->page.data)->gen == pre->head_gen &&
+		sift_col_delta_page_hdr(t->page.data)->nentries >= pre->pages[last].nrecords;
+}
+
 static const char *
-trail_summarize(Trail *t, const BlockNumber *blks)
+trail_summarize(Trail *t, const BlockNumber *blks, const Trail *pre)
 {
 	const char *why = NULL;
+	int first = 0;
 
-	for (int i = 0; i < t->npages && why == NULL; i++)
+	t->prefix_held = trail_same_prefix(t, blks, pre);
+	if (t->prefix_held)
 	{
-		SiftColDeltaBatch seen;
-		FullTransactionId page_min;
+		first = pre->npages - 1;
+		memcpy(t->pages, pre->pages, first * sizeof(TrailPage));
+		t->nrecords = pre->pages[first].first_seq;
+		t->min_xid = pre->min_xid;
+	}
+	for (int i = first; i < t->npages; i++)
+	{
+		const SiftColDeltaPageData *h;
 
-		why = trail_read(t, blks[i]);
+		if (i != first || !t->prefix_held)
+			why = trail_read(t, blks[i]);
 		if (why == NULL)
 			why = sift_col_delta_check_link(t->page.data, i + 1, i == 0 ? InvalidBlockNumber : blks[i - 1]);
 		if (why != NULL)
-			break;
-		page_min = sift_col_delta_page_hdr(t->page.data)->min_xid;
-		if (FullTransactionIdIsValid(page_min) && (!FullTransactionIdIsValid(t->min_xid) || FullTransactionIdPrecedes(page_min, t->min_xid)))
-			t->min_xid = page_min;
-		sift_col_delta_page_summary(t->page.data, &seen);
-		t->pages[i] = (TrailPage) {blks[i], t->nrecords, seen.nentries};
-		t->nrecords += seen.nentries;
+			return why;
+		h = sift_col_delta_page_hdr(t->page.data);
+		if (FullTransactionIdIsValid(h->min_xid) && (!FullTransactionIdIsValid(t->min_xid) || FullTransactionIdPrecedes(h->min_xid, t->min_xid)))
+			t->min_xid = h->min_xid;
+		t->pages[i] = (TrailPage) {blks[i], t->nrecords, h->nentries};
+		t->nrecords += h->nentries;
 	}
-	return why;
+	t->head_gen = SiftPageGetOpaque((Page) t->page.data)->gen;
+	return NULL;
 }
 
 /* The pages of the chain the anchor names, checked as they are read; false when it names none */
 static bool
-trail_open_anchor(Trail *t, Relation rel, uint64 part_id, SiftColDeltaAnchor anchor)
+trail_open_anchor(Trail *t, Relation rel, uint64 part_id, SiftColDeltaAnchor anchor, const Trail *pre)
 {
 	BlockNumber *blks;
 	const char *why;
@@ -147,7 +174,7 @@ trail_open_anchor(Trail *t, Relation rel, uint64 part_id, SiftColDeltaAnchor anc
 	else if (why == NULL)
 		why = flat_blocks(t, &anchor, blks);
 	if (why == NULL)
-		why = trail_summarize(t, blks);
+		why = trail_summarize(t, blks, pre);
 	if (why != NULL)
 		SIFT_CORRUPT(rel, "%s (partition %llu).", why, (unsigned long long) part_id);
 	pfree(blks);
@@ -156,11 +183,11 @@ trail_open_anchor(Trail *t, Relation rel, uint64 part_id, SiftColDeltaAnchor anc
 
 /* The pages the entry's chain has; false when it has none */
 static bool
-trail_open(Trail *t, Relation rel, const SiftPartitionEntry *entry)
+trail_open(Trail *t, Relation rel, const SiftPartitionEntry *entry, const Trail *pre)
 {
 	SiftColDeltaAnchor none = sift_col_delta_anchor_none();
 
-	return trail_open_anchor(t, rel, entry->part_id, (entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 ? sift_manifest_read_col_delta(rel, entry) : none);
+	return trail_open_anchor(t, rel, entry->part_id, (entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 ? sift_manifest_read_col_delta(rel, entry) : none, pre);
 }
 
 /* The page i of the chain from the page the trail's source starts at, in the one buffer of the trail: it is there until the next is read */
@@ -378,7 +405,7 @@ fold_open(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *par
 	f->nparts = nparts;
 	f->cx = CurrentMemoryContext;
 	f->folded_leaf = palloc0(sizeof(bool) * Max(f->store->ncols, 1));
-	f->had_chain = trail_open(&f->trail, rel, entry);
+	f->had_chain = trail_open(&f->trail, rel, entry, NULL);
 	if (f->had_chain)
 		survey(f);
 	f->nrecords = f->trail.nrecords;
@@ -625,7 +652,7 @@ fold_forget(void *fold)
 		return;
 	sift_col_delta_chain_out_end(f->out);
 	f->out = NULL;
-	if (trail_open_anchor(&t, f->rel, f->pre_entry.part_id, f->new_anchor))
+	if (trail_open_anchor(&t, f->rel, f->pre_entry.part_id, f->new_anchor, NULL))
 	{
 		int			n;
 		SiftExtent *x = trail_extents(&t, &n);
@@ -651,7 +678,7 @@ fold_prepare(void *fold, uint64 part_id, const uint8 *key_lo, const SiftPartDesc
 
 	trail_free(&f->trail);
 	f->pre_entry = sift_col_delta_fresh_entry(f->rel, part_id, key_lo);
-	if (!trail_open(&f->pre, f->rel, &f->pre_entry))
+	if (!trail_open(&f->pre, f->rel, &f->pre_entry, NULL))
 		return;
 	src.npages = f->pre.npages;
 	parts = sift_manifest_read_parts(f->rel, &f->pre_entry, &f->pre_nlive);
@@ -675,13 +702,8 @@ fold_prepare(void *fold, uint64 part_id, const uint8 *key_lo, const SiftPartDesc
 static bool
 prepared_holds(const Fold *f, const Trail *now, const uint64 *live, int nlive)
 {
-	int			last = f->pre.npages - 1;
-
-	if (now->npages < f->pre.npages || now->pages[last].nrecords < f->pre.pages[last].nrecords)
+	if (!now->prefix_held)
 		return false;
-	for (int i = 0; i < f->pre.npages; i++)
-		if (now->pages[i].blk != f->pre.pages[i].blk || now->pages[i].first_seq != f->pre.pages[i].first_seq)
-			return false;
 	for (int i = 0; i < f->pre_nlive; i++)
 		if (!in_sorted(live, nlive, f->pre_live[i]))
 			return false;
@@ -733,7 +755,7 @@ fold_commit(void *fold, const SiftPartitionEntry *entry, const SiftPartDesc *par
 				placed = true;
 
 	trail_free(&f->trail);
-	has_chain = trail_open(&t, f->rel, entry);
+	has_chain = trail_open(&t, f->rel, entry, f->out != NULL ? &f->pre : NULL);
 	SIFT_INVARIANT(has_chain || !f->had_chain, "the chain of a partition went while its compaction held the lock");
 	if (!has_chain || (f->out != NULL && !prepared_holds(f, &t, live, nparts)))
 		fold_forget(f);
@@ -822,7 +844,7 @@ sift_col_delta_gc(Relation rel, uint64 part_id, const uint8 *key_lo, FullTransac
 
 	LockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 	e = sift_col_delta_fresh_entry(rel, part_id, key_lo);
-	if (!trail_open(&t, rel, &e))
+	if (!trail_open(&t, rel, &e, NULL))
 	{
 		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 		return false;
@@ -859,7 +881,7 @@ sift_col_delta_min_xid(Relation rel, const SiftPartitionEntry *entry)
 	Trail		t;
 	FullTransactionId lo;
 
-	if (!trail_open(&t, rel, entry))
+	if (!trail_open(&t, rel, entry, NULL))
 		return InvalidFullTransactionId;
 	lo = t.min_xid;
 	trail_free(&t);
@@ -881,7 +903,7 @@ sift_col_delta_fold_gens(Relation rel, const SiftPartitionEntry *entry, const Si
 	int			nfound = 0;
 	bool		stays = false;
 
-	if (!trail_open(&t, rel, entry))
+	if (!trail_open(&t, rel, entry, NULL))
 		return ngens;
 	pass = sift_col_delta_pass_begin(live, nparts, live, nparts, &hz, UINT32_MAX);
 	sift_xid_horizon_init(&hc, horizon);
