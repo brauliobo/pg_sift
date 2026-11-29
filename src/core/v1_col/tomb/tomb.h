@@ -211,6 +211,16 @@ extern void sift_tomb_set_keys(Relation rel, SiftTombLog *t, const SiftTombKeys 
 extern void sift_tomb_set_format(Relation rel, uint8 format);
 /* The header page's journal record and the entries appended so far, read alone (no entry is read): false when the header does not cover it */
 extern bool sift_tomb_peek_keys(Relation rel, const SiftDirSnapshot *dir, SiftTombKeys *k, uint64 *nentries);
+typedef struct SiftTombAppend
+{
+	Buffer		head;
+	Buffer		tail;
+	int			count;
+} SiftTombAppend;
+
+extern SiftTombAppend sift_tomb_prepare_update(Relation rel, SiftTombLog *t, const SiftTomb *ent);
+extern void sift_tomb_edit(const SiftTombAppend *append, const SiftTomb *ents, SiftPageEdit *ed);
+extern void sift_tomb_release_update(Relation rel, const SiftTombAppend *append);
 extern void sift_tomb_append(Relation rel, SiftTombLog *t, uint64 key, TransactionId xid, CommandId cid, SiftTombKind kind, uint16 flags, uint64 succ);
 /* The same for n entries: written by the page, in one pass over the segment */
 extern void sift_tomb_append_many(Relation rel, SiftTombLog *t, const SiftTomb *ents, int n);

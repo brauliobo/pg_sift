@@ -44,48 +44,100 @@ fit_whole(const SiftTomb *ents, int n, int room)
 	return k;
 }
 
-/* Appends by the page under the caller's lock. A tail from the same generation can follow the chain of any pages linked since it was read. */
-static BlockNumber
-tomb_append_seg(Relation rel, const SiftSegEntry *e, BlockNumber tail, const SiftTomb *ents, int n)
+static SiftTombAppend
+tomb_prepare(Relation rel, const SiftSegEntry *e, BlockNumber tail, const SiftTomb *ents, int n)
 {
-	if (n > 0 && !BlockNumberIsValid(tail))
+	SiftTombAppend append;
+	int			lane;
+	bool		crossed;
+
+	if (!BlockNumberIsValid(tail))
 	{
 		SiftWbufHeaderData hdr;
 
 		sift_lane_read_header(rel, e, &hdr);
 		tail = hdr.lanes[0].tail;
 	}
+	append.tail = sift_lane_lock_tail(rel, e->gen, &tail, 1, &lane);
+	if (!BufferIsValid(append.tail))
+		corrupt(rel, "The tombstone segment is sealed.");
+	append.count = fit_whole(ents, n, SIFT_TOMB_CAP - SIFT_TOMB_PAGE(BufferGetPage(append.tail))->nent);
+	if (append.count == 0)
+	{
+		append.tail = sift_lane_grow(rel, e->gen, e->header_blk, lane, append.tail, SIFT_TOMB_PAGE_INIT, PG_UINT32_MAX, NULL, NULL, &crossed);
+		append.count = fit_whole(ents, n, SIFT_TOMB_CAP);
+	}
+	append.head = sift_lane_read_locked(rel, e->header_blk, BUFFER_LOCK_EXCLUSIVE);
+	sift_store_check_page(rel, append.head, SIFT_PT_WBUFHEADER, e->gen);
+	return append;
+}
+
+void
+sift_tomb_edit(const SiftTombAppend *append, const SiftTomb *ents, SiftPageEdit *ed)
+{
+	Page		tp;
+
+	sift_page_edit_begin(&ed[0], append->head, SIFT_PAGE_DATA_OFFSET);
+	sift_page_edit_extra(&ed[0], (char *) &SIFT_TOMB_HDR(ed[0].page)->nentries - (char *) ed[0].page, sizeof(uint64));
+	sift_page_edit_begin(&ed[1], append->tail, SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_PAGE_INIT);
+	tp = ed[1].page;
+	memcpy(&SIFT_TOMB_ENTS(tp)[SIFT_TOMB_PAGE(tp)->nent], ents, append->count * sizeof(SiftTomb));
+	SIFT_TOMB_PAGE(tp)->nent += append->count;
+	SiftPageSetUsed(tp, SIFT_TOMB_PAGE_INIT + SIFT_TOMB_PAGE(tp)->nent * sizeof(SiftTomb));
+	SIFT_TOMB_HDR(ed[0].page)->nentries += append->count;
+}
+
+static void
+tomb_release(const SiftTombAppend *append)
+{
+	UnlockReleaseBuffer(append->head);
+	UnlockReleaseBuffer(append->tail);
+}
+
+static const SiftSegEntry *
+tomb_lock_append(Relation rel, SiftTombLog *t)
+{
+	const SiftSegEntry *e;
+
+	LockPage(rel, SIFT_TOMB_LOCK_BLKNO, ShareLock);
+	sift_dir_reload(rel, t->dir, t->cxt);
+	if ((e = sift_tomb_find_seg(*t->dir)) == NULL)
+		corrupt(rel, "There is no tombstone segment.");
+	return e;
+}
+
+SiftTombAppend
+sift_tomb_prepare_update(Relation rel, SiftTombLog *t, const SiftTomb *ent)
+{
+	const SiftSegEntry *e = tomb_lock_append(rel, t);
+	SiftTombAppend append = tomb_prepare(rel, e, t->append_gen == e->gen ? t->append_tail : InvalidBlockNumber, ent, 1);
+
+	t->append_tail = BufferGetBlockNumber(append.tail);
+	t->append_gen = e->gen;
+	return append;
+}
+
+void
+sift_tomb_release_update(Relation rel, const SiftTombAppend *append)
+{
+	tomb_release(append);
+	UnlockPage(rel, SIFT_TOMB_LOCK_BLKNO, ShareLock);
+}
+
+static BlockNumber
+tomb_append_seg(Relation rel, const SiftSegEntry *e, BlockNumber tail, const SiftTomb *ents, int n)
+{
 	while (n > 0)
 	{
-		Buffer		cur,
-					hbuf;
+		SiftTombAppend append = tomb_prepare(rel, e, tail, ents, n);
 		SiftPageEdit ed[2];
-		Page		tp;
-		int			lane,
-					k;
-		bool		crossed;
 
-		if (!BufferIsValid(cur = sift_lane_lock_tail(rel, e->gen, &tail, 1, &lane)))
-			corrupt(rel, "The tombstone segment is sealed.");
-		if (fit_whole(ents, n, SIFT_TOMB_CAP - SIFT_TOMB_PAGE(BufferGetPage(cur))->nent) == 0)
-			cur = sift_lane_grow(rel, e->gen, e->header_blk, lane, cur, SIFT_TOMB_PAGE_INIT, PG_UINT32_MAX, NULL, NULL, &crossed);
-		tail = BufferGetBlockNumber(cur);
-		hbuf = sift_lane_read_locked(rel, e->header_blk, BUFFER_LOCK_EXCLUSIVE);
-		sift_store_check_page(rel, hbuf, SIFT_PT_WBUFHEADER, e->gen);
-		sift_page_edit_begin(&ed[0], hbuf, SIFT_PAGE_DATA_OFFSET);
-		sift_page_edit_extra(&ed[0], (char *) &SIFT_TOMB_HDR(ed[0].page)->nentries - (char *) ed[0].page, sizeof(uint64));
-		sift_page_edit_begin(&ed[1], cur, SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_PAGE_INIT);
-		tp = ed[1].page;
-		k = fit_whole(ents, n, (int) (SIFT_TOMB_CAP - SIFT_TOMB_PAGE(tp)->nent));
-		memcpy(&SIFT_TOMB_ENTS(tp)[SIFT_TOMB_PAGE(tp)->nent], ents, k * sizeof(SiftTomb));
-		SIFT_TOMB_PAGE(tp)->nent += k;
-		SiftPageSetUsed(tp, SIFT_TOMB_PAGE_INIT + SIFT_TOMB_PAGE(tp)->nent * sizeof(SiftTomb));
-		SIFT_TOMB_HDR(ed[0].page)->nentries += k;
-		sift_page_edit_end(rel, ed, 2);
-		UnlockReleaseBuffer(hbuf);
-		UnlockReleaseBuffer(cur);
-		ents += k;
-		n -= k;
+		sift_tomb_edit(&append, ents, ed);
+		sift_page_edit_end(rel, ed, lengthof(ed));
+		tail = BufferGetBlockNumber(append.tail);
+		tomb_release(&append);
+		ents += append.count;
+		n -= append.count;
 	}
 	return tail;
 }
@@ -93,13 +145,8 @@ tomb_append_seg(Relation rel, const SiftSegEntry *e, BlockNumber tail, const Sif
 void
 sift_tomb_append_many(Relation rel, SiftTombLog *t, const SiftTomb *ents, int n)
 {
-	const SiftSegEntry *e;
+	const SiftSegEntry *e = tomb_lock_append(rel, t);
 
-	/* VACUUM replaces the segment under the exclusive form of this lock: the current one is read inside it */
-	LockPage(rel, SIFT_TOMB_LOCK_BLKNO, ShareLock);
-	sift_dir_reload(rel, t->dir, t->cxt);
-	if ((e = sift_tomb_find_seg(*t->dir)) == NULL)
-		corrupt(rel, "There is no tombstone segment.");
 	t->append_tail = tomb_append_seg(rel, e, t->append_gen == e->gen ? t->append_tail : InvalidBlockNumber, ents, n);
 	t->append_gen = e->gen;
 	t->written += n;
