@@ -89,10 +89,11 @@ extern Buffer sift_lane_link(Relation index, uint64 gen, BlockNumber hdr_blk, in
  * of a page (at most SIFT_EDIT_HEAD: the page header and what the caller keeps in front of the records) and opens a critical section;
  * the caller changes the pages (no error may be raised: the bytes it touches are those head bytes, the region of
  * sift_page_edit_extra, and [pd_lower, new pd_lower) for the appended record); end logs the changed head bytes, the regions and the
- * appended bytes of n edits in one record, marks the buffers dirty and closes the critical sections. The record is replayed by
- * generic_redo like any other.
+ * nonzero ranges of the appended bytes in one record, marks the buffers dirty and closes the critical sections. The record is
+ * replayed by generic_redo like any other.
  */
 #define SIFT_EDIT_HEAD	96
+#define SIFT_EDIT_EXTRA	32
 #define SIFT_EDIT_PAGES	3
 typedef struct SiftPageEdit
 {
@@ -104,13 +105,14 @@ typedef struct SiftPageEdit
 	Size		extra_len;
 	SiftPageOpaqueData special;	/* the special space before: a change does not touch it */
 	char		head[SIFT_EDIT_HEAD];
+	char		extra[SIFT_EDIT_EXTRA];
 #ifdef USE_ASSERTION_CHECKING
 	char		image[BLCKSZ];		/* the page before: the logged regions must rebuild the page from it */
 #endif
 } SiftPageEdit;
 
 extern void sift_page_edit_begin(SiftPageEdit *e, Buffer buf, Size headlen);
-/* A region of the page that the change writes besides the head and the appended bytes (a slot of the page), logged as it is */
+/* Saves a second range of page bytes before the caller edits it. */
 extern void sift_page_edit_extra(SiftPageEdit *e, Size off, Size len);
 extern void sift_page_edit_end(Relation index, SiftPageEdit *e, int n);
 
