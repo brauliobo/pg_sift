@@ -3,7 +3,7 @@ CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 
 
--- >>> agg_v6_explain
+-- >>> agg_explain
 CREATE SCHEMA s2;
 GRANT USAGE ON SCHEMA s2 TO PUBLIC;
 SET search_path = s2, public;
@@ -16,9 +16,9 @@ RESET ALL;
 SET client_min_messages = warning;
 DROP SCHEMA s2 CASCADE;
 RESET client_min_messages;
--- <<< agg_v6_explain
+-- <<< agg_explain
 
--- >>> agg_v6_group
+-- >>> agg_group
 CREATE SCHEMA s3;
 GRANT USAGE ON SCHEMA s3 TO PUBLIC;
 SET search_path = s3, public;
@@ -34,9 +34,9 @@ RESET ALL;
 SET client_min_messages = warning;
 DROP SCHEMA s3 CASCADE;
 RESET client_min_messages;
--- <<< agg_v6_group
+-- <<< agg_group
 
--- >>> agg_v6_morsel
+-- >>> agg_morsel
 CREATE SCHEMA s4;
 GRANT USAGE ON SCHEMA s4 TO PUBLIC;
 SET search_path = s4, public;
@@ -66,9 +66,9 @@ RESET ALL;
 SET client_min_messages = warning;
 DROP SCHEMA s4 CASCADE;
 RESET client_min_messages;
--- <<< agg_v6_morsel
+-- <<< agg_morsel
 
--- >>> agg_v6_parallel_2stage_plan
+-- >>> agg_parallel_2stage_plan
 CREATE SCHEMA s5;
 GRANT USAGE ON SCHEMA s5 TO PUBLIC;
 SET search_path = s5, public;
@@ -96,7 +96,7 @@ BEGIN
 	RETURN j;
 END $f$;
 CREATE FUNCTION undo(n text, v text) RETURNS boolean LANGUAGE plpgsql AS $f$ BEGIN PERFORM set_config(n, v, false); RETURN true; END $f$;
--- every shape of agg_v6_parallel_2stage.sql: a Gather above the node, the strategy the node names, and that the workers stole morsels
+-- every shape of agg_parallel_2stage.sql: a Gather above the node, the strategy the node names, and that the workers stole morsels
 SELECT shape, plan::text LIKE '%"Node Type": "Gather"%' AS gathers, plan::text LIKE '%"Custom Plan Provider": "Sift Aggregate"%' AS sift_node,
        substring(plan::text from '"Parallel Strategy": "([^"]*)"') AS strategy, plan::text LIKE '%"Work Batches Stolen"%' AS morsels
 FROM (VALUES ('q4', 'SELECT g, count(*) AS c, sum(v) AS s, min(v) AS mn, max(n) AS mx, avg(n) AS a FROM pe GROUP BY g'),
@@ -119,9 +119,9 @@ RESET ALL;
 SET client_min_messages = warning;
 DROP SCHEMA s5 CASCADE;
 RESET client_min_messages;
--- <<< agg_v6_parallel_2stage_plan
+-- <<< agg_parallel_2stage_plan
 
--- >>> agg_v6_text_intake
+-- >>> agg_text_intake
 CREATE SCHEMA s6;
 GRANT USAGE ON SCHEMA s6 TO PUBLIC;
 SET search_path = s6, public;
@@ -157,15 +157,15 @@ INSERT INTO ti_q VALUES
 	('rare',	'SELECT region, count(*) AS n FROM ti WHERE body @@> ''rareterm'' AND amount >= 0 GROUP BY region'),
 	('none',	'SELECT region, count(*) AS n FROM ti WHERE body @@> ''absent'' AND amount >= 0 GROUP BY region');
 
-CREATE FUNCTION ti_check(q text, OUT v6 bigint, OUT heap_only bigint, OUT v6_only bigint) LANGUAGE plpgsql AS $$
+CREATE FUNCTION ti_check(q text, OUT agg_rows bigint, OUT heap_only bigint, OUT agg_only bigint) LANGUAGE plpgsql AS $$
 BEGIN
 	EXECUTE format('CREATE TEMP TABLE ti_a ON COMMIT DROP AS %s', q);
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE format('CREATE TEMP TABLE ti_b ON COMMIT DROP AS %s', q);
 	RESET sift.enable_agg;
-	SELECT count(*) INTO v6 FROM ti_a;
+	SELECT count(*) INTO agg_rows FROM ti_a;
 	SELECT count(*) INTO heap_only FROM (SELECT * FROM ti_b EXCEPT SELECT * FROM ti_a) d;
-	SELECT count(*) INTO v6_only FROM (SELECT * FROM ti_a EXCEPT SELECT * FROM ti_b) d;
+	SELECT count(*) INTO agg_only FROM (SELECT * FROM ti_a EXCEPT SELECT * FROM ti_b) d;
 	DROP TABLE ti_a, ti_b;
 END $$;
 
@@ -195,9 +195,9 @@ RESET ALL;
 SET client_min_messages = warning;
 DROP SCHEMA s6 CASCADE;
 RESET client_min_messages;
--- <<< agg_v6_text_intake
+-- <<< agg_text_intake
 
--- >>> agg_v6_units
+-- >>> agg_units
 CREATE SCHEMA s7;
 GRANT USAGE ON SCHEMA s7 TO PUBLIC;
 SET search_path = s7, public;
@@ -233,9 +233,9 @@ RESET ALL;
 SET client_min_messages = warning;
 DROP SCHEMA s7 CASCADE;
 RESET client_min_messages;
--- <<< agg_v6_units
+-- <<< agg_units
 
--- >>> agg_v6_vacuum_reused_tid
+-- >>> agg_vacuum_reused_tid
 CREATE SCHEMA s8;
 GRANT USAGE ON SCHEMA s8 TO PUBLIC;
 SET search_path = s8, public;
@@ -310,9 +310,9 @@ RESET ALL;
 SET client_min_messages = warning;
 DROP SCHEMA s8 CASCADE;
 RESET client_min_messages;
--- <<< agg_v6_vacuum_reused_tid
+-- <<< agg_vacuum_reused_tid
 
--- >>> agg_v6_variant_stream
+-- >>> agg_variant_stream
 CREATE SCHEMA s9;
 GRANT USAGE ON SCHEMA s9 TO PUBLIC;
 SET search_path = s9, public;
@@ -324,9 +324,9 @@ RESET ALL;
 SET client_min_messages = warning;
 DROP SCHEMA s9 CASCADE;
 RESET client_min_messages;
--- <<< agg_v6_variant_stream
+-- <<< agg_variant_stream
 
--- >>> agg_v6_date_trunc_dates
+-- >>> agg_date_trunc_dates
 CREATE SCHEMA s10;
 GRANT USAGE ON SCHEMA s10 TO PUBLIC;
 SET search_path = s10, public;
@@ -403,7 +403,7 @@ RESET ALL;
 SET client_min_messages = warning;
 DROP SCHEMA s10 CASCADE;
 RESET client_min_messages;
--- <<< agg_v6_date_trunc_dates
+-- <<< agg_date_trunc_dates
 
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

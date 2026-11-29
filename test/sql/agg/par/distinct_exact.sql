@@ -1,5 +1,5 @@
 -- SUM(DISTINCT) and AVG(DISTINCT) in the parallel Sift Aggregate (the owner of a group adds each distinct value of it once, as it counts them for COUNT(DISTINCT)), and the float8 sum and average,
--- which give the same bits for any order of the rows and any number of workers (the bins of v6_fsum.h): every answer of a parallel run is the heap's own, or, for a float, the same at 0, 1, 2 and 4 workers.
+-- which give the same bits for any order of the rows and any number of workers (the bins of src/agg/fsum.h): every answer of a parallel run is the heap's own, or, for a float, the same at 0, 1, 2 and 4 workers.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers = 8;
@@ -39,10 +39,10 @@ BEGIN
 	RETURN a;
 END $f$;
 -- q runs under the Sift Aggregate node (in a Gather when parallel is asked), and answers what the heap answers (the rows of both in the order of their text)
-CREATE FUNCTION held(q text, OUT v6 boolean, OUT parallel boolean, OUT same boolean) LANGUAGE plpgsql AS $f$
+CREATE FUNCTION held(q text, OUT agg boolean, OUT parallel boolean, OUT same boolean) LANGUAGE plpgsql AS $f$
 DECLARE par text; ref text; p text := plan_of(q);
 BEGIN
-	v6 := p ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
+	agg := p ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
 	parallel := p LIKE '%Gather%' AND p LIKE '%Parallel Custom Scan (Sift Aggregate)%';
 	par := answer_of(q);
 	SET LOCAL sift.enable_agg = off;
@@ -103,8 +103,8 @@ SET max_parallel_workers_per_gather = 0;
 CREATE TABLE heap_sums AS SELECT g, sum(x) AS s, sum(abs(x)) AS sa FROM pe WHERE x > '-Infinity' AND x < 'Infinity' GROUP BY g;
 RESET sift.enable_agg;
 SET max_parallel_workers_per_gather = 2;
-SELECT count(*) AS groups, bool_and(abs(v6.s - h.s) <= h.sa * 1e-12) AS within_rounding
-FROM (SELECT g, sum(x) AS s FROM pe WHERE x > '-Infinity' AND x < 'Infinity' GROUP BY g) v6 JOIN heap_sums h USING (g);
+SELECT count(*) AS groups, bool_and(abs(agg.s - h.s) <= h.sa * 1e-12) AS within_rounding
+FROM (SELECT g, sum(x) AS s FROM pe WHERE x > '-Infinity' AND x < 'Infinity' GROUP BY g) agg JOIN heap_sums h USING (g);
 -- NaN and infinities of a sum: NaN beats everything, an infinity of each sign is NaN, one infinity stays
 SELECT g, sum(x), avg(x) FROM pe WHERE g IN (0, 1, 2) GROUP BY g ORDER BY g;
 SELECT g, sum(v), avg(v) FROM sp WHERE g < 6 GROUP BY g ORDER BY g;

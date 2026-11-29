@@ -58,7 +58,7 @@ BEGIN
 END $$;
 
 -- the plan is Sift Aggregate
-CREATE FUNCTION is_v6(q text) RETURNS boolean LANGUAGE plpgsql AS $$
+CREATE FUNCTION uses_agg(q text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	PERFORM set_config('sift.agg_force', 'on', true);
@@ -70,10 +70,10 @@ END $$;
 
 -- the groups of a key the table does not hold by its bytes spill as often as the groups of an integer key do (the same groups: 100,000 of them)
 CREATE TABLE want_spills AS SELECT (spills_of('SELECT k_int, count(*), sum(amt) FROM gs GROUP BY 1')).spills AS base;
-SELECT is_v6('SELECT k_num, count(*), sum(amt) FROM gs GROUP BY 1') AS v6_numeric,
-       is_v6('SELECT k_uuid, count(*), sum(amt) FROM gs GROUP BY 1') AS v6_uuid,
-       is_v6('SELECT k_iv, count(*), sum(amt) FROM gs GROUP BY 1') AS v6_interval,
-       is_v6('SELECT k_int, min(txt), max(txt) FROM gs GROUP BY 1') AS v6_minmax_text;
+SELECT uses_agg('SELECT k_num, count(*), sum(amt) FROM gs GROUP BY 1') AS agg_numeric,
+       uses_agg('SELECT k_uuid, count(*), sum(amt) FROM gs GROUP BY 1') AS agg_uuid,
+       uses_agg('SELECT k_iv, count(*), sum(amt) FROM gs GROUP BY 1') AS agg_interval,
+       uses_agg('SELECT k_int, min(txt), max(txt) FROM gs GROUP BY 1') AS agg_minmax_text;
 SELECT (spills_of('SELECT k_num, count(*), sum(amt) FROM gs GROUP BY 1')).spills <= 1.5 * base + 2 AS spills_numeric,
        (spills_of('SELECT k_uuid, count(*), sum(amt) FROM gs GROUP BY 1')).spills <= 1.5 * base + 2 AS spills_uuid,
        (spills_of('SELECT k_iv, count(*), sum(amt) FROM gs GROUP BY 1')).spills <= 1.5 * base + 2 AS spills_interval,
@@ -118,17 +118,17 @@ RESET temp_file_limit;
 SELECT count(*) AS files_after_error FROM pg_ls_tmpdir();
 
 -- groups the planner expected to be few (a statistic of one value) spill instead of stopping the statement
-SELECT is_v6('SELECT k_st, array_agg(amt) FROM gstale GROUP BY 1') AS v6_stale,
+SELECT uses_agg('SELECT k_st, array_agg(amt) FROM gstale GROUP BY 1') AS agg_stale,
        same_rows('SELECT k_st, cardinality(array_agg(amt)) AS n, sum(amt) AS s FROM gstale GROUP BY 1') AS rows_stale_array_agg,
        same_rows('SELECT k_st, length(string_agg(amt::text, '','')) AS n FROM gstale GROUP BY 1') AS rows_stale_string_agg;
 
 -- the aggregates whose states cannot leave for the spill (a generic aggregate with no combine function, DISTINCT, ORDER BY, WITHIN GROUP, a set of no keys beside the sets of keys) keep the groups the
 -- table has and send the rows of the others to partitions that come back one at a time: the groups are those of PostgreSQL's aggregate, and no file is left
-SELECT is_v6('SELECT k_st, jsonb_agg(amt) FROM gstale GROUP BY 1') AS v6_jsonb_agg,
-       is_v6('SELECT k_st, array_agg(DISTINCT amt) FROM gstale GROUP BY 1') AS v6_distinct,
-       is_v6('SELECT k_st, string_agg(amt::text, '','' ORDER BY amt DESC, id) FROM gstale GROUP BY 1') AS v6_order_by,
-       is_v6('SELECT k_st, percentile_disc(0.5) WITHIN GROUP (ORDER BY amt) FROM gstale GROUP BY 1') AS v6_within_group,
-       is_v6('SELECT k_st, count(*), array_agg(DISTINCT amt) FROM gstale GROUP BY GROUPING SETS ((k_st), ())') AS v6_grand_total;
+SELECT uses_agg('SELECT k_st, jsonb_agg(amt) FROM gstale GROUP BY 1') AS agg_jsonb_agg,
+       uses_agg('SELECT k_st, array_agg(DISTINCT amt) FROM gstale GROUP BY 1') AS agg_distinct,
+       uses_agg('SELECT k_st, string_agg(amt::text, '','' ORDER BY amt DESC, id) FROM gstale GROUP BY 1') AS agg_order_by,
+       uses_agg('SELECT k_st, percentile_disc(0.5) WITHIN GROUP (ORDER BY amt) FROM gstale GROUP BY 1') AS agg_within_group,
+       uses_agg('SELECT k_st, count(*), array_agg(DISTINCT amt) FROM gstale GROUP BY GROUPING SETS ((k_st), ())') AS agg_grand_total;
 SELECT same_rows('SELECT k_st, jsonb_array_length(a) AS n, (SELECT sum(x::int) FROM jsonb_array_elements_text(a) x) AS s FROM (SELECT k_st, jsonb_agg(amt) a FROM gstale GROUP BY 1) q') AS rows_jsonb_agg,
        same_rows('SELECT k_st, json_array_length(a) AS n, c FROM (SELECT k_st, count(*) c, json_agg(amt) a FROM gstale GROUP BY 1) q') AS rows_json_agg_count,
        same_rows('SELECT k_st, array_agg(DISTINCT amt) FROM gstale GROUP BY 1') AS rows_distinct,
@@ -151,11 +151,11 @@ RESET temp_file_limit;
 SELECT count(*) AS files_after_rows_error FROM pg_ls_tmpdir();
 
 -- the values of the groups of percentile_cont over the elements of an array are those of PostgreSQL's aggregate
-SELECT is_v6('SELECT i.category, percentile_cont(0.5) WITHIN GROUP (ORDER BY i.price) FROM gj CROSS JOIN LATERAL jsonb_to_recordset(gj.items) AS i(category text, price float8) GROUP BY 1') AS v6_pct,
+SELECT uses_agg('SELECT i.category, percentile_cont(0.5) WITHIN GROUP (ORDER BY i.price) FROM gj CROSS JOIN LATERAL jsonb_to_recordset(gj.items) AS i(category text, price float8) GROUP BY 1') AS agg_pct,
        same_rows('SELECT i.category, round(percentile_cont(0.5) WITHIN GROUP (ORDER BY i.price)::numeric, 6) FROM gj CROSS JOIN LATERAL jsonb_to_recordset(gj.items) AS i(category text, price float8) GROUP BY 1') AS rows_pct,
        same_rows('SELECT round(percentile_cont(0.9) WITHIN GROUP (ORDER BY i.price)::numeric, 6) FROM gj CROSS JOIN LATERAL jsonb_to_recordset(gj.items) AS i(category text, price float8)') AS rows_pct_one_group;
 
-DROP FUNCTION is_v6(text);
+DROP FUNCTION uses_agg(text);
 DROP FUNCTION rows_md5(text, boolean);
 DROP FUNCTION same_rows(text);
 DROP FUNCTION spills_of(text);
@@ -196,13 +196,13 @@ END $$;
 
 SET work_mem = '128kB';
 SET hash_mem_multiplier = 1;
-SELECT jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate" && @.Sift."I/O and Memory"."Spill Count" > 0)') AS v6_spilled
+SELECT jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate" && @.Sift."I/O and Memory"."Spill Count" > 0)') AS agg_spilled
 FROM sift_string_plan('TABLE string_groups') n;
 SELECT count(*) AS differences
 FROM ((TABLE string_groups EXCEPT ALL TABLE pg_groups) UNION ALL
       (TABLE pg_groups EXCEPT ALL TABLE string_groups)) diff;
 
-SELECT jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate" && @.Sift."I/O and Memory"."Spill Count" > 0)') AS v6_spilled
+SELECT jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate" && @.Sift."I/O and Memory"."Spill Count" > 0)') AS agg_spilled
 FROM sift_string_plan($q$SELECT k, string_agg(v, '|'), min(v COLLATE "C") FROM strings GROUP BY k$q$) n;
 CREATE TEMP TABLE sift_states AS
 SELECT k, string_agg(v, '|') AS joined, min(v COLLATE "C") AS least
@@ -231,7 +231,7 @@ SET min_parallel_index_scan_size = 0;
 SET max_parallel_workers_per_gather = 2;
 SET sift.test_agg_par_min_rows = 0;
 SELECT jsonb_path_exists(n, '$.** ? (@."Node Type" == "Gather" && @."Workers Launched" > 0)') AS workers,
-       jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate" && @.Sift."Parallel Work"."Partial Records Merged" > 0)') AS v6_merged
+       jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate" && @.Sift."Parallel Work"."Partial Records Merged" > 0)') AS agg_merged
 FROM sift_string_plan('TABLE parallel_strings') n;
 WITH got AS MATERIALIZED (TABLE parallel_strings)
 SELECT count(*) AS differences

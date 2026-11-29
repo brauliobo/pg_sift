@@ -1,4 +1,4 @@
--- The analytical SQL of ClickHouse in Sift Aggregate (src/agg/v6_{distinct,argext,filter_pivot,grace_join,asof,datebin_win}.c): sift.arg_max and sift.arg_min, exact COUNT(DISTINCT) of wide and of several columns above work_mem,
+-- The analytical SQL of ClickHouse in Sift Aggregate: sift.arg_max and sift.arg_min, exact COUNT(DISTINCT) of wide and of several columns above work_mem,
 -- a FILTER pivot of sixteen branches, date_bin(), and AVG of NUMERIC under a window with FILTER, each held to the SQL of the server that defines it. The data is made by arithmetic, so that the output does not depend on the version.
 CREATE EXTENSION pg_sift;
 SET timezone = 'UTC';
@@ -109,7 +109,7 @@ FROM trades AS tr LEFT JOIN LATERAL (SELECT px, t FROM quotes AS qq WHERE qq.sym
 -- ---------------------------------------------------------------------------------------------------------------------------------------------------
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
-CREATE INDEX ev_v6 ON ev USING sift_col (g, i, ts, name, v, k, c1, c2, c3);
+CREATE INDEX ev_agg_idx ON ev USING sift_col (g, i, ts, name, v, k, c1, c2, c3);
 RESET client_min_messages;
 ANALYZE ev;
 CREATE FUNCTION rows_md5(q text) RETURNS text LANGUAGE plpgsql AS $$
@@ -118,9 +118,9 @@ BEGIN
 	EXECUTE 'SELECT md5(coalesce(string_agg(t::text, E''\n'' ORDER BY t::text), '''')) FROM (' || q || ') t' INTO r;
 	RETURN r;
 END $$;
-CREATE FUNCTION rows_v6(q text) RETURNS text LANGUAGE sql SET sift.enable_agg = on SET sift.agg_force = on AS $$ SELECT rows_md5(q) $$;
+CREATE FUNCTION rows_agg(q text) RETURNS text LANGUAGE sql SET sift.enable_agg = on SET sift.agg_force = on AS $$ SELECT rows_md5(q) $$;
 CREATE FUNCTION rows_heap(q text) RETURNS text LANGUAGE sql SET sift.enable_agg = off AS $$ SELECT rows_md5(q) $$;
-CREATE FUNCTION runs_v6(q text) RETURNS boolean LANGUAGE plpgsql SET sift.enable_agg = on SET sift.agg_force = on AS $$
+CREATE FUNCTION runs_agg(q text) RETURNS boolean LANGUAGE plpgsql SET sift.enable_agg = on SET sift.agg_force = on AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
@@ -138,10 +138,10 @@ INSERT INTO live_q VALUES
  (6, 'SELECT date_bin(interval ''15 minutes'', ts, timestamptz ''2020-01-01 00:00:00+00'') AS bucket, count(*) AS n FROM ev WHERE ts < ''2020-01-01 03:00:00+00'' GROUP BY 1'),
  (7, 'SELECT g, sift.arg_max(c1, i) AS m1, sift.arg_min(c2, i) AS m2 FROM ev GROUP BY g'),
  (8, 'SELECT g, avg(c2) AS avg_c2, avg(c2) FILTER (WHERE c1 < 500) AS avg_low FROM ev GROUP BY g');
-SELECT n, runs_v6(q) AS runs_in_siftaggv6, rows_v6(q) = rows_heap(q) AS same_rows FROM live_q ORDER BY n;
-DROP FUNCTION runs_v6(text);
+SELECT n, runs_agg(q) AS runs_in_sift_agg, rows_agg(q) = rows_heap(q) AS same_rows FROM live_q ORDER BY n;
+DROP FUNCTION runs_agg(text);
 DROP FUNCTION rows_heap(text);
-DROP FUNCTION rows_v6(text);
+DROP FUNCTION rows_agg(text);
 DROP FUNCTION rows_md5(text);
 DROP TABLE quotes;
 DROP TABLE trades;

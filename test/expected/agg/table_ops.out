@@ -65,9 +65,9 @@ BEGIN
 	RETURN false;
 END $$;
 -- the keys of a small dimension prune the fact table before PostgreSQL joins it
-SELECT plan_has('SELECT f.id, f.grp FROM @T f JOIN @D d ON d.k = f.k WHERE d.label = ''l5''', 'Custom Scan (Sift Join Filter)') AS sip_served_by_agg_v6;
- sip_served_by_agg_v6 
-----------------------
+SELECT plan_has('SELECT f.id, f.grp FROM @T f JOIN @D d ON d.k = f.k WHERE d.label = ''l5''', 'Custom Scan (Sift Join Filter)') AS sip_served_by_sift;
+ sip_served_by_sift 
+--------------------
  t
 (1 row)
 
@@ -114,9 +114,9 @@ SELECT parity('SELECT f.id FROM @T f JOIN @D d ON d.k = f.k WHERE d.label = ''no
 (1 row)
 
 -- the best rows of a table by their keys
-SELECT plan_has('SELECT id, amount FROM @T WHERE grp = 3 ORDER BY amount DESC, id LIMIT 10', 'Row Bound: 10') AS topn_served_by_agg_v6;
- topn_served_by_agg_v6 
------------------------
+SELECT plan_has('SELECT id, amount FROM @T WHERE grp = 3 ORDER BY amount DESC, id LIMIT 10', 'Row Bound: 10') AS topn_served_by_sift;
+ topn_served_by_sift 
+---------------------
  t
 (1 row)
 
@@ -178,9 +178,9 @@ DROP TABLE topn_got, topn_want;
 DEALLOCATE topn_t;
 DEALLOCATE topn_h;
 -- the groups of a table sorted by its key, streamed in the order of the key: its parts, and the rows written after them
-SELECT plan_has('SELECT k, count(*), sum(amount) FROM @S GROUP BY k ORDER BY k', 'Custom Scan (Sift Streaming Aggregate)') AS stream_served_by_agg_v6;
- stream_served_by_agg_v6 
--------------------------
+SELECT plan_has('SELECT k, count(*), sum(amount) FROM @S GROUP BY k ORDER BY k', 'Custom Scan (Sift Streaming Aggregate)') AS stream_served_by_sift;
+ stream_served_by_sift 
+-----------------------
  t
 (1 row)
 
@@ -233,9 +233,9 @@ SELECT parity_ordered('SELECT id, count(*), sum(grp) FROM @T WHERE k < 20 GROUP 
 (1 row)
 
 -- the window functions and DISTINCT ON over the partitions of a table sorted by its key
-SELECT plan_has('SELECT id, k, row_number() OVER (PARTITION BY k ORDER BY at) FROM @S', 'Custom Scan (Sift Window)') AS window_served_by_agg_v6;
- window_served_by_agg_v6 
--------------------------
+SELECT plan_has('SELECT id, k, row_number() OVER (PARTITION BY k ORDER BY at) FROM @S', 'Custom Scan (Sift Window)') AS window_served_by_sift;
+ window_served_by_sift 
+-----------------------
  t
 (1 row)
 
@@ -281,9 +281,9 @@ SELECT parity('SELECT id, k, rn FROM (SELECT id, k, row_number() OVER (PARTITION
  t
 (1 row)
 
-SELECT plan_has('SELECT DISTINCT ON (k) k, at FROM @S ORDER BY k, at', 'Custom Scan (Sift Window)') AS distinct_on_served_by_agg_v6;
- distinct_on_served_by_agg_v6 
-------------------------------
+SELECT plan_has('SELECT DISTINCT ON (k) k, at FROM @S ORDER BY k, at', 'Custom Scan (Sift Window)') AS distinct_on_served_by_sift;
+ distinct_on_served_by_sift 
+----------------------------
  t
 (1 row)
 

@@ -10,7 +10,7 @@ setup
 	INSERT INTO ka SELECT i, i FROM generate_series(1, 20000) i;
 	CREATE INDEX ka_col ON ka USING sift_col (id, v);
 	CREATE TABLE kb (id int);
-	CREATE FUNCTION ka_v6() RETURNS bool LANGUAGE plpgsql AS $$
+	CREATE FUNCTION ka_runs_agg() RETURNS bool LANGUAGE plpgsql AS $$
 	DECLARE q text; l text; found bool;
 	BEGIN
 		FOREACH q IN ARRAY ARRAY['SELECT max(v) FROM ka', 'SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY v) FROM ka'] LOOP
@@ -32,12 +32,12 @@ setup
 teardown
 {
 	DROP TABLE ka, kb;
-	DROP FUNCTION ka_v6();
+	DROP FUNCTION ka_runs_agg();
 }
 
 session s1
 setup		{ SET max_parallel_workers_per_gather = 0; SET sift.agg_force = on; }
-step s1b	{ BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT ka_v6() AS v6; }
+step s1b	{ BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT ka_runs_agg() AS uses_agg; }
 step s1max	{ SELECT max(v) AS m FROM ka; }
 step s1pct	{ SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY v) AS p FROM ka; }
 step s1apx	{ SELECT sift.approx_percentile('ka', 'v', 1) AS p; }

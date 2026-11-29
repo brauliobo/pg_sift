@@ -37,7 +37,7 @@ setup
 	INSERT INTO iso_sp_pairs SELECT m, 3 FROM generate_series(1, 400, 5) m ON CONFLICT DO NOTHING;
 	DELETE FROM iso_sp_pairs WHERE group_id = 3 AND dim_a_id % 7 = 0;
 
-	CREATE FUNCTION iso_sp_q(gate int, item_gate int, par_gate bool, OUT agree bool, OUT parallel bool, OUT v6 bool) LANGUAGE plpgsql AS $$
+	CREATE FUNCTION iso_sp_q(gate int, item_gate int, par_gate bool, OUT agree bool, OUT parallel bool, OUT uses_agg bool) LANGUAGE plpgsql AS $$
 	DECLARE
 		q text := 'SELECT count(*) || '':'' || sum(v) FROM iso_sp s WHERE sift.in_scope(''iso_sp_idx''::regclass, ''group_id'', s.dim_a_id, 3)';
 		a text;
@@ -60,7 +60,7 @@ setup
 		PERFORM set_config('sift.test_par_gate', 'off', true);
 		EXECUTE 'EXPLAIN (COSTS OFF, TIMING OFF, SUMMARY OFF, ANALYZE, FORMAT JSON) ' || q INTO p;
 		parallel := coalesce(jsonb_path_query_first(p, '$.**."Workers Launched"')::text::int, 0) > 0;
-		v6 := p::text ~ '"Custom Plan Provider": "Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)"';
+		uses_agg := p::text ~ '"Custom Plan Provider": "Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)"';
 		PERFORM set_config('sift.enable_agg', 'off', true);
 		EXECUTE 'SELECT count(*) || '':'' || sum(v) FROM iso_sp s WHERE s.dim_a_id IN (SELECT dim_a_id FROM iso_sp_pairs s2 WHERE group_id = 3)' INTO b;
 		agree := a = b;
@@ -76,9 +76,9 @@ teardown
 session s1
 setup		{ SET sift.test_create_format1 = off; }
 step s1b	{ BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM iso_sp; }
-step s1o	{ SELECT agree, parallel, v6 FROM iso_sp_q(7021, 0, false); }
-step s1i	{ SELECT agree, parallel, v6 FROM iso_sp_q(0, 7022, false); }
-step s1w	{ SELECT agree, parallel, v6 FROM iso_sp_q(0, 0, true); }
+step s1o	{ SELECT agree, parallel, uses_agg FROM iso_sp_q(7021, 0, false); }
+step s1i	{ SELECT agree, parallel, uses_agg FROM iso_sp_q(0, 7022, false); }
+step s1w	{ SELECT agree, parallel, uses_agg FROM iso_sp_q(0, 0, true); }
 step s1c	{ COMMIT; }
 
 session s2

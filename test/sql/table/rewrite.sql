@@ -6,7 +6,7 @@ CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = on;
 -- a rewrite in the transaction that deleted and updated rows: they stay deleted, with or without the commit
 CREATE TABLE c (id int PRIMARY KEY, v text) USING sift_table;
-INSERT INTO c SELECT g, 'v' || g FROM generate_series(1, 10) g;
+INSERT INTO c SELECT g, 'r' || g FROM generate_series(1, 10) g;
 BEGIN;
 DELETE FROM c WHERE id <= 3;
 UPDATE c SET v = 'updated' WHERE id = 4;

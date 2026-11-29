@@ -40,7 +40,7 @@ INSERT INTO cases VALUES
 	('dimension full join', 'SELECT d.kind, count(f.id) AS n, sum(f.v) AS s FROM jd d FULL JOIN @T f ON d.id = f.k GROUP BY 1');
 
 SELECT name, parity(q) AS same_as_heap FROM cases ORDER BY name;
-SELECT name, plan_has(q, 'Custom Scan (Sift Aggregate)') AS served_by_agg_v6, plan_has(q, 'Table: jt') AS reads_the_table FROM cases ORDER BY name;
+SELECT name, plan_has(q, 'Custom Scan (Sift Aggregate)') AS served_by_sift, plan_has(q, 'Table: jt') AS reads_the_table FROM cases ORDER BY name;
 
 DROP TABLE cases, jt, jh, jd;
 DROP FUNCTION on_table(text, boolean), parity(text), plan_has(text, text);

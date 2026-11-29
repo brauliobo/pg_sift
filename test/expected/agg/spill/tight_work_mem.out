@@ -29,7 +29,7 @@ BEGIN
 		st := 'ERROR ' || SQLSTATE || ' ' || left(SQLERRM, 70);
 	END;
 	SELECT count(*) INTO tmp FROM pg_ls_tmpdir();
-	RETURN format('%s | %s | rows=%s | parity=%s | v6=%s | tmp=%s', label, st, n, got IS NOT DISTINCT FROM want, node, tmp);
+	RETURN format('%s | %s | rows=%s | parity=%s | agg=%s | tmp=%s', label, st, n, got IS NOT DISTINCT FROM want, node, tmp);
 END $$;
 CREATE FUNCTION tight_limit(label text, q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE st text := 'ok'; tmp bigint; n bigint := 0;
@@ -55,15 +55,15 @@ INSERT INTO ev_win SELECT i, 1, CASE WHEN i <= 50000 THEN 7 ELSE 8 END, i % 1000
 CREATE INDEX ev_win_col ON ev_win USING sift_col (id, p, k, v);
 VACUUM (FREEZE, ANALYZE) ev_win;
 SELECT tight('window lead(2) over tied peer group', 'SELECT id, sum(v) OVER w AS s, lead(v, 2) OVER w AS l FROM ev_win WINDOW w AS (PARTITION BY p ORDER BY k)');
-                                      tight                                      
----------------------------------------------------------------------------------
- window lead(2) over tied peer group | ok | rows=50100 | parity=t | v6=t | tmp=0
+                                      tight                                       
+----------------------------------------------------------------------------------
+ window lead(2) over tied peer group | ok | rows=50100 | parity=t | agg=t | tmp=0
 (1 row)
 
 SELECT tight('window lead+lag+rank over tied peer group', 'SELECT id, count(*) OVER w AS c, lead(v) OVER w AS l, lag(v) OVER w AS g, rank() OVER w AS r FROM ev_win WINDOW w AS (PARTITION BY p ORDER BY k)');
-                                         tight                                         
----------------------------------------------------------------------------------------
- window lead+lag+rank over tied peer group | ok | rows=50100 | parity=t | v6=t | tmp=0
+                                         tight                                          
+----------------------------------------------------------------------------------------
+ window lead+lag+rank over tied peer group | ok | rows=50100 | parity=t | agg=t | tmp=0
 (1 row)
 
 SELECT tight_limit('window lead, LIMIT', 'SELECT id, sum(v) OVER w AS s, lead(v, 2) OVER w AS l FROM ev_win WINDOW w AS (PARTITION BY p ORDER BY k) LIMIT 100');
@@ -80,21 +80,21 @@ VACUUM (FREEZE, ANALYZE) ev;
 -- 100,000 more rows make the 60,000 groups (distinct k) that stand far past the 64kB work_mem the aggregates run at
 INSERT INTO ev SELECT i, (i % 60000) * 7 + 1, i % 3, ((i::bigint * 7919) % 1000)::int, 't' || (i % 20000) FROM generate_series(20001, 120000) i;
 SELECT tight('generic: string_agg + count(DISTINCT)', 'SELECT k, string_agg(v::text, '','' ORDER BY v) AS b, count(DISTINCT g) AS c FROM ev GROUP BY k');
-                                       tight                                       
------------------------------------------------------------------------------------
- generic: string_agg + count(DISTINCT) | ok | rows=60086 | parity=t | v6=t | tmp=0
+                                       tight                                        
+------------------------------------------------------------------------------------
+ generic: string_agg + count(DISTINCT) | ok | rows=60086 | parity=t | agg=t | tmp=0
 (1 row)
 
 SELECT tight('generic: string_agg + top-K', 'SELECT k, string_agg(v::text, '','' ORDER BY v) AS b FROM ev GROUP BY k ORDER BY k LIMIT 20');
-                                tight                                 
-----------------------------------------------------------------------
- generic: string_agg + top-K | ok | rows=20 | parity=t | v6=t | tmp=0
+                                 tight                                 
+-----------------------------------------------------------------------
+ generic: string_agg + top-K | ok | rows=20 | parity=t | agg=t | tmp=0
 (1 row)
 
 SELECT tight('generic: bit_or + count(DISTINCT)', 'SELECT k, bit_or(v) AS b, count(DISTINCT g) AS c FROM ev GROUP BY k');
-                                     tight                                     
--------------------------------------------------------------------------------
- generic: bit_or + count(DISTINCT) | ok | rows=60086 | parity=t | v6=t | tmp=0
+                                     tight                                      
+--------------------------------------------------------------------------------
+ generic: bit_or + count(DISTINCT) | ok | rows=60086 | parity=t | agg=t | tmp=0
 (1 row)
 
 SELECT tight_limit('generic: string_agg + count(DISTINCT), LIMIT', 'SELECT k, string_agg(v::text, '','' ORDER BY v) AS b, count(DISTINCT g) AS c FROM ev GROUP BY k LIMIT 10');
@@ -118,27 +118,27 @@ INSERT INTO ev_long SELECT i, i % 7, repeat(chr(97 + i % 26), 100000) || i FROM 
 CREATE INDEX ev_long_col ON ev_long USING sift_col (id, g, t);
 VACUUM (FREEZE, ANALYZE) ev_long;
 SELECT tight('parallel: group by long text', 'SELECT t, count(*) AS c FROM ev_long GROUP BY t');
-                                 tight                                  
-------------------------------------------------------------------------
- parallel: group by long text | ok | rows=300 | parity=t | v6=t | tmp=0
+                                  tight                                  
+-------------------------------------------------------------------------
+ parallel: group by long text | ok | rows=300 | parity=t | agg=t | tmp=0
 (1 row)
 
 SELECT tight('parallel: count(DISTINCT long text)', 'SELECT g, count(DISTINCT t) AS c FROM ev_long GROUP BY g');
-                                    tight                                    
------------------------------------------------------------------------------
- parallel: count(DISTINCT long text) | ok | rows=7 | parity=t | v6=t | tmp=0
+                                    tight                                     
+------------------------------------------------------------------------------
+ parallel: count(DISTINCT long text) | ok | rows=7 | parity=t | agg=t | tmp=0
 (1 row)
 
 SELECT tight('parallel: ungrouped count(DISTINCT long text)', 'SELECT count(DISTINCT t) AS c FROM ev_long');
-                                         tight                                         
----------------------------------------------------------------------------------------
- parallel: ungrouped count(DISTINCT long text) | ok | rows=1 | parity=t | v6=t | tmp=0
+                                         tight                                          
+----------------------------------------------------------------------------------------
+ parallel: ungrouped count(DISTINCT long text) | ok | rows=1 | parity=t | agg=t | tmp=0
 (1 row)
 
 SELECT tight('parallel: long group key, count(DISTINCT int)', 'SELECT t, count(DISTINCT id) AS c FROM ev_long GROUP BY t');
-                                          tight                                          
------------------------------------------------------------------------------------------
- parallel: long group key, count(DISTINCT int) | ok | rows=300 | parity=t | v6=t | tmp=0
+                                          tight                                           
+------------------------------------------------------------------------------------------
+ parallel: long group key, count(DISTINCT int) | ok | rows=300 | parity=t | agg=t | tmp=0
 (1 row)
 
 RESET seq_page_cost;
@@ -154,21 +154,21 @@ INSERT INTO ev_dim SELECT i % 20, 'l' || (i % 10), i % 7 FROM generate_series(1,
 ANALYZE ev_dim;
 INSERT INTO ev_dim SELECT CASE WHEN i % 10 = 0 THEN i % 20 ELSE 1 END, 'l' || (i % 10), i % 7 FROM generate_series(21, 50000) i;
 SELECT tight('star inner, 45k rows of one key', 'SELECT d.label, count(*) AS c, sum(f.v) AS s, sum(d.w) AS sw FROM ev_f f JOIN ev_dim d ON f.g = d.k AND d.w * 1 = d.w GROUP BY d.label');
-                                  tight                                   
---------------------------------------------------------------------------
- star inner, 45k rows of one key | ok | rows=10 | parity=t | v6=t | tmp=0
+                                   tight                                   
+---------------------------------------------------------------------------
+ star inner, 45k rows of one key | ok | rows=10 | parity=t | agg=t | tmp=0
 (1 row)
 
 SELECT tight('star left, 45k rows of one key', 'SELECT d.label, count(*) AS c, sum(d.w) AS sw FROM ev_f f LEFT JOIN ev_dim d ON f.g = d.k AND d.w * 1 = d.w AND d.w > 3 GROUP BY d.label');
-                                  tight                                  
--------------------------------------------------------------------------
- star left, 45k rows of one key | ok | rows=11 | parity=t | v6=t | tmp=0
+                                  tight                                   
+--------------------------------------------------------------------------
+ star left, 45k rows of one key | ok | rows=11 | parity=t | agg=t | tmp=0
 (1 row)
 
 SELECT tight('star inner, filter on the fact', 'SELECT d.label, count(*) AS c, sum(d.w) AS sw FROM ev_f f JOIN ev_dim d ON f.g = d.k AND d.w * 1 = d.w WHERE f.v < 50 GROUP BY d.label');
-                                  tight                                  
--------------------------------------------------------------------------
- star inner, filter on the fact | ok | rows=10 | parity=t | v6=t | tmp=0
+                                  tight                                   
+--------------------------------------------------------------------------
+ star inner, filter on the fact | ok | rows=10 | parity=t | agg=t | tmp=0
 (1 row)
 
 -- the tournament of a Top-N with ties: the ties held within work_mem / 4 and the rest in a file

@@ -1,4 +1,4 @@
--- A peer group of more rows than work_mem holds no longer ends a V6 RANGE window with ERROR 54000: the rows past max_pending go to a temp file and come back, in order, when the peer group
+-- A peer group of more rows than work_mem holds no longer ends a Sift RANGE window with ERROR 54000: the rows past max_pending go to a temp file and come back, in order, when the peer group
 -- closes. The plan is made at the default work_mem and the statement runs at 64kB (a few hundred pending rows), with a peer group of 10000 tied rows over integer, numeric, float8 and text columns: it answers
 -- as the heap does. A LIMIT over the window and an error raised while the spill is open leave no temp file behind. Every check prints t.
 -- requires: build col

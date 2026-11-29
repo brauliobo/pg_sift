@@ -39,9 +39,9 @@ BEGIN
 	RETURN false;
 END $$;
 -- ORDER BY .. LIMIT of the rows of one table
-SELECT plan_has('SELECT id, tag FROM @T WHERE k < 10 ORDER BY tag, id LIMIT 5', 'Custom Scan (Sift Ordered Scan)') AS rows_served_by_agg_v6;
- rows_served_by_agg_v6 
------------------------
+SELECT plan_has('SELECT id, tag FROM @T WHERE k < 10 ORDER BY tag, id LIMIT 5', 'Custom Scan (Sift Ordered Scan)') AS rows_served_by_sift;
+ rows_served_by_sift 
+---------------------
  t
 (1 row)
 
@@ -76,9 +76,9 @@ SELECT parity('SELECT id, note FROM @T WHERE grp > 100 ORDER BY tag, id LIMIT 5'
 (1 row)
 
 -- the join of the table to small dimensions
-SELECT plan_has('SELECT d.label, count(*) FROM @T f JOIN @D d ON d.k = f.k GROUP BY d.label', 'Lookup Joins: d') AS star_served_by_agg_v6;
- star_served_by_agg_v6 
------------------------
+SELECT plan_has('SELECT d.label, count(*) FROM @T f JOIN @D d ON d.k = f.k GROUP BY d.label', 'Lookup Joins: d') AS star_served_by_sift;
+ star_served_by_sift 
+---------------------
  t
 (1 row)
 
@@ -123,9 +123,9 @@ SELECT parity('SELECT count(*), sum(f.k) FROM @T f JOIN @D d ON d.k = f.k') AS s
 SET enable_seqscan = off;
 SET enable_indexscan = off;
 SET enable_bitmapscan = off;
-SELECT plan_has('SELECT e, count(*) FROM @T, unnest(tags) e GROUP BY e', 'Expansion: Lateral unnest') AS unnest_served_by_agg_v6;
- unnest_served_by_agg_v6 
--------------------------
+SELECT plan_has('SELECT e, count(*) FROM @T, unnest(tags) e GROUP BY e', 'Expansion: Lateral unnest') AS unnest_served_by_sift;
+ unnest_served_by_sift 
+-----------------------
  t
 (1 row)
 

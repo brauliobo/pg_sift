@@ -13,18 +13,18 @@ CREATE FUNCTION plan_shape(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; p text := '';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP p := p || l || E'\n'; END LOOP;
-	RETURN concat_ws(' ', CASE WHEN p ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'v6' END, CASE WHEN p ~ 'CTE Scan' THEN 'cte-scan' END, CASE WHEN p ~ 'SubPlan' THEN 'subplan' END, CASE WHEN p ~ 'Seq Scan' THEN 'seqscan' END);
+	RETURN concat_ws(' ', CASE WHEN p ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'agg' END, CASE WHEN p ~ 'CTE Scan' THEN 'cte-scan' END, CASE WHEN p ~ 'SubPlan' THEN 'subplan' END, CASE WHEN p ~ 'Seq Scan' THEN 'seqscan' END);
 END $$;
 SELECT q.name, plan_shape(q.sql) AS shape
 FROM (VALUES ('cte_once',  $q$WITH c AS (SELECT source, count(*) n FROM orders GROUP BY 1) SELECT * FROM c WHERE n > 0$q$),
              ('cte_twice', $q$WITH c AS (SELECT source, region, count(*) n FROM orders GROUP BY 1, 2) SELECT a.source, sum(a.n) FROM c a JOIN c b USING (source, region) GROUP BY 1$q$),
              ('correlated', $q$SELECT a.region, (SELECT max(amount) FROM orders b WHERE b.region = a.region) FROM (SELECT region FROM orders GROUP BY region) a$q$)) q(name, sql)
 ORDER BY 1;
-    name    |    shape    
-------------+-------------
- correlated | v6
- cte_once   | v6
- cte_twice  | v6 cte-scan
+    name    |    shape     
+------------+--------------
+ correlated | agg
+ cte_once   | agg
+ cte_twice  | agg cte-scan
 (3 rows)
 
 WITH c AS (SELECT source, count(*) n FROM orders GROUP BY 1) SELECT source, n FROM c ORDER BY 1;
@@ -59,7 +59,7 @@ SET sift.agg_force = on;
 SELECT plan_shape(:'q') AS shape;
  shape 
 -------
- v6
+ agg
 (1 row)
 
 CREATE TEMP TABLE r_on AS :q;

@@ -89,43 +89,43 @@ INSERT INTO cases (q) VALUES
  ('SELECT n38 * 2, count(*) FROM %s GROUP BY 1'),
  ('SELECT g, count(*), max(ts), min(ts) FROM %s WHERE ts < ''infinity'' GROUP BY g'),
  ('SELECT ts, count(*) FROM %s WHERE ts <> ''-infinity'' GROUP BY ts');
-SELECT n, answer('dd', q) = answer('di', q) AS index_same, answer('dd', q) = answer('dt', q) AS table_same, ran('di', q) AS index_v6, ran('dt', q) AS table_v6 FROM cases ORDER BY n;
- n  | index_same | table_same | index_v6 | table_v6 
-----+------------+------------+----------+----------
-  1 | t          | t          | t        | t
-  2 | t          | t          | t        | t
-  3 | t          | t          | t        | t
-  4 | t          | t          | t        | t
-  5 | t          | t          | t        | t
-  6 | t          | t          | t        | t
-  7 | t          | t          | t        | t
-  8 | t          | t          | t        | t
-  9 | t          | t          | t        | t
- 10 | t          | t          | t        | t
- 11 | t          | t          | t        | t
- 12 | t          | t          | t        | t
- 13 | t          | t          | t        | t
- 14 | t          | t          | t        | t
- 15 | t          | t          | t        | t
- 16 | t          | t          | t        | t
- 17 | t          | t          | t        | t
- 18 | t          | t          | t        | t
- 19 | t          | t          | t        | t
- 20 | t          | t          | t        | t
- 21 | t          | t          | t        | t
- 22 | t          | t          | t        | t
- 23 | t          | t          | t        | t
- 24 | t          | t          | t        | t
- 25 | t          | t          | t        | t
- 26 | t          | t          | t        | t
- 27 | t          | t          | t        | t
- 28 | t          | t          | t        | t
- 29 | t          | t          | t        | t
- 30 | t          | t          | t        | t
- 31 | t          | t          | t        | t
- 32 | t          | t          | t        | t
- 33 | t          | t          | t        | t
- 34 | t          | t          | t        | t
+SELECT n, answer('dd', q) = answer('di', q) AS index_same, answer('dd', q) = answer('dt', q) AS table_same, ran('di', q) AS index_agg, ran('dt', q) AS table_agg FROM cases ORDER BY n;
+ n  | index_same | table_same | index_agg | table_agg 
+----+------------+------------+-----------+-----------
+  1 | t          | t          | t         | t
+  2 | t          | t          | t         | t
+  3 | t          | t          | t         | t
+  4 | t          | t          | t         | t
+  5 | t          | t          | t         | t
+  6 | t          | t          | t         | t
+  7 | t          | t          | t         | t
+  8 | t          | t          | t         | t
+  9 | t          | t          | t         | t
+ 10 | t          | t          | t         | t
+ 11 | t          | t          | t         | t
+ 12 | t          | t          | t         | t
+ 13 | t          | t          | t         | t
+ 14 | t          | t          | t         | t
+ 15 | t          | t          | t         | t
+ 16 | t          | t          | t         | t
+ 17 | t          | t          | t         | t
+ 18 | t          | t          | t         | t
+ 19 | t          | t          | t         | t
+ 20 | t          | t          | t         | t
+ 21 | t          | t          | t         | t
+ 22 | t          | t          | t         | t
+ 23 | t          | t          | t         | t
+ 24 | t          | t          | t         | t
+ 25 | t          | t          | t         | t
+ 26 | t          | t          | t         | t
+ 27 | t          | t          | t         | t
+ 28 | t          | t          | t         | t
+ 29 | t          | t          | t         | t
+ 30 | t          | t          | t         | t
+ 31 | t          | t          | t         | t
+ 32 | t          | t          | t         | t
+ 33 | t          | t          | t         | t
+ 34 | t          | t          | t         | t
 (34 rows)
 
 DROP TABLE dd, di, dt, cases CASCADE;

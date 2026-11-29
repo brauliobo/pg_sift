@@ -91,7 +91,7 @@ INSERT INTO cases (q) VALUES
  ('SELECT n38 * 2, count(*) FROM %s GROUP BY 1'),
  ('SELECT g, count(*), max(ts), min(ts) FROM %s WHERE ts < ''infinity'' GROUP BY g'),
  ('SELECT ts, count(*) FROM %s WHERE ts <> ''-infinity'' GROUP BY ts');
-SELECT n, answer('dd', q) = answer('di', q) AS index_same, answer('dd', q) = answer('dt', q) AS table_same, ran('di', q) AS index_v6, ran('dt', q) AS table_v6 FROM cases ORDER BY n;
+SELECT n, answer('dd', q) = answer('di', q) AS index_same, answer('dd', q) = answer('dt', q) AS table_same, ran('di', q) AS index_agg, ran('dt', q) AS table_agg FROM cases ORDER BY n;
 
 DROP TABLE dd, di, dt, cases CASCADE;
 DROP FUNCTION answer(text, text), ran(text, text);

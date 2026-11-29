@@ -79,17 +79,17 @@ SELECT parity('SELECT g, string_agg(DISTINCT t, '','' ORDER BY t), percentile_di
 INSERT INTO gh SELECT i, i % 37, CASE WHEN i % 13 = 0 THEN NULL ELSE (i * 7919) % 1000 END, ((i * 31) % 10000) / 100.0, (i % 977) / 7.0, 'k' || (i % 53), DATE '2024-01-01' + (i % 200) FROM generate_series(3001, 70000) i;
 INSERT INTO gc SELECT * FROM gh WHERE id > 3000;
 CREATE FUNCTION par_ok(q text) RETURNS boolean LANGUAGE plpgsql AS $$
-DECLARE line text; v6 boolean := false; par boolean := false;
+DECLARE line text; uses_agg boolean := false; par boolean := false;
 BEGIN
 	PERFORM set_config('max_parallel_workers_per_gather', '2', true);
 	PERFORM set_config('parallel_setup_cost', '0', true);
 	PERFORM set_config('parallel_tuple_cost', '0', true);
 	PERFORM set_config('min_parallel_table_scan_size', '0', true);
 	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'gc') LOOP
-		v6 := v6 OR line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
+		uses_agg := uses_agg OR line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
 		par := par OR line LIKE '%Workers Planned%';
 	END LOOP;
-	RETURN v6 AND par;
+	RETURN uses_agg AND par;
 END $$;
 CREATE FUNCTION par_same(q text) RETURNS boolean LANGUAGE plpgsql AS $$
 BEGIN

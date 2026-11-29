@@ -757,18 +757,18 @@ SELECT n, ov_same(q) AS same FROM ov_q ORDER BY n;
  18 | t
 (18 rows)
 
-CREATE TABLE ov6 AS SELECT id, grp, kind, amount, qty FROM ov;
-CREATE INDEX ov6_col ON ov6 USING sift_col (id, grp, kind, amount, qty);
-DELETE FROM ov6 WHERE id % 11 = 3;
-SELECT sift.col_verify('ov6_col', true);
+CREATE TABLE ov_heap AS SELECT id, grp, kind, amount, qty FROM ov;
+CREATE INDEX ov_heap_col ON ov_heap USING sift_col (id, grp, kind, amount, qty);
+DELETE FROM ov_heap WHERE id % 11 = 3;
+SELECT sift.col_verify('ov_heap_col', true);
  col_verify 
 ------------
  
 (1 row)
 
-SELECT ov_same('SELECT kind, count(*), sum(amount), sum(qty) FROM ov6 GROUP BY kind') AS same6;
- same6 
--------
+SELECT ov_same('SELECT kind, count(*), sum(amount), sum(qty) FROM ov_heap GROUP BY kind') AS heap_same;
+ heap_same 
+-----------
  t
 (1 row)
 

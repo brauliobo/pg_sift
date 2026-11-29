@@ -1,10 +1,10 @@
 Parsed test spec with 2 sessions
 
 starting permutation: s1b s2b s2i s1max s1w s2c s1c
-step s1b: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT ka_v6() AS v6;
-v6
---
-t 
+step s1b: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT ka_runs_agg() AS uses_agg;
+uses_agg
+--------
+t       
 (1 row)
 
 step s2b: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT count(*) AS n FROM kb;
@@ -26,10 +26,10 @@ step s1c: COMMIT;
 ERROR:  could not serialize access due to read/write dependencies among transactions
 
 starting permutation: s1b s2b s2i s1max s1w s1c s2c
-step s1b: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT ka_v6() AS v6;
-v6
---
-t 
+step s1b: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT ka_runs_agg() AS uses_agg;
+uses_agg
+--------
+t       
 (1 row)
 
 step s2b: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT count(*) AS n FROM kb;
@@ -51,10 +51,10 @@ step s2c: COMMIT;
 ERROR:  could not serialize access due to read/write dependencies among transactions
 
 starting permutation: s1b s2b s2u s1max s1w s2c s1c
-step s1b: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT ka_v6() AS v6;
-v6
---
-t 
+step s1b: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT ka_runs_agg() AS uses_agg;
+uses_agg
+--------
+t       
 (1 row)
 
 step s2b: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT count(*) AS n FROM kb;
@@ -76,10 +76,10 @@ step s1c: COMMIT;
 ERROR:  could not serialize access due to read/write dependencies among transactions
 
 starting permutation: s1b s2b s2i s1pct s1w s2c s1c
-step s1b: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT ka_v6() AS v6;
-v6
---
-t 
+step s1b: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT ka_runs_agg() AS uses_agg;
+uses_agg
+--------
+t       
 (1 row)
 
 step s2b: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT count(*) AS n FROM kb;
@@ -101,10 +101,10 @@ step s1c: COMMIT;
 ERROR:  could not serialize access due to read/write dependencies among transactions
 
 starting permutation: s1b s2b s2i s1apx s1w s2c s1c
-step s1b: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT ka_v6() AS v6;
-v6
---
-t 
+step s1b: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT ka_runs_agg() AS uses_agg;
+uses_agg
+--------
+t       
 (1 row)
 
 step s2b: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT count(*) AS n FROM kb;

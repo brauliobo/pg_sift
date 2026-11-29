@@ -30,7 +30,7 @@ BEGIN
 		st := 'ERROR ' || SQLSTATE || ' ' || left(SQLERRM, 70);
 	END;
 	SELECT count(*) INTO tmp FROM pg_ls_tmpdir();
-	RETURN format('%s | %s | rows=%s | parity=%s | v6=%s | tmp=%s', label, st, n, got IS NOT DISTINCT FROM want, node, tmp);
+	RETURN format('%s | %s | rows=%s | parity=%s | agg=%s | tmp=%s', label, st, n, got IS NOT DISTINCT FROM want, node, tmp);
 END $$;
 
 CREATE FUNCTION tight_limit(label text, q text) RETURNS text LANGUAGE plpgsql AS $$

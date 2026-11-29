@@ -1,5 +1,5 @@
 -- count(DISTINCT x) over the elements of a list, where x is the primary key of the scanned table (a NOT NULL column under a unique single-column
--- index), counts the rows of each group that have an element in it with a marker per group (agg/group/ext.c, SV6_COUNT_ROWS): the elements of a row are
+-- index), counts the rows of each group that have an element in it with a marker per group (agg/group/ext.c, SAGG_COUNT_ROWS): the elements of a row are
 -- contiguous and x names one row, so no set of values is kept and the counts add up across spilled tables and workers. A grouping set over a preserved
 -- join hands the column as a placeholder (NULL where the join nulls it, which DISTINCT does not count): the same path. A column that is not proven
 -- unique (a duplicated column, a nullable unique column, a column of a two-column unique index) keeps the set; EXPLAIN VERBOSE names the columns
