@@ -4,8 +4,8 @@
  * index of format major 2; PostgreSQL's own join stays among the paths, and the cheapest is the one planned. The node computes everything when it is first asked, into a tuplestore that spills past
  * work_mem, so that the parent reads the rows of the join as it reads any scan.
  */
-#ifndef SIFT_AGG_V6_JOIN_H
-#define SIFT_AGG_V6_JOIN_H
+#ifndef SIFT_AGG_JOIN_JOIN_H
+#define SIFT_AGG_JOIN_JOIN_H
 
 #include "postgres.h"
 
@@ -33,4 +33,4 @@ extern bool sift_v6_target_has(const PathTarget *target, const Var *v);
 /* The paths of a base relation under an index of format major 2 (v6_cost.c): its rows from the statistics of the index when they are trusted, then the scan with the filter of its join */
 extern void sift_agg_v6_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte);
 
-#endif							/* SIFT_AGG_V6_JOIN_H */
+#endif							/* SIFT_AGG_JOIN_JOIN_H */

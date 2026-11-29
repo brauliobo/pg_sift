@@ -340,7 +340,7 @@ arith_col(Arith *a, const Expr *e)
 			break;
 	if (at == a->ncols)
 	{
-		if (a->ncols == SIFT_V6_MAX_CASE + 1)
+		if (a->ncols == SIFT_AGG_MAX_CASE + 1)
 			return false;
 		*arith_slot(a, a->ncols++) = col;
 	}
@@ -440,7 +440,7 @@ case_of(const SiftV6Resolver *rs, const CaseExpr *c, SiftV6Derive *d)
 		return false;
 	t = DatumGetTextPP(els->constvalue);
 	d->else_len = VARSIZE_ANY_EXHDR(t);
-	if (d->else_len > SIFT_V6_ELSE_BYTES)
+	if (d->else_len > SIFT_AGG_ELSE_BYTES)
 		return false;
 	memcpy(d->else_bytes, VARDATA_ANY(t), d->else_len);
 	conds = IsA(w->expr, BoolExpr) && ((const BoolExpr *) w->expr)->boolop == AND_EXPR ? ((const BoolExpr *) w->expr)->args : list_make1(w->expr);
@@ -450,7 +450,7 @@ case_of(const SiftV6Resolver *rs, const CaseExpr *c, SiftV6Derive *d)
 		const Const *k;
 		const char *fn;
 
-		if (!IsA(q, OpExpr) || list_length(op->args) != 2 || d->ncond == SIFT_V6_MAX_CASE || !IsA(lsecond(op->args), Const))
+		if (!IsA(q, OpExpr) || list_length(op->args) != 2 || d->ncond == SIFT_AGG_MAX_CASE || !IsA(lsecond(op->args), Const))
 			return false;
 		fn = get_func_name(get_opcode(op->opno));
 		k = lsecond(op->args);
@@ -552,7 +552,7 @@ sift_v6_derive_pack(List *ints, const SiftV6Spec *s)
 		ints = put64(lappend_int(ints, d->utf8), d->aux);
 		for (int c = 0; c < d->ncond; c++)
 			ints = put64(list_concat(lappend_int(lappend_int(ints, d->cond[c].attno), (int) d->cond[c].typid), list_make4_int((int) d->cond[c].src, d->cond[c].slot, d->cond[c].jleaf, json_flags(&d->cond[c]))), d->cval[c]);
-		for (int b = 0; b < SIFT_V6_ELSE_BYTES; b++)
+		for (int b = 0; b < SIFT_AGG_ELSE_BYTES; b++)
 			ints = lappend_int(ints, d->else_bytes[b]);
 	}
 	for (int i = 0; i < s->nkeys; i++)
@@ -594,7 +594,7 @@ sift_v6_derive_unpack(SiftV6Spec *s, const List *ints, int at)
 			json_unflag(&d->cond[c], list_nth_int(ints, at + 5));
 			d->cval[c] = get64(ints, at + 6);
 		}
-		for (int b = 0; b < SIFT_V6_ELSE_BYTES; b++)
+		for (int b = 0; b < SIFT_AGG_ELSE_BYTES; b++)
 			d->else_bytes[b] = (uint8) list_nth_int(ints, at++);
 		sift_vn_derive_restore(d);
 	}
@@ -688,9 +688,9 @@ sift_v6_rows_count_of(const Query *q)
 uint32
 sift_v6_rows_k_of(const Query *q)
 {
-	const uint32 k = q->sortClause == NIL ? 0 : limit_plus_offset(q, q->hasWindowFuncs ? SIFT_V6_ROWS_ALL - 1 : SIFT_TOPK_MAX_K);
+	const uint32 k = q->sortClause == NIL ? 0 : limit_plus_offset(q, q->hasWindowFuncs ? SIFT_AGG_ROWS_ALL - 1 : SIFT_TOPK_MAX_K);
 
-	return k == 0 && sift_v6_rows_count_of(q) != NIL ? SIFT_V6_PARAM_ROWS : k;
+	return k == 0 && sift_v6_rows_count_of(q) != NIL ? SIFT_AGG_PARAM_ROWS : k;
 }
 
 uint32
@@ -714,7 +714,7 @@ collated(const Expr *e)
 static bool
 order_items(const Query *q, const List *clauses, const List *scan_tlist, SiftV6Spec *s)
 {
-	if (list_length(clauses) > SIFT_V6_MAX_TOPK_ITEMS)
+	if (list_length(clauses) > SIFT_AGG_MAX_TOPK_ITEMS)
 		return false;
 	foreach_node(SortGroupClause, sgc, clauses)
 	{

@@ -1,8 +1,8 @@
 /*
  * col/f2/cube/mask.h - the granules of a summary that a scan for some of its keys has to read: a bit for each granule that may hold a row of a member of the keys. Portable.
  */
-#ifndef SIFT_COL_SCOPE_V6_RMASK_H
-#define SIFT_COL_SCOPE_V6_RMASK_H
+#ifndef SIFT_COL_SCOPE_RMASK_H
+#define SIFT_COL_SCOPE_RMASK_H
 
 #include "core/host.h"
 
@@ -27,4 +27,4 @@ sift_rmask_want(const SiftScopeReadMask *k, uint32 g)
  */
 extern void sift_scope_rmask_build(const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged, const SiftScopeGranSource *src, SiftScopeReadMask *out);
 
-#endif							/* SIFT_COL_SCOPE_V6_RMASK_H */
+#endif							/* SIFT_COL_SCOPE_RMASK_H */

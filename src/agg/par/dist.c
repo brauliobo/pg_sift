@@ -79,7 +79,7 @@ value_head(uint32 plen)
 static void
 fill_head(uint8 *rec, uint32 rlen, uint32 slot, uint64 hash, uint64 value, uint32 plen)
 {
-	const SiftV6DistRec h = {.len = rlen,.plen = (uint16) Min(plen, PLEN_BIG),.flags = (uint16) (V6REC_DIST_INT | (slot << 8)),.hash64 = hash,.value = (int64) value};
+	const SiftV6DistRec h = {.len = rlen,.plen = (uint16) Min(plen, PLEN_BIG),.flags = (uint16) (AGGREC_DIST_INT | (slot << 8)),.hash64 = hash,.value = (int64) value};
 
 	memcpy(rec, &h, sizeof(h));
 	if (plen >= PLEN_BIG)
@@ -376,7 +376,7 @@ void
 sift_v6_par_dist_add(SiftV6ParDist *d, const uint8 *rec)
 {
 	const SiftV6DistRec *h = (const SiftV6DistRec *) rec;
-	const uint32 slot = V6REC_DIST_SLOT(h->flags);
+	const uint32 slot = AGGREC_DIST_SLOT(h->flags);
 	DistIn	   *in = &d->in[slot];
 	uint32		plen = h->plen;
 	const uint8 *prefix = rec + value_head(plen);

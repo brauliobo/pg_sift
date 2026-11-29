@@ -27,7 +27,7 @@ struct SiftV6KeyExpr
 {
 	SiftV6PgExpr *x;
 	int			nin;
-	int			col[SIFT_V6_MAX_COLS];
+	int			col[SIFT_AGG_MAX_COLS];
 	SiftVxOut	out;
 };
 
@@ -46,10 +46,10 @@ SiftV6KeyExpr *
 sift_v6_key_expr_new(MemoryContext cx, PlanState *ps, const SiftV6Ext *x, Expr *e)
 {
 	SiftV6KeyExpr *ke = MemoryContextAllocZero(cx, sizeof(SiftV6KeyExpr));
-	SiftV6PgIn	pin[SIFT_V6_MAX_COLS];
+	SiftV6PgIn	pin[SIFT_AGG_MAX_COLS];
 	List	   *vars;
 
-	SIFT_INVARIANT(sift_v6_pgexpr_vars(e, SIFT_V6_PGX_RELID, 0, &vars), "a key of the join is an expression of at most %d columns", SIFT_V6_MAX_COLS);
+	SIFT_INVARIANT(sift_v6_pgexpr_vars(e, SIFT_AGG_PGX_RELID, 0, &vars), "a key of the join is an expression of at most %d columns", SIFT_AGG_MAX_COLS);
 	ke->nin = list_length(vars);
 	for (int j = 0; j < ke->nin; j++)
 	{
@@ -58,7 +58,7 @@ sift_v6_key_expr_new(MemoryContext cx, PlanState *ps, const SiftV6Ext *x, Expr *
 		ke->col[j] = (int) (c - x->rcol);
 		pin[j] = (SiftV6PgIn) {.typid = c->typid,.scale = c->scale};
 	}
-	ke->x = sift_v6_pgexpr_open(cx, ps, sift_v6_pgexpr_renumber(e, SIFT_V6_PGX_RELID, 0, vars), ke->nin, pin);
+	ke->x = sift_v6_pgexpr_open(cx, ps, sift_v6_pgexpr_renumber(e, SIFT_AGG_PGX_RELID, 0, vars), ke->nin, pin);
 	ke->x->restype = getBaseType(exprType((Node *) e));
 	sift_vx_out_init(&ke->out, cx);
 	return ke;
@@ -88,7 +88,7 @@ sift_v6_pipe_new(MemoryContext cx, const SiftV6Spec *spec, SiftV6Group *group, S
 	p->rows = rows;
 	p->nfact = nfact;
 	p->ndims = x != NULL ? x->ndims : 0;
-	p->pay_slot[SIFT_V6_SERIES_DIM] = at;
+	p->pay_slot[SIFT_AGG_SERIES_DIM] = at;
 	at += x != NULL && x->series.lo > 0;
 	for (int d = 0; d < p->ndims; d++)
 	{
@@ -96,7 +96,7 @@ sift_v6_pipe_new(MemoryContext cx, const SiftV6Spec *spec, SiftV6Group *group, S
 		at += x->dim[d].npay;
 		p->nparts[d] = 1;
 	}
-	p->pay_slot[SIFT_V6_JOINED_DIM] = at;
+	p->pay_slot[SIFT_AGG_JOINED_DIM] = at;
 	p->njoined = x != NULL ? list_length(x->jexpr) : 0;
 	p->nslots = at + p->njoined;
 	p->type = MemoryContextAlloc(cx, p->nslots * sizeof(SiftVecType));
@@ -106,7 +106,7 @@ sift_v6_pipe_new(MemoryContext cx, const SiftV6Spec *spec, SiftV6Group *group, S
 		p->type[i] = ftype[i];
 	if (x != NULL && x->series.lo > 0)
 	{
-		p->type[p->pay_slot[SIFT_V6_SERIES_DIM]] = SVEC_I64;
+		p->type[p->pay_slot[SIFT_AGG_SERIES_DIM]] = SVEC_I64;
 		p->series_lo = sift_v6_key_expr_new(cx, NULL, x, list_nth(x->kexpr, x->series.lo - 1));
 		p->series_hi = sift_v6_key_expr_new(cx, NULL, x, list_nth(x->kexpr, x->series.hi - 1));
 		p->series_row = MemoryContextAlloc(cx, SIFT_VEC_LEN * sizeof(uint32));
@@ -126,7 +126,7 @@ sift_v6_pipe_new(MemoryContext cx, const SiftV6Spec *spec, SiftV6Group *group, S
 	p->joined = MemoryContextAlloc(cx, Max(p->njoined, 1) * sizeof(SiftV6KeyExpr *));
 	for (int j = 0; j < p->njoined; j++)
 	{
-		const int	s = p->pay_slot[SIFT_V6_JOINED_DIM] + j;
+		const int	s = p->pay_slot[SIFT_AGG_JOINED_DIM] + j;
 
 		p->joined[j] = joined_expr(p, j);
 		const Oid	restype = p->joined[j]->x->restype;
@@ -359,7 +359,7 @@ static void stage(SiftV6Pipe *p, int d, SiftV6PipeBatch *b);
 static const SiftVec *
 key_expr_vec(SiftV6Pipe *p, SiftV6KeyExpr *ke, SiftV6PipeBatch *b)
 {
-	const SiftVec *in[SIFT_V6_MAX_COLS];
+	const SiftVec *in[SIFT_AGG_MAX_COLS];
 
 	for (int j = 0; j < ke->nin; j++)
 		in[j] = &b->vec[p->rslot[ke->col[j]]];
@@ -457,7 +457,7 @@ expand_on(SiftV6Pipe *p, int d, SiftV6PipeBatch *b, const SiftStarProbe *pr)
 	while (!sift_star_cursor_done(&cur, pr->n))
 	{
 		const uint32 m = sift_star_expand(p->dim[d], pr, NULL, &cur, p->fact_idx, p->dim_row, SIFT_VEC_LEN);
-		const SiftVec *rv[SIFT_V6_RESID_COLS];
+		const SiftVec *rv[SIFT_AGG_RESID_COLS];
 		SiftV6PipeBatch *nb;
 
 		if (m == 0)
@@ -490,13 +490,13 @@ pairs_pass(SiftV6Pipe *p, SiftV6PipeBatch *b)
 
 	if (p->late_row != NULL)
 		ReThrowError(p->late_row);
-	if (sift_v6_resid_has(p->resid, SIFT_V6_RESID_JOIN))
+	if (sift_v6_resid_has(p->resid, SIFT_AGG_RESID_JOIN))
 	{
-		const SiftVec *rv[SIFT_V6_RESID_COLS];
+		const SiftVec *rv[SIFT_AGG_RESID_COLS];
 
 		for (int i = 0; i < p->spec->ext->nrcol; i++)
 			rv[i] = &b->vec[p->rslot[i]];
-		sift_v6_resid_filter(p->resid, SIFT_V6_RESID_JOIN, rv, bs);
+		sift_v6_resid_filter(p->resid, SIFT_AGG_RESID_JOIN, rv, bs);
 		count_active(bs);
 	}
 	if (p->semi_seen != NULL && bs->n_active > 0)
@@ -518,7 +518,7 @@ stage(SiftV6Pipe *p, int d, SiftV6PipeBatch *b)
 	if (d == p->ndims)
 	{
 		for (int j = 0; j < p->njoined; j++)
-			b->vec[p->pay_slot[SIFT_V6_JOINED_DIM] + j] = *key_expr_vec(p, p->joined[j], b);
+			b->vec[p->pay_slot[SIFT_AGG_JOINED_DIM] + j] = *key_expr_vec(p, p->joined[j], b);
 		update_groups(p, b);
 		return;
 	}
@@ -567,7 +567,7 @@ static void
 series_stage(SiftV6Pipe *p, SiftV6PipeBatch *b)
 {
 	const SiftV6XSeries *xs = &p->spec->ext->series;
-	const int	s = p->pay_slot[SIFT_V6_SERIES_DIM];
+	const int	s = p->pay_slot[SIFT_AGG_SERIES_DIM];
 	SiftSeriesIn in = sift_series_in(xs->type, xs->step, xs->left);
 	SiftSeriesCursor cur = {0};
 	SiftV6PipeBatch *nb;

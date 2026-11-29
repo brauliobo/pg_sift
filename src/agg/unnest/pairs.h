@@ -2,8 +2,8 @@
  * agg/unnest/pairs.h - the pairs of (row, element) of a LATERAL unnest as the batches of a pipe (agg/pipe.h): the columns of the row beside the columns of the element, gathered by the pairs
  * that agg/unnest/unnest.h made. Pure C: the run of the leader and the compute threads (agg/par/unnest.h) make their pairs the same way.
  */
-#ifndef SIFT_AGG_V6_UNNEST_PAIRS_H
-#define SIFT_AGG_V6_UNNEST_PAIRS_H
+#ifndef SIFT_AGG_UNNEST_PAIRS_H
+#define SIFT_AGG_UNNEST_PAIRS_H
 
 #include "postgres.h"
 
@@ -23,4 +23,4 @@ extern uint32 *sift_un_pairs_eidx(SiftUnPairs *p);
 /* The m pairs of pidx and eidx (SIFT_GATHER_NONE: a NULL element) into the pipe: fact the columns of the rows, elems the columns of the element */
 extern void sift_un_pairs_emit(SiftUnPairs *p, const SiftVec *fact, const SiftVec *elems, uint32 m);
 
-#endif							/* SIFT_AGG_V6_UNNEST_PAIRS_H */
+#endif							/* SIFT_AGG_UNNEST_PAIRS_H */

@@ -3,8 +3,8 @@
  * with the query, an error or a cancel as any sort of PostgreSQL). The rows go in as the cells of the input, in the order they came; they come back sorted by the order keys of the window and, on
  * a tie, by that order: what the sort in memory gives. keep > 0 asks for the first keep rows only, which the sort holds with a bounded heap.
  */
-#ifndef SIFT_AGG_V6_WIN_SPILL_H
-#define SIFT_AGG_V6_WIN_SPILL_H
+#ifndef SIFT_AGG_WIN_SPILL_H
+#define SIFT_AGG_WIN_SPILL_H
 
 #include "postgres.h"
 
@@ -16,8 +16,8 @@ typedef struct SiftWinSpill SiftWinSpill;
 typedef struct SiftWinSpillOut
 {
 	MemoryContext cx;
-	char	   *col[SIFT_V6_MAX_COLS];
-	uint8	   *state[SIFT_V6_MAX_COLS];
+	char	   *col[SIFT_AGG_MAX_COLS];
+	uint8	   *state[SIFT_AGG_MAX_COLS];
 	uint64	   *tag;
 	int64	   *peer[SIFT_WIN_MAX_KEYS];
 } SiftWinSpillOut;
@@ -31,4 +31,4 @@ extern void sift_win_spill_sort(SiftWinSpill *sp);
 extern uint16 sift_win_spill_read(SiftWinSpill *sp, uint16 m, SiftWinSpillOut *out);
 extern void sift_win_spill_end(SiftWinSpill *sp);
 
-#endif							/* SIFT_AGG_V6_WIN_SPILL_H */
+#endif							/* SIFT_AGG_WIN_SPILL_H */

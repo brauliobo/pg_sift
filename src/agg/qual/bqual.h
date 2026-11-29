@@ -4,14 +4,14 @@
  * which every clause is true (an unknown is not), as PostgreSQL's executor does for a filter: a dense int4 or date column is handed to the machine as int32, a numeric as its scaled integer.
  * The clauses are over the columns of the relation as Vars of varno 1.
  */
-#ifndef SIFT_AGG_V6_BQUAL_H
-#define SIFT_AGG_V6_BQUAL_H
+#ifndef SIFT_AGG_QUAL_BQUAL_H
+#define SIFT_AGG_QUAL_BQUAL_H
 
 #include "postgres.h"
 
 #include "agg/vexpr.h"
 
-#define SIFT_V6_BQ_RELID	1
+#define SIFT_AGG_BQ_RELID	1
 
 typedef struct SiftV6Bq SiftV6Bq;
 struct SiftV6Exec;
@@ -38,4 +38,4 @@ extern void sift_v6_bq_filter(SiftV6Bq *bq, SiftBatchSel *bs);
 struct SiftTextQual;
 extern const struct SiftTextQual *sift_v6_bq_text(const SiftV6Bq *bq, int i, AttrNumber *attno);
 
-#endif							/* SIFT_AGG_V6_BQUAL_H */
+#endif							/* SIFT_AGG_QUAL_BQUAL_H */

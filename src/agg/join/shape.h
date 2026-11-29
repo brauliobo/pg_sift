@@ -2,8 +2,8 @@
  * agg/join/shape.h - the join of a fact table to its dimensions as the planner of the joins (agg/join/plan.c) and the one of an EXISTS over the elements of an array
  * (agg/exists_plan.c) read and extend it: the relations by the part they have in the join, each dimension with the keys its rows are probed by.
  */
-#ifndef SIFT_AGG_V6_JOIN_SHAPE_H
-#define SIFT_AGG_V6_JOIN_SHAPE_H
+#ifndef SIFT_AGG_JOIN_SHAPE_H
+#define SIFT_AGG_JOIN_SHAPE_H
 
 #include "postgres.h"
 
@@ -91,4 +91,4 @@ extern Cost sift_v6_join_lookup_cost(PlannerInfo *root, const SiftV6JoinShape *s
  */
 extern void sift_v6_join_chain_dims(PlannerInfo *root, SiftV6JoinShape *sh, bool rows);
 
-#endif							/* SIFT_AGG_V6_JOIN_SHAPE_H */
+#endif							/* SIFT_AGG_JOIN_SHAPE_H */

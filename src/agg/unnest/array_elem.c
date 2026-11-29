@@ -143,8 +143,8 @@ length_vars(Node *n, V6Plan *p)
 		const int lane = length_lane(f);
 		const int leaf = lane == 0 ? -1 : length_leaf(p, linitial(f->args), lane);
 
-		if (leaf >= 0 && leaf < SIFT_V6_JVIRT_SPAN)
-			return (Node *) makeVar(p->rel->relid, SIFT_V6_JHELD_VATT + leaf, INT4OID, -1, InvalidOid, 0);
+		if (leaf >= 0 && leaf < SIFT_AGG_JVIRT_SPAN)
+			return (Node *) makeVar(p->rel->relid, SIFT_AGG_JHELD_VATT + leaf, INT4OID, -1, InvalidOid, 0);
 	}
 	return expression_tree_mutator(n, length_vars, p);
 }

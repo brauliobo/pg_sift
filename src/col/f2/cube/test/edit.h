@@ -1,8 +1,8 @@
 /*
  * col/f2/cube/test/edit.h - the checks of a scope summary whose entity parts or pairs changed, shared by col/f2/cube/test/edit.c and col/f2/cube/test/shape.c.
  */
-#ifndef SIFT_COL_TEST_SCOPE_V6_EDIT_H
-#define SIFT_COL_TEST_SCOPE_V6_EDIT_H
+#ifndef SIFT_COL_TEST_SCOPE_EDIT_H
+#define SIFT_COL_TEST_SCOPE_EDIT_H
 
 #include "postgres.h"
 
@@ -47,4 +47,4 @@ extern void tw_edit_round(TCheck *t, TWorld *w, StringInfoData *old, SiftScopeMe
 extern bool tw_cube_same(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b, bool extremes);
 
 #endif							/* SIFT_TESTING */
-#endif							/* SIFT_COL_TEST_SCOPE_V6_EDIT_H */
+#endif							/* SIFT_COL_TEST_SCOPE_EDIT_H */

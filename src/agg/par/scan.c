@@ -37,7 +37,7 @@ sift_v6_par_run_new(SiftV6ParDsmHdr *hdr, const SiftV6ParEngine *eng, SiftV6TopK
 {
 	SiftV6ParRun *r = palloc0(sizeof(SiftV6ParRun));
 
-	SIFT_INVARIANT(hdr->magic == SIFT_V6_PAR_DSM_MAGIC, "the shared block of the parallel aggregate is initialized");
+	SIFT_INVARIANT(hdr->magic == SIFT_AGG_PAR_DSM_MAGIC, "the shared block of the parallel aggregate is initialized");
 	r->hdr = hdr;
 	r->coord = sift_v6_par_coord(hdr);
 	r->eng = eng;
@@ -147,7 +147,7 @@ put_record(void *arg, const uint8 *rec, uint32 len)
 	const SiftV6RecHdr *h = (const SiftV6RecHdr *) rec;
 
 	Assert(len == h->len && len % 8 == 0);
-	if (r->hdr->strategy == SV6P_RADIX_UNGROUPED_DIST && (h->flags & V6REC_PLAIN))
+	if (r->hdr->strategy == SV6P_RADIX_UNGROUPED_DIST && (h->flags & AGGREC_PLAIN))
 	{
 		r->eng->local_merge(r->plocal, rec);
 		return;

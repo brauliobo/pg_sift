@@ -9,8 +9,8 @@
  *   DATEBIN  date_bin(stride, ts, origin) with constants a stride and an origin that PostgreSQL accepts for every source, as a GROUP BY key
  *   WINDOW   the window functions SiftWinx computes (FILTER, the exact NUMERIC average) with the frame it has
  */
-#ifndef SIFT_AGG_V6_PLAN_SHAPE_H
-#define SIFT_AGG_V6_PLAN_SHAPE_H
+#ifndef SIFT_AGG_PLAN_SHAPE_H
+#define SIFT_AGG_PLAN_SHAPE_H
 
 #include "core/host.h"
 
@@ -157,4 +157,4 @@ typedef struct SiftWinShape
 /* SSV_OK: SiftWinx runs the window (a function has a FILTER or a numeric argument); SSV_WIN_NO_NEED: the executor of agg/window.h does */
 extern SiftShapeVerdict sift_shape_winx(const SiftWinShape *s);
 
-#endif							/* SIFT_AGG_V6_PLAN_SHAPE_H */
+#endif							/* SIFT_AGG_PLAN_SHAPE_H */

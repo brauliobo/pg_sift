@@ -336,7 +336,7 @@ sift_v6_card_rel(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, con
 		return false;
 	sift_v6_card_query(rel->baserestrictinfo, rel->relid, ix, &cq);
 	sift_card_estimate(view, &cq.q, &est);
-	if (est.confidence < SIFT_V6_CARD_TRUST || pg_counted(root, rel, &cq, &est))
+	if (est.confidence < SIFT_AGG_CARD_TRUST || pg_counted(root, rel, &cq, &est))
 		return false;
 	if (cq.rest != NIL)
 		rest_sel = clauselist_selectivity(root, cq.rest, 0, JOIN_INNER, NULL);

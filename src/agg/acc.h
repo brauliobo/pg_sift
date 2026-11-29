@@ -5,8 +5,8 @@
  * +Infinity), the argument of arg_max/arg_min keeps the better key, and the count of a COUNT(DISTINCT) is a piece of the count (the groups are disjoint across partitions) that adds. group.c folds
  * the rows of a batch into these states and the partitions of a parallel run combine them with sift_v6_acc_combine: one function for both, so a parallel answer is the serial one.
  */
-#ifndef SIFT_AGG_V6_ACC_H
-#define SIFT_AGG_V6_ACC_H
+#ifndef SIFT_AGG_ACC_H
+#define SIFT_AGG_ACC_H
 
 #include <math.h>
 
@@ -142,8 +142,8 @@ sift_v6_acc_combine(V6AccOp op, V6Acc *d, const V6Acc *s)
  * fraction (scale places) follows in groups of four and the last of them is padded with zeros. One division of the 128-bit value by 10000 for each group, the rest is on 64-bit words; no
  * decimal string is made and parsed. Returns the number of digits (0: zero) or -1 when the value scaled to a whole group of places does not fit 128 bits (the caller formats it the slow way).
  */
-#define V6_NUMERIC_MAX_DIGITS	12
-#define V6_NUMERIC_SIGN_NEG		0x4000	/* the sign word of the wire format of a negative numeric */
+#define AGG_NUMERIC_MAX_DIGITS	12
+#define AGG_NUMERIC_SIGN_NEG		0x4000	/* the sign word of the wire format of a negative numeric */
 
 static inline int
 sift_v6_i128_digits(SiftI128 v, int scale, bool *neg, int16 *digits, int *weight)
@@ -152,7 +152,7 @@ sift_v6_i128_digits(SiftI128 v, int scale, bool *neg, int16 *digits, int *weight
 	unsigned __int128 u = ((unsigned __int128) (uint64) v.hi << 64) | v.lo;
 	const int	pad = (4 - scale % 4) % 4,
 				frac = (scale + pad) / 4;
-	uint16		raw[V6_NUMERIC_MAX_DIGITS + 1];
+	uint16		raw[AGG_NUMERIC_MAX_DIGITS + 1];
 	int			n = 0,
 				last = 0;
 
@@ -180,4 +180,4 @@ sift_v6_i128_digits(SiftI128 v, int scale, bool *neg, int16 *digits, int *weight
 	return n - last;
 }
 
-#endif							/* SIFT_AGG_V6_ACC_H */
+#endif							/* SIFT_AGG_ACC_H */

@@ -4,8 +4,8 @@
  *
  * Portable: only core/host.h and agg/vec.h.
  */
-#ifndef SIFT_AGG_V6_GATHER_H
-#define SIFT_AGG_V6_GATHER_H
+#ifndef SIFT_AGG_GATHER_H
+#define SIFT_AGG_GATHER_H
 
 #include "core/host.h"
 
@@ -23,4 +23,4 @@ extern void sift_vec_gather(SiftVec *out, uint64 *out_valid, void *out_data, con
 /* The NaN rows of src (a numeric) for the rows gather took: out->nan is out_nan (SIFT_VEC_WORDS words) when src has any, else NULL */
 extern void sift_vec_gather_nan(SiftVec *out, uint64 *out_nan, const SiftVec *src, const uint32 *idx, uint32 n);
 
-#endif							/* SIFT_AGG_V6_GATHER_H */
+#endif							/* SIFT_AGG_GATHER_H */

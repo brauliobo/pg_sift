@@ -24,7 +24,7 @@
 static bool
 carries_value(const V6Acc *acc)
 {
-	return (acc->n & V6GEN_INIT) && !(acc->n & V6GEN_NULL);
+	return (acc->n & AGGGEN_INIT) && !(acc->n & AGGGEN_NULL);
 }
 
 void

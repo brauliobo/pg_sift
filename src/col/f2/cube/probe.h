@@ -3,8 +3,8 @@
  * of the scope and not its pairs (sift_spm_probed). What the map answers from its tables for a held map it answers here from the totals the source counted when it made the keys: reads of
  * one member, the range of the members, the clustering. A map that is probed is for a build; a refresh, a diff or a patch (sift_spm_patched) reads the tables of a held one.
  */
-#ifndef SIFT_COL_SCOPE_V6_PROBE_H
-#define SIFT_COL_SCOPE_V6_PROBE_H
+#ifndef SIFT_COL_SCOPE_PROBE_H
+#define SIFT_COL_SCOPE_PROBE_H
 
 #include "core/host.h"
 

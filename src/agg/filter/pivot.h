@@ -6,8 +6,8 @@
  * (SiftPivotEval gives its rows as a bitmap, the form agg/vexpr.h produces), however many aggregates carry it; a grouped scan transposes the clause bitmaps of each 64 rows into a 64-bit mask
  * for each row (bit f: the row passes clause f), so that the row's one load tells every aggregate whether the row counts.
  */
-#ifndef SIFT_AGG_V6_FILTER_PIVOT_H
-#define SIFT_AGG_V6_FILTER_PIVOT_H
+#ifndef SIFT_AGG_FILTER_PIVOT_H
+#define SIFT_AGG_FILTER_PIVOT_H
 
 #include "core/host.h"
 
@@ -35,4 +35,4 @@ extern void sift_fmasks_free(SiftFilterMasks *m);
 /* out[r] bit f = in[f] bit r, for 64 filters and 64 rows (the transposition of a 64 x 64 bit matrix) */
 extern void sift_pivot_transpose64(uint64 *a);
 
-#endif							/* SIFT_AGG_V6_FILTER_PIVOT_H */
+#endif							/* SIFT_AGG_FILTER_PIVOT_H */

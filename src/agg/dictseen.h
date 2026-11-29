@@ -3,8 +3,8 @@
  * scan leaves the part the strings of the bits that are set join the set of the strings seen so far (a hash table, the bytes in an arena), which holds each string once
  * whatever the number of parts that name it and the order of their dictionaries. What reaches the exact set of v6_distinct.h is that set, a string once, not a row of the scan.
  */
-#ifndef SIFT_AGG_V6_DICTSEEN_H
-#define SIFT_AGG_V6_DICTSEEN_H
+#ifndef SIFT_AGG_DICTSEEN_H
+#define SIFT_AGG_DICTSEEN_H
 
 #include "core/host.h"
 
@@ -50,4 +50,4 @@ extern void sift_dictseen_drain(SiftDictSeen *d, SiftDictSeenEmit emit, void *ar
 extern uint64 sift_dictseen_count(const SiftDictSeen *d);
 extern void sift_dictseen_free(SiftDictSeen *d);
 
-#endif							/* SIFT_AGG_V6_DICTSEEN_H */
+#endif							/* SIFT_AGG_DICTSEEN_H */

@@ -156,9 +156,9 @@ sift_v6_rel_sources(PlannerInfo *root, RelOptInfo *rel, SiftV6RelSource *out, in
 SiftV6RelSource *
 sift_v6_rel_sources_alloc(PlannerInfo *root, RelOptInfo *rel, int *n)
 {
-	SiftV6RelSource *out = palloc(SIFT_V6_REL_SOURCE_CAP(rel) * sizeof(SiftV6RelSource));
+	SiftV6RelSource *out = palloc(SIFT_AGG_REL_SOURCE_CAP(rel) * sizeof(SiftV6RelSource));
 
-	*n = sift_v6_rel_sources(root, rel, out, SIFT_V6_REL_SOURCE_CAP(rel));
+	*n = sift_v6_rel_sources(root, rel, out, SIFT_AGG_REL_SOURCE_CAP(rel));
 	return out;
 }
 

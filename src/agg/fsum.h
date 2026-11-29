@@ -9,8 +9,8 @@
  * The state is a V6Acc whose columns are v0, v1 and aux (the anchor bin, then the two below). n holds the count of rows in its low 48 bits, the anchor bin + 1 above them (0: no number but zeros yet) and
  * the flags of the numbers that are not finite. A NaN, or an infinity of each sign, is a flag: the sum is NaN when a NaN or both infinities were met, else that infinity.
  */
-#ifndef SIFT_AGG_V6_FSUM_H
-#define SIFT_AGG_V6_FSUM_H
+#ifndef SIFT_AGG_FSUM_H
+#define SIFT_AGG_FSUM_H
 
 #include <math.h>
 
@@ -18,40 +18,40 @@
 
 #include "agg/acc_type.h"
 
-#define V6FSUM_BITS			26
-#define V6FSUM_MASK			((UINT64CONST(1) << V6FSUM_BITS) - 1)
-#define V6FSUM_COUNT_BITS	48
-#define V6FSUM_COUNT_MASK	((UINT64CONST(1) << V6FSUM_COUNT_BITS) - 1)
-#define V6FSUM_TOP_SHIFT	48
-#define V6FSUM_FLAG_SHIFT	56
-#define V6FSUM_NAN			1
-#define V6FSUM_PINF			2
-#define V6FSUM_NINF			4
-#define V6FSUM_MAX_ROWS		137438953472	/* 2^37 */
+#define SIFT_AGG_FSUM_BITS			26
+#define SIFT_AGG_FSUM_MASK			((UINT64CONST(1) << SIFT_AGG_FSUM_BITS) - 1)
+#define SIFT_AGG_FSUM_COUNT_BITS	48
+#define SIFT_AGG_FSUM_COUNT_MASK	((UINT64CONST(1) << SIFT_AGG_FSUM_COUNT_BITS) - 1)
+#define SIFT_AGG_FSUM_TOP_SHIFT	48
+#define SIFT_AGG_FSUM_FLAG_SHIFT	56
+#define SIFT_AGG_FSUM_NAN			1
+#define SIFT_AGG_FSUM_PINF			2
+#define SIFT_AGG_FSUM_NINF			4
+#define SIFT_AGG_FSUM_MAX_ROWS		137438953472	/* 2^37 */
 
 static inline int64
 v6fsum_count(const V6Acc *a)
 {
-	return (int64) ((uint64) a->n & V6FSUM_COUNT_MASK);
+	return (int64) ((uint64) a->n & SIFT_AGG_FSUM_COUNT_MASK);
 }
 
 /* the anchor bin, -1 when no number but zeros was folded */
 static inline int
 v6fsum_top(const V6Acc *a)
 {
-	return (int) (((uint64) a->n >> V6FSUM_TOP_SHIFT) & 0xff) - 1;
+	return (int) (((uint64) a->n >> SIFT_AGG_FSUM_TOP_SHIFT) & 0xff) - 1;
 }
 
 static inline unsigned
 v6fsum_flags(const V6Acc *a)
 {
-	return (unsigned) ((uint64) a->n >> V6FSUM_FLAG_SHIFT);
+	return (unsigned) ((uint64) a->n >> SIFT_AGG_FSUM_FLAG_SHIFT);
 }
 
 static inline void
 v6fsum_set_top(V6Acc *a, int top)
 {
-	a->n = (int64) (((uint64) a->n & ~((UINT64CONST(0xff)) << V6FSUM_TOP_SHIFT)) | ((uint64) (top + 1) << V6FSUM_TOP_SHIFT));
+	a->n = (int64) (((uint64) a->n & ~((UINT64CONST(0xff)) << SIFT_AGG_FSUM_TOP_SHIFT)) | ((uint64) (top + 1) << SIFT_AGG_FSUM_TOP_SHIFT));
 }
 
 static inline void
@@ -111,23 +111,23 @@ v6fsum_deposit(V6Acc *a, double x)
 	e = (int) ((u >> 52) & 0x7ff);
 	m = (u & ((UINT64CONST(1) << 52) - 1)) | (e != 0 ? UINT64CONST(1) << 52 : 0);
 	pos = e != 0 ? e - 1 : 0;
-	top = (pos + 52) / V6FSUM_BITS;
+	top = (pos + 52) / SIFT_AGG_FSUM_BITS;
 	if (top > v6fsum_top(a))
 		v6fsum_raise(a, top);
-	s = pos - V6FSUM_BITS * (v6fsum_top(a) - 2);
+	s = pos - SIFT_AGG_FSUM_BITS * (v6fsum_top(a) - 2);
 	t = s >= 0 ? (unsigned __int128) m << s : (-s < 64 ? (unsigned __int128) (m >> -s) : 0);
 	v6fsum_cols(a, c);
 	if ((u >> 63) != 0)
 	{
-		c[0] -= (int64) (t >> (2 * V6FSUM_BITS));
-		c[1] -= (int64) ((t >> V6FSUM_BITS) & V6FSUM_MASK);
-		c[2] -= (int64) (t & V6FSUM_MASK);
+		c[0] -= (int64) (t >> (2 * SIFT_AGG_FSUM_BITS));
+		c[1] -= (int64) ((t >> SIFT_AGG_FSUM_BITS) & SIFT_AGG_FSUM_MASK);
+		c[2] -= (int64) (t & SIFT_AGG_FSUM_MASK);
 	}
 	else
 	{
-		c[0] += (int64) (t >> (2 * V6FSUM_BITS));
-		c[1] += (int64) ((t >> V6FSUM_BITS) & V6FSUM_MASK);
-		c[2] += (int64) (t & V6FSUM_MASK);
+		c[0] += (int64) (t >> (2 * SIFT_AGG_FSUM_BITS));
+		c[1] += (int64) ((t >> SIFT_AGG_FSUM_BITS) & SIFT_AGG_FSUM_MASK);
+		c[2] += (int64) (t & SIFT_AGG_FSUM_MASK);
 	}
 	v6fsum_set_cols(a, c);
 }
@@ -137,9 +137,9 @@ static inline void
 v6fsum_add(V6Acc *a, double x)
 {
 	if (isnan(x))
-		a->n |= (int64) V6FSUM_NAN << V6FSUM_FLAG_SHIFT;
+		a->n |= (int64) SIFT_AGG_FSUM_NAN << SIFT_AGG_FSUM_FLAG_SHIFT;
 	else if (isinf(x))
-		a->n |= (int64) (x > 0 ? V6FSUM_PINF : V6FSUM_NINF) << V6FSUM_FLAG_SHIFT;
+		a->n |= (int64) (x > 0 ? SIFT_AGG_FSUM_PINF : SIFT_AGG_FSUM_NINF) << SIFT_AGG_FSUM_FLAG_SHIFT;
 	else if (x != 0)
 		v6fsum_deposit(a, x);
 }
@@ -150,7 +150,7 @@ v6fsum_combine(V6Acc *d, const V6Acc *s)
 {
 	const int	stop = v6fsum_top(s);
 	const int64 n = v6fsum_count(d) + v6fsum_count(s);
-	const uint64 flags = (uint64) (v6fsum_flags(d) | v6fsum_flags(s)) << V6FSUM_FLAG_SHIFT;
+	const uint64 flags = (uint64) (v6fsum_flags(d) | v6fsum_flags(s)) << SIFT_AGG_FSUM_FLAG_SHIFT;
 
 	if (stop >= 0)
 	{
@@ -166,7 +166,7 @@ v6fsum_combine(V6Acc *d, const V6Acc *s)
 			dc[k] += sc[k];
 		v6fsum_set_cols(d, dc);
 	}
-	d->n = (int64) (((uint64) d->n & ~(V6FSUM_COUNT_MASK | (UINT64CONST(7) << V6FSUM_FLAG_SHIFT))) | (uint64) n | flags);
+	d->n = (int64) (((uint64) d->n & ~(SIFT_AGG_FSUM_COUNT_MASK | (UINT64CONST(7) << SIFT_AGG_FSUM_FLAG_SHIFT))) | (uint64) n | flags);
 }
 
 /* a plain double sum of count numbers (a device's partial result) as a state */
@@ -188,18 +188,18 @@ v6fsum_value(const V6Acc *a)
 	__int128	t;
 	double		sum;
 
-	if ((flags & V6FSUM_NAN) || (flags & (V6FSUM_PINF | V6FSUM_NINF)) == (V6FSUM_PINF | V6FSUM_NINF))
+	if ((flags & SIFT_AGG_FSUM_NAN) || (flags & (SIFT_AGG_FSUM_PINF | SIFT_AGG_FSUM_NINF)) == (SIFT_AGG_FSUM_PINF | SIFT_AGG_FSUM_NINF))
 		return NAN;
 	if (flags != 0)
-		return (flags & V6FSUM_PINF) ? INFINITY : -INFINITY;
+		return (flags & SIFT_AGG_FSUM_PINF) ? INFINITY : -INFINITY;
 	if (v6fsum_top(a) < 0)
 		return 0.0;
 	v6fsum_cols(a, c);
-	t = ((__int128) c[0] << (2 * V6FSUM_BITS)) + ((__int128) c[1] << V6FSUM_BITS) + c[2];
-	sum = ldexp((double) t, V6FSUM_BITS * (v6fsum_top(a) - 2) - 1074);
+	t = ((__int128) c[0] << (2 * SIFT_AGG_FSUM_BITS)) + ((__int128) c[1] << SIFT_AGG_FSUM_BITS) + c[2];
+	sum = ldexp((double) t, SIFT_AGG_FSUM_BITS * (v6fsum_top(a) - 2) - 1074);
 	if (isinf(sum))
 		float_overflow_error();
 	return sum;
 }
 
-#endif							/* SIFT_AGG_V6_FSUM_H */
+#endif							/* SIFT_AGG_FSUM_H */

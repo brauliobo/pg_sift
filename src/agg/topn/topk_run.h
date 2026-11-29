@@ -2,8 +2,8 @@
  * agg/topn/topk_run.h - the node's side of ORDER BY .. LIMIT of the groups (agg/group/topk.h): the groups of a SiftV6Group, or the tuples of a stream (a projection's), offered to the heap of
  * the best K, then handed out best first.
  */
-#ifndef SIFT_AGG_V6_TOPK_RUN_H
-#define SIFT_AGG_V6_TOPK_RUN_H
+#ifndef SIFT_AGG_TOPN_TOPK_RUN_H
+#define SIFT_AGG_TOPN_TOPK_RUN_H
 
 #include "postgres.h"
 
@@ -38,4 +38,4 @@ extern uint64 sift_v6_topk_run_dropped(const SiftV6TopKRun *r);
 /* The next best tuple; false after the last */
 extern bool sift_v6_topk_run_next(SiftV6TopKRun *r, Datum *values, bool *isnull);
 
-#endif							/* SIFT_AGG_V6_TOPK_RUN_H */
+#endif							/* SIFT_AGG_TOPN_TOPK_RUN_H */

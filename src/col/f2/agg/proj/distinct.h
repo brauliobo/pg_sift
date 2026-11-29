@@ -6,8 +6,8 @@
  * The multiplicities are a cube of their own, keyed by the statement's groups and the value, with no measure: the rows of a cube are the multiplicity (f2_proj.h). It is bounded: when it holds
  * more pairs than the caller allows, the statement is read from the base (it spills there, as count(DISTINCT) of a scan does).
  */
-#ifndef SIFT_COL_F2_V6_PROJ_DISTINCT_H
-#define SIFT_COL_F2_V6_PROJ_DISTINCT_H
+#ifndef SIFT_COL_F2_AGG_PROJ_DISTINCT_H
+#define SIFT_COL_F2_AGG_PROJ_DISTINCT_H
 
 #include "core/host.h"
 
@@ -33,4 +33,4 @@ extern bool sift_proj_distinct_ok(const SiftProjDistinct *d);
 /* Adds the distinct count of every group to the state of its measure in cube (its cnt) */
 extern void sift_proj_distinct_finish(SiftProjDistinct *d, SiftProjCube *cube);
 
-#endif							/* SIFT_COL_F2_V6_PROJ_DISTINCT_H */
+#endif							/* SIFT_COL_F2_AGG_PROJ_DISTINCT_H */

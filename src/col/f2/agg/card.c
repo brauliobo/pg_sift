@@ -1,6 +1,6 @@
 /*
  * col/f2/agg/card.c - SiftCardStatsView of an index of format major 2 (agg/cost/card_est.h), folded from what its parts already hold: the partition directory of the plan snapshot, the
- * column statistics (SEC_COL_STATS) and the zones (SEC_ZONES) of the largest SIFT_V6_CARD_PARTS parts. The view is built once for a manifest version and kept with the snapshot, so a plan
+ * column statistics (SEC_COL_STATS) and the zones (SEC_ZONES) of the largest SIFT_AGG_CARD_PARTS parts. The view is built once for a manifest version and kept with the snapshot, so a plan
  * after the first reads nothing; a part that was not read leaves the facts that need every part (the range of a leaf, the documents that hold a key) unclaimed.
  */
 #include "postgres.h"
@@ -20,7 +20,7 @@
 #include "col/f2/store/store.h"
 #include "col/granule/granule.h"
 
-#define SIFT_V6_CARD_PARTS	16
+#define SIFT_AGG_CARD_PARTS	16
 
 typedef struct CardPart
 {
@@ -97,10 +97,10 @@ choose_parts(Relation index, const SiftF2Store *store, const SiftPlanSnapshot *p
 		{
 			CardPart	c = {.pi = i,.d = &plan->partlists[i].parts[j],.part_id = plan->partitions[i].part_id,.seq = total++};
 
-			if (n < SIFT_V6_CARD_PARTS)
+			if (n < SIFT_AGG_CARD_PARTS)
 			{
 				out[n++] = c;
-				if (n == SIFT_V6_CARD_PARTS)
+				if (n == SIFT_AGG_CARD_PARTS)
 					for (int k = n / 2 - 1; k >= 0; k--)
 						heap_down(out, n, k);
 			}
@@ -371,7 +371,7 @@ build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan)
 	MemoryContext work = AllocSetContextCreateInternal(CurrentMemoryContext, "sift card view", ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, SIFT_MEM_MAX_BLOCK);
 	MemoryContext old = MemoryContextSwitchTo(work);
 	const uint64 live = plan->total_rows - plan->total_dead;
-	CardPart	chosen[SIFT_V6_CARD_PARTS];
+	CardPart	chosen[SIFT_AGG_CARD_PARTS];
 	bool		all_parts;
 	uint64		read_rows;
 	const int	nchosen = choose_parts(index, f->store, plan, chosen, &all_parts, &read_rows);

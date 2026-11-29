@@ -1,8 +1,8 @@
 /*
  * col/f2/agg/scan.h - the entries of the aggregate scan of a Format 2.0 relation (f2_v6_scan.c) that the zone, order, par and hybrid tables of f2_store_ops*.c give the engine (core/store/ops.h).
  */
-#ifndef SIFT_COL_F2_V6_SCAN_H
-#define SIFT_COL_F2_V6_SCAN_H
+#ifndef SIFT_COL_F2_AGG_SCAN_H
+#define SIFT_COL_F2_AGG_SCAN_H
 
 #include "postgres.h"
 
@@ -32,4 +32,4 @@ extern void sift_v6_scan_table(const SiftV6Spec *spec, SiftV6Group *g, Relation 
 							   int nskip, SiftV6ScanStats *stats, struct SiftV6StarRun *star, SiftV6ChunkFn next_chunk, void *chunk_arg);
 extern void sift_v6_scan_run_arms(struct SiftV6FuseCohort *cohort, const SiftV6ScanArm *arms, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap);
 
-#endif							/* SIFT_COL_F2_V6_SCAN_H */
+#endif							/* SIFT_COL_F2_AGG_SCAN_H */

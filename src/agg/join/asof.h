@@ -12,8 +12,8 @@
  * or ts is never read. Among the dim rows of the same k whose ts ties, the one a backward index scan of (k, ts) returns first is the last in the order of the parts for <=, <, and the first for >=, >.
  * Types: k and ts are int8, int4, date, timestamp and timestamptz, which are one int64 whose order is the type's; a float8 ts is sift_asof_i64_of_f64 (NaN above everything, -0 equal to 0).
  */
-#ifndef SIFT_AGG_V6_ASOF_H
-#define SIFT_AGG_V6_ASOF_H
+#ifndef SIFT_AGG_JOIN_ASOF_H
+#define SIFT_AGG_JOIN_ASOF_H
 
 #include "core/host.h"
 
@@ -80,4 +80,4 @@ extern void sift_asof_match_arrays(SiftAsofSpec spec, const SiftAsofArrays *dim,
 /* A float8 ts or k as the int64 whose order is the float8 order of PostgreSQL */
 extern int64 sift_asof_i64_of_f64(double v);
 
-#endif							/* SIFT_AGG_V6_ASOF_H */
+#endif							/* SIFT_AGG_JOIN_ASOF_H */

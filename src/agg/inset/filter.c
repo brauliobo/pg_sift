@@ -43,7 +43,7 @@ sift_v6_inset_index(MemoryContext keep, SiftV6InSet *s)
 	s->bloom = NULL;
 	s->table = NULL;
 	s->has_empty = false;
-	if (s->n <= SIFT_V6_INSET_PLAIN)
+	if (s->n <= SIFT_AGG_INSET_PLAIN)
 		return;
 	while (words < (uint32) s->n / 4 && words < 2048)
 		words *= 2;
@@ -56,19 +56,19 @@ sift_v6_inset_index(MemoryContext keep, SiftV6InSet *s)
 	s->table = MemoryContextAlloc(keep, (Size) cap * sizeof(int64));
 	s->table_mask = cap - 1;
 	for (uint32 i = 0; i < cap; i++)
-		s->table[i] = SIFT_V6_INSET_EMPTY;
+		s->table[i] = SIFT_AGG_INSET_EMPTY;
 	for (int i = 0; i < s->n; i++)
 	{
 		const uint64 h = mix(s->vals[i]);
 
 		s->bloom[h & s->bloom_mask] |= bloom_bits(h);
-		if (s->vals[i] == SIFT_V6_INSET_EMPTY)
+		if (s->vals[i] == SIFT_AGG_INSET_EMPTY)
 		{
 			s->has_empty = true;
 			continue;
 		}
 		for (uint32 at = table_slot(h, s->table_mask); ; at = (at + 1) & s->table_mask)
-			if (s->table[at] == SIFT_V6_INSET_EMPTY)
+			if (s->table[at] == SIFT_AGG_INSET_EMPTY)
 			{
 				s->table[at] = s->vals[i];
 				break;
@@ -106,9 +106,9 @@ member(const SiftV6InSet *s, int64 v)
 
 		if ((s->bloom[h & s->bloom_mask] & m) != m)
 			return false;
-		if (v == SIFT_V6_INSET_EMPTY)
+		if (v == SIFT_AGG_INSET_EMPTY)
 			return s->has_empty;
-		for (uint32 at = table_slot(h, s->table_mask); s->table[at] != SIFT_V6_INSET_EMPTY; at = (at + 1) & s->table_mask)
+		for (uint32 at = table_slot(h, s->table_mask); s->table[at] != SIFT_AGG_INSET_EMPTY; at = (at + 1) & s->table_mask)
 			if (s->table[at] == v)
 				return true;
 		return false;

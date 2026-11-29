@@ -3,8 +3,8 @@
  * leaves par_load decoded, in pure C (no memory is taken: a text is a view into the bytes of the column or into the spec). The kernels are those of the serial scan (agg/expr/str.h).
  * A NULL in a column it reads is not for a thread: the caller refuses the granule before, and the one that extract gives for an infinite timestamp is its false.
  */
-#ifndef SIFT_AGG_V6_PAR_DERIVE_H
-#define SIFT_AGG_V6_PAR_DERIVE_H
+#ifndef SIFT_AGG_PAR_DERIVE_H
+#define SIFT_AGG_PAR_DERIVE_H
 
 #include "postgres.h"
 
@@ -18,7 +18,7 @@ typedef struct ParSrc
 {
 	const SiftV6Derive *d;
 	int			at;
-	int			cond[SIFT_V6_MAX_CASE];
+	int			cond[SIFT_AGG_MAX_CASE];
 } ParSrc;
 
 /* The value of each row that passes, as a 64-bit integer xor flip, in out[0 .. nact) (an integer column, length, extract); false when a row has none (extract of an infinite timestamp) */
@@ -27,4 +27,4 @@ extern bool par_src_ints(const ParSrc *s, const struct ParLoad *ld, uint64 flip,
 /* The text of each row that passes, in out[0 .. nact) (a text column, the host of an URL, CASE) */
 extern void par_src_strs(const ParSrc *s, const struct ParLoad *ld, SiftStrRef *out);
 
-#endif							/* SIFT_AGG_V6_PAR_DERIVE_H */
+#endif							/* SIFT_AGG_PAR_DERIVE_H */

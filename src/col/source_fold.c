@@ -61,10 +61,10 @@ typedef struct FoldDerived
 {
 	const SiftV6Derive *d;
 	const SiftVec *src;
-	SiftVec    *cond[SIFT_V6_MAX_CASE];
+	SiftVec    *cond[SIFT_AGG_MAX_CASE];
 	const struct FoldDerived *prefix;
 	SiftV6PgExpr *pg;
-	const SiftVec *pgin[SIFT_V6_MAX_COLS];
+	const SiftVec *pgin[SIFT_AGG_MAX_COLS];
 	SiftVxOut	out;
 } FoldDerived;
 
@@ -76,8 +76,8 @@ struct SiftSrcFold
 	SiftV6Vexpr *quals;
 	List	   *residual;		/* the clauses of a.quals the source does not compile: a batch qual of the fold decides them */
 	int			nfold;
-	FoldCol		col[SIFT_V6_MAX_COLS];
-	SiftVec		vec[SIFT_V6_MAX_COLS];
+	FoldCol		col[SIFT_AGG_MAX_COLS];
+	SiftVec		vec[SIFT_AGG_MAX_COLS];
 	SiftVec   **keyvec;
 	SiftVec   **argvec;
 	SiftVec   **fact;
@@ -121,14 +121,14 @@ col_for(SiftSrcFold *f, SiftV6Col c, bool takes_nan, int gate)
 		c = f->a.spec->derive[c.derive - 1].src;
 	cls = sift_v6_col_class(&c);
 	attno = sift_v6_col_batch_attno(&c);
-	SIFT_INVARIANT((c.attno > 0 || c.attno == SIFT_V6_SCORE_ATTNO || sift_v6_attno_found(c.attno) >= 0) && cls != SV6C_NONE, "column %d of relation %s is not one the source fold reads", c.attno, sift_rel_label(f->a.spec->relid));
+	SIFT_INVARIANT((c.attno > 0 || c.attno == SIFT_AGG_SCORE_ATTNO || sift_v6_attno_found(c.attno) >= 0) && cls != SV6C_NONE, "column %d of relation %s is not one the source fold reads", c.attno, sift_rel_label(f->a.spec->relid));
 	for (int i = 0; i < f->nfold; i++)
 		if (f->col[i].attno == attno && f->col[i].jmember == c.jmember && f->col[i].cls == cls && f->in.col[f->col[i].slot].jsonb_cast == c.jsonb_cast)
 		{
 			f->col[i].nan_ok &= takes_nan;
 			return col_gate(&f->col[i], gate);
 		}
-	SIFT_INVARIANT(f->nfold < SIFT_V6_MAX_COLS, "the aggregate scan of %s reads more columns than a batch holds", sift_rel_label(f->a.spec->relid));
+	SIFT_INVARIANT(f->nfold < SIFT_AGG_MAX_COLS, "the aggregate scan of %s reads more columns than a batch holds", sift_rel_label(f->a.spec->relid));
 	f->col[f->nfold] = (FoldCol) {.attno = attno,.jmember = c.jmember,.cls = cls,.nan_ok = takes_nan,.slot = f->in.ncols,.vatt = sift_v6_col_input_attno(&c)};
 	f->in.col[f->in.ncols++] = (SiftV6InCol) {.attno = attno,.typid = c.typid,.scale = c.scale,.path = c.jmember > 0 ? sift_v6_member_path(f->a.spec, c.jmember) : NIL,
 		.type = cls == SV6C_F64 ? SVEC_F64 : cls == SV6C_TEXT ? SVEC_STRVIEW : cls == SV6C_DATUM ? SVEC_DATUM : SVEC_I64,.jsonb_cast = c.jsonb_cast};
@@ -360,7 +360,7 @@ setup_ranges(SiftSrcFold *f)
 			continue;
 		if (f->quals == NULL)
 			f->quals = palloc0(sizeof(SiftV6Vexpr));
-		if (f->quals->nsets == SIFT_V6_MAX_SETS)
+		if (f->quals->nsets == SIFT_AGG_MAX_SETS)
 			return;
 		f->quals->set[f->quals->nsets++] = set;
 		f->a.stats->src_filters += set.periodic;
@@ -775,8 +775,8 @@ sift_srcfold_arms(SiftV6FuseCohort *cohort, const SiftV6ScanArm *arms, const Sif
 	}
 }
 
-StaticAssertDecl(SIFT_SRC_MAX_BOUNDS == SIFT_V6_MAX_BOUNDS + SIFT_V6_MAX_INSETS, "a source takes the bounds and lists the program gives");
-StaticAssertDecl(SIFT_SRC_MAX_SETS == SIFT_V6_MAX_SETS && SIFT_SRC_MAX_BOUNDS >= SIFT_V6_MAX_BOUNDS, "a source takes the OR sets and the bounds of a range the program gives");
+StaticAssertDecl(SIFT_SRC_MAX_BOUNDS == SIFT_AGG_MAX_BOUNDS + SIFT_AGG_MAX_INSETS, "a source takes the bounds and lists the program gives");
+StaticAssertDecl(SIFT_SRC_MAX_SETS == SIFT_AGG_MAX_SETS && SIFT_SRC_MAX_BOUNDS >= SIFT_AGG_MAX_BOUNDS, "a source takes the OR sets and the bounds of a range the program gives");
 
 int
 sift_srcfold_bounds(const SiftV6Vexpr *quals, SiftSrcBound *out)
@@ -859,7 +859,7 @@ doc_present(Relation index, int att)
 
 	for (int c = 0; c < sch->ncols; c++)
 		if (sch->cols[c].attno == att && sift_col_def_is_present(&sch->cols[c]))
-			return makeVar(1, SIFT_V6_JHELD_VATT + c, INT8OID, -1, InvalidOid, 0);
+			return makeVar(1, SIFT_AGG_JHELD_VATT + c, INT8OID, -1, InvalidOid, 0);
 	ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a scan key of index \"%s\" tests a document that has no presence leaf", RelationGetRelationName(index)),
 					errhint("Run the statement with sift.enable_agg = off.")));
 }

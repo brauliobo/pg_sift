@@ -1,9 +1,9 @@
 /*
  * agg/join/series_plan.h - the planner of a LATERAL generate_series of the fact row (agg/join/series.h): the relation of the call, the series of the Ext with its bounds as expressions of the
- * columns of the pairs, and its value as the column of the pseudo-dimension SIFT_V6_SERIES_DIM.
+ * columns of the pairs, and its value as the column of the pseudo-dimension SIFT_AGG_SERIES_DIM.
  */
-#ifndef SIFT_AGG_V6_JOIN_SERIES_PLAN_H
-#define SIFT_AGG_V6_JOIN_SERIES_PLAN_H
+#ifndef SIFT_AGG_JOIN_SERIES_PLAN_H
+#define SIFT_AGG_JOIN_SERIES_PLAN_H
 
 #include "postgres.h"
 
@@ -21,4 +21,4 @@ extern bool sift_v6_series_quals(SiftV6JoinShape *sh);
 /* What making the pairs of the series costs, rows of them */
 extern Cost sift_v6_series_cost(double pairs);
 
-#endif							/* SIFT_AGG_V6_JOIN_SERIES_PLAN_H */
+#endif							/* SIFT_AGG_JOIN_SERIES_PLAN_H */

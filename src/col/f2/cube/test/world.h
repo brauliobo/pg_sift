@@ -2,8 +2,8 @@
  * col/f2/cube/test/world.h - a synthetic entity table for the tests of the scope summary (col/f2/cube/): parts of granules of rows sorted by
  * (member, time), the sources and the entity side the summary reads, and the brute-force answers it is compared with.
  */
-#ifndef SIFT_COL_TEST_SCOPE_V6_WORLD_H
-#define SIFT_COL_TEST_SCOPE_V6_WORLD_H
+#ifndef SIFT_COL_TEST_SCOPE_WORLD_H
+#define SIFT_COL_TEST_SCOPE_WORLD_H
 
 #include "postgres.h"
 
@@ -176,4 +176,4 @@ newest_desc(const void *a, const void *b)
 }
 
 #endif							/* SIFT_TESTING */
-#endif							/* SIFT_COL_TEST_SCOPE_V6_WORLD_H */
+#endif							/* SIFT_COL_TEST_SCOPE_WORLD_H */

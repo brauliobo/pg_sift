@@ -1,8 +1,8 @@
 /*
  * agg/jsonpath.h - the literals and the pieces of a jsonpath filter that the tests of the scan of an unnest are made of (agg/unnest/path.c)
  */
-#ifndef SIFT_AGG_V6_JSONPATH_H
-#define SIFT_AGG_V6_JSONPATH_H
+#ifndef SIFT_AGG_JSONPATH_H
+#define SIFT_AGG_JSONPATH_H
 
 #include "postgres.h"
 
@@ -43,4 +43,4 @@ func_args(Node *n)
 	return IsA(n, FuncExpr) ? ((FuncExpr *) n)->args : IsA(n, OpExpr) ? ((OpExpr *) n)->args : NIL;
 }
 
-#endif							/* SIFT_AGG_V6_JSONPATH_H */
+#endif							/* SIFT_AGG_JSONPATH_H */

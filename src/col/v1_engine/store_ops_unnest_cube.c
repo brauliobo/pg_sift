@@ -28,10 +28,10 @@ typedef struct UnCube
 	uint64		dims;			/* bit c: element column c is a dimension the statement reads */
 	MemoryContext cx;			/* the strings of a unit */
 	/* the unit in hand */
-	int			cdim[SIFT_V6_XELEM_COLS];	/* of each element column of dims the dimension of the rollup */
+	int			cdim[SIFT_AGG_XELEM_COLS];	/* of each element column of dims the dimension of the rollup */
 	int		   *meas;			/* of each aggregate the measure of the rollup it reads, ROWS_ONLY or DIM_COUNT */
 	V6Acc	   *acc;
-	SiftVec		ev[SIFT_V6_XELEM_COLS];	/* the element columns of a batch of tuples */
+	SiftVec		ev[SIFT_AGG_XELEM_COLS];	/* the element columns of a batch of tuples */
 	uint64		keep[SIFT_VEC_WORDS + 1];
 } UnCube;
 

@@ -64,7 +64,7 @@ cmp_op(Oid opno)
 	return 0;
 }
 
-/* The leaf of a column of the heap a clause tests; NULL for a virtual attribute (a leaf of a document, SIFT_V6_JLEAF_VATT and up), which no cube has as a dimension */
+/* The leaf of a column of the heap a clause tests; NULL for a virtual attribute (a leaf of a document, SIFT_AGG_JLEAF_VATT and up), which no cube has as a dimension */
 static const SiftSrcLeaf *
 qual_leaf(Relation host, const SiftSrcLayout *lay, int heap_att)
 {
@@ -84,7 +84,7 @@ static const SiftSrcLeaf *
 null_leaf(Relation host, const SiftSrcLayout *lay, int att)
 {
 	if (sift_v6_vatt_is_json(att))
-		return sift_v6_vatt_is_type(att) || sift_v6_vatt_is_held(att) || sift_v6_vatt_is_member(att) ? NULL : sift_v1_att_leaf(lay, SIFT_V6_JLEAF_VATT + sift_v6_vatt_leaf(att));
+		return sift_v6_vatt_is_type(att) || sift_v6_vatt_is_held(att) || sift_v6_vatt_is_member(att) ? NULL : sift_v1_att_leaf(lay, SIFT_AGG_JLEAF_VATT + sift_v6_vatt_leaf(att));
 	return qual_leaf(host, lay, att);
 }
 

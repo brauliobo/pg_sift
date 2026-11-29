@@ -2,8 +2,8 @@
  * agg/vet.h - the rows of a batch against the heap: a row of the index may be a version the heap does not show to the snapshot, so the rows of a page the visibility map has all-visible are kept
  * and every other is fetched (table_index_fetch_tuple), and a row the fetch does not find is dropped from the batch.
  */
-#ifndef SIFT_AGG_V6_VET_H
-#define SIFT_AGG_V6_VET_H
+#ifndef SIFT_AGG_VET_H
+#define SIFT_AGG_VET_H
 
 #include "postgres.h"
 
@@ -35,4 +35,4 @@ extern uint16 sift_v6_tid_mask(SiftV6Vet *v, uint64 lo, uint64 hi, const uint64 
 /* The heap row at the address into v->slot; false when the snapshot does not see it */
 extern bool sift_v6_vet_fetch(SiftV6Vet *v, uint64 addr);
 
-#endif							/* SIFT_AGG_V6_VET_H */
+#endif							/* SIFT_AGG_VET_H */

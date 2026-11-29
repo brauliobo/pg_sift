@@ -14,8 +14,8 @@
  * A part the projection stands for through an overlay (SPS_OVERLAY) is read with the addresses its deletion vector has dead for the snapshot and its partition's pending deletes left out.
  * A statement that holds the leading sort column to a list (k0 = ANY (..)) reads one sought stream of every part for each value and merges the streams in the order of the statement.
  */
-#ifndef SIFT_COL_F2_V6_PROJ_SORT_EXEC_H
-#define SIFT_COL_F2_V6_PROJ_SORT_EXEC_H
+#ifndef SIFT_COL_F2_AGG_PROJ_SORT_EXEC_H
+#define SIFT_COL_F2_AGG_PROJ_SORT_EXEC_H
 
 #include "col/f2/agg/proj/host.h"
 #include "col/f2/agg/proj/proj.h"
@@ -51,4 +51,4 @@ extern SiftV6SortStats sift_v6_proj_sort_stats(const SiftV6SortScan *s);
 
 extern void sift_v6_proj_sort_end(SiftV6SortScan *s);
 
-#endif							/* SIFT_COL_F2_V6_PROJ_SORT_EXEC_H */
+#endif							/* SIFT_COL_F2_AGG_PROJ_SORT_EXEC_H */

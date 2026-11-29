@@ -1,11 +1,11 @@
 /*
  * agg/cost/card.h - the cardinality of a scan of an index of format major 2 from the statistics its parts folded (agg/cost/card_est.h), for the planner: the WHERE clauses of the
  * relation become the predicates of the estimator (integer, date and timestamp columns compared with constants or with an array of constants, IS [NOT] NULL), the others keep
- * PostgreSQL's own selectivity. The estimate replaces PostgreSQL's only when it is trusted (SIFT_V6_CARD_TRUST), and never for a relation that row security or a security barrier applies
+ * PostgreSQL's own selectivity. The estimate replaces PostgreSQL's only when it is trusted (SIFT_AGG_CARD_TRUST), and never for a relation that row security or a security barrier applies
  * to: its counts are those of every tenant, and the rows of a plan are visible in EXPLAIN. A parameter of a generic plan is no predicate: its value is not known, so it proves nothing.
  */
-#ifndef SIFT_AGG_V6_CARD_H
-#define SIFT_AGG_V6_CARD_H
+#ifndef SIFT_AGG_COST_CARD_H
+#define SIFT_AGG_COST_CARD_H
 
 #include "postgres.h"
 
@@ -15,7 +15,7 @@
 #include "agg/cost/card_est.h"
 #include "agg/engine.h"
 
-#define SIFT_V6_CARD_TRUST	0.5
+#define SIFT_AGG_CARD_TRUST	0.5
 
 /* The clauses of a relation as the estimator's query: preds and vals are its storage; rest holds the clauses no predicate describes */
 typedef struct SiftV6CardQuery
@@ -68,10 +68,10 @@ extern double sift_v6_join_key_share(PlannerInfo *root, RelOptInfo *fact, const 
 
 extern double sift_v6_card_group_estimate(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, List *group_exprs, double rows);
 /* the bytes a record of a row the groups spill takes: its length and set, then a tag, a header and the value of each key and aggregate (agg/group/rows.c) */
-#define SIFT_V6_SPILL_ROW_FIXED		5
-#define SIFT_V6_SPILL_VALUE_BYTES	12
+#define SIFT_AGG_SPILL_ROW_FIXED		5
+#define SIFT_AGG_SPILL_VALUE_BYTES	12
 /* the bytes the table of the groups takes for each group it holds, over those of its slot and accumulators: a capacity of a power of two filled to 7/8, and the old table while it doubles */
-#define SIFT_V6_GROUP_HEADROOM		1.75
+#define SIFT_AGG_GROUP_HEADROOM		1.75
 /* What the scan pays for the spill of the groups that do not fit the memory of a hash aggregate, priced as PostgreSQL prices its own; *need_bytes: the bytes of the groups */
 extern Cost sift_v6_group_spill_cost(const SiftV6Spec *spec, double groups, double rows, double *need_bytes);
 extern void sift_v6_agg_cost(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftV6Spec *spec, double groups, Cost *startup, Cost *total);
@@ -152,4 +152,4 @@ extern double sift_v6_table_prune(PlannerInfo *root, Index relid, const List *cl
 /* The share of the granules of the sift_col index ix the clauses (RestrictInfos of rel) leave: the zones of its sampled granules, its TID envelopes and its lead key */
 extern double sift_v6_index_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, List *clauses);
 
-#endif							/* SIFT_AGG_V6_CARD_H */
+#endif							/* SIFT_AGG_COST_CARD_H */

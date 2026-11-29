@@ -1,11 +1,11 @@
 /*
  * agg/par/dist.h - COUNT(DISTINCT integer column) in the parallel Sift Aggregate, with the flat sets of the serial run (v6_distinct_u64.h) on both sides of the partitions: a participant folds the values of
- * its rows into the flat set of its own state (no per-row call, no hash of bytes), hands the values it holds to the partitions as records of V6REC_DIST_INT routed by the hash of their group (of the
+ * its rows into the flat set of its own state (no per-row call, no hash of bytes), hands the values it holds to the partitions as records of AGGREC_DIST_INT routed by the hash of their group (of the
  * value, for a query of no keys), and the owner of a partition adds the records of each aggregate to a flat set of its own, which the group of the owner then finishes as a serial run does. Every
  * value of a group reaches the one partition that owns the group, so the count of each group is final there and no set of one participant is merged into another's.
  */
-#ifndef SIFT_AGG_V6_PAR_DIST_H
-#define SIFT_AGG_V6_PAR_DIST_H
+#ifndef SIFT_AGG_PAR_DIST_H
+#define SIFT_AGG_PAR_DIST_H
 
 #include "postgres.h"
 
@@ -35,7 +35,7 @@ extern void sift_v6_par_dist_export(SiftV6ParDistOut *o, SiftV6RecPut put, void 
 typedef struct SiftV6ParDist SiftV6ParDist;
 
 extern SiftV6ParDist *sift_v6_par_dist_new(SiftV6Group *g);
-/* Takes the record rec (V6REC_DIST_INT) */
+/* Takes the record rec (AGGREC_DIST_INT) */
 extern void sift_v6_par_dist_add(SiftV6ParDist *d, const uint8 *rec);
 /* The records taken so far are in the sets of the state (the group's finish takes the counts from there) */
 extern void sift_v6_par_dist_flush(SiftV6ParDist *d);
@@ -47,4 +47,4 @@ extern void sift_v6_par_dist_reset(SiftV6ParDist *d);
 /* a record that does not fit a chunk of the partitions is an error that names the way out */
 extern void sift_v6_par_check_record_size(uint32 rlen);
 
-#endif							/* SIFT_AGG_V6_PAR_DIST_H */
+#endif							/* SIFT_AGG_PAR_DIST_H */

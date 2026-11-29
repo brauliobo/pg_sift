@@ -9,8 +9,8 @@
  * takes of the rows of the pass those that its own quals not common to all arms allow (agg/fuse/keys.h).
  * The arms of a statement are kept in a registry of the executor state of the statement, which goes with the memory of the query.
  */
-#ifndef SIFT_AGG_V6_FUSE_H
-#define SIFT_AGG_V6_FUSE_H
+#ifndef SIFT_AGG_FUSE_FUSE_H
+#define SIFT_AGG_FUSE_FUSE_H
 
 #include "postgres.h"
 
@@ -23,7 +23,7 @@
 struct SiftV6Spec;
 struct SiftV6QualSet;
 
-#define SIFT_V6_FUSE_MAX_ARMS	16
+#define SIFT_AGG_FUSE_MAX_ARMS	16
 
 struct SiftV6FuseCohort;
 
@@ -53,7 +53,7 @@ typedef struct SiftV6FuseArm
 typedef struct SiftV6FuseCohort
 {
 	int			narms;
-	SiftV6FuseArm *arms[SIFT_V6_FUSE_MAX_ARMS];	/* the leader first */
+	SiftV6FuseArm *arms[SIFT_AGG_FUSE_MAX_ARMS];	/* the leader first */
 	bool		same_keys;		/* every arm has the scan keys of the leader */
 	SiftF2KeySet union_keys;
 	SiftF2TimeWin union_time;
@@ -108,4 +108,4 @@ typedef struct SiftV6FuseOps
 
 extern int	sift_v6_fuse_dispatch(SiftV6FuseCohort *c, const SiftV6FuseOps *ops, void *ctx, const uint64 *live, uint16 n_live);
 
-#endif							/* SIFT_AGG_V6_FUSE_H */
+#endif							/* SIFT_AGG_FUSE_FUSE_H */

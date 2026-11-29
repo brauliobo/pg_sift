@@ -93,7 +93,7 @@ sift_v6_par_dsm_init(void *raw, dsm_segment *seg, const SiftV6ParShape *sh, cons
 	memset(h, 0, sizeof(*h));
 	lay_out(sh, h);
 	memset((char *) h + h->plain_off, 0, h->lookup_off - h->plain_off);
-	h->magic = SIFT_V6_PAR_DSM_MAGIC;
+	h->magic = SIFT_AGG_PAR_DSM_MAGIC;
 	h->strategy = (uint16) sh->strategy;
 	h->nworkers_planned = (uint16) sh->nworkers;
 	h->n_parts = sh->n_parts;

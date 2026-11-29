@@ -7,8 +7,8 @@
  * makes the next statement read the plan again. What the plan reads is part of what an entry stands for: the table, the user, the columns and the filters of the scan.
  * A table under row level security, a filter that is not immutable or takes a parameter, and any plan but a plain scan of one table are not kept.
  */
-#ifndef SIFT_AGG_V6_DIM_CACHE_H
-#define SIFT_AGG_V6_DIM_CACHE_H
+#ifndef SIFT_AGG_DIM_CACHE_H
+#define SIFT_AGG_DIM_CACHE_H
 
 #include "postgres.h"
 
@@ -30,4 +30,4 @@ extern bool sift_dimcache_keep(SiftDimTry *t, const SiftStarDim *dim);
 /* The table every row of which the plan ps reads, with no filter, and the column of it that column col of its output is (*att 0: an expression); NULL for any other plan */
 extern Relation sift_dimcache_whole_table(PlanState *ps, int col, AttrNumber *att);
 
-#endif							/* SIFT_AGG_V6_DIM_CACHE_H */
+#endif							/* SIFT_AGG_DIM_CACHE_H */

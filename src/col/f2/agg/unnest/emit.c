@@ -65,7 +65,7 @@ arith_pairs(UnRun *u, int k, uint32 m)
 static void
 pg_pairs(UnRun *u, int k)
 {
-	const SiftVec *in[SIFT_V6_MAX_COLS];
+	const SiftVec *in[SIFT_AGG_MAX_COLS];
 	const int	nin = u->pg[k]->nin;
 
 	for (int c = 0; c < nin; c++)
@@ -324,7 +324,7 @@ emit_late_row(UnRun *u, const SiftVec *fact, const SiftVec *ev, uint32 row, Erro
 static void
 heap_pairs(UnRun *u, const SiftVec *fact, uint32 row)
 {
-	SiftVec		ev[SIFT_V6_XELEM_COLS] = {0};
+	SiftVec		ev[SIFT_AGG_XELEM_COLS] = {0};
 	HeapElems	h;
 	uint32		kept = 0;
 	uint32		nel;
@@ -379,7 +379,7 @@ heap_outer(UnRun *u, int k, int c, HeapCell *cell, uint64 *valid)
 {
 	const Oid	type = u->x->test[k].cmp[c].outer_type;
 	bool		isnull;
-	const Datum d = slot_getattr(u->vet.slot, u->outer_att[k * SIFT_V6_XCMPS + c], &isnull);
+	const Datum d = slot_getattr(u->vet.slot, u->outer_att[k * SIFT_AGG_XCMPS + c], &isnull);
 
 	*valid = !isnull;
 	if (!isnull)
@@ -394,9 +394,9 @@ heap_outer(UnRun *u, int k, int c, HeapCell *cell, uint64 *valid)
 
 /* the tests of stream s of the heap row that its elements decide (an EXISTS): the elements the function gives, a chunk at a time; the error of a function the join's conditions alone read is *err */
 static void
-heap_stream_flags(UnRun *u, int s, const bool *elems, SiftVec (*outer)[SIFT_V6_XCMPS], bool *yes, ErrorData **err)
+heap_stream_flags(UnRun *u, int s, const bool *elems, SiftVec (*outer)[SIFT_AGG_XCMPS], bool *yes, ErrorData **err)
 {
-	SiftVec		ev[SIFT_V6_XELEM_COLS] = {0};
+	SiftVec		ev[SIFT_AGG_XELEM_COLS] = {0};
 	HeapElems	h;
 	uint32		nel;
 
@@ -417,11 +417,11 @@ heap_stream_flags(UnRun *u, int s, const bool *elems, SiftVec (*outer)[SIFT_V6_X
 static void
 heap_flags(UnRun *u, bool *yes, bool *known, ErrorData **err)
 {
-	SiftVec		outer[SIFT_V6_XTESTS][SIFT_V6_XCMPS];
-	HeapCell	cell[SIFT_V6_XTESTS][SIFT_V6_XCMPS];
-	uint64		valid[SIFT_V6_XTESTS][SIFT_V6_XCMPS];
-	bool		elems[SIFT_V6_XTESTS] = {0};
-	bool		streams[SIFT_V6_XSTREAMS] = {0};
+	SiftVec		outer[SIFT_AGG_XTESTS][SIFT_AGG_XCMPS];
+	HeapCell	cell[SIFT_AGG_XTESTS][SIFT_AGG_XCMPS];
+	uint64		valid[SIFT_AGG_XTESTS][SIFT_AGG_XCMPS];
+	bool		elems[SIFT_AGG_XTESTS] = {0};
+	bool		streams[SIFT_AGG_XSTREAMS] = {0};
 
 	for (int k = 0; k < u->ntests; k++)
 	{
@@ -457,11 +457,11 @@ void
 sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row)
 {
 	MemoryContext old = MemoryContextSwitchTo(u->rmt.root_cx);
-	bool		yes[SIFT_V6_XTESTS],
-				known[SIFT_V6_XTESTS];
+	bool		yes[SIFT_AGG_XTESTS],
+				known[SIFT_AGG_XTESTS];
 	bool		kept = heap_row_kept(u, tid, row);
 	ErrorData  *err = NULL;
-	SiftVec		none[SIFT_V6_XELEM_COLS] = {0};
+	SiftVec		none[SIFT_AGG_XELEM_COLS] = {0};
 
 	if (kept)
 		heap_flags(u, yes, known, &err);

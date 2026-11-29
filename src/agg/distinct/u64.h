@@ -3,8 +3,8 @@
  * where the generic set of v6_distinct.h pays a record, a hash and a partition for each value. The set is held
  * to a budget: sift_du64_add stops at the value whose growth would pass it, and the caller moves the values to the generic set (sift_du64_each), which spills.
  */
-#ifndef SIFT_AGG_V6_DISTINCT_U64_H
-#define SIFT_AGG_V6_DISTINCT_U64_H
+#ifndef SIFT_AGG_DISTINCT_U64_H
+#define SIFT_AGG_DISTINCT_U64_H
 
 #include "postgres.h"
 
@@ -83,4 +83,4 @@ extern void sift_du64g_pairs(SiftDu64G *d, SiftDu64GPair fn, void *arg);
 extern uint64 sift_du64g_bytes(const SiftDu64G *d);
 extern void sift_du64g_free(SiftDu64G *d);
 
-#endif							/* SIFT_AGG_V6_DISTINCT_U64_H */
+#endif							/* SIFT_AGG_DISTINCT_U64_H */

@@ -38,14 +38,14 @@
 
 /* ---- the leaves a scan decodes as they are stored ---- */
 
-/* the leaf of a key of a document that att names (SIFT_V6_JLEAF_VATT + the leaf); NULL for an attribute of the index or a virtual one of a key (its type, its text...) */
+/* the leaf of a key of a document that att names (SIFT_AGG_JLEAF_VATT + the leaf); NULL for an attribute of the index or a virtual one of a key (its type, its text...) */
 static const SiftSrcLeaf *
 doc_leaf(const SiftSrcLayout *lay, int att)
 {
-	if (att < SIFT_V6_JLEAF_VATT || sift_v6_vatt_is_json(att))
+	if (att < SIFT_AGG_JLEAF_VATT || sift_v6_vatt_is_json(att))
 		return NULL;
-	SIFT_INVARIANT(att - SIFT_V6_JLEAF_VATT < lay->nleaves, "sift: attribute %d names leaf %d of a layout of %d leaves", att, att - SIFT_V6_JLEAF_VATT, lay->nleaves);
-	return &lay->leaf[att - SIFT_V6_JLEAF_VATT];
+	SIFT_INVARIANT(att - SIFT_AGG_JLEAF_VATT < lay->nleaves, "sift: attribute %d names leaf %d of a layout of %d leaves", att, att - SIFT_AGG_JLEAF_VATT, lay->nleaves);
+	return &lay->leaf[att - SIFT_AGG_JLEAF_VATT];
 }
 
 /* the leaf of attribute att when it is the only one (the lanes of a wide value, which have no type, are its head's): a scalar of the attribute itself, none for a document, a declared path or a list */
@@ -54,7 +54,7 @@ sift_v1_att_leaf(const SiftSrcLayout *lay, int att)
 {
 	const SiftSrcLeaf *found = NULL;
 
-	if (att >= SIFT_V6_JLEAF_VATT)
+	if (att >= SIFT_AGG_JLEAF_VATT)
 	{
 		found = doc_leaf(lay, att);
 		return found != NULL && found->parent < 0 ? found : NULL;
@@ -311,7 +311,7 @@ leaf_complete(const SiftV1Rel *r, bool is_table, int att, const SiftSrcLeaf *l)
 {
 	SiftSrcStats st;
 
-	if (att >= SIFT_V6_JLEAF_VATT)
+	if (att >= SIFT_AGG_JLEAF_VATT)
 		return true;
 	sift_v1_reader_of(is_table)->stats(r->rel, &st);
 	return !st.ovf[l->id];
@@ -722,7 +722,7 @@ bind_doc(SiftV1Src *s, int i)
 	alloc_column(s, i, sizeof(Datum));
 }
 
-/* the JSON type of a key of a document (SIFT_V6_JTYPE_VATT + the leaf of the key) and whether a document has the key (SIFT_V6_JPRES_VATT + the leaf) are columns of the input of their own */
+/* the JSON type of a key of a document (SIFT_AGG_JTYPE_VATT + the leaf of the key) and whether a document has the key (SIFT_AGG_JPRES_VATT + the leaf) are columns of the input of their own */
 static void
 bind_type(SiftV1Src *s, int i)
 {
@@ -745,7 +745,7 @@ static void
 bind_member(SiftV1Src *s, int i)
 {
 	const SiftV6InCol *c = &s->in.col[i];
-	SiftV1Member *m = sift_v1_member_new(s->cx, s->lay, c->attno - SIFT_V6_JLEAF_VATT, c->path);
+	SiftV1Member *m = sift_v1_member_new(s->cx, s->lay, c->attno - SIFT_AGG_JLEAF_VATT, c->path);
 
 	for (int part = 0; part < 3; part++)
 		sift_v1_member_bind(m, part, read_slot(s, &s->lay->leaf[sift_v1_member_leaf(m, part)]));
@@ -759,11 +759,11 @@ bind_column(SiftV1Src *s, int i)
 {
 	SiftV6InCol *c = &s->in.col[i];
 	const bool	held = sift_v6_vatt_is_held(c->attno);
-	const int	att = held ? SIFT_V6_JLEAF_VATT + sift_v6_vatt_leaf(c->attno) : c->attno;
+	const int	att = held ? SIFT_AGG_JLEAF_VATT + sift_v6_vatt_leaf(c->attno) : c->attno;
 	const SiftSrcLeaf *l;
 	size_t		width;
 
-	if (c->path != NIL && s->lay->leaf[c->attno - SIFT_V6_JLEAF_VATT].parent >= 0)
+	if (c->path != NIL && s->lay->leaf[c->attno - SIFT_AGG_JLEAF_VATT].parent >= 0)
 	{
 		bind_member(s, i);
 		return;
@@ -792,7 +792,7 @@ bind_column(SiftV1Src *s, int i)
 	alloc_column(s, i, width);
 	if (held)
 		s->jkind[i] = SIFT_V1_JSON_HELD;
-	else if (att >= SIFT_V6_JLEAF_VATT)
+	else if (att >= SIFT_AGG_JLEAF_VATT)
 	{
 		s->jkind[i] = SIFT_V1_JSON_VALUE;
 		s->jatt[i] = sift_v1_att_heap_column(s->lay, l->attno);
@@ -814,7 +814,7 @@ bind_columns(SiftV1Src *s)
 {
 	s->score_col = -1;
 	for (int i = 0; i < s->in.ncols; i++)
-		if (s->in.col[i].attno == SIFT_V6_SCORE_ATTNO)
+		if (s->in.col[i].attno == SIFT_AGG_SCORE_ATTNO)
 			bind_score(s, i);
 		else
 			bind_column(s, i);

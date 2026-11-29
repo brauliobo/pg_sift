@@ -4,10 +4,10 @@
  *
  * One reusable virtual slot (TTSOpsVirtual) takes the columns of the row, one dedicated ExprContext takes everything the evaluation allocates: its per-tuple memory is reset once for each batch of
  * SIFT_VEC_LEN rows, not for each row, so that the Datums of the batch (a text result a string view points into) stay valid until the batch is folded and nothing leaks past it. The expression
- * is over Vars of varno SIFT_V6_PGX_RELID whose varattno k is the k-th input (1-based).
+ * is over Vars of varno SIFT_AGG_PGX_RELID whose varattno k is the k-th input (1-based).
  */
-#ifndef SIFT_AGG_V6_PG_EXPR_H
-#define SIFT_AGG_V6_PG_EXPR_H
+#ifndef SIFT_AGG_EXPR_PG_H
+#define SIFT_AGG_EXPR_PG_H
 
 #include "postgres.h"
 
@@ -20,7 +20,7 @@
 #include "agg/qual/step.h"
 #include "agg/plan/rewrite.h"
 
-#define SIFT_V6_PGX_RELID		1
+#define SIFT_AGG_PGX_RELID		1
 
 /* An input of the expression: the PostgreSQL type of its column and, for a numeric the scan holds as scaled integers, the digits after the point */
 typedef struct SiftV6PgIn
@@ -41,7 +41,7 @@ typedef struct SiftV6PgExpr
 	ExprContext *econtext;
 	TupleTableSlot *slot;
 	int			nin;
-	SiftV6PgIn	in[SIFT_V6_MAX_COLS];
+	SiftV6PgIn	in[SIFT_AGG_MAX_COLS];
 	SiftV6Step	step;			/* an expression of the calendar step of its one timestamp input (agg/qual/step.h): evaluated for the first row of each run of one step */
 	Datum		vals[SIFT_VEC_LEN];
 	bool		isnull[SIFT_VEC_LEN];
@@ -75,7 +75,7 @@ extern void sift_v6_pgexpr_derive(SiftV6PgExpr *x, const SiftVec *const *in, con
 extern SiftV6PgExpr *sift_v6_pgexpr_bind(MemoryContext cx, const SiftV6Spec *s, const SiftV6Derive *d, SiftV6BqCol col, void *arg, const SiftVec **in);
 
 /*
- * The derivation of a key or an argument the scan evaluates with these: e is an expression (not a column) of at most SIFT_V6_MAX_COLS columns of the range table entry relid, each one a
+ * The derivation of a key or an argument the scan evaluates with these: e is an expression (not a column) of at most SIFT_AGG_MAX_COLS columns of the range table entry relid, each one a
  * column rs resolves, and PostgreSQL can run it as it is (sift_v6_pgexpr_plan_ok of root). d is SVD_PG_EXPR with the first column as its source and the place of its item in *items as aux, *restype the base type of
  * the result. An item is the renumbered expression and the ints (result type, then attno, type and scale of each column).
  */
@@ -86,7 +86,7 @@ typedef struct SiftV6PgItem
 	Expr	   *expr;
 	Oid			restype;
 	int			nin;
-	SiftV6Col	col[SIFT_V6_MAX_COLS];
+	SiftV6Col	col[SIFT_AGG_MAX_COLS];
 } SiftV6PgItem;
 
 /* The evaluator of derivation d of item it whose inputs are pin: the one the node prepared when the expression needs the executor, else one of its own in cx */
@@ -108,9 +108,9 @@ extern bool sift_v6_spec_pg_reads(const SiftV6Spec *s);
 /* The columns the derivations of the spec read, the room the scan's column array needs for them */
 extern int	sift_v6_spec_pg_inputs(const SiftV6Spec *s);
 
-/* The Vars of e of the range table entries relid and elem_relid (0: none), each once in the order met: their attnos and types; false when there are more than SIFT_V6_MAX_COLS or e names a column of another range table entry */
+/* The Vars of e of the range table entries relid and elem_relid (0: none), each once in the order met: their attnos and types; false when there are more than SIFT_AGG_MAX_COLS or e names a column of another range table entry */
 extern bool sift_v6_pgexpr_vars(const Expr *e, Index relid, Index elem_relid, List **vars);
-/* A copy of e whose Vars of relid and elem_relid are the Vars of SIFT_V6_PGX_RELID numbered by their place in vars (as sift_v6_pgexpr_vars found them) */
+/* A copy of e whose Vars of relid and elem_relid are the Vars of SIFT_AGG_PGX_RELID numbered by their place in vars (as sift_v6_pgexpr_vars found them) */
 extern Expr *sift_v6_pgexpr_renumber(const Expr *e, Index relid, Index elem_relid, const List *vars);
 
-#endif							/* SIFT_AGG_V6_PG_EXPR_H */
+#endif							/* SIFT_AGG_EXPR_PG_H */

@@ -2,8 +2,8 @@
  * agg/par/run_int.h - what agg/par/run.c shares with the operators it runs (run_group.c, run_distinct.c, run_rows.c): the shape of a statement, the rows of a granule that a thread decodes, and
  * the table of the kinds.
  */
-#ifndef SIFT_AGG_V6_PAR_RUN_INT_H
-#define SIFT_AGG_V6_PAR_RUN_INT_H
+#ifndef SIFT_AGG_PAR_RUN_INT_H
+#define SIFT_AGG_PAR_RUN_INT_H
 
 #include "postgres.h"
 
@@ -17,7 +17,7 @@
 #include "core/par/pin.h"
 
 #define PAR_SIGN_FLIP	(UINT64CONST(1) << 63)
-#define PAR_LEAVES_MAX	(SIFT_PAR_GROUP_MAX_KEYS * (1 + SIFT_V6_MAX_CASE) + SIFT_PAR_GROUP_MAX_SUM + SIFT_V6_MAX_KEYS)
+#define PAR_LEAVES_MAX	(SIFT_PAR_GROUP_MAX_KEYS * (1 + SIFT_AGG_MAX_CASE) + SIFT_PAR_GROUP_MAX_SUM + SIFT_AGG_MAX_KEYS)
 
 struct ParKind;
 
@@ -167,4 +167,4 @@ par_has_null(const ParLoad *ld, const ColView *cv)
 	return any != 0;
 }
 
-#endif							/* SIFT_AGG_V6_PAR_RUN_INT_H */
+#endif							/* SIFT_AGG_PAR_RUN_INT_H */

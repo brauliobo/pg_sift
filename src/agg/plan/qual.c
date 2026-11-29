@@ -233,7 +233,7 @@ sift_v6_doc_present_var(const V6Plan *p, const Expr *doc, int *att)
 
 	if (p->is_table || p->colrel == NULL || !doc_presence_ok(p) || !sift_v6_json_doc_att(&rel, doc, att) || (leaf = present_leaf(p, *att)) < 0)
 		return NULL;
-	return makeVar(p->rel->relid, SIFT_V6_JHELD_VATT + leaf, INT8OID, -1, InvalidOid, 0);
+	return makeVar(p->rel->relid, SIFT_AGG_JHELD_VATT + leaf, INT8OID, -1, InvalidOid, 0);
 }
 
 /*
@@ -244,7 +244,7 @@ static Expr *
 present_null_test(V6Plan *p, NullTest *nt, int att, int leaf)
 {
 	NullTest   *q = copyObject(nt);
-	Var		   *present = makeVar(p->rel->relid, SIFT_V6_JHELD_VATT + leaf, INT8OID, -1, InvalidOid, 0);
+	Var		   *present = makeVar(p->rel->relid, SIFT_AGG_JHELD_VATT + leaf, INT8OID, -1, InvalidOid, 0);
 	SiftV6Col	col;
 
 	if (p->in_filter && !key_column(p, (Expr *) present, false, &col))
@@ -264,8 +264,8 @@ doc_present_of(V6Plan *p, const NullTest *nt, int *att, int *leaf)
 		return false;
 	if (v->vartype == JSONBOID)
 		return sift_v6_json_doc_att(&rel, nt->arg, att) && (*leaf = present_leaf(p, *att)) >= 0;
-	*leaf = v->varattno - SIFT_V6_JHELD_VATT;
-	if (v->varattno < SIFT_V6_JHELD_VATT || *leaf >= p->colrel->schema->ncols || !sift_col_def_is_present(&p->colrel->schema->cols[*leaf]))
+	*leaf = v->varattno - SIFT_AGG_JHELD_VATT;
+	if (v->varattno < SIFT_AGG_JHELD_VATT || *leaf >= p->colrel->schema->ncols || !sift_col_def_is_present(&p->colrel->schema->cols[*leaf]))
 		return false;
 	*att = p->colrel->schema->cols[*leaf].attno;
 	return true;
@@ -394,7 +394,7 @@ batch_clause(V6Plan *p, Expr *where)
 		sift_v6_input_init_info(&in, p->index);
 	clause = sift_v6_unnest_length_vars(p, sift_v6_plan_json_test(p, where, true));
 	clause = (Expr *) chosen_alternatives((Node *) clause, &rows);
-	ChangeVarNodes((Node *) clause, p->rel->relid, SIFT_V6_BQ_RELID, 0);
+	ChangeVarNodes((Node *) clause, p->rel->relid, SIFT_AGG_BQ_RELID, 0);
 	if (!sift_v6_bq_plan_ok(p->root, &in, clause))
 		return false;
 	p->spec.vqual = lappend(p->spec.vqual, clause);

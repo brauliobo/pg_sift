@@ -7,8 +7,8 @@
  * at a time, which it takes as the batches of a scan. A partition whose table fills up can freeze it and split the remaining rows again. When the retained states grow after freezing,
  * spill their states and drain the remaining row partitions into that spill before emitting groups.
  */
-#ifndef SIFT_AGG_V6_GROUP_ROWS_H
-#define SIFT_AGG_V6_GROUP_ROWS_H
+#ifndef SIFT_AGG_GROUP_ROWS_H
+#define SIFT_AGG_GROUP_ROWS_H
 
 #include "agg/group/int.h"
 
@@ -29,4 +29,4 @@ extern void v6g_rows_free(SiftV6Group *g);
 /* the rows sent to the partitions and their bytes, added to *puts and *bytes */
 extern void v6g_rows_stats(const SiftV6Group *g, uint64 *puts, uint64 *bytes);
 
-#endif							/* SIFT_AGG_V6_GROUP_ROWS_H */
+#endif							/* SIFT_AGG_GROUP_ROWS_H */

@@ -244,7 +244,7 @@ v6_mode_finish(V6Gen *gen, V6GenAgg *ga, V6Acc **accs, uint32 nsid)
 
 		Assert(acc != NULL && best[sid] != 0);
 		acc->v0 = (uint64) datumCopy(m->entry[best[sid] - 1].value, m->typbyval, m->typlen);
-		acc->n = (acc->n & V6GEN_INIT) | V6GEN_DONE;
+		acc->n = (acc->n & AGGGEN_INIT) | AGGGEN_DONE;
 	}
 	MemoryContextSwitchTo(old);
 	pfree(best);

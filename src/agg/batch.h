@@ -1,8 +1,8 @@
 /*
  * agg/batch.h - the active rows of a SiftBatchSel as a loop: its selection vector when it has one, every row when all are active, else the set bits of its mask, in increasing row order.
  */
-#ifndef SIFT_AGG_V6_BATCH_H
-#define SIFT_AGG_V6_BATCH_H
+#ifndef SIFT_AGG_BATCH_H
+#define SIFT_AGG_BATCH_H
 
 #include "core/host.h"
 
@@ -90,4 +90,4 @@ sift_vec_state_put(uint64 *valid, uint64 *nan, uint32 i, uint8 state)
 	nan[i >> 6] |= (uint64) (state == SIFT_CELL_STATE_NAN) << (i & 63);
 }
 
-#endif							/* SIFT_AGG_V6_BATCH_H */
+#endif							/* SIFT_AGG_BATCH_H */

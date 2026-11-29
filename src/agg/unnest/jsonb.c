@@ -112,7 +112,7 @@ sift_v6_unnest_rte_col(SiftV6ElemRte *rte, const char *name, Oid type, bool kind
 			return at;
 		at++;
 	}
-	if (at == SIFT_V6_XELEM_COLS)
+	if (at == SIFT_AGG_XELEM_COLS)
 		return -1;
 	rte->names = lappend(rte->names, makeString(pstrdup(name)));
 	rte->types = lappend_oid(rte->types, type);
@@ -153,7 +153,7 @@ sift_v6_unnest_rte_function(const RangeTblFunction *rtf, const Expr *v, SiftV6El
 		out->fn = fe->funcid == F_JSONB_EACH ? SV6E_EACH : SV6E_EACH_TEXT;
 		return vartype == JSONBOID && rtf->funccolcount == 2;
 	}
-	if (fe->funcid != F_JSONB_TO_RECORDSET || vartype != JSONBOID || rtf->funccolcount < 1 || rtf->funccolcount > SIFT_V6_XELEM_COLS)
+	if (fe->funcid != F_JSONB_TO_RECORDSET || vartype != JSONBOID || rtf->funccolcount < 1 || rtf->funccolcount > SIFT_AGG_XELEM_COLS)
 		return false;
 	out->fn = SV6E_RECORDSET;
 	out->names = rtf->funccolnames;
@@ -574,7 +574,7 @@ present_column(V6Plan *p, SiftV6Col *out)
 		at++;
 	if (at == el->ncols)
 	{
-		if (el->ncols == SIFT_V6_XELEM_COLS)
+		if (el->ncols == SIFT_AGG_XELEM_COLS)
 			return false;
 		el->col_leaf[at] = el->col_leaf[0];
 		el->col_type[at] = INT8OID;
@@ -618,9 +618,9 @@ sift_v6_unnest_column(V6Plan *p, const Expr *e, SiftV6Col *out)
 
 	if (p->elem_rel == NULL || el == NULL)
 		return false;
-	if (IsA(e, Var) && v->varno == p->elem_rel->relid && v->varattno == SIFT_V6_ELEM_PRESENT)
+	if (IsA(e, Var) && v->varno == p->elem_rel->relid && v->varattno == SIFT_AGG_ELEM_PRESENT)
 		return present_column(p, out);
-	if (IsA(e, Var) && v->varno == p->elem_rel->relid && v->varattno >= SIFT_V6_ELEM_VATT)
+	if (IsA(e, Var) && v->varno == p->elem_rel->relid && v->varattno >= SIFT_AGG_ELEM_VATT)
 	{
 		*out = sift_v6_elem_vatt_col(v->varattno, v->vartype);
 		return out->src == SV6SRC_ELEM && out->slot < el->ncols && el->col_type[out->slot] == v->vartype;
@@ -664,9 +664,9 @@ sift_v6_unnest_month_key(V6Plan *p, const Expr *e, SiftV6Col *k)
 SiftV6Col
 sift_v6_elem_vatt_col(int attno, Oid typid)
 {
-	const bool	elem = attno >= SIFT_V6_ELEM_VATT && attno < SIFT_V6_ELEM_VATT + SIFT_V6_XELEM_COLS;
+	const bool	elem = attno >= SIFT_AGG_ELEM_VATT && attno < SIFT_AGG_ELEM_VATT + SIFT_AGG_XELEM_COLS;
 
-	return (SiftV6Col) {.attno = attno,.typid = typid,.src = elem ? SV6SRC_ELEM : SV6SRC_ATTR,.slot = elem ? attno - SIFT_V6_ELEM_VATT : 0};
+	return (SiftV6Col) {.attno = attno,.typid = typid,.src = elem ? SV6SRC_ELEM : SV6SRC_ATTR,.slot = elem ? attno - SIFT_AGG_ELEM_VATT : 0};
 }
 
 /* ---- the document of a row the leaves cannot hold ---- */

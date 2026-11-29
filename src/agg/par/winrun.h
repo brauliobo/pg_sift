@@ -10,8 +10,8 @@
  * What the threads do not run stays with the serial node, which gives the same rows: a function or a column type of agg/window.c that par/winpart.h has not (numeric and text columns, the average of an
  * int8, a top-K of each partition), the windows that need no sort (the parts are in the order of the window), and a backend that has no threads.
  */
-#ifndef SIFT_AGG_V6_PAR_WINRUN_H
-#define SIFT_AGG_V6_PAR_WINRUN_H
+#ifndef SIFT_AGG_PAR_WINRUN_H
+#define SIFT_AGG_PAR_WINRUN_H
 
 #include "agg/win/window.h"
 #include "agg/win/carry.h"
@@ -26,4 +26,4 @@ extern bool sift_v6_par_win_wanted(const SiftV6WindowSpec *spec, const SiftV6Inp
 extern int	sift_v6_par_win_run(MemoryContext cx, const SiftV6WindowSpec *spec, const SiftV6Input *in, SiftV6Source *src, SiftWinCarry *carry, SiftV6ParWinEmit emit, void *emit_arg,
 								SiftWinStats *stats);
 
-#endif							/* SIFT_AGG_V6_PAR_WINRUN_H */
+#endif							/* SIFT_AGG_PAR_WINRUN_H */

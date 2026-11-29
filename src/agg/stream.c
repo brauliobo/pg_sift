@@ -114,7 +114,7 @@ filter_slot(SiftV6StreamSpec *s, const Node *f)
 	for (int i = 0; i < s->nfilters; i++)
 		if (equal(s->filter[i], f))
 			return i;
-	if (s->nfilters == SIFT_V6_STREAM_MAX_FILTERS)
+	if (s->nfilters == SIFT_AGG_STREAM_MAX_FILTERS)
 		return -2;
 	s->filter[s->nfilters] = f;
 	return s->nfilters++;
@@ -142,7 +142,7 @@ add_agg(SiftV6Input *in, const Aggref *a, SiftV6StreamSpec *s)
 	int			slot = -1,
 				filter = filter_slot(s, (const Node *) a->aggfilter);
 
-	if (s->naggs == SIFT_V6_STREAM_MAX_AGGS || filter == -2 || !agg_kind(a, &g->kind))
+	if (s->naggs == SIFT_AGG_STREAM_MAX_AGGS || filter == -2 || !agg_kind(a, &g->kind))
 		return false;
 	g->restype = a->aggtype;
 	g->val = -1;
@@ -340,7 +340,7 @@ typedef struct Feed
 	SiftVec		binvec[SIFT_STREAM_MAX_KEYS];
 	int64	   *binout[SIFT_STREAM_MAX_KEYS];
 	const SiftVec *keyvec[SIFT_STREAM_MAX_KEYS];
-	uint64		fbits[SIFT_V6_STREAM_MAX_FILTERS][SIFT_VEC_WORDS];
+	uint64		fbits[SIFT_AGG_STREAM_MAX_FILTERS][SIFT_VEC_WORDS];
 } Feed;
 
 static void
@@ -534,7 +534,7 @@ stream_try(StreamPlan *p)
 	SiftV6Input in = p->src->input;
 	SiftV6StreamSpec spec;
 	SiftV6Vexpr probe,
-				filters[SIFT_V6_STREAM_MAX_FILTERS];
+				filters[SIFT_AGG_STREAM_MAX_FILTERS];
 	List	   *priv;
 	int			atts[SIFT_STREAM_MAX_KEYS];
 	double		groups;
@@ -686,7 +686,7 @@ stream_start(StreamState *st, EState *estate)
 {
 	SiftV6Input in;
 	SiftV6Vexpr quals,
-				filters[SIFT_V6_STREAM_MAX_FILTERS];
+				filters[SIFT_AGG_STREAM_MAX_FILTERS];
 	bool		compiled;
 	List	   *where = list_nth(st->priv, PRIV_QUALS);
 	const bool	is_table = list_nth_int(linitial(st->priv), 2);

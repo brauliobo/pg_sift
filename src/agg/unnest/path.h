@@ -7,8 +7,8 @@
  * quals could not complement: the literal has the type of the leaf, or the call is not planned. A row whose document the leaves cannot hold (no array, a member of another JSON type than the leaf's, or a
  * row still in the slab) is decided from the heap by the call itself, strict mode and errors included.
  */
-#ifndef SIFT_AGG_V6_UNNEST_PATH_H
-#define SIFT_AGG_V6_UNNEST_PATH_H
+#ifndef SIFT_AGG_UNNEST_PATH_H
+#define SIFT_AGG_UNNEST_PATH_H
 
 #include "postgres.h"
 
@@ -57,4 +57,4 @@ extern List *sift_v6_array_test_parts(const Node *e);
  */
 extern double sift_v6_array_test_ops(PlannerInfo *root, const Node *e);
 
-#endif							/* SIFT_AGG_V6_UNNEST_PATH_H */
+#endif							/* SIFT_AGG_UNNEST_PATH_H */

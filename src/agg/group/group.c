@@ -71,7 +71,7 @@ wide_batch(V6Acc *acc, const SiftVec *v, const uint64 *mk, uint16 n_raw)
 	if (v->type == SVEC_NUM64)
 		v6acc_wide_add_i128(acc, sift_aggk->sum_i64_to_i128(v->data, mk, n_raw, (SiftI128) {0}));
 	else
-		V6_FOR_EACH_ROW(mk, n_raw, r)
+		AGG_FOR_EACH_ROW(mk, n_raw, r)
 			wide_row(acc, v, (uint16) r);
 }
 
@@ -179,7 +179,7 @@ plain_batch(SiftV6Group *g, V6Set *set, const SiftBatchSel *bs, SiftVec *const *
 		{
 			uint32		r;
 
-			V6_FOR_EACH_ROW(mk, bs->n_raw, r)
+			AGG_FOR_EACH_ROW(mk, bs->n_raw, r)
 				v6_gen_fold(g->gen, j, acc, argvec, (uint16) r);
 			continue;
 		}
@@ -187,7 +187,7 @@ plain_batch(SiftV6Group *g, V6Set *set, const SiftBatchSel *bs, SiftVec *const *
 		{
 			uint32		r;
 
-			V6_FOR_EACH_ROW(mk, bs->n_raw, r)
+			AGG_FOR_EACH_ROW(mk, bs->n_raw, r)
 				fold_row(g, a, acc, v, argvec[g->spec->naggs + j], (uint16) r);
 			continue;
 		}
@@ -207,7 +207,7 @@ plain_batch(SiftV6Group *g, V6Set *set, const SiftBatchSel *bs, SiftVec *const *
 		{
 			uint32		r;
 
-			V6_FOR_EACH_ROW(mk, bs->n_raw, r)
+			AGG_FOR_EACH_ROW(mk, bs->n_raw, r)
 				if (is_valid(v, r))
 					fold_row(g, a, acc, v, NULL, (uint16) r);
 			continue;
@@ -230,7 +230,7 @@ plain_batch(SiftV6Group *g, V6Set *set, const SiftBatchSel *bs, SiftVec *const *
 				{
 					uint32		r;
 
-					V6_FOR_EACH_ROW(mk, bs->n_raw, r)
+					AGG_FOR_EACH_ROW(mk, bs->n_raw, r)
 						v6g_sum_f64(acc, ((const double *) v->data)[r]);
 				}
 				else if (v6g_sum_wide(a))
@@ -652,8 +652,8 @@ shape_merge(const SiftRadixShape *sh, SiftAggSlot64 *dst, uint8 *dst_ext, const 
 static bool
 pack_plan(const SiftV6Spec *spec, V6Set *set)
 {
-	uint8		width[SIFT_V6_MAX_KEYS];
-	bool		sign[SIFT_V6_MAX_KEYS];
+	uint8		width[SIFT_AGG_MAX_KEYS];
+	bool		sign[SIFT_AGG_MAX_KEYS];
 
 	for (int i = 0; i < set->nk; i++)
 	{
@@ -889,7 +889,7 @@ next_group(SiftV6Group *g, V6Set *set, Datum *values, bool *isnull)
 		if (set->wide && next->key.wide.key_len > 0)
 			__builtin_prefetch(ht->arena + next->key.wide.arena_off);
 	}
-	v6g_key_datums(g, set, ht, s, values, isnull, V6_KEYS_ALL);
+	v6g_key_datums(g, set, ht, s, values, isnull, AGG_KEYS_ALL);
 	return (const V6Acc *) sift_ht_ext(ht, s);
 }
 

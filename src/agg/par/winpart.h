@@ -9,8 +9,8 @@
  *
  * The one thing a thread cannot do is raise: a float8 sum that overflows is SIFT_ERR_SERIAL, and the leader raises what float8pl raises.
  */
-#ifndef SIFT_AGG_V6_PAR_WINPART_H
-#define SIFT_AGG_V6_PAR_WINPART_H
+#ifndef SIFT_AGG_PAR_WINPART_H
+#define SIFT_AGG_PAR_WINPART_H
 
 #include "postgres.h"
 
@@ -56,4 +56,4 @@ typedef struct SiftParWinItem
 /* true; false with SIFT_ERR_SERIAL for a float8 sum that overflows (the leader raises it) */
 extern bool sift_par_win_run(const SiftParWinSpec *sp, const SiftParWinItem *it, SiftErr *err);
 
-#endif							/* SIFT_AGG_V6_PAR_WINPART_H */
+#endif							/* SIFT_AGG_PAR_WINPART_H */

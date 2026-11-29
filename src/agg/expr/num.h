@@ -11,8 +11,8 @@
  * A factor is stored in the fields of SiftV6Derive that the plan carries: cond[i] its column, cval[i] its constant k (at the scale s of the factor) and four bytes of else_bytes: negated (the factor is
  * k - x), p (x is multiplied by 10^p to the scale of the factor), s, and the scale of the column; aux is the scale of the result.
  */
-#ifndef SIFT_AGG_V6_EXPR_NUM_H
-#define SIFT_AGG_V6_EXPR_NUM_H
+#ifndef SIFT_AGG_EXPR_NUM_H
+#define SIFT_AGG_EXPR_NUM_H
 
 #include "postgres.h"
 
@@ -56,4 +56,4 @@ extern Node *sift_vn_rewrite_aggs(Node *expr);
 extern List *sift_vn_rewrite_tlist(List *tlist);
 extern List *sift_vn_rewrite_target(const PathTarget *target);
 
-#endif							/* SIFT_AGG_V6_EXPR_NUM_H */
+#endif							/* SIFT_AGG_EXPR_NUM_H */

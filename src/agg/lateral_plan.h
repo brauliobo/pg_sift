@@ -13,8 +13,8 @@
  * The sub-select may sit in the query the node plans, or in the sub-select of an EXISTS over the elements of an array (agg/exists_plan.h): its equalities then name the columns of the
  * element (one query level up) and of the relations of the statement (two up).
  */
-#ifndef SIFT_AGG_V6_LATERAL_PLAN_H
-#define SIFT_AGG_V6_LATERAL_PLAN_H
+#ifndef SIFT_AGG_LATERAL_PLAN_H
+#define SIFT_AGG_LATERAL_PLAN_H
 
 #include "postgres.h"
 
@@ -45,4 +45,4 @@ extern bool sift_v6_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const
 /* The plan of the node is made: the relations of its dimensions stand for the sub-selects they replace (their plans are read by set_plan_references) */
 extern void sift_v6_lateral_adopt(PlannerInfo *root, const List *dim_paths);
 
-#endif							/* SIFT_AGG_V6_LATERAL_PLAN_H */
+#endif							/* SIFT_AGG_LATERAL_PLAN_H */

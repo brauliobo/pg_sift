@@ -7,8 +7,8 @@
  * holds for every row only if the index vouches for its flags (no write buffer, every part stamped by one journal), the journal vouches for the stamp under the statement's snapshot, and,
  * unless no row had a key the parent lacked, no parent row was inserted since. Else the dimension is read from its plan, and EXPLAIN says why.
  */
-#ifndef SIFT_AGG_V6_JOIN_FOUND_H
-#define SIFT_AGG_V6_JOIN_FOUND_H
+#ifndef SIFT_AGG_JOIN_FOUND_H
+#define SIFT_AGG_JOIN_FOUND_H
 
 #include "postgres.h"
 
@@ -55,4 +55,4 @@ extern SiftV6Col sift_v6_found_col(const SiftV6Found *f);
 extern void sift_v6_found_apply(const SiftV6Found *f, const SiftVec *flag, const SiftVec *key, SiftBatchSel *bs);
 extern void sift_v6_found_explain(const SiftV6FoundStats *s, ExplainState *es);
 
-#endif							/* SIFT_AGG_V6_JOIN_FOUND_H */
+#endif							/* SIFT_AGG_JOIN_FOUND_H */

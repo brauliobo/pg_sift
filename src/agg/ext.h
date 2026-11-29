@@ -3,8 +3,8 @@
  * equi join of the fact table, read whole from the plan of the dimension into the tables of agg/star/star.h) and the array an unnest of the index takes apart (the elements of the array
  * column's leaves, without the rows being built). The planner makes a SiftV6Ext, plan.c stores it with the spec (v6_spec_pack.c), and exec.c hands it to the scan.
  */
-#ifndef SIFT_AGG_V6_EXT_H
-#define SIFT_AGG_V6_EXT_H
+#ifndef SIFT_AGG_EXT_H
+#define SIFT_AGG_EXT_H
 
 #include "postgres.h"
 
@@ -15,28 +15,28 @@
 #include "agg/engine.h"
 #include "agg/star/star.h"
 
-#define SIFT_V6_XELEM_COLS	16		/* the columns of an element: at most SIFT_F2_PULL_MAX_CHILD */
-#define SIFT_V6_XTESTS		16		/* the tests of the elements of an array a statement makes of a row (EXISTS, jsonpath): each is a boolean of the row */
-#define SIFT_V6_XSTREAMS	4		/* the arrays of a row whose elements one statement reads: the one its pairs come from and those its tests read */
+#define SIFT_AGG_XELEM_COLS	16		/* the columns of an element: at most SIFT_F2_PULL_MAX_CHILD */
+#define SIFT_AGG_XTESTS		16		/* the tests of the elements of an array a statement makes of a row (EXISTS, jsonpath): each is a boolean of the row */
+#define SIFT_AGG_XSTREAMS	4		/* the arrays of a row whose elements one statement reads: the one its pairs come from and those its tests read */
 
-/* the column is the flag of a test (the virtual attribute SIFT_V6_XFLAG_VATT + the test a FILTER reads it by), no column of the table */
+/* the column is the flag of a test (the virtual attribute SIFT_AGG_XFLAG_VATT + the test a FILTER reads it by), no column of the table */
 static inline bool
 sift_v6_col_is_flag(const SiftV6Col *c)
 {
-	return c->src == SV6SRC_ATTR && c->derive == 0 && c->jleaf == 0 && c->attno >= SIFT_V6_XFLAG_VATT && c->attno < SIFT_V6_XFLAG_VATT + SIFT_V6_XTESTS;
+	return c->src == SV6SRC_ATTR && c->derive == 0 && c->jleaf == 0 && c->attno >= SIFT_AGG_XFLAG_VATT && c->attno < SIFT_AGG_XFLAG_VATT + SIFT_AGG_XTESTS;
 }
-#define SIFT_V6_XCMPS		4		/* the comparisons of an element with a column of its row one test has */
-#define SIFT_V6_XPARTS		8		/* the parts of one test, each passed by some element of the row (the objects of the pattern of a containment) */
+#define SIFT_AGG_XCMPS		4		/* the comparisons of an element with a column of its row one test has */
+#define SIFT_AGG_XPARTS		8		/* the parts of one test, each passed by some element of the row (the objects of the pattern of a containment) */
 
 /* A dimension of a star join: the fact attributes and the columns of the plan of the dimension its keys and payload are */
 /* the dim of the columns of SiftV6Ext.jexpr: a stage after the dimensions, whose payload the pipe computes */
-#define SIFT_V6_JOINED_DIM	SIFT_STAR_MAX_DIMS
+#define SIFT_AGG_JOINED_DIM	SIFT_STAR_MAX_DIMS
 
 /*
- * A LATERAL generate_series(lo, hi[, step]) of the fact row: the pseudo-dimension SIFT_V6_SERIES_DIM, whose one column (slot 0) the pipe computes from the row (agg/join/series.h) before
+ * A LATERAL generate_series(lo, hi[, step]) of the fact row: the pseudo-dimension SIFT_AGG_SERIES_DIM, whose one column (slot 0) the pipe computes from the row (agg/join/series.h) before
  * the dimensions probe. lo and hi are 1 + their place in SiftV6Ext.kexpr (lo 0: the statement has no series); type is int4 or int8; left: a row with no value is one pair with a NULL one
  */
-#define SIFT_V6_SERIES_DIM	(SIFT_STAR_MAX_DIMS + 1)
+#define SIFT_AGG_SERIES_DIM	(SIFT_STAR_MAX_DIMS + 1)
 
 typedef struct SiftV6XSeries
 {
@@ -126,10 +126,10 @@ typedef struct SiftV6XElem
 	bool		semi;			/* EXISTS over the elements: a row once, when an element passes elem_where, and no element */
 	SiftV6ValueRead vread;		/* jsonb_each, jsonb_each_text: how the statement reads column 1, the value of the member (column 0 is its key) */
 	int			ncols;
-	int			col_leaf[SIFT_V6_XELEM_COLS];
-	Oid			col_type[SIFT_V6_XELEM_COLS];
-	bool		col_kind[SIFT_V6_XELEM_COLS];	/* the column is the kind of the value the leaf has in the element (SIFT_ELEM_KIND_*, agg/vec.h), not the value */
-	Oid			col_valid_type[SIFT_V6_XELEM_COLS];	/* the text of a member the statement reads the NULLs of only (`e ->> 'k' IS NULL`, count): the type its typed leaf is read as, whose
+	int			col_leaf[SIFT_AGG_XELEM_COLS];
+	Oid			col_type[SIFT_AGG_XELEM_COLS];
+	bool		col_kind[SIFT_AGG_XELEM_COLS];	/* the column is the kind of the value the leaf has in the element (SIFT_ELEM_KIND_*, agg/vec.h), not the value */
+	Oid			col_valid_type[SIFT_AGG_XELEM_COLS];	/* the text of a member the statement reads the NULLs of only (`e ->> 'k' IS NULL`, count): the type its typed leaf is read as, whose
 													 * validity the column has with no text (a row read from the heap has the text); InvalidOid: a column of values */
 } SiftV6XElem;
 
@@ -149,7 +149,7 @@ typedef struct SiftV6XCmp
 /*
  * A test of the elements of the array of a row, a boolean of the row: for each of its parts some element passes the quals of the part (test_quals[i]: the parts, each a list of quals over the
  * element columns, v6_unnest_jsonb.h) and the comparisons with the columns of the row.
- * A row whose document the leaves cannot hold is decided from the heap. need: the rows the statement keeps (0 all: a FILTER reads the flag as the virtual attribute SIFT_V6_XFLAG_VATT + the test;
+ * A row whose document the leaves cannot hold is decided from the heap. need: the rows the statement keeps (0 all: a FILTER reads the flag as the virtual attribute SIFT_AGG_XFLAG_VATT + the test;
  * 1 those where it is true; 2 those where it is false). nullable: a jsonpath is NULL for a row with no document, an EXISTS is false; doc_leaf: the presence leaf of the document whose key the array
  * of a jsonpath is, which says the rows with no document (a document without the key has no array either; -1: a NULL array is a NULL document). joined: the conditions of the join read
  * the flag (a split EXISTS, agg/exists_plan.h), and the function of a row read from the heap that raises raises when the row has gone through the dimensions (agg/pipe.h, late_row).
@@ -162,10 +162,10 @@ typedef struct SiftV6XTest
 	int			stream;			/* the array whose elements the test reads (sift_v6_ext_stream) */
 	int			doc_leaf;
 	int			ncmps;
-	SiftV6XCmp	cmp[SIFT_V6_XCMPS];
+	SiftV6XCmp	cmp[SIFT_AGG_XCMPS];
 } SiftV6XTest;
 
-#define SIFT_V6_RESID_COLS	16
+#define SIFT_AGG_RESID_COLS	16
 
 typedef struct SiftV6Ext
 {
@@ -174,21 +174,21 @@ typedef struct SiftV6Ext
 	SiftV6XSeries series;
 	List	   *kexpr;			/* the probing sides of the keys that are expressions (lower(i.category), o.k + i.n - 3), over the virtual attributes 1.. of rcol like resid: PostgreSQL's evaluator gives their vectors before the dimension is probed */
 	List	   *jexpr;			/* the keys and arguments of the joined rows (coalesce(m.tag, '-'), s.kind || o.source), over the same attributes: PostgreSQL's evaluator gives their vectors after the
-								 * last dimension, the columns of SIFT_V6_JOINED_DIM */
+								 * last dimension, the columns of SIFT_AGG_JOINED_DIM */
 	List	   *resid;			/* the conditions of the join that no key says (an inequality, a WHERE over the columns of a left join), over the virtual attributes 1.. of rcol (v6_join_lookup.h); a pair that fails one leaves the join */
 	List	   *on[SIFT_STAR_MAX_DIMS];	/* the conditions of the ON clause of dimension d that no key says, over the same virtual attributes: a pair that fails one is no match (a fact row of a left or full join is kept without the dimension row, a row of a right or full join's dimension stays unmatched) */
 	int			nrcol;
-	SiftV6Col	rcol[SIFT_V6_RESID_COLS];
+	SiftV6Col	rcol[SIFT_AGG_RESID_COLS];
 	bool		unnest;
 	bool		row_tests;		/* the statement has no lateral relation: each row is one pair, and its tests are its flags */
 	SiftV6XElem elem;			/* stream 0: the array the lateral relation takes apart, or the first one the tests read */
 	int			nstreams;		/* the other arrays the tests read, streams[0 .. nstreams): the scan reads elements of 1 + nstreams arrays */
-	SiftV6XElem streams[SIFT_V6_XSTREAMS - 1];
+	SiftV6XElem streams[SIFT_AGG_XSTREAMS - 1];
 	List	   *where;			/* unnest: the quals of the fact table over INDEX_VAR attributes, which the scan evaluates on its batches (it has no index keys) */
 	List	   *elem_where;		/* unnest: the quals of the element in the order the executor of the statement runs them (agg/unnest/test.h): a comparison the scan decides, over the virtual attributes of its
-								 * columns (v6_unnest_jsonb.h), or a clause PostgreSQL evaluates as (the clause over the inputs of SIFT_V6_PGX_RELID, the slot and type of each input) */
-	int			ntests;			/* tests of the row's elements: the scan gives each row once, with a flag for each test (the attribute SIFT_V6_XFLAG_VATT + i of a FILTER) */
-	SiftV6XTest test[SIFT_V6_XTESTS];
+								 * columns (v6_unnest_jsonb.h), or a clause PostgreSQL evaluates as (the clause over the inputs of SIFT_AGG_PGX_RELID, the slot and type of each input) */
+	int			ntests;			/* tests of the row's elements: the scan gives each row once, with a flag for each test (the attribute SIFT_AGG_XFLAG_VATT + i of a FILTER) */
+	SiftV6XTest test[SIFT_AGG_XTESTS];
 	List	   *test_quals;		/* of each test: its parts over the element columns, the expression a row the leaves cannot hold is decided by (a jsonpath; NIL for an EXISTS, decided by the function),
 								 * and its disjunctions: of each, the arms over the element columns that are no comparison with the row (SiftV6XCmp.group) */
 	List	   *elem_names;		/* recordset: the name of each column, as String nodes */
@@ -258,4 +258,4 @@ extern SiftV6Ext *sift_v6_ext_unpack(const List *l);
 /* The positions of the key and payload columns of every dimension in the output of its plan (custom_plans of the node), from the attributes the planner chose */
 extern void sift_v6_ext_resolve(SiftV6Ext *x, const List *custom_plans);
 
-#endif							/* SIFT_AGG_V6_EXT_H */
+#endif							/* SIFT_AGG_EXT_H */

@@ -9,8 +9,8 @@
  * What the words cannot say exactly is the scan's: a NULL in a counted or summed argument (the payload of a left join that found nothing), a key whose word is the NULL one, and more rows than the granule
  * has (a dimension that holds a key more than once expands its batch): the scan folds that granule, into the same groups.
  */
-#ifndef SIFT_AGG_V6_PAR_STAR_H
-#define SIFT_AGG_V6_PAR_STAR_H
+#ifndef SIFT_AGG_PAR_STAR_H
+#define SIFT_AGG_PAR_STAR_H
 
 #include "postgres.h"
 
@@ -31,4 +31,4 @@ extern SiftParStar *sift_par_star_new(MemoryContext cx, const SiftParWordShape *
 /* Thread `worker`: the words of the n rows of a granule (fact[i] the column of slot i of the pipe, active the rows of the granule that pass), valid until the next call of the thread */
 extern bool sift_par_star_batch(SiftParStar *st, int worker, const SiftParCol *fact, const uint64 *active, int n, SiftErr *err, SiftParGroupBatch *out);
 
-#endif							/* SIFT_AGG_V6_PAR_STAR_H */
+#endif							/* SIFT_AGG_PAR_STAR_H */

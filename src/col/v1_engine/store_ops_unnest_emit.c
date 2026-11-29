@@ -66,7 +66,7 @@ arith_pairs(UnRun *u, int k, uint32 m)
 static void
 pg_pairs(UnRun *u, int k)
 {
-	const SiftVec *in[SIFT_V6_MAX_COLS];
+	const SiftVec *in[SIFT_AGG_MAX_COLS];
 	const int	nin = u->pg[k]->nin;
 
 	for (int c = 0; c < nin; c++)
@@ -358,7 +358,7 @@ void
 sift_v1_unnest_emit_loaded_row(UnRun *u, uint32 row)
 {
 	MemoryContext old = MemoryContextSwitchTo(u->bcx);
-	SiftVec		ev[SIFT_V6_XELEM_COLS] = {0};
+	SiftVec		ev[SIFT_AGG_XELEM_COLS] = {0};
 	const uint64 *keep;
 	ErrorData **late;
 	ErrorData  *err = NULL;

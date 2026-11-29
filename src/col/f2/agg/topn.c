@@ -20,7 +20,7 @@ typedef struct TopPart
 {
 	F2V6Part   *part;
 	SiftZone   *keyz[SIFT_TOURN_MAX_KEYS];
-	SiftZone   *boundz[SIFT_V6_MAX_BOUNDS];
+	SiftZone   *boundz[SIFT_AGG_MAX_BOUNDS];
 	SiftF2OrderMatch match;
 } TopPart;
 
@@ -45,7 +45,7 @@ typedef struct TopSrc
 	unsigned	lead_flags;
 	TopPartition *partitions;
 	int			nleaves;
-	int			leaves[SIFT_V6_MAX_COLS + SIFT_V6_MAX_MASKS + 2 * SIFT_KEY_ORDER_MAX + SIFT_TOURN_MAX_KEYS];
+	int			leaves[SIFT_AGG_MAX_COLS + SIFT_AGG_MAX_MASKS + 2 * SIFT_KEY_ORDER_MAX + SIFT_TOURN_MAX_KEYS];
 } TopSrc;
 
 static const SiftTournBound unknown_bound;

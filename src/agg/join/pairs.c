@@ -35,7 +35,7 @@ pair_source(V6Plan *p, Node *n, SiftV6Col *out)
 	if (IsA(n, Var) && v->varno == INDEX_VAR)
 	{
 		*out = (SiftV6Col) {.attno = v->varattno,.typid = BOOLOID};
-		return sift_v6_col_is_flag(out) && v->varattno - SIFT_V6_XFLAG_VATT < p->xseed->ntests;
+		return sift_v6_col_is_flag(out) && v->varattno - SIFT_AGG_XFLAG_VATT < p->xseed->ntests;
 	}
 	if (p->elem_rel != NULL && bms_equal(pull_varnos(p->root, n), p->elem_rel->relids))
 		return sift_v6_unnest_column(p, (const Expr *) n, out);
@@ -56,7 +56,7 @@ pair_col(V6Plan *p, Node *n)
 	for (i = 0; i < x->nrcol; i++)
 		if (equal(p->pair_src[i], n))
 			return i;
-	if (i == SIFT_V6_RESID_COLS || !pair_source(p, n, &x->rcol[i]))
+	if (i == SIFT_AGG_RESID_COLS || !pair_source(p, n, &x->rcol[i]))
 		return -1;
 	p->pair_src[i] = n;
 	x->nrcol++;
@@ -214,7 +214,7 @@ split_result(const V6Plan *p, const SiftV6ExistsSplit *sx, const Const *value)
 {
 	const int	flag = sift_v6_unnest_split_flag(p, sx->sp, value);
 
-	return flag < 0 ? NULL : (Node *) makeVar(INDEX_VAR, SIFT_V6_XFLAG_VATT + flag, BOOLOID, -1, InvalidOid, 0);
+	return flag < 0 ? NULL : (Node *) makeVar(INDEX_VAR, SIFT_AGG_XFLAG_VATT + flag, BOOLOID, -1, InvalidOid, 0);
 }
 
 /* the condition of the pairs a split is: its CASE over the flags of its tests */

@@ -102,7 +102,7 @@ MEM_ALLOWED_FILE = re.compile(r'core/(?:memcensus|memtrack|cachebudget)\.c$|sqli
 STRIDE = re.compile(r'%|[&]\s*\(?\s*\w*stride')
 SEQ_HEADER = re.compile(r'\w\s*\+\+|\+=\s*1\b')
 SEQ_BOUND = re.compile(r'<\s*[\w>.\-\[\]()]*?(?:nrows|nrow|nr|n|cnt|count|ndels|len|nitems|nent|nents)\s*(?:;|$)')
-BIT_LOOP = re.compile(r';\s*(\w+)\s*<\s*(?:64|BITS_PER_WORD|SIFT_SKIP_SPAN|SIFT_VEC_BATCH|V6_BATCH_SIZE)\b[^;]*;')
+BIT_LOOP = re.compile(r';\s*(\w+)\s*<\s*(?:64|BITS_PER_WORD|SIFT_SKIP_SPAN|SIFT_VEC_BATCH)\b[^;]*;')
 SMALL_BOUND = re.compile(r'<=?\s*(\d+)\s*;')
 
 

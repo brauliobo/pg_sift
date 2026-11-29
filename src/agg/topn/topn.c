@@ -217,7 +217,7 @@ plan_rows(const Node *limit, const Node *offset)
 	const Const *l = (const Const *) limit,
 			   *o = (const Const *) offset;
 
-	return (IsA(limit, Const) && !l->constisnull ? (double) DatumGetInt64(l->constvalue) : SIFT_V6_PARAM_ROWS) +
+	return (IsA(limit, Const) && !l->constisnull ? (double) DatumGetInt64(l->constvalue) : SIFT_AGG_PARAM_ROWS) +
 		(offset == NULL ? 0 : IsA(offset, Const) && !o->constisnull ? (double) DatumGetInt64(o->constvalue) : 0);
 }
 

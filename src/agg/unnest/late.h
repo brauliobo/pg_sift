@@ -4,8 +4,8 @@
  * statement that read the element, over the columns of the table (as the scan tuple, the heap row) and of the element (INNER_VAR, the member as the function gives it): [filter, args], a filter of
  * true for a key; an item whose expressions read anything else, and the one item of a statement whose joins or tests may read the value, is [true, NIL], which reads it for every pair.
  */
-#ifndef SIFT_AGG_V6_UNNEST_LATE_H
-#define SIFT_AGG_V6_UNNEST_LATE_H
+#ifndef SIFT_AGG_UNNEST_LATE_H
+#define SIFT_AGG_UNNEST_LATE_H
 
 #include "postgres.h"
 
@@ -33,4 +33,4 @@ extern void sift_v6_late_probe_check(SiftV6LateProbe *lp, ExprContext *econtext,
  */
 extern uint64 *sift_v6_late_keep(SiftV6LateProbe *lp, SiftV6ElemEval *ee, SiftV6RecFn *rec, ExprContext *econtext, MemoryContext cx, SiftVec *ev, uint32 nel, ErrorData ***late);
 
-#endif							/* SIFT_AGG_V6_UNNEST_LATE_H */
+#endif							/* SIFT_AGG_UNNEST_LATE_H */

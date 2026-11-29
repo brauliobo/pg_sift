@@ -19,19 +19,19 @@ struct SiftParWinSpill
 	SiftWindowSpec win;
 	int			ncols;
 	int			arg_col[SIFT_WIN_MAX_FUNCS];
-	SiftVecType type[SIFT_V6_MAX_COLS];
+	SiftVecType type[SIFT_AGG_MAX_COLS];
 	uint64		rows;
 	SiftWinSpillOut out;
-	uint8		state[SIFT_V6_MAX_COLS][SIFT_VEC_LEN];
+	uint8		state[SIFT_AGG_MAX_COLS][SIFT_VEC_LEN];
 	int64		peer[SIFT_WIN_MAX_KEYS][SIFT_VEC_LEN];
-	char	   *buf[SIFT_V6_MAX_COLS];
-	uint64		valid[SIFT_V6_MAX_COLS][SIFT_VEC_WORDS];
-	uint64		nan[SIFT_V6_MAX_COLS][SIFT_VEC_WORDS];
+	char	   *buf[SIFT_AGG_MAX_COLS];
+	uint64		valid[SIFT_AGG_MAX_COLS][SIFT_VEC_WORDS];
+	uint64		nan[SIFT_AGG_MAX_COLS][SIFT_VEC_WORDS];
 	int64		zero[SIFT_VEC_LEN];
 	uint64		tag[SIFT_VEC_LEN];
 	SiftVec		part;
 	SiftVec		ord[SIFT_WIN_MAX_KEYS];
-	SiftVec		vec[SIFT_V6_MAX_COLS];
+	SiftVec		vec[SIFT_AGG_MAX_COLS];
 };
 
 static SiftVecType
@@ -52,7 +52,7 @@ sift_par_win_spill_open(MemoryContext cx, const SiftParWinSpec *ws, const int *a
 	memcpy(s->win.funcs, ws->func, sizeof(SiftWinFuncSpec) * ws->nfuncs);
 	for (int k = 0; k < ws->n_ord; k++)
 	{
-		SIFT_INVARIANT(s->ncols < SIFT_V6_MAX_COLS, "window: too many columns to spill");
+		SIFT_INVARIANT(s->ncols < SIFT_AGG_MAX_COLS, "window: too many columns to spill");
 		s->type[s->ncols] = ws->ord[k].f64 ? SVEC_F64 : SVEC_I64;
 		ps.ord[k] = (SiftWinPsKey) {.slot = s->ncols,.desc = ws->ord[k].desc,.nulls_first = ws->ord[k].nulls_first};
 		s->ncols++;
@@ -62,7 +62,7 @@ sift_par_win_spill_open(MemoryContext cx, const SiftParWinSpec *ws, const int *a
 		s->arg_col[f] = arg_slot[f] >= 0 ? s->ncols : -1;
 		if (arg_slot[f] < 0)
 			continue;
-		SIFT_INVARIANT(s->ncols < SIFT_V6_MAX_COLS, "window: too many columns to spill");
+		SIFT_INVARIANT(s->ncols < SIFT_AGG_MAX_COLS, "window: too many columns to spill");
 		s->type[s->ncols++] = column_type(ws->func[f].arg_type);
 	}
 	ps.ncols = s->ncols;
@@ -100,9 +100,9 @@ cell_of(SiftVecType type, int64 v, bool null, int64 *cell)
 void
 sift_par_win_spill_put(SiftParWinSpill *s, uint64 tag, const int64 *ord, const uint8 *ord_null, const int64 *arg, const uint8 *arg_null)
 {
-	uint8		state[SIFT_V6_MAX_COLS];
-	int64		cell[SIFT_V6_MAX_COLS];
-	const char *cp[SIFT_V6_MAX_COLS];
+	uint8		state[SIFT_AGG_MAX_COLS];
+	int64		cell[SIFT_AGG_MAX_COLS];
+	const char *cp[SIFT_AGG_MAX_COLS];
 	int			c = 0;
 
 	for (int k = 0; k < s->win.n_ord; k++, c++)

@@ -335,13 +335,13 @@ typedef struct SiftJsonbOps
 	int			(*key_leaf) (Oid relid, bool is_table, int att, const List *path);
 	int			(*member_leaf) (Oid relid, int att, const List *path);	/* the leaf of the float8 or text values of the members of the map `path` (its last key is the member's), or of the float8, integer or bool values of the path declared, of the document attribute att of the index or the table, -1: none */
 	bool		key_exists;		/* the scan tests jsonb_exists(document, key) on the leaf of the key (SIFT_COLOP_KEY_EXISTS), the documents that are no object included */
-	bool		key_presence;	/* the scan reads whether a document has a key as a column of its batches (SIFT_V6_JPRES_VATT), the documents that are no object included */
+	bool		key_presence;	/* the scan reads whether a document has a key as a column of its batches (SIFT_AGG_JPRES_VATT), the documents that are no object included */
 	bool		exact_values;	/* the scan of the store gives what a document gives the heap: the value of a key that its leaf cannot hold, read from the exception of its row, and the array an index expression computes;
 								 * its unnest reads any column of the table beside the elements (without it, the typed leaves only: no whole document, no numeric read as datums) */
 	bool		array_length;	/* the scan reads jsonb_array_length of a list the paths option declares as a member whose leaf is the group of the list (SiftV6Col.jmember), and raises PostgreSQL's error for a value that is no array */
-	bool		unnest_keys;	/* its unnest reads whether a document has a key (SIFT_V6_JPRES_VATT) beside the elements, from the chunks of the leaf of the key */
+	bool		unnest_keys;	/* its unnest reads whether a document has a key (SIFT_AGG_JPRES_VATT) beside the elements, from the chunks of the leaf of the key */
 	bool		int_casts;		/* the scan reads (doc ->> 'key')::int2, int4 or int8 from the integer leaf of the key, and a value the leaf cannot hold from the exception of its row, as the cast reads it */
-	bool		doc_presence;	/* IS [NOT] NULL of a document is the test of its "<column>#present" leaf: a scan key of the column, and the integer the leaf holds (SIFT_V6_JHELD_VATT) as a column of the batches */
+	bool		doc_presence;	/* IS [NOT] NULL of a document is the test of its "<column>#present" leaf: a scan key of the column, and the integer the leaf holds (SIFT_AGG_JHELD_VATT) as a column of the batches */
 	bool		row_quals;		/* its unnest narrows the rows of the table by the quals no scan key says (SiftV6Spec.vqual, agg/qual/bqual.h) */
 	bool		path_casts;		/* the scan reads the cast of the jsonb of a declared top-level path to float8, an integer or bool ((doc -> 'key')::bool) from a leaf of that type, and casts a value
 								 * the leaf cannot hold from the document of its row, as PostgreSQL does (exact_values: from the exception of its row, of any member and leaf) */
@@ -350,7 +350,7 @@ typedef struct SiftJsonbOps
 	bool		raise_in_groups;	/* the scan of a star join raises the error of a read of a fact row (not of its quals) when the row reaches the groups: a row the join drops raises nothing */
 	bool		unnest_raise_rows;	/* its unnest reads a row whose cast raises again from the heap, where the quals of the table decide it in PostgreSQL's order (SiftV6Ext.heap_where) */
 	bool		streams;		/* its unnest reads the elements of several arrays of a row (SiftV6Ext.nstreams) */
-	bool		where_flags;	/* the clauses of the table an unnest of an index decides read the flags of its tests (SIFT_V6_XFLAG_VATT): a containment of lists in the WHERE is a test */
+	bool		where_flags;	/* the clauses of the table an unnest of an index decides read the flags of its tests (SIFT_AGG_XFLAG_VATT): a containment of lists in the WHERE is a test */
 	bool		table_elems;	/* its unnest of a sift_table reads the elements of the declared paths of its store; a row they cannot hold, and every row of a statement a qual of which only the row decides, is read again by its address */
 	bool		(*path_declared) (Oid relid, bool is_table, int att, const List *path);	/* the paths option of the index declares the path (a list of String keys) of the document attribute att */
 	/* keys: those of the dimensions of a star join (sift_v6_star_scan_keys) on columns of index, which the scan reads no granule outside of */
@@ -365,7 +365,7 @@ typedef struct SiftJsonbOps
  * 11. Connections: the flag a connected index keeps of each row that the parent row of its key was found (col/am/conn_route.h). conn: the connection of the index from its attribute fk
  * to the key column key of the parent table, with the index of the parent whose journal serves it (-1: none). proof: NULL when the flags of connection c tell every row a scan of the
  * index reads (oldest: the oldest stamp they were filled under; clean: no row had a key the parent lacked then), else why not, a word for EXPLAIN. A scan reads the flag as the
- * column SIFT_V6_FOUND_ATTNO(c) (agg/vclass.h): 1 where the parent row was found.
+ * column SIFT_AGG_FOUND_ATTNO(c) (agg/vclass.h): 1 where the parent row was found.
  */
 typedef struct SiftConnOps
 {

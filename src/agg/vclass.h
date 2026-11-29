@@ -19,23 +19,23 @@ typedef enum SiftV6Class
 } SiftV6Class;
 
 /* SiftV6InCol.attno and SiftV6Col.attno of sift.score(ctid), the score of the row's hit: no column of the index; a source given a text bridge fills it as an F64 vector */
-#define SIFT_V6_SCORE_ATTNO		(-1)
+#define SIFT_AGG_SCORE_ATTNO		(-1)
 
 /* SiftV6InCol.attno of the found flag of connection c of a connected index (SiftConnOps, core/store/ops.h): 1 where the parent row of the key was found, NULL where it was not */
-#define SIFT_V6_FOUND_ATTNO(c)	(-2 - (c))
+#define SIFT_AGG_FOUND_ATTNO(c)	(-2 - (c))
 
 /* the connection whose found flag the column of attno is, -1 for any other column */
 static inline int
 sift_v6_attno_found(int attno)
 {
-	return attno <= SIFT_V6_FOUND_ATTNO(0) ? SIFT_V6_FOUND_ATTNO(0) - attno : -1;
+	return attno <= SIFT_AGG_FOUND_ATTNO(0) ? SIFT_AGG_FOUND_ATTNO(0) - attno : -1;
 }
 
-/* the virtual attribute of a column of the index that an expression of the query is (its indexprs entry): SIFT_V6_IXPR_VATT + the column, below SIFT_V6_JLEAF_VATT */
-#define SIFT_V6_IXPR_VATT		(1 << 13)
+/* the virtual attribute of a column of the index that an expression of the query is (its indexprs entry): SIFT_AGG_IXPR_VATT + the column, below SIFT_AGG_JLEAF_VATT */
+#define SIFT_AGG_IXPR_VATT		(1 << 13)
 
-/* SiftV6InCol.attno of a column that is a leaf of the layout of the index, not an attribute: SIFT_V6_JLEAF_VATT + the leaf (a typed path of a document, `doc ->> 'k'`) */
-#define SIFT_V6_JLEAF_VATT		(1 << 14)
+/* SiftV6InCol.attno of a column that is a leaf of the layout of the index, not an attribute: SIFT_AGG_JLEAF_VATT + the leaf (a typed path of a document, `doc ->> 'k'`) */
+#define SIFT_AGG_JLEAF_VATT		(1 << 14)
 
 /*
  * The virtual attributes (an INDEX_VAR or scan varattno above every column of an index) of what a statement reads of a key of a jsonb document whose leaf is `leaf`: its JSON type
@@ -43,75 +43,75 @@ sift_v6_attno_found(int attno)
  * aggregate FILTER reads as it reads NULL), the integer an integer leaf holds (NULL for a value it could not hold: a containment test, which no cast reads), and the integer cast of the
  * `->>` text of an integer leaf (the leaf holds the numbers whose text is an integer). An index holds at most SIFT_F2_MAX_COLS (1024) leaves, so each kind has a range of that many attributes.
  */
-#define SIFT_V6_JVIRT_VATT		(3 << 13)
-#define SIFT_V6_JVIRT_SPAN		1024
-#define SIFT_V6_JTYPE_VATT		SIFT_V6_JVIRT_VATT
-#define SIFT_V6_JTEXT_VATT		(SIFT_V6_JVIRT_VATT + SIFT_V6_JVIRT_SPAN)
-#define SIFT_V6_JF8_VATT		(SIFT_V6_JVIRT_VATT + 2 * SIFT_V6_JVIRT_SPAN)
-#define SIFT_V6_JB_VATT			(SIFT_V6_JVIRT_VATT + 3 * SIFT_V6_JVIRT_SPAN)
-#define SIFT_V6_JPRES_VATT		(SIFT_V6_JVIRT_VATT + 4 * SIFT_V6_JVIRT_SPAN)
-#define SIFT_V6_JHELD_VATT		(SIFT_V6_JVIRT_VATT + 5 * SIFT_V6_JVIRT_SPAN)
-#define SIFT_V6_JINT_VATT		(SIFT_V6_JVIRT_VATT + 6 * SIFT_V6_JVIRT_SPAN)
+#define SIFT_AGG_JVIRT_VATT		(3 << 13)
+#define SIFT_AGG_JVIRT_SPAN		1024
+#define SIFT_AGG_JTYPE_VATT		SIFT_AGG_JVIRT_VATT
+#define SIFT_AGG_JTEXT_VATT		(SIFT_AGG_JVIRT_VATT + SIFT_AGG_JVIRT_SPAN)
+#define SIFT_AGG_JF8_VATT		(SIFT_AGG_JVIRT_VATT + 2 * SIFT_AGG_JVIRT_SPAN)
+#define SIFT_AGG_JB_VATT			(SIFT_AGG_JVIRT_VATT + 3 * SIFT_AGG_JVIRT_SPAN)
+#define SIFT_AGG_JPRES_VATT		(SIFT_AGG_JVIRT_VATT + 4 * SIFT_AGG_JVIRT_SPAN)
+#define SIFT_AGG_JHELD_VATT		(SIFT_AGG_JVIRT_VATT + 5 * SIFT_AGG_JVIRT_SPAN)
+#define SIFT_AGG_JINT_VATT		(SIFT_AGG_JVIRT_VATT + 6 * SIFT_AGG_JVIRT_SPAN)
 
-/* the virtual attribute of a member of a document a statement reads by a path (SiftV6Col.jmember): SIFT_V6_JMEMBER_VATT + 2 * (jmember - 1), + 1 for the cast of its jsonb */
-#define SIFT_V6_JMEMBER_VATT	(SIFT_V6_JVIRT_VATT + 7 * SIFT_V6_JVIRT_SPAN)
-#define SIFT_V6_MAX_JMEMBERS	((PG_INT16_MAX - SIFT_V6_JMEMBER_VATT) / 2)
+/* the virtual attribute of a member of a document a statement reads by a path (SiftV6Col.jmember): SIFT_AGG_JMEMBER_VATT + 2 * (jmember - 1), + 1 for the cast of its jsonb */
+#define SIFT_AGG_JMEMBER_VATT	(SIFT_AGG_JVIRT_VATT + 7 * SIFT_AGG_JVIRT_SPAN)
+#define SIFT_AGG_MAX_JMEMBERS	((PG_INT16_MAX - SIFT_AGG_JMEMBER_VATT) / 2)
 
 static inline bool
 sift_v6_vatt_is_json(int attno)
 {
-	return attno >= SIFT_V6_JVIRT_VATT;
+	return attno >= SIFT_AGG_JVIRT_VATT;
 }
 
 static inline bool
 sift_v6_vatt_is_member(int attno)
 {
-	return attno >= SIFT_V6_JMEMBER_VATT;
+	return attno >= SIFT_AGG_JMEMBER_VATT;
 }
 
 static inline int
 sift_v6_member_vatt(int jmember, bool jsonb_cast)
 {
-	return SIFT_V6_JMEMBER_VATT + 2 * (jmember - 1) + jsonb_cast;
+	return SIFT_AGG_JMEMBER_VATT + 2 * (jmember - 1) + jsonb_cast;
 }
 
 static inline int
 sift_v6_vatt_leaf(int attno)
 {
-	return (attno - SIFT_V6_JVIRT_VATT) % SIFT_V6_JVIRT_SPAN;
+	return (attno - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN;
 }
 
 /* the presence of the key: the scan reads it from the tags of the chunk of its leaf, as it reads the type */
 static inline bool
 sift_v6_vatt_is_presence(int attno)
 {
-	return attno >= SIFT_V6_JPRES_VATT && attno < SIFT_V6_JPRES_VATT + SIFT_V6_JVIRT_SPAN;
+	return attno >= SIFT_AGG_JPRES_VATT && attno < SIFT_AGG_JPRES_VATT + SIFT_AGG_JVIRT_SPAN;
 }
 
 /* the integer the leaf of the key holds, NULL for a value it could not hold */
 static inline bool
 sift_v6_vatt_is_held(int attno)
 {
-	return attno >= SIFT_V6_JHELD_VATT && attno < SIFT_V6_JHELD_VATT + SIFT_V6_JVIRT_SPAN;
+	return attno >= SIFT_AGG_JHELD_VATT && attno < SIFT_AGG_JHELD_VATT + SIFT_AGG_JVIRT_SPAN;
 }
 
 static inline bool
 sift_v6_vatt_is_type(int attno)
 {
-	return (attno >= SIFT_V6_JTYPE_VATT && attno < SIFT_V6_JTEXT_VATT) || sift_v6_vatt_is_presence(attno);
+	return (attno >= SIFT_AGG_JTYPE_VATT && attno < SIFT_AGG_JTEXT_VATT) || sift_v6_vatt_is_presence(attno);
 }
 
 /* the conversion of a value of an exception that raises for a text that is no number, boolean or integer (the float8, the bool and the integer cast of the `->>` text, a member read by a path) */
 static inline bool
 sift_v6_vatt_raises(int attno)
 {
-	return (attno >= SIFT_V6_JF8_VATT && attno < SIFT_V6_JPRES_VATT) || attno >= SIFT_V6_JINT_VATT;
+	return (attno >= SIFT_AGG_JF8_VATT && attno < SIFT_AGG_JPRES_VATT) || attno >= SIFT_AGG_JINT_VATT;
 }
 
 static inline bool
 sift_v6_vatt_is_int_cast(int attno)
 {
-	return attno >= SIFT_V6_JINT_VATT && attno < SIFT_V6_JINT_VATT + SIFT_V6_JVIRT_SPAN;
+	return attno >= SIFT_AGG_JINT_VATT && attno < SIFT_AGG_JINT_VATT + SIFT_AGG_JVIRT_SPAN;
 }
 
 /* the first virtual attribute of what a column of a key reads: jtype with the type bool is the presence of the key, jint the integer cast of its text */
@@ -119,10 +119,10 @@ static inline int
 sift_v6_jvatt_base(bool jtype, bool jint, Oid typid)
 {
 	if (jtype)
-		return typid == BOOLOID ? SIFT_V6_JPRES_VATT : SIFT_V6_JTYPE_VATT;
+		return typid == BOOLOID ? SIFT_AGG_JPRES_VATT : SIFT_AGG_JTYPE_VATT;
 	if (jint)
-		return SIFT_V6_JINT_VATT;
-	return typid == FLOAT8OID ? SIFT_V6_JF8_VATT : typid == BOOLOID ? SIFT_V6_JB_VATT : typid == INT8OID ? SIFT_V6_JHELD_VATT : SIFT_V6_JTEXT_VATT;
+		return SIFT_AGG_JINT_VATT;
+	return typid == FLOAT8OID ? SIFT_AGG_JF8_VATT : typid == BOOLOID ? SIFT_AGG_JB_VATT : typid == INT8OID ? SIFT_AGG_JHELD_VATT : SIFT_AGG_JTEXT_VATT;
 }
 
 #endif							/* SIFT_AGG_VCLASS_H */

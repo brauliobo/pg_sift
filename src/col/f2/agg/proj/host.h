@@ -4,8 +4,8 @@
  * for. A sift_col host has the heap, whose visibility map settles the addresses of a part and whose tuples vet every row a scan hands out; a sift_table has neither (its visibility is native and
  * complete). Every read is of one SiftPlanSnapshot the caller pins, so the parts a projection stands for and the rest of the relation are the same version of it whatever commits meanwhile.
  */
-#ifndef SIFT_COL_F2_V6_PROJ_HOST_H
-#define SIFT_COL_F2_V6_PROJ_HOST_H
+#ifndef SIFT_COL_F2_AGG_PROJ_HOST_H
+#define SIFT_COL_F2_AGG_PROJ_HOST_H
 
 #include "access/skey.h"
 #include "utils/rel.h"
@@ -65,4 +65,4 @@ typedef void (*SiftV6RowFn) (void *arg, uint64 tid, const SiftCell *row);
  */
 extern bool sift_v6_host_scan_rest(const SiftV6ProjHost *h, const SiftPlanSnapshot *plan, const uint64 *skip_gens, int nskip, const int *leaves, int nleaves, SiftV6RowFn fn, void *arg);
 
-#endif							/* SIFT_COL_F2_V6_PROJ_HOST_H */
+#endif							/* SIFT_COL_F2_AGG_PROJ_HOST_H */

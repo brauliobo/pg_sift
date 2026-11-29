@@ -21,10 +21,10 @@
 typedef struct ElemStep
 {
 	SiftClause	clause;
-	int			ecol[SIFT_V6_MAX_FCOLS];	/* the column of the element each vector of the clause is */
+	int			ecol[SIFT_AGG_MAX_FCOLS];	/* the column of the element each vector of the clause is */
 	int			nvec;
 	SiftV6PgExpr *pg;
-	int			pcol[SIFT_V6_MAX_COLS];		/* the column of the element each input of pg is */
+	int			pcol[SIFT_AGG_MAX_COLS];		/* the column of the element each input of pg is */
 } ElemStep;
 
 struct SiftV6ElemEval
@@ -33,10 +33,10 @@ struct SiftV6ElemEval
 	int			nsteps;
 	ElemStep   *step;
 	bool		has_pg;
-	void	   *buf[SIFT_V6_MAX_FCOLS];
-	uint64	   *valid[SIFT_V6_MAX_FCOLS];
-	SiftVec		in[SIFT_V6_MAX_FCOLS];
-	SiftVec    *inp[SIFT_V6_MAX_FCOLS];
+	void	   *buf[SIFT_AGG_MAX_FCOLS];
+	uint64	   *valid[SIFT_AGG_MAX_FCOLS];
+	SiftVec		in[SIFT_AGG_MAX_FCOLS];
+	SiftVec    *inp[SIFT_AGG_MAX_FCOLS];
 	uint64	   *active;			/* the elements of the rows that take part, when a step is PostgreSQL's */
 	uint32		cap;
 };
@@ -53,7 +53,7 @@ static void
 open_pg(MemoryContext cx, const List *step, ElemStep *st)
 {
 	const List *ints = lsecond(step);
-	SiftV6PgIn	in[SIFT_V6_MAX_COLS];
+	SiftV6PgIn	in[SIFT_AGG_MAX_COLS];
 	const int	nin = list_length(ints) / 2;
 
 	for (int i = 0; i < nin; i++)
@@ -145,8 +145,8 @@ static void
 eval_pg(const ElemStep *st, const SiftVec *ev, uint32 at, uint32 cnt, uint64 *chunk)
 {
 	SiftBatchSel bs = {.n_raw = (uint16) cnt};
-	SiftVec		in[SIFT_V6_MAX_COLS];
-	const SiftVec *inp[SIFT_V6_MAX_COLS] = {0};
+	SiftVec		in[SIFT_AGG_MAX_COLS];
+	const SiftVec *inp[SIFT_AGG_MAX_COLS] = {0};
 
 	memcpy(bs.mask, chunk, ((cnt + 63) / 64) * sizeof(uint64));
 	for (int i = 0; i < st->pg->nin; i++)
@@ -223,9 +223,9 @@ struct SiftV6RowTests
 {
 	MemoryContext cx;
 	const SiftV6Ext *x;
-	int			nparts[SIFT_V6_XTESTS];
-	SiftV6ElemEval *ee[SIFT_V6_XTESTS][SIFT_V6_XPARTS];	/* the quals of each part of a test (NULL: none, every element passes) */
-	List	   *ors[SIFT_V6_XTESTS];	/* of each disjunction of test k: the evaluator of its arms over the element columns (NULL: it has none) */
+	int			nparts[SIFT_AGG_XTESTS];
+	SiftV6ElemEval *ee[SIFT_AGG_XTESTS][SIFT_AGG_XPARTS];	/* the quals of each part of a test (NULL: none, every element passes) */
+	List	   *ors[SIFT_AGG_XTESTS];	/* of each disjunction of test k: the evaluator of its arms over the element columns (NULL: it has none) */
 	uint64		prior[SIFT_VEC_WORDS];	/* the rows every part before the one tested holds of */
 	uint64		scratch[SIFT_VEC_WORDS];
 	uint64	   *keep;
@@ -369,7 +369,7 @@ sift_v6_row_tests_eval(SiftV6RowTests *t, const SiftV6StreamIn *in, const SiftVe
 		const SiftV6StreamIn *st = &in[xt->stream];
 		const uint32 lo = st->lay->offsets[0],
 					hi = st->lay->offsets[st->lay->n_parents];
-		const SiftVec *cols[SIFT_V6_XCMPS];
+		const SiftVec *cols[SIFT_AGG_XCMPS];
 
 		reserve(t, st->lay->n_elems);
 		if (xt->ncmps > 0 && par_of != xt->stream)
@@ -377,7 +377,7 @@ sift_v6_row_tests_eval(SiftV6RowTests *t, const SiftV6StreamIn *in, const SiftVe
 		if (xt->ncmps > 0)
 			par_of = xt->stream;
 		for (int c = 0; c < xt->ncmps; c++)
-			cols[c] = &col[outer[k * SIFT_V6_XCMPS + c]];
+			cols[c] = &col[outer[k * SIFT_AGG_XCMPS + c]];
 		for (int i = 0; i < t->nparts[k]; i++)
 		{
 			keep_quals(t, k, i, st->ev, lo, hi);
@@ -393,7 +393,7 @@ sift_v6_row_test_one(SiftV6RowTests *t, int k, const SiftVec *ev, uint32 nel, co
 {
 	const SiftV6XTest *xt = &t->x->test[k];
 
-	const SiftVec *cols[SIFT_V6_XCMPS];
+	const SiftVec *cols[SIFT_AGG_XCMPS];
 
 	reserve(t, nel);
 	for (int c = 0; c < xt->ncmps; c++)
@@ -428,7 +428,7 @@ flag_required(const Node *q, int k)
 		return false;
 	v = linitial(o->args);
 	c = lsecond(o->args);
-	return IsA(v, Var) && v->varattno == SIFT_V6_XFLAG_VATT + k && IsA(c, Const) && !c->constisnull && DatumGetBool(c->constvalue);
+	return IsA(v, Var) && v->varattno == SIFT_AGG_XFLAG_VATT + k && IsA(c, Const) && !c->constisnull && DatumGetBool(c->constvalue);
 }
 
 /* every row the statement keeps passes test k */
@@ -455,7 +455,7 @@ elem_equality(const Node *q)
 		return false;
 	v = linitial(o->args);
 	c = lsecond(o->args);
-	return IsA(v, Var) && v->varattno >= SIFT_V6_ELEM_VATT && v->varattno < SIFT_V6_ELEM_VATT + SIFT_V6_XELEM_COLS && IsA(c, Const) && !c->constisnull &&
+	return IsA(v, Var) && v->varattno >= SIFT_AGG_ELEM_VATT && v->varattno < SIFT_AGG_ELEM_VATT + SIFT_AGG_XELEM_COLS && IsA(c, Const) && !c->constisnull &&
 		op_mergejoinable(o->opno, v->vartype);
 }
 
@@ -496,7 +496,7 @@ sift_v6_ext_required_elems(const SiftV6Ext *x, int s, bool *calls)
 bool
 sift_v6_elem_leaf_pred(const SiftV6XElem *el, const OpExpr *eq, SiftColPred *p, SiftColValue *v)
 {
-	const int	c = ((const Var *) linitial(eq->args))->varattno - SIFT_V6_ELEM_VATT;
+	const int	c = ((const Var *) linitial(eq->args))->varattno - SIFT_AGG_ELEM_VATT;
 
 	return el->image == 0 && !el->col_kind[c] && el->col_leaf[c] >= 0 && sift_col_eq_pred(el->col_leaf[c], eq, p, v);
 }

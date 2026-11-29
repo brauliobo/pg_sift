@@ -276,7 +276,7 @@ run_fused_unnest(V6State *st, SiftV6FuseCohort *c, EState *estate)
 {
 	const SiftV6ScanSrc *src = &st->sources[0];
 	SiftV6ScanArm *arms = palloc(c->narms * sizeof(SiftV6ScanArm));
-	bool		alone[SIFT_V6_FUSE_MAX_ARMS];
+	bool		alone[SIFT_AGG_FUSE_MAX_ARMS];
 
 	for (int i = 0; i < c->narms; i++)
 	{
@@ -295,7 +295,7 @@ static void
 v6_run_fused(V6State *st, SiftV6FuseCohort *c, EState *estate)
 {
 	const SiftV6ScanSrc *src = &st->sources[0];
-	V6State    *alone[SIFT_V6_FUSE_MAX_ARMS];
+	V6State    *alone[SIFT_AGG_FUSE_MAX_ARMS];
 	SiftV6ScanArm *arms;
 	List	   *common = NIL;
 	List	   *quals;

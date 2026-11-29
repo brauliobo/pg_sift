@@ -13,8 +13,8 @@
  * deduplicates the values (the pairs of a key and a value go to a partition by their hash), and the answer adds the entries of the threads, each of which counted the rows it read and the values new to its partitions. The minimum or maximum of a text column of the rows of a group (C collation: the order of the bytes) is kept per key, as a
  * copy in the arena of the thread, and merged by the same order.
  */
-#ifndef SIFT_AGG_V6_PAR_DISTINCT_H
-#define SIFT_AGG_V6_PAR_DISTINCT_H
+#ifndef SIFT_AGG_PAR_DISTINCT_H
+#define SIFT_AGG_PAR_DISTINCT_H
 
 #include "postgres.h"
 
@@ -84,4 +84,4 @@ extern void sift_par_distinct_each(const SiftParDistinct *d, void (*fn) (void *a
 /* The OR of the nbits bitsets (nwords words each) over the words of thread t of nthreads, into out (when not NULL); returns the bits set in them */
 extern uint64 sift_par_distinct_bits_or(const uint64 *const *bits, int nbits, uint32 nwords, int t, int nthreads, uint64 *out);
 
-#endif							/* SIFT_AGG_V6_PAR_DISTINCT_H */
+#endif							/* SIFT_AGG_PAR_DISTINCT_H */

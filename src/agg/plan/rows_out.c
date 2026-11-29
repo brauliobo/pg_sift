@@ -123,7 +123,7 @@ dim_out(V6Plan *p, const Var *v, SiftV6RowOut *out)
 			break;
 	if (k == p->spec.nkeys)
 	{
-		if (k == SIFT_V6_MAX_KEYS)
+		if (k == SIFT_AGG_MAX_KEYS)
 			return false;
 		p->spec.key[p->spec.nkeys++] = col;
 	}
@@ -152,7 +152,7 @@ store_out(V6Plan *p, const Var *v, SiftV6RowOut *out)
 	if (!sift_v6_compile_sort_key(p, (Expr *) v, &col))
 		return false;
 	k = column_key(p, &col);
-	if (k == SIFT_V6_MAX_KEYS)
+	if (k == SIFT_AGG_MAX_KEYS)
 		return false;
 	if (k == p->spec.nkeys)
 		p->spec.key[p->spec.nkeys++] = col;

@@ -14,8 +14,8 @@
 #include "agg/vec.h"
 #include "agg/vexpr/vexpr.h"
 
-#define SIFT_V6_MAX_COLS	SIFT_VEXPR_MAX_REGS
-#define SIFT_V6_MAX_MASKS	SIFT_VEXPR_MAX_MASKS
+#define SIFT_AGG_MAX_COLS	SIFT_VEXPR_MAX_REGS
+#define SIFT_AGG_MAX_MASKS	SIFT_VEXPR_MAX_MASKS
 
 /* A column the scan decodes for the operator: the attribute of the index and how it decodes */
 typedef struct SiftV6InCol
@@ -25,7 +25,7 @@ typedef struct SiftV6InCol
 	SiftVecType type;
 	int16		scale;
 	uint8		prec;
-	const List *path;			/* attno is a jsonb document's leaf (SIFT_V6_JLEAF_VATT + its leaf), the column the float8 of the member these keys lead to: the document's heap row gives it when the leaf cannot */
+	const List *path;			/* attno is a jsonb document's leaf (SIFT_AGG_JLEAF_VATT + its leaf), the column the float8 of the member these keys lead to: the document's heap row gives it when the leaf cannot */
 	bool		jsonb_cast;		/* attno is a key's leaf read as (doc -> 'key')::float8 (SiftV6Col.jsonb_cast): a value the leaf cannot hold is cast from its jsonb, not from its `->>` text */
 } SiftV6InCol;
 
@@ -44,9 +44,9 @@ typedef struct SiftV6Input
 	int			nkeys;			/* the columns of the index: the attribute of the table each holds, 0 for an expression; the attributes of a table (keys is not used) */
 	AttrNumber	keys[INDEX_MAX_KEYS];
 	int			ncols;
-	SiftV6InCol col[SIFT_V6_MAX_COLS];
+	SiftV6InCol col[SIFT_AGG_MAX_COLS];
 	int			nmasks;
-	SiftV6InMask mask[SIFT_V6_MAX_MASKS];
+	SiftV6InMask mask[SIFT_AGG_MAX_MASKS];
 	EState	   *estate;			/* the execution the program runs in (the values of PARAM_EXEC): NULL while a path is made */
 	const AttrNumber *part_att;	/* a table read as a partition that numbers its columns otherwise (SiftV6RelSource.part_att): its attribute for each attribute the program names; NULL: the same */
 } SiftV6Input;

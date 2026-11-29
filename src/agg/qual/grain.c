@@ -17,9 +17,9 @@
 #include "agg/qual/grain.h"
 #include "agg/qual/step.h"
 
-#define DAY		SIFT_V6_CELL_DAY
-#define MONTH	SIFT_V6_CELL_MONTH
-#define YEAR	SIFT_V6_CELL_YEAR
+#define DAY		SIFT_AGG_CELL_DAY
+#define MONTH	SIFT_AGG_CELL_MONTH
+#define YEAR	SIFT_AGG_CELL_YEAR
 #define ALL		(DAY | MONTH | YEAR)
 
 typedef struct GrainUnit

@@ -336,7 +336,7 @@ source_vars(Node *n, SourceVars *sv)
 {
 	Var		   *v;
 
-	if (n == NULL || !IsA(n, Var) || (((Var *) n)->varno != SIFT_V6_BQ_RELID && (!sv->table || ((Var *) n)->varno != INDEX_VAR)))
+	if (n == NULL || !IsA(n, Var) || (((Var *) n)->varno != SIFT_AGG_BQ_RELID && (!sv->table || ((Var *) n)->varno != INDEX_VAR)))
 		return expression_tree_mutator(n, source_vars, sv);
 	v = copyObject((Var *) n);
 	v->varattno = sift_v6_spec_source_attno(sv->spec, sv->source, v->varattno);
@@ -379,7 +379,7 @@ source_col(void *arg, SiftV6Col *c)
 	return true;
 }
 
-/* the inputs of each PostgreSQL expression (agg/expr/pg.c): the result type, then SIFT_V6_PGX_INTS ints for each, its attribute and its source the first and the fourth */
+/* the inputs of each PostgreSQL expression (agg/expr/pg.c): the result type, then SIFT_AGG_PGX_INTS ints for each, its attribute and its source the first and the fourth */
 static List *
 source_pgexpr(const List *items, const SourceVars *sv)
 {
@@ -389,7 +389,7 @@ source_pgexpr(const List *items, const SourceVars *sv)
 	{
 		List	   *ints = list_copy(lsecond(item));
 
-		for (int at = 1; at < list_length(ints); at += SIFT_V6_PGX_INTS)
+		for (int at = 1; at < list_length(ints); at += SIFT_AGG_PGX_INTS)
 			if ((SiftV6Src) list_nth_int(ints, at + 3) == SV6SRC_ATTR)
 				list_nth_cell(ints, at)->int_value = sift_v6_spec_source_attno(sv->spec, sv->source, list_nth_int(ints, at));
 		out = lappend(out, list_make2(linitial(item), ints));
@@ -545,7 +545,7 @@ column_position(const Plan *plan, Index varno, AttrNumber attno)
 SiftV6Col
 sift_v6_xdim_key_col(const SiftV6XDim *xd, int k)
 {
-	return (SiftV6Col) {.attno = xd->fatt[k],.typid = xd->ftype[k],.scale = sift_v6_type_native(xd->ftype[k]) ? 0 : SIFT_V6_SCALE_DATUM,.src = xd->fsrc[k],.dim = xd->fdim[k],.slot = xd->fslot[k]};
+	return (SiftV6Col) {.attno = xd->fatt[k],.typid = xd->ftype[k],.scale = sift_v6_type_native(xd->ftype[k]) ? 0 : SIFT_AGG_SCALE_DATUM,.src = xd->fsrc[k],.dim = xd->fdim[k],.slot = xd->fslot[k]};
 }
 
 void

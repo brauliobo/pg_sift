@@ -271,14 +271,14 @@ sift_v6_lookups_guess(PlannerInfo *root, RelOptInfo *rel, const AttrNumber *atts
 }
 
 /* The most groups a lifted count adds to the plan's own (sift_v6_reported_groups) */
-#define SIFT_V6_LIFT_GROUPS	1000
+#define SIFT_AGG_LIFT_GROUPS	1000
 
 double
 sift_v6_reported_groups(const V6Plan *p, List *group_exprs, double groups)
 {
 	if (p->lift_rows <= 0 || p->spec.nkeys == 0)
 		return groups;
-	return Max(groups, Min(sift_v6_card_group_estimate(p->root, p->rel, p->index, group_exprs, p->lift_rows) * Max(p->spec.nsets, 1), groups + SIFT_V6_LIFT_GROUPS));
+	return Max(groups, Min(sift_v6_card_group_estimate(p->root, p->rel, p->index, group_exprs, p->lift_rows) * Max(p->spec.nsets, 1), groups + SIFT_AGG_LIFT_GROUPS));
 }
 
 double
@@ -381,7 +381,7 @@ sift_v6_index_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, 
 static int
 index_leaf(const IndexOptInfo *ix, int col)
 {
-	return col > 0 && col < SIFT_V6_ELEM_VATT ? sift_v6_card_leaf(ix, col - 1) : -1;
+	return col > 0 && col < SIFT_AGG_ELEM_VATT ? sift_v6_card_leaf(ix, col - 1) : -1;
 }
 
 static int
@@ -567,7 +567,7 @@ spec_cols(const SiftV6Spec *spec, const IndexOptInfo *ix, bool filter, Bitmapset
 
 		pull_varattnos((Node *) spec->indexqual, INDEX_VAR, &cols);
 		pull_varattnos((Node *) spec->filter, INDEX_VAR, &cols);
-		pull_varattnos((Node *) spec->vqual, SIFT_V6_BQ_RELID, &virt);
+		pull_varattnos((Node *) spec->vqual, SIFT_AGG_BQ_RELID, &virt);
 		while ((a = bms_next_member(cols, a)) >= 0)
 			if (sift_v6_vatt_is_json(a + FirstLowInvalidHeapAttributeNumber))
 			{
@@ -793,7 +793,7 @@ match_ops(Oid opno)
 static double
 vatt_ops(AttrNumber attno)
 {
-	const bool	two = attno < SIFT_V6_JTEXT_VATT || (attno >= SIFT_V6_JF8_VATT && attno < SIFT_V6_JPRES_VATT) || (attno >= SIFT_V6_JINT_VATT && attno < SIFT_V6_JMEMBER_VATT);
+	const bool	two = attno < SIFT_AGG_JTEXT_VATT || (attno >= SIFT_AGG_JF8_VATT && attno < SIFT_AGG_JPRES_VATT) || (attno >= SIFT_AGG_JINT_VATT && attno < SIFT_AGG_JMEMBER_VATT);
 
 	return !sift_v6_vatt_is_json(attno) ? 0 : two ? 2.0 : 1.0;
 }
@@ -828,9 +828,9 @@ pg_qual_rows_cost(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *
 		{
 			Node	   *own = copyObject((Node *) clause);
 
-			pull_varattnos(own, SIFT_V6_BQ_RELID, &cols);
+			pull_varattnos(own, SIFT_AGG_BQ_RELID, &cols);
 			match_walker(own, &ops);
-			ChangeVarNodes(own, SIFT_V6_BQ_RELID, rel->relid, 0);
+			ChangeVarNodes(own, SIFT_AGG_BQ_RELID, rel->relid, 0);
 			pg = lappend(pg, own);
 		}
 	if (pg == NIL)
@@ -923,7 +923,7 @@ sift_v6_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, A
 
 /*
  * The spill of the groups of a scan that do not fit the memory of a hash aggregate (work_mem x hash_mem_multiplier): the table holds a slot and the accumulators of a group, in a capacity that
- * is a power of two filled to 7/8 and doubled as it grows (SIFT_V6_GROUP_HEADROOM), and the rows of the groups it has no room for go to files and are read back (agg/group/rows.c), a record of
+ * is a power of two filled to 7/8 and doubled as it grows (SIFT_AGG_GROUP_HEADROOM), and the rows of the groups it has no room for go to files and are read back (agg/group/rows.c), a record of
  * a few bytes and a value for each key and aggregate. Those pages and rows are priced as PostgreSQL prices the spill of its own hash aggregate (cost_agg), so that the two spills compare.
  * Only the groups of one key are charged, the distinct values its statistics count: the groups of several keys are estimated as a product of the values of each, which overcounts
  * keys that vary together many times over (three keys of 11,334 groups are estimated 170,000), and a spill charged on it would refuse a scan five times faster than the normal plan
@@ -933,9 +933,9 @@ sift_v6_group_spill_cost(const SiftV6Spec *spec, double groups, double rows, dou
 {
 	const double per_group = sizeof(SiftAggSlot64) + 1 + Max(spec->naggs, 1) * sizeof(V6Acc),
 				budget = (double) get_hash_memory_limit(),
-				held = budget / (per_group * SIFT_V6_GROUP_HEADROOM),
+				held = budget / (per_group * SIFT_AGG_GROUP_HEADROOM),
 				spilled = groups > held ? rows * (1.0 - held / groups) : 0,
-				pages = spilled * (SIFT_V6_SPILL_ROW_FIXED + SIFT_V6_SPILL_VALUE_BYTES * (spec->nkeys + spec->naggs)) / BLCKSZ;
+				pages = spilled * (SIFT_AGG_SPILL_ROW_FIXED + SIFT_AGG_SPILL_VALUE_BYTES * (spec->nkeys + spec->naggs)) / BLCKSZ;
 
 	*need_bytes = groups * per_group;
 	if (*need_bytes <= budget || spec->nkeys != 1 || spec->nsets > 1)

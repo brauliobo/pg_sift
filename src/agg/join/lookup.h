@@ -7,8 +7,8 @@
  * PostgreSQL (a table, a VALUES list, a CTE, a sub-select, a tree of joins) that the node reads whole when the scan starts. The hot paths of the node (a dimension whose keys are all different, probed by
  * one lookup a row, and the filter of the keys pushed into the scan: v6_star.h, v6_sip.h) do not come here.
  */
-#ifndef SIFT_AGG_V6_JOIN_LOOKUP_H
-#define SIFT_AGG_V6_JOIN_LOOKUP_H
+#ifndef SIFT_AGG_JOIN_LOOKUP_H
+#define SIFT_AGG_JOIN_LOOKUP_H
 
 #include "postgres.h"
 
@@ -41,8 +41,8 @@ extern void sift_v6_shared_dim_abort(SiftV6SharedDim *h);
 
 typedef struct SiftV6Resid SiftV6Resid;
 
-/* The conditions a batch is tested with: those of the whole join (SIFT_V6_RESID_JOIN, x->resid) and those of the ON clause of dimension d (x->on[d]) */
-#define SIFT_V6_RESID_JOIN	(-1)
+/* The conditions a batch is tested with: those of the whole join (SIFT_AGG_RESID_JOIN, x->resid) and those of the ON clause of dimension d (x->on[d]) */
+#define SIFT_AGG_RESID_JOIN	(-1)
 
 /* The evaluators of x->resid and x->on, in cx; NULL when the join has no such condition */
 extern SiftV6Resid *sift_v6_resid_new(MemoryContext cx, const SiftV6Ext *x);
@@ -55,4 +55,4 @@ extern void sift_v6_resid_filter(SiftV6Resid *r, int dim, const SiftVec *const *
 /* The Lookup line of EXPLAIN ANALYZE: the rows the plans of the dimensions (dims, their PlanStates) read and passed on, and the index scans they ran */
 extern void sift_v6_explain_lookup_reads(List *dims, ExplainState *es);
 
-#endif							/* SIFT_AGG_V6_JOIN_LOOKUP_H */
+#endif							/* SIFT_AGG_JOIN_LOOKUP_H */

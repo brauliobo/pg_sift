@@ -241,8 +241,8 @@ own_flush(const SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *buf, Sif
 	const SiftV6Spec *spec = g->spec;
 	StringInfoData out;
 	const SiftAggSlot64 *s;
-	int64		key[SIFT_V6_MAX_KEYS];
-	SiftV6StrIn str[SIFT_V6_MAX_KEYS];
+	int64		key[SIFT_AGG_MAX_KEYS];
+	SiftV6StrIn str[SIFT_AGG_MAX_KEYS];
 	SiftPctPut *pp = palloc0(Max(spec->naggs, 1) * sizeof(SiftPctPut));
 
 	initStringInfo(&out);
@@ -331,8 +331,8 @@ own_merge(const SiftRadixShape *sh, SiftRecMerge *m, const uint8 *rec)
 	uint64		nulls;
 	const char *at = (const char *) rec + OWN_HDR + g->stride;
 	const char *first;
-	int64		key[SIFT_V6_MAX_KEYS];
-	SiftV6StrIn str[SIFT_V6_MAX_KEYS];
+	int64		key[SIFT_AGG_MAX_KEYS];
+	SiftV6StrIn str[SIFT_AGG_MAX_KEYS];
 	V6Acc	   *src;
 	uint8	   *dst;
 

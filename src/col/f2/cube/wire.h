@@ -1,8 +1,8 @@
 /*
  * col/f2/cube/wire.h - the byte forms of the scope summary: varints, zigzag, a bounded reader. Private to col/f2/cube/. Portable.
  */
-#ifndef SIFT_COL_SCOPE_V6_WIRE_H
-#define SIFT_COL_SCOPE_V6_WIRE_H
+#ifndef SIFT_COL_SCOPE_WIRE_H
+#define SIFT_COL_SCOPE_WIRE_H
 
 #include "core/host.h"
 
@@ -147,4 +147,4 @@ wire_pad8(StringInfo out)
 		appendStringInfoChar(out, '\0');
 }
 
-#endif							/* SIFT_COL_SCOPE_V6_WIRE_H */
+#endif							/* SIFT_COL_SCOPE_WIRE_H */

@@ -7,8 +7,8 @@
  * The memory of a table is the arena of a thread (arena set: nothing is freed, and a call that needs more than the arena has says so by false or NULL, with the table as it was), or the context of
  * the backend (arena NULL: the table grows as far as the caller's budget lets it).
  */
-#ifndef SIFT_AGG_V6_GROUP_CMP_H
-#define SIFT_AGG_V6_GROUP_CMP_H
+#ifndef SIFT_AGG_GROUP_CMP_H
+#define SIFT_AGG_GROUP_CMP_H
 
 #include "agg/kern/kern.h"
 #include "agg/group/compact.h"
@@ -297,4 +297,4 @@ extern void sstr_move(SiftCompact *c, const uint64 *old, uint64 ocap);
 /* The rows sel[0 .. n-1] of the text vector kv into the table, which has room for n more groups */
 extern void sstr_batch(SiftCompact *c, SiftV6Group *g, const SiftVec *kv, uint16 n);
 
-#endif							/* SIFT_AGG_V6_GROUP_CMP_H */
+#endif							/* SIFT_AGG_GROUP_CMP_H */

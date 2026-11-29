@@ -120,7 +120,7 @@ net_test(Relation index, const SiftColRel *cr, const SiftV6Input *in, const Node
 const SiftColPrune *
 sift_f2_v6_zone_tests(const SiftV6Spec *spec, Relation host, int *n, SiftV6ScanStats *stats)
 {
-	SiftColPrune *zones = palloc(SIFT_V6_MAX_SETS * sizeof(SiftColPrune));
+	SiftColPrune *zones = palloc(SIFT_AGG_MAX_SETS * sizeof(SiftColPrune));
 	const bool	table = host->rd_rel->relkind != RELKIND_INDEX;
 	const SiftColRel *cr = table ? NULL : sift_col_rel_private(host, CurrentMemoryContext);
 	const int  *first = table ? sift_f2_store_open(host)->att_first : cr->first;
@@ -137,12 +137,12 @@ sift_f2_v6_zone_tests(const SiftV6Spec *spec, Relation host, int *n, SiftV6ScanS
 		SiftColPrune *kids;
 		bool		ok;
 
-		if (*n < SIFT_V6_MAX_SETS && !table && net_test(host, cr, &in, clause, &zones[*n]))
+		if (*n < SIFT_AGG_MAX_SETS && !table && net_test(host, cr, &in, clause, &zones[*n]))
 		{
 			(*n)++;
 			continue;
 		}
-		if (*n == SIFT_V6_MAX_SETS || !sift_v6_ranges_of(CurrentMemoryContext, clause, SIFT_V6_BQ_RELID, NULL, &in, &set) || set.nranges == 0)
+		if (*n == SIFT_AGG_MAX_SETS || !sift_v6_ranges_of(CurrentMemoryContext, clause, SIFT_AGG_BQ_RELID, NULL, &in, &set) || set.nranges == 0)
 			continue;
 		kids = palloc(set.nranges * sizeof(SiftColPrune));
 		ok = true;

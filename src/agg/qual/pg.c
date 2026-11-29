@@ -15,7 +15,7 @@ struct SiftV6PgQual
 {
 	SiftV6PgExpr *x;
 	int			nin;
-	int			slot[SIFT_V6_MAX_COLS];
+	int			slot[SIFT_AGG_MAX_COLS];
 };
 
 /* the column of the input that holds the table column attno (an expression column of an index holds none): its position, -1 for none */
@@ -37,7 +37,7 @@ add_json_column(SiftV6Input *in, const Var *v)
 	for (int k = 0; k < in->ncols; k++)
 		if (in->col[k].attno == v->varattno)
 			return k;
-	if (in->ncols == SIFT_V6_MAX_COLS)
+	if (in->ncols == SIFT_AGG_MAX_COLS)
 		return -1;
 	in->col[in->ncols] = (SiftV6InCol) {.attno = v->varattno,.typid = v->vartype,.type = sift_v6_result_vec_type(v->vartype)};
 	return in->ncols++;
@@ -50,7 +50,7 @@ add_column(SiftV6Input *in, const Var *v)
 	const int	pos = input_pos(in, v->varattno);
 	const bool	datum = v->vartype == NUMERICOID || sift_v6_class(v->vartype) == SV6C_NONE;
 	const SiftV6Class cls = datum ? SV6C_DATUM : sift_v6_class(v->vartype);
-	SiftV6InCol col = {.typid = v->vartype,.type = datum ? SVEC_DATUM : sift_v6_result_vec_type(v->vartype),.scale = datum ? SIFT_V6_SCALE_DATUM : 0};
+	SiftV6InCol col = {.typid = v->vartype,.type = datum ? SVEC_DATUM : sift_v6_result_vec_type(v->vartype),.scale = datum ? SIFT_AGG_SCALE_DATUM : 0};
 
 	if (sift_v6_vatt_is_json(v->varattno))
 		return add_json_column(in, v);
@@ -60,7 +60,7 @@ add_column(SiftV6Input *in, const Var *v)
 	for (int k = 0; k < in->ncols; k++)
 		if (in->col[k].attno == col.attno)
 			return k;
-	if (in->ncols == SIFT_V6_MAX_COLS || !sift_store_ops_any() || !sift_v6_input_holds(in, col.attno, cls))
+	if (in->ncols == SIFT_AGG_MAX_COLS || !sift_store_ops_any() || !sift_v6_input_holds(in, col.attno, cls))
 		return -1;
 	in->col[in->ncols] = col;
 	return in->ncols++;
@@ -81,7 +81,7 @@ sift_v6_pgqual_plan_ok(PlannerInfo *root, const SiftV6Input *in, const Expr *cla
 	SiftV6Input scratch = *in;
 	List	   *vars;
 
-	return exprType((const Node *) clause) == BOOLOID && sift_v6_pgexpr_plan_ok_bound(root, clause) && sift_v6_pgexpr_vars(clause, SIFT_V6_BQ_RELID, 0, &vars) && columns_ok(&scratch, vars);
+	return exprType((const Node *) clause) == BOOLOID && sift_v6_pgexpr_plan_ok_bound(root, clause) && sift_v6_pgexpr_vars(clause, SIFT_AGG_BQ_RELID, 0, &vars) && columns_ok(&scratch, vars);
 }
 
 /* the type of the column the executor gets of Var v: what add_column makes of it */
@@ -100,18 +100,18 @@ conjunction(const List *quals, List **vars)
 {
 	Expr	   *e = make_ands_explicit(list_copy(quals));
 
-	SIFT_INVARIANT(sift_v6_pgexpr_vars(e, SIFT_V6_BQ_RELID, 0, vars), "the batch quals of the aggregate scan read at most %d columns", SIFT_V6_MAX_COLS);
+	SIFT_INVARIANT(sift_v6_pgexpr_vars(e, SIFT_AGG_BQ_RELID, 0, vars), "the batch quals of the aggregate scan read at most %d columns", SIFT_AGG_MAX_COLS);
 	return e;
 }
 
 static SiftV6PgExpr *
 open_expr(MemoryContext cx, PlanState *ps, Expr *e, const List *vars)
 {
-	SiftV6PgIn	pin[SIFT_V6_MAX_COLS];
+	SiftV6PgIn	pin[SIFT_AGG_MAX_COLS];
 
 	for (int i = 0; i < list_length(vars); i++)
 		pin[i] = pg_in(list_nth(vars, i));
-	return sift_v6_pgexpr_open(cx, ps, sift_v6_pgexpr_renumber(e, SIFT_V6_BQ_RELID, 0, vars), list_length(vars), pin);
+	return sift_v6_pgexpr_open(cx, ps, sift_v6_pgexpr_renumber(e, SIFT_AGG_BQ_RELID, 0, vars), list_length(vars), pin);
 }
 
 SiftV6PgExpr *
@@ -159,7 +159,7 @@ sift_v6_pgqual_open(MemoryContext cx, const List *quals, SiftV6Input *in, SiftV6
 void
 sift_v6_pgqual_filter(SiftV6PgQual *q, SiftBatchSel *bs, const SiftVec *const *src)
 {
-	const SiftVec *in[SIFT_V6_MAX_COLS];
+	const SiftVec *in[SIFT_AGG_MAX_COLS];
 	uint16		left = 0;
 
 	if (bs->n_active == 0)

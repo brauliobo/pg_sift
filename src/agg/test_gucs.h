@@ -1,8 +1,8 @@
 /*
  * agg/test_gucs.h - the sift.test_ settings that outlive the legacy aggregate engine
  */
-#ifndef SIFT_AGG_V6_TEST_GUCS_H
-#define SIFT_AGG_V6_TEST_GUCS_H
+#ifndef SIFT_AGG_TEST_GUCS_H
+#define SIFT_AGG_TEST_GUCS_H
 
 #include "postgres.h"
 
@@ -21,4 +21,4 @@ extern void sift_v6_test_item_gate(void);
 #define sift_v6_test_wait() ((void) 0)
 #endif
 
-#endif							/* SIFT_AGG_V6_TEST_GUCS_H */
+#endif							/* SIFT_AGG_TEST_GUCS_H */

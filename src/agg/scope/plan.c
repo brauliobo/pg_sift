@@ -547,7 +547,7 @@ topk_output(ScopePlan *p, const PathTarget *target)
 		const Var  *v = (const Var *) e;
 		const int	col = IsA(e, Var) ? sift_v6_scope_index_col(p, v) : -1;
 
-		if (col < 1 || p->v6.nkeys == SIFT_V6_MAX_KEYS || !p->ops->leaf_holds(relid, p->index == NULL, col, sift_v6_class(v->vartype)))
+		if (col < 1 || p->v6.nkeys == SIFT_AGG_MAX_KEYS || !p->ops->leaf_holds(relid, p->index == NULL, col, sift_v6_class(v->vartype)))
 			return false;
 		p->v6.key[p->v6.nkeys++] = (SiftV6Col) {.attno = col,.typid = v->vartype};
 		p->v6_tlist = lappend(p->v6_tlist, makeTargetEntry(copyObject(e), list_length(p->v6_tlist) + 1, NULL, false));

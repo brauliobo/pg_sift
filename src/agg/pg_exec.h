@@ -4,8 +4,8 @@
  * under the PlanState of the node, so the node prepares them when it begins (BeginCustomScan): its sub-plans are its
  * own, EXPLAIN shows them and the executor ends them with the statement.
  */
-#ifndef SIFT_AGG_V6_PG_EXEC_H
-#define SIFT_AGG_V6_PG_EXEC_H
+#ifndef SIFT_AGG_PG_EXEC_H
+#define SIFT_AGG_PG_EXEC_H
 
 #include "postgres.h"
 
@@ -26,4 +26,4 @@ typedef struct SiftV6Exec
 /* An expression context of the node, which heap_qual is evaluated in: its sub-plans and the outputs of its InitPlans are the node's (FreeExprContext when the scan ends) */
 extern ExprContext *sift_v6_exec_context(const SiftV6Spec *spec);
 
-#endif							/* SIFT_AGG_V6_PG_EXEC_H */
+#endif							/* SIFT_AGG_PG_EXEC_H */

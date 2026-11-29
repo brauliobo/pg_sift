@@ -5,8 +5,8 @@
  *   DATE_TRUNC('minute', t) of a timestamp is the date_bin of a fixed stride (the bin the scan has);
  *   length(text), extract(minute | hour FROM timestamp), the host regexp_replace of an URL and CASE WHEN column = constant .. THEN text ELSE constant END are the keys and arguments the scan computes (SiftV6Derive).
  */
-#ifndef SIFT_AGG_V6_PLAN_REWRITE_H
-#define SIFT_AGG_V6_PLAN_REWRITE_H
+#ifndef SIFT_AGG_PLAN_REWRITE_H
+#define SIFT_AGG_PLAN_REWRITE_H
 
 #include "postgres.h"
 
@@ -77,4 +77,4 @@ extern void sift_v6_subquery_ordered(PlannerInfo *root, RelOptInfo *rel, Index r
 extern List *sift_v6_derive_pack(List *ints, const SiftV6Spec *s);
 extern void sift_v6_derive_unpack(SiftV6Spec *s, const List *ints, int at);
 
-#endif							/* SIFT_AGG_V6_PLAN_REWRITE_H */
+#endif							/* SIFT_AGG_PLAN_REWRITE_H */

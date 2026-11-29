@@ -6,35 +6,35 @@
  * Over work_mem times hash_mem_multiplier the groups that are not held yet, with every row that follows them, go to partitions on temporary files; each partition is solved the same way, one at a time and
  * with another hash, so the memory is that limit whatever the number of groups. A partition still over it at the last level is sorted by the key, the order and the order of the rows instead.
  */
-#ifndef SIFT_AGG_V6_FIRST_H
-#define SIFT_AGG_V6_FIRST_H
+#ifndef SIFT_AGG_FIRST_FIRST_H
+#define SIFT_AGG_FIRST_FIRST_H
 
 #include "postgres.h"
 
 #include "access/attnum.h"
 #include "executor/tuptable.h"
 
-#define SIFT_V6_FIRST_MAX_COLS	32
+#define SIFT_AGG_FIRST_MAX_COLS	32
 
 /* the columns of the tuple the groups and the order are of, with the operators of the statement */
 typedef struct SiftV6FirstKeys
 {
 	int			nkey;
-	AttrNumber	key_att[SIFT_V6_FIRST_MAX_COLS];
-	Oid			key_eqop[SIFT_V6_FIRST_MAX_COLS];
-	Oid			key_coll[SIFT_V6_FIRST_MAX_COLS];
-	Oid			key_sortop[SIFT_V6_FIRST_MAX_COLS];
-	bool		key_nulls_first[SIFT_V6_FIRST_MAX_COLS];
+	AttrNumber	key_att[SIFT_AGG_FIRST_MAX_COLS];
+	Oid			key_eqop[SIFT_AGG_FIRST_MAX_COLS];
+	Oid			key_coll[SIFT_AGG_FIRST_MAX_COLS];
+	Oid			key_sortop[SIFT_AGG_FIRST_MAX_COLS];
+	bool		key_nulls_first[SIFT_AGG_FIRST_MAX_COLS];
 	int			nord;
-	AttrNumber	ord_att[SIFT_V6_FIRST_MAX_COLS];
-	Oid			ord_sortop[SIFT_V6_FIRST_MAX_COLS];
-	Oid			ord_coll[SIFT_V6_FIRST_MAX_COLS];
-	bool		ord_nulls_first[SIFT_V6_FIRST_MAX_COLS];
+	AttrNumber	ord_att[SIFT_AGG_FIRST_MAX_COLS];
+	Oid			ord_sortop[SIFT_AGG_FIRST_MAX_COLS];
+	Oid			ord_coll[SIFT_AGG_FIRST_MAX_COLS];
+	bool		ord_nulls_first[SIFT_AGG_FIRST_MAX_COLS];
 	int			nsort;
-	AttrNumber	sort_att[SIFT_V6_FIRST_MAX_COLS];
-	Oid			sort_op[SIFT_V6_FIRST_MAX_COLS];
-	Oid			sort_coll[SIFT_V6_FIRST_MAX_COLS];
-	bool		sort_nulls_first[SIFT_V6_FIRST_MAX_COLS];
+	AttrNumber	sort_att[SIFT_AGG_FIRST_MAX_COLS];
+	Oid			sort_op[SIFT_AGG_FIRST_MAX_COLS];
+	Oid			sort_coll[SIFT_AGG_FIRST_MAX_COLS];
+	bool		sort_nulls_first[SIFT_AGG_FIRST_MAX_COLS];
 } SiftV6FirstKeys;
 
 typedef struct SiftV6FirstStats
@@ -55,4 +55,4 @@ extern bool sift_v6_first_next(SiftV6First *f, TupleTableSlot *slot);
 extern const SiftV6FirstStats *sift_v6_first_stats(const SiftV6First *f);
 extern void sift_v6_first_free(SiftV6First *f);
 
-#endif							/* SIFT_AGG_V6_FIRST_H */
+#endif							/* SIFT_AGG_FIRST_FIRST_H */

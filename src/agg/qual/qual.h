@@ -3,8 +3,8 @@
  * come from the operator class (ExecIndexBuildScanKeys); these keys carry the strategies COL_STRAT_NE and COL_STRAT_NOT_LIKE of col/am/preds.h, which scan_preds turns into the
  * predicates SIFT_COLOP_NE and SIFT_COLOP_NOTCONTAINS. A LIKE of the class is taken only when its pattern is exactly '%literal%', so that the leaf decides it and no row needs a second look.
  */
-#ifndef SIFT_AGG_V6_QUAL_H
-#define SIFT_AGG_V6_QUAL_H
+#ifndef SIFT_AGG_QUAL_QUAL_H
+#define SIFT_AGG_QUAL_QUAL_H
 
 #include "postgres.h"
 
@@ -28,4 +28,4 @@ extern void sift_v6_qual_scankeys(PlanState *ps, List *jsonqual, Relation index,
 /* The scan keys of the jsonb quals of the index or the sift_table reloid written at keys[*nkeys], which has room for list_length(jsonqual) more (agg/qual/jsonb.c) */
 extern void sift_v6_json_append_scankeys(List *jsonqual, Oid reloid, bool is_table, ScanKey keys, int *nkeys);
 
-#endif							/* SIFT_AGG_V6_QUAL_H */
+#endif							/* SIFT_AGG_QUAL_QUAL_H */

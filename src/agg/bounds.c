@@ -123,7 +123,7 @@ bound_add(BoundCtx *c, const Var *var, bool has_lo, int64 lo, bool has_hi, int64
 {
 	int			slot;
 
-	if (*c->n == SIFT_V6_MAX_BOUNDS || var->varno != c->relid || var->varlevelsup != 0 || var->varattno <= 0 || !bound_type(var->vartype) ||
+	if (*c->n == SIFT_AGG_MAX_BOUNDS || var->varno != c->relid || var->varlevelsup != 0 || var->varattno <= 0 || !bound_type(var->vartype) ||
 		(slot = sift_v6_input_add_var(c->in, var)) < 0 || c->in->col[slot].scale != 0)
 		return false;
 	c->bound[(*c->n)++] = (SiftV6Bound) {.slot = slot,.has_lo = has_lo,.lo = lo,.has_hi = has_hi,.hi = hi};
@@ -203,7 +203,7 @@ v6_range_empty(const SiftV6Range *r)
 static bool
 range_add(SiftV6RangeSet *out, const SiftV6Range *r)
 {
-	if (r->nbounds == 0 || out->nranges == SIFT_V6_MAX_RANGES)
+	if (r->nbounds == 0 || out->nranges == SIFT_AGG_MAX_RANGES)
 		return false;
 	if (!v6_range_empty(r))
 		out->range[out->nranges++] = *r;
@@ -223,7 +223,7 @@ ranges_of_any(BoundCtx *c, const ScalarArrayOpExpr *sa, SiftV6RangeSet *out)
 	if (!sa->useOr || name == NULL || strcmp(name, "=") != 0 || !IsA(var, Var) || !bound_type(var->vartype) ||
 		!sift_v6_array_ints(CurrentMemoryContext, lsecond(sa->args), var->vartype, c->params, &vals, &n))
 		return false;
-	if (out->nranges + n > SIFT_V6_MAX_RANGES)
+	if (out->nranges + n > SIFT_AGG_MAX_RANGES)
 	{
 		c->n = &r.nbounds;
 		c->bound = r.bound;
@@ -294,7 +294,7 @@ range_set_of(MemoryContext keep, const Node *clause, bool null_test, Index relid
 		clause = (const Node *) ((const RestrictInfo *) clause)->clause;
 	if (!(null_test ? IsA(clause, NullTest) : is_orclause(clause)))
 		return false;
-	*out = (SiftV6RangeSet) {.range = MemoryContextAlloc(keep, SIFT_V6_MAX_RANGES * sizeof(SiftV6Range))};
+	*out = (SiftV6RangeSet) {.range = MemoryContextAlloc(keep, SIFT_AGG_MAX_RANGES * sizeof(SiftV6Range))};
 	return ranges_of(&c, clause, out);
 }
 

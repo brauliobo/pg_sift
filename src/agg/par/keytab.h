@@ -10,8 +10,8 @@
  * value of the range is there from the start, and no slot is probed. The entry of a key is its npay words alone (the key is its number plus direct_lo): the entries are close, and the whole
  * table stays in the cache. So the number of a key is the same in the table of every thread; a value outside the range has none.
  */
-#ifndef SIFT_AGG_V6_PAR_KEYTAB_H
-#define SIFT_AGG_V6_PAR_KEYTAB_H
+#ifndef SIFT_AGG_PAR_KEYTAB_H
+#define SIFT_AGG_PAR_KEYTAB_H
 
 #include "postgres.h"
 
@@ -122,4 +122,4 @@ sift_keytab_intern_of(SiftKeyTab *t, const uint64 *e)
 	return sift_keytab_intern(t, &k);
 }
 
-#endif							/* SIFT_AGG_V6_PAR_KEYTAB_H */
+#endif							/* SIFT_AGG_PAR_KEYTAB_H */

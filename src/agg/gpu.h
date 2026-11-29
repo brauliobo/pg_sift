@@ -1,8 +1,8 @@
 /*
  * agg/gpu.h - Sift Aggregate asks the device for the parts it can read (agg/gpu/scan.h) before the CPU scans the rest.
  */
-#ifndef SIFT_AGG_V6_GPU_H
-#define SIFT_AGG_V6_GPU_H
+#ifndef SIFT_AGG_GPU_H
+#define SIFT_AGG_GPU_H
 
 #include "commands/explain.h"
 
@@ -43,4 +43,4 @@ extern void sift_v6_gpu_explain(const SiftV6Gpu *gpu, ExplainState *es);
 /* Lets go of the parts pinned for the scan */
 extern void sift_v6_gpu_end(SiftV6Gpu *gpu);
 
-#endif							/* SIFT_AGG_V6_GPU_H */
+#endif							/* SIFT_AGG_GPU_H */

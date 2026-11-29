@@ -53,7 +53,7 @@ rel_outputs(const RelOptInfo *rel, const Var *v)
 static bool
 payload_before(const SiftV6JoinShape *sh, int d, int dim)
 {
-	return d == SIFT_V6_SERIES_DIM || (d < dim && (sh->dim[d].mode == SV6J_INNER_EQUI || sh->dim[d].mode == SV6J_LEFT_EQUI || sh->dim[d].mode == SV6J_RANGE_SMALL));
+	return d == SIFT_AGG_SERIES_DIM || (d < dim && (sh->dim[d].mode == SV6J_INNER_EQUI || sh->dim[d].mode == SV6J_LEFT_EQUI || sh->dim[d].mode == SV6J_RANGE_SMALL));
 }
 
 /* the column of the probing side a key is: of the index, of the unnest's element, or a payload column of an earlier dimension */

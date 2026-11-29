@@ -60,9 +60,9 @@ struct SiftV6First
 	TupleDesc	desc;
 	SiftV6FirstKeys k;
 	uint64		budget;
-	FmgrInfo	hashfn[SIFT_V6_FIRST_MAX_COLS];
-	FmgrInfo	eqfn[SIFT_V6_FIRST_MAX_COLS];
-	SortSupportData ss[SIFT_V6_FIRST_MAX_COLS];
+	FmgrInfo	hashfn[SIFT_AGG_FIRST_MAX_COLS];
+	FmgrInfo	eqfn[SIFT_AGG_FIRST_MAX_COLS];
+	SortSupportData ss[SIFT_AGG_FIRST_MAX_COLS];
 	FirstPass  *cur;
 	List	   *pending;
 	TupleTableSlot *held;
@@ -119,10 +119,10 @@ sort_new(const SiftV6First *f)
 {
 	const SiftV6FirstKeys *k = &f->k;
 	const int	n = k->nkey + k->nord + 1;
-	AttrNumber	att[SIFT_V6_FIRST_MAX_COLS * 2 + 1];
-	Oid			op[SIFT_V6_FIRST_MAX_COLS * 2 + 1],
-				coll[SIFT_V6_FIRST_MAX_COLS * 2 + 1];
-	bool		nf[SIFT_V6_FIRST_MAX_COLS * 2 + 1];
+	AttrNumber	att[SIFT_AGG_FIRST_MAX_COLS * 2 + 1];
+	Oid			op[SIFT_AGG_FIRST_MAX_COLS * 2 + 1],
+				coll[SIFT_AGG_FIRST_MAX_COLS * 2 + 1];
+	bool		nf[SIFT_AGG_FIRST_MAX_COLS * 2 + 1];
 
 	for (int i = 0; i < k->nkey; i++)
 	{

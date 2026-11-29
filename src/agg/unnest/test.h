@@ -3,8 +3,8 @@
  * elements of a row's array (SiftV6Ext.test: EXISTS, jsonpath). A test is true of a row when some element passes its quals and its comparisons with the columns of the row (a column of the batch, each
  * value of it standing for the elements of its row); the rows it answers are the ones the layout holds, the others are the caller's, from the heap.
  */
-#ifndef SIFT_AGG_V6_UNNEST_TEST_H
-#define SIFT_AGG_V6_UNNEST_TEST_H
+#ifndef SIFT_AGG_UNNEST_TEST_H
+#define SIFT_AGG_UNNEST_TEST_H
 
 #include "postgres.h"
 
@@ -47,7 +47,7 @@ typedef struct SiftV6StreamIn
 
 /*
  * The tests of the rows of the batch that are in rows, each on the elements of its stream (in[stream]): yes[k] bit r is whether test k is true of row r, known[k] whether the row has a document (a
- * test of a NULL document is not true). col: the columns of the batch, outer[k * SIFT_V6_XCMPS + c] the one comparison c of test k is with.
+ * test of a NULL document is not true). col: the columns of the batch, outer[k * SIFT_AGG_XCMPS + c] the one comparison c of test k is with.
  */
 extern void sift_v6_row_tests_eval(SiftV6RowTests *t, const SiftV6StreamIn *in, const SiftVec *col, const int *outer, const uint64 *rows, uint64 yes[][SIFT_VEC_WORDS],
 								   uint64 known[][SIFT_VEC_WORDS]);
@@ -58,7 +58,7 @@ extern void sift_v6_row_tests_eval(SiftV6RowTests *t, const SiftV6StreamIn *in, 
 extern bool sift_v6_row_test_one(SiftV6RowTests *t, int k, const SiftVec *ev, uint32 nel, const SiftVec *outer, ErrorData *const *late);
 
 /*
- * The equalities `element column = constant` (OpExprs over SIFT_V6_ELEM_VATT + the column) of the tests of stream s that every row the statement keeps passes (need 1, or a WHERE that reads the
+ * The equalities `element column = constant` (OpExprs over SIFT_AGG_ELEM_VATT + the column) of the tests of stream s that every row the statement keeps passes (need 1, or a WHERE that reads the
  * flag as true): a row the layout holds none of whose elements passes one of them is not kept, so a format may leave unread the units whose elements cannot pass one. calls: one of those tests
  * is an EXISTS, which a row whose list the layout cannot hold decides by calling its function (that may raise for a JSON null), not by a containment
  */
@@ -70,4 +70,4 @@ extern List *sift_v6_ext_required_elems(const SiftV6Ext *x, int s, bool *calls);
  */
 extern bool sift_v6_elem_leaf_pred(const SiftV6XElem *el, const OpExpr *eq, SiftColPred *p, SiftColValue *v);
 
-#endif							/* SIFT_AGG_V6_UNNEST_TEST_H */
+#endif							/* SIFT_AGG_UNNEST_TEST_H */

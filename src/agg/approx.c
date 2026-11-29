@@ -177,5 +177,5 @@ sift_v6_sketch_acc(const uint8 *blob, MemoryContext cx, V6Acc *out)
 
 	sift_hll_init(h, cx);
 	sift_hll_merge_blob(h, blob);
-	*out = (V6Acc) {.n = V6GEN_INIT,.v0 = (uint64) PointerGetDatum(h)};
+	*out = (V6Acc) {.n = AGGGEN_INIT,.v0 = (uint64) PointerGetDatum(h)};
 }

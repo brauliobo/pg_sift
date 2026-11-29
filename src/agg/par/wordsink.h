@@ -5,8 +5,8 @@
  * the validity of each argument is a sum of its own, so that the group says how many arguments were not NULL. What the words cannot say exactly is the scan's: a key whose word is the NULL one, and
  * more rows than the sink holds: the item is the scan's, and folds into the same groups.
  */
-#ifndef SIFT_AGG_V6_PAR_WORDSINK_H
-#define SIFT_AGG_V6_PAR_WORDSINK_H
+#ifndef SIFT_AGG_PAR_WORDSINK_H
+#define SIFT_AGG_PAR_WORDSINK_H
 
 #include "postgres.h"
 
@@ -50,4 +50,4 @@ extern bool sift_par_words_halted(const SiftParWords *w);
 extern bool sift_par_words_refused(const SiftParWords *w, SiftErr *err);
 extern void sift_par_words_out(const SiftParWords *w, SiftParGroupBatch *out);
 
-#endif							/* SIFT_AGG_V6_PAR_WORDSINK_H */
+#endif							/* SIFT_AGG_PAR_WORDSINK_H */

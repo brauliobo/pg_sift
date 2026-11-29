@@ -186,7 +186,7 @@ join_of(PlannerInfo *root, RelOptInfo *rel, const Node *l, const Node *r, bool p
 	if (j->dim == NULL || j->dim->reloptkind != RELOPT_BASEREL || !filtering_join(root, rel->relid, j->dim->relid, pushed))
 		return false;
 	rte = planner_rt_fetch(j->dim->relid, root);
-	if (!sift_v6_rte_stored(rte) || rte->inh || rte->tablesample != NULL || agg_rte_has_rls(root, rte) || j->dim->rows > SIFT_V6_SIP_DIM_ROWS)
+	if (!sift_v6_rte_stored(rte) || rte->inh || rte->tablesample != NULL || agg_rte_has_rls(root, rte) || j->dim->rows > SIFT_AGG_SIP_DIM_ROWS)
 		return false;
 	foreach_node(RestrictInfo, ri, j->dim->baserestrictinfo)
 		if (ri->pseudoconstant || contain_volatile_functions((Node *) ri->clause) || contain_subplans((Node *) ri->clause))
@@ -315,7 +315,7 @@ sip_join(PlannerInfo *root, RelOptInfo *rel, const Node *fact_key, const Node *d
 	if (!join_of(root, rel, fact_key, dim_key, pushed, &j))
 		return false;
 	j.kept = kept_share(root, rel, &j);
-	if (j.kept > SIFT_V6_SIP_DIM_KEEP)
+	if (j.kept > SIFT_AGG_SIP_DIM_KEEP)
 		return false;
 	src = sift_v6_rel_sources_alloc(root, rel, &nsrc);
 	for (int i = 0; i < nsrc; i++)

@@ -2,8 +2,8 @@
  * agg/scan_int.h - the state of the scan of an index of format major 2 or of a sift_table (scan.c): the columns, bins and derived vectors of one batch, and the context the scans of the parallel
  * participants and the folds share with it.
  */
-#ifndef SIFT_COL_F2_V6_SCAN_INT_H
-#define SIFT_COL_F2_V6_SCAN_INT_H
+#ifndef SIFT_COL_F2_AGG_SCAN_INT_H
+#define SIFT_COL_F2_AGG_SCAN_INT_H
 
 #include "postgres.h"
 
@@ -90,10 +90,10 @@ typedef struct V6Derived
 {
 	const SiftV6Derive *d;
 	const SiftVec *src;
-	SiftVec    *cond[SIFT_V6_MAX_CASE];
+	SiftVec    *cond[SIFT_AGG_MAX_CASE];
 	const struct V6Derived *prefix;	/* SVD_NUM_EXPR: the derivation of the first factors of this one, whose vector it multiplies */
 	SiftV6PgExpr *pg;			/* SVD_PG_EXPR: the evaluator, and the vectors of the columns it reads */
-	const SiftVec *pgin[SIFT_V6_MAX_COLS];
+	const SiftVec *pgin[SIFT_AGG_MAX_COLS];
 	SiftVxOut	out;
 } V6Derived;
 
@@ -224,4 +224,4 @@ extern void sift_f2_v6_member_raise(V6Scan *s, const V6Col *c, const ColView *vi
 /* the end of the rows the scan read again for their members */
 extern void sift_f2_v6_member_end(V6Scan *s);
 
-#endif							/* SIFT_COL_F2_V6_SCAN_INT_H */
+#endif							/* SIFT_COL_F2_AGG_SCAN_INT_H */

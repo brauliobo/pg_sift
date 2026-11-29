@@ -567,7 +567,7 @@ sift_f2_v6_fill_cols(V6Scan *s, const ColView *views, const uint64 *tid, const f
 
 		if (c->lane)
 			continue;
-		if (c->attno == SIFT_V6_SCORE_ATTNO)
+		if (c->attno == SIFT_AGG_SCORE_ATTNO)
 			sift_f2_v6_fill_score(c, score, off, n);
 		else if (c->jtype)
 			sift_f2_v6_fill_type(c, cv, off, n);
@@ -593,6 +593,6 @@ void
 sift_f2_v6_refuse_nans(const V6Scan *s)
 {
 	for (int i = 0; i < s->ncols; i++)
-		if (!s->cols[i].lane && s->cols[i].attno != SIFT_V6_SCORE_ATTNO && !s->cols[i].jtype && s->cols[i].cls != SV6C_DATUM)
+		if (!s->cols[i].lane && s->cols[i].attno != SIFT_AGG_SCORE_ATTNO && !s->cols[i].jtype && s->cols[i].cls != SV6C_DATUM)
 			refuse_nan(&s->cols[i], &s->bs);
 }

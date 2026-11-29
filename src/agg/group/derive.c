@@ -29,7 +29,7 @@ void
 v6g_derive_init(SiftV6Group *g)
 {
 	const SiftV6Spec *spec = g->spec;
-	bool		open[SIFT_V6_MAX_DERIVE] = {false};
+	bool		open[SIFT_AGG_MAX_DERIVE] = {false};
 
 	for (int i = 0; i < spec->nkeys; i++)
 		mark_open(open, &spec->key[i]);

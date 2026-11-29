@@ -73,14 +73,14 @@ typedef struct V6Src
 	SiftV6Vexpr quals;
 	bool		has_quals;
 	SiftVexprCtx *vctx;
-	SiftVec		vec[SIFT_V6_MAX_COLS];
-	void	   *data[SIFT_V6_MAX_COLS];
-	uint64	   *valid[SIFT_V6_MAX_COLS];
-	uint64	   *nan[SIFT_V6_MAX_COLS];	/* of a numeric column: the rows that hold a NaN, which valid says are NULL */
-	bool		has_nan[SIFT_V6_MAX_COLS];
-	SiftVexprMaskIn masks[SIFT_V6_MAX_MASKS];
-	uint64	   *mbits[SIFT_V6_MAX_MASKS];
-	uint64	   *mvalid[SIFT_V6_MAX_MASKS];
+	SiftVec		vec[SIFT_AGG_MAX_COLS];
+	void	   *data[SIFT_AGG_MAX_COLS];
+	uint64	   *valid[SIFT_AGG_MAX_COLS];
+	uint64	   *nan[SIFT_AGG_MAX_COLS];	/* of a numeric column: the rows that hold a NaN, which valid says are NULL */
+	bool		has_nan[SIFT_AGG_MAX_COLS];
+	SiftVexprMaskIn masks[SIFT_AGG_MAX_MASKS];
+	uint64	   *mbits[SIFT_AGG_MAX_MASKS];
+	uint64	   *mvalid[SIFT_AGG_MAX_MASKS];
 	uint64		mask[SIFT_VEC_WORDS];
 	uint64		tag[SIFT_VEC_LEN];
 	MemoryContext strings;		/* the bytes of the long strings of the batch: the store's own go with the cursor that moves on */

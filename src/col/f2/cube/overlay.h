@@ -2,8 +2,8 @@
  * col/f2/cube/overlay.h - a summary served while the pairs move under it: the cube of a key after pair edits, the rows the summary does
  * not hold folded in, and the rows of a slice of a time window read from the key's own rows. Portable: the entity side (granules, deletion vectors, ownership) is SiftScopeEntity.
  */
-#ifndef SIFT_COL_SCOPE_V6_OVERLAY_H
-#define SIFT_COL_SCOPE_V6_OVERLAY_H
+#ifndef SIFT_COL_SCOPE_OVERLAY_H
+#define SIFT_COL_SCOPE_OVERLAY_H
 
 #include "core/host.h"
 
@@ -71,4 +71,4 @@ extern uint32 sift_scope_overlay_fold(SiftScopeCubeAcc *acc, const SiftScopeRows
  */
 extern uint32 sift_scope_overlay_slice(const SiftScopeMeta *m, const SiftScopeL2Root *r, int64 key, const SiftScopeEntity *e, const int64 *changed, uint32 nchanged, SiftScopeSpan span, SiftScopeCubeAcc *acc);
 
-#endif							/* SIFT_COL_SCOPE_V6_OVERLAY_H */
+#endif							/* SIFT_COL_SCOPE_OVERLAY_H */

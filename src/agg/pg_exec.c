@@ -31,7 +31,7 @@ sift_v6_exec_begin(SiftV6Spec *spec, PlanState *ps)
 		if (item_exec(list_nth(spec->pgexpr, i)))
 		{
 			SiftV6PgItem it;
-			SiftV6PgIn	pin[SIFT_V6_MAX_COLS];
+			SiftV6PgIn	pin[SIFT_AGG_MAX_COLS];
 
 			sift_v6_pgexpr_item_at(spec, i, &it);
 			for (int c = 0; c < it.nin; c++)

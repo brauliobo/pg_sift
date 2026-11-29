@@ -214,9 +214,9 @@ group_emit(void *arg, int worker, const SiftParGroupRow *row)
 {
 	SiftV6ParScan *p = arg;
 	const SiftV6Spec *sp = p->spec;
-	int64		key[SIFT_V6_MAX_KEYS] = {0};
-	SiftV6StrIn str[SIFT_V6_MAX_KEYS] = {{0}};
-	SiftV6AccIn acc[SIFT_V6_MAX_KEYS + 16];
+	int64		key[SIFT_AGG_MAX_KEYS] = {0};
+	SiftV6StrIn str[SIFT_AGG_MAX_KEYS] = {{0}};
+	SiftV6AccIn acc[SIFT_AGG_MAX_KEYS + 16];
 	uint64		nulls = 0;
 	int			m = 0;
 

@@ -5,8 +5,8 @@
  * same way, from its store. A row whose array the leaves cannot hold (a row the write buffer still has, a list longer than the relation keeps, an array no path declares) is read again by its
  * address and its array taken apart as PostgreSQL does.
  */
-#ifndef SIFT_COL_F2_V6_UNNEST_RUN_H
-#define SIFT_COL_F2_V6_UNNEST_RUN_H
+#ifndef SIFT_COL_F2_AGG_UNNEST_RUN_H
+#define SIFT_COL_F2_AGG_UNNEST_RUN_H
 
 #include "postgres.h"
 
@@ -25,4 +25,4 @@ extern void sift_v6_unnest_run_arms(struct SiftV6FuseCohort *cohort, const SiftV
 /* The same in the participants of a parallel run, by the units each claims (col/f2/agg/unnest/morsel.c) */
 extern const SiftStoreParOps sift_f2_unnest_par_ops;
 
-#endif							/* SIFT_COL_F2_V6_UNNEST_RUN_H */
+#endif							/* SIFT_COL_F2_AGG_UNNEST_RUN_H */

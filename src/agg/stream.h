@@ -4,8 +4,8 @@
  * the path declares to the planner. One to four keys of int4, int8, date or timestamp, or buckets of a timestamp (date_bin, date_trunc of a fixed unit);
  * count(*), and count, sum, avg, min and max of columns of int2, int4, int8, float8, numeric(p <= 18), date and timestamp, each under its FILTER; HAVING over them stays with the node as its qual. Not chosen under row security.
  */
-#ifndef SIFT_AGG_V6_STREAM_H
-#define SIFT_AGG_V6_STREAM_H
+#ifndef SIFT_AGG_STREAM_H
+#define SIFT_AGG_STREAM_H
 
 #include "postgres.h"
 
@@ -15,8 +15,8 @@
 #include "agg/stream_exec.h"
 #include "agg/vexpr.h"
 
-#define SIFT_V6_STREAM_MAX_AGGS	16
-#define SIFT_V6_STREAM_MAX_FILTERS	4
+#define SIFT_AGG_STREAM_MAX_AGGS	16
+#define SIFT_AGG_STREAM_MAX_FILTERS	4
 
 /* An aggregate slot of the engine: the column it folds (an input slot, -1: it counts rows) under a FILTER (an index of the spec's filters, -1: none); aggregates of one column and filter share it */
 typedef struct SiftV6StreamVal
@@ -53,11 +53,11 @@ typedef struct SiftV6StreamSpec
 	int			nbins;
 	SiftV6StreamBin bin[SIFT_STREAM_MAX_KEYS];
 	int			nfilters;
-	const Node *filter[SIFT_V6_STREAM_MAX_FILTERS];
+	const Node *filter[SIFT_AGG_STREAM_MAX_FILTERS];
 	int			nvals;
 	SiftV6StreamVal val[SIFT_STREAM_MAX_VALS];
 	int			naggs;
-	SiftV6StreamAgg agg[SIFT_V6_STREAM_MAX_AGGS];
+	SiftV6StreamAgg agg[SIFT_AGG_STREAM_MAX_AGGS];
 } SiftV6StreamSpec;
 
 extern PGDLLIMPORT const CustomScanMethods sift_agg_v6_stream_plan_methods;
@@ -85,4 +85,4 @@ extern SiftV6StreamRun *sift_v6_stream_open(MemoryContext cx, SiftV6Source *src,
 extern bool sift_v6_stream_step(SiftV6StreamRun *r);
 extern void sift_v6_stream_close(SiftV6StreamRun *r);
 
-#endif							/* SIFT_AGG_V6_STREAM_H */
+#endif							/* SIFT_AGG_STREAM_H */

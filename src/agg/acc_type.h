@@ -1,8 +1,8 @@
 /*
  * agg/acc_type.h - the accumulator of an aggregate of Sift Aggregate (32 bytes: n, v0, v1, aux)
  */
-#ifndef SIFT_AGG_V6_ACC_TYPE_H
-#define SIFT_AGG_V6_ACC_TYPE_H
+#ifndef SIFT_AGG_ACC_TYPE_H
+#define SIFT_AGG_ACC_TYPE_H
 
 #include "core/host.h"
 
@@ -16,4 +16,4 @@ typedef struct V6Acc
 
 StaticAssertDecl(sizeof(V6Acc) == 32, "an accumulator is 32 bytes");
 
-#endif							/* SIFT_AGG_V6_ACC_TYPE_H */
+#endif							/* SIFT_AGG_ACC_TYPE_H */

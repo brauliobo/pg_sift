@@ -16,12 +16,12 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | partitions a window of a SiftAgg scan holds while it puts its rows together by PARTITION BY (no array of their keys passes 1 GB; work_mem bounds them sooner at its default) | `33,554,431 partitions` | ERROR 54000 naming work_mem | `work_mem` | `agg/win/par.c` `RG_MAX_GROUPS` |
 | magnitude of the scaled integer a row of an exact numeric product takes in a SiftAgg scan (below 2^95, so that 2^32 rows add up in the 128 bits of a sum) | `95 bits` | ERROR 22003, the hint names sift.enable_agg = off | — | `agg/expr/num.c` |
 | factors of an exact numeric product (a * b * c) of a SiftAgg scan, each a numeric column with a constant added and a constant multiplied | `3 factors` | normal plan | — | `agg/expr/num.h` `SIFT_VN_MAX_FACTORS` |
-| different computed keys, arguments and FILTER clauses (length, extract, CASE, arithmetic, exact numeric products, expressions PostgreSQL evaluates) of one SiftAgg scan | `64 expressions` | normal plan | — | `agg/engine.h` `SIFT_V6_MAX_DERIVE` |
-| equalities ANDed in the WHEN of the CASE of a computed text key or argument of a SiftAgg scan (the columns of an arithmetic expression of an unnest are one more) | `4 conditions` | normal plan | — | `agg/engine.h` `SIFT_V6_MAX_CASE` |
+| different computed keys, arguments and FILTER clauses (length, extract, CASE, arithmetic, exact numeric products, expressions PostgreSQL evaluates) of one SiftAgg scan | `64 expressions` | normal plan | — | `agg/engine.h` `SIFT_AGG_MAX_DERIVE` |
+| equalities ANDed in the WHEN of the CASE of a computed text key or argument of a SiftAgg scan (the columns of an arithmetic expression of an unnest are one more) | `4 conditions` | normal plan | — | `agg/engine.h` `SIFT_AGG_MAX_CASE` |
 | columns, constant and operators of an arithmetic expression of float8 columns in the scan of an unnest (postfix) | `32 tokens` | normal plan | — | `agg/plan/rewrite.h` `SIFT_ARITH_MAX_TOKENS` |
 | operands an arithmetic expression of the scan of an unnest holds at once while it is computed | `8 values` | normal plan | — | `agg/plan/rewrite.h` `SIFT_ARITH_MAX_STACK` |
-| ORDER BY columns of the Top-K of the groups or rows of a SiftAgg scan | `12 columns` | normal plan | — | `agg/engine.h` `SIFT_V6_MAX_TOPK_ITEMS` |
-| arms of the search of a SiftAgg scan: the product of the branches of its ANDed search clauses on one text index ((a OR b) AND (c OR d) has four) | `16 arms` | normal plan (where) | — | `agg/engine.h` `SIFT_V6_TEXT_MAX_ARMS` |
+| ORDER BY columns of the Top-K of the groups or rows of a SiftAgg scan | `12 columns` | normal plan | — | `agg/engine.h` `SIFT_AGG_MAX_TOPK_ITEMS` |
+| arms of the search of a SiftAgg scan: the product of the branches of its ANDed search clauses on one text index ((a OR b) AND (c OR d) has four) | `16 arms` | normal plan (where) | — | `agg/engine.h` `SIFT_AGG_TEXT_MAX_ARMS` |
 | LIMIT + OFFSET of the Top-K of the groups of a SiftAgg scan (ORDER BY .. LIMIT) | `65,536 rows` | normal plan (a Sort of the groups) | — | `agg/group/topk.h` `SIFT_TOPK_MAX_K` |
 | LIMIT + OFFSET of a GROUP BY .. LIMIT with no ORDER BY, HAVING or DISTINCT ON, for which the group table stops taking new groups once it holds them | `4,096 rows` | the table takes every group, as without a LIMIT | — | `agg/plan/rewrite.h` `SIFT_LOCK_MAX_K` |
 | PARTITION BY keys, and ORDER BY keys, of a window of a SiftAgg scan | `4 keys` | normal plan | — | `agg/win/datebin.h` `SIFT_WINX_MAX_KEYS` |
@@ -32,16 +32,16 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | boolean slots of a compiled expression | `16 masks` | the expression is not compiled: normal plan | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_MASKS` |
 | operations of a compiled expression | `64 operations` | the expression is not compiled: normal plan | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_OPS` |
 | arguments of a call, and arms of a CASE, in a compiled expression | `17 arguments` | the expression is not compiled: normal plan | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_ARGS` |
-| aggregates one stream node folds | `16 aggregates` | normal plan | — | `agg/stream.h` `SIFT_V6_STREAM_MAX_AGGS` |
-| distinct FILTER clauses one stream node folds | `4 filters` | normal plan | — | `agg/stream.h` `SIFT_V6_STREAM_MAX_FILTERS` |
+| aggregates one stream node folds | `16 aggregates` | normal plan | — | `agg/stream.h` `SIFT_AGG_STREAM_MAX_AGGS` |
+| distinct FILTER clauses one stream node folds | `4 filters` | normal plan | — | `agg/stream.h` `SIFT_AGG_STREAM_MAX_FILTERS` |
 | distinct FILTER clauses of the aggregates of one scan, evaluated once per batch | `64 filters` | normal plan | — | `agg/filter/pivot.h` `SIFT_PIVOT_MAX_FILTERS` |
 | equality column pairs of a join of two SiftAgg scans | `8 columns` | normal plan | — | `agg/join/join.c` `JOIN_MAX_KEYS` |
 | count(DISTINCT), sum(DISTINCT) and avg(DISTINCT) aggregates of one scan a parallel plan runs | `32 aggregates` | the scan runs without parallel workers | — | `agg/par/par.h` `SIFT_PAR_MAX_DIST` |
 | GROUP BY keys of a scan that a parallel plan groups | `5 keys` | the scan runs without parallel workers | — | `agg/par/group.h` `SIFT_PAR_GROUP_MAX_KEYS` |
 | sum and avg aggregates of int2 and int4 columns of one scan that a parallel plan groups | `6 aggregates` | the scan runs without parallel workers | — | `agg/par/group.h` `SIFT_PAR_GROUP_MAX_SUM` |
 | ORDER BY columns of a Top-N of rows that a parallel plan sorts | `3 columns` | the scan runs without parallel workers | — | `agg/par/rows.h` `SIFT_PAR_ROWS_MAX_KEYS` |
-| ORDER BY columns of a DISTINCT ON that Sift Distinct On keeps the first row of each group by (the DISTINCT ON columns are among them) | `32 columns` | the normal plan sorts the rows and keeps the first of each group | — | `agg/first/first.h` `SIFT_V6_FIRST_MAX_COLS` |
-| rows one group adds in the float8 sum or average of a Format Major 2 scan (its bins are 64-bit integer sums of 26-bit digits) | `137,438,953,472 rows` | an error (the float8 sum is over more rows than the bins hold) | — | `agg/fsum.h` `V6FSUM_MAX_ROWS` |
+| ORDER BY columns of a DISTINCT ON that Sift Distinct On keeps the first row of each group by (the DISTINCT ON columns are among them) | `32 columns` | the normal plan sorts the rows and keeps the first of each group | — | `agg/first/first.h` `SIFT_AGG_FIRST_MAX_COLS` |
+| rows one group adds in the float8 sum or average of a Format Major 2 scan (its bins are 64-bit integer sums of 26-bit digits) | `137,438,953,472 rows` | an error (the float8 sum is over more rows than the bins hold) | — | `agg/fsum.h` `SIFT_AGG_FSUM_MAX_ROWS` |
 
 ## Column index (`src/col`)
 

@@ -21,7 +21,7 @@ sift_v6_score_col(V6Plan *p, const Expr *e, SiftV6Col *out)
 
 	if (!p->score_ok || e == NULL || !sift_is_score_expr((Node *) e, p->rel->relid, &is_max) || is_max)
 		return false;
-	*out = (SiftV6Col) {.attno = SIFT_V6_SCORE_ATTNO,.typid = FLOAT4OID};
+	*out = (SiftV6Col) {.attno = SIFT_AGG_SCORE_ATTNO,.typid = FLOAT4OID};
 	return true;
 }
 
@@ -132,7 +132,7 @@ sift_v6_text_qual(V6Plan *p, RestrictInfo *ri)
 	IndexOptInfo *ix;
 
 	if (p->rel->reloptkind != RELOPT_BASEREL || (ix = sift_v6_text_match(p->rel, ri, &branches)) == NULL || (p->text != NULL && ix != p->text) ||
-		Max(list_length(p->text_queries), 1) * list_length(branches) > SIFT_V6_TEXT_MAX_ARMS)
+		Max(list_length(p->text_queries), 1) * list_length(branches) > SIFT_AGG_TEXT_MAX_ARMS)
 		return false;
 	foreach_node(List, arm, p->text != NULL ? p->text_queries : list_make1(NIL))
 		foreach_ptr(Expr, q, branches)

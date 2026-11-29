@@ -2,8 +2,8 @@
  * agg/par/qual.h - a qual of the statement that no scan key says (SiftV6Spec.vqual) as the compute threads run it: a column of a sift_table against a constant, an integer by any comparison, a text by
  * = and <> or by LIKE and NOT LIKE of a literal (agg/text_qual.h). A thread clears the rows of a granule that fail it from the columns par_load decoded, in pure C.
  */
-#ifndef SIFT_AGG_V6_PAR_QUAL_H
-#define SIFT_AGG_V6_PAR_QUAL_H
+#ifndef SIFT_AGG_PAR_QUAL_H
+#define SIFT_AGG_PAR_QUAL_H
 
 #include "postgres.h"
 
@@ -36,4 +36,4 @@ typedef struct ParQual
 	SiftTextQual text;
 } ParQual;
 
-#endif							/* SIFT_AGG_V6_PAR_QUAL_H */
+#endif							/* SIFT_AGG_PAR_QUAL_H */

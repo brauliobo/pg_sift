@@ -269,10 +269,10 @@
 	X(num_factors, "SIFT_VN_MAX_FACTORS", "agg/expr/num.h", 3, "factors", \
 	  "factors of an exact numeric product (a * b * c) of a SiftAgg scan, each a numeric column with a constant added and a constant multiplied", \
 	  "normal plan", "-", 0) \
-	X(v6_derived, "SIFT_V6_MAX_DERIVE", "agg/engine.h", 64, "expressions", \
+	X(agg_derived, "SIFT_AGG_MAX_DERIVE", "agg/engine.h", 64, "expressions", \
 	  "different computed keys, arguments and FILTER clauses (length, extract, CASE, arithmetic, exact numeric products, expressions PostgreSQL evaluates) of one SiftAgg scan", \
 	  "normal plan", "-", 0) \
-	X(v6_case_conds, "SIFT_V6_MAX_CASE", "agg/engine.h", 4, "conditions", \
+	X(agg_case_conds, "SIFT_AGG_MAX_CASE", "agg/engine.h", 4, "conditions", \
 	  "equalities ANDed in the WHEN of the CASE of a computed text key or argument of a SiftAgg scan (the columns of an arithmetic expression of an unnest are one more)", \
 	  "normal plan", "-", 0) \
 	X(arith_tokens, "SIFT_ARITH_MAX_TOKENS", "agg/plan/rewrite.h", 32, "tokens", \
@@ -281,16 +281,16 @@
 	X(arith_stack, "SIFT_ARITH_MAX_STACK", "agg/plan/rewrite.h", 8, "values", \
 	  "operands an arithmetic expression of the scan of an unnest holds at once while it is computed", \
 	  "normal plan", "-", 0) \
-	X(v6_topk_items, "SIFT_V6_MAX_TOPK_ITEMS", "agg/engine.h", 12, "columns", \
+	X(agg_topk_items, "SIFT_AGG_MAX_TOPK_ITEMS", "agg/engine.h", 12, "columns", \
 	  "ORDER BY columns of the Top-K of the groups or rows of a SiftAgg scan", \
 	  "normal plan", "-", 0) \
-	X(v6_text_arms, "SIFT_V6_TEXT_MAX_ARMS", "agg/engine.h", 16, "arms", \
+	X(agg_text_arms, "SIFT_AGG_TEXT_MAX_ARMS", "agg/engine.h", 16, "arms", \
 	  "arms of the search of a SiftAgg scan: the product of the branches of its ANDed search clauses on one text index ((a OR b) AND (c OR d) has four)", \
 	  "normal plan (where)", "-", 0) \
-	X(v6_topk_k, "SIFT_TOPK_MAX_K", "agg/group/topk.h", 65536, "rows", \
+	X(agg_topk_k, "SIFT_TOPK_MAX_K", "agg/group/topk.h", 65536, "rows", \
 	  "LIMIT + OFFSET of the Top-K of the groups of a SiftAgg scan (ORDER BY .. LIMIT)", \
 	  "normal plan (a Sort of the groups)", "-", 0) \
-	X(v6_lock_k, "SIFT_LOCK_MAX_K", "agg/plan/rewrite.h", 4096, "rows", \
+	X(agg_lock_k, "SIFT_LOCK_MAX_K", "agg/plan/rewrite.h", 4096, "rows", \
 	  "LIMIT + OFFSET of a GROUP BY .. LIMIT with no ORDER BY, HAVING or DISTINCT ON, for which the group table stops taking new groups once it holds them", \
 	  "the table takes every group, as without a LIMIT", "-", 0) \
 	X(winx_keys, "SIFT_WINX_MAX_KEYS", "agg/win/datebin.h", SIFT_WINX_MAX_KEYS, "keys", \
@@ -317,16 +317,16 @@
 	X(vexpr_args, "SIFT_VEXPR_MAX_ARGS", "agg/vexpr/vexpr.h", 17, "arguments", \
 	  "arguments of a call, and arms of a CASE, in a compiled expression", \
 	  "the expression is not compiled: normal plan", "-", 0) \
-	X(stream_aggs, "SIFT_V6_STREAM_MAX_AGGS", "agg/stream.h", 16, "aggregates", \
+	X(stream_aggs, "SIFT_AGG_STREAM_MAX_AGGS", "agg/stream.h", 16, "aggregates", \
 	  "aggregates one stream node folds", \
 	  "normal plan", "-", 0) \
-	X(stream_filters, "SIFT_V6_STREAM_MAX_FILTERS", "agg/stream.h", 4, "filters", \
+	X(stream_filters, "SIFT_AGG_STREAM_MAX_FILTERS", "agg/stream.h", 4, "filters", \
 	  "distinct FILTER clauses one stream node folds", \
 	  "normal plan", "-", 0) \
 	X(pivot_filters, "SIFT_PIVOT_MAX_FILTERS", "agg/filter/pivot.h", SIFT_PIVOT_MAX_FILTERS, "filters", \
 	  "distinct FILTER clauses of the aggregates of one scan, evaluated once per batch", \
 	  "normal plan", "-", 0) \
-	X(v6_join_keys, "JOIN_MAX_KEYS", "agg/join/join.c", 8, "columns", \
+	X(agg_join_keys, "JOIN_MAX_KEYS", "agg/join/join.c", 8, "columns", \
 	  "equality column pairs of a join of two SiftAgg scans", \
 	  "normal plan", "-", 0) \
 	X(maint_workers, "SIFT_MAINT_MAX_WORKERS", "core/maint/sched.h", SIFT_MAINT_MAX_WORKERS, "workers", \
@@ -362,10 +362,10 @@
 	  "measures of the cube of a sift_col index of format major 2", "option rejected at CREATE or ALTER INDEX", "cube option", 0) \
 	X(preagg_rleaves, "SIFT_PREAGG_MAX_RLEAVES", "col/f2/preagg/v2.h", 16, "leaves", \
 	  "leaves of the elements of lists a rollup of the option preagg of format major 2 names, dimensions or measures", "option rejected at CREATE or ALTER INDEX", "rollup option", 0) \
-	X(first_cols, "SIFT_V6_FIRST_MAX_COLS", "agg/first/first.h", SIFT_V6_FIRST_MAX_COLS, "columns", \
+	X(first_cols, "SIFT_AGG_FIRST_MAX_COLS", "agg/first/first.h", SIFT_AGG_FIRST_MAX_COLS, "columns", \
 	  "ORDER BY columns of a DISTINCT ON that Sift Distinct On keeps the first row of each group by (the DISTINCT ON columns are among them)", \
 	  "the normal plan sorts the rows and keeps the first of each group", "-", 0) \
-	X(float_sum_rows, "V6FSUM_MAX_ROWS", "agg/fsum.h", 137438953472, "rows", \
+	X(float_sum_rows, "SIFT_AGG_FSUM_MAX_ROWS", "agg/fsum.h", 137438953472, "rows", \
 	  "rows one group adds in the float8 sum or average of a Format Major 2 scan (its bins are 64-bit integer sums of 26-bit digits)", \
 	  "an error (the float8 sum is over more rows than the bins hold)", "-", 0)
 

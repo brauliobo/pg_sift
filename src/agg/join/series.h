@@ -5,8 +5,8 @@
  * The values are those of PostgreSQL's generate_series of the type: lo, lo + step .. while within hi, the last one before the next would leave the type; a NULL bound gives none, and so does an
  * empty range (lo past hi in the direction of step).
  */
-#ifndef SIFT_AGG_V6_JOIN_SERIES_H
-#define SIFT_AGG_V6_JOIN_SERIES_H
+#ifndef SIFT_AGG_JOIN_SERIES_H
+#define SIFT_AGG_JOIN_SERIES_H
 
 #include "postgres.h"
 
@@ -41,4 +41,4 @@ extern SiftSeriesIn sift_series_in(Oid type, int64 step, bool left);
  */
 extern uint32 sift_series_expand(const SiftSeriesIn *in, SiftSeriesCursor *cur, uint32 *row, int64 *val, uint64 *valid, uint32 cap);
 
-#endif							/* SIFT_AGG_V6_JOIN_SERIES_H */
+#endif							/* SIFT_AGG_JOIN_SERIES_H */

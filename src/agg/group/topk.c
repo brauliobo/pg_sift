@@ -31,8 +31,8 @@ struct SiftGTopK
 	uint32		n;
 	uint32		at;
 	int			nitems;
-	SiftV6TopKItem items[SIFT_V6_MAX_TOPK_ITEMS];
-	SortSupportData ssup[SIFT_V6_MAX_TOPK_ITEMS];
+	SiftV6TopKItem items[SIFT_AGG_MAX_TOPK_ITEMS];
+	SortSupportData ssup[SIFT_AGG_MAX_TOPK_ITEMS];
 	TupleDesc	desc;
 	TopRow	   *rows;
 	Size		vbytes;			/* the vcap of every slot: the copies of by-reference values, which take work_mem */
@@ -295,10 +295,10 @@ static void
 spill(SiftGTopK *t)
 {
 	MemoryContext old = MemoryContextSwitchTo(t->cx);
-	AttrNumber	att[SIFT_V6_MAX_TOPK_ITEMS];
-	Oid			op[SIFT_V6_MAX_TOPK_ITEMS],
-				coll[SIFT_V6_MAX_TOPK_ITEMS];
-	bool		nulls_first[SIFT_V6_MAX_TOPK_ITEMS];
+	AttrNumber	att[SIFT_AGG_MAX_TOPK_ITEMS];
+	Oid			op[SIFT_AGG_MAX_TOPK_ITEMS],
+				coll[SIFT_AGG_MAX_TOPK_ITEMS];
+	bool		nulls_first[SIFT_AGG_MAX_TOPK_ITEMS];
 
 	for (int i = 0; i < t->nitems; i++)
 	{

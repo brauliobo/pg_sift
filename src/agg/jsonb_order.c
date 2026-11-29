@@ -31,7 +31,7 @@ raising_attno(int attno)
 static int
 member_read(int attno)
 {
-	return SIFT_V6_JVIRT_SPAN + attno - SIFT_V6_JMEMBER_VATT;
+	return SIFT_AGG_JVIRT_SPAN + attno - SIFT_AGG_JMEMBER_VATT;
 }
 
 /*
@@ -98,8 +98,8 @@ note_var(Reads *r, const Var *v)
 		r->leaves = bms_add_member(r->leaves, member_read(v->varattno));
 	else if (raising_attno(v->varattno))
 		r->leaves = bms_add_member(r->leaves, sift_v6_vatt_leaf(v->varattno));
-	else if (v->varattno >= SIFT_V6_ELEM_VATT && v->varattno < SIFT_V6_ELEM_VATT + SIFT_V6_XELEM_COLS)
-		note_col(r->s, &r->leaves, &(SiftV6Col) {.typid = v->vartype,.src = SV6SRC_ELEM,.slot = v->varattno - SIFT_V6_ELEM_VATT});
+	else if (v->varattno >= SIFT_AGG_ELEM_VATT && v->varattno < SIFT_AGG_ELEM_VATT + SIFT_AGG_XELEM_COLS)
+		note_col(r->s, &r->leaves, &(SiftV6Col) {.typid = v->vartype,.src = SV6SRC_ELEM,.slot = v->varattno - SIFT_AGG_ELEM_VATT});
 }
 
 /* the Vars of an expression whose conversion can raise: a key of a document as a type, a member of a map */
@@ -131,7 +131,7 @@ input_read(int attno, const SiftV6Col *c)
 static int
 input_leaf(const List *ints, int idx)
 {
-	const int	i = 1 + (idx - 1) * SIFT_V6_PGX_INTS;
+	const int	i = 1 + (idx - 1) * SIFT_AGG_PGX_INTS;
 	const SiftV6Col in = {.typid = (Oid) list_nth_int(ints, i + 1),.src = (SiftV6Src) list_nth_int(ints, i + 3),.slot = list_nth_int(ints, i + 4)};
 
 	return input_read(list_nth_int(ints, i), &in);
@@ -148,7 +148,7 @@ presence_leaf(const Reads *r, Node *n)
 		n = linitial(op->args);
 	if (!IsA(n, Var))
 		return -1;
-	attno = r->inputs ? list_nth_int(r->ints, 1 + (((const Var *) n)->varattno - 1) * SIFT_V6_PGX_INTS) : ((const Var *) n)->varattno;
+	attno = r->inputs ? list_nth_int(r->ints, 1 + (((const Var *) n)->varattno - 1) * SIFT_AGG_PGX_INTS) : ((const Var *) n)->varattno;
 	return sift_v6_vatt_is_presence(attno) ? sift_v6_vatt_leaf(attno) : -1;
 }
 
@@ -352,11 +352,11 @@ read_leaves(const V6Plan *p, bool *filtered, bool *computed, bool *guarded)
 
 			(void) always_reads(linitial(item), &always);
 			*guarded |= always.guarded;
-			for (int i = 1; i < list_length(ints); i += SIFT_V6_PGX_INTS)
+			for (int i = 1; i < list_length(ints); i += SIFT_AGG_PGX_INTS)
 			{
 				const SiftV6Col in = {.typid = (Oid) list_nth_int(ints, i + 1),.src = (SiftV6Src) list_nth_int(ints, i + 3),.slot = list_nth_int(ints, i + 4)};
 				const int	read = input_read(list_nth_int(ints, i), &in);
-				const bool	every = bms_is_member(1 + (i - 1) / SIFT_V6_PGX_INTS, always.leaves);
+				const bool	every = bms_is_member(1 + (i - 1) / SIFT_AGG_PGX_INTS, always.leaves);
 
 				if (read < 0 || (pass == 0 && !every))
 					continue;
@@ -467,9 +467,9 @@ conversions(const SiftV6Spec *s, const Bitmapset *reads)
 
 	while ((r = bms_next_member(reads, r)) >= 0)
 	{
-		const SiftV6Col c = r < SIFT_V6_JVIRT_SPAN ? (SiftV6Col) {0} : sift_v6_member_col(s, SIFT_V6_JMEMBER_VATT + r - SIFT_V6_JVIRT_SPAN);
+		const SiftV6Col c = r < SIFT_AGG_JVIRT_SPAN ? (SiftV6Col) {0} : sift_v6_member_col(s, SIFT_AGG_JMEMBER_VATT + r - SIFT_AGG_JVIRT_SPAN);
 
-		out = bms_add_member(out, r < SIFT_V6_JVIRT_SPAN ? r : SIFT_V6_JVIRT_SPAN + (c.jsonb_cast ? (int) c.typid : 0));
+		out = bms_add_member(out, r < SIFT_AGG_JVIRT_SPAN ? r : SIFT_AGG_JVIRT_SPAN + (c.jsonb_cast ? (int) c.typid : 0));
 	}
 	return out;
 }

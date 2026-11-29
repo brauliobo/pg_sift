@@ -5,8 +5,8 @@
  * column the scan reads as values its format decodes (SiftStoreOps.open, of either format), the same rows come from the batches of that index: each row the index shows to the snapshot
  * gets a tuple of the columns, and the conditions and the columns of the scan are those of its plan. Any other plan, or a table no such index covers, is read through its plan.
  */
-#ifndef SIFT_AGG_V6_STAR_LEAVES_H
-#define SIFT_AGG_V6_STAR_LEAVES_H
+#ifndef SIFT_AGG_STAR_LEAVES_H
+#define SIFT_AGG_STAR_LEAVES_H
 
 #include "postgres.h"
 
@@ -23,4 +23,4 @@ extern void sift_v6_dim_leaves_close(SiftV6DimLeaves *l);
 /* The batches of the leaves the reads took so far */
 extern uint64 sift_v6_dim_leaves_reads(const SiftV6DimLeaves *l);
 
-#endif							/* SIFT_AGG_V6_STAR_LEAVES_H */
+#endif							/* SIFT_AGG_STAR_LEAVES_H */

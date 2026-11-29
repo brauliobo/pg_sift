@@ -79,7 +79,7 @@ static void
 fold_into(SiftV6Group *g, const V6Set *from, V6Set *to)
 {
 	const SiftSaltedHT *ht = &from->ht;
-	int			pos[SIFT_V6_MAX_KEYS];
+	int			pos[SIFT_AGG_MAX_KEYS];
 
 	if (from->nk == 0)
 	{
@@ -93,8 +93,8 @@ fold_into(SiftV6Group *g, const V6Set *from, V6Set *to)
 				pos[i] = p;
 	for (uint32 i = 0; i < ht->capacity; i++)
 	{
-		int64		key[SIFT_V6_MAX_KEYS];
-		SiftV6StrIn str[SIFT_V6_MAX_KEYS];
+		int64		key[SIFT_AGG_MAX_KEYS];
+		SiftV6StrIn str[SIFT_AGG_MAX_KEYS];
 		uint64		nulls,
 					to_nulls = 0;
 		const V6Acc *src;

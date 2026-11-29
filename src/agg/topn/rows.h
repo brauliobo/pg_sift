@@ -3,21 +3,21 @@
  * first column that tells it from the worst row held), and the heap keeps each winner's sort columns and its heap address; the node fetches the winners from the heap in order, so a statement that reads
  * 105 columns reads them for K rows.
  */
-#ifndef SIFT_AGG_V6_ROWS_TOPN_H
-#define SIFT_AGG_V6_ROWS_TOPN_H
+#ifndef SIFT_AGG_TOPN_ROWS_H
+#define SIFT_AGG_TOPN_ROWS_H
 
 #include "postgres.h"
 
 #include "agg/engine.h"
 
 
-#define SIFT_V6_ROWS_ADDR_BITS	48
+#define SIFT_AGG_ROWS_ADDR_BITS	48
 /* the K of a row Top-N with no LIMIT: every row, sorted */
-#define SIFT_V6_ROWS_ALL		PG_UINT32_MAX
+#define SIFT_AGG_ROWS_ALL		PG_UINT32_MAX
 
 /* EXPLAIN of a row Top-N: its sort keys and the rows its heap holds */
 extern void sift_v6_rows_explain(ExplainState *es, const SiftV6Spec *spec);
-/* The K of a row Top-N whose LIMIT and OFFSET the execution gives (SiftV6Spec.topk_count), evaluated in ec as the Limit node above evaluates them: their sum, SIFT_V6_ROWS_ALL for no limit */
+/* The K of a row Top-N whose LIMIT and OFFSET the execution gives (SiftV6Spec.topk_count), evaluated in ec as the Limit node above evaluates them: their sum, SIFT_AGG_ROWS_ALL for no limit */
 extern uint32 sift_v6_rows_given_k(const List *count, ExprContext *ec);
 /* The rows an OFFSET passes over, evaluated in ec as the Limit node evaluates it: 0 for none or NULL, the Limit's own error for a negative one */
 extern int64 sift_v6_offset_value(const Node *offset, ExprContext *ec);
@@ -49,4 +49,4 @@ extern Datum sift_v6_rows_key(const SiftV6Rows *r, int key, bool *isnull);
 /* The aggregates of the whole set a row Top-N carries: a group of no keys, which the scan feeds every row it keeps */
 extern SiftV6Group *sift_v6_rows_totals_new(MemoryContext cx, const SiftV6Spec *spec);
 
-#endif							/* SIFT_AGG_V6_ROWS_TOPN_H */
+#endif							/* SIFT_AGG_TOPN_ROWS_H */

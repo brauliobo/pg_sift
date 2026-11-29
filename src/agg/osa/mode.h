@@ -4,8 +4,8 @@
  * a sort of the aggregate holds; when it is full, every pair goes to the sort of the aggregate (v6_gen_sort.h) as many times as it was counted, and the sort runs the aggregate from then on.
  * The answer of a group is the value counted most, the first in the order of the call among the values counted as often (nodeAgg's mode_final).
  */
-#ifndef SIFT_AGG_V6_OSA_MODE_H
-#define SIFT_AGG_V6_OSA_MODE_H
+#ifndef SIFT_AGG_OSA_MODE_H
+#define SIFT_AGG_OSA_MODE_H
 
 #include "agg/gen/gen.h"
 
@@ -21,4 +21,4 @@ extern void v6_mode_free(V6Mode *m);
 /* every (group, value) pair counted, with its count */
 extern void v6_mode_each(const V6Mode *m, V6PairFn fn, void *arg);
 
-#endif							/* SIFT_AGG_V6_OSA_MODE_H */
+#endif							/* SIFT_AGG_OSA_MODE_H */

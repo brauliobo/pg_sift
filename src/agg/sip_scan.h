@@ -4,11 +4,11 @@
  * may hold, the batches whose zone it rules out never read. The node is a scan of the fact table as the planner sees it: PostgreSQL's join above it still matches the rows exactly, so a false
  * positive of the filter costs a row and no result; a filter never drops a row of a key it was given. The dimension is read through the table access method, so it may be a heap table or a sift_table.
  * Chosen only for a join that drops the fact rows without a match (an inner join, or a semi join of the dimension, under no outer join that may null either) of two tables on one equality of
- * integer, date or timestamp columns, a dimension of at most SIFT_V6_SIP_DIM_ROWS rows
+ * integer, date or timestamp columns, a dimension of at most SIFT_AGG_SIP_DIM_ROWS rows
  * whose conditions keep at most half of its distinct keys, and never under row security of the query, whose dimension rows must not reach a filter another role could read.
  */
-#ifndef SIFT_AGG_V6_SIP_H
-#define SIFT_AGG_V6_SIP_H
+#ifndef SIFT_AGG_SIP_SCAN_H
+#define SIFT_AGG_SIP_SCAN_H
 
 #include "postgres.h"
 
@@ -18,8 +18,8 @@
 #include "agg/sip.h"
 #include "agg/vexpr.h"
 
-#define SIFT_V6_SIP_DIM_ROWS		(1 << 20)
-#define SIFT_V6_SIP_DIM_KEEP		0.5
+#define SIFT_AGG_SIP_DIM_ROWS		(1 << 20)
+#define SIFT_AGG_SIP_DIM_KEEP		0.5
 
 extern PGDLLIMPORT const CustomScanMethods sift_agg_v6_sip_plan_methods;
 
@@ -38,4 +38,4 @@ extern SiftSipFilter *sift_v6_sip_start(MemoryContext cxt, SiftVecType key_type,
 extern void sift_v6_sip_add_key(SiftSipFilter *sip, int64 key);
 extern void sift_v6_sip_finish(SiftSipFilter *sip);
 
-#endif							/* SIFT_AGG_V6_SIP_H */
+#endif							/* SIFT_AGG_SIP_SCAN_H */

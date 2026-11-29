@@ -3,8 +3,8 @@
  * their keys, so their accumulators are final) are offered to the heap of the best K = LIMIT + OFFSET of agg/topn/topk_run.h by their sort values: the Datums of the keys are made only for
  * the groups that stay. Only those K tuples leave through the Gather, which the Sort above it orders again with the K of every other participant.
  */
-#ifndef SIFT_AGG_V6_PAR_TOPK_H
-#define SIFT_AGG_V6_PAR_TOPK_H
+#ifndef SIFT_AGG_PAR_TOPK_H
+#define SIFT_AGG_PAR_TOPK_H
 
 #include "postgres.h"
 
@@ -20,4 +20,4 @@ extern SiftV6TopKRun *sift_v6_par_topk_heap(const SiftV6ParTopK *t);
 extern bool sift_v6_par_topk_next(SiftV6ParTopK *t, SiftV6ParRun *r, Datum *values, bool *isnull);
 extern void sift_v6_par_topk_end(SiftV6ParTopK *t);
 
-#endif							/* SIFT_AGG_V6_PAR_TOPK_H */
+#endif							/* SIFT_AGG_PAR_TOPK_H */

@@ -34,7 +34,7 @@ struct SiftV6Order
 	TupleTableSlot *in;			/* the node's tuple and the expressions of the keys, as the sort takes it */
 	TupleTableSlot *out;		/* ... and as it gives it back */
 	int			natts;			/* the columns of the node's tuple */
-	ExprState  *expr[SIFT_V6_MAX_TOPK_ITEMS];	/* of each item that sorts by an expression of its key, that expression on the node's tuple */
+	ExprState  *expr[SIFT_AGG_MAX_TOPK_ITEMS];	/* of each item that sorts by an expression of its key, that expression on the node's tuple */
 	ExprContext *econtext;
 	uint64		groups;
 };
@@ -73,10 +73,10 @@ sort_desc(const SiftV6Spec *spec, TupleDesc node)
 static void
 sort_begin(SiftV6Order *o, const SiftV6Spec *spec, TupleDesc desc)
 {
-	AttrNumber	att[SIFT_V6_MAX_TOPK_ITEMS];
-	Oid			op[SIFT_V6_MAX_TOPK_ITEMS],
-				coll[SIFT_V6_MAX_TOPK_ITEMS];
-	bool		nulls_first[SIFT_V6_MAX_TOPK_ITEMS];
+	AttrNumber	att[SIFT_AGG_MAX_TOPK_ITEMS];
+	Oid			op[SIFT_AGG_MAX_TOPK_ITEMS],
+				coll[SIFT_AGG_MAX_TOPK_ITEMS];
+	bool		nulls_first[SIFT_AGG_MAX_TOPK_ITEMS];
 
 	for (int i = 0, extra = o->natts; i < spec->nord; i++)
 	{

@@ -1,8 +1,8 @@
 /*
  * agg/cube.h - the statements a pre-aggregated cube can answer, whatever the format that keeps the cubes: plain keys of an integer, boolean or text column, and aggregates of a plain column.
  */
-#ifndef SIFT_AGG_V6_CUBE_H
-#define SIFT_AGG_V6_CUBE_H
+#ifndef SIFT_AGG_CUBE_H
+#define SIFT_AGG_CUBE_H
 
 #include "agg/acc_type.h"
 #include "agg/engine.h"
@@ -36,4 +36,4 @@ extern bool sift_v6_agg_sketch(const SiftV6Spec *spec, const SiftV6Agg *a);
 /* The partial state of that aggregate a stored sketch (sift_hll_check passed) is, in cx: it joins the state of a group through the aggregate's combine function, as a worker's would */
 extern void sift_v6_sketch_acc(const uint8 *blob, MemoryContext cx, V6Acc *out);
 
-#endif							/* SIFT_AGG_V6_CUBE_H */
+#endif							/* SIFT_AGG_CUBE_H */

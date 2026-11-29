@@ -3,8 +3,8 @@
  * rows a deletion vector has since killed in a base part the projection stands for (taken away), and the rows of everything the projection does not stand for (added). The predicates of the
  * statement are tested on the cells of the first two; the third comes from a scan that decided them. Nothing here reads a page: the host feeds the rows.
  */
-#ifndef SIFT_COL_F2_V6_PROJ_FOLD_H
-#define SIFT_COL_F2_V6_PROJ_FOLD_H
+#ifndef SIFT_COL_F2_AGG_PROJ_FOLD_H
+#define SIFT_COL_F2_AGG_PROJ_FOLD_H
 
 #include "core/host.h"
 
@@ -52,4 +52,4 @@ extern void sift_proj_fold_live(SiftProjFold *f, const SiftCell *row);
 /* The count(DISTINCT) of every group into the cube; false when the cube cannot be exact (an exception cell, the pairs of a count(DISTINCT) past their bound, the cube past its budget): read the base */
 extern bool sift_proj_fold_finish(SiftProjFold *f);
 
-#endif							/* SIFT_COL_F2_V6_PROJ_FOLD_H */
+#endif							/* SIFT_COL_F2_AGG_PROJ_FOLD_H */

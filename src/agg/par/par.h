@@ -16,8 +16,8 @@
  *
  * The shared state is one block, the DSM chunk of the node, with offsets and no pointer (SiftV6ParDsmHdr); the barrier has three phases: 0 scan, 1 merge, 2 (the distinct strategy only) every partition counted.
  */
-#ifndef SIFT_AGG_V6_PAR_H
-#define SIFT_AGG_V6_PAR_H
+#ifndef SIFT_AGG_PAR_PAR_H
+#define SIFT_AGG_PAR_PAR_H
 
 #include "core/host.h"
 
@@ -30,7 +30,7 @@
 #include "agg/par/radix.h"
 #include "agg/acc.h"
 
-#define SIFT_V6_PAR_DSM_MAGIC		0x53365041U
+#define SIFT_AGG_PAR_DSM_MAGIC		0x53365041U
 #define SIFT_PAR_TWO_STAGE_MAX_GROUPS	65536U		/* SIFT_DIRECT_MAX of agg/cost/model.h */
 #define SIFT_PAR_TWO_STAGE_MERGE_RATIO	0.05		/* est_groups * workers at most this share of the rows: the merge is not the scan's tail */
 #define SIFT_PAR_MIN_GRANULES_PER_W	2U
@@ -83,9 +83,9 @@ extern SiftV6ParStrategy sift_v6_par_choose_strategy(const SiftV6ParInput *in, i
 
 /* ---- the records ---- */
 
-#define V6REC_WIDE		0x0001		/* the key is the bytes after the accumulators */
-#define V6REC_PLAIN		0x0002		/* the state of a set of no keys */
-#define V6REC_DIST		0x0004		/* a distinct value of a group (or of the query): the payload is the engine's */
+#define AGGREC_WIDE		0x0001		/* the key is the bytes after the accumulators */
+#define AGGREC_PLAIN		0x0002		/* the state of a set of no keys */
+#define AGGREC_DIST		0x0004		/* a distinct value of a group (or of the query): the payload is the engine's */
 
 /*
  * The header of every record, whatever the engine puts after it: the transport reads len (a multiple of 8) and hash64 (at offset 8, where agg/par/radix.h partitions by it); set_idx is the grouping set,
@@ -102,10 +102,10 @@ typedef struct SiftV6RecHdr
 
 StaticAssertDecl(offsetof(SiftV6RecHdr, hash64) == 8 && sizeof(SiftV6RecHdr) == 32, "the hash is where the partitions read it");
 
-#define V6REC_DIST_INT		0x0008		/* a value of an integer COUNT(DISTINCT), see SiftV6DistRec */
-#define V6REC_DIST_SLOT(f)	((uint32) (f) >> 8)
+#define AGGREC_DIST_INT		0x0008		/* a value of an integer COUNT(DISTINCT), see SiftV6DistRec */
+#define AGGREC_DIST_SLOT(f)	((uint32) (f) >> 8)
 
-/* A value of an integer COUNT(DISTINCT) (v6_par_dist.h): the slot of its aggregate is in the bits of flags above V6REC_DIST_INT, the plen bytes of its group (its nulls and its key) follow it */
+/* A value of an integer COUNT(DISTINCT) (v6_par_dist.h): the slot of its aggregate is in the bits of flags above AGGREC_DIST_INT, the plen bytes of its group (its nulls and its key) follow it */
 typedef struct SiftV6DistRec
 {
 	uint32		len;
@@ -170,7 +170,7 @@ typedef struct SiftV6ParEngine
 	/*
 	 * A state the rows or the records fold into. whole: it is the state of the whole answer (a serial run, the table the two-stage run keeps, the row of the distinct strategy), so a set of no
 	 * keys emits its row though nothing was folded into it; a state of one partition emits the row of that set only if the records of the set were merged into it. The distinct values of a
-	 * state are counted when it is finished; a participant's state is exported before that and the values travel as V6REC_DIST records.
+	 * state are counted when it is finished; a participant's state is exported before that and the values travel as AGGREC_DIST records.
 	 */
 	void	   *(*local_new) (void *env, bool whole);
 	/* The state a participant folds its rows into: presized for the groups it holds before it hands them over, where the state of a partition is for the groups of one partition */
@@ -373,4 +373,4 @@ extern bool sift_v6_par_radix_next(SiftV6ParRun *r, Datum *values, bool *isnull)
 extern bool sift_v6_par_dist_next(SiftV6ParRun *r, Datum *values, bool *isnull);
 extern bool sift_v6_par_emit_parts(SiftV6ParRun *r, Datum *values, bool *isnull);
 
-#endif							/* SIFT_AGG_V6_PAR_H */
+#endif							/* SIFT_AGG_PAR_PAR_H */

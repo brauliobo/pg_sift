@@ -5,8 +5,8 @@
  * v6_vexpr.h) and is not chosen under row security or, of an index, for a key the order of whose int64 is not the order of the type (a sift_table sorts the rows it fetches with the comparator and the collation of the query, so it takes uuid, bytea, char(n), name and numeric keys too). The limit and the offset
  * may be parameters: a run whose offset + limit is no more than SIFT_TOURN_MAX_K (and that has no WITH TIES) takes the tournament, any other (a constant past it is priced as that sort) sorts the rows the source gives in a tuplesort bounded by it.
  */
-#ifndef SIFT_AGG_V6_TOPN_H
-#define SIFT_AGG_V6_TOPN_H
+#ifndef SIFT_AGG_TOPN_TOPN_H
+#define SIFT_AGG_TOPN_TOPN_H
 
 #include "postgres.h"
 
@@ -83,7 +83,7 @@ extern Plan *sift_agg_v6_topn_plan_path(PlannerInfo *root, RelOptInfo *rel, Cust
 extern char *sift_v6_topn_desc(PlannerInfo *root, int nkeys);
 extern char *sift_v6_topn_limit_text(const Node *limit, const Node *offset);
 /* offset + limit as the planner costs them when a parameter gives them: its value is not known, a typical page of results is */
-#define SIFT_V6_PARAM_ROWS	100
+#define SIFT_AGG_PARAM_ROWS	100
 extern void sift_v6_topn_explain(ExplainState *es, const char *desc, const char *limit);
 extern void sift_v6_topn_explain_fetches(ExplainState *es, uint64 n);
 
@@ -93,4 +93,4 @@ extern SiftV6TopNSpec *sift_v6_topn_spec_unpack(const List *l);
 /* The tournament over the source: the winners in order (valid until sift_tourn_free of *tp) */
 extern const SiftTopNWinRow *sift_v6_topn_run(MemoryContext cxt, const SiftV6TopNSpec *spec, SiftV6TopNSource *src, SiftTournament **tp, uint32 *n);
 
-#endif							/* SIFT_AGG_V6_TOPN_H */
+#endif							/* SIFT_AGG_TOPN_TOPN_H */

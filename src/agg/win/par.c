@@ -24,13 +24,13 @@ typedef struct Regroup
 	SiftV6Source *in;
 	MemoryContext cx;
 	SiftWinRegroupSpec spec;
-	size_t		esz[SIFT_V6_MAX_COLS];
+	size_t		esz[SIFT_AGG_MAX_COLS];
 	uint64		row_bytes;
 	bool		drained;
 	uint32		n;
 	uint32		cap;
-	char	   *data[SIFT_V6_MAX_COLS];
-	uint8	   *valid[SIFT_V6_MAX_COLS];	/* of each row: SIFT_CELL_STATE_* */
+	char	   *data[SIFT_AGG_MAX_COLS];
+	uint8	   *valid[SIFT_AGG_MAX_COLS];	/* of each row: SIFT_CELL_STATE_* */
 	uint64	   *tag;
 	uint32	   *gid;			/* of each row: its partition */
 	uint32		ngroups;
@@ -42,12 +42,12 @@ typedef struct Regroup
 	uint32	   *order;			/* the rows by partition */
 	uint32		pos;
 	SiftWinSpill *sp;			/* the rows are more than max_bytes: they are here, sorted by the partition keys */
-	uint8		ostate[SIFT_V6_MAX_COLS][SIFT_VEC_LEN];
+	uint8		ostate[SIFT_AGG_MAX_COLS][SIFT_VEC_LEN];
 	int64		opeer[SIFT_WIN_MAX_KEYS][SIFT_VEC_LEN];
-	char	   *obuf[SIFT_V6_MAX_COLS];
-	uint64		ovalid[SIFT_V6_MAX_COLS][SIFT_VEC_WORDS];
-	uint64		onan[SIFT_V6_MAX_COLS][SIFT_VEC_WORDS];
-	SiftVec		ovec[SIFT_V6_MAX_COLS];
+	char	   *obuf[SIFT_AGG_MAX_COLS];
+	uint64		ovalid[SIFT_AGG_MAX_COLS][SIFT_VEC_WORDS];
+	uint64		onan[SIFT_AGG_MAX_COLS][SIFT_VEC_WORDS];
+	SiftVec		ovec[SIFT_AGG_MAX_COLS];
 	uint64	   *otag;
 } Regroup;
 
@@ -88,7 +88,7 @@ bool
 sift_win_regroup_fits(const SiftV6Input *input, const List *vars, double rows, double groups, uint64 keep, uint64 max_bytes)
 {
 	SiftV6Input in = *input;
-	SiftVecType type[SIFT_V6_MAX_COLS];
+	SiftVecType type[SIFT_AGG_MAX_COLS];
 
 	foreach_ptr(Var, v, (List *) vars)
 		sift_v6_input_add_var(&in, v);
@@ -241,8 +241,8 @@ start_spill(Regroup *g)
 	g->sp = sift_win_spill_begin(g->cx, &ps, g->spec.max_bytes);
 	for (uint32 i = 0; i < g->n; i++)
 	{
-		uint8		state[SIFT_V6_MAX_COLS];
-		const char *cell[SIFT_V6_MAX_COLS];
+		uint8		state[SIFT_AGG_MAX_COLS];
+		const char *cell[SIFT_AGG_MAX_COLS];
 
 		for (int c = 0; c < g->spec.ncols; c++)
 		{
@@ -257,8 +257,8 @@ start_spill(Regroup *g)
 static void
 spill_row(Regroup *g, const SiftV6Batch *b, uint32 r)
 {
-	uint8		state[SIFT_V6_MAX_COLS];
-	const char *cell[SIFT_V6_MAX_COLS];
+	uint8		state[SIFT_AGG_MAX_COLS];
+	const char *cell[SIFT_AGG_MAX_COLS];
 
 	for (int c = 0; c < g->spec.ncols; c++)
 	{
@@ -551,7 +551,7 @@ sift_win_regroup_open(MemoryContext cx, SiftV6Source *in, const SiftWinRegroupSp
 {
 	Regroup    *g = MemoryContextAllocZero(cx, sizeof(Regroup));
 
-	SIFT_INVARIANT(spec->ncols <= SIFT_V6_MAX_COLS && spec->n_part >= 1 && spec->n_part <= SIFT_WIN_MAX_KEYS, "window: too many columns or keys to put together");
+	SIFT_INVARIANT(spec->ncols <= SIFT_AGG_MAX_COLS && spec->n_part >= 1 && spec->n_part <= SIFT_WIN_MAX_KEYS, "window: too many columns or keys to put together");
 	g->in = in;
 	g->cx = cx;
 	g->spec = *spec;

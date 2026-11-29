@@ -2,8 +2,8 @@
  * agg/scan_src.h - a relation the node of Sift Aggregate reads, as it opened it: a sift_col index with the keys of its scan, or a sift_table (no index) with the quals its format made of the
  * statement's. A partitioned table has one for each live partition.
  */
-#ifndef SIFT_AGG_V6_SCAN_SRC_H
-#define SIFT_AGG_V6_SCAN_SRC_H
+#ifndef SIFT_AGG_SCAN_SRC_H
+#define SIFT_AGG_SCAN_SRC_H
 
 #include "postgres.h"
 
@@ -39,4 +39,4 @@ typedef struct SiftV6ScanSrc
  */
 extern void sift_v6_source_enter(Relation source, bool is_table, Snapshot snap);
 
-#endif							/* SIFT_AGG_V6_SCAN_SRC_H */
+#endif							/* SIFT_AGG_SCAN_SRC_H */

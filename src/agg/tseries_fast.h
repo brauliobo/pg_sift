@@ -6,8 +6,8 @@
  * 128-bit reciprocal of fast_mod64) and the interval it lands in becomes the new one. The interval holds only bins whose arithmetic raises nothing for any of their rows, so a
  * row of the interval has the answer, and the error, the arithmetic gives it.
  */
-#ifndef SIFT_AGG_V6_TSERIES_FAST_H
-#define SIFT_AGG_V6_TSERIES_FAST_H
+#ifndef SIFT_AGG_TSERIES_FAST_H
+#define SIFT_AGG_TSERIES_FAST_H
 
 #include "core/host.h"
 
@@ -30,4 +30,4 @@ extern SiftDateBinStatus sift_datebin_row(int64 ts, int64 origin, int64 stride, 
 /* The active rows of the batch whose input is not NULL into out[row], for a stride that is valid (b->stride_status == SDB_OK); the first row that raises ends the batch (*err_row) */
 extern SiftDateBinStatus sift_datebin_batch_run(const SiftDateBin *b, const SiftBatchSel *bs, const SiftVec *in, int64 *out, uint32 *err_row);
 
-#endif							/* SIFT_AGG_V6_TSERIES_FAST_H */
+#endif							/* SIFT_AGG_TSERIES_FAST_H */

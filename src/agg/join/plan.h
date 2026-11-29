@@ -7,8 +7,8 @@
  * It offers a path only for a statement that needs one of those: the join that v6_star_plan.c takes (the dimensions all inner or left joins on the fact table's columns, no condition but the keys)
  * and the unnest alone are left to their planners, so that the hot paths of the node (one lookup a row, the filter of the keys in the scan) are not touched.
  */
-#ifndef SIFT_AGG_V6_JOIN_PLAN_H
-#define SIFT_AGG_V6_JOIN_PLAN_H
+#ifndef SIFT_AGG_JOIN_PLAN_H
+#define SIFT_AGG_JOIN_PLAN_H
 
 #include "postgres.h"
 
@@ -25,4 +25,4 @@ extern void sift_v6_join_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, Re
  */
 extern void sift_v6_lookup_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs);
 
-#endif							/* SIFT_AGG_V6_JOIN_PLAN_H */
+#endif							/* SIFT_AGG_JOIN_PLAN_H */

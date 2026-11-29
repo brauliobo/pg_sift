@@ -2,8 +2,8 @@
  * agg/join/pairs.h - the expressions of a statement over the pairs of a join (agg/pipe.h): its Vars as the columns of the pairs (SiftV6Ext.rcol, the columns of the fact table, of the
  * element of its unnest and the payload of its dimensions), each one the virtual attribute 1.. of its place there, which PostgreSQL's evaluator reads from the slot of the column.
  */
-#ifndef SIFT_AGG_V6_JOIN_PAIRS_H
-#define SIFT_AGG_V6_JOIN_PAIRS_H
+#ifndef SIFT_AGG_JOIN_PAIRS_H
+#define SIFT_AGG_JOIN_PAIRS_H
 
 #include "postgres.h"
 
@@ -27,4 +27,4 @@ extern bool sift_v6_join_seed_resid(V6Plan *p, const SiftV6JoinShape *sh);
 /* The Ext of p for the join of sh (seed.c): the unnest of the join, or the tests of the elements of the arrays of its rows, and its dimensions; false when a key is not one the pipe probes */
 extern bool sift_v6_join_seed_dims(V6Plan *p, const SiftV6JoinShape *sh, GroupPathExtraData *extra);
 
-#endif							/* SIFT_AGG_V6_JOIN_PAIRS_H */
+#endif							/* SIFT_AGG_JOIN_PAIRS_H */

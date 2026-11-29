@@ -47,15 +47,15 @@ struct SiftV6Bq
 	BqText		text[BQ_TEXT_MAX];
 	SiftVexprCtx *ctx;
 	SiftV6Input in;
-	const SiftVec *src[SIFT_V6_MAX_COLS];
-	SiftVec		col[SIFT_V6_MAX_COLS];
-	int32	   *narrow[SIFT_V6_MAX_COLS];
+	const SiftVec *src[SIFT_AGG_MAX_COLS];
+	SiftVec		col[SIFT_AGG_MAX_COLS];
+	int32	   *narrow[SIFT_AGG_MAX_COLS];
 };
 
 static bool
 compile(MemoryContext cx, const List *quals, SiftV6Input *in, SiftV6Vexpr *vx)
 {
-	return sift_store_ops_any() && sift_v6_vexpr_quals(cx, quals, SIFT_V6_BQ_RELID, NULL, in, vx) && in->nmasks == 0 && vx->zone == NULL;
+	return sift_store_ops_any() && sift_v6_vexpr_quals(cx, quals, SIFT_AGG_BQ_RELID, NULL, in, vx) && in->nmasks == 0 && vx->zone == NULL;
 }
 
 /* the machine runs the clause: it has no stable function either (what it reads of the session or the snapshot is not known to a program made with the path), nor a sub-plan or executor parameter (the node's) */
@@ -81,7 +81,7 @@ text_slot(SiftV6Input *in, const Expr *clause, SiftTextQual *q)
 {
 	const Var  *column;
 
-	return sift_text_qual_of((const Node *) clause, SIFT_V6_BQ_RELID, q, &column) ? sift_v6_input_add_text(in, column) : -1;
+	return sift_text_qual_of((const Node *) clause, SIFT_AGG_BQ_RELID, q, &column) ? sift_v6_input_add_text(in, column) : -1;
 }
 
 bool
@@ -101,8 +101,8 @@ sift_v6_bq_step(const Expr *clause)
 	const Var  *column;
 	bool		local;
 
-	return sift_v6_pgexpr_exec((const Node *) clause) || sift_text_qual_of((const Node *) clause, SIFT_V6_BQ_RELID, &q, &column) ? 0 :
-		sift_v6_calendar_step((const Node *) clause, SIFT_V6_BQ_RELID, &col, &local);
+	return sift_v6_pgexpr_exec((const Node *) clause) || sift_text_qual_of((const Node *) clause, SIFT_AGG_BQ_RELID, &q, &column) ? 0 :
+		sift_v6_calendar_step((const Node *) clause, SIFT_AGG_BQ_RELID, &col, &local);
 }
 
 /* the clause of a calendar step, opened over the input: the machine runs it when it can, else PostgreSQL's executor */
@@ -111,7 +111,7 @@ step_open(SiftV6Bq *bq, MemoryContext cx, Expr *clause, BqStep *st)
 {
 	const Var  *col;
 
-	sift_v6_step_open(cx, (const Node *) clause, SIFT_V6_BQ_RELID, &st->step, &col);
+	sift_v6_step_open(cx, (const Node *) clause, SIFT_AGG_BQ_RELID, &st->step, &col);
 	if (machine_runs(&bq->in, clause))
 	{
 		if (!compile(cx, list_make1(clause), &bq->in, &st->vx))

@@ -119,8 +119,8 @@ slot_of(UnRun *u, const UnLeaves *r, const SiftV6Col *c, bool month)
 {
 	if (sift_v6_col_is_flag(c))
 	{
-		u->flag_used[c->attno - SIFT_V6_XFLAG_VATT] = true;
-		return flag_slot(u, c->attno - SIFT_V6_XFLAG_VATT);
+		u->flag_used[c->attno - SIFT_AGG_XFLAG_VATT] = true;
+		return flag_slot(u, c->attno - SIFT_AGG_XFLAG_VATT);
 	}
 	if (c->derive > 0)
 		return u->ncols + u->nel + c->derive - 1;
@@ -207,7 +207,7 @@ setup_cols(UnRun *u, const UnLeaves *r)
 			const SiftV6XCmp *cmp = &u->x->test[k].cmp[c];
 			const SiftV6Col outer = {.attno = cmp->outer,.typid = cmp->outer_type};
 
-			u->outer_slot[k * SIFT_V6_XCMPS + c] = sift_f2_unnest_col_index(u, r, &outer, false);
+			u->outer_slot[k * SIFT_AGG_XCMPS + c] = sift_f2_unnest_col_index(u, r, &outer, false);
 		}
 		u->doc_slot[k] = u->x->test[k].doc_leaf >= 0 ? source_col(u, r, u->x->test[k].doc_leaf, BOOLOID) : -1;
 	}
@@ -245,7 +245,7 @@ static void
 bind_pg(UnRun *u, const UnLeaves *r, int k)
 {
 	SiftV6PgItem it;
-	SiftV6PgIn	pin[SIFT_V6_MAX_COLS];
+	SiftV6PgIn	pin[SIFT_AGG_MAX_COLS];
 
 	sift_v6_pgexpr_item(u->spec, &u->spec->derive[k], &it);
 	for (int c = 0; c < it.nin; c++)
@@ -423,8 +423,8 @@ static void
 decide_tests(UnRun *u, const SiftF2ExtBatch *b)
 {
 	const uint32 words = (b->n + 63) / 64;
-	SiftVec		ev[SIFT_V6_XSTREAMS][SIFT_V6_XELEM_COLS];
-	SiftV6StreamIn in[SIFT_V6_XSTREAMS];
+	SiftVec		ev[SIFT_AGG_XSTREAMS][SIFT_AGG_XELEM_COLS];
+	SiftV6StreamIn in[SIFT_AGG_XSTREAMS];
 
 	memset(u->held, 0, sizeof(u->held));
 	memset(u->failed, 0, sizeof(u->failed));
@@ -506,7 +506,7 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 	const int	words = (n + 63) / 64;
 	const SiftF2ElemStream *es = b->elem;
 	uint64		fallback[SIFT_VEC_WORDS] = {0};
-	SiftVec		ev[SIFT_V6_XELEM_COLS];
+	SiftVec		ev[SIFT_AGG_XELEM_COLS];
 
 	u->stats->batches++;
 	if (u->row_slot >= 0)
@@ -668,7 +668,7 @@ par_elem_keep(void *arg, const SiftF2ExtBatch *b)
 				shift = first & 63;
 	const uint64 *keep;
 	uint64	   *out;
-	SiftVec		ev[SIFT_V6_XELEM_COLS];
+	SiftVec		ev[SIFT_AGG_XELEM_COLS];
 
 	elem_vecs(u, 0, es, ev);
 	if ((keep = batch_keep(u, b, ev)) == NULL)
@@ -689,7 +689,7 @@ par_fold_pairs(void *arg, const SiftF2ExtBatch *b, const uint64 *mask)
 	const SiftF2ElemStream *es = b->elem;
 	SiftUnnestIn in = {.lay = &es->layout,.parent_mask = mask,.doc_valid = es->doc_valid,.left = u->x->elem.left};
 	SiftUnnestCursor cur = {0};
-	SiftVec		ev[SIFT_V6_XELEM_COLS];
+	SiftVec		ev[SIFT_AGG_XELEM_COLS];
 	uint64		none[SIFT_VEC_WORDS];
 
 	elem_vecs(u, 0, es, ev);
@@ -752,8 +752,8 @@ setup_clauses(UnRun *u, const UnLeaves *r)
 			u->wcol[i] = spec->fcol[i].src == SV6SRC_ATTR && !flag ? sift_f2_unnest_col_index(u, r, &spec->fcol[i], false) : -1;
 			if (flag)
 			{
-				u->flag_used[spec->fcol[i].attno - SIFT_V6_XFLAG_VATT] = true;
-				u->wvecs[i] = &u->flagv[spec->fcol[i].attno - SIFT_V6_XFLAG_VATT];
+				u->flag_used[spec->fcol[i].attno - SIFT_AGG_XFLAG_VATT] = true;
+				u->wvecs[i] = &u->flagv[spec->fcol[i].attno - SIFT_AGG_XFLAG_VATT];
 			}
 		}
 	}
@@ -765,7 +765,7 @@ setup_clauses(UnRun *u, const UnLeaves *r)
 	foreach_ptr(List, tq, u->x->test_quals)
 	{
 		for (int c = 0; c < u->x->test[k].ncmps; c++)
-			u->outer_att[k * SIFT_V6_XCMPS + c] = heap_attno(u, u->x->test[k].cmp[c].outer);
+			u->outer_att[k * SIFT_AGG_XCMPS + c] = heap_attno(u, u->x->test[k].cmp[c].outer);
 		if (lsecond(tq) != NIL)
 			u->heap_test[k] = ExecPrepareExpr(linitial(lsecond(tq)), u->estate);
 		u->flag_data[k] = palloc0(SIFT_VEC_LEN * sizeof(int64));

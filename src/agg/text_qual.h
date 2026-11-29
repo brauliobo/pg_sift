@@ -2,8 +2,8 @@
  * agg/text_qual.h - a qual of a text column against a literal that is decided on the bytes of the string: = and <>, LIKE and NOT LIKE of '%lit%', 'lit%', '%lit' and 'lit', under a collation
  * whose equal strings are equal bytes. The serial batch quals (v6_bqual.c) and the compute threads (par/qual.c) run it the same way, on the strings they decoded.
  */
-#ifndef SIFT_AGG_V6_TEXT_QUAL_H
-#define SIFT_AGG_V6_TEXT_QUAL_H
+#ifndef SIFT_AGG_TEXT_QUAL_H
+#define SIFT_AGG_TEXT_QUAL_H
 
 #include "postgres.h"
 
@@ -27,4 +27,4 @@ extern bool sift_text_qual_of(const Node *clause, Index relid, SiftTextQual *q, 
 /* the string p[0 .. len - 1] passes (a NULL string passes no qual: the caller drops it) */
 extern bool sift_text_qual_holds(const SiftTextQual *q, const uint8 *p, uint32 len);
 
-#endif							/* SIFT_AGG_V6_TEXT_QUAL_H */
+#endif							/* SIFT_AGG_TEXT_QUAL_H */

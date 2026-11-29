@@ -60,7 +60,7 @@ reads_json_type(Node *n, void *context)
 	if (n == NULL)
 		return false;
 	if (IsA(n, Var))
-		return ((Var *) n)->varattno >= SIFT_V6_JTYPE_VATT;
+		return ((Var *) n)->varattno >= SIFT_AGG_JTYPE_VATT;
 	return expression_tree_walker(n, reads_json_type, context);
 }
 
@@ -446,7 +446,7 @@ explain_topn(Oid relid, bool is_table, const TopNKey *keys, int nkeys, const cha
 void
 sift_v6_explain_topn_groups(const SiftV6Spec *spec, ExplainState *es)
 {
-	TopNKey		keys[SIFT_V6_MAX_TOPK_ITEMS];
+	TopNKey		keys[SIFT_AGG_MAX_TOPK_ITEMS];
 
 	for (int i = 0; i < spec->ntopk; i++)
 		if (spec->topk_item[i].pos >= spec->nkeys)

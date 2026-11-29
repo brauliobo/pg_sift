@@ -115,7 +115,7 @@ col_for(V6Scan *s, const int *first, SiftV6Col c, bool key, bool takes_nan, int 
 		c = s->spec->derive[c.derive - 1].src;
 	if (sift_v6_vatt_is_json(c.attno))
 		c = sift_v6_spec_vatt_col(s->spec, c.attno, c.typid, c.scale);
-	leaf = c.attno == SIFT_V6_SCORE_ATTNO ? -1 : c.jleaf > 0 ? c.jleaf - 1 : first[c.attno];
+	leaf = c.attno == SIFT_AGG_SCORE_ATTNO ? -1 : c.jleaf > 0 ? c.jleaf - 1 : first[c.attno];
 
 	for (int i = 0; i < s->ncols; i++)
 		if (s->cols[i].leaf == leaf && !s->cols[i].lane && s->cols[i].jmember == c.jmember && s->cols[i].jtype == c.jtype && s->cols[i].jsonb_cast == c.jsonb_cast && s->cols[i].jint == c.jint &&
@@ -411,7 +411,7 @@ sift_f2_v6_scan_setup(V6Scan *s, const SiftColDef *defs, const int *first, SiftV
 	old = MemoryContextSwitchTo(s->cx);
 	s->defs = defs;
 	s->first = first;
-	s->cols = palloc0((spec->nkeys + nvec + spec->nderive * (1 + SIFT_V6_MAX_CASE) + sift_v6_spec_pg_inputs(spec) + (x != NULL ? x->ndims * SIFT_STAR_MAX_KEYS + x->nrcol : 0) + (spec->vqual != NIL ? SIFT_V6_MAX_COLS : 0)) * SIFT_COL_MAX_LANES * sizeof(V6Col));
+	s->cols = palloc0((spec->nkeys + nvec + spec->nderive * (1 + SIFT_AGG_MAX_CASE) + sift_v6_spec_pg_inputs(spec) + (x != NULL ? x->ndims * SIFT_STAR_MAX_KEYS + x->nrcol : 0) + (spec->vqual != NIL ? SIFT_AGG_MAX_COLS : 0)) * SIFT_COL_MAX_LANES * sizeof(V6Col));
 	s->keyvec = palloc(Max(spec->nkeys, 1) * sizeof(SiftVec *));
 	s->argvec = palloc0(Max(nvec, 1) * sizeof(SiftVec *));
 	setup_spec(s, first);
@@ -665,7 +665,7 @@ static bool
 part_dict_offer(void *arg, const SiftPartDesc *d, const SiftGranuleDict *dicts)
 {
 	V6Scan	   *s = arg;
-	SiftDictSrc src[SIFT_V6_MAX_KEYS + 16];
+	SiftDictSrc src[SIFT_AGG_MAX_KEYS + 16];
 
 	if (s->visible_part == NULL || s->spec->tid_range || s->visible_part->part_gen != d->part_gen || s->group == NULL || s->emit != NULL || s->pipe != NULL || s->rows != NULL || s->gate != NULL ||
 		s->nbins > 0 || s->nderived > 0 || s->ncols > lengthof(src) || !v6g_dist_dict_only(s->group))
@@ -835,7 +835,7 @@ sift_v6_fold_begin(const SiftV6Spec *spec, SiftV6Group *g, Relation heap, Relati
 	s->rows_snap = snap;
 	s->pub = palloc(Max(s->ncols, 1) * sizeof(SiftV6FoldCol));
 	for (int i = 0; i < s->ncols; i++)
-		if (s->cols[i].attno != SIFT_V6_SCORE_ATTNO)
+		if (s->cols[i].attno != SIFT_AGG_SCORE_ATTNO)
 			s->pub[s->nstore++] = (SiftV6FoldCol) {s->cols[i].attno, s->cols[i].leaf, s->cols[i].cls, s->cols[i].scale};
 	return s;
 }
