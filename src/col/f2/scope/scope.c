@@ -386,6 +386,8 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 	p->nfkeys = nkeys;
 	if (live && !sift_f2s_overlay_open(p, &mr, &sc->meta, sc->cached))
 		return scope_abandon(cx, old, rel, heap);
+	if (!live)
+		sift_f2s_stored_visibility(p, &mr);
 	sc->rel = rel;
 	sc->cx = cx;
 	sc->ord = ord;
