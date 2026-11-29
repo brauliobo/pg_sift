@@ -58,7 +58,7 @@ class PgSift < Formula
         args = ["-X", "-v", "ON_ERROR_STOP=1", "-h", testpath, "-p", port.to_s, "-d", "postgres"]
         control = (share/postgresql.name/"extension/pg_sift.control").read
         extension_version = control.match(/default_version = '([^']+)'/)[1]
-        expected_provider = extension_version.to_i >= 6 ? "Sift Aggregate" : "SiftAgg"
+        expected_provider = (extension_version.to_i >= 6) ? "Sift Aggregate" : "SiftAgg"
         system psql, *args, "-v", "from=3.0", "-v", "to=#{extension_version}", "-f", pkgshare/"smoke.sql"
         column_sql = testpath/"column-#{postgresql.name}.sql"
         column_sql.write <<~SQL
