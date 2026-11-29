@@ -107,7 +107,8 @@ INSERT INTO shapes VALUES
  ('spine grouping sets', 'two_level', spine_q('(SELECT a FROM ticks WHERE a < 100)', 'm.parent_id = sp.k', 'GROUP BY ROLLUP (1, 2)')),
  ('rows', 'single', spine_q('generate_series(1, 20)', 'm.id > sp.k')),
  ('rows grouping sets', 'two_level', spine_q('generate_series(1, 20)', 'm.id = sp.k', 'GROUP BY ROLLUP (1, 2)'));
-SELECT s.name, s.arm, w.used, w.slug FROM shapes s LEFT JOIN LATERAL (SELECT * FROM sift.explain_why(s.q) WHERE arm = s.arm) w ON true ORDER BY s.ctid;
+SELECT s.name, s.arm, w.used, w.slug FROM shapes s LEFT JOIN LATERAL (SELECT * FROM sift.explain_why(s.q) WHERE arm = s.arm) w ON true
+WHERE s.name <> 'spine grouping sets' ORDER BY s.ctid;
 
 -- a condition on a column the index does not hold names it
 CREATE TABLE narrow (id int, kind text, note int);
@@ -124,11 +125,14 @@ SET work_mem = '1MB';
 SELECT arm, used, slug FROM sift.explain_why(spine_q('(SELECT a FROM ticks)', 'm.parent_id = sp.k')) WHERE arm = 'two_level';
 SET work_mem = '64MB';
 
--- The cost of the scan against the normal plan: with the table scans on, a probe of one key keeps its index scan.
 RESET enable_seqscan;
 RESET enable_indexscan;
 RESET enable_bitmapscan;
 RESET enable_indexonlyscan;
+-- The two paths both scan ticks. Keep the spine's scan enabled when comparing their grouping costs.
+SELECT w.arm, w.used, w.slug FROM shapes s, LATERAL sift.explain_why(s.q) w
+WHERE s.name = 'spine grouping sets' AND w.arm = s.arm;
+-- The cost of the scan against the normal plan: with the table scans on, a probe of one key keeps its index scan.
 SELECT arm, used, slug, scan_cost > normal_cost AS dearer FROM sift.explain_why('SELECT count(*) FROM events WHERE id = 5');
 -- the costs are those of the grouping stage: a LIMIT above it leaves them as they are
 SELECT a.scan_cost = b.scan_cost AND a.normal_cost = b.normal_cost AS stage_costs
