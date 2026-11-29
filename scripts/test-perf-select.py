@@ -67,7 +67,7 @@ class SelectionTest(unittest.TestCase):
         self.check(['src/agg/par/morsel.c'], ['star', 'clickbench'])
 
     def test_shared_core_bounded_smoke(self):
-        picked = self.check(['src/core/store/store.c', 'Makefile', 'sql/pg_sift--6.0.sql'], ['smoke'])
+        picked = self.check(['src/core/f1/store/store.c', 'Makefile', 'sql/pg_sift--6.0.sql'], ['smoke'])
         self.assertEqual(picked['plangate_lanes'], ['stock', 'stock-4t'])
 
     def test_unmapped_new_src_failsafe(self):
@@ -131,7 +131,7 @@ class SelectionTest(unittest.TestCase):
 
     def test_the_catalog_groups_of_the_paired_runs(self):
         for path, expected in {'src/agg/sip_scan.c': ['smoke', 'agg'], 'src/table/am.c': ['smoke', 'storage'], 'src/bm25/rank/search.c': ['smoke', 'bm25'],
-                               'src/core/store/store.c': ['smoke'], 'README.md': []}.items():
+                               'src/core/f1/store/store.c': ['smoke'], 'README.md': []}.items():
             with self.subTest(path=path):
                 self.assertEqual(SELECT.select([path], MAP)['ab_groups'], expected)
 
@@ -220,7 +220,7 @@ class EreEngineTest(unittest.TestCase):
             self.assertEqual(self.run_map(groups, rows, 'sharedsharedshared', {'shared'}, keys)[0], ['bm', 'col', 'tbl'])
 
     def test_owners_are_printed_for_each_path(self):
-        out = bash(ROOT / 'scripts/areas.sh', '--owners', MAP, 'perf_star', 'perf_table', '--', 'src/agg/sip_scan.c', 'README.md', 'src/table/am.c', 'src/core/store/store.c')
+        out = bash(ROOT / 'scripts/areas.sh', '--owners', MAP, 'perf_star', 'perf_table', '--', 'src/agg/sip_scan.c', 'README.md', 'src/table/am.c', 'src/core/f1/store/store.c')
         self.assertEqual(out.split(), ['perf_star', '--', '-', '--', 'perf_table', '--', '*', '--'])
 
 

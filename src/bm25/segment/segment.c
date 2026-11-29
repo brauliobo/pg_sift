@@ -7,7 +7,7 @@
 #include <emmintrin.h>
 #endif
 #include "bm25/kernels/kernels.h"
-#include "core/live/live.h"
+#include "core/f1/live/live.h"
 #include "core/popcount.h"
 #include "bm25/segment/segment.h"
 

@@ -8,8 +8,8 @@
 #include "nodes/bitmapset.h"
 #include "storage/lmgr.h"
 
-#include "core/store/store.h"
-#include "core/store/int.h"
+#include "core/f1/store/store.h"
+#include "core/f1/store/int.h"
 #include "core/u64set.h"
 #include "core/visibility/visibility.h"
 

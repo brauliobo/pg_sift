@@ -10,7 +10,7 @@
 #define SIFT_LANE_H
 
 #include "core/errctx.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 
 typedef struct SiftLanePageHead
 {

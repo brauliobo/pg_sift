@@ -28,7 +28,7 @@ extern void maint_unlock_mode(Relation index, LOCKMODE mode);
 extern bool claim(Relation index, uint64 gen, bool wait);
 extern void unclaim(Relation index, uint64 gen);
 extern SiftStepResult run_step(Relation index, bool propagate, StepFn fn, const void *arg);
-/* The relocation of one segment (core/space/move.c), run as a step by the space step (core/space/space.c) */
+/* The relocation of one segment (core/f1/space/move.c), run as a step by the space step (core/f1/space/space.c) */
 typedef struct SpaceMove
 {
 	const SiftSegEntry *entry;

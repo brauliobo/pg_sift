@@ -13,6 +13,7 @@
 
 #include "col/f2/store/store.h"
 #include "col/f2/rowbuf/rowbuf.h"
+#include "core/extent.h"
 #include "core/page.h"
 
 /* STOR[STOR-TBL-10]: wide blob spill threshold 16KiB + batched gen alloc (avoids 8KiB/row frag + 40B ref) */

@@ -17,7 +17,7 @@
 #include "core/maint/sched.h"
 #include "core/maint/vacuum.h"
 #include "core/errctx.h"
-#include "core/live/live.h"
+#include "core/f1/live/live.h"
 #include "core/ops.h"
 #include "core/progress.h"
 #include "core/quarantine/quarantine.h"

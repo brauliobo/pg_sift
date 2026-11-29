@@ -22,7 +22,7 @@
 #include "core/cmp.h"
 #include "core/cpu.h"
 #include "core/extlock.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 #include "core/visibility/visibility.h"
 #include "core/visibility/run.h"
 

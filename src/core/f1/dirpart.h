@@ -1,11 +1,11 @@
 /*
- * core/dirpart.h - the partitions of a directory update (core/dirpart.c): which partition each entry is in while a mutator edits the directory
+ * core/f1/dirpart.h - the partitions of a directory update (core/f1/dirpart.c): which partition each entry is in while a mutator edits the directory
  */
 #ifndef SIFT_DIRPART_H
 #define SIFT_DIRPART_H
 
-#include "core/dirchain/dirchain.h"
-#include "core/store/store.h"
+#include "core/f1/dirchain/dirchain.h"
+#include "core/f1/store/store.h"
 
 /* The partition an entry is in, by generation: the lineage and the bound of the partition */
 typedef struct SiftPartOf

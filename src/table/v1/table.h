@@ -34,7 +34,7 @@
 
 #include "col/v1/enc/enc.h"
 #include "col/v1/seg/seg.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 #include "core/f1/tomb/tomb.h"
 #include "core/visibility/visibility.h"
 #include "table/dispatch.h"

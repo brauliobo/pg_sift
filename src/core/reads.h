@@ -7,7 +7,8 @@
 
 #include "core/host.h"
 
-#include "core/page.h"
+typedef struct SiftMetaPageData SiftMetaPageData;
+typedef struct SiftMetaReads SiftMetaReads;
 
 /* The rows the backends of the server decoded from the buffer of generation gen to read it, since it was opened (core/reads.c): what its promotion is weighed against (maint_wbuf_read_due). The sum is in the metapage (SiftMetaPageData.reads) and what this backend has not written yet */
 extern void sift_cwbuf_decoded_note(Relation index, uint64 gen, uint64 rows);

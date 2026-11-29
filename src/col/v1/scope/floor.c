@@ -15,7 +15,7 @@
 #include "common/hashfn.h"
 #include "col/v1/seg/seg.h"
 #include "col/scope/scope.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 
 StaticAssertDecl(sizeof(SiftMetaStamp) == sizeof(SiftConnStamp), "the floor of the metapage holds the stamps of col/api/meta.h");
 StaticAssertDecl(SIFT_META_STAMPS == SIFT_SCOPE_MAX * SIFT_SCOPE_JOURNALS, "the metapage has room for the stamps of every journal of every scope");

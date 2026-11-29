@@ -10,13 +10,13 @@
 #define SIFT_COL_SEG_H
 
 #include "core/host.h"
-#include "core/live/live.h"
+#include "core/f1/live/live.h"
 
 #include "col/v1/enc/enc.h"
 #include "col/v1/gorder/gorder.h"
 #include "col/v1/preagg/preagg.h"
 #include "col/v1/runs.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 
 struct SiftCGOrdBuf;
 

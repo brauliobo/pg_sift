@@ -8,7 +8,7 @@
 #include "postgres.h"
 #include "col/v1/maint/int.h"
 #include "col/v1/order/bound.h"
-#include "core/dirpart.h"
+#include "core/f1/dirpart.h"
 
 typedef struct Adopt
 {

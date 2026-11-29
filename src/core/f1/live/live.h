@@ -1,12 +1,12 @@
 /*
- * core/live/live.h - the liveness pages of an immutable segment: a SiftLiveHeaderData, a dirty bit per
+ * core/f1/live/live.h - the liveness pages of an immutable segment: a SiftLiveHeaderData, a dirty bit per
  * superblock of the segment's range, then one bit per row in rank order (1 = live), over a contiguous run of SIFT_PT_LIVE pages. Shared by
  * the BM25 segments (docs in rank order) and the column segments (rows in rank order).
  */
 #ifndef SIFT_LIVE_H
 #define SIFT_LIVE_H
 
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 
 /* Offset of the first liveness bit in the LIVE run of a segment spanning nsb superblocks */
 #define SIFT_LIVE_START(nsb)	TYPEALIGN(8, sizeof(SiftLiveHeaderData) + ((nsb) + 7) / 8)

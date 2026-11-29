@@ -17,6 +17,7 @@
 
 #include "core/host.h"
 
+#include "core/extent.h"
 #include "core/f2/meta.h"
 #include "core/xlog.h"
 

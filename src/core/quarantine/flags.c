@@ -9,7 +9,6 @@
 
 #include "core/cachebudget.h"
 #include "core/meta_peek.h"
-#include "core/page.h"
 #include "core/quarantine/flags.h"
 #include "core/sift.h"
 

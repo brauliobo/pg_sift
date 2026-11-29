@@ -51,7 +51,7 @@
 #include "core/sift.h"
 #include "bm25/bitmap/bitmap.h"
 #include "bm25/dict/dict.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 
 /* STOR[STOR-BM25-03]: SIFT_BLKBOUND_MIN 32->64 (omits 16B blk_bound on 32..63 posting SBs; ABI flag-gated) */
 #define SIFT_BLKBOUND_MIN		64	/* postings in a group to store blk_bound[] */

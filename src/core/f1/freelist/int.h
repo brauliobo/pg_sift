@@ -34,8 +34,8 @@
 #include "col/col.h"
 #include "bm25/estimate.h"
 #include "core/lane.h"
-#include "core/store/store.h"
-#include "core/store/int.h"
+#include "core/f1/store/store.h"
+#include "core/f1/store/int.h"
 
 
 

@@ -4,7 +4,7 @@
  */
 #include "postgres.h"
 #include "col/v1/maint/int.h"
-#include "core/dirpart.h"
+#include "core/f1/dirpart.h"
 
 SbSpans
 maint_seg_spans(SiftColSegment *seg)

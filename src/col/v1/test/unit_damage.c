@@ -13,7 +13,7 @@
 #endif							/* SIFT_TESTING */
 #include "col/v1/test/int.h"
 #include "core/inspect.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 
 #ifdef SIFT_TESTING
 PG_FUNCTION_INFO_V1(sift_test_col_damage);

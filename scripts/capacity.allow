@@ -37,12 +37,12 @@ array-append	src/col/v1/seg/points.c	s->cur[s->n++] = t;	the lists are counted f
 cast-after-product	src/col/v1/seg_write/summary.c	unit_agg_of(&w->zones[(Size) (k * fan + i) * ncols + c], sums ? &w->lagg[(Size) (k * fan + i) * ncols + c] : NULL, &ua[i]);	the index of a unit of the segment: nsb is a 32-bit count
 cast-after-product	src/col/v1/wbuf/arena.c	values[8] = Int64GetDatum((int64) (a->nsegs * ARENA_SEG_PAGES - a->pages_free) * ARENA_PAGE);	the pages of the arena: at most ARENA_SEGS * ARENA_SEG_PAGES
 array-append	src/col/v1/wide.c	digits[nd++] = (char) ('0' + (int) (u % 10));	the digits of a 128-bit value: at most 39 of SIFT_COL_W128_TEXT
-blocknumber-sum	src/core/live/live.c	BlockNumber blk = l->first + SIFT_PAYLOAD_PAGE(b);	the page index is compared with npages just below, before the page is read; sift_live_check holds npages to the bits of the run
-blocknumber-sum	src/core/live/repair.c	BlockNumber blk = l->first + i;	the loop runs over the npages of the run
+blocknumber-sum	src/core/f1/live/live.c	BlockNumber blk = l->first + SIFT_PAYLOAD_PAGE(b);	the page index is compared with npages just below, before the page is read; sift_live_check holds npages to the bits of the run
+blocknumber-sum	src/core/f1/live/repair.c	BlockNumber blk = l->first + i;	the loop runs over the npages of the run
 array-append	src/core/progress.c	copy[n++] = p->slot[i];	a loop over the PROGRESS_SLOTS slots
 array-append	src/core/quarantine/sql.c	ids[n++] = q->entry[i].indexoid;	a loop over the sift_quar_entries() entries of the registry, ids is QUAR_ENTRIES long
-blocknumber-sum	src/core/relocate.c	BlockNumber blk = plan.source[i].start + j;	the extents of a segment are validated at read: start + nblocks is at most MaxBlockNumber (core/reader.c)
-blocknumber-sum	src/core/relocate.c	BlockNumber top = run->start + run->nblocks;	the extents of a segment are validated at read: start + nblocks is at most MaxBlockNumber (core/reader.c)
+blocknumber-sum	src/core/f1/relocate.c	BlockNumber blk = plan.source[i].start + j;	the extents of a segment are validated at read: start + nblocks is at most MaxBlockNumber (core/reader.c)
+blocknumber-sum	src/core/f1/relocate.c	BlockNumber top = run->start + run->nblocks;	the extents of a segment are validated at read: start + nblocks is at most MaxBlockNumber (core/reader.c)
 array-append	src/core/xlog.h	x->full[x->n++] = (flags & GENERIC_XLOG_FULL_IMAGE) != 0;	GenericXLogRegisterBuffer, called on the line above, raises its own error past MAX_GENERIC_XLOG_PAGES buffers
 array-append	src/col/v1/maint/maint.c	moves[n++] = (SiftDvMove) {gen, start, unit - start, gen2, start};	the cuts are the set bits of a 64-bit mask, so at most 64 moves and the last: the array holds 65
 array-append	src/col/v1/maint/maint.c	moves[n++] = (SiftDvMove) {gen, start, PG_UINT32_MAX - start, gen2, start};	the cuts are the set bits of a 64-bit mask, so at most 64 moves and the last: the array holds 65

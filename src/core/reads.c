@@ -26,7 +26,7 @@
 
 #include "core/reads.h"
 #include "core/restrict.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 
 #define SCANS_EXACT		64
 

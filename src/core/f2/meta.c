@@ -12,6 +12,7 @@
 #include "core/maint/pacer.h"
 #include "core/f2/meta.h"
 #include "core/page_io.h"
+#include "core/sift.h"
 
 uint32
 sift_crc32c(const void *data, Size len)

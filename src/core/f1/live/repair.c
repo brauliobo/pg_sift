@@ -1,5 +1,5 @@
 /*
- * core/live/repair.c - the audit and the repair of the LIVE run of a segment (core/live/live.h): what sift_live_clear of 4.2.1 to 4.3.5 left in a segment of more than 65,152
+ * core/f1/live/repair.c - the audit and the repair of the LIVE run of a segment (core/f1/live/live.h): what sift_live_clear of 4.2.1 to 4.3.5 left in a segment of more than 65,152
  * superblocks, whose dirty bit it wrote past the first page of the bitmap: the type, flags and generation of page 0 changed, the header of the next page changed, and the dirty bits that fell in them lost.
  */
 #include "postgres.h"
@@ -8,8 +8,8 @@
 #include "storage/bufmgr.h"
 #include "utils/rel.h"
 
-#include "core/live/live.h"
-#include "core/store/int.h"
+#include "core/f1/live/live.h"
+#include "core/f1/store/int.h"
 #include "core/xlog.h"
 
 #define SPECIAL_SIZE	MAXALIGN(sizeof(SiftPageOpaqueData))

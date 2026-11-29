@@ -1,10 +1,10 @@
 /*
- * core/store/test.c - test-only SQL functions sift._test_* for the store
+ * core/f1/store/test.c - test-only SQL functions sift._test_* for the store
  * module, compiled only with SIFT_TESTING (make SIFT_TESTING=1) and
  * registered by the separate pg_sift_test extension (pg_sift_test--1.0.sql), so a
  * release build exports none of them.
  *
- * A test index uses the sift_store_test access method (core/store/test_am.c): ambuild writes one
+ * A test index uses the sift_store_test access method (core/f1/store/test_am.c): ambuild writes one
  * segment per heap row (v bytes, seed v + 1; |v| zero bytes, seed 0, when v
  * is negative) through a BULK target. Test
  * segments are real SEGHEADER + DATA streams whose content is a function of
@@ -19,13 +19,13 @@
  * This file: the test index, the segments written and read back. The allocation, recycling, truncation, free list, page and churn functions are
  * in store_ops_test.c.
  */
-#include "core/store/test_int.h"
+#include "core/f1/store/test_int.h"
 #include "core/damage.h"
 #include "executor/instrument.h"
 #include "core/catname.h"
 #include "core/extlock.h"
 #include "core/inspect.h"
-#include "core/dirchain/dirchain.h"
+#include "core/f1/dirchain/dirchain.h"
 
 #ifdef SIFT_TESTING
 

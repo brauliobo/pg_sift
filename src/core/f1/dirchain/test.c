@@ -1,14 +1,14 @@
 /*
- * core/dirchain/test.c - test-only SQL functions sift._test_dir_* for the chained directory (SIFT_TESTING builds, registered by pg_sift_test).
+ * core/f1/dirchain/test.c - test-only SQL functions sift._test_dir_* for the chained directory (SIFT_TESTING builds, registered by pg_sift_test).
  *
  * A test index (store_test_am.c) takes entries that name no storage: sift._test_dir_edit inserts, deletes, reverses and touches them through the
  * ordinary directory update, so that a model in SQL can follow every state of the directory chain. sift._test_dir_check says whether the blocks of
  * the chain and the free list are disjoint and inside the file.
  */
-#include "core/store/test_int.h"
+#include "core/f1/store/test_int.h"
 #include "col/v1/order/bound.h"
-#include "core/dirpart.h"
-#include "core/store/int.h"
+#include "core/f1/dirpart.h"
+#include "core/f1/store/int.h"
 #include "nodes/bitmapset.h"
 #include "utils/array.h"
 

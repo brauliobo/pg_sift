@@ -1,5 +1,5 @@
 /*
- * core/store/store.c - page checks and logging, metapage and directory: the reads and the one record that updates them.
+ * core/f1/store/store.c - page checks and logging, metapage and directory: the reads and the one record that updates them.
  * The crash-safety protocol (P1-P6) is documented in core/store/store.h.
  */
 #include "postgres.h"
@@ -16,14 +16,14 @@
 #include "miscadmin.h"
 
 #include "col/col.h"
-#include "core/dirchain/dirchain.h"
-#include "core/dirpart.h"
+#include "core/f1/dirchain/dirchain.h"
+#include "core/f1/dirpart.h"
 #include "core/limits.h"
 #include "core/ops.h"
 #include "core/restrict.h"
 #include "core/extlock.h"
-#include "core/store/store.h"
-#include "core/store/int.h"
+#include "core/f1/store/store.h"
+#include "core/f1/store/int.h"
 #include "core/u64set.h"
 #include "core/visibility/visibility.h"
 
@@ -651,7 +651,7 @@ check_dir_result(Relation index, SiftXlog *state, const SiftMetaPageData *before
 /* An update that works on the directory as a list: the entries the mutator edits, and what the chain it replaces holds */
 typedef struct DirEdit
 {
-	SiftDirParts parts;			/* the partition each entry is in (core/dirpart.c) */
+	SiftDirParts parts;			/* the partition each entry is in (core/f1/dirpart.c) */
 	SiftDirectoryData *dir;		/* the mutator's copy of block 1, with room for the entries a mutator adds (SiftDirChange.nadd) */
 	int			cap;
 	SiftSegEntry *old;			/* its entries as they were */

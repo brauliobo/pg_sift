@@ -1,5 +1,5 @@
 /*
- * core/dirchain/memo.c - the whole chain of a directory at a version, memoized per backend (see core/dirchain/int.h).
+ * core/f1/dirchain/memo.c - the whole chain of a directory at a version, memoized per backend (see core/f1/dirchain/int.h).
  *
  * A directory update stores a new version and a chain is immutable under one, so the entries of an index at a version are the same wherever they were read: a statement that
  * asks for the directory again (each of its writers does, to find a segment, to open the tombstone log, to add a segment) copies the memo instead of reading and checking every
@@ -11,7 +11,7 @@
 #include "utils/memutils.h"
 
 #include "core/cachebudget.h"
-#include "core/dirchain/int.h"
+#include "core/f1/dirchain/int.h"
 
 static HTAB *memos;
 static MemoryContext memo_cx;

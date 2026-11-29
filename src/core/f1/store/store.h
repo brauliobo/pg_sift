@@ -1,5 +1,5 @@
 /*
- * core/store/store.h - page IO, metapage/directory access, extent allocation,
+ * core/f1/store/store.h - page IO, metapage/directory access, extent allocation,
  * segment byte streams and WAL helpers.
  *
  * Only this module reads or writes the metapage, the directory and the free
@@ -84,7 +84,7 @@
 
 #include "core/host.h"
 
-#include "core/page.h"
+#include "core/f1/page.h"
 #include "core/page_io.h"
 #include "core/range.h"
 #include "core/xlog.h"
@@ -102,7 +102,7 @@ extern PGDLLIMPORT bool sift_test_run_gap;
 extern void sift_store_test_init(void);
 #endif
 
-/* sift.standby_conflicts: reuse of released blocks is logged as a recovery conflict (log_reuse in core/freelist/freelist.c) */
+/* sift.standby_conflicts: reuse of released blocks is logged as a recovery conflict (log_reuse in core/f1/freelist/freelist.c) */
 extern void sift_wal_flush_inserted(void);
 
 /*
@@ -132,7 +132,7 @@ typedef struct SiftDirSnapshot
 /* The directory entries a writer keeps the index within: the policy of the writers (SIFT_DIR_POLICY_MAX; sift.test_limits lowers it), or for a sift_col index the capacity: its partitions make as many as its bytes ask */
 extern int	sift_dir_cap(const SiftMetaPageData *meta);
 
-/* The entries old[0..nold) a directory update replaces by neu[0..nneu), each a partition of its own, with the lineage the rules give it; lo: their lower bounds or NULL (core/dirchain/dirchain.h) */
+/* The entries old[0..nold) a directory update replaces by neu[0..nneu), each a partition of its own, with the lineage the rules give it; lo: their lower bounds or NULL (core/f1/dirchain/dirchain.h) */
 /* The entries neu[0..nneu) replace old[0..nold), all of one partition: they are in it (a rewrite, a vacuum step) */
 extern void sift_dir_part_inherit(const uint64 *old, int nold, const SiftSegEntry *neu, int nneu);
 
@@ -190,7 +190,7 @@ extern void sift_store_rekey_layout(Relation index, uint32 hash);
  */
 extern Buffer sift_dir_pin(Relation index);
 extern uint32 sift_dir_version_peek(Buffer dirbuf);
-/* sift_dir_read, or the copy this backend kept of the directory when block 1 is still at its version (core/store/dirmemo.c): for a reader that opens the index for each statement; no lock of block 0 or 1 */
+/* sift_dir_read, or the copy this backend kept of the directory when block 1 is still at its version (core/f1/store/dirmemo.c): for a reader that opens the index for each statement; no lock of block 0 or 1 */
 extern SiftDirSnapshot *sift_dir_read_memo(Relation index);
 /* The metapage of the index is written anew, in a truncated file whose directory versions start again: the copy kept of the directory before goes */
 extern void sift_dir_memo_drop(Relation index);
@@ -437,7 +437,7 @@ extern SiftWriteTarget *sift_wt_begin(Relation index, SiftWriteMode mode);
 extern Relation sift_wt_index(const SiftWriteTarget *wt);
 extern void sift_wt_finish(SiftWriteTarget *wt);	/* flush + WAL-log all pages */
 #ifdef SIFT_TESTING
-/* core/store/test.c: a test segment of payload bytes of content seed (0: zeros), written in pieces and aligned as the header records */
+/* core/f1/store/test.c: a test segment of payload bytes of content seed (0: zeros), written in pieces and aligned as the header records */
 extern void sift_test_write_segment(SiftWriteTarget *wt, uint64 gen, uint64 payload, uint64 seed, uint32 piece, uint32 align,
 									SiftSegEntry *entry);
 #endif

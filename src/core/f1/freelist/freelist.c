@@ -1,8 +1,8 @@
 /*
- * core/freelist/freelist.c - the free list: walks and counts, space mode and the reuse horizon
- * (P2-P4 and P7 in core/store/store.h).
+ * core/f1/freelist/freelist.c - the free list: walks and counts, space mode and the reuse horizon
+ * (P2-P4 and P7 in core/f1/store/store.h).
  */
-#include "core/freelist/int.h"
+#include "core/f1/freelist/int.h"
 #include "core/catname.h"
 #include "core/horizon.h"
 

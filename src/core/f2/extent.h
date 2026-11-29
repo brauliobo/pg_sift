@@ -9,6 +9,7 @@
 
 #include "core/host.h"
 
+#include "core/extent.h"
 #include "core/f2/meta.h"
 
 #define SIFT_EXTLIST_MAGIC		0x45585432U		/* "EXT2" */

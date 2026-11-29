@@ -120,7 +120,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | Limit | Default | At the limit | Tuned by | Source |
 |---|---|---|---|---|
 | precision of a numeric in a wide leaf | `38 digits` | ERROR 54000 at build or merge | — | `core/wide_datum.h` `SIFT_COL_MAX_WIDE_SCALE` |
-| directory entries a writer of a sift or sift_col index keeps it within (a sift_table has sift.table_max_segments for a test); a directory of more is a chain of pages, which holds 32,768 | `128 segments` | writers merge the smallest closed segments from 16 entries below it; a forced seal leaves the write buffer open (NOTICE) | — | `core/page.h` `SIFT_DIR_POLICY_MAX` |
+| directory entries a writer of a sift or sift_col index keeps it within (a sift_table has sift.table_max_segments for a test); a directory of more is a chain of pages, which holds 32,768 | `128 segments` | writers merge the smallest closed segments from 16 entries below it; a forced seal leaves the write buffer open (NOTICE) | — | `core/f1/page.h` `SIFT_DIR_POLICY_MAX` |
 | a BM25 token | `255 bytes` | the token is its first 236 bytes and a hash of all of it | — | `core/sift.h` `SIFT_MAX_TERM_BYTES` |
 | term frequency in one document | `255 occurrences` | saturated | — | `core/sift.h` `SIFT_MAX_TF` |
 | length of one document | `65,535 tokens` | saturated | — | `core/sift.h` `SIFT_MAX_DL` |
@@ -141,7 +141,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | maintenance jobs that report their progress at one time (sift.progress) | `64 jobs` | the job runs and is not listed | — | `core/progress.c` `PROGRESS_SLOTS` |
 | scoring leaves of a top-k query up to which the batched block-max ranking is used | `4 terms` | normal plan: the query is ranked by max-score over the superblocks instead | — | `bm25/bounds.c` `RANK_BATCH_MAX_LEAVES` |
 | ranking units of a top-k query up to which the batched block-max ranking is used | `2,048 units` | normal plan: the query is ranked by max-score over the superblocks instead | — | `bm25/bounds.c` `RANK_BATCH_MAX_UNITS` |
-| blocks of segment pages one wave of the read-ahead of a ranked query asks for | `512 blocks` | the next wave starts after the blocks of this one | — | `core/store/store.h` `SIFT_PREFETCH_MAX_BLKS` |
+| blocks of segment pages one wave of the read-ahead of a ranked query asks for | `512 blocks` | the next wave starts after the blocks of this one | — | `core/f1/store/store.h` `SIFT_PREFETCH_MAX_BLKS` |
 | backends whose epoch the registry of the manifests in shared memory tracks: a snapshot is pinned without a lock by the backends numbered below it | `1,024 backends` | a backend numbered above it pins a snapshot under the lock of its slot | — | `core/shm/manifest.h` `SIFT_SHM_EPOCH_SLOTS` |
 | background maintenance workers the scheduler runs at one time | `16 workers` | a larger sift.max_maint_workers runs this many | `sift.max_maint_workers` | `core/maint/sched.h` `SIFT_MAINT_MAX_WORKERS` |
 

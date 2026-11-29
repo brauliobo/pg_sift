@@ -31,7 +31,6 @@
 #include "utils/syscache.h"
 
 #include "core/inspect.h"
-#include "core/page.h"
 #include "core/quarantine/quarantine.h"
 #include "core/sql/inspect_ops.h"
 #include "table/dispatch.h"

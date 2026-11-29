@@ -19,7 +19,7 @@
 #include "utils/timestamp.h"
 
 #include "core/maint/maint.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 #include "core/testrng.h"
 #include "core/sql/sql.h"
 

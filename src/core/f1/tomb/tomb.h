@@ -15,7 +15,7 @@
 #include "core/lane.h"
 #include "core/ring.h"
 #include "core/sortruns.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 
 #define SIFT_TOMB_MAGIC			0x544F4D42	/* "TOMB" */
 

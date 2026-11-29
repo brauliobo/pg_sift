@@ -1,5 +1,5 @@
 /*
- * core/dirchain/dirchain.c - the chained directory (core/page.h, SiftChainRootData): reading it and writing the pages of an update.
+ * core/f1/dirchain/dirchain.c - the chained directory (core/page.h, SiftChainRootData): reading it and writing the pages of an update.
  *
  * A chain is immutable: an update writes the leaves whose entries changed and a new root, each page once and logged before anything refers to it, and
  * the caller (store_update) flips the metapage in one record; what the old chain does not share with the new one is released through the free list.
@@ -13,9 +13,9 @@
 #include "utils/memutils.h"
 
 #include "core/cachebudget.h"
-#include "core/store/int.h"
-#include "core/dirchain/dirchain.h"
-#include "core/dirchain/int.h"
+#include "core/f1/store/int.h"
+#include "core/f1/dirchain/dirchain.h"
+#include "core/f1/dirchain/int.h"
 #include "core/range.h"
 #include "core/restrict.h"
 

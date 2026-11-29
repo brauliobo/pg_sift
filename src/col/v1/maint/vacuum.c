@@ -6,7 +6,7 @@
 #include "access/parallel.h"
 #include "col/v1/maint/int.h"
 #include "col/scope/scope.h"
-#include "core/live/live.h"
+#include "core/f1/live/live.h"
 #include "core/quarantine/quarantine.h"
 
 bool

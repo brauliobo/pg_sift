@@ -51,7 +51,7 @@
 #include "core/maint/maint.h"
 #include "core/meta_peek.h"
 #include "core/restrict.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 #include "core/catname.h"
 
 #define KEYSTORE_LOCK_CLASS	0x5D1C
@@ -205,7 +205,7 @@ adopt_by_name(Relation heap, const char *col)
 	return cand;
 }
 
-/* The metapage of a store that has none: a new store, or one a restored dump made (the relation without its pages). The store has the layout of core/store/store.h whatever format new indexes have */
+/* The metapage of a store that has none: a new store, or one a restored dump made (the relation without its pages). The store has the layout of core/f1/store/store.h whatever format new indexes have */
 static void
 init_store(Oid store)
 {

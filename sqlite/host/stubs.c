@@ -46,7 +46,7 @@ sift_hitspill_end(SiftHitSpill *s)
 {
 }
 
-/* ---------- the name of an index in a hint (core/store/store.h): a table of the host has no schema ---------- */
+/* ---------- the name of an index in a hint (core/f1/store/store.h): a table of the host has no schema ---------- */
 
 const char *
 sift_index_ident(Relation index)

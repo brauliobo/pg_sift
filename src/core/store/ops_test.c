@@ -2,7 +2,7 @@
  * core/store/ops_test.c - test-only SQL functions sift._test_* for the store module: allocation, recycling, checks, truncation, space,
  * the free list, pages and churn.
  */
-#include "core/store/test_int.h"
+#include "core/f1/store/test_int.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_namespace.h"
 #include "commands/defrem.h"
@@ -16,7 +16,7 @@
 #include "core/damage.h"
 #include "core/errctx.h"
 #include "core/extlock.h"
-#include "core/live/live.h"
+#include "core/f1/live/live.h"
 #include "core/lane.h"
 #include "core/inspect.h"
 #include "core/meta_peek.h"

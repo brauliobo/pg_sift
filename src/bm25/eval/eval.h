@@ -20,7 +20,7 @@
 #include "core/tidbridge.h"
 #include "bm25/parallel.h"
 #include "bm25/query/query.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 #include "core/visibility/visibility.h"
 
 /* Opened index: directory snapshot, analyzer, options, lazily opened segments */

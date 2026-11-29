@@ -1,5 +1,5 @@
 /*
- * core/dirchain/int.h - the per-backend memo of whole directory chains (core/dirchain/memo.c) as core/dirchain/dirchain.c uses it.
+ * core/f1/dirchain/int.h - the per-backend memo of whole directory chains (core/f1/dirchain/memo.c) as core/f1/dirchain/dirchain.c uses it.
  */
 #ifndef SIFT_CORE_DIRCHAIN_INT_H
 #define SIFT_CORE_DIRCHAIN_INT_H
@@ -8,7 +8,7 @@
 
 #include "lib/ilist.h"
 
-#include "core/dirchain/dirchain.h"
+#include "core/f1/dirchain/dirchain.h"
 
 typedef struct DirMemo
 {

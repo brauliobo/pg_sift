@@ -1,13 +1,13 @@
 /*
- * core/dirpart.c - the partitions of a directory update: lineages that name a partition across the steps that rewrite it, and the layout of the entries by partition
+ * core/f1/dirpart.c - the partitions of a directory update: lineages that name a partition across the steps that rewrite it, and the layout of the entries by partition
  *
  * An update that edits a partitioned directory (a key-cut index cut into partitions of the key) works on the entries as a list; the partition each entry is in is kept by generation
  * for the update, so that a split, a merge or a rewrite gives the partitions it writes the lineages the rules ask for, and the entries are laid out partition by partition at its end.
  */
 #include "core/host.h"
 
-#include "core/store/int.h"
-#include "core/dirpart.h"
+#include "core/f1/store/int.h"
+#include "core/f1/dirpart.h"
 
 /* The partitions of the update in hand, for sift_dir_part_replace: the mutators run inside it and are not passed it */
 static SiftDirParts *cur = NULL;

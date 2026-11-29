@@ -17,9 +17,9 @@
 #include "utils/wait_event.h"
 
 #include "core/compat.h"
-#include "core/dirchain/dirchain.h"
-#include "core/store/store.h"
-#include "core/store/int.h"
+#include "core/f1/dirchain/dirchain.h"
+#include "core/f1/store/store.h"
+#include "core/f1/store/int.h"
 #include "core/visibility/visibility.h"
 #include "core/maint/pacer.h"
 #include "core/waits.h"

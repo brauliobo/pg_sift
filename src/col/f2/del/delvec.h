@@ -14,6 +14,7 @@
 #include "utils/snapshot.h"
 
 #include "col/granule/granule.h"
+#include "core/extent.h"
 
 #define SIFT_DV_MAGIC			0x44563230U		/* "DV20" */
 #define SIFT_DV_VERSION			1

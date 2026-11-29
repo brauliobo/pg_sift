@@ -12,6 +12,7 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/page_io.h"
+#include "core/sift.h"
 
 #define INLINE_HDR(p)	((const SiftMetaInlineHeader *) (SiftPageGetData(p) + SIFT_COL_META(p)->inline_off))
 
