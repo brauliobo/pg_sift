@@ -6,6 +6,8 @@
 #define SIFT_COL_AM_INT_H
 
 #include "col/am.h"
+#include "col/codec/codec.h"
+#include "col/kll.h"
 
 /* a string reloption: stored as an offset from the options struct, 0 when unset */
 #define COL_OPT_STR(fn, field, unset) \
@@ -30,6 +32,11 @@ fn(Relation index) \
 }
 
 extern uint64 am_leaf_plan;
+
+extern uint32 sift_col_sketch_columns(const char *sketches, SiftKllSpecCol *cols);
+extern void sift_col_parse_compression(Relation index, char **names, int n, SiftCcPolicy *policies);
+extern void sift_col_validate_rollups(Relation index, const SiftColRel *rel, char **names);
+extern void sift_col_alter_reconcile(Relation index);
 
 extern const char *	am_return_walk(const char *opt, SiftColRel *r, TupleDesc desc);
 

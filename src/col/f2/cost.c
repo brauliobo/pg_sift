@@ -488,7 +488,7 @@ sift_f2_native_order_matches(Relation index)
 	const SiftF2Rel *f;
 	const int	nk = IndexRelationGetNumberOfKeyAttributes(index);
 
-	if (sift_col_ops(index)->format_major != SIFT_FORMAT2_MAJOR || nk > SIFT_BOUND_COMPS)
+	if (sift_col_ops(index)->major != SIFT_FORMAT2_MAJOR || nk > SIFT_BOUND_COMPS)
 		return false;
 	f = sift_f2_rel(index);
 	r = sift_col_rel(index);

@@ -1,6 +1,6 @@
 /*
  * col/am/conn_route.h - the connections of a sift_col index by the format of the index: the key journal of a parent index and the checks that keep a child and its parents in one format.
- * A format that keeps a journal of its own gives its table (SiftColFormatOps.journal); format major 1 has none, and its journal is the one of col/v1/conn/conn.h.
+ * Each format supplies the journal of its parent indexes in SiftColFormatOps.journal.
  *
  * The protocol is the one of col/v1/conn/conn.h: a derived value for a parent key is read as stored for a snapshot when the journal vouches for its stamp and the key is not in changed(S, X).
  */
@@ -11,6 +11,7 @@
 
 typedef struct SiftColJournalOps
 {
+	bool		accepts_auto_key;
 	bool		(*on) (Relation index);
 	SiftConnWhy (*take) (Relation heap, Relation index, Snapshot snap, SiftConnStamp *stamp);
 	SiftConnWhy (*vouches) (Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap);
@@ -18,6 +19,7 @@ typedef struct SiftColJournalOps
 	SiftConnWhy (*changed) (Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, SiftConnKeys *out);
 	bool		(*state) (Relation index, uint64 *lineage, uint64 *records);
 	void		(*alter) (Relation heap, Relation index);
+	Datum		(*fill) (Relation index, FunctionCallInfo fcinfo);
 } SiftColJournalOps;
 
 extern bool sift_jrnl_on(Relation index);
@@ -40,8 +42,5 @@ extern bool sift_conn_route_format1(Relation heap, Relation index);
 extern void sift_conn_route_check_parents(Relation heap, Relation index, uint16 major);
 /* ALTER INDEX of a sift_col index: the connections follow the option, in the format of the index */
 extern void sift_conn_route_alter(Relation index);
-
-/* The SQL functions of the connections, which read the journal (and the found flags) of the format of the index they are given */
-extern Datum sift_col_connection_fill(PG_FUNCTION_ARGS);
 
 #endif							/* SIFT_COL_CONN_ROUTE_H */

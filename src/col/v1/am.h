@@ -171,14 +171,6 @@ extern bool sift_col_promote_tick(Relation index);
 extern void sift_col_maint_init(void);
 
 #ifdef SIFT_TESTING
-static inline void
-sift_col_rel_poison(SiftColRel *r)
-{
-	if (r->v1)
-		memset(r->v1, 0x7f, sizeof(*r->v1));
-	memset(r, 0x7f, sizeof(*r));
-}
-
 typedef struct SiftCDictCacheStats
 {
 	uint64		loads;			/* dictionaries parsed from a segment */

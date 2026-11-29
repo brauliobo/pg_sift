@@ -15,7 +15,7 @@
 
 struct SiftColRel;
 
-#define SIFT_F2_KLL_MAX_COLS	256
+#define SIFT_F2_KLL_MAX_COLS	SIFT_KLL_COLUMNS_PER_PART
 
 /* The share of the rows of a query that may be dead, pending or without a sketch for the answer to stay a sketch's: 1%, not a setting */
 #define SIFT_F2_KLL_DIRTY_PPM	10000
@@ -46,9 +46,6 @@ extern void sift_f2_kll_validate(const char *value);
 
 /* The columns of the kll groups of the option, as leaves of the index; ERROR for a name the index lacks or a type with no order to sketch */
 extern void sift_f2_kll_columns(Relation index, const struct SiftColRel *r, const char *sketches, SiftF2KllCols *out);
-
-/* The columns of the hll groups of the option as a list of hll_columns ("a, b"; empty for none) */
-extern char *sift_f2_kll_hll_columns(const char *sketches);
 
 /* int2, int4, int8, float4, float8, numeric, date, timestamp, timestamptz: the value as a float8 (a date as days, a timestamp as microseconds, of the PostgreSQL epoch); false for NaN and for an infinite date or timestamp, which are no values */
 extern bool sift_f2_kll_type_ok(Oid type);

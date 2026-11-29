@@ -189,8 +189,6 @@ extern void sift_col_set_option(Relation index, const char *name, const char *va
 extern void sift_col_set_options(Relation index, List *defs);
 extern bool sift_cschema_same_leaves(const SiftColSchema *old, const SiftColSchema *cur, TupleDesc desc);
 extern bool sift_col_rekey(Relation index, int attno, const char *from, const char *to);
-/* A Format 2.0 index whose leaves an ALTER INDEX changed and that holds no row: its metapage takes the hash of the leaves the options give now (true), as its first write takes them */
-extern bool sift_col_take_leaves(Relation index);
 extern char *sift_col_suggest_spec(Relation heap, AttrNumber attno, const char *col, int sample, int *ncols, int *ngroups);
 extern const char *sift_col_options_paths_raw(Relation index);
 extern bool sift_col_paths_auto(const char *opt);
@@ -393,6 +391,7 @@ extern PGDLLIMPORT int sift_test_col_log_max_read;	/* sift.test_col_log_max_read
 extern PGDLLIMPORT bool sift_test_col_rel_inval;	/* sift.test_col_rel_inval: the build and the recheck invalidate the index's relcache entry at every tuple (sift_col_test_inval) */
 extern PGDLLIMPORT bool sift_test_col_net;	/* sift.test_col_net: VACUUM writes the pre-aggregates net of dead rows (col/v1/maint/net.c, table/net.c); off, the dirty units are left to the delta of sift.agg_dead_delta */
 extern void sift_col_test_inval(Relation index);	/* does so when it is on, after it overwrote the cached state the entry held */
+extern void sift_col_rel_poison(SiftColRel *rel);
 extern PGDLLIMPORT bool sift_test_col_paranoid;	/* sift.test_col_paranoid: rows on all-visible pages are checked against the heap too, and a disagreement is logged */
 extern void sift_col_jitter(void);
 #define SIFT_COL_JITTER()	sift_col_jitter()

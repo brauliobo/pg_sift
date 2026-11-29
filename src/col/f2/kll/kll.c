@@ -4,7 +4,7 @@
 #include "postgres.h"
 
 #include "catalog/pg_type_d.h"
-#include "col/am.h"
+#include "col/am/int.h"
 #include "col/f2/kll/kll.h"
 #include "col/f2/store/schema.h"
 #include "col/granule/part/int.h"
@@ -97,20 +97,6 @@ find_column(TupleDesc desc, const SiftKllSpecCol *c)
 	return -1;
 }
 
-static uint32
-spec_columns(const char *sketches, SiftKllSpecCol *cols)
-{
-	uint32		n;
-	const char *err = sift_kll_spec_parse(sketches, cols, SIFT_F2_KLL_MAX_COLS * 2, &n);
-
-	if (err)
-		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid sketches option \"%s\": %s", sketches, err)));
-	if (n > SIFT_F2_KLL_MAX_COLS * 2)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sketches names %u columns, at most %d", n, SIFT_F2_KLL_MAX_COLS * 2),
-						errhint("Name fewer columns in the sketches option.")));
-	return n;
-}
-
 /* A numeric is a sketch's value when the index keeps it as one scaled int64 (numeric(p, s) of at most 18 digits): another one is the image of its digits, which is no number to add */
 static bool
 numeric_sketchable(Form_pg_attribute att)
@@ -123,9 +109,9 @@ numeric_sketchable(Form_pg_attribute att)
 void
 sift_f2_kll_columns(Relation index, const SiftColRel *r, const char *sketches, SiftF2KllCols *out)
 {
-	SiftKllSpecCol cols[SIFT_F2_KLL_MAX_COLS * 2];
+	SiftKllSpecCol cols[2 * SIFT_KLL_COLUMNS_PER_PART];
 	TupleDesc	desc = RelationGetDescr(index);
-	uint32		n = spec_columns(sketches, cols);
+	uint32		n = sift_col_sketch_columns(sketches, cols);
 
 	out->n = 0;
 	for (uint32 i = 0; i < n; i++)
@@ -154,20 +140,6 @@ sift_f2_kll_columns(Relation index, const SiftColRel *r, const char *sketches, S
 		out->col[at] = (uint16) leaf;
 		out->k[at] = cols[i].k;
 	}
-}
-
-char *
-sift_f2_kll_hll_columns(const char *sketches)
-{
-	SiftKllSpecCol cols[SIFT_F2_KLL_MAX_COLS * 2];
-	uint32		n = spec_columns(sketches, cols);
-	StringInfoData names;
-
-	initStringInfo(&names);
-	for (uint32 i = 0; i < n; i++)
-		if (!cols[i].kll)
-			appendStringInfo(&names, "%s%.*s", names.len > 0 ? ", " : "", (int) cols[i].len, cols[i].name);
-	return names.data;
 }
 
 SiftF2KllBuild *

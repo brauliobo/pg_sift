@@ -6,9 +6,8 @@
 #include "col/am/int.h"
 #include "col/v1/am.h"
 #include "col/am/conn_route.h"
-#include "col/v1/conn/conn.h"
 #include "col/scope/scope.h"
-#include "core/lane.h"
+#include "core/errctx.h"
 #include "core/ops.h"
 
 const SiftColOptions *
@@ -21,14 +20,11 @@ sift_col_options(Relation index)
 
 COL_OPT_STR(sift_col_options_paths_raw, paths, "")
 
-/* 'auto' (decided at the build) or 'auto: spec' (decided by an earlier build); a spec starts with a key and a type, so it never reads like this */
 /* the option is empty or a bare 'auto' on an index with a jsonb column: its paths are read from the documents at the next build */
 bool
 sift_col_paths_redecide(Relation index)
 {
-	const char *opt = sift_col_options_paths_raw(index);
-
-	if (opt[0] != '\0' && !(sift_col_paths_auto(opt) && opt[4] == '\0'))
+	if (!sift_col_paths_unresolved(index))
 		return false;
 	for (int i = 0; i < IndexRelationGetNumberOfAttributes(index); i++)
 		if (TupleDescAttr(RelationGetDescr(index), i)->atttypid == JSONBOID)
@@ -64,6 +60,35 @@ sift_col_options_paths(Relation index)
 
 COL_OPT_STR(sift_col_options_compression, compression, "")
 
+void
+sift_col_parse_compression(Relation index, char **names, int n, SiftCcPolicy *policies)
+{
+	const char *opt = sift_col_options_compression(index);
+	SiftCcPolicy scratch;
+
+	for (int i = 0; i < n; i++)
+	{
+		const char *err = sift_cc_policy_for_column(opt, names[i], policies ? &policies[i] : &scratch);
+
+		if (err)
+			sift_col_option_error("compression", opt, err);
+	}
+}
+
+uint32
+sift_col_sketch_columns(const char *sketches, SiftKllSpecCol *cols)
+{
+	uint32		n;
+	const char *err = sift_kll_spec_parse(sketches, cols, 2 * SIFT_KLL_COLUMNS_PER_PART, &n);
+
+	if (err)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid sketches option \"%s\": %s", sketches, err)));
+	if (n > 2 * SIFT_KLL_COLUMNS_PER_PART)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sketches names %u columns, at most %d", n, 2 * SIFT_KLL_COLUMNS_PER_PART),
+						errhint("Name fewer columns in the sketches option.")));
+	return n;
+}
+
 COL_OPT_STR(sift_col_options_preagg, preagg, "")
 
 /*
@@ -87,30 +112,24 @@ sift_col_track_ctid(Relation index)
 void
 sift_col_alter_check(Relation index, Datum before)
 {
-	if (!sift_col_is_index(index))
-		return;
-	if (sift_col_ops(index)->format_major == 1 && sift_col_paths_redecide(index))
-	{
-		SiftDirSnapshot *snap;
+	if (sift_col_is_index(index))
+		sift_col_ops(index)->alter_check(index, before);
+}
 
-		snap = sift_dir_read(index);
-		if (sift_segs_have_layout(snap->segs, snap->nsegs))
-			sift_lane_alter_refuse(index, "column definitions");
-		pfree(snap);
-		return;
-	}
-	if (sift_col_ops(index)->format_major == SIFT_FORMAT2_MAJOR)
-		sift_col_warn_f2_deprecated_relopts(index, before);
+void
+sift_col_alter_reconcile(Relation index)
+{
+	const SiftColFormatOps *ops = sift_col_ops(index);
+
 	(void) sift_col_rel(index);
 	sift_col_row_key_check(index);
 	sift_scope_journal_alter(index);
 	sift_col_track_reconcile(index);
 	sift_conn_route_alter(index);
 	sift_scope_alter(index);
-	if (sift_col_rel(index)->stale && !sift_col_take_leaves(index))
+	if (sift_col_rel(index)->stale && (ops->take_leaves == NULL || !ops->take_leaves(index)))
 		sift_lane_alter_refuse(index, "column definitions");
 }
-
 
 COL_OPT_STR(sift_col_options_key_columns, key_columns, NULL)
 

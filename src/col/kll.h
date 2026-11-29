@@ -27,6 +27,7 @@
 #define SIFT_KLL_SEC_HDR		16
 #define SIFT_KLL_SEC_ENTRY		24
 #define SIFT_KLL_SEC_MAX_ENTRIES 4096
+#define SIFT_KLL_COLUMNS_PER_PART 256
 #define SIFT_KLL_WHOLE_PART		UINT32_MAX		/* the granule of an entry that sketches the column of the whole part */
 
 typedef struct SiftKll

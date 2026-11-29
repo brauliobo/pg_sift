@@ -351,6 +351,8 @@ col/f2/proj/sql.c
 col/f2/prune.c
 col/f2/pull_prune.c
 col/f2/pull_prune.h
+col/f2/rel_ops.c
+col/f2/rel_ops.h
 col/f2/rel.c
 col/f2/scan/scan.c
 col/f2/scope/scope.c
@@ -653,6 +655,7 @@ col/v1/conn/conn.h
 col/v1/conn/decl.c
 col/v1/conn/fill.c
 col/v1/conn/found.c
+col/v1/conn/journal_ops.c
 col/v1/conn/keys.c
 col/v1/conn/probe.c
 col/v1/delta.c
@@ -717,6 +720,9 @@ col/v1/reader_preagg.c
 col/v1/store_ops_elem.c
 col/v1/store_ops_member.c
 col/v1/reader_meta.c
+col/v1/rel_cache.c
+col/v1/rel_ops.c
+col/v1/rel_ops.h
 col/v1/reader_unit.c
 col/v1/store_ops.c
 col/v1/store_prune.c
