@@ -614,11 +614,11 @@ spec_keys(const SiftV6Spec *spec)
 	return keys;
 }
 
-/* what a scan pays once before its rows: the open of the source and of each part it reads (agg/cost/model.h) */
+/* the source open includes its first part (agg/cost/model.h) */
 static double
 open_cost(double parts)
 {
-	return (SIFT_OPEN_OPS + SIFT_OPEN_PART_OPS * parts) * cpu_operator_cost;
+	return (SIFT_OPEN_OPS + SIFT_OPEN_PART_OPS * (parts - 1.0)) * cpu_operator_cost;
 }
 
 typedef struct ScanBytes
