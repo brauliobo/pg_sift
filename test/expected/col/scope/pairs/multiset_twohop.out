@@ -372,7 +372,7 @@ SELECT 13 AS n, 'merged' AS state
 SELECT sift.col_merge('facts_col', true)
  col_merge 
 -----------
-         0
+         1
 (1 row)
 
 SELECT * FROM probe()

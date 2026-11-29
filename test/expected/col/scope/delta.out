@@ -230,10 +230,10 @@ SELECT apply(9) AS state
 SELECT * FROM probe()
  n |               label               | verdict |                   route                    | cube  
 ---+-----------------------------------+---------+--------------------------------------------+-------
- 1 | one key, count and sum            | same    | summary                                    | delta
+ 1 | one key, count and sum            | same    | summary                                    | clean
  2 | IN list of keys                   | same    | scan of the facts (the members of the key) | 
  3 | EXISTS, dim_b in several keys     | same    | scan of the facts (the members of the key) | 
- 4 | a row for each pair of three keys | same    | summary                                    | delta
+ 4 | a row for each pair of three keys | same    | summary                                    | clean
  5 | listing of one key                | same    | not a scope read                           | 
 (5 rows)
 

@@ -108,13 +108,13 @@ SELECT sift.col_merge('events_col', true) >= 0 AS merged;
 (1 row)
 
 SELECT * FROM reads();
- n | same |  route  
----+------+---------
+ n | same |                   route                    
+---+------+--------------------------------------------
  1 | t    | summary
  2 | t    | summary
  3 | t    | summary
  4 | t    | summary
- 5 | t    | 
+ 5 | t    | scan of the facts (the members of the key)
 (5 rows)
 
 SELECT sift.col_verify('events_col', true);

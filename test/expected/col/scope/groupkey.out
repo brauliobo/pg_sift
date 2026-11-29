@@ -187,15 +187,15 @@ SELECT apply(5) AS state
 SELECT * FROM probe('facts', 'membership')
  n |                  label                   | verdict |  route  | cube  
 ---+------------------------------------------+---------+---------+-------
- 1 | count and sum per key                    | same    | summary | delta
+ 1 | count and sum per key                    | same    | summary | clean
  2 | count(DISTINCT member) per key           | same    | none    | 
- 3 | min and max per key                      | same    | summary | delta
+ 3 | min and max per key                      | same    | summary | clean
  4 | count and sum, filter on a stored column | same    | none    | 
  5 | min and max, filter on the time          | same    | none    | 
  6 | dim_b in one key                         | same    | none    | 
  7 | dim_b in three keys                      | same    | none    | 
  8 | dim_b in no key                          | same    | none    | 
- 9 | a row for each pair, no group            | same    | summary | delta
+ 9 | a row for each pair, no group            | same    | summary | clean
 (9 rows)
 
 SELECT apply(6) AS state

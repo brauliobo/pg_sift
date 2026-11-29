@@ -280,7 +280,7 @@ SELECT 11 AS n, 'merged' AS state
 SELECT sift.col_merge('events_col', true)
  col_merge 
 -----------
-         0
+         1
 (1 row)
 
 SELECT * FROM probe('events', '(SELECT * FROM soft_pairs WHERE deleted_at IS NULL)')
