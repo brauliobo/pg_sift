@@ -172,14 +172,14 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
   83 | jw: short text leaf, case pivot by group      | plain same
   84 | jw: short text leaf, case in key              | plain same
   85 | jw: short text leaf, case with filter         | plain same
-  86 | jw: array element, where                      | plain same
+  86 | jw: array element, where                      | scan same
   87 | jw: array element, where not                  | plain same
-  88 | jw: array element, where is not true          | plain same
+  88 | jw: array element, where is not true          | scan same
   89 | jw: array element, where is false             | plain same
-  90 | jw: array element, where or                   | plain same
+  90 | jw: array element, where or                   | scan same
   91 | jw: array element, where not or               | plain same
-  92 | jw: array element, where is not true and      | plain same
-  93 | jw: array element, where is not true or       | plain same
+  92 | jw: array element, where is not true and      | scan same
+  93 | jw: array element, where is not true or       | scan same
   94 | jw: array element, filter                     | scan same
   95 | jw: array element, filter not                 | plain same
   96 | jw: array element, filter is not true         | scan same
@@ -359,14 +359,14 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
  270 | jn: short text leaf, case pivot by group      | plain same
  271 | jn: short text leaf, case in key              | plain same
  272 | jn: short text leaf, case with filter         | plain same
- 273 | jn: array element, where                      | plain same
- 274 | jn: array element, where not                  | plain same
- 275 | jn: array element, where is not true          | plain same
- 276 | jn: array element, where is false             | plain same
- 277 | jn: array element, where or                   | plain same
- 278 | jn: array element, where not or               | plain same
- 279 | jn: array element, where is not true and      | plain same
- 280 | jn: array element, where is not true or       | plain same
+ 273 | jn: array element, where                      | scan same
+ 274 | jn: array element, where not                  | scan same
+ 275 | jn: array element, where is not true          | scan same
+ 276 | jn: array element, where is false             | scan same
+ 277 | jn: array element, where or                   | scan same
+ 278 | jn: array element, where not or               | scan same
+ 279 | jn: array element, where is not true and      | scan same
+ 280 | jn: array element, where is not true or       | scan same
  281 | jn: array element, filter                     | scan same
  282 | jn: array element, filter not                 | scan same
  283 | jn: array element, filter is not true         | scan same
@@ -546,14 +546,14 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
  457 | jd: short text leaf, case pivot by group      | plain same
  458 | jd: short text leaf, case in key              | plain same
  459 | jd: short text leaf, case with filter         | plain same
- 460 | jd: array element, where                      | plain same
+ 460 | jd: array element, where                      | scan same
  461 | jd: array element, where not                  | plain same
- 462 | jd: array element, where is not true          | plain same
+ 462 | jd: array element, where is not true          | scan same
  463 | jd: array element, where is false             | plain same
- 464 | jd: array element, where or                   | plain same
+ 464 | jd: array element, where or                   | scan same
  465 | jd: array element, where not or               | plain same
- 466 | jd: array element, where is not true and      | plain same
- 467 | jd: array element, where is not true or       | plain same
+ 466 | jd: array element, where is not true and      | scan same
+ 467 | jd: array element, where is not true or       | scan same
  468 | jd: array element, filter                     | scan same
  469 | jd: array element, filter not                 | plain same
  470 | jd: array element, filter is not true         | scan same

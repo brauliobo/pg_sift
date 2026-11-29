@@ -95,7 +95,7 @@ SELECT query, same, pushed FROM j_compare();
  SELECT count(*) FROM j_t d WHERE '["t3"]'::jsonb <@ (d.attrs->'tags')                                                                                           | t    | t
  SELECT count(*) FROM j_t d WHERE d.attrs->'tags' @> '[null]'                                                                                                    | t    | f
  SELECT count(*) FROM j_t d WHERE d.attrs->'tags' @> '["t3", 5]'                                                                                                 | t    | f
- SELECT count(*) FROM j_t d WHERE d.attrs->'tags' ? 't3' OR d.grp = 2                                                                                            | t    | f
+ SELECT count(*) FROM j_t d WHERE d.attrs->'tags' ? 't3' OR d.grp = 2                                                                                            | t    | t
  SELECT jsonb_array_length(d.items) AS n, count(*) FROM j_t d GROUP BY 1                                                                                         | t    | f
  SELECT jsonb_array_length(d.items) AS n, count(*), avg(d.grp) FROM j_t d GROUP BY 1                                                                             | t    | f
  SELECT count(*) FROM j_t d WHERE jsonb_array_length(d.items) > 2                                                                                                | t    | f

@@ -65,7 +65,7 @@ SELECT n, plan_of(q) AS plan, reread(q) AS reread, outcome(q) FROM w_q ORDER BY 
        n        |  plan  | reread |                             outcome                              
 ----------------+--------+--------+------------------------------------------------------------------
  and the key    | scan   |     91 | same rows
- cast of jsonb  | normal |     -1 | same ERR 22023 cannot cast jsonb string to type double precision
+ cast of jsonb  | scan   |     -1 | same ERR 22023 cannot cast jsonb string to type double precision
  clean leaf     | normal |      0 | same rows
  gt             | scan   |     91 | same rows
  gt and other   | scan   |     73 | same rows
@@ -129,7 +129,7 @@ SELECT n, plan_of(q) AS plan, outcome(q) FROM w_q ORDER BY n;
           n           |  plan  |                               outcome                                
 ----------------------+--------+----------------------------------------------------------------------
  a clean leaf         | normal | same rows
- cast of jsonb raises | normal | same ERR 22023 cannot cast jsonb string to type double precision
+ cast of jsonb raises | scan   | same ERR 22023 cannot cast jsonb string to type double precision
  dropped by a list    | normal | same rows
  dropped by grp       | scan   | same rows
  dropped by id        | scan   | same rows
