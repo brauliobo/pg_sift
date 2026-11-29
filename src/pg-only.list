@@ -806,9 +806,11 @@ core/f2/bulk_io.h
 core/f2/bulk_run.c
 core/f2/bulk_run.h
 core/f2/col_delta_anchor.h
+core/f1/inspect.c
 core/f2/extent.c
 core/f2/extent.h
 core/f2/gate.h
+core/f2/meta_prefix.h
 core/f2/pace.c
 core/f2/pace.h
 core/f2/progress.c
@@ -823,6 +825,8 @@ core/f2/fsm/slab.c
 core/f2/fsm/chain.c
 core/f2/fsm/sweep.c
 core/f2/fsm/cache.c
+core/f2/inspect.c
+core/f2/inspect.h
 core/f2/io_stream.c
 core/f2/io_stream.h
 core/f2/manifest/manifest.c
@@ -958,6 +962,7 @@ core/space/say.c
 core/sql/sql.h
 core/sql/api.c
 core/sql/api.h
+core/sql/inspect_ops.h
 core/sql/maintain.c
 core/sql/parts.c
 core/sql/space.c

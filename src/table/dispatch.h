@@ -19,6 +19,7 @@ typedef struct SiftTableFormatOps
 	bool		stages_rows;
 	/* the per-table options of sift.table_set_option, table_reset_option and table_option_names; check_set and known are NULL for a format whose options table/v1/options.c keeps */
 	bool		(*option_check_set) (Relation rel, const char *name, const char *value, const char **why);
+	bool		(*options_unapplied) (Relation rel);
 	bool		(*option_known) (const char *name);
 	Datum		(*option_names) (void);
 	/* the text of what a table of the format that sets none has for the option; setting: the name of the setting of the cluster that it follows, or NULL */

@@ -28,6 +28,7 @@ extern PGDLLIMPORT int64 sift_maint_wait_max_us;
 extern bool sift_maint_relocate_test(Relation rel, uint64 recut);
 #endif
 
+#include "core/ops.h"
 #include "core/store/store.h"
 #include "core/worker.h"
 
@@ -102,8 +103,6 @@ extern bool sift_maint_request_worker(Relation index, SiftWorkerKind kind);
 extern bool sift_maint_busy(int max_active);
 
 /* The common start of the main of a worker of an index (the connection is sift_worker_main's): context of its errors; returns the index OID */
-extern Oid	sift_maint_worker_connect(Datum main_arg, ErrorContextCallback *errctx);
-extern Relation sift_try_open_index(Oid indexoid, LOCKMODE lock);
 
 /* The outcome of one maintenance step */
 typedef enum SiftStepResult
@@ -198,7 +197,6 @@ extern Relation sift_mops_open(const SiftMaintOps *ops, Oid indexoid, LOCKMODE l
 extern Relation sift_mops_open_maintain(const SiftMaintOps *ops, Oid indexoid);
 extern Datum sift_mops_sql_promote(const SiftMaintOps *ops, PG_FUNCTION_ARGS);
 extern Datum sift_mops_sql_merge(const SiftMaintOps *ops, PG_FUNCTION_ARGS);
-extern bool sift_maintain_f2(Oid relid, const char *what, bool force, int32 *promoted, int32 *merged);
 
 /*
  * The rewrite of an index that churn left scattered (ops->rewrite_due): seals the open write buffer, promotes, and merges what the kind's
@@ -211,7 +209,6 @@ extern int	sift_mops_rewrite_ex(const SiftMaintOps *ops, Relation index, int *pr
 
 /* Like sift_maint_request_worker, but a request is not dropped for coming within the naptime of another: the worker itself leaves when it has nothing to do */
 extern bool sift_maint_register_worker(Relation index, SiftWorkerKind kind);
-extern bool sift_maint_register_worker_oid(Oid indexoid, SiftWorkerKind kind, const char *subject);
 
 /* Returns blocks returned to the free list */
 extern int64 sift_maint_orphan_sweep(Relation index);
@@ -223,18 +220,6 @@ extern int64 sift_maint_orphan_sweep(Relation index);
  */
 extern void sift_maint_truncate(Relation index, int elevel);
 /* Why the last cut of the file left blocks that the shrink target leaves out (the metapage keeps it for sift.col_space) */
-typedef enum SiftShrinkBlock
-{
-	SIFT_SHRINK_OPEN,
-	SIFT_SHRINK_STANDBY,
-	SIFT_SHRINK_LOCK,
-	SIFT_SHRINK_SNAPSHOT
-} SiftShrinkBlock;
-extern const char *sift_shrink_block_name(SiftShrinkBlock why);
-/* Why the end of a file of Format 2.0 stays: its metapage counts the cuts that found the file busy, and the quarantine holds what a snapshot may still read */
-extern SiftShrinkBlock sift_f2_shrink_block(uint16 blocked_cuts, uint64 quarantine_blocks);
-
-/* What the cut of an index left behind goes to its metapage (sift.col_shrink_history): why blocks stay (none: the blocks that are free but not reusable yet are the snapshot's) and, when shrunk, that the file was cut now */
 extern void sift_maint_note_shrink(Relation rel, SiftShrinkBlock why, bool shrunk);
 extern bool sift_maint_standby_streams(void);
 extern bool sift_maint_file_is_new(Relation rel);

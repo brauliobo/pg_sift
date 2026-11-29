@@ -21,21 +21,20 @@
 #include "utils/timestamp.h"
 #include "utils/tuplestore.h"
 
+#include "core/damage.h"
 #include "core/dispatch.h"
-#include "core/maint/maint.h"
 #include "col/dsmreg.h"
 #include "core/cachebudget.h"
 #include "core/errctx.h"
-#include "col/f2/meta.h"
-#include "core/xlog.h"
 #include "core/limits.h"
+#include "core/page_io.h"
 #include "core/progress.h"
 #include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
 #include "core/quarantine/flags.h"
 #include "core/quarantine/int.h"
-#include "core/shm/manifest.h"
 #include "core/sift.h"
+#include "core/sql/inspect_ops.h"
 #include "core/sql/sql.h"
 #include "core/worker.h"
 
@@ -362,12 +361,6 @@ mark_persisted(Relation index)
 }
 
 static void
-stamp_flag(SiftMetaPageData *meta, SiftDirectoryData *dir, Page extra, void *arg)
-{
-	meta->flags |= SIFT_META_QUARANTINED;
-}
-
-static void
 mark_unflaggable(const QuarKey *key)
 {
 	QuarShm    *q = sift_quar_table();
@@ -382,34 +375,12 @@ mark_unflaggable(const QuarKey *key)
 	SpinLockRelease(&q->mutex);
 }
 
-/* A format 2 metapage keeps the flag in state_flags, under the checksum of its struct: one generic WAL record stamps it and seals the page again */
-static void
-flag_index_f2(Relation index)
-{
-	Buffer		buf = sift_col_meta_lock(index, BUFFER_LOCK_EXCLUSIVE);
-	SiftXlog	x = sift_xlog_start(index);
-	Page		page = sift_xlog_register(&x, buf, 0);
-	SiftColMetaPageData *m = SIFT_COL_META(page);
-
-	m->state_flags |= SIFT_META_FLAG_QUARANTINED;
-	sift_meta_seal(page, m->common.struct_size);
-	sift_xlog_done(&x);
-}
-
 static void
 flag_index(Relation index)
 {
 	SiftMetaPeek peek = sift_meta_peek_format(index);
 
-	if ((peek.flags & SIFT_META_QUARANTINED) == 0)
-	{
-		if (peek.status == SIFT_FMT_V2)
-			flag_index_f2(index);
-		else
-			sift_dir_update(index, &(SiftDirChange) {.fn = stamp_flag,.extra = InvalidBuffer});
-	}
-	if (peek.status == SIFT_FMT_V2)
-		sift_shm_manifest_invalidate(&index->rd_locator, true);
+	sift_meta_quarantine_ops(peek)->quarantine_mark(index, (peek.flags & SIFT_META_QUARANTINED) != 0);
 	(void) GetCurrentTransactionId();
 	CacheInvalidateRelcacheByRelid(RelationGetRelid(index));
 	mark_persisted(index);
@@ -442,7 +413,7 @@ persist_before_write(Relation index, const QuarKey *key)
 		mark_persisted(index);
 		return true;
 	}
-	if (peek.status != SIFT_FMT_V2)
+	if (!sift_meta_quarantine_ops(peek)->quarantine_on_write)
 		return false;
 	persisting = true;
 	PG_TRY();
@@ -826,10 +797,10 @@ static bool
 meta_flagged_now(Relation index)
 {
 	SiftMetaPeek peek = sift_meta_peek_format(index);
+	const SiftInspectOps *ops = sift_meta_quarantine_ops(peek);
+	uint32		flags = ops->quarantine_flags != NULL && peek.status != SIFT_FMT_OTHER ? ops->quarantine_flags(index) : peek.flags;
 
-	if (peek.status == SIFT_FMT_V2 || peek.status == SIFT_FMT_OTHER)
-		return (peek.flags & SIFT_META_QUARANTINED) != 0;
-	return (sift_store_meta_flags(index) & SIFT_META_QUARANTINED) != 0;
+	return (flags & SIFT_META_QUARANTINED) != 0;
 }
 
 void

@@ -16,12 +16,11 @@
 
 #include "col/dsmreg.h"
 #include "core/dispatch.h"
-#include "core/f2/manifest/manifest.h"
 #include "core/inspect.h"
 #include "core/meta_peek.h"
 #include "core/progress.h"
+#include "core/sql/inspect_ops.h"
 #include "core/sql/sql.h"
-#include "core/store/store.h"
 #include "core/visibility/visibility.h"
 
 PG_FUNCTION_INFO_V1(sift_progress_rows);
@@ -114,36 +113,12 @@ progress_subxact(SubXactEvent event, SubTransactionId sub, SubTransactionId pare
 		mine_subid = parent;
 }
 
-/* The parts of an index of format major 2: what each phase of its maintenance walks */
 static int64
-parts_total(Relation index)
+phase_total(Relation rel, const char *phase)
 {
-	SiftManifestRead mr = sift_manifest_read_range(index, NULL, NULL);
-	int64		n = 0;
+	const SiftInspectOps *ops = sift_meta_inspect_ops(sift_meta_peek_format(rel), false);
 
-	for (int i = 0; i < mr.n; i++)
-		n += mr.entries[i].nparts;
-	pfree(mr.entries);
-	return n;
-}
-
-/* The segments of the index a phase replaces: the immutable ones, and the sealed write buffers that a promotion turns into one each (the parts of an index of format major 2); 0 (not known) for a relation that keeps no directory */
-static int64
-phase_total(Relation index, const char *phase)
-{
-	SiftDirSnapshot *snap;
-	int64		n = 0;
-	SiftFormatStatus status = sift_meta_peek_format(index).status;
-
-	if (status == SIFT_FMT_V2)
-		return parts_total(index);
-	if (status != SIFT_FMT_V1)
-		return 0;
-	snap = sift_dir_read(index);
-	for (int i = 0; i < snap->nsegs; i++)
-		n += strcmp(phase, "promote") == 0 ? snap->segs[i].kind == SIFT_SEG_WBUF_SEALED : snap->segs[i].kind == SIFT_SEG_IMMUTABLE;
-	pfree(snap);
-	return n;
+	return ops != NULL ? ops->progress_total(rel, strcmp(phase, "promote") == 0) : 0;
 }
 
 bool

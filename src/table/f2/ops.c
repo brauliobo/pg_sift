@@ -6,6 +6,7 @@
 #include "access/tableam.h"
 
 #include "core/compat.h"
+#include "core/f2/inspect.h"
 #include "col/f2/f2.h"
 #include "table/dispatch.h"
 #include "table/f2/blob.h"
@@ -13,6 +14,28 @@
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/cost_hook.h"
 #include "table/f2/tbl.h"
+
+static bool
+keyed_partition(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *parts, int n, void *arg)
+{
+	bool	   *unkeyed = arg;
+
+	for (int p = 0; p < n; p++)
+		*unkeyed |= (parts[p].flags & SIFT_PART_FLAG_UNKEYED) != 0;
+	return !*unkeyed;
+}
+
+static bool
+options_unapplied(Relation rel)
+{
+	SiftF2Store *store = sift_f2_store_open(rel);
+
+	bool		unkeyed = false;
+
+	if (store->nkey > 0)
+		(void) sift_f2_inspect_partitions(rel, true, keyed_partition, &unkeyed);
+	return unkeyed || (store->paths != NULL && !sift_tbl_f2_paths_ready(rel, store));
+}
 
 SIFT_TAM_DELETE_ADAPTER(sift_tbl_f2_tuple_delete)
 SIFT_TAM_UPDATE_ADAPTER(sift_tbl_f2_tuple_update)
@@ -82,6 +105,7 @@ const SiftTableFormatOps sift_tbl_v2_ops = {
 	.tam = &sift_tbl_v2_methods,
 	.stages_rows = true,
 	.option_check_set = sift_tbl_f2_option_check_set,
+	.options_unapplied = options_unapplied,
 	.option_known = sift_tbl_f2_option_known,
 	.option_names = sift_tbl_f2_option_names_array,
 	.option_default = sift_tbl_f2_option_default,

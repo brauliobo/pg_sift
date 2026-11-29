@@ -15,6 +15,7 @@
 #include "col/am/conn_route.h"
 #include "bm25/am.h"
 #include "core/meta_peek.h"
+#include "core/page.h"
 #include "core/ops.h"
 #include "core/quarantine/quarantine.h"
 

@@ -30,7 +30,7 @@ is_f2_table(Relation rel)
 static bool
 is_f2_index(Relation rel)
 {
-	return rel->rd_rel->relkind == RELKIND_INDEX && sift_meta_peek_format(rel).status == SIFT_FMT_V2;
+	return rel->rd_rel->relkind == RELKIND_INDEX && sift_meta_is_f2(rel);
 }
 
 static LOCKMODE

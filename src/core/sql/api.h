@@ -30,7 +30,7 @@ typedef struct SiftApiRel
 	Relation	rel;
 	SiftApiAm	am;
 	SiftMetaPeek peek;
-	bool		f2;				/* the metapage is Format Major 2 */
+	const struct SiftInspectOps *inspect;
 } SiftApiRel;
 
 /* The relation, locked, after the checks of every inspector (a sift access method, not a partitioned index, the right to look: core/inspect.h); a block 0 of a newer format or damaged is an error */
@@ -84,14 +84,5 @@ typedef struct SiftApiSpace
 } SiftApiSpace;
 
 extern SiftApiSpace sift_api_space(const SiftApiRel *r);
-
-/* sift.maintain: the parts the manifest of a Format 2.0 relation lists, and the slabs; for the before and after of a step */
-typedef struct SiftApiF2Count
-{
-	int64		parts;
-	int64		slabs;
-} SiftApiF2Count;
-
-extern SiftApiF2Count sift_api_f2_count(Relation rel);
 
 #endif							/* SIFT_SQL_API_H */

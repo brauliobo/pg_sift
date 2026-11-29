@@ -6,10 +6,12 @@
 
 #include "core/host.h"
 
+#include "port/atomics.h"
+#include "storage/relfilelocator.h"
 #include "storage/spin.h"
 #include "utils/timestamp.h"
 
-#include "core/maint/maint.h"
+#include "core/page.h"
 
 #define QUAR_ENTRIES	256
 #define QUAR_LOCAL		8

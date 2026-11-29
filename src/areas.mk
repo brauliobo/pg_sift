@@ -15,7 +15,7 @@ SIFT_PGCPP := $(shell pg_config --cppflags)
 # The matching link flags: the library directories (lz4, zstd) and libintl, which the server's libpgport needs where gettext is separate (not the whole of --libs: -lnuma and
 # -lxml2 are not needed, and --ldflags may carry -flto).
 SIFT_PGLIBS := $(filter -L% -lintl,$(shell pg_config --ldflags --libs))
-# PGXS discovers the sources in each area, including the column AM providers under col/v1 and col/f2. Host builds use the portable lists.
+# PGXS discovers area sources, including column AM and inspection providers. Host builds use the portable lists.
 # SIFT_FMV=auto (default) | off. auto compiles the hot leaf loops of core/fmv.h as IFUNC clones on glibc Linux (x86-64 GCC 11 or Clang 16; AArch64 GCC 14 or a Clang that emits
 # the resolver) and as target() functions picked from the CPU flags elsewhere; off compiles the baseline body only (-DSIFT_FMV_DISABLE).
 SIFT_FMV ?= auto

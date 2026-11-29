@@ -63,8 +63,8 @@ dispatch_stored(SiftColSqlFn fn, FunctionCallInfo fcinfo)
 		{
 			SiftMetaPeek peek = sift_meta_peek_format(rel);
 
-			if (peek.status == SIFT_FMT_V1 || peek.status == SIFT_FMT_V2)
-				major = peek.format_major;
+			if (peek.status == SIFT_FMT_KNOWN)
+				major = peek.major;
 		}
 		relation_close(rel, AccessShareLock);
 	}

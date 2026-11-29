@@ -1086,3 +1086,18 @@ src/col/v1/rel_cache.c	src/col/am/cache.c
 src/col/am/rel.c	src/col/am/cache.c	
 src/col/v1/rel_ops.c	src/col/am/rel.c	
 src/col/f2/rel_ops.c	src/col/am/rel.c	
+src/core/writer.c	src/core/maint/pacer.c	
+src/core/sql/inspect_ops.h	src/core/sql/parts.c	part_
+src/core/sql/inspect_ops.h	src/core/sql/status.c	
+src/core/f1/inspect.c	src/core/sql/space.c	
+src/core/f1/inspect.c	src/core/sql/parts.c	
+src/core/f1/inspect.c	src/core/sql/status.c	
+src/core/f1/inspect.c	src/core/sql/maintain.c	
+src/core/f2/inspect.c	src/core/sql/space.c	
+src/core/f2/inspect.c	src/core/sql/parts.c	
+src/core/f2/inspect.c	src/core/sql/status.c	
+src/core/f2/inspect.c	src/core/sql/maintain.c	
+src/core/f1/inspect.c	src/core/quarantine/quarantine.c	
+src/core/f2/inspect.c	src/core/quarantine/quarantine.c	
+src/table/f2/ops.c	src/core/sql/status.c	
+src/core/sql/space.c	src/core/sql/space.c	sift_inspect_

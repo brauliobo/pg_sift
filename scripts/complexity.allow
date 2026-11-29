@@ -29,7 +29,7 @@ manifest-unbounded	src/col/f2/drop/parts.c	2	maintenance or inspection of a whol
 manifest-unbounded	src/col/f2/granules.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/inspect.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/kll/sql.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/maint.c	7	maintenance or inspection of a whole relation
+manifest-unbounded	src/col/f2/maint.c	5	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/pack.c	2	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/proj/build.c	2	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/rel.c	1	ALTER INDEX asks whether the index holds any row (parts, slabs or pending deletes of any partition): an inspection of the whole relation, once a statement
@@ -45,13 +45,10 @@ manifest-unbounded	src/col/f2/l0/slab.c	2	maintenance or inspection of a whole r
 manifest-unbounded	src/col/f2/l0/stage.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/l0/stage_flush.c	3	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/part/format.c	1	maintenance or inspection of a whole relation
+manifest-unbounded	src/core/f2/inspect.c	1	whole-relation inspection counts and visits every partition once
 manifest-unbounded	src/core/f2/manifest/manifest.c	1	retry fallback locating a merged partition by id
 manifest-unbounded	src/core/f2/progress.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/core/f2/fsm/sweep.c	1	the orphan sweep names everything the relation holds
-manifest-unbounded	src/core/progress.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/core/sql/api.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/core/sql/parts.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/core/sql/status.c	2	maintenance or inspection of a whole relation
 manifest-unbounded	src/table/f2/ddl.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/table/f2/vacuum.c	2	maintenance or inspection of a whole relation
 manifest-unbounded	src/table/f2/vm/vm.c	1	maintenance or inspection of a whole relation

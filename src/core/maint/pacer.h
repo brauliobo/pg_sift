@@ -28,7 +28,7 @@
 #include "storage/bufmgr.h"
 #include "utils/timestamp.h"
 
-#include "core/store/store.h"
+struct SiftWriteTarget;
 
 typedef enum SiftPacerTier
 {
@@ -106,7 +106,7 @@ extern bool sift_pacer_defer(SiftPacerTier tier);
 extern void sift_pacer_pause(SiftPacerTier tier);
 
 /* The writes of the steps of this worker are paced as its tier says and keep to sift.maintenance_wal_rate; a process that is no paced worker is left alone */
-extern void sift_wt_pace_worker(SiftWriteTarget *wt);
+extern void sift_wt_pace_worker(struct SiftWriteTarget *wt);
 
 /* The client backends that run a statement, in the database db or in all of them (InvalidOid) */
 extern int	sift_pacer_running_backends(Oid db);

@@ -113,13 +113,13 @@ sift_upgrade_table(PG_FUNCTION_ARGS)
 	Relation	rel = open_for_upgrade(PG_GETARG_OID(0));
 	SiftMetaPeek peek = sift_meta_peek_format(rel);
 
-	if (peek.status == SIFT_FMT_V2)
+	if (peek.major == SIFT_FORMAT2_MAJOR)
 		return left_as_it_is(rel, "is already on Format 2.0");
 	if (peek.status == SIFT_FMT_EMPTY)
 		return left_as_it_is(rel, "is empty; new writes will use Format 2.0");
 	if (peek.status == SIFT_FMT_OTHER)
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-						errmsg("sift_table \"%s\" has format major %u, which this build (pg_sift %s) does not upgrade", RelationGetRelationName(rel), peek.format_major, SIFT_MODULE_VERSION),
+						errmsg("sift_table \"%s\" has format major %u, which this build (pg_sift %s) does not upgrade", RelationGetRelationName(rel), peek.major, SIFT_MODULE_VERSION),
 						errhint("Dump and restore the table with the pg_sift release that wrote it.")));
 	if (peek.status == SIFT_FMT_BAD)
 		SIFT_CORRUPT(rel, "Block 0 is not a metapage.");

@@ -34,6 +34,7 @@
 #include "core/errctx.h"
 #include "core/f2/progress.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/f2/inspect.h"
 #include "core/f2/meta.h"
 #include "core/inspect.h"
 #include "core/maint/maint.h"
@@ -75,26 +76,6 @@ open_f2_worker(Oid relid)
 	}
 	sift_check_inspect(rel);
 	return rel;
-}
-
-static uint64
-free_blocks(const SiftFsmStats *st)
-{
-	uint64		n = 0;
-
-	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
-		n += st->class_blocks[k];
-	return n;
-}
-
-static uint64
-free_extents(const SiftFsmStats *st)
-{
-	uint64		n = 0;
-
-	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
-		n += st->class_extents[k];
-	return n;
 }
 
 /* The extents of the file that something holds: the parts with their deletion vectors, the summaries of the scopes, the projection parts and the pages of the projection directory */
@@ -202,17 +183,16 @@ f2_space(FunctionCallInfo fcinfo)
 {
 	Relation	index = open_f2(PG_GETARG_OID(0));
 	SiftColMetaPageData meta = sift_col_meta_read(index);
-	SiftFsmStats st = sift_fsm_check(index);
+	SiftF2Free st = sift_f2_inspect_free(index);
 	Datum		v[12] = {0};
 	bool		nulls[12] = {false};
-	uint64		reusable = free_blocks(&st);
 
 	v[0] = Int64GetDatum(RelationGetNumberOfBlocks(index));
 	v[1] = Int64GetDatum(meta.high_water);
-	v[2] = Int64GetDatum((int64) meta.high_water - (int64) reusable - (int64) st.quarantine_blocks);
-	v[3] = Int64GetDatum(reusable);
+	v[2] = Int64GetDatum((int64) meta.high_water - (int64) st.reusable_blocks - (int64) st.quarantine_blocks);
+	v[3] = Int64GetDatum(st.reusable_blocks);
 	v[4] = Int64GetDatum(st.quarantine_blocks);
-	v[5] = Int32GetDatum((int32) free_extents(&st));
+	v[5] = Int32GetDatum((int32) st.reusable_extents);
 	v[6] = Int64GetDatum(0);
 	nulls[6] = nulls[7] = nulls[8] = nulls[10] = nulls[11] = true;
 	v[9] = Int64GetDatum(meta.high_water);
@@ -250,53 +230,56 @@ preagg_cubes(Relation index, const SiftPart *part, int64 *bytes, int64 *units)
 		*units += (dir[g].flags & SIFT_GDESC_HAS_PREAGG) != 0;
 }
 
+typedef struct F2IndexTally
+{
+	int64		granules;
+	int64		preagg_bytes;
+	int64		preagg_units;
+} F2IndexTally;
+
+static bool
+index_info_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pd, int np, void *arg)
+{
+	F2IndexTally  *info = arg;
+
+	for (int p = 0; p < np; p++)
+	{
+		SiftPart   *part = sift_part_open_desc(rel, &pd[p], (uint32) e->part_id);
+
+		info->granules += part->hdr.ngranules;
+		if (pd[p].ext_flags & SIFT_PART_EXT_PREAGG)
+			preagg_cubes(rel, part, &info->preagg_bytes, &info->preagg_units);
+	}
+	return true;
+}
+
 static Datum
 f2_index_info(FunctionCallInfo fcinfo)
 {
 	Relation	index = open_f2(PG_GETARG_OID(0));
 	SiftColMetaPageData meta = sift_col_meta_read(index);
-	SiftFsmStats st = sift_fsm_check(index);
-	SiftManifestRead mr = sift_manifest_read_range(index, NULL, NULL);
+	SiftF2Free st = sift_f2_inspect_free(index);
+	F2IndexTally	info = {0};
+	SiftF2Counts count = sift_f2_inspect_partitions(index, true, index_info_partition, &info);
 	Datum		v[16] = {0};
 	bool		nulls[16] = {false};
-	int64		parts = 0,
-				granules = 0,
-				slabs = 0,
-				preagg_bytes = 0,
-				preagg_units = 0;
 
-	for (int i = 0; i < mr.n; i++)
-	{
-		int			np;
-		SiftPartDesc *pd = sift_manifest_read_parts(index, &mr.entries[i], &np);
-
-		parts += np;
-		slabs += mr.entries[i].l0_slab_blk != InvalidBlockNumber;
-		for (int p = 0; p < np; p++)
-		{
-			SiftPart   *part = sift_part_open_desc(index, &pd[p], (uint32) mr.entries[i].part_id);
-
-			granules += part->hdr.ngranules;
-			if (pd[p].ext_flags & SIFT_PART_EXT_PREAGG)
-				preagg_cubes(index, part, &preagg_bytes, &preagg_units);
-		}
-	}
 	v[0] = Int64GetDatum(RelationGetNumberOfBlocks(index));
 	v[1] = Int64GetDatum(meta.high_water);
-	v[2] = Int64GetDatum(free_blocks(&st) + st.quarantine_blocks);
-	v[3] = Int64GetDatum(free_blocks(&st));
-	v[4] = Int64GetDatum(free_extents(&st));
-	v[5] = Int32GetDatum((int32) parts);
+	v[2] = Int64GetDatum(st.reusable_blocks + st.quarantine_blocks);
+	v[3] = Int64GetDatum(st.reusable_blocks);
+	v[4] = Int64GetDatum(st.reusable_extents);
+	v[5] = Int32GetDatum((int32) count.parts);
 	nulls[6] = true;
 	v[7] = Int64GetDatum((int64) (meta.total_rows - meta.total_dead));
 	v[8] = Int64GetDatum((int64) meta.total_bytes);
-	v[9] = Int64GetDatum(granules);
-	v[10] = Int32GetDatum((int32) slabs);
+	v[9] = Int64GetDatum(info.granules);
+	v[10] = Int32GetDatum((int32) count.slabs);
 	v[11] = Int32GetDatum(sift_col_rel(index)->schema->ncols);
 	nulls[12] = true;
 	v[13] = CStringGetTextDatum(sift_simd_level_name(sift_cpu.active));
-	v[14] = Int64GetDatum(preagg_bytes);
-	v[15] = Int64GetDatum(preagg_units);
+	v[14] = Int64GetDatum(info.preagg_bytes);
+	v[15] = Int64GetDatum(info.preagg_units);
 	index_close(index, AccessShareLock);
 	return sift_result_row(fcinfo, v, nulls);
 }
@@ -628,26 +611,16 @@ f2_worker_state(FunctionCallInfo fcinfo)
 {
 	Relation	index = open_f2_worker(PG_GETARG_OID(0));
 	SiftColMetaPageData meta;
-	SiftManifestRead mr;
+	SiftF2Counts count;
 	Datum		v[8] = {0};
 	bool		nulls[8] = {false};
-	int			parts = 0,
-				slabs = 0;
 
 	if (index == NULL)
 		PG_RETURN_NULL();
 	meta = sift_col_meta_read(index);
-	mr = sift_manifest_read_range(index, NULL, NULL);
-	for (int i = 0; i < mr.n; i++)
-	{
-		int			np;
-
-		(void) sift_manifest_read_parts(index, &mr.entries[i], &np);
-		parts += np;
-		slabs += mr.entries[i].l0_slab_blk != InvalidBlockNumber;
-	}
-	v[0] = Int32GetDatum(parts);
-	v[1] = Int32GetDatum(slabs);
+	count = sift_f2_inspect_partitions(index, true, NULL, NULL);
+	v[0] = Int32GetDatum((int32) count.parts);
+	v[1] = Int32GetDatum((int32) count.slabs);
 	v[2] = BoolGetDatum(false);
 	v[3] = Int32GetDatum((int32) meta.failures_total);
 	nulls[4] = nulls[5] = nulls[6] = nulls[7] = true;

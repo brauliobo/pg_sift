@@ -7,7 +7,7 @@
 #define SIFT_CORE_F2_GATE_H
 
 #ifdef SIFT_TESTING
-#include "bm25/build/build.h"
+extern void sift_test_phase_wait(int phase);
 
 #define SIFT_F2_GATE_BUILD_SCAN	2	/* a build scans the table: the number of the phase of format major 1 (col/v1/build.h), so a test holds one gate for either format */
 #define SIFT_F2_GATE_BUILD_WRITE	3	/* a build writes a run of parts */

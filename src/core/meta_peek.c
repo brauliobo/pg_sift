@@ -6,7 +6,8 @@
 #include "storage/bufmgr.h"
 #include "utils/rel.h"
 
-#include "col/f2/meta.h"
+#include "core/f2/meta_prefix.h"
+#include "core/sql/inspect_ops.h"
 #include "core/meta_peek.h"
 #include "core/ops.h"
 #include "core/page_io.h"
@@ -44,18 +45,46 @@ sift_meta_peek_format(Relation rel)
 	{
 		const SiftMetaPageData *meta = (const SiftMetaPageData *) SiftPageGetData(page);
 
-		peek.format_major = meta->format_major;
-		peek.format_minor = meta->format_minor;
-		peek.status = meta->format_major == SIFT_FORMAT_MAJOR ? SIFT_FMT_V1 : meta->format_major == SIFT_FORMAT2_MAJOR ? SIFT_FMT_V2 : SIFT_FMT_OTHER;
-		if (peek.status == SIFT_FMT_V1)
+		peek.major = meta->format_major;
+		peek.minor = meta->format_minor;
+		peek.status = peek.major == SIFT_FORMAT_MAJOR || peek.major == SIFT_FORMAT2_MAJOR ? SIFT_FMT_KNOWN : SIFT_FMT_OTHER;
+		if (peek.major == SIFT_FORMAT_MAJOR)
 			peek.flags = meta->flags & SIFT_META_QUARANTINED;
-		else if (peek.status == SIFT_FMT_V2 && (SIFT_COL_META(page)->state_flags & SIFT_META_FLAG_QUARANTINED))
-			peek.flags = SIFT_META_QUARANTINED;
+		else if (peek.major == SIFT_FORMAT2_MAJOR)
+		{
+			uint32		state_flags;
+
+			memcpy(&state_flags, (const char *) meta + SIFT_F2_META_STATE_FLAGS_OFFSET, sizeof(state_flags));
+			if (state_flags & SIFT_F2_META_PREFIX_QUARANTINED)
+				peek.flags = SIFT_META_QUARANTINED;
+		}
 	}
 	else
 		peek.status = SIFT_FMT_BAD;
 	UnlockReleaseBuffer(buf);
 	return peek;
+}
+
+bool
+sift_meta_is_f2(Relation rel)
+{
+	return sift_meta_peek_format(rel).major == SIFT_FORMAT2_MAJOR;
+}
+
+const SiftInspectOps *
+sift_meta_inspect_ops(SiftMetaPeek peek, bool table)
+{
+	if (peek.major == SIFT_FORMAT2_MAJOR)
+		return &sift_f2_inspect_ops;
+	if (peek.major == SIFT_FORMAT_MAJOR)
+		return table ? &sift_v1_table_inspect_ops : &sift_directory_inspect_ops;
+	return NULL;
+}
+
+const SiftInspectOps *
+sift_meta_quarantine_ops(SiftMetaPeek peek)
+{
+	return peek.major == SIFT_FORMAT2_MAJOR ? &sift_f2_inspect_ops : &sift_directory_inspect_ops;
 }
 
 bool		sift_new_format_journal;
@@ -128,14 +157,13 @@ sift_meta_resolve_major(Relation rel)
 	{
 		case SIFT_FMT_EMPTY:
 			return empty_major(rel);
-		case SIFT_FMT_V1:
-		case SIFT_FMT_V2:
-			major_memo[SIFT_RING_SLOT(major_memo_ring, MAJOR_MEMO_N)] = (struct MajorMemo) {RelationGetRelid(rel), rel->rd_locator.relNumber, peek.format_major};
-			return peek.format_major;
+		case SIFT_FMT_KNOWN:
+			major_memo[SIFT_RING_SLOT(major_memo_ring, MAJOR_MEMO_N)] = (struct MajorMemo) {RelationGetRelid(rel), rel->rd_locator.relNumber, peek.major};
+			return peek.major;
 		case SIFT_FMT_OTHER:
 			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 							errmsg("sift index \"%s\" has format major %u, which this build (pg_sift %s) does not read",
-								   RelationGetRelationName(rel), peek.format_major, SIFT_MODULE_VERSION),
+								   RelationGetRelationName(rel), peek.major, SIFT_MODULE_VERSION),
 							errhint("Install the pg_sift release that wrote the index, or REINDEX it.")));
 		case SIFT_FMT_BAD:
 			break;

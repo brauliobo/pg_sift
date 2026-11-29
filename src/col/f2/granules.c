@@ -96,7 +96,7 @@ sift_col_granules(PG_FUNCTION_ARGS)
 	r = sift_api_open(PG_GETARG_OID(0), AccessShareLock);
 	if (r.am == SIFT_API_BM25)
 		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is a sift index, which has no granules", RelationGetRelationName(r.rel)), errhint("Use sift.segments.")));
-	if (r.f2)
+	if (r.peek.major == SIFT_FORMAT2_MAJOR)
 	{
 		SiftManifestRead mr = sift_manifest_read_range(r.rel, NULL, NULL);
 

@@ -10,6 +10,7 @@
 #include "nodes/makefuncs.h"
 #include "utils/lsyscache.h"
 #include "core/meta_peek.h"
+#include "core/page.h"
 #include "core/quarantine/quarantine.h"
 #include "col/api/ident.h"
 #include "col/am/int.h"
