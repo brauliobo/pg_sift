@@ -95,18 +95,21 @@ check "the file stays within twice the live segments at every size" \
 	'BEGIN { exit !(a <= 2 * x && b <= 2 * y && c <= 2 * z) }'
 
 # the merge by several processes keeps to the budget: what its leader allocates (sift.test_build_peak) is within twice maintenance_work_mem at every size
-declare -A Q
+declare -A Q W
 par_peak() {
 	local n=$1
 	make_table "$n" "q$n"
 	index_of "q$n"
-	Q[$n]=$(sql bb "SET sift.async_maintenance = off" "SET max_parallel_maintenance_workers = 2" "SET min_parallel_index_scan_size = 0" "SET sift.test_range_bytes = 50000" \
-		"SET maintenance_work_mem = '1MB'" "SET sift.test_build_peak = 0" "SELECT sift.merge('q${n}_i', true)" "SELECT pg_size_bytes(current_setting('sift.test_build_peak'))" | tail -n 1)
+	IFS='|' read -r "Q[$n]" "W[$n]" <<<"$(sql bb "SET sift.async_maintenance = off" "SET max_parallel_maintenance_workers = 2" "SET min_parallel_index_scan_size = 0" \
+		"SET sift.test_range_bytes = 50000" "SET maintenance_work_mem = '1MB'" "SET sift.test_build_peak = 0" "SET sift.test_par_workers = 0" "SELECT sift.merge('q${n}_i', true)" \
+		"SELECT pg_size_bytes(current_setting('sift.test_build_peak')), current_setting('sift.test_par_workers')" | tail -n 1)"
 }
 for n in $R1 $R2 $R4; do par_peak "$n"; done
-out="leader peak ${Q[$R1]} ${Q[$R2]} ${Q[$R4]} B"
+out="leader peak ${Q[$R1]} ${Q[$R2]} ${Q[$R4]} B, workers ${W[$R1]} ${W[$R2]} ${W[$R4]}"
+diag "$out"
 check "the memory of a merge by several processes stays within twice maintenance_work_mem at 1x, 2x and 4x" \
-	awk -v a="${Q[$R1]}" -v b="${Q[$R2]}" -v c="${Q[$R4]}" -v m=$((2 * MB)) 'BEGIN { exit !(a > 0 && a <= m && b <= m && c <= m) }'
+	awk -v a="${Q[$R1]}" -v b="${Q[$R2]}" -v c="${Q[$R4]}" -v m=$((2 * MB)) -v x="${W[$R1]}" -v y="${W[$R2]}" -v z="${W[$R4]}" \
+	'BEGIN { exit !(x > 0 && y > 0 && z > 0 && a > 0 && a <= m && b > 0 && b <= m && c > 0 && c <= m) }'
 
 # a term of every document is staged in files for what it needs: an index without positions whose terms occur once has no file for the checkpoints, the records or the frequencies of it
 tmplog() { grep -c "temporary file:" "$(dir bb)/postgres.log"; }

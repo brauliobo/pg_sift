@@ -33,9 +33,12 @@ extern PGDLLIMPORT int sift_test_range_bytes;
 /* Called by a merge to a run or a segment after each term (nterms so far, df of the term), when set: how the host tests it */
 extern PGDLLIMPORT void (*sift_test_merge_term) (uint32 nterms, uint64 df);
 #define TEST_MERGE_TERM(nterms, df)	do { if (sift_test_merge_term) sift_test_merge_term(nterms, df); } while (0)
+extern void mem_sample(void);
+#define MEM_SAMPLE()	mem_sample()
 #define TEST_KNOB(knob, normal)	((knob) > 0 ? (knob) : (normal))
 #else
 #define TEST_MERGE_TERM(nterms, df)	((void) 0)
+#define MEM_SAMPLE()	((void) 0)
 #define TEST_KNOB(knob, normal)	(normal)
 #endif
 

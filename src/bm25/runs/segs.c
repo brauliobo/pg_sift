@@ -105,6 +105,7 @@ sift_segs_cuts(SiftSegment **segs, int nsegs, uint64 min_bytes, int target, Sift
 		nall += ss.n;
 	}
 	ncuts = runs_choose_cuts(all, nall, min_bytes, target, cuts);
+	MEM_SAMPLE();
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cxt);
 	return ncuts;
@@ -121,6 +122,7 @@ sift_segs_write_docs(SiftSegment **segs, int nsegs, Size budget, SiftWriteTarget
 
 	mo.sw = runs_segw_begin(wt, gen, ref, mcxt, positions, rd[0].nf);
 	runs_merge_docs(&mo, rd, nsegs);
+	MEM_SAMPLE();
 	close_seg_readers(rd, nsegs);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cxt);
@@ -137,6 +139,7 @@ sift_segs_write_range(SiftSegment **segs, int nsegs, Size budget, const SiftTerm
 	RunReader  *rd = open_seg_readers(segs, nsegs, budget, true, lo, &positions);
 
 	runs_merge_terms(rd, nsegs, positions, &mo, hi);
+	MEM_SAMPLE();
 	close_seg_readers(rd, nsegs);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cxt);

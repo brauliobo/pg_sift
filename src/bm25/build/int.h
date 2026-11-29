@@ -169,13 +169,10 @@ typedef struct SiftBuildPart
 #define PROGRESS_DOCS	1024		/* docs analyzed between two reports of the scan */
 
 #ifdef SIFT_TESTING
-extern void mem_sample(void);
 extern void mem_watch(MemoryContext cxt);
 extern void sift_test_phase_wait(int phase);
-#define MEM_SAMPLE()	mem_sample()
 #define TEST_PHASE_GATE(phase)	sift_test_phase_wait(phase)
 #else
-#define MEM_SAMPLE()	((void) 0)
 #define TEST_PHASE_GATE(phase)	((void) 0)
 #endif
 

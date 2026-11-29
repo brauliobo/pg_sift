@@ -142,8 +142,10 @@ sift_merge_ranges(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, i
 		MemoryContextDelete(cxt);
 		return 0;
 	}
+	old = MemoryContextSwitchTo(cxt);
 	cuts = palloc((MAX_RANGES - 1) * sizeof(SiftTermCut));
 	ncuts = sift_segs_cuts(segs, nlive, range_bytes(), Min(MAX_RANGES, RANGES_PER_PARTICIPANT * (nworkers + 1)), cuts);
+	MemoryContextSwitchTo(old);
 	if (ncuts == 0)
 	{
 		close_live(segs, nlive);
@@ -185,11 +187,14 @@ sift_merge_ranges(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, i
 	}
 	gen = sift_store_new_gen(index);
 	sift_ranges_publish(shared, ncuts);
+	old = MemoryContextSwitchTo(cxt);
 	sw = sift_segs_write_docs(segs, nlive, shared->budget, wt, gen, ref, cxt);
 	/* a process that waits for the others holds no buffer lock: it would not hear of their errors */
 	close_live(segs, nlive);
 	sift_ranges_stitch(shared, index, sw);
 	sift_segw_finish(sw, neu);
+	MEM_SAMPLE();
+	MemoryContextSwitchTo(old);
 	sift_ranges_close(shared);
 	sift_par_wait(ldr);
 	sift_par_end(ldr);

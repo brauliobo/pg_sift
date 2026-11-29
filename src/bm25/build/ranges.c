@@ -71,7 +71,7 @@ plan_runs(SiftBuildShared *shared)
 
 /* The terms from the cut before range i up to the cut after it, from the runs or the segments of the plan */
 static void
-write_terms(SiftBuildShared *shared, Relation index, int i, SiftSegmentWriter *rw)
+write_terms(SiftBuildShared *shared, Relation index, int i, SiftSegmentWriter *rw, Size budget)
 {
 	SiftBuildRanges *rg = &shared->ranges;
 	const SiftTermCut *lo = i > 0 ? &rg->cut[i - 1] : NULL,
@@ -79,7 +79,7 @@ write_terms(SiftBuildShared *shared, Relation index, int i, SiftSegmentWriter *r
 
 	if (rg->nsegs == 0)
 	{
-		sift_runs_write_range(plan_runs(shared), rg->nruns, shared->budget, lo, hi, rw);
+		sift_runs_write_range(plan_runs(shared), rg->nruns, budget, lo, hi, rw);
 		return;
 	}
 	{
@@ -87,7 +87,7 @@ write_terms(SiftBuildShared *shared, Relation index, int i, SiftSegmentWriter *r
 
 		for (int s = 0; s < rg->nsegs; s++)
 			segs[s] = sift_seg_open(index, &rg->seg[s], CurrentMemoryContext);
-		sift_segs_write_range(segs, rg->nsegs, shared->budget, lo, hi, rw);
+		sift_segs_write_range(segs, rg->nsegs, budget, lo, hi, rw);
 		for (int s = 0; s < rg->nsegs; s++)
 			sift_seg_close(segs[s]);
 	}
@@ -95,7 +95,7 @@ write_terms(SiftBuildShared *shared, Relation index, int i, SiftSegmentWriter *r
 
 /* Range i of the plan of group gen, which this process has taken: its blobs and entries go to files of the fileset, which the leader adopts */
 static void
-write_one(SiftBuildShared *shared, Relation index, int gen, int i)
+write_one(SiftBuildShared *shared, Relation index, int gen, int i, Size budget)
 {
 	SiftBuildRanges *rg = &shared->ranges;
 	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift range");
@@ -105,9 +105,9 @@ write_one(SiftBuildShared *shared, Relation index, int gen, int i)
 	SiftStreamWriter *sw = sift_sw_begin_spool(post);
 	SiftSegmentWriter *rw = sift_segw_begin_range(sw, ent, &rg->ref, cxt);
 
-	sift_segw_spool(rw, sift_merge_term_postings(shared->budget));
+	sift_segw_spool(rw, sift_merge_term_postings(budget));
 	/* the plan stays as it is until the ranges taken are done */
-	write_terms(shared, index, i, rw);
+	write_terms(shared, index, i, rw, budget);
 	BufFileExportFileSet(post);
 	BufFileExportFileSet(ent);
 	SpinLockAcquire(&shared->mutex);
@@ -146,7 +146,7 @@ static void
 write_ranges(SiftBuildShared *shared, Relation index, int gen)
 {
 	for (int i; (i = take_range(shared, gen)) >= 0;)
-		write_one(shared, index, gen, i);
+		write_one(shared, index, gen, i, shared->budget);
 }
 
 static bool
@@ -236,6 +236,7 @@ stitch(SiftBuildShared *shared, SiftSegmentWriter *sw, int gen, int i)
 	BufFile    *ent = BufFileOpenFileSet(&shared->fileset.fs, range_file(gen, i, 'e'), O_RDONLY, false);
 
 	sift_segw_adopt_range(sw, post, rg->range[i].post_len, ent, rg->range[i].nterms, rg->ref.avgdl);
+	MEM_SAMPLE();
 	BufFileClose(post);
 	BufFileClose(ent);
 	BufFileDeleteFileSet(&shared->fileset.fs, range_file(gen, i, 'p'), false);
@@ -280,6 +281,15 @@ sift_ranges_stitch(SiftBuildShared *shared, Relation index, SiftSegmentWriter *s
 {
 	SiftBuildRanges *rg = &shared->ranges;
 	int			g = rg->gen;
+	Size		budget = shared->budget;
+
+	/* A segment merge keeps its destination writer live while making a range. Give each its own maintenance slice. */
+	if (rg->nsegs > 0)
+		budget = budget >= 2 * SIFT_MEM_MIN_MAINT_BYTES ? budget - SIFT_MEM_MIN_MAINT_BYTES : 0;
+#ifdef SIFT_TESTING
+	if (sift_test_fail_who == 1)
+		budget = shared->budget;
+#endif
 
 	for (int next = 0; next < rg->nranges;)
 	{
@@ -287,8 +297,8 @@ sift_ranges_stitch(SiftBuildShared *shared, Relation index, SiftSegmentWriter *s
 
 		if (range_fin(shared, next))
 			stitch(shared, sw, g, next++);
-		else if (!range_taken(shared, next) && (i = take_range(shared, g)) >= 0)
-			write_one(shared, index, g, i);
+		else if (budget > 0 && !range_taken(shared, next) && (i = take_range(shared, g)) >= 0)
+			write_one(shared, index, g, i, budget);
 		else
 			wait_for(shared, range_fin, next);
 	}
