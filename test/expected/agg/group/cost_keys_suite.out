@@ -146,6 +146,7 @@ CREATE INDEX events_link ON events (link_id);
 SET client_min_messages = warning;
 CREATE INDEX events_col ON events USING sift_col (id, tenant_id, category_id, value_num, link_id) WITH (key_cut = tenant_id);
 RESET client_min_messages;
+ALTER TABLE tenants ALTER COLUMN name SET STATISTICS 10000;
 VACUUM (FREEZE, ANALYZE) events, tenants, marks;
 CREATE TABLE lookup_q (n int, label text, q text);
 INSERT INTO lookup_q VALUES
