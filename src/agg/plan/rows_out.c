@@ -78,7 +78,7 @@ add_agg_desc(AggPlan *p, const Aggref *a)
 		ChangeVarNodes((Node *) named, p->rel->relid, 1, 0);
 		desc = deparse_expression((Node *) named, deparse_context_for(get_rel_name(relid), relid), true, false);
 	}
-	p->spec.agg_desc = p->spec.agg_desc != NULL ? psprintf("%s, %s", p->spec.agg_desc, desc) : desc;
+	p->spec.agg_desc = lappend(p->spec.agg_desc, makeString(desc));
 }
 
 static bool

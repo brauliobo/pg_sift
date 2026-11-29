@@ -23,7 +23,7 @@ TWO = False
 FUZZ_SETUP = "LOAD 'pg_sift'; " + SETUP + " SET sift.agg_force = on; SET jit = off;"
 
 LIB = r"""
--- the rows of q where the Format 2.0 scope node takes it (sift.agg_force off), under the aggregate scan (sift.agg_force on) and of the plain plan (sift.enable_agg off), and the Scope Read of the node
+-- the rows of q where the Format 2.0 scope node takes it (sift.agg_force off), under the aggregate scan (sift.agg_force on) and of the plain plan (sift.enable_agg off), and the Scope Source of the node
 CREATE OR REPLACE FUNCTION tk_cmp(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE a text; b text; c text; l text; plan text := ''; rows text := 'SELECT coalesce(md5(string_agg(t::text, ''|'' ORDER BY t::text)), '''') FROM (%s) t';
 BEGIN
@@ -35,11 +35,11 @@ BEGIN
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE format(rows, q) INTO b;
 	SET LOCAL sift.enable_agg = on;
-	RETURN (a = b AND c = b)::text || '|' || coalesce(substring(plan from 'Scope Read: ([^\n]*)'), '') || '|' || b;
+	RETURN (a = b AND c = b)::text || '|' || coalesce(substring(plan from 'Scope Source: ([^\n]*)'), '') || '|' || b;
 END $$;
 """
 
-SUMMARY = ('summary', 'ring')   # the Scope Reads that answer from the summary without a row of the facts
+SUMMARY = ('Stored summary', 'Stored Top-N')   # the Scope Sources that answer from the summary without a row of the facts
 
 
 def lit(ktype, n):

@@ -247,7 +247,7 @@ SHOW sift.explain_refusals;
 
 SET sift.explain_refusals = on;
 SELECT kind, count(*) FROM plain GROUP BY 1 ORDER BY 1 LIMIT 1;
-NOTICE:  SiftAgg not used: no_source: no sift_col index or sift_table covers the table
+NOTICE:  Sift aggregate candidate declined [no_source] — no sift_col index or sift_table covers the table
 DETAIL:  arm: single
 HINT:  Create a columnar index: CREATE INDEX ON <table> USING sift_col (<filter_and_group_cols>);
  kind | count 
@@ -256,7 +256,7 @@ HINT:  Create a columnar index: CREATE INDEX ON <table> USING sift_col (<filter_
 (1 row)
 
 EXPLAIN (COSTS OFF) SELECT kind, count(*) FROM plain GROUP BY 1;
-NOTICE:  SiftAgg not used: no_source: no sift_col index or sift_table covers the table
+NOTICE:  Sift aggregate candidate declined [no_source] — no sift_col index or sift_table covers the table
 DETAIL:  arm: single
 HINT:  Create a columnar index: CREATE INDEX ON <table> USING sift_col (<filter_and_group_cols>);
        QUERY PLAN        
@@ -271,13 +271,14 @@ SET enable_indexscan = off;
 SET enable_bitmapscan = off;
 SET enable_indexonlyscan = off;
 EXPLAIN (COSTS OFF) SELECT kind, count(*) FROM events GROUP BY 1;
-          QUERY PLAN           
--------------------------------
+          QUERY PLAN          
+------------------------------
  Custom Scan (Sift Aggregate)
    Index: events_col
-   Group Keys: kind
-   Pushed Aggregates: count(*)
-(4 rows)
+   Strategy: Hashed
+   Group Key: kind
+   Aggregates: count(*)
+(5 rows)
 
 RESET sift.explain_refusals;
 -- The setting is a report: every plan above is the same with it on (the notices are muted), and it is off again afterwards.
@@ -327,12 +328,13 @@ VACUUM (FREEZE, ANALYZE) minmax_leftover;
 SET sift.explain_refusals = on;
 SET client_min_messages = error;
 EXPLAIN (COSTS OFF) SELECT min(v) FROM minmax_leftover;
-                 QUERY PLAN                  
----------------------------------------------
+              QUERY PLAN              
+--------------------------------------
  Custom Scan (Sift Aggregate)
    Index: minmax_leftover_col
-   Pushed Aggregates: min(minmax_leftover.v)
-(3 rows)
+   Strategy: Plain
+   Aggregates: min(minmax_leftover.v)
+(4 rows)
 
 SET sift.enable_agg = off;
 -- PostgreSQL 18 prints a Disabled line under the scan, 17 does not
@@ -358,7 +360,7 @@ FROM sift.explain_why($q$SELECT kind, count(*) FROM events WHERE random() < 0.5 
 -- the notice of a refusal says what to do about it (the plan under it is not the test's: 17 and 18 print it differently)
 SET sift.explain_refusals = on;
 SELECT plan_of('SELECT kind, count(*) FROM events WHERE random() < 0.5 GROUP BY 1', true) <> '' AS planned;
-NOTICE:  SiftAgg not used: where: a condition of the WHERE or ON clause is not one the scan can test (the condition calls a volatile function, which PostgreSQL evaluates for every row)
+NOTICE:  Sift aggregate candidate declined [where] — a condition of the WHERE or ON clause is not one the scan can test (the condition calls a volatile function, which PostgreSQL evaluates for every row)
 DETAIL:  arm: single
 HINT:  Test a column of the index with a comparison, IN, BETWEEN, LIKE or IS NULL, or add the column or expression the condition reads to the sift_col index.
  planned 

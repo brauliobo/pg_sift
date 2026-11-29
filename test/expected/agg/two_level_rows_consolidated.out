@@ -154,13 +154,13 @@ CREATE FUNCTION cell_lines(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Cell Keys' THEN RETURN NEXT trim(l); END IF;
+		IF l ~ 'Intermediate Group Key' THEN RETURN NEXT trim(l); END IF;
 	END LOOP;
 END $$;
 SELECT * FROM cell_lines(report('sum(s) AS total, count(DISTINCT parent_id) AS parents'));
-      cell_lines      
-----------------------
- Cell Keys: parent_id
+            cell_lines             
+-----------------------------------
+ Intermediate Group Key: parent_id
 (1 row)
 
 DROP FUNCTION cell_lines(text), same(text), pushed(text), report(text, text, text, text, text);
@@ -301,13 +301,13 @@ CREATE FUNCTION agg_lines(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Pushed Aggregates' THEN RETURN NEXT trim(l); END IF;
+		IF l ~ 'Aggregates' THEN RETURN NEXT trim(l); END IF;
 	END LOOP;
 END $$;
 SELECT * FROM agg_lines(report('count(DISTINCT parent_id) AS parents, count(DISTINCT id) AS ids'));
-                          agg_lines                          
--------------------------------------------------------------
- Pushed Aggregates: count(DISTINCT key), count(DISTINCT row)
+                      agg_lines                       
+------------------------------------------------------
+ Aggregates: count(DISTINCT key), count(DISTINCT row)
 (1 row)
 
 DROP FUNCTION agg_lines(text), same(text), pushed(text), report(text, text, text);
@@ -366,15 +366,16 @@ SELECT * FROM same($q$SELECT cat, avg(a) FILTER (WHERE a > 5) AS m1, round((sum(
 (1 row)
 
 EXPLAIN (COSTS OFF) SELECT cat, count(*) FILTER (WHERE a >= 8) FROM (SELECT cat, who, avg(x) AS a FROM ev GROUP BY 1, 2) c GROUP BY 1;
-              QUERY PLAN              
---------------------------------------
+             QUERY PLAN             
+------------------------------------
  HashAggregate
    Group Key: ev.cat
    ->  Custom Scan (Sift Aggregate)
          Index: ev_col
-         Group Keys: cat, who
-         Pushed Aggregates: avg(ev.x)
-(6 rows)
+         Strategy: Hashed
+         Group Key: cat, who
+         Aggregates: avg(ev.x)
+(7 rows)
 
 SET sift.agg_force = on;
 SELECT * FROM same($q$SELECT cat, count(*) FILTER (WHERE a >= 8) AS hi, count(*) FILTER (WHERE a = 'NaN') AS nan, sum(n) AS total
@@ -665,7 +666,7 @@ BEGIN
 		NULL;
 	END LOOP;
 END $$;
-NOTICE:  SiftAgg not used: two_arms: the arms of the two level aggregate are not UNION ALL branches of aggregates over one scan, each grouped by a unique row id (arm 2 does not read the scan of arm 1: its tables or joins differ)
+NOTICE:  Sift aggregate candidate declined [two_arms] — the arms of the two level aggregate are not UNION ALL branches of aggregates over one scan, each grouped by a unique row id (arm 2 does not read the scan of arm 1: its tables or joins differ)
 DETAIL:  arm: two_level
 HINT:  Write the arms as UNION ALL branches of aggregates over one scan, each grouped by a unique row id.
 -- by price: at the default page costs the normal plan and the scans of the arms cost less than the two-level scan did when each arm tuple was priced 330 operations (a measured 70 ns),
@@ -1061,13 +1062,13 @@ CREATE FUNCTION join_lines(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ '(Pushed Aggregates|Lookup Joins|Name)' THEN RETURN NEXT trim(l); END IF;
+		IF l ~ '(Aggregates|Lookup Joins|Name)' THEN RETURN NEXT trim(l); END IF;
 	END LOOP;
 END $$;
 SELECT * FROM join_lines(report());
-                                        join_lines                                        
-------------------------------------------------------------------------------------------
- Pushed Aggregates: avg(inner), sum(inner int8), count(DISTINCT row), count(DISTINCT key)
+                                    join_lines                                     
+-----------------------------------------------------------------------------------
+ Aggregates: avg(inner), sum(inner int8), count(DISTINCT row), count(DISTINCT key)
 (1 row)
 
 -- rows that were updated and deleted since the index was built are read from the heap

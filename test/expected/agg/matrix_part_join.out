@@ -163,7 +163,7 @@ SELECT name, plan_has(q, CASE name WHEN 'distinct on' THEN 'Custom Scan (Sift Di
  two dimensions                              | t
 (34 rows)
 
-SELECT name, plan_has(q, 'Partitions: ') AS reads_the_partitions FROM cases WHERE q LIKE '%@P%' AND name <> 'distinct on' ORDER BY name;
+SELECT name, plan_has(q, 'Partitions Considered: ') AS reads_the_partitions FROM cases WHERE q LIKE '%@P%' AND name <> 'distinct on' ORDER BY name;
                     name                     | reads_the_partitions 
 ---------------------------------------------+----------------------
  anti                                        | t

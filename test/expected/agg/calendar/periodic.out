@@ -1,6 +1,6 @@
 -- An equality of a periodic calendar step of a timestamp leaf with a constant (extract(month|doy|day|hour|minute FROM x), to_char of the numeric fields YYYY, MM, DD,
 -- HH24, MI, SS in order) is not a range of the leaf, but inside a window (the year of the month, the day of the hour ..) it never goes back: the source narrows the units to the
--- ranges of the windows of the leaf's span ("Filters In Source"), and the expression is tested again. The rows are those of the normal plan in the zones whose clocks jump, for operands
+-- ranges of the windows of the leaf's span ("Pushed Source Filters"), and the expression is tested again. The rows are those of the normal plan in the zones whose clocks jump, for operands
 -- that no row has (13 months, the 25th hour, a fraction), formats the text of which is not in order, infinite timestamps and NULL.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;

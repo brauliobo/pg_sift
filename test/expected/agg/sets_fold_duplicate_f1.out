@@ -43,7 +43,7 @@ INSERT INTO sd_queries VALUES
  (7, 'SELECT count(*), sum(e.qty) FROM @t e GROUP BY GROUPING SETS ((), ())'),
  (8, 'SELECT e.country, count(*), sum(e.qty), max(e.amount) FROM @t e GROUP BY GROUPING SETS ((e.country), (e.country), (), ())');
 CREATE VIEW sd_cases AS SELECT n, t, replace(q, '@t', t) AS q FROM sd_queries, (VALUES ('sd_col'), ('sd_tbl')) v(t);
-SELECT n, t, sd_rows(q, true) = sd_rows(q, false) AS same_rows, sd_rows(q, false) IS NOT NULL AS has_rows, sd_plan(q, 'Sets Summed From One') AS summed
+SELECT n, t, sd_rows(q, true) = sd_rows(q, false) AS same_rows, sd_rows(q, false) IS NOT NULL AS has_rows, sd_plan(q, 'Grouping Sets Derived From Finer Groups') AS summed
 FROM sd_cases ORDER BY t, n;
  n |   t    | same_rows | has_rows | summed 
 ---+--------+-----------+----------+--------

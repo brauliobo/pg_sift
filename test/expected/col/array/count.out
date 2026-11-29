@@ -29,8 +29,8 @@ BEGIN
 	SET sift.enable_agg = on;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) SELECT count(*) FROM ac WHERE ' || w LOOP
 		IF l ~ '^ *Granules:' THEN
-			scanned := (regexp_match(l, 'scanned=(\d+)'))[1]::bigint;
-			listed := l ~ 'from point directory';
+			scanned := (regexp_match(l, '(\d+) scanned'))[1]::bigint;
+			listed := l ~ 'rows from point lookups';
 		END IF;
 	END LOOP;
 	EXECUTE 'SELECT count(*) FROM ac WHERE ' || w INTO a;
@@ -242,8 +242,8 @@ BEGIN
 	SET sift.enable_agg = on;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) SELECT count(*) FROM ac WHERE ' || w LOOP
 		IF l ~ '^ *Granules:' THEN
-			scanned := (regexp_match(l, 'scanned=(\d+)'))[1]::bigint;
-			listed := l ~ 'from point directory';
+			scanned := (regexp_match(l, '(\d+) scanned'))[1]::bigint;
+			listed := l ~ 'rows from point lookups';
 		END IF;
 	END LOOP;
 	EXECUTE 'SELECT count(*) FROM ac WHERE ' || w INTO a;

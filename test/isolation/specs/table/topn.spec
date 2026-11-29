@@ -22,7 +22,7 @@ setup
 	BEGIN
 		PERFORM set_config('sift.enable_agg', 'on', true);
 		FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP r := r || l; END LOOP;
-		RETURN CASE WHEN r LIKE '%Top-N:%' THEN 'top-n' ELSE 'other' END;
+		RETURN CASE WHEN r LIKE '%Row Bound:%' THEN 'top-n' ELSE 'other' END;
 	END $f$;
 	CREATE FUNCTION iso_tn_check(OUT n bigint, OUT same bool, OUT plan text) LANGUAGE plpgsql AS $f$
 	DECLARE

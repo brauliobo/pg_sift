@@ -31,7 +31,7 @@ DECLARE l text; passes int := 1;
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		IF l ~ 'Star Passes: ' THEN passes := substring(l FROM 'Star Passes: (\d+)')::int; END IF;
+		IF l ~ 'Lookup Passes: ' THEN passes := substring(l FROM 'Lookup Passes: (\d+)')::int; END IF;
 	END LOOP;
 	RETURN passes;
 END $$;

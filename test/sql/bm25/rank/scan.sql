@@ -125,7 +125,7 @@ CREATE INDEX big_idx ON big USING sift (body);
 RESET client_min_messages;
 ANALYZE big;
 SELECT j -> 'Index Searches' AS searches, (j ->> 'Blocks Scored')::int > 0 AS scored, (j ->> 'Blocks Skipped')::int > 0 AS skipped,
-	(j ->> 'Candidates')::int < 1000 AS few_candidates
+	(j ->> 'Candidate Rows')::int < 1000 AS few_candidates
 FROM (SELECT sift_scan_node('SELECT id FROM big WHERE body @@> ''beta'' ORDER BY sift.score(ctid) DESC LIMIT 3') AS j) t;
 SELECT id, sift.score(ctid) FROM big WHERE body @@> 'beta' ORDER BY sift.score(ctid) DESC LIMIT 3;
 DROP TABLE big;

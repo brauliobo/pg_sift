@@ -28,7 +28,7 @@ CREATE FUNCTION pushed(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
   FOR l IN EXECUTE 'EXPLAIN (VERBOSE, COSTS OFF) ' || q LOOP
-    IF l LIKE '%Pushed Aggregates:%' THEN RETURN split_part(btrim(l), '), ', 1) || ')'; END IF;
+    IF l LIKE '%Aggregates:%' THEN RETURN split_part(btrim(l), '), ', 1) || ')'; END IF;
   END LOOP;
   RETURN 'no SiftAgg';
 END $$;
@@ -43,13 +43,13 @@ INSERT INTO cases VALUES
 -- the first aggregate the scan computes: each case but the case and the volatile one, which keep the normal plan
 SELECT name, pushed(report(expr, 'avg(value), count(*) FILTER (WHERE value >= 8) AS high, count(DISTINCT id) FILTER (WHERE value <= 6) AS low'))
 FROM cases ORDER BY name;
-       name        |                                                          pushed                                                          
--------------------+--------------------------------------------------------------------------------------------------------------------------
+       name        |                                                      pushed                                                       
+-------------------+-------------------------------------------------------------------------------------------------------------------
  case              | no SiftAgg
- coalesce          | Pushed Aggregates: avg(COALESCE(((value #>> '{}'::text[]))::double precision, '0'::double precision))
- constant          | Pushed Aggregates: avg('1'::double precision)
- strict arithmetic | Pushed Aggregates: avg(((((value #>> '{}'::text[]))::double precision * '2'::double precision) + '1'::double precision))
- strict cast       | Pushed Aggregates: avg(((value #>> '{}'::text[]))::double precision)
+ coalesce          | Aggregates: avg(COALESCE(((value #>> '{}'::text[]))::double precision, '0'::double precision))
+ constant          | Aggregates: avg('1'::double precision)
+ strict arithmetic | Aggregates: avg(((((value #>> '{}'::text[]))::double precision * '2'::double precision) + '1'::double precision))
+ strict cast       | Aggregates: avg(((value #>> '{}'::text[]))::double precision)
  volatile          | no SiftAgg
 (6 rows)
 

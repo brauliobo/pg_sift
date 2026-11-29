@@ -59,6 +59,7 @@ typedef struct HybridState
 				scored;				/* a column of the scan is sift.score */
 	ExprState  *query;
 	List	   *std_quals;			/* the index quals, over the columns of the store's index */
+	List	   *pushed_quals;
 	List	   *ext;				/* SiftHybExt of the others */
 	ExprState  *heap_quals;
 	List	   *priced_quals;		/* the heap's forms of the quals the planner's selectivity (est[4]) is of, when a parameter left it a guess: estimated again with its value */
@@ -138,6 +139,8 @@ typedef struct HybridState
 	uint64		point_verifies;
 	SiftHybridStats stats;
 } HybridState;
+
+extern void sift_hybrid_explain_strategy(const HybridState *st, List *ancestors, ExplainState *es);
 
 /* The structured quals of the scan leave a store scan to do: an A scan with none has nothing to start from */
 extern bool sift_hybrid_has_store_quals(const HybridState *st);

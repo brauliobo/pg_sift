@@ -7,95 +7,88 @@ GRANT USAGE ON SCHEMA s2 TO PUBLIC;
 SET search_path = s2, public;
 -- the compact lines of EXPLAIN (ANALYZE) of the Format 2.0 engine: four scans in text, the pruning one in JSON, and the zero counters of VERBOSE
 SELECT sift._test_agg_explain(s, 'text') FROM generate_series(1, 4) s;
-                                                  _test_agg_explain                                                   
-----------------------------------------------------------------------------------------------------------------------
-   Parts: scanned=4 pruned_key=188 pruned_time=8 l0_slabs=1                                                          +
-   Granules: scanned=62 pruned_zone=410 pruned_skip=118 pruned_dict=12 preagg=48                                     +
-   Exec: SIMD=avx512 workers=4/4 cfilt=91.9% (dict=38 rle=14 forbit=8 fsst=2) late_mat_saved=18.4MB group=dict-direct+
-   I/O & Mem: aio_batches=14 (112 blks) peak_mem=2.8MB/4.0MB                                                         +
+                                                           _test_agg_explain                                                           
+---------------------------------------------------------------------------------------------------------------------------------------
+   Storage Parts: 4 scanned, 188 pruned by key, 8 pruned by time, 1 write buffer slab read                                            +
+   Granules: 62 scanned, 410 pruned by zone map, 118 pruned by skip index, 12 pruned by dictionary, 48 answered from stored aggregates+
+   Execution: SIMD: avx512, 4 of 4 workers launched, 91.9% compressed filter hit rate, 18.4 MB saved by deferred decoding             +
+   I/O and Memory: 14 async read batches (112 blocks), peak 2.8 MB of 4.0 MB                                                          +
  
-   Scope Exec: L2_hit=1 topk_ring=20 spills=0 heap_vet=0                                                             +
-   Exec: SIMD=avx512                                                                                                 +
-   I/O & Mem: aio_batches=1 (3 blks) peak_mem=128KB/4.0MB                                                            +
+   Scope Work: 1 stored summary hit, 20 rows from stored Top-N, 0 Top-N rows spilled, 0 rows checked against heap                     +
+   Execution: SIMD: avx512                                                                                                            +
+   I/O and Memory: 1 async read batch (3 blocks), peak 128 kB of 4.0 MB                                                               +
  
-   Hybrid: bm25_hits=312 col_granules=4                                                                              +
-   Exec: SIMD=avx512 cfilt=100.0% (forbit=4) late_mat_saved=1.2MB                                                    +
-   I/O & Mem: aio_batches=2 (9 blks) peak_mem=412KB/4.0MB                                                            +
+   Search and Columnar Work: 312 BM25 matches, 4 columnar granules                                                                    +
+   Execution: SIMD: avx512, 100.0% compressed filter hit rate, 1.2 MB saved by deferred decoding                                      +
+   I/O and Memory: 2 async read batches (9 blocks), peak 412 kB of 4.0 MB                                                             +
  
-   Parts: scanned=6 pruned_key=0 pruned_time=194                                                                     +
-   Granules: scanned=112 pruned_zone=68 pruned_skip=84                                                               +
-   SIP Filter: sbbf=64KB pass=1.4% (11200/800000 rows) granules_pruned=84                                            +
-   Exec: SIMD=avx512 workers=4/4 cfilt=88.4% (rle=44 forbit=68) group=radix-ht                                       +
-   I/O & Mem: aio_batches=22 (240 blks) peak_mem=3.9MB/4.0MB spills=1 (1.2MB)                                        +
-   Fallback: preagg_skipped (runtime SIP filter on non-cube column 'entity_id')                                      +
+   Storage Parts: 6 scanned, 0 pruned by key, 194 pruned by time                                                                      +
+   Granules: 112 scanned, 68 pruned by zone map, 84 pruned by skip index                                                              +
+   Join Key Filter: 64 kB filter size, 1.4% pass rate, 11200 of 800000 rows passed, 84 granules pruned                                +
+   Execution: SIMD: avx512, 4 of 4 workers launched, 88.4% compressed filter hit rate                                                 +
+   I/O and Memory: 22 async read batches (240 blocks), peak 3.9 MB of 4.0 MB, 1 spill (1.2 MB)                                        +
+   Execution Fallback: Stored aggregates skipped (join key filter on 'entity_id' cannot use the stored summary)                       +
  
 (4 rows)
 
 SELECT sift._test_agg_explain(4, 'json');
-                                   _test_agg_explain                                    
-----------------------------------------------------------------------------------------
- [                                                                                     +
-     "Sift": {                                                                         +
-       "Parts": {                                                                      +
-         "Scanned": 6,                                                                 +
-         "Pruned By Key": 0,                                                           +
-         "Pruned By Time": 194,                                                        +
-         "L0 Slabs Read": 0                                                            +
-       },                                                                              +
-       "Granules": {                                                                   +
-         "Scanned": 112,                                                               +
-         "Pruned By Zone Map": 68,                                                     +
-         "Pruned By Skip Index": 84,                                                   +
-         "Pruned By Search": 0,                                                        +
-         "Read Again From The Heap": 0,                                                +
-         "Pruned By Dictionary": 0,                                                    +
-         "Answered By Pre-aggregate": 0,                                               +
-         "Corrected For Dead Rows": 0,                                                 +
-         "Filters In Source": 0                                                        +
-       },                                                                              +
-       "SIP Filter": {                                                                 +
-         "Filter Size": 65536,                                                         +
-         "Pass Rate": 1.4,                                                             +
-         "Rows Passed": 11200,                                                         +
-         "Rows Probed": 800000,                                                        +
-         "Granules Pruned": 84                                                         +
-       },                                                                              +
-       "Exec": {                                                                       +
-         "SIMD": "avx512",                                                             +
-         "Workers Launched": 4,                                                        +
-         "Workers Planned": 4,                                                         +
-         "Compressed Filter Hit Rate": 88.4,                                           +
-         "Compressed Filter Dictionary Granules": 0,                                   +
-         "Compressed Filter RLE Granules": 44,                                         +
-         "Compressed Filter FORBIT Granules": 68,                                      +
-         "Compressed Filter Delta Granules": 0,                                        +
-         "Compressed Filter FSST Granules": 0,                                         +
-         "Compressed Filter ALP Granules": 0,                                          +
-         "Late Materialization Saved": 0,                                              +
-         "Late Materialization Early Exits": 0,                                        +
-         "Sparse Decodes": 0,                                                          +
-         "Adaptive Reorders": 0,                                                       +
-         "Group Mode": "radix-ht"                                                      +
-       },                                                                              +
-       "I/O & Mem": {                                                                  +
-         "AIO Batches": 22,                                                            +
-         "AIO Blocks": 240,                                                            +
-         "Peak Memory": 4089446,                                                       +
-         "Memory Budget": 4194304,                                                     +
-         "Spills": 1,                                                                  +
-         "Spill": 1258291                                                              +
-       },                                                                              +
-       "Fallback": "preagg_skipped (runtime SIP filter on non-cube column 'entity_id')"+
-     }                                                                                 +
+                                                   _test_agg_explain                                                    
+------------------------------------------------------------------------------------------------------------------------
+ [                                                                                                                     +
+     "Sift": {                                                                                                         +
+       "Storage Parts": {                                                                                              +
+         "Scanned": 6,                                                                                                 +
+         "Pruned By Key": 0,                                                                                           +
+         "Pruned By Time": 194,                                                                                        +
+         "Write Buffer Slabs Read": 0                                                                                  +
+       },                                                                                                              +
+       "Granules": {                                                                                                   +
+         "Scanned": 112,                                                                                               +
+         "Pruned By Zone Map": 68,                                                                                     +
+         "Pruned By Skip Index": 84,                                                                                   +
+         "Pruned By Search": 0,                                                                                        +
+         "Reread From Heap": 0,                                                                                        +
+         "Pruned By Dictionary": 0,                                                                                    +
+         "Answered From Stored Aggregates": 0,                                                                         +
+         "Corrected For Dead Rows": 0,                                                                                 +
+         "Pushed Source Filters": 0                                                                                    +
+       },                                                                                                              +
+       "Join Key Filter": {                                                                                            +
+         "Filter Size": 65536,                                                                                         +
+         "Pass Rate": 1.4,                                                                                             +
+         "Rows Passed": 11200,                                                                                         +
+         "Rows Tested": 800000,                                                                                        +
+         "Granules Pruned": 84                                                                                         +
+       },                                                                                                              +
+       "Execution": {                                                                                                  +
+         "SIMD": "avx512",                                                                                             +
+         "Workers Launched": 4,                                                                                        +
+         "Workers Planned": 4,                                                                                         +
+         "Compressed Filter Hit Rate": 88.4,                                                                           +
+         "Bytes Saved By Deferred Decoding": 0,                                                                        +
+         "Deferred Decoding Early Exits": 0,                                                                           +
+         "Sparse Decodes": 0,                                                                                          +
+         "Filter Reorders": 0                                                                                          +
+       },                                                                                                              +
+       "I/O and Memory": {                                                                                             +
+         "Async Read Batches": 22,                                                                                     +
+         "Async Read Blocks": 240,                                                                                     +
+         "Peak Memory": 4089446,                                                                                       +
+         "Memory Budget": 4194304,                                                                                     +
+         "Spill Count": 1,                                                                                             +
+         "Spill Bytes": 1258291                                                                                        +
+       },                                                                                                              +
+       "Execution Fallback": "Stored aggregates skipped (join key filter on 'entity_id' cannot use the stored summary)"+
+     }                                                                                                                 +
  ]
 (1 row)
 
 SELECT sift._test_agg_explain(2, 'text', true);
-                                     _test_agg_explain                                     
--------------------------------------------------------------------------------------------
-   Scope Exec: L2_hit=1 topk_ring=20 spills=0 heap_vet=0                                  +
-   Exec: SIMD=avx512 late_mat_saved=0KB late_mat_exits=0 sparse_decodes=0 adapt_reorders=0+
-   I/O & Mem: aio_batches=1 (3 blks) peak_mem=128KB/4.0MB spills=0 (0KB)                  +
+                                                          _test_agg_explain                                                          
+-------------------------------------------------------------------------------------------------------------------------------------
+   Scope Work: 1 stored summary hit, 20 rows from stored Top-N, 0 Top-N rows spilled, 0 rows checked against heap                   +
+   Execution: SIMD: avx512, 0 bytes saved by deferred decoding, 0 deferred decoding early exits, 0 sparse decodes, 0 filter reorders+
+   I/O and Memory: 1 async read batch (3 blocks), peak 128 kB of 4.0 MB, 0 spills (0 bytes)                                         +
  
 (1 row)
 
@@ -233,7 +226,7 @@ END $f$;
 CREATE FUNCTION undo(n text, v text) RETURNS boolean LANGUAGE plpgsql AS $f$ BEGIN PERFORM set_config(n, v, false); RETURN true; END $f$;
 -- every shape of agg_v6_parallel_2stage.sql: a Gather above the node, the strategy the node names, and that the workers stole morsels
 SELECT shape, plan::text LIKE '%"Node Type": "Gather"%' AS gathers, plan::text LIKE '%"Custom Plan Provider": "Sift Aggregate"%' AS sift_node,
-       substring(plan::text from '"Parallel Strategy": "([^"]*)"') AS strategy, plan::text LIKE '%"Morsels Stolen"%' AS morsels
+       substring(plan::text from '"Parallel Strategy": "([^"]*)"') AS strategy, plan::text LIKE '%"Work Batches Stolen"%' AS morsels
 FROM (VALUES ('q4', 'SELECT g, count(*) AS c, sum(v) AS s, min(v) AS mn, max(n) AS mx, avg(n) AS a FROM pe GROUP BY g'),
              ('q5', 'SELECT count(DISTINCT d) AS dd, count(DISTINCT t) AS dt, count(DISTINCT g) AS dg FROM pe'),
              ('low', 'SELECT t, count(*) AS c, sum(n) AS s, min(d) AS mn, max(d) AS mx, avg(v) AS a FROM pe GROUP BY t'),
@@ -243,17 +236,17 @@ FROM (VALUES ('q4', 'SELECT g, count(*) AS c, sum(v) AS s, min(v) AS mn, max(n) 
              ('having', 'SELECT g, count(*) AS c FROM pe GROUP BY g HAVING count(*) > 1'),
              ('filter', 'SELECT t, count(*) FILTER (WHERE d < 100) AS lo, sum(v) FILTER (WHERE d >= 100) AS hi FROM pe GROUP BY t'),
              ('float', 'SELECT t, sum(f) AS s, avg(f) AS a FROM pe GROUP BY t')) AS v(shape, q), LATERAL plan_of(q) AS plan;
-      shape       | gathers | sift_node |    strategy    | morsels 
-------------------+---------+-----------+----------------+---------
- q4               | t       | t         | radix          | t
- q5               | t       | t         | radix distinct | t
- low              | t       | t         | two-stage      | t
- grouped_distinct | t       | t         | radix          | t
- ungrouped        | t       | t         | two-stage      | t
- sets             | t       | t         | radix          | t
- having           | t       | t         | radix          | t
- filter           | t       | t         | two-stage      | t
- float            | t       | t         | two-stage      | t
+      shape       | gathers | sift_node |              strategy               | morsels 
+------------------+---------+-----------+-------------------------------------+---------
+ q4               | t       | t         | Repartition groups by hash          | t
+ q5               | t       | t         | Repartition distinct values by hash | t
+ low              | t       | t         | Partial aggregation and merge       | t
+ grouped_distinct | t       | t         | Repartition groups by hash          | t
+ ungrouped        | t       | t         | Partial aggregation and merge       | t
+ sets             | t       | t         | Repartition groups by hash          | t
+ having           | t       | t         | Repartition groups by hash          | t
+ filter           | t       | t         | Partial aggregation and merge       | t
+ float            | t       | t         | Partial aggregation and merge       | t
 (9 rows)
 
 -- what keeps a query serial: the session, a float sum under exact_float, no worker allowed; the baseline shows the same query gathers
@@ -321,11 +314,11 @@ BEGIN
 END $$;
 -- the plan reads the text index through the bridge
 SELECT name, ti_plan(q) FROM ti_q WHERE name IN ('group', 'filter', 'count') ORDER BY name;
-  name  |                              ti_plan                               
---------+--------------------------------------------------------------------
- count  | Custom Scan (Sift Aggregate); Search: ti_bm @@> 'mid tok3'::text; 
- filter | Custom Scan (Sift Aggregate); Search: ti_bm @@> 'mid'::text; 
- group  | Custom Scan (Sift Aggregate); Search: ti_bm @@> 'mid'::text; 
+  name  |                                   ti_plan                                    
+--------+------------------------------------------------------------------------------
+ count  | Custom Scan (Sift Aggregate); Search Condition: ti_bm @@> 'mid tok3'::text; 
+ filter | Custom Scan (Sift Aggregate); Search Condition: ti_bm @@> 'mid'::text; 
+ group  | Custom Scan (Sift Aggregate); Search Condition: ti_bm @@> 'mid'::text; 
 (3 rows)
 
 SELECT name, (ti_check(q)).* FROM ti_q ORDER BY name;

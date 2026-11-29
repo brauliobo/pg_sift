@@ -68,7 +68,7 @@ BEGIN
 	PERFORM set_config('sift.enable_agg', 'true', true);
 	PERFORM set_config('sift.agg_force', 'true', true);
 	FOR l IN EXECUTE format('EXPLAIN (COSTS OFF) SELECT %s AS k, count(*) FROM tz GROUP BY 1', e) LOOP
-		b := b OR l ~ 'Group Keys:.*\(per ';
+		b := b OR l ~ 'Group Key:.*\(per ';
 	END LOOP;
 	RETURN b;
 END $$;

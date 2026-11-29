@@ -774,7 +774,8 @@ asof_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	SiftAsofStats s = st->stats;
 
 	sift_agg_explain_index(es, st->indexoid, st->is_table);
-	ExplainPropertyText("Direction", st->spec.dir == SIFT_ASOF_BACKWARD ? (st->spec.strict ? "Backward, strict" : "Backward") : (st->spec.strict ? "Forward, strict" : "Forward"), es);
+	ExplainPropertyText("Match Direction", st->spec.dir == SIFT_ASOF_BACKWARD ? "Backward" : "Forward", es);
+	ExplainPropertyBool("Strict Match", st->spec.strict, es);
 	if (st->merge.stream != NULL)
 	{
 		const SiftAsofStats *live = sift_asof_stats(st->merge.stream);
@@ -786,8 +787,8 @@ asof_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	if (st->phase != ASOF_IDLE || s.fact_rows > 0)
 	{
 		sift_agg_explain_count(es, "Fact Rows", (int64) s.fact_rows);
-		sift_agg_explain_count(es, "Dim Rows Read", (int64) s.dim_rows);
-		sift_agg_explain_count(es, "Matched", (int64) s.matched);
+		sift_agg_explain_count(es, "Lookup Rows Read", (int64) s.dim_rows);
+		sift_agg_explain_count(es, "Rows Matched", (int64) s.matched);
 	}
 }
 

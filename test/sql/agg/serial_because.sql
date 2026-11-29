@@ -1,4 +1,4 @@
--- Why a pushed scan has no workers, one statement for each rule that decides it (EXPLAIN VERBOSE: Serial Because): the aggregate kinds whose partial states the
+-- Why a pushed scan has no workers, one statement for each rule that decides it (EXPLAIN VERBOSE: Parallel Restriction): the aggregate kinds whose partial states the
 -- leader cannot merge, a group key that shows a spelling of equal values, the joins whose lookup tables the process of the scan loads, a statement or sort
 -- expression that is not parallel safe. 'workers' when the scan is the parallel node under a Gather; 'none given' when the scan has none and no rule is named.
 CREATE EXTENSION pg_sift;
@@ -27,7 +27,7 @@ BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (VERBOSE, COSTS OFF) ' || q LOOP
 		IF l ~ 'Parallel Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN RETURN 'workers'; END IF;
 		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN r := 'none given'; END IF;
-		IF l LIKE '%Serial Because%' THEN RETURN trim(l); END IF;
+		IF l LIKE '%Parallel Restriction%' THEN RETURN trim(l); END IF;
 	END LOOP;
 	RETURN r;
 END $$;

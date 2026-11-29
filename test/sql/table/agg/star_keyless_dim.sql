@@ -32,7 +32,7 @@ BEGIN
 		SELECT b.span, e.kind, count(*), sum(e.amount) FROM skd_buckets b JOIN %I e ON e.ts >= b.bucket AND e.ts < b.bucket + interval '1 month'
 		WHERE e.deleted_at IS NULL GROUP BY 1, 2 ORDER BY 1, 2$q$, events) LOOP
 		IF l ~ '^\s*Table: ' THEN fact := substring(l FROM 'Table: (\S+)'); END IF;
-		IF l ~ 'Star Passes: ' THEN passes := substring(l FROM 'Star Passes: (\d+)')::int; END IF;
+		IF l ~ 'Lookup Passes: ' THEN passes := substring(l FROM 'Lookup Passes: (\d+)')::int; END IF;
 	END LOOP;
 END $$;
 

@@ -29,8 +29,8 @@ BEGIN
 			units := 0;
 			pre := 0;
 		ELSIF l ~ '^\s*Granules: ' THEN
-			pre := pre + coalesce(substring(l from ' preagg=(\d+)')::int, 0);
-			units := units + coalesce(substring(l from 'scanned=(\d+)')::int, 0) + coalesce(substring(l from ' preagg=(\d+)')::int, 0);
+			pre := pre + coalesce(substring(l from ' (\d+) answered from stored aggregates')::int, 0);
+			units := units + coalesce(substring(l from '(\d+) scanned')::int, 0) + coalesce(substring(l from ' (\d+) answered from stored aggregates')::int, 0);
 		END IF;
 	END LOOP;
 EXCEPTION WHEN OTHERS THEN

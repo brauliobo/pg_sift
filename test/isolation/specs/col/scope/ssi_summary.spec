@@ -16,7 +16,7 @@ setup
 	DECLARE l text; r text;
 	BEGIN
 		FOR l IN EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) SELECT date_trunc('month', e.at::timestamp), sum(e.amount) s FROM iso_ss e JOIN iso_ss_pr p ON p.entity_id = e.entity_id WHERE p.parent_id = 2 GROUP BY 1 LOOP
-			r := coalesce(r, substring(l from 'Scope Read: ([a-z]+)'));
+			r := coalesce(r, substring(l from 'Scope Source: (.+)$'));
 		END LOOP;
 		RETURN r;
 	END $$;

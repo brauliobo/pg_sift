@@ -193,7 +193,7 @@ subtest 'sift: INCLUDE columns on a hot standby' => sub {
 	  . " ORDER BY sift.score(ctid) DESC LIMIT 100000) x";
 	my $heap = "SELECT string_agg(id::text, ',' ORDER BY id) FROM $t WHERE sift_ref.match(body, 'w1') AND $where";
 	like($standby->safe_psql('postgres', "SET enable_seqscan = off; EXPLAIN (COSTS OFF) SELECT id FROM $t WHERE body \@\@> 'w1' AND $where"
-		. " ORDER BY sift.score(ctid) DESC LIMIT 100000"), qr/Include Tests/, 'the standby plans the tests of the INCLUDE columns');
+		. " ORDER BY sift.score(ctid) DESC LIMIT 100000"), qr/Included-Column and Join Tests/, 'the standby plans the tests of the INCLUDE columns');
 	is($standby->safe_psql('postgres', $sift), $primary->safe_psql('postgres', $sift), "the standby returns the primary's rows");
 	is($standby->safe_psql('postgres', $sift), $standby->safe_psql('postgres', $heap), 'the rows are the heap\'s');
 	$standby->safe_psql('postgres', "SELECT sift.verify('$idx', true)");

@@ -575,8 +575,8 @@ sip_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	if (st->ran)
 	{
 		ExplainPropertyInteger("Join Key Filters", NULL, 1, es);
-		sift_agg_explain_count(es, "Filter Rows In", (int64) st->stats.rows_in);
-		sift_agg_explain_count(es, "Filter Rows Out", (int64) st->stats.rows_out);
+		sift_agg_explain_count(es, "Rows Before Join Filter", (int64) st->stats.rows_in);
+		sift_agg_explain_count(es, "Rows After Join Filter", (int64) st->stats.rows_out);
 	}
 }
 

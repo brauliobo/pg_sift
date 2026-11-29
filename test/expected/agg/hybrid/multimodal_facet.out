@@ -31,7 +31,7 @@ CREATE FUNCTION hy_dir(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; d text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Hybrid Direction: ' THEN d := substring(l from 'Hybrid Direction: (.+)$'); END IF;
+		IF l ~ 'Search Strategy: ' THEN d := substring(l from 'Search Strategy: (.+)$'); END IF;
 	END LOOP;
 	RETURN d;
 END $$;
@@ -39,7 +39,7 @@ CREATE FUNCTION hy_run(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; d text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ 'Hybrid Direction: ' THEN d := substring(l from 'Hybrid Direction: (.+)$'); END IF;
+		IF l ~ 'Search Strategy: ' THEN d := substring(l from 'Search Strategy: (.+)$'); END IF;
 	END LOOP;
 	RETURN d;
 END $$;
@@ -104,40 +104,40 @@ INSERT INTO hy_q VALUES
 SELECT name, hy_dir(q) AS direction, (hy_same(q)).* FROM hy_q ORDER BY name;
      name      | direction | rows | diff 
 ---------------+-----------+------+------
- arr_contains  | adaptive  |   92 |    0
- arr_empty     | adaptive  |    0 |    0
- arr_miss      | adaptive  |    0 |    0
- arr_overlap   | adaptive  | 1568 |    0
- bool_ts       | adaptive  | 2304 |    0
- card          | adaptive  |  600 |    0
- card_zero     | adaptive  |    0 |    0
- const_point   | adaptive  |   40 |    0
- const_range   | adaptive  |  200 |    0
+ arr_contains  | none      |   92 |    0
+ arr_empty     | none      |    0 |    0
+ arr_miss      | none      |    0 |    0
+ arr_overlap   | none      | 1568 |    0
+ bool_ts       | none      | 2304 |    0
+ card          | none      |  600 |    0
+ card_zero     | none      |    0 |    0
+ const_point   | none      |   40 |    0
+ const_range   | none      |  200 |    0
  empty_text    | none      |    0 |    0
- ilike         | adaptive  | 1439 |    0
- ilike_dotted  | adaptive  |    0 |    0
- ilike_kelvin  | adaptive  |    0 |    0
- in_list       | adaptive  |   80 |    0
- lower_eq      | adaptive  |  718 |    0
- lower_like    | adaptive  | 1198 |    0
- ne_and_eq     | adaptive  |  143 |    0
- ne_bool       | adaptive  | 1200 |    0
- ne_int8       | adaptive  |  200 |    0
+ ilike         | none      | 1439 |    0
+ ilike_dotted  | none      |    0 |    0
+ ilike_kelvin  | none      |    0 |    0
+ in_list       | none      |   80 |    0
+ lower_eq      | none      |  718 |    0
+ lower_like    | none      | 1198 |    0
+ ne_and_eq     | none      |  143 |    0
+ ne_bool       | none      | 1200 |    0
+ ne_int8       | none      |  200 |    0
  ne_null_rhs   | none      |    0 |    0
- ne_text       | adaptive  |  200 |    0
- ne_ts         | adaptive  |  200 |    0
- not_equal     | adaptive  |  172 |    0
- null_test     | adaptive  |   18 |    0
- num_eq        | adaptive  |  111 |    0
- num_eq_digits | adaptive  |    0 |    0
- num_gt        | adaptive  |  111 |    0
+ ne_text       | none      |  200 |    0
+ ne_ts         | none      |  200 |    0
+ not_equal     | none      |  172 |    0
+ null_test     | none      |   18 |    0
+ num_eq        | none      |  111 |    0
+ num_eq_digits | none      |    0 |    0
+ num_gt        | none      |  111 |    0
  num_ne        | none      | 5428 |    0
  num_notnull   | none      | 5539 |    0
- num_null      | adaptive  |  461 |    0
- num_output    | adaptive  |  913 |    0
- num_range     | adaptive  |  111 |    0
- residual      | adaptive  |   68 |    0
- residual_arr  | adaptive  |  300 |    0
+ num_null      | none      |  461 |    0
+ num_output    | none      |  913 |    0
+ num_range     | none      |  111 |    0
+ residual      | none      |   68 |    0
+ residual_arr  | none      |  300 |    0
 (34 rows)
 
 \echo -- ranked: the top rows and their scores are those of the standard plans
@@ -150,9 +150,9 @@ INSERT INTO hy_top VALUES
 SELECT name, hy_dir(q) AS direction, (hy_same(q)).* FROM hy_top ORDER BY name;
      name     | direction | rows | diff 
 --------------+-----------+------+------
- top_arr      | adaptive  |   10 |    0
- top_point    | adaptive  |    5 |    0
- top_residual | adaptive  |   10 |    0
+ top_arr      | none      |   10 |    0
+ top_point    | none      |    5 |    0
+ top_residual | none      |   10 |    0
 (3 rows)
 
 \echo -- runtime Params: custom plans, then generic plans (the adaptive direction, chosen when the query is bound)
@@ -166,20 +166,20 @@ PREPARE p_arr_std(text[], text, text) AS SELECT id FROM mm_docs WHERE random() <
 SELECT hy_dir('EXECUTE p_point(8, ''common'')') AS custom_point, hy_dir('EXECUTE p_range(100, ''mid'')') AS custom_range, hy_dir('EXECUTE p_arr(ARRAY[''t3''], ''name1%'', ''common'')') AS custom_arr;
  custom_point | custom_range | custom_arr 
 --------------+--------------+------------
- adaptive     | adaptive     | adaptive
+ none         | none         | none
 (1 row)
 
 SET plan_cache_mode = force_generic_plan;
 SELECT hy_dir('EXECUTE p_point(8, ''common'')') AS generic_point, hy_dir('EXECUTE p_range(100, ''mid'')') AS generic_range, hy_dir('EXECUTE p_arr(ARRAY[''t3''], ''name1%'', ''common'')') AS generic_arr;
  generic_point | generic_range | generic_arr 
 ---------------+---------------+-------------
- adaptive      | adaptive      | adaptive
+ none          | none          | none
 (1 row)
 
 SELECT hy_run('EXECUTE p_point(8, ''common'')') AS bound_point, hy_run('EXECUTE p_point(8, ''mid'')') AS bound_point_mid, hy_run('EXECUTE p_range(100, ''mid'')') AS bound_rare, hy_run('EXECUTE p_range(2000, ''common'')') AS bound_wide;
- bound_point  | bound_point_mid |  bound_rare  |  bound_wide  
---------------+-----------------+--------------+--------------
- A (adaptive) | A (adaptive)    | A (adaptive) | B (adaptive)
+      bound_point      |    bound_point_mid    |      bound_rare       |    bound_wide     
+-----------------------+-----------------------+-----------------------+-------------------
+ Columnar filter first | Columnar filter first | Columnar filter first | BM25 search first
 (1 row)
 
 SELECT a.args, (hy_cmp(format('EXECUTE p_point%s', a.args), format('EXECUTE p_point_std%s', a.args))).*
@@ -258,7 +258,7 @@ SELECT count(*) AS correlated_diff FROM
 SELECT hy_dir('SELECT a.n, (SELECT count(*) FROM mm_docs WHERE tenant = a.n AND body @@> a.w) FROM mm_args a') AS rescan_direction;
  rescan_direction 
 ------------------
- adaptive
+ none
 (1 row)
 
 \echo -- the tenant EXISTS, said as a key set: small, large (over the push cap), empty and deleted-only sets
@@ -275,19 +275,19 @@ INSERT INTO hy_acl VALUES
 SELECT name, hy_dir(q) AS direction, (hy_same(q)).* FROM hy_acl ORDER BY name;
      name      | direction | rows | diff 
 ---------------+-----------+------+------
- acl_arr       | adaptive  |    5 |    0
- acl_empty     | adaptive  |    0 |    0
+ acl_arr       | none      |    5 |    0
+ acl_empty     | none      |    0 |    0
  acl_large     | none      | 2000 |    0
- acl_mid       | adaptive  |  151 |    0
+ acl_mid       | none      |  151 |    0
  acl_notexists | none      |  399 |    0
- acl_small     | adaptive  |   12 |    0
- acl_two       | adaptive  |   51 |    0
+ acl_small     | none      |   12 |    0
+ acl_two       | none      |   51 |    0
 (7 rows)
 
 SELECT hy_run(q) AS acl_small_bound FROM hy_acl WHERE name = 'acl_small';
- acl_small_bound 
------------------
- A (adaptive)
+    acl_small_bound    
+-----------------------
+ Columnar filter first
 (1 row)
 
 \echo -- the tenant EXISTS keeps its semi join in every plan the hybrid scan is not part of
@@ -339,7 +339,7 @@ PREPARE p_acl_std(int, text) AS SELECT c.id, round(sift.score(c.ctid)::numeric, 
 SELECT hy_dir('EXECUTE p_acl(4, ''common'')') AS custom_direction;
  custom_direction 
 ------------------
- adaptive
+ none
 (1 row)
 
 SELECT a.args, (hy_cmp(format('EXECUTE p_acl%s', a.args), format('EXECUTE p_acl_std%s', a.args))).*
@@ -357,7 +357,7 @@ SET plan_cache_mode = force_generic_plan;
 SELECT hy_dir('EXECUTE p_acl(4, ''common'')') AS generic_direction;
  generic_direction 
 -------------------
- adaptive
+ none
 (1 row)
 
 SELECT a.args, (hy_cmp(format('EXECUTE p_acl%s', a.args), format('EXECUTE p_acl_std%s', a.args))).*
@@ -410,7 +410,7 @@ BEGIN READ ONLY;
 SELECT hy_dir('SELECT id FROM mm_docs WHERE tenant = 8 AND body @@> ''common''') AS read_only_direction;
  read_only_direction 
 ---------------------
- adaptive
+ none
 (1 row)
 
 DECLARE hy_cur SCROLL CURSOR FOR SELECT id FROM mm_docs WHERE tenant = 8 AND tags && ARRAY['t3', 't4'] AND body @@> 'common' ORDER BY id;
@@ -478,11 +478,11 @@ PREPARE hy_cl_std(int) AS SELECT id FROM mm_docs WHERE random() < 2 AND amount <
 SET plan_cache_mode = force_generic_plan;
 SELECT hy_dir('EXECUTE hy_cl(60)') AS direction,
 	hy_prop('EXECUTE hy_cl(60)', 'Granules Skipped')::int > 0 AS skipped_some,
-	hy_prop('EXECUTE hy_cl(60)', 'Granules Seen')::int > 0 AS seen_some,
+	hy_prop('EXECUTE hy_cl(60)', 'Granules Considered')::int > 0 AS seen_some,
 	(hy_cmp('EXECUTE hy_cl(60)', 'EXECUTE hy_cl_std(60)')).*;
  direction | skipped_some | seen_some | rows | diff 
 -----------+--------------+-----------+------+------
- adaptive  | t            | t         | 5940 |    0
+ none      | t            | t         | 5940 |    0
 (1 row)
 
 RESET plan_cache_mode;
@@ -497,9 +497,9 @@ ANALYZE mm_part;
 RESET client_min_messages;
 SELECT hy_dir('SELECT id FROM mm_part WHERE live AND tenant = 8 AND body @@> ''common''') AS implied,
 	hy_dir('SELECT id FROM mm_part WHERE tenant = 8 AND body @@> ''common''') AS not_implied;
- implied  | not_implied 
-----------+-------------
- adaptive | none
+ implied | not_implied 
+---------+-------------
+ none    | none
 (1 row)
 
 SELECT (hy_cmp('SELECT id FROM mm_part WHERE live AND tenant = 8 AND body @@> ''common''', 'SELECT id FROM mm_part WHERE random() < 2 AND live AND tenant = 8 AND body @@> ''common''')).*;

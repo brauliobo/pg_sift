@@ -125,14 +125,15 @@ SELECT n, plan_of(q) AS plan, outcome(q) FROM e_q ORDER BY n;
 SET sift.enable_agg = on;
 SET sift.explain_refusals = on;
 EXPLAIN (COSTS OFF) SELECT grp, avg((p ->> 'score')::float8) FROM e_t, jsonb_array_elements(doc -> 'parts') p WHERE p ->> 'c' = 'a' GROUP BY grp;
-                                QUERY PLAN                                 
----------------------------------------------------------------------------
+                             QUERY PLAN                             
+--------------------------------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: e_t_col
-   Group Keys: grp
-   Pushed Aggregates: avg(((p.value ->> 'score'::text))::double precision)
-   Unnest: lateral columnar
-(5 rows)
+   Strategy: Hashed
+   Group Key: grp
+   Aggregates: avg(((p.value ->> 'score'::text))::double precision)
+   Expansion: Lateral jsonb_array_elements
+(6 rows)
 
 RESET sift.explain_refusals;
 -- rows the snapshot does not see raise nothing: the dirty rows are deleted, their units still hold them

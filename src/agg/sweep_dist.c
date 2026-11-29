@@ -115,9 +115,9 @@ sift_agg_explain_dist_sweep(const SiftAggScanStats *stats, ExplainState *es)
 
 	if (stats->dist_stream_units == 0 || !es->analyze)
 		return;
-	sift_explain_begin(&ln, es, "Distinct");
-	sift_explain_int(&ln, "Distinct Stream Superblocks", NULL, "distinct stream superblocks", stats->dist_stream_units, SIFT_XI_KEEP);
+	sift_explain_begin(&ln, es, "Ordered Distinct");
+	sift_explain_int(&ln, "Superblocks Read In Key Order", NULL, "distinct stream superblocks", stats->dist_stream_units, SIFT_XI_KEEP);
 	sift_explain_end(&ln);
 	if (stats->dist_stream_given_up)
-		ExplainPropertyBool("Distinct Stream Given Up", true, es);
+		ExplainPropertyBool("Ordered Distinct Abandoned", true, es);
 }

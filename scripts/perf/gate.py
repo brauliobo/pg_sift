@@ -34,7 +34,7 @@ TPL_TTL = int(os.environ.get('SIFT_PERF_TPL_TTL', 7200))
 SEED = 1
 JITTER_FLOOR = 250_000
 MIN_WORKER_SHARE, MAX_WORKER_SKEW = 0.50, 0.60
-HEAP_COUNTERS = ('Heap Fetches', 'Heap Verifies', 'Heap Vet Rows', 'Rows Vetted Against The Heap')
+HEAP_COUNTERS = ('Heap Fetches', 'Heap Rechecks', 'Rows Checked Against Heap')
 STOCK = ('SET enable_seqscan = on; SET enable_indexscan = on; SET enable_bitmapscan = on; SET enable_indexonlyscan = on; SET seq_page_cost = 1.0; SET random_page_cost = 4.0; '
          "SET cpu_tuple_cost = 0.01; SET effective_cache_size = '4GB'; SET work_mem = '64MB'; SET jit = off; SET max_parallel_maintenance_workers = 0; SET statement_timeout = '120s'")
 SIFT_ON = 'SET sift.enable_agg = on; SET sift.enable_col_scan = on; SET sift.enable_scan = on'

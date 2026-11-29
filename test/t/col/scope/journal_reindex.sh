@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tap: pooled
 # A REINDEX of the journal index of the pairs is another lineage: the records of the pairs changed before it were in the old one. The summary read of a Format 2.0 scope does not lose them: it
-# patches the members that changed since its stamps in from the pairs (Scope Cube: delta), so it stays the read, with the answers of the join, before and after the REINDEX, after the maintenance
+# patches the members that changed since its stamps in from the pairs (Summary Coverage: Corrected with changes), so it stays the read, with the answers of the join, before and after the REINDEX, after the maintenance
 # and with pairs written later. The index is of Format 2.0 on both runs: a Format 1 index has no scope read of its own.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 plan 7
@@ -24,16 +24,16 @@ sql jr "VACUUM (FREEZE, ANALYZE) ce, cp" >/dev/null || bail "vacuum failed"
 sql jr "CREATE INDEX ce_col ON ce USING sift_col (id, m, d, v) WITH (scope = 't: m -> cp(m, t) max_multiplicity(8)')" >/dev/null || bail "build failed"
 
 JOIN="SELECT count(*), sum(v) FROM ce e JOIN cp p ON p.m = e.m WHERE p.t = 6"
-why() { sql jr "SET max_parallel_workers_per_gather = 0" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) $JOIN" | sed -n 's/^ *Scope Read: //p' | grep . || echo "no scope read"; }
+why() { sql jr "SET max_parallel_workers_per_gather = 0" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) $JOIN" | sed -n 's/^ *Scope Source: //p' | grep . || echo "no scope read"; }
 same() { [[ $(sql jr "$JOIN" | tail -n 1) == $(sql jr "SET sift.enable_agg = off" "$JOIN" | tail -n 1) ]]; }
 
-check "the first build is filled: the read is from the summary ($(why))" test "$(why)" == summary
+check "the first build is filled: the read is from the summary ($(why))" test "$(why)" == "Stored summary"
 sql jr "INSERT INTO cp SELECT m, 6 FROM generate_series(1, 60) m ON CONFLICT DO NOTHING" "DELETE FROM cp WHERE t = 6 AND m > 150" >/dev/null
 sql jr "REINDEX INDEX cp_j" >/dev/null
-check "after pairs changed and a REINDEX of the journal the read is still from the summary ($(why))" test "$(why)" == summary
+check "after pairs changed and a REINDEX of the journal the read is still from the summary ($(why))" test "$(why)" == "Stored summary"
 check "... and its answer is the join's" same
 sql jr "VACUUM ce" "SELECT sift.maintain('ce_col')" >/dev/null
-check "after the maintenance the read is from the summary ($(why))" test "$(why)" == summary
+check "after the maintenance the read is from the summary ($(why))" test "$(why)" == "Stored summary"
 check "... with the same answer as the join" same
 sql jr "INSERT INTO cp SELECT 201 + i, 6 FROM generate_series(1, 5) i" >/dev/null
 check "a pair written after it is patched into the read, which is the join's" same

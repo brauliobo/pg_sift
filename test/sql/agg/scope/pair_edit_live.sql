@@ -24,8 +24,8 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		plan := plan || l;
-		IF l LIKE '%Scope Read: %' THEN read := split_part(trim(substr(l, position('Scope Read: ' in l) + 12)), ' (', 1); END IF;
-		IF l LIKE '%Scope Cube: %' THEN cube := trim(substr(l, position('Scope Cube: ' in l) + 12)); END IF;
+		IF l LIKE '%Scope Source: %' THEN read := split_part(trim(substr(l, position('Scope Source: ' in l) + 14)), ' (', 1); END IF;
+		IF l LIKE '%Summary Coverage: %' THEN cube := trim(substr(l, position('Summary Coverage: ' in l) + 12)); END IF;
 	END LOOP;
 	EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO a;
 	SET LOCAL sift.enable_agg = off;

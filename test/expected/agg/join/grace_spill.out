@@ -24,7 +24,7 @@ DECLARE p json;
 BEGIN
 	SET LOCAL sift.agg_force = on;
 	EXECUTE format('EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, FORMAT JSON) SELECT d.cls, count(*), sum(f.amount) FROM gs_f%s f JOIN gs_d%s d ON d.id = f.k GROUP BY d.cls', n, n) INTO p;
-	RETURN (SELECT (m[1])::bigint FROM regexp_matches(p::text, '"Spilled Bytes": (\d+)') m);
+	RETURN (SELECT (m[1])::bigint FROM regexp_matches(p::text, '"Spill Bytes": (\d+)') m);
 END $$;
 SELECT s1 > 0 AS spilled, s4 <= s1 * 4.5 AS linear FROM (SELECT gs_spilled(32768) s1, gs_spilled(131072) s4) x;
  spilled | linear 

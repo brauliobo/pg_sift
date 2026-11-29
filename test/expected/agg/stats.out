@@ -26,7 +26,7 @@ BEGIN
 		('units', stat('units') = (g->>'Scanned')::int),
 		('units_pruned', stat('units_pruned_zone') + stat('units_pruned_set') + stat('units_pruned_search') = (g->>'Pruned By Zone Map')::int + (g->>'Pruned By Skip Index')::int),
 		('units_pruned_set', stat('units_pruned_set') = (g->>'Pruned By Skip Index')::int),
-		('units_preagg', stat('units_preagg') = (g->>'Answered By Pre-aggregate')::int),
+		('units_preagg', stat('units_preagg') = (g->>'Answered From Stored Aggregates')::int),
 		('rows_decoded', (stat('rows_decoded') > 0) = ((g->>'Scanned')::int > 0)),
 		('workers_launched', stat('workers_launched') = coalesce((jsonb_path_query_first(p, 'strict $.** ? (exists(@."Workers Launched"))')->>'Workers Launched')::int, 0));
 END $$;

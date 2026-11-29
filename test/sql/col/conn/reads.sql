@@ -25,9 +25,9 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	same := a = b;
 	scans := coalesce((SELECT string_agg(DISTINCT v #>> '{}', ' ' ORDER BY v #>> '{}') FROM jsonb_path_query(p, '$.**."Index"') v), 'none');
-	leaf_reads := coalesce(jsonb_path_query_first(p, '$.**."Parent Leaf Reads"')::text::int, 0);
+	leaf_reads := coalesce(jsonb_path_query_first(p, '$.**."Parent Index Leaf Reads"')::text::int, 0);
 	heap_fetches := coalesce(jsonb_path_query_first(p, '$.**."Parent Heap Fetches"')::text::int, 0);
-	proofs := coalesce(jsonb_path_query_first(p, '$.**."Found Proofs"')::text::int, 0);
+	proofs := coalesce(jsonb_path_query_first(p, '$.**."Lookup Existence Proofs"')::text::int, 0);
 	parent_index := jsonb_path_exists(p, '$.** ? (@."Index Name" == "dim_col" && exists(@."Index Cond") && @."Actual Loops" > 0)');
 END $$;
 

@@ -316,8 +316,8 @@ typedef struct SiftAggSpec
 	Oid			aff_type;
 	int64		aff_lo;
 	int64		aff_hi;
-	char	   *topn_desc;		/* EXPLAIN of a row Top-N: its sort keys */
-	char	   *agg_desc;		/* its aggregates of the whole set (NULL: none) */
+	List	   *topn_desc;		/* EXPLAIN of a row Top-N: its sort keys */
+	List	   *agg_desc;		/* its aggregates of the whole set (NULL: none) */
 	const char *serial_because;	/* EXPLAIN VERBOSE: the rule that keeps the scan in one process while the session allows workers (NULL: none) */
 	List	   *gen_written;	/* the planner's: the Aggrefs of genref as the statement writes them, which a reason names (not packed) */
 	double		key_share;		/* the planner's: the share of the rows a join keeps by the key the parts are sorted by first (sift_agg_join_key_share), with key_runs keys; key_runs 0: none (not packed) */

@@ -267,10 +267,12 @@ init_quals(HybridState *st, CustomScan *cs)
 				exists_forms = lappend(exists_forms, q);
 				break;
 			case SHQ_STD:
+				st->pushed_quals = lappend(st->pushed_quals, q);
 				heap_forms = lappend(heap_forms, map_var((Node *) q, &to_heap));
 				st->std_quals = lappend(st->std_quals, map_var((Node *) q, &to_index));
 				break;
 			default:
+				st->pushed_quals = lappend(st->pushed_quals, q);
 				heap_forms = lappend(heap_forms, map_var((Node *) q, &to_heap));
 				SIFT_INVARIANT(!st->is_table, "sift: a sift_table takes only standard quals in a hybrid scan");
 				st->ext = lappend(st->ext, sift_hybrid_ext_init(&st->css.ss.ps, &hq, q, sift_col_rel(st->store_index)->first[hq.col + 1]));

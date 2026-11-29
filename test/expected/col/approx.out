@@ -177,28 +177,28 @@ DECLARE l text;
 BEGIN
   SET LOCAL sift.agg_force = on;
   FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-    IF l ~ '^\s+(Pushed Aggregates|Granules):' THEN RETURN QUERY SELECT trim(l); END IF;
+    IF l ~ '^\s+(Aggregates|Granules):' THEN RETURN QUERY SELECT trim(l); END IF;
   END LOOP;
 END $$;
 SELECT * FROM ap_explain('SELECT sift.approx_count_distinct(b) FROM ap');
-                           line                            
------------------------------------------------------------
- Pushed Aggregates: sift.approx_count_distinct(ap.b)
- Granules: scanned=0 pruned_zone=0 pruned_skip=0 preagg=34
+                                                 line                                                  
+-------------------------------------------------------------------------------------------------------
+ Aggregates: sift.approx_count_distinct(ap.b)
+ Granules: 0 scanned, 0 pruned by zone map, 0 pruned by skip index, 34 answered from stored aggregates
 (2 rows)
 
 SELECT * FROM ap_explain('SELECT sift.approx_count_distinct(b) FROM ap_off');
-                          line                           
----------------------------------------------------------
- Pushed Aggregates: sift.approx_count_distinct(ap_off.b)
- Granules: scanned=34 pruned_zone=0 pruned_skip=0
+                                line                                
+--------------------------------------------------------------------
+ Aggregates: sift.approx_count_distinct(ap_off.b)
+ Granules: 34 scanned, 0 pruned by zone map, 0 pruned by skip index
 (2 rows)
 
 SELECT * FROM ap_explain('SELECT sift.approx_count_distinct(id) FROM ap');
-                         line                         
-------------------------------------------------------
- Pushed Aggregates: sift.approx_count_distinct(ap.id)
- Granules: scanned=34 pruned_zone=0 pruned_skip=0
+                                line                                
+--------------------------------------------------------------------
+ Aggregates: sift.approx_count_distinct(ap.id)
+ Granules: 34 scanned, 0 pruned by zone map, 0 pruned by skip index
 (2 rows)
 
 SELECT slug FROM sift.explain_why('SELECT sift.approx_count_distinct(id) FROM ap') WHERE arm = 'single';
@@ -219,18 +219,18 @@ SELECT ap_rows('SELECT sift.approx_count_distinct(b), sift.approx_count_distinct
 (1 row)
 
 SELECT * FROM ap_explain('SELECT sift.approx_count_distinct(b) FROM ap');
-                        line                         
------------------------------------------------------
- Pushed Aggregates: sift.approx_count_distinct(ap.b)
- Granules: scanned=53 pruned_zone=0 pruned_skip=0
+                                line                                
+--------------------------------------------------------------------
+ Aggregates: sift.approx_count_distinct(ap.b)
+ Granules: 53 scanned, 0 pruned by zone map, 0 pruned by skip index
 (2 rows)
 
 VACUUM (FREEZE) ap;
 SELECT * FROM ap_explain('SELECT sift.approx_count_distinct(b) FROM ap');
-                           line                            
------------------------------------------------------------
- Pushed Aggregates: sift.approx_count_distinct(ap.b)
- Granules: scanned=34 pruned_zone=0 pruned_skip=0 preagg=2
+                                                 line                                                  
+-------------------------------------------------------------------------------------------------------
+ Aggregates: sift.approx_count_distinct(ap.b)
+ Granules: 34 scanned, 0 pruned by zone map, 0 pruned by skip index, 2 answered from stored aggregates
 (2 rows)
 
 SELECT ap_rows('SELECT sift.approx_count_distinct(b), sift.approx_count_distinct(t), count(DISTINCT b) FROM ap', true, true)
@@ -277,10 +277,10 @@ SELECT ap_rows('SELECT sift.approx_count_distinct(u), count(*) FROM ap_exc', tru
 (1 row)
 
 SELECT * FROM ap_explain('SELECT sift.approx_count_distinct(u) FROM ap_exc');
-                           line                           
-----------------------------------------------------------
- Pushed Aggregates: sift.approx_count_distinct(ap_exc.u)
- Granules: scanned=0 pruned_zone=0 pruned_skip=0 preagg=2
+                                                 line                                                 
+------------------------------------------------------------------------------------------------------
+ Aggregates: sift.approx_count_distinct(ap_exc.u)
+ Granules: 0 scanned, 0 pruned by zone map, 0 pruned by skip index, 2 answered from stored aggregates
 (2 rows)
 
 -- the option checks: a column that cannot be hashed the way PostgreSQL does, a name that is not a column, a key_columns leaf

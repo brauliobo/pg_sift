@@ -19,7 +19,7 @@ LIMIT 10;
 ```
 
 - **One key per index:** Index a `text` column or an immutable expression (`coalesce(title, '') || ' ' || coalesce(body, '')`). `NULL` values are skipped.
-- **`INCLUDE (col1, ...)` (up to 8 scalar columns):** Stores `boolean`, `smallint`, `integer`, `bigint`, `date`, `timestamp`, and `timestamptz` columns inside the BM25 segment with per-superblock min/max bounds. The ranker skips entire superblocks outside the filter range and drops non-matching documents before scoring (`EXPLAIN` shows `Include Tests: N`). Supported on heap tables.
+- **`INCLUDE (col1, ...)` (up to 8 scalar columns):** Stores `boolean`, `smallint`, `integer`, `bigint`, `date`, `timestamp`, and `timestamptz` columns inside the BM25 segment with per-superblock min/max bounds. The ranker skips entire superblocks outside the filter range and drops non-matching documents before scoring (`EXPLAIN` shows `Included-Column and Join Tests: N`). Supported on heap tables.
 - **Filter pushdown (`sift.filter_pushdown = on`):** For columns indexed by separate B-tree, BRIN, or GIN indexes, the planner builds a bitmap mask and feeds it into the ranked scan when cheaper than post-filtering (`off`, `on`, or `force`).
 - **Index-only `count(*)`:** `SELECT count(*) FROM docs WHERE body @@> 'wireless';` runs as a `Sift BM25 Count` scan without heap fetches (gated by `sift.enable_scan`).
 

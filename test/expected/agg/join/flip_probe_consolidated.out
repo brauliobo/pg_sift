@@ -114,11 +114,11 @@ FROM (VALUES
 	('sum per region', 'SELECT p.region, count(c.id), sum(c.v) FROM cf_parent p LEFT JOIN cf_child c ON c.parent_id = p.id GROUP BY p.region ORDER BY 1'),
 	('whole row of the child', 'SELECT p.region, count(c) AS c, count(*) AS s FROM cf_parent p LEFT JOIN cf_child c ON c.parent_id = p.id AND c.v = 3 GROUP BY p.region ORDER BY 1')
 ) q (name, sql) ORDER BY q.name;
-          name          |               lookup                | equals_native 
-------------------------+-------------------------------------+---------------
- count per parent       | Lookup Joins: cf_parent (preserved) | t
- sum per region         | Lookup Joins: cf_parent (preserved) | t
- whole row of the child | Lookup Joins: cf_child (left)       | t
+          name          |           lookup            | equals_native 
+------------------------+-----------------------------+---------------
+ count per parent       | Lookup Joins: p (preserved) | t
+ sum per region         | Lookup Joins: p (preserved) | t
+ whole row of the child | Lookup Joins: c (left)      | t
 (3 rows)
 
 DROP FUNCTION joins(text), answer(text, bool);
@@ -487,7 +487,7 @@ CREATE FUNCTION partial_check(q text) RETURNS TABLE (preserved bool, rows_same b
 $$ DECLARE l text; plan text := ''; a text; b text;
 BEGIN
   FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP plan := plan || l || E'\n'; END LOOP;
-  preserved := plan LIKE '%Lookup Joins: lp_kinds (preserved), lp_regions (preserved)%';
+  preserved := plan LIKE '%Lookup Joins: k (preserved), r (preserved)%';
   PERFORM set_config('sift.enable_agg', 'on', true);
   EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO a;
   PERFORM set_config('sift.enable_agg', 'off', true);

@@ -12,9 +12,11 @@
 #include "access/tableam.h"
 #include "commands/explain.h"
 #include "miscadmin.h"
+#include "nodes/makefuncs.h"
 #include "utils/builtins.h"
 #include "utils/date.h"
 #include "utils/memutils.h"
+#include "utils/ruleutils.h"
 #include "utils/uuid.h"
 
 #include "agg/hybrid/state.h"
@@ -529,42 +531,52 @@ hybrid_end(CustomScanState *node)
 	sift_hybrid_close(st);
 }
 
+void
+sift_hybrid_explain_strategy(const HybridState *st, List *ancestors, ExplainState *es)
+{
+	const char *strategy = sift_hybrid_dir_name(st->dir);
+
+	if (strategy != NULL && (!st->adaptive || st->resolved))
+		ExplainPropertyText("Search Strategy", strategy, es);
+	if (st->adaptive)
+		ExplainPropertyBool("Adaptive Strategy", true, es);
+	if (st->point)
+		ExplainPropertyText("Columnar Access", "Point lookup", es);
+	ExplainPropertyText("Columnar Source", st->is_table ? "sift_table" : "sift_col", es);
+	if (st->pushed_quals != NIL)
+	{
+		List	   *context = set_deparse_context_plan(es->deparse_cxt, st->css.ss.ps.plan, ancestors);
+		Node	   *qual = (Node *) make_ands_explicit(st->pushed_quals);
+
+		ExplainPropertyText("Pushed Filter", deparse_expression(qual, context, false, false), es);
+	}
+}
+
 static void
 hybrid_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 {
 	HybridState *st = (HybridState *) node;
 	const SiftHybridStats *s = st->started && st->run ? &st->run->stats : &st->stats;
 
-	ExplainPropertyText("Hybrid Direction", st->adaptive ? (st->resolved ? psprintf("%s%s (adaptive)", sift_hybrid_dir_name(st->dir), st->point ? " point" : "") : "adaptive") : sift_hybrid_dir_name(st->dir), es);
-	ExplainPropertyText("Hybrid Store", st->is_table ? "sift_table" : "sift_col", es);
-	if (st->ext != NIL)
-	{
-		StringInfoData buf;
-		static const char *const names[] = {"", "IPREFIX", "IEQ", "ARR_OVERLAP", "ARR_CONTAINS", "CARD", "NE"};
-
-		initStringInfo(&buf);
-		foreach_ptr(SiftHybExt, e, st->ext)
-			appendStringInfo(&buf, "%s%s", buf.len > 0 ? ", " : "", names[e->qual.kind]);
-		ExplainPropertyText("Extended Predicates", buf.data, es);
-	}
+	sift_hybrid_explain_strategy(st, ancestors, es);
 	if (!es->analyze)
 		return;
-	ExplainPropertyInteger("Bridge Chunks", NULL, s->chunks, es);
-	ExplainPropertyInteger("Bridge TIDs", NULL, s->bridge_tids, es);
-	ExplainPropertyInteger("Bridge Exact Pages", NULL, s->pages_exact, es);
-	ExplainPropertyInteger("Bridge Lossy Pages", NULL, s->pages_lossy, es);
+	ExplainPropertyInteger("Candidate Row Batches", NULL, s->chunks, es);
+	ExplainPropertyInteger("Candidate Tuple IDs", NULL, s->bridge_tids, es);
+	ExplainPropertyInteger("Exact Candidate Pages", NULL, s->pages_exact, es);
+	ExplainPropertyInteger("Lossy Candidate Pages", NULL, s->pages_lossy, es);
 	ExplainPropertyInteger("Granules Skipped", NULL, s->granules_skipped, es);
-	ExplainPropertyInteger("Granules Seen", NULL, s->granules_seen, es);
+	ExplainPropertyInteger("Granules Considered", NULL, s->granules_seen, es);
 	if (st->parts_skipped > 0)
-		ExplainPropertyInteger("Parts Skipped", NULL, st->parts_skipped, es);
+		ExplainPropertyInteger("Storage Parts Skipped", NULL, st->parts_skipped, es);
 	ExplainPropertyInteger("Rows Probed", NULL, s->rows_probed, es);
-	ExplainPropertyInteger("Rows Emitted", NULL, st->point ? st->point_verifies : st->dir == SIFT_HYB_BM25_TO_COL ? s->rows_emitted : s->zero_heap_rows + s->heap_verifies, es);
+	ExplainPropertyInteger("Rows Returned", NULL, st->point ? st->point_verifies : st->dir == SIFT_HYB_BM25_TO_COL ? s->rows_emitted : s->zero_heap_rows + s->heap_verifies, es);
 	if (st->dir == SIFT_HYB_COL_TO_BM25)
 	{
-		ExplainPropertyBool("Bridge Point", s->point, es);
-		ExplainPropertyBool("Bridge Empty", s->empty, es);
-		ExplainPropertyInteger("Heap Verifies", NULL, s->heap_verifies, es);
-		ExplainPropertyInteger("Lossy Rechecks", NULL, s->lossy_rechecks, es);
+		ExplainPropertyBool("Candidate Point Lookup", s->point, es);
+		ExplainPropertyBool("Empty Candidate Set", s->empty, es);
+		ExplainPropertyInteger("Heap Rechecks", NULL, s->heap_verifies, es);
+		ExplainPropertyInteger("Lossy Candidate Rechecks", NULL, s->lossy_rechecks, es);
 	}
 }
 

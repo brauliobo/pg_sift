@@ -1,5 +1,5 @@
 -- The journal of the via relation of a scope of two paths tags each record with the group of its row, so that a read of some keys is not charged for the memberships that changed in the groups
--- of others: the scope summary reads with the changes since it (Scope Cube: delta) only the keys whose groups changed. The groups of a key are those the joined relation lists for it now and those
+-- of others: the scope summary reads with the changes since it (Summary Coverage: Corrected with changes) only the keys whose groups changed. The groups of a key are those the joined relation lists for it now and those
 -- its journal says changed since the summary (a group granted to the key and then left changes the dim_a_id values of the key as the grant does). A journal made before the scope (an older one, of
 -- no tags) is tagged by the scope index that finds it. Table-driven: each state (they accumulate) read for each key: the rows are the join's, and the keys read with the delta cube are those whose
 -- pairs changed. Counts only, no timings.
@@ -43,7 +43,7 @@ CREATE INDEX facts_col ON facts USING sift_col (id, dim_a_id, created_at, amount
 	WITH (scope = 'tenant_id: dim_a_id -> grants(dim_a_id, tenant_id) | grants(group_id, tenant_id) via memberships(group_id, dim_a_id)');
 VACUUM (FREEZE, ANALYZE) facts;
 
--- one read of the key: the rows against the heap, the Scope Read and the Scope Cube of the node
+-- one read of the key: the rows against the heap, the Scope Source and the Summary Coverage of the node
 CREATE FUNCTION read_key(k int8, OUT same boolean, OUT route text, OUT cube text) LANGUAGE plpgsql AS $$
 DECLARE
 	q text := format('SELECT count(*), sum(amount) FROM facts f JOIN pair_oracle o ON o.member = f.dim_a_id WHERE o.tenant_id = %s', k);
@@ -58,14 +58,14 @@ BEGIN
 	EXECUTE 'SELECT json_agg(t)::text FROM (' || q || ') t' INTO b;
 	SET LOCAL sift.enable_agg = on;
 	same := a = b;
-	route := jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}';
-	cube := jsonb_path_query_first(p, '$.**."Scope Cube"') #>> '{}';
+	route := jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}';
+	cube := jsonb_path_query_first(p, '$.**."Summary Coverage"') #>> '{}';
 END $$;
 
--- the line of a state: the rows are the join's and every read of the keys 1..6 is a scope read; the Scope Cube of each key (d: delta, c: clean)
+-- the line of a state: the rows are the join's and every read of the keys 1..6 is a scope read; the Summary Coverage of each key (d: delta, c: clean)
 CREATE FUNCTION state_line(OUT same boolean, OUT scope boolean, OUT cubes text) LANGUAGE plpgsql AS $$
 BEGIN
-	SELECT bool_and(r.same), bool_and(r.route IS NOT NULL), string_agg(CASE r.cube WHEN 'delta' THEN 'd' WHEN 'clean' THEN 'c' ELSE '-' END, '' ORDER BY k.k) INTO same, scope, cubes
+	SELECT bool_and(r.same), bool_and(r.route IS NOT NULL), string_agg(CASE r.cube WHEN 'Corrected with changes' THEN 'd' WHEN 'Current' THEN 'c' ELSE '-' END, '' ORDER BY k.k) INTO same, scope, cubes
 	FROM generate_series(1, 6) k(k), LATERAL read_key(k.k) r;
 END $$;
 

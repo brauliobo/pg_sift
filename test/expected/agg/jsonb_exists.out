@@ -35,7 +35,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		plan := plan || l;
-		IF l LIKE '%Rows Vetted Against The Heap: %' THEN vetted := trim(substr(l, position('Heap: ' in l) + 6)); END IF;
+		IF l LIKE '%Rows Checked Against Heap: %' THEN vetted := trim(substr(l, position('Heap: ' in l) + 6)); END IF;
 		IF l ~ 'Seq Scan|Bitmap Heap Scan' AND l NOT LIKE '%never executed%' THEN scans := scans + 1; END IF;
 	END LOOP;
 	EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO a;

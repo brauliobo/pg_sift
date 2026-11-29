@@ -195,7 +195,7 @@ never this file.
 - Every row has a sample query. A `true` query is a self-check (same result as the normal plan inside a transaction, with a second
   session writing, at several worker counts, a catalog or a setting); a few run on a second cluster (a hot standby, a logical publisher).
 
-To see what a query does: `EXPLAIN (COSTS OFF) <query>`; a `Sift aggregate provider` with `Pushed Aggregates`, `Group Keys` and `Lookup Joins`
+To see what a query does: `EXPLAIN (COSTS OFF) <query>`; a `Sift aggregate provider` with `Aggregates`, `Group Key` and `Lookup Joins`
 lines is the column index at work, `Sift BM25 Search` / `Sift BM25 Count` is the BM25 index, anything else is the normal plan.
 
 EOF
@@ -463,7 +463,7 @@ pct() {
 			log "variant matrices on $base"
 			SIFT_TMP=$out/base SIFT_ROOT=$root SIFT_PORT=$port "$REPO/scripts/pgtest.sh" start >/dev/null
 			SIFT_TMP=$out/base SIFT_PORT=$port "$REPO/scripts/coldiff.sh" --format release --suite fixtures --scenarios none --variants on --capability --fixture-rows 1500 --keep >"$out/coldiff-base.log" 2>&1 || true
-			SIFT_TMP=$out/base SIFT_PORT=$port "$m" run --format release --out "$out/base.tsv" --from "$out/matrix.json" --by-design "$out/tip.tsv" --fixtures sift_coldiff_fix || true
+			SIFT_MATRIX_BASELINE=1 SIFT_TMP=$out/base SIFT_PORT=$port "$m" run --format release --out "$out/base.tsv" --from "$out/matrix.json" --by-design "$out/tip.tsv" --fixtures sift_coldiff_fix || true
 			SIFT_TMP=$out/base SIFT_ROOT=$root SIFT_PORT=$port "$REPO/scripts/pgtest.sh" destroy >/dev/null || true
 			"$m" tsv "$out/base.tsv" --build "$base" >"$rows"
 		fi

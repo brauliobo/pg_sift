@@ -44,7 +44,7 @@ BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		pushed := pushed OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
 		IF l ~ 'Join Key Filters: (\d+)' THEN filters := ' key filters ' || substring(l from 'Join Key Filters: (\d+)'); END IF;
-		IF l ~ 'pruned_(zone|skip)=[1-9]' THEN pruned := ' units pruned'; END IF;
+		IF l ~ '[1-9][0-9]* pruned by (zone map|skip index)' THEN pruned := ' units pruned'; END IF;
 		IF l ~ 'Workers Launched: [1-9]' THEN workers := ' with workers'; END IF;
 	END LOOP;
 	RETURN CASE WHEN pushed THEN 'SiftAgg' || workers || filters || pruned ELSE 'normal' END;

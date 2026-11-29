@@ -42,7 +42,7 @@ BEGIN
 	PERFORM iv_mode(false, 0);
 	EXECUTE 'CREATE TEMP TABLE iv_b AS SELECT row_number() OVER () AS pos, row_to_json(x)::text AS r FROM (' || q || ') x';
 	SELECT count(*) INTO n FROM ((SELECT pos, r FROM iv_a EXCEPT ALL SELECT pos, r FROM iv_b) UNION ALL (SELECT pos, r FROM iv_b EXCEPT ALL SELECT pos, r FROM iv_a)) d;
-	RETURN CASE WHEN n = 0 THEN 'same' ELSE 'DIFFERENT' END || CASE WHEN plan ~ 'Top-N: ' THEN '+topn' ELSE '' END || ' ' || (SELECT count(*) FROM iv_b);
+	RETURN CASE WHEN n = 0 THEN 'same' ELSE 'DIFFERENT' END || CASE WHEN plan ~ 'Row Bound: ' THEN '+topn' ELSE '' END || ' ' || (SELECT count(*) FROM iv_b);
 END $$;
 
 CREATE TABLE iv_q (tag text PRIMARY KEY, q text NOT NULL);

@@ -16,14 +16,15 @@ BEGIN;
 INSERT INTO we VALUES (500000, 1, 1);
 ROLLBACK;
 EXPLAIN (COSTS OFF) SELECT g, count(*) FROM we WHERE g < 3 GROUP BY g;
-          QUERY PLAN           
--------------------------------
+          QUERY PLAN          
+------------------------------
  Custom Scan (Sift Aggregate)
    Index: we_col
-   Filters: (g < 3)
-   Group Keys: g
-   Pushed Aggregates: count(*)
-(5 rows)
+   Pushed Filter: (g < 3)
+   Strategy: Hashed
+   Group Key: g
+   Aggregates: count(*)
+(6 rows)
 
 SELECT g, count(*), sum(v) FROM we WHERE g < 3 GROUP BY g ORDER BY g;
  g | count |   sum    

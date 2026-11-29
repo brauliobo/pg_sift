@@ -94,8 +94,8 @@ BEGIN
 		plan := plan || l || E'\n';
 	END LOOP;
 	IF plan ~ 'Scope Index: ' THEN
-		keys := substring(plan from 'Scope Keys: ([^\n]*)');
-		RETURN 'scope read, ' || keys || ' keys' || CASE WHEN keys = '1' THEN '' ELSE ', ' || substring(plan from 'Scope Semantics: ([^\n]*)') END;
+		keys := substring(plan from 'Scope Key Count: ([^\n]*)');
+		RETURN 'scope read, ' || keys || ' keys' || CASE WHEN keys = '1' THEN '' ELSE ', ' || substring(plan from 'Scope Row Matching: ([^\n]*)') END;
 	END IF;
 	SELECT regexp_replace(reason, '^.*the join runs as written \((.*)\)$', '\1') INTO r FROM sift.explain_why(q) WHERE arm = 'scope';
 	RETURN CASE WHEN r IS NOT NULL THEN 'join, ' || r WHEN plan ~ 'Lookup Joins' THEN 'join' WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'SiftAgg' ELSE 'normal plan' END;

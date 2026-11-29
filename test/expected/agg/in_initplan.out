@@ -18,7 +18,7 @@ CREATE FUNCTION ia_points(q text) RETURNS int LANGUAGE plpgsql SET sift.enable_a
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		IF l ~ 'from point directory \((\d+) rows\)' THEN RETURN substring(l from 'from point directory \((\d+) rows\)')::int; END IF;
+		IF l ~ '(\d+) rows from point lookups' THEN RETURN substring(l from '(\d+) rows from point lookups')::int; END IF;
 	END LOOP;
 	RETURN 0;
 END $$;

@@ -57,7 +57,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE format('SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)::text), ''[]'') FROM (%s) r', q) INTO b;
 	SET LOCAL sift.enable_agg = on;
-	RETURN (CASE WHEN a = b THEN 'same' ELSE 'DIFFERENT' END) || ' ' || (CASE WHEN plan ~ 'Scope Read: (summary|ring)' THEN 'summary' WHEN plan ~ 'Custom Scan \(Sift Scope (Scan|Summary)\)' THEN 'join' ELSE 'other' END);
+	RETURN (CASE WHEN a = b THEN 'same' ELSE 'DIFFERENT' END) || ' ' || (CASE WHEN plan ~ 'Scope Source: Stored (summary|Top-N)' THEN 'summary' WHEN plan ~ 'Custom Scan \(Sift Scope (Scan|Summary)\)' THEN 'join' ELSE 'other' END);
 END $$;
 
 -- every shape of statement over a member type: the keys 0 to 9 and 99 by value, the group by the key, an IN list, a key no pair has, the newest rows

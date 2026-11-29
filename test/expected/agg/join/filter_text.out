@@ -58,21 +58,21 @@ SELECT * FROM same($$SELECT grp, count(*) AS n, sum(amount) AS s FROM ev WHERE b
 (1 row)
 
 SELECT * FROM same($$SELECT k.w, count(*) AS n, sum(amount) AS s FROM ev JOIN ks k ON k.k = ev.body GROUP BY 1$$);
-    plan     | result_rows | vs_normal_plan 
--------------+-------------+----------------
- SiftAgg: ks |           5 |              0
+    plan    | result_rows | vs_normal_plan 
+------------+-------------+----------------
+ SiftAgg: k |           5 |              0
 (1 row)
 
 SELECT * FROM same($$SELECT count(*) AS n FROM ev WHERE EXISTS (SELECT 1 FROM ks k WHERE k.k = ev.body AND k.w > 6)$$);
-        plan        | result_rows | vs_normal_plan 
---------------------+-------------+----------------
- SiftAgg: ks (semi) |           1 |              0
+       plan        | result_rows | vs_normal_plan 
+-------------------+-------------+----------------
+ SiftAgg: k (semi) |           1 |              0
 (1 row)
 
 SELECT * FROM same($$SELECT grp, count(*) AS n FROM ev JOIN ks k ON k.k = ev.body WHERE ev.amount < 500 GROUP BY 1$$);
-    plan     | result_rows | vs_normal_plan 
--------------+-------------+----------------
- SiftAgg: ks |           7 |              0
+    plan    | result_rows | vs_normal_plan 
+------------+-------------+----------------
+ SiftAgg: k |           7 |              0
 (1 row)
 
 -- the key that is one string, the strings that share the prefix, the empty string and the NULL key
@@ -108,9 +108,9 @@ SELECT * FROM same($$SELECT grp, count(*) AS n FROM ev WHERE mb IN (SELECT k FRO
 (1 row)
 
 SELECT * FROM same($$SELECT k.k, count(*) AS n FROM ev JOIN ktag k ON k.k = ev.tag GROUP BY 1$$);
-     plan      | result_rows | vs_normal_plan 
----------------+-------------+----------------
- SiftAgg: ktag |           2 |              0
+    plan    | result_rows | vs_normal_plan 
+------------+-------------+----------------
+ SiftAgg: k |           2 |              0
 (1 row)
 
 SELECT * FROM same($$SELECT count(*) AS n FROM ev WHERE tag IN (SELECT k FROM ktag)$$);
@@ -153,15 +153,15 @@ SELECT * FROM same($$SELECT count(*) AS n FROM ev WHERE body IN (SELECT k FROM k
 
 -- a LEFT join and an anti join keep the tuples without a match
 SELECT * FROM same($$SELECT k.w, count(*) AS n FROM ev LEFT JOIN ks k ON k.k = ev.body GROUP BY 1$$);
-        plan        | result_rows | vs_normal_plan 
---------------------+-------------+----------------
- SiftAgg: ks (left) |           6 |              0
+       plan        | result_rows | vs_normal_plan 
+-------------------+-------------+----------------
+ SiftAgg: k (left) |           6 |              0
 (1 row)
 
 SELECT * FROM same($$SELECT count(*) AS n FROM ev WHERE NOT EXISTS (SELECT 1 FROM ks k WHERE k.k = ev.body)$$);
-        plan        | result_rows | vs_normal_plan 
---------------------+-------------+----------------
- SiftAgg: ks (anti) |           1 |              0
+       plan        | result_rows | vs_normal_plan 
+-------------------+-------------+----------------
+ SiftAgg: k (anti) |           1 |              0
 (1 row)
 
 SELECT * FROM same($$SELECT count(*) AS n FROM ev WHERE body NOT IN (SELECT k FROM ks WHERE k IS NOT NULL)$$);
@@ -173,15 +173,15 @@ SELECT * FROM same($$SELECT count(*) AS n FROM ev WHERE body NOT IN (SELECT k FR
 -- a nondeterministic collation compares by more than bytes
 CREATE COLLATION ci_nd (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
 SELECT * FROM same($$SELECT count(*) AS n FROM ev JOIN ks k ON k.k COLLATE ci_nd = ev.body COLLATE ci_nd$$);
-    plan     | result_rows | vs_normal_plan 
--------------+-------------+----------------
- SiftAgg: ks |           1 |              0
+    plan    | result_rows | vs_normal_plan 
+------------+-------------+----------------
+ SiftAgg: k |           1 |              0
 (1 row)
 
 SELECT * FROM same($$SELECT count(*) AS n FROM ev JOIN ktag k ON k.k COLLATE ci_nd = ev.tag COLLATE ci_nd$$);
-     plan      | result_rows | vs_normal_plan 
----------------+-------------+----------------
- SiftAgg: ktag |           1 |              0
+    plan    | result_rows | vs_normal_plan 
+------------+-------------+----------------
+ SiftAgg: k |           1 |              0
 (1 row)
 
 -- allow a lookup with workers
@@ -204,9 +204,9 @@ SELECT * FROM same($$SELECT grp, count(*) AS n, sum(amount) AS s FROM ev WHERE b
 (1 row)
 
 SELECT * FROM same($$SELECT k.w, count(*) AS n FROM ev JOIN ks k ON k.k = ev.body GROUP BY 1$$);
-    plan     | result_rows | vs_normal_plan 
--------------+-------------+----------------
- SiftAgg: ks |           5 |              0
+    plan    | result_rows | vs_normal_plan 
+------------+-------------+----------------
+ SiftAgg: k |           5 |              0
 (1 row)
 
 VACUUM ev;

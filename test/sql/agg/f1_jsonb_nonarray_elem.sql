@@ -44,7 +44,7 @@ BEGIN
 	EXECUTE format('SELECT coalesce(string_agg(r::text, E''\n'' ORDER BY r::text), '''') FROM (%s) r', q) INTO y;
 	SET LOCAL sift.enable_agg = on;
 	node := coalesce((regexp_match(p, 'Custom Scan \((Sift [^)]+)\)'))[1], 'none');
-	unnest := coalesce((regexp_match(p, 'Unnest: ([a-z ]+)'))[1], '-');
+	unnest := coalesce((regexp_match(p, 'Expansion: ([a-z ]+)'))[1], '-');
 	same := x = y;
 	RETURN NEXT;
 END $$;

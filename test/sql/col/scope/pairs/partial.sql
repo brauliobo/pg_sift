@@ -29,7 +29,7 @@ BEGIN
 	FOR k IN 1..21 LOOP
 		q := format('SELECT count(*) c, coalesce(sum(amount), 0) s FROM facts f JOIN memberships m ON m.dim_a_id = f.dim_a_id WHERE m.group_id = %s AND m.deleted_at IS NULL', k);
 		EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || q INTO p;
-		IF jsonb_path_exists(p, '$.**."Scope Read"') THEN scope_reads := scope_reads + 1; END IF;
+		IF jsonb_path_exists(p, '$.**."Scope Source"') THEN scope_reads := scope_reads + 1; END IF;
 		EXECUTE q INTO a;
 		SET LOCAL sift.enable_agg = off;
 		EXECUTE q INTO b;

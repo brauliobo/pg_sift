@@ -793,11 +793,11 @@ push_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	PushState  *st = (PushState *) node;
 
 	sift_agg_explain_index(es, RelationGetRelid(st->spec->is_table ? st->heap : st->index), st->spec->is_table);
-	ExplainPropertyText("Join", "pushed into the scan as a key", es);
+	ExplainPropertyText("Join Key Filter", "Pushed into source scan", es);
 	sift_agg_explain_join_names(node->custom_ps, st->semi ? SAGG_J_SEMI_EQUI : SAGG_J_INNER_EQUI, es);
 	if (st->ran)
 	{
-		ExplainPropertyInteger("Join Keys Pushed", NULL, st->nvalues, es);
+		ExplainPropertyInteger("Join Key Values Pushed", NULL, st->nvalues, es);
 		ExplainPropertyInteger("Join Key Filters", NULL, 1, es);
 	}
 	sift_agg_explain_groups(st->spec, st->order, 0, es);

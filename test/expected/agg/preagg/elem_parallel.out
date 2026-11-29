@@ -54,7 +54,7 @@ BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		gather := gather OR l LIKE '%Workers Planned: 2%';
 		agg := agg OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
-		pre := CASE WHEN l ~ '^\s*Granules: ' THEN coalesce(pre, 0) + coalesce(substring(l from ' preagg=(\d+)')::int, 0) ELSE pre END;
+		pre := CASE WHEN l ~ '^\s*Granules: ' THEN coalesce(pre, 0) + coalesce(substring(l from ' (\d+) answered from stored aggregates')::int, 0) ELSE pre END;
 	END LOOP;
 	mode := CASE WHEN agg AND gather THEN 'parallel' WHEN agg THEN 'serial' ELSE 'none' END;
 END $$;

@@ -50,9 +50,9 @@ DECLARE l text;
 BEGIN
 	PERFORM set_config('sift.agg_force', 'on', true);
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		IF l ~ 'spills=\d+ \([0-9.]+MB\)' THEN
-			spills := substring(l from 'spills=(\d+)')::int;
-			mb := substring(l from 'spills=\d+ \(([0-9.]+)MB\)')::numeric;
+		IF l ~ '\d+ spills? \([0-9.]+ MB\)' THEN
+			spills := substring(l from '(\d+) spills?')::int;
+			mb := substring(l from '\d+ spills? \(([0-9.]+) MB\)')::numeric;
 		END IF;
 	END LOOP;
 END $$;
@@ -196,13 +196,13 @@ END $$;
 
 SET work_mem = '128kB';
 SET hash_mem_multiplier = 1;
-SELECT jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate" && @.Sift."I/O & Mem".Spills > 0)') AS v6_spilled
+SELECT jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate" && @.Sift."I/O and Memory"."Spill Count" > 0)') AS v6_spilled
 FROM sift_string_plan('TABLE string_groups') n;
 SELECT count(*) AS differences
 FROM ((TABLE string_groups EXCEPT ALL TABLE pg_groups) UNION ALL
       (TABLE pg_groups EXCEPT ALL TABLE string_groups)) diff;
 
-SELECT jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate" && @.Sift."I/O & Mem".Spills > 0)') AS v6_spilled
+SELECT jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate" && @.Sift."I/O and Memory"."Spill Count" > 0)') AS v6_spilled
 FROM sift_string_plan($q$SELECT k, string_agg(v, '|'), min(v COLLATE "C") FROM strings GROUP BY k$q$) n;
 CREATE TEMP TABLE sift_states AS
 SELECT k, string_agg(v, '|') AS joined, min(v COLLATE "C") AS least
@@ -231,7 +231,7 @@ SET min_parallel_index_scan_size = 0;
 SET max_parallel_workers_per_gather = 2;
 SET sift.test_agg_par_min_rows = 0;
 SELECT jsonb_path_exists(n, '$.** ? (@."Node Type" == "Gather" && @."Workers Launched" > 0)') AS workers,
-       jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate" && @.Sift.Parallel."Partial Merge" > 0)') AS v6_merged
+       jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate" && @.Sift."Parallel Work"."Partial Records Merged" > 0)') AS v6_merged
 FROM sift_string_plan('TABLE parallel_strings') n;
 WITH got AS MATERIALIZED (TABLE parallel_strings)
 SELECT count(*) AS differences

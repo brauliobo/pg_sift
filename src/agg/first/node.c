@@ -411,14 +411,14 @@ first_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	FirstState *st = (FirstState *) node;
 	const SiftAggFirstStats *s = st->first != NULL ? sift_agg_first_stats(st->first) : &st->done;
 
-	ExplainPropertyInteger("Distinct On Columns", NULL, st->keys.nkey, es);
-	ExplainPropertyInteger("Order Columns", NULL, st->keys.nord, es);
+	ExplainPropertyInteger("Distinct On Key Count", NULL, st->keys.nkey, es);
+	ExplainPropertyInteger("Order Key Count", NULL, st->keys.nord, es);
 	if (es->analyze)
 	{
 		ExplainPropertyInteger("Rows Read", NULL, (int64) s->rows, es);
 		ExplainPropertyInteger("Groups", NULL, (int64) s->groups, es);
-		ExplainPropertyInteger("Spilled Rows", NULL, (int64) s->spilled_rows, es);
-		ExplainPropertyInteger("Passes", NULL, s->passes, es);
+		ExplainPropertyInteger("Rows Spilled", NULL, (int64) s->spilled_rows, es);
+		ExplainPropertyInteger("Spill Passes", NULL, s->passes, es);
 	}
 }
 

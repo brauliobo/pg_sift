@@ -61,16 +61,18 @@ show_keys(const ScopeShow *s, PlanState *ps, List *ancestors, ExplainState *es)
 
 	if (s->key == NULL)
 	{
-		ExplainPropertyText("Scope Keys", "all", es);
+		ExplainPropertyText("Scope Key", "All", es);
 		return;
 	}
 	if (IsA(s->key, Const))
 	{
-		ExplainPropertyInteger("Scope Keys", NULL, sift_agg_scope_const_keys((const Const *) s->key), es);
+		ExplainPropertyInteger("Scope Key Count", NULL, sift_agg_scope_const_keys((const Const *) s->key), es);
 		return;
 	}
 	expr = deparse_expression((Node *) s->key, set_deparse_context_plan(es->deparse_cxt, ps->plan, ancestors), es->verbose, false);
-	ExplainPropertyText("Scope Keys", s->nkeys < 0 ? expr : psprintf("%s (" INT64_FORMAT " keys)", expr, s->nkeys), es);
+	ExplainPropertyText("Scope Key", expr, es);
+	if (s->nkeys >= 0)
+		ExplainPropertyInteger("Scope Key Count", NULL, s->nkeys, es);
 }
 
 void
@@ -78,7 +80,7 @@ sift_agg_scope_show(const ScopeShow *s, PlanState *ps, List *ancestors, ExplainS
 {
 	ExplainPropertyText("Scope Index", psprintf("%s (%s)", RelationGetRelationName(s->rel), scope_name(s->rel, s->spec->ord)), es);
 	show_keys(s, ps, ancestors, es);
-	ExplainPropertyText("Scope Semantics", s->spec->once ? "once" : "per pair", es);
+	ExplainPropertyText("Scope Row Matching", s->spec->once ? "Once per member" : "Once per matching key and member", es);
 	if (s->spec->by_key || s->spec->grouped_const)
 		ExplainPropertyText("Scope Group Key", scope_name(s->rel, s->spec->ord), es);
 	if (s->fallback != NULL)

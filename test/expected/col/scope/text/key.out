@@ -142,8 +142,8 @@ SELECT name, label(q) AS plan, same(q) AS same_rows FROM forms ORDER BY name COL
 (28 rows)
 
 SELECT name, run_of(q) AS run FROM forms ORDER BY name COLLATE "C";
-                   name                    |            run             
--------------------------------------------+----------------------------
+                   name                    | run 
+-------------------------------------------+-----
  EXISTS                                    | 
  IN, ANY of an array                       | 
  IN, a case other than the stored          | 
@@ -158,13 +158,13 @@ SELECT name, run_of(q) AS run FROM forms ORDER BY name COLLATE "C";
  IN, one key                               | 
  IN, the empty key                         | 
  group by the key and a column             | 
- group by the key, a list                  | Read: summary; Cube: clean
+ group by the key, a list                  | 
  group by the key, a table of keys         | 
- group by the key, every key               | Read: summary; Cube: clean
- group by the key, ordered                 | Read: summary; Cube: clean
- group by the key, ordered and limited     | Read: summary; Cube: clean
- group by the key, uuid                    | Read: summary; Cube: clean
- group by the key, varchar                 | Read: summary; Cube: clean
+ group by the key, every key               | 
+ group by the key, ordered                 | 
+ group by the key, ordered and limited     | 
+ group by the key, uuid                    | 
+ group by the key, varchar                 | 
  join, a list, a row for each pair         | 
  join, a table of keys, one key            | 
  join, one key                             | 

@@ -28,7 +28,7 @@ DECLARE l text; r text := 'normal'; par bool := false;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) ' || q LOOP
 		par := par OR l ~ 'Parallel Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
-		IF l ~ 'Groups Dropped By Top-N: [1-9]' OR (par AND l ~ 'Groups Dropped By Top-N') THEN r := 'dropped';
+		IF l ~ 'Groups Dropped By Row Bound: [1-9]' OR (par AND l ~ 'Groups Dropped By Top-N') THEN r := 'dropped';
 		ELSIF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' AND r = 'normal' THEN r := 'SiftAgg'; END IF;
 	END LOOP;
 	RETURN r;

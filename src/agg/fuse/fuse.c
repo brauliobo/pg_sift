@@ -296,10 +296,10 @@ sift_agg_fuse_explain(const SiftAggFuseArm *arm, ExplainState *es)
 
 	if (c == NULL)
 		return;
-	ExplainPropertyInteger("Fused Arms", NULL, c->narms, es);
-	ExplainPropertyText("Fused Role", c->arms[0] == arm ? "leader" : "follower", es);
-	ExplainPropertyText("Fused Keys", c->same_keys ? "shared" : "union", es);
-	ExplainPropertyInteger("Shared Rows Vetted", NULL, (int64) c->rows_shared_vetted, es);
+	ExplainPropertyInteger("Aggregates Sharing Scan", NULL, c->narms, es);
+	ExplainPropertyText("Shared Scan Role", c->arms[0] == arm ? "Producer" : "Consumer", es);
+	ExplainPropertyText("Shared Scan Keys", c->same_keys ? "Same keys" : "Union of keys", es);
+	ExplainPropertyInteger("Shared Rows Checked For Visibility", NULL, (int64) c->rows_shared_vetted, es);
 }
 
 int

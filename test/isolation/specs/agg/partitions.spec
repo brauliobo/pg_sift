@@ -43,7 +43,7 @@ setup
 	BEGIN
 		FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || stmt LOOP
 			IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN nodes := nodes + 1; END IF;
-			IF l ~ 'Partitions: \d+' THEN listed := substring(l from 'Partitions: (\d+)')::int; END IF;
+			IF l ~ 'Partitions Considered: \d+' THEN listed := substring(l from 'Partitions Considered: (\d+)')::int; END IF;
 		END LOOP;
 		EXECUTE 'CREATE TEMP TABLE iso_pp_on AS ' || stmt;
 		PERFORM set_config('sift.enable_agg', 'off', true);

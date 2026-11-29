@@ -254,7 +254,7 @@ RESET client_min_messages;
 CREATE SCHEMA s5;
 GRANT USAGE ON SCHEMA s5 TO PUBLIC;
 SET search_path = s5, public;
--- A joined table no journal vouches for is read by every statement: the Dimension Cache of Sift Aggregate keeps only a journaled parent (docs/ARCHITECTURE.md).
+-- A joined table no journal vouches for is read by every statement: the Lookup Cache of Sift Aggregate keeps only a journaled parent (docs/ARCHITECTURE.md).
 -- Every statement is run with the cache, with sift.backend_cache_kb = 0 and with sift.enable_agg = off: the rows must be the same, whatever happened to the
 -- table in between.
 SET default_statistics_target = 10000;
@@ -272,7 +272,7 @@ CREATE TABLE ents (id int, country int, tier int, label text) WITH (autovacuum_e
 INSERT INTO ents SELECT i, i % 30, i % 4, 'e' || i FROM generate_series(1, 3000) i;
 VACUUM (FREEZE, ANALYZE) ents;
 
--- the dimensions the node of an EXPLAIN ANALYZE took from the Dimension Cache
+-- the dimensions the node of an EXPLAIN ANALYZE took from the Lookup Cache
 CREATE FUNCTION cached(q text) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.plan_siftagg_nodes_cached_tables(q) $$;
 
 CREATE FUNCTION same(q text) RETURNS TABLE (result_rows bigint, vs_uncached bigint, vs_normal_plan bigint) LANGUAGE sql AS $$ SELECT * FROM sift_helpers.agg_lookup_cache_differences(q) $$;

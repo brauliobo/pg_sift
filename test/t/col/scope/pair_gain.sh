@@ -29,7 +29,7 @@ newest() { echo "SELECT string_agg(id::text, ',' ORDER BY created_at DESC, id DE
 scope_read() { sql pg "$SCOPE_ON" "$(newest "$1")"; }
 plain_read() { sql pg "$SCOPE_OFF" "$(newest "$1")"; }
 same() { [[ $(scope_read "$1") == "$(plain_read "$1")" ]]; }
-ring_read() { sql pg "$SCOPE_ON" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) $(newest "$1")" | grep -q 'Scope Read: ring'; }
+ring_read() { sql pg "$SCOPE_ON" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) $(newest "$1")" | grep -q 'Scope Source: Stored Top-N'; }
 # the answer of a session that reads, lets the edit come from another session, and reads again
 warm_same() {
 	local edit=$1 t=$2 before after

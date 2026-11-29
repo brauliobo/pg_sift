@@ -81,7 +81,7 @@ BEGIN
 	p := sift_helpers.plan_text(q, true);
 	IF sift_helpers.plan_pushed(p) THEN
 		units := sift_helpers.plan_granules_read(p);
-		pre := coalesce(sift_helpers.plan_last(p, 'preagg=(\d+)')::int, 0);
+		pre := coalesce(sift_helpers.plan_last(p, '(\d+) answered from stored aggregates')::int, 0);
 	END IF;
 END $$;
 CREATE TABLE cc_q (n int, shape text, q text);

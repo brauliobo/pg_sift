@@ -33,7 +33,7 @@ DECLARE line text; agg boolean := false; fts boolean := false;
 BEGIN
 	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'tc') LOOP
 		agg := agg OR line LIKE '%Sift Ordered Scan%';
-		fts := fts OR line LIKE '%Search: tc_fts%';
+		fts := fts OR line LIKE '%Search Condition: tc_fts%';
 	END LOOP;
 	RETURN agg AND fts;
 END $$;

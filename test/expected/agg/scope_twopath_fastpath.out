@@ -46,7 +46,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		plan := plan || l;
-		IF l LIKE '%Scope Read: %' THEN read := trim(substr(l, position('Scope Read: ' in l) + 12)); END IF;
+		IF l LIKE '%Scope Source: %' THEN read := trim(substr(l, position('Scope Source: ' in l) + 14)); END IF;
 	END LOOP;
 	EXECUTE 'SELECT md5(coalesce(string_agg(r::text, ''|'' ORDER BY r::text), '''')) FROM (' || q || ') r' INTO a;
 	SET LOCAL sift.enable_agg = off;
@@ -68,44 +68,44 @@ CREATE FUNCTION matrix() RETURNS TABLE (tenant int, class text, result text) LAN
 	SELECT t, c.class, probe(c.q) FROM generate_series(1, 4) t, LATERAL classes(t) c ORDER BY t, c.class $$;
 -- 1. the classes on the index as built, for the tenant with both paths, the one with groups only, the one with direct grants only and the one with no pair
 SELECT * FROM matrix();
- tenant |           class           |                         result                         
---------+---------------------------+--------------------------------------------------------
-      1 | by_member                 | same scope, scan of the facts (the members of the key)
-      1 | count_by_kind             | same scope, scan of the facts (the members of the key)
+ tenant |           class           |           result           
+--------+---------------------------+----------------------------
+      1 | by_member                 | same scope, Member scan
+      1 | count_by_kind             | same scope, Member scan
       1 | count_by_score            | same aggregate scan
-      1 | date_range_count          | same scope, summary
-      1 | distinct_members_by_month | same scope, scan of the facts (the members of the key)
-      1 | filtered_count            | same scope, scan of the facts (the members of the key)
-      1 | latest_20_rows            | same scope, ring
-      1 | sum_by_month              | same scope, summary
-      1 | top_members               | same scope, scan of the facts (the members of the key)
-      2 | by_member                 | same scope, scan of the facts (the members of the key)
-      2 | count_by_kind             | same scope, scan of the facts (the members of the key)
-      2 | count_by_score            | same scope, scan of the facts (the members of the key)
-      2 | date_range_count          | same scope, summary
-      2 | distinct_members_by_month | same scope, scan of the facts (the members of the key)
-      2 | filtered_count            | same scope, scan of the facts (the members of the key)
-      2 | latest_20_rows            | same scope, ring
-      2 | sum_by_month              | same scope, summary
-      2 | top_members               | same scope, scan of the facts (the members of the key)
-      3 | by_member                 | same scope, scan of the facts (the members of the key)
-      3 | count_by_kind             | same scope, scan of the facts (the members of the key)
-      3 | count_by_score            | same scope, scan of the facts (the members of the key)
-      3 | date_range_count          | same scope, summary
-      3 | distinct_members_by_month | same scope, scan of the facts (the members of the key)
-      3 | filtered_count            | same scope, scan of the facts (the members of the key)
-      3 | latest_20_rows            | same scope, ring
-      3 | sum_by_month              | same scope, summary
-      3 | top_members               | same scope, scan of the facts (the members of the key)
-      4 | by_member                 | same scope, scan of the facts (the members of the key)
-      4 | count_by_kind             | same scope, scan of the facts (the members of the key)
-      4 | count_by_score            | same scope, scan of the facts (the members of the key)
-      4 | date_range_count          | same scope, summary
-      4 | distinct_members_by_month | same scope, scan of the facts (the members of the key)
-      4 | filtered_count            | same scope, scan of the facts (the members of the key)
-      4 | latest_20_rows            | same scope, ring
-      4 | sum_by_month              | same scope, summary
-      4 | top_members               | same scope, scan of the facts (the members of the key)
+      1 | date_range_count          | same scope, Stored summary
+      1 | distinct_members_by_month | same scope, Member scan
+      1 | filtered_count            | same scope, Member scan
+      1 | latest_20_rows            | same scope, Stored Top-N
+      1 | sum_by_month              | same scope, Stored summary
+      1 | top_members               | same scope, Member scan
+      2 | by_member                 | same scope, Member scan
+      2 | count_by_kind             | same scope, Member scan
+      2 | count_by_score            | same scope, Member scan
+      2 | date_range_count          | same scope, Stored summary
+      2 | distinct_members_by_month | same scope, Member scan
+      2 | filtered_count            | same scope, Member scan
+      2 | latest_20_rows            | same scope, Stored Top-N
+      2 | sum_by_month              | same scope, Stored summary
+      2 | top_members               | same scope, Member scan
+      3 | by_member                 | same scope, Member scan
+      3 | count_by_kind             | same scope, Member scan
+      3 | count_by_score            | same scope, Member scan
+      3 | date_range_count          | same scope, Stored summary
+      3 | distinct_members_by_month | same scope, Member scan
+      3 | filtered_count            | same scope, Member scan
+      3 | latest_20_rows            | same scope, Stored Top-N
+      3 | sum_by_month              | same scope, Stored summary
+      3 | top_members               | same scope, Member scan
+      4 | by_member                 | same scope, Member scan
+      4 | count_by_kind             | same scope, Member scan
+      4 | count_by_score            | same scope, Member scan
+      4 | date_range_count          | same scope, Stored summary
+      4 | distinct_members_by_month | same scope, Member scan
+      4 | filtered_count            | same scope, Member scan
+      4 | latest_20_rows            | same scope, Stored Top-N
+      4 | sum_by_month              | same scope, Stored summary
+      4 | top_members               | same scope, Member scan
 (36 rows)
 
 -- 2. the statement the view is written as: IN, EXISTS, a join to the view or to a sub-select of it, and the union written in the statement
@@ -118,16 +118,16 @@ SELECT form, probe(q) FROM (VALUES
 	('IN, two keys', 'SELECT count(*), sum(amount) FROM events WHERE dim_a_id IN (SELECT member FROM tenant_pairs WHERE tenant_id IN (1, 2))'),
 	('IN, a condition on the pairs', 'SELECT count(*), sum(amount) FROM events WHERE dim_a_id IN (SELECT member FROM tenant_pairs WHERE tenant_id = 1 AND member > 20)'),
 	('join, every key', 'SELECT p.tenant_id, count(*) FROM events e JOIN tenant_pairs p ON p.member = e.dim_a_id GROUP BY 1')) f (form, q);
-             form             |        probe        
-------------------------------+---------------------
- IN                           | same scope, summary
- EXISTS                       | same scope, summary
- join, view                   | same scope, summary
- join, sub-select of the view | same scope, summary
- IN, union of the paths       | same scope, summary
+             form             |           probe            
+------------------------------+----------------------------
+ IN                           | same scope, Stored summary
+ EXISTS                       | same scope, Stored summary
+ join, view                   | same scope, Stored summary
+ join, sub-select of the view | same scope, Stored summary
+ IN, union of the paths       | same scope, Stored summary
  IN, two keys                 | same aggregate scan
  IN, a condition on the pairs | same aggregate scan
- join, every key              | same scope, summary
+ join, every key              | same scope, Stored summary
 (8 rows)
 
 -- 3. pairs change: a direct grant is revoked, a member joins a group, a group grant is revoked, a tenant gains a member (the node reads the summary or the join, whichever is exact)
@@ -136,44 +136,44 @@ INSERT INTO memberships (group_id, dim_a_id) VALUES (11, 150), (21, 20);
 UPDATE grants SET deleted_at = now() WHERE tenant_id = 1 AND group_id = 12;
 INSERT INTO grants (tenant_id, dim_a_id) VALUES (4, 7), (4, 8);
 SELECT * FROM matrix();
- tenant |           class           |                            result                            
---------+---------------------------+--------------------------------------------------------------
-      1 | by_member                 | same scope, scan of the facts (the members of the key)
-      1 | count_by_kind             | same scope, scan of the facts (the members of the key)
+ tenant |           class           |           result           
+--------+---------------------------+----------------------------
+      1 | by_member                 | same scope, Member scan
+      1 | count_by_kind             | same scope, Member scan
       1 | count_by_score            | same aggregate scan
-      1 | date_range_count          | same scope, summary
-      1 | distinct_members_by_month | same scope, scan of the facts (the members of the key)
-      1 | filtered_count            | same scope, scan of the facts (the members of the key)
-      1 | latest_20_rows            | same scope, ring
-      1 | sum_by_month              | same scope, join (the summary is not exact for the snapshot)
-      1 | top_members               | same scope, scan of the facts (the members of the key)
-      2 | by_member                 | same scope, scan of the facts (the members of the key)
-      2 | count_by_kind             | same scope, scan of the facts (the members of the key)
-      2 | count_by_score            | same scope, scan of the facts (the members of the key)
-      2 | date_range_count          | same scope, summary
-      2 | distinct_members_by_month | same scope, scan of the facts (the members of the key)
-      2 | filtered_count            | same scope, scan of the facts (the members of the key)
-      2 | latest_20_rows            | same scope, ring
-      2 | sum_by_month              | same scope, join (the summary is not exact for the snapshot)
-      2 | top_members               | same scope, scan of the facts (the members of the key)
-      3 | by_member                 | same scope, scan of the facts (the members of the key)
-      3 | count_by_kind             | same scope, scan of the facts (the members of the key)
-      3 | count_by_score            | same scope, scan of the facts (the members of the key)
-      3 | date_range_count          | same scope, summary
-      3 | distinct_members_by_month | same scope, scan of the facts (the members of the key)
-      3 | filtered_count            | same scope, scan of the facts (the members of the key)
-      3 | latest_20_rows            | same scope, ring
-      3 | sum_by_month              | same scope, summary
-      3 | top_members               | same scope, scan of the facts (the members of the key)
-      4 | by_member                 | same scope, scan of the facts (the members of the key)
-      4 | count_by_kind             | same scope, scan of the facts (the members of the key)
-      4 | count_by_score            | same scope, scan of the facts (the members of the key)
-      4 | date_range_count          | same scope, summary
-      4 | distinct_members_by_month | same scope, scan of the facts (the members of the key)
-      4 | filtered_count            | same scope, scan of the facts (the members of the key)
-      4 | latest_20_rows            | same scope, join (the summary is not exact for the snapshot)
-      4 | sum_by_month              | same scope, join (the summary is not exact for the snapshot)
-      4 | top_members               | same scope, scan of the facts (the members of the key)
+      1 | date_range_count          | same scope, Stored summary
+      1 | distinct_members_by_month | same scope, Member scan
+      1 | filtered_count            | same scope, Member scan
+      1 | latest_20_rows            | same scope, Stored Top-N
+      1 | sum_by_month              | same scope, Join
+      1 | top_members               | same scope, Member scan
+      2 | by_member                 | same scope, Member scan
+      2 | count_by_kind             | same scope, Member scan
+      2 | count_by_score            | same scope, Member scan
+      2 | date_range_count          | same scope, Stored summary
+      2 | distinct_members_by_month | same scope, Member scan
+      2 | filtered_count            | same scope, Member scan
+      2 | latest_20_rows            | same scope, Stored Top-N
+      2 | sum_by_month              | same scope, Join
+      2 | top_members               | same scope, Member scan
+      3 | by_member                 | same scope, Member scan
+      3 | count_by_kind             | same scope, Member scan
+      3 | count_by_score            | same scope, Member scan
+      3 | date_range_count          | same scope, Stored summary
+      3 | distinct_members_by_month | same scope, Member scan
+      3 | filtered_count            | same scope, Member scan
+      3 | latest_20_rows            | same scope, Stored Top-N
+      3 | sum_by_month              | same scope, Stored summary
+      3 | top_members               | same scope, Member scan
+      4 | by_member                 | same scope, Member scan
+      4 | count_by_kind             | same scope, Member scan
+      4 | count_by_score            | same scope, Member scan
+      4 | date_range_count          | same scope, Stored summary
+      4 | distinct_members_by_month | same scope, Member scan
+      4 | filtered_count            | same scope, Member scan
+      4 | latest_20_rows            | same scope, Join
+      4 | sum_by_month              | same scope, Join
+      4 | top_members               | same scope, Member scan
 (36 rows)
 
 -- 4. facts change: rows are added, moved to another member and deleted
@@ -181,86 +181,86 @@ INSERT INTO events SELECT 40000 + i, 1 + (i * 3) % 160, DATE '2026-02-01' + i % 
 UPDATE events SET dim_a_id = 1 + (dim_a_id + 40) % 160 WHERE id % 211 = 0;
 DELETE FROM events WHERE id % 97 = 0;
 SELECT * FROM matrix();
- tenant |           class           |                            result                            
---------+---------------------------+--------------------------------------------------------------
-      1 | by_member                 | same scope, scan of the facts (the members of the key)
-      1 | count_by_kind             | same scope, scan of the facts (the members of the key)
+ tenant |           class           |           result           
+--------+---------------------------+----------------------------
+      1 | by_member                 | same scope, Member scan
+      1 | count_by_kind             | same scope, Member scan
       1 | count_by_score            | same aggregate scan
-      1 | date_range_count          | same scope, summary
-      1 | distinct_members_by_month | same scope, scan of the facts (the members of the key)
-      1 | filtered_count            | same scope, scan of the facts (the members of the key)
-      1 | latest_20_rows            | same scope, ring
-      1 | sum_by_month              | same scope, join (the summary is not exact for the snapshot)
-      1 | top_members               | same scope, scan of the facts (the members of the key)
-      2 | by_member                 | same scope, scan of the facts (the members of the key)
-      2 | count_by_kind             | same scope, scan of the facts (the members of the key)
-      2 | count_by_score            | same scope, scan of the facts (the members of the key)
-      2 | date_range_count          | same scope, summary
-      2 | distinct_members_by_month | same scope, scan of the facts (the members of the key)
-      2 | filtered_count            | same scope, scan of the facts (the members of the key)
-      2 | latest_20_rows            | same scope, ring
-      2 | sum_by_month              | same scope, join (the summary is not exact for the snapshot)
-      2 | top_members               | same scope, scan of the facts (the members of the key)
-      3 | by_member                 | same scope, scan of the facts (the members of the key)
-      3 | count_by_kind             | same scope, scan of the facts (the members of the key)
-      3 | count_by_score            | same scope, scan of the facts (the members of the key)
-      3 | date_range_count          | same scope, summary
-      3 | distinct_members_by_month | same scope, scan of the facts (the members of the key)
-      3 | filtered_count            | same scope, scan of the facts (the members of the key)
-      3 | latest_20_rows            | same scope, ring
-      3 | sum_by_month              | same scope, summary
-      3 | top_members               | same scope, scan of the facts (the members of the key)
-      4 | by_member                 | same scope, scan of the facts (the members of the key)
-      4 | count_by_kind             | same scope, scan of the facts (the members of the key)
-      4 | count_by_score            | same scope, scan of the facts (the members of the key)
-      4 | date_range_count          | same scope, summary
-      4 | distinct_members_by_month | same scope, scan of the facts (the members of the key)
-      4 | filtered_count            | same scope, scan of the facts (the members of the key)
-      4 | latest_20_rows            | same scope, join (the summary is not exact for the snapshot)
-      4 | sum_by_month              | same scope, join (the summary is not exact for the snapshot)
-      4 | top_members               | same scope, scan of the facts (the members of the key)
+      1 | date_range_count          | same scope, Stored summary
+      1 | distinct_members_by_month | same scope, Member scan
+      1 | filtered_count            | same scope, Member scan
+      1 | latest_20_rows            | same scope, Stored Top-N
+      1 | sum_by_month              | same scope, Join
+      1 | top_members               | same scope, Member scan
+      2 | by_member                 | same scope, Member scan
+      2 | count_by_kind             | same scope, Member scan
+      2 | count_by_score            | same scope, Member scan
+      2 | date_range_count          | same scope, Stored summary
+      2 | distinct_members_by_month | same scope, Member scan
+      2 | filtered_count            | same scope, Member scan
+      2 | latest_20_rows            | same scope, Stored Top-N
+      2 | sum_by_month              | same scope, Join
+      2 | top_members               | same scope, Member scan
+      3 | by_member                 | same scope, Member scan
+      3 | count_by_kind             | same scope, Member scan
+      3 | count_by_score            | same scope, Member scan
+      3 | date_range_count          | same scope, Stored summary
+      3 | distinct_members_by_month | same scope, Member scan
+      3 | filtered_count            | same scope, Member scan
+      3 | latest_20_rows            | same scope, Stored Top-N
+      3 | sum_by_month              | same scope, Stored summary
+      3 | top_members               | same scope, Member scan
+      4 | by_member                 | same scope, Member scan
+      4 | count_by_kind             | same scope, Member scan
+      4 | count_by_score            | same scope, Member scan
+      4 | date_range_count          | same scope, Stored summary
+      4 | distinct_members_by_month | same scope, Member scan
+      4 | filtered_count            | same scope, Member scan
+      4 | latest_20_rows            | same scope, Join
+      4 | sum_by_month              | same scope, Join
+      4 | top_members               | same scope, Member scan
 (36 rows)
 
 VACUUM events;
 SELECT * FROM matrix();
- tenant |           class           |                         result                         
---------+---------------------------+--------------------------------------------------------
-      1 | by_member                 | same scope, scan of the facts (the members of the key)
-      1 | count_by_kind             | same scope, scan of the facts (the members of the key)
+ tenant |           class           |           result           
+--------+---------------------------+----------------------------
+      1 | by_member                 | same scope, Member scan
+      1 | count_by_kind             | same scope, Member scan
       1 | count_by_score            | same aggregate scan
-      1 | date_range_count          | same scope, summary
-      1 | distinct_members_by_month | same scope, scan of the facts (the members of the key)
-      1 | filtered_count            | same scope, scan of the facts (the members of the key)
-      1 | latest_20_rows            | same scope, ring
-      1 | sum_by_month              | same scope, summary
-      1 | top_members               | same scope, scan of the facts (the members of the key)
-      2 | by_member                 | same scope, scan of the facts (the members of the key)
-      2 | count_by_kind             | same scope, scan of the facts (the members of the key)
-      2 | count_by_score            | same scope, scan of the facts (the members of the key)
-      2 | date_range_count          | same scope, summary
-      2 | distinct_members_by_month | same scope, scan of the facts (the members of the key)
-      2 | filtered_count            | same scope, scan of the facts (the members of the key)
-      2 | latest_20_rows            | same scope, ring
-      2 | sum_by_month              | same scope, summary
-      2 | top_members               | same scope, scan of the facts (the members of the key)
-      3 | by_member                 | same scope, scan of the facts (the members of the key)
-      3 | count_by_kind             | same scope, scan of the facts (the members of the key)
-      3 | count_by_score            | same scope, scan of the facts (the members of the key)
-      3 | date_range_count          | same scope, summary
-      3 | distinct_members_by_month | same scope, scan of the facts (the members of the key)
-      3 | filtered_count            | same scope, scan of the facts (the members of the key)
-      3 | latest_20_rows            | same scope, ring
-      3 | sum_by_month              | same scope, summary
-      3 | top_members               | same scope, scan of the facts (the members of the key)
-      4 | by_member                 | same scope, scan of the facts (the members of the key)
-      4 | count_by_kind             | same scope, scan of the facts (the members of the key)
-      4 | count_by_score            | same scope, scan of the facts (the members of the key)
-      4 | date_range_count          | same scope, summary
-      4 | distinct_members_by_month | same scope, scan of the facts (the members of the key)
-      4 | filtered_count            | same scope, scan of the facts (the members of the key)
-      4 | latest_20_rows            | same scope, ring
-      4 | sum_by_month              | same scope, summary
-      4 | top_members               | same scope, scan of the facts (the members of the key)
+      1 | date_range_count          | same scope, Stored summary
+      1 | distinct_members_by_month | same scope, Member scan
+      1 | filtered_count            | same scope, Member scan
+      1 | latest_20_rows            | same scope, Stored Top-N
+      1 | sum_by_month              | same scope, Stored summary
+      1 | top_members               | same scope, Member scan
+      2 | by_member                 | same scope, Member scan
+      2 | count_by_kind             | same scope, Member scan
+      2 | count_by_score            | same scope, Member scan
+      2 | date_range_count          | same scope, Stored summary
+      2 | distinct_members_by_month | same scope, Member scan
+      2 | filtered_count            | same scope, Member scan
+      2 | latest_20_rows            | same scope, Stored Top-N
+      2 | sum_by_month              | same scope, Stored summary
+      2 | top_members               | same scope, Member scan
+      3 | by_member                 | same scope, Member scan
+      3 | count_by_kind             | same scope, Member scan
+      3 | count_by_score            | same scope, Member scan
+      3 | date_range_count          | same scope, Stored summary
+      3 | distinct_members_by_month | same scope, Member scan
+      3 | filtered_count            | same scope, Member scan
+      3 | latest_20_rows            | same scope, Stored Top-N
+      3 | sum_by_month              | same scope, Stored summary
+      3 | top_members               | same scope, Member scan
+      4 | by_member                 | same scope, Member scan
+      4 | count_by_kind             | same scope, Member scan
+      4 | count_by_score            | same scope, Member scan
+      4 | date_range_count          | same scope, Stored summary
+      4 | distinct_members_by_month | same scope, Member scan
+      4 | filtered_count            | same scope, Member scan
+      4 | latest_20_rows            | same scope, Stored Top-N
+      4 | sum_by_month              | same scope, Stored summary
+      4 | top_members               | same scope, Member scan
 (36 rows)
 
 DROP FUNCTION matrix(), classes(int), probe(text);

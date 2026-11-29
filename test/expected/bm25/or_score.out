@@ -22,8 +22,8 @@ EXPLAIN (COSTS OFF) SELECT id, sift.score(ctid) FROM os WHERE body @@> 'alpha' O
          ->  Custom Scan (Sift BM25 Search) on os
                Index: os_idx
                Query: '{alpha,beta}'::text[]
-               Order: score DESC
-               Limit Hint: 5
+               Sort Key: score DESC
+               Candidate Limit Hint: 5
                Includes Ties: true
 (10 rows)
 
@@ -37,8 +37,8 @@ EXPLAIN (COSTS OFF) SELECT id, sift.score(ctid) FROM os WHERE body @@> 'alpha' O
          ->  Custom Scan (Sift BM25 Search) on os
                Index: os_idx
                Query: '{alpha,beta,gamma}'::text[]
-               Order: score DESC
-               Limit Hint: 5
+               Sort Key: score DESC
+               Candidate Limit Hint: 5
                Includes Ties: true
 (10 rows)
 

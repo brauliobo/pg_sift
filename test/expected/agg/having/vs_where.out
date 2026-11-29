@@ -1,6 +1,6 @@
 -- Two different moments: a WHERE condition applies BEFORE the GROUP BY, to the rows, so it changes what the aggregates add up and which groups exist; a HAVING condition
 -- applies AFTER, to the groups, so it only keeps or drops whole groups and never changes an aggregate. The scan answers the first in the scan (`where_in_scan`, the
--- `Filters:` line of the node) and the second on the aggregated groups (`having_on_groups`, its `Filter:` line); a HAVING condition on a group key only is a condition of
+-- `Pushed Filter:` line of the node) and the second on the aggregated groups (`having_on_groups`, its `Filter:` line); a HAVING condition on a group key only is a condition of
 -- the rows, which PostgreSQL moves to the WHERE itself. Part 1 lists statements by idea (a: WHERE, b: HAVING, c: both), part 2 sets pairs of statements side by side: the
 -- invariants that make the two moments different.
 CREATE EXTENSION pg_sift;

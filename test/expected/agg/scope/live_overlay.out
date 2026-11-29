@@ -23,7 +23,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		plan := plan || l;
-		IF l LIKE '%Scope Read: %' THEN read := trim(substr(l, position('Scope Read: ' in l) + 12)); END IF;
+		IF l LIKE '%Scope Source: %' THEN read := trim(substr(l, position('Scope Source: ' in l) + 14)); END IF;
 	END LOOP;
 	EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO a;
 	SET LOCAL sift.enable_agg = off;
@@ -43,15 +43,15 @@ CREATE FUNCTION scope_queries() RETURNS SETOF text LANGUAGE sql AS $$ SELECT unn
 \set check 'SELECT scope_same(q) FROM scope_queries() q'
 -- clean
 :check;
-                                                     scope_same                                                     
---------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
- same scope summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
- same scope ring SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
- same scope summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope summary SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
- same scope summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
+                                                        scope_same                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
+ same scope Stored summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored Top-N SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
+ same scope Stored summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
 -- single-row inserts: a slab
@@ -60,58 +60,58 @@ INSERT INTO events VALUES (20002, 13, DATE '2024-06-11', 11.5, 2.5, 2);
 INSERT INTO events VALUES (20003, NULL, DATE '2024-06-12', 12.5, 3.5, 3);
 INSERT INTO events VALUES (20004, 22, NULL, 13.5, NULL, 4);
 :check;
-                                                     scope_same                                                     
---------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
- same scope summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
- same scope ring SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
- same scope summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
- same scope summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
+                                                        scope_same                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
+ same scope Stored summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored Top-N SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
+ same scope Stored summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
 -- one statement: a part the summary does not name
 INSERT INTO events SELECT 30000 + i, 1 + (i * 31) % 400, DATE '2024-05-20' + i % 40, i % 97, (i % 31) * 0.25, i % 5 FROM generate_series(1, 700) i;
 :check;
-                                                     scope_same                                                     
---------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
- same scope summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
- same scope ring SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
- same scope summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
- same scope summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
+                                                        scope_same                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
+ same scope Stored summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored Top-N SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
+ same scope Stored summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
 -- a handful of deletes: pending deletes of rows in the summary, in a part and in the slab
 DELETE FROM events WHERE id IN (101, 102, 103, 104, 20001, 20002, 30005, 30006);
 :check;
-                                                     scope_same                                                     
---------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
- same scope summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
- same scope ring SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
- same scope summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
- same scope summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
+                                                        scope_same                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
+ same scope Stored summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored Top-N SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
+ same scope Stored summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
 -- many deletes and an update: deletion vectors in every kind of part
 DELETE FROM events WHERE id % 37 = 0;
 UPDATE events SET amount = amount + 1, event_date = event_date + 3 WHERE id % 19 = 0;
 :check;
-                                                     scope_same                                                     
---------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
- same scope summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
- same scope ring SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
- same scope summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
- same scope summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
+                                                        scope_same                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
+ same scope Stored summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored Top-N SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
+ same scope Stored summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
 -- the addresses of deleted rows are given to new rows by a VACUUM of the table, and the deletes that follow are for the new rows
@@ -119,41 +119,41 @@ DELETE FROM events WHERE id BETWEEN 5000 AND 5400;
 VACUUM events;
 INSERT INTO events SELECT 40000 + i, 1 + (i * 17) % 400, DATE '2024-07-01' + i % 20, i % 53, i * 0.5, i % 5 FROM generate_series(1, 500) i;
 :check;
-                                                     scope_same                                                     
---------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
- same scope summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
- same scope ring SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
- same scope summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
- same scope summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
+                                                        scope_same                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
+ same scope Stored summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored Top-N SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
+ same scope Stored summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
 UPDATE events SET score = score + 1 WHERE id BETWEEN 40001 AND 40300;
 :check;
-                                                     scope_same                                                     
---------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
- same scope summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
- same scope ring SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
- same scope summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
- same scope summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
+                                                        scope_same                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
+ same scope Stored summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored Top-N SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
+ same scope Stored summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
 DELETE FROM events WHERE id BETWEEN 40100 AND 40250;
 :check;
-                                                     scope_same                                                     
---------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
- same scope summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
- same scope ring SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
- same scope summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
- same scope summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
+                                                        scope_same                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
+ same scope Stored summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored Top-N SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
+ same scope Stored summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
 -- a transaction prepared while it holds an insert and a delete: its rows are the snapshot's to see only after it commits
@@ -162,28 +162,28 @@ INSERT INTO events SELECT 50000 + i, 1 + (i * 3) % 400, DATE '2024-08-01' + i % 
 DELETE FROM events WHERE id BETWEEN 200 AND 330;
 PREPARE TRANSACTION 'overlay_held';
 :check;
-                                                     scope_same                                                     
---------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
- same scope summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
- same scope ring SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
- same scope summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
- same scope summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
+                                                        scope_same                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
+ same scope Stored summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored Top-N SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
+ same scope Stored summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
 COMMIT PREPARED 'overlay_held';
 :check;
-                                                     scope_same                                                     
---------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
- same scope summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
- same scope ring SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
- same scope summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
- same scope summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
+                                                        scope_same                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
+ same scope Stored summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored Top-N SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
+ same scope Stored summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
 BEGIN;
@@ -191,28 +191,28 @@ INSERT INTO events SELECT 60000 + i, 1 + (i * 5) % 400, DATE '2024-09-01' + i % 
 DELETE FROM events WHERE id BETWEEN 400 AND 520;
 PREPARE TRANSACTION 'overlay_aborted';
 :check;
-                                                     scope_same                                                     
---------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
- same scope summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
- same scope ring SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
- same scope summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
- same scope summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
+                                                        scope_same                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
+ same scope Stored summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored Top-N SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
+ same scope Stored summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
 ROLLBACK PREPARED 'overlay_aborted';
 :check;
-                                                     scope_same                                                     
---------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
- same scope summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
- same scope ring SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
- same scope summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
- same scope summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
+                                                        scope_same                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
+ same scope Stored summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored Top-N SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
+ same scope Stored summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
 -- the rows of this transaction, then a rollback and a commit
@@ -222,26 +222,26 @@ DELETE FROM events WHERE id BETWEEN 600 AND 700;
 :check;
                                                    scope_same                                                    
 -----------------------------------------------------------------------------------------------------------------
- same scope join SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope join SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
- same scope join SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
- same scope join SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
- same scope join SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
- same scope join SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
+ same scope Join SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Join SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
+ same scope Join SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Join SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
+ same scope Join SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
+ same scope Join SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
 ROLLBACK;
 :check;
-                                                     scope_same                                                     
---------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
- same scope summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
- same scope ring SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
- same scope summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
- same scope summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
+                                                        scope_same                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
+ same scope Stored summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored Top-N SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
+ same scope Stored summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
 BEGIN;
@@ -249,15 +249,15 @@ INSERT INTO events SELECT 70000 + i, 1 + (i * 7) % 400, DATE '2024-10-01' + i % 
 DELETE FROM events WHERE id BETWEEN 600 AND 700;
 COMMIT;
 :check;
-                                                     scope_same                                                     
---------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
- same scope summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
- same scope ring SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
- same scope summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
- same scope summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
+                                                        scope_same                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
+ same scope Stored summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored Top-N SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
+ same scope Stored summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
 -- a cursor keeps the snapshot of its statement: the changes of its transaction after it are not the cursor's
@@ -295,43 +295,43 @@ WITH f AS MATERIALIZED (SELECT * FROM fetch_cursor()) SELECT count(*) AS cursor_
 
 ROLLBACK;
 :check;
-                                                     scope_same                                                     
---------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
- same scope summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
- same scope ring SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
- same scope summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
- same scope summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
+                                                        scope_same                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
+ same scope Stored summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored Top-N SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
+ same scope Stored summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
 -- the pairs change: the heap answers until VACUUM builds the summary again
 INSERT INTO entity_parents SELECT e, 4 FROM generate_series(1, 400) e WHERE e % 40 = 1 ON CONFLICT DO NOTHING;
 DELETE FROM entity_parents WHERE parent_id = 4 AND entity_id % 45 = 4;
 :check;
-                                                     scope_same                                                     
---------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
- same scope join SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
- same scope ring SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
- same scope summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
- same scope summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
+                                                        scope_same                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
+ same scope Join SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored Top-N SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
+ same scope Stored summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
 VACUUM events;
 :check;
-                                                     scope_same                                                     
---------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
- same scope summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
- same scope ring SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
- same scope summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
- same scope summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
+                                                        scope_same                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
+ same scope Stored summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored Top-N SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
+ same scope Stored summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
 -- more rows leave than a read keeps for the keys to share: each key reads the granules of its own
@@ -339,15 +339,15 @@ INSERT INTO events SELECT 100000 + i, 1 + (i * 13) % 400, DATE '2024-02-01' + i 
 VACUUM events;
 DELETE FROM events WHERE id % 4 <> 1;
 :check;
-                                                     scope_same                                                     
---------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
- same scope summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
- same scope ring SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
- same scope summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
- same scope summary SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
- same scope summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
+                                                        scope_same                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
+ same scope Stored summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored Top-N SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
+ same scope Stored summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
+ same scope Stored summary SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
 RESET TimeZone;

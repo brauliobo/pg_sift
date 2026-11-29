@@ -1,6 +1,6 @@
 -- A read of a scope key whose members got or lost pairs since the scope summary: members that have a pair now (a restore, a new pair) are changes since the summary, for an index whose parts are
 -- cut by the member and for one cut by time (every part holds rows of every member). Every read is md5 equal through the scope node, through sift with sift.agg_scope off and through the normal
--- plan, and says how the node read it (Scope Read and Scope Cube), through random edits of the pairs and the facts too.
+-- plan, and says how the node read it (Scope Source and Summary Coverage), through random edits of the pairs and the facts too.
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -24,7 +24,7 @@ REINDEX INDEX by_time;
 VACUUM (FREEZE, ANALYZE) facts_member;
 VACUUM (FREEZE, ANALYZE) facts_time;
 VACUUM (ANALYZE) membership;
--- the read of key k over the table tbl: the same rows through every plan, the Scope Read and the Scope Cube of the node
+-- the read of key k over the table tbl: the same rows through every plan, the Scope Source and the Summary Coverage of the node
 CREATE FUNCTION scope_run(tbl text, k int, OUT same boolean, OUT route text, OUT cube text)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -43,60 +43,60 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	SET LOCAL sift.agg_scope = on;
 	same := a = b AND b = c;
-	route := jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}';
-	cube := jsonb_path_query_first(p, '$.**."Scope Cube"') #>> '{}';
+	route := jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}';
+	cube := jsonb_path_query_first(p, '$.**."Summary Coverage"') #>> '{}';
 END $$;
 CREATE FUNCTION probe(k int) RETURNS TABLE (idx text, verdict text, route text, cube text) LANGUAGE sql AS $$
 	SELECT i.idx, CASE r.same WHEN true THEN 'same' ELSE 'DIFFERENT' END, r.route, r.cube
 	FROM (VALUES ('facts_member', 'by_member'), ('facts_time', 'by_time')) i (tbl, idx), LATERAL scope_run(i.tbl, k) r ORDER BY i.idx
 $$;
 SELECT * FROM probe(1);
-    idx    | verdict |  route  | cube  
------------+---------+---------+-------
- by_member | same    | summary | clean
- by_time   | same    | summary | clean
+    idx    | verdict |     route      |  cube   
+-----------+---------+----------------+---------
+ by_member | same    | Stored summary | Current
+ by_time   | same    | Stored summary | Current
 (2 rows)
 
 -- pairs of group 1 restored for members that had none: they have facts and no pair in the summary
 CREATE TEMP TABLE fresh AS SELECT m AS dim_a_id, row_number() OVER (ORDER BY m) AS n FROM generate_series(1, 3000) m WHERE m % 7 = 3 AND NOT EXISTS (SELECT 1 FROM membership x WHERE x.dim_a_id = m AND x.group_id = 1);
 INSERT INTO membership SELECT dim_a_id, 1 FROM fresh WHERE n <= 1;
 SELECT '1 member' AS state, * FROM probe(1);
-  state   |    idx    | verdict |  route  | cube  
-----------+-----------+---------+---------+-------
- 1 member | by_member | same    | summary | delta
- 1 member | by_time   | same    | summary | delta
+  state   |    idx    | verdict |     route      |          cube          
+----------+-----------+---------+----------------+------------------------
+ 1 member | by_member | same    | Stored summary | Corrected with changes
+ 1 member | by_time   | same    | Stored summary | Corrected with changes
 (2 rows)
 
 INSERT INTO membership SELECT dim_a_id, 1 FROM fresh WHERE n BETWEEN 2 AND 10;
 SELECT '10 dim_b' AS state, * FROM probe(1);
-  state   |    idx    | verdict |  route  | cube  
-----------+-----------+---------+---------+-------
- 10 dim_b | by_member | same    | summary | delta
- 10 dim_b | by_time   | same    | summary | delta
+  state   |    idx    | verdict |     route      |          cube          
+----------+-----------+---------+----------------+------------------------
+ 10 dim_b | by_member | same    | Stored summary | Corrected with changes
+ 10 dim_b | by_time   | same    | Stored summary | Corrected with changes
 (2 rows)
 
 INSERT INTO membership SELECT dim_a_id, 1 FROM fresh WHERE n BETWEEN 11 AND 100;
 SELECT '100 dim_b' AS state, * FROM probe(1);
-   state   |    idx    | verdict |  route  | cube  
------------+-----------+---------+---------+-------
- 100 dim_b | by_member | same    | summary | delta
- 100 dim_b | by_time   | same    | summary | delta
+   state   |    idx    | verdict |     route      |          cube          
+-----------+-----------+---------+----------------+------------------------
+ 100 dim_b | by_member | same    | Stored summary | Corrected with changes
+ 100 dim_b | by_time   | same    | Stored summary | Corrected with changes
 (2 rows)
 
 SELECT '100 dim_b, other group' AS state, * FROM probe(2);
-         state          |    idx    | verdict |  route  | cube  
-------------------------+-----------+---------+---------+-------
- 100 dim_b, other group | by_member | same    | summary | clean
- 100 dim_b, other group | by_time   | same    | summary | clean
+         state          |    idx    | verdict |     route      |  cube   
+------------------------+-----------+---------+----------------+---------
+ 100 dim_b, other group | by_member | same    | Stored summary | Current
+ 100 dim_b, other group | by_time   | same    | Stored summary | Current
 (2 rows)
 
 -- the pairs deleted again
 DELETE FROM membership WHERE group_id = 1 AND dim_a_id IN (SELECT dim_a_id FROM fresh WHERE n <= 100);
 SELECT 'restored pairs deleted' AS state, * FROM probe(1);
-         state          |    idx    | verdict |  route  | cube  
-------------------------+-----------+---------+---------+-------
- restored pairs deleted | by_member | same    | summary | delta
- restored pairs deleted | by_time   | same    | summary | delta
+         state          |    idx    | verdict |     route      |          cube          
+------------------------+-----------+---------+----------------+------------------------
+ restored pairs deleted | by_member | same    | Stored summary | Corrected with changes
+ restored pairs deleted | by_time   | same    | Stored summary | Corrected with changes
 (2 rows)
 
 -- random edits of the pairs (restores, new pairs, deletes, moves) and of the facts with a read of a random key on both indexes after each: every read is the join's, whichever route it takes

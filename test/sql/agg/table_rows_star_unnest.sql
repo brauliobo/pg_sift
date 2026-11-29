@@ -47,7 +47,7 @@ SELECT parity('SELECT id, tag FROM @T WHERE grp IN (1, 4) AND amount IS NOT NULL
 SELECT parity('SELECT id, note FROM @T WHERE grp > 100 ORDER BY tag, id LIMIT 5') AS rows_no_match;
 
 -- the join of the table to small dimensions
-SELECT plan_has('SELECT d.label, count(*) FROM @T f JOIN @D d ON d.k = f.k GROUP BY d.label', 'Star Dimensions: 1') AS star_served_by_agg_v6;
+SELECT plan_has('SELECT d.label, count(*) FROM @T f JOIN @D d ON d.k = f.k GROUP BY d.label', 'Lookup Joins: d') AS star_served_by_agg_v6;
 SELECT plan_has('SELECT d.label, count(*) FROM @T f JOIN @D d ON d.k = f.k GROUP BY d.label', 'Table: rt') AS star_reads_the_table;
 SELECT parity('SELECT d.label, count(*), sum(f.grp), min(f.k), max(f.k) FROM @T f JOIN @D d ON d.k = f.k GROUP BY d.label') AS star_one_dimension;
 SELECT parity('SELECT d.label, f.tag, count(*), sum(f.amount) FROM @T f JOIN @D d ON d.k = f.k WHERE f.grp < 9 GROUP BY d.label, f.tag') AS star_with_quals_and_fact_key;
@@ -60,7 +60,7 @@ SELECT parity('SELECT count(*), sum(f.k) FROM @T f JOIN @D d ON d.k = f.k') AS s
 SET enable_seqscan = off;
 SET enable_indexscan = off;
 SET enable_bitmapscan = off;
-SELECT plan_has('SELECT e, count(*) FROM @T, unnest(tags) e GROUP BY e', 'Unnest: lateral columnar') AS unnest_served_by_agg_v6;
+SELECT plan_has('SELECT e, count(*) FROM @T, unnest(tags) e GROUP BY e', 'Expansion: Lateral unnest') AS unnest_served_by_agg_v6;
 SELECT plan_has('SELECT e, count(*) FROM @T, unnest(tags) e GROUP BY e', 'Table: rt') AS unnest_reads_the_table;
 RESET enable_seqscan;
 RESET enable_indexscan;

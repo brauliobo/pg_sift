@@ -31,7 +31,7 @@ BEGIN
 	PERFORM cd_mode(false);
 	EXECUTE 'CREATE TEMP TABLE cd_b AS SELECT row_number() OVER () AS pos, row_to_json(x)::text AS r FROM (' || q || ') x';
 	SELECT count(*) INTO n FROM ((SELECT pos, r FROM cd_a EXCEPT ALL SELECT pos, r FROM cd_b) UNION ALL (SELECT pos, r FROM cd_b EXCEPT ALL SELECT pos, r FROM cd_a)) d;
-	RETURN CASE WHEN n = 0 THEN 'same' ELSE 'DIFFERENT' END || CASE WHEN plan ~ 'Top-N: ' THEN '+topn' ELSE '' END || ' ' || (SELECT count(*) FROM cd_b);
+	RETURN CASE WHEN n = 0 THEN 'same' ELSE 'DIFFERENT' END || CASE WHEN plan ~ 'Row Bound: ' THEN '+topn' ELSE '' END || ' ' || (SELECT count(*) FROM cd_b);
 END $$;
 
 -- the offset past the heap: asc and desc, NULLs first and last, a key with ties (ties by id), a search-free filter, a numeric and a timestamp key
@@ -75,7 +75,7 @@ DECLARE plan text := ''; line text;
 BEGIN
 	PERFORM cd_mode(true);
 	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP plan := plan || line || E'\n'; END LOOP;
-	RETURN CASE WHEN plan ~ 'Top-N: ' THEN 'top-n' ELSE 'other' END;
+	RETURN CASE WHEN plan ~ 'Row Bound: ' THEN 'top-n' ELSE 'other' END;
 END $$;
 SELECT cd_plan('SELECT id, ts FROM cd ORDER BY ts, id LIMIT 10 OFFSET 150000') AS deep_offset,
 	   cd_plan('SELECT id, ts FROM cd ORDER BY ts, id LIMIT 10') AS small_limit,
@@ -90,7 +90,7 @@ BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	PERFORM set_config('max_parallel_workers_per_gather', '0', true);
 	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP plan := plan || line || E'\n'; END LOOP;
-	RETURN CASE WHEN plan ~ 'Top-N: ' THEN 'top-n' ELSE 'native' END;
+	RETURN CASE WHEN plan ~ 'Row Bound: ' THEN 'top-n' ELSE 'native' END;
 END $$;
 SELECT cd_choice('SELECT id, ts FROM cd ORDER BY ts, id LIMIT 10 OFFSET 150000') AS two_keys_deep,
 	   cd_choice('SELECT id FROM cd ORDER BY a, b, c, d, e, id LIMIT 30') AS six_keys,
@@ -110,7 +110,7 @@ BEGIN
 	PERFORM set_config('enable_indexscan', 'off', true);
 	PERFORM set_config('enable_bitmapscan', 'off', true);
 	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP plan := plan || line || E'\n'; END LOOP;
-	RETURN CASE WHEN plan ~ 'Top-N: .*sorted' THEN 'sorted' WHEN plan ~ 'Top-N: ' THEN 'heap' ELSE 'other' END || CASE WHEN plan ~ 'Workers Planned' THEN ' with workers' ELSE ' alone' END;
+	RETURN CASE WHEN plan ~ 'Row Bound: .*sorted' THEN 'sorted' WHEN plan ~ 'Row Bound: ' THEN 'heap' ELSE 'other' END || CASE WHEN plan ~ 'Workers Planned' THEN ' with workers' ELSE ' alone' END;
 END $$;
 SELECT cd_workers('SELECT id, ts FROM cd ORDER BY ts, id LIMIT 10 OFFSET 150000') AS deep_offset_workers;
 RESET max_parallel_workers_per_gather;

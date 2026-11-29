@@ -81,12 +81,13 @@ SELECT sift.col_maintain('a_i');
 (1 row)
 
 EXPLAIN (COSTS OFF) SELECT sum(v), avg(v) FROM a;
-               QUERY PLAN                
------------------------------------------
+            QUERY PLAN            
+----------------------------------
  Custom Scan (Sift Aggregate)
    Index: a_i
-   Pushed Aggregates: sum(a.v), avg(a.v)
-(3 rows)
+   Strategy: Plain
+   Aggregates: sum(a.v), avg(a.v)
+(4 rows)
 
 SELECT sum(v), avg(v) FROM a;
  sum  |          avg           

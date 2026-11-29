@@ -1,5 +1,5 @@
 -- ORDER BY g, key [LIMIT n OFFSET m], with g the column a second order is grouped by (order_array_group) and no order of its own: the second order lists the rows group after group, so the walk
--- of the order array serves it (Global Order: true) as an order array of g would, the OFFSET thrown away unread. The answers are the table's (a copy without an index is the oracle), whatever
+-- of the order array serves it (Read Order: Global index order) as an order array of g would, the OFFSET thrown away unread. The answers are the table's (a copy without an index is the oracle), whatever
 -- the direction, the keys after the first, the NULL keys, a write buffer, a promotion, deleted and updated rows. A table with rows that have no g (they are not in the second order) does not
 -- use it and answers all the same.
 CREATE EXTENSION pg_sift_test CASCADE;

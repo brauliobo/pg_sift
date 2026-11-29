@@ -24,7 +24,7 @@ DECLARE l text; parts text := '';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || sqltxt LOOP
 		IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN parts := 'Sift Aggregate'; END IF;
-		IF l LIKE '%Partitions: %' THEN parts := parts || ' ' || trim(l); END IF;
+		IF l LIKE '%Partitions Considered: %' THEN parts := parts || ' ' || trim(l); END IF;
 		IF l LIKE '%Index Only Scan%' AND parts = '' THEN parts := 'Index Only Scan'; END IF;
 	END LOOP;
 	RETURN parts;

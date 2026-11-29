@@ -47,7 +47,7 @@ CREATE FUNCTION dn_passes(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		IF l LIKE '%Star Passes%' THEN
+		IF l LIKE '%Lookup Passes%' THEN
 			RETURN btrim(l);
 		END IF;
 	END LOOP;

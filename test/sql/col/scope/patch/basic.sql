@@ -1,5 +1,5 @@
 -- The scope summary describes the scope relation as of its build. A read of a scope key takes the pairs that changed since (the journal says which) and the rows of the write buffers along with
--- the summary (Scope Cube: delta), or reads the join when the summary is not exact for its snapshot. Every state is md5 equal to the heap (sift.enable_agg = off). The journal of the scope relation is
+-- the summary (Summary Coverage: Corrected with changes), or reads the join when the summary is not exact for its snapshot. Every state is md5 equal to the heap (sift.enable_agg = off). The journal of the scope relation is
 -- the real one (the pair relation has its journal index). A join counts a fact once for each pair of its member with the keys; EXISTS counts it once and is read by the plain node.
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
@@ -8,7 +8,7 @@ SET client_min_messages = warning;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 
--- q read by the node and by the heap: equal or not, and the Scope Read of the node (NULL: not a scope read)
+-- q read by the node and by the heap: equal or not, and the Scope Source of the node (NULL: not a scope read)
 CREATE FUNCTION scope_run(q text, OUT same boolean, OUT route text)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -23,7 +23,7 @@ BEGIN
 	EXECUTE 'SELECT coalesce(json_agg(t)::text, '''') FROM (' || q || ') t' INTO b;
 	SET LOCAL sift.enable_agg = on;
 	same := a = b;
-	route := jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}';
+	route := jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}';
 END $$;
 
 -- the statement over the keys: the join (a fact for each pair) or EXISTS (a fact once)

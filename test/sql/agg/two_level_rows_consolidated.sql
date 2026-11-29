@@ -92,7 +92,7 @@ CREATE FUNCTION cell_lines(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Cell Keys' THEN RETURN NEXT trim(l); END IF;
+		IF l ~ 'Intermediate Group Key' THEN RETURN NEXT trim(l); END IF;
 	END LOOP;
 END $$;
 SELECT * FROM cell_lines(report('sum(s) AS total, count(DISTINCT parent_id) AS parents'));
@@ -190,7 +190,7 @@ CREATE FUNCTION agg_lines(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Pushed Aggregates' THEN RETURN NEXT trim(l); END IF;
+		IF l ~ 'Aggregates' THEN RETURN NEXT trim(l); END IF;
 	END LOOP;
 END $$;
 SELECT * FROM agg_lines(report('count(DISTINCT parent_id) AS parents, count(DISTINCT id) AS ids'));
@@ -708,7 +708,7 @@ CREATE FUNCTION join_lines(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ '(Pushed Aggregates|Lookup Joins|Name)' THEN RETURN NEXT trim(l); END IF;
+		IF l ~ '(Aggregates|Lookup Joins|Name)' THEN RETURN NEXT trim(l); END IF;
 	END LOOP;
 END $$;
 SELECT * FROM join_lines(report());

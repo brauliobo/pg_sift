@@ -32,7 +32,7 @@ DECLARE l text; parts text := '';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || sqltxt LOOP
 		IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN parts := 'Sift Aggregate'; END IF;
-		IF l LIKE '%Partitions: %' THEN parts := parts || ' ' || trim(l); END IF;
+		IF l LIKE '%Partitions Considered: %' THEN parts := parts || ' ' || trim(l); END IF;
 		IF l LIKE '%Index Only Scan%' AND parts = '' THEN parts := 'Index Only Scan'; END IF;
 	END LOOP;
 	RETURN parts;
@@ -46,15 +46,15 @@ END $$;
 -- Exercise the covering path when the heap pages are expensive to fetch.
 SET random_page_cost = 200;
 SELECT name, plan_of(sql) AS plan FROM q ORDER BY name;
-        name        |             plan             
---------------------+------------------------------
- cross_count        | Sift Aggregate Partitions: 8
- cross_filtered_sum | Sift Aggregate Partitions: 8
- cross_groupby      | Sift Aggregate Partitions: 8
- cross_sum          | Sift Aggregate Partitions: 8
+        name        |                  plan                   
+--------------------+-----------------------------------------
+ cross_count        | Sift Aggregate Partitions Considered: 8
+ cross_filtered_sum | Sift Aggregate Partitions Considered: 8
+ cross_groupby      | Sift Aggregate Partitions Considered: 8
+ cross_sum          | Sift Aggregate Partitions Considered: 8
  point_k            | Index Only Scan
- pruned_count       | Sift Aggregate Partitions: 2
- pruned_groupby     | Sift Aggregate Partitions: 1
+ pruned_count       | Sift Aggregate Partitions Considered: 2
+ pruned_groupby     | Sift Aggregate Partitions Considered: 1
 (7 rows)
 
 CREATE TEMP TABLE fast AS SELECT name, digest(sql) AS d FROM q;

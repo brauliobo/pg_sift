@@ -1,6 +1,6 @@
 -- The read of a scope of two paths (the pairs of a member in a table of grants, and those of its groups through a table of memberships) through the scope summary, with the pairs that changed since
 -- it as its changes, or through the join when the summary is not exact: the pairs are a view that unions the grants of a member with the join of the grants of a group to its members. Table-driven:
--- each state of the pairs (they accumulate) read for a key with many members and for one with few; the Scope Read of each read and whether its rows are the join's. Counts only, no timings
+-- each state of the pairs (they accumulate) read for a key with many members and for one with few; the Scope Source of each read and whether its rows are the join's. Counts only, no timings
 -- (200,000 facts).
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
@@ -44,7 +44,7 @@ CREATE VIEW tenant_pairs AS
 	SELECT m.dim_a_id, g.tenant_id FROM grants g JOIN memberships m ON m.group_id = g.group_id;
 VACUUM (FREEZE, ANALYZE) facts, grants, memberships;
 
--- the Scope Read of the read of a key and whether its rows are those of the join as written
+-- the Scope Source of the read of a key and whether its rows are those of the join as written
 CREATE FUNCTION read_key(k int, OUT arm text, OUT same boolean) LANGUAGE plpgsql AS $$
 DECLARE
 	q text := format('SELECT sum(e.amount), count(*) FROM facts e JOIN tenant_pairs t ON t.member = e.dim_a_id WHERE t.tenant_id = %s', k);
@@ -58,7 +58,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE format('SELECT md5(string_agg(t::text, ''|'' ORDER BY t::text)) FROM (%s) t', q) INTO b;
 	SET LOCAL sift.enable_agg = on;
-	arm := coalesce(jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}', 'not a scope read');
+	arm := coalesce(jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}', 'not a scope read');
 	same := a = b;
 END $$;
 

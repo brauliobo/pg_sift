@@ -18,8 +18,8 @@ EXPLAIN (COSTS OFF) SELECT id, sift.score(ctid) FROM t WHERE body @@> ANY (ARRAY
    ->  Custom Scan (Sift BM25 Search) on t
          Index: t_idx
          Query: '{omega,sigma}'::text[]
-         Order: score DESC
-         Limit Hint: 5
+         Sort Key: score DESC
+         Candidate Limit Hint: 5
 (6 rows)
 
 EXPLAIN (COSTS OFF) SELECT id, sift.score(ctid) FROM t WHERE body @@> ANY (ARRAY['omega', 'sigma']);
@@ -28,7 +28,7 @@ EXPLAIN (COSTS OFF) SELECT id, sift.score(ctid) FROM t WHERE body @@> ANY (ARRAY
  Custom Scan (Sift BM25 Search) on t
    Index: t_idx
    Query: '{omega,sigma}'::text[]
-   Order: score DESC
+   Sort Key: score DESC
 (4 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM t WHERE body @@> ANY (ARRAY['omega', 'sigma']);

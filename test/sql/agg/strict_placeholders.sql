@@ -28,7 +28,7 @@ CREATE FUNCTION pushed(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
   FOR l IN EXECUTE 'EXPLAIN (VERBOSE, COSTS OFF) ' || q LOOP
-    IF l LIKE '%Pushed Aggregates:%' THEN RETURN split_part(btrim(l), '), ', 1) || ')'; END IF;
+    IF l LIKE '%Aggregates:%' THEN RETURN split_part(btrim(l), '), ', 1) || ')'; END IF;
   END LOOP;
   RETURN 'no SiftAgg';
 END $$;

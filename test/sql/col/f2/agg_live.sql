@@ -159,7 +159,7 @@ CREATE FUNCTION scope_reads(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; read text := '-';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l LIKE '%Scope Read: %' THEN read := split_part(trim(substr(l, position('Scope Read: ' in l) + 12)), ' (', 1); END IF;
+		IF l LIKE '%Scope Source: %' THEN read := split_part(trim(substr(l, position('Scope Source: ' in l) + 14)), ' (', 1); END IF;
 	END LOOP;
 	RETURN read;
 END $$;
@@ -170,7 +170,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		plan := plan || l;
-		IF l LIKE '%Scope Read: %' THEN read := trim(substr(l, position('Scope Read: ' in l) + 12)); END IF;
+		IF l LIKE '%Scope Source: %' THEN read := trim(substr(l, position('Scope Source: ' in l) + 14)); END IF;
 	END LOOP;
 	EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO a;
 	SET LOCAL sift.enable_agg = off;

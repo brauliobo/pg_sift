@@ -1,5 +1,5 @@
 -- The members whose pairs changed since the scope summary are found by member key, and a text, varchar or uuid member is found as an integer one is, a long one (249 bytes) too: the read of the key
--- takes them as the changes since the summary (Scope Cube: delta). Every read returns the rows of the join, through the scope node, through sift with sift.agg_scope off and through the normal plan.
+-- takes them as the changes since the summary (Summary Coverage: Corrected with changes). Every read returns the rows of the join, through the scope node, through sift with sift.agg_scope off and through the normal plan.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -58,7 +58,7 @@ INSERT INTO u_pairs SELECT md5('acct-' || m)::uuid, 11 FROM generate_series(7, 4
 INSERT INTO l_pairs SELECT repeat('long-', 49) || lpad(m::text, 4, '0'), 11 FROM generate_series(7, 400, 40) m;
 INSERT INTO x_pairs SELECT CASE WHEN m > 350 THEN repeat('long-', 49) || lpad(m::text, 4, '0') ELSE 'acct-' || lpad(m::text, 4, '0') END, 11 FROM generate_series(7, 400, 40) m;
 
--- the read of key 11 as planned, the rows through every plan, the Scope Read and the Scope Cube of the node
+-- the read of key 11 as planned, the rows through every plan, the Scope Source and the Summary Coverage of the node
 CREATE FUNCTION patch_read(events text, pairs text, key int, OUT same boolean, OUT route text, OUT cube text)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -77,8 +77,8 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	SET LOCAL sift.agg_scope = on;
 	same := a = b AND b = c;
-	route := jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}';
-	cube := jsonb_path_query_first(p, '$.**."Scope Cube"') #>> '{}';
+	route := jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}';
+	cube := jsonb_path_query_first(p, '$.**."Summary Coverage"') #>> '{}';
 END $$;
 
 SELECT label, r.* FROM (VALUES

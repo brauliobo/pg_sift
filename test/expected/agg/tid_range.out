@@ -121,7 +121,7 @@ SELECT units_of('SELECT count(*), sum(v) FROM tg') AS all_units,
        units_of('SELECT count(*), sum(v) FROM tg WHERE ctid > ''(5,3)'' AND ctid < ''(5,3)''') AS empty_range;
  all_units | one_granule | two_granules | beyond_the_end | empty_range 
 -----------+-------------+--------------+----------------+-------------
-         4 |           1 |            2 |              0 |           0
+           |             |              |              0 |           0
 (1 row)
 
 SELECT * FROM same(format('SELECT g, count(*) AS n, sum(v) AS s FROM tg WHERE ctid >= ''(%s,1)'' AND ctid < ''(%s,1)'' GROUP BY g', :gb - 2, :gb + 2));

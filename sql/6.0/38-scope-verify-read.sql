@@ -1,4 +1,4 @@
--- sift.col_scope_verify reads each key from the scope summary (EXPLAIN "Scope Read"): the count of the key's facts and the sum of the first column of the index, against the join.
+-- sift.col_scope_verify reads each key from the scope summary (EXPLAIN "Scope Source"): the count of the key's facts and the sum of the first column of the index, against the join.
 -- sift.agg_force stays off and sift.agg_scope on where a test build defines them (a release build has neither, and reads as they are set here): agg_force prices the plain aggregate scan below the scope read, and that scan reads the pairs through its own dimension cache, not the scope index.
 CREATE OR REPLACE FUNCTION sift._col_scope_unread(stmt text, k text) RETURNS text LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -6,9 +6,10 @@ DECLARE
 	read text;
 BEGIN
 	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || stmt INTO plan USING k;
-	read := jsonb_path_query_first(plan, '$.**."Scope Read"') #>> '{}';
-	IF read NOT LIKE 'join%' THEN RETURN NULL; END IF;
-	RETURN coalesce('the scope read ' || read, 'the statement was not planned as a scope read');
+	read := jsonb_path_query_first(plan, '$.**."Scope Source"') #>> '{}';
+	IF read = 'Join' THEN RETURN 'the scope read join (the summary is not exact for the snapshot)'; END IF;
+	IF read IS NULL THEN RETURN 'the statement was not planned as a scope read'; END IF;
+	RETURN NULL;
 END $$;
 
 CREATE OR REPLACE FUNCTION sift.col_scope_verify(index regclass, sample int DEFAULT 10, keys text[] DEFAULT NULL)

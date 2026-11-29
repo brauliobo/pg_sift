@@ -31,7 +31,7 @@ BEGIN
 	END LOOP;
 	SELECT coalesce(w.slug, 'read') INTO why FROM sift.explain_why(small_key_sql(keys)) w WHERE w.arm = 'scope';
 	RETURN CASE WHEN p ~ 'Scope Fallback' THEN 'scope read, join: ' || substring(p from 'Scope Fallback: ([^\n]*)') WHEN p ~ 'Scope Index' THEN 'scope read'
-				WHEN p ~ 'Sift Join Key Aggregate' THEN 'push' WHEN p ~ 'Star Dimensions' THEN 'star' ELSE 'normal plan' END || ' (scope: ' || coalesce(why, 'not offered') || ')';
+				WHEN p ~ 'Sift Join Key Aggregate' THEN 'push' WHEN p ~ 'Lookup Joins:' THEN 'star' ELSE 'normal plan' END || ' (scope: ' || coalesce(why, 'not offered') || ')';
 END $$;
 
 CREATE FUNCTION small_key_rows(keys text, enable_agg text) RETURNS text LANGUAGE plpgsql AS $$

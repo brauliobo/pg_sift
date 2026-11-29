@@ -1,4 +1,4 @@
--- The Dimension Cache of Sift Aggregate (docs/ARCHITECTURE.md): the table of a joined dimension whose journal vouches for it (ev_col connects to dim) is built by the first
+-- The Lookup Cache of Sift Aggregate (docs/ARCHITECTURE.md): the table of a joined dimension whose journal vouches for it (ev_col connects to dim) is built by the first
 -- statement and shared by the next ones, kept in the backend under sift.backend_cache_kb. A write the statement's snapshot sees (the reader's own, or committed since the
 -- stamp) makes the next statement build it again, and a budget too small for it, or none, keeps nothing. dim2 has no journal: its table is never kept (shapes 6 and 7).
 -- Whatever happens to the tables, the answers are those of the normal plan, the rows of keys the table has no row for (orphans, NULL keys) included.
@@ -47,8 +47,8 @@ DECLARE l text; BEGIN
 	shared := 0; built := 0;
 	PERFORM set_config('sift.enable_agg', 'true', true);
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) ' || sql LOOP
-		IF l ~ 'Dimension Cache: (\d+) hit' THEN shared := substring(l from 'Dimension Cache: (\d+) hit')::int; END IF;
-		IF l ~ 'Dimension Cache: \d+ hit, (\d+) built' THEN built := substring(l from 'Dimension Cache: \d+ hit, (\d+) built')::int; END IF;
+		IF l ~ 'Lookup Cache: (\d+) hit' THEN shared := substring(l from 'Lookup Cache: (\d+) hit')::int; END IF;
+		IF l ~ 'Lookup Cache: \d+ hit, (\d+) built' THEN built := substring(l from 'Lookup Cache: \d+ hit, (\d+) built')::int; END IF;
 	END LOOP;
 END $$;
 CREATE FUNCTION report(stage text) RETURNS TABLE (stage text, shape int, same_answers bool, shared bool, built bool) LANGUAGE sql AS $$

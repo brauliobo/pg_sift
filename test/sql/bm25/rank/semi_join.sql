@@ -130,7 +130,7 @@ INSERT INTO names SELECT g, repeat('N', 400) || g FROM generate_series(1, 200000
 VACUUM ANALYZE sd, names;
 CREATE FUNCTION expr_mem() RETURNS bigint LANGUAGE sql VOLATILE AS $$SELECT sum(total_bytes)::bigint FROM pg_backend_memory_contexts WHERE name = 'ExprContext'$$;
 SELECT sift_plan($$SELECT d.id FROM sd d JOIN names n ON n.id = d.cat WHERE d.body @@> 'common' AND lower(n.name) LIKE '%n1%'
-	ORDER BY sift.score(d.ctid) DESC LIMIT 1$$) LIKE '%Include Tests%' AS semi;
+	ORDER BY sift.score(d.ctid) DESC LIMIT 1$$) LIKE '%Included-Column and Join Tests%' AS semi;
 SELECT expr_mem() < 16 * 1024 * 1024 AS bounded FROM sd d JOIN names n ON n.id = d.cat WHERE d.body @@> 'common' AND lower(n.name) LIKE '%n1%'
 	ORDER BY sift.score(d.ctid) DESC LIMIT 1;
 DROP FUNCTION expr_mem();

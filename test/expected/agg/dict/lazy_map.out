@@ -80,13 +80,14 @@ SELECT * FROM same('SELECT tail, count(DISTINCT word) FROM ev WHERE grp = 3 GROU
 
 RESET sift.agg_force;
 EXPLAIN (COSTS OFF) SELECT word, count(*) FROM ev GROUP BY 1;
-          QUERY PLAN           
--------------------------------
+          QUERY PLAN          
+------------------------------
  Custom Scan (Sift Aggregate)
    Index: ev_col
-   Group Keys: word
-   Pushed Aggregates: count(*)
-(4 rows)
+   Strategy: Hashed
+   Group Key: word
+   Aggregates: count(*)
+(5 rows)
 
 DROP FUNCTION same(text);
 DROP TABLE ev;

@@ -42,7 +42,7 @@ $$ DECLARE r int[]; BEGIN EXECUTE 'SELECT array_agg(id ORDER BY created_at DESC,
 CREATE FUNCTION latest_plan(t int, OUT scope_read bool, OUT ring_read bool) LANGUAGE plpgsql AS
 $$ DECLARE line text; plan text := ''; BEGIN
 	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || latest_stmt(t) LOOP plan := plan || line || E'\n'; END LOOP;
-	scope_read := plan ~ 'Scope Index: facts_col'; ring_read := plan ~ 'Scope Read: ring'; END $$;
+	scope_read := plan ~ 'Scope Index: facts_col'; ring_read := plan ~ 'Scope Source: Stored Top-N'; END $$;
 
 SET sift.enable_agg = off;
 CREATE TABLE stock AS SELECT t, latest_ids(t) AS ids FROM generate_series(1, 10) t;

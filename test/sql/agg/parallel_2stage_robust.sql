@@ -23,8 +23,8 @@ BEGIN
 END $f$;
 -- the queries below take the parallel strategies named here
 SELECT strategy, plan::text LIKE '%"Node Type": "Gather"%' AS gathers, substring(plan::text from '"Parallel Strategy": "([^"]*)"') = strategy AS named
-FROM (VALUES ('radix', 'SELECT g, count(*), sum(n) FROM pr GROUP BY g'), ('radix distinct', 'SELECT count(DISTINCT d), count(DISTINCT t) FROM pr'),
-             ('two-stage', 'SELECT t, count(*), sum(n), min(v), max(v) FROM pr GROUP BY t')) AS v(strategy, q), LATERAL plan_of(q) AS plan;
+FROM (VALUES ('Repartition groups by hash', 'SELECT g, count(*), sum(n) FROM pr GROUP BY g'), ('Repartition distinct values by hash', 'SELECT count(DISTINCT d), count(DISTINCT t) FROM pr'),
+             ('Partial aggregation and merge', 'SELECT t, count(*), sum(n), min(v), max(v) FROM pr GROUP BY t')) AS v(strategy, q), LATERAL plan_of(q) AS plan;
 -- a LIMIT without an ORDER BY: the Gather stops reading and the node shuts down with its workers still producing
 SELECT count(*) AS limited FROM (SELECT g, count(*) FROM pr GROUP BY g LIMIT 10) AS q;
 SELECT count(*) AS limited FROM (SELECT t, count(*) FROM pr GROUP BY t LIMIT 5) AS q;

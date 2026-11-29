@@ -62,15 +62,16 @@ EXPLAIN (COSTS OFF) SELECT DISTINCT g, k FROM ds;
 ------------------------------
  Custom Scan (Sift Aggregate)
    Index: ds_col
-   Group Keys: g, k
-(3 rows)
+   Strategy: Hashed
+   Group Key: g, k
+(4 rows)
 
 EXPLAIN (COSTS OFF) SELECT DISTINCT ON (g) g, k FROM ds ORDER BY g, k;
            QUERY PLAN           
 --------------------------------
  Custom Scan (Sift Distinct On)
-   Distinct On Columns: 1
-   Order Columns: 1
+   Distinct On Key Count: 1
+   Order Key Count: 1
    ->  Seq Scan on ds
 (4 rows)
 

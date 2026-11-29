@@ -50,7 +50,7 @@ BEGIN
 	PERFORM pw_mode(true, workers);
 	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
 		par := par OR line ~ 'Workers Planned: ';
-		topn := topn OR line ~ 'Top-N: ';
+		topn := topn OR line ~ 'Row Bound: ';
 	END LOOP;
 	RETURN CASE WHEN topn AND par THEN 'parallel' WHEN topn THEN 'serial' ELSE 'none' END;
 END $$;
@@ -160,7 +160,7 @@ DECLARE line text; par bool := false; topn bool := false;
 BEGIN
 	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) EXECUTE pw_gen(5, 0)' LOOP
 		par := par OR line ~ 'Workers Planned: ';
-		topn := topn OR line ~ 'Top-N: ';
+		topn := topn OR line ~ 'Row Bound: ';
 	END LOOP;
 	RETURN CASE WHEN topn AND par THEN 'parallel' WHEN topn THEN 'serial' ELSE 'none' END;
 END $$;

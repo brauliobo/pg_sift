@@ -9,7 +9,7 @@ and draws steps: batches of fact INSERTs, DELETEs, UPDATEs (the value, and the e
 tenant of pairs, a reload of the pairs, HOT updates of a column no index holds (the entries of a row lead to the first version of its chain), rolled back transactions with savepoints, reads inside the transaction that edited, promotion, merge, VACUUM of the facts and of the pairs and REINDEX.
 After every step (a 'buffer' step leaves its rows in the write buffer) a battery is the plain join: the statement as an application writes it (IN, EXISTS, the join) where the Format 2.0 scope node takes it
 (sift.agg_force off), the sift.in_scope form under the aggregate scan, the statement with sift.agg_scope off and the plain plan (sift.enable_agg off) must give the same rows (sf_read): one tenant, sets of tenants counted
-once (a fact once though its entity is in several), per pair, count/sum/distinct/top-N, every key by its key, and the joins as written. The Scope Read of the node says what it read (summary, ring, the scan of
+once (a fact once though its entity is in several), per pair, count/sum/distinct/top-N, every key by its key, and the joins as written. The Scope Source of the node says what it read (summary, ring, the scan of
 the members of the key, the join); right after a build the count of one tenant that has pairs is read from the summary (a tracked index of one path, or of two with --twohop-strict), and a seed that never
 reads the summary fails. A REPEATABLE READ reader opened before the churn must read, through the scope path and through the plain plan, the rows of its first read. The seed draws the types of the keys, of the time column, the order of the columns of the unique pair index, the number of tenants per
 entity (0..6 evenly, a mostly-one profile, and 2..6 for every entity), the segment size, track_changes, key_cut by the member column and order arrays named for the columns
@@ -73,7 +73,7 @@ BEGIN
 END $$;
 
 -- the rows of one statement: the planner's form (plain) where the Format 2.0 scope node takes it (sift.agg_force off), the scoped form q under the aggregate scan, the planner's form with sift.agg_scope off
--- and the plain plan (sift.enable_agg off) must agree; the Scope Read of the node says what it read: summary or ring (stored), join (the summary is not exact for the snapshot), NULL (no scope node)
+-- and the plain plan (sift.enable_agg off) must agree; the Scope Source of the node says what it read: summary or ring (stored), join (the summary is not exact for the snapshot), NULL (no scope node)
 CREATE OR REPLACE FUNCTION sf_read(q text, plain text, OUT same boolean, OUT stored boolean, OUT why text, OUT engaged boolean) LANGUAGE plpgsql AS $$
 DECLARE p jsonb; a text; b text; c text; d text; rows text := 'SELECT md5(coalesce(string_agg(t::text, ''|'' ORDER BY t::text), '''')) FROM (%s) t';
 BEGIN
@@ -92,8 +92,8 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	SET LOCAL sift.agg_scope = on;
 	same := a = d AND b = d AND c = d;
-	why := jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}';
-	stored := coalesce(why IN ('summary', 'ring'), false);
+	why := jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}';
+	stored := coalesce(why IN ('Stored summary', 'Stored Top-N'), false);
 	engaged := why IS NOT NULL;
 END $$;
 
@@ -761,7 +761,7 @@ def run_seed(seed, rows, steps, out_dir, family='all', twohop_strict=False):
         check(a, s, 'final rebuild', True, stats)
         if s.cols is None and 'f2' not in caps and 'entries|t' not in a.run("SELECT 'entries', sf_entries_are_the_join();"):
             raise Fail('final rebuild: the scope entries are not the join of the facts and the pairs')
-        if s.summarized() and stats['summary'] + stats['ring'] == 0:
+        if s.summarized() and stats['Stored summary'] + stats['Stored Top-N'] == 0:
             raise Fail('no read of the scope summary in the whole seed: the fuzz does not reach the feature')
         a.run(f'DROP TABLE events, {s.tables} CASCADE;')
         log.write(f'-- OK {dict(stats)}\n')

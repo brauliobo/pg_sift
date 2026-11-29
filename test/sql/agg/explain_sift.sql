@@ -67,6 +67,22 @@ EXCEPTION WHEN syntax_error THEN
 END $$;
 SELECT sift_refusals('SELECT c, sum(v) FROM plain GROUP BY c', 'JSON');
 
+CREATE FUNCTION sift_refusal_plan(fmt text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE plan text;
+BEGIN
+	EXECUTE 'EXPLAIN (SIFT, COSTS OFF, FORMAT ' || fmt || ') SELECT c, sum(v) FROM plain GROUP BY c' INTO plan;
+	RETURN plan;
+EXCEPTION WHEN syntax_error THEN
+	RETURN 'EXPLAIN (SIFT) needs PostgreSQL 18';
+END $$;
+SELECT CASE WHEN current_setting('server_version_num')::int >= 180000
+       THEN sift_refusal_plan('YAML') ~ 'Candidate: "?Aggregate"?'
+       ELSE NULL END AS yaml_candidate,
+       CASE WHEN current_setting('server_version_num')::int >= 180000
+       THEN xpath('//explain:Candidate/text()', sift_refusal_plan('XML')::xml,
+                  ARRAY[ARRAY['explain', 'http://www.postgresql.org/2009/explain']])::text[] = ARRAY['Aggregate']
+       ELSE NULL END AS xml_candidate;
+
 -- no option, no lines; the option off is no option
 CREATE FUNCTION said_sift(q text, opts text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE l text;
@@ -80,6 +96,6 @@ EXCEPTION WHEN syntax_error THEN
 END $$;
 SELECT said_sift('SELECT c, sum(v) FROM plain GROUP BY c', '') AS plain_explain, said_sift('SELECT c, sum(v) FROM plain GROUP BY c', ', SIFT false') AS option_off;
 
-DROP FUNCTION said_sift(text, text), sift_refusals(text, text), nested(), sift_lines(text, text);
+DROP FUNCTION said_sift(text, text), sift_refusal_plan(text), sift_refusals(text, text), nested(), sift_lines(text, text);
 DROP TABLE d, o, plain;
 DROP EXTENSION pg_sift;

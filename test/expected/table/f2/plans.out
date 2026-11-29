@@ -20,32 +20,35 @@ BEGIN
 	END LOOP;
 END $$;
 SELECT plan('SELECT grp, count(*), sum(qty) FROM pt GROUP BY grp') AS group_by_key;
-               group_by_key               
-------------------------------------------
+           group_by_key            
+-----------------------------------
  Custom Scan (Sift Aggregate)
  Table: pt
- Group Keys: grp
- Pushed Aggregates: count(*), sum(pt.qty)
-(4 rows)
-
-SELECT plan('SELECT grp, sum(amount) FROM pt WHERE qty >= 5 AND grp IN (1, 2, 3) GROUP BY grp') AS filtered_numeric_sum;
-                    filtered_numeric_sum                    
-------------------------------------------------------------
- Custom Scan (Sift Aggregate)
- Table: pt
- Filters: (qty >= 5) AND (grp = ANY ('{1,2,3}'::integer[]))
- Group Keys: grp
- Pushed Aggregates: sum(pt.amount)
+ Strategy: Hashed
+ Group Key: grp
+ Aggregates: count(*), sum(pt.qty)
 (5 rows)
 
-SELECT plan('SELECT date_bin(interval ''1 hour'', at, timestamptz ''2030-01-01''), count(*) FROM pt GROUP BY 1') AS date_bin;
-                                                          date_bin                                                          
-----------------------------------------------------------------------------------------------------------------------------
+SELECT plan('SELECT grp, sum(amount) FROM pt WHERE qty >= 5 AND grp IN (1, 2, 3) GROUP BY grp') AS filtered_numeric_sum;
+                       filtered_numeric_sum                       
+------------------------------------------------------------------
  Custom Scan (Sift Aggregate)
  Table: pt
- Group Keys: at: date_bin('@ 1 hour'::interval, pt.at, 'Tue Jan 01 00:00:00 2030 PST'::timestamp with time zone) (per hour)
- Pushed Aggregates: count(*)
-(4 rows)
+ Pushed Filter: (qty >= 5) AND (grp = ANY ('{1,2,3}'::integer[]))
+ Strategy: Hashed
+ Group Key: grp
+ Aggregates: sum(pt.amount)
+(6 rows)
+
+SELECT plan('SELECT date_bin(interval ''1 hour'', at, timestamptz ''2030-01-01''), count(*) FROM pt GROUP BY 1') AS date_bin;
+                                                         date_bin                                                          
+---------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (Sift Aggregate)
+ Table: pt
+ Strategy: Hashed
+ Group Key: at: date_bin('@ 1 hour'::interval, pt.at, 'Tue Jan 01 00:00:00 2030 PST'::timestamp with time zone) (per hour)
+ Aggregates: count(*)
+(5 rows)
 
 SET sift.agg_force = on;
 SELECT plan('SELECT count(*) FROM pt WHERE id < 100') AS key_range_count;
@@ -53,9 +56,10 @@ SELECT plan('SELECT count(*) FROM pt WHERE id < 100') AS key_range_count;
 ------------------------------
  Custom Scan (Sift Aggregate)
  Table: pt
- Filters: (id < 100)
- Pushed Aggregates: count(*)
-(4 rows)
+ Pushed Filter: (id < 100)
+ Strategy: Plain
+ Aggregates: count(*)
+(5 rows)
 
 RESET sift.agg_force;
 SELECT plan('SELECT kind, count(*) FROM pt GROUP BY kind') AS text_key;
@@ -63,9 +67,10 @@ SELECT plan('SELECT kind, count(*) FROM pt GROUP BY kind') AS text_key;
 ------------------------------
  Custom Scan (Sift Aggregate)
  Table: pt
- Group Keys: kind
- Pushed Aggregates: count(*)
-(4 rows)
+ Strategy: Hashed
+ Group Key: kind
+ Aggregates: count(*)
+(5 rows)
 
 DROP FUNCTION plan(text);
 DROP TABLE pt;

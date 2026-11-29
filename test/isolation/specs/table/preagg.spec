@@ -25,8 +25,8 @@ setup
 		PERFORM set_config('cpu_tuple_cost', '0.5', true);
 		PERFORM set_config('max_parallel_workers_per_gather', '0', true);
 		FOR l IN EXECUTE 'EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-			scanned := coalesce(substring(l from 'Granules: scanned=(\d+)')::int, scanned);
-			pre := coalesce(substring(l from ' preagg=(\d+)')::int, pre);
+			scanned := coalesce(substring(l from 'Granules: (\d+) scanned')::int, scanned);
+			pre := coalesce(substring(l from ' (\d+) answered from stored aggregates')::int, pre);
 		END LOOP;
 		RETURN CASE WHEN pre IS NULL THEN 'no SiftAgg' WHEN pre = 0 THEN 'none' WHEN scanned = 0 THEN 'all' ELSE 'some' END;
 	END $f$;

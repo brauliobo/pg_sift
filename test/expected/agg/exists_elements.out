@@ -177,10 +177,10 @@ GROUP BY e.kind;
 ---------------------------------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: facts_col
-   Pushed Aggregates: count(*)
-   Star Dimensions: 2
-   Lookup Joins: dim_a, m (subquery) (left)
-   Unnest: lateral columnar
+   Strategy: Hashed
+   Aggregates: count(*)
+   Lookup Joins: e, m (subquery) (left)
+   Expansion: Lateral jsonb_to_recordset
    ->  Seq Scan on dim_a e
    ->  Subquery Scan on m
          ->  Unique

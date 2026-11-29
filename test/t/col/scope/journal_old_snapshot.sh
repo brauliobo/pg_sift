@@ -52,10 +52,10 @@ ask "SET sift.enable_agg = on; EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY 
 tr -d '\000' <"$D/r.out" >"$D/r.txt"
 S=$(grep -a '^scope' "$D/r.txt")
 J=$(grep -a '^join' "$D/r.txt")
-FALLBACK=$(grep -a -o 'Scope Read: .*' "$D/r.txt" | head -1)
+FALLBACK=$(grep -a -o 'Scope Source: .*' "$D/r.txt" | head -1)
 diag "the old snapshot: scope $S, join $J, plan: ${FALLBACK:-no scope read}"
 check "the old snapshot of the standby reads the join's rows through the scope index" test -n "$S" -a "${S#scope|}" == "${J#join|}"
-check "... because it does not read the log: it takes the join, as its snapshot does not see the transaction that made the journal" test "$FALLBACK" == "Scope Read: join (the summary is not exact for the snapshot)"
+check "... because it does not read the log: it takes the join, as its snapshot does not see the transaction that made the journal" test "$FALLBACK" == "Scope Source: Join"
 echo "\\q" >&$FDR
 exec {FDR}>&-
 check "a new snapshot on the standby reads the join's rows" test "$(sql sb "$READ")" == "$(sql sb "SET sift.enable_agg = off" "$READ")"

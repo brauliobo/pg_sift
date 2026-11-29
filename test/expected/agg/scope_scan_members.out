@@ -22,7 +22,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		plan := plan || l;
-		IF l LIKE '%Scope Read: %' THEN read := trim(substr(l, position('Scope Read: ' in l) + 12)); END IF;
+		IF l LIKE '%Scope Source: %' THEN read := trim(substr(l, position('Scope Source: ' in l) + 14)); END IF;
 	END LOOP;
 	EXECUTE 'SELECT md5(coalesce(string_agg(r::text, ''|'' ORDER BY r::text), '''')) FROM (' || q || ') r' INTO a;
 	SET LOCAL sift.enable_agg = off;
@@ -33,18 +33,18 @@ CREATE FUNCTION matrix() RETURNS TABLE (tenant int, result text) LANGUAGE sql AS
 	SELECT t, probe(format('SELECT kind, count(*), sum(e.amount) FROM events e JOIN links s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = %s AND s.deleted_at IS NULL AND e.region = ''r3'' GROUP BY 1', t))
 	FROM generate_series(1, 10) t ORDER BY t $$;
 SELECT * FROM matrix();
- tenant |                         result                         
---------+--------------------------------------------------------
-      1 | same scope, scan of the facts (the members of the key)
-      2 | same scope, scan of the facts (the members of the key)
-      3 | same scope, scan of the facts (the members of the key)
-      4 | same scope, scan of the facts (the members of the key)
-      5 | same scope, scan of the facts (the members of the key)
-      6 | same scope, scan of the facts (the members of the key)
-      7 | same scope, scan of the facts (the members of the key)
-      8 | same scope, scan of the facts (the members of the key)
-      9 | same scope, scan of the facts (the members of the key)
-     10 | same scope, scan of the facts (the members of the key)
+ tenant |         result          
+--------+-------------------------
+      1 | same scope, Member scan
+      2 | same scope, Member scan
+      3 | same scope, Member scan
+      4 | same scope, Member scan
+      5 | same scope, Member scan
+      6 | same scope, Member scan
+      7 | same scope, Member scan
+      8 | same scope, Member scan
+      9 | same scope, Member scan
+     10 | same scope, Member scan
 (10 rows)
 
 -- pairs change
@@ -52,34 +52,34 @@ UPDATE links SET deleted_at = now() WHERE id % 29 = 0;
 UPDATE links SET tenant_id = 1 + tenant_id % 9 WHERE id % 31 = 1 AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM links l WHERE l.dim_a_id = links.dim_a_id AND l.tenant_id = 1 + links.tenant_id % 9 AND l.deleted_at IS NULL);
 INSERT INTO links SELECT 5000 + i, 1 + (i * 11) % 400, 4, NULL FROM generate_series(1, 30) i ON CONFLICT DO NOTHING;
 SELECT * FROM matrix();
- tenant |                         result                         
---------+--------------------------------------------------------
-      1 | same scope, scan of the facts (the members of the key)
-      2 | same scope, scan of the facts (the members of the key)
-      3 | same scope, scan of the facts (the members of the key)
-      4 | same scope, scan of the facts (the members of the key)
-      5 | same scope, scan of the facts (the members of the key)
-      6 | same scope, scan of the facts (the members of the key)
-      7 | same scope, scan of the facts (the members of the key)
-      8 | same scope, scan of the facts (the members of the key)
-      9 | same scope, scan of the facts (the members of the key)
-     10 | same scope, scan of the facts (the members of the key)
+ tenant |         result          
+--------+-------------------------
+      1 | same scope, Member scan
+      2 | same scope, Member scan
+      3 | same scope, Member scan
+      4 | same scope, Member scan
+      5 | same scope, Member scan
+      6 | same scope, Member scan
+      7 | same scope, Member scan
+      8 | same scope, Member scan
+      9 | same scope, Member scan
+     10 | same scope, Member scan
 (10 rows)
 
 VACUUM events, links;
 SELECT * FROM matrix();
- tenant |                         result                         
---------+--------------------------------------------------------
-      1 | same scope, scan of the facts (the members of the key)
-      2 | same scope, scan of the facts (the members of the key)
-      3 | same scope, scan of the facts (the members of the key)
-      4 | same scope, scan of the facts (the members of the key)
-      5 | same scope, scan of the facts (the members of the key)
-      6 | same scope, scan of the facts (the members of the key)
-      7 | same scope, scan of the facts (the members of the key)
-      8 | same scope, scan of the facts (the members of the key)
-      9 | same scope, scan of the facts (the members of the key)
-     10 | same scope, scan of the facts (the members of the key)
+ tenant |         result          
+--------+-------------------------
+      1 | same scope, Member scan
+      2 | same scope, Member scan
+      3 | same scope, Member scan
+      4 | same scope, Member scan
+      5 | same scope, Member scan
+      6 | same scope, Member scan
+      7 | same scope, Member scan
+      8 | same scope, Member scan
+      9 | same scope, Member scan
+     10 | same scope, Member scan
 (10 rows)
 
 DROP FUNCTION matrix(), probe(text);

@@ -52,7 +52,7 @@ class Plan(unittest.TestCase):
             ('blocks add hit and read', replace(AGG, blocks=100), scan(**{'Shared Hit Blocks': 60, 'Shared Read Blocks': 41}), ['101 shared blocks']),
             ('temp blocks of any node', AGG, scan(plans=[node(**{'Temp Written Blocks': 3})]), ['3 temp blocks']),
             ('a seq scan where the index belongs', replace(AGG, no_seq=True), scan(plans=[node()]), ['Seq Scan']),
-            ('heap vets on a frozen table', replace(AGG, heap_zero=True), scan(**{'Heap Vet Rows': 4}), ['Heap Vet Rows = 4']),
+            ('heap vets on a frozen table', replace(AGG, heap_zero=True), scan(**{'Rows Checked Against Heap': 4}), ['Rows Checked Against Heap = 4']),
             ('a heap fetch ceiling', replace(AGG, extra=(('Heap Fetches', 5),)), scan(**{'Heap Fetches': 9}), ['Heap Fetches = 9']),
             ('a lookup taken by sift instead of the B-tree', replace(AGG, plan=('idx:t_pkey',)), scan(), ['no idx:t_pkey', 'took a lookup']),
             ('the B-tree lookup', replace(AGG, plan=('idx:t_pkey',)), node('Index Scan', **{'Index Name': 't_pkey'}), []),

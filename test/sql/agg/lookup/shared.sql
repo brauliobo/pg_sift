@@ -1,5 +1,5 @@
 -- A joined table no journal vouches for (no index connects to it) is read by every statement whatever sift.shared_cache_kb and sift.backend_cache_kb say: the
--- Dimension Cache of Sift Aggregate keeps only a journaled parent, in the backend (docs/ARCHITECTURE.md). The rows must be those of the normal plan, whatever happened
+-- Lookup Cache of Sift Aggregate keeps only a journaled parent, in the backend (docs/ARCHITECTURE.md). The rows must be those of the normal plan, whatever happened
 -- to the table in between (writes, a rollback, a rewrite, another role).
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;

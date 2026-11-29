@@ -38,7 +38,7 @@ BEGIN
 	EXECUTE 'EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || q INTO p;
 	planned := coalesce(jsonb_path_query_first(p, '$.**."Workers Planned"')::text::int, 0);
 	launched := coalesce(jsonb_path_query_first(p, '$.**."Workers Launched"')::text::int, 0);
-	route := jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}';
+	route := jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}';
 	a := rows_md5(q);
 	PERFORM set_config('max_parallel_workers_per_gather', '0', true);
 	b := rows_md5(q);

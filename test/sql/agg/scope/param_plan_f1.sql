@@ -60,7 +60,7 @@ CREATE FUNCTION same_exec(stmt text, ref text) RETURNS TABLE (partitions_read in
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || stmt LOOP
-		IF l ~ 'Partitions: \d+$' THEN partitions_read := substring(l from 'Partitions: (\d+)$')::int; END IF;
+		IF l ~ 'Partitions Considered: \d+$' THEN partitions_read := substring(l from 'Partitions Considered: (\d+)$')::int; END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS %s', stmt);
 	SET LOCAL sift.enable_agg = off;

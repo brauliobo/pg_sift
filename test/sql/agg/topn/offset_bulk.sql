@@ -30,7 +30,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = on; SET LOCAL sift.enable_col_scan = on; SET LOCAL enable_indexscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL enable_indexonlyscan = off;
 	SET LOCAL sift.agg_force = on; SET LOCAL enable_seqscan = off; SET LOCAL enable_sort = off;
 	FOR pl IN EXECUTE 'EXPLAIN (ANALYZE, COSTS off, TIMING off, SUMMARY off) ' || q LOOP
-		used := used OR pl LIKE '%Global Order%';
+		used := used OR pl LIKE '%Read Order%';
 	END LOOP;
 	EXECUTE format(rows, q) INTO ka;
 	SET LOCAL sift.test_col_gorder_noskip = on;
@@ -101,7 +101,7 @@ DECLARE pl text; n int := -1; gord bool := false;
 BEGIN
 	SET LOCAL sift.enable_agg = on; SET LOCAL sift.enable_col_scan = on; SET LOCAL sift.agg_force = on; SET LOCAL enable_seqscan = off; SET LOCAL enable_sort = off; SET LOCAL enable_indexscan = off; SET LOCAL enable_bitmapscan = off;
 	FOR pl IN EXECUTE 'EXPLAIN (ANALYZE, COSTS off, TIMING off, SUMMARY off) ' || q LOOP
-		gord := gord OR pl LIKE '%Global Order%';
+		gord := gord OR pl LIKE '%Read Order%';
 		IF pl LIKE '%heap fetches%' THEN n := substring(pl from '([0-9]+) heap fetches')::int; END IF;
 	END LOOP;
 	RETURN CASE WHEN gord THEN n ELSE -1 END;

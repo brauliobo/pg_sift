@@ -20,7 +20,7 @@ CREATE FUNCTION hy_dir(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; d text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Hybrid Direction: ' THEN d := substring(l from 'Hybrid Direction: (\S+)'); END IF;
+		IF l ~ 'Search Strategy: ' THEN d := substring(l from 'Search Strategy: (.+)$'); END IF;
 	END LOOP;
 	RETURN d;
 END $$;
@@ -74,13 +74,13 @@ SELECT count(*) AS tenant_8 FROM hy_docs WHERE tenant = 8 AND body @@> 'common';
 SELECT count(*) AS rareterm FROM hy_docs WHERE body @@> 'rareterm' AND amount >= 0;
 
 -- direction A on a point bridge: the ranked search read the 20 TIDs, and an empty bridge never ran it
-SELECT hy_prop(q, 'Bridge Point') AS point, hy_prop(q, 'Bridge TIDs') AS tids FROM hy_q WHERE name = 'a_point_ids';
-SELECT hy_prop(q, 'Bridge Empty') AS empty FROM hy_q WHERE name = 'empty_col';
+SELECT hy_prop(q, 'Candidate Point Lookup') AS point, hy_prop(q, 'Candidate Tuple IDs') AS tids FROM hy_q WHERE name = 'a_point_ids';
+SELECT hy_prop(q, 'Empty Candidate Set') AS empty FROM hy_q WHERE name = 'empty_col';
 
 -- a small work_mem (the bridge may hold half of it): the rows are the same, and the bridge is read from EXPLAIN (a lossy page is exercised by the unit test of the bridge)
 SET work_mem = '256kB';
 SELECT name, (hy_check(q)).* FROM hy_q WHERE name IN ('a_10pct', 'a_10pct_mid', 'a_50pct', 'a_range_top') ORDER BY name;
-SELECT hy_prop(q, 'Bridge Exact Pages')::int > 0 AS exact_pages, hy_prop(q, 'Bridge Lossy Pages')::int >= 0 AS lossy_counted FROM hy_q WHERE name = 'a_10pct_mid';
+SELECT hy_prop(q, 'Exact Candidate Pages')::int > 0 AS exact_pages, hy_prop(q, 'Lossy Candidate Pages')::int >= 0 AS lossy_counted FROM hy_q WHERE name = 'a_10pct_mid';
 RESET work_mem;
 
 -- rows that were deleted, updated in a column of the store, updated in a column of no index (HOT) and updated in the text

@@ -137,9 +137,10 @@ SELECT plan('SELECT t, count(*) FROM lg GROUP BY t') AS rewritten_text_key;
 ------------------------------
  Custom Scan (Sift Aggregate)
  Table: lg
- Group Keys: t
- Pushed Aggregates: count(*)
-(4 rows)
+ Strategy: Hashed
+ Group Key: t
+ Aggregates: count(*)
+(5 rows)
 
 SELECT steps('rewritten');
             steps             

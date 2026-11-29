@@ -80,28 +80,25 @@ sort_key_text(PlannerInfo *root, Node *e)
 	return sift_agg_deparse_planning(root, initplan_mutator(e, root), false);
 }
 
-char *
+List *
 sift_agg_topn_desc(PlannerInfo *root, int nkeys)
 {
 	const Query *q = root->parse;
-	StringInfoData buf;
+	List	   *keys = NIL;
 
-	initStringInfo(&buf);
 	foreach_node(SortGroupClause, sgc, list_copy_head(q->sortClause, nkeys))
 	{
 		bool		desc;
 
 		get_equality_op_for_ordering_op(sgc->sortop, &desc);
-		appendStringInfo(&buf, "%s%s%s", buf.len > 0 ? ", " : "", sort_key_text(root, (Node *) get_sortgroupclause_expr(sgc, q->targetList)),
-						 desc ? " DESC" : "");
-		if (sgc->nulls_first != desc)
-			appendStringInfoString(&buf, sgc->nulls_first ? " NULLS FIRST" : " NULLS LAST");
+		keys = lappend(keys, makeString(psprintf("%s%s%s", sort_key_text(root, (Node *) get_sortgroupclause_expr(sgc, q->targetList)),
+								desc ? " DESC" : "", sgc->nulls_first == desc ? "" : sgc->nulls_first ? " NULLS FIRST" : " NULLS LAST")));
 	}
-	return buf.data;
+	return keys;
 }
 
-char *
-sift_agg_topn_limit_text(const Node *limit, const Node *offset)
+int64
+sift_agg_topn_bound(const Node *limit, const Node *offset)
 {
 	const Const *l = (const Const *) limit,
 			   *o = (const Const *) offset;
@@ -109,14 +106,24 @@ sift_agg_topn_limit_text(const Node *limit, const Node *offset)
 
 	if (limit != NULL && IsA(limit, Const) && !l->constisnull && (offset == NULL || (IsA(offset, Const) && !o->constisnull)) &&
 		!pg_add_s64_overflow(DatumGetInt64(l->constvalue), offset == NULL ? 0 : DatumGetInt64(o->constvalue), &sum))
-		return psprintf(INT64_FORMAT, sum);
-	return "by parameter";
+		return sum;
+	return -1;
 }
 
 void
-sift_agg_topn_explain(ExplainState *es, const char *desc, const char *limit)
+sift_agg_topn_explain(ExplainState *es, const List *keys, int64 bound, bool prefix, bool ties)
 {
-	ExplainPropertyText("Top-N", psprintf("%s (limit %s)", desc, limit), es);
+	List	   *labels = NIL;
+
+	foreach_node(String, key, keys)
+		labels = lappend(labels, strVal(key));
+	ExplainPropertyList(prefix ? "Presorted Key" : "Sort Key", labels, es);
+	if (bound >= 0)
+		ExplainPropertyInteger("Row Bound", NULL, bound, es);
+	else if (bound == -1)
+		ExplainPropertyText("Row Bound Source", "Query parameters", es);
+	if (ties)
+		ExplainPropertyBool("Includes Ties", true, es);
 }
 
 /* the key types a sift_table orders as the rows of its table: the sort of its winners is the query's own, whose comparator and collation order the stored value exactly */
@@ -521,7 +528,7 @@ sift_agg_topn_spec_pack(const SiftAggTopNSpec *s)
 		l = lappend_int(lappend_int(l, s->key[i].scale), s->order[i].desc | (s->order[i].nulls_first << 1));
 		l = lappend_int(lappend_int(l, (int) s->sortop[i]), (int) s->collation[i]);
 	}
-	return list_make2(l, lappend(list_make5(s->limit, s->offset, makeBoolConst(s->with_ties, false), makeString(s->desc),
+	return list_make2(l, lappend(list_make5(s->limit, s->offset, makeBoolConst(s->with_ties, false), s->desc,
 											s->serial_because != NULL ? makeString(pstrdup(s->serial_because)) : NULL), makeBoolConst(s->skips_offset, false)));
 }
 
@@ -548,7 +555,7 @@ sift_agg_topn_spec_unpack(const List *l)
 	s->limit = linitial(rest);
 	s->offset = lsecond(rest);
 	s->with_ties = DatumGetBool(((Const *) lthird(rest))->constvalue);
-	s->desc = strVal(lfourth(rest));
+	s->desc = lfourth(rest);
 	s->serial_because = list_nth(rest, 4) != NULL ? strVal(list_nth(rest, 4)) : NULL;
 	s->skips_offset = DatumGetBool(((Const *) list_nth(rest, 5))->constvalue);
 	return s;
@@ -851,7 +858,7 @@ sift_agg_topn_explain_fetches(ExplainState *es, uint64 n)
 {
 	SiftExplainLine ln;
 
-	sift_explain_begin(&ln, es, "Top-N Run");
+	sift_explain_begin(&ln, es, "Ordered Read");
 	sift_explain_int(&ln, "Heap Fetches", NULL, "heap fetches", (int64) n, SIFT_XI_KEEP);
 	sift_explain_end(&ln);
 }
@@ -862,16 +869,16 @@ topn_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	TopNState  *st = (TopNState *) node;
 
 	sift_agg_explain_index(es, st->spec->indexoid, st->spec->is_table);
-	sift_agg_topn_explain(es, st->spec->desc, sift_agg_topn_limit_text(st->spec->limit, st->spec->offset));
+	sift_agg_topn_explain(es, st->spec->desc, sift_agg_topn_bound(st->spec->limit, st->spec->offset), false, st->spec->with_ties);
 	if (es->verbose && st->spec->serial_because != NULL)
-		ExplainPropertyText("Serial Because", st->spec->serial_because, es);
+		ExplainPropertyText("Parallel Restriction", st->spec->serial_because, es);
 	sift_agg_gpu_explain(&st->gpu, es);
 	if (st->tourn != NULL && st->src.global_order)
-		ExplainPropertyBool("Global Order", true, es);
+		ExplainPropertyText("Read Order", "Global index order", es);
 	if (es->analyze && st->src.fetches != NULL)
 		sift_agg_topn_explain_fetches(es, st->src.fetches(st->src.src));
 	if (st->tourn != NULL)
-		sift_agg_explain_count(es, "Top-N Rows", (int64) st->spec->rows);
+		sift_agg_explain_count(es, "Top-N Candidate Rows", (int64) st->spec->rows);
 	if (st->tourn != NULL)
 	{
 		const SiftTournStats *ts = sift_tourn_stats(st->tourn);
@@ -879,7 +886,7 @@ topn_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 				   *skips = st->src.skips != NULL ? st->src.skips : &none;
 
 		sift_agg_explain_count(es, "Partitions Skipped", (int64) (ts->partitions_pruned + skips->partitions));
-		sift_agg_explain_count(es, "Parts Skipped", (int64) (ts->parts_pruned + skips->parts));
+		sift_agg_explain_count(es, "Storage Parts Skipped", (int64) (ts->parts_pruned + skips->parts));
 		sift_agg_explain_count(es, "Granules Scanned", (int64) ts->granules_scanned);
 		sift_agg_explain_count(es, "Granules Pruned", (int64) (ts->granules_pruned + skips->granules));
 	}

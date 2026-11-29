@@ -976,5 +976,5 @@ sift_agg_group_free(SiftAggGroup *g)
 const char *
 sift_agg_group_mode(const SiftAggGroup *g)
 {
-	return g->spec->nkeys == 0 ? "ungrouped" : "salted-ht";
+	return g->spec->nkeys == 0 ? "Global accumulator" : "Hash table";
 }

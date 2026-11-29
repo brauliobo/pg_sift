@@ -17,7 +17,7 @@ DECLARE p jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (COSTS OFF, FORMAT JSON) ' || q INTO p;
 	scanned := jsonb_path_query_first(p, '$.**.Index') #>> '{}';
-	scope := jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}';
+	scope := jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}';
 END $$;
 CREATE TABLE pairs (dim_a_id int NOT NULL, group_id int NOT NULL, PRIMARY KEY (dim_a_id, group_id)) WITH (autovacuum_enabled = false);
 INSERT INTO pairs SELECT e, 1 + e % 20 FROM generate_series(1, 400) e;
@@ -36,7 +36,7 @@ VACUUM facts;
 SELECT * FROM plan_of('SELECT count(*), sum(amount) FROM facts WHERE dim_a_id IN (SELECT dim_a_id FROM pairs WHERE group_id = 3)');
    scanned   |      scope      
 -------------+-----------------
- facts_empty | summary or join
+ facts_empty | Summary or join
 (1 row)
 
 SELECT count(*), sum(amount) FROM facts WHERE dim_a_id IN (SELECT dim_a_id FROM pairs WHERE group_id = 3);

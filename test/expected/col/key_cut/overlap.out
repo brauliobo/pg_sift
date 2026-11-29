@@ -43,9 +43,9 @@ CREATE FUNCTION ko_plan() RETURNS text LANGUAGE sql AS $$
 SET enable_seqscan = off; SET enable_bitmapscan = off; SET enable_indexscan = off;
 -- a key is read in a unit of each run, and the rewrite is due though no segment is a small overlay or holds a dead row; the WAL budget of the churn does not hold it
 SELECT ko_units() AS before;
-                           before                           
-------------------------------------------------------------
-  Granules: scanned=0 pruned_zone=12 pruned_skip=0 preagg=4
+                                                 before                                                 
+--------------------------------------------------------------------------------------------------------
+  Granules: 0 scanned, 12 pruned by zone map, 0 pruned by skip index, 4 answered from stored aggregates
 (1 row)
 
 SELECT ko_same() AS same_before;

@@ -3,7 +3,7 @@
 -- such a filter stays an ordinary filter of the scan and EXPLAIN says why (Scope Fallback): the ON clause of a join that keeps the scanned rows, a WHERE or an OR over the rows an outer join
 -- made of the unmatched ones, an expression around it, a second scope, a key that is not a constant, a setting. The rows are those of the join to the scope relation in every shape.
 -- The test form of the conjunct is the marker sift.in_scope(index, key_name, fk, key); the statements are those of an application, not recognised joins. The members of a tenant are
--- neighbours and the events of a member are, so the scan of the members of tenant 3 reads the granules that hold them and skips the others (Scope Units Skipped). Format 2.0 routes them.
+-- neighbours and the events of a member are, so the scan of the members of tenant 3 reads the granules that hold them and skips the others (Scope Storage Units Skipped). Format 2.0 routes them.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
@@ -39,8 +39,8 @@ BEGIN
 	same := a IS NOT DISTINCT FROM b;
 	scan := jsonb_path_exists(p, '$.**."Node Type" ? (@ == "Custom Scan")');
 	label := jsonb_path_exists(e, '$.**."Scope Index"');
-	why := coalesce(jsonb_path_query_first(p, '$.**."Scope Fallback"') #>> '{}', 'left: ' || (jsonb_path_query_first(p, '$.**."Scope Filter Left"') #>> '{}'));
-	fewer_units := coalesce(jsonb_path_query_first(p, '$.**."Scope Units Skipped"')::text::int, 0) > 0;
+	why := coalesce(jsonb_path_query_first(p, '$.**."Scope Fallback"') #>> '{}', 'left: ' || (jsonb_path_query_first(p, '$.**."Remaining Scope Filter"') #>> '{}'));
+	fewer_units := coalesce(jsonb_path_query_first(p, '$.**."Scope Storage Units Skipped"')::text::int, 0) > 0;
 END $$;
 -- k: the tenant; the marker {M} is the conjunct (its plain form is the join to the scope relation); $V is the VALUES list of the two periods
 CREATE TABLE shapes (n int, name text, k int, q text);

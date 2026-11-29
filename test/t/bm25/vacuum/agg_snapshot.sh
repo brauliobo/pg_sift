@@ -43,7 +43,7 @@ seen() {
 	sql va "SET sift.enable_agg = off" "SET sift.enable_scan = off" "SET enable_indexscan = off" "SET enable_bitmapscan = off" \
 		"SELECT string_agg(cat || '=' || c || '/' || s, ',' ORDER BY cat) FROM (SELECT cat, count(*) c, sum(n) s FROM $1 WHERE body ~ '(^| )x7( |$)' GROUP BY cat) g" | tail -1
 }
-shape() { sql va "SET enable_seqscan = off" "SET sift.enable_scan = off" "EXPLAIN (COSTS OFF) $(groups "$1")" | grep -c -E "Sift Aggregate|Search:" ; }
+shape() { sql va "SET enable_seqscan = off" "SET sift.enable_scan = off" "EXPLAIN (COSTS OFF) $(groups "$1")" | grep -c -E "Sift Aggregate|Search Condition:" ; }
 mk() { # TABLE ROWS: the BM25 index after the column index, so that a VACUUM cleans the column index first
 	sql va "CREATE TABLE $1 (id int, body text, cat text, n int)" \
 		"INSERT INTO $1 SELECT i, 'zzword w' || i || ' x' || (i % 97), 'c' || (i % 7), i % 100 FROM generate_series(1, $2) i" \
@@ -73,8 +73,8 @@ check "the index has two segments to merge" test "$(sql va "SELECT segments FROM
 q4="SELECT cat, count(*), sum(n) FROM agg4 GROUP BY cat"
 x4="EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) $q4"
 race "$x4" 1 "SELECT 1" >/dev/null
-check "no merge under the scan: the granules answer from their pre-aggregates" test "$(grep -c -E 'Granules: .* preagg=[1-9][0-9]*( |$)' "$D/got")" == 1
+check "no merge under the scan: the granules answer from their pre-aggregates" test "$(grep -c -E 'Granules: .* [1-9][0-9]* answered from stored aggregates(,|$)' "$D/got")" == 1
 race "$x4" 1 "SELECT sift.col_merge('agg4_col', true)" >/dev/null
-check "a merge under the scan: none of the granules answers from its pre-aggregates" test "$(grep -E 'Granules: scanned=[1-9]' "$D/got" | grep -c -v 'preagg=')" == 1
+check "a merge under the scan: none of the granules answers from its pre-aggregates" test "$(grep -E 'Granules: [1-9] scanned' "$D/got" | grep -c -v 'answered from stored aggregates')" == 1
 check "the indexes verify" test "$(sql va "SELECT sift.verify('agg_idx', true)" "SELECT sift.verify('agg3_idx', true)" 2>&1 | grep -c -E "ERROR|corrupt")" == 0
 finish

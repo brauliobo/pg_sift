@@ -19,7 +19,7 @@ CREATE FUNCTION scope_read() RETURNS text LANGUAGE plpgsql AS $$
 DECLARE p jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (ANALYZE, COSTS off, TIMING off, SUMMARY off, BUFFERS off, FORMAT JSON) SELECT p.parent_id, count(*), sum(e.qty) FROM ev e JOIN parents p USING (entity_id) GROUP BY p.parent_id' INTO p;
-	RETURN jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}';
+	RETURN jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}';
 END $$;
 CREATE FUNCTION same_rows(a text, b text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE n bigint;
@@ -33,12 +33,12 @@ CREATE FUNCTION scoped() RETURNS boolean LANGUAGE sql AS $$
 
 SELECT array_agg(leaf ORDER BY ord) = '{doc.flag,doc#present,note,entity_id}' AS jsonb_leaves_come_first
 FROM (SELECT leaf, min(ord) AS ord FROM sift.col_sections('ev_sift') WITH ORDINALITY s(section, leaf, bytes, ord) WHERE section = 'chunks' GROUP BY leaf) l WHERE ord <= 4;
-SELECT scope_read() = 'summary' AS summary_serves_when_built;
+SELECT scope_read() = 'Stored summary' AS summary_serves_when_built;
 
 UPDATE ev SET note = note || ' edited' WHERE id % 10 = 0;
 UPDATE evh SET note = note || ' edited' WHERE id % 10 = 0;
 SELECT coalesce(sum(dead_rows), 0) = 0 AS note_update_is_a_column_delta FROM sift.parts('ev_sift');
-SELECT scope_read() = 'summary' AS summary_serves_after_note_update;
+SELECT scope_read() = 'Stored summary' AS summary_serves_after_note_update;
 SELECT scoped() AS scoped_equals_heap;
 SELECT same_rows('SELECT id, note FROM ev WHERE id % 10 = 0', 'SELECT id, note FROM evh WHERE id % 10 = 0') AS patched_rows_equal_heap;
 DROP TABLE ev, evh, parents;

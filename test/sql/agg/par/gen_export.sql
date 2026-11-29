@@ -21,8 +21,8 @@ BEGIN
 	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		plan := plan || line || E'\n';
 	END LOOP;
-	strategy := substring(plan from 'strategy=([a-z-]+)');
-	exported := substring(plan from 'partial_merge_recs=(\d+)')::int > 200 * (substring(plan from 'Workers Launched: (\d+)')::int + 1);
+	strategy := substring(plan from 'Parallel Strategy: ([^\n]+)');
+	exported := substring(plan from '(\d+) partial records merged')::int > 200 * (substring(plan from 'Workers Launched: (\d+)')::int + 1);
 END $f$;
 SELECT * FROM exported_per_batch('SELECT category_id, min(body) FROM facts GROUP BY category_id');
 CREATE TEMP TABLE par AS SELECT category_id, md5(min(body)) AS m FROM facts GROUP BY category_id;

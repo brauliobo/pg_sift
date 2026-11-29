@@ -27,7 +27,7 @@ BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, BUFFERS OFF, SUMMARY OFF) ' || q LOOP
 		IF l LIKE '%Sift Window%' THEN n := 0; END IF;
-		IF l ~ '^\s*Threads: ' THEN n := substring(l from 'Threads: (\d+)')::int; END IF;
+		IF l ~ '^\s*Execution Threads: ' THEN n := substring(l from 'Execution Threads: (\d+)')::int; END IF;
 	END LOOP;
 	RETURN n;
 END $$;

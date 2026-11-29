@@ -28,7 +28,7 @@ CREATE FUNCTION ne_net(q text) RETURNS int LANGUAGE plpgsql AS $$
 DECLARE l text; n int := 0;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		IF l ~ ' preagg_delta=\d+' THEN n := substring(l from ' preagg_delta=(\d+)')::int; END IF;
+		IF l ~ ' \d+ corrected for dead rows' THEN n := substring(l from ' (\d+) corrected for dead rows')::int; END IF;
 	END LOOP;
 	RETURN n;
 END $$;

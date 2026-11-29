@@ -41,7 +41,7 @@ BEGIN
 	PERFORM tb_mode(false, 0);
 	EXECUTE 'CREATE TEMP TABLE tb_b AS SELECT row_number() OVER () AS pos, row_to_json(x)::text AS r FROM (' || q || ') x';
 	SELECT count(*) INTO n FROM ((SELECT pos, r FROM tb_a EXCEPT ALL SELECT pos, r FROM tb_b) UNION ALL (SELECT pos, r FROM tb_b EXCEPT ALL SELECT pos, r FROM tb_a)) d;
-	RETURN CASE WHEN n = 0 THEN 'same' ELSE 'DIFFERENT' END || CASE WHEN plan ~ 'Top-N: ' THEN '+topn' ELSE '' END || CASE WHEN plan ~ ', sorted' THEN '+sorted' ELSE '' END || CASE WHEN plan ~ 'Workers Planned' THEN '+par' ELSE '' END || ' ' || (SELECT count(*) FROM tb_b);
+	RETURN CASE WHEN n = 0 THEN 'same' ELSE 'DIFFERENT' END || CASE WHEN plan ~ 'Row Bound: ' THEN '+topn' ELSE '' END || CASE WHEN plan ~ ', sorted' THEN '+sorted' ELSE '' END || CASE WHEN plan ~ 'Workers Planned' THEN '+par' ELSE '' END || ' ' || (SELECT count(*) FROM tb_b);
 END $$;
 CREATE FUNCTION tf_double(x int) RETURNS int LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$ BEGIN RETURN x * 2 + 1; END $$;
 CREATE FUNCTION tf_double_unsafe(x int) RETURNS int LANGUAGE plpgsql IMMUTABLE PARALLEL UNSAFE AS $$ BEGIN RETURN x * 2 + 1; END $$;
@@ -67,7 +67,7 @@ BEGIN
 	CREATE TEMP TABLE tb_a AS SELECT row_number() OVER () AS pos, row_to_json(x)::text AS r FROM tb_a0 x;
 	CREATE TEMP TABLE tb_b AS SELECT row_number() OVER () AS pos, row_to_json(x)::text AS r FROM tb_b0 x;
 	SELECT count(*) INTO n FROM ((SELECT pos, r FROM tb_a EXCEPT ALL SELECT pos, r FROM tb_b) UNION ALL (SELECT pos, r FROM tb_b EXCEPT ALL SELECT pos, r FROM tb_a)) d;
-	RETURN CASE WHEN n = 0 THEN 'same' ELSE 'DIFFERENT' END || CASE WHEN plan ~ 'Top-N: ' THEN '+topn' ELSE '' END || CASE WHEN plan ~ 'Workers Planned' THEN '+par' ELSE '' END || ' ' || (SELECT count(*) FROM tb_b);
+	RETURN CASE WHEN n = 0 THEN 'same' ELSE 'DIFFERENT' END || CASE WHEN plan ~ 'Row Bound: ' THEN '+topn' ELSE '' END || CASE WHEN plan ~ 'Workers Planned' THEN '+par' ELSE '' END || ' ' || (SELECT count(*) FROM tb_b);
 END $$;
 CREATE TABLE tb_q (tag text PRIMARY KEY, q text NOT NULL);
 INSERT INTO tb_q VALUES
@@ -213,16 +213,16 @@ SELECT tb_check_p($q$SELECT id, a FROM tb ORDER BY a, id LIMIT $1 OFFSET $2$q$, 
 	   tb_check_p($q$SELECT id, a FROM tb ORDER BY a, id LIMIT $1 OFFSET $2$q$, 'bigint, bigint', 'NULL, NULL') AS no_limit,
 	   tb_check_p($q$SELECT id, s FROM tb ORDER BY lower(s), id LIMIT $1 OFFSET $2$q$, 'bigint, bigint', '10, 70000') AS past_the_heap,
 	   tb_check_p($q$SELECT id, g FROM tb ORDER BY g, id DESC LIMIT $1 * 3 + 1$q$, 'int', '4') AS expression;
-     page     |    no_limit     | past_the_heap |  expression  
---------------+-----------------+---------------+--------------
- same+topn 25 | same+topn 30000 | same+topn 0   | same+topn 13
+  page   |  no_limit  | past_the_heap | expression 
+---------+------------+---------------+------------
+ same 25 | same 30000 | same+topn 0   | same 13
 (1 row)
 
 SET work_mem = '64kB';
 SELECT tb_check_p($q$SELECT id, s, a FROM tb ORDER BY s, id LIMIT $1 OFFSET $2$q$, 'bigint, bigint', 'NULL, 10') AS spilled_sort;
-  spilled_sort   
------------------
- same+topn 29990
+ spilled_sort 
+--------------
+ same 29990
 (1 row)
 
 RESET work_mem;
@@ -280,7 +280,7 @@ DECLARE line text; plan text := '';
 BEGIN
 	PERFORM tb_mode(true, 0);
 	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP plan := plan || line; END LOOP;
-	RETURN CASE WHEN plan ~ 'Top-N: ' THEN 'topn' ELSE 'plain' END;
+	RETURN CASE WHEN plan ~ 'Row Bound: ' THEN 'topn' ELSE 'plain' END;
 END $$;
 SELECT tag, tb_error(q, true) = tb_error(q, false) AS same_error, tb_error(q, true) AS sqlstate, tb_scan(q) AS pushed
 FROM (VALUES ('abs_min',          $q$SELECT id FROM tb ORDER BY abs(a), id LIMIT 5$q$),

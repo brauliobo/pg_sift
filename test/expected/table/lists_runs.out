@@ -47,9 +47,9 @@ CREATE FUNCTION tlr_units(q text, OUT units int, OUT preagg int, OUT heads int, 
 DECLARE j jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF, FORMAT JSON) ' || q INTO j;
-	preagg := coalesce(jsonb_path_query_first(j, '$.**."Granules"."Answered By Pre-aggregate"')::int, 0);
+	preagg := coalesce(jsonb_path_query_first(j, '$.**."Granules"."Answered From Stored Aggregates"')::int, 0);
 	units := coalesce(jsonb_path_query_first(j, '$.**."Granules"."Scanned"')::int, 0) + preagg;
-	heads := coalesce(jsonb_path_query_first(j, '$.**."Units Answered By Run Head"')::int, 0);
+	heads := coalesce(jsonb_path_query_first(j, '$.**."Storage Units Answered From Ordered Run Heads"')::int, 0);
 	runs := coalesce(jsonb_path_query_first(j, '$.**."Units Read By Sorted Run"')::int, 0);
 END $$;
 -- whether most units of the query were answered from their pre-aggregates (a unit that holds rows of the write buffer is read)

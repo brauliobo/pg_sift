@@ -95,7 +95,7 @@ INSERT INTO cases VALUES
 
 SELECT name, parity(q) AS same_as_heap FROM cases ORDER BY name;
 SELECT name, plan_has(q, CASE name WHEN 'distinct on' THEN 'Custom Scan (Sift Distinct On)' ELSE 'Custom Scan (Sift Aggregate)' END) AS served_by_agg_v6 FROM cases ORDER BY name;
-SELECT name, plan_has(q, 'Partitions: ') AS reads_the_partitions FROM cases WHERE q LIKE '%@P%' AND name <> 'distinct on' ORDER BY name;
+SELECT name, plan_has(q, 'Partitions Considered: ') AS reads_the_partitions FROM cases WHERE q LIKE '%@P%' AND name <> 'distinct on' ORDER BY name;
 
 DROP TABLE cases, pf, ph, pc, pch, pd, pdup, pd2;
 DROP FUNCTION on_table(text, boolean), parity(text), plan_has(text, text);

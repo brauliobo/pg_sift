@@ -31,8 +31,8 @@ BEGIN
 			units := 0; pre := 0; net := 0; scan := 0;
 		ELSIF l ~ '^\s*Granules: ' THEN
 			units := units + (SELECT sum(m[1]::int) FROM regexp_matches(l, '(?:scanned|pruned_\w+|preagg)=(\d+)', 'g') m);
-			pre := pre + coalesce(substring(l from ' preagg=(\d+)')::int, 0);
-			net := net + coalesce(substring(l from ' preagg_net=(\d+)')::int, 0);
+			pre := pre + coalesce(substring(l from ' (\d+) answered from stored aggregates')::int, 0);
+			net := net + coalesce(substring(l from ' (\d+) answered after subtracting exceptions')::int, 0);
 			scan := scan + coalesce(substring(l from ' except_read=(\d+)')::int, 0);
 		END IF;
 	END LOOP;

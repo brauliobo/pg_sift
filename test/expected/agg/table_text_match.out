@@ -24,7 +24,7 @@ DECLARE l text; n text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS off) ' || q LOOP
 		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN n := 'Sift Aggregate'; END IF;
-		IF n = 'Sift Aggregate' AND l ~ 'Search: tm_text' THEN n := 'Sift Aggregate text'; END IF;
+		IF n = 'Sift Aggregate' AND l ~ 'Search Condition: tm_text' THEN n := 'Sift Aggregate text'; END IF;
 	END LOOP;
 	RETURN n;
 END $$;

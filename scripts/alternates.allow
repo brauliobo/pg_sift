@@ -36,14 +36,15 @@ test/expected/agg/exists_dirty_lists_1.out	d4236ea468ea2cde85728da16593a69628f0f
 test/expected/agg/exists_dirty_lists_1.out	f8e52efb0f25a94805db23ed6300da40cf8bbe4a	17	same
 test/expected/agg/exists_dirty_lists_1.out	fb5994b963cef458743ed9e0ae215bf5d9cc5629	17	workers_cast_error
 test/expected/agg/exists_elements_1.out	1620e547ae2fe412ad843d6cd7e06295e86c80a1	17	t      | t        |           0
-test/expected/agg/explain_sift_1.out	2c04dac3ac3ffa061e06193e05ba60c99e7489bd	17	
+test/expected/agg/explain_sift_1.out	0debb9c4d0109461558dbc927d52333f5c64c3ac	17	sift_refusals
 test/expected/agg/explain_sift_1.out	32ca0447c95eca8ce1567befeb554945cf20b41d	17	sift_lines
-test/expected/agg/explain_sift_1.out	4148b089f33064724d2716c1c96edd654a2b36ad	17	sift_refusals
 test/expected/agg/explain_sift_1.out	4b5f35dc0ddec0613c34f90b207f15118494509e	17	sift_lines
-test/expected/agg/explain_sift_1.out	69436c541facb63f1fdbe99e3bcfb24747107d5e	17	sift_lines
-test/expected/agg/explain_sift_1.out	b2cca5de98d6c09b57bd58a4c85f10262d3a486e	17	sift_lines
-test/expected/agg/explain_sift_1.out	dbf722665394a492466d4c173f147726706339a4	17	sift_lines
-test/expected/agg/explain_sift_1.out	fc30b8dae64f47cfa61b208eb95b51afae25696f	17	sift_lines
+test/expected/agg/explain_sift_1.out	4fe248eec0581be3660bd4cb3967509c4fa3ab43	17	sift_lines
+test/expected/agg/explain_sift_1.out	54606a983dae1c8575d06837e89cfc7bfd15ffc4	17	sift_lines
+test/expected/agg/explain_sift_1.out	87b37029d73a8e8af8ecf1e66a126576f3c55e37	17	sift_lines
+test/expected/agg/explain_sift_1.out	df3ae642918652e8f74e9d4f55af3adc1b0215cd	17	
+test/expected/agg/explain_sift_1.out	e70e54a335cde70ccc9def63921b30deb4e20cfa	17	sift_lines
+test/expected/agg/explain_sift_1.out	f7480ee6316af30a0e7029c5b8f0b129ab9339f6	17	t              | t
 test/expected/agg/first_row_dup_1.out	a58f6662c4ab61b31097259e2c3489cdf00ad151	17	t      |           0 | t
 test/expected/agg/jsonb/cast_order_1.out	20357c606bbb91d84b854fb5bb55515443b39a6d	17	n |                           outcome
 test/expected/agg/jsonb/cast_order_1.out	435e8b17885a467f6b57b01eede229213261d6c1	17	5 | error: cannot cast jsonb string to type double precision why
@@ -99,15 +100,15 @@ test/expected/agg/jsonb_each_key_map_1.out	ac27de949a87492106bd9e7065ab031ee4bc5
 test/expected/agg/jsonb_each_map_1.out	21e67e0b9a19336b2cdf032196fe22790c5e5d1e	17	same
 test/expected/agg/jsonb_each_map_1.out	5cd799a641ff3a6bc14ff1cc16e1bee1dec9f364	17	same node ok SELECT kv.key, avg(kv.value::float8) FROM en o, jsonb_each(o.metri
 test/expected/agg/jsonb_map_keyread_1.out	037aa4c0ada0392d3e71dee50bfc856f3213981a	17	same node ok SELECT attributes['channel'] #>> '{}', avg((metrics['m_total'])::f
-test/expected/agg/jsonb_map_keyread_1.out	106ee9ec2812e6250a7da9b32280a064c164300f	17	Custom Scan (Sift Aggregate)
 test/expected/agg/jsonb_map_keyread_1.out	28b3388e177383583944c1d378c6b3f4c4ddcf8c	17	same
-test/expected/agg/jsonb_map_keyread_1.out	72026a21889b83c671147dbe87ae5d8dc936e785	17	QUERY PLAN
+test/expected/agg/jsonb_map_keyread_1.out	5608ff9a86b8a545a41f5adadfb7188e3d83b604	17	Custom Scan (Sift Aggregate)
+test/expected/agg/jsonb_map_keyread_1.out	6e8208f7e622a0bbc7fd7cf9b7e78793dcbff1c8	17	QUERY PLAN
 test/expected/agg/jsonb_map_keyread_1.out	86e5aa6f0148a47c30e423ce3f4458fc05ad8856	17	same
 test/expected/agg/jsonb_map_keyread_1.out	87e16f6e9eb650ce5a28fed11d9cea72c7aba8fa	17	same node ok SELECT attributes ->> 'normalized', sum((metrics['m_total'])::floa
 test/expected/agg/jsonb_map_keyread_1.out	9bf66451cf116570e385726fa65e41ea07343c27	17	
 test/expected/agg/jsonb_map_keyread_1.out	a1d884e7164f7a95109acf72bc8a21bb08d521a3	17	same node18 ok SELECT (metrics -> 'tip')::int, count(*) FROM mn GROUP BY 1
-test/expected/agg/jsonb_map_keyread_1.out	afe1d13fab2ad9e0477c21f1e4a4573d65673466	17	QUERY PLAN
 test/expected/agg/jsonb_map_keyread_1.out	dca4d93920e74ec2c453e930608bf5a86a9d5382	17	
+test/expected/agg/jsonb_map_keyread_1.out	f584e0bcf3fdc3c1a992f77226cbdd80a0ba34b0	17	QUERY PLAN
 test/expected/agg/lateral_flatten_f2_1.out	6f540c46750276a381d5c0b16ae5a727f774094b	17	cast of an excluded row | t    | t    | [{"n": 1, "day": "2026-02-01", "total":
 test/expected/agg/lateral_flatten_f2_1.out	c898e7851734dc226ee26ee83ef2e75072874d9d	17	cast out of range | t    | t    | 22003 integer out of range
 test/expected/agg/lateral_table_params_1.out	dca3cde8c6c22a3c3bdec2ec717d22ab8d31e66d	17	5 | f1  | Sift Distinct On  |           4 |       0
@@ -164,14 +165,14 @@ test/expected/agg/scalar/dirty_where_1.out	55799f1301da33e2973172ca1f0e29506a245
 test/expected/agg/scalar/dirty_where_1.out	b34490ba08c469aa2fe1b15963eeff10beadc364	17	cast of jsonb raises | scan   | same ERR 22023 cannot cast jsonb string to type
 test/expected/agg/scalar/dirty_where_f1_1.out	55799f1301da33e2973172ca1f0e29506a245754	17	cast of jsonb  | scan   |     -1 | same ERR 22023 cannot cast jsonb string to t
 test/expected/agg/scalar/dirty_where_f1_1.out	b34490ba08c469aa2fe1b15963eeff10beadc364	17	cast of jsonb raises | scan   | same ERR 22023 cannot cast jsonb string to type
-test/expected/agg/scope/param_keys_1.out	54063162a5c065525868f91244bb6d7263ad3b3c	19	IN, a text $1 cast                                | force_custom_plan  | scope
-test/expected/agg/scope/param_keys_1.out	769769bb287bc21f532300fce7765e2a1d84c3da	19	CTE, $1                                           | force_custom_plan  | scope
-test/expected/agg/scope/param_keys_1.out	824c74dbafc3a34ec89f7cc517a1c3892ad23f4b	19	latest 5, $1                                      | force_custom_plan  | scope
-test/expected/agg/scope/param_keys_1.out	c0282027dc66f6c42fa6f1ee319bd6ba36a24e6a	19	IN, $1                                            | force_custom_plan  | scope
-test/expected/agg/scope/param_keys_2.out	54063162a5c065525868f91244bb6d7263ad3b3c	17 18 18-arm64	IN, a text $1 cast                                | force_custom_plan  | scope
-test/expected/agg/scope/param_keys_2.out	769769bb287bc21f532300fce7765e2a1d84c3da	17 18 18-arm64	CTE, $1                                           | force_custom_plan  | scope
-test/expected/agg/scope/param_keys_2.out	824c74dbafc3a34ec89f7cc517a1c3892ad23f4b	17 18 18-arm64	latest 5, $1                                      | force_custom_plan  | scope
-test/expected/agg/scope/param_keys_2.out	c0282027dc66f6c42fa6f1ee319bd6ba36a24e6a	17 18 18-arm64	IN, $1                                            | force_custom_plan  | scope
+test/expected/agg/scope/param_keys_1.out	4c734b1054eaed67f1cc94a8937422b4b929fef5	19	latest 5, $1                                      | force_custom_plan  | scope
+test/expected/agg/scope/param_keys_1.out	5861d4e6f46c75e7d0a248f1e01070a81e294f94	19	IN, a text $1 cast                                | force_custom_plan  | scope
+test/expected/agg/scope/param_keys_1.out	66855ffe4e27d81c2b4bab720c314364642f42b3	19	IN, $1                                            | force_custom_plan  | scope
+test/expected/agg/scope/param_keys_1.out	881ee112a34c4b391fc7e387fbc77fdd50af4471	19	CTE, $1                                           | force_custom_plan  | scope
+test/expected/agg/scope/param_keys_2.out	4c734b1054eaed67f1cc94a8937422b4b929fef5	17 18 18-arm64	latest 5, $1                                      | force_custom_plan  | scope
+test/expected/agg/scope/param_keys_2.out	5861d4e6f46c75e7d0a248f1e01070a81e294f94	17 18 18-arm64	IN, a text $1 cast                                | force_custom_plan  | scope
+test/expected/agg/scope/param_keys_2.out	66855ffe4e27d81c2b4bab720c314364642f42b3	17 18 18-arm64	IN, $1                                            | force_custom_plan  | scope
+test/expected/agg/scope/param_keys_2.out	881ee112a34c4b391fc7e387fbc77fdd50af4471	17 18 18-arm64	CTE, $1                                           | force_custom_plan  | scope
 test/expected/agg/scope/refusals_1.out	bf058ddb00d60ee3be7efa7d189946e8d611bef2	17 18 18-arm64 19	CTE used twice                                          | join, a sub-select ov
 test/expected/agg/scope/refusals_2.out	d9c32841cc23581a067eb32b501be0c9d4075fdb	17	CTE used twice                                          | join, a sub-select ov
 test/expected/agg/scope/virtual_leaf_1.out	6953d6953f4e7eaf7ce941f82f670edae6bc8bcf	17	built | member of an object    | t    | scope read | read
@@ -261,7 +262,20 @@ test/expected/col/f2/opclasses_choices_1.out	efeafb4736c7c526d8dffa2e5116fa6b38f
 test/expected/col/f2/ordered_scan_1.out	019f6a6f0b4a4668ea3f0e3560db809cdb09dcec	17	(4 rows)
 test/expected/col/f2/ordered_scan_1.out	06db9b018342a84288131c02e3889606d65da734	17	Index Cond: (ROW(a, b) > ROW(30, 40))
 test/expected/col/f2/ordered_scan_1.out	5eae321912bb0181a74ee9aaeba901eb95101c9c	17	QUERY PLAN
+test/expected/col/gorder/text_suite_1.out	07da1b14bc08da9eb75cdfa2acbadd2bf2b1e2ba	17	buffers_desc | buffers_asc
+test/expected/col/gorder/text_suite_1.out	0eb645830783d7620c1fec0813705cad0e0b4996	17	result    | n
+test/expected/col/gorder/text_suite_1.out	11adc137244a6117128927a7eac607f350334ad5	17	result    | n
+test/expected/col/gorder/text_suite_1.out	1f887445df146d64a08dda5801db5242106e769d	17	result    | n
+test/expected/col/gorder/text_suite_1.out	32a6811f5983311bdb6563e67c9120b568929217	17	col   |  d   |    result    | count
+test/expected/col/gorder/text_suite_1.out	3312258fbfc159ef68a4c7a735a2a442a5c3dab1	17	result    | n
+test/expected/col/gorder/text_suite_1.out	4730724633566b7977721c845335ef154e616614	17	global order  | global order
+test/expected/col/gorder/text_suite_1.out	79ecf8605bebbfe80820cefc872eaa8945d2d115	17	result    | n
+test/expected/col/gorder/text_suite_1.out	7e3f9b9af376ef6dcde00fb57524d64b1494c289	17	result    | count
+test/expected/col/gorder/text_suite_1.out	ad4fd02ca2affaa1f927f6138d51075b2fea9c8f	17	tenant_page  | entity_page
 test/expected/col/gorder/text_suite_1.out	b173ad1c45dae5882da2334f1e7214236f419bc2	17	other_column | posix_sort |  not_equal   | expression | locale_prefix
+test/expected/col/gorder/text_suite_1.out	ebf2b23013854215f27a882ed4b6118a71682b52	17	result    | n
+test/expected/col/gorder/text_suite_1.out	edc93373d7a894ef61d9374550c3d6456229492a	17	merged_desc  |  merged_asc
+test/expected/col/gorder/text_suite_1.out	f724b742993b99c6a6551c0f71c133af380b6b8d	17	result    | n
 test/expected/col/ord_rowcompare_1.out	4de0ed9351ea9baf9faf15ea55161b171c433ed0	17	1 |     0
 test/expected/col/ord_rowcompare_1.out	95a66444f07d0ce4128817ceb17d9386acd0a691	17	date        | t            |     24 | t
 test/expected/col/point/dir_1.out	04a7b4965d2a574eec22a01d19697bc4823c5634	17	t = timestamp '1999-01-01'
@@ -269,17 +283,17 @@ test/expected/col/point/dir_1.out	089b736f352809b9a5e23c37515171e2564f3ccb	17	d 
 test/expected/col/point/dir_1.out	2e3f51aea843ac2ad4e29d2b67cf22ebb119ca8d	17	i2 = 1500
 test/expected/col/scope/covered_1.out	9dc90d1a3b5280912d00be3de0cd619e4094aca7	17	n | same |                   route
 test/expected/col/scope/covered_1.out	f6687a7681a077d6a06956e18d0a3469befbb7eb	17	5 | t    | scan of the facts (the members of the key)
-test/expected/col/scope/dedupe_1.out	2041786e447c773c152035e24ca49a50c38e2704	17	6 | count  | t    | scan of the facts (the members of the key)
-test/expected/col/scope/dedupe_1.out	25c3b1872dce24c177c1b70d7a2ef435f6391fe4	17	1 | count | t    | scan of the facts (the members of the key)
-test/expected/col/scope/dedupe_1.out	865db996d574501fcb37e041f46d3bed0f21eaf2	17	1 | count  | t    | scan of the facts (the members of the key)
-test/expected/col/scope/dedupe_1.out	8ee5056b85ce3cafd8049a493f39f71c121d24de	17	4 | count | t    | scan of the facts (the members of the key)
-test/expected/col/scope/dedupe_1.out	9201c9e53a4cf6a5d4b1dd129972f504cbb71e0d	17	3 | count  | t    | scan of the facts (the members of the key)
-test/expected/col/scope/dedupe_1.out	93e64ace2b4375ace0beafa7087b9e58ede736d3	17	4 | count  | t    | scan of the facts (the members of the key)
-test/expected/col/scope/dedupe_1.out	c8fd8307dddc3fdaa47a39e5ad90403cf82d27e3	17	5 | count  | t    | scan of the facts (the members of the key)
-test/expected/col/scope/dedupe_1.out	d9891fd5a822d01769c7614b9cd6bd494ea485cc	17	5 | count | t    | scan of the facts (the members of the key)
+test/expected/col/scope/dedupe_1.out	10914ac895e189259981481a1f50edf711da0c5c	17	3 | count  | t    | Member scan
+test/expected/col/scope/dedupe_1.out	8cf017b3de7c7ab05db0371dcf6310d2b8764c7f	17	5 | count  | t    | Member scan
+test/expected/col/scope/dedupe_1.out	98f9c56518e36b2526eae8125e9d81241a6bc8aa	17	4 | count  | t    | Member scan
+test/expected/col/scope/dedupe_1.out	c07a8562f85886779d2af6f9fcd8b0401a5460a3	17	1 | count | t    | Member scan
+test/expected/col/scope/dedupe_1.out	c484e0969ad140eb8e2ffa1b8e0ae71b103b31d6	17	5 | count | t    | Member scan
+test/expected/col/scope/dedupe_1.out	c57c1a383351daa20fdd2cc44013a24c3788ca6d	17	4 | count | t    | Member scan
+test/expected/col/scope/dedupe_1.out	cfba441e1985535b6375b53a2b47ae2c786bf17b	17	6 | count  | t    | Member scan
+test/expected/col/scope/dedupe_1.out	e8a1795fc830298a93abfdc20e6b02f2b572bc9f	17	1 | count  | t    | Member scan
 test/expected/col/scope/hot_chain_1.out	9dc90d1a3b5280912d00be3de0cd619e4094aca7	17	n | same |                   route
 test/expected/col/scope/hot_chain_1.out	f6687a7681a077d6a06956e18d0a3469befbb7eb	17	5 | t    | scan of the facts (the members of the key)
-test/expected/col/scope/manymany_1.out	3c4d9706f59c7eeb26267649acf7081abd9363c1	17	n | same |                   route
+test/expected/col/scope/manymany_1.out	fca40f6eba20f24567ac1098b1961068caee4cb5	17	n | same |    route
 test/expected/col/skip_map_1.out	200271921995c65698d6521f4cb726bcc492fec3	18	sm_o | avg(f)  | 6 | k < 0                 | normal                    |
 test/expected/col/skip_map_1.out	42c9691c59600b08f1427499788fe9278580ae86	18	sm_o | avg(f)  | 3 | k = 500               | normal                    |
 test/expected/col/skip_map_1.out	5a8f08ada73519eef481c9df90c4f91e234796f7	18	sm   | sum(id) | 3 | k = 500               | normal                    |

@@ -18,7 +18,7 @@ DECLARE p jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (COSTS OFF, FORMAT JSON) ' || q INTO p;
 	scanned := jsonb_path_query_first(p, '$.**.Index') #>> '{}';
-	scope := jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}';
+	scope := jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}';
 END $$;
 
 CREATE TABLE pairs (dim_a_id int NOT NULL, group_id int NOT NULL, PRIMARY KEY (dim_a_id, group_id)) WITH (autovacuum_enabled = false);

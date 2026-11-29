@@ -46,7 +46,7 @@ CREATE FUNCTION jt_is_topn(q text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE line text; topn bool := false;
 BEGIN
 	PERFORM jt_mode(true);
-	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP topn := topn OR line ~ 'Top-N: '; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP topn := topn OR line ~ 'Row Bound: '; END LOOP;
 	RETURN topn;
 END $$;
 

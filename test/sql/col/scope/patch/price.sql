@@ -1,6 +1,6 @@
 -- A read of a scope key whose members got or lost pairs since the scope summary: members that have a pair now (a restore, a new pair) are changes since the summary, for an index whose parts are
 -- cut by the member and for one cut by time (every part holds rows of every member). Every read is md5 equal through the scope node, through sift with sift.agg_scope off and through the normal
--- plan, and says how the node read it (Scope Read and Scope Cube), through random edits of the pairs and the facts too.
+-- plan, and says how the node read it (Scope Source and Summary Coverage), through random edits of the pairs and the facts too.
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -26,7 +26,7 @@ VACUUM (FREEZE, ANALYZE) facts_member;
 VACUUM (FREEZE, ANALYZE) facts_time;
 VACUUM (ANALYZE) membership;
 
--- the read of key k over the table tbl: the same rows through every plan, the Scope Read and the Scope Cube of the node
+-- the read of key k over the table tbl: the same rows through every plan, the Scope Source and the Summary Coverage of the node
 CREATE FUNCTION scope_run(tbl text, k int, OUT same boolean, OUT route text, OUT cube text)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -45,8 +45,8 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	SET LOCAL sift.agg_scope = on;
 	same := a = b AND b = c;
-	route := jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}';
-	cube := jsonb_path_query_first(p, '$.**."Scope Cube"') #>> '{}';
+	route := jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}';
+	cube := jsonb_path_query_first(p, '$.**."Summary Coverage"') #>> '{}';
 END $$;
 
 CREATE FUNCTION probe(k int) RETURNS TABLE (idx text, verdict text, route text, cube text) LANGUAGE sql AS $$

@@ -9,11 +9,11 @@ from cases.runcfg import FIELDS  # noqa: E402
 
 
 def flagged(gap='sift lab 0013'):
-    row = ['topn_x', '-', 'orders', 'default', 'Global Order: true', 'native', '-', 'ms', 'faster33', 'no', '-']
+    row = ['topn_x', '-', 'orders', 'default', 'Read Order: Global index order', 'native', '-', 'ms', 'faster33', 'no', '-']
     return registry.Case(row, '-- x\n-- label: l\n%s--@ pg\nSELECT 1\n' % ('-- gap: %s\n' % gap if gap else ''))
 
 
-LOST = 'PLAN LOST: expected /Global Order: true/, the plan is Custom Scan'
+LOST = 'PLAN LOST: expected /Read Order: Global index order/, the plan is Custom Scan'
 EVERY = lambda lane, e: lane in ('sift', 'native') or e.startswith(('PLAN', 'RESULT'))
 
 

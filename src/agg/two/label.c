@@ -80,12 +80,10 @@ add_label(StringInfo buf, const char *label)
 	appendStringInfo(buf, "%s%s", buf->len ? ", " : "", label);
 }
 
-static const char *
+static List *
 keys_label(const TwoPlan *t)
 {
-	StringInfoData buf;
-
-	initStringInfo(&buf);
+	List	   *keys = NIL;
 	for (int i = 0; i < t->spec->nkeys; i++)
 	{
 		const Node *e = stripped((Node *) list_nth_node(TargetEntry, t->scan_tlist, i)->expr);
@@ -93,13 +91,15 @@ keys_label(const TwoPlan *t)
 		const Var  *v = (const Var *) e;
 
 		if (IsA(e, Var) && t->spine.rel != NULL && v->varno == t->spine.rel->relid)
-			add_label(&buf, psprintf("spine.%s", get_rte_attribute_name(planner_rt_fetch(v->varno, t->root), v->varattno)));
+		{
+			RangeTblEntry *rte = planner_rt_fetch(v->varno, t->root);
+
+			keys = lappend(keys, makeString(psprintf("%s.%s", quote_identifier(rte->eref->aliasname), quote_identifier(get_rte_attribute_name(rte, v->varattno)))));
+		}
 		else
-			add_label(&buf, c != NULL ? expr_label(t->arm[0].sub, c) : "(expression)");
+			keys = lappend(keys, makeString((char *) (c != NULL ? expr_label(t->arm[0].sub, c) : "(expression)")));
 	}
-	if (t->spec->nsets > 0)
-		add_label(&buf, "grouping set");
-	return buf.data;
+	return keys;
 }
 
 /* a group expression of arm a that is one of the outer keys */
@@ -209,19 +209,22 @@ agg_label(const TwoPlan *t, const Node *n)
 					strcmp(name, "sum") == 0 && exprType(arg) == INT8OID ? " int8" : "");
 }
 
-static const char *
+static List *
 aggs_label(const TwoPlan *t)
 {
-	StringInfoData buf;
+	List	   *labels = NIL;
 
-	initStringInfo(&buf);
 	for (int j = 0; j < t->spec->naggs; j++)
-		add_label(&buf, agg_label(t, (Node *) list_nth_node(TargetEntry, t->scan_tlist, t->spec->nkeys + j)->expr));
-	return buf.data;
+	{
+		const char *label = agg_label(t, (Node *) list_nth_node(TargetEntry, t->scan_tlist, t->spec->nkeys + j)->expr);
+
+		labels = lappend(labels, makeString((char *) label));
+	}
+	return labels;
 }
 
 List *
 sift_two_labels(const TwoPlan *t)
 {
-	return list_make3(makeString((char *) keys_label(t)), makeString((char *) cells_label(t)), makeString((char *) aggs_label(t)));
+	return list_make3(keys_label(t), makeString((char *) cells_label(t)), aggs_label(t));
 }

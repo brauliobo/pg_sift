@@ -34,7 +34,7 @@ DECLARE l text; n int := 0; r text := '';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
 		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN n := n + 1; END IF;
-		IF l LIKE '%Pushed Aggregates:%' THEN r := r || regexp_replace(trim(l), 'SubPlan [a-z_]+_(\d+)', 'SubPlan \1', 'g') || '; '; END IF;
+		IF l LIKE '%Aggregates:%' THEN r := r || regexp_replace(trim(l), 'SubPlan [a-z_]+_(\d+)', 'SubPlan \1', 'g') || '; '; END IF;
 	END LOOP;
 	RETURN CASE n WHEN 0 THEN 'normal' WHEN 1 THEN 'SiftAgg' ELSE n || ' SiftAgg' END || CASE WHEN r = '' THEN '' ELSE ' (' || r || ')' END;
 END $$;
@@ -42,21 +42,21 @@ CREATE FUNCTION same(q text) RETURNS TABLE (plan text, result_rows bigint, vs_no
 -- x = ANY (ARRAY (sub-select)): the sub-select runs once and its rows are a lookup table of the leaf; a sub-select that reads the row, is volatile or
 -- may raise keeps the normal plan
 SELECT * FROM same($$SELECT count(*) AS n, sum(id) AS s FROM ev WHERE deleted_at IS NULL AND dim_a_id = ANY (ARRAY(SELECT id FROM ents WHERE type = 'site'))$$);
-                       plan                       | result_rows | vs_normal_plan 
---------------------------------------------------+-------------+----------------
- SiftAgg (Pushed Aggregates: count(*), sum(id); ) |           1 |              0
+                   plan                    | result_rows | vs_normal_plan 
+-------------------------------------------+-------------+----------------
+ SiftAgg (Aggregates: count(*), sum(id); ) |           1 |              0
 (1 row)
 
 SELECT * FROM same($$SELECT dim_a_id % 3 AS g, count(*) AS n FROM ev WHERE dim_a_id = ANY (ARRAY(SELECT id FROM ents WHERE type IN ('cat_a', 'cat_b'))) GROUP BY 1$$);
-                  plan                   | result_rows | vs_normal_plan 
------------------------------------------+-------------+----------------
- SiftAgg (Pushed Aggregates: count(*); ) |           3 |              0
+               plan               | result_rows | vs_normal_plan 
+----------------------------------+-------------+----------------
+ SiftAgg (Aggregates: count(*); ) |           3 |              0
 (1 row)
 
 SELECT * FROM same($$SELECT count(*) AS n FROM ev WHERE dim_a_id = ANY (ARRAY(SELECT id FROM ents WHERE type = 'none'))$$);
-                  plan                   | result_rows | vs_normal_plan 
------------------------------------------+-------------+----------------
- SiftAgg (Pushed Aggregates: count(*); ) |           1 |              0
+               plan               | result_rows | vs_normal_plan 
+----------------------------------+-------------+----------------
+ SiftAgg (Aggregates: count(*); ) |           1 |              0
 (1 row)
 
 SELECT * FROM same($$SELECT count(*) AS n FROM ev WHERE dim_a_id = ANY (ARRAY(SELECT id FROM ents WHERE id = ev.id % 60))$$);
@@ -80,36 +80,36 @@ SELECT plan_of($$SELECT count(*) AS n FROM ev WHERE dim_a_id = ANY (ARRAY(SELECT
 -- EXISTS over the parts of an index expression, with the members of one element and the other elements not counting
 SELECT * FROM same($$SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(op_txt(doc) -> 'parts') AS o(category text, dir_a text)
 	WHERE o.category = 'catg_j' AND o.dir_a = 'down')) AS catg_j_negative, count(*) AS n FROM ev$$);
-                                        plan                                        | result_rows | vs_normal_plan 
-------------------------------------------------------------------------------------+-------------+----------------
- SiftAgg (Pushed Aggregates: count(*) FILTER (WHERE EXISTS(SubPlan 1)), count(*); ) |           1 |              0
+                                    plan                                     | result_rows | vs_normal_plan 
+-----------------------------------------------------------------------------+-------------+----------------
+ SiftAgg (Aggregates: count(*) FILTER (WHERE EXISTS(SubPlan 1)), count(*); ) |           1 |              0
 (1 row)
 
 SELECT * FROM same($$SELECT op_txt(doc) ->> 'lang' AS lang, count(*) AS n FROM ev
 	WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(op_txt(doc) -> 'parts') AS o(category text) WHERE o.category IN ('catg_m', 'catg_h')) GROUP BY 1$$);
-                  plan                   | result_rows | vs_normal_plan 
------------------------------------------+-------------+----------------
- SiftAgg (Pushed Aggregates: count(*); ) |           3 |              0
+               plan               | result_rows | vs_normal_plan 
+----------------------------------+-------------+----------------
+ SiftAgg (Aggregates: count(*); ) |           3 |              0
 (1 row)
 
 SELECT * FROM same($$SELECT count(*) AS n FROM ev WHERE NOT EXISTS (SELECT 1 FROM jsonb_to_recordset(op_txt(doc) -> 'parts') AS o(category text) WHERE o.category = 'catg_d')$$);
-                  plan                   | result_rows | vs_normal_plan 
------------------------------------------+-------------+----------------
- SiftAgg (Pushed Aggregates: count(*); ) |           1 |              0
+               plan               | result_rows | vs_normal_plan 
+----------------------------------+-------------+----------------
+ SiftAgg (Aggregates: count(*); ) |           1 |              0
 (1 row)
 
 -- a test of the elements as the whole WHERE counts the rows that pass it, not the elements of the cubes
 SELECT * FROM same($$SELECT count(*) AS n FROM ev WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(op_txt(doc) -> 'parts') AS o(category text) WHERE o.category = 'catg_d')$$);
-                  plan                   | result_rows | vs_normal_plan 
------------------------------------------+-------------+----------------
- SiftAgg (Pushed Aggregates: count(*); ) |           1 |              0
+               plan               | result_rows | vs_normal_plan 
+----------------------------------+-------------+----------------
+ SiftAgg (Aggregates: count(*); ) |           1 |              0
 (1 row)
 
 -- nested jsonpath tests over the parts
 SELECT * FROM same($$SELECT count(*) AS n FROM ev WHERE jsonb_path_exists(op_txt(doc), '$.parts[*] ? (@.category == "catg_j" && @.dir_a == "down")')$$);
-                  plan                   | result_rows | vs_normal_plan 
------------------------------------------+-------------+----------------
- SiftAgg (Pushed Aggregates: count(*); ) |           1 |              0
+               plan               | result_rows | vs_normal_plan 
+----------------------------------+-------------+----------------
+ SiftAgg (Aggregates: count(*); ) |           1 |              0
 (1 row)
 
 SELECT * FROM same($$SELECT count(*) AS n FROM ev WHERE op_txt(doc) @? '$.parts[*] ? (@.dir_a != "flat")'$$);
@@ -138,9 +138,9 @@ SELECT * FROM same($$WITH b AS (SELECT r.id AS rid, i.category AS k, CASE WHEN i
 	FROM ev r, jsonb_to_recordset(op_txt(r.doc) -> 'parts') AS i(category text, score text) WHERE r.deleted_at IS NULL)
 	SELECT k, round(avg(a)::numeric, 10) AS value, count(DISTINCT rid) AS items, round(sum(s)::numeric, 6) AS total
 	FROM (SELECT rid, k, avg(n) AS a, sum(n) AS s FROM b GROUP BY rid, k UNION ALL SELECT rid, NULL::text, avg(n), sum(n) FROM b GROUP BY rid) x GROUP BY k$$);
-                                    plan                                    | result_rows | vs_normal_plan 
-----------------------------------------------------------------------------+-------------+----------------
- SiftAgg (Pushed Aggregates: avg(inner), count(DISTINCT row), sum(inner); ) |           5 |              0
+                                plan                                 | result_rows | vs_normal_plan 
+---------------------------------------------------------------------+-------------+----------------
+ SiftAgg (Aggregates: avg(inner), count(DISTINCT row), sum(inner); ) |           5 |              0
 (1 row)
 
 -- the arms share a WHERE that keeps the cast off the text scores: it is the scan's own, and the scan casts only what passes it
@@ -148,9 +148,9 @@ SELECT * FROM same($$WITH b AS (SELECT r.id AS rid, i.category AS k, i.score AS 
 	FROM ev r, jsonb_to_recordset(op_txt(r.doc) -> 'parts') AS i(category text, score text) WHERE r.deleted_at IS NULL)
 	SELECT k, round(avg(a)::numeric, 10) AS value, count(DISTINCT rid) AS items
 	FROM (SELECT rid, k, avg(n::float8) AS a FROM b WHERE n ~ '^[0-9.]+$' GROUP BY rid, k UNION ALL SELECT rid, NULL::text, avg(n::float8) FROM b WHERE n ~ '^[0-9.]+$' GROUP BY rid) x GROUP BY k$$);
-                              plan                              | result_rows | vs_normal_plan 
-----------------------------------------------------------------+-------------+----------------
- SiftAgg (Pushed Aggregates: avg(inner), count(DISTINCT row); ) |           5 |              0
+                          plan                           | result_rows | vs_normal_plan 
+---------------------------------------------------------+-------------+----------------
+ SiftAgg (Aggregates: avg(inner), count(DISTINCT row); ) |           5 |              0
 (1 row)
 
 -- a WHERE of each arm's own (they differ) would have the fused scan cast every item, the text scores too: not fused (each arm scans alone under the two-level node)
@@ -159,9 +159,9 @@ SELECT * FROM same($$WITH b AS (SELECT r.id AS rid, i.category AS k, i.score AS 
 	SELECT k, round(avg(a)::numeric, 10) AS value, count(DISTINCT rid) AS items
 	FROM (SELECT rid, k, avg(n::float8) AS a FROM b WHERE n ~ '^[0-9.]+$' GROUP BY rid, k
 		  UNION ALL SELECT rid, NULL::text, avg(n::float8) FROM b WHERE n ~ '^[0-9.]+$' AND k <> 'catg_m' GROUP BY rid) x GROUP BY k$$);
-                              plan                              | result_rows | vs_normal_plan 
-----------------------------------------------------------------+-------------+----------------
- SiftAgg (Pushed Aggregates: avg(inner), count(DISTINCT row); ) |           5 |              0
+                          plan                           | result_rows | vs_normal_plan 
+---------------------------------------------------------+-------------+----------------
+ SiftAgg (Aggregates: avg(inner), count(DISTINCT row); ) |           5 |              0
 (1 row)
 
 -- the plain cast raises for a text score, in both plans

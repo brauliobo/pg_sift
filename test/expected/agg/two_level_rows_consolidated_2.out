@@ -209,14 +209,15 @@ CREATE FUNCTION key_lines(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Group Keys' THEN RETURN NEXT trim(l); END IF;
+		IF l ~ 'Group Key' THEN RETURN NEXT trim(l); END IF;
 	END LOOP;
 END $$;
 SELECT * FROM key_lines(report('NULL::date AS bucket_date', 'category, bucket_date'));
              key_lines             
 -----------------------------------
- Group Keys: doc.parts[].cat, NULL
-(1 row)
+ Group Key: doc.parts[].cat, NULL
+ Intermediate Group Key: parent_id
+(2 rows)
 
 -- rows that were updated and deleted since the index was built are read from the heap
 UPDATE events SET doc = jsonb_set(doc, '{parts,0,score}', '9') WHERE id % 17 = 0 AND doc IS NOT NULL;
@@ -461,14 +462,14 @@ CREATE FUNCTION plan_lines(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ '(Group Keys|Cell Keys|Seq Scan|Values Scan)' THEN RETURN NEXT trim(l); END IF;
+		IF l ~ '(Group Key|Intermediate Group Key|Seq Scan|Values Scan)' THEN RETURN NEXT trim(l); END IF;
 	END LOOP;
 END $$;
 SELECT * FROM plan_lines(report('TABLE buckets', 'm.kind IS NOT DISTINCT FROM sp.kind', 'category, sp.label', 'LEFT JOIN'));
-                plan_lines                
-------------------------------------------
- Group Keys: doc.parts[].cat, spine.label
- Cell Keys: parent_id, kind, ts
+                 plan_lines                  
+---------------------------------------------
+ Group Key: doc.parts[].cat, buckets.label
+ Intermediate Group Key: parent_id, kind, ts
  ->  Seq Scan on buckets
 (3 rows)
 
@@ -712,14 +713,14 @@ CREATE FUNCTION plan_lines(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ '(Group Keys|Cell Keys|Seq Scan|Values Scan|Grouping)' THEN RETURN NEXT trim(l); END IF;
+		IF l ~ '(Group Key|Intermediate Group Key|Seq Scan|Values Scan|Grouping)' THEN RETURN NEXT trim(l); END IF;
 	END LOOP;
 END $$;
 SELECT * FROM plan_lines(report('TABLE buckets', 'm.kind IS NOT DISTINCT FROM sp.kind', 'GROUPING SETS ((category, sp.label), (sp.label))', 'LEFT JOIN'));
-                       plan_lines                       
---------------------------------------------------------
- Group Keys: doc.parts[].cat, spine.label, grouping set
- Cell Keys: parent_id, kind, ts
+                            plan_lines                            
+------------------------------------------------------------------
+ Grouping Sets: (buckets.label), (doc.parts[].cat, buckets.label)
+ Intermediate Group Key: parent_id, kind, ts
  ->  Seq Scan on buckets
 (3 rows)
 

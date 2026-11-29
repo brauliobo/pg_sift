@@ -67,7 +67,7 @@ CREATE FUNCTION same_exec(stmt text, ref text) RETURNS TABLE (partitions_read in
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || stmt LOOP
-		IF l ~ 'Partitions: \d+$' THEN partitions_read := substring(l from 'Partitions: (\d+)$')::int; END IF;
+		IF l ~ 'Partitions Considered: \d+$' THEN partitions_read := substring(l from 'Partitions Considered: (\d+)$')::int; END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS %s', stmt);
 	SET LOCAL sift.enable_agg = off;
@@ -166,11 +166,12 @@ EXPLAIN (COSTS OFF) :q \bind 1 \g
 -------------------------------------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: copy_parts_p1_tenant_id_id_dim_a_id_created_at_kind_amount_idx
-   Partitions: 1
-   Filters: (tenant_id = 1)
-   Group Keys: kind
-   Pushed Aggregates: count(*), sum(copy_parts.amount)
-(6 rows)
+   Partitions Considered: 1
+   Pushed Filter: (tenant_id = 1)
+   Strategy: Hashed
+   Group Key: kind
+   Aggregates: count(*), sum(copy_parts.amount)
+(7 rows)
 
 :q \bind 3 \g
  kind | count |   sum   

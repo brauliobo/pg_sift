@@ -20,7 +20,7 @@ DECLARE l text;
 BEGIN
 	node := 'none';
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ 'Hybrid Direction: OR' THEN node := 'Sift Hybrid Aggregate OR'; END IF;
+		IF l ~ 'Search Strategy: Union of matches' THEN node := 'Sift Hybrid Aggregate OR'; END IF;
 	END LOOP;
 	EXECUTE 'CREATE TEMP TABLE r_on AS ' || q;
 	EXECUTE 'CREATE TEMP TABLE r_off AS ' || regexp_replace(q, 'WHERE ', 'WHERE random() < 2 AND ');

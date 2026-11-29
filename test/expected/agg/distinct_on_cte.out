@@ -42,7 +42,7 @@ BEGIN
 		IF l LIKE '%Custom Scan (Sift Window)%' THEN engine := 'Sift Window'; END IF;
 		IF l LIKE '%Custom Scan (Sift Two-Level Aggregate)%' THEN engine := 'Sift Two-Level Aggregate'; END IF;
 		IF l LIKE '%Custom Scan (Sift Aggregate)%' AND engine = 'normal' THEN engine := 'Sift Aggregate'; END IF;
-		IF l ~ 'Spilled Rows: [1-9]' THEN spilled := true; END IF;
+		IF l ~ 'Rows Spilled: [1-9]' THEN spilled := true; END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT x::text AS r FROM (%s) x', q);
 	SET LOCAL sift.enable_agg = off;
@@ -129,7 +129,7 @@ BEGIN
 	SET LOCAL hash_mem_multiplier = 1;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
 		first := first OR l LIKE '%Custom Scan (Sift Distinct On)%';
-		store := store OR l LIKE '%Top-N: % (limit all)';
+		store := store OR l LIKE '%Custom Scan (Sift Ordered Scan)%';
 	END LOOP;
 	RETURN first AND store;
 END $$;

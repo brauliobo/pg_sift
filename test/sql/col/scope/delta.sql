@@ -1,4 +1,4 @@
--- The rows of the write buffers have no place in the scope summary yet. A read of a scope key answers from the summary and the changes since it (Scope Cube: delta), or from the join when the
+-- The rows of the write buffers have no place in the scope summary yet. A read of a scope key answers from the summary and the changes since it (Summary Coverage: Corrected with changes), or from the join when the
 -- summary is not exact for its snapshot. Table-driven: each state of the facts and the pairs (the states accumulate), each read shape; every read is md5 equal to the heap (sift.enable_agg = off)
 -- and says how the scope node read it. The joins of one key or of several keys (a row for each pair) are scope reads; IN and EXISTS are read by the plain node.
 CREATE EXTENSION pg_sift;
@@ -8,7 +8,7 @@ SET client_min_messages = warning;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 
--- q read by the node and by the heap: equal or not, the Scope Read of the node (NULL: not a scope read) and its Scope Cube
+-- q read by the node and by the heap: equal or not, the Scope Source of the node (NULL: not a scope read) and its Summary Coverage
 CREATE FUNCTION scope_run(q text, OUT same boolean, OUT route text, OUT cube text)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -23,8 +23,8 @@ BEGIN
 	EXECUTE 'SELECT coalesce(json_agg(t)::text, '''') FROM (' || q || ') t' INTO b;
 	SET LOCAL sift.enable_agg = on;
 	same := a = b;
-	route := jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}';
-	cube := jsonb_path_query_first(p, '$.**."Scope Cube"') #>> '{}';
+	route := jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}';
+	cube := jsonb_path_query_first(p, '$.**."Summary Coverage"') #>> '{}';
 END $$;
 
 -- 12 groups; member m is in 1 + m % 6 of them (1 to 6), members 100..109 are in none, members 301..320 have facts and no pair; 20,000 padded facts, some without a member

@@ -1,5 +1,5 @@
 -- The rows of a unit that hold a value a path cannot store (a container) keep it in the payload of their exception, so Sift Aggregate reads no row again from the heap for them whatever the
--- conditions on the columns the stored unit holds, and the rows and the errors are those of the normal plan. "Rows Vetted Against The Heap" counts the fetches that remain (none here); the
+-- conditions on the columns the stored unit holds, and the rows and the errors are those of the normal plan. "Rows Checked Against Heap" counts the fetches that remain (none here); the
 -- last column of each case counts the rows of the heap that hold a container and pass the conditions.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
@@ -20,7 +20,7 @@ BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
 		scan := scan OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
 		gather := gather OR l ~ 'Workers Planned: [1-9]';
-		IF l ~ 'Rows Vetted Against The Heap: (\d+)' THEN reread := substring(l from 'Rows Vetted Against The Heap: (\d+)')::bigint; END IF;
+		IF l ~ 'Rows Checked Against Heap: (\d+)' THEN reread := substring(l from 'Rows Checked Against Heap: (\d+)')::bigint; END IF;
 	END LOOP;
 EXCEPTION WHEN others THEN reread := -1;
 END $$;

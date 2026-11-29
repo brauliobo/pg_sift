@@ -690,11 +690,11 @@ scope_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 
 	ExplainPropertyText(st->spec->is_table ? "Table" : "Index", RelationGetRelationName(st->rel), es);
 	sift_agg_scope_show(&show, &node->ss.ps, ancestors, es);
-	ExplainPropertyText("Scope Read", !st->started ? "summary or join" : st->from_summary ? (st->spec->topk ? "ring" : "summary") : "join (the summary is not exact for the snapshot)", es);
+	ExplainPropertyText("Scope Source", !st->started ? "Summary or join" : st->from_summary ? (st->spec->topk ? "Stored Top-N" : "Stored summary") : "Join", es);
 	if (st->started && st->from_summary && !st->spec->topk)
 	{
-		ExplainPropertyText("Scope Cube", st->mode == SIFT_SERVE_DELTA_CUBE ? "delta" : "clean", es);
-		ExplainPropertyUInteger("Scope Cubes Read", NULL, st->keys_read, es);
+		ExplainPropertyText("Summary Coverage", st->mode == SIFT_SERVE_DELTA_CUBE ? "Corrected with changes" : "Current", es);
+		ExplainPropertyUInteger("Stored Summaries Read", NULL, st->keys_read, es);
 	}
 }
 

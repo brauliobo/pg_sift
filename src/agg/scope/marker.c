@@ -283,16 +283,16 @@ sift_agg_marker_explain(const SiftAggMarker *m, Oid indexoid, ExplainState *es)
 		specs = sift_scope_specs(index);
 		ExplainPropertyText("Scope Index", psprintf("%s (%s)", RelationGetRelationName(index), specs->s[m->ord]->key_name), es);
 		index_close(index, AccessShareLock);
-		ExplainPropertyInteger("Scope Keys", NULL, sift_agg_scope_const_keys(m->keys), es);
-		ExplainPropertyText("Scope Semantics", "once", es);
+		ExplainPropertyInteger("Scope Key Count", NULL, sift_agg_scope_const_keys(m->keys), es);
+		ExplainPropertyText("Scope Row Matching", "Once per member", es);
 		if (es->analyze && m->qual != NULL)
 		{
 			ExplainPropertyInteger("Scope Members", NULL, m->members, es);
-			ExplainPropertyInteger("Scope Units Skipped", NULL, m->units_skipped, es);
+			ExplainPropertyInteger("Scope Storage Units Skipped", NULL, m->units_skipped, es);
 		}
 	}
 	if (m->ord < 0 && m->why != NULL)
 		ExplainPropertyText("Scope Fallback", m->why, es);
 	if (m->left != NULL)
-		ExplainPropertyText("Scope Filter Left", m->left, es);
+		ExplainPropertyText("Remaining Scope Filter", m->left, es);
 }

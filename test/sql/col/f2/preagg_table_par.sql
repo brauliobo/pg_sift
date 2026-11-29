@@ -29,7 +29,7 @@ END $$;
 -- q names the table @T: its answer on the table of the test and on its heap twin (@T || 'h')
 CREATE FUNCTION chk(tbl text, q text) RETURNS text LANGUAGE sql AS $$
 	SELECT CASE WHEN answer(replace(q, '@T', tbl)) = answer(replace(q, '@T', tbl || 'h')) THEN 'same' ELSE 'DIFF' END || ' ' ||
-		   CASE WHEN counter(replace(q, '@T', tbl), 'preagg=(\d+)') > 0 THEN 'preagg' ELSE 'scan' END $$;
+		   CASE WHEN counter(replace(q, '@T', tbl), '(\d+) answered from stored aggregates') > 0 THEN 'preagg' ELSE 'scan' END $$;
 
 CREATE PROCEDURE apply(tbl text, sql text) LANGUAGE plpgsql AS $$
 BEGIN
@@ -68,7 +68,7 @@ SELECT 'fresh' AS churn, * FROM checks('tt');
 -- DELETE and UPDATE: a granule with a few dead rows is corrected from its cube, the others are answered whole, and the answers are the heap's
 CALL apply('tt', 'DELETE FROM @T WHERE id % 250 = 7');
 SELECT 'delete 0.4%' AS churn, * FROM checks('tt');
-SELECT counter('SELECT g, count(*), sum(v) FROM tt GROUP BY g', 'preagg_delta=(\d+)') > 0 AS corrected_for_dead_rows;
+SELECT counter('SELECT g, count(*), sum(v) FROM tt GROUP BY g', '(\d+) corrected for dead rows') > 0 AS corrected_for_dead_rows;
 VACUUM tt, tth;
 SELECT 'vacuum' AS churn, * FROM checks('tt');
 CALL apply('tt', 'DELETE FROM @T WHERE id BETWEEN 20001 AND 20400');
@@ -158,7 +158,7 @@ SET random_page_cost = 1000;
 CREATE FUNCTION par(q text) RETURNS text LANGUAGE sql AS $$
 	SELECT CASE WHEN answer(replace(q, '@T', 'pc')) = answer(replace(q, '@T', 'pch')) THEN 'same' ELSE 'DIFF' END || ' ' ||
 		   CASE WHEN counter(replace(q, '@T', 'pc'), 'Workers Launched: (\d+)') > 0 THEN 'workers' ELSE 'serial' END || ' ' ||
-		   CASE WHEN counter(replace(q, '@T', 'pc'), 'preagg=(\d+)') > 0 THEN 'preagg' ELSE 'scan' END $$;
+		   CASE WHEN counter(replace(q, '@T', 'pc'), '(\d+) answered from stored aggregates') > 0 THEN 'preagg' ELSE 'scan' END $$;
 CREATE FUNCTION pars() RETURNS TABLE (label text, result text) LANGUAGE sql AS $$
 	VALUES ('grouped', par('SELECT g, count(*), sum(v), sum(n), min(v), max(v) FROM @T GROUP BY g')),
 		   ('global', par('SELECT count(*), sum(v), sum(n) FROM @T')),
@@ -170,7 +170,7 @@ DELETE FROM pch WHERE id % 400 = 5;
 SELECT 'delete, pages not yet vacuumed' AS churn, * FROM pars();
 VACUUM pc, pch;
 SELECT 'delete, vacuumed' AS churn, * FROM pars();
-SELECT counter('SELECT g, count(*), sum(v) FROM pc GROUP BY g', 'preagg_delta=(\d+)') > 0 AS corrected_for_dead_rows;
+SELECT counter('SELECT g, count(*), sum(v) FROM pc GROUP BY g', '(\d+) corrected for dead rows') > 0 AS corrected_for_dead_rows;
 INSERT INTO pc SELECT i, i % 7, i % 3, (i * 37) % 10007, (i % 1000) / 100.0, 0, 'x' FROM generate_series(40001, 41500) i;
 INSERT INTO pch SELECT i, i % 7, i % 3, (i * 37) % 10007, (i % 1000) / 100.0, 0, 'x' FROM generate_series(40001, 41500) i;
 SELECT 'insert, in the slab' AS churn, * FROM pars();

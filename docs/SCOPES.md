@@ -77,7 +77,7 @@ ORDER BY e.event_date DESC
 LIMIT 20;
 ```
 
-`IN (K1, K2, ...)` and `EXISTS (...)` queries enforce exact once-per-fact-row deduplication (`Scope Semantics: once`), while explicit joins with `GROUP BY scope_key` preserve per-pair multiplicity (`Scope Semantics: per pair`).
+`IN (K1, K2, ...)` and `EXISTS (...)` queries enforce exact once-per-fact-row deduplication (`Scope Row Matching: Once per member`), while explicit joins with `GROUP BY scope_key` preserve per-pair multiplicity (`Scope Row Matching: Once per matching key and member`).
 
 ## 2. How the Entity-Once Engine Works
 
@@ -114,7 +114,7 @@ FROM sift.scope_stats('events_col');
 
 Check `EXPLAIN (ANALYZE, SIFT)` (PG 18+) or `sift.explain_why(query)` to verify scope usage:
 - `Scope Index: events_col (tenant)` confirms the query used the scope summary tree.
-- `Scope Read` says whether the node read the `summary`, a `ring`, the `join`, or a scan of the facts, and `Scope Cube` whether the cubes were `clean` or corrected by a `delta`.
+- `Scope Source` says whether the node read `Stored summary`, `Stored Top-N`, `Join`, or `Member scan`. `Summary Coverage` reports `Current` or `Corrected with changes`.
 - `Scope Fallback` explains if a query fell back to scanning entity parts (for example, when reading columns outside the index or when an unsupported predicate prevented scope pruning).
 
 ## 5. Comparing Multi-Tenant Approaches

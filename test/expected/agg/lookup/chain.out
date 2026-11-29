@@ -27,25 +27,25 @@ VACUUM (FREEZE, ANALYZE) maps;
 \set chain_expression 'SELECT coalesce(m.label, ''none'') || coalesce(e.kind, ''?'') || coalesce(e.tier::text, ''?'') AS ty, e.score * 2 AS s2, count(*) AS n FROM facts f LEFT JOIN ents e ON e.id = f.ent_id LEFT JOIN maps m ON m.kind = e.kind AND m.tier = e.tier AND m.cat = f.cat GROUP BY 1, 2'
 CREATE FUNCTION explain_lines(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$ BEGIN RETURN QUERY EXECUTE 'EXPLAIN (COSTS OFF) ' || q; END $$;
 EXPLAIN (COSTS OFF) :chain_label;
-                 QUERY PLAN                 
---------------------------------------------
+             QUERY PLAN              
+-------------------------------------
  Custom Scan (Sift Aggregate)
    Index: facts_col
-   Pushed Aggregates: count(*), sum(amount)
-   Star Dimensions: 2
-   Lookup Joins: ents (left), maps (left)
+   Strategy: Hashed
+   Aggregates: count(*), sum(amount)
+   Lookup Joins: e (left), m (left)
    ->  Seq Scan on ents e
    ->  Seq Scan on maps m
 (7 rows)
 
 EXPLAIN (COSTS OFF) :chain_expression;
-                QUERY PLAN                
-------------------------------------------
+             QUERY PLAN             
+------------------------------------
  Custom Scan (Sift Aggregate)
    Index: facts_col
-   Pushed Aggregates: count(*)
-   Star Dimensions: 2
-   Lookup Joins: ents (left), maps (left)
+   Strategy: Hashed
+   Aggregates: count(*)
+   Lookup Joins: e (left), m (left)
    ->  Seq Scan on ents e
    ->  Seq Scan on maps m
 (7 rows)

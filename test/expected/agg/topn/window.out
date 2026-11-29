@@ -40,7 +40,7 @@ BEGIN
 	EXECUTE 'CREATE TEMP TABLE pw_b AS SELECT row_number() OVER () AS pos, row_to_json(x)::text AS r FROM (' || q || ') x';
 	SELECT count(*) INTO n FROM ((SELECT pos, r FROM pw_a EXCEPT ALL SELECT pos, r FROM pw_b) UNION ALL (SELECT pos, r FROM pw_b EXCEPT ALL SELECT pos, r FROM pw_a)) d;
 	res := CASE WHEN n = 0 THEN 'same' ELSE 'DIFFERENT' END;
-	RETURN res || CASE WHEN plan ~ 'Top-N: ' THEN '+topn' ELSE '' END || CASE WHEN plan ~ 'Pushed Aggregates: ' THEN '+totals' ELSE '' END || ' ' || (SELECT count(*) FROM pw_b);
+	RETURN res || CASE WHEN plan ~ 'Row Bound: ' THEN '+topn' ELSE '' END || CASE WHEN plan ~ 'Aggregates: ' THEN '+totals' ELSE '' END || ' ' || (SELECT count(*) FROM pw_b);
 END $$;
 -- why the top-N arm kept the normal plan
 CREATE FUNCTION pw_why(q text) RETURNS text LANGUAGE plpgsql AS $$

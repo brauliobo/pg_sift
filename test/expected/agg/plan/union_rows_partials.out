@@ -87,22 +87,24 @@ SET max_parallel_workers_per_gather = 0;
 -- the plan: each arm a SiftAgg, the query the sum of their counts
 SET sift.agg_force = on;
 EXPLAIN (COSTS OFF) SELECT status, count(*) AS n FROM (SELECT status FROM events WHERE counter_a < 10 UNION ALL SELECT status FROM events WHERE counter_a > 40) u GROUP BY 1;
-                QUERY PLAN                 
--------------------------------------------
+                  QUERY PLAN                   
+-----------------------------------------------
  HashAggregate
    Group Key: status
    ->  Append
          ->  Custom Scan (Sift Aggregate)
                Index: events_col
-               Filters: (counter_a < 10)
-               Group Keys: status
-               Pushed Aggregates: count(*)
+               Pushed Filter: (counter_a < 10)
+               Strategy: Hashed
+               Group Key: status
+               Aggregates: count(*)
          ->  Custom Scan (Sift Aggregate)
                Index: events_col
-               Filters: (counter_a > 40)
-               Group Keys: status
-               Pushed Aggregates: count(*)
-(13 rows)
+               Pushed Filter: (counter_a > 40)
+               Strategy: Hashed
+               Group Key: status
+               Aggregates: count(*)
+(15 rows)
 
 RESET sift.agg_force;
 DROP FUNCTION check_rows(text);

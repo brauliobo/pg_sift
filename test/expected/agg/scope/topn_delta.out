@@ -1,6 +1,6 @@
 -- A top-N of the scan (ORDER BY .. LIMIT, the latest rows of a tenant) over the pairs and the facts as the snapshot sees them: the rows of the write buffers, of the members whose pairs changed and
 -- of the facts deleted or moved, under the sort and the tie rule of the join. Every state of the pairs and of the facts, every shape of the sort (ties, mixed directions, an offset, an output the
--- sort does not read, a sort expression, a condition besides the tenant), md5 equal to the join and to stock PostgreSQL, and how the node read the scope (Scope Read).
+-- sort does not read, a sort expression, a condition besides the tenant), md5 equal to the join and to stock PostgreSQL, and how the node read the scope (Scope Source).
 -- The second half: an index whose scope keeps only some columns (cols(..)) answers a top-N whose output those columns give, and the join answers otherwise.
 CREATE EXTENSION pg_sift;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to
@@ -65,15 +65,15 @@ clean
 SELECT * FROM probe();
  n |            label            | verdict |     route     
 ---+-----------------------------+---------+---------------
- 1 | latest 20                   | same    | ring
- 2 | latest 20, an output        | same    | ring
- 3 | by id, an output            | same    | ring
+ 1 | latest 20                   | same    | Stored Top-N
+ 2 | latest 20, an output        | same    | Stored Top-N
+ 3 | by id, an output            | same    | Stored Top-N
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | ring
+ 6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | ring
+ 9 | ties, the time alone        | same    | Stored Top-N
 (9 rows)
 
 SELECT c FROM states, LATERAL unnest(ARRAY[format('SELECT %s AS n, %L AS state', n, label), stmt, 'SELECT * FROM probe()']) WITH ORDINALITY u(c, o) ORDER BY n, o \gexec
@@ -85,17 +85,17 @@ SELECT 1 AS n, 'buffered inserts, the newest rows of the tenant and of others, t
 
 INSERT INTO events SELECT 30000 + i, 1 + (i * 37) % 400, timestamptz '2026-12-01' + (i % 5) * interval '1 minute', i % 10, 'y' FROM generate_series(1, 400) i
 SELECT * FROM probe()
- n |            label            | verdict |                      route                       
----+-----------------------------+---------+--------------------------------------------------
- 1 | latest 20                   | same    | join (the summary is not exact for the snapshot)
- 2 | latest 20, an output        | same    | join (the summary is not exact for the snapshot)
- 3 | by id, an output            | same    | join (the summary is not exact for the snapshot)
+ n |            label            | verdict |     route     
+---+-----------------------------+---------+---------------
+ 1 | latest 20                   | same    | Join
+ 2 | latest 20, an output        | same    | Join
+ 3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | join (the summary is not exact for the snapshot)
+ 6 | an offset                   | same    | Join
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | join (the summary is not exact for the snapshot)
+ 9 | ties, the time alone        | same    | Join
 (9 rows)
 
 SELECT 2 AS n, 'pairs added: ids with the newest rows join the tenant' AS state
@@ -106,17 +106,17 @@ SELECT 2 AS n, 'pairs added: ids with the newest rows join the tenant' AS state
 
 INSERT INTO tenant_scope SELECT m, 3 FROM generate_series(371, 400) m ON CONFLICT DO NOTHING; INSERT INTO tenant_scope SELECT m, 3 FROM generate_series(1, 40) m WHERE m % 10 <> 3 ON CONFLICT DO NOTHING
 SELECT * FROM probe()
- n |            label            | verdict |                      route                       
----+-----------------------------+---------+--------------------------------------------------
- 1 | latest 20                   | same    | join (the summary is not exact for the snapshot)
- 2 | latest 20, an output        | same    | join (the summary is not exact for the snapshot)
- 3 | by id, an output            | same    | join (the summary is not exact for the snapshot)
+ n |            label            | verdict |     route     
+---+-----------------------------+---------+---------------
+ 1 | latest 20                   | same    | Join
+ 2 | latest 20, an output        | same    | Join
+ 3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | join (the summary is not exact for the snapshot)
+ 6 | an offset                   | same    | Join
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | ring
+ 9 | ties, the time alone        | same    | Stored Top-N
 (9 rows)
 
 SELECT 3 AS n, 'pairs removed: ids with the newest rows leave the tenant' AS state
@@ -127,17 +127,17 @@ SELECT 3 AS n, 'pairs removed: ids with the newest rows leave the tenant' AS sta
 
 DELETE FROM tenant_scope WHERE tenant_id = 3 AND dim_a_id % 4 = 1
 SELECT * FROM probe()
- n |            label            | verdict |                      route                       
----+-----------------------------+---------+--------------------------------------------------
- 1 | latest 20                   | same    | join (the summary is not exact for the snapshot)
- 2 | latest 20, an output        | same    | join (the summary is not exact for the snapshot)
- 3 | by id, an output            | same    | join (the summary is not exact for the snapshot)
+ n |            label            | verdict |     route     
+---+-----------------------------+---------+---------------
+ 1 | latest 20                   | same    | Join
+ 2 | latest 20, an output        | same    | Join
+ 3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | join (the summary is not exact for the snapshot)
+ 6 | an offset                   | same    | Join
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | join (the summary is not exact for the snapshot)
+ 9 | ties, the time alone        | same    | Join
 (9 rows)
 
 SELECT 4 AS n, 'a member moved to another tenant' AS state
@@ -148,17 +148,17 @@ SELECT 4 AS n, 'a member moved to another tenant' AS state
 
 WITH d AS (DELETE FROM tenant_scope WHERE tenant_id = 3 AND dim_a_id % 9 = 2 RETURNING dim_a_id) INSERT INTO tenant_scope SELECT dim_a_id, 8 FROM d ON CONFLICT DO NOTHING
 SELECT * FROM probe()
- n |            label            | verdict |                      route                       
----+-----------------------------+---------+--------------------------------------------------
- 1 | latest 20                   | same    | join (the summary is not exact for the snapshot)
- 2 | latest 20, an output        | same    | join (the summary is not exact for the snapshot)
- 3 | by id, an output            | same    | join (the summary is not exact for the snapshot)
+ n |            label            | verdict |     route     
+---+-----------------------------+---------+---------------
+ 1 | latest 20                   | same    | Join
+ 2 | latest 20, an output        | same    | Join
+ 3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | join (the summary is not exact for the snapshot)
+ 6 | an offset                   | same    | Join
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | join (the summary is not exact for the snapshot)
+ 9 | ties, the time alone        | same    | Join
 (9 rows)
 
 SELECT 5 AS n, 'the newest facts deleted, moved in time, moved to other ids' AS state
@@ -169,17 +169,17 @@ SELECT 5 AS n, 'the newest facts deleted, moved in time, moved to other ids' AS 
 
 DELETE FROM events WHERE id > 30000 AND id % 3 = 0; UPDATE events SET created_at = created_at + interval '400 days' WHERE id > 30000 AND id % 11 = 0; UPDATE events SET dim_a_id = 3 + 10 * (id % 30) WHERE id BETWEEN 100 AND 400
 SELECT * FROM probe()
- n |            label            | verdict |                      route                       
----+-----------------------------+---------+--------------------------------------------------
- 1 | latest 20                   | same    | ring
- 2 | latest 20, an output        | same    | ring
- 3 | by id, an output            | same    | join (the summary is not exact for the snapshot)
+ n |            label            | verdict |     route     
+---+-----------------------------+---------+---------------
+ 1 | latest 20                   | same    | Stored Top-N
+ 2 | latest 20, an output        | same    | Stored Top-N
+ 3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | join (the summary is not exact for the snapshot)
+ 6 | an offset                   | same    | Join
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | join (the summary is not exact for the snapshot)
+ 9 | ties, the time alone        | same    | Join
 (9 rows)
 
 SELECT 6 AS n, 'promoted: the buffers are in the segments, the pairs that changed still patch' AS state
@@ -195,17 +195,17 @@ SELECT sift.col_promote('events_col')
 (1 row)
 
 SELECT * FROM probe()
- n |            label            | verdict |                      route                       
----+-----------------------------+---------+--------------------------------------------------
- 1 | latest 20                   | same    | ring
- 2 | latest 20, an output        | same    | ring
- 3 | by id, an output            | same    | join (the summary is not exact for the snapshot)
+ n |            label            | verdict |     route     
+---+-----------------------------+---------+---------------
+ 1 | latest 20                   | same    | Stored Top-N
+ 2 | latest 20, an output        | same    | Stored Top-N
+ 3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | ring
+ 6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | ring
+ 9 | ties, the time alone        | same    | Stored Top-N
 (9 rows)
 
 SELECT 7 AS n, 'buffered inserts after the promotion' AS state
@@ -216,17 +216,17 @@ SELECT 7 AS n, 'buffered inserts after the promotion' AS state
 
 INSERT INTO events SELECT 31000 + i, 1 + (i * 17) % 400, timestamptz '2026-12-02', i % 10, 'w' FROM generate_series(1, 150) i
 SELECT * FROM probe()
- n |            label            | verdict |                      route                       
----+-----------------------------+---------+--------------------------------------------------
- 1 | latest 20                   | same    | ring
- 2 | latest 20, an output        | same    | ring
- 3 | by id, an output            | same    | join (the summary is not exact for the snapshot)
+ n |            label            | verdict |     route     
+---+-----------------------------+---------+---------------
+ 1 | latest 20                   | same    | Stored Top-N
+ 2 | latest 20, an output        | same    | Stored Top-N
+ 3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | ring
+ 6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | join (the summary is not exact for the snapshot)
+ 9 | ties, the time alone        | same    | Join
 (9 rows)
 
 SELECT 8 AS n, 'merged' AS state
@@ -242,17 +242,17 @@ SELECT sift.col_merge('events_col', true)
 (1 row)
 
 SELECT * FROM probe()
- n |            label            | verdict |                      route                       
----+-----------------------------+---------+--------------------------------------------------
- 1 | latest 20                   | same    | ring
- 2 | latest 20, an output        | same    | ring
- 3 | by id, an output            | same    | join (the summary is not exact for the snapshot)
+ n |            label            | verdict |     route     
+---+-----------------------------+---------+---------------
+ 1 | latest 20                   | same    | Stored Top-N
+ 2 | latest 20, an output        | same    | Stored Top-N
+ 3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | ring
+ 6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | ring
+ 9 | ties, the time alone        | same    | Stored Top-N
 (9 rows)
 
 SELECT 9 AS n, 'deletes of the newest rows' AS state
@@ -263,17 +263,17 @@ SELECT 9 AS n, 'deletes of the newest rows' AS state
 
 DELETE FROM events WHERE id % 13 = 0 AND id > 20000
 SELECT * FROM probe()
- n |            label            | verdict |                      route                       
----+-----------------------------+---------+--------------------------------------------------
- 1 | latest 20                   | same    | ring
- 2 | latest 20, an output        | same    | ring
- 3 | by id, an output            | same    | join (the summary is not exact for the snapshot)
+ n |            label            | verdict |     route     
+---+-----------------------------+---------+---------------
+ 1 | latest 20                   | same    | Stored Top-N
+ 2 | latest 20, an output        | same    | Stored Top-N
+ 3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | ring
+ 6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | ring
+ 9 | ties, the time alone        | same    | Stored Top-N
 (9 rows)
 
 SELECT 10 AS n, 'vacuumed' AS state
@@ -284,17 +284,17 @@ SELECT 10 AS n, 'vacuumed' AS state
 
 VACUUM events
 SELECT * FROM probe()
- n |            label            | verdict |                      route                       
----+-----------------------------+---------+--------------------------------------------------
- 1 | latest 20                   | same    | ring
- 2 | latest 20, an output        | same    | ring
- 3 | by id, an output            | same    | join (the summary is not exact for the snapshot)
+ n |            label            | verdict |     route     
+---+-----------------------------+---------+---------------
+ 1 | latest 20                   | same    | Stored Top-N
+ 2 | latest 20, an output        | same    | Stored Top-N
+ 3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | ring
+ 6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | ring
+ 9 | ties, the time alone        | same    | Stored Top-N
 (9 rows)
 
 SELECT sift.col_verify('events_col', true);
@@ -322,11 +322,11 @@ $$;
 \echo columns, clean
 columns, clean
 SELECT * FROM probe_cols();
- n |              label              | verdict |                      route                       
----+---------------------------------+---------+--------------------------------------------------
- 1 | the columns the units keep      | same    | join (the summary is not exact for the snapshot)
- 2 | an output the units do not keep | same    | join (the summary is not exact for the snapshot)
- 3 | a sort the units do not keep    | same    | join (the summary is not exact for the snapshot)
+ n |              label              | verdict | route 
+---+---------------------------------+---------+-------
+ 1 | the columns the units keep      | same    | Join
+ 2 | an output the units do not keep | same    | Join
+ 3 | a sort the units do not keep    | same    | Join
 (3 rows)
 
 INSERT INTO tenant_scope SELECT m, 3 FROM unnest(ARRAY[2, 4, 6, 8, 12, 14]) m ON CONFLICT DO NOTHING;
@@ -334,11 +334,11 @@ INSERT INTO events_cols SELECT 40000 + i, 3 + 10 * (i % 30), timestamptz '2027-0
 \echo columns, pairs changed and rows buffered
 columns, pairs changed and rows buffered
 SELECT * FROM probe_cols();
- n |              label              | verdict |                      route                       
----+---------------------------------+---------+--------------------------------------------------
- 1 | the columns the units keep      | same    | join (the summary is not exact for the snapshot)
- 2 | an output the units do not keep | same    | join (the summary is not exact for the snapshot)
- 3 | a sort the units do not keep    | same    | join (the summary is not exact for the snapshot)
+ n |              label              | verdict | route 
+---+---------------------------------+---------+-------
+ 1 | the columns the units keep      | same    | Join
+ 2 | an output the units do not keep | same    | Join
+ 3 | a sort the units do not keep    | same    | Join
 (3 rows)
 
 DROP TABLE shapes, states, shapes_cols, events_cols, events, tenant_scope;

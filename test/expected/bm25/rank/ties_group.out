@@ -81,7 +81,7 @@ SELECT c.q, c.k, c.m FROM cases c WHERE limited(c.q, c.k, c.m) IS DISTINCT FROM 
 (0 rows)
 
 -- one ranker search whatever the group: the rows of the plan are the k best and the ones tied with the k-th (all of them for 'tie', a group of thousands)
-SELECT c.q, c.k, c.m, coalesce((scan_node(c.q, c.k, c.m) -> 'Ranker Searches')::int, 1) AS searches, scan_node(c.q, c.k, c.m) ->> 'Includes Ties' AS ties
+SELECT c.q, c.k, c.m, coalesce((scan_node(c.q, c.k, c.m) -> 'Ranking Searches')::int, 1) AS searches, scan_node(c.q, c.k, c.m) ->> 'Includes Ties' AS ties
 FROM cases c WHERE c.q IN ('tie', 'tie pad', 'seven', 'pad OR rare') ORDER BY 1, 2, 3;
       q      |  k   |   m   | searches | ties 
 -------------+------+-------+----------+------
@@ -96,7 +96,7 @@ FROM cases c WHERE c.q IN ('tie', 'tie pad', 'seven', 'pad OR rare') ORDER BY 1,
  tie pad     |   20 |     0 |        1 | true
 (9 rows)
 
-SELECT (scan_node('tie', 10) ->> 'Limit Hint')::int AS hint_is_the_limit, (scan_node('tie', 10, 5) ->> 'Limit Hint')::int AS hint_has_the_offset;
+SELECT (scan_node('tie', 10) ->> 'Candidate Limit Hint')::int AS hint_is_the_limit, (scan_node('tie', 10, 5) ->> 'Candidate Limit Hint')::int AS hint_has_the_offset;
  hint_is_the_limit | hint_has_the_offset 
 -------------------+---------------------
                 10 |                  15
@@ -117,7 +117,7 @@ SELECT limited('tie', 9000, 0, 'AND sift.score(ctid) >= ' || :'mid') IS NOT DIST
  t
 (1 row)
 
-SELECT coalesce((scan_node('tie', 9000, 0, 'AND sift.score(ctid) >= ' || :'mid') -> 'Ranker Searches')::int, 1) AS mid_cutoff_searches, scan_node('tie', 9000, 0, 'AND sift.score(ctid) >= ' || :'mid') ->> 'Includes Ties' AS mid_cutoff_ties;
+SELECT coalesce((scan_node('tie', 9000, 0, 'AND sift.score(ctid) >= ' || :'mid') -> 'Ranking Searches')::int, 1) AS mid_cutoff_searches, scan_node('tie', 9000, 0, 'AND sift.score(ctid) >= ' || :'mid') ->> 'Includes Ties' AS mid_cutoff_ties;
  mid_cutoff_searches | mid_cutoff_ties 
 ---------------------+-----------------
                    2 | true

@@ -1,6 +1,6 @@
 -- The keys of the scope conjunct may be the rows of a table: `s.key IN (SELECT key FROM keys WHERE ..)` (nested, as an IN, an EXISTS or a join inside the sub-select) and the join
 -- `JOIN keys k ON k.key = s.key`. The scan reads the table once when it starts, as an InitPlan reads an ARRAY(SELECT ..), under the snapshot of the statement and with the conditions of the
--- table (EXPLAIN: Scope Keys: the output of the InitPlan below). A semi join counts a row once whichever keys the table gives; a join counts it once for each pair, so it is taken only when the table
+-- table (EXPLAIN: Scope Key is the output of the InitPlan below). A semi join counts a row once whichever keys the table gives; a join counts it once for each pair, so it is taken only when the table
 -- gives at most one key (a unique index whose columns the conditions all equate to constants or parameters). The table must be a plain table read as itself (no view, row-level security, inheritance,
 -- table the statement modifies) with conditions that read it only. Every near miss keeps the join and names its reason (sift.explain_why, arm scope). Rows are those of the join (sift.agg_scope = off) and of the normal plan.
 CREATE EXTENSION pg_sift;
@@ -99,7 +99,7 @@ BEGIN
 		plan := plan || l || E'\n';
 	END LOOP;
 	IF plan ~ 'Scope Index: ' THEN
-		RETURN 'scope read, ' || regexp_replace(substring(plan from 'Scope Keys: ([^\n]*)'), 'InitPlan (expr_|array_)?(\d+)', 'InitPlan \2', 'g') || ', ' || substring(plan from 'Scope Semantics: ([^\n]*)');
+		RETURN 'scope read, ' || regexp_replace(coalesce(substring(plan from 'Scope Key Count: (\d+)'), substring(plan from 'Scope Key: ([^\n]*)')), 'InitPlan (expr_|array_)?(\d+)', 'InitPlan \2', 'g') || ', ' || substring(plan from 'Scope Row Matching: ([^\n]*)');
 	END IF;
 	SELECT regexp_replace(reason, '^.*the join runs as written \((.*)\)$', '\1') INTO r FROM sift.explain_why(q) WHERE arm = 'scope';
 	RETURN CASE WHEN r IS NOT NULL THEN 'join, ' || r WHEN plan ~ 'Lookup Joins' THEN 'join' WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'SiftAgg' ELSE 'normal plan' END;
@@ -123,7 +123,7 @@ DECLARE l text; r text := ''; read boolean := false;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		read := read OR l ~ 'Scope Index: ';
-		IF l ~ 'Scope (Fallback|Changed Keys|Patched Keys|Dedupe Keys|Members Listed)' OR l ~ 'Scope Keys: .* keys\)$' THEN
+		IF l ~ 'Scope (Fallback|Changed Keys|Patched Keys|Dedupe Keys|Members Listed)' OR l ~ 'Scope Key Count: [0-9]+$' THEN
 			r := r || regexp_replace(regexp_replace(regexp_replace(l, '^ *Scope ', ''), 'ARRAY\(.*\) \(', '('), 'InitPlan (expr_|array_)?(\d+)', 'InitPlan \2', 'g') || '; ';
 		END IF;
 	END LOOP;
@@ -156,7 +156,7 @@ SELECT name, label(q) AS plan, same(q) AS same_rows FROM forms ORDER BY name COL
  miss: inheritance parent                                | join, the normal plan is estimated cheaper than the scan                                                            | t
  miss: join, a key repeated                              | join, the table of keys may hold a key more than once, and the join counts a row for each of them                   | t
  miss: join, no condition on the table                   | join, the table of keys may hold a key more than once, and the join counts a row for each of them                   | t
- miss: key of an enclosing query level                   | scope read, k.k, per pair                                                                                           | t
+ miss: key of an enclosing query level                   | scope read, k.k, Once per matching key and member                                                                   | t
  miss: key of an expression                              | join, the normal plan is estimated cheaper than the scan                                                            | t
  miss: materialized CTE                                  | join, the normal plan is estimated cheaper than the scan                                                            | t
  miss: materialized view                                 | join, the normal plan is estimated cheaper than the scan                                                            | t
@@ -230,7 +230,7 @@ END $$;
 SET client_min_messages = notice;
 SET sift.explain_refusals = on;
 SELECT scope_read($q$INSERT INTO tenants_log SELECT 9, count(*)::int FROM events e WHERE e.dim_a_id IN (SELECT dim_a_id FROM tenant_scope WHERE tenant_id IN (SELECT tenant_id FROM tenants_log WHERE user_id = 1))$q$) AS insert_plan;
-NOTICE:  SiftAgg not used: cost: the normal plan is estimated cheaper than the scan
+NOTICE:  Sift aggregate candidate declined [cost] — the normal plan is estimated cheaper than the scan
 DETAIL:  arm: scope
 HINT:  None needed, the normal plan is estimated cheaper (compare scan_cost vs normal_cost); run ANALYZE <table> if row estimates are stale.
   insert_plan  
@@ -239,7 +239,7 @@ HINT:  None needed, the normal plan is estimated cheaper (compare scan_cost vs n
 (1 row)
 
 SELECT scope_read($q$WITH w AS (INSERT INTO tenants_log VALUES (1, 3) RETURNING 1) SELECT kind, sum(amount) AS total FROM events e WHERE e.dim_a_id IN (SELECT dim_a_id FROM tenant_scope WHERE tenant_id IN (SELECT tenant_id FROM tenants_log WHERE user_id = 1)) GROUP BY kind$q$) AS cte_plan;
-NOTICE:  SiftAgg not used: cost: the normal plan is estimated cheaper than the scan
+NOTICE:  Sift aggregate candidate declined [cost] — the normal plan is estimated cheaper than the scan
 DETAIL:  arm: scope
 HINT:  None needed, the normal plan is estimated cheaper (compare scan_cost vs normal_cost); run ANALYZE <table> if row estimates are stale.
    cte_plan    
@@ -344,18 +344,18 @@ INSERT INTO gforms VALUES
  ('3 groups', $q$SELECT kind, sum(amount) AS total, count(*) AS n FROM facts f WHERE f.dim_a_id IN (SELECT dim_a_id FROM membership WHERE group_id IN (SELECT group_id FROM my_groups WHERE user_id = 1)) GROUP BY kind$q$),
  ('80 groups', $q$SELECT kind, sum(amount) AS total, count(*) AS n FROM facts f WHERE f.dim_a_id IN (SELECT dim_a_id FROM membership WHERE group_id IN (SELECT group_id FROM my_groups WHERE user_id = 2)) GROUP BY kind$q$);
 SELECT name, label(q) AS plan, run_of(q) AS run, same(q) AS same_rows FROM gforms ORDER BY name;
-   name    |                           plan                           |               run                | same_rows 
------------+----------------------------------------------------------+----------------------------------+-----------
- 3 groups  | scope read, (InitPlan 1).col1, once                      | Keys: (InitPlan 1).col1 (3 keys) | t
- 80 groups | join, the normal plan is estimated cheaper than the scan | join                             | t
+   name    |                           plan                           |     run      | same_rows 
+-----------+----------------------------------------------------------+--------------+-----------
+ 3 groups  | scope read, (InitPlan 1).col1, Once per member           | Key Count: 3 | t
+ 80 groups | join, the normal plan is estimated cheaper than the scan | join         | t
 (2 rows)
 
 SET work_mem = '64kB';
 SELECT name || ', work_mem 64kB' AS name, run_of(q) AS run, same(q) AS same_rows FROM gforms ORDER BY name;
-           name           |               run                | same_rows 
---------------------------+----------------------------------+-----------
- 3 groups, work_mem 64kB  | Keys: (InitPlan 1).col1 (3 keys) | t
- 80 groups, work_mem 64kB | join                             | t
+           name           |     run      | same_rows 
+--------------------------+--------------+-----------
+ 3 groups, work_mem 64kB  | Key Count: 3 | t
+ 80 groups, work_mem 64kB | join         | t
 (2 rows)
 
 RESET work_mem;

@@ -134,7 +134,7 @@ CREATE FUNCTION scanned(q text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS off) ' || q LOOP
-		IF l LIKE '%Unnest: %' THEN RETURN true; END IF;
+		IF l LIKE '%Expansion: %' THEN RETURN true; END IF;
 	END LOOP;
 	RETURN false;
 END $$;

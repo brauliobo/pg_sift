@@ -1,5 +1,5 @@
 -- The scan of an index with a scope (WITH (scope = 'key: fk -> relation(member, scope_key)')) reads one scope key of the join to the scope relation from the scope summary, with the changes since it
--- (a write buffer, deleted facts, pairs that changed), or the join when the summary is not exact for the snapshot (a journal that does not vouch for it); EXPLAIN says which (Scope Read). Every
+-- (a write buffer, deleted facts, pairs that changed), or the join when the summary is not exact for the snapshot (a journal that does not vouch for it); EXPLAIN says which (Scope Source). Every
 -- statement is md5 equal through the scope node, through sift with sift.agg_scope off and through the normal plan, in each state.
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
@@ -7,7 +7,7 @@ SET jit = off;
 SET client_min_messages = warning;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
--- what a statement does: the same rows through every plan, the Scope Read of the node, and whether workers ran
+-- what a statement does: the same rows through every plan, the Scope Source of the node, and whether workers ran
 CREATE FUNCTION scope_run(q text, OUT same boolean, OUT route text, OUT workers boolean)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -26,8 +26,8 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	SET LOCAL sift.agg_scope = on;
 	same := a = b AND b = c;
-	route := jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}';
-	workers := coalesce(jsonb_path_query_first(p, '$.**."Workers Launched"')::text::int, 0) > 0;
+	route := jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}';
+	workers := coalesce(jsonb_path_query_first(p, 'strict $.** ? (@."Node Type" == "Gather" || @."Node Type" == "Gather Merge")."Workers Launched"')::text::int, 0) > 0;
 END $$;
 -- 12 tenants; 300 entities, each in one to three tenants, one with none; padded events in a random heap order, some without an entity, some with an entity that has no pair
 CREATE TABLE tenant_scope (dim_a_id int, tenant_id int, PRIMARY KEY (dim_a_id, tenant_id));
@@ -63,15 +63,15 @@ CREATE FUNCTION phase() RETURNS TABLE (n int, same boolean, route text) LANGUAGE
 $$;
 -- built (key 99 has no pair)
 SELECT * FROM phase();
- n | same |                      route                       
----+------+--------------------------------------------------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
- 3 | t    | summary
- 4 | t    | scan of the facts (the members of the key)
- 5 | t    | summary
- 6 | t    | join (the summary is not exact for the snapshot)
- 7 | t    | ring
+ 3 | t    | Stored summary
+ 4 | t    | Member scan
+ 5 | t    | Stored summary
+ 6 | t    | Join
+ 7 | t    | Stored Top-N
 (7 rows)
 
 -- workers allowed and the price of a Gather at zero: every read answers as the join
@@ -92,55 +92,55 @@ RESET min_parallel_table_scan_size;
 -- a journal that does not vouch for the summary (a REINDEX of its index is a new lineage), and the scope index made again
 REINDEX INDEX tenant_scope_journal;
 SELECT * FROM phase();
- n | same |                      route                       
----+------+--------------------------------------------------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
- 3 | t    | summary
- 4 | t    | scan of the facts (the members of the key)
- 5 | t    | summary
- 6 | t    | join (the summary is not exact for the snapshot)
- 7 | t    | ring
+ 3 | t    | Stored summary
+ 4 | t    | Member scan
+ 5 | t    | Stored summary
+ 6 | t    | Join
+ 7 | t    | Stored Top-N
 (7 rows)
 
 REINDEX INDEX events_col;
 SELECT * FROM phase();
- n | same |                      route                       
----+------+--------------------------------------------------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
- 3 | t    | summary
- 4 | t    | scan of the facts (the members of the key)
- 5 | t    | summary
- 6 | t    | join (the summary is not exact for the snapshot)
- 7 | t    | ring
+ 3 | t    | Stored summary
+ 4 | t    | Member scan
+ 5 | t    | Stored summary
+ 6 | t    | Join
+ 7 | t    | Stored Top-N
 (7 rows)
 
 -- facts deleted: the heap says which entries are live, in every key of their entity; a VACUUM and a rewrite keep it so
 DELETE FROM events WHERE id % 13 = 0 AND id <= 30000;
 SELECT * FROM phase();
- n | same |                      route                       
----+------+--------------------------------------------------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
- 3 | t    | summary
- 4 | t    | scan of the facts (the members of the key)
- 5 | t    | summary
- 6 | t    | join (the summary is not exact for the snapshot)
- 7 | t    | ring
+ 3 | t    | Stored summary
+ 4 | t    | Member scan
+ 5 | t    | Stored summary
+ 6 | t    | Join
+ 7 | t    | Stored Top-N
 (7 rows)
 
 VACUUM events;
 SELECT * FROM phase();
- n | same |                      route                       
----+------+--------------------------------------------------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
- 3 | t    | summary
- 4 | t    | scan of the facts (the members of the key)
- 5 | t    | summary
- 6 | t    | join (the summary is not exact for the snapshot)
- 7 | t    | ring
+ 3 | t    | Stored summary
+ 4 | t    | Member scan
+ 5 | t    | Stored summary
+ 6 | t    | Join
+ 7 | t    | Stored Top-N
 (7 rows)
 
 SELECT sift.col_verify('events_col', true);
@@ -152,15 +152,15 @@ SELECT sift.col_verify('events_col', true);
 -- rows in a write buffer: the changes since the summary
 INSERT INTO events SELECT 30000 + i, 1 + i % 300, timestamptz '2026-02-01', 1, 'y' FROM generate_series(1, 200) i;
 SELECT * FROM phase();
- n | same |                      route                       
----+------+--------------------------------------------------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
- 3 | t    | summary
- 4 | t    | scan of the facts (the members of the key)
- 5 | t    | summary
- 6 | t    | join (the summary is not exact for the snapshot)
- 7 | t    | ring
+ 3 | t    | Stored summary
+ 4 | t    | Member scan
+ 5 | t    | Stored summary
+ 6 | t    | Join
+ 7 | t    | Stored Top-N
 (7 rows)
 
 -- promoted, and the same after a merge (col_scope_maint has the states of the maintenance)
@@ -171,15 +171,15 @@ SELECT sift.col_promote('events_col') >= 0 AS promoted;
 (1 row)
 
 SELECT * FROM phase();
- n | same |                      route                       
----+------+--------------------------------------------------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
- 3 | t    | summary
- 4 | t    | scan of the facts (the members of the key)
- 5 | t    | summary
- 6 | t    | join (the summary is not exact for the snapshot)
- 7 | t    | ring
+ 3 | t    | Stored summary
+ 4 | t    | Member scan
+ 5 | t    | Stored summary
+ 6 | t    | Join
+ 7 | t    | Stored Top-N
 (7 rows)
 
 SELECT sift.col_merge('events_col', true) >= 0 AS merged;
@@ -189,15 +189,15 @@ SELECT sift.col_merge('events_col', true) >= 0 AS merged;
 (1 row)
 
 SELECT * FROM phase();
- n | same |                      route                       
----+------+--------------------------------------------------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
- 3 | t    | summary
- 4 | t    | scan of the facts (the members of the key)
- 5 | t    | summary
- 6 | t    | join (the summary is not exact for the snapshot)
- 7 | t    | ring
+ 3 | t    | Stored summary
+ 4 | t    | Member scan
+ 5 | t    | Stored summary
+ 6 | t    | Join
+ 7 | t    | Stored Top-N
 (7 rows)
 
 SELECT sift.col_verify('events_col', true);
@@ -238,15 +238,15 @@ ORDER BY n;
 DELETE FROM tenant_scope WHERE tenant_id = 3 AND dim_a_id % 5 = 0;
 INSERT INTO tenant_scope VALUES (1, 3), (2, 3), (301, 3) ON CONFLICT DO NOTHING;
 SELECT * FROM phase();
- n | same |                      route                       
----+------+--------------------------------------------------
- 1 | t    | summary
+ n | same |     route      
+---+------+----------------
+ 1 | t    | Stored summary
  2 | t    | 
- 3 | t    | summary
- 4 | t    | scan of the facts (the members of the key)
- 5 | t    | summary
- 6 | t    | join (the summary is not exact for the snapshot)
- 7 | t    | join (the summary is not exact for the snapshot)
+ 3 | t    | Stored summary
+ 4 | t    | Member scan
+ 5 | t    | Stored summary
+ 6 | t    | Join
+ 7 | t    | Join
 (7 rows)
 
 DROP TABLE small_events, small_scope;

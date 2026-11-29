@@ -26,9 +26,9 @@ BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		IF l ~ '^\s*Granules: ' THEN
 			units := (SELECT sum(m[1]::int) FROM regexp_matches(l, '(?:scanned|pruned_\w+|preagg)=(\d+)', 'g') m);
-			n := coalesce(substring(l from ' preagg=(\d+)')::int, 0);
+			n := coalesce(substring(l from ' (\d+) answered from stored aggregates')::int, 0);
 			pre := CASE WHEN n = 0 THEN 'none' WHEN n = units THEN 'all' ELSE 'some' END;
-			scanned := substring(l from 'scanned=(\d+)')::int > 0;
+			scanned := substring(l from '(\d+) scanned')::int > 0;
 		END IF;
 	END LOOP;
 END $$;

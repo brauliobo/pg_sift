@@ -109,8 +109,8 @@ EXPLAIN (COSTS OFF) SELECT id FROM pw WHERE body @@> 'tk*' ORDER BY sift.score(c
    ->  Custom Scan (Sift BM25 Search) on pw
          Index: pw_idx
          Query: 'tk*'::text
-         Order: score DESC
-         Limit Hint: 5
+         Sort Key: score DESC
+         Candidate Limit Hint: 5
 (6 rows)
 
 -- ranked: the same documents, scores and order for every limit, with a filter, with pushdown; the same documents as the indexed prefix term

@@ -47,7 +47,7 @@ INSERT INTO t SELECT 7000 + i, TIMESTAMP '2026-01-01' + random() * 300 * INTERVA
 CREATE TABLE p AS SELECT * FROM t;
 ANALYZE t;
 ANALYZE p;
--- does the plan of q read the order (EXPLAIN ANALYZE says Global Order), and does q give the rows of the copy?
+-- does the plan of q read the order (EXPLAIN ANALYZE says Read Order), and does q give the rows of the copy?
 CREATE FUNCTION global_order(q text) RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN PERFORM sift._test_gorder_answered(true); EXECUTE q; RETURN sift._test_gorder_answered(true) > 0; END $$;
 CREATE FUNCTION same(col text, q text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE a text; b text;

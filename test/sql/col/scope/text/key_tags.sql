@@ -1,6 +1,6 @@
 -- The journal of a scope relation tags each record with the scope key of its row, so that a read of one key is not charged for the pairs that changed in other keys. A text, varchar or uuid key is
--- tagged by the word of its bytes, as an integer key is by its value: the scope summary reads a key whose pairs changed with the changes since it (Scope Cube: delta), and every other key as it is
--- (clean). Each state (they accumulate) is read for each key: the rows are the heap's (sift.enable_agg = off), and the Scope Read and Scope Cube of the node say how it read the key.
+-- tagged by the word of its bytes, as an integer key is by its value: the scope summary reads a key whose pairs changed with the changes since it (Summary Coverage: Corrected with changes), and every other key as it is
+-- (clean). Each state (they accumulate) is read for each key: the rows are the heap's (sift.enable_agg = off), and the Scope Source and Summary Coverage of the node say how it read the key.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to
@@ -42,7 +42,7 @@ CREATE INDEX u_facts_one ON u_facts USING sift_col (id, m, amount) WITH (scope =
 REINDEX INDEX u_facts_one;
 VACUUM (FREEZE, ANALYZE) facts, pairs, var_pairs, u_pairs, u_facts, grants, group_grants, memberships;
 
--- what a read of the key reports: the rows against the heap's, the Scope Read and the Scope Cube of the node
+-- what a read of the key reports: the rows against the heap's, the Scope Source and the Summary Coverage of the node
 CREATE FUNCTION tag_read(form text, key text, OUT same boolean, OUT route text, OUT cube text)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -62,8 +62,8 @@ BEGIN
 	EXECUTE 'SELECT row(t.*)::text FROM (' || q || ') t' INTO b;
 	SET LOCAL sift.enable_agg = on;
 	same := a = b;
-	route := jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}';
-	cube := jsonb_path_query_first(p, '$.**."Scope Cube"') #>> '{}';
+	route := jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}';
+	cube := jsonb_path_query_first(p, '$.**."Summary Coverage"') #>> '{}';
 END $$;
 
 CREATE FUNCTION tag_states(state text) RETURNS TABLE (form text, key text, same boolean, route text, cube text)

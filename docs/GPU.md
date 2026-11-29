@@ -51,7 +51,7 @@ A `Sift Aggregate` scan of a `sift_col` index (not `sift_table`) at row level wi
 
 - **Group key:** none, a plain `int2` / `int4` / `date` column, or a dictionary-coded text column (`varchar`, `char(n)`, `name`), with at most 64 distinct values in a unit.
 - **Aggregates:** `count(*)`, `count(col)` of a column with no NULL in the unit, `sum` and `avg` of an `int2` / `int4` column and of a `numeric(p, s)` column (`p <= 18`), at most four different summed columns. Integer sums and counts are exact: the device adds 16-bit halves in 32-bit words and the host adds them in 128 bits, so the result does not depend on the order of additions.
-- **Filters:** at most four comparisons (`=`, `<>`, `<`, `<=`, `>`, `>=`) of an integer, date, timestamp or numeric column with a constant, the conjuncts the source already applies on the stored values (`Filters In Source` in EXPLAIN).
+- **Pushed Filter:** at most four comparisons (`=`, `<>`, `<`, `<=`, `>`, `>=`) of an integer, date, timestamp or numeric column with a constant, the conjuncts the source already applies on the stored values (`Pushed Source Filters` in EXPLAIN).
 - **Units:** stored in an immutable segment, clean and all-visible to the snapshot (`sift_col_unit_exact`), no NULL and no overflowed value in the columns the kernel reads, and chunks the kernel decodes: constant, bit-packed (`FORBIT`) or byte (`FORBYTE`) fields, under `SCALE`, or a sorted dictionary of those, with an LZ4 / zstd wrapper undone on the host. `DELTA`, `RLE` and `ALP` chunks go to the CPU; so does a segment written with the plain `FOR` / `PACK` forms (not the codec).
 
 Eligibility is per unit: units the device cannot take (the write buffer, a delta batch, a page with a dead or not-yet-visible row, a column with NULLs, a chunk of another shape, a group key of more than 64 values) are read by the CPU in the same scan, and the groups merge. A query the pre-aggregates answer (a roll-up by a histogram key with no filter) never reaches the device.
@@ -61,7 +61,7 @@ Eligibility is per unit: units the device cannot take (the write buffer, a delta
 ## Residency, workers and cost
 
 - **One device context per backend**, opened lazily by the first eligible query: about 0.2 s and about 100 MB of resident memory (the driver's). Use it from persistent connections only (a pool, a long-lived session); a connection per query pays it every time and should leave `sift.gpu` off.
-- **Cache.** Compressed chunks a query uploaded are kept, keyed by index, segment generation, unit and column, so a repeated or similar query moves no chunk over PCIe (`GPU Chunks: .. resident` in EXPLAIN ANALYZE). 2 MB slabs, evicted whole, least recently used first; cold in every backend, so many connections multiply it (`sift.gpu_cache_mb` caps each). A segment is immutable and a new generation has new keys, so a stale chunk is never read.
+- **Cache.** Compressed chunks a query uploaded are kept, keyed by index, segment generation, unit and column, so a repeated or similar query moves no chunk over PCIe (`GPU Transfers: .. resident` in EXPLAIN ANALYZE). 2 MB slabs, evicted whole, least recently used first; cold in every backend, so many connections multiply it (`sift.gpu_cache_mb` caps each). A segment is immutable and a new generation has new keys, so a stale chunk is never read.
 - **Parallel workers:** a scan that uses the device runs in the leader alone (workers would each open a context). A scan runs on the device only when `sift.gpu` says so, so `max_parallel_workers_per_gather` still serves the CPU path.
 - **Memory:** staging is 16 MB for chunks and 16 MB for results per backend, plus the cache.
 
@@ -69,12 +69,12 @@ Eligibility is per unit: units the device cannot take (the write buffer, a delta
 
 ```
 Custom Scan (Sift Aggregate)
-  Filters: quantity >= 2
-  Group Keys: country
+  Pushed Filter: quantity >= 2
+  Group Key: country
   GPU: units 364 / 364
   GPU Device: NVIDIA GeForce RTX 3090
-  GPU Chunks: 1 resident, 1092 uploaded (31.1 MB), 2 jobs
-  GPU Time: upload 1.238 ms, kernel 0.343 ms, readback 0.025 ms (wall 1.961 ms)
+  GPU Transfers: 1 resident, 1092 uploaded (31.1 MB), 2 jobs
+  GPU Timing: upload 1.238 ms, kernel 0.343 ms, readback 0.025 ms (wall 1.961 ms)
   Units: 364 read
 ```
 

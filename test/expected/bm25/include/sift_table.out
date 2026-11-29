@@ -65,9 +65,10 @@ EXPLAIN (COSTS OFF) SELECT id FROM t_rows WHERE body @@> 'w3 OR w5' AND n = 3 OR
          ->  Result
                ->  Custom Scan (Sift Hybrid Scan) on t_rows
                      Filter: (n = 3)
-                     Hybrid Direction: A
-                     Hybrid Store: sift_table
-(9 rows)
+                     Search Strategy: Columnar filter first
+                     Columnar Source: sift_table
+                     Pushed Filter: (n = 3)
+(10 rows)
 
 -- rows that change: an update of an INCLUDE column is a new row, a delete is none
 UPDATE t_rows SET n = 99 WHERE id % 7 = 3 AND id < 200;

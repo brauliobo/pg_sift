@@ -4,7 +4,7 @@
 Every variant is a SELECT built from what the server and the source say: the key types come from pg_type (a type whose one-column sift_col index
 can be built), the aggregates from pg_aggregate, the volatile and stable functions from pg_proc, the sizes and key counts from SIFT_TOURN_* in
 src/agg/topn/tourn.h, the join kinds from the grammar. A variant runs twice, with the pushdown off (the reference) and on, and counts as covered when
-the plan has the node of its family (Top-N: or Custom Scan (SiftAgg*)) and the rows equal the reference's. A variant that keeps the normal plan is
+the plan has the node of its family (Row Bound: or Custom Scan (SiftAgg*)) and the rows equal the reference's. A variant that keeps the normal plan is
 named by its refusal slug (SET sift.explain_refusals) and excluded from the percentage when the registry of src/agg/refuse.h marks that slug
 as by design; the rest are gaps.
 
@@ -146,7 +146,7 @@ class V:
         self.id = hashlib.md5((fam + sub + sql + str(prep)).encode()).hexdigest()[:8]
 
 
-TOPN, AGG = 'Top-N: ', r'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)'
+TOPN, AGG = 'Row Bound: ', r'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)'
 
 
 def lit(col):
@@ -514,13 +514,17 @@ def same(a, b, ordered):
 def classify(v, out, err, slugs):
     """(status, slug): covered, wrong, refused (with the slug of the arm of the family, '' when the server names none) or invalid (the reference fails)"""
     plan, on, ref = section(out, 'PLAN'), section(out, 'ON'), section(out, 'REF')
+    refusal_notes = section(err, 'PLAN')
+    if os.getenv('SIFT_MATRIX_BASELINE'):
+        plan = re.sub(r'(?m)^( +)Top-N: ', r'\1Row Bound: ', plan)
+        refusal_notes = re.sub(r'SiftAgg not used: (\w+):', r'Sift aggregate candidate declined [\1] —', refusal_notes)
     if 'ERROR' in section(err, 'REF'):
         return 'invalid', ''
     if 'ERROR' in section(err, 'ON'):
         return 'wrong', ''
     if (re.search(v.expect, plan) if v.expect == AGG else v.expect in plan):
         return ('covered' if same(on, ref, v.ordered) else 'wrong'), ''
-    arms = re.findall(r'SiftAgg not used: (\w+):[^\n]*\n(?:[^\n]*\n)?DETAIL:\s+arm: (\S+)', section(err, 'PLAN'))
+    arms = re.findall(r'Sift aggregate candidate declined \[(\w+)\][^\n]*\n(?:[^\n]*\n)?DETAIL:\s+arm: (\S+)', refusal_notes)
     want = 'topn' if v.expect == TOPN else ('distinct' if 'DISTINCT' in v.sql.upper().split('FROM')[0] and 'COUNT(' not in v.sql.upper() else 'single')
     mine = [s for s, a in arms if a.split(':')[-1] == want and s in slugs] or [s for s, _ in arms if s in slugs]
     return 'refused', mine[-1] if mine else ('?' if slugs and arms else '')

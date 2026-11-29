@@ -109,31 +109,34 @@ SELECT extract(dow FROM tz)::int AS dow, count(*), sum(id) FROM st WHERE extract
 RESET sift.enable_agg;
 SET sift.enable_agg = on;
 EXPLAIN (COSTS OFF) SELECT count(*) FROM st WHERE extract(dow FROM ts) = 3;
-                         QUERY PLAN                         
-------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: st_col
-   Filters: (EXTRACT(dow FROM ts) = '3'::numeric) (per day)
-   Pushed Aggregates: count(*)
-(4 rows)
+   Pushed Filter: (EXTRACT(dow FROM ts) = '3'::numeric) (per day)
+   Strategy: Plain
+   Aggregates: count(*)
+(5 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM st WHERE extract(hour FROM tz) = 5 OR extract(minute FROM tz) = 7;
-                                                  QUERY PLAN                                                  
---------------------------------------------------------------------------------------------------------------
+                                                     QUERY PLAN                                                     
+--------------------------------------------------------------------------------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: st_col
-   Filters: ((EXTRACT(hour FROM tz) = '5'::numeric) OR (EXTRACT(minute FROM tz) = '7'::numeric)) (per minute)
-   Pushed Aggregates: count(*)
-(4 rows)
+   Pushed Filter: ((EXTRACT(hour FROM tz) = '5'::numeric) OR (EXTRACT(minute FROM tz) = '7'::numeric)) (per minute)
+   Strategy: Plain
+   Aggregates: count(*)
+(5 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM st WHERE to_char(tz, 'D') = '4';
-                   QUERY PLAN                    
--------------------------------------------------
+                      QUERY PLAN                       
+-------------------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: st_col
-   Filters: (to_char(tz, 'D'::text) = '4'::text)
-   Pushed Aggregates: count(*)
-(4 rows)
+   Pushed Filter: (to_char(tz, 'D'::text) = '4'::text)
+   Strategy: Plain
+   Aggregates: count(*)
+(5 rows)
 
 RESET sift.enable_agg;
 DROP FUNCTION count_of(text, bool);

@@ -26,7 +26,7 @@ CREATE FUNCTION st_plan(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; search boolean := false; joins boolean := false;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		search := search OR l ~ '^\s*Search: ';
+		search := search OR l ~ '^\s*Search Condition: ';
 		joins := joins OR l ~ '^\s*Lookup Joins: ';
 	END LOOP;
 	RETURN CASE WHEN search AND joins THEN 'search with lookup joins' ELSE 'ok' END;

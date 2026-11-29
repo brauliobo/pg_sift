@@ -20,49 +20,49 @@ PREPARE full_star AS SELECT d.label_a, count(f.id), count(d.id) FROM facts f FUL
 PREPARE anti_star AS SELECT f.counter_a, count(*) FROM facts f WHERE NOT EXISTS (SELECT 1 FROM dim_a d WHERE d.id = f.dim_a_id) GROUP BY 1 ORDER BY 1;
 PREPARE left_pairs AS SELECT d.label_a, count(*) FROM facts f LEFT JOIN dim_a d ON d.id = f.dim_a_id AND d.id + f.counter_a > 3 GROUP BY d.label_a ORDER BY 1;
 EXPLAIN (COSTS OFF) EXECUTE left_star;
-          QUERY PLAN           
--------------------------------
+          QUERY PLAN          
+------------------------------
  Custom Scan (Sift Aggregate)
    Index: facts_col
-   Pushed Aggregates: count(*)
-   Star Dimensions: 1
-   Lookup Joins: dim_a (left)
+   Strategy: Hashed
+   Aggregates: count(*)
+   Lookup Joins: d (left)
    ->  Seq Scan on dim_a d
 (6 rows)
 
 EXPLAIN (COSTS OFF) EXECUTE full_star;
-                 QUERY PLAN                  
----------------------------------------------
+              QUERY PLAN              
+--------------------------------------
  Custom Scan (Sift Aggregate)
    Index: facts_col
-   Pushed Aggregates: count(id), count(d.id)
-   Star Dimensions: 1
-   Lookup Joins: dim_a (full)
+   Strategy: Hashed
+   Aggregates: count(id), count(d.id)
+   Lookup Joins: d (full)
    ->  Seq Scan on dim_a d
 (6 rows)
 
 EXPLAIN (COSTS OFF) EXECUTE anti_star;
-             QUERY PLAN              
--------------------------------------
+             QUERY PLAN             
+------------------------------------
  Sort
    Sort Key: counter_a
    ->  Custom Scan (Sift Aggregate)
          Index: facts_col
-         Group Keys: counter_a
-         Pushed Aggregates: count(*)
-         Star Dimensions: 1
-         Lookup Joins: dim_a (anti)
+         Strategy: Hashed
+         Group Key: counter_a
+         Aggregates: count(*)
+         Lookup Joins: d (anti)
          ->  Seq Scan on dim_a d
 (9 rows)
 
 EXPLAIN (COSTS OFF) EXECUTE left_pairs;
-          QUERY PLAN           
--------------------------------
+          QUERY PLAN          
+------------------------------
  Custom Scan (Sift Aggregate)
    Index: facts_col
-   Pushed Aggregates: count(*)
-   Star Dimensions: 1
-   Lookup Joins: dim_a (left)
+   Strategy: Hashed
+   Aggregates: count(*)
+   Lookup Joins: d (left)
    ->  Seq Scan on dim_a d
 (6 rows)
 
@@ -161,14 +161,16 @@ DEALLOCATE left_pairs;
 RESET plan_cache_mode;
 -- 200 groups of a 2000-byte label: their copies are 400 kB, which pass a work_mem of 256kB and go to the sort
 EXPLAIN (COSTS OFF) SELECT id % 1000 AS k, max(label) FROM facts GROUP BY 1 ORDER BY 1 LIMIT 200;
-                 QUERY PLAN                  
----------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Limit
    ->  Custom Scan (Sift Aggregate)
          Index: facts_col
-         Group Keys: id: (facts.id % 1000)
-         Pushed Aggregates: max(facts.label)
-(5 rows)
+         Strategy: Hashed
+         Group Key: id: (facts.id % 1000)
+         Group Bound: 200
+         Aggregates: max(facts.label)
+(7 rows)
 
 SELECT count(*), sum(length(m)) FROM (SELECT id % 1000 AS k, max(label) AS m FROM facts GROUP BY 1 ORDER BY 1 LIMIT 200) t;
  count |  sum   

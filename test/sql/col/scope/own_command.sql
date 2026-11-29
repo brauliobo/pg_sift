@@ -1,7 +1,7 @@
 -- A scope read by the transaction that changed the pairs or the events. The journal record of a pair change carries the transaction and the command: the changes of the reader's own transaction (an
 -- earlier command, an open savepoint) are changes of its next reads and are read through the pairs under its snapshot; those of a savepoint that rolled back, or of a transaction that rolled back, are
 -- void; a cursor opened before a change reads the pairs and the events as they were at its command. Every read is md5 equal to the join with the scope off and to the plain plan, says how the scope
--- node read it (Scope Read), and the changes move the answer (the join answer differs from that of the committed state), so a read that ignored them would fail here. Counts and hashes only, no timings.
+-- node read it (Scope Source), and the changes move the answer (the join answer differs from that of the committed state), so a read that ignored them would fail here. Counts and hashes only, no timings.
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -41,13 +41,13 @@ BEGIN
 	RETURN h;
 END $$;
 
--- the route of a statement: the Scope Read of the node, else "no scope read"
+-- the route of a statement: the Scope Source of the node, else "no scope read"
 CREATE FUNCTION own_route(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
 	p jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || q INTO p;
-	RETURN coalesce(jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}', 'no scope read');
+	RETURN coalesce(jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}', 'no scope read');
 END $$;
 
 -- the answers of the committed state, to say that a change moved them

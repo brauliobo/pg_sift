@@ -92,12 +92,16 @@ sort_exprs_cost(PlannerInfo *root, double rows)
 void
 sift_agg_rows_explain(ExplainState *es, const SiftAggSpec *spec)
 {
-	const char *limit = spec->topk_count != NIL ? sift_agg_topn_limit_text(linitial(spec->topk_count), lsecond(spec->topk_count)) :
-		spec->topk == SIFT_AGG_ROWS_ALL ? "all" : psprintf("%u", spec->topk);
+	const int64 bound = spec->topk_count != NIL ? sift_agg_topn_bound(linitial(spec->topk_count), lsecond(spec->topk_count)) :
+		spec->topk == SIFT_AGG_ROWS_ALL ? -2 : (int64) spec->topk;
 
-	sift_agg_topn_explain(es, spec->topn_desc, spec->topk_ties ? psprintf("%s with ties", limit) : limit);
-	if (spec->agg_desc != NULL)
-		ExplainPropertyText("Pushed Aggregates", spec->agg_desc, es);
+	List	   *aggregates = NIL;
+
+	sift_agg_topn_explain(es, spec->topn_desc, bound, spec->topk_ties, spec->topk_ties);
+	foreach_node(String, agg, spec->agg_desc)
+		aggregates = lappend(aggregates, strVal(agg));
+	if (aggregates != NIL)
+		ExplainPropertyList("Aggregates", aggregates, es);
 }
 
 /* the format keeps the best rows of the relation, and what the spec asks beyond them (the aggregates of the whole set, the keys computed from columns, the dimensions of a join, a text match) when it serves that;

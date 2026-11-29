@@ -18,7 +18,7 @@ CREATE FUNCTION read_units(q text) RETURNS int LANGUAGE plpgsql AS $$
 DECLARE l text; r int := -1;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		r := coalesce(substring(l from 'Granules(?: Scanned: |: scanned=)(\d+)')::int, r);
+		r := coalesce(substring(l from 'Granules(?: Scanned: |: )(\d+)')::int, r);
 	END LOOP;
 	RETURN r;
 END $$;

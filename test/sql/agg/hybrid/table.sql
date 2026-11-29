@@ -21,7 +21,7 @@ DECLARE l text; n text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		IF l ~ 'Custom Scan \(Sift Hybrid ' THEN n := substring(l from 'Custom Scan \((Sift Hybrid (?:Scan|Aggregate))\)'); END IF;
-		IF n <> 'none' AND l ~ 'Hybrid Store: ' THEN n := n || ' ' || substring(l from 'Hybrid Store: (.+)$'); END IF;
+		IF n <> 'none' AND l ~ 'Columnar Source: ' THEN n := n || ' ' || substring(l from 'Columnar Source: (.+)$'); END IF;
 	END LOOP;
 	RETURN n;
 END $$;

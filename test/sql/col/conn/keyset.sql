@@ -26,8 +26,8 @@ BEGIN
 	EXECUTE 'SELECT coalesce(json_agg(t)::text, '''') FROM (' || q || ') t' INTO b;
 	SET LOCAL sift.enable_agg = on;
 	same := a = b;
-	proofs := coalesce(jsonb_path_query_first(p, '$.**."Found Proofs"')::text::int, 0);
-	why := jsonb_path_query_first(p, '$.**."Found Fallback"') #>> '{}';
+	proofs := coalesce(jsonb_path_query_first(p, '$.**."Lookup Existence Proofs"')::text::int, 0);
+	why := jsonb_path_query_first(p, '$.**."Lookup Proof Fallback"') #>> '{}';
 END $$;
 
 -- parent n: dense (1..N), sparse (1000 * i), over (70,000 sparse); children: every key of the parent, some NULLs and some keys it lacks

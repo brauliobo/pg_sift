@@ -28,8 +28,8 @@ ORDER BY 1, 3;
            name           |      plan       |  arm   | used | slug 
 --------------------------+-----------------+--------+------+------
  count_of_word            | Sift BM25 Count | single | f    | cost
- trailing_key             | SiftAgg top-N   | topn   | t    | 
- trailing_key_desc_offset | SiftAgg top-N   | topn   | t    | 
+ trailing_key             | SiftAgg         | topn   | t    | 
+ trailing_key_desc_offset | SiftAgg         | topn   | t    | 
 (3 rows)
 
 DROP FUNCTION plan_of(text);

@@ -31,7 +31,7 @@ CREATE FUNCTION global_order(q text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || replace(q, '@', 't') LOOP
-		IF l ~ 'Global Order: true' THEN RETURN true; END IF;
+		IF l ~ 'Read Order: Global index order' THEN RETURN true; END IF;
 	END LOOP;
 	RETURN false;
 END $$;

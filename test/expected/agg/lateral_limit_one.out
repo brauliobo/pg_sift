@@ -221,13 +221,12 @@ SELECT * FROM plan_of('SELECT u.kind, count(*), count(DISTINCT d.id), sum(d.tota
                                   plan_of                                   
 ----------------------------------------------------------------------------
  Custom Scan (Sift Aggregate)
-   Unnest: lateral columnar
    ->  Seq Scan on u
    ->  Subquery Scan on m
          ->  Unique
                      Sort Key: mp.store_kind, mp.category, mp.kind, mp.ctid
                      ->  Seq Scan on mp
-(7 rows)
+(6 rows)
 
 -- the same under EXPLAIN VERBOSE: the columns of the dimension are named
 SELECT count(*) FILTER (WHERE plan_of ~ 'Custom Scan \(Sift Aggregate\)') AS nodes FROM plan_of('SELECT s.v, count(*) FROM o LEFT JOIN LATERAL (SELECT v FROM tie WHERE tie.k = o.grp + 1 LIMIT 1) s ON true GROUP BY s.v', 'VERBOSE, COSTS OFF');

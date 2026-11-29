@@ -94,8 +94,8 @@ BEGIN
 		plan := plan || l || E'\n';
 	END LOOP;
 	IF plan ~ 'Scope Index: ' THEN
-		keys := substring(plan from 'Scope Keys: ([^\n]*)');
-		RETURN 'scope read, ' || keys || ' keys' || CASE WHEN keys = '1' THEN '' ELSE ', ' || substring(plan from 'Scope Semantics: ([^\n]*)') END;
+		keys := substring(plan from 'Scope Key Count: ([^\n]*)');
+		RETURN 'scope read, ' || keys || ' keys' || CASE WHEN keys = '1' THEN '' ELSE ', ' || substring(plan from 'Scope Row Matching: ([^\n]*)') END;
 	END IF;
 	SELECT regexp_replace(reason, '^.*the join runs as written \((.*)\)$', '\1') INTO r FROM sift.explain_why(q) WHERE arm = 'scope';
 	RETURN CASE WHEN r IS NOT NULL THEN 'join, ' || r WHEN plan ~ 'Lookup Joins' THEN 'join' WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'SiftAgg' ELSE 'normal plan' END;
@@ -131,7 +131,7 @@ SELECT name, label(q) AS plan, same(q) AS same_rows FROM forms ORDER BY name;
  EXISTS, predicate                          | scope read, 1 keys                                                                                                                                             | t
  IN                                         | join, the pairs of the scope are the rows of its unique btree that satisfy (deleted_at IS NULL): the statement does not state it                               | t
  IN, predicate                              | scope read, 1 keys                                                                                                                                             | t
- IN, predicate, two keys                    | scope read, 2 keys, once                                                                                                                                       | t
+ IN, predicate, two keys                    | scope read, 2 keys, Once per member                                                                                                                            | t
  IN, two keys                               | join, the pairs of the scope are the rows of its unique btree that satisfy (deleted_at IS NULL): the statement does not state it                               | t
  a condition instead                        | join, the scope relation has another condition: (grants.status = 'live'::text)                                                                                 | t
  a condition reading the facts              | join, the scope relation has another condition: (e.amount < (g.tenant_id * 25))                                                                                | t
@@ -173,9 +173,9 @@ PREPARE by_key(int) AS SELECT kind, sum(amount) AS total, count(*) AS n FROM eve
 PREPARE by_key_bare(int) AS SELECT kind, sum(amount) AS total, count(*) AS n FROM events e JOIN grants g ON g.dim_a_id = e.dim_a_id WHERE g.tenant_id = $1 GROUP BY kind;
 SET plan_cache_mode = force_generic_plan;
 SELECT label('EXECUTE by_status(''live'')') AS generic_status, label('EXECUTE by_key(4)') AS generic_key, label('EXECUTE by_key_bare(4)') AS generic_key_bare;
- generic_status |          generic_key          |                                                         generic_key_bare                                                         
-----------------+-------------------------------+----------------------------------------------------------------------------------------------------------------------------------
- join           | scope read, $1 keys, per pair | join, the pairs of the scope are the rows of its unique btree that satisfy (deleted_at IS NULL): the statement does not state it
+ generic_status | generic_key |                                                         generic_key_bare                                                         
+----------------+-------------+----------------------------------------------------------------------------------------------------------------------------------
+ join           |             | join, the pairs of the scope are the rows of its unique btree that satisfy (deleted_at IS NULL): the statement does not state it
 (1 row)
 
 SELECT same('EXECUTE by_status(''live'')') AS same_status, same('EXECUTE by_key(4)') AS same_key, same('EXECUTE by_key_bare(4)') AS same_key_bare;
@@ -211,7 +211,7 @@ SELECT * FROM states('a soft deleted pair');
 ---------------------+-------------------------+----------------------------------------------------------------------------------------------------------------------------------+-----------
  a soft deleted pair | IN                      | join, the pairs of the scope are the rows of its unique btree that satisfy (deleted_at IS NULL): the statement does not state it | t
  a soft deleted pair | IN, predicate           | scope read, 1 keys                                                                                                               | t
- a soft deleted pair | IN, predicate, two keys | scope read, 2 keys, once                                                                                                         | t
+ a soft deleted pair | IN, predicate, two keys | scope read, 2 keys, Once per member                                                                                              | t
  a soft deleted pair | join                    | join, the pairs of the scope are the rows of its unique btree that satisfy (deleted_at IS NULL): the statement does not state it | t
  a soft deleted pair | join, predicate         | scope read, 1 keys                                                                                                               | t
  a soft deleted pair | plain btree             | scope read, 1 keys                                                                                                               | t
@@ -226,7 +226,7 @@ SELECT * FROM states('a restored pair');
 -----------------+-------------------------+----------------------------------------------------------------------------------------------------------------------------------+-----------
  a restored pair | IN                      | join, the pairs of the scope are the rows of its unique btree that satisfy (deleted_at IS NULL): the statement does not state it | t
  a restored pair | IN, predicate           | scope read, 1 keys                                                                                                               | t
- a restored pair | IN, predicate, two keys | scope read, 2 keys, once                                                                                                         | t
+ a restored pair | IN, predicate, two keys | scope read, 2 keys, Once per member                                                                                              | t
  a restored pair | join                    | join, the pairs of the scope are the rows of its unique btree that satisfy (deleted_at IS NULL): the statement does not state it | t
  a restored pair | join, predicate         | scope read, 1 keys                                                                                                               | t
  a restored pair | plain btree             | scope read, 1 keys                                                                                                               | t
@@ -241,7 +241,7 @@ SELECT * FROM states('an active and a soft deleted pair inserted');
 --------------------------------------------+-------------------------+----------------------------------------------------------------------------------------------------------------------------------+-----------
  an active and a soft deleted pair inserted | IN                      | join, the pairs of the scope are the rows of its unique btree that satisfy (deleted_at IS NULL): the statement does not state it | t
  an active and a soft deleted pair inserted | IN, predicate           | scope read, 1 keys                                                                                                               | t
- an active and a soft deleted pair inserted | IN, predicate, two keys | scope read, 2 keys, once                                                                                                         | t
+ an active and a soft deleted pair inserted | IN, predicate, two keys | scope read, 2 keys, Once per member                                                                                              | t
  an active and a soft deleted pair inserted | join                    | join, the pairs of the scope are the rows of its unique btree that satisfy (deleted_at IS NULL): the statement does not state it | t
  an active and a soft deleted pair inserted | join, predicate         | scope read, 1 keys                                                                                                               | t
  an active and a soft deleted pair inserted | plain btree             | scope read, 1 keys                                                                                                               | t
@@ -256,7 +256,7 @@ SELECT * FROM states('a column the btree does not hold');
 ----------------------------------+-------------------------+----------------------------------------------------------------------------------------------------------------------------------+-----------
  a column the btree does not hold | IN                      | join, the pairs of the scope are the rows of its unique btree that satisfy (deleted_at IS NULL): the statement does not state it | t
  a column the btree does not hold | IN, predicate           | scope read, 1 keys                                                                                                               | t
- a column the btree does not hold | IN, predicate, two keys | scope read, 2 keys, once                                                                                                         | t
+ a column the btree does not hold | IN, predicate, two keys | scope read, 2 keys, Once per member                                                                                              | t
  a column the btree does not hold | join                    | join, the pairs of the scope are the rows of its unique btree that satisfy (deleted_at IS NULL): the statement does not state it | t
  a column the btree does not hold | join, predicate         | scope read, 1 keys                                                                                                               | t
  a column the btree does not hold | plain btree             | scope read, 1 keys                                                                                                               | t
@@ -273,7 +273,7 @@ SELECT * FROM states('pairs ended in the relations of the other scopes');
 --------------------------------------------------+-------------------------+----------------------------------------------------------------------------------------------------------------------------------+-----------
  pairs ended in the relations of the other scopes | IN                      | join, the pairs of the scope are the rows of its unique btree that satisfy (deleted_at IS NULL): the statement does not state it | t
  pairs ended in the relations of the other scopes | IN, predicate           | scope read, 1 keys                                                                                                               | t
- pairs ended in the relations of the other scopes | IN, predicate, two keys | scope read, 2 keys, once                                                                                                         | t
+ pairs ended in the relations of the other scopes | IN, predicate, two keys | scope read, 2 keys, Once per member                                                                                              | t
  pairs ended in the relations of the other scopes | join                    | join, the pairs of the scope are the rows of its unique btree that satisfy (deleted_at IS NULL): the statement does not state it | t
  pairs ended in the relations of the other scopes | join, predicate         | scope read, 1 keys                                                                                                               | t
  pairs ended in the relations of the other scopes | plain btree             | scope read, 1 keys                                                                                                               | t
@@ -288,7 +288,7 @@ SELECT * FROM states('facts moved to an inserted member, write buffer');
 -------------------------------------------------+-------------------------+----------------------------------------------------------------------------------------------------------------------------------+-----------
  facts moved to an inserted member, write buffer | IN                      | join, the pairs of the scope are the rows of its unique btree that satisfy (deleted_at IS NULL): the statement does not state it | t
  facts moved to an inserted member, write buffer | IN, predicate           | scope read, 1 keys                                                                                                               | t
- facts moved to an inserted member, write buffer | IN, predicate, two keys | scope read, 2 keys, once                                                                                                         | t
+ facts moved to an inserted member, write buffer | IN, predicate, two keys | scope read, 2 keys, Once per member                                                                                              | t
  facts moved to an inserted member, write buffer | join                    | join, the pairs of the scope are the rows of its unique btree that satisfy (deleted_at IS NULL): the statement does not state it | t
  facts moved to an inserted member, write buffer | join, predicate         | scope read, 1 keys                                                                                                               | t
  facts moved to an inserted member, write buffer | plain btree             | scope read, 1 keys                                                                                                               | t
@@ -303,7 +303,7 @@ SELECT * FROM states('rebuilt');
 ---------+-------------------------+----------------------------------------------------------------------------------------------------------------------------------+-----------
  rebuilt | IN                      | join, the pairs of the scope are the rows of its unique btree that satisfy (deleted_at IS NULL): the statement does not state it | t
  rebuilt | IN, predicate           | scope read, 1 keys                                                                                                               | t
- rebuilt | IN, predicate, two keys | scope read, 2 keys, once                                                                                                         | t
+ rebuilt | IN, predicate, two keys | scope read, 2 keys, Once per member                                                                                              | t
  rebuilt | join                    | join, the pairs of the scope are the rows of its unique btree that satisfy (deleted_at IS NULL): the statement does not state it | t
  rebuilt | join, predicate         | scope read, 1 keys                                                                                                               | t
  rebuilt | plain btree             | scope read, 1 keys                                                                                                               | t

@@ -27,7 +27,7 @@ BEGIN
 	PERFORM set_config(s, 'false', true) FROM unnest(ARRAY['enable_seqscan', 'enable_indexscan', 'enable_bitmapscan', 'enable_indexonlyscan']) s;
 	p := sift_helpers.plan_text(q, true);
 	units := sift_helpers.plan_granules_read(p);
-	pre := coalesce(substring(p from ' preagg=(\d+)')::int, 0);
+	pre := coalesce(substring(p from ' (\d+) answered from stored aggregates')::int, 0);
 	scanned := sift_helpers.rows_decoded(q);
 END $$;
 CREATE TABLE cp_q (n int, shape text, q text);

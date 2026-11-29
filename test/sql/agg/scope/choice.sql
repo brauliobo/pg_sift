@@ -43,8 +43,8 @@ CREATE FUNCTION karg(keys int[]) RETURNS text LANGUAGE sql AS $$ SELECT quote_li
 -- the node of a plan: a scope read (once or per pair, and in a run that took its join, why), the push or the star of the facts, or the normal plan
 CREATE FUNCTION node_of(plan text) RETURNS text LANGUAGE sql AS $$
 	SELECT CASE WHEN plan ~ 'Scope Fallback' THEN 'scope read, join: ' || substring(plan from 'Scope Fallback: ([^\n]*)')
-				WHEN plan ~ 'Scope Index' THEN 'scope read, ' || substring(plan from 'Scope Semantics: ([^\n]*)')
-				WHEN plan ~ 'Sift Join Key Aggregate' THEN 'push' WHEN plan ~ 'Star Dimensions' THEN 'star' WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'scan' ELSE 'normal plan' END
+				WHEN plan ~ 'Scope Index' THEN 'scope read, ' || substring(plan from 'Scope Row Matching: ([^\n]*)')
+				WHEN plan ~ 'Sift Join Key Aggregate' THEN 'push' WHEN plan ~ 'Lookup Joins:' THEN 'star' WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'scan' ELSE 'normal plan' END
 $$;
 -- what the run did
 CREATE FUNCTION run_of(q text) RETURNS text LANGUAGE plpgsql AS $$

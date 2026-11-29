@@ -57,35 +57,35 @@ BEGIN
 END $$;
 SET sift.agg_force = on;
 SELECT 'built' AS state, * FROM all_same();
- state | n  |       plan        | result_rows | vs_normal_plan 
--------+----+-------------------+-------------+----------------
- built |  1 | SiftAgg directory |           1 |              0
- built |  2 | SiftAgg directory |           1 |              0
- built |  3 | SiftAgg directory |           1 |              0
- built |  4 | SiftAgg directory |           2 |              0
- built |  5 | SiftAgg directory |           1 |              0
- built |  6 | SiftAgg directory |           1 |              0
- built |  7 | SiftAgg directory |           3 |              0
- built |  8 | SiftAgg directory |           1 |              0
- built |  9 | SiftAgg           |           1 |              0
- built | 10 | SiftAgg           |           1 |              0
+ state | n  |  plan   | result_rows | vs_normal_plan 
+-------+----+---------+-------------+----------------
+ built |  1 | SiftAgg |           1 |              0
+ built |  2 | SiftAgg |           1 |              0
+ built |  3 | SiftAgg |           1 |              0
+ built |  4 | SiftAgg |           2 |              0
+ built |  5 | SiftAgg |           1 |              0
+ built |  6 | SiftAgg |           1 |              0
+ built |  7 | SiftAgg |           3 |              0
+ built |  8 | SiftAgg |           1 |              0
+ built |  9 | SiftAgg |           1 |              0
+ built | 10 | SiftAgg |           1 |              0
 (10 rows)
 
 -- parallel workers each read their own granules of the part
 SET parallel_setup_cost = 0; SET parallel_tuple_cost = 0; SET min_parallel_table_scan_size = 0; SET max_parallel_workers_per_gather = 2;
 SELECT 'parallel' AS state, * FROM all_same();
-  state   | n  |       plan        | result_rows | vs_normal_plan 
-----------+----+-------------------+-------------+----------------
- parallel |  1 | SiftAgg directory |           1 |              0
- parallel |  2 | SiftAgg directory |           1 |              0
- parallel |  3 | SiftAgg directory |           1 |              0
- parallel |  4 | SiftAgg directory |           2 |              0
- parallel |  5 | SiftAgg directory |           1 |              0
- parallel |  6 | SiftAgg directory |           1 |              0
- parallel |  7 | SiftAgg directory |           3 |              0
- parallel |  8 | SiftAgg directory |           1 |              0
- parallel |  9 | SiftAgg           |           1 |              0
- parallel | 10 | SiftAgg           |           1 |              0
+  state   | n  |  plan   | result_rows | vs_normal_plan 
+----------+----+---------+-------------+----------------
+ parallel |  1 | SiftAgg |           1 |              0
+ parallel |  2 | SiftAgg |           1 |              0
+ parallel |  3 | SiftAgg |           1 |              0
+ parallel |  4 | SiftAgg |           2 |              0
+ parallel |  5 | SiftAgg |           1 |              0
+ parallel |  6 | SiftAgg |           1 |              0
+ parallel |  7 | SiftAgg |           3 |              0
+ parallel |  8 | SiftAgg |           1 |              0
+ parallel |  9 | SiftAgg |           1 |              0
+ parallel | 10 | SiftAgg |           1 |              0
 (10 rows)
 
 RESET max_parallel_workers_per_gather;

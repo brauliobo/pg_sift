@@ -261,7 +261,7 @@ CREATE FUNCTION reads_units(q text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE l text; units bool := false;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) ' || q LOOP
-		units := units OR coalesce(substring(l FROM 'Granules(?:: scanned=| Scanned: )([0-9]+)')::int > 0, false);
+		units := units OR coalesce(substring(l FROM 'Granules(?: Scanned: |: )([0-9]+)')::int > 0, false);
 	END LOOP;
 	RETURN units;
 END $$;

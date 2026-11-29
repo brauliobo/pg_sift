@@ -66,9 +66,9 @@ BEGIN
 	units := 0; pruned := 0; by_set := 0;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		IF l ~ '^\s*Granules: ' THEN
-			units := substring(l from 'scanned=(\d+)')::int + coalesce(substring(l from ' preagg=(\d+)')::int, 0);
-			by_set := substring(l from 'pruned_skip=(\d+)')::int;
-			pruned := substring(l from 'pruned_zone=(\d+)')::int + by_set;
+			units := substring(l from '(\d+) scanned')::int + coalesce(substring(l from ' (\d+) answered from stored aggregates')::int, 0);
+			by_set := substring(l from '(\d+) pruned by skip index')::int;
+			pruned := substring(l from '(\d+) pruned by zone map')::int + by_set;
 		END IF;
 	END LOOP;
 EXCEPTION WHEN OTHERS THEN
@@ -168,7 +168,7 @@ BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	PERFORM set_config(s, 'false', true) FROM unnest(ARRAY['enable_seqscan', 'enable_indexscan', 'enable_bitmapscan', 'enable_indexonlyscan']) s;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		n := coalesce(substring(l from '^\s*Granules: .*pruned_skip=(\d+)')::int, n);
+		n := coalesce(substring(l from '^\s*Granules: .*(\d+) pruned by skip index')::int, n);
 	END LOOP;
 	RETURN n;
 END $$;

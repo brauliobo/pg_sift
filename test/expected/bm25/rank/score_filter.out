@@ -142,19 +142,19 @@ SELECT sf_plan('SELECT id FROM r WHERE body @@> ''quick fox'' AND sift.score(cti
 (1 row)
 
 -- a cutoff from below keeps the limit hint of the ranked scan, one from above does not (the rows it drops are the best ones)
-SELECT sf_plan('SELECT id FROM r WHERE body @@> ''quick OR dog'' AND sift.score(ctid) > 1 ORDER BY sift.score(ctid) DESC LIMIT 7') ~ 'Limit Hint: 7' AS hint_from_below;
+SELECT sf_plan('SELECT id FROM r WHERE body @@> ''quick OR dog'' AND sift.score(ctid) > 1 ORDER BY sift.score(ctid) DESC LIMIT 7') ~ 'Candidate Limit Hint: 7' AS hint_from_below;
  hint_from_below 
 -----------------
  t
 (1 row)
 
-SELECT sf_plan('SELECT id FROM r WHERE body @@> ''quick OR dog'' AND sift.score(ctid) < 1 ORDER BY sift.score(ctid) DESC LIMIT 7') !~ 'Limit Hint' AS no_hint_from_above;
+SELECT sf_plan('SELECT id FROM r WHERE body @@> ''quick OR dog'' AND sift.score(ctid) < 1 ORDER BY sift.score(ctid) DESC LIMIT 7') !~ 'Candidate Limit Hint' AS no_hint_from_above;
  no_hint_from_above 
 --------------------
  t
 (1 row)
 
-SELECT sf_plan('SELECT id FROM r WHERE body @@> ''quick OR dog'' AND sift.score(ctid) > 0.5 AND sift.score(ctid) < 1 ORDER BY sift.score(ctid) DESC LIMIT 7') !~ 'Limit Hint' AS no_hint_both;
+SELECT sf_plan('SELECT id FROM r WHERE body @@> ''quick OR dog'' AND sift.score(ctid) > 0.5 AND sift.score(ctid) < 1 ORDER BY sift.score(ctid) DESC LIMIT 7') !~ 'Candidate Limit Hint' AS no_hint_both;
  no_hint_both 
 --------------
  t

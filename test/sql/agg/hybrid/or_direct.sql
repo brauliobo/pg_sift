@@ -27,7 +27,7 @@ DECLARE l text; n text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		IF l ~ 'Custom Scan \(Sift Hybrid Aggregate\)' THEN n := 'Sift Hybrid Aggregate'; END IF;
-		IF l ~ 'Hybrid Direction: OR' THEN n := n || ' OR'; END IF;
+		IF l ~ 'Search Strategy: Union of matches' THEN n := n || ' OR'; END IF;
 		IF l ~ 'HashAggregate|GroupAggregate' AND n = 'none' THEN n := 'Aggregate above the scan'; END IF;
 	END LOOP;
 	RETURN n;

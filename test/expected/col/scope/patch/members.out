@@ -1,5 +1,5 @@
 -- A read of a key whose members got their pairs after the scope summary is the same for an integer, a text and a uuid member: the summary takes the members the journal names as the changes since
--- it (Scope Cube: delta). Each read is md5 equal through the scope node, through sift with sift.agg_scope off and through the normal plan.
+-- it (Summary Coverage: Corrected with changes). Each read is md5 equal through the scope node, through sift with sift.agg_scope off and through the normal plan.
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -53,15 +53,15 @@ BEGIN
 	EXECUTE q INTO c;
 	PERFORM set_config('sift.agg_scope', 'on', true), set_config('sift.enable_agg', 'on', true);
 	same_rows := a = b AND b = c;
-	route := jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}';
-	cube := jsonb_path_query_first(p, '$.**."Scope Cube"') #>> '{}';
+	route := jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}';
+	cube := jsonb_path_query_first(p, '$.**."Summary Coverage"') #>> '{}';
 END $$;
 SELECT t AS member_type, c.* FROM unnest(ARRAY['int', 'text', 'uuid']) t, LATERAL cell(t) c;
- member_type | same_rows |  route  | cube  
--------------+-----------+---------+-------
- int         | t         | summary | delta
- text        | t         | summary | delta
- uuid        | t         | summary | delta
+ member_type | same_rows |     route      |          cube          
+-------------+-----------+----------------+------------------------
+ int         | t         | Stored summary | Corrected with changes
+ text        | t         | Stored summary | Corrected with changes
+ uuid        | t         | Stored summary | Corrected with changes
 (3 rows)
 
 DROP FUNCTION cell, tables;

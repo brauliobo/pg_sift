@@ -27,7 +27,7 @@ CREATE FUNCTION ml_units(key int) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE l text; n bigint := 0;
 BEGIN
   FOR l IN EXECUTE format('EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) SELECT kind_id, count(*), sum(amount) FROM ml WHERE k = %s GROUP BY kind_id', key) LOOP
-    IF l LIKE '%Granules: %' THEN n := (regexp_match(l, 'Granules: scanned=(\d+)'))[1]::bigint; END IF;
+    IF l LIKE '%Granules: %' THEN n := (regexp_match(l, 'Granules: (\d+) scanned'))[1]::bigint; END IF;
   END LOOP;
   RETURN n;
 END $$;

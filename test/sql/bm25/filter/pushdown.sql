@@ -135,7 +135,7 @@ FROM pd_filters WHERE flt IN ('tenant = 7', 'cat = 17', 'tenant < 300') ORDER BY
 -- hits of the k = everything search are held in work_mem too)
 SET work_mem = '64kB';
 SET sift.filter_pushdown = force;
-SELECT (j ->> 'Filter Pages Lossy')::int > 0 AS lossy
+SELECT (j ->> 'Lossy Filter Pages')::int > 0 AS lossy
 FROM (SELECT sift_scan_node('SELECT id FROM fd WHERE body @@> ''common'' AND tenant < 300 ORDER BY sift.score(ctid) DESC LIMIT 5') AS j) t;
 RESET sift.filter_pushdown;
 SELECT * FROM pd_run('fd', ARRAY['half the table', 'btree range', 'BitmapOr'], ARRAY['w3 x2', '"quick brown"', 'nothing']);
@@ -155,10 +155,10 @@ EXPLAIN (COSTS OFF) SELECT id, sift.score(ctid) FROM fd WHERE body @@> 'common' 
 RESET enable_bitmapscan;
 
 -- the counters: the mask leaves the ranker the superblocks and documents the filter keeps
-SELECT j -> 'Filter Superblocks' AS filter_sbs, (j ->> 'Candidates')::int < 30 AS few_candidates
+SELECT j -> 'Filter Superblocks' AS filter_sbs, (j ->> 'Candidate Rows')::int < 30 AS few_candidates
 FROM (SELECT sift_scan_node('SELECT id FROM fd WHERE body @@> ''common'' AND tenant = 7 ORDER BY sift.score(ctid) DESC LIMIT 5') AS j) t;
 SET sift.filter_pushdown = off;
-SELECT (j ->> 'Candidates')::int > 1000 AS many_candidates, j ? 'Filter Superblocks' AS has_filter
+SELECT (j ->> 'Candidate Rows')::int > 1000 AS many_candidates, j ? 'Filter Superblocks' AS has_filter
 FROM (SELECT sift_scan_node('SELECT id FROM fd WHERE body @@> ''common'' AND tenant = 7 ORDER BY sift.score(ctid) DESC LIMIT 5') AS j) t;
 RESET sift.filter_pushdown;
 
