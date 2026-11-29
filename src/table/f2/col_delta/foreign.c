@@ -13,8 +13,6 @@
 #include "postgres.h"
 
 #include "access/xact.h"
-#include "access/xlog.h"
-#include "storage/bufmgr.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
@@ -47,25 +45,12 @@ typedef struct ForeignRun
 	uint16		step;			/* 0 while the run has one record */
 } ForeignRun;
 
-typedef struct HeadStamp
-{
-	BlockNumber blk;
-	uint64		gen;
-	XLogRecPtr	lsn;
-	uint32		used;
-	uint32		crc;
-} HeadStamp;
-
 typedef struct ForeignLog
 {
 	MemoryContext cx;			/* NULL: no log; holds everything below */
 	RelFileLocator loc;
 	uint64		part_id;
 	SiftColDeltaWatch watch;	/* the pages of the chain the log has read */
-	HeadStamp	head;			/* the newest page as it was when the log was read */
-	BlockNumber anchor_blk;
-	BlockNumber manifest_blk;
-	uint64		manifest_gen;
 	uint64		appends;
 	TransactionId xmin;
 	bool		counted;
@@ -81,28 +66,6 @@ typedef struct ForeignLog
 static MemoryContext foreign_cx = NULL;
 static ForeignLog logs[FOREIGN_LOGS];
 static ForeignLog *flog;		/* the log being read */
-
-static HeadStamp
-stamp_of(const char *page, BlockNumber blk)
-{
-	return (HeadStamp) {blk, SiftPageGetOpaque((Page) page)->gen, PageGetLSN((Page) page), SiftPageGetUsed((Page) page), *(const uint32 *) (SiftPageGetData((Page) page) + SIFT_PAGE_CRC_OFF)};
-}
-
-static HeadStamp
-stamp_read(Relation rel, BlockNumber blk)
-{
-	Buffer		buf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
-	HeadStamp	st = stamp_of(BufferGetPage(buf), blk);
-
-	UnlockReleaseBuffer(buf);
-	return st;
-}
-
-static bool
-stamp_same(const HeadStamp *a, const HeadStamp *b)
-{
-	return a->blk == b->blk && a->gen == b->gen && a->lsn == b->lsn && a->used == b->used && a->crc == b->crc;
-}
 
 static int
 run_cmp(const void *a, const void *b)
@@ -371,25 +334,9 @@ log_follow(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnch
 			SIFT_CORRUPT(rel, "the column delta chain of partition %llu cannot be read.", (unsigned long long) entry->part_id);
 	}
 	sift_col_delta_watch_set(&flog->watch, a, &r);
-	flog->head = stamp_of(r.last, r.ent[a->npages - 1].blkno);
-	flog->anchor_blk = a->delta_head_blkno;
 	sift_col_delta_watch_release(&r);
 	log_merge(sorted);
 	flog->following = false;
-}
-
-static bool
-log_current(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *anchor, bool primary, uint64 appends)
-{
-	HeadStamp	now;
-
-	if (flog->watch.npages != (int) anchor->npages || flog->anchor_blk != anchor->delta_head_blkno)
-		return false;
-	if (primary && flog->counted && flog->appends == appends &&
-		flog->manifest_blk == entry->manifest_blk && flog->manifest_gen == entry->manifest_gen)
-		return true;
-	now = stamp_read(rel, flog->head.blk);
-	return stamp_same(&flog->head, &now);
 }
 
 static const ForeignLog *
@@ -409,12 +356,10 @@ log_of(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *
 			log_forget_settled();
 		flog->xmin = TransactionXmin;
 	}
-	changed = !log_current(rel, entry, anchor, primary, appends);
+	changed = !primary || !flog->counted || flog->appends != appends || !sift_col_delta_watch_matches(&flog->watch, entry, anchor);
 	flog->tick = sift_cache_tick();
 	if (changed)
 		log_follow(rel, entry, anchor);
-	flog->manifest_blk = entry->manifest_blk;
-	flog->manifest_gen = entry->manifest_gen;
 	flog->appends = appends;
 	flog->counted = primary;
 	if (changed)

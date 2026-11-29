@@ -885,31 +885,11 @@ extern SiftColDeltaPartMap *sift_col_delta_scan_part_map(const SiftColDeltaScan 
  * The map of the whole of part_gen for the snapshot of vis, from the cache of the maps of the parts the backend has read (f2_col_delta_mapcache.c): the one an earlier statement made, with the records
  * the chain gained since over it. False when the cache cannot answer (the chain is short, a writer of a record is not settled for the snapshot, the map does not fit the budget): the caller reads the
  * chain. A part the cache has no map of yet is read and kept, leaving out the pages that patch none of the attributes of attnum_bloom (0: every attribute); a later ask for an attribute those pages
- * patch reads them. The map is a new reference, NULL when no record patches the part. looks (of a scan, NULL for none): what the scan saw of the newest page of each chain it asked for.
+ * patch reads them. The map is a new reference, NULL when no record patches the part.
  */
-typedef struct SiftColDeltaLook
-{
-	bool		set;
-	uint64		part_id;
-	SiftColDeltaAnchor anchor;
-	BlockNumber blk;
-	uint64		gen;
-	XLogRecPtr	lsn;
-	uint32		used;
-	uint32		crc;
-} SiftColDeltaLook;
-
-#define SIFT_COL_DELTA_LOOKS	4
-
-typedef struct SiftColDeltaLooks
-{
-	SiftColDeltaLook v[SIFT_COL_DELTA_LOOKS];
-	int			next;
-} SiftColDeltaLooks;
-
 /* A settled map covers every granule. The snapshot-specific tail of an unsettled map covers granule, or the whole part when granule is PG_UINT32_MAX. */
-extern bool sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint64 part_gen, uint32 ngranules, uint32 granule, SiftTblVis *vis, uint64 attnum_bloom, SiftColDeltaLooks *looks,
-										SiftColDeltaPartMap **map, bool *settled);
+extern bool sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint64 part_gen, uint32 ngranules, uint32 granule, SiftTblVis *vis,
+										uint64 attnum_bloom, SiftColDeltaPartMap **map, bool *settled);
 
 /*
  * What a cache of the records of a chain remembers of the chain it read (f2_col_delta_watch.c): the blocks of its pages and a copy of the newest. read visits the newest page the watch saw, from the
@@ -918,9 +898,7 @@ extern bool sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *
 typedef struct SiftColDeltaHeadSeen
 {
 	uint64		gen;
-	XLogRecPtr	lsn;
 	uint32		used;
-	uint32		crc;			/* of the page */
 	uint32		sum;			/* of its records */
 	uint16		chain_pages;
 	BlockNumber prev_blk;
@@ -929,6 +907,8 @@ typedef struct SiftColDeltaHeadSeen
 typedef struct SiftColDeltaWatch
 {
 	MemoryContext cx;
+	BlockNumber manifest_blk;
+	uint64		manifest_gen;
 	int			npages;
 	BlockNumber *blks;
 	SiftColDeltaHeadSeen head;
@@ -936,6 +916,8 @@ typedef struct SiftColDeltaWatch
 
 typedef struct SiftColDeltaWatchRead
 {
+	BlockNumber manifest_blk;
+	uint64		manifest_gen;
 	struct SiftColDeltaDirEntry *ent;
 	BlockNumber *dir_blks;
 	int			ndir;
@@ -945,11 +927,11 @@ typedef struct SiftColDeltaWatchRead
 
 typedef bool (*SiftColDeltaPageVisit) (void *arg, const char *page, uint32 from_used);
 
-extern SiftColDeltaHeadSeen sift_col_delta_head_seen(const char *page);
 extern void sift_col_delta_watch_init(SiftColDeltaWatch *w, MemoryContext cx);
 extern void sift_col_delta_watch_reset(SiftColDeltaWatch *w);
 /* The watch made what from is, its blocks in the watch's own context */
 extern void sift_col_delta_watch_copy(SiftColDeltaWatch *w, const SiftColDeltaWatch *from);
+extern bool sift_col_delta_watch_matches(const SiftColDeltaWatch *w, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a);
 extern bool sift_col_delta_watch_read(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a, const SiftColDeltaWatch *w, const SiftColDeltaPrune *prune, SiftColDeltaPageVisit visit, void *arg,
 									  SiftColDeltaWatchRead *r);
 extern void sift_col_delta_watch_set(SiftColDeltaWatch *w, const SiftColDeltaAnchor *a, const SiftColDeltaWatchRead *r);

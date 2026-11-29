@@ -247,7 +247,6 @@ struct SiftColDeltaScan
 	MemoryContext cx;
 	uint64		attnum_bloom;	/* 0: every attribute */
 	uint64		asks;
-	SiftColDeltaLooks looks;	/* reset with the scan: what it saw of the chains has not changed for its snapshot since */
 	ScanPart   *cur;			/* the part of the last ask */
 	ScanPart	parts[SCAN_PARTS];
 };
@@ -290,7 +289,6 @@ sift_col_delta_scan_reset(SiftColDeltaScan *ds)
 {
 	for (int i = 0; i < SCAN_PARTS; i++)
 		ds->parts[i].valid = false;
-	memset(&ds->looks, 0, sizeof(ds->looks));
 }
 
 void
@@ -414,7 +412,7 @@ scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entr
 		return;
 	sift_col_delta_part_map_unref(sp->map);
 	sp->map = NULL;
-	if (sift_col_delta_mapcache_get(ds->rel, entry, pin->part_gen, pin->part->hdr.ngranules, whole ? PG_UINT32_MAX : granule_id, ds->vis, ds->attnum_bloom, &ds->looks, &loaded, &settled))
+	if (sift_col_delta_mapcache_get(ds->rel, entry, pin->part_gen, pin->part->hdr.ngranules, whole ? PG_UINT32_MAX : granule_id, ds->vis, ds->attnum_bloom, &loaded, &settled))
 	{
 		if (settled)
 		{
