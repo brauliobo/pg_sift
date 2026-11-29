@@ -41,7 +41,7 @@ SELECT same('SELECT count(*), sum(n) FROM t WHERE g IN (1, 2)') AS filtered;
 SELECT answered_net('SELECT g, count(*), sum(n) FROM t GROUP BY g') AS answered_net;
  answered_net 
 --------------
- 
+ t
 (1 row)
 
 -- rows that die after the sidecar was written: the units read what the sidecar does not know
@@ -62,7 +62,7 @@ SELECT same('SELECT g, count(*), sum(n) FROM t GROUP BY g') AS vacuumed_again;
 SELECT answered_net('SELECT g, count(*), sum(n) FROM t GROUP BY g') AS answered_net_again;
  answered_net_again 
 --------------------
- 
+ t
 (1 row)
 
 SELECT count(*), sum(n) FROM t;

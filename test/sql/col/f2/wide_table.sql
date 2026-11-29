@@ -1,5 +1,10 @@
 -- sift_table with 300 columns: a read of an attribute past the 64th (alone, in a filter, in a sort, with the whole row, after a column delta) gives what a heap twin gives.
 CREATE EXTENSION pg_sift;
+DO $$ BEGIN
+	IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN
+		PERFORM set_config('sift.test_create_format1', 'off', false);
+	END IF;
+END $$;
 
 CREATE FUNCTION make_wide(tbl text, am text, ncols int, nrows int) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE cols text; vals text;

@@ -62,9 +62,9 @@ CREATE FUNCTION nvetted(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; g text := 'no agg'; v text := '0'; BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		g := CASE WHEN l ~ '^\s*Granules: ' THEN trim(l) ELSE g END;
-		v := coalesce(substring(l from 'heap_vet=(\d+)'), v);
+		v := coalesce(substring(l from '^ *Scope Work: .* (\d+) rows checked against heap$'), v);
 	END LOOP;
-	RETURN g || ' heap_vet=' || v;
+	RETURN g || '; ' || v || ' rows checked against heap';
 END $$;
 SELECT nvetted('SELECT q, count(*), sum(amt) FROM nk GROUP BY 1') AS dirty_vetted;
 SELECT nvetted('SELECT sum(amt) FROM nk WHERE amt > 0') AS dirty_filter_vetted;

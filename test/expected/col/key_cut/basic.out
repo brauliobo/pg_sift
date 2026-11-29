@@ -61,34 +61,34 @@ BEGIN
 	END LOOP;
 END $$;
 SELECT * FROM kchk('built');
- after_step |       shape        |                            result                             
-------------+--------------------+---------------------------------------------------------------
- built      | one customer       | same Granules: scanned=0 pruned_zone=7 pruned_skip=0 preagg=1
- built      | customer and dates | same Granules: scanned=1 pruned_zone=7 pruned_skip=0
- built      | customer range     | same Granules: scanned=0 pruned_zone=7 pruned_skip=0 preagg=1
- built      | customer list      | same Granules: scanned=0 pruned_zone=5 pruned_skip=0 preagg=3
- built      | other column       | same Granules: scanned=8 pruned_zone=0 pruned_skip=0
- built      | top-N by key       | same Granules: scanned=1 pruned_zone=7 pruned_skip=0
+ after_step |       shape        |                                                  result                                                   
+------------+--------------------+-----------------------------------------------------------------------------------------------------------
+ built      | one customer       | same Granules: 0 scanned, 7 pruned by zone map, 0 pruned by skip index, 1 answered from stored aggregates
+ built      | customer and dates | same Granules: 1 scanned, 7 pruned by zone map, 0 pruned by skip index
+ built      | customer range     | same Granules: 0 scanned, 7 pruned by zone map, 0 pruned by skip index, 1 answered from stored aggregates
+ built      | customer list      | same Granules: 0 scanned, 5 pruned by zone map, 0 pruned by skip index, 3 answered from stored aggregates
+ built      | other column       | same Granules: 8 scanned, 0 pruned by zone map, 0 pruned by skip index
+ built      | top-N by key       | same Granules: 1 scanned, 7 pruned by zone map, 0 pruned by skip index
 (6 rows)
 
 -- the same customer in the index with superblock units: the random heap puts its rows in every unit
 CREATE FUNCTION kunits(q text) RETURNS text LANGUAGE sql AS $$ SELECT trim(sift_helpers.plan_granules_lines(q)) $$;
 SELECT kunits('SELECT count(*), sum(amount) FROM kp WHERE cust = 42') AS superblock_units;
-                superblock_units                 
--------------------------------------------------
- Granules: scanned=8 pruned_zone=0 pruned_skip=0
+                         superblock_units                          
+-------------------------------------------------------------------
+ Granules: 8 scanned, 0 pruned by zone map, 0 pruned by skip index
 (1 row)
 
 INSERT INTO kc SELECT 200000 + i, 42, date '2026-04-01', 7, 'y' FROM generate_series(1, 30) i;
 SELECT * FROM kchk('write buffer');
-  after_step  |       shape        |                            result                             
---------------+--------------------+---------------------------------------------------------------
- write buffer | one customer       | same Granules: scanned=2 pruned_zone=7 pruned_skip=0
- write buffer | customer and dates | same Granules: scanned=2 pruned_zone=7 pruned_skip=0
- write buffer | customer range     | same Granules: scanned=2 pruned_zone=7 pruned_skip=0
- write buffer | customer list      | same Granules: scanned=3 pruned_zone=5 pruned_skip=0 preagg=1
- write buffer | other column       | same Granules: scanned=9 pruned_zone=0 pruned_skip=0
- write buffer | top-N by key       | same Granules: scanned=2 pruned_zone=7 pruned_skip=0
+  after_step  |       shape        |                                                  result                                                   
+--------------+--------------------+-----------------------------------------------------------------------------------------------------------
+ write buffer | one customer       | same Granules: 2 scanned, 7 pruned by zone map, 0 pruned by skip index
+ write buffer | customer and dates | same Granules: 2 scanned, 7 pruned by zone map, 0 pruned by skip index
+ write buffer | customer range     | same Granules: 2 scanned, 7 pruned by zone map, 0 pruned by skip index
+ write buffer | customer list      | same Granules: 3 scanned, 5 pruned by zone map, 0 pruned by skip index, 1 answered from stored aggregates
+ write buffer | other column       | same Granules: 9 scanned, 0 pruned by zone map, 0 pruned by skip index
+ write buffer | top-N by key       | same Granules: 2 scanned, 7 pruned by zone map, 0 pruned by skip index
 (6 rows)
 
 SELECT sift.col_promote('kc_idx') > 0 AS promoted;
@@ -98,39 +98,39 @@ SELECT sift.col_promote('kc_idx') > 0 AS promoted;
 (1 row)
 
 SELECT * FROM kchk('promoted');
- after_step |       shape        |                            result                             
-------------+--------------------+---------------------------------------------------------------
- promoted   | one customer       | same Granules: scanned=2 pruned_zone=7 pruned_skip=0
- promoted   | customer and dates | same Granules: scanned=2 pruned_zone=7 pruned_skip=0
- promoted   | customer range     | same Granules: scanned=1 pruned_zone=8 pruned_skip=0
- promoted   | customer list      | same Granules: scanned=2 pruned_zone=6 pruned_skip=0 preagg=1
- promoted   | other column       | same Granules: scanned=8 pruned_zone=1 pruned_skip=0
- promoted   | top-N by key       | same Granules: scanned=1 pruned_zone=8 pruned_skip=0
+ after_step |       shape        |                                                  result                                                   
+------------+--------------------+-----------------------------------------------------------------------------------------------------------
+ promoted   | one customer       | same Granules: 2 scanned, 7 pruned by zone map, 0 pruned by skip index
+ promoted   | customer and dates | same Granules: 2 scanned, 7 pruned by zone map, 0 pruned by skip index
+ promoted   | customer range     | same Granules: 1 scanned, 8 pruned by zone map, 0 pruned by skip index
+ promoted   | customer list      | same Granules: 2 scanned, 6 pruned by zone map, 0 pruned by skip index, 1 answered from stored aggregates
+ promoted   | other column       | same Granules: 8 scanned, 1 pruned by zone map, 0 pruned by skip index
+ promoted   | top-N by key       | same Granules: 1 scanned, 8 pruned by zone map, 0 pruned by skip index
 (6 rows)
 
 DELETE FROM kc WHERE id % 7 = 0;
 UPDATE kc SET amount = amount + 1, cust = 42 WHERE id % 1009 = 0;
 SELECT * FROM kchk('deleted and updated');
-     after_step      |       shape        |                        result                         
----------------------+--------------------+-------------------------------------------------------
- deleted and updated | one customer       | same Granules: scanned=10 pruned_zone=7 pruned_skip=0
- deleted and updated | customer and dates | same Granules: scanned=10 pruned_zone=7 pruned_skip=0
- deleted and updated | customer range     | same Granules: scanned=9 pruned_zone=8 pruned_skip=0
- deleted and updated | customer list      | same Granules: scanned=11 pruned_zone=6 pruned_skip=0
- deleted and updated | other column       | same Granules: scanned=16 pruned_zone=1 pruned_skip=0
- deleted and updated | top-N by key       | same Granules: scanned=9 pruned_zone=8 pruned_skip=0
+     after_step      |       shape        |                                 result                                  
+---------------------+--------------------+-------------------------------------------------------------------------
+ deleted and updated | one customer       | same Granules: 10 scanned, 7 pruned by zone map, 0 pruned by skip index
+ deleted and updated | customer and dates | same Granules: 10 scanned, 7 pruned by zone map, 0 pruned by skip index
+ deleted and updated | customer range     | same Granules: 9 scanned, 8 pruned by zone map, 0 pruned by skip index
+ deleted and updated | customer list      | same Granules: 11 scanned, 6 pruned by zone map, 0 pruned by skip index
+ deleted and updated | other column       | same Granules: 16 scanned, 1 pruned by zone map, 0 pruned by skip index
+ deleted and updated | top-N by key       | same Granules: 9 scanned, 8 pruned by zone map, 0 pruned by skip index
 (6 rows)
 
 VACUUM kc;
 SELECT * FROM kchk('vacuumed');
- after_step |       shape        |                            result                             
-------------+--------------------+---------------------------------------------------------------
- vacuumed   | one customer       | same Granules: scanned=8 pruned_zone=6 pruned_skip=0 preagg=2
- vacuumed   | customer and dates | same Granules: scanned=9 pruned_zone=6 pruned_skip=0 preagg=1
- vacuumed   | customer range     | same Granules: scanned=8 pruned_zone=7 pruned_skip=0 preagg=1
- vacuumed   | customer list      | same Granules: scanned=8 pruned_zone=5 pruned_skip=0 preagg=3
- vacuumed   | other column       | same Granules: scanned=15 pruned_zone=1 pruned_skip=0
- vacuumed   | top-N by key       | same Granules: scanned=9 pruned_zone=7 pruned_skip=0
+ after_step |       shape        |                                                  result                                                   
+------------+--------------------+-----------------------------------------------------------------------------------------------------------
+ vacuumed   | one customer       | same Granules: 8 scanned, 6 pruned by zone map, 0 pruned by skip index, 2 answered from stored aggregates
+ vacuumed   | customer and dates | same Granules: 9 scanned, 6 pruned by zone map, 0 pruned by skip index, 1 answered from stored aggregates
+ vacuumed   | customer range     | same Granules: 8 scanned, 7 pruned by zone map, 0 pruned by skip index, 1 answered from stored aggregates
+ vacuumed   | customer list      | same Granules: 8 scanned, 5 pruned by zone map, 0 pruned by skip index, 3 answered from stored aggregates
+ vacuumed   | other column       | same Granules: 15 scanned, 1 pruned by zone map, 0 pruned by skip index
+ vacuumed   | top-N by key       | same Granules: 9 scanned, 7 pruned by zone map, 0 pruned by skip index
 (6 rows)
 
 SELECT sift.col_merge('kc_idx', true) >= 0 AS merged;
@@ -140,14 +140,14 @@ SELECT sift.col_merge('kc_idx', true) >= 0 AS merged;
 (1 row)
 
 SELECT * FROM kchk('merged');
- after_step |       shape        |                            result                             
-------------+--------------------+---------------------------------------------------------------
- merged     | one customer       | same Granules: scanned=0 pruned_zone=7 pruned_skip=0 preagg=1
- merged     | customer and dates | same Granules: scanned=1 pruned_zone=7 pruned_skip=0
- merged     | customer range     | same Granules: scanned=0 pruned_zone=7 pruned_skip=0 preagg=1
- merged     | customer list      | same Granules: scanned=0 pruned_zone=5 pruned_skip=0 preagg=3
- merged     | other column       | same Granules: scanned=8 pruned_zone=0 pruned_skip=0
- merged     | top-N by key       | same Granules: scanned=1 pruned_zone=7 pruned_skip=0
+ after_step |       shape        |                                                  result                                                   
+------------+--------------------+-----------------------------------------------------------------------------------------------------------
+ merged     | one customer       | same Granules: 0 scanned, 7 pruned by zone map, 0 pruned by skip index, 1 answered from stored aggregates
+ merged     | customer and dates | same Granules: 1 scanned, 7 pruned by zone map, 0 pruned by skip index
+ merged     | customer range     | same Granules: 0 scanned, 7 pruned by zone map, 0 pruned by skip index, 1 answered from stored aggregates
+ merged     | customer list      | same Granules: 0 scanned, 5 pruned by zone map, 0 pruned by skip index, 3 answered from stored aggregates
+ merged     | other column       | same Granules: 8 scanned, 0 pruned by zone map, 0 pruned by skip index
+ merged     | top-N by key       | same Granules: 1 scanned, 7 pruned by zone map, 0 pruned by skip index
 (6 rows)
 
 SELECT count(*) >= 0 AS refreshed FROM sift.col_refresh('kc_idx');
@@ -157,26 +157,26 @@ SELECT count(*) >= 0 AS refreshed FROM sift.col_refresh('kc_idx');
 (1 row)
 
 SELECT * FROM kchk('refreshed');
- after_step |       shape        |                            result                             
-------------+--------------------+---------------------------------------------------------------
- refreshed  | one customer       | same Granules: scanned=0 pruned_zone=7 pruned_skip=0 preagg=1
- refreshed  | customer and dates | same Granules: scanned=1 pruned_zone=7 pruned_skip=0
- refreshed  | customer range     | same Granules: scanned=0 pruned_zone=7 pruned_skip=0 preagg=1
- refreshed  | customer list      | same Granules: scanned=0 pruned_zone=5 pruned_skip=0 preagg=3
- refreshed  | other column       | same Granules: scanned=8 pruned_zone=0 pruned_skip=0
- refreshed  | top-N by key       | same Granules: scanned=1 pruned_zone=7 pruned_skip=0
+ after_step |       shape        |                                                  result                                                   
+------------+--------------------+-----------------------------------------------------------------------------------------------------------
+ refreshed  | one customer       | same Granules: 0 scanned, 7 pruned by zone map, 0 pruned by skip index, 1 answered from stored aggregates
+ refreshed  | customer and dates | same Granules: 1 scanned, 7 pruned by zone map, 0 pruned by skip index
+ refreshed  | customer range     | same Granules: 0 scanned, 7 pruned by zone map, 0 pruned by skip index, 1 answered from stored aggregates
+ refreshed  | customer list      | same Granules: 0 scanned, 5 pruned by zone map, 0 pruned by skip index, 3 answered from stored aggregates
+ refreshed  | other column       | same Granules: 8 scanned, 0 pruned by zone map, 0 pruned by skip index
+ refreshed  | top-N by key       | same Granules: 1 scanned, 7 pruned by zone map, 0 pruned by skip index
 (6 rows)
 
 REINDEX INDEX kc_idx;
 SELECT * FROM kchk('reindexed');
- after_step |       shape        |                            result                             
-------------+--------------------+---------------------------------------------------------------
- reindexed  | one customer       | same Granules: scanned=0 pruned_zone=7 pruned_skip=0 preagg=1
- reindexed  | customer and dates | same Granules: scanned=1 pruned_zone=7 pruned_skip=0
- reindexed  | customer range     | same Granules: scanned=0 pruned_zone=7 pruned_skip=0 preagg=1
- reindexed  | customer list      | same Granules: scanned=0 pruned_zone=5 pruned_skip=0 preagg=3
- reindexed  | other column       | same Granules: scanned=8 pruned_zone=0 pruned_skip=0
- reindexed  | top-N by key       | same Granules: scanned=1 pruned_zone=7 pruned_skip=0
+ after_step |       shape        |                                                  result                                                   
+------------+--------------------+-----------------------------------------------------------------------------------------------------------
+ reindexed  | one customer       | same Granules: 0 scanned, 7 pruned by zone map, 0 pruned by skip index, 1 answered from stored aggregates
+ reindexed  | customer and dates | same Granules: 1 scanned, 7 pruned by zone map, 0 pruned by skip index
+ reindexed  | customer range     | same Granules: 0 scanned, 7 pruned by zone map, 0 pruned by skip index, 1 answered from stored aggregates
+ reindexed  | customer list      | same Granules: 0 scanned, 5 pruned by zone map, 0 pruned by skip index, 3 answered from stored aggregates
+ reindexed  | other column       | same Granules: 8 scanned, 0 pruned by zone map, 0 pruned by skip index
+ reindexed  | top-N by key       | same Granules: 1 scanned, 7 pruned by zone map, 0 pruned by skip index
 (6 rows)
 
 SELECT sift.col_verify('kc_idx', true);
@@ -201,14 +201,14 @@ SELECT DISTINCT format FROM sift.col_segments('kc_idx') WHERE kind = 'immutable'
 (1 row)
 
 SELECT * FROM kchk('lowered setting');
-   after_step    |       shape        |                        result                        
------------------+--------------------+------------------------------------------------------
- lowered setting | one customer       | same Granules: scanned=8 pruned_zone=0 pruned_skip=0
- lowered setting | customer and dates | same Granules: scanned=8 pruned_zone=0 pruned_skip=0
- lowered setting | customer range     | same Granules: scanned=8 pruned_zone=0 pruned_skip=0
- lowered setting | customer list      | same Granules: scanned=8 pruned_zone=0 pruned_skip=0
- lowered setting | other column       | same Granules: scanned=8 pruned_zone=0 pruned_skip=0
- lowered setting | top-N by key       | same Granules: scanned=8 pruned_zone=0 pruned_skip=0
+   after_step    |       shape        |                                 result                                 
+-----------------+--------------------+------------------------------------------------------------------------
+ lowered setting | one customer       | same Granules: 8 scanned, 0 pruned by zone map, 0 pruned by skip index
+ lowered setting | customer and dates | same Granules: 8 scanned, 0 pruned by zone map, 0 pruned by skip index
+ lowered setting | customer range     | same Granules: 8 scanned, 0 pruned by zone map, 0 pruned by skip index
+ lowered setting | customer list      | same Granules: 8 scanned, 0 pruned by zone map, 0 pruned by skip index
+ lowered setting | other column       | same Granules: 8 scanned, 0 pruned by zone map, 0 pruned by skip index
+ lowered setting | top-N by key       | same Granules: 8 scanned, 0 pruned by zone map, 0 pruned by skip index
 (6 rows)
 
 RESET sift.test_col_format_minor;
@@ -233,14 +233,14 @@ SELECT count(*) > 1 AS runs, min(format) AS format FROM sift.col_segments('kc_id
 (1 row)
 
 SELECT * FROM kchk('runs');
- after_step |       shape        |                            result                             
-------------+--------------------+---------------------------------------------------------------
- runs       | one customer       | same Granules: scanned=8 pruned_zone=7 pruned_skip=0
- runs       | customer and dates | same Granules: scanned=8 pruned_zone=7 pruned_skip=0
- runs       | customer range     | same Granules: scanned=8 pruned_zone=7 pruned_skip=0
- runs       | customer list      | same Granules: scanned=8 pruned_zone=0 pruned_skip=0 preagg=7
- runs       | other column       | same Granules: scanned=8 pruned_zone=7 pruned_skip=0
- runs       | top-N by key       | same Granules: scanned=8 pruned_zone=7 pruned_skip=0
+ after_step |       shape        |                                                  result                                                   
+------------+--------------------+-----------------------------------------------------------------------------------------------------------
+ runs       | one customer       | same Granules: 8 scanned, 7 pruned by zone map, 0 pruned by skip index
+ runs       | customer and dates | same Granules: 8 scanned, 7 pruned by zone map, 0 pruned by skip index
+ runs       | customer range     | same Granules: 8 scanned, 7 pruned by zone map, 0 pruned by skip index
+ runs       | customer list      | same Granules: 8 scanned, 0 pruned by zone map, 0 pruned by skip index, 7 answered from stored aggregates
+ runs       | other column       | same Granules: 8 scanned, 7 pruned by zone map, 0 pruned by skip index
+ runs       | top-N by key       | same Granules: 8 scanned, 7 pruned by zone map, 0 pruned by skip index
 (6 rows)
 
 SET maintenance_work_mem = '4MB';
@@ -258,14 +258,14 @@ SELECT count(*) AS segments, min(format) AS format FROM sift.col_segments('kc_id
 (1 row)
 
 SELECT * FROM kchk('runs merged');
- after_step  |       shape        |                            result                             
--------------+--------------------+---------------------------------------------------------------
- runs merged | one customer       | same Granules: scanned=0 pruned_zone=7 pruned_skip=0 preagg=1
- runs merged | customer and dates | same Granules: scanned=1 pruned_zone=7 pruned_skip=0
- runs merged | customer range     | same Granules: scanned=0 pruned_zone=7 pruned_skip=0 preagg=1
- runs merged | customer list      | same Granules: scanned=0 pruned_zone=5 pruned_skip=0 preagg=3
- runs merged | other column       | same Granules: scanned=8 pruned_zone=0 pruned_skip=0
- runs merged | top-N by key       | same Granules: scanned=1 pruned_zone=7 pruned_skip=0
+ after_step  |       shape        |                                                  result                                                   
+-------------+--------------------+-----------------------------------------------------------------------------------------------------------
+ runs merged | one customer       | same Granules: 0 scanned, 7 pruned by zone map, 0 pruned by skip index, 1 answered from stored aggregates
+ runs merged | customer and dates | same Granules: 1 scanned, 7 pruned by zone map, 0 pruned by skip index
+ runs merged | customer range     | same Granules: 0 scanned, 7 pruned by zone map, 0 pruned by skip index, 1 answered from stored aggregates
+ runs merged | customer list      | same Granules: 0 scanned, 5 pruned by zone map, 0 pruned by skip index, 3 answered from stored aggregates
+ runs merged | other column       | same Granules: 8 scanned, 0 pruned by zone map, 0 pruned by skip index
+ runs merged | top-N by key       | same Granules: 1 scanned, 7 pruned by zone map, 0 pruned by skip index
 (6 rows)
 
 SELECT sift.col_verify('kc_idx', true);

@@ -75,15 +75,14 @@ SELECT * FROM same('SELECT g, count(*) AS n FROM pt WHERE v = 3 OR id = 3 GROUP 
 -- A prepared statement with a generic plan against the literal query: the same rows, and as many partitions read as the normal plan scans
 -- (a condition that no row can meet is planned as an empty result, which PostgreSQL 19 shows with a scan: no count for those)
 CREATE FUNCTION same_exec(stmt text, ref text) RETURNS TABLE (scan text, partitions_read int, normal_scans int, result_rows bigint, vs_normal_plan bigint) LANGUAGE plpgsql AS $$
-DECLARE l text; listed int := 0; removed int := 0;
+DECLARE l text; kept int := 0;
 BEGIN
 	scan := 'normal'; normal_scans := 0;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || stmt LOOP
 		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN scan := 'SiftAgg'; END IF;
-		IF l LIKE '%Partitions Considered:%' THEN listed := array_length(string_to_array(l, ','), 1); END IF;
-		IF l ~ '(\d+) partitions removed' THEN removed := substring(l from '(\d+) partitions removed')::int; END IF;
+		IF l LIKE '%Partitions Considered:%' THEN kept := substring(l from 'Partitions Considered: (\d+)$')::int; END IF;
 	END LOOP;
-	partitions_read := CASE WHEN scan = 'SiftAgg' THEN listed - removed END;
+	partitions_read := CASE WHEN scan = 'SiftAgg' THEN kept END;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS %s', stmt);
 	SET LOCAL sift.enable_agg = off;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || ref LOOP
@@ -410,16 +409,15 @@ CREATE TABLE pk_keys (k int, kind text);
 INSERT INTO pk_keys SELECT i, 'cat_' || chr(97 + i % 3) FROM generate_series(0, 14) i;
 -- the columns of a join: the statement, then the partitions read and whether the rows are the normal plan's
 CREATE FUNCTION same_join(stmt text) RETURNS TABLE (scan text, partitions_read int, key_filters int, result_rows bigint, vs_normal_plan bigint) LANGUAGE plpgsql AS $$
-DECLARE l text; listed int := 0; removed int := 0;
+DECLARE l text; kept int := 0;
 BEGIN
 	scan := 'normal'; key_filters := 0;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || stmt LOOP
 		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN scan := 'SiftAgg'; END IF;
-		IF l LIKE '%Partitions Considered:%' THEN listed := array_length(string_to_array(l, ','), 1); END IF;
-		IF l ~ '(\d+) partitions removed' THEN removed := substring(l from '(\d+) partitions removed')::int; END IF;
-		IF l ~ '(\d+) key filters' THEN key_filters := substring(l from '(\d+) key filters')::int; END IF;
+		IF l LIKE '%Partitions Considered:%' THEN kept := substring(l from 'Partitions Considered: (\d+)$')::int; END IF;
+		IF l ~ 'Join Key Filters: (\d+)$' THEN key_filters := substring(l from 'Join Key Filters: (\d+)$')::int; END IF;
 	END LOOP;
-	partitions_read := CASE WHEN scan = 'SiftAgg' THEN listed - removed END;
+	partitions_read := CASE WHEN scan = 'SiftAgg' THEN kept END;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS %s', stmt);
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE format('CREATE TEMP TABLE r_off ON COMMIT DROP AS %s', stmt);

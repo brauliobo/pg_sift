@@ -25,7 +25,7 @@ BEGIN
 	PERFORM set_config(s, 'false', true) FROM unnest(ARRAY['enable_seqscan', 'enable_indexscan', 'enable_bitmapscan', 'enable_indexonlyscan']) s;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		IF l ~ '^\s*Granules: ' THEN
-			units := (SELECT sum(m[1]::int) FROM regexp_matches(l, '(?:scanned|pruned_\w+|preagg)=(\d+)', 'g') m);
+			units := (SELECT sum(m[1]::int) FROM regexp_matches(l, '(\d+) (?:scanned|pruned by [^,]+|answered from stored aggregates)\M', 'g') m);
 			n := coalesce(substring(l from ' (\d+) answered from stored aggregates')::int, 0);
 			pre := CASE WHEN n = 0 THEN 'none' WHEN n = units THEN 'all' ELSE 'some' END;
 			scanned := substring(l from '(\d+) scanned')::int > 0;

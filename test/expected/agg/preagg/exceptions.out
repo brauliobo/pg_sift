@@ -28,10 +28,10 @@ BEGIN
 		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' AND units IS NULL THEN
 			units := 0; pre := 0; net := 0; scan := 0;
 		ELSIF l ~ '^\s*Granules: ' THEN
-			units := units + (SELECT sum(m[1]::int) FROM regexp_matches(l, '(?:scanned|pruned_\w+|preagg)=(\d+)', 'g') m);
+			units := units + (SELECT sum(m[1]::int) FROM regexp_matches(l, '(\d+) (?:scanned|pruned by [^,]+|answered from stored aggregates)\M', 'g') m);
 			pre := pre + coalesce(substring(l from ' (\d+) answered from stored aggregates')::int, 0);
 			net := net + coalesce(substring(l from ' (\d+) answered after subtracting exceptions')::int, 0);
-			scan := scan + coalesce(substring(l from ' except_read=(\d+)')::int, 0);
+			scan := scan + coalesce(substring(l from ' (\d+) exceptions read\M')::int, 0);
 		END IF;
 	END LOOP;
 EXCEPTION WHEN OTHERS THEN
@@ -103,19 +103,19 @@ SELECT sift.col_verify('ex_col', true);
 SELECT * FROM pa_check('ex');
  n  |             shape              | pre  | net  | scan | same 
 ----+--------------------------------+------+------+------+------
-  1 | by kind: counts, int sums      | some | yes  | none | t
-  2 | by text key                    | some | yes  | none | t
-  3 | map unnest: float sums         | some | yes  | none | t
-  4 | min and max: scanned           | none | none | none | t
-  5 | map unnest: count, float avg   | some | yes  | none | t
-  6 | a range of days                | some | yes  | none | t
-  7 | no key: the sums               | some | none | none | t
+  1 | by kind: counts, int sums      | all  | yes  | none | t
+  2 | by text key                    | all  | yes  | none | t
+  3 | map unnest: float sums         | all  | yes  | none | t
+  4 | min and max: scanned           | none | none | yes  | t
+  5 | map unnest: count, float avg   | all  | yes  | none | t
+  6 | a range of days                | some | yes  | yes  | t
+  7 | no key: the sums               | all  | none | none | t
   8 | IS NOT NULL                    | none | none | none | t
-  9 | FILTER on the key              | some | yes  | none | t
+  9 | FILTER on the key              | all  | yes  | none | t
  10 | a test of the stamp            | none | none | none | t
  11 | count distinct: scanned        | none | none | none | t
- 12 | without the test               | some | none | none | t
- 13 | map unnest: float min: scanned | none | none | none | t
+ 12 | without the test               | all  | none | none | t
+ 13 | map unnest: float min: scanned | none | none | yes  | t
 (13 rows)
 
 -- 2. rows stamped since the last VACUUM make their units scanned (a unit is exact only when it has no dead row); the others still answer
@@ -123,19 +123,19 @@ UPDATE ex SET stamp = timestamptz '2025-07-01' WHERE id < 3000 AND id % 97 = 0;
 SELECT * FROM pa_check('ex');
  n  |             shape              | pre  | net  | scan | same 
 ----+--------------------------------+------+------+------+------
-  1 | by kind: counts, int sums      | some | yes  | none | t
-  2 | by text key                    | some | yes  | none | t
-  3 | map unnest: float sums         | some | yes  | none | t
-  4 | min and max: scanned           | none | none | none | t
-  5 | map unnest: count, float avg   | some | yes  | none | t
-  6 | a range of days                | some | yes  | none | t
-  7 | no key: the sums               | some | none | none | t
+  1 | by kind: counts, int sums      | some | yes  | yes  | t
+  2 | by text key                    | some | yes  | yes  | t
+  3 | map unnest: float sums         | some | yes  | yes  | t
+  4 | min and max: scanned           | none | none | yes  | t
+  5 | map unnest: count, float avg   | some | yes  | yes  | t
+  6 | a range of days                | some | yes  | yes  | t
+  7 | no key: the sums               | some | none | yes  | t
   8 | IS NOT NULL                    | none | none | none | t
-  9 | FILTER on the key              | some | yes  | none | t
+  9 | FILTER on the key              | some | yes  | yes  | t
  10 | a test of the stamp            | none | none | none | t
  11 | count distinct: scanned        | none | none | none | t
  12 | without the test               | some | none | none | t
- 13 | map unnest: float min: scanned | none | none | none | t
+ 13 | map unnest: float min: scanned | none | none | yes  | t
 (13 rows)
 
 -- 3. after VACUUM and a merge the units are written again, their exceptions with them
@@ -157,19 +157,19 @@ CALL pa_settle();
 SELECT * FROM pa_check('ex');
  n  |             shape              | pre  | net  | scan | same 
 ----+--------------------------------+------+------+------+------
-  1 | by kind: counts, int sums      | some | yes  | none | t
-  2 | by text key                    | some | yes  | none | t
-  3 | map unnest: float sums         | some | yes  | none | t
-  4 | min and max: scanned           | none | none | none | t
-  5 | map unnest: count, float avg   | some | yes  | none | t
-  6 | a range of days                | some | yes  | none | t
-  7 | no key: the sums               | some | none | none | t
+  1 | by kind: counts, int sums      | some | yes  | yes  | t
+  2 | by text key                    | some | yes  | yes  | t
+  3 | map unnest: float sums         | some | yes  | yes  | t
+  4 | min and max: scanned           | none | none | yes  | t
+  5 | map unnest: count, float avg   | some | yes  | yes  | t
+  6 | a range of days                | some | yes  | yes  | t
+  7 | no key: the sums               | some | none | yes  | t
   8 | IS NOT NULL                    | none | none | none | t
-  9 | FILTER on the key              | some | yes  | none | t
+  9 | FILTER on the key              | some | yes  | yes  | t
  10 | a test of the stamp            | none | none | none | t
  11 | count distinct: scanned        | none | none | none | t
  12 | without the test               | some | none | none | t
- 13 | map unnest: float min: scanned | none | none | none | t
+ 13 | map unnest: float min: scanned | none | none | yes  | t
 (13 rows)
 
 SELECT sift.col_verify('ex_col', true);
@@ -201,12 +201,12 @@ SELECT * FROM pa_check('ex_old');
   4 | min and max: scanned           | none | none | none | t
   5 | map unnest: count, float avg   | none | none | none | t
   6 | a range of days                | none | none | none | t
-  7 | no key: the sums               | some | none | none | t
+  7 | no key: the sums               | all  | none | none | t
   8 | IS NOT NULL                    | none | none | none | t
   9 | FILTER on the key              | none | none | none | t
  10 | a test of the stamp            | none | none | none | t
  11 | count distinct: scanned        | none | none | none | t
- 12 | without the test               | some | none | none | t
+ 12 | without the test               | all  | none | none | t
  13 | map unnest: float min: scanned | none | none | none | t
 (13 rows)
 
@@ -223,16 +223,16 @@ SELECT * FROM pa_check('ex_old');
   1 | by kind: counts, int sums      | some | yes  | none | t
   2 | by text key                    | some | yes  | none | t
   3 | map unnest: float sums         | some | yes  | none | t
-  4 | min and max: scanned           | none | none | none | t
+  4 | min and max: scanned           | none | none | yes  | t
   5 | map unnest: count, float avg   | some | yes  | none | t
-  6 | a range of days                | some | yes  | none | t
-  7 | no key: the sums               | some | none | none | t
+  6 | a range of days                | some | yes  | yes  | t
+  7 | no key: the sums               | all  | none | none | t
   8 | IS NOT NULL                    | none | none | none | t
   9 | FILTER on the key              | some | yes  | none | t
  10 | a test of the stamp            | none | none | none | t
  11 | count distinct: scanned        | none | none | none | t
- 12 | without the test               | some | none | none | t
- 13 | map unnest: float min: scanned | none | none | none | t
+ 12 | without the test               | all  | none | none | t
+ 13 | map unnest: float min: scanned | none | none | yes  | t
 (13 rows)
 
 -- 5. a unit with more than 1 row in 100 stamped keeps no exceptions: it is scanned
@@ -260,9 +260,9 @@ SELECT * FROM pa_check('ex_out') WHERE n IN (1, 3, 5, 13);
  n  |             shape              | pre  | net  | scan | same 
 ----+--------------------------------+------+------+------+------
   1 | by kind: counts, int sums      | some | yes  | none | t
-  3 | map unnest: float sums         | none | none | none | t
-  5 | map unnest: count, float avg   | none | none | none | t
- 13 | map unnest: float min: scanned | none | none | none | t
+  3 | map unnest: float sums         | none | none | yes  | t
+  5 | map unnest: count, float avg   | none | none | yes  | t
+ 13 | map unnest: float min: scanned | none | none | yes  | t
 (4 rows)
 
 -- A bad JSON value allocates an overflow bitmap in the middle unit. Later

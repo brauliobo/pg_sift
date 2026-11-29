@@ -10,7 +10,7 @@ BEGIN
 			units := 0;
 			pre := 0;
 		ELSIF l ~ '^\s*Granules: ' THEN
-			units := units + (SELECT sum(m[1]::int) FROM regexp_matches(l, '(?:scanned|preagg)=(\d+)', 'g') m);
+			units := units + (SELECT sum(m[1]::int) FROM regexp_matches(l, '(\d+) (?:scanned|answered from stored aggregates)\M', 'g') m);
 			pre := pre + coalesce(substring(l from ' (\d+) answered from stored aggregates')::int, 0);
 		END IF;
 		workers := coalesce(substring(l from 'Workers Planned: (\d+)')::int, workers);

@@ -83,7 +83,7 @@ BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' AND n IS NULL THEN n := 0; END IF;
 		IF l ~ '^\s*Granules: ' THEN
-			n := n + (SELECT sum(m[1]::int) FROM regexp_matches(l, '(?:scanned|preagg)=(\d+)', 'g') m);
+			n := n + (SELECT sum(m[1]::int) FROM regexp_matches(l, '(\d+) (?:scanned|answered from stored aggregates)\M', 'g') m);
 		END IF;
 	END LOOP;
 	RETURN n;

@@ -30,10 +30,10 @@ BEGIN
 		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' AND units IS NULL THEN
 			units := 0; pre := 0; net := 0; scan := 0;
 		ELSIF l ~ '^\s*Granules: ' THEN
-			units := units + (SELECT sum(m[1]::int) FROM regexp_matches(l, '(?:scanned|pruned_\w+|preagg)=(\d+)', 'g') m);
+			units := units + (SELECT sum(m[1]::int) FROM regexp_matches(l, '(\d+) (?:scanned|pruned by [^,]+|answered from stored aggregates)\M', 'g') m);
 			pre := pre + coalesce(substring(l from ' (\d+) answered from stored aggregates')::int, 0);
 			net := net + coalesce(substring(l from ' (\d+) answered after subtracting exceptions')::int, 0);
-			scan := scan + coalesce(substring(l from ' except_read=(\d+)')::int, 0);
+			scan := scan + coalesce(substring(l from ' (\d+) exceptions read\M')::int, 0);
 		END IF;
 	END LOOP;
 EXCEPTION WHEN OTHERS THEN
