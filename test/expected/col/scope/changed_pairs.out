@@ -228,7 +228,7 @@ SELECT 8 AS n, 'merged' AS state
 SELECT sift.col_merge('events_col', true)
  col_merge 
 -----------
-         0
+         1
 (1 row)
 
 SELECT * FROM probe('events', 'tenant_scope')

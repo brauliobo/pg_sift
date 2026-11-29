@@ -38,9 +38,9 @@ INSERT INTO d_t SELECT * FROM d_t_rows;
 DROP TABLE d_t_rows;
 CREATE INDEX d_t_col ON d_t USING sift_col (id, grp, doc) WITH (paths = 'doc.parts[]{c text, n int4, t text, score float8, ok bool}');
 VACUUM ANALYZE d_t;
--- Format 1 rereads all 150 documents with an unstorable value. Format 2 excludes 60 of those documents before rereading.
+-- Format 1 skips all 120 documents with no array and rereads the 30 with unstorable elements. Format 2 skips 60 documents with no array.
 SELECT pushed(rec_q('o.c, count(*), avg(o.score)')) AS pushed,
-       reread(rec_q('o.c, count(*), avg(o.score)')) = (SELECT CASE major WHEN 1 THEN 150 ELSE 90 END FROM sift.index_format('d_t_col')) AS reread_expected_rows;
+       reread(rec_q('o.c, count(*), avg(o.score)')) = (SELECT CASE major WHEN 1 THEN 30 ELSE 90 END FROM sift.index_format('d_t_col')) AS reread_expected_rows;
  pushed | reread_expected_rows 
 --------+----------------------
  t      | t

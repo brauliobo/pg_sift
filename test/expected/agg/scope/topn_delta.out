@@ -238,7 +238,7 @@ SELECT 8 AS n, 'merged' AS state
 SELECT sift.col_merge('events_col', true)
  col_merge 
 -----------
-         0
+         2
 (1 row)
 
 SELECT * FROM probe()
@@ -252,7 +252,7 @@ SELECT * FROM probe()
  6 | an offset                   | same    | ring
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | join (the summary is not exact for the snapshot)
+ 9 | ties, the time alone        | same    | ring
 (9 rows)
 
 SELECT 9 AS n, 'deletes of the newest rows' AS state
