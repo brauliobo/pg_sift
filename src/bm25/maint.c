@@ -135,7 +135,10 @@ sift_maint_make_room(Relation index)
 IndexBulkDeleteResult *
 sift_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDeleteCallback callback, void *callback_state)
 {
-	return sift_mops_bulkdelete(&bm25_ops, info, stats, callback, callback_state);
+	stats = sift_mops_bulkdelete(&bm25_ops, info, stats, callback, callback_state);
+	/* The allocator can retain the freed segment workspaces into VACUUM's merge. */
+	sift_mem_trim_os();
+	return stats;
 }
 
 IndexBulkDeleteResult *
