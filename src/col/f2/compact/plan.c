@@ -4,6 +4,7 @@
 #include "core/host.h"
 
 #include "col/f2/compact/compact.h"
+#include "col/f2/part/idx.h"
 #include "core/cmp.h"
 #include "core/f2/col_delta_anchor.h"
 
@@ -150,13 +151,13 @@ part_is_stray(const SiftPartDesc *parts, int nparts, int s)
 }
 
 static Strays
-strays_of(const SiftPartDesc *parts, int nparts)
+strays_of(const SiftPartDesc *parts, int nparts, const SiftPartGenIndex *before)
 {
 	Size		bytes = Max(nparts, 1) * sizeof(bool);
 	Strays		sx = {parts, nparts, palloc(bytes), palloc(bytes), palloc0(bytes)};
 
 	for (int i = 0; i < nparts; i++)
-		sx.stray[i] = sx.free[i] = part_is_stray(parts, nparts, i);
+		sx.stray[i] = sx.free[i] = sift_part_gen_idx_find(before, parts[i].part_gen) != NULL && part_is_stray(parts, nparts, i);
 	return sx;
 }
 
@@ -274,16 +275,17 @@ plan_strays(SiftCompactGroup *out, int *ngroups, Strays *sx, uint64 budget)
 
 /*
  * rewrites: the plan of the VACUUM of a table, which chose the parts with dead rows, the old ones and those of level 0 itself: of the rest it takes the small parts that are not frozen
- * (merged), the parts of a bulk insert to re-tier and the parts to join, and the stray parts with the parts their keys hold.
+ * (merged), the parts of a bulk insert to re-tier and the parts to join, and the strays present before this VACUUM rewrote the partition.
  */
 static SiftCompactGroup *
-plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut, const SiftCompactChain *chain, bool rewrites, int *ngroups)
+plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut, const SiftCompactChain *chain, const SiftPartGenIndex *before, int *ngroups)
 {
 	int			maxlevel = 0;
 	SiftCompactGroup *out;
 	const SiftPartDesc **at = palloc(Max(nparts, 1) * sizeof(SiftPartDesc *));
 	bool	   *taken = palloc(Max(nparts, 1) * sizeof(bool));
-	Strays		strays = rewrites ? strays_of(parts, nparts) : (Strays) {0};
+	bool		rewrites = before != NULL;
+	Strays		strays = rewrites ? strays_of(parts, nparts, before) : (Strays) {0};
 	Strays	   *sx = rewrites ? &strays : NULL;
 
 	for (int i = 0; i < nparts; i++)
@@ -353,7 +355,7 @@ plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut,
 SiftCompactGroup *
 sift_compact_plan(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut, int *ngroups)
 {
-	return plan_groups(parts, nparts, budget, hot_cut, NULL, false, ngroups);
+	return plan_groups(parts, nparts, budget, hot_cut, NULL, NULL, ngroups);
 }
 
 SiftCompactGroup *
@@ -364,15 +366,21 @@ sift_compact_plan_chained(const SiftPartDesc *parts, int nparts, uint64 budget, 
 	SiftCompactGroup *out;
 
 	qsort(gens, sorted.nfold, sizeof(uint64), sift_cmp_u64);
-	out = plan_groups(parts, nparts, budget, hot_cut, &sorted, false, ngroups);
+	out = plan_groups(parts, nparts, budget, hot_cut, &sorted, NULL, ngroups);
 	pfree(gens);
 	return out;
 }
 
 SiftCompactGroup *
-sift_compact_plan_rewrites(const SiftPartDesc *parts, int nparts, uint64 budget, int *ngroups)
+sift_compact_plan_rewrites(const SiftPartDesc *parts, int nparts, const SiftPartDesc *before, int nbefore, uint64 budget, int *ngroups)
 {
-	return plan_groups(parts, nparts, budget, PG_INT64_MIN, NULL, true, ngroups);
+	SiftPartGenIndex initial;
+	SiftCompactGroup *out;
+
+	sift_part_gen_idx_init(&initial, before, nbefore);
+	out = plan_groups(parts, nparts, budget, PG_INT64_MIN, NULL, &initial, ngroups);
+	sift_part_gen_idx_free(&initial);
+	return out;
 }
 
 SiftCompactGroup *
