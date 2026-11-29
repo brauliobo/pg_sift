@@ -659,9 +659,9 @@ join_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 
 		sift_agg_explain_count(es, "Build Rows", (int64) gs->build_rows);
 		sift_agg_explain_count(es, "Probe Rows", (int64) gs->probe_rows);
-		sift_agg_explain_count(es, "Partitions", (int64) gs->partitions);
-		sift_agg_explain_count(es, "Spilled Bytes", (int64) gs->spilled_bytes);
-		sift_agg_explain_count(es, "Peak Bytes", (int64) gs->peak_bytes);
+		sift_agg_explain_count(es, "Hash Partitions", (int64) gs->partitions);
+		ExplainPropertyUInteger("Spill Bytes", "bytes", gs->spilled_bytes, es);
+		ExplainPropertyUInteger("Peak Memory", "bytes", gs->peak_bytes, es);
 	}
 }
 

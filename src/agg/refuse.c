@@ -91,13 +91,31 @@ static const char *const limit_names[] = {
 };
 
 
+static const char *
+candidate_label(const char *arm)
+{
+	static const struct
+	{
+		const char *id;
+		const char *label;
+	} candidates[] = {
+		{"single", "Aggregate"}, {"scope", "Scope"}, {"topn", "Top-N"},
+		{"window", "Window"}, {"search", "Search"}, {"index", "Index scan"}
+	};
+
+	for (int i = 0; i < lengthof(candidates); i++)
+		if (strcmp(arm, candidates[i].id) == 0)
+			return candidates[i].label;
+	return arm;
+}
+
 static void
 explain_note(const char *arm, const char *slug, const char *reason)
 {
 	MemoryContext old = MemoryContextSwitchTo(explain_cx);
 	SiftRefusalNote *n = palloc(sizeof(SiftRefusalNote));
 
-	*n = (SiftRefusalNote) {pstrdup(arm), slug, pstrdup(reason)};
+	*n = (SiftRefusalNote) {pstrdup(arm), slug, pstrdup(reason), pstrdup(candidate_label(arm))};
 	explained = lappend(explained, n);
 	MemoryContextSwitchTo(old);
 }
@@ -126,7 +144,7 @@ emit(const char *name, AggRefusal why, const char *detail, bool used, double sca
 	else if (!used && explaining)
 		explain_note(name, slug, reason);
 	else if (!used && notice_refusals)
-		ereport(NOTICE, (errmsg("SiftAgg not used: %s: %s", slug, reason), errdetail("arm: %s", name), errhint("%s", action)));
+		ereport(NOTICE, (errmsg("Sift aggregate candidate declined [%s] — %s", slug, reason), errdetail("arm: %s", name), errhint("%s", action)));
 }
 
 /* a decision about the plan of the statement as a whole */

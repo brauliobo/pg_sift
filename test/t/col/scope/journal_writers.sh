@@ -53,7 +53,7 @@ committed_work() { sql jw "$(work "$1")" >/dev/null || bail "the writer $1 faile
 open_work() { sess "$1"; say "$1" "BEGIN;"; say "$1" "$(work "$2")"; hear "$1"; ! grep -q ERROR "$D/$1.out" || bail "the writer $2 failed: $(cat "$D/$1.out")"; }
 
 READ() { echo "SELECT count(*), sum(v) FROM events e JOIN tenant_scope p ON p.dim_a_id = e.dim_a_id WHERE p.tenant_id = $1"; }
-verdict() { sql jw "SET sift.enable_agg = on" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) $(READ 12)" | sed -n 's/^ *Scope Read: //p' | grep . || echo "no scope read"; }
+verdict() { sql jw "SET sift.enable_agg = on" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) $(READ 12)" | sed -n 's/^ *Scope Source: //p' | grep . || echo "no scope read"; }
 every_tenant() {
 	local t
 	for t in $(seq 1 15); do
@@ -62,7 +62,7 @@ every_tenant() {
 }
 verified() { test "$(sql jw "SELECT count(*) FROM pg_index WHERE NOT indisvalid")" == 0 -a -z "$(sql jw "SELECT sift.col_verify('events_col', true)" 2>&1)"; }
 verify() {
-	check "$1: the read is from the summary ($(verdict))" test "$(verdict)" == summary
+	check "$1: the read is from the summary ($(verdict))" test "$(verdict)" == "Stored summary"
 	check "$1: every tenant reads as the join does" every_tenant
 	check "$1: no invalid index is left and the index verifies" verified
 }

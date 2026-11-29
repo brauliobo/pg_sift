@@ -948,15 +948,15 @@ sort_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	{
 		SiftAggSortStats stats = st->scan != NULL ? sift_agg_proj_sort_stats(st->scan) : (SiftAggSortStats) {0};
 
-		ExplainPropertyText("Source", st->scan != NULL ? "projection" : "relation, bounded sort", es);
+		ExplainPropertyText("Source", st->scan != NULL ? "Ordered projection" : "Base relation with bounded sort", es);
 		if (st->spec->ios && st->scan != NULL)
 			ExplainPropertyInteger("Heap Fetches", NULL, st->nfetch, es);
-		ExplainPropertyInteger("Projection Parts", NULL, stats.nparts, es);
+		ExplainPropertyInteger("Projection Parts Used", NULL, stats.nparts, es);
 		ExplainPropertyInteger("Projection Parts Sought", NULL, stats.nseeked, es);
 		ExplainPropertyInteger("Projection Granules Skipped", NULL, stats.granules_skipped, es);
 		ExplainPropertyInteger("Projection Granules Read", NULL, stats.granules_read, es);
-		ExplainPropertyInteger("Projection Base Parts", NULL, stats.nbase, es);
-		ExplainPropertyInteger("Projection Base Rows", NULL, stats.nrest_rows, es);
+		ExplainPropertyInteger("Base Parts Read", NULL, stats.nbase, es);
+		ExplainPropertyInteger("Base Rows Read", NULL, stats.nrest_rows, es);
 	}
 }
 

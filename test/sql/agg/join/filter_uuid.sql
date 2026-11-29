@@ -56,7 +56,7 @@ CREATE FUNCTION scanned(q text) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE l text; n bigint := 0;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ 'Granules: scanned=(\d+)' THEN n := n + substring(l from 'Granules: scanned=(\d+)')::bigint; END IF;
+		IF l ~ 'Granules: (\d+) scanned' THEN n := n + substring(l from 'Granules: (\d+) scanned')::bigint; END IF;
 	END LOOP;
 	RETURN n;
 END $$;

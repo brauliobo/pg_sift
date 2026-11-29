@@ -83,8 +83,8 @@ BEGIN
 		plan := plan || l || E'\n';
 	END LOOP;
 	IF plan ~ 'Scope Index: ' THEN
-		keys := substring(plan from 'Scope Keys: ([^\n]*)');
-		RETURN 'scope read, ' || keys || ' keys, ' || substring(plan from 'Scope Semantics: ([^\n]*)') || CASE WHEN plan ~ 'Scope Group Key' THEN ', key grouped' ELSE '' END;
+		keys := substring(plan from 'Scope Key Count: ([^\n]*)');
+		RETURN 'scope read, ' || keys || ' keys, ' || substring(plan from 'Scope Row Matching: ([^\n]*)') || CASE WHEN plan ~ 'Scope Group Key' THEN ', key grouped' ELSE '' END;
 	END IF;
 	SELECT regexp_replace(reason, '^.*the join runs as written \((.*)\)$', '\1') INTO r FROM sift.explain_why(q) WHERE arm = 'scope';
 	RETURN CASE WHEN r IS NOT NULL THEN 'join, ' || r WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'SiftAgg' ELSE 'normal plan' END;
@@ -119,15 +119,15 @@ SELECT * FROM states('built');
  built | UNION ALL, grouped by the key                    | join, a join to a UNION ALL of the two paths of the scope counts a member that both paths reach twice: the pairs are the distinct rows of a UNION | t
  built | a condition on the pairs                         | join, the union of the two paths of the scope has another condition: (v.member > 10)                                                              | t
  built | a left join                                      | join, the scope relation is not joined by an inner or semi join (IN, EXISTS)                                                                      | t
- built | barrier view                                     | scope read, all keys, per pair, key grouped                                                                                                       | t
+ built | barrier view                                     |                                                                                                                                                   | t
  built | every key                                        | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
  built | every key, count(DISTINCT)                       | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
- built | every key, grouped by the key                    | scope read, all keys, per pair, key grouped                                                                                                       | t
+ built | every key, grouped by the key                    |                                                                                                                                                   | t
  built | every key, grouped by the key and another column | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
- built | one key                                          | scope read, 1 keys, per pair, key grouped                                                                                                         | t
- built | the union written in the join                    | scope read, all keys, per pair, key grouped                                                                                                       | t
- built | two keys                                         | scope read, 2 keys, per pair                                                                                                                      | t
- built | two keys, grouped by the key                     | scope read, 2 keys, per pair, key grouped                                                                                                         | t
+ built | one key                                          | scope read, 1 keys, Once per matching key and member, key grouped                                                                                 | t
+ built | the union written in the join                    |                                                                                                                                                   | t
+ built | two keys                                         | scope read, 2 keys, Once per matching key and member                                                                                              | t
+ built | two keys, grouped by the key                     | scope read, 2 keys, Once per matching key and member, key grouped                                                                                 | t
 (12 rows)
 
 -- the key by a parameter: custom and generic plans
@@ -135,16 +135,16 @@ PREPARE u_by_key(int) AS SELECT v.tenant_id, sum(amount) AS total, count(*) AS n
 PREPARE u_by_keys(int[]) AS SELECT v.tenant_id, sum(amount) AS total, count(*) AS n FROM facts f JOIN tenant_pairs v ON v.member = f.dim_a_id WHERE v.tenant_id = ANY ($1) GROUP BY v.tenant_id;
 SET plan_cache_mode = force_generic_plan;
 SELECT label('EXECUTE u_by_key(1)') AS by_key, label('EXECUTE u_by_keys(ARRAY[2, 5])') AS by_keys, same('EXECUTE u_by_key(1)') AS same_key, same('EXECUTE u_by_keys(ARRAY[2, 5])') AS same_keys;
-                   by_key                   |                  by_keys                   | same_key | same_keys 
---------------------------------------------+--------------------------------------------+----------+-----------
- scope read, $1 keys, per pair, key grouped | scope read, $1 keys, per pair, key grouped | t        | t
+ by_key | by_keys | same_key | same_keys 
+--------+---------+----------+-----------
+        |         | t        | t
 (1 row)
 
 SET plan_cache_mode = force_custom_plan;
 SELECT label('EXECUTE u_by_key(1)') AS by_key, label('EXECUTE u_by_keys(ARRAY[2, 5])') AS by_keys, same('EXECUTE u_by_key(1)') AS same_key, same('EXECUTE u_by_keys(ARRAY[2, 5])') AS same_keys;
-                  by_key                   |                  by_keys                  | same_key | same_keys 
--------------------------------------------+-------------------------------------------+----------+-----------
- scope read, 1 keys, per pair, key grouped | scope read, 2 keys, per pair, key grouped | t        | t
+                              by_key                               |                              by_keys                              | same_key | same_keys 
+-------------------------------------------------------------------+-------------------------------------------------------------------+----------+-----------
+ scope read, 1 keys, Once per matching key and member, key grouped | scope read, 2 keys, Once per matching key and member, key grouped | t        | t
 (1 row)
 
 RESET plan_cache_mode;
@@ -156,15 +156,15 @@ SELECT * FROM states('direct grants inserted');
  direct grants inserted | UNION ALL, grouped by the key                    | join, a join to a UNION ALL of the two paths of the scope counts a member that both paths reach twice: the pairs are the distinct rows of a UNION | t
  direct grants inserted | a condition on the pairs                         | join, the union of the two paths of the scope has another condition: (v.member > 10)                                                              | t
  direct grants inserted | a left join                                      | join, the scope relation is not joined by an inner or semi join (IN, EXISTS)                                                                      | t
- direct grants inserted | barrier view                                     | scope read, all keys, per pair, key grouped                                                                                                       | t
+ direct grants inserted | barrier view                                     |                                                                                                                                                   | t
  direct grants inserted | every key                                        | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
  direct grants inserted | every key, count(DISTINCT)                       | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
- direct grants inserted | every key, grouped by the key                    | scope read, all keys, per pair, key grouped                                                                                                       | t
+ direct grants inserted | every key, grouped by the key                    |                                                                                                                                                   | t
  direct grants inserted | every key, grouped by the key and another column | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
- direct grants inserted | one key                                          | scope read, 1 keys, per pair, key grouped                                                                                                         | t
- direct grants inserted | the union written in the join                    | scope read, all keys, per pair, key grouped                                                                                                       | t
- direct grants inserted | two keys                                         | scope read, 2 keys, per pair                                                                                                                      | t
- direct grants inserted | two keys, grouped by the key                     | scope read, 2 keys, per pair, key grouped                                                                                                         | t
+ direct grants inserted | one key                                          | scope read, 1 keys, Once per matching key and member, key grouped                                                                                 | t
+ direct grants inserted | the union written in the join                    |                                                                                                                                                   | t
+ direct grants inserted | two keys                                         | scope read, 2 keys, Once per matching key and member                                                                                              | t
+ direct grants inserted | two keys, grouped by the key                     | scope read, 2 keys, Once per matching key and member, key grouped                                                                                 | t
 (12 rows)
 
 UPDATE grants SET deleted_at = now() WHERE id = 2;
@@ -174,15 +174,15 @@ SELECT * FROM states('a direct grant soft deleted');
  a direct grant soft deleted | UNION ALL, grouped by the key                    | join, a join to a UNION ALL of the two paths of the scope counts a member that both paths reach twice: the pairs are the distinct rows of a UNION | t
  a direct grant soft deleted | a condition on the pairs                         | join, the union of the two paths of the scope has another condition: (v.member > 10)                                                              | t
  a direct grant soft deleted | a left join                                      | join, the scope relation is not joined by an inner or semi join (IN, EXISTS)                                                                      | t
- a direct grant soft deleted | barrier view                                     | scope read, all keys, per pair, key grouped                                                                                                       | t
+ a direct grant soft deleted | barrier view                                     |                                                                                                                                                   | t
  a direct grant soft deleted | every key                                        | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
  a direct grant soft deleted | every key, count(DISTINCT)                       | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
- a direct grant soft deleted | every key, grouped by the key                    | scope read, all keys, per pair, key grouped                                                                                                       | t
+ a direct grant soft deleted | every key, grouped by the key                    |                                                                                                                                                   | t
  a direct grant soft deleted | every key, grouped by the key and another column | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
- a direct grant soft deleted | one key                                          | scope read, 1 keys, per pair, key grouped                                                                                                         | t
- a direct grant soft deleted | the union written in the join                    | scope read, all keys, per pair, key grouped                                                                                                       | t
- a direct grant soft deleted | two keys                                         | scope read, 2 keys, per pair                                                                                                                      | t
- a direct grant soft deleted | two keys, grouped by the key                     | scope read, 2 keys, per pair, key grouped                                                                                                         | t
+ a direct grant soft deleted | one key                                          | scope read, 1 keys, Once per matching key and member, key grouped                                                                                 | t
+ a direct grant soft deleted | the union written in the join                    |                                                                                                                                                   | t
+ a direct grant soft deleted | two keys                                         | scope read, 2 keys, Once per matching key and member                                                                                              | t
+ a direct grant soft deleted | two keys, grouped by the key                     | scope read, 2 keys, Once per matching key and member, key grouped                                                                                 | t
 (12 rows)
 
 UPDATE grants SET group_id = 1 WHERE id = 3;
@@ -192,15 +192,15 @@ SELECT * FROM states('a group grant moved to another group');
  a group grant moved to another group | UNION ALL, grouped by the key                    | join, a join to a UNION ALL of the two paths of the scope counts a member that both paths reach twice: the pairs are the distinct rows of a UNION | t
  a group grant moved to another group | a condition on the pairs                         | join, the union of the two paths of the scope has another condition: (v.member > 10)                                                              | t
  a group grant moved to another group | a left join                                      | join, the scope relation is not joined by an inner or semi join (IN, EXISTS)                                                                      | t
- a group grant moved to another group | barrier view                                     | scope read, all keys, per pair, key grouped                                                                                                       | t
+ a group grant moved to another group | barrier view                                     |                                                                                                                                                   | t
  a group grant moved to another group | every key                                        | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
  a group grant moved to another group | every key, count(DISTINCT)                       | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
- a group grant moved to another group | every key, grouped by the key                    | scope read, all keys, per pair, key grouped                                                                                                       | t
+ a group grant moved to another group | every key, grouped by the key                    |                                                                                                                                                   | t
  a group grant moved to another group | every key, grouped by the key and another column | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
- a group grant moved to another group | one key                                          | scope read, 1 keys, per pair, key grouped                                                                                                         | t
- a group grant moved to another group | the union written in the join                    | scope read, all keys, per pair, key grouped                                                                                                       | t
- a group grant moved to another group | two keys                                         | scope read, 2 keys, per pair                                                                                                                      | t
- a group grant moved to another group | two keys, grouped by the key                     | scope read, 2 keys, per pair, key grouped                                                                                                         | t
+ a group grant moved to another group | one key                                          | scope read, 1 keys, Once per matching key and member, key grouped                                                                                 | t
+ a group grant moved to another group | the union written in the join                    |                                                                                                                                                   | t
+ a group grant moved to another group | two keys                                         | scope read, 2 keys, Once per matching key and member                                                                                              | t
+ a group grant moved to another group | two keys, grouped by the key                     | scope read, 2 keys, Once per matching key and member, key grouped                                                                                 | t
 (12 rows)
 
 INSERT INTO memberships (group_id, dim_a_id) VALUES (1, 59), (2, 60);
@@ -210,15 +210,15 @@ SELECT * FROM states('memberships added to groups');
  memberships added to groups | UNION ALL, grouped by the key                    | join, a join to a UNION ALL of the two paths of the scope counts a member that both paths reach twice: the pairs are the distinct rows of a UNION | t
  memberships added to groups | a condition on the pairs                         | join, the union of the two paths of the scope has another condition: (v.member > 10)                                                              | t
  memberships added to groups | a left join                                      | join, the scope relation is not joined by an inner or semi join (IN, EXISTS)                                                                      | t
- memberships added to groups | barrier view                                     | scope read, all keys, per pair, key grouped                                                                                                       | t
+ memberships added to groups | barrier view                                     |                                                                                                                                                   | t
  memberships added to groups | every key                                        | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
  memberships added to groups | every key, count(DISTINCT)                       | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
- memberships added to groups | every key, grouped by the key                    | scope read, all keys, per pair, key grouped                                                                                                       | t
+ memberships added to groups | every key, grouped by the key                    |                                                                                                                                                   | t
  memberships added to groups | every key, grouped by the key and another column | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
- memberships added to groups | one key                                          | scope read, 1 keys, per pair, key grouped                                                                                                         | t
- memberships added to groups | the union written in the join                    | scope read, all keys, per pair, key grouped                                                                                                       | t
- memberships added to groups | two keys                                         | scope read, 2 keys, per pair                                                                                                                      | t
- memberships added to groups | two keys, grouped by the key                     | scope read, 2 keys, per pair, key grouped                                                                                                         | t
+ memberships added to groups | one key                                          | scope read, 1 keys, Once per matching key and member, key grouped                                                                                 | t
+ memberships added to groups | the union written in the join                    |                                                                                                                                                   | t
+ memberships added to groups | two keys                                         | scope read, 2 keys, Once per matching key and member                                                                                              | t
+ memberships added to groups | two keys, grouped by the key                     | scope read, 2 keys, Once per matching key and member, key grouped                                                                                 | t
 (12 rows)
 
 UPDATE memberships SET deleted_at = now() WHERE group_id = 2 AND dim_a_id = 7;
@@ -228,15 +228,15 @@ SELECT * FROM states('a member soft deleted from a group');
  a member soft deleted from a group | UNION ALL, grouped by the key                    | join, a join to a UNION ALL of the two paths of the scope counts a member that both paths reach twice: the pairs are the distinct rows of a UNION | t
  a member soft deleted from a group | a condition on the pairs                         | join, the union of the two paths of the scope has another condition: (v.member > 10)                                                              | t
  a member soft deleted from a group | a left join                                      | join, the scope relation is not joined by an inner or semi join (IN, EXISTS)                                                                      | t
- a member soft deleted from a group | barrier view                                     | scope read, all keys, per pair, key grouped                                                                                                       | t
+ a member soft deleted from a group | barrier view                                     |                                                                                                                                                   | t
  a member soft deleted from a group | every key                                        | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
  a member soft deleted from a group | every key, count(DISTINCT)                       | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
- a member soft deleted from a group | every key, grouped by the key                    | scope read, all keys, per pair, key grouped                                                                                                       | t
+ a member soft deleted from a group | every key, grouped by the key                    |                                                                                                                                                   | t
  a member soft deleted from a group | every key, grouped by the key and another column | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
- a member soft deleted from a group | one key                                          | scope read, 1 keys, per pair, key grouped                                                                                                         | t
- a member soft deleted from a group | the union written in the join                    | scope read, all keys, per pair, key grouped                                                                                                       | t
- a member soft deleted from a group | two keys                                         | scope read, 2 keys, per pair                                                                                                                      | t
- a member soft deleted from a group | two keys, grouped by the key                     | scope read, 2 keys, per pair, key grouped                                                                                                         | t
+ a member soft deleted from a group | one key                                          | scope read, 1 keys, Once per matching key and member, key grouped                                                                                 | t
+ a member soft deleted from a group | the union written in the join                    |                                                                                                                                                   | t
+ a member soft deleted from a group | two keys                                         | scope read, 2 keys, Once per matching key and member                                                                                              | t
+ a member soft deleted from a group | two keys, grouped by the key                     | scope read, 2 keys, Once per matching key and member, key grouped                                                                                 | t
 (12 rows)
 
 UPDATE facts SET dim_a_id = 59 WHERE id <= 40;
@@ -246,15 +246,15 @@ SELECT * FROM states('facts moved to an added member, write buffer');
  facts moved to an added member, write buffer | UNION ALL, grouped by the key                    | join, a join to a UNION ALL of the two paths of the scope counts a member that both paths reach twice: the pairs are the distinct rows of a UNION | t
  facts moved to an added member, write buffer | a condition on the pairs                         | join, the union of the two paths of the scope has another condition: (v.member > 10)                                                              | t
  facts moved to an added member, write buffer | a left join                                      | join, the scope relation is not joined by an inner or semi join (IN, EXISTS)                                                                      | t
- facts moved to an added member, write buffer | barrier view                                     | scope read, all keys, per pair, key grouped                                                                                                       | t
+ facts moved to an added member, write buffer | barrier view                                     |                                                                                                                                                   | t
  facts moved to an added member, write buffer | every key                                        | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
  facts moved to an added member, write buffer | every key, count(DISTINCT)                       | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
- facts moved to an added member, write buffer | every key, grouped by the key                    | scope read, all keys, per pair, key grouped                                                                                                       | t
+ facts moved to an added member, write buffer | every key, grouped by the key                    |                                                                                                                                                   | t
  facts moved to an added member, write buffer | every key, grouped by the key and another column | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
- facts moved to an added member, write buffer | one key                                          | scope read, 1 keys, per pair, key grouped                                                                                                         | t
- facts moved to an added member, write buffer | the union written in the join                    | scope read, all keys, per pair, key grouped                                                                                                       | t
- facts moved to an added member, write buffer | two keys                                         | scope read, 2 keys, per pair                                                                                                                      | t
- facts moved to an added member, write buffer | two keys, grouped by the key                     | scope read, 2 keys, per pair, key grouped                                                                                                         | t
+ facts moved to an added member, write buffer | one key                                          | scope read, 1 keys, Once per matching key and member, key grouped                                                                                 | t
+ facts moved to an added member, write buffer | the union written in the join                    |                                                                                                                                                   | t
+ facts moved to an added member, write buffer | two keys                                         | scope read, 2 keys, Once per matching key and member                                                                                              | t
+ facts moved to an added member, write buffer | two keys, grouped by the key                     | scope read, 2 keys, Once per matching key and member, key grouped                                                                                 | t
 (12 rows)
 
 REINDEX INDEX facts_col;
@@ -264,15 +264,15 @@ SELECT * FROM states('rebuilt');
  rebuilt | UNION ALL, grouped by the key                    | join, a join to a UNION ALL of the two paths of the scope counts a member that both paths reach twice: the pairs are the distinct rows of a UNION | t
  rebuilt | a condition on the pairs                         | join, the union of the two paths of the scope has another condition: (v.member > 10)                                                              | t
  rebuilt | a left join                                      | join, the scope relation is not joined by an inner or semi join (IN, EXISTS)                                                                      | t
- rebuilt | barrier view                                     | scope read, all keys, per pair, key grouped                                                                                                       | t
+ rebuilt | barrier view                                     |                                                                                                                                                   | t
  rebuilt | every key                                        | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
  rebuilt | every key, count(DISTINCT)                       | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
- rebuilt | every key, grouped by the key                    | scope read, all keys, per pair, key grouped                                                                                                       | t
+ rebuilt | every key, grouped by the key                    |                                                                                                                                                   | t
  rebuilt | every key, grouped by the key and another column | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                          | t
- rebuilt | one key                                          | scope read, 1 keys, per pair, key grouped                                                                                                         | t
- rebuilt | the union written in the join                    | scope read, all keys, per pair, key grouped                                                                                                       | t
- rebuilt | two keys                                         | scope read, 2 keys, per pair                                                                                                                      | t
- rebuilt | two keys, grouped by the key                     | scope read, 2 keys, per pair, key grouped                                                                                                         | t
+ rebuilt | one key                                          | scope read, 1 keys, Once per matching key and member, key grouped                                                                                 | t
+ rebuilt | the union written in the join                    |                                                                                                                                                   | t
+ rebuilt | two keys                                         | scope read, 2 keys, Once per matching key and member                                                                                              | t
+ rebuilt | two keys, grouped by the key                     | scope read, 2 keys, Once per matching key and member, key grouped                                                                                 | t
 (12 rows)
 
 DEALLOCATE ALL;

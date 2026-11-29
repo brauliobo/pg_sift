@@ -1,6 +1,5 @@
 /*
- * agg/explain.c - the EXPLAIN lines of Sift Aggregate that name what the scan reads: its Filters, its Search and the relations of its Lookup Joins, labelled as the plan of SiftAgg
- * labels them (agg/exec/explain.c), so that one claim of docs/coverage.tsv holds for both engines.
+ * agg/explain.c - EXPLAIN properties and execution counters shared by Sift aggregates.
  */
 #include "postgres.h"
 
@@ -20,6 +19,7 @@
 #include "agg/explain.h"
 #include "agg/expr/num.h"
 #include "agg/order/cut.h"
+#include "agg/par/par.h"
 #include "agg/qual/bqual.h"
 #include "agg/qual/step.h"
 #include "agg/scope/marker.h"
@@ -79,7 +79,7 @@ explain_filters(const SiftAggSpec *spec, Relation heap, Relation index, ExplainS
 			appendStringInfo(&buf, "%s%s%s", buf.len ? " AND " : "", deparse_expression(as_written(q, index), dpcontext, false, false), step > 0 ? sift_agg_step_text(step) : "");
 		}
 	if (buf.len)
-		ExplainPropertyText("Filters", buf.data, es);
+		ExplainPropertyText("Pushed Filter", buf.data, es);
 }
 
 /* the search that keeps the rows: one query, or the arms of an OR, an arm the AND of its queries (in parentheses beside other arms) */
@@ -119,7 +119,7 @@ sift_agg_explain_reads(const SiftAggSpec *spec, Relation heap, Relation index, E
 	explain_filters(spec, heap, index, es);
 	sift_agg_marker_explain(spec->marker, spec->relid, es);
 	if (OidIsValid(spec->text_indexoid))
-		ExplainPropertyText("Search", search_desc(spec), es);
+		ExplainPropertyText("Search Condition", search_desc(spec), es);
 }
 
 /* the relations a dimension plan reads: a table by its name, a sub-select by its alias (its own scans are its own) */
@@ -139,7 +139,7 @@ dimension_name(const RangeTblEntry *rte)
 {
 	if (rte->rtekind == RTE_FUNCTION)
 		return psprintf("%s (function)", rte->eref->aliasname);
-	return rte->rtekind == RTE_SUBQUERY ? psprintf("%s (subquery)", rte->eref->aliasname) : get_rel_name(rte->relid);
+	return rte->rtekind == RTE_SUBQUERY ? psprintf("%s (subquery)", rte->eref->aliasname) : rte->eref->aliasname;
 }
 
 static const char *
@@ -223,7 +223,7 @@ explain_lookup_reads(CustomScanState *css, const SiftAggExt *ext, uint64 rows_sh
 		if (ext->dim[d].probed)
 			probe_runs(list_nth(css->custom_ps, d), &r);
 	}
-	sift_explain_begin(&ln, es, "Lookup");
+	sift_explain_begin(&ln, es, "Lookup Work");
 	sift_explain_int(&ln, "Lookup Rows Read", NULL, "rows read", (int64) r.read, SIFT_XI_KEEP);
 	sift_explain_int(&ln, "Lookup Rows Loaded", NULL, "rows loaded", (int64) r.loaded, SIFT_XI_KEEP);
 	sift_explain_int(&ln, "Lookup Index Scans", NULL, "index scans", (int64) r.index_scans, SIFT_XI_OPT);
@@ -316,36 +316,79 @@ key_computed(const SiftAggSpec *spec, int i)
 }
 
 void
+sift_agg_explain_grouping(const SiftAggSpec *spec, List *keys, ExplainState *es)
+{
+	StringInfoData text;
+
+	if (spec->nsets == 0)
+	{
+		if (keys != NIL)
+			ExplainPropertyList("Group Key", keys, es);
+		return;
+	}
+	if (es->format == EXPLAIN_FORMAT_TEXT)
+		initStringInfo(&text);
+	else
+		ExplainOpenGroup("Grouping Sets", "Grouping Sets", false, es);
+	for (int i = 0; i < spec->nsets; i++)
+	{
+		List	   *set = NIL;
+
+		foreach_ptr(char, key, keys)
+			if (spec->set_mask[i] & (1U << foreach_current_index(key)))
+				set = lappend(set, key);
+		if (es->format == EXPLAIN_FORMAT_TEXT)
+		{
+			appendStringInfoString(&text, i ? ", (" : "(");
+			foreach_ptr(char, key, set)
+				appendStringInfo(&text, "%s%s", foreach_current_index(key) ? ", " : "", key);
+			appendStringInfoChar(&text, ')');
+		}
+		else
+			ExplainPropertyListNested("Grouping Set", set, es);
+	}
+	if (es->format == EXPLAIN_FORMAT_TEXT)
+		ExplainPropertyText("Grouping Sets", text.data, es);
+	else
+		ExplainCloseGroup("Grouping Sets", "Grouping Sets", false, es);
+}
+
+void
 sift_agg_explain_group_keys(CustomScanState *css, List *ancestors, const SiftAggSpec *spec, ExplainState *es)
 {
 	const List *tlist = ((CustomScan *) css->ss.ps.plan)->custom_scan_tlist;
 	List	   *dpcontext = set_deparse_context_plan(es->deparse_cxt, css->ss.ps.plan, ancestors);
-	StringInfoData buf;
+	List	   *keys = NIL;
 
-	if (spec->nsets > 0 || spec->affine || spec->nkeys == 0 || list_length(tlist) < spec->nkeys)
+	ExplainPropertyText("Strategy", spec->nkeys == 0 ? "Plain" : "Hashed", es);
+	if (spec->affine || list_length(tlist) < spec->nkeys)
 		return;
-	initStringInfo(&buf);
 	for (int i = 0; i < spec->nkeys; i++)
 	{
 		Expr	   *e = ((TargetEntry *) list_nth(tlist, i))->expr;
 		const char *name = col_name(sift_agg_spec_part_oid(spec, 0), sift_agg_spec_part_is_table(spec, 0), &spec->key[i]);
 
-		appendStringInfoString(&buf, i ? ", " : "");
 		if (key_computed(spec, i) && spec->ext == NULL && !IsA(e, Var) && pull_var_clause((Node *) e, 0) != NIL)
+		{
+			StringInfoData buf;
+
+			initStringInfo(&buf);
 			computed_key(&buf, e, dpcontext);
+			keys = lappend(keys, buf.data);
+		}
 		else if (name != NULL)
-			appendStringInfoString(&buf, name);
+			keys = lappend(keys, (char *) quote_identifier(name));
 		else
 			return;
 	}
-	ExplainPropertyText("Group Keys", buf.data, es);
+	sift_agg_explain_grouping(spec, keys, es);
 }
 
 void
 sift_agg_explain_sets(const SiftAggSpec *spec, ExplainState *es)
 {
 	if (es->analyze && sift_agg_spec_fold_set(spec) >= 0)
-		ExplainPropertyInteger("Sets Summed From One", NULL, spec->nsets - 1, es);
+		ExplainPropertyInteger("Grouping Sets Derived From Finer Groups", NULL, spec->nsets - 1, es);
 }
 
 void
@@ -358,7 +401,7 @@ sift_agg_explain_rows_counted(const SiftAggSpec *spec, ExplainState *es)
 		if (spec->agg[j].kind == SAGG_COUNT_ROWS)
 			appendStringInfo(&buf, "%s%s", buf.len ? ", " : "", col_name(sift_agg_spec_part_oid(spec, 0), sift_agg_spec_part_is_table(spec, 0), &spec->agg[j].arg));
 	if (buf.len)
-		ExplainPropertyText("Distinct Rows Counted", buf.data, es);
+		ExplainPropertyText("Distinct Row Key", buf.data, es);
 	pfree(buf.data);
 }
 
@@ -368,21 +411,25 @@ sift_agg_explain_stream_keys(const List *ints, const List *keys, ExplainState *e
 	const Oid	relid = (Oid) linitial_int(ints);
 	const Oid	heapoid = list_nth_int(ints, 2) ? relid : IndexGetRelation(relid, false);
 	List	   *dpcontext = deparse_context_for(get_rel_name(heapoid), heapoid);
-	StringInfoData buf;
+	List	   *labels = NIL;
 
-	initStringInfo(&buf);
 	foreach_ptr(Expr, key, keys)
 	{
 		Expr	   *e = copyObject(key);
 
 		ChangeVarNodes((Node *) e, list_nth_int(ints, 1), 1, 0);
-		appendStringInfoString(&buf, buf.len ? ", " : "");
 		if (IsA(e, Var))
-			appendStringInfoString(&buf, deparse_expression((Node *) e, dpcontext, false, false));
+			labels = lappend(labels, deparse_expression((Node *) e, dpcontext, false, false));
 		else
+		{
+			StringInfoData buf;
+
+			initStringInfo(&buf);
 			computed_key(&buf, e, dpcontext);
+			labels = lappend(labels, buf.data);
+		}
 	}
-	ExplainPropertyText("Group Keys", buf.data, es);
+	ExplainPropertyList("Group Key", labels, es);
 }
 
 static bool
@@ -403,17 +450,20 @@ sift_agg_explain_pushed_aggs(CustomScanState *css, List *ancestors, ExplainState
 {
 	List	   *dpcontext = set_deparse_context_plan(es->deparse_cxt, css->ss.ps.plan, ancestors);
 	List	   *aggs = NIL;
-	StringInfoData buf;
+	List	   *labels = NIL;
 
 	collect_aggs(sift_vn_rewrite_aggs((Node *) ((CustomScan *) css->ss.ps.plan)->custom_scan_tlist), &aggs);
-	initStringInfo(&buf);
 	foreach_node(Aggref, a, aggs)
 	{
-		appendStringInfo(&buf, "%s%s", buf.len ? ", " : "", deparse_expression((Node *) a, dpcontext, true, false));
+		StringInfoData buf;
+
+		initStringInfo(&buf);
+		appendStringInfoString(&buf, deparse_expression((Node *) a, dpcontext, true, false));
 		sift_agg_cut_desc(&buf, a);
+		labels = lappend(labels, buf.data);
 	}
-	if (buf.len)
-		ExplainPropertyText("Pushed Aggregates", buf.data, es);
+	if (labels != NIL)
+		ExplainPropertyList("Aggregates", labels, es);
 }
 
 typedef struct TopNKey
@@ -425,22 +475,20 @@ typedef struct TopNKey
 } TopNKey;
 
 static void
-explain_topn(Oid relid, bool is_table, const TopNKey *keys, int nkeys, const char *limit, ExplainState *es)
+explain_topn(Oid relid, bool is_table, const TopNKey *keys, int nkeys, ExplainState *es)
 {
-	StringInfoData buf;
-
-	initStringInfo(&buf);
+	List	   *labels = NIL;
 	for (int i = 0; i < nkeys; i++)
 	{
 		const char *name = col_name(relid, is_table, &keys[i].col);
 
 		if (name == NULL)
 			return;
-		appendStringInfo(&buf, "%s%s%s%s%s", i ? ", " : "", name, OidIsValid(keys[i].collid) ? psprintf(" COLLATE %s", generate_collation_name(keys[i].collid)) : "",
+		labels = lappend(labels, psprintf("%s%s%s%s", quote_identifier(name), OidIsValid(keys[i].collid) ? psprintf(" COLLATE %s", generate_collation_name(keys[i].collid)) : "",
 						 keys[i].desc ? " DESC" : "",
-						 keys[i].desc == keys[i].nulls_first ? "" : keys[i].nulls_first ? " NULLS FIRST" : " NULLS LAST");
+						 keys[i].desc == keys[i].nulls_first ? "" : keys[i].nulls_first ? " NULLS FIRST" : " NULLS LAST"));
 	}
-	ExplainPropertyText("Top-N", psprintf("%s (limit %s)", buf.data, limit), es);
+	ExplainPropertyList("Sort Key", labels, es);
 }
 
 void
@@ -448,6 +496,7 @@ sift_agg_explain_topn_groups(const SiftAggSpec *spec, ExplainState *es)
 {
 	TopNKey		keys[SIFT_AGG_MAX_TOPK_ITEMS];
 
+	ExplainPropertyUInteger("Group Bound", NULL, spec->topk, es);
 	for (int i = 0; i < spec->ntopk; i++)
 		if (spec->topk_item[i].pos >= spec->nkeys)
 			return;
@@ -465,13 +514,13 @@ sift_agg_explain_topn_groups(const SiftAggSpec *spec, ExplainState *es)
 		keys[i] = (TopNKey) {.col = *k,.desc = cmptype == SIFT_CMP_GT,.nulls_first = spec->topk_item[i].nulls_first,
 							 .collid = OidIsValid(collid) && collid != DEFAULT_COLLATION_OID && collid != k->collid ? collid : InvalidOid};
 	}
-	explain_topn(sift_agg_spec_part_oid(spec, 0), sift_agg_spec_part_is_table(spec, 0), keys, spec->ntopk, psprintf("%u", spec->topk), es);
+	explain_topn(sift_agg_spec_part_oid(spec, 0), sift_agg_spec_part_is_table(spec, 0), keys, spec->ntopk, es);
 }
 
 /*
  * Format 2.0 EXPLAIN (ANALYZE): at most six lines of text, one group of structured properties for each, from the counters of SiftAggExplainStats that a run
  * collects in a struct of its own per worker and merges once at the end. A zero is left out of the text unless the line keeps it or EXPLAIN (VERBOSE); the
- * structured formats print every counter under the property named in the call. Lines: Parts, Granules, one of SIP Filter, Hybrid and Scope, Exec, I/O & Mem, Fallback.
+ * structured formats print every counter under the property named in the call.
  */
 typedef struct XLine
 {
@@ -499,7 +548,7 @@ xl_item(XLine *l, const char *fmt, ...)
 	va_list		ap;
 
 	if (l->buf.len > 0)
-		appendStringInfoChar(&l->buf, ' ');
+		appendStringInfoString(&l->buf, ", ");
 	va_start(ap, fmt);
 	appendStringInfoVA(&l->buf, fmt, ap);
 	va_end(ap);
@@ -511,7 +560,7 @@ xl_int(XLine *l, const char *prop, const char *key, int64 v, bool keep)
 	if (l->es->format != EXPLAIN_FORMAT_TEXT)
 		ExplainPropertyInteger(prop, NULL, v, l->es);
 	else if (v != 0 || keep || l->es->verbose)
-		xl_item(l, "%s=" INT64_FORMAT, key, v);
+		xl_item(l, INT64_FORMAT " %s", v, key);
 }
 
 static void
@@ -520,7 +569,7 @@ xl_pct(XLine *l, const char *prop, const char *key, double pct)
 	if (l->es->format != EXPLAIN_FORMAT_TEXT)
 		ExplainPropertyFloat(prop, "%", pct, 1, l->es);
 	else
-		xl_item(l, "%s=%.1f%%", key, pct);
+		xl_item(l, "%.1f%% %s", pct, key);
 }
 
 static void
@@ -529,16 +578,18 @@ xl_text(XLine *l, const char *prop, const char *key, const char *v)
 	if (l->es->format != EXPLAIN_FORMAT_TEXT)
 		ExplainPropertyText(prop, v, l->es);
 	else
-		xl_item(l, "%s=%s", key, v);
+		xl_item(l, "%s: %s", key, v);
 }
 
 static void
 size_text(StringInfo s, int64 bytes)
 {
-	if (bytes >= 1024 * 1024)
-		appendStringInfo(s, "%.1fMB", (double) bytes / (1024 * 1024));
+	if (bytes < 1024)
+		appendStringInfo(s, INT64_FORMAT " bytes", bytes);
+	else if (bytes >= 1024 * 1024)
+		appendStringInfo(s, "%.1f MB", (double) bytes / (1024 * 1024));
 	else
-		appendStringInfo(s, "%.0fKB", (double) bytes / 1024);
+		appendStringInfo(s, "%.0f kB", (double) bytes / 1024);
 }
 
 static void
@@ -555,7 +606,7 @@ xl_bytes(XLine *l, const char *prop, const char *key, int64 bytes, bool keep)
 		return;
 	initStringInfo(&t);
 	size_text(&t, bytes);
-	xl_item(l, "%s=%s", key, t.data);
+	xl_item(l, "%s %s", t.data, key);
 	pfree(t.data);
 }
 
@@ -575,6 +626,23 @@ pct_of(uint64 part, uint64 whole)
 	return whole ? 100.0 * (double) part / (double) whole : 0.0;
 }
 
+const char *
+sift_agg_explain_parallel_strategy(int strategy)
+{
+	switch ((SiftAggParStrategy) strategy)
+	{
+		case SAGG_P_TWO_STAGE:
+			return "Partial aggregation and merge";
+		case SAGG_P_RADIX_GROUPED:
+			return "Repartition groups by hash";
+		case SAGG_P_RADIX_UNGROUPED_DIST:
+			return "Repartition distinct values by hash";
+		case SAGG_P_SERIAL:
+			return "Serial execution";
+	}
+	pg_unreachable();
+}
+
 void
 sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *simd, int workers_launched, int workers_planned)
 {
@@ -585,84 +653,84 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 	ExplainOpenGroup("Sift", "Sift", true, es);
 	if (st->parts_scanned + st->parts_pruned_key + st->parts_pruned_time + st->l0_slabs_read > 0)
 	{
-		xl_begin(&l, es, "Parts");
+		xl_begin(&l, es, "Storage Parts");
 		xl_int(&l, "Scanned", "scanned", st->parts_scanned, true);
-		xl_int(&l, "Pruned By Key", "pruned_key", st->parts_pruned_key, true);
-		xl_int(&l, "Pruned By Time", "pruned_time", st->parts_pruned_time, true);
-		xl_int(&l, "L0 Slabs Read", "l0_slabs", st->l0_slabs_read, false);
+		xl_int(&l, "Pruned By Key", "pruned by key", st->parts_pruned_key, true);
+		xl_int(&l, "Pruned By Time", "pruned by time", st->parts_pruned_time, true);
+		xl_int(&l, "Write Buffer Slabs Read", (st->l0_slabs_read == 1 ? "write buffer slab read" : "write buffer slabs read"), st->l0_slabs_read, false);
 		xl_end(&l);
 	}
 	if (st->grans_scanned + st->grans_pruned_zone + st->grans_pruned_skip + st->grans_pruned_search + st->grans_pruned_dict + st->grans_preagg > 0)
 	{
 		xl_begin(&l, es, "Granules");
 		xl_int(&l, "Scanned", "scanned", st->grans_scanned, true);
-		xl_int(&l, "Pruned By Zone Map", "pruned_zone", st->grans_pruned_zone, true);
-		xl_int(&l, "Pruned By Skip Index", "pruned_skip", st->grans_pruned_skip, true);
-		xl_int(&l, "Pruned By Search", "pruned_search", st->grans_pruned_search, false);
-		xl_int(&l, "Read Again From The Heap", "heap_reread", st->grans_reread, false);
-		xl_int(&l, "Pruned By Dictionary", "pruned_dict", st->grans_pruned_dict, false);
-		xl_int(&l, "Answered By Pre-aggregate", "preagg", st->grans_preagg, false);
-		xl_int(&l, "Corrected For Dead Rows", "preagg_delta", st->grans_preagg_delta, false);
+		xl_int(&l, "Pruned By Zone Map", "pruned by zone map", st->grans_pruned_zone, true);
+		xl_int(&l, "Pruned By Skip Index", "pruned by skip index", st->grans_pruned_skip, true);
+		xl_int(&l, "Pruned By Search", "pruned by search", st->grans_pruned_search, false);
+		xl_int(&l, "Reread From Heap", "reread from heap", st->grans_reread, false);
+		xl_int(&l, "Pruned By Dictionary", "pruned by dictionary", st->grans_pruned_dict, false);
+		xl_int(&l, "Answered From Stored Aggregates", "answered from stored aggregates", st->grans_preagg, false);
+		xl_int(&l, "Corrected For Dead Rows", "corrected for dead rows", st->grans_preagg_delta, false);
 		if (st->grans_preagg_super + st->grans_preagg_net + st->grans_except_read > 0)
 		{
-			xl_int(&l, "Answered As Groups", "preagg_groups", st->grans_preagg_super, false);
-			xl_int(&l, "Net Of Exceptions", "preagg_net", st->grans_preagg_net, false);
-			xl_int(&l, "Exceptions Read", "except_read", st->grans_except_read, false);
+			xl_int(&l, "Answered From Stored Groups", "answered from stored groups", st->grans_preagg_super, false);
+			xl_int(&l, "Answered After Subtracting Exceptions", "answered after subtracting exceptions", st->grans_preagg_net, false);
+			xl_int(&l, "Exceptions Read", "exceptions read", st->grans_except_read, false);
 		}
 		if (es->format != EXPLAIN_FORMAT_TEXT)
-			ExplainPropertyUInteger("Filters In Source", NULL, st->src_filters, es);
+			ExplainPropertyUInteger("Pushed Source Filters", NULL, st->src_filters, es);
 		else if (st->src_filters > 0)
-			xl_item(&l, "(" UINT64_FORMAT " filters in source)", st->src_filters);
+			xl_item(&l, UINT64_FORMAT " pushed source filters", st->src_filters);
 		if (st->point_rows > 0 && es->format != EXPLAIN_FORMAT_TEXT)
-			ExplainPropertyUInteger("Rows From Point Directory", NULL, st->point_rows, es);
+			ExplainPropertyUInteger("Rows From Point Lookups", NULL, st->point_rows, es);
 		else if (st->point_rows > 0)
-			xl_item(&l, "from point directory (" UINT64_FORMAT " rows)", st->point_rows);
+			xl_item(&l, UINT64_FORMAT " rows from point lookups", st->point_rows);
 		xl_end(&l);
 	}
 	if (st->sip_probes > 0)
 	{
-		xl_begin(&l, es, "SIP Filter");
-		xl_bytes(&l, "Filter Size", "sbbf", st->sip_bytes, true);
-		xl_pct(&l, "Pass Rate", "pass", pct_of(st->sip_passed, st->sip_probes));
+		xl_begin(&l, es, "Join Key Filter");
+		xl_bytes(&l, "Filter Size", "filter size", st->sip_bytes, true);
+		xl_pct(&l, "Pass Rate", "pass rate", pct_of(st->sip_passed, st->sip_probes));
 		if (es->format == EXPLAIN_FORMAT_TEXT)
-			xl_item(&l, "(" UINT64_FORMAT "/" UINT64_FORMAT " rows)", st->sip_passed, st->sip_probes);
+			xl_item(&l, UINT64_FORMAT " of " UINT64_FORMAT " rows passed", st->sip_passed, st->sip_probes);
 		else
 		{
 			ExplainPropertyUInteger("Rows Passed", NULL, st->sip_passed, es);
-			ExplainPropertyUInteger("Rows Probed", NULL, st->sip_probes, es);
+			ExplainPropertyUInteger("Rows Tested", NULL, st->sip_probes, es);
 		}
-		xl_int(&l, "Granules Pruned", "granules_pruned", st->sip_grans_pruned, true);
+		xl_int(&l, "Granules Pruned", "granules pruned", st->sip_grans_pruned, true);
 		xl_end(&l);
 	}
 	if (hybrid)
 	{
-		xl_begin(&l, es, "Hybrid");
-		xl_int(&l, "BM25 Hits", "bm25_hits", st->bm25_hits, true);
-		xl_int(&l, "Column Granules", "col_granules", st->hybrid_col_grans, true);
+		xl_begin(&l, es, "Search and Columnar Work");
+		xl_int(&l, "BM25 Matches", "BM25 matches", st->bm25_hits, true);
+		xl_int(&l, "Columnar Granules", "columnar granules", st->hybrid_col_grans, true);
 		xl_end(&l);
 	}
 	if (scope)
 	{
-		xl_begin(&l, es, "Scope Exec");
-		xl_int(&l, "L2 Hits", "L2_hit", st->scope_l2_hits, true);
-		xl_int(&l, "Top-N Ring Rows", "topk_ring", st->scope_topk_ring_rows, true);
-		xl_int(&l, "Top-N Spill Rows", "spills", st->scope_topk_spill_rows, true);
-		xl_int(&l, "Heap Vet Rows", "heap_vet", st->heap_vet_rows, true);
+		xl_begin(&l, es, "Scope Work");
+		xl_int(&l, "Stored Summary Hits", (st->scope_l2_hits == 1 ? "stored summary hit" : "stored summary hits"), st->scope_l2_hits, true);
+		xl_int(&l, "Rows From Stored Top-N", "rows from stored Top-N", st->scope_topk_ring_rows, true);
+		xl_int(&l, "Top-N Rows Spilled", "Top-N rows spilled", st->scope_topk_spill_rows, true);
+		xl_int(&l, "Rows Checked Against Heap", "rows checked against heap", st->heap_vet_rows, true);
 		xl_end(&l);
 	}
-	xl_begin(&l, es, "Exec");
+	xl_begin(&l, es, "Execution");
 	xl_text(&l, "SIMD", "SIMD", simd);
-	if (es->format != EXPLAIN_FORMAT_TEXT)
+	if (workers_planned > 0 && es->format != EXPLAIN_FORMAT_TEXT)
 	{
 		ExplainPropertyInteger("Workers Launched", NULL, workers_launched, es);
 		ExplainPropertyInteger("Workers Planned", NULL, workers_planned, es);
 	}
 	else if (workers_planned > 0)
-		xl_item(&l, "workers=%d/%d", workers_launched, workers_planned);
+		xl_item(&l, "%d of %d workers launched", workers_launched, workers_planned);
 	if (st->cfilt_grans_total > 0)
 	{
-		xl_pct(&l, "Compressed Filter Hit Rate", "cfilt", pct_of(st->cfilt_grans_hit, st->cfilt_grans_total));
-		if (es->format == EXPLAIN_FORMAT_TEXT)
+		xl_pct(&l, "Compressed Filter Hit Rate", "compressed filter hit rate", pct_of(st->cfilt_grans_hit, st->cfilt_grans_total));
+		if (es->verbose && es->format == EXPLAIN_FORMAT_TEXT)
 		{
 			XLine		b;
 			const struct
@@ -681,7 +749,7 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 				xl_item(&l, "(%s)", b.buf.data);
 			pfree(b.buf.data);
 		}
-		else
+		else if (es->verbose)
 		{
 			ExplainPropertyUInteger("Compressed Filter Dictionary Granules", NULL, st->cfilt_dict, es);
 			ExplainPropertyUInteger("Compressed Filter RLE Granules", NULL, st->cfilt_rle, es);
@@ -691,63 +759,62 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 			ExplainPropertyUInteger("Compressed Filter ALP Granules", NULL, st->cfilt_alp, es);
 		}
 	}
-	xl_bytes(&l, "Late Materialization Saved", "late_mat_saved", st->late_mat_saved_bytes, false);
-	xl_int(&l, "Late Materialization Early Exits", "late_mat_exits", st->late_mat_early_exits, false);
-	xl_int(&l, "Sparse Decodes", "sparse_decodes", st->sparse_decodes, false);
-	xl_int(&l, "Adaptive Reorders", "adapt_reorders", st->adapt_reorders, false);
-	if (st->group_mode)
-		xl_text(&l, "Group Mode", "group", st->group_mode);
+	xl_bytes(&l, "Bytes Saved By Deferred Decoding", "saved by deferred decoding", st->late_mat_saved_bytes, false);
+	xl_int(&l, "Deferred Decoding Early Exits", "deferred decoding early exits", st->late_mat_early_exits, false);
+	xl_int(&l, "Sparse Decodes", "sparse decodes", st->sparse_decodes, false);
+	xl_int(&l, "Filter Reorders", "filter reorders", st->adapt_reorders, false);
+	if (es->verbose && st->group_mode)
+		xl_text(&l, "Grouping Method", "grouping method", st->group_mode);
 	xl_end(&l);
-	if (st->par_strategy != NULL)
+	if (st->par_ran && st->par_strategy != NULL)
 	{
-		xl_begin(&l, es, "Parallel");
-		xl_text(&l, "Parallel Strategy", "strategy", st->par_strategy);
-		if (st->par_ran)
-		{
-			xl_int(&l, "Morsels Stolen", "morsels_stolen", st->par_morsels_stolen, true);
-			xl_int(&l, "Radix Partitions", "radix_parts", st->par_radix_parts, st->par_radix_parts > 0 || st->par_escalated);
-			xl_int(&l, "Partial Merge", "partial_merge_recs", st->par_partial_recs, true);
-			xl_bytes(&l, "Partial Merge Size", "partial_merge", st->par_partial_bytes, true);
-		}
+		xl_begin(&l, es, "Parallel Work");
+		xl_text(&l, "Strategy", "strategy", st->par_strategy);
+		xl_int(&l, "Work Batches Stolen", "work batches stolen", st->par_morsels_stolen, true);
+		xl_int(&l, "Hash Partitions", "hash partitions", st->par_radix_parts, st->par_radix_parts > 0 || st->par_escalated);
+		xl_int(&l, "Partial Records Merged", "partial records merged", st->par_partial_recs, true);
+		xl_bytes(&l, "Partial Merge Bytes", "partial merge size", st->par_partial_bytes, true);
 		xl_end(&l);
 	}
-	xl_begin(&l, es, "I/O & Mem");
+	xl_begin(&l, es, "I/O and Memory");
 	if (es->format == EXPLAIN_FORMAT_TEXT)
 	{
 		StringInfoData t;
 
 		initStringInfo(&t);
-		appendStringInfo(&t, UINT64_FORMAT " (" UINT64_FORMAT " blks)", st->aio_batches, st->aio_blocks);
-		xl_text(&l, "", "aio_batches", t.data);
-		resetStringInfo(&t);
+		xl_item(&l, UINT64_FORMAT " async read %s (" UINT64_FORMAT " %s)", st->aio_batches,
+				st->aio_batches == 1 ? "batch" : "batches", st->aio_blocks, st->aio_blocks == 1 ? "block" : "blocks");
 		size_text(&t, st->peak_mem_bytes);
-		appendStringInfoChar(&t, '/');
+		appendStringInfoString(&t, " of ");
 		size_text(&t, st->budget_mem_bytes);
-		xl_text(&l, "", "peak_mem", t.data);
-		resetStringInfo(&t);
+		xl_item(&l, "peak %s", t.data);
 		if (st->spill_count > 0 || es->verbose)
 		{
-			appendStringInfo(&t, UINT64_FORMAT " (", st->spill_count);
+			resetStringInfo(&t);
 			size_text(&t, st->spill_bytes);
-			appendStringInfoChar(&t, ')');
-			xl_text(&l, "", "spills", t.data);
+			xl_item(&l, UINT64_FORMAT " %s (%s)", st->spill_count, st->spill_count == 1 ? "spill" : "spills", t.data);
 		}
 		pfree(t.data);
 	}
 	else
 	{
-		ExplainPropertyUInteger("AIO Batches", NULL, st->aio_batches, es);
-		ExplainPropertyUInteger("AIO Blocks", NULL, st->aio_blocks, es);
+		ExplainPropertyUInteger("Async Read Batches", NULL, st->aio_batches, es);
+		ExplainPropertyUInteger("Async Read Blocks", NULL, st->aio_blocks, es);
 		ExplainPropertyUInteger("Peak Memory", "bytes", st->peak_mem_bytes, es);
 		ExplainPropertyUInteger("Memory Budget", "bytes", st->budget_mem_bytes, es);
-		ExplainPropertyUInteger("Spills", NULL, st->spill_count, es);
-		ExplainPropertyUInteger("Spill", "bytes", st->spill_bytes, es);
+		ExplainPropertyUInteger("Spill Count", NULL, st->spill_count, es);
+		ExplainPropertyUInteger("Spill Bytes", "bytes", st->spill_bytes, es);
 	}
 	xl_end(&l);
 	if (st->fallback_reason)
-		ExplainPropertyText("Fallback", st->fallback_reason, es);
+		ExplainPropertyText("Execution Fallback", st->fallback_reason, es);
 	if (es->verbose && st->dict_shared_hits + st->dict_shared_misses > 0)
-		ExplainPropertyText("Shared Dictionaries", psprintf("hits " INT64_FORMAT ", misses " INT64_FORMAT, st->dict_shared_hits, st->dict_shared_misses), es);
+	{
+		xl_begin(&l, es, "Shared Dictionary Cache");
+		xl_int(&l, "Hits", "hits", st->dict_shared_hits, true);
+		xl_int(&l, "Misses", "misses", st->dict_shared_misses, true);
+		xl_end(&l);
+	}
 	ExplainCloseGroup("Sift", "Sift", true, es);
 }
 
@@ -768,7 +835,7 @@ explain_members(const SiftAggSpec *spec, TupleDesc desc, ExplainState *es)
 			appendStringInfo(&b, "['%s']", strVal(k));
 		appendStringInfo(&b, " %s", format_type_be(c.typid));
 	}
-	ExplainPropertyText("Map Keys", b.data, es);
+	ExplainPropertyText("JSONB Fields Read", b.data, es);
 }
 
 void
@@ -776,13 +843,25 @@ sift_agg_explain_doc_reads(const SiftAggSpec *spec, TupleDesc desc, ExplainState
 {
 	const SiftAggExt *ext = spec->ext;
 
+	List	   *expansion = NIL;
+
 	if (ext != NULL && ext->unnest)
-		ExplainPropertyText("Unnest", ext->elem.left ? "left lateral columnar" : "lateral columnar", es);
+	{
+		static const char *const names[] = {
+			[SAGG_E_UNNEST] = "unnest", [SAGG_E_RECORDSET] = "jsonb_to_recordset",
+			[SAGG_E_ELEMS_TEXT] = "jsonb_array_elements_text", [SAGG_E_MEMBERS] = "jsonb_array_elements",
+			[SAGG_E_EACH] = "jsonb_each", [SAGG_E_EACH_TEXT] = "jsonb_each_text"
+		};
+
+		expansion = lappend(expansion, psprintf("%s %s", ext->elem.left ? "Left lateral" : "Lateral", names[ext->elem.fn]));
+	}
 	if (ext != NULL && ext->series.lo > 0)
-		ExplainPropertyText("Series", ext->series.left ? "left lateral generate_series" : "lateral generate_series", es);
+		expansion = lappend(expansion, ext->series.left ? "Left lateral generate_series" : "Lateral generate_series");
+	if (expansion != NIL)
+		ExplainPropertyList("Expansion", expansion, es);
 	explain_members(spec, desc, es);
 	if (ext != NULL && ext->unnest && ext->elem.vread != SAGG_V_NONE)
-		ExplainPropertyText("Unnest Value", psprintf("%s.*.value", NameStr(TupleDescAttr(desc, ext->elem.attno - 1)->attname)), es);
+		ExplainPropertyText("Expanded Value Source", psprintf("%s.*.value", NameStr(TupleDescAttr(desc, ext->elem.attno - 1)->attname)), es);
 }
 
 void
@@ -790,11 +869,11 @@ sift_agg_explain_parts(const SiftAggSpec *spec, ExplainState *es)
 {
 	if (spec->nparts == 0)
 		return;
-	ExplainPropertyInteger("Partitions", NULL, spec->nparts - spec->parts_none, es);
+	ExplainPropertyInteger("Partitions Considered", NULL, spec->nparts - spec->parts_none, es);
 	if (spec->parts_removed + spec->parts_none > 0)
 		ExplainPropertyInteger("Partitions Removed", NULL, spec->parts_removed + spec->parts_none, es);
 	if (spec->part_finish)
-		ExplainPropertyText("Groups Finished", "per partition", es);
+		ExplainPropertyText("Group Finalization", "Per partition", es);
 }
 
 void
@@ -803,10 +882,10 @@ sift_agg_explain_proj(const SiftProjResult *proj, ExplainState *es)
 	if (!proj->used)
 		return;
 	ExplainPropertyText("Projection", proj->name, es);
-	ExplainPropertyInteger("Projection Parts", NULL, proj->nparts, es);
+	ExplainPropertyInteger("Projection Parts Used", NULL, proj->nparts, es);
 	ExplainPropertyInteger("Projection Parts Subtracted", NULL, proj->nsubtracted, es);
-	ExplainPropertyInteger("Projection Base Parts", NULL, proj->nbase, es);
-	ExplainPropertyInteger("Projection Base Rows", NULL, proj->nrest_rows, es);
+	ExplainPropertyInteger("Base Parts Read", NULL, proj->nbase, es);
+	ExplainPropertyInteger("Base Rows Read", NULL, proj->nrest_rows, es);
 }
 
 void

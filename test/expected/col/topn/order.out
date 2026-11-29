@@ -28,7 +28,7 @@ DECLARE line text; plan text := '';
 BEGIN
 	PERFORM ow_mode(true);
 	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP plan := plan || line || E'\n'; END LOOP;
-	topn := plan ~ 'Top-N: ';
+	topn := plan ~ 'Row Bound: ';
 	EXECUTE 'SELECT md5(string_agg(r, ''|'' ORDER BY pos)) FROM (SELECT row_number() OVER () AS pos, row_to_json(x)::text AS r FROM (' || q || ') x) y' INTO pushed_md5;
 	PERFORM ow_mode(false);
 	EXECUTE 'SELECT md5(string_agg(r, ''|'' ORDER BY pos)) FROM (SELECT row_number() OVER () AS pos, row_to_json(x)::text AS r FROM (' || q || ') x) y' INTO plain_md5;

@@ -29,7 +29,7 @@ CREATE FUNCTION ct_plan(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE plan text := ''; line text;
 BEGIN
 	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP plan := plan || line || E'\n'; END LOOP;
-	RETURN CASE WHEN plan ~ 'Top-N: ' THEN 'top-n' ELSE 'other' END;
+	RETURN CASE WHEN plan ~ 'Row Bound: ' THEN 'top-n' ELSE 'other' END;
 END $$;
 
 -- 'same' / 'DIFFERENT' (the rows and their order), '+topn' when the pushed plan is the top-N scan, and the rows. The pushed plan is forced (sift.agg_force), so that every
@@ -46,7 +46,7 @@ BEGIN
 	EXECUTE 'CREATE TEMP TABLE ct_b AS SELECT row_number() OVER () AS pos, row_to_json(x)::text AS r FROM (' || q || ') x' USING arg;
 	SELECT count(*) INTO n FROM ((SELECT pos, r FROM ct_a EXCEPT ALL SELECT pos, r FROM ct_b) UNION ALL (SELECT pos, r FROM ct_b EXCEPT ALL SELECT pos, r FROM ct_a)) d;
 	res := CASE WHEN n = 0 THEN 'same' ELSE 'DIFFERENT' END;
-	RETURN res || CASE WHEN plan ~ 'Top-N: ' THEN '+topn' ELSE '' END || ' ' || (SELECT count(*) FROM ct_b);
+	RETURN res || CASE WHEN plan ~ 'Row Bound: ' THEN '+topn' ELSE '' END || ' ' || (SELECT count(*) FROM ct_b);
 END $$;
 
 -- one number of the EXPLAIN ANALYZE of the pushed plan
@@ -107,7 +107,7 @@ SELECT ct_check('SELECT id, ts FROM ct WHERE memo @@> ''gift'' ORDER BY ts DESC,
 
 -- the search matches many rows, and a row Top-N of a Format 2.0 table reads the granules best first by the zones of its first sort column, so that the heap of the best
 -- rows rules the others out. The random timestamps have a higher bound in each granule from rows with no memo, which the text search never returns.
-SELECT ct_stat(q, 'Bridge TIDs') > 100 AS many_matches
+SELECT ct_stat(q, 'Candidate Tuple IDs') > 100 AS many_matches
 FROM (SELECT $q$SELECT id, ts, memo FROM ct WHERE memo @@> 'gift' ORDER BY ts DESC, id DESC LIMIT 10$q$ AS q) x;
 BEGIN;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', true); END IF; END $$;

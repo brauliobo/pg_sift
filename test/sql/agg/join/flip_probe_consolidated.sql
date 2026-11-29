@@ -353,7 +353,7 @@ CREATE FUNCTION partial_check(q text) RETURNS TABLE (preserved bool, rows_same b
 $$ DECLARE l text; plan text := ''; a text; b text;
 BEGIN
   FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP plan := plan || l || E'\n'; END LOOP;
-  preserved := plan LIKE '%Lookup Joins: lp_kinds (preserved), lp_regions (preserved)%';
+  preserved := plan LIKE '%Lookup Joins: k (preserved), r (preserved)%';
   PERFORM set_config('sift.enable_agg', 'on', true);
   EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO a;
   PERFORM set_config('sift.enable_agg', 'off', true);

@@ -225,26 +225,19 @@ A scan of a Format 2.0 `sift_col` index or `sift_table` prints four to six lines
 
 ```text
 Custom Scan (SiftAgg) on events  (actual time=4.120..4.890 rows=48 loops=1)
-  Index: idx_events_col (Format 2.0, key_order=entity_id, event_date)
-  Group Keys: status, notes.tag  |  Aggregates: count(*), sum(amount)
-  Parts: scanned=4 pruned_key=188 pruned_time=8 l0_slabs=1
-  Granules: scanned=62 pruned_zone=410 pruned_skip=118 pruned_dict=12 preagg=48
-  Exec: SIMD=avx512 workers=4/4 cfilt=91.4% (dict=38 rle=14 forbit=8 fsst=2) late_mat_saved=18.4MB group=dict-direct
-  I/O & Mem: aio_batches=14 (112 blks) peak_mem=2.8MB/4.0MB
+  Index: idx_events_col
+  Strategy: Hashed
+  Group Key: status
+  Aggregates: count(*), sum(amount)
+  Storage Parts: 4 scanned, 188 pruned by key, 8 pruned by time, 1 write buffer slabs read
+  Granules: 62 scanned, 410 pruned by zone map, 118 pruned by skip index, 12 pruned by dictionary, 48 answered from stored aggregates
+  Execution: SIMD: avx512, 91.9% compressed filter hit rate, 18.4 MB saved by deferred decoding
+  I/O and Memory: 14 async read batches (112 blocks), peak 2.8 MB of 4.0 MB
 ```
 
-| Line | Reads as |
-|---|---|
-| `Index` | The relation scanned and its format. For a `sift_table` the line names the table and its access method, and reports `NativeMVCC`: its visibility needs no heap check |
-| `Parts` | Parts scanned, and parts skipped by `key_order` range (`pruned_key`) or by time bounds (`pruned_time`) |
-| `Granules` | Granules scanned, and skipped by zone maps, skip indexes, or dictionaries; `preagg` counts granules answered from pre-aggregates without reading rows |
-| `Exec` | SIMD level, workers launched over planned, share of filters evaluated directly on compressed data (`cfilt`) and by codec, bytes of late materialization saved |
-| `I/O & Mem` | Asynchronous read batches and the peak memory against its budget; `spills` appears only when the statement spilled |
-| `SIP Filter`, `Fallback` | A runtime join filter (its size and the share of rows it passes), and why a faster path was skipped |
+The structured formats (JSON, YAML, and XML) group these aggregate counters under `Sift`. Byte counts are integers and percentages range from 0 to 100. `VERBOSE` adds the grouping method, codec granule counts, and shared dictionary cache activity when measured. PostgreSQL reports worker counts on `Gather`. `Parallel Work` describes the Sift work observed during execution.
 
-A scope query prints `Scope: <name> on <index> (clustered=primary_parent, keys=N)` and `Scope Exec: L2_hit=N topk_ring=N/N (0 spills, 0 heap_vet)`; a `sift` index combined with a `sift_col` index or a `sift_table` prints a `Custom Scan (Sift Hybrid Scan)` node with `Hybrid: order=bm25_first bm25_hits=312 -> col_granules=4/1221 (pruned=99.7%)`. In `FORMAT JSON`, `YAML`, and `XML` every number is a property under `Sift` (byte counts as integers, percentages as `0..100`), so monitoring needs no text parsing.
-
-`EXPLAIN (SIFT)` (PostgreSQL 18+) adds each refused arm with its reason and the fix on the same line, so a second query is not needed. A Format 1.x relation keeps the 5.x plan output (`Units`, `Sift Segments`) with a calm state line, `Sift Index State: Format 1.51 (compat), 3 segments, 0 buffered rows, 0.2% dead`; a Format 2.0 relation prints `Sift Index State: Format 2.0, 4 parts (1 L0, 2 L1, 1 L2), 123 granules, 0.4% dead`.
+`Search Strategy` describes the direction of a hybrid scan and `Scope Source` names the data a scope operation reads. `Row Bound` and `Group Bound` describe how many rows or groups the node retains for ordering. `EXPLAIN (SIFT)` on PostgreSQL 18 and later reports the candidate, slug, and reason for each refusal. A plan can show a refusal alongside a different Sift node that was selected.
 
 ### 3.9a Projections, Tiers, and TTL
 

@@ -10,7 +10,7 @@ SET client_min_messages = warning;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 
--- the same rows through every plan, and the Scope Read of the node (none: not a scope read)
+-- the same rows through every plan, and the Scope Source of the node (none: not a scope read)
 CREATE FUNCTION scope_run(q text, OUT same boolean, OUT route text)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -29,7 +29,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	SET LOCAL sift.agg_scope = on;
 	same := a = b AND b = c;
-	route := coalesce(jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}', 'none');
+	route := coalesce(jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}', 'none');
 END $$;
 
 -- 12 groups; member m is in 1 + m % 6 of them (1 to 6), members 100..109 are in none; 20,000 padded events, some without a member, some of a member that is nowhere

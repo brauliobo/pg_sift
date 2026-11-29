@@ -1,5 +1,5 @@
 -- The scan of an index with a scope (WITH (scope = 'key: fk -> relation(member, scope_key)')) reads one scope key of the join to the scope relation from the scope summary, with the changes since it
--- (a write buffer, deleted facts, pairs that changed), or the join when the summary is not exact for the snapshot (a journal that does not vouch for it); EXPLAIN says which (Scope Read). Every
+-- (a write buffer, deleted facts, pairs that changed), or the join when the summary is not exact for the snapshot (a journal that does not vouch for it); EXPLAIN says which (Scope Source). Every
 -- statement is md5 equal through the scope node, through sift with sift.agg_scope off and through the normal plan, in each state.
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
@@ -8,7 +8,7 @@ SET client_min_messages = warning;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 
--- what a statement does: the same rows through every plan, the Scope Read of the node, and whether workers ran
+-- what a statement does: the same rows through every plan, the Scope Source of the node, and whether workers ran
 CREATE FUNCTION scope_run(q text, OUT same boolean, OUT route text, OUT workers boolean)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -27,8 +27,8 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	SET LOCAL sift.agg_scope = on;
 	same := a = b AND b = c;
-	route := jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}';
-	workers := coalesce(jsonb_path_query_first(p, '$.**."Workers Launched"')::text::int, 0) > 0;
+	route := jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}';
+	workers := coalesce(jsonb_path_query_first(p, 'strict $.** ? (@."Node Type" == "Gather" || @."Node Type" == "Gather Merge")."Workers Launched"')::text::int, 0) > 0;
 END $$;
 
 -- 12 tenants; 300 entities, each in one to three tenants, one with none; padded events in a random heap order, some without an entity, some with an entity that has no pair

@@ -1,4 +1,4 @@
--- The dimension of a star join of Sift Aggregate is kept for the next statement when its table keeps a key journal (it is the parent of a connection): EXPLAIN ANALYZE says "Dimension Cache: N hit, M built"
+-- The dimension of a star join of Sift Aggregate is kept for the next statement when its table keeps a key journal (it is the parent of a connection): EXPLAIN ANALYZE says "Lookup Cache: N hit, M built"
 -- and the transaction's count of scans of the dimension shows that a hit reads nothing. Every write of the table, committed or not, and every DDL makes the next statement read the table again; every answer
 -- is compared with the heap's (sift.enable_agg = off). A table under row level security, a table of another user and a table that keeps no journal are never served from another statement's read.
 CREATE EXTENSION pg_sift;
@@ -31,7 +31,7 @@ CREATE FUNCTION cache(sql text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; BEGIN
 	PERFORM set_config('sift.enable_agg', 'true', true);
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || sql LOOP
-		IF l LIKE '%Dimension Cache:%' THEN RETURN trim(split_part(l, ':', 2)); END IF;
+		IF l LIKE '%Lookup Cache:%' THEN RETURN trim(split_part(l, ':', 2)); END IF;
 	END LOOP;
 	RETURN 'none';
 END $$;

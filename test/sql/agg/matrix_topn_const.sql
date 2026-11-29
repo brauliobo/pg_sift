@@ -46,7 +46,7 @@ END $$;
 CREATE FUNCTION topn_lines(q text) RETURNS int LANGUAGE plpgsql AS $$
 DECLARE line text; n int := 0;
 BEGIN
-	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || q LOOP n := n + (line LIKE '%Top-N:%')::int; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || q LOOP n := n + (line LIKE '%Row Bound:%')::int; END LOOP;
 	RETURN n;
 END $$;
 

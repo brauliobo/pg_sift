@@ -56,7 +56,7 @@ DECLARE l text; u int; q text := format('SELECT id FROM rc WHERE (id, a) > (%s, 
 	got int[]; want int[];
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		u := coalesce(substring(l from 'Granules: scanned=(\d+)')::int, u);
+		u := coalesce(substring(l from 'Granules: (\d+) scanned')::int, u);
 	END LOOP;
 	EXECUTE 'SELECT array_agg(id ORDER BY id) FROM (' || q || ') x' INTO got;
 	SET LOCAL sift.enable_agg = off;
@@ -73,7 +73,7 @@ CREATE FUNCTION scanned(cond text) RETURNS int LANGUAGE plpgsql AS $$
 DECLARE l text; g int;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) SELECT sum(c) FROM rc WHERE ' || cond LOOP
-		g := coalesce(substring(l from 'Granules: scanned=(\d+)')::int, g);
+		g := coalesce(substring(l from 'Granules: (\d+) scanned')::int, g);
 	END LOOP;
 	RETURN g;
 END $$;

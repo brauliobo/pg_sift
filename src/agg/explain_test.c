@@ -37,7 +37,7 @@ sift_test_agg_explain(PG_FUNCTION_ARGS)
 									   .grans_scanned = 62, .grans_pruned_zone = 410, .grans_pruned_skip = 118, .grans_pruned_dict = 12, .grans_preagg = 48,
 									   .cfilt_grans_total = 62, .cfilt_grans_hit = 57, .cfilt_dict = 38, .cfilt_rle = 14, .cfilt_forbit = 8, .cfilt_fsst = 2,
 									   .late_mat_saved_bytes = 19293798, .aio_batches = 14, .aio_blocks = 112,
-									   .peak_mem_bytes = 2936012, .budget_mem_bytes = 4194304, .group_mode = "dict-direct"};
+									   .peak_mem_bytes = 2936012, .budget_mem_bytes = 4194304, .group_mode = "Global accumulator"};
 			break;
 		case 2:
 			workers = 0;
@@ -56,8 +56,8 @@ sift_test_agg_explain(PG_FUNCTION_ARGS)
 									   .cfilt_grans_total = 112, .cfilt_grans_hit = 99, .cfilt_rle = 44, .cfilt_forbit = 68,
 									   .sip_probes = 800000, .sip_passed = 11200, .sip_grans_pruned = 84, .sip_bytes = 65536,
 									   .aio_batches = 22, .aio_blocks = 240, .peak_mem_bytes = 4089446, .budget_mem_bytes = 4194304,
-									   .spill_count = 1, .spill_bytes = 1258291, .group_mode = "radix-ht",
-									   .fallback_reason = "preagg_skipped (runtime SIP filter on non-cube column 'entity_id')"};
+									   .spill_count = 1, .spill_bytes = 1258291, .group_mode = "Hash table",
+									   .fallback_reason = "Stored aggregates skipped (join key filter on 'entity_id' cannot use the stored summary)"};
 	}
 	es->indent = 1;
 	ExplainBeginOutput(es);

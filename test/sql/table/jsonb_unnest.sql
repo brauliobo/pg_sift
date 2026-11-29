@@ -88,7 +88,7 @@ CREATE FUNCTION reread(q text) RETURNS int8 LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		IF l ~ 'Rows Read Again From The Heap' THEN RETURN substring(l FROM '\d+$')::int8; END IF;
+		IF l ~ 'Rows Reread From Heap' THEN RETURN substring(l FROM '\d+$')::int8; END IF;
 	END LOOP;
 	RETURN NULL;
 END $$;

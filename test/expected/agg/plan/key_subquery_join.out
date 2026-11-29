@@ -101,13 +101,13 @@ SELECT * FROM check_error($q$SELECT (SELECT c.label FROM dim_c c WHERE c.id = e.
 -- the plan: the scan joins the tenants
 SET sift.agg_force = on;
 EXPLAIN (COSTS OFF) SELECT (SELECT t.kind FROM tenants t WHERE t.id = e.tenant_id) AS ty, count(*) FROM events e GROUP BY 1;
-           QUERY PLAN           
---------------------------------
+          QUERY PLAN          
+------------------------------
  Custom Scan (Sift Aggregate)
    Index: events_col
-   Pushed Aggregates: count(*)
-   Star Dimensions: 1
-   Lookup Joins: tenants (left)
+   Strategy: Hashed
+   Aggregates: count(*)
+   Lookup Joins: t (left)
    ->  Seq Scan on tenants t
 (6 rows)
 

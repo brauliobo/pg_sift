@@ -342,26 +342,21 @@ sift_rescan(CustomScanState *node)
 }
 
 /* The order a ranked scan hands up its rows in: its leading sort keys, if any, then the score */
-static char *
-order_text(SiftScanState *ss, CustomScan *cs, List *dctx)
+static List *
+order_keys(SiftScanState *ss, CustomScan *cs, List *dctx)
 {
-	StringInfoData buf;
+	List	   *keys = NIL;
 	int			i = 0;
 
-	initStringInfo(&buf);
 	foreach_ptr(Node, e, lfourth_node(List, cs->custom_exprs))
 	{
 		const SortSupportData *k = &ss->keysort[i++];
 
-		appendStringInfoString(&buf, deparse_expression(e, dctx, false, false));
-		if (k->ssup_reverse)
-			appendStringInfoString(&buf, " DESC");
-		if (k->ssup_nulls_first != k->ssup_reverse)
-			appendStringInfoString(&buf, k->ssup_nulls_first ? " NULLS FIRST" : " NULLS LAST");
-		appendStringInfoString(&buf, ", ");
+		keys = lappend(keys, psprintf("%s%s%s", deparse_expression(e, dctx, false, false),
+									k->ssup_reverse ? " DESC" : "",
+									k->ssup_nulls_first == k->ssup_reverse ? "" : k->ssup_nulls_first ? " NULLS FIRST" : " NULLS LAST"));
 	}
-	appendStringInfoString(&buf, "score DESC");
-	return buf.data;
+	return lappend(keys, "score DESC");
 }
 
 /* The expressions as text, ANDed */
@@ -392,20 +387,20 @@ sift_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		ExplainPropertyText("Score Filter", and_text(list_nth_node(List, cs->custom_exprs, 4), dctx), es);
 	if (ss->mode == SIFT_MODE_RANKED)
 	{
-		ExplainPropertyText("Order", order_text(ss, cs, dctx), es);
+		ExplainPropertyList("Sort Key", order_keys(ss, cs, dctx), es);
 		if (ss->k > 0)
-			ExplainPropertyInteger("Limit Hint", NULL, ss->k, es);
+			ExplainPropertyInteger("Candidate Limit Hint", NULL, ss->k, es);
 		if (ss->ties)
 			ExplainPropertyBool("Includes Ties", true, es);
 		if (DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_GROUP))->constvalue) != 0)
-			ExplainPropertyBool("Shared Floor", true, es);
+			ExplainPropertyBool("Shared Score Threshold", true, es);
 		if (ss->nattr > 0 || ss->semi != NIL)
-			ExplainPropertyInteger("Include Tests", NULL, ss->semi_done ? ss->nattr : ss->nattr + list_length(ss->semi), es);
+			ExplainPropertyInteger("Included-Column and Join Tests", NULL, ss->semi_done ? ss->nattr : ss->nattr + list_length(ss->semi), es);
 		if (ss->bitmap && gated(ss) && es->verbose)
 		{
-			ExplainPropertyFloat("Filter Mask From Matches", NULL, ss->gate, 0, es);
+			ExplainPropertyFloat("Filter Mask Match Threshold", NULL, ss->gate, 0, es);
 			if (!isinf(ss->gate_to))
-				ExplainPropertyFloat("Filter Mask Up To Matches", NULL, ss->gate_to, 0, es);
+				ExplainPropertyFloat("Filter Mask Match Cap", NULL, ss->gate_to, 0, es);
 		}
 	}
 	/* the counters of the index count the rows the policy hides too: the rows of the plan node are what the role may see */
@@ -430,20 +425,20 @@ sift_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		t.filter_exact += ss->filter ? ss->filter->exact_pages : 0;
 		t.filter_lossy += ss->filter ? ss->filter->lossy_pages : 0;
 	}
-	sift_explain_begin(&ln, es, "Scan");
+	sift_explain_begin(&ln, es, "Search Work");
 	sift_explain_int(&ln, "Index Searches", NULL, "index searches", ss->nsearches, SIFT_XI_KEEP);
 	if (ss->nkeys > 0)
 		sift_explain_int(&ln, "Key Passes", NULL, "key passes", ss->kpasses, SIFT_XI_KEEP);
-	sift_explain_int(&ln, "Superblocks", NULL, "superblocks", t.sb_scanned, SIFT_XI_KEEP);
+	sift_explain_int(&ln, "Superblocks Scanned", NULL, "superblocks", t.sb_scanned, SIFT_XI_KEEP);
 	if (ss->mode == SIFT_MODE_RANKED)
 	{
 		if (t.searches > 1)
-			sift_explain_int(&ln, "Ranker Searches", NULL, "ranker searches", t.searches, SIFT_XI_KEEP);
+			sift_explain_int(&ln, "Ranking Searches", NULL, "ranking searches", t.searches, SIFT_XI_KEEP);
 		sift_explain_int(&ln, "Blocks Scored", NULL, "blocks scored", t.blocks_scored, SIFT_XI_KEEP);
 		sift_explain_int(&ln, "Blocks Skipped", NULL, "skipped", t.blocks_skipped, SIFT_XI_SUB | SIFT_XI_KEEP);
 	}
 	if (ss->mode != SIFT_MODE_COUNT || t.candidates > 0)
-		sift_explain_int(&ln, "Candidates", NULL, "candidates", t.candidates, SIFT_XI_KEEP);
+		sift_explain_int(&ln, "Candidate Rows", NULL, "candidate rows", t.candidates, SIFT_XI_KEEP);
 	sift_explain_int(&ln, "Heap Checks", NULL, "heap checks", t.heap_checks, 0);
 	sift_explain_int(&ln, "Heap Pages", NULL, "heap pages", t.heap_pages, 0);
 	sift_explain_end(&ln);
@@ -451,8 +446,8 @@ sift_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	{
 		sift_explain_begin(&ln, es, "Filter Mask");
 		sift_explain_int(&ln, "Filter Superblocks", NULL, "superblocks", t.filter_sbs, SIFT_XI_KEEP);
-		sift_explain_int(&ln, "Filter Pages Exact", NULL, "exact pages", t.filter_exact, SIFT_XI_KEEP);
-		sift_explain_int(&ln, "Filter Pages Lossy", NULL, "lossy pages", t.filter_lossy, SIFT_XI_KEEP);
+		sift_explain_int(&ln, "Exact Filter Pages", NULL, "exact pages", t.filter_exact, SIFT_XI_KEEP);
+		sift_explain_int(&ln, "Lossy Filter Pages", NULL, "lossy pages", t.filter_lossy, SIFT_XI_KEEP);
 		sift_explain_end(&ln);
 	}
 }

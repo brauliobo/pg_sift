@@ -19,7 +19,7 @@ BEGIN
 	PERFORM set_config('sift.agg_force', 'on', true);
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN r := '0'; END IF;
-		IF l ~ '^\s*Filters: ' THEN r := (SELECT count(*) + 1 FROM regexp_matches(l, '\) AND \(', 'g'))::text; END IF;
+		IF l ~ '^\s*Pushed Filter: ' THEN r := (SELECT count(*) + 1 FROM regexp_matches(l, '\) AND \(', 'g'))::text; END IF;
 	END LOOP;
 	RETURN r;
 END $$;

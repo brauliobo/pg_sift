@@ -1,6 +1,6 @@
 -- A top-N of the scan (ORDER BY .. LIMIT, the latest rows of a tenant) over the pairs and the facts as the snapshot sees them: the rows of the write buffers, of the members whose pairs changed and
 -- of the facts deleted or moved, under the sort and the tie rule of the join. Every state of the pairs and of the facts, every shape of the sort (ties, mixed directions, an offset, an output the
--- sort does not read, a sort expression, a condition besides the tenant), md5 equal to the join and to stock PostgreSQL, and how the node read the scope (Scope Read).
+-- sort does not read, a sort expression, a condition besides the tenant), md5 equal to the join and to stock PostgreSQL, and how the node read the scope (Scope Source).
 -- The second half: an index whose scope keeps only some columns (cols(..)) answers a top-N whose output those columns give, and the join answers otherwise.
 CREATE EXTENSION pg_sift;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to

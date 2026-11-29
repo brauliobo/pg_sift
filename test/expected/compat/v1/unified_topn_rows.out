@@ -31,7 +31,7 @@ DECLARE line text; agg boolean := false; txt boolean := NOT fts;
 BEGIN
 	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 't') LOOP
 		agg := agg OR line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
-		txt := txt OR line LIKE '%Search: t_fts%';
+		txt := txt OR line LIKE '%Search Condition: t_fts%';
 	END LOOP;
 	RETURN agg AND txt AND rows_of(replace(q, '@T', 't')) = rows_of(replace(q, '@T', 'p'));
 END $$;
@@ -88,23 +88,25 @@ SELECT q, served(q, true) AS served FROM unnest(ARRAY[
 
 -- the plan lists the text index and the keys
 EXPLAIN (COSTS off) SELECT id, b FROM t WHERE memo @@> 'damaged' ORDER BY b DESC, id LIMIT 10;
-                QUERY PLAN                 
--------------------------------------------
+                     QUERY PLAN                      
+-----------------------------------------------------
  Limit
    ->  Custom Scan (Sift Ordered Scan)
          Index: t_col
-         Search: t_fts @@> 'damaged'::text
-         Top-N: b DESC, id (limit 10)
-(5 rows)
+         Search Condition: t_fts @@> 'damaged'::text
+         Sort Key: b DESC, id
+         Row Bound: 10
+(6 rows)
 
 EXPLAIN (COSTS off) SELECT id, a FROM t ORDER BY coalesce(a, 500) DESC, id LIMIT 7;
-                     QUERY PLAN                     
-----------------------------------------------------
+                 QUERY PLAN                  
+---------------------------------------------
  Limit
    ->  Custom Scan (Sift Ordered Scan)
          Index: t_col
-         Top-N: COALESCE(a, 500) DESC, id (limit 7)
-(4 rows)
+         Sort Key: COALESCE(a, 500) DESC, id
+         Row Bound: 7
+(5 rows)
 
 -- a float sum has one value at any number of workers
 SET parallel_setup_cost = 0;

@@ -18,7 +18,7 @@ CREATE FUNCTION kl_granules(q text) RETURNS int LANGUAGE plpgsql AS $$
 DECLARE l text; n int;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		n := coalesce(substring(l from '^\s*Granules: scanned=(\d+)')::int, n);
+		n := coalesce(substring(l from '^\s*Granules: (\d+) scanned')::int, n);
 	END LOOP;
 	RETURN n;
 END $$;

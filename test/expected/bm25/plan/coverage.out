@@ -17,8 +17,8 @@ EXPLAIN (COSTS OFF) SELECT id FROM pcm WHERE body @@> 'beta' ORDER BY sift.score
    ->  Custom Scan (Sift BM25 Search) on pcm
          Index: pcm_idx
          Query: 'beta'::text
-         Order: score DESC
-         Limit Hint: 3
+         Sort Key: score DESC
+         Candidate Limit Hint: 3
 (6 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM pcm WHERE body @@> 'beta 17';
@@ -84,7 +84,7 @@ CREATE FUNCTION limit_hint(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE j jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q INTO j;
-	RETURN QUERY SELECT v::text FROM jsonb_path_query(j, 'strict $.**."Limit Hint"') v;
+	RETURN QUERY SELECT v::text FROM jsonb_path_query(j, 'strict $.**."Candidate Limit Hint"') v;
 END $$;
 PREPARE lim(text, int8, int8) AS
 	SELECT id FROM pc WHERE body @@> $1 ORDER BY sift.score(ctid) DESC LIMIT $2 OFFSET $3;
@@ -121,7 +121,7 @@ EXPLAIN (COSTS OFF) EXECUTE lim('beta', 3, 2);
    ->  Custom Scan (Sift BM25 Search) on pc
          Index: pc_idx
          Query: $1
-         Order: score DESC
+         Sort Key: score DESC
 (5 rows)
 
 RESET plan_cache_mode;

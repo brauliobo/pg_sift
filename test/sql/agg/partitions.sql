@@ -80,7 +80,7 @@ BEGIN
 	scan := 'normal'; normal_scans := 0;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || stmt LOOP
 		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN scan := 'SiftAgg'; END IF;
-		IF l LIKE '%Partitions:%' THEN listed := array_length(string_to_array(l, ','), 1); END IF;
+		IF l LIKE '%Partitions Considered:%' THEN listed := array_length(string_to_array(l, ','), 1); END IF;
 		IF l ~ '(\d+) partitions removed' THEN removed := substring(l from '(\d+) partitions removed')::int; END IF;
 	END LOOP;
 	partitions_read := CASE WHEN scan = 'SiftAgg' THEN listed - removed END;
@@ -415,7 +415,7 @@ BEGIN
 	scan := 'normal'; key_filters := 0;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || stmt LOOP
 		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN scan := 'SiftAgg'; END IF;
-		IF l LIKE '%Partitions:%' THEN listed := array_length(string_to_array(l, ','), 1); END IF;
+		IF l LIKE '%Partitions Considered:%' THEN listed := array_length(string_to_array(l, ','), 1); END IF;
 		IF l ~ '(\d+) partitions removed' THEN removed := substring(l from '(\d+) partitions removed')::int; END IF;
 		IF l ~ '(\d+) key filters' THEN key_filters := substring(l from '(\d+) key filters')::int; END IF;
 	END LOOP;

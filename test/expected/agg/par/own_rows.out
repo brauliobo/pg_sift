@@ -91,10 +91,10 @@ EXPLAIN (COSTS OFF) SELECT s.name, count(*) FROM zev e JOIN LATERAL (SELECT name
    Workers Planned: 1
    ->  Parallel Custom Scan (Sift Aggregate)
          Index: zev_c
-         Pushed Aggregates: count(*)
-         Star Dimensions: 1
+         Strategy: Hashed
+         Aggregates: count(*)
          Lookup Joins: s (subquery)
-         Parallel Strategy: two-stage
+         Parallel Strategy: Partial aggregation and merge
          ->  Subquery Scan on s
                ->  Unique
                      ->  Sort
@@ -148,17 +148,18 @@ INSERT INTO pt SELECT i, i % 5, i FROM generate_series(1, 19999) i;
 CREATE INDEX pt_c ON pt USING sift_col (id, g, v);
 VACUUM (FREEZE, ANALYZE) pt;
 EXPLAIN (COSTS OFF) SELECT g, count(*), sum(v) FROM pt GROUP BY g;
-                   QUERY PLAN                   
-------------------------------------------------
+                        QUERY PLAN                        
+----------------------------------------------------------
  Gather
    Workers Planned: 1
    ->  Parallel Custom Scan (Sift Aggregate)
          Index: pt1_id_g_v_idx
-         Partitions: 2
-         Group Keys: g
-         Pushed Aggregates: count(*), sum(pt.v)
-         Parallel Strategy: two-stage
-(8 rows)
+         Partitions Considered: 2
+         Strategy: Hashed
+         Group Key: g
+         Aggregates: count(*), sum(pt.v)
+         Parallel Strategy: Partial aggregation and merge
+(9 rows)
 
 BEGIN;
 INSERT INTO pt VALUES (9000, 1, 9000);

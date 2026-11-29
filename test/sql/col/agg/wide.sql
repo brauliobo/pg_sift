@@ -43,7 +43,7 @@ CREATE FUNCTION wide_in_source(q text) RETURNS int LANGUAGE plpgsql AS $$
 DECLARE l text; n int := 0;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ '^\s*Filters: ' THEN n := array_length(regexp_split_to_array(l, '\) AND \('), 1); END IF;
+		IF l ~ '^\s*Pushed Filter: ' THEN n := array_length(regexp_split_to_array(l, '\) AND \('), 1); END IF;
 	END LOOP;
 	RETURN n;
 END $$;

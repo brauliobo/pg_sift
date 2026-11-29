@@ -46,7 +46,7 @@ DECLARE
 	j jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || q INTO j;
-	SELECT (n ->> 'Superblocks')::bigint, (n ->> 'Candidates')::bigint INTO sbs, candidates
+	SELECT (n ->> 'Superblocks Scanned')::bigint, (n ->> 'Candidate Rows')::bigint INTO sbs, candidates
 	FROM jsonb_path_query(j, 'strict $.**') n WHERE n ->> 'Custom Plan Provider' = 'Sift BM25 Search' LIMIT 1;
 END $$;
 CREATE FUNCTION scan_gaps(q text, tbl regclass, OUT flt text, OUT sbs bigint, OUT total bigint, OUT candidates bigint, OUT matching bigint) RETURNS SETOF record LANGUAGE plpgsql AS $$

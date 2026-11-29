@@ -258,7 +258,7 @@ DECLARE l text;
 BEGIN
 	SET LOCAL sift.enable_agg = on;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l LIKE '%Read Again%' THEN RETURN btrim(l); END IF;
+		IF l LIKE '%Rows Reread From Heap%' THEN RETURN btrim(l); END IF;
 	END LOOP;
 	RETURN NULL;
 END $$;

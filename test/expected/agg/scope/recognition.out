@@ -82,8 +82,8 @@ BEGIN
 		plan := plan || l || E'\n';
 	END LOOP;
 	IF plan ~ 'Scope Index: ' THEN
-		keys := substring(plan from 'Scope Keys: (\d+)');
-		RETURN 'scope read, ' || keys || ' keys' || CASE WHEN keys = '1' THEN '' ELSE ', ' || substring(plan from 'Scope Semantics: ([^\n]*)') END;
+		keys := substring(plan from 'Scope Key Count: (\d+)');
+		RETURN 'scope read, ' || keys || ' keys' || CASE WHEN keys = '1' THEN '' ELSE ', ' || substring(plan from 'Scope Row Matching: ([^\n]*)') END;
 	END IF;
 	SELECT regexp_replace(reason, '^.*the join runs as written \((.*)\)$', '\1') INTO r FROM sift.explain_why(q) WHERE arm = 'scope';
 	RETURN CASE WHEN r IS NOT NULL THEN 'join, ' || r WHEN plan ~ 'Lookup Joins' THEN 'join' WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'SiftAgg' ELSE 'normal plan' END;
@@ -124,12 +124,12 @@ SELECT name, label(q) AS plan, same(q) AS same_rows FROM forms ORDER BY name;
 ------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+-----------
  CTE                                      | scope read, 1 keys                                                                                                                                                                                           | t
  EXISTS                                   | scope read, 1 keys                                                                                                                                                                                           | t
- EXISTS, two keys                         | scope read, 2 keys, once                                                                                                                                                                                     | t
+ EXISTS, two keys                         | scope read, 2 keys, Once per member                                                                                                                                                                          | t
  IN                                       | scope read, 1 keys                                                                                                                                                                                           | t
- IN, ANY array                            | scope read, 3 keys, once                                                                                                                                                                                     | t
- IN, every key                            | scope read, 10 keys, once                                                                                                                                                                                    | t
- IN, three keys                           | scope read, 3 keys, once                                                                                                                                                                                     | t
- IN, two keys                             | scope read, 2 keys, once                                                                                                                                                                                     | t
+ IN, ANY array                            | scope read, 3 keys, Once per member                                                                                                                                                                          | t
+ IN, every key                            | scope read, 10 keys, Once per member                                                                                                                                                                         | t
+ IN, three keys                           | scope read, 3 keys, Once per member                                                                                                                                                                          | t
+ IN, two keys                             | scope read, 2 keys, Once per member                                                                                                                                                                          | t
  barrier view, IN                         | scope read, 1 keys                                                                                                                                                                                           | t
  barrier view, join                       | scope read, 1 keys                                                                                                                                                                                           | t
  function of ids                          | scope read, 1 keys                                                                                                                                                                                           | t
@@ -138,7 +138,7 @@ SELECT name, label(q) AS plan, same(q) AS same_rows FROM forms ORDER BY name;
  join                                     | scope read, 1 keys                                                                                                                                                                                           | t
  join, bigint key                         | scope read, 1 keys                                                                                                                                                                                           | t
  join, distinct count                     | scope read, 1 keys                                                                                                                                                                                           | t
- join, group by the key                   | scope read, 3 keys, per pair                                                                                                                                                                                 | t
+ join, group by the key                   | scope read, 3 keys, Once per matching key and member                                                                                                                                                         | t
  join, one key in a list                  | scope read, 1 keys                                                                                                                                                                                           | t
  join, other conditions of the facts      | scope read, 1 keys                                                                                                                                                                                           | t
  join, the key first                      | scope read, 1 keys                                                                                                                                                                                           | t
@@ -156,7 +156,7 @@ SELECT name, label(q) AS plan, same(q) AS same_rows FROM forms ORDER BY name;
  plain view                               | scope read, 1 keys                                                                                                                                                                                           | t
  through another join                     | join, the SiftAgg scan of "events" does not take its join to the scope relation of index events_col as a scope read                                                                                          | t
  top 5 ids                                | scope read, 1 keys                                                                                                                                                                                           | t
- two keys, a row for each pair            | scope read, 3 keys, per pair                                                                                                                                                                                 | t
+ two keys, a row for each pair            | scope read, 3 keys, Once per matching key and member                                                                                                                                                         | t
 (35 rows)
 
 -- the switch: with sift.agg_scope off nothing is taken out
@@ -178,12 +178,12 @@ SELECT count(*) > 0 AS members_in_two_keys FROM (SELECT dim_a_id FROM tenant_sco
 (1 row)
 
 SELECT name, run_of(q) AS run FROM forms WHERE name IN ('IN, two keys', 'IN, three keys', 'IN, ANY array', 'EXISTS, two keys') ORDER BY name;
-       name       |                       run                        
-------------------+--------------------------------------------------
- EXISTS, two keys | Read: scan of the facts (the members of the key)
- IN, ANY array    | Read: scan of the facts (the members of the key)
- IN, three keys   | Read: scan of the facts (the members of the key)
- IN, two keys     | Read: scan of the facts (the members of the key)
+       name       |      run      
+------------------+---------------
+ EXISTS, two keys | no scope read
+ IN, ANY array    | no scope read
+ IN, three keys   | no scope read
+ IN, two keys     | no scope read
 (4 rows)
 
 -- a parameter of a generic plan is a key the scan evaluates when it starts (agg_scope_param_keys); the custom plan has the constant
@@ -203,68 +203,68 @@ CREATE FUNCTION states(note text) RETURNS TABLE (state text, name text, run text
 $$;
 DELETE FROM tenant_scope WHERE dim_a_id = 10 AND tenant_id = 1;
 SELECT * FROM states('an ended pair');
-     state     |       name       |                       run                        | same_rows 
----------------+------------------+--------------------------------------------------+-----------
- an ended pair | EXISTS, two keys | Read: scan of the facts (the members of the key) | t
- an ended pair | IN               | Read: scan of the facts (the members of the key) | t
- an ended pair | IN, three keys   | Read: scan of the facts (the members of the key) | t
- an ended pair | barrier view, IN | Read: scan of the facts (the members of the key) | t
- an ended pair | join             | Read: scan of the facts (the members of the key) | t
- an ended pair | latest 5         | Read: ring                                       | t
- an ended pair | top 5 ids        | Read: scan of the facts (the members of the key) | t
+     state     |       name       |      run      | same_rows 
+---------------+------------------+---------------+-----------
+ an ended pair | EXISTS, two keys | no scope read | t
+ an ended pair | IN               | no scope read | t
+ an ended pair | IN, three keys   | no scope read | t
+ an ended pair | barrier view, IN | no scope read | t
+ an ended pair | join             | no scope read | t
+ an ended pair | latest 5         | no scope read | t
+ an ended pair | top 5 ids        | no scope read | t
 (7 rows)
 
 INSERT INTO tenant_scope VALUES (370, 3, NULL), (371, 2, NULL), (371, 5, NULL);
 SELECT * FROM states('inserted pairs');
-     state      |       name       |                       run                        | same_rows 
-----------------+------------------+--------------------------------------------------+-----------
- inserted pairs | EXISTS, two keys | Read: scan of the facts (the members of the key) | t
- inserted pairs | IN               | Read: scan of the facts (the members of the key) | t
- inserted pairs | IN, three keys   | Read: scan of the facts (the members of the key) | t
- inserted pairs | barrier view, IN | Read: scan of the facts (the members of the key) | t
- inserted pairs | join             | Read: scan of the facts (the members of the key) | t
- inserted pairs | latest 5         | Read: ring                                       | t
- inserted pairs | top 5 ids        | Read: scan of the facts (the members of the key) | t
+     state      |       name       |      run      | same_rows 
+----------------+------------------+---------------+-----------
+ inserted pairs | EXISTS, two keys | no scope read | t
+ inserted pairs | IN               | no scope read | t
+ inserted pairs | IN, three keys   | no scope read | t
+ inserted pairs | barrier view, IN | no scope read | t
+ inserted pairs | join             | no scope read | t
+ inserted pairs | latest 5         | no scope read | t
+ inserted pairs | top 5 ids        | no scope read | t
 (7 rows)
 
 UPDATE events SET dim_a_id = 371 WHERE id <= 40;
 SELECT * FROM states('facts of a member of two keys moved, write buffer');
-                       state                       |       name       |                       run                        | same_rows 
----------------------------------------------------+------------------+--------------------------------------------------+-----------
- facts of a member of two keys moved, write buffer | EXISTS, two keys | Read: scan of the facts (the members of the key) | t
- facts of a member of two keys moved, write buffer | IN               | Read: scan of the facts (the members of the key) | t
- facts of a member of two keys moved, write buffer | IN, three keys   | Read: scan of the facts (the members of the key) | t
- facts of a member of two keys moved, write buffer | barrier view, IN | Read: scan of the facts (the members of the key) | t
- facts of a member of two keys moved, write buffer | join             | Read: scan of the facts (the members of the key) | t
- facts of a member of two keys moved, write buffer | latest 5         | Read: ring                                       | t
- facts of a member of two keys moved, write buffer | top 5 ids        | Read: scan of the facts (the members of the key) | t
+                       state                       |       name       |      run      | same_rows 
+---------------------------------------------------+------------------+---------------+-----------
+ facts of a member of two keys moved, write buffer | EXISTS, two keys | no scope read | t
+ facts of a member of two keys moved, write buffer | IN               | no scope read | t
+ facts of a member of two keys moved, write buffer | IN, three keys   | no scope read | t
+ facts of a member of two keys moved, write buffer | barrier view, IN | no scope read | t
+ facts of a member of two keys moved, write buffer | join             | no scope read | t
+ facts of a member of two keys moved, write buffer | latest 5         | no scope read | t
+ facts of a member of two keys moved, write buffer | top 5 ids        | no scope read | t
 (7 rows)
 
 DELETE FROM tenant_scope WHERE dim_a_id = 20;
 SELECT * FROM states('every pair of a member ended');
-            state             |       name       |                       run                        | same_rows 
-------------------------------+------------------+--------------------------------------------------+-----------
- every pair of a member ended | EXISTS, two keys | Read: scan of the facts (the members of the key) | t
- every pair of a member ended | IN               | Read: scan of the facts (the members of the key) | t
- every pair of a member ended | IN, three keys   | Read: scan of the facts (the members of the key) | t
- every pair of a member ended | barrier view, IN | Read: scan of the facts (the members of the key) | t
- every pair of a member ended | join             | Read: scan of the facts (the members of the key) | t
- every pair of a member ended | latest 5         | Read: ring                                       | t
- every pair of a member ended | top 5 ids        | Read: scan of the facts (the members of the key) | t
+            state             |       name       |      run      | same_rows 
+------------------------------+------------------+---------------+-----------
+ every pair of a member ended | EXISTS, two keys | no scope read | t
+ every pair of a member ended | IN               | no scope read | t
+ every pair of a member ended | IN, three keys   | no scope read | t
+ every pair of a member ended | barrier view, IN | no scope read | t
+ every pair of a member ended | join             | no scope read | t
+ every pair of a member ended | latest 5         | no scope read | t
+ every pair of a member ended | top 5 ids        | no scope read | t
 (7 rows)
 
 -- a rebuild folds the changed pairs into the summary
 REINDEX INDEX events_col;
 SELECT * FROM states('rebuilt');
-  state  |       name       |                       run                        | same_rows 
----------+------------------+--------------------------------------------------+-----------
- rebuilt | EXISTS, two keys | Read: scan of the facts (the members of the key) | t
- rebuilt | IN               | Read: scan of the facts (the members of the key) | t
- rebuilt | IN, three keys   | Read: scan of the facts (the members of the key) | t
- rebuilt | barrier view, IN | Read: scan of the facts (the members of the key) | t
- rebuilt | join             | Read: scan of the facts (the members of the key) | t
- rebuilt | latest 5         | Read: ring                                       | t
- rebuilt | top 5 ids        | Read: scan of the facts (the members of the key) | t
+  state  |       name       |      run      | same_rows 
+---------+------------------+---------------+-----------
+ rebuilt | EXISTS, two keys | no scope read | t
+ rebuilt | IN               | no scope read | t
+ rebuilt | IN, three keys   | no scope read | t
+ rebuilt | barrier view, IN | no scope read | t
+ rebuilt | join             | no scope read | t
+ rebuilt | latest 5         | no scope read | t
+ rebuilt | top 5 ids        | no scope read | t
 (7 rows)
 
 DROP FUNCTION label(text), rows_md5(text), same(text), run_of(text), states(text);

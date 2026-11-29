@@ -29,14 +29,15 @@ INSERT INTO v SELECT 7000 + g, 6 + g % 2, 6 + g % 2, 1, 0.01, 0.01, CASE g % 2 W
 CREATE INDEX v_col ON v USING sift_col (id, g6, g200, a, b, c, i4, i2, d, e);
 VACUUM (ANALYZE) v;
 EXPLAIN (COSTS OFF) SELECT g6, sum(a * (1 - b) * (1 + c)) FROM v WHERE id <= 6000 GROUP BY g6;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: v_col
-   Filters: (id <= 6000)
-   Group Keys: g6
-   Pushed Aggregates: sum(((v.a * ('1'::numeric - v.b)) * ('1'::numeric + v.c)))
-(5 rows)
+   Pushed Filter: (id <= 6000)
+   Strategy: Hashed
+   Group Key: g6
+   Aggregates: sum(((v.a * ('1'::numeric - v.b)) * ('1'::numeric + v.c)))
+(6 rows)
 
 CREATE FUNCTION same(q text) RETURNS boolean LANGUAGE sql AS $$ SELECT sift_helpers.agg_rows_as_json_equal(q) $$;
 -- the rows are compared as JSON text: the digits and the display scale of every sum, a NaN included

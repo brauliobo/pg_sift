@@ -2,7 +2,7 @@
 -- grouped by the derived key of each pair, and the node runs the join as written where the reader refuses the units or the join costs less (agg/plan_scope.c, agg/scope.c). The key is the column
 -- of the scope relation, of its type (int2, int4, int8): the derived leaf is an int8 that holds the stored key, so a key column of the narrower types is read exactly. Table-driven: every form
 -- (extra group keys, HAVING, ORDER BY the key, a top-N over the groups, a list of keys, count(DISTINCT), no group) by each key type, in each state of the pairs and the events (clean, buffered
--- rows, pairs inserted, ended and moved, promoted); each is md5 equal to the join under sift.agg_scope = off and to the normal plan, says how it was planned (Scope Keys, Scope Group Key) and what the
+-- rows, pairs inserted, ended and moved, promoted); each is md5 equal to the join under sift.agg_scope = off and to the normal plan, says how it was planned (Scope Key Count, Scope Group Key) and what the
 -- group column's type is. The refusals say their reason (sift.explain_why, slug scope).
 CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
@@ -52,7 +52,7 @@ BEGIN
 	RETURN r;
 END $$;
 
--- what a statement did: the plan's scope lines (Scope Keys, Scope Group Key, the fallback the node ran the join for), whether its rows are those of the join (sift.agg_scope = off) and of the
+-- what a statement did: the plan's scope lines (Scope Key Count, Scope Group Key, the fallback the node ran the join for), whether its rows are those of the join (sift.agg_scope = off) and of the
 -- normal plan (sift.enable_agg = off), and the type of its first column
 CREATE FUNCTION gk(q text, OUT planned text, OUT same boolean, OUT col_type text) LANGUAGE plpgsql AS $$
 DECLARE

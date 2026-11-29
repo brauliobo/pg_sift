@@ -16,22 +16,24 @@ ANALYZE kinds;
 \ir test/common/sql/agg/check_query.sql
 \set ECHO none
 EXPLAIN (COSTS OFF) SELECT g, count(*) FROM ser CROSS JOIN LATERAL generate_series(1, ser.n) g GROUP BY 1;
-            QUERY PLAN             
------------------------------------
+              QUERY PLAN              
+--------------------------------------
  Custom Scan (Sift Aggregate)
    Index: ser_col
-   Pushed Aggregates: count(*)
-   Series: lateral generate_series
-(4 rows)
+   Strategy: Hashed
+   Aggregates: count(*)
+   Expansion: Lateral generate_series
+(5 rows)
 
 EXPLAIN (COSTS OFF) SELECT g, count(ser.id) FROM ser LEFT JOIN LATERAL generate_series(1, ser.n) g ON true GROUP BY 1;
-               QUERY PLAN               
-----------------------------------------
+                QUERY PLAN                 
+-------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: ser_col
-   Pushed Aggregates: count(ser.id)
-   Series: left lateral generate_series
-(4 rows)
+   Strategy: Hashed
+   Aggregates: count(ser.id)
+   Expansion: Left lateral generate_series
+(5 rows)
 
 CREATE TABLE ser_q (n serial, q text);
 INSERT INTO ser_q (q) VALUES

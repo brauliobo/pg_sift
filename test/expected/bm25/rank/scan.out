@@ -167,8 +167,8 @@ EXPLAIN (COSTS OFF) SELECT id, sift.score(ctid) FROM r WHERE body @@> 'quick fox
    ->  Custom Scan (Sift BM25 Search) on r
          Index: r_idx
          Query: 'quick fox'::text
-         Order: score DESC
-         Limit Hint: 5
+         Sort Key: score DESC
+         Candidate Limit Hint: 5
 (6 rows)
 
 EXPLAIN (COSTS OFF) SELECT id FROM r WHERE body @@> 'quick fox' AND grp = 1 ORDER BY sift.score(ctid) DESC LIMIT 5;
@@ -178,8 +178,8 @@ EXPLAIN (COSTS OFF) SELECT id FROM r WHERE body @@> 'quick fox' AND grp = 1 ORDE
    ->  Custom Scan (Sift BM25 Search) on r
          Index: r_idx
          Query: 'quick fox'::text
-         Order: score DESC
-         Limit Hint: 5
+         Sort Key: score DESC
+         Candidate Limit Hint: 5
 (6 rows)
 
 SET sift.enable_scan = off;
@@ -383,7 +383,7 @@ CREATE INDEX big_idx ON big USING sift (body);
 RESET client_min_messages;
 ANALYZE big;
 SELECT j -> 'Index Searches' AS searches, (j ->> 'Blocks Scored')::int > 0 AS scored, (j ->> 'Blocks Skipped')::int > 0 AS skipped,
-	(j ->> 'Candidates')::int < 1000 AS few_candidates
+	(j ->> 'Candidate Rows')::int < 1000 AS few_candidates
 FROM (SELECT sift_scan_node('SELECT id FROM big WHERE body @@> ''beta'' ORDER BY sift.score(ctid) DESC LIMIT 3') AS j) t;
  searches | scored | skipped | few_candidates 
 ----------+--------+---------+----------------

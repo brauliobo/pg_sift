@@ -117,7 +117,7 @@ BEGIN
 			bad := bad + 1;
 			RAISE WARNING 'DIFFERENT % %', phase, q;
 		END IF;
-		surprises := surprises + ((pl LIKE '%Scope Read: summary%') <> ((win.label NOT IN ('open end', 'open start') OR sh.n = 5) AND NOT (edited AND sh.n = 5)))::int;
+		surprises := surprises + ((pl LIKE '%Scope Source: Stored summary%') <> ((win.label NOT IN ('open end', 'open start') OR sh.n = 5) AND NOT (edited AND sh.n = 5)))::int;
 	END LOOP;
 	INSERT INTO w_result VALUES (phase, n, bad, surprises);
 END $$;

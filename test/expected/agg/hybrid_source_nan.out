@@ -37,7 +37,7 @@ BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		IF line LIKE '%Custom Scan (Sift Hybrid Aggregate)%' THEN node := 'hybrid'; END IF;
-		IF line LIKE '%Heap Rows: true%' THEN heap := ' point'; END IF;
+		IF line LIKE '%Read Heap Rows Directly: true%' THEN heap := ' point'; END IF;
 	END LOOP;
 	RETURN node || heap;
 END $$;

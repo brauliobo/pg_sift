@@ -163,7 +163,7 @@ CREATE FUNCTION key_lines(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Group Keys' THEN RETURN NEXT trim(l); END IF;
+		IF l ~ 'Group Key' THEN RETURN NEXT trim(l); END IF;
 	END LOOP;
 END $$;
 SELECT * FROM key_lines(report('NULL::date AS bucket_date', 'category, bucket_date'));
@@ -311,7 +311,7 @@ CREATE FUNCTION plan_lines(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ '(Group Keys|Cell Keys|Seq Scan|Values Scan)' THEN RETURN NEXT trim(l); END IF;
+		IF l ~ '(Group Key|Intermediate Group Key|Seq Scan|Values Scan)' THEN RETURN NEXT trim(l); END IF;
 	END LOOP;
 END $$;
 SELECT * FROM plan_lines(report('TABLE buckets', 'm.kind IS NOT DISTINCT FROM sp.kind', 'category, sp.label', 'LEFT JOIN'));
@@ -461,7 +461,7 @@ CREATE FUNCTION plan_lines(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ '(Group Keys|Cell Keys|Seq Scan|Values Scan|Grouping)' THEN RETURN NEXT trim(l); END IF;
+		IF l ~ '(Group Key|Intermediate Group Key|Seq Scan|Values Scan|Grouping)' THEN RETURN NEXT trim(l); END IF;
 	END LOOP;
 END $$;
 SELECT * FROM plan_lines(report('TABLE buckets', 'm.kind IS NOT DISTINCT FROM sp.kind', 'GROUPING SETS ((category, sp.label), (sp.label))', 'LEFT JOIN'));

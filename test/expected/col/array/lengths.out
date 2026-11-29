@@ -148,22 +148,24 @@ SELECT chk($q$SELECT e AS k, count(*) AS c FROM al, unnest(ta) e WHERE array_len
 
 -- the lanes are what the scan reads: the filter names cardinality, not the array
 EXPLAIN (COSTS OFF) SELECT count(*) FROM al WHERE ia IS NOT NULL AND cardinality(ia) > 0;
-                      QUERY PLAN                       
--------------------------------------------------------
+                         QUERY PLAN                          
+-------------------------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: al_col
-   Filters: (ia IS NOT NULL) AND (cardinality(ia) > 0)
-   Pushed Aggregates: count(*)
-(4 rows)
+   Pushed Filter: (ia IS NOT NULL) AND (cardinality(ia) > 0)
+   Strategy: Plain
+   Aggregates: count(*)
+(5 rows)
 
 EXPLAIN (COSTS OFF) SELECT grp, avg(cardinality(ta)), max(array_length(ma, 1)) FROM al GROUP BY grp;
-                                QUERY PLAN                                 
----------------------------------------------------------------------------
+                             QUERY PLAN                             
+--------------------------------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: al_col
-   Group Keys: grp
-   Pushed Aggregates: avg(cardinality(al.ta)), max(array_length(al.ma, 1))
-(4 rows)
+   Strategy: Hashed
+   Group Key: grp
+   Aggregates: avg(cardinality(al.ta)), max(array_length(al.ma, 1))
+(5 rows)
 
 -- a generic plan reads the dimension and the bound from parameters
 PREPARE g(int, int) AS SELECT count(*) FROM al WHERE array_length(ma, $1) > $2;
@@ -365,27 +367,29 @@ SELECT sift.col_verify('al_col', true);
 
 SET max_parallel_workers_per_gather = 2;
 EXPLAIN (COSTS OFF) SELECT count(*) FROM al WHERE ia IS NOT NULL AND cardinality(ia) > 0;
-                         QUERY PLAN                          
--------------------------------------------------------------
+                            QUERY PLAN                             
+-------------------------------------------------------------------
  Gather
    Workers Planned: 2
    ->  Parallel Custom Scan (Sift Aggregate)
          Index: al_col
-         Filters: (ia IS NOT NULL) AND (cardinality(ia) > 0)
-         Pushed Aggregates: count(*)
-         Parallel Strategy: two-stage
-(7 rows)
+         Pushed Filter: (ia IS NOT NULL) AND (cardinality(ia) > 0)
+         Strategy: Plain
+         Aggregates: count(*)
+         Parallel Strategy: Partial aggregation and merge
+(8 rows)
 
 RESET sift.test_agg_par_min_rows;
 SET max_parallel_workers_per_gather = 0;
 EXPLAIN (COSTS OFF) SELECT count(*) FROM al WHERE ia IS NOT NULL AND cardinality(ia) > 0;
-                      QUERY PLAN                       
--------------------------------------------------------
+                         QUERY PLAN                          
+-------------------------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: al_col
-   Filters: (ia IS NOT NULL) AND (cardinality(ia) > 0)
-   Pushed Aggregates: count(*)
-(4 rows)
+   Pushed Filter: (ia IS NOT NULL) AND (cardinality(ia) > 0)
+   Strategy: Plain
+   Aggregates: count(*)
+(5 rows)
 
 SELECT * FROM shapes('off');
          shape         |  result   

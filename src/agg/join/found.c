@@ -251,10 +251,10 @@ sift_agg_found_explain(const SiftAggFoundStats *s, ExplainState *es)
 {
 	if (s->proofs > 0)
 	{
-		ExplainPropertyInteger("Found Proofs", NULL, s->proofs, es);
-		ExplainPropertyInteger("Found Keys Outside The Proof", NULL, (int64) s->keys, es);
+		ExplainPropertyInteger("Lookup Existence Proofs", NULL, s->proofs, es);
+		ExplainPropertyInteger("Lookup Keys Requiring Verification", NULL, (int64) s->keys, es);
 		ExplainPropertyInteger("Parent Heap Fetches", NULL, (int64) s->probes, es);
 	}
 	if (s->why != NULL)
-		ExplainPropertyText("Found Fallback", s->why, es);
+		ExplainPropertyText("Lookup Proof Fallback", s->why, es);
 }

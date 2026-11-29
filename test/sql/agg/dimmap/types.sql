@@ -1,4 +1,4 @@
--- The Dimension Cache for every kind of column of the parent: an int2, int4, int8, date, timestamp, boolean, text (dictionary), numeric and an expression leaf of its sift_col
+-- The Lookup Cache for every kind of column of the parent: an int2, int4, int8, date, timestamp, boolean, text (dictionary), numeric and an expression leaf of its sift_col
 -- index, joined by a child whose own filter and group keys are leaves of the child's sift_col index. For each kind, whether the join is served by a cached table ('new map'
 -- built by the statement, 'shared map' built by an earlier one) or reads the rows of the parent ('rows'), and how many heap fetches it made, before and after writes to the
 -- parent and to the child, serial and with workers, without and with a connection of the child to the parent's journal: only a journaled parent is kept
@@ -33,8 +33,8 @@ DECLARE l text; BEGIN
 	PERFORM set_config('sift.enable_agg', 'true', true);
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || sql LOOP
 		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN served := 'rows'; END IF;
-		IF l ~ 'Dimension Cache: [1-9]\d* hit' THEN served := 'shared map'; END IF;
-		IF l ~ 'Dimension Cache: \d+ hit, [1-9]\d* built' THEN served := 'new map'; END IF;
+		IF l ~ 'Lookup Cache: [1-9]\d* hit' THEN served := 'shared map'; END IF;
+		IF l ~ 'Lookup Cache: \d+ hit, [1-9]\d* built' THEN served := 'new map'; END IF;
 		IF l ~ '\d+ heap fetches' THEN heap_fetches := substring(l from '(\d+) heap fetches')::int; END IF;
 	END LOOP;
 END $$;

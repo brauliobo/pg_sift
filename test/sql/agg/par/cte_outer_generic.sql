@@ -1,4 +1,4 @@
--- Generic aggregates referencing columns of a preserved outer-join side (including a pulled-up CTE with an outer join and COALESCE key, and a materialized CTE) must deparse their Serial Because reason against the query range table without a bogus varno error.
+-- Generic aggregates referencing columns of a preserved outer-join side (including a pulled-up CTE with an outer join and COALESCE key, and a materialized CTE) must deparse their Parallel Restriction reason against the query range table without a bogus varno error.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 
@@ -76,12 +76,12 @@ SELECT
 		GROUP BY f.kind ORDER BY 1
 	$q$) AS cte_oj_mat_fact;
 
--- Verify Serial Because deparses a generic aggregate over a preserved dimension column cleanly
+-- Verify Parallel Restriction deparses a generic aggregate over a preserved dimension column cleanly
 CREATE FUNCTION serial_reason(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (VERBOSE, COSTS OFF) ' || q LOOP
-		IF l LIKE '%Serial Because:%' THEN RETURN btrim(l); END IF;
+		IF l LIKE '%Parallel Restriction:%' THEN RETURN btrim(l); END IF;
 	END LOOP;
 	RETURN 'none';
 END $$;

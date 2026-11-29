@@ -16,7 +16,7 @@ CREATE TABLE ents (id int PRIMARY KEY, grp int);
 INSERT INTO ents SELECT i, i % 3 FROM generate_series(1, 3000) i;
 VACUUM (FREEZE, ANALYZE) ev, ents;
 
--- the granules a query reads (Granules: scanned=N; none read when the line is missing), whether the scan answered it, and the rows it differs by from the plan without the scan
+-- the granules a query reads (Granules: N scanned; none read when the line is missing), whether the scan answered it, and the rows it differs by from the plan without the scan
 CREATE FUNCTION granules(q text, pushed OUT bool, n OUT int) LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
@@ -24,7 +24,7 @@ BEGIN
   n := 0;
   FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) ' || q LOOP
     pushed := pushed OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
-    n := n + coalesce(substring(l from 'Granules: scanned=(\d+)')::int, 0);
+    n := n + coalesce(substring(l from 'Granules: (\d+) scanned')::int, 0);
   END LOOP;
 END $$;
 -- `units` compares the granules of q with those of `narrow`, the list of the values the sets have in common: the same when the zone test intersects the sets

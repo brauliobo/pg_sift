@@ -91,7 +91,7 @@ same_answer() { # INDEX KIND: the index answers as the heap does
 }
 stored() { # INDEX: the scope is read from the summary the build filled and stamped, not from the join
 	sift_explain=$(sql cl "SET sift.enable_agg = on" "SET max_parallel_workers_per_gather = 0" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) SELECT count(*), sum(v) FROM t e WHERE e.m IN (SELECT m FROM $PT WHERE t = 5)")
-	grep -q "Index: $1" <<<"$sift_explain" && grep -q 'Scope Read: summary' <<<"$sift_explain"
+	grep -q "Index: $1" <<<"$sift_explain" && grep -q 'Scope Source: Stored summary' <<<"$sift_explain"
 }
 journal_whole() { # the journal of pairs2 made by the build: valid, ready, and the heap's rows are in it
 	local j

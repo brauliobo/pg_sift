@@ -6,7 +6,7 @@ step s2b: BEGIN ISOLATION LEVEL SERIALIZABLE;
 step s1plan: SELECT iso_ss_read() AS scope_read;
 scope_read
 ----------
-join      
+Join      
 (1 row)
 
 step s1r: SELECT sum(s) FROM (SELECT date_trunc('month', e.at::timestamp), sum(e.amount) s FROM iso_ss e JOIN iso_ss_pr p ON p.entity_id = e.entity_id WHERE p.parent_id = 2 GROUP BY 1) m;

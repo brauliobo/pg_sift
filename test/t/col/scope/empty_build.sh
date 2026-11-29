@@ -19,14 +19,14 @@ sql eb "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" \
 	"CREATE INDEX ce_col ON ce USING sift_col (id, m, d, v) WITH (scope = 't: m -> cp(m, t) max_multiplicity(8)')" >/dev/null || bail "setup failed"
 
 JOIN="SELECT count(*), sum(v) FROM ce e JOIN cp p ON p.m = e.m WHERE p.t = 5"
-why() { sql eb "SET max_parallel_workers_per_gather = 0" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) $JOIN" | sed -n 's/^ *Scope Read: //p' | grep . || echo "no scope read"; }
+why() { sql eb "SET max_parallel_workers_per_gather = 0" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) $JOIN" | sed -n 's/^ *Scope Source: //p' | grep . || echo "no scope read"; }
 same() { [[ $(sql eb "$JOIN" | tail -n 1) == $(sql eb "SET sift.enable_agg = off" "$JOIN" | tail -n 1) ]]; }
 
-check "on an empty table the read is from the summary ($(why))" test "$(why)" == summary
+check "on an empty table the read is from the summary ($(why))" test "$(why)" == "Stored summary"
 sql eb "INSERT INTO ce SELECT i, 1 + (i * 7919) % 210, timestamptz '2026-01-01' + (i % 300) * interval '1 day', i % 10, 'x' FROM generate_series(1, 30000) i" "VACUUM ce" >/dev/null
 check "... and its answer is the join's once rows arrive" same
 sql eb "VACUUM ce" "SELECT sift.maintain('ce_col')" >/dev/null
-check "once its rows are parts the reads are from the summary, with no refill ($(why))" test "$(why)" == summary
+check "once its rows are parts the reads are from the summary, with no refill ($(why))" test "$(why)" == "Stored summary"
 check "... with the same answer as the join" same
 check "... and the index verifies" test -z "$(sql eb "SELECT sift.col_verify('ce_col', true)" 2>&1 | grep -v '^$')"
 finish

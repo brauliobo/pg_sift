@@ -26,7 +26,7 @@ END $$;
 -- q names the table @T: its answer on the table of the test and on its heap twin (@T || 'h')
 CREATE FUNCTION chk(tbl text, q text) RETURNS text LANGUAGE sql AS $$
 	SELECT CASE WHEN answer(replace(q, '@T', tbl)) = answer(replace(q, '@T', tbl || 'h')) THEN 'same' ELSE 'DIFF' END || ' ' ||
-		   CASE WHEN counter(replace(q, '@T', tbl), 'preagg=(\d+)') > 0 THEN 'preagg' ELSE 'scan' END $$;
+		   CASE WHEN counter(replace(q, '@T', tbl), '(\d+) answered from stored aggregates') > 0 THEN 'preagg' ELSE 'scan' END $$;
 CREATE PROCEDURE apply(tbl text, sql text) LANGUAGE plpgsql AS $$
 BEGIN
 	EXECUTE replace(sql, '@T', tbl);
@@ -88,7 +88,7 @@ SELECT 'delete 0.4%' AS churn, * FROM checks('tt');
  delete 0.4% | value test | same scan
 (8 rows)
 
-SELECT counter('SELECT g, count(*), sum(v) FROM tt GROUP BY g', 'preagg_delta=(\d+)') > 0 AS corrected_for_dead_rows;
+SELECT counter('SELECT g, count(*), sum(v) FROM tt GROUP BY g', '(\d+) corrected for dead rows') > 0 AS corrected_for_dead_rows;
  corrected_for_dead_rows 
 -------------------------
  t
@@ -369,7 +369,7 @@ SET random_page_cost = 1000;
 CREATE FUNCTION par(q text) RETURNS text LANGUAGE sql AS $$
 	SELECT CASE WHEN answer(replace(q, '@T', 'pc')) = answer(replace(q, '@T', 'pch')) THEN 'same' ELSE 'DIFF' END || ' ' ||
 		   CASE WHEN counter(replace(q, '@T', 'pc'), 'Workers Launched: (\d+)') > 0 THEN 'workers' ELSE 'serial' END || ' ' ||
-		   CASE WHEN counter(replace(q, '@T', 'pc'), 'preagg=(\d+)') > 0 THEN 'preagg' ELSE 'scan' END $$;
+		   CASE WHEN counter(replace(q, '@T', 'pc'), '(\d+) answered from stored aggregates') > 0 THEN 'preagg' ELSE 'scan' END $$;
 CREATE FUNCTION pars() RETURNS TABLE (label text, result text) LANGUAGE sql AS $$
 	VALUES ('grouped', par('SELECT g, count(*), sum(v), sum(n), min(v), max(v) FROM @T GROUP BY g')),
 		   ('global', par('SELECT count(*), sum(v), sum(n) FROM @T')),
@@ -405,7 +405,7 @@ SELECT 'delete, vacuumed' AS churn, * FROM pars();
  delete, vacuumed | distinct scans | same workers scan
 (4 rows)
 
-SELECT counter('SELECT g, count(*), sum(v) FROM pc GROUP BY g', 'preagg_delta=(\d+)') > 0 AS corrected_for_dead_rows;
+SELECT counter('SELECT g, count(*), sum(v) FROM pc GROUP BY g', '(\d+) corrected for dead rows') > 0 AS corrected_for_dead_rows;
  corrected_for_dead_rows 
 -------------------------
  t

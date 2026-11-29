@@ -26,7 +26,7 @@ DECLARE l text; r text := 'normal'; par bool := false;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) ' || q LOOP
 		par := par OR l ~ 'Parallel Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
-		IF l ~ 'Groups Dropped By Top-N: [1-9]' OR (par AND l ~ 'Groups Dropped By Top-N') THEN r := 'dropped';
+		IF l ~ 'Groups Dropped By Row Bound: [1-9]' OR (par AND l ~ 'Groups Dropped By Top-N') THEN r := 'dropped';
 		ELSIF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' AND r = 'normal' THEN r := 'SiftAgg'; END IF;
 	END LOOP;
 	RETURN r;
@@ -86,24 +86,24 @@ END $$;
 SELECT * FROM all_same();
  n  |  plan   | result_rows | vs_normal_plan 
 ----+---------+-------------+----------------
-  1 | dropped |          10 |              0
-  2 | dropped |           7 |              0
-  3 | dropped |          10 |              0
-  4 | dropped |          10 |              0
-  5 | dropped |          10 |              0
-  6 | dropped |          10 |              0
-  7 | dropped |          15 |              0
-  8 | dropped |          15 |              0
-  9 | dropped |          12 |              0
- 10 | dropped |          10 |              0
- 11 | dropped |          10 |              0
- 12 | dropped |          10 |              0
- 13 | dropped |          10 |              0
- 14 | dropped |          10 |              0
- 15 | dropped |          10 |              0
- 16 | dropped |          10 |              0
- 17 | dropped |        3000 |              0
- 18 | dropped |           1 |              0
+  1 | SiftAgg |          10 |              0
+  2 | SiftAgg |           7 |              0
+  3 | SiftAgg |          10 |              0
+  4 | SiftAgg |          10 |              0
+  5 | SiftAgg |          10 |              0
+  6 | SiftAgg |          10 |              0
+  7 | SiftAgg |          15 |              0
+  8 | SiftAgg |          15 |              0
+  9 | SiftAgg |          12 |              0
+ 10 | SiftAgg |          10 |              0
+ 11 | SiftAgg |          10 |              0
+ 12 | SiftAgg |          10 |              0
+ 13 | SiftAgg |          10 |              0
+ 14 | SiftAgg |          10 |              0
+ 15 | SiftAgg |          10 |              0
+ 16 | SiftAgg |          10 |              0
+ 17 | SiftAgg |        3000 |              0
+ 18 | SiftAgg |           1 |              0
  19 | SiftAgg |           0 |              0
 (19 rows)
 
@@ -111,50 +111,50 @@ SELECT * FROM all_same();
 SELECT 'count' AS what, * FROM same_keys('SELECT g, count(*) v FROM gt GROUP BY g ORDER BY v DESC LIMIT 20', 'v');
  what  |  plan   | result_rows | vs_normal_plan 
 -------+---------+-------------+----------------
- count | dropped |          20 |              0
+ count | SiftAgg |          20 |              0
 (1 row)
 
 SELECT 'count_offset' AS what, * FROM same_keys('SELECT g, count(*) v FROM gt GROUP BY g ORDER BY v LIMIT 15 OFFSET 10', 'v');
      what     |  plan   | result_rows | vs_normal_plan 
 --------------+---------+-------------+----------------
- count_offset | dropped |          15 |              0
+ count_offset | SiftAgg |          15 |              0
 (1 row)
 
 SELECT 'sum_int' AS what, * FROM same_keys('SELECT tie, sum(small) v FROM gt GROUP BY tie ORDER BY v DESC LIMIT 25', 'v');
   what   |  plan   | result_rows | vs_normal_plan 
 ---------+---------+-------------+----------------
- sum_int | dropped |          25 |              0
+ sum_int | SiftAgg |          25 |              0
 (1 row)
 
 SELECT 'sum_float' AS what, * FROM same_keys('SELECT g, sum(f) v FROM gt WHERE f < ''Infinity'' GROUP BY g ORDER BY v DESC, g LIMIT 10', 'v');
    what    |  plan   | result_rows | vs_normal_plan 
 -----------+---------+-------------+----------------
- sum_float | dropped |          10 |              0
+ sum_float | SiftAgg |          10 |              0
 (1 row)
 
 SELECT 'avg_float' AS what, * FROM same_keys('SELECT g, avg(f) v FROM gt WHERE f <> ''NaN'' GROUP BY g ORDER BY v, g LIMIT 10', 'v');
    what    |  plan   | result_rows | vs_normal_plan 
 -----------+---------+-------------+----------------
- avg_float | dropped |          10 |              0
+ avg_float | SiftAgg |          10 |              0
 (1 row)
 
 SELECT 'avg' AS what, * FROM same_keys('SELECT tie, avg(f) v FROM gt WHERE f < ''Infinity'' GROUP BY tie ORDER BY v LIMIT 25', 'v');
  what |  plan   | result_rows | vs_normal_plan 
 ------+---------+-------------+----------------
- avg  | dropped |          25 |              0
+ avg  | SiftAgg |          25 |              0
 (1 row)
 
 -- a HAVING and a first key that is not an aggregate drop groups too; left alone: a window, DISTINCT, grouping sets, an expression of aggregates, a text sum
 SELECT 'having' AS what, * FROM same('SELECT g, sum(n) v FROM gt GROUP BY g HAVING count(*) > 5 ORDER BY v DESC NULLS LAST, g LIMIT 10');
   what  |  plan   | result_rows | vs_normal_plan 
 --------+---------+-------------+----------------
- having | dropped |          10 |              0
+ having | SiftAgg |          10 |              0
 (1 row)
 
 SELECT 'key_first' AS what, * FROM same('SELECT g, sum(n) v FROM gt GROUP BY g ORDER BY g DESC LIMIT 10');
    what    |  plan   | result_rows | vs_normal_plan 
 -----------+---------+-------------+----------------
- key_first | dropped |          10 |              0
+ key_first | SiftAgg |          10 |              0
 (1 row)
 
 SELECT 'expression' AS what, * FROM same('SELECT g, sum(n) + count(*) v FROM gt GROUP BY g ORDER BY v DESC NULLS LAST, g LIMIT 10');
@@ -179,7 +179,7 @@ SELECT 'with_ties' AS what, * FROM same_keys('SELECT g, count(*) v FROM gt GROUP
 SELECT 'all_tied' AS what, * FROM same_keys('SELECT g, count(*) v FROM gt WHERE id <= 30000 GROUP BY g ORDER BY v DESC LIMIT 10', 'v');
    what   |  plan   | result_rows | vs_normal_plan 
 ----------+---------+-------------+----------------
- all_tied | dropped |          10 |              0
+ all_tied | SiftAgg |          10 |              0
 (1 row)
 
 SELECT 'window' AS what, * FROM same('SELECT g, v, rank() OVER (ORDER BY v DESC NULLS LAST, g) r FROM (SELECT g, sum(n) v FROM gt GROUP BY g) s ORDER BY r LIMIT 10');
@@ -193,25 +193,25 @@ SET work_mem = '64kB'; SET hash_mem_multiplier = 1;
 SELECT 'spill_sum' AS what, * FROM same('SELECT id, sum(n) v FROM gt GROUP BY id ORDER BY v DESC NULLS LAST, id LIMIT 10');
    what    |  plan   | result_rows | vs_normal_plan 
 -----------+---------+-------------+----------------
- spill_sum | dropped |          10 |              0
+ spill_sum | SiftAgg |          10 |              0
 (1 row)
 
 SELECT 'spill_sum_asc' AS what, * FROM same('SELECT id, sum(n) v FROM gt GROUP BY id ORDER BY v NULLS FIRST, id LIMIT 7 OFFSET 5');
      what      |  plan   | result_rows | vs_normal_plan 
 ---------------+---------+-------------+----------------
- spill_sum_asc | dropped |           7 |              0
+ spill_sum_asc | SiftAgg |           7 |              0
 (1 row)
 
 SELECT 'spill_count' AS what, * FROM same_keys('SELECT id, count(*) v FROM gt GROUP BY id ORDER BY v DESC LIMIT 10', 'v');
     what     |  plan   | result_rows | vs_normal_plan 
 -------------+---------+-------------+----------------
- spill_count | dropped |          10 |              0
+ spill_count | SiftAgg |          10 |              0
 (1 row)
 
 SELECT 'spill_avg' AS what, * FROM same_keys('SELECT id, avg(f) v FROM gt WHERE f < ''Infinity'' GROUP BY id ORDER BY v DESC, id LIMIT 10', 'v');
    what    |  plan   | result_rows | vs_normal_plan 
 -----------+---------+-------------+----------------
- spill_avg | dropped |          10 |              0
+ spill_avg | SiftAgg |          10 |              0
 (1 row)
 
 RESET work_mem; RESET hash_mem_multiplier;

@@ -717,7 +717,7 @@ static void
 agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 {
 	SiftAggState    *st = (SiftAggState *) node;
-	SiftAggExplainStats ex = {.group_mode = "salted-ht"};
+	SiftAggExplainStats ex = {0};
 	uint32		dim_hits,
 				dim_built;
 
@@ -728,13 +728,13 @@ agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		sift_agg_rows_explain(es, st->spec);
 	if (es->analyze && st->stats.global_order_reads > 0)
 	{
-		ExplainPropertyBool("Global Order", true, es);
+		ExplainPropertyText("Read Order", "Global index order", es);
 		sift_agg_topn_explain_fetches(es, st->stats.global_order_fetches);
 	}
 	if (es->analyze && st->stats.run_heads > 0)
-		ExplainPropertyUInteger("Units Answered By Run Head", NULL, st->stats.run_heads, es);
+		ExplainPropertyUInteger("Storage Units Answered From Ordered Run Heads", NULL, st->stats.run_heads, es);
 	if (es->analyze && st->rows != NULL && sift_agg_rows_coded_out(st->rows) > 0)
-		ExplainPropertyUInteger("Top-N Rows Left Out By Order Code", NULL, sift_agg_rows_coded_out(st->rows), es);
+		ExplainPropertyUInteger("Rows Skipped Using Encoded Sort Keys", NULL, sift_agg_rows_coded_out(st->rows), es);
 	if (!st->spec->rows)
 	{
 		sift_agg_explain_group_keys(node, ancestors, st->sources[0].spec, es);
@@ -749,12 +749,12 @@ agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	}
 	if (OidIsValid(st->spec->text_indexoid) && es->analyze)
 	{
-		ExplainPropertyInteger("Bridge Chunks", NULL, st->stats.chunks, es);
-		ExplainPropertyInteger("Bridge TIDs", NULL, st->stats.bridge_tids, es);
-		ExplainPropertyInteger("Bridge Rows Read", NULL, st->stats.bridge_rows, es);
+		ExplainPropertyInteger("Candidate Row Batches", NULL, st->stats.chunks, es);
+		ExplainPropertyInteger("Candidate Tuple IDs", NULL, st->stats.bridge_tids, es);
+		ExplainPropertyInteger("Candidate Rows Read", NULL, st->stats.bridge_rows, es);
 	}
 	if (es->analyze && ((st->spec->ext != NULL && st->spec->ext->unnest) || st->spec->jmembers != NIL || st->stats.heap_reread_rows > 0))
-		ExplainPropertyUInteger("Rows Read Again From The Heap", NULL, st->stats.heap_reread_rows, es);
+		ExplainPropertyUInteger("Rows Reread From Heap", NULL, st->stats.heap_reread_rows, es);
 	sift_agg_fuse_explain(&st->arm, es);
 	sift_agg_explain_proj(&st->proj, es);
 	if (st->group != NULL)
@@ -767,32 +767,36 @@ agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	sift_agg_explain_dist_sweep(&st->stats, es);
 	if (st->spec->ext != NULL && st->spec->ext->ndims > 0)
 	{
-		ExplainPropertyInteger("Star Dimensions", NULL, st->spec->ext->ndims, es);
+		if (es->verbose)
+			ExplainPropertyInteger("Lookup Relation Count", NULL, st->spec->ext->ndims, es);
 		sift_agg_explain_lookup_joins(&st->css, st->spec->ext, st->par != NULL ? sift_agg_par_node_lookup_rows(st->par) : 0, es);
 	}
 	sift_agg_explain_doc_reads(st->sources[0].spec, RelationGetDescr(source_host(&st->sources[0])), es);
 	if (st->star_passes > 1)
-		ExplainPropertyInteger("Star Passes", NULL, st->star_passes, es);
+		ExplainPropertyInteger("Lookup Passes", NULL, st->star_passes, es);
 	if (st->star != NULL && sift_agg_star_key_filters(st->star) > 0)
 		ExplainPropertyInteger("Join Key Filters", NULL, sift_agg_star_key_filters(st->star), es);
 	if (st->star != NULL && sift_agg_star_cache(st->star, &dim_hits, &dim_built))
-		ExplainPropertyText("Dimension Cache", psprintf("%u hit, %u built", dim_hits, dim_built), es);
+		ExplainPropertyText("Lookup Cache", psprintf("%u hit, %u built", dim_hits, dim_built), es);
 	if (st->star_shared > 0)
-		ExplainPropertyInteger("Shared Dimensions", NULL, st->star_shared, es);
+		ExplainPropertyInteger("Shared Lookup Relations", NULL, st->star_shared, es);
 	if (st->star != NULL)
 		sift_agg_found_explain(sift_agg_star_found_stats(st->star), es);
 	if (st->star != NULL && sift_agg_star_leaf_reads(st->star) > 0)
-		ExplainPropertyInteger("Parent Leaf Reads", NULL, (int64) sift_agg_star_leaf_reads(st->star), es);
+		ExplainPropertyInteger("Parent Index Leaf Reads", NULL, (int64) sift_agg_star_leaf_reads(st->star), es);
 	sift_agg_gpu_explain(&st->gpu, es);
 	sift_agg_explain_scan_stats(&st->stats, &ex);
 	ex.dict_shared_hits = sift_stat_v[SIFT_STAT_DICT_SHARED_HITS] - st->dict_shared0[0];
 	ex.dict_shared_misses = sift_stat_v[SIFT_STAT_DICT_SHARED_MISSES] - st->dict_shared0[1];
 	if (st->par != NULL)
+	{
 		sift_agg_par_node_explain(st->par, &ex);
-	if (st->par != NULL && !es->analyze)
-		ExplainPropertyText("Parallel Strategy", ex.par_strategy, es);
+		ex.par_strategy = sift_agg_explain_parallel_strategy(st->spec->par_strategy);
+	}
+	if (st->par != NULL)
+		ExplainPropertyText("Parallel Strategy", sift_agg_explain_parallel_strategy(st->spec->par_strategy), es);
 	if (es->verbose && st->spec->serial_because != NULL)
-		ExplainPropertyText("Serial Because", st->spec->serial_because, es);
+		ExplainPropertyText("Parallel Restriction", st->spec->serial_because, es);
 	if (es->analyze)
 		sift_agg_explain(es, &ex, sift_simd_level_name(sift_cpu.active), 0, 0);
 }

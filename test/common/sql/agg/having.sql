@@ -8,7 +8,7 @@
 -- having_run(q, ordered) runs q with the scan on (the table scans off, so a Custom Scan (SiftAgg) runs when the statement is one it can) and off, and says
 --   served            the plan has the scan node
 --   verdict           'sift', or the arm:slug of every arm sift.explain_why refuses
---   where_in_scan     the conditions of the rows (WHERE) are tested by the scan before the rows are grouped (a `Filters:` line of the node)
+--   where_in_scan     the conditions of the rows (WHERE) are tested by the scan before the rows are grouped (a `Pushed Filter:` line of the node)
 --   having_on_groups  the node tests a condition on the groups after they are aggregated (a `Filter:` line of a node other than a table scan, whose filter tests rows)
 --   rows_same         the rows of the two runs are the same (sorted, or in the order they come when `ordered`); floats at extra_float_digits = -5, as a float sum is added in another order
 --   n                 how many rows q returns (so no statement passes by returning nothing in both)
@@ -66,7 +66,7 @@ DECLARE plan text; a text; l text; table_scan bool := false;
 BEGIN
   plan := having_plan(q);
   served := plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
-  where_in_scan := CASE WHEN served THEN plan ~ E'\n +Filters: ' END;
+  where_in_scan := CASE WHEN served THEN plan ~ E'\n +Pushed Filter: ' END;
   having_on_groups := CASE WHEN served THEN false END;
   FOR l IN SELECT regexp_split_to_table(plan, E'\n') LOOP
     IF l ~ '^(\S| *->)' THEN table_scan := l ~ '(Seq|Index|Index Only|Bitmap Heap) Scan';

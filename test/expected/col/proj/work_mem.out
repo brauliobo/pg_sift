@@ -80,9 +80,9 @@ RESET sift.enable_agg;
 == a lookup has no bound: the 12000 rows of the rest fit 16MB and not 64kB, past it the relation is sorted
 SET work_mem = '16MB';
 SELECT fx_read('SELECT id FROM facts WHERE counter_a = 3');
-      fx_read       
---------------------
- Source: projection
+          fx_read           
+----------------------------
+ Source: Ordered projection
 (1 row)
 
 SELECT fx_rows('SELECT id FROM facts WHERE counter_a = 3');
@@ -93,9 +93,9 @@ SELECT fx_rows('SELECT id FROM facts WHERE counter_a = 3');
 
 SET work_mem = '64kB';
 SELECT fx_read('SELECT id FROM facts WHERE counter_a = 3');
-            fx_read             
---------------------------------
- Source: relation, bounded sort
+                 fx_read                 
+-----------------------------------------
+ Source: Base relation with bounded sort
 (1 row)
 
 SELECT fx_rows('SELECT id FROM facts WHERE counter_a = 3');

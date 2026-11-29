@@ -88,27 +88,27 @@ SELECT rp_plan('SELECT id, sift.score(ctid) FROM rp WHERE body @@> ''alpha beta'
          ->  Custom Scan (Sift BM25 Search) on rp1 rp_1+
                Index: rp1_body_idx                     +
                Query: 'alpha beta'::text               +
-               Order: score DESC                       +
-               Limit Hint: 5                           +
-               Shared Floor: true                      +
+               Sort Key: score DESC                    +
+               Candidate Limit Hint: 5                 +
+               Shared Score Threshold: true            +
          ->  Custom Scan (Sift BM25 Search) on rp2 rp_2+
                Index: rp2_body_idx                     +
                Query: 'alpha beta'::text               +
-               Order: score DESC                       +
-               Limit Hint: 5                           +
-               Shared Floor: true                      +
+               Sort Key: score DESC                    +
+               Candidate Limit Hint: 5                 +
+               Shared Score Threshold: true            +
          ->  Custom Scan (Sift BM25 Search) on rp3 rp_3+
                Index: rp3_body_idx                     +
                Query: 'alpha beta'::text               +
-               Order: score DESC                       +
-               Limit Hint: 5                           +
-               Shared Floor: true                      +
+               Sort Key: score DESC                    +
+               Candidate Limit Hint: 5                 +
+               Shared Score Threshold: true            +
          ->  Custom Scan (Sift BM25 Search) on rp4 rp_4+
                Index: rp4_body_idx                     +
                Query: 'alpha beta'::text               +
-               Order: score DESC                       +
-               Limit Hint: 5                           +
-               Shared Floor: true
+               Sort Key: score DESC                    +
+               Candidate Limit Hint: 5                 +
+               Shared Score Threshold: true
 (1 row)
 
 SELECT rp_plan('SELECT id FROM rp WHERE body @@> ''rare'' ORDER BY sift.score(ctid) DESC LIMIT 5');
@@ -120,27 +120,27 @@ SELECT rp_plan('SELECT id FROM rp WHERE body @@> ''rare'' ORDER BY sift.score(ct
          ->  Custom Scan (Sift BM25 Search) on rp1 rp_1+
                Index: rp1_body_idx                     +
                Query: 'rare'::text                     +
-               Order: score DESC                       +
-               Limit Hint: 5                           +
-               Shared Floor: true                      +
+               Sort Key: score DESC                    +
+               Candidate Limit Hint: 5                 +
+               Shared Score Threshold: true            +
          ->  Custom Scan (Sift BM25 Search) on rp2 rp_2+
                Index: rp2_body_idx                     +
                Query: 'rare'::text                     +
-               Order: score DESC                       +
-               Limit Hint: 5                           +
-               Shared Floor: true                      +
+               Sort Key: score DESC                    +
+               Candidate Limit Hint: 5                 +
+               Shared Score Threshold: true            +
          ->  Custom Scan (Sift BM25 Search) on rp3 rp_3+
                Index: rp3_body_idx                     +
                Query: 'rare'::text                     +
-               Order: score DESC                       +
-               Limit Hint: 5                           +
-               Shared Floor: true                      +
+               Sort Key: score DESC                    +
+               Candidate Limit Hint: 5                 +
+               Shared Score Threshold: true            +
          ->  Custom Scan (Sift BM25 Search) on rp4 rp_4+
                Index: rp4_body_idx                     +
                Query: 'rare'::text                     +
-               Order: score DESC                       +
-               Limit Hint: 5                           +
-               Shared Floor: true
+               Sort Key: score DESC                    +
+               Candidate Limit Hint: 5                 +
+               Shared Score Threshold: true
 (1 row)
 
 SELECT id, sift.score(ctid) FROM rp WHERE body @@> 'alpha beta' ORDER BY sift.score(ctid) DESC LIMIT 5;
@@ -189,8 +189,8 @@ SELECT rp_plan('SELECT id FROM rp WHERE body @@> ''rare'' AND id < 1000 ORDER BY
    ->  Custom Scan (Sift BM25 Search) on rp1 rp+
          Index: rp1_body_idx                   +
          Query: 'rare'::text                   +
-         Order: score DESC                     +
-         Limit Hint: 5
+         Sort Key: score DESC                  +
+         Candidate Limit Hint: 5
 (1 row)
 
 SELECT rp_plan('SELECT id FROM rp WHERE body @@> ''rare'' AND id >= 1000 AND id < 2000 ORDER BY sift.score(ctid) DESC LIMIT 5');
@@ -202,15 +202,15 @@ SELECT rp_plan('SELECT id FROM rp WHERE body @@> ''rare'' AND id >= 1000 AND id 
          ->  Custom Scan (Sift BM25 Search) on rp2 rp_1+
                Index: rp2_body_idx                     +
                Query: 'rare'::text                     +
-               Order: score DESC                       +
-               Limit Hint: 5                           +
-               Shared Floor: true                      +
+               Sort Key: score DESC                    +
+               Candidate Limit Hint: 5                 +
+               Shared Score Threshold: true            +
          ->  Custom Scan (Sift BM25 Search) on rp3 rp_2+
                Index: rp3_body_idx                     +
                Query: 'rare'::text                     +
-               Order: score DESC                       +
-               Limit Hint: 5                           +
-               Shared Floor: true
+               Sort Key: score DESC                    +
+               Candidate Limit Hint: 5                 +
+               Shared Score Threshold: true
 (1 row)
 
 SELECT rp_plan('SELECT id FROM rp WHERE body @@> ''rare'' AND id < 0 ORDER BY sift.score(ctid) DESC LIMIT 5');
@@ -452,21 +452,21 @@ SELECT rp_plan('SELECT id FROM ro WHERE body @@> ''rare'' ORDER BY sift.score(ct
          ->  Custom Scan (Sift BM25 Search) on ro1 ro_1+
                Index: ro1_body_idx                     +
                Query: 'rare'::text                     +
-               Order: score DESC                       +
-               Limit Hint: 5                           +
-               Shared Floor: true                      +
+               Sort Key: score DESC                    +
+               Candidate Limit Hint: 5                 +
+               Shared Score Threshold: true            +
          ->  Custom Scan (Sift BM25 Search) on ro2 ro_2+
                Index: ro2_body_idx                     +
                Query: 'rare'::text                     +
-               Order: score DESC                       +
-               Limit Hint: 5                           +
-               Shared Floor: true                      +
+               Sort Key: score DESC                    +
+               Candidate Limit Hint: 5                 +
+               Shared Score Threshold: true            +
          ->  Custom Scan (Sift BM25 Search) on ro3 ro_3+
                Index: ro3_body_idx                     +
                Query: 'rare'::text                     +
-               Order: score DESC                       +
-               Limit Hint: 5                           +
-               Shared Floor: true
+               Sort Key: score DESC                    +
+               Candidate Limit Hint: 5                 +
+               Shared Score Threshold: true
 (1 row)
 
 DROP TABLE rs, ro;
@@ -491,27 +491,27 @@ SELECT rp_plan('SELECT id FROM rm WHERE body @@> ''rare'' ORDER BY sift.score(ct
          ->  Custom Scan (Sift BM25 Search) on rm_lo0 rm_1+
                Index: rm_lo0_body_idx                     +
                Query: 'rare'::text                        +
-               Order: score DESC                          +
-               Limit Hint: 5                              +
-               Shared Floor: true                         +
+               Sort Key: score DESC                       +
+               Candidate Limit Hint: 5                    +
+               Shared Score Threshold: true               +
          ->  Custom Scan (Sift BM25 Search) on rm_lo1 rm_2+
                Index: rm_lo1_body_idx                     +
                Query: 'rare'::text                        +
-               Order: score DESC                          +
-               Limit Hint: 5                              +
-               Shared Floor: true                         +
+               Sort Key: score DESC                       +
+               Candidate Limit Hint: 5                    +
+               Shared Score Threshold: true               +
          ->  Custom Scan (Sift BM25 Search) on rm_hi0 rm_3+
                Index: rm_hi0_body_idx                     +
                Query: 'rare'::text                        +
-               Order: score DESC                          +
-               Limit Hint: 5                              +
-               Shared Floor: true                         +
+               Sort Key: score DESC                       +
+               Candidate Limit Hint: 5                    +
+               Shared Score Threshold: true               +
          ->  Custom Scan (Sift BM25 Search) on rm_hi1 rm_4+
                Index: rm_hi1_body_idx                     +
                Query: 'rare'::text                        +
-               Order: score DESC                          +
-               Limit Hint: 5                              +
-               Shared Floor: true
+               Sort Key: score DESC                       +
+               Candidate Limit Hint: 5                    +
+               Shared Score Threshold: true
 (1 row)
 
 SELECT rp_check('rm', 'rare') AS rare, rp_check('rm', 'alpha beta') AS and_query, rp_check('rm', 'rare OR beta^2', 'id < 1500') AS pruned,
@@ -528,8 +528,8 @@ SELECT rp_plan('SELECT id FROM rm WHERE body @@> ''rare'' AND id >= 1000 AND id 
    ->  Custom Scan (Sift BM25 Search) on rm_hi1 rm+
          Index: rm_hi1_body_idx                   +
          Query: 'rare'::text                      +
-         Order: score DESC                        +
-         Limit Hint: 5
+         Sort Key: score DESC                     +
+         Candidate Limit Hint: 5
 (1 row)
 
 SELECT id, sift.score(ctid) FROM rm WHERE body @@> 'rare' ORDER BY sift.score(ctid) DESC, id LIMIT 3;

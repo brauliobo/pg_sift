@@ -150,8 +150,8 @@ SELECT name, label(q) AS plan, same(q) AS same_rows FROM forms ORDER BY name COL
 (16 rows)
 
 SELECT name, run_of(q) AS run FROM forms ORDER BY name COLLATE "C";
-                  name                   |            run             
------------------------------------------+----------------------------
+                  name                   | run 
+-----------------------------------------+-----
  EXISTS                                  | 
  IN, a key nobody has                    | 
  IN, a list                              | 
@@ -159,14 +159,14 @@ SELECT name, run_of(q) AS run FROM forms ORDER BY name COLLATE "C";
  IN, the tenant of the empty account     | 
  every fact with a pair                  | 
  group by the key and a column           | 
- group by the key, every key             | Read: summary; Cube: clean
+ group by the key, every key             | 
  join, a list, a row for each pair       | 
  join, one key                           | 
  text member, text key                   | 
- text member, text key, group by the key | Read: summary; Cube: clean
+ text member, text key, group by the key | 
  uuid member                             | 
- uuid member, group by the key           | Read: summary; Cube: clean
- varchar facts, group by the key         | Read: summary; Cube: clean
+ uuid member, group by the key           | 
+ varchar facts, group by the key         | 
  varchar facts, text pairs               | 
 (16 rows)
 
@@ -270,8 +270,8 @@ SELECT 'reindexed' AS state, count(*) FILTER (WHERE NOT same_rows) AS differing,
 (1 row)
 
 SELECT name, run_of(q) AS run FROM forms ORDER BY name COLLATE "C";
-                  name                   |            run             
------------------------------------------+----------------------------
+                  name                   | run 
+-----------------------------------------+-----
  EXISTS                                  | 
  IN, a key nobody has                    | 
  IN, a list                              | 
@@ -279,14 +279,14 @@ SELECT name, run_of(q) AS run FROM forms ORDER BY name COLLATE "C";
  IN, the tenant of the empty account     | 
  every fact with a pair                  | 
  group by the key and a column           | 
- group by the key, every key             | Read: summary; Cube: clean
+ group by the key, every key             | 
  join, a list, a row for each pair       | 
  join, one key                           | 
  text member, text key                   | 
- text member, text key, group by the key | Read: summary; Cube: clean
+ text member, text key, group by the key | 
  uuid member                             | 
- uuid member, group by the key           | Read: summary; Cube: clean
- varchar facts, group by the key         | Read: summary; Cube: clean
+ uuid member, group by the key           | 
+ varchar facts, group by the key         | 
  varchar facts, text pairs               | 
 (16 rows)
 

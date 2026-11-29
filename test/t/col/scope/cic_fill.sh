@@ -20,10 +20,10 @@ sql cf "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" \
 	"VACUUM (FREEZE, ANALYZE) ce, cp" "CREATE INDEX CONCURRENTLY ce_col ON ce USING sift_col (id, m, d, v) WITH (scope = 't: m -> cp(m, t) max_multiplicity(8)')" >/dev/null || bail "setup failed"
 
 JOIN="SELECT count(*), sum(v) FROM ce e JOIN cp p ON p.m = e.m WHERE p.t = 5"
-why() { sql cf "SET max_parallel_workers_per_gather = 0" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) $JOIN" | sed -n 's/^ *Scope Read: //p' | grep . || echo "no scope read"; }
+why() { sql cf "SET max_parallel_workers_per_gather = 0" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) $JOIN" | sed -n 's/^ *Scope Source: //p' | grep . || echo "no scope read"; }
 same() { [[ $(sql cf "$JOIN" | tail -n 1) == $(sql cf "SET sift.enable_agg = off" "$JOIN" | tail -n 1) ]]; }
 
-check "right after CREATE INDEX CONCURRENTLY the read is from the summary ($(why))" test "$(why)" == summary
+check "right after CREATE INDEX CONCURRENTLY the read is from the summary ($(why))" test "$(why)" == "Stored summary"
 check "... and its answer is the join's" same
 check "... and the index verifies" test -z "$(sql cf "SELECT sift.col_verify('ce_col', true)" 2>&1 | grep -v '^$')"
 # rows that arrive after the build are read from the write buffers, and the answer is still the join's

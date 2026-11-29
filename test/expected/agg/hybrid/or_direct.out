@@ -26,7 +26,7 @@ DECLARE l text; n text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		IF l ~ 'Custom Scan \(Sift Hybrid Aggregate\)' THEN n := 'Sift Hybrid Aggregate'; END IF;
-		IF l ~ 'Hybrid Direction: OR' THEN n := n || ' OR'; END IF;
+		IF l ~ 'Search Strategy: Union of matches' THEN n := n || ' OR'; END IF;
 		IF l ~ 'HashAggregate|GroupAggregate' AND n = 'none' THEN n := 'Aggregate above the scan'; END IF;
 	END LOOP;
 	RETURN n;
@@ -85,18 +85,20 @@ EXPLAIN (COSTS OFF) SELECT region, count(*) FROM da_col WHERE (body @@> 'rareter
              QUERY PLAN              
 -------------------------------------
  Custom Scan (Sift Hybrid Aggregate)
-   Hybrid Direction: OR
-   Hybrid Store: sift_col
+   Search Strategy: Union of matches
+   Columnar Source: sift_col
+   Pushed Filter: (tenant = 5)
    Index: da_col_col
-(4 rows)
+(5 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*), sum(price) FROM da_tbl WHERE (body @@> 'seven' OR tenant = 5);
              QUERY PLAN              
 -------------------------------------
  Custom Scan (Sift Hybrid Aggregate)
-   Hybrid Direction: OR
-   Hybrid Store: sift_table
-(3 rows)
+   Search Strategy: Union of matches
+   Columnar Source: sift_table
+   Pushed Filter: (tenant = 5)
+(4 rows)
 
 -- the same after a write buffer, an update, a delete (a sift_table takes the update only), VACUUM of the heap, and in the transaction that changed the rows
 INSERT INTO da_col SELECT 30000 + i, 1 + i % 400, 1 + i % 20, 'r' || (i % 6), i * 0.5, i * 1.25, 'rareterm tok' || i FROM generate_series(1, 30) i;

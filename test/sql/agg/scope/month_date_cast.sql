@@ -18,7 +18,7 @@ DECLARE l text; a text; b text;
 BEGIN
 	summary := false;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		summary := summary OR l ~ 'Scope Read: summary';
+		summary := summary OR l ~ 'Scope Source: Stored summary';
 	END LOOP;
 	EXECUTE 'SELECT string_agg(x::text, ''|'' ORDER BY x::text) FROM (' || q || ') x' INTO a;
 	PERFORM set_config('sift.enable_agg', 'off', true);

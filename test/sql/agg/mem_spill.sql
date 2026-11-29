@@ -25,7 +25,7 @@ BEGIN
 	DROP TABLE IF EXISTS want;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		scan := scan OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
-		sp := sp OR l ~ 'I/O & Mem: .* spills=[1-9]';
+		sp := sp OR l ~ 'I/O and Memory: .* [1-9][0-9]* spills?';
 	END LOOP;
 	EXECUTE 'CREATE TEMP TABLE got AS ' || q;
 	SET sift.enable_agg = off;

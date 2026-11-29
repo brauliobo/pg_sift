@@ -969,11 +969,11 @@ window_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	sift_agg_explain_index(es, (Oid) list_nth_int(linitial(st->priv), 0), list_nth_int(linitial(st->priv), 6));
 	if (st->started)
 	{
-		sift_agg_explain_count(es, "Rows In", (int64) s->rows_in);
-		sift_agg_explain_count(es, "Rows Out", (int64) s->rows_out);
-		sift_agg_explain_count(es, "Partitions Skipped", (int64) s->skips);
+		sift_agg_explain_count(es, "Input Rows", (int64) s->rows_in);
+		sift_agg_explain_count(es, "Output Rows", (int64) s->rows_out);
+		sift_agg_explain_count(es, "Window Partitions Skipped", (int64) s->skips);
 		if (st->threads > 0)
-			sift_agg_explain_count(es, "Threads", st->threads);
+			sift_agg_explain_count(es, "Execution Threads", st->threads);
 	}
 }
 

@@ -1,5 +1,5 @@
 -- ORDER BY d DESC, id DESC LIMIT n [OFFSET m] for one group (key_order = 'g, d'): the unique column after the key breaks the ties of the key, as the primary key ends every order a
--- paged list makes, and the walk of the group's order array serves it (Global Order: true) with a condition on another column too (a soft-delete test on every query), where the
+-- paged list makes, and the walk of the group's order array serves it (Read Order: Global index order) with a condition on another column too (a soft-delete test on every query), where the
 -- walk refused a sort of more than one key under such a condition and read the units. The answers are the table's (a copy without an index is the oracle), whatever the direction, the
 -- keys of the order, the groups, the page, the ties (a day holds many rows), the NULL keys and a write buffer.
 CREATE EXTENSION pg_sift_test CASCADE;

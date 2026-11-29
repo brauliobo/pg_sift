@@ -76,7 +76,7 @@ SELECT parity('SELECT id, note FROM @T WHERE grp > 100 ORDER BY tag, id LIMIT 5'
 (1 row)
 
 -- the join of the table to small dimensions
-SELECT plan_has('SELECT d.label, count(*) FROM @T f JOIN @D d ON d.k = f.k GROUP BY d.label', 'Star Dimensions: 1') AS star_served_by_agg_v6;
+SELECT plan_has('SELECT d.label, count(*) FROM @T f JOIN @D d ON d.k = f.k GROUP BY d.label', 'Lookup Joins: d') AS star_served_by_agg_v6;
  star_served_by_agg_v6 
 -----------------------
  t
@@ -123,7 +123,7 @@ SELECT parity('SELECT count(*), sum(f.k) FROM @T f JOIN @D d ON d.k = f.k') AS s
 SET enable_seqscan = off;
 SET enable_indexscan = off;
 SET enable_bitmapscan = off;
-SELECT plan_has('SELECT e, count(*) FROM @T, unnest(tags) e GROUP BY e', 'Unnest: lateral columnar') AS unnest_served_by_agg_v6;
+SELECT plan_has('SELECT e, count(*) FROM @T, unnest(tags) e GROUP BY e', 'Expansion: Lateral unnest') AS unnest_served_by_agg_v6;
  unnest_served_by_agg_v6 
 -------------------------
  t

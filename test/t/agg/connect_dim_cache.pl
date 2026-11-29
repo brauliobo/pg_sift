@@ -31,7 +31,7 @@ $node->safe_psql('postgres', q{
 	DECLARE l text; BEGIN
 		PERFORM set_config('sift.enable_agg', 'true', true);
 		FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || sql LOOP
-			IF l LIKE '%Dimension Cache:%' THEN RETURN trim(split_part(l, ':', 2)); END IF;
+			IF l LIKE '%Lookup Cache:%' THEN RETURN trim(split_part(l, ':', 2)); END IF;
 		END LOOP;
 		RETURN 'none';
 	END $$ });

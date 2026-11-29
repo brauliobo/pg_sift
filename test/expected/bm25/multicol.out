@@ -119,8 +119,8 @@ EXPLAIN (COSTS OFF) SELECT id, sift.score(ctid) FROM mc WHERE sift.sections(titl
          ->  Custom Scan (Sift BM25 Search) on mc
                Index: mc_idx
                Query: 'title:alpha body:beta'::text
-               Order: score DESC
-               Limit Hint: 3
+               Sort Key: score DESC
+               Candidate Limit Hint: 3
                Includes Ties: true
 (10 rows)
 

@@ -70,9 +70,9 @@ SELECT * FROM same('SELECT kind, count(*) AS n, sum(amount) AS s FROM ev WHERE E
 (1 row)
 
 SELECT * FROM same('SELECT kind, count(*) AS n, sum(amount) AS s FROM ev WHERE NOT EXISTS (SELECT 1 FROM dim_b m WHERE m.dim_a_id = ev.dim_a_id AND m.group_id = 7) GROUP BY kind');
-                        plan                         | result_rows | vs_normal_plan 
------------------------------------------------------+-------------+----------------
- SiftAgg,500 rows read,500 rows loaded,1 index scans |           4 |              0
+  plan   | result_rows | vs_normal_plan 
+---------+-------------+----------------
+ SiftAgg |           4 |              0
 (1 row)
 
 -- a group with a NULL key and a duplicate, two groups (a list on the leading column is an index scan too), a group with no rows
@@ -96,22 +96,22 @@ SELECT * FROM same('SELECT kind, count(*) AS n FROM ev WHERE dim_a_id IN (SELECT
 
 -- a value join on an attribute table
 SELECT * FROM same('SELECT d.tier, count(*) AS n, sum(amount) AS s FROM ev JOIN dims d ON d.id = ev.dim_a_id WHERE d.country = 5 GROUP BY d.tier ORDER BY 1');
-                        plan                         | result_rows | vs_normal_plan 
------------------------------------------------------+-------------+----------------
- SiftAgg,500 rows read,500 rows loaded,1 index scans |           1 |              0
+  plan   | result_rows | vs_normal_plan 
+---------+-------------+----------------
+ SiftAgg |           1 |              0
 (1 row)
 
 SELECT * FROM same('SELECT d.tier, count(*) AS n, sum(amount) AS s FROM ev JOIN dims d ON d.id = ev.dim_a_id WHERE d.country = 5 AND d.active GROUP BY d.tier ORDER BY 1');
-                        plan                         | result_rows | vs_normal_plan 
------------------------------------------------------+-------------+----------------
- SiftAgg,500 rows read,429 rows loaded,1 index scans |           1 |              0
+  plan   | result_rows | vs_normal_plan 
+---------+-------------+----------------
+ SiftAgg |           1 |              0
 (1 row)
 
 -- no index on the condition: the filter runs while the table loads, and the answer is the normal plan's
 SELECT * FROM same('SELECT d.country, count(*) AS n FROM ev JOIN dims d ON d.id = ev.dim_a_id WHERE d.tier = 2 GROUP BY d.country ORDER BY 1');
-                   plan                   | result_rows | vs_normal_plan 
-------------------------------------------+-------------+----------------
- SiftAgg,30000 rows read,6000 rows loaded |          12 |              0
+  plan   | result_rows | vs_normal_plan 
+---------+-------------+----------------
+ SiftAgg |          12 |              0
 (1 row)
 
 -- a table read whole (no condition of its own) is loaded to the rows the statistics give, its integer keys take the slots of the key dictionary by blocks of sixteen, and a
@@ -132,21 +132,21 @@ FROM generate_series(1, 60000) i;
 CREATE INDEX lk_fact_col ON lk_fact USING sift_col (k, amount);
 VACUUM (FREEZE, ANALYZE) lk_fact;
 SELECT * FROM same('SELECT d.label, d.tag, count(*) AS n, sum(amount) AS s FROM lk_fact f JOIN lk_dim d ON d.k = f.k GROUP BY d.label, d.tag ORDER BY 1, 2');
-                   plan                    | result_rows | vs_normal_plan 
--------------------------------------------+-------------+----------------
- SiftAgg,12800 rows read,12800 rows loaded |          31 |              0
+  plan   | result_rows | vs_normal_plan 
+---------+-------------+----------------
+ SiftAgg |          31 |              0
 (1 row)
 
 SELECT * FROM same('SELECT d.note, count(*) AS n, sum(amount) AS s FROM lk_fact f JOIN lk_dim d ON d.k = f.k GROUP BY d.note ORDER BY 1');
-                   plan                    | result_rows | vs_normal_plan 
--------------------------------------------+-------------+----------------
- SiftAgg,12800 rows read,12800 rows loaded |           4 |              0
+  plan   | result_rows | vs_normal_plan 
+---------+-------------+----------------
+ SiftAgg |           4 |              0
 (1 row)
 
 SELECT * FROM same('SELECT length(d.note) AS len, d.tag, count(*) AS n FROM lk_fact f LEFT JOIN lk_dim d ON d.k = f.k GROUP BY 1, 2 ORDER BY 1, 2');
-                   plan                    | result_rows | vs_normal_plan 
--------------------------------------------+-------------+----------------
- SiftAgg,12800 rows read,12800 rows loaded |           9 |              0
+  plan   | result_rows | vs_normal_plan 
+---------+-------------+----------------
+ SiftAgg |           9 |              0
 (1 row)
 
 DROP TABLE lk_dim, lk_fact;

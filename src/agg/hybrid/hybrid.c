@@ -198,7 +198,7 @@ sift_hybrid_pick(const SiftHybridEst *e)
 const char *
 sift_hybrid_dir_name(SiftHybridDir dir)
 {
-	return dir == SIFT_HYB_COL_TO_BM25 ? "A" : dir == SIFT_HYB_BM25_TO_COL ? "B" : dir == SIFT_HYB_OR ? "OR" : "none";
+	return dir == SIFT_HYB_COL_TO_BM25 ? "Columnar filter first" : dir == SIFT_HYB_BM25_TO_COL ? "BM25 search first" : dir == SIFT_HYB_OR ? "Union of matches" : NULL;
 }
 
 double

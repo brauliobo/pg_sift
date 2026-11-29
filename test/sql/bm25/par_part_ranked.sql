@@ -30,7 +30,7 @@ CREATE FUNCTION pp_plan(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text := '';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Merge Append|Shared Floor|Includes Ties' THEN r := r || btrim(l) || ';'; END IF;
+		IF l ~ 'Merge Append|Shared Score Threshold|Includes Ties' THEN r := r || btrim(l) || ';'; END IF;
 	END LOOP;
 	RETURN r;
 END $$;
@@ -42,7 +42,7 @@ DECLARE l text; n int := 0;
 BEGIN
 	EXECUTE format('SET sift.parallel_scan = %s', CASE WHEN par THEN 'on' ELSE 'off' END);
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) SELECT id FROM pp WHERE body @@> ''fox quick'' ORDER BY sift.score(ctid) DESC LIMIT 10' LOOP
-		n := n + coalesce((regexp_match(l, ', (\d+) candidates'))[1]::int, 0);
+		n := n + coalesce((regexp_match(l, ', (\d+) candidate rows'))[1]::int, 0);
 	END LOOP;
 	SET sift.parallel_scan = on;
 	RETURN n;

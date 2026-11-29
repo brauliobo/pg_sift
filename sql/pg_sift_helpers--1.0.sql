@@ -40,7 +40,7 @@ DECLARE l text; r text := 'normal'; w text := ''; p text := '';
 BEGIN
 	FOR l IN SELECT regexp_split_to_table(sift_helpers.plan_text(q), E'\n') LOOP
 		IF sift_helpers.plan_pushed(l) THEN r := 'SiftAgg'; END IF;
-		IF partitions AND l LIKE '%Partitions:%' THEN p := ' ' || trim(split_part(l, ':', 2)); END IF;
+		IF partitions AND l LIKE '%Partitions Considered:%' THEN p := ' ' || trim(split_part(l, ':', 2)); END IF;
 		IF l LIKE '%Workers Planned: _%' AND l NOT LIKE '%Workers Planned: 0%' THEN w := ' with workers'; END IF;
 	END LOOP;
 	RETURN r || w || p;
@@ -273,16 +273,16 @@ CREATE FUNCTION sift_helpers.plan_siftagg_nodes_cached_tables(q text) RETURNS te
 		(SELECT coalesce(sum(m[1]::int), 0) FROM regexp_matches(p, 'Dimension Cache: (\d+) hit', 'g') m)) FROM (SELECT sift_helpers.plan_text(q, true) p) x $$;
 CREATE FUNCTION sift_helpers.plan_limit_hint(q text) RETURNS int LANGUAGE sql AS $$
 	SELECT coalesce(substring(sift_helpers.plan_text(q) from 'Limit Hint: (\d+)')::int, 0) $$;
-CREATE FUNCTION sift_helpers.plan_reads_global_order(q text) RETURNS bool LANGUAGE sql AS $$ SELECT sift_helpers.plan_text(q, true) LIKE '%Global Order: true%' $$;
+CREATE FUNCTION sift_helpers.plan_reads_global_order(q text) RETURNS bool LANGUAGE sql AS $$ SELECT sift_helpers.plan_text(q, true) LIKE '%Read Order: Global index order%' $$;
 CREATE FUNCTION sift_helpers.plan_pushed_aggregates_have_no_case(q text) RETURNS bool LANGUAGE plpgsql AS $$
 BEGIN
 	PERFORM sift_helpers.set_arm(true);
-	RETURN coalesce((SELECT bool_and(l !~ 'CASE') FROM regexp_split_to_table(sift_helpers.plan_text(q), E'\n') l WHERE l ~ 'Pushed Aggregates:'), false);
+	RETURN coalesce((SELECT bool_and(l !~ 'CASE') FROM regexp_split_to_table(sift_helpers.plan_text(q), E'\n') l WHERE l ~ 'Aggregates:'), false);
 END $$;
 CREATE FUNCTION sift_helpers.plan_group_keys_text(q text) RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
 	PERFORM sift_helpers.set_arm(true);
-	RETURN coalesce((SELECT string_agg(trim(l), '' ORDER BY n) FROM regexp_split_to_table(sift_helpers.plan_text(q), E'\n') WITH ORDINALITY t(l, n) WHERE l LIKE '%Group Keys:%'), '');
+	RETURN coalesce((SELECT string_agg(trim(l), '' ORDER BY n) FROM regexp_split_to_table(sift_helpers.plan_text(q), E'\n') WITH ORDINALITY t(l, n) WHERE l LIKE '%Group Key:%'), '');
 END $$;
 -- plan_granules_lines: the Granules lines of the Sift Aggregate nodes of an EXPLAIN ANALYZE (read, pruned and answered from the pre-aggregates), one after the other
 CREATE FUNCTION sift_helpers.plan_granules_lines(q text) RETURNS text LANGUAGE sql AS $$
@@ -290,12 +290,12 @@ CREATE FUNCTION sift_helpers.plan_granules_lines(q text) RETURNS text LANGUAGE s
 CREATE FUNCTION sift_helpers.plan_heap_rereads_forced_on(q text) RETURNS bigint LANGUAGE plpgsql AS $$
 BEGIN
 	PERFORM sift_helpers.set_arm(true);
-	RETURN coalesce(sift_helpers.plan_last(sift_helpers.plan_text(q, true), 'Rows Read Again From The Heap: (\d+)')::bigint, 0);
+	RETURN coalesce(sift_helpers.plan_last(sift_helpers.plan_text(q, true), 'Rows Reread From Heap: (\d+)')::bigint, 0);
 END $$;
 CREATE FUNCTION sift_helpers.agg_heap_rereads(q text) RETURNS bigint LANGUAGE plpgsql AS $$
 BEGIN RETURN sift_helpers.plan_heap_rereads_forced_on(q); EXCEPTION WHEN others THEN RETURN -1; END $$;
 CREATE FUNCTION sift_helpers.agg_arms_in_one_pass(q text) RETURNS int LANGUAGE sql AS $$
-	SELECT coalesce(max(m[1]::int), 0) FROM regexp_matches(sift_helpers.plan_text(q, true), 'Fused Arms: (\d+)', 'g') m $$;
+	SELECT coalesce(max(m[1]::int), 0) FROM regexp_matches(sift_helpers.plan_text(q, true), 'Aggregates Sharing Scan: (\d+)', 'g') m $$;
 -- rows_decoded: the rows the sift scans of this backend decoded to run q (sift.stats rows_decoded)
 CREATE FUNCTION sift_helpers.rows_decoded(q text) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE r0 bigint := (SELECT value FROM sift.stats(local => true) WHERE name = 'rows_decoded');
@@ -305,10 +305,12 @@ BEGIN
 END $$;
 -- plan_granules_read: the granules the Sift Aggregate nodes of an EXPLAIN ANALYZE read (scanned or answered from the pre-aggregates)
 CREATE FUNCTION sift_helpers.plan_granules_read(plan text) RETURNS int LANGUAGE sql IMMUTABLE AS $$
-	SELECT coalesce(sum(m[1]::int), 0)::int FROM regexp_matches(plan, '(?:scanned|preagg)=(\d+)', 'g') m $$;
+	SELECT coalesce(sum(m[1]::int), 0)::int FROM regexp_split_to_table(plan, E'\n') l,
+		regexp_matches(l, '(\d+) (?:scanned|answered from stored aggregates)\M', 'g') m WHERE l ~ '^ *Granules:' $$;
 -- plan_granules_pruned: the granules the zones and the skipping indexes of the Sift Aggregate nodes ruled out unread
 CREATE FUNCTION sift_helpers.plan_granules_pruned(plan text) RETURNS int LANGUAGE sql IMMUTABLE AS $$
-	SELECT coalesce(sum(m[1]::int), 0)::int FROM regexp_matches(plan, 'pruned_(?:zone|skip)=(\d+)', 'g') m $$;
+	SELECT coalesce(sum(m[1]::int), 0)::int FROM regexp_split_to_table(plan, E'\n') l,
+		regexp_matches(l, '(\d+) pruned by (?:zone map|skip index)\M', 'g') m WHERE l ~ '^ *Granules:' $$;
 -- agg_units_read: 'normal', or the granules the Sift Aggregate nodes of the plan read and those they pruned
 CREATE FUNCTION sift_helpers.agg_units_read(q text) RETURNS text LANGUAGE sql AS $$
 	SELECT CASE WHEN NOT sift_helpers.plan_pushed(p) THEN 'normal' ELSE format('SiftAgg read %s pruned %s', sift_helpers.plan_granules_read(p), sift_helpers.plan_granules_pruned(p)) END
@@ -318,9 +320,9 @@ DECLARE p text; line text; kept numeric; pruned numeric;
 BEGIN
 	PERFORM set_config('sift.agg_force', 'on', true);
 	p := sift_helpers.plan_text(q, true);
-	line := sift_helpers.plan_last(p, '^ *(Granules: scanned=.*)$');
-	kept := coalesce(substring(line from 'scanned=(\d+)')::numeric, 0);
-	pruned := coalesce((SELECT sum(m[1]::numeric) FROM regexp_matches(line, ' pruned_\w+=(\d+)', 'g') m), 0);
+	line := sift_helpers.plan_last(p, '^ *(Granules: .* scanned.*)$');
+	kept := coalesce(substring(line from '(\d+) scanned')::numeric, 0);
+	pruned := coalesce((SELECT sum(m[1]::numeric) FROM regexp_matches(line, ' (\d+) pruned by ', 'g') m), 0);
 	RETURN round(kept / nullif(kept + pruned, 0), 1);
 END $$;
 CREATE FUNCTION sift_helpers.units_read_scans_off(q text) RETURNS int LANGUAGE plpgsql AS $$
@@ -329,10 +331,10 @@ BEGIN
 	PERFORM sift_helpers.set_arm(true);
 	PERFORM sift_helpers.set_scans(false);
 	p := sift_helpers.plan_text(q, true);
-	RETURN CASE WHEN sift_helpers.plan_pushed(p) THEN coalesce(sift_helpers.plan_last(p, '^ *Granules: scanned=(\d+)')::int, 0) END;
+	RETURN CASE WHEN sift_helpers.plan_pushed(p) THEN coalesce(sift_helpers.plan_last(p, '^ *Granules: (\d+) scanned')::int, 0) END;
 END $$;
 CREATE FUNCTION sift_helpers.agg_filters_in_source(q text) RETURNS bool LANGUAGE plpgsql AS $$
-BEGIN PERFORM sift_helpers.set_arm(true); RETURN sift_helpers.plan_text(q, true) LIKE '%filters in source%'; END $$;
+BEGIN PERFORM sift_helpers.set_arm(true); RETURN sift_helpers.plan_text(q, true) LIKE '%pushed source filters%'; END $$;
 CREATE FUNCTION sift_helpers.agg_index_used(q text) RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
 	PERFORM sift_helpers.set_arm(true);
@@ -454,7 +456,7 @@ BEGIN
 	RETURN d;
 END $$;
 
--- topn_arm: the settings of the forced pushdown that reads in Global Order, or of the normal plan after it
+-- topn_arm: the settings of the forced pushdown that reads in global index order, or of the normal plan after it
 CREATE FUNCTION sift_helpers.topn_arm(forced bool) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
 	PERFORM sift_helpers.set_arm(forced, forced);
@@ -466,7 +468,7 @@ BEGIN
 		PERFORM set_config('enable_seqscan', 'on', true);
 	END IF;
 END $$;
--- topn_check: DIFFERS plus q when the ordered rows (expr over x, the numbered rows) differ between the forced pushdown and the normal plan, else units without Global Order,
+-- topn_check: DIFFERS plus q when the ordered rows (expr over x, the numbered rows) differ between the forced pushdown and the normal plan, else units without global index order,
 -- global order, or with a limit on the heap fetches skipped or fetched
 CREATE FUNCTION sift_helpers.topn_check(q text, expr text DEFAULT 'x::text', max_fetches int DEFAULT NULL) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE p text; ra text; rb text;
@@ -477,7 +479,7 @@ BEGIN
 	EXECUTE rows_q INTO ra;
 	PERFORM sift_helpers.topn_arm(false);
 	EXECUTE rows_q INTO rb;
-	RETURN CASE WHEN ra IS DISTINCT FROM rb THEN 'DIFFERS ' || q WHEN p NOT LIKE '%Global Order%' THEN 'units' WHEN max_fetches IS NULL THEN 'global order'
+	RETURN CASE WHEN ra IS DISTINCT FROM rb THEN 'DIFFERS ' || q WHEN p NOT LIKE '%Read Order: Global index order%' THEN 'units' WHEN max_fetches IS NULL THEN 'global order'
 		WHEN coalesce(sift_helpers.plan_last(p, '([0-9]+) heap fetches')::int, -1) <= max_fetches THEN 'skipped' ELSE 'fetched' END;
 END $$;
 CREATE FUNCTION sift_helpers.topn_check_ordered_rows_with_nulls(q text) RETURNS text LANGUAGE sql AS $$

@@ -13,6 +13,7 @@
 #include "utils/tuplesort.h"
 
 #include "agg/engine.h"
+#include "agg/explain.h"
 #include "agg/two/fold.h"
 #include "core/memtrack.h"
 #include "agg/two/hash.h"
@@ -227,19 +228,22 @@ static void
 two_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 {
 	TwoState   *st = (TwoState *) node;
-	const char *keys = strVal(list_nth(st->labels, TWOL_KEYS));
+	List	   *keys = NIL;
 	const char *cells = strVal(list_nth(st->labels, TWOL_CELLS));
-	const char *aggs = strVal(list_nth(st->labels, TWOL_AGGS));
+	List	   *aggs = NIL;
 
-	ExplainPropertyInteger("Arms", NULL, list_length(st->arms), es);
-	if (*keys)
-		ExplainPropertyText("Group Keys", keys, es);
+	ExplainPropertyInteger("Input Aggregate Count", NULL, list_length(st->arms), es);
+	foreach_node(String, key, (List *) list_nth(st->labels, TWOL_KEYS))
+		keys = lappend(keys, strVal(key));
+	sift_agg_explain_grouping(st->spec, keys, es);
 	if (*cells)
-		ExplainPropertyText("Cell Keys", cells, es);
-	if (*aggs)
-		ExplainPropertyText("Pushed Aggregates", aggs, es);
+		ExplainPropertyText("Intermediate Group Key", cells, es);
+	foreach_node(String, agg, (List *) list_nth(st->labels, TWOL_AGGS))
+		aggs = lappend(aggs, strVal(agg));
+	if (aggs != NIL)
+		ExplainPropertyList("Aggregates", aggs, es);
 	if (es->analyze)
-		ExplainPropertyUInteger("Cells", NULL, st->cells, es);
+		ExplainPropertyUInteger("Intermediate Groups", NULL, st->cells, es);
 }
 
 static const CustomExecMethods two_exec_methods = {

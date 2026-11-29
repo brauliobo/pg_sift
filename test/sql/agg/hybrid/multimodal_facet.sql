@@ -32,7 +32,7 @@ CREATE FUNCTION hy_dir(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; d text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Hybrid Direction: ' THEN d := substring(l from 'Hybrid Direction: (.+)$'); END IF;
+		IF l ~ 'Search Strategy: ' THEN d := substring(l from 'Search Strategy: (.+)$'); END IF;
 	END LOOP;
 	RETURN d;
 END $$;
@@ -41,7 +41,7 @@ CREATE FUNCTION hy_run(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; d text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ 'Hybrid Direction: ' THEN d := substring(l from 'Hybrid Direction: (.+)$'); END IF;
+		IF l ~ 'Search Strategy: ' THEN d := substring(l from 'Search Strategy: (.+)$'); END IF;
 	END LOOP;
 	RETURN d;
 END $$;
@@ -232,7 +232,7 @@ PREPARE hy_cl_std(int) AS SELECT id FROM mm_docs WHERE random() < 2 AND amount <
 SET plan_cache_mode = force_generic_plan;
 SELECT hy_dir('EXECUTE hy_cl(60)') AS direction,
 	hy_prop('EXECUTE hy_cl(60)', 'Granules Skipped')::int > 0 AS skipped_some,
-	hy_prop('EXECUTE hy_cl(60)', 'Granules Seen')::int > 0 AS seen_some,
+	hy_prop('EXECUTE hy_cl(60)', 'Granules Considered')::int > 0 AS seen_some,
 	(hy_cmp('EXECUTE hy_cl(60)', 'EXECUTE hy_cl_std(60)')).*;
 RESET plan_cache_mode;
 

@@ -4,7 +4,7 @@
 -- about n candidates. A Sift BM25 Search that scores and hands up every match for the Sort above it costs a multiple of the
 -- unranked search (a heap check per candidate in each of its searches) and grows with the matches, not with n.
 --
--- The check is the rows the index scores ("Candidates" of the ranked scans in EXPLAIN ANALYZE) against n, so that it
+-- The check is the rows the index scores ("Candidate Rows" of the ranked scans in EXPLAIN ANALYZE) against n, so that it
 -- holds for any plan that scores few rows; the answers are those of ranking every match and sorting afterwards.
 CREATE EXTENSION pg_sift;
 
@@ -13,8 +13,8 @@ DECLARE
 	plan json;
 BEGIN
 	EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q INTO plan;
-	RETURN coalesce((SELECT sum((n ->> 'Candidates')::bigint)
-		FROM jsonb_path_query(plan::jsonb, 'strict $.** ? (exists(@."Candidates"))') n), 0);
+	RETURN coalesce((SELECT sum((n ->> 'Candidate Rows')::bigint)
+		FROM jsonb_path_query(plan::jsonb, 'strict $.** ? (exists(@."Candidate Rows"))') n), 0);
 END $$;
 
 CREATE FUNCTION answer(q text) RETURNS text LANGUAGE plpgsql AS $$

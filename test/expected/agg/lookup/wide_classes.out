@@ -43,15 +43,15 @@ END $$;
 SELECT n, got(sql), sift_helpers.answer(sql, true) = sift_helpers.answer(sql, false) AS same_answers FROM shapes ORDER BY n;
  n |  got   | same_answers 
 ---+--------+--------------
- 1 | lookup | t
- 2 | lookup | t
- 3 | lookup | t
- 4 | lookup | t
- 5 | lookup | t
- 6 | lookup | t
- 7 | lookup | t
- 8 | lookup | t
- 9 | lookup | t
+ 1 | normal | t
+ 2 | normal | t
+ 3 | normal | t
+ 4 | normal | t
+ 5 | normal | t
+ 6 | normal | t
+ 7 | normal | t
+ 8 | normal | t
+ 9 | normal | t
 (9 rows)
 
 DROP FUNCTION got(text);

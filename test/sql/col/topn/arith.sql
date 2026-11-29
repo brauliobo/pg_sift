@@ -43,7 +43,7 @@ BEGIN
 	PERFORM ta_mode(false, 0);
 	EXECUTE 'CREATE TEMP TABLE ta_b AS SELECT row_number() OVER () AS pos, row_to_json(x)::text AS r FROM (' || q || ') x';
 	SELECT count(*) INTO n FROM ((SELECT pos, r FROM ta_a EXCEPT ALL SELECT pos, r FROM ta_b) UNION ALL (SELECT pos, r FROM ta_b EXCEPT ALL SELECT pos, r FROM ta_a)) d;
-	RETURN CASE WHEN n = 0 THEN 'same' ELSE 'DIFFERENT' END || CASE WHEN plan ~ 'Top-N: ' THEN '+topn' ELSE '' END || CASE WHEN plan ~ ', sorted' THEN '+sorted' ELSE '' END || ' ' || (SELECT count(*) FROM ta_b);
+	RETURN CASE WHEN n = 0 THEN 'same' ELSE 'DIFFERENT' END || CASE WHEN plan ~ 'Row Bound: ' THEN '+topn' ELSE '' END || CASE WHEN plan ~ ', sorted' THEN '+sorted' ELSE '' END || ' ' || (SELECT count(*) FROM ta_b);
 END $$;
 
 CREATE TABLE ta_q (tag text PRIMARY KEY, q text NOT NULL);
@@ -142,7 +142,7 @@ DECLARE line text; plan text := '';
 BEGIN
 	PERFORM ta_mode(true, 0);
 	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP plan := plan || line; END LOOP;
-	RETURN CASE WHEN plan ~ 'Top-N: ' THEN 'topn' ELSE 'plain' END;
+	RETURN CASE WHEN plan ~ 'Row Bound: ' THEN 'topn' ELSE 'plain' END;
 END $$;
 SELECT tag, ta_error(q, true) = ta_error(q, false) AS same_error, ta_error(q, true) AS sqlstate, ta_scan(q) AS pushed
 FROM (VALUES ('int_plus',        $q$SELECT id, a FROM ta ORDER BY a + 1, id LIMIT 5$q$),

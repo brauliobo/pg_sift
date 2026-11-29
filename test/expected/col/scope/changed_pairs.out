@@ -1,4 +1,4 @@
--- A scope read through the changed pairs: the dim_a_id whose pairs changed since the scope summary (added, removed, moved) and the rows of the write buffers are the changes since it (Scope Cube:
+-- A scope read through the changed pairs: the dim_a_id whose pairs changed since the scope summary (added, removed, moved) and the rows of the write buffers are the changes since it (Summary Coverage:
 -- delta). Table-driven: each state of the pairs and the events (the states accumulate) by each read shape; every read is md5 equal through the scope node, through sift with sift.agg_scope off and
 -- through the normal plan, and says how the node read it. The statements are the joins as an application writes them: every key by the key, one key or a list in an IN, a join with several keys.
 -- Counts only, no timings.
@@ -21,7 +21,7 @@ CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, amou
 REINDEX INDEX events_col;
 VACUUM (FREEZE, ANALYZE) events;
 VACUUM (ANALYZE) tenant_scope;
--- q under the planner, under sift.agg_scope = off and the normal plan: the same rows, the Scope Read of the node (none: not a scope read) and its Scope Cube
+-- q under the planner, under sift.agg_scope = off and the normal plan: the same rows, the Scope Source of the node (none: not a scope read) and its Summary Coverage
 CREATE FUNCTION cp_run(q text, OUT same boolean, OUT route text, OUT cube text) LANGUAGE plpgsql AS $$
 DECLARE
 	p jsonb;
@@ -40,8 +40,8 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	SET LOCAL sift.agg_scope = on;
 	same := a = b AND b = c;
-	route := coalesce(jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}', 'none');
-	cube := jsonb_path_query_first(p, '$.**."Scope Cube"') #>> '{}';
+	route := coalesce(jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}', 'none');
+	cube := jsonb_path_query_first(p, '$.**."Summary Coverage"') #>> '{}';
 END $$;
 -- the read shapes: the statement over the events %1$I f and the relation of the pairs %2$s m, whose active pairs the condition %3$s says (true: every row is a pair; a partial btree's predicate)
 CREATE TABLE shapes (n int, label text, stmt text);
@@ -89,15 +89,15 @@ SELECT 1
 (1 row)
 
 SELECT * FROM probe('events', 'tenant_scope')
- n |                label                | verdict |  route  | cube  
----+-------------------------------------+---------+---------+-------
- 1 | every key, count and sum            | same    | summary | clean
- 2 | every key, count(DISTINCT dim_a_id) | same    | none    | 
- 3 | every key, min and max              | same    | summary | clean
- 4 | one key, count and sum              | same    | summary | clean
- 5 | one key, min and max                | same    | summary | clean
- 6 | a list of keys, a row once          | same    | none    | 
- 7 | four keys, a row for each pair      | same    | summary | clean
+ n |                label                | verdict |     route      |  cube   
+---+-------------------------------------+---------+----------------+---------
+ 1 | every key, count and sum            | same    | Stored summary | Current
+ 2 | every key, count(DISTINCT dim_a_id) | same    | none           | 
+ 3 | every key, min and max              | same    | Stored summary | Current
+ 4 | one key, count and sum              | same    | Stored summary | Current
+ 5 | one key, min and max                | same    | Stored summary | Current
+ 6 | a list of keys, a row once          | same    | none           | 
+ 7 | four keys, a row for each pair      | same    | Stored summary | Current
 (7 rows)
 
 SELECT 2 AS n, 'pairs added (dim_a_id with events, none yet in the key, and with no pair at all)' AS state
@@ -108,15 +108,15 @@ SELECT 2 AS n, 'pairs added (dim_a_id with events, none yet in the key, and with
 
 INSERT INTO tenant_scope VALUES (1, 12), (2, 12), (7, 12), (301, 12), (302, 3), (303, 5), (303, 3) ON CONFLICT DO NOTHING
 SELECT * FROM probe('events', 'tenant_scope')
- n |                label                | verdict |                      route                       | cube  
----+-------------------------------------+---------+--------------------------------------------------+-------
- 1 | every key, count and sum            | same    | join (the summary is not exact for the snapshot) | 
- 2 | every key, count(DISTINCT dim_a_id) | same    | none                                             | 
- 3 | every key, min and max              | same    | join (the summary is not exact for the snapshot) | 
- 4 | one key, count and sum              | same    | summary                                          | delta
- 5 | one key, min and max                | same    | summary                                          | clean
- 6 | a list of keys, a row once          | same    | none                                             | 
- 7 | four keys, a row for each pair      | same    | summary                                          | delta
+ n |                label                | verdict |     route      |          cube          
+---+-------------------------------------+---------+----------------+------------------------
+ 1 | every key, count and sum            | same    | Join           | 
+ 2 | every key, count(DISTINCT dim_a_id) | same    | none           | 
+ 3 | every key, min and max              | same    | Join           | 
+ 4 | one key, count and sum              | same    | Stored summary | Corrected with changes
+ 5 | one key, min and max                | same    | Stored summary | Current
+ 6 | a list of keys, a row once          | same    | none           | 
+ 7 | four keys, a row for each pair      | same    | Stored summary | Corrected with changes
 (7 rows)
 
 SELECT 3 AS n, 'pairs removed' AS state
@@ -127,15 +127,15 @@ SELECT 3 AS n, 'pairs removed' AS state
 
 DELETE FROM tenant_scope WHERE tenant_id = 3 AND dim_a_id % 5 = 0
 SELECT * FROM probe('events', 'tenant_scope')
- n |                label                | verdict |                      route                       | cube  
----+-------------------------------------+---------+--------------------------------------------------+-------
- 1 | every key, count and sum            | same    | join (the summary is not exact for the snapshot) | 
- 2 | every key, count(DISTINCT dim_a_id) | same    | none                                             | 
- 3 | every key, min and max              | same    | join (the summary is not exact for the snapshot) | 
- 4 | one key, count and sum              | same    | summary                                          | delta
- 5 | one key, min and max                | same    | summary                                          | clean
- 6 | a list of keys, a row once          | same    | none                                             | 
- 7 | four keys, a row for each pair      | same    | summary                                          | delta
+ n |                label                | verdict |     route      |          cube          
+---+-------------------------------------+---------+----------------+------------------------
+ 1 | every key, count and sum            | same    | Join           | 
+ 2 | every key, count(DISTINCT dim_a_id) | same    | none           | 
+ 3 | every key, min and max              | same    | Join           | 
+ 4 | one key, count and sum              | same    | Stored summary | Corrected with changes
+ 5 | one key, min and max                | same    | Stored summary | Current
+ 6 | a list of keys, a row once          | same    | none           | 
+ 7 | four keys, a row for each pair      | same    | Stored summary | Corrected with changes
 (7 rows)
 
 SELECT 4 AS n, 'pairs moved (a dim_a_id changes tenant)' AS state
@@ -146,15 +146,15 @@ SELECT 4 AS n, 'pairs moved (a dim_a_id changes tenant)' AS state
 
 WITH d AS (DELETE FROM tenant_scope WHERE dim_a_id % 7 = 0 RETURNING dim_a_id, tenant_id) INSERT INTO tenant_scope SELECT dim_a_id, 1 + tenant_id % 12 FROM d ON CONFLICT DO NOTHING
 SELECT * FROM probe('events', 'tenant_scope')
- n |                label                | verdict |                      route                       | cube  
----+-------------------------------------+---------+--------------------------------------------------+-------
- 1 | every key, count and sum            | same    | join (the summary is not exact for the snapshot) | 
- 2 | every key, count(DISTINCT dim_a_id) | same    | none                                             | 
- 3 | every key, min and max              | same    | join (the summary is not exact for the snapshot) | 
- 4 | one key, count and sum              | same    | summary                                          | delta
- 5 | one key, min and max                | same    | summary                                          | delta
- 6 | a list of keys, a row once          | same    | scan of the facts (the members of the key)       | 
- 7 | four keys, a row for each pair      | same    | summary                                          | delta
+ n |                label                | verdict |     route      |          cube          
+---+-------------------------------------+---------+----------------+------------------------
+ 1 | every key, count and sum            | same    | Join           | 
+ 2 | every key, count(DISTINCT dim_a_id) | same    | none           | 
+ 3 | every key, min and max              | same    | Join           | 
+ 4 | one key, count and sum              | same    | Stored summary | Corrected with changes
+ 5 | one key, min and max                | same    | Stored summary | Corrected with changes
+ 6 | a list of keys, a row once          | same    | Member scan    | 
+ 7 | four keys, a row for each pair      | same    | Stored summary | Corrected with changes
 (7 rows)
 
 SELECT 5 AS n, 'dim_a_id that lose every pair' AS state
@@ -165,15 +165,15 @@ SELECT 5 AS n, 'dim_a_id that lose every pair' AS state
 
 DELETE FROM tenant_scope WHERE dim_a_id IN (8, 9, 10, 14)
 SELECT * FROM probe('events', 'tenant_scope')
- n |                label                | verdict |                      route                       | cube  
----+-------------------------------------+---------+--------------------------------------------------+-------
- 1 | every key, count and sum            | same    | join (the summary is not exact for the snapshot) | 
- 2 | every key, count(DISTINCT dim_a_id) | same    | none                                             | 
- 3 | every key, min and max              | same    | join (the summary is not exact for the snapshot) | 
- 4 | one key, count and sum              | same    | summary                                          | delta
- 5 | one key, min and max                | same    | summary                                          | delta
- 6 | a list of keys, a row once          | same    | scan of the facts (the members of the key)       | 
- 7 | four keys, a row for each pair      | same    | summary                                          | delta
+ n |                label                | verdict |     route      |          cube          
+---+-------------------------------------+---------+----------------+------------------------
+ 1 | every key, count and sum            | same    | Join           | 
+ 2 | every key, count(DISTINCT dim_a_id) | same    | none           | 
+ 3 | every key, min and max              | same    | Join           | 
+ 4 | one key, count and sum              | same    | Stored summary | Corrected with changes
+ 5 | one key, min and max                | same    | Stored summary | Corrected with changes
+ 6 | a list of keys, a row once          | same    | Member scan    | 
+ 7 | four keys, a row for each pair      | same    | Stored summary | Corrected with changes
 (7 rows)
 
 SELECT 6 AS n, 'buffered events of dim_a_id that lost every pair, of changed ones and of ones that did not change' AS state
@@ -184,15 +184,15 @@ SELECT 6 AS n, 'buffered events of dim_a_id that lost every pair, of changed one
 
 INSERT INTO events SELECT 20000 + i, CASE WHEN i % 3 = 0 THEN 8 + i % 3 WHEN i % 3 = 1 THEN 1 + i % 7 ELSE 20 + i % 40 END, timestamptz '2026-02-05', 4, 'u' FROM generate_series(1, 150) i
 SELECT * FROM probe('events', 'tenant_scope')
- n |                label                | verdict |                      route                       | cube  
----+-------------------------------------+---------+--------------------------------------------------+-------
- 1 | every key, count and sum            | same    | join (the summary is not exact for the snapshot) | 
- 2 | every key, count(DISTINCT dim_a_id) | same    | none                                             | 
- 3 | every key, min and max              | same    | join (the summary is not exact for the snapshot) | 
- 4 | one key, count and sum              | same    | summary                                          | delta
- 5 | one key, min and max                | same    | summary                                          | delta
- 6 | a list of keys, a row once          | same    | scan of the facts (the members of the key)       | 
- 7 | four keys, a row for each pair      | same    | summary                                          | delta
+ n |                label                | verdict |     route      |          cube          
+---+-------------------------------------+---------+----------------+------------------------
+ 1 | every key, count and sum            | same    | Join           | 
+ 2 | every key, count(DISTINCT dim_a_id) | same    | none           | 
+ 3 | every key, min and max              | same    | Join           | 
+ 4 | one key, count and sum              | same    | Stored summary | Corrected with changes
+ 5 | one key, min and max                | same    | Stored summary | Corrected with changes
+ 6 | a list of keys, a row once          | same    | Member scan    | 
+ 7 | four keys, a row for each pair      | same    | Stored summary | Corrected with changes
 (7 rows)
 
 SELECT 7 AS n, 'promoted (the buffers are in the parts; the changed pairs are still changes since the summary)' AS state
@@ -208,15 +208,15 @@ SELECT sift.col_promote('events_col')
 (1 row)
 
 SELECT * FROM probe('events', 'tenant_scope')
- n |                label                | verdict |                   route                    | cube  
----+-------------------------------------+---------+--------------------------------------------+-------
- 1 | every key, count and sum            | same    | summary                                    | clean
- 2 | every key, count(DISTINCT dim_a_id) | same    | none                                       | 
- 3 | every key, min and max              | same    | summary                                    | clean
- 4 | one key, count and sum              | same    | summary                                    | clean
- 5 | one key, min and max                | same    | summary                                    | clean
- 6 | a list of keys, a row once          | same    | scan of the facts (the members of the key) | 
- 7 | four keys, a row for each pair      | same    | summary                                    | clean
+ n |                label                | verdict |     route      |  cube   
+---+-------------------------------------+---------+----------------+---------
+ 1 | every key, count and sum            | same    | Stored summary | Current
+ 2 | every key, count(DISTINCT dim_a_id) | same    | none           | 
+ 3 | every key, min and max              | same    | Stored summary | Current
+ 4 | one key, count and sum              | same    | Stored summary | Current
+ 5 | one key, min and max                | same    | Stored summary | Current
+ 6 | a list of keys, a row once          | same    | Member scan    | 
+ 7 | four keys, a row for each pair      | same    | Stored summary | Current
 (7 rows)
 
 SELECT 8 AS n, 'merged' AS state
@@ -232,15 +232,15 @@ SELECT sift.col_merge('events_col', true)
 (1 row)
 
 SELECT * FROM probe('events', 'tenant_scope')
- n |                label                | verdict |                   route                    | cube  
----+-------------------------------------+---------+--------------------------------------------+-------
- 1 | every key, count and sum            | same    | summary                                    | clean
- 2 | every key, count(DISTINCT dim_a_id) | same    | none                                       | 
- 3 | every key, min and max              | same    | summary                                    | clean
- 4 | one key, count and sum              | same    | summary                                    | clean
- 5 | one key, min and max                | same    | summary                                    | clean
- 6 | a list of keys, a row once          | same    | scan of the facts (the members of the key) | 
- 7 | four keys, a row for each pair      | same    | summary                                    | clean
+ n |                label                | verdict |     route      |  cube   
+---+-------------------------------------+---------+----------------+---------
+ 1 | every key, count and sum            | same    | Stored summary | Current
+ 2 | every key, count(DISTINCT dim_a_id) | same    | none           | 
+ 3 | every key, min and max              | same    | Stored summary | Current
+ 4 | one key, count and sum              | same    | Stored summary | Current
+ 5 | one key, min and max                | same    | Stored summary | Current
+ 6 | a list of keys, a row once          | same    | Member scan    | 
+ 7 | four keys, a row for each pair      | same    | Stored summary | Current
 (7 rows)
 
 SELECT 9 AS n, 'rebuilt (nothing changed since the summary)' AS state
@@ -251,15 +251,15 @@ SELECT 9 AS n, 'rebuilt (nothing changed since the summary)' AS state
 
 REINDEX INDEX events_col
 SELECT * FROM probe('events', 'tenant_scope')
- n |                label                | verdict |                   route                    | cube  
----+-------------------------------------+---------+--------------------------------------------+-------
- 1 | every key, count and sum            | same    | summary                                    | clean
- 2 | every key, count(DISTINCT dim_a_id) | same    | none                                       | 
- 3 | every key, min and max              | same    | summary                                    | clean
- 4 | one key, count and sum              | same    | summary                                    | clean
- 5 | one key, min and max                | same    | summary                                    | clean
- 6 | a list of keys, a row once          | same    | scan of the facts (the members of the key) | 
- 7 | four keys, a row for each pair      | same    | summary                                    | clean
+ n |                label                | verdict |     route      |  cube   
+---+-------------------------------------+---------+----------------+---------
+ 1 | every key, count and sum            | same    | Stored summary | Current
+ 2 | every key, count(DISTINCT dim_a_id) | same    | none           | 
+ 3 | every key, min and max              | same    | Stored summary | Current
+ 4 | one key, count and sum              | same    | Stored summary | Current
+ 5 | one key, min and max                | same    | Stored summary | Current
+ 6 | a list of keys, a row once          | same    | Member scan    | 
+ 7 | four keys, a row for each pair      | same    | Stored summary | Current
 (7 rows)
 
 SELECT 10 AS n, 'a pair added after the rebuild, and a buffered event of it' AS state
@@ -270,15 +270,15 @@ SELECT 10 AS n, 'a pair added after the rebuild, and a buffered event of it' AS 
 
 INSERT INTO tenant_scope VALUES (5, 11), (6, 11) ON CONFLICT DO NOTHING; INSERT INTO events VALUES (30000, 5, timestamptz '2026-02-06', 1, 'v')
 SELECT * FROM probe('events', 'tenant_scope')
- n |                label                | verdict |                      route                       | cube  
----+-------------------------------------+---------+--------------------------------------------------+-------
- 1 | every key, count and sum            | same    | join (the summary is not exact for the snapshot) | 
- 2 | every key, count(DISTINCT dim_a_id) | same    | none                                             | 
- 3 | every key, min and max              | same    | join (the summary is not exact for the snapshot) | 
- 4 | one key, count and sum              | same    | summary                                          | delta
- 5 | one key, min and max                | same    | summary                                          | delta
- 6 | a list of keys, a row once          | same    | scan of the facts (the members of the key)       | 
- 7 | four keys, a row for each pair      | same    | summary                                          | delta
+ n |                label                | verdict |     route      |          cube          
+---+-------------------------------------+---------+----------------+------------------------
+ 1 | every key, count and sum            | same    | Join           | 
+ 2 | every key, count(DISTINCT dim_a_id) | same    | none           | 
+ 3 | every key, min and max              | same    | Join           | 
+ 4 | one key, count and sum              | same    | Stored summary | Corrected with changes
+ 5 | one key, min and max                | same    | Stored summary | Corrected with changes
+ 6 | a list of keys, a row once          | same    | Member scan    | 
+ 7 | four keys, a row for each pair      | same    | Stored summary | Corrected with changes
 (7 rows)
 
 SELECT sift.col_verify('events_col', true);
@@ -300,7 +300,7 @@ REINDEX INDEX sd_events_col;
 VACUUM (FREEZE, ANALYZE) sd_events;
 -- the shapes: how many answer as the join does, are scope reads, and read the changes since the summary
 CREATE FUNCTION sd_probe(OUT same int, OUT scope_reads int, OUT with_delta int) LANGUAGE sql AS $$
-	SELECT count(*) FILTER (WHERE verdict = 'same'), count(*) FILTER (WHERE route <> 'none'), count(*) FILTER (WHERE cube = 'delta')
+	SELECT count(*) FILTER (WHERE verdict = 'same'), count(*) FILTER (WHERE route <> 'none'), count(*) FILTER (WHERE cube = 'Corrected with changes')
 	FROM probe('sd_events', 'sd_pairs', 'm.deleted_at IS NULL')
 $$;
 CREATE TABLE sd_states (n int, label text, stmt text);

@@ -56,16 +56,16 @@ SELECT sift_plan('SELECT id FROM tg WHERE body @@> ''tie'' ORDER BY sift.score(c
 SELECT c.q, c.k, c.m FROM cases c WHERE limited(c.q, c.k, c.m) IS DISTINCT FROM unlimited(c.q, c.k, c.m) ORDER BY 1, 2, 3;
 
 -- one ranker search whatever the group: the rows of the plan are the k best and the ones tied with the k-th (all of them for 'tie', a group of thousands)
-SELECT c.q, c.k, c.m, coalesce((scan_node(c.q, c.k, c.m) -> 'Ranker Searches')::int, 1) AS searches, scan_node(c.q, c.k, c.m) ->> 'Includes Ties' AS ties
+SELECT c.q, c.k, c.m, coalesce((scan_node(c.q, c.k, c.m) -> 'Ranking Searches')::int, 1) AS searches, scan_node(c.q, c.k, c.m) ->> 'Includes Ties' AS ties
 FROM cases c WHERE c.q IN ('tie', 'tie pad', 'seven', 'pad OR rare') ORDER BY 1, 2, 3;
-SELECT (scan_node('tie', 10) ->> 'Limit Hint')::int AS hint_is_the_limit, (scan_node('tie', 10, 5) ->> 'Limit Hint')::int AS hint_has_the_offset;
+SELECT (scan_node('tie', 10) ->> 'Candidate Limit Hint')::int AS hint_is_the_limit, (scan_node('tie', 10, 5) ->> 'Candidate Limit Hint')::int AS hint_has_the_offset;
 
 -- a cutoff of the score and a qual of the scan's own: the plan drops hits after the ranker, which goes on with its next search
 SELECT limited('tie', 30, 0, 'AND sift.score(ctid) >= 1.2') IS NOT DISTINCT FROM unlimited('tie', 30, 0, 'AND sift.score(ctid) >= 1.2') AS cutoff_same;
 -- a cutoff in the middle of the groups: the hits under it are dropped by the plan, and the rows the sort wants come from the searches after the first
 SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY sift.score(ctid))::float4::text AS mid FROM tg WHERE body @@> 'tie' \gset
 SELECT limited('tie', 9000, 0, 'AND sift.score(ctid) >= ' || :'mid') IS NOT DISTINCT FROM unlimited('tie', 9000, 0, 'AND sift.score(ctid) >= ' || :'mid') AS mid_cutoff_same;
-SELECT coalesce((scan_node('tie', 9000, 0, 'AND sift.score(ctid) >= ' || :'mid') -> 'Ranker Searches')::int, 1) AS mid_cutoff_searches, scan_node('tie', 9000, 0, 'AND sift.score(ctid) >= ' || :'mid') ->> 'Includes Ties' AS mid_cutoff_ties;
+SELECT coalesce((scan_node('tie', 9000, 0, 'AND sift.score(ctid) >= ' || :'mid') -> 'Ranking Searches')::int, 1) AS mid_cutoff_searches, scan_node('tie', 9000, 0, 'AND sift.score(ctid) >= ' || :'mid') ->> 'Includes Ties' AS mid_cutoff_ties;
 SELECT limited('tie', 30, 0, 'AND pad < 4') IS NOT DISTINCT FROM unlimited('tie', 30, 0, 'AND pad < 4') AS qual_same;
 SELECT limited('tie', 2000, 0, 'AND pad = 3') IS NOT DISTINCT FROM unlimited('tie', 2000, 0, 'AND pad = 3') AS selective_qual_same;
 

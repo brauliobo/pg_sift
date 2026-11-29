@@ -61,11 +61,11 @@ CREATE FUNCTION answer_diffs(q text) RETURNS TABLE (flt text, k int) LANGUAGE sq
 	ORDER BY 1, 2
 $$;
 CREATE FUNCTION plan_diffs(q text) RETURNS TABLE (flt text, tests boolean) LANGUAGE sql AS $$
-	SELECT p.flt, sift_plan(format('SELECT id FROM docs WHERE body @@> %L AND (%s) ORDER BY sift.score(ctid) DESC LIMIT 10', q, p.flt)) LIKE '%Include Tests%'
-	FROM preds p WHERE (sift_plan(format('SELECT id FROM docs WHERE body @@> %L AND (%s) ORDER BY sift.score(ctid) DESC LIMIT 10', q, p.flt)) LIKE '%Include Tests%') IS DISTINCT FROM p.pushed
+	SELECT p.flt, sift_plan(format('SELECT id FROM docs WHERE body @@> %L AND (%s) ORDER BY sift.score(ctid) DESC LIMIT 10', q, p.flt)) LIKE '%Included-Column and Join Tests%'
+	FROM preds p WHERE (sift_plan(format('SELECT id FROM docs WHERE body @@> %L AND (%s) ORDER BY sift.score(ctid) DESC LIMIT 10', q, p.flt)) LIKE '%Included-Column and Join Tests%') IS DISTINCT FROM p.pushed
 	UNION ALL
-	SELECT j.flt, sift_plan(format('SELECT d.id FROM docs d JOIN categories c ON c.id = d.category_id WHERE d.body @@> %L AND (%s) ORDER BY sift.score(d.ctid) DESC LIMIT 10', q, j.flt)) LIKE '%Include Tests%'
-	FROM joins j WHERE sift_plan(format('SELECT d.id FROM docs d JOIN categories c ON c.id = d.category_id WHERE d.body @@> %L AND (%s) ORDER BY sift.score(d.ctid) DESC LIMIT 10', q, j.flt)) NOT LIKE '%Include Tests%'
+	SELECT j.flt, sift_plan(format('SELECT d.id FROM docs d JOIN categories c ON c.id = d.category_id WHERE d.body @@> %L AND (%s) ORDER BY sift.score(d.ctid) DESC LIMIT 10', q, j.flt)) LIKE '%Included-Column and Join Tests%'
+	FROM joins j WHERE sift_plan(format('SELECT d.id FROM docs d JOIN categories c ON c.id = d.category_id WHERE d.body @@> %L AND (%s) ORDER BY sift.score(d.ctid) DESC LIMIT 10', q, j.flt)) NOT LIKE '%Included-Column and Join Tests%'
 	ORDER BY 1
 $$;
 
@@ -77,7 +77,7 @@ DECLARE
 	j jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || q INTO j;
-	RETURN (SELECT (n ->> 'Candidates')::bigint FROM jsonb_path_query(j, 'strict $.**') n WHERE n ->> 'Custom Plan Provider' = 'Sift BM25 Search' LIMIT 1);
+	RETURN (SELECT (n ->> 'Candidate Rows')::bigint FROM jsonb_path_query(j, 'strict $.**') n WHERE n ->> 'Custom Plan Provider' = 'Sift BM25 Search' LIMIT 1);
 END $$;
 CREATE FUNCTION candidate_gaps(q text) RETURNS TABLE (flt text, candidates bigint, matching bigint) LANGUAGE plpgsql AS $$
 DECLARE

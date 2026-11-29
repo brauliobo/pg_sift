@@ -633,14 +633,25 @@ rank_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		return;
 	if (ex->ts)
 	{
-		ExplainPropertyText("Sort Method", psprintf("tuplesort (%s)", ex->why), es);
+		ExplainPropertyText("Sort Method", "PostgreSQL sort", es);
+		ExplainPropertyText("Sort Fallback", ex->why, es);
 		return;
 	}
-	initStringInfo(&buf);
-	for (int i = 0; i < ex->nkeys; i++)
-		appendStringInfo(&buf, "%s%u", i ? ", " : "", ex->key[i].nd);
-	ExplainPropertyText("Sort Method", "rank", es);
-	ExplainPropertyText("Distinct Values", buf.data, es);
+	ExplainPropertyText("Sort Method", "Value ranks", es);
+	if (es->format == EXPLAIN_FORMAT_TEXT)
+	{
+		initStringInfo(&buf);
+		for (int i = 0; i < ex->nkeys; i++)
+			appendStringInfo(&buf, "%s%u", i ? ", " : "", ex->key[i].nd);
+		ExplainPropertyText("Distinct Values Per Sort Key", buf.data, es);
+	}
+	else
+	{
+		ExplainOpenGroup("Distinct Values Per Sort Key", "Distinct Values Per Sort Key", true, es);
+		for (int i = 0; i < ex->nkeys; i++)
+			ExplainPropertyUInteger(psprintf("Key %d", i + 1), NULL, ex->key[i].nd, es);
+		ExplainCloseGroup("Distinct Values Per Sort Key", "Distinct Values Per Sort Key", true, es);
+	}
 	ExplainPropertyInteger("Sort Memory", "kB", (int64) ((ex->mem + 1023) / 1024), es);
 }
 

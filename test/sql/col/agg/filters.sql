@@ -25,7 +25,7 @@ CREATE FUNCTION filters_in_source(q text) RETURNS int LANGUAGE plpgsql AS $$
 DECLARE l text; f text; depth int := 0; n int := 0;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ '^ *Filters: ' THEN f := substring(l from '^ *Filters: (.*)$'); END IF;
+		IF l ~ '^ *Pushed Filter: ' THEN f := substring(l from '^ *Pushed Filter: (.*)$'); END IF;
 	END LOOP;
 	IF f IS NULL THEN RETURN 0; END IF;
 	n := 1;

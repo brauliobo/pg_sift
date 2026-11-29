@@ -39,8 +39,8 @@ CREATE FUNCTION karg(keys int[]) RETURNS text LANGUAGE sql AS $$ SELECT quote_li
 -- the node of a plan: a scope read (once or per pair, and in a run that took its join, why), the push or the star of the facts, or the normal plan
 CREATE FUNCTION node_of(plan text) RETURNS text LANGUAGE sql AS $$
 	SELECT CASE WHEN plan ~ 'Scope Fallback' THEN 'scope read, join: ' || substring(plan from 'Scope Fallback: ([^\n]*)')
-				WHEN plan ~ 'Scope Index' THEN 'scope read, ' || substring(plan from 'Scope Semantics: ([^\n]*)')
-				WHEN plan ~ 'Sift Join Key Aggregate' THEN 'push' WHEN plan ~ 'Star Dimensions' THEN 'star' WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'scan' ELSE 'normal plan' END
+				WHEN plan ~ 'Scope Index' THEN 'scope read, ' || substring(plan from 'Scope Row Matching: ([^\n]*)')
+				WHEN plan ~ 'Sift Join Key Aggregate' THEN 'push' WHEN plan ~ 'Lookup Joins:' THEN 'star' WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'scan' ELSE 'normal plan' END
 $$;
 -- what the run did
 CREATE FUNCTION run_of(q text) RETURNS text LANGUAGE plpgsql AS $$
@@ -106,58 +106,58 @@ BEGIN
 	RETURN node_of(plan);
 END $$;
 SELECT name, label(f) AS plan FROM cforms f ORDER BY name COLLATE "C";
-                   name                   |       plan       
-------------------------------------------+------------------
+                   name                   |            plan             
+------------------------------------------+-----------------------------
  IN, ANY ($1)                             | push
  IN, table of keys, a plan of its own     | star
  join, ANY ($1), a row for each pair      | star
  join, table of keys, a row for each pair | star
  latest 5, ANY ($1)                       | star
- top 5 ids, ANY ($1)                      | scope read, once
+ top 5 ids, ANY ($1)                      | scope read, Once per member
 (6 rows)
 
 -- every form at 1, 10 and 30 keys, with the generic plan (the keys are estimated at 10) and the custom plan (the keys of the call): the node priced cheapest
 SELECT f.name, k.n AS keys, m.mode, o.chosen, o.why, o.same_rows
 FROM cforms f, (VALUES (1), (10), (30)) k(n), (VALUES ('force_generic_plan'), ('force_custom_plan')) m(mode), LATERAL outcome(f, m.mode, karg(f, k.n)) o
 ORDER BY f.name COLLATE "C", k.n, m.mode;
-                   name                   | keys |        mode        |      chosen      |  why  | same_rows 
-------------------------------------------+------+--------------------+------------------+-------+-----------
- IN, ANY ($1)                             |    1 | force_custom_plan  | push             | cost  | t
- IN, ANY ($1)                             |    1 | force_generic_plan | push             | cost  | t
- IN, ANY ($1)                             |   10 | force_custom_plan  | push             | cost  | t
- IN, ANY ($1)                             |   10 | force_generic_plan | push             | cost  | t
- IN, ANY ($1)                             |   30 | force_custom_plan  | push             | cost  | t
- IN, ANY ($1)                             |   30 | force_generic_plan | push             | cost  | t
- IN, table of keys, a plan of its own     |    1 | force_custom_plan  | star             | cost  | t
- IN, table of keys, a plan of its own     |    1 | force_generic_plan | star             | cost  | t
- IN, table of keys, a plan of its own     |   10 | force_custom_plan  | star             | cost  | t
- IN, table of keys, a plan of its own     |   10 | force_generic_plan | star             | cost  | t
- IN, table of keys, a plan of its own     |   30 | force_custom_plan  | star             | cost  | t
- IN, table of keys, a plan of its own     |   30 | force_generic_plan | star             | cost  | t
- join, ANY ($1), a row for each pair      |    1 | force_custom_plan  | star             | cost  | t
- join, ANY ($1), a row for each pair      |    1 | force_generic_plan | star             | cost  | t
- join, ANY ($1), a row for each pair      |   10 | force_custom_plan  | star             | cost  | t
- join, ANY ($1), a row for each pair      |   10 | force_generic_plan | star             | cost  | t
- join, ANY ($1), a row for each pair      |   30 | force_custom_plan  | star             | cost  | t
- join, ANY ($1), a row for each pair      |   30 | force_generic_plan | star             | cost  | t
- join, table of keys, a row for each pair |    1 | force_custom_plan  | star             | cost  | t
- join, table of keys, a row for each pair |    1 | force_generic_plan | star             | cost  | t
- join, table of keys, a row for each pair |   10 | force_custom_plan  | star             | cost  | t
- join, table of keys, a row for each pair |   10 | force_generic_plan | star             | cost  | t
- join, table of keys, a row for each pair |   30 | force_custom_plan  | star             | cost  | t
- join, table of keys, a row for each pair |   30 | force_generic_plan | star             | cost  | t
- latest 5, ANY ($1)                       |    1 | force_custom_plan  | star             | scope | t
- latest 5, ANY ($1)                       |    1 | force_generic_plan | star             | scope | t
- latest 5, ANY ($1)                       |   10 | force_custom_plan  | star             | scope | t
- latest 5, ANY ($1)                       |   10 | force_generic_plan | star             | scope | t
- latest 5, ANY ($1)                       |   30 | force_custom_plan  | star             | scope | t
- latest 5, ANY ($1)                       |   30 | force_generic_plan | star             | scope | t
- top 5 ids, ANY ($1)                      |    1 | force_custom_plan  | scope read, once | read  | t
- top 5 ids, ANY ($1)                      |    1 | force_generic_plan | scope read, once | read  | t
- top 5 ids, ANY ($1)                      |   10 | force_custom_plan  | scope read, once | read  | t
- top 5 ids, ANY ($1)                      |   10 | force_generic_plan | scope read, once | read  | t
- top 5 ids, ANY ($1)                      |   30 | force_custom_plan  | scope read, once | read  | t
- top 5 ids, ANY ($1)                      |   30 | force_generic_plan | scope read, once | read  | t
+                   name                   | keys |        mode        |           chosen            |  why  | same_rows 
+------------------------------------------+------+--------------------+-----------------------------+-------+-----------
+ IN, ANY ($1)                             |    1 | force_custom_plan  | push                        | cost  | t
+ IN, ANY ($1)                             |    1 | force_generic_plan | push                        | cost  | t
+ IN, ANY ($1)                             |   10 | force_custom_plan  | push                        | cost  | t
+ IN, ANY ($1)                             |   10 | force_generic_plan | push                        | cost  | t
+ IN, ANY ($1)                             |   30 | force_custom_plan  | push                        | cost  | t
+ IN, ANY ($1)                             |   30 | force_generic_plan | push                        | cost  | t
+ IN, table of keys, a plan of its own     |    1 | force_custom_plan  | star                        | cost  | t
+ IN, table of keys, a plan of its own     |    1 | force_generic_plan | star                        | cost  | t
+ IN, table of keys, a plan of its own     |   10 | force_custom_plan  | star                        | cost  | t
+ IN, table of keys, a plan of its own     |   10 | force_generic_plan | star                        | cost  | t
+ IN, table of keys, a plan of its own     |   30 | force_custom_plan  | star                        | cost  | t
+ IN, table of keys, a plan of its own     |   30 | force_generic_plan | star                        | cost  | t
+ join, ANY ($1), a row for each pair      |    1 | force_custom_plan  | star                        | cost  | t
+ join, ANY ($1), a row for each pair      |    1 | force_generic_plan | star                        | cost  | t
+ join, ANY ($1), a row for each pair      |   10 | force_custom_plan  | star                        | cost  | t
+ join, ANY ($1), a row for each pair      |   10 | force_generic_plan | star                        | cost  | t
+ join, ANY ($1), a row for each pair      |   30 | force_custom_plan  | star                        | cost  | t
+ join, ANY ($1), a row for each pair      |   30 | force_generic_plan | star                        | cost  | t
+ join, table of keys, a row for each pair |    1 | force_custom_plan  | star                        | cost  | t
+ join, table of keys, a row for each pair |    1 | force_generic_plan | star                        | cost  | t
+ join, table of keys, a row for each pair |   10 | force_custom_plan  | star                        | cost  | t
+ join, table of keys, a row for each pair |   10 | force_generic_plan | star                        | cost  | t
+ join, table of keys, a row for each pair |   30 | force_custom_plan  | star                        | cost  | t
+ join, table of keys, a row for each pair |   30 | force_generic_plan | star                        | cost  | t
+ latest 5, ANY ($1)                       |    1 | force_custom_plan  | star                        | scope | t
+ latest 5, ANY ($1)                       |    1 | force_generic_plan | star                        | scope | t
+ latest 5, ANY ($1)                       |   10 | force_custom_plan  | star                        | scope | t
+ latest 5, ANY ($1)                       |   10 | force_generic_plan | star                        | scope | t
+ latest 5, ANY ($1)                       |   30 | force_custom_plan  | star                        | scope | t
+ latest 5, ANY ($1)                       |   30 | force_generic_plan | star                        | scope | t
+ top 5 ids, ANY ($1)                      |    1 | force_custom_plan  | scope read, Once per member | read  | t
+ top 5 ids, ANY ($1)                      |    1 | force_generic_plan | scope read, Once per member | read  | t
+ top 5 ids, ANY ($1)                      |   10 | force_custom_plan  | scope read, Once per member | read  | t
+ top 5 ids, ANY ($1)                      |   10 | force_generic_plan | scope read, Once per member | read  | t
+ top 5 ids, ANY ($1)                      |   30 | force_custom_plan  | scope read, Once per member | read  | t
+ top 5 ids, ANY ($1)                      |   30 | force_generic_plan | scope read, Once per member | read  | t
 (36 rows)
 
 RESET plan_cache_mode;

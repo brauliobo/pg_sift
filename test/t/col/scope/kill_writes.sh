@@ -39,7 +39,7 @@ plan $((ROUNDS * 4 + 1))
 ONE_Q="SELECT string_agg(k || '=' || (SELECT count(*) || ':' || coalesce(sum(v), 0) FROM one_events e WHERE sift.in_scope('hop_one'::regclass, 'tenant_id', e.dim_a_id, k)), ',' ORDER BY k) FROM generate_series(1, 17) k"
 ONE_P="SELECT string_agg(k || '=' || (SELECT count(*) || ':' || coalesce(sum(v), 0) FROM one_events e WHERE e.dim_a_id IN (SELECT dim_a_id FROM dpairs WHERE tenant_id = k AND deleted_at IS NULL)), ',' ORDER BY k) FROM generate_series(1, 17) k"
 ONE_J="SELECT count(*), sum(e.v) FROM one_events e JOIN dpairs s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 5 AND s.deleted_at IS NULL"
-one_read() { sql kw "SET max_parallel_workers_per_gather = 0" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) $ONE_J" | sed -n 's/^ *Scope Read: //p' | grep . || echo "no scope read"; }
+one_read() { sql kw "SET max_parallel_workers_per_gather = 0" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) $ONE_J" | sed -n 's/^ *Scope Source: //p' | grep . || echo "no scope read"; }
 differing() { sql kw "SELECT count(*) FROM sift.col_scope_verify('$1', 1000) WHERE problem <> 'unverified'" | tail -n 1; }
 one_same() { [[ $(sql kw "SET sift.agg_force = on" "$ONE_Q" | tail -n 1) == $(sql kw "SET sift.enable_agg = off" "$ONE_P" | tail -n 1) ]]; }
 reads_same() { [[ $(sql kw "SELECT bool_and(hop_same(k)) FROM generate_series(1, 17) k" 2>&1 | tail -n 1) == t && $(twohop_reads kw) == same ]] && one_same; }
@@ -65,7 +65,7 @@ for i in $(seq "$ROUNDS"); do
 	check "round $i: the scope reads of every key are the join (two paths, one path)" reads_same
 	sql kw "REINDEX INDEX hop_col" "REINDEX INDEX hop_one" >/dev/null
 	out="$(one_read)|$(differing hop_col)|$(differing hop_one)"
-	check "round $i: after a REINDEX the join of a key reads the summary and the scopes verify" test "$out" == "summary|0|0"
+	check "round $i: after a REINDEX the join of a key reads the summary and the scopes verify" test "$out" == "Stored summary|0|0"
 done
 check "the log has no failed assertion" test "$(grep -c 'TRAP' "$D/postgres.log")" == 0
 finish

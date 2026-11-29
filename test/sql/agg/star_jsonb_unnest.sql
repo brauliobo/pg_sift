@@ -65,7 +65,7 @@ CREATE FUNCTION passes(q text) RETURNS int LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		IF l ~ 'Star Passes' THEN RETURN regexp_replace(l, '\D', '', 'g')::int; END IF;
+		IF l ~ 'Lookup Passes' THEN RETURN regexp_replace(l, '\D', '', 'g')::int; END IF;
 	END LOOP;
 	RETURN 1;
 END $$;

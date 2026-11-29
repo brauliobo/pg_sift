@@ -64,7 +64,7 @@ check "both verify, and each tracks its changes" test -z "$(sql scb "SELECT sift
 # the scope of two paths under concurrent writers
 SECS=$(knob SIFT_SCB_SECS 12 6)
 twohop_setup scb || bail "the fixtures of the scope of two paths failed"
-check "two paths: built, the read is from the summary and the reads are the join ($(twohop_read scb))" test "$(twohop_read scb)|$(twohop_joins scb)" == "summary|same"
+check "two paths: built, the read is from the summary and the reads are the join ($(twohop_read scb))" test "$(twohop_read scb)|$(twohop_joins scb)" == "Stored summary|same"
 FILES=($(twohop_files scb))
 d0=$(grep -c 'deadlock detected' "$D/postgres.log")
 pgbench_bg scb 6 "$((SECS + 2))" "${FILES[@]}"
@@ -88,8 +88,8 @@ check "two paths: the reads after the writers are the join, whatever the verdict
 check "two paths: the four indexes verify" test -z "$(sql scb "SELECT sift.col_verify('hop_col', true)" "SELECT sift.col_verify('grants_by_member', true)" "SELECT sift.col_verify('grants_by_group', true)" "SELECT sift.col_verify('memberships_by_member', true)" 2>&1)"
 sql scb "VACUUM grants, memberships" "REINDEX INDEX hop_col" >/dev/null   # the log of an index made by REINDEX CONCURRENTLY is complete after the next VACUUM
 diag "after the REINDEX: $(twohop_read scb) | reads $(twohop_joins scb)"
-check "two paths: after a VACUUM and a REINDEX of the scope index the read is from the summary and is the join" test "$(twohop_read scb)|$(twohop_joins scb)" == "summary|same"
+check "two paths: after a VACUUM and a REINDEX of the scope index the read is from the summary and is the join" test "$(twohop_read scb)|$(twohop_joins scb)" == "Stored summary|same"
 sql scb "REINDEX INDEX CONCURRENTLY grants_by_group" "VACUUM grants" >/dev/null
 check "two paths: after REINDEX CONCURRENTLY of a journal the reads are the join, and after the REINDEX of the scope index they are from the summary" test "$(twohop_joins scb)" == same \
-	-a "$(sql scb "REINDEX INDEX hop_col" >/dev/null; twohop_read scb)|$(twohop_joins scb)" == "summary|same"
+	-a "$(sql scb "REINDEX INDEX hop_col" >/dev/null; twohop_read scb)|$(twohop_joins scb)" == "Stored summary|same"
 finish

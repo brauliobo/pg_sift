@@ -81,7 +81,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	SET LOCAL sift.agg_scope = on;
 	same := a = b AND b = c;
-	route := coalesce(jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}', 'none');
+	route := coalesce(jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}', 'none');
 END $$;
 CREATE FUNCTION probe() RETURNS TABLE (n int, label text, verdict text, route text) LANGUAGE sql AS $$
 	SELECT s.n, s.label, CASE r.same WHEN true THEN 'same' ELSE 'DIFFERENT' END, r.route FROM shapes s, LATERAL tp_run(s.q) r ORDER BY s.n

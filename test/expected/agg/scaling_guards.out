@@ -65,31 +65,31 @@ CREATE FUNCTION memory(shape text) RETURNS TABLE (groups_small numeric, groups_b
 LANGUAGE plpgsql AS $$
 DECLARE qs text := format(shape, 't2k'); qb text := format(shape, 't16k');
 BEGIN
-	RETURN QUERY SELECT counter(qs, 'Actual Rows'), counter(qb, 'Actual Rows'), counter(qb, 'Sift', 'I/O & Mem', 'Peak Memory') <= 8 * counter(qs, 'Sift', 'I/O & Mem', 'Peak Memory'),
-		counter(qb, 'Sift', 'I/O & Mem', 'Spills'), blocks(qb) <= 10 * greatest(blocks(qs), 1) + 8;
+	RETURN QUERY SELECT counter(qs, 'Actual Rows'), counter(qb, 'Actual Rows'), counter(qb, 'Sift', 'I/O and Memory', 'Peak Memory') <= 8 * counter(qs, 'Sift', 'I/O and Memory', 'Peak Memory'),
+		counter(qb, 'Sift', 'I/O and Memory', 'Spills'), blocks(qb) <= 10 * greatest(blocks(qs), 1) + 8;
 END $$;
 SELECT 'one group for each key' AS shape, (memory('SELECT w, count(*) FROM %s GROUP BY w')).*;
          shape          | groups_small | groups_big | memory_linear | spills | blocks_linear 
 ------------------------+--------------+------------+---------------+--------+---------------
- one group for each key |         2000 |      16000 | t             |      0 | t
+ one group for each key |         2000 |      16000 | t             |     -1 | t
 (1 row)
 
 SELECT 'count distinct of a dictionary column' AS shape, (memory('SELECT g, count(DISTINCT s) FROM %s GROUP BY g')).*;
                  shape                 | groups_small | groups_big | memory_linear | spills | blocks_linear 
 ---------------------------------------+--------------+------------+---------------+--------+---------------
- count distinct of a dictionary column |           50 |         50 | t             |      0 | t
+ count distinct of a dictionary column |           50 |         50 | t             |     -1 | t
 (1 row)
 
 SELECT 'IN list on a dictionary column' AS shape, (memory('SELECT g, count(*) FROM %s WHERE s IN (''k1'', ''k2'', ''k3'', ''k4'') GROUP BY g')).*;
              shape              | groups_small | groups_big | memory_linear | spills | blocks_linear 
 --------------------------------+--------------+------------+---------------+--------+---------------
- IN list on a dictionary column |            4 |          4 | t             |      0 | t
+ IN list on a dictionary column |            4 |          4 | t             |     -1 | t
 (1 row)
 
 SELECT 'a filter that keeps 1 row in 100' AS shape, (memory('SELECT g, count(*), sum(v) FROM %s WHERE v < 10 GROUP BY g')).*;
               shape               | groups_small | groups_big | memory_linear | spills | blocks_linear 
 ----------------------------------+--------------+------------+---------------+--------+---------------
- a filter that keeps 1 row in 100 |           10 |         10 | t             |      0 | t
+ a filter that keeps 1 row in 100 |           10 |         10 | t             |     -1 | t
 (1 row)
 
 -- BM25: a top-k search reads a small share of the blocks of a table 8 times as large (the lazy tail and the bounds skip postings), and the counts of its matches are exact

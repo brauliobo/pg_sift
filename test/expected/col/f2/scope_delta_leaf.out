@@ -17,7 +17,7 @@ CREATE FUNCTION scope_read() RETURNS text LANGUAGE plpgsql AS $$
 DECLARE p jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (ANALYZE, COSTS off, TIMING off, SUMMARY off, BUFFERS off, FORMAT JSON) SELECT p.parent_id, count(*), sum(e.qty) FROM ev e JOIN parents p USING (entity_id) GROUP BY p.parent_id' INTO p;
-	RETURN jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}';
+	RETURN jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}';
 END $$;
 CREATE FUNCTION same_rows(a text, b text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE n bigint;
@@ -35,7 +35,7 @@ FROM (SELECT leaf, min(ord) AS ord FROM sift.col_sections('ev_sift') WITH ORDINA
  t
 (1 row)
 
-SELECT scope_read() = 'summary' AS summary_serves_when_built;
+SELECT scope_read() = 'Stored summary' AS summary_serves_when_built;
  summary_serves_when_built 
 ---------------------------
  t
@@ -49,7 +49,7 @@ SELECT coalesce(sum(dead_rows), 0) = 0 AS note_update_is_a_column_delta FROM sif
  t
 (1 row)
 
-SELECT scope_read() = 'summary' AS summary_serves_after_note_update;
+SELECT scope_read() = 'Stored summary' AS summary_serves_after_note_update;
  summary_serves_after_note_update 
 ----------------------------------
  t

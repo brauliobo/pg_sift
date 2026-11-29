@@ -26,7 +26,7 @@ setup
 		EXECUTE format('SELECT string_agg(x::text, '','' ORDER BY x::text) FROM (%s) x', q) INTO a;
 		FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
 			node := node OR l ~ 'Custom Scan \(Sift Aggregate\)';
-			hits := hits + coalesce(substring(l from 'preagg=(\d+)')::int, 0);
+			hits := hits + coalesce(substring(l from '(\d+) answered from stored aggregates')::int, 0);
 		END LOOP;
 		same := a = b;
 		source := CASE WHEN NOT node THEN 'no node' WHEN hits > 0 THEN 'cubes' ELSE 'scan' END;

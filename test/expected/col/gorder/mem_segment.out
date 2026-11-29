@@ -1,5 +1,5 @@
 -- A segment written without the order array of a leaf (a lean overlay of an index whose arrays are the choice of the build) is read by the walk of the global order as a source sorted in
--- memory, like the rows of the write buffer: the plan keeps reading the arrays (Global Order, no unit of the large segment), the rows are the heap's, a dead row is not returned and a live one is.
+-- memory, like the rows of the write buffer: the plan keeps reading the arrays (Read Order, no unit of the large segment), the rows are the heap's, a dead row is not returned and a live one is.
 -- The planner prices the rows it sorts and prices no walk past the cap of the scan: then both run the units and the rows are the same.
 CREATE EXTENSION pg_sift_test CASCADE;
 NOTICE:  installing required extension "pg_sift"

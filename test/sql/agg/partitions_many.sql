@@ -26,7 +26,7 @@ BEGIN
 	scan := 'normal'; partitions_listed := 0; partitions_removed := 0;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || stmt LOOP
 		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN scan := 'SiftAgg'; END IF;
-		IF l LIKE '%Partitions:%' THEN partitions_listed := array_length(string_to_array(l, ','), 1); END IF;
+		IF l LIKE '%Partitions Considered:%' THEN partitions_listed := array_length(string_to_array(l, ','), 1); END IF;
 		IF l ~ '(\d+) partitions removed' THEN partitions_removed := substring(l from '(\d+) partitions removed')::int; END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS %s', stmt);

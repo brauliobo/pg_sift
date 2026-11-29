@@ -1,6 +1,6 @@
 -- The keys of the scope conjunct may be the parameters of a prepared statement (a $n, an array $n, a list of them), the output of an InitPlan (a scalar sub-select, ARRAY(SELECT ..))
 -- or a stable expression: the plan has the scope read of every value, the scan evaluates the keys when it starts and reads them, under the snapshot of each execution (EXPLAIN: Scope
--- Keys: $1, and in a run the number of keys it had, and how it read them: Scope Read). A generic plan prices the key by the average pairs a key has (an array by the 10 keys PostgreSQL
+-- Keys: $1, and in a run the number of keys it had, and how it read them: Scope Source). A generic plan prices the key by the average pairs a key has (an array by the 10 keys PostgreSQL
 -- assumes). The rows are those of the join in every form, mode and state: after the pairs change between two executions of one cached plan, with a NULL, an empty array, many keys and a
 -- work_mem their members do not fit. Every near miss keeps the join and names its reason.
 CREATE EXTENSION pg_sift;
@@ -81,10 +81,10 @@ BEGIN
 		plan := plan || l || E'\n';
 	END LOOP;
 	IF plan ~ 'Scope Index: ' THEN
-		keys := regexp_replace(substring(plan from 'Scope Keys: ([^\n]*)'), 'InitPlan (expr_|array_)?(\d+)', 'InitPlan \2', 'g');
-		RETURN 'scope read, ' || CASE WHEN keys ~ '^\d+$' THEN keys || ' keys' ELSE 'keys ' || keys END || ', ' || substring(plan from 'Scope Semantics: ([^\n]*)');
+		keys := regexp_replace(coalesce(substring(plan from 'Scope Key Count: (\d+)'), substring(plan from 'Scope Key: ([^\n]*)')), 'InitPlan (expr_|array_)?(\d+)', 'InitPlan \2', 'g');
+		RETURN 'scope read, ' || CASE WHEN keys ~ '^\d+$' THEN keys || ' keys' ELSE 'keys ' || keys END || ', ' || substring(plan from 'Scope Row Matching: ([^\n]*)');
 	END IF;
-	RETURN CASE WHEN plan ~ 'Lookup Joins|Join: pushed' THEN 'join' WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'SiftAgg' ELSE 'normal plan' END;
+	RETURN CASE WHEN plan ~ 'Lookup Joins|Join Key Filter: Pushed' THEN 'join' WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'SiftAgg' ELSE 'normal plan' END;
 END $$;
 
 -- what the run did: the keys it had, how it read them, and why it fell back to the join

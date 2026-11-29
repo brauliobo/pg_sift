@@ -276,16 +276,17 @@ SELECT plan_of($$SELECT kind, count(*) FROM ev WHERE dim_a_id IN (SELECT dim_a_i
 (1 row)
 
 EXPLAIN (COSTS OFF) SELECT kind, count(*) FROM ev WHERE dim_a_id NOT IN (SELECT dim_a_id FROM blocked) GROUP BY kind;
-               QUERY PLAN               
-----------------------------------------
+                  QUERY PLAN                  
+----------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: ev_col
-   Filters: (NOT (ANY (dim_a_id = $0)))
-   Group Keys: kind
-   Pushed Aggregates: count(*)
+   Pushed Filter: (NOT (ANY (dim_a_id = $0)))
+   Strategy: Hashed
+   Group Key: kind
+   Aggregates: count(*)
    SubPlan any_1
      ->  Seq Scan on blocked
-(7 rows)
+(8 rows)
 
 SET sift.enable_agg = off;
 SELECT plan_of($$SELECT kind, count(*) FROM ev WHERE dim_a_id NOT IN (SELECT dim_a_id FROM blocked) GROUP BY kind$$) AS pushdown_off;

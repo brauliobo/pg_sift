@@ -592,22 +592,21 @@ agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	const HybridState *h = &st->h;
 	const SiftHybridStats *b = &h->stats;
 
-	ExplainPropertyText("Hybrid Direction", h->adaptive ? (h->resolved ? psprintf("%s (adaptive)", sift_hybrid_dir_name(h->dir)) : "adaptive") : sift_hybrid_dir_name(h->dir), es);
-	ExplainPropertyText("Hybrid Store", h->is_table ? "sift_table" : "sift_col", es);
+	sift_hybrid_explain_strategy(h, ancestors, es);
 	if (h->store_index != NULL)
 		ExplainPropertyText("Index", RelationGetRelationName(h->store_index), es);
 	if (!es->analyze)
 		return;
-	ExplainPropertyInteger("Bridge Chunks", NULL, b->chunks, es);
-	ExplainPropertyInteger("Bridge TIDs", NULL, b->bridge_tids + st->a_stats.bridge_tids, es);
+	ExplainPropertyInteger("Candidate Row Batches", NULL, b->chunks, es);
+	ExplainPropertyInteger("Candidate Tuple IDs", NULL, b->bridge_tids + st->a_stats.bridge_tids, es);
 	ExplainPropertyInteger("Granules Skipped", NULL, h->granules_skipped, es);
-	ExplainPropertyInteger("Granules Seen", NULL, h->granules_seen, es);
-	ExplainPropertyInteger("Rows Folded", NULL, st->fstats.rows, es);
-	ExplainPropertyInteger("Heap Vet Rows", NULL, st->fstats.heap_vet_rows, es);
-	ExplainPropertyBool("Heap Decides Rows", st->recheck_all, es);
-	ExplainPropertyBool("Heap Rows", st->point_rows, es);
-	if (st->group != NULL)
-		ExplainPropertyText("Group Mode", sift_agg_group_mode(st->group), es);
+	ExplainPropertyInteger("Granules Considered", NULL, h->granules_seen, es);
+	ExplainPropertyInteger("Rows Aggregated", NULL, st->fstats.rows, es);
+	ExplainPropertyInteger("Rows Checked Against Heap", NULL, st->fstats.heap_vet_rows, es);
+	ExplainPropertyBool("Heap Recheck All Candidates", st->recheck_all, es);
+	ExplainPropertyBool("Read Heap Rows Directly", st->point_rows, es);
+	if (es->verbose && st->group != NULL)
+		ExplainPropertyText("Grouping Method", sift_agg_group_mode(st->group), es);
 }
 
 static const CustomExecMethods agg_exec_methods = {

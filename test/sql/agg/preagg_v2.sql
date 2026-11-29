@@ -23,7 +23,7 @@ DECLARE l text;
 		n int := 0;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS off, TIMING off, SUMMARY off) ' || q LOOP
-		n := n + coalesce(substring(l from 'preagg=(\d+)')::int, 0);
+		n := n + coalesce(substring(l from '(\d+) answered from stored aggregates')::int, 0);
 	END LOOP;
 	RETURN n;
 END $$;
@@ -33,7 +33,7 @@ DECLARE l text;
 		n int := 0;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS off, TIMING off, SUMMARY off) ' || q LOOP
-		n := n + coalesce(substring(l from 'preagg_delta=(\d+)')::int, 0);
+		n := n + coalesce(substring(l from '(\d+) corrected for dead rows')::int, 0);
 	END LOOP;
 	RETURN n;
 END $$;

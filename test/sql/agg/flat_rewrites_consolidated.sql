@@ -416,7 +416,7 @@ DECLARE l text; BEGIN
 	scan := false; sets := 0;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || sql LOOP
 		scan := scan OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
-		IF l ~ 'Pushed Aggregates' THEN sets := (SELECT count(*) FROM regexp_matches(l, 'count\(DISTINCT', 'g')); END IF;
+		IF l ~ 'Aggregates' THEN sets := (SELECT count(*) FROM regexp_matches(l, 'count\(DISTINCT', 'g')); END IF;
 	END LOOP;
 END $$;
 
@@ -496,7 +496,7 @@ DECLARE l text; scans int := 0; product int := 0;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
 		scans := scans + (l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)')::int;
-		product := product + (l LIKE '%Pushed Aggregates:%' AND l LIKE '% * %')::int;
+		product := product + (l LIKE '%Aggregates:%' AND l LIKE '% * %')::int;
 	END LOOP;
 	RETURN CASE WHEN scans = 0 THEN 'normal' WHEN product > 0 THEN 'scan, product in it' ELSE 'scan, sums only' END;
 END $$;

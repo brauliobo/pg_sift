@@ -38,7 +38,7 @@ setup
 		FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 			IF r = 'heap' AND l ~ 'Custom Scan \(Sift' THEN r := substring(l from 'Custom Scan \((Sift [^)]+)\)'); END IF;
 			IF r = 'heap' AND l ~ 'Index Only Scan using ' THEN r := substring(l from '(Index Only Scan using [a-z_]+)'); END IF;
-			IF l ~ 'Scope Read: ' THEN r := r || ', ' || split_part(trim(substr(l, position('Scope Read: ' in l) + 12)), ' (', 1); END IF;
+			IF l ~ 'Scope Source: ' THEN r := r || ', ' || split_part(trim(substr(l, position('Scope Source: ' in l) + 14)), ' (', 1); END IF;
 		END LOOP;
 		RETURN r;
 	END $$;

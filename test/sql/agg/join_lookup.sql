@@ -87,7 +87,7 @@ BEGIN
 	nodes := 0; shared_dimensions := 0;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
 		nodes := nodes + (l LIKE '%Custom Scan (Sift Aggregate)%')::int;
-		shared_dimensions := shared_dimensions + coalesce(substring(l from 'Shared Dimensions: (\d+)')::int, 0);
+		shared_dimensions := shared_dimensions + coalesce(substring(l from 'Shared Lookup Relations: (\d+)')::int, 0);
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT x::text AS r FROM (%s) x', q);
 	SET LOCAL sift.enable_agg = off;

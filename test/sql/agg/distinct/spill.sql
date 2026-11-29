@@ -25,7 +25,7 @@ DECLARE plan text := ''; line text;
 BEGIN
 	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP plan := plan || line || E'\n'; END LOOP;
 	pushed := plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
-	spilled := plan ~ 'Spilled Rows: [1-9]';
+	spilled := plan ~ 'Rows Spilled: [1-9]';
 	EXECUTE 'CREATE TEMP TABLE r_on ON COMMIT DROP AS ' || q;
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE 'CREATE TEMP TABLE r_off ON COMMIT DROP AS ' || q;

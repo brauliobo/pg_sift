@@ -32,7 +32,7 @@ DECLARE l text; n text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		IF l ~ 'Custom Scan \(Sift Hybrid ' THEN n := substring(l from 'Custom Scan \((Sift Hybrid (?:Scan|Aggregate))\)'); END IF;
-		IF n <> 'none' AND l ~ 'Hybrid Direction: ' THEN n := n || ' ' || substring(l from 'Hybrid Direction: (.+)$'); END IF;
+		IF n <> 'none' AND l ~ 'Search Strategy: ' THEN n := n || ' ' || substring(l from 'Search Strategy: (.+)$'); END IF;
 	END LOOP;
 	RETURN n;
 END $$;
@@ -60,7 +60,7 @@ INSERT INTO sc_q VALUES
 ('no_hits',   'SELECT category, round(avg(sift.score(ctid))::numeric, 4) FROM sc_docs WHERE body @@> ''nosuchword'' GROUP BY category');
 
 SELECT name, sc_node(q) AS node, (sc_same(q)).* FROM sc_q ORDER BY name;
-SELECT name, sc_prop(q, 'Heap Vet Rows') AS heap_vet_rows FROM sc_q WHERE name IN ('avg', 'minmax', 'ungrouped', 'or_terms') ORDER BY name;
+SELECT name, sc_prop(q, 'Rows Checked Against Heap') AS heap_vet_rows FROM sc_q WHERE name IN ('avg', 'minmax', 'ungrouped', 'or_terms') ORDER BY name;
 
 -- sum() of a real accumulates as a real in PostgreSQL: the groups' sum is of the same scores to within the rounding of the real
 SELECT sc_node('SELECT category, sum(sift.score(ctid)) FROM sc_docs WHERE body @@> ''common'' GROUP BY category') AS sum_node;
@@ -86,7 +86,7 @@ PREPARE sc_p(int, text) AS SELECT region, count(*), sum(amount), avg(amount), mi
 PREPARE sc_p_std(int, text) AS SELECT region, count(*), sum(amount), avg(amount), min(amount), max(amount) AS mx, round(avg(sift.score(ctid))::numeric, 4) AS sa, max(sift.score(ctid)) AS ms FROM sc_docs WHERE random() < 2 AND tenant = $1 AND body @@> $2 GROUP BY region;
 SET plan_cache_mode = force_generic_plan;
 SELECT sc_node('EXECUTE sc_p(9, ''common'')') AS generic_node, sc_node('EXECUTE sc_p(201, ''rareterm'')') AS generic_few_hits,
-	sc_prop('EXECUTE sc_p(201, ''rareterm'')', 'Heap Vet Rows') AS few_hits_vet_rows;
+	sc_prop('EXECUTE sc_p(201, ''rareterm'')', 'Rows Checked Against Heap') AS few_hits_vet_rows;
 SELECT a.args, (sc_cmp(format('EXECUTE sc_p%s', a.args), format('EXECUTE sc_p_std%s', a.args))).*
 FROM (VALUES ('(9, ''common'')'), ('(9, ''w3'')'), ('(201, ''common'')'), ('(205, ''w5 OR w6'')'), ('(10, ''nosuchword'')'), ('(401, ''common'')'), ('(1, ''rareterm'')'), ('(201, ''rareterm'')'), ('(201, ''rareterm OR w3'')')) a(args);
 RESET plan_cache_mode;

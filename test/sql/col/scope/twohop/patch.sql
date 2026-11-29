@@ -1,6 +1,6 @@
 -- A scope of two paths (the grants a tenant has on a member, and on the groups of the member) depends on three journals: the grants keyed by member, the grants keyed by group and the memberships
 -- keyed by member. What changed since the scope summary is the members of the first and the third and the members the memberships list for each group of the second; the summary reads a key
--- with those changes (Scope Cube: delta). Every state below is built again (REINDEX), edited once in the way that exercises one of the dependencies, and read in the shapes a scope has (IN,
+-- with those changes (Summary Coverage: Corrected with changes). Every state below is built again (REINDEX), edited once in the way that exercises one of the dependencies, and read in the shapes a scope has (IN,
 -- EXISTS, GROUP BY, a join counting each pair, one key and several, top-N): the answers are the join's through the scope node, through sift with sift.agg_scope off and through the normal plan.
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
@@ -67,7 +67,7 @@ CREATE TABLE reads AS SELECT s.n, s.label, replace(s.q, 'LIST', k.list) AS q FRO
 
 -- one line for all the reads: how many, how many differ, how many are scope reads, and how many of those read the changes since the summary
 CREATE FUNCTION verdict(OUT reads int, OUT differ int, OUT scope_reads int, OUT delta int) LANGUAGE sql AS $$
-	SELECT count(*)::int, count(*) FILTER (WHERE NOT r.same)::int, count(*) FILTER (WHERE r.route IS NOT NULL)::int, count(*) FILTER (WHERE r.cube = 'delta')::int
+	SELECT count(*)::int, count(*) FILTER (WHERE NOT r.same)::int, count(*) FILTER (WHERE r.route IS NOT NULL)::int, count(*) FILTER (WHERE r.cube = 'Corrected with changes')::int
 	FROM reads, LATERAL scope_read(reads.q) r
 $$;
 

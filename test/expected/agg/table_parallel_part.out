@@ -179,7 +179,7 @@ SELECT plan_has('SELECT a, sum(v) FROM pp GROUP BY a', 'Custom Scan (Sift Aggreg
  t
 (1 row)
 
-SELECT plan_has('SELECT a, sum(v) FROM pp GROUP BY a', 'Partitions: 4') AS partitioned_reads_all_partitions;
+SELECT plan_has('SELECT a, sum(v) FROM pp GROUP BY a', 'Partitions Considered: 4') AS partitioned_reads_all_partitions;
  partitioned_reads_all_partitions 
 ----------------------------------
  t
@@ -209,7 +209,7 @@ SELECT parity('SELECT a, count(*), sum(v) FROM @T WHERE id >= 25000 AND id < 350
  t
 (1 row)
 
-SELECT plan_has('SELECT a, sum(v) FROM pp WHERE id >= 25000 AND id < 35000 GROUP BY a', 'Partitions: 2') AS pruned_partitions;
+SELECT plan_has('SELECT a, sum(v) FROM pp WHERE id >= 25000 AND id < 35000 GROUP BY a', 'Partitions Considered: 2') AS pruned_partitions;
  pruned_partitions 
 -------------------
  t
@@ -268,7 +268,7 @@ SELECT plan_has('SELECT a, sum(v) FROM pm GROUP BY a', 'Custom Scan (Sift Aggreg
  t
 (1 row)
 
-SELECT plan_has('SELECT a, sum(v) FROM pm GROUP BY a', 'Partitions: 4') AS mixed_reads_all_partitions;
+SELECT plan_has('SELECT a, sum(v) FROM pm GROUP BY a', 'Partitions Considered: 4') AS mixed_reads_all_partitions;
  mixed_reads_all_partitions 
 ----------------------------
  t

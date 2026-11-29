@@ -66,9 +66,9 @@ EXPLAIN (COSTS OFF) SELECT v, count(*) FROM f WHERE EXISTS (SELECT 1 FROM p WHER
 -------------------------------------
  Custom Scan (Sift Aggregate)
    Index: f_col
-   Group Keys: v
-   Pushed Aggregates: count(*)
-   Star Dimensions: 2
+   Strategy: Hashed
+   Group Key: v
+   Aggregates: count(*)
    Lookup Joins: p (semi), p (anti)
    ->  Seq Scan on p
    ->  Seq Scan on p p_1

@@ -20,7 +20,7 @@ sql rd "CREATE EXTENSION pg_sift_test CASCADE" \
 	"CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, v) WITH (scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id) max_multiplicity(8)')" \
 	>/dev/null || bail "setup failed"
 READ() { echo "SELECT count(*), sum(v) FROM events e JOIN tenant_scope p ON p.dim_a_id = e.dim_a_id WHERE p.tenant_id = $1"; }
-verdict() { sql rd "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) $(READ 5)" | sed -n 's/^ *Scope Read: //p' | grep . || echo "no scope read"; }
+verdict() { sql rd "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) $(READ 5)" | sed -n 's/^ *Scope Source: //p' | grep . || echo "no scope read"; }
 every_tenant() {
 	local t
 	for t in $(seq 1 12); do
@@ -43,7 +43,7 @@ echo "COMMIT;" >&$FDS
 wait "$REINDEX"
 check "the REINDEX ends once the old snapshot does" test $? == 0
 exec {FDS}>&-
-check "the read is from the summary of the copy ($(verdict))" test "$(verdict)" == summary
+check "the read is from the summary of the copy ($(verdict))" test "$(verdict)" == "Stored summary"
 check "every tenant reads as the join does, the rows ended while the copy waited taken out" every_tenant
 check "the index verifies" test -z "$(sql rd "SELECT sift.col_verify('events_col', true)" 2>&1 | grep -v '^$')"
 finish

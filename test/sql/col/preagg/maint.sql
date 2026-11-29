@@ -25,8 +25,8 @@ CREATE FUNCTION pm_state(tbl text) RETURNS TABLE (all_units bool, some_exact boo
 DECLARE l text; u int := 0; p int := 0; q text := format('SELECT grp, count(*), sum(amt), sum(qty) FROM %s GROUP BY grp', tbl); a text; b text; c text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		u := coalesce(substring(l from 'Granules: scanned=(\d+)')::int, u);
-		p := coalesce(substring(l from 'preagg=(\d+)')::int, p);
+		u := coalesce(substring(l from 'Granules: (\d+) scanned')::int, u);
+		p := coalesce(substring(l from '(\d+) answered from stored aggregates')::int, p);
 	END LOOP;
 	EXECUTE format('SELECT string_agg(x::text, E''\n'' ORDER BY x::text) FROM (%s) x', q) INTO a;
 	EXECUTE format('SELECT string_agg(x::text, E''\n'' ORDER BY x::text) FROM (%s) x', q) INTO b;

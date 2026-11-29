@@ -1,7 +1,7 @@
 -- Edits of the membership of a scope index (INTERFACE section 6b d and e): an entity that moves between keys (a pair deleted and another inserted, or the key of a pair updated), gains a
 -- sixth key, loses its last one, an entity that comes back, a key emptied and filled again, a rolled back edit, the facts of a moved entity deleted or moved to another entity. After every edit
 -- a battery of reads (one key, sets of keys counted once, per pair, count/sum/top-N) is the plain join through the scope node, through sift with sift.agg_scope off and through the normal plan.
--- The journal of the pairs says which entities changed: the scope summary takes them as the changes since it (Scope Cube: delta), never stamps taken on trust.
+-- The journal of the pairs says which entities changed: the scope summary takes them as the changes since it (Summary Coverage: Corrected with changes), never stamps taken on trust.
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 -- members in up to six keys on purpose: above the default limit of the multiplicity
@@ -57,7 +57,7 @@ FROM (VALUES ('SELECT s.tenant_id, count(*), sum(v) FROM events e JOIN tenant_sc
 -- same: every read equals the plain join; scope_one_key: every read of a key that has pairs is a scope read; delta: some read took the changes since the summary
 CREATE FUNCTION battery(OUT same boolean, OUT scope_one_key boolean, OUT delta boolean) LANGUAGE plpgsql AS $$
 BEGIN
-	SELECT bool_and(r.same), bool_and(r.route IS NOT NULL) FILTER (WHERE b.name = 'one key 1' AND b.keys[1] <= 12), bool_or(r.cube = 'delta')
+	SELECT bool_and(r.same), bool_and(r.route IS NOT NULL) FILTER (WHERE b.name = 'one key 1' AND b.keys[1] <= 12), bool_or(r.cube = 'Corrected with changes')
 	INTO same, scope_one_key, delta
 	FROM battery_q b, LATERAL scope_read(b.q) r;
 END $$;

@@ -3,7 +3,7 @@
 -- contiguous and x names one row, so no set of values is kept and the counts add up across spilled tables and workers. A grouping set over a preserved
 -- join hands the column as a placeholder (NULL where the join nulls it, which DISTINCT does not count): the same path. A column that is not proven
 -- unique (a duplicated column, a nullable unique column, a column of a two-column unique index) keeps the set; EXPLAIN VERBOSE names the columns
--- counted as rows (Distinct Rows Counted).
+-- counted as rows (Distinct Row Key).
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
@@ -30,8 +30,8 @@ CREATE FUNCTION pushed(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; aggs text; rows_ text;
 BEGIN
   FOR l IN EXECUTE 'EXPLAIN (VERBOSE, COSTS OFF) ' || q LOOP
-    IF l LIKE '%Pushed Aggregates:%' THEN aggs := regexp_replace(btrim(l), 'DISTINCT \w+\.', 'DISTINCT ', 'g'); END IF;
-    IF l LIKE '%Distinct Rows Counted:%' THEN rows_ := substring(l FROM 'Distinct Rows Counted: (.*)$'); END IF;
+    IF l LIKE '%Aggregates:%' THEN aggs := regexp_replace(btrim(l), 'DISTINCT \w+\.', 'DISTINCT ', 'g'); END IF;
+    IF l LIKE '%Distinct Row Key:%' THEN rows_ := substring(l FROM 'Distinct Row Key: (.*)$'); END IF;
   END LOOP;
   RETURN coalesce(aggs || coalesce(' / rows: ' || rows_, ''), 'no SiftAgg');
 END $$;
@@ -40,8 +40,8 @@ DECLARE l text;
 BEGIN
   spilled := false; workers := 0;
   FOR l IN EXECUTE 'EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-    IF l ~ 'spills=[1-9]' THEN spilled := true; END IF;
-    IF l LIKE '%Distinct Rows Counted:%' THEN rows_counted := substring(l FROM 'Distinct Rows Counted: (.*)$'); END IF;
+    IF l ~ '[1-9] spills?' THEN spilled := true; END IF;
+    IF l LIKE '%Distinct Row Key:%' THEN rows_counted := substring(l FROM 'Distinct Row Key: (.*)$'); END IF;
     IF l LIKE '%Workers Launched:%' THEN workers := workers + substring(l FROM 'Launched: (\d+)')::int; END IF;
   END LOOP;
   RETURN NEXT;

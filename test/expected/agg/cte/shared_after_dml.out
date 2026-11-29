@@ -34,7 +34,7 @@ DECLARE line text; nodes int := 0;
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true), set_config('max_parallel_workers_per_gather', '0', true), set_config('seq_page_cost', '1000', true), set_config('random_page_cost', '1000', true);
 	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || cte_query() LOOP
-		IF line LIKE '%Unnest: lateral columnar%' THEN nodes := nodes + 1; END IF;
+		IF line LIKE '%Expansion: Lateral jsonb_to_recordset%' THEN nodes := nodes + 1; END IF;
 	END LOOP;
 	RETURN nodes = 2;
 END $$;

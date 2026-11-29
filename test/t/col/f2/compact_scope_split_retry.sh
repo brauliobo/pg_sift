@@ -43,11 +43,11 @@ sql cs "CREATE FUNCTION buffers_of(q text) RETURNS bigint LANGUAGE plpgsql AS \$
 	RETURN coalesce((j->0->'Plan'->>'Shared Hit Blocks')::bigint, 0) + coalesce((j->0->'Plan'->>'Shared Read Blocks')::bigint, 0); END \$f\$" >/dev/null
 buffers() { sql cs "SET max_parallel_workers_per_gather = 0" "SELECT buffers_of('$SCOPED')"; }
 answer() { sql cs "SET sift.enable_agg = $1" "SET max_parallel_workers_per_gather = 0" "$SCOPED"; }
-scope_read() { sql cs "SET max_parallel_workers_per_gather = 0" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) $SCOPED" | sed -n 's/^ *Scope Read: //p'; }
+scope_read() { sql cs "SET max_parallel_workers_per_gather = 0" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) $SCOPED" | sed -n 's/^ *Scope Source: //p'; }
 CLEAN=$(buffers)
 
 sql cs "DELETE FROM ev WHERE id <= 7500" "INSERT INTO ev SELECT g + 30000, 1, timestamptz '2025-02-01', g, md5(g::text) FROM generate_series(1, 500) g" "VACUUM ev" >/dev/null
 sql cs "SELECT sift.merge('ev_idx'::regclass, true)" >/dev/null
 check "the compaction left no error" test "$(grep -c 'INVARIANT\|terminated by signal' "$LOG")" == 0
 check "the scoped statement right after the compaction reads at most twice the buffers of the clean index" test "$(buffers)" -le $((2 * CLEAN))
-check "it reads the summary and answers what the join does" test "$(scope_read)|$(answer on)" == "summary|$(answer off)"
+check "it reads the summary and answers what the join does" test "$(scope_read)|$(answer on)" == "Stored summary|$(answer off)"

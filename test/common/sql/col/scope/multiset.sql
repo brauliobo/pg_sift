@@ -3,7 +3,7 @@
 -- over the events f of a scope index.
 --
 -- probe(tbl, pairs): for each shape over the relation of the pairs (a sub-select when the pairs are the rows of a partial btree), the rows through the scope node, through sift with
---   sift.agg_scope off and through the normal plan, md5 equal or not (verdict), and the Scope Read of the node (route; none: not a scope read). A join counts a fact once for each row of
+--   sift.agg_scope off and through the normal plan, md5 equal or not (verdict), and the Scope Source of the node (route; none: not a scope read). A join counts a fact once for each row of
 --   the pairs of its member with the key, IN and EXISTS once.
 CREATE FUNCTION ms_run(q text, OUT same boolean, OUT route text) LANGUAGE plpgsql AS $$
 DECLARE
@@ -22,7 +22,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	SET LOCAL sift.agg_scope = on;
 	same := a = b AND b = c;
-	route := coalesce(jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}', 'none');
+	route := coalesce(jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}', 'none');
 END $$;
 
 -- the read shapes: the columns, the join of the pairs (%s is their relation) or none, the condition and the tail

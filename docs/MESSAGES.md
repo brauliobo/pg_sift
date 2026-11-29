@@ -120,7 +120,7 @@ Refusal diagnostics, cache fallbacks, runtime execution notices, and the optiona
 
 | Message | Level | When it fires | Action / Switch |
 |---|---|---|---|
-| <a id="siftagg-not-used"></a>`SiftAgg not used: %s: %s` | NOTICE | planning of a query with sift.explain_refusals = on: the aggregate scan refuses an arm of the query (the DETAIL names the arm) | SET sift.explain_refusals = off (the default); sift.explain_why(query) asks without running it; sift.count_refusals counts without the notice. ([ANALYTICS](ANALYTICS.md)) |
+| <a id="siftagg-not-used"></a>`Sift aggregate candidate declined [%s] — %s` | NOTICE | planning of a query with sift.explain_refusals = on: the aggregate scan refuses an arm of the query (the DETAIL names the arm) | SET sift.explain_refusals = off (the default); sift.explain_why(query) asks without running it; sift.count_refusals counts without the notice. ([ANALYTICS](ANALYTICS.md)) |
 | <a id="gpu-cpu-fallback"></a>`sift.gpu: %s; the scan runs on the CPU` | WARNING | a scan that chose the GPU path (sift.gpu on) when the device or its build is not usable: the GPU path could not start for the reason in the message | SET sift.gpu = off, or fix the reason in the message (driver, device, build). ([GPU](GPU.md)) |
 
 ## Upgrade and Format

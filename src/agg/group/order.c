@@ -258,9 +258,9 @@ sift_agg_explain_groups(const SiftAggSpec *spec, const SiftAggOrder *o, uint64 s
 	if (es->format != EXPLAIN_FORMAT_TEXT)
 	{
 		ExplainPropertyUInteger("Groups Sorted", NULL, o->groups, es);
-		ExplainPropertyInteger("Group Order Keys", NULL, spec->nord, es);
-		ExplainPropertyUInteger("Group Stream Batches", NULL, o->batches, es);
-		ExplainPropertyUInteger("Group Table Spills", NULL, spills, es);
+		ExplainPropertyInteger("Group Sort Key Count", NULL, spec->nord, es);
+		ExplainPropertyUInteger("Group Output Batches", NULL, o->batches, es);
+		ExplainPropertyUInteger("Group Hash Table Spills", NULL, spills, es);
 		return;
 	}
 	initStringInfo(&line);

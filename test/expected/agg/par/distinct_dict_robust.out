@@ -24,9 +24,9 @@ BEGIN
 END $f$;
 SELECT plan::text LIKE '%"Node Type": "Gather"%' AS gathers, substring(plan::text from '"Parallel Strategy": "([^"]*)"') AS strategy
 FROM plan_of('SELECT count(DISTINCT tc), count(DISTINCT tm) FROM pr') AS plan;
- gathers |    strategy    
----------+----------------
- t       | radix distinct
+ gathers |              strategy               
+---------+-------------------------------------
+ t       | Repartition distinct values by hash
 (1 row)
 
 -- a LIMIT without an ORDER BY: the Gather stops reading and the node shuts down with its workers still producing

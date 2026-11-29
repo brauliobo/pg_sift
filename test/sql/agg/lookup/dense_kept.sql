@@ -1,5 +1,5 @@
 -- A joined table no journal vouches for (no index connects to it) is read again by every statement, settled, written, with workers or with the caches off: the
--- Dimension Cache of Sift Aggregate keeps only a journaled parent (docs/ARCHITECTURE.md), and the answers are those of the normal plan.
+-- Lookup Cache of Sift Aggregate keeps only a journaled parent (docs/ARCHITECTURE.md), and the answers are those of the normal plan.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
@@ -23,13 +23,13 @@ INSERT INTO shapes VALUES
  (2, $q$SELECT dd.lvl, count(*) FROM ev LEFT JOIN dd ON dd.k = ev.k GROUP BY 1$q$),
  (3, $q$SELECT dd.lvl, sum(dd.k), count(DISTINCT dd.k) FROM ev LEFT JOIN dd ON dd.k = ev.k GROUP BY 1$q$);
 
--- how the scan got the joined table: 'cached' when the Dimension Cache had it, 'loaded' when it read it, 'normal' without the scan
+-- how the scan got the joined table: 'cached' when the Lookup Cache had it, 'loaded' when it read it, 'normal' without the scan
 CREATE FUNCTION got(sql text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text := 'normal'; BEGIN
 	PERFORM set_config('sift.enable_agg', 'true', true);
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) ' || sql LOOP
 		IF l ~ 'Lookup Joins: dd' THEN r := 'loaded'; END IF;
-		IF l ~ 'Dimension Cache: [1-9]\d* hit' THEN r := 'cached'; END IF;
+		IF l ~ 'Lookup Cache: [1-9]\d* hit' THEN r := 'cached'; END IF;
 	END LOOP;
 	RETURN r;
 END $$;

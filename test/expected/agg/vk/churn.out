@@ -68,7 +68,7 @@ BEGIN
 		gpu := '(the scan was not a Sift Aggregate)';
 		FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS off, TIMING off, SUMMARY off, BUFFERS off) ' || q LOOP
 			line := regexp_replace(trim(l), '; the CPU would take.*$', '');
-			IF line LIKE 'GPU:%' OR line LIKE 'GPU Parts:%' THEN
+			IF line LIKE 'GPU:%' OR line LIKE 'GPU Storage Parts:%' THEN
 				gpu := CASE WHEN gpu LIKE '(%' THEN line ELSE gpu || ' | ' || substr(line, 11) END;
 			END IF;
 		END LOOP;

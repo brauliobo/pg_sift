@@ -1,4 +1,4 @@
--- Arms of a UNION ALL that differ only in the reason their scan has no workers (EXPLAIN VERBOSE: Serial Because) are still one pass: the reason is text for
+-- Arms of a UNION ALL that differ only in the reason their scan has no workers (EXPLAIN VERBOSE: Parallel Restriction) are still one pass: the reason is text for
 -- EXPLAIN, not part of the shape the arms must share. The widest arm keeps its percentile in one process, the others have too few granules for workers.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
@@ -26,7 +26,7 @@ DECLARE l text; r text := 'no scan';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (VERBOSE, COSTS OFF) ' || q LOOP
 		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN r := 'workers'; END IF;
-		IF l LIKE '%Serial Because%' THEN RETURN trim(l); END IF;
+		IF l LIKE '%Parallel Restriction%' THEN RETURN trim(l); END IF;
 	END LOOP;
 	RETURN r;
 END $$;

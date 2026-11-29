@@ -43,7 +43,7 @@ BEGIN
 	EXECUTE 'CREATE TEMP TABLE ct_b AS SELECT row_number() OVER () AS pos, row_to_json(x)::text AS r FROM (' || q || ') x' USING arg;
 	SELECT count(*) INTO n FROM ((SELECT pos, r FROM ct_a EXCEPT ALL SELECT pos, r FROM ct_b) UNION ALL (SELECT pos, r FROM ct_b EXCEPT ALL SELECT pos, r FROM ct_a)) d;
 	res := CASE WHEN n = 0 THEN 'same' ELSE 'DIFFERENT' END;
-	RETURN res || CASE WHEN plan ~ 'Top-N: ' THEN '+topn' ELSE '' END || ' ' || (SELECT count(*) FROM ct_b);
+	RETURN res || CASE WHEN plan ~ 'Row Bound: ' THEN '+topn' ELSE '' END || ' ' || (SELECT count(*) FROM ct_b);
 END $$;
 
 -- one number of the EXPLAIN ANALYZE of the pushed plan
@@ -124,7 +124,7 @@ BEGIN
 	DROP TABLE ct_a0, ct_b0;
 	SELECT count(*) INTO n FROM ((SELECT pos, r FROM ct_a EXCEPT ALL SELECT pos, r FROM ct_b) UNION ALL (SELECT pos, r FROM ct_b EXCEPT ALL SELECT pos, r FROM ct_a)) d;
 	res := CASE WHEN n = 0 THEN 'same' ELSE 'DIFFERENT' END;
-	RETURN res || CASE WHEN plan ~ 'Top-N: ' THEN '+topn' ELSE '' END || ' ' || (SELECT count(*) FROM ct_b);
+	RETURN res || CASE WHEN plan ~ 'Row Bound: ' THEN '+topn' ELSE '' END || ' ' || (SELECT count(*) FROM ct_b);
 END $$;
 
 CREATE FUNCTION ct_stage(name text) RETURNS TABLE (stage text, results text) LANGUAGE sql AS $$
@@ -167,7 +167,7 @@ BEGIN
 END $$;
 
 -- the scan takes the matches of the search as TIDs; a column that grows with the table lets the zones prune granules
-SELECT ct_stat(q, 'Bridge TIDs') > 100 AS many_matches
+SELECT ct_stat(q, 'Candidate Tuple IDs') > 100 AS many_matches
 FROM (SELECT $q$SELECT id, ts, memo FROM ct WHERE memo @@> 'gift' ORDER BY ts DESC, id DESC LIMIT 10$q$ AS q) x;
 SELECT ct_stat(q, 'Pruned By Zone Map') > 0 AS skipped_desc
 FROM (SELECT $q$SELECT id, seq FROM ct WHERE memo @@> 'thanks' ORDER BY seq DESC LIMIT 10$q$ AS q) x;
@@ -184,7 +184,7 @@ CREATE FUNCTION ct_plan(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE plan text := ''; line text;
 BEGIN
 	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP plan := plan || line || E'\n'; END LOOP;
-	RETURN CASE WHEN plan ~ 'Top-N: ' THEN 'top-n' WHEN plan ~ 'Index Scan' THEN 'btree' ELSE 'other' END;
+	RETURN CASE WHEN plan ~ 'Row Bound: ' THEN 'top-n' WHEN plan ~ 'Index Scan' THEN 'btree' ELSE 'other' END;
 END $$;
 -- no plan is a top-N when the limit is a sub-select or a volatile function, or a constant past the cap (a limit with ties is one: limit_ties)
 SELECT ct_plan('SELECT id FROM ct WHERE memo @@> ''gift'' ORDER BY ts DESC, id LIMIT 10') AS limit_const,

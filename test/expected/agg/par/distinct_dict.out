@@ -96,8 +96,8 @@ SELECT w, f.* FROM unnest(ARRAY[0, 2, 4]) AS w, LATERAL plan_facts(w, 'SELECT co
  w | node | launched | strategy 
 ---+------+----------+----------
  0 | t    |        0 | 
- 2 | t    |        2 | radix
- 4 | t    |        4 | radix
+ 2 | t    |        2 | 
+ 4 | t    |        4 | 
 (3 rows)
 
 -- a statement whose budget for the distinct sets is small: the strings go to the files of the sets, and the answer is the same

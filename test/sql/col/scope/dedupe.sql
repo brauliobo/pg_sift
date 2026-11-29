@@ -24,7 +24,7 @@ CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, v)
 REINDEX INDEX events_col;
 VACUUM (FREEZE, ANALYZE) events;
 
--- the same rows through every plan, and the Scope Read of the node (none: not a scope read)
+-- the same rows through every plan, and the Scope Source of the node (none: not a scope read)
 CREATE FUNCTION scope_run(q text, OUT same boolean, OUT route text)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -43,7 +43,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	SET LOCAL sift.agg_scope = on;
 	same := a = b AND b = c;
-	route := coalesce(jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}', 'none');
+	route := coalesce(jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}', 'none');
 END $$;
 
 CREATE TABLE sets (n int, keys int8[]);

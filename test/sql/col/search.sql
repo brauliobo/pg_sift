@@ -38,7 +38,7 @@ BEGIN
 	EXECUTE 'CREATE TEMP TABLE cs_b AS SELECT row_to_json(x)::text AS r FROM (' || q || ') x' USING arg;
 	SELECT count(*) INTO n FROM ((SELECT r FROM cs_a EXCEPT ALL SELECT r FROM cs_b) UNION ALL (SELECT r FROM cs_b EXCEPT ALL SELECT r FROM cs_a)) d;
 	res := CASE WHEN n = 0 THEN 'same' ELSE 'DIFFERENT' END;
-	RETURN res || CASE WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN CASE WHEN plan ~ 'Search: ' THEN '+search' ELSE '+agg' END ELSE '' END ||
+	RETURN res || CASE WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN CASE WHEN plan ~ 'Search Condition: ' THEN '+search' ELSE '+agg' END ELSE '' END ||
 		' ' || (SELECT count(*) FROM cs_b);
 END $$;
 
@@ -94,10 +94,10 @@ SELECT cs_check('SELECT status, count(*) AS n FROM cs WHERE memo @@> $1 GROUP BY
 
 -- The bridge passes exactly the BM25 matches. The scan has no granule to read when there are no matches.
 SELECT sift.stats_reset();
-SELECT cs_stat(q, '$.**."Bridge TIDs"') = (SELECT count(*) FROM cs WHERE memo @@> 'cable wire') AS matches
+SELECT cs_stat(q, '$.**."Candidate Tuple IDs"') = (SELECT count(*) FROM cs WHERE memo @@> 'cable wire') AS matches
 FROM (SELECT $q$SELECT status, count(*) FROM cs WHERE memo @@> 'cable wire' AND amount > 50 GROUP BY status$q$ AS q) x;
 SELECT value AS vetted FROM sift.stats(local => true) WHERE name = 'rows_vetted';
-SELECT cs_stat(q, '$.**."Bridge TIDs"') AS empty_bridge, coalesce(cs_stat(q, '$.**.Granules.Scanned'), 0) AS granules_scanned
+SELECT cs_stat(q, '$.**."Candidate Tuple IDs"') AS empty_bridge, coalesce(cs_stat(q, '$.**.Granules.Scanned'), 0) AS granules_scanned
 FROM (SELECT $q$SELECT status, count(*) FROM cs WHERE memo @@> 'zzzzzz' GROUP BY status$q$ AS q) x;
 
 -- the matches of a rare word lie in the first rows of the table: the granules without one are not read

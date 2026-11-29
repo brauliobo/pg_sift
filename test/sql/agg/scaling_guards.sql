@@ -55,8 +55,8 @@ CREATE FUNCTION memory(shape text) RETURNS TABLE (groups_small numeric, groups_b
 LANGUAGE plpgsql AS $$
 DECLARE qs text := format(shape, 't2k'); qb text := format(shape, 't16k');
 BEGIN
-	RETURN QUERY SELECT counter(qs, 'Actual Rows'), counter(qb, 'Actual Rows'), counter(qb, 'Sift', 'I/O & Mem', 'Peak Memory') <= 8 * counter(qs, 'Sift', 'I/O & Mem', 'Peak Memory'),
-		counter(qb, 'Sift', 'I/O & Mem', 'Spills'), blocks(qb) <= 10 * greatest(blocks(qs), 1) + 8;
+	RETURN QUERY SELECT counter(qs, 'Actual Rows'), counter(qb, 'Actual Rows'), counter(qb, 'Sift', 'I/O and Memory', 'Peak Memory') <= 8 * counter(qs, 'Sift', 'I/O and Memory', 'Peak Memory'),
+		counter(qb, 'Sift', 'I/O and Memory', 'Spills'), blocks(qb) <= 10 * greatest(blocks(qs), 1) + 8;
 END $$;
 SELECT 'one group for each key' AS shape, (memory('SELECT w, count(*) FROM %s GROUP BY w')).*;
 SELECT 'count distinct of a dictionary column' AS shape, (memory('SELECT g, count(DISTINCT s) FROM %s GROUP BY g')).*;

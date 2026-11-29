@@ -35,7 +35,7 @@ BEGIN
 	PERFORM set_config(s, 'false', true) FROM unnest(ARRAY['enable_seqscan', 'enable_indexscan', 'enable_bitmapscan', 'enable_indexonlyscan']) s;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		IF l ~ '^\s*Granules: ' THEN
-			n := substring(l from 'scanned=(\d+)')::int + coalesce(substring(l from ' preagg=(\d+)')::int, 0);
+			n := substring(l from '(\d+) scanned')::int + coalesce(substring(l from ' (\d+) answered from stored aggregates')::int, 0);
 		END IF;
 	END LOOP;
 	RETURN n;

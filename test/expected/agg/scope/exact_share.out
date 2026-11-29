@@ -20,7 +20,7 @@ CREATE FUNCTION scope_read(tbl text, OUT by_summary bool, OUT same_rows bool) LA
 DECLARE q text := format('SELECT count(*), sum(amount) FROM %I WHERE dim_a_id IN (SELECT dim_a_id FROM tenant_scope WHERE tenant_id = 2)', tbl);
 DECLARE l text; scoped bool := false; a text; b text;
 BEGIN
-	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP scoped := scoped OR l LIKE '%Scope Read%'; END LOOP;
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP scoped := scoped OR l LIKE '%Scope Source%'; END LOOP;
 	by_summary := scoped = EXISTS (SELECT 1 FROM sift.scope_stats(format('%I_col', tbl)::regclass));
 	EXECUTE format('SELECT row(c.*)::text FROM (%s) c', q) INTO a;
 	PERFORM set_config('sift.enable_agg', 'off', true);

@@ -37,8 +37,8 @@ BEGIN
 	LOOP
 		PERFORM set_config('sift.enable_agg', 'on', false);
 		FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) ' || q LOOP
-			IF l ~ 'Dimension Cache: (\d+) hit' THEN shared := shared + substring(l from 'Dimension Cache: (\d+) hit')::int; END IF;
-			IF l ~ 'Dimension Cache: \d+ hit, (\d+) built' THEN built := built + substring(l from 'Dimension Cache: \d+ hit, (\d+) built')::int; END IF;
+			IF l ~ 'Lookup Cache: (\d+) hit' THEN shared := shared + substring(l from 'Lookup Cache: (\d+) hit')::int; END IF;
+			IF l ~ 'Lookup Cache: \d+ hit, (\d+) built' THEN built := built + substring(l from 'Lookup Cache: \d+ hit, (\d+) built')::int; END IF;
 		END LOOP;
 		EXECUTE 'CREATE TEMP TABLE fz_on AS ' || q;
 		PERFORM set_config('sift.enable_agg', 'off', false);

@@ -926,11 +926,11 @@ sift_gpu_agg_explain(const SiftGpuRun *run, ExplainState *es)
 	}
 	ExplainPropertyText("GPU", psprintf("%s (%s), %s kernel; the CPU would take %.2f ms, the device %.2f ms", run->device, run->shared ? "shared worker" : "backend's own device",
 										kernel_name(run->kernel), run->cpu_ms, run->gpu_ms), es);
-	ExplainPropertyText("GPU Parts", psprintf("%u of %u parts, %u granules, %llu deleted rows masked", run->parts, run->parts_all, run->granules, (unsigned long long) run->dead_rows), es);
-	ExplainPropertyText("GPU Chunks", psprintf("%u on the device, %u sent (%.1f MB, %.1f MB of them LZ4), %u batches", run->resident, run->uploaded, run->bytes_up / 1048576.0,
+	ExplainPropertyText("GPU Storage Parts", psprintf("%u of %u parts, %u granules, %llu deleted rows masked", run->parts, run->parts_all, run->granules, (unsigned long long) run->dead_rows), es);
+	ExplainPropertyText("GPU Transfers", psprintf("%u on the device, %u sent (%.1f MB, %.1f MB of them LZ4), %u batches", run->resident, run->uploaded, run->bytes_up / 1048576.0,
 											   run->bytes_lz4 / 1048576.0, run->batches), es);
 	if (es->analyze)
-		ExplainPropertyText("GPU Time", psprintf("stage %.3f ms, decode %.3f ms, kernel %.3f ms, readback %.3f ms (wall %.3f ms, of it %.3f ms making kernels)", run->times.stage_ms, run->times.decode_ms,
+		ExplainPropertyText("GPU Timing", psprintf("stage %.3f ms, decode %.3f ms, kernel %.3f ms, readback %.3f ms (wall %.3f ms, of it %.3f ms making kernels)", run->times.stage_ms, run->times.decode_ms,
 												 run->times.kernel_ms, run->times.readback_ms, run->times.wall_ms, run->times.compile_ms), es);
 }
 

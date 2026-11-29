@@ -51,6 +51,7 @@ typedef struct SiftRefusalNote
 	const char *arm;
 	const char *slug;
 	const char *reason;
+	const char *candidate;
 } SiftRefusalNote;
 
 /* a planner of the aggregate leaves its path out for the refusal why of the registry: a row of sift.explain_why for the arm, a notice, a count of sift.stats() (scan 0 and normal < 0: no costs) */

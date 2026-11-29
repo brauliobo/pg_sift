@@ -22,7 +22,7 @@ DECLARE l text; scan bool := false; keys bool := false; joins bool := false; sem
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
 		scan := scan OR l ~ 'Custom Scan \(Sift Aggregate\)';
-		keys := keys OR l ~ 'Group Keys:';
+		keys := keys OR l ~ 'Group Key:';
 		joins := joins OR l ~ 'Lookup Joins:';
 		semi := semi OR l ~ 'Semi Join';
 	END LOOP;

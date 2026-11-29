@@ -1,6 +1,6 @@
 -- A scope read of a key with many rows: the scope summary answers an aggregate over the whole key (a count, a sum, a minimum, a count in a range of days) and its ring the newest or oldest rows
 -- of a key, on several sort keys too (the rows tied on the first key with the last row taken are read as well). Every statement is md5 equal to the join with the sift plan off, and says how the
--- scope node read it (Scope Read). Counts and hashes only.
+-- scope node read it (Scope Source). Counts and hashes only.
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -47,7 +47,7 @@ INSERT INTO cases VALUES
 	(11, 'latest by day, lowest id, big key', 'SELECT id, created_at FROM events_t e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 1 ORDER BY created_at DESC, id ASC LIMIT 50'),
 	(12, 'latest 300, ties across days', 'SELECT id, created_at FROM events_t e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 1 ORDER BY created_at DESC, id DESC LIMIT 300');
 
--- the answer and the route: md5 of the rows with the sift plan on and off, and the Scope Read of the node
+-- the answer and the route: md5 of the rows with the sift plan on and off, and the Scope Source of the node
 CREATE FUNCTION probe(q text) RETURNS TABLE (same boolean, route text) LANGUAGE plpgsql AS $$
 DECLARE
 	p jsonb;
@@ -59,7 +59,7 @@ BEGIN
 	PERFORM set_config('sift.enable_agg', 'off', true);
 	EXECUTE 'SELECT md5(coalesce(string_agg(t::text, ''|'' ORDER BY t::text), '''')) FROM (' || q || ') t' INTO off_h;
 	PERFORM set_config('sift.enable_agg', 'on', true);
-	RETURN QUERY SELECT on_h = off_h, jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}';
+	RETURN QUERY SELECT on_h = off_h, jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}';
 END $$;
 
 SELECT c.n, c.label, r.* FROM cases c, LATERAL probe(c.stmt) r ORDER BY c.n;

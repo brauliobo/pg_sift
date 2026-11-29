@@ -1,6 +1,6 @@
 -- The keys of the scope conjunct may be the rows of a table: `s.key IN (SELECT key FROM keys WHERE ..)` (nested, as an IN, an EXISTS or a join inside the sub-select) and the join
 -- `JOIN keys k ON k.key = s.key`. The scan reads the table once when it starts, as an InitPlan reads an ARRAY(SELECT ..), under the snapshot of the statement and with the conditions of the
--- table (EXPLAIN: Scope Keys: the output of the InitPlan below). A semi join counts a row once whichever keys the table gives; a join counts it once for each pair, so it is taken only when the table
+-- table (EXPLAIN: Scope Key is the output of the InitPlan below). A semi join counts a row once whichever keys the table gives; a join counts it once for each pair, so it is taken only when the table
 -- gives at most one key (a unique index whose columns the conditions all equate to constants or parameters). The table must be a plain table read as itself (no view, row-level security, inheritance,
 -- table the statement modifies) with conditions that read it only. Every near miss keeps the join and names its reason (sift.explain_why, arm scope). Rows are those of the join (sift.agg_scope = off) and of the normal plan.
 CREATE EXTENSION pg_sift;
@@ -103,7 +103,7 @@ BEGIN
 		plan := plan || l || E'\n';
 	END LOOP;
 	IF plan ~ 'Scope Index: ' THEN
-		RETURN 'scope read, ' || regexp_replace(substring(plan from 'Scope Keys: ([^\n]*)'), 'InitPlan (expr_|array_)?(\d+)', 'InitPlan \2', 'g') || ', ' || substring(plan from 'Scope Semantics: ([^\n]*)');
+		RETURN 'scope read, ' || regexp_replace(coalesce(substring(plan from 'Scope Key Count: (\d+)'), substring(plan from 'Scope Key: ([^\n]*)')), 'InitPlan (expr_|array_)?(\d+)', 'InitPlan \2', 'g') || ', ' || substring(plan from 'Scope Row Matching: ([^\n]*)');
 	END IF;
 	SELECT regexp_replace(reason, '^.*the join runs as written \((.*)\)$', '\1') INTO r FROM sift.explain_why(q) WHERE arm = 'scope';
 	RETURN CASE WHEN r IS NOT NULL THEN 'join, ' || r WHEN plan ~ 'Lookup Joins' THEN 'join' WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'SiftAgg' ELSE 'normal plan' END;
@@ -129,7 +129,7 @@ DECLARE l text; r text := ''; read boolean := false;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		read := read OR l ~ 'Scope Index: ';
-		IF l ~ 'Scope (Fallback|Changed Keys|Patched Keys|Dedupe Keys|Members Listed)' OR l ~ 'Scope Keys: .* keys\)$' THEN
+		IF l ~ 'Scope (Fallback|Changed Keys|Patched Keys|Dedupe Keys|Members Listed)' OR l ~ 'Scope Key Count: [0-9]+$' THEN
 			r := r || regexp_replace(regexp_replace(regexp_replace(l, '^ *Scope ', ''), 'ARRAY\(.*\) \(', '('), 'InitPlan (expr_|array_)?(\d+)', 'InitPlan \2', 'g') || '; ';
 		END IF;
 	END LOOP;

@@ -1,4 +1,4 @@
--- The changes of a scope read are keyed: the pairs that changed since the scope summary name dim_a_id values (the journals', not keys), and the summary reads with the changes since it (Scope Cube:
+-- The changes of a scope read are keyed: the pairs that changed since the scope summary name dim_a_id values (the journals', not keys), and the summary reads with the changes since it (Summary Coverage:
 -- delta) only the keys those dim_a_id values have a pair with, before or after the change: a change of a pair of another key leaves a key clean. Each state below is built again (REINDEX), edited
 -- once, and read for each key one at a time: the rows are the join's, every key is a scope read, and the keys read with the delta cube are those of the edit.
 CREATE EXTENSION pg_sift;
@@ -40,10 +40,10 @@ REINDEX INDEX facts_col;
 VACUUM (FREEZE, ANALYZE) facts;
 VACUUM (ANALYZE) grants, group_dims;
 
--- the line of a state: whether every key's rows are the join's, whether every key is a scope read, and for each key 1..6 its Scope Cube (d: delta, c: clean)
+-- the line of a state: whether every key's rows are the join's, whether every key is a scope read, and for each key 1..6 its Summary Coverage (d: delta, c: clean)
 CREATE FUNCTION state_line(q text, OUT same boolean, OUT scope boolean, OUT cubes text) LANGUAGE plpgsql AS $$
 BEGIN
-	SELECT bool_and(r.same), bool_and(r.route IS NOT NULL), string_agg(CASE r.cube WHEN 'delta' THEN 'd' WHEN 'clean' THEN 'c' ELSE '-' END, '' ORDER BY k.k) INTO same, scope, cubes
+	SELECT bool_and(r.same), bool_and(r.route IS NOT NULL), string_agg(CASE r.cube WHEN 'Corrected with changes' THEN 'd' WHEN 'Current' THEN 'c' ELSE '-' END, '' ORDER BY k.k) INTO same, scope, cubes
 	FROM generate_series(1, 6) k(k), LATERAL scope_read(format(q, k.k)) r;
 END $$;
 

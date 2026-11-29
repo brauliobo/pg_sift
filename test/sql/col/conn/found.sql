@@ -29,10 +29,10 @@ BEGIN
 	EXECUTE 'SELECT coalesce(json_agg(t ORDER BY t::text)::text, '''') FROM (' || q || ') t' INTO b;
 	SET LOCAL sift.enable_agg = on;
 	same := a = b;
-	proofs := coalesce(jsonb_path_query_first(p, '$.**."Found Proofs"')::text::int, 0);
-	keys := coalesce(jsonb_path_query_first(p, '$.**."Found Keys Outside The Proof"')::text::int, 0);
-	why := jsonb_path_query_first(p, '$.**."Found Fallback"') #>> '{}';
-	leaf_reads := coalesce(jsonb_path_query_first(p, '$.**."Parent Leaf Reads"')::text::int, 0);
+	proofs := coalesce(jsonb_path_query_first(p, '$.**."Lookup Existence Proofs"')::text::int, 0);
+	keys := coalesce(jsonb_path_query_first(p, '$.**."Lookup Keys Requiring Verification"')::text::int, 0);
+	why := jsonb_path_query_first(p, '$.**."Lookup Proof Fallback"') #>> '{}';
+	leaf_reads := coalesce(jsonb_path_query_first(p, '$.**."Parent Index Leaf Reads"')::text::int, 0);
 	heap_fetches := coalesce(jsonb_path_query_first(p, '$.**."Parent Heap Fetches"')::text::int, 0);
 	workers := coalesce(jsonb_path_query_first(p, '$.**."Workers Launched"')::text::int, 0);
 END $$;

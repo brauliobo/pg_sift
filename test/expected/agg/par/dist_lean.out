@@ -40,146 +40,146 @@ BEGIN
 END $f$;
 -- a query of no keys: one value column, several, of every integer width, with NULLs, beside the other aggregates
 SELECT * FROM held('SELECT count(DISTINCT g) FROM dl');
- parallel |    strategy    | same 
-----------+----------------+------
- t        | radix distinct | t
+ parallel |              strategy               | same 
+----------+-------------------------------------+------
+ t        | Repartition distinct values by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT count(DISTINCT n), count(DISTINCT k), count(DISTINCT s), count(DISTINCT b) FROM dl');
- parallel |    strategy    | same 
-----------+----------------+------
- t        | radix distinct | t
+ parallel |              strategy               | same 
+----------+-------------------------------------+------
+ t        | Repartition distinct values by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT count(DISTINCT g), count(DISTINCT v), count(*), sum(v) FROM dl');
- parallel |    strategy    | same 
-----------+----------------+------
- t        | radix distinct | t
+ parallel |              strategy               | same 
+----------+-------------------------------------+------
+ t        | Repartition distinct values by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT count(DISTINCT r) FROM dl WHERE v < 700 AND k IS NOT NULL');
- parallel |    strategy    | same 
-----------+----------------+------
- t        | radix distinct | t
+ parallel |              strategy               | same 
+----------+-------------------------------------+------
+ t        | Repartition distinct values by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT count(DISTINCT g) FILTER (WHERE b), count(DISTINCT v) FROM dl');
- parallel |    strategy    | same 
-----------+----------------+------
- t        | radix distinct | t
+ parallel |              strategy               | same 
+----------+-------------------------------------+------
+ t        | Repartition distinct values by hash | t
 (1 row)
 
 -- one key of each kind: an integer, two integers that pack into one inline key, a text, a text and an integer, a key with NULLs
 SELECT * FROM held('SELECT r, count(DISTINCT g) AS d, count(*) AS c FROM dl GROUP BY r ORDER BY r');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT s, r, count(DISTINCT g) AS d, count(*) FROM dl GROUP BY s, r ORDER BY s, r');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT t, count(DISTINCT g) AS d, count(*) AS c FROM dl GROUP BY t ORDER BY t');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT t, s, count(DISTINCT n) AS d, sum(v), count(*) FROM dl GROUP BY t, s ORDER BY t, s');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT k, count(DISTINCT g) AS d, count(DISTINCT v) AS e FROM dl GROUP BY k ORDER BY k NULLS FIRST');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT g, count(DISTINCT v) AS d, count(*) FROM dl GROUP BY g ORDER BY g');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 -- the values and the groups together: filters, HAVING, a count of a column with NULLs, a boolean, an aggregate of text beside the distinct count
 SELECT * FROM held('SELECT r, count(DISTINCT n) AS d FROM dl WHERE v < 500 GROUP BY r HAVING count(DISTINCT n) > 50 ORDER BY d DESC, r LIMIT 8');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT s, count(DISTINCT b) AS d, count(DISTINCT k) AS e, count(*) FROM dl GROUP BY s ORDER BY s');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT r, count(DISTINCT g) FILTER (WHERE b) AS d, count(DISTINCT v) AS e FROM dl GROUP BY r ORDER BY r LIMIT 20');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT s, count(DISTINCT g) AS d, min(t) AS m FROM dl GROUP BY s ORDER BY s');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 -- the shapes this path leaves to the generic set: text, float, and a row of columns
 SELECT * FROM held('SELECT r, count(DISTINCT t) AS d FROM dl GROUP BY r ORDER BY r LIMIT 10');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT s, count(DISTINCT f) AS d FROM dl GROUP BY s ORDER BY s');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT s, count(DISTINCT (g, v)) AS d FROM dl GROUP BY s ORDER BY s');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 -- the memory of the sets and of the partitions is as small as it can be: the sets move to the exact generic set and the records go to files
 SET work_mem = '64kB';
 SELECT * FROM held('SELECT count(DISTINCT g), count(DISTINCT n) FROM dl');
- parallel |    strategy    | same 
-----------+----------------+------
- t        | radix distinct | t
+ parallel |              strategy               | same 
+----------+-------------------------------------+------
+ t        | Repartition distinct values by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT r, count(DISTINCT g) AS d, count(DISTINCT n) AS e, count(*) FROM dl GROUP BY r ORDER BY r');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT t, count(DISTINCT g) AS d, count(*) FROM dl GROUP BY t ORDER BY t');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT k, count(DISTINCT n) AS d, count(DISTINCT v) AS e, count(*) FROM dl GROUP BY k ORDER BY k NULLS FIRST');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT s, r, count(DISTINCT n) AS d, count(*) FROM dl GROUP BY s, r ORDER BY s, r');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 RESET work_mem;

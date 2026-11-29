@@ -42,97 +42,97 @@ BEGIN
 END $f$;
 -- ORDER BY .. LIMIT of the groups: by an aggregate, by keys with NULLs, with an OFFSET, with a distinct count
 SELECT * FROM held('SELECT g, count(*) AS c FROM pk GROUP BY g ORDER BY c DESC, g LIMIT 10');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT g, count(*) AS c FROM pk GROUP BY g ORDER BY c DESC, g LIMIT 7 OFFSET 5');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT k, g, count(*) AS c FROM pk GROUP BY k, g ORDER BY k NULLS FIRST, g DESC LIMIT 9');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT k, g, sum(v) AS s FROM pk GROUP BY k, g ORDER BY s DESC NULLS LAST, k, g LIMIT 12');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT g, count(DISTINCT v) AS d FROM pk GROUP BY g ORDER BY d DESC, g LIMIT 10');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT t, g, count(*) AS c FROM pk GROUP BY t, g ORDER BY c DESC, t, g LIMIT 10');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 -- a K larger than the groups of a participant, and than all of them
 SELECT * FROM held('SELECT k, count(*) AS c FROM pk GROUP BY k ORDER BY c DESC, k NULLS LAST LIMIT 500');
- parallel | strategy  | same 
-----------+-----------+------
- t        | two-stage | t
+ parallel |           strategy            | same 
+----------+-------------------------------+------
+ t        | Partial aggregation and merge | t
 (1 row)
 
 -- min and max of text (the winners cross as bytes, the short ones inside the state), stddev, variance, bool_or and bool_and
 SELECT * FROM held('SELECT g, min(u), max(u), count(*) AS c FROM pk GROUP BY g ORDER BY c DESC, g LIMIT 8');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT g, min(t), max(t), count(*) AS c FROM pk GROUP BY g ORDER BY g LIMIT 15');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT k, min(u), max(t), bool_or(b), bool_and(b), count(*) FROM pk GROUP BY k ORDER BY k NULLS FIRST');
- parallel | strategy  | same 
-----------+-----------+------
- t        | two-stage | t
+ parallel |           strategy            | same 
+----------+-------------------------------+------
+ t        | Partial aggregation and merge | t
 (1 row)
 
 SELECT * FROM held('SELECT g, round(stddev_samp(f)::numeric, 6) AS sd, round(var_pop(f)::numeric, 6) AS vp, bool_or(b), min(u) FROM pk GROUP BY g ORDER BY g LIMIT 15');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT min(u), max(u), min(t), count(*) FROM pk');
- parallel | strategy  | same 
-----------+-----------+------
- t        | two-stage | t
+ parallel |           strategy            | same 
+----------+-------------------------------+------
+ t        | Partial aggregation and merge | t
 (1 row)
 
 -- HAVING keeps its groups out of the heap
 SELECT * FROM held('SELECT g, count(*) AS c FROM pk GROUP BY g HAVING count(*) > 4 ORDER BY c DESC, g LIMIT 5');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT * FROM held('SELECT g, min(u) AS m, count(*) AS c FROM pk GROUP BY g HAVING count(*) > 4 ORDER BY c DESC, g LIMIT 5');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 -- a filter, and a LIMIT that stops the Gather early
 SELECT * FROM held('SELECT g, min(u), count(*) AS c FROM pk WHERE v < 500 AND k > 40 GROUP BY g ORDER BY c DESC, g LIMIT 6');
- parallel | strategy | same 
-----------+----------+------
- t        | radix    | t
+ parallel |          strategy          | same 
+----------+----------------------------+------
+ t        | Repartition groups by hash | t
 (1 row)
 
 SELECT count(*) AS limited FROM (SELECT g, min(u), count(*) FROM pk GROUP BY g LIMIT 10) AS q;

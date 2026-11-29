@@ -171,8 +171,8 @@ PREPARE s52_pany(int[], int[], bigint) AS SELECT id FROM records WHERE deleted_a
   ORDER BY recorded_on DESC, id DESC LIMIT $3;
 SELECT s52_ok('Q-A16 = ANY ($n): the top-N reads the granules of the values of the array only', one ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' AND read_one < read_all)
   FROM (SELECT s52_plan($$EXECUTE s52_pany('{3}', '{1,2,3,4,5,6,7}', 20)$$) one) a,
-       LATERAL (SELECT substring(one FROM '(?:scanned=|Granules Scanned: )(\d+)')::int AS read_one) b,
-       LATERAL (SELECT substring(s52_plan($$EXECUTE s52_pany('{1,2,3,4,5,6,7,8,9,10,11,12}', '{1,2,3,4,5,6,7}', 20)$$) FROM '(?:scanned=|Granules Scanned: )(\d+)')::int AS read_all) c;
+       LATERAL (SELECT substring(one FROM '(?:Granules Scanned: |Granules: )(\d+)')::int AS read_one) b,
+       LATERAL (SELECT substring(s52_plan($$EXECUTE s52_pany('{1,2,3,4,5,6,7,8,9,10,11,12}', '{1,2,3,4,5,6,7}', 20)$$) FROM '(?:Granules Scanned: |Granules: )(\d+)')::int AS read_all) c;
 
 SELECT s52_check('Q-A16 offset 0', $q$SELECT id FROM records WHERE deleted_at IS NULL ORDER BY recorded_on DESC, id DESC LIMIT 50 OFFSET 0$q$, 'Sift Top-N');
 SELECT s52_check('Q-A16 limit 0', $q$SELECT id FROM records ORDER BY recorded_on DESC, id DESC LIMIT 0$q$);
@@ -213,13 +213,13 @@ SELECT s52_check('Q-A6 materialized base', $q$WITH base AS MATERIALIZED (SELECT 
     WHERE deleted_at IS NULL AND dim_a_id = ANY ('{1,2,3}') AND recorded_on BETWEEN '2026-01-05' AND '2026-03-20'),
   m1 AS (SELECT dim_b_id cat, count(*) c1, avg(score) a1 FROM base GROUP BY 1),
   m2 AS (SELECT dim_b_id cat, count(*) c2, sum(amount) s2 FROM base WHERE item_id = 2 GROUP BY 1)
-  SELECT * FROM m1 FULL JOIN m2 USING (cat)$q$, 'Fused Arms: 2', 'Fused Keys: union');
+  SELECT * FROM m1 FULL JOIN m2 USING (cat)$q$, 'Aggregates Sharing Scan: 2', 'Shared Scan Keys: Union of keys');
 
 -- Q-A9: UNION ALL peer comparison
 SELECT s52_check('Q-A9 base against peers', $q$SELECT 'base' side, dim_b_id, count(*), avg(score) FROM records
     WHERE deleted_at IS NULL AND dim_a_id = 4 AND recorded_on BETWEEN '2026-01-05' AND '2026-03-20' GROUP BY dim_b_id
   UNION ALL SELECT 'peer', dim_b_id, count(*), avg(score) FROM records
-    WHERE deleted_at IS NULL AND dim_a_id = ANY ('{1,2,3,5}') AND recorded_on BETWEEN '2026-01-05' AND '2026-03-20' GROUP BY dim_b_id$q$, 'Fused Keys: union', 'Fused Arms: 2');
+    WHERE deleted_at IS NULL AND dim_a_id = ANY ('{1,2,3,5}') AND recorded_on BETWEEN '2026-01-05' AND '2026-03-20' GROUP BY dim_b_id$q$, 'Shared Scan Keys: Union of keys', 'Aggregates Sharing Scan: 2');
 
 -- streaming GROUP BY with monotonic bucket keys
 SELECT s52_check('stream date_trunc week', $q$SELECT date_trunc('week', recorded_on) w, count(*), sum(amount), avg(score), min(id), max(id) FROM ticks GROUP BY 1$q$, 'Sift Streaming Aggregate');

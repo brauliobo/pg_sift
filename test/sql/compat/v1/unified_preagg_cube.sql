@@ -37,7 +37,7 @@ DECLARE l text;
 BEGIN
 	units := 0;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		units := units + coalesce((regexp_match(l, 'preagg=(\d+)'))[1]::int, 0);
+		units := units + coalesce((regexp_match(l, '(\d+) answered from stored aggregates'))[1]::int, 0);
 	END LOOP;
 	same := rows_of(q) = heap_rows_of(q);
 	RETURN NEXT;

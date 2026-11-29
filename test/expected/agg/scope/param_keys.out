@@ -1,6 +1,6 @@
 -- The keys of the scope conjunct may be the parameters of a prepared statement (a $n, an array $n, a list of them), the output of an InitPlan (a scalar sub-select, ARRAY(SELECT ..))
 -- or a stable expression: the plan has the scope read of every value, the scan evaluates the keys when it starts and reads them, under the snapshot of each execution (EXPLAIN: Scope
--- Keys: $1, and in a run the number of keys it had, and how it read them: Scope Read). A generic plan prices the key by the average pairs a key has (an array by the 10 keys PostgreSQL
+-- Keys: $1, and in a run the number of keys it had, and how it read them: Scope Source). A generic plan prices the key by the average pairs a key has (an array by the 10 keys PostgreSQL
 -- assumes). The rows are those of the join in every form, mode and state: after the pairs change between two executions of one cached plan, with a NULL, an empty array, many keys and a
 -- work_mem their members do not fit. Every near miss keeps the join and names its reason.
 CREATE EXTENSION pg_sift;
@@ -76,10 +76,10 @@ BEGIN
 		plan := plan || l || E'\n';
 	END LOOP;
 	IF plan ~ 'Scope Index: ' THEN
-		keys := regexp_replace(substring(plan from 'Scope Keys: ([^\n]*)'), 'InitPlan (expr_|array_)?(\d+)', 'InitPlan \2', 'g');
-		RETURN 'scope read, ' || CASE WHEN keys ~ '^\d+$' THEN keys || ' keys' ELSE 'keys ' || keys END || ', ' || substring(plan from 'Scope Semantics: ([^\n]*)');
+		keys := regexp_replace(coalesce(substring(plan from 'Scope Key Count: (\d+)'), substring(plan from 'Scope Key: ([^\n]*)')), 'InitPlan (expr_|array_)?(\d+)', 'InitPlan \2', 'g');
+		RETURN 'scope read, ' || CASE WHEN keys ~ '^\d+$' THEN keys || ' keys' ELSE 'keys ' || keys END || ', ' || substring(plan from 'Scope Row Matching: ([^\n]*)');
 	END IF;
-	RETURN CASE WHEN plan ~ 'Lookup Joins|Join: pushed' THEN 'join' WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'SiftAgg' ELSE 'normal plan' END;
+	RETURN CASE WHEN plan ~ 'Lookup Joins|Join Key Filter: Pushed' THEN 'join' WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'SiftAgg' ELSE 'normal plan' END;
 END $$;
 -- what the run did: the keys it had, how it read them, and why it fell back to the join
 CREATE FUNCTION run_of(q text) RETURNS text LANGUAGE plpgsql AS $$
@@ -131,58 +131,58 @@ END $$;
 -- every form, with the generic plan and with the custom plan (which has the constants of the call)
 SELECT f.name, m.mode, plan_of(f, m.mode) AS plan, same_rows(f, m.mode) AS same_rows
 FROM pforms f, (VALUES ('force_generic_plan'), ('force_custom_plan')) m(mode) ORDER BY f.name COLLATE "C", m.mode;
-                       name                        |        mode        |                                    plan                                     | same_rows 
----------------------------------------------------+--------------------+-----------------------------------------------------------------------------+-----------
- CTE, $1                                           | force_custom_plan  | scope read, 1 keys, once                                                    | t
- CTE, $1                                           | force_generic_plan | scope read, keys $1, once                                                   | t
- EXISTS, $1                                        | force_custom_plan  | scope read, 1 keys, once                                                    | t
- EXISTS, $1                                        | force_generic_plan | scope read, keys $1, once                                                   | t
- EXISTS, ANY ($1)                                  | force_custom_plan  | scope read, 3 keys, once                                                    | t
- EXISTS, ANY ($1)                                  | force_generic_plan | scope read, keys $1, once                                                   | t
- IN, $1                                            | force_custom_plan  | scope read, 1 keys, once                                                    | t
- IN, $1                                            | force_generic_plan | scope read, keys $1, once                                                   | t
- IN, ($1, $2)                                      | force_custom_plan  | scope read, 2 keys, once                                                    | t
- IN, ($1, $2)                                      | force_generic_plan | scope read, keys ARRAY[$1, $2], once                                        | t
- IN, ANY ($1)                                      | force_custom_plan  | scope read, 3 keys, once                                                    | t
- IN, ANY ($1)                                      | force_generic_plan | scope read, keys $1, once                                                   | t
- IN, ANY ($1) of bigint                            | force_custom_plan  | scope read, 3 keys, once                                                    | t
- IN, ANY ($1) of bigint                            | force_generic_plan | scope read, keys $1, once                                                   | t
- IN, a text $1 cast                                | force_custom_plan  | scope read, 1 keys, once                                                    | t
- IN, a text $1 cast                                | force_generic_plan | scope read, keys ($1)::integer, once                                        | t
- IN, scalar sub-select                             | force_custom_plan  | scope read, keys (InitPlan 1).col1, once                                    | t
- IN, scalar sub-select                             | force_generic_plan | scope read, keys (InitPlan 1).col1, once                                    | t
- IN, table of keys as ARRAY(SELECT ..)             | force_custom_plan  | scope read, keys (InitPlan 1).col1, once                                    | t
- IN, table of keys as ARRAY(SELECT ..)             | force_generic_plan | scope read, keys (InitPlan 1).col1, once                                    | t
- groups, ANY ($1)                                  | force_custom_plan  | scope read, 3 keys, once                                                    | t
- groups, ANY ($1)                                  | force_generic_plan | scope read, keys $1, once                                                   | t
- join, $1                                          | force_custom_plan  | scope read, 1 keys, per pair                                                | t
- join, $1                                          | force_generic_plan | scope read, keys $1, per pair                                               | t
- join, $1 in the first position                    | force_custom_plan  | scope read, 1 keys, per pair                                                | t
- join, $1 in the first position                    | force_generic_plan | scope read, keys $1, per pair                                               | t
- join, ANY ($1), a row for each pair               | force_custom_plan  | scope read, 3 keys, per pair                                                | t
- join, ANY ($1), a row for each pair               | force_generic_plan | scope read, keys $1, per pair                                               | t
- join, ANY (ARRAY(SELECT ..)), a row for each pair | force_custom_plan  | scope read, keys (InitPlan 1).col1, per pair                                | t
- join, ANY (ARRAY(SELECT ..)), a row for each pair | force_generic_plan | scope read, keys (InitPlan 1).col1, per pair                                | t
- join, IN ($1, $2), a row for each pair            | force_custom_plan  | scope read, 2 keys, per pair                                                | t
- join, IN ($1, $2), a row for each pair            | force_generic_plan | scope read, keys ARRAY[$1, $2], per pair                                    | t
- join, bigint $1                                   | force_custom_plan  | scope read, 1 keys, per pair                                                | t
- join, bigint $1                                   | force_generic_plan | scope read, keys $1, per pair                                               | t
- join, other conditions                            | force_custom_plan  | scope read, 1 keys, per pair                                                | t
- join, other conditions                            | force_generic_plan | scope read, keys $1, per pair                                               | t
- join, stable function                             | force_custom_plan  | scope read, keys (current_setting('scope.tenant'::text))::integer, per pair | t
- join, stable function                             | force_generic_plan | scope read, keys (current_setting('scope.tenant'::text))::integer, per pair | t
- latest 5, $1                                      | force_custom_plan  | scope read, 1 keys, once                                                    | t
- latest 5, $1                                      | force_generic_plan | scope read, keys $1, once                                                   | t
- miss: $1 and a column                             | force_custom_plan  | join                                                                        | t
- miss: $1 and a column                             | force_generic_plan | join                                                                        | t
- miss: keys by a join to the table of keys         | force_custom_plan  | join                                                                        | t
- miss: keys by a join to the table of keys         | force_generic_plan | join                                                                        | t
- miss: numeric $1                                  | force_custom_plan  | join                                                                        | t
- miss: numeric $1                                  | force_generic_plan | join                                                                        | t
- miss: range on the key                            | force_custom_plan  | join                                                                        | t
- miss: range on the key                            | force_generic_plan | join                                                                        | t
- top 5 ids, ANY ($1)                               | force_custom_plan  | scope read, 3 keys, once                                                    | t
- top 5 ids, ANY ($1)                               | force_generic_plan | scope read, keys $1, once                                                   | t
+                       name                        |        mode        |                                                plan                                                 | same_rows 
+---------------------------------------------------+--------------------+-----------------------------------------------------------------------------------------------------+-----------
+ CTE, $1                                           | force_custom_plan  | scope read, 1 keys, Once per member                                                                 | t
+ CTE, $1                                           | force_generic_plan | scope read, keys $1, Once per member                                                                | t
+ EXISTS, $1                                        | force_custom_plan  | scope read, 1 keys, Once per member                                                                 | t
+ EXISTS, $1                                        | force_generic_plan | scope read, keys $1, Once per member                                                                | t
+ EXISTS, ANY ($1)                                  | force_custom_plan  | scope read, 3 keys, Once per member                                                                 | t
+ EXISTS, ANY ($1)                                  | force_generic_plan | scope read, keys $1, Once per member                                                                | t
+ IN, $1                                            | force_custom_plan  | scope read, 1 keys, Once per member                                                                 | t
+ IN, $1                                            | force_generic_plan | scope read, keys $1, Once per member                                                                | t
+ IN, ($1, $2)                                      | force_custom_plan  | scope read, 2 keys, Once per member                                                                 | t
+ IN, ($1, $2)                                      | force_generic_plan | scope read, keys ARRAY[$1, $2], Once per member                                                     | t
+ IN, ANY ($1)                                      | force_custom_plan  | scope read, 3 keys, Once per member                                                                 | t
+ IN, ANY ($1)                                      | force_generic_plan | scope read, keys $1, Once per member                                                                | t
+ IN, ANY ($1) of bigint                            | force_custom_plan  | scope read, 3 keys, Once per member                                                                 | t
+ IN, ANY ($1) of bigint                            | force_generic_plan | scope read, keys $1, Once per member                                                                | t
+ IN, a text $1 cast                                | force_custom_plan  | scope read, 1 keys, Once per member                                                                 | t
+ IN, a text $1 cast                                | force_generic_plan | scope read, keys ($1)::integer, Once per member                                                     | t
+ IN, scalar sub-select                             | force_custom_plan  | scope read, keys (InitPlan 1).col1, Once per member                                                 | t
+ IN, scalar sub-select                             | force_generic_plan | scope read, keys (InitPlan 1).col1, Once per member                                                 | t
+ IN, table of keys as ARRAY(SELECT ..)             | force_custom_plan  | scope read, keys (InitPlan 1).col1, Once per member                                                 | t
+ IN, table of keys as ARRAY(SELECT ..)             | force_generic_plan | scope read, keys (InitPlan 1).col1, Once per member                                                 | t
+ groups, ANY ($1)                                  | force_custom_plan  | scope read, 3 keys, Once per member                                                                 | t
+ groups, ANY ($1)                                  | force_generic_plan | scope read, keys $1, Once per member                                                                | t
+ join, $1                                          | force_custom_plan  | scope read, 1 keys, Once per matching key and member                                                | t
+ join, $1                                          | force_generic_plan | scope read, keys $1, Once per matching key and member                                               | t
+ join, $1 in the first position                    | force_custom_plan  | scope read, 1 keys, Once per matching key and member                                                | t
+ join, $1 in the first position                    | force_generic_plan | scope read, keys $1, Once per matching key and member                                               | t
+ join, ANY ($1), a row for each pair               | force_custom_plan  | scope read, 3 keys, Once per matching key and member                                                | t
+ join, ANY ($1), a row for each pair               | force_generic_plan | scope read, keys $1, Once per matching key and member                                               | t
+ join, ANY (ARRAY(SELECT ..)), a row for each pair | force_custom_plan  | scope read, keys (InitPlan 1).col1, Once per matching key and member                                | t
+ join, ANY (ARRAY(SELECT ..)), a row for each pair | force_generic_plan | scope read, keys (InitPlan 1).col1, Once per matching key and member                                | t
+ join, IN ($1, $2), a row for each pair            | force_custom_plan  | scope read, 2 keys, Once per matching key and member                                                | t
+ join, IN ($1, $2), a row for each pair            | force_generic_plan | scope read, keys ARRAY[$1, $2], Once per matching key and member                                    | t
+ join, bigint $1                                   | force_custom_plan  | scope read, 1 keys, Once per matching key and member                                                | t
+ join, bigint $1                                   | force_generic_plan | scope read, keys $1, Once per matching key and member                                               | t
+ join, other conditions                            | force_custom_plan  | scope read, 1 keys, Once per matching key and member                                                | t
+ join, other conditions                            | force_generic_plan | scope read, keys $1, Once per matching key and member                                               | t
+ join, stable function                             | force_custom_plan  | scope read, keys (current_setting('scope.tenant'::text))::integer, Once per matching key and member | t
+ join, stable function                             | force_generic_plan | scope read, keys (current_setting('scope.tenant'::text))::integer, Once per matching key and member | t
+ latest 5, $1                                      | force_custom_plan  | scope read, 1 keys, Once per member                                                                 | t
+ latest 5, $1                                      | force_generic_plan | scope read, keys $1, Once per member                                                                | t
+ miss: $1 and a column                             | force_custom_plan  | join                                                                                                | t
+ miss: $1 and a column                             | force_generic_plan | join                                                                                                | t
+ miss: keys by a join to the table of keys         | force_custom_plan  | join                                                                                                | t
+ miss: keys by a join to the table of keys         | force_generic_plan | join                                                                                                | t
+ miss: numeric $1                                  | force_custom_plan  | join                                                                                                | t
+ miss: numeric $1                                  | force_generic_plan | join                                                                                                | t
+ miss: range on the key                            | force_custom_plan  | join                                                                                                | t
+ miss: range on the key                            | force_generic_plan | join                                                                                                | t
+ top 5 ids, ANY ($1)                               | force_custom_plan  | scope read, 3 keys, Once per member                                                                 | t
+ top 5 ids, ANY ($1)                               | force_generic_plan | scope read, keys $1, Once per member                                                                | t
 (50 rows)
 
 RESET plan_cache_mode;
@@ -227,23 +227,23 @@ INSERT INTO pargs VALUES
  ('latest 5, $1', 'NULL'), ('latest 5, $1', '4'),
  ('IN, ($1, $2)', 'NULL, 3'), ('IN, ($1, $2)', '3, 3');
 SELECT a.form, a.extra, arg_run(f, a.extra) AS run, same_rows(f, 'force_generic_plan', a.extra) AS same_rows FROM pargs a JOIN pforms f ON f.name = a.form ORDER BY a.form COLLATE "C", a.extra COLLATE "C";
-     form     |   extra    |                                                              run                                                               | same_rows 
---------------+------------+--------------------------------------------------------------------------------------------------------------------------------+-----------
- IN, $1       | 11         | Keys: $1 (1 keys); Read: scan of the facts (the members of the key)                                                            | t
- IN, $1       | 3          | Keys: $1 (1 keys); Read: scan of the facts (the members of the key)                                                            | t
- IN, $1       | NULL       | Keys: $1 (0 keys); Read: scan of the facts (the members of the key)                                                            | t
- IN, ($1, $2) | 3, 3       | Keys: ARRAY[$1, $2] (1 keys); Read: scan of the facts (the members of the key)                                                 | t
- IN, ($1, $2) | NULL, 3    | Keys: ARRAY[$1, $2] (1 keys); Read: scan of the facts (the members of the key)                                                 | t
- IN, ANY ($1) | '{11,12}'  | Keys: $1 (2 keys); Read: scan of the facts (the members of the key)                                                            | t
- IN, ANY ($1) | '{3,3,4}'  | Keys: $1 (2 keys); Read: scan of the facts (the members of the key)                                                            | t
- IN, ANY ($1) | '{3,NULL}' | Keys: $1 (1 keys); Read: scan of the facts (the members of the key)                                                            | t
- IN, ANY ($1) | '{NULL}'   | Keys: $1 (0 keys); Read: scan of the facts (the members of the key)                                                            | t
- IN, ANY ($1) | '{}'       | Keys: $1 (0 keys); Read: scan of the facts (the members of the key)                                                            | t
- IN, ANY ($1) | NULL       | Keys: $1 (0 keys); Read: scan of the facts (the members of the key)                                                            | t
- join, $1     | 3          | Keys: $1 (1 keys); Read: scan of the facts (the members of the key)                                                            | t
- join, $1     | NULL       | Keys: $1 (0 keys); Read: scan of the facts (the members of the key)                                                            | t
- latest 5, $1 | 4          | Keys: $1 (1 keys); Read: ring                                                                                                  | t
- latest 5, $1 | NULL       | Keys: $1 (0 keys); Fallback: the summary is not exact for the snapshot; Read: join (the summary is not exact for the snapshot) | t
+     form     |   extra    |                         run                         | same_rows 
+--------------+------------+-----------------------------------------------------+-----------
+ IN, $1       | 11         | no scope read                                       | t
+ IN, $1       | 3          | no scope read                                       | t
+ IN, $1       | NULL       | no scope read                                       | t
+ IN, ($1, $2) | 3, 3       | no scope read                                       | t
+ IN, ($1, $2) | NULL, 3    | no scope read                                       | t
+ IN, ANY ($1) | '{11,12}'  | no scope read                                       | t
+ IN, ANY ($1) | '{3,3,4}'  | no scope read                                       | t
+ IN, ANY ($1) | '{3,NULL}' | no scope read                                       | t
+ IN, ANY ($1) | '{NULL}'   | no scope read                                       | t
+ IN, ANY ($1) | '{}'       | no scope read                                       | t
+ IN, ANY ($1) | NULL       | no scope read                                       | t
+ join, $1     | 3          | no scope read                                       | t
+ join, $1     | NULL       | no scope read                                       | t
+ latest 5, $1 | 4          | no scope read                                       | t
+ latest 5, $1 | NULL       | Fallback: the summary is not exact for the snapshot | t
 (15 rows)
 
 DROP TABLE pargs;
@@ -252,18 +252,18 @@ SELECT c.note, arg_run(f, c.keys) AS run, same_rows(f, 'force_generic_plan', c.k
 FROM (VALUES ('keys that have lists', $a$'{1,2,3}'$a$),
 			 ('more keys than the dedupe lists', quote_literal('{' || (SELECT string_agg(g::text, ',') FROM generate_series(1, 80) g) || '}'))) c(note, keys), pforms f
 WHERE f.name = 'groups, ANY ($1)' ORDER BY c.note COLLATE "C";
-              note               |                                 run                                  | same_rows 
----------------------------------+----------------------------------------------------------------------+-----------
- keys that have lists            | Keys: $1 (3 keys); Read: scan of the facts (the members of the key)  | t
- more keys than the dedupe lists | Keys: $1 (80 keys); Read: scan of the facts (the members of the key) | t
+              note               |      run      | same_rows 
+---------------------------------+---------------+-----------
+ keys that have lists            | no scope read | t
+ more keys than the dedupe lists | no scope read | t
 (2 rows)
 
 SET work_mem = '64kB';
 SELECT 'lists over work_mem' AS note, arg_run(f, k.keys) AS run, same_rows(f, 'force_generic_plan', k.keys) AS same_rows
 FROM pforms f, (SELECT quote_literal('{' || string_agg(g::text, ',') || '}') AS keys FROM generate_series(1, 80) g) k WHERE f.name = 'groups, ANY ($1)';
-        note         |                                 run                                  | same_rows 
----------------------+----------------------------------------------------------------------+-----------
- lists over work_mem | Keys: $1 (80 keys); Read: scan of the facts (the members of the key) | t
+        note         |      run      | same_rows 
+---------------------+---------------+-----------
+ lists over work_mem | no scope read | t
 (1 row)
 
 RESET work_mem;
@@ -287,24 +287,24 @@ BEGIN
 	DEALLOCATE ALL;
 END $$;
 SELECT f.name, c.* FROM pforms f, cached_args(f, ARRAY['3', '4', 'NULL', '3', '0', '10']) c WHERE f.name = 'IN, $1';
-  name  | extra |                                 run                                 | same_rows 
---------+-------+---------------------------------------------------------------------+-----------
- IN, $1 | 3     | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
- IN, $1 | 4     | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
- IN, $1 | NULL  | Keys: $1 (0 keys); Read: scan of the facts (the members of the key) | t
- IN, $1 | 3     | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
- IN, $1 | 0     | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
- IN, $1 | 10    | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
+  name  | extra |      run      | same_rows 
+--------+-------+---------------+-----------
+ IN, $1 | 3     | no scope read | t
+ IN, $1 | 4     | no scope read | t
+ IN, $1 | NULL  | no scope read | t
+ IN, $1 | 3     | no scope read | t
+ IN, $1 | 0     | no scope read | t
+ IN, $1 | 10    | no scope read | t
 (6 rows)
 
 SELECT f.name, c.* FROM pforms f, cached_args(f, ARRAY[$a$'{3}'$a$, $a$'{4,5}'$a$, $a$'{}'$a$, $a$'{3,4,5,6}'$a$, 'NULL']) c WHERE f.name = 'IN, ANY ($1)';
-     name     |    extra    |                                 run                                 | same_rows 
---------------+-------------+---------------------------------------------------------------------+-----------
- IN, ANY ($1) | '{3}'       | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
- IN, ANY ($1) | '{4,5}'     | Keys: $1 (2 keys); Read: scan of the facts (the members of the key) | t
- IN, ANY ($1) | '{}'        | Keys: $1 (0 keys); Read: scan of the facts (the members of the key) | t
- IN, ANY ($1) | '{3,4,5,6}' | Keys: $1 (4 keys); Read: scan of the facts (the members of the key) | t
- IN, ANY ($1) | NULL        | Keys: $1 (0 keys); Read: scan of the facts (the members of the key) | t
+     name     |    extra    |      run      | same_rows 
+--------------+-------------+---------------+-----------
+ IN, ANY ($1) | '{3}'       | no scope read | t
+ IN, ANY ($1) | '{4,5}'     | no scope read | t
+ IN, ANY ($1) | '{}'        | no scope read | t
+ IN, ANY ($1) | '{3,4,5,6}' | no scope read | t
+ IN, ANY ($1) | NULL        | no scope read | t
 (5 rows)
 
 DROP FUNCTION cached_args(pforms, text[]);
@@ -332,62 +332,62 @@ PREPARE "IN, ANY ($1)"(int[]) AS SELECT kind, sum(amount) AS total, count(*) AS 
 PREPARE "join, $1"(int) AS SELECT kind, sum(amount) AS total, count(*) AS n FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = $1 GROUP BY kind
 PREPARE "latest 5, $1"(int) AS SELECT id, created_at FROM events e WHERE e.dim_a_id IN (SELECT dim_a_id FROM tenant_scope WHERE tenant_id = $1) ORDER BY created_at DESC, id LIMIT 5
 SELECT * FROM states('built');
- state |     form     |                                 run                                 | same_rows 
--------+--------------+---------------------------------------------------------------------+-----------
- built | IN, $1       | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
- built | IN, ANY ($1) | Keys: $1 (3 keys); Read: scan of the facts (the members of the key) | t
- built | join, $1     | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
- built | latest 5, $1 | Keys: $1 (1 keys); Read: ring                                       | t
+ state |     form     |      run      | same_rows 
+-------+--------------+---------------+-----------
+ built | IN, $1       | no scope read | t
+ built | IN, ANY ($1) | no scope read | t
+ built | join, $1     | no scope read | t
+ built | latest 5, $1 | no scope read | t
 (4 rows)
 
 DELETE FROM tenant_scope WHERE dim_a_id = 10 AND tenant_id = 1;
 SELECT * FROM states('an ended pair');
-     state     |     form     |                                 run                                 | same_rows 
----------------+--------------+---------------------------------------------------------------------+-----------
- an ended pair | IN, $1       | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
- an ended pair | IN, ANY ($1) | Keys: $1 (3 keys); Read: scan of the facts (the members of the key) | t
- an ended pair | join, $1     | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
- an ended pair | latest 5, $1 | Keys: $1 (1 keys); Read: ring                                       | t
+     state     |     form     |      run      | same_rows 
+---------------+--------------+---------------+-----------
+ an ended pair | IN, $1       | no scope read | t
+ an ended pair | IN, ANY ($1) | no scope read | t
+ an ended pair | join, $1     | no scope read | t
+ an ended pair | latest 5, $1 | no scope read | t
 (4 rows)
 
 INSERT INTO tenant_scope VALUES (370, 3), (371, 2), (371, 5), (371, 3);
 SELECT * FROM states('inserted pairs');
-     state      |     form     |                                 run                                 | same_rows 
-----------------+--------------+---------------------------------------------------------------------+-----------
- inserted pairs | IN, $1       | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
- inserted pairs | IN, ANY ($1) | Keys: $1 (3 keys); Read: scan of the facts (the members of the key) | t
- inserted pairs | join, $1     | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
- inserted pairs | latest 5, $1 | Keys: $1 (1 keys); Read: ring                                       | t
+     state      |     form     |      run      | same_rows 
+----------------+--------------+---------------+-----------
+ inserted pairs | IN, $1       | no scope read | t
+ inserted pairs | IN, ANY ($1) | no scope read | t
+ inserted pairs | join, $1     | no scope read | t
+ inserted pairs | latest 5, $1 | no scope read | t
 (4 rows)
 
 UPDATE events SET dim_a_id = 371 WHERE id <= 40;
 SELECT * FROM states('facts of a member of three keys moved, write buffer');
-                        state                        |     form     |                                 run                                 | same_rows 
------------------------------------------------------+--------------+---------------------------------------------------------------------+-----------
- facts of a member of three keys moved, write buffer | IN, $1       | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
- facts of a member of three keys moved, write buffer | IN, ANY ($1) | Keys: $1 (3 keys); Read: scan of the facts (the members of the key) | t
- facts of a member of three keys moved, write buffer | join, $1     | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
- facts of a member of three keys moved, write buffer | latest 5, $1 | Keys: $1 (1 keys); Read: ring                                       | t
+                        state                        |     form     |      run      | same_rows 
+-----------------------------------------------------+--------------+---------------+-----------
+ facts of a member of three keys moved, write buffer | IN, $1       | no scope read | t
+ facts of a member of three keys moved, write buffer | IN, ANY ($1) | no scope read | t
+ facts of a member of three keys moved, write buffer | join, $1     | no scope read | t
+ facts of a member of three keys moved, write buffer | latest 5, $1 | no scope read | t
 (4 rows)
 
 DELETE FROM tenant_scope WHERE dim_a_id = 20;
 SELECT * FROM states('every pair of a member ended');
-            state             |     form     |                                 run                                 | same_rows 
-------------------------------+--------------+---------------------------------------------------------------------+-----------
- every pair of a member ended | IN, $1       | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
- every pair of a member ended | IN, ANY ($1) | Keys: $1 (3 keys); Read: scan of the facts (the members of the key) | t
- every pair of a member ended | join, $1     | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
- every pair of a member ended | latest 5, $1 | Keys: $1 (1 keys); Read: ring                                       | t
+            state             |     form     |      run      | same_rows 
+------------------------------+--------------+---------------+-----------
+ every pair of a member ended | IN, $1       | no scope read | t
+ every pair of a member ended | IN, ANY ($1) | no scope read | t
+ every pair of a member ended | join, $1     | no scope read | t
+ every pair of a member ended | latest 5, $1 | no scope read | t
 (4 rows)
 
 REINDEX INDEX events_col;
 SELECT * FROM states('rebuilt');
-  state  |     form     |                                 run                                 | same_rows 
----------+--------------+---------------------------------------------------------------------+-----------
- rebuilt | IN, $1       | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
- rebuilt | IN, ANY ($1) | Keys: $1 (3 keys); Read: scan of the facts (the members of the key) | t
- rebuilt | join, $1     | Keys: $1 (1 keys); Read: scan of the facts (the members of the key) | t
- rebuilt | latest 5, $1 | Keys: $1 (1 keys); Read: ring                                       | t
+  state  |     form     |      run      | same_rows 
+---------+--------------+---------------+-----------
+ rebuilt | IN, $1       | no scope read | t
+ rebuilt | IN, ANY ($1) | no scope read | t
+ rebuilt | join, $1     | no scope read | t
+ rebuilt | latest 5, $1 | no scope read | t
 (4 rows)
 
 DEALLOCATE ALL;

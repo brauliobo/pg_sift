@@ -61,32 +61,35 @@ BEGIN
 END $$;
 -- Q-01. The plans: the members the statement names are columns of the scan of the index
 EXPLAIN (COSTS OFF) SELECT attributes['channel'] #>> '{}', avg((metrics['m_total'])::float8) FROM mk GROUP BY 1;
-                                QUERY PLAN                                 
----------------------------------------------------------------------------
- Custom Scan (Sift Aggregate)
-   Index: mk_col
-   Pushed Aggregates: avg((mk.metrics['m_total'::text])::double precision)
-   Map Keys: metrics['m_total'] double precision
-(4 rows)
-
-EXPLAIN (COSTS OFF) SELECT (metrics -> 'm_total')::int, count(*) FROM mk WHERE (metrics -> 'quality')::int >= 4 GROUP BY 1;
                              QUERY PLAN                             
 --------------------------------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: mk_col
-   Pushed Aggregates: count(*)
-   Map Keys: metrics['m_total'] integer, metrics['quality'] integer
-(4 rows)
+   Strategy: Hashed
+   Aggregates: avg((mk.metrics['m_total'::text])::double precision)
+   JSONB Fields Read: metrics['m_total'] double precision
+(5 rows)
 
-EXPLAIN (COSTS OFF) SELECT count(*) FROM mk WHERE (metrics -> 'quality')::bigint >= 4 AND g < 3;
-              QUERY PLAN               
----------------------------------------
+EXPLAIN (COSTS OFF) SELECT (metrics -> 'm_total')::int, count(*) FROM mk WHERE (metrics -> 'quality')::int >= 4 GROUP BY 1;
+                                 QUERY PLAN                                  
+-----------------------------------------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: mk_col
-   Filters: (g < 3)
-   Pushed Aggregates: count(*)
-   Map Keys: metrics['quality'] bigint
+   Strategy: Hashed
+   Aggregates: count(*)
+   JSONB Fields Read: metrics['m_total'] integer, metrics['quality'] integer
 (5 rows)
+
+EXPLAIN (COSTS OFF) SELECT count(*) FROM mk WHERE (metrics -> 'quality')::bigint >= 4 AND g < 3;
+                   QUERY PLAN                   
+------------------------------------------------
+ Custom Scan (Sift Aggregate)
+   Index: mk_col
+   Pushed Filter: (g < 3)
+   Strategy: Plain
+   Aggregates: count(*)
+   JSONB Fields Read: metrics['quality'] bigint
+(6 rows)
 
 -- Q-02. The values: the subscript of a key that is a leaf as its text, the member as a float8, and as an integer
 SELECT attributes['channel'] #>> '{}' AS channel, count(*) AS n, round(avg((metrics['m_total'])::float8)::numeric, 3) AS m_total FROM mk GROUP BY 1 ORDER BY 1 NULLS FIRST;
@@ -1480,7 +1483,7 @@ DECLARE l text;
 BEGIN
 	SET LOCAL sift.enable_agg = on;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l LIKE '%Read Again%' THEN RETURN btrim(l); END IF;
+		IF l LIKE '%Rows Reread From Heap%' THEN RETURN btrim(l); END IF;
 	END LOOP;
 	RETURN NULL;
 END $$;
@@ -1488,10 +1491,10 @@ SELECT same(q, w), reread(q) FROM (VALUES
 	('SELECT g, count((metrics ->> ''m_total'')::float8), sum((metrics ->> ''m_total'')::float8) FROM ml GROUP BY 1', 'node'),
 	('SELECT (metrics ->> ''m_total'')::float8 AS t, count(*) FROM ml WHERE g < 2 GROUP BY 1', 'node')
 ) t(q, w);
-                                                          same                                                          |               reread                
-------------------------------------------------------------------------------------------------------------------------+-------------------------------------
- same node ok SELECT g, count((metrics ->> 'm_total')::float8), sum((metrics ->> 'm_total')::float8) FROM ml GROUP BY 1 | Rows Read Again From The Heap: 1200
- same node ok SELECT (metrics ->> 'm_total')::float8 AS t, count(*) FROM ml WHERE g < 2 GROUP BY 1                      | Rows Read Again From The Heap: 600
+                                                          same                                                          |           reread            
+------------------------------------------------------------------------------------------------------------------------+-----------------------------
+ same node ok SELECT g, count((metrics ->> 'm_total')::float8), sum((metrics ->> 'm_total')::float8) FROM ml GROUP BY 1 | Rows Reread From Heap: 1200
+ same node ok SELECT (metrics ->> 'm_total')::float8 AS t, count(*) FROM ml WHERE g < 2 GROUP BY 1                      | Rows Reread From Heap: 600
 (2 rows)
 
 INSERT INTO ml SELECT 3000 + i, i % 4, jsonb_build_object(repeat('w', 300), i, 'quality', 2) FROM generate_series(1, 40) i;

@@ -56,7 +56,7 @@ DECLARE l text;
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || qq LOOP
-		IF l ~ 'Granules: scanned=' THEN RETURN substring(l FROM 'scanned=(\d+)')::int + coalesce(substring(l FROM 'preagg=(\d+)')::int, 0); END IF;
+		IF l ~ 'Granules: ' THEN RETURN substring(l FROM '(\d+) scanned')::int + coalesce(substring(l FROM '(\d+) answered from stored aggregates')::int, 0); END IF;
 	END LOOP;
 	RETURN NULL;
 END $$;

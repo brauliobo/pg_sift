@@ -91,7 +91,7 @@ BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	PERFORM set_config('max_parallel_workers_per_gather', '4', true);
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF, VERBOSE) ' || q LOOP
-		IF l LIKE '%Serial Because%' THEN r := btrim(l); END IF;
+		IF l LIKE '%Parallel Restriction%' THEN r := btrim(l); END IF;
 	END LOOP;
 	RETURN r;
 END $$;

@@ -151,7 +151,7 @@ FROM pd_filters WHERE flt IN ('tenant = 7', 'cat = 17', 'tenant < 300') ORDER BY
 -- hits of the k = everything search are held in work_mem too)
 SET work_mem = '64kB';
 SET sift.filter_pushdown = force;
-SELECT (j ->> 'Filter Pages Lossy')::int > 0 AS lossy
+SELECT (j ->> 'Lossy Filter Pages')::int > 0 AS lossy
 FROM (SELECT sift_scan_node('SELECT id FROM fd WHERE body @@> ''common'' AND tenant < 300 ORDER BY sift.score(ctid) DESC LIMIT 5') AS j) t;
  lossy 
 -------
@@ -184,8 +184,8 @@ EXPLAIN (COSTS OFF) SELECT id, sift.score(ctid) FROM fd WHERE body @@> 'common' 
    ->  Custom Scan (Sift BM25 Search) on fd
          Index: fd_body
          Query: 'common'::text
-         Order: score DESC
-         Limit Hint: 5
+         Sort Key: score DESC
+         Candidate Limit Hint: 5
          ->  Bitmap Index Scan on fd_tenant
                Index Cond: (tenant = 7)
 (8 rows)
@@ -197,8 +197,8 @@ EXPLAIN (COSTS OFF) SELECT id, sift.score(ctid) FROM fd WHERE body @@> 'common' 
    ->  Custom Scan (Sift BM25 Search) on fd
          Index: fd_body
          Query: 'common'::text
-         Order: score DESC
-         Limit Hint: 5
+         Sort Key: score DESC
+         Candidate Limit Hint: 5
          ->  BitmapAnd
                ->  Bitmap Index Scan on fd_tenant
                      Index Cond: (tenant = 7)
@@ -214,8 +214,8 @@ EXPLAIN (COSTS OFF) SELECT id, sift.score(ctid) FROM fd WHERE body @@> 'common' 
    ->  Custom Scan (Sift BM25 Search) on fd
          Index: fd_body
          Query: 'common'::text
-         Order: score DESC
-         Limit Hint: 4096
+         Sort Key: score DESC
+         Candidate Limit Hint: 4096
 (6 rows)
 
 RESET sift.filter_pushdown;
@@ -227,13 +227,13 @@ EXPLAIN (COSTS OFF) SELECT id, sift.score(ctid) FROM fd WHERE body @@> 'common' 
    ->  Custom Scan (Sift BM25 Search) on fd
          Index: fd_body
          Query: 'common'::text
-         Order: score DESC
-         Limit Hint: 4096
+         Sort Key: score DESC
+         Candidate Limit Hint: 4096
 (6 rows)
 
 RESET enable_bitmapscan;
 -- the counters: the mask leaves the ranker the superblocks and documents the filter keeps
-SELECT j -> 'Filter Superblocks' AS filter_sbs, (j ->> 'Candidates')::int < 30 AS few_candidates
+SELECT j -> 'Filter Superblocks' AS filter_sbs, (j ->> 'Candidate Rows')::int < 30 AS few_candidates
 FROM (SELECT sift_scan_node('SELECT id FROM fd WHERE body @@> ''common'' AND tenant = 7 ORDER BY sift.score(ctid) DESC LIMIT 5') AS j) t;
  filter_sbs | few_candidates 
 ------------+----------------
@@ -241,7 +241,7 @@ FROM (SELECT sift_scan_node('SELECT id FROM fd WHERE body @@> ''common'' AND ten
 (1 row)
 
 SET sift.filter_pushdown = off;
-SELECT (j ->> 'Candidates')::int > 1000 AS many_candidates, j ? 'Filter Superblocks' AS has_filter
+SELECT (j ->> 'Candidate Rows')::int > 1000 AS many_candidates, j ? 'Filter Superblocks' AS has_filter
 FROM (SELECT sift_scan_node('SELECT id FROM fd WHERE body @@> ''common'' AND tenant = 7 ORDER BY sift.score(ctid) DESC LIMIT 5') AS j) t;
  many_candidates | has_filter 
 -----------------+------------

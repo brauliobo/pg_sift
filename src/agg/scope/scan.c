@@ -317,7 +317,7 @@ scan_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 
 	ExplainPropertyText("Index", RelationGetRelationName(st->rel), es);
 	sift_agg_scope_show(&show, &node->ss.ps, ancestors, es);
-	ExplainPropertyText("Scope Read", st->fallback != NULL ? "join" : "scan of the facts (the members of the key)", es);
+	ExplainPropertyText("Scope Source", st->fallback != NULL ? "Join" : "Member scan", es);
 	if (!st->started || st->fallback != NULL)
 		return;
 	ExplainPropertyInteger("Scope Members", NULL, st->members, es);
@@ -327,7 +327,7 @@ scan_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		ExplainPropertyInteger("Scope Granules Kept", NULL, kept, es);
 		ExplainPropertyInteger("Scope Granules Total", NULL, total, es);
 	}
-	ExplainPropertyUInteger("Rows Vetted Against The Heap", NULL, st->stats.heap_vet_rows, es);
+	ExplainPropertyUInteger("Rows Checked Against Heap", NULL, st->stats.heap_vet_rows, es);
 }
 
 static const CustomExecMethods scan_exec_methods = {

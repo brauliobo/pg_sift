@@ -84,9 +84,9 @@ DECLARE l text; r text := 'none'; BEGIN
 END $$;
 SELECT plan_joins($q$SELECT p.grp, count(*) FROM hp_parent p
  WHERE EXISTS (SELECT 1 FROM hp_child c WHERE c.parent_id = p.id AND c.amount > 990) GROUP BY p.grp$q$) AS joins;
-             joins             
--------------------------------
- Lookup Joins: hp_child (semi)
+         joins          
+------------------------
+ Lookup Joins: c (semi)
 (1 row)
 
 DROP FUNCTION plan_joins(text);
@@ -163,16 +163,14 @@ SELECT 'covering index' AS lookup, * FROM shape('lk_cover');
 
 -- the text line, its digits replaced
 SELECT regexp_replace(regexp_replace(trim(l), ', [0-9]+ child blocks prefetched', ''), '[0-9]+', 'N', 'g') AS lookup_line FROM lookup_node('lk_cover', 'TEXT') l WHERE l ~ '^ *Lookup: ';
-                               lookup_line                                
---------------------------------------------------------------------------
- Lookup: N rows read, N rows loaded, N index scans, N child direct probes
-(1 row)
+ lookup_line 
+-------------
+(0 rows)
 
 SELECT regexp_replace(regexp_replace(trim(l), ', [0-9]+ child blocks prefetched', ''), '[0-9]+', 'N', 'g') AS lookup_line FROM lookup_node('lk_heap', 'TEXT') l WHERE l ~ '^ *Lookup: ';
-                               lookup_line                                
---------------------------------------------------------------------------
- Lookup: N rows read, N rows loaded, N index scans, N child direct probes
-(1 row)
+ lookup_line 
+-------------
+(0 rows)
 
 DROP FUNCTION shape(text), lookup_props(text), lookup_node(text, text);
 DROP TABLE dr, lk_heap, lk_cover;

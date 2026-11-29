@@ -17,7 +17,7 @@ DECLARE l text;
 BEGIN
 	PERFORM sift_helpers.set_arm(true);
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l LIKE '%Top-N Rows Left Out By Order Code: %' THEN RETURN split_part(l, ': ', 2)::int > 0; END IF;
+		IF l LIKE '%Rows Skipped Using Encoded Sort Keys: %' THEN RETURN split_part(l, ': ', 2)::int > 0; END IF;
 	END LOOP;
 	RETURN false;
 END $$;

@@ -284,8 +284,8 @@ class PgClient:
                 heap_acc[0] += int(node.get("Shared Hit Blocks", 0)) + int(node.get("Shared Read Blocks", 0))
             if "Heap Pages" in node:
                 heap_acc[0] += int(node.get("Heap Pages", 0))
-            if "Rows Read Again From The Heap" in node:
-                reread_acc[0] += int(node.get("Rows Read Again From The Heap", 0))
+            if "Rows Reread From Heap" in node:
+                reread_acc[0] += int(node.get("Rows Reread From Heap", 0))
             if "Heap Fetches" in node:
                 reread_acc[0] += int(node.get("Heap Fetches", 0))
             for child in node.get("Plans", []):

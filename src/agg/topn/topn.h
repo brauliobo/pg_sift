@@ -32,7 +32,7 @@ typedef struct SiftAggTopNSpec
 	uint64		skip;			/* the OFFSET rows of rows the run passes over (skips_offset): a source may pass over the first of them unread */
 	bool		with_ties;
 	bool		skips_offset;	/* the node passes over the OFFSET rows itself: the Limit above it has none */
-	char	   *desc;			/* EXPLAIN: the sort keys */
+	List	   *desc;			/* EXPLAIN: the sort keys */
 	const char *serial_because;	/* EXPLAIN VERBOSE: the rule that keeps the scan in one process while the session allows workers (NULL: none) */
 } SiftAggTopNSpec;
 
@@ -80,11 +80,11 @@ extern void sift_agg_topn_upper_paths(PlannerInfo *root, UpperRelationKind stage
 extern Plan *sift_agg_topn_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
 /* EXPLAIN of a Top-N: the first nkeys sort keys of the statement ("total DESC, id") and the rows the scan holds for its LIMIT and OFFSET */
-extern char *sift_agg_topn_desc(PlannerInfo *root, int nkeys);
-extern char *sift_agg_topn_limit_text(const Node *limit, const Node *offset);
+extern List *sift_agg_topn_desc(PlannerInfo *root, int nkeys);
+extern int64 sift_agg_topn_bound(const Node *limit, const Node *offset);
 /* offset + limit as the planner costs them when a parameter gives them: its value is not known, a typical page of results is */
 #define SIFT_AGG_PARAM_ROWS	100
-extern void sift_agg_topn_explain(ExplainState *es, const char *desc, const char *limit);
+extern void sift_agg_topn_explain(ExplainState *es, const List *keys, int64 bound, bool prefix, bool ties);
 extern void sift_agg_topn_explain_fetches(ExplainState *es, uint64 n);
 
 extern List *sift_agg_topn_spec_pack(const SiftAggTopNSpec *s);

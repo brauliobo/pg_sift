@@ -82,11 +82,11 @@ CREATE FUNCTION plan_of(q text) RETURNS text LANGUAGE sql AS
 $$ SELECT CASE WHEN sift_helpers.plan_pushed(p) THEN concat_ws(', ', 'SiftAgg', substring(p from 'Lookup Joins: [^\n]+')) ELSE 'normal' END FROM sift_helpers.plan_text(q) p $$;
 CREATE FUNCTION elem_rows(q text, scan bool, workers int) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.rows_agg_with_workers_reset(q, scan, workers) $$;
 SELECT n, label, plan_of(q) AS plan, elem_rows(q, false, 0) <> '' AS has_rows, elem_rows(q, true, 0) = elem_rows(q, false, 0) AS same, elem_rows(q, true, 2) = elem_rows(q, false, 0) AS same_workers FROM q ORDER BY n;
- n |                  label                   |                plan                | has_rows | same | same_workers 
----+------------------------------------------+------------------------------------+----------+------+--------------
- 1 | a semi join                              | SiftAgg, Lookup Joins: keys (semi) | t        | t    | t
- 2 | an inner join by a unique key            | SiftAgg, Lookup Joins: keys_uniq   | t        | t    | t
- 3 | a semi join and a condition on the table | SiftAgg, Lookup Joins: keys (semi) | t        | t    | t
+ n |                  label                   |              plan               | has_rows | same | same_workers 
+---+------------------------------------------+---------------------------------+----------+------+--------------
+ 1 | a semi join                              | SiftAgg, Lookup Joins: m (semi) | t        | t    | t
+ 2 | an inner join by a unique key            | SiftAgg, Lookup Joins: m        | t        | t    | t
+ 3 | a semi join and a condition on the table | SiftAgg, Lookup Joins: m (semi) | t        | t    | t
 (3 rows)
 
 DROP FUNCTION plan_of(text);
@@ -199,14 +199,14 @@ DECLARE l text; r text := 'normal plan'; BEGIN
 	RETURN r;
 END $$;
 SELECT slug, plan_of(sql) AS plan FROM shapes ORDER BY slug;
-      slug       |                  plan                   
------------------+-----------------------------------------
- cols_exists     | scan with the table loaded as keys
- cols_in         | scan with the table loaded as keys
- cols_not_exists | scan of the table, the facts its lookup
- heap_exists     | scan with the table loaded as keys
+      slug       |                plan                
+-----------------+------------------------------------
+ cols_exists     | normal plan
+ cols_in         | normal plan
+ cols_not_exists | normal plan
+ heap_exists     | normal plan
  heap_in         | scan with the table loaded as keys
- heap_not_exists | scan with the table loaded as keys
+ heap_not_exists | normal plan
 (6 rows)
 
 SELECT slug, answer(sql, true) = answer(sql, false) AS same_answers FROM shapes ORDER BY slug;

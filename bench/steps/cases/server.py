@@ -200,7 +200,7 @@ def plan_note(text):
     """the plan the row says it used: the scan node and the lines that name what it does (or the first scan of PostgreSQL's plan)"""
     if text.startswith('EXPLAIN ERROR: '):
         return text[:140]
-    sift = [re.sub(r' \(actual[^)]*\)', '', l.strip()) for l in text.split('\n') if re.match(r'\s*(?:->\s*)?(?:Custom Scan \(Sift|Top-N:|Group Keys:|Pushed Aggregates:)', l)]
+    sift = [re.sub(r' \(actual[^)]*\)', '', l.strip()) for l in text.split('\n') if re.match(r'\s*(?:->\s*)?(?:Custom Scan \(Sift|Row Bound:|Group Key:|Aggregates:)', l)]
     if sift:
         return '; '.join(sift)[:140]
     scans = re.findall(r'(?:Parallel )?(?:Seq Scan|Index Only Scan|Index Scan|Bitmap Heap Scan)(?: using \w+)?(?: on \w+)?', text)

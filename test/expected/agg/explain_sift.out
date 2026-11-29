@@ -41,11 +41,11 @@ SELECT * FROM sift_lines('SELECT c, sum(v) FROM o GROUP BY c');
 
 RESET sift.agg_force;
 SELECT * FROM sift_lines($$SELECT count(*) FROM d WHERE body @@> 'word3'$$);
-                                        sift_lines                                        
-------------------------------------------------------------------------------------------
+                                       sift_lines                                       
+----------------------------------------------------------------------------------------
  Custom Scan (Sift BM25 Count)
  Sift Index State: 1 segments, 0 buffered rows, 0.0% dead
- Sift: not used: no_source: no sift_col index or sift_table covers the table (arm single)
+ Sift Refusal: Aggregate [no_source] — no sift_col index or sift_table covers the table
 (3 rows)
 
 SELECT * FROM sift_lines($$SELECT id FROM d WHERE body @@> 'word9' ORDER BY sift.score(ctid) DESC LIMIT 3$$);
@@ -60,60 +60,60 @@ SET LOCAL sift.enable_scan = off;
 SET LOCAL sift.enable_scan = off;
 SET LOCAL enable_seqscan = off;
 SELECT * FROM sift_lines($$SELECT count(*) FROM d WHERE body @@> 'word3'$$);
-                                        sift_lines                                        
-------------------------------------------------------------------------------------------
+                                       sift_lines                                       
+----------------------------------------------------------------------------------------
  ->  Bitmap Index Scan on d_body
  Sift Index State: 1 segments, 0 buffered rows, 0.0% dead
- Sift: not used: no_source: no sift_col index or sift_table covers the table (arm single)
+ Sift Refusal: Aggregate [no_source] — no sift_col index or sift_table covers the table
 (3 rows)
 
 COMMIT;
 -- rows still in write buffers, and dead rows
 INSERT INTO d SELECT i, i % 5, 'common word' || i % 10 || ' tail' || i FROM generate_series(2001, 2200) i;
 SELECT * FROM sift_lines($$SELECT count(*) FROM d WHERE body @@> 'word3'$$);
-                                        sift_lines                                        
-------------------------------------------------------------------------------------------
+                                       sift_lines                                       
+----------------------------------------------------------------------------------------
  Custom Scan (Sift BM25 Count)
  Sift Index State: 1 segments, 200 buffered rows, 0.0% dead
- Sift: not used: no_source: no sift_col index or sift_table covers the table (arm single)
+ Sift Refusal: Aggregate [no_source] — no sift_col index or sift_table covers the table
 (3 rows)
 
 DELETE FROM d WHERE id <= 2000 AND id % 20 = 0;
 VACUUM d;
 SELECT * FROM sift_lines($$SELECT count(*) FROM d WHERE body @@> 'word3'$$);
-                                        sift_lines                                        
-------------------------------------------------------------------------------------------
+                                       sift_lines                                       
+----------------------------------------------------------------------------------------
  Custom Scan (Sift BM25 Count)
  Sift Index State: 1 segments, 0 buffered rows, 0.0% dead
- Sift: not used: no_source: no sift_col index or sift_table covers the table (arm single)
+ Sift Refusal: Aggregate [no_source] — no sift_col index or sift_table covers the table
 (3 rows)
 
 -- a refused candidate: the slug and the sentence, and the arm
 SELECT * FROM sift_lines('SELECT c, sum(v) FROM o WHERE random() < 0.5 GROUP BY c');
-                                                                                         sift_lines                                                                                         
---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Sift: not used: where: a condition of the WHERE or ON clause is not one the scan can test (the condition calls a volatile function, which PostgreSQL evaluates for every row) (arm single)
+                                                                                        sift_lines                                                                                        
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sift Refusal: Aggregate [where] — a condition of the WHERE or ON clause is not one the scan can test (the condition calls a volatile function, which PostgreSQL evaluates for every row)
 (1 row)
 
 SELECT * FROM sift_lines('SELECT c, sum(v) FROM plain GROUP BY c');
-                                        sift_lines                                        
-------------------------------------------------------------------------------------------
- Sift: not used: no_source: no sift_col index or sift_table covers the table (arm single)
+                                       sift_lines                                       
+----------------------------------------------------------------------------------------
+ Sift Refusal: Aggregate [no_source] — no sift_col index or sift_table covers the table
 (1 row)
 
 -- an aggregate over an ordinary sub-select has no arms to be refused
 SELECT * FROM sift_lines('SELECT count(*) FROM (SELECT c, sum(v) FROM plain GROUP BY c) s');
-                                        sift_lines                                        
-------------------------------------------------------------------------------------------
- Sift: not used: no_source: no sift_col index or sift_table covers the table (arm single)
+                                       sift_lines                                       
+----------------------------------------------------------------------------------------
+ Sift Refusal: Aggregate [no_source] — no sift_col index or sift_table covers the table
 (1 row)
 
 -- the statement that is planned is the explained one: what it calls while it runs is not
 CREATE FUNCTION nested() RETURNS int LANGUAGE plpgsql AS $$ BEGIN RETURN (SELECT count(*) FROM (SELECT c, sum(v) FROM plain GROUP BY c) s); END $$;
 SELECT * FROM sift_lines('SELECT c, sum(v) FROM o WHERE c < nested() GROUP BY c', ', ANALYZE, TIMING OFF, SUMMARY OFF, BUFFERS OFF');
-                                                                                         sift_lines                                                                                         
---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Sift: not used: where: a condition of the WHERE or ON clause is not one the scan can test (the condition calls a volatile function, which PostgreSQL evaluates for every row) (arm single)
+                                                                                        sift_lines                                                                                        
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sift Refusal: Aggregate [where] — a condition of the WHERE or ON clause is not one the scan can test (the condition calls a volatile function, which PostgreSQL evaluates for every row)
 (1 row)
 
 -- the structured formats
@@ -126,9 +126,29 @@ EXCEPTION WHEN syntax_error THEN
 	RETURN '"EXPLAIN (SIFT) needs PostgreSQL 18"'::jsonb;
 END $$;
 SELECT sift_refusals('SELECT c, sum(v) FROM plain GROUP BY c', 'JSON');
-                                             sift_refusals                                              
---------------------------------------------------------------------------------------------------------
- [{"Arm": "single", "Slug": "no_source", "Reason": "no sift_col index or sift_table covers the table"}]
+                                                          sift_refusals                                                           
+----------------------------------------------------------------------------------------------------------------------------------
+ [{"Arm": "single", "Slug": "no_source", "Reason": "no sift_col index or sift_table covers the table", "Candidate": "Aggregate"}]
+(1 row)
+
+CREATE FUNCTION sift_refusal_plan(fmt text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE plan text;
+BEGIN
+	EXECUTE 'EXPLAIN (SIFT, COSTS OFF, FORMAT ' || fmt || ') SELECT c, sum(v) FROM plain GROUP BY c' INTO plan;
+	RETURN plan;
+EXCEPTION WHEN syntax_error THEN
+	RETURN 'EXPLAIN (SIFT) needs PostgreSQL 18';
+END $$;
+SELECT CASE WHEN current_setting('server_version_num')::int >= 180000
+       THEN sift_refusal_plan('YAML') ~ 'Candidate: "?Aggregate"?'
+       ELSE NULL END AS yaml_candidate,
+       CASE WHEN current_setting('server_version_num')::int >= 180000
+       THEN xpath('//explain:Candidate/text()', sift_refusal_plan('XML')::xml,
+                  ARRAY[ARRAY['explain', 'http://www.postgresql.org/2009/explain']])::text[] = ARRAY['Aggregate']
+       ELSE NULL END AS xml_candidate;
+ yaml_candidate | xml_candidate 
+----------------+---------------
+ t              | t
 (1 row)
 
 -- no option, no lines; the option off is no option
@@ -148,6 +168,6 @@ SELECT said_sift('SELECT c, sum(v) FROM plain GROUP BY c', '') AS plain_explain,
  f             | f
 (1 row)
 
-DROP FUNCTION said_sift(text, text), sift_refusals(text, text), nested(), sift_lines(text, text);
+DROP FUNCTION said_sift(text, text), sift_refusal_plan(text), sift_refusals(text, text), nested(), sift_lines(text, text);
 DROP TABLE d, o, plain;
 DROP EXTENSION pg_sift;

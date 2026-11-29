@@ -121,8 +121,8 @@ SELECT ps_plan('SELECT id, sift.score(ctid) FROM ps WHERE body @@> ''fox quick''
    ->  Custom Scan (Sift BM25 Search) on ps+
          Index: ps_idx                     +
          Query: 'fox quick'::text          +
-         Order: score DESC                 +
-         Limit Hint: 10
+         Sort Key: score DESC              +
+         Candidate Limit Hint: 10
 (1 row)
 
 SELECT ps_plan('SELECT count(*) FROM ps WHERE body @@> ''fox''') || ps_plan('SELECT id FROM ps WHERE body @@> ''fox''')
@@ -170,8 +170,8 @@ SELECT ps_plan('SELECT id, sift.score(ctid) FROM ps WHERE body @@> ''fox quick''
          ->  Parallel Custom Scan (Sift BM25 Search) on ps+
                Index: ps_idx                              +
                Query: 'fox quick'::text                   +
-               Order: score DESC                          +
-               Limit Hint: 10
+               Sort Key: score DESC                       +
+               Candidate Limit Hint: 10
 (1 row)
 
 SELECT ps_plan('SELECT id, sift.score(ctid) FROM ps WHERE body @@> ''fox quick'' ORDER BY sift.score(ctid) DESC LIMIT 10 OFFSET 5');
@@ -183,8 +183,8 @@ SELECT ps_plan('SELECT id, sift.score(ctid) FROM ps WHERE body @@> ''fox quick''
          ->  Parallel Custom Scan (Sift BM25 Search) on ps+
                Index: ps_idx                              +
                Query: 'fox quick'::text                   +
-               Order: score DESC                          +
-               Limit Hint: 15
+               Sort Key: score DESC                       +
+               Candidate Limit Hint: 15
 (1 row)
 
 -- the number of rows the scan is asked for must be known: no LIMIT, no shared threshold
@@ -194,7 +194,7 @@ SELECT ps_plan('SELECT id, sift.score(ctid) FROM ps WHERE body @@> ''fox quick''
  Custom Scan (Sift BM25 Search) on ps+
    Index: ps_idx                     +
    Query: 'fox quick'::text          +
-   Order: score DESC
+   Sort Key: score DESC
 (1 row)
 
 SELECT ps_plan('SELECT id, sift.score(ctid) FROM ps WHERE body @@> ''fox quick''');
@@ -203,7 +203,7 @@ SELECT ps_plan('SELECT id, sift.score(ctid) FROM ps WHERE body @@> ''fox quick''
  Custom Scan (Sift BM25 Search) on ps+
    Index: ps_idx                     +
    Query: 'fox quick'::text          +
-   Order: score DESC
+   Sort Key: score DESC
 (1 row)
 
 -- only the scan can compute the score: no Gather between it and a join
@@ -217,8 +217,8 @@ SELECT ps_plan('SELECT p.id, sift.score(p.ctid) FROM ps p JOIN pj ON pj.id = p.i
          ->  Custom Scan (Sift BM25 Search) on ps p+
                Index: ps_idx                       +
                Query: 'fox quick'::text            +
-               Order: score DESC                   +
-               Limit Hint: 10                      +
+               Sort Key: score DESC                +
+               Candidate Limit Hint: 10            +
          ->  Index Only Scan using pj_pkey on pj   +
                Index Cond: (id = p.id)
 (1 row)
@@ -288,8 +288,8 @@ SELECT ps_plan('SELECT id, sift.score(ctid) FROM ps WHERE body @@> ''fox quick''
    ->  Custom Scan (Sift BM25 Search) on ps+
          Index: ps_idx                     +
          Query: 'fox quick'::text          +
-         Order: score DESC                 +
-         Limit Hint: 10
+         Sort Key: score DESC              +
+         Candidate Limit Hint: 10
 (1 row)
 
 RESET parallel_setup_cost;
@@ -388,8 +388,8 @@ SELECT ps_plan('SELECT * FROM (SELECT id FROM ps WHERE body @@> ''fox quick'' OR
                ->  Parallel Custom Scan (Sift BM25 Search) on ps+
                      Index: ps_idx                              +
                      Query: 'fox quick'::text                   +
-                     Order: score DESC                          +
-                     Limit Hint: 2
+                     Sort Key: score DESC                       +
+                     Candidate Limit Hint: 2
 (1 row)
 
 SELECT * FROM (SELECT id FROM ps WHERE body @@> 'fox quick' ORDER BY sift.score(ctid) DESC LIMIT 2) s RIGHT JOIN (VALUES (1), (2)) v(x) ON true;
@@ -412,8 +412,8 @@ SELECT ps_plan('SELECT id FROM ps WHERE body @@> ''fox quick'' ORDER BY sift.sco
          ->  Parallel Custom Scan (Sift BM25 Search) on ps+
                Index: ps_idx                              +
                Query: 'fox quick'::text                   +
-               Order: score DESC                          +
-               Limit Hint: 10
+               Sort Key: score DESC                       +
+               Candidate Limit Hint: 10
 (1 row)
 
 CREATE FUNCTION ps_ties(mode text) RETURNS text LANGUAGE plpgsql AS $$

@@ -288,8 +288,10 @@ EXPLAIN (COSTS OFF) SELECT id, k, w FROM tt ORDER BY k, w, id LIMIT 10;
          Presorted Key: k
          ->  Custom Scan (Sift Ordered Scan)
                Index: tt_col
-               Top-N: k (limit 10 with ties)
-(7 rows)
+               Presorted Key: k
+               Row Bound: 10
+               Includes Ties: true
+(9 rows)
 
 RESET enable_seqscan;
 SET sift.enable_agg = off;

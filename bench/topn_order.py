@@ -61,7 +61,7 @@ def run(db, runs):
                         units = re.findall(r'^ *Units: (\d+)', out, re.M)
                         skipped = re.findall(r'(\d+) superblocks skipped', out)
                         scanned = re.findall(r'Rows: (\d+) scanned', out)
-                        if plan.startswith('topn') and 'Top-N:' not in out:
+                        if plan.startswith('topn') and 'Row Bound:' not in out:
                             plan += '_not_used'
                         print('\t'.join((str(rows), key, order, str(limit), fname, plan, f'{statistics.median(times):.3f}', f'{min(times):.3f}', f'{max(times):.3f}',
                                          units[-1] if units else '', skipped[-1] if skipped else '', scanned[-1] if scanned else '')), flush=True)

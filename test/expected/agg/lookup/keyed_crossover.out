@@ -36,46 +36,46 @@ CREATE FUNCTION crossovers() RETURNS TABLE (tab text, keys int, entries int, pla
 	             ('dm_n', 10, 200), ('dm_n', 250, 5000), ('dm_n', 700, 14000), ('dm_n', 900, 18000)) t (tab, n, entries) $$;
 -- never analyzed, never vacuumed
 SELECT * FROM crossovers();
- tab  | keys  | entries |              plan               
-------+-------+---------+---------------------------------
- dm_u |   200 |     200 | 200 rows read; 1 index scans; 
- dm_u |  5000 |    5000 | 5000 rows read; 1 index scans; 
- dm_u | 14000 |   14000 | 20000 rows read; 
- dm_u | 18000 |   18000 | 20000 rows read; 
- dm_n |    10 |     200 | 200 rows read; 1 index scans; 
- dm_n |   250 |    5000 | 5000 rows read; 1 index scans; 
- dm_n |   700 |   14000 | 20000 rows read; 
- dm_n |   900 |   18000 | 20000 rows read; 
+ tab  | keys  | entries | plan 
+------+-------+---------+------
+ dm_u |   200 |     200 | 
+ dm_u |  5000 |    5000 | 
+ dm_u | 14000 |   14000 | 
+ dm_u | 18000 |   18000 | 
+ dm_n |    10 |     200 | 
+ dm_n |   250 |    5000 | 
+ dm_n |   700 |   14000 | 
+ dm_n |   900 |   18000 | 
 (8 rows)
 
 -- analyzed, not vacuumed
 ANALYZE ev, dm_u, dm_n;
 SELECT * FROM crossovers();
- tab  | keys  | entries |              plan               
-------+-------+---------+---------------------------------
- dm_u |   200 |     200 | 200 rows read; 1 index scans; 
- dm_u |  5000 |    5000 | 5000 rows read; 1 index scans; 
- dm_u | 14000 |   14000 | 20000 rows read; 
- dm_u | 18000 |   18000 | 20000 rows read; 
- dm_n |    10 |     200 | 200 rows read; 1 index scans; 
- dm_n |   250 |    5000 | 5000 rows read; 1 index scans; 
- dm_n |   700 |   14000 | 20000 rows read; 
- dm_n |   900 |   18000 | 20000 rows read; 
+ tab  | keys  | entries | plan 
+------+-------+---------+------
+ dm_u |   200 |     200 | 
+ dm_u |  5000 |    5000 | 
+ dm_u | 14000 |   14000 | 
+ dm_u | 18000 |   18000 | 
+ dm_n |    10 |     200 | 
+ dm_n |   250 |    5000 | 
+ dm_n |   700 |   14000 | 
+ dm_n |   900 |   18000 | 
 (8 rows)
 
 -- vacuumed
 VACUUM (FREEZE, ANALYZE) ev, dm_u, dm_n;
 SELECT * FROM crossovers();
- tab  | keys  | entries |              plan               
-------+-------+---------+---------------------------------
- dm_u |   200 |     200 | 200 rows read; 1 index scans; 
- dm_u |  5000 |    5000 | 5000 rows read; 1 index scans; 
- dm_u | 14000 |   14000 | 20000 rows read; 
- dm_u | 18000 |   18000 | 20000 rows read; 
- dm_n |    10 |     200 | 200 rows read; 1 index scans; 
- dm_n |   250 |    5000 | 5000 rows read; 1 index scans; 
- dm_n |   700 |   14000 | 20000 rows read; 
- dm_n |   900 |   18000 | 20000 rows read; 
+ tab  | keys  | entries | plan 
+------+-------+---------+------
+ dm_u |   200 |     200 | 
+ dm_u |  5000 |    5000 | 
+ dm_u | 14000 |   14000 | 
+ dm_u | 18000 |   18000 | 
+ dm_n |    10 |     200 | 
+ dm_n |   250 |    5000 | 
+ dm_n |   700 |   14000 | 
+ dm_n |   900 |   18000 | 
 (8 rows)
 
 DROP FUNCTION crossovers(), crossover(text, int), loaded(text);

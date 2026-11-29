@@ -1,5 +1,5 @@
 -- The scope summary describes the scope relation as of its build. A read of a scope key takes the pairs that changed since (the journal says which) and the rows of the write buffers along with
--- the summary (Scope Cube: delta), or reads the join when the summary is not exact for its snapshot. Every state is md5 equal to the heap (sift.enable_agg = off). The journal of the scope relation is
+-- the summary (Summary Coverage: Corrected with changes), or reads the join when the summary is not exact for its snapshot. Every state is md5 equal to the heap (sift.enable_agg = off). The journal of the scope relation is
 -- the real one (the pair relation has its journal index). A join counts a fact once for each pair of its member with the keys; EXISTS counts it once and is read by the plain node.
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
@@ -7,7 +7,7 @@ SET jit = off;
 SET client_min_messages = warning;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
--- q read by the node and by the heap: equal or not, and the Scope Read of the node (NULL: not a scope read)
+-- q read by the node and by the heap: equal or not, and the Scope Source of the node (NULL: not a scope read)
 CREATE FUNCTION scope_run(q text, OUT same boolean, OUT route text)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -22,7 +22,7 @@ BEGIN
 	EXECUTE 'SELECT coalesce(json_agg(t)::text, '''') FROM (' || q || ') t' INTO b;
 	SET LOCAL sift.enable_agg = on;
 	same := a = b;
-	route := jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}';
+	route := jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}';
 END $$;
 -- the statement over the keys: the join (a fact for each pair) or EXISTS (a fact once)
 CREATE FUNCTION keys_q(keys int8[], pairs boolean) RETURNS text LANGUAGE sql AS $$
@@ -52,117 +52,117 @@ CREATE FUNCTION probe() RETURNS TABLE (n int, verdict text, route text) LANGUAGE
 $$;
 -- built: nothing changed, the summary alone answers
 SELECT * FROM probe();
- n  | verdict |                   route                    
-----+---------+--------------------------------------------
+ n  | verdict |      route       
+----+---------+------------------
   1 | same    | not a scope read
   2 | same    | not a scope read
   3 | same    | not a scope read
-  4 | same    | scan of the facts (the members of the key)
+  4 | same    | Member scan
   5 | same    | not a scope read
   6 | same    | not a scope read
-  7 | same    | summary
-  8 | same    | summary
-  9 | same    | summary
- 10 | same    | summary
- 11 | same    | summary
- 12 | same    | summary
+  7 | same    | Stored summary
+  8 | same    | Stored summary
+  9 | same    | Stored summary
+ 10 | same    | Stored summary
+ 11 | same    | Stored summary
+ 12 | same    | Stored summary
 (12 rows)
 
 -- pairs inserted (members in several keys get one more; a member with facts and no pair gets its first)
 INSERT INTO membership VALUES (1, 12), (2, 12), (7, 12), (301, 12), (302, 3), (303, 5), (303, 3) ON CONFLICT DO NOTHING;
 SELECT * FROM probe();
- n  | verdict |                   route                    
-----+---------+--------------------------------------------
+ n  | verdict |      route       
+----+---------+------------------
   1 | same    | not a scope read
   2 | same    | not a scope read
   3 | same    | not a scope read
-  4 | same    | scan of the facts (the members of the key)
+  4 | same    | Member scan
   5 | same    | not a scope read
   6 | same    | not a scope read
-  7 | same    | summary
-  8 | same    | summary
-  9 | same    | summary
- 10 | same    | summary
- 11 | same    | summary
- 12 | same    | summary
+  7 | same    | Stored summary
+  8 | same    | Stored summary
+  9 | same    | Stored summary
+ 10 | same    | Stored summary
+ 11 | same    | Stored summary
+ 12 | same    | Stored summary
 (12 rows)
 
 -- pairs deleted
 DELETE FROM membership WHERE group_id = 3 AND dim_a_id % 5 = 0;
 SELECT * FROM probe();
- n  | verdict |                   route                    
-----+---------+--------------------------------------------
+ n  | verdict |      route       
+----+---------+------------------
   1 | same    | not a scope read
   2 | same    | not a scope read
   3 | same    | not a scope read
-  4 | same    | scan of the facts (the members of the key)
+  4 | same    | Member scan
   5 | same    | not a scope read
   6 | same    | not a scope read
-  7 | same    | summary
-  8 | same    | summary
-  9 | same    | summary
- 10 | same    | summary
- 11 | same    | summary
- 12 | same    | summary
+  7 | same    | Stored summary
+  8 | same    | Stored summary
+  9 | same    | Stored summary
+ 10 | same    | Stored summary
+ 11 | same    | Stored summary
+ 12 | same    | Stored summary
 (12 rows)
 
 -- members moved between keys (the pair of a key deleted, the pair of another inserted)
 WITH d AS (DELETE FROM membership WHERE dim_a_id % 7 = 0 RETURNING dim_a_id, group_id)
 INSERT INTO membership SELECT dim_a_id, 1 + group_id % 12 FROM d ON CONFLICT DO NOTHING;
 SELECT * FROM probe();
- n  | verdict |                   route                    
-----+---------+--------------------------------------------
+ n  | verdict |      route       
+----+---------+------------------
   1 | same    | not a scope read
   2 | same    | not a scope read
-  3 | same    | scan of the facts (the members of the key)
-  4 | same    | scan of the facts (the members of the key)
-  5 | same    | scan of the facts (the members of the key)
+  3 | same    | Member scan
+  4 | same    | Member scan
+  5 | same    | Member scan
   6 | same    | not a scope read
-  7 | same    | summary
-  8 | same    | summary
-  9 | same    | summary
- 10 | same    | summary
- 11 | same    | summary
- 12 | same    | summary
+  7 | same    | Stored summary
+  8 | same    | Stored summary
+  9 | same    | Stored summary
+ 10 | same    | Stored summary
+ 11 | same    | Stored summary
+ 12 | same    | Stored summary
 (12 rows)
 
 -- facts inserted (write buffer rows are not in the summary), for members of any number of keys, of none, and of no member
 INSERT INTO facts SELECT 20000 + i, CASE WHEN i % 50 = 0 THEN NULL ELSE 1 + (i * 37) % 320 END, timestamptz '2026-02-01', 1, 'y' FROM generate_series(1, 400) i;
 SELECT * FROM probe();
- n  | verdict |                   route                    
-----+---------+--------------------------------------------
+ n  | verdict |      route       
+----+---------+------------------
   1 | same    | not a scope read
   2 | same    | not a scope read
-  3 | same    | scan of the facts (the members of the key)
-  4 | same    | scan of the facts (the members of the key)
-  5 | same    | scan of the facts (the members of the key)
+  3 | same    | Member scan
+  4 | same    | Member scan
+  5 | same    | Member scan
   6 | same    | not a scope read
-  7 | same    | summary
-  8 | same    | summary
-  9 | same    | summary
- 10 | same    | summary
- 11 | same    | summary
- 12 | same    | summary
+  7 | same    | Stored summary
+  8 | same    | Stored summary
+  9 | same    | Stored summary
+ 10 | same    | Stored summary
+ 11 | same    | Stored summary
+ 12 | same    | Stored summary
 (12 rows)
 
 -- facts updated (a new version in the buffer, the old one dead in the summary) and deleted
 UPDATE facts SET v = v + 100 WHERE id % 9 = 0 AND id <= 20000;
 DELETE FROM facts WHERE id % 11 = 0 AND id <= 20000;
 SELECT * FROM probe();
- n  | verdict |                   route                    
-----+---------+--------------------------------------------
+ n  | verdict |      route       
+----+---------+------------------
   1 | same    | not a scope read
   2 | same    | not a scope read
-  3 | same    | scan of the facts (the members of the key)
-  4 | same    | scan of the facts (the members of the key)
-  5 | same    | scan of the facts (the members of the key)
+  3 | same    | Member scan
+  4 | same    | Member scan
+  5 | same    | Member scan
   6 | same    | not a scope read
-  7 | same    | summary
-  8 | same    | summary
-  9 | same    | summary
- 10 | same    | summary
- 11 | same    | summary
- 12 | same    | summary
+  7 | same    | Stored summary
+  8 | same    | Stored summary
+  9 | same    | Stored summary
+ 10 | same    | Stored summary
+ 11 | same    | Stored summary
+ 12 | same    | Stored summary
 (12 rows)
 
 -- a writer that aborted: its pair edits and its facts are in no snapshot
@@ -172,20 +172,20 @@ DELETE FROM membership WHERE dim_a_id IN (8, 9, 10);
 INSERT INTO facts SELECT 30000 + i, 1 + i % 320, timestamptz '2026-02-01', 1, 'z' FROM generate_series(1, 50) i;
 ROLLBACK;
 SELECT * FROM probe();
- n  | verdict |                   route                    
-----+---------+--------------------------------------------
+ n  | verdict |      route       
+----+---------+------------------
   1 | same    | not a scope read
   2 | same    | not a scope read
-  3 | same    | scan of the facts (the members of the key)
-  4 | same    | scan of the facts (the members of the key)
-  5 | same    | scan of the facts (the members of the key)
+  3 | same    | Member scan
+  4 | same    | Member scan
+  5 | same    | Member scan
   6 | same    | not a scope read
-  7 | same    | summary
-  8 | same    | summary
-  9 | same    | summary
- 10 | same    | summary
- 11 | same    | summary
- 12 | same    | summary
+  7 | same    | Stored summary
+  8 | same    | Stored summary
+  9 | same    | Stored summary
+ 10 | same    | Stored summary
+ 11 | same    | Stored summary
+ 12 | same    | Stored summary
 (12 rows)
 
 -- this transaction's own changes are seen by its own reads
@@ -194,38 +194,38 @@ DELETE FROM membership WHERE dim_a_id IN (11, 12, 13);
 INSERT INTO membership VALUES (11, 1), (305, 2), (306, 1), (306, 2) ON CONFLICT DO NOTHING;
 INSERT INTO facts SELECT 40000 + i, CASE i % 4 WHEN 0 THEN 11 WHEN 1 THEN 305 WHEN 2 THEN 306 ELSE 12 END, timestamptz '2026-02-01', 2, 'w' FROM generate_series(1, 40) i;
 SELECT * FROM probe();
- n  | verdict |                   route                    
-----+---------+--------------------------------------------
+ n  | verdict |      route       
+----+---------+------------------
   1 | same    | not a scope read
   2 | same    | not a scope read
-  3 | same    | scan of the facts (the members of the key)
-  4 | same    | scan of the facts (the members of the key)
-  5 | same    | scan of the facts (the members of the key)
+  3 | same    | Member scan
+  4 | same    | Member scan
+  5 | same    | Member scan
   6 | same    | not a scope read
-  7 | same    | summary
-  8 | same    | summary
-  9 | same    | summary
- 10 | same    | summary
- 11 | same    | summary
- 12 | same    | summary
+  7 | same    | Stored summary
+  8 | same    | Stored summary
+  9 | same    | Stored summary
+ 10 | same    | Stored summary
+ 11 | same    | Stored summary
+ 12 | same    | Stored summary
 (12 rows)
 
 ROLLBACK;
 SELECT * FROM probe();
- n  | verdict |                   route                    
-----+---------+--------------------------------------------
+ n  | verdict |      route       
+----+---------+------------------
   1 | same    | not a scope read
   2 | same    | not a scope read
-  3 | same    | scan of the facts (the members of the key)
-  4 | same    | scan of the facts (the members of the key)
-  5 | same    | scan of the facts (the members of the key)
+  3 | same    | Member scan
+  4 | same    | Member scan
+  5 | same    | Member scan
   6 | same    | not a scope read
-  7 | same    | summary
-  8 | same    | summary
-  9 | same    | summary
- 10 | same    | summary
- 11 | same    | summary
- 12 | same    | summary
+  7 | same    | Stored summary
+  8 | same    | Stored summary
+  9 | same    | Stored summary
+ 10 | same    | Stored summary
+ 11 | same    | Stored summary
+ 12 | same    | Stored summary
 (12 rows)
 
 -- random rounds of pair edits (members in 0 to 6 keys) and fact writes, each committed, each followed by a read of random keys, once and per pair: every read is md5 equal to the heap
@@ -288,20 +288,20 @@ SELECT sift.col_promote('facts_col') >= 0 AS promoted;
 (1 row)
 
 SELECT * FROM probe();
- n  | verdict |                   route                    
-----+---------+--------------------------------------------
-  1 | same    | scan of the facts (the members of the key)
-  2 | same    | scan of the facts (the members of the key)
-  3 | same    | scan of the facts (the members of the key)
-  4 | same    | scan of the facts (the members of the key)
-  5 | same    | scan of the facts (the members of the key)
+ n  | verdict |      route       
+----+---------+------------------
+  1 | same    | Member scan
+  2 | same    | Member scan
+  3 | same    | Member scan
+  4 | same    | Member scan
+  5 | same    | Member scan
   6 | same    | not a scope read
-  7 | same    | summary
-  8 | same    | summary
-  9 | same    | summary
- 10 | same    | summary
- 11 | same    | summary
- 12 | same    | summary
+  7 | same    | Stored summary
+  8 | same    | Stored summary
+  9 | same    | Stored summary
+ 10 | same    | Stored summary
+ 11 | same    | Stored summary
+ 12 | same    | Stored summary
 (12 rows)
 
 SELECT sift.col_verify('facts_col', true);

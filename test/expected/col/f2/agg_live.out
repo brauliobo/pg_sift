@@ -250,7 +250,7 @@ CREATE FUNCTION scope_reads(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; read text := '-';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l LIKE '%Scope Read: %' THEN read := split_part(trim(substr(l, position('Scope Read: ' in l) + 12)), ' (', 1); END IF;
+		IF l LIKE '%Scope Source: %' THEN read := split_part(trim(substr(l, position('Scope Source: ' in l) + 14)), ' (', 1); END IF;
 	END LOOP;
 	RETURN read;
 END $$;
@@ -260,7 +260,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		plan := plan || l;
-		IF l LIKE '%Scope Read: %' THEN read := trim(substr(l, position('Scope Read: ' in l) + 12)); END IF;
+		IF l LIKE '%Scope Source: %' THEN read := trim(substr(l, position('Scope Source: ' in l) + 14)); END IF;
 	END LOOP;
 	EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO a;
 	SET LOCAL sift.enable_agg = off;
@@ -288,47 +288,47 @@ CREATE FUNCTION scope_queries() RETURNS SETOF text LANGUAGE sql AS $$ SELECT unn
 ]) $$;
 -- 10a. A clean index: whole key, every key, a key with no row, HAVING, windows of whole months (timestamptz and date, exclusive and inclusive bounds), and what the node does not take
 SELECT scope_same(q) FROM scope_queries() q;
-                                                                                                                      scope_same                                                                                                                       
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope summary SELECT count(*), sum(e.id), sum(e.kind), min(e.value_num), max(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 40
- same scope summary SELECT count(*), sum(e.id), min(e.id) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999
- same scope summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
- same scope summary SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 2100
- same scope summary SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
- same scope summary SELECT count(*), max(e.id), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at > '2026-01-31 23:59:59.999999+00' AND e.created_at <= '2026-02-28 23:59:59.999999+00' AND s.tenant_id = 12
- same scope summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
- same scope scan of the facts SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.event_date >= DATE '2026-02-01' AND e.event_date < DATE '2026-03-01'
- same scope summary SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2030-01-01' AND e.created_at < '2030-03-01'
- same scope scan of the facts SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-03-01' AND e.created_at >= '2026-02-05'
- same scope summary SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-03' AND e.created_at < '2026-03-01'
- same scope scan of the facts SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01'
- same scope summary SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope scan of the facts SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.kind = 3
- same scope scan of the facts SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+                                                                                                                          scope_same                                                                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Stored summary SELECT count(*), sum(e.id), sum(e.kind), min(e.value_num), max(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 40
+ same scope Stored summary SELECT count(*), sum(e.id), min(e.id) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
+ same scope Stored summary SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 2100
+ same scope Stored summary SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
+ same scope Stored summary SELECT count(*), max(e.id), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at > '2026-01-31 23:59:59.999999+00' AND e.created_at <= '2026-02-28 23:59:59.999999+00' AND s.tenant_id = 12
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
+ same scope Member scan SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.event_date >= DATE '2026-02-01' AND e.event_date < DATE '2026-03-01'
+ same scope Stored summary SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2030-01-01' AND e.created_at < '2030-03-01'
+ same scope Member scan SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-03-01' AND e.created_at >= '2026-02-05'
+ same scope Stored summary SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-03' AND e.created_at < '2026-03-01'
+ same scope Member scan SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01'
+ same scope Stored summary SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Member scan SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.kind = 3
+ same scope Member scan SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
 (16 rows)
 
 -- a window is a pair of absolute instants: month starts of UTC only where the session writes them in UTC (the windows spelled in another zone are read from the join, with the same answers)
 SET TimeZone = 'America/New_York';
 SELECT scope_same(q) FROM scope_queries() q;
-                                                                                                                      scope_same                                                                                                                       
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope summary SELECT count(*), sum(e.id), sum(e.kind), min(e.value_num), max(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 40
- same scope summary SELECT count(*), sum(e.id), min(e.id) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999
- same scope summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
- same scope summary SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 2100
- same scope summary SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
- same scope summary SELECT count(*), max(e.id), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at > '2026-01-31 23:59:59.999999+00' AND e.created_at <= '2026-02-28 23:59:59.999999+00' AND s.tenant_id = 12
- same scope summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
- same scope scan of the facts SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.event_date >= DATE '2026-02-01' AND e.event_date < DATE '2026-03-01'
- same scope summary SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2030-01-01' AND e.created_at < '2030-03-01'
- same scope scan of the facts SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-03-01' AND e.created_at >= '2026-02-05'
- same scope summary SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-03' AND e.created_at < '2026-03-01'
- same scope scan of the facts SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01'
- same scope summary SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope scan of the facts SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.kind = 3
- same scope scan of the facts SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+                                                                                                                          scope_same                                                                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Stored summary SELECT count(*), sum(e.id), sum(e.kind), min(e.value_num), max(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 40
+ same scope Stored summary SELECT count(*), sum(e.id), min(e.id) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
+ same scope Stored summary SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 2100
+ same scope Stored summary SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
+ same scope Stored summary SELECT count(*), max(e.id), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at > '2026-01-31 23:59:59.999999+00' AND e.created_at <= '2026-02-28 23:59:59.999999+00' AND s.tenant_id = 12
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
+ same scope Member scan SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.event_date >= DATE '2026-02-01' AND e.event_date < DATE '2026-03-01'
+ same scope Stored summary SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2030-01-01' AND e.created_at < '2030-03-01'
+ same scope Member scan SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-03-01' AND e.created_at >= '2026-02-05'
+ same scope Stored summary SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-03' AND e.created_at < '2026-03-01'
+ same scope Member scan SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01'
+ same scope Stored summary SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Member scan SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.kind = 3
+ same scope Member scan SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
 (16 rows)
 
 SET TimeZone = 'UTC';
@@ -338,7 +338,7 @@ SET plan_cache_mode = force_generic_plan;
 SELECT scope_reads('EXECUTE scope_p(7, ''2026-02-01'', ''2026-03-01'')') AS generic_plan_read;
  generic_plan_read 
 -------------------
- summary
+ Stored summary
 (1 row)
 
 CREATE TEMP TABLE scope_p_on AS EXECUTE scope_p(7, '2026-02-01', '2026-03-01');
@@ -357,82 +357,82 @@ DEALLOCATE scope_p;
 -- 10b. Deletes: the cubes of the summary less the rows the deletion vectors hold, before and after VACUUM
 DELETE FROM events WHERE id % 29 = 0;
 SELECT scope_same(q) FROM scope_queries() q WHERE q LIKE '%tenant_id = 7' OR q LIKE '%GROUP BY s.tenant_id';
-                                                                                                       scope_same                                                                                                       
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
- same scope summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
- same scope summary SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope scan of the facts SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+                                                                                                          scope_same                                                                                                           
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
+ same scope Stored summary SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Member scan SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
 (5 rows)
 
 VACUUM events;
 SELECT scope_same(q) FROM scope_queries() q;
-                                                                                                                      scope_same                                                                                                                       
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope summary SELECT count(*), sum(e.id), sum(e.kind), min(e.value_num), max(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 40
- same scope summary SELECT count(*), sum(e.id), min(e.id) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999
- same scope summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
- same scope summary SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 2100
- same scope summary SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
- same scope summary SELECT count(*), max(e.id), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at > '2026-01-31 23:59:59.999999+00' AND e.created_at <= '2026-02-28 23:59:59.999999+00' AND s.tenant_id = 12
- same scope summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
- same scope scan of the facts SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.event_date >= DATE '2026-02-01' AND e.event_date < DATE '2026-03-01'
- same scope summary SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2030-01-01' AND e.created_at < '2030-03-01'
- same scope scan of the facts SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-03-01' AND e.created_at >= '2026-02-05'
- same scope summary SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-03' AND e.created_at < '2026-03-01'
- same scope scan of the facts SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01'
- same scope summary SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope scan of the facts SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.kind = 3
- same scope scan of the facts SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+                                                                                                                          scope_same                                                                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Stored summary SELECT count(*), sum(e.id), sum(e.kind), min(e.value_num), max(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 40
+ same scope Stored summary SELECT count(*), sum(e.id), min(e.id) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
+ same scope Stored summary SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 2100
+ same scope Stored summary SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
+ same scope Stored summary SELECT count(*), max(e.id), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at > '2026-01-31 23:59:59.999999+00' AND e.created_at <= '2026-02-28 23:59:59.999999+00' AND s.tenant_id = 12
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
+ same scope Member scan SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.event_date >= DATE '2026-02-01' AND e.event_date < DATE '2026-03-01'
+ same scope Stored summary SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2030-01-01' AND e.created_at < '2030-03-01'
+ same scope Member scan SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-03-01' AND e.created_at >= '2026-02-05'
+ same scope Stored summary SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-03' AND e.created_at < '2026-03-01'
+ same scope Member scan SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01'
+ same scope Stored summary SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Member scan SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.kind = 3
+ same scope Member scan SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
 (16 rows)
 
 DELETE FROM events WHERE id % 31 = 0;
 VACUUM events;
 SELECT scope_same(q) FROM scope_queries() q WHERE q LIKE '%tenant_id = 7' OR q LIKE '%GROUP BY s.tenant_id';
-                                                                                                       scope_same                                                                                                       
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
- same scope summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
- same scope summary SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope scan of the facts SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+                                                                                                          scope_same                                                                                                           
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
+ same scope Stored summary SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Member scan SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
 (5 rows)
 
 -- 10c. Rows added and updated, then VACUUM
 INSERT INTO events SELECT i, 1 + (i * 7919) % 1500, timestamptz '2026-03-01' + i * interval '9 minutes', DATE '2026-03-01', i % 7, i % 1000, 1, true FROM generate_series(50001, 50600) i;
 UPDATE events SET value_num = value_num + 1, created_at = created_at + interval '1 day' WHERE id % 13 = 0;
 SELECT scope_same(q) FROM scope_queries() q WHERE q LIKE '%tenant_id = 7' OR q LIKE '%GROUP BY s.tenant_id';
-                                                                                                       scope_same                                                                                                       
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
- same scope summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
- same scope summary SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope scan of the facts SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+                                                                                                          scope_same                                                                                                           
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
+ same scope Stored summary SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Member scan SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
 (5 rows)
 
 VACUUM events;
 SELECT scope_same(q) FROM scope_queries() q;
-                                                                                                                      scope_same                                                                                                                       
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope summary SELECT count(*), sum(e.id), sum(e.kind), min(e.value_num), max(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 40
- same scope summary SELECT count(*), sum(e.id), min(e.id) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999
- same scope summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
- same scope summary SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 2100
- same scope summary SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
- same scope summary SELECT count(*), max(e.id), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at > '2026-01-31 23:59:59.999999+00' AND e.created_at <= '2026-02-28 23:59:59.999999+00' AND s.tenant_id = 12
- same scope summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
- same scope scan of the facts SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.event_date >= DATE '2026-02-01' AND e.event_date < DATE '2026-03-01'
- same scope summary SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2030-01-01' AND e.created_at < '2030-03-01'
- same scope scan of the facts SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-03-01' AND e.created_at >= '2026-02-05'
- same scope summary SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-03' AND e.created_at < '2026-03-01'
- same scope scan of the facts SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01'
- same scope summary SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope scan of the facts SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.kind = 3
- same scope scan of the facts SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+                                                                                                                          scope_same                                                                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Stored summary SELECT count(*), sum(e.id), sum(e.kind), min(e.value_num), max(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 40
+ same scope Stored summary SELECT count(*), sum(e.id), min(e.id) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
+ same scope Stored summary SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 2100
+ same scope Stored summary SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
+ same scope Stored summary SELECT count(*), max(e.id), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at > '2026-01-31 23:59:59.999999+00' AND e.created_at <= '2026-02-28 23:59:59.999999+00' AND s.tenant_id = 12
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
+ same scope Member scan SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.event_date >= DATE '2026-02-01' AND e.event_date < DATE '2026-03-01'
+ same scope Stored summary SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2030-01-01' AND e.created_at < '2030-03-01'
+ same scope Member scan SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-03-01' AND e.created_at >= '2026-02-05'
+ same scope Stored summary SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-03' AND e.created_at < '2026-03-01'
+ same scope Member scan SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01'
+ same scope Stored summary SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Member scan SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.kind = 3
+ same scope Member scan SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
 (16 rows)
 
 -- 10d. The pairs change: the join answers until VACUUM builds the summary again
@@ -442,39 +442,39 @@ DELETE FROM tenant_scope WHERE dim_a_id BETWEEN 900 AND 960 AND tenant_id > 30;
 SELECT scope_same(q) FROM scope_queries() q WHERE q LIKE '%tenant_id = 7' OR q LIKE '%GROUP BY s.tenant_id';
                                                                                                      scope_same                                                                                                      
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope join SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
- same scope join SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
- same scope summary SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope scan of the facts SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Stored summary SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Join SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
+ same scope Join SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
+ same scope Stored summary SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Member scan SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
 (5 rows)
 
 VACUUM events;
 SELECT scope_same(q) FROM scope_queries() q;
-                                                                                                                      scope_same                                                                                                                       
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope summary SELECT count(*), sum(e.id), sum(e.kind), min(e.value_num), max(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 40
- same scope summary SELECT count(*), sum(e.id), min(e.id) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999
- same scope summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
- same scope summary SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 2100
- same scope summary SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
- same scope summary SELECT count(*), max(e.id), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at > '2026-01-31 23:59:59.999999+00' AND e.created_at <= '2026-02-28 23:59:59.999999+00' AND s.tenant_id = 12
- same scope summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
- same scope scan of the facts SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.event_date >= DATE '2026-02-01' AND e.event_date < DATE '2026-03-01'
- same scope summary SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2030-01-01' AND e.created_at < '2030-03-01'
- same scope scan of the facts SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-03-01' AND e.created_at >= '2026-02-05'
- same scope summary SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-03' AND e.created_at < '2026-03-01'
- same scope scan of the facts SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01'
- same scope summary SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope scan of the facts SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.kind = 3
- same scope scan of the facts SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+                                                                                                                          scope_same                                                                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Stored summary SELECT count(*), sum(e.id), sum(e.kind), min(e.value_num), max(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 40
+ same scope Stored summary SELECT count(*), sum(e.id), min(e.id) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
+ same scope Stored summary SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 2100
+ same scope Stored summary SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
+ same scope Stored summary SELECT count(*), max(e.id), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at > '2026-01-31 23:59:59.999999+00' AND e.created_at <= '2026-02-28 23:59:59.999999+00' AND s.tenant_id = 12
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
+ same scope Member scan SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.event_date >= DATE '2026-02-01' AND e.event_date < DATE '2026-03-01'
+ same scope Stored summary SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2030-01-01' AND e.created_at < '2030-03-01'
+ same scope Member scan SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-03-01' AND e.created_at >= '2026-02-05'
+ same scope Stored summary SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-03' AND e.created_at < '2026-03-01'
+ same scope Member scan SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01'
+ same scope Stored summary SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Member scan SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.kind = 3
+ same scope Member scan SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
 (16 rows)
 
 SELECT scope_same('SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 42');
-                                                                scope_same                                                                
-------------------------------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 42
+                                                                   scope_same                                                                    
+-------------------------------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 42
 (1 row)
 
 -- 10e. The rows of this transaction, and a rollback: the part its read of the index wrote stays, with an inserter that aborted, until a compaction drops it
@@ -490,20 +490,20 @@ UPDATE events SET value_num = value_num + 1 WHERE id BETWEEN 100 AND 400;
 SELECT scope_same(q) FROM scope_queries() q WHERE q LIKE '%tenant_id = 7';
                                                                                            scope_same                                                                                           
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- same scope join SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope join SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope scan of the facts SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Join SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Join SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Member scan SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
 (3 rows)
 
 ROLLBACK;
 SELECT scope_same(q) FROM scope_queries() q WHERE q LIKE '%tenant_id = 7' OR q LIKE '%GROUP BY s.tenant_id';
-                                                                                                       scope_same                                                                                                       
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
- same scope summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
- same scope summary SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope scan of the facts SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+                                                                                                          scope_same                                                                                                           
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.value_num), min(e.kind), max(e.id), avg(e.value_num), count(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
+ same scope Stored summary SELECT count(*), sum(e.price) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Member scan SELECT count(DISTINCT e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
 (5 rows)
 
 -- 10f. A table whose index does not track changes, or a join that is not the scope's, keeps its plan
@@ -511,9 +511,9 @@ CREATE TABLE events_nt (LIKE events);
 INSERT INTO events_nt SELECT * FROM events WHERE id % 5 = 0;
 CREATE INDEX events_nt_s ON events_nt USING sift_col (id, dim_a_id, created_at, event_date, kind, value_num, price, flag) WITH (scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)');
 SELECT scope_same('SELECT count(*), sum(e.value_num) FROM events_nt e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7');
-                                                                 scope_same                                                                 
---------------------------------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), sum(e.value_num) FROM events_nt e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+                                                                    scope_same                                                                     
+---------------------------------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), sum(e.value_num) FROM events_nt e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
 (1 row)
 
 SELECT scope_same('SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id AND s.tenant_id < e.kind WHERE s.tenant_id = 7');
@@ -523,9 +523,9 @@ SELECT scope_same('SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_
 (1 row)
 
 SELECT scope_same('SELECT count(*) FROM events e LEFT JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7');
-                                                         scope_same                                                         
-----------------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*) FROM events e LEFT JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+                                                            scope_same                                                             
+-----------------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*) FROM events e LEFT JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
 (1 row)
 
 DROP TABLE events_nt;
@@ -555,72 +555,72 @@ CREATE FUNCTION scope_queries2() RETURNS SETOF text LANGUAGE sql AS $$ SELECT un
 	'SELECT count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL AND e.kind = 3'
 ]) $$;
 SELECT scope_same(q) FROM scope_queries2() q;
-                                                                                                            scope_same                                                                                                             
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), count(e.amount), sum(e.amount), avg(e.amount), min(e.amount), max(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope summary SELECT s.tenant_id, sum(e.amount), avg(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
- same scope summary SELECT count(*), sum(e.price), avg(e.price), min(e.price), max(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 12
- same scope summary SELECT count(*), sum(e.amount), max(e.id) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL
- same scope summary SELECT s.tenant_id, count(*), sum(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.deleted_at IS NULL GROUP BY s.tenant_id
- same scope summary SELECT count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
- same scope summary SELECT date_trunc('month', e.created_at), count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 GROUP BY 1
- same scope summary SELECT s.tenant_id, date_trunc('month', e.created_at) AS m, count(*), max(e.kind) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY 1, 2
- same scope scan of the facts SELECT date_trunc('month', e.event_date), count(*), sum(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL GROUP BY 1
- same scope summary SELECT date_trunc('month', e.created_at), count(*) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01' GROUP BY 1
- same scope summary SELECT s.tenant_id, count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 GROUP BY s.tenant_id
- same scope summary SELECT s.tenant_id, count(*) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999 GROUP BY s.tenant_id
- same scope summary WITH ps AS MATERIALIZED (SELECT dim_a_id FROM tenant_scope WHERE tenant_id = 7) SELECT count(*), sum(e.amount) FROM ev2 e JOIN ps ON ps.dim_a_id = e.dim_a_id
- same scope summary WITH ps AS MATERIALIZED (SELECT dim_a_id, tenant_id FROM tenant_scope) SELECT ps.tenant_id, count(*), sum(e.price) FROM ev2 e JOIN ps ON ps.dim_a_id = e.dim_a_id GROUP BY ps.tenant_id
+                                                                                                                scope_same                                                                                                                
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), count(e.amount), sum(e.amount), avg(e.amount), min(e.amount), max(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Stored summary SELECT s.tenant_id, sum(e.amount), avg(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
+ same scope Stored summary SELECT count(*), sum(e.price), avg(e.price), min(e.price), max(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 12
+ same scope Stored summary SELECT count(*), sum(e.amount), max(e.id) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.deleted_at IS NULL GROUP BY s.tenant_id
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
+ same scope Stored summary SELECT date_trunc('month', e.created_at), count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 GROUP BY 1
+ same scope Stored summary SELECT s.tenant_id, date_trunc('month', e.created_at) AS m, count(*), max(e.kind) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY 1, 2
+ same scope Member scan SELECT date_trunc('month', e.event_date), count(*), sum(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL GROUP BY 1
+ same scope Stored summary SELECT date_trunc('month', e.created_at), count(*) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01' GROUP BY 1
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 GROUP BY s.tenant_id
+ same scope Stored summary SELECT s.tenant_id, count(*) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999 GROUP BY s.tenant_id
+ same scope Stored summary WITH ps AS MATERIALIZED (SELECT dim_a_id FROM tenant_scope WHERE tenant_id = 7) SELECT count(*), sum(e.amount) FROM ev2 e JOIN ps ON ps.dim_a_id = e.dim_a_id
+ same scope Stored summary WITH ps AS MATERIALIZED (SELECT dim_a_id, tenant_id FROM tenant_scope) SELECT ps.tenant_id, count(*), sum(e.price) FROM ev2 e JOIN ps ON ps.dim_a_id = e.dim_a_id GROUP BY ps.tenant_id
  same normal - SELECT count(*) FROM ev2 e JOIN (SELECT dim_a_id FROM tenant_scope WHERE tenant_id = 7 OFFSET 0) ps ON ps.dim_a_id = e.dim_a_id
- same scope scan of the facts SELECT count(*) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NOT NULL
- same scope scan of the facts SELECT count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL AND e.kind = 3
+ same scope Member scan SELECT count(*) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NOT NULL
+ same scope Member scan SELECT count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL AND e.kind = 3
 (17 rows)
 
 SET TimeZone = 'America/New_York';
 SELECT scope_same(q) FROM scope_queries2() q WHERE q LIKE '%date_trunc%';
                                                                                                            scope_same                                                                                                           
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- same scope join SELECT date_trunc('month', e.created_at), count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 GROUP BY 1
- same scope join SELECT s.tenant_id, date_trunc('month', e.created_at) AS m, count(*), max(e.kind) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY 1, 2
- same scope scan of the facts SELECT date_trunc('month', e.event_date), count(*), sum(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL GROUP BY 1
- same scope join SELECT date_trunc('month', e.created_at), count(*) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01' GROUP BY 1
+ same scope Join SELECT date_trunc('month', e.created_at), count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 GROUP BY 1
+ same scope Join SELECT s.tenant_id, date_trunc('month', e.created_at) AS m, count(*), max(e.kind) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY 1, 2
+ same scope Member scan SELECT date_trunc('month', e.event_date), count(*), sum(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL GROUP BY 1
+ same scope Join SELECT date_trunc('month', e.created_at), count(*) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01' GROUP BY 1
 (4 rows)
 
 SET TimeZone = 'UTC';
 DELETE FROM ev2 WHERE id % 29 = 0;
 UPDATE ev2 SET deleted_at = timestamptz '2026-04-01' WHERE id % 17 = 0;
 SELECT scope_same(q) FROM scope_queries2() q WHERE q LIKE '%deleted_at IS NULL%' OR q LIKE '%tenant_id = 7';
-                                                                                                         scope_same                                                                                                          
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), count(e.amount), sum(e.amount), avg(e.amount), min(e.amount), max(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope summary SELECT count(*), sum(e.amount), max(e.id) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL
- same scope summary SELECT s.tenant_id, count(*), sum(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.deleted_at IS NULL GROUP BY s.tenant_id
- same scope summary SELECT count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
- same scope scan of the facts SELECT date_trunc('month', e.event_date), count(*), sum(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL GROUP BY 1
- same scope scan of the facts SELECT count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL AND e.kind = 3
+                                                                                                             scope_same                                                                                                             
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), count(e.amount), sum(e.amount), avg(e.amount), min(e.amount), max(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Stored summary SELECT count(*), sum(e.amount), max(e.id) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.deleted_at IS NULL GROUP BY s.tenant_id
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
+ same scope Member scan SELECT date_trunc('month', e.event_date), count(*), sum(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL GROUP BY 1
+ same scope Member scan SELECT count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL AND e.kind = 3
 (6 rows)
 
 VACUUM ev2;
 SELECT scope_same(q) FROM scope_queries2() q;
-                                                                                                            scope_same                                                                                                             
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), count(e.amount), sum(e.amount), avg(e.amount), min(e.amount), max(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope summary SELECT s.tenant_id, sum(e.amount), avg(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
- same scope summary SELECT count(*), sum(e.price), avg(e.price), min(e.price), max(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 12
- same scope summary SELECT count(*), sum(e.amount), max(e.id) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL
- same scope summary SELECT s.tenant_id, count(*), sum(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.deleted_at IS NULL GROUP BY s.tenant_id
- same scope summary SELECT count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
- same scope summary SELECT date_trunc('month', e.created_at), count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 GROUP BY 1
- same scope summary SELECT s.tenant_id, date_trunc('month', e.created_at) AS m, count(*), max(e.kind) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY 1, 2
- same scope scan of the facts SELECT date_trunc('month', e.event_date), count(*), sum(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL GROUP BY 1
- same scope summary SELECT date_trunc('month', e.created_at), count(*) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01' GROUP BY 1
- same scope summary SELECT s.tenant_id, count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 GROUP BY s.tenant_id
- same scope summary SELECT s.tenant_id, count(*) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999 GROUP BY s.tenant_id
- same scope summary WITH ps AS MATERIALIZED (SELECT dim_a_id FROM tenant_scope WHERE tenant_id = 7) SELECT count(*), sum(e.amount) FROM ev2 e JOIN ps ON ps.dim_a_id = e.dim_a_id
- same scope summary WITH ps AS MATERIALIZED (SELECT dim_a_id, tenant_id FROM tenant_scope) SELECT ps.tenant_id, count(*), sum(e.price) FROM ev2 e JOIN ps ON ps.dim_a_id = e.dim_a_id GROUP BY ps.tenant_id
+                                                                                                                scope_same                                                                                                                
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), count(e.amount), sum(e.amount), avg(e.amount), min(e.amount), max(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Stored summary SELECT s.tenant_id, sum(e.amount), avg(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
+ same scope Stored summary SELECT count(*), sum(e.price), avg(e.price), min(e.price), max(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 12
+ same scope Stored summary SELECT count(*), sum(e.amount), max(e.id) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.deleted_at IS NULL GROUP BY s.tenant_id
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
+ same scope Stored summary SELECT date_trunc('month', e.created_at), count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 GROUP BY 1
+ same scope Stored summary SELECT s.tenant_id, date_trunc('month', e.created_at) AS m, count(*), max(e.kind) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY 1, 2
+ same scope Member scan SELECT date_trunc('month', e.event_date), count(*), sum(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL GROUP BY 1
+ same scope Stored summary SELECT date_trunc('month', e.created_at), count(*) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01' GROUP BY 1
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 GROUP BY s.tenant_id
+ same scope Stored summary SELECT s.tenant_id, count(*) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999 GROUP BY s.tenant_id
+ same scope Stored summary WITH ps AS MATERIALIZED (SELECT dim_a_id FROM tenant_scope WHERE tenant_id = 7) SELECT count(*), sum(e.amount) FROM ev2 e JOIN ps ON ps.dim_a_id = e.dim_a_id
+ same scope Stored summary WITH ps AS MATERIALIZED (SELECT dim_a_id, tenant_id FROM tenant_scope) SELECT ps.tenant_id, count(*), sum(e.price) FROM ev2 e JOIN ps ON ps.dim_a_id = e.dim_a_id GROUP BY ps.tenant_id
  same normal - SELECT count(*) FROM ev2 e JOIN (SELECT dim_a_id FROM tenant_scope WHERE tenant_id = 7 OFFSET 0) ps ON ps.dim_a_id = e.dim_a_id
- same scope scan of the facts SELECT count(*) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NOT NULL
- same scope scan of the facts SELECT count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL AND e.kind = 3
+ same scope Member scan SELECT count(*) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NOT NULL
+ same scope Member scan SELECT count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL AND e.kind = 3
 (17 rows)
 
 -- a summary that lacks a tenth of the rows or less waits for the next flush (the join answers); one that lacks more is made again
@@ -628,25 +628,25 @@ INSERT INTO ev2 SELECT i, 1 + (i * 7919) % 1500, timestamptz '2026-01-01' + i * 
 	CASE WHEN i % 13 = 0 THEN NULL ELSE (i % 50) * 0.5 END, CASE WHEN i % 10 = 0 THEN timestamptz '2026-03-01' ELSE NULL END FROM generate_series(30001, 34000) i;
 VACUUM ev2;
 SELECT scope_same(q) FROM scope_queries2() q;
-                                                                                                            scope_same                                                                                                             
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- same scope summary SELECT count(*), count(e.amount), sum(e.amount), avg(e.amount), min(e.amount), max(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
- same scope summary SELECT s.tenant_id, sum(e.amount), avg(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
- same scope summary SELECT count(*), sum(e.price), avg(e.price), min(e.price), max(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 12
- same scope summary SELECT count(*), sum(e.amount), max(e.id) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL
- same scope summary SELECT s.tenant_id, count(*), sum(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.deleted_at IS NULL GROUP BY s.tenant_id
- same scope summary SELECT count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
- same scope summary SELECT date_trunc('month', e.created_at), count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 GROUP BY 1
- same scope summary SELECT s.tenant_id, date_trunc('month', e.created_at) AS m, count(*), max(e.kind) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY 1, 2
- same scope scan of the facts SELECT date_trunc('month', e.event_date), count(*), sum(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL GROUP BY 1
- same scope summary SELECT date_trunc('month', e.created_at), count(*) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01' GROUP BY 1
- same scope summary SELECT s.tenant_id, count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 GROUP BY s.tenant_id
- same scope summary SELECT s.tenant_id, count(*) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999 GROUP BY s.tenant_id
- same scope summary WITH ps AS MATERIALIZED (SELECT dim_a_id FROM tenant_scope WHERE tenant_id = 7) SELECT count(*), sum(e.amount) FROM ev2 e JOIN ps ON ps.dim_a_id = e.dim_a_id
- same scope summary WITH ps AS MATERIALIZED (SELECT dim_a_id, tenant_id FROM tenant_scope) SELECT ps.tenant_id, count(*), sum(e.price) FROM ev2 e JOIN ps ON ps.dim_a_id = e.dim_a_id GROUP BY ps.tenant_id
+                                                                                                                scope_same                                                                                                                
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ same scope Stored summary SELECT count(*), count(e.amount), sum(e.amount), avg(e.amount), min(e.amount), max(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7
+ same scope Stored summary SELECT s.tenant_id, sum(e.amount), avg(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
+ same scope Stored summary SELECT count(*), sum(e.price), avg(e.price), min(e.price), max(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 12
+ same scope Stored summary SELECT count(*), sum(e.amount), max(e.id) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.deleted_at IS NULL GROUP BY s.tenant_id
+ same scope Stored summary SELECT count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
+ same scope Stored summary SELECT date_trunc('month', e.created_at), count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 GROUP BY 1
+ same scope Stored summary SELECT s.tenant_id, date_trunc('month', e.created_at) AS m, count(*), max(e.kind) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY 1, 2
+ same scope Member scan SELECT date_trunc('month', e.event_date), count(*), sum(e.price) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL GROUP BY 1
+ same scope Stored summary SELECT date_trunc('month', e.created_at), count(*) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01' GROUP BY 1
+ same scope Stored summary SELECT s.tenant_id, count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 GROUP BY s.tenant_id
+ same scope Stored summary SELECT s.tenant_id, count(*) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999 GROUP BY s.tenant_id
+ same scope Stored summary WITH ps AS MATERIALIZED (SELECT dim_a_id FROM tenant_scope WHERE tenant_id = 7) SELECT count(*), sum(e.amount) FROM ev2 e JOIN ps ON ps.dim_a_id = e.dim_a_id
+ same scope Stored summary WITH ps AS MATERIALIZED (SELECT dim_a_id, tenant_id FROM tenant_scope) SELECT ps.tenant_id, count(*), sum(e.price) FROM ev2 e JOIN ps ON ps.dim_a_id = e.dim_a_id GROUP BY ps.tenant_id
  same normal - SELECT count(*) FROM ev2 e JOIN (SELECT dim_a_id FROM tenant_scope WHERE tenant_id = 7 OFFSET 0) ps ON ps.dim_a_id = e.dim_a_id
- same scope scan of the facts SELECT count(*) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NOT NULL
- same scope scan of the facts SELECT count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL AND e.kind = 3
+ same scope Member scan SELECT count(*) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NOT NULL
+ same scope Member scan SELECT count(*), sum(e.amount) FROM ev2 e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.deleted_at IS NULL AND e.kind = 3
 (17 rows)
 
 -- the security of a table is the facts': a policy limits what the cubes would count, so the summary is not read

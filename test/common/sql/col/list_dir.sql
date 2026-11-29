@@ -84,7 +84,7 @@ DROP TABLE la;
 
 -- a value no element of the list holds rules every granule out unread
 CREATE FUNCTION reads(q text) RETURNS TABLE(scanned int, pruned boolean) LANGUAGE sql AS $$
-	SELECT (regexp_match(g, 'scanned=(\d+)'))[1]::int, g ~ 'pruned_(zone|skip|dict)=[1-9]' FROM sift_helpers.plan_granules_lines(q) g $$;
+	SELECT (regexp_match(g, '(\d+) scanned'))[1]::int, g ~ '[1-9][0-9]* pruned by (zone map|skip index|dictionary)' FROM sift_helpers.plan_granules_lines(q) g $$;
 SELECT * FROM reads($q$SELECT count(*) FROM ld WHERE doc @> '{"tags": ["zz"]}'$q$);
 DROP TABLE ld;
 DROP FUNCTION gen(int, int), chk(text), shapes(text, text), reads(text);

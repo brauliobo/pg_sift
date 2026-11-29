@@ -23,7 +23,7 @@ sql rv "CREATE EXTENSION pg_sift" \
 	"DELETE FROM events WHERE id BETWEEN 100 AND 115" >/dev/null || bail "setup failed"
 
 out=$(sql rv "SET sift.enable_agg = on" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) $READ")
-check "the read of the scope is served from its summary" test "$(grep -c 'Scope Read: summary' <<<"$out")" == 1
+check "the read of the scope is served from its summary" test "$(grep -c 'Scope Source: Stored summary' <<<"$out")" == 1
 SCOPE_ANSWER=$(sql rv "BEGIN ISOLATION LEVEL REPEATABLE READ" "SET sift.enable_agg = on" "$READ" "COMMIT")
 PLAIN_ANSWER=$(sql rv "BEGIN ISOLATION LEVEL REPEATABLE READ" "SET sift.enable_agg = off" "$READ" "COMMIT")
 diag "summary: $SCOPE_ANSWER, heap: $PLAIN_ANSWER"

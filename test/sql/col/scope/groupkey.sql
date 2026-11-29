@@ -1,7 +1,7 @@
 -- GROUP BY the scope key, "every tenant": the scope node reads every key of a scope from the scope summary, a fact counted once for each pair of its member (the join's meaning). The rows of the
--- write buffers and the members whose pairs changed are the changes since the summary (Scope Cube: delta). Table-driven: each state of the facts and the pairs (the states accumulate) by each shape
+-- write buffers and the members whose pairs changed are the changes since the summary (Summary Coverage: Corrected with changes). Table-driven: each state of the facts and the pairs (the states accumulate) by each shape
 -- (aggregates, filters, members in one, three or no key); the statement is the join `f JOIN pairs m ON m.member = f.fk GROUP BY m.key` as an application writes it, and every read is md5 equal to the
--- join under sift.agg_scope = off and to the normal plan (the group rows included); the route is the Scope Read of the node, none where the node does not take the statement.
+-- join under sift.agg_scope = off and to the normal plan (the group rows included); the route is the Scope Source of the node, none where the node does not take the statement.
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 -- members in up to six keys on purpose: above the default limit of the multiplicity
@@ -105,7 +105,7 @@ VACUUM (FREEZE, ANALYZE) sd_facts;
 
 -- the shapes: how many answer as the join does, are read from the summary, take the changes since it, and are read by the join
 CREATE FUNCTION sd_probe(OUT same int, OUT summary int, OUT with_delta int, OUT join_read int) LANGUAGE sql AS $$
-	SELECT count(*) FILTER (WHERE verdict = 'same'), count(*) FILTER (WHERE route = 'summary'), count(*) FILTER (WHERE cube = 'delta'), count(*) FILTER (WHERE route LIKE 'join%')
+	SELECT count(*) FILTER (WHERE verdict = 'same'), count(*) FILTER (WHERE route = 'Stored summary'), count(*) FILTER (WHERE cube = 'Corrected with changes'), count(*) FILTER (WHERE route = 'Join')
 	FROM probe('sd_facts', '(SELECT * FROM sd_pairs WHERE deleted_at IS NULL)')
 $$;
 CREATE TABLE sd_states (n int, label text, stmt text);

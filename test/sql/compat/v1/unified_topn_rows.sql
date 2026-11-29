@@ -33,7 +33,7 @@ DECLARE line text; agg boolean := false; txt boolean := NOT fts;
 BEGIN
 	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 't') LOOP
 		agg := agg OR line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
-		txt := txt OR line LIKE '%Search: t_fts%';
+		txt := txt OR line LIKE '%Search Condition: t_fts%';
 	END LOOP;
 	RETURN agg AND txt AND rows_of(replace(q, '@T', 't')) = rows_of(replace(q, '@T', 'p'));
 END $$;

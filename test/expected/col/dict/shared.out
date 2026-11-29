@@ -78,7 +78,7 @@ SELECT * FROM shared();
 \c
 SET max_parallel_workers_per_gather = 0;
 SET sift.test_col_dict_shared = 1;
-SELECT explain_has($$SELECT g, count(*) FROM ds WHERE w LIKE '%a1%' GROUP BY g$$, 'Shared Dictionaries: hits 0, misses') AS verbose_counts_misses;
+SELECT explain_has($$SELECT g, count(*) FROM ds WHERE w LIKE '%a1%' GROUP BY g$$, 'Shared Dictionary Cache: 0 hits,') AS verbose_counts_misses;
  verbose_counts_misses 
 -----------------------
  t
@@ -99,7 +99,7 @@ SELECT * FROM shared();
 \c
 SET max_parallel_workers_per_gather = 0;
 SET sift.test_col_dict_shared = 1;
-SELECT explain_has($$SELECT g, count(*) FROM ds WHERE w LIKE '%a1%' GROUP BY g$$, 'Shared Dictionaries: hits') AS verbose_counts_hits;
+SELECT explain_has($$SELECT g, count(*) FROM ds WHERE w LIKE '%a1%' GROUP BY g$$, 'Shared Dictionary Cache: % hits,') AS verbose_counts_hits;
  verbose_counts_hits 
 ---------------------
  t

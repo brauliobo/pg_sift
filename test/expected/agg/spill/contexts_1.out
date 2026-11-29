@@ -297,7 +297,7 @@ DECLARE l text; r text := 'heap';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF, SIFT) ' || q LOOP
 		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN r := 'SiftAgg'; END IF;
-		IF l ~ 'Sift: not used: group_memory' THEN r := 'heap: group_memory'; END IF;
+		IF l ~ 'Sift Refusal: .*\[group_memory\]' THEN r := 'heap: group_memory'; END IF;
 	END LOOP;
 	RETURN r;
 END $$;

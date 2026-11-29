@@ -43,7 +43,7 @@ DECLARE line text; node boolean := false;
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true), set_config('max_parallel_workers_per_gather', '0', true), set_config('seq_page_cost', '10000', true), set_config('random_page_cost', '10000', true);
 	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || q LOOP
-		node := node OR line LIKE '%Unnest: lateral columnar%';
+		node := node OR line LIKE '%Expansion: Lateral jsonb_to_recordset%';
 	END LOOP;
 	RETURN node;
 END $$;

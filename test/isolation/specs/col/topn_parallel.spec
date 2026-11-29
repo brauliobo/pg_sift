@@ -37,7 +37,7 @@ setup
 		par bool := false;
 	BEGIN
 		FOR l IN EXPLAIN (COSTS OFF) SELECT id, k FROM iso_tp ORDER BY k DESC NULLS LAST, id LIMIT 15 LOOP
-			topn := topn OR l ~ 'Top-N: ';
+			topn := topn OR l ~ 'Row Bound: ';
 			par := par OR l ~ 'Workers Planned: ';
 		END LOOP;
 		RETURN CASE WHEN topn AND par THEN 'parallel top-N' WHEN topn THEN 'serial top-N' ELSE 'other plan' END;

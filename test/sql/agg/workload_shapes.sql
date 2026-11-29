@@ -38,7 +38,7 @@ DECLARE l text; n int := 0; r text := '';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
 		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN n := n + 1; END IF;
-		IF l LIKE '%Pushed Aggregates:%' THEN r := r || regexp_replace(trim(l), 'SubPlan [a-z_]+_(\d+)', 'SubPlan \1', 'g') || '; '; END IF;
+		IF l LIKE '%Aggregates:%' THEN r := r || regexp_replace(trim(l), 'SubPlan [a-z_]+_(\d+)', 'SubPlan \1', 'g') || '; '; END IF;
 	END LOOP;
 	RETURN CASE n WHEN 0 THEN 'normal' WHEN 1 THEN 'SiftAgg' ELSE n || ' SiftAgg' END || CASE WHEN r = '' THEN '' ELSE ' (' || r || ')' END;
 END $$;

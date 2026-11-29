@@ -25,7 +25,7 @@ BEGIN
 	PERFORM hc_mode(false);
 	EXECUTE 'CREATE TEMP TABLE hc_b AS SELECT row_number() OVER () AS pos, row_to_json(x)::text AS r FROM (' || q || ') x';
 	SELECT count(*) INTO n FROM ((SELECT pos, r FROM hc_a EXCEPT ALL SELECT pos, r FROM hc_b) UNION ALL (SELECT pos, r FROM hc_b EXCEPT ALL SELECT pos, r FROM hc_a)) d;
-	RETURN CASE WHEN n = 0 THEN 'same' ELSE 'DIFFERENT' END || CASE WHEN plan ~ 'Top-N: ' THEN '+topn' ELSE '' END || ' ' || (SELECT count(*) FROM hc_b);
+	RETURN CASE WHEN n = 0 THEN 'same' ELSE 'DIFFERENT' END || CASE WHEN plan ~ 'Row Bound: ' THEN '+topn' ELSE '' END || ' ' || (SELECT count(*) FROM hc_b);
 END $$;
 CREATE TABLE hc_q (tag text PRIMARY KEY, q text NOT NULL);
 INSERT INTO hc_q VALUES

@@ -23,13 +23,14 @@ $$;
 SET work_mem = '256kB';
 SET hash_mem_multiplier = 1;
 EXPLAIN (COSTS OFF) SELECT k, string_agg(payload, ',' ORDER BY id) FROM gr GROUP BY k;
-                              QUERY PLAN                               
------------------------------------------------------------------------
+                           QUERY PLAN                           
+----------------------------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: gr_col
-   Group Keys: k
-   Pushed Aggregates: string_agg(gr.payload, ','::text ORDER BY gr.id)
-(4 rows)
+   Strategy: Hashed
+   Group Key: k
+   Aggregates: string_agg(gr.payload, ','::text ORDER BY gr.id)
+(5 rows)
 
 CREATE TEMP TABLE got AS SELECT * FROM results(true);
 SELECT count(*) AS groups, (SELECT count(*) FROM (TABLE want EXCEPT TABLE got) d) AS differ FROM got;

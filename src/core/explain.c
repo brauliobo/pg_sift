@@ -118,7 +118,7 @@ print_refusals(ExplainState *es)
 
 	if (es->format == EXPLAIN_FORMAT_TEXT)
 		foreach_ptr(SiftRefusalNote, n, notes)
-			ExplainPropertyText("Sift", psprintf("not used: %s: %s (arm %s)", n->slug, n->reason, n->arm), es);
+			ExplainPropertyText("Sift Refusal", psprintf("%s [%s] — %s", n->candidate, n->slug, n->reason), es);
 	else if (notes != NIL)
 	{
 		ExplainOpenGroup("Sift Refusals", "Sift Refusals", false, es);
@@ -128,6 +128,7 @@ print_refusals(ExplainState *es)
 			ExplainPropertyText("Arm", n->arm, es);
 			ExplainPropertyText("Slug", n->slug, es);
 			ExplainPropertyText("Reason", n->reason, es);
+			ExplainPropertyText("Candidate", n->candidate, es);
 			ExplainCloseGroup("Sift Refusal", NULL, true, es);
 		}
 		ExplainCloseGroup("Sift Refusals", "Sift Refusals", false, es);

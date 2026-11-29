@@ -1,4 +1,4 @@
--- A scope read through the changed pairs: the dim_a_id whose pairs changed since the scope summary (added, removed, moved) and the rows of the write buffers are the changes since it (Scope Cube:
+-- A scope read through the changed pairs: the dim_a_id whose pairs changed since the scope summary (added, removed, moved) and the rows of the write buffers are the changes since it (Summary Coverage:
 -- delta). Table-driven: each state of the pairs and the events (the states accumulate) by each read shape; every read is md5 equal through the scope node, through sift with sift.agg_scope off and
 -- through the normal plan, and says how the node read it. The statements are the joins as an application writes them: every key by the key, one key or a list in an IN, a join with several keys.
 -- Counts only, no timings.
@@ -23,7 +23,7 @@ REINDEX INDEX events_col;
 VACUUM (FREEZE, ANALYZE) events;
 VACUUM (ANALYZE) tenant_scope;
 
--- q under the planner, under sift.agg_scope = off and the normal plan: the same rows, the Scope Read of the node (none: not a scope read) and its Scope Cube
+-- q under the planner, under sift.agg_scope = off and the normal plan: the same rows, the Scope Source of the node (none: not a scope read) and its Summary Coverage
 CREATE FUNCTION cp_run(q text, OUT same boolean, OUT route text, OUT cube text) LANGUAGE plpgsql AS $$
 DECLARE
 	p jsonb;
@@ -42,8 +42,8 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	SET LOCAL sift.agg_scope = on;
 	same := a = b AND b = c;
-	route := coalesce(jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}', 'none');
-	cube := jsonb_path_query_first(p, '$.**."Scope Cube"') #>> '{}';
+	route := coalesce(jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}', 'none');
+	cube := jsonb_path_query_first(p, '$.**."Summary Coverage"') #>> '{}';
 END $$;
 
 -- the read shapes: the statement over the events %1$I f and the relation of the pairs %2$s m, whose active pairs the condition %3$s says (true: every row is a pair; a partial btree's predicate)
@@ -97,7 +97,7 @@ VACUUM (FREEZE, ANALYZE) sd_events;
 
 -- the shapes: how many answer as the join does, are scope reads, and read the changes since the summary
 CREATE FUNCTION sd_probe(OUT same int, OUT scope_reads int, OUT with_delta int) LANGUAGE sql AS $$
-	SELECT count(*) FILTER (WHERE verdict = 'same'), count(*) FILTER (WHERE route <> 'none'), count(*) FILTER (WHERE cube = 'delta')
+	SELECT count(*) FILTER (WHERE verdict = 'same'), count(*) FILTER (WHERE route <> 'none'), count(*) FILTER (WHERE cube = 'Corrected with changes')
 	FROM probe('sd_events', 'sd_pairs', 'm.deleted_at IS NULL')
 $$;
 CREATE TABLE sd_states (n int, label text, stmt text);

@@ -37,7 +37,7 @@ DECLARE l text; n text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		IF l ~ 'Custom Scan \(Sift Hybrid ' THEN n := substring(l from 'Custom Scan \((Sift Hybrid (?:Scan|Aggregate))\)'); END IF;
-		IF n <> 'none' AND l ~ 'Hybrid Direction: ' THEN n := n || ' ' || substring(l from 'Hybrid Direction: (.+)$'); END IF;
+		IF n <> 'none' AND l ~ 'Search Strategy: ' THEN n := n || ' ' || substring(l from 'Search Strategy: (.+)$'); END IF;
 	END LOOP;
 	RETURN n;
 END $$;
@@ -113,7 +113,7 @@ FROM (VALUES ('(8, ''common'')'), ('(9, ''mid'')'), ('(20, ''tok3'')'), ('(99999
 SELECT a.args, (hy_cmp(format('EXECUTE g_range%s', a.args), format('EXECUTE g_range_std%s', a.args))).*
 FROM (VALUES ('(100, ''mid'')'), ('(2000, ''common'')'), ('(0, ''common'')'), ('(3000, ''rareterm'')')) a(args);
 \echo -- a few hits are read from the heap, many from the store, whatever the plan assumed
-SELECT hy_prop('EXECUTE g_range(3000, ''rareterm'')', 'Heap Rows') AS rare_heap_rows, hy_prop('EXECUTE g_range(3000, ''common'')', 'Heap Rows') AS common_heap_rows;
+SELECT hy_prop('EXECUTE g_range(3000, ''rareterm'')', 'Read Heap Rows Directly') AS rare_heap_rows, hy_prop('EXECUTE g_range(3000, ''common'')', 'Read Heap Rows Directly') AS common_heap_rows;
 SELECT (hy_cmp('EXECUTE g_point(NULL, ''common'')', 'EXECUTE g_point_std(NULL, ''common'')')).*;
 SELECT (hy_cmp('EXECUTE g_point(8, NULL)', 'EXECUTE g_point_std(8, NULL)')).*;
 RESET plan_cache_mode;
@@ -137,7 +137,7 @@ INSERT INTO hy_acl VALUES
 	('acl_not',		'SELECT region, count(*) FROM mm_docs c WHERE c.body @@> ''mid'' AND c.tenant < 200 AND NOT EXISTS (SELECT 1 FROM mm_acl tl WHERE tl.tenant_id = 1 AND tl.item_id = c.id) GROUP BY region'),
 	('acl_two',		'SELECT region, count(*) FROM mm_docs c WHERE c.body @@> ''common'' AND EXISTS (SELECT 1 FROM mm_acl a WHERE a.tenant_id = 4 AND a.item_id = c.id) AND EXISTS (SELECT 1 FROM mm_acl b WHERE b.tenant_id = 2 AND b.item_id = c.id) GROUP BY region');
 SELECT name, hy_node(q) AS node, (hy_same(q)).* FROM hy_acl ORDER BY name;
-SELECT name, hy_prop(q, 'Heap Decides Rows') AS heap_decides FROM hy_acl ORDER BY name;
+SELECT name, hy_prop(q, 'Heap Recheck All Candidates') AS heap_decides FROM hy_acl ORDER BY name;
 
 PREPARE p_acl(int, text) AS SELECT region, count(*), sum(amount) FROM mm_docs c WHERE c.body @@> $2 AND c.tags && ARRAY['t3', 't4'] AND lower(c.label) LIKE 'name1%'
 	AND EXISTS (SELECT 1 FROM mm_acl tl WHERE tl.tenant_id = $1 AND tl.deleted_at IS NULL AND tl.item_id = c.id) GROUP BY region;

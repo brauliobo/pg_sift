@@ -8,13 +8,14 @@ CREATE INDEX bk_col ON bk USING sift_col (id, grp, flag);
 VACUUM (FREEZE, ANALYZE) bk;
 SET sift.agg_force = on;
 EXPLAIN (COSTS OFF) SELECT count(*) FROM bk WHERE NOT flag;
-          QUERY PLAN           
--------------------------------
+           QUERY PLAN            
+---------------------------------
  Custom Scan (Sift Aggregate)
    Index: bk_col
-   Filters: (flag = false)
-   Pushed Aggregates: count(*)
-(4 rows)
+   Pushed Filter: (flag = false)
+   Strategy: Plain
+   Aggregates: count(*)
+(5 rows)
 
 SELECT count(*) FROM bk WHERE NOT flag;
  count 
@@ -23,14 +24,15 @@ SELECT count(*) FROM bk WHERE NOT flag;
 (1 row)
 
 EXPLAIN (COSTS OFF) SELECT grp, count(*), sum(id) FROM bk WHERE flag GROUP BY grp ORDER BY grp;
-                QUERY PLAN                 
--------------------------------------------
+             QUERY PLAN             
+------------------------------------
  Custom Scan (Sift Aggregate)
    Index: bk_col
-   Filters: (flag = true)
-   Group Keys: grp
-   Pushed Aggregates: count(*), sum(bk.id)
-(5 rows)
+   Pushed Filter: (flag = true)
+   Strategy: Hashed
+   Group Key: grp
+   Aggregates: count(*), sum(bk.id)
+(6 rows)
 
 SELECT grp, count(*), sum(id) FROM bk WHERE flag GROUP BY grp ORDER BY grp;
  grp | count |   sum   

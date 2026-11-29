@@ -35,7 +35,7 @@ BEGIN
 	EXECUTE 'CREATE TEMP TABLE cs_b AS SELECT row_to_json(x)::text AS r FROM (' || q || ') x' USING arg;
 	SELECT count(*) INTO n FROM ((SELECT r FROM cs_a EXCEPT ALL SELECT r FROM cs_b) UNION ALL (SELECT r FROM cs_b EXCEPT ALL SELECT r FROM cs_a)) d;
 	res := CASE WHEN n = 0 THEN 'same' ELSE 'DIFFERENT' END;
-	RETURN res || CASE WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN CASE WHEN plan ~ 'Search: ' THEN '+search' ELSE '+agg' END ELSE '' END ||
+	RETURN res || CASE WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN CASE WHEN plan ~ 'Search Condition: ' THEN '+search' ELSE '+agg' END ELSE '' END ||
 		' ' || (SELECT count(*) FROM cs_b);
 END $$;
 -- one number of the EXPLAIN ANALYZE of the pushed plan
@@ -166,7 +166,7 @@ SELECT sift.stats_reset();
  
 (1 row)
 
-SELECT cs_stat(q, '$.**."Bridge TIDs"') = (SELECT count(*) FROM cs WHERE memo @@> 'cable wire') AS matches
+SELECT cs_stat(q, '$.**."Candidate Tuple IDs"') = (SELECT count(*) FROM cs WHERE memo @@> 'cable wire') AS matches
 FROM (SELECT $q$SELECT status, count(*) FROM cs WHERE memo @@> 'cable wire' AND amount > 50 GROUP BY status$q$ AS q) x;
  matches 
 ---------
@@ -179,7 +179,7 @@ SELECT value AS vetted FROM sift.stats(local => true) WHERE name = 'rows_vetted'
       0
 (1 row)
 
-SELECT cs_stat(q, '$.**."Bridge TIDs"') AS empty_bridge, coalesce(cs_stat(q, '$.**.Granules.Scanned'), 0) AS granules_scanned
+SELECT cs_stat(q, '$.**."Candidate Tuple IDs"') AS empty_bridge, coalesce(cs_stat(q, '$.**.Granules.Scanned'), 0) AS granules_scanned
 FROM (SELECT $q$SELECT status, count(*) FROM cs WHERE memo @@> 'zzzzzz' GROUP BY status$q$ AS q) x;
  empty_bridge | granules_scanned 
 --------------+------------------
@@ -227,15 +227,16 @@ SELECT cs_mode(true);
 (1 row)
 
 EXPLAIN (COSTS OFF) SELECT status, count(*) FROM cs WHERE memo @@> 'cable wire' AND amount > 50 GROUP BY status;
-               QUERY PLAN               
-----------------------------------------
+                    QUERY PLAN                    
+--------------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: cs_col
-   Filters: (amount > '50'::numeric)
-   Search: cs_bm @@> 'cable wire'::text
-   Group Keys: status
-   Pushed Aggregates: count(*)
-(6 rows)
+   Pushed Filter: (amount > '50'::numeric)
+   Search Condition: cs_bm @@> 'cable wire'::text
+   Strategy: Hashed
+   Group Key: status
+   Aggregates: count(*)
+(7 rows)
 
 ROLLBACK;
 -- inserts land in the write buffers of both indexes, unvacuumed

@@ -16,6 +16,7 @@
 /* Filters (the quals of the scan: the index's and the batches') and Search (the text query of a sift index) of the scan of heap, read through index (NULL for a sift_table) */
 extern void sift_agg_explain_reads(const SiftAggSpec *spec, Relation heap, Relation index, ExplainState *es);
 /* Group Keys: the columns the groups are of, when the statement names them as they are, and the keys the scan computes from a column as `column: expression`, with the calendar step a key keeps its value over */
+extern void sift_agg_explain_grouping(const SiftAggSpec *spec, List *keys, ExplainState *es);
 extern void sift_agg_explain_group_keys(CustomScanState *css, List *ancestors, const SiftAggSpec *spec, ExplainState *es);
 /* EXPLAIN ANALYZE: the grouping sets summed from the one the scan updates (agg/group/sets.c) */
 extern void sift_agg_explain_sets(const SiftAggSpec *spec, ExplainState *es);
@@ -23,7 +24,7 @@ extern void sift_agg_explain_sets(const SiftAggSpec *spec, ExplainState *es);
 extern void sift_agg_explain_rows_counted(const SiftAggSpec *spec, ExplainState *es);
 /* the same for the keys of the stream aggregate (ints: the oid of its source, the range table index of the relation and whether the source is a sift_table): columns, and the bins it computes */
 extern void sift_agg_explain_stream_keys(const List *ints, const List *keys, ExplainState *es);
-/* Pushed Aggregates: the aggregates the scan runs (a CASE of an aggregate as its FILTER), as the statement names their columns */
+/* Aggregates: the aggregates the scan runs (a CASE of an aggregate as its FILTER), as the statement names their columns */
 extern void sift_agg_explain_pushed_aggs(CustomScanState *css, List *ancestors, ExplainState *es);
 /* Lookup Joins: the relations the plans of the dimensions of a star join read; rows_shared: the rows of their tables the leader of a parallel scan shared with its workers */
 extern void sift_agg_explain_lookup_joins(CustomScanState *css, const SiftAggExt *ext, uint64 rows_shared, ExplainState *es);
@@ -64,7 +65,7 @@ typedef struct SiftAggExplainStats
 	uint64		bm25_hits, hybrid_col_grans;
 	uint64		peak_mem_bytes, budget_mem_bytes, spill_count, spill_bytes;
 	uint64		scope_l2_hits, scope_topk_ring_rows, scope_topk_spill_rows, heap_vet_rows;
-	const char *group_mode;		/* "dict-direct", "salted-ht", "radix-ht", "stream-sorted", "preagg-only" */
+	const char *group_mode;		/* Grouping method measured during execution */
 	const char *par_strategy;	/* a parallel node: the strategy the planner chose; the counters are those of the participants once the node has shut down (par_ran) */
 	uint64		par_morsels_stolen, par_radix_parts, par_partial_recs, par_partial_bytes;
 	bool		par_ran, par_escalated;
@@ -72,6 +73,7 @@ typedef struct SiftAggExplainStats
 	int64		dict_shared_hits, dict_shared_misses;	/* VERBOSE: the segment dictionaries the backend copied from shared memory, and parsed itself, while the node ran (agg/stats.h) */
 } SiftAggExplainStats;
 
+extern const char *sift_agg_explain_parallel_strategy(int strategy);
 extern void sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *simd, int workers_launched, int workers_planned);
 /* the counters of a scan (the granules it read, pruned and answered, the rows a point directory named and those it vetted with the heap) as EXPLAIN (ANALYZE) prints them */
 extern void sift_agg_explain_scan_stats(const SiftAggScanStats *s, SiftAggExplainStats *ex);

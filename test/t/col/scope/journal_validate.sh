@@ -26,8 +26,8 @@ READ() { echo "SELECT count(*), sum(v) FROM events e JOIN tenant_scope p ON p.di
 journal() { sql jv "SELECT i.indexrelid::regclass FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_am a ON a.oid = c.relam WHERE i.indrelid = 'tenant_scope'::regclass AND a.amname = 'sift_col'"; }
 records() { sql jv "SELECT records FROM sift._test_conn_gen('$(journal)'::regclass)"; }
 explain() { sql jv "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) $(READ 12)"; }
-verdict() { explain | sed -n 's/^ *Scope Read: //p' | grep . || echo "no scope read"; }
-cube() { explain | sed -n 's/^ *Scope Cube: //p'; }
+verdict() { explain | sed -n 's/^ *Scope Source: //p' | grep . || echo "no scope read"; }
+cube() { explain | sed -n 's/^ *Summary Coverage: //p'; }
 same() { [[ $(sql jv "$(READ 12)") == "$(sql jv "SET sift.enable_agg = off" "$(READ 12)")" ]]; }
 
 GATE=7300
@@ -52,16 +52,16 @@ wait "$BUILDER"; built=$?
 check "the build ends beside the writers" test "$built" == 0
 check "the log holds the records of the writers and none of the $PAIRS pairs the pass added" test "$(records)" == 10
 check "the index is valid and the journal is valid" test "$(sql jv "SELECT count(*) FROM pg_index WHERE NOT indisvalid")" == 0
-check "the read is from the summary ($(verdict))" test "$(verdict)" == summary
+check "the read is from the summary ($(verdict))" test "$(verdict)" == "Stored summary"
 check "... and is the join's, with the pairs the writers changed" same
-check "the summary is of the parts of the first pass: the members the writers changed are patched in from the log ($(cube))" test "$(cube)" == delta
+check "the summary is of the parts of the first pass: the members the writers changed are patched in from the log ($(cube))" test "$(cube)" == "Corrected with changes"
 check "the index verifies" test -z "$(sql jv "SELECT sift.col_verify('events_col', true)" 2>&1)"
 
 # nothing written during the pass: the journal is empty when the statement ends, and records the next pair
 sql jv "DROP INDEX events_col" "VACUUM tenant_scope" >/dev/null
 check "a build with no writers leaves the journal with no record" test "$(sql jv "CREATE INDEX CONCURRENTLY events_col ON events USING sift_col (id, dim_a_id, created_at, v) WITH ($SCOPE)" >/dev/null; records)" == 0
 sql jv "INSERT INTO tenant_scope SELECT min(m), 12 FROM generate_series(1, 400) m WHERE NOT EXISTS (SELECT 1 FROM tenant_scope t WHERE t.dim_a_id = m AND t.tenant_id = 12)" >/dev/null
-check "... and the first pair written after it is its first record and a changed member the read patches in" test "$(records)|$(cube)" == "1|delta"
+check "... and the first pair written after it is its first record and a changed member the read patches in" test "$(records)|$(cube)" == "1|Corrected with changes"
 check "... and the read patches it and is the join's" same
 
 # writers of the pairs and the facts run while builds that make their own journal run one after the other (each DROP INDEX takes the journal with it): every tenant reads as the join does

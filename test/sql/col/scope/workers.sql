@@ -90,8 +90,8 @@ CREATE FUNCTION launched(q text, OUT workers int, OUT route text) LANGUAGE plpgs
 DECLARE p jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || q INTO p;
-	workers := coalesce(jsonb_path_query_first(p, '$.**."Workers Launched"')::text::int, 0);
-	route := jsonb_path_query_first(p, '$.**."Scope Read"') #>> '{}';
+	workers := coalesce(jsonb_path_query_first(p, 'strict $.** ? (@."Node Type" == "Gather" || @."Node Type" == "Gather Merge")."Workers Launched"')::text::int, 0);
+	route := jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}';
 END $$;
 CREATE FUNCTION run_form(q text, OUT same boolean, OUT scope_workers int, OUT route text, OUT join_workers int) LANGUAGE plpgsql AS $$
 DECLARE a text; one text; fallback text; j text; plain text;
@@ -118,7 +118,7 @@ CREATE FUNCTION state(label text) RETURNS TABLE (state text, differing bigint, s
 $$;
 
 SELECT * FROM state('built');
--- what the reads are: the Scope Read of the node, and whether workers started
+-- what the reads are: the Scope Source of the node, and whether workers started
 SELECT name, l.route, l.workers > 0 AS workers FROM forms, LATERAL launched(q) l ORDER BY name COLLATE "C";
 
 -- rows after the build, in the write buffers
