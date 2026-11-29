@@ -25,7 +25,7 @@ import sys
 
 ROOTS = ('src/', 'ports/', 'sqlite/', 'mariadb/', 'test/', 'scripts/', 'bench/', 'tools/')
 SPEC93_ROOTS = ('src/', 'tools/vk/tests/')
-V6_EXEMPT = ('docs/releases/', 'bench/test/records_samples/', 'test/col/fixtures/keys/')
+V6_EXEMPT = ('docs/releases/', 'bench/test/records_samples/')
 V6_NAME = re.compile(r'(^|[_-])v6($|[_-])')
 RULES = ('prefix', 'suffix', 'exact-stem', 'priv', 'milestone', 'area', 'folder', 'length', 'v6')
 MAX_TEST_NAME = 52
@@ -251,7 +251,7 @@ def selftest():
 			'test/isolation/expected/hybrid/x.out', 'test/unit/unit.h', 'test/unit/helper/x.c'],
 		'folder': ['test/sql/col/or/x.sql', 'src/col/in/x.c', 'test/t/agg/on/x.sh'],
 		'v6': ['src/agg/v6/star.c', 'test/sql/agg/v6/x.sql', 'scripts/focus/col/scope_v6/x.tsv', 'bench/v6_harness/run.py', 'tools/vk-v6/tests/gen.c', 'test/sql/core/v6_guc_surface.sql',
-			'test/sql/agg/vk/topn_v6.sql', 'test/sql/agg/vk/v6.sql', 'src/agg/v6.h'],
+			'test/sql/agg/vk/topn_v6.sql', 'test/sql/agg/vk/v6.sql', 'src/agg/v6.h', 'test/col/fixtures/keys/v6.sql'],
 		'length': ['test/sql/agg/' + 'x' * 49 + '.sql', 'test/sql/' + 'x' * 53 + '.sql'],
 	}
 	for rule, paths in bad.items():
@@ -261,7 +261,7 @@ def selftest():
 		'test/expected/agg/star_1.out', 'test/expected/agg/star_12.out', 'test/isolation/expected/col/f2/compact_snapshot_2.out', 'test/col/fixtures/topn/disj/search_not_or.sql',
 		'test/sql/agg/star_plan.sql', 'test/sql/core/sql_security.sql', 'test/sql/col/f2/smoke.sql', 'test/t/col/f2/wal.pl', 'test/t/lib/common.bash', 'test/t/lib/SiftTest.pm',
 		'test/t/fault/matrix.tsv', 'test/unit/mk/f2.mk', 'test/unit/Makefile', 'test/unit/core/par/arena.c', 'test/isolation/emulate.sql', 'test/isolation/specs/col/f2/lock.spec',
-		'test/sql/agg/' + 'x' * 48 + '.sql', 'test/t/agg/' + 'x' * 60 + '.sh', 'docs/releases/v6.0.0.md', 'bench/test/records_samples/v6.tsv', 'test/col/fixtures/keys/v6.sql', 'test/README.md', 'test/fixtures/compat30/pg_sift_test.out', 'test/fixtures/compat2x/foo_compat2x/foo_compat.dat', 'Makefile',
+		'test/sql/agg/' + 'x' * 48 + '.sql', 'test/t/agg/' + 'x' * 60 + '.sh', 'docs/releases/v6.0.0.md', 'bench/test/records_samples/v6.tsv', 'test/col/fixtures/keys/mixed_width_group.sql', 'test/README.md', 'test/fixtures/compat30/pg_sift_test.out', 'test/fixtures/compat2x/foo_compat2x/foo_compat.dat', 'Makefile',
 		'sql/pg_sift--5.1--6.0.sql', 'sql/pg_sift_helpers--1.0.sql', 'src/col/f2/col_delta/idx.c', 'src/agg/vk/int.h', 'tools/vk/tests/gen.c', 'src/col/f2/format.c',
 		'src/col/v1/test/alloc.c', 'scripts/check-path-redundancy.py', 'scripts/focus/agg/star.tsv', 'scripts/focus/_hot.tsv',
 		'scripts/ci/jobs.sh', 'bench/harness/scaling.sh', 'sqlite/tests/hash.c', 'src/col/granule/point.c', 'test/sql/bm25/reference.sql', 'test/fuzz/diff/fam/basic.py',
