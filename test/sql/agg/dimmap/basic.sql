@@ -6,10 +6,18 @@
 -- Shape 8 reads the columns of dim that shape 3 reads (its FILTERs run over them after the join): it shares the table shape 3 built.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
+-- Pin the format that reads dim as a lookup for both grouped join directions.
+SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing,
+       current_setting('sift.agg_force', true) IS NOT NULL AS can_force \gset
+\if :testing
+SET sift.test_create_format1 = off;
+\endif
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
+\if :can_force
 SET sift.agg_force = on;
+\endif
 
 -- 5000 keys in a few classes; the events of keys 5000 to 5099 have no row
 CREATE TABLE dim (k int PRIMARY KEY, a int, b int, flag bool) WITH (autovacuum_enabled = false);
