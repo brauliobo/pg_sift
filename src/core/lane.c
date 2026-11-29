@@ -453,25 +453,32 @@ sift_lane_lock_tail(Relation index, uint64 gen, const BlockNumber *tail, int nla
 #define EDIT_FRAGS		(EDIT_HEAD_FRAGS + 1 + EDIT_APPEND_FRAGS)
 #define EDIT_GAP		4			/* equal bytes between two changed ones that are logged with them: a region costs 4 bytes of header */
 
-void
-sift_page_edit_begin(SiftPageEdit *e, Buffer buf, Size headlen)
+static void
+page_edit_begin(SiftPageEdit *e, Buffer buf, char *before, Size headlen)
 {
 	Page		page = BufferGetPage(buf);
 
-	Assert(headlen <= SIFT_EDIT_HEAD);
 	if (CritSectionCount == 0)		/* the first of the edits of a record: the room for all of them, outside a critical section */
 		XLogEnsureRecordSpace(SIFT_EDIT_PAGES - 1, SIFT_EDIT_PAGES * EDIT_FRAGS * 2);
 	e->buf = buf;
 	e->page = page;
+	e->before = before;
 	e->headlen = headlen;
 	e->lower = ((PageHeader) page)->pd_lower;
 	e->extra_len = 0;
 	e->special = *SiftPageGetOpaque(page);
-	memcpy(e->head, page, headlen);
+	memcpy(before, page, headlen);
 #ifdef USE_ASSERTION_CHECKING
 	memcpy(e->image, page, BLCKSZ);
 #endif
 	START_CRIT_SECTION();
+}
+
+void
+sift_page_edit_begin(SiftPageEdit *e, Buffer buf, Size headlen)
+{
+	Assert(headlen <= SIFT_EDIT_HEAD);
+	page_edit_begin(e, buf, e->head, headlen);
 }
 
 void
@@ -525,7 +532,7 @@ edit_regions(const SiftPageEdit *e, uint16 (*frag)[2])
 {
 	const char *page = e->page;
 	Size		lower = ((PageHeader) page)->pd_lower;
-	int			nf = edit_delta(page, e->head, 0, e->headlen, EDIT_HEAD_FRAGS, frag);
+	int			nf = edit_delta(page, e->before, 0, e->headlen, EDIT_HEAD_FRAGS, frag);
 
 	if (e->extra_len > 0)
 	{
@@ -605,20 +612,24 @@ sift_lane_grow(Relation index, uint64 gen, BlockNumber hdr_blk, int lane, Buffer
 {
 	Buffer		nb = sift_alloc_page(index, SIFT_PT_WBUFDATA, gen);
 	Buffer		hb = sift_lane_read_locked(index, hdr_blk, BUFFER_LOCK_EXCLUSIVE);
-	SiftXlog state = sift_xlog_start(index);
-	Page		cp = sift_xlog_register(&state, cur, 0);
-	Page		np = sift_xlog_register(&state, nb, 0);
-	Page		hp = sift_xlog_register(&state, hb, 0);
-	SiftWbufHeaderData *hd = SiftLaneHdr(hp);
+	SiftPageEdit ed[3];
+	char		cur_before[BLCKSZ],
+				hdr_before[BLCKSZ];
+	SiftWbufHeaderData *hd = SiftLaneHdr(BufferGetPage(hb));
 
-	SiftLaneHead(cp)->next = BufferGetBlockNumber(nb);
-	sift_lane_init_page(np, hdrsize);
+	sift_store_check_page(index, cur, SIFT_PT_WBUFDATA, gen);
+	sift_store_check_page(index, hb, SIFT_PT_WBUFHEADER, gen);
+	page_edit_begin(&ed[0], cur, cur_before, ((PageHeader) BufferGetPage(cur))->pd_lower);
+	sift_page_edit_begin(&ed[1], nb, SIFT_PAGE_DATA_OFFSET);
+	page_edit_begin(&ed[2], hb, hdr_before, ((PageHeader) BufferGetPage(hb))->pd_lower);
+	SiftLaneHead(ed[0].page)->next = BufferGetBlockNumber(nb);
+	sift_lane_init_page(ed[1].page, hdrsize);
 	hd->lanes[lane].tail = BufferGetBlockNumber(nb);
 	hd->lanes[lane].npages++;
 	*crossed = sift_lane_npages(hd) >= limit;
 	if (fill)
-		fill(cp, np, hp, arg);
-	sift_xlog_finish(&state);
+		fill(ed[0].page, ed[1].page, ed[2].page, arg);
+	sift_page_edit_end(index, ed, lengthof(ed));
 	UnlockReleaseBuffer(hb);
 	UnlockReleaseBuffer(cur);
 	return nb;

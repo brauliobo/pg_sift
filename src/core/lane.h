@@ -99,6 +99,7 @@ typedef struct SiftPageEdit
 {
 	Buffer		buf;
 	Page		page;
+	const char *before;
 	Size		headlen;
 	uint16		lower;
 	Size		extra_off;
