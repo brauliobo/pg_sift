@@ -8,7 +8,7 @@
 #include "col/v1/gorder/gorder.h"
 #include "col/v1/seg/seg.h"
 #include "core/ring.h"
-#include "core/v1_col/tomb/tomb.h"
+#include "core/f1/tomb/tomb.h"
 #include "core/visibility/visibility.h"
 #include "core/damage.h"
 

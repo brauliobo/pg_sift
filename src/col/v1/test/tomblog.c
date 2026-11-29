@@ -24,8 +24,8 @@
 #include "col/v1/conn/conn.h"
 #include "col/v1/maint/int.h"
 #include "col/v1/wbuf.h"
-#include "core/v1_col/tomb/tomb.h"
-#include "core/v1_col/tomb/dv.h"
+#include "core/f1/tomb/tomb.h"
+#include "core/f1/tomb/dv.h"
 #include "core/catname.h"
 #include "core/store/store.h"
 

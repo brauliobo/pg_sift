@@ -94,7 +94,7 @@ extern void sift_colw_finish(SiftColSegWriter *w, SiftSegEntry *entry);
 struct SiftColSegment;
 
 /*
- * The rows of a unit that the deletion records of the tombstone log (core/v1_col/tomb/dv.h) end for the snapshot of a scan: bits is the unit's rows with those set, ndead how many. A scan attaches
+ * The rows of a unit that the deletion records of the tombstone log (core/f1/tomb/dv.h) end for the snapshot of a scan: bits is the unit's rows with those set, ndead how many. A scan attaches
  * a source of them to the segments it opens, and every read of the liveness of a unit (sift_cseg_dirty, sift_cseg_live and what is built on them) then sees them cleared; no other reader has one.
  */
 typedef struct SiftColDvUnit

@@ -34,7 +34,7 @@ CONTEXTS = {
 		'shm': {'shm': 'shm', 'shmbudget': 'budget'},
 	},
 	'core/f2': {'fsm': None, 'manifest': None},
-	'core/v1_col': {'tomb': None},
+	'core/f1': {'tomb': None},
 	'col/f2': {
 		'v6': None, 'scope': None, 'tier': None, 'store': None, 'l0': {'l0': ''}, 'proj': None, 'part': None, 'uniq': {'uniq': '', 'unique': 'unique'},
 		'preagg': None, 'build': {'build': 'build', 'build_ext_gate': 'ext_gate'}, 'key': {'key': ''},

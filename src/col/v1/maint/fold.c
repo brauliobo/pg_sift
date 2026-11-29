@@ -17,8 +17,8 @@
 #include "core/memtrack.h"
 #include "core/ops.h"
 #include "col/v1/wbuf.h"
-#include "core/v1_col/tomb/tomb.h"
-#include "core/v1_col/tomb/dv.h"
+#include "core/f1/tomb/tomb.h"
+#include "core/f1/tomb/dv.h"
 
 /*
  * What a fold costs, in instructions and WAL in instructions (MAINT_WAL_BYTE: a MB of WAL weighs 0.6 G instructions, as in the price of a row of the rewrite): the segments are opened and the directory of

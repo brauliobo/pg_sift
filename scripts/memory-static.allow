@@ -87,7 +87,7 @@ huge	core/freelist/alloc.c	3
 huge	core/host.h	1
 huge	core/sortruns.c	2
 huge	core/tidbridge.c	14
-huge	core/v1_col/tomb/tomb.c	3
+huge	core/f1/tomb/tomb.c	3
 huge	table/v1/freeze.c	1
 huge	table/v1/vacuum/vacuum.c	1
 raw_mwm	col/v1/build/run.c	1

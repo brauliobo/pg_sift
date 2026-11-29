@@ -1,5 +1,5 @@
 /*
- * core/v1_col/tomb/write.c - what is written to the tombstone log (core/v1_col/tomb/tomb.h): the entries a statement appends, and the rewrite VACUUM makes, built beside the appenders
+ * core/f1/tomb/write.c - what is written to the tombstone log (core/f1/tomb/tomb.h): the entries a statement appends, and the rewrite VACUUM makes, built beside the appenders
  */
 #include "postgres.h"
 
@@ -11,9 +11,9 @@
 #include "utils/rel.h"
 
 #include "core/cmp.h"
-#include "core/v1_col/tomb/tomb.h"
-#include "core/v1_col/tomb/dv.h"
-#include "core/v1_col/tomb/int.h"
+#include "core/f1/tomb/tomb.h"
+#include "core/f1/tomb/dv.h"
+#include "core/f1/tomb/int.h"
 #include "core/damage.h"
 #ifdef SIFT_TESTING
 #include "bm25/build/build.h"

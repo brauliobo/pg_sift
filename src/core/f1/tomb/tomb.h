@@ -1,5 +1,5 @@
 /*
- * core/v1_col/tomb/tomb.h - the tombstone log of a relation: an append-only segment of 32-byte entries (the key of a row version, the transaction and command
+ * core/f1/tomb/tomb.h - the tombstone log of a relation: an append-only segment of 32-byte entries (the key of a row version, the transaction and command
  * that ended it) with the sorted copy a backend keeps, the lookups a reader makes and the rewrite VACUUM does.
  *
  * A sift_table keeps the log of its deleted, updated and locked row versions (docs/COL-TAM.md section 2.4); a heap sift_col index with track_changes
@@ -89,7 +89,7 @@ typedef enum SiftTombKind
 	SIFT_TOMB_LOCK,				/* row lock: never deletes */
 	SIFT_TOMB_KEYCHG,			/* key journal (col/v1/conn/conn.h): the entry of key `succ` was ended by xid; key is SIFT_TOMB_KEYS_KEY, not a heap address */
 	SIFT_TOMB_KEYADD,			/* key journal of a scope relation (col/scope/scope.h): an entry of key `succ` was inserted by xid */
-	SIFT_TOMB_DVEC,				/* head of a deletion record (core/v1_col/tomb/dv.h): rows of one unit that xid ended; key is SIFT_DV_KEY, not a heap address */
+	SIFT_TOMB_DVEC,				/* head of a deletion record (core/f1/tomb/dv.h): rows of one unit that xid ended; key is SIFT_DV_KEY, not a heap address */
 	SIFT_TOMB_DVEC_BODY			/* a slot of a deletion record after its head: 16 bytes of the record in place of xid, cid and succ */
 } SiftTombKind;
 
@@ -164,7 +164,7 @@ typedef struct SiftTombLog
 	SiftTomb   *recent;			/* sorted likewise: entries synced since the last merge into ents (small, cheap to insert into) */
 	uint32		nrecent;
 	uint32		caprecent;
-	uint64		dvecs;			/* the deletion records (core/v1_col/tomb/dv.h) read so far, and the oldest transaction among them: a read of the records asks the commit log of that one first */
+	uint64		dvecs;			/* the deletion records (core/f1/tomb/dv.h) read so far, and the oldest transaction among them: a read of the records asks the commit log of that one first */
 	TransactionId dv_oldest;
 	uint64		foldable;		/* the marks a fold could clear when they were last counted (col/v1/maint/fold.c): a floor until the log is read again, since entries are added and only become clearable */
 	uint64		foldable_dv;	/* ... and the rows of the deletion records it could */
@@ -231,7 +231,7 @@ extern void sift_tomb_append_many(Relation rel, SiftTombLog *t, const SiftTomb *
 typedef bool (*SiftTombKeep) (SiftTomb *e, void *arg);	/* may rewrite the entry it keeps */
 extern uint64 sift_tomb_rewrite(Relation rel, SiftTombLog *t, SiftTombKeep keep, void *arg);
 /*
- * ... for a log that may hold deletion records (core/v1_col/tomb/dv.h): keep_dv decides a whole record, given its slots (n of them, the head first, which it may rewrite), and a record is kept or
+ * ... for a log that may hold deletion records (core/f1/tomb/dv.h): keep_dv decides a whole record, given its slots (n of them, the head first, which it may rewrite), and a record is kept or
  * dropped whole; keep decides every other entry. A log read by a library that does not know the records has none, and keep_dv NULL keeps them.
  */
 typedef bool (*SiftTombKeepDv) (SiftTomb *slots, uint32 n, void *arg);

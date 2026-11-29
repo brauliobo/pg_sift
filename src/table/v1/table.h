@@ -4,7 +4,7 @@
  *   table/v1/am.c         handler, the TableAmRoutine callbacks, DML
  *   table/v1/store.c   layout, per-relation cache
  *   table/v1/wbuf.c    write buffers (row format)
- *   table/v1/wbpage.c   the page table of a write buffer (the log of tombstones is core/v1_col/tomb/tomb.c)
+ *   table/v1/wbpage.c   the page table of a write buffer (the log of tombstones is core/f1/tomb/tomb.c)
  *   table/v1/mvcc.c    visibility of a row version under every snapshot type
  *   table/v1/scan.c    sequential, TID range and parallel scans
  *   table/v1/fetch.c   TID fetches, bitmap scans, TABLESAMPLE
@@ -35,7 +35,7 @@
 #include "col/v1/enc/enc.h"
 #include "col/v1/seg/seg.h"
 #include "core/store/store.h"
-#include "core/v1_col/tomb/tomb.h"
+#include "core/f1/tomb/tomb.h"
 #include "core/visibility/visibility.h"
 #include "table/dispatch.h"
 #include "table/wal.h"
@@ -134,7 +134,7 @@ typedef struct SiftTblRel
 	int			nwbuf;
 	SiftTblSeg *wbuf;			/* [nwbuf], directory order = ascending vbase */
 	uint32		wbuf_version;	/* the directory version wbuf was built for (dir.version is also set by the readers of the directory that do not rebuild it) */
-	SiftTombLog tomb;			/* the log of deleted, updated and locked versions (core/v1_col/tomb/tomb.h) */
+	SiftTombLog tomb;			/* the log of deleted, updated and locked versions (core/f1/tomb/tomb.h) */
 	/* the settled prefixes of HOT chains (sift_tbl_chain_skip): a member -> the first one after it not ended by an update every snapshot sees, for the log of generation hops_gen */
 	struct HTAB *hops;
 	uint64		hops_gen;

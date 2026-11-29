@@ -1,5 +1,5 @@
 /*
- * core/v1_col/tomb/hdr.c - the header page of the tombstone log (core/v1_col/tomb/tomb.h): the record of its completeness, the record of its key journal, and the format of its segment.
+ * core/f1/tomb/hdr.c - the header page of the tombstone log (core/f1/tomb/tomb.h): the record of its completeness, the record of its key journal, and the format of its segment.
  */
 #include "postgres.h"
 
@@ -10,7 +10,7 @@
 #include "storage/lmgr.h"
 #include "utils/rel.h"
 
-#include "core/v1_col/tomb/int.h"
+#include "core/f1/tomb/int.h"
 #include "core/damage.h"
 
 #define corrupt(rel, ...) \

@@ -1,5 +1,5 @@
 /*
- * core/v1_col/tomb/tomb.c - the tombstone log of a relation (core/v1_col/tomb/tomb.h): the segment, the sorted cache a backend keeps of it, the lookups and the rewrite.
+ * core/f1/tomb/tomb.c - the tombstone log of a relation (core/f1/tomb/tomb.h): the segment, the sorted cache a backend keeps of it, the lookups and the rewrite.
  */
 #include "postgres.h"
 
@@ -13,8 +13,8 @@
 #include "utils/snapmgr.h"
 
 #include "core/cmp.h"
-#include "core/v1_col/tomb/tomb.h"
-#include "core/v1_col/tomb/int.h"
+#include "core/f1/tomb/tomb.h"
+#include "core/f1/tomb/int.h"
 #include "core/memtrack.h"
 #include "core/cachebudget.h"
 #include "core/damage.h"

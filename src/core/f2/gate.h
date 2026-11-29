@@ -1,7 +1,7 @@
 /*
  * core/f2/gate.h - the gates of the durable steps of format major 2 in the testing build: with sift.test_phase_gate = G a backend that enters phase P waits for the advisory lock G + P
  * that the test holds (the fault matrix ends it there by terminate, cancel or an immediate stop). A release build has no gate. Phases 2 to 9 belong to the builds and the
- * logs of the tables (bm25/build/build.c, table/v1/load, core/v1_col/tomb/write.c, core/sortruns.h).
+ * logs of the tables (bm25/build/build.c, table/v1/load, core/f1/tomb/write.c, core/sortruns.h).
  */
 #ifndef SIFT_CORE_F2_GATE_H
 #define SIFT_CORE_F2_GATE_H

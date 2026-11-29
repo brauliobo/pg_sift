@@ -30,7 +30,7 @@
 
 #include "col/api/journal.h"
 #include "col/v1/enc/enc.h"
-#include "core/v1_col/tomb/tomb.h"
+#include "core/f1/tomb/tomb.h"
 
 /*
  * A cheap, comparable word for "has the parent's journal moved": two equal generations of one stamp give equal changed sets, so a consumer that cached

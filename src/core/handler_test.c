@@ -17,7 +17,7 @@
 #include "core/format_ux.h"
 #include "core/meta_peek.h"
 #include "core/progress.h"
-#include "core/v1_col/tomb/tomb.h"
+#include "core/f1/tomb/tomb.h"
 #include "core/worker.h"
 #include "core/visibility/visibility.h"
 #include "core/parbuild.h"

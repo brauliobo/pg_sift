@@ -28,7 +28,7 @@
 #include "col/v1/conn/conn.h"
 #include "core/compat.h"
 #include "core/quarantine/quarantine.h"
-#include "core/v1_col/tomb/tomb.h"
+#include "core/f1/tomb/tomb.h"
 
 #ifdef SIFT_TESTING
 bool sift_test_no_supersede = false;
