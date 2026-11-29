@@ -11,7 +11,7 @@ import time
 sys.dont_write_bytecode = True
 
 from cases import KILLED, PAR, LoadCase, local  # noqa: E402
-from collect import BM, N, add, base, checks, ctx_kb, engines, halves_differ, hygiene, kept, mem_delta, multi_kept, nxt, oracle, oracles, p99_ratio, snap, zipf  # noqa: E402
+from collect import BM, N, SEP, add, base, checks, ctx_kb, engines, halves_differ, hygiene, kept, mem_delta, multi_kept, nxt, oracle, oracles, p99_ratio, snap, zipf  # noqa: E402
 from suites.common import Limits, fd_delta, fds, twin_do, twin_mismatch  # noqa: E402
 from suites.repl import CAP, CDC, SHAPE, catchup, conninfo, standby  # noqa: E402
 from suites.workloads_olap import WORKERS, cancels, tiered  # noqa: E402
@@ -183,8 +183,8 @@ ALTER = ('ALTER TABLE {t} ADD COLUMN c{n} int', 'ALTER TABLE {t} RENAME COLUMN c
 def tenant_rls_view_col_ddl(ctx):
     """two login roles read a heap with a BM25 and a sift_col index and a sift_table under forced row-level security (a third tenant hidden from both), through SECURITY INVOKER
     views and directly, one with sift.rls_scores on: ranked, counted and grouped answers, and update their own rows; 1 session updates the rows of every tenant, 1 adds, renames
-    and drops columns of both tables, idle DUTY times as long as its last statement took (a share of the wall clock on any host): no tenant sees a row of another, the index
-    paths answer what the heap does, every update kept"""
+    and drops columns of both tables, idle DUTY times as long as its last statement took (a share of the wall clock on any host). Observe over 100 sampler intervals:
+    no tenant sees a row of another, the index paths answer what the heap does, every update kept"""
     db = ctx.db
     db.run('DROP ROLE IF EXISTS load_ta, load_tb; CREATE ROLE load_ta LOGIN; CREATE ROLE load_tb LOGIN; GRANT pg_read_all_stats TO load_ta, load_tb; ALTER ROLE load_tb SET sift.rls_scores = on; '
            'CREATE TABLE rt_doc (id int8 PRIMARY KEY, tenant int, grp int, v int8, body text); INSERT INTO rt_doc SELECT id, id % 3, grp, v, body FROM load_base_fact; '
@@ -204,22 +204,29 @@ def tenant_rls_view_col_ddl(ctx):
         admin, ddl_s = ctx.sessions(2)
         admin.ups = {0: 0, 1: 0, 2: 0}
 
+        batch = r' \; '.join
+
+        def increments(w, k, returning=''):
+            updates = (f'UPDATE {t} SET v = v + 1 WHERE id = {k}{returning}' for t in ('rt_doc', 'rt_tbl'))
+            return w.do(batch(('BEGIN', *updates, 'COMMIT')))
+
         def tenant(w, i):
             w.pid
             if i % 4 == 3:
                 k = 3 * ((w.seed * 977 + i * 31) % (N // 3)) + w.tenant
-                out = w.do(f'BEGIN; UPDATE rt_doc SET v = v + 1 WHERE id = {k} RETURNING 1; UPDATE rt_tbl SET v = v + 1 WHERE id = {k} RETURNING 1; COMMIT')
+                out = increments(w, k, ' RETURNING 1')
                 w.ups += out == ['1', '1']
             elif i % 4 == 2:
                 q, guc = RLS_ORACLE[i // 4 % 2]
-                w.ledger += snap_oracle(w, q, guc, ())
+                queries = ('BEGIN ISOLATION LEVEL REPEATABLE READ', local(q, **{guc: 'on'}), SEP, local(q, **{guc: 'off'}), 'COMMIT')
+                w.ledger += halves_differ(w.do(batch(queries)))
             else:
                 out = w.do(RLS_READS[(w.seed + i) % len(RLS_READS)]) or []
                 w.ledger += sum(r.split('|')[0] != str(w.tenant) for r in out)
 
         def write(w, i):
             k = 1 + (i * 2741) % N
-            if w.do(f'BEGIN; UPDATE rt_doc SET v = v + 1 WHERE id = {k}; UPDATE rt_tbl SET v = v + 1 WHERE id = {k}; COMMIT') is not None:
+            if increments(w, k) is not None:
                 w.ups[k % 3] += 1
 
         def ddl(w, i):
@@ -228,7 +235,7 @@ def tenant_rls_view_col_ddl(ctx):
 
         ctx.phase({'t': (ts, tenant)}, 0.4)
         before = [ctx_kb(w) for w in ts], ctx.rss(ts)
-        busy = ctx.phase({'t': (ts, tenant), 'w': ([admin], write), 'd': ([ddl_s], ddl)}, 1.8)
+        busy = ctx.phase({'t': (ts, tenant), 'w': ([admin], write), 'd': ([ddl_s], ddl)}, 5.4)
         after = [ctx_kb(w) for w in ts], ctx.rss(ts)
         want = {t: v0[t] + admin.ups[t] + sum(w.ups for w in ts if w.tenant == t) for t in v0}
         lost = sum(abs(int(s) - want[int(t)]) for q in ('rt_doc', 'rt_tbl') for t, s in (r.split('|') for r in db.run(f'SELECT tenant, sum(v) FROM {q} GROUP BY tenant')))

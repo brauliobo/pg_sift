@@ -534,19 +534,24 @@ sift_tbl_f2_ddl_after(Relation rel, Node *parsetree)
 void
 sift_tbl_f2_ddl_rename_column(Relation rel, const char *oldname, const char *newname)
 {
-	const SiftF2StoreOpts *o = &sift_f2_store_open(rel)->opts;
+	SiftF2StoreOpts opts = {0};
 	Oid			argtypes[3] = {TEXTOID, OIDOID, TEXTOID};
+	bool		changed = false;
 
+	sift_tbl_f2_read_options(rel, &opts, CurrentMemoryContext);
 	for (int i = 0; i < TEXT_OPTS; i++)
 	{
+		const char *value = TEXT_OPT(&opts, i);
 		Datum		args[3];
 
-		if (!sift_tbl_f2_option_names_column(TEXT_OPT(o, i), oldname))
+		if (!sift_tbl_f2_option_names_column(value, oldname))
 			continue;
-		args[0] = CStringGetTextDatum(sift_tbl_f2_options_rename_column(TEXT_OPT(o, i), oldname, newname));
+		args[0] = CStringGetTextDatum(sift_tbl_f2_options_rename_column(value, oldname, newname));
 		args[1] = ObjectIdGetDatum(RelationGetRelid(rel));
 		args[2] = CStringGetTextDatum(text_opts[i].name);
 		write_catalog("UPDATE sift.table_option_values SET value = $1 WHERE rel::pg_catalog.oid = $2 AND name = $3", 3, argtypes, args, SPI_OK_UPDATE);
+		changed = true;
 	}
-	CacheInvalidateRelcacheByRelid(RelationGetRelid(rel));
+	if (changed)
+		CacheInvalidateRelcacheByRelid(RelationGetRelid(rel));
 }

@@ -311,17 +311,21 @@ read_rows(Relation rel, SiftF2StoreOpts *o, MemoryContext cx)
 }
 
 void
-sift_tbl_f2_load_options(Relation rel, SiftF2Store *store, MemoryContext cx)
+sift_tbl_f2_read_options(Relation rel, SiftF2StoreOpts *o, MemoryContext cx)
 {
-	SiftF2StoreOpts *o = &store->opts;
-
 	o->key_order = o->paths = o->compression = o->scope = o->connect = o->preagg = o->sketches = o->skip_index = MemoryContextStrdup(cx, "");
 	o->auto_maint = true;
 	o->vacuum_truncate = true;
 	o->track_changes = true;
+	read_rows(rel, o, cx);
+}
+
+void
+sift_tbl_f2_load_options(Relation rel, SiftF2Store *store, MemoryContext cx)
+{
 	if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP && RelationGetNumberOfBlocks(rel) == 0)
 		sift_tbl_f2_init_layout(rel);
-	read_rows(rel, o, cx);
+	sift_tbl_f2_read_options(rel, &store->opts, cx);
 	sift_tbl_f2_define_leaves(rel, store);
 }
 

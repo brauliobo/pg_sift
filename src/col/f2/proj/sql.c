@@ -303,9 +303,9 @@ sift_proj_defs_rename_column(Relation rel, const char *from, const char *to)
 {
 	SiftProjColumns now;
 	SiftProjColumn *before;
-	ListCell   *lc;
+	List	   *rows;
 
-	if (!is_f2_target(rel))
+	if (!is_f2_target(rel) || (rows = defs_rows(RelationGetRelid(rel))) == NIL)
 		return;
 	now = sift_proj_columns_of_store(rel, sift_f2_store_open(rel));
 	before = palloc(Max(now.n, 1) * sizeof(SiftProjColumn));
@@ -313,9 +313,8 @@ sift_proj_defs_rename_column(Relation rel, const char *from, const char *to)
 	for (int c = 0; c < now.n; c++)
 		if (strcmp(now.col[c].name, to) == 0)
 			before[c].name = from;
-	foreach(lc, defs_rows(RelationGetRelid(rel)))
+	foreach_ptr(DefRow, r, rows)
 	{
-		const DefRow *r = lfirst(lc);
 		SiftProjSpec spec;
 		char		err[128];
 		char		canonical[SIFT_PROJ_SPEC_MAX];
