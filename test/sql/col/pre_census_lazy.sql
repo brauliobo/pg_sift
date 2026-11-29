@@ -1,4 +1,4 @@
--- V6 plans a top-N walk, a point lookup and a grouped aggregate without folding the legacy pre-aggregate census or reading it from the shared ring.
+-- Sift plans a top-N walk, a point lookup and a grouped aggregate without folding the legacy pre-aggregate census or reading it from the shared ring.
 CREATE EXTENSION pg_sift_test CASCADE;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;

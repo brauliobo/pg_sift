@@ -44,7 +44,7 @@ SELECT parity('SELECT count(*), count(amount), count(DISTINCT grp) FROM @T') AS 
 SELECT parity('SELECT day, count(*) FILTER (WHERE flag), sum(qty) FILTER (WHERE qty > 10) FROM @T GROUP BY day') AS filtered;
 SELECT parity('SELECT date_bin(interval ''1 day'', at, timestamptz ''2030-01-01''), count(*) FROM @T GROUP BY 1') AS date_bin;
 SELECT parity('SELECT grp, count(*) FROM @T WHERE grp IN (1, 4, 9) AND qty >= 5 AND amount IS NOT NULL GROUP BY grp') AS in_list_and_null_test;
-SELECT plan_has('SELECT grp, count(*) FROM @T GROUP BY grp', 'Sift Aggregate') AS served_by_agg_v6;
+SELECT plan_has('SELECT grp, count(*) FROM @T GROUP BY grp', 'Sift Aggregate') AS served_by_sift;
 
 UPDATE ut SET qty = qty + 1, amount = amount + 0.25 WHERE id % 7 = 0 AND amount IS NOT NULL;
 UPDATE uh SET qty = qty + 1, amount = amount + 0.25 WHERE id % 7 = 0 AND amount IS NOT NULL;

@@ -12,7 +12,7 @@ SELECT setseed(0.5);
 INSERT INTO oq SELECT i, set_masklen('20.0.0.0'::inet + (random() * 16777215)::int, 8 + (random() * 24)::int), int4range(a, a + 1 + (random() * 50)::int),
 	(random() * 1000000)::numeric(12,2), repeat('x', 100)
 FROM (SELECT i, (random() * 30000000)::int a FROM generate_series(1, 25000) i) s;
-INSERT INTO oq VALUES (100001, NULL, NULL, NULL, 'nulls'), (100002, '2001:db8::1', 'empty', 0, 'v6'), (100003, '2001:db8::/32', '(,)', -1.5, 'v6 net'), (100004, '20.5.7.9/32', '[5,6)', 3.25, 'host');
+INSERT INTO oq VALUES (100001, NULL, NULL, NULL, 'nulls'), (100002, '2001:db8::1', 'empty', 0, 'ipv6'), (100003, '2001:db8::/32', '(,)', -1.5, 'ipv6 net'), (100004, '20.5.7.9/32', '[5,6)', 3.25, 'host');
 VACUUM (FREEZE, ANALYZE) oq;
 CREATE INDEX oq_col ON oq USING sift_col (ip, r, n);
 

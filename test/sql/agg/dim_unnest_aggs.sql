@@ -80,7 +80,7 @@ INSERT INTO cases (q) VALUES
  ('SELECT i.category, count(*) AS n, round(stddev_samp(i.qty * (i.price - i.discount))::numeric, 9) AS sd, round(corr(i.price, i.qty)::numeric, 9) AS c, max(upper(i.category) || o.country_code) AS mx, min(o.total * 2 - o.discount) AS lo,
           variance(o.total) FILTER (WHERE i.qty > 2) AS vf, bool_and(i.price > o.total / 100) AS cheap
    FROM %s o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(category text, qty int, price float8, discount float8) WHERE o.deleted_at IS NULL GROUP BY i.category ORDER BY i.category');
-SELECT n, answer('du_h', q) = answer('du_i', q) AS same, ran('du_i', q) AS v6 FROM cases ORDER BY n;
+SELECT n, answer('du_h', q) = answer('du_i', q) AS same, ran('du_i', q) AS uses_agg FROM cases ORDER BY n;
 
 DROP TABLE du_h, du_i, du_tenants, du_vals, du_nums, cases CASCADE;
 DROP FUNCTION answer(text, text), ran(text, text);

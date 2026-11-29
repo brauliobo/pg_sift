@@ -1,4 +1,4 @@
--- The live Format 2.0 v6 operators held to the heap and to the plan they must take (every query runs with sift.enable_agg on and off: the sorted rows hash equal, and the plan with it on carries
+-- The live Format 2.0 Sift operators held to the heap and to the plan they must take (every query runs with sift.enable_agg on and off: the sorted rows hash equal, and the plan with it on carries
 -- the node named): the partitions, parts and granules a top-N leaves unopened over a partitioned index, and the top-N, window, stream and fused arms of a pipeline (parameter arrays and
 -- generic plans, ties, offsets, time zones, row level security, rescans, read only transactions, cursors). Each line is one check and must be true.
 CREATE EXTENSION pg_sift_test CASCADE;

@@ -123,16 +123,16 @@ END $$;
 
 CREATE FUNCTION same_serial(q text, mode text) RETURNS boolean LANGUAGE sql SET max_parallel_workers_per_gather = 0 AS $$ SELECT same(q, mode) $$;
 
--- expect v6: the plan has the node `must` reading the table `tbl`, and no index; expect refused: it has no `must` (and the rows are the twin's all the same)
+-- expect agg: the plan has the node `must` reading the table `tbl`, and no index; expect refused: it has no `must` (and the rows are the twin's all the same)
 CREATE FUNCTION cell(q text, mode text, expect text, must text, tbl text, par boolean) RETURNS SETOF boolean LANGUAGE plpgsql AS $$
 DECLARE plan text := plan_of(q); plan_ok boolean; rows_ok boolean;
 BEGIN
-	IF expect = 'v6' THEN
+	IF expect = 'agg' THEN
 		plan_ok := plan LIKE '%' || must || '%' AND plan LIKE '%Table: ' || tbl || E'\n%' AND plan NOT LIKE '%Index:%';
 	ELSE
 		plan_ok := plan NOT LIKE '%' || must || '%';
 	END IF;
-	IF par AND expect = 'v6' THEN plan_ok := plan_ok AND plan LIKE '%Workers Planned%' AND launched(q) > 0; END IF;
+	IF par AND expect = 'agg' THEN plan_ok := plan_ok AND plan LIKE '%Workers Planned%' AND launched(q) > 0; END IF;
 	rows_ok := same(q, mode);
 	IF par THEN rows_ok := rows_ok AND same_serial(q, mode); END IF;
 	RETURN NEXT plan_ok;
@@ -194,7 +194,7 @@ CREATE FUNCTION fill(phase text, parallel_pass boolean) RETURNS void LANGUAGE sq
 	INSERT INTO matrix
 	SELECT phase, o.ord, t.ord, o.op, t.ty, e.expect, c.r[1], c.r[2]
 	FROM ops o CROSS JOIN types t,
-		LATERAL (SELECT CASE WHEN t.ty = ANY(o.refuses) THEN 'refused' ELSE 'v6' END AS expect) e,
+		LATERAL (SELECT CASE WHEN t.ty = ANY(o.refuses) THEN 'refused' ELSE 'agg' END AS expect) e,
 		LATERAL (SELECT CASE WHEN t.ty = 'numeric' THEN o.mode WHEN o.mode = 'n' THEN 'u' WHEN o.mode = 'ov' THEN 'o' ELSE o.mode END AS mode) m,
 		LATERAL (SELECT array_agg(x) AS r FROM cell(replace(replace(replace(o.q, '@C', CASE WHEN t.ty = 'int' THEN o.ic ELSE t.c END), '@V', t.v1), '@W', t.v2), m.mode, e.expect,
 			CASE WHEN t.ty = 'int' THEN coalesce(o.imust, o.must) ELSE o.must END, o.tbl, o.par) x) c
@@ -216,8 +216,8 @@ SELECT sift.table_maintain('ft') IS NOT NULL AS maintained;
 ANALYZE ft;
 SELECT fill_all('maintained');
 
-\echo == the matrix: per operator, the cells served by the sift_table (v6) and refused to the stock plan, over int and the five wide types, in both phases
-SELECT op, count(*) FILTER (WHERE expect = 'v6') AS served, count(*) FILTER (WHERE expect = 'refused') AS refused, bool_and(plan_ok) AS plan_ok, bool_and(rows_ok) AS rows_ok
+\echo == the matrix: per operator, the cells served by the sift_table (agg) and refused to the stock plan, over int and the five wide types, in both phases
+SELECT op, count(*) FILTER (WHERE expect = 'agg') AS served, count(*) FILTER (WHERE expect = 'refused') AS refused, bool_and(plan_ok) AS plan_ok, bool_and(rows_ok) AS rows_ok
 FROM matrix GROUP BY ord, op ORDER BY ord;
 \echo == the matrix by type ("FAIL" marks a cell whose plan or rows are not the expected)
 SELECT op, coalesce(min(CASE WHEN ty = 'int' THEN CASE WHEN plan_ok AND rows_ok THEN expect ELSE 'FAIL ' || expect END END), 'n/a') AS "int",

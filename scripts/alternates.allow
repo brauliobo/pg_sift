@@ -123,7 +123,7 @@ test/expected/agg/partial_index_1.out	33b7a1fbb9d5fa58aca5ec63aea3a9edfa0e958e	1
 test/expected/agg/partial_index_1.out	38327ccd089607e70f461e2dc9a905c4e1b0b61c	17	path                   | t    | t    | [{"k": 0, "count": 1430}, {"k": 1, "coun
 test/expected/agg/plan/tables_1.out	a1de4d3fcc0ea5fe62a6f71958da8515d3e1bd6e	19	Lookup Joins: ANY_subquery (subquery) (semi)
 test/expected/agg/plan/tables_1.out	e27dc9de096ede2f9088587ed6eb69289afab2e5	19	plan                  | result_rows | vs_normal_plan
-test/expected/agg/plan_inval_1.out	6ab53ce63347db3f14ccc55c1976a1c74635a77f	17	json map key     | v6 same
+test/expected/agg/plan_inval_1.out	cc4291731ad24fd99ca85e6cab630162386ada92	17	answer | agg same
 test/expected/agg/preserved_where_1.out	1620e547ae2fe412ad843d6cd7e06295e86c80a1	17	t      | t        |           0
 test/expected/agg/raw_value_children_1.out	1f21d12106ba3b329111872ee90eea29f789855a	17	int out of range | t    | t    | 22003 integer out of range
 test/expected/agg/raw_value_children_1.out	2353af1f3580ca0f26d0af68254ac3453f5275e8	17	union all, filter, key | t    | t    | [{"k": 0, "n": 1554, "category": "low"},
@@ -206,8 +206,8 @@ test/expected/agg/subplan_lut_1.out	e78e16e5116dbe6668acd8776b984acc39b99fc0	19	
 test/expected/agg/subplan_lut_1.out	eb43e0d6f621cf781fd23135e374e6bb88037161	19	before_drop
 test/expected/agg/subplan_lut_1.out	ee208c932140974d0cdcc51cf2166c3d5dc84436	19	nested_subplan
 test/expected/agg/subplan_lut_1.out	fb4b779dbfb651256a43e667dc8449c760f00be8	19	plan          | result_rows | vs_normal_plan
-test/expected/agg/table_full_parity_1.out	28776f0623101487414cdd9ed3f0ac057cfefd0c	17	min/max                             | v6      | n/a     | v6      | v6      | v
 test/expected/agg/table_full_parity_1.out	c2739b03e980c09c7e3fecc52d3cd74232a3dd87	17	min/max                             |     10 |       0 | t       | t
+test/expected/agg/table_full_parity_1.out	d0d6398705dd71ed5a7d790b4d6f2a0d5c886136	17	min/max                             | agg     | n/a     | agg     | agg     | a
 test/expected/agg/table_full_parity_1.out	d15865cf509f7f96b3707558d2832ac85f19c58b	17	404 |      404 | t
 test/expected/agg/table_text_match_1.out	ae4aa099ef364b58cd7b14a7c1e3281ea1eb5d52	17	no_match|none|0
 test/expected/agg/table_text_match_1.out	c282bd9fdc1442888671e390eb4d21bbca0ba028	17	rare|none|0

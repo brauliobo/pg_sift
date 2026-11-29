@@ -619,7 +619,7 @@ CREATE FUNCTION same(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE a text; b text; plan text; engine text := 'native';
 BEGIN
 	FOR plan IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN engine := 'v6'; END IF;
+		IF plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN engine := 'agg'; END IF;
 	END LOOP;
 	EXECUTE 'SELECT coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''') FROM (' || q || ') x' INTO a;
 	EXECUTE 'SELECT coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''') FROM (' || regexp_replace(q, '\msp\M', 'sph', 'g') || ') x' INTO b;
@@ -628,19 +628,19 @@ END $$;
 SELECT same('SELECT k % 7, count(*), sum(v) FROM sp GROUP BY 1') AS all_partitions;
  all_partitions 
 ----------------
- v6 same
+ agg same
 (1 row)
 
 SELECT same('SELECT tag, count(*), sum(v), min(id), max(id) FROM sp WHERE v > 10 GROUP BY tag') AS filtered;
  filtered 
 ----------
- v6 same
+ agg same
 (1 row)
 
 SELECT same('SELECT count(*), sum(v) FROM sp WHERE k BETWEEN 1000 AND 1999') AS pruned_to_100;
  pruned_to_100 
 ---------------
- v6 same
+ agg same
 (1 row)
 
 SELECT same('SELECT count(*), sum(v) FROM sp WHERE k = 4242') AS one_partition;
@@ -650,9 +650,9 @@ SELECT same('SELECT count(*), sum(v) FROM sp WHERE k = 4242') AS one_partition;
 (1 row)
 
 SELECT same('SELECT count(*), sum(v) FROM sp') AS total;
-  total  
----------
- v6 same
+  total   
+----------
+ agg same
 (1 row)
 
 SELECT pg_size_pretty(sum(total_bytes)) AS sift_memory, sum(total_bytes) < 64 * 1024 * 1024 AS under_budget

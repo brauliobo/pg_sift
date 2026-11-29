@@ -25,7 +25,7 @@ CREATE FUNCTION same(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE a text; b text; plan text; engine text := 'native';
 BEGIN
 	FOR plan IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN engine := 'v6'; END IF;
+		IF plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN engine := 'agg'; END IF;
 	END LOOP;
 	EXECUTE 'SELECT coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''') FROM (' || q || ') x' INTO a;
 	EXECUTE 'SELECT coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''') FROM (' || regexp_replace(regexp_replace(q, '\mic\M', 'ih', 'g'), '\mit\M', 'ih', 'g') || ') x' INTO b;
@@ -48,6 +48,7 @@ BEGIN
 	RETURN QUERY SELECT 'total', same(format('SELECT count(*), sum(v), max(at) FROM %s', rel));
 END $$;
 
+\x on
 SELECT * FROM checks('ic', true);
 SELECT * FROM checks('it', false);
 SET sift.test_col_rel_inval = on;

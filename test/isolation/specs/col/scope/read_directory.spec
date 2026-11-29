@@ -34,7 +34,7 @@ setup
 {
 	INSERT INTO iso_sd SELECT 6000 + g, 1 + (g * 31) % 200, 1, 'y' FROM generate_series(1, 300) g;
 
-	CREATE FUNCTION iso_sd_q(gate int, OUT agree bool, OUT v6 bool) LANGUAGE plpgsql AS $$
+	CREATE FUNCTION iso_sd_q(gate int, OUT agree bool, OUT uses_agg bool) LANGUAGE plpgsql AS $$
 	DECLARE
 		a text;
 		b text;
@@ -46,7 +46,7 @@ setup
 		EXECUTE 'SELECT count(*) || '':'' || sum(v) FROM iso_sd s WHERE sift.in_scope(''iso_sd_idx''::regclass, ''group_id'', s.dim_a_id, 3)' INTO a;
 		PERFORM set_config('sift.test_col_open_gate', '0', true);
 		EXECUTE 'EXPLAIN (COSTS OFF, TIMING OFF, SUMMARY OFF, ANALYZE, FORMAT JSON) SELECT count(*), sum(v) FROM iso_sd s WHERE sift.in_scope(''iso_sd_idx''::regclass, ''group_id'', s.dim_a_id, 3)' INTO p;
-		v6 := p ~ '"Custom Plan Provider": "Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)"';
+		uses_agg := p ~ '"Custom Plan Provider": "Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)"';
 		PERFORM set_config('sift.enable_agg', 'off', true);
 		EXECUTE 'SELECT count(*) || '':'' || sum(v) FROM iso_sd s WHERE s.dim_a_id IN (SELECT dim_a_id FROM iso_sd_pairs WHERE group_id = 3)' INTO b;
 		agree := a = b;
@@ -62,7 +62,7 @@ teardown
 session s1
 setup		{ SET sift.test_create_format1 = off; }
 step s1b	{ BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM iso_sd; }
-step s1q	{ SELECT agree, v6 FROM iso_sd_q(7003); }
+step s1q	{ SELECT agree, uses_agg FROM iso_sd_q(7003); }
 step s1c	{ COMMIT; }
 
 session s2

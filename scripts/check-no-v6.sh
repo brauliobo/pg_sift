@@ -23,15 +23,12 @@ if [[ ${1:-} == --selftest ]]; then
 fi
 
 cd "$(dirname "$0")/.."
-# Remove these exclusions when EXPLAIN Commit 3 lands on 6.0 with the renamed fixtures.
-pending_explain=(':!test/sql/' ':!test/expected/' ':!test/isolation/' ':!scripts/alternates.allow')
 violations=$(
 	{
 		LC_ALL=C git grep --no-color -IinzE 'v6|aggkern6' -- . \
 			':!CHANGELOG.md' ':!docs/releases/' ':!bench/baselines/' ':!bench/test/records_samples/' \
-			':!test/fuzz/regress/' ':!scripts/focus/' ':!scripts/moved-sources.tsv' \
-			':!scripts/check-path-redundancy.py' ':!scripts/check-no-v6.sh' \
-			"${pending_explain[@]}" || [[ $? == 1 ]]
+			':!scripts/focus/' ':!scripts/moved-sources.tsv' \
+			':!scripts/check-path-redundancy.py' ':!scripts/check-no-v6.sh' || [[ $? == 1 ]]
 	} | hits
 )
 

@@ -94,7 +94,7 @@ INSERT INTO cases VALUES
 	('distinct of the partitions over a full join', 'SELECT DISTINCT d.kind, f.k FROM @P f FULL JOIN pd d ON d.id = f.k');
 
 SELECT name, parity(q) AS same_as_heap FROM cases ORDER BY name;
-SELECT name, plan_has(q, CASE name WHEN 'distinct on' THEN 'Custom Scan (Sift Distinct On)' ELSE 'Custom Scan (Sift Aggregate)' END) AS served_by_agg_v6 FROM cases ORDER BY name;
+SELECT name, plan_has(q, CASE name WHEN 'distinct on' THEN 'Custom Scan (Sift Distinct On)' ELSE 'Custom Scan (Sift Aggregate)' END) AS served_by_sift FROM cases ORDER BY name;
 SELECT name, plan_has(q, 'Partitions Considered: ') AS reads_the_partitions FROM cases WHERE q LIKE '%@P%' AND name <> 'distinct on' ORDER BY name;
 
 DROP TABLE cases, pf, ph, pc, pch, pd, pdup, pd2;

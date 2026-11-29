@@ -20,10 +20,10 @@ SELECT i, i % 50, 'k' || i % 5, date '2025-01-01' + i % 6, i % 7, i % 5, i % 3, 
 FROM generate_series(1, 3000) i;
 CREATE INDEX events_col ON events USING sift_col (id, parent_id, kind, ts, a, b, c, d, doc) WITH (paths = 'doc.metrics.* float8, doc.parts[]{cat text, score float8}');
 -- a dimension with four key columns and seventeen value columns
-CREATE TABLE dd (id int NOT NULL, a int NOT NULL, b int NOT NULL, c int NOT NULL, d int NOT NULL, v1 int NOT NULL, v2 int NOT NULL, v3 int NOT NULL, v4 int NOT NULL, v5 int NOT NULL, v6 int NOT NULL, v7 int NOT NULL, v8 int NOT NULL, v9 int NOT NULL, v10 int NOT NULL, v11 int NOT NULL, v12 int NOT NULL, v13 int NOT NULL, v14 int NOT NULL, v15 int NOT NULL, v16 int NOT NULL, v17 int NOT NULL) WITH (autovacuum_enabled = false);
+CREATE TABLE dd (id int NOT NULL, a int NOT NULL, b int NOT NULL, c int NOT NULL, d int NOT NULL, val1 int NOT NULL, val2 int NOT NULL, val3 int NOT NULL, val4 int NOT NULL, val5 int NOT NULL, val6 int NOT NULL, val7 int NOT NULL, val8 int NOT NULL, val9 int NOT NULL, val10 int NOT NULL, val11 int NOT NULL, val12 int NOT NULL, val13 int NOT NULL, val14 int NOT NULL, val15 int NOT NULL, val16 int NOT NULL, val17 int NOT NULL) WITH (autovacuum_enabled = false);
 INSERT INTO dd SELECT i, i % 7, i % 5, i % 3, i % 2, i, i + 1, i + 2, i + 3, i + 4, i + 5, i + 6, i + 7, i + 8, i + 9, i + 10, i + 11, i + 12, i + 13, i + 14, i + 15, i + 16 FROM generate_series(0, 49) i;
 -- the unique index on the key and the first ORDER BY column leaves no tie to a first-row lookup
-CREATE UNIQUE INDEX dd_first ON dd (a, b, v2);
+CREATE UNIQUE INDEX dd_first ON dd (a, b, val2);
 -- seventeen integer columns: 136 pairs of them, each a value combination of its own
 CREATE TABLE wide (kind text, c1 int, c2 int, c3 int, c4 int, c5 int, c6 int, c7 int, c8 int, c9 int, c10 int, c11 int, c12 int, c13 int, c14 int, c15 int, c16 int, c17 int) WITH (autovacuum_enabled = false);
 INSERT INTO wide SELECT 'k' || i % 5, i % 2, i % 3, i % 5, i % 7, i % 11, i % 13, i % 17, i % 19, i % 23, i % 29, i % 31, i % 37, i % 41, i % 43, i % 47, i % 53, i % 59 FROM generate_series(1, 3000) i;
@@ -61,17 +61,17 @@ CREATE FUNCTION shape(kind text, n int) RETURNS text LANGUAGE sql AS $$
 				           FROM events e CROSS JOIN LATERAL jsonb_to_recordset(e.doc['parts']) o(cat text, score float8) GROUP BY e.id, e.parent_id, o.cat$q$, j), ' UNION ALL '))
 		 FROM generate_series(1, n) j)
 	WHEN 'joins' THEN
-		(SELECT format('SELECT %s, count(*) FROM events e %s GROUP BY 1', 'd1.v1 % 3', string_agg(format('JOIN dd d%s ON d%s.id = e.parent_id', j, j), ' ') ) FROM generate_series(1, n) j)
+		(SELECT format('SELECT %s, count(*) FROM events e %s GROUP BY 1', 'd1.val1 % 3', string_agg(format('JOIN dd d%s ON d%s.id = e.parent_id', j, j), ' ') ) FROM generate_series(1, n) j)
 	WHEN 'combos' THEN
 		(SELECT format('SELECT kind, %s FROM wide GROUP BY kind', string_agg(format('sum(c%s * c%s) AS s%s_%s', i, j, i, j), ', ' ORDER BY i, j))
 		 FROM (SELECT i, j FROM generate_series(1, 17) i, generate_series(1, 17) j WHERE i < j ORDER BY i, j LIMIT n) p)
 	WHEN 'first_order_cols' THEN
-		(SELECT format('SELECT d.v1 %% 3, count(*) FROM events e LEFT JOIN LATERAL (SELECT x.v1 FROM dd x WHERE x.a = e.a AND x.b = e.b ORDER BY %s LIMIT 1) d ON true GROUP BY 1',
-				string_agg('x.' || k, ', ')) FROM unnest((ARRAY['v2', 'c', 'd', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v9'])[1:n]) k)
+		(SELECT format('SELECT d.val1 %% 3, count(*) FROM events e LEFT JOIN LATERAL (SELECT x.val1 FROM dd x WHERE x.a = e.a AND x.b = e.b ORDER BY %s LIMIT 1) d ON true GROUP BY 1',
+				string_agg('x.' || k, ', ')) FROM unnest((ARRAY['val2', 'c', 'd', 'val3', 'val4', 'val5', 'val6', 'val7', 'val8', 'val9'])[1:n]) k)
 	WHEN 'join_keys' THEN
-		(SELECT format('SELECT d.v1 %% 3, count(*) FROM events e JOIN dd d ON %s GROUP BY 1', string_agg(format('d.%s = e.%s', k, k), ' AND ')) FROM unnest((ARRAY['a', 'b', 'c', 'd'])[1:n]) k)
+		(SELECT format('SELECT d.val1 %% 3, count(*) FROM events e JOIN dd d ON %s GROUP BY 1', string_agg(format('d.%s = e.%s', k, k), ' AND ')) FROM unnest((ARRAY['a', 'b', 'c', 'd'])[1:n]) k)
 	WHEN 'join_cols' THEN
-		(SELECT format('SELECT e.kind, sum(%s) FROM events e JOIN dd d ON d.id = e.parent_id GROUP BY 1', string_agg(format('d.v%s', j), ' + ')) FROM generate_series(1, n) j)
+		(SELECT format('SELECT e.kind, sum(%s) FROM events e JOIN dd d ON d.id = e.parent_id GROUP BY 1', string_agg(format('d.val%s', j), ' + ')) FROM generate_series(1, n) j)
 	WHEN 'float_ops' THEN
 		(SELECT format('SELECT kind, sum(%s) FROM events GROUP BY kind', 'a::float8' || string_agg(' + 1.5', '')) FROM generate_series(1, n - 1) j)
 	WHEN 'rows_shared' THEN
@@ -83,7 +83,7 @@ CREATE FUNCTION shape(kind text, n int) RETURNS text LANGUAGE sql AS $$
 	END
 $$;
 
--- width and the default of the legacy engine (combos: the 8 expressions Sift Aggregate computes, SIFT_V6_MAX_DERIVE); Sift Aggregate holds its own widths (src/agg/engine.h),
+-- width and the default for derived expressions; Sift Aggregate holds its own widths (src/agg/engine.h),
 -- so a row says what it does at and one past that default
 CREATE TABLE widths (kind text, dflt int);
 INSERT INTO widths VALUES

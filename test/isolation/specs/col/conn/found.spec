@@ -7,7 +7,7 @@ setup
 	SET sift.test_create_format1 = on;
 	CREATE EXTENSION IF NOT EXISTS pg_sift;
 	CREATE EXTENSION IF NOT EXISTS pg_sift_test;
-	CREATE FUNCTION iso_found_run(q text, OUT same boolean, OUT v6 boolean)
+	CREATE FUNCTION iso_found_run(q text, OUT same boolean, OUT uses_agg boolean)
 	LANGUAGE plpgsql AS $$
 	DECLARE
 		p jsonb;
@@ -21,7 +21,7 @@ setup
 		EXECUTE 'SELECT coalesce(json_agg(t)::text, '''') FROM (' || q || ') t' INTO b;
 		SET LOCAL sift.enable_agg = on;
 		same := a = b;
-		v6 := p::text ~ '"Custom Plan Provider": "Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)"';
+		uses_agg := p::text ~ '"Custom Plan Provider": "Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)"';
 	END $$;
 	CREATE TABLE iso_f_dim (id int PRIMARY KEY, label text, note int) WITH (autovacuum_enabled = off);
 	INSERT INTO iso_f_dim SELECT i, 'l' || i, 0 FROM generate_series(1, 200) i;

@@ -165,7 +165,7 @@ RESET parallel_setup_cost;
 RESET parallel_tuple_cost;
 RESET min_parallel_table_scan_size;
 
--- The V6 table bridge reads the match set of the BM25 index on Format 2 virtual TIDs.
+-- The Sift table bridge reads the match set of the BM25 index on Format 2 virtual TIDs.
 SET sift.test_create_format1 = off;
 CREATE TABLE cs_t (id serial, store int, status text, amount int, placed date, memo text) USING sift_table;
 RESET sift.test_create_format1;

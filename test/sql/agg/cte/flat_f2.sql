@@ -14,7 +14,7 @@ CREATE FUNCTION plan_shape(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; p text := '';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP p := p || l || E'\n'; END LOOP;
-	RETURN concat_ws(' ', CASE WHEN p ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'v6' END, CASE WHEN p ~ 'CTE Scan' THEN 'cte-scan' END, CASE WHEN p ~ 'SubPlan' THEN 'subplan' END, CASE WHEN p ~ 'Seq Scan' THEN 'seqscan' END);
+	RETURN concat_ws(' ', CASE WHEN p ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'agg' END, CASE WHEN p ~ 'CTE Scan' THEN 'cte-scan' END, CASE WHEN p ~ 'SubPlan' THEN 'subplan' END, CASE WHEN p ~ 'Seq Scan' THEN 'seqscan' END);
 END $$;
 
 SELECT q.name, plan_shape(q.sql) AS shape

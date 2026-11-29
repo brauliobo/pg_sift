@@ -51,7 +51,7 @@ INSERT INTO cases (q) VALUES
  ('SELECT g, count(*) FILTER (WHERE n < 5), count(*) FILTER (WHERE n > 5), sum(n) FROM %s GROUP BY g'),
  ('SELECT g, count(*) FILTER (WHERE w > 5), max(w) FROM %s GROUP BY g'),
  ('SELECT t, count(*) FILTER (WHERE n <> 3), sum(id) FILTER (WHERE w < 20) FROM %s GROUP BY t');
-SELECT n, answer('zh', q) = answer('zi', q) AS index_agrees, answer('zh', q) = answer('zt', q) AS table_agrees, ran('zi', q) AS index_v6 FROM cases ORDER BY n;
+SELECT n, answer('zh', q) = answer('zi', q) AS index_agrees, answer('zh', q) = answer('zt', q) AS table_agrees, ran('zi', q) AS index_agg FROM cases ORDER BY n;
 
 DROP TABLE cases, zh, zi, zt;
 DROP FUNCTION answer(text, text), ran(text, text);

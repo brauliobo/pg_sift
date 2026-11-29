@@ -104,9 +104,9 @@ SELECT parity('SELECT grp, count(*) FROM @T WHERE grp IN (1, 4, 9) AND qty >= 5 
  t
 (1 row)
 
-SELECT plan_has('SELECT grp, count(*) FROM @T GROUP BY grp', 'Sift Aggregate') AS served_by_agg_v6;
- served_by_agg_v6 
-------------------
+SELECT plan_has('SELECT grp, count(*) FROM @T GROUP BY grp', 'Sift Aggregate') AS served_by_sift;
+ served_by_sift 
+----------------
  t
 (1 row)
 

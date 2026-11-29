@@ -76,7 +76,7 @@ INSERT INTO dl_q (preds, heapwhere) VALUES
  ('0:lt:', 's < '''' COLLATE "C"'),
  ('0:ge:', 's >= '''' COLLATE "C"'),
  ('0:ge:zzzzz', 's >= ''zzzzz'' COLLATE "C"'),
- ('1:ge:v5;1:lt:v6', 't >= ''v5'' COLLATE "C" AND t < ''v6'' COLLATE "C"'),
+ ('1:ge:v5;1:lt:v5~', 't >= ''v5'' COLLATE "C" AND t < ''v5~'' COLLATE "C"'),
  ('0:prefix:commonprefix_1;1:prefix:v1', 'starts_with(s, ''commonprefix_1'') AND starts_with(t, ''v1'')');
 
 CREATE FUNCTION dl_round() RETURNS SETOF text LANGUAGE sql AS $$ SELECT dl_cmp('dl_idx', preds, heapwhere) FROM dl_q ORDER BY n $$;

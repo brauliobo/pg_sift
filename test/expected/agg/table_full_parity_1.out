@@ -124,16 +124,16 @@ BEGIN
 	RETURN x = y;
 END $$;
 CREATE FUNCTION same_serial(q text, mode text) RETURNS boolean LANGUAGE sql SET max_parallel_workers_per_gather = 0 AS $$ SELECT same(q, mode) $$;
--- expect v6: the plan has the node `must` reading the table `tbl`, and no index; expect refused: it has no `must` (and the rows are the twin's all the same)
+-- expect agg: the plan has the node `must` reading the table `tbl`, and no index; expect refused: it has no `must` (and the rows are the twin's all the same)
 CREATE FUNCTION cell(q text, mode text, expect text, must text, tbl text, par boolean) RETURNS SETOF boolean LANGUAGE plpgsql AS $$
 DECLARE plan text := plan_of(q); plan_ok boolean; rows_ok boolean;
 BEGIN
-	IF expect = 'v6' THEN
+	IF expect = 'agg' THEN
 		plan_ok := plan LIKE '%' || must || '%' AND plan LIKE '%Table: ' || tbl || E'\n%' AND plan NOT LIKE '%Index:%';
 	ELSE
 		plan_ok := plan NOT LIKE '%' || must || '%';
 	END IF;
-	IF par AND expect = 'v6' THEN plan_ok := plan_ok AND plan LIKE '%Workers Planned%' AND launched(q) > 0; END IF;
+	IF par AND expect = 'agg' THEN plan_ok := plan_ok AND plan LIKE '%Workers Planned%' AND launched(q) > 0; END IF;
 	rows_ok := same(q, mode);
 	IF par THEN rows_ok := rows_ok AND same_serial(q, mode); END IF;
 	RETURN NEXT plan_ok;
@@ -191,7 +191,7 @@ CREATE FUNCTION fill(phase text, parallel_pass boolean) RETURNS void LANGUAGE sq
 	INSERT INTO matrix
 	SELECT phase, o.ord, t.ord, o.op, t.ty, e.expect, c.r[1], c.r[2]
 	FROM ops o CROSS JOIN types t,
-		LATERAL (SELECT CASE WHEN t.ty = ANY(o.refuses) THEN 'refused' ELSE 'v6' END AS expect) e,
+		LATERAL (SELECT CASE WHEN t.ty = ANY(o.refuses) THEN 'refused' ELSE 'agg' END AS expect) e,
 		LATERAL (SELECT CASE WHEN t.ty = 'numeric' THEN o.mode WHEN o.mode = 'n' THEN 'u' WHEN o.mode = 'ov' THEN 'o' ELSE o.mode END AS mode) m,
 		LATERAL (SELECT array_agg(x) AS r FROM cell(replace(replace(replace(o.q, '@C', CASE WHEN t.ty = 'int' THEN o.ic ELSE t.c END), '@V', t.v1), '@W', t.v2), m.mode, e.expect,
 			CASE WHEN t.ty = 'int' THEN coalesce(o.imust, o.must) ELSE o.must END, o.tbl, o.par) x) c
@@ -225,9 +225,9 @@ SELECT fill_all('maintained');
  
 (1 row)
 
-\echo == the matrix: per operator, the cells served by the sift_table (v6) and refused to the stock plan, over int and the five wide types, in both phases
-== the matrix: per operator, the cells served by the sift_table (v6) and refused to the stock plan, over int and the five wide types, in both phases
-SELECT op, count(*) FILTER (WHERE expect = 'v6') AS served, count(*) FILTER (WHERE expect = 'refused') AS refused, bool_and(plan_ok) AS plan_ok, bool_and(rows_ok) AS rows_ok
+\echo == the matrix: per operator, the cells served by the sift_table (agg) and refused to the stock plan, over int and the five wide types, in both phases
+== the matrix: per operator, the cells served by the sift_table (agg) and refused to the stock plan, over int and the five wide types, in both phases
+SELECT op, count(*) FILTER (WHERE expect = 'agg') AS served, count(*) FILTER (WHERE expect = 'refused') AS refused, bool_and(plan_ok) AS plan_ok, bool_and(rows_ok) AS rows_ok
 FROM matrix GROUP BY ord, op ORDER BY ord;
                  op                  | served | refused | plan_ok | rows_ok 
 -------------------------------------+--------+---------+---------+---------
@@ -278,40 +278,40 @@ SELECT op, coalesce(min(CASE WHEN ty = 'int' THEN CASE WHEN plan_ok AND rows_ok 
 FROM matrix GROUP BY ord, op ORDER BY ord;
                  op                  |   int   |  uuid   | numeric | char(n) |  bytea  |  name   
 -------------------------------------+---------+---------+---------+---------+---------+---------
- group key                           | v6      | v6      | v6      | v6      | v6      | v6
- count distinct                      | v6      | v6      | v6      | v6      | v6      | v6
- qual =                              | v6      | v6      | v6      | v6      | v6      | v6
- qual IN                             | v6      | v6      | v6      | v6      | v6      | v6
- qual IS NULL                        | n/a     | v6      | v6      | v6      | v6      | v6
- min/max                             | v6      | n/a     | v6      | v6      | n/a     | v6
- group key (edge rows)               | v6      | v6      | v6      | v6      | v6      | v6
- count distinct (edge rows)          | v6      | v6      | v6      | v6      | v6      | v6
- qual = (edge rows)                  | v6      | v6      | v6      | v6      | v6      | v6
- parallel group key                  | v6      | refused | refused | refused | refused | refused
- parallel count distinct             | v6      | v6      | v6      | refused | refused | refused
- top-n                               | v6      | v6      | v6      | v6      | v6      | v6
- top-n desc offset                   | v6      | v6      | v6      | v6      | v6      | v6
- rows (payload)                      | v6      | v6      | v6      | v6      | v6      | v6
- rows (key)                          | v6      | v6      | v6      | v6      | v6      | v6
- stream                              | v6      | refused | refused | refused | refused | refused
- window key                          | v6      | refused | refused | refused | refused | refused
- window payload                      | v6      | v6      | v6      | v6      | v6      | v6
- distinct on                         | v6      | refused | refused | refused | refused | refused
- unnest                              | v6      | refused | refused | refused | refused | refused
- sip key                             | v6      | refused | refused | refused | refused | refused
- sip fact qual                       | v6      | v6      | v6      | v6      | v6      | v6
- star key                            | v6      | v6      | v6      | v6      | v6      | v6
- star fact qual                      | v6      | v6      | v6      | v6      | v6      | v6
- sip semi (IN)                       | v6      | v6      | v6      | v6      | v6      | v6
- sip semi (EXISTS)                   | v6      | v6      | v6      | v6      | v6      | v6
+ group key                           | agg     | agg     | agg     | agg     | agg     | agg
+ count distinct                      | agg     | agg     | agg     | agg     | agg     | agg
+ qual =                              | agg     | agg     | agg     | agg     | agg     | agg
+ qual IN                             | agg     | agg     | agg     | agg     | agg     | agg
+ qual IS NULL                        | n/a     | agg     | agg     | agg     | agg     | agg
+ min/max                             | agg     | n/a     | agg     | agg     | n/a     | agg
+ group key (edge rows)               | agg     | agg     | agg     | agg     | agg     | agg
+ count distinct (edge rows)          | agg     | agg     | agg     | agg     | agg     | agg
+ qual = (edge rows)                  | agg     | agg     | agg     | agg     | agg     | agg
+ parallel group key                  | agg     | refused | refused | refused | refused | refused
+ parallel count distinct             | agg     | agg     | agg     | refused | refused | refused
+ top-n                               | agg     | agg     | agg     | agg     | agg     | agg
+ top-n desc offset                   | agg     | agg     | agg     | agg     | agg     | agg
+ rows (payload)                      | agg     | agg     | agg     | agg     | agg     | agg
+ rows (key)                          | agg     | agg     | agg     | agg     | agg     | agg
+ stream                              | agg     | refused | refused | refused | refused | refused
+ window key                          | agg     | refused | refused | refused | refused | refused
+ window payload                      | agg     | agg     | agg     | agg     | agg     | agg
+ distinct on                         | agg     | refused | refused | refused | refused | refused
+ unnest                              | agg     | refused | refused | refused | refused | refused
+ sip key                             | agg     | refused | refused | refused | refused | refused
+ sip fact qual                       | agg     | agg     | agg     | agg     | agg     | agg
+ star key                            | agg     | agg     | agg     | agg     | agg     | agg
+ star fact qual                      | agg     | agg     | agg     | agg     | agg     | agg
+ sip semi (IN)                       | agg     | agg     | agg     | agg     | agg     | agg
+ sip semi (EXISTS)                   | agg     | agg     | agg     | agg     | agg     | agg
  sip anti (NOT EXISTS)               | refused | refused | refused | refused | refused | refused
- partitioned key                     | v6      | v6      | v6      | v6      | v6      | v6
- partitioned count distinct          | v6      | v6      | v6      | v6      | v6      | v6
- partitioned qual =                  | v6      | v6      | v6      | v6      | v6      | v6
- parallel partitioned key            | v6      | refused | refused | refused | refused | refused
- parallel partitioned count distinct | v6      | v6      | v6      | refused | refused | refused
- parallel mixed key                  | v6      | refused | refused | refused | refused | refused
- parallel mixed count distinct       | v6      | refused | refused | refused | refused | refused
+ partitioned key                     | agg     | agg     | agg     | agg     | agg     | agg
+ partitioned count distinct          | agg     | agg     | agg     | agg     | agg     | agg
+ partitioned qual =                  | agg     | agg     | agg     | agg     | agg     | agg
+ parallel partitioned key            | agg     | refused | refused | refused | refused | refused
+ parallel partitioned count distinct | agg     | agg     | agg     | refused | refused | refused
+ parallel mixed key                  | agg     | refused | refused | refused | refused | refused
+ parallel mixed count distinct       | agg     | refused | refused | refused | refused | refused
 (34 rows)
 
 SELECT count(*) AS cells, count(*) FILTER (WHERE plan_ok AND rows_ok) AS cells_ok, bool_and(plan_ok AND rows_ok) AS all_cells_ok FROM matrix;
