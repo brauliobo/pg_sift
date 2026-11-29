@@ -539,7 +539,7 @@ compact_chunks(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, co
 
 /* What the plan of the partition rewrites of the parts the compaction left (the level-1 parts of a bulk insert, the parts of the last level that a small budget wrote one granule each): the groups as it makes them, each in one commit */
 static void
-compact_planned(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand, FullTransactionId oldest_fx, uint64 *rewrite_left)
+compact_planned(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand, const SiftPartDesc *before, int nbefore, FullTransactionId oldest_fx, uint64 *rewrite_left)
 {
 	SiftPartitionEntry e;
 	int			np,
@@ -550,7 +550,7 @@ compact_planned(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand
 	if (!sift_manifest_find_entry(rel, cand->part_id, cand->key_lo, &e))
 		return;
 	parts = sift_manifest_read_parts(rel, &e, &np);
-	groups = sift_compact_plan_rewrites(parts, np, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1), &ngroups);
+	groups = sift_compact_plan_rewrites(parts, np, before, nbefore, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1), &ngroups);
 	for (int k = 0; k < ngroups && *rewrite_left > 0; k++)
 	{
 		uint64		written = compact_group(rel, store, &e, groups[k].gens, groups[k].n, groups[k].join, oldest_fx);
@@ -598,7 +598,7 @@ settle_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *can
 	}
 	if (ngens > 0)
 		compact_chunks(rel, store, &e, parts, np, gens, ngens, oldest_fx, rewrite_left);
-	compact_planned(rel, store, &e, oldest_fx, rewrite_left);
+	compact_planned(rel, store, &e, parts, np, oldest_fx, rewrite_left);
 	if ((e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 		(void) sift_col_delta_gc(rel, e.part_id, e.key_lo, oldest_fx);
 }

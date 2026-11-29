@@ -188,7 +188,6 @@ typedef struct Sink
 	bool		bounds_hold;
 	FullTransactionId horizon;
 	bool		folding;		/* the compaction folds column-delta records: its outputs stay as written, joining them left the chain unfolded */
-	bool		wrote[2];
 	int			open[2];		/* the output of each side that is still under the floor (its place in out), or -1 */
 	SiftPreaggShare preagg[2];	/* the cubes of the outputs of each side */
 	SiftRowBuf *rb[2];
@@ -239,14 +238,14 @@ join_open(Sink *s, int side, const SiftPartDesc *d)
 	return done;
 }
 
-/* At the last level a budget cut and its remainder are runs of the same compaction, even if either compresses to a small part. */
+/* At the last level, a budget cut is consolidated even if it compresses to a small part. */
 static void
 sink_flush(Sink *s, int side, bool whole)
 {
 	MemoryContext scratch = sift_mem_allocset_create(s->cx, "sift compact output");
 	MemoryContext old = MemoryContextSwitchTo(scratch);
 	uint32		flags = (!s->split || !s->cut->tier ? 0 : side ? SIFT_PART_FLAG_TIME_COLD : SIFT_PART_FLAG_TIME_HOT) |
-		((whole || s->wrote[side]) && s->level + 1 >= SIFT_MAX_PART_LEVEL ? SIFT_PART_FLAG_BUILT : 0);
+		(whole && s->level + 1 >= SIFT_MAX_PART_LEVEL ? SIFT_PART_FLAG_BUILT : 0);
 	SiftPartDesc d = write_side(s->rel, s->part_id, s->level, s->rb[side], s->spec, s->dm, flags, s->adopt, &s->preagg[side], s->res);
 	Size		freed = s->rb[side]->mem_bytes;
 
@@ -263,7 +262,6 @@ sink_flush(Sink *s, int side, bool whole)
 		s->out[s->nout++] = d;
 		s->open[side] = d.nbytes < SIFT_COMPACT_FLOOR_BYTES ? s->nout - 1 : -1;
 	}
-	s->wrote[side] = true;
 	sift_rowbuf_free(s->rb[side]);
 	old = MemoryContextSwitchTo(s->cx);
 	s->rb[side] = sift_rowbuf_new(s->spec);
