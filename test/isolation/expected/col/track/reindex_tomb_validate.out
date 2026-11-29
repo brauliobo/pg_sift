@@ -1,0 +1,49 @@
+Parsed test spec with 4 sessions
+
+starting permutation: glock rconc wupd gunlock1 wrb gunlock2 cheap cfree cchecked cverify
+step glock: SELECT pg_advisory_lock(7904), pg_advisory_lock(7910);
+pg_advisory_lock|pg_advisory_lock
+----------------+----------------
+                |                
+(1 row)
+
+step rconc: REINDEX INDEX CONCURRENTLY iso_rtv_x; <waiting ...>
+step wupd: UPDATE iso_rtv SET v = 110 WHERE id = 1;
+step gunlock1: SELECT pg_advisory_unlock(7904);
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step wrb: BEGIN; UPDATE iso_rtv SET v = 210 WHERE id = 1; DELETE FROM iso_rtv WHERE id = 2; ROLLBACK;
+step gunlock2: SELECT pg_advisory_unlock(7910);
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step rconc: <... completed>
+step cheap: SET LOCAL sift.enable_agg = off; SELECT count(*), sum(v) FROM iso_rtv;
+count|sum
+-----+---
+    3|160
+(1 row)
+
+step cfree: SET LOCAL enable_seqscan = off; SET LOCAL enable_indexscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL sift.enable_agg = on; SET LOCAL sift.test_no_heapfree = off; SELECT count(*), sum(v) FROM iso_rtv;
+count|sum
+-----+---
+    3|160
+(1 row)
+
+step cchecked: SET LOCAL enable_seqscan = off; SET LOCAL enable_indexscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL sift.enable_agg = on; SET LOCAL sift.test_no_heapfree = on; SELECT count(*), sum(v) FROM iso_rtv;
+count|sum
+-----+---
+    3|160
+(1 row)
+
+step cverify: SELECT sift.col_verify('iso_rtv_x', true);
+col_verify
+----------
+          
+(1 row)
+

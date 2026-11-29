@@ -86,8 +86,10 @@ bulkdelete_index(void *arg)
 	/*
 	 * The tombstones of the entries removed go last, whatever the order of the directory: a reader that took the log and then the liveness of an entry that is now
 	 * cleared sees the tombstone or the clear bit, never neither. An index that left service while the segments were walked is not read again before its rebuild: the walk ends there.
+	 * The validation pass of a concurrent build (report_progress) only collects the TIDs already in the index (its callback records every TID it receives and never deletes):
+	 * tombstones are not index entries, and passing a tombstone's TID to it would let validation skip a live row that was never indexed.
 	 */
-	for (int i = 0; i < snap->nsegs && !out; i++)
+	for (int i = 0; i < snap->nsegs && !out && !bd->info->report_progress; i++)
 		if (snap->segs[i].kind == SIFT_SEG_TOMB && ops->bulkdelete_tomb)
 			ops->bulkdelete_tomb(index, &snap->segs[i], caller_callback, bd, stats);
 	/* The heap marks pages all-visible only after this returns: a scan that reads the map after that finds the version moved (sift_vis_begin) */
