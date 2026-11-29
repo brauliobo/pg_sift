@@ -285,6 +285,7 @@ UPDATE parent SET region = (region + 1) % 100 WHERE id % 13 = 0;
 SELECT * FROM report('parent written');
 
 -- the child written: a child of a parent that had none, a child moved to another parent, a key made NULL, rows deleted
+-- With workers eligible, the parent scan can load the children with v < 5 by their index after the writes.
 INSERT INTO child SELECT 300000 + i, 20001 + i % 500, i % 50, date '2026-12-01', true FROM generate_series(1, 2000) i;
 UPDATE child SET parent_id = 5 WHERE id % 61 = 0;
 UPDATE child SET parent_id = NULL WHERE id % 71 = 0;

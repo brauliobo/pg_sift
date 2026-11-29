@@ -364,6 +364,7 @@ SELECT * FROM report('parent written');
 (16 rows)
 
 -- the child written: a child of a parent that had none, a child moved to another parent, a key made NULL, rows deleted
+-- With workers eligible, the parent scan can load the children with v < 5 by their index after the writes.
 INSERT INTO child SELECT 300000 + i, 20001 + i % 500, i % 50, date '2026-12-01', true FROM generate_series(1, 2000) i;
 UPDATE child SET parent_id = 5 WHERE id % 61 = 0;
 UPDATE child SET parent_id = NULL WHERE id % 71 = 0;
@@ -385,7 +386,7 @@ SELECT * FROM report('child written');
  child written |       2 | left_join_flagged_recent_sum_by_region | t            | child
  child written |       2 | left_join_high_or_missing_by_region    | t            | child
  child written |       2 | left_join_orphans_by_flag              | t            | child
- child written |       2 | left_join_small_values_by_region       | t            | child
+ child written |       2 | left_join_small_values_by_region       | t            | parent
  child written |       2 | left_join_top_parents_by_children      | t            | child
 (16 rows)
 
@@ -411,7 +412,7 @@ SELECT * FROM report('own rows');
  own rows |       2 | left_join_flagged_recent_sum_by_region | t            | child
  own rows |       2 | left_join_high_or_missing_by_region    | t            | child
  own rows |       2 | left_join_orphans_by_flag              | t            | child
- own rows |       2 | left_join_small_values_by_region       | t            | child
+ own rows |       2 | left_join_small_values_by_region       | t            | parent
  own rows |       2 | left_join_top_parents_by_children      | t            | child
 (16 rows)
 
