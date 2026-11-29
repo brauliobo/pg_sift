@@ -124,7 +124,7 @@ CASES = [
          setup=tbl("b1t") + heap("b1h"), drop=drops("b1t", "b1h"), settings=Z1),
     Case("write_f2_update_all", "B", 2, "zero", 8, ("update b2_{s} set amount = amount + 1, payload = payload || 'u', doc = jsonb_set(doc, '{k}', to_jsonb((id % 64)::int))",),
          setup=tbl("b2"), drop=drops("b2"), settings=Z1),
-    Case("write_f2_delete_bulk", "B", 2, "zero", 8, ("delete from b3t_{s} where k_lo < 4", "delete from b3h_{s} where k_lo < 4"), setup=tbl("b3t") + heap("b3h"),
+    Case("write_f2_delete_bulk", "B", 2, "zero", 8, ("delete from b3t_{s} where k_lo < 4", "delete from b3h_{s} where k_lo < 4"), setup=tbl("b3t") + heap("b3h") + "analyze b3h_{s};",
          drop=drops("b3t", "b3h"), settings=Z1),
     Case("write_f2_col_delta_churn", "B", 2, "zero", 8, ("@updates",), setup=tbl("b4", "alter table b4_{s} add primary key (id);"), drop=drops("b4"), settings=Z1),
     Case("maint_f2_col_vacuum_dead", "C", 2, "zero", 12, ("vacuum c1_{s}",), setup=heap("c1", "delete from c1_{s} where k_lo < 2;"), drop=drops("c1"),
@@ -564,6 +564,7 @@ def run_cleanup(env, ctl, c, ns):
 
 
 AV_XIDS = 120000
+AV_SCOPE = re.compile(r"^autovacuum worker \[\d+\] LOG:\s+SIFTMEM_SCOPE name=\S+ peak=\d+ budget=(\d+)", re.MULTILINE)
 
 
 def run_av(av_env, c, ns, log):
@@ -585,12 +586,13 @@ def run_av(av_env, c, ns, log):
     rss, tmp = sampler.single * 1024, temp_bytes(ctl) - tb0
     with open(log, "rb") as f:
         f.seek(offset)
-        scopes = [int(m.group(1)) for m in re.finditer(r"SIFTMEM_SCOPE name=\S+ peak=\d+ budget=(\d+)", f.read().decode(errors="replace"))]
-    over = [b for b in scopes if b > AV_BUDGET]
+        scopes = [int(b) for b in AV_SCOPE.findall(f.read().decode(errors="replace"))]
     if rss > AV_RSS_CAP:
         fails.append(f"av_rss={mb(rss)}>{mb(AV_RSS_CAP)}")
-    if over:
-        fails.append(f"scope_budget={mb(max(over))}!={mb(AV_BUDGET)}")
+    if not scopes:
+        fails.append("no autovacuum worker scopes logged")
+    elif max(scopes) != AV_BUDGET:
+        fails.append(f"scope_budget={mb(max(scopes))}!={mb(AV_BUDGET)}")
     if tmp:
         fails.append(f"temp_bytes={tmp}>0")
     if leftovers(ctl):
@@ -642,7 +644,8 @@ def run(args):
     cases, dump_dir = rows_of(args.only), args.dir or tempfile.mkdtemp(prefix="prod-gate-", dir=os.environ.get("SIFT_TMP"))
     admin = Ctl(env)
     pm = postmaster(admin)
-    lanes = [x for x in lanes_of(cases, max(1, min(LANES, len(cases)))) if x]
+    concurrent_cases = [c for c in cases if c.kind != "disk"]
+    lanes = lanes_of(concurrent_cases, max(1, min(LANES, len(concurrent_cases))))
     dbs = [f"pvg{i}" for i in range(len(lanes))]
     for db in dbs:
         script(env, f"drop database if exists {db} with (force);")
@@ -668,6 +671,8 @@ def run(args):
     with concurrent.futures.ThreadPoolExecutor(len(lanes)) as ex:
         for f in [ex.submit(run_lane, lane, e) for lane, e in zip(lanes, envs)]:
             f.result()
+    # VACUUM and extent reclamation need the horizon after each churn, without other gate sessions taking snapshots.
+    run_lane([c for c in cases if c.kind == "disk"], envs[0])
     rows = [cells_of(results[c.name]) for c in cases]
     print("GATE_HEADER " + row_text(HEADER))
     for r in rows:
@@ -687,6 +692,9 @@ def run(args):
 
 
 def selftest():
+    log = ("client backend [1] LOG:  SIFTMEM_SCOPE name=f2_bulkdelete peak=0 budget=67108864 checks=1\n"
+           "autovacuum worker [2] LOG:  SIFTMEM_SCOPE name=f2_bulkdelete peak=0 budget=2097152 checks=1\n")
+    assert AV_SCOPE.findall(log) == ["2097152"]
     c = Case("x", "C", 2, "zero", 12, ())
     ns = [32768, 65536, 131072]
     flat = [Trial(5 * MIB, 2 * MIB, 0, 0, 1.0), Trial(5 * MIB, 2 * MIB, 0, 0, 2.0), Trial(5.2 * MIB, 2 * MIB, 0, 0, 4.2)]
@@ -742,7 +750,7 @@ def main():
     ap.add_argument("--dir")
     ap.add_argument("--av-host")
     ap.add_argument("--av-port", type=int)
-    ap.add_argument("--av-log")
+    ap.add_argument("--av-log", help="autovacuum node log (log_line_prefix = '%%b [%%p] ')")
     ap.add_argument("--no-rss", action="store_true")
     args = ap.parse_args()
     if args.cmd == "list":

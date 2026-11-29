@@ -61,7 +61,6 @@ recs_open_batch(SiftColDeltaRecs *it, const uint8 *rec, const SiftColDeltaEntryH
 	it->ncols = h->ncols;
 	it->prev_ord = h->row_ordinal;
 	it->prev_tid = tid_of(h);
-	it->strs = false;
 	for (int k = 0; k < it->ncols; k++)
 	{
 		SiftColDeltaColHdr ch;
@@ -73,7 +72,6 @@ recs_open_batch(SiftColDeltaRecs *it, const uint8 *rec, const SiftColDeltaEntryH
 		it->prev_i[k] = 0;
 		it->prev_s[k] = NULL;
 		it->prev_slen[k] = 0;
-		it->strs |= SIFT_CDCOL_KIND(ch.flags) == SIFT_CELL_STR && (ch.flags & SIFT_CDCOL_IS_NULL) == 0;
 	}
 	it->rows_end = rec + h->rec_bytes;
 	return p;
@@ -152,7 +150,7 @@ recs_row(SiftColDeltaRecs *it, const uint8 **rec, SiftColDeltaEntryHdr *h)
 	}
 	it->rows = p;
 	it->left--;
-	if (it->hdrs_only && !it->strs)
+	if (it->hdrs_only)
 	{
 		*h = it->bh;
 		h->flags &= (uint8) ~SIFT_CDENT_FLAG_BATCH;

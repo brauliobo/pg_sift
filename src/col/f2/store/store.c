@@ -613,13 +613,6 @@ sift_f2_store_pack_row(Relation rel, SiftF2Store *store, MemoryContext row_cx, c
 	sift_row_key(&store->spec, cells, ((uint64) ItemPointerGetBlockNumber(tid) << 16) | ItemPointerGetOffsetNumber(tid), key);
 }
 
-void
-sift_f2_store_pack_key(Relation rel, SiftF2Store *store, MemoryContext row_cx, const ItemPointerData *tid, const Datum *values, const bool *isnull, SiftCell *cells, uint8 *key)
-{
-	pack_columns(rel, store, row_cx, values, isnull, false, cells);
-	sift_row_key(&store->spec, cells, ((uint64) ItemPointerGetBlockNumber(tid) << 16) | ItemPointerGetOffsetNumber(tid), key);
-}
-
 SiftCellKind
 sift_f2_kind_of_attribute(Form_pg_attribute att)
 {

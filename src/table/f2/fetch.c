@@ -371,13 +371,19 @@ tx_fetch_for(Relation rel)
 }
 
 bool
-sift_tbl_f2_tuple_fetch_row_version(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot)
+sift_tbl_f2_fetch_row(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot)
 {
 	SiftTblF2Fetch *f = tx_fetch_for(rel);
-	bool		found;
 
 	sift_col_delta_scan_reset(f->delta);
-	found = fetch_one(f, sift_tbl_tid_pack(tid), snapshot, slot);
+	return fetch_one(f, sift_tbl_tid_pack(tid), snapshot, slot);
+}
+
+bool
+sift_tbl_f2_tuple_fetch_row_version(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot)
+{
+	bool		found = sift_tbl_f2_fetch_row(rel, tid, snapshot, slot);
+
 	if (found)
 		ExecMaterializeSlot(slot);
 	return found;

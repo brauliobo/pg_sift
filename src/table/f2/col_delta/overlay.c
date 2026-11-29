@@ -9,6 +9,7 @@
 #include "utils/memutils.h"
 
 #include "core/cachebudget.h"
+#include "core/cmp.h"
 #include "core/host.h"
 #include "core/memtrack.h"
 #include "table/f2/col_delta/batch_enc.h"
@@ -40,6 +41,24 @@ collected_cmp(const void *a, const void *b)
 
 	return c != 0 ? c : x->seq < y->seq ? -1 : x->seq > y->seq;
 }
+
+static void
+collected_sort_cmp(Collected *v, size_t n)
+{
+	qsort(v, n, sizeof(Collected), collected_cmp);
+}
+
+static inline int64
+collected_key(const Collected *x)
+{
+	uint32		cell = ((uint32) (x->p.attnum - INT16_MIN) << 16) | x->p.row_ordinal;
+
+	return (int64) ((uint64) x->granule << 32 | cell) ^ PG_INT64_MIN;
+}
+
+#define COLLECTED_ZERO(x) ((int64) 0)
+#define COLLECTED_SEQ(x) ((x)->seq)
+SIFT_DEFINE_RADIX_SORT(collected_sort, Collected, collected_key, COLLECTED_ZERO, COLLECTED_SEQ, palloc, pfree, collected_sort_cmp)
 
 static bool
 same_cell(const Collected *a, const Collected *b)
@@ -165,7 +184,13 @@ static void
 collect_batch_row(SiftColDeltaCollector *c, const SiftColDeltaRecs *recs, const SiftColDeltaEntryHdr *h)
 {
 	for (int k = 0; k < h->ncols; k++)
-		sift_col_delta_recs_patch(recs, k, &collect_slot(c, h)->p);
+	{
+		Collected  *e = collect_slot(c, h);
+
+		sift_col_delta_recs_patch(recs, k, &e->p);
+		if (is_string(&e->p))
+			e->p.val.s = collector_keep(c, e->p.val.s, e->p.vlen);
+	}
 	collect_done(c, h);
 }
 
@@ -243,7 +268,7 @@ latest_only(Collected *v, int n)
 	int			kept = 0;
 
 	if (!collected_sorted(v, n))
-		qsort(v, n, sizeof(Collected), collected_cmp);
+		collected_sort(v, n);
 	for (int i = 0; i < n; i++)
 	{
 		if (kept > 0 && same_cell(&v[kept - 1], &v[i]))
