@@ -32,16 +32,20 @@ CREATE INDEX parents_col ON parents USING sift_col (id, name) WITH (key_columns 
 CREATE TABLE events (id int PRIMARY KEY, parent_id int NOT NULL, skew_id int NOT NULL, ts date NOT NULL, kind text NOT NULL, amount float8 NOT NULL, qty int NOT NULL,
 	deleted_at timestamptz, doc jsonb NOT NULL, memo text NOT NULL) WITH (autovacuum_enabled = false);
 -- parent_id is flat; skew_id is log-uniform (parent 1 owns about one row in six); amount is a multiple of 0.25 (sums are exact), the metric m_a one decimal (sums round)
-INSERT INTO events SELECT i, 1 + (i::bigint * 7919) % :np, floor(power(:np + 1.0, (i * 0.6180339887498949) % 1.0))::int,
-	date '2024-01-01' + (hashint4(i + :seed) & 1023) % 730, 'cat_' || chr(97 + i % 4), 1 + (i % 17) + 0.25 * (i % 4), 1 + i % 9, CASE WHEN i % 37 = 0 THEN now() END,
-	jsonb_build_object(
+-- The document repeats every 300 rows (LCM of its moduli). Construct each value once, including on servers that discard type metadata after every lookup.
+WITH docs AS MATERIALIZED (
+	SELECT i AS slot, jsonb_build_object(
 		'parts', jsonb_build_array(
 			jsonb_build_object('kind', 'cat_' || chr(97 + i % 4), 'sub', 'catg_' || chr(97 + i % 6), 'dir_a', CASE WHEN i % 3 = 0 THEN 'neg' ELSE 'pos' END, 'score', 1 + (i * 3) % 10),
 			jsonb_build_object('kind', 'cat_' || chr(97 + (i + 1) % 4), 'sub', 'catg_' || chr(97 + (i + 2) % 6), 'dir_a', CASE WHEN i % 5 = 0 THEN 'neg' ELSE 'pos' END, 'score', 1 + (i * 7) % 10)),
-		'metrics', jsonb_build_object('m_a', ((i * 13) % 100) / 10.0, 'catg_a', 1 + (i * 3) % 10, 'catg_b', 1 + (i * 5) % 10)),
+		'metrics', jsonb_build_object('m_a', ((i * 13) % 100) / 10.0, 'catg_a', 1 + (i * 3) % 10, 'catg_b', 1 + (i * 5) % 10)) AS doc
+	FROM generate_series(0, 299) i
+)
+INSERT INTO events SELECT i, 1 + (i::bigint * 7919) % :np, floor(power(:np + 1.0, (i * 0.6180339887498949) % 1.0))::int,
+	date '2024-01-01' + (hashint4(i + :seed) & 1023) % 730, 'cat_' || chr(97 + i % 4), 1 + (i % 17) + 0.25 * (i % 4), 1 + i % 9, CASE WHEN i % 37 = 0 THEN now() END, doc,
 	(ARRAY['cable', 'wire', 'plug', 'adapter', 'switch', 'panel', 'socket', 'fuse'])[1 + i % 8] || ' ' || (ARRAY['cable', 'wire', 'plug', 'adapter', 'switch', 'panel', 'socket', 'fuse'])[1 + (i * 3 + 1) % 8]
 		|| ' ' || (ARRAY['relay', 'cord', 'clamp', 'bolt', 'valve'])[1 + (i * 7) % 5]
-	FROM generate_series(1, :n) i;
+	FROM generate_series(1, :n) i JOIN docs ON slot = i % 300 ORDER BY i;
 CREATE INDEX events_parent ON events (parent_id, ts, deleted_at);
 CREATE INDEX events_skew ON events (skew_id, ts, deleted_at);
 CREATE INDEX events_col ON events USING sift_col (id, parent_id, skew_id, ts, kind, amount, qty, deleted_at, doc)
@@ -127,14 +131,17 @@ INSERT INTO sf_region SELECT r, 'tier_' || chr(97 + r % 3), r % 5 <> 0 FROM gene
 CREATE TABLE sf_events (id int PRIMARY KEY, prod_id int NOT NULL, reg_id int NOT NULL, day date NOT NULL, status text NOT NULL, url text NOT NULL, amount float8 NOT NULL, qty int NOT NULL,
 	metric numeric(12,2) NOT NULL, doc jsonb, body text NOT NULL, pad text NOT NULL) WITH (autovacuum_enabled = false);
 ALTER TABLE sf_events ALTER COLUMN pad SET STORAGE PLAIN;
+WITH docs AS MATERIALIZED (
+	SELECT i AS slot, CASE WHEN i % 50 = 0 THEN NULL ELSE jsonb_build_object('channel', 'ch_' || i % 5, 'score', 1 + (i * 3) % 10, 'flag', CASE WHEN i % 4 = 0 THEN 'ok' ELSE 'no' END,
+		'items', jsonb_build_array(jsonb_build_object('kind', 'k_' || i % 3, 'score', 1 + (i * 7) % 10), jsonb_build_object('kind', 'k_' || (i + 1) % 3, 'score', 1 + (i * 5) % 10))) END AS doc
+	FROM generate_series(0, 299) i
+)
 INSERT INTO sf_events SELECT i, 1 + (hashint4(i + :seed) & 2147483647) % 512, 1 + (hashint4(i * 3 + :seed) & 2147483647) % 64, date '2024-01-01' + (hashint4(i + :seed + 11) & 1023) % 730,
 	'st_' || chr(97 + i % 8), CASE WHEN i % 12 = 0 THEN 'https://google.example/q/' ELSE 'https://example.com/p/' END || floor(power(4000.0, (i * 0.6180339887498949) % 1.0))::int,
-	1 + (i % 17) + 0.25 * (i % 4), 1 + i % 9, ((i * 13) % 1000) / 10.0,
-	CASE WHEN i % 50 = 0 THEN NULL ELSE jsonb_build_object('channel', 'ch_' || i % 5, 'score', 1 + (i * 3) % 10, 'flag', CASE WHEN i % 4 = 0 THEN 'ok' ELSE 'no' END,
-		'items', jsonb_build_array(jsonb_build_object('kind', 'k_' || i % 3, 'score', 1 + (i * 7) % 10), jsonb_build_object('kind', 'k_' || (i + 1) % 3, 'score', 1 + (i * 5) % 10))) END,
+	1 + (i % 17) + 0.25 * (i % 4), 1 + i % 9, ((i * 13) % 1000) / 10.0, doc,
 	'wire' || CASE WHEN i % 5 = 0 THEN ' switch' ELSE '' END || CASE WHEN i % 97 = 0 THEN ' quantum' ELSE '' END || CASE WHEN i % 11 = 0 THEN ' clean cable' ELSE '' END || ' t' || i % 2000,
 	repeat(md5(i::text), 7)
-	FROM generate_series(1, :n) i;
+	FROM generate_series(1, :n) i JOIN docs ON slot = i % 300 ORDER BY i;
 CREATE INDEX sf_events_day_reg ON sf_events (reg_id, day);
 CREATE INDEX sf_events_col ON sf_events USING sift_col (id, prod_id, reg_id, day, status, url, amount, qty, metric, doc)
 	WITH (paths = 'doc.channel text, doc.score float8, doc.flag text, doc.items[]{kind astext, score float8}');

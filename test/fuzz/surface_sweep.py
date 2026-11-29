@@ -458,6 +458,8 @@ def _sweep(a):
 
     def run_batch(ob, name, calls, label_pfx, prelude='', after='', mode='super'):
         nonlocal sess
+        key = (ob['sig'], mode)
+        denied = mode == 'role' and refused_for_role(ob)
         for lab, args in calls:
             stmt = call_sql(ob, name, args)
             text = prelude + wrap(stmt, lab) + after
@@ -472,11 +474,8 @@ def _sweep(a):
                 reset_fixture()
                 continue
             for l, st, state, msg, ctx in classify(lines):
-                if mode == 'role' and refused_for_role(ob):
-                    if state == '42501':
-                        reach[(ob['sig'], mode)] = True
-                elif body_ran(ob, name, args, st, ctx, prelude, after):
-                    reach[(ob['sig'], mode)] = True
+                if not reach.get(key) and (state == '42501' if denied else body_ran(ob, name, args, st, ctx, prelude, after)):
+                    reach[key] = True
                 if st == 'OK':
                     stats['ok'] += 1
                     continue
