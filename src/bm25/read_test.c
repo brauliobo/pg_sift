@@ -11,7 +11,6 @@
 #include "utils/builtins.h"
 
 #include "access/genam.h"
-#include "col/v1/wbuf.h"
 #include "bm25/dict/dict.h"
 #include "core/maint/maint.h"
 #include "bm25/wbuf.h"
@@ -21,6 +20,7 @@
 #include "bm25/prefix.h"
 #include "bm25/eval/eval.h"
 #include "core/inspect.h"
+#include "core/reads.h"
 #include "core/f1/store/store.h"
 
 PG_FUNCTION_INFO_V1(sift_test_read_stats);

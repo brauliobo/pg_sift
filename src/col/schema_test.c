@@ -6,7 +6,6 @@
 #ifdef SIFT_TESTING
 
 #include "col/compress.h"
-#include "col/v1/enc/enc.h"
 #include "col/v1/enc/test_int.h"
 
 static bool

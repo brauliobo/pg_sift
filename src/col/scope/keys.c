@@ -22,7 +22,7 @@
 #include "utils/varlena.h"
 
 #include "col/am.h"
-#include "col/v1/conn/conn.h"
+#include "col/api/predicate.h"
 #include "col/scope/scope.h"
 #include "col/keystore/keystore.h"
 

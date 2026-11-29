@@ -120,7 +120,6 @@ extern PGDLLIMPORT int sift_test_col_open_mutant;	/* a defect in the open units 
 extern PGDLLIMPORT int sift_test_col_open_kb;	/* kB the open units may hold (0 = the first run's) */
 extern PGDLLIMPORT int sift_test_col_open_single;	/* the values of the key that have a range of their own (-1 = as many as the memory of the open units holds) */
 extern PGDLLIMPORT char sift_test_col_open_stats[256];	/* what the last build by open units did */
-extern PGDLLIMPORT bool sift_test_col_no_present;	/* a build writes no presence leaf: the layout of an index made before it */
 extern PGDLLIMPORT int sift_test_col_merge_slices;	/* slices the participants of the last parallel build merged in (0 = one process merged) */
 extern PGDLLIMPORT int sift_test_col_scope_merges;	/* merges of scope segments this session has written */
 extern PGDLLIMPORT int sift_test_col_scope_merge_limit;	/* the merge of scope segments that would be the one after this many stops with an error (0 = no limit) */

@@ -122,6 +122,9 @@ typedef enum SiftColPresent
 } SiftColPresent;
 
 extern uint32 sift_col_present_attrs(Relation index, SiftColPresent which);
+#ifdef SIFT_TESTING
+extern PGDLLIMPORT bool sift_test_col_no_present;	/* a build writes no presence leaf: the layout of an index made before it */
+#endif
 extern bool sift_col_shred_drop_present(SiftColShredAdapter *a, int attno);
 extern SiftColShredAdapter *sift_col_shred_create(MemoryContext mcxt, Relation index, uint32 present);
 /* The same for a paths specification over the first natts attributes of a tuple descriptor (a sift_table's declared paths) */

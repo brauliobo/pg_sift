@@ -8,7 +8,7 @@
 
 #include "storage/relfilelocator.h"
 
-#include "col/v1/enc/enc.h"
+#include "col/api/predicate.h"
 
 /* What names a parsed object of a segment for good (col/dictcache.c): the key bytes are hashed, padding included, so a key is memset first */
 typedef struct DictKey

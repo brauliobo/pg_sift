@@ -22,6 +22,8 @@
 #include "core/host.h"
 
 #include "col/col.h"
+#include "col/api/ident.h"
+#include "col/hll.h"
 #include "col/v1/enc/enc.h"
 
 typedef __int128 SiftCI128 __attribute__((aligned(8)));
@@ -156,11 +158,8 @@ typedef struct SiftCPaggSpec
  * or float leaf, not a date/time/bool, of the same list or the top level)
  */
 extern bool sift_cpagg_dim_ok(const SiftColSchema *s, const SiftColDef *d);
-/* The leaf names of an option that lists columns ('a, b', empty or off for none): sets leaf[c] for each, checked by ok (false: the message bad); s NULL checks the syntax only */
 /* The list of an option that the build may choose ('auto: a, b'): the text after the word, and whether the word is there */
 extern const char *sift_cpagg_auto_list(const char *opt, bool *autolist);
-extern const char *sift_cpagg_leaf_list(const char *opt, const SiftColSchema *s, const char *const *names, bool *leaf,
-										bool (*ok) (const SiftColSchema *, const SiftColDef *), const char *bad);
 extern bool sift_cpagg_meas_ok(const SiftColSchema *s, const SiftColDef *m, const SiftColDef *dim);
 
 /*
@@ -214,19 +213,6 @@ extern const char *sift_cpagg_rows_syntax(const char *opt);
  */
 extern const char *sift_cpagg_calendar_apply(const char *opt, const SiftColSchema *s, const char *const *names, SiftCPaggSpec *spec);
 extern const char *sift_cpagg_calendar_syntax(const char *opt);
-
-/* One leaf of a unit as the writer sees it, in the key domain; key is the segment's code for a dictionary leaf. n: the rows of the unit, the elements of the unit's list for a leaf of one */
-typedef struct SiftCPaggCol
-{
-	const int64 *key;
-	const uint64 *nulls;
-	const uint64 *ovf;
-	uint32		n;
-	bool		ready;					/* key is usable: false for a STR leaf stored inline and for a leaf that was not decoded */
-	bool		ranged;					/* the caller knows the zone: lo and hi bound the keys of the rows that are not NULL (false: not known) */
-	int64		lo,
-				hi;
-} SiftCPaggCol;
 
 /*
  * The spec that builds, over other rows of a unit, the dims and rollups the unit's cube blob and element blob hold (same leaves, measures and calendar grains, no
@@ -440,11 +426,5 @@ typedef struct SiftCDset
 extern int	sift_cdsets_get(const uint8 *blob, uint32 len, int cal, int leaf, int64 cell, SiftCDset *out);
 /* The date leaf and the leaves (ascending, room for ncols of them) a blob holds sets of: their number, or -1 when it is malformed */
 extern int	sift_cdsets_leaves(const SiftColSchema *s, const uint8 *blob, uint32 len, int *cal, int *leaf);
-
-/*
- * The stored sketch of the values of a leaf in a unit, appended to out; false (nothing appended) when the unit has no value or one overflowed (the sketch
- * would miss it), or the leaf has no keys. dict: the segment's dictionary of a text or uuid leaf, whose keys are its codes. The writer and the verifier both build it here.
- */
-extern bool sift_hll_build(const SiftColDef *def, const SiftCPaggCol *c, const SiftCDict *dict, StringInfo out);
 
 #endif							/* SIFT_COL_PREAGG_H */

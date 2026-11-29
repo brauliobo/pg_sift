@@ -50,4 +50,11 @@ extern const char *sift_hll_syntax(const char *opt);
 /* An int2, int4, int8, date, timestamp, timestamptz, text, varchar or uuid column of the top level whose values the unit can hash */
 extern bool sift_hll_leaf_ok(const SiftColSchema *s, const SiftColDef *d);
 
+struct SiftCDict;
+/*
+ * The stored sketch of the values of a leaf in a unit, appended to out; false (nothing appended) when the unit has no value or one overflowed (the sketch
+ * would miss it), or the leaf has no keys. dict: the segment's dictionary of a text or uuid leaf, whose keys are its codes. The writer and the verifier both build it here.
+ */
+extern bool sift_hll_build(const SiftColDef *def, const SiftCPaggCol *c, const struct SiftCDict *dict, StringInfo out);
+
 #endif							/* SIFT_COL_HLL_H */
