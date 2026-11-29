@@ -21,6 +21,7 @@
 #include <unistd.h>
 
 #include "col/shred/shred.h"
+#include "col/v1/enc/enc.h"
 #include "shim.h"
 
 #define MAX_DEPTH 100
