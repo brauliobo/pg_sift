@@ -4,7 +4,7 @@
 #include "postgres.h"
 
 #include "col/am.h"
-#include "col/v1/preagg/preagg.h"
+#include "col/api/ident.h"
 #include "core/range.h"
 
 #define SYNTAX "a list of column names, each with an optional ASC or DESC and NULLS FIRST or NULLS LAST ('group, key' for two)"
@@ -62,7 +62,7 @@ item_parse(const char *start, const char *end, SiftKeyOrderItem *it)
 	}
 	text = pnstrdup(start, end - start);
 	p = text;
-	it->name = sift_cpagg_name_take(&p, "");
+	it->name = sift_ident_take(&p, "");
 	it->flags = (desc ? SIFT_KEY_DESC : 0) | ((nulls_said ? nulls_first : desc) ? SIFT_KEY_NULLS_FIRST : 0);
 	whole = it->name[0] != '\0' && *p == '\0';
 	pfree(text);

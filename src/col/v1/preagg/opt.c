@@ -4,6 +4,7 @@
 
 #include <ctype.h>
 
+#include "col/api/ident.h"
 #include "col/v1/preagg/preagg.h"
 
 /* a scalar leaf of the top level, or of a list of the top level: a list inside a list has no cube */
@@ -45,51 +46,6 @@ sift_cpagg_auto_list(const char *opt, bool *autolist)
 	return p;
 }
 
-/*
- * One name of a list in an option, from *pp up to the first character of stops (or the end); *pp is left on it. Blanks, tabs and newlines around the name go.
- * "A name in double quotes" is taken as written ("" stands for a quote), so a column may be called "Order Date" or "a,b"; any other name is taken as written
- * too, case included: the names of JSON keys are case-sensitive, and the options the build wrote in earlier releases carry the column names as they are.
- */
-char *
-sift_cpagg_name_take(const char **pp, const char *stops)
-{
-	const char *p = *pp;
-	StringInfoData name;
-
-	while (isspace((unsigned char) *p))
-		p++;
-	initStringInfo(&name);
-	if (*p == '"')
-	{
-		const char *open = p++;
-
-		for (; *p != '"' || p[1] == '"'; p++)
-		{
-			if (*p == '\0')
-				ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid list of column names: the quote that opens at \"%s\" is not closed", open)));
-			appendStringInfoChar(&name, *p);
-			p += *p == '"';
-		}
-		for (p++; isspace((unsigned char) *p); p++)
-			;
-		if (*p != '\0' && strchr(stops, *p) == NULL)
-			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid list of column names: \"%s\" follows a quoted name", p)));
-	}
-	else
-	{
-		const char *end;
-
-		for (end = p; *end != '\0' && strchr(stops, *end) == NULL; end++)
-			;
-		for (*pp = end; end > p && isspace((unsigned char) end[-1]); end--)
-			;
-		appendBinaryStringInfo(&name, p, end - p);
-		p = *pp;
-	}
-	*pp = p;
-	return name.data;
-}
-
 /* 'a, b': the names of the leaves an option takes, each one ok(); empty or 'off': none. s NULL: the syntax only. Returns NULL, or why the option is not valid */
 const char *
 sift_cpagg_leaf_list(const char *opt, const SiftColSchema *s, const char *const *names, bool *leaf,
@@ -103,7 +59,7 @@ sift_cpagg_leaf_list(const char *opt, const SiftColSchema *s, const char *const 
 		return NULL;
 	for (;;)
 	{
-		char	   *name = sift_cpagg_name_take(&p, ",");
+		char	   *name = sift_ident_take(&p, ",");
 		int			c = -1;
 
 		if (*name == '\0')
@@ -307,12 +263,12 @@ skip_ws(OptCur *c)
 		c->p++;
 }
 
-/* A name: up to the next delimiter, as sift_cpagg_name_take reads it; empty at the end of the text */
+/* A name: up to the next delimiter, as sift_ident_take reads it; empty at the end of the text */
 static char *
 take_name(OptCur *c)
 {
 	MemoryContext old = MemoryContextSwitchTo(c->names);
-	char	   *name = sift_cpagg_name_take(&c->p, ":,;)");
+	char	   *name = sift_ident_take(&c->p, ":,;)");
 
 	MemoryContextSwitchTo(old);
 	return name;

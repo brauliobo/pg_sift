@@ -21,6 +21,7 @@
 #include "col/v1/gorder/gorder.h"
 #include "col/v1/setsum.h"
 #include "col/v1/seg/seg.h"
+#include "col/api/ident.h"
 #include "col/v1/am.h"
 #include "col/v1/build.h"
 #include "col/am/int.h"
@@ -71,7 +72,7 @@ am_return_walk(const char *opt, SiftColRel *r, TupleDesc desc)
 		return NULL;
 	for (;;)
 	{
-		char	   *name = sift_cpagg_name_take(&p, ",");
+		char	   *name = sift_ident_take(&p, ",");
 		int			a = 0;
 
 		if (*name == '\0')
@@ -155,7 +156,7 @@ row_key_syntax(const char *value)
 {
 	const char *p = value;
 
-	pfree(sift_cpagg_name_take(&p, ",;"));
+	pfree(sift_ident_take(&p, ",;"));
 	return *p == '\0' ? NULL : "a single column: a composite key is not supported";
 }
 
@@ -169,7 +170,7 @@ skip_index_syntax(const char *value)
 
 	while (*p != '\0')
 	{
-		pfree(sift_cpagg_name_take(&p, ":,"));
+		pfree(sift_ident_take(&p, ":,"));
 		if (*p++ != ':')
 			return "an item is 'column: bloom' or 'column: trigram'";
 		while (isspace((unsigned char) *p))
@@ -783,7 +784,7 @@ row_key_unquote(SiftColOptions *o)
 {
 	char	   *text = (char *) o + o->track_changes;
 	const char *p = text;
-	char	   *name = sift_cpagg_name_take(&p, "");
+	char	   *name = sift_ident_take(&p, "");
 
 	strcpy(text, name);
 	pfree(name);
