@@ -15,7 +15,7 @@
 #include "agg/cost/card.h"
 
 PlannerInfo *
-sift_v6_cte_root(PlannerInfo *root, RangeTblEntry *rte)
+sift_agg_cte_root(PlannerInfo *root, RangeTblEntry *rte)
 {
 	PlannerInfo *owner = root;
 	int			ndx = 0;
@@ -64,7 +64,7 @@ const_keys_clause(const RestrictInfo *ri, const Var *v, double *keys)
 		*keys = 1;
 	else if (IsA(c, ScalarArrayOpExpr) && ((const ScalarArrayOpExpr *) c)->useOr && get_oprrest(((const ScalarArrayOpExpr *) c)->opno) == F_EQSEL &&
 			 same_var(linitial(((const ScalarArrayOpExpr *) c)->args), v))
-		*keys = sift_v6_const_array_len(lsecond(((const ScalarArrayOpExpr *) c)->args));
+		*keys = sift_agg_const_array_len(lsecond(((const ScalarArrayOpExpr *) c)->args));
 	else
 		return NULL;
 	return *keys > 0 ? ri->clause : NULL;
@@ -75,7 +75,7 @@ static Expr *
 cte_keys_clause(PlannerInfo *root, RelOptInfo *dim, AttrNumber resno, const Var *fvar, double *keys)
 {
 	RangeTblEntry *rte = dim->reloptkind == RELOPT_BASEREL ? planner_rt_fetch(dim->relid, root) : NULL;
-	PlannerInfo *body = rte != NULL && rte->rtekind == RTE_CTE ? sift_v6_cte_root(root, rte) : NULL;
+	PlannerInfo *body = rte != NULL && rte->rtekind == RTE_CTE ? sift_agg_cte_root(root, rte) : NULL;
 	const TargetEntry *te = body != NULL && !body->parse->setOperations ? get_tle_by_resno(body->parse->targetList, resno) : NULL;
 	const Var  *v = te != NULL ? plain_var((const Node *) te->expr) : NULL;
 
@@ -109,15 +109,15 @@ ndistinct(PlannerInfo *root, const Var *v)
 }
 
 double
-sift_v6_join_key_share(PlannerInfo *root, RelOptInfo *fact, const IndexOptInfo *ix, const Var *fvar, RelOptInfo *dim, const Var *dvar, double *keys)
+sift_agg_join_key_share(PlannerInfo *root, RelOptInfo *fact, const IndexOptInfo *ix, const Var *fvar, RelOptInfo *dim, const Var *dvar, double *keys)
 {
 	Expr	   *clause;
 
 	*keys = 0;
-	if (fvar->varattno != sift_v6_lead_heap_att(ix))
+	if (fvar->varattno != sift_agg_lead_heap_att(ix))
 		return 1.0;
 	if ((clause = cte_keys_clause(root, dim, dvar->varattno, fvar, keys)) != NULL)
 		return clause_selectivity(root, (Node *) clause, fact->relid, JOIN_INNER, NULL);
-	*keys = Max(dim->rows, 1.0) * sift_v6_lookup_keys_guess(root, fact, fvar->varattno, dim);
+	*keys = Max(dim->rows, 1.0) * sift_agg_lookup_keys_guess(root, fact, fvar->varattno, dim);
 	return Min(*keys / Max(ndistinct(root, fvar), 1.0), 1.0);
 }

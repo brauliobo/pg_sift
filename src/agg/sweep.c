@@ -309,7 +309,7 @@ band_group(SiftAggSweep *w, uint32 b)
 	{
 		/* MEM[MEM-AGG-25]: agg transient contexts: the group table of a band of a sweep, deleted when the band has left */
 		w->bcx[b] = sift_mem_allocset_create(w->cx, "sift agg sweep band");
-		w->band[b] = sift_v6_group_new_within(w->spec, w->bcx[b], w->desc, w->band_budget);
+		w->band[b] = sift_agg_group_new_within(w->spec, w->bcx[b], w->desc, w->band_budget);
 	}
 	return w->band[b];
 }
@@ -364,7 +364,7 @@ route(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const 
 			const uint32 b = w->bandof[x * 64 + (uint32) __builtin_ctzll(left[x])];
 
 			take_band(w, left, b, bs->n_raw);
-			sift_v6_group_update(band_group(w, b), &w->sub, keyvec, argvec);
+			sift_agg_group_update(band_group(w, b), &w->sub, keyvec, argvec);
 		}
 }
 
@@ -380,7 +380,7 @@ read_unit(SiftAggSweep *w)
 }
 
 SiftAggSweep *
-sift_v6_sweep_begin(const SiftAggSpec *spec, const SiftAggScanSrc *src, Snapshot snap, SiftAggScanStats *stats, TupleDesc desc, const SiftAggSweepLead *lead)
+sift_agg_sweep_begin(const SiftAggSpec *spec, const SiftAggScanSrc *src, Snapshot snap, SiftAggScanStats *stats, TupleDesc desc, const SiftAggSweepLead *lead)
 {
 	const SiftStoreParOps *par = src->ops->par;
 	MemoryContext cx,
@@ -415,7 +415,7 @@ sift_v6_sweep_begin(const SiftAggSpec *spec, const SiftAggScanSrc *src, Snapshot
 }
 
 SiftAggGroup *
-sift_v6_sweep_next(SiftAggSweep *w)
+sift_agg_sweep_next(SiftAggSweep *w)
 {
 	SIFT_INVARIANT(w->out < 0, "the band of a sweep is handed back before the next");
 	for (;;)
@@ -427,7 +427,7 @@ sift_v6_sweep_next(SiftAggSweep *w)
 			if (w->band[b] == NULL)
 				continue;
 			w->out = b;
-			sift_v6_group_finish(w->band[b]);
+			sift_agg_group_finish(w->band[b]);
 			return w->band[b];
 		}
 		if (w->read == w->n)
@@ -442,15 +442,15 @@ band_free(SiftAggSweep *w, uint32 b)
 	uint64		puts,
 				bytes;
 
-	sift_v6_group_spill_stats(w->band[b], &puts, &bytes);
+	sift_agg_group_spill_stats(w->band[b], &puts, &bytes);
 	w->spills += puts;
-	sift_v6_group_free(w->band[b]);
+	sift_agg_group_free(w->band[b]);
 	MemoryContextDelete(w->bcx[b]);
 	w->band[b] = NULL;
 }
 
 void
-sift_v6_sweep_done(SiftAggSweep *w, SiftAggGroup *g)
+sift_agg_sweep_done(SiftAggSweep *w, SiftAggGroup *g)
 {
 	SIFT_INVARIANT(w->out >= 0 && w->band[w->out] == g, "the band handed back is the one the sweep gave");
 	band_free(w, (uint32) w->out);
@@ -458,25 +458,25 @@ sift_v6_sweep_done(SiftAggSweep *w, SiftAggGroup *g)
 }
 
 double
-sift_v6_sweep_rows(const SiftAggSweep *w)
+sift_agg_sweep_rows(const SiftAggSweep *w)
 {
 	return w->rows;
 }
 
 uint32
-sift_v6_sweep_units(const SiftAggSweep *w)
+sift_agg_sweep_units(const SiftAggSweep *w)
 {
 	return w->read;
 }
 
 uint64
-sift_v6_sweep_spills(const SiftAggSweep *w)
+sift_agg_sweep_spills(const SiftAggSweep *w)
 {
 	return w->spills;
 }
 
 void
-sift_v6_sweep_end(SiftAggSweep *w)
+sift_agg_sweep_end(SiftAggSweep *w)
 {
 	for (uint32 b = 0; b < w->n; b++)
 		if (w->band[b] != NULL)
@@ -486,9 +486,9 @@ sift_v6_sweep_end(SiftAggSweep *w)
 }
 
 bool
-sift_v6_sweep_lead_col(const SiftAggSpec *spec, const SiftAggCol *c, int key, SiftAggSweepLead *lead)
+sift_agg_sweep_lead_col(const SiftAggSpec *spec, const SiftAggCol *c, int key, SiftAggSweepLead *lead)
 {
-	const SiftAggClass cls = sift_v6_class(c->typid);
+	const SiftAggClass cls = sift_agg_class(c->typid);
 
 	if (c->src != SAGG_SRC_ATTR || c->attno <= 0 || c->jleaf != 0 || c->jmember != 0 || c->derive != 0 || c->scale != 0 || (cls != SAGG_C_I32 && cls != SAGG_C_I64))
 		return false;

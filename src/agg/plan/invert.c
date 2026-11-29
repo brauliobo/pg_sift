@@ -101,7 +101,7 @@ invert_of(Query *q, Invert *iv)
 		else
 			iv->prest = lappend(iv->prest, c);
 	}
-	return link != NULL && child_tie(iv, castNode(Query, link->subselect)) && sift_v6_unique_key(rt_fetch(1, q->rtable)->relid, 1, 0, &(int) {iv->pkey->varattno}, NULL);
+	return link != NULL && child_tie(iv, castNode(Query, link->subselect)) && sift_agg_unique_key(rt_fetch(1, q->rtable)->relid, 1, 0, &(int) {iv->pkey->varattno}, NULL);
 }
 
 static Query *

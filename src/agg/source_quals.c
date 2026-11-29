@@ -1,5 +1,5 @@
 /*
- * agg/source_quals.c - the WHERE quals of an operator over a source: the machine's clauses go to the source, the clauses over text narrow its batches (v6_source_quals.h).
+ * agg/source_quals.c - the WHERE quals of an operator over a source: the machine's clauses go to the source, the clauses over text narrow its batches (agg/source_quals.h).
  */
 #include "postgres.h"
 
@@ -28,7 +28,7 @@ text_clause(const Node *clause, Index relid)
 }
 
 bool
-sift_v6_split_quals(MemoryContext cx, PlannerInfo *root, const List *quals, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggSplitQuals *out)
+sift_agg_split_quals(MemoryContext cx, PlannerInfo *root, const List *quals, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggSplitQuals *out)
 {
 	List	   *machine = NIL;
 
@@ -38,14 +38,14 @@ sift_v6_split_quals(MemoryContext cx, PlannerInfo *root, const List *quals, Inde
 		SiftAggInput scratch = *in;
 		SiftAggVexpr probe;
 
-		if (sift_v6_vexpr_quals(cx, list_make1(clause), relid, params, &scratch, &probe))
+		if (sift_agg_vexpr_quals(cx, list_make1(clause), relid, params, &scratch, &probe))
 			machine = lappend(machine, clause);
 		else if (text_clause(clause, relid))
 		{
 			Node	   *batch = copyObject(clause);
 
 			ChangeVarNodes(batch, relid, SIFT_AGG_BQ_RELID, 0);
-			if (root != NULL && !sift_v6_bq_plan_ok(root, in, (Expr *) batch))
+			if (root != NULL && !sift_agg_bq_plan_ok(root, in, (Expr *) batch))
 				return false;
 			out->text = lappend(out->text, batch);
 		}
@@ -53,16 +53,16 @@ sift_v6_split_quals(MemoryContext cx, PlannerInfo *root, const List *quals, Inde
 			return false;
 	}
 	out->has_machine = machine != NIL;
-	return machine == NIL || sift_v6_vexpr_quals(cx, machine, relid, params, in, &out->machine);
+	return machine == NIL || sift_agg_vexpr_quals(cx, machine, relid, params, in, &out->machine);
 }
 
 void
-sift_v6_split_quals_columns(SiftAggInput *in, const SiftAggSplitQuals *sq)
+sift_agg_split_quals_columns(SiftAggInput *in, const SiftAggSplitQuals *sq)
 {
 	foreach_ptr(Node, clause, sq->text)
 		foreach_ptr(Var, v, pull_var_clause(clause, 0))
 		{
-			const int	slot = sift_v6_input_add_text(in, v);
+			const int	slot = sift_agg_input_add_text(in, v);
 
 			SIFT_INVARIANT(slot >= 0, "the source decodes the text columns of its quals");
 		}
@@ -115,7 +115,7 @@ qual_next(SiftAggSource *s, SiftAggBatch *out)
 	for (int i = 0; i < q->in.ncols; i++)
 		q->held[i] = out->col[i];
 	take_rows(q->sel, out);
-	sift_v6_bq_filter(q->bq, q->sel);
+	sift_agg_bq_filter(q->bq, q->sel);
 	memcpy(q->mask, q->sel->mask, sizeof(uint64) * ((out->n + 63) / 64));
 	out->mask = q->mask;
 	return true;
@@ -147,7 +147,7 @@ qual_close(SiftAggSource *s)
 }
 
 SiftAggSource *
-sift_v6_source_over_quals(MemoryContext cx, SiftAggSource *inner, const SiftAggInput *in, const SiftAggSplitQuals *sq)
+sift_agg_source_over_quals(MemoryContext cx, SiftAggSource *inner, const SiftAggInput *in, const SiftAggSplitQuals *sq)
 {
 	QualSource *q = MemoryContextAllocZero(cx, sizeof(QualSource));
 
@@ -156,7 +156,7 @@ sift_v6_source_over_quals(MemoryContext cx, SiftAggSource *inner, const SiftAggI
 	q->inner = inner;
 	q->in = *in;
 	q->sel = MemoryContextAllocAligned(cx, sizeof(SiftBatchSel), 64, MCXT_ALLOC_ZERO);
-	q->bq = sift_v6_bq_open(cx, sq->text, &q->in, held_col, q, NULL);
+	q->bq = sift_agg_bq_open(cx, sq->text, &q->in, held_col, q, NULL);
 	q->src = (SiftAggSource) {.next = qual_next,.skip = inner->skip != NULL ? qual_skip : NULL,.fetch = qual_fetch,.close = qual_close};
 	return &q->src;
 }

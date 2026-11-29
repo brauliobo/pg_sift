@@ -55,7 +55,7 @@ struct SiftAggBq
 static bool
 compile(MemoryContext cx, const List *quals, SiftAggInput *in, SiftAggVexpr *vx)
 {
-	return sift_store_ops_any() && sift_v6_vexpr_quals(cx, quals, SIFT_AGG_BQ_RELID, NULL, in, vx) && in->nmasks == 0 && vx->zone == NULL;
+	return sift_store_ops_any() && sift_agg_vexpr_quals(cx, quals, SIFT_AGG_BQ_RELID, NULL, in, vx) && in->nmasks == 0 && vx->zone == NULL;
 }
 
 /* the machine runs the clause: it has no stable function either (what it reads of the session or the snapshot is not known to a program made with the path), nor a sub-plan or executor parameter (the node's) */
@@ -72,7 +72,7 @@ machine_runs(const SiftAggInput *in, const Expr *clause)
 	SiftAggInput scratch = *in;
 	SiftAggVexpr vx;
 
-	return !contain_mutable_functions((Node *) clause) && !sift_v6_pgexpr_exec((const Node *) clause) && !reads_numeric((Node *) clause, NULL) && compile(CurrentMemoryContext, list_make1((void *) clause), &scratch, &vx);
+	return !contain_mutable_functions((Node *) clause) && !sift_agg_pgexpr_exec((const Node *) clause) && !reads_numeric((Node *) clause, NULL) && compile(CurrentMemoryContext, list_make1((void *) clause), &scratch, &vx);
 }
 
 /* the clause is a text qual of the bytes, and the input decodes its column as strings: the slot of the column in in, else -1 */
@@ -81,28 +81,28 @@ text_slot(SiftAggInput *in, const Expr *clause, SiftTextQual *q)
 {
 	const Var  *column;
 
-	return sift_text_qual_of((const Node *) clause, SIFT_AGG_BQ_RELID, q, &column) ? sift_v6_input_add_text(in, column) : -1;
+	return sift_text_qual_of((const Node *) clause, SIFT_AGG_BQ_RELID, q, &column) ? sift_agg_input_add_text(in, column) : -1;
 }
 
 bool
-sift_v6_bq_plan_ok(PlannerInfo *root, const SiftAggInput *in, const Expr *clause)
+sift_agg_bq_plan_ok(PlannerInfo *root, const SiftAggInput *in, const Expr *clause)
 {
 	SiftAggInput scratch = *in;
 	SiftTextQual q;
 
-	return text_slot(&scratch, clause, &q) >= 0 || machine_runs(in, clause) || sift_v6_pgqual_plan_ok(root, in, clause);
+	return text_slot(&scratch, clause, &q) >= 0 || machine_runs(in, clause) || sift_agg_pgqual_plan_ok(root, in, clause);
 }
 
 int64
-sift_v6_bq_step(const Expr *clause)
+sift_agg_bq_step(const Expr *clause)
 {
 	const Var  *col;
 	SiftTextQual q;
 	const Var  *column;
 	bool		local;
 
-	return sift_v6_pgexpr_exec((const Node *) clause) || sift_text_qual_of((const Node *) clause, SIFT_AGG_BQ_RELID, &q, &column) ? 0 :
-		sift_v6_calendar_step((const Node *) clause, SIFT_AGG_BQ_RELID, &col, &local);
+	return sift_agg_pgexpr_exec((const Node *) clause) || sift_text_qual_of((const Node *) clause, SIFT_AGG_BQ_RELID, &q, &column) ? 0 :
+		sift_agg_calendar_step((const Node *) clause, SIFT_AGG_BQ_RELID, &col, &local);
 }
 
 /* the clause of a calendar step, opened over the input: the machine runs it when it can, else PostgreSQL's executor */
@@ -111,29 +111,29 @@ step_open(SiftAggBq *bq, MemoryContext cx, Expr *clause, BqStep *st)
 {
 	const Var  *col;
 
-	sift_v6_step_open(cx, (const Node *) clause, SIFT_AGG_BQ_RELID, &st->step, &col);
+	sift_agg_step_open(cx, (const Node *) clause, SIFT_AGG_BQ_RELID, &st->step, &col);
 	if (machine_runs(&bq->in, clause))
 	{
 		if (!compile(cx, list_make1(clause), &bq->in, &st->vx))
 			SIFT_INVARIANT(false, "the batch quals of the aggregate scan of relation %u are not compiled", bq->in.indexoid);
 	}
 	else
-		st->pg = sift_v6_pgqual_open(cx, list_make1(clause), &bq->in, NULL);
-	st->slot = sift_v6_input_add_var(&bq->in, col);
+		st->pg = sift_agg_pgqual_open(cx, list_make1(clause), &bq->in, NULL);
+	st->slot = sift_agg_input_add_var(&bq->in, col);
 	SIFT_INVARIANT(st->slot >= 0, "the scan decodes the column of a calendar step of relation %u", bq->in.indexoid);
 }
 
 bool
-sift_v6_bq_runs_pg(const SiftAggInput *in, const Expr *clause)
+sift_agg_bq_runs_pg(const SiftAggInput *in, const Expr *clause)
 {
 	SiftAggInput scratch = *in;
 	SiftTextQual q;
 
-	return text_slot(&scratch, clause, &q) < 0 && (sift_v6_pgexpr_exec((const Node *) clause) || !machine_runs(in, clause));
+	return text_slot(&scratch, clause, &q) < 0 && (sift_agg_pgexpr_exec((const Node *) clause) || !machine_runs(in, clause));
 }
 
 SiftAggBq *
-sift_v6_bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, SiftAggBqCol col, void *arg, const struct SiftAggExec *exec)
+sift_agg_bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, SiftAggBqCol col, void *arg, const struct SiftAggExec *exec)
 {
 	SiftAggBq   *bq = MemoryContextAllocZero(cx, sizeof(SiftAggBq));
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -145,9 +145,9 @@ sift_v6_bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, Sif
 	foreach_ptr(Expr, clause, quals)
 		if (bq->ntext < BQ_TEXT_MAX && (bq->text[bq->ntext].slot = text_slot(&bq->in, clause, &bq->text[bq->ntext].q)) >= 0)
 			bq->ntext++;
-		else if (bq->nstep < BQ_STEP_MAX && sift_v6_bq_step(clause) > 0)
+		else if (bq->nstep < BQ_STEP_MAX && sift_agg_bq_step(clause) > 0)
 			step_open(bq, cx, clause, &bq->step[bq->nstep++]);
-		else if (sift_v6_pgexpr_exec((const Node *) clause))
+		else if (sift_agg_pgexpr_exec((const Node *) clause))
 			needs_exec = lappend(needs_exec, clause);
 		else if (machine_runs(in, clause))
 			machine = lappend(machine, clause);
@@ -157,11 +157,11 @@ sift_v6_bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, Sif
 	if (bq->has_vx && !compile(cx, machine, &bq->in, &bq->vx))
 		SIFT_INVARIANT(false, "the batch quals of the aggregate scan of relation %u are not compiled", in->indexoid);
 	if (pg != NIL)
-		bq->pg = sift_v6_pgqual_open(cx, pg, &bq->in, NULL);
+		bq->pg = sift_agg_pgqual_open(cx, pg, &bq->in, NULL);
 	if (needs_exec != NIL)
 	{
 		SIFT_INVARIANT(exec != NULL && exec->qual != NULL, "the node of the aggregate scan of relation %u prepared its batch quals that need the executor", in->indexoid);
-		bq->pgx = sift_v6_pgqual_open(cx, needs_exec, &bq->in, exec->qual);
+		bq->pgx = sift_agg_pgqual_open(cx, needs_exec, &bq->in, exec->qual);
 	}
 	bq->ctx = sift_vexpr_ctx_new(cx);
 	for (int i = 0; i < bq->in.ncols; i++)
@@ -198,7 +198,7 @@ filter_machine(SiftAggBq *bq, SiftBatchSel *bs)
 			bq->col[i].data = bq->narrow[i];
 		}
 	}
-	left = sift_v6_vexpr_filter(bq->ctx, &bq->vx, &b, out);
+	left = sift_agg_vexpr_filter(bq->ctx, &bq->vx, &b, out);
 	memcpy(bs->mask, out, sizeof(uint64) * ((bs->n_raw + 63) / 64));
 	bs->n_active = left;
 	bs->all_active = left == bs->n_raw;
@@ -240,10 +240,10 @@ filter_step(SiftAggBq *bq, BqStep *st, SiftBatchSel *bs)
 	uint64		pass[SIFT_VEC_WORDS];
 	uint16		left = 0;
 
-	sift_v6_step_runs(&st->step, bq->src[st->slot], bs, &heads, head_of);
+	sift_agg_step_runs(&st->step, bq->src[st->slot], bs, &heads, head_of);
 	if (st->pg != NULL)
 	{
-		sift_v6_pgqual_filter(st->pg, &heads, bq->src);
+		sift_agg_pgqual_filter(st->pg, &heads, bq->src);
 		memcpy(pass, heads.mask, sizeof(pass));
 	}
 	else
@@ -252,7 +252,7 @@ filter_step(SiftAggBq *bq, BqStep *st, SiftBatchSel *bs)
 
 		bq->col[st->slot] = *bq->src[st->slot];
 		bq->col[st->slot].type = bq->in.col[st->slot].type;
-		sift_v6_vexpr_filter(bq->ctx, &st->vx, &b, pass);
+		sift_agg_vexpr_filter(bq->ctx, &st->vx, &b, pass);
 	}
 	for (uint16 w = 0; w < (bs->n_raw + 63) / 64; w++)
 	{
@@ -273,7 +273,7 @@ filter_step(SiftAggBq *bq, BqStep *st, SiftBatchSel *bs)
 }
 
 void
-sift_v6_bq_filter(SiftAggBq *bq, SiftBatchSel *bs)
+sift_agg_bq_filter(SiftAggBq *bq, SiftBatchSel *bs)
 {
 	if (bs->n_active == 0)
 		return;
@@ -284,13 +284,13 @@ sift_v6_bq_filter(SiftAggBq *bq, SiftBatchSel *bs)
 	for (int i = 0; i < bq->ntext && bs->n_active > 0; i++)
 		filter_text(&bq->text[i], bq->src[bq->text[i].slot], bs);
 	if (bq->pg != NULL)
-		sift_v6_pgqual_filter(bq->pg, bs, bq->src);
+		sift_agg_pgqual_filter(bq->pg, bs, bq->src);
 	if (bq->pgx != NULL)
-		sift_v6_pgqual_filter(bq->pgx, bs, bq->src);
+		sift_agg_pgqual_filter(bq->pgx, bs, bq->src);
 }
 
 const SiftTextQual *
-sift_v6_bq_text(const SiftAggBq *bq, int i, AttrNumber *attno)
+sift_agg_bq_text(const SiftAggBq *bq, int i, AttrNumber *attno)
 {
 	if (bq == NULL || i >= bq->ntext)
 		return NULL;

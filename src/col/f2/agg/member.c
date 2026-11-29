@@ -35,10 +35,10 @@ typedef struct Cell
 } Cell;
 
 AggMember *
-sift_f2_v6_member_new(const AggScan *s, const SiftAggCol *c)
+sift_f2_agg_member_new(const AggScan *s, const SiftAggCol *c)
 {
 	const SiftColSchema *sch = s->is_table ? sift_f2_store_open(s->host)->schema : sift_col_rel(s->host)->schema;
-	List	   *path = sift_v6_member_path(s->spec, c->jmember);
+	List	   *path = sift_agg_member_path(s->spec, c->jmember);
 	const AttrNumber doc_att = s->is_table ? c->attno : s->host->rd_index->indkey.values[c->attno - 1];
 	const char *name;
 	AggMember   *m = palloc(sizeof(AggMember));
@@ -58,10 +58,10 @@ sift_f2_v6_member_new(const AggScan *s, const SiftAggCol *c)
 }
 
 void
-sift_f2_v6_member_end(AggScan *s)
+sift_f2_agg_member_end(AggScan *s)
 {
 	if (s->reread.heap != NULL)
-		sift_v6_vet_end(&s->reread);
+		sift_agg_vet_end(&s->reread);
 }
 
 static uint32
@@ -75,7 +75,7 @@ jsonb_cell(AggScan *s, const char *payload, uint32 len, const char *name)
 {
 	Cell		c = {.kind = MC_JSONB};
 
-	return sift_v6_json_payload_member(payload, len, list_make1(makeString((char *) name)), s->batch_cx, &c.pay, &c.plen) ? c : (Cell) {.kind = MC_NULL};
+	return sift_agg_json_payload_member(payload, len, list_make1(makeString((char *) name)), s->batch_cx, &c.pay, &c.plen) ? c : (Cell) {.kind = MC_NULL};
 }
 
 /* the member from the document of the row, read again by its address: a row whose leaves cannot answer (a key the index could not keep, a map it cut with no payload) */
@@ -90,8 +90,8 @@ row_cell(AggScan *s, const AggCol *c, uint64 tid)
 	Jsonb	   *jb;
 
 	if (s->reread.heap == NULL)
-		sift_v6_vet_begin(&s->reread, s->rows_rel, s->rows_snap, s->stats);
-	found = sift_v6_vet_fetch(&s->reread, tid);
+		sift_agg_vet_begin(&s->reread, s->rows_rel, s->rows_snap, s->stats);
+	found = sift_agg_vet_fetch(&s->reread, tid);
 	SIFT_INVARIANT(found, "a row the aggregate scan keeps is there when its member is read");
 	s->stats->heap_reread_rows++;
 	doc = slot_getattr(s->reread.slot, c->member->doc_att, &isnull);
@@ -100,7 +100,7 @@ row_cell(AggScan *s, const AggCol *c, uint64 tid)
 	old = MemoryContextSwitchTo(s->batch_cx);
 	jb = DatumGetJsonbP(doc);
 	MemoryContextSwitchTo(old);
-	return sift_v6_json_payload_member((const char *) jb, VARSIZE(jb), c->member->path, s->batch_cx, &m.pay, &m.plen) ? m : (Cell) {.kind = MC_NULL};
+	return sift_agg_json_payload_member((const char *) jb, VARSIZE(jb), c->member->path, s->batch_cx, &m.pay, &m.plen) ? m : (Cell) {.kind = MC_NULL};
 }
 
 /* a row whose leaves hold no map: no document or no value at the map (no member), a value that is no object (no member either), or a map the index cut, whose payload holds it whole */
@@ -119,7 +119,7 @@ static Cell
 leaf_cell(const AggScan *s, const ColView *v, uint32 i)
 {
 	if (!v->isnull[i] && v->kind == SIFT_CELL_STR)
-		return (Cell) {.kind = MC_TEXT,.str = sift_f2_v6_text_view(v, (int) i, s->is_table)};
+		return (Cell) {.kind = MC_TEXT,.str = sift_f2_agg_text_view(v, (int) i, s->is_table)};
 	if (!v->isnull[i])
 		return v->kind == SIFT_CELL_F8 ? (Cell) {.kind = MC_FLOAT,.f = v->f[i]} : (Cell) {.kind = MC_INT,.i = v->i[i]};
 	return v->xpay != NULL && v->xpay[i] != NULL ? (Cell) {.kind = MC_JSONB,.pay = v->xpay[i],.plen = v->xplen[i]} : (Cell) {.kind = MC_NULL};
@@ -168,7 +168,7 @@ leaves_cell(AggScan *s, const AggCol *c, const ColView *views, int r, uint32 fir
 		return cut_cell(s, c, g, r, tid);
 	for (uint32 e = first; e < first + n; e++)
 	{
-		SiftStrView key = sift_f2_v6_text_view(k, (int) e, false);
+		SiftStrView key = sift_f2_agg_text_view(k, (int) e, false);
 
 		lost |= k->isnull[e];
 		if (!k->isnull[e] && key.len == c->member->len && memcmp(sift_vstr_bytes(&key), c->member->name, key.len) == 0)
@@ -184,7 +184,7 @@ member_cell(AggScan *s, const AggCol *c, const ColView *views, int r, uint32 fir
 	const Cell	m = leaves_cell(s, c, views, r, first, n, tid);
 	Datum		ignored;
 
-	return m.kind == MC_FLOAT && c->typid != FLOAT8OID && sift_v6_json_float_int(c->typid, m.f, &ignored) == SAGG_JX_INEXACT ? row_cell(s, c, tid) : m;
+	return m.kind == MC_FLOAT && c->typid != FLOAT8OID && sift_agg_json_float_int(c->typid, m.f, &ignored) == SAGG_JX_INEXACT ? row_cell(s, c, tid) : m;
 }
 
 /* the cell as the value of the column at i: false when its cast raises, or the list is no array */
@@ -197,7 +197,7 @@ put_cell(AggScan *s, AggCol *c, int i, const Cell *m)
 
 	if (c->member->length && m->kind != MC_NULL)
 	{
-		if (m->kind == MC_JSONB && !sift_v6_json_array_length(m->pay, m->plen, s->batch_cx, &n))
+		if (m->kind == MC_JSONB && !sift_agg_json_array_length(m->pay, m->plen, s->batch_cx, &n))
 			return false;
 		((int64 *) c->vec.data)[i] = n;
 		c->valid[i >> 6] |= UINT64CONST(1) << (i & 63);
@@ -210,9 +210,9 @@ put_cell(AggScan *s, AggCol *c, int i, const Cell *m)
 		res = SAGG_JX_VALUE;
 	}
 	else if (m->kind == MC_FLOAT)
-		res = sift_v6_json_float_int(c->typid, m->f, &val.value);
+		res = sift_agg_json_float_int(c->typid, m->f, &val.value);
 	else if (m->kind == MC_JSONB)
-		res = sift_v6_json_exception_read(c->typid, c->jsonb_cast, m->pay, m->plen, s->batch_cx, &val);
+		res = sift_agg_json_exception_read(c->typid, c->jsonb_cast, m->pay, m->plen, s->batch_cx, &val);
 	if (m->kind == MC_TEXT)
 		((SiftStrView *) c->vec.data)[i] = m->str;
 	if (m->kind == MC_INT)
@@ -229,7 +229,7 @@ put_cell(AggScan *s, AggCol *c, int i, const Cell *m)
 	else if (c->typid == FLOAT8OID)
 		((double *) c->vec.data)[i] = DatumGetFloat8(val.value);
 	else
-		((int64 *) c->vec.data)[i] = sift_v6_json_int(c->typid, val.value);
+		((int64 *) c->vec.data)[i] = sift_agg_json_int(c->typid, val.value);
 	c->valid[i >> 6] |= UINT64CONST(1) << (i & 63);
 	return true;
 }
@@ -245,7 +245,7 @@ members_before(const AggCol *c, const ColView *views, int r)
 }
 
 uint64 *
-sift_f2_v6_fill_member(AggScan *s, AggCol *c, const ColView *views, const uint64 *tid, int off, int n)
+sift_f2_agg_fill_member(AggScan *s, AggCol *c, const ColView *views, const uint64 *tid, int off, int n)
 {
 	SiftVec    *v = &c->vec;
 	uint64	   *raises = NULL;
@@ -269,13 +269,13 @@ sift_f2_v6_fill_member(AggScan *s, AggCol *c, const ColView *views, const uint64
 }
 
 void
-sift_f2_v6_member_raise(AggScan *s, const AggCol *c, const ColView *views, const uint64 *tid, int r)
+sift_f2_agg_member_raise(AggScan *s, const AggCol *c, const ColView *views, const uint64 *tid, int r)
 {
 	const Cell	m = member_cell(s, c, views, r, members_before(c, views, r), row_members(c, views, r), tid != NULL ? tid[r] : 0);
 
 	if (c->member->length)
-		sift_v6_json_array_length_raise(m.pay, m.plen, s->batch_cx);
+		sift_agg_json_array_length_raise(m.pay, m.plen, s->batch_cx);
 	if (m.kind == MC_FLOAT)
-		sift_v6_json_float_int_raise(c->typid, m.f);
-	sift_v6_json_exception_raise(c->typid, c->jsonb_cast, m.pay, m.plen, s->batch_cx);
+		sift_agg_json_float_int_raise(c->typid, m.f);
+	sift_agg_json_exception_raise(c->typid, c->jsonb_cast, m.pay, m.plen, s->batch_cx);
 }

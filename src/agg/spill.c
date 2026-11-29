@@ -1,5 +1,5 @@
 /*
- * agg/spill.c - the partitioned spill files (v6_spill.h).
+ * agg/spill.c - the partitioned spill files (agg/spill.h).
  */
 #include "agg/spill.h"
 

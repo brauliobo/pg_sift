@@ -40,12 +40,12 @@ call_of(const WindowFunc *wf)
 }
 
 void
-sift_v6_window_finish_tlist(Plan *plan)
+sift_agg_window_finish_tlist(Plan *plan)
 {
 	CustomScan *cs = (CustomScan *) plan;
 	List	   *tlist = NIL;
 
-	if (!IsA(plan, CustomScan) || cs->methods != &sift_agg_v6_window_plan_methods)
+	if (!IsA(plan, CustomScan) || cs->methods != &sift_agg_window_plan_methods)
 		return;
 	foreach_node(TargetEntry, te, cs->custom_scan_tlist)
 	{

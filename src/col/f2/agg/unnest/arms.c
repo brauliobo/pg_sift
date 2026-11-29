@@ -139,7 +139,7 @@ run_own_pull(UnRun *u)
 }
 
 void
-sift_v6_unnest_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Relation heap, Relation index, Snapshot snap, bool *alone)
+sift_agg_unnest_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Relation heap, Relation index, Snapshot snap, bool *alone)
 {
 	const int	n = cohort->narms;
 	UnRun	   *u = sift_palloc0_aligned(UnRun, n);

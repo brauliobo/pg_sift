@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/unnest/morsel.c - the aggregate scan of a LATERAL unnest (agg/v6_unnest_run.h) in the participants of a parallel run (agg/par/par.h): the leader lists the units of the index, every
+ * col/f2/agg/unnest/morsel.c - the aggregate scan of a LATERAL unnest (col/f2/agg/unnest/run.h) in the participants of a parallel run (agg/par/par.h): the leader lists the units of the index, every
  * participant runs the statement as the serial run does over the units it claims, each read by a pull of that unit (col/f2/sink/ext.h), into the groups of its own state. The cubes of the
  * elements (col/f2/agg/map_preagg.h) answer the granules of the units they can, into the same groups.
  */
@@ -31,8 +31,8 @@ par_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, 
 	p->heap = heap;
 	p->index = index;
 	sift_f2_unnest_open(&p->u, spec, NULL, heap, index, NULL, 0, snap, stats, star);
-	p->map = sift_v6_map_preagg_begin(&p->u);
-	p->u.ps.gran_sink = p->map != NULL ? sift_v6_map_preagg_try_granule : NULL;
+	p->map = sift_agg_map_preagg_begin(&p->u);
+	p->u.ps.gran_sink = p->map != NULL ? sift_agg_map_preagg_try_granule : NULL;
 	p->u.ps.gran_arg = p->map;
 	MemoryContextSwitchTo(old);
 	return (struct SiftAggScan *) p;
@@ -82,7 +82,7 @@ par_end(struct SiftAggScan *scan)
 	if (p->u.pull != NULL)
 		sift_f2_pull_end(p->u.pull);
 	if (p->map != NULL)
-		sift_v6_map_preagg_end(p->map);
+		sift_agg_map_preagg_end(p->map);
 	sift_f2_unnest_close(&p->u);
 	MemoryContextDelete(p->cx);
 }

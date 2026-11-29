@@ -1,6 +1,6 @@
 /*
  * col/f2/agg/proj/exec.c - the groups of a Sift Aggregate node from the projections of its relation. A SIFT_PROJ_AGG projection that is ready, has a definition that still parses and can answer the
- * statement (f2_v6_proj.h) stands for some of the base parts under the snapshot (a link of the part as it is now, or of a part whose dead rows can be taken away; the heap shows every address of
+ * statement (col/f2/agg/proj/proj.h) stands for some of the base parts under the snapshot (a link of the part as it is now, or of a part whose dead rows can be taken away; the heap shows every address of
  * a sift_col part to every snapshot) and costs less than the scan. The cells of those parts are rolled up into the groups of the query and the rows the deletion vectors have since killed are taken
  * away; every row of the rest of the relation (the parts it does not stand for, the slabs, the partitions with deletes pending) comes from the host's scan and is added. The aggregates are then
  * finished as the groups of the scan finish them (agg/group/group.c), so the answer is the scan's, row for row.
@@ -34,13 +34,13 @@ measure_of(const SiftAggProjHost *h, const SiftAggSpec *spec, const SiftAggCall 
 	}			map[] = {{SAGG_COUNT_STAR, SPM_COUNT_STAR}, {SAGG_COUNT, SPM_COUNT}, {SAGG_SUM, SPM_SUM}, {SAGG_AVG, SPM_AVG}, {SAGG_MIN, SPM_MIN}, {SAGG_MAX, SPM_MAX},
 	{SAGG_COUNT_DISTINCT, SPM_COUNT_DISTINCT}};
 
-	if (sift_v6_class(a->arg.typid) == SAGG_C_TEXT)
+	if (sift_agg_class(a->arg.typid) == SAGG_C_TEXT)
 		return false;
 	for (int i = 0; i < lengthof(map); i++)
 		if (map[i].kind == a->kind && a->nxcols == 0)
 		{
 			*m = (SiftProjMeasure) {.fn = map[i].fn,.leaf = a->kind == SAGG_COUNT_STAR ? -1 : h->store->att_first[a->arg.attno]};
-			return a->fclause == 0 || sift_v6_proj_preds_of_quals(h->store, h->rel, list_nth_node(List, spec->filter, a->fclause - 1), m->filter, SIFT_PROJ_FILTER_MAX, &m->nfilter, CurrentMemoryContext);
+			return a->fclause == 0 || sift_agg_proj_preds_of_quals(h->store, h->rel, list_nth_node(List, spec->filter, a->fclause - 1), m->filter, SIFT_PROJ_FILTER_MAX, &m->nfilter, CurrentMemoryContext);
 		}
 	return false;
 }
@@ -66,7 +66,7 @@ key_servable(const SiftF2Store *store, const SiftAggCol *k)
 		case BYTEAOID:
 			return store->kinds[leaf] == SIFT_CELL_STR && store->hints[leaf] == SIFT_CHINT_AUTO;
 		default:
-			return store->kinds[leaf] == SIFT_CELL_INT && (sift_v6_class(k->typid) == SAGG_C_I32 || sift_v6_class(k->typid) == SAGG_C_I64 || k->typid == BOOLOID);
+			return store->kinds[leaf] == SIFT_CELL_INT && (sift_agg_class(k->typid) == SAGG_C_I32 || sift_agg_class(k->typid) == SAGG_C_I64 || k->typid == BOOLOID);
 	}
 }
 
@@ -75,7 +75,7 @@ static bool
 query_of(const SiftAggProjHost *h, const SiftAggSpec *spec, SiftAggProjQuery *q)
 {
 	*q = (SiftAggProjQuery) {.limit = -1};
-	if (h->heap != NULL && h->npreds == 0 && sift_v6_spec_whole_parts(spec))
+	if (h->heap != NULL && h->npreds == 0 && sift_agg_spec_whole_parts(spec))
 		return false;
 	if (spec->nderive > 0 || spec->vqual != NIL || spec->affine || spec->nsets > 0 || spec->nfuncs > 0 || spec->nkeys > SAGG_P_MAX || spec->naggs > SAGG_P_MAX || h->npreds > SAGG_P_MAX)
 		return false;
@@ -89,7 +89,7 @@ query_of(const SiftAggProjHost *h, const SiftAggSpec *spec, SiftAggProjQuery *q)
 		if (!measure_of(h, spec, &spec->agg[j], &q->agg[q->nagg++]))
 			return false;
 	for (int k = 0; k < h->npreds; k++)
-		q->pred[q->npred++] = sift_v6_proj_query_pred(&h->preds[k]);
+		q->pred[q->npred++] = sift_agg_proj_query_pred(&h->preds[k]);
 	return true;
 }
 
@@ -151,7 +151,7 @@ key_datum(const SiftF2Store *store, const SiftAggCol *k, const SiftCell *c, bool
 	switch (k->typid)
 	{
 		case NUMERICOID:
-			return sift_v6_scaled_numeric((SiftI128) {.lo = (uint64) c->i,.hi = c->i < 0 ? -1 : 0}, store->scales[store->att_first[k->attno]]);
+			return sift_agg_scaled_numeric((SiftI128) {.lo = (uint64) c->i,.hi = c->i < 0 ? -1 : 0}, store->scales[store->att_first[k->attno]]);
 		case FLOAT4OID:
 			return Float4GetDatum((float4) c->f);
 		case FLOAT8OID:
@@ -188,14 +188,14 @@ agg_datum(const SiftAggCall *a, const SiftProjGroup *g, const SiftProjMState *st
 			if (st->cnt == 0)
 				return (Datum) 0;
 			if (a->kind == SAGG_AVG)
-				return DirectFunctionCall2(numeric_div, sift_v6_scaled_numeric(sum, a->arg.scale), NumericGetDatum(int64_to_numeric(st->cnt)));
+				return DirectFunctionCall2(numeric_div, sift_agg_scaled_numeric(sum, a->arg.scale), NumericGetDatum(int64_to_numeric(st->cnt)));
 			if (a->restype == INT8OID)
 			{
 				if ((sum.hi == 0 && (int64) sum.lo >= 0) || (sum.hi == -1 && (int64) sum.lo < 0))
 					return Int64GetDatum((int64) sum.lo);
 				ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("bigint out of range")));
 			}
-			return sift_v6_scaled_numeric(sum, a->arg.scale);
+			return sift_agg_scaled_numeric(sum, a->arg.scale);
 		default:
 			*isnull = !st->has;
 			if (!st->has)
@@ -205,7 +205,7 @@ agg_datum(const SiftAggCall *a, const SiftProjGroup *g, const SiftProjMState *st
 			if (a->arg.typid == FLOAT8OID)
 				return Float8GetDatum(st->mf);
 			if (a->arg.typid == NUMERICOID)
-				return sift_v6_scaled_numeric((SiftI128) {.lo = (uint64) st->mi,.hi = st->mi < 0 ? -1 : 0}, a->arg.scale);
+				return sift_agg_scaled_numeric((SiftI128) {.lo = (uint64) st->mi,.hi = st->mi < 0 ? -1 : 0}, a->arg.scale);
 			return int_datum(a->arg.typid, st->mi);
 	}
 }
@@ -281,7 +281,7 @@ fold_sources(const SiftAggProjCtx *c, const SiftAggProjSource *src, const SiftPr
 	int			leaves[3 * SAGG_P_MAX + SAGG_P_MAX * SIFT_PROJ_FILTER_MAX],
 				nleaves = rest_leaves(q, leaves),
 				nskip;
-	uint64	   *skip = sift_v6_proj_served_gens(c, src, &nskip);
+	uint64	   *skip = sift_agg_proj_served_gens(c, src, &nskip);
 	MemoryContext pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift proj part");
 
 	sift_proj_part_spec(h->store, &src->def->spec, &c->cols, pps);
@@ -296,11 +296,11 @@ fold_sources(const SiftAggProjCtx *c, const SiftAggProjSource *src, const SiftPr
 			continue;
 		CHECK_FOR_INTERRUPTS();
 		old = MemoryContextSwitchTo(pcx);
-		sift_proj_scan_part(h->rel, sift_v6_proj_part_of(src, src->serve[i].proj_gen), SIFT_PROJ_PART_ID, &pps->spec, false, stored_row, &io);
+		sift_proj_scan_part(h->rel, sift_agg_proj_part_of(src, src->serve[i].proj_gen), SIFT_PROJ_PART_ID, &pps->spec, false, stored_row, &io);
 		res->nparts++;
 		if (src->serve[i].serve == SPS_OVERLAY)
 		{
-			sift_v6_host_overlay_rows(h, &c->base, i, sift_proj_link_of(&src->parts, c->base.part[i].part_gen), dead_row, &io);
+			sift_agg_host_overlay_rows(h, &c->base, i, sift_proj_link_of(&src->parts, c->base.part[i].part_gen), dead_row, &io);
 			res->nsubtracted++;
 		}
 		MemoryContextSwitchTo(old);
@@ -308,14 +308,14 @@ fold_sources(const SiftAggProjCtx *c, const SiftAggProjSource *src, const SiftPr
 	}
 	MemoryContextDelete(pcx);
 	res->nbase = c->base.n - nskip;
-	if (!f->ok || !sift_v6_host_scan_rest(h, c->plan, skip, nskip, leaves, nleaves, live_row, f))
+	if (!f->ok || !sift_agg_host_scan_rest(h, c->plan, skip, nskip, leaves, nleaves, live_row, f))
 		return false;
 	res->nrest_rows = f->nlive;
 	return sift_proj_fold_finish(f);
 }
 
 bool
-sift_v6_proj_serve_agg(const SiftAggProjHost *h, const SiftAggSpec *spec, MemoryContext cx, SiftProjResult *out)
+sift_agg_proj_serve_agg(const SiftAggProjHost *h, const SiftAggSpec *spec, MemoryContext cx, SiftProjResult *out)
 {
 	SiftAggProjQuery q;
 	SiftAggProjCtx c;
@@ -325,9 +325,9 @@ sift_v6_proj_serve_agg(const SiftAggProjHost *h, const SiftAggSpec *spec, Memory
 	bool		ok;
 
 	*out = (SiftProjResult) {0};
-	if (!query_of(h, spec, &q) || !sift_v6_proj_ctx_open(&c, h, SIFT_PROJ_AGG))
+	if (!query_of(h, spec, &q) || !sift_agg_proj_ctx_open(&c, h, SIFT_PROJ_AGG))
 		return false;
-	ch = sift_v6_proj_ctx_choose(&c, &q);
+	ch = sift_agg_proj_ctx_choose(&c, &q);
 	if (ch.cand < 0)
 		return false;
 	qspec.nkeys = q.ngroup;
@@ -354,15 +354,15 @@ serve_keys(SiftAggProjHost *h, const SiftAggSpec *spec, MemoryContext cx, SiftPr
 	if (!sift_proj_relation_has(h->rel))
 		return false;
 	h->store = sift_f2_store_open(h->rel);
-	if (!sift_v6_proj_preds_of_keys(h->store, RelationGetDescr(h->rel), h->keys, h->nkeys, &preds, cx))
+	if (!sift_agg_proj_preds_of_keys(h->store, RelationGetDescr(h->rel), h->keys, h->nkeys, &preds, cx))
 		return false;
 	h->preds = preds;
 	h->npreds = h->nkeys;
-	return sift_v6_proj_serve_agg(h, spec, cx, out);
+	return sift_agg_proj_serve_agg(h, spec, cx, out);
 }
 
 bool
-sift_v6_proj_serve(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, MemoryContext cx, SiftProjResult *out)
+sift_agg_proj_serve(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, MemoryContext cx, SiftProjResult *out)
 {
 	SiftAggProjHost h = {.rel = index,.heap = heap,.snap = snap,.keys = keys,.nkeys = nkeys};
 
@@ -370,7 +370,7 @@ sift_v6_proj_serve(const SiftAggSpec *spec, Relation heap, Relation index, ScanK
 }
 
 bool
-sift_v6_proj_serve_table(const SiftAggSpec *spec, Relation rel, ScanKey keys, int nkeys, Snapshot snap, MemoryContext cx, SiftProjResult *out)
+sift_agg_proj_serve_table(const SiftAggSpec *spec, Relation rel, ScanKey keys, int nkeys, Snapshot snap, MemoryContext cx, SiftProjResult *out)
 {
 	SiftAggProjHost h = {.rel = rel,.snap = snap,.keys = keys,.nkeys = nkeys};
 
@@ -378,7 +378,7 @@ sift_v6_proj_serve_table(const SiftAggSpec *spec, Relation rel, ScanKey keys, in
 }
 
 bool
-sift_v6_proj_next(SiftProjResult *r, Datum *values, bool *isnull)
+sift_agg_proj_next(SiftProjResult *r, Datum *values, bool *isnull)
 {
 	if (r->next >= r->nrows)
 		return false;

@@ -82,7 +82,7 @@ static const SiftSrcLeaf *
 key_leaf(MemoryContext cx, const SiftAggSpec *spec, const SiftSrcLayout *lay, int *cells, SiftAggPgExpr **x)
 {
 	const SiftAggCol *key = &spec->key[0];
-	const SiftAggBin *bin = sift_v6_key_bin(spec, 0);
+	const SiftAggBin *bin = sift_agg_key_bin(spec, 0);
 	const SiftAggDerive *d = key->derive > 0 ? &spec->derive[key->derive - 1] : NULL;
 	const SiftSrcLeaf *l;
 	SiftAggPgItem it;
@@ -96,18 +96,18 @@ key_leaf(MemoryContext cx, const SiftAggSpec *spec, const SiftSrcLayout *lay, in
 	}
 	if (d == NULL || d->kind != SVD_PG_EXPR)
 		return NULL;
-	sift_v6_pgexpr_item(spec, d, &it);
+	sift_agg_pgexpr_item(spec, d, &it);
 	l = it.nin == 1 && it.col[0].src == SAGG_SRC_ATTR ? sift_v1_att_leaf(lay, it.col[0].attno) : NULL;
-	if (l == NULL || (*cells = sift_v6_calendar_grains((const Node *) it.expr, SIFT_AGG_PGX_RELID)) == 0)
+	if (l == NULL || (*cells = sift_agg_calendar_grains((const Node *) it.expr, SIFT_AGG_PGX_RELID)) == 0)
 		return NULL;
-	*x = sift_v6_pgexpr_of(cx, spec, d, &it, &(SiftAggPgIn) {.typid = it.col[0].typid,.scale = it.col[0].scale});
+	*x = sift_agg_pgexpr_of(cx, spec, d, &it, &(SiftAggPgIn) {.typid = it.col[0].typid,.scale = it.col[0].scale});
 	return l;
 }
 
 SiftV1CalKey *
 sift_v1_cal_key_open(MemoryContext cx, const SiftAggSpec *spec, const SiftSrcLayout *lay, int *leaf)
 {
-	const SiftAggBin *bin = sift_v6_key_bin(spec, 0);
+	const SiftAggBin *bin = sift_agg_key_bin(spec, 0);
 	SiftAggPgExpr *x = NULL;
 	int			cells = 0;
 	const SiftSrcLeaf *l = key_leaf(cx, spec, lay, &cells, &x);
@@ -166,7 +166,7 @@ sift_v1_cal_key_vec(SiftV1CalKey *k, int n)
 	for (int i = 0; i < n; i++)
 		bs.mask[i >> 6] |= UINT64CONST(1) << (i & 63);
 	if (k->x != NULL)
-		sift_v6_pgexpr_derive(k->x, inp, &bs, &k->out);
+		sift_agg_pgexpr_derive(k->x, inp, &bs, &k->out);
 	else
 		bin_vec(k, &bs, &in);
 	memset(k->valid, 0, sizeof(k->valid));
@@ -194,11 +194,11 @@ sift_v1_cal_test_of(const Node *clause, const List *vars, Oid typid)
 
 	if (exprType(clause) != BOOLOID || contain_volatile_functions((Node *) clause) || param_walker((Node *) clause, NULL))
 		return NULL;
-	e = sift_v6_pgexpr_renumber((const Expr *) clause, 1, 0, vars);
-	if ((cells = sift_v6_calendar_grains((const Node *) e, SIFT_AGG_PGX_RELID)) == 0)
+	e = sift_agg_pgexpr_renumber((const Expr *) clause, 1, 0, vars);
+	if ((cells = sift_agg_calendar_grains((const Node *) e, SIFT_AGG_PGX_RELID)) == 0)
 		return NULL;
 	t = palloc(sizeof(SiftV1CalTest));
-	*t = (SiftV1CalTest) {.x = sift_v6_pgexpr_open(CurrentMemoryContext, NULL, e, 1, &(SiftAggPgIn) {.typid = typid}),.typid = typid,.cells = cells};
+	*t = (SiftV1CalTest) {.x = sift_agg_pgexpr_open(CurrentMemoryContext, NULL, e, 1, &(SiftAggPgIn) {.typid = typid}),.typid = typid,.cells = cells};
 	return t;
 }
 
@@ -211,7 +211,7 @@ test_at(SiftV1CalTest *t, int64 v, bool isnull)
 	const SiftVec in = {.data = &v,.valid = &valid,.len = 1,.dense = true,.type = SVEC_I64};
 	const SiftVec *inp[1] = {&in};
 
-	sift_v6_pgexpr_eval(t->x, inp, &bs);
+	sift_agg_pgexpr_eval(t->x, inp, &bs);
 	return !t->x->isnull[0] && DatumGetBool(t->x->vals[0]);
 }
 

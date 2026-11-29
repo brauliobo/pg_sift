@@ -52,7 +52,7 @@ sift_par_unnest_new(MemoryContext cx, const SiftParWordShape *sh, const SiftAggP
 	for (int t = 0; t < nthreads; t++)
 	{
 		SiftParWords *words = sift_par_words_new(cx, sh, SIFT_UN_PAIRS_MAX);
-		SiftAggPipe *own = sift_v6_pipe_clone(cx, pipe, sift_par_words_sink, words);
+		SiftAggPipe *own = sift_agg_pipe_clone(cx, pipe, sift_par_words_sink, words);
 
 		un->w[t].words = words;
 		un->w[t].pairs = sift_un_pairs_new(cx, own, ncols, nel, eused);

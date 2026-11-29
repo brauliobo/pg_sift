@@ -27,7 +27,7 @@ DML=("DELETE FROM TT WHERE id % 13 = 0" "UPDATE TT SET v = v + 1, n = 3 WHERE id
 # the statements under the threads (DEBUG1 says how many granules they took), under the heap executor, and on the heap twin
 thr() { sql pf "${SET[@]}" "SET client_min_messages = debug1" "$@" 2>&1; }
 rows() { grep -v DEBUG; }
-took() { local n; n=$(sed -n 's/.*sift agg v6: \([0-9]*\) granules on [0-9]* threads, folded by the threads/\1/p' | tail -1); echo "${n:-0}"; }
+took() { local n; n=$(sed -n 's/.*sift agg: \([0-9]*\) granules on [0-9]* threads, folded by the threads/\1/p' | tail -1); echo "${n:-0}"; }
 heap() { sql pf "${SET[@]}" "SET sift.enable_agg = off" "$1"; }
 ref() { sql pf "${SET[@]}" "${1//FROM pf/FROM ph}"; }
 GATE=7902

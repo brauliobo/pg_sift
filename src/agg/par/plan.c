@@ -1,5 +1,5 @@
 /*
- * agg/par/plan.c - the planner side of the parallel Sift Aggregate: which strategy of v6_par.h a query gets, from numbers only (the rule is a function of its input, so a test states it), and (PostgreSQL
+ * agg/par/plan.c - the planner side of the parallel Sift Aggregate: which strategy of agg/par/par.h a query gets, from numbers only (the rule is a function of its input, so a test states it), and (PostgreSQL
  * only) the Gather path that wraps the parallel-aware custom path.
  *
  * Serial when anything that makes a parallel plan unsafe or not worth its launch is true: sift.parallel_scan off, no workers, row security, a target or qual that is
@@ -26,7 +26,7 @@ serial_gate(const SiftAggParInput *in)
 }
 
 SiftAggParStrategy
-sift_v6_par_choose_strategy(const SiftAggParInput *in, int *nworkers, const char **why)
+sift_agg_par_choose_strategy(const SiftAggParInput *in, int *nworkers, const char **why)
 {
 	const int	workers = in->force ? in->max_workers : (int) Min((double) in->max_workers, in->granule_workers);
 	int			w;

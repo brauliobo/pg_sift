@@ -64,7 +64,7 @@ stays(AggPlan *p, const char *why)
 static Const *
 arg_const(const FuncExpr *f, int i)
 {
-	Node	   *a = sift_v6_strip_relabel(list_nth(f->args, i));
+	Node	   *a = sift_agg_strip_relabel(list_nth(f->args, i));
 
 	return IsA(a, Const) && !((Const *) a)->constisnull ? (Const *) a : NULL;
 }
@@ -73,7 +73,7 @@ arg_const(const FuncExpr *f, int i)
 static int
 fk_col(const AggPlan *p, const FuncExpr *f)
 {
-	const Var  *v = (const Var *) sift_v6_strip_relabel(lthird(f->args));
+	const Var  *v = (const Var *) sift_agg_strip_relabel(lthird(f->args));
 
 	if (!IsA(v, Var) || v->varno != p->rel->relid || v->varlevelsup != 0)
 		return 0;
@@ -137,7 +137,7 @@ scan_reads_scopes(const AggPlan *p)
 }
 
 bool
-sift_v6_marker_take(AggPlan *p, const RestrictInfo *ri)
+sift_agg_marker_take(AggPlan *p, const RestrictInfo *ri)
 {
 	const char *why;
 
@@ -161,7 +161,7 @@ sift_v6_marker_take(AggPlan *p, const RestrictInfo *ri)
 }
 
 void
-sift_v6_marker_joins(AggPlan *p)
+sift_agg_marker_joins(AggPlan *p)
 {
 	foreach_node(RestrictInfo, ri, p->rel->joininfo)
 		if (holds_marker((Node *) ri->clause, NULL))
@@ -176,13 +176,13 @@ reason(const char *why)
 }
 
 List *
-sift_v6_marker_pack(const SiftAggMarker *m)
+sift_agg_marker_pack(const SiftAggMarker *m)
 {
 	return m == NULL ? NIL : list_make5(list_make2_int(m->ord, m->member_col), m->keys, reason(m->why), reason(m->left), NIL);
 }
 
 SiftAggMarker *
-sift_v6_marker_unpack(const List *l)
+sift_agg_marker_unpack(const List *l)
 {
 	SiftAggMarker *m;
 
@@ -231,7 +231,7 @@ member_qual(Form_pg_attribute att, int col, const SiftScopeMembers *mem)
 }
 
 void
-sift_v6_marker_begin(SiftAggSpec *spec, EState *estate, int eflags)
+sift_agg_marker_begin(SiftAggSpec *spec, EState *estate, int eflags)
 {
 	SiftAggMarker *m = spec->marker;
 	Relation	index,
@@ -264,13 +264,13 @@ sift_v6_marker_begin(SiftAggSpec *spec, EState *estate, int eflags)
 }
 
 const struct SiftScopeRouter *
-sift_v6_marker_router(const SiftAggSpec *spec)
+sift_agg_marker_router(const SiftAggSpec *spec)
 {
 	return spec->marker != NULL ? spec->marker->router : NULL;
 }
 
 void
-sift_v6_marker_explain(const SiftAggMarker *m, Oid indexoid, ExplainState *es)
+sift_agg_marker_explain(const SiftAggMarker *m, Oid indexoid, ExplainState *es)
 {
 	const SiftScopeSpecs *specs;
 	Relation	index;
@@ -283,7 +283,7 @@ sift_v6_marker_explain(const SiftAggMarker *m, Oid indexoid, ExplainState *es)
 		specs = sift_scope_specs(index);
 		ExplainPropertyText("Scope Index", psprintf("%s (%s)", RelationGetRelationName(index), specs->s[m->ord]->key_name), es);
 		index_close(index, AccessShareLock);
-		ExplainPropertyInteger("Scope Keys", NULL, sift_v6_scope_const_keys(m->keys), es);
+		ExplainPropertyInteger("Scope Keys", NULL, sift_agg_scope_const_keys(m->keys), es);
 		ExplainPropertyText("Scope Semantics", "once", es);
 		if (es->analyze && m->qual != NULL)
 		{

@@ -230,13 +230,13 @@ SELECT * FROM same(:'not_exists');
 \set group_label 'SELECT d.label AS g, count(*) AS n FROM ev JOIN dims d ON d.n8 = ev.n8 GROUP BY 1'
 \set group_num_text 'SELECT d.num::text AS g, count(*) AS n FROM ev JOIN dims d ON d.n8 = ev.n8 GROUP BY 1'
 \set group_label_concat 'SELECT d.label || coalesce(d.num::text, ''-'') AS g, count(*) AS n FROM ev JOIN dims d ON d.n8 = ev.n8 GROUP BY 1'
-SELECT count(*) AS entries_before FROM pg_backend_memory_contexts WHERE name = 'sift cache v6 dimension' \gset
+SELECT count(*) AS entries_before FROM pg_backend_memory_contexts WHERE name = 'sift cache dimension' \gset
 SELECT nodes(:'group_label');
 SELECT nodes(:'group_num_text');
 SELECT nodes(:'group_label_concat');
 SELECT nodes(:'group_label');
 SELECT nodes(:'group_num_text');
-SELECT count(*) - :entries_before AS new_entries FROM pg_backend_memory_contexts WHERE name = 'sift cache v6 dimension';
+SELECT count(*) - :entries_before AS new_entries FROM pg_backend_memory_contexts WHERE name = 'sift cache dimension';
 SELECT * FROM same(:'group_label');
 SELECT * FROM same(:'group_num_text');
 SELECT * FROM same(:'group_label_concat');

@@ -196,7 +196,7 @@ fromless_cols(const Query *s, JoinType jointype, Inline *in)
 
 		if (agg_node_may_raise(e))
 			in->raising = bms_add_member(in->raising, te->resno);
-		in->cols = lappend(in->cols, s->jointree->quals != NULL && jointype == JOIN_LEFT ? sift_v6_case_when(lifted(s->jointree->quals), e) : e);
+		in->cols = lappend(in->cols, s->jointree->quals != NULL && jointype == JOIN_LEFT ? sift_agg_case_when(lifted(s->jointree->quals), e) : e);
 	}
 }
 
@@ -283,7 +283,7 @@ hoist_cols(Index rti, RangeTblEntry *rte, Inline *in)
 	for (int c = -1; (c = bms_next_member(in->raising, c)) >= 0;)
 	{
 		te = list_nth_node(TargetEntry, h.s->targetList, c - 1);
-		lfirst(list_nth_cell(in->cols, c - 1)) = sift_v6_case_when(found, hoist_mutator((Node *) te->expr, &h));
+		lfirst(list_nth_cell(in->cols, c - 1)) = sift_agg_case_when(found, hoist_mutator((Node *) te->expr, &h));
 		te->expr = (Expr *) makeNullConst(exprType((Node *) te->expr), exprTypmod((Node *) te->expr), exprCollation((Node *) te->expr));
 	}
 }

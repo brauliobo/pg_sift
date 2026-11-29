@@ -1,5 +1,5 @@
 /*
- * agg/inset/inset.c - `column = ANY (array)` as a set of integers (v6_vexpr.h), for the arrays the machine's program cannot hold: external parameters and constants of more than a dozen values.
+ * agg/inset/inset.c - `column = ANY (array)` as a set of integers (agg/vexpr.h), for the arrays the machine's program cannot hold: external parameters and constants of more than a dozen values.
  */
 #include "postgres.h"
 
@@ -49,11 +49,11 @@ array_of(const Node *e, ParamListInfo params, Datum *value)
 		*value = ((const Const *) e)->constvalue;
 		return !((const Const *) e)->constisnull;
 	}
-	return IsA(e, Param) && sift_v6_param_value(params, (const Param *) e, value, &isnull) && !isnull;
+	return IsA(e, Param) && sift_agg_param_value(params, (const Param *) e, value, &isnull) && !isnull;
 }
 
 void
-sift_v6_array_elems(ArrayType *a, Datum **elems, bool **nulls, int *n)
+sift_agg_array_elems(ArrayType *a, Datum **elems, bool **nulls, int *n)
 {
 	int16		len;
 	bool		byval;
@@ -64,7 +64,7 @@ sift_v6_array_elems(ArrayType *a, Datum **elems, bool **nulls, int *n)
 }
 
 bool
-sift_v6_array_ints(MemoryContext keep, const Node *arr, Oid vartype, ParamListInfo params, const int64 **vals, int *n)
+sift_agg_array_ints(MemoryContext keep, const Node *arr, Oid vartype, ParamListInfo params, const int64 **vals, int *n)
 {
 	Datum		d;
 	ArrayType  *a;
@@ -88,7 +88,7 @@ sift_v6_array_ints(MemoryContext keep, const Node *arr, Oid vartype, ParamListIn
 		return IsA(arr, Param) && params == NULL;
 	}
 	a = DatumGetArrayTypeP(d);
-	sift_v6_array_elems(a, &el, &nulls, &cnt);
+	sift_agg_array_elems(a, &el, &nulls, &cnt);
 	old = MemoryContextSwitchTo(keep);
 	v = palloc(Max(cnt, 1) * sizeof(int64));
 	MemoryContextSwitchTo(old);
@@ -110,7 +110,7 @@ sift_v6_array_ints(MemoryContext keep, const Node *arr, Oid vartype, ParamListIn
 }
 
 bool
-sift_v6_inset_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggInSet *out)
+sift_agg_inset_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggInSet *out)
 {
 	const ScalarArrayOpExpr *sa = (const ScalarArrayOpExpr *) clause;
 	const char *name;
@@ -124,12 +124,12 @@ sift_v6_inset_of(MemoryContext keep, const Node *clause, Index relid, ParamListI
 		return false;
 	var = linitial(sa->args);
 	if (!IsA(var, Var) || var->varno != relid || var->varlevelsup != 0 || var->varattno <= 0 ||
-		!sift_v6_array_ints(keep, lsecond(sa->args), var->vartype, params, &vals, &n))
+		!sift_agg_array_ints(keep, lsecond(sa->args), var->vartype, params, &vals, &n))
 		return false;
-	if ((out->slot = sift_v6_input_add_var(in, var)) < 0)
+	if ((out->slot = sift_agg_input_add_var(in, var)) < 0)
 		return false;
 	out->vals = vals;
 	out->n = n;
-	sift_v6_inset_index(keep, out);
+	sift_agg_inset_index(keep, out);
 	return true;
 }

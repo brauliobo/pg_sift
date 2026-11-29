@@ -23,13 +23,13 @@ struct SiftAggGSink
 };
 
 uint64
-sift_v6_gsink_record_bytes(const SiftParGroupSpec *gs)
+sift_agg_gsink_record_bytes(const SiftParGroupSpec *gs)
 {
 	return 8 * (gs->nk + gs->nsum + 1) + (uint64) sift_pc64(gs->strs) * SIFT_AGG_GSINK_STR;
 }
 
 SiftAggGSink *
-sift_v6_gsink_new(MemoryContext cx, const SiftParGroupSpec *gs, int nthreads, size_t bytes)
+sift_agg_gsink_new(MemoryContext cx, const SiftParGroupSpec *gs, int nthreads, size_t bytes)
 {
 	SiftAggGSink *k = MemoryContextAllocZero(cx, sizeof(SiftAggGSink));
 
@@ -46,14 +46,14 @@ sift_v6_gsink_new(MemoryContext cx, const SiftParGroupSpec *gs, int nthreads, si
 }
 
 void
-sift_v6_gsink_emit(SiftAggGSink *k, int worker, const SiftParGroupRow *row)
+sift_agg_gsink_emit(SiftAggGSink *k, int worker, const SiftParGroupRow *row)
 {
 	if (!pgk_put_to(&k->gs, &k->s[worker]->out, 0, true, row))
 		atomic_store_explicit(&k->full, true, memory_order_relaxed);
 }
 
 uint64
-sift_v6_gsink_records(const SiftAggGSink *k)
+sift_agg_gsink_records(const SiftAggGSink *k)
 {
 	uint64		n = 0;
 
@@ -63,7 +63,7 @@ sift_v6_gsink_records(const SiftAggGSink *k)
 }
 
 bool
-sift_v6_gsink_full(const SiftAggGSink *k)
+sift_agg_gsink_full(const SiftAggGSink *k)
 {
 	return atomic_load_explicit(&k->full, memory_order_relaxed);
 }
@@ -92,7 +92,7 @@ drain_chunk(void *arg, const uint8 *b, uint32 len)
 }
 
 void
-sift_v6_gsink_drain(SiftAggGSink *k, SiftAggGSinkFold fold, void *arg)
+sift_agg_gsink_drain(SiftAggGSink *k, SiftAggGSinkFold fold, void *arg)
 {
 	Drain		d = {.gs = &k->gs,.fold = fold,.arg = arg};
 

@@ -23,19 +23,19 @@ struct SiftAggJoinShape;
  * The plan the join reads dimension dim with: its cheapest plan that the process of the scan runs alone (no Gather), or the cheaper plan that probes it by the constant keys of
  * the fact table's filter. probe_attno[k] is the fact column (0: none) the column key[k] of the dimension is joined to. dim is a relation of the statement, not a join of relations.
  */
-extern Path *sift_v6_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, SiftAggJoinMode mode, int nkeys, const AttrNumber *probe_attno, const Var *const *key);
+extern Path *sift_agg_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, SiftAggJoinMode mode, int nkeys, const AttrNumber *probe_attno, const Var *const *key);
 
 /*
  * The plans of joinrel, the join of the relations of the plans a and b of two dimensions, that take no parameter: PostgreSQL's own and, when the two join as an inner join (inner; a semi
  * one joins as the distinct keys of its rows, which only PostgreSQL's plans give), the nested loops of one plan over the other or over a plan of the other's relation that probes its index by
  * the columns of the first (the keys of the rows one keeps), which PostgreSQL drops when it prices the pages of the probes as read from disk
  */
-extern List *sift_v6_dim_join_paths(PlannerInfo *root, RelOptInfo *joinrel, Path *a, Path *b, bool inner);
+extern List *sift_agg_dim_join_paths(PlannerInfo *root, RelOptInfo *joinrel, Path *a, Path *b, bool inner);
 
-/* The plan of each dimension of the join of a single key that is cheaper read by the keys of another dimension (the header): the dimensions planned (sift_v6_dim_path) are the input */
-extern void sift_v6_dim_keys_join(PlannerInfo *root, struct SiftAggJoinShape *sh);
+/* The plan of each dimension of the join of a single key that is cheaper read by the keys of another dimension (the header): the dimensions planned (sift_agg_dim_path) are the input */
+extern void sift_agg_dim_keys_join(PlannerInfo *root, struct SiftAggJoinShape *sh);
 
-/* the initplans of the keys that the plans of the dimensions of a node read (sift_v6_dim_keys_join), made when the node is planned */
-extern void sift_v6_dim_keys_plan(PlannerInfo *root, const List *dim_paths);
+/* the initplans of the keys that the plans of the dimensions of a node read (sift_agg_dim_keys_join), made when the node is planned */
+extern void sift_agg_dim_keys_plan(PlannerInfo *root, const List *dim_paths);
 
 #endif							/* SIFT_AGG_DIM_KEYS_H */

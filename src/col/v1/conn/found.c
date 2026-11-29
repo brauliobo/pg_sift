@@ -83,7 +83,7 @@ const SiftConnOps sift_v1_conn_ops = {
 const SiftSrcLeaf *
 sift_v1_found_leaf(Relation index, const SiftSrcLayout *lay, int attno)
 {
-	const int	c = sift_v6_attno_found(attno);
+	const int	c = sift_agg_attno_found(attno);
 
 	SIFT_INVARIANT(c >= 0 && c < sift_col_rel(index)->v1->nconn, "index %u has no connection %d to read the found flag of", RelationGetRelid(index), c);
 	return &lay->leaf[sift_col_rel(index)->v1->conn_found[c]];

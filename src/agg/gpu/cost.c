@@ -1,5 +1,5 @@
 /*
- * agg/gpu/cost.c - the cost model of sift.gpu = auto. Every constant is fitted to tests/vk_v6_bench on two GeForce RTX 3060 12 GiB (PCIe 3.0 x16 for
+ * agg/gpu/cost.c - the cost model of sift.gpu = auto. Every constant is fitted to tests/vk_agg_bench on two GeForce RTX 3060 12 GiB (PCIe 3.0 x16 for
  * the device the model is fitted on), a 16 core / 32 thread CPU, 10 and 50 million rows of six columns stored by the real codec (results/ and
  * BENCHMARK-RESULTS.md hold the runs; the host was shared, load average 35, which is why the host copy is slow and the CPU does not scale past 8).
  *

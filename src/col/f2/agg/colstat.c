@@ -1,5 +1,5 @@
 /*
- * agg/v6_colstat.c - the visibility map of a relation and the totals of the columns of its parts (agg/v6_colstat.h).
+ * col/f2/agg/colstat.c - the visibility map of a relation and the totals of the columns of its parts (col/f2/agg/colstat.h).
  */
 #include "postgres.h"
 
@@ -15,7 +15,7 @@
 /* ---- the visibility map ---- */
 
 void
-sift_v6_vis_init(AggVisMap *m, MemoryContext cx)
+sift_agg_vis_init(AggVisMap *m, MemoryContext cx)
 {
 	*m = (AggVisMap) {.cx = cx};
 }
@@ -34,7 +34,7 @@ vis_build(AggVisMap *m, Relation heap)
 }
 
 void
-sift_v6_vis_ask_index(SiftAggVet *v, Relation index)
+sift_agg_vis_ask_index(SiftAggVet *v, Relation index)
 {
 	const SiftColFormatOps *ops = sift_col_ops(index);
 
@@ -43,13 +43,13 @@ sift_v6_vis_ask_index(SiftAggVet *v, Relation index)
 }
 
 bool
-sift_v6_vis_part_settled(const SiftAggVet *v, const SiftPartDesc *d)
+sift_agg_vis_part_settled(const SiftAggVet *v, const SiftPartDesc *d)
 {
 	return d != NULL && sift_vis_part_inserts_settled(d, v->heard_xmin);
 }
 
 bool
-sift_v6_vis_part_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d)
+sift_agg_vis_part_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d)
 {
 	if (d->tid_max == 0)
 		return false;
@@ -58,7 +58,7 @@ sift_v6_vis_part_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d)
 }
 
 int
-sift_v6_vis_dirty_blocks(AggVisMap *m, Relation heap, const SiftPartDesc *d, BlockNumber *out, int max)
+sift_agg_vis_dirty_blocks(AggVisMap *m, Relation heap, const SiftPartDesc *d, BlockNumber *out, int max)
 {
 	const BlockNumber lo = (BlockNumber) (d->tid_min >> 16),
 				hi = (BlockNumber) (d->tid_max >> 16);
@@ -94,7 +94,7 @@ sift_v6_vis_dirty_blocks(AggVisMap *m, Relation heap, const SiftPartDesc *d, Blo
 }
 
 void
-sift_v6_vis_free(AggVisMap *m)
+sift_agg_vis_free(AggVisMap *m)
 {
 	if (m->built)
 		sift_vm_dirty_free(&m->dirty);
@@ -116,7 +116,7 @@ plain_spec(const SiftAggSpec *spec)
 }
 
 bool
-sift_v6_spec_minmax_only(const SiftAggSpec *spec)
+sift_agg_spec_minmax_only(const SiftAggSpec *spec)
 {
 	bool		only = plain_spec(spec);
 
@@ -124,8 +124,8 @@ sift_v6_spec_minmax_only(const SiftAggSpec *spec)
 	{
 		const SiftAggCall *a = &spec->agg[j];
 
-		only = (a->kind == SAGG_MIN || a->kind == SAGG_MAX) && a->fclause == 0 && a->arg.jleaf == 0 && a->arg.scale == 0 && sift_v6_class(a->arg.typid) != SAGG_C_F64 &&
-			sift_v6_class(a->arg.typid) != SAGG_C_TEXT && sift_v6_class(a->arg.typid) != SAGG_C_BOOL && a->arg.typid != NUMERICOID;
+		only = (a->kind == SAGG_MIN || a->kind == SAGG_MAX) && a->fclause == 0 && a->arg.jleaf == 0 && a->arg.scale == 0 && sift_agg_class(a->arg.typid) != SAGG_C_F64 &&
+			sift_agg_class(a->arg.typid) != SAGG_C_TEXT && sift_agg_class(a->arg.typid) != SAGG_C_BOOL && a->arg.typid != NUMERICOID;
 	}
 	return only;
 }
@@ -151,9 +151,9 @@ totals_spec(const SiftAggSpec *spec)
 }
 
 bool
-sift_v6_spec_whole_parts(const SiftAggSpec *spec)
+sift_agg_spec_whole_parts(const SiftAggSpec *spec)
 {
-	return sift_v6_spec_count_only(spec) || sift_v6_spec_minmax_only(spec) || totals_spec(spec);
+	return sift_agg_spec_count_only(spec) || sift_agg_spec_minmax_only(spec) || totals_spec(spec);
 }
 
 /* ---- the totals of a column of a part, kept by the backend ---- */
@@ -235,7 +235,7 @@ stat_is(const StatEnt *e, const RelFileLocator *rel, const SiftPartDesc *d, int 
 }
 
 void
-sift_v6_colstat_forget(const RelFileLocator *rel)
+sift_agg_colstat_forget(const RelFileLocator *rel)
 {
 	for (int i = 0; stat_slots != NULL && i < STAT_SLOTS; i++)
 		if (RelFileLocatorEquals(stat_slots[i].rel, *rel))
@@ -260,11 +260,11 @@ struct AggColStat
 };
 
 AggColStat *
-sift_v6_colstat_begin(const SiftAggSpec *spec, SiftAggGroup *g, Relation index, const int *first, MemoryContext cx)
+sift_agg_colstat_begin(const SiftAggSpec *spec, SiftAggGroup *g, Relation index, const int *first, MemoryContext cx)
 {
 	AggColStat  *cs;
 
-	if (!totals_spec(spec) || sift_v6_spec_count_only(spec))
+	if (!totals_spec(spec) || sift_agg_spec_count_only(spec))
 		return NULL;
 	cs = MemoryContextAllocZero(cx, sizeof(AggColStat));
 	cs->spec = spec;
@@ -298,10 +298,10 @@ fold_totals(const AggColStat *cs, const SiftPartDesc *d, const ColTotals *tot)
 		AggAcc		acc = {.n = t != NULL ? (int64) t->nn : (int64) d->nrows};
 
 		if ((a->kind == SAGG_SUM || a->kind == SAGG_AVG) && t != NULL)
-			v6acc_set_i128(&acc, t->sum);
+			acc_set_i128(&acc, t->sum);
 		else if ((a->kind == SAGG_MIN || a->kind == SAGG_MAX) && t != NULL)
 			acc.v0 = (uint64) (a->kind == SAGG_MIN ? t->min : t->max);
-		sift_v6_acc_combine(v6g_acc_op(a), &cs->g->set[0].plain[j], &acc);
+		sift_agg_acc_combine(group_acc_op(a), &cs->g->set[0].plain[j], &acc);
 	}
 }
 
@@ -322,7 +322,7 @@ keep_part(AggColStat *cs)
 }
 
 bool
-sift_v6_colstat_offer(AggColStat *cs, const SiftPartDesc *d, bool whole)
+sift_agg_colstat_offer(AggColStat *cs, const SiftPartDesc *d, bool whole)
 {
 	bool		known = whole;
 
@@ -383,7 +383,7 @@ slice_totals(ColTotals *t, const ColView *cv, const uint64 *live, int off, int n
 }
 
 void
-sift_v6_colstat_note(AggColStat *cs, const SiftF2Batch *b)
+sift_agg_colstat_note(AggColStat *cs, const SiftF2Batch *b)
 {
 	if (!cs->whole || b->part == NULL || b->part->part_gen != cs->part.part_gen)
 		return;
@@ -395,7 +395,7 @@ sift_v6_colstat_note(AggColStat *cs, const SiftF2Batch *b)
 }
 
 void
-sift_v6_colstat_end(AggColStat *cs)
+sift_agg_colstat_end(AggColStat *cs)
 {
 	keep_part(cs);
 	cs->whole = false;

@@ -30,7 +30,7 @@ typedef struct SiftAggJoinDim
 	const Var  *key[SIFT_STAR_MAX_KEYS];
 	int			kpos[SIFT_STAR_MAX_KEYS];	/* the position of a computed key in the tuples of path */
 	const Node *kexpr[SIFT_STAR_MAX_KEYS];	/* the expression of the columns of the dimension that its key is, which its plan computes (NULL: the column key names); key is then a Var of its type only */
-	bool		lateral;		/* a lateral sub-select cut to one row: its keys are the equalities it ties itself to the relations before it with (v6_lateral_plan.h) */
+	bool		lateral;		/* a lateral sub-select cut to one row: its keys are the equalities it ties itself to the relations before it with (agg/lateral_plan.h) */
 	bool		probed;			/* ... read by probes of the sub-select for the keys of the fact rows, not as the first row of each key of its table */
 	Index		key_relid;		/* base relation whose keys can prove uniqueness of the dimension */
 } SiftAggJoinDim;
@@ -54,33 +54,33 @@ typedef struct SiftAggJoinShape
 
 
 /* the part a relation has in the join: the fact table, the element, the index of its dimension, or none */
-extern int	sift_v6_join_role(const SiftAggJoinShape *sh, const Var *v);
+extern int	sift_agg_join_role(const SiftAggJoinShape *sh, const Var *v);
 /* the part of the latest relation the columns of e are of; ROLE_NONE when it reads a column the join does not know, or none */
-extern int	sift_v6_join_expr_role(const SiftAggJoinShape *sh, const Node *e);
-extern bool sift_v6_join_add_key(SiftAggJoinDim *d, const Node *probe, const Var *key, Oid inputcollid);
+extern int	sift_agg_join_expr_role(const SiftAggJoinShape *sh, const Node *e);
+extern bool sift_agg_join_add_key(SiftAggJoinDim *d, const Node *probe, const Var *key, Oid inputcollid);
 /* the same with a key that an expression of the dimension computes */
-extern bool sift_v6_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid inputcollid);
-extern bool sift_v6_join_add_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode);
+extern bool sift_agg_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid inputcollid);
+extern bool sift_agg_join_add_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode);
 /* the dimensions in the order the pipe probes them: a join of inner relations, then the others in the order the statement joins them, each probing columns of the relations before it */
-extern bool sift_v6_join_make_dims(PlannerInfo *root, Relids base, SiftAggJoinShape *sh);
+extern bool sift_agg_join_make_dims(PlannerInfo *root, Relids base, SiftAggJoinShape *sh);
 /* the relations the fact table joins by inner joins alone, with the special joins among them, as one dimension: the join of them PostgreSQL made (rels: those of the statement) */
-extern bool sift_v6_join_one_dim(PlannerInfo *root, Relids rels, SiftAggJoinShape *sh);
+extern bool sift_agg_join_one_dim(PlannerInfo *root, Relids rels, SiftAggJoinShape *sh);
 
-/* How many times more keys than PostgreSQL counts the inner and semi dimensions of one relation on one column of the fact pass to it (sift_v6_lookups_guess) */
-extern double sift_v6_join_guessed_keys(PlannerInfo *root, const SiftAggJoinShape *sh, double input_rows);
-/* How many times more rows than PostgreSQL prices a probe of the fact for the keys of a small inner or semi dimension on one column of the fact own (sift_v6_skew_charge), the most of them */
-extern double sift_v6_join_skew_keys(PlannerInfo *root, const SiftAggJoinShape *sh, double input_rows);
+/* How many times more keys than PostgreSQL counts the inner and semi dimensions of one relation on one column of the fact pass to it (sift_agg_lookups_guess) */
+extern double sift_agg_join_guessed_keys(PlannerInfo *root, const SiftAggJoinShape *sh, double input_rows);
+/* How many times more rows than PostgreSQL prices a probe of the fact for the keys of a small inner or semi dimension on one column of the fact own (sift_agg_skew_charge), the most of them */
+extern double sift_agg_join_skew_keys(PlannerInfo *root, const SiftAggJoinShape *sh, double input_rows);
 /* The pairs of the join that its conditions no key says are tested on, of which PostgreSQL counts probes rows: those are what the conditions keep */
-extern double sift_v6_join_key_pairs(PlannerInfo *root, const SiftAggJoinShape *sh, double probes);
+extern double sift_agg_join_key_pairs(PlannerInfo *root, const SiftAggJoinShape *sh, double probes);
 
 /* The lookups inside the nullable side of the LEFT JOIN of the element match no row for a pair without one, and no condition but their keys joins them there */
-extern bool sift_v6_join_elem_nest_ok(const SiftAggJoinShape *sh);
+extern bool sift_agg_join_elem_nest_ok(const SiftAggJoinShape *sh);
 
 /* what reading the dimension with path into the table of the lookup costs, and crossing it with every fact row when it has no key */
-extern Cost sift_v6_join_dim_load(const SiftAggJoinShape *sh, const SiftAggJoinDim *d, const Path *path);
+extern Cost sift_agg_join_dim_load(const SiftAggJoinShape *sh, const SiftAggJoinDim *d, const Path *path);
 
 /* What the lookups cost: they probe each row of the fact table the join keeps once, before its elements join it (the rows of the join over PostgreSQL's constant count of rows a call of the element function); a lookup the fact rows only mark (the outer side of an anti join of them) is probed by every fact row */
-extern Cost sift_v6_join_lookup_cost(PlannerInfo *root, const SiftAggJoinShape *sh, const RelOptInfo *input_rel, Cost *startup);
+extern Cost sift_agg_join_lookup_cost(PlannerInfo *root, const SiftAggJoinShape *sh, const RelOptInfo *input_rel, Cost *startup);
 
 /*
  * An inner dimension whose keys are all probed by columns of another one (a table of the sets the rows of a dimension name, or of their tenants: a snowflake) or by the columns another one is
@@ -89,6 +89,6 @@ extern Cost sift_v6_join_lookup_cost(PlannerInfo *root, const SiftAggJoinShape *
  * is crossed with no table), or, of one reached through the other alone (which no lookup of the fact table reads), fits the share of work_mem where they do not. A fact row meets the rows of
  * the join as it met the rows of each, and a chain of them is joined one dimension at a time
  */
-extern void sift_v6_join_chain_dims(PlannerInfo *root, SiftAggJoinShape *sh, bool rows);
+extern void sift_agg_join_chain_dims(PlannerInfo *root, SiftAggJoinShape *sh, bool rows);
 
 #endif							/* SIFT_AGG_JOIN_SHAPE_H */

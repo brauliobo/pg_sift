@@ -2,7 +2,7 @@
  * agg/cost/cost.h - the price of a Sift Aggregate scan for the planner, for a sift_col index and a sift_table alike. The constants are the planner's own (seq_page_cost, cpu_tuple_cost); no setting is
  * added.
  *
- * A sift_table has no statistics of its own, so the granules its quals leave come from the statistics of PostgreSQL (v6_card.h): the bytes of the columns the statement reads are decoded for the rows
+ * A sift_table has no statistics of its own, so the granules its quals leave come from the statistics of PostgreSQL (agg/cost/card.h): the bytes of the columns the statement reads are decoded for the rows
  * of those granules, and the price is that of the aggregate scan of a sift_col (agg/cost/model.h), with the open of the table before the first row. The rows its store keeps as rows
  * (SiftStoreStats.row_frac: the write buffers of Format 1) have no zones: each is decoded and vetted whatever the quals leave.
  */
@@ -24,20 +24,20 @@ typedef struct SiftAggCostIn
 	int			ncols_read;		/* the attributes of the host the statement reads: keys, aggregate arguments, quals */
 } SiftAggCostIn;
 
-extern void sift_v6_scan_cost(const SiftAggCostIn *in, Cost *startup, Cost *total);
+extern void sift_agg_scan_cost(const SiftAggCostIn *in, Cost *startup, Cost *total);
 /* What the OFFSET adds to the heap of the best k of n rows that come in no order, over the heap of the page rows it gives: the rows that enter the heap and come out of it in order
  * (a page is priced by the scan's own terms) */
-extern Cost sift_v6_topk_offset_cost(double n, double k, double page);
+extern Cost sift_agg_topk_offset_cost(double n, double k, double page);
 
 /* per row that reaches the aggregates (of the relation, or of its join), what folding it costs beyond the counts and sums of the kernels: the transition function of each generic aggregate,
  * and the distinct values; the same whichever relation the scan reads */
-extern Cost sift_v6_aggs_row_cost(PlannerInfo *root, const SiftAggSpec *spec);
-extern Cost sift_v6_distinct_sort_cost(PlannerInfo *root, double group_rows);
+extern Cost sift_agg_aggs_row_cost(PlannerInfo *root, const SiftAggSpec *spec);
+extern Cost sift_agg_distinct_sort_cost(PlannerInfo *root, double group_rows);
 
 /* The number of attributes of the host the spec reads: the keys, the arguments of the aggregates, the columns of the FILTER clauses and of the quals */
-extern int	sift_v6_spec_ncols_read(const SiftAggSpec *spec);
+extern int	sift_agg_spec_ncols_read(const SiftAggSpec *spec);
 
 /* The selectivity of conditions a scan prices: the planner's own for a RestrictInfo it estimated, the scan's own estimate for any other (qual_selectivity_estimated counts those) */
-extern Selectivity sift_v6_quals_sel(PlannerInfo *root, List *quals, int var_relid);
+extern Selectivity sift_agg_quals_sel(PlannerInfo *root, List *quals, int var_relid);
 
 #endif							/* SIFT_AGG_COST_COST_H */

@@ -25,27 +25,27 @@ typedef struct SiftAggStep
  * (a calendar call over another one the coarser of the two, a date_bin over one or one over a date_bin the inner step). *local: the steps are on the clock of the session's zone (a calendar call of
  * a timestamptz). 0 for any other expression, or one that mixes the two clocks.
  */
-extern int64 sift_v6_calendar_step(const Node *e, Index relid, const Var **col, bool *local);
+extern int64 sift_agg_calendar_step(const Node *e, Index relid, const Var **col, bool *local);
 
 /*
  * The values the calendar calls of e take over span_us microseconds of the column they read: as many as the units of its finest date_trunc, extract or date_part of a constant unit the span
  * holds, no more than the values a field repeats after when it is the only call; 0 when e makes none
  */
-extern double sift_v6_calendar_values(const Node *e, double span_us);
+extern double sift_agg_calendar_values(const Node *e, double span_us);
 
-/* The step of e as sift_v6_calendar_step finds it, the zone opened in cx when it is on the session's clock; false when e has none */
-extern bool sift_v6_step_open(MemoryContext cx, const Node *e, Index relid, SiftAggStep *out, const Var **col);
+/* The step of e as sift_agg_calendar_step finds it, the zone opened in cx when it is on the session's clock; false when e has none */
+extern bool sift_agg_step_open(MemoryContext cx, const Node *e, Index relid, SiftAggStep *out, const Var **col);
 
 /*
  * The runs of the active rows of bs over the timestamps v: heads the first row of each (the rows of bs in heads->mask), head_of[r] the head of row r's run. A run is the rows in a row of one
  * step and, on the session's clock, of one offset; a NULL or an infinite timestamp is a run of its own.
  */
-extern void sift_v6_step_runs(const SiftAggStep *st, const SiftVec *v, const SiftBatchSel *bs, SiftBatchSel *heads, uint16 *head_of);
+extern void sift_agg_step_runs(const SiftAggStep *st, const SiftVec *v, const SiftBatchSel *bs, SiftBatchSel *heads, uint16 *head_of);
 
 /* e is a constant zone name that PostgreSQL reads now as a zone of offset 0 at every instant: an abbreviation (from PostgreSQL 18 the session zone's first) of offset 0, else a zone of UTC */
-extern bool sift_v6_utc_zone(const Node *e);
+extern bool sift_agg_utc_zone(const Node *e);
 
 /* EXPLAIN: " (per day)", " (per hour)" .. " (per 900 seconds)" for a step */
-extern const char *sift_v6_step_text(int64 us);
+extern const char *sift_agg_step_text(int64 us);
 
 #endif							/* SIFT_AGG_QUAL_STEP_H */

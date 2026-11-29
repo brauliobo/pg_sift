@@ -26,7 +26,7 @@ mark_clause(SiftAggGroup *g, const SiftAggCol *c, int fclause)
 
 /* dclause[k]: the clauses whose rows the derived column k is computed for, 0 when every active row needs it (a key, a column of a clause, a prefix of another derivation or an aggregate with no FILTER reads it) */
 void
-v6g_derive_init(SiftAggGroup *g)
+group_derive_init(SiftAggGroup *g)
 {
 	const SiftAggSpec *spec = g->spec;
 	bool		open[SIFT_AGG_MAX_DERIVE] = {false};
@@ -83,7 +83,7 @@ rows_of_clauses(const SiftAggGroup *g, uint64 clauses, const SiftBatchSel *bs, S
 }
 
 void
-sift_v6_derive_batch(SiftAggGroup *g, int nderive, const SiftBatchSel *bs, SiftVec *const *argvec, SiftAggDeriveFn derive, void *arg)
+sift_agg_derive_batch(SiftAggGroup *g, int nderive, const SiftBatchSel *bs, SiftVec *const *argvec, SiftAggDeriveFn derive, void *arg)
 {
 	MemoryContext old;
 	bool		later = false;
@@ -96,7 +96,7 @@ sift_v6_derive_batch(SiftAggGroup *g, int nderive, const SiftBatchSel *bs, SiftV
 	if (!later)
 		return;
 	old = MemoryContextSwitchTo(g->cx);
-	v6g_filter_eval(g, bs, argvec);
+	group_filter_eval(g, bs, argvec);
 	MemoryContextSwitchTo(old);
 	for (int k = 0; k < nderive; k++)
 		if (g->dclause[k] != 0)

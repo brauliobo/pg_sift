@@ -46,7 +46,7 @@ typedef struct SiftAggState
 	bool		ran;
 	bool		explain_only;
 	SiftAggFuseArm arm;			/* in the registry of the statement: arms of one index and one set of keys scan once */
-	SiftAggParNode *par;			/* a parallel node: the participants' scan of the units of the index (v6_par_node.c) */
+	SiftAggParNode *par;			/* a parallel node: the participants' scan of the units of the index (agg/par/node.c) */
 	int64		dict_shared0[2];	/* the backend's counts of shared dictionaries hit and missed when the node began */
 } SiftAggState;
 
@@ -56,7 +56,7 @@ extern void exec_text_end(SiftAggText *text);
 /* The counts of the dimensions EXPLAIN shows, kept before their tables are freed */
 extern void exec_star_finish(SiftAggState *st);
 /* The scan of the node's sources into its groups */
-extern void exec_v6_scan(SiftAggState *st, Snapshot snap);
+extern void exec_agg_scan(SiftAggState *st, Snapshot snap);
 /* The groups of the next partition once those of the last were given (SiftAggSpec.part_finish); false after the last */
 extern bool exec_next_part(SiftAggState *st);
 

@@ -510,7 +510,7 @@ unique_lookup(const Query *s, List *eqs)
 		sift_agg_key_equality((Node *) eq, &in, &out);
 		atts[foreach_current_index(eq)] = in->varattno;
 	}
-	return sift_v6_unique_key(relid, list_length(eqs), 0, atts, NULL);
+	return sift_agg_unique_key(relid, list_length(eqs), 0, atts, NULL);
 }
 
 /* a sub-select of one aggregate, a lookup by a unique key, or an EXISTS, over one table tied to the query by equalities */

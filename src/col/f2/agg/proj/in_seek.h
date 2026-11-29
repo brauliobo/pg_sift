@@ -12,15 +12,15 @@
 #include "col/f2/agg/proj/pred.h"
 
 /* The distinct values of an IN predicate into out (room for SIFT_PROJ_IN_SEEK_MAX); the count, or -1 when there are more of them */
-extern int	sift_v6_in_seek_values(const SiftProjPred *in, SiftProjConst *out);
+extern int	sift_agg_in_seek_values(const SiftProjPred *in, SiftProjConst *out);
 
 /* preds with the predicate at in_idx made the equality to val: what the seek of one stream is planned from (out has room for n; one holds the equality's value) */
-extern void sift_v6_in_seek_preds(const SiftProjPred *preds, int n, int in_idx, const SiftProjConst *val, SiftProjPred *out, SiftProjConst *one);
+extern void sift_agg_in_seek_preds(const SiftProjPred *preds, int n, int in_idx, const SiftProjConst *val, SiftProjPred *out, SiftProjConst *one);
 
 /* The index of the predicate that holds the leading sort column to a list, -1 when no predicate does */
-extern int	sift_v6_in_seek_pred_index(const SiftProjSpec *order, const SiftAggSortUse *use, const SiftProjPred *preds, int n);
+extern int	sift_agg_in_seek_pred_index(const SiftProjSpec *order, const SiftAggSortUse *use, const SiftProjPred *preds, int n);
 
 /* The order of the statement as the sort columns of a spec: what the streams are merged by */
-extern SiftProjSpec sift_v6_in_seek_order(const SiftAggProjQuery *q);
+extern SiftProjSpec sift_agg_in_seek_order(const SiftAggProjQuery *q);
 
 #endif							/* SIFT_COL_F2_AGG_PROJ_IN_SEEK_H */

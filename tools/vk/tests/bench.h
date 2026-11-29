@@ -1,5 +1,5 @@
 /*
- * tests/bench.h - the data and the device jobs of vk_v6_bench, shared with its probes (bench_probe.c).
+ * tests/bench.h - the data and the device jobs of vk_agg_bench, shared with its probes (bench_probe.c).
  */
 #ifndef VK_BENCH_H
 #define VK_BENCH_H

@@ -144,7 +144,7 @@ CREATE TABLE fm (id int PRIMARY KEY, n numeric, c cint, v int) WITH (autovacuum_
 INSERT INTO fm SELECT i, (i % 15000)::numeric + 0.5, (i % 5000)::text::cint, i % 97 FROM generate_series(1, 45000) i;
 CREATE INDEX fm_col ON fm USING sift_col (id, v);
 VACUUM (FREEZE, ANALYZE) fm;
-CREATE FUNCTION first_bytes() RETURNS bigint LANGUAGE sql VOLATILE AS $$ SELECT sum(total_bytes)::bigint FROM pg_backend_memory_contexts WHERE name LIKE 'sift agg v6 first%' $$;
+CREATE FUNCTION first_bytes() RETURNS bigint LANGUAGE sql VOLATILE AS $$ SELECT sum(total_bytes)::bigint FROM pg_backend_memory_contexts WHERE name LIKE 'sift agg first%' $$;
 SELECT r.engine, r.spilled, r.result_rows, r.vs_heap FROM unnest(ARRAY['SELECT DISTINCT ON (n) n, id, v FROM fm ORDER BY n, v DESC, id',
 	'SELECT DISTINCT ON (c) c::text AS c, id, v FROM fm WHERE id <= 10000 ORDER BY c, v DESC, id', 'SELECT DISTINCT ON (c) c::text AS c FROM fm WHERE id <= 10000']) q, LATERAL same(q, true) r;
 BEGIN;

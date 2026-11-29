@@ -9,7 +9,7 @@
 #include "col/f2/agg/proj/sort_ios.h"
 
 bool
-sift_v6_sort_ios_type(Oid type)
+sift_agg_sort_ios_type(Oid type)
 {
 	switch (type)
 	{
@@ -44,7 +44,7 @@ cell_datum(Oid type, int64 v)
 }
 
 bool
-sift_v6_sort_ios_fill(TupleTableSlot *slot, const SortIosCols *cols, const SiftCell *row)
+sift_agg_sort_ios_fill(TupleTableSlot *slot, const SortIosCols *cols, const SiftCell *row)
 {
 	const TupleDesc td = slot->tts_tupleDescriptor;
 
@@ -65,7 +65,7 @@ sift_v6_sort_ios_fill(TupleTableSlot *slot, const SortIosCols *cols, const SiftC
 }
 
 bool
-sift_v6_sort_ios_visible(Relation rel, uint64 addr, Buffer *vmbuf)
+sift_agg_sort_ios_visible(Relation rel, uint64 addr, Buffer *vmbuf)
 {
 	return (visibilitymap_get_status(rel, (BlockNumber) (addr >> 16), vmbuf) & VISIBILITYMAP_ALL_VISIBLE) != 0;
 }

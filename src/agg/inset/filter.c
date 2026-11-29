@@ -1,5 +1,5 @@
 /*
- * agg/inset/filter.c - the per-row test of an in-set (v6_inset.h).
+ * agg/inset/filter.c - the per-row test of an in-set (agg/inset/inset.h).
  */
 #include "postgres.h"
 
@@ -33,7 +33,7 @@ table_slot(uint64 h, uint32 mask)
 }
 
 void
-sift_v6_inset_index(MemoryContext keep, SiftAggInSet *s)
+sift_agg_inset_index(MemoryContext keep, SiftAggInSet *s)
 {
 	uint32		words = 64,
 				cap = 32;
@@ -116,7 +116,7 @@ member(const SiftAggInSet *s, int64 v)
 }
 
 uint16
-sift_v6_inset_filter(const SiftAggInSet *s, const SiftVec *col, uint16 n, uint64 *out, uint16 left)
+sift_agg_inset_filter(const SiftAggInSet *s, const SiftVec *col, uint16 n, uint64 *out, uint16 left)
 {
 	const int	words = (n + 63) / 64;
 

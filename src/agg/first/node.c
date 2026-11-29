@@ -1,5 +1,5 @@
 /*
- * agg/first/node.c - the path and the node of Sift Distinct On (v6_first_node.h).
+ * agg/first/node.c - the path and the node of Sift Distinct On (agg/first/node.h).
  */
 #include "postgres.h"
 
@@ -145,9 +145,9 @@ reads_owned_table(PlannerInfo *root)
 		if (rel == NULL || (rel->reloptkind != RELOPT_BASEREL && rel->reloptkind != RELOPT_OTHER_MEMBER_REL) || planner_rt_fetch(i, root)->rtekind != RTE_RELATION)
 			continue;
 		foreach_ptr(IndexOptInfo, ix, rel->indexlist)
-			if (sift_v6_index_owned(ix))
+			if (sift_agg_index_owned(ix))
 				return true;
-		if (sift_v6_plan_table(&p, planner_rt_fetch(i, root)->relid))
+		if (sift_agg_plan_table(&p, planner_rt_fetch(i, root)->relid))
 			return true;
 	}
 	return false;
@@ -193,7 +193,7 @@ first_children(PlannerInfo *root, RelOptInfo *input_rel)
 {
 	List	   *out = input_rel->cheapest_total_path != NULL ? list_make1(input_rel->cheapest_total_path) : NIL;
 	Path	   *partial = input_rel->partial_pathlist != NIL ? linitial(input_rel->partial_pathlist) : NULL;
-	Path	   *store = sift_v6_rows_store_path(root, input_rel);
+	Path	   *store = sift_agg_rows_store_path(root, input_rel);
 
 	if (partial != NULL && input_rel->consider_parallel && partial->param_info == NULL)
 		out = lappend(out, create_gather_path(root, input_rel, partial, partial->pathtarget, NULL, NULL));
@@ -203,7 +203,7 @@ first_children(PlannerInfo *root, RelOptInfo *input_rel)
 static void first_add_path(PlannerInfo *root, RelOptInfo *output_rel, Path *child);
 
 void
-sift_agg_v6_first_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
+sift_agg_first_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
 {
 	const Query *q = root->parse;
 
@@ -242,7 +242,7 @@ first_add_path(PlannerInfo *root, RelOptInfo *output_rel, Path *child)
 	cp->custom_paths = list_make1((Path *) child);
 	cp->custom_private = list_make1(keys_pack(&keys));
 	cp->methods = &sift_agg_first_path_methods;
-	sift_v6_force_price(&cp->path);
+	sift_agg_force_price(&cp->path);
 	add_path(output_rel, &cp->path);
 }
 
@@ -257,7 +257,7 @@ first_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlis
 	cs->custom_plans = custom_plans;
 	cs->custom_scan_tlist = copyObject(((Plan *) linitial(custom_plans))->targetlist);
 	cs->custom_private = best->custom_private;
-	cs->methods = &sift_agg_v6_first_plan_methods;
+	cs->methods = &sift_agg_first_plan_methods;
 	return &cs->scan.plan;
 }
 
@@ -290,7 +290,7 @@ static void
 first_release(FirstState *st)
 {
 	if (st->first != NULL)
-		sift_v6_first_free(st->first);
+		sift_agg_first_free(st->first);
 	if (st->sorted != NULL)
 		tuplesort_end(st->sorted);
 	if (st->cx != NULL)
@@ -310,11 +310,11 @@ first_sort(FirstState *st)
 	TupleTableSlot *group = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
 
 	st->sorted = tuplesort_begin_heap(desc, k->nsort, (AttrNumber *) k->sort_att, (Oid *) k->sort_op, (Oid *) k->sort_coll, (bool *) k->sort_nulls_first, FIRST_HALF_KB, NULL, TUPLESORT_NONE);
-	while (sift_v6_first_next(st->first, group))
+	while (sift_agg_first_next(st->first, group))
 		tuplesort_puttupleslot(st->sorted, group);
 	ExecDropSingleTupleTableSlot(group);
-	st->done = *sift_v6_first_stats(st->first);
-	sift_v6_first_free(st->first);
+	st->done = *sift_agg_first_stats(st->first);
+	sift_agg_first_free(st->first);
 	st->first = NULL;
 	tuplesort_performsort(st->sorted);
 }
@@ -325,9 +325,9 @@ first_run(FirstState *st)
 	ExprContext *econtext = st->css.ss.ps.ps_ExprContext;
 	MemoryContext old = MemoryContextSwitchTo(st->css.ss.ps.state->es_query_cxt);
 
-	st->cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg v6 first");
+	st->cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg first");
 	MemoryContextSwitchTo(st->cx);
-	st->first = sift_v6_first_new(st->cx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, &st->keys, (uint64) FIRST_HALF_KB * 1024);
+	st->first = sift_agg_first_new(st->cx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, &st->keys, (uint64) FIRST_HALF_KB * 1024);
 	MemoryContextSwitchTo(old);
 	for (;;)
 	{
@@ -337,7 +337,7 @@ first_run(FirstState *st)
 			break;
 		CHECK_FOR_INTERRUPTS();
 		MemoryContextSwitchTo(econtext->ecxt_per_tuple_memory);
-		sift_v6_first_offer(st->first, row);
+		sift_agg_first_offer(st->first, row);
 		MemoryContextSwitchTo(old);
 		ResetExprContext(econtext);
 	}
@@ -353,7 +353,7 @@ static bool
 first_group(FirstState *st, TupleTableSlot *slot)
 {
 	MemoryContext old = MemoryContextSwitchTo(st->cx);
-	const bool	got = sift_v6_first_next(st->first, slot);
+	const bool	got = sift_agg_first_next(st->first, slot);
 
 	MemoryContextSwitchTo(old);
 	return got;
@@ -409,7 +409,7 @@ static void
 first_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 {
 	FirstState *st = (FirstState *) node;
-	const SiftAggFirstStats *s = st->first != NULL ? sift_v6_first_stats(st->first) : &st->done;
+	const SiftAggFirstStats *s = st->first != NULL ? sift_agg_first_stats(st->first) : &st->done;
 
 	ExplainPropertyInteger("Distinct On Columns", NULL, st->keys.nkey, es);
 	ExplainPropertyInteger("Order Columns", NULL, st->keys.nord, es);
@@ -441,4 +441,4 @@ first_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_agg_v6_first_plan_methods = {"Sift Distinct On", first_create_state};
+const CustomScanMethods sift_agg_first_plan_methods = {"Sift Distinct On", first_create_state};

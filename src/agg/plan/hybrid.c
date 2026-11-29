@@ -1,6 +1,6 @@
 /*
  * agg/plan/hybrid.c - what a scan that brings its own rows asks of the planner of Sift Aggregate: the aggregate compiled without its quals (agg/hybrid/plan.c), sift.score(ctid) as the argument of an
- * aggregate, and the text query of the statement (body @@> 'q') read from the quals for the intake of its hits as bridges (v6_text.c).
+ * aggregate, and the text query of the statement (body @@> 'q') read from the quals for the intake of its hits as bridges (agg/text.c).
  */
 #include "postgres.h"
 
@@ -15,7 +15,7 @@
 #include "bm25/planner/planner.h"
 
 bool
-sift_v6_score_col(AggPlan *p, const Expr *e, SiftAggCol *out)
+sift_agg_score_col(AggPlan *p, const Expr *e, SiftAggCol *out)
 {
 	bool		is_max;
 
@@ -39,11 +39,11 @@ compile_once(AggPlan *p, IndexOptInfo *ix, Relation irel, const SiftStoreSchema 
 	{
 		p->relid = ix->indexoid;
 		p->index = ix;
-		sift_v6_plan_index(p, irel);
+		sift_agg_plan_index(p, irel);
 		if (p->ops == NULL)
 			return false;
 	}
-	return sift_v6_compile_head(p, (GroupPathExtraData *) extra, group_exprs);
+	return sift_agg_compile_head(p, (GroupPathExtraData *) extra, group_exprs);
 }
 
 /* a member read that may raise for a row its leaves cannot hold (a cast of its text, the length of a value that is no array): all but the `->>` text of a member */
@@ -62,16 +62,16 @@ members_raise(const List *jmembers)
 static bool
 reads_map_members(const AggPlan *p)
 {
-	const SiftAggRel rel = sift_v6_plan_rel(p);
+	const SiftAggRel rel = sift_agg_plan_rel(p);
 	bool		map = false;
 
 	foreach_ptr(List, m, p->spec.jmembers)
-		map |= !p->ops->jsonb->path_casts || sift_v6_rel_leaves(&rel)->cols[intVal(lsecond(m))].parent >= 0;
+		map |= !p->ops->jsonb->path_casts || sift_agg_rel_leaves(&rel)->cols[intVal(lsecond(m))].parent >= 0;
 	return map;
 }
 
 bool
-sift_v6_members_again(const AggPlan *p, bool ok)
+sift_agg_members_again(const AggPlan *p, bool ok)
 {
 	return p->members && (reads_map_members(p) || (!ok && p->ops->jsonb->int_casts)) && !p->ops->jsonb->exact_values &&
 		(!ok || (members_raise(p->spec.jmembers) && (p->spec.vqual != NIL || p->spec.nfilters > 0 || p->spec.ext != NULL || p->text != NULL)));
@@ -79,37 +79,37 @@ sift_v6_members_again(const AggPlan *p, bool ok)
 
 /* the members of a map are read from the leaves of the index; a format that reads the rows its leaves cannot hold from the document compiles a plan that drops rows after the source without them */
 void
-sift_v6_source_group_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, const SiftAggRelSource *s, GroupPathExtraData *extra, List *group_exprs)
+sift_agg_source_group_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, const SiftAggRelSource *s, GroupPathExtraData *extra, List *group_exprs)
 {
-	Relation	rel = sift_v6_source_open(s->reloid, s->is_table, AccessShareLock, NULL);
+	Relation	rel = sift_agg_source_open(s->reloid, s->is_table, AccessShareLock, NULL);
 
 	for (bool members = true;; members = false)
 	{
 		AggPlan		p = {.root = root,.rel = input_rel,.out = output_rel,.batch_ok = true,.members = members};
 		bool		ok;
 
-		if (!sift_v6_plan_bind(&p, s, rel))
+		if (!sift_agg_plan_bind(&p, s, rel))
 			break;
-		ok = sift_v6_compile_on(&p, extra, group_exprs);
-		if (sift_v6_members_again(&p, ok))
+		ok = sift_agg_compile_on(&p, extra, group_exprs);
+		if (sift_agg_members_again(&p, ok))
 			continue;
 		if (ok)
-			sift_v6_add_group_path(&p, output_rel, group_exprs, extra != NULL ? (List *) extra->havingQual : NIL);
+			sift_agg_add_group_path(&p, output_rel, group_exprs, extra != NULL ? (List *) extra->havingQual : NIL);
 		break;
 	}
-	sift_v6_source_close(rel, s->is_table, NoLock);
+	sift_agg_source_close(rel, s->is_table, NoLock);
 }
 
 bool
-sift_v6_compile_aggregate(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, IndexOptInfo *ix, Relation irel, const SiftStoreSchema *table, void *extra, SiftAggSpec *spec, List **scan_tlist,
+sift_agg_compile_aggregate(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, IndexOptInfo *ix, Relation irel, const SiftStoreSchema *table, void *extra, SiftAggSpec *spec, List **scan_tlist,
 						  List **group_exprs)
 {
 	AggPlan		p = {.root = root,.rel = rel,.out = out,.score_ok = true,.members = true};
 
-	*group_exprs = sift_v6_group_exprs_of(root);
+	*group_exprs = sift_agg_group_exprs_of(root);
 	if (!compile_once(&p, ix, irel, table, extra, *group_exprs))
 		return false;
-	if (sift_v6_members_again(&p, true))
+	if (sift_agg_members_again(&p, true))
 	{
 		p = (AggPlan) {.root = root,.rel = rel,.out = out,.score_ok = true};
 		if (!compile_once(&p, ix, irel, table, extra, *group_exprs))
@@ -125,13 +125,13 @@ sift_v6_compile_aggregate(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, I
  * searches of one index and the clauses are ANDed, so the arms of the search are the product of their branches, an arm the AND of a branch of each
  */
 bool
-sift_v6_text_qual(AggPlan *p, RestrictInfo *ri)
+sift_agg_text_qual(AggPlan *p, RestrictInfo *ri)
 {
 	List	   *branches;
 	List	   *arms = NIL;
 	IndexOptInfo *ix;
 
-	if (p->rel->reloptkind != RELOPT_BASEREL || (ix = sift_v6_text_match(p->rel, ri, &branches)) == NULL || (p->text != NULL && ix != p->text) ||
+	if (p->rel->reloptkind != RELOPT_BASEREL || (ix = sift_agg_text_match(p->rel, ri, &branches)) == NULL || (p->text != NULL && ix != p->text) ||
 		Max(list_length(p->text_queries), 1) * list_length(branches) > SIFT_AGG_TEXT_MAX_ARMS)
 		return false;
 	foreach_node(List, arm, p->text != NULL ? p->text_queries : list_make1(NIL))
@@ -144,7 +144,7 @@ sift_v6_text_qual(AggPlan *p, RestrictInfo *ri)
 }
 
 bool
-sift_v6_compile_text(AggPlan *p)
+sift_agg_compile_text(AggPlan *p)
 {
 	if (p->text == NULL)
 		return true;

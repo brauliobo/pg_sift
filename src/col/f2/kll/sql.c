@@ -237,7 +237,7 @@ part_sketch_seen(KllSeen *s, const SiftPartDesc *d, bool col_deltas)
 
 	if (col_deltas || d->col_delta_blk != InvalidBlockNumber)
 		return false;
-	if (sift_v6_vis_part_all_visible(&s->vis, s->heap, d))
+	if (sift_agg_vis_part_all_visible(&s->vis, s->heap, d))
 		return true;
 	if (!FullTransactionIdIsValid(s->heard_xmin))
 		return false;
@@ -263,7 +263,7 @@ parts_sketch(Relation idx, Relation heap, int leaf, SiftKll *out)
 				old = CurrentMemoryContext;
 
 	seen.heard_xmin = sift_f2_deletes_heard(idx, seen.heap, seen.snap) ? sift_vis_snap_xmin(seen.snap) : InvalidFullTransactionId;
-	sift_v6_vis_init(&seen.vis, CurrentMemoryContext);
+	sift_agg_vis_init(&seen.vis, CurrentMemoryContext);
 	index_rows(idx, &all, &rows, &dirty);
 	ok = !sift_stage_has_pending(idx) && sift_kll_dirty_ok(rows, dirty, SIFT_F2_KLL_DIRTY_PPM);
 	for (int i = 0; ok && i < all.n; i++)
@@ -288,7 +288,7 @@ parts_sketch(Relation idx, Relation heap, int leaf, SiftKll *out)
 		}
 	}
 	MemoryContextDelete(pcx);
-	sift_v6_vis_free(&seen.vis);
+	sift_agg_vis_free(&seen.vis);
 	return ok;
 }
 

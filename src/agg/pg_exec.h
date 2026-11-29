@@ -24,6 +24,6 @@ typedef struct SiftAggExec
 } SiftAggExec;
 
 /* An expression context of the node, which heap_qual is evaluated in: its sub-plans and the outputs of its InitPlans are the node's (FreeExprContext when the scan ends) */
-extern ExprContext *sift_v6_exec_context(const SiftAggSpec *spec);
+extern ExprContext *sift_agg_exec_context(const SiftAggSpec *spec);
 
 #endif							/* SIFT_AGG_PG_EXEC_H */

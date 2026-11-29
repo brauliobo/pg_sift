@@ -1,11 +1,11 @@
 /*
- * agg/win/partsort.h - a source that sorts inside each partition, for the window node (v6_window.h) over parts that are sorted by the PARTITION BY keys but not by the window order.
+ * agg/win/partsort.h - a source that sorts inside each partition, for the window node (agg/win/window.h) over parts that are sorted by the PARTITION BY keys but not by the window order.
  *
  * The source it wraps gives the rows with the rows of one partition together (parts sorted by the partition keys, in any direction). One partition at a time is held, sorted by the window
  * order (each key ascending or descending, NULLs first or last, as the query wrote it) and given back in batches. What the engine of agg/window.h and SiftWinx need of the keys is only when
  * they change, so the batches carry them as integers: column ncols is the number of the partition (one for every key of PARTITION BY, whatever their types, a string among them) and column
  * ncols + 1 + j counts the changes of the value of order key j in the sorted partition. Every column of the input is given as it was, so the arguments of the functions and the tags
- * (what the source fetches a row by) are the input's. A partition that does not fit max_bytes is sorted by v6_win_spill.h, which spills to files.
+ * (what the source fetches a row by) are the input's. A partition that does not fit max_bytes is sorted by agg/win/spill.h, which spills to files.
  *
  * keep: the engine wants no more than the first keep rows of each partition (ROW_NUMBER <= K): the rows past the best keep are dropped as the partition is read, so the partition costs
  * O(rows log keep) and keep rows of memory. 0 keeps every row.

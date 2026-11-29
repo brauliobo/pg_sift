@@ -1,6 +1,6 @@
 /*
  * agg/text_qual.h - a qual of a text column against a literal that is decided on the bytes of the string: = and <>, LIKE and NOT LIKE of '%lit%', 'lit%', '%lit' and 'lit', under a collation
- * whose equal strings are equal bytes. The serial batch quals (v6_bqual.c) and the compute threads (par/qual.c) run it the same way, on the strings they decoded.
+ * whose equal strings are equal bytes. The serial batch quals (agg/qual/bqual.c) and the compute threads (par/qual.c) run it the same way, on the strings they decoded.
  */
 #ifndef SIFT_AGG_TEXT_QUAL_H
 #define SIFT_AGG_TEXT_QUAL_H

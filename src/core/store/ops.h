@@ -353,7 +353,7 @@ typedef struct SiftJsonbOps
 	bool		where_flags;	/* the clauses of the table an unnest of an index decides read the flags of its tests (SIFT_AGG_XFLAG_VATT): a containment of lists in the WHERE is a test */
 	bool		table_elems;	/* its unnest of a sift_table reads the elements of the declared paths of its store; a row they cannot hold, and every row of a statement a qual of which only the row decides, is read again by its address */
 	bool		(*path_declared) (Oid relid, bool is_table, int att, const List *path);	/* the paths option of the index declares the path (a list of String keys) of the document attribute att */
-	/* keys: those of the dimensions of a star join (sift_v6_star_scan_keys) on columns of index, which the scan reads no granule outside of */
+	/* keys: those of the dimensions of a star join (sift_agg_star_scan_keys) on columns of index, which the scan reads no granule outside of */
 	void		(*unnest_run) (const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, struct SiftAggScanStats *stats,
 							   struct SiftAggStarRun *star);
 	/* the unnests of the arms of a cohort of the index over one pass (agg/fuse/fuse.h); alone[i]: arm i read the index on its own after the pass. NULL: each arm scans alone */

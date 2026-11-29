@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/proj/ctx.h - what both executors of the projections (f2_v6_proj_exec.h for the aggregates, f2_v6_proj_sort_exec.h for the rows) know before they read a part: the ready projections of one kind
+ * col/f2/agg/proj/ctx.h - what both executors of the projections (col/f2/agg/proj/exec.h for the aggregates, col/f2/agg/proj/sort_exec.h for the rows) know before they read a part: the ready projections of one kind
  * that have a definition that still fits, the base parts of the relation, which of them each projection stands for under the snapshot, and the choice among the sources by cost. A projection
  * need not stand for every base part: the parts it does not stand for (a part written since, a part with a deletion vector it cannot take rows away for, a partition with deletes pending) and the
  * slabs are read from the relation as any scan does.
@@ -35,18 +35,18 @@ typedef struct SiftAggProjCtx
  * The sources of the kind that stand for at least one base part; false when there are none. The stage is flushed first (never on a standby, which has none), then the plan and the
  * metapage are read until they are of one version: from there on a commit of any other backend cannot change what the statement reads, so nothing has to be checked after the scan.
  */
-extern bool sift_v6_proj_ctx_open(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind kind);
+extern bool sift_agg_proj_ctx_open(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind kind);
 
 /* The cheapest source for the query: ch->cand indexes c->src, -1 for the relation */
-extern SiftAggProjChoice sift_v6_proj_ctx_choose(const SiftAggProjCtx *c, const SiftAggProjQuery *q);
+extern SiftAggProjChoice sift_agg_proj_ctx_choose(const SiftAggProjCtx *c, const SiftAggProjQuery *q);
 
 /* The projection part a link names; the part must be there */
-extern const SiftPartDesc *sift_v6_proj_part_of(const SiftAggProjSource *s, uint64 gen);
+extern const SiftPartDesc *sift_agg_proj_part_of(const SiftAggProjSource *s, uint64 gen);
 
 /* The generations of the base parts the source stands for, ascending */
-extern uint64 *sift_v6_proj_served_gens(const SiftAggProjCtx *c, const SiftAggProjSource *s, int *n);
+extern uint64 *sift_agg_proj_served_gens(const SiftAggProjCtx *c, const SiftAggProjSource *s, int *n);
 
 /* The predicate of the statement as the choice sees it */
-extern SiftAggProjPred sift_v6_proj_query_pred(const SiftProjPred *p);
+extern SiftAggProjPred sift_agg_proj_query_pred(const SiftProjPred *p);
 
 #endif							/* SIFT_COL_F2_AGG_PROJ_CTX_H */

@@ -2,7 +2,7 @@
  * agg/unnest/plan.c - CROSS JOIN LATERAL unnest(col) AS u(elem), jsonb_to_recordset(col) AS u(c1 t1, ..) (or LEFT JOIN LATERAL ... ON true) over an array column of the fact table as part of the
  * aggregate scan of Sift Aggregate: when the paths of the index keep the array of the column as a list (col[] text, ids[] int4, items[]{sku text, price float8}: a leaf of its lengths and a leaf of its
  * elements or of each key of its objects), the node takes the elements from the index and the keys and aggregates of the statement may name the elements beside the columns of the table
- * (agg/v6_unnest_run.h). The WHERE clauses of the table and of the elements are evaluated on the batches, which have no scan keys.
+ * (col/f2/agg/unnest/run.h). The WHERE clauses of the table and of the elements are evaluated on the batches, which have no scan keys.
  *
  * The statement reads no other relation. The planning of the lateral relation itself is agg/unnest/jsonb.h.
  */
@@ -49,7 +49,7 @@ join_kind(PlannerInfo *root, Index elem_rti, bool *left)
 }
 
 /* what the batches of the scan compute is the month of a date column (the one binning of a key the scan of an unnest does), float8 arithmetic of arguments (agg/plan/rewrite.h) and the PostgreSQL
- * expressions of keys and arguments over the columns of the pairs (v6_pg_expr.h), and no other */
+ * expressions of keys and arguments over the columns of the pairs (agg/expr/pg.h), and no other */
 static bool
 computes_only_months(const SiftAggSpec *s)
 {
@@ -66,7 +66,7 @@ computes_only_months(const SiftAggSpec *s)
 }
 
 List *
-sift_v6_quals_in_order(PlannerInfo *root, List *infos)
+sift_agg_quals_in_order(PlannerInfo *root, List *infos)
 {
 	List	   *ordered = NIL;
 
@@ -93,7 +93,7 @@ sift_v6_quals_in_order(PlannerInfo *root, List *infos)
 static bool
 table_datum(const SiftAggCol *c)
 {
-	return c->src == SAGG_SRC_ATTR && c->derive == 0 && sift_v6_col_class(c) == SAGG_C_DATUM;
+	return c->src == SAGG_SRC_ATTR && c->derive == 0 && sift_agg_col_class(c) == SAGG_C_DATUM;
 }
 
 /* a sift_table's rows reach the pairs as the vectors of its scan, which hold the native classes: no datum and no binning */
@@ -105,8 +105,8 @@ table_rows_ok(const SiftAggSpec *s)
 	for (int i = 0; i < s->nkeys; i++)
 		if (table_datum(&s->key[i]))
 			return false;
-	for (int v = 0; v < sift_v6_spec_nvec(s); v++)
-		if (sift_v6_vec_col(s, v) != NULL && table_datum(sift_v6_vec_col(s, v)))
+	for (int v = 0; v < sift_agg_spec_nvec(s); v++)
+		if (sift_agg_vec_col(s, v) != NULL && table_datum(sift_agg_vec_col(s, v)))
 			return false;
 	return true;
 }
@@ -127,8 +127,8 @@ any_col(const SiftAggSpec *s, ColTest test)
 	for (int i = 0; i < s->nkeys; i++)
 		if (read_passes(&s->key[i], test))
 			return true;
-	for (int v = 0; v < sift_v6_spec_nvec(s); v++)
-		if (sift_v6_vec_col(s, v) != NULL && read_passes(sift_v6_vec_col(s, v), test))
+	for (int v = 0; v < sift_agg_spec_nvec(s); v++)
+		if (sift_agg_vec_col(s, v) != NULL && read_passes(sift_agg_vec_col(s, v), test))
 			return true;
 	for (int i = 0; i < s->nfcols; i++)
 		if (read_passes(&s->fcol[i], test))
@@ -149,7 +149,7 @@ any_col(const SiftAggSpec *s, ColTest test)
 					return true;
 			continue;
 		}
-		sift_v6_pgexpr_item(s, &s->derive[k], &it);
+		sift_agg_pgexpr_item(s, &s->derive[k], &it);
 		for (int c = 0; c < it.nin; c++)
 			if (test(&it.col[c]))
 				return true;
@@ -171,15 +171,15 @@ is_type_tag(const SiftAggCol *c)
 static bool
 is_untyped(const SiftAggCol *col)
 {
-	const SiftAggCol c = sift_v6_vatt_is_json(col->attno) ? sift_v6_vatt_col(col->attno, col->attno, col->typid, col->scale) : *col;
-	const SiftAggClass cls = sift_v6_col_class(&c);
+	const SiftAggCol c = sift_agg_vatt_is_json(col->attno) ? sift_agg_vatt_col(col->attno, col->attno, col->typid, col->scale) : *col;
+	const SiftAggClass cls = sift_agg_col_class(&c);
 
-	if (col->src != SAGG_SRC_ATTR || col->derive != 0 || sift_v6_col_is_flag(col))
+	if (col->src != SAGG_SRC_ATTR || col->derive != 0 || sift_agg_col_is_flag(col))
 		return false;
 	return is_type_tag(&c) || (c.attno >= SIFT_AGG_JLEAF_VATT && c.jleaf == 0) || cls == SAGG_C_DATUM || cls == SAGG_C_NONE;
 }
 
-/* a numeric of the table the scan reads as datums: the batches of an unnest hold a numeric as its scaled integer (sift_v6_unnest_class) */
+/* a numeric of the table the scan reads as datums: the batches of an unnest hold a numeric as its scaled integer (sift_agg_unnest_class) */
 static bool
 is_datum_numeric(const SiftAggCol *c)
 {
@@ -190,7 +190,7 @@ is_datum_numeric(const SiftAggCol *c)
 static bool
 is_whole_array(const SiftAggCol *c)
 {
-	return c->src == SAGG_SRC_ATTR && c->derive == 0 && !sift_v6_col_is_flag(c) && !sift_v6_vatt_is_json(c->attno) && type_is_array(c->typid);
+	return c->src == SAGG_SRC_ATTR && c->derive == 0 && !sift_agg_col_is_flag(c) && !sift_agg_vatt_is_json(c->attno) && type_is_array(c->typid);
 }
 
 /* the store scans the elements of an array (SiftJsonbOps) and reads the columns of the table the statement names beside them */
@@ -210,19 +210,19 @@ rows_from_heap(SiftAggExt *x)
 }
 
 bool
-sift_v6_unnest_where(AggPlan *p)
+sift_agg_unnest_where(AggPlan *p)
 {
 	SiftClause	clause;
 
 	if (p->heap_rows)
 		rows_from_heap(p->spec.ext);
-	foreach_node(RestrictInfo, ri, sift_v6_quals_in_order(p->root, p->rel->baserestrictinfo))
-		if (!sift_v6_unnest_test_ri(p, ri))
+	foreach_node(RestrictInfo, ri, sift_agg_quals_in_order(p->root, p->rel->baserestrictinfo))
+		if (!sift_agg_unnest_test_ri(p, ri))
 			p->spec.ext->heap_where = lappend(p->spec.ext->heap_where, copyObject(ri->clause));
-	p->spec.ext->late_probe = sift_v6_late_probe_plan(p);
+	p->spec.ext->late_probe = sift_agg_late_probe_plan(p);
 	if (p->spec.indexqual == NIL)
 		return true;
-	if (!sift_v6_clause_make_params(CurrentMemoryContext, p->spec.indexqual, &p->spec, &clause, NULL))
+	if (!sift_agg_clause_make_params(CurrentMemoryContext, p->spec.indexqual, &p->spec, &clause, NULL))
 		return false;
 	p->spec.ext->where = p->spec.indexqual;
 	p->spec.indexqual = NIL;
@@ -235,9 +235,9 @@ vquals_native(const AggPlan *p)
 {
 	foreach_node(Var, v, pull_var_clause((Node *) p->spec.vqual, PVC_RECURSE_PLACEHOLDERS))
 	{
-		const SiftAggClass cls = sift_v6_unnest_class(v->vartype);
+		const SiftAggClass cls = sift_agg_unnest_class(v->vartype);
 
-		if (!sift_v6_vatt_is_json(v->varattno) && (cls == SAGG_C_DATUM || cls == SAGG_C_NONE))
+		if (!sift_agg_vatt_is_json(v->varattno) && (cls == SAGG_C_DATUM || cls == SAGG_C_NONE))
 			return false;
 	}
 	return true;
@@ -252,21 +252,21 @@ unnest_computes(const AggPlan *p)
 
 /* the statement compiled on the index to what the scan of an unnest computes */
 bool
-sift_v6_unnest_compile(AggPlan *p, GroupPathExtraData *extra, List *group_exprs)
+sift_agg_unnest_compile(AggPlan *p, GroupPathExtraData *extra, List *group_exprs)
 {
-	return sift_v6_compile_on(p, extra, group_exprs) && unnest_computes(p);
+	return sift_agg_compile_on(p, extra, group_exprs) && unnest_computes(p);
 }
 
 /* what the unnest scan needs of the compiled statement besides its columns: the quals of the element and of the table run on the batches */
 bool
-sift_v6_unnest_ready(AggPlan *p)
+sift_agg_unnest_ready(AggPlan *p)
 {
-	return unnest_computes(p) && !any_col(&p->spec, is_type_tag) && sift_v6_unnest_elem_quals(p) && sift_v6_unnest_where(p);
+	return unnest_computes(p) && !any_col(&p->spec, is_type_tag) && sift_agg_unnest_elem_quals(p) && sift_agg_unnest_where(p);
 }
 
 /* the pairs the filter of an aggregate drops are not skipped by an argument PostgreSQL computes for every pair: as the CASE of its filter, the executor leaves them out of the argument; the members of jsonb_each of a map are float8 leaves, a cast of one that raises is the statement's error only where an expression reads it (agg/unnest/late.h), and its filter is a clause of the pairs */
 Aggref *
-sift_v6_unnest_filter_as_case(const AggPlan *p, Aggref *a)
+sift_agg_unnest_filter_as_case(const AggPlan *p, Aggref *a)
 {
 	TargetEntry *te;
 	CaseWhen   *when;
@@ -321,7 +321,7 @@ lengths_leaf(const AggPlan *p)
 
 	if (e->image)
 		return sift_col_def_arrlen_head(&p->leaves.schema->cols[e->group_leaf]) ? e->group_leaf + 1 : -1;
-	return e->group_leaf >= 0 || p->leaves.schema == NULL ? e->group_leaf : sift_v6_unnest_group_of(&p->leaves, e->attno, NULL);
+	return e->group_leaf >= 0 || p->leaves.schema == NULL ? e->group_leaf : sift_agg_unnest_group_of(&p->leaves, e->attno, NULL);
 }
 
 /*
@@ -331,7 +331,7 @@ lengths_leaf(const AggPlan *p)
 static double
 elems_per_row(const AggPlan *p)
 {
-	const SiftCardStatsView *v = sift_v6_rel_card_view(p->relid, p->is_table);
+	const SiftCardStatsView *v = sift_agg_rel_card_view(p->relid, p->is_table);
 	const int	gl = lengths_leaf(p);
 	const SiftColCardStats *cs = v != NULL && gl >= 0 && (uint32) gl < v->ncols ? &v->cols[gl] : NULL;
 
@@ -339,7 +339,7 @@ elems_per_row(const AggPlan *p)
 }
 
 double
-sift_v6_unnest_rows(const AggPlan *p, const RelOptInfo *input_rel)
+sift_agg_unnest_rows(const AggPlan *p, const RelOptInfo *input_rel)
 {
 	const double per_row = elems_per_row(p);
 
@@ -358,13 +358,13 @@ key_leaf(const AggPlan *p, const SiftAggCol *k)
 		return k->jleaf - 1;
 	if (k->src == SAGG_SRC_ELEM)
 		return k->slot < p->xseed->elem.ncols && !p->xseed->elem.image ? p->xseed->elem.col_leaf[k->slot] : -1;
-	return k->src == SAGG_SRC_ATTR && p->index != NULL ? sift_v6_rel_card_leaf(p->index->indexoid, k->attno - 1) : -1;
+	return k->src == SAGG_SRC_ATTR && p->index != NULL ? sift_agg_rel_card_leaf(p->index->indexoid, k->attno - 1) : -1;
 }
 
 double
-sift_v6_unnest_floor_groups(const AggPlan *p, double input_rows)
+sift_agg_unnest_floor_groups(const AggPlan *p, double input_rows)
 {
-	const SiftCardStatsView *v = sift_v6_rel_card_view(p->relid, p->is_table);
+	const SiftCardStatsView *v = sift_agg_rel_card_view(p->relid, p->is_table);
 	const double per_row = p->xseed != NULL && p->elem_rel != NULL ? elems_per_row(p) : -1,
 				scan = p->rel->rows * per_row;
 	double		nd = 1;
@@ -390,7 +390,7 @@ sift_v6_unnest_floor_groups(const AggPlan *p, double input_rows)
 static double
 unheld_rows(const AggPlan *p)
 {
-	const SiftCardStatsView *v = sift_v6_rel_card_view(p->relid, p->is_table);
+	const SiftCardStatsView *v = sift_agg_rel_card_view(p->relid, p->is_table);
 	const SiftAggXElem *e = &p->xseed->elem;
 	double		rows = 0;
 
@@ -415,7 +415,7 @@ reread_cost(const AggPlan *p)
 	const double rows = p->xseed->elem.group_leaf >= 0 ? unheld_rows(p) : p->heap_rows ? p->rel->tuples : p->rel->rows;
 	const Path *fn = p->elem_rel->cheapest_total_path;
 
-	return rows * (sift_v6_fetch_cost(p->is_table) + fn->total_cost + p->elem_rel->rows * cpu_tuple_cost * REREAD_ELEM_TUPLES);
+	return rows * (sift_agg_fetch_cost(p->is_table) + fn->total_cost + p->elem_rel->rows * cpu_tuple_cost * REREAD_ELEM_TUPLES);
 }
 
 /*
@@ -432,18 +432,18 @@ reread_cost(const AggPlan *p)
  * qual of $n, as the rows of the normal plan do: priced for every row against a normal plan priced for the guess, the scan lost to a plan it runs in half the time (col/agg/generic)
  */
 Cost
-sift_v6_unnest_pairs_cost(const AggPlan *p, const RelOptInfo *input_rel)
+sift_agg_unnest_pairs_cost(const AggPlan *p, const RelOptInfo *input_rel)
 {
 	const List *quals = p->rel->baserestrictinfo;
 	const double sel = Max(clauselist_selectivity(p->root, quals_of(quals, false), 0, JOIN_INNER, NULL), p->rel->rows / Max(p->rel->tuples, 1.0)),
-				read = Min(sift_v6_granule_rows(p->root, p->rel, &p->spec, 1.0) / Max(p->rel->tuples, 1.0), 1.0),
+				read = Min(sift_agg_granule_rows(p->root, p->rel, &p->spec, 1.0) / Max(p->rel->tuples, 1.0), 1.0),
 				guess = clauselist_selectivity(p->root, quals_of(quals, true), 0, JOIN_INNER, NULL),
 				keys = Max(clauselist_selectivity(p->root, quals_of(p->key_quals, false), 0, JOIN_INNER, NULL), sel),
 				pairs = input_rel->rows / sel;
 	int			heavy = 0;
 
 	for (int j = 0; p->spec.nkeys > 0 && j < p->spec.naggs; j++)
-		heavy += sift_v6_kind_distinct(p->spec.agg[j].kind) || p->spec.agg[j].kind == SAGG_PCT_CONT;
+		heavy += sift_agg_kind_distinct(p->spec.agg[j].kind) || p->spec.agg[j].kind == SAGG_PCT_CONT;
 	return (pairs * Min(keys, read) * (1 + HEAVY_AGG_PAIR_FACTOR * heavy) + read * guess * p->rel->tuples * PULL_ROW_OPS) * cpu_operator_cost + reread_cost(p);
 }
 
@@ -455,37 +455,37 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, RelOp
 	int			nsrc;
 	bool		left;
 
-	if (!sift_v6_plan_fact_ok(root, fact) || !sift_v6_unnest_rte(root, fact, elem_rel, &rte) || !join_kind(root, elem_rel->relid, &left))
+	if (!sift_agg_plan_fact_ok(root, fact) || !sift_agg_unnest_rte(root, fact, elem_rel, &rte) || !join_kind(root, elem_rel->relid, &left))
 		return;
-	src = sift_v6_rel_sources_alloc(root, fact, &nsrc);
+	src = sift_agg_rel_sources_alloc(root, fact, &nsrc);
 	for (int i = 0; i < nsrc; i++)
 	{
 		AggPlan		p = {.root = root,.rel = fact,.out = output_rel};
-		Relation	rel = sift_v6_source_open(src[i].reloid, src[i].is_table, AccessShareLock, NULL);
+		Relation	rel = sift_agg_source_open(src[i].reloid, src[i].is_table, AccessShareLock, NULL);
 
-		if (sift_v6_plan_bind(&p, &src[i], rel) && sift_v6_unnest_seed(&p, elem_rel, &rte, left))
+		if (sift_agg_plan_bind(&p, &src[i], rel) && sift_agg_unnest_seed(&p, elem_rel, &rte, left))
 		{
-			sift_v6_unnest_tests_beside(&p, &rte, output_rel, extra, NIL);
-			if (sift_v6_compile_on(&p, extra, group_exprs) && sift_v6_unnest_ready(&p))
-				sift_v6_add_join_path(&p, group_exprs, (List *) extra->havingQual, NIL, 0, sift_v6_unnest_pairs_cost(&p, input_rel), sift_v6_unnest_rows(&p, input_rel));
+			sift_agg_unnest_tests_beside(&p, &rte, output_rel, extra, NIL);
+			if (sift_agg_compile_on(&p, extra, group_exprs) && sift_agg_unnest_ready(&p))
+				sift_agg_add_join_path(&p, group_exprs, (List *) extra->havingQual, NIL, 0, sift_agg_unnest_pairs_cost(&p, input_rel), sift_agg_unnest_rows(&p, input_rel));
 		}
-		sift_v6_source_close(rel, src[i].is_table, NoLock);
+		sift_agg_source_close(rel, src[i].is_table, NoLock);
 	}
 }
 
 void
-sift_v6_unnest_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
+sift_agg_unnest_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
 {
 	List	   *group_exprs;
-	Relids		base = sift_v6_plan_base_relids(root, input_rel);
+	Relids		base = sift_agg_plan_base_relids(root, input_rel);
 	int			a,
 				b;
 
-	if (!sift_v6_plan_query_ok(root, output_rel) || bms_num_members(base) != 2)
+	if (!sift_agg_plan_query_ok(root, output_rel) || bms_num_members(base) != 2)
 		return;
 	a = bms_next_member(base, -1);
 	b = bms_next_member(base, a);
-	group_exprs = sift_v6_group_exprs_of(root);
+	group_exprs = sift_agg_group_exprs_of(root);
 	try_fact(root, input_rel, output_rel, root->simple_rel_array[a], root->simple_rel_array[b], (GroupPathExtraData *) extra, group_exprs);
 	try_fact(root, input_rel, output_rel, root->simple_rel_array[b], root->simple_rel_array[a], (GroupPathExtraData *) extra, group_exprs);
 }

@@ -39,7 +39,7 @@ part_vis(const SiftAggProjHost *h, const SiftPartDesc *d, SiftProjKind kind, Ful
 
 	*ndirty = 0;
 	if (in.inserts_settled && in.heap_host && !in.sort_kind)
-		in.ndirty_blocks = sift_v6_vis_dirty_blocks(vis, h->heap, d, dirty, SIFT_PROJ_MAX_DIRTY_VM_BLKS);
+		in.ndirty_blocks = sift_agg_vis_dirty_blocks(vis, h->heap, d, dirty, SIFT_PROJ_MAX_DIRTY_VM_BLKS);
 	*ndirty = Max(in.ndirty_blocks, 0);
 	return sift_proj_vis_class(&in);
 }
@@ -70,7 +70,7 @@ partition_pending(const SiftAggProjHost *h, const SiftPartitionEntry *e, const S
 }
 
 SiftAggBaseParts
-sift_v6_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, SiftProjKind kind)
+sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, SiftProjKind kind)
 {
 	FullTransactionId xmin = sift_vis_snap_xmin(h->snap);
 	SiftAggBaseParts b = {.nseg = plan->npartitions};
@@ -96,7 +96,7 @@ sift_v6_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, SiftPr
 	b.seg_pdel = palloc(Max(plan->npartitions, 1) * sizeof(SiftPendDelIndex *));
 	b.dirty_off = palloc((total + 1) * sizeof(uint32));
 	b.dirty_blk = palloc(alloc_dirty * sizeof(BlockNumber));
-	sift_v6_vis_init(&vm, CurrentMemoryContext);
+	sift_agg_vis_init(&vm, CurrentMemoryContext);
 	if (h->heap == NULL)
 		sift_tbl_f2_vis_begin(&vis, h->rel, h->snap);
 	for (int i = 0; i < plan->npartitions; i++)
@@ -128,7 +128,7 @@ sift_v6_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, SiftPr
 	}
 	b.seg_start[plan->npartitions] = b.n;
 	b.dirty_off[b.n] = ndirty;
-	sift_v6_vis_free(&vm);
+	sift_agg_vis_free(&vm);
 	return b;
 }
 
@@ -164,7 +164,7 @@ ssi_rel(const SiftAggProjHost *h)
 }
 
 void
-sift_v6_host_overlay_rows(const SiftAggProjHost *h, const SiftAggBaseParts *b, int i, const SiftProjLink *link, SiftProjRowFn fn, void *arg)
+sift_agg_host_overlay_rows(const SiftAggProjHost *h, const SiftAggBaseParts *b, int i, const SiftProjLink *link, SiftProjRowFn fn, void *arg)
 {
 	const SiftPartDesc *d = &b->part[i];
 	const SiftPendDelIndex *px = b->seg_pdel[b->part_seg[i]];
@@ -235,7 +235,7 @@ sift_v6_host_overlay_rows(const SiftAggProjHost *h, const SiftAggBaseParts *b, i
 }
 
 SiftPendDelIndex *
-sift_v6_host_dv_dead(const SiftAggProjHost *h, const SiftAggBaseParts *b, int i)
+sift_agg_host_dv_dead(const SiftAggProjHost *h, const SiftAggBaseParts *b, int i)
 {
 	const SiftPartDesc *d = &b->part[i];
 	SiftPart   *part = sift_part_open_desc(h->rel, d, b->part_id[i]);
@@ -387,7 +387,7 @@ rest_of_table(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, const uint
 }
 
 bool
-sift_v6_host_scan_rest(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, const uint64 *skip, int nskip, const int *leaves, int nleaves, SiftAggRowFn fn, void *arg)
+sift_agg_host_scan_rest(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, const uint64 *skip, int nskip, const int *leaves, int nleaves, SiftAggRowFn fn, void *arg)
 {
 	return h->heap != NULL ? rest_of_col(h, plan, skip, nskip, leaves, nleaves, fn, arg) : rest_of_table(h, plan, skip, nskip, leaves, nleaves, fn, arg);
 }

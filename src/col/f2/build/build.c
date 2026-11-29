@@ -340,7 +340,7 @@ sift_f2_forget_file(Relation rel)
 	sift_shm_manifest_invalidate(loc, false);
 	sift_f2_invalidate_now(rel);
 	sift_manifest_anchor_forget();
-	sift_v6_colstat_forget(loc);
+	sift_agg_colstat_forget(loc);
 	sift_cdi_proj_leaves_forget(loc);
 	sift_tier_refs_forget(loc);
 	sift_uniq_parts_forget(loc);

@@ -16,9 +16,9 @@
 
 #define OUTL(t, ...)	do { appendStringInfo(&(t)->out, __VA_ARGS__); appendStringInfoChar(&(t)->out, '\n'); } while (0)
 
-extern void scope_v6_scenario_format(TCheck *t);
-extern void scope_v6_scenario_cubewire(TCheck *t);
-extern void scope_v6_scenario_heap(TCheck *t);
+extern void scope_scenario_format(TCheck *t);
+extern void scope_scenario_cubewire(TCheck *t);
+extern void scope_scenario_heap(TCheck *t);
 
 /* ---------------------------------------------------------------------------
  * format: tags, sizes, the wide ring
@@ -279,7 +279,7 @@ refresh_wide(TCheck *t, TWorld *w, SiftScopePairMap *pm, const StringInfoData *w
 }
 
 void
-scope_v6_scenario_format(TCheck *t)
+scope_scenario_format(TCheck *t)
 {
 	TWorld		w;
 	TWorldSpec	sp = {.nmembers = 80, .maxrows = 120, .long_pct = 10, .granule_rows = 64, .nparts = 1, .months = 10, .nkeys = 6, .keys_per_member = 2};
@@ -503,7 +503,7 @@ check_rich(TCheck *t, const TWorld *w, const SiftScopeCubeAcc *c, const char *la
 }
 
 void
-scope_v6_scenario_cubewire(TCheck *t)
+scope_scenario_cubewire(TCheck *t)
 {
 	TWorld		w;
 	TWorldSpec	sp = {.nmembers = 70, .maxrows = 90, .long_pct = 10, .granule_rows = 64, .nparts = 2, .months = 6, .nkeys = 4, .keys_per_member = 2, .rich = true};
@@ -693,7 +693,7 @@ heap_ops(TCheck *t, uint32 n, uint32 ops)
 }
 
 void
-scope_v6_scenario_heap(TCheck *t)
+scope_scenario_heap(TCheck *t)
 {
 	uint64		small = heap_ops(t, 1000, 20000),
 				large = heap_ops(t, 64000, 20000);

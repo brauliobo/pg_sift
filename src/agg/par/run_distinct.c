@@ -17,7 +17,7 @@
 static bool
 int_col(const SiftAggCol *c)
 {
-	const SiftAggClass cls = sift_v6_class(c->typid);
+	const SiftAggClass cls = sift_agg_class(c->typid);
 
 	return par_plain_col(c) && (cls == SAGG_C_I32 || cls == SAGG_C_I64);
 }
@@ -25,7 +25,7 @@ int_col(const SiftAggCol *c)
 static bool
 text_col(const SiftAggCol *c)
 {
-	return par_plain_col(c) && sift_v6_class(c->typid) == SAGG_C_TEXT;
+	return par_plain_col(c) && sift_agg_class(c->typid) == SAGG_C_TEXT;
 }
 
 static bool
@@ -310,7 +310,7 @@ distinct_emit(void *arg, const SiftParDistinctRow *row)
 			acc[j].v1 = (int64) acc[j].v0 < 0 ? -1 : 0;
 		}
 	}
-	sift_v6_group_fold_rec(p->g, key, str, 0, acc);
+	sift_agg_group_fold_rec(p->g, key, str, 0, acc);
 }
 
 static void

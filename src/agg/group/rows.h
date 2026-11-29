@@ -1,5 +1,5 @@
 /*
- * agg/group/rows.h - the groups of Sift Aggregate whose table has outgrown the memory and whose rows are cheaper to spill than their states: the states are slots and values in their arena (v6g_rows_cheaper),
+ * agg/group/rows.h - the groups of Sift Aggregate whose table has outgrown the memory and whose rows are cheaper to spill than their states: the states are slots and values in their arena (group_rows_cheaper),
  * or they cannot leave for the spill at all (a generic aggregate with no combine function, one that sorts its inputs, a statement with a set of no keys beside the sets of keys).
  *
  * The table is frozen: the groups it has keep their rows (the batch upserts make no group past the count it had: SiftSaltedHT.lock_at), and the rows of every other group go to the files of
@@ -15,18 +15,18 @@
 typedef struct AggRows AggRows;
 
 /* the table cannot take more groups, and can send the rows of the others away */
-extern bool v6g_can_freeze(const SiftAggGroup *g);
+extern bool group_can_freeze(const SiftAggGroup *g);
 /* Spill rows when they take less space than the groups they would create. */
-extern bool v6g_rows_cheaper(const SiftAggGroup *g);
-extern void v6g_freeze(SiftAggGroup *g);
-extern void v6g_rows_spill_if_grown(SiftAggGroup *g);
-extern void v6g_rows_drain(SiftAggGroup *g);
+extern bool group_rows_cheaper(const SiftAggGroup *g);
+extern void group_freeze(SiftAggGroup *g);
+extern void group_rows_spill_if_grown(SiftAggGroup *g);
+extern void group_rows_drain(SiftAggGroup *g);
 /* the rows sel[0 .. n-1] of the batch whose slot (g->slots) is NULL go to the partitions; the others, with their slots, to the front: their number */
-extern uint16 v6g_rows_split(SiftAggGroup *g, AggSet *set, SiftVec *const *keyvec, SiftVec *const *argvec, const uint64 *hash, uint16 n);
+extern uint16 group_rows_split(SiftAggGroup *g, AggSet *set, SiftVec *const *keyvec, SiftVec *const *argvec, const uint64 *hash, uint16 n);
 /* the table is emptied and takes the rows of the next partition, its groups final (false: no partition is left); a partition that spills takes the rows of all the partitions left, which are other groups */
-extern bool v6g_rows_replay(SiftAggGroup *g);
-extern void v6g_rows_free(SiftAggGroup *g);
+extern bool group_rows_replay(SiftAggGroup *g);
+extern void group_rows_free(SiftAggGroup *g);
 /* the rows sent to the partitions and their bytes, added to *puts and *bytes */
-extern void v6g_rows_stats(const SiftAggGroup *g, uint64 *puts, uint64 *bytes);
+extern void group_rows_stats(const SiftAggGroup *g, uint64 *puts, uint64 *bytes);
 
 #endif							/* SIFT_AGG_GROUP_ROWS_H */

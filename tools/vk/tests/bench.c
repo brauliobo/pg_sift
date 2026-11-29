@@ -5,7 +5,7 @@
  * thread-safe):
  *   cpu-enc: each worker decodes its granules with the codec's decoder and aggregates (a scan of the stored column chunks)
  *   cpu-hot: the columns already decoded in RAM at their natural width; only the aggregation is timed (the best a CPU scan can do)
- *   vk_v6_bench [--rows 10,50] [--device SEL] [--reps N] [--cache-mb N] [--workers N]
+ *   vk_agg_bench [--rows 10,50] [--device SEL] [--reps N] [--cache-mb N] [--workers N]
  */
 #include "postgres.h"
 

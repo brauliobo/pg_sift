@@ -32,7 +32,7 @@ member_bits(const SiftAggInSet *s, const int64 *probe)
 	uint64		sum = 0;
 
 	memset(out, 0xff, sizeof(out));
-	left = sift_v6_inset_filter(s, &col, BATCH, out, BATCH);
+	left = sift_agg_inset_filter(s, &col, BATCH, out, BATCH);
 	for (int w = 0; w < SIFT_VEC_WORDS; w++)
 		sum = sum * 31 + out[w];
 	return sum * 31 + left;
@@ -57,10 +57,10 @@ test_budget(void)
 
 	probes(probe, step);
 	work_mem = 1 << 20;
-	sift_v6_inset_index(CurrentMemoryContext, &hashed);
+	sift_agg_inset_index(CurrentMemoryContext, &hashed);
 	SIFT_CHECK(hashed.table != NULL && hashed.bloom != NULL);
 	work_mem = 1024;
-	sift_v6_inset_index(CurrentMemoryContext, &searched);
+	sift_agg_inset_index(CurrentMemoryContext, &searched);
 	SIFT_CHECK(searched.table == NULL && searched.bloom == NULL);
 	SIFT_CHECK(member_bits(&hashed, probe) == member_bits(&searched, probe));
 	work_mem = 4096;
@@ -72,7 +72,7 @@ test_small(void)
 	int64	   *vals = ascending(10, 7);
 	SiftAggInSet s = {.n = 10,.vals = vals};
 
-	sift_v6_inset_index(CurrentMemoryContext, &s);
+	sift_agg_inset_index(CurrentMemoryContext, &s);
 	SIFT_CHECK(s.table == NULL && s.vmin == vals[0] && s.vmax == vals[9]);
 }
 

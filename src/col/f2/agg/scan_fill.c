@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/scan_fill.c - the decoded values of a batch of the scan of an index or sift_table of format major 2 as the vectors of the columns of the aggregate (f2_v6_scan.c).
+ * col/f2/agg/scan_fill.c - the decoded values of a batch of the scan of an index or sift_table of format major 2 as the vectors of the columns of the aggregate (col/f2/agg/scan.c).
  */
 /* check-memory: allow-allocs every array here follows the keys and aggregates of one statement, not the rows of the table */
 #include "postgres.h"
@@ -53,7 +53,7 @@ any_null(const bool *isnull, int n)
 
 /* a sift_table keeps the bytes of a text in its cell, and the datum of a wide one (SIFT_COLTAG_WIDE_BLOB): its bytes are the ones after its header */
 SiftStrView
-sift_f2_v6_text_view(const ColView *cv, int row, bool table)
+sift_f2_agg_text_view(const ColView *cv, int row, bool table)
 {
 	const uint32 code = cv->dcode != NULL ? cv->dcode[row] : 0;
 
@@ -69,7 +69,7 @@ sift_f2_v6_text_view(const ColView *cv, int row, bool table)
 static void
 text_view_at(SiftStrView *out, const ColView *cv, int off, int i, bool table)
 {
-	out[i] = sift_f2_v6_text_view(cv, off + i, table);
+	out[i] = sift_f2_agg_text_view(cv, off + i, table);
 }
 
 /* the `->>` text of the booleans of a bool leaf */
@@ -94,7 +94,7 @@ text_views(SiftStrView *out, const ColView *cv, int off, int n, const uint64 *ma
 }
 
 void
-sift_f2_v6_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_gen, const uint64 *mask)
+sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_gen, const uint64 *mask)
 {
 	SiftVec    *v = &c->vec;
 	const bool	nulls = any_null(cv->isnull + off, n);
@@ -206,7 +206,7 @@ fill_held(AggScan *s, AggCol *c, const ColView *cv, int off, int n)
  * cast raises stays NULL too: the rows of those are returned (NULL: none), for the scan to raise once it knows which rows its batch quals keep
  */
 uint64 *
-sift_f2_v6_fill_exceptions(AggScan *s, AggCol *c, const ColView *cv, int off, int n)
+sift_f2_agg_fill_exceptions(AggScan *s, AggCol *c, const ColView *cv, int off, int n)
 {
 	SiftVec    *v = &c->vec;
 	uint64	   *raises = NULL;
@@ -228,7 +228,7 @@ sift_f2_v6_fill_exceptions(AggScan *s, AggCol *c, const ColView *cv, int off, in
 			continue;
 		SIFT_INVARIANT(cv->xpay[r] != NULL, "a value a leaf of a JSON key could not hold has its payload");
 		s->read_again[i >> 6] |= UINT64CONST(1) << (i & 63);
-		res = sift_v6_json_exception_read(c->typid, c->jsonb_cast, cv->xpay[r], cv->xplen[r], s->batch_cx, &val);
+		res = sift_agg_json_exception_read(c->typid, c->jsonb_cast, cv->xpay[r], cv->xplen[r], s->batch_cx, &val);
 		if (res == SAGG_JX_RAISES)
 		{
 			raises = raises != NULL ? raises : MemoryContextAllocZero(s->batch_cx, SIFT_VEC_WORDS * sizeof(uint64));
@@ -241,7 +241,7 @@ sift_f2_v6_fill_exceptions(AggScan *s, AggCol *c, const ColView *cv, int off, in
 		else if (c->cls == SAGG_C_F64)
 			((double *) v->data)[i] = DatumGetFloat8(val.value);
 		else
-			((int64 *) v->data)[i] = sift_v6_json_int(c->typid, val.value);
+			((int64 *) v->data)[i] = sift_agg_json_int(c->typid, val.value);
 		c->valid[i >> 6] |= UINT64CONST(1) << (i & 63);
 	}
 	return raises;
@@ -257,7 +257,7 @@ reads_attno(Node *n, void *attno)
 static bool
 quals_read(const AggScan *s, const AggCol *c)
 {
-	int			attno = c->jmember > 0 ? sift_v6_member_vatt(c->jmember, c->jsonb_cast) : sift_v6_jvatt_base(false, c->jint, c->typid) + c->leaf;
+	int			attno = c->jmember > 0 ? sift_agg_member_vatt(c->jmember, c->jsonb_cast) : sift_agg_jvatt_base(false, c->jint, c->typid) + c->leaf;
 
 	return (c->jmember > 0 || !c->jsonb_cast) && reads_attno((Node *) s->spec->vqual, &attno);
 }
@@ -267,8 +267,8 @@ static void
 raise_row(AggScan *s, const AggCol *c, const ColView *views, const uint64 *tid, int r)
 {
 	if (c->jmember > 0)
-		sift_f2_v6_member_raise(s, c, views, tid, r);
-	sift_v6_json_exception_raise(c->typid, c->jsonb_cast, views[c->leaf].xpay[r], views[c->leaf].xplen[r], s->batch_cx);
+		sift_f2_agg_member_raise(s, c, views, tid, r);
+	sift_agg_json_exception_raise(c->typid, c->jsonb_cast, views[c->leaf].xpay[r], views[c->leaf].xplen[r], s->batch_cx);
 }
 
 /* the rows PostgreSQL casts the column of: those the batch quals keep, or of a column they read themselves those the quals it tests first keep */
@@ -285,7 +285,7 @@ where_col(const AggScan *s, const AggCol *c)
 }
 
 void
-sift_f2_v6_raises(AggScan *s, uint64 *const *cols, int n, AggRaises *r)
+sift_f2_agg_raises(AggScan *s, uint64 *const *cols, int n, AggRaises *r)
 {
 	r->cols = cols;
 	r->kept = r->uncast = s->bs;
@@ -294,9 +294,9 @@ sift_f2_v6_raises(AggScan *s, uint64 *const *cols, int n, AggRaises *r)
 	if (cols == NULL)
 		return;
 	if (s->bq != NULL)
-		sift_v6_bq_filter(s->bq, &r->kept);
+		sift_agg_bq_filter(s->bq, &r->kept);
 	if (s->bq_uncast != NULL)
-		sift_v6_bq_filter(s->bq_uncast, &r->uncast);
+		sift_agg_bq_filter(s->bq_uncast, &r->uncast);
 	for (int k = 0; k < s->ncols; k++)
 		for (int w = 0; cols[k] != NULL && w < (n + 63) / 64; w++)
 		{
@@ -309,7 +309,7 @@ sift_f2_v6_raises(AggScan *s, uint64 *const *cols, int n, AggRaises *r)
 
 /* PostgreSQL's first error in row i: the cast of the WHERE clause, which it tests first, else the first read of the row it keeps */
 void
-sift_f2_v6_raise_at(AggScan *s, const ColView *views, const uint64 *tid, const AggRaises *r, int off, int i)
+sift_f2_agg_raise_at(AggScan *s, const ColView *views, const uint64 *tid, const AggRaises *r, int off, int i)
 {
 	for (int where = 1; where >= 0; where--)
 		for (int k = 0; k < s->ncols; k++)
@@ -329,7 +329,7 @@ only_gated(const AggCol *c)
 }
 
 bool *
-sift_f2_v6_dict_leaves(const AggScan *s)
+sift_f2_agg_dict_leaves(const AggScan *s)
 {
 	bool	   *dict_leaf = palloc(Max(s->ncols, 1) * sizeof(bool));
 
@@ -339,7 +339,7 @@ sift_f2_v6_dict_leaves(const AggScan *s)
 }
 
 void
-sift_f2_v6_cols_setup(AggScan *s)
+sift_f2_agg_cols_setup(AggScan *s)
 {
 	const SiftAggSpec *spec = s->spec;
 	bool		any = false;
@@ -358,7 +358,7 @@ sift_f2_v6_cols_setup(AggScan *s)
 		return;
 	s->gate_clause = palloc(sizeof(SiftClause) * spec->nfilters);
 	for (int f = 0; f < spec->nfilters; f++)
-		if (!sift_v6_clause_bind(CurrentMemoryContext, list_nth(spec->filter, f), spec, &s->gate_clause[f]))
+		if (!sift_agg_clause_bind(CurrentMemoryContext, list_nth(spec->filter, f), spec, &s->gate_clause[f]))
 			SIFT_INVARIANT(false, "the FILTER clause %d of the aggregate scan of relation %u is not compiled", f, spec->relid);
 }
 
@@ -372,7 +372,7 @@ gate_rows(AggScan *s, uint64 gates, uint64 *out)
 	for (; gates != 0; gates &= gates - 1)
 	{
 		memset(bits, 0, sizeof(bits));
-		sift_clause_eval(&s->gate_clause[__builtin_ctzll(gates)], s->argvec + sift_v6_spec_fvec(s->spec), s->bs.n_raw, bits);
+		sift_clause_eval(&s->gate_clause[__builtin_ctzll(gates)], s->argvec + sift_agg_spec_fvec(s->spec), s->bs.n_raw, bits);
 		for (int w = 0; w < SIFT_VEC_WORDS; w++)
 			out[w] |= bits[w] & s->bs.mask[w];
 	}
@@ -389,8 +389,8 @@ gate_raises(AggScan *s, uint64 *const *raises)
 	uint64		keep[SIFT_VEC_WORDS];
 
 	if (s->bq != NULL)
-		sift_v6_bq_filter(s->bq, &s->bs);
-	sift_f2_v6_derive_columns(s);
+		sift_agg_bq_filter(s->bq, &s->bs);
+	sift_f2_agg_derive_columns(s);
 	for (int k = 0; k < s->ncols; k++)
 		if (raises[k] != NULL && only_gated(&s->cols[k]))
 		{
@@ -403,19 +403,19 @@ gate_raises(AggScan *s, uint64 *const *raises)
 
 /*
  * PostgreSQL's error for the first row whose cast raises that PostgreSQL casts (one the batch quals keep, or any row of a column they read themselves): in the row, the error PostgreSQL meets first.
- * When sift_f2_v6_raise_kept returns, no row of the batch raises
+ * When sift_f2_agg_raise_kept returns, no row of the batch raises
  */
 void
-sift_f2_v6_raise_kept(AggScan *s, const ColView *views, const uint64 *tid, uint64 *const *raises, int off, int n)
+sift_f2_agg_raise_kept(AggScan *s, const ColView *views, const uint64 *tid, uint64 *const *raises, int off, int n)
 {
 	AggRaises	r;
 
 	if (raises != NULL && s->gate_clause != NULL)
 		gate_raises(s, raises);
-	sift_f2_v6_raises(s, raises, n, &r);
+	sift_f2_agg_raises(s, raises, n, &r);
 	for (int w = 0; w < (n + 63) / 64; w++)
 		if (r.rows[w] != 0)
-			sift_f2_v6_raise_at(s, views, tid, &r, off, w * 64 + __builtin_ctzll(r.rows[w]));
+			sift_f2_agg_raise_at(s, views, tid, &r, off, w * 64 + __builtin_ctzll(r.rows[w]));
 }
 
 typedef struct LateRow
@@ -435,7 +435,7 @@ reach_groups(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec 
 	const LateRow *lr = arg;
 
 	if (bs->n_active > 0)
-		sift_f2_v6_raise_at(lr->s, lr->views, lr->tid, lr->r, lr->off, lr->i);
+		sift_f2_agg_raise_at(lr->s, lr->views, lr->tid, lr->r, lr->off, lr->i);
 }
 
 /*
@@ -443,7 +443,7 @@ reach_groups(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec 
  * read of a row the quals keep goes alone through the pipe, and raises when it reaches the groups (a row the join drops raises nothing). The rows that did not raise leave the batch
  */
 void
-sift_f2_v6_pipe_raises(AggScan *s, const ColView *views, const uint64 *tid, const AggRaises *r, int off, int n)
+sift_f2_agg_pipe_raises(AggScan *s, const ColView *views, const uint64 *tid, const AggRaises *r, int off, int n)
 {
 	const SiftBatchSel all = s->bs;
 	LateRow		lr = {s, views, tid, r, off};
@@ -454,17 +454,17 @@ sift_f2_v6_pipe_raises(AggScan *s, const ColView *views, const uint64 *tid, cons
 		{
 			lr.i = w * 64 + __builtin_ctzll(bits);
 			if ((r->where[w] >> (lr.i & 63)) & 1)
-				sift_f2_v6_raise_at(s, views, tid, r, off, lr.i);
+				sift_f2_agg_raise_at(s, views, tid, r, off, lr.i);
 			memset(s->bs.mask, 0, sizeof(s->bs.mask));
 			s->bs.mask[w] = UINT64CONST(1) << (lr.i & 63);
 			s->bs.n_active = 1;
 			s->bs.all_active = n == 1;
 			s->bs.has_sel = false;
-			sift_f2_v6_derive_columns(s);
-			sift_f2_v6_bin_keys(s);
+			sift_f2_agg_derive_columns(s);
+			sift_f2_agg_bin_keys(s);
 			s->pipe->sink = reach_groups;
 			s->pipe->sink_arg = &lr;
-			sift_v6_pipe_run(s->pipe, s->fact, &s->bs);
+			sift_agg_pipe_run(s->pipe, s->fact, &s->bs);
 			s->pipe->sink = NULL;
 			s->pipe->sink_arg = NULL;
 		}
@@ -493,7 +493,7 @@ fill_presence(AggCol *c, const ColView *cv, int off, int n)
 }
 
 void
-sift_f2_v6_fill_type(AggCol *c, const ColView *cv, int off, int n)
+sift_f2_agg_fill_type(AggCol *c, const ColView *cv, int off, int n)
 {
 	static const char *const names[] = {NULL, "string", "number", "boolean", "object", "array", NULL, "null"};
 	SiftVec    *v = &c->vec;
@@ -527,7 +527,7 @@ sift_f2_v6_fill_type(AggCol *c, const ColView *cv, int off, int n)
 
 /* The score of each row's hit, as the double PostgreSQL makes of a real for avg() and the like */
 void
-sift_f2_v6_fill_score(AggCol *c, const float4 *score, int off, int n)
+sift_f2_agg_fill_score(AggCol *c, const float4 *score, int off, int n)
 {
 	SiftVec    *v = &c->vec;
 
@@ -546,14 +546,14 @@ sift_f2_v6_fill_score(AggCol *c, const float4 *score, int off, int n)
 static uint64 *
 fill_value(AggScan *s, AggCol *c, const ColView *cv, uint64 part_gen, int off, int n)
 {
-	sift_f2_v6_fill_col(c, cv, off, n, sift_v6_dict_gen(s->host, part_gen), s->bs.n_active * 2 < n ? s->bs.mask : NULL);
-	return c->json ? sift_f2_v6_fill_exceptions(s, c, cv, off, n) : NULL;
+	sift_f2_agg_fill_col(c, cv, off, n, sift_agg_dict_gen(s->host, part_gen), s->bs.n_active * 2 < n ? s->bs.mask : NULL);
+	return c->json ? sift_f2_agg_fill_exceptions(s, c, cv, off, n) : NULL;
 }
 
-/* The vectors of the columns of the n rows from off of a batch: the rows of the selection s->bs are the ones that matter. The rows whose cast raises, for sift_f2_v6_raise_kept once the rows
+/* The vectors of the columns of the n rows from off of a batch: the rows of the selection s->bs are the ones that matter. The rows whose cast raises, for sift_f2_agg_raise_kept once the rows
  * that reach the cast are known (NULL: none) */
 uint64 **
-sift_f2_v6_fill_cols(AggScan *s, const ColView *views, const uint64 *tid, const float4 *score, uint64 part_gen, int off, int n)
+sift_f2_agg_fill_cols(AggScan *s, const ColView *views, const uint64 *tid, const float4 *score, uint64 part_gen, int off, int n)
 {
 	uint64	  **raises = NULL;
 
@@ -568,14 +568,14 @@ sift_f2_v6_fill_cols(AggScan *s, const ColView *views, const uint64 *tid, const 
 		if (c->lane)
 			continue;
 		if (c->attno == SIFT_AGG_SCORE_ATTNO)
-			sift_f2_v6_fill_score(c, score, off, n);
+			sift_f2_agg_fill_score(c, score, off, n);
 		else if (c->jtype)
-			sift_f2_v6_fill_type(c, cv, off, n);
+			sift_f2_agg_fill_type(c, cv, off, n);
 		else if (c->cls == SAGG_C_DATUM)
-			sift_f2_v6_fill_datum(c, views, off, n, s->batch_cx, s->bs.mask);
+			sift_f2_agg_fill_datum(c, views, off, n, s->batch_cx, s->bs.mask);
 		else
 		{
-			uint64	   *rows = c->jmember > 0 ? sift_f2_v6_fill_member(s, c, views, tid, off, n) : fill_value(s, c, cv, part_gen, off, n);
+			uint64	   *rows = c->jmember > 0 ? sift_f2_agg_fill_member(s, c, views, tid, off, n) : fill_value(s, c, cv, part_gen, off, n);
 
 			if (rows == NULL)
 				continue;
@@ -590,7 +590,7 @@ sift_f2_v6_fill_cols(AggScan *s, const ColView *views, const uint64 *tid, const 
 
 /* The columns that hold a NaN no aggregate folds, for the rows the selection s->bs keeps */
 void
-sift_f2_v6_refuse_nans(const AggScan *s)
+sift_f2_agg_refuse_nans(const AggScan *s)
 {
 	for (int i = 0; i < s->ncols; i++)
 		if (!s->cols[i].lane && s->cols[i].attno != SIFT_AGG_SCORE_ATTNO && !s->cols[i].jtype && s->cols[i].cls != SAGG_C_DATUM)

@@ -211,7 +211,7 @@ put_exception(SiftV1Src *s, int i, uint32 r, const Jsonb *m)
 {
 	SiftAggJsonValue v;
 	const Oid	typid = exception_type(s, i);
-	const SiftAggJsonExc x = sift_v6_json_exception_read(typid, s->in.col[i].jsonb_cast, (const char *) m, VARSIZE(m), s->batch_cx, &v);
+	const SiftAggJsonExc x = sift_agg_json_exception_read(typid, s->in.col[i].jsonb_cast, (const char *) m, VARSIZE(m), s->batch_cx, &v);
 
 	s->raises[i][r >> 6] |= (uint64) (x == SAGG_JX_RAISES) << (r & 63);
 	s->has_raises |= x == SAGG_JX_RAISES;
@@ -258,7 +258,7 @@ sift_v1_src_raise(SiftAggSource *base, int col, uint64 tag)
 	const Jsonb *m = s->jkind[col] == SIFT_V1_JSON_VALUE ? exception_member(s, col, tag) : NULL;
 
 	if (m != NULL)
-		sift_v6_json_exception_raise(exception_type(s, col), s->in.col[col].jsonb_cast, (const char *) m, VARSIZE(m), s->batch_cx);
+		sift_agg_json_exception_raise(exception_type(s, col), s->in.col[col].jsonb_cast, (const char *) m, VARSIZE(m), s->batch_cx);
 	SIFT_INVARIANT(false, "row " UINT64_FORMAT " of relation %u has a value whose cast raises", tag, s->in.indexoid);
 }
 

@@ -114,7 +114,7 @@ table_datum(const AggCol *c, const ColView *cv, int r, MemoryContext cx, Datum *
 }
 
 void
-sift_f2_v6_fill_datum(AggCol *c, const ColView *views, int off, int n, MemoryContext cx, const uint64 *mask)
+sift_f2_agg_fill_datum(AggCol *c, const ColView *views, int off, int n, MemoryContext cx, const uint64 *mask)
 {
 	SiftVec    *v = &c->vec;
 	Datum	   *out = v->data;

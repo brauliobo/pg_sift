@@ -57,14 +57,14 @@ role_of_rel(const SiftAggJoinShape *sh, Index relid)
 }
 
 int
-sift_v6_join_role(const SiftAggJoinShape *sh, const Var *v)
+sift_agg_join_role(const SiftAggJoinShape *sh, const Var *v)
 {
 	return role_of_rel(sh, v->varno);
 }
 
 /* the part of the latest relation the columns of e are of; ROLE_NONE when it reads a column the join does not know, or none */
 int
-sift_v6_join_expr_role(const SiftAggJoinShape *sh, const Node *e)
+sift_agg_join_expr_role(const SiftAggJoinShape *sh, const Node *e)
 {
 	List	   *vars;
 	int			role = ROLE_FACT;
@@ -76,7 +76,7 @@ sift_v6_join_expr_role(const SiftAggJoinShape *sh, const Node *e)
 		return ROLE_NONE;
 	foreach_node(Var, v, vars)
 	{
-		const int	r = v->varlevelsup == 0 ? sift_v6_join_role(sh, v) : ROLE_NONE;
+		const int	r = v->varlevelsup == 0 ? sift_agg_join_role(sh, v) : ROLE_NONE;
 
 		if (r == ROLE_NONE)
 			return ROLE_NONE;
@@ -95,12 +95,12 @@ same_probe(const Node *a, const Node *b)
 }
 
 bool
-sift_v6_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid inputcollid)
+sift_agg_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid inputcollid)
 {
 	for (int k = 0; k < d->nkeys; k++)
 		if (same_probe(d->probe[k], probe) && equal(d->kexpr[k], kexpr) && (kexpr != NULL || (d->key[k]->varno == key->varno && d->key[k]->varattno == key->varattno)))
 			return true;
-	if (d->nkeys == SIFT_STAR_MAX_KEYS || !sift_v6_key_types_agree(exprType(probe), key->vartype, inputcollid))
+	if (d->nkeys == SIFT_STAR_MAX_KEYS || !sift_agg_key_types_agree(exprType(probe), key->vartype, inputcollid))
 		return false;
 	d->probe[d->nkeys] = probe;
 	d->kexpr[d->nkeys] = kexpr;
@@ -109,25 +109,25 @@ sift_v6_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key, 
 }
 
 bool
-sift_v6_join_add_key(SiftAggJoinDim *d, const Node *probe, const Var *key, Oid inputcollid)
+sift_agg_join_add_key(SiftAggJoinDim *d, const Node *probe, const Var *key, Oid inputcollid)
 {
-	return sift_v6_join_add_expr_key(d, probe, key, NULL, inputcollid);
+	return sift_agg_join_add_expr_key(d, probe, key, NULL, inputcollid);
 }
 
 /* the dimension e is a key of, and the key: a column of it, or an expression of its columns that the plan of the dimension computes (key is then a Var of the type of the expression, and kexpr the expression) */
 static int
 dim_key_of(const SiftAggJoinShape *sh, Node *e, const Var **key, const Node **kexpr)
 {
-	const int	d = sift_v6_join_expr_role(sh, e);
+	const int	d = sift_agg_join_expr_role(sh, e);
 
-	*key = sift_v6_plain_var(e);
+	*key = sift_agg_plain_var(e);
 	*kexpr = NULL;
 	if (*key != NULL)
-		return sift_v6_join_role(sh, *key);
-	if (d < 0 || !sift_v6_pgexpr_plan_ok(NULL, (const Expr *) e))
+		return sift_agg_join_role(sh, *key);
+	if (d < 0 || !sift_agg_pgexpr_plan_ok(NULL, (const Expr *) e))
 		return ROLE_NONE;
 	foreach_node(Var, v, pull_var_clause(e, PVC_RECURSE_PLACEHOLDERS))
-		if (sift_v6_join_role(sh, v) != d)
+		if (sift_agg_join_role(sh, v) != d)
 			return ROLE_NONE;
 	*key = makeVar(bms_next_member(sh->dim[d].rels, -1), InvalidAttrNumber, exprType(e), exprTypmod(e), exprCollation(e), 0);
 	*kexpr = e;
@@ -149,10 +149,10 @@ dim_rels_ok(PlannerInfo *root, SiftAggJoinShape *sh)
 			rel = find_join_rel(root, d->rels);
 		if (rel != NULL && rel->lateral_relids != NULL)
 		{
-			if (!sift_v6_lateral_join_dim(root, root, NULL, rel, rel->relid, sh, i) || !sift_v6_dim_rel_ok(root, d->rel, sh->nd))
+			if (!sift_agg_lateral_join_dim(root, root, NULL, rel, rel->relid, sh, i) || !sift_agg_dim_rel_ok(root, d->rel, sh->nd))
 				return false;
 		}
-		else if (rel == NULL || !sift_v6_dim_rel_readable(root, rel))
+		else if (rel == NULL || !sift_agg_dim_rel_readable(root, rel))
 			return false;
 		else
 			d->rel = rel;
@@ -165,7 +165,7 @@ static bool
 dims_fit(PlannerInfo *root, const SiftAggJoinShape *sh)
 {
 	for (const SiftAggJoinDim *d = sh->dim; d < sh->dim + sh->nd; d++)
-		if (!d->lateral && !sift_v6_dim_rel_passes(root, d->rel, sh->nd, d->mode, d->on != NIL))
+		if (!d->lateral && !sift_agg_dim_rel_passes(root, d->rel, sh->nd, d->mode, d->on != NIL))
 			return false;
 	return true;
 }
@@ -204,7 +204,7 @@ single_role(const SiftAggJoinShape *sh, Node *e)
 
 	foreach_node(Var, v, pull_var_clause(e, PVC_RECURSE_PLACEHOLDERS))
 	{
-		const int	r = v->varlevelsup == 0 ? sift_v6_join_role(sh, v) : ROLE_NONE;
+		const int	r = v->varlevelsup == 0 ? sift_agg_join_role(sh, v) : ROLE_NONE;
 
 		if (r == ROLE_NONE || (role != ROLE_NONE && r != role))
 			return ROLE_NONE;
@@ -217,7 +217,7 @@ single_role(const SiftAggJoinShape *sh, Node *e)
 static bool
 is_probe(const EquivalenceMember *em, const Node *probe)
 {
-	const Var  *v = sift_v6_plain_var((Node *) em->em_expr);
+	const Var  *v = sift_agg_plain_var((Node *) em->em_expr);
 
 	return equal(v != NULL ? (const Node *) v : (const Node *) em->em_expr, probe);
 }
@@ -259,7 +259,7 @@ class_key_types_ok(const SiftAggJoinShape *sh, const EquivalenceClass *ec, const
 		const Node *kexpr;
 		const int	d = em->em_is_child ? ROLE_NONE : dim_key_of(sh, (Node *) em->em_expr, &key, &kexpr);
 
-		if (d >= 0 && d != probe_role && !sift_v6_key_types_agree(exprType(probe), key->vartype, ec->ec_collation))
+		if (d >= 0 && d != probe_role && !sift_agg_key_types_agree(exprType(probe), key->vartype, ec->ec_collation))
 			return false;
 	}
 	return true;
@@ -277,13 +277,13 @@ equivalence_keys(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 		int			ncolumns = 0,
 					nmembers = 0;
 
-		if (ec->ec_has_const || ec->ec_has_volatile || ec->ec_broken || !sift_v6_ec_equates(ec))
+		if (ec->ec_has_const || ec->ec_has_volatile || ec->ec_broken || !sift_agg_ec_equates(ec))
 			continue;
 		foreach_node(EquivalenceMember, em, ec->ec_members)
 		{
-			const Var  *v = sift_v6_plain_var((Node *) em->em_expr);
+			const Var  *v = sift_agg_plain_var((Node *) em->em_expr);
 			Relids		vr = bms_intersect(pull_varnos(root, (Node *) em->em_expr), base);
-			const int	role = bms_is_empty(vr) ? ROLE_NONE : sift_v6_join_expr_role(sh, (Node *) em->em_expr);
+			const int	role = bms_is_empty(vr) ? ROLE_NONE : sift_agg_join_expr_role(sh, (Node *) em->em_expr);
 
 			if (em->em_is_child)
 				continue;
@@ -300,7 +300,7 @@ equivalence_keys(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 		}
 		if (nmembers < 2 || bms_membership(rels) != BMS_MULTIPLE || within_one_dim(sh, rels))
 			continue;
-		if (probe == NULL || ncolumns > 1 || (!IsA(probe, Var) && (probe_role >= 0 || !sift_v6_pgexpr_plan_ok(NULL, (const Expr *) probe))) ||
+		if (probe == NULL || ncolumns > 1 || (!IsA(probe, Var) && (probe_role >= 0 || !sift_agg_pgexpr_plan_ok(NULL, (const Expr *) probe))) ||
 			!class_keyed(root, base, sh, ec, probe, probe_role) || !class_key_types_ok(sh, ec, probe, probe_role))
 		{
 			if (!computed_class_ok(sh, rels))
@@ -316,7 +316,7 @@ equivalence_keys(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 
 			if (d < 0 || d == probe_role)
 				continue;
-			if ((sh->dim[d].mode != SAGG_J_INNER_EQUI && sh->dim[d].mode != SAGG_J_SEMI_EQUI) || !sift_v6_join_add_expr_key(&sh->dim[d], probe, key, kexpr, ec->ec_collation))
+			if ((sh->dim[d].mode != SAGG_J_INNER_EQUI && sh->dim[d].mode != SAGG_J_SEMI_EQUI) || !sift_agg_join_add_expr_key(&sh->dim[d], probe, key, kexpr, ec->ec_collation))
 				return false;
 		}
 	}
@@ -349,11 +349,11 @@ place_period(SiftAggJoinShape *sh, const RestrictInfo *ri)
 
 	if (!IsA(ri->clause, OpExpr) || op->opno != OID_RANGE_ELEM_CONTAINED_OP)
 		return false;
-	col = sift_v6_plain_var(linitial(op->args));
-	range = sift_v6_plain_var(lsecond(op->args));
-	if (col == NULL || range == NULL || sift_v6_join_role(sh, col) != ROLE_FACT || sift_v6_join_role(sh, range) < 0 || !period_types(col->vartype, range->vartype))
+	col = sift_agg_plain_var(linitial(op->args));
+	range = sift_agg_plain_var(lsecond(op->args));
+	if (col == NULL || range == NULL || sift_agg_join_role(sh, col) != ROLE_FACT || sift_agg_join_role(sh, range) < 0 || !period_types(col->vartype, range->vartype))
 		return false;
-	d = &sh->dim[sift_v6_join_role(sh, range)];
+	d = &sh->dim[sift_agg_join_role(sh, range)];
 	if ((d->mode != SAGG_J_INNER_EQUI && d->mode != SAGG_J_SEMI_EQUI && d->mode != SAGG_J_ANTI_EQUI && d->mode != SAGG_J_RIGHT_EQUI) || d->nkeys != 0 || !clause_level_ok(ri, d->mode))
 		return false;
 	d->mode = d->mode == SAGG_J_INNER_EQUI ? SAGG_J_RANGE_SMALL : d->mode == SAGG_J_SEMI_EQUI ? SAGG_J_RANGE_SEMI : d->mode == SAGG_J_RIGHT_EQUI ? SAGG_J_RANGE_RIGHT : SAGG_J_RANGE_ANTI;
@@ -369,13 +369,13 @@ place_key(SiftAggJoinShape *sh, const RestrictInfo *ri, Node *arg, Node *other, 
 {
 	const Var  *key;
 	const Node *kexpr;
-	const Var  *column = sift_v6_plain_var(arg);
+	const Var  *column = sift_agg_plain_var(arg);
 	const Node *probe = column != NULL ? (const Node *) column : arg;
 	const int	d = dim_key_of(sh, other, &key, &kexpr);
 
-	if (d < 0 || sift_v6_join_expr_role(sh, probe) == ROLE_NONE || sift_v6_join_expr_role(sh, probe) >= d)
+	if (d < 0 || sift_agg_join_expr_role(sh, probe) == ROLE_NONE || sift_agg_join_expr_role(sh, probe) >= d)
 		return false;
-	return (column != NULL || sift_v6_pgexpr_plan_ok(NULL, (const Expr *) probe)) && clause_level_ok(ri, sh->dim[d].mode) && sift_v6_join_add_expr_key(&sh->dim[d], probe, key, kexpr, inputcollid);
+	return (column != NULL || sift_agg_pgexpr_plan_ok(NULL, (const Expr *) probe)) && clause_level_ok(ri, sh->dim[d].mode) && sift_agg_join_add_expr_key(&sh->dim[d], probe, key, kexpr, inputcollid);
 }
 
 static bool
@@ -422,7 +422,7 @@ place_jsonb_array_key(SiftAggJoinShape *sh, const RestrictInfo *ri)
 		list_length(a) != list_length(b))
 		return false;
 	for (int i = 0; i < list_length(a); i++)
-		if (!sift_v6_key_types_agree(exprType(list_nth(a, i)), exprType(list_nth(b, i)), C_COLLATION_OID))
+		if (!sift_agg_key_types_agree(exprType(list_nth(a, i)), exprType(list_nth(b, i)), C_COLLATION_OID))
 			return false;
 	return place_key_either(sh, ri, jsonb_text(linitial(op->args)), jsonb_text(lsecond(op->args)), C_COLLATION_OID);
 }
@@ -509,7 +509,7 @@ place_clause(SiftAggJoinShape *sh, RestrictInfo *ri)
 }
 
 /* the conditions of the join in the shape. An EXISTS of the fact row alone is the semi unnest of the join when each main dimension matches a row once (the unnest counts the row once);
- * else it stays a qual of the table, which the tests of the scan decide (sift_v6_join_seed_dims) */
+ * else it stays a qual of the table, which the tests of the scan decide (sift_agg_join_seed_dims) */
 static bool
 join_clauses(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 {
@@ -527,7 +527,7 @@ join_clauses(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 			if (list_member_ptr(seen, ri))
 				continue;
 			seen = lappend(seen, ri);
-			if (sift_v6_exists_clause(ri) ? !sift_v6_exists_join(root, sh, ri) && !sift_v6_exists_split(root, sh, ri) : !place_clause(sh, ri))
+			if (sift_agg_exists_clause(ri) ? !sift_agg_exists_join(root, sh, ri) && !sift_agg_exists_split(root, sh, ri) : !place_clause(sh, ri))
 				return false;
 		}
 	}
@@ -535,7 +535,7 @@ join_clauses(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 	{
 		SiftAggJoinShape trial = *sh;
 
-		if (sift_v6_exists_clause(ri) && sift_v6_exists_join(root, &trial, ri) && sift_v6_exists_main_unique(root, &trial))
+		if (sift_agg_exists_clause(ri) && sift_agg_exists_join(root, &trial, ri) && sift_agg_exists_main_unique(root, &trial))
 		{
 			*sh = trial;
 			sh->sub_qual = ri;
@@ -548,7 +548,7 @@ join_clauses(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 static bool
 int_key(Oid typid)
 {
-	const SiftAggClass cls = sift_v6_class(typid);
+	const SiftAggClass cls = sift_agg_class(typid);
 
 	return cls == SAGG_C_I32 || cls == SAGG_C_I64;
 }
@@ -565,12 +565,12 @@ needs_lookup(PlannerInfo *root, const SiftAggJoinShape *sh, bool rows)
 
 		if (d->lateral || d->nkeys == 0 || d->on != NIL || d->rel->reloptkind != RELOPT_BASEREL || (d->mode == SAGG_J_INNER_EQUI && bms_membership(d->rels) != BMS_SINGLETON))
 			return true;
-		if (d->mode == SAGG_J_SEMI_EQUI && (rows || sh->nd > 1 || bms_membership(d->rels) != BMS_SINGLETON || !sift_v6_push_small_side(root, d->rel)))
+		if (d->mode == SAGG_J_SEMI_EQUI && (rows || sh->nd > 1 || bms_membership(d->rels) != BMS_SINGLETON || !sift_agg_push_small_side(root, d->rel)))
 			return true;
 		if (d->mode != SAGG_J_INNER_EQUI && d->mode != SAGG_J_LEFT_EQUI && d->mode != SAGG_J_SEMI_EQUI)
 			return true;
 		for (int k = 0; k < d->nkeys; k++)
-			if (d->kexpr[k] != NULL || !IsA(d->probe[k], Var) || sift_v6_join_role(sh, (const Var *) d->probe[k]) != ROLE_FACT || !int_key(exprType(d->probe[k])))
+			if (d->kexpr[k] != NULL || !IsA(d->probe[k], Var) || sift_agg_join_role(sh, (const Var *) d->probe[k]) != ROLE_FACT || !int_key(exprType(d->probe[k])))
 				return true;
 	}
 	return false;
@@ -650,7 +650,7 @@ unique_on_keys(PlannerInfo *root, const SiftAggJoinDim *d)
 
 	for (int k = 0; k < d->nkeys; k++)
 		atts[k] = d->kexpr[k] == NULL && d->key[k]->varno == d->key_relid ? d->key[k]->varattno : InvalidAttrNumber;
-	return sift_v6_unique_key(planner_rt_fetch(d->key_relid, root)->relid, d->nkeys, 0, atts, NULL);
+	return sift_agg_unique_key(planner_rt_fetch(d->key_relid, root)->relid, d->nkeys, 0, atts, NULL);
 }
 
 /* a dimension of the best K rows keeps or drops a fact row and never repeats it */
@@ -674,23 +674,23 @@ rows_shape_ok(PlannerInfo *root, const SiftAggJoinShape *sh)
 static bool
 shape_ok(PlannerInfo *root, Relids base, SiftAggJoinShape *sh, bool rows)
 {
-	if (!dim_rels_ok(root, sh) || !equivalence_keys(root, base, sh) || (sh->series != NULL && !sift_v6_series_quals(sh)))
+	if (!dim_rels_ok(root, sh) || !equivalence_keys(root, base, sh) || (sh->series != NULL && !sift_agg_series_quals(sh)))
 		return false;
-	sift_v6_join_chain_dims(root, sh, rows);
-	if (!join_clauses(root, base, sh) || !dims_fit(root, sh) || !sift_v6_exists_main_unique(root, sh))
+	sift_agg_join_chain_dims(root, sh, rows);
+	if (!join_clauses(root, base, sh) || !dims_fit(root, sh) || !sift_agg_exists_main_unique(root, sh))
 		return false;
-	return pairs_ok(sh) && needs_lookup(root, sh, rows) && preserved_ok(root, sh) && (!sh->semi || semi_resid_ok(root, sh)) && sift_v6_join_elem_nest_ok(sh) &&
+	return pairs_ok(sh) && needs_lookup(root, sh, rows) && preserved_ok(root, sh) && (!sh->semi || semi_resid_ok(root, sh)) && sift_agg_join_elem_nest_ok(sh) &&
 		(sh->splits == NIL || sh->resid == NIL);
 }
 
-/* the dimension of each relation, else the join of the others as one (sift_v6_join_one_dim) */
+/* the dimension of each relation, else the join of the others as one (sift_agg_join_one_dim) */
 static bool
 shape_of(PlannerInfo *root, RelOptInfo *input_rel, Relids base, SiftAggJoinShape *sh, bool rows)
 {
-	if (sift_v6_join_make_dims(root, base, sh) && shape_ok(root, base, sh, rows))
+	if (sift_agg_join_make_dims(root, base, sh) && shape_ok(root, base, sh, rows))
 		return true;
 	*sh = (SiftAggJoinShape) {.fact = sh->fact,.elem = sh->elem,.rte = sh->rte,.series = sh->series};
-	return sift_v6_join_one_dim(root, input_rel->relids, sh) && shape_ok(root, base, sh, rows);
+	return sift_agg_join_one_dim(root, input_rel->relids, sh) && shape_ok(root, base, sh, rows);
 }
 
 /* the plan of a dimension with the keys it computes as columns after its own */
@@ -720,12 +720,12 @@ plan_dims(PlannerInfo *root, SiftAggJoinShape *sh)
 
 		for (int k = 0; k < jd->nkeys; k++)
 		{
-			const Var  *v = sift_v6_plain_var(jd->probe[k]);
+			const Var  *v = sift_agg_plain_var(jd->probe[k]);
 
 			probe_attno[k] = v != NULL && v->varno == sh->fact->relid && jd->kexpr[k] == NULL ? v->varattno : 0;
 		}
 		if (bms_membership(jd->rels) == BMS_SINGLETON && !jd->lateral)
-			jd->path = sift_v6_dim_path(root, sh->fact, jd->rel, jd->mode, jd->nkeys, probe_attno, jd->key);
+			jd->path = sift_agg_dim_path(root, sh->fact, jd->rel, jd->mode, jd->nkeys, probe_attno, jd->key);
 		else if (jd->path == NULL)
 			jd->path = jd->rel->cheapest_total_path;
 		for (int k = 0; k < jd->nkeys; k++)
@@ -735,7 +735,7 @@ plan_dims(PlannerInfo *root, SiftAggJoinShape *sh)
 				break;
 			}
 	}
-	sift_v6_dim_keys_join(root, sh);
+	sift_agg_dim_keys_join(root, sh);
 }
 
 /* the statement, the shape of its join and what the planner of the node needs to make a path of a plan that compiled: the groups of an aggregate, or the best topk rows of the join */
@@ -746,7 +746,7 @@ typedef struct JoinStmt
 	List	   *group_exprs;
 	const SiftAggJoinShape *sh;
 	uint32		topk;
-	double	   *charge;			/* what each fact relation's probes are charged for the lookups PostgreSQL guesses (sift_v6_lookup_paths), by relid; NULL: nothing */
+	double	   *charge;			/* what each fact relation's probes are charged for the lookups PostgreSQL guesses (sift_agg_lookup_paths), by relid; NULL: nothing */
 	double		lift_rows;		/* AggPlan.lift_rows */
 } JoinStmt;
 
@@ -756,9 +756,9 @@ join_compile(AggPlan *p, const void *arg)
 	const JoinStmt *js = arg;
 
 	p->sub_qual = js->sh->sub_qual;
-	return sift_v6_join_seed_dims(p, js->sh, js->extra) &&
-		(js->topk > 0 ? sift_v6_rows_compile(p, js->topk) : sift_v6_compile_on(p, js->extra, js->group_exprs)) &&
-		(!p->xseed->unnest || sift_v6_unnest_ready(p)) && sift_v6_join_seed_resid(p, js->sh);
+	return sift_agg_join_seed_dims(p, js->sh, js->extra) &&
+		(js->topk > 0 ? sift_agg_rows_compile(p, js->topk) : sift_agg_compile_on(p, js->extra, js->group_exprs)) &&
+		(!p->xseed->unnest || sift_agg_unnest_ready(p)) && sift_agg_join_seed_resid(p, js->sh);
 }
 
 static void
@@ -766,11 +766,11 @@ join_add(AggPlan *p, const void *arg)
 {
 	const JoinStmt *js = arg;
 	Cost		xs,
-				xt = sift_v6_join_lookup_cost(p->root, js->sh, js->input_rel, &xs);
+				xt = sift_agg_join_lookup_cost(p->root, js->sh, js->input_rel, &xs);
 	List	   *children = NIL;
 
 	if (js->sh->elem != NULL)
-		xt += js->sh->series != NULL ? sift_v6_series_cost(js->input_rel->rows) : sift_v6_unnest_pairs_cost(p, js->input_rel);
+		xt += js->sh->series != NULL ? sift_agg_series_cost(js->input_rel->rows) : sift_agg_unnest_pairs_cost(p, js->input_rel);
 	for (int d = 0; d < js->sh->nd; d++)
 		children = lappend(children, js->sh->dim[d].path);
 	if (js->topk > 0)
@@ -778,14 +778,14 @@ join_add(AggPlan *p, const void *arg)
 		Cost		open,
 					scan;
 
-		sift_v6_scan_price(p->root, p->rel, p->index, 0, &open, &scan);
+		sift_agg_scan_price(p->root, p->rel, p->index, 0, &open, &scan);
 		foreach_ptr(Path, child, children)
-			xt += child->total_cost - sift_v6_dim_cost(child);
-		sift_v6_rows_add(p, js->topk, js->input_rel->rows, scan, children, xs, xt);
+			xt += child->total_cost - sift_agg_dim_cost(child);
+		sift_agg_rows_add(p, js->topk, js->input_rel->rows, scan, children, xs, xt);
 		return;
 	}
 	p->lift_rows = js->lift_rows;
-	sift_v6_add_join_path(p, js->group_exprs, sift_v6_having(js->extra), children, xs, xt, js->input_rel->rows);
+	sift_agg_add_join_path(p, js->group_exprs, sift_agg_having(js->extra), children, xs, xt, js->input_rel->rows);
 }
 
 static void
@@ -793,30 +793,30 @@ try_fact(PlannerInfo *root, RelOptInfo *output_rel, RelOptInfo *fact, RelOptInfo
 {
 	SiftAggJoinShape sh = {.fact = fact,.elem = elem};
 	JoinStmt	js = *stmt;
-	const Relids base = sift_v6_plan_base_relids(root, js.input_rel);
+	const Relids base = sift_agg_plan_base_relids(root, js.input_rel);
 	double		guess;
 
 	js.sh = &sh;
-	if (!(elem != NULL ? sift_v6_plan_fact_ok(root, fact) && (sift_v6_unnest_rte_joined(root, fact, elem, &sh.rte) || sift_v6_series_rte(root, fact, elem, &sh.series)) :
-		  sift_v6_join_fact_ok(root, fact)) || !shape_of(root, js.input_rel, base, &sh, js.topk > 0) ||
+	if (!(elem != NULL ? sift_agg_plan_fact_ok(root, fact) && (sift_agg_unnest_rte_joined(root, fact, elem, &sh.rte) || sift_agg_series_rte(root, fact, elem, &sh.series)) :
+		  sift_agg_join_fact_ok(root, fact)) || !shape_of(root, js.input_rel, base, &sh, js.topk > 0) ||
 		(js.topk > 0 && !rows_shape_ok(root, &sh)))
 		return;
 	plan_dims(root, &sh);
-	guess = sift_v6_join_guessed_keys(root, &sh, js.input_rel->rows);
+	guess = sift_agg_join_guessed_keys(root, &sh, js.input_rel->rows);
 	if (js.charge != NULL)
-		sift_v6_charge_probes(fact, Max(guess, sift_v6_join_skew_keys(root, &sh, js.input_rel->rows)), &js.charge[fact->relid], output_rel);
+		sift_agg_charge_probes(fact, Max(guess, sift_agg_join_skew_keys(root, &sh, js.input_rel->rows)), &js.charge[fact->relid], output_rel);
 	js.lift_rows = guess > 1.0 ? js.input_rel->rows * guess : 0;
-	sift_v6_fact_paths(root, fact, output_rel, join_compile, join_add, &js);
+	sift_agg_fact_paths(root, fact, output_rel, join_compile, join_add, &js);
 }
 
 static void
 try_facts(PlannerInfo *root, RelOptInfo *output_rel, const JoinStmt *js)
 {
-	Relids		base = sift_v6_plan_base_relids(root, js->input_rel);
+	Relids		base = sift_agg_plan_base_relids(root, js->input_rel);
 	const int	nrels = bms_num_members(base);
 	int			f = -1;
 
-	if (nrels < 2 || nrels > 2 + SIFT_STAR_MAX_DIMS || sift_v6_join_placeholder_in_quals(root, base))
+	if (nrels < 2 || nrels > 2 + SIFT_STAR_MAX_DIMS || sift_agg_join_placeholder_in_quals(root, base))
 		return;
 	while ((f = bms_next_member(base, f)) >= 0)
 	{
@@ -833,16 +833,16 @@ try_facts(PlannerInfo *root, RelOptInfo *output_rel, const JoinStmt *js)
 }
 
 void
-sift_v6_join_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs, double *charge)
+sift_agg_join_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs, double *charge)
 {
 	const JoinStmt js = {.input_rel = input_rel,.extra = extra,.group_exprs = group_exprs,.charge = charge};
 
-	if (sift_v6_plan_query_ok(root, output_rel))
+	if (sift_agg_plan_query_ok(root, output_rel))
 		try_facts(root, output_rel, &js);
 }
 
 void
-sift_v6_join_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k)
+sift_agg_join_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k)
 {
 	const JoinStmt js = {.input_rel = input_rel,.topk = k};
 
@@ -850,13 +850,13 @@ sift_v6_join_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *ou
 }
 
 void
-sift_v6_lookup_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs)
+sift_agg_lookup_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs)
 {
 	double	   *charge = palloc(root->simple_rel_array_size * sizeof(double));
 
 	for (int r = 0; r < root->simple_rel_array_size; r++)
 		charge[r] = 1.0;
-	sift_v6_star_upper_paths(root, input_rel, output_rel, extra, group_exprs, charge);
-	sift_v6_join_upper_paths(root, input_rel, output_rel, extra, group_exprs, charge);
+	sift_agg_star_upper_paths(root, input_rel, output_rel, extra, group_exprs, charge);
+	sift_agg_join_upper_paths(root, input_rel, output_rel, extra, group_exprs, charge);
 	pfree(charge);
 }

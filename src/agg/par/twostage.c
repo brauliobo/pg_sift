@@ -1,5 +1,5 @@
 /*
- * agg/par/twostage.c - SAGG_P_TWO_STAGE of v6_par.h: few groups, so the partial states are small and one participant merges them.
+ * agg/par/twostage.c - SAGG_P_TWO_STAGE of agg/par/par.h: few groups, so the partial states are small and one participant merges them.
  *
  * Phase 0: every participant folds the morsels it claims into a table of its own. The first to finish keeps its table (the leader's own groups never cross the shared memory when the leader is first, and a
  * run of one process hands nothing to anyone); the others hand their groups to the partitions as records and take no further part. A table that passes its share of the hash memory is handed over at once, and
@@ -21,7 +21,7 @@ relief(void *arg)
 	if (r->eng->local_load(r->local) < r->export_cap)
 		return;
 	pg_atomic_write_u32(&r->hdr->escalated, 1);
-	sift_v6_par_export(r);
+	sift_agg_par_export(r);
 }
 
 /* Phase 0 and the hand-over: returns after the first barrier */
@@ -32,16 +32,16 @@ scan_and_hand_over(SiftAggParRun *r)
 
 	r->local = r->eng->local_new(r->eng->env, true);
 	r->rl = sift_radix_local_new_raw(r->coord);
-	sift_v6_par_scan(r, relief);
+	sift_agg_par_scan(r, relief);
 	keeper = pg_atomic_exchange_u32(&r->hdr->keeper, 1) == 0;
 	if (!keeper)
 	{
-		sift_v6_par_export(r);
+		sift_agg_par_export(r);
 		r->eng->local_free(r->local);
 		r->local = NULL;
-		sift_v6_par_finish_stages(r);
+		sift_agg_par_finish_stages(r);
 	}
-	BarrierArriveAndWait(&r->hdr->phase_barrier, sift_v6_par_barrier_event());
+	BarrierArriveAndWait(&r->hdr->phase_barrier, sift_agg_par_barrier_event());
 	return keeper;
 }
 
@@ -49,16 +49,16 @@ static void
 merge_all_parts(SiftAggParRun *r)
 {
 	for (uint32 p = 0; p < r->coord->n_parts; p++)
-		sift_v6_par_merge_part(r, r->local, p);
+		sift_agg_par_merge_part(r, r->local, p);
 }
 
 static void
 hand_over_keeper(SiftAggParRun *r)
 {
-	sift_v6_par_export(r);
+	sift_agg_par_export(r);
 	r->eng->local_free(r->local);
 	r->local = NULL;
-	sift_v6_par_finish_stages(r);
+	sift_agg_par_finish_stages(r);
 }
 
 static void
@@ -68,10 +68,10 @@ run_body(SiftAggParRun *r)
 
 	if (pg_atomic_read_u32(&r->hdr->escalated) == 0)
 	{
-		sift_v6_par_leave(r);
+		sift_agg_par_leave(r);
 		if (keeper)
 		{
-			sift_v6_par_finish_stages(r);
+			sift_agg_par_finish_stages(r);
 			merge_all_parts(r);
 			r->eng->local_finish(r->local);
 		}
@@ -81,8 +81,8 @@ run_body(SiftAggParRun *r)
 	{
 		if (keeper)
 			hand_over_keeper(r);
-		BarrierArriveAndWait(&r->hdr->phase_barrier, sift_v6_par_barrier_event());
-		sift_v6_par_leave(r);
+		BarrierArriveAndWait(&r->hdr->phase_barrier, sift_agg_par_barrier_event());
+		sift_agg_par_leave(r);
 		r->stage = SAGG_S_PARTS;
 	}
 }
@@ -90,24 +90,24 @@ run_body(SiftAggParRun *r)
 static void
 run(SiftAggParRun *r)
 {
-	if (sift_v6_par_attach(r) != 0)
+	if (sift_agg_par_attach(r) != 0)
 	{
-		sift_v6_par_leave(r);
+		sift_agg_par_leave(r);
 		r->stage = SAGG_S_DONE;
 		return;
 	}
-	sift_v6_par_guarded(r, run_body);
+	sift_agg_par_guarded(r, run_body);
 }
 
 bool
-sift_v6_par_two_stage_next(SiftAggParRun *r, Datum *values, bool *isnull)
+sift_agg_par_two_stage_next(SiftAggParRun *r, Datum *values, bool *isnull)
 {
 	if (r->stage == SAGG_S_NEW)
 		run(r);
 	switch (r->stage)
 	{
 		case SAGG_S_LOCAL:
-			if (sift_v6_par_local_next(r, r->local, values, isnull))
+			if (sift_agg_par_local_next(r, r->local, values, isnull))
 			{
 				r->stats.groups_emitted++;
 				return true;
@@ -115,7 +115,7 @@ sift_v6_par_two_stage_next(SiftAggParRun *r, Datum *values, bool *isnull)
 			r->stage = SAGG_S_DONE;
 			return false;
 		case SAGG_S_PARTS:
-			return sift_v6_par_emit_parts(r, values, isnull);
+			return sift_agg_par_emit_parts(r, values, isnull);
 		default:
 			return false;
 	}

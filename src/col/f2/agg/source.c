@@ -275,7 +275,7 @@ unreadable(const JoinSrc *s, int leaf)
 static SiftStrView
 text_cell(JoinSrc *s, const ColView *cv, int r)
 {
-	SiftStrView v = sift_f2_v6_text_view(cv, r, s->in.is_table);
+	SiftStrView v = sift_f2_agg_text_view(cv, r, s->in.is_table);
 
 	if (v.len > 12)
 	{
@@ -405,7 +405,7 @@ src_next(SiftAggSource *base, SiftAggBatch *out)
 		if (!s->has_quals)
 			return true;
 		cover_zone(s, n);
-		if (sift_v6_vexpr_filter(s->vctx, &s->quals, out, s->mask) > 0)
+		if (sift_agg_vexpr_filter(s->vctx, &s->quals, out, s->mask) > 0)
 		{
 			out->mask = s->mask;
 			return true;
@@ -503,15 +503,15 @@ vectors_new(JoinSrc *s)
 }
 
 SiftAggSource *
-sift_f2_v6_source_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)
+sift_f2_agg_source_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)
 {
-	MemoryContext cx = sift_mem_allocset_create(estate->es_query_cxt, "sift v6 source");
+	MemoryContext cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg source");
 	JoinSrc	   *s = MemoryContextAllocZero(cx, sizeof(JoinSrc));
 	MemoryContext old = MemoryContextSwitchTo(cx);
 
 	s->cx = cx;
-	s->run_cx = sift_mem_allocset_create(cx, "sift v6 source run");
-	s->strings = sift_mem_allocset_create(cx, "sift v6 source strings");
+	s->run_cx = sift_mem_allocset_create(cx, "sift agg source run");
+	s->strings = sift_mem_allocset_create(cx, "sift agg source strings");
 	s->in = *in;
 	s->sorted = sorted;
 	s->snap = estate->es_snapshot;

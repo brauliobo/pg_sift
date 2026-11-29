@@ -45,7 +45,7 @@ right_rel(PlannerInfo *root, const SpecialJoinInfo *sj)
 	RelOptInfo *rel;
 
 	if (!bms_get_singleton_member(sj->syn_righthand, &relid) || relid >= root->simple_rel_array_size || (rel = root->simple_rel_array[relid]) == NULL ||
-		!sift_v6_plan_fact_ok(root, rel))
+		!sift_agg_plan_fact_ok(root, rel))
 		return NULL;
 	foreach_ptr(Expr, v, rel->reltarget->exprs)
 		if (!list_member(sj->semi_rhs_exprs, v))
@@ -119,7 +119,7 @@ add_hash_join(PlannerInfo *root, RelOptInfo *joinrel, Path *outer, Path *inner, 
 }
 
 void
-sift_agg_v6_semi_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)
+sift_agg_semi_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)
 {
 	const SpecialJoinInfo *sj = extra->sjinfo;
 	RelOptInfo *other = jointype == JOIN_UNIQUE_INNER ? outerrel : innerrel;
@@ -130,7 +130,7 @@ sift_agg_v6_semi_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outer
 		other->cheapest_total_path->param_info != NULL || !keys_ok(sj) || (rel = right_rel(root, sj)) == NULL)
 		return;
 	keys = distinct_rel(root, rel, sj);
-	sift_v6_scan_paths(keys_root(root), rel, keys, NULL, sj->semi_rhs_exprs);
+	sift_agg_scan_paths(keys_root(root), rel, keys, NULL, sj->semi_rhs_exprs);
 	if (keys->pathlist == NIL)
 		return;
 	set_cheapest(keys);

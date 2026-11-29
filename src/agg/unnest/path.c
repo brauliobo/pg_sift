@@ -69,12 +69,12 @@ pattern_array(const Node *e)
 }
 
 bool
-sift_v6_unnest_path_call(const Node *e, bool table)
+sift_agg_unnest_path_call(const Node *e, bool table)
 {
 	const Oid	fid = call_func(e);
 
 	return fid == F_JSONB_PATH_EXISTS || fid == F_JSONB_PATH_EXISTS_OPR || (contains_call(fid) && (table || pattern_array(e) != NULL)) || exists_call(fid) ||
-		(!table && sift_v6_array_test_call(e));
+		(!table && sift_agg_array_test_call(e));
 }
 
 static bool numeric_int(Numeric num, int64 *out);
@@ -115,9 +115,9 @@ pattern_ints(const Node *e)
 }
 
 SiftAggElemFn
-sift_v6_unnest_path_fn(const Node *e)
+sift_agg_unnest_path_fn(const Node *e)
 {
-	if (sift_v6_array_test_call(e))
+	if (sift_agg_array_test_call(e))
 		return SAGG_E_UNNEST;
 	if (exists_call(call_func(e)) || pattern_strings(e) != NIL)
 		return SAGG_E_ELEMS_TEXT;
@@ -156,7 +156,7 @@ call_path(const Node *e)
 }
 
 bool
-sift_v6_unnest_path_keyed(const Node *e)
+sift_agg_unnest_path_keyed(const Node *e)
 {
 	const JsonPath *jp = call_func(e) == F_JSONB_PATH_EXISTS || call_func(e) == F_JSONB_PATH_EXISTS_OPR ? call_path(e) : NULL;
 	JsonPathItem any;
@@ -177,17 +177,17 @@ json_field(const Expr *doc, text *key)
 }
 
 const Expr *
-sift_v6_unnest_path_array(const Node *e, bool table)
+sift_agg_unnest_path_array(const Node *e, bool table)
 {
 	List	   *args;
 	const JsonPath *jp;
 	JsonPathItem any;
 	char	   *key;
 
-	if (!sift_v6_unnest_path_call(e, table))
+	if (!sift_agg_unnest_path_call(e, table))
 		return NULL;
-	if (sift_v6_array_test_call(e))
-		return sift_v6_array_test_array(e);
+	if (sift_agg_array_test_call(e))
+		return sift_agg_array_test_array(e);
 	args = func_args(unconstify(Node *, e));
 	if (contains_call(call_func(e)) || exists_call(call_func(e)))
 		return (const Expr *) strip_relabel(call_func(e) == F_JSONB_CONTAINED ? lsecond(args) : linitial(args));
@@ -218,7 +218,7 @@ object_pattern(const Node *clause, const Expr **doc, Oid *opno)
 }
 
 const Expr *
-sift_v6_unnest_path_doc(const Node *clause)
+sift_agg_unnest_path_doc(const Node *clause)
 {
 	const Expr *doc;
 	Oid			opno;
@@ -238,7 +238,7 @@ member_contains(const Expr *doc, Oid opno, const JsonbValue *key, JsonbValue *ar
 }
 
 List *
-sift_v6_unnest_path_members(const Node *clause, Expr **rest)
+sift_agg_unnest_path_members(const Node *clause, Expr **rest)
 {
 	const Expr *doc;
 	Oid			opno;
@@ -302,7 +302,7 @@ lit_fits(Oid type, bool astext, const Lit *lit, int op, bool neg, int64 *iv)
 		case 'z':
 			return eq_only;
 		case 's':
-			return type == TEXTOID && (astext ? op == SCMP_EQ && !neg && sift_v6_json_text_unambiguous(pnstrdup(lit->s, lit->len)) : eq_only);
+			return type == TEXTOID && (astext ? op == SCMP_EQ && !neg && sift_agg_json_text_unambiguous(pnstrdup(lit->s, lit->len)) : eq_only);
 		case 'b':
 			return type == BOOLOID && eq_only;
 		case 'n':
@@ -338,7 +338,7 @@ cmp_family(Oid type)
 }
 
 Expr *
-sift_v6_unnest_cmp_pred(int col, Oid type, int op, Datum value)
+sift_agg_unnest_cmp_pred(int col, Oid type, int op, Datum value)
 {
 	static const int strategy[] = {BTEqualStrategyNumber, 0, BTLessStrategyNumber, BTLessEqualStrategyNumber, BTGreaterStrategyNumber, BTGreaterEqualStrategyNumber};
 	const Oid	family = cmp_family(type);
@@ -358,7 +358,7 @@ sift_v6_unnest_cmp_pred(int col, Oid type, int op, Datum value)
 static Expr *
 kind_pred(int kcol, int kind)
 {
-	return sift_v6_unnest_cmp_pred(kcol, INT8OID, SCMP_EQ, Int64GetDatum(kind));
+	return sift_agg_unnest_cmp_pred(kcol, INT8OID, SCMP_EQ, Int64GetDatum(kind));
 }
 
 static int
@@ -385,13 +385,13 @@ static List *
 atom_clause(PathCtx *c, const char *key, int op, const Lit *lit, bool neg)
 {
 	bool		astext = false;
-	const Oid	type = sift_v6_unnest_member_type(c->p, c->rte, key, &astext);
+	const Oid	type = sift_agg_unnest_member_type(c->p, c->rte, key, &astext);
 	int64		iv = 0;
 	int			vcol,
 				kcol;
 	Datum		value;
 
-	if (!OidIsValid(type) || !lit_fits(type, astext, lit, op, neg, &iv) || (vcol = sift_v6_unnest_rte_col(c->rte, key, type, false)) < 0 || (kcol = sift_v6_unnest_rte_col(c->rte, key, INT8OID, true)) < 0)
+	if (!OidIsValid(type) || !lit_fits(type, astext, lit, op, neg, &iv) || (vcol = sift_agg_unnest_rte_col(c->rte, key, type, false)) < 0 || (kcol = sift_agg_unnest_rte_col(c->rte, key, INT8OID, true)) < 0)
 	{
 		c->ok = false;
 		return NIL;
@@ -404,10 +404,10 @@ atom_clause(PathCtx *c, const char *key, int op, const Lit *lit, bool neg)
 	}
 	value = lit_datum(type, lit, iv);
 	if (op == SCMP_NE)
-		return neg ? list_make2(kind_pred(kcol, SIFT_ELEM_KIND_ABSENT), sift_v6_unnest_cmp_pred(vcol, type, SCMP_EQ, value)) : list_make2(sift_v6_unnest_cmp_pred(vcol, type, SCMP_NE, value), kind_pred(kcol, SIFT_ELEM_KIND_JNULL));
+		return neg ? list_make2(kind_pred(kcol, SIFT_ELEM_KIND_ABSENT), sift_agg_unnest_cmp_pred(vcol, type, SCMP_EQ, value)) : list_make2(sift_agg_unnest_cmp_pred(vcol, type, SCMP_NE, value), kind_pred(kcol, SIFT_ELEM_KIND_JNULL));
 	if (!neg)
-		return list_make1(sift_v6_unnest_cmp_pred(vcol, type, op, value));
-	return list_make3(kind_pred(kcol, SIFT_ELEM_KIND_ABSENT), kind_pred(kcol, SIFT_ELEM_KIND_JNULL), sift_v6_unnest_cmp_pred(vcol, type, negate_op(op), value));
+		return list_make1(sift_agg_unnest_cmp_pred(vcol, type, op, value));
+	return list_make3(kind_pred(kcol, SIFT_ELEM_KIND_ABSENT), kind_pred(kcol, SIFT_ELEM_KIND_JNULL), sift_agg_unnest_cmp_pred(vcol, type, negate_op(op), value));
 }
 
 /* ---- the filter: ! pushed to the comparisons, then the conjunction of ORs ---- */
@@ -610,10 +610,10 @@ string_parts(PathCtx *c, const List *strings, bool any)
 	List	   *preds = NIL;
 	List	   *parts = NIL;
 
-	if (strings == NIL || list_length(strings) > SIFT_AGG_XPARTS || sift_v6_unnest_member_type(c->p, c->rte, NULL, &astext) != TEXTOID || astext)
+	if (strings == NIL || list_length(strings) > SIFT_AGG_XPARTS || sift_agg_unnest_member_type(c->p, c->rte, NULL, &astext) != TEXTOID || astext)
 		return NIL;
 	foreach_ptr(void, s, strings)
-		preds = lappend(preds, sift_v6_unnest_cmp_pred(0, TEXTOID, SCMP_EQ, PointerGetDatum(s)));
+		preds = lappend(preds, sift_agg_unnest_cmp_pred(0, TEXTOID, SCMP_EQ, PointerGetDatum(s)));
 	if (any)
 		return list_make1(list_make1(preds));
 	foreach_ptr(Expr, pred, preds)
@@ -626,7 +626,7 @@ static List *
 int_parts(PathCtx *c, const List *ints)
 {
 	bool		astext = false;
-	const Oid	type = sift_v6_unnest_member_type(c->p, c->rte, NULL, &astext);
+	const Oid	type = sift_agg_unnest_member_type(c->p, c->rte, NULL, &astext);
 	List	   *parts = NIL;
 
 	if (list_length(ints) > SIFT_AGG_XPARTS || (type != INT2OID && type != INT4OID && type != INT8OID))
@@ -637,17 +637,17 @@ int_parts(PathCtx *c, const List *ints)
 
 		if (type != INT8OID && (iv < (type == INT4OID ? PG_INT32_MIN : PG_INT16_MIN) || iv > (type == INT4OID ? PG_INT32_MAX : PG_INT16_MAX)))
 			return NIL;
-		parts = lappend(parts, list_make1(list_make1(sift_v6_unnest_cmp_pred(0, type, SCMP_EQ, lit_datum(type, NULL, iv)))));
+		parts = lappend(parts, list_make1(list_make1(sift_agg_unnest_cmp_pred(0, type, SCMP_EQ, lit_datum(type, NULL, iv)))));
 	}
 	return parts;
 }
 
 bool
-sift_v6_unnest_path_quals(const AggPlan *p, SiftAggElemRte *rte, const Node *e, List **parts)
+sift_agg_unnest_path_quals(const AggPlan *p, SiftAggElemRte *rte, const Node *e, List **parts)
 {
 	PathCtx		c = {.p = p,.rte = rte,.ok = true};
 	const Oid	fid = call_func(e);
-	List	   *clauses = sift_v6_array_test_call(e) ? sift_v6_array_test_parts(e) : exists_call(fid) ? string_parts(&c, exists_keys(e), fid == F_JSONB_EXISTS_ANY) :
+	List	   *clauses = sift_agg_array_test_call(e) ? sift_agg_array_test_parts(e) : exists_call(fid) ? string_parts(&c, exists_keys(e), fid == F_JSONB_EXISTS_ANY) :
 		pattern_strings(e) != NIL ? string_parts(&c, pattern_strings(e), false) : pattern_ints(e) != NIL ? int_parts(&c, pattern_ints(e)) :
 		contains_call(fid) ? contains_parts(&c, e) : list_make1(path_clauses(&c, e));
 

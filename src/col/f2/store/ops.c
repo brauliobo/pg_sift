@@ -1,6 +1,6 @@
 /*
  * col/f2/store/ops.c - the SiftStoreOps (core/store/ops.h) of format major 2: what a sift_col index and a sift_table tell the planner of Sift Aggregate (whether they own a relation, their leaf map,
- * their statistics, whether a leaf holds a class as it is stored) and the source of their batches (f2_v6_source.c). The sub-vtables are the files f2_store_ops_*.c. Both kinds of relation are a
+ * their statistics, whether a leaf holds a class as it is stored) and the source of their batches (col/f2/agg/source.c). The sub-vtables are the files f2_store_ops_*.c. Both kinds of relation are a
  * SiftF2Store, so each function is one implementation for the index and the table; a relation that has no storage of its own (a partitioned table or index) is owned by no format.
  */
 #include "postgres.h"
@@ -211,7 +211,7 @@ f2_stats(Oid relid, bool is_table, SiftStoreStats *out)
 static SiftAggSource *
 f2_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)
 {
-	return (in->is_table ? sift_f2_v6_source_open : sift_f2_v6_index_open) (estate, in, quals, sorted);
+	return (in->is_table ? sift_f2_agg_source_open : sift_f2_agg_index_open) (estate, in, quals, sorted);
 }
 
 SiftAggSource *
@@ -225,7 +225,7 @@ const SiftStoreOps sift_f2_store_ops = {
 	.owns_rel = f2_owns_rel,
 	.schema = f2_schema,
 	.stats = f2_stats,
-	.card_view = sift_f2_v6_card_view,
+	.card_view = sift_f2_agg_card_view,
 	.card_leaf = f2_card_leaf,
 	.open = f2_open,
 	.leaf_holds = sift_f2_ops_leaf_holds,

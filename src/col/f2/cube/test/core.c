@@ -16,27 +16,27 @@
 
 PG_FUNCTION_INFO_V1(sift_test_scope_summary);
 
-extern void scope_v6_scenario_delete(TCheck *t);
-extern void scope_v6_scenario_edit(TCheck *t);
-extern void scope_v6_scenario_dedupe(TCheck *t);
-extern void scope_v6_scenario_format(TCheck *t);
-extern void scope_v6_scenario_cubewire(TCheck *t);
-extern void scope_v6_scenario_heap(TCheck *t);
-extern void scope_v6_scenario_spill(TCheck *t);
-extern void scope_v6_scenario_evict(TCheck *t);
-extern void scope_v6_scenario_delta(TCheck *t);
-extern void scope_v6_scenario_refresh(TCheck *t);
-extern void scope_v6_scenario_compact(TCheck *t);
-extern void scope_v6_scenario_primary(TCheck *t);
-extern void scope_v6_scenario_route(TCheck *t);
-extern void scope_v6_scenario_rings(TCheck *t);
-extern void scope_v6_scenario_union(TCheck *t);
-extern void scope_v6_scenario_probed(TCheck *t);
-extern void scope_v6_scenario_f8(TCheck *t);
-extern void scope_v6_scenario_inline(TCheck *t);
-extern void scope_v6_scenario_nullfilter(TCheck *t);
-extern void scope_v6_scenario_mapedit(TCheck *t);
-extern void scope_v6_scenario_monthtz(TCheck *t);
+extern void scope_scenario_delete(TCheck *t);
+extern void scope_scenario_edit(TCheck *t);
+extern void scope_scenario_dedupe(TCheck *t);
+extern void scope_scenario_format(TCheck *t);
+extern void scope_scenario_cubewire(TCheck *t);
+extern void scope_scenario_heap(TCheck *t);
+extern void scope_scenario_spill(TCheck *t);
+extern void scope_scenario_evict(TCheck *t);
+extern void scope_scenario_delta(TCheck *t);
+extern void scope_scenario_refresh(TCheck *t);
+extern void scope_scenario_compact(TCheck *t);
+extern void scope_scenario_primary(TCheck *t);
+extern void scope_scenario_route(TCheck *t);
+extern void scope_scenario_rings(TCheck *t);
+extern void scope_scenario_union(TCheck *t);
+extern void scope_scenario_probed(TCheck *t);
+extern void scope_scenario_f8(TCheck *t);
+extern void scope_scenario_inline(TCheck *t);
+extern void scope_scenario_nullfilter(TCheck *t);
+extern void scope_scenario_mapedit(TCheck *t);
+extern void scope_scenario_monthtz(TCheck *t);
 
 static const TWorldSpec spec_small = {.nmembers = 60, .maxrows = 90, .long_pct = 15, .granule_rows = 64, .nparts = 3, .months = 14,
 	.nkeys = 9, .keys_per_member = 3};
@@ -948,13 +948,13 @@ typedef struct Scenario
 static const Scenario scenarios[] = {
 	{"cube", scenario_cube}, {"tstride", scenario_tstride}, {"pairmap", scenario_pairmap}, {"build", scenario_build},
 	{"lookup", scenario_lookup}, {"topk", scenario_topk}, {"memory", scenario_memory}, {"robust", scenario_robust},
-	{"cluster", scenario_cluster}, {"coded", scenario_coded}, {"delete", scope_v6_scenario_delete},
-	{"edit", scope_v6_scenario_edit}, {"dedupe", scope_v6_scenario_dedupe}, {"format", scope_v6_scenario_format},
-	{"cubewire", scope_v6_scenario_cubewire}, {"heap", scope_v6_scenario_heap},
-	{"spill", scope_v6_scenario_spill}, {"evict", scope_v6_scenario_evict}, {"delta", scope_v6_scenario_delta}, {"refresh", scope_v6_scenario_refresh}, {"compact", scope_v6_scenario_compact},
-	{"primary", scope_v6_scenario_primary}, {"route", scope_v6_scenario_route}, {"rings", scope_v6_scenario_rings}, {"union", scope_v6_scenario_union}, {"probed", scope_v6_scenario_probed},
-	{"f8", scope_v6_scenario_f8}, {"monthtz", scope_v6_scenario_monthtz}, {"inline", scope_v6_scenario_inline},
-	{"nullfilter", scope_v6_scenario_nullfilter}, {"mapedit", scope_v6_scenario_mapedit},
+	{"cluster", scenario_cluster}, {"coded", scenario_coded}, {"delete", scope_scenario_delete},
+	{"edit", scope_scenario_edit}, {"dedupe", scope_scenario_dedupe}, {"format", scope_scenario_format},
+	{"cubewire", scope_scenario_cubewire}, {"heap", scope_scenario_heap},
+	{"spill", scope_scenario_spill}, {"evict", scope_scenario_evict}, {"delta", scope_scenario_delta}, {"refresh", scope_scenario_refresh}, {"compact", scope_scenario_compact},
+	{"primary", scope_scenario_primary}, {"route", scope_scenario_route}, {"rings", scope_scenario_rings}, {"union", scope_scenario_union}, {"probed", scope_scenario_probed},
+	{"f8", scope_scenario_f8}, {"monthtz", scope_scenario_monthtz}, {"inline", scope_scenario_inline},
+	{"nullfilter", scope_scenario_nullfilter}, {"mapedit", scope_scenario_mapedit},
 };
 
 /* sift._test_scope_summary(scenario text, seed int8): the lines of one scenario, the last one "failures=N" */

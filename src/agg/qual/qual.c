@@ -15,7 +15,7 @@
 #include "col/like/simd.h"
 
 int
-sift_v6_qual_private_strategy(Oid opno, Oid opfamily)
+sift_agg_qual_private_strategy(Oid opno, Oid opfamily)
 {
 	const Oid	neg = get_negator(opno);
 	int			strat;
@@ -27,7 +27,7 @@ sift_v6_qual_private_strategy(Oid opno, Oid opfamily)
 }
 
 bool
-sift_v6_qual_like_exact(const Const *pattern)
+sift_agg_qual_like_exact(const Const *pattern)
 {
 	const text *t;
 	uint8	   *lit;
@@ -55,7 +55,7 @@ is_private(const Node *qual, Relation index)
 }
 
 void
-sift_v6_qual_scankeys(PlanState *ps, List *jsonqual, Relation index, List *quals, ScanKey *keys, int *nkeys, IndexRuntimeKeyInfo **rtkeys, int *nrt)
+sift_agg_qual_scankeys(PlanState *ps, List *jsonqual, Relation index, List *quals, ScanKey *keys, int *nkeys, IndexRuntimeKeyInfo **rtkeys, int *nrt)
 {
 	List	   *standard = NIL,
 			   *own = NIL;
@@ -83,12 +83,12 @@ sift_v6_qual_scankeys(PlanState *ps, List *jsonqual, Relation index, List *quals
 		(*keys)[at++] = (ScanKeyData) {
 			.sk_flags = 0,
 			.sk_attno = v->varattno,
-			.sk_strategy = sift_v6_qual_private_strategy(op->opno, index->rd_opfamily[v->varattno - 1]),
+			.sk_strategy = sift_agg_qual_private_strategy(op->opno, index->rd_opfamily[v->varattno - 1]),
 			.sk_subtype = c->consttype,
 			.sk_collation = op->inputcollid,
 			.sk_argument = c->constvalue
 		};
 	}
 	*nkeys = at;
-	sift_v6_json_append_scankeys(jsonqual, RelationGetRelid(index), false, *keys, nkeys);
+	sift_agg_json_append_scankeys(jsonqual, RelationGetRelid(index), false, *keys, nkeys);
 }

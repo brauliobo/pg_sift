@@ -1,5 +1,5 @@
 /*
- * agg/filter/pg.c - the clause of a FILTER (WHERE ..) from PostgreSQL's quals (v6_filter_pg.h).
+ * agg/filter/pg.c - the clause of a FILTER (WHERE ..) from PostgreSQL's quals (agg/filter/pg.h).
  */
 /* check-memory: allow-allocs the preds and the arrays of one clause follow the text of one statement, not the rows of the table */
 #include "postgres.h"
@@ -47,9 +47,9 @@ fcol_index(Build *b, const Var *v)
 			return i;
 	if (!b->add || *b->nfcols == SIFT_AGG_MAX_FCOLS)
 		return -1;
-	b->fcol[*b->nfcols] = sift_v6_vatt_is_json(v->varattno) ? sift_v6_vatt_col(v->varattno, v->varattno, v->vartype, 0) : sift_v6_elem_vatt_col(v->varattno, v->vartype);
+	b->fcol[*b->nfcols] = sift_agg_vatt_is_json(v->varattno) ? sift_agg_vatt_col(v->varattno, v->varattno, v->vartype, 0) : sift_agg_elem_vatt_col(v->varattno, v->vartype);
 	if (v->vartype == NUMERICOID)
-		b->fcol[*b->nfcols].scale = sift_v6_numeric_typmod_scale(v->vartypmod);
+		b->fcol[*b->nfcols].scale = sift_agg_numeric_typmod_scale(v->vartypmod);
 	return (*b->nfcols)++;
 }
 
@@ -129,7 +129,7 @@ filter_op(Oid opno, SiftPredOp *op)
 }
 
 int
-sift_v6_numeric_typmod_scale(int32 typmod)
+sift_agg_numeric_typmod_scale(int32 typmod)
 {
 	return ((((typmod - VARHDRSZ) & 0x7ff) ^ 1024) - 1024);
 }
@@ -197,7 +197,7 @@ set_numeric(SiftPred *p, int scale, const Const *c)
 static bool
 pred_kind(Oid coltype, Oid valtype, SiftPredOp op, SiftPredKind *kind)
 {
-	switch (sift_v6_class(coltype))
+	switch (sift_agg_class(coltype))
 	{
 		case SAGG_C_I32:
 		case SAGG_C_I64:
@@ -252,7 +252,7 @@ set_const(Build *b, SiftPred *p, Oid coltype, int scale, const Const *c)
 }
 
 /*
- * $n of a statement whose node binds its values as constants before it binds the clause (sift_v6_clause_make_params): only its type is known when the plan is made, and its number
+ * $n of a statement whose node binds its values as constants before it binds the clause (sift_agg_clause_make_params): only its type is known when the plan is made, and its number
  * tells the clause from those of other parameters or of constants
  */
 static bool
@@ -394,7 +394,7 @@ pred_in(Build *b, const ScalarArrayOpExpr *sa, SiftPred *p)
 	}
 	p->nin = k;
 	if (n == 0 || k == 0)
-		p->kind = sift_v6_class(v->vartype) == SAGG_C_F64 ? SPK_F64 : sift_v6_class(v->vartype) == SAGG_C_TEXT ? SPK_STR : SPK_INT;
+		p->kind = sift_agg_class(v->vartype) == SAGG_C_F64 ? SPK_F64 : sift_agg_class(v->vartype) == SAGG_C_TEXT ? SPK_STR : SPK_INT;
 	return true;
 }
 
@@ -507,7 +507,7 @@ build(Build *b, const List *quals, SiftClause *out)
 }
 
 bool
-sift_v6_clause_make(MemoryContext cx, const List *quals, SiftAggSpec *spec, SiftClause *out, SiftBytes *canon)
+sift_agg_clause_make(MemoryContext cx, const List *quals, SiftAggSpec *spec, SiftClause *out, SiftBytes *canon)
 {
 	Build		b = {.cx = cx,.fcol = spec->fcol,.nfcols = &spec->nfcols,.add = true,.canon = canon};
 
@@ -515,7 +515,7 @@ sift_v6_clause_make(MemoryContext cx, const List *quals, SiftAggSpec *spec, Sift
 }
 
 bool
-sift_v6_clause_make_params(MemoryContext cx, const List *quals, SiftAggSpec *spec, SiftClause *out, SiftBytes *canon)
+sift_agg_clause_make_params(MemoryContext cx, const List *quals, SiftAggSpec *spec, SiftClause *out, SiftBytes *canon)
 {
 	Build		b = {.cx = cx,.fcol = spec->fcol,.nfcols = &spec->nfcols,.add = true,.params = true,.canon = canon};
 
@@ -523,7 +523,7 @@ sift_v6_clause_make_params(MemoryContext cx, const List *quals, SiftAggSpec *spe
 }
 
 bool
-sift_v6_clause_bind(MemoryContext cx, const List *quals, const SiftAggSpec *spec, SiftClause *out)
+sift_agg_clause_bind(MemoryContext cx, const List *quals, const SiftAggSpec *spec, SiftClause *out)
 {
 	SiftAggCol	fcol[SIFT_AGG_MAX_FCOLS];
 	int			nfcols = spec->nfcols;
@@ -538,14 +538,14 @@ sift_v6_clause_bind(MemoryContext cx, const List *quals, const SiftAggSpec *spec
  * CASE WHEN f THEN arg END, which takes the rows f passes and skips the others as the NULLs of an aggregate are skipped; count(*) counts the 1 of the rows that pass
  */
 Aggref *
-sift_v6_filter_fold(Aggref *a)
+sift_agg_filter_fold(Aggref *a)
 {
 	Aggref	   *b = copyObject(a);
 	CaseExpr   *ce = makeNode(CaseExpr);
 	CaseWhen   *cw = makeNode(CaseWhen);
 	Expr	   *arg;
 
-	if (a->aggorder != NIL || a->aggdistinct != NIL || list_length(a->args) > 1 || !sift_v6_pgexpr_exec((Node *) a->aggfilter))
+	if (a->aggorder != NIL || a->aggdistinct != NIL || list_length(a->args) > 1 || !sift_agg_pgexpr_exec((Node *) a->aggfilter))
 		return NULL;
 	arg = a->aggstar ? (Expr *) makeConst(INT4OID, -1, InvalidOid, sizeof(int32), Int32GetDatum(1), false, true) : linitial_node(TargetEntry, a->args)->expr;
 	cw->expr = a->aggfilter;

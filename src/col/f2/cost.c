@@ -206,7 +206,7 @@ point_values(const IndexClause *ic, const Node *expr)
 	if (IsA(clause, OpExpr) && get_oprrest(((const OpExpr *) clause)->opno) == F_EQSEL)
 		nvals = 1;
 	else if (IsA(clause, ScalarArrayOpExpr) && ((const ScalarArrayOpExpr *) clause)->useOr && get_oprrest(((const ScalarArrayOpExpr *) clause)->opno) == F_EQSEL)
-		nvals = sift_v6_const_array_len(lsecond(((const ScalarArrayOpExpr *) clause)->args));
+		nvals = sift_agg_const_array_len(lsecond(((const ScalarArrayOpExpr *) clause)->args));
 	return nvals <= SIFT_POINT_MAX_VALUES ? nvals : 0;
 }
 
@@ -327,7 +327,7 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 		c = sift_scan_cost(&in);
 	}
 	*indexStartupCost = c.startup;
-	*indexTotalCost = c.total + (lists == NIL ? 0.0 : sift_v6_in_lists_cost(index, lists) * rows * in.f_prune);
+	*indexTotalCost = c.total + (lists == NIL ? 0.0 : sift_agg_in_lists_cost(index, lists) * rows * in.f_prune);
 	if (index_only)
 		*indexTotalCost += cpu_index_tuple_cost * F2_RETURN_ROW_FACTOR * Max(sel * rows, 1.0);
 	*indexSelectivity = sel;

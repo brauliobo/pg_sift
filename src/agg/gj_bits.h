@@ -1,5 +1,5 @@
 /*
- * agg/gj_bits.h - one bit for each probe row of a partition of the Grace join (v6_grace_join.h) that is joined in chunks, in a temporary file with one window of it in memory: the bits are read
+ * agg/gj_bits.h - one bit for each probe row of a partition of the Grace join (agg/join/grace.h) that is joined in chunks, in a temporary file with one window of it in memory: the bits are read
  * and set in the order of the rows, each pass over the probe file from its first row, so a window is read once for each pass whatever the number of rows.
  */
 #ifndef SIFT_AGG_GJ_BITS_H

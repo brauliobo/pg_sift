@@ -15,20 +15,20 @@ double		sift_agg_scale_horizon = 100.0;
 #define FORCE_SCALE	1e-6
 
 Cost
-sift_v6_forced(Cost c)
+sift_agg_forced(Cost c)
 {
 	return sift_agg_force ? c * FORCE_SCALE : c;
 }
 
 void
-sift_v6_force_price(Path *p)
+sift_agg_force_price(Path *p)
 {
-	p->startup_cost = sift_v6_forced(p->startup_cost);
-	p->total_cost = sift_v6_forced(p->total_cost);
+	p->startup_cost = sift_agg_forced(p->startup_cost);
+	p->total_cost = sift_agg_forced(p->total_cost);
 }
 
 void
-sift_v6_define_gucs(void)
+sift_agg_define_gucs(void)
 {
 	DefineCustomBoolVariable("sift.enable_agg",
 							 "Enables aggregate pushdown into sift_col column indexes (Custom Scan (SiftAgg)).",

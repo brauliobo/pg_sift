@@ -1,5 +1,5 @@
 /*
- * agg/win/x_glue.c - SiftWinx as the executor of the window node of Sift Aggregate (v6_winx_glue.h).
+ * agg/win/x_glue.c - SiftWinx as the executor of the window node of Sift Aggregate (agg/win/x_glue.h).
  */
 /* check-memory: allow-allocs every array here follows the functions of one window, not the rows of the table */
 #include "postgres.h"
@@ -39,7 +39,7 @@ kind_of(const WindowFunc *wf, SiftWinxKind *kind)
 }
 
 bool
-sift_v6_winx_wanted(const List *funcs)
+sift_agg_winx_wanted(const List *funcs)
 {
 	foreach_node(WindowFunc, wf, (List *) funcs)
 	{
@@ -166,7 +166,7 @@ cell_func_of(SiftAggInput *in, const WindowFunc *wf, SiftAggWinx *w, int f, Sift
 	int			slot;
 
 	if (list_length(wf->args) < 1 || list_length(wf->args) > (fs->kind == SWX_FIRST_VALUE ? 1 : 3) || !IsA(a, Var) || !value_oid_ok(exprType(a)) ||
-		(slot = sift_v6_input_add_var(in, (const Var *) a)) < 0)
+		(slot = sift_agg_input_add_var(in, (const Var *) a)) < 0)
 		return false;
 	w->arg_slot[f] = slot;
 	w->arg_typid[f] = exprType(a);
@@ -210,7 +210,7 @@ func_of(SiftAggInput *in, const WindowFunc *wf, SiftAggWinx *w, int f, SiftWinSh
 		const Node *a = wf->args != NIL ? linitial(wf->args) : NULL;
 		int			slot;
 
-		if (list_length(wf->args) != 1 || !IsA(a, Var) || !arg_oid_ok(exprType(a)) || (slot = sift_v6_input_add_var(in, (const Var *) a)) < 0)
+		if (list_length(wf->args) != 1 || !IsA(a, Var) || !arg_oid_ok(exprType(a)) || (slot = sift_agg_input_add_var(in, (const Var *) a)) < 0)
 			return false;
 		if (sift_winx_is_var(kind) && in->col[slot].type == SVEC_NUM128)
 			return false;
@@ -229,7 +229,7 @@ func_of(SiftAggInput *in, const WindowFunc *wf, SiftAggWinx *w, int f, SiftWinSh
 }
 
 bool
-sift_v6_winx_spec(const List *funcs, bool range, SiftAggInput *in, SiftAggWinx *out)
+sift_agg_winx_spec(const List *funcs, bool range, SiftAggInput *in, SiftAggWinx *out)
 {
 	SiftWinShapeFunc shape[SIFT_WINX_MAX_FUNCS];
 	SiftWinShape s = {.nfuncs = list_length(funcs),.func = shape,.frame_from_start = true,.window_mode = true};
@@ -253,12 +253,12 @@ sift_v6_winx_spec(const List *funcs, bool range, SiftAggInput *in, SiftAggWinx *
 }
 
 bool
-sift_v6_winx_filters(MemoryContext cx, const List *funcs, Index rti, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out)
+sift_agg_winx_filters(MemoryContext cx, const List *funcs, Index rti, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out)
 {
 	int			k = 0;
 
 	foreach_node(WindowFunc, wf, (List *) funcs)
-		if (wf->aggfilter != NULL && !sift_v6_vexpr_quals(cx, list_make1(wf->aggfilter), rti, params, in, &out[k++]))
+		if (wf->aggfilter != NULL && !sift_agg_vexpr_quals(cx, list_make1(wf->aggfilter), rti, params, in, &out[k++]))
 			return false;
 	return true;
 }
@@ -288,13 +288,13 @@ int_datum(Oid typid, int64 v)
 }
 
 Datum
-sift_v6_winx_datum(const SiftAggWinx *w, int f, const SiftWinxVal *v)
+sift_agg_winx_datum(const SiftAggWinx *w, int f, const SiftWinxVal *v)
 {
 	const SiftWinxFunc *fs = &w->spec.func[f];
 	const bool	numeric_arg = fs->arg_type == SVEC_NUM64 || fs->arg_type == SVEC_NUM128;
 
 	if (v->nan)
-		return sift_v6_numeric_nan();
+		return sift_agg_numeric_nan();
 	switch (fs->kind)
 	{
 		case SWX_COUNT_STAR:
@@ -304,7 +304,7 @@ sift_v6_winx_datum(const SiftAggWinx *w, int f, const SiftWinxVal *v)
 			if (fs->arg_type == SVEC_F64)
 				return Float8GetDatum(v->f);
 			if (w->res_typid[f] == NUMERICOID)
-				return sift_v6_numeric_from_i128(v->w, fs->scale);
+				return sift_agg_numeric_from_i128(v->w, fs->scale);
 			if (v->w.hi != ((int64) v->w.lo < 0 ? -1 : 0))
 				ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("bigint out of range")));
 			return Int64GetDatum((int64) v->w.lo);
@@ -313,7 +313,7 @@ sift_v6_winx_datum(const SiftAggWinx *w, int f, const SiftWinxVal *v)
 				return Float8GetDatum(v->f);
 			if (v->avg.ok)
 				return sift_numavg_datum(&v->avg);
-			return DirectFunctionCall2(numeric_div, sift_v6_numeric_from_i128(v->w, fs->scale), NumericGetDatum(int64_to_numeric((int64) v->n)));
+			return DirectFunctionCall2(numeric_div, sift_agg_numeric_from_i128(v->w, fs->scale), NumericGetDatum(int64_to_numeric((int64) v->n)));
 		case SWX_VAR_POP:
 		case SWX_VAR_SAMP:
 		case SWX_STDDEV_POP:
@@ -327,9 +327,9 @@ sift_v6_winx_datum(const SiftAggWinx *w, int f, const SiftWinxVal *v)
 			if (fs->arg_type == SVEC_F64)
 				return Float8GetDatum(v->f);
 			if (fs->arg_type == SVEC_NUM128)
-				return sift_v6_numeric_from_i128(v->w, fs->scale);
+				return sift_agg_numeric_from_i128(v->w, fs->scale);
 			if (numeric_arg)
-				return sift_v6_numeric_from_i128((SiftI128) {.lo = (uint64) v->i,.hi = v->i < 0 ? -1 : 0}, fs->scale);
+				return sift_agg_numeric_from_i128((SiftI128) {.lo = (uint64) v->i,.hi = v->i < 0 ? -1 : 0}, fs->scale);
 			return int_datum(w->arg_typid[f], v->i);
 		default:
 			return Int64GetDatum(v->i);
@@ -366,7 +366,7 @@ feed_next(void *p, SiftWinxBatch *out)
 		out->arg[f] = fd->w->arg_slot[f] >= 0 ? &fd->b.col[fd->w->arg_slot[f]] : NULL;
 		if (s->func[f].filter >= 0)
 		{
-			sift_v6_vexpr_filter(fd->vctx, &fd->filters[s->func[f].filter], &fd->b, fd->bits[s->func[f].filter]);
+			sift_agg_vexpr_filter(fd->vctx, &fd->filters[s->func[f].filter], &fd->b, fd->bits[s->func[f].filter]);
 			out->filter[s->func[f].filter] = fd->bits[s->func[f].filter];
 		}
 	}
@@ -374,7 +374,7 @@ feed_next(void *p, SiftWinxBatch *out)
 }
 
 void
-sift_v6_winx_run(MemoryContext cx, const SiftAggWinx *w, const int *part_slot, const int *ord_slot, SiftAggSource *src, const SiftAggVexpr *filters, SiftWinxEmit emit, void *emit_arg,
+sift_agg_winx_run(MemoryContext cx, const SiftAggWinx *w, const int *part_slot, const int *ord_slot, SiftAggSource *src, const SiftAggVexpr *filters, SiftWinxEmit emit, void *emit_arg,
 				 SiftWinxStats *stats)
 {
 	Feed	   *fd = MemoryContextAllocAligned(cx, sizeof(Feed), _Alignof(Feed), MCXT_ALLOC_ZERO);

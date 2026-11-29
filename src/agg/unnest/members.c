@@ -19,17 +19,17 @@
 #include "col/am.h"
 
 bool
-sift_v6_members_rte(const RangeTblFunction *rtf, const Expr *v, SiftAggElemRte *out)
+sift_agg_members_rte(const RangeTblFunction *rtf, const Expr *v, SiftAggElemRte *out)
 {
-	sift_v6_unnest_array_rte(v, out);
+	sift_agg_unnest_array_rte(v, out);
 	out->fn = SAGG_E_MEMBERS;
 	return exprType((const Node *) v) == JSONBOID && rtf->funccolcount == 1;
 }
 
 bool
-sift_v6_members_seed(const SiftAggLeaves *r, SiftAggXElem *e, const char *key, int att)
+sift_agg_members_seed(const SiftAggLeaves *r, SiftAggXElem *e, const char *key, int att)
 {
-	if (!r->json[att] || (e->group_leaf = sift_v6_unnest_group_of(r, att, key)) < 0)
+	if (!r->json[att] || (e->group_leaf = sift_agg_unnest_group_of(r, att, key)) < 0)
 		return false;
 	e->ncols = 0;
 	return true;
@@ -122,7 +122,7 @@ member_read(const AggPlan *p, const Expr *e, Oid *type)
 }
 
 bool
-sift_v6_members_column(AggPlan *p, const Expr *e, SiftAggCol *out)
+sift_agg_members_column(AggPlan *p, const Expr *e, SiftAggCol *out)
 {
 	SiftAggExt  *x = p->xseed;
 	SiftAggXElem *el = p->elem_stream == 0 ? &x->elem : &x->streams[p->elem_stream - 1];
@@ -141,13 +141,13 @@ sift_v6_members_column(AggPlan *p, const Expr *e, SiftAggCol *out)
 	}
 	if (at == el->ncols)
 	{
-		int			leaf = el->group_leaf >= 0 ? sift_v6_unnest_member_leaf(&p->leaves, el->attno, el->group_leaf, name) : -1;
-		const bool	held = leaf >= 0 && sift_v6_leaf_holds(type, -1, &p->leaves.schema->cols[leaf]);
-		const Oid	valid_type = !held && leaf >= 0 && !p->is_table && type == TEXTOID && reads_nulls_only(p->root, (const Node *) e) ? sift_v6_leaf_oid(&p->leaves.schema->cols[leaf]) : InvalidOid;
+		int			leaf = el->group_leaf >= 0 ? sift_agg_unnest_member_leaf(&p->leaves, el->attno, el->group_leaf, name) : -1;
+		const bool	held = leaf >= 0 && sift_agg_leaf_holds(type, -1, &p->leaves.schema->cols[leaf]);
+		const Oid	valid_type = !held && leaf >= 0 && !p->is_table && type == TEXTOID && reads_nulls_only(p->root, (const Node *) e) ? sift_agg_leaf_oid(&p->leaves.schema->cols[leaf]) : InvalidOid;
 
 		if (p->is_table && !held)
 			el->group_leaf = leaf = -1;
-		if (el->ncols == SIFT_AGG_XELEM_COLS || (el->group_leaf < 0 ? !sift_v6_table_elem_type(type) : !held && !OidIsValid(valid_type)))
+		if (el->ncols == SIFT_AGG_XELEM_COLS || (el->group_leaf < 0 ? !sift_agg_table_elem_type(type) : !held && !OidIsValid(valid_type)))
 			return false;
 		el->col_leaf[at] = leaf;
 		el->col_type[at] = type;
@@ -161,7 +161,7 @@ sift_v6_members_column(AggPlan *p, const Expr *e, SiftAggCol *out)
 }
 
 int
-sift_v6_elem_int_bits(const SiftAggXElem *e, int c)
+sift_agg_elem_int_bits(const SiftAggXElem *e, int c)
 {
 	if (e->fn != SAGG_E_EACH || c != 1 || e->vread < SAGG_V_INT2)
 		return 0;
@@ -169,13 +169,13 @@ sift_v6_elem_int_bits(const SiftAggXElem *e, int c)
 }
 
 Oid
-sift_v6_elem_read_type(const SiftAggXElem *e, int c)
+sift_agg_elem_read_type(const SiftAggXElem *e, int c)
 {
-	return OidIsValid(e->col_valid_type[c]) ? e->col_valid_type[c] : sift_v6_elem_int_bits(e, c) > 0 ? FLOAT8OID : e->col_type[c];
+	return OidIsValid(e->col_valid_type[c]) ? e->col_valid_type[c] : sift_agg_elem_int_bits(e, c) > 0 ? FLOAT8OID : e->col_type[c];
 }
 
 SiftVec
-sift_v6_elem_col_vec(const SiftAggXElem *e, int c, SiftVecType type, const void *data, const uint64 *valid, uint32 n, MemoryContext cx)
+sift_agg_elem_col_vec(const SiftAggXElem *e, int c, SiftVecType type, const void *data, const uint64 *valid, uint32 n, MemoryContext cx)
 {
 	if (OidIsValid(e->col_valid_type[c]))
 		data = MemoryContextAllocAligned(cx, (Size) Max(n, 1) * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
@@ -183,19 +183,19 @@ sift_v6_elem_col_vec(const SiftAggXElem *e, int c, SiftVecType type, const void 
 }
 
 bool
-sift_v6_elem_null_cast_raises(const SiftAggXElem *e, int c)
+sift_agg_elem_null_cast_raises(const SiftAggXElem *e, int c)
 {
 	return SIFT_JSON_NULL_CAST_RAISES && e->fn == SAGG_E_EACH && c == 1 && (e->vread == SAGG_V_CAST || e->vread >= SAGG_V_INT2);
 }
 
 bool
-sift_v6_elem_late(const SiftAggXElem *e, int slot)
+sift_agg_elem_late(const SiftAggXElem *e, int slot)
 {
 	return e->fn >= SAGG_E_EACH ? slot == 1 && e->vread != SAGG_V_RAW : e->fn == SAGG_E_MEMBERS && e->col_type[slot] != TEXTOID;
 }
 
 Datum
-sift_v6_member_text(Datum elem, text *name, bool *isnull)
+sift_agg_member_text(Datum elem, text *name, bool *isnull)
 {
 	LOCAL_FCINFO(fcinfo, 2);
 	Datum		d;

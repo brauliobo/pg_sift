@@ -334,7 +334,7 @@ emit_aggs(SiftGpuEmit *b, const SiftGpuQuery *q, SiftVkJob *job, uint32 where)
 			raw_op(b, SIFT_VK_OP_ACT_AND, 0, 0, 0, act, where, fs, 0, 0, 0, 0, 0);
 			va->freg = (uint8) fs;
 		}
-		if (sift_v6_kind_reads_column(ag->kind))
+		if (sift_agg_kind_reads_column(ag->kind))
 		{
 			if (ag->kind != SAGG_COUNT && sift_gpu_slot_is_text(q, sift_gpu_query_slot(q, ag->arg.attno)))
 				fail(b, "an aggregate of a text other than a COUNT");
@@ -351,7 +351,7 @@ emit_keys(SiftGpuEmit *b, const SiftGpuQuery *q, SiftVkJob *job, uint32 where)
 	for (int i = 0; i < q->spec->nkeys; i++)
 	{
 		const SiftAggCol *k = &q->spec->key[i];
-		SiftAggClass cls = sift_v6_class(k->typid);
+		SiftAggClass cls = sift_agg_class(k->typid);
 		bool		is_float;
 
 		b->key_slot[i] = q->key[i] == NULL ? sift_gpu_query_slot(q, k->attno) : -1;

@@ -73,9 +73,9 @@ rows_emit(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *co
 {
 	const RowsFold *f = arg;
 
-	sift_v6_rows_update(f->rows, bs, keyvec, sift_srcfold_tags(f->fold));
+	sift_agg_rows_update(f->rows, bs, keyvec, sift_srcfold_tags(f->fold));
 	if (f->totals != NULL)
-		sift_v6_group_update(f->totals, bs, keyvec, argvec);
+		sift_agg_group_update(f->totals, bs, keyvec, argvec);
 }
 
 typedef struct RowsOpen
@@ -116,7 +116,7 @@ head_offer(void *arg, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *u
 	if (!rd->unit_head(src, unit, h->leaf, h->desc, h->want, e))
 		return false;
 	for (uint32 i = 0; i < h->want; i++)
-		sift_v6_rows_put_raw(h->rows, &e[i].key, NULL, NULL, &isnull, e[i].addr);
+		sift_agg_rows_put_raw(h->rows, &e[i].key, NULL, NULL, &isnull, e[i].addr);
 	h->stats->run_heads++;
 	return true;
 }
@@ -183,7 +183,7 @@ rows_fold(const SiftAggSpec *spec, SiftAggRows *rows, SiftAggGroup *totals, stru
 		o.scan.cube = head_sink(cx, spec, rows, a.host, is_table, is_table ? quals->clauses != NIL : nkeys > 0, stats);
 	if (!is_table && totals == NULL && star == NULL && spec->key[spec->topk_item[0].pos].jleaf == 0)
 	{
-		o.scan.bound = sift_v6_rows_bound(rows);
+		o.scan.bound = sift_agg_rows_bound(rows);
 		o.scan.bound_att = spec->key[spec->topk_item[0].pos].attno;
 	}
 	if (next_chunk == NULL)
@@ -249,7 +249,7 @@ gorder_rows(const SiftAggSpec *spec, SiftAggRows *rows, Relation heap, Relation 
 		answered = sift_v1_gwalk(cx, &sh, heap, index, snap, rows_keep(keep), &w);
 	}
 	for (uint32 i = 0; answered && i < w.n; i++)
-		sift_v6_rows_put(rows, w.val + (size_t) i * w.nkeys, w.nul + (size_t) i * w.nkeys, w.tid[i]);
+		sift_agg_rows_put(rows, w.val + (size_t) i * w.nkeys, w.nul + (size_t) i * w.nkeys, w.tid[i]);
 	stats->batches += answered;
 	stats->rows += w.examined;
 	stats->global_order_reads += answered;

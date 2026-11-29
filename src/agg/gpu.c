@@ -215,7 +215,7 @@ qual_attno(GpuQuery *g, const Var *v)
 
 	if (g->tin == NULL)
 		return v->varattno;
-	return (slot = sift_v6_input_add_var(g->tin, v)) < 0 ? 0 : g->tin->col[slot].attno;
+	return (slot = sift_agg_input_add_var(g->tin, v)) < 0 ? 0 : g->tin->col[slot].attno;
 }
 
 static Oid
@@ -361,7 +361,7 @@ add_in_list(GpuQuery *g, const ScalarArrayOpExpr *sa)
 	dom = domain_of(v->vartype);
 	if (dom == DOM_NONE || dom == DOM_F64 || dom != domain_of(elemtype) || g->q.nin == SIFT_VK_MAXCOLS)
 		return false;
-	sift_v6_array_elems(arr, &elems, &nulls, &n);
+	sift_agg_array_elems(arr, &elems, &nulls, &n);
 	if (n == 0)
 		return false;
 	vals = MemoryContextAlloc(g->cx, n * sizeof(int64));
@@ -537,7 +537,7 @@ assign_slots(GpuQuery *g, const SiftAggSpec *spec)
 		if (slot_of_attno(g, spec->key[i].attno) < 0)
 			return false;
 	for (int j = 0; j < spec->naggs; j++)
-		if (sift_v6_kind_reads_column(spec->agg[j].kind) && slot_of_attno(g, spec->agg[j].arg.attno) < 0)
+		if (sift_agg_kind_reads_column(spec->agg[j].kind) && slot_of_attno(g, spec->agg[j].arg.attno) < 0)
 			return false;
 	return true;
 }
@@ -592,7 +592,7 @@ device_topk(const SiftAggSpec *s, bool having)
 		SiftCmpStrategy cmptype;
 		bool		is_agg = agg >= 0;
 
-		if (is_agg ? agg >= s->naggs || (s->agg[agg].kind != SAGG_COUNT_STAR && s->agg[agg].kind != SAGG_COUNT) : it->pos < 0 || sift_v6_class(s->key[it->pos].typid) == SAGG_C_TEXT)
+		if (is_agg ? agg >= s->naggs || (s->agg[agg].kind != SAGG_COUNT_STAR && s->agg[agg].kind != SAGG_COUNT) : it->pos < 0 || sift_agg_class(s->key[it->pos].typid) == SAGG_C_TEXT)
 			break;
 		if (!get_ordering_op_properties(it->sortop, &opfamily, &opcintype, &cmptype))
 			break;
@@ -604,7 +604,7 @@ device_topk(const SiftAggSpec *s, bool having)
 }
 
 SiftAggGroup *
-sift_v6_gpu_agg(const SiftAggSpec *spec, Relation heap, Relation index, Snapshot snap, double est_groups, bool having, MemoryContext gcx, TupleDesc desc, SiftAggGpu *gpu)
+sift_agg_gpu_agg(const SiftAggSpec *spec, Relation heap, Relation index, Snapshot snap, double est_groups, bool having, MemoryContext gcx, TupleDesc desc, SiftAggGpu *gpu)
 {
 	Relation	rel = index != NULL ? index : heap;
 	GpuQuery   *g;
@@ -622,7 +622,7 @@ sift_v6_gpu_agg(const SiftAggSpec *spec, Relation heap, Relation index, Snapshot
 		return NULL;
 	g->q.topk = device_topk(spec, having);
 	g->q.dict = g->dict.n > 0 ? &g->dict : NULL;
-	groups = sift_gpu_v6_agg(&g->q, gcx, desc, &gpu->run);
+	groups = sift_gpu_agg(&g->q, gcx, desc, &gpu->run);
 	if (groups != NULL)
 		gpu->skip = covered_gens(gpu->run->plan, gcx, &gpu->nskip);
 	return groups;
@@ -638,7 +638,7 @@ topn_shape(const SiftAggTopNSpec *spec)
 }
 
 bool
-sift_v6_gpu_topn_forced(const SiftAggTopNSpec *spec)
+sift_agg_gpu_topn_forced(const SiftAggTopNSpec *spec)
 {
 	return sift_gpu_mode == SIFT_GPU_ON && topn_shape(spec);
 }
@@ -658,7 +658,7 @@ topn_key(GpuQuery *g, const SiftAggTopNSpec *spec)
 }
 
 bool
-sift_v6_gpu_topn(const SiftAggTopNSpec *spec, SiftAggInput *in, const List *quals, Relation heap, Relation index, Snapshot snap, bool prunable, MemoryContext cx,
+sift_agg_gpu_topn(const SiftAggTopNSpec *spec, SiftAggInput *in, const List *quals, Relation heap, Relation index, Snapshot snap, bool prunable, MemoryContext cx,
 				 SiftAggGpu *gpu, SiftAggTopNDevice *dev)
 {
 	GpuQuery   *g;
@@ -675,7 +675,7 @@ sift_v6_gpu_topn(const SiftAggTopNSpec *spec, SiftAggInput *in, const List *qual
 	g->q = (SiftGpuQuery) {.in = g->in,.rel = index,.heap = heap,.snap = snap};
 	if (!gpu_format(&g->q, false) || !compile_quals(g, quals) || g->dict.n > 0 || !topn_key(g, spec) || !assign_in_slots(g))
 		return false;
-	if (!sift_gpu_v6_topn(&g->q, (uint32) spec->rows, spec->order[0].desc, spec->order[0].nulls_first, prunable, cx, &gpu->run, &cand, &ncand))
+	if (!sift_gpu_agg_topn(&g->q, (uint32) spec->rows, spec->order[0].desc, spec->order[0].nulls_first, prunable, cx, &gpu->run, &cand, &ncand))
 		return false;
 	gpu->skip = covered_gens(gpu->run->plan, cx, &gpu->nskip);
 	*dev = (SiftAggTopNDevice) {.cand = cand,.ncand = ncand,.skip = gpu->skip,.nskip = gpu->nskip};
@@ -683,13 +683,13 @@ sift_v6_gpu_topn(const SiftAggTopNSpec *spec, SiftAggInput *in, const List *qual
 }
 
 void
-sift_v6_gpu_explain(const SiftAggGpu *gpu, ExplainState *es)
+sift_agg_gpu_explain(const SiftAggGpu *gpu, ExplainState *es)
 {
-	sift_gpu_v6_explain(gpu->run, es);
+	sift_gpu_agg_explain(gpu->run, es);
 }
 
 void
-sift_v6_gpu_end(SiftAggGpu *gpu)
+sift_agg_gpu_end(SiftAggGpu *gpu)
 {
-	sift_gpu_v6_end(gpu->run);
+	sift_gpu_agg_end(gpu->run);
 }

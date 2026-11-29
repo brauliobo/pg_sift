@@ -16,7 +16,7 @@
 static bool
 int_class(Oid typid)
 {
-	const SiftAggClass cls = sift_v6_class(typid);
+	const SiftAggClass cls = sift_agg_class(typid);
 
 	return cls == SAGG_C_I32 || cls == SAGG_C_I64;
 }
@@ -42,7 +42,7 @@ sift_par_word_shape(const SiftAggSpec *sp, SiftAggSrc via, bool attr_text, SiftP
 
 		if (!plain_col(c, via))
 			return false;
-		if (sift_v6_class(c->typid) == SAGG_C_TEXT && (c->src == via || attr_text))
+		if (sift_agg_class(c->typid) == SAGG_C_TEXT && (c->src == via || attr_text))
 			sh->gs.strs |= 1 << i;
 		else if (!int_class(c->typid))
 			return false;

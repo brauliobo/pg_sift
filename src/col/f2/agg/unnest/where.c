@@ -1,6 +1,6 @@
 /*
  * col/f2/agg/unnest/where.c - the quals of the table an unnest reads (SiftAggExt.where) as predicates of the leaves of the index, and the equalities of the elements every row it keeps has
- * (sift_v6_ext_required_elems) as predicates of the element leaves, which the pull of the unnest prunes its granules by.
+ * (sift_agg_ext_required_elems) as predicates of the element leaves, which the pull of the unnest prunes its granules by.
  */
 /* check-memory: allow-allocs the keys and predicates follow the quals of one statement */
 #include "postgres.h"
@@ -41,7 +41,7 @@ where_key(Relation index, const Node *q, ScanKeyData *k)
 	}
 	c = lsecond(IsA(q, OpExpr) ? ((const OpExpr *) q)->args : ((const ScalarArrayOpExpr *) q)->args);
 	if (get_op_opfamily_strategy(opno, index->rd_opfamily[att - 1]) == 0)
-		strategy = sift_v6_qual_private_strategy(opno, index->rd_opfamily[att - 1]);
+		strategy = sift_agg_qual_private_strategy(opno, index->rd_opfamily[att - 1]);
 	else
 		get_op_opfamily_properties(opno, index->rd_opfamily[att - 1], false, &strategy, &lefttype, &righttype);
 	k->sk_strategy = (StrategyNumber) strategy;
@@ -108,16 +108,16 @@ sift_f2_unnest_elem_preds(UnRun *u, const UnLeaves *r, SiftAggStarRun *star, Sif
 	const SiftStarDim *dim[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
 	SiftStarPush push[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
 	bool		calls;
-	const List *eqs = u->table ? NIL : sift_v6_ext_required_elems(u->x, 0, &calls);
+	const List *eqs = u->table ? NIL : sift_agg_ext_required_elems(u->x, 0, &calls);
 	SiftColPred *preds;
 	SiftColValue *eqvals;
 	Bitmapset  *leaves = NULL;
 
-	n = star != NULL && !u->x->elem.left ? sift_v6_star_elem_pushes(star, elem, dim, key, push) : 0;
+	n = star != NULL && !u->x->elem.left ? sift_agg_star_elem_pushes(star, elem, dim, key, push) : 0;
 	preds = palloc(Max(list_length(eqs) + 2 * n, 1) * sizeof(SiftColPred));
 	eqvals = palloc0(list_length(eqs) * sizeof(SiftColValue));
 	foreach_node(OpExpr, o, eqs)
-		m += sift_v6_elem_leaf_pred(u->st[0].el, o, &preds[m], &eqvals[m]);
+		m += sift_agg_elem_leaf_pred(u->st[0].el, o, &preds[m], &eqvals[m]);
 	for (int i = 0; i < n; i++)
 	{
 		const int	leaf = u->x->elem.col_leaf[elem[i]];
@@ -143,5 +143,5 @@ sift_f2_unnest_elem_preds(UnRun *u, const UnLeaves *r, SiftAggStarRun *star, Sif
 	ps->nelem_pred = m;
 	ps->elem_pred = preds;
 	if (leaves != NULL)
-		sift_v6_star_add_key_filters(star, (uint32) bms_num_members(leaves));
+		sift_agg_star_add_key_filters(star, (uint32) bms_num_members(leaves));
 }

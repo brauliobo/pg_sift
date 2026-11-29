@@ -28,7 +28,7 @@ static bool
 agg_fits(const SiftAggCall *a)
 {
 	const Oid	t = a->arg.typid;
-	const SiftAggClass cls = sift_v6_col_class(&a->arg);
+	const SiftAggClass cls = sift_agg_col_class(&a->arg);
 
 	if (a->fclause != 0 || a->nxcols != 0)
 		return false;
@@ -115,7 +115,7 @@ key_plan(const SiftAggSpec *spec, const AggSet *set, SiftCompact *c)
 	{
 		const Oid	t = spec->key[set->kidx[i]].typid;
 
-		if (sift_v6_class(t) == SAGG_C_TEXT && c->strk < 0)
+		if (sift_agg_class(t) == SAGG_C_TEXT && c->strk < 0)
 			c->strk = i;
 		else if (int_width(t) == 0 && t != NUMERICOID)
 			return false;
@@ -145,7 +145,7 @@ compact_plan(const SiftAggGroup *g, const AggSet *set, SiftCompact *c)
 }
 
 bool
-v6g_compact_eligible(const SiftAggGroup *g, const AggSet *set)
+group_compact_eligible(const SiftAggGroup *g, const AggSet *set)
 {
 	SiftCompact c = {0};
 
@@ -286,7 +286,7 @@ compact_str_fits(const SiftCompact *c, const SiftVec *kv, const uint16 *sel, uin
 }
 
 bool
-v6g_compact_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
+group_compact_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
 {
 	SiftCompact *c = set->cmp;
 	const SiftVec *sum_vec[CMP_MAX_WORDS];
@@ -354,7 +354,7 @@ v6g_compact_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec 
 	{
 		g->gid_direct = true;
 		for (int d = 0; d < g->ndist; d++)
-			v6g_dist_group_rows(g, set, g->dagg[d], argvec, n);
+			group_dist_group_rows(g, set, g->dagg[d], argvec, n);
 		g->gid_direct = false;
 		if (c->flush_after)
 			compact_flush(g, set, false);
@@ -365,13 +365,13 @@ v6g_compact_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec 
 /* ---- the groups ---- */
 
 uint64
-v6g_compact_count(const AggSet *set, const uint64 *slot)
+group_compact_count(const AggSet *set, const uint64 *slot)
 {
 	return cmp_count(set->cmp, slot);
 }
 
 void
-v6g_compact_each(const AggSet *set, AggCompactFn fn, void *arg)
+group_compact_each(const AggSet *set, AggCompactFn fn, void *arg)
 {
 	const SiftCompact *c = set->cmp;
 
@@ -383,7 +383,7 @@ v6g_compact_each(const AggSet *set, AggCompactFn fn, void *arg)
 }
 
 void
-v6g_compact_acc(const SiftAggGroup *g, const AggSet *set, const uint64 *slot, AggAcc *acc)
+group_compact_acc(const SiftAggGroup *g, const AggSet *set, const uint64 *slot, AggAcc *acc)
 {
 	const SiftCompact *c = set->cmp;
 
@@ -393,7 +393,7 @@ v6g_compact_acc(const SiftAggGroup *g, const AggSet *set, const uint64 *slot, Ag
 		if (g->spec->agg[j].kind == SAGG_COUNT_DISTINCT)
 			acc[j] = (AggAcc) {.v0 = c->dv == NULL ? 0 : c->dv[(uint64) g->dslot[j] * c->ngid + slot[c->gidw]]};
 		else if (c->word[j] >= 0)
-			v6acc_set_i128(&acc[j], sift_i128_of_i64((int64) slot[c->sum0 + c->word[j]]));
+			acc_set_i128(&acc[j], sift_i128_of_i64((int64) slot[c->sum0 + c->word[j]]));
 	}
 }
 
@@ -428,7 +428,7 @@ slot_text(const SiftCompact *c, const uint64 *slot, int64 id, const char **p, ui
 }
 
 void
-v6g_compact_key_datums(const SiftAggGroup *g, const AggSet *set, const uint64 *slot, Datum *values, bool *isnull, uint32 want)
+group_compact_key_datums(const SiftAggGroup *g, const AggSet *set, const uint64 *slot, Datum *values, bool *isnull, uint32 want)
 {
 	const SiftCompact *c = set->cmp;
 
@@ -451,14 +451,14 @@ v6g_compact_key_datums(const SiftAggGroup *g, const AggSet *set, const uint64 *s
 			values[k] = PointerGetDatum(cstring_to_text_with_len(p, len));
 		}
 		else
-			values[k] = v6g_int_datum(g->spec->key[k].typid, x);
+			values[k] = group_int_datum(g->spec->key[k].typid, x);
 	}
 	if (g->gkeys != NULL)
-		sift_v6_genkeys_resolve(g->gkeys, values, isnull, want);
+		sift_agg_genkeys_resolve(g->gkeys, values, isnull, want);
 }
 
 void
-v6g_compact_dist(AggSet *set, int dk, uint32 gid, uint64 count)
+group_compact_dist(AggSet *set, int dk, uint32 gid, uint64 count)
 {
 	SiftCompact *c = set->cmp;
 
@@ -468,7 +468,7 @@ v6g_compact_dist(AggSet *set, int dk, uint32 gid, uint64 count)
 }
 
 void
-v6g_compact_defer_flush(AggSet *set)
+group_compact_defer_flush(AggSet *set)
 {
 	set->cmp->flush_after = true;
 }
@@ -515,7 +515,7 @@ key_bytes(const SiftCompact *c, const AggSet *set, const uint64 *slot, StringInf
 }
 
 void
-v6g_compact_rowkey(AggSet *set, uint32 gid, AggRowKey *rk)
+group_compact_rowkey(AggSet *set, uint32 gid, AggRowKey *rk)
 {
 	SiftCompact *c = set->cmp;
 	const uint64 *slot;
@@ -586,9 +586,9 @@ flush_group(void *arg, const uint64 *slot)
 	Flush	   *f = arg;
 	AggSet	   *set = f->set;
 
-	v6g_compact_acc(set->owner, set, slot, (AggAcc *) sift_ht_ext(&set->ht, flush_upsert(set->owner, set, slot)));
-	if (f->spill && v6g_group_bytes(set->owner) >= f->spill_at)
-		v6g_spill_sets(set->owner);
+	group_compact_acc(set->owner, set, slot, (AggAcc *) sift_ht_ext(&set->ht, flush_upsert(set->owner, set, slot)));
+	if (f->spill && group_group_bytes(set->owner) >= f->spill_at)
+		group_spill_sets(set->owner);
 }
 
 /* The groups of the table into the group table: with spill, a quarter of the budget of them at a time (and never a key arena past the one a table spills at), their keys counted, while the compact table holds its own */
@@ -609,21 +609,21 @@ compact_flush(SiftAggGroup *g, AggSet *set, bool spill)
 			flush_group(&f, set->cmp->by_gid[gid]);
 	}
 	else
-		v6g_compact_each(set, flush_group, &f);
-	v6g_mem_check(g, true);
-	v6g_compact_free(set);
+		group_compact_each(set, flush_group, &f);
+	group_mem_check(g, true);
+	group_compact_free(set);
 	set->cmp_off = true;
 	MemoryContextSwitchTo(old);
 }
 
 void
-v6g_compact_flush(SiftAggGroup *g, AggSet *set)
+group_compact_flush(SiftAggGroup *g, AggSet *set)
 {
 	compact_flush(g, set, false);
 }
 
 uint64
-v6g_compact_bytes(const AggSet *set)
+group_compact_bytes(const AggSet *set)
 {
 	const SiftCompact *c = set->cmp;
 
@@ -631,7 +631,7 @@ v6g_compact_bytes(const AggSet *set)
 }
 
 void
-v6g_compact_free(AggSet *set)
+group_compact_free(AggSet *set)
 {
 	SiftCompact *c = set->cmp;
 

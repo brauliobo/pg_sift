@@ -155,7 +155,7 @@ implied_of(PlannerInfo *root, Expr *clause)
 }
 
 Expr *
-sift_v6_distinct_tests(const DistinctExpr *d)
+sift_agg_distinct_tests(const DistinctExpr *d)
 {
 	const bool	flip = IsA(linitial(d->args), Const);
 	Expr	   *a = copyObject((Expr *) list_nth(d->args, flip));
@@ -177,7 +177,7 @@ sift_v6_distinct_tests(const DistinctExpr *d)
 }
 
 Expr *
-sift_v6_implied_qual(PlannerInfo *root, Expr *clause)
+sift_agg_implied_qual(PlannerInfo *root, Expr *clause)
 {
 	Expr	   *q = implied_of(root, clause);
 

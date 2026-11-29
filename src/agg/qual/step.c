@@ -111,7 +111,7 @@ bin_step(const FuncExpr *f)
 }
 
 bool
-sift_v6_utc_zone(const Node *e)
+sift_agg_utc_zone(const Node *e)
 {
 	const Const *k = (const Const *) e;
 	char	   *name;
@@ -149,7 +149,7 @@ call_step(const Node *n, const Node **arg, bool *bin, bool *instant)
 		case F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT:
 			*arg = lsecond(f->args);
 			*instant = true;
-			return sift_v6_utc_zone(lthird(f->args)) ? unit_step(f, trunc_units) : 0;
+			return sift_agg_utc_zone(lthird(f->args)) ? unit_step(f, trunc_units) : 0;
 		case F_EXTRACT_TEXT_TIMESTAMP:
 		case F_EXTRACT_TEXT_TIMESTAMPTZ:
 		case F_DATE_PART_TEXT_TIMESTAMP:
@@ -175,7 +175,7 @@ column_of(const Node *n, Index relid, bool *instant)
 {
 	const FuncExpr *f = (const FuncExpr *) n;
 
-	*instant = IsA(n, FuncExpr) && f->funcid == F_TIMEZONE_TEXT_TIMESTAMPTZ && list_length(f->args) == 2 && sift_v6_utc_zone(linitial(f->args));
+	*instant = IsA(n, FuncExpr) && f->funcid == F_TIMEZONE_TEXT_TIMESTAMPTZ && list_length(f->args) == 2 && sift_agg_utc_zone(linitial(f->args));
 	if (*instant)
 		n = lsecond(f->args);
 	while (IsA(n, RelabelType))
@@ -245,7 +245,7 @@ step_walker(Node *n, StepCtx *c)
 }
 
 int64
-sift_v6_calendar_step(const Node *e, Index relid, const Var **col, bool *local)
+sift_agg_calendar_step(const Node *e, Index relid, const Var **col, bool *local)
 {
 	StepCtx		c = {.relid = relid,.step = INT64_MAX,.ok = true};
 
@@ -322,7 +322,7 @@ units_walker(Node *n, CalUnits *cu)
 }
 
 double
-sift_v6_calendar_values(const Node *e, double span_us)
+sift_agg_calendar_values(const Node *e, double span_us)
 {
 	CalUnits	cu = {0};
 	double		n;
@@ -335,11 +335,11 @@ sift_v6_calendar_values(const Node *e, double span_us)
 }
 
 bool
-sift_v6_step_open(MemoryContext cx, const Node *e, Index relid, SiftAggStep *out, const Var **col)
+sift_agg_step_open(MemoryContext cx, const Node *e, Index relid, SiftAggStep *out, const Var **col)
 {
 	bool		local;
 
-	out->us = sift_v6_calendar_step(e, relid, col, &local);
+	out->us = sift_agg_calendar_step(e, relid, col, &local);
 	out->zone = out->us > 0 && local ? zone_open(cx, session_timezone) : NULL;
 	return out->us > 0;
 }
@@ -381,7 +381,7 @@ cover(const SiftAggStep *st, const SiftVec *v, const SiftBatchSel *bs)
 }
 
 void
-sift_v6_step_runs(const SiftAggStep *st, const SiftVec *v, const SiftBatchSel *bs, SiftBatchSel *heads, uint16 *head_of)
+sift_agg_step_runs(const SiftAggStep *st, const SiftVec *v, const SiftBatchSel *bs, SiftBatchSel *heads, uint16 *head_of)
 {
 	const int64 *t = v->data;
 	int64		k = 0,
@@ -415,7 +415,7 @@ sift_v6_step_runs(const SiftAggStep *st, const SiftVec *v, const SiftBatchSel *b
 }
 
 const char *
-sift_v6_step_text(int64 us)
+sift_agg_step_text(int64 us)
 {
 	switch (us)
 	{

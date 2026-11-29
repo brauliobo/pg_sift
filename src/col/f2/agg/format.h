@@ -9,9 +9,9 @@
 #include "agg/vexpr.h"
 
 /* Registers the format at load, so that the operators of Sift Aggregate that read through it (the joins among them) are offered */
-extern void sift_f2_v6_format_init(void);
+extern void sift_f2_agg_format_init(void);
 
 /* The batches of the input over the relation (SiftStoreOps.open); the source is closed by its close */
-extern SiftAggSource *sift_f2_v6_source_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted);
+extern SiftAggSource *sift_f2_agg_source_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted);
 
 #endif							/* SIFT_F2_FORMAT_H */

@@ -1,5 +1,5 @@
 /*
- * agg/plan/shape.c - the questions the planner asks before it offers the path of an operator of this directory (v6_plan_shape.h).
+ * agg/plan/shape.c - the questions the planner asks before it offers the path of an operator of this directory (agg/plan/shape.h).
  */
 #include "agg/plan/shape.h"
 

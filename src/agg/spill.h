@@ -1,6 +1,6 @@
 /*
- * agg/spill.h - the partitioned spill of the operators of Sift Aggregate that hold more than their slice of work_mem (the exact COUNT(DISTINCT) of v6_distinct.h and the Grace hash join of
- * v6_grace_join.h): a set of radix partitions, each a temporary file (BufFile) that is created at its first record and closed as soon as its pass is done. A record is a 64-bit tag, a length and
+ * agg/spill.h - the partitioned spill of the operators of Sift Aggregate that hold more than their slice of work_mem (the exact COUNT(DISTINCT) of agg/distinct/distinct.h and the Grace hash join of
+ * agg/join/grace.h): a set of radix partitions, each a temporary file (BufFile) that is created at its first record and closed as soon as its pass is done. A record is a 64-bit tag, a length and
  * the bytes; the operator decides what the tag means (a hash, flags). Records come back in the order they were written.
  */
 #ifndef SIFT_AGG_SPILL_H

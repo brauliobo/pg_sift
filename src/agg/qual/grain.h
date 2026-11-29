@@ -17,6 +17,6 @@
  * The cells (SIFT_AGG_CELL_*) every value e takes is constant over: each Var of relid it reads is one date, timestamp or timestamptz column, read only through calendar calls on the clock its
  * cells are counted on (the days of a date or a timestamp; the UTC days of a timestamptz, read AT TIME ZONE or in a zone of UTC); 0 for any other expression
  */
-extern int	sift_v6_calendar_grains(const Node *e, Index relid);
+extern int	sift_agg_calendar_grains(const Node *e, Index relid);
 
 #endif							/* SIFT_AGG_QUAL_GRAIN_H */

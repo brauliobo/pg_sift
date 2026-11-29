@@ -11,11 +11,11 @@
 static bool
 item_exec(Node *item)
 {
-	return sift_v6_pgexpr_exec(linitial(castNode(List, item)));
+	return sift_agg_pgexpr_exec(linitial(castNode(List, item)));
 }
 
 void
-sift_v6_exec_begin(SiftAggSpec *spec, PlanState *ps)
+sift_agg_exec_begin(SiftAggSpec *spec, PlanState *ps)
 {
 	MemoryContext cx = ps->state->es_query_cxt;
 	SiftAggExec *x = MemoryContextAllocZero(cx, sizeof(SiftAggExec));
@@ -23,7 +23,7 @@ sift_v6_exec_begin(SiftAggSpec *spec, PlanState *ps)
 	MemoryContext old = MemoryContextSwitchTo(cx);
 
 	x->ps = ps;
-	x->qual = sift_v6_pgqual_prepare(cx, ps, spec->vqual);
+	x->qual = sift_agg_pgqual_prepare(cx, ps, spec->vqual);
 	x->heap_qual = spec->ext != NULL ? ExecInitQual(spec->ext->heap_where, ps) : NULL;
 	MemoryContextSwitchTo(old);
 	x->item = MemoryContextAllocZero(cx, Max(nitems, 1) * sizeof(SiftAggPgExpr *));
@@ -33,25 +33,25 @@ sift_v6_exec_begin(SiftAggSpec *spec, PlanState *ps)
 			SiftAggPgItem it;
 			SiftAggPgIn	pin[SIFT_AGG_MAX_COLS];
 
-			sift_v6_pgexpr_item_at(spec, i, &it);
+			sift_agg_pgexpr_item_at(spec, i, &it);
 			for (int c = 0; c < it.nin; c++)
 				pin[c] = (SiftAggPgIn) {.typid = it.col[c].typid,.scale = it.col[c].scale};
-			x->item[i] = sift_v6_pgexpr_open(cx, ps, it.expr, it.nin, pin);
+			x->item[i] = sift_agg_pgexpr_open(cx, ps, it.expr, it.nin, pin);
 			x->item[i]->restype = it.restype;
 		}
 	if (spec->ext != NULL)
 		foreach_ptr(Expr, e, spec->ext->jexpr)
-			if (sift_v6_pgexpr_exec((Node *) e))
+			if (sift_agg_pgexpr_exec((Node *) e))
 			{
 				if (x->joined == NULL)
 					x->joined = MemoryContextAllocZero(cx, list_length(spec->ext->jexpr) * sizeof(SiftAggKeyExpr *));
-				x->joined[foreach_current_index(e)] = sift_v6_key_expr_new(cx, ps, spec->ext, e);
+				x->joined[foreach_current_index(e)] = sift_agg_key_expr_new(cx, ps, spec->ext, e);
 			}
 	spec->exec = x;
 }
 
 ExprContext *
-sift_v6_exec_context(const SiftAggSpec *spec)
+sift_agg_exec_context(const SiftAggSpec *spec)
 {
 	return CreateExprContext(spec->exec->ps->state);
 }

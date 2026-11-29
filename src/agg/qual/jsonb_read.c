@@ -112,7 +112,7 @@ jsonb_cast_fn(Oid typid)
 }
 
 SiftAggJsonExc
-sift_v6_json_exception_read(Oid typid, bool jsonb_cast, const char *payload, uint32 len, MemoryContext cx, SiftAggJsonValue *out)
+sift_agg_json_exception_read(Oid typid, bool jsonb_cast, const char *payload, uint32 len, MemoryContext cx, SiftAggJsonValue *out)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	ErrorSaveContext escontext = {T_ErrorSaveContext};
@@ -128,7 +128,7 @@ sift_v6_json_exception_read(Oid typid, bool jsonb_cast, const char *payload, uin
 	}
 	s = jsonb_cast ? cast_number_text(payload, len, &raises) : exception_text(payload, len);
 	res = raises ? SAGG_JX_RAISES : s == NULL ? SAGG_JX_NULL : SAGG_JX_VALUE;
-	if (res == SAGG_JX_VALUE && sift_v6_class(typid) == SAGG_C_TEXT)
+	if (res == SAGG_JX_VALUE && sift_agg_class(typid) == SAGG_C_TEXT)
 		*out = (SiftAggJsonValue) {.text = s,.tlen = strlen(s)};
 	else if (res == SAGG_JX_VALUE && !DirectInputFunctionCallSafe(text_cast_in(typid), s, InvalidOid, -1, (Node *) &escontext, &out->value))
 		res = SAGG_JX_RAISES;
@@ -137,7 +137,7 @@ sift_v6_json_exception_read(Oid typid, bool jsonb_cast, const char *payload, uin
 }
 
 void
-sift_v6_json_exception_raise(Oid typid, bool jsonb_cast, const char *payload, uint32 len, MemoryContext cx)
+sift_agg_json_exception_raise(Oid typid, bool jsonb_cast, const char *payload, uint32 len, MemoryContext cx)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	char	   *s;
@@ -151,7 +151,7 @@ sift_v6_json_exception_raise(Oid typid, bool jsonb_cast, const char *payload, ui
 }
 
 SiftAggJsonExc
-sift_v6_json_float_int(Oid typid, double f, Datum *out)
+sift_agg_json_float_int(Oid typid, double f, Datum *out)
 {
 	const double r = round(f);
 
@@ -164,7 +164,7 @@ sift_v6_json_float_int(Oid typid, double f, Datum *out)
 }
 
 void
-sift_v6_json_float_int_raise(Oid typid, double f)
+sift_agg_json_float_int_raise(Oid typid, double f)
 {
 	(void) DirectFunctionCall1(typid == INT2OID ? numeric_int2 : typid == INT4OID ? numeric_int4 : numeric_int8, DirectFunctionCall1(float8_numeric, Float8GetDatum(f)));
 	SIFT_INVARIANT(false, "the integer cast of a number out of the range of its type raises");

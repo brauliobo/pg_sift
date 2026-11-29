@@ -36,45 +36,45 @@ typedef struct SiftAggResolver
 #define SIFT_ARITH_MAX_STACK	8
 
 /* a copy of expr in which every SUM(x + C) is the expression over SUM(x) and COUNT(x); the same tree gives the same copy, so that the plan can make it again */
-extern Node *sift_v6_collapse_offset_sums(Node *expr);
+extern Node *sift_agg_collapse_offset_sums(Node *expr);
 
 /* count(x) or count(DISTINCT x) of a is count(*): x a constant that is not NULL, a NOT NULL column or the whole row of a table no outer join nulls; DISTINCT x the unique
  * key of the one table of the statement */
-extern bool sift_v6_count_counts_rows(PlannerInfo *root, const Aggref *a);
+extern bool sift_agg_count_counts_rows(PlannerInfo *root, const Aggref *a);
 /* COUNT(DISTINCT x) where x is a NOT NULL column of the table rel under a unique index of that column alone: x names a row of the table */
-extern bool sift_v6_distinct_key_of_row(const Aggref *a, const RelOptInfo *rel);
+extern bool sift_agg_distinct_key_of_row(const Aggref *a, const RelOptInfo *rel);
 /* count(x) of a NOT NULL column x or of the whole row x of a table an outer join nulls counts the rows of the table the join keeps, as count(y) of every NOT NULL column y of the table
  * and of every column y of it the join's ON clause equates does: the Vars of those columns, x first; NIL for any other count */
-extern List *sift_v6_count_present_vars(PlannerInfo *root, const Aggref *a);
+extern List *sift_agg_count_present_vars(PlannerInfo *root, const Aggref *a);
 
 /* e is the first key plus delta, a column of type *type (int4 or int8): the first key's Var (not copied) */
-extern const Var *sift_v6_affine_of(const Expr *e, int64 *delta, Oid *type);
+extern const Var *sift_agg_affine_of(const Expr *e, int64 *delta, Oid *type);
 /* the range of x for which x + delta stays in the type: its bounds, tightened by the delta of one more derived key */
-extern void sift_v6_affine_range(Oid type, int64 delta, int64 *lo, int64 *hi);
+extern void sift_agg_affine_range(Oid type, int64 delta, int64 *lo, int64 *hi);
 
 /* e is date_trunc(unit, timestamp column) of a unit of fixed length: its source column and the bin (key: the index the scan gives it) */
-extern bool sift_v6_date_trunc_bin(const SiftAggResolver *rs, const Expr *e, SiftAggCol *src, int64 *stride_us);
+extern bool sift_agg_date_trunc_bin(const SiftAggResolver *rs, const Expr *e, SiftAggCol *src, int64 *stride_us);
 
 /* e is a key or an argument the scan computes: its derivation (src and the conditions are columns of the index) and the type of the vector; key: a key (else an argument) */
-extern bool sift_v6_derive_of(const SiftAggResolver *rs, const Expr *e, bool key, SiftAggDerive *d, Oid *restype);
+extern bool sift_agg_derive_of(const SiftAggResolver *rs, const Expr *e, bool key, SiftAggDerive *d, Oid *restype);
 
-/* The path of the grouped paths of input_rel with the order of ORDER BY .. LIMIT (v6_group_topk.h), added to output_rel (UPPERREL_ORDERED) */
+/* The path of the grouped paths of input_rel with the order of ORDER BY .. LIMIT (agg/group/topk.h), added to output_rel (UPPERREL_ORDERED) */
 /* LIMIT + OFFSET of the query when they are constants and the statement is ordered (0: otherwise) */
-extern uint32 sift_v6_topk_of(const Query *q);
-extern uint32 sift_v6_rows_k_of(const Query *q);
+extern uint32 sift_agg_topk_of(const Query *q);
+extern uint32 sift_agg_rows_k_of(const Query *q);
 /* The LIMIT and the OFFSET of an ordered query when an execution gives them (expressions of external parameters, SiftAggSpec.topk_count); NIL: they are constants or none */
-extern List *sift_v6_rows_count_of(const Query *q);
+extern List *sift_agg_rows_count_of(const Query *q);
 /* The sort columns of the query as positions of the scan tuple (spec topk_item); false when one is not a key or an aggregate of the node */
-extern bool sift_v6_topk_items(const Query *q, const List *scan_tlist, SiftAggSpec *s);
+extern bool sift_agg_topk_items(const Query *q, const List *scan_tlist, SiftAggSpec *s);
 #define SIFT_LOCK_MAX_K	4096
 /* the K of GROUP BY .. LIMIT K with no ORDER BY, HAVING or DISTINCT (0: the query is not one, or K is over SIFT_LOCK_MAX_K) */
-extern uint32 sift_v6_limit_of(const Query *q);
-extern void sift_v6_topk_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
+extern uint32 sift_agg_limit_of(const Query *q);
+extern void sift_agg_topk_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
 /* Beside a scan of the sub-select rti whose node gives its groups in order, the same scan with the longer pathkeys of the query it also gives: those between its own on the columns it gives as constants */
-extern void sift_v6_subquery_ordered(PlannerInfo *root, RelOptInfo *rel, Index rti);
+extern void sift_agg_subquery_ordered(PlannerInfo *root, RelOptInfo *rel, Index rti);
 
-/* The derivations, the derived key and argument columns and the affine range of a spec as ints after those of sift_v6_spec_pack, and back from position at */
-extern List *sift_v6_derive_pack(List *ints, const SiftAggSpec *s);
-extern void sift_v6_derive_unpack(SiftAggSpec *s, const List *ints, int at);
+/* The derivations, the derived key and argument columns and the affine range of a spec as ints after those of sift_agg_spec_pack, and back from position at */
+extern List *sift_agg_derive_pack(List *ints, const SiftAggSpec *s);
+extern void sift_agg_derive_unpack(SiftAggSpec *s, const List *ints, int at);
 
 #endif							/* SIFT_AGG_PLAN_REWRITE_H */

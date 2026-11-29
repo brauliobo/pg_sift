@@ -2,8 +2,8 @@
  * agg/gpu/scan.h - the Vulkan path of Sift Aggregate (Spec 39): the four settings sift.gpu, sift.gpu_min_rows, sift.gpu_device and sift.gpu_cache_mb, the choice between the device and the CPU, and
  * the scan of the parts of a Format 2.0 relation (a sift_col index or a sift_table, through the gpu ops of its store) on the device.
  *
- * The aggregate asks for the device once, before it scans: sift_gpu_v6_agg gives back the groups that the device made of the parts it could read, or NULL when the CPU runs everything. The CPU then
- * scans what the device did not take (the slab, the parts with pending deletes or unsettled writers, any part sift_gpu_v6_covers refuses) into the same groups. Whatever goes wrong on the device
+ * The aggregate asks for the device once, before it scans: sift_gpu_agg gives back the groups that the device made of the parts it could read, or NULL when the CPU runs everything. The CPU then
+ * scans what the device did not take (the slab, the parts with pending deletes or unsettled writers, any part sift_gpu_agg_covers refuses) into the same groups. Whatever goes wrong on the device
  * (lost, timeout, a chunk it cannot decode, a table too small) discards what it folded and the CPU runs the whole scan; an error of the program (division by zero, a value out of range) is raised as
  * PostgreSQL raises it.
  */
@@ -52,15 +52,15 @@ typedef struct SiftAggStrIn
  * bit i of key_nulls says that key i is NULL; str[i] is the value of key i when that is a text (p NULL for the others; str NULL when no key is); acc has one state for each aggregate of the spec. With no key it is the one
  * group of an ungrouped aggregate. Implemented in agg/group/group.c, which merges the states as it merges the groups of its spilled runs.
  */
-extern void sift_v6_group_fold_rec(SiftAggGroup *g, const int64 *key, const SiftAggStrIn *str, uint64 key_nulls, const SiftAggAccIn *acc);
+extern void sift_agg_group_fold_rec(SiftAggGroup *g, const int64 *key, const SiftAggStrIn *str, uint64 key_nulls, const SiftAggAccIn *acc);
 
 /*
  * The records that follow, up to `records` of them, are groups no two of which have a key alike (the groups of a parallel run): they are kept as they come and read as they are, not folded into the
  * table, unless the table has groups of its own when the groups are asked for. False (nothing changes: the records are folded one by one) for a statement whose groups the table must hold. The records
  * all come before the end call.
  */
-extern bool sift_v6_group_bulk_begin(SiftAggGroup *g, uint64 records);
-extern void sift_v6_group_bulk_end(SiftAggGroup *g);
+extern bool sift_agg_group_bulk_begin(SiftAggGroup *g, uint64 records);
+extern void sift_agg_group_bulk_end(SiftAggGroup *g);
 
 /* column [NOT] IN (set of integers without NULL) */
 typedef struct SiftGpuIn
@@ -184,7 +184,7 @@ typedef struct SiftGpuRun
  * The groups of the parts the device reads, in a context of gcx (desc is the tuple the groups leave as); NULL when the device is not used, with *run saying why. *run is always made, in gcx.
  * sift.gpu = off: NULL and nothing loaded, started or opened.
  */
-extern SiftAggGroup *sift_gpu_v6_agg(const SiftGpuQuery *q, MemoryContext gcx, TupleDesc desc, SiftGpuRun **run);
+extern SiftAggGroup *sift_gpu_agg(const SiftGpuQuery *q, MemoryContext gcx, TupleDesc desc, SiftGpuRun **run);
 
 /* One row a top-N asks for: the key of the sort expression, and where the row is */
 typedef struct SiftGpuCand
@@ -201,13 +201,13 @@ typedef struct SiftGpuCand
  * The k best rows of the parts the device reads, for ORDER BY q->sort LIMIT k that no zone can prune (prunable: the order of the index can, and the CPU tournament wins). False when the device is
  * not used. The caller reads the rest of the columns of the rows it outputs.
  */
-extern bool sift_gpu_v6_topn(const SiftGpuQuery *q, uint32 k, bool desc, bool nulls_first, bool prunable, MemoryContext cx, SiftGpuRun **run, SiftGpuCand **cand, uint32 *ncand);
+extern bool sift_gpu_agg_topn(const SiftGpuQuery *q, uint32 k, bool desc, bool nulls_first, bool prunable, MemoryContext cx, SiftGpuRun **run, SiftGpuCand **cand, uint32 *ncand);
 
 /* The CPU scan leaves this part out: the device took it */
-extern bool sift_gpu_v6_covers(const SiftGpuRun *run, uint64 part_gen);
+extern bool sift_gpu_agg_covers(const SiftGpuRun *run, uint64 part_gen);
 /* The lines of EXPLAIN; nothing with sift.gpu = off */
-extern void sift_gpu_v6_explain(const SiftGpuRun *run, ExplainState *es);
+extern void sift_gpu_agg_explain(const SiftGpuRun *run, ExplainState *es);
 /* Lets go of the parts pinned for the scan */
-extern void sift_gpu_v6_end(SiftGpuRun *run);
+extern void sift_gpu_agg_end(SiftGpuRun *run);
 
 #endif							/* SIFT_AGG_GPU_SCAN_H */

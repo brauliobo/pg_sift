@@ -350,13 +350,13 @@ _PG_init(void)
 	sift_planner_init();
 	sift_hybrid_init();
 	sift_agg_cte_init();
-	sift_v6_order_init();
-	sift_v6_proj_sort_plan_init();
+	sift_agg_order_init();
+	sift_agg_proj_sort_plan_init();
 	sift_f2_ord_plan_init();
-	sift_v6_define_gucs();
-	sift_f2_v6_format_init();
+	sift_agg_define_gucs();
+	sift_f2_agg_format_init();
 	sift_v1_store_ops_init();
-	sift_gpu_v6_init_gucs();
+	sift_gpu_agg_init_gucs();
 	sift_explain_init();
 	sift_agg_refuse_init();
 	sift_tbl_init();
@@ -366,7 +366,7 @@ _PG_init(void)
 	sift_leak_test_init();
 	sift_memcensus_init();
 	sift_memtrack_define_test_gucs();
-	sift_v6_define_test_gucs();
+	sift_agg_define_test_gucs();
 	sift_limits_init();
 #endif
 	/* after the last GUC is defined: a value set before the library loaded is applied to its GUC, not dropped with the placeholder */

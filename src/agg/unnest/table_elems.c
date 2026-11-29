@@ -13,7 +13,7 @@
 #include "agg/unnest/jsonb.h"
 
 bool
-sift_v6_table_elem_type(Oid t)
+sift_agg_table_elem_type(Oid t)
 {
 	return t == TEXTOID || t == INT2OID || t == INT4OID || t == INT8OID || t == FLOAT8OID;
 }
@@ -28,7 +28,7 @@ seed_declared(SiftAggXElem *e, const SiftAggElemRte *rte, List **names)
 	{
 		const Oid	t = list_nth_oid(rte->types, c);
 
-		if (!sift_v6_table_elem_type(t))
+		if (!sift_agg_table_elem_type(t))
 			return false;
 		e->col_leaf[c] = -1;
 		e->col_type[c++] = t;
@@ -39,7 +39,7 @@ seed_declared(SiftAggXElem *e, const SiftAggElemRte *rte, List **names)
 }
 
 bool
-sift_v6_table_elems_seed(const AggPlan *p, SiftAggXElem *e, const SiftAggElemRte *rte, List **names)
+sift_agg_table_elems_seed(const AggPlan *p, SiftAggXElem *e, const SiftAggElemRte *rte, List **names)
 {
 	const Var  *v = (const Var *) rte->base;
 

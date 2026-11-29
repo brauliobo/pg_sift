@@ -1,5 +1,5 @@
 /*
- * agg/fuse/fuse.c - the cohorts of SiftAggFuse (v6_fuse.h).
+ * agg/fuse/fuse.c - the cohorts of SiftAggFuse (agg/fuse/fuse.h).
  */
 /* check-memory: allow-allocs the registry follows the arms of one statement, a few */
 #include "postgres.h"
@@ -54,7 +54,7 @@ spans_merge(const Span *a, int na, const Span *b, int nb, Span *out)
 }
 
 bool
-sift_v6_fuse_union_keys(const SiftF2KeySet *a, const SiftF2KeySet *b, SiftF2KeySet *out)
+sift_agg_fuse_union_keys(const SiftF2KeySet *a, const SiftF2KeySet *b, SiftF2KeySet *out)
 {
 	Span		sa[SIFT_F2_MAX_RANGES + 1],
 				sb[SIFT_F2_MAX_RANGES + 1],
@@ -113,7 +113,7 @@ sift_v6_fuse_union_keys(const SiftF2KeySet *a, const SiftF2KeySet *b, SiftF2KeyS
 }
 
 bool
-sift_v6_fuse_union_time(const SiftF2TimeWin *a, const SiftF2TimeWin *b, SiftF2TimeWin *out)
+sift_agg_fuse_union_time(const SiftF2TimeWin *a, const SiftF2TimeWin *b, SiftF2TimeWin *out)
 {
 	*out = (SiftF2TimeWin) {0};
 	for (int s = 0; s < SIFT_MANIFEST_TIME_COLS; s++)
@@ -162,7 +162,7 @@ reg_gone(void *arg)
 }
 
 SiftAggFuseReg *
-sift_v6_fuse_reg(EState *estate)
+sift_agg_fuse_reg(EState *estate)
 {
 	RegEntry   *e;
 
@@ -179,9 +179,9 @@ sift_v6_fuse_reg(EState *estate)
 }
 
 void
-sift_v6_fuse_arm_add(EState *estate, SiftAggFuseArm *arm)
+sift_agg_fuse_arm_add(EState *estate, SiftAggFuseArm *arm)
 {
-	SiftAggFuseReg *r = sift_v6_fuse_reg(estate);
+	SiftAggFuseReg *r = sift_agg_fuse_reg(estate);
 	MemoryContext old = MemoryContextSwitchTo(estate->es_query_cxt);
 
 	r->arms = lappend(r->arms, arm);
@@ -218,9 +218,9 @@ may_join(const SiftAggFuseArm *lead, const SiftAggFuseArm *b)
 }
 
 SiftAggFuseCohort *
-sift_v6_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, bool explain_only)
+sift_agg_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, bool explain_only)
 {
-	SiftAggFuseReg *r = sift_v6_fuse_reg(estate);
+	SiftAggFuseReg *r = sift_agg_fuse_reg(estate);
 	SiftAggFuseCohort *c;
 
 	if (arm->started || arm->detached || explain_only || excluded(arm))
@@ -247,7 +247,7 @@ sift_v6_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, bo
 			c->same_keys = false;
 		else if (b->scan_sig != arm->scan_sig)
 		{
-			if (shared_keys_only || (arm->may_union != NULL && !arm->may_union(arm, b)) || !sift_v6_fuse_union_keys(&c->union_keys, &b->key_set, &keys) || !sift_v6_fuse_union_time(&c->union_time, &b->time_win, &time))
+			if (shared_keys_only || (arm->may_union != NULL && !arm->may_union(arm, b)) || !sift_agg_fuse_union_keys(&c->union_keys, &b->key_set, &keys) || !sift_agg_fuse_union_time(&c->union_time, &b->time_win, &time))
 				continue;
 			c->union_keys = keys;
 			c->union_time = time;
@@ -270,7 +270,7 @@ sift_v6_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, bo
 }
 
 void
-sift_v6_fuse_detach(SiftAggFuseArm *arm)
+sift_agg_fuse_detach(SiftAggFuseArm *arm)
 {
 	SiftAggFuseCohort *c = arm->cohort;
 
@@ -290,7 +290,7 @@ sift_v6_fuse_detach(SiftAggFuseArm *arm)
 }
 
 void
-sift_v6_fuse_explain(const SiftAggFuseArm *arm, ExplainState *es)
+sift_agg_fuse_explain(const SiftAggFuseArm *arm, ExplainState *es)
 {
 	const SiftAggFuseCohort *c = arm->cohort;
 
@@ -303,7 +303,7 @@ sift_v6_fuse_explain(const SiftAggFuseArm *arm, ExplainState *es)
 }
 
 int
-sift_v6_fuse_dispatch(SiftAggFuseCohort *c, const SiftAggFuseOps *ops, void *ctx, const uint64 *live, uint16 n_live)
+sift_agg_fuse_dispatch(SiftAggFuseCohort *c, const SiftAggFuseOps *ops, void *ctx, const uint64 *live, uint16 n_live)
 {
 	uint64		mask[SIFT_VEC_WORDS];
 	int			consumed = 0;

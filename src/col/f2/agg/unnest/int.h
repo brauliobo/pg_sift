@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/unnest/int.h - the state of one pass of the aggregate scan of a LATERAL unnest (f2_v6_unnest_run.c), shared with the emission of its pairs (f2_v6_unnest_emit.c).
+ * col/f2/agg/unnest/int.h - the state of one pass of the aggregate scan of a LATERAL unnest (col/f2/agg/unnest/run.c), shared with the emission of its pairs (col/f2/agg/unnest/emit.c).
  */
 #ifndef SIFT_COL_F2_AGG_UNNEST_INT_H
 #define SIFT_COL_F2_AGG_UNNEST_INT_H

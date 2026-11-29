@@ -27,7 +27,7 @@ sift_is_agg_path(const CustomPath *cp)
 bool
 sift_is_scope_scan(const CustomScan *cs)
 {
-	if (cs->methods == &sift_v6_scope_scan_methods)
+	if (cs->methods == &sift_agg_scope_scan_methods)
 		return true;
 	for (int i = 0; i < sift_store_ops_count(); i++)
 	{
@@ -40,9 +40,9 @@ sift_is_scope_scan(const CustomScan *cs)
 }
 
 bool
-sift_has_v6_spec(const CustomScan *cs)
+sift_has_agg_spec(const CustomScan *cs)
 {
-	return cs->methods == &sift_agg_v6_plan_methods || cs->methods == &sift_agg_v6_ordered_plan_methods;
+	return cs->methods == &sift_agg_plan_methods || cs->methods == &sift_agg_ordered_plan_methods;
 }
 
 bool
@@ -50,15 +50,15 @@ sift_is_agg_scan_excl_join_filter(const CustomScan *cs)
 {
 	const CustomScanMethods *m = cs->methods;
 
-	return sift_has_v6_spec(cs) || m == &sift_agg_v6_asof_plan_methods || m == &sift_agg_v6_first_plan_methods ||
-		m == &sift_agg_v6_join_plan_methods || m == &sift_agg_v6_push_plan_methods || m == &sift_agg_v6_stream_plan_methods ||
-		m == &sift_agg_v6_topn_plan_methods || m == &sift_agg_v6_two_plan_methods || m == &sift_agg_v6_window_plan_methods || sift_is_scope_scan(cs);
+	return sift_has_agg_spec(cs) || m == &sift_agg_asof_plan_methods || m == &sift_agg_first_plan_methods ||
+		m == &sift_agg_join_plan_methods || m == &sift_agg_push_plan_methods || m == &sift_agg_stream_plan_methods ||
+		m == &sift_agg_topn_plan_methods || m == &sift_agg_two_plan_methods || m == &sift_agg_window_plan_methods || sift_is_scope_scan(cs);
 }
 
 bool
 sift_is_agg_family_scan(const CustomScan *cs)
 {
-	return cs->methods == &sift_agg_v6_sip_plan_methods || sift_is_agg_scan_excl_join_filter(cs);
+	return cs->methods == &sift_agg_sip_plan_methods || sift_is_agg_scan_excl_join_filter(cs);
 }
 
 bool

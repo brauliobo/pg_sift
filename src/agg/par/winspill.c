@@ -46,8 +46,8 @@ sift_par_win_spill_open(MemoryContext cx, const SiftParWinSpec *ws, const int *a
 	SiftParWinSpill *s = MemoryContextAllocAligned(cx, sizeof(SiftParWinSpill), _Alignof(SiftParWinSpill), MCXT_ALLOC_ZERO);
 	SiftWinPsSpec ps = {.n_ord = ws->n_ord,.max_bytes = max_bytes};
 
-	s->cx = sift_mem_allocset_create(cx, "sift agg v6 window spill");
-	s->bcx = sift_mem_allocset_create(s->cx, "sift agg v6 window spill batch");
+	s->cx = sift_mem_allocset_create(cx, "sift agg window spill");
+	s->bcx = sift_mem_allocset_create(s->cx, "sift agg window spill batch");
 	s->win = (SiftWindowSpec) {.mode = SWIN_MODE_WINDOW,.n_part = 1,.n_ord = (uint8) ws->n_ord,.n_funcs = (uint16) ws->nfuncs,.limit = SIFT_WIN_NO_LIMIT};
 	memcpy(s->win.funcs, ws->func, sizeof(SiftWinFuncSpec) * ws->nfuncs);
 	for (int k = 0; k < ws->n_ord; k++)

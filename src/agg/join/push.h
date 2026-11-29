@@ -14,24 +14,24 @@
 
 #include "agg/engine.h"
 
-extern PGDLLIMPORT const CustomScanMethods sift_agg_v6_push_plan_methods;
+extern PGDLLIMPORT const CustomScanMethods sift_agg_push_plan_methods;
 
 /* the relation is one whose join column the push makes the key list of the scan: a table of few rows */
-extern bool sift_v6_push_small_side(PlannerInfo *root, RelOptInfo *rel);
-extern void sift_agg_v6_join_push_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
+extern bool sift_agg_push_small_side(PlannerInfo *root, RelOptInfo *rel);
+extern void sift_agg_join_push_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 /* The methods of the paths of the scan a join pushes its keys into (agg/plan/order.c orders them) */
-extern const CustomPathMethods *sift_v6_push_path_methods(void);
+extern const CustomPathMethods *sift_agg_push_methods(void);
 
 /*
  * The plans of out that probe fact once for each key of a join, which PostgreSQL prices for fewer keys or rows than they read, cost g times more. charged: what they pay already (1: nothing),
  * so that two planners that find the same lookup charge it once, before either adds its paths
  */
-extern void sift_v6_charge_probes(const RelOptInfo *fact, double g, double *charged, RelOptInfo *out);
+extern void sift_agg_charge_probes(const RelOptInfo *fact, double g, double *charged, RelOptInfo *out);
 /*
  * How many times more rows than PostgreSQL prices a probe of fact for the keys of column att a small relation passes own: the keys of its rows are the ones that have rows, which hold the skew of
- * the column (sift_v6_key_skew), up to the rows the fact's own filters keep (input_rows); 1 for a relation of more rows than a small side has
+ * the column (sift_agg_key_skew), up to the rows the fact's own filters keep (input_rows); 1 for a relation of more rows than a small side has
  */
-extern double sift_v6_skew_charge(PlannerInfo *root, RelOptInfo *fact, AttrNumber att, const RelOptInfo *small, double input_rows);
+extern double sift_agg_skew_charge(PlannerInfo *root, RelOptInfo *fact, AttrNumber att, const RelOptInfo *small, double input_rows);
 
 
 #endif							/* SIFT_AGG_JOIN_PUSH_H */

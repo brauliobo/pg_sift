@@ -37,7 +37,7 @@ typedef struct SiftPlanSnapshot
 	uint32		part_id_mask;
 	int			nscopes;
 	SiftManifestScopeRef *scopes;	/* ascending by scope_ord */
-	struct SiftCardStatsView *card_view;	/* the statistics folded for the planner (f2_v6_card.c), one allocation in cx; NULL until built, and again when the directory is read anew */
+	struct SiftCardStatsView *card_view;	/* the statistics folded for the planner (col/f2/agg/card.c), one allocation in cx; NULL until built, and again when the directory is read anew */
 	bool		card_built;		/* a build was tried for this version of the manifest (it may have left no view) */
 	bool		slabs_in_memory;	/* a copy made for a statement of a standby: its partitions list their micro-slabs as parts (col/f2/slab_view.h), so nothing is kept of it */
 	MemoryContext cx;

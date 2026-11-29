@@ -75,19 +75,19 @@ scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_t
 static void
 scope_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
 {
-	sift_v6_scope_upper_paths(&sift_f2_scope_ops, root, input_rel, output_rel, extra);
+	sift_agg_scope_upper_paths(&sift_f2_scope_ops, root, input_rel, output_rel, extra);
 }
 
 static void
 scope_topk_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel)
 {
-	sift_v6_scope_topk_paths(&sift_f2_scope_ops, root, input_rel, output_rel);
+	sift_agg_scope_topk_paths(&sift_f2_scope_ops, root, input_rel, output_rel);
 }
 
 static bool
 scope_one_key(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord, Expr **key)
 {
-	return sift_v6_scope_one_key(&sift_f2_scope_ops, root, fact, pairs, ix, fact_att, pairs_att, ord, key);
+	return sift_agg_scope_one_key(&sift_f2_scope_ops, root, fact, pairs, ix, fact_att, pairs_att, ord, key);
 }
 
 static const struct SiftScopeRouter *
@@ -110,7 +110,7 @@ const SiftScopeOps sift_f2_scope_ops = {
 	.excl_ok = sift_f2_scope_excl_ok,
 	.ring_col = sift_f2_scope_ring_eligible,
 	.key_codes = scope_key_codes,
-	.exec = &sift_agg_v6_scope_plan_methods,
+	.exec = &sift_agg_scope_plan_methods,
 	.key_members = scope_key_members,
 	.upper_paths = scope_upper_paths,
 	.topk_paths = scope_topk_paths,

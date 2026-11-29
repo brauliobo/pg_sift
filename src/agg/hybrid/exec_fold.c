@@ -473,9 +473,9 @@ agg_run(HybridAggState *st)
 	st->batch_cx = sift_mem_allocset_create(st->gcx, "sift hybrid agg heap batch");
 	st->ran = true;
 	MemoryContextSwitchTo(st->gcx);
-	st->group = sift_v6_group_new(st->spec, st->gcx, st->group_desc);
+	st->group = sift_agg_group_new(st->spec, st->gcx, st->group_desc);
 	st->fold = st->h.ops->hybrid->fold_begin(st->spec, st->group, h->heap, h->store_index, estate->es_snapshot, &st->fstats, agg_recheck, st);
-	st->reads_score = sift_v6_spec_reads_score(st->spec);
+	st->reads_score = sift_agg_spec_reads_score(st->spec);
 	cols = st->h.ops->hybrid->fold_cols(st->fold, &ncols);
 	h->leaves = palloc(Max(ncols, 1) * sizeof(int));
 	for (int c = 0; c < ncols; c++)
@@ -485,7 +485,7 @@ agg_run(HybridAggState *st)
 		fold_rows(st, cols, ncols);
 	sift_hybrid_finish(h);
 	st->h.ops->hybrid->fold_end(st->fold);
-	sift_v6_group_finish(st->group);
+	sift_agg_group_finish(st->group);
 	MemoryContextSwitchTo(old);
 }
 
@@ -500,7 +500,7 @@ agg_next(ScanState *ss)
 	CHECK_FOR_INTERRUPTS();
 	ExecClearTuple(slot);
 	MemoryContextSwitchTo(ss->ps.ps_ExprContext->ecxt_per_tuple_memory);
-	if (!sift_v6_group_next(st->group, slot->tts_values, slot->tts_isnull))
+	if (!sift_agg_group_next(st->group, slot->tts_values, slot->tts_isnull))
 		return NULL;
 	for (int i = st->ngroup; i < slot->tts_tupleDescriptor->natts; i++)
 		slot->tts_isnull[i] = true;
@@ -533,7 +533,7 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 	Oid			store_oid = (Oid) list_nth_int(ints, SIFT_HYBP_STORE_OID);
 	Oid			heap_oid = list_nth_int(ints, SIFT_HYBP_HOST) == SIFT_HYB_HOST_TABLE ? store_oid : IndexGetRelation(store_oid, false);
 
-	st->spec = sift_v6_spec_unpack(lfourth(cs->custom_private), estate->es_param_list_info);
+	st->spec = sift_agg_spec_unpack(lfourth(cs->custom_private), estate->es_param_list_info);
 	st->ngroup = intVal(list_nth(cs->custom_private, 4));
 	st->group_desc = CreateTemplateTupleDesc(st->ngroup);
 	for (int i = 0; i < st->ngroup; i++)
@@ -547,7 +547,7 @@ static void
 free_groups(HybridAggState *st)
 {
 	if (st->group != NULL)
-		sift_v6_group_free(st->group);
+		sift_agg_group_free(st->group);
 	if (st->gcx != NULL)
 		MemoryContextDelete(st->gcx);
 	st->group = NULL;
@@ -607,7 +607,7 @@ agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	ExplainPropertyBool("Heap Decides Rows", st->recheck_all, es);
 	ExplainPropertyBool("Heap Rows", st->point_rows, es);
 	if (st->group != NULL)
-		ExplainPropertyText("Group Mode", sift_v6_group_mode(st->group), es);
+		ExplainPropertyText("Group Mode", sift_agg_group_mode(st->group), es);
 }
 
 static const CustomExecMethods agg_exec_methods = {

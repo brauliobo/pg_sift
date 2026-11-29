@@ -15,7 +15,7 @@
  * is the one after the last of them, so a peer group is held, by its row ids only, until it ends). ROW_NUMBER, RANK and DENSE_RANK are there so that one window clause is one executor. LAG, LEAD and
  * FIRST_VALUE of any of those column types (a date or a timestamp is an integer here) take no frame: LAG keeps a ring of the last offset values of its argument, LEAD holds the rows that wait for the
  * rows it looks ahead to (a ring of the most offset + 1 of them, bounded by max_pending), FIRST_VALUE the first row of the partition. VAR_POP, VAR_SAMP, STDDEV_POP and STDDEV_SAMP are the exact
- * state of v6_winx_var.h folded over the frame as the other aggregates are. The input
+ * state of agg/win/x_var.h folded over the frame as the other aggregates are. The input
  * is in the order of the partition keys and then of the window order (as for agg/window.h); a FILTER is a bitmap of the rows that pass it, the form agg/vexpr.h makes. An aggregate ignores a row
  * that does not pass its filter or whose argument is NULL, and has no value (NULL) while it has seen none, except the counts, which are 0.
  */

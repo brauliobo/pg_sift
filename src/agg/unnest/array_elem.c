@@ -15,15 +15,15 @@
 #include "col/am.h"
 
 bool
-sift_v6_elems_rte(const RangeTblFunction *rtf, const Expr *v, SiftAggElemRte *out)
+sift_agg_elems_rte(const RangeTblFunction *rtf, const Expr *v, SiftAggElemRte *out)
 {
-	sift_v6_unnest_array_rte(v, out);
+	sift_agg_unnest_array_rte(v, out);
 	out->fn = SAGG_E_ELEMS_TEXT;
 	return exprType((const Node *) v) == JSONBOID && rtf->funccolcount == 1;
 }
 
 int
-sift_v6_elems_leaf(const SiftAggLeaves *r, int att, int group)
+sift_agg_elems_leaf(const SiftAggLeaves *r, int att, int group)
 {
 	const SiftColDef *g = &r->schema->cols[group];
 
@@ -43,17 +43,17 @@ elems_type(const SiftColDef *d, SiftAggElemFn fn)
 	static const Oid ints[] = {INT2OID, INT4OID, INT8OID};
 
 	if (fn == SAGG_E_ELEMS_TEXT)
-		return sift_v6_leaf_holds(TEXTOID, -1, d) ? TEXTOID : InvalidOid;
+		return sift_agg_leaf_holds(TEXTOID, -1, d) ? TEXTOID : InvalidOid;
 	for (int i = 0; i < lengthof(ints); i++)
-		if (sift_v6_leaf_holds(ints[i], -1, d))
+		if (sift_agg_leaf_holds(ints[i], -1, d))
 			return ints[i];
 	return InvalidOid;
 }
 
 bool
-sift_v6_elems_seed(const SiftAggLeaves *r, SiftAggXElem *e, const char *key, int att, List **names)
+sift_agg_elems_seed(const SiftAggLeaves *r, SiftAggXElem *e, const char *key, int att, List **names)
 {
-	if (!r->json[att] || (e->group_leaf = sift_v6_unnest_group_of(r, att, key)) < 0 || (e->col_leaf[0] = sift_v6_elems_leaf(r, att, e->group_leaf)) < 0 ||
+	if (!r->json[att] || (e->group_leaf = sift_agg_unnest_group_of(r, att, key)) < 0 || (e->col_leaf[0] = sift_agg_elems_leaf(r, att, e->group_leaf)) < 0 ||
 		!OidIsValid(e->col_type[0] = elems_type(&r->schema->cols[e->col_leaf[0]], e->fn)))
 		return false;
 	e->ncols = 1;
@@ -69,7 +69,7 @@ image_leaf(const SiftColDef *d)
 }
 
 bool
-sift_v6_image_elems_seed(const SiftAggLeaves *r, SiftAggXElem *e, Oid elem, int att)
+sift_agg_image_elems_seed(const SiftAggLeaves *r, SiftAggXElem *e, Oid elem, int att)
 {
 	const SiftArrKind kind = elem == INT4OID ? SIFT_ARR_INT4 : elem == INT8OID ? SIFT_ARR_INT8 : elem == TEXTOID ? SIFT_ARR_TEXT : 0;
 
@@ -83,7 +83,7 @@ sift_v6_image_elems_seed(const SiftAggLeaves *r, SiftAggXElem *e, Oid elem, int 
 }
 
 Oid
-sift_v6_elem_fn_oid(SiftAggElemFn fn)
+sift_agg_elem_fn_oid(SiftAggElemFn fn)
 {
 	switch (fn)
 	{
@@ -150,7 +150,7 @@ length_vars(Node *n, AggPlan *p)
 }
 
 Expr *
-sift_v6_unnest_length_vars(AggPlan *p, Expr *qual)
+sift_agg_unnest_length_vars(AggPlan *p, Expr *qual)
 {
 	if (p->index == NULL || p->xseed == NULL || !p->xseed->unnest || p->xseed->elem.fn != SAGG_E_UNNEST || p->xseed->elem.group_leaf < 0)
 		return qual;
@@ -158,7 +158,7 @@ sift_v6_unnest_length_vars(AggPlan *p, Expr *qual)
 }
 
 SiftVec
-sift_v6_unnest_cardinality(const SiftArrayLayout *layout, const uint64 *valid, int64 *values)
+sift_agg_unnest_cardinality(const SiftArrayLayout *layout, const uint64 *valid, int64 *values)
 {
 	for (uint32 i = 0; i < layout->n_parents; i++)
 		values[i] = layout->lengths[i];

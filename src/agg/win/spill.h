@@ -1,5 +1,5 @@
 /*
- * agg/win/spill.h - a partition of the window sort (v6_win_partsort.h) that is more than the memory it may hold, sorted by a tuplesort (it spills to files past its budget and is cleaned up
+ * agg/win/spill.h - a partition of the window sort (agg/win/partsort.h) that is more than the memory it may hold, sorted by a tuplesort (it spills to files past its budget and is cleaned up
  * with the query, an error or a cancel as any sort of PostgreSQL). The rows go in as the cells of the input, in the order they came; they come back sorted by the order keys of the window and, on
  * a tie, by that order: what the sort in memory gives. keep > 0 asks for the first keep rows only, which the sort holds with a bounded heap.
  */

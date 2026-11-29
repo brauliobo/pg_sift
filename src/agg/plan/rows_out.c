@@ -72,7 +72,7 @@ add_agg_desc(AggPlan *p, const Aggref *a)
 	char	   *desc;
 
 	if (!bms_is_subset(pull_varnos(p->root, (Node *) a), p->rel->relids))
-		desc = sift_v6_deparse_planning(p->root, (Node *) a, true);
+		desc = sift_agg_deparse_planning(p->root, (Node *) a, true);
 	else
 	{
 		ChangeVarNodes((Node *) named, p->rel->relid, 1, 0);
@@ -99,7 +99,7 @@ total_out(AggPlan *p, const WindowFunc *wf, SiftAggRowOut *out)
 		return false;
 	}
 	a = window_aggref(wf);
-	if (!sift_v6_compile_agg_native(p, a))
+	if (!sift_agg_compile_agg_native(p, a))
 	{
 		sift_agg_arm_refused_by("topn", AGG_REFUSE_AGGREGATE, psprintf("%s OVER () is not an aggregate the scan computes over its arguments and filter", get_func_name(wf->winfnoid)));
 		return false;
@@ -116,7 +116,7 @@ dim_out(AggPlan *p, const Var *v, SiftAggRowOut *out)
 	SiftAggCol	col;
 	int			k;
 
-	if (!sift_v6_star_column(p, (const Expr *) v, &col))
+	if (!sift_agg_star_column(p, (const Expr *) v, &col))
 		return false;
 	for (k = 0; k < p->spec.nkeys; k++)
 		if (p->spec.key[k].src == col.src && p->spec.key[k].dim == col.dim && p->spec.key[k].slot == col.slot && p->spec.key[k].attno == col.attno)
@@ -137,7 +137,7 @@ column_key(const AggPlan *p, const SiftAggCol *col)
 {
 	int			k = 0;
 
-	while (k < p->spec.nkeys && (!sift_v6_col_same(&p->spec.key[k], col) || sift_v6_key_bin(&p->spec, k) != NULL))
+	while (k < p->spec.nkeys && (!sift_agg_col_same(&p->spec.key[k], col) || sift_agg_key_bin(&p->spec, k) != NULL))
 		k++;
 	return k;
 }
@@ -149,7 +149,7 @@ store_out(AggPlan *p, const Var *v, SiftAggRowOut *out)
 	SiftAggCol	col;
 	int			k;
 
-	if (!sift_v6_compile_sort_key(p, (Expr *) v, &col))
+	if (!sift_agg_compile_sort_key(p, (Expr *) v, &col))
 		return false;
 	k = column_key(p, &col);
 	if (k == SIFT_AGG_MAX_KEYS)
@@ -164,11 +164,11 @@ store_out(AggPlan *p, const Var *v, SiftAggRowOut *out)
 static bool
 sort_key_out(AggPlan *p, const Var *v, SiftAggRowOut *out)
 {
-	const SiftAggRel rel = sift_v6_plan_rel(p);
+	const SiftAggRel rel = sift_agg_plan_rel(p);
 	SiftAggCol	col;
 	int			k;
 
-	if (!sift_v6_values_exact(&rel) || !sift_v6_compile_sort_key(p, (Expr *) v, &col))
+	if (!sift_agg_values_exact(&rel) || !sift_agg_compile_sort_key(p, (Expr *) v, &col))
 		return false;
 	k = column_key(p, &col);
 	if (k == p->spec.nkeys)
@@ -210,13 +210,13 @@ window_aggs_mutator(Node *n, void *context)
 
 /* the window functions of a row Top-N as the aggregates the scan gives: no WindowAgg sits above the node, and a WindowFunc has no WindowClause to be printed from */
 Node *
-sift_v6_rows_window_aggs(Node *expr)
+sift_agg_rows_window_aggs(Node *expr)
 {
 	return window_aggs_mutator(expr, NULL);
 }
 
 bool
-sift_v6_rows_outputs(AggPlan *p)
+sift_agg_rows_outputs(AggPlan *p)
 {
 	List	   *vars = pull_var_clause((Node *) p->out->reltarget->exprs, PVC_INCLUDE_WINDOWFUNCS | PVC_INCLUDE_PLACEHOLDERS);
 
@@ -225,7 +225,7 @@ sift_v6_rows_outputs(AggPlan *p)
 	foreach_ptr(Node, n, vars)
 	{
 		SiftAggRowOut out;
-		Expr	   *entry = (Expr *) sift_v6_rows_window_aggs(n);
+		Expr	   *entry = (Expr *) sift_agg_rows_window_aggs(n);
 
 		if (tlist_member(entry, p->scan_tlist) != NULL)
 			continue;

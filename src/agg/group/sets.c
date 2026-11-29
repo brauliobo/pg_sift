@@ -3,7 +3,7 @@
  * aggregate add exactly, the rows of a batch go to that set alone and the groups of the others are the sums of its groups, so that a row is hashed and its aggregates updated
  * once instead of once per set. The sums are made before the groups of that set leave its table (the end of the scan, a spill, the export of a participant of a parallel run),
  * and before the state takes groups of every set from elsewhere: a full table that starts sending the rows of its other groups away, or the records of the other participants of a
- * parallel run, whose sets are summed already. Such a state updates every set from then on (v6g_sets_unfold).
+ * parallel run, whose sets are summed already. Such a state updates every set from then on (group_sets_unfold).
  */
 #include "postgres.h"
 
@@ -14,7 +14,7 @@
 static bool
 fold_agg(const SiftAggCall *a)
 {
-	const SiftAggClass c = sift_v6_col_class(&a->arg);
+	const SiftAggClass c = sift_agg_col_class(&a->arg);
 
 	if (a->fclause != 0)
 		return false;
@@ -36,7 +36,7 @@ fold_agg(const SiftAggCall *a)
 }
 
 int
-sift_v6_spec_fold_set(const SiftAggSpec *spec)
+sift_agg_spec_fold_set(const SiftAggSpec *spec)
 {
 	if (spec->nsets < 2 || spec->topk > 0)
 		return -1;
@@ -84,7 +84,7 @@ fold_into(SiftAggGroup *g, const AggSet *from, AggSet *to)
 	if (from->nk == 0)
 	{
 		for (int j = 0; j < g->spec->naggs; j++)
-			v6g_merge_acc(g, &g->spec->agg[j], &to->plain[j], &from->plain[j]);
+			group_merge_acc(g, &g->spec->agg[j], &to->plain[j], &from->plain[j]);
 		return;
 	}
 	for (int i = 0; i < to->nk; i++)
@@ -102,18 +102,18 @@ fold_into(SiftAggGroup *g, const AggSet *from, AggSet *to)
 
 		if (!(ht->ctrl[i] & 0x80))
 			continue;
-		v6g_slot_keys(g, from, ht, &ht->slots[i], key, str, &nulls);
+		group_slot_keys(g, from, ht, &ht->slots[i], key, str, &nulls);
 		for (int k = 0; k < to->nk; k++)
 			to_nulls |= ((nulls >> pos[k]) & 1) << k;
 		src = (const AggAcc *) sift_ht_ext(ht, &ht->slots[i]);
-		dst = to->nk == 0 ? to->plain : (AggAcc *) sift_ht_ext(&to->ht, v6g_slot_of(g, to, &to->ht, key, str, to_nulls));
+		dst = to->nk == 0 ? to->plain : (AggAcc *) sift_ht_ext(&to->ht, group_slot_of(g, to, &to->ht, key, str, to_nulls));
 		for (int j = 0; j < g->spec->naggs; j++)
-			v6g_merge_acc(g, &g->spec->agg[j], &dst[j], &src[j]);
+			group_merge_acc(g, &g->spec->agg[j], &dst[j], &src[j]);
 	}
 }
 
 void
-v6g_sets_settle(SiftAggGroup *g)
+group_sets_settle(SiftAggGroup *g)
 {
 	MemoryContext old;
 	bool	   *done;
@@ -136,8 +136,8 @@ v6g_sets_settle(SiftAggGroup *g)
 }
 
 void
-v6g_sets_unfold(SiftAggGroup *g)
+group_sets_unfold(SiftAggGroup *g)
 {
-	v6g_sets_settle(g);
+	group_sets_settle(g);
 	g->fold_off = true;
 }

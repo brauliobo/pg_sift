@@ -1,5 +1,5 @@
 /*
- * agg/par/radix_run.c - SAGG_P_RADIX_GROUPED and SAGG_P_RADIX_UNGROUPED_DIST of v6_par.h: many groups, or a count(DISTINCT) of no keys, so the merge is as parallel as the scan.
+ * agg/par/radix_run.c - SAGG_P_RADIX_GROUPED and SAGG_P_RADIX_UNGROUPED_DIST of agg/par/par.h: many groups, or a count(DISTINCT) of no keys, so the merge is as parallel as the scan.
  *
  * Phase 0: every participant folds its morsels into a table that stays in its cache; when the table holds its share of the hash memory it hands its groups to the partitions, as records routed by the hash of the key (of
  * the value, for a count(DISTINCT) of no keys), and starts again. A partition holds every record of the groups it owns, the distinct values of a group with it. Barrier: all records are written.
@@ -19,7 +19,7 @@ relief(void *arg)
 	SiftAggParRun *r = arg;
 
 	if (r->eng->local_load(r->local) >= r->export_cap)
-		sift_v6_par_export(r);
+		sift_agg_par_export(r);
 }
 
 /* The state for the next partition: this one emptied, or a new one when it spilled (its tables and files are gone) */
@@ -34,7 +34,7 @@ recycled(SiftAggParRun *r, void *local)
 
 /* Phase 1 for a participant that takes part in no other: its partitions, one at a time as the Gather asks, all in one state that is emptied between them */
 bool
-sift_v6_par_emit_parts(SiftAggParRun *r, Datum *values, bool *isnull)
+sift_agg_par_emit_parts(SiftAggParRun *r, Datum *values, bool *isnull)
 {
 	for (;;)
 	{
@@ -42,7 +42,7 @@ sift_v6_par_emit_parts(SiftAggParRun *r, Datum *values, bool *isnull)
 
 		if (r->emitting)
 		{
-			if (sift_v6_par_local_next(r, r->plocal, values, isnull))
+			if (sift_agg_par_local_next(r, r->plocal, values, isnull))
 			{
 				r->stats.groups_emitted++;
 				if ((++r->tick & 1023) == 0)
@@ -52,7 +52,7 @@ sift_v6_par_emit_parts(SiftAggParRun *r, Datum *values, bool *isnull)
 			r->emitting = false;
 			r->plocal = recycled(r, r->plocal);
 		}
-		if (!sift_v6_par_claim_part(r, &part))
+		if (!sift_agg_par_claim_part(r, &part))
 		{
 			if (r->plocal != NULL)
 				r->eng->local_free(r->plocal);
@@ -63,7 +63,7 @@ sift_v6_par_emit_parts(SiftAggParRun *r, Datum *values, bool *isnull)
 		if (r->plocal == NULL)
 			r->plocal = r->eng->local_new(r->eng->env, false);
 		r->eng->local_presize(r->plocal, pg_atomic_read_u64(&r->coord->parts[part].est_rows));
-		sift_v6_par_merge_part(r, r->plocal, part);
+		sift_agg_par_merge_part(r, r->plocal, part);
 		r->eng->local_finish(r->plocal);
 		r->emitting = true;
 	}
@@ -72,7 +72,7 @@ sift_v6_par_emit_parts(SiftAggParRun *r, Datum *values, bool *isnull)
 static void
 wait_for_exports(SiftAggParRun *r)
 {
-	BarrierArriveAndWait(&r->hdr->phase_barrier, sift_v6_par_barrier_event());
+	BarrierArriveAndWait(&r->hdr->phase_barrier, sift_agg_par_barrier_event());
 }
 
 static void
@@ -80,33 +80,33 @@ grouped_body(SiftAggParRun *r)
 {
 	r->local = r->eng->scan_new(r->eng->env);
 	r->rl = sift_radix_local_new_raw(r->coord);
-	sift_v6_par_scan(r, relief);
-	sift_v6_par_export(r);
+	sift_agg_par_scan(r, relief);
+	sift_agg_par_export(r);
 	r->eng->local_free(r->local);
 	r->local = NULL;
-	sift_v6_par_finish_stages(r);
+	sift_agg_par_finish_stages(r);
 	wait_for_exports(r);
 }
 
 static void
 run_grouped(SiftAggParRun *r)
 {
-	const int phase = sift_v6_par_attach(r);
+	const int phase = sift_agg_par_attach(r);
 
 	if (phase == 0)
-		sift_v6_par_guarded(r, grouped_body);
+		sift_agg_par_guarded(r, grouped_body);
 	else if (phase == 1 && r->eng->scan_unmatched != NULL)
-		sift_v6_par_guarded(r, wait_for_exports);
-	sift_v6_par_leave(r);
+		sift_agg_par_guarded(r, wait_for_exports);
+	sift_agg_par_leave(r);
 	r->stage = SAGG_S_PARTS;
 }
 
 bool
-sift_v6_par_radix_next(SiftAggParRun *r, Datum *values, bool *isnull)
+sift_agg_par_radix_next(SiftAggParRun *r, Datum *values, bool *isnull)
 {
 	if (r->stage == SAGG_S_NEW)
 		run_grouped(r);
-	return r->stage == SAGG_S_PARTS && sift_v6_par_emit_parts(r, values, isnull);
+	return r->stage == SAGG_S_PARTS && sift_agg_par_emit_parts(r, values, isnull);
 }
 
 /* Every partition's distinct values of each aggregate, counted and added to the shared words; the sums of a sum or avg of DISTINCT values join the participant's state */
@@ -116,9 +116,9 @@ count_parts(SiftAggParRun *r)
 	void	   *l = r->eng->local_new(r->eng->env, false);
 	uint32		part;
 
-	while (sift_v6_par_claim_part(r, &part))
+	while (sift_agg_par_claim_part(r, &part))
 	{
-		sift_v6_par_merge_part(r, l, part);
+		sift_agg_par_merge_part(r, l, part);
 		for (uint32 s = 0; s < r->hdr->n_dist; s++)
 			pg_atomic_fetch_add_u64(&r->hdr->dist_total[s], (int64) r->eng->local_dist_count(l, s));
 		r->eng->local_take_sums(r->plocal, l);
@@ -150,30 +150,30 @@ dist_body(SiftAggParRun *r)
 	r->local = r->eng->scan_new(r->eng->env);
 	r->plocal = r->eng->local_new(r->eng->env, false);
 	r->rl = sift_radix_local_new_raw(r->coord);
-	sift_v6_par_scan(r, relief);
-	sift_v6_par_export(r);
-	sift_v6_par_finish_stages(r);
+	sift_agg_par_scan(r, relief);
+	sift_agg_par_export(r);
+	sift_agg_par_finish_stages(r);
 	r->eng->local_free(r->local);
 	r->local = NULL;
-	BarrierArriveAndWait(&r->hdr->phase_barrier, sift_v6_par_barrier_event());
+	BarrierArriveAndWait(&r->hdr->phase_barrier, sift_agg_par_barrier_event());
 	count_parts(r);
-	sift_v6_par_export_plain(r);
+	sift_agg_par_export_plain(r);
 	r->eng->local_free(r->plocal);
 	r->plocal = NULL;
-	BarrierArriveAndWait(&r->hdr->phase_barrier, sift_v6_par_barrier_event());
+	BarrierArriveAndWait(&r->hdr->phase_barrier, sift_agg_par_barrier_event());
 }
 
 static void
 run_dist(SiftAggParRun *r)
 {
-	if (sift_v6_par_attach(r) != 0)
+	if (sift_agg_par_attach(r) != 0)
 	{
-		sift_v6_par_leave(r);
+		sift_agg_par_leave(r);
 		r->stage = SAGG_S_DONE;
 		return;
 	}
-	sift_v6_par_guarded(r, dist_body);
-	sift_v6_par_leave(r);
+	sift_agg_par_guarded(r, dist_body);
+	sift_agg_par_leave(r);
 	if (pg_atomic_exchange_u32(&r->hdr->final_emitter, 1) != 0)
 	{
 		r->stage = SAGG_S_DONE;
@@ -184,11 +184,11 @@ run_dist(SiftAggParRun *r)
 }
 
 bool
-sift_v6_par_dist_next(SiftAggParRun *r, Datum *values, bool *isnull)
+sift_agg_par_dist_next(SiftAggParRun *r, Datum *values, bool *isnull)
 {
 	if (r->stage == SAGG_S_NEW)
 		run_dist(r);
-	if (r->stage == SAGG_S_LOCAL && sift_v6_par_local_next(r, r->local, values, isnull))
+	if (r->stage == SAGG_S_LOCAL && sift_agg_par_local_next(r, r->local, values, isnull))
 	{
 		r->stats.groups_emitted++;
 		return true;

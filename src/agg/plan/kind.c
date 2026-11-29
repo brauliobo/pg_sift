@@ -1,5 +1,5 @@
 /*
- * agg/plan/kind.c - which aggregate of a query the V6 engine runs, and over which types
+ * agg/plan/kind.c - which aggregate of a query the aggregate engine runs, and over which types
  */
 #include "postgres.h"
 
@@ -38,7 +38,7 @@ float_special_factor(Node *n)
 
 /* The binned sum canonicalizes NaN, and decoding rows in index order cannot preserve PostgreSQL's NaN bits. */
 bool
-sift_v6_float_factor_sum(const Aggref *a)
+sift_agg_float_factor_sum(const Aggref *a)
 {
 	const OpExpr *op;
 	Oid			func;
@@ -54,7 +54,7 @@ sift_v6_float_factor_sum(const Aggref *a)
 }
 
 bool
-sift_v6_agg_kind(const Aggref *a, SiftAggKind *kind)
+sift_agg_agg_kind(const Aggref *a, SiftAggKind *kind)
 {
 	const char *name = get_func_name(a->aggfnoid);
 	const bool	catalog = get_func_namespace(a->aggfnoid) == PG_CATALOG_NAMESPACE;
@@ -65,7 +65,7 @@ sift_v6_agg_kind(const Aggref *a, SiftAggKind *kind)
 		*kind = argdir == SIFT_ARG_MAX ? SAGG_ARG_MAX : SAGG_ARG_MIN;
 		return a->aggfilter == NULL;
 	}
-	if (!catalog || name == NULL || a->aggfilter != NULL || a->aggorder != NIL || a->aggkind != AGGKIND_NORMAL || a->aggvariadic || sift_v6_float_factor_sum(a))
+	if (!catalog || name == NULL || a->aggfilter != NULL || a->aggorder != NIL || a->aggkind != AGGKIND_NORMAL || a->aggvariadic || sift_agg_float_factor_sum(a))
 		return false;
 	if (strcmp(name, "count") == 0)
 		*kind = a->aggstar ? SAGG_COUNT_STAR : a->aggdistinct != NIL ? SAGG_COUNT_DISTINCT : SAGG_COUNT;
@@ -79,7 +79,7 @@ sift_v6_agg_kind(const Aggref *a, SiftAggKind *kind)
 		*kind = SAGG_MIN;
 	else if (strcmp(name, "max") == 0)
 		*kind = SAGG_MAX;
-	else if (list_length(a->aggargtypes) != 1 || !sift_v6_ext_kind(name, linitial_oid(a->aggargtypes), kind))
+	else if (list_length(a->aggargtypes) != 1 || !sift_agg_ext_kind(name, linitial_oid(a->aggargtypes), kind))
 		return false;
 	return true;
 }
@@ -95,7 +95,7 @@ string_agg_delimiter(const Aggref *a)
 }
 
 bool
-sift_v6_agg_kind_with_constant(const Aggref *a, SiftAggCall *g)
+sift_agg_agg_kind_with_constant(const Aggref *a, SiftAggCall *g)
 {
 	const Const *sep = string_agg_delimiter(a);
 
@@ -105,7 +105,7 @@ sift_v6_agg_kind_with_constant(const Aggref *a, SiftAggCall *g)
 		g->sep = sep->constisnull ? NULL : DatumGetTextPP(sep->constvalue);
 		return true;
 	}
-	if (sift_v6_pct_cont_of(a, &g->frac))
+	if (sift_agg_pct_cont_of(a, &g->frac))
 	{
 		g->kind = SAGG_PCT_CONT;
 		return true;
@@ -114,9 +114,9 @@ sift_v6_agg_kind_with_constant(const Aggref *a, SiftAggCall *g)
 }
 
 bool
-sift_v6_kind_takes(SiftAggKind kind, Oid typid)
+sift_agg_kind_takes(SiftAggKind kind, Oid typid)
 {
-	const SiftAggClass cls = sift_v6_class(typid);
+	const SiftAggClass cls = sift_agg_class(typid);
 
 	switch (kind)
 	{

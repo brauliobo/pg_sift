@@ -41,7 +41,7 @@ stable_operand(const Node *n)
 
 /*
  * a constant, a parameter, or a stable expression the scan reads when it starts (and again when it is rescanned); in a FILTER clause a constant or $n, which the node binds as a constant
- * before it binds the clause (sift_v6_bind_params)
+ * before it binds the clause (sift_agg_bind_params)
  */
 static bool
 operand_usable(const AggPlan *p, const Node *n)
@@ -72,7 +72,7 @@ domain_column(Node *n)
 static Expr *
 index_var(const Expr *e, int col)
 {
-	const bool	json = IsA(e, Var) && sift_v6_vatt_is_json(((const Var *) e)->varattno);
+	const bool	json = IsA(e, Var) && sift_agg_vatt_is_json(((const Var *) e)->varattno);
 
 	return (Expr *) makeVar(INDEX_VAR, json ? ((const Var *) e)->varattno : col + 1, getBaseType(exprType((const Node *) e)), exprTypmod((const Node *) e),
 							exprCollation((const Node *) e), 0);
@@ -82,7 +82,7 @@ index_var(const Expr *e, int col)
 static Oid
 col_opfamily(const AggPlan *p, const SiftAggCol *col)
 {
-	return col->jleaf > 0 ? get_opclass_family(GetDefaultOpClass(col->typid, BTREE_AM_OID)) : sift_v6_plan_opfamily(p, col->attno);
+	return col->jleaf > 0 ? get_opclass_family(GetDefaultOpClass(col->typid, BTREE_AM_OID)) : sift_agg_plan_opfamily(p, col->attno);
 }
 
 /*
@@ -93,7 +93,7 @@ static bool
 numeric_exact(const AggPlan *p, int strat, const SiftAggCol *col, const Var *v, const Node *operand)
 {
 	if (p->in_filter)
-		return v->vartypmod >= VARHDRSZ && sift_v6_numeric_typmod_scale(v->vartypmod) == col->scale;
+		return v->vartypmod >= VARHDRSZ && sift_agg_numeric_typmod_scale(v->vartypmod) == col->scale;
 	return !p->is_table && strat >= BTLessStrategyNumber && strat <= BTGreaterStrategyNumber && IsA(operand, Const) &&
 		sift_col_numeric_key_fits(col->scale, ((const Const *) operand)->constvalue);
 }
@@ -102,13 +102,13 @@ numeric_exact(const AggPlan *p, int strat, const SiftAggCol *col, const Var *v, 
 static int
 compare_strategy(const AggPlan *p, const OpExpr *q, const SiftAggCol *col, const Node *operand)
 {
-	const bool	text = sift_v6_class(col->typid) == SAGG_C_TEXT;
+	const bool	text = sift_agg_class(col->typid) == SAGG_C_TEXT;
 	const Oid	family = col_opfamily(p, col);
 	const bool	index = !p->is_table;
 	int			strat = get_op_opfamily_strategy(q->opno, family);
 
 	if (strat == 0 && (index || !text) && !stable_operand(operand))
-		strat = sift_v6_qual_private_strategy(q->opno, family);
+		strat = sift_agg_qual_private_strategy(q->opno, family);
 	if (text && (p->is_table || !sift_text_bytes_equal(q->inputcollid)))
 		return 0;
 	if (col->typid == NUMERICOID && !numeric_exact(p, strat, col, (const Var *) domain_column(linitial(q->args)), operand))
@@ -125,10 +125,10 @@ compare_strategy(const AggPlan *p, const OpExpr *q, const SiftAggCol *col, const
 		case BTEqualStrategyNumber:
 			return strat;
 		case COL_STRAT_NE:
-			return sift_v6_class(col->typid) == SAGG_C_F64 || (exprType(operand) != col->typid && !sift_int_pair(col->typid, exprType(operand))) ? 0 : strat;
+			return sift_agg_class(col->typid) == SAGG_C_F64 || (exprType(operand) != col->typid && !sift_int_pair(col->typid, exprType(operand))) ? 0 : strat;
 		case COL_STRAT_LIKE:
 		case COL_STRAT_NOT_LIKE:
-			return index && text && IsA(operand, Const) && sift_v6_qual_like_exact((const Const *) operand) ? strat : 0;
+			return index && text && IsA(operand, Const) && sift_agg_qual_like_exact((const Const *) operand) ? strat : 0;
 		default:
 			return 0;
 	}
@@ -138,8 +138,8 @@ compare_strategy(const AggPlan *p, const OpExpr *q, const SiftAggCol *col, const
 static bool
 key_column(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *col)
 {
-	return (sift_v6_plan_column(p, e, numeric_ok, col) && col->jmember == 0) ||
-		(p->in_filter && exprType((const Node *) e) == BOOLOID && sift_v6_plan_expr_column(p, e, col));
+	return (sift_agg_plan_column(p, e, numeric_ok, col) && col->jmember == 0) ||
+		(p->in_filter && exprType((const Node *) e) == BOOLOID && sift_agg_plan_expr_column(p, e, col));
 }
 
 static Expr *
@@ -173,7 +173,7 @@ qual_compare(AggPlan *p, OpExpr *op)
 }
 
 /*
- * the array of an IN list: a constant; $n of the WHERE of an unnest, which the node binds to the value of its execution before it reads (sift_v6_bind_params); or, on an index,
+ * the array of an IN list: a constant; $n of the WHERE of an unnest, which the node binds to the value of its execution before it reads (sift_agg_bind_params); or, on an index,
  * any other parameter, stable expression or list of the values of the outer row of a LATERAL probe, a runtime key the scan evaluates when it starts (and again when it is rescanned)
  */
 static bool
@@ -195,10 +195,10 @@ qual_in_list(AggPlan *p, ScalarArrayOpExpr *sa)
 	SiftAggCol	col;
 
 	if ((!sa->useOr && !p->in_filter) || (p->index != NULL && !p->index->amsearcharray) || list_length(sa->args) != 2 || !in_array_usable(p, lsecond(sa->args)) ||
-		!key_column(p, (Expr *) domain_column(linitial(sa->args)), p->in_filter, &col) || sift_v6_class(col.typid) == SAGG_C_F64 ||
+		!key_column(p, (Expr *) domain_column(linitial(sa->args)), p->in_filter, &col) || sift_agg_class(col.typid) == SAGG_C_F64 ||
 		(col.typid == NUMERICOID && !numeric_exact(p, BTEqualStrategyNumber, &col, (const Var *) domain_column(linitial(sa->args)), lsecond(sa->args))) ||
 		get_op_opfamily_strategy(sa->useOr ? sa->opno : get_negator(sa->opno), col_opfamily(p, &col)) != BTEqualStrategyNumber ||
-		(sift_v6_class(col.typid) == SAGG_C_TEXT && (p->is_table || !sift_text_bytes_equal(sa->inputcollid))))
+		(sift_agg_class(col.typid) == SAGG_C_TEXT && (p->is_table || !sift_text_bytes_equal(sa->inputcollid))))
 		return NULL;
 	linitial(q->args) = index_var((Expr *) domain_column(linitial(sa->args)), col.attno - 1);
 	return (Expr *) q;
@@ -226,12 +226,12 @@ doc_presence_ok(const AggPlan *p)
 }
 
 Var *
-sift_v6_doc_present_var(const AggPlan *p, const Expr *doc, int *att)
+sift_agg_doc_present_var(const AggPlan *p, const Expr *doc, int *att)
 {
-	const SiftAggRel rel = sift_v6_plan_rel(p);
+	const SiftAggRel rel = sift_agg_plan_rel(p);
 	int			leaf;
 
-	if (p->is_table || p->colrel == NULL || !doc_presence_ok(p) || !sift_v6_json_doc_att(&rel, doc, att) || (leaf = present_leaf(p, *att)) < 0)
+	if (p->is_table || p->colrel == NULL || !doc_presence_ok(p) || !sift_agg_json_doc_att(&rel, doc, att) || (leaf = present_leaf(p, *att)) < 0)
 		return NULL;
 	return makeVar(p->rel->relid, SIFT_AGG_JHELD_VATT + leaf, INT8OID, -1, InvalidOid, 0);
 }
@@ -257,13 +257,13 @@ present_null_test(AggPlan *p, NullTest *nt, int att, int leaf)
 static bool
 doc_present_of(AggPlan *p, const NullTest *nt, int *att, int *leaf)
 {
-	const SiftAggRel rel = sift_v6_plan_rel(p);
+	const SiftAggRel rel = sift_agg_plan_rel(p);
 	const Var  *v = (const Var *) nt->arg;
 
 	if (p->is_table || p->colrel == NULL || !doc_presence_ok(p) || nt->argisrow || !IsA(v, Var))
 		return false;
 	if (v->vartype == JSONBOID)
-		return sift_v6_json_doc_att(&rel, nt->arg, att) && (*leaf = present_leaf(p, *att)) >= 0;
+		return sift_agg_json_doc_att(&rel, nt->arg, att) && (*leaf = present_leaf(p, *att)) >= 0;
 	*leaf = v->varattno - SIFT_AGG_JHELD_VATT;
 	if (v->varattno < SIFT_AGG_JHELD_VATT || *leaf >= p->colrel->schema->ncols || !sift_col_def_is_present(&p->colrel->schema->cols[*leaf]))
 		return false;
@@ -293,9 +293,9 @@ qual_null_test(AggPlan *p, NullTest *nt)
 static Expr *
 qual_json_text(AggPlan *p, OpExpr *op)
 {
-	const SiftAggRel rel = sift_v6_plan_rel(p);
+	const SiftAggRel rel = sift_agg_plan_rel(p);
 
-	return p->xseed != NULL && p->xseed->unnest && !p->is_table ? sift_v6_json_text_qual(&rel, op) : NULL;
+	return p->xseed != NULL && p->xseed->unnest && !p->is_table ? sift_agg_json_text_qual(&rel, op) : NULL;
 }
 
 static bool
@@ -329,7 +329,7 @@ qual_bool_column(AggPlan *p, Expr *clause)
 }
 
 Expr *
-sift_v6_index_qual(AggPlan *p, Expr *clause)
+sift_agg_index_qual(AggPlan *p, Expr *clause)
 {
 	Expr	   *q;
 
@@ -357,8 +357,8 @@ sift_v6_index_qual(AggPlan *p, Expr *clause)
 static void
 add_implied_qual(AggPlan *p, Expr *clause)
 {
-	Expr	   *implied = p->ops == NULL || p->ops->zone == NULL ? NULL : sift_v6_implied_qual(p->root, clause);
-	Expr	   *q = implied == NULL ? NULL : sift_v6_index_qual(p, implied);
+	Expr	   *implied = p->ops == NULL || p->ops->zone == NULL ? NULL : sift_agg_implied_qual(p->root, clause);
+	Expr	   *q = implied == NULL ? NULL : sift_agg_index_qual(p, implied);
 
 	if (q != NULL)
 		p->spec.indexqual = lappend(p->spec.indexqual, q);
@@ -391,11 +391,11 @@ batch_clause(AggPlan *p, Expr *where)
 	if (!p->batch_ok || contain_volatile_functions((Node *) where))
 		return false;
 	if (!p->is_table)
-		sift_v6_input_init_info(&in, p->index);
-	clause = sift_v6_unnest_length_vars(p, sift_v6_plan_json_test(p, where, true));
+		sift_agg_input_init_info(&in, p->index);
+	clause = sift_agg_unnest_length_vars(p, sift_agg_plan_json_test(p, where, true));
 	clause = (Expr *) chosen_alternatives((Node *) clause, &rows);
 	ChangeVarNodes((Node *) clause, p->rel->relid, SIFT_AGG_BQ_RELID, 0);
-	if (!sift_v6_bq_plan_ok(p->root, &in, clause))
+	if (!sift_agg_bq_plan_ok(p->root, &in, clause))
 		return false;
 	p->spec.vqual = lappend(p->spec.vqual, clause);
 	add_implied_qual(p, where);
@@ -405,7 +405,7 @@ batch_clause(AggPlan *p, Expr *where)
 static bool
 qual_batch(AggPlan *p, RestrictInfo *ri)
 {
-	const bool	batch = !sift_v6_text_clause(p->rel, ri) && batch_clause(p, ri->clause);
+	const bool	batch = !sift_agg_text_clause(p->rel, ri) && batch_clause(p, ri->clause);
 
 	if (batch)
 		p->batch_quals = lappend(p->batch_quals, ri);
@@ -414,7 +414,7 @@ qual_batch(AggPlan *p, RestrictInfo *ri)
 
 /* the clauses of the query imply the predicate of a partial index: every row the query reads is in the index */
 bool
-sift_v6_index_complete(const AggPlan *p)
+sift_agg_index_complete(const AggPlan *p)
 {
 	List	   *clauses = NIL;
 
@@ -456,17 +456,17 @@ compile_lowered(AggPlan *p, const List *tests)
 	return true;
 }
 
-/* the tests of the leaves a clause is the conjunction of: of a containment (agg/qual/contains.h), or of the presence of keys and the test of a document that may be NULL (sift_v6_json_vars) */
+/* the tests of the leaves a clause is the conjunction of: of a containment (agg/qual/contains.h), or of the presence of keys and the test of a document that may be NULL (sift_agg_json_vars) */
 static List *
 lowered_tests(AggPlan *p, const SiftAggRel *rel, Expr *clause)
 {
-	List	   *tests = sift_v6_contains_quals(rel, clause);
+	List	   *tests = sift_agg_contains_quals(rel, clause);
 	Expr	   *lowered;
 
 	if (tests != NIL)
 		return tests;
-	lowered = sift_v6_plan_json_test(p, clause, true);
-	return equal(lowered, clause) ? NIL : sift_v6_conjuncts(lowered);
+	lowered = sift_agg_plan_json_test(p, clause, true);
+	return equal(lowered, clause) ? NIL : sift_agg_conjuncts(lowered);
 }
 
 /* the tests of the leaves of a clause, or of a containment whose lists of strings the tests of the plan read: the quals of their flags and the tests of the other members */
@@ -474,7 +474,7 @@ static bool
 compile_tests(AggPlan *p, const SiftAggRel *rel, Expr *clause)
 {
 	Expr	   *rest;
-	List	   *flags = sift_v6_tests_contains_quals(p, clause, &rest);
+	List	   *flags = sift_agg_tests_contains_quals(p, clause, &rest);
 	List	   *tests = flags == NIL ? lowered_tests(p, rel, clause) : rest != NULL ? lowered_tests(p, rel, rest) : NIL;
 
 	if (tests == NIL && (flags == NIL || rest != NULL))
@@ -484,18 +484,18 @@ compile_tests(AggPlan *p, const SiftAggRel *rel, Expr *clause)
 }
 
 List *
-sift_v6_conjuncts(Expr *clause)
+sift_agg_conjuncts(Expr *clause)
 {
 	List	   *out = NIL;
 
 	if (!is_andclause(clause))
 		return list_make1(clause);
 	foreach_ptr(Expr, arg, ((BoolExpr *) clause)->args)
-		out = list_concat(out, sift_v6_conjuncts(arg));
+		out = list_concat(out, sift_agg_conjuncts(arg));
 	return out;
 }
 
-/* the scan of an unnest of a table can read every row again by its address, where the quals of the statement decide it (sift_v6_unnest_where): a clause the executor evaluates alone needs no scan key there */
+/* the scan of an unnest of a table can read every row again by its address, where the quals of the statement decide it (sift_agg_unnest_where): a clause the executor evaluates alone needs no scan key there */
 static bool
 heap_decides(const AggPlan *p, const Expr *clause)
 {
@@ -516,17 +516,17 @@ key_column_qual(const AggPlan *p, const Expr *q)
 static bool
 compile_clause(AggPlan *p, const SiftAggRel *rel, RestrictInfo *ri)
 {
-	Expr	   *q = ri->pseudoconstant || p->ops == NULL || p->ops->zone == NULL ? NULL : sift_v6_index_qual(p, ri->clause);
+	Expr	   *q = ri->pseudoconstant || p->ops == NULL || p->ops->zone == NULL ? NULL : sift_agg_index_qual(p, ri->clause);
 
 	if (q == NULL && !ri->pseudoconstant)
-		q = sift_v6_tests_bool_qual(p, ri->clause);
-	List	   *jq = ri->pseudoconstant || q != NULL || heap_decides(p, ri->clause) || (p->is_table && !p->ops->zone->table_json) || sift_v6_plan_unnest_keys(p) ? NIL :
-		sift_v6_json_qual(rel, ri->clause);
+		q = sift_agg_tests_bool_qual(p, ri->clause);
+	List	   *jq = ri->pseudoconstant || q != NULL || heap_decides(p, ri->clause) || (p->is_table && !p->ops->zone->table_json) || sift_agg_plan_unnest_keys(p) ? NIL :
+		sift_agg_json_qual(rel, ri->clause);
 
 	if (q != NULL && key_column_qual(p, q))
 		p->key_quals = lappend(p->key_quals, ri);
 	if (q != NULL)
-		p->spec.indexqual = list_concat(p->spec.indexqual, sift_v6_conjuncts(q));
+		p->spec.indexqual = list_concat(p->spec.indexqual, sift_agg_conjuncts(q));
 	else if (jq != NIL)
 		p->spec.jsonqual = lappend(p->spec.jsonqual, jq);
 	else if (qual_batch(p, ri))
@@ -539,9 +539,9 @@ compile_clause(AggPlan *p, const SiftAggRel *rel, RestrictInfo *ri)
 }
 
 bool
-sift_v6_compile_quals(AggPlan *p)
+sift_agg_compile_quals(AggPlan *p)
 {
-	const SiftAggRel rel = sift_v6_plan_rel(p);
+	const SiftAggRel rel = sift_agg_plan_rel(p);
 
 	p->spec.marker = NULL;
 	p->batch_quals = NIL;
@@ -549,11 +549,11 @@ sift_v6_compile_quals(AggPlan *p)
 	{
 		if (unsafe_initplan_walker((Node *) ri->clause, p->root))
 			return false;
-		if (sift_v6_unnest_test_ri(p, ri) || sift_v6_marker_take(p, ri))
+		if (sift_agg_unnest_test_ri(p, ri) || sift_agg_marker_take(p, ri))
 			continue;
 		if (p->index != NULL && p->index->indpred != NIL && predicate_implied_by(list_make1(ri->clause), p->index->indpred, false))
 			continue;
-		if (!ri->pseudoconstant && (sift_v6_tid_qual(p, ri) || sift_v6_text_qual(p, ri)))
+		if (!ri->pseudoconstant && (sift_agg_tid_qual(p, ri) || sift_agg_text_qual(p, ri)))
 			continue;
 		if (!compile_clause(p, &rel, ri))
 		{
@@ -562,6 +562,6 @@ sift_v6_compile_quals(AggPlan *p)
 			return false;
 		}
 	}
-	sift_v6_marker_joins(p);
-	return sift_v6_compile_text(p) && !(p->spec.tid_range && p->text != NULL);
+	sift_agg_marker_joins(p);
+	return sift_agg_compile_text(p) && !(p->spec.tid_range && p->text != NULL);
 }

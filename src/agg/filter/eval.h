@@ -1,6 +1,6 @@
 /*
  * agg/filter/eval.h - the clauses of FILTER (WHERE ..) over the vectors of a batch: a clause is a conjunction of column-and-constant predicates (the forms the aggregate scan already takes
- * as quals: a comparison, IN of constants, IS [NOT] NULL, a text LIKE a pattern of no `_` and no `%` inside), and its rows are a bitmap (v6_filter_pivot.h evaluates each distinct clause once for a batch and shares the bitmap among the aggregates).
+ * as quals: a comparison, IN of constants, IS [NOT] NULL, a text LIKE a pattern of no `_` and no `%` inside), and its rows are a bitmap (agg/filter/pivot.h evaluates each distinct clause once for a batch and shares the bitmap among the aggregates).
  *
  * A comparison with a NULL is not true; IS NULL looks at the validity only. A float8 compares as PostgreSQL does (NaN is above every number and equal to itself); a text compares by its bytes, which
  * the planner allows only for a collation whose equality is the bytes'. A pred holds its constant in the form of the column it is for (the integer of an int2, int4, int8, date, timestamp or boolean

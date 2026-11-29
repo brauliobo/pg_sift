@@ -105,7 +105,7 @@ key_datum(const SiftAggRows *r, int k, const SiftVec *v, uint16 row, bool *isnul
 		p = text_at(v, row, &len);
 		return text_datum(p, len, sbuf);
 	}
-	return sift_v6_vec_datum(v, row, r->base_typid[k], c->scale, isnull);
+	return sift_agg_vec_datum(v, row, r->base_typid[k], c->scale, isnull);
 }
 
 static Datum
@@ -145,7 +145,7 @@ one_key(const SiftAggSpec *spec)
 static bool
 rows_wants(SiftAggRows *r, SiftTopKValue value, void *ctx)
 {
-	return r->sort != NULL || sift_v6_topk_run_wants(r->run, value, ctx);
+	return r->sort != NULL || sift_agg_topk_run_wants(r->run, value, ctx);
 }
 
 /* the row of r->values and r->isnull among the best */
@@ -156,7 +156,7 @@ rows_keep(SiftAggRows *r)
 
 	if (r->sort == NULL)
 	{
-		sift_v6_topk_run_put(r->run, r->values, r->isnull);
+		sift_agg_topk_run_put(r->run, r->values, r->isnull);
 		return;
 	}
 	ExecClearTuple(r->in);
@@ -169,11 +169,11 @@ rows_keep(SiftAggRows *r)
 static bool
 rows_worst(const SiftAggRows *r, int item, Datum *value, bool *isnull)
 {
-	return r->sort == NULL && sift_v6_topk_run_worst(r->run, item, value, isnull);
+	return r->sort == NULL && sift_agg_topk_run_worst(r->run, item, value, isnull);
 }
 
 void
-sift_v6_rows_put(SiftAggRows *r, const Datum *values, const bool *isnull, uint64 tid)
+sift_agg_rows_put(SiftAggRows *r, const Datum *values, const bool *isnull, uint64 tid)
 {
 	const DatumCand c = {.r = r,.values = values,.isnull = isnull};
 	const int	nkeys = r->spec->nkeys;
@@ -215,25 +215,25 @@ by_code(const SiftAggSpec *spec)
 }
 
 bool
-sift_v6_rows_code_key(const SiftAggSpec *spec, int k)
+sift_agg_rows_code_key(const SiftAggSpec *spec, int k)
 {
-	return spec->rows && by_code(spec) && sift_v6_col_same(&spec->key[k], &spec->key[spec->topk_item[0].pos]);
+	return spec->rows && by_code(spec) && sift_agg_col_same(&spec->key[k], &spec->key[spec->topk_item[0].pos]);
 }
 
 uint64
-sift_v6_rows_coded_out(const SiftAggRows *r)
+sift_agg_rows_coded_out(const SiftAggRows *r)
 {
 	return r->coded_out;
 }
 
 const SiftF2Bound *
-sift_v6_rows_bound(const SiftAggRows *r)
+sift_agg_rows_bound(const SiftAggRows *r)
 {
 	return r->bounded ? &r->bound : NULL;
 }
 
 uint32
-sift_v6_rows_given_k(const List *count, ExprContext *ec)
+sift_agg_rows_given_k(const List *count, ExprContext *ec)
 {
 	const Node *offset = lsecond(count);
 	bool		limit_null,
@@ -248,7 +248,7 @@ sift_v6_rows_given_k(const List *count, ExprContext *ec)
 }
 
 int64
-sift_v6_offset_value(const Node *offset, ExprContext *ec)
+sift_agg_offset_value(const Node *offset, ExprContext *ec)
 {
 	bool		isnull;
 	int64		n;
@@ -289,7 +289,7 @@ rows_sort_begin(SiftAggRows *r, TupleDesc desc)
 }
 
 SiftAggRows *
-sift_v6_rows_new(MemoryContext cx, const SiftAggSpec *spec)
+sift_agg_rows_new(MemoryContext cx, const SiftAggSpec *spec)
 {
 	SiftAggRows *r = MemoryContextAllocZero(cx, sizeof(SiftAggRows));
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -307,7 +307,7 @@ sift_v6_rows_new(MemoryContext cx, const SiftAggSpec *spec)
 	if (spec->topk > SIFT_TOPK_MAX_K)
 		rows_sort_begin(r, desc);
 	else
-		r->run = sift_v6_topk_run_new(cx, spec, desc);
+		r->run = sift_agg_topk_run_new(cx, spec, desc);
 	r->bounded = key0->derive == 0 && key0->src != SAGG_SRC_DIM && bound_type(key0->typid);
 	r->by_code = by_code(spec);
 	if (r->bounded || r->by_code)
@@ -320,7 +320,7 @@ sift_v6_rows_new(MemoryContext cx, const SiftAggSpec *spec)
 		r->desc = cmptype == SIFT_CMP_GT;
 		r->bound = (SiftF2Bound) {.desc = r->desc,.nulls_first = spec->topk_item[0].nulls_first,.ties = !one_key(spec)};
 	}
-	r->tmp = sift_mem_allocset_create(cx, "sift agg v6 rows");
+	r->tmp = sift_mem_allocset_create(cx, "sift agg rows");
 	MemoryContextSwitchTo(old);
 	return r;
 }
@@ -370,7 +370,7 @@ code_range(const SiftAggRows *r, const SiftVec *k0, uint32 *lo, uint32 *hi)
 }
 
 void
-sift_v6_rows_update(SiftAggRows *r, const SiftBatchSel *bs, SiftVec *const *keyvec, const uint64 *tid)
+sift_agg_rows_update(SiftAggRows *r, const SiftBatchSel *bs, SiftVec *const *keyvec, const uint64 *tid)
 {
 	const SiftAggSpec *spec = r->spec;
 	const SiftVec *k0 = keyvec[spec->topk_item[0].pos];
@@ -432,7 +432,7 @@ put_value(void *ctx, int item, bool *isnull)
 }
 
 void
-sift_v6_rows_put_raw(SiftAggRows *r, const int64 *ival, const char *const *str, const uint32 *slen, const bool *isnull, uint64 tid)
+sift_agg_rows_put_raw(SiftAggRows *r, const int64 *ival, const char *const *str, const uint32 *slen, const bool *isnull, uint64 tid)
 {
 	const SiftAggSpec *spec = r->spec;
 	MemoryContext old = MemoryContextSwitchTo(r->tmp);
@@ -456,20 +456,20 @@ sift_v6_rows_put_raw(SiftAggRows *r, const int64 *ival, const char *const *str, 
 }
 
 void
-sift_v6_rows_finish(SiftAggRows *r)
+sift_agg_rows_finish(SiftAggRows *r)
 {
 	if (r->sort != NULL)
 		tuplesort_performsort(r->sort);
 	else
-		sift_v6_topk_run_finish(r->run);
+		sift_agg_topk_run_finish(r->run);
 }
 
 void
-sift_v6_rows_end(SiftAggRows *r)
+sift_agg_rows_end(SiftAggRows *r)
 {
 	if (r->run != NULL)
 	{
-		sift_v6_topk_run_end(r->run);
+		sift_agg_topk_run_end(r->run);
 		return;
 	}
 	if (r->sort == NULL)
@@ -481,7 +481,7 @@ sift_v6_rows_end(SiftAggRows *r)
 }
 
 SiftAggGroup *
-sift_v6_rows_totals_new(MemoryContext cx, const SiftAggSpec *spec)
+sift_agg_rows_totals_new(MemoryContext cx, const SiftAggSpec *spec)
 {
 	SiftAggSpec *totals = MemoryContextAlloc(cx, sizeof(SiftAggSpec));
 	TupleDesc	desc = CreateTemplateTupleDesc(spec->naggs);
@@ -493,11 +493,11 @@ sift_v6_rows_totals_new(MemoryContext cx, const SiftAggSpec *spec)
 	for (int j = 0; j < spec->naggs; j++)
 		TupleDescInitEntry(desc, j + 1, NULL, spec->agg[j].restype, -1, 0);
 	sift_tupdesc_finalize(desc);
-	return sift_v6_group_new(totals, cx, desc);
+	return sift_agg_group_new(totals, cx, desc);
 }
 
 void
-sift_v6_rows_source(SiftAggRows *r, uint32 source)
+sift_agg_rows_source(SiftAggRows *r, uint32 source)
 {
 	r->source = (uint64) source << SIFT_AGG_ROWS_ADDR_BITS;
 }
@@ -509,7 +509,7 @@ rows_next(SiftAggRows *r)
 	const int	n = r->spec->nkeys + 1;
 
 	if (r->sort == NULL)
-		return sift_v6_topk_run_next(r->run, r->values, r->isnull);
+		return sift_agg_topk_run_next(r->run, r->values, r->isnull);
 	if (!tuplesort_gettupleslot(r->sort, true, false, r->out, NULL))
 		return false;
 	slot_getallattrs(r->out);
@@ -519,7 +519,7 @@ rows_next(SiftAggRows *r)
 }
 
 bool
-sift_v6_rows_next(SiftAggRows *r, uint32 *source, uint64 *tid)
+sift_agg_rows_next(SiftAggRows *r, uint32 *source, uint64 *tid)
 {
 	uint64		addr;
 
@@ -532,17 +532,17 @@ sift_v6_rows_next(SiftAggRows *r, uint32 *source, uint64 *tid)
 }
 
 void
-sift_v6_rows_skip(SiftAggRows *r, int64 n)
+sift_agg_rows_skip(SiftAggRows *r, int64 n)
 {
 	if (r->sort != NULL)
 		tuplesort_skiptuples(r->sort, n, true);
 	else
-		while (n-- > 0 && sift_v6_topk_run_next(r->run, r->values, r->isnull))
+		while (n-- > 0 && sift_agg_topk_run_next(r->run, r->values, r->isnull))
 			CHECK_FOR_INTERRUPTS();
 }
 
 Datum
-sift_v6_rows_key(const SiftAggRows *r, int key, bool *isnull)
+sift_agg_rows_key(const SiftAggRows *r, int key, bool *isnull)
 {
 	*isnull = r->isnull[key];
 	return r->values[key];

@@ -3,7 +3,7 @@
  *
  * The combine is exact and associative for every kind: counts add, integer sums add as 128-bit integers (the sum of a derived numeric as a 192-bit one), a minimum or maximum keeps the better (a float with PostgreSQL's order: every NaN above
  * +Infinity), the argument of arg_max/arg_min keeps the better key, and the count of a COUNT(DISTINCT) is a piece of the count (the groups are disjoint across partitions) that adds. group.c folds
- * the rows of a batch into these states and the partitions of a parallel run combine them with sift_v6_acc_combine: one function for both, so a parallel answer is the serial one.
+ * the rows of a batch into these states and the partitions of a parallel run combine them with sift_agg_acc_combine: one function for both, so a parallel answer is the serial one.
  */
 #ifndef SIFT_AGG_ACC_H
 #define SIFT_AGG_ACC_H
@@ -28,8 +28,8 @@ typedef enum AggAccOp
 	AGGA_COUNT,					/* count(*), count(x): n adds */
 	AGGA_COUNT_PIECE,			/* count(DISTINCT x) of disjoint groups: v0 adds */
 	AGGA_SUM_INT,				/* sum, avg of an integer or a scaled numeric: the 128-bit sum in v0, v1 and the count in n */
-	AGGA_SUM_WIDE,				/* sum, avg of a derived numeric: the 192-bit sum in v0, v1, aux and the count in n (v6_acc_wide.h) */
-	AGGA_SUM_F64,				/* sum, avg of a float: the three bins of v6_fsum.h */
+	AGGA_SUM_WIDE,				/* sum, avg of a derived numeric: the 192-bit sum in v0, v1, aux and the count in n (agg/acc_wide.h) */
+	AGGA_SUM_F64,				/* sum, avg of a float: the three bins of agg/fsum.h */
 	AGGA_SUM_F64_ROW,			/* sift.agg_exact_float: the running double sum, in the order of the rows */
 	AGGA_MIN_INT,
 	AGGA_MAX_INT,
@@ -40,7 +40,7 @@ typedef enum AggAccOp
 } AggAccOp;
 
 static inline double
-v6acc_f64(const AggAcc *a)
+acc_f64(const AggAcc *a)
 {
 	double		d;
 
@@ -49,19 +49,19 @@ v6acc_f64(const AggAcc *a)
 }
 
 static inline void
-v6acc_set_f64(AggAcc *a, double d)
+acc_set_f64(AggAcc *a, double d)
 {
 	memcpy(&a->v0, &d, sizeof(d));
 }
 
 static inline SiftI128
-v6acc_i128(const AggAcc *a)
+acc_i128(const AggAcc *a)
 {
 	return (SiftI128) {a->v0, a->v1};
 }
 
 static inline void
-v6acc_set_i128(AggAcc *a, SiftI128 s)
+acc_set_i128(AggAcc *a, SiftI128 s)
 {
 	a->v0 = s.lo;
 	a->v1 = s.hi;
@@ -69,7 +69,7 @@ v6acc_set_i128(AggAcc *a, SiftI128 s)
 
 /* float8 order: every NaN equals every NaN and is above every number */
 static inline int
-v6acc_f8_cmp(double a, double b)
+acc_f8_cmp(double a, double b)
 {
 	if (isnan(a))
 		return isnan(b) ? 0 : 1;
@@ -77,7 +77,7 @@ v6acc_f8_cmp(double a, double b)
 }
 
 static inline void
-sift_v6_acc_combine(AggAccOp op, AggAcc *d, const AggAcc *s)
+sift_agg_acc_combine(AggAccOp op, AggAcc *d, const AggAcc *s)
 {
 	switch (op)
 	{
@@ -90,25 +90,25 @@ sift_v6_acc_combine(AggAccOp op, AggAcc *d, const AggAcc *s)
 			d->aux |= s->aux;
 			break;
 		case AGGA_SUM_F64:
-			v6fsum_combine(d, s);
+			fsum_combine(d, s);
 			break;
 		case AGGA_SUM_F64_ROW:
-			v6acc_set_f64(d, float8_pl(v6acc_f64(d), v6acc_f64(s)));
+			acc_set_f64(d, float8_pl(acc_f64(d), acc_f64(s)));
 			d->n += s->n;
 			d->aux += s->aux;
 			break;
 		case AGGA_SUM_INT:
 			{
-				SiftI128	x = v6acc_i128(d);
+				SiftI128	x = acc_i128(d);
 
-				sift_i128_add(&x, v6acc_i128(s));
-				v6acc_set_i128(d, x);
+				sift_i128_add(&x, acc_i128(s));
+				acc_set_i128(d, x);
 				d->n += s->n;
 				d->aux += s->aux;
 			}
 			break;
 		case AGGA_SUM_WIDE:
-			v6acc_wide_combine(d, s);
+			acc_wide_combine(d, s);
 			break;
 		case AGGA_MIN_INT:
 		case AGGA_MAX_INT:
@@ -124,7 +124,7 @@ sift_v6_acc_combine(AggAccOp op, AggAcc *d, const AggAcc *s)
 			d->aux += s->aux;
 			if (s->n == 0)
 				break;
-			if (d->n == 0 || (op == AGGA_MIN_F64 ? v6acc_f8_cmp(v6acc_f64(s), v6acc_f64(d)) < 0 : v6acc_f8_cmp(v6acc_f64(s), v6acc_f64(d)) > 0))
+			if (d->n == 0 || (op == AGGA_MIN_F64 ? acc_f8_cmp(acc_f64(s), acc_f64(d)) < 0 : acc_f8_cmp(acc_f64(s), acc_f64(d)) > 0))
 				d->v0 = s->v0;
 			d->n += s->n;
 			break;
@@ -146,7 +146,7 @@ sift_v6_acc_combine(AggAccOp op, AggAcc *d, const AggAcc *s)
 #define AGG_NUMERIC_SIGN_NEG		0x4000	/* the sign word of the wire format of a negative numeric */
 
 static inline int
-sift_v6_i128_digits(SiftI128 v, int scale, bool *neg, int16 *digits, int *weight)
+sift_agg_i128_digits(SiftI128 v, int scale, bool *neg, int16 *digits, int *weight)
 {
 	static const unsigned __int128 pow10[] = {1, 10, 100, 1000};
 	unsigned __int128 u = ((unsigned __int128) (uint64) v.hi << 64) | v.lo;

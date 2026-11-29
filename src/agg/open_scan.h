@@ -10,11 +10,11 @@
 #include "agg/engine.h"
 
 /* A batch of at most cap columns holds every column the statement reads (SiftZoneOps.batch_cols of a format whose scan folds batches) */
-extern bool sift_v6_spec_batch_fits(const SiftAggSpec *spec, int cap);
+extern bool sift_agg_spec_batch_fits(const SiftAggSpec *spec, int cap);
 /* The statement reads plain columns of one relation, so the batches of open() answer it */
-extern bool sift_v6_open_scan_ok(const SiftAggSpec *spec);
+extern bool sift_agg_open_scan_ok(const SiftAggSpec *spec);
 
 /* The groups of the statement from the batches of the source ops opens over the relation of the spec: heap is the table of an index, or the sift_table; index is NULL for a sift_table */
-extern void sift_v6_open_scan_run(const SiftAggSpec *spec, SiftAggGroup *group, const SiftStoreOps *ops, EState *estate, Relation heap, Relation index, SiftAggScanStats *stats);
+extern void sift_agg_open_scan_run(const SiftAggSpec *spec, SiftAggGroup *group, const SiftStoreOps *ops, EState *estate, Relation heap, Relation index, SiftAggScanStats *stats);
 
 #endif							/* SIFT_AGG_OPEN_SCAN_H */

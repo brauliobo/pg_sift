@@ -21,22 +21,22 @@ all_rows(SiftBatchSel *bs, uint16 n)
 static SiftVec *const *
 cell_keys(SiftAggGroup *g, SiftVec *const *keyvec, const SiftBatchSel *bs)
 {
-	return g->gkeys == NULL ? keyvec : sift_v6_genkeys_apply(g->gkeys, bs, keyvec);
+	return g->gkeys == NULL ? keyvec : sift_agg_genkeys_apply(g->gkeys, bs, keyvec);
 }
 
 /* From here the groups of the set are in its group table alone: what the compact table holds moves there, and neither it nor the lock of the first groups is used again */
 void
-v6g_table_only(SiftAggGroup *g, AggSet *set)
+group_table_only(SiftAggGroup *g, AggSet *set)
 {
 	set->ht.lock_at = 0;
-	v6g_compact_flush(g, set);
+	group_compact_flush(g, set);
 	set->cmp_off = true;
 	if (set->ht.count == 0)
-		v6g_presize_set(g, set);
+		group_presize_set(g, set);
 }
 
 bool
-sift_v6_group_takes_cells(const SiftAggGroup *g)
+sift_agg_group_takes_cells(const SiftAggGroup *g)
 {
 	return !g->frozen;
 }
@@ -50,8 +50,8 @@ cells_into_set(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *co
 
 	if (set->nk > 0)
 	{
-		v6g_table_only(g, set);
-		v6g_grouped_slots(g, set, n, keyvec);
+		group_table_only(g, set);
+		group_grouped_slots(g, set, n, keyvec);
 	}
 	else
 		set->plain_row |= g->spec->constant_groups;
@@ -59,19 +59,19 @@ cells_into_set(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *co
 	{
 		const SiftAggCall *a = &g->spec->agg[j];
 		uint16		taken;
-		const uint64 *take = filters ? v6g_filter_take(g, a, bs, &taken) : bs->mask;
+		const uint64 *take = filters ? group_filter_take(g, a, bs, &taken) : bs->mask;
 
 		for (uint16 k = 0; k < n; k++)
 		{
 			const uint16 r = g->sel[k];
 
 			if ((take[r >> 6] >> (r & 63)) & 1)
-				v6g_merge_acc(g, a, set->nk == 0 ? &set->plain[j] : (AggAcc *) (sift_ht_ext(&set->ht, g->slots[k]) + g->off[j]), &acc[r * naggs + j]);
+				group_merge_acc(g, a, set->nk == 0 ? &set->plain[j] : (AggAcc *) (sift_ht_ext(&set->ht, g->slots[k]) + g->off[j]), &acc[r * naggs + j]);
 		}
 	}
 }
 
-/* The cells of bs into every set of keys, or into the one the others are summed from, as the rows of a batch go (v6g_update_set); argvec NULL: the states are those of the FILTER already */
+/* The cells of bs into every set of keys, or into the one the others are summed from, as the rows of a batch go (group_update_set); argvec NULL: the states are those of the FILTER already */
 static void
 cells_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, const AggAcc *acc)
 {
@@ -83,7 +83,7 @@ cells_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, Si
 		return;
 	old = MemoryContextSwitchTo(g->cx);
 	if (argvec != NULL)
-		v6g_filter_eval(g, bs, argvec);
+		group_filter_eval(g, bs, argvec);
 	if (g->spec->nkeys > 0)
 		keyvec = cell_keys(g, keyvec, bs);
 	if (g->fold >= 0 && !g->fold_off)
@@ -94,12 +94,12 @@ cells_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, Si
 	for (int s = 0; s < g->nsets; s++)
 		if (only < 0 || s == only)
 			cells_into_set(g, &g->set[s], bs, keyvec, acc, argvec != NULL);
-	v6g_spill_if_over(g);
+	group_spill_if_over(g);
 	MemoryContextSwitchTo(old);
 }
 
 void
-sift_v6_group_merge_cells(SiftAggGroup *g, SiftVec *const *keyvec, const AggAcc *acc, uint16 n)
+sift_agg_group_merge_cells(SiftAggGroup *g, SiftVec *const *keyvec, const AggAcc *acc, uint16 n)
 {
 	SiftBatchSel bs;
 
@@ -108,13 +108,13 @@ sift_v6_group_merge_cells(SiftAggGroup *g, SiftVec *const *keyvec, const AggAcc 
 }
 
 void
-sift_v6_group_update_cells(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, const AggAcc *acc)
+sift_agg_group_update_cells(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, const AggAcc *acc)
 {
 	cells_update(g, bs, keyvec, argvec, acc);
 }
 
 void
-sift_v6_group_merge_dist(SiftAggGroup *g, int agg, SiftVec *const *keyvec, SiftVec *arg, uint16 n)
+sift_agg_group_merge_dist(SiftAggGroup *g, int agg, SiftVec *const *keyvec, SiftVec *arg, uint16 n)
 {
 	AggSet	   *set = &g->set[0];
 	MemoryContext old = MemoryContextSwitchTo(g->cx);
@@ -126,14 +126,14 @@ sift_v6_group_merge_dist(SiftAggGroup *g, int agg, SiftVec *const *keyvec, SiftV
 	argvec[agg] = arg;
 	if (set->nk > 0)
 	{
-		v6g_table_only(g, set);
-		v6g_grouped_slots(g, set, sift_aggk->mask_to_sel16(g->sel, bs.mask, n), cell_keys(g, keyvec, &bs));
+		group_table_only(g, set);
+		group_grouped_slots(g, set, sift_aggk->mask_to_sel16(g->sel, bs.mask, n), cell_keys(g, keyvec, &bs));
 	}
 	if (set->nk == 0)
-		v6g_dist_plain(g, set, agg, n, bs.mask, argvec);
+		group_dist_plain(g, set, agg, n, bs.mask, argvec);
 	else
-		v6g_dist_group_rows(g, set, agg, argvec, n);
+		group_dist_group_rows(g, set, agg, argvec, n);
 	pfree(argvec);
-	v6g_spill_if_over(g);
+	group_spill_if_over(g);
 	MemoryContextSwitchTo(old);
 }

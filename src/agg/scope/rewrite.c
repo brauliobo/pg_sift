@@ -258,7 +258,7 @@ query_walker(Node *n, ScopeRels *s)
 }
 
 bool
-sift_v6_scope_rewrite(Query *q, bool apply)
+sift_agg_scope_rewrite(Query *q, bool apply)
 {
 	ScopeRels	s = {.apply = apply};
 

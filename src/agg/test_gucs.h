@@ -13,12 +13,12 @@ extern PGDLLIMPORT int sift_search_chunk_sbs;
 extern PGDLLIMPORT int sift_agg_par_min_rows;
 
 #ifdef SIFT_TESTING
-extern void sift_v6_define_test_gucs(void);
-extern void sift_v6_test_wait(void);
-extern void sift_v6_test_item_gate(void);
+extern void sift_agg_define_test_gucs(void);
+extern void sift_agg_test_wait(void);
+extern void sift_agg_test_item_gate(void);
 #else
-#define sift_v6_test_item_gate() ((void) 0)
-#define sift_v6_test_wait() ((void) 0)
+#define sift_agg_test_item_gate() ((void) 0)
+#define sift_agg_test_wait() ((void) 0)
 #endif
 
 #endif							/* SIFT_AGG_TEST_GUCS_H */

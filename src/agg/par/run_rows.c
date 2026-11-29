@@ -18,7 +18,7 @@ sort_key(const SiftAggSpec *sp, int i, ParShape *sh, const int *first)
 {
 	const SiftAggCol *c = &sp->key[i];
 	const SiftAggTopKItem *it = &sp->topk_item[i];
-	const SiftAggClass cls = sift_v6_class(c->typid);
+	const SiftAggClass cls = sift_agg_class(c->typid);
 	Oid			opfamily,
 				opcintype;
 	SiftCmpStrategy cmptype;
@@ -151,7 +151,7 @@ rows_emit(void *arg, const SiftParRowsRow *row)
 		str[j] = (const char *) row->str[j].p;
 		slen[j] = row->str[j].len;
 	}
-	sift_v6_rows_put_raw(p->rows, row->key, str, slen, isnull, sift_pin_win_tid(p->win, (uint32) (row->tid >> ROW_BITS), (uint32) (row->tid & ((1u << ROW_BITS) - 1))));
+	sift_agg_rows_put_raw(p->rows, row->key, str, slen, isnull, sift_pin_win_tid(p->win, (uint32) (row->tid >> ROW_BITS), (uint32) (row->tid & ((1u << ROW_BITS) - 1))));
 }
 
 static void *

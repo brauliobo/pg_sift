@@ -58,13 +58,13 @@ fn_ok(SiftAggElemFn fn)
 }
 
 SiftAggMapPreagg *
-sift_v6_map_preagg_begin(UnRun *u)
+sift_agg_map_preagg_begin(UnRun *u)
 {
 	const SiftAggSpec *spec = u->spec;
 	SiftAggMapPreagg *m;
 	uint64		dims;
 
-	if (u->x->elem.image != 0 || !sift_v6_elem_cells_ok(spec, u->eev, &dims) || !fn_ok(u->x->elem.fn) || (u->x->where != NIL && !u->where_preds))
+	if (u->x->elem.image != 0 || !sift_agg_elem_cells_ok(spec, u->eev, &dims) || !fn_ok(u->x->elem.fn) || (u->x->where != NIL && !u->where_preds))
 		return NULL;
 	m = palloc0(sizeof(SiftAggMapPreagg));
 	*m = (SiftAggMapPreagg) {.u = u,.spec = spec,.dims = dims};
@@ -72,13 +72,13 @@ sift_v6_map_preagg_begin(UnRun *u)
 		m->ev[c] = (SiftVec) {.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * Max(sizeof(SiftStrView), sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0),
 		.valid = palloc0((SIFT_VEC_WORDS + 1) * sizeof(uint64)),.dense = true,.type = u->st[0].etype[c]};
 	m->acc = palloc(SIFT_VEC_LEN * spec->naggs * sizeof(AggAcc));
-	m->pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift v6 map preagg part");
-	m->gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift v6 map preagg granule");
+	m->pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg map preagg part");
+	m->gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg map preagg granule");
 	return m;
 }
 
 void
-sift_v6_map_preagg_end(SiftAggMapPreagg *m)
+sift_agg_map_preagg_end(SiftAggMapPreagg *m)
 {
 	MemoryContextDelete(m->pcx);
 	MemoryContextDelete(m->gcx);
@@ -124,7 +124,7 @@ bind_aggs(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 		else if (d >= 0)
 			meas[j] = MAP_DIM_COUNT(d);
 		else if ((i = find_meas(cd, sift_f2_offer_leaf(o, e->col_leaf[a->arg.slot]))) < 0 ||
-				 (a->kind != SAGG_COUNT && (cd->meas_kind[i] >= SIFT_PMEAS_F4) != (sift_v6_class(a->arg.typid) == SAGG_C_F64)))
+				 (a->kind != SAGG_COUNT && (cd->meas_kind[i] >= SIFT_PMEAS_F4) != (sift_agg_class(a->arg.typid) == SAGG_C_F64)))
 			return false;
 		else
 			meas[j] = i;
@@ -162,7 +162,7 @@ bind_dicts(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, MapBind *pb)
 		if (cd->dim_kind[d] == SIFT_PDIM_DICT32 && pd == NULL)
 			return false;
 		if (pd != NULL)
-			pb->dict[d] = (SiftKeyDict) {.d = {.n = pd->n,.off = pd->off,.bytes = pd->bytes,.part = true},.gen = sift_v6_dict_gen(o->rel, o->desc->part_gen)};
+			pb->dict[d] = (SiftKeyDict) {.d = {.n = pd->n,.off = pd->off,.bytes = pd->bytes,.part = true},.gen = sift_agg_dict_gen(o->rel, o->desc->part_gen)};
 	}
 	return true;
 }
@@ -240,7 +240,7 @@ cell_acc(const SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPrea
 	else if (meas < MAP_ROWS_ONLY)
 		out->n = ((grp->dim_null_mask >> (MAP_DIM_COUNT(0) - meas)) & 1) ? 0 : grp->row_count;
 	else
-		sift_v6_preagg_meas_acc(&m->spec->agg[j], sift_pag_measure(cd, grp, meas), out);
+		sift_agg_preagg_meas_acc(&m->spec->agg[j], sift_pag_measure(cd, grp, meas), out);
 }
 
 /* The n cells in the element columns and the states, through the quals of the element, on to the groups */
@@ -249,7 +249,7 @@ emit_batch(SiftAggMapPreagg *m, uint32 n)
 {
 	memset(m->keep, 0, sizeof(m->keep));
 	if (m->u->eev != NULL)
-		sift_v6_elem_eval(m->u->eev, m->ev, 0, n, NULL, m->keep);
+		sift_agg_elem_eval(m->u->eev, m->ev, 0, n, NULL, m->keep);
 	else
 		for (uint32 i = 0; i < n; i++)
 			m->keep[i >> 6] |= UINT64CONST(1) << (i & 63);
@@ -294,7 +294,7 @@ fold_cells(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGr
 }
 
 bool
-sift_v6_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
+sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 {
 	SiftAggMapPreagg *m = arg;
 	const MapBind *pb = &m->pb;
@@ -303,12 +303,12 @@ sift_v6_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	SiftPreaggGran gran;
 	bool		done = false;
 
-	if (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) || !(o->gd->flags & SIFT_GDESC_HAS_PREAGG) || o->patch != NULL || !sift_v6_group_takes_cells(m->u->pipe->group) ||
+	if (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) || !(o->gd->flags & SIFT_GDESC_HAS_PREAGG) || o->patch != NULL || !sift_agg_group_takes_cells(m->u->pipe->group) ||
 		(m->spec->ext->where != NIL && !o->rows_pass))
 		return false;
 	if (!pb->bound || pb->gen != o->desc->part_gen)
 		bind_part(m, o);
-	if (!pb->usable || !sift_v6_preagg_rows_known(&m->u->vet, o) || sift_preagg_dead_rows(o, dead) != 0)
+	if (!pb->usable || !sift_agg_preagg_rows_known(&m->u->vet, o) || sift_preagg_dead_rows(o, dead) != 0)
 		return false;
 	MemoryContextReset(m->gcx);
 	old = MemoryContextSwitchTo(m->gcx);

@@ -71,10 +71,10 @@ par_keys_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 		return false;
 	for (int i = 0; i < sp->nkeys; i++)
 	{
-		const SiftAggClass cls = sift_v6_class(sp->key[i].typid);
+		const SiftAggClass cls = sift_agg_class(sp->key[i].typid);
 
 		sh->ktext[i] = cls == SAGG_C_TEXT;
-		if (!(sh->ktext[i] || cls == SAGG_C_I32 || cls == SAGG_C_I64) || sift_v6_key_generic(sp, &sp->key[i]) || !par_src_of(sh, sp, first, &sp->key[i], &sh->key_src[i]))
+		if (!(sh->ktext[i] || cls == SAGG_C_I32 || cls == SAGG_C_I64) || sift_agg_key_generic(sp, &sp->key[i]) || !par_src_of(sh, sp, first, &sp->key[i], &sh->key_src[i]))
 			return false;
 	}
 	return true;
@@ -89,7 +89,7 @@ text_result(SiftAggDeriveKind kind)
 bool
 par_src_of(ParShape *sh, const SiftAggSpec *sp, const int *first, const SiftAggCol *c, ParSrc *s)
 {
-	const bool	text = sift_v6_class(c->typid) == SAGG_C_TEXT;
+	const bool	text = sift_agg_class(c->typid) == SAGG_C_TEXT;
 	const SiftAggDerive *d = c->derive > 0 ? &sp->derive[c->derive - 1] : NULL;
 
 	*s = (ParSrc) {.d = d};
@@ -142,7 +142,7 @@ arenas_size(const ParShape *sh, uint32 groups_est, uint64 rows, int nthreads, Pa
 }
 
 bool
-sift_v6_par_wanted(const SiftAggSpec *spec)
+sift_agg_par_wanted(const SiftAggSpec *spec)
 {
 	ParShape	sh;
 	ParSizes	sz;
@@ -274,7 +274,7 @@ static const SiftParOps run_ops = {.feed_slot = op_feed,.release_slot = op_relea
 	.overflow_drain = op_overflow};
 
 SiftAggParScan *
-sift_v6_par_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggRows *rows, SiftAggScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg)
+sift_agg_par_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggRows *rows, SiftAggScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg)
 {
 	SiftAggParScan *p;
 	ParShape	sh;
@@ -299,7 +299,7 @@ sift_v6_par_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggRows *rows, S
 }
 
 SiftPinWin *
-sift_v6_par_window(SiftAggParScan *p)
+sift_agg_par_window(SiftAggParScan *p)
 {
 	return p->win;
 }
@@ -321,7 +321,7 @@ replay_from(SiftAggParScan *p, uint32 first)
 static void
 run_threads(SiftAggParScan *p, int nthreads, const ParSizes *sz, size_t state)
 {
-	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg v6 par");
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg par");
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	const uint32 items = sift_pin_win_items(p->win);
 	const ParKind *kind = p->sh.kind;
@@ -352,12 +352,12 @@ run_threads(SiftAggParScan *p, int nthreads, const ParSizes *sz, size_t state)
 		kind->done(p);
 	for (int t = 0; t < nthreads; t++)
 		p->stats->rows += p->w[t].rows * (done && p->npending == 0);
-	elog(DEBUG1, "sift agg v6: %u granules on %d threads, %s", items, nthreads, done && p->npending == 0 ? "folded by the threads" : "replayed by the scan");
+	elog(DEBUG1, "sift agg: %u granules on %d threads, %s", items, nthreads, done && p->npending == 0 ? "folded by the threads" : "replayed by the scan");
 	MemoryContextDelete(cx);
 }
 
 void
-sift_v6_par_end(SiftAggParScan *p)
+sift_agg_par_end(SiftAggParScan *p)
 {
 	const uint32 items = sift_pin_win_items(p->win);
 	const int	nthreads = Min(sift_par_pool_threads(), (int) Max(items, 1));
@@ -371,7 +371,7 @@ sift_v6_par_end(SiftAggParScan *p)
 		else if ((!p->sh.kind->merges && (p->stats->rows > 0 || p->stats->grans_preagg > 0 || sift_pin_win_refused(p->win) > 0)) || nthreads < 2 || items < SIFT_PAR_ITEMS_MIN ||
 				 !arenas_size(&p->sh, p->spec->groups_est, sift_pin_win_rows(p->win), nthreads, &sz, &state))
 		{
-			elog(DEBUG1, "sift agg v6: %u granules replayed by the scan (%u refused, %lu rows read)", items, sift_pin_win_refused(p->win), (unsigned long) p->stats->rows);
+			elog(DEBUG1, "sift agg: %u granules replayed by the scan (%u refused, %lu rows read)", items, sift_pin_win_refused(p->win), (unsigned long) p->stats->rows);
 			replay_from(p, 0);
 		}
 		else

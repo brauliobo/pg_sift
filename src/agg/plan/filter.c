@@ -17,13 +17,13 @@
 #include "agg/qual/qual.h"
 #include "agg/unnest/jsonb.h"
 
-/* the presence column `doc ? 'k'` reads, or e is (sift_v6_plan_json_test made it one); InvalidAttrNumber: neither */
+/* the presence column `doc ? 'k'` reads, or e is (sift_agg_plan_json_test made it one); InvalidAttrNumber: neither */
 static int
 presence_of(const AggPlan *p, const Expr *e)
 {
-	const SiftAggRel rel = sift_v6_plan_rel(p);
+	const SiftAggRel rel = sift_agg_plan_rel(p);
 
-	return IsA(e, Var) && sift_v6_vatt_is_presence(((const Var *) e)->varattno) ? ((const Var *) e)->varattno : sift_v6_json_presence(&rel, e);
+	return IsA(e, Var) && sift_agg_vatt_is_presence(((const Var *) e)->varattno) ? ((const Var *) e)->varattno : sift_agg_json_presence(&rel, e);
 }
 
 /*
@@ -40,7 +40,7 @@ presence_qual(AggPlan *p, Expr *c)
 
 	if (attno == InvalidAttrNumber)
 		return NULL;
-	return sift_v6_index_qual(p, make_opclause(BooleanEqualOperator, BOOLOID, false, (Expr *) v, (Expr *) makeBoolConst(has, false), InvalidOid, InvalidOid));
+	return sift_agg_index_qual(p, make_opclause(BooleanEqualOperator, BOOLOID, false, (Expr *) v, (Expr *) makeBoolConst(has, false), InvalidOid, InvalidOid));
 }
 
 /* a conjunct of a FILTER: over the columns of the element, as a qual of the rows of the scan; any other over the columns of the index */
@@ -48,11 +48,11 @@ static Expr *
 filter_qual(AggPlan *p, Expr *c)
 {
 	const bool	on_elem = p->elem_rel != NULL && bms_is_member(p->elem_rel->relid, pull_varnos(p->root, (Node *) c));
-	Expr	   *q = on_elem ? sift_v6_unnest_elem_qual(p, (Node *) c) : NULL;
+	Expr	   *q = on_elem ? sift_agg_unnest_elem_qual(p, (Node *) c) : NULL;
 
 	if (q != NULL || on_elem)
 		return q;
-	return (q = presence_qual(p, c)) != NULL ? q : sift_v6_index_qual(p, sift_v6_plan_json_test(p, c, false));
+	return (q = presence_qual(p, c)) != NULL ? q : sift_agg_index_qual(p, sift_agg_plan_json_test(p, c, false));
 }
 
 /* a boolean column, or NOT of one, as its comparison with true or false: the forms the quals of a scan take (a NULL passes neither) */
@@ -63,7 +63,7 @@ bool_compare(AggPlan *p, Expr *c)
 	Expr	   *arg = negated ? get_notclausearg(c) : c;
 
 	if (exprType((Node *) arg) == BOOLOID && !IsA(arg, Var))
-		arg = sift_v6_plan_json_vars(p, arg, true);
+		arg = sift_agg_plan_json_vars(p, arg, true);
 	if (!IsA(arg, Var) || ((const Var *) arg)->vartype != BOOLOID)
 		return c;
 	return make_opclause(BooleanEqualOperator, BOOLOID, false, arg, (Expr *) makeBoolConst(!negated, false), InvalidOid, InvalidOid);
@@ -89,7 +89,7 @@ truth_compare(Expr *c)
 		return c;
 	x = IsA(linitial(op->args), Const) ? lsecond(op->args) : linitial(op->args);
 	k = x == linitial(op->args) ? lsecond(op->args) : linitial(op->args);
-	if (!IsA(x, Var) || ((Var *) x)->varattno <= 0 || sift_v6_vatt_is_json(((Var *) x)->varattno) || !IsA(k, Const) || ((Const *) k)->constisnull)
+	if (!IsA(x, Var) || ((Var *) x)->varattno <= 0 || sift_agg_vatt_is_json(((Var *) x)->varattno) || !IsA(k, Const) || ((Const *) k)->constisnull)
 		return c;
 	test = has ? (Expr *) op : make_opclause(negator, BOOLOID, false, linitial(op->args), lsecond(op->args), InvalidOid, op->inputcollid);
 	if (!has)
@@ -148,10 +148,10 @@ truth_distribute(Expr *c)
 static Expr *
 members_qual(AggPlan *p, Expr *c)
 {
-	const SiftAggRel rel = sift_v6_plan_rel(p);
+	const SiftAggRel rel = sift_agg_plan_rel(p);
 	Expr	   *rest;
-	List	   *quals = sift_v6_tests_contains_quals(p, c, &rest);
-	List	   *tests = quals != NIL && rest != NULL ? sift_v6_contains_quals(&rel, rest) : NIL;
+	List	   *quals = sift_agg_tests_contains_quals(p, c, &rest);
+	List	   *tests = quals != NIL && rest != NULL ? sift_agg_contains_quals(&rel, rest) : NIL;
 
 	if (quals == NIL || (rest != NULL && tests == NIL))
 		return NULL;
@@ -171,7 +171,7 @@ static Expr *
 conjunct_qual(AggPlan *p, Expr *conjunct)
 {
 	Expr	   *c = truth_compare(bool_compare(p, conjunct));
-	Expr	   *q = sift_v6_unnest_test_qual(p, (Node *) c);
+	Expr	   *q = sift_agg_unnest_test_qual(p, (Node *) c);
 
 	if (q != NULL || (q = members_qual(p, c)) != NULL)
 		return q;
@@ -179,7 +179,7 @@ conjunct_qual(AggPlan *p, Expr *conjunct)
 }
 
 Expr *
-sift_v6_tests_bool_qual(AggPlan *p, Expr *clause)
+sift_agg_tests_bool_qual(AggPlan *p, Expr *clause)
 {
 	Expr	   *c = p->tests == NIL ? NULL : truth_distribute(clause);
 	Expr	   *q;
@@ -200,9 +200,9 @@ derived_qual(AggPlan *p, Expr *e)
 	BooleanTest *bt;
 	int			i = 0;
 
-	if (exprType((Node *) e) != BOOLOID || !sift_v6_pg_derived_col(p, e, false, &col))
+	if (exprType((Node *) e) != BOOLOID || !sift_agg_pg_derived_col(p, e, false, &col))
 		return NULL;
-	while (i < p->spec.nfcols && !sift_v6_col_same(&p->spec.fcol[i], &col))
+	while (i < p->spec.nfcols && !sift_agg_col_same(&p->spec.fcol[i], &col))
 		i++;
 	if (i == p->spec.nfcols && p->spec.nfcols == SIFT_AGG_MAX_FCOLS)
 		return NULL;
@@ -217,7 +217,7 @@ derived_qual(AggPlan *p, Expr *e)
 static bool
 raising_read(Node *n, void *context)
 {
-	return n != NULL && ((IsA(n, Var) && sift_v6_vatt_raises(((const Var *) n)->varattno)) || expression_tree_walker(n, raising_read, context));
+	return n != NULL && ((IsA(n, Var) && sift_agg_vatt_raises(((const Var *) n)->varattno)) || expression_tree_walker(n, raising_read, context));
 }
 
 /* the conjunct may raise for a row an earlier conjunct drops: a function that is not leakproof reads a column, or a column whose conversion raises */
@@ -238,13 +238,13 @@ native_filter_quals(AggPlan *p, Expr *filter)
 	Expr	   *whole;
 
 	p->in_filter = true;
-	whole = is_andclause(filter) || is_orclause(filter) ? sift_v6_index_qual(p, filter) : NULL;
+	whole = is_andclause(filter) || is_orclause(filter) ? sift_agg_index_qual(p, filter) : NULL;
 	if (whole != NULL)
 	{
 		p->in_filter = false;
 		return list_make1(whole);
 	}
-	foreach_ptr(Expr, conjunct, sift_v6_conjuncts(filter))
+	foreach_ptr(Expr, conjunct, sift_agg_conjuncts(filter))
 	{
 		Expr	   *q = conjunct_qual(p, conjunct);
 
@@ -256,7 +256,7 @@ native_filter_quals(AggPlan *p, Expr *filter)
 			quals = NIL;
 			break;
 		}
-		quals = list_concat(quals, sift_v6_conjuncts(q));
+		quals = list_concat(quals, sift_agg_conjuncts(q));
 	}
 	p->in_filter = false;
 	return quals;
@@ -264,7 +264,7 @@ native_filter_quals(AggPlan *p, Expr *filter)
 
 /* FILTER (WHERE ..): a conjunction of the quals of a scan, over the columns of the index; the same clause of two aggregates is one clause (at most 64 of them: a bit of the mask of a row each) */
 bool
-sift_v6_compile_filter(AggPlan *p, Expr *filter, int *fclause)
+sift_agg_compile_filter(AggPlan *p, Expr *filter, int *fclause)
 {
 	List	   *quals;
 	Expr	   *q;
@@ -272,16 +272,16 @@ sift_v6_compile_filter(AggPlan *p, Expr *filter, int *fclause)
 	SiftBytes	canon;
 	int			id;
 
-	if (!sift_v6_placeholder_values(p, (Node *) filter, (Node **) &filter))
+	if (!sift_agg_placeholder_values(p, (Node *) filter, (Node **) &filter))
 		return false;
-	filter = sift_v6_plan_json_test(p, filter, false);
+	filter = sift_agg_plan_json_test(p, filter, false);
 	quals = native_filter_quals(p, filter);
 	sift_bytes_init(&canon, CurrentMemoryContext);
-	if (quals == NIL || !sift_v6_clause_make_params(CurrentMemoryContext, quals, &p->spec, clause, &canon))
+	if (quals == NIL || !sift_agg_clause_make_params(CurrentMemoryContext, quals, &p->spec, clause, &canon))
 	{
 		sift_bytes_init(&canon, CurrentMemoryContext);
 		quals = (q = derived_qual(p, filter)) != NULL ? list_make1(q) : NIL;
-		if (quals == NIL || !sift_v6_clause_make_params(CurrentMemoryContext, quals, &p->spec, clause, &canon))
+		if (quals == NIL || !sift_agg_clause_make_params(CurrentMemoryContext, quals, &p->spec, clause, &canon))
 			return false;
 	}
 	if ((id = sift_freg_add(p->freg, canon.buf, canon.len)) < 0)

@@ -71,7 +71,7 @@ pg_pairs(UnRun *u, int k)
 
 	for (int c = 0; c < nin; c++)
 		in[c] = u->out[u->pgslot[k][c]];
-	sift_v6_pgexpr_derive(u->pg[k], in, &u->obs, &u->pgout[k]);
+	sift_agg_pgexpr_derive(u->pg[k], in, &u->obs, &u->pgout[k]);
 	u->out[u->ncols + u->nel + k] = &u->pgout[k].vec;
 }
 
@@ -114,7 +114,7 @@ sift_v1_unnest_run_pairs(UnRun *u, uint32 m)
 	if (u->row_slot >= 0)
 		row_numbers(u, m);
 	if (bs->n_active > 0)
-		sift_v6_pipe_run(u->pipe, u->out, bs);
+		sift_agg_pipe_run(u->pipe, u->out, bs);
 }
 
 void
@@ -133,7 +133,7 @@ sift_v1_unnest_emit_cells(UnRun *u, const SiftVec *ev, const uint64 *keep, const
 	bs->all_active = bs->n_active == m;
 	derive_pairs(u, m);
 	if (bs->n_active > 0)
-		sift_v6_pipe_cells(u->pipe, u->out, bs, acc);
+		sift_agg_pipe_cells(u->pipe, u->out, bs, acc);
 }
 
 void
@@ -195,8 +195,8 @@ reach_late(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *c
 
 	if (bs->n_active == 0)
 		return;
-	sift_v6_late_probe_check(lp->u->probe, lp->u->econtext, lp->member, lp->err);
-	sift_v6_group_update(lp->u->pipe->group, bs, keyvec, argvec);
+	sift_agg_late_probe_check(lp->u->probe, lp->u->econtext, lp->member, lp->err);
+	sift_agg_group_update(lp->u->pipe->group, bs, keyvec, argvec);
 }
 
 /* the pair of a member whose cast raised: decided when it reaches the groups, gone with it when a join drops it */
@@ -258,7 +258,7 @@ sift_v1_unnest_heap_open(UnRun *u, Relation heap)
 
 	u->estate = CreateExecutorState();
 	old = MemoryContextSwitchTo(u->estate->es_query_cxt);
-	u->econtext = sift_v6_exec_context(u->spec);
+	u->econtext = sift_agg_exec_context(u->spec);
 	MemoryContextSwitchTo(old);
 	u->heap_slot = MakeSingleTupleTableSlot(RelationGetDescr(heap), &TTSOpsVirtual);
 	u->heap_slot->tts_tableOid = RelationGetRelid(heap);
@@ -339,7 +339,7 @@ sift_v1_unnest_heap_elems(UnRun *u, int s, SiftVec *ev, ErrorData **err)
 
 	if (isnull)
 		return 0;
-	return st->rec != NULL ? sift_v6_recfn_call(st->rec, d, u->bcx, ev, err) : array_elems(u, st, d, ev);
+	return st->rec != NULL ? sift_agg_recfn_call(st->rec, d, u->bcx, ev, err) : array_elems(u, st, d, ev);
 }
 
 /* the row of an EXISTS whose function raised: one pair with no element, which raises the error when it reaches the test (agg/pipe.h) */
@@ -371,7 +371,7 @@ sift_v1_unnest_emit_loaded_row(UnRun *u, uint32 row)
 		emit_late_row(u, ev, row, err);
 	else
 	{
-		keep = sift_v6_late_keep(u->probe, u->eev, u->st[0].rec, u->econtext, u->bcx, ev, nel, &late);
+		keep = sift_agg_late_keep(u->probe, u->eev, u->st[0].rec, u->econtext, u->bcx, ev, nel, &late);
 		sift_v1_unnest_emit_row(u, u->fv, ev, keep, nel, row, late);
 	}
 	MemoryContextSwitchTo(old);

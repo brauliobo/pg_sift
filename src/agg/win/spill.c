@@ -1,8 +1,8 @@
 /*
- * agg/win/spill.c - the sorted spill of a partition of v6_win_spill.h.
+ * agg/win/spill.c - the sorted spill of a partition of agg/win/spill.h.
  *
  * A row is a tuple of: for each order key its state (NULL first or last, a NaN before or after the values, as the key says) and its value (an int8, a float8 or the bytes of the cell, whose
- * order is the order of the cell), the number the row came in and the bytes of the row. The sort gives the rows as sort_rows() of v6_win_partsort.c does.
+ * order is the order of the cell), the number the row came in and the bytes of the row. The sort gives the rows as sort_rows() of agg/win/partsort.c does.
  */
 #include "postgres.h"
 

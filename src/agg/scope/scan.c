@@ -31,7 +31,7 @@ typedef struct ScopeScanState
 {
 	CustomScanState css;
 	ScopeSpec  *spec;
-	SiftAggSpec *v6;
+	SiftAggSpec *scan_spec;
 	const SiftStoreOps *ops;
 	Relation	rel;			/* the index of the facts */
 	Relation	heap;
@@ -61,9 +61,9 @@ scan_begin(CustomScanState *node, EState *estate, int eflags)
 	ScopeScanState *st = (ScopeScanState *) node;
 	CustomScan *cs = (CustomScan *) node->ss.ps.plan;
 
-	st->spec = sift_v6_scope_spec_unpack(linitial(cs->custom_private));
-	st->v6 = sift_v6_spec_unpack(lsecond(cs->custom_private), estate->es_param_list_info);
-	sift_v6_exec_begin(st->v6, &node->ss.ps);
+	st->spec = sift_agg_scope_spec_unpack(linitial(cs->custom_private));
+	st->scan_spec = sift_agg_spec_unpack(lsecond(cs->custom_private), estate->es_param_list_info);
+	sift_agg_exec_begin(st->scan_spec, &node->ss.ps);
 	st->open = floatVal(linitial(lthird(cs->custom_private)));
 	st->body = floatVal(lsecond(lthird(cs->custom_private)));
 	st->out = floatVal(lthird(lthird(cs->custom_private)));
@@ -75,7 +75,7 @@ scan_begin(CustomScanState *node, EState *estate, int eflags)
 	st->heap = table_open(st->rel->rd_index->indrelid, AccessShareLock);
 	st->key = ExecInitExpr(linitial(cs->custom_exprs), &node->ss.ps);
 	st->key_type = st->spec->key_array ? get_element_type(exprType(linitial(cs->custom_exprs))) : exprType(linitial(cs->custom_exprs));
-	sift_v6_qual_scankeys(&node->ss.ps, st->v6->jsonqual, st->rel, st->v6->indexqual, &st->keys, &st->nkeys, &st->rtkeys, &st->nrt);
+	sift_agg_qual_scankeys(&node->ss.ps, st->scan_spec->jsonqual, st->rel, st->scan_spec->indexqual, &st->keys, &st->nkeys, &st->rtkeys, &st->nrt);
 }
 
 /* The keys of the run: the one key, or the distinct elements of the array that are not NULL (none for a NULL key) */
@@ -172,7 +172,7 @@ static void
 scan_members(ScopeScanState *st, EState *estate, ScanKey keys, ArrayType *members, const struct SiftScopeRouter *router)
 {
 	keys[st->nkeys] = (ScanKeyData) {.sk_flags = SK_SEARCHARRAY,.sk_attno = st->spec->member_col,.sk_strategy = BTEqualStrategyNumber,.sk_argument = PointerGetDatum(members)};
-	st->ops->zone->scan_run(st->v6, st->group, st->heap, st->rel, keys, st->nkeys + 1, estate->es_snapshot, NULL, 0, router, &st->stats, NULL, NULL, NULL);
+	st->ops->zone->scan_run(st->scan_spec, st->group, st->heap, st->rel, keys, st->nkeys + 1, estate->es_snapshot, NULL, 0, router, &st->stats, NULL, NULL, NULL);
 }
 
 /* The price of the join, the child: the planner's for the pairs it expected, which grows with the pairs the members of the keys have */
@@ -201,12 +201,12 @@ scan_run(ScopeScanState *st, EState *estate)
 	uint32		passes;
 
 	st->started = true;
-	sift_v6_source_enter(st->rel, false, estate->es_snapshot);
+	sift_agg_source_enter(st->rel, false, estate->es_snapshot);
 	if (st->nrt > 0)
 		ExecIndexEvalRuntimeKeys(st->css.ss.ps.ps_ExprContext, st->rtkeys, st->nrt);
-	st->gcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg v6 scope groups");
+	st->gcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg scope groups");
 	memcpy(keys, st->keys, st->nkeys * sizeof(ScanKeyData));
-	st->group = sift_v6_group_new(st->v6, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
+	st->group = sift_agg_group_new(st->scan_spec, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
 	scope_keys = run_keys(st, &n);
 	st->nscope_keys = n;
 	MemoryContextSwitchTo(st->gcx);
@@ -218,7 +218,7 @@ scan_run(ScopeScanState *st, EState *estate)
 		for (uint32 p = 1; p <= passes; p++)
 			scan_members(st, estate, keys, pass_members(st, &m, p), st->router);
 	MemoryContextSwitchTo(estate->es_query_cxt);
-	sift_v6_group_finish(st->group);
+	sift_agg_group_finish(st->group);
 	MemoryContextSwitchTo(old);
 }
 
@@ -230,7 +230,7 @@ scan_next(ScanState *ss)
 
 	ExecClearTuple(slot);
 	MemoryContextSwitchTo(ss->ps.ps_ExprContext->ecxt_per_tuple_memory);
-	if (!sift_v6_group_next(st->group, slot->tts_values, slot->tts_isnull))
+	if (!sift_agg_group_next(st->group, slot->tts_values, slot->tts_isnull))
 		return NULL;
 	return ExecStoreVirtualTuple(slot);
 }
@@ -269,7 +269,7 @@ static void
 scan_reset(ScopeScanState *st)
 {
 	if (st->group != NULL)
-		sift_v6_group_free(st->group);
+		sift_agg_group_free(st->group);
 	if (st->gcx != NULL)
 		MemoryContextDelete(st->gcx);
 	st->gcx = NULL;
@@ -316,7 +316,7 @@ scan_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	const ScopeShow show = {st->rel, st->spec, linitial(((CustomScan *) node->ss.ps.plan)->custom_exprs), st->started ? st->nscope_keys : -1, st->fallback};
 
 	ExplainPropertyText("Index", RelationGetRelationName(st->rel), es);
-	sift_v6_scope_show(&show, &node->ss.ps, ancestors, es);
+	sift_agg_scope_show(&show, &node->ss.ps, ancestors, es);
 	ExplainPropertyText("Scope Read", st->fallback != NULL ? "join" : "scan of the facts (the members of the key)", es);
 	if (!st->started || st->fallback != NULL)
 		return;
@@ -348,4 +348,4 @@ scan_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_v6_scope_scan_methods = {"Sift Scope Scan", scan_create_state};
+const CustomScanMethods sift_agg_scope_scan_methods = {"Sift Scope Scan", scan_create_state};

@@ -67,13 +67,13 @@ static bool
 has_late_column(const SiftAggXElem *e)
 {
 	for (int c = 0; c < e->ncols; c++)
-		if (sift_v6_elem_late(e, c))
+		if (sift_agg_elem_late(e, c))
 			return true;
 	return false;
 }
 
 List *
-sift_v6_late_probe_plan(const AggPlan *p)
+sift_agg_late_probe_plan(const AggPlan *p)
 {
 	List	   *items = NIL;
 	List	   *item;
@@ -82,7 +82,7 @@ sift_v6_late_probe_plan(const AggPlan *p)
 		return NIL;
 	if (p->elem_rel == NULL || p->xseed->ndims > 0)
 		return list_make1(always());
-	foreach_ptr(Expr, key, sift_v6_group_exprs_of(p->root))
+	foreach_ptr(Expr, key, sift_agg_group_exprs_of(p->root))
 		if ((item = item_of(p, (Expr *) makeBoolConst(true, false), list_make1(key))) != NIL)
 			items = lappend(items, item);
 	foreach_ptr(Node, n, pull_var_clause((Node *) list_make2(p->out->reltarget->exprs, p->root->parse->havingQual), PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS))
@@ -101,12 +101,12 @@ sift_v6_late_probe_plan(const AggPlan *p)
 }
 
 List *
-sift_v6_late_where_plan(const AggPlan *p)
+sift_agg_late_where_plan(const AggPlan *p)
 {
 	ToExec		t = {.fact = p->rel->relid,.elem = p->elem_rel->relid};
 	List	   *where = NIL;
 
-	foreach_node(RestrictInfo, ri, sift_v6_quals_in_order(p->root, p->elem_rel->baserestrictinfo))
+	foreach_node(RestrictInfo, ri, sift_agg_quals_in_order(p->root, p->elem_rel->baserestrictinfo))
 		where = lappend(where, to_exec((Node *) ri->clause, &t));
 	SIFT_INVARIANT(!t.foreign, "the quals of the element the scan decides read the element alone");
 	return where;
@@ -129,7 +129,7 @@ struct SiftAggLateProbe
 };
 
 SiftAggLateProbe *
-sift_v6_late_probe_open(const List *items, const List *where, EState *estate, const SiftAggRecFn *rec)
+sift_agg_late_probe_open(const List *items, const List *where, EState *estate, const SiftAggRecFn *rec)
 {
 	MemoryContext old = MemoryContextSwitchTo(estate->es_query_cxt);
 	SiftAggLateProbe *lp = palloc0(sizeof(SiftAggLateProbe));
@@ -173,7 +173,7 @@ member_slot(SiftAggLateProbe *lp, uint32 k)
 }
 
 void
-sift_v6_late_probe_check(SiftAggLateProbe *lp, ExprContext *econtext, uint32 k, ErrorData *err)
+sift_agg_late_probe_check(SiftAggLateProbe *lp, ExprContext *econtext, uint32 k, ErrorData *err)
 {
 	econtext->ecxt_innertuple = member_slot(lp, k);
 	for (int i = 0; i < lp->nitems; i++)
@@ -191,23 +191,23 @@ sift_v6_late_probe_check(SiftAggLateProbe *lp, ExprContext *econtext, uint32 k, 
 }
 
 uint64 *
-sift_v6_late_keep(SiftAggLateProbe *lp, SiftAggElemEval *ee, SiftAggRecFn *rec, ExprContext *econtext, MemoryContext cx, SiftVec *ev, uint32 nel, ErrorData ***late)
+sift_agg_late_keep(SiftAggLateProbe *lp, SiftAggElemEval *ee, SiftAggRecFn *rec, ExprContext *econtext, MemoryContext cx, SiftVec *ev, uint32 nel, ErrorData ***late)
 {
 	const bool	where = lp != NULL && lp->where != NULL;
 	uint64	   *keep = NULL;
 
 	*late = rec != NULL ? palloc0_array(ErrorData *, Max(nel, 1)) : NULL;
 	if (where)
-		sift_v6_recfn_values(rec, NULL, cx, ev, nel, *late);
+		sift_agg_recfn_values(rec, NULL, cx, ev, nel, *late);
 	if (ee != NULL && nel > 0)
 	{
 		keep = palloc0(((nel + 63) / 64 + 1) * sizeof(uint64));
-		sift_v6_elem_eval(ee, ev, 0, nel, NULL, keep);
+		sift_agg_elem_eval(ee, ev, 0, nel, NULL, keep);
 	}
 	if (!where)
 	{
 		if (rec != NULL)
-			sift_v6_recfn_values(rec, keep, cx, ev, nel, *late);
+			sift_agg_recfn_values(rec, keep, cx, ev, nel, *late);
 		return keep;
 	}
 	for (uint32 k = 0; k < nel; k++)

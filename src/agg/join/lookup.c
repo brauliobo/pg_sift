@@ -17,7 +17,7 @@
 #include "core/memtrack.h"
 
 void
-sift_v6_lookup_mark(const SiftStarDim *d, const uint32 *dim_row, uint32 n)
+sift_agg_lookup_mark(const SiftStarDim *d, const uint32 *dim_row, uint32 n)
 {
 	for (uint32 i = 0; i < n; i++)
 		if (dim_row[i] != 0)
@@ -34,7 +34,7 @@ sift_v6_lookup_mark(const SiftStarDim *d, const uint32 *dim_row, uint32 n)
 }
 
 uint32
-sift_v6_lookup_unmatched(const SiftStarDim *d, uint32 *next, uint32 *dim_row, uint32 cap)
+sift_agg_lookup_unmatched(const SiftStarDim *d, uint32 *next, uint32 *dim_row, uint32 cap)
 {
 	uint32		n = 0;
 
@@ -69,13 +69,13 @@ columns_of(List *quals)
 }
 
 bool
-sift_v6_resid_has(const SiftAggResid *r, int dim)
+sift_agg_resid_has(const SiftAggResid *r, int dim)
 {
 	return r != NULL && r->qual[1 + dim] != NULL;
 }
 
 SiftAggResid *
-sift_v6_resid_new(MemoryContext cx, const SiftAggExt *x)
+sift_agg_resid_new(MemoryContext cx, const SiftAggExt *x)
 {
 	SiftAggResid *r;
 	MemoryContext old;
@@ -115,7 +115,7 @@ sift_v6_resid_new(MemoryContext cx, const SiftAggExt *x)
 }
 
 void
-sift_v6_resid_free(SiftAggResid *r)
+sift_agg_resid_free(SiftAggResid *r)
 {
 	if (r == NULL)
 		return;
@@ -124,7 +124,7 @@ sift_v6_resid_free(SiftAggResid *r)
 }
 
 void
-sift_v6_resid_filter(SiftAggResid *r, int dim, const SiftVec *const *cols, SiftBatchSel *bs)
+sift_agg_resid_filter(SiftAggResid *r, int dim, const SiftVec *const *cols, SiftBatchSel *bs)
 {
 	ExprState  *qual = r->qual[1 + dim];
 	const Bitmapset *used = r->used[1 + dim];
@@ -143,7 +143,7 @@ sift_v6_resid_filter(SiftAggResid *r, int dim, const SiftVec *const *cols, SiftB
 			memset(r->slot->tts_isnull, true, r->ncols * sizeof(bool));
 			while ((i = bms_next_member(used, i)) >= 0)
 			{
-				r->slot->tts_values[i] = sift_v6_vec_datum(cols[i], (uint16) row, r->col[i].typid, r->col[i].scale, &r->slot->tts_isnull[i]);
+				r->slot->tts_values[i] = sift_agg_vec_datum(cols[i], (uint16) row, r->col[i].typid, r->col[i].scale, &r->slot->tts_isnull[i]);
 			}
 			ExecStoreVirtualTuple(r->slot);
 			keep = ExecQual(qual, r->econtext);
@@ -260,7 +260,7 @@ pay_found(const SiftAggSharedDim *e, const SiftStarShape *sh, const List *pay, i
 }
 
 SiftAggSharedDim *
-sift_v6_shared_dim_open(const PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh, SiftStarDim *dim, bool *hit)
+sift_agg_shared_dim_open(const PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh, SiftStarDim *dim, bool *hit)
 {
 	const Scan *scan = (const Scan *) ps->plan;
 	EState	   *estate = ps->state;
@@ -289,7 +289,7 @@ sift_v6_shared_dim_open(const PlanState *ps, const SiftAggXDim *xd, const SiftSt
 			*hit = true;
 			return NULL;
 		}
-	cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg v6 shared dimension");
+	cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg shared dimension");
 	h = MemoryContextAllocZero(cx, sizeof(SiftAggSharedDim));
 	h->estate = estate;
 	h->relid = relid;
@@ -308,20 +308,20 @@ sift_v6_shared_dim_open(const PlanState *ps, const SiftAggXDim *xd, const SiftSt
 }
 
 MemoryContext
-sift_v6_shared_dim_cx(const SiftAggSharedDim *h)
+sift_agg_shared_dim_cx(const SiftAggSharedDim *h)
 {
 	return h->cx;
 }
 
 void
-sift_v6_shared_dim_publish(SiftAggSharedDim *h, const SiftStarDim *dim)
+sift_agg_shared_dim_publish(SiftAggSharedDim *h, const SiftStarDim *dim)
 {
 	h->dim = *dim;
 	h->ready = true;
 }
 
 void
-sift_v6_shared_dim_abort(SiftAggSharedDim *h)
+sift_agg_shared_dim_abort(SiftAggSharedDim *h)
 {
 	MemoryContextDelete(h->cx);
 }
@@ -354,7 +354,7 @@ lookup_reads(PlanState *ps, LookupReads *r)
 }
 
 void
-sift_v6_explain_lookup_reads(List *dims, ExplainState *es)
+sift_agg_explain_lookup_reads(List *dims, ExplainState *es)
 {
 	LookupReads r = {0};
 	SiftExplainLine ln;

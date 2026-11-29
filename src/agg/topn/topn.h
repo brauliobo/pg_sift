@@ -2,7 +2,7 @@
  * agg/topn/topn.h - ORDER BY k0 [, k1 ..] LIMIT n OFFSET m of one table over the sorted parts of an index of format major 2, as a Sift Top-N node (UPPERREL_ORDERED): the tournament of
  * agg/topn/tourn.h reads the units whose zones can hold a better row first and stops when none can. The node gives the best offset + n rows in order (with WITH TIES, every row that ties
  * the last) and keeps the pathkeys of the sort, so that the Limit above it takes the offset and the rows; it reads nothing the query's WHERE clauses do not pass (compiled by
- * v6_vexpr.h) and is not chosen under row security or, of an index, for a key the order of whose int64 is not the order of the type (a sift_table sorts the rows it fetches with the comparator and the collation of the query, so it takes uuid, bytea, char(n), name and numeric keys too). The limit and the offset
+ * agg/vexpr.h) and is not chosen under row security or, of an index, for a key the order of whose int64 is not the order of the type (a sift_table sorts the rows it fetches with the comparator and the collation of the query, so it takes uuid, bytea, char(n), name and numeric keys too). The limit and the offset
  * may be parameters: a run whose offset + limit is no more than SIFT_TOURN_MAX_K (and that has no WITH TIES) takes the tournament, any other (a constant past it is priced as that sort) sorts the rows the source gives in a tuplesort bounded by it.
  */
 #ifndef SIFT_AGG_TOPN_TOPN_H
@@ -74,23 +74,23 @@ typedef struct SiftAggTopNSource
 
 /* SiftOrderOps.topn_open: in is the columns the quals read; the source offers only the rows that pass quals (NULL: all), which are the clauses of the query (Vars of spec->rti) compiled */
 
-extern PGDLLIMPORT const CustomScanMethods sift_agg_v6_topn_plan_methods;
+extern PGDLLIMPORT const CustomScanMethods sift_agg_topn_plan_methods;
 
-extern void sift_agg_v6_topn_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
-extern Plan *sift_agg_v6_topn_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
+extern void sift_agg_topn_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
+extern Plan *sift_agg_topn_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
 /* EXPLAIN of a Top-N: the first nkeys sort keys of the statement ("total DESC, id") and the rows the scan holds for its LIMIT and OFFSET */
-extern char *sift_v6_topn_desc(PlannerInfo *root, int nkeys);
-extern char *sift_v6_topn_limit_text(const Node *limit, const Node *offset);
+extern char *sift_agg_topn_desc(PlannerInfo *root, int nkeys);
+extern char *sift_agg_topn_limit_text(const Node *limit, const Node *offset);
 /* offset + limit as the planner costs them when a parameter gives them: its value is not known, a typical page of results is */
 #define SIFT_AGG_PARAM_ROWS	100
-extern void sift_v6_topn_explain(ExplainState *es, const char *desc, const char *limit);
-extern void sift_v6_topn_explain_fetches(ExplainState *es, uint64 n);
+extern void sift_agg_topn_explain(ExplainState *es, const char *desc, const char *limit);
+extern void sift_agg_topn_explain_fetches(ExplainState *es, uint64 n);
 
-extern List *sift_v6_topn_spec_pack(const SiftAggTopNSpec *s);
-extern SiftAggTopNSpec *sift_v6_topn_spec_unpack(const List *l);
+extern List *sift_agg_topn_spec_pack(const SiftAggTopNSpec *s);
+extern SiftAggTopNSpec *sift_agg_topn_spec_unpack(const List *l);
 
 /* The tournament over the source: the winners in order (valid until sift_tourn_free of *tp) */
-extern const SiftTopNWinRow *sift_v6_topn_run(MemoryContext cxt, const SiftAggTopNSpec *spec, SiftAggTopNSource *src, SiftTournament **tp, uint32 *n);
+extern const SiftTopNWinRow *sift_agg_topn_run(MemoryContext cxt, const SiftAggTopNSpec *spec, SiftAggTopNSource *src, SiftTournament **tp, uint32 *n);
 
 #endif							/* SIFT_AGG_TOPN_TOPN_H */

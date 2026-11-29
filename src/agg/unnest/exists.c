@@ -28,7 +28,7 @@
 #include "agg/unnest/test.h"
 
 /* the cost the scan of the table has for each row of it, in operators, for a test of a document: the leaves of the elements are read for every granule of the index (the pull prunes none by the
- * quals of the table); a test of an array column compares the elements of the row with the values of its constant (sift_v6_array_test_ops) */
+ * quals of the table); a test of an array column compares the elements of the row with the values of its constant (sift_agg_array_test_ops) */
 #define EXISTS_ROW_OPERATORS	50
 
 /* a test of the statement: the sub-plan of an EXISTS or the jsonpath call, as the statement has it, and the WHERE clause it is the whole of (NULL: a conjunct of a FILTER) */
@@ -102,7 +102,7 @@ test_node(const Node *c, bool table, bool *negated)
 	*negated = IsA(c, BoolExpr) && ((const BoolExpr *) c)->boolop == NOT_EXPR;
 	if (*negated)
 		c = linitial(((const BoolExpr *) c)->args);
-	return IsA(c, SubPlan) || sift_v6_unnest_path_call(c, table) ? c : NULL;
+	return IsA(c, SubPlan) || sift_agg_unnest_path_call(c, table) ? c : NULL;
 }
 
 static TestCand *
@@ -259,12 +259,12 @@ typedef struct MemberWalk
 	List	   *cands;
 } MemberWalk;
 
-/* the tests of the lists of strings among the members of the pattern of a containment anywhere in a clause, whose flags the clause reads (sift_v6_tests_split) */
+/* the tests of the lists of strings among the members of the pattern of a containment anywhere in a clause, whose flags the clause reads (sift_agg_tests_split) */
 static bool
 member_walker(Node *n, MemberWalk *w)
 {
 	Expr	   *rest;
-	List	   *members = n != NULL ? sift_v6_unnest_path_members(n, &rest) : NIL;
+	List	   *members = n != NULL ? sift_agg_unnest_path_members(n, &rest) : NIL;
 
 	if (members != NIL)
 		w->cands = filter_cands(w->root, (Node *) make_ands_explicit(members), w->table, w->cands);
@@ -285,7 +285,7 @@ static List *
 split_cands(PlannerInfo *root, const List *splits, bool table, List *cands)
 {
 	foreach_ptr(SiftAggExistsSplit, sx, splits)
-		foreach_node(Const, value, sift_v6_exists_split_values(sx))
+		foreach_node(Const, value, sift_agg_exists_split_values(sx))
 		{
 			TestCand   *c = cand_of(root, (const Node *) sx->sp, table, NULL);
 
@@ -385,7 +385,7 @@ outer_cmp(AggPlan *p, const TestBuilt *b, const OpExpr *op, SiftAggXCmp *out)
 			break;
 		k++;
 	}
-	if (k == list_length(sp->parParam) || !sift_v6_plan_column(p, list_nth(sp->args, k), false, &col))
+	if (k == list_length(sp->parParam) || !sift_agg_plan_column(p, list_nth(sp->args, k), false, &col))
 		return false;
 	if (!((((const Var *) l)->vartype == FLOAT8OID && col.typid == FLOAT8OID) || (is_int_type(((const Var *) l)->vartype) && is_int_type(col.typid))) || !cmp_op_of(opno, &out->op))
 		return false;
@@ -403,7 +403,7 @@ elem_clause_ok(Expr *q)
 	int			col[SIFT_AGG_MAX_FCOLS],
 				nvec;
 
-	return sift_v6_unnest_elem_clause(CurrentMemoryContext, list_make1(q), &clause, col, &nvec);
+	return sift_agg_unnest_elem_clause(CurrentMemoryContext, list_make1(q), &clause, col, &nvec);
 }
 
 /* a comparison with a column of the row of test b, a conjunct (group 0) or an arm of disjunction group */
@@ -427,7 +427,7 @@ add_or(AggPlan *p, TestBuilt *b, const BoolExpr *or)
 
 	foreach_ptr(Node, arm, or->args)
 	{
-		Expr	   *q = agg_node_has_param(arm) ? NULL : sift_v6_unnest_elem_qual(p, arm);
+		Expr	   *q = agg_node_has_param(arm) ? NULL : sift_agg_unnest_elem_qual(p, arm);
 
 		if (q == NULL && !add_cmp(p, b, arm, group))
 			return false;
@@ -435,7 +435,7 @@ add_or(AggPlan *p, TestBuilt *b, const BoolExpr *or)
 			arms = lappend(arms, q);
 	}
 	b->ors = lappend(b->ors, arms);
-	return arms == NIL || elem_clause_ok(sift_v6_unnest_or_arms(arms));
+	return arms == NIL || elem_clause_ok(sift_agg_unnest_or_arms(arms));
 }
 
 static Node *
@@ -470,7 +470,7 @@ exists_quals(AggPlan *p, TestBuilt *b)
 				return false;
 			continue;
 		}
-		if ((q = sift_v6_unnest_elem_qual(p, clause)) == NULL)
+		if ((q = sift_agg_unnest_elem_qual(p, clause)) == NULL)
 			return false;
 		b->quals = lappend(b->quals, q);
 	}
@@ -503,7 +503,7 @@ merge_declared(SiftAggElemRte *rte, const SiftAggElemRte *one, TestBuilt *b)
 		*rte = (SiftAggElemRte) {.fn = SAGG_E_RECORDSET,.array = one->array,.base = one->base,.key = one->key};
 	foreach_node(String, n, one->names)
 	{
-		const int	at = sift_v6_unnest_rte_col(rte, strVal(n), list_nth_oid(one->types, c), false);
+		const int	at = sift_agg_unnest_rte_col(rte, strVal(n), list_nth_oid(one->types, c), false);
 
 		if (at < 0)
 			return false;
@@ -521,7 +521,7 @@ build_exists(AggPlan *p, SiftAggTestStreams *st, TestBuilt *b)
 	SiftAggElemFn fn;
 
 	b->elem_rel = sub_rel(c->sub);
-	if (!sift_v6_unnest_exists_rte(planner_rt_fetch(b->elem_rel->relid, (PlannerInfo *) c->sub), c->sp, &one) || !sift_v6_unnest_array_ok(p->root, p->rel, one.array))
+	if (!sift_agg_unnest_exists_rte(planner_rt_fetch(b->elem_rel->relid, (PlannerInfo *) c->sub), c->sp, &one) || !sift_agg_unnest_array_ok(p->root, p->rel, one.array))
 		return false;
 	fn = one.fn == SAGG_E_MEMBERS || one.fn == SAGG_E_ELEMS_TEXT ? one.fn : SAGG_E_RECORDSET;
 	if ((rte = stream_of(p, st, one.array, fn, &b->test.stream)) == NULL)
@@ -536,20 +536,20 @@ static bool
 build_path(AggPlan *p, SiftAggTestStreams *st, TestBuilt *b)
 {
 	const Node *e = b->cand->node;
-	const Expr *array = sift_v6_unnest_path_array(e, p->is_table);
+	const Expr *array = sift_agg_unnest_path_array(e, p->is_table);
 	SiftAggElemRte *rte;
 
-	if (array == NULL || !sift_v6_unnest_array_ok(p->root, p->rel, array) || (rte = stream_of(p, st, array, sift_v6_unnest_path_fn(e), &b->test.stream)) == NULL)
+	if (array == NULL || !sift_agg_unnest_array_ok(p->root, p->rel, array) || (rte = stream_of(p, st, array, sift_agg_unnest_path_fn(e), &b->test.stream)) == NULL)
 		return false;
 	if (rte->array == NULL)
 	{
-		sift_v6_unnest_array_rte(array, rte);
-		rte->fn = sift_v6_unnest_path_fn(e);
+		sift_agg_unnest_array_rte(array, rte);
+		rte->fn = sift_agg_unnest_path_fn(e);
 	}
 	b->test.nullable = true;
 	b->heap = copyObject(unconstify(Expr *, (const Expr *) e));
 	p->heap_rows |= p->is_table;
-	return p->is_table || (sift_v6_unnest_path_quals(p, rte, e, &b->parts) && (!sift_v6_unnest_path_keyed(e) || sift_v6_unnest_doc_leaf(p, rte, &b->test.doc_leaf) || b->test.need == 1));
+	return p->is_table || (sift_agg_unnest_path_quals(p, rte, e, &b->parts) && (!sift_agg_unnest_path_keyed(e) || sift_agg_unnest_doc_leaf(p, rte, &b->test.doc_leaf) || b->test.need == 1));
 }
 
 /* the leaves of the index hold the elements of the array of the array test e: one they do not hold (an array kept as its image alone too) stays a qual of the table, which the scan decides on its image or refuses */
@@ -560,9 +560,9 @@ array_elems_held(AggPlan *p, const Node *e)
 	SiftAggXElem el;
 	List	   *names;
 
-	sift_v6_unnest_array_rte(sift_v6_array_test_array(e), &rte);
+	sift_agg_unnest_array_rte(sift_agg_array_test_array(e), &rte);
 	rte.fn = SAGG_E_UNNEST;
-	return sift_v6_unnest_elem_seed(p, &rte, false, &el, &names) && el.image == 0;
+	return sift_agg_unnest_elem_seed(p, &rte, false, &el, &names) && el.image == 0;
 }
 
 /* the tests of the plan for the candidates: their streams, their columns among those of the elements of the stream, and their quals */
@@ -573,7 +573,7 @@ build_tests(AggPlan *p, const List *cands, SiftAggTestStreams *st)
 	{
 		TestBuilt  *b;
 
-		if (c->sp == NULL && sift_v6_array_test_call(c->node) && !array_elems_held(p, c->node))
+		if (c->sp == NULL && sift_agg_array_test_call(c->node) && !array_elems_held(p, c->node))
 			continue;
 		b = palloc0(sizeof(TestBuilt));
 		b->cand = c;
@@ -596,7 +596,7 @@ seed_streams(AggPlan *p, const SiftAggTestStreams *st)
 	{
 		List	   *names;
 
-		if (!sift_v6_unnest_elem_seed(p, &st->rte[s], false, &x->streams[x->nstreams], &names))
+		if (!sift_agg_unnest_elem_seed(p, &st->rte[s], false, &x->streams[x->nstreams], &names))
 			return false;
 		x->stream_names = lappend(x->stream_names, names);
 		x->stream_arrays = lappend(x->stream_arrays, copyObject(unconstify(Expr *, st->rte[s].array)));
@@ -653,7 +653,7 @@ where_flags(const AggPlan *p)
 }
 
 void
-sift_v6_unnest_tests_beside(AggPlan *p, const SiftAggElemRte *own, RelOptInfo *out, GroupPathExtraData *extra, const List *splits)
+sift_agg_unnest_tests_beside(AggPlan *p, const SiftAggElemRte *own, RelOptInfo *out, GroupPathExtraData *extra, const List *splits)
 {
 	SiftAggTestStreams st = {.n = 1,.nfixed = 1,.rte = {*own}};
 	const bool	streams = source_streams(p);
@@ -678,7 +678,7 @@ test_flag(const AggPlan *p, const Node *node)
 }
 
 Expr *
-sift_v6_unnest_test_qual(const AggPlan *p, const Node *conjunct)
+sift_agg_unnest_test_qual(const AggPlan *p, const Node *conjunct)
 {
 	bool		negated;
 	const Node *node = test_node(conjunct, p->is_table, &negated);
@@ -689,7 +689,7 @@ sift_v6_unnest_test_qual(const AggPlan *p, const Node *conjunct)
 }
 
 int
-sift_v6_unnest_test_vatt(const AggPlan *p, const Expr *e)
+sift_agg_unnest_test_vatt(const AggPlan *p, const Expr *e)
 {
 	bool		negated;
 	const Node *node = test_node((const Node *) e, p->is_table, &negated);
@@ -698,7 +698,7 @@ sift_v6_unnest_test_vatt(const AggPlan *p, const Expr *e)
 	return k < 0 ? InvalidAttrNumber : SIFT_AGG_XFLAG_VATT + k;
 }
 
-/* the document side of a member test (doc -> 'key') @> '[..]' (sift_v6_unnest_path_members) */
+/* the document side of a member test (doc -> 'key') @> '[..]' (sift_agg_unnest_path_members) */
 static Expr *
 member_doc(const Expr *member)
 {
@@ -722,9 +722,9 @@ member_flags(const AggPlan *p, const Node *c, Expr **rest)
 	List	   *flags = NIL;
 
 	*rest = NULL;
-	foreach_ptr(Expr, member, p->tests == NIL ? NIL : sift_v6_unnest_path_members(c, rest))
+	foreach_ptr(Expr, member, p->tests == NIL ? NIL : sift_agg_unnest_path_members(c, rest))
 	{
-		Expr	   *q = sift_v6_unnest_test_qual(p, (const Node *) member);
+		Expr	   *q = sift_agg_unnest_test_qual(p, (const Node *) member);
 
 		if (q == NULL)
 			return NIL;
@@ -749,11 +749,11 @@ split_mutator(Node *n, const AggPlan *p)
 
 	if (parts == NIL)
 		return expression_tree_mutator(n, split_mutator, (void *) p);
-	parts = sift_v6_unnest_path_members(n, &rest);
+	parts = sift_agg_unnest_path_members(n, &rest);
 	doc = member_doc(linitial(parts));
 	holds = makeNode(BooleanTest);
 	*holds = (BooleanTest) {.xpr.type = T_BooleanTest,.arg = make_ands_explicit(rest != NULL ? lappend(parts, rest) : parts),.booltesttype = IS_TRUE,.location = -1};
-	if (IsA(doc, Var) && bms_is_member(((const Var *) doc)->varattno, sift_v6_plan_rel(p).notnull))
+	if (IsA(doc, Var) && bms_is_member(((const Var *) doc)->varattno, sift_agg_plan_rel(p).notnull))
 		return (Node *) holds;
 	null_doc = makeNode(CaseWhen);
 	*null_doc = (CaseWhen) {.xpr.type = T_CaseWhen,.expr = is_null(doc),.result = (Expr *) makeNullConst(BOOLOID, -1, InvalidOid),.location = -1};
@@ -763,7 +763,7 @@ split_mutator(Node *n, const AggPlan *p)
 }
 
 Expr *
-sift_v6_tests_split(const AggPlan *p, const Expr *e)
+sift_agg_tests_split(const AggPlan *p, const Expr *e)
 {
 	return p->tests == NIL ? (Expr *) e : (Expr *) split_mutator((Node *) e, p);
 }
@@ -785,7 +785,7 @@ doc_null_qual(AggPlan *p, const Node *c, NullTestType type, bool in_or)
 	Expr	   *q;
 
 	p->in_filter |= in_or;
-	q = sift_v6_index_qual(p, (Expr *) null_test(copyObject(unconstify(Expr *, sift_v6_unnest_path_doc(c))), type));
+	q = sift_agg_index_qual(p, (Expr *) null_test(copyObject(unconstify(Expr *, sift_agg_unnest_path_doc(c))), type));
 	p->in_filter = was;
 	return q;
 }
@@ -797,8 +797,8 @@ doc_null_qual(AggPlan *p, const Node *c, NullTestType type, bool in_or)
 static List *
 truth_quals(AggPlan *p, const Node *c, List *flags, int passes)
 {
-	const Expr *doc = sift_v6_unnest_path_doc(c);
-	const SiftAggRel rel = sift_v6_plan_rel(p);
+	const Expr *doc = sift_agg_unnest_path_doc(c);
+	const SiftAggRel rel = sift_agg_plan_rel(p);
 	const bool	nullable = !IsA(doc, Var) || !bms_is_member(((const Var *) doc)->varattno, rel.notnull);
 	List	   *arms = NIL;
 	Expr	   *q;
@@ -820,7 +820,7 @@ truth_quals(AggPlan *p, const Node *c, List *flags, int passes)
 }
 
 List *
-sift_v6_tests_contains_quals(AggPlan *p, const Expr *clause, Expr **rest)
+sift_agg_tests_contains_quals(AggPlan *p, const Expr *clause, Expr **rest)
 {
 	int			passes;
 	const Node *c = truth_of((const Node *) clause, &passes);
@@ -837,7 +837,7 @@ sift_v6_tests_contains_quals(AggPlan *p, const Expr *clause, Expr **rest)
 }
 
 int
-sift_v6_unnest_split_flag(const AggPlan *p, const SubPlan *sp, const Const *value)
+sift_agg_unnest_split_flag(const AggPlan *p, const SubPlan *sp, const Const *value)
 {
 	foreach_ptr(TestBuilt, b, p->tests)
 		if (b->cand->sp == sp && b->cand->bind != NULL && equal(b->cand->value, value))
@@ -846,7 +846,7 @@ sift_v6_unnest_split_flag(const AggPlan *p, const SubPlan *sp, const Const *valu
 }
 
 bool
-sift_v6_unnest_test_ri(const AggPlan *p, const RestrictInfo *ri)
+sift_agg_unnest_test_ri(const AggPlan *p, const RestrictInfo *ri)
 {
 	if (ri == p->sub_qual)
 		return true;
@@ -857,17 +857,17 @@ sift_v6_unnest_test_ri(const AggPlan *p, const RestrictInfo *ri)
 }
 
 Cost
-sift_v6_unnest_exists_cost(const AggPlan *p)
+sift_agg_unnest_exists_cost(const AggPlan *p)
 {
 	double		ops = 0;
 
 	foreach_ptr(TestBuilt, b, p->tests)
-		ops = Max(ops, b->cand->sp == NULL && sift_v6_array_test_call(b->cand->node) ? sift_v6_array_test_ops(p->root, b->cand->node) : EXISTS_ROW_OPERATORS);
+		ops = Max(ops, b->cand->sp == NULL && sift_agg_array_test_call(b->cand->node) ? sift_agg_array_test_ops(p->root, b->cand->node) : EXISTS_ROW_OPERATORS);
 	return p->rel->tuples * cpu_operator_cost * ops;
 }
 
 bool
-sift_v6_unnest_tests_seed(AggPlan *p, GroupPathExtraData *extra, const List *splits)
+sift_agg_unnest_tests_seed(AggPlan *p, GroupPathExtraData *extra, const List *splits)
 {
 	SiftAggTestStreams st = {0};
 	const List *cands = collect_cands(p->root, p->rel, p->out, extra, where_flags(p), p->is_table, splits);
@@ -878,17 +878,17 @@ sift_v6_unnest_tests_seed(AggPlan *p, GroupPathExtraData *extra, const List *spl
 		return false;
 	if (p->tests == NIL)
 		return true;
-	if (!sift_v6_unnest_seed(p, NULL, &st.rte[0], false) || !seed_streams(p, &st) || !build_exists_quals(p))
+	if (!sift_agg_unnest_seed(p, NULL, &st.rte[0], false) || !seed_streams(p, &st) || !build_exists_quals(p))
 		return false;
 	p->xseed->row_tests = true;
 	return store_tests(p);
 }
 
 bool
-sift_v6_unnest_exists_seed(AggPlan *p, GroupPathExtraData *extra)
+sift_agg_unnest_exists_seed(AggPlan *p, GroupPathExtraData *extra)
 {
 	const bool	batch_ok = p->batch_ok;
-	const bool	seeded = sift_v6_unnest_tests_seed(p, extra, NIL) && p->xseed != NULL;
+	const bool	seeded = sift_agg_unnest_tests_seed(p, extra, NIL) && p->xseed != NULL;
 
 	if (!seeded)
 	{
@@ -900,31 +900,31 @@ sift_v6_unnest_exists_seed(AggPlan *p, GroupPathExtraData *extra)
 }
 
 bool
-sift_v6_unnest_exists_compile(AggPlan *p, GroupPathExtraData *extra, List *group_exprs)
+sift_agg_unnest_exists_compile(AggPlan *p, GroupPathExtraData *extra, List *group_exprs)
 {
-	return sift_v6_unnest_compile(p, extra, group_exprs) && sift_v6_unnest_where(p);
+	return sift_agg_unnest_compile(p, extra, group_exprs) && sift_agg_unnest_where(p);
 }
 
 static void
 try_source(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtraData *extra, List *group_exprs, const SiftAggRelSource *src)
 {
 	AggPlan		p = {.root = root,.rel = rel,.out = out};
-	Relation	source = sift_v6_source_open(src->reloid, src->is_table, AccessShareLock, NULL);
+	Relation	source = sift_agg_source_open(src->reloid, src->is_table, AccessShareLock, NULL);
 
-	if (sift_v6_plan_bind(&p, src, source) && sift_v6_unnest_exists_seed(&p, extra) && sift_v6_unnest_exists_compile(&p, extra, group_exprs))
-		sift_v6_add_join_path(&p, group_exprs, (List *) extra->havingQual, NIL, 0, sift_v6_unnest_exists_cost(&p), rel->rows);
-	sift_v6_source_close(source, src->is_table, NoLock);
+	if (sift_agg_plan_bind(&p, src, source) && sift_agg_unnest_exists_seed(&p, extra) && sift_agg_unnest_exists_compile(&p, extra, group_exprs))
+		sift_agg_add_join_path(&p, group_exprs, (List *) extra->havingQual, NIL, 0, sift_agg_unnest_exists_cost(&p), rel->rows);
+	sift_agg_source_close(source, src->is_table, NoLock);
 }
 
 void
-sift_v6_unnest_exists_paths(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtraData *extra, List *group_exprs)
+sift_agg_unnest_exists_paths(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtraData *extra, List *group_exprs)
 {
 	SiftAggRelSource *src;
 	int			nsrc;
 
-	if (!sift_v6_plan_fact_ok(root, rel))
+	if (!sift_agg_plan_fact_ok(root, rel))
 		return;
-	src = sift_v6_rel_sources_alloc(root, rel, &nsrc);
+	src = sift_agg_rel_sources_alloc(root, rel, &nsrc);
 	for (int i = 0; i < nsrc; i++)
 		if (collect_cands(root, rel, out, extra, true, src[i].is_table, NIL) != NIL)
 			try_source(root, rel, out, extra, group_exprs, &src[i]);

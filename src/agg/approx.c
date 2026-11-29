@@ -156,7 +156,7 @@ approx_fn(Oid aggfnoid)
 }
 
 bool
-sift_v6_agg_sketch(const SiftAggSpec *spec, const SiftAggCall *a)
+sift_agg_agg_sketch(const SiftAggSpec *spec, const SiftAggCall *a)
 {
 	const Aggref *ref;
 	int			at = 0;
@@ -164,14 +164,14 @@ sift_v6_agg_sketch(const SiftAggSpec *spec, const SiftAggCall *a)
 	if (a->kind != SAGG_GEN_PG || a->fclause != 0 || a->nxcols != 0 || a->arg.src != SAGG_SRC_ATTR || a->arg.jleaf > 0 || a->arg.derive > 0)
 		return false;
 	for (const SiftAggCall *b = spec->agg; b < a; b++)
-		at += v6g_is_gen(b);
+		at += group_is_gen(b);
 	ref = list_nth_node(Aggref, spec->genref, at);
 	return list_length(ref->args) == 1 && ref->aggdistinct == NIL && ref->aggorder == NIL && IsA(linitial_node(TargetEntry, ref->args)->expr, Var) &&
 		(!OidIsValid(ref->inputcollid) || get_collation_isdeterministic(ref->inputcollid)) && approx_fn(ref->aggfnoid);
 }
 
 void
-sift_v6_sketch_acc(const uint8 *blob, MemoryContext cx, AggAcc *out)
+sift_agg_sketch_acc(const uint8 *blob, MemoryContext cx, AggAcc *out)
 {
 	SiftHll    *h = MemoryContextAlloc(cx, sizeof(SiftHll));
 

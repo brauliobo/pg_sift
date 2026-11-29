@@ -26,12 +26,12 @@ typedef struct SortIosCols
 } SortIosCols;
 
 /* Whether the cells of a column of this type are integers that make its datum */
-extern bool sift_v6_sort_ios_type(Oid type);
+extern bool sift_agg_sort_ios_type(Oid type);
 
 /* The tuple of the cells of the row in slot, the attributes the statement does not read NULL; false when a cell holds a value its column could not keep, and the relation must say */
-extern bool sift_v6_sort_ios_fill(TupleTableSlot *slot, const SortIosCols *cols, const SiftCell *row);
+extern bool sift_agg_sort_ios_fill(TupleTableSlot *slot, const SortIosCols *cols, const SiftCell *row);
 
 /* Whether the page of the address is all visible in rel; vmbuf is the page of the map in hand between calls (InvalidBuffer at first) */
-extern bool sift_v6_sort_ios_visible(Relation rel, uint64 addr, Buffer *vmbuf);
+extern bool sift_agg_sort_ios_visible(Relation rel, uint64 addr, Buffer *vmbuf);
 
 #endif							/* SIFT_COL_F2_AGG_PROJ_SORT_IOS_H */

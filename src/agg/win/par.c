@@ -1,5 +1,5 @@
 /*
- * agg/win/par.c - the partition regroup of v6_win_par.h.
+ * agg/win/par.c - the partition regroup of agg/win/par.h.
  */
 /* check-memory: allow-allocs the rows are held up to max_bytes, which the planner takes from work_mem; the arrays follow its rows and partitions */
 #include "core/host.h"
@@ -91,7 +91,7 @@ sift_win_regroup_fits(const SiftAggInput *input, const List *vars, double rows, 
 	SiftVecType type[SIFT_AGG_MAX_COLS];
 
 	foreach_ptr(Var, v, (List *) vars)
-		sift_v6_input_add_var(&in, v);
+		sift_agg_input_add_var(&in, v);
 	for (int i = 0; i < in.ncols; i++)
 	{
 		if (!sift_win_regroup_type_ok(in.col[i].type))
@@ -571,7 +571,7 @@ sift_win_regroup_open(MemoryContext cx, SiftAggSource *in, const SiftWinRegroupS
 SiftAggSource *
 sift_win_regroup_over(MemoryContext cx, SiftAggSource *src, const SiftAggInput *in, const SiftAggWindowSpec *spec, uint64 max_bytes)
 {
-	SiftWinRegroupSpec rg = {.ncols = in->ncols,.n_part = spec->win.n_part,.n_ord = spec->win.n_ord,.keep = sift_v6_window_keep(spec),.max_bytes = max_bytes};
+	SiftWinRegroupSpec rg = {.ncols = in->ncols,.n_part = spec->win.n_part,.n_ord = spec->win.n_ord,.keep = sift_agg_window_keep(spec),.max_bytes = max_bytes};
 
 	memcpy(rg.part_slot, spec->part_slot, sizeof(rg.part_slot));
 	memcpy(rg.ord, spec->ps.ord, sizeof(rg.ord));

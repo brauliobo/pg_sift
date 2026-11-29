@@ -90,7 +90,7 @@ call_unit(const FuncExpr *f, const Node **arg, Clock *in, Chain *own)
 		case F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT:
 			*arg = lsecond(f->args);
 			*in = own->clock = CK_UTC;
-			u = sift_v6_utc_zone(lthird(f->args)) ? unit_of(f, trunc_units) : NULL;
+			u = sift_agg_utc_zone(lthird(f->args)) ? unit_of(f, trunc_units) : NULL;
 			break;
 		case F_EXTRACT_TEXT_DATE:
 		case F_EXTRACT_TEXT_TIMESTAMP:
@@ -105,7 +105,7 @@ call_unit(const FuncExpr *f, const Node **arg, Clock *in, Chain *own)
 		case F_TIMEZONE_TEXT_TIMESTAMPTZ:
 			*in = CK_UTC;
 			own->clock = CK_PLAIN;
-			u = list_length(f->args) == 2 && sift_v6_utc_zone(linitial(f->args)) ? u : NULL;
+			u = list_length(f->args) == 2 && sift_agg_utc_zone(linitial(f->args)) ? u : NULL;
 			break;
 		case F_TIMESTAMP_DATE:
 		case F_TIMESTAMPTZ_DATE:
@@ -188,7 +188,7 @@ grain_walker(Node *n, GrainCtx *c)
 }
 
 int
-sift_v6_calendar_grains(const Node *e, Index relid)
+sift_agg_calendar_grains(const Node *e, Index relid)
 {
 	GrainCtx	c = {.relid = relid,.keep = ALL};
 

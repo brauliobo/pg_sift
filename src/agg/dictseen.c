@@ -1,5 +1,5 @@
 /*
- * agg/dictseen.c - the distinct strings of dictionary-coded rows (v6_dictseen.h).
+ * agg/dictseen.c - the distinct strings of dictionary-coded rows (agg/dictseen.h).
  */
 #include "agg/kern/kern.h"
 #include "agg/dictseen.h"

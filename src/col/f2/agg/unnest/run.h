@@ -1,5 +1,5 @@
 /*
- * agg/v6_unnest_run.h - the aggregate scan of a statement that unnests an array column of the table in the FROM clause (CROSS JOIN LATERAL unnest(col) AS u(elem), or LEFT JOIN LATERAL ... ON true): the
+ * col/f2/agg/unnest/run.h - the aggregate scan of a statement that unnests an array column of the table in the FROM clause (CROSS JOIN LATERAL unnest(col) AS u(elem), or LEFT JOIN LATERAL ... ON true): the
  * rows of the index come a batch at a time with the lengths of their arrays and the element columns of the granule (col/f2/sink/ext.h), the pairs of (row, element) are made on them
  * (agg/unnest/unnest.h) and go to the groups with the columns of the row beside the element, so that no row is built and no array is read. A sift_table gives its rows and elements the
  * same way, from its store. A row whose array the leaves cannot hold (a row the write buffer still has, a list longer than the relation keeps, an array no path declares) is read again by its
@@ -16,12 +16,12 @@
 struct SiftAggStarRun;
 
 /* One pass over the dimensions of star (NULL: the unnest reads no other relation); index NULL: heap is a sift_table, whose store gives the rows and the elements */
-extern void sift_v6_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats,
+extern void sift_agg_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats,
 							   struct SiftAggStarRun *star);
 
 /* The arms of a cohort over one pull of the index (arms.c); alone[i]: the leaves of arm i did not fit the shared pull and it read its own after it */
 struct SiftAggFuseCohort;
-extern void sift_v6_unnest_run_arms(struct SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Relation heap, Relation index, Snapshot snap, bool *alone);
+extern void sift_agg_unnest_run_arms(struct SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Relation heap, Relation index, Snapshot snap, bool *alone);
 /* The same in the participants of a parallel run, by the units each claims (col/f2/agg/unnest/morsel.c) */
 extern const SiftStoreParOps sift_f2_unnest_par_ops;
 

@@ -1,7 +1,7 @@
 /*
  * agg/unnest/array_test.c - arr @> constant (constant <@ arr), arr && constant and constant = ANY (arr) over an array column whose elements the index keeps (paths 'arr[] text', 'arr[] int4'),
  * as a test of the elements of the scan of an unnest (agg/unnest/path.h): each element of a containment's constant is a part, an overlap or ANY is one part some element equals. A part is a
- * list of clauses, each a list of the predicates it is the OR of (sift_v6_unnest_path_quals).
+ * list of clauses, each a list of the predicates it is the OR of (sift_agg_unnest_path_quals).
  */
 /* check-memory: allow-allocs every list here follows the text of one statement, not the rows of the table */
 #include "postgres.h"
@@ -114,13 +114,13 @@ call_values(const Node *e, const Expr **array)
 }
 
 bool
-sift_v6_array_test_call(const Node *e)
+sift_agg_array_test_call(const Node *e)
 {
 	return call_values(e, NULL) != NIL;
 }
 
 const Expr *
-sift_v6_array_test_array(const Node *e)
+sift_agg_array_test_array(const Node *e)
 {
 	const Expr *array = NULL;
 
@@ -135,13 +135,13 @@ every_value(const Node *e)
 }
 
 List *
-sift_v6_array_test_parts(const Node *e)
+sift_agg_array_test_parts(const Node *e)
 {
 	List	   *preds = NIL,
 			   *parts = NIL;
 
 	foreach_node(Const, v, call_values(e, NULL))
-		preds = lappend(preds, sift_v6_unnest_cmp_pred(0, v->consttype, SCMP_EQ, v->constvalue));
+		preds = lappend(preds, sift_agg_unnest_cmp_pred(0, v->consttype, SCMP_EQ, v->constvalue));
 	if (!every_value(e))
 		return preds == NIL ? NIL : list_make1(list_make1(preds));
 	foreach_ptr(Expr, pred, preds)
@@ -150,13 +150,13 @@ sift_v6_array_test_parts(const Node *e)
 }
 
 double
-sift_v6_array_test_ops(PlannerInfo *root, const Node *e)
+sift_agg_array_test_ops(PlannerInfo *root, const Node *e)
 {
 	VariableStatData vd;
 	AttStatsSlot sl;
 	double		n = ARRAY_DEFAULT_ELEMS;
 
-	examine_variable(root, (Node *) sift_v6_array_test_array(e), 0, &vd);
+	examine_variable(root, (Node *) sift_agg_array_test_array(e), 0, &vd);
 	if (HeapTupleIsValid(vd.statsTuple) && get_attstatsslot(&sl, vd.statsTuple, STATISTIC_KIND_DECHIST, InvalidOid, ATTSTATSSLOT_NUMBERS))
 	{
 		if (sl.nnumbers > 0)

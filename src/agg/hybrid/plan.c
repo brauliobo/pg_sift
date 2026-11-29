@@ -169,7 +169,7 @@ find_match(HybridPlan *h)
 		RestrictInfo *found = NULL;
 		Expr	   *q;
 
-		if (!sift_v6_text_index(ix))
+		if (!sift_agg_text_index(ix))
 			continue;
 		foreach_node(RestrictInfo, ri, h->rel->baserestrictinfo)
 			if (sift_match_clause((Node *) ri->clause, ix, &q))
@@ -324,7 +324,7 @@ find_or_match(HybridPlan *h)
 {
 	foreach_ptr(IndexOptInfo, ix, h->rel->indexlist)
 	{
-		if (!sift_v6_text_index(ix))
+		if (!sift_agg_text_index(ix))
 			continue;
 		foreach_node(RestrictInfo, ri, h->rel->baserestrictinfo)
 		{
@@ -446,8 +446,8 @@ store_prune(HybridPlan *h)
 		if (ri != h->match && !list_member_ptr(h->residuals, ri->clause))
 			pushed = lappend(pushed, ri);
 	if (h->store.is_table)
-		return sift_v6_table_prune(h->root, h->rel->relid, pushed, sift_v6_table_lead(h->store.relid));
-	return sift_v6_index_prune(h->root, h->rel, h->store.index, pushed);
+		return sift_agg_table_prune(h->root, h->rel->relid, pushed, sift_agg_table_lead(h->store.relid));
+	return sift_agg_index_prune(h->root, h->rel, h->store.index, pushed);
 }
 
 static void
@@ -697,7 +697,7 @@ add_agg_path(HybridPlan *h, const SiftHybridEst *e, SiftHybridDir dir, double co
 	cp->path.rows = groups;
 	cp->path.startup_cost = cp->path.total_cost = cost + cpu_tuple_cost * groups;
 	cp->methods = &sift_hybrid_agg_path_methods;
-	cp->custom_private = list_make5(list_make3(ints, qinfo, estimate_consts(h, e)), exprs, sift_v6_spec_pack(spec), agg_scan_tlist(h->rel, scan_tlist, exprs), list_make2(having, makeInteger(list_length(scan_tlist))));
+	cp->custom_private = list_make5(list_make3(ints, qinfo, estimate_consts(h, e)), exprs, sift_agg_spec_pack(spec), agg_scan_tlist(h->rel, scan_tlist, exprs), list_make2(having, makeInteger(list_length(scan_tlist))));
 	add_path(out, &cp->path);
 }
 
@@ -721,8 +721,8 @@ sift_hybrid_or_agg_path(HybridPlan *h, RelOptInfo *rel, RelOptInfo *out, void *e
 	SiftHybridEst e;
 
 	if (list_length(rel->baserestrictinfo) != 1 || !or_ok(h) ||
-		!sift_v6_compile_aggregate(h->root, rel, out, h->store.index, h->colrel, h->store.is_table ? &h->store.tsch : NULL, extra, &spec, &scan_tlist, &group_exprs) ||
-		sift_v6_spec_reads_score(&spec) || !or_columns_readable(h, scan_tlist) || score_outside_aggs((Node *) h->root->processed_tlist, &rel->relid))
+		!sift_agg_compile_aggregate(h->root, rel, out, h->store.index, h->colrel, h->store.is_table ? &h->store.tsch : NULL, extra, &spec, &scan_tlist, &group_exprs) ||
+		sift_agg_spec_reads_score(&spec) || !or_columns_readable(h, scan_tlist) || score_outside_aggs((Node *) h->root->processed_tlist, &rel->relid))
 		return;
 	estimate(h, &e);
 	e.covered = true;
@@ -741,7 +741,7 @@ sift_hybrid_agg_paths(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, void 
 	SiftHybridDir dir;
 	bool		anded;
 
-	if (!sift_v6_plan_shape(root, rel, out) || !shape_ok(root, rel, planner_rt_fetch(rel->relid, root)))
+	if (!sift_agg_plan_shape(root, rel, out) || !shape_ok(root, rel, planner_rt_fetch(rel->relid, root)))
 		return;
 	anded = find_match(&h);
 	if (!(anded ? pick_store(&h, planner_rt_fetch(rel->relid, root)) : has_or_clause(rel) && pick_store(&h, planner_rt_fetch(rel->relid, root)) && find_or_match(&h)))
@@ -751,20 +751,20 @@ sift_hybrid_agg_paths(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, void 
 	}
 	if (h.disjunct)
 		sift_hybrid_or_agg_path(&h, rel, out, extra);
-	else if (classify_quals(&h) && sift_v6_compile_aggregate(root, rel, out, h.store.index, h.colrel, h.store.is_table ? &h.store.tsch : NULL, extra, &spec, &scan_tlist, &group_exprs) &&
+	else if (classify_quals(&h) && sift_agg_compile_aggregate(root, rel, out, h.store.index, h.colrel, h.store.is_table ? &h.store.tsch : NULL, extra, &spec, &scan_tlist, &group_exprs) &&
 			 !score_outside_aggs((Node *) root->processed_tlist, &rel->relid) && !score_outside_aggs((Node *) ((GroupPathExtraData *) extra)->havingQual, &rel->relid))
 	{
 		List	   *having = (List *) ((GroupPathExtraData *) extra)->havingQual;
 
 		estimate(&h, &e);
-		if (sift_v6_search_key_first(root, rel, e.rows * e.sel_bm25))
+		if (sift_agg_search_key_first(root, rel, e.rows * e.sel_bm25))
 		{
 			sift_agg_refuse("search", AGG_REFUSE_COST, "a scan of a btree on the other conditions reads fewer rows than the scan walks postings", 0, -1);
 			close_store(&h);
 			return;
 		}
 		e.covered = true;
-		e.reads_score = sift_v6_spec_reads_score(&spec);
+		e.reads_score = sift_agg_spec_reads_score(&spec);
 		dir = sift_hybrid_agg_choose(&e, &costs);
 		if (h.params && sift_hybrid_both_apply(&e))
 			add_agg_path(&h, &e, SIFT_HYB_ADAPTIVE, Min(Min(costs.col_to_bm25, costs.bm25_to_col), cheapest_total(out) * SIFT_HYB_WIN), out, &spec, scan_tlist, group_exprs, having);

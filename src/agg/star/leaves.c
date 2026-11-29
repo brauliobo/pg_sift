@@ -97,13 +97,13 @@ index_holds(SiftAggDimLeaves *l, const DimScan *ds, Relation index, const Bitmap
 
 	if (!index->rd_index->indisvalid || RelationGetIndexPredicate(index) != NIL)
 		return false;
-	sift_v6_input_init_rel(&l->in, index);
+	sift_agg_input_init_rel(&l->in, index);
 	while ((x = bms_next_member(atts, x)) >= 0)
 	{
 		const AttrNumber at = (AttrNumber) (x + FirstLowInvalidHeapAttributeNumber),
 					att = OidIsValid(ds->indexoid) ? index->rd_index->indkey.values[at - 1] : at;
 		const Form_pg_attribute a = TupleDescAttr(ds->desc, at - 1);
-		const int	slot = att > 0 ? sift_v6_input_add_value(&l->in, makeVar(1, att, a->atttypid, a->atttypmod, a->attcollation, 0)) : -1;
+		const int	slot = att > 0 ? sift_agg_input_add_value(&l->in, makeVar(1, att, a->atttypid, a->atttypmod, a->attcollation, 0)) : -1;
 
 		if (slot < 0)
 			return false;
@@ -136,7 +136,7 @@ pick_index(SiftAggDimLeaves *l, const DimScan *ds, Relation heap, const Bitmapse
 }
 
 SiftAggDimLeaves *
-sift_v6_dim_leaves(PlanState *ps, MemoryContext cx)
+sift_agg_dim_leaves(PlanState *ps, MemoryContext cx)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftAggDimLeaves *l = palloc0(sizeof(SiftAggDimLeaves));
@@ -150,14 +150,14 @@ sift_v6_dim_leaves(PlanState *ps, MemoryContext cx)
 		return NULL;
 	}
 	l->estate = ps->state;
-	sift_v6_input_bind(&l->in, l->estate);
+	sift_agg_input_bind(&l->in, l->estate);
 	l->scan = MakeSingleTupleTableSlot(CreateTupleDescCopy(ds.desc), &TTSOpsVirtual);
 	l->out = MakeSingleTupleTableSlot(ExecTypeFromTL(ds.tlist), &TTSOpsVirtual);
 	l->econtext = CreateExprContext(l->estate);
 	l->econtext->ecxt_scantuple = l->scan;
 	l->qual = ExecInitQual(ds.quals, NULL);
 	l->proj = ExecBuildProjectionInfo(ds.tlist, l->econtext, l->out, NULL, l->scan->tts_tupleDescriptor);
-	l->rowcx = sift_mem_allocset_create(cx, "sift agg v6 star leaf row");
+	l->rowcx = sift_mem_allocset_create(cx, "sift agg star leaf row");
 	MemoryContextSwitchTo(old);
 	return l;
 }
@@ -171,7 +171,7 @@ next_batch(SiftAggDimLeaves *l)
 	if (l->src == NULL)
 	{
 		l->index = index_open(l->indexoid, AccessShareLock);
-		l->src = sift_v6_rel_open(l->estate, &l->in, NULL, false);
+		l->src = sift_agg_rel_open(l->estate, &l->in, NULL, false);
 		pgstat_count_index_scan(l->index);
 	}
 	l->row = 0;
@@ -193,14 +193,14 @@ fill_row(SiftAggDimLeaves *l, uint16 r)
 	{
 		if (l->b.raises != NULL && l->b.raises[c] != NULL && ((l->b.raises[c][r >> 6] >> (r & 63)) & 1))
 			l->src->raise(l->src, c, l->b.tag[r]);
-		s->tts_values[l->att[c] - 1] = sift_v6_vec_datum(&l->b.col[c], r, l->in.col[c].typid, l->in.col[c].scale, &s->tts_isnull[l->att[c] - 1]);
+		s->tts_values[l->att[c] - 1] = sift_agg_vec_datum(&l->b.col[c], r, l->in.col[c].typid, l->in.col[c].scale, &s->tts_isnull[l->att[c] - 1]);
 	}
 	ExecStoreVirtualTuple(s);
 	MemoryContextSwitchTo(old);
 }
 
 TupleTableSlot *
-sift_v6_dim_leaves_next(SiftAggDimLeaves *l)
+sift_agg_dim_leaves_next(SiftAggDimLeaves *l)
 {
 	for (;;)
 	{
@@ -225,7 +225,7 @@ sift_v6_dim_leaves_next(SiftAggDimLeaves *l)
 }
 
 void
-sift_v6_dim_leaves_close(SiftAggDimLeaves *l)
+sift_agg_dim_leaves_close(SiftAggDimLeaves *l)
 {
 	if (l->src != NULL)
 	{
@@ -240,7 +240,7 @@ sift_v6_dim_leaves_close(SiftAggDimLeaves *l)
 }
 
 uint64
-sift_v6_dim_leaves_reads(const SiftAggDimLeaves *l)
+sift_agg_dim_leaves_reads(const SiftAggDimLeaves *l)
 {
 	return l->reads;
 }

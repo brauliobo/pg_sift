@@ -79,15 +79,15 @@ scan_columns(HybScan *h, const SiftSrcLayout *lay)
 	const SiftHybridScan *s = h->s;
 
 	if (s->index == NULL)
-		sift_v6_input_init_table(&h->in, s->heap);
+		sift_agg_input_init_table(&h->in, s->heap);
 	else
-		sift_v6_input_init_rel(&h->in, s->index);
+		sift_agg_input_init_rel(&h->in, s->index);
 	for (int i = 0; i < s->nleaves; i++)
 	{
 		const int	leaf = s->leaves[i];
 		const int	att = lay->leaf[leaf].attno;
 		const Oid	typid = sift_v1_att_typid(lay, att);
-		const SiftAggClass cls = sift_v6_class(typid);
+		const SiftAggClass cls = sift_agg_class(typid);
 		HybCol	   *c = &h->col[h->ncols++];
 
 		*c = (HybCol) {.leaf = leaf,.slot = -1,.cls = cls};
@@ -120,10 +120,10 @@ scan_quals(HybScan *h, MemoryContext cx)
 
 	h->heap_decides = s->n_ext_preds > 0;
 	if (estate != NULL)
-		sift_v6_input_bind(&h->in, estate);
+		sift_agg_input_bind(&h->in, estate);
 	if (clauses == NIL)
 		return;
-	h->source_quals = sift_v6_vexpr_quals(cx, clauses, 1, estate != NULL ? estate->es_param_list_info : NULL, &h->in, &h->quals);
+	h->source_quals = sift_agg_vexpr_quals(cx, clauses, 1, estate != NULL ? estate->es_param_list_info : NULL, &h->in, &h->quals);
 	h->heap_decides |= !h->source_quals;
 }
 
@@ -324,7 +324,7 @@ hybrid_fold_begin(const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relati
 		if (c->attno != SIFT_AGG_SCORE_ATTNO)
 		{
 			SIFT_INVARIANT(l != NULL, "the aggregate over the rows of relation %u reads attribute %d, which no leaf of its layout holds", RelationGetRelid(r.rel), c->attno);
-			vf->pub[vf->npub++] = (SiftAggFoldCol) {.attno = c->attno,.leaf = l->id,.cls = sift_v6_class(c->typid),.scale = c->scale};
+			vf->pub[vf->npub++] = (SiftAggFoldCol) {.attno = c->attno,.leaf = l->id,.cls = sift_agg_class(c->typid),.scale = c->scale};
 		}
 	}
 	sift_v1_rel_close(&r);
@@ -346,7 +346,7 @@ numeric_cell(const ColView *cv, int row, int scale)
 {
 	const int64 x = cv->i[row];
 
-	return sift_v6_scaled_numeric((SiftI128) {.lo = (uint64) x,.hi = x < 0 ? -1 : 0}, scale);
+	return sift_agg_scaled_numeric((SiftI128) {.lo = (uint64) x,.hi = x < 0 ? -1 : 0}, scale);
 }
 
 static void

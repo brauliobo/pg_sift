@@ -1,5 +1,5 @@
 /*
- * agg/osa/osa.c - SAGG_OSA: which WITHIN GROUP aggregates the scan runs and which of their inputs count (v6_osa.h)
+ * agg/osa/osa.c - SAGG_OSA: which WITHIN GROUP aggregates the scan runs and which of their inputs count (agg/osa/osa.h)
  */
 #include "postgres.h"
 
@@ -10,7 +10,7 @@
 #include "agg/osa/osa.h"
 
 bool
-sift_v6_osa_eligible(const Aggref *a)
+sift_agg_osa_eligible(const Aggref *a)
 {
 	const bool	hyp = a->aggkind == AGGKIND_HYPOTHETICAL;
 
@@ -25,7 +25,7 @@ sift_v6_osa_eligible(const Aggref *a)
 }
 
 bool
-v6_osa_takes(const AggGenAgg *ga, const bool *nulls)
+agg_osa_takes(const AggGenAgg *ga, const bool *nulls)
 {
 	return ga->hyp || !nulls[0];
 }

@@ -43,7 +43,7 @@ struct SiftAggPinRun
 static void
 pin_emit(void *arg, int worker, const SiftParGroupRow *row)
 {
-	sift_v6_gsink_emit(((SiftAggPinRun *) arg)->sink, worker, row);
+	sift_agg_gsink_emit(((SiftAggPinRun *) arg)->sink, worker, row);
 }
 
 /* ---- a thread ---- */
@@ -119,7 +119,7 @@ static const SiftParOps pin_ops = {.feed_slot = op_feed,.release_slot = op_relea
 	.finish = op_finish,.overflow_drain = op_overflow};
 
 SiftAggPinRun *
-sift_v6_pinrun_new(const SiftAggPinDesc *d, const SiftAggSpec *spec, SiftAggScanStats *stats, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg)
+sift_agg_pinrun_new(const SiftAggPinDesc *d, const SiftAggSpec *spec, SiftAggScanStats *stats, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg)
 {
 	SiftAggPinRun *r = palloc0(sizeof(SiftAggPinRun));
 
@@ -132,7 +132,7 @@ sift_v6_pinrun_new(const SiftAggPinDesc *d, const SiftAggSpec *spec, SiftAggScan
 }
 
 SiftPinWin *
-sift_v6_pinrun_window(SiftAggPinRun *r)
+sift_agg_pinrun_window(SiftAggPinRun *r)
 {
 	return r->win;
 }
@@ -162,7 +162,7 @@ arenas_fit(const SiftAggPinRun *r, int nthreads, size_t *state, size_t *sink)
 	const uint64 rows = sift_pin_win_rows(r->win);
 	const uint32 words = gs->nk + gs->nsum;
 	const uint64 rec = gs->strs ? 64 : 8 * (words <= 1 ? 1 : pg_nextpower2_32(words));
-	const uint64 out_rec = sift_v6_gsink_record_bytes(gs);
+	const uint64 out_rec = sift_agg_gsink_record_bytes(gs);
 	const uint64 per_thread = (uint64) work_mem * 1024 * 3 / 4 / nthreads;
 	const uint64 fixed = r->d.scratch_bytes + WORK_BYTES;
 	uint64		share;
@@ -178,7 +178,7 @@ arenas_fit(const SiftAggPinRun *r, int nthreads, size_t *state, size_t *sink)
 static void
 run_threads(SiftAggPinRun *r, int nthreads, size_t state, size_t sink)
 {
-	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg v6 pin run");
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg pin run");
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	const uint32 items = sift_pin_win_items(r->win);
 	SiftParArenas *ar = sift_par_arenas_create(cx, nthreads, r->d.scratch_bytes, state, WORK_BYTES);
@@ -190,7 +190,7 @@ run_threads(SiftAggPinRun *r, int nthreads, size_t state, size_t sink)
 	if (r->d.prepare != NULL)
 		r->d.prepare(r->d.arg, cx, nthreads);
 	r->pending = palloc(sizeof(uint32) * items);
-	r->sink = sift_v6_gsink_new(cx, &r->d.gs, nthreads, sink);
+	r->sink = sift_agg_gsink_new(cx, &r->d.gs, nthreads, sink);
 	r->grp = sift_par_group_create(ar, &r->d.gs, false, sift_pin_win_rows(r->win), &hooks, &err);
 	if (r->grp == NULL)
 	{
@@ -201,14 +201,14 @@ run_threads(SiftAggPinRun *r, int nthreads, size_t state, size_t sink)
 	}
 	done = sift_par_run(&(SiftParCfg) {.mode = SIFT_PAR_RING,.nthreads = nthreads,.ring_slots = 2 * nthreads}, &pin_ops, r, ar, r->index);
 	MemoryContextSwitchTo(old);
-	kept = !sift_v6_gsink_full(r->sink);
+	kept = !sift_agg_gsink_full(r->sink);
 	if (kept)
 	{
-		const bool	bulk = done && r->d.bulk != NULL && sift_v6_group_bulk_begin(r->d.bulk, sift_v6_gsink_records(r->sink));
+		const bool	bulk = done && r->d.bulk != NULL && sift_agg_group_bulk_begin(r->d.bulk, sift_agg_gsink_records(r->sink));
 
-		sift_v6_gsink_drain(r->sink, r->d.fold, r->d.arg);
+		sift_agg_gsink_drain(r->sink, r->d.fold, r->d.arg);
 		if (bulk)
-			sift_v6_group_bulk_end(r->d.bulk);
+			sift_agg_group_bulk_end(r->d.bulk);
 		for (int t = 0; t < nthreads; t++)
 			r->stats->rows += r->w[t].rows;
 		replay_items(r, r->pending, r->npending);
@@ -217,13 +217,13 @@ run_threads(SiftAggPinRun *r, int nthreads, size_t state, size_t sink)
 	}
 	else
 		replay_from(r, 0);
-	elog(DEBUG1, "sift agg v6 %s: %u granules on %d threads, %s (%u left to the scan)", r->d.name, items, nthreads, kept ? "folded by the threads" : "the groups outgrew the stream: replayed by the scan",
+	elog(DEBUG1, "sift agg %s: %u granules on %d threads, %s (%u left to the scan)", r->d.name, items, nthreads, kept ? "folded by the threads" : "the groups outgrew the stream: replayed by the scan",
 		 kept ? r->npending + (done ? 0 : items - r->fed) : items);
 	MemoryContextDelete(cx);
 }
 
 void
-sift_v6_pinrun_end(SiftAggPinRun *r)
+sift_agg_pinrun_end(SiftAggPinRun *r)
 {
 	const uint32 items = sift_pin_win_items(r->win);
 	const int	nthreads = Min(sift_par_pool_threads(), (int) Max(items, 1));
@@ -233,10 +233,10 @@ sift_v6_pinrun_end(SiftAggPinRun *r)
 	PG_TRY();
 	{
 		if (items == 0)
-			elog(DEBUG1, "sift agg v6 %s: no granule handed over (%u refused)", r->d.name, sift_pin_win_refused(r->win));
+			elog(DEBUG1, "sift agg %s: no granule handed over (%u refused)", r->d.name, sift_pin_win_refused(r->win));
 		else if (nthreads < 2 || !arenas_fit(r, nthreads, &state, &sink))
 		{
-			elog(DEBUG1, "sift agg v6 %s: %u granules replayed by the scan (the arenas do not fit work_mem: %d threads, %zu state, %zu sink, scratch %zu)", r->d.name, items, nthreads, state, sink, r->d.scratch_bytes);
+			elog(DEBUG1, "sift agg %s: %u granules replayed by the scan (the arenas do not fit work_mem: %d threads, %zu state, %zu sink, scratch %zu)", r->d.name, items, nthreads, state, sink, r->d.scratch_bytes);
 			replay_from(r, 0);
 		}
 		else
@@ -253,7 +253,7 @@ sift_v6_pinrun_end(SiftAggPinRun *r)
 /* ---- the statements ---- */
 
 bool
-sift_v6_pin_slot_cols(const SiftPinSlot *sl, SiftArena *a, SiftErr *err, const int *leaf, int nleaves, const bool *codes, ColView *cv, uint64 **active, uint32 *nact)
+sift_agg_pin_slot_cols(const SiftPinSlot *sl, SiftArena *a, SiftErr *err, const int *leaf, int nleaves, const bool *codes, ColView *cv, uint64 **active, uint32 *nact)
 {
 	struct SiftStrMemo *memo = sift_pin_memo_new(a);
 	uint16	   *rows = NULL;
@@ -284,7 +284,7 @@ sift_v6_pin_slot_cols(const SiftPinSlot *sl, SiftArena *a, SiftErr *err, const i
 }
 
 void
-sift_v6_pin_fold_row(SiftAggGroup *g, const SiftAggSpec *spec, const SiftParGroupRow *row, const int64 *key, const SiftAggStrIn *str, uint64 key_nulls, const SiftParWordShape *sh)
+sift_agg_pin_fold_row(SiftAggGroup *g, const SiftAggSpec *spec, const SiftParGroupRow *row, const int64 *key, const SiftAggStrIn *str, uint64 key_nulls, const SiftParWordShape *sh)
 {
 	SiftAggAccIn acc[SIFT_PAR_WORD_AGGS];
 	int			m = 0;
@@ -302,11 +302,11 @@ sift_v6_pin_fold_row(SiftAggGroup *g, const SiftAggSpec *spec, const SiftParGrou
 			acc[j].v1 = (int64) acc[j].v0 < 0 ? -1 : 0;
 		}
 	}
-	sift_v6_group_fold_rec(g, key, str, key_nulls, acc);
+	sift_agg_group_fold_rec(g, key, str, key_nulls, acc);
 }
 
 void
-sift_v6_pin_fold_words(SiftAggGroup *g, const SiftAggSpec *spec, const SiftParWordShape *sh, const SiftParGroupRow *row)
+sift_agg_pin_fold_words(SiftAggGroup *g, const SiftAggSpec *spec, const SiftParWordShape *sh, const SiftParGroupRow *row)
 {
 	int64		key[SIFT_AGG_MAX_KEYS] = {0};
 	SiftAggStrIn str[SIFT_AGG_MAX_KEYS] = {{0}};
@@ -323,22 +323,22 @@ sift_v6_pin_fold_words(SiftAggGroup *g, const SiftAggSpec *spec, const SiftParWo
 		else
 			key[i] = null ? 0 : (int64) (row->key[i] ^ (UINT64CONST(1) << 63));
 	}
-	sift_v6_pin_fold_row(g, spec, row, key, str, nulls, sh);
+	sift_agg_pin_fold_row(g, spec, row, key, str, nulls, sh);
 }
 
 bool
-sift_v6_pin_wanted(const SiftAggSpec *spec)
+sift_agg_pin_wanted(const SiftAggSpec *spec)
 {
-	return sift_par_pool_threads() > 1 && spec->jmembers == NIL && sift_v6_tseries_wanted(spec);
+	return sift_par_pool_threads() > 1 && spec->jmembers == NIL && sift_agg_tseries_wanted(spec);
 }
 
 SiftAggPinRun *
-sift_v6_pin_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg,
+sift_agg_pin_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg,
 				  const SiftAggPipe *pipe, const SiftAggPinCol *cols, int ncols)
 {
 	if (sift_par_pool_threads() < 2 || spec->jmembers != NIL)
 		return NULL;
 	if (spec->ext != NULL)
-		return sift_v6_star_pin_begin(spec, g, stats, index, snap, part_ok, part_arg, pipe, cols, ncols);
-	return sift_v6_tseries_begin(spec, g, stats, first, index, snap, part_ok, part_arg);
+		return sift_agg_star_pin_begin(spec, g, stats, index, snap, part_ok, part_arg, pipe, cols, ncols);
+	return sift_agg_tseries_begin(spec, g, stats, first, index, snap, part_ok, part_arg);
 }

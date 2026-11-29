@@ -17,7 +17,7 @@
 #include "agg/plan/int.h"
 
 bool
-sift_v6_join_add_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode)
+sift_agg_join_add_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode)
 {
 	if (sh->nd == SIFT_STAR_MAX_DIMS)
 		return false;
@@ -45,7 +45,7 @@ kept_in(Relids l, Relids rest)
 static bool
 preserved_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode, const SpecialJoinInfo *sj, bool closing)
 {
-	if (!sift_v6_join_add_dim(sh, rels, mode))
+	if (!sift_agg_join_add_dim(sh, rels, mode))
 		return false;
 	sh->dim[sh->nd - 1].closing = closing;
 	sh->dim[sh->nd - 1].ojrelid = sj->ojrelid;
@@ -65,7 +65,7 @@ special_dim(PlannerInfo *root, SiftAggJoinShape *sh, const SpecialJoinInfo *sj, 
 	{
 		case JOIN_LEFT:
 			if (single_in(r, rest))
-				return sift_v6_join_add_dim(sh, r, SAGG_J_LEFT_EQUI);
+				return sift_agg_join_add_dim(sh, r, SAGG_J_LEFT_EQUI);
 			if (single_in(l, rest) && bms_equal(bms_intersect(sj->syn_righthand, before), bms_del_members(bms_copy(before), l)))
 				return preserved_dim(sh, l, SAGG_J_RIGHT_EQUI, sj, true);
 			return bms_equal(r, fact) && kept_in(l, rest) && preserved_dim(sh, l, SAGG_J_RIGHT_EQUI, sj, false);
@@ -78,7 +78,7 @@ special_dim(PlannerInfo *root, SiftAggJoinShape *sh, const SpecialJoinInfo *sj, 
 				return preserved_dim(sh, l, SAGG_J_RIGHT_ANTI, sj, false);
 			sift_fallthrough;
 		case JOIN_SEMI:
-			return bms_is_subset(bms_difference(r, root->outer_join_rels), rest) && sift_v6_join_add_dim(sh, r, sj->jointype == JOIN_SEMI ? SAGG_J_SEMI_EQUI : SAGG_J_ANTI_EQUI);
+			return bms_is_subset(bms_difference(r, root->outer_join_rels), rest) && sift_agg_join_add_dim(sh, r, sj->jointype == JOIN_SEMI ? SAGG_J_SEMI_EQUI : SAGG_J_ANTI_EQUI);
 		default:
 			return false;
 	}
@@ -237,7 +237,7 @@ fold_dim_functions(PlannerInfo *root, SiftAggJoinShape *sh, Relids funcs, Relids
 }
 
 bool
-sift_v6_join_make_dims(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
+sift_agg_join_make_dims(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 {
 	Relids		rest = bms_del_member(bms_copy(base), sh->fact->relid);
 	Relids		funcs = NULL,
@@ -295,7 +295,7 @@ sift_v6_join_make_dims(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 }
 
 bool
-sift_v6_join_one_dim(PlannerInfo *root, Relids rels, SiftAggJoinShape *sh)
+sift_agg_join_one_dim(PlannerInfo *root, Relids rels, SiftAggJoinShape *sh)
 {
 	Relids		rest = bms_del_member(bms_copy(rels), sh->fact->relid);
 
@@ -304,11 +304,11 @@ sift_v6_join_one_dim(PlannerInfo *root, Relids rels, SiftAggJoinShape *sh)
 	foreach_node(SpecialJoinInfo, sj, root->join_info_list)
 		if (bms_is_member(sh->fact->relid, sj->min_lefthand) || bms_is_member(sh->fact->relid, sj->min_righthand))
 			return false;
-	return sift_v6_join_add_dim(sh, rest, SAGG_J_INNER_EQUI);
+	return sift_agg_join_add_dim(sh, rest, SAGG_J_INNER_EQUI);
 }
 
 double
-sift_v6_join_guessed_keys(PlannerInfo *root, const SiftAggJoinShape *sh, double input_rows)
+sift_agg_join_guessed_keys(PlannerInfo *root, const SiftAggJoinShape *sh, double input_rows)
 {
 	AttrNumber	atts[SIFT_STAR_MAX_DIMS];
 	RelOptInfo *rels[SIFT_STAR_MAX_DIMS];
@@ -316,26 +316,26 @@ sift_v6_join_guessed_keys(PlannerInfo *root, const SiftAggJoinShape *sh, double 
 	for (int d = 0; d < sh->nd; d++)
 	{
 		const SiftAggJoinDim *jd = &sh->dim[d];
-		const Var  *v = jd->nkeys == 1 && jd->kexpr[0] == NULL ? sift_v6_plain_var(jd->probe[0]) : NULL;
+		const Var  *v = jd->nkeys == 1 && jd->kexpr[0] == NULL ? sift_agg_plain_var(jd->probe[0]) : NULL;
 
 		atts[d] = (jd->mode == SAGG_J_INNER_EQUI || jd->mode == SAGG_J_SEMI_EQUI) && bms_membership(jd->rels) == BMS_SINGLETON && v != NULL && v->varno == sh->fact->relid ? v->varattno : 0;
 		rels[d] = jd->rel;
 	}
-	return sift_v6_lookups_guess(root, sh->fact, atts, rels, sh->nd, input_rows);
+	return sift_agg_lookups_guess(root, sh->fact, atts, rels, sh->nd, input_rows);
 }
 
 double
-sift_v6_join_skew_keys(PlannerInfo *root, const SiftAggJoinShape *sh, double input_rows)
+sift_agg_join_skew_keys(PlannerInfo *root, const SiftAggJoinShape *sh, double input_rows)
 {
 	double		most = 1.0;
 
 	for (int d = 0; d < sh->nd; d++)
 	{
 		const SiftAggJoinDim *jd = &sh->dim[d];
-		const Var  *v = jd->nkeys == 1 && jd->kexpr[0] == NULL ? sift_v6_plain_var(jd->probe[0]) : NULL;
+		const Var  *v = jd->nkeys == 1 && jd->kexpr[0] == NULL ? sift_agg_plain_var(jd->probe[0]) : NULL;
 
 		if ((jd->mode == SAGG_J_INNER_EQUI || jd->mode == SAGG_J_SEMI_EQUI) && v != NULL && v->varno == sh->fact->relid)
-			most = Max(most, sift_v6_skew_charge(root, sh->fact, v->varattno, jd->rel, input_rows));
+			most = Max(most, sift_agg_skew_charge(root, sh->fact, v->varattno, jd->rel, input_rows));
 	}
 	return most;
 }
@@ -345,7 +345,7 @@ sift_v6_join_skew_keys(PlannerInfo *root, const SiftAggJoinShape *sh, double inp
  * of the statement is counted only when every join is inner: over an outer or lateral one, PostgreSQL's share of a test of the nullable side is not what the join keeps
  */
 double
-sift_v6_join_key_pairs(PlannerInfo *root, const SiftAggJoinShape *sh, double probes)
+sift_agg_join_key_pairs(PlannerInfo *root, const SiftAggJoinShape *sh, double probes)
 {
 	List	   *conds = NIL;
 	double		most = sh->fact->rows;
@@ -379,7 +379,7 @@ null_without_elem(const SiftAggJoinShape *sh, const Node *probe)
  * and no condition but their keys joins them there (a condition of that side would empty it for a row the scan keeps)
  */
 bool
-sift_v6_join_elem_nest_ok(const SiftAggJoinShape *sh)
+sift_agg_join_elem_nest_ok(const SiftAggJoinShape *sh)
 {
 	for (int d = 0; d < sh->nd; d++)
 	{
@@ -419,7 +419,7 @@ scoping_dim(const SiftAggJoinDim *d)
 static const Var *
 probed_by(const SiftAggJoinDim *e, int i, const SiftAggJoinDim *d)
 {
-	const Var  *v = sift_v6_plain_var(e->probe[i]);
+	const Var  *v = sift_agg_plain_var(e->probe[i]);
 
 	return v != NULL && bms_is_member(v->varno, d->rels) ? v : NULL;
 }
@@ -469,18 +469,18 @@ load_at(const SiftAggJoinShape *sh, const SiftAggJoinDim *d, const Path *path, C
 }
 
 Cost
-sift_v6_join_dim_load(const SiftAggJoinShape *sh, const SiftAggJoinDim *d, const Path *path)
+sift_agg_join_dim_load(const SiftAggJoinShape *sh, const SiftAggJoinDim *d, const Path *path)
 {
-	return load_at(sh, d, path, sift_v6_dim_cost(path));
+	return load_at(sh, d, path, sift_agg_dim_cost(path));
 }
 
 static Cost
 choice_load(const SiftAggJoinShape *sh, const SiftAggJoinDim *d, const Path *path, bool rows)
 {
-	return load_at(sh, d, path, rows ? path->total_cost : sift_v6_read_cost(path));
+	return load_at(sh, d, path, rows ? path->total_cost : sift_agg_read_cost(path));
 }
 
-/* a pair the conditions of a dimension check: its tuple is built (sift_v6_resid_filter), then its ON and the statement's conditions run on it */
+/* a pair the conditions of a dimension check: its tuple is built (sift_agg_resid_filter), then its ON and the statement's conditions run on it */
 static Cost
 check_cost(PlannerInfo *root, const SiftAggJoinShape *sh, int d)
 {
@@ -492,7 +492,7 @@ check_cost(PlannerInfo *root, const SiftAggJoinShape *sh, int d)
 }
 
 Cost
-sift_v6_join_lookup_cost(PlannerInfo *root, const SiftAggJoinShape *sh, const RelOptInfo *input_rel, Cost *startup)
+sift_agg_join_lookup_cost(PlannerInfo *root, const SiftAggJoinShape *sh, const RelOptInfo *input_rel, Cost *startup)
 {
 	const double kept = sh->elem != NULL ? input_rel->rows / Max(sh->elem->tuples, 1.0) : input_rel->rows;
 	Cost		total = 0;
@@ -501,10 +501,10 @@ sift_v6_join_lookup_cost(PlannerInfo *root, const SiftAggJoinShape *sh, const Re
 	for (int d = 0; d < sh->nd; d++)
 	{
 		const double probes = sift_star_only_marks(sh->dim[d].mode) ? sh->fact->rows : kept;
-		const double pairs = sh->dim[d].nkeys == 0 ? sh->fact->rows * sh->dim[d].path->rows : sift_v6_join_key_pairs(root, sh, probes);
+		const double pairs = sh->dim[d].nkeys == 0 ? sh->fact->rows * sh->dim[d].path->rows : sift_agg_join_key_pairs(root, sh, probes);
 
-		*startup += sift_v6_dim_cost(sh->dim[d].path);
-		total += sift_v6_join_dim_load(sh, &sh->dim[d], sh->dim[d].path) + probes * cpu_operator_cost;
+		*startup += sift_agg_dim_cost(sh->dim[d].path);
+		total += sift_agg_join_dim_load(sh, &sh->dim[d], sh->dim[d].path) + probes * cpu_operator_cost;
 		if (sh->dim[d].on != NIL || sh->resid != NIL || sh->splits != NIL)
 			total += pairs * check_cost(root, sh, d);
 	}
@@ -519,13 +519,13 @@ static Path *
 cheaper_join(PlannerInfo *root, const SiftAggJoinShape *sh, const SiftAggJoinDim *e, const SiftAggJoinDim *d, bool rows)
 {
 	RelOptInfo *rel = find_join_rel(root, bms_union(e->rels, d->rels));
-	const bool	fit = !reached_through(e, d) || (sift_v6_dim_rel_ok(root, e->rel, sh->nd) && sift_v6_dim_rel_ok(root, d->rel, sh->nd));
+	const bool	fit = !reached_through(e, d) || (sift_agg_dim_rel_ok(root, e->rel, sh->nd) && sift_agg_dim_rel_ok(root, d->rel, sh->nd));
 	Path	   *best = NULL;
 	Cost		cost = choice_load(sh, e, read_path(e), rows) + choice_load(sh, d, read_path(d), rows);
 
-	if (rel == NULL || rel->lateral_relids != NULL || !sift_v6_dim_rel_readable(root, rel))
+	if (rel == NULL || rel->lateral_relids != NULL || !sift_agg_dim_rel_readable(root, rel))
 		return NULL;
-	foreach_ptr(Path, p, sift_v6_dim_join_paths(root, rel, read_path(e), read_path(d), !scoping_dim(e)))
+	foreach_ptr(Path, p, sift_agg_dim_join_paths(root, rel, read_path(e), read_path(d), !scoping_dim(e)))
 	{
 		const Cost	price = choice_load(sh, d, p, rows);
 
@@ -562,7 +562,7 @@ chain_one(PlannerInfo *root, SiftAggJoinShape *sh, bool *joined, bool rows)
 }
 
 void
-sift_v6_join_chain_dims(PlannerInfo *root, SiftAggJoinShape *sh, bool rows)
+sift_agg_join_chain_dims(PlannerInfo *root, SiftAggJoinShape *sh, bool rows)
 {
 	bool		joined[SIFT_STAR_MAX_DIMS] = {0};
 	int			n = 0;

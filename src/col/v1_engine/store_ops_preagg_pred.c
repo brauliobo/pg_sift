@@ -83,8 +83,8 @@ qual_leaf(Relation host, const SiftSrcLayout *lay, int heap_att)
 static const SiftSrcLeaf *
 null_leaf(Relation host, const SiftSrcLayout *lay, int att)
 {
-	if (sift_v6_vatt_is_json(att))
-		return sift_v6_vatt_is_type(att) || sift_v6_vatt_is_held(att) || sift_v6_vatt_is_member(att) ? NULL : sift_v1_att_leaf(lay, SIFT_AGG_JLEAF_VATT + sift_v6_vatt_leaf(att));
+	if (sift_agg_vatt_is_json(att))
+		return sift_agg_vatt_is_type(att) || sift_agg_vatt_is_held(att) || sift_agg_vatt_is_member(att) ? NULL : sift_v1_att_leaf(lay, SIFT_AGG_JLEAF_VATT + sift_agg_vatt_leaf(att));
 	return qual_leaf(host, lay, att);
 }
 
@@ -206,7 +206,7 @@ cal_pred_of(Relation host, const SiftSrcLayout *lay, const Node *clause, SiftV1P
 	const Var  *var;
 	const SiftSrcLeaf *l;
 
-	if (!sift_v6_pgexpr_vars((const Expr *) clause, 1, 0, &vars) || list_length(vars) != 1 || (var = heap_var(linitial(vars))) == NULL ||
+	if (!sift_agg_pgexpr_vars((const Expr *) clause, 1, 0, &vars) || list_length(vars) != 1 || (var = heap_var(linitial(vars))) == NULL ||
 		(l = qual_leaf(host, lay, var->varattno)) == NULL || !sift_v1_leaf_int(l))
 		return false;
 	*p = (SiftV1Pred) {.kind = SV1P_CAL,.leaf = l->id,.cal = sift_v1_cal_test_of(clause, vars, l->typid)};

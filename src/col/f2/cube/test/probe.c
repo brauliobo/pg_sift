@@ -11,7 +11,7 @@
 #include "col/f2/cube/probe.h"
 #include "col/f2/cube/test/world.h"
 
-extern void scope_v6_scenario_probed(TCheck *t);
+extern void scope_scenario_probed(TCheck *t);
 
 /* The pairs of a relation as a source of probes: what the scan of its btree gives for one member */
 typedef struct ProbeSrc
@@ -86,7 +86,7 @@ probed_of(const SiftScopePairMap *held, SiftScopeMemberKey *pairs, uint32 n)
 }
 
 void
-scope_v6_scenario_probed(TCheck *t)
+scope_scenario_probed(TCheck *t)
 {
 	const uint32 n = 3000;
 	SiftScopeMemberKey *pairs = palloc(sizeof(*pairs) * n);

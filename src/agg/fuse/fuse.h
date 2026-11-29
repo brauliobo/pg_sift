@@ -44,7 +44,7 @@ typedef struct SiftAggFuseArm
 	SiftF2TimeWin time_win;
 	int			lead_att;		/* the lead key column as the index numbers it, 0 when the arm has none to unite */
 	List	   *quals;			/* the quals of the scan of the arm */
-	struct SiftAggQualSet *qset;	/* the same quals by hash, with what the gate of each costs to know (v6_fuse_keys.c) */
+	struct SiftAggQualSet *qset;	/* the same quals by hash, with what the gate of each costs to know (agg/fuse/keys.c) */
 	const struct SiftAggSpec *spec;	/* the spec of the node */
 	bool		(*may_union) (const struct SiftAggFuseArm *lead, const struct SiftAggFuseArm *other);	/* NULL: arms of other keys fuse by their key sets alone */
 	struct SiftAggFuseCohort *cohort;
@@ -72,29 +72,29 @@ typedef struct SiftAggFuseReg
  * The union of the ranges of two key sets, each in ascending order of the leading integer, as at most SIFT_F2_MAX_RANGES disjoint ranges in that order, each range a half-open [ilo, ihi) of an arm; false when
  * they unite into more, or a range holds only NULLs (it cannot be merged with the others by its integers).
  */
-extern bool sift_v6_fuse_union_keys(const SiftF2KeySet *a, const SiftF2KeySet *b, SiftF2KeySet *out);
+extern bool sift_agg_fuse_union_keys(const SiftF2KeySet *a, const SiftF2KeySet *b, SiftF2KeySet *out);
 
 /* The window of both: the time columns every arm narrows, from the least lower bound to the greatest upper one; false when the gap that leaves between the arms is more than a quarter of what they ask for */
-extern bool sift_v6_fuse_union_time(const SiftF2TimeWin *a, const SiftF2TimeWin *b, SiftF2TimeWin *out);
+extern bool sift_agg_fuse_union_time(const SiftF2TimeWin *a, const SiftF2TimeWin *b, SiftF2TimeWin *out);
 
 /* The registry of the estate (made on first use, gone with the memory of the query) */
-extern SiftAggFuseReg *sift_v6_fuse_reg(EState *estate);
+extern SiftAggFuseReg *sift_agg_fuse_reg(EState *estate);
 
 /* The arm joins the registry of the estate and is not started */
-extern void sift_v6_fuse_arm_add(EState *estate, SiftAggFuseArm *arm);
+extern void sift_agg_fuse_arm_add(EState *estate, SiftAggFuseArm *arm);
 
 /*
  * The arm is asked for its first tuple: the cohort it leads, with the arms that have not started and read with it (and marked started), or NULL when it runs alone. shared_keys_only: only
  * the arms of equal scan keys fuse (the node folds every batch with the same keys). explain_only: an EXPLAIN that runs nothing fuses nothing.
  */
-extern SiftAggFuseCohort *sift_v6_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, bool explain_only);
+extern SiftAggFuseCohort *sift_agg_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, bool explain_only);
 
 /* The arm scans again with other parameters, or ends: it leaves its cohort; the cohort is gone with its last arm */
-extern void sift_v6_fuse_detach(SiftAggFuseArm *arm);
+extern void sift_agg_fuse_detach(SiftAggFuseArm *arm);
 
 /* Fused Arms, Fused Role (leader, follower), Fused Keys and Shared Rows Vetted of an arm of a cohort; nothing for a node that scans alone */
 struct ExplainState;
-extern void sift_v6_fuse_explain(const SiftAggFuseArm *arm, struct ExplainState *es);
+extern void sift_agg_fuse_explain(const SiftAggFuseArm *arm, struct ExplainState *es);
 
 /*
  * The batch of a pass to every arm of the cohort: arm_mask(ctx, i, live, out) puts in out the rows of the shared batch (live: those every arm may take) that arm i takes and returns how
@@ -106,6 +106,6 @@ typedef struct SiftAggFuseOps
 	void		(*consume) (void *ctx, int arm, const uint64 *mask, uint16 n_active);
 } SiftAggFuseOps;
 
-extern int	sift_v6_fuse_dispatch(SiftAggFuseCohort *c, const SiftAggFuseOps *ops, void *ctx, const uint64 *live, uint16 n_live);
+extern int	sift_agg_fuse_dispatch(SiftAggFuseCohort *c, const SiftAggFuseOps *ops, void *ctx, const uint64 *live, uint16 n_live);
 
 #endif							/* SIFT_AGG_FUSE_FUSE_H */

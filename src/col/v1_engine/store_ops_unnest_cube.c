@@ -66,7 +66,7 @@ static bool
 bind_agg(UnCube *c, const SiftSrcRollup *r, const SiftAggCall *a, int *meas)
 {
 	const int	leaf = a->kind == SAGG_COUNT_STAR ? -1 : c->u->x->elem.col_leaf[a->arg.slot];
-	const bool	flt = sift_v6_class(a->arg.typid) == SAGG_C_F64;
+	const bool	flt = sift_agg_class(a->arg.typid) == SAGG_C_F64;
 	const int	d = leaf >= 0 ? leaf_dim(r, leaf) : -1;
 	const int	m = leaf >= 0 ? leaf_meas(r, leaf) : -1;
 
@@ -109,7 +109,7 @@ tuple_acc(const UnCube *c, const SiftSrcRollup *r, uint32 t, int j, AggAcc *out)
 {
 	const SiftAggCall *a = &c->u->spec->agg[j];
 	const int	m = c->meas[j];
-	const bool	flt = sift_v6_class(a->arg.typid) == SAGG_C_F64;
+	const bool	flt = sift_agg_class(a->arg.typid) == SAGG_C_F64;
 
 	*out = (AggAcc) {0};
 	if (m == ROWS_ONLY)
@@ -156,7 +156,7 @@ emit_batch(UnCube *c, uint32 n)
 {
 	memset(c->keep, 0, sizeof(c->keep));
 	if (c->u->eev != NULL)
-		sift_v6_elem_eval(c->u->eev, c->ev, 0, n, NULL, c->keep);
+		sift_agg_elem_eval(c->u->eev, c->ev, 0, n, NULL, c->keep);
 	else
 		for (uint32 i = 0; i < n; i++)
 			c->keep[i >> 6] |= UINT64CONST(1) << (i & 63);
@@ -228,7 +228,7 @@ offer(void *arg, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
 	int			except = -1;
 	bool		done;
 
-	done = unit->nsu == 0 && rd->unit_rollup != NULL && sift_v6_group_takes_cells(c->u->pipe->group) && rd->unit_rows(src, unit) >= 0 && columns_exact(c, rd, src, unit) &&
+	done = unit->nsu == 0 && rd->unit_rollup != NULL && sift_agg_group_takes_cells(c->u->pipe->group) && rd->unit_rows(src, unit) >= 0 && columns_exact(c, rd, src, unit) &&
 		(c->rows == NULL || (except = sift_v1_zone_tests_net(c->rows, rd, src, unit)) != SIFT_V1_ZONE_READ) &&
 		(except < 0 || (rd->unit_except != NULL && rd->unit_except(src, unit, except)));
 	if (done)
@@ -248,7 +248,7 @@ sift_v1_unnest_cube_begin(UnRun *u, Relation host)
 	UnCube	   *c;
 	uint64		dims;
 
-	if (!u->has_elems || u->espec[0].image != 0 || !fn_ok(u->x->elem.fn) || !sift_v6_elem_cells_ok(u->spec, u->eev, &dims))
+	if (!u->has_elems || u->espec[0].image != 0 || !fn_ok(u->x->elem.fn) || !sift_agg_elem_cells_ok(u->spec, u->eev, &dims))
 		return NULL;
 	c = palloc0(sizeof(UnCube));
 	*c = (UnCube) {.sink = {.offer = offer,.arg = c},.u = u,.list = u->espec[0].group_leaf,.dims = dims};

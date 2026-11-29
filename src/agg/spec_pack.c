@@ -1,6 +1,6 @@
 /*
  * agg/spec_pack.c - the spec of Sift Aggregate as the lists a plan carries (custom_private): the integers of its keys, aggregates, sets, FILTER columns, bins and partitions, then its quals, its FILTER
- * clauses, its quals on jsonb keys and its Ext (v6_ext.h).
+ * clauses, its quals on jsonb keys and its Ext (agg/ext.h).
  */
 /* check-memory: allow-allocs every array here follows the keys and aggregates of one statement, not the rows of the table */
 #include "postgres.h"
@@ -92,7 +92,7 @@ pack_delimiters(const SiftAggSpec *s)
 }
 
 List *
-sift_v6_spec_pack(const SiftAggSpec *s)
+sift_agg_spec_pack(const SiftAggSpec *s)
 {
 	List	   *ints = list_make4_int((int) s->relid, s->nkeys, s->naggs, s->is_table),
 			   *l;
@@ -131,18 +131,18 @@ sift_v6_spec_pack(const SiftAggSpec *s)
 		ints = lappend_int(ints, s->part_attno[i]);
 	ints = list_concat(ints, list_make5_int(s->par_strategy, s->par_workers, (int) s->text_indexoid, s->constant_groups, s->part_finish));
 	ints = put_int64(put_int64(lappend_int(ints, s->tid_range), (int64) s->tid_lo), (int64) s->tid_hi);
-	ints = sift_v6_derive_pack(ints, s);
-	l = list_make5(ints, s->indexqual, s->filter, s->jsonqual, sift_v6_ext_pack(s->ext));
+	ints = sift_agg_derive_pack(ints, s);
+	l = list_make5(ints, s->indexqual, s->filter, s->jsonqual, sift_agg_ext_pack(s->ext));
 	l = list_concat(l, list_make5(s->text_queries, s->vqual, s->pgexpr, s->genref, desc_list(s->topn_desc)));
 	l = list_concat(l, list_make3(desc_list(s->agg_desc), s->jmembers, desc_list(s->serial_because)));
 	l = lappend(l, s->topk_count);
 	l = lappend(l, s->prune != NULL ? list_make3(s->prune, s->prune_rels, s->prune_array) : NIL);
-	l = lappend(lappend(lappend(l, s->skip), sift_v6_marker_pack(s->marker)), s->ord_expr);
+	l = lappend(lappend(lappend(l, s->skip), sift_agg_marker_pack(s->marker)), s->ord_expr);
 	return lappend(l, pack_delimiters(s));
 }
 
 SiftAggSpec *
-sift_v6_spec_unpack(const List *l, ParamListInfo params)
+sift_agg_spec_unpack(const List *l, ParamListInfo params)
 {
 	const List *ints = linitial(l);
 	SiftAggSpec *s = palloc0(sizeof(SiftAggSpec));
@@ -220,7 +220,7 @@ sift_v6_spec_unpack(const List *l, ParamListInfo params)
 	s->tid_range = list_nth_int(ints, at++);
 	s->tid_lo = (uint64) take_int64(ints, &at);
 	s->tid_hi = (uint64) take_int64(ints, &at);
-	sift_v6_derive_unpack(s, ints, at);
+	sift_agg_derive_unpack(s, ints, at);
 	s->text_queries = list_nth(l, 5);
 	s->indexqual = lsecond(l);
 	s->filter = lthird(l);
@@ -238,15 +238,15 @@ sift_v6_spec_unpack(const List *l, ParamListInfo params)
 	s->prune_rels = list_nth(l, 14) != NIL ? lsecond(list_nth(l, 14)) : NIL;
 	s->prune_array = list_nth(l, 14) != NIL ? lthird(list_nth(l, 14)) : NULL;
 	s->skip = list_nth(l, 15);
-	s->marker = sift_v6_marker_unpack(list_nth(l, 16));
+	s->marker = sift_agg_marker_unpack(list_nth(l, 16));
 	s->ord_expr = list_nth(l, 17);
-	s->ext = sift_v6_ext_unpack(list_nth(l, 4));
-	sift_v6_bind_params(s, params);
+	s->ext = sift_agg_ext_unpack(list_nth(l, 4));
+	sift_agg_bind_params(s, params);
 	return s;
 }
 
 SiftAggExt *
-sift_v6_ext_new(void)
+sift_agg_ext_new(void)
 {
 	return palloc0(sizeof(SiftAggExt));
 }
@@ -280,7 +280,7 @@ unpack_elem(const List *ints, int *at, SiftAggXElem *e)
 }
 
 List *
-sift_v6_ext_pack(const SiftAggExt *x)
+sift_agg_ext_pack(const SiftAggExt *x)
 {
 	List	   *ints;
 	List	   *on = NIL;
@@ -309,7 +309,7 @@ sift_v6_ext_pack(const SiftAggExt *x)
 	ints = put_int64(list_concat(ints, list_make2_int(x->series.lo, x->series.hi)), x->series.step);
 	ints = list_concat(ints, list_make2_int((int) x->series.type, x->series.left));
 	for (int s = 0; s <= x->nstreams; s++)
-		ints = pack_elem(ints, sift_v6_ext_stream(x, s));
+		ints = pack_elem(ints, sift_agg_ext_stream(x, s));
 	for (int t = 0; t < x->ntests; t++)
 	{
 		const SiftAggXTest *xt = &x->test[t];
@@ -339,7 +339,7 @@ source_vars(Node *n, SourceVars *sv)
 	if (n == NULL || !IsA(n, Var) || (((Var *) n)->varno != SIFT_AGG_BQ_RELID && (!sv->table || ((Var *) n)->varno != INDEX_VAR)))
 		return expression_tree_mutator(n, source_vars, sv);
 	v = copyObject((Var *) n);
-	v->varattno = sift_v6_spec_source_attno(sv->spec, sv->source, v->varattno);
+	v->varattno = sift_agg_spec_source_attno(sv->spec, sv->source, v->varattno);
 	v->varattnosyn = v->varattno;
 	return (Node *) v;
 }
@@ -375,7 +375,7 @@ source_col(void *arg, SiftAggCol *c)
 	const SourceVars *sv = arg;
 
 	if (c->src == SAGG_SRC_ATTR)
-		c->attno = sift_v6_spec_source_attno(sv->spec, sv->source, c->attno);
+		c->attno = sift_agg_spec_source_attno(sv->spec, sv->source, c->attno);
 	return true;
 }
 
@@ -391,7 +391,7 @@ source_pgexpr(const List *items, const SourceVars *sv)
 
 		for (int at = 1; at < list_length(ints); at += SIFT_AGG_PGX_INTS)
 			if ((SiftAggSrc) list_nth_int(ints, at + 3) == SAGG_SRC_ATTR)
-				list_nth_cell(ints, at)->int_value = sift_v6_spec_source_attno(sv->spec, sv->source, list_nth_int(ints, at));
+				list_nth_cell(ints, at)->int_value = sift_agg_spec_source_attno(sv->spec, sv->source, list_nth_int(ints, at));
 		out = lappend(out, list_make2(linitial(item), ints));
 	}
 	return out;
@@ -410,7 +410,7 @@ table_columns(SiftAggSpec *own, SourceVars *sv)
 }
 
 const SiftAggSpec *
-sift_v6_spec_of_source(const SiftAggSpec *spec, int source)
+sift_agg_spec_of_source(const SiftAggSpec *spec, int source)
 {
 	SourceVars	sv = {spec, source, spec->nparts > 0 && spec->part_is_table[source]};
 	SiftAggSpec *own;
@@ -432,7 +432,7 @@ plain_col(void *arg, SiftAggCol *c)
 }
 
 bool
-sift_v6_spec_renames(const SiftAggSpec *spec)
+sift_agg_spec_renames(const SiftAggSpec *spec)
 {
 	SiftAggSpec	s = *spec;
 
@@ -440,7 +440,7 @@ sift_v6_spec_renames(const SiftAggSpec *spec)
 }
 
 SiftAggExt *
-sift_v6_ext_unpack(const List *l)
+sift_agg_ext_unpack(const List *l)
 {
 	const List *ints;
 	SiftAggExt  *x;
@@ -449,7 +449,7 @@ sift_v6_ext_unpack(const List *l)
 	if (l == NIL)
 		return NULL;
 	ints = linitial(l);
-	x = sift_v6_ext_new();
+	x = sift_agg_ext_new();
 	x->ndims = list_nth_int(ints, at++);
 	for (int d = 0; d < x->ndims; d++)
 	{
@@ -533,7 +533,7 @@ column_position(const Plan *plan, Index varno, AttrNumber attno)
 {
 	foreach_node(TargetEntry, te, plan->targetlist)
 	{
-		const Var  *v = sift_v6_plain_var((const Node *) te->expr);
+		const Var  *v = sift_agg_plain_var((const Node *) te->expr);
 
 		if (v != NULL && v->varattno == attno && (varno == 0 || v->varno == varno))
 			return te->resno;
@@ -543,13 +543,13 @@ column_position(const Plan *plan, Index varno, AttrNumber attno)
 }
 
 SiftAggCol
-sift_v6_xdim_key_col(const SiftAggXDim *xd, int k)
+sift_agg_xdim_key_col(const SiftAggXDim *xd, int k)
 {
-	return (SiftAggCol) {.attno = xd->fatt[k],.typid = xd->ftype[k],.scale = sift_v6_type_native(xd->ftype[k]) ? 0 : SIFT_AGG_SCALE_DATUM,.src = xd->fsrc[k],.dim = xd->fdim[k],.slot = xd->fslot[k]};
+	return (SiftAggCol) {.attno = xd->fatt[k],.typid = xd->ftype[k],.scale = sift_agg_type_native(xd->ftype[k]) ? 0 : SIFT_AGG_SCALE_DATUM,.src = xd->fsrc[k],.dim = xd->fdim[k],.slot = xd->fslot[k]};
 }
 
 void
-sift_v6_ext_resolve(SiftAggExt *x, const List *custom_plans)
+sift_agg_ext_resolve(SiftAggExt *x, const List *custom_plans)
 {
 	for (int d = 0; d < x->ndims; d++)
 	{

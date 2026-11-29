@@ -17,6 +17,6 @@ typedef struct SiftAggProjSeek
 } SiftAggProjSeek;
 
 /* false: the predicates leave the whole key space (no sort column is bound), so the part is read from its first granule. The key values are allocated in the current context. */
-extern bool sift_v6_proj_seek_plan(const SiftProjPartSpec *pps, const SiftProjSpec *spec, const SiftProjPred *p, int n, SiftAggProjSeek *out);
+extern bool sift_agg_proj_seek_plan(const SiftProjPartSpec *pps, const SiftProjSpec *spec, const SiftProjPred *p, int n, SiftAggProjSeek *out);
 
 #endif							/* SIFT_COL_F2_AGG_PROJ_SEEK_H */

@@ -1,6 +1,6 @@
 /*
  * agg/distinct/u64.h - the exact set of the 64-bit values of an ungrouped COUNT(DISTINCT integer column): one open-addressing table of 8 byte values (0 is an empty entry, and the value 0 a flag),
- * where the generic set of v6_distinct.h pays a record, a hash and a partition for each value. The set is held
+ * where the generic set of agg/distinct/distinct.h pays a record, a hash and a partition for each value. The set is held
  * to a budget: sift_du64_add stops at the value whose growth would pass it, and the caller moves the values to the generic set (sift_du64_each), which spills.
  */
 #ifndef SIFT_AGG_DISTINCT_U64_H
@@ -10,7 +10,7 @@
 
 /*
  * The part of the sets that calls no server function: the hash, and the deduplication of values and of pairs in a table the caller made (the sets above make theirs of the memory of the server, the
- * threads of v6_par_radix_dist.c of an arena). A table has a power of 2 of entries and room for what it is given: the caller grows it before it is full.
+ * threads of agg/par/radix_run.c of an arena). A table has a power of 2 of entries and room for what it is given: the caller grows it before it is full.
  */
 typedef struct SiftDuPair
 {

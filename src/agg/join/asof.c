@@ -1,5 +1,5 @@
 /*
- * agg/join/asof.c - the ASOF sorted merge (v6_asof.h).
+ * agg/join/asof.c - the ASOF sorted merge (agg/join/asof.h).
  */
 #include "agg/join/asof.h"
 

@@ -3,7 +3,7 @@
  * that tag (core/crash_point_test.c). A release build compiles every point to nothing and has no setting.
  *
  * A tag names the boundary of a durable write: pN is the Nth phase of a commit (p1 the pages written, p2 the manifest record that publishes them), pre_ before it, post_ after it.
- * The tags are the ones bench/torture/030_v6_crash_standby_torture.pl arms; a point is written SIFT_CRASH_POINT(tag), with the bare tag, so a misspelt tag is a compile error.
+ * The tags are the ones the crash and standby torture test arms; a point is written SIFT_CRASH_POINT(tag), with the bare tag, so a misspelt tag is a compile error.
  */
 #ifndef SIFT_CORE_CRASH_POINT_H
 #define SIFT_CORE_CRASH_POINT_H

@@ -70,7 +70,7 @@ with_elem_param(List *quals, Expr **array)
 }
 
 void
-sift_v6_part_prune_plan(PlannerInfo *root, RelOptInfo *parent, List *leaves, SiftAggSpec *spec)
+sift_agg_part_prune_plan(PlannerInfo *root, RelOptInfo *parent, List *leaves, SiftAggSpec *spec)
 {
 	Expr	   *array = NULL;
 	List	   *quals = with_elem_param(extract_actual_clauses(parent->baserestrictinfo, false), &array);
@@ -233,7 +233,7 @@ keep_parts(SiftAggSpec *s, Bitmapset *keep)
 }
 
 void
-sift_v6_part_prune_exec(SiftAggSpec *spec, PlanState *ps, int eflags)
+sift_agg_part_prune_exec(SiftAggSpec *spec, PlanState *ps, int eflags)
 {
 	List	   *elems;
 	Bitmapset  *keep;
@@ -263,7 +263,7 @@ sift_v6_part_prune_exec(SiftAggSpec *spec, PlanState *ps, int eflags)
 }
 
 bool
-sift_v6_part_prune_at_start(const SiftAggSpec *spec)
+sift_agg_part_prune_at_start(const SiftAggSpec *spec)
 {
 	if (spec->prune == NULL)
 		return false;

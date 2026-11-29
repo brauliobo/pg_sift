@@ -25,7 +25,7 @@ sql pd "SET sift.test_create_format1 = off" \
 
 thr() { sql pd "${SET[@]}" "SET client_min_messages = debug1" "$@" 2>&1; }
 rows() { grep -v DEBUG; }
-took() { local n; n=$(sed -n 's/.*sift agg v6: \([0-9]*\) granules on [0-9]* threads, folded by the threads/\1/p' | tail -1); echo "${n:-0}"; }
+took() { local n; n=$(sed -n 's/.*sift agg: \([0-9]*\) granules on [0-9]* threads, folded by the threads/\1/p' | tail -1); echo "${n:-0}"; }
 heap() { sql pd "${SET[@]}" "SET sift.enable_agg = off" "$1" 2>&1; }
 same() { # QUERY: the threads took at least 16 granules and the rows are the heap's
 	out=$(thr "$1")

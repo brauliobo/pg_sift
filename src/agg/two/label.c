@@ -33,7 +33,7 @@ elem_label(PlannerInfo *sub, const RangeTblEntry *rte, const Var *v)
 	const RangeTblFunction *f = list_length(rte->functions) == 1 ? linitial(rte->functions) : NULL;
 	const FuncExpr *fe = f != NULL && IsA(f->funcexpr, FuncExpr) ? (const FuncExpr *) f->funcexpr : NULL;
 	List	   *path;
-	const Var  *doc = fe != NULL && fe->args != NIL ? sift_v6_doc_chain(linitial(fe->args), &path) : NULL;
+	const Var  *doc = fe != NULL && fe->args != NIL ? sift_agg_doc_chain(linitial(fe->args), &path) : NULL;
 	StringInfoData buf;
 
 	if (doc == NULL)

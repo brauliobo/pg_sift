@@ -51,7 +51,7 @@ leaf_serves(const SiftColDef *d, SiftAggClass cls)
 }
 
 SiftF2OrderMatch
-sift_f2_v6_order_match(Oid indexoid, int att, bool want_desc, bool want_nulls_first)
+sift_f2_agg_order_match(Oid indexoid, int att, bool want_desc, bool want_nulls_first)
 {
 	Relation	ix = index_open(indexoid, AccessShareLock);
 	const SiftColRel *r = sift_col_rel_private(ix, CurrentMemoryContext);
@@ -65,7 +65,7 @@ sift_f2_v6_order_match(Oid indexoid, int att, bool want_desc, bool want_nulls_fi
 }
 
 bool
-sift_f2_v6_resolve_path(Oid indexoid, int att, const char *path, SiftAggClass cls, int *leaf_out)
+sift_f2_agg_resolve_path(Oid indexoid, int att, const char *path, SiftAggClass cls, int *leaf_out)
 {
 	Relation	ix = index_open(indexoid, AccessShareLock);
 	const SiftColRel *r = sift_col_rel_private(ix, CurrentMemoryContext);
@@ -181,19 +181,19 @@ key_set_init(F2Src *s)
 }
 
 bool
-sift_f2_v6_eval_entry_meets_keys(const F2Eval *s, const SiftPartitionEntry *e)
+sift_f2_agg_eval_entry_meets_keys(const F2Eval *s, const SiftPartitionEntry *e)
 {
 	return s->possible && sift_manifest_overlaps(e->key_lo, e->key_hi, s->keys.hull.has_lo ? s->keys.hull.lo : NULL, s->keys.hull.has_hi ? s->keys.hull.hi : NULL);
 }
 
 bool
-sift_f2_v6_eval_part_meets_keys(const F2Eval *s, const SiftPartDesc *d)
+sift_f2_agg_eval_part_meets_keys(const F2Eval *s, const SiftPartDesc *d)
 {
 	return s->possible && sift_f2_part_overlaps(d, &s->keys);
 }
 
 SiftAggSkipStats *
-sift_f2_v6_eval_skips(F2Eval *s)
+sift_f2_agg_eval_skips(F2Eval *s)
 {
 	return &s->skips;
 }
@@ -251,7 +251,7 @@ time_window(F2Src *s)
 
 /* The zones of the leaves of the quals' bounds (zones[b] for bound b, NULL: none kept) say no row of a granule of nrows rows can pass them */
 bool
-sift_f2_v6_ruled_out(const F2Eval *s, SiftZone *const *zones, uint32 g, uint32 nrows)
+sift_f2_agg_ruled_out(const F2Eval *s, SiftZone *const *zones, uint32 g, uint32 nrows)
 {
 	for (int b = 0; b < s->quals.nbounds; b++)
 	{
@@ -280,7 +280,7 @@ run_next_granule(F2Src *s, F2Run *r)
 			MemoryContextSwitchTo(old);
 			return r->live = false;
 		}
-		f2v6_slab(s->c, r->e, NULL, s->sorted, s->leaves, s->nleaves, &r->cur);
+		f2agg_slab(s->c, r->e, NULL, s->sorted, s->leaves, s->nleaves, &r->cur);
 		MemoryContextSwitchTo(old);
 		return r->live = r->cur.n > 0;
 	}
@@ -296,13 +296,13 @@ run_next_granule(F2Src *s, F2Run *r)
 			continue;
 		}
 		g = r->g++;
-		if (sift_f2_v6_ruled_out(s, r->zones, g, r->part->dir[g].nrows))
+		if (sift_f2_agg_ruled_out(s, r->zones, g, r->part->dir[g].nrows))
 		{
 			s->skips.granules++;
 			continue;
 		}
 		old = MemoryContextSwitchTo(r->cx);
-		f2v6_granule(s->c, r->part, g, s->leaves, s->nleaves, &r->cur);
+		f2agg_granule(s->c, r->part, g, s->leaves, s->nleaves, &r->cur);
 		MemoryContextSwitchTo(old);
 		return r->live = true;
 	}
@@ -319,7 +319,7 @@ run_add(F2Src *s, const SiftPartitionEntry *e, F2AggPart *part, const SiftPendDe
 	{
 		r->zones = MemoryContextAllocZero(s->part_cx, Max(s->quals.nbounds, 1) * sizeof(SiftZone *));
 		for (int b = 0; b < s->quals.nbounds; b++)
-			r->zones[b] = f2v6_zones(s->c, part, s->bound_leaf[b]);
+			r->zones[b] = f2agg_zones(s->c, part, s->bound_leaf[b]);
 		r->nspans = sift_f2_granule_spans(s->c->index, part->part, s->c->f, &s->keys, &s->keyplan, r->spans);
 	}
 	return r;
@@ -338,7 +338,7 @@ partition_open(F2Src *s)
 		const SiftPendDelIndex *px;
 		MemoryContext old;
 
-		if (!sift_f2_v6_eval_entry_meets_keys(s, e) || (e->l0_slab_blk == InvalidBlockNumber && !f2v6_entry_meets_time(s->c, e, &s->win)))
+		if (!sift_f2_agg_eval_entry_meets_keys(s, e) || (e->l0_slab_blk == InvalidBlockNumber && !f2agg_entry_meets_time(s->c, e, &s->win)))
 		{
 			s->skips.partitions++;
 			continue;
@@ -349,12 +349,12 @@ partition_open(F2Src *s)
 		old = MemoryContextSwitchTo(s->part_cx);
 		s->runs = palloc((list->nparts + 1) * sizeof(F2Run));
 		s->heap = palloc((list->nparts + 1) * sizeof(int));
-		px = f2v6_pending(s->c, e);
+		px = f2agg_pending(s->c, e);
 		if (e->l0_slab_blk != InvalidBlockNumber)
 			run_add(s, e, NULL, px);
 		for (int j = 0; j < list->nparts; j++)
-			if (f2v6_part_meets_time(s->c, e, &list->parts[j], &s->win) && sift_f2_v6_eval_part_meets_keys(s, &list->parts[j]))
-				run_add(s, e, f2v6_part_open(s->c, e, &list->parts[j], px), px);
+			if (f2agg_part_meets_time(s->c, e, &list->parts[j], &s->win) && sift_f2_agg_eval_part_meets_keys(s, &list->parts[j]))
+				run_add(s, e, f2agg_part_open(s->c, e, &list->parts[j], px), px);
 			else
 				s->skips.parts++;
 		MemoryContextSwitchTo(old);
@@ -510,13 +510,13 @@ batch_finish(F2Src *s, int n, SiftAggBatch *out)
 		s->masks[m] = (SiftVexprMaskIn) {.bits = s->mbits[m],.valid = s->mvalid[m]};
 	*out = (SiftAggBatch) {.n = (uint16) n,.col = s->vec,.masks = s->masks,.mask = s->live_mask,.tag = s->tag};
 	cover_zone(s, n);
-	left = sift_v6_vexpr_filter(s->vctx, s->has_quals ? &s->quals : NULL, out, s->mask);
+	left = sift_agg_vexpr_filter(s->vctx, s->has_quals ? &s->quals : NULL, out, s->mask);
 	for (int w = 0; left > 0 && w < (n + 63) / 64; w++)
 		for (uint64 bits = s->mask[w]; bits != 0; bits &= bits - 1)
 		{
 			const int	k = w * 64 + __builtin_ctzll(bits);
 
-			if (!f2v6_row_visible(s->c, s->tag[k]))
+			if (!f2agg_row_visible(s->c, s->tag[k]))
 			{
 				s->mask[w] &= ~(UINT64CONST(1) << (k & 63));
 				left--;
@@ -699,7 +699,7 @@ src_next(SiftAggSource *base, SiftAggBatch *out)
 static bool
 src_fetch(SiftAggSource *base, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
 {
-	return f2v6_fetch(((F2Src *) base)->c, tag, attnos, n, values, isnull);
+	return f2agg_fetch(((F2Src *) base)->c, tag, attnos, n, values, isnull);
 }
 
 static void
@@ -707,19 +707,19 @@ src_close(SiftAggSource *base)
 {
 	F2Src	   *s = (F2Src *) base;
 
-	f2v6_end(s->c);
+	f2agg_end(s->c);
 	MemoryContextDelete(s->cx);
 }
 
 F2Eval *
-sift_f2_v6_eval_new(MemoryContext cx, F2AggCtx *c, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)
+sift_f2_agg_eval_new(MemoryContext cx, F2AggCtx *c, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	F2Src	   *s = palloc0(sizeof(F2Src));
 
 	s->cx = cx;
-	s->batch_cx = sift_mem_allocset_create(cx, "sift f2 v6 batch");
-	s->part_cx = sift_mem_allocset_create(cx, "sift f2 v6 partition");
+	s->batch_cx = sift_mem_allocset_create(cx, "sift f2 agg batch");
+	s->part_cx = sift_mem_allocset_create(cx, "sift f2 agg partition");
 	s->in = *in;
 	s->sorted = sorted;
 	if (quals != NULL)
@@ -755,33 +755,33 @@ sift_f2_v6_eval_new(MemoryContext cx, F2AggCtx *c, const SiftAggInput *in, const
 }
 
 const int *
-sift_f2_v6_eval_leaves(const F2Eval *s, int *n)
+sift_f2_agg_eval_leaves(const F2Eval *s, int *n)
 {
 	*n = s->nleaves;
 	return s->leaves;
 }
 
 const SiftF2TimeWin *
-sift_f2_v6_eval_window(const F2Eval *s)
+sift_f2_agg_eval_window(const F2Eval *s)
 {
 	return &s->win;
 }
 
 int
-sift_f2_v6_eval_bound_leaf(const F2Eval *s, int b)
+sift_f2_agg_eval_bound_leaf(const F2Eval *s, int b)
 {
 	return s->bound_leaf[b];
 }
 
 int
-sift_f2_v6_eval_nbounds(const F2Eval *s)
+sift_f2_agg_eval_nbounds(const F2Eval *s)
 {
 	return s->quals.nbounds;
 }
 
 /* The rows of the granule g that cand has (n rows, a bit each) which the quals pass and the heap shows, into pass (the words of cand's size) */
 uint32
-sift_f2_v6_eval_rows(F2Eval *s, const F2AggGran *g, const uint64 *cand, uint64 *pass)
+sift_f2_agg_eval_rows(F2Eval *s, const F2AggGran *g, const uint64 *cand, uint64 *pass)
 {
 	uint32		total = 0;
 	SiftAggBatch b;
@@ -809,10 +809,10 @@ sift_f2_v6_eval_rows(F2Eval *s, const F2AggGran *g, const uint64 *cand, uint64 *
 }
 
 SiftAggSource *
-sift_f2_v6_index_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)
+sift_f2_agg_index_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)
 {
-	MemoryContext cx = sift_mem_allocset_create(estate->es_query_cxt, "sift f2 v6 source");
-	F2Src	   *s = sift_f2_v6_eval_new(cx, f2v6_begin(cx, estate->es_snapshot, in->indexoid), in, quals, sorted);
+	MemoryContext cx = sift_mem_allocset_create(estate->es_query_cxt, "sift f2 agg source");
+	F2Src	   *s = sift_f2_agg_eval_new(cx, f2agg_begin(cx, estate->es_snapshot, in->indexoid), in, quals, sorted);
 
 	s->base = (SiftAggSource) {.next = src_next,.fetch = src_fetch,.close = src_close};
 	return &s->base;

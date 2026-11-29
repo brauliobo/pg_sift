@@ -72,7 +72,7 @@ class_of(Oid att, Oid arg)
 }
 
 bool
-sift_v6_proj_collation_bytewise(Oid collid)
+sift_agg_proj_collation_bytewise(Oid collid)
 {
 	return OidIsValid(collid) && sift_collate_is_c(collid);
 }
@@ -167,7 +167,7 @@ numeric_scalar(int scale, StrategyNumber st, Datum d, SiftProjPred *p, SiftProjC
 }
 
 bool
-sift_v6_proj_pred_of_key(const SiftF2Store *store, TupleDesc td, const ScanKeyData *sk, SiftProjPred *out, MemoryContext cx)
+sift_agg_proj_pred_of_key(const SiftF2Store *store, TupleDesc td, const ScanKeyData *sk, SiftProjPred *out, MemoryContext cx)
 {
 	Oid			att = TupleDescAttr(td, sk->sk_attno - 1)->atttypid;
 	bool		array = (sk->sk_flags & SK_SEARCHARRAY) != 0;
@@ -196,7 +196,7 @@ sift_v6_proj_pred_of_key(const SiftF2Store *store, TupleDesc td, const ScanKeyDa
 		goto done;
 	if (kc == KC_NUMERIC && st == COL_STRAT_NE)
 		goto done;
-	if (kc == KC_TEXT && st != BTEqualStrategyNumber && st != COL_STRAT_NE && !sift_v6_proj_collation_bytewise(sk->sk_collation))
+	if (kc == KC_TEXT && st != BTEqualStrategyNumber && st != COL_STRAT_NE && !sift_agg_proj_collation_bytewise(sk->sk_collation))
 		goto done;
 	vals = palloc(Max(array ? ArrayGetNItems(ARR_NDIM(DatumGetArrayTypeP(sk->sk_argument)), ARR_DIMS(DatumGetArrayTypeP(sk->sk_argument))) : 1, 1) * sizeof(SiftProjConst));
 	*out = (SiftProjPred) {.leaf = (int16) leaf,.op = array ? SPO_IN : (uint8) (st - BTLessStrategyNumber),.bytes = kc == KC_TEXT || kc == KC_UUID,.nvals = 1,.vals = vals};
@@ -215,11 +215,11 @@ done:
 }
 
 bool
-sift_v6_proj_preds_of_keys(const SiftF2Store *store, TupleDesc td, const ScanKeyData *keys, int nkeys, SiftProjPred **out, MemoryContext cx)
+sift_agg_proj_preds_of_keys(const SiftF2Store *store, TupleDesc td, const ScanKeyData *keys, int nkeys, SiftProjPred **out, MemoryContext cx)
 {
 	*out = MemoryContextAlloc(cx, Max(nkeys, 1) * sizeof(SiftProjPred));
 	for (int i = 0; i < nkeys; i++)
-		if (!sift_v6_proj_pred_of_key(store, td, &keys[i], &(*out)[i], cx))
+		if (!sift_agg_proj_pred_of_key(store, td, &keys[i], &(*out)[i], cx))
 			return false;
 	return true;
 }
@@ -281,16 +281,16 @@ pred_of_qual(const SiftF2Store *store, Relation index, const Node *q, SiftProjSp
 	sk.sk_attno = attno;
 	sk.sk_strategy = get_op_opfamily_strategy(opno, column_opfamily(index, attno));
 	if (sk.sk_strategy == 0)
-		sk.sk_strategy = sift_v6_qual_private_strategy(opno, column_opfamily(index, attno));
+		sk.sk_strategy = sift_agg_qual_private_strategy(opno, column_opfamily(index, attno));
 	sk.sk_subtype = array ? InvalidOid : ((const Const *) r)->consttype;
 	sk.sk_collation = collid;
 	sk.sk_flags = array ? SK_SEARCHARRAY : 0;
 	sk.sk_argument = ((const Const *) r)->constvalue;
-	return sk.sk_strategy != 0 && sift_v6_proj_pred_of_key(store, RelationGetDescr(index), &sk, &p, cx) && sift_proj_spec_pred_of_pred(&p, out);
+	return sk.sk_strategy != 0 && sift_agg_proj_pred_of_key(store, RelationGetDescr(index), &sk, &p, cx) && sift_proj_spec_pred_of_pred(&p, out);
 }
 
 bool
-sift_v6_proj_preds_of_quals(const SiftF2Store *store, Relation index, const List *quals, SiftProjSpecPred *out, int max, int *n, MemoryContext cx)
+sift_agg_proj_preds_of_quals(const SiftF2Store *store, Relation index, const List *quals, SiftProjSpecPred *out, int max, int *n, MemoryContext cx)
 {
 	*n = 0;
 	foreach_ptr(Node, q, quals)

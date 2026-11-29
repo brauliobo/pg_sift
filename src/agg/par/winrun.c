@@ -64,7 +64,7 @@ typedef struct ParWin
 	int64		prev[SIFT_WIN_MAX_KEYS];
 	uint8		prev_null[SIFT_WIN_MAX_KEYS];
 	uint64		part_bytes;
-	uint64		serial_row_bytes;	/* what v6_win_partsort.c counts for a row whose every column holds a value */
+	uint64		serial_row_bytes;	/* what agg/win/partsort.c counts for a row whose every column holds a value */
 	uint64		max_part_bytes;
 	uint64		row_bytes;		/* what an item takes for a row */
 	uint32		target;			/* the rows an item reaches before it ends at the next partition */
@@ -92,7 +92,7 @@ elem_size(SiftVecType t)
 }
 
 bool
-sift_v6_par_win_wanted(const SiftAggWindowSpec *spec, const SiftAggInput *in)
+sift_agg_par_win_wanted(const SiftAggWindowSpec *spec, const SiftAggInput *in)
 {
 	const SiftWindowSpec *win = &spec->win;
 
@@ -500,11 +500,11 @@ win_open(ParWin *w, const SiftAggWindowSpec *spec, const SiftAggInput *in)
 }
 
 int
-sift_v6_par_win_run(MemoryContext cx, const SiftAggWindowSpec *spec, const SiftAggInput *in, SiftAggSource *src, SiftWinCarry *carry, SiftAggParWinEmit emit, void *emit_arg,
+sift_agg_par_win_run(MemoryContext cx, const SiftAggWindowSpec *spec, const SiftAggInput *in, SiftAggSource *src, SiftWinCarry *carry, SiftAggParWinEmit emit, void *emit_arg,
 					SiftWinStats *stats)
 {
 	const int	nthreads = sift_par_pool_threads();
-	MemoryContext pcx = sift_mem_allocset_create(cx, "sift agg v6 window threads");
+	MemoryContext pcx = sift_mem_allocset_create(cx, "sift agg window threads");
 	ParWin	   *w = MemoryContextAllocAligned(pcx, sizeof(ParWin), _Alignof(ParWin), MCXT_ALLOC_ZERO);
 	SiftParArenas *ar = sift_par_arenas_create(pcx, nthreads, SIFT_ARENA_ALIGN, SIFT_ARENA_ALIGN, SIFT_ARENA_ALIGN);
 

@@ -131,7 +131,7 @@ bucket_pred(const SiftProjSpec *p, const SiftProjColumns *cols, const SiftAggPro
 }
 
 bool
-sift_v6_proj_where_covers(const SiftProjSpec *p, const SiftAggProjQuery *q)
+sift_agg_proj_where_covers(const SiftProjSpec *p, const SiftAggProjQuery *q)
 {
 	for (int w = 0; w < p->nwhere; w++)
 	{
@@ -156,9 +156,9 @@ stated_by_where(const SiftProjSpec *p, const SiftAggProjPred *qp)
 }
 
 bool
-sift_v6_proj_match_agg(const SiftProjSpec *p, const SiftProjColumns *cols, const SiftAggProjQuery *q, SiftProjRollup *map)
+sift_agg_proj_match_agg(const SiftProjSpec *p, const SiftProjColumns *cols, const SiftAggProjQuery *q, SiftProjRollup *map)
 {
-	if (p->kind != SIFT_PROJ_AGG || q->wants_rows || !sift_v6_proj_where_covers(p, q))
+	if (p->kind != SIFT_PROJ_AGG || q->wants_rows || !sift_agg_proj_where_covers(p, q))
 		return false;
 	memset(map, 0, sizeof(*map));
 	map->nkeys = q->ngroup;
@@ -195,7 +195,7 @@ sift_v6_proj_match_agg(const SiftProjSpec *p, const SiftProjColumns *cols, const
 }
 
 SiftAggSortUse
-sift_v6_sort_use(const SiftProjSpec *order, const SiftAggProjQuery *q)
+sift_agg_sort_use(const SiftProjSpec *order, const SiftAggProjQuery *q)
 {
 	SiftAggSortUse use = {.prefix_sel = 1.0};
 	int			eqs = 0,
@@ -237,9 +237,9 @@ sift_v6_sort_use(const SiftProjSpec *order, const SiftAggProjQuery *q)
 }
 
 bool
-sift_v6_proj_match_sort(const SiftProjSpec *p, const SiftProjColumns *cols, const SiftAggProjQuery *q, SiftAggSortUse *use)
+sift_agg_proj_match_sort(const SiftProjSpec *p, const SiftProjColumns *cols, const SiftAggProjQuery *q, SiftAggSortUse *use)
 {
-	if (p->kind != SIFT_PROJ_SORT || !q->wants_rows || !sift_v6_proj_where_covers(p, q))
+	if (p->kind != SIFT_PROJ_SORT || !q->wants_rows || !sift_agg_proj_where_covers(p, q))
 		return false;
 	for (int i = 0; i < q->nread; i++)
 	{
@@ -253,12 +253,12 @@ sift_v6_proj_match_sort(const SiftProjSpec *p, const SiftProjColumns *cols, cons
 		if (!kept)
 			return false;
 	}
-	*use = sift_v6_sort_use(p, q);
+	*use = sift_agg_sort_use(p, q);
 	return use->prefix > 0 || use->order;
 }
 
 int
-sift_v6_proj_pick_sort(const SiftProjSpec *const *spec, int n, const SiftProjColumns *cols, const SiftAggProjQuery *q)
+sift_agg_proj_pick_sort(const SiftProjSpec *const *spec, int n, const SiftProjColumns *cols, const SiftAggProjQuery *q)
 {
 	int			best = -1;
 	SiftAggSortUse best_use = {0};
@@ -267,7 +267,7 @@ sift_v6_proj_pick_sort(const SiftProjSpec *const *spec, int n, const SiftProjCol
 	{
 		SiftAggSortUse use;
 
-		if (!sift_v6_proj_match_sort(spec[i], cols, q, &use) || (q->norder > 0 && !use.order))
+		if (!sift_agg_proj_match_sort(spec[i], cols, q, &use) || (q->norder > 0 && !use.order))
 			continue;
 		if (best < 0 || (use.order && !best_use.order) || (use.order == best_use.order && use.prefix > best_use.prefix))
 		{
@@ -385,7 +385,7 @@ static double
 agg_cost(const SiftAggProjInput *in, const SiftAggProjCand *c, const SiftAggSortUse *base_use, int *served)
 {
 	const SiftAggProjQuery *q = in->q;
-	SiftAggSortUse pu = sift_v6_sort_use(c->spec, q);
+	SiftAggSortUse pu = sift_agg_sort_use(c->spec, q);
 	double		cost = 0,
 				base_rows;
 
@@ -437,10 +437,10 @@ sort_cost(const SiftAggProjInput *in, const SiftAggProjCand *c, const SiftAggSor
 }
 
 SiftAggProjChoice
-sift_v6_proj_choose(const SiftAggProjInput *in, const SiftProjColumns *cols)
+sift_agg_proj_choose(const SiftAggProjInput *in, const SiftProjColumns *cols)
 {
 	SiftAggProjChoice ch = {.cand = -1};
-	SiftAggSortUse base_use = in->base_order != NULL ? sift_v6_sort_use(in->base_order, in->q) : (SiftAggSortUse) {.prefix_sel = 1.0};
+	SiftAggSortUse base_use = in->base_order != NULL ? sift_agg_sort_use(in->base_order, in->q) : (SiftAggSortUse) {.prefix_sel = 1.0};
 	double		best,
 				rows;
 
@@ -458,14 +458,14 @@ sift_v6_proj_choose(const SiftAggProjInput *in, const SiftProjColumns *cols)
 
 		if (c->spec->kind == SIFT_PROJ_AGG)
 		{
-			ch.covers[k] = sift_v6_proj_match_agg(c->spec, cols, in->q, &map);
+			ch.covers[k] = sift_agg_proj_match_agg(c->spec, cols, in->q, &map);
 			if (!ch.covers[k])
 				continue;
 			cost = agg_cost(in, c, &base_use, &served);
 		}
 		else
 		{
-			ch.covers[k] = sift_v6_proj_match_sort(c->spec, cols, in->q, &use);
+			ch.covers[k] = sift_agg_proj_match_sort(c->spec, cols, in->q, &use);
 			if (!ch.covers[k])
 				continue;
 			cost = sort_cost(in, c, &use, &base_use, &served);

@@ -49,7 +49,7 @@ typedef struct AggSet
 	int			nk;
 	int			kidx[SIFT_AGG_MAX_KEYS];
 	bool		wide;
-	bool		packed;			/* the keys are fixed-width integers that fit one inline key (v6_group_fast.h) */
+	bool		packed;			/* the keys are fixed-width integers that fit one inline key (agg/group/fast.h) */
 	SiftPackSpec pack;
 	SiftSaltedHT ht;
 	AggAcc	   *plain;
@@ -64,17 +64,17 @@ typedef struct AggSet
 	bool	   *flat_moved;
 	SiftDu64G **gflat;			/* a set of keys: the grouped flat set of each integer COUNT(DISTINCT), NULL once its pairs moved to dist */
 	bool	   *gflat_moved;
-	SiftGroupSpillIter *it;		/* the partitions of its spill read back, one at a time (v6g_spill_next): out is the table of the one it returns the groups of */
+	SiftGroupSpillIter *it;		/* the partitions of its spill read back, one at a time (group_spill_next): out is the table of the one it returns the groups of */
 	const SiftSaltedHT *out;
-	struct SiftCompact *cmp;	/* the compact group table the set has until something it cannot hold comes (v6_group_compact.h) */
+	struct SiftCompact *cmp;	/* the compact group table the set has until something it cannot hold comes (agg/group/compact.h) */
 	bool		cmp_off;		/* it has none, and will not have */
-	SiftLockSet lock;			/* a set of keys of a statement with spec->lock_k: the first keys of the locked group table (v6_group_lock.h) */
-	bool		frozen;			/* the table has the groups it will have: the rows of the others go to g->rows (v6_group_rows.h) */
+	SiftLockSet lock;			/* a set of keys of a statement with spec->lock_k: the first keys of the locked group table (agg/group/lock.h) */
+	bool		frozen;			/* the table has the groups it will have: the rows of the others go to g->rows (agg/group/rows.h) */
 } AggSet;
 
 /* The rows r < n of the bitmap mk that are set, in order, a word at a time: r is declared by the caller */
 static inline uint64
-v6_mask_word(const uint64 *mk, uint32 w, uint32 n)
+agg_mask_word(const uint64 *mk, uint32 w, uint32 n)
 {
 	const uint32 rest = n - (w << 6);
 
@@ -83,7 +83,7 @@ v6_mask_word(const uint64 *mk, uint32 w, uint32 n)
 
 #define AGG_FOR_EACH_ROW(mk, n, r) \
 	for (uint32 w_ = 0; w_ < (((n) + 63) >> 6); w_++) \
-		for (uint64 bits_ = v6_mask_word(mk, w_, n); bits_ != 0; bits_ &= bits_ - 1) \
+		for (uint64 bits_ = agg_mask_word(mk, w_, n); bits_ != 0; bits_ &= bits_ - 1) \
 			if (((r) = (w_ << 6) + (uint32) __builtin_ctzll(bits_)), true)
 
 /* The key of the group of a row of the batch, as the bytes its COUNT(DISTINCT) pairs name it by */
@@ -105,13 +105,13 @@ typedef struct AggDistBatch
 struct SiftAggGroup
 {
 	const SiftAggSpec *spec;
-	struct SiftAggGenKeys *gkeys;/* the keys the table does not group by their bytes: the spec above is then the copy in which they are int8 codes (v6_datum.h) */
+	struct SiftAggGenKeys *gkeys;/* the keys the table does not group by their bytes: the spec above is then the copy in which they are int8 codes (agg/datum.h) */
 	MemoryContext cx;
 	int			nsets;
 	AggSet	   *set;
-	int			fold;			/* the set the others are summed from (sift_v6_spec_fold_set), -1 for none: the rows of a batch go to it alone */
-	bool		fold_off;		/* a frozen state, or one that merged the records of other participants, updates every set until it is recycled (v6g_sets_unfold) */
-	bool		fold_owed;		/* rows went to the set fold alone since the others were last summed from it (v6g_sets_settle) */
+	int			fold;			/* the set the others are summed from (sift_agg_spec_fold_set), -1 for none: the rows of a batch go to it alone */
+	bool		fold_off;		/* a frozen state, or one that merged the records of other participants, updates every set until it is recycled (group_sets_unfold) */
+	bool		fold_owed;		/* rows went to the set fold alone since the others were last summed from it (group_sets_settle) */
 	int			cur;
 	uint32		stride;
 	uint32	   *off;
@@ -126,11 +126,11 @@ struct SiftAggGroup
 	uint64		dist_spill_puts;	/* the records and bytes the distinct sets wrote to temporary files, kept when the sets are freed */
 	uint64		dist_spill_bytes;
 	uint64		budget;
-	SiftMemTracker mt;			/* the memory of cx, held to the budget the groups spill against (v6g_mem_begin) */
-	int			pct_kb;			/* the sort of each percentile_cont of a set of no keys: work_mem shared by them (v6_pct.h) */
+	SiftMemTracker mt;			/* the memory of cx, held to the budget the groups spill against (group_mem_begin) */
+	int			pct_kb;			/* the sort of each percentile_cont of a set of no keys: work_mem shared by them (agg/pct.h) */
 	TupleDesc	desc;
 	bool		spilled;
-	bool		own_recs;		/* the groups go to the spill as records of their values: they point to codes and an arena that the spill gives back (v6_group_spill.c) */
+	bool		own_recs;		/* the groups go to the spill as records of their values: they point to codes and an arena that the spill gives back (agg/group/spill.c) */
 	StringInfoData kbuf;
 	SiftWideBatch wb;
 	SiftStrSlab *slab;			/* the strings of the minimum and maximum of text columns */
@@ -145,7 +145,7 @@ struct SiftAggGroup
 	uint64		dclause[SIFT_AGG_MAX_DERIVE];	/* the clauses whose rows the derived column is computed for; 0: every active row (group_derive.c) */
 	uint16		sel[SIFT_VEC_LEN + SIFT_SEL_SLACK];
 	uint64		hash[SIFT_VEC_LEN];
-	uint32		gid[SIFT_VEC_LEN];	/* the group number of each row of a batch of the compact table (v6_group_compact.h), which v6g_dist_group_rows takes when gid_direct */
+	uint32		gid[SIFT_VEC_LEN];	/* the group number of each row of a batch of the compact table (agg/group/compact.h), which group_dist_group_rows takes when gid_direct */
 	bool		gid_direct;
 	SiftInlineKey16 ikey[SIFT_VEC_LEN];
 	SiftAggSlot64 *slots[SIFT_VEC_LEN];
@@ -155,18 +155,18 @@ struct SiftAggGroup
 	uint32		code_cap;
 	uint32		code_epoch_cur;
 	SiftTextArena tx;			/* the winners of MIN and MAX of text (group_ext.h) */
-	struct AggGen *gen;			/* the generic and ordered-set aggregates (v6_gen.h) */
+	struct AggGen *gen;			/* the generic and ordered-set aggregates (agg/gen/gen.h) */
 	struct AggBulk *bulk;		/* the groups of a record stream that no two share a key, kept as they came until they are read (group_rec.c) */
-	bool		frozen;			/* the tables of keys take no new group (v6_group_rows.h) */
+	bool		frozen;			/* the tables of keys take no new group (agg/group/rows.h) */
 	struct AggRows *rows;		/* the rows of the groups the frozen tables had no room for */
 };
 
 /* the Datums of the keys of a slot of a set of keys (only: just key number only, -1: all), and of an aggregate of its state */
 /* The key columns of a slot into values and isnull, those whose bit of want is set (AGG_KEYS_ALL: all of them); a wide key is read from its start each time */
 #define AGG_KEYS_ALL		UINT32_MAX
-extern void v6g_key_datums(const SiftAggGroup *g, const AggSet *set, const SiftSaltedHT *ht, const SiftAggSlot64 *s, Datum *values, bool *isnull, uint32 want);
+extern void group_key_datums(const SiftAggGroup *g, const AggSet *set, const SiftSaltedHT *ht, const SiftAggSlot64 *s, Datum *values, bool *isnull, uint32 want);
 /* The Datum of an integer key or value of a column of type typid */
-extern Datum v6g_int_datum(Oid typid, int64 x);extern Datum v6g_agg_datum(const SiftAggGroup *g, const SiftAggCall *a, const AggAcc *acc, uint32 mask, bool *isnull);
+extern Datum group_int_datum(Oid typid, int64 x);extern Datum group_agg_datum(const SiftAggGroup *g, const SiftAggCall *a, const AggAcc *acc, uint32 mask, bool *isnull);
 
 static inline bool
 is_valid(const SiftVec *v, uint16 r)
@@ -189,70 +189,70 @@ int_at(const SiftVec *v, uint16 r)
 }
 
 /* group_ext.c: stddev, variance, bool_or, bool_and, and min, max of text */
-extern void v6g_ext_fold_row(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const SiftVec *v, uint16 r);
-extern void v6g_ext_plain(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const SiftVec *v, const uint64 *take, uint16 n_raw);
-extern void v6g_ext_merge_text(SiftAggGroup *g, const SiftAggCall *a, AggAcc *d, const AggAcc *s, const char *bytes);
-extern void v6g_ext_merge(SiftAggGroup *g, const SiftAggCall *a, AggAcc *d, const AggAcc *s);
-extern Datum v6g_ext_datum(const SiftAggGroup *g, const SiftAggCall *a, const AggAcc *acc, bool *isnull);
+extern void group_ext_fold_row(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const SiftVec *v, uint16 r);
+extern void group_ext_plain(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const SiftVec *v, const uint64 *take, uint16 n_raw);
+extern void group_ext_merge_text(SiftAggGroup *g, const SiftAggCall *a, AggAcc *d, const AggAcc *s, const char *bytes);
+extern void group_ext_merge(SiftAggGroup *g, const SiftAggCall *a, AggAcc *d, const AggAcc *s);
+extern Datum group_ext_datum(const SiftAggGroup *g, const SiftAggCall *a, const AggAcc *acc, bool *isnull);
 
 static inline bool
-v6g_is_text_mm(const SiftAggCall *a)
+group_is_text_mm(const SiftAggCall *a)
 {
-	return (a->kind == SAGG_MIN || a->kind == SAGG_MAX) && sift_v6_class(a->arg.typid) == SAGG_C_TEXT;
+	return (a->kind == SAGG_MIN || a->kind == SAGG_MAX) && sift_agg_class(a->arg.typid) == SAGG_C_TEXT;
 }
 
 static inline bool
-v6g_is_text_slot(const SiftAggCall *a)
+group_is_text_slot(const SiftAggCall *a)
 {
-	return a->kind == SAGG_STRING_AGG || v6g_is_text_mm(a);
+	return a->kind == SAGG_STRING_AGG || group_is_text_mm(a);
 }
 
 static inline bool
-v6g_is_ext(const SiftAggCall *a)
+group_is_ext(const SiftAggCall *a)
 {
-	return (a->kind >= SAGG_STDDEV_POP && a->kind <= SAGG_PCT_CONT) || a->kind == SAGG_COUNT_ROWS || v6g_is_text_slot(a);
+	return (a->kind >= SAGG_STDDEV_POP && a->kind <= SAGG_PCT_CONT) || a->kind == SAGG_COUNT_ROWS || group_is_text_slot(a);
 }
 
 extern PGDLLIMPORT bool sift_agg_exact_float;
 
-/* a float into the sum of a group: in the order of the rows under sift.agg_exact_float, else into the bins of v6_fsum.h (the count of rows is the caller's) */
+/* a float into the sum of a group: in the order of the rows under sift.agg_exact_float, else into the bins of agg/fsum.h (the count of rows is the caller's) */
 static inline void
-v6g_sum_f64(AggAcc *acc, double x)
+group_sum_f64(AggAcc *acc, double x)
 {
 	if (sift_agg_exact_float)
-		v6acc_set_f64(acc, float8_pl(v6acc_f64(acc), x));
+		acc_set_f64(acc, float8_pl(acc_f64(acc), x));
 	else
-		v6fsum_add(acc, x);
+		fsum_add(acc, x);
 }
 
-/* the sum of n numbers a cube of the index kept as hi + lo, as the state v6g_sum_f64 keeps it */
+/* the sum of n numbers a cube of the index kept as hi + lo, as the state group_sum_f64 keeps it */
 static inline AggAcc
-v6g_acc_of_f64_sum(double hi, double lo, int64 n)
+group_acc_of_f64_sum(double hi, double lo, int64 n)
 {
 	AggAcc		acc = {.n = n};
 
 	if (sift_agg_exact_float)
-		v6acc_set_f64(&acc, hi + lo);
+		acc_set_f64(&acc, hi + lo);
 	else
 	{
-		v6fsum_add(&acc, hi);
-		v6fsum_add(&acc, lo);
+		fsum_add(&acc, hi);
+		fsum_add(&acc, lo);
 	}
 	return acc;
 }
 
-/* SUM or AVG of a numeric the scan derives (a product of columns): its rows can pass the 128 bits of the sums of the other arguments, so its state is the 192-bit sum of v6_acc_wide.h */
+/* SUM or AVG of a numeric the scan derives (a product of columns): its rows can pass the 128 bits of the sums of the other arguments, so its state is the 192-bit sum of agg/acc_wide.h */
 static inline bool
-v6g_sum_wide(const SiftAggCall *a)
+group_sum_wide(const SiftAggCall *a)
 {
 	return (a->kind == SAGG_SUM || a->kind == SAGG_AVG) && a->arg.derive > 0 && a->arg.typid == NUMERICOID;
 }
 
-/* How the states of aggregate a combine: the one operation of v6_acc.h for the merge of the spill of a serial run and the partitions of a parallel one */
+/* How the states of aggregate a combine: the one operation of agg/acc.h for the merge of the spill of a serial run and the partitions of a parallel one */
 static inline AggAccOp
-v6g_acc_op(const SiftAggCall *a)
+group_acc_op(const SiftAggCall *a)
 {
-	const bool	f64 = sift_v6_class(a->arg.typid) == SAGG_C_F64;
+	const bool	f64 = sift_agg_class(a->arg.typid) == SAGG_C_F64;
 	const AggAccOp sum = !f64 ? AGGA_SUM_INT : sift_agg_exact_float ? AGGA_SUM_F64_ROW : AGGA_SUM_F64;
 
 	switch (a->kind)
@@ -264,7 +264,7 @@ v6g_acc_op(const SiftAggCall *a)
 			return AGGA_COUNT_PIECE;
 		case SAGG_SUM:
 		case SAGG_AVG:
-			return v6g_sum_wide(a) ? AGGA_SUM_WIDE : sum;
+			return group_sum_wide(a) ? AGGA_SUM_WIDE : sum;
 		case SAGG_SUM_DISTINCT:
 		case SAGG_AVG_DISTINCT:
 			return sum;
@@ -294,107 +294,107 @@ v6g_acc_op(const SiftAggCall *a)
 }
 
 /* The slot of each of the n rows sel[0 .. n-1] of a set of keys in set->ht (g->slots), and for COUNT(DISTINCT) the bytes of its group (g->rkey) */
-extern const uint64 *v6g_grouped_slots(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *keyvec);
+extern const uint64 *group_grouped_slots(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *keyvec);
 /* The partial state s of aggregate a folded into the state d of a group */
-extern void v6g_merge_acc(SiftAggGroup *g, const SiftAggCall *a, AggAcc *d, const AggAcc *s);
+extern void group_merge_acc(SiftAggGroup *g, const SiftAggCall *a, AggAcc *d, const AggAcc *s);
 
 /* the budget the tables of the groups may take: what the distinct sets do not */
-extern void v6g_spill_if_over(SiftAggGroup *g);
-extern void v6g_rows_if_over(SiftAggGroup *g, uint64 arena_cap);
+extern void group_spill_if_over(SiftAggGroup *g);
+extern void group_rows_if_over(SiftAggGroup *g, uint64 arena_cap);
 /* Every group table of the state to its spill, now, and the values its groups pointed to given back (no batch is in hand) */
-extern void v6g_spill_all(SiftAggGroup *g);
+extern void group_spill_all(SiftAggGroup *g);
 /* The same with those values kept, for the batch in hand that still holds their codes */
-extern void v6g_spill_sets(SiftAggGroup *g);
+extern void group_spill_sets(SiftAggGroup *g);
 /* The bytes the groups hold now, as the allocator has them: the tables whole, the text arena, the code slots, the values of the keys, the key bytes of the batch, and the table a batch would grow: old and new at once */
-extern uint64 v6g_group_bytes(const SiftAggGroup *g);
+extern uint64 group_group_bytes(const SiftAggGroup *g);
 
-/* v6_group_spill.c: a state whose groups point to codes or to the text arena spills records of their values; the groups of a spill are read back a partition at a time */
-extern void v6g_spill_own(SiftAggGroup *g);
+/* agg/group/spill.c: a state whose groups point to codes or to the text arena spills records of their values; the groups of a spill are read back a partition at a time */
+extern void group_spill_own(SiftAggGroup *g);
 /* The tracker of the memory of the groups: agg_group when they can leave for the spill, agg_group_nospill when they are held to the end */
-extern void v6g_mem_begin(SiftAggGroup *g);
-extern void v6g_mem_check(SiftAggGroup *g, bool exact);
-/* Rows of the batch to the groups of one set (-1: of every set), as sift_v6_group_update takes them */
-extern void v6g_update_set(SiftAggGroup *g, int set, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec);
+extern void group_mem_begin(SiftAggGroup *g);
+extern void group_mem_check(SiftAggGroup *g, bool exact);
+/* Rows of the batch to the groups of one set (-1: of every set), as sift_agg_group_update takes them */
+extern void group_update_set(SiftAggGroup *g, int set, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec);
 /* The group tables are given back and each set that spilled starts reading its partitions */
-extern void v6g_spill_open(SiftAggGroup *g);
+extern void group_spill_open(SiftAggGroup *g);
 /* The table of the next partition of the set (its groups are final), NULL after the last */
-extern const SiftSaltedHT *v6g_spill_next(AggSet *set);
+extern const SiftSaltedHT *group_spill_next(AggSet *set);
 struct SiftAggStrIn;
-/* The keys of a slot of the set as v6g_slot_of takes them: the integer or code of each key of the spec it has, the strings of the text ones, bit i of nulls the i-th key of the set */
-extern void v6g_slot_keys(const SiftAggGroup *g, const AggSet *set, const SiftSaltedHT *ht, const SiftAggSlot64 *s, int64 *key, struct SiftAggStrIn *str, uint64 *nulls);
+/* The keys of a slot of the set as group_slot_of takes them: the integer or code of each key of the spec it has, the strings of the text ones, bit i of nulls the i-th key of the set */
+extern void group_slot_keys(const SiftAggGroup *g, const AggSet *set, const SiftSaltedHT *ht, const SiftAggSlot64 *s, int64 *key, struct SiftAggStrIn *str, uint64 *nulls);
 /* sets.c: the groups of the other sets summed from the rows the set g->fold took alone since the last time */
-extern void v6g_sets_settle(SiftAggGroup *g);
+extern void group_sets_settle(SiftAggGroup *g);
 /* sets.c: the state takes the groups of every set from elsewhere: its owed sums are made, and its rows update every set until it is recycled */
-extern void v6g_sets_unfold(SiftAggGroup *g);
-/* The slot in ht of the group of these keys (the integer or code of each, the strings of the text ones, bit i of nulls the i-th key of the set): what sift_v6_group_fold_rec folds a record into */
-extern SiftAggSlot64 *v6g_slot_of(SiftAggGroup *g, AggSet *set, SiftSaltedHT *ht, const int64 *key, const struct SiftAggStrIn *str, uint64 nulls);
+extern void group_sets_unfold(SiftAggGroup *g);
+/* The slot in ht of the group of these keys (the integer or code of each, the strings of the text ones, bit i of nulls the i-th key of the set): what sift_agg_group_fold_rec folds a record into */
+extern SiftAggSlot64 *group_slot_of(SiftAggGroup *g, AggSet *set, SiftSaltedHT *ht, const int64 *key, const struct SiftAggStrIn *str, uint64 nulls);
 
 /* group_filter.c */
-extern void v6g_derive_init(SiftAggGroup *g);
-extern void v6g_filter_init(SiftAggGroup *g);
+extern void group_derive_init(SiftAggGroup *g);
+extern void group_filter_init(SiftAggGroup *g);
 /* The rows of the batch that pass each clause; the vectors of the clauses' columns are in argvec */
-extern void v6g_filter_eval(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec);
+extern void group_filter_eval(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec);
 /* The rows aggregate a takes of the batch: its clause's rows, or the active rows; their number into *n */
-extern const uint64 *v6g_filter_take(const SiftAggGroup *g, const SiftAggCall *a, const SiftBatchSel *bs, uint16 *n);
-extern void v6g_filter_free(SiftAggGroup *g);
+extern const uint64 *group_filter_take(const SiftAggGroup *g, const SiftAggCall *a, const SiftBatchSel *bs, uint16 *n);
+extern void group_filter_free(SiftAggGroup *g);
 
 /* does row r of a batch of a set of keys take part in aggregate a */
 static inline bool
-v6g_row_takes(const SiftAggGroup *g, const SiftAggCall *a, uint16 r)
+group_row_takes(const SiftAggGroup *g, const SiftAggCall *a, uint16 r)
 {
 	return a->fclause == 0 || ((g->frows[r] >> (a->fclause - 1)) & 1);
 }
 
 /* The hash a group of a set of keys has in the table of the set (the one its records are partitioned by) */
-extern uint64 v6g_group_hash(const AggSet *set, const void *key, uint32 klen, uint64 nulls);
+extern uint64 group_group_hash(const AggSet *set, const void *key, uint32 klen, uint64 nulls);
 
 /* group_dist.c */
-extern void v6g_dist_init(SiftAggGroup *g);
+extern void group_dist_init(SiftAggGroup *g);
 /* The rows of take (a bitmap of n_raw rows) of the batch for the COUNT(DISTINCT) aggregate j of a set of no keys */
-extern void v6g_dist_plain(SiftAggGroup *g, AggSet *set, int j, uint16 n_raw, const uint64 *take, SiftVec *const *argvec);
+extern void group_dist_plain(SiftAggGroup *g, AggSet *set, int j, uint16 n_raw, const uint64 *take, SiftVec *const *argvec);
 /* The rows of a batch of a set of keys, whose groups are g->slots */
-extern void v6g_dist_group_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 n);
+extern void group_dist_group_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 n);
 /* The pairs the grouped flat sets hold by group number go to the generic set, before the group table is emptied and its numbers mean other groups */
-extern void v6g_dist_gflat_flush(SiftAggGroup *g, AggSet *set);
+extern void group_dist_gflat_flush(SiftAggGroup *g, AggSet *set);
 /* The groups of the table of the set are in the set of pairs (a pair, or a note of a row without one), and need no record when the table spills: they come back, with their counts, when the set is finished */
-extern bool v6g_dist_groups_in_pairs(const SiftAggGroup *g, const AggSet *set);
-/* A key of COUNT(DISTINCT) aggregate slot that a participant of a parallel run sent here: the bytes v6g_dist_group_row or v6g_dist_plain built */
-extern void v6g_dist_add(SiftAggGroup *g, AggSet *set, uint32 slot, const void *key, uint32 len);
+extern bool group_dist_groups_in_pairs(const SiftAggGroup *g, const AggSet *set);
+/* A key of COUNT(DISTINCT) aggregate slot that a participant of a parallel run sent here: the bytes group_dist_group_row or group_dist_plain built */
+extern void group_dist_add(SiftAggGroup *g, AggSet *set, uint32 slot, const void *key, uint32 len);
 /* A key a row of the state builds, hashed as the set hashes every key it holds: the pairs that moved from the grouped flat sets are the same pairs */
-extern void v6g_dist_add_dkey(SiftAggGroup *g, AggSet *set, uint32 slot, const SiftDistinctKey *k);
+extern void group_dist_add_dkey(SiftAggGroup *g, AggSet *set, uint32 slot, const SiftDistinctKey *k);
 /* The distinct sets of the state are emptied for the records of another partition */
-extern void v6g_dist_recycle(SiftAggGroup *g);
+extern void group_dist_recycle(SiftAggGroup *g);
 /* The number of distinct values of aggregate slot k in the set of no keys, final (the partitions that went to files are read back); the set is kept to be recycled */
-extern uint64 v6g_dist_count(SiftAggGroup *g, uint32 k);
+extern uint64 group_dist_count(SiftAggGroup *g, uint32 k);
 /* Every string the dictionary path holds, as the key bytes of a row of its set (the key is valid for the call), each once; the path is empty afterwards */
 typedef void (*AggDistKeyFn) (void *arg, uint32 set_idx, uint32 slot, const void *key, uint32 len);
-extern void v6g_dist_dict_drain(SiftAggGroup *g, AggDistKeyFn fn, void *arg);
+extern void group_dist_dict_drain(SiftAggGroup *g, AggDistKeyFn fn, void *arg);
 /* The strings the dictionary path holds, at most: what a participant of a parallel run counts as its load */
-extern uint64 v6g_dist_dict_load(const SiftAggGroup *g);
+extern uint64 group_dist_dict_load(const SiftAggGroup *g);
 /* A statement that is nothing but COUNT(DISTINCT) of columns of text: a part with no predicate has all the strings of its dictionaries, whichever its rows (scan.c) */
-extern bool v6g_dist_dict_only(const SiftAggGroup *g);
-extern bool v6g_dist_dict_fits(const SiftDictSrc *src);
-extern void v6g_dist_dict_part(SiftAggGroup *g, int attno, const SiftDictSrc *src);
+extern bool group_dist_dict_only(const SiftAggGroup *g);
+extern bool group_dist_dict_fits(const SiftDictSrc *src);
+extern void group_dist_dict_part(SiftAggGroup *g, int attno, const SiftDictSrc *src);
 /* The sets resolve their partitions: the counts of the groups reach their accumulators */
-extern void v6g_dist_finish(SiftAggGroup *g);
-extern void v6g_dist_free(SiftAggGroup *g);
+extern void group_dist_finish(SiftAggGroup *g);
+extern void group_dist_free(SiftAggGroup *g);
 
-/* group_rec.c: the bulk records of sift_v6_group_bulk_begin. settle: when the group table holds groups too (or K best are asked), the records go to the table; else they are the groups */
-extern void v6g_bulk_settle(SiftAggGroup *g);
-extern bool v6g_bulk_next(SiftAggGroup *g, Datum *values, bool *isnull);
-extern uint64 v6g_bulk_bytes(const SiftAggGroup *g);
-extern void v6g_bulk_free(SiftAggGroup *g);
-extern void v6g_append_key_str(SiftAggGroup *g, const char *p, uint32 len);
+/* group_rec.c: the bulk records of sift_agg_group_bulk_begin. settle: when the group table holds groups too (or K best are asked), the records go to the table; else they are the groups */
+extern void group_bulk_settle(SiftAggGroup *g);
+extern bool group_bulk_next(SiftAggGroup *g, Datum *values, bool *isnull);
+extern uint64 group_bulk_bytes(const SiftAggGroup *g);
+extern void group_bulk_free(SiftAggGroup *g);
+extern void group_append_key_str(SiftAggGroup *g, const char *p, uint32 len);
 
-extern void v6g_presize_set(SiftAggGroup *g, AggSet *set);
-extern void v6g_table_only(SiftAggGroup *g, AggSet *set);
+extern void group_presize_set(SiftAggGroup *g, AggSet *set);
+extern void group_table_only(SiftAggGroup *g, AggSet *set);
 
 /* group_cells.c: n cells of a granule (keyvec[i] is key i, one row for each; acc[c * naggs + j] the partial state of aggregate j of cell c) folded into the groups */
-extern bool sift_v6_group_takes_cells(const SiftAggGroup *g);
-extern void sift_v6_group_merge_cells(SiftAggGroup *g, SiftVec *const *keyvec, const AggAcc *acc, uint16 n);
+extern bool sift_agg_group_takes_cells(const SiftAggGroup *g);
+extern void sift_agg_group_merge_cells(SiftAggGroup *g, SiftVec *const *keyvec, const AggAcc *acc, uint16 n);
 /* The cells bs keeps, each a row of the batch: keyvec its keys, argvec the columns of the FILTER clauses, which the group evaluates on the cells as on the rows of a batch, and the sets of keys */
-extern void sift_v6_group_update_cells(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, const AggAcc *acc);
+extern void sift_agg_group_update_cells(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, const AggAcc *acc);
 /* n rows of the keys with a value of the COUNT(DISTINCT) aggregate agg each */
-extern void sift_v6_group_merge_dist(SiftAggGroup *g, int agg, SiftVec *const *keyvec, SiftVec *arg, uint16 n);
+extern void sift_agg_group_merge_dist(SiftAggGroup *g, int agg, SiftVec *const *keyvec, SiftVec *arg, uint16 n);
 
 #endif							/* SIFT_AGG_GROUP_INT_H */

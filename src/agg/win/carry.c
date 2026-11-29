@@ -1,5 +1,5 @@
 /*
- * agg/win/carry.c - the carry of v6_win_carry.h: an open-addressing table from the tag of a row to its variables, with the deletion that closes the gap (no tombstones).
+ * agg/win/carry.c - the carry of agg/win/carry.h: an open-addressing table from the tag of a row to its variables, with the deletion that closes the gap (no tombstones).
  */
 #include "agg/win/carry.h"
 
@@ -90,12 +90,12 @@ sift_win_carry_open(MemoryContext cx, SiftAggInput *in, const Var *const *vars, 
 	{
 		SiftAggInCol col;
 
-		if (!sift_v6_vec_type(vars[i]->vartype, vars[i]->vartypmod, &col) || !sift_win_carry_type_ok(vars[i]->vartype, col.type))
+		if (!sift_agg_vec_type(vars[i]->vartype, vars[i]->vartypmod, &col) || !sift_win_carry_type_ok(vars[i]->vartype, col.type))
 			return NULL;
 	}
 	for (int i = 0; i < nvars; i++)
 	{
-		cs.slot[i] = sift_v6_input_add_var(in, vars[i]);
+		cs.slot[i] = sift_agg_input_add_var(in, vars[i]);
 		cs.typid[i] = vars[i]->vartype;
 		if (cs.slot[i] < 0)
 			return NULL;

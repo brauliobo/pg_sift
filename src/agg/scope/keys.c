@@ -21,7 +21,7 @@
 #include "core/catname.h"
 
 Node *
-sift_v6_strip_relabel(Node *n)
+sift_agg_strip_relabel(Node *n)
 {
 	while (n != NULL && IsA(n, RelabelType))
 		n = (Node *) ((RelabelType *) n)->arg;
@@ -30,7 +30,7 @@ sift_v6_strip_relabel(Node *n)
 
 /* The attribute of the pairs relation a Var of the pairs side is: its own, or the one the sub-select or CTE takes it from */
 AttrNumber
-sift_v6_scope_pairs_attno(const ScopePlan *p, const Var *v)
+sift_agg_scope_pairs_attno(const ScopePlan *p, const Var *v)
 {
 	if (v->varno != p->pairs->relid || v->varlevelsup != 0)
 		return InvalidAttrNumber;
@@ -44,9 +44,9 @@ sift_v6_scope_pairs_attno(const ScopePlan *p, const Var *v)
 }
 
 bool
-sift_v6_scope_key_var(const ScopePlan *p, const Node *n)
+sift_agg_scope_key_var(const ScopePlan *p, const Node *n)
 {
-	return IsA(n, Var) && sift_v6_scope_pairs_attno(p, (const Var *) n) == p->leg.key;
+	return IsA(n, Var) && sift_agg_scope_pairs_attno(p, (const Var *) n) == p->leg.key;
 }
 
 /* Is opno the equality of the scope key column, under a deterministic collation for a string key */
@@ -81,8 +81,8 @@ key_args(const ScopePlan *p, List *args, Oid opno, Oid inputcollid, bool inner, 
 
 	if (list_length(args) != 2)
 		return false;
-	l = sift_v6_strip_relabel(linitial(args));
-	r = sift_v6_strip_relabel(lsecond(args));
+	l = sift_agg_strip_relabel(linitial(args));
+	r = sift_agg_strip_relabel(lsecond(args));
 	if (!array && !IsA(l, Var) && IsA(r, Var))
 	{
 		Node	   *t = l;
@@ -93,7 +93,7 @@ key_args(const ScopePlan *p, List *args, Oid opno, Oid inputcollid, bool inner, 
 	}
 	if (!OidIsValid(opno) || !key_equality(p->spec.key_type, opno, inputcollid))
 		return false;
-	if (!(inner ? IsA(l, Var) && ((Var *) l)->varattno == p->leg.key : sift_v6_scope_key_var(p, l)) || !key_operand(r) ||
+	if (!(inner ? IsA(l, Var) && ((Var *) l)->varattno == p->leg.key : sift_agg_scope_key_var(p, l)) || !key_operand(r) ||
 		!p->scope->key_codes(p->spec.key_type, array ? get_element_type(exprType(r)) : exprType(r)))
 		return false;
 	*rhs = (Expr *) r;
@@ -122,7 +122,7 @@ condition_text(const ScopePlan *p, Node *c, bool inner, bool prefix)
 {
 	if (inner)
 		return deparse_expression(c, deparse_context_for(sift_rel_name(p->leg.rel), p->leg.rel), prefix, false);
-	return sift_v6_deparse_planning(p->root, c, prefix);
+	return sift_agg_deparse_planning(p->root, c, prefix);
 }
 
 
@@ -154,14 +154,14 @@ static bool
 reads_other_column(const ScopePlan *p, Node *c, bool inner)
 {
 	foreach_node(Var, v, pull_var_clause(c, PVC_RECURSE_PLACEHOLDERS))
-		if ((inner ? v->varattno : sift_v6_scope_pairs_attno(p, v)) != p->leg.key)
+		if ((inner ? v->varattno : sift_agg_scope_pairs_attno(p, v)) != p->leg.key)
 			return true;
 	return false;
 }
 
 /* A read of the keys the statement names: a scan of their members, the ring of one key, a semi join */
 bool
-sift_v6_scope_key_bound(ScopePlan *p)
+sift_agg_scope_key_bound(ScopePlan *p)
 {
 	if (!p->spec.key_given)
 		refuse(p, "the scope key is not bound by an equality or an IN list of constants or parameters");
@@ -170,7 +170,7 @@ sift_v6_scope_key_bound(ScopePlan *p)
 
 /* The conditions on the pairs are the key = K or key IN (K1, K2, ...), from the statement or from the sub-select, and the predicate of the pairs; no key: every key */
 bool
-sift_v6_scope_key_filter(ScopePlan *p)
+sift_agg_scope_key_filter(ScopePlan *p)
 {
 	List	   *outer = p->pairs->baserestrictinfo;
 	Node	   *quals = p->pairs_query != NULL ? p->pairs_query->jointree->quals : NULL;

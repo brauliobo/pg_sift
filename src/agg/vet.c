@@ -12,7 +12,7 @@
 #include "col/am.h"
 
 void
-sift_v6_vet_begin(SiftAggVet *v, Relation heap, Snapshot snap, SiftAggScanStats *stats)
+sift_agg_vet_begin(SiftAggVet *v, Relation heap, Snapshot snap, SiftAggScanStats *stats)
 {
 	*v = (SiftAggVet) {.heap = heap,.snap = snap,.stats = stats,.vm_blk = InvalidBlockNumber};
 	v->fetch = sift_table_index_fetch_begin(heap);
@@ -20,7 +20,7 @@ sift_v6_vet_begin(SiftAggVet *v, Relation heap, Snapshot snap, SiftAggScanStats 
 }
 
 void
-sift_v6_vet_end(SiftAggVet *v)
+sift_agg_vet_end(SiftAggVet *v)
 {
 	if (BufferIsValid(v->vmbuf))
 		ReleaseBuffer(v->vmbuf);
@@ -29,7 +29,7 @@ sift_v6_vet_end(SiftAggVet *v)
 }
 
 bool
-sift_v6_vet_fetch(SiftAggVet *v, uint64 addr)
+sift_agg_vet_fetch(SiftAggVet *v, uint64 addr)
 {
 	ItemPointerData tid;
 	bool		again = false,
@@ -53,14 +53,14 @@ row_visible(SiftAggVet *v, uint64 addr)
 	if (v->vm_visible)
 		return true;
 	v->stats->heap_vet_rows++;
-	if (sift_v6_vet_fetch(v, addr))
+	if (sift_agg_vet_fetch(v, addr))
 		return true;
 	v->stats->heap_rows_dead++;
 	return false;
 }
 
 uint16
-sift_v6_vet_mask(SiftAggVet *v, const uint64 *tid, int off, bool visible, int n, SiftBatchSel *bs)
+sift_agg_vet_mask(SiftAggVet *v, const uint64 *tid, int off, bool visible, int n, SiftBatchSel *bs)
 {
 	const int	words = (n + 63) / 64;
 	uint16		active = 0;
@@ -96,7 +96,7 @@ ctid_in(SiftAggVet *v, uint64 lo, uint64 hi, uint64 addr)
 		return false;
 	if (blk > (BlockNumber) (lo >> 16) && blk < (BlockNumber) ((hi - 1) >> 16))
 		return true;
-	if (!sift_v6_vet_fetch(v, addr))
+	if (!sift_agg_vet_fetch(v, addr))
 		return false;
 	tid = v->slot->tts_tid;
 	addr = (uint64) ItemPointerGetBlockNumberNoCheck(&tid) << 16 | ItemPointerGetOffsetNumberNoCheck(&tid);
@@ -104,7 +104,7 @@ ctid_in(SiftAggVet *v, uint64 lo, uint64 hi, uint64 addr)
 }
 
 uint16
-sift_v6_tid_mask(SiftAggVet *v, uint64 lo, uint64 hi, const uint64 *tid, int off, int n, SiftBatchSel *bs)
+sift_agg_tid_mask(SiftAggVet *v, uint64 lo, uint64 hi, const uint64 *tid, int off, int n, SiftBatchSel *bs)
 {
 	const int	words = (n + 63) / 64;
 	uint16		active = 0;

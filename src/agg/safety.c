@@ -342,7 +342,7 @@ one_row_query(Query *q)
 			continue;
 		atts[n++] = ((Var *) l)->varattno;
 	}
-	return n > 0 && sift_v6_unique_key(t->relid, n, 0, atts, NULL);
+	return n > 0 && sift_agg_unique_key(t->relid, n, 0, atts, NULL);
 }
 
 bool

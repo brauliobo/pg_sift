@@ -1,5 +1,5 @@
 /*
- * agg/filter/eval.c - the clauses of FILTER (WHERE ..) over the vectors of a batch (v6_filter_eval.h).
+ * agg/filter/eval.c - the clauses of FILTER (WHERE ..) over the vectors of a batch (agg/filter/eval.h).
  */
 #include "agg/filter/eval.h"
 #include "agg/batch.h"
