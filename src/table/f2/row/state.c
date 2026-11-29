@@ -86,23 +86,29 @@ stage_state(Relation rel, uint64 tid, SiftRowState *rs)
 }
 
 static SiftRowState
+state_at(Relation rel, uint64 tid, const SiftF2Loc *loc)
+{
+	SiftRowState rs = {.found = true,.part_id = loc->entry.part_id,.xmax = InvalidTransactionId};
+	SiftF2GranuleBuf *gb = loc->gb;
+
+	rs.xmin = gb->is_all_frozen ? FrozenTransactionId : gb->is_single_xact ? gb->single_xmin : gb->vers[loc->row].xmin;
+	rs.cmin = gb->is_single_xact ? gb->single_cmin : gb->is_all_frozen ? 0 : gb->vers[loc->row].cmin;
+	vector_state(gb, loc->row, &rs);
+	pending_state(rel, &loc->entry, tid, &rs);
+	stage_state(rel, tid, &rs);
+	return rs;
+}
+
+static SiftRowState
 row_state(Relation rel, uint64 tid, bool (*locate) (Relation, SiftF2Store *, uint64, SiftF2Loc *))
 {
-	SiftRowState rs = {.xmax = InvalidTransactionId};
 	SiftF2Loc	loc;
-	SiftF2GranuleBuf *gb;
+	SiftRowState rs;
 
 	if (!locate(rel, sift_f2_store_open(rel), tid, &loc))
-		return rs;
-	gb = loc.gb;
-	rs.found = true;
-	rs.part_id = loc.entry.part_id;
-	rs.xmin = gb->is_all_frozen ? FrozenTransactionId : gb->is_single_xact ? gb->single_xmin : gb->vers[loc.row].xmin;
-	rs.cmin = gb->is_single_xact ? gb->single_cmin : gb->is_all_frozen ? 0 : gb->vers[loc.row].cmin;
-	vector_state(gb, loc.row, &rs);
-	pending_state(rel, &loc.entry, tid, &rs);
-	stage_state(rel, tid, &rs);
-	sift_f2_gbuf_unref(gb);
+		return (SiftRowState) {0};
+	rs = state_at(rel, tid, &loc);
+	sift_f2_gbuf_unref(loc.gb);
 	return rs;
 }
 
@@ -268,23 +274,33 @@ sift_row_visible_successor(Relation rel, uint64 tid, Snapshot snap, uint64 *succ
 }
 
 TM_Result
-sift_row_delta_result(Relation rel, uint64 tid, CommandId cid, Snapshot snap, TM_FailureData *tmfd)
+sift_row_locked_result(Relation rel, uint64 tid, CommandId cid, bool raised, Snapshot delta_snapshot, TM_FailureData *tmfd)
 {
 	SiftF2Loc	loc;
-	SiftColDeltaVerdict v = {.result = TM_Ok};
+	TM_Result	res = TM_Ok;
 
 	if (!sift_f2_locate_cached_read(rel, sift_f2_store_open(rel), tid, &loc))
-		return TM_Ok;
-	if ((loc.entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
-		v = sift_col_delta_modify_verdict(rel, &loc, tid, cid, snap);
-	sift_f2_gbuf_unref(loc.gb);
-	if (v.result != TM_Ok)
+		return raised ? TM_Deleted : TM_Ok;
+	if (raised)
 	{
-		tmfd->xmax = v.xmax;
-		tmfd->cmax = v.cmax;
-		sift_tbl_tid_unpack(&tmfd->ctid, tid);
+		SiftRowState rs = state_at(rel, tid, &loc);
+
+		res = sift_row_state_result(&rs, cid, tmfd, tid);
 	}
-	return v.result;
+	if (res == TM_Ok && delta_snapshot != NULL && (loc.entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+	{
+		SiftColDeltaVerdict v = sift_col_delta_modify_verdict(rel, &loc, tid, cid, delta_snapshot);
+
+		res = v.result;
+		if (res != TM_Ok)
+		{
+			tmfd->xmax = v.xmax;
+			tmfd->cmax = v.cmax;
+			sift_tbl_tid_unpack(&tmfd->ctid, tid);
+		}
+	}
+	sift_f2_gbuf_unref(loc.gb);
+	return res;
 }
 
 void

@@ -11,7 +11,7 @@
  * made of such records alone is the map of the next statement too, and a statement that appended records to the chain only adds them: pages are only ever added at the newest end of a
  * chain, and the page that grows is compared by what it held. The records the map covers and the pages it was read from are what the slot remembers; a chain that was folded or rewritten is made
  * of pages of other generations, and the slot goes. The slot covers the chain up to the first record whose writer the snapshot cannot settle yet (it is running, or newer than the snapshot):
- * that record and every one after it are the tail, read again by each statement as its snapshot sees them and laid over the slot's map in a map of the statement's own, which holds only the tail.
+ * that record and every one after it are the tail. A statement lays the tail patches its snapshot sees over the settled map, collecting only its requested granule for a point lookup.
  *
  * check-memory: allow-allocs a slot holds the block list of one chain and its last page, and the budget of core/cachebudget.h bounds the slots and the maps they keep
  */
@@ -341,6 +341,7 @@ typedef struct News
 	SiftColDeltaOps tail_ops;
 	uint64		part_gen;
 	uint32		ngranules;
+	uint32		granule;
 	char	   *cut_page;		/* a copy of the page the cut is on; NULL: every record is settled */
 	uint32		cut_used;
 } News;
@@ -356,7 +357,7 @@ collect_news(void *arg, const char *page, uint32 from_used)
 	{
 		uint32		cut = sift_col_delta_page_cut(page, from_used, n->part_gen, settled_keep, &n->st);
 
-		if (!sift_col_delta_collect_page(n->c, page, from_used, cut, n->part_gen, n->ngranules, &n->ops, &why))
+		if (!sift_col_delta_collect_page(n->c, page, from_used, cut, n->part_gen, n->ngranules, PG_UINT32_MAX, &n->ops, &why))
 			return false;
 		if (cut == used)
 			return true;
@@ -364,7 +365,7 @@ collect_news(void *arg, const char *page, uint32 from_used)
 		memcpy(n->cut_page, page, BLCKSZ);
 		n->cut_used = from_used = cut;
 	}
-	return sift_col_delta_collect_page(n->tail, page, from_used, used, n->part_gen, n->ngranules, &n->tail_ops, &why);
+	return sift_col_delta_collect_page(n->tail, page, from_used, used, n->part_gen, n->ngranules, n->granule, &n->tail_ops, &why);
 }
 
 static void
@@ -406,9 +407,9 @@ map_with(SiftColDeltaPartMap *base, bool base_goes, SiftColDeltaCollector *c, ui
 /* The slot made to cover the chain of the anchor up to its cut, its map the old one with the settled records over it; *map: what the snapshot sees, the tail over the slot's. False: the chain is not the
  * slot's with pages added */
 static bool
-slot_advance(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, uint32 ngranules, const SiftColDeltaAnchor *a, SiftTblVis *vis, SiftColDeltaPartMap **map)
+slot_advance(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, uint32 ngranules, uint32 granule, const SiftColDeltaAnchor *a, SiftTblVis *vis, SiftColDeltaPartMap **map)
 {
-	News		n = {.st = {.vis = vis},.c = sift_col_delta_collector_new(),.tail = sift_col_delta_collector_new(),.part_gen = s->part_gen,.ngranules = ngranules};
+	News		n = {.st = {.vis = vis},.c = sift_col_delta_collector_new(),.tail = sift_col_delta_collector_new(),.part_gen = s->part_gen,.ngranules = ngranules,.granule = granule};
 	SiftColDeltaPrune prune = {.part_gen = s->part_gen,.attnum_bloom = s->built_bloom == ALL_ATTRS ? 0 : s->built_bloom | sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP)};
 	SiftColDeltaWatchRead r;
 	bool		advanced;
@@ -509,7 +510,7 @@ chain_unchanged(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, const
 }
 
 bool
-sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint64 part_gen, uint32 ngranules, SiftTblVis *vis, uint64 attnum_bloom, SiftColDeltaLooks *looks, SiftColDeltaPartMap **map,
+sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint64 part_gen, uint32 ngranules, uint32 granule, SiftTblVis *vis, uint64 attnum_bloom, SiftColDeltaLooks *looks, SiftColDeltaPartMap **map,
 							bool *settled)
 {
 	SiftColDeltaAnchor a;
@@ -545,13 +546,13 @@ sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint6
 	if (hit)
 		*map = sift_col_delta_part_map_ref(s->map);
 	else
-		advanced = slot_advance(rel, entry, s, ngranules, &a, vis, map);
+		advanced = slot_advance(rel, entry, s, ngranules, granule, &a, vis, map);
 	if (!advanced && s->watch.npages > 0)
 	{
 		want = s->built_bloom;
 		slot_drop(s);
 		s = slot_open(rel, entry->part_id, part_gen, mvcc, want);
-		advanced = slot_advance(rel, entry, s, ngranules, &a, vis, map);
+		advanced = slot_advance(rel, entry, s, ngranules, granule, &a, vis, map);
 	}
 	if (!advanced)
 	{

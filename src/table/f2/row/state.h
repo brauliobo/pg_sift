@@ -44,8 +44,7 @@ extern bool sift_row_dead_to_all(Relation rel, struct GlobalVisState *vistest, u
 /* TM_Ok for a row the statement may lock, else why not (the deleter and the successor in tmfd) */
 extern TM_Result sift_row_state_result(const SiftRowState *rs, CommandId cid, TM_FailureData *tmfd, uint64 tid);
 
-/* The row of a partition with a column delta chain, as its latest delta makes it for this statement; a row that no delta touched is TM_Ok */
-extern TM_Result sift_row_delta_result(Relation rel, uint64 tid, CommandId cid, Snapshot snap, TM_FailureData *tmfd);
+extern TM_Result sift_row_locked_result(Relation rel, uint64 tid, CommandId cid, bool raised, Snapshot delta_snapshot, TM_FailureData *tmfd);
 extern void sift_row_delta_ack(Relation rel, uint64 tid, CommandId cid);
 
 /* The successor an update that the snapshot sees left on disk; false for a row that was not updated or whose update the snapshot does not see */

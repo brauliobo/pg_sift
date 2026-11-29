@@ -213,7 +213,7 @@ sift_col_delta_page_cut(const char *page, uint32 from_used, uint64 part_gen, boo
 }
 
 bool
-sift_col_delta_collect_page(SiftColDeltaCollector *c, const char *page, uint32 from_used, uint32 to_used, uint64 part_gen, uint32 ngranules, const SiftColDeltaOps *ops, const char **why)
+sift_col_delta_collect_page(SiftColDeltaCollector *c, const char *page, uint32 from_used, uint32 to_used, uint64 part_gen, uint32 ngranules, uint32 granule, const SiftColDeltaOps *ops, const char **why)
 {
 	const uint8 *data = (const uint8 *) SiftPageGetData(page);
 	const uint8 *p = from_used > 0 ? data + from_used : sift_col_delta_page_first(page);
@@ -235,6 +235,8 @@ sift_col_delta_collect_page(SiftColDeltaCollector *c, const char *page, uint32 f
 			*why = "a column delta record names a granule the part does not have";
 			return false;
 		}
+		if (granule != PG_UINT32_MAX && h.granule_id != granule)
+			continue;
 		if ((h.flags & SIFT_CDENT_FLAG_BATCH) == 0)
 		{
 			sift_col_delta_collect_record(c, p, &h);
@@ -500,7 +502,7 @@ sift_col_delta_build_part_map(SiftColDeltaChain *chain, uint64 part_gen, uint32 
 
 	*why = NULL;
 	for (int i = 0; i < chain->npages && ok; i++)
-		ok = sift_col_delta_collect_page(c, sift_col_delta_chain_page(chain, i), 0, SiftPageGetUsed(sift_col_delta_chain_page(chain, i)), part_gen, ngranules, ops, why);
+		ok = sift_col_delta_collect_page(c, sift_col_delta_chain_page(chain, i), 0, SiftPageGetUsed(sift_col_delta_chain_page(chain, i)), part_gen, ngranules, PG_UINT32_MAX, ops, why);
 	if (ok && c->n > 0)
 		m = sift_col_delta_part_map_take(c, part_gen, ngranules);
 	sift_col_delta_chain_free(chain);

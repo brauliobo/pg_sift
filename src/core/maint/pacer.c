@@ -3,6 +3,9 @@
  */
 #include "postgres.h"
 
+#ifdef __linux__
+#include <sched.h>
+#endif
 #include <unistd.h>
 
 #include "miscadmin.h"
@@ -20,7 +23,8 @@
 #include "core/cachebudget.h"
 
 #define TELEMETRY_NAME		"sift_pacer_1"
-#define SAMPLE_US			(250 * INT64CONST(1000))	/* a worker looks at the backends at most this often */
+#define SAMPLE_US			(250 * INT64CONST(1000))
+#define RAMP_SAMPLE_US		(25 * INT64CONST(1000))
 #define LAT_FLOOR_US		1000						/* the slow average is never taken below 1 ms: a faster scan is not a spike */
 #define DEFER_MIN_MS		5000						/* the backoff of a deferred step, by how far into the heavy regime the load is */
 #define DEFER_SPAN_MS		25000
@@ -170,32 +174,34 @@ sift_pacer_running_backends(Oid db)
 	return sift_backends_visit(running_in, &db);
 }
 
-/*
- * The decision for now, from the telemetry: a caller that finds the last look older than SAMPLE_US makes a new one (the first to claim it; the others use what it writes). A foreground that has
- * been silent for FG_IDLE_US (FG_QUIET_US when no backend runs) has ended: its fast average goes back to the slow one and a backoff of the heavy regime ends with it. An observer (a client backend that reads the pacer) is not
- * load, and leaves the locks yielded to the worker that will look next.
- */
-/* The backends the host runs at once without a queue for the CPU: max_parallel_workers counts the workers of parallel queries only, a pooled server runs many more backends than that */
 static int
 cpu_slots(void)
 {
-	static long online;
+#ifdef __linux__
+	cpu_set_t	allowed;
 
-	if (online == 0)
-		online = sysconf(_SC_NPROCESSORS_ONLN);
-	return Max(max_parallel_workers, Max((int) online, 2));
+	if (sched_getaffinity(0, sizeof(allowed), &allowed) == 0)
+		return CPU_COUNT(&allowed);
+#endif
+	return Max((int) sysconf(_SC_NPROCESSORS_ONLN), 1);
 }
 
+/*
+ * The first caller to claim a sample makes the decision. Sample sooner before throttling so a light-load decision does not outlast the first burst of foreground work. An observer does not
+ * count itself and leaves lock yields for the next worker. When the foreground goes quiet its fast average returns to the slow one and the heavy-regime backoff can end.
+ */
 static SiftPaceDecision
 current(SiftPacerTelemetry *t, bool observer)
 {
 	TimestampTz now = GetCurrentTimestamp();
 	uint64		last = pg_atomic_read_u64(&t->w.last_sample_ts);
+	int64		interval = pg_atomic_read_u32(&t->w.pacer_mode) < SIFT_PACE_THROTTLED ? RAMP_SAMPLE_US : SAMPLE_US;
 
-	if (now - (TimestampTz) last >= SAMPLE_US && pg_atomic_compare_exchange_u64(&t->w.last_sample_ts, &last, now))
+	if (now - (TimestampTz) last >= interval && pg_atomic_compare_exchange_u64(&t->w.last_sample_ts, &last, now))
 	{
 		uint32		running = (uint32) sift_pacer_running_backends(InvalidOid);
 		uint32		active = running - (observer && running > 0);
+		int			cpus = cpu_slots();
 		SiftPaceLoad load;
 		SiftPaceDecision d;
 
@@ -203,8 +209,8 @@ current(SiftPacerTelemetry *t, bool observer)
 			pg_atomic_write_u64(&t->fg.fg_lat_ewma_us, pg_atomic_read_u64(&t->fg.fg_lat_base_us));
 		load = (SiftPaceLoad) {
 			.active_oltp = active,
-			.parallel_slots = Max(2, max_parallel_workers),
-			.cpu_slots = cpu_slots(),
+			.parallel_slots = Min(max_parallel_workers, cpus),
+			.cpu_slots = Max(2, cpus - 1),
 			.lat_ewma_us = pg_atomic_read_u64(&t->fg.fg_lat_ewma_us),
 			.lat_base_us = pg_atomic_read_u64(&t->fg.fg_lat_base_us),
 			.lock_yields = observer ? pg_atomic_read_u32(&t->w.lock_yields) : pg_atomic_exchange_u32(&t->w.lock_yields, 0)

@@ -613,15 +613,19 @@ visit_part(const TidSlot *slot, void *arg)
 {
 	VisitPart  *vp = arg;
 	const SiftPartitionEntry *entry = &vp->view->partitions[slot->partition];
-	SiftF2PartPin *pin = sift_f2_pin_open(vp->rel, vp->store, &vp->view->partlists[slot->partition].parts[slot->part], (uint32) entry->part_id);
-	uint32		ng = pin->part->hdr.ngranules;
+	const SiftPartDesc *desc = &vp->view->partlists[slot->partition].parts[slot->part];
+	bool		packed = vp->packed != NULL && (desc->ext_flags & SIFT_PART_EXT_ROW_PACK) != 0;
+	SiftF2PartPin *pin;
 	bool		stop = false;
 
+	if (vp->load == NULL && !packed)
+		return false;
+	pin = sift_f2_pin_open(vp->rel, vp->store, desc, (uint32) entry->part_id);
 	PG_TRY();
 	{
+		uint32		ng = pin->part->hdr.ngranules;
 		bool		in_part = pin->tid_max >= vp->lo && pin->tid_min <= vp->hi;
 		bool		point = vp->lo == vp->hi;
-		bool		packed = vp->packed != NULL && (pin->desc.ext_flags & SIFT_PART_EXT_ROW_PACK) != 0;
 		int			candidate = point && in_part ? point_granule(pin, vp->lo, packed) : POINT_NO_GRANULE;
 		bool		possible = in_part && (!point || candidate != POINT_NO_GRANULE);
 		bool		hashed = point && sift_part_section(pin->part, SEC_TID_HASH) != NULL;

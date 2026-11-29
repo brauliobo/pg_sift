@@ -393,7 +393,7 @@ scan_part_take(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const Sift
 	return sp;
 }
 
-/* The map of the part the granule is in, read for the scan: from the cache of the backend, which answers for the whole part; else whole when the scan is past its first granule of the part or holds the whole of it, and only the pages that can name the granule when it is not */
+/* Reuse the settled map of the part across statements. The first lookup needs snapshot-specific patches only for its granule. */
 static void
 scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entry, const SiftF2PartPin *pin, uint32 granule_id)
 {
@@ -414,10 +414,13 @@ scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entr
 		return;
 	sift_col_delta_part_map_unref(sp->map);
 	sp->map = NULL;
-	if (sift_col_delta_mapcache_get(ds->rel, entry, pin->part_gen, pin->part->hdr.ngranules, ds->vis, ds->attnum_bloom, &ds->looks, &loaded, &settled))
+	if (sift_col_delta_mapcache_get(ds->rel, entry, pin->part_gen, pin->part->hdr.ngranules, whole ? PG_UINT32_MAX : granule_id, ds->vis, ds->attnum_bloom, &ds->looks, &loaded, &settled))
 	{
-		now.one_granule = false;
-		now.granule = 0;
+		if (settled)
+		{
+			now.one_granule = false;
+			now.granule = 0;
+		}
 		sp->map = loaded;
 		sp->key = now;
 		sp->retained = keyed && settled;
