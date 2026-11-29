@@ -37,6 +37,7 @@ agg/window.h
 col/api/format.h
 col/api/leaf.h
 col/api/meta.h
+col/api/schema.h
 col/api/source.h
 col/arr_img.c
 col/arr_img.h
