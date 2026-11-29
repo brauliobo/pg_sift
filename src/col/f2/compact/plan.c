@@ -63,7 +63,7 @@ plannable(const SiftPartDesc *p, int level, bool cold)
 	return p->level == level && !(p->ext_flags & SIFT_PART_EXT_REMOTE) && part_is_cold(p) == cold;
 }
 
-/* A part a build wrote whole: merging it again with its neighbours by count or by size rewrites rows that are in place (a dead or aged part is still rewritten) */
+/* A part a build or compaction consolidated. Dead rows and tier changes can still require rewriting it. */
 static bool
 part_is_consolidated(const SiftPartDesc *d)
 {
@@ -140,7 +140,8 @@ part_is_stray(const SiftPartDesc *parts, int nparts, int s)
 {
 	const SiftPartDesc *d = &parts[s];
 
-	if (d->level == 0 || (d->flags & SIFT_PART_FLAG_UNFROZEN) || (d->ext_flags & SIFT_PART_EXT_REMOTE) || d->nbytes >= SIFT_COMPACT_STRAY_BYTES)
+	if (d->level == 0 || part_is_consolidated(d) || (d->flags & SIFT_PART_FLAG_UNFROZEN) ||
+		(d->ext_flags & SIFT_PART_EXT_REMOTE) || d->nbytes >= SIFT_COMPACT_STRAY_BYTES)
 		return false;
 	for (int i = 0; i < nparts; i++)
 		if (stray_host(&parts[i], d))

@@ -169,8 +169,7 @@ bits_of(Relation rel, const SiftPartDesc *d, uint32 ngranules, const uint16 *gro
 }
 
 /*
- * Where the rows of the inputs go: two buffers (the hot and the cold side of the cut; one without a cut) written as a part of the level above each time the compaction holds flush_bytes
- * (a granule of the inputs is the least that is read, so a part holds at least one), whatever the size of the inputs. The parts are all outputs of the one commit of the manifest.
+ * Each side of the cut buffers its rows up to flush_bytes. All parts written by the sink go into one manifest commit.
  */
 typedef struct Sink
 {
@@ -189,6 +188,7 @@ typedef struct Sink
 	bool		bounds_hold;
 	FullTransactionId horizon;
 	bool		folding;		/* the compaction folds column-delta records: its outputs stay as written, joining them left the chain unfolded */
+	bool		wrote[2];
 	int			open[2];		/* the output of each side that is still under the floor (its place in out), or -1 */
 	SiftPreaggShare preagg[2];	/* the cubes of the outputs of each side */
 	SiftRowBuf *rb[2];
@@ -206,9 +206,7 @@ int			sift_test_compact_delete = 0;
 static SiftPartDesc write_side(Relation rel, uint32 part_id, uint16 level, SiftRowBuf *rb, const SiftPartSpec *spec, const SiftDictMerge *dm, uint32 tier, const SiftPartDicts *adopt, SiftPreaggShare *preagg, SiftCompactResult *res);
 
 /*
- * The part just written joins the last one of its side, when both stay under the floor together and follow one another (rows with no key do): a compaction under a small budget cuts its
- * output where the memory filled, not where the rows ended, and rows that compress well make a part of a few pages each time. They were never in a manifest: the blocks of the two are
- * given back at once, so at most two small parts of a side are held at any time.
+ * Adjacent outputs that fit under the floor can join while they are private to the sink. Their old blocks are released immediately.
  */
 static bool
 join_open(Sink *s, int side, const SiftPartDesc *d)
@@ -241,13 +239,14 @@ join_open(Sink *s, int side, const SiftPartDesc *d)
 	return done;
 }
 
-/* whole: the buffer is written because the compaction holds its share of the budget, not because the rows ended; at the last level such a part is as large as the compaction can make it, and is not merged again by count (SIFT_PART_FLAG_BUILT) */
+/* At the last level a budget cut and its remainder are runs of the same compaction, even if either compresses to a small part. */
 static void
 sink_flush(Sink *s, int side, bool whole)
 {
 	MemoryContext scratch = sift_mem_allocset_create(s->cx, "sift compact output");
 	MemoryContext old = MemoryContextSwitchTo(scratch);
-	uint32		flags = (!s->split || !s->cut->tier ? 0 : side ? SIFT_PART_FLAG_TIME_COLD : SIFT_PART_FLAG_TIME_HOT) | (whole && s->level + 1 >= SIFT_MAX_PART_LEVEL ? SIFT_PART_FLAG_BUILT : 0);
+	uint32		flags = (!s->split || !s->cut->tier ? 0 : side ? SIFT_PART_FLAG_TIME_COLD : SIFT_PART_FLAG_TIME_HOT) |
+		((whole || s->wrote[side]) && s->level + 1 >= SIFT_MAX_PART_LEVEL ? SIFT_PART_FLAG_BUILT : 0);
 	SiftPartDesc d = write_side(s->rel, s->part_id, s->level, s->rb[side], s->spec, s->dm, flags, s->adopt, &s->preagg[side], s->res);
 	Size		freed = s->rb[side]->mem_bytes;
 
@@ -264,6 +263,7 @@ sink_flush(Sink *s, int side, bool whole)
 		s->out[s->nout++] = d;
 		s->open[side] = d.nbytes < SIFT_COMPACT_FLOOR_BYTES ? s->nout - 1 : -1;
 	}
+	s->wrote[side] = true;
 	sift_rowbuf_free(s->rb[side]);
 	old = MemoryContextSwitchTo(s->cx);
 	s->rb[side] = sift_rowbuf_new(s->spec);
