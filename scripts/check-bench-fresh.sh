@@ -5,10 +5,10 @@
 #   scripts/check-bench-fresh.sh            exit 1 when a block or a chart differs from what scripts/gen-docs.py generates, or when bench/cases.tsv, bench/cases/*.sql or
 #                                           bench/steps/cases/*.py set a sift.* setting that the release library does not define (a retired one, or a sift.test_ one: the server refuses it,
 #                                           and the lane would measure the sift plan again);
-#                                           "warning:" lines on stdout, exit 0, when docs/results/v6-core.tsv or v6-scaling.tsv were measured at another MAJOR.MINOR than pg_sift.control
+#                                           "warning:" lines on stdout, exit 0, when docs/results/f2-core.tsv or f2-scaling.tsv were measured at another MAJOR.MINOR than pg_sift.control
 #   scripts/check-bench-fresh.sh --strict   the warnings fail too
 #   scripts/check-bench-fresh.sh --selftest
-# Fix: python3 scripts/gen-docs.py when only the generators or the text changed; bench/bench v6-release --docs for stale results; a setting of a case that is gone: delete the variant, or
+# Fix: python3 scripts/gen-docs.py when only the generators or the text changed; bench/bench f2-release --docs for stale results; a setting of a case that is gone: delete the variant, or
 # set the live setting that has its effect.
 set -euo pipefail
 R=$(cd "$(dirname "$0")/.." && pwd)
@@ -40,10 +40,10 @@ dead=$(dead_settings "$R/bench/cases.tsv" "$R"/bench/cases/*.sql "$R"/bench/step
 python3 -B -I "$R/scripts/gen-docs.py" --check
 
 now=$(sed -n "s/^default_version *= *'\([0-9]*\.[0-9]*\).*/\1/p" "$R/pg_sift.control")
-for f in v6-core v6-scaling; do
+for f in f2-core f2-scaling; do
 	[[ -f $R/docs/results/$f.tsv ]] || continue
 	ver=$(sed -n 's/^# version=\([0-9]*\.[0-9]*\).*/\1/p' "$R/docs/results/$f.tsv" | head -1)
-	[[ $ver == "$now" ]] || { echo "warning: docs/results/$f.tsv was measured at pg_sift ${ver:-an unknown version}, this tree is $now: bench/bench v6-release --docs"; warn=1; }
+	[[ $ver == "$now" ]] || { echo "warning: docs/results/$f.tsv was measured at pg_sift ${ver:-an unknown version}, this tree is $now: bench/bench f2-release --docs"; warn=1; }
 done
 [[ -z $STRICT || $warn == 0 ]] || exit 1
 echo "bench-fresh: the generated blocks equal what docs/results generates; the cases set only live settings"

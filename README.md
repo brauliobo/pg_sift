@@ -258,7 +258,7 @@ ClickHouse arms (`ch_join`, `ch_proj`): not measured yet.
   <img alt="Small multiples of row scale, parallel workers and cold I/O: speedup of pg_sift from 1 to 8 workers." src="docs/charts/readme-scalability-light.svg" width="860">
 </picture>
 
-*Not measured for 6.0 yet: `bench/bench scaling-io --docs` writes `docs/results/v6-scaling.tsv` and populates this section.*
+*Not measured for 6.0 yet: `bench/bench scaling-io --docs` writes `docs/results/f2-scaling.tsv` and populates this section.*
 
 [Full tables and methodology](docs/benchmarks/scalability.md)
 

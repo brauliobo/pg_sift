@@ -71,7 +71,7 @@ def write_results(st):
     st.tsv_path = os.path.join(args.out_dir, f"{args.round}.tsv")
     write_tsv(st.tsv_path, st.tsv_rows, meta)
     if args.docs:
-        write_tsv(os.path.join(REPO, "docs", "results", "v6-core.tsv"), st.tsv_rows, meta)
+        write_tsv(os.path.join(REPO, "docs", "results", "f2-core.tsv"), st.tsv_rows, meta)
 
 
 def write_markdown(st):
@@ -220,7 +220,7 @@ def write_markdown(st):
 
     lines += [
         "",
-        f"## Workload F — Compact v6 & Real-World Probes (`N = {N_MAX:,}`)",
+        f"## Workload F — Compact & Real-World Probes (`N = {N_MAX:,}`)",
         "",
         "| Probe | Measurement | Details |",
         "|---|---:|---|",
@@ -277,4 +277,4 @@ def write_markdown(st):
     with open(st.md_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
 
-    print(f"[v6-core] wrote {st.tsv_path} and {st.md_path}" + (" and docs/results/v6-core.tsv" if args.docs else ""), flush=True)
+    print(f"[f2-core] wrote {st.tsv_path} and {st.md_path}" + (" and docs/results/f2-core.tsv" if args.docs else ""), flush=True)

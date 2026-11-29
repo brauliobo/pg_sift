@@ -11,7 +11,7 @@ Nothing here measures: a benchmark number comes from docs/results/ (written by `
 The parts:
   <!-- bench:NAME:begin --> ... <!-- bench:NAME:end -->   the benchmark renderers of bench/steps (f2/readme.py, f2/benchmarks.py, scope_stock_tables.py, clickbench.py report; readme_charts.py draws docs/charts) into
                                                           README.md, docs/BENCHMARKS.md and docs/benchmarks/*.md; a block whose results file is missing or empty says it is not measured yet (the README
-                                                          blocks: the committed baseline of readme_charts.py; the v6-* blocks of the docs pages keep their committed text without their results file, the 6.0 ones say TBD until v6-core.tsv exists)
+                                                          blocks: the committed baseline of readme_charts.py; the f2-* blocks of the docs pages keep their committed text without their results file, the 6.0 ones say TBD until f2-core.tsv exists)
   docs/charts/*.svg                                       drawn by readme_charts.py; every chart a page shows must exist, and every readme-*-light.svg has its readme-*-dark.svg
   <!-- coverage:start --> ... <!-- coverage:end -->        scripts/coverage.sh --gen, from docs/coverage.tsv (also writes docs/COVERAGE.md)
   <!-- gen:NAME --> ... <!-- /gen:NAME -->                 gucs: the settings table (DefineCustom*Variable calls of src/); guc:sift.NAME: the default of

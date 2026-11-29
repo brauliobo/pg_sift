@@ -41,7 +41,7 @@ other benchmarks of the host) for the run, and says in the header of each block 
 user unit and a weekly timer (Sunday 03:00, a random delay of up to an hour) that run `refresh --calm --pr`; the header of the service says what to install (a clone of its own, the environment file); nothing installs them. The cheap gate
 another MAJOR.MINOR than `pg_sift.control` (for results without a version: older than a release tag); `--strict` makes the warnings fail, `release.sh` prints them. `bench/bench refresh --prepare` builds the image and generates the data of the update, delete and VACUUM section first (nice, no host lock), so the measuring run starts at once.
 
-**One command regenerates every published number**: `bench/bench v6-release --docs` runs the six stages of the 6.0 pass (below) and `scripts/gen-docs.py`; `bench/bench all --docs` measures the slim tier of the search benchmark with every engine of `engines.tsv` that is installed (Elasticsearch included), writes `docs/results/articles.tsv` and `places.tsv` and runs `scripts/gen-docs.py`. Nothing in the generated blocks is typed by hand: `steps/f2/readme.py` takes every figure from the results files, the engine list from the registry, and the wall time of the session and the size of the corpus from the `wall_s` and `corpus` rows.
+**One command regenerates every published number**: `bench/bench f2-release --docs` runs the six stages of the 6.0 pass (below) and `scripts/gen-docs.py`; `bench/bench all --docs` measures the slim tier of the search benchmark with every engine of `engines.tsv` that is installed (Elasticsearch included), writes `docs/results/articles.tsv` and `places.tsv` and runs `scripts/gen-docs.py`. Nothing in the generated blocks is typed by hand: `steps/f2/readme.py` takes every figure from the results files, the engine list from the registry, and the wall time of the session and the size of the corpus from the `wall_s` and `corpus` rows.
 rewritten (`check` produces the correctness numbers).
 
 Prerequisites: PostgreSQL 18 with its development packages and contrib (`pg_config`, PGXS, `pgbench`, `psql`, the
@@ -67,7 +67,7 @@ blocks of the docs):
 | `bench/bench run --tier T` | machine description, then the articles and places A/B on a throwaway cluster into a result directory; an engine that is not installed is skipped with a message |
 | `bench/bench report` | `results.tsv`, `builds.tsv` and `tables.md` from the result directory |
 
-The other commands: `scaling`, `scaling-io`, `v6-core`, `v6-cases`, `v6-quick`, `v6-release` (the 6.0 pass, below), `du` (disk footprint), `clean [--cache|--build|--all]`, `cold` (cache-evicted latency of every class on every engine), `check oracle|rank [ENGINE]` (correctness against a tsvector
+The other commands: `scaling`, `scaling-io`, `f2-core`, `f2-cases`, `f2-quick`, `f2-release` (the 6.0 pass, below), `du` (disk footprint), `clean [--cache|--build|--all]`, `cold` (cache-evicted latency of every class on every engine), `check oracle|rank [ENGINE]` (correctness against a tsvector
 oracle / pgx-bm25, every engine of `--engines` when none is named, pgx-bm25 included; `check --dataset places` against the SQL oracle of the places queries), `suite` (the standard multi-engine suite: gin, rum, pg_textsearch, pgx-bm25, ParadeDB, sift,
 Tantivy, Elasticsearch), `workload ENGINE` (one engine, timed pgbench workloads), `workers` (sift build time per
 parallel worker count), `shred` (documents per second of the sift_col jsonb shredder and elements per second of its SIMD kernels, docs/ANALYTICS.md), `remote` (the same on an ssh host), `machine`. Options: `--tier slim|ab|full` (`--full` = `--tier full`; `quick` is the old name of `slim`), `--docs`, `--keep`,
@@ -221,18 +221,18 @@ Per-tier cluster, port and dump:
 
 ## The 6.0 release pass
 
-`bench/bench v6-release [--docs] [--quick] [--stages LIST] [--remeasure-all] [--budget MIN] [--dry-run]` (`steps/f2/release.sh`) runs six stages and then `scripts/gen-docs.py` and its check: about 20 to 25 minutes when the rivals come from their caches, 45 to 50 when every cache is empty (a plan with the minutes of each stage is printed first, `--dry-run` stops there).
+`bench/bench f2-release [--docs] [--quick] [--stages LIST] [--remeasure-all] [--budget MIN] [--dry-run]` (`steps/f2/release.sh`) runs six stages and then `scripts/gen-docs.py` and its check: about 20 to 25 minutes when the rivals come from their caches, 45 to 50 when every cache is empty (a plan with the minutes of each stage is printed first, `--dry-run` stops there).
 
 | stage | what it measures | command of its own |
 |---|---|---|
 | `store-analytics` | the orders benchmark at 1M and 10M orders, the partition scaling, pg_duckdb at 10M | `store all`, `scaling`, `duckdb` |
 | `search-bm25` | articles and places on every text engine, slim tier | `all --tier slim` |
 | `scope-stock` | the scope index against the tuned stock arms | `scope-stock` |
-| `v6-core` | the 10k, 40k, 160k ladder: memory flatness, compression, WAL, write amplification, soft delete, planning, idle memory, against `baselines/v510.tsv`; `--verify-diff` fails the run when a Q1-Q8 or F4-F8 answer differs from the heap scan (`run_round.sh`, `f2_harness.py`, `compare_rounds.py`) | `v6-core` |
+| `f2-core` | the 10k, 40k, 160k ladder: memory flatness, compression, WAL, write amplification, soft delete, planning, idle memory, against `baselines/v510.tsv`; `--verify-diff` fails the run when a Q1-Q8 or F4-F8 answer differs from the heap scan (`run_round.sh`, `f2_harness.py`, `compare_rounds.py`) | `f2-core` |
 | `scaling-io` | warm compute 1 to 8 workers, cold I/O `io_uring` / `worker` / `sync`, 1 to 16 writers (`scaling.sh`) | `scaling-io` |
-| `v6-cases` | the 48 cases of `cases.tsv` (the 24 headline ones and 24 of the 6.0 themes) | `v6-cases` |
+| `f2-cases` | the 48 cases of `cases.tsv` (the 24 headline ones and 24 of the 6.0 themes) | `f2-cases` |
 
-The engines that are not pg_sift are measured once per host, dataset, settings and adapter and then read from their caches: the cells of Elasticsearch, ClickHouse and Citus (`$S_CACHE_DIR`), the rows of the other text engines (`steps/rivals.py`) and the stock arms of `scope-stock` (`steps/scope_stock_arms.py cache-plan`), all under `$RIVAL_CACHE` or the store cache; `--remeasure-all` measures them again, `--remeasure E,E` some. `bench/bench v6-quick` (`v6-release --quick`) is the 90 second smoke: `v6-core` and `scaling-io` at 500,000 rows. `v6-core` and `scaling-io` build pg_sift from the checkout into `/tmp/sift-bench-build/ROUND` and run a cluster of their own (`BENCH_SCRATCH_ROOT` moves it to a disk: the cold I/O suite refuses tmpfs); they write `docs/results/v6-core.tsv` and `v6-scaling.tsv` with `--docs`.
+The engines that are not pg_sift are measured once per host, dataset, settings and adapter and then read from their caches: the cells of Elasticsearch, ClickHouse and Citus (`$S_CACHE_DIR`), the rows of the other text engines (`steps/rivals.py`) and the stock arms of `scope-stock` (`steps/scope_stock_arms.py cache-plan`), all under `$RIVAL_CACHE` or the store cache; `--remeasure-all` measures them again, `--remeasure E,E` some. `bench/bench f2-quick` (`f2-release --quick`) is the 90 second smoke: `f2-core` and `scaling-io` at 500,000 rows. `f2-core` and `scaling-io` build pg_sift from the checkout into `/tmp/sift-bench-build/ROUND` and run a cluster of their own (`BENCH_SCRATCH_ROOT` moves it to a disk: the cold I/O suite refuses tmpfs); they write `docs/results/f2-core.tsv` and `f2-scaling.tsv` with `--docs`.
 
 ## Layout
 
@@ -240,7 +240,7 @@ The engines that are not pg_sift are measured once per host, dataset, settings a
 |---|---|
 | `bench` | the entry point: `bench/bench --help` |
 | `versions.env` | every pinned version, date and checksum |
-| `f2_harness/`, `compare_rounds.py`, `run_round.sh` | the 6.0 scaling ladder, its comparison with `baselines/v510.tsv` and the script that runs both on a throwaway cluster (`v6-core`) |
+| `f2_harness/`, `compare_rounds.py`, `run_round.sh` | the 6.0 scaling ladder, its comparison with `baselines/v510.tsv` and the script that runs both on a throwaway cluster (`f2-core`) |
 | `scaling.sh` | the scaling suites A (workers), B (cold I/O) and C (writers) of Spec 14 (`scaling-io`) |
 | `baselines/` | the committed measurements of the previous release that `compare_rounds.py` compares a round with |
 | `engines.tsv` | the A/B engines in table order: id, chart and Markdown labels, chart color |
@@ -263,9 +263,9 @@ The engines that are not pg_sift are measured once per host, dataset, settings a
 | `lib.sh` | shared settings and helpers: tiers, ports, engine roots, `q` (psql), `load_engine`, `rounds` / `rotated` / `rse_cells` (the rounds and their stopping rule), `cold_table` / `cold_ms` / `cold_cell` (cold cache), `locked` (perf lock) |
 | `machine.sh`, `tables.py` | the machine and engine description; raw run tables to `results.tsv` / `tables.md` (`report`) |
 | `resultfile.py` | the results files of `docs/results/` (`# key: value` lines and a tab separated table), their reader and writer, and the replacement of the generated blocks of the pages |
-| `f2/benchmarks.py` | the `bench:v6-*` tables of docs/benchmarks/*.md: cross-engine tables from `store-scaling.json`, `store.json`, `articles.tsv` and `duckdb-10000000.tsv`, the 6.0 tables from `v6-core.tsv` (5.1 from `baselines/v510.tsv`) and `v6-scaling.tsv`; run by `scripts/gen-docs.py` |
+| `f2/benchmarks.py` | the `bench:f2-*` tables of docs/benchmarks/*.md: cross-engine tables from `store-scaling.json`, `store.json`, `articles.tsv` and `duckdb-10000000.tsv`, the 6.0 tables from `f2-core.tsv` (5.1 from `baselines/v510.tsv`) and `f2-scaling.tsv`; run by `scripts/gen-docs.py` |
 | `f2/readme.py`, `readme_charts.py` | the tables of README.md and the five charts of `docs/charts` (`analytics-engines`, `search-bm25`, `storage-footprint`, `scaling-parallel-io`, `memory-flatness`), from `docs/results` or the committed baselines; run by `scripts/gen-docs.py` |
-| `f2/release.sh` | `bench/bench v6-release`: the six stages of the 6.0 pass with a plan, a budget and `scripts/gen-docs.py` at the end |
+| `f2/release.sh` | `bench/bench f2-release`: the six stages of the 6.0 pass with a plan, a budget and `scripts/gen-docs.py` at the end |
 | `f2/cluster.sh`, `scaling_io.py` | the throwaway cluster of `run_round.sh` and `scaling.sh` (built from a checkout, never written into it), and the probes of the scaling suites A, B and C |
 | `rivals.py` | the cache of the rows of the engines that are not pg_sift in the search benchmark (`$RIVAL_CACHE`, default `$BENCH_STORE/cache/rivals`), keyed by host, dataset, tier, settings and adapter |
 | `regress.py` | the regression check of `results.tsv` files (`regress`) |

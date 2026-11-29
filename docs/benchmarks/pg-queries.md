@@ -13,7 +13,7 @@ The cases of [bench/cases.tsv](../../bench/cases.tsv) marked `headline=yes`, eac
 
 The committed baseline is release 4.0 (run `3c5e625d`, 300,000 orders, PG 18.6, `track_changes` on) for 24 cases; the 17 cases added for 6.0 are *pending 6.0 run* and never estimated. `bench/bench cases --headline --docs` writes `docs/results/cases.tsv`; every case it holds is drawn from it instead.
 
-<!-- bench:v6-pg-queries:begin -->
+<!-- bench:f2-pg-queries:begin -->
 **Shredded JSONB** (9 cases)
 
 | Case | Against | `pg_sift`: ms · M instr · blocks | PG 18: ms · M instr · blocks | PG ÷ `pg_sift` |
@@ -84,7 +84,7 @@ The committed baseline is release 4.0 (run `3c5e625d`, 300,000 orders, PG 18.6, 
 | `bulk_copy_wal`: Bulk `COPY` into `sift_table` | heap plan | 422 ms · 5,210 M · 802 | 229 ms · 3,164 M · 12,061 | 0.5× |
 | `keyset_page`: Keyset page `(created_at, id)` | b-tree | 0.104 ms · 0.997 M · 91 | 0.039 ms · 0.491 M · 56 | 0.4× |
 | `point_agg_id`: Primary-key point aggregate | b-tree | 0.035 ms · 0.339 M · 25 | 0.012 ms · 0.173 M · 5 | 0.3× |
-<!-- bench:v6-pg-queries:end -->
+<!-- bench:f2-pg-queries:end -->
 
 ## Where stock PostgreSQL 18 wins
 

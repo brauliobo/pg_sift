@@ -224,7 +224,7 @@ def scalability(data, root):
     summary = '<b>Scalability and parallelism</b> — 1 to 8 workers, cold I/O by <code>io_method</code>, partitions, concurrent writers'
     alt = 'Small multiples of row scale, parallel workers and cold I/O: speedup of pg_sift from 1 to 8 workers.'
     if not scaling:
-        return details('scalability', summary, alt, [not_measured('bench/bench scaling-io --docs', 'v6-scaling.tsv')])
+        return details('scalability', summary, alt, [not_measured('bench/bench scaling-io --docs', 'f2-scaling.tsv')])
     warm = scaling['warm']
     ladder = sorted({w for v in warm.values() for w in v})
     body = [[probe] + [f'{v[w]:.2f}×' if w in v else DASH for w in ladder] for probe, v in sorted(warm.items())][:6]

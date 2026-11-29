@@ -25,4 +25,4 @@ Each gate uses the same engines, datasets and `md5_equal` rule as the benchmark 
 | `CH-07` | ClickBench `Q0`-`Q42` plus the `ClickHouse + PROJECTION` arm | 43 of 43 queries `md5_equal`; results in [clickbench.md](clickbench.md) |
 | `CH-08` | Zero-knob freeze and packaging | Still 27 settings and 12 / 14 / 10 / 0 options; multi-arch images, signed APT and DNF repositories ([INSTALL-REPOS.md](../INSTALL-REPOS.md)), version-sync lint |
 
-*Not measured for 6.0 yet: `bench/bench v6-release --docs` records the gates at release; no number here is a measurement.*
+*Not measured for 6.0 yet: `bench/bench f2-release --docs` records the gates at release; no number here is a measurement.*

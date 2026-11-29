@@ -633,9 +633,9 @@ def host_cpu():
 
 def build(args, work, run_env):
     """Release libraries of this tree (scripts/pgtest.sh install) and of v5.1.0 (scripts/build-v510-fixture.sh), each staged in a root of the run."""
-    tmp6 = f'{work}/build60'
-    subprocess.run([f'{REPO}/scripts/pgtest.sh', 'install'], check=True, env={**run_env, 'SIFT_TMP': tmp6, 'SIFT_TESTING': ''}, stdout=sys.stderr)
-    roots = {'v60': f'{tmp6}/root'}
+    candidate = f'{work}/build60'
+    subprocess.run([f'{REPO}/scripts/pgtest.sh', 'install'], check=True, env={**run_env, 'SIFT_TMP': candidate, 'SIFT_TESTING': ''}, stdout=sys.stderr)
+    roots = {'sift60': f'{candidate}/root'}
     if not args.no_v510:
         src = find_v510(args.v510_src)
         lib = os.environ.get('SIFT_V510_LIBDIR') or f'{work}/v510-lib'
@@ -683,7 +683,7 @@ def main():
     atexit.register(cleanup)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     roots = build(args, work, dict(os.environ))
-    c60 = Cluster('v60', args.port, work, roots['v60'])
+    c60 = Cluster('sift60', args.port, work, roots['sift60'])
     c510 = None if args.no_v510 else Cluster('v510', args.port + 1, work, roots['v510'])
     storage, workers = args.storage.split(','), sorted({1} | set(map(int, args.workers.split(','))))
     arms = [Arm('pg', 'col', n, c60) for n in workers] + [Arm(e, s, n, c) for e, c in (('v510', c510), ('sift60', c60)) if c for s in storage for n in workers]

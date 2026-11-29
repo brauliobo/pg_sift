@@ -4,7 +4,7 @@
 # The 6.0 core harness (bench/f2_harness/) on a throwaway cluster: builds pg_sift from WORKTREE (default: this checkout) in /tmp/sift-bench-build/ROUND, runs a cluster in /tmp/sift-bench-ROUND,
 # measures the 10k -> 40k -> 160k scaling ladder (growth factors, memory flatness, compression, WAL, write amplification, OLTP, dirty state, Q1-Q8, soft delete, planning, idle memory)
 # and removes the cluster. Nothing is written into WORKTREE. No Docker, no root. About 25 s of measurement at the default ladder.
-#   --docs            also write docs/results/v6-core.tsv of this checkout (scripts/gen-docs.py reads it)
+#   --docs            also write docs/results/f2-core.tsv of this checkout (scripts/gen-docs.py reads it)
 #   --release-scale   the sign-off ladder 10k, 100k, 1M (or the row counts given)
 #   --verify-diff     compare the checksum of every Q1-Q8 and F4-F8 answer of the sift plan with the heap scan's (V_diff rows); a difference fails the run
 # Output: bench/out/ROUND.tsv and .md, and the comparison with bench/baselines/v510.tsv in bench/out/ROUND-vs-v510.md (bench/compare_rounds.py)
@@ -28,15 +28,15 @@ while (( $# )); do
 	shift
 done
 WORKTREE=${1:-$(dirname "$BENCH_DIR")}
-ROUND=${2:-v6-core-$(date -u +%Y%m%dT%H%M%S)}
+ROUND=${2:-f2-core-$(date -u +%Y%m%dT%H%M%S)}
 PORT=${3:-${SIFT_PORT:-57640}}
 OUT_DIR=$BENCH_DIR/out
 
-v6_cluster_init "$WORKTREE" "$ROUND" "$PORT"
+f2_cluster_init "$WORKTREE" "$ROUND" "$PORT"
 t_total=$(date +%s.%N)
 echo "[bench] round=$ROUND worktree=$WT_PATH port=$PORT pg=$PG_MAJOR"
-v6_cluster_build
-v6_cluster_start
+f2_cluster_build
+f2_cluster_start
 mkdir -p "$OUT_DIR"
 
 echo "[bench] running f2_harness"

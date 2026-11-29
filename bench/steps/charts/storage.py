@@ -21,7 +21,7 @@ def title(data):
     size = {label: mib for label, mib, _, _ in data['storage_orders']}
     mem = data['memory']
     ratio = size['PostgreSQL 18 (stock)'] / size['pg_sift (sift_table)']
-    tail = f'6.0 grows {slope(mem["v6"]):.1f} B/row' if mem['v6'] else '6.0 gate: ≤ 0.5 B/row'
+    tail = f'6.0 grows {slope(mem["f2"]):.1f} B/row' if mem['f2'] else '6.0 gate: ≤ 0.5 B/row'
     return f'pg_sift sift_table is {ratio:.1f}× smaller than PG 18; scoped build memory: 5.1 grew {slope(mem["v51"]):.0f} B/row, {tail}'
 
 
@@ -41,7 +41,7 @@ def waffle(c, x, y0, heading, items, names, unit):
 
 
 def rss_panel(c, x, mem):
-    base, now = mem['v51'], mem['v6']
+    base, now = mem['v51'], mem['f2']
     c.text(x, 70, 'Peak RSS of the scoped build, MB by rows', bold=True)
     hi = max(v['rss'] for ladder in (base, now or {}) for v in ladder.values())
     X, Y = scale(min(base), max(base), x + 28, x + 130, log=True), scale(0, hi * 1.1, 262, 96)
@@ -86,5 +86,5 @@ def render(data, mode):
     waffle(c, LEFT, 72 + 20 + 7 * 13 + 8, '50K Wikipedia, BM25 index', data['storage_bm25'], BM25, 3)
     rss_panel(c, 560, data['memory'])
     churn_strip(c, 298, data['wal'])
-    c.footer('Data: store-scaling.json, articles.tsv, v6-core.tsv · 5.1 from bench/baselines/v510.tsv')
+    c.footer('Data: store-scaling.json, articles.tsv, f2-core.tsv · 5.1 from bench/baselines/v510.tsv')
     return c.svg(title(data), '; '.join(f'{ORDERS[l]} {fmt_mib(m)}' for l, m, _, _ in data['storage_orders']))

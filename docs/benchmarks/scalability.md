@@ -13,15 +13,15 @@ Parallel guided-morsel scans, aggregation, build and compaction run on PostgreSQ
 
 ## Workers and cold I/O
 
-Release gates of `bench/bench scaling-io --docs` (`docs/results/v6-scaling.tsv`): warm probes against 1 worker, cold probes against `sync` without a read stream. A gate on fewer than 8 workers or 16 clients is scaled by workers / 8. A cold run whose reads are under 90% of its blocks is marked `notcold`.
+Release gates of `bench/bench scaling-io --docs` (`docs/results/f2-scaling.tsv`): warm probes against 1 worker, cold probes against `sync` without a read stream. A gate on fewer than 8 workers or 16 clients is scaled by workers / 8. A cold run whose reads are under 90% of its blocks is marked `notcold`.
 
-<!-- bench:v6-gates:begin -->
-*Not measured for 6.0 yet: `bench/bench scaling-io --docs` writes `docs/results/v6-scaling.tsv` and populates this block.*
-<!-- bench:v6-gates:end -->
+<!-- bench:f2-gates:begin -->
+*Not measured for 6.0 yet: `bench/bench scaling-io --docs` writes `docs/results/f2-scaling.tsv` and populates this block.*
+<!-- bench:f2-gates:end -->
 
-<!-- bench:v6-scaling:begin -->
-*Not measured for 6.0 yet: `bench/bench scaling-io --docs` writes `docs/results/v6-scaling.tsv` and populates this block.*
-<!-- bench:v6-scaling:end -->
+<!-- bench:f2-scaling:begin -->
+*Not measured for 6.0 yet: `bench/bench scaling-io --docs` writes `docs/results/f2-scaling.tsv` and populates this block.*
+<!-- bench:f2-scaling:end -->
 
 ## Vulkan GPU against CPU (opt-in)
 

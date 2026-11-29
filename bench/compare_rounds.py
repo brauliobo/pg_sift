@@ -7,7 +7,7 @@ scale (the `scales` meta row; 160000 for files without one), so a 10k..160k roun
 against a 10k..1M sign-off round.
 
   bench/compare_rounds.py BASE.tsv CANDIDATE.tsv [--tol-pct 5] [-o FILE] [--fail-on-gate]
-  bench/compare_rounds.py BASE.tsv CANDIDATE.tsv --strict-v6-gates   Spec 28 scorecard (M/P/F/S/U), exit 1 on a FAIL
+  bench/compare_rounds.py BASE.tsv CANDIDATE.tsv --strict-spec28-gates   Spec 28 scorecard (M/P/F/S/U), exit 1 on a FAIL
 
 Zero external Python dependencies.
 """
@@ -218,11 +218,11 @@ GATES = [
 
 
 UUID_BYTES = 16
-V6_CATEGORIES = {"M": "Memory", "P": "Perf & Scale", "F": "Footprint", "S": "MVCC & Safety", "U": "Usability & CI"}
-V6_ORDER = [f"{c}{i}" for c, n in (("M", 4), ("P", 7), ("F", 6), ("S", 4), ("U", 7)) for i in range(1, n + 1)]
+SPEC28_CATEGORIES = {"M": "Memory", "P": "Perf & Scale", "F": "Footprint", "S": "MVCC & Safety", "U": "Usability & CI"}
+SPEC28_ORDER = [f"{c}{i}" for c, n in (("M", 4), ("P", 7), ("F", 6), ("S", 4), ("U", 7)) for i in range(1, n + 1)]
 
 # Spec 28 section 3.1 hard gates measured by the harness TSV: (gate, label, key, op, value, unit)
-V6_GATES = [
+SPEC28_GATES = [
     ("M1", "Scoped CIC RssAnon slope", ("S_slopes", "cic_rss_anon_b_per_row", "@S"), "<=", 0.5, "B/row"),
     ("M2", "First VACUUM RssAnon slope", ("S_slopes", "vac1_rss_anon_b_per_row", "@S"), "<=", 0.5, "B/row"),
     ("M4", "Idle pooled backend RssAnon", ("E_idle_backend", "rss_anon_idle_mb", "34"), "<=", 8.0, "MB"),
@@ -254,13 +254,13 @@ V6_GATES = [
 ]
 
 # Spec 28 gates verified by test suites, not by the harness TSV
-V6_SUITE_GATES = {
+SPEC28_SUITE_GATES = {
     "M3": "test/t/mem/slope.sh + scripts/check-memory.sh",
     "P2": "scaling.sh Suite B",
     "P7": "opt_adaptive_bench.py + scaling.sh Suite C",
     "S1": "test/isolation/specs/f2_mvcc_abort_2pc.spec",
-    "S2": "030_v6_crash_standby_torture.pl",
-    "S3": "v6_mvcc_epq_trunc.spec",
+    "S2": "crash recovery and standby replay",
+    "S3": "MVCC EvalPlanQual and truncate",
     "S4": "test/sql/f2_subtrans_overflow.sql",
     "U1": "test/sql/guc_surface.sql",
     "U2": "test/sql/guc_surface.sql",
@@ -412,7 +412,7 @@ def gate_verdict(statuses):
     return "PASS" if "PASS" in statuses else "N/A"
 
 
-def strict_v6_scorecard(base_path, cand_path, tol_pct=5.0):
+def strict_spec28_scorecard(base_path, cand_path, tol_pct=5.0):
     base_meta, base_data = load_tsv(base_path)
     cand_meta, cand_data = load_tsv(cand_path)
     base_n, base_s = ladder(base_meta)
@@ -420,9 +420,9 @@ def strict_v6_scorecard(base_path, cand_path, tol_pct=5.0):
     base_name = base_meta.get("round", (os.path.basename(base_path), ""))[0]
     cand_name = cand_meta.get("round", (os.path.basename(cand_path), ""))[0]
 
-    statuses = {gate: [] for gate in V6_ORDER}
+    statuses = {gate: [] for gate in SPEC28_ORDER}
     rows = []
-    for gate, label, key, op, target, unit in V6_GATES:
+    for gate, label, key, op, target, unit in SPEC28_GATES:
         direction = "higher" if op == ">=" else "lower"
         bval, _ = resolve_metric(base_data, bind(key, base_n, base_s), base_n)
         cval, _ = resolve_metric(cand_data, bind(key, cand_n, cand_s), cand_n)
@@ -432,26 +432,26 @@ def strict_v6_scorecard(base_path, cand_path, tol_pct=5.0):
         delta_str, trend = eval_delta(bval, cval, direction, tol_pct)
         rows.append((gate, f"| {gate} | {label} | {fmt_val(bval, unit)} | {fmt_val(cval, unit)} | {delta_str} "
                            f"({trend or 'n/a'}) | {fmt_gate(op, target, unit)} | **{status}** |"))
-    for gate, source in V6_SUITE_GATES.items():
+    for gate, source in SPEC28_SUITE_GATES.items():
         statuses[gate].append("N/A")
         rows.append((gate, f"| {gate} | suite gate: `{source}` | — | — | — | — | N/A |"))
-    rows_md = [row for _, row in sorted(rows, key=lambda r: V6_ORDER.index(r[0]))]
+    rows_md = [row for _, row in sorted(rows, key=lambda r: SPEC28_ORDER.index(r[0]))]
 
-    verdicts = {gate: gate_verdict(statuses[gate]) for gate in V6_ORDER}
-    failed = [g for g in V6_ORDER if verdicts[g] == "FAIL"]
+    verdicts = {gate: gate_verdict(statuses[gate]) for gate in SPEC28_ORDER}
+    failed = [g for g in SPEC28_ORDER if verdicts[g] == "FAIL"]
     passed = sum(v == "PASS" for v in verdicts.values())
     unmeasured = sum(v == "N/A" for v in verdicts.values())
     per_category = [
-        f"**{V6_CATEGORIES[c]}:** " + " ".join(f"{g} {verdicts[g]}" for g in V6_ORDER if g[0] == c)
-        for c in V6_CATEGORIES
+        f"**{SPEC28_CATEGORIES[c]}:** " + " ".join(f"{g} {verdicts[g]}" for g in SPEC28_ORDER if g[0] == c)
+        for c in SPEC28_CATEGORIES
     ]
     lines = [
-        f"# `pg_sift` Spec 28 Strict v6.0 Gate Scorecard: `{base_name}` vs `{cand_name}`",
+        f"# `pg_sift` Spec 28 Strict Gate Scorecard: `{base_name}` vs `{cand_name}`",
         "",
         f"- **Baseline:** `{base_name}` (`{base_path}`)",
         f"- **Candidate:** `{cand_name}` (`{cand_path}`)",
         f"- **Result:** **{'FAIL' if failed else 'PASS'}** | **{passed} PASS**, **{len(failed)} FAIL**, "
-        f"{unmeasured} N/A of {len(V6_ORDER)} gates",
+        f"{unmeasured} N/A of {len(SPEC28_ORDER)} gates",
         f"- **Failed gates:** {', '.join(failed) if failed else 'none'}",
     ] + [f"- {line}" for line in per_category] + [
         "",
@@ -464,16 +464,16 @@ def strict_v6_scorecard(base_path, cand_path, tol_pct=5.0):
 def main():
     ap = argparse.ArgumentParser(description="Compare two pg_sift benchmark TSV files.")
     ap.add_argument("baseline_tsv", help="Path to baseline round TSV (e.g. bench/baselines/v510.tsv)")
-    ap.add_argument("candidate_tsv", help="Path to candidate round TSV (e.g. docs/results/v6-core.tsv)")
+    ap.add_argument("candidate_tsv", help="Path to candidate round TSV (e.g. docs/results/f2-core.tsv)")
     ap.add_argument("--tol-pct", type=float, default=5.0, help="Noise band %% for SAME vs IMPROVED/REGRESSED (default: 5.0)")
     ap.add_argument("-o", "--output", default=None, help="Optional Markdown output file path")
     ap.add_argument("--fail-on-gate", action="store_true", help="exit 1 when a target gate of the candidate fails")
-    ap.add_argument("--strict-v6-gates", action="store_true",
+    ap.add_argument("--strict-spec28-gates", action="store_true",
                     help="print the Spec 28 hard-gate PASS/FAIL scorecard (M/P/F/S/U) and exit 1 on any FAIL")
     args = ap.parse_args()
 
-    if args.strict_v6_gates:
-        md, failed = strict_v6_scorecard(args.baseline_tsv, args.candidate_tsv, tol_pct=args.tol_pct)
+    if args.strict_spec28_gates:
+        md, failed = strict_spec28_scorecard(args.baseline_tsv, args.candidate_tsv, tol_pct=args.tol_pct)
         if args.output:
             with open(args.output, "w", encoding="utf-8") as f:
                 f.write(md)

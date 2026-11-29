@@ -112,6 +112,6 @@ def render(data, mode):
     writers_panel(c, 4, scaling)
     static_panel(c, 5, 'Opt-in Vulkan GPU vs CPU', ('CPU', 'GPU'))
     meta = scaling['meta'] if scaling else {}
-    c.footer(f'Data: v6-scaling.tsv · {meta["cpu"]} · {meta["date"]}' if scaling else 'Data: `bench/bench scaling-io --docs` writes docs/results/v6-scaling.tsv')
+    c.footer(f'Data: f2-scaling.tsv · {meta["cpu"]} · {meta["date"]}' if scaling else 'Data: `bench/bench scaling-io --docs` writes docs/results/f2-scaling.tsv')
     desc = ', '.join(f'{n} {max(scaling["warm"][p].values()):.1f}x' for p, n in WARM if scaling and p in scaling['warm']) or 'scaling is not measured yet'
     return c.svg(title(scaling), 'Warm speedup at the most workers: ' + desc)

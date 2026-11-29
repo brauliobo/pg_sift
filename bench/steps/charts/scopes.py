@@ -76,5 +76,5 @@ def render(data, mode):
     plot(c, data)
     tally_block(c, LEFT, 268, data)
     build_block(c, 470, 268, data)
-    c.footer(f'Data: scope-stock.tsv ({data["scoped_rollup"]["version"]}), v6-core.tsv, v510.tsv · every answer md5_equal to stock PostgreSQL')
+    c.footer(f'Data: scope-stock.tsv ({data["scoped_rollup"]["version"]}), f2-core.tsv, v510.tsv · every answer md5_equal to stock PostgreSQL')
     return c.svg(title(data), '; '.join(f'{LABEL[a]} {fmt_ms(ms)}' for a, ms in data['scopes']['read_ms'].items()))

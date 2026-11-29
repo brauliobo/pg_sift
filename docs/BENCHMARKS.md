@@ -40,8 +40,8 @@ Methodology, fairness rules and reproduction of every `pg_sift` number. Each fig
 # 1. Self-contained 10-query orders comparison in Docker
 bench/bench kit --rows 200000 --cpus 2 --runs 3
 # 2. The whole 6.0 pass from the rival caches, then docs/results, docs/charts and the pages (--dry-run prints the plan)
-bench/bench v6-release --docs
-# 3. One suite: store all, duckdb, clickbench run, all, scope-stock, scaling-io, scaling, v6-core
+bench/bench f2-release --docs
+# 3. One suite: store all, duckdb, clickbench run, all, scope-stock, scaling-io, scaling, f2-core
 bench/bench store all --docs
 # 4. Regenerate README, pages and charts from docs/results/
 python3 scripts/gen-docs.py
