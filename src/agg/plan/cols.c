@@ -714,13 +714,13 @@ sift_v6_pg_derived_col(V6Plan *p, Expr *e, bool key, SiftV6Col *col)
 	bool		below;
 
 	e = index_exprs_as_columns(p, e);
+	if (p->elem_rel != NULL && p->xseed->elem.fn >= SV6E_EACH)
+		e = (Expr *) member_value_vars((Node *) e, p);
 	if (SIFT_JSON_NULL_CAST_RAISES && casts_key_jsonb((Node *) e, NULL))
 		return false;
 	e = (Expr *) doc_nulls_mutator((Node *) sift_v6_elem_reads_as_vars(p, sift_v6_json_vars(&rel, sift_v6_tests_split(p, e), true, false, member_vatt, p)), p);
 	if (undeclared_doc_walker((Node *) e, p))
 		return false;
-	if (p->elem_rel != NULL && p->xseed->elem.fn >= SV6E_EACH)
-		e = (Expr *) member_value_vars((Node *) e, p);
 	if (!join_derive_ok(p, e))
 		return !p->unmatched_null && sift_v6_star_joined_col(p, e, key, col);
 	below = !equal(e, sift_v6_placeholder_above_join((Node *) e));
