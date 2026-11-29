@@ -275,7 +275,7 @@ compile_keys(TwoPlan *t)
 {
 	const bool	sets = t->root->parse->groupingSets != NIL;
 
-	t->spec.key = palloc(Max(list_length(t->group_exprs), 1) * sizeof(SiftV6Col));
+	t->spec->key = palloc(Max(list_length(t->group_exprs), 1) * sizeof(SiftV6Col));
 	t->sorted = !sets;
 	foreach_ptr(Expr, e, t->group_exprs)
 	{
@@ -284,15 +284,15 @@ compile_keys(TwoPlan *t)
 
 		if (IsA(e, Const) && !((Const *) e)->constisnull && !sets)
 			continue;
-		if (t->spec.nkeys == SIFT_V6_MAX_KEYS || !compile_key(t, e, &t->spec.key[t->spec.nkeys]))
-			return refused(t, psprintf("the outer key %d is not one the node groups by", t->spec.nkeys + 1));
-		t->spec.nkeys++;
+		if (t->spec->nkeys == SIFT_V6_MAX_KEYS || !compile_key(t, e, &t->spec->key[t->spec->nkeys]))
+			return refused(t, psprintf("the outer key %d is not one the node groups by", t->spec->nkeys + 1));
+		t->spec->nkeys++;
 		t->scan_tlist = lappend(t->scan_tlist, makeTargetEntry(e, list_length(t->scan_tlist) + 1, NULL, false));
 		t->sorted &= sgc == NULL || OidIsValid(sgc->sortop);
 		if (sgc != NULL)
-			t->sort = lappend(t->sort, list_make4_int(t->spec.nkeys, (int) sgc->sortop, (int) exprCollation((Node *) e), sgc->nulls_first));
+			t->sort = lappend(t->sort, list_make4_int(t->spec->nkeys, (int) sgc->sortop, (int) exprCollation((Node *) e), sgc->nulls_first));
 	}
-	t->spec.constant_groups = t->spec.nkeys == 0 && t->root->parse->groupClause != NIL && !sets;
+	t->spec->constant_groups = t->spec->nkeys == 0 && t->root->parse->groupClause != NIL && !sets;
 	return true;
 }
 
@@ -310,7 +310,7 @@ compile_sets(TwoPlan *t)
 {
 	List	   *sets = t->root->parse->groupingSets;
 
-	t->spec.set_mask = palloc(Max(list_length(sets), 1) * sizeof(uint32));
+	t->spec->set_mask = palloc(Max(list_length(sets), 1) * sizeof(uint32));
 	foreach_ptr(List, set, sets)
 	{
 		uint32		mask = 0;
@@ -323,7 +323,7 @@ compile_sets(TwoPlan *t)
 				return refused(t, pstrdup("a grouping set of the outer statement is not over its keys"));
 			mask |= ((uint32) 1) << k;
 		}
-		t->spec.set_mask[t->spec.nsets++] = mask;
+		t->spec->set_mask[t->spec->nsets++] = mask;
 	}
 	return true;
 }
@@ -364,7 +364,7 @@ compile_agg(TwoPlan *t, Aggref *a)
 		if (sift_v6_class(g.arg.typid) == SV6C_TEXT && !((g.kind == SV6_MIN || g.kind == SV6_MAX) ? sift_collate_is_c(coll) : sift_text_bytes_equal(coll)))
 			return false;
 	}
-	t->spec.agg[t->spec.naggs++] = g;
+	t->spec->agg[t->spec->naggs++] = g;
 	return true;
 }
 
@@ -378,8 +378,8 @@ compile_grouping(TwoPlan *t, GroupingFunc *gf)
 	foreach_int(ref, gf->refs)
 		if ((f.key[foreach_current_index(ref)] = key_index_of(t, ref)) < 0)
 			return false;
-	t->spec.func[t->spec.nfuncs] = f;
-	t->spec.agg[t->spec.naggs++] = (SiftV6Agg) {.kind = SV6_GROUPING,.arg = {.attno = t->spec.nfuncs++},.restype = INT4OID};
+	t->spec->func[t->spec->nfuncs] = f;
+	t->spec->agg[t->spec->naggs++] = (SiftV6Agg) {.kind = SV6_GROUPING,.arg = {.attno = t->spec->nfuncs++},.restype = INT4OID};
 	return true;
 }
 
@@ -400,8 +400,8 @@ compile_aggs(TwoPlan *t, List *exprs)
 	foreach_ptr(Node, n, pull_var_clause((Node *) exprs, PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS))
 		if ((IsA(n, Aggref) || IsA(n, GroupingFunc)) && !list_member(aggs, n))
 			aggs = lappend(aggs, n);
-	t->spec.agg = palloc0(Max(list_length(aggs), 1) * sizeof(SiftV6Agg));
-	t->spec.func = palloc0(Max(list_length(aggs), 1) * sizeof(SiftV6Func));
+	t->spec->agg = palloc0(Max(list_length(aggs), 1) * sizeof(SiftV6Agg));
+	t->spec->func = palloc0(Max(list_length(aggs), 1) * sizeof(SiftV6Func));
 	foreach_ptr(Node, n, aggs)
 	{
 		if (in_scan_tlist(t, n))
@@ -477,7 +477,7 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 		arms = lappend(arms, t->spine.path);
 		cells = t->input->rows;
 	}
-	cp->path.startup_cost += cells * cpu_operator_cost * (t->spec.nkeys + t->spec.naggs);
+	cp->path.startup_cost += cells * cpu_operator_cost * (t->spec->nkeys + t->spec->naggs);
 	if (sorted && groups > 1)
 		cp->path.startup_cost += 2.0 * cpu_operator_cost * groups * log2(groups);
 	cp->path.pathtype = T_CustomScan;
@@ -488,34 +488,44 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 	cp->path.pathkeys = sorted ? make_pathkeys_for_sortclauses(t->root, t->root->processed_groupClause, t->root->processed_tlist) : NIL;
 	cp->methods = &two_path_methods;
 	cp->custom_paths = arms;
-	t->spec.groups_est = (uint32) Min(groups, (double) INT_MAX);
-	cp->custom_private = list_make5(sift_v6_spec_pack(&t->spec), t->scan_tlist, having, t->inputs, list_make3(sift_two_labels(t), sorted ? t->sort : NIL, spine_private(t)));
+	t->spec->groups_est = (uint32) Min(groups, (double) INT_MAX);
+	cp->custom_private = list_make5(sift_v6_spec_pack(t->spec), t->scan_tlist, having, t->inputs, list_make3(sift_two_labels(t), sorted ? t->sort : NIL, spine_private(t)));
 	sift_agg_arm_priced(TWO_ARM, cp->path.total_cost, normal);
 	sift_v6_force_price(&cp->path);
 	add_path(output_rel, &cp->path);
 }
 
+static pg_noinline void
+compile_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
+{
+	SiftV6Spec	spec = {0};
+
+	t->spec = &spec;
+	if (!compile_outer(t, output_rel, having))
+	{
+		sift_agg_arm_refused_by(TWO_ARM, AGG_REFUSE_AGGREGATE, t->why);
+		return;
+	}
+	add_two_path(t, output_rel, having);
+}
+
 void
 sift_agg_v6_two_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
 {
-	TwoPlan		t = {.root = root,.input = input_rel};
-	List	   *having;
-
-	if (stage != UPPERREL_GROUP_AGG || !sift_enable_agg || !root->parse->hasAggs || IS_DUMMY_REL(input_rel) || !sift_two_from(&t))
+	if (stage != UPPERREL_GROUP_AGG || !sift_enable_agg || !root->parse->hasAggs || IS_DUMMY_REL(input_rel))
 		return;
-	having = extra != NULL ? (List *) ((GroupPathExtraData *) extra)->havingQual : NIL;
+
+	TwoPlan		t = {.root = root,.input = input_rel};
+
+	if (!sift_two_from(&t))
+		return;
 	if (!arms_of(&t))
 	{
 		if (t.candidate)
 			sift_agg_refuse(TWO_ARM, AGG_REFUSE_TWO_ARMS, t.why, 0, -1);
 		return;
 	}
-	if (!compile_outer(&t, output_rel, having))
-	{
-		sift_agg_arm_refused_by(TWO_ARM, AGG_REFUSE_AGGREGATE, t.why);
-		return;
-	}
-	add_two_path(&t, output_rel, having);
+	compile_two_path(&t, output_rel, extra != NULL ? (List *) ((GroupPathExtraData *) extra)->havingQual : NIL);
 }
 
 typedef struct OuterVars

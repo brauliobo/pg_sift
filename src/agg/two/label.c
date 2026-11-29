@@ -86,7 +86,7 @@ keys_label(const TwoPlan *t)
 	StringInfoData buf;
 
 	initStringInfo(&buf);
-	for (int i = 0; i < t->spec.nkeys; i++)
+	for (int i = 0; i < t->spec->nkeys; i++)
 	{
 		const Node *e = stripped((Node *) list_nth_node(TargetEntry, t->scan_tlist, i)->expr);
 		Node	   *c = arm_col(t, &t->arm[0], e);
@@ -97,7 +97,7 @@ keys_label(const TwoPlan *t)
 		else
 			add_label(&buf, c != NULL ? expr_label(t->arm[0].sub, c) : "(expression)");
 	}
-	if (t->spec.nsets > 0)
+	if (t->spec->nsets > 0)
 		add_label(&buf, "grouping set");
 	return buf.data;
 }
@@ -106,7 +106,7 @@ keys_label(const TwoPlan *t)
 static bool
 outer_key(const TwoPlan *t, const TwoArm *a, const Node *g)
 {
-	for (int i = 0; i < t->spec.nkeys; i++)
+	for (int i = 0; i < t->spec->nkeys; i++)
 	{
 		const Node *c = arm_col(t, a, stripped((Node *) list_nth_node(TargetEntry, t->scan_tlist, i)->expr));
 
@@ -215,8 +215,8 @@ aggs_label(const TwoPlan *t)
 	StringInfoData buf;
 
 	initStringInfo(&buf);
-	for (int j = 0; j < t->spec.naggs; j++)
-		add_label(&buf, agg_label(t, (Node *) list_nth_node(TargetEntry, t->scan_tlist, t->spec.nkeys + j)->expr));
+	for (int j = 0; j < t->spec->naggs; j++)
+		add_label(&buf, agg_label(t, (Node *) list_nth_node(TargetEntry, t->scan_tlist, t->spec->nkeys + j)->expr));
 	return buf.data;
 }
 
