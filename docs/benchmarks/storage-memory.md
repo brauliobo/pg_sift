@@ -6,7 +6,7 @@ On-disk size, load time, write cost and memory of `sift_table`, `sift_col`, `sif
 
 `docs/results/store-scaling.json` (`10M-c3`), `docs/results/store.json` (`1M-c3`), `docs/results/duckdb-10000000.tsv`.
 
-<!-- bench:v6-size-orders:begin -->
+<!-- bench:f2-size-orders:begin -->
 | System | 10M Total Size | 10M Load | 1M Breakdown (Heap+PK / Col+Idx) | Notes |
 |---|---:|---:|---:|---|
 | DuckDB (`pg_duckdb` Parquet) | 297.3 MiB | 3.3 s | — | External file; no PK or BM25 |
@@ -16,7 +16,7 @@ On-disk size, load time, write cost and memory of `sift_table`, `sift_col`, `sif
 | **`pg_sift` (`sift_col`)** | **1,437.5 MiB** | 16.1 s | 124.2 / 19.4 MiB (143.7 MiB) | Shares PG heap + PK; **7% smaller** than PG |
 | Elasticsearch 9.5 | 1,456.9 MiB | 69.6 s | 0 / 112.1 MiB | Separate JVM cluster |
 | PostgreSQL 18 (stock) | 1,549.1 MiB | 27.6 s | 124.2 / 34.6 MiB (158.8 MiB) | Heap + PK + B-trees + GIN |
-<!-- bench:v6-size-orders:end -->
+<!-- bench:f2-size-orders:end -->
 
 The `sift_table` load row is the committed baseline of the unbatched path; 6.0 loads through the direct-to-`COLD_L2` route (gate `CH-02`, [coverage.md](coverage.md#clickhouse-parity-gates)) and the 6.0 run replaces this row.
 
@@ -24,7 +24,7 @@ The `sift_table` load row is the committed baseline of the unbatched path; 6.0 l
 
 `docs/results/articles.tsv` tier `slim`.
 
-<!-- bench:v6-size-bm25:begin -->
+<!-- bench:f2-size-bm25:begin -->
 | Engine | Index Size | Build Time | Table Growth | Notes |
 |---|---:|---:|---:|---|
 | **`pg_sift` (`positions=off`)** | **12.0 MiB** | **0.6 s** | 0.0 MiB | No phrase positions |
@@ -33,14 +33,14 @@ The `sift_table` load row is the committed baseline of the unbatched path; 6.0 l
 | ParadeDB (`pg_search` 0.26) | 54.5 MiB | 0.6 s | 0.0 MiB | Tantivy inside PG |
 | Elasticsearch 9.5 | 70.5 MiB | 3.3 s | 0.0 MiB | +1.3 s force-merge (71.7 MiB pre-merge) |
 | PG `rum` 1.3 | 85.7 MiB | 3.8 s | +100.3 MiB | Requires stored `tsvector` column |
-<!-- bench:v6-size-bm25:end -->
+<!-- bench:f2-size-bm25:end -->
 
 ## Wide + JSONB compression and write efficiency
 
-13-column wide + 3-JSONB schema with `NUMERIC(12,2)`, `UUID` and a `2.1×` M:N scope (`5.1.0` measured in `round0-v510`, PG 18.7). `bench/bench v6-core --docs` fills the 6.0 columns.
+13-column wide + 3-JSONB schema with `NUMERIC(12,2)`, `UUID` and a `2.1×` M:N scope (`5.1.0` measured in `round0-v510`, PG 18.7). `bench/bench f2-core --docs` fills the 6.0 columns.
 
-<!-- bench:v6-wide-json:begin -->
-13-column wide + 3-JSONB schema with `NUMERIC(12,2)`, `UUID`, and a `2.1×` M:N scope at 160,000 rows (`docs/results/v6-core.tsv`; 5.1 from `bench/baselines/v510.tsv`):
+<!-- bench:f2-wide-json:begin -->
+13-column wide + 3-JSONB schema with `NUMERIC(12,2)`, `UUID`, and a `2.1×` M:N scope at 160,000 rows (`docs/results/f2-core.tsv`; 5.1 from `bench/baselines/v510.tsv`):
 
 | Metric | PG 18 Heap | ClickHouse ZSTD | `pg_sift` v5.1 | `pg_sift` 6.0 Target | `pg_sift` 6.0 Measured |
 |---|---:|---:|---:|---:|---:|
@@ -52,7 +52,7 @@ The `sift_table` load row is the committed baseline of the unbatched path; 6.0 l
 | 1-row OLTP `INSERT` WAL | ~460 B/row | n/a | 495.7 B/row | ≤ 220 B/row | *TBD* |
 | 2% `DELETE` WAL (incl. DV fold) | ~60 B/row | ~40 B/row | 98.7 B/row | ≤ 45 B/row | *TBD* |
 | Steady-state compaction WA | — | 3.0–5.0× | 2.13× | ≤ 2.35× | *TBD* |
-<!-- bench:v6-wide-json:end -->
+<!-- bench:f2-wide-json:end -->
 
 ## OLTP churn
 
@@ -66,8 +66,8 @@ CI enforces three invariants across `10k`, `100k`, `1M` and `10M` rows (nightly 
 - **Slope (OLS `100k..10M`):** `slope <= 0.5 B/row`.
 - **Idle retention:** `idle_RssAnon <= sift.backend_cache_kb * 1024 + 8 MB`.
 
-<!-- bench:v6-memory:begin -->
-Slopes are an OLS fit over the 0k–160k ladder (`docs/results/v6-core.tsv`; 5.1 from `bench/baselines/v510.tsv`):
+<!-- bench:f2-memory:begin -->
+Slopes are an OLS fit over the 0k–160k ladder (`docs/results/f2-core.tsv`; 5.1 from `bench/baselines/v510.tsv`):
 
 | Workload | Budget | Slope gate | v5.1.0 Baseline | `pg_sift` 6.0 Measured |
 |---|---|---:|---:|---:|
@@ -77,4 +77,4 @@ Slopes are an OLS fit over the 0k–160k ladder (`docs/results/v6-core.tsv`; 5.1
 | Scoped `CIC` WAL slope | — | — | 111.5 B/row | *TBD* |
 | `VACUUM` `RssAnon` slope | `maintenance_work_mem = 4MB` | ≤ 0.5 B/row | 197.6 B/row | *TBD* |
 | Idle pooled backends (34 indexes) | `backend_cache_kb` cap | ≤ cap + 8 MB | +8.3 MB | *TBD* |
-<!-- bench:v6-memory:end -->
+<!-- bench:f2-memory:end -->

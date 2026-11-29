@@ -1,7 +1,7 @@
 """The numbers behind every chart: the audited committed baseline and the overlay of docs/results/ when its files exist.
 
 A series nobody measured yet is absent (None or missing), never estimated: its chart says `not measured yet`. Baseline sources: store-scaling.json (10M-c3), store.json (1M-c3),
-duckdb-10000000.tsv, articles.tsv (slim, slim-cold), scope-stock.tsv (v5.0, 2,400,007 events), v6-core.tsv and bench/baselines/v510.tsv (5.1), all committed on 2026-10-27; the
+duckdb-10000000.tsv, articles.tsv (slim, slim-cold), scope-stock.tsv (v5.0, 2,400,007 events), f2-core.tsv and bench/baselines/v510.tsv (5.1), all committed on 2026-10-27; the
 PostgreSQL-specific cases: the 41 headline cases of bench/cases.tsv, 24 of them in the v5.1.0 README (release 4.0, run 3c5e625dfb80-20261103T202442Z-8ca1, 300,000 orders, PG 18.6), 17 not measured yet.
 """
 import csv
@@ -271,7 +271,7 @@ def load_scopes(path):
 
 
 def load_scaling(path):
-    """{'meta', 'warm': {probe: {workers: speedup}}, 'cold': {probe: {io_method: MB/s}}, 'writers': {clients: ops/s}} of docs/results/v6-scaling.tsv (the cold rows: the stream on, the most workers)"""
+    """{'meta', 'warm': {probe: {workers: speedup}}, 'cold': {probe: {io_method: MB/s}}, 'writers': {clients: ops/s}} of docs/results/f2-scaling.tsv (the cold rows: the stream on, the most workers)"""
     meta, rows = read_tsv(path)
     if not rows:
         return None
@@ -301,7 +301,7 @@ def load_memory(path):
         return meta, {k: v for k, v in got.items() if len(v) == 3}
     _, base = ladder(MEMORY_BASELINE)
     meta, now = ladder(path)
-    return {'v51': base, 'v6': now or None, 'meta': meta}
+    return {'v51': base, 'f2': now or None, 'meta': meta}
 
 
 def load_clickbench(path):
@@ -327,8 +327,8 @@ def load_live_data(results_dir):
     scopes = load_scopes(os.path.join(results_dir, 'scope-stock.tsv'))
     if scopes:
         data['scoped_rollup'], data['scopes'] = scopes
-    data['scaling'] = load_scaling(os.path.join(results_dir, 'v6-scaling.tsv'))
-    data['memory'] = load_memory(os.path.join(results_dir, 'v6-core.tsv'))
+    data['scaling'] = load_scaling(os.path.join(results_dir, 'f2-scaling.tsv'))
+    data['memory'] = load_memory(os.path.join(results_dir, 'f2-core.tsv'))
     data['clickbench'] = load_clickbench(os.path.join(results_dir, 'clickbench.tsv'))
     data['pg_cases'] = load_pg_cases(results_dir)
     return data

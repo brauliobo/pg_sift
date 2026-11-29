@@ -21,7 +21,7 @@ class Compare(unittest.TestCase):
 
 
 class RivalCache(unittest.TestCase):
-    ROWS = [dict(version='v6', case=c, arm=a, metric='warm_ms', value=v, min=v, max=v, n=3, note='', load='0.1') for c, a, v in
+    ROWS = [dict(version='6.0', case=c, arm=a, metric='warm_ms', value=v, min=v, max=v, n=3, note='', load='0.1') for c, a, v in
             (('02', 'pg', '190.5'), ('02', 'duckdb_heap', '383.0'), ('02', 'duckdb_parquet', '8.9'), ('02', 'sift', '0.8'))]
 
     def test_only_the_rival_lanes_are_kept_and_they_come_back_with_their_metadata(self):

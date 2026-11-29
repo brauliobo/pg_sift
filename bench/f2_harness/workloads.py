@@ -30,7 +30,7 @@ def workload_d(st):
     pg, rec = st.pg, st.rec
     # --- Workload D (Full Q1-Q8 + 1v4 Parallel Scaling on N=160k) ---
     N_MAX = SCALES[-1]
-    print(f"[v6-core] === Workload D (Analytical Q1-Q8 & 1v4 Parallel at N={N_MAX}) ===", flush=True)
+    print(f"[f2-core] === Workload D (Analytical Q1-Q8 & 1v4 Parallel at N={N_MAX}) ===", flush=True)
     st.full_q = {}
     for qk, qsql in QUERIES.items():
         if qk in st.scale_data[N_MAX]["queries"]:
@@ -63,7 +63,7 @@ def workload_c(st):
     pg, rec = st.pg, st.rec
     N_MAX = SCALES[-1]
     # --- Workload C: OLTP Mutations & 2% Dirty-State Resilience (on N=160k) ---
-    print(f"[v6-core] === Workload C (OLTP & Dirty-State at N={N_MAX}) ===", flush=True)
+    print(f"[f2-core] === Workload C (OLTP & Dirty-State at N={N_MAX}) ===", flush=True)
 
     # C1: 1,000 single-row INSERTs (individual autocommit statements)
     ins_stmts = []
@@ -155,7 +155,7 @@ def workload_b2(st):
     pg, rec = st.pg, st.rec
     N_MAX = SCALES[-1]
     # --- Workload B2: Post-Delete VACUUM (on N=160k after 2% scattered deletes) ---
-    print(f"[v6-core] === Workload B2 (Post-Delete VACUUM at N={N_MAX}) ===", flush=True)
+    print(f"[f2-core] === Workload B2 (Post-Delete VACUUM at N={N_MAX}) ===", flush=True)
     io_b2_0 = pg.get_idx_blks_io("idx_events_scoped")
     st.vac2 = pg.run_measured(
         f"SET maintenance_work_mem = '{MAINT_MEM}'; VACUUM events;",
@@ -178,8 +178,8 @@ def workload_b2(st):
 def workload_f(st):
     args, pg, rec = st.args, st.pg, st.rec
     N_MAX = SCALES[-1]
-    # --- Workload F: Compact v6 Feature Probes (< 3s total, on N=160k) ---
-    print(f"[v6-core] === Workload F (Compact Probes at N={N_MAX}) ===", flush=True)
+    # --- Workload F: Compact Feature Probes (< 3s total, on N=160k) ---
+    print(f"[f2-core] === Workload F (Compact Probes at N={N_MAX}) ===", flush=True)
 
     # F1: 6-CTE planning latency & shared-buffer probe (EXPLAIN SUMMARY, BUFFERS; no execution)
     st.cte6 = pg.explain_query(CTE6_PROBE_SQL, workers=0, runs=5, warmup=1, analyze=False)
@@ -304,7 +304,7 @@ def workload_f(st):
 def workload_e(st):
     pg, rec = st.pg, st.rec
     # --- Workload E: Idle Pooled Backend Memory ---
-    print("[v6-core] === Workload E (Idle Pooled Backend Memory) ===", flush=True)
+    print("[f2-core] === Workload E (Idle Pooled Backend Memory) ===", flush=True)
     st.idle = run_workload_e_idle_pooled(pg)
     rec("E_idle_backend", "rss_anon_idle_mb", st.idle["indexes_touched"], f"{st.idle['anon_idle_mb']:.2f}", "MB",
         f"cap={st.idle['cache_cap']} before={st.idle['anon_before_mb']:.2f}MB active={st.idle['anon_active_mb']:.2f}MB "
@@ -317,7 +317,7 @@ def workload_g(st):
     pg, rec = st.pg, st.rec
     N_MAX = SCALES[-1]
     # --- Workload G: Index Size, Page Utilization, WAL Efficiency & Compaction WA ---
-    print("[v6-core] === Workload G (Size, Page Utilization, WAL & Compaction WA) ===", flush=True)
+    print("[f2-core] === Workload G (Size, Page Utilization, WAL & Compaction WA) ===", flush=True)
     sd_max = st.scale_data[N_MAX]
     heap_table_bytes = sd_max["heap_table_bytes"]
     st.heap_rel_bytes = sd_max["heap_rel_bytes"]

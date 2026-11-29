@@ -300,5 +300,5 @@
 <text x="450" y="382" font-size="12" text-anchor="end" fill="#1f2328">—</text>
 <text x="580" y="382" font-size="12" text-anchor="end" fill="#57606a">—</text>
 <text x="836" y="382" font-size="12" text-anchor="end" fill="#57606a">not yet</text>
-<text x="24" y="408" font-size="12" text-anchor="start" fill="#57606a">Data: store-scaling.json, articles.tsv, v6-core.tsv · 5.1 from bench/baselines/v510.tsv</text>
+<text x="24" y="408" font-size="12" text-anchor="start" fill="#57606a">Data: store-scaling.json, articles.tsv, f2-core.tsv · 5.1 from bench/baselines/v510.tsv</text>
 </svg>

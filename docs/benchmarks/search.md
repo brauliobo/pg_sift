@@ -6,7 +6,7 @@
 
 Ryzen 7 9700X, `docs/results/articles.tsv` tier `slim` (Simple English Wikipedia), 2-3 interleaved rounds.
 
-<!-- bench:v6-search-warm:begin -->
+<!-- bench:f2-search-warm:begin -->
 | Query Class | `pg_sift` (`sift`) | Elasticsearch 9.5 | ParadeDB (`pg_search`) | PG `rum` | `pg_textsearch` |
 |---|---:|---:|---:|---:|---:|
 | Exact `count(*)` | **29,127** | 28,105 | 2,399 | 229 | 161 |
@@ -16,7 +16,7 @@ Ryzen 7 9700X, `docs/results/articles.tsv` tier `slim` (Simple English Wikipedia
 | Filtered top-k | 12,604 | **13,854** | 2,241 | 113 | 163 |
 | Boolean `a OR b` | 8,201 | **11,021** | 2,000 | 50 | 9,222 |
 | Joined top-k\* | 6,689 | **14,037**\* | 431 | 110 | 189 |
-<!-- bench:v6-search-warm:end -->
+<!-- bench:f2-search-warm:end -->
 
 *\*Elasticsearch runs a term filter on a denormalized region field rather than a relational join. With `positions = off`, `pg_sift` reaches **24,146 QPS** on `a AND b` with a **12.0 MiB** index. On the full 218,058-article corpus (tier `full`) `pg_sift` reaches **10,279 QPS** (`AND`), **8,239 QPS** (`phrase`) and **6,976 QPS** (`count`) against ParadeDB's `2,679 / 2,520 / 1,501 QPS`.*
 
@@ -24,7 +24,7 @@ Ryzen 7 9700X, `docs/results/articles.tsv` tier `slim` (Simple English Wikipedia
 
 Index, heap and TOAST leave shared buffers and the OS page cache before every query (`slim-cold`).
 
-<!-- bench:v6-search-cold:begin -->
+<!-- bench:f2-search-cold:begin -->
 | Query Class | `pg_sift` (`sift`) | Elasticsearch 9.5 | ParadeDB (`pg_search`) | PG `rum` | `pg_textsearch` |
 |---|---:|---:|---:|---:|---:|
 | Exact `count(*)` | **1.03 ms** | 3.11 ms | 16.06 ms | 31.29 ms | 8.86 ms |
@@ -33,19 +33,19 @@ Index, heap and TOAST leave shared buffers and the OS page cache before every qu
 | Filtered top-k | **1.67 ms** | 3.88 ms | 15.90 ms | 17.30 ms | 9.01 ms |
 | Boolean `a OR b` | 5.50 ms | **4.77 ms** | 14.54 ms | 56.90 ms | 7.02 ms |
 | Joined top-k | **1.75 ms** | 3.67 ms | 13.12 ms | 17.97 ms | 8.84 ms |
-<!-- bench:v6-search-cold:end -->
+<!-- bench:f2-search-cold:end -->
 
 ## Orders title search against PostgreSQL GIN
 
 `docs/results/store-scaling.json` tier `10M-c3`, 3 CPUs, warm median; PG 18 uses `CREATE INDEX USING gin (to_tsvector('simple', title))`. The `5M` standard tier of `store` (`bench/bench store all --docs`) is not measured yet.
 
-<!-- bench:v6-search-10m:begin -->
+<!-- bench:f2-search-10m:begin -->
 | Query (10M orders, `"wireless headphones"`) | `sift_col` + `sift` | `sift_table` + `sift` | Elasticsearch 9.5 | ClickHouse 26.9 | PG 18 GIN |
 |---|---:|---:|---:|---:|---:|
 | `08` Search `count(*)` | **2.35 ms** | 6.46 ms | 11.57 ms | 3.23 ms | 78.53 ms |
 | `09` Search + filter + `GROUP BY category` | 13.69 ms | 11.70 ms | **8.27 ms** | 24.56 ms | 80.44 ms |
 | `10` Search + filter + `ORDER BY ts DESC LIMIT 10` | 13.13 ms | **9.93 ms** | 13.63 ms | 17.73 ms | 141.68 ms |
-<!-- bench:v6-search-10m:end -->
+<!-- bench:f2-search-10m:end -->
 
 ## Autocomplete
 

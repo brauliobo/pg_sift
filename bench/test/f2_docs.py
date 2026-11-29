@@ -117,29 +117,29 @@ class BenchmarksBlocks(unittest.TestCase):
     def test_a_cross_engine_block_without_its_results_keeps_the_committed_text(self):
         with tempfile.TemporaryDirectory() as root:
             self.page(root, *benchmarks.BLOCKS)
-            for name in ('v6-orders-10m', 'v6-search-warm', 'v6-size-orders'):
+            for name in ('f2-orders-10m', 'f2-search-warm', 'f2-size-orders'):
                 self.assertIsNone(benchmarks.BLOCKS[name](root))
             benchmarks.render(root)
             text = self.text(root)
-        self.assertIn('<!-- bench:v6-orders-10m:begin -->\ncommitted\n<!-- bench:v6-orders-10m:end -->', text)
+        self.assertIn('<!-- bench:f2-orders-10m:begin -->\ncommitted\n<!-- bench:f2-orders-10m:end -->', text)
         self.assertIn('| `ivm` | **32 / 2 / 30** | **34 / 3 / 27** | 43.3 ms vs **2.18 ms** | 58.4 ms vs **1.52 ms** |', text)
 
     def test_an_arm_that_ran_is_a_column_of_the_orders_tables(self):
         with tempfile.TemporaryDirectory() as root:
-            self.page(root, 'v6-orders-10m')
+            self.page(root, 'f2-orders-10m')
             store_json(os.path.join(root, 'docs', 'results', 'store-scaling.json'),
                        [latency(e, s, 1.0) for s in readme_charts.QUERY_SLUG.values() for e in ('sift', 'sift_table', 'ch', 'ch_proj', 'es', 'pg')])
             benchmarks.render(root)
             head = self.text(root).split('\n')[1]
         self.assertEqual(head, '| Query (10M orders) | `sift_col` | `sift_table` | ClickHouse | ClickHouse + PROJECTION | Elasticsearch | PG 18 |')
 
-    def test_the_6_0_columns_are_tbd_until_v6_core_exists_then_the_numbers(self):
+    def test_the_6_0_columns_are_tbd_until_f2_core_exists_then_the_numbers(self):
         with tempfile.TemporaryDirectory() as root:
-            self.page(root, 'v6-scope-build', 'v6-memory', 'v6-scaling')
+            self.page(root, 'f2-scope-build', 'f2-memory', 'f2-scaling')
             benchmarks.render(root)
             before = self.text(root)
             core = open(readme_charts.MEMORY_BASELINE).read().replace('\t1.79\tx\t', '\t1.10\tx\t')
-            with open(os.path.join(root, 'docs', 'results', 'v6-core.tsv'), 'w') as f:
+            with open(os.path.join(root, 'docs', 'results', 'f2-core.tsv'), 'w') as f:
                 f.write(core)
             benchmarks.render(root)
             after = self.text(root)
@@ -153,8 +153,8 @@ class BenchmarksBlocks(unittest.TestCase):
         rows = [dict.fromkeys(columns, '') | dict(suite='A', probe='A1_scan_filter', workers=w, speedup=sp, gate_pass='-', io_method='-', read_stream='-') for w, sp in ((1, '1.00'), (4, '3.60'))]
         rows += [dict.fromkeys(columns, '') | dict(suite='B', probe='B1_cold_wide_scan', workers=4, io_method=m, read_stream='on', throughput=t, gate_pass='pass') for m, t in (('sync', '900'), ('io_uring', '2400'))]
         with tempfile.TemporaryDirectory() as root:
-            self.page(root, 'v6-scaling')
-            with open(os.path.join(root, 'docs', 'results', 'v6-scaling.tsv'), 'w') as f:
+            self.page(root, 'f2-scaling')
+            with open(os.path.join(root, 'docs', 'results', 'f2-scaling.tsv'), 'w') as f:
                 f.write('# cpu=test\n' + '\t'.join(columns) + '\n' + ''.join('\t'.join(str(r[c]) for c in columns) + '\n' for r in rows))
             benchmarks.render(root)
             text = self.text(root)
@@ -164,7 +164,7 @@ class BenchmarksBlocks(unittest.TestCase):
     def test_every_block_of_the_pages_has_a_renderer_and_sits_on_its_page(self):
         for slug, names in benchmarks.PAGES.items():
             with open(os.path.join(ROOT, 'docs', 'benchmarks', slug + '.md')) as f:
-                found = set(re.findall(r'<!-- bench:(v6-[\w-]+):begin', f.read()))
+                found = set(re.findall(r'<!-- bench:(f2-[\w-]+):begin', f.read()))
             self.assertEqual(found, set(names), slug)
         self.assertEqual({n for names in benchmarks.PAGES.values() for n in names}, set(benchmarks.BLOCKS))
 

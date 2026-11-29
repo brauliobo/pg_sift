@@ -11,7 +11,7 @@
 #   --rows N         rows of the wide events table (default 2,000,000; --large 10,000,000; --quick 500,000 and workers 1,4 and clients 1,4,16 for 5 s)
 #   --workers LIST   workers of suites A and B (default 1,2,4,8)      --clients LIST   clients of suite C (default 1,4,16)      --duration S   seconds of a suite C phase (default 15)
 #   --suites LIST    A,B,C in any combination (default all)           --control   the same probes on the heap with no pg_sift (the stock executor as the reference)
-#   --docs           also write docs/results/v6-scaling.tsv of this checkout (scripts/gen-docs.py reads it)
+#   --docs           also write docs/results/f2-scaling.tsv of this checkout (scripts/gen-docs.py reads it)
 # Environment: BENCH_SCRATCH_ROOT (the cluster directory, default /tmp: suite B needs a disk, not tmpfs; BENCH_ALLOW_TMPFS=1 runs it anyway and measures the cache), BENCH_MAKE_JOBS (default 4)
 # Output: bench/out/scaling-ROUND.tsv (suite probe io_method workers rows median_ms speedup blks_read blks_hit gate_pass read_stream throughput blk_read_ms p99_ms wal wait_pct, with `# key=value` meta lines)
 #         and bench/out/scaling-ROUND.md (the gates). A gate on fewer than 8 workers or 16 clients is scaled by workers / 8 (clients / 16).
@@ -45,13 +45,13 @@ PORT=${3:-${SIFT_PORT:-57641}}
 OUT_DIR=$BENCH_DIR/out
 RAW=$OUT_DIR/scaling-$ROUND.rows
 PROBE=("$BENCH_DIR/steps/scaling_io.py")
-[[ -z $CONTROL ]] || export V6_CONTROL=1
+[[ -z $CONTROL ]] || export F2_CONTROL=1
 
-v6_cluster_init "$WORKTREE" "$ROUND" "$PORT"
+f2_cluster_init "$WORKTREE" "$ROUND" "$PORT"
 mkdir -p "$OUT_DIR"
 : >"$RAW"
-[[ -n $CONTROL ]] || v6_cluster_build
-v6_cluster_start
+[[ -n $CONTROL ]] || f2_cluster_build
+f2_cluster_start
 probe() { # COMMAND [OPTION...]: one command of steps/scaling_io.py against this cluster
 	local cmd=$1; shift
 	python3 "${PROBE[0]}" "$cmd" --host "$SOCK_DIR" --port "$PORT" --data-dir "$DATA_DIR" --rows "$ROWS" --workers "$WORKERS" --clients "$CLIENTS" --duration "$DURATION" --out "$RAW" ${CONTROL:+--control} "$@"
@@ -60,7 +60,7 @@ RESTART_ARGS() { # SHARED_BUFFERS [IO_METHOD]: the settings of a start; io_metho
 	printf '%s\n' "shared_buffers=$1" track_io_timing=on effective_io_concurrency=64 io_combine_limit=256kB
 	[[ -z ${2:-} || $PG_MAJOR -lt 18 ]] || printf '%s\n' "io_method=$2"
 }
-restart() { mapfile -t args < <(RESTART_ARGS "$@"); v6_cluster_restart "${args[@]}"; }
+restart() { mapfile -t args < <(RESTART_ARGS "$@"); f2_cluster_restart "${args[@]}"; }
 
 echo "[scaling] round=$ROUND rows=$ROWS workers=$WORKERS clients=$CLIENTS suites=$SUITES pg=$PG_MAJOR${CONTROL:+ (control: no pg_sift)}" >&2
 if [[ $SUITES == *B* && -z ${BENCH_ALLOW_TMPFS:-} ]]; then
@@ -76,7 +76,7 @@ if [[ $SUITES == *B* ]]; then
 	methods=(io_uring worker sync); (( PG_MAJOR >= 18 )) || methods=(-)
 	for m in "${methods[@]}"; do
 		if restart 64MB "$m"; then probe suite-b --io-method "$m"
-		else echo "scaling: io_method $m does not start on this host (see $LOG_FILE): its rows are missing" >&2; v6_cluster_start; fi
+		else echo "scaling: io_method $m does not start on this host (see $LOG_FILE): its rows are missing" >&2; f2_cluster_start; fi
 	done
 	restart 256MB worker
 	probe suite-b5
@@ -85,8 +85,8 @@ fi
 if [[ $SUITES == *C* ]]; then restart "${BENCH_SHARED_BUFFERS_WARM:-2GB}" worker; echo "[scaling] suite C: writers" >&2; probe suite-c; fi
 
 storage=$(lsblk -no MODEL "$(findmnt -no SOURCE --target "$DATA_DIR")" 2>/dev/null | head -1 | sed 's/ *$//' || true)
-HEADER=$(printf '# version=%s\n# git=%s\n# pg=%s\n# cpu=%s\n# storage=%s\n# date=%s\n' "$(v6_psql -Atc "SELECT coalesce((SELECT extversion FROM pg_extension WHERE extname = 'pg_sift'), 'control')")" "$GIT_SHA" \
-	"$(v6_psql -Atc 'SHOW server_version')" "$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1)" "${storage:-unknown}" "$(date -u +%F)")
+HEADER=$(printf '# version=%s\n# git=%s\n# pg=%s\n# cpu=%s\n# storage=%s\n# date=%s\n' "$(f2_psql -Atc "SELECT coalesce((SELECT extversion FROM pg_extension WHERE extname = 'pg_sift'), 'control')")" "$GIT_SHA" \
+	"$(f2_psql -Atc 'SHOW server_version')" "$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1)" "${storage:-unknown}" "$(date -u +%F)")
 TSV=$OUT_DIR/scaling-$ROUND.tsv
 { printf '%s\n' "$HEADER"; printf 'suite\tprobe\tio_method\tworkers\trows\tmedian_ms\tspeedup\tblks_read\tblks_hit\tgate_pass\tread_stream\tthroughput\tblk_read_ms\tp99_ms\twal\twait_pct\n'; cat "$RAW"; } >"$TSV"
 rm -f "$RAW"
@@ -103,7 +103,7 @@ for r in rows:
 failed = [r[1] + ' ' + (r[2] if r[2] != '-' else '') + ' w=' + r[3] for r in rows if r[9] in ('fail', 'notcold')]
 print('\n**Gates:** ' + ('all pass' if not failed else 'not met: ' + '; '.join(failed)))
 EOF
-[[ -z $DOCS ]] || cp "$TSV" "$(dirname "$BENCH_DIR")/docs/results/v6-scaling.tsv"
-echo "[scaling] wrote $TSV and $OUT_DIR/scaling-$ROUND.md${DOCS:+ and docs/results/v6-scaling.tsv}" >&2
+[[ -z $DOCS ]] || cp "$TSV" "$(dirname "$BENCH_DIR")/docs/results/f2-scaling.tsv"
+echo "[scaling] wrote $TSV and $OUT_DIR/scaling-$ROUND.md${DOCS:+ and docs/results/f2-scaling.tsv}" >&2
 grep -c . "$TSV" >/dev/null
 awk -F'\t' '!/^#/ && NR > 1 && ($10 == "fail" || $10 == "notcold") {n++} END {exit n ? 1 : 0}' "$TSV" || { echo "[scaling] gates not met or runs not cold: see $OUT_DIR/scaling-$ROUND.md" >&2; exit 1; }

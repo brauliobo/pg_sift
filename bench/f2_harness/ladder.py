@@ -21,7 +21,7 @@ def run_ladder(st):
     st.scale_data = {}
 
     for nrows in SCALES:
-        print(f"[v6-core] === Scale N={nrows} ===", flush=True)
+        print(f"[f2-core] === Scale N={nrows} ===", flush=True)
         load_events_table(pg, nrows)
         sd = {"nrows": nrows}
 

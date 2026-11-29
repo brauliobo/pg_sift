@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Render the generated tables of docs/benchmarks/*.md from docs/results/ (the `<!-- bench:v6-*:begin/end -->` blocks; PAGES says which page holds which).
+"""Render the generated tables of docs/benchmarks/*.md from docs/results/ (the `<!-- bench:f2-*:begin/end -->` blocks; PAGES says which page holds which).
 
     python3 -I bench/steps/f2/benchmarks.py [--root DIR]
 
 Two kinds of blocks, both functions of the results files only (no figure of a block is typed):
-  v6-core.tsv / v6-scaling.tsv (`bench/bench v6-core --docs`, `bench/bench scaling-io --docs`): the 6.0 tables. The 5.1 side is bench/baselines/v510.tsv, so these
+  f2-core.tsv / f2-scaling.tsv (`bench/bench f2-core --docs`, `bench/bench scaling-io --docs`): the 6.0 tables. The 5.1 side is bench/baselines/v510.tsv, so these
   blocks are always rendered; the 6.0 cells say TBD until the file exists.
-    v6-scope-build, v6-wide-json, v6-memory, v6-gates, v6-scaling
+    f2-scope-build, f2-wide-json, f2-memory, f2-gates, f2-scaling
   store-scaling.json, store.json, articles.tsv, duckdb-10000000.tsv (`bench/bench store|all|duckdb --docs`): the cross-engine tables. A block whose results are not
   in docs/results/ keeps the committed measurement it holds.
-    v6-orders-10m, v6-orders-1m, v6-search-warm, v6-search-cold, v6-search-10m, v6-size-orders, v6-size-bm25
-  v6-pg-queries: the 41 headline cases of bench/cases.tsv by family against the fastest PG 18 plan (cases.tsv of `bench/bench cases --headline --docs`; a case it lacks keeps the committed
+    f2-orders-10m, f2-orders-1m, f2-search-warm, f2-search-cold, f2-search-10m, f2-size-orders, f2-size-bm25
+  f2-pg-queries: the 41 headline cases of bench/cases.tsv by family against the fastest PG 18 plan (cases.tsv of `bench/bench cases --headline --docs`; a case it lacks keeps the committed
   v4.0 baseline of charts/data.py or is pending the 6.0 run).
-  v6-scope-baseline is the committed 5.0 scope suite of scope_stock_tables.py (always rendered).
+  f2-scope-baseline is the committed 5.0 scope suite of scope_stock_tables.py (always rendered).
 """
 import argparse
 import json
@@ -217,10 +217,10 @@ def render_size_bm25(root):
     return resultfile.table(['Engine', 'Index Size', 'Build Time', 'Table Growth', 'Notes'], body, ['---', '---:', '---:', '---:', '---'])
 
 
-# ---- the 6.0 tables: v6-core.tsv against bench/baselines/v510.tsv ----------------------------------------------------------------------
+# ---- the 6.0 tables: f2-core.tsv against bench/baselines/v510.tsv ----------------------------------------------------------------------
 
 class Core:
-    """the rows of a v6-core.tsv shaped file: section, metric, scale, value, unit, notes"""
+    """the rows of a f2-core.tsv shaped file: section, metric, scale, value, unit, notes"""
 
     def __init__(self, path):
         self.meta, rows = read_tsv(path)
@@ -234,7 +234,7 @@ class Core:
 
 
 def cores(root):
-    now = Core(results_path(root, 'v6-core.tsv'))
+    now = Core(results_path(root, 'f2-core.tsv'))
     base = Core(BASELINE)
     scale = max(set(now.scales) & set(base.scales)) if now.present and set(now.scales) & set(base.scales) else max(base.scales)
     return base, now, scale
@@ -270,7 +270,7 @@ def render_scope_build(root):
         ('Scoped latest-20 read', lambda c: c.get('D_analytical', 'Q7_scope_top20_unfilt_1w_ms', n), '%.2f ms', 'O(1) (< 0.5 ms)'),
     ]
     body = [[name, cell(get(base), fmt), target, cell(get(now), fmt)] for name, get, fmt, target in rows]
-    return [f'Entity-Once scope on the wide + JSONB schema at {n:,} rows (`docs/results/v6-core.tsv`; 5.1 from `bench/baselines/v510.tsv`):', ''] \
+    return [f'Entity-Once scope on the wide + JSONB schema at {n:,} rows (`docs/results/f2-core.tsv`; 5.1 from `bench/baselines/v510.tsv`):', ''] \
         + resultfile.table(['Metric', 'v5.1.0 Measured', '`pg_sift` 6.0 Target', '`pg_sift` 6.0 Measured'], body, ['---', '---:', '---:', '---:'])
 
 
@@ -291,7 +291,7 @@ def render_wide_json(root):
     for name, section, metric, fmt, pg, ch, target in rows:
         scale = 40000 if section == 'G_compaction' else n
         body.append([name, pg, ch, cell(base.get(section, metric, scale), fmt), target, cell(now.get(section, metric, scale), fmt)])
-    return [f'13-column wide + 3-JSONB schema with `NUMERIC(12,2)`, `UUID`, and a `2.1×` M:N scope at {n:,} rows (`docs/results/v6-core.tsv`; 5.1 from `bench/baselines/v510.tsv`):', ''] \
+    return [f'13-column wide + 3-JSONB schema with `NUMERIC(12,2)`, `UUID`, and a `2.1×` M:N scope at {n:,} rows (`docs/results/f2-core.tsv`; 5.1 from `bench/baselines/v510.tsv`):', ''] \
         + resultfile.table(['Metric', 'PG 18 Heap', 'ClickHouse ZSTD', '`pg_sift` v5.1', '`pg_sift` 6.0 Target', '`pg_sift` 6.0 Measured'], body, ['---'] + ['---:'] * 5)
 
 
@@ -309,14 +309,14 @@ def render_memory(root):
             for name, budget, m in rows]
     idle = lambda c: c.get('E_idle_backend', 'rss_anon_delta_mb', 34)
     body.append(['Idle pooled backends (34 indexes)', '`backend_cache_kb` cap', '≤ cap + 8 MB', cell(idle(base), '+%.1f MB'), cell(idle(now), '+%.1f MB')])
-    return [f'Slopes are an OLS fit over the {first}–{last} ladder (`docs/results/v6-core.tsv`; 5.1 from `bench/baselines/v510.tsv`):', ''] \
+    return [f'Slopes are an OLS fit over the {first}–{last} ladder (`docs/results/f2-core.tsv`; 5.1 from `bench/baselines/v510.tsv`):', ''] \
         + resultfile.table(['Workload', 'Budget', 'Slope gate', 'v5.1.0 Baseline', '`pg_sift` 6.0 Measured'], body, ['---', '---', '---:', '---:', '---:'])
 
 
-# ---- v6-scaling.tsv ---------------------------------------------------------------------------------------------------------------------
+# ---- f2-scaling.tsv ---------------------------------------------------------------------------------------------------------------------
 
 def scaling_rows(root):
-    meta, rows = read_tsv(results_path(root, 'v6-scaling.tsv'))
+    meta, rows = read_tsv(results_path(root, 'f2-scaling.tsv'))
     return meta, rows
 
 
@@ -324,7 +324,7 @@ def render_gates(root):
     meta, rows = scaling_rows(root)
     gated = [r for r in rows if r['gate_pass'] in ('pass', 'fail', 'notcold')]
     if not gated:
-        return ['*Not measured for 6.0 yet: `bench/bench scaling-io --docs` writes `docs/results/v6-scaling.tsv` and populates this block.*']
+        return ['*Not measured for 6.0 yet: `bench/bench scaling-io --docs` writes `docs/results/f2-scaling.tsv` and populates this block.*']
     body = [[r['suite'], r['probe'], r['io_method'], r['workers'], r['speedup'] and f'{float(r["speedup"]):.2f}×', r['gate_pass']] for r in gated]
     return resultfile.table(['Suite', 'Probe', '`io_method`', 'Workers', 'Speedup', 'Gate'], body, ['---', '---', '---', '---:', '---:', '---'])
 
@@ -332,11 +332,11 @@ def render_gates(root):
 def render_scaling(root):
     meta, rows = scaling_rows(root)
     if not rows:
-        return ['*Not measured for 6.0 yet: `bench/bench scaling-io --docs` writes `docs/results/v6-scaling.tsv` and populates this block.*']
+        return ['*Not measured for 6.0 yet: `bench/bench scaling-io --docs` writes `docs/results/f2-scaling.tsv` and populates this block.*']
     warm = [r for r in rows if r['suite'] == 'A' and r['speedup']]
     ladder = sorted({int(r['workers']) for r in warm})
     by = {(r['probe'], int(r['workers'])): r for r in warm}
-    out = ['**Warm compute scaling** (speedup of N workers over 1, `docs/results/v6-scaling.tsv`):', '']
+    out = ['**Warm compute scaling** (speedup of N workers over 1, `docs/results/f2-scaling.tsv`):', '']
     body = [[p] + [f'{float(by[(p, w)]["speedup"]):.2f}×' if (p, w) in by else DASH for w in ladder] for p in sorted({r['probe'] for r in warm})]
     out += resultfile.table(['Probe'] + [f'{w} worker' + 's' * (w > 1) for w in ladder], body, ['---'] + ['---:'] * len(ladder))
     cold = [r for r in rows if r['suite'] == 'B' and r['read_stream'] == 'on' and r['throughput'] and r['gate_pass'] != 'notcold']
@@ -384,13 +384,13 @@ def render_scope_baseline(root):
 
 
 BLOCKS = {   # block name: renderer
-    'v6-orders-10m': render_orders_10m, 'v6-orders-1m': render_orders_1m, 'v6-search-warm': render_search_warm, 'v6-search-cold': render_search_cold,
-    'v6-search-10m': render_search_10m, 'v6-scope-baseline': render_scope_baseline, 'v6-scope-build': render_scope_build, 'v6-gates': render_gates,
-    'v6-scaling': render_scaling, 'v6-pg-queries': render_pg_queries, 'v6-size-orders': render_size_orders, 'v6-size-bm25': render_size_bm25, 'v6-wide-json': render_wide_json, 'v6-memory': render_memory,
+    'f2-orders-10m': render_orders_10m, 'f2-orders-1m': render_orders_1m, 'f2-search-warm': render_search_warm, 'f2-search-cold': render_search_cold,
+    'f2-search-10m': render_search_10m, 'f2-scope-baseline': render_scope_baseline, 'f2-scope-build': render_scope_build, 'f2-gates': render_gates,
+    'f2-scaling': render_scaling, 'f2-pg-queries': render_pg_queries, 'f2-size-orders': render_size_orders, 'f2-size-bm25': render_size_bm25, 'f2-wide-json': render_wide_json, 'f2-memory': render_memory,
 }
 PAGES = {   # page of docs/benchmarks/ -> its blocks
-    'analytics': ('v6-orders-10m', 'v6-orders-1m'), 'pg-queries': ('v6-pg-queries',), 'search': ('v6-search-warm', 'v6-search-cold', 'v6-search-10m'), 'scopes': ('v6-scope-baseline', 'v6-scope-build'),
-    'scalability': ('v6-gates', 'v6-scaling'), 'storage-memory': ('v6-size-orders', 'v6-size-bm25', 'v6-wide-json', 'v6-memory'),
+    'analytics': ('f2-orders-10m', 'f2-orders-1m'), 'pg-queries': ('f2-pg-queries',), 'search': ('f2-search-warm', 'f2-search-cold', 'f2-search-10m'), 'scopes': ('f2-scope-baseline', 'f2-scope-build'),
+    'scalability': ('f2-gates', 'f2-scaling'), 'storage-memory': ('f2-size-orders', 'f2-size-bm25', 'f2-wide-json', 'f2-memory'),
 }
 
 
