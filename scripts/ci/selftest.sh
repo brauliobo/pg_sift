@@ -163,6 +163,9 @@ if [[ $MODE == --selftest ]]; then
 				(( l > hi )) && hi=$l
 				[[ -z $lo ]] || (( l < lo )) && lo=$l
 			done
+			[[ $(awk '$1 == "tap-shell-core/load_gate" { print $3 }' <<<"$PLAN_OUT") == after ]] || {
+				echo "FAIL: the load gate must run after the pool on shard $ns/$ns of the quick tier on $fl"; bad=1
+			}
 			[[ $all == "$(awk 'NF {print $1}' <<<"$got" | sort)" ]] || { echo "FAIL: the $ns shards of the quick tier on $fl are not the plan, each job once"; bad=1; }
 			(( hi * 100 <= lo * 115 )) || { echo "FAIL: the $ns shards of the quick tier on $fl are unbalanced by the weights (heaviest $hi s, lightest $lo s)"; bad=1; }
 		done
