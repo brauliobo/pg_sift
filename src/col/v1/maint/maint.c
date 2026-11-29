@@ -8,6 +8,7 @@
 #include "catalog/index.h"
 #include "port/pg_bitutils.h"
 #include "utils/snapmgr.h"
+#include "core/maint/dir_maint.h"
 #include "core/limits.h"
 #include "core/maint/vacuum.h"
 #include "core/memtrack.h"

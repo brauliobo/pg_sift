@@ -9,6 +9,7 @@
 #include "core/maint/maint.h"
 #include "core/maint/pacer.h"
 #include "core/maint/int.h"
+#include "core/maint/dir_maint.h"
 #include "core/worker.h"
 
 /*

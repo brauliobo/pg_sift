@@ -5,6 +5,11 @@
 #define SIFT_MAINT_INT_H
 
 #include "core/maint/maint.h"
+#include "core/store/relocate.h"
+
+typedef struct SiftExtent SiftExtent;
+typedef struct SiftMetaPageData SiftMetaPageData;
+typedef struct SiftWriteTarget SiftWriteTarget;
 
 /* inputs of one merge: its output (runs grow with a stream, core/writer.c) stays well within the extents a header page lists */
 #define MERGE_MAX_BYTES		(UINT64CONST(16) << 30)

@@ -6,6 +6,7 @@
 #include "postgres.h"
 #include "utils/timestamp.h"
 #include "col/v1/maint/int.h"
+#include "core/maint/dir_maint.h"
 #include "col/scope/scope.h"
 
 #ifdef SIFT_TESTING

@@ -83,6 +83,7 @@
 #define SIFT_STORE_H
 
 #include "core/host.h"
+#include "core/store/relocate.h"
 
 #include "core/f1/page.h"
 #include "core/page_io.h"
@@ -305,7 +306,6 @@ typedef struct SiftRelocMap
 
 extern void sift_reloc_map_init(SiftRelocMap *m, const SiftExtent *old, const SiftExtent *fresh, int n);
 extern void sift_reloc_map_free(SiftRelocMap *m);
-typedef void (*SiftRelocatePage) (Page page, const SiftRelocMap *map);
 extern BlockNumber sift_store_relocated_block(BlockNumber blk, const SiftRelocMap *map);
 
 /* Copy through a tracked SHARED target into exact free runs below limit, within budget; zero if they do not fit. Publish with sift_wt_publish. */

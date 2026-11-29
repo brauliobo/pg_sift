@@ -17,7 +17,7 @@
 #include "core/dispatch.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/gate.h"
-#include "core/f2/pace.h"
+#include "core/maint/pace.h"
 #include "core/cmp.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"

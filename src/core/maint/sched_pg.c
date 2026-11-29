@@ -24,7 +24,7 @@
 
 #include "col/dsmreg.h"
 #include "core/compat.h"
-#include "core/f2/pace.h"
+#include "core/maint/pace.h"
 #include "core/maint/pacer.h"
 #include "core/waits.h"
 #include "core/worker.h"
@@ -340,7 +340,7 @@ reload_config(void)
 	ProcessConfigFile(PGC_SIGHUP);
 }
 
-/* The pages a step reads and writes are paced at the tier of its claim (core/f2/pace.c) */
+/* The pages a step reads and writes are paced at the tier of its claim (core/maint/pace.c) */
 static SiftMaintStep
 paced_step(const SiftMaintClaim *claim, void *arg)
 {

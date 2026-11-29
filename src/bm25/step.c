@@ -31,6 +31,7 @@
 #include "bm25/doc.h"
 #include "bm25/build/build.h"
 #include "bm25/doctext.h"
+#include "core/maint/dir_maint.h"
 #include "core/compat.h"
 #include "core/f1/lane.h"
 #include "core/maint/pacer.h"

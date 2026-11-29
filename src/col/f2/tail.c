@@ -20,7 +20,7 @@
 #include "col/f2/part/format.h"
 #include "core/compat.h"
 #include "core/f2/fsm/fsm.h"
-#include "core/f2/pace.h"
+#include "core/maint/pace.h"
 #include "core/maint/maint.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"

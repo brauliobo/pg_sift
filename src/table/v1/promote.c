@@ -10,6 +10,7 @@
 
 #include "col/v1/seg/seg.h"
 #include "core/f1/lane.h"
+#include "core/maint/dir_maint.h"
 #include "core/maint/maint.h"
 #include "table/v1/table.h"
 #include "table/v1/seg_int.h"

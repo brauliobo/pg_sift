@@ -4,6 +4,7 @@
 #include "postgres.h"
 #include "utils/rel.h"
 #include "utils/timestamp.h"
+#include "core/maint/dir_maint.h"
 #include "core/maint/maint.h"
 #include "core/maint/int.h"
 #include "core/ops.h"

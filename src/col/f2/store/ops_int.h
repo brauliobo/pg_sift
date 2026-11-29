@@ -39,7 +39,7 @@ extern void sift_gpu_f2_tab_key(const SiftGpuPlan *p, uint32 g0, uint32 g1, Sift
 extern bool sift_gpu_f2_load(SiftGpuPlan *p, uint32 g0, uint32 gmax, uint64 max_bytes, const uint8 *resident, uint32 *g1, const char **why);
 extern void sift_gpu_f2_unload(SiftGpuPlan *p);
 extern void sift_gpu_f2_part(const SiftGpuPlan *p, uint32 i, uint32 *g0, uint32 *g1);
-extern const struct SiftPartDict *sift_gpu_f2_dict(const SiftGpuPlan *p, uint32 i, int slot);
+extern SiftGpuDictView sift_gpu_f2_dict(const SiftGpuPlan *p, uint32 i, int slot);
 extern void sift_gpu_f2_locate(const SiftGpuPlan *p, uint32 i, uint32 *part_id, uint64 *part_gen, uint32 *granule);
 extern bool sift_gpu_f2_covers(const SiftGpuPlan *p, uint64 part_gen);
 extern void sift_gpu_f2_free(SiftGpuPlan *p);

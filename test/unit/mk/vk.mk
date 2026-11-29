@@ -11,7 +11,7 @@ LIB_agg/vk/wait  = $(VK_LAYER)
 LIB_agg/vk/cache = $(VK_LAYER)
 LIB_agg/vk/bufs  = $(VK_LAYER)
 LIB_agg/vk/sums  = agg/vk/fin.c
-LIB_col/gpu_part = col/gpu.c
+LIB_col/gpu_part = col/f2/gpu/chunk.c
 
 TESTS    += agg/gpu/worker
 AUTOSTUB += agg/gpu/worker

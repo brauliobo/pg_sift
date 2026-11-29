@@ -5,6 +5,7 @@
 #include "table/v1/vacuum/int.h"
 #include "utils/timestamp.h"
 #include "core/maint/vacuum.h"
+#include "core/maint/dir_maint.h"
 #include "core/memtrack.h"
 
 /* A worker's limit, from sift.table_auto_defrag_max_active (a VACUUM of a session has none): clients running a statement above which the merges of a pass stop */

@@ -8,6 +8,7 @@
 #include "postgres.h"
 #include "utils/timestamp.h"
 #include "col/v1/maint/int.h"
+#include "core/maint/dir_maint.h"
 #include "core/maint/int.h"
 #include "core/ops.h"
 

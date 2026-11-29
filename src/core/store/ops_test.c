@@ -3,6 +3,7 @@
  * the free list, pages and churn.
  */
 #include "core/f1/store/test_int.h"
+#include "core/maint/dir_maint.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_namespace.h"
 #include "commands/defrem.h"

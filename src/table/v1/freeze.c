@@ -11,6 +11,7 @@
 
 #include "col/v1/am.h"
 #include "col/v1/seg/seg.h"
+#include "core/maint/dir_maint.h"
 #include "core/maint/maint.h"
 #include "core/memtrack.h"
 #include "bm25/merge/merge.h"

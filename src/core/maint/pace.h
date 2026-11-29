@@ -1,13 +1,13 @@
 /*
- * core/f2/pace.h - what the maintenance of format major 2 asks of the system it shares (spec 49 7): the pages of its writes paced by sift.maintenance_cost_delay and
+ * core/maint/pace.h - what the maintenance of format major 2 asks of the system it shares (spec 49 7): the pages of its writes paced by sift.maintenance_cost_delay and
  * sift.maintenance_wal_rate, and the horizon it strips transaction ids at, kept sift.standby_conflicts-safe seconds behind the primary's so that a standby's query is not cancelled by it.
  *
  * The horizon: a primary that strips an id the moment no snapshot of its own needs it sends a standby's snapshot a recovery conflict, and the standby (without hot_standby_feedback)
  * cancels its query. A ring of 8 samples of the primary's horizon, one every 15 s, gives the horizon as it was SIFT_STANDBY_SAFE_LAG_SECS ago: parts older than that seal, fold and
  * recycle at full speed, and the recent ones keep their ids. A sample is two words, written with the ring's version odd, and read as a copy that a changed version discards.
  */
-#ifndef SIFT_CORE_F2_PACE_H
-#define SIFT_CORE_F2_PACE_H
+#ifndef SIFT_CORE_MAINT_PACE_H
+#define SIFT_CORE_MAINT_PACE_H
 
 #include "postgres.h"
 
@@ -76,4 +76,4 @@ extern void sift_f2_pace_pay(void);
 extern void sift_f2_pace_reset(void);
 #endif
 
-#endif							/* SIFT_CORE_F2_PACE_H */
+#endif							/* SIFT_CORE_MAINT_PACE_H */

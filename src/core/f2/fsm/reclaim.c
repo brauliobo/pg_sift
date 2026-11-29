@@ -4,7 +4,7 @@
 #include "core/host.h"
 
 #include "core/f2/fsm/fsm.h"
-#include "core/f2/pace.h"
+#include "core/maint/pace.h"
 #include "core/f2/fsm/int.h"
 #include "core/horizon.h"
 #include "core/maint/maint.h"

@@ -55,16 +55,6 @@ agg->dir_substrate	src/agg/hybrid/state.h	src/agg/hybrid/state.h -> src/agg/hybr
 agg->dir_substrate	src/agg/hybrid/store.c	src/agg/hybrid/store.c -> src/agg/hybrid/state.h -> src/agg/hybrid/int.h -> src/bm25/eval/eval.h -> src/core/f1/store/store.h	W3
 agg->dir_substrate	src/agg/plan_id.c	src/agg/plan_id.c -> src/agg/hybrid/int.h -> src/bm25/eval/eval.h -> src/core/f1/store/store.h	W3
 agg->dir_substrate	src/agg/text.c	src/agg/text.c -> src/agg/hybrid/int.h -> src/bm25/eval/eval.h -> src/core/f1/store/store.h	W3
-agg->f2	src/agg/gpu.c	src/agg/gpu.c -> src/agg/gpu/dict.h -> src/col/gpu.h -> src/col/f2/part/vis.h	W4.1
-agg->f2	src/agg/gpu.c	src/agg/gpu.c -> src/agg/gpu/dict.h -> src/col/gpu.h -> src/col/granule/granule.h	W4.1
-agg->f2	src/agg/gpu/dict.c	src/agg/gpu/dict.c -> src/col/gpu.h -> src/col/f2/part/vis.h	W4.1
-agg->f2	src/agg/gpu/dict.c	src/agg/gpu/dict.c -> src/col/gpu.h -> src/col/granule/granule.h	W4.1
-agg->f2	src/agg/gpu/dict.h	src/agg/gpu/dict.h -> src/col/gpu.h -> src/col/f2/part/vis.h	W4.1
-agg->f2	src/agg/gpu/dict.h	src/agg/gpu/dict.h -> src/col/gpu.h -> src/col/granule/granule.h	W4.1
-agg->f2	src/agg/gpu/emit.c	src/agg/gpu/emit.c -> src/agg/gpu/dict.h -> src/col/gpu.h -> src/col/f2/part/vis.h	W4.1
-agg->f2	src/agg/gpu/emit.c	src/agg/gpu/emit.c -> src/agg/gpu/dict.h -> src/col/gpu.h -> src/col/granule/granule.h	W4.1
-agg->f2	src/agg/gpu/scan.c	src/agg/gpu/scan.c -> src/agg/gpu/dict.h -> src/col/gpu.h -> src/col/f2/part/vis.h	W4.1
-agg->f2	src/agg/gpu/scan.c	src/agg/gpu/scan.c -> src/agg/gpu/dict.h -> src/col/gpu.h -> src/col/granule/granule.h	W4.1
 common->dir_substrate	src/col/dictcache.c	src/col/dictcache.c -> src/col/v1/am.h -> src/col/v1/conn/conn.h -> src/core/f1/tomb/tomb.h -> src/core/f1/lane.h	W3
 common->dir_substrate	src/col/dictcache.c	src/col/dictcache.c -> src/col/v1/am.h -> src/col/v1/seg/seg.h -> src/core/f1/store/store.h	W3
 common->dir_substrate	src/col/dictcache.c	src/col/dictcache.c -> src/col/v1/seg/int.h -> src/core/f1/live/live.h	W3
@@ -85,20 +75,12 @@ common->dir_substrate	src/col/scope/journal.c	src/col/scope/journal.c -> src/col
 common->dir_substrate	src/core/crash_point_test.c	src/core/crash_point_test.c -> src/core/f1/store/store.h	W3
 common->dir_substrate	src/core/errctx.c	src/core/errctx.c -> src/core/f1/store/store.h	W3
 common->dir_substrate	src/core/extlock.c	src/core/extlock.c -> src/core/f1/store/store.h	W3
-common->dir_substrate	src/core/maint/cut.c	src/core/maint/cut.c -> src/core/maint/maint.h -> src/core/f1/store/store.h	W3
-common->dir_substrate	src/core/maint/int.h	src/core/maint/int.h -> src/core/maint/maint.h -> src/core/f1/store/store.h	W3
 common->dir_substrate	src/core/maint/maint.c	src/core/maint/maint.c -> src/core/f1/live/live.h	W3
-common->dir_substrate	src/core/maint/maint.c	src/core/maint/maint.c -> src/core/maint/maint.h -> src/core/f1/store/store.h	W3
-common->dir_substrate	src/core/maint/maint.h	src/core/maint/maint.h -> src/core/f1/store/store.h	W3
-common->dir_substrate	src/core/maint/sql.c	src/core/maint/sql.c -> src/core/maint/maint.h -> src/core/f1/store/store.h	W3
-common->dir_substrate	src/core/maint/step.c	src/core/maint/step.c -> src/core/maint/maint.h -> src/core/f1/store/store.h	W3
 common->dir_substrate	src/core/maint/vacuum.c	src/core/maint/vacuum.c -> src/core/f1/live/live.h	W3
-common->dir_substrate	src/core/maint/vacuum.c	src/core/maint/vacuum.c -> src/core/maint/maint.h -> src/core/f1/store/store.h	W3
 common->dir_substrate	src/core/ops.c	src/core/ops.c -> src/core/f1/store/store.h	W3
 common->dir_substrate	src/core/reader.c	src/core/reader.c -> src/core/f1/store/int.h	W3
 common->dir_substrate	src/core/reader.c	src/core/reader.c -> src/core/f1/store/store.h	W3
 common->dir_substrate	src/core/reads.c	src/core/reads.c -> src/core/f1/store/store.h	W3
-common->dir_substrate	src/core/shrink.c	src/core/shrink.c -> src/core/maint/maint.h -> src/core/f1/store/store.h	W3
 common->dir_substrate	src/core/sortruns.c	src/core/sortruns.c -> src/bm25/build/build.h -> src/bm25/runs.h -> src/bm25/segment/segment.h -> src/bm25/dict/dict.h -> src/core/f1/store/store.h	W3
 common->dir_substrate	src/core/store/ops_test.c	src/core/store/ops_test.c -> src/core/f1/lane.h	W3
 common->dir_substrate	src/core/store/ops_test.c	src/core/store/ops_test.c -> src/core/f1/live/live.h	W3
@@ -121,37 +103,7 @@ common->f1	src/col/keystore/run.c	src/col/keystore/run.c -> src/col/v1/seg/seg.h
 common->f1	src/col/keystore/view.c	src/col/keystore/view.c -> src/col/v1/seg/int.h	W2-B
 common->f1	src/col/schema_test.c	src/col/schema_test.c -> src/col/v1/enc/test_int.h	W1-A
 common->f1	src/col/scope/journal.c	src/col/scope/journal.c -> src/col/v1/am.h	W2-B
-common->f2	src/col/gpu.c	src/col/gpu.c -> src/col/gpu.h -> src/col/f2/part/vis.h	W4.1
-common->f2	src/col/gpu.c	src/col/gpu.c -> src/col/gpu.h -> src/col/granule/granule.h	W4.1
-common->f2	src/col/gpu.c	src/col/gpu.c -> src/col/granule/int.h	W4.1
-common->f2	src/col/gpu.h	src/col/gpu.h -> src/col/f2/part/vis.h	W4.1
-common->f2	src/col/gpu.h	src/col/gpu.h -> src/col/granule/granule.h	W4.1
-common->f2	src/col/gpu_unwrap.c	src/col/gpu_unwrap.c -> src/col/gpu.h -> src/col/f2/part/vis.h	W4.1
-common->f2	src/col/gpu_unwrap.c	src/col/gpu_unwrap.c -> src/col/gpu.h -> src/col/granule/granule.h	W4.1
 common->f2	src/col/names.c	src/col/names.c -> src/col/f2/proj/proj.h	W4.1
 common->f2	src/col/scope/parse.c	src/col/scope/parse.c -> src/col/f2/store/store.h	W2-B
-common->f2	src/core/maint/db.c	src/core/maint/db.c -> src/core/maint/sched.h -> src/core/f2/pace.h	W4.1
-common->f2	src/core/maint/drain.c	src/core/maint/drain.c -> src/core/maint/sched.h -> src/core/f2/pace.h	W4.1
-common->f2	src/core/maint/inspect.c	src/core/maint/inspect.c -> src/core/maint/sched.h -> src/core/f2/pace.h	W4.1
-common->f2	src/core/maint/jobs.c	src/core/maint/jobs.c -> src/core/maint/sched.h -> src/core/f2/pace.h	W4.1
-common->f2	src/core/maint/pacer.c	src/core/maint/pacer.c -> src/core/maint/sched.h -> src/core/f2/pace.h	W4.1
-common->f2	src/core/maint/sched.c	src/core/maint/sched.c -> src/core/maint/sched.h -> src/core/f2/pace.h	W4.1
-common->f2	src/core/maint/sched.h	src/core/maint/sched.h -> src/core/f2/pace.h	W4.1
-common->f2	src/core/maint/sched_pg.c	src/core/maint/sched_pg.c -> src/core/f2/pace.h	W4.1
-common->f2	src/core/maint/sched_reap.c	src/core/maint/sched_reap.c -> src/core/maint/sched.h -> src/core/f2/pace.h	W4.1
-common->f2	src/core/maint/snapshot.c	src/core/maint/snapshot.c -> src/core/maint/sched.h -> src/core/f2/pace.h	W4.1
 common->f2	src/core/maint/step.c	src/core/maint/step.c -> src/col/f2/f2.h	W4.1
 common->f2	src/core/maint/step.c	src/core/maint/step.c -> src/col/f2/vacuum/run.h	W4.1
-common->f2	src/core/maint/step.c	src/core/maint/step.c -> src/core/maint/sched.h -> src/core/f2/pace.h	W4.1
-common->f2	src/core/maint/step_test.c	src/core/maint/step_test.c -> src/core/maint/sched.h -> src/core/f2/pace.h	W4.1
-common->f2	src/core/maint/vacuum.c	src/core/maint/vacuum.c -> src/core/maint/sched.h -> src/core/f2/pace.h	W4.1
-common->f2	src/core/ops.c	src/core/ops.c -> src/core/maint/sched.h -> src/core/f2/pace.h	W4.1
-common->f2	src/core/shm/lease_test.c	src/core/shm/lease_test.c -> src/core/maint/sched.h -> src/core/f2/pace.h	W4.1
-common->f2	src/core/worker.c	src/core/worker.c -> src/core/maint/sched.h -> src/core/f2/pace.h	W4.1
-f2->dir_substrate	src/col/f2/maint.c	src/col/f2/maint.c -> src/core/maint/maint.h -> src/core/f1/store/store.h	W3
-f2->dir_substrate	src/col/f2/tail.c	src/col/f2/tail.c -> src/core/maint/maint.h -> src/core/f1/store/store.h	W3
-f2->dir_substrate	src/core/f2/bulk_run.c	src/core/f2/bulk_run.c -> src/core/maint/maint.h -> src/core/f1/store/store.h	W3
-f2->dir_substrate	src/core/f2/fsm/fsm.c	src/core/f2/fsm/fsm.c -> src/core/maint/maint.h -> src/core/f1/store/store.h	W3
-f2->dir_substrate	src/core/f2/fsm/reclaim.c	src/core/f2/fsm/reclaim.c -> src/core/maint/maint.h -> src/core/f1/store/store.h	W3
-f2->dir_substrate	src/core/f2/fsm/sweep.c	src/core/f2/fsm/sweep.c -> src/core/maint/maint.h -> src/core/f1/store/store.h	W3
-f2->dir_substrate	src/core/f2/pace.c	src/core/f2/pace.c -> src/core/maint/maint.h -> src/core/f1/store/store.h	W3
