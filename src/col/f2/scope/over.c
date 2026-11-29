@@ -563,6 +563,22 @@ slots_unseen_lazy(SiftF2ScopeParts *p, const SiftManifestRead *mr)
 		}
 }
 
+static void
+parts_visibility_begin(SiftF2ScopeParts *p, const SiftManifestRead *mr)
+{
+	p->mr = *mr;
+	p->px_part = palloc0(Max(mr->n, 1) * sizeof(SiftPendDelIndex *));
+	p->px_built = palloc0(Max(mr->n, 1));
+	sift_xid_cache_init(&p->xc, p->snap);
+}
+
+void
+sift_f2s_stored_visibility(SiftF2ScopeParts *p, const SiftManifestRead *mr)
+{
+	parts_visibility_begin(p, mr);
+	slots_unseen_lazy(p, mr);
+}
+
 /* The parts of the manifest the summary does not name, after the ones it does */
 static void
 add_unnamed_parts(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScopeMeta *m)
@@ -684,10 +700,7 @@ sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, const Sif
 	bool		ok,
 				added_ok = true;
 
-	p->mr = *mr;
-	p->px_part = palloc0(Max(mr->n, 1) * sizeof(SiftPendDelIndex *));
-	p->px_built = palloc0(Max(mr->n, 1));
-	sift_xid_cache_init(&p->xc, p->snap);
+	parts_visibility_begin(p, mr);
 	add_unnamed_parts(p, mr, m);
 	p->settled_ok = cached != NULL && p->excl_leaf < 0 && p->sc->mem == NULL && sift_f2s_overlay_stamp(p, mr, &stamp);
 	if (p->settled_ok && (p->settled = sift_f2_scope_snap_find(cached, stamp)) != NULL)

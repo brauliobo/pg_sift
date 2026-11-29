@@ -179,7 +179,13 @@ if [[ $FORMAT == 1 ]]; then
 else
 	diag "two paths: the standby says $(twohop_why scs)"
 fi
+horizon_past scp scs || bail "standby feedback held the churn snapshot"
+sql scp "INSERT INTO grants (tenant_id, dim_a_id) VALUES (18, 5)" \
+	"INSERT INTO hop_events VALUES (0, 5, '2026-01-01', 1, 'x')" >/dev/null || bail "setup of the retained row failed"
+tap_tx_hold scp hop_snapshot "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT pg_current_snapshot()"
+sql scp "DELETE FROM hop_events WHERE id = 0" >/dev/null || bail "delete of the retained row failed"
 sql scp "REINDEX INDEX hop_col" >/dev/null || bail "REINDEX of hop_col failed"
+tap_tx_release hop_snapshot
 catchup scp scs || bail "the standby did not replay the REINDEX"
 HOP_ENTJ=$(scope_storage hop_col hop_events hop_pairs)
 hop_after_reindex() {
