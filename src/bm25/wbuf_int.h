@@ -4,7 +4,7 @@
 #ifndef SIFT_WBUF_INT_H
 #define SIFT_WBUF_INT_H
 
-#include "core/page.h"
+#include "core/f1/page.h"
 
 #define WBUFPAGE(page)	((SiftWbufPageHeaderData *) SiftPageGetData(page))
 #define RECS(page, hs)	(SiftPageGetData(page) + (hs))

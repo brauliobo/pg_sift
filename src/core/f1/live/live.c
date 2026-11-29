@@ -1,9 +1,9 @@
 /*
- * core/live/live.c - liveness pages of immutable segments (core/live/live.h).
+ * core/f1/live/live.c - liveness pages of immutable segments (core/f1/live/live.h).
  */
 #include "core/host.h"
 
-#include "core/live/live.h"
+#include "core/f1/live/live.h"
 
 #define corrupt(l, ...) SIFT_SEG_CORRUPT((l)->index, (l)->gen, __VA_ARGS__)
 

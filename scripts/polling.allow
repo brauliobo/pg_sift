@@ -1,7 +1,7 @@
 # FILE	text of the line	why the wait is a timer (a new row needs a reason that an event cannot do the work)
 src/col/v1/wbuf/arena.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT	1 ms poll while another backend rebuilds the arena slot; the rebuilder should set the latch of its waiters
 src/col/track_hear.c	pg_usleep(PARENT_LOCK_NAP_US)	at most 20 tries of 10 ms for a lock that a deadlock would otherwise cancel
-src/core/space/space.c	pg_usleep(CUT_LOCK_NAP_MS	bounded retries for the lock of the cut of the file
+src/core/f1/space/space.c	pg_usleep(CUT_LOCK_NAP_MS	bounded retries for the lock of the cut of the file
 src/core/maint/maint.c	sift_nap(FREED_WAIT_MS)	waits for the extents a merge freed to be reusable (a horizon, not an event of ours)
 src/core/maint/maint.c	sift_worker_nap(Min(left	the stay window of the maintenance worker: it looks again every sift.maintenance_naptime/20 until the window ends
 src/core/visibility/visibility.c	pg_usleep(pg_prng_uint64_range	test jitter, SIFT_TESTING only

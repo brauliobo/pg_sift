@@ -1,7 +1,7 @@
 /*
  * col/keystore/keystore.h - the scope key store of a column: the relation <table>_<column>_sift_values that holds the keys of a text, varchar or uuid scope
  * key (docs/COL-SCOPE.md "Key types") and gives each the code, an int8, by which the scope machinery names it. It has the table access method sift_values
- * (no rows: the pages are the store layout of core/store/store.h) and depends on its table; the scope index that uses it depends on it.
+ * (no rows: the pages are the store layout of core/f1/store/store.h) and depends on its table; the scope index that uses it depends on it.
  */
 #ifndef SIFT_COL_KEYSTORE_H
 #define SIFT_COL_KEYSTORE_H

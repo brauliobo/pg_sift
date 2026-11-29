@@ -10,6 +10,7 @@
 
 #include "core/host.h"
 
+#include "core/extent.h"
 #include "core/xlog.h"
 
 #define SIFT_BULK_PAGES		XLR_MAX_BLOCK_ID

@@ -29,7 +29,7 @@ extern bool sift_maint_relocate_test(Relation rel, uint64 recut);
 #endif
 
 #include "core/ops.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 #include "core/worker.h"
 
 /* The maintenance lock (LockPage on SIFT_MAINT_LOCK_BLKNO), shared by the BM25 and the column maintenance: wait = false returns false when busy */
@@ -214,7 +214,7 @@ extern bool sift_maint_register_worker(Relation index, SiftWorkerKind kind);
 extern int64 sift_maint_orphan_sweep(Relation index);
 
 /*
- * Truncation of the free blocks at the end of the file (core/store/store.h P7), if they are worth it and
+ * Truncation of the free blocks at the end of the file (core/f1/store/store.h P7), if they are worth it and
  * AccessExclusiveLock on the index can be had without waiting. Holds the maintenance lock exclusively.
  * Reports at elevel what it did.
  */
@@ -225,7 +225,7 @@ extern bool sift_maint_standby_streams(void);
 extern bool sift_maint_file_is_new(Relation rel);
 
 /*
- * VACUUM's space step (core/store/store.h P7): the free blocks of the relation are worth giving back (a heap's thresholds), AccessExclusiveLock is
+ * VACUUM's space step (core/f1/store/store.h P7): the free blocks of the relation are worth giving back (a heap's thresholds), AccessExclusiveLock is
  * free right now, and then, with that lock keeping every reader and writer out and every released extent reusable at once
  * (sift_store_space_exclusive), the segments that end the file are written again into the free blocks below them (at most sift.vacuum_rewrite_limit megabytes in all, so the writes under the lock are bounded) and the free end of the file is cut.
  * The caller holds the maintenance lock exclusively. Reports at elevel what it did.

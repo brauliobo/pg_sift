@@ -11,7 +11,7 @@
 #include "storage/spin.h"
 #include "utils/timestamp.h"
 
-#include "core/page.h"
+#include "core/sift.h"
 
 #define QUAR_ENTRIES	256
 #define QUAR_LOCAL		8

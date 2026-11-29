@@ -32,7 +32,7 @@
 #include "core/maint/sched.h"
 #include "core/ops.h"
 #include "core/shm/manifest.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 
 int			sift_log_min_duration = 1000;
 int			sift_vacuum_parallel_workers = 0;

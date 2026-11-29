@@ -1,5 +1,5 @@
 /*
- * core/store/int.h - shared between the files of the page and extent store (store.c, freelist.c, writer.c, reader.c,
+ * core/f1/store/int.h - shared between the files of the page and extent store (store.c, freelist.c, writer.c, reader.c,
  * relocate.c, verify.c).
  */
 #ifndef SIFT_CORE_STORE_INT_H
@@ -11,7 +11,7 @@
 #include "storage/bulk_write.h"
 
 #include "core/maint/pacer.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 
 #define FIRST_DATA_BLKNO	(SIFT_DIRECTORY_BLKNO + 1)
 

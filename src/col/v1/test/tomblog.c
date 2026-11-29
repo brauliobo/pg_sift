@@ -27,7 +27,7 @@
 #include "core/f1/tomb/tomb.h"
 #include "core/f1/tomb/dv.h"
 #include "core/catname.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 
 PG_FUNCTION_INFO_V1(sift_test_col_log_create);
 PG_FUNCTION_INFO_V1(sift_test_col_fold_marks);

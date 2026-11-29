@@ -1,5 +1,5 @@
 /*
- * core/store/test_am.c - the sift_store_test index access method of the sift._test_* functions (core/store/test.c): ambuild writes one test
+ * core/f1/store/test_am.c - the sift_store_test index access method of the sift._test_* functions (core/f1/store/test.c): ambuild writes one test
  * segment per heap row; the index cannot be scanned. Compiled only with SIFT_TESTING.
  */
 #include "postgres.h"
@@ -9,7 +9,7 @@
 #include "access/amapi.h"
 #include "funcapi.h"
 
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 
 PG_FUNCTION_INFO_V1(sift_test_am_handler);
 

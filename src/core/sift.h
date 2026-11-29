@@ -9,6 +9,11 @@
 
 #include "core/host.h"
 
+#define SIFT_MAINT_ERRMSG_LEN	192
+/* The index found its own damage and is out of service until it is rebuilt (core/quarantine/quarantine.h); the other flag bits are col/api/format.h and table/table.h */
+#define SIFT_META_QUARANTINED	0x00040000
+extern PGDLLIMPORT bool sift_test_no_roots;	/* testing: write as before the flag (a string document is a missing key, no entry has it) */
+
 #define SIFT_MAGIC				0x53494654	/* "SIFT" */
 #define SIFT_FORMAT_MAJOR		1
 #define SIFT_FORMAT2_MAJOR		2
@@ -23,7 +28,7 @@
  *      index with either is refused by a 3.7 library with this format, not read as damaged
  * 1.6: write buffers of buffer format 6 (SIFT_WBUF_FORMAT_WIDE, below) in a BM25 index: an older library refuses the index instead of reading a buffer page
  *      with a header longer than it knows
- * 1.7: a chained directory (SIFT_DIR_CHAINED in block 1, core/page.h), in an index of any access method: an older library refuses the index instead of reading
+ * 1.7: a chained directory (SIFT_DIR_CHAINED in block 1, core/f1/page.h), in an index of any access method: an older library refuses the index instead of reading
  *      the empty block 1 as an index without segments; or a write buffer of a sift_col index with the range of a key in the head of its pages (column format 55,
  *      SIFT_COL_FORMAT_WBUFKEY): an older library refuses the index instead of reading a page head longer than it knows as damage
  * SIFT_FORMAT_MINOR is what this build reads; a metapage starts at SIFT_FORMAT_MINOR_BASE, so that an index or table with neither is still

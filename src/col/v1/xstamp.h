@@ -6,7 +6,7 @@
 
 #include "access/transam.h"
 
-#include "core/page.h"
+#include "core/f1/store/store.h"
 
 /*
  * Every transaction that inserted an entry committed before the xid next, but those the bits of open name: bit i is the transaction i steps before base, which had

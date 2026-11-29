@@ -1,6 +1,7 @@
 #ifndef SIFT_F2_BULK_RUN_H
 #define SIFT_F2_BULK_RUN_H
 
+#include "core/extent.h"
 #include "core/page.h"
 #include "utils/rel.h"
 

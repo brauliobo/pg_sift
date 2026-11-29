@@ -21,7 +21,7 @@
 #include "bm25/prefix.h"
 #include "bm25/eval/eval.h"
 #include "core/inspect.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 
 PG_FUNCTION_INFO_V1(sift_test_read_stats);
 PG_FUNCTION_INFO_V1(sift_test_wbuf_reads);

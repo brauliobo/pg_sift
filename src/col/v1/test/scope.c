@@ -25,7 +25,7 @@
 #include "col/scope/scope.h"
 #include "col/v1/test/int.h"
 #include "core/catname.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 #include "core/host.h"
 #include "core/visibility/visibility.h"
 

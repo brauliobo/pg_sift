@@ -17,7 +17,7 @@
 
 #include "bm25/planner/planner.h"
 #include "bm25/segment/segment.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 
 typedef struct HeapAttrs
 {

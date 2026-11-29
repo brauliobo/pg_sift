@@ -1,8 +1,8 @@
 /*
- * core/freelist/alloc.c - the free list: block allocation, release planning, recycling and the truncation of the file tail
- * (P2-P4 and P7 in core/store/store.h).
+ * core/f1/freelist/alloc.c - the free list: block allocation, release planning, recycling and the truncation of the file tail
+ * (P2-P4 and P7 in core/f1/store/store.h).
  */
-#include "core/freelist/int.h"
+#include "core/f1/freelist/int.h"
 #include "core/extlock.h"
 #include "core/restrict.h"
 #include "core/wal_conflict.h"

@@ -20,7 +20,7 @@
 #include "core/maint/pacer.h"
 #include "core/maint/sched.h"
 #include "core/sift.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 #include "core/worker.h"
 #include "utils/backend_status.h"
 #include "pgstat.h"

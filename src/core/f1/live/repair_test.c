@@ -1,10 +1,10 @@
 /*
- * core/live/repair_test.c - sift._test_live_repair: a LIVE run damaged the way sift_live_clear of 4.2.1 to 4.3.5 damaged it, and what the audit and the repair make of it
+ * core/f1/live/repair_test.c - sift._test_live_repair: a LIVE run damaged the way sift_live_clear of 4.2.1 to 4.3.5 damaged it, and what the audit and the repair make of it
  */
-#include "core/store/test_int.h"
+#include "core/f1/store/test_int.h"
 #include "utils/array.h"
 
-#include "core/live/live.h"
+#include "core/f1/live/live.h"
 
 #ifdef SIFT_TESTING
 

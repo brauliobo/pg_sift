@@ -18,14 +18,14 @@
 #include "col/v1/order/bound.h"
 #include "col/v1/order/sort.h"
 #include "col/v1/pagg.h"
-#include "core/dirpart.h"
+#include "core/f1/dirpart.h"
 #include "core/sql/sql.h"
 #include "core/visibility/visibility.h"
 #endif							/* SIFT_TESTING */
 #include "col/v1/test/int.h"
 #include "core/catname.h"
-#include "core/store/store.h"
-#include "core/store/test_int.h"
+#include "core/f1/store/store.h"
+#include "core/f1/store/test_int.h"
 
 #ifdef SIFT_TESTING
 PG_FUNCTION_INFO_V1(sift_test_col_gorder);

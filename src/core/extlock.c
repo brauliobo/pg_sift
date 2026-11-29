@@ -10,7 +10,7 @@
 #include "core/extlock.h"
 #include "core/maint/pacer.h"
 #include "core/sift.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 
 static const char extend_owner;
 static LockRelId last_locked;

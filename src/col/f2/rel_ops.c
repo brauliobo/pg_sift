@@ -7,6 +7,7 @@
 #include "col/f2/f2.h"
 #include "col/f2/meta.h"
 #include "core/limits.h"
+#include "core/sift.h"
 
 int
 sift_f2_max_leaves(void)

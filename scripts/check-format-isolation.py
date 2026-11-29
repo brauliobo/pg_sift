@@ -11,16 +11,17 @@ from tempfile import TemporaryDirectory
 
 
 ZONES = {
+    "dir_substrate": (
+        "core/f1/dirchain/", "core/f1/freelist/", "core/f1/live/", "core/f1/space/", "core/f1/store/",
+    ),
     "f1": ("col/v1/", "col/v1_engine/", "table/v1/", "core/f1/"),
-    "dir_substrate": ("core/dirchain/", "core/freelist/", "core/live/", "core/space/"),
     "f2": ("col/f2/", "col/granule/", "col/skip/", "table/f2/", "core/f2/"),
     "agg": ("agg/",),
     "bm25": ("bm25/",),
 }
 DIR_FILES = {
-    "core/dirpart.c", "core/dirpart.h", "core/lane.c", "core/lane.h", "core/relocate.c",
-    "core/store/store.c", "core/store/store.h", "core/store/int.c", "core/store/int.h",
-    "core/store/dirmemo.c", "core/store/dirmemo.h",
+    "core/f1/dirpart.c", "core/f1/dirpart.h", "core/f1/page.h", "core/f1/relocate.c",
+    "core/lane.c", "core/lane.h",
 }
 COMMON_ROOTS = ("core/", "col/", "table/")
 DISPATCH = {
@@ -341,18 +342,32 @@ def selftest():
             edge("agg->f2", "agg/a.c", "core/store/ops.h", "core/f2/private.h"),
             edge("common->f2", "core/store/ops.h", "core/f2/private.h"),
         }),
-        ("BM25 directory substrate", {"bm25/a.c": '#include "core/lane.h"', "core/lane.h": ""}, set()),
+        ("BM25 directory substrate", {
+            "bm25/a.c": '#include "core/lane.h"',
+            "core/lane.h": '#include "core/f1/store/store.h"',
+            "core/f1/store/store.h": '#include "core/f1/page.h"',
+            "core/f1/page.h": '#include "core/page.h"',
+            "core/page.h": "",
+        }, set()),
+        ("BM25 tomb leak", {"bm25/a.c": '#include "core/f1/tomb/tomb.h"', "core/f1/tomb/tomb.h": ""}, {
+            edge("bm25->f1", "bm25/a.c", "core/f1/tomb/tomb.h"),
+        }),
+        ("neutral page envelope", {
+            "core/sink.h": '#include "core/page.h"',
+            "core/page.h": "",
+            "core/f1/page.h": '#include "core/page.h"',
+        }, set()),
         ("BM25 table leak", {"bm25/a.c": '#include <table/v1/a.h>', "table/v1/a.h": ""}, {
             edge("bm25->f1", "bm25/a.c", "table/v1/a.h"),
         }),
         ("distinct entry points into the same zone", {
-            "col/f2/a.c": '#include "col/v1/a.h"\n#include "core/api.h"\n#include "core/store/int.h"',
+            "col/f2/a.c": '#include "col/v1/a.h"\n#include "core/api.h"\n#include "core/f1/store/int.h"',
             "core/api.h": '#include "col/v1/a.h"\n#include "col/v1/b.h"',
-            "col/v1/a.h": '#include "col/v1/b.h"', "col/v1/b.h": "", "core/store/int.h": "",
+            "col/v1/a.h": '#include "col/v1/b.h"', "col/v1/b.h": "", "core/f1/store/int.h": "",
         }, {
             edge("f2->f1", "col/f2/a.c", "col/v1/a.h"),
             edge("f2->f1", "col/f2/a.c", "core/api.h", "col/v1/b.h"),
-            edge("f2->dir_substrate", "col/f2/a.c", "core/store/int.h"),
+            edge("f2->dir_substrate", "col/f2/a.c", "core/f1/store/int.h"),
             edge("common->f1", "core/api.h", "col/v1/a.h"),
             edge("common->f1", "core/api.h", "col/v1/b.h"),
         }),

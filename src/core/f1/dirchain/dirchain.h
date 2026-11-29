@@ -1,12 +1,12 @@
 /*
- * core/dirchain/dirchain.h - the chained directory of core/page.h: what store.c, verify.c and the tests share.
+ * core/f1/dirchain/dirchain.h - the chained directory of core/page.h: what store.c, verify.c and the tests share.
  */
 #ifndef SIFT_DIRCHAIN_H
 #define SIFT_DIRCHAIN_H
 
 #include "core/host.h"
 
-#include "core/page.h"
+#include "core/f1/page.h"
 #include "core/range.h"
 
 /* An interior page as its root lists it, and the first of its leaves in the leaves of the chain */

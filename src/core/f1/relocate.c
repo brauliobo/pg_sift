@@ -1,5 +1,5 @@
 /*
- * core/relocate.c - space mode: moves a segment into free blocks below a limit, page by page.
+ * core/f1/relocate.c - space mode: moves a segment into free blocks below a limit, page by page.
  */
 #include "postgres.h"
 
@@ -8,8 +8,8 @@
 #include "miscadmin.h"
 
 #include "core/lane.h"
-#include "core/store/store.h"
-#include "core/store/int.h"
+#include "core/f1/store/store.h"
+#include "core/f1/store/int.h"
 #include "core/visibility/visibility.h"
 #include "core/damage.h"
 

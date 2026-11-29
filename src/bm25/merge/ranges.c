@@ -9,7 +9,7 @@
 #include "storage/bufmgr.h"
 #include "utils/snapmgr.h"
 
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 #include "core/restrict.h"
 #include "core/memtrack.h"
 

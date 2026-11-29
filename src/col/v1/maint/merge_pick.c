@@ -9,7 +9,7 @@
 #include "core/cmp.h"
 #include "core/maint/vacuum.h"
 #include "core/memtrack.h"
-#include "core/dirpart.h"
+#include "core/f1/dirpart.h"
 
 /*
  * Does the rewrite of a lone segment pay when dead_rewrite_pct is 0? (A unit that has net pre-aggregates costs a query what a clean one does.) A query reads a unit with a dead row net of the dead rows, about SIFT_COL_DEAD_ROW instructions each,

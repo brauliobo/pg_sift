@@ -18,6 +18,7 @@
 
 #include "core/host.h"
 
+#include "core/extent.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/page.h"
 

@@ -7,6 +7,7 @@
 #include "utils/rel.h"
 
 #include "core/f2/meta_prefix.h"
+#include "core/f1/page.h"
 #include "core/sql/inspect_ops.h"
 #include "core/meta_peek.h"
 #include "core/ops.h"

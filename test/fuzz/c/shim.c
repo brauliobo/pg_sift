@@ -15,7 +15,7 @@
 #include "col/codec/codec.h"
 #include "col/col.h"
 #include "col/shred/shred.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 #include "shim.h"
 
 extern void kt_cpu_init(void);	/* test/common/cpushim.c */

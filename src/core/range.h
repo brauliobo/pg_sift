@@ -14,7 +14,7 @@
 
 #define SIFT_BOUND_COMPS	3		/* key components of a bound: three integers and the address are the most 38 bytes hold */
 #define SIFT_BOUND_PAYLOAD	38
-#define SIFT_BOUND_BYTES	40		/* a bound as stored (core/page.h SiftChainRef.lo): the payload, zero padded */
+#define SIFT_BOUND_BYTES	40		/* a bound as stored (core/f1/page.h SiftChainRef.lo): the payload, zero padded */
 #define SIFT_BOUND_TID_MAX	((UINT64_C(1) << 48) - 1)
 
 /*

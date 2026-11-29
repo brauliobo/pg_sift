@@ -6,7 +6,7 @@
 
 #include "core/host.h"
 
-#include "core/live/live.h"
+#include "core/f1/live/live.h"
 #include "bm25/segment/segment.h"
 
 #define ALIGN4(x)		(((x) + 3) & ~(uint64) 3)

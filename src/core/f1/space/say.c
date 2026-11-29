@@ -1,5 +1,5 @@
 /*
- * core/space/say.c - the INFO lines of the cut and the shrink of the free end of an index file (VACUUM VERBOSE, the log of an autovacuum): what they report and the bytes of it, in one place;
+ * core/f1/space/say.c - the INFO lines of the cut and the shrink of the free end of an index file (VACUUM VERBOSE, the log of an autovacuum): what they report and the bytes of it, in one place;
  * the cut itself is in space.c
  */
 #include "postgres.h"

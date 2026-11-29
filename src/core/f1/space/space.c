@@ -1,6 +1,6 @@
 /*
- * core/space/space.c - giving space back to the file: the orphan sweep, the truncation of the free end and the VACUUM space step
- * that moves the segments at the end of the file down (core/store/store.h P7).
+ * core/f1/space/space.c - giving space back to the file: the orphan sweep, the truncation of the free end and the VACUUM space step
+ * that moves the segments at the end of the file down (core/f1/store/store.h P7).
  */
 #include "postgres.h"
 
@@ -329,7 +329,7 @@ online_cut_wanted(Relation rel)
  * Gives the free blocks at the end of the file back to the operating system, like VACUUM does for a
  * heap: when they are worth an exclusive lock, and only if AccessExclusiveLock on the index is free
  * right now (any scan, insert or step of the worker holds a lock on it), released as soon as the file
- * is cut (core/store/store.h P7). The caller holds the maintenance lock exclusively.
+ * is cut (core/f1/store/store.h P7). The caller holds the maintenance lock exclusively.
  */
 void
 sift_maint_truncate(Relation index, int elevel)

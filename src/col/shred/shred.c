@@ -7,6 +7,7 @@
  * The spec parser is col/shred/spec.c; the node tree they share is col/shred/int.h.
  */
 #include "core/host.h"
+#include "core/sift.h"
 
 #include <errno.h>
 #include <math.h>
@@ -17,7 +18,6 @@
 #include "col/v1/enc/enc.h"
 #include "core/hash.h"
 #include "core/limits.h"
-#include "core/page.h"
 #include "col/shred/int.h"
 
 #define IS_NUMERIC(t)	((t) >= SIFT_SHRED_INT2 && (t) <= SIFT_SHRED_FLOAT8)

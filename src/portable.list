@@ -32,7 +32,7 @@ bm25/liveness.c
 bm25/walk.c
 bm25/fielddl.c
 bm25/livestream.c
-core/live/live.c
+core/f1/live/live.c
 core/spool.c
 bm25/runs/runs.c
 bm25/runs/cuts.c
@@ -103,7 +103,9 @@ core/tidbridge.h
 bm25/kernels/kernels.h
 bm25/kernels/int.h
 bm25/wbuf.h
+core/extent.h
 core/page.h
+core/f1/page.h
 core/page_io.h
 core/xlog.h
 bm25/parallel.h
@@ -128,13 +130,13 @@ core/par/radix.h
 core/par/topk.h
 core/par/sbuf.h
 core/damage.h
-core/live/live.h
+core/f1/live/live.h
 bm25/segment/segment.h
 bm25/segment/int.h
 core/range.h
 core/span.h
 core/spool.h
-core/store/store.h
+core/f1/store/store.h
 core/varint.h
 core/visibility/visibility.h
 bm25/rank/int.h

@@ -1,5 +1,5 @@
 /*
- * core/store/dirmemo.c - the directories a backend read last (SiftDirMemo), for the statements that open an index again and again (the lookup of a key of a UNIQUE index, a search of a
+ * core/f1/store/dirmemo.c - the directories a backend read last (SiftDirMemo), for the statements that open an index again and again (the lookup of a key of a UNIQUE index, a search of a
  * small table): the directory of an index changes with its version (sift_dir_update), which a pin of block 1 shows without a lock, so a backend that finds the version it has takes its
  * copy, and neither of the pages 0 and 1 is locked by it. A directory that is chained is not kept, nor one that is out of service (sift_index_known_out): its flag is in the metapage, which the copy may
  * predate. No relcache callback: the entry is told by the file of the index (its number changes when the index is rewritten) and by its version.
@@ -12,7 +12,7 @@
 
 #include "core/cachebudget.h"
 #include "core/quarantine/quarantine.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 
 #define DIR_MEMO_SIZE	8
 

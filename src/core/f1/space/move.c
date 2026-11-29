@@ -1,5 +1,5 @@
 /*
- * core/space/move.c - the relocation step of the space step (core/space/space.c): a segment written again into the free blocks below it, and what the kind of the index does in that switch
+ * core/f1/space/move.c - the relocation step of the space step (core/f1/space/space.c): a segment written again into the free blocks below it, and what the kind of the index does in that switch
  */
 #include "postgres.h"
 #include "utils/rel.h"
@@ -7,7 +7,7 @@
 #include "core/maint/maint.h"
 #include "core/maint/int.h"
 #include "core/ops.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 
 void
 sift_space_move(Relation rel, SiftWriteTarget *wt, const void *arg)

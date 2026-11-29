@@ -80,7 +80,7 @@ qsort-in-loop	src/col/f2/compact/plan.c	1	one sort of a fresh temporary array pe
 qsort-in-loop	src/col/f2/rowbuf/cluster.c	2	one sort of a fresh temporary array per outer bucket
 qsort-in-loop	src/col/f2/cube/assemble.c	1	one sort of a fresh temporary array per outer bucket
 qsort-in-loop	src/col/f2/cube/topk.c	1	one sort of a fresh temporary array per outer bucket
-qsort-in-loop	src/core/space/space.c	1	one sort of a fresh temporary array per outer bucket
+qsort-in-loop	src/core/f1/space/space.c	1	one sort of a fresh temporary array per outer bucket
 qsort-in-loop	src/table/f2/am.c	1	one sort of the addresses of a window of the scan, the windows are disjoint: the total is N log of the window
 repalloc-additive	sqlite/auxfn_facets.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 repalloc-additive	src/agg/stream_exec.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites

@@ -10,8 +10,8 @@
 #include <sqlite3ext.h>
 
 #include "core/sift.h"
-#include "core/page.h"
-#include "core/store/store.h"
+#include "core/f1/page.h"
+#include "core/f1/store/store.h"
 #include "bm25/analyze/analyze.h"
 #include "bm25/posting/posting.h"
 #include "bm25/segment/segment.h"

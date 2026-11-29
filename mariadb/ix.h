@@ -16,7 +16,7 @@
 #include <errno.h>
 #include <pthread.h>
 
-#include "core/page.h"
+#include "core/f1/page.h"
 #include "bm25/segment/segment.h"
 #include "cfg_check.h"
 #include "engine.h"

@@ -83,7 +83,7 @@ huge	col/v1/seg/unitbuf.c	1
 huge	col/v1/seg_write/add.c	8
 huge	col/v1/seg_write/seg_write.c	13
 huge	core/filter.c	2
-huge	core/freelist/alloc.c	3
+huge	core/f1/freelist/alloc.c	3
 huge	core/host.h	1
 huge	core/sortruns.c	2
 huge	core/tidbridge.c	14

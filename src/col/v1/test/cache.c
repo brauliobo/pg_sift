@@ -17,7 +17,7 @@
 #include "col/v1/test/int.h"
 #include "core/cachebudget.h"
 #include "core/catname.h"
-#include "core/store/store.h"
+#include "core/f1/store/store.h"
 
 #ifdef SIFT_TESTING
 /*

@@ -1,6 +1,6 @@
 /*
  * col/keystore/am.c - the table access method sift_values of the relation of a scope key store (col/keystore/keystore.h)
- * A store has no rows: a scan returns none, nothing inserts, indexes and TRUNCATE are refused; its pages are written by sift (core/store/store.h).
+ * A store has no rows: a scan returns none, nothing inserts, indexes and TRUNCATE are refused; its pages are written by sift (core/f1/store/store.h).
  * Everything that a relation can still be asked (size, copy of the file, ANALYZE) is answered for an empty table, except that a rewrite
  * (VACUUM FULL, CLUSTER, ALTER TABLE ... SET TABLESPACE) copies the pages as they are, so that the block numbers of the directory stay valid.
  */
