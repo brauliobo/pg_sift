@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # SIFT_CI_SHARD=K/N: cuts the queue into the slice of this runner, prints the plan for --plan, and refuses a run with no job. Sourced by scripts/ci.sh; not a script of its own.
 # The jobs are cut by weight (weights.sh: the seconds of a lane each took in a hosted run): the heaviest job goes to the shard with the least load so far, which balances the shards to
-# within a few percent (--selftest checks it, and that the shards are the plan exactly once). Shard 1 runs the checks of the harness. Before PostgreSQL 18 the jobs that run after the
-# pool (flavor installs, serial) are all the last shard's, which starts the pool with their weight already on it, times the lanes of a hosted runner (AFTER_LANES: they run alone, every
+# within a few percent (--selftest checks it, and that the shards are the plan exactly once). Shard 1 runs the checks of the harness. The jobs that run after the
+# pool count against their shard before the pool is assigned, times the lanes of a hosted runner (AFTER_LANES: they run alone, every
 # second of theirs idles the other lanes). A shard queues its jobs heaviest first (heaviest_first): a lane that
 # takes a 6 minute job last ends the shard 6 minutes after the others.
 # The jobs that build older releases (the scripts of test/t that call build_old or scripts/old-lib-check.sh, and pg_upgrade) all go to the first shard: the workflow caches the built releases
@@ -18,13 +18,18 @@ pinned() { # ID: whether the job is one of them. Every job that compiles is the 
 # runner: in a hosted run the shard with four of them took 3568 lane seconds where its weights said 4600 and the shard with none 2082. They are spread first, to the shard with the fewest of them
 # (the lightest load breaks a tie), and the rest is cut by weight around them.
 HEAVY_JOBS='^(difftest|hardened|fuzz|release-library-regress|tap-shell-core/scaling_slope)'
-# shard_loads N POOL: SHARD_OF[job] (0-based shard of the pool) and LOAD[k] for the jobs of the pool, heaviest first, ties in queue order
+# shard_loads N: SHARD_OF[job] (0-based shard) and LOAD[k], placing exclusive jobs before balancing the pool
 declare -A SHARD_OF
 shard_loads() {
-	local pool=$1 line id k i
+	local pool=$1 line id k i placement
 	SHARD_OF=() LOAD=()
 	for (( k = 0; k < pool; k++ )); do LOAD[k]=0; done
-	for id in "${J_ID[@]}"; do [[ -v J_AFTER[$id] ]] && { weight_of "$id"; LOAD[pool - 1]=$(( LOAD[pool - 1] + WEIGHT * AFTER_LANES )); }; done
+	for id in "${J_ID[@]}"; do
+		[[ -v J_AFTER[$id] ]] || continue
+		placement=${J_AFTER[$id]} k=$(( pool - 1 ))
+		[[ $placement != */"$pool" ]] || k=$(( ${placement%/*} - 1 ))
+		weight_of "$id"; SHARD_OF[$id]=$k LOAD[k]=$(( LOAD[k] + WEIGHT * AFTER_LANES ))
+	done
 	for id in "${J_ID[@]}"; do [[ -v J_AFTER[$id] ]] || ! pinned "$id" || { weight_of "$id"; SHARD_OF[$id]=0 LOAD[0]=$(( LOAD[0] + WEIGHT )); }; done
 	local -a NHEAVY=()
 	for (( k = 0; k < pool; k++ )); do NHEAVY[k]=0; done
@@ -50,7 +55,8 @@ if [[ -n $PLAN && ${SIFT_CI_SHARD:-} =~ ^all/([0-9]+)$ ]]; then
 	NSHARDS=${BASH_REMATCH[1]}
 	shard_loads "$NSHARDS"
 	for id in "${J_ID[@]}"; do
-		if [[ -v J_AFTER[$id] ]]; then k=$NSHARDS where=after; else k=$(( SHARD_OF[$id] + 1 )) where=pool; fi
+		where=pool; [[ -v J_AFTER[$id] ]] && where=after
+		k=$(( SHARD_OF[$id] + 1 ))
 		echo "$k $id ${J_SUITE[$id]} $where ${J_CMD[$id]}"
 	done
 	exit 0
@@ -60,8 +66,7 @@ if [[ ${SIFT_CI_SHARD:-} =~ ^([0-9]+)/([0-9]+)$ ]]; then
 	SHARD=${BASH_REMATCH[1]} NSHARDS=${BASH_REMATCH[2]} KEEP_IDS=() SUITES=()
 	(( NSHARDS > 1 )) && shard_loads "$NSHARDS"
 	for id in "${J_ID[@]}"; do
-		if [[ -v J_AFTER[$id] ]]; then (( NSHARDS > 1 && SHARD == NSHARDS )) || (( NSHARDS == 1 )) || continue
-		else (( NSHARDS == 1 || SHARD_OF[$id] == SHARD - 1 )) || continue; fi
+		(( NSHARDS == 1 || SHARD_OF[$id] == SHARD - 1 )) || continue
 		KEEP_IDS+=("$id")
 		[[ " ${SUITES[*]-} " == *" ${J_SUITE[$id]} "* ]] || SUITES+=("${J_SUITE[$id]}")
 	done

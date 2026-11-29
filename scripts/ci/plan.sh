@@ -26,7 +26,7 @@ fast_gate_jobs() {
 	job compat-f1-fast-gate fast-gate 0 "$S/fast-gate.sh" --format f1
 	if [[ -n ${SIFT_CI_ASSERT:-} || ${SIFT_CI_JOBS:-} == *assert* ]] && kept fast-gate-assert; then
 		queue fast-gate-assert fast-gate 0 "$S/fast-gate.sh" --format f2 --assert
-		J_AFTER['fast-gate-assert']=1
+		J_AFTER['fast-gate-assert']=last
 	fi
 }
 # the black-box canaries of scripts/perf/gate.py on the staged release library, a job for each area of scripts/areas.tsv (a change runs the jobs of the areas it is mapped to, the
@@ -120,11 +120,13 @@ job soak soak 1 "$S/soak.sh" --duration 15 --rows 20000 --rate 400 --clients 2 -
 job soak-col soak-col 1 "$S/colsoak.sh" --duration 18 --clients 6
 tap_perl $(named $SLOW_PERL)
 tap_shell $(named $SLOW_SHELL)
+# The viability gate measures wall-clock scaling with two database lanes of its own.
+[[ ! -v 'J_SUITE[tap-shell-agg/viability_gate]' ]] || J_AFTER['tap-shell-agg/viability_gate']=3/4
 installcheck $(named $SLOW_REGRESS)
 tap_perl $(rest t .pl $SLOW_PERL)
 # The OLTP latency comparison needs the runner to itself while pgbench samples the tails.
 tap_shell col/auto_merge/oltp_isolation
-[[ ! -v J_SUITE[tap-shell-col/auto_merge/oltp_isolation] ]] || J_AFTER[tap-shell-col/auto_merge/oltp_isolation]=1
+[[ ! -v 'J_SUITE[tap-shell-col/auto_merge/oltp_isolation]' ]] || J_AFTER['tap-shell-col/auto_merge/oltp_isolation']=last
 # the scaling gate (a build of the 8-page flavour of the library and 50 s of timings) is a job of the quick tier only when the run was asked for it by the diff: scripts/areas.tsv names its files
 if [[ -n ${SIFT_CI_AFFECTED:-} && tap-shell-core/scaling_slope =~ $SIFT_CI_AFFECTED ]]; then tap_shell $(rest t .sh $SLOW_SHELL mem/slope mem/slope_legacy fault/matrix fault/matrix_standby); else tap_shell $(rest t .sh $SLOW_SHELL mem/slope mem/slope_legacy fault/matrix fault/matrix_standby core/scaling_slope); fi
 slope_shards
