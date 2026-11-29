@@ -536,6 +536,7 @@ grouped_batch(SiftV6Group *g, V6Set *set, const SiftBatchSel *bs, SiftVec *const
 			memcpy(saved, g->sel, n * sizeof(uint16));
 			for (uint16 off = 0; off < n;)
 			{
+				const uint64 arena_cap = g->tx.cap;
 				uint16		chunk = 0;
 				uint64		bytes = 0;
 
@@ -552,7 +553,7 @@ grouped_batch(SiftV6Group *g, V6Set *set, const SiftBatchSel *bs, SiftVec *const
 				grouped_slice(g, set, chunk, keyvec, argvec);
 				off += chunk;
 				if (off < n)
-					v6g_rows_if_over(g);
+					v6g_rows_if_over(g, arena_cap);
 			}
 			return;
 		}
@@ -582,6 +583,7 @@ sift_v6_group_add_rows(SiftV6Group *g, uint64 n)
 void
 v6g_update_set(SiftV6Group *g, int only, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
 {
+	const uint64 arena_cap = g->tx.cap;
 	MemoryContext old;
 
 	if (bs->n_active == 0)
@@ -605,7 +607,7 @@ v6g_update_set(SiftV6Group *g, int only, const SiftBatchSel *bs, SiftVec *const 
 		}
 		else
 			grouped_batch(g, &g->set[s], bs, keyvec, argvec);
-	v6g_rows_if_over(g);
+	v6g_rows_if_over(g, arena_cap);
 	MemoryContextSwitchTo(old);
 }
 

@@ -615,18 +615,23 @@ v6g_spill_if_over(SiftV6Group *g)
 	v6g_spill_all(g);
 }
 
-/* After a batch of rows: a table of slots that is over its memory sends the rows of the groups it has no room for away, in place of the records of its groups */
 void
-v6g_rows_if_over(SiftV6Group *g)
+v6g_rows_if_over(SiftV6Group *g, uint64 arena_cap)
 {
-	const uint64 lim = g->budget == UINT64_MAX ? UINT64_MAX : g->budget - g->dist_budget;
+	const uint64 lim = g->budget - g->dist_budget;
+	uint64		bytes,
+				growth;
 
 	if (g->frozen)
 	{
 		v6g_rows_spill_if_grown(g);
 		v6g_mem_check(g, false);
+		return;
 	}
-	else if (over_budget(g) && v6g_rows_cheaper(g) && !arena_full(g) && v6g_group_bytes(g) <= lim + lim / 2)
+	bytes = v6g_group_bytes(g);
+	growth = g->tx.cap - Min(g->tx.cap, arena_cap);
+	/* Freezing stops new groups; an overage from growing values needs a state spill. */
+	if (bytes - growth > lim && bytes <= lim + lim / 2 && !arena_full(g) && v6g_rows_cheaper(g))
 		v6g_freeze(g);
 	else
 		v6g_spill_if_over(g);

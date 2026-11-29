@@ -300,7 +300,7 @@ extern void v6g_merge_acc(SiftV6Group *g, const SiftV6Agg *a, V6Acc *d, const V6
 
 /* the budget the tables of the groups may take: what the distinct sets do not */
 extern void v6g_spill_if_over(SiftV6Group *g);
-extern void v6g_rows_if_over(SiftV6Group *g);
+extern void v6g_rows_if_over(SiftV6Group *g, uint64 arena_cap);
 /* Every group table of the state to its spill, now, and the values its groups pointed to given back (no batch is in hand) */
 extern void v6g_spill_all(SiftV6Group *g);
 /* The same with those values kept, for the batch in hand that still holds their codes */
