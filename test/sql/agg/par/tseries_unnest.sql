@@ -9,22 +9,7 @@ SET jit = off;
 SET work_mem = '256MB';
 SET sift.test_create_format1 = off;
 SET sift.agg_force = on;
-\ir test/common/sql/agg/base.sql
-
-CREATE FUNCTION node_of(q text) RETURNS bool LANGUAGE plpgsql AS $$
-DECLARE l text;
-BEGIN
-	PERFORM set_config('sift.enable_agg', 'on', true);
-	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAgg%' THEN RETURN true; END IF;
-	END LOOP;
-	RETURN false;
-END $$;
-CREATE FUNCTION check_par(name text, q text) RETURNS TABLE (label text, same bool, node bool, nonempty bool) LANGUAGE plpgsql AS $$
-DECLARE a text := runq(q, true); b text := runq(q, false);
-BEGIN
-	RETURN QUERY SELECT name, a = b, node_of(q), b <> '[]' AND b NOT LIKE 'ERR%';
-END $$;
+\ir test/common/sql/agg/parallel.sql
 
 -- ---- a time series with many groups ----
 CREATE TABLE hc_t (id int, ts timestamptz, dev int, site int, v int, w smallint) WITH (autovacuum_enabled = false);
@@ -89,6 +74,6 @@ SELECT * FROM check_par('count of the element, NULL elements', $q$ SELECT f.grp,
 SELECT * FROM check_par('count of the element, left', $q$ SELECT n, count(*), count(n), count(f.qty) FROM un2_t f LEFT JOIN LATERAL unnest(f.nums) AS u(n) ON true GROUP BY 1 $q$);
 SELECT * FROM check_par('count of the text element, NULL elements', $q$ SELECT f.grp, count(*), count(t) FROM un2_t f CROSS JOIN LATERAL unnest(f.tags) AS u(t) GROUP BY 1 $q$);
 SELECT * FROM check_par('a group for every row and element', $q$ SELECT f.id, t, count(*) FROM un2_t f CROSS JOIN LATERAL unnest(f.tags) AS u(t) WHERE f.id <= 20000 GROUP BY 1, 2 $q$);
-DROP FUNCTION check_par(text, text), node_of(text), outcome(text, bool), runs_in_scan(text), pushed(text), runq(text, bool);
+DROP FUNCTION check_par(text, text), par_rows(text, bool);
 DROP TABLE hc_t, hd_t, un2_t;
 DROP EXTENSION pg_sift;
