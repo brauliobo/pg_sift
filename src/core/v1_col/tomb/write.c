@@ -84,7 +84,11 @@ sift_tomb_edit(const SiftTombAppend *append, const SiftTomb *ents, SiftPageEdit 
 	memcpy(&SIFT_TOMB_ENTS(tp)[SIFT_TOMB_PAGE(tp)->nent], ents, append->count * sizeof(SiftTomb));
 	SIFT_TOMB_PAGE(tp)->nent += append->count;
 	SiftPageSetUsed(tp, SIFT_TOMB_PAGE_INIT + SIFT_TOMB_PAGE(tp)->nent * sizeof(SiftTomb));
+#ifdef PG_HAVE_8BYTE_SINGLE_COPY_ATOMICITY
+	__atomic_store_n(&SIFT_TOMB_HDR(ed[0].page)->nentries, SIFT_TOMB_HDR(ed[0].page)->nentries + append->count, __ATOMIC_RELEASE);
+#else
 	SIFT_TOMB_HDR(ed[0].page)->nentries += append->count;
+#endif
 }
 
 static void

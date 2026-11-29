@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 4
-[[ -n ${SIFT_TESTING:-} ]] || { skip 4 "needs Format 1 table creation"; finish; }
+plan 7
+[[ -n ${SIFT_TESTING:-} ]] || { skip 7 "needs Format 1 table creation"; finish; }
 node_init uw 1 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = on
@@ -37,4 +37,18 @@ node_start uw || bail "recovery failed"
 check "the primary key finds the replacement after replay" \
 	test "$(sql uw "SET enable_seqscan = off" "SELECT v FROM hot WHERE id = 1")" = 11
 check "the recovered table has exactly one visible version" test "$(sql uw "SELECT count(*) FROM hot")" = 1
+
+sess_open uw reader
+reader="$(dir uw)/reader.out"
+sess_say reader "SET enable_seqscan = off; BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT 'before ' || v FROM hot WHERE id = 1;"
+wait_for "grep -q '^before 11$' '$reader'" 30 || bail "reader did not prime the tombstone cache"
+sql uw "DO \$\$ BEGIN FOR i IN 1..300 LOOP UPDATE hot SET v = v + 1 WHERE id = 1; END LOOP; END \$\$" >/dev/null ||
+	bail "updates did not cross a tombstone page"
+sess_say reader "SELECT 'same snapshot ' || v FROM hot WHERE id = 1; COMMIT; SELECT 'new snapshot ' || v FROM hot WHERE id = 1;"
+check "the cached reader keeps the old version for the repeatable snapshot" wait_for "grep -q '^same snapshot 11$' '$reader'" 30
+check "the next snapshot follows the cached tail across page growth" wait_for "grep -q '^new snapshot 311$' '$reader'" 30
+sql uw "VACUUM hot" >/dev/null || bail "vacuum failed"
+sess_say reader "SELECT 'rewritten ' || v FROM hot WHERE id = 1;"
+check "the cached reader follows the rewritten log" wait_for "grep -q '^rewritten 311$' '$reader'" 30
+sess_close reader
 finish
