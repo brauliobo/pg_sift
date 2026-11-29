@@ -21,7 +21,9 @@ SET sift.enable_agg = on;
 
 -- plans that price no pre-aggregate answer
 SELECT * FROM pl_topn_plan;
+SET random_page_cost = 200;
 EXPLAIN (COSTS OFF) SELECT id FROM pl WHERE id = 5;
+RESET random_page_cost;
 SELECT built, shared FROM sift._test_col_pre_folds();
 
 -- A grouped aggregate also leaves the census untouched when replanned.

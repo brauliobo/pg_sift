@@ -29,6 +29,7 @@
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
+#include "utils/selfuncs.h"
 
 #include "agg/agg.h"
 #include "agg/cost/card.h"
@@ -765,13 +766,31 @@ scan_price(ScopePlan *p, RelOptInfo *input_rel, double groups, Path *path, List 
 						 makeFloat(psprintf("%.17g", clamp_row_est(p->pairs->rows))));
 }
 
+static double
+summary_groups(const ScopePlan *p)
+{
+	double		keys = 1.0;
+
+	if (p->spec.by_key && !p->spec.key_given)
+		foreach_node(SortGroupClause, group, p->root->processed_groupClause)
+		{
+			Node	   *expr = get_sortgroupclause_expr(group, p->root->parse->targetList);
+
+			if (sift_v6_scope_key_var(p, expr))
+				keys = estimate_num_groups(p->root, list_make1(expr), p->pairs->rows, NULL, NULL);
+		}
+	else if (p->spec.by_key && p->spec.key_array)
+		keys = 10.0;
+	return clamp_row_est(keys * (p->spec.by_month ? 24 : 1));
+}
+
 static void
 add_scope_path(ScopePlan *p, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra)
 {
 	CustomPath *cp = makeNode(CustomPath);
 	List	   *prices = NIL;
 	const double groups = p->spec.scan ? (p->v6.nkeys == 0 ? 1.0 : clamp_row_est(Min(p->fact->rows, 1000.0))) :
-		clamp_row_est((!p->spec.by_key || (p->spec.key_given && !p->spec.key_array) ? 1.0 : p->spec.key_given ? 10.0 : Min(p->pairs->tuples, 1000.0)) * (p->spec.by_month ? 24 : 1));
+		summary_groups(p);
 
 	cp->path.pathtype = T_CustomScan;
 	cp->path.parent = out;

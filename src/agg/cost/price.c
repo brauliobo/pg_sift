@@ -644,6 +644,15 @@ scan_bytes(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, AttrNumbe
 	b->f_prune = f_prune(root, rel, ix, b->view, b->granules, lead, rel->baserestrictinfo);
 }
 
+static void
+price_addresses(ScanBytes *b, const IndexOptInfo *ix)
+{
+	const double addr = ix != NULL ? sift_v6_index_addr_frac(ix->indexoid) : 0.0;
+
+	b->filter_row += addr * sizeof(ItemPointerData);
+	b->filter_io_row += addr * b->io_col_row;
+}
+
 static SiftCostInputs
 scan_inputs(const ScanBytes *b)
 {
@@ -843,7 +852,7 @@ sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, co
 			   *measure,
 			   *keys = spec_keys(spec);
 	const Cost	derive_row = pg_derive_cost(root, spec, &read);
-	const double addr = sift_v6_index_addr_frac(ix->indexoid), *keep;
+	const double *keep;
 	double		answered;
 	scan_bytes(root, rel, ix, sift_v6_lead_heap_att(ix), &b);
 	keep = sift_v6_card_undecided(root, rel, ix, b.view);
@@ -859,11 +868,12 @@ sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, co
 		b.f_prune *= 1.0 - answered;
 		b.surv = Max(b.surv * (1.0 - answered), 1.0);
 	}
-	b.filter_row = filter_bytes(b.view, filter, read, ix, true, rel, keys, false, SIFT_WORD_BYTES, keep) + leaves_bytes(b.view, filter_leaves, false, SIFT_WORD_BYTES) + addr * sizeof(ItemPointerData);
+	b.filter_row = filter_bytes(b.view, filter, read, ix, true, rel, keys, false, SIFT_WORD_BYTES, keep) + leaves_bytes(b.view, filter_leaves, false, SIFT_WORD_BYTES);
 	measure = bms_difference(read, filter);
 	b.measure_row = cols_bytes(b.view, measure, ix, true, rel, keys, false, SIFT_WORD_BYTES) + leaves_bytes(b.view, measure_leaves, false, SIFT_WORD_BYTES);
-	b.filter_io_row = filter_bytes(b.view, filter, read, ix, true, NULL, NULL, true, b.io_col_row, keep) + leaves_bytes(b.view, filter_leaves, true, b.io_col_row) + addr * b.io_col_row;
+	b.filter_io_row = filter_bytes(b.view, filter, read, ix, true, NULL, NULL, true, b.io_col_row, keep) + leaves_bytes(b.view, filter_leaves, true, b.io_col_row);
 	b.measure_io_row = cols_bytes(b.view, measure, ix, true, NULL, NULL, true, b.io_col_row) + leaves_bytes(b.view, measure_leaves, true, b.io_col_row);
+	price_addresses(&b, ix);
 	price.in = scan_inputs(&b);
 	price.in.n_groups = Max(groups, 1.0);
 	price.in.qual_row = pg_qual_cost(root, ix, spec->vqual) + in_lists_cost(b.view, ix, true, spec->indexqual) +
@@ -904,6 +914,7 @@ sift_v6_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, A
 	b.measure_row = cols_bytes(b.view, measure, ix, false, rel, measure, false, SIFT_WORD_BYTES);
 	b.filter_io_row = filter_bytes(b.view, filter, read, ix, false, NULL, NULL, true, b.io_col_row, keep);
 	b.measure_io_row = cols_bytes(b.view, measure, ix, false, NULL, NULL, true, b.io_col_row);
+	price_addresses(&b, ix);
 	in = scan_inputs(&b);
 	in.qual_row = in_lists_cost(b.view, ix, false, rel->baserestrictinfo) + arrays_intern_ops(root, rel, ix, bms_union(filter, measure), false) * cpu_operator_cost;
 	*open = open_cost(scan_parts(&b));

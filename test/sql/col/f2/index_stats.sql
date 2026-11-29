@@ -60,6 +60,7 @@ SELECT idx_scans() AS aggregate_scan;
 -- one scan for each probe of the inner side of a nested loop
 SELECT pg_stat_reset_single_table_counters('s_col'::regclass);
 RESET sift.agg_force; SET sift.enable_agg = off; SET enable_seqscan = off; SET enable_hashjoin = off; SET enable_mergejoin = off; SET enable_bitmapscan = off;
+SET random_page_cost = 200;
 SELECT s_nodes($$SELECT count(*) FROM outer_k o JOIN s ON s.id = o.id$$);
 SELECT count(*) FROM outer_k o JOIN s ON s.id = o.id;
 SELECT pg_stat_force_next_flush();

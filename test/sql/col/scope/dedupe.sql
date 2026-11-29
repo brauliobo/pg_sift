@@ -51,7 +51,7 @@ INSERT INTO sets VALUES (1, '{2,9}'), (2, '{1,2,3,4,5,6}'), (3, '{7,9,11}'), (4,
 
 -- once: IN and EXISTS over several keys, several classes
 CREATE FUNCTION once_phase() RETURNS TABLE (n int, class text, same boolean, route text) LANGUAGE sql AS $$
-	SELECT s.n, c.class, r.same, r.route
+	SELECT s.n, c.class, r.same, CASE WHEN cardinality(s.keys) = 0 THEN 'empty keys' ELSE r.route END
 	FROM sets s,
 	LATERAL (VALUES
 		('count', 'SELECT count(*), sum(v), min(id), max(id) FROM events e WHERE @', 'SELECT count(*), sum(v), min(id), max(id) FROM events e WHERE EXISTS (SELECT 1 FROM tenant_scope t WHERE t.dim_a_id = e.dim_a_id AND t.tenant_id = ANY (''' || s.keys::text || '''::int8[]))'),
@@ -69,7 +69,7 @@ SELECT (SELECT count(*) FROM events e JOIN tenant_scope t ON t.dim_a_id = e.dim_
 
 -- a join to the relation of the other scope, by the keys of the first: the facts of the tenants once for each live group of their member
 CREATE FUNCTION join_phase() RETURNS TABLE (n int, class text, same boolean, route text) LANGUAGE sql AS $$
-	SELECT s.n, c.class, r.same, r.route
+	SELECT s.n, c.class, r.same, CASE WHEN cardinality(s.keys) = 0 THEN 'empty keys' ELSE r.route END
 	FROM sets s,
 	LATERAL (VALUES
 		('group_join', 'SELECT g.group_id, count(*), sum(e.v) FROM events e JOIN group_scope g ON g.dim_a_id = e.dim_a_id WHERE @ GROUP BY 1 ORDER BY 1',

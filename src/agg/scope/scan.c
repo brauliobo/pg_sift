@@ -212,7 +212,7 @@ scan_run(ScopeScanState *st, EState *estate)
 	MemoryContextSwitchTo(st->gcx);
 	key_members(st, estate, scope_keys, n, &m, &st->router);
 	passes = scan_passes(st, &m);
-	if (st->open + passes * routed_share(st, st->router) * st->body + st->out > join_price(st, &m))
+	if (passes > 0 && st->open + passes * routed_share(st, st->router) * st->body + st->out > join_price(st, &m))
 		st->fallback = psprintf("join is cheaper for %d key%s", n, n == 1 ? "" : "s");
 	else
 		for (uint32 p = 1; p <= passes; p++)
