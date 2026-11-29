@@ -272,10 +272,8 @@ fetch_scan(Relation rel, SiftTblRel *st, uint32 sb)
 		pick = fetch_fit(c, true);
 		if (c->fetch[pick])
 			fetch_drop(c, pick);
-		c->fetch[pick] = sift_tbl_gscan_begin(rel, RelationGetDescr(rel), st, st->dir, NULL);
-		c->fetch[pick]->park_fill = true;
+		c->fetch[pick] = sift_tbl_gscan_begin(rel, RelationGetDescr(rel), st, st->dir, NULL, sb);
 		c->fetch[pick]->cached = true;
-		c->fetch[pick]->point = true;
 		c->fetch_version = st->dir->version;
 		c->fetch_xmin = TransactionXmin;
 		MemoryContextSwitchTo(old);

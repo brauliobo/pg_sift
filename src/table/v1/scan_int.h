@@ -113,7 +113,7 @@ static inline SiftTblGroupScan *
 scan_gscan(SiftTblScan *s, Snapshot snapshot)
 {
 	MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(s));
-	SiftTblGroupScan *g = sift_tbl_gscan_begin(s->base.rs_rd, s->desc, s->st, s->dir, snapshot);
+	SiftTblGroupScan *g = sift_tbl_gscan_begin(s->base.rs_rd, s->desc, s->st, s->dir, snapshot, PG_UINT32_MAX);
 
 	MemoryContextSwitchTo(old);
 	sift_tbl_gscan_want(g, s->want);

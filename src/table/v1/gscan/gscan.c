@@ -40,21 +40,46 @@ vis_filter_page(void *arg, BlockNumber blk, uint64 *offmask)
 	return sift_tbl_filter_page_vers(v->rel, &v->ss, blk, offmask, false);
 }
 
+static bool
+point_segment(const SiftSegEntry *seg, uint32 sb)
+{
+	return seg->kind == SIFT_SEG_IMMUTABLE && seg->sb_lo <= sb && seg->sb_hi >= sb;
+}
+
+static SiftDirSnapshot *
+point_dir(const SiftDirSnapshot *dir, uint32 sb)
+{
+	int			n = 0;
+	SiftDirSnapshot *own;
+
+	for (int i = 0; i < dir->nsegs; i++)
+		n += point_segment(&dir->segs[i], sb);
+	own = sift_dir_alloc(n);
+	own->meta = dir->meta;
+	own->version = dir->version;
+	for (int i = 0; i < dir->nsegs; i++)
+		if (point_segment(&dir->segs[i], sb))
+			own->segs[own->nsegs++] = dir->segs[i];
+	return own;
+}
+
 SiftTblGroupScan *
-sift_tbl_gscan_begin(Relation rel, TupleDesc desc, SiftTblRel *st, const SiftDirSnapshot *dir, Snapshot snapshot)
+sift_tbl_gscan_begin(Relation rel, TupleDesc desc, SiftTblRel *st, const SiftDirSnapshot *dir, Snapshot snapshot, uint32 fetch_sb)
 {
 	MemoryContext cxt = AllocSetContextCreate(CurrentMemoryContext, "sift_table group scan", ALLOCSET_DEFAULT_SIZES);
 	MemoryContext old = MemoryContextSwitchTo(cxt);
-	SiftDirSnapshot *own = sift_dir_copy(dir);	/* the sources read it while the scan lives: a fetch scan outlives the directory of the table it was begun on */
+	bool		point = fetch_sb != PG_UINT32_MAX;
+	SiftDirSnapshot *own = point ? point_dir(dir, fetch_sb) : sift_dir_copy(dir);
 	SiftTblGroupScan *g = palloc0(sizeof(SiftTblGroupScan));
 	VisArg	   *va = palloc(sizeof(VisArg));
 	SiftColVisibility vis = {vis_sb_mask, vis_filter_page, NULL, va};
-	const SiftColSchema **schemas = palloc0(Max(dir->nsegs, 1) * sizeof(SiftColSchema *));
-	const SiftColSchema **layouts = palloc0(Max(dir->nsegs, 1) * sizeof(SiftColSchema *));
+	const SiftColSchema **schemas = palloc0(Max(own->nsegs, 1) * sizeof(SiftColSchema *));
+	const SiftColSchema **layouts = palloc0(Max(own->nsegs, 1) * sizeof(SiftColSchema *));
 	int			nschemas = 0;
+	int			ncols = 0;
 	uint32		sbs = SIFT_TBL_NEXT_VBLOCK(&dir->meta) / SIFT_SB_PAGES + 1;
 
-	g->vers = sift_tbl_vers_build(rel, st, dir, cxt);
+	g->vers = sift_tbl_vers_build(rel, st, own, cxt);
 	*va = (VisArg) {rel, {.st = st,.vers = g->vers,.snapshot = snapshot}};
 	g->snapshot = snapshot;
 	g->rel = rel;
@@ -62,30 +87,34 @@ sift_tbl_gscan_begin(Relation rel, TupleDesc desc, SiftTblRel *st, const SiftDir
 	g->desc = desc;
 	g->cxt = cxt;
 	g->rowcxt = AllocSetContextCreate(cxt, "sift_table group row", ALLOCSET_SMALL_SIZES);
-	g->unitcxt = AllocSetContextCreate(cxt, "sift_table group unit", ALLOCSET_DEFAULT_SIZES);
-	g->wincxt = sift_mem_allocset_create(cxt, "sift_table group window");
-	g->win_rows = Min(Max(WIN_MIN_ROWS, sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1) / WIN_SHARE / WIN_ROW_BYTES / desc->natts),
+	g->unitcxt = point ? AllocSetContextCreate(cxt, "sift_table group unit", ALLOCSET_SMALL_SIZES) :
+		AllocSetContextCreate(cxt, "sift_table group unit", ALLOCSET_DEFAULT_SIZES);
+	g->wincxt = point ? AllocSetContextCreate(cxt, "sift_table group window", ALLOCSET_SMALL_SIZES) :
+		sift_mem_allocset_create(cxt, "sift_table group window");
+	g->point = point;
+	g->win_rows = point ? WIN_MIN_ROWS : Min(Max(WIN_MIN_ROWS, sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1) / WIN_SHARE / WIN_ROW_BYTES / desc->natts),
 						 SIFT_COL_UNIT_MAX_ROWS) & ~63u;
 	g->values = palloc(g->desc->natts * sizeof(Datum));
 	g->isnull = palloc(g->desc->natts * sizeof(bool));
-	g->vec = palloc(SIFT_COL_MAX_COLS * sizeof(SiftColVec));
-	g->vwin = palloc0(SIFT_COL_MAX_COLS * sizeof(bool));
 	g->cache_sb = PG_UINT32_MAX;
 	g->rd_unit = -1;
 	g->uidx = -1;
-	for (int i = 0; i < dir->nsegs; i++)
+	for (int i = 0; i < own->nsegs; i++)
 	{
 		const SiftColSchema *schema;
 		int			k;
 
-		if (dir->segs[i].kind != SIFT_SEG_IMMUTABLE)
+		if (own->segs[i].kind != SIFT_SEG_IMMUTABLE)
 			continue;
-		schema = layouts[i] = schema_of(rel, st, &dir->segs[i]);
+		schema = layouts[i] = schema_of(rel, st, &own->segs[i]);
 		for (k = 0; k < nschemas && schemas[k] != schema; k++)
 			;
 		if (k == nschemas)
 			schemas[nschemas++] = schema;
+		ncols = Max(ncols, schema->ncols);
 	}
+	g->vec = palloc(Max(ncols, 1) * sizeof(SiftColVec));
+	g->vwin = palloc0(Max(ncols, 1) * sizeof(bool));
 	g->s = palloc0(Max(nschemas, 1) * sizeof(GroupSrc));
 	for (int k = 0; k < nschemas; k++)
 	{

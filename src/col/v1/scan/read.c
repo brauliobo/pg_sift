@@ -379,6 +379,7 @@ sift_col_read_rows(const SiftColUnit *unit, int col, uint32 lo, uint32 m, SiftCo
 		read_strs_inplace(unit, col, idx, m, vec);
 	else
 		sift_col_read_idx(unit, col, idx, m, vec);
+	pfree(idx);
 	cu->out = NULL;
 	MemoryContextSwitchTo(old);
 }

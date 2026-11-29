@@ -106,6 +106,16 @@ SELECT * FROM checks();
 RESET enable_bitmapscan;
 RESET enable_seqscan;
 RESET sift.test_col_rel_inval;
+PREPARE cached_total AS SELECT sum(v) FROM pc;
+EXECUTE cached_total \gset before_
+SELECT count(*) AS cached_leaves FROM pg_backend_memory_contexts WHERE name = 'sift cache leaf statistics' \gset
+REINDEX INDEX CONCURRENTLY pc_col;
+EXECUTE cached_total \gset after_
+SELECT :cached_leaves > 0 AND count(*) = :cached_leaves AS leaf_cache_stable, :after_sum = :before_sum AS prepared_total_matches
+FROM pg_backend_memory_contexts WHERE name = 'sift cache leaf statistics' \gset
+\echo leaf_cache_stable=:leaf_cache_stable prepared_total_matches=:prepared_total_matches
+leaf_cache_stable=t prepared_total_matches=t
+DEALLOCATE cached_total;
 RESET sift.test_create_format1;
 DROP TABLE ph, pc;
 DROP FUNCTION checks(), same(text, text);
