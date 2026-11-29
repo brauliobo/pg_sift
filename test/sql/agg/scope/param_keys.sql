@@ -144,17 +144,18 @@ SELECT f.name, m.mode, plan_of(f, m.mode) AS plan, same_rows(f, m.mode) AS same_
 FROM pforms f, (VALUES ('force_generic_plan'), ('force_custom_plan')) m(mode) ORDER BY f.name COLLATE "C", m.mode;
 RESET plan_cache_mode;
 
--- the reason of each near miss, as the planning says it
+-- the scope refusal for each near miss
 CREATE FUNCTION miss_run(f pforms) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE why text;
 BEGIN
-	RAISE NOTICE '%', f.name;
-	RETURN plan_of(f, 'force_generic_plan');
+	DEALLOCATE ALL;
+	EXECUTE prepared(f, 'q');
+	SELECT substring(reason FROM 'the join runs as written \((.*)\)$') INTO STRICT why
+	FROM sift.explain_why(called(f, 'q')) WHERE arm = 'scope' AND slug = 'scope' AND NOT used;
+	DEALLOCATE ALL;
+	RETURN why;
 END $$;
-SET client_min_messages = notice;
-SET sift.explain_refusals = on;
-SELECT name, miss_run(f) AS plan FROM pforms f WHERE name LIKE 'miss:%' ORDER BY name COLLATE "C";
-RESET sift.explain_refusals;
-SET client_min_messages = warning;
+SELECT name, miss_run(f) AS reason FROM pforms f WHERE name LIKE 'miss:%' ORDER BY name COLLATE "C";
 DROP FUNCTION miss_run(pforms);
 
 -- a statement run with the arguments given: the keys of the run and how it read them

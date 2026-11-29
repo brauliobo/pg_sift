@@ -178,7 +178,7 @@ allvis_frac(Relation rel, bool is_table)
 	return frac;
 }
 
-/* The share of the rows in partitions with dead rows, pending deletes or column deltas: a scan of their parts decodes the address of each row to know which are gone or changed */
+/* Pending deletes and column deltas use addresses. Folded deletion vectors use row positions. */
 static double
 addr_frac(const SiftPlanSnapshot *plan)
 {
@@ -190,7 +190,7 @@ addr_frac(const SiftPlanSnapshot *plan)
 		const SiftPartitionEntry *e = &plan->partitions[i];
 
 		rows += e->total_rows;
-		if (e->total_dead > 0 || e->pend_del_blk != InvalidBlockNumber || (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA))
+		if (e->pend_del_blk != InvalidBlockNumber || (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA))
 			hit += e->total_rows;
 	}
 	return rows > 0 ? hit / rows : 0.0;

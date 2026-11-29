@@ -26,6 +26,7 @@ SELECT * FROM pl_topn_plan;
  t
 (1 row)
 
+SET random_page_cost = 200;
 EXPLAIN (COSTS OFF) SELECT id FROM pl WHERE id = 5;
              QUERY PLAN             
 ------------------------------------
@@ -33,6 +34,7 @@ EXPLAIN (COSTS OFF) SELECT id FROM pl WHERE id = 5;
    Index Cond: (id = 5)
 (2 rows)
 
+RESET random_page_cost;
 SELECT built, shared FROM sift._test_col_pre_folds();
  built | shared 
 -------+--------

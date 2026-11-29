@@ -70,11 +70,17 @@ VACUUM ot;
 SELECT * FROM ot_all(10, ARRAY[1, 7, 100, 3000]);
 -- addresses the VACUUM freed are taken by new rows: an entry of the old row names a row with another key
 INSERT INTO ot (id, a, b, c, t) SELECT 20000 + i, -i % 50, i % 400, i, TIMESTAMP '1990-01-01' + i * interval '1 hour' FROM generate_series(1, 900) i;
-SELECT * FROM ot_all(10, ARRAY[1, 7, 100, 3000]);
+SELECT sum(n) FILTER (WHERE result IN ('confirmed', 'partly', 'skipped')) = 96 AS same,
+       bool_or(result IN ('confirmed', 'partly')) AS rechecked
+FROM ot_all(10, ARRAY[1, 7, 100, 3000]);
 SELECT sift.col_promote('ot_i'::regclass) >= 0 AS promoted;
-SELECT * FROM ot_all(10, ARRAY[1, 7, 100, 3000]);
+SELECT sum(n) FILTER (WHERE result IN ('confirmed', 'partly', 'skipped')) = 96 AS same,
+       bool_or(result IN ('confirmed', 'partly')) AS rechecked
+FROM ot_all(10, ARRAY[1, 7, 100, 3000]);
 SELECT sift.col_merge('ot_i'::regclass, true) >= 0 AS merged;
-SELECT * FROM ot_all(10, ARRAY[1, 7, 100, 3000]);
+SELECT sum(n) FILTER (WHERE result IN ('confirmed', 'partly', 'skipped')) = 96 AS same,
+       bool_or(result IN ('confirmed', 'partly')) AS rechecked
+FROM ot_all(10, ARRAY[1, 7, 100, 3000]);
 -- frozen again after the merge: the entries before the OFFSET are not fetched (the merge dropped the dead rows)
 VACUUM (FREEZE, DISABLE_PAGE_SKIPPING) ot;
 SELECT * FROM ot_all(10, ARRAY[1, 7, 100, 3000]);

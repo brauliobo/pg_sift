@@ -95,33 +95,42 @@ row_type(Oid type)
 
 /* A null test reads the validity bits. Integer comparisons run in the codec; IN searches are priced separately. */
 static double
-filter_ops(PlannerInfo *root, const IndexOptInfo *index, int col, const List *clauses)
+filter_ops(PlannerInfo *root, const IndexOptInfo *index, int col, const List *clauses, List **lists)
 {
 	const Node *expr = (Node *) list_nth_node(TargetEntry, index->indextlist, col)->expr;
 	const bool	integer = row_type(exprType(expr));
 	const Oid	family = index->opfamily[col];
+	List	   *in = NIL;
+	bool		single = false;
 	double		ops = 0.0;
 
 	foreach_node(RestrictInfo, ri, clauses)
 	{
 		const Expr *clause = ri->clause;
 
-
 		if (IsA(clause, NullTest))
 			ops = Max(ops, 1.0 / 64.0);
 		else if (integer && IsA(clause, OpExpr) && get_op_opfamily_strategy(((const OpExpr *) clause)->opno, family) == BTEqualStrategyNumber)
-			ops = Max(ops, 1.0);
+			single = true;
 		else if (integer && IsA(clause, ScalarArrayOpExpr) && IsA(lsecond(((const ScalarArrayOpExpr *) clause)->args), Const) &&
 					 ((const ScalarArrayOpExpr *) clause)->useOr && get_op_opfamily_strategy(((const ScalarArrayOpExpr *) clause)->opno, family) == BTEqualStrategyNumber)
-			ops = Max(ops, estimate_array_length(root, (Node *) lsecond(((const ScalarArrayOpExpr *) clause)->args)) <= 1 ? 1.0 : 0.0);
+		{
+			if (estimate_array_length(root, (Node *) lsecond(((const ScalarArrayOpExpr *) clause)->args)) <= 1)
+				single = true;
+			else
+				in = lappend(in, ri);
+		}
 		else
-			return 2.0;
+			ops = 2.0;
 	}
+	if (single)
+		return Max(ops, 1.0);
+	*lists = list_concat(*lists, in);
 	return ops;
 }
 
 static int
-filter_columns(PlannerInfo *root, const IndexPath *path, bool index_only, double *lead, double *ops)
+filter_columns(PlannerInfo *root, const IndexPath *path, bool index_only, double *lead, double *ops, List **lists)
 {
 	const IndexOptInfo *index = path->indexinfo;
 	int			n = 0;
@@ -135,7 +144,9 @@ filter_columns(PlannerInfo *root, const IndexPath *path, bool index_only, double
 		if (l == NIL)
 			continue;
 		n++;
-		*ops += index_only ? 2.0 : filter_ops(root, index, c, l);
+		const double filter = filter_ops(root, index, c, l, lists);
+
+		*ops += index_only ? 2.0 : filter;
 		*lead = Min(*lead, clauselist_selectivity(root, l, index->rel->relid, JOIN_INNER, NULL));
 	}
 	return n;
@@ -279,7 +290,7 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 					   double *indexPages)
 {
 	IndexOptInfo *index = path->indexinfo;
-	List	   *quals = get_quals_from_indexclauses(path->indexclauses);
+	List	   *lists = NIL;
 	const Selectivity sel = sift_col_handed_sel(root, path, true);
 	Relation	rel = index_open(index->indexoid, AccessShareLock);
 	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
@@ -300,7 +311,7 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 		nparts += plan->partlists[i].nparts;
 	in.parts_surv = Max(1.0, ceil(nparts * f_time));
 	in.f_prune = sift_f_prune(rows * in.parts_surv / Max(nparts, 1), rows, f_mark, in.total_granules);
-	const int	n_filt = filter_columns(root, path, index_only, &lead, &in.filt_ops);
+	const int	n_filt = filter_columns(root, path, index_only, &lead, &in.filt_ops, &lists);
 	in.n_rest = returned_columns(path);
 	in.filt_share = Min(1.0, Max(n_filt, in.n_rest > 0 ? 0 : 1) / (double) Max(index->ncolumns, 1));
 	in.rest_share = Min(1.0, in.n_rest / (double) Max(index->ncolumns, 1));
@@ -316,7 +327,7 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 		c = sift_scan_cost(&in);
 	}
 	*indexStartupCost = c.startup;
-	*indexTotalCost = c.total + sift_v6_in_lists_cost(index, quals) * rows * in.f_prune;
+	*indexTotalCost = c.total + (lists == NIL ? 0.0 : sift_v6_in_lists_cost(index, lists) * rows * in.f_prune);
 	if (index_only)
 		*indexTotalCost += cpu_index_tuple_cost * F2_RETURN_ROW_FACTOR * Max(sel * rows, 1.0);
 	*indexSelectivity = sel;

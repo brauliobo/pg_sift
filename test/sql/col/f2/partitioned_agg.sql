@@ -35,8 +35,11 @@ BEGIN
 	EXECUTE format('SELECT md5(string_agg(t::text, '','' ORDER BY t::text)) FROM (%s) t', sqltxt) INTO r;
 	RETURN r;
 END $$;
+-- Exercise the covering path when the heap pages are expensive to fetch.
+SET random_page_cost = 200;
 SELECT name, plan_of(sql) AS plan FROM q ORDER BY name;
 CREATE TEMP TABLE fast AS SELECT name, digest(sql) AS d FROM q;
+RESET random_page_cost;
 SET sift.enable_agg = off;
 SET sift.enable_scan = off;
 SET sift.enable_col_scan = off;

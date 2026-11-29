@@ -50,13 +50,16 @@ SELECT count(*) AS shapes FROM dc_q;
 SELECT n, w FROM dc_q WHERE dc_rows(w, true) IS DISTINCT FROM dc_rows(w, false) ORDER BY n;
 SELECT count(*) FILTER (WHERE cardinality(dc_rows(w, false)) > 0) AS with_rows FROM dc_q;
 -- the planner takes the index for a selective test (an index or a bitmap scan, as it prices them), and not for a type with no class
-SELECT dc_scan('SELECT * FROM dc WHERE id = 777', '') AS id_eq, dc_scan('SELECT id FROM dc WHERE id = 777', '') AS id_only,
+SELECT dc_scan('SELECT * FROM dc WHERE id = 777', '') AS id_eq,
 	   dc_scan('SELECT * FROM dc WHERE u = md5(''777'')::uuid', '') AS uuid_eq, dc_scan('SELECT * FROM dc WHERE t = ''k'' || md5(''777'')', '') AS text_eq,
 	   dc_scan('SELECT * FROM dc WHERE id BETWEEN 100 AND 130', '') AS id_range, dc_scan('SELECT * FROM dc WHERE ip = ''10.0.0.9''', '') AS inet_eq,
 	   dc_scan('SELECT * FROM dc WHERE iv = interval ''5 minutes''', '') AS interval_eq;
--- an index-only scan returns the values of the default class
+-- A covering scan returns the values of the default class when heap fetches cost more.
+SET random_page_cost = 200;
+SELECT dc_scan('SELECT id FROM dc WHERE id = 777', '') AS id_only;
 SELECT dc_scan('SELECT big, small FROM dc WHERE big = 1000000007 + 7919 * 11', '') AS big_only;
 SELECT big, small FROM dc WHERE big = 1000000007 + 7919 * 11 ORDER BY small LIMIT 3;
+RESET random_page_cost;
 
 -- the same table with the classes named: the same plans, the same rows
 CREATE INDEX dc_typed ON dc USING sift_col (id sift.col_int4_ops, big sift.col_int8_ops, t sift.col_text_ops, u sift.col_uuid_ops);
