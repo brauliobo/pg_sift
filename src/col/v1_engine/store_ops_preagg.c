@@ -20,6 +20,7 @@
 
 #include "agg/agg.h"
 #include "agg/vexpr/str.h"
+#include "col/pg.h"
 #include "col/source_fold.h"
 #include "col/v1/preagg/preagg.h"
 #include "col/v1/store_ops.h"
@@ -773,13 +774,27 @@ sift_v1_cube_fold_seg(SiftV1UnitSink *sink, const SiftSrcHist *h)
 	return fold_groups(c, h);
 }
 
-/* whether the rollup of the rows the index keeps has every leaf of the keys and tests of the cube among its dims */
+static bool
+covers_measures(const SiftSrcRollupNeed *need, const int *measures, int nmeasures)
+{
+	for (int i = 0; i < need->nmeas; i++)
+	{
+		int			m = 0;
+
+		while (m < nmeasures && measures[m] != need->meas[i].leaf)
+			m++;
+		if (m == nmeasures || need->meas[i].minmax)
+			return false;
+	}
+	return !need->all;
+}
+
 static bool
 rows_rollup_holds(const SiftV1Cube *c, const SiftSrcPreagg *pa)
 {
 	for (int r = 0; r < pa->nrollups; r++)
 	{
-		bool		all = pa->rollup[r].list < 0;
+		bool		all = pa->rollup[r].list < 0 && covers_measures(&c->need, pa->rollup[r].meas, pa->rollup[r].nmeas);
 
 		for (int i = 0; all && i < c->nkeys + c->npred; i++)
 		{
@@ -796,25 +811,18 @@ rows_rollup_holds(const SiftV1Cube *c, const SiftSrcPreagg *pa)
 	return false;
 }
 
-/* whether a histogram of the leaf is a dimension of the cube of every unit (not the key table of segments only) */
-static bool
-cube_dim(const SiftSrcPreagg *pa, int leaf)
-{
-	for (int d = 0; d < pa->ndims; d++)
-		if (pa->dim[d].leaf == leaf && !pa->dim[d].ktab)
-			return true;
-	return false;
-}
-
-bool
-sift_v1_cube_held(const SiftV1UnitSink *sink, const SiftSrcPreagg *pa)
+double
+sift_v1_rollup_coverage(const SiftV1UnitSink *sink, const SiftSrcPreagg *pa, Relation index)
 {
 	const SiftV1Cube *c = sink->arg;
-	bool		on_hist = c->nkeys < 2 && c->cal_key == NULL;
+	bool		needs_rollup = c->nkeys > 1;
 
-	for (int i = 0; on_hist && i < c->npred; i++)
-		on_hist = c->pred[i].leaf == c->hist_leaf;
-	if (on_hist && (c->hist_leaf < 0 || cube_dim(pa, c->hist_leaf)))
-		return true;
-	return c->rollup != NULL && rows_rollup_holds(c, pa);
+	for (int i = 0; !needs_rollup && i < c->npred; i++)
+		needs_rollup = c->pred[i].leaf != c->hist_leaf;
+	if (!needs_rollup || c->rollup == NULL || !rows_rollup_holds(c, pa))
+		return 0.0;
+
+	const SiftColPreStats *pre = sift_col_pre_stats(index, false);
+
+	return Min(pre->rows / Max(pre->units, 1.0), 1.0);
 }

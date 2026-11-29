@@ -24,26 +24,29 @@ preagg_keeps_cubes(Oid relid, bool is_table)
 	return pa.aggs && pa.ndims > 0;
 }
 
-/*
- * the share of the rows of the units whose pre-aggregates may answer (SiftSrcStats.exact_frac) when the scan binds the statement to the cube reader (sift_v1_cube_begin) and the cubes the index keeps
- * hold it (sift_v1_cube_held), else 0
- */
 static double
 preagg_answered(Oid relid, bool is_table, const SiftV6Spec *spec, List *quals)
 {
+	if (is_table)
+		return 0.0;
+
 	const SiftV1Rel r = sift_v1_rel_open(relid, is_table);
 	const SiftV1ReaderOps *rd = sift_v1_reader_of(is_table);
 	SiftV6ScanStats stats = {0};
 	SiftSrcStats st = {0};
 	SiftSrcPreagg pa = {0};
 	const SiftV1UnitSink *sink = sift_v1_cube_begin(&(SiftSrcFoldArgs) {.spec = spec,.stats = &stats,.host = r.rel,.is_table = is_table,.quals = quals}, NULL, CurrentMemoryContext);
+	double		coverage = 0.0;
 
 	if (sink != NULL)
+	{
 		rd->preagg(r.rel, &pa);
-	if (sink != NULL && pa.aggs && sift_v1_cube_held(sink, &pa))
+		coverage = sift_v1_rollup_coverage(sink, &pa, r.rel);
+	}
+	if (coverage > 0.0)
 		rd->stats(r.rel, &st);
 	sift_v1_rel_close(&r);
-	return Min(Max(st.exact_frac, 0.0), 1.0);
+	return Max(st.exact_frac + coverage - 1.0, 0.0);
 }
 
 const SiftPreaggOps v1_preagg_ops = {
