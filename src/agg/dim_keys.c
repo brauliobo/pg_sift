@@ -496,7 +496,7 @@ sift_v6_dim_keys_join(PlannerInfo *root, SiftV6JoinShape *sh)
 	for (int d = 0; d < sh->nd; d++)
 	{
 		SiftV6JoinDim *jd = &sh->dim[d];
-		const int	e = keyed_dim(sh, jd) && jd->path == jd->rel->cheapest_total_path && jd->rel->indexlist != NIL ? keys_source(sh, d) : -1;
+		const int	e = keyed_dim(sh, jd) && jd->path->parent == jd->rel && jd->rel->indexlist != NIL ? keys_source(sh, d) : -1;
 
 		if (e >= 0)
 			jd->path = keys_of_path(root, jd->rel, jd->key[0], sh->dim[e].rel, sh->dim[e].key[0], jd->path);
