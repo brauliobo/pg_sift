@@ -147,22 +147,28 @@ follow_attribute(Oid indexoid, int pos, const SiftNameChange *c)
 	index_close(index, NoLock);
 }
 
-/* The sift_col indexes of the table whose key columns are named as the table names them now: the column attno is called c->to */
+/* The table's DDL lock protects its index list and column mappings. Only an index attribute that changes needs an exclusive index lock. */
 static void
 follow_column(Oid heapoid, AttrNumber attno, const SiftNameChange *c)
 {
-	Relation	heap = table_open(heapoid, AccessShareLock);
+	Relation	heap = table_open(heapoid, NoLock);
+	Oid			colam = sift_col_am_oid();
 
 	foreach_oid(indexoid, RelationGetIndexList(heap))
 	{
-		Relation	index = index_open(indexoid, AccessExclusiveLock);
+		HeapTuple	tp;
+		Form_pg_index ix;
 		List	   *positions = NIL;
 
-		if (index->rd_rel->relam == sift_col_am_oid())
-			for (int pos = 0; pos < IndexRelationGetNumberOfAttributes(index); pos++)
-				if (index->rd_index->indkey.values[pos] == attno && strcmp(NameStr(TupleDescAttr(RelationGetDescr(index), pos)->attname), c->to) != 0)
-					positions = lappend_int(positions, pos);
-		index_close(index, NoLock);
+		if (get_rel_relam(indexoid) != colam)
+			continue;
+		tp = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(indexoid));
+		SIFT_INVARIANT(HeapTupleIsValid(tp), "sift: cache lookup failed for index %u", indexoid);
+		ix = (Form_pg_index) GETSTRUCT(tp);
+		for (int pos = 0; pos < ix->indnatts; pos++)
+			if (ix->indkey.values[pos] == attno && strcmp(get_attname(indexoid, pos + 1, false), c->to) != 0)
+				positions = lappend_int(positions, pos);
+		ReleaseSysCache(tp);
 		foreach_int(pos, positions)
 			follow_attribute(indexoid, pos, c);
 	}
@@ -221,10 +227,9 @@ follow_references(const SiftNameChange *c)
 static bool
 catalog_exists(const char *name)
 {
-	Oid			argtypes[1] = {TEXTOID};
-	Datum		values[1] = {CStringGetTextDatum(name)};
+	Oid			schema = get_namespace_oid("sift", true);
 
-	return SPI_execute_with_args("SELECT 1 FROM pg_catalog.pg_class WHERE oid = pg_catalog.to_regclass($1)", 1, argtypes, values, NULL, true, 1) == SPI_OK_SELECT && SPI_processed > 0;
+	return OidIsValid(schema) && OidIsValid(get_relname_relid(name, schema));
 }
 
 static void
@@ -247,7 +252,7 @@ follow_table_options(const SiftNameChange *c)
 	List	   *options = NIL;
 	Oid			argtypes[3] = {TEXTOID, OIDOID, TEXTOID};
 
-	if (!catalog_exists("sift.table_option_values"))
+	if (!catalog_exists("table_option_values"))
 		return;
 	SIFT_INVARIANT(SPI_execute("SELECT rel::pg_catalog.oid, name, value FROM sift.table_option_values WHERE name IN ('connect', 'scope') ORDER BY 1, 2", true, 0) == SPI_OK_SELECT,
 				   "sift: table options failed");
@@ -282,28 +287,29 @@ follow_catalogs_column(Oid heapoid, const SiftNameChange *c)
 	Oid			argtypes[3] = {OIDOID, TEXTOID, TEXTOID};
 	Datum		values[3] = {ObjectIdGetDatum(heapoid), CStringGetTextDatum(c->from), CStringGetTextDatum(c->to)};
 
-	if (catalog_exists("sift.scope_follows"))
-	{
-		update_with("UPDATE sift.scope_follows SET source_column = $3 WHERE source::pg_catalog.oid = $1 AND source_column = $2", 3, argtypes, values);
-		update_with("UPDATE sift.scope_follows SET source_member = $3 WHERE source::pg_catalog.oid = $1 AND source_member = $2", 3, argtypes, values);
-		update_with("UPDATE sift.scope_follows SET expires = $3 WHERE source::pg_catalog.oid = $1 AND expires = $2", 3, argtypes, values);
-		update_with("UPDATE sift.scope_follows SET member_column = $3 WHERE pairs::pg_catalog.oid = $1 AND member_column = $2", 3, argtypes, values);
-		update_with("UPDATE sift.scope_follows SET key_column = $3 WHERE pairs::pg_catalog.oid = $1 AND key_column = $2", 3, argtypes, values);
-	}
-	if (catalog_exists("sift.projections"))
+	if (catalog_exists("scope_follows"))
+		update_with("UPDATE sift.scope_follows SET "
+					"source_column = CASE WHEN source::oid = $1 AND source_column = $2 THEN $3 ELSE source_column END, "
+					"source_member = CASE WHEN source::oid = $1 AND source_member = $2 THEN $3 ELSE source_member END, "
+					"expires = CASE WHEN source::oid = $1 AND expires = $2 THEN $3 ELSE expires END, "
+					"member_column = CASE WHEN pairs::oid = $1 AND member_column = $2 THEN $3 ELSE member_column END, "
+					"key_column = CASE WHEN pairs::oid = $1 AND key_column = $2 THEN $3 ELSE key_column END "
+					"WHERE (source::oid = $1 AND $2 IN (source_column, source_member, expires)) "
+					"OR (pairs::oid = $1 AND $2 IN (member_column, key_column))", 3, argtypes, values);
+	if (catalog_exists("projections"))
 		update_with("UPDATE sift.projections p SET leaves = sift._names_exprs(p.leaves, $2, $3), canonical = sift._names_exprs(p.canonical, $2, $3), "
 					"rollups = sift._names_option('rollup_columns', p.rollups, $2, $3), filter = sift._names_expr(p.filter, $2, $3), "
 					"canonical_filter = sift._names_expr(p.canonical_filter, $2, $3), "
 					"options = COALESCE((SELECT jsonb_object_agg(o.key, sift._names_option(o.key, o.value, $2, $3)) FROM jsonb_each_text(p.options) o), p.options) "
 					"WHERE p.source = sift.scope_qualified($1::pg_catalog.regclass)", 3, argtypes, values);
-	if (catalog_exists("sift.table_paths"))
+	if (catalog_exists("table_paths"))
 		update_with("UPDATE sift.table_paths SET spec = sift._names_option('paths', spec, $2, $3), attname = $3 WHERE relid::pg_catalog.oid = $1 AND attname = $2", 3, argtypes, values);
-	if (catalog_exists("sift.table_option_values"))
+	if (catalog_exists("table_option_values"))
 		update_with("UPDATE sift.table_option_values SET value = sift._names_option(name, value, $2, $3) "
 					"WHERE rel::pg_catalog.oid = $1 AND name IN ('key_order', 'compression')", 3, argtypes, values);
-	if (catalog_exists("sift.ttl_policies"))
+	if (catalog_exists("ttl_policies"))
 		update_with("UPDATE sift.ttl_policies SET col = $3 WHERE relid::pg_catalog.oid = $1 AND col = $2", 3, argtypes, values);
-	if (catalog_exists("sift.projection_defs"))
+	if (catalog_exists("projection_defs"))
 	{
 		Relation	heap = table_open(sift_rel_must_exist(heapoid), NoLock);
 
@@ -320,7 +326,7 @@ follow_catalogs_table(Oid heapoid, const SiftNameChange *c)
 	Datum		values[3] = {ObjectIdGetDatum(heapoid), CStringGetTextDatum(quote_qualified_identifier(c->from_schema, c->from)), 0};
 
 	values[2] = CStringGetTextDatum(quote_qualified_identifier(c->to_schema, c->to));
-	if (catalog_exists("sift.projections"))
+	if (catalog_exists("projections"))
 		update_with("UPDATE sift.projections SET source = $3 WHERE source = $2", 3, argtypes, values);
 }
 

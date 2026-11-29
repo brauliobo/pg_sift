@@ -37,7 +37,16 @@ SELECT * FROM rn_state('rn_col');
 SELECT * FROM rn_reads_as('created', 'cust', 'amount');
 
 -- the columns the options name are renamed, one statement each, as a user does
+BEGIN;
 ALTER TABLE rn RENAME COLUMN created TO created_at;
+\pset tuples_only on
+SELECT relation::regclass AS locked_index
+FROM pg_locks
+WHERE pid = pg_backend_pid() AND mode = 'AccessExclusiveLock' AND granted
+  AND relation IN ('rn_pkey'::regclass, 'rn_col'::regclass, 'rn_arr'::regclass, 'rn_json'::regclass)
+ORDER BY 1;
+\pset tuples_only off
+COMMIT;
 ALTER TABLE rn RENAME COLUMN cust TO customer_id;
 ALTER TABLE rn RENAME COLUMN amount TO total;
 SELECT * FROM rn_state('rn_col');
