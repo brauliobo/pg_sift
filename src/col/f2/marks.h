@@ -39,7 +39,7 @@ extern void sift_f2_key_plan(const SiftF2Rel *f, const SiftColDef *cols, const S
 extern void sift_f2_marks_join(Relation rel, SiftPart *const *src, int n, SiftSecInput *secs, int *nsec, uint8 *ext_flags);
 
 /* The statistics of a part in the making (sift_col_stats_begin): a granule of column c at a time, then the section (palloc'd) */
-extern void sift_f2_col_stats_granule(SiftColStatsBuilder *b, int c, const SiftColIn *col, int nrows, uint32 nnull, const SiftChunkRef *ref);
+extern void sift_f2_col_stats_granule(SiftColStatsBuilder *b, int c, const SiftColIn *col, int nrows, uint32 nnull, const SiftChunkRef *ref, const SiftDictEnc *dict);
 extern void *sift_f2_col_stats_finish(SiftColStatsBuilder *b, int nc, SiftDictEnc *const *dicts, uint32 ng, uint64 *len);
 
 /* The statistics of an opened part (false: it has none) */

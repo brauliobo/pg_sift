@@ -194,10 +194,16 @@ sift_part_read_granule_into(Relation rel, const SiftPart *part, uint32 g, const 
 	uint32		nchunks = part->hdr.ncols + 1,
 				hdrlen = offsetof(SiftGranuleHeader, chunks) + nchunks * sizeof(SiftChunkRef);
 	const SiftGranuleHeader *h;
+	uint64		base;
+	uint32		prefix;
 
 	if (gs == NULL || d->data_off + d->data_len > gs->len || hdrlen > d->data_len)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Granule %u of the part is outside its section.", g);
-	sift_part_read_bytes(rel, part, gs->off + d->data_off, want == NULL ? d->data_len : hdrlen, rec);
+	base = gs->off + d->data_off;
+	prefix = want == NULL ? d->data_len : hdrlen;
+	if (want != NULL && part->remote == NULL)
+		prefix += Min(d->data_len - prefix, SIFT_PAGE_PAYLOAD - SIFT_PAYLOAD_OFF(base + prefix - 1) - 1);
+	sift_part_read_bytes(rel, part, base, prefix, rec);
 	h = (const SiftGranuleHeader *) rec;
 	if (want != NULL)
 	{
@@ -209,14 +215,18 @@ sift_part_read_granule_into(Relation rel, const SiftPart *part, uint32 g, const 
 		for (uint32 c = 0; c < nchunks; c++)
 		{
 			const SiftChunkRef *ref = &h->chunks[c];
+			uint64		end = (uint64) ref->off + ref->len;
+			uint32		from = Max(ref->off, prefix);
 
 			if (c > 0 && !want[c - 1])
 				continue;
-			if ((uint64) ref->off + ref->len > d->data_len || ref->off < hdrlen)
+			if (end > d->data_len || ref->off < hdrlen)
 				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Chunk %u of granule %u lies outside it.", c, g);
-			ranges[nr++] = (SiftByteRange) {.off = gs->off + d->data_off + ref->off,.len = ref->len,.dst_off = ref->off};
+			if (from < end)
+				ranges[nr++] = (SiftByteRange) {.off = base + from,.len = end - from,.dst_off = from};
 		}
-		sift_part_read_ranges(rel, part, ranges, nr, rec, SIFT_IOS_SELECTIVE);
+		if (nr > 0)
+			sift_part_read_ranges(rel, part, ranges, nr, rec, SIFT_IOS_SELECTIVE);
 		pfree(ranges);
 	}
 }

@@ -323,11 +323,13 @@ sift_f2_key_plan(const SiftF2Rel *f, const SiftColDef *cols, const SiftColPred *
 /* ---- the statistics ---- */
 
 void
-sift_f2_col_stats_granule(SiftColStatsBuilder *b, int c, const SiftColIn *col, int nrows, uint32 nnull, const SiftChunkRef *ref)
+sift_f2_col_stats_granule(SiftColStatsBuilder *b, int c, const SiftColIn *col, int nrows, uint32 nnull, const SiftChunkRef *ref, const SiftDictEnc *dict)
 {
 	SiftNdvSketch *ndv = sift_col_stats_ndv(b, c);
 
 	sift_col_stats_granule(b, c, nrows, nnull, ref->len, ref->enc);
+	if (dict != NULL)
+		return;
 	for (int r = 0; r < nrows; r++)
 	{
 		SiftKeyVal	v;
@@ -349,7 +351,14 @@ sift_f2_col_stats_finish(SiftColStatsBuilder *b, int nc, SiftDictEnc *const *dic
 {
 	for (int c = 0; dicts != NULL && c < nc; c++)
 		if (dicts[c] != NULL)
-			sift_col_stats_set_ndv_exact(b, c, dicts[c]->n);
+		{
+			const SiftDictEnc *dict = dicts[c];
+			SiftNdvSketch *ndv = sift_col_stats_ndv(b, c);
+
+			for (uint32 i = 0; i < dict->n; i++)
+				sift_ndv_add_bytes(ndv, dict->p[i], dict->len[i]);
+			sift_col_stats_set_ndv_exact(b, c, dict->n);
+		}
 	return sift_col_stats_finish(b, ng, len);
 }
 
