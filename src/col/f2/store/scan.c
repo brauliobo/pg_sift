@@ -13,6 +13,7 @@
 #include "access/htup_details.h"
 #include "lib/ilist.h"
 #include "pgstat.h"
+#include "port/pg_bitutils.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
@@ -134,6 +135,26 @@ refuse_unsure_cells(const SiftStorePart *p, int r)
 	}
 }
 
+static bool
+select_candidates(const SiftStorePart *p, int n, uint64 *candidates)
+{
+	const SiftStoreScan *s = p->s;
+	bool		exact = s->o->npreds == 0;
+
+	for (int w = 0; w * 64 < n; w++)
+		candidates[w] = ~UINT64CONST(0) >> (64 - Min(n - w * 64, 64));
+	if (s->o->snap->snapshot_type != SNAPSHOT_MVCC || s->tvis.serializable)
+		return exact;
+	exact = true;
+	for (int k = 0; k < s->o->npreds; k++)
+	{
+		const SiftColPred *pr = &s->o->preds[k];
+
+		exact &= sift_f2_pred_int_refuse(&s->store->schema->cols[pr->col], pr, &p->r->views[pr->col], n, candidates);
+	}
+	return exact;
+}
+
 /* the rows of the loaded granule as a batch; false when no row is left */
 static bool
 granule_batch(SiftStorePart *p, SiftF2Batch *b)
@@ -141,6 +162,8 @@ granule_batch(SiftStorePart *p, SiftF2Batch *b)
 	const SiftStoreScan *s = p->s;
 	int			n = p->r->gb->nrows;
 	int			any = 0;
+	uint64		candidates[SIFT_DV_MASK_WORDS];
+	bool		exact;
 
 	p->r->tids = sift_f2_gbuf_tids(p->r->gb);
 	memset(p->r->live, 0, sizeof(p->r->live));
@@ -149,22 +172,25 @@ granule_batch(SiftStorePart *p, SiftF2Batch *b)
 	select_tagged_cols(p);
 	if (s->vis->granule != NULL)
 		s->vis->granule(p);
-	for (int r = 0; r < n; r++)
-	{
-		Verdict		v;
+	exact = select_candidates(p, n, candidates);
+	for (int w = 0; w * 64 < n; w++)
+		for (uint64 bits = candidates[w]; bits != 0; bits &= bits - 1)
+		{
+			const int	r = w * 64 + pg_rightmost_one_pos64(bits);
+			Verdict		v;
 
-		if (!s->vis->row(p, (uint16) r) || (s->o->bridge != NULL && !in_bridge(s->o->bridge, p->r->tids[r])))
-			continue;
-		v = row_verdict(p, r);
-		if (v == V_MAYBE && !s->o->emit_maybe)
-			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a qual of the aggregate cannot be decided on the stored values"),
-							errhint("Run the statement with sift.enable_agg = off: the heap decides such a qual.")));
-		if (v == V_YES)
-			refuse_unsure_cells(p, r);
-		p->r->live[r >> 6] |= (uint64) (v == V_YES) << (r & 63);
-		p->r->maybe[r >> 6] |= (uint64) (v == V_MAYBE) << (r & 63);
-		any += v != V_NO;
-	}
+			if (!s->vis->row(p, (uint16) r) || (s->o->bridge != NULL && !in_bridge(s->o->bridge, p->r->tids[r])))
+				continue;
+			v = exact ? V_YES : row_verdict(p, r);
+			if (v == V_MAYBE && !s->o->emit_maybe)
+				ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a qual of the aggregate cannot be decided on the stored values"),
+								errhint("Run the statement with sift.enable_agg = off: the heap decides such a qual.")));
+			if (v == V_YES)
+				refuse_unsure_cells(p, r);
+			p->r->live[w] |= (uint64) (v == V_YES) << (r & 63);
+			p->r->maybe[w] |= (uint64) (v == V_MAYBE) << (r & 63);
+			any += v != V_NO;
+		}
 	*b = (SiftF2Batch) {.views = p->r->views,.tid = p->r->tids,.live = p->r->live,.maybe = p->r->maybe,.n = n};
 	return any > 0;
 }
@@ -716,7 +742,6 @@ sift_f2_store_scan_open(const SiftStoreScanOpts *o)
 	s->f = sift_f2_store_rel(o->store);
 	s->want = MemoryContextAllocZero(cx, sizeof(bool) * o->store->ncols);
 	s->psets = sift_f2_pred_sets_new(cx, o->npreds);
-	s->wide = table && sift_tbl_extra(o->store)->has_wide;
 	for (int i = 0; i < o->nleaves; i++)
 		s->want[o->leaves[i]] = true;
 	for (int k = 0; k < o->npreds; k++)

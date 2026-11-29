@@ -86,7 +86,7 @@ extern void sift_part_unlock_pair(const RelFileLocator *locator, uint32 part_a, 
  */
 #define SIFT_PART_APPEND_SLOTS		256U
 
-extern void sift_part_appended(const RelFileLocator *locator, uint32 part_id);
+extern pg_atomic_uint64 *sift_part_append_counter(const RelFileLocator *locator, uint32 part_id);
 extern uint64 sift_part_appends(const RelFileLocator *locator, uint32 part_id);
 
 /* The heavy tier: the page lock of the partition */

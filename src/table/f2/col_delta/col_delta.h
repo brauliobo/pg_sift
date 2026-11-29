@@ -521,8 +521,8 @@ typedef struct SiftColDeltaCells
 	MemoryContext cx;
 } SiftColDeltaCells;
 
-/* Writes the patches of the column over its cells; a cell that held a wide value or an exception loses its tag. Returns the cells written */
-extern int	sift_col_delta_apply_cells(SiftColDeltaCells *cells, const SiftColDeltaGranMap *gm, int16 attnum);
+/* Writes the patches of the column over its cells; a cell that held a wide value or an exception loses its tag. */
+extern void sift_col_delta_apply_cells(SiftColDeltaCells *cells, const SiftColDeltaGranMap *gm, int16 attnum);
 
 /* A patch of a numeric column taken as a scaled integer of scale (a part written before ALTER TABLE .. TYPE widened the column) made the numeric the column keeps now; others are left */
 extern void sift_col_delta_patch_widen(SiftColDeltaPatch *p, uint8 scale);

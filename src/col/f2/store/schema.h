@@ -58,13 +58,6 @@ extern void sift_f2_num64_cell(Datum d, uint8 scale, MemoryContext row_cx, SiftC
 extern Datum sift_f2_num64_datum(int64 key, uint8 scale);
 extern Datum sift_f2_num64_exception_datum(const char *payload, uint32 len, MemoryContext cx);
 
-/* Whether a granule of the table can hold a NaN in a column of the attribute, so that its reader must read the tags of the column */
-static inline bool
-sift_f2_attr_may_have_exceptions(Form_pg_attribute att)
-{
-	return att->atttypid == NUMERICOID;
-}
-
 /* An attribute whose cell, in a headerless store, is the bare bytes of its value: text, varchar, char(n), bytea and name */
 static inline bool
 sift_f2_type_bare_bytes(Oid typid)

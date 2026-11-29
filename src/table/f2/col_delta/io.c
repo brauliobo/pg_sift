@@ -322,7 +322,7 @@ patch_decoded(SiftF2GranuleBuf *gb, int phys)
 		return;
 	cells = (SiftColDeltaCells) {.kind = store->kinds[leaf],.i = gb->col_i[phys],.f = gb->col_f[phys],.s = gb->col_s[phys],.isnull = gb->col_isnull[phys],
 								 .tag = gb->col_tag[phys],.cx = gb->cx};
-	(void) sift_col_delta_apply_cells(&cells, gb->patch_arg, store->leaf_attno[leaf]);
+	sift_col_delta_apply_cells(&cells, gb->patch_arg, store->leaf_attno[leaf]);
 }
 
 /* The key a map asked for now would have; false for a snapshot whose view of a record can change without the chain changing */

@@ -46,7 +46,7 @@ sift_tbl_f2_prune_granule(const SiftTblF2Prune *p, Relation rel, const SiftF2Sto
 
 /* The integer or float column of the granule that holds the attribute of a predicate as the slot reads it (sift_f2_slot_store), decoded; false for any other leaf, which the rows judge */
 static bool
-attr_view(Relation rel, SiftF2GranuleBuf *gb, const SiftColPred *pr, ColView *v)
+attr_view(SiftF2GranuleBuf *gb, const SiftColPred *pr, ColView *v)
 {
 	const SiftF2Store *store = gb->store;
 	const SiftF2ColMap *map = gb->pin->col_map;
@@ -59,13 +59,13 @@ attr_view(Relation rel, SiftF2GranuleBuf *gb, const SiftColPred *pr, ColView *v)
 		sift_f2_pred_nleaves(store->schema->cols, pr) != 1)
 		return false;
 	if (!gb->col_decoded[phys])
-		sift_f2_gbuf_decode(gb, phys, kind, sift_tbl_extra(store)->has_wide || sift_f2_attr_may_have_exceptions(TupleDescAttr(RelationGetDescr(rel), attno - 1)));
+		sift_f2_gbuf_decode(gb, phys, kind);
 	*v = (ColView) {.kind = kind,.isnull = gb->col_isnull[phys],.tag = gb->col_tag[phys],.i = gb->col_i[phys],.f = gb->col_f[phys]};
 	return true;
 }
 
 uint16
-sift_tbl_f2_prune_rows(const SiftTblF2Prune *p, Relation rel, SiftF2GranuleBuf *gb, uint64 *sel)
+sift_tbl_f2_prune_rows(const SiftTblF2Prune *p, SiftF2GranuleBuf *gb, uint64 *sel)
 {
 	uint16		left = 0;
 
@@ -74,7 +74,7 @@ sift_tbl_f2_prune_rows(const SiftTblF2Prune *p, Relation rel, SiftF2GranuleBuf *
 		const SiftColPred *pr = &p->preds[k];
 		ColView		v;
 
-		if (attr_view(rel, gb, pr, &v))
+		if (attr_view(gb, pr, &v))
 			sift_f2_pred_refuse(&gb->store->schema->cols[pr->col], pr, &p->psets[k], &v, gb->nrows, sel);
 	}
 	for (int w = 0; w * 64 < gb->nrows; w++)

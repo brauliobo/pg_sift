@@ -149,8 +149,8 @@ appends_init(SIFT_DSM_INIT_ARGS)
 		pg_atomic_init_u64(&t->slot[i].appends, 0);
 }
 
-static pg_atomic_uint64 *
-appends_of(const RelFileLocator *locator, uint32 part_id)
+pg_atomic_uint64 *
+sift_part_append_counter(const RelFileLocator *locator, uint32 part_id)
 {
 	if (append_counts == NULL)
 		/* MEM[MEM-SHM-22]: DSM counts of the in-place writes of the newest pages of the column delta chains (256 cache lines) */
@@ -158,15 +158,9 @@ appends_of(const RelFileLocator *locator, uint32 part_id)
 	return &append_counts->slot[sift_part_lock_stripe(locator, part_id) % SIFT_PART_APPEND_SLOTS].appends;
 }
 
-void
-sift_part_appended(const RelFileLocator *locator, uint32 part_id)
-{
-	(void) pg_atomic_fetch_add_u64(appends_of(locator, part_id), 1);
-}
-
 uint64
 sift_part_appends(const RelFileLocator *locator, uint32 part_id)
 {
 	pg_memory_barrier();
-	return pg_atomic_read_u64(appends_of(locator, part_id));
+	return pg_atomic_read_u64(sift_part_append_counter(locator, part_id));
 }

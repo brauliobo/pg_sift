@@ -378,18 +378,36 @@ sift_f2_pred_row(const SiftColDef *d, const SiftColPred *p, SiftPredSet *ps, con
 	return sift_f2_cmp_op(p->op, cv->kind == SIFT_CELL_INT ? (cv->i[r] < p->vals[0].v.i ? -1 : cv->i[r] > p->vals[0].v.i) : sift_f2_f8_cmp(cv->f[r], p->vals[0].v.f)) ? V_YES : V_NO;
 }
 
-void
-sift_f2_pred_refuse(const SiftColDef *d, const SiftColPred *p, SiftPredSet *ps, const ColView *cv, int n, uint64 *sel)
+bool
+sift_f2_pred_int_refuse(const SiftColDef *d, const SiftColPred *p, const ColView *cv, int n, uint64 *sel)
 {
-	const bool	cmp = cv->kind == SIFT_CELL_INT && cv->tag == NULL && p->op >= SIFT_COLOP_EQ && p->op <= SIFT_COLOP_GE && !sift_f2_undecided(d, p);
-	const int64 c = cmp ? p->vals[0].v.i : 0;
+	if (cv->kind != SIFT_CELL_INT || cv->tag != NULL || p->op < SIFT_COLOP_EQ || p->op > SIFT_COLOP_GE || sift_f2_undecided(d, p))
+		return false;
+
+	const int64 c = p->vals[0].v.i;
 
 	for (int w = 0; w * 64 < n; w++)
 		for (uint64 bits = sel[w]; bits != 0; bits &= bits - 1)
 		{
 			const int	r = w * 64 + pg_rightmost_one_pos64(bits);
 
-			if (cmp ? cv->isnull[r] || !sift_f2_cmp_op(p->op, SIFT_CMP3(cv->i[r], c)) : sift_f2_pred_row(d, p, ps, cv, r) == V_NO)
+			if (cv->isnull[r] || !sift_f2_cmp_op(p->op, SIFT_CMP3(cv->i[r], c)))
+				sel[w] &= ~(UINT64CONST(1) << (r & 63));
+		}
+	return true;
+}
+
+void
+sift_f2_pred_refuse(const SiftColDef *d, const SiftColPred *p, SiftPredSet *ps, const ColView *cv, int n, uint64 *sel)
+{
+	if (sift_f2_pred_int_refuse(d, p, cv, n, sel))
+		return;
+	for (int w = 0; w * 64 < n; w++)
+		for (uint64 bits = sel[w]; bits != 0; bits &= bits - 1)
+		{
+			const int	r = w * 64 + pg_rightmost_one_pos64(bits);
+
+			if (sift_f2_pred_row(d, p, ps, cv, r) == V_NO)
 				sel[w] &= ~(UINT64CONST(1) << (r & 63));
 		}
 }

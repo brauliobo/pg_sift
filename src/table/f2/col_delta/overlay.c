@@ -660,39 +660,49 @@ patch_is_null(const SiftColDeltaPatch *p)
 	return (p->flags & SIFT_CDCOL_IS_NULL) != 0;
 }
 
-int
+static void
+apply_cell(SiftColDeltaCells *cells, const SiftColDeltaPatch *p, int16 attnum)
+{
+	uint16		r = p->row_ordinal;
+	bool		isnull = patch_is_null(p);
+
+	SIFT_INVARIANT(SIFT_CDCOL_KIND(p->flags) == cells->kind, "a column delta of attribute %d is of another kind than its column", attnum);
+	cells->isnull[r] = isnull;
+	if (cells->tag != NULL)
+		cells->tag[r] = 0;
+	if (cells->kind == SIFT_CELL_INT)
+		cells->i[r] = isnull ? 0 : p->val.i;
+	else if (cells->kind == SIFT_CELL_F8)
+		cells->f[r] = isnull ? 0 : p->val.f;
+	else
+	{
+		char	   *copy = NULL;
+
+		if (!isnull)
+		{
+			copy = MemoryContextAlloc(cells->cx, (Size) p->vlen + 1);
+			memcpy(copy, p->val.s, p->vlen);
+			copy[p->vlen] = '\0';
+		}
+		cells->s[r] = (SiftStrCell) {.p = copy,.len = isnull ? 0 : p->vlen,.isnull = isnull};
+	}
+}
+
+void
 sift_col_delta_apply_cells(SiftColDeltaCells *cells, const SiftColDeltaGranMap *gm, int16 attnum)
 {
 	SiftColDeltaPatchIter it;
-	int			n = 0;
 
 	sift_col_delta_patches_of(&it, gm, attnum);
-	for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&it)) != NULL; n++)
+	if (cells->kind == SIFT_CELL_STR)
 	{
-		uint16		r = p->row_ordinal;
-
-		SIFT_INVARIANT(SIFT_CDCOL_KIND(p->flags) == cells->kind, "a column delta of attribute %d is of another kind than its column", attnum);
-		cells->isnull[r] = patch_is_null(p);
-		if (cells->tag != NULL)
-			cells->tag[r] = 0;
-		if (cells->kind == SIFT_CELL_INT)
-			cells->i[r] = patch_is_null(p) ? 0 : p->val.i;
-		else if (cells->kind == SIFT_CELL_F8)
-			cells->f[r] = patch_is_null(p) ? 0 : p->val.f;
-		else
-		{
-			char	   *copy = NULL;
-
-			if (!patch_is_null(p))
-			{
-				copy = MemoryContextAlloc(cells->cx, (Size) p->vlen + 1);
-				memcpy(copy, p->val.s, p->vlen);
-				copy[p->vlen] = '\0';
-			}
-			cells->s[r] = (SiftStrCell) {.p = copy,.len = patch_is_null(p) ? 0 : p->vlen,.isnull = patch_is_null(p)};
-		}
+		for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&it)) != NULL;)
+			apply_cell(cells, p, attnum);
+		return;
 	}
-	return n;
+	for (int i = it.n - 1; i >= 0; i--)
+		for (const SiftColDeltaPatch *p = it.at[i]; p < it.end[i]; p++)
+			apply_cell(cells, p, attnum);
 }
 
 /* ---- one row ---- */

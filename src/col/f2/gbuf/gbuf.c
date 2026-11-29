@@ -684,42 +684,39 @@ sift_f2_gbuf_row_next(SiftF2GranuleBuf *gb, uint64 tid, int after)
 
 /* The bytes of the arrays a decoded column takes in its granule, its strings aside */
 static Size
-column_bytes(const SiftF2GranuleBuf *gb, SiftCellKind kind, bool wide)
+column_bytes(const SiftF2GranuleBuf *gb, SiftCellKind kind, bool tagged)
 {
 	Size		value = kind == SIFT_CELL_INT ? sizeof(int64) : kind == SIFT_CELL_F8 ? sizeof(double) : sizeof(SiftStrCell);
 
-	return (Size) gb->nrows * (sizeof(bool) + value + (wide ? 1 : 0));
+	return (Size) gb->nrows * (sizeof(bool) + value + tagged);
+}
+
+static bool
+column_has_tags(const SiftF2GranuleBuf *gb, int phys)
+{
+	return (gb->view.hdr->chunks[phys + 1].flags & (SIFT_CHUNK_HAS_KINDS | SIFT_CHUNK_HAS_OVERFLOW)) != 0;
 }
 
 /* A granule of a cache asks the budget for the room of the column before it decodes it, so that the cache drops the granules nobody holds first */
 static void
-decode_column(SiftF2GranuleBuf *gb, int phys, SiftCellKind kind, bool wide, MemoryContext cx)
+decode_column(SiftF2GranuleBuf *gb, int phys, SiftCellKind kind)
 {
+	const bool	tagged = column_has_tags(gb, phys);
 	MemoryContext old;
 
 	if (gb->cached)
-		(void) sift_cache_room(column_bytes(gb, kind, wide));
-	old = MemoryContextSwitchTo(cx);
+		(void) sift_cache_room(column_bytes(gb, kind, tagged));
+	old = MemoryContextSwitchTo(gb->cx);
 	gb->col_isnull[phys] = palloc(sizeof(bool) * gb->nrows);
 	if (kind == SIFT_CELL_INT)
 	{
 		gb->col_i[phys] = palloc(sizeof(int64) * gb->nrows);
 		sift_granule_ints(&gb->view, phys, gb->col_i[phys], gb->col_isnull[phys]);
-		if (wide)
-		{
-			gb->col_tag[phys] = palloc(gb->nrows);
-			sift_granule_tags(&gb->view, phys, gb->col_tag[phys]);
-		}
 	}
 	else if (kind == SIFT_CELL_F8)
 	{
 		gb->col_f[phys] = palloc(sizeof(double) * gb->nrows);
 		sift_granule_f8(&gb->view, phys, gb->col_f[phys], gb->col_isnull[phys]);
-		if (wide)
-		{
-			gb->col_tag[phys] = palloc(gb->nrows);
-			sift_granule_tags(&gb->view, phys, gb->col_tag[phys]);
-		}
 	}
 	else
 	{
@@ -729,36 +726,36 @@ decode_column(SiftF2GranuleBuf *gb, int phys, SiftCellKind kind, bool wide, Memo
 		gb->col_s[phys] = cells;
 		for (uint16 r = 0; r < gb->nrows; r++)
 			gb->col_isnull[phys][r] = cells[r].isnull;
-		if (wide)
-		{
-			gb->col_tag[phys] = palloc(gb->nrows);
-			sift_granule_tags(&gb->view, phys, gb->col_tag[phys]);
-		}
+	}
+	if (tagged)
+	{
+		gb->col_tag[phys] = palloc(gb->nrows);
+		sift_granule_tags(&gb->view, phys, gb->col_tag[phys]);
 	}
 	gb->col_decoded[phys] = true;
 	MemoryContextSwitchTo(old);
 }
 
 void
-sift_f2_gbuf_decode(SiftF2GranuleBuf *gb, int phys, SiftCellKind kind, bool wide)
+sift_f2_gbuf_decode(SiftF2GranuleBuf *gb, int phys, SiftCellKind kind)
 {
-	decode_column(gb, phys, kind, wide, gb->cx);
+	decode_column(gb, phys, kind);
 	if (gb->patch != NULL)
 		gb->patch(gb, phys);
 }
 
-void
-sift_f2_gbuf_column(Relation rel, SiftF2GranuleBuf *gb, int phys, SiftCellKind kind, bool wide)
+static void
+load_column(Relation rel, SiftF2GranuleBuf *gb, int phys, SiftCellKind kind)
 {
 	const int	chunk = phys + 1;
 
 	if (gb->lazy == NULL)
 	{
-		sift_f2_gbuf_decode(gb, phys, kind, wide);
+		sift_f2_gbuf_decode(gb, phys, kind);
 		return;
 	}
 	sift_lazy_granule_load(rel, gb->lazy, &chunk, 1);
-	decode_column(gb, phys, kind, wide, gb->cx);
+	decode_column(gb, phys, kind);
 }
 
 static void
@@ -775,7 +772,7 @@ cell_from_column(const SiftF2GranuleBuf *gb, int phys, SiftCellKind kind, uint16
 }
 
 static void
-cell_alone(SiftF2GranuleBuf *gb, int phys, SiftCellKind kind, uint16 row, bool wide, SiftF2Cell *c)
+cell_alone(SiftF2GranuleBuf *gb, int phys, SiftCellKind kind, uint16 row, SiftF2Cell *c)
 {
 	if (kind == SIFT_CELL_INT)
 		sift_granule_point_ints(&gb->view, phys, &row, 1, &c->i, &c->isnull);
@@ -786,11 +783,11 @@ cell_alone(SiftF2GranuleBuf *gb, int phys, SiftCellKind kind, uint16 row, bool w
 		c->isnull = !sift_granule_point_str(&gb->view, phys, row, &c->s.p, &c->s.len);
 		c->s.isnull = c->isnull;
 	}
-	c->tag = wide ? sift_granule_point_tag(&gb->view, phys, row) : 0;
+	c->tag = column_has_tags(gb, phys) ? sift_granule_point_tag(&gb->view, phys, row) : 0;
 }
 
 bool
-sift_f2_gbuf_cell(Relation rel, SiftF2GranuleBuf *gb, int phys, SiftCellKind kind, uint16 row, bool wide, SiftF2Cell *cell)
+sift_f2_gbuf_cell(Relation rel, SiftF2GranuleBuf *gb, int phys, SiftCellKind kind, uint16 row, SiftF2Cell *cell)
 {
 	const SiftChunkRef *ref = &gb->view.hdr->chunks[phys + 1];
 	bool		decoded = false;
@@ -808,12 +805,12 @@ sift_f2_gbuf_cell(Relation rel, SiftF2GranuleBuf *gb, int phys, SiftCellKind kin
 
 		sift_lazy_granule_load(rel, gb->lazy, &chunk, 1);
 		gb->point_reads++;
-		cell_alone(gb, phys, kind, row, wide, cell);
+		cell_alone(gb, phys, kind, row, cell);
 		return false;
 	}
 	if (!gb->col_decoded[phys])
 	{
-		sift_f2_gbuf_column(rel, gb, phys, kind, wide);
+		load_column(rel, gb, phys, kind);
 		decoded = true;
 	}
 	cell_from_column(gb, phys, kind, row, cell);

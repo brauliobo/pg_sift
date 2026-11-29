@@ -300,35 +300,37 @@ append_in_place(SiftColDeltaDiskChain *d, BlockNumber head, BlockNumber dir_head
 {
 	Relation	rel = d->rel;
 	uint32		part_id = (uint32) d->entry->part_id;
+	pg_atomic_uint64 *counter = sift_part_append_counter(&rel->rd_locator, part_id);
 	Buffer		buf = sift_blk_read(rel, head, BUFFER_LOCK_EXCLUSIVE),
 				dbuf = InvalidBuffer;
 	Page		page = BufferGetPage(buf);
-	SiftColDeltaBatch part;
+	SiftColDeltaBatch part = {0};
+	const SiftColDeltaBatch *batch = b;
 	uint32		room;
 
 	sift_page_expect(rel, page, head, SIFT_PT_COL_DELTA, 0, part_id);
 	if (!sift_page_sum_ok(page))
 		SIFT_CORRUPT(rel, "Block %u of the column delta chain does not match its checksum.", head);
 	room = (sift_col_delta_page_hdr(page)->flags & SIFT_CDPG_SEALED) != 0 ? 0 : SIFT_PAGE_PAYLOAD - SiftPageGetUsed(page);
-	if (whole && b->nbytes > room)
+	if (!whole && b->nbytes > room)
 	{
-		UnlockReleaseBuffer(buf);
-		return false;
+		sift_col_delta_batch_split(b, room, next, &part);
+		batch = &part;
 	}
-	sift_col_delta_batch_split(b, room, next, &part);
-	if (part.nentries == 0)
+	if (batch->nentries == 0 || batch->nbytes > room)
 	{
 		UnlockReleaseBuffer(buf);
 		return false;
 	}
 	if (dir_head != InvalidBlockNumber)
 		dbuf = sift_blk_read(rel, dir_head, BUFFER_LOCK_EXCLUSIVE);
-	sift_col_delta_xlog_append(rel, buf, dbuf, &part);
-	sift_part_appended(&rel->rd_locator, part_id);
+	sift_col_delta_xlog_append(rel, buf, dbuf, batch);
+	(void) pg_atomic_fetch_add_u64(counter, 1);
 	if (dbuf != InvalidBuffer)
 		UnlockReleaseBuffer(dbuf);
 	UnlockReleaseBuffer(buf);
-	sift_col_delta_batch_free(&part);
+	if (!whole)
+		sift_col_delta_batch_free(batch == b ? b : &part);
 	return true;
 }
 
