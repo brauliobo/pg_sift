@@ -53,6 +53,15 @@ SET enable_seqscan = off;
 SELECT n, rows_md5('ff', 'k BETWEEN 1000 AND ' || (999 + n)) = rows_md5('ff_h', 'k BETWEEN 1000 AND ' || (999 + n)) AS forced_index_same FROM unnest(ARRAY[10, 500, 5000]) n;
 RESET enable_seqscan;
 
+CREATE TABLE ff_narrow (id bigint PRIMARY KEY, grp int, v bigint, body text) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO ff_narrow SELECT g, g % 64, g % 1000, 'wire tail' || g % 97 FROM generate_series(1, 8192) g;
+UPDATE ff_narrow SET v = 0;
+SET random_page_cost = 1;
+SELECT plan_node('SELECT v FROM ff_narrow WHERE id BETWEEN 1 AND 65') IN ('Index Scan', 'Bitmap Heap Scan') AS narrow_range_indexed
+\gset
+\echo :narrow_range_indexed
+RESET random_page_cost;
+DROP TABLE ff_narrow;
 DROP FUNCTION rows_md5(text, text), plan_node(text), tid_hash_stats(bool);
 DROP TABLE ff, ff_h;
 DROP EXTENSION pg_sift_test;

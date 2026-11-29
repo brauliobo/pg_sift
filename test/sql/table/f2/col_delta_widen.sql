@@ -15,15 +15,15 @@ CREATE FUNCTION stale() RETURNS bigint LANGUAGE sql AS $$
 BEGIN;
 UPDATE w SET amount = amount + 1 WHERE k % 2 = 0;
 UPDATE wh SET amount = amount + 1 WHERE k % 2 = 0;
+SET LOCAL enable_indexscan = off;
+SET LOCAL enable_bitmapscan = off;
+SET LOCAL enable_indexonlyscan = off;
 EXPLAIN (COSTS OFF) SELECT count(*), sum(amount) FROM w WHERE k BETWEEN 100 AND 200;
 SELECT count(*), sum(amount) FROM w WHERE k BETWEEN 100 AND 200;
 UPDATE w SET tenant = tenant + 100 WHERE k % 3 = 1;
 UPDATE wh SET tenant = tenant + 100 WHERE k % 3 = 1;
 SET LOCAL sift.enable_scan = off;
 SET LOCAL sift.enable_agg = off;
-SET LOCAL enable_indexscan = off;
-SET LOCAL enable_bitmapscan = off;
-SET LOCAL enable_indexonlyscan = off;
 SELECT stale() AS stale_after_narrow_aggregate;
 SELECT stale() AS stale_again;
 COMMIT;
