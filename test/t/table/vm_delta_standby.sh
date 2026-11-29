@@ -7,7 +7,7 @@
 
 ROWS=$(knob SIFT_VS_ROWS 20000 10000)
 SECS=$(knob SIFT_VS_SECS 10 5)
-plan 6
+plan 7
 node_init primary 0 "shared_preload_libraries = 'pg_sift'
 wal_level = replica
 max_wal_senders = 4
@@ -18,13 +18,23 @@ sift.async_maintenance = off
 sift.log_min_duration = 0
 autovacuum = off"
 node_start primary || bail "primary start failed"
-sql primary "CREATE EXTENSION pg_sift" "CREATE TABLE t (id int PRIMARY KEY, k int, v int, a int, b int, c int, d int, e int, f int, pad text) USING sift_table" \
+sql primary "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_walinspect" "CREATE TABLE t (id int PRIMARY KEY, k int, v int, a int, b int, c int, d int, e int, f int, pad text) USING sift_table" \
 	"INSERT INTO t SELECT g, g, g, g, g, g, g, g, g, md5(g::text) FROM generate_series(1, $ROWS) g" "ANALYZE t" "VACUUM t" >/dev/null || bail "setup failed"
 node_clone primary standby 1 "hot_standby_feedback = off
 wal_receiver_status_interval = 1s
 max_standby_streaming_delay = 1s"
 node_start standby || bail "standby start failed"
 catchup primary standby || bail "the standby did not catch up"
+sql primary "UPDATE t SET v = v + 1 WHERE id = 1" "UPDATE t SET v = v + 1 WHERE id = 1" >/dev/null || bail "warm the column delta head"
+out=$(sql primary <<'SQL'
+SELECT pg_current_wal_lsn() AS start_lsn \gset
+UPDATE t SET v = v + 1 WHERE id = 1;
+SELECT count(*) = 1 AND max(record_length - fpi_length) < 136
+FROM pg_get_wal_records_info(:'start_lsn', pg_current_wal_lsn())
+WHERE resource_manager = 'pg_sift_table_vm' AND record_type = 'CD_APPEND_ONE';
+SQL
+)
+check "an in-place single-row delta logs one compact record" test "$out" = t
 P=$(dir primary)
 S=$(dir standby)
 cat >"$P/upd.sql" <<SQL
