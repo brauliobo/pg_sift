@@ -30,6 +30,7 @@
 #include "bm25/doc.h"
 #include "bm25/planner/planner.h"
 #include "bm25/cscan/int.h"
+#include "core/f1/store/store.h"
 #include "core/quarantine/quarantine.h"
 
 /* The rows a keyed scan keeps in its first round when it has no hint */

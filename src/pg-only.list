@@ -573,7 +573,6 @@ col/names.h
 col/names_text.c
 col/pg.h
 col/proj.c
-col/schema_test.c
 col/scope/scope.h
 col/scope/decl.c
 col/scope/guard.c
@@ -705,6 +704,7 @@ col/v1/src_wide.c
 col/v1/src_wide.h
 col/v1/src_zone.c
 col/v1/src_zone.h
+col/v1/schema_test.c
 col/v1/supersede.c
 col/v1/test/
 col/v1/tomblog.c

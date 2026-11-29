@@ -18,6 +18,7 @@
 #include "bm25/am.h"
 #include "bm25/doc.h"
 #include "bm25/eval/eval.h"
+#include "core/f1/store/store.h"
 #include "core/errctx.h"
 #include "core/maint/pacer.h"
 #include "core/quarantine/quarantine.h"

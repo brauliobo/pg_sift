@@ -37,7 +37,6 @@ FORMAT_TOKEN	src/core/f1/store/store.c	format_major	W1-A
 FORMAT_TOKEN	src/core/f1/store/store.h	SiftDirSnapshot	W3
 FORMAT_TOKEN	src/core/f1/store/test.c	SiftDirSnapshot	W3
 FORMAT_TOKEN	src/core/maint/maint.c	SiftDirSnapshot	W3
-FORMAT_TOKEN	src/core/maint/step.c	SIFT_FORMAT2_MAJOR	W1-A
 FORMAT_TOKEN	src/core/maint/vacuum.c	SiftDirSnapshot	W3
 FORMAT_TOKEN	src/core/ops.c	SiftDirSnapshot	W3
 FORMAT_TOKEN	src/core/sift.h	SIFT_FORMAT2_MAJOR	W1-A
@@ -46,15 +45,6 @@ FORMAT_TOKEN	src/core/verify.c	SiftDirSnapshot	W3
 FORMAT_TOKEN	src/core/writer.c	format_major	W1-A
 FORMAT_TOKEN	src/table/dispatch.h	format_major	W2-A
 FORMAT_TOKEN	src/table/dispatch.h	sift_tbl_is_f2_oid	W2-A
-agg->dir_substrate	src/agg/hybrid/exec.c	src/agg/hybrid/exec.c -> src/agg/hybrid/state.h -> src/agg/hybrid/int.h -> src/bm25/eval/eval.h -> src/core/f1/store/store.h	W3
-agg->dir_substrate	src/agg/hybrid/exec_fold.c	src/agg/hybrid/exec_fold.c -> src/agg/hybrid/state.h -> src/agg/hybrid/int.h -> src/bm25/eval/eval.h -> src/core/f1/store/store.h	W3
-agg->dir_substrate	src/agg/hybrid/int.h	src/agg/hybrid/int.h -> src/bm25/eval/eval.h -> src/core/f1/store/store.h	W3
-agg->dir_substrate	src/agg/hybrid/plan.c	src/agg/hybrid/plan.c -> src/agg/hybrid/int.h -> src/bm25/eval/eval.h -> src/core/f1/store/store.h	W3
-agg->dir_substrate	src/agg/hybrid/semi_plan.c	src/agg/hybrid/semi_plan.c -> src/agg/hybrid/int.h -> src/bm25/eval/eval.h -> src/core/f1/store/store.h	W3
-agg->dir_substrate	src/agg/hybrid/state.h	src/agg/hybrid/state.h -> src/agg/hybrid/int.h -> src/bm25/eval/eval.h -> src/core/f1/store/store.h	W3
-agg->dir_substrate	src/agg/hybrid/store.c	src/agg/hybrid/store.c -> src/agg/hybrid/state.h -> src/agg/hybrid/int.h -> src/bm25/eval/eval.h -> src/core/f1/store/store.h	W3
-agg->dir_substrate	src/agg/plan_id.c	src/agg/plan_id.c -> src/agg/hybrid/int.h -> src/bm25/eval/eval.h -> src/core/f1/store/store.h	W3
-agg->dir_substrate	src/agg/text.c	src/agg/text.c -> src/agg/hybrid/int.h -> src/bm25/eval/eval.h -> src/core/f1/store/store.h	W3
 common->dir_substrate	src/col/dictcache.c	src/col/dictcache.c -> src/col/v1/am.h -> src/col/v1/conn/conn.h -> src/core/f1/tomb/tomb.h -> src/core/f1/lane.h	W3
 common->dir_substrate	src/col/dictcache.c	src/col/dictcache.c -> src/col/v1/am.h -> src/col/v1/seg/seg.h -> src/core/f1/store/store.h	W3
 common->dir_substrate	src/col/dictcache.c	src/col/dictcache.c -> src/col/v1/seg/int.h -> src/core/f1/live/live.h	W3
@@ -101,9 +91,4 @@ common->f1	src/col/keystore/run.c	src/col/keystore/run.c -> src/col/v1/enc/enc.h
 common->f1	src/col/keystore/run.c	src/col/keystore/run.c -> src/col/v1/seg/int.h	W2-B
 common->f1	src/col/keystore/run.c	src/col/keystore/run.c -> src/col/v1/seg/seg.h	W2-B
 common->f1	src/col/keystore/view.c	src/col/keystore/view.c -> src/col/v1/seg/int.h	W2-B
-common->f1	src/col/schema_test.c	src/col/schema_test.c -> src/col/v1/enc/test_int.h	W1-A
 common->f1	src/col/scope/journal.c	src/col/scope/journal.c -> src/col/v1/am.h	W2-B
-common->f2	src/col/names.c	src/col/names.c -> src/col/f2/proj/proj.h	W4.1
-common->f2	src/col/scope/parse.c	src/col/scope/parse.c -> src/col/f2/store/store.h	W2-B
-common->f2	src/core/maint/step.c	src/core/maint/step.c -> src/col/f2/f2.h	W4.1
-common->f2	src/core/maint/step.c	src/core/maint/step.c -> src/col/f2/vacuum/run.h	W4.1

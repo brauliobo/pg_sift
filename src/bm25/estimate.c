@@ -13,6 +13,7 @@
 
 #include "core/cachebudget.h"
 #include "core/errctx.h"
+#include "core/f1/store/store.h"
 #include "core/sift.h"
 #include "bm25/estimate.h"
 

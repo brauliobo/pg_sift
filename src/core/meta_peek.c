@@ -6,6 +6,7 @@
 #include "storage/bufmgr.h"
 #include "utils/rel.h"
 
+#include "col/f2/vacuum/run.h"
 #include "core/f2/meta_prefix.h"
 #include "core/f1/page.h"
 #include "core/sql/inspect_ops.h"
@@ -13,6 +14,7 @@
 #include "core/ops.h"
 #include "core/page_io.h"
 #include "core/ring.h"
+#include "table/dispatch.h"
 
 /* The format of the relations a CREATE INDEX makes */
 #define SIFT_NEW_FORMAT_MAJOR	SIFT_FORMAT2_MAJOR
@@ -70,6 +72,17 @@ bool
 sift_meta_is_f2(Relation rel)
 {
 	return sift_meta_peek_format(rel).major == SIFT_FORMAT2_MAJOR;
+}
+
+SiftMaintStep
+sift_maint_storage_step(Relation rel, const SiftMaintClaim *claim)
+{
+	bool		index = rel->rd_rel->relkind == RELKIND_INDEX && sift_meta_is_f2(rel);
+	bool		table = rel->rd_rel->relkind == RELKIND_RELATION && sift_tbl_is_table(rel) && sift_meta_resolve_major(rel) == SIFT_FORMAT2_MAJOR;
+
+	if (!index && !table)
+		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is not an index of format major 2 or a sift_table of format major 2", RelationGetRelationName(rel))));
+	return sift_f2_maint_step(rel, claim);
 }
 
 const SiftInspectOps *

@@ -32,4 +32,6 @@ extern char *sift_names_renamed_option(const char *name, const char *text, Oid h
 /* The text of the option of an index (or of a definition) with the column from named to: NULL when the option does not name it as a column of the table */
 extern char *sift_names_list_option(const char *option, const char *text, const char *from, const char *to);
 
+extern void sift_proj_defs_rename_column(Relation rel, const char *from, const char *to);
+
 #endif
