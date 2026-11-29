@@ -18,7 +18,7 @@ double	col/v1/wbuf/batches.c	f->held = repalloc(f->held, (f->cap *= 2) * sizeof(
 double	col/v1/wbuf/batches.c	s->b = s->b ? repalloc(s->b, (s->cap *= 2) * sizeof(SiftColBatch *)) :	bounded: the batches of one write buffer, which sift.wbuf_max_kb bounds
 double	col/v1/wbuf/lookup.c	out = repalloc(out, (cap *= 2) * sizeof(ItemPointerData));	bounded: the addresses of one lookup of the write buffer
 double	core/reads.c	pending = pending ? repalloc(pending, cap * sizeof(Pending)) : MemoryContextAlloc(TopMemoryContext, cap * sizeof(Pending));	open: the same array as the lifetime row of this file
-double	core/lane.c	blks = repalloc(blks, (cap *= 2) * sizeof(BlockNumber));	bounded: the blocks of one lane, at most the pages of the relation
+double	core/f1/lane.c	blks = repalloc(blks, (cap *= 2) * sizeof(BlockNumber));	bounded: the blocks of one lane, at most the pages of the relation
 double	table/v1/gscan/cache.c	g->cu = repalloc(g->cu, (cap *= 2) * sizeof(UnitTids));	bounded: units of one group scan of a sift_table, the memory of its fetch contexts
 double	col/f2/cube/topk.c	l->e = repalloc(l->e, sizeof(*l->e) * (l->cap = Max(l->cap * 2, l->n + n)));	bounded: the live rows of one scope key that hold one value of an order leaf (the tie at the cut of a query), at most the rows of the key
 int	col/v1/src_sel.c	b->data = MemoryContextAlloc(cxt, b->cap * 8);	bounded: cap is a size_t of the rows of a unit

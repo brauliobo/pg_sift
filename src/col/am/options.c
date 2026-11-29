@@ -28,7 +28,7 @@
 #include "col/v1/conn/conn.h"
 #include "col/scope/scope.h"
 #include "core/f2/io_stream.h"
-#include "core/lane.h"
+#include "core/f1/lane.h"
 #include "core/f2/meta.h"
 #include "core/ops.h"
 

@@ -17,7 +17,7 @@
 #include "core/errctx.h"
 #include "core/extlock.h"
 #include "core/f1/live/live.h"
-#include "core/lane.h"
+#include "core/f1/lane.h"
 #include "core/inspect.h"
 #include "core/meta_peek.h"
 

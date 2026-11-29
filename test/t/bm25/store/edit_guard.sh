@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # An append edit (sift_page_edit_*, the delta record the write buffers use) changes the buffer before it logs anything, inside a critical section: a change that reaches the special space of the
-# page, or a region of the log record past the page, ends in a PANIC, the server restarts from the log that has none of the change, and the index verifies (core/lane.c edit_check). The change
+# page, or a region of the log record past the page, ends in a PANIC, the server restarts from the log that has none of the change, and the index verifies (core/f1/lane.c edit_check). The change
 # inside the bytes the edit logs goes through.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 

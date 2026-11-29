@@ -10,7 +10,7 @@
 #include "storage/predicate.h"
 #include "utils/acl.h"
 #include "core/cmp.h"
-#include "core/lane.h"
+#include "core/f1/lane.h"
 #include "core/quarantine/quarantine.h"
 #include "col/v1/gorder/gorder.h"
 #include "col/v1/scan/int.h"

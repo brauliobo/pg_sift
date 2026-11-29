@@ -1,13 +1,13 @@
 /*
- * core/lane.h - the lane chains of a write buffer, shared by the doc records of bm25/wbuf.c and the row records
+ * core/f1/lane.h - the lane chains of a write buffer, shared by the doc records of bm25/wbuf.c and the row records
  * of col/v1/wbuf/wbuf.c: segment creation and sealing, the tail lock, page growth, page walks. What a record looks like is the caller's.
  *
  * The data pages of both start with SiftLanePageHead, at the offsets of SiftWbufPageHeaderData, so the store's walkers
  * (sift_store_referenced_blocks, sift_store_orphans, sift_store_verify) follow `next` of either unchanged. The caller's page header
  * is `hdrsize` bytes and extends the head.
  */
-#ifndef SIFT_LANE_H
-#define SIFT_LANE_H
+#ifndef SIFT_F1_LANE_H
+#define SIFT_F1_LANE_H
 
 #include "core/errctx.h"
 #include "core/f1/store/store.h"
@@ -158,4 +158,4 @@ extern SiftExtent *sift_lane_extents(Relation index, const SiftSegEntry *entry, 
 extern void sift_lane_verify(Relation index, const SiftSegEntry *entry, Size hdrsize,
 							 void (*check) (void *arg, Page page, BlockNumber blk), void *arg);
 
-#endif							/* SIFT_LANE_H */
+#endif							/* SIFT_F1_LANE_H */

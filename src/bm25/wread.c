@@ -8,7 +8,7 @@
 #include "utils/rel.h"
 
 #include "bm25/am.h"
-#include "core/lane.h"
+#include "core/f1/lane.h"
 #include "core/maint/maint.h"
 #include "core/memtrack.h"
 #include "bm25/wbuf.h"

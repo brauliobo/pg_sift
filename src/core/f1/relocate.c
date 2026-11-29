@@ -7,7 +7,7 @@
 #include "common/int.h"
 #include "miscadmin.h"
 
-#include "core/lane.h"
+#include "core/f1/lane.h"
 #include "core/f1/store/store.h"
 #include "core/f1/store/int.h"
 #include "core/visibility/visibility.h"

@@ -42,7 +42,7 @@
 #include "utils/wait_event.h"
 
 #include "col/v1/seg/seg.h"
-#include "core/lane.h"
+#include "core/f1/lane.h"
 #include "core/ops.h"
 #include "core/maint/maint.h"
 #include "table/v1/table.h"

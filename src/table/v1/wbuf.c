@@ -10,7 +10,7 @@
 #include "storage/procarray.h"
 #include "utils/rel.h"
 
-#include "core/lane.h"
+#include "core/f1/lane.h"
 #include "table/v1/table.h"
 #include "table/v1/seg_int.h"
 #include "table/v1/store_int.h"
