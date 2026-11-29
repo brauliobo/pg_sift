@@ -291,18 +291,17 @@ leak_end() {
 
 # ---------- memory growth ----------
 
-# leak_sample FILE PID...: appends "epoch pid kB" per process
+# leak_sample: reads one PID per line and prints "epoch pid kB" per process
 leak_sample() {
-	local out=$1 pid
-	shift
-	for pid in "$@"; do echo "$EPOCHSECONDS $pid $(leak_anon_kb "$pid")"; done >>"$out"
+	local LC_ALL=C pid
+	while IFS= read -r pid; do echo "$EPOCHREALTIME $pid $(leak_anon_kb "$pid")"; done
 }
 
 # leak_watch_start FILE PIDS_CMD [SECONDS]: samples the processes PIDS_CMD prints every SECONDS (2) in the background
 leak_watch_start() {
-	( while :; do leak_sample "$1" $($2); sleep "${3:-2}"; done ) &
+	( while :; do leak_sample < <("$2"); sleep "${3:-2}"; done ) &
 	LEAK_WATCH=$!
-}
+} >>"$1"
 
 # leak_watch_stop FILE: stops the sampler and reports sustained growth
 leak_watch_stop() {
@@ -315,7 +314,9 @@ leak_watch_stop() {
 # that grows by LEAK_GROWTH_MB or more over that window along a straight line (R2 >= LEAK_GROWTH_R2) is leaking. An ASan
 # server first fills its quarantine of freed memory (LEAK_QUARANTINE_MB, 384 resident), which is no leak either.
 leak_growth() {
-	local slack=$(leak_quarantine_mb)
+	local -x LC_ALL=C
+	local slack
+	slack=$(leak_quarantine_mb)
 	sort -k2,2n -k1,1n "$1" | awk -v mb="$(( ${LEAK_GROWTH_MB:-8} + slack ))" -v r2min="${LEAK_GROWTH_R2:-0.8}" '
 		{ n[$2]++; t[$2, n[$2]] = $1; v[$2, n[$2]] = $3 }
 		END {
@@ -329,7 +330,7 @@ leak_growth() {
 				r2 = (den && vy) ? (m * sxy - sx * sy) ^ 2 / (den * vy) : 0
 				grow = slope * (t[p, n[p]] - t[p, from]) / 1024
 				verdict = (grow >= mb && r2 >= r2min) ? "GROWING" : "ok"
-				printf "pid %s: %d samples, %.1f -> %.1f MB, %+.2f MB over %d s (R2 %.2f) %s\n", p, n[p], v[p, from] / 1024, v[p, n[p]] / 1024, grow, t[p, n[p]] - t[p, from], r2, verdict
+				printf "pid %s: %d samples, %.1f -> %.1f MB, %+.2f MB over %.2f s (R2 %.2f) %s\n", p, n[p], v[p, from] / 1024, v[p, n[p]] / 1024, grow, t[p, n[p]] - t[p, from], r2, verdict
 				if (verdict == "GROWING") bad = 1
 			}
 			exit bad
@@ -341,8 +342,10 @@ leak_growth() {
 # leak_scan in a shell of its own with set -e: the one that a `||` of the caller would switch off
 leak_scan_strict() { bash -c 'set -euo pipefail; source "$1"; leak_scan "$2"' _ "${BASH_SOURCE[0]}" "$1" 2>/dev/null; }
 
+leak_test_watch_pids() { if [[ -f $d/watch ]]; then echo ready; else echo missing; fi >"$d/watch-ready"; }
+
 leak_selftest() {
-	local d dirty rc=0 rule re sample
+	local d dirty rc=0 rule re sample ready
 	d=$(mktemp -d); trap "rm -rf '$d'; trap - RETURN" RETURN
 	printf '%s\n' '2026-10-16 12:00:00.000 UTC [1] LOG:  database system is ready to accept connections' \
 		'2026-10-16 12:00:01.000 UTC [1] LOG:  background worker "logical replication launcher" (PID 7) exited with exit code 1' \
@@ -371,6 +374,15 @@ leak_selftest() {
 	awk 'BEGIN { for (i = 0; i < 30; i++) print i * 2, 7, 100000 + i * 6000; for (i = 0; i < 30; i++) print i * 2, 8, 100000 + (i % 3) * 50 }' >"$d/mem"
 	LEAK_QUARANTINE_MB=0 leak_growth "$d/mem" >"$d/growth" && { echo "not ok: steady growth accepted"; rc=1; }
 	grep -q 'pid 7: .*GROWING' "$d/growth" && grep -q 'pid 8: .*ok' "$d/growth" || { echo "not ok: growth verdict per process"; rc=1; }
+	LC_ALL=C awk 'BEGIN {
+		n = split("4 5 6 7 8 14 15 16 17 22 23 28 29 30 31 32 33 34 35 36 37 38 39 40", t)
+		for (i = 1; i <= n; i++) { printf "%.1f 7 %d\n", t[i] / 10, 1500 * t[i]; printf "%.1f 8 2000\n", t[i] / 10 }
+	}' >"$d/mem"
+	LEAK_QUARANTINE_MB=0 leak_growth "$d/mem" >"$d/growth" && { echo "not ok: steady growth with uneven sampling accepted"; rc=1; }
+	mkfifo "$d/watch-ready" || return 1
+	leak_watch_start "$d/watch" leak_test_watch_pids || return 1
+	{ read -r ready; leak_watch_stop "$d/watch" >/dev/null; } <"$d/watch-ready"
+	[[ $ready == ready ]] || { echo "not ok: sample file missing when the PID lookup started"; rc=1; }
 	rm -rf "$d"
 	(( rc )) || echo "ok: ${#LEAK_RULES[@]} leak rules, expectations and growth fit behave"
 	return $rc
