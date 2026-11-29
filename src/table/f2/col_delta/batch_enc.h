@@ -39,15 +39,14 @@ typedef struct SiftColDeltaRecs
 	const uint8 *prev_s[SIFT_COL_DELTA_MAX_COLS_PER_REC];	/* the string of the row before, with its length */
 	uint16		prev_slen[SIFT_COL_DELTA_MAX_COLS_PER_REC];
 	SiftColDeltaCol cols[SIFT_COL_DELTA_MAX_COLS_PER_REC];	/* the columns of the row of the batch last read */
-	bool		strs;			/* the batch has a string column that is not null: its rows always come as records, whose strings a collector keeps */
-	bool		hdrs_only;		/* the rows of a batch come as their headers, with no record (unless strs) */
+	bool		hdrs_only;		/* the rows of a batch come as their headers, with no record */
 	uint8		buf[SIFT_COL_DELTA_MAX_REC_BYTES];	/* the record of a row of a batch, until the next */
 } SiftColDeltaRecs;
 
 /* The records in [p, end), whole records of a page */
 extern void sift_col_delta_recs_init(SiftColDeltaRecs *it, const uint8 *p, const uint8 *end);
 
-/* The same for a reader that has no use for the columns: a row of a batch is a header (rec_bytes that of its batch) and no record, which is NULL; a row of a batch with strings is a record as in sift_col_delta_recs_init */
+/* A batch row has a header (rec_bytes of its batch) and a NULL record. Decode its columns with sift_col_delta_recs_patch. */
 extern void sift_col_delta_recs_init_hdrs(SiftColDeltaRecs *it, const uint8 *p, const uint8 *end);
 
 /* Whether a record is left */

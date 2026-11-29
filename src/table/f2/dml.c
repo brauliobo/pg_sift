@@ -21,6 +21,7 @@
 
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/gcache.h"
+#include "table/f2/slot.h"
 #include "table/f2/tbl.h"
 #include "table/f2/vm/vm.h"
 #include "core/memtrack.h"
@@ -192,22 +193,24 @@ publish_staged(Relation rel, SiftF2Store *store, uint64 tid, uint32 token)
 }
 
 static void
-key_of_slot(Relation rel, SiftF2Store *store, TupleTableSlot *slot, uint64 tid, uint8 *key)
+key_of_slot(SiftF2Store *store, TupleTableSlot *slot, uint64 tid, uint8 *key)
 {
-	SiftCell   *cells = palloc(sizeof(SiftCell) * Max(store->ncols, 1));
-	ItemPointerData ip;
+	const SiftPartSpec *spec = &store->spec;
+	int			nkeys = Min(sift_spec_int_keys(spec), SIFT_BOUND_COMPS);
+	SiftCell   *cells = palloc(Max(store->ncols, 1) * sizeof(SiftCell));
 
-	slot_getallattrs(slot);
-	sift_tbl_tid_unpack(&ip, tid);
-	PG_TRY();
+	for (int k = 0; k < nkeys; k++)
 	{
-		sift_f2_store_pack_key(rel, store, store->row_cx, &ip, slot->tts_values, slot->tts_isnull, cells, key);
+		int			leaf = spec->sort_cols[k];
+		int			a = store->leaf_attno[leaf];
+		bool		isnull;
+		Datum		d = sift_f2_slot_getattr_single(slot, a, &isnull);
+
+		cells[leaf].isnull = isnull;
+		if (!isnull)
+			sift_f2_cell_of_datum(store, TupleDescAttr(slot->tts_tupleDescriptor, a - 1), d, CurrentMemoryContext, false, &cells[leaf]);
 	}
-	PG_FINALLY();
-	{
-		MemoryContextReset(store->row_cx);
-	}
-	PG_END_TRY();
+	sift_row_key(spec, cells, tid, key);
 	pfree(cells);
 }
 
@@ -324,7 +327,7 @@ sift_tbl_f2_tuple_complete_speculative(Relation rel, TupleTableSlot *slot, uint3
 
 		if (!sift_stage_cancel_insert(st, tid))
 		{
-			key_of_slot(rel, store, slot, tid, key);
+			key_of_slot(store, slot, tid, key);
 			sift_stage_delete_spec_abort(st, key, tid);
 		}
 		pgstat_count_heap_delete(rel);
@@ -342,12 +345,16 @@ sift_tbl_f2_tuple_complete_speculative(Relation rel, TupleTableSlot *slot, uint3
 
 /* The row as it is now, or NULL when it left the table: a TTL drop of its part (col/f2/ttl.h) between the scan that found it and this statement is a delete by another statement */
 static TupleTableSlot *
-fetch_current(Relation rel, ItemPointer tid)
+fetch_current(Relation rel, ItemPointer tid, bool lazy)
 {
-	TupleTableSlot *slot = MakeSingleTupleTableSlot(RelationGetDescr(rel), &TTSOpsVirtual);
+	TupleTableSlot *slot = MakeSingleTupleTableSlot(RelationGetDescr(rel), lazy ? sift_f2_slot_ops() : &TTSOpsVirtual);
 
-	if (sift_tbl_f2_tuple_fetch_row_version(rel, tid, SnapshotAny, slot))
+	if (sift_tbl_f2_fetch_row(rel, tid, SnapshotAny, slot))
+	{
+		if (!lazy)
+			ExecMaterializeSlot(slot);
 		return slot;
+	}
 	ExecDropSingleTupleTableSlot(slot);
 	return NULL;
 }
@@ -409,11 +416,11 @@ delete_row(Relation rel, ItemPointer tid, CommandId cid, Snapshot snapshot, Snap
 		return TM_Updated;
 	}
 	sift_tbl_f2_conflict_in(rel, packed);
-	old = fetch_current(rel, tid);
+	old = fetch_current(rel, tid, true);
 	if (old == NULL)
 		return TM_Deleted;
 	sift_tbl_vm_clear(rel, ItemPointerGetBlockNumber(tid));
-	key_of_slot(rel, store, old, packed, key);
+	key_of_slot(store, old, packed, key);
 	sift_stage_delete(sift_stage_get(rel, &store->spec), key, packed);
 	sift_tbl_f2_record_delete(rel, packed, cid, changingPart);
 	log_change(rel, SIFT_TBL_OP_DELETE, NULL, old);
@@ -486,7 +493,7 @@ update_row(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, 
 	uint8		old_key[SIFT_BOUND_BYTES];
 	SiftColDeltaPlan patch;
 
-	old = fetch_current(rel, otid);
+	old = fetch_current(rel, otid, false);
 	if (old == NULL)
 		return TM_Deleted;
 	*lockmode = key_intact(rel, store, old, slot) ? LockTupleNoKeyExclusive : LockTupleExclusive;
@@ -504,7 +511,7 @@ update_row(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, 
 	if (waited)
 	{
 		ExecDropSingleTupleTableSlot(old);
-		old = fetch_current(rel, otid);
+		old = fetch_current(rel, otid, false);
 	}
 	if (old == NULL || !plan_col_delta(rel, store, old_packed, old, slot, &patch))
 	{
@@ -524,7 +531,7 @@ update_row(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, 
 	}
 	else
 	{
-		key_of_slot(rel, store, old, old_packed, old_key);
+		key_of_slot(store, old, old_packed, old_key);
 		new_packed = stage_row(rel, store, slot, cid, false);
 		sift_stage_delete_update(sift_stage_get(rel, &store->spec), old_key, old_packed, new_packed);
 		sift_tbl_f2_record_update(rel, old_packed, new_packed, cid);

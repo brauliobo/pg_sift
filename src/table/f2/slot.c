@@ -322,6 +322,8 @@ sift_f2_slot_getattr_single(TupleTableSlot *slot, int attnum, bool *isnull)
 {
 	SiftF2Slot *ss = (SiftF2Slot *) slot;
 
+	if (slot->tts_ops != &f2_slot_ops)
+		return slot_getattr(slot, attnum, isnull);
 	if (attnum > slot->tts_nvalid && !is_decoded_ahead(ss, attnum))
 	{
 		const CellSource src = slot_source(ss);

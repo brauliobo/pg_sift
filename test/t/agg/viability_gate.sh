@@ -21,6 +21,7 @@ sift.async_maintenance = off"
 node_init pv 0 "$NODE_CONF"
 node_init pvav 1 "$NODE_CONF
 autovacuum = on
+log_line_prefix = '%b [%p] '
 autovacuum_naptime = 1s
 autovacuum_max_workers = 2
 autovacuum_vacuum_threshold = 2000000000

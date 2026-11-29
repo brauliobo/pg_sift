@@ -170,9 +170,6 @@ extern void sift_f2_store_pack_row(Relation rel, SiftF2Store *store, MemoryConte
 /* The cells of the leaves of the declared paths of a table, and of the elements of its lists, from the values of the row's columns (elem: as for sift_f2_store_pack_row, zeroed) */
 extern void sift_f2_store_pack_paths(const SiftF2Store *store, MemoryContext row_cx, const Datum *values, const bool *isnull, SiftCell *cells, SiftCell **elem);
 
-/* The key of the row of a table: the cells of its columns only, not those of its paths */
-extern void sift_f2_store_pack_key(Relation rel, SiftF2Store *store, MemoryContext row_cx, const ItemPointerData *tid, const Datum *values, const bool *isnull, SiftCell *cells, uint8 *key);
-
 /* The kind of cell the leaf of a table attribute is: floats are SIFT_CELL_F8, other by-value types SIFT_CELL_INT, the rest a string image */
 extern SiftCellKind sift_f2_kind_of_attribute(Form_pg_attribute att);
 
