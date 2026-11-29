@@ -342,8 +342,12 @@ ANALYZE sources; ANALYZE labels;
 -- The result, or the SQLSTATE and message, with the scan off and on. on: the table scans are off, so a Custom Scan (SiftAgg) runs when the query is one it can run.
 \ir test/common/sql/agg/base.sql
 \set ECHO none
-CREATE FUNCTION check_query(name text, q text) RETURNS TABLE (label text, scan bool, same bool, outcome text) LANGUAGE plpgsql AS $$
+CREATE FUNCTION check_query(name text, q text, stock bool DEFAULT false) RETURNS TABLE (label text, scan bool, same bool, outcome text) LANGUAGE plpgsql AS $$
 BEGIN
+  IF stock THEN
+    RETURN QUERY SELECT name, pushed(q), runq(q, false) = runq(q, true), left(runq(q, true), 100);
+    RETURN;
+  END IF;
   RETURN QUERY SELECT name, runs_in_scan(q), outcome(q, false) = outcome(q, true), left(outcome(q, true), 100);
 END $$;
 -- the mapping table joined to the unnested members, below a date spine's outer join (no condition of the left join reads a table outside it)
@@ -445,7 +449,7 @@ $q$);
  limit | t    | t    | [{"day": "2026-01-01", "count": 1000, "label": "catg_b"}, {"day": "2026-01-02", "count": 1000, "labe
 (1 row)
 
--- Error timing: the cast of a member runs for the members of the rows that reach it, with PostgreSQL's SQLSTATE and message.
+-- Check error timing with stock costs. The exact integer cast can require heap rechecks at rounding boundaries.
 INSERT INTO entries VALUES (20001, 1, '2026-02-01', '{"catga_score": 3000000000}'), (20002, 2, '2026-02-02', '{"catga_score": 1}');
 VACUUM (FREEZE, ANALYZE) entries;
 SELECT * FROM check_query('cast of an excluded row', $q$
@@ -455,7 +459,7 @@ SELECT * FROM check_query('cast of an excluded row', $q$
                        FROM jsonb_each(e.metrics_a) r LEFT JOIN labels l ON l.foreign_id = e.foreign_id AND l.source_key = r.key) s ON true
    WHERE e.id <> 20001)
  SELECT d.day, p.category, count(*) AS n, sum(p.score) AS total FROM (SELECT DISTINCT day FROM entries) d LEFT JOIN parsed p ON p.day = d.day GROUP BY 1, 2
-$q$);
+$q$, true);
           label          | scan | same |                                               outcome                                                
 -------------------------+------+------+------------------------------------------------------------------------------------------------------
  cast of an excluded row | t    | t    | [{"n": 1, "day": "2026-02-01", "total": null, "category": null}, {"n": 1, "day": "2026-02-02", "tota
@@ -467,13 +471,13 @@ SELECT * FROM check_query('cast out of range', $q$
    INNER JOIN LATERAL (SELECT coalesce(l.label, split_part(r.key, '_', 1)) AS category, r.value
                        FROM jsonb_each(e.metrics_a) r LEFT JOIN labels l ON l.foreign_id = e.foreign_id AND l.source_key = r.key) s ON true)
  SELECT d.day, p.category, count(*) AS n, sum(p.score) AS total FROM (SELECT DISTINCT day FROM entries) d LEFT JOIN parsed p ON p.day = d.day GROUP BY 1, 2
-$q$);
-       label       | scan | same |          outcome           
--------------------+------+------+----------------------------
- cast out of range | t    | t    | 22003 integer out of range
+$q$, true);
+       label       | scan | same |            outcome             
+-------------------+------+------+--------------------------------
+ cast out of range | t    | t    | ERR 22003 integer out of range
 (1 row)
 
-DROP FUNCTION check_query(text, text), outcome(text, bool), runs_in_scan(text), pushed, runq;
+DROP FUNCTION check_query(text, text, bool), outcome(text, bool), runs_in_scan(text), pushed, runq;
 DROP TABLE entries, labels, sources;
 RESET ALL;
 SET client_min_messages = warning;

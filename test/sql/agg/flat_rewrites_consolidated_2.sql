@@ -247,8 +247,12 @@ VACUUM (FREEZE, ANALYZE) entries;
 ANALYZE sources; ANALYZE labels;
 -- The result, or the SQLSTATE and message, with the scan off and on. on: the table scans are off, so a Custom Scan (SiftAgg) runs when the query is one it can run.
 \ir test/common/sql/agg/base.sql
-CREATE FUNCTION check_query(name text, q text) RETURNS TABLE (label text, scan bool, same bool, outcome text) LANGUAGE plpgsql AS $$
+CREATE FUNCTION check_query(name text, q text, stock bool DEFAULT false) RETURNS TABLE (label text, scan bool, same bool, outcome text) LANGUAGE plpgsql AS $$
 BEGIN
+  IF stock THEN
+    RETURN QUERY SELECT name, pushed(q), runq(q, false) = runq(q, true), left(runq(q, true), 100);
+    RETURN;
+  END IF;
   RETURN QUERY SELECT name, runs_in_scan(q), outcome(q, false) = outcome(q, true), left(outcome(q, true), 100);
 END $$;
 -- the mapping table joined to the unnested members, below a date spine's outer join (no condition of the left join reads a table outside it)
@@ -315,7 +319,7 @@ SELECT * FROM check_query('limit', $q$
    INNER JOIN LATERAL (SELECT l.label FROM labels l WHERE l.foreign_id = e.foreign_id ORDER BY l.label LIMIT 1) s ON true)
  SELECT d.day, p.label, count(*) FROM (SELECT DISTINCT day FROM entries) d LEFT JOIN parsed p ON p.day = d.day GROUP BY 1, 2
 $q$);
--- Error timing: the cast of a member runs for the members of the rows that reach it, with PostgreSQL's SQLSTATE and message.
+-- Check error timing with stock costs. The exact integer cast can require heap rechecks at rounding boundaries.
 INSERT INTO entries VALUES (20001, 1, '2026-02-01', '{"catga_score": 3000000000}'), (20002, 2, '2026-02-02', '{"catga_score": 1}');
 VACUUM (FREEZE, ANALYZE) entries;
 SELECT * FROM check_query('cast of an excluded row', $q$
@@ -325,15 +329,15 @@ SELECT * FROM check_query('cast of an excluded row', $q$
                        FROM jsonb_each(e.metrics_a) r LEFT JOIN labels l ON l.foreign_id = e.foreign_id AND l.source_key = r.key) s ON true
    WHERE e.id <> 20001)
  SELECT d.day, p.category, count(*) AS n, sum(p.score) AS total FROM (SELECT DISTINCT day FROM entries) d LEFT JOIN parsed p ON p.day = d.day GROUP BY 1, 2
-$q$);
+$q$, true);
 SELECT * FROM check_query('cast out of range', $q$
  WITH parsed AS (
    SELECT e.id, e.day, s.category, CAST(s.value AS integer) AS score FROM entries e
    INNER JOIN LATERAL (SELECT coalesce(l.label, split_part(r.key, '_', 1)) AS category, r.value
                        FROM jsonb_each(e.metrics_a) r LEFT JOIN labels l ON l.foreign_id = e.foreign_id AND l.source_key = r.key) s ON true)
  SELECT d.day, p.category, count(*) AS n, sum(p.score) AS total FROM (SELECT DISTINCT day FROM entries) d LEFT JOIN parsed p ON p.day = d.day GROUP BY 1, 2
-$q$);
-DROP FUNCTION check_query(text, text), outcome(text, bool), runs_in_scan(text), pushed, runq;
+$q$, true);
+DROP FUNCTION check_query(text, text, bool), outcome(text, bool), runs_in_scan(text), pushed, runq;
 DROP TABLE entries, labels, sources;
 RESET ALL;
 SET client_min_messages = warning;

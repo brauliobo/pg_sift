@@ -147,11 +147,19 @@ raising_inline_ok(Query *q, Inline *in, JoinExpr *j)
 	return bms_is_subset(in->read, in->always);
 }
 
+static bool
+on_true(const JoinExpr *j)
+{
+	const Const *c = (const Const *) j->quals;
+
+	return c == NULL || (IsA(c, Const) && !c->constisnull && DatumGetBool(c->constvalue));
+}
+
 /* a join whose right side gives its rows for every row of its left side: an inner join, or a LEFT JOIN on true */
 static bool
 on_every_row(const JoinExpr *j)
 {
-	return j->jointype != JOIN_LEFT || j->quals == NULL || (IsA(j->quals, Const) && !((Const *) j->quals)->constisnull && DatumGetBool(((Const *) j->quals)->constvalue));
+	return j->jointype != JOIN_LEFT || on_true(j);
 }
 
 bool
@@ -355,6 +363,124 @@ sift_agg_inline_laterals(Query *q, bool apply)
 			found = true;
 		}
 	return found;
+}
+
+static bool
+plain_mapping(const Query *q)
+{
+	return q->commandType == CMD_SELECT && !q->hasAggs && !q->hasWindowFuncs && !q->hasTargetSRFs && !q->hasSubLinks &&
+		!q->hasRowSecurity && q->rowMarks == NIL && q->setOperations == NULL && q->groupClause == NIL && q->havingQual == NULL &&
+		q->distinctClause == NIL && q->sortClause == NIL && q->limitOffset == NULL && q->limitCount == NULL && q->cteList == NIL;
+}
+
+static const RangeTblEntry *
+from_rte(const Query *q, const Node *n)
+{
+	return IsA(n, RangeTblRef) ? rt_fetch(((const RangeTblRef *) n)->rtindex, q->rtable) : NULL;
+}
+
+static bool
+exact_mapping_cast(Node *n, const Index *rti)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, FuncExpr))
+	{
+		const FuncExpr *f = (const FuncExpr *) n;
+
+		if (f->funcid == F_INT2_JSONB || f->funcid == F_INT4_JSONB || f->funcid == F_INT8_JSONB)
+		{
+			const Var  *v = linitial(f->args);
+
+			if (IsA(v, Var) && v->varlevelsup == 0 && v->varno == *rti)
+				return true;
+		}
+	}
+	return expression_tree_walker(n, exact_mapping_cast, (void *) rti);
+}
+
+/* Associate the mapping's LEFT JOIN with its fact and members so its ON can read both below a nullable input. */
+static bool
+inline_mapping(Query *q, bool apply)
+{
+	JoinExpr   *outer;
+	JoinExpr   *map;
+	const RangeTblEntry *fact, *rte, *elem, *dim;
+	const FuncExpr *fn;
+	const Var  *doc;
+	Query	   *s;
+	Inline		in = {0};
+
+	if (list_length(q->rtable) != 3 || !plain_mapping(q) || list_length(q->jointree->fromlist) != 1 ||
+		!IsA(linitial(q->jointree->fromlist), JoinExpr))
+		return false;
+	outer = linitial(q->jointree->fromlist);
+	fact = from_rte(q, outer->larg);
+	rte = from_rte(q, outer->rarg);
+	if (outer->jointype != JOIN_INNER || !on_true(outer) ||
+		fact == NULL || fact->rtekind != RTE_RELATION || rte == NULL || rte->rtekind != RTE_SUBQUERY || !rte->lateral || rte->security_barrier)
+		return false;
+	s = rte->subquery;
+	if (!plain_mapping(s) || list_length(s->rtable) != 3 || s->jointree->quals != NULL ||
+		list_length(s->jointree->fromlist) != 1 || !IsA(linitial(s->jointree->fromlist), JoinExpr))
+		return false;
+	map = linitial(s->jointree->fromlist);
+	elem = from_rte(s, map->larg);
+	dim = from_rte(s, map->rarg);
+	if (map->jointype != JOIN_LEFT || elem == NULL || elem->rtekind != RTE_FUNCTION || list_length(elem->functions) != 1 ||
+		dim == NULL || dim->rtekind != RTE_RELATION || agg_query_rte_has_rls(s, dim))
+		return false;
+	fn = (const FuncExpr *) linitial_node(RangeTblFunction, elem->functions)->funcexpr;
+	if (!IsA(fn, FuncExpr) || fn->funcid != F_JSONB_EACH)
+		return false;
+	doc = linitial(fn->args);
+	if (!IsA(doc, Var) || doc->varlevelsup != 1 || doc->varno != ((RangeTblRef *) outer->larg)->rtindex ||
+		contain_mutable_functions((Node *) s) || agg_node_may_raise((Node *) s->targetList))
+		return false;
+	in.rti = ((RangeTblRef *) outer->rarg)->rtindex;
+	in.jrti = outer->rtindex;
+	/* A float leaf cannot round an exact JSONB number at integer boundaries. Keep the original plan's reuse of the mapped members. */
+	if (exact_mapping_cast((Node *) q->targetList, &in.rti))
+		return false;
+	query_tree_walker(q, cols_walker, &in, QTW_IGNORE_JOINALIASES);
+	if (in.whole)
+		return false;
+	if (!apply)
+		return true;
+
+	s = copyObject(s);
+	OffsetVarNodes((Node *) s, list_length(q->rtable), 0);
+	IncrementVarSublevelsUp((Node *) s, -1, 1);
+	map = linitial(s->jointree->fromlist);
+	foreach_node(TargetEntry, te, s->targetList)
+		in.cols = lappend(in.cols, te->expr);
+	outer->rarg = map->larg;
+	map->larg = (Node *) outer;
+	linitial(q->jointree->fromlist) = map;
+	CombineRangeTables(&q->rtable, &q->rteperminfos, s->rtable, s->rteperminfos);
+	rt_fetch(((RangeTblRef *) outer->rarg)->rtindex, q->rtable)->lateral = true;
+	*q = *(Query *) query_tree_mutator(q, inline_mutator, &in, QTW_IGNORE_RT_SUBQUERIES);
+	return true;
+}
+
+static bool
+mapping_walker(Node *n, bool *apply)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, Query))
+	{
+		Query	   *q = (Query *) n;
+
+		return query_tree_walker(q, mapping_walker, apply, QTW_IGNORE_JOINALIASES) || (inline_mapping(q, *apply) && !*apply);
+	}
+	return expression_tree_walker(n, mapping_walker, apply);
+}
+
+bool
+sift_agg_inline_mappings(Query *q, bool apply)
+{
+	return q->commandType == CMD_SELECT && q->rowMarks == NIL && query_tree_walker(q, mapping_walker, &apply, QTW_IGNORE_JOINALIASES);
 }
 
 static Node **
