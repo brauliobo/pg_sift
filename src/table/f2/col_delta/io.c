@@ -516,10 +516,16 @@ sift_col_delta_modify_verdict(Relation rel, const SiftF2Loc *loc, uint64 tid, Co
 {
 	SiftTblVis	vis;
 	SiftColDeltaOps ops;
-	SiftColDeltaLast last = sift_col_delta_latest_of(rel, loc, tid);
+	SiftColDeltaTarget target = target_of(loc, tid);
+	SiftColDeltaAnchor anchor = sift_manifest_read_col_delta(rel, &loc->entry);
+	SiftColDeltaLast last;
 
+	sift_col_delta_ops_init(&ops, NULL);
+	last = sift_col_delta_foreign_writers(rel, &loc->entry, &anchor, &target, &ops).newest;
+	if (!last.found)
+		return (SiftColDeltaVerdict) {.result = TM_Ok};
 	sift_tbl_f2_vis_begin(&vis, rel, snap);
-	sift_col_delta_ops_init(&ops, &vis);
+	ops.ctx = &vis;
 	return sift_col_delta_judge(&rel->rd_locator, tid, cid, &last, &ops);
 }
 

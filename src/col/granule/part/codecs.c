@@ -163,34 +163,43 @@ fsst_run_ok(uint64 coded, uint64 block, SiftCompressTier tier)
 }
 
 static SiftFsst *
-fsst_for(const SiftColIn *col, int n, const StrSample *sm, SiftCompressTier tier, int alg, const SiftPartDict *adopt, StringInfo table)
+fsst_for(const SiftColIn *col, int n, const StrSample *sm, SiftCompressTier tier, int alg, const SiftPartDict *adopt, StringInfo table, uint64 *estimate)
 {
 	SiftFsst   *t = palloc(sizeof(SiftFsst));
 	StrSample	run;
-	uint64		coded,
-				est;
+	uint64		coded;
+	uint64		est;
 	bool		pays;
 
 	if (adopt != NULL)
 	{
 		*t = *adopt->fsst;
-		if (coded_bytes(t, sm) * 100 <= sm->bytes * SIFT_CODEC_FSST_ADOPT_PCT)
+		coded = coded_bytes(t, sm);
+		if (coded * 100 <= sm->bytes * SIFT_CODEC_FSST_ADOPT_PCT)
 		{
 			sift_fsst_put_table(table, t);
+			*estimate = table->len + sm->total_bytes * coded / Max(sm->bytes, 1);
 			return t;
 		}
 	}
-	sift_fsst_train(t, sm->p, sm->len, sm->n);
+	sift_fsst_train(t, sm->p, sm->len, sm->n, NULL);
 	coded = coded_bytes(t, sm);
-	resetStringInfo(table);
 	sift_fsst_put_table(table, t);
 	est = table->len + sm->total_bytes * coded / Max(sm->bytes, 1);
+	if (coded * 100 > sm->bytes * SIFT_CODEC_FSST_MAX_PCT || est >= sm->total_bytes * 88 / 100)
+	{
+		pfree(t);
+		return NULL;
+	}
 	take_run(col, n, &run);
-	pays = coded * 100 <= sm->bytes * SIFT_CODEC_FSST_MAX_PCT && est < sm->total_bytes * 88 / 100 && fsst_run_ok(coded_bytes(t, &run), block_bytes(&run, tier, alg), tier);
+	pays = fsst_run_ok(coded_bytes(t, &run), block_bytes(&run, tier, alg), tier);
 	pfree(run.p);
 	pfree(run.len);
 	if (pays)
+	{
+		*estimate = est;
 		return t;
+	}
 	pfree(t);
 	return NULL;
 }
@@ -315,13 +324,12 @@ sift_part_codecs_train(const SiftRows *rows, SiftCompressTier tier, SiftDictEnc 
 		if ((ng < 2 && sm.total_bytes < SIFT_CODEC_SMALL_BYTES) || sm.total_bytes < SIFT_CODEC_MIN_BYTES || sm.total_nn < SIFT_CODEC_MIN_STRS)
 			continue;
 		initStringInfo(&table);
-		t = sm.total_bytes < (uint64) SIFT_CODEC_FSST_AVG_MAX * sm.total_nn ? fsst_for(col, n, &sm, tier, rows->compress_alg, adopted(adopt, c, SIFT_DICT_KIND_FSST), &table) : NULL;
+		t = sm.total_bytes < (uint64) SIFT_CODEC_FSST_AVG_MAX * sm.total_nn ? fsst_for(col, n, &sm, tier, rows->compress_alg, adopted(adopt, c, SIFT_DICT_KIND_FSST), &table, &fsst_est) : NULL;
 		if (t != NULL)
 		{
 			pc->fsst[c] = t;
 			pc->raw[c] = (uint8 *) table.data;
 			pc->rawlen[c] = table.len;
-			fsst_est = table.len + sm.total_bytes * coded_bytes(t, &sm) / Max(sm.bytes, 1);
 		}
 		if (tier == SIFT_TIER_COLD_L2 && rows->compress_alg >= 0 && rows->compress_alg != SIFT_CC_ALG_LZ4 && sift_colz_available(SIFT_CC_ALG_ZSTD) && ng >= 2 &&
 			sm.total_bytes >= SIFT_CODEC_ZSTD_MIN_BYTES)

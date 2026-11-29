@@ -274,13 +274,18 @@ sift_row_visible_successor(Relation rel, uint64 tid, Snapshot snap, uint64 *succ
 }
 
 TM_Result
-sift_row_locked_result(Relation rel, uint64 tid, CommandId cid, bool raised, Snapshot delta_snapshot, TM_FailureData *tmfd)
+sift_row_locked_result(Relation rel, uint64 tid, CommandId cid, bool raised, Snapshot delta_snapshot, TM_FailureData *tmfd, SiftF2Loc *locked)
 {
 	SiftF2Loc	loc;
 	TM_Result	res = TM_Ok;
 
 	if (!sift_f2_locate_cached_read(rel, sift_f2_store_open(rel), tid, &loc))
-		return raised ? TM_Deleted : TM_Ok;
+	{
+		if (!raised && locked == NULL)
+			return TM_Ok;
+		sift_tbl_tid_unpack(&tmfd->ctid, tid);
+		return TM_Deleted;
+	}
 	if (raised)
 	{
 		SiftRowState rs = state_at(rel, tid, &loc);
@@ -299,7 +304,13 @@ sift_row_locked_result(Relation rel, uint64 tid, CommandId cid, bool raised, Sna
 			sift_tbl_tid_unpack(&tmfd->ctid, tid);
 		}
 	}
-	sift_f2_gbuf_unref(loc.gb);
+	if (res == TM_Ok && locked != NULL)
+	{
+		loc.gb = sift_f2_gbuf_hold(loc.gb);
+		*locked = loc;
+	}
+	else
+		sift_f2_gbuf_unref(loc.gb);
 	return res;
 }
 
