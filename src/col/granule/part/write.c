@@ -525,7 +525,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 				z->flags |= SIFT_ZONE_KEY_ALL_ABSENT;
 			if (ref->enc & SIFT_ENC_KEY_ALL_PRESENT)
 				z->flags |= SIFT_ZONE_KEY_ALL_PRESENT;
-			sift_f2_col_stats_granule(stats, c, &gcols[c], nv, z->nnull, ref);
+			sift_f2_col_stats_granule(stats, c, &gcols[c], nv, z->nnull, ref, dicts != NULL ? dicts[c] : NULL);
 		}
 		tstride_off[g] = tstride.len / sizeof(SiftTimeStride);
 		if (rows->time_col > 0)

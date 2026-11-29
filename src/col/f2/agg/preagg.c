@@ -793,18 +793,24 @@ fold_cells(SiftV6Preagg *pa, const PartBind *pb, const SiftF2GranOffer *o, const
 	return true;
 }
 
+static SiftGranuleView
+correction_view(const SiftF2GranOffer *o, const bool *want)
+{
+	char	   *rec = palloc(o->gd->data_len);
+
+	sift_part_read_granule_into(o->rel, o->part, o->g, want, o->gd, rec);
+	return sift_granule_open_part(o->rel, o->part, rec, o->gd->data_len, o->gd);
+}
+
 /* The cells less the dead rows; false when the granule has to be scanned */
 static bool
-correct_cells(const SiftV6Preagg *pa, const PartBind *pb, const SiftF2GranOffer *o, SiftPreaggGran *gran, const uint16 *dead, int ndead)
+correct_cells(const PartBind *pb, const SiftF2GranOffer *o, SiftPreaggGran *gran, const uint16 *dead, int ndead)
 {
-	SiftGranuleDesc gd;
 	bool	   *want = palloc0(o->part->hdr.ncols);
-	char	   *rec;
 	SiftGranuleView v;
 
 	sift_preagg_v2_subtract_cols(&pb->pp->cube[pb->cube], &pb->reads, want);
-	rec = sift_part_read_granule_cols(o->rel, o->part, o->g, want, &gd);
-	v = sift_granule_open_part(o->rel, o->part, rec, gd.data_len, &gd);
+	v = correction_view(o, want);
 	return sift_preagg_v2_subtract(&pb->pp->cube[pb->cube], gran, &v, dead, (uint16) ndead, &pb->reads);
 }
 
@@ -882,9 +888,7 @@ repatch_cells(const SiftV6Preagg *pa, const PartBind *pb, const SiftF2GranOffer 
 	{
 		const int	m = pb->agg[j].idx;
 		bool	   *want;
-		SiftGranuleDesc gd;
 		SiftGranuleView v;
-		char	   *rec;
 		uint16		n;
 
 		if (!leaf_patched(o, pa->agg_leaf[j]) || ((done >> m) & 1))
@@ -898,8 +902,7 @@ repatch_cells(const SiftV6Preagg *pa, const PartBind *pb, const SiftF2GranOffer 
 		for (int d = 0; d < cd->ndims; d++)
 			want[cd->dim_leaf[d]] = true;
 		want[cd->meas_leaf[m]] = true;
-		rec = sift_part_read_granule_cols(o->rel, o->part, o->g, want, &gd);
-		v = sift_granule_open_part(o->rel, o->part, rec, gd.data_len, &gd);
+		v = correction_view(o, want);
 		if (!sift_preagg_v2_repatch(cd, gran, &v, m, rows, values, isnull, n))
 			return false;
 	}
@@ -928,7 +931,7 @@ sift_v6_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	MemoryContextReset(pa->gcx);
 	old = MemoryContextSwitchTo(pa->gcx);
 	sift_preagg_gran_read(o->rel, pb->pp, pb->cube, o->g, &gran);
-	if (gran.ncells > 0 && (ndead == 0 || correct_cells(pa, pb, o, &gran, dead, ndead)) && (o->patch == NULL || repatch_cells(pa, pb, o, &gran, dead, ndead)))
+	if (gran.ncells > 0 && (ndead == 0 || correct_cells(pb, o, &gran, dead, ndead)) && (o->patch == NULL || repatch_cells(pa, pb, o, &gran, dead, ndead)))
 		done = fold_cells(pa, pb, o, &gran);
 	MemoryContextSwitchTo(old);
 	if (done)

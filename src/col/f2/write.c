@@ -195,7 +195,7 @@ offer_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d, Ind
 	part = sift_part_open_desc(rel, d, (uint32) e->part_id);
 	dir = sift_part_granule_dir(rel, part);
 	dv = d->dv_blk != InvalidBlockNumber ? sift_dv_read(rel, d, (uint32) e->part_id, granule_rows(dir, part->hdr.ngranules)) : NULL;
-	tix = sift_part_read_section(rel, part, SEC_TID_INDEX, &len);
+	tix = dead->vm->all_dirty ? NULL : sift_part_read_section(rel, part, SEC_TID_INDEX, &len);
 	for (uint32 g0 = 0; g0 < part->hdr.ngranules;)
 	{
 		uint32		n = 0;
