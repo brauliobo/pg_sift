@@ -448,8 +448,9 @@ sift_lane_lock_tail(Relation index, uint64 gen, const BlockNumber *tail, int nla
 	pg_unreachable();
 }
 
-#define EDIT_HEAD_FRAGS	6			/* regions of the head bytes; with the extra region and the appended bytes, 16 chunks of a WAL record per page */
-#define EDIT_FRAGS		(EDIT_HEAD_FRAGS + 2)
+#define EDIT_HEAD_FRAGS	6
+#define EDIT_APPEND_FRAGS	4
+#define EDIT_FRAGS		(EDIT_HEAD_FRAGS + 1 + EDIT_APPEND_FRAGS)
 #define EDIT_GAP		4			/* equal bytes between two changed ones that are logged with them: a region costs 4 bytes of header */
 
 void
@@ -476,48 +477,69 @@ sift_page_edit_begin(SiftPageEdit *e, Buffer buf, Size headlen)
 void
 sift_page_edit_extra(SiftPageEdit *e, Size off, Size len)
 {
+	SIFT_INVARIANT(len <= sizeof(e->extra) && off <= BLCKSZ - len,
+				   "sift: the registered WAL edit region exceeds its size or page bounds");
 	e->extra_off = off;
 	e->extra_len = len;
+	memcpy(e->extra, e->page + off, len);
 }
 
-/* The regions (offset, length) of the page that changed; returns how many */
-static int
-edit_regions(const SiftPageEdit *e, uint16 (*frag)[2])
+static inline bool
+edit_changed(const char *after, const char *before, Size i)
 {
-	const char *page = (const char *) e->page;
+	return after[i] != (before ? before[i] : 0);
+}
+
+static inline int
+edit_delta(const char *after, const char *before, Size off, Size len, int cap, uint16 (*frag)[2])
+{
 	int			nf = 0;
 
-	for (Size i = 0; i < e->headlen;)
+	while (len > 0 && !edit_changed(after, before, len - 1))
+		len--;
+	for (Size i = 0; i < len;)
 	{
-		Size		end,
-					j;
+		Size		end;
 
-		if (page[i] == e->head[i])
+		if (!edit_changed(after, before, i))
 		{
 			i++;
 			continue;
 		}
 		end = i + 1;
-		for (j = end; j < e->headlen && j - end <= EDIT_GAP; j++)
-			if (page[j] != e->head[j])
-				end = j + 1;
-		if (nf == EDIT_HEAD_FRAGS - 1)
-			for (end = e->headlen; page[end - 1] == e->head[end - 1];)
-				end--;
-		frag[nf][0] = i;
+		if (nf == cap - 1)
+			end = len;
+		else
+			for (Size j = end; j < len && j - end <= EDIT_GAP; j++)
+				if (edit_changed(after, before, j))
+					end = j + 1;
+		frag[nf][0] = off + i;
 		frag[nf++][1] = end - i;
-		i = nf == EDIT_HEAD_FRAGS ? e->headlen : end;
+		i = end;
 	}
+	return nf;
+}
+
+static int
+edit_regions(const SiftPageEdit *e, uint16 (*frag)[2])
+{
+	const char *page = e->page;
+	Size		lower = ((PageHeader) page)->pd_lower;
+	int			nf = edit_delta(page, e->head, 0, e->headlen, EDIT_HEAD_FRAGS, frag);
+
 	if (e->extra_len > 0)
 	{
-		frag[nf][0] = e->extra_off;
-		frag[nf++][1] = e->extra_len;
+		if (e->extra_off + e->extra_len <= e->lower)
+			nf += edit_delta(page + e->extra_off, e->extra, e->extra_off, e->extra_len, 1, frag + nf);
+		else
+		{
+			frag[nf][0] = e->extra_off;
+			frag[nf++][1] = e->extra_len;
+		}
 	}
-	if (((PageHeader) page)->pd_lower > e->lower)
-	{
-		frag[nf][0] = e->lower;
-		frag[nf++][1] = ((PageHeader) page)->pd_lower - e->lower;
-	}
+	/* Sift page initialization, generic redo and standard full-page images zero the old hole. */
+	if (lower > e->lower)
+		nf += edit_delta(page + e->lower, NULL, e->lower, lower - e->lower, EDIT_APPEND_FRAGS, frag + nf);
 	return nf;
 }
 
@@ -531,8 +553,6 @@ edit_check(Relation index, const SiftPageEdit *e)
 		why = "the page is not laid out as a page of the index";
 	else if (memcmp(&e->special, SiftPageGetOpaque(e->page), sizeof(e->special)) != 0)
 		why = "a byte of the special space changed";
-	else if (e->extra_len > 0 && e->extra_off + e->extra_len > BLCKSZ)
-		why = "the logged region lies past the page";
 	if (why != NULL)
 		ereport(ERROR,	/* check-errors: allow */
 				(errcode(ERRCODE_INTERNAL_ERROR),

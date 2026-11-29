@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 7
-[[ -n ${SIFT_TESTING:-} ]] || { skip 7 "needs Format 1 table creation"; finish; }
+plan 9
+[[ -n ${SIFT_TESTING:-} ]] || { skip 9 "needs Format 1 table creation"; finish; }
 node_init uw 1 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = on
@@ -18,9 +18,20 @@ INSERT INTO grow VALUES (repeat('x', 3000));
 SELECT pg_relation_size('grow') = :bytes + current_setting('block_size')::bigint, count(*)
 FROM pg_get_wal_block_info(:'from_lsn', pg_current_wal_insert_lsn(), false)
 WHERE resource_manager = 'XLOG' AND record_type = 'FPI' AND relfilenode = pg_relation_filenode('grow');
-CREATE TABLE hot (id int PRIMARY KEY, v int) USING sift_table;
-INSERT INTO hot VALUES (1, 9);
+CREATE TABLE hot (id bigint PRIMARY KEY, grp int, v bigint, body text) USING sift_table;
+INSERT INTO hot VALUES (1, 1, 9, '');
+UPDATE hot SET v = 9 WHERE id = 1;
+SELECT pg_current_wal_insert_lsn() AS from_lsn \gset
 UPDATE hot SET v = 10 WHERE id = 1;
+SELECT pg_current_wal_insert_lsn() AS update_lsn \gset
+SELECT id FROM hot WHERE id = 1 FOR UPDATE \gset
+SELECT pg_current_wal_insert_lsn() AS lock_lsn \gset
+SELECT count(DISTINCT start_lsn) = 1 AND count(*) = 3 AND sum(block_data_length) <= 130
+FROM pg_get_wal_block_info(:'from_lsn', :'update_lsn', false)
+WHERE resource_manager = 'Generic' AND relfilenode = pg_relation_filenode('hot');
+SELECT count(DISTINCT start_lsn) = 1 AND count(*) = 2 AND sum(block_data_length) <= 45
+FROM pg_get_wal_block_info(:'update_lsn', :'lock_lsn', false)
+WHERE resource_manager = 'Generic' AND relfilenode = pg_relation_filenode('hot');
 CHECKPOINT;
 SELECT pg_current_wal_insert_lsn() AS from_lsn \gset
 UPDATE hot SET v = 11 WHERE id = 1;
@@ -29,8 +40,16 @@ FROM pg_get_wal_block_info(:'from_lsn', pg_current_wal_insert_lsn(), false)
 WHERE resource_manager = 'Generic' AND relfilenode = pg_relation_filenode('hot');
 SQL
 ) || bail "WAL inspection failed"
-check "single-page extensions initialize their pages in the extension record" test "${out%%$'\n'*}" = "t|0"
-check "the replacement row and both tombstone pages share one WAL record" test "${out#*$'\n'}" = "1|3"
+{
+	IFS= read -r extension
+	IFS= read -r update_delta
+	IFS= read -r lock_delta
+	IFS= read -r atomic_update
+} <<<"$out"
+check "single-page extensions initialize their pages in the extension record" test "$extension" = "t|0"
+check "the update delta omits zero padding and unchanged bytes" test "$update_delta" = "t"
+check "the lock delta omits zero padding and unchanged bytes" test "$lock_delta" = "t"
+check "the replacement row and both tombstone pages share one WAL record" test "$atomic_update" = "1|3"
 
 crash uw
 node_start uw || bail "recovery failed"
