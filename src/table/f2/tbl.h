@@ -225,8 +225,6 @@ extern bool sift_tbl_f2_option_known(const char *name);
 /* sift.table_option_names() of a table of format major 2: the documented options */
 extern Datum sift_tbl_f2_option_names_array(void);
 extern char *sift_tbl_f2_option_default(const char *name, const char **setting);
-extern char *sift_tbl_f2_options_rename_column(const char *spec, const char *oldname, const char *newname);
-extern bool sift_tbl_f2_option_names_column(const char *spec, const char *colname);
 
 /* ---- addresses and vblocks (f2_dml.c) ---- */
 

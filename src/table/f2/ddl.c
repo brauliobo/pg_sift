@@ -413,11 +413,66 @@ static const struct
 #define TEXT_OPTS	((int) lengthof(text_opts))
 #define TEXT_OPT(o, i)	(*(char *const *) ((const char *) (o) + text_opts[i].off))
 
+static const char *
+option_column(const char *p, const char *name, const char **end)
+{
+	size_t		len = strlen(name);
+
+	for (; *p; p = *end)
+	{
+		if (*p == '"')
+		{
+			const char *q = p + 1;
+
+			while (*q && !(*q == '"' && q[1] != '"'))
+				q += *q == '"' ? 2 : 1;
+			*end = q + (*q == '"');
+			if ((size_t) (*end - p - 2) == len && memcmp(p + 1, name, len) == 0)
+				return p;
+		}
+		else if (isalpha((unsigned char) *p) || *p == '_')
+		{
+			const char *q = p + 1;
+
+			while (isalnum((unsigned char) *q) || *q == '_' || *q == '$')
+				q++;
+			*end = q;
+			if ((size_t) (q - p) == len && pg_strncasecmp(p, name, len) == 0)
+				return p;
+		}
+		else
+			*end = p + 1;
+	}
+	return NULL;
+}
+
+static char *
+options_rename_column(const char *spec, const char *oldname, const char *newname)
+{
+	const char *end;
+	const char *match = option_column(spec, oldname, &end);
+	StringInfoData out;
+
+	if (match == NULL)
+		return NULL;
+	initStringInfo(&out);
+	do
+	{
+		appendBinaryStringInfo(&out, spec, match - spec);
+		appendStringInfoString(&out, quote_identifier(newname));
+		spec = end;
+	} while ((match = option_column(spec, oldname, &end)) != NULL);
+	appendStringInfoString(&out, spec);
+	return out.data;
+}
+
 static void
 check_drop_column(Relation rel, const SiftF2StoreOpts *o, const char *column)
 {
+	const char *end;
+
 	for (int i = 0; i < TEXT_OPTS; i++)
-		if (sift_tbl_f2_option_names_column(TEXT_OPT(o, i), column))
+		if (option_column(TEXT_OPT(o, i), column, &end))
 			ereport(ERROR, (errcode(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST), errmsg("cannot drop column \"%s\" of table \"%s\": the option %s names it", column, RelationGetRelationName(rel), text_opts[i].name),
 							errhint("Update or reset the option first with SELECT sift.table_reset_option('%s'::regclass, '%s').", RelationGetRelationName(rel), text_opts[i].name)));
 }
@@ -541,12 +596,12 @@ sift_tbl_f2_ddl_rename_column(Relation rel, const char *oldname, const char *new
 	sift_tbl_f2_read_options(rel, &opts, CurrentMemoryContext);
 	for (int i = 0; i < TEXT_OPTS; i++)
 	{
-		const char *value = TEXT_OPT(&opts, i);
+		char	   *value = options_rename_column(TEXT_OPT(&opts, i), oldname, newname);
 		Datum		args[3];
 
-		if (!sift_tbl_f2_option_names_column(value, oldname))
+		if (value == NULL)
 			continue;
-		args[0] = CStringGetTextDatum(sift_tbl_f2_options_rename_column(value, oldname, newname));
+		args[0] = CStringGetTextDatum(value);
 		args[1] = ObjectIdGetDatum(RelationGetRelid(rel));
 		args[2] = CStringGetTextDatum(text_opts[i].name);
 		write_catalog("UPDATE sift.table_option_values SET value = $1 WHERE rel::pg_catalog.oid = $2 AND name = $3", 3, argtypes, args, SPI_OK_UPDATE);

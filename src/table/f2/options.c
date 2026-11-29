@@ -6,24 +6,20 @@
 #include "postgres.h"
 
 #include "access/genam.h"
-#include "access/htup_details.h"
-#include "access/relation.h"
-#include "access/table.h"
-#include "catalog/namespace.h"
 #include "catalog/pg_type.h"
-#include "common/int.h"
 #include "fmgr.h"
 #include "miscadmin.h"
 #include "utils/builtins.h"
-#include "utils/fmgroids.h"
 #include "utils/guc.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/varlena.h"
 
+#include "col/api/rel.h"
 #include "col/codec/codec.h"
 #include "col/f2/preagg/v2.h"
 #include "table/f2/tbl.h"
+#include "table/options_int.h"
 
 const char *const sift_tbl_f2_option_names[] = {
 	"compression", "key_order", "paths", "dead_rewrite_pct", "auto_defrag", "scope", "connect", "preagg", "sketches", "skip_index",
@@ -107,38 +103,13 @@ value_ok(OptKind kind, const char *value)
 }
 
 static bool
-policy_ok(const char *policy)
-{
-	SiftCcPolicy p;
-
-	return sift_cc_policy_parse(policy, &p) == NULL;
-}
-
-/* An item of the list: a policy, "column=policy" as sift_col reads it, or "column:policy" as Format 1 did */
-static bool
-compression_item_ok(const char *item)
-{
-	const char *eq = strchr(item, '=');
-	const char *colon = strchr(item, ':');
-
-	if (eq != NULL)
-		return eq > item && policy_ok(eq + 1);
-	return policy_ok(item) || (colon != NULL && colon > item && policy_ok(colon + 1));
-}
-
-/* "policy" or "policy; column=policy; ..." (the grammar of sift_col, col/codec/codec.h), or the comma list of Format 1 */
-static bool
 compression_ok(const char *value)
 {
-	List	   *items;
-	ListCell   *lc;
 	char	   *copy = pstrdup(value);
+	List	   *items;
 	bool		ok = SplitIdentifierString(copy, strchr(value, ';') != NULL ? ';' : ',', &items);
 
-	if (!ok)
-		return false;
-	foreach(lc, items)
-		ok = ok && compression_item_ok(lfirst(lc));
+	ok = ok && sift_cc_policy_validate_list(NULL, items) == NULL;
 	list_free(items);
 	pfree(copy);
 	return ok;
@@ -227,19 +198,18 @@ sift_tbl_f2_option_check_set(Relation rel, const char *name, const char *value, 
 	return true;
 }
 
-/* ---- the rows of sift.table_option_values ---- */
-
-static Oid
-config_relid(void)
+typedef struct OptionLoad
 {
-	Oid			nsp = get_namespace_oid("sift", true);
-
-	return OidIsValid(nsp) ? get_relname_relid("table_option_values", nsp) : InvalidOid;
-}
+	SiftF2StoreOpts *opts;
+	MemoryContext cx;
+} OptionLoad;
 
 static void
-store_value(SiftF2StoreOpts *o, MemoryContext cx, const char *name, const char *value)
+store_value(const char *name, const char *value, void *arg)
 {
+	OptionLoad *load = arg;
+	SiftF2StoreOpts *o = load->opts;
+	MemoryContext cx = load->cx;
 	int			i = find_name(sift_tbl_f2_option_names, lengthof(sift_tbl_f2_option_names), name);
 	bool		b;
 
@@ -281,35 +251,6 @@ store_value(SiftF2StoreOpts *o, MemoryContext cx, const char *name, const char *
 	}
 }
 
-static void
-read_rows(Relation rel, SiftF2StoreOpts *o, MemoryContext cx)
-{
-	Oid			cfgid = config_relid();
-	Relation	cfg;
-	List	   *indexes;
-	ScanKeyData key;
-	SysScanDesc scan;
-	HeapTuple	tup;
-
-	if (!OidIsValid(cfgid))
-		return;
-	cfg = table_open(cfgid, AccessShareLock);
-	indexes = RelationGetIndexList(cfg);
-	ScanKeyInit(&key, 1, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationGetRelid(rel)));
-	scan = systable_beginscan(cfg, indexes != NIL ? linitial_oid(indexes) : InvalidOid, indexes != NIL, NULL, 1, &key);
-	while (HeapTupleIsValid(tup = systable_getnext(scan)))
-	{
-		bool		isnull;
-		char	   *name = TextDatumGetCString(heap_getattr(tup, 2, RelationGetDescr(cfg), &isnull));
-		char	   *value = TextDatumGetCString(heap_getattr(tup, 3, RelationGetDescr(cfg), &isnull));
-
-		store_value(o, cx, name, value);
-	}
-	systable_endscan(scan);
-	list_free(indexes);
-	table_close(cfg, AccessShareLock);
-}
-
 void
 sift_tbl_f2_read_options(Relation rel, SiftF2StoreOpts *o, MemoryContext cx)
 {
@@ -317,7 +258,7 @@ sift_tbl_f2_read_options(Relation rel, SiftF2StoreOpts *o, MemoryContext cx)
 	o->auto_maint = true;
 	o->vacuum_truncate = true;
 	o->track_changes = true;
-	read_rows(rel, o, cx);
+	sift_tbl_read_rows(RelationGetRelid(rel), true, store_value, &(OptionLoad) {o, cx});
 }
 
 void
@@ -327,93 +268,6 @@ sift_tbl_f2_load_options(Relation rel, SiftF2Store *store, MemoryContext cx)
 		sift_tbl_f2_init_layout(rel);
 	sift_tbl_f2_read_options(rel, &store->opts, cx);
 	sift_tbl_f2_define_leaves(rel, store);
-}
-
-/* ---- the names of columns in an option ---- */
-
-typedef struct Token
-{
-	const char *start;
-	int			len;
-	bool		quoted;
-} Token;
-
-static bool
-next_identifier(const char **p, Token *t)
-{
-	const char *s = *p;
-
-	while (*s != '\0')
-	{
-		if (*s == '"')
-		{
-			const char *e = s + 1;
-
-			while (*e != '\0' && !(*e == '"' && e[1] != '"'))
-				e += (*e == '"') ? 2 : 1;
-			*t = (Token) {s, (int) (e - s) + (*e == '"'), true};
-			*p = *e == '"' ? e + 1 : e;
-			return true;
-		}
-		if (isalpha((unsigned char) *s) || *s == '_')
-		{
-			const char *e = s;
-
-			while (isalnum((unsigned char) *e) || *e == '_' || *e == '$')
-				e++;
-			*t = (Token) {s, (int) (e - s), false};
-			*p = e;
-			return true;
-		}
-		s++;
-	}
-	return false;
-}
-
-static bool
-token_is(const Token *t, const char *name)
-{
-	if (t->quoted)
-	{
-		char	   *plain = pnstrdup(t->start + 1, t->len - 2);
-		bool		same = strcmp(plain, name) == 0;
-
-		pfree(plain);
-		return same;
-	}
-	return (int) strlen(name) == t->len && pg_strncasecmp(t->start, name, t->len) == 0;
-}
-
-bool
-sift_tbl_f2_option_names_column(const char *spec, const char *colname)
-{
-	Token		t;
-
-	for (const char *p = spec; next_identifier(&p, &t);)
-		if (token_is(&t, colname))
-			return true;
-	return false;
-}
-
-char *
-sift_tbl_f2_options_rename_column(const char *spec, const char *oldname, const char *newname)
-{
-	StringInfoData out;
-	Token		t;
-	const char *p = spec,
-			   *copied = spec;
-
-	initStringInfo(&out);
-	while (next_identifier(&p, &t))
-	{
-		if (!token_is(&t, oldname))
-			continue;
-		appendBinaryStringInfo(&out, copied, t.start - copied);
-		appendStringInfoString(&out, quote_identifier(newname));
-		copied = t.start + t.len;
-	}
-	appendStringInfoString(&out, copied);
-	return out.data;
 }
 
 /* ---- key_order ---- */
@@ -452,11 +306,8 @@ auto_key_attr(Relation rel)
 }
 
 static void
-add_key(SiftF2Store *store, int attno, uint8 flags)
+add_key(SiftF2Store *store, AttrNumber attno, uint8 flags)
 {
-	if (store->nkey >= SIFT_KEY_ORDER_MAX)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("key_order names more than %d columns", SIFT_KEY_ORDER_MAX),
-						errhint("Name at most %d columns in key_order.", SIFT_KEY_ORDER_MAX)));
 	store->spec.sort_flags[store->nkey] = flags;
 	store->key_cols[store->nkey++] = store->att_first[attno];
 }
@@ -465,8 +316,9 @@ void
 sift_tbl_f2_apply_key_order(Relation rel, SiftF2Store *store)
 {
 	const char *spec = store->opts.key_order;
-	Token		t;
-	const char *p = spec;
+	SiftKeyOrderItem items[SIFT_KEY_ORDER_MAX];
+	int			n;
+	const char *err;
 
 	store->nkey = 0;
 	if (strcmp(spec, "off") == 0)
@@ -479,26 +331,20 @@ sift_tbl_f2_apply_key_order(Relation rel, SiftF2Store *store)
 			add_key(store, a, 0);
 		return;
 	}
-	while (next_identifier(&p, &t))
+	err = sift_key_order_parse(spec, items, &n, true);
+	if (err)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid value for key_order: \"%s\"", spec), errdetail("%s", err)));
+	for (int i = 0; i < n; i++)
 	{
-		AttrNumber	a;
-		char	   *name;
+		const char *name = items[i].name;
+		AttrNumber	a = get_attnum(RelationGetRelid(rel), name);
 
-		if (token_is(&t, "desc") || token_is(&t, "asc") || token_is(&t, "nulls") || token_is(&t, "first") || token_is(&t, "last"))
-		{
-			if (store->nkey > 0 && token_is(&t, "desc"))
-				store->spec.sort_flags[store->nkey - 1] |= SIFT_KEY_DESC;
-			if (store->nkey > 0 && token_is(&t, "first"))
-				store->spec.sort_flags[store->nkey - 1] |= SIFT_KEY_NULLS_FIRST;
-			continue;
-		}
-		name = t.quoted ? pnstrdup(t.start + 1, t.len - 2) : pnstrdup(t.start, t.len);
-		a = get_attnum(RelationGetRelid(rel), name);
 		if (a > 0 && sift_f2_attr_is_virtual(TupleDescAttr(RelationGetDescr(rel), a - 1)))
 			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("key_order names the column \"%s\", a virtual generated column, which table \"%s\" does not store", name, RelationGetRelationName(rel)),
 							errhint("Name a stored column in key_order.")));
 		if (a <= 0 || store->att_first[a] < 0)
 			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN), errmsg("key_order names the column \"%s\", which table \"%s\" does not have", name, RelationGetRelationName(rel))));
-		add_key(store, a, 0);
+		add_key(store, a, items[i].flags);
+		pfree(items[i].name);
 	}
 }
