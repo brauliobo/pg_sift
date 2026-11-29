@@ -292,6 +292,20 @@ hold(dsm_segment *seg, DirEnt *e)
 	pg_atomic_fetch_add_u32(&e->users, 1);
 }
 
+static dsm_segment *
+map_entry(DirEnt *e)
+{
+	dsm_segment *seg = dsm_find_mapping(e->handle);
+
+	if (seg == NULL)
+	{
+		seg = dsm_attach(e->handle);
+		SIFT_INVARIANT(seg != NULL, "sift: the pinned shared table %s is gone", e->name);
+		hold(seg, e);
+	}
+	return seg;
+}
+
 void *
 sift_dsm_try(const char *name, Size size, SiftDsmInit init)
 {
@@ -305,20 +319,19 @@ sift_dsm_try(const char *name, Size size, SiftDsmInit init)
 		return NULL;
 	SIFT_INVARIANT(strlen(name) < sizeof(e->name) && strlen(build) < sizeof(e->build), "sift: the name or the build of the shared table %s is too long", name);
 	cx = MemoryContextSwitchTo(TopMemoryContext);
-	LWLockAcquire(AddinShmemInitLock, LW_EXCLUSIVE);
-	dir_reap(d, name, build, size);
-	if ((e = dir_find(d, name, build, size)) != NULL)
+	LWLockAcquire(AddinShmemInitLock, LW_SHARED);
+	e = dir_find(d, name, build, size);
+	if (e == NULL)
 	{
-		/* a mapping is a table this backend holds already */
-		if ((seg = dsm_find_mapping(e->handle)) == NULL)
-		{
-			seg = dsm_attach(e->handle);
-			SIFT_INVARIANT(seg != NULL, "sift: the pinned shared table %s is gone", name);
-			hold(seg, e);
-		}
+		LWLockRelease(AddinShmemInitLock);
+		LWLockAcquire(AddinShmemInitLock, LW_EXCLUSIVE);
+		e = dir_find(d, name, build, size);
 	}
+	if (e != NULL)
+		seg = map_entry(e);
 	else
 	{
+		dir_reap(d, name, build, size);
 		if ((e = dir_claim(d)) == NULL)
 		{
 			why = "the directory of the shared tables is full";
@@ -397,12 +410,12 @@ sift_dsm_find(const char *name, Size *size)
 	if (d == NULL)
 		return NULL;
 	cx = MemoryContextSwitchTo(TopMemoryContext);
-	LWLockAcquire(AddinShmemInitLock, LW_EXCLUSIVE);
+	LWLockAcquire(AddinShmemInitLock, LW_SHARED);
 	for (int i = 0; i < DIR_ENTRIES && e == NULL; i++)
 		if (d->ent[i].handle != DSM_HANDLE_INVALID && strcmp(d->ent[i].name, name) == 0 && strcmp(d->ent[i].build, build) == 0)
 			e = &d->ent[i];
-	if (e != NULL && (seg = dsm_find_mapping(e->handle)) == NULL && (seg = dsm_attach(e->handle)) != NULL)
-		hold(seg, e);
+	if (e != NULL)
+		seg = map_entry(e);
 	if (seg != NULL && size != NULL)
 		*size = e->size;
 	LWLockRelease(AddinShmemInitLock);
