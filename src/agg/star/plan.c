@@ -72,14 +72,20 @@ text_type(Oid t)
 	return t == TEXTOID || t == VARCHAROID;
 }
 
-/* a fixed-length type passed by reference whose btree equality is the equality of its bytes (uuid): a dimension holds its keys as their bytes */
+/* A fixed-length, noncollatable type like uuid whose btree equality is the equality of its bytes. */
 static bool
 image_key_type(Oid t)
 {
-	const Oid	opc = GetDefaultOpClass(t, BTREE_AM_OID);
-	Oid			proc;
+	Oid			opc,
+				proc;
+	int16		len;
+	bool		byval;
 
-	if (!OidIsValid(opc) || get_typlen(t) <= 0 || get_typbyval(t))
+	get_typlenbyval(t, &len, &byval);
+	if (len <= 0 || byval || OidIsValid(get_typcollation(t)))
+		return false;
+	opc = GetDefaultOpClass(t, BTREE_AM_OID);
+	if (!OidIsValid(opc))
 		return false;
 	proc = get_opfamily_proc(get_opclass_family(opc), t, t, BTEQUALIMAGE_PROC);
 	return OidIsValid(proc) && DatumGetBool(OidFunctionCall1(proc, ObjectIdGetDatum(get_opclass_input_type(opc))));
@@ -91,9 +97,9 @@ sift_v6_key_types_agree(Oid ftype, Oid dtype, Oid inputcollid)
 {
 	if (text_type(ftype) && text_type(dtype))
 		return sift_text_bytes_equal(inputcollid);
-	if (ftype == DATEOID || ftype == TIMESTAMPOID || ftype == TIMESTAMPTZOID || ftype == BOOLOID || image_key_type(ftype))
-		return ftype == dtype;
-	return int_type(ftype) && int_type(dtype);
+	if (int_type(ftype))
+		return int_type(dtype);
+	return ftype == dtype && (ftype == DATEOID || ftype == TIMESTAMPOID || ftype == TIMESTAMPTZOID || ftype == BOOLOID || image_key_type(ftype));
 }
 
 /* a key the tables hold: an integer, a bool, a text or the bytes of an image_key_type */
