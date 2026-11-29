@@ -25,20 +25,21 @@ CREATE FUNCTION check_query(name text, q text) RETURNS TABLE (label text, scan b
 BEGIN
   RETURN QUERY SELECT name, runs_in_scan(q), outcome(q, false) = outcome(q, true), left(outcome(q, true), 100);
 END $$;
--- the mapping table joined to the unnested members, below a date spine's outer join (no condition of the left join reads a table outside it)
+-- Leave one date without parsed rows to check null extension of the mapped columns.
 SELECT * FROM check_query('mapping below an outer join', $q$
  WITH parsed AS (
    SELECT e.id, e.day, s.category, s.subcategory, CAST(s.value AS float) AS score
    FROM entries e
    INNER JOIN LATERAL (SELECT coalesce(l.label, split_part(r.key, '_', 1)) AS category, coalesce(l.sublabel, nullif(split_part(r.key, '_', 2), '')) AS subcategory, r.value
-                       FROM jsonb_each(e.metrics_a) r LEFT JOIN labels l ON l.foreign_id = e.foreign_id AND l.source_key = r.key) s ON true)
+                       FROM jsonb_each(e.metrics_a) r LEFT JOIN labels l ON l.foreign_id = e.foreign_id AND l.source_key = r.key) s ON true
+   WHERE e.day <> date '2026-01-01')
  SELECT d.day, p.category, count(DISTINCT p.id) AS entries, avg(p.score) AS score
  FROM (SELECT DISTINCT day FROM entries) d LEFT JOIN parsed p ON p.day = d.day
  GROUP BY d.day, p.category
 $q$);
             label            | scan | same |                                               outcome                                                
 -----------------------------+------+------+------------------------------------------------------------------------------------------------------
- mapping below an outer join | t    | t    | [{"day": "2026-01-01", "score": 2, "entries": 143, "category": "other"}, {"day": "2026-01-01", "scor
+ mapping below an outer join | t    | t    | [{"day": "2026-01-01", "score": null, "entries": 0, "category": null}, {"day": "2026-01-02", "score"
 (1 row)
 
 -- the same with an equality of the source with a joined table (an equivalence class that reaches into the mapping join)
