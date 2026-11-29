@@ -15,6 +15,7 @@
 #include "nodes/bitmapset.h"
 #include "pgstat.h"
 #include "utils/datum.h"
+#include "utils/memutils.h"
 #include "utils/rel.h"
 #include "utils/reltrigger.h"
 #include "utils/snapmgr.h"
@@ -24,7 +25,6 @@
 #include "table/f2/slot.h"
 #include "table/f2/tbl.h"
 #include "table/f2/vm/vm.h"
-#include "core/memtrack.h"
 #include "core/shm/lease.h"
 
 /* ---- addresses ---- */
@@ -372,7 +372,7 @@ crosscheck_fails(Relation rel, ItemPointer tid, Snapshot crosscheck)
 SiftTblRowScope
 sift_tbl_f2_row_scope_enter(const char *name)
 {
-	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, name);
+	MemoryContext cx = AllocSetContextCreateInternal(CurrentMemoryContext, name, ALLOCSET_SMALL_SIZES);
 
 	return (SiftTblRowScope) {MemoryContextSwitchTo(cx), cx};
 }
