@@ -176,9 +176,8 @@ extern SiftV1Scan sift_v1_spec_scan(const SiftV1Scan *scan, const struct SiftV6S
 struct SiftSrcFoldArgs;
 extern SiftV1UnitSink *sift_v1_cube_begin(const struct SiftSrcFoldArgs *a, const SiftV1Scan *scan, MemoryContext cx);
 extern void sift_v1_cube_set_group(SiftV1UnitSink *sink, struct SiftV6Group *g);
-/* For the planner: whether the cubes the index keeps (pa) hold the statement of the cube reader, a histogram of the dimension it is folded from or the rollup of the rows with each leaf of its keys and tests */
 struct SiftSrcPreagg;
-extern bool sift_v1_cube_held(const SiftV1UnitSink *sink, const struct SiftSrcPreagg *pa);
+extern double sift_v1_rollup_coverage(const SiftV1UnitSink *sink, const struct SiftSrcPreagg *pa, Relation index);
 /* For the key tables of whole segments (col/v1_engine/store_ops_ktab.c): the leaf whose groups decide every test and the key of the statement of the cube (-1: none), and the groups of h,
  * a histogram of that leaf over a whole segment, folded into its group; false when h lacks what an aggregate reads */
 extern int	sift_v1_cube_seg_leaf(const SiftV1UnitSink *sink);

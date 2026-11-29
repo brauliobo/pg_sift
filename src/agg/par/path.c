@@ -158,7 +158,7 @@ read_rows(PlannerInfo *root, RelOptInfo *rel, const SiftV6Spec *spec, double gro
 	}
 	if (ix == NULL)
 		return Max(rel->rows, rel->tuples * sift_v6_clause_prune(root, rel->baserestrictinfo, 0));
-	return Max(rel->rows, price.in.g_eff * GRANULE_ROWS);
+	return Max(rel->rows, price.rows_in_units);
 }
 
 double

@@ -921,6 +921,7 @@ sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, co
 	scan_bytes(root, rel, ix, lead_heap_att(ix), &b);
 	keep = sift_v6_card_undecided(root, rel, ix, b.view);
 	b.surv = Min(Max(clauselist_selectivity(root, rel->baserestrictinfo, rel->relid, JOIN_INNER, NULL) * b.table_rows, 1.0), b.table_rows);
+	price.rows_in_units = Max(b.f_prune * b.table_rows, b.surv);
 	if ((answered = sift_v6_preagg_answered(root, rel, ix, spec)) > 0)
 	{
 		b.f_prune *= 1.0 - answered;

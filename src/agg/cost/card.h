@@ -69,6 +69,7 @@ typedef struct SiftV6AggPrice
 	SiftCostInputs in;
 	double		selectivity;
 	Cost		open;
+	double		rows_in_units;
 	double		granule_rows;	/* the rows of a granule of the index: what a participant of a parallel scan claims at a time */
 } SiftV6AggPrice;
 
