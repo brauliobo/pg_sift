@@ -198,7 +198,7 @@ SELECT value LIKE 'none%' AS unkeyed, off IS NULL AS no_command FROM sift.index_
 INSERT INTO ocf SELECT 3000 + g, localtimestamp - g * interval '1 minute', g % 100, g * 1.5, md5((3000 + g)::text) FROM generate_series(1, 1500) g;
 VACUUM ocf;
 SELECT current_setting('data_directory') || '/sift_oc_tier' AS tierdir \gset
-\set mk 'rm -rf ' :tierdir ' && mkdir -p ' :tierdir
+\set mk 'cat >/dev/null && rm -rf ' :tierdir ' && mkdir -p ' :tierdir
 COPY (SELECT 1) TO PROGRAM :'mk';
 SELECT sift.set_tier_policy('ocf_col', 'file://' || :'tierdir', '30 days') AS changed;
  changed 
@@ -296,6 +296,6 @@ DROP TABLE ocf, oct, ocu, ocu2, oc_f2;
 DROP TABLE IF EXISTS oc_f1, ocg;
 DROP FUNCTION oc_check(bool), oc_report(regclass);
 DROP COLLATION oc_nd;
-\set rm 'rm -rf ' :tierdir
+\set rm 'cat >/dev/null && rm -rf ' :tierdir
 COPY (SELECT 1) TO PROGRAM :'rm';
 DROP EXTENSION pg_sift;
