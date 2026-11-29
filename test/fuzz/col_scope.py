@@ -8,7 +8,7 @@ A seed builds events (facts with an entity key, a time, a kind and a value), a t
 and draws steps: batches of fact INSERTs, DELETEs, UPDATEs (the value, and the entity: a fact moves between dim_b), upserts, pair INSERTs, DELETEs, moves of an entity between tenants, UPDATEs of the
 tenant of pairs, a reload of the pairs, HOT updates of a column no index holds (the entries of a row lead to the first version of its chain), rolled back transactions with savepoints, reads inside the transaction that edited, promotion, merge, VACUUM of the facts and of the pairs and REINDEX.
 After every step (a 'buffer' step leaves its rows in the write buffer) a battery is the plain join: the statement as an application writes it (IN, EXISTS, the join) where the Format 2.0 scope node takes it
-(sift.agg_force off), the sift.in_scope form under the V6 scan, the statement with sift.agg_scope off and the plain plan (sift.enable_agg off) must give the same rows (sf_read): one tenant, sets of tenants counted
+(sift.agg_force off), the sift.in_scope form under the aggregate scan, the statement with sift.agg_scope off and the plain plan (sift.enable_agg off) must give the same rows (sf_read): one tenant, sets of tenants counted
 once (a fact once though its entity is in several), per pair, count/sum/distinct/top-N, every key by its key, and the joins as written. The Scope Read of the node says what it read (summary, ring, the scan of
 the members of the key, the join); right after a build the count of one tenant that has pairs is read from the summary (a tracked index of one path, or of two with --twohop-strict), and a seed that never
 reads the summary fails. A REPEATABLE READ reader opened before the churn must read, through the scope path and through the plain plan, the rows of its first read. The seed draws the types of the keys, of the time column, the order of the columns of the unique pair index, the number of tenants per
@@ -72,7 +72,7 @@ BEGIN
 	RETURN a = d AND b = d AND c = d;
 END $$;
 
--- the rows of one statement: the planner's form (plain) where the Format 2.0 scope node takes it (sift.agg_force off), the scoped form q under the V6 scan, the planner's form with sift.agg_scope off
+-- the rows of one statement: the planner's form (plain) where the Format 2.0 scope node takes it (sift.agg_force off), the scoped form q under the aggregate scan, the planner's form with sift.agg_scope off
 -- and the plain plan (sift.enable_agg off) must agree; the Scope Read of the node says what it read: summary or ring (stored), join (the summary is not exact for the snapshot), NULL (no scope node)
 CREATE OR REPLACE FUNCTION sf_read(q text, plain text, OUT same boolean, OUT stored boolean, OUT why text, OUT engaged boolean) LANGUAGE plpgsql AS $$
 DECLARE p jsonb; a text; b text; c text; d text; rows text := 'SELECT md5(coalesce(string_agg(t::text, ''|'' ORDER BY t::text), '''')) FROM (%s) t';

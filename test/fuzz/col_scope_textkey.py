@@ -9,7 +9,7 @@ sift_col index with a scope on the pairs, and draws steps: batches of fact INSER
 keys that are new (the value store has never seen them: their pairs are all delta until the next build), a key that leaves every pair, aborted transactions and savepoints, reads inside a transaction,
 promotion, merge, VACUUM and REINDEX, with a REPEATABLE READ reader opened before the churn. After every step a battery (IN of one key and of a list with a key nobody has, EXISTS, a join for each
 pair, a group by the key of every key and of a list, a table of keys, a time window, a top-N) must give the rows of sift.enable_agg = off, and sift.col_verify must pass; the reader must read, through the
-scope and through the plain plan, the rows of its first read. Every read is that of the Format 2.0 scope node (sift.agg_force off) and of the V6 scan; right after a build the count of one key is read
+scope and through the plain plan, the rows of its first read. Every read is that of the Format 2.0 scope node (sift.agg_force off) and of the aggregate scan; right after a build the count of one key is read
 from the summary (of two paths with an integer key only).
 With --two-paths the pairs are the union of the direct pairs (tenant_scope) and the pairs a key gets through the groups it is granted (grp_scope, memberships: the view pair_set), the index has the scope of two paths, and
 the churn also adds, deletes and moves grants of groups and memberships; the three relations have the key or member of the seed's types, the group is an integer.
@@ -23,7 +23,7 @@ TWO = False
 FUZZ_SETUP = "LOAD 'pg_sift'; " + SETUP + " SET sift.agg_force = on; SET jit = off;"
 
 LIB = r"""
--- the rows of q where the Format 2.0 scope node takes it (sift.agg_force off), under the V6 scan (sift.agg_force on) and of the plain plan (sift.enable_agg off), and the Scope Read of the node
+-- the rows of q where the Format 2.0 scope node takes it (sift.agg_force off), under the aggregate scan (sift.agg_force on) and of the plain plan (sift.enable_agg off), and the Scope Read of the node
 CREATE OR REPLACE FUNCTION tk_cmp(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE a text; b text; c text; l text; plan text := ''; rows text := 'SELECT coalesce(md5(string_agg(t::text, ''|'' ORDER BY t::text)), '''') FROM (%s) t';
 BEGIN

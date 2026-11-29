@@ -1,4 +1,4 @@
-# Helpers of the compatibility TAP tests (031_v51_full_compat.pl, 032_v6_dump_restore_tablespace.pl): the digest of
+# Helpers of the compatibility TAP tests: the digest of
 # a query and the format of a relation, and one server directory tree whose pg_sift library and SQL are swapped between
 # two releases while the data directory stays.
 #
