@@ -6,7 +6,7 @@
 
 #include "utils/rel.h"
 
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/col.h"
 #include "col/v1/pagg.h"
 #include "col/v1/src_zone.h"

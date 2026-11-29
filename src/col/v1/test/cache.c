@@ -7,7 +7,7 @@
 #ifdef SIFT_TESTING
 #include "access/relation.h"
 #include "funcapi.h"
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/dictshm/dictshm.h"
 #include "col/v1/reader.h"
 #include "table/v1/reader.h"

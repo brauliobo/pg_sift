@@ -22,7 +22,7 @@
 #include "utils/snapmgr.h"
 
 #include "core/ring.h"
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/scope/scope.h"
 #include "col/scope/memo.h"
 #include "core/cachebudget.h"

@@ -33,7 +33,7 @@
 #include "utils/wait_event.h"
 
 #include "core/shm/budget.h"
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/dsmreg.h"
 #include "col/v1/wbuf/int.h"
 #include "core/waits.h"

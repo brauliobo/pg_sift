@@ -53,7 +53,7 @@
 #include "bm25/am.h"
 #include "bm25/analyze/analyze.h"
 #include "bm25/bitmap/bitmap.h"
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/f2/scan/ord_stream.h"
 #include "col/v1/store_ops.h"
 #include "core/simd_kern.h"

@@ -11,7 +11,7 @@
 #include "catalog/pg_type_d.h"
 #include "commands/defrem.h"
 #include "commands/extension.h"
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/am/int.h"
 #include "col/am/conn_route.h"
 #include "col/f2/f2.h"

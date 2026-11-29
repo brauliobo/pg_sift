@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "core/simd_kern.h"
+#include "col/v1/enc/enc.h"
 #include "core/hash.h"
 #include "core/limits.h"
 #include "core/page.h"

@@ -10,7 +10,7 @@
 #define SIFT_SHRED_H
 
 #include "core/sift.h"
-#include "col/v1/enc/enc.h"
+#include "col/col.h"
 #include "core/cpu.h"
 
 #define SIFT_SHRED_MAX_SPEC_BYTES	(64 * 1024)
@@ -203,7 +203,7 @@ typedef struct SiftShred
 {
 	const SiftShredSpec *spec;
 	SiftShredDoc doc;			/* the output of the document being shredded / last shredded */
-	SiftCDict  *dict;			/* wildcard keys: the id of a map member is its code */
+	struct SiftCDict *dict;			/* wildcard keys: the id of a map member is its code */
 	SiftShredLimits limits;
 	MemoryContext mcxt;
 	SiftShredFrame *frames;

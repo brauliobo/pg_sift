@@ -433,9 +433,9 @@ maint_merge_segments(Relation index, const SiftColSchema *schema, const SiftCcPo
 	if (live_rows > 0)
 	{
 		/* the cut is copied: the merge takes locks, which reload the cached state of the index and free what it holds */
-		ncut = scope ? sift_scope_cut(sift_col_rel(index), o.scope, cut) : key_cut ? sift_col_rel(index)->ncut : 0;
+		ncut = scope ? sift_scope_cut(sift_col_rel(index), o.scope, cut) : key_cut ? sift_col_rel(index)->v1->ncut : 0;
 		if (ncut > 0 && !scope)
-			memcpy(cut, sift_col_rel(index)->cut, ncut * sizeof(int));
+			memcpy(cut, sift_col_rel(index)->v1->cut, ncut * sizeof(int));
 		/* an index that is not cut by a key now (ALTER INDEX switched it off) merges by the TIDs, unless a keyed input is not in their order */
 		by_key = sift_colk_streams(stream, seg, n, cut, ncut, cx);
 	}
@@ -575,8 +575,8 @@ sift_col_merge_segments(Relation index, const SiftColSchema *schema, const SiftC
 		const SiftColRel *r = sift_col_rel_private(index, CurrentMemoryContext);
 
 		schema = r->schema;
-		policy = r->policy;
-		pagg = &r->pagg;
+		policy = r->v1->policy;
+		pagg = &r->v1->pagg;
 	}
 	maint_merge_segments(index, schema, policy, pagg, in, n, format, freeze, freeze_arg, 0, 1, NULL);
 }
@@ -594,7 +594,7 @@ sift_col_merge_slice(Relation index, const SiftSegEntry *in, int n, int i, int n
 {
 	const SiftColRel *r = sift_col_rel_private(index, CurrentMemoryContext);
 
-	maint_merge_segments(index, r->schema, r->policy, &r->pagg, in, n, sift_col_format_minor, NULL, NULL, 0, 1, &(MergeSlice) {.i = i,.nslices = nslices,.out = out,.nparticipants = nparticipants,.nmax = nmax});
+	maint_merge_segments(index, r->schema, r->v1->policy, &r->v1->pagg, in, n, sift_col_format_minor, NULL, NULL, 0, 1, &(MergeSlice) {.i = i,.nslices = nslices,.out = out,.nparticipants = nparticipants,.nmax = nmax});
 }
 
 /* The merge of a REINDEX that takes its rows from the index it replaces: the segments a build from the heap writes, none is put in the directory */
@@ -604,7 +604,7 @@ sift_col_merge_from(Relation index, Relation from, const SiftSegEntry *in, int n
 	const SiftColRel *r = sift_col_rel_private(index, CurrentMemoryContext);
 	SiftSegEntry *made;
 
-	maint_merge_segments(index, r->schema, r->policy, &r->pagg, in, n, sift_col_format_minor, NULL, NULL, 0, 1,
+	maint_merge_segments(index, r->schema, r->v1->policy, &r->v1->pagg, in, n, sift_col_format_minor, NULL, NULL, 0, 1,
 						 &(MergeSlice) {.made = &made,.nout = nout,.from = from,.nfrom = nfrom});
 	return made;
 }
@@ -810,7 +810,7 @@ maint_merge_step(Relation index, bool force, SiftMergeGoal goal, bool *again)
 		if (rs.on)
 			maint_roll_merge(index, sel, n, &rs);
 		else if (!merge_by_workers(index, sel, n, cut, n == nimm))
-			maint_merge_segments(index, r->schema, r->policy, &r->pagg, sel, n, sift_col_format_minor, NULL, NULL,
+			maint_merge_segments(index, r->schema, r->v1->policy, &r->v1->pagg, sel, n, sift_col_format_minor, NULL, NULL,
 						   cut ? (uint64) maint_part_kb * 1024 : 0, 1, NULL);
 		if (keyed)
 			sift_col_auto_keys_report(index);

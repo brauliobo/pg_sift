@@ -72,7 +72,7 @@ writer_spill_leaves(Relation index, uint64 rows)
 	int			ords;
 
 	return rows > (uint64) sift_limit(eset_rows, SIFT_ESET_ROWS) ?
-		sift_colw_entry_leaves(&sift_col_rel(index)->pagg, sift_col_rel(index)->schema->ncols, &ords) : 0;
+		sift_colw_entry_leaves(&sift_col_rel(index)->v1->pagg, sift_col_rel(index)->schema->ncols, &ords) : 0;
 }
 
 static bool

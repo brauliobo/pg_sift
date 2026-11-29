@@ -4,7 +4,7 @@
  */
 #include "postgres.h"
 
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/v1/seg/seg.h"
 
 /* Are the units of seg, as stored, in the order of the TIDs of their rows (the superblock never goes back), as the merge by superblock reads them? */
@@ -150,11 +150,11 @@ bool
 sift_colk_recorded(Relation index, const SiftSegEntry *sel, int n)
 {
 	int			cut[SIFT_COL_CUT_MAX],
-				ncut = sift_col_rel(index)->ncut;
+				ncut = sift_col_rel(index)->v1->ncut;
 	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift_col merge cut", ALLOCSET_SMALL_SIZES);
 	bool		recorded = true;
 
-	memcpy(cut, sift_col_rel(index)->cut, ncut * sizeof(int));
+	memcpy(cut, sift_col_rel(index)->v1->cut, ncut * sizeof(int));
 	for (int i = 0; i < n && recorded; i++)
 	{
 		SiftColSegment *seg = sift_cseg_open(index, &sel[i], cx);

@@ -13,7 +13,7 @@
 #include "storage/s_lock.h"
 #include "utils/snapshot.h"
 
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/v1/enc/enc.h"
 #include "col/v1/seg/seg.h"
 

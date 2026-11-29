@@ -48,7 +48,7 @@
 #include "agg/stats.h"
 #include "core/dispatch.h"
 #include "core/maint/maint.h"
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "core/v1_col/tomb/tomb.h"
 
 static Oid

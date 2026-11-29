@@ -7,6 +7,8 @@
 /* check-memory: allow-allocs the rows kept are the overlay of one snapshot, which sift_f2s_overlay_open and gone_open bound */
 #include "postgres.h"
 
+#include "core/page_io.h"
+
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/scope/cache.h"

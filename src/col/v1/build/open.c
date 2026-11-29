@@ -135,9 +135,9 @@ open_write(ColBuild *b, ColOpen *o, SiftColSegWriter *w, MemoryContext wcxt, Sif
 
 	o->units++;
 	old = MemoryContextSwitchTo(wcxt);
-	b->unit_base += sift_colk_write(w, &buf, 1, b->r->schema, b->r->cut, b->r->ncut, Max(o->unit_rows, n), o->ucx, b->unit_base);
+	b->unit_base += sift_colk_write(w, &buf, 1, b->r->schema, b->r->v1->cut, b->r->v1->ncut, Max(o->unit_rows, n), o->ucx, b->unit_base);
 	if (mutant(MUTANT_TWICE))
-		b->unit_base += sift_colk_write(w, &buf, 1, b->r->schema, b->r->cut, b->r->ncut, Max(o->unit_rows, n), o->ucx, b->unit_base);
+		b->unit_base += sift_colk_write(w, &buf, 1, b->r->schema, b->r->v1->cut, b->r->v1->ncut, Max(o->unit_rows, n), o->ucx, b->unit_base);
 	MemoryContextSwitchTo(old);
 	o->wpeak = Max(o->wpeak, MemoryContextMemAllocated(wcxt, true));
 	o->upeak = Max(o->upeak, MemoryContextMemAllocated(o->ucx, true));

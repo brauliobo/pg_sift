@@ -27,7 +27,7 @@
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
 
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/v1/conn/conn.h"
 #include "core/cmp.h"
 #include "core/memtrack.h"
@@ -60,7 +60,7 @@ journal_lineage(Relation index)
 	pfree(dir);
 	sift_col_rel(index)->journal_known = true;
 	sift_col_rel(index)->journal_lineage = k.lineage;
-	sift_col_rel(index)->journal_tagatt = SIFT_TOMB_KEYS_TAGATT(k.flags);
+	sift_col_rel(index)->v1->journal_tagatt = SIFT_TOMB_KEYS_TAGATT(k.flags);
 	return k.lineage;
 }
 
@@ -123,7 +123,7 @@ journal_row(Relation index, Relation heap, SiftTombKind kind, Datum key, bool is
 {
 	SiftTomb	rec;
 	AttrNumber	att = index->rd_index->indkey.values[0],
-				tagatt = sift_col_rel(index)->journal_tagatt;
+				tagatt = sift_col_rel(index)->v1->journal_tagatt;
 	int64		tagval;
 	uint16		flags = 0;
 
@@ -143,8 +143,8 @@ sift_conn_ended_row(Relation index, Relation heap, HeapTuple old)
 				tag = 0;
 
 	journal_lineage(index);
-	if (sift_col_rel(index)->journal_tagatt != InvalidAttrNumber)
-		tag = heap_getattr(old, sift_col_rel(index)->journal_tagatt, RelationGetDescr(heap), &tagnull);
+	if (sift_col_rel(index)->v1->journal_tagatt != InvalidAttrNumber)
+		tag = heap_getattr(old, sift_col_rel(index)->v1->journal_tagatt, RelationGetDescr(heap), &tagnull);
 	journal_row(index, heap, SIFT_TOMB_KEYCHG, key, isnull, tag, tagnull);
 }
 
@@ -157,7 +157,7 @@ sift_conn_added_row(Relation index, Relation heap, const Datum *values, const bo
 	bool		tagnull = true;
 
 	journal_lineage(index);
-	tagatt = sift_col_rel(index)->journal_tagatt;
+	tagatt = sift_col_rel(index)->v1->journal_tagatt;
 	for (int i = 0; tagatt != InvalidAttrNumber && i < index->rd_index->indnatts; i++)
 		if (index->rd_index->indkey.values[i] == tagatt)
 		{
@@ -594,7 +594,7 @@ AttrNumber
 sift_conn_journal_tagatt(Relation index)
 {
 	journal_lineage(index);
-	return sift_col_rel(index)->journal_tagatt;
+	return sift_col_rel(index)->v1->journal_tagatt;
 }
 
 /* Is the record one of the keys of tags: it has none of its own, or the journal is tagged by another column than the tags are of, or its tag is one of the keys' */

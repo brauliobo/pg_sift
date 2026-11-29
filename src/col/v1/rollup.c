@@ -29,7 +29,7 @@
 #include "utils/timestamp.h"
 #include "utils/tuplestore.h"
 
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/dsmreg.h"
 #include "col/v1/seg/seg.h"
 #include "col/v1/setsum.h"
@@ -296,7 +296,7 @@ refresh_segment(Relation index, uint64 rgen)
 			sift_test_col_rollup_panic_armed = sift_test_col_rollup_panic;
 			sift_test_col_refresh_sleep_armed = sift_test_col_refresh_sleep_ms;
 #endif
-			sift_col_merge_segments(index, rel->schema, rel->policy, &rel->pagg, &e, 1, sift_col_format_minor, NULL, NULL);
+			sift_col_merge_segments(index, rel->schema, rel->v1->policy, &rel->v1->pagg, &e, 1, sift_col_format_minor, NULL, NULL);
 #ifdef SIFT_TESTING
 			sift_test_col_refresh_sleep_armed = 0;
 #endif
@@ -427,8 +427,8 @@ stale_segments(Relation index, uint64 **gens)
 		if (done)
 			continue;
 		seg = sift_cseg_open(index, e, cx);
-		sift_cseg_pre_census(seg, &rel->pagg, sift_col_format_minor, 0, &c);
-		stale = sift_cseg_pre_stale(seg, &rel->pagg, sift_col_format_minor, &c);
+		sift_cseg_pre_census(seg, &rel->v1->pagg, sift_col_format_minor, 0, &c);
+		stale = sift_cseg_pre_stale(seg, &rel->v1->pagg, sift_col_format_minor, &c);
 		sift_cseg_close(seg);
 		MemoryContextReset(cx);
 		if (stale)
@@ -491,7 +491,7 @@ cap_add(CapKind *k, const char *item)
 static void
 cube_left_out(Relation index, const SiftColRel *rel, const char *left, int nleft, SiftChoiceFn add, void *ctx)
 {
-	const SiftCPaggSpec *spec = &rel->pagg;
+	const SiftCPaggSpec *spec = &rel->v1->pagg;
 	int			missing[SIFT_COL_MAX_COLS];
 	int			ncal = spec->cal_all ? sift_cpagg_cal_missing(rel->schema, spec, missing, lengthof(missing)) : 0;
 	StringInfoData what;
@@ -517,7 +517,7 @@ void
 sift_col_caps(Relation index, SiftChoiceFn add, void *ctx)
 {
 	const SiftColRel *rel = sift_col_rel_private(index, CurrentMemoryContext);
-	const SiftCPaggSpec *spec = &rel->pagg;
+	const SiftCPaggSpec *spec = &rel->v1->pagg;
 	SiftDirSnapshot *snap;
 	MemoryContext cx;
 	uint32		units = 0,

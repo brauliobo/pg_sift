@@ -21,7 +21,7 @@
 #include "utils/tuplestore.h"
 
 #include "core/maint/maint.h"
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/scope/scope.h"
 #include "col/v1/test/int.h"
 #include "core/catname.h"

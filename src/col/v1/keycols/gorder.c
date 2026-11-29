@@ -8,7 +8,7 @@
 #include "miscadmin.h"
 #include "utils/lsyscache.h"
 #include "utils/varlena.h"
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/v1/keycols/int.h"
 #include "col/v1/gorder/gorder.h"
 #include "col/v1/seg/int.h"
@@ -192,8 +192,8 @@ sift_col_auto_gorder(Relation heap, Relation index, bool layout)
 
 		if (d->parent >= 0 || hatt == 0 || !(text || sift_cgord_leaf_ok(rel->schema, d) || sift_cgord_leaf_numeric(rel->schema, d)))
 			continue;
-		for (int k = 0; k < rel->ncut; k++)
-			cut |= rel->cut[k] == c;
+		for (int k = 0; k < rel->v1->ncut; k++)
+			cut |= rel->v1->cut[k] == c;
 		cut = cut && sift_col_key_cut(rel);
 		if (!keycols_col_stats(heap, hatt, &ndistinct, &cr, &width) || (text && width > GORD_TEXT_WIDTH))
 			continue;
@@ -283,8 +283,8 @@ sift_col_auto_gorder(Relation heap, Relation index, bool layout)
 
 		if (d->parent >= 0 || hatt == 0 || !sift_cgord_leaf_ok(rel->schema, d) || sift_cgord_leaf_time(d))
 			continue;
-		for (int k = 0; k < rel->ncut; k++)
-			cut |= rel->cut[k] == c;
+		for (int k = 0; k < rel->v1->ncut; k++)
+			cut |= rel->v1->cut[k] == c;
 		if (cut || !keycols_col_stats(heap, hatt, &ndistinct, &cr, &width) || cr >= GORD_AUTO_CORR || ndistinct < GORD_GROUP_DISTINCT || keycols_heap_rows(heap) / ndistinct < GORD_GROUP_DEPTH)
 			continue;
 		/* the option's hint or a b-tree that runs the shape is what the table is read by, an entity is a guess at it: they win over the entity of more values */
@@ -362,8 +362,8 @@ sift_col_auto_gorder(Relation heap, Relation index, bool layout)
 
 			if (d->parent >= 0 || hatt == 0 || !sift_cgord_leaf_ok(rel->schema, d))
 				continue;
-			for (int k = 0; sift_col_key_cut(rel) && k < rel->ncut; k++)
-				cut |= rel->cut[k] == c;
+			for (int k = 0; sift_col_key_cut(rel) && k < rel->v1->ncut; k++)
+				cut |= rel->v1->cut[k] == c;
 			if (cut && sift_cgord_leaf_time(d))
 			{
 				double		ccr;

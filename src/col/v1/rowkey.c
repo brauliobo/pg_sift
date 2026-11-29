@@ -21,7 +21,7 @@
 #include "utils/rel.h"
 #include "utils/syscache.h"
 
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/v1/conn/conn.h"
 #include "core/cachebudget.h"
 #include "core/compat.h"

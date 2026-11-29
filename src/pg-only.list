@@ -243,6 +243,7 @@ bm25/doctext.h
 col/am.h
 col/am/
 col/api/journal.h
+col/api/rel.h
 col/codec/gen.h
 col/codec/test.c
 col/dictcache.c
@@ -636,6 +637,7 @@ col/track_hear.h
 col/types.c
 col/v1/acct.c
 col/v1/am.c
+col/v1/am.h
 col/v1/amscan/
 col/v1/batch/dead.c
 col/v1/batch/test.c

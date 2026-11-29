@@ -3,6 +3,8 @@
  */
 #include "postgres.h"
 
+#include "core/page_io.h"
+
 #include "access/table.h"
 #include "storage/bufmgr.h"
 #include "utils/memutils.h"

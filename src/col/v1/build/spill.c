@@ -70,9 +70,9 @@ colb_key_leaf(const SiftColRel *r)
 	const SiftColSchema *sc = r->schema;
 	int			leaf;
 
-	if (r->ncut == 0)
+	if (r->v1->ncut == 0)
 		return -1;
-	leaf = r->cut[0];
+	leaf = r->v1->cut[0];
 	if (sc->cols[leaf].parent >= 0 || (sc->cols[leaf].store != SIFT_COLS_INT && sc->cols[leaf].store != SIFT_COLS_F4 && sc->cols[leaf].store != SIFT_COLS_F8) ||
 		sift_col_def_value_lanes(&sc->cols[leaf]) > 1)
 		return -1;

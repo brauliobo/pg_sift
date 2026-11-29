@@ -12,7 +12,7 @@
 #include "catalog/pg_am_d.h"
 #include "utils/lsyscache.h"
 
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/am/int.h"
 #include "col/am/conn_route.h"
 #include "col/am/format_ops.h"

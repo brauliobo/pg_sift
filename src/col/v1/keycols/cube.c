@@ -7,7 +7,7 @@
 
 #include "access/heapam.h"
 #include "utils/lsyscache.h"
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/v1/keycols/int.h"
 #include "col/scope/scope.h"
 #include "col/shred/pg.h"

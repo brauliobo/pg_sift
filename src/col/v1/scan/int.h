@@ -4,7 +4,7 @@
 #ifndef SIFT_COL_SCAN_INT_H
 #define SIFT_COL_SCAN_INT_H
 
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/v1/gorder/gorder.h"
 #include "col/v1/seg/seg.h"
 #include "core/ring.h"

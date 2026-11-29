@@ -52,13 +52,13 @@ sift_col_key_range_by(Relation index, SiftColLeafKeys leaf_keys, const void *arg
 	bool		bounded = false;
 
 	sift_bound_clear(&eq);
-	for (int j = 0; j < Min(sift_col_rel(index)->ncut, SIFT_BOUND_COMPS); j++)
+	for (int j = 0; j < Min(sift_col_rel(index)->v1->ncut, SIFT_BOUND_COMPS); j++)
 	{
 		int64		lo,
 					hi;
 		bool		null;
 
-		if (!leaf_keys(sift_col_rel(index)->cut[j], arg, &lo, &hi, &null) || (!null && lo > hi))
+		if (!leaf_keys(sift_col_rel(index)->v1->cut[j], arg, &lo, &hi, &null) || (!null && lo > hi))
 			break;
 		bounded = true;
 		if (null)
@@ -76,14 +76,14 @@ sift_col_key_range_by(Relation index, SiftColLeafKeys leaf_keys, const void *arg
 			out->keys.lo = from;
 			if (!sift_bound_prefix_next(&upto, &out->keys.hi))
 				sift_bound_clear(&out->keys.hi);
-			out->shared = sift_col_rel(index)->ncut > SIFT_BOUND_COMPS;
+			out->shared = sift_col_rel(index)->v1->ncut > SIFT_BOUND_COMPS;
 			return true;
 		}
 	}
 	out->keys.lo = eq;
 	if (!sift_bound_prefix_next(&eq, &out->keys.hi))
 		sift_bound_clear(&out->keys.hi);
-	out->shared = sift_col_rel(index)->ncut > SIFT_BOUND_COMPS;
+	out->shared = sift_col_rel(index)->v1->ncut > SIFT_BOUND_COMPS;
 	return bounded;
 }
 

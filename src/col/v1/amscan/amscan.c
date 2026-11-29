@@ -11,7 +11,7 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 #include "utils/uuid.h"
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/v1/amscan/int.h"
 #include "core/errctx.h"
 #include "core/quarantine/quarantine.h"

@@ -30,7 +30,7 @@
 #include "utils/snapmgr.h"
 #include "utils/syscache.h"
 
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/v1/conn/conn.h"
 #include "col/pg.h"
 #include "core/restrict.h"

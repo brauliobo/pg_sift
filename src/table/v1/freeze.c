@@ -9,7 +9,7 @@
 #include "utils/memutils.h"
 #include "utils/timestamp.h"
 
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/v1/seg/seg.h"
 #include "core/maint/maint.h"
 #include "core/memtrack.h"

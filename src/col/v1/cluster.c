@@ -18,7 +18,7 @@
 #include "utils/syscache.h"
 #include "utils/tuplestore.h"
 
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/pg.h"
 #include "col/v1/seg/seg.h"
 #include "core/cmp.h"
@@ -353,7 +353,7 @@ sift_col_key_cut_note(Relation index)
 		LeafClust	lc;
 
 		if (def->store != SIFT_COLS_INT || def->kind != SIFT_COLK_SCALAR || def->lane != 0 ||
-			!(rel->pagg.point_tid[c] || rel->pagg.pres[c] || rel->pagg.set[c]))
+			!(rel->v1->pagg.point_tid[c] || rel->v1->pagg.pres[c] || rel->v1->pagg.set[c]))
 			continue;
 		leaf_clustering(seg, nseg, c, units, 0.01, &lc);
 		if (lc.has_range && strcmp(lc.verdict, "scattered") == 0 && lc.point > kc.point &&

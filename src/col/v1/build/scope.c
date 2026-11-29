@@ -18,7 +18,7 @@
 void
 colb_scope_cut(SiftColRel *r, int scope)
 {
-	r->ncut = sift_scope_cut(r, scope, r->cut);
+	r->v1->ncut = sift_scope_cut(r, scope, r->v1->cut);
 }
 
 /* The builds of the scopes, each with a growing array of segments. The fill of the entities (b->fill) becomes the one that also stamps the scopes */
@@ -28,7 +28,7 @@ colb_scope_begin(ColBuild *b)
 	b->nscope = b->r->nscope;
 	b->metagen = true;
 	b->sfill = sift_scope_fill_begin(b->index, b->cxt, b->share);
-	b->fill = sift_scope_fill_hook(b->sfill, b->fill, b->r->nconn);
+	b->fill = sift_scope_fill_hook(b->sfill, b->fill, b->r->v1->nconn);
 	for (int s = 0; s < b->nscope; s++)
 	{
 		ColBuild   *sb = colb_alloc(b->index, b->wt, b->budget, NULL, 0, false, 1, s, b->nscope);

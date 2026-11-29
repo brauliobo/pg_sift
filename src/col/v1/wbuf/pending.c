@@ -8,7 +8,7 @@
 #include "utils/relfilenumbermap.h"
 #include "utils/snapmgr.h"
 #include "utils/syscache.h"
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/v1/wbuf/int.h"
 
 /*
@@ -202,7 +202,7 @@ pend_flush(Relation index, PendIndex *p)
 {
 	const SiftColSchema *schema = sift_col_rel(index)->schema;
 	int			keyleaf = sift_cwbuf_key_leaf(index);
-	SiftCWbufHint h = sift_col_rel(index)->hint;
+	SiftCWbufHint h = sift_col_rel(index)->v1->hint;
 	Size		total = p->buf.len;
 	char	   *rows = palloc(total);
 	const char *cur = rows;
@@ -285,7 +285,7 @@ pend_flush(Relation index, PendIndex *p)
 		}
 	}
 	/* the reads above can reload the relcache entry: keep the hint in the entry as it is now */
-	sift_col_rel(index)->hint = h;
+	sift_col_rel(index)->v1->hint = h;
 	pfree(batch);
 	pfree(rows);
 	return crossed;
@@ -373,9 +373,9 @@ sift_cwbuf_pend(Relation index, SiftCWbufHint *h, const SiftColSchema *schema, c
 	p->ref |= (flags & SIFT_COLR_REF) != 0;
 	if (p->buf.len >= empty)
 	{
-		sift_col_rel(index)->hint = *h;
+		sift_col_rel(index)->v1->hint = *h;
 		*crossed = pend_flush(index, p);
-		*h = sift_col_rel(index)->hint;
+		*h = sift_col_rel(index)->v1->hint;
 	}
 	return true;
 }

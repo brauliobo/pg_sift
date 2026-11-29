@@ -14,6 +14,7 @@
 #include "core/limits.h"
 #include "core/visibility/visibility.h"
 #include "col/am/int.h"
+#include "col/v1/am.h"
 #include "core/cachebudget.h"
 
 /*
@@ -283,7 +284,7 @@ fold(Relation index, const SiftDirSnapshot *dir, const Fold *f, bool shared, int
 	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift_col leaf statistics", ALLOCSET_SMALL_SIZES);
 	const SiftColRel *rel = sift_col_rel_private(index, cx);	/* the loops open segments, which read catalogs and reload the cached state */
 	const SiftColIndexMeta *d = &rel->meta;
-	const SiftCPaggSpec *spec = &rel->pagg;
+	const SiftCPaggSpec *spec = &rel->v1->pagg;
 	uint64	   *fs = palloc((dir->nsegs + 1) * sizeof(uint64));
 	int			nimm = 0,
 				k0 = 0,

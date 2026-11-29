@@ -13,7 +13,7 @@
 #include "utils/array.h"
 #include "core/maint/maint.h"
 #include "core/meta_peek.h"
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/v1/gorder/gorder.h"
 #include "col/v1/order/bound.h"
 #include "col/v1/order/sort.h"

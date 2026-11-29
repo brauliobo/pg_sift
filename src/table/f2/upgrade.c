@@ -7,6 +7,8 @@
  */
 #include "postgres.h"
 
+#include "core/page_io.h"
+
 #include "access/multixact.h"
 #include "access/table.h"
 #include "access/tableam.h"
