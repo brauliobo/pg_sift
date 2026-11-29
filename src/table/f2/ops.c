@@ -80,6 +80,7 @@ const SiftTableFormatOps sift_tbl_v2_ops = {
 	.format_major = 2,
 	.name = "v2",
 	.tam = &sift_tbl_v2_methods,
+	.stages_rows = true,
 	.option_check_set = sift_tbl_f2_option_check_set,
 	.option_known = sift_tbl_f2_option_known,
 	.option_names = sift_tbl_f2_option_names_array,
