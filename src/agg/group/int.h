@@ -1,8 +1,8 @@
 /*
  * agg/group/int.h - the state of the groups of Sift Aggregate that group.c shares with the files of its operators (group_dist.c: the exact COUNT(DISTINCT), group_filter.c: FILTER (WHERE ..)).
  */
-#ifndef SIFT_AGG_V6_GROUP_INT_H
-#define SIFT_AGG_V6_GROUP_INT_H
+#ifndef SIFT_AGG_GROUP_INT_H
+#define SIFT_AGG_GROUP_INT_H
 
 #include "postgres.h"
 
@@ -47,7 +47,7 @@ typedef struct V6Set
 	struct SiftV6Group *owner;
 	uint32		mask;
 	int			nk;
-	int			kidx[SIFT_V6_MAX_KEYS];
+	int			kidx[SIFT_AGG_MAX_KEYS];
 	bool		wide;
 	bool		packed;			/* the keys are fixed-width integers that fit one inline key (v6_group_fast.h) */
 	SiftPackSpec pack;
@@ -81,7 +81,7 @@ v6_mask_word(const uint64 *mk, uint32 w, uint32 n)
 	return rest >= 64 ? mk[w] : mk[w] & ((UINT64CONST(1) << rest) - 1);
 }
 
-#define V6_FOR_EACH_ROW(mk, n, r) \
+#define AGG_FOR_EACH_ROW(mk, n, r) \
 	for (uint32 w_ = 0; w_ < (((n) + 63) >> 6); w_++) \
 		for (uint64 bits_ = v6_mask_word(mk, w_, n); bits_ != 0; bits_ &= bits_ - 1) \
 			if (((r) = (w_ << 6) + (uint32) __builtin_ctzll(bits_)), true)
@@ -142,7 +142,7 @@ struct SiftV6Group
 	SiftClause *clause;
 	SiftFilterMasks *fmasks;	/* their bitmaps for the batch */
 	const uint64 *frows;		/* bit f of frows[r]: row r passes clause f (a set of keys only) */
-	uint64		dclause[SIFT_V6_MAX_DERIVE];	/* the clauses whose rows the derived column is computed for; 0: every active row (group_derive.c) */
+	uint64		dclause[SIFT_AGG_MAX_DERIVE];	/* the clauses whose rows the derived column is computed for; 0: every active row (group_derive.c) */
 	uint16		sel[SIFT_VEC_LEN + SIFT_SEL_SLACK];
 	uint64		hash[SIFT_VEC_LEN];
 	uint32		gid[SIFT_VEC_LEN];	/* the group number of each row of a batch of the compact table (v6_group_compact.h), which v6g_dist_group_rows takes when gid_direct */
@@ -162,8 +162,8 @@ struct SiftV6Group
 };
 
 /* the Datums of the keys of a slot of a set of keys (only: just key number only, -1: all), and of an aggregate of its state */
-/* The key columns of a slot into values and isnull, those whose bit of want is set (V6_KEYS_ALL: all of them); a wide key is read from its start each time */
-#define V6_KEYS_ALL		UINT32_MAX
+/* The key columns of a slot into values and isnull, those whose bit of want is set (AGG_KEYS_ALL: all of them); a wide key is read from its start each time */
+#define AGG_KEYS_ALL		UINT32_MAX
 extern void v6g_key_datums(const SiftV6Group *g, const V6Set *set, const SiftSaltedHT *ht, const SiftAggSlot64 *s, Datum *values, bool *isnull, uint32 want);
 /* The Datum of an integer key or value of a column of type typid */
 extern Datum v6g_int_datum(Oid typid, int64 x);extern Datum v6g_agg_datum(const SiftV6Group *g, const SiftV6Agg *a, const V6Acc *acc, uint32 mask, bool *isnull);
@@ -397,4 +397,4 @@ extern void sift_v6_group_update_cells(SiftV6Group *g, const SiftBatchSel *bs, S
 /* n rows of the keys with a value of the COUNT(DISTINCT) aggregate agg each */
 extern void sift_v6_group_merge_dist(SiftV6Group *g, int agg, SiftVec *const *keyvec, SiftVec *arg, uint16 n);
 
-#endif							/* SIFT_AGG_V6_GROUP_INT_H */
+#endif							/* SIFT_AGG_GROUP_INT_H */

@@ -7,8 +7,8 @@
  * none of its rows is dead. The cells go through the derivations, the quals of the element, the FILTER clauses and the sets of keys as the pairs of the run do. Any other granule, a part whose cubes
  * hold no such elements, and a granule the cube left out (a document or a value the leaves cannot hold) are read as they were.
  */
-#ifndef SIFT_COL_F2_V6_MAP_PREAGG_H
-#define SIFT_COL_F2_V6_MAP_PREAGG_H
+#ifndef SIFT_COL_F2_AGG_MAP_PREAGG_H
+#define SIFT_COL_F2_AGG_MAP_PREAGG_H
 
 #include "agg/engine.h"
 #include "agg/vet.h"
@@ -24,4 +24,4 @@ extern SiftV6MapPreagg *sift_v6_map_preagg_begin(struct UnRun *u);
 extern bool sift_v6_map_preagg_try_granule(void *arg, const SiftF2GranOffer *offer);
 extern void sift_v6_map_preagg_end(SiftV6MapPreagg *m);
 
-#endif							/* SIFT_COL_F2_V6_MAP_PREAGG_H */
+#endif							/* SIFT_COL_F2_AGG_MAP_PREAGG_H */

@@ -3,8 +3,8 @@
  * deletions its pending deletes and its transaction's staged rows give, a part opened once with its deletion vector, and a granule or a slab decoded for the leaves asked, with the rows the
  * deletion vector and the pending deletes leave as a bitmap. The scan of the access method (f2_scan.c) does the same for the predicates of a query; here the quals are the operator's.
  */
-#ifndef SIFT_COL_F2_V6_READ_H
-#define SIFT_COL_F2_V6_READ_H
+#ifndef SIFT_COL_F2_AGG_READ_H
+#define SIFT_COL_F2_AGG_READ_H
 
 #include "postgres.h"
 
@@ -95,4 +95,4 @@ extern bool f2v6_row_visible(F2V6Ctx *c, uint64 addr);
 /* The columns attnos[0 .. n-1] of the heap row at address addr; false when it is not visible to the snapshot */
 extern bool f2v6_fetch(F2V6Ctx *c, uint64 addr, const AttrNumber *attnos, int n, Datum *values, bool *isnull);
 
-#endif							/* SIFT_COL_F2_V6_READ_H */
+#endif							/* SIFT_COL_F2_AGG_READ_H */

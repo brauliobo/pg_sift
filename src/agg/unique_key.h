@@ -1,8 +1,8 @@
 /*
  * agg/unique_key.h - whether a unique index of a table holds only given columns
  */
-#ifndef SIFT_AGG_V6_UNIQUE_KEY_H
-#define SIFT_AGG_V6_UNIQUE_KEY_H
+#ifndef SIFT_AGG_UNIQUE_KEY_H
+#define SIFT_AGG_UNIQUE_KEY_H
 
 #include "postgres.h"
 
@@ -14,4 +14,4 @@
  */
 extern bool sift_v6_unique_key(Oid relid, int nkey, int nord, const int *atts, List **cols);
 
-#endif							/* SIFT_AGG_V6_UNIQUE_KEY_H */
+#endif							/* SIFT_AGG_UNIQUE_KEY_H */

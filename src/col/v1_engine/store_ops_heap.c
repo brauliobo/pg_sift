@@ -156,8 +156,8 @@ fill_docs(SiftV1Src *s, const SiftV6Batch *b)
 {
 	for (uint32 r = 0; s->ndocs > 0 && r < b->n; r++)
 	{
-		Datum		vals[SIFT_V6_MAX_COLS];
-		bool		nulls[SIFT_V6_MAX_COLS];
+		Datum		vals[SIFT_AGG_MAX_COLS];
+		bool		nulls[SIFT_AGG_MAX_COLS];
 		bool		found;
 
 		if (b->mask != NULL && !sift_src_bit(b->mask, r))

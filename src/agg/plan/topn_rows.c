@@ -51,9 +51,9 @@ rows_keys(V6Plan *p)
 {
 	const Query *q = p->root->parse;
 
-	if (list_length(q->sortClause) > SIFT_V6_MAX_TOPK_ITEMS)
+	if (list_length(q->sortClause) > SIFT_AGG_MAX_TOPK_ITEMS)
 		return false;
-	p->spec.key = palloc(SIFT_V6_MAX_KEYS * sizeof(SiftV6Col));
+	p->spec.key = palloc(SIFT_AGG_MAX_KEYS * sizeof(SiftV6Col));
 	foreach_node(SortGroupClause, sgc, q->sortClause)
 	{
 		Expr	   *e = (Expr *) get_sortgroupclause_expr(sgc, q->targetList);
@@ -93,7 +93,7 @@ void
 sift_v6_rows_explain(ExplainState *es, const SiftV6Spec *spec)
 {
 	const char *limit = spec->topk_count != NIL ? sift_v6_topn_limit_text(linitial(spec->topk_count), lsecond(spec->topk_count)) :
-		spec->topk == SIFT_V6_ROWS_ALL ? "all" : psprintf("%u", spec->topk);
+		spec->topk == SIFT_AGG_ROWS_ALL ? "all" : psprintf("%u", spec->topk);
 
 	sift_v6_topn_explain(es, spec->topn_desc, spec->topk_ties ? psprintf("%s with ties", limit) : limit);
 	if (spec->agg_desc != NULL)
@@ -343,7 +343,7 @@ sift_v6_rows_store_path(PlannerInfo *root, RelOptInfo *rel)
 
 	if (rel->reloptkind != RELOPT_BASEREL || q->sortClause == NIL || q->hasTargetSRFs || q->rowMarks != NIL || !sift_v6_base_rel_ok(root, rel))
 		return NULL;
-	return rows_rel_path(root, rel, rel, SIFT_V6_ROWS_ALL, true);
+	return rows_rel_path(root, rel, rel, SIFT_AGG_ROWS_ALL, true);
 }
 
 /* the rows of the best K of the rows of one table, or of a fact table joined to its dimensions, with every qual pushed to the scan: the rows go to a heap of the best K (v6_rows_topn.h); the

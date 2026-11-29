@@ -20,7 +20,7 @@
 #include "agg/datum.h"
 
 
-/* sum and avg of a float: PostgreSQL's float8 sum raises the overflow of finite numbers, and the bins of a group hold at most V6FSUM_MAX_ROWS */
+/* sum and avg of a float: PostgreSQL's float8 sum raises the overflow of finite numbers, and the bins of a group hold at most SIFT_AGG_FSUM_MAX_ROWS */
 static Datum
 sum_f64_datum(const SiftV6Agg *a, const V6Acc *acc, bool *isnull)
 {
@@ -30,8 +30,8 @@ sum_f64_datum(const SiftV6Agg *a, const V6Acc *acc, bool *isnull)
 	*isnull = n == 0;
 	if (n == 0)
 		return (Datum) 0;
-	if ((uint64) n >= V6FSUM_MAX_ROWS && !sift_agg_exact_float)
-		ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("float8 sum over more than %lld rows", (long long) V6FSUM_MAX_ROWS)));
+	if ((uint64) n >= SIFT_AGG_FSUM_MAX_ROWS && !sift_agg_exact_float)
+		ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("float8 sum over more than %lld rows", (long long) SIFT_AGG_FSUM_MAX_ROWS)));
 	if (isinf(sum) && !sift_agg_exact_float && v6fsum_flags(acc) == 0)
 		float_overflow_error();
 	if (sift_v6_kind_base(a->kind) == SV6_SUM && a->arg.typid == FLOAT4OID)
@@ -126,8 +126,8 @@ wide_sum_datum(const SiftV6Agg *a, const V6Acc *acc, bool *isnull)
 Datum
 sift_v6_scaled_numeric(SiftI128 v, int scale)
 {
-	int16		digits[V6_NUMERIC_MAX_DIGITS];
-	char		data[(4 + V6_NUMERIC_MAX_DIGITS) * sizeof(uint16)];
+	int16		digits[AGG_NUMERIC_MAX_DIGITS];
+	char		data[(4 + AGG_NUMERIC_MAX_DIGITS) * sizeof(uint16)];
 	StringInfoData wire = {.data = data, .maxlen = sizeof(data)};
 	bool		neg;
 	int			weight,
@@ -137,7 +137,7 @@ sift_v6_scaled_numeric(SiftI128 v, int scale)
 		return scaled_numeric_text(v, scale);
 	pq_writeint16(&wire, nd);
 	pq_writeint16(&wire, weight);
-	pq_writeint16(&wire, neg ? V6_NUMERIC_SIGN_NEG : 0);
+	pq_writeint16(&wire, neg ? AGG_NUMERIC_SIGN_NEG : 0);
 	pq_writeint16(&wire, scale);
 	for (int i = 0; i < nd; i++)
 		pq_writeint16(&wire, digits[i]);

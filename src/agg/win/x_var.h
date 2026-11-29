@@ -7,8 +7,8 @@
  * num / den with num = n * sum(x^2) - sum(x)^2 and den = n^2 (population) or n * (n - 1) (sample), as numeric_stddev_internal forms them, for the caller to divide as numeric_div does. num has
  * scale 2 * (the scale of x).
  */
-#ifndef SIFT_AGG_V6_WINX_VAR_H
-#define SIFT_AGG_V6_WINX_VAR_H
+#ifndef SIFT_AGG_WIN_X_VAR_H
+#define SIFT_AGG_WIN_X_VAR_H
 
 #include "core/host.h"
 
@@ -77,4 +77,4 @@ extern bool sift_winvar_int_final(const SiftWinVarInt *s, SiftWinVarKind kind, S
 extern bool sift_u256_to_dec(const SiftU256 *v, int scale, char *buf, size_t cap);
 extern bool sift_u128_to_dec(unsigned __int128 v, char *buf, size_t cap);
 
-#endif							/* SIFT_AGG_V6_WINX_VAR_H */
+#endif							/* SIFT_AGG_WIN_X_VAR_H */

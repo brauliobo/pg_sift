@@ -2,8 +2,8 @@
  * tests/common.h - what the test (main.c) and the benchmark (bench.c) share: logical data of granules, the builder of the
  * chunks (the real column codec writes them), a tiny assembler of programs, and the scalar oracle that computes what a job must give.
  */
-#ifndef VK_V6_COMMON_H
-#define VK_V6_COMMON_H
+#ifndef VK_COMMON_H
+#define VK_COMMON_H
 
 #include <stdbool.h>
 #include <stdint.h>

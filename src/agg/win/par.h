@@ -9,8 +9,8 @@
  * keep: the engine wants no more than the first keep rows of each partition in the window order (ROW_NUMBER <= K): when the rows fill the memory, each partition keeps its best keep, in the
  * order they came, so that the memory is about keep rows a partition. 0 keeps every row.
  */
-#ifndef SIFT_AGG_V6_WIN_PAR_H
-#define SIFT_AGG_V6_WIN_PAR_H
+#ifndef SIFT_AGG_WIN_PAR_H
+#define SIFT_AGG_WIN_PAR_H
 
 #include "nodes/pg_list.h"
 
@@ -22,8 +22,8 @@
 typedef struct SiftWinRegroupSpec
 {
 	int			ncols;
-	SiftVecType type[SIFT_V6_MAX_COLS];
-	int16		scale[SIFT_V6_MAX_COLS];
+	SiftVecType type[SIFT_AGG_MAX_COLS];
+	int16		scale[SIFT_AGG_MAX_COLS];
 	int			n_part;
 	int			part_slot[SIFT_WIN_MAX_KEYS];
 	int			n_ord;
@@ -44,4 +44,4 @@ extern SiftV6Source *sift_win_regroup_open(MemoryContext cx, SiftV6Source *in, c
 /* The same over the columns of the input, by the partition and order keys of the window spec */
 extern SiftV6Source *sift_win_regroup_over(MemoryContext cx, SiftV6Source *src, const SiftV6Input *in, const SiftV6WindowSpec *spec, uint64 max_bytes);
 
-#endif							/* SIFT_AGG_V6_WIN_PAR_H */
+#endif							/* SIFT_AGG_WIN_PAR_H */

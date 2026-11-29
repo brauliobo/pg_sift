@@ -5,8 +5,8 @@
  *
  * Every comparison is of an order-preserving key: one 64-bit word whose unsigned order is the order of PostgreSQL.
  */
-#ifndef SIFT_AGG_V6_ARGEXT_H
-#define SIFT_AGG_V6_ARGEXT_H
+#ifndef SIFT_AGG_ARGEXT_ARGEXT_H
+#define SIFT_AGG_ARGEXT_ARGEXT_H
 
 #include "core/host.h"
 
@@ -92,4 +92,4 @@ sift_argext_cmp_key(const SiftVec *cmp, uint32 r)
 	}
 }
 
-#endif							/* SIFT_AGG_V6_ARGEXT_H */
+#endif							/* SIFT_AGG_ARGEXT_ARGEXT_H */

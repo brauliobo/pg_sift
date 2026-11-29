@@ -13,7 +13,7 @@ extern SiftVec sift_v6_unnest_cardinality(const SiftArrayLayout *layout, const u
 static inline bool
 sift_v6_unnest_cardinality_input(const SiftV6XElem *e, const SiftV6InCol *c)
 {
-	return e->fn == SV6E_UNNEST && e->group_leaf >= 0 && c->typid == INT4OID && c->attno == SIFT_V6_JHELD_VATT + e->group_leaf;
+	return e->fn == SV6E_UNNEST && e->group_leaf >= 0 && c->typid == INT4OID && c->attno == SIFT_AGG_JHELD_VATT + e->group_leaf;
 }
 
 #endif

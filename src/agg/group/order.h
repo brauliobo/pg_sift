@@ -2,8 +2,8 @@
  * agg/group/order.h - the groups of Sift Aggregate in the order the parent sorts by (SiftV6Spec.ord): a sort of the node's tuples by the comparator of each pathkey (its sort operator, collation
  * and nulls order), bounded by work_mem as a Sort is, so that no Sort is planned above the node. The planner side is agg/plan/order.c.
  */
-#ifndef SIFT_AGG_V6_GROUP_ORDER_H
-#define SIFT_AGG_V6_GROUP_ORDER_H
+#ifndef SIFT_AGG_GROUP_ORDER_H
+#define SIFT_AGG_GROUP_ORDER_H
 
 #include "postgres.h"
 
@@ -31,4 +31,4 @@ extern void sift_v6_order_end(SiftV6Order *o);
 /* EXPLAIN ANALYZE of an ordered node: Group Order, the groups sorted and their keys, the bands of a sweep, and the spills of the group tables */
 extern void sift_v6_explain_groups(const SiftV6Spec *spec, const SiftV6Order *o, uint64 spills, ExplainState *es);
 
-#endif							/* SIFT_AGG_V6_GROUP_ORDER_H */
+#endif							/* SIFT_AGG_GROUP_ORDER_H */

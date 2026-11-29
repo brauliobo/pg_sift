@@ -308,8 +308,8 @@ sift_v6_pin_fold_row(SiftV6Group *g, const SiftV6Spec *spec, const SiftParGroupR
 void
 sift_v6_pin_fold_words(SiftV6Group *g, const SiftV6Spec *spec, const SiftParWordShape *sh, const SiftParGroupRow *row)
 {
-	int64		key[SIFT_V6_MAX_KEYS] = {0};
-	SiftV6StrIn str[SIFT_V6_MAX_KEYS] = {{0}};
+	int64		key[SIFT_AGG_MAX_KEYS] = {0};
+	SiftV6StrIn str[SIFT_AGG_MAX_KEYS] = {{0}};
 	uint64		nulls = 0;
 
 	for (int i = 0; i < sh->nk; i++)

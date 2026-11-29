@@ -4,8 +4,8 @@
  * is held by the table itself (strm). A record of a stream has, for each key in order, its word or the header of its text (the length and the hash) and its bytes padded to 8, then the count (of a
  * partial aggregate) and the sums; a record of words only is fixed in size, so that a chunk is read by stride.
  */
-#ifndef SIFT_AGG_V6_PAR_GROUP_KEY_H
-#define SIFT_AGG_V6_PAR_GROUP_KEY_H
+#ifndef SIFT_AGG_PAR_GROUP_KEY_H
+#define SIFT_AGG_PAR_GROUP_KEY_H
 
 #include "postgres.h"
 
@@ -41,4 +41,4 @@ extern uint32 pgk_parse(const SiftParGroupSpec *sp, bool partial, const uint8 *b
 /* The order of the keys: words as unsigned, texts as bytes with the NULL one first */
 extern int	pgk_cmp(const SiftParGroupSpec *sp, const SiftParGroupRow *a, const SiftParGroupRow *b);
 
-#endif							/* SIFT_AGG_V6_PAR_GROUP_KEY_H */
+#endif							/* SIFT_AGG_PAR_GROUP_KEY_H */

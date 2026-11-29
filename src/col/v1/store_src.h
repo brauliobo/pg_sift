@@ -54,27 +54,27 @@ typedef struct SiftV1Src
 	uint64		reread[SIFT_VEC_WORDS];	/* those rows of the batch in hand */
 	SiftV6Input in;
 	const SiftSrcLayout *lay;
-	const SiftSrcLeaf *col_leaf[SIFT_V6_MAX_COLS];
-	int			col_read[SIFT_V6_MAX_COLS];		/* of each column and boolean of the input, the entry of read_vec that holds its leaf */
-	SiftV1Member *col_mem[SIFT_V6_MAX_COLS];	/* of each column of the input that is the float8 of a member of a map of a document, its reader: the heap row gives the rows the leaves cannot hold */
-	AttrNumber	mem_att[SIFT_V6_MAX_COLS];
-	uint8		jkind[SIFT_V6_MAX_COLS];	/* of a column that is the leaf of a key of a document: SIFT_V1_JSON_VALUE, whose rows the leaf cannot hold are read from the heap row if the batch keeps them, SIFT_V1_JSON_TYPE, its JSON type, SIFT_V1_JSON_PRESENT, doc ? 'k', or SIFT_V1_JSON_HELD, the value the leaf holds (NULL where it could not) */
-	const SiftSrcLeaf *jleaf[SIFT_V6_MAX_COLS];
-	AttrNumber	jatt[SIFT_V6_MAX_COLS];	/* the column of the heap row of the document of a JSON column */
-	uint64	   *jexc[SIFT_V6_MAX_COLS];	/* the rows of the batch whose leaf could not hold the value */
-	bool		has_jexc[SIFT_V6_MAX_COLS];
-	uint64	   *raises[SIFT_V6_MAX_COLS];	/* of a column with jexc, the rows of the batch whose value the cast raises for (SiftV6Batch.raises) */
+	const SiftSrcLeaf *col_leaf[SIFT_AGG_MAX_COLS];
+	int			col_read[SIFT_AGG_MAX_COLS];		/* of each column and boolean of the input, the entry of read_vec that holds its leaf */
+	SiftV1Member *col_mem[SIFT_AGG_MAX_COLS];	/* of each column of the input that is the float8 of a member of a map of a document, its reader: the heap row gives the rows the leaves cannot hold */
+	AttrNumber	mem_att[SIFT_AGG_MAX_COLS];
+	uint8		jkind[SIFT_AGG_MAX_COLS];	/* of a column that is the leaf of a key of a document: SIFT_V1_JSON_VALUE, whose rows the leaf cannot hold are read from the heap row if the batch keeps them, SIFT_V1_JSON_TYPE, its JSON type, SIFT_V1_JSON_PRESENT, doc ? 'k', or SIFT_V1_JSON_HELD, the value the leaf holds (NULL where it could not) */
+	const SiftSrcLeaf *jleaf[SIFT_AGG_MAX_COLS];
+	AttrNumber	jatt[SIFT_AGG_MAX_COLS];	/* the column of the heap row of the document of a JSON column */
+	uint64	   *jexc[SIFT_AGG_MAX_COLS];	/* the rows of the batch whose leaf could not hold the value */
+	bool		has_jexc[SIFT_AGG_MAX_COLS];
+	uint64	   *raises[SIFT_AGG_MAX_COLS];	/* of a column with jexc, the rows of the batch whose value the cast raises for (SiftV6Batch.raises) */
 	bool		has_raises;
-	uint8	   *jtag[SIFT_V6_MAX_COLS];	/* the JSON type of each row of the unit (the index of json_types), or of a presence column 1 where the document has the key */
-	bool		jrootless[SIFT_V6_MAX_COLS];	/* SiftV1TypeTest.rootless of a presence column */
+	uint8	   *jtag[SIFT_AGG_MAX_COLS];	/* the JSON type of each row of the unit (the index of json_types), or of a presence column 1 where the document has the key */
+	bool		jrootless[SIFT_AGG_MAX_COLS];	/* SiftV1TypeTest.rootless of a presence column */
 	int			ndocs;			/* the columns of the input that are a jsonb document, read from the heap row of each row the batch keeps */
-	int			doc_col[SIFT_V6_MAX_COLS];
-	AttrNumber	doc_att[SIFT_V6_MAX_COLS];
-	const SiftSrcLeaf *mask_leaf[SIFT_V6_MAX_MASKS];
-	int			mask_read[SIFT_V6_MAX_MASKS];
+	int			doc_col[SIFT_AGG_MAX_COLS];
+	AttrNumber	doc_att[SIFT_AGG_MAX_COLS];
+	const SiftSrcLeaf *mask_leaf[SIFT_AGG_MAX_MASKS];
+	int			mask_read[SIFT_AGG_MAX_MASKS];
 	int			nread;
-	int			read_leaf[SIFT_V6_MAX_COLS + SIFT_V6_MAX_MASKS + SIFT_V1_MAX_ELEM_ARRAYS * (SIFT_V1_MAX_ELEM_COLS + 1)];	/* the distinct leaves of a unit that are read: one read of a leaf is valid until the next of the same leaf */
-	SiftSrcVec	read_vec[SIFT_V6_MAX_COLS + SIFT_V6_MAX_MASKS + SIFT_V1_MAX_ELEM_ARRAYS * (SIFT_V1_MAX_ELEM_COLS + 1)];
+	int			read_leaf[SIFT_AGG_MAX_COLS + SIFT_AGG_MAX_MASKS + SIFT_V1_MAX_ELEM_ARRAYS * (SIFT_V1_MAX_ELEM_COLS + 1)];	/* the distinct leaves of a unit that are read: one read of a leaf is valid until the next of the same leaf */
+	SiftSrcVec	read_vec[SIFT_AGG_MAX_COLS + SIFT_AGG_MAX_MASKS + SIFT_V1_MAX_ELEM_ARRAYS * (SIFT_V1_MAX_ELEM_COLS + 1)];
 	int			nelem;			/* the shredded arrays of the scan */
 	SiftV1SrcElems elem[SIFT_V1_MAX_ELEM_ARRAYS];
 	const SiftV1ElemBatch *elem_batch[SIFT_V1_MAX_ELEM_ARRAYS];
@@ -101,16 +101,16 @@ typedef struct SiftV1Src
 	SiftVexprCtx *vctx;
 	TupleTableSlot *fslot;
 	IndexFetchTableData *index_fetch;	/* an index entry names the root of a chain of versions of the heap row; a sift_table row is its own */
-	SiftVec		vec[SIFT_V6_MAX_COLS];
-	void	   *data[SIFT_V6_MAX_COLS];
-	uint64	   *valid[SIFT_V6_MAX_COLS];
-	uint64	   *nan[SIFT_V6_MAX_COLS];
-	bool		has_nan[SIFT_V6_MAX_COLS];
-	int16		typlen[SIFT_V6_MAX_COLS];
-	bool		typbyval[SIFT_V6_MAX_COLS];
-	SiftVexprMaskIn masks[SIFT_V6_MAX_MASKS];
-	uint64	   *mbits[SIFT_V6_MAX_MASKS];
-	uint64	   *mvalid[SIFT_V6_MAX_MASKS];
+	SiftVec		vec[SIFT_AGG_MAX_COLS];
+	void	   *data[SIFT_AGG_MAX_COLS];
+	uint64	   *valid[SIFT_AGG_MAX_COLS];
+	uint64	   *nan[SIFT_AGG_MAX_COLS];
+	bool		has_nan[SIFT_AGG_MAX_COLS];
+	int16		typlen[SIFT_AGG_MAX_COLS];
+	bool		typbyval[SIFT_AGG_MAX_COLS];
+	SiftVexprMaskIn masks[SIFT_AGG_MAX_MASKS];
+	uint64	   *mbits[SIFT_AGG_MAX_MASKS];
+	uint64	   *mvalid[SIFT_AGG_MAX_MASKS];
 	uint64		mask[SIFT_VEC_WORDS];
 	uint64		tag[SIFT_VEC_LEN];
 	uint32		ords[SIFT_VEC_LEN];

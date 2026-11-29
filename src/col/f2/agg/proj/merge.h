@@ -4,8 +4,8 @@
  * the projection (descending and NULLS FIRST as the spec says, a float as PostgreSQL orders it, a string by its bytes: the caller has made sure that is the order of the statement) and stops at
  * the limit. Nothing here reads a page.
  */
-#ifndef SIFT_COL_F2_V6_PROJ_MERGE_H
-#define SIFT_COL_F2_V6_PROJ_MERGE_H
+#ifndef SIFT_COL_F2_AGG_PROJ_MERGE_H
+#define SIFT_COL_F2_AGG_PROJ_MERGE_H
 
 #include "core/host.h"
 
@@ -43,4 +43,4 @@ extern int	sift_proj_topk_count(const SiftProjTopK *t);
 extern SiftProjStream sift_proj_topk_stream(SiftProjTopK *t);
 extern void sift_proj_topk_free(SiftProjTopK *t);
 
-#endif							/* SIFT_COL_F2_V6_PROJ_MERGE_H */
+#endif							/* SIFT_COL_F2_AGG_PROJ_MERGE_H */

@@ -3,8 +3,8 @@
  *
  *   SELECT outputs, keys FROM (SELECT DISTINCT the fact columns it reads FROM fact WHERE the fact's own conditions) k CROSS JOIN LATERAL (the sub-select over the columns of k) s
  */
-#ifndef SIFT_AGG_V6_LATERAL_KEYS_H
-#define SIFT_AGG_V6_LATERAL_KEYS_H
+#ifndef SIFT_AGG_LATERAL_KEYS_H
+#define SIFT_AGG_LATERAL_KEYS_H
 
 #include "postgres.h"
 
@@ -20,4 +20,4 @@ extern RangeTblEntry *sift_v6_subquery_rte(Query *sub, const char *name, bool la
 /* The keys of the rows of fact its own conditions keep: those rows, at most the distinct values of the columns cols */
 extern double sift_v6_fact_keys(PlannerInfo *root, const RelOptInfo *fact, List *cols);
 
-#endif							/* SIFT_AGG_V6_LATERAL_KEYS_H */
+#endif							/* SIFT_AGG_LATERAL_KEYS_H */

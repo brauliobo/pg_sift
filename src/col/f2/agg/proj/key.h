@@ -2,8 +2,8 @@
  * col/f2/agg/proj/key.h - the scan keys of a statement as the predicates of col/f2/agg/proj/pred.h: =, <, <=, >=, > and an IN list (a key with SK_SEARCHARRAY) on integers, dates, timestamps,
  * booleans, numerics (as the scaled integer of their leaf), text and varchar (= and IN for any deterministic collation, ordering only for a bytewise one) and uuid.
  */
-#ifndef SIFT_COL_F2_V6_PROJ_KEY_H
-#define SIFT_COL_F2_V6_PROJ_KEY_H
+#ifndef SIFT_COL_F2_AGG_PROJ_KEY_H
+#define SIFT_COL_F2_AGG_PROJ_KEY_H
 
 #include "access/skey.h"
 #include "access/tupdesc.h"
@@ -21,4 +21,4 @@ extern bool sift_v6_proj_preds_of_quals(const SiftF2Store *store, Relation index
 /* Whether strings of the collation compare as their bytes do (an ORDER BY or a range on a text column can then be answered from a projection that keeps its bytes in order) */
 extern bool sift_v6_proj_collation_bytewise(Oid collid);
 
-#endif							/* SIFT_COL_F2_V6_PROJ_KEY_H */
+#endif							/* SIFT_COL_F2_AGG_PROJ_KEY_H */

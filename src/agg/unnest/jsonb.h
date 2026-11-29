@@ -4,8 +4,8 @@
  * relation into a SiftV6XElem (an element column for each declared column), the WHERE clauses on the columns of the element, and the evaluation PostgreSQL's own jsonb_to_recordset gives of a row whose
  * document the leaves cannot hold (a document that is not an array of objects, or a value of another type than the column's), so that such a row answers as the statement says, errors included.
  */
-#ifndef SIFT_AGG_V6_UNNEST_JSONB_H
-#define SIFT_AGG_V6_UNNEST_JSONB_H
+#ifndef SIFT_AGG_UNNEST_JSONB_H
+#define SIFT_AGG_UNNEST_JSONB_H
 
 #include "postgres.h"
 
@@ -17,10 +17,10 @@
 #include "agg/ext.h"
 #include "agg/filter/pg.h"
 
-/* The virtual attribute of the quals the scan evaluates on its batches (an INDEX_VAR varattno above every column of an index): column c of the element (the leaf of a jsonb key of the fact table is SIFT_V6_JTEXT_VATT, agg/engine.h) */
-#define SIFT_V6_ELEM_VATT	(1 << 13)
+/* The virtual attribute of the quals the scan evaluates on its batches (an INDEX_VAR varattno above every column of an index): column c of the element (the leaf of a jsonb key of the fact table is SIFT_AGG_JTEXT_VATT, agg/engine.h) */
+#define SIFT_AGG_ELEM_VATT	(1 << 13)
 /* The attribute of the relation of an unnest that is whether a pair has an element (not NULL) or is the row a LEFT JOIN keeps without one (NULL), a column of type int8 */
-#define SIFT_V6_ELEM_PRESENT	(SIFT_V6_ELEM_VATT - 1)
+#define SIFT_AGG_ELEM_PRESENT	(SIFT_AGG_ELEM_VATT - 1)
 
 /* The lateral function scan of the statement: its function, the column of the fact table it takes, and what it declares */
 typedef struct SiftV6ElemRte
@@ -135,14 +135,14 @@ typedef struct SiftV6RecFn
 	TupleDesc	desc;
 	TupleTableSlot *slot;
 	int			ncols;
-	Oid			type[SIFT_V6_XELEM_COLS];
-	bool		present[SIFT_V6_XELEM_COLS];	/* a kind column of a recordset (sift_v6_unnest_column of SIFT_V6_ELEM_PRESENT): 1 for each element, which the function gives */
+	Oid			type[SIFT_AGG_XELEM_COLS];
+	bool		present[SIFT_AGG_XELEM_COLS];	/* a kind column of a recordset (sift_v6_unnest_column of SIFT_AGG_ELEM_PRESENT): 1 for each element, which the function gives */
 	SiftV6ElemFn fn;
 	SiftV6ValueRead vread;		/* jsonb_each, jsonb_each_text: the members come with the value as the function gives it, which values() reads as the statement does */
 	FmgrInfo	vfn;			/* the cast of jsonb_each's jsonb to the type of the value, or its #>> '{}' */
-	FmgrInfo	vin[SIFT_V6_XELEM_COLS];	/* the input function of the type of a column computed late: the value of jsonb_each, the cast of a member of SV6E_MEMBERS */
-	Oid			vio[SIFT_V6_XELEM_COLS];
-	text	   *member[SIFT_V6_XELEM_COLS];	/* SV6E_MEMBERS: the key each column reads of an element */
+	FmgrInfo	vin[SIFT_AGG_XELEM_COLS];	/* the input function of the type of a column computed late: the value of jsonb_each, the cast of a member of SV6E_MEMBERS */
+	Oid			vio[SIFT_AGG_XELEM_COLS];
+	text	   *member[SIFT_AGG_XELEM_COLS];	/* SV6E_MEMBERS: the key each column reads of an element */
 	Datum	   *val;			/* the value of jsonb_each, the element of SV6E_MEMBERS */
 	bool	   *val_null;
 	Datum	   *key;			/* the key of jsonb_each */
@@ -165,4 +165,4 @@ extern uint32 sift_v6_recfn_next(SiftV6RecFn *f, MemoryContext cx, SiftVec *ev, 
 extern void sift_v6_recfn_values(SiftV6RecFn *f, const uint64 *keep, MemoryContext cx, SiftVec *ev, uint32 n, ErrorData **late);
 extern void sift_v6_recfn_free(SiftV6RecFn *f);
 
-#endif							/* SIFT_AGG_V6_UNNEST_JSONB_H */
+#endif							/* SIFT_AGG_UNNEST_JSONB_H */

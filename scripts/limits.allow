@@ -122,7 +122,7 @@ SIFT_EPQ_ACK_SLOTS	slots of a fixed internal table or shared array: a capacity o
 SIFT_F2_DIFF_MAX_LEAVES	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_F2_PULL_MAX_CHILD	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_F2_PULL_MAX_COLS	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
-SIFT_F2_PULL_MAX_GROUPS	the arrays of a row one pull decodes (SIFT_V6_XSTREAMS of the engine): a statement that reads more keeps the normal plan, no error a user meets
+SIFT_F2_PULL_MAX_GROUPS	the arrays of a row one pull decodes (SIFT_AGG_XSTREAMS of the engine): a statement that reads more keeps the normal plan, no error a user meets
 SIFT_F2_PULL_MAX_MASKS	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_GJOIN_MAX_LEVEL	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 SIFT_GPU_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
@@ -171,17 +171,17 @@ SIFT_TIER_MAX_REFS	bound of an on-disk or shared-memory record or of a decoder: 
 SIFT_TOURN_MAX_K	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_TOURN_MAX_KEYS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_UNIT_QUEUE_MAX_CLAIM	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
-SIFT_V6_FUSE_MAX_ARMS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
-SIFT_V6_MAX_BOUNDS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
-SIFT_V6_MAX_COLS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
-SIFT_V6_MAX_DCOLS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
-SIFT_V6_MAX_FCOLS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
-SIFT_V6_MAX_FILTERS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
-SIFT_V6_MAX_INSETS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
-SIFT_V6_MAX_RANGES	the ranges of one OR a scan tests the zones of its units by (agg/vexpr.h): an OR with more prunes no unit and the batch quals still test every row, the rows are the same
-SIFT_V6_MAX_SETS	the OR conjuncts a scan tests the zones of its units by (agg/vexpr.h): those past it prune no unit and the batch quals still test every row, the rows are the same
-SIFT_V6_MAX_KEYS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
-SIFT_V6_MAX_MASKS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
+SIFT_AGG_FUSE_MAX_ARMS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
+SIFT_AGG_MAX_BOUNDS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
+SIFT_AGG_MAX_COLS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
+SIFT_AGG_MAX_DCOLS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
+SIFT_AGG_MAX_FCOLS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
+SIFT_AGG_MAX_FILTERS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
+SIFT_AGG_MAX_INSETS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
+SIFT_AGG_MAX_RANGES	the ranges of one OR a scan tests the zones of its units by (agg/vexpr.h): an OR with more prunes no unit and the batch quals still test every row, the rows are the same
+SIFT_AGG_MAX_SETS	the OR conjuncts a scan tests the zones of its units by (agg/vexpr.h): those past it prune no unit and the batch quals still test every row, the rows are the same
+SIFT_AGG_MAX_KEYS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
+SIFT_AGG_MAX_MASKS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_VK_AK_MAX_F	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_VK_DEC_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
 SIFT_VM_DIRTY_MAX_BLOOM_BLOCKS	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
@@ -195,7 +195,7 @@ SIFT_DICTSEEN_MAX_BYTES	the bytes of a dictionary the distinct-values set of a p
 SIFT_PAR_RING_MAX_BYTES	memory bound of the chunks of the two-stage parallel strategy: it changes which strategy a plan takes, not its rows
 SIFT_PAR_TWO_STAGE_MAX_GROUPS	size of the table a participant of the two-stage parallel strategy keeps before it hands it over (the direct-table bound of the cost model): a speed choice, the rows are the same
 SIFT_PAR_WIDE_WORKERS	the number of parallel workers from which the radix strategy uses more partitions: a tuning bound, the rows are the same
-V6_NUMERIC_MAX_DIGITS	size of the digit buffer of a 128-bit numeric (the largest value of the format has 12 base-10000 digits): a representation size, not a limit a user reaches
+AGG_NUMERIC_MAX_DIGITS	size of the digit buffer of a 128-bit numeric (the largest value of the format has 12 base-10000 digits): a representation size, not a limit a user reaches
 CHAIN_SLOTS	slots of the backend cache of the logs of pending deletes and column delta chains of partitions (table/f2/chain_cache.c): past them the least recently used log is dropped and read again from the pages of the chain; the rows the statement reads are the same
 PART_AUX_SLOTS	records of the parts a scan reads (the first row of each granule in SEC_VERS, the offsets of SEC_GRANULE_TSTRIDE) that a backend keeps (col/granule/part/read.c): the slots are taken in turn and the record that loses its slot is worked out again when asked for; the rows are the same
 PIN_CX_MAX_BLOCK	the largest block (16 kB) of the memory context of one cached part pin (col/f2/gbuf/gbuf.c): a larger request gets a block of its own; the pin holds the same data
@@ -245,14 +245,14 @@ SEEN_SLOTS	slots (2048) of the table of rows seen while a column delta chain is 
 SIFT_PIN_MAX_LEAVES	size (1024) of the scratch of the leaves of one granule a window reads (col/f2/pin_win.c): the leaves of an index of format major 2, a limit of the registry (SIFT_F2_MAX_COLS) of the same value
 SIFT_PREAGG_MAX_CUBES	cubes (8) a part builds from the columns of an index (col/f2/preagg/v2.c): the cubes past it are not built and the queries they answer read the columns; no count is refused
 SIFT_PREAGG_MAX_DIST	distinct-count columns (4) a cube of a part keeps (col/f2/preagg/v2.c): the best ranked are kept and the others are read from the columns; no count is refused
-SIFT_SRC_MAX_BOUNDS	bounds and lists of a scan that a source takes to skip units (col/source_fold.h): the sum of the limits of the program (SIFT_V6_MAX_BOUNDS and SIFT_V6_MAX_INSETS, held by a StaticAssert); the rows are the same
-SIFT_SRC_MAX_SETS	the OR conjuncts of a scan that a source takes to skip units (col/source_fold.h): SIFT_V6_MAX_SETS, held by a StaticAssert; the rows are the same
+SIFT_SRC_MAX_BOUNDS	bounds and lists of a scan that a source takes to skip units (col/source_fold.h): the sum of the limits of the program (SIFT_AGG_MAX_BOUNDS and SIFT_AGG_MAX_INSETS, held by a StaticAssert); the rows are the same
+SIFT_SRC_MAX_SETS	the OR conjuncts of a scan that a source takes to skip units (col/source_fold.h): SIFT_AGG_MAX_SETS, held by a StaticAssert; the rows are the same
 SIFT_UN_SLOTS	slots of the vectors of an unnest pairs scan (agg/unnest/pairs.c): the registers of a compiled expression (a limit of the registry) and the element columns (SIFT_UN_ELEMS_MAX)
-SIFT_V1_MAX_ELEM_COLS	columns of the elements of a shredded array a Format 1 source reads (col/v1/store_ops.h): the value of SIFT_V6_XELEM_COLS of the engine
-SIFT_V1_MAX_ELEM_ARRAYS	arrays of a row whose elements a Format 1 source reads (col/v1/store_ops.h): the value of SIFT_V6_XSTREAMS of the engine
+SIFT_V1_MAX_ELEM_COLS	columns of the elements of a shredded array a Format 1 source reads (col/v1/store_ops.h): the value of SIFT_AGG_XELEM_COLS of the engine
+SIFT_V1_MAX_ELEM_ARRAYS	arrays of a row whose elements a Format 1 source reads (col/v1/store_ops.h): the value of SIFT_AGG_XSTREAMS of the engine
 SIFT_V1_MAX_TYPE_TESTS	JSON type and key tests of one aggregate scan of a sift_col index of format major 1 (col/v1/store_ops.h): a SIFT_INVARIANT of the scan holds the planner to it
 SIFT_V1_MAX_TEXT_TESTS	text quals of the batch quals a Format 1 source tests on the dictionaries of a unit (col/v1/store_src.h): more are left to the batch quals, which run them all
-V6GEN_MAX_COLS	columns one aggregate of the general scan reads (agg/gen/gen.h): the columns of a COUNT(DISTINCT (a, b, ..)) of the engine (SIFT_V6_MAX_DCOLS) and one more
+AGGGEN_MAX_COLS	columns one aggregate of the general scan reads (agg/gen/gen.h): the columns of a COUNT(DISTINCT (a, b, ..)) of the engine (SIFT_AGG_MAX_DCOLS) and one more
 SIFT_L0_HOT_SLOTS	slots of the shared table of hot L0 shard directories (col/f2/l0/shard_dir.h): an entry no backend holds goes to another partition, and a partition that finds none stays on its cold chain or is flushed without it; no count is refused
 SIFT_COMB_MAX_SLOTS	slots of all shards of the shared combiner pool (core/shm/combiner.h): a writer that finds no free slot applies its request directly under the lock; no count is refused
 SIFT_L0_GC_MAX_SHARDS	shards (8) of a hot partition's L0 group-commit directory (col/f2/l0/group_commit.h): a concurrency width of the shared table, the rows are the same
@@ -262,6 +262,6 @@ SIFT_U64SET_MAX_KEYS	the most keys of one id set (core/u64set.h), half its slots
 SIFT_U64SET_MAX_SLOTS	the slots of the table of one id set (core/u64set.h) that one palloc holds: an allocation bound behind SIFT_U64SET_MAX_KEYS
 FOUND_MAX_KEYS	the keys the journal of a parent may name for a dimension of a star join the found flag answers (agg/join/found.c): more, and the dimension is read from its plan; the rows are the same
 FOUND_MAX_PROBES	the changed keys the found flag answer probes in the btree of the parent (agg/join/found.c): more, and the dimension is read from its plan; the rows are the same
-SIFT_V6_MAX_JMEMBERS	the members of documents one statement reads by a path (agg/vclass.h), each a pair of virtual attributes below the largest attribute number: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
+SIFT_AGG_MAX_JMEMBERS	the members of documents one statement reads by a path (agg/vclass.h), each a pair of virtual attributes below the largest attribute number: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 RANK_MAX_KEYS	sort keys (8) past which the Sort of PostgreSQL is not replaced by SiftSort (agg/order/rank_plan.c): the Sort stays; the rows are the same
 RANK_MAX_ROWS	rows (40 million) a SiftSort ranks in memory (agg/order/rank.c): past them it hands what it read to a tuplesort; the rows are the same

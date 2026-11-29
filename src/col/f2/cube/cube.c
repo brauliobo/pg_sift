@@ -17,7 +17,7 @@
 #include "core/cmp.h"
 #include "col/f2/cube/int.h"
 
-#define USECS_PER_DAY_V6	INT64CONST(86400000000)
+#define SIFT_AGG_USECS_PER_DAY	INT64CONST(86400000000)
 #define DAYS_1970_TO_2000	10957
 
 static inline int64
@@ -70,7 +70,7 @@ sift_scope_month_of(int64 ts)
 	int64		y;
 	int			m;
 
-	civil_from_days(floor_div(ts, USECS_PER_DAY_V6) + DAYS_1970_TO_2000, &y, &m);
+	civil_from_days(floor_div(ts, SIFT_AGG_USECS_PER_DAY) + DAYS_1970_TO_2000, &y, &m);
 	return (int32) ((y - 2000) * 12 + (m - 1));
 }
 
@@ -80,7 +80,7 @@ sift_scope_month_start(int32 month_id)
 	int64		y = 2000 + floor_div(month_id, 12);
 	int			m = (int) (month_id - floor_div(month_id, 12) * 12) + 1;
 
-	return (days_from_civil(y, m) - DAYS_1970_TO_2000) * USECS_PER_DAY_V6;
+	return (days_from_civil(y, m) - DAYS_1970_TO_2000) * SIFT_AGG_USECS_PER_DAY;
 }
 
 int64

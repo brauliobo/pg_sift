@@ -3,8 +3,8 @@
  * (the in_keys_max integers of the format, SIFT_STAR_EXACT_MAX strings of text or values of a fixed-length type) as an IN list, which the zones, the marks and the point directory of the
  * parts prune by.
  */
-#ifndef SIFT_AGG_V6_STAR_KEYS_H
-#define SIFT_AGG_V6_STAR_KEYS_H
+#ifndef SIFT_AGG_STAR_KEYS_H
+#define SIFT_AGG_STAR_KEYS_H
 
 #include "postgres.h"
 
@@ -20,4 +20,4 @@
  */
 extern bool sift_v6_star_push_keys(const SiftV6XDim *xd, const SiftStarDim *d, int k, Relation index, uint32 in_max, ScanKey out, int *n);
 
-#endif							/* SIFT_AGG_V6_STAR_KEYS_H */
+#endif							/* SIFT_AGG_STAR_KEYS_H */

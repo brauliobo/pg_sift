@@ -280,9 +280,9 @@ column_of(V6Plan *p, const Expr *e, bool numeric_ok, SiftV6Col *out)
 	typid = getBaseType(v->vartype);
 	if (typid == NUMERICOID && !numeric_ok)
 		return false;
-	if (v->varattno > SIFT_V6_IXPR_VATT && v->varattno <= SIFT_V6_IXPR_VATT + INDEX_MAX_KEYS)
-		return index_column(p, v->varattno - SIFT_V6_IXPR_VATT, typid, out);
-	if (v->varattno >= SIFT_V6_XFLAG_VATT && v->varattno < SIFT_V6_XFLAG_VATT + SIFT_V6_XTESTS)
+	if (v->varattno > SIFT_AGG_IXPR_VATT && v->varattno <= SIFT_AGG_IXPR_VATT + INDEX_MAX_KEYS)
+		return index_column(p, v->varattno - SIFT_AGG_IXPR_VATT, typid, out);
+	if (v->varattno >= SIFT_AGG_XFLAG_VATT && v->varattno < SIFT_AGG_XFLAG_VATT + SIFT_AGG_XTESTS)
 	{
 		*out = (SiftV6Col) {.attno = v->varattno,.typid = BOOLOID};
 		return true;
@@ -323,7 +323,7 @@ datum_column_of(V6Plan *p, const Expr *e, SiftV6Col *out)
 	att = host_attno(p, v->varattno);
 	if (att == 0 || !host_holds(p, att, SV6C_DATUM))
 		return false;
-	*out = (SiftV6Col) {.attno = att,.typid = v->vartype,.scale = SIFT_V6_SCALE_DATUM};
+	*out = (SiftV6Col) {.attno = att,.typid = v->vartype,.scale = SIFT_AGG_SCALE_DATUM};
 	return true;
 }
 
@@ -352,7 +352,7 @@ index_docs_mutator(Node *n, V6Plan *p)
 		return n;
 	for (int i = 0; i < p->index->ncolumns; i++)
 		if (p->index->indexkeys[i] == 0 && equal(n, list_nth(p->index->indexprs, k++)) && p->colrel->json[i + 1])
-			return (Node *) makeVar(p->rel->relid, (AttrNumber) (SIFT_V6_IXPR_VATT + i + 1), JSONBOID, -1, InvalidOid, 0);
+			return (Node *) makeVar(p->rel->relid, (AttrNumber) (SIFT_AGG_IXPR_VATT + i + 1), JSONBOID, -1, InvalidOid, 0);
 	return expression_tree_mutator(n, index_docs_mutator, p);
 }
 
@@ -417,7 +417,7 @@ index_exprs_mutator(Node *n, V6Plan *p)
 	if (n == NULL)
 		return NULL;
 	if ((IsA(n, FuncExpr) || IsA(n, OpExpr)) && index_expr_of(p, (const Expr *) n, &col))
-		return (Node *) makeVar(p->rel->relid, (AttrNumber) (SIFT_V6_IXPR_VATT + col.attno), exprType(n), exprTypmod(n), exprCollation(n), 0);
+		return (Node *) makeVar(p->rel->relid, (AttrNumber) (SIFT_AGG_IXPR_VATT + col.attno), exprType(n), exprTypmod(n), exprCollation(n), 0);
 	return expression_tree_mutator(n, index_exprs_mutator, p);
 }
 
@@ -498,7 +498,7 @@ member_of(V6Plan *p, const SiftV6Rel *rel, const Expr *e, SiftV6Col *out)
 			return true;
 		}
 	}
-	if (list_length(p->spec.jmembers) == SIFT_V6_MAX_JMEMBERS)
+	if (list_length(p->spec.jmembers) == SIFT_AGG_MAX_JMEMBERS)
 		return false;
 	p->spec.jmembers = lappend(p->spec.jmembers, member);
 	out->jmember = list_length(p->spec.jmembers);
@@ -576,7 +576,7 @@ add_derive(V6Plan *p, const SiftV6Derive *d)
 	for (int i = 0; i < p->spec.nderive; i++)
 		if (memcmp(&p->spec.derive[i], d, sizeof(SiftV6Derive)) == 0)
 			return i + 1;
-	if (p->spec.nderive == SIFT_V6_MAX_DERIVE)
+	if (p->spec.nderive == SIFT_AGG_MAX_DERIVE)
 		return 0;
 	p->spec.derive[p->spec.nderive] = *d;
 	return ++p->spec.nderive;
@@ -631,7 +631,7 @@ sift_v6_derived_col(V6Plan *p, Expr *e, bool key, SiftV6Col *col)
 static int
 doc_attno(const V6Plan *p, const Var *doc)
 {
-	const int	col = doc->varattno - SIFT_V6_IXPR_VATT;
+	const int	col = doc->varattno - SIFT_AGG_IXPR_VATT;
 
 	return !p->is_table && col > 0 && col <= p->index->ncolumns ? col : host_attno(p, doc->varattno);
 }
@@ -696,7 +696,7 @@ member_value_vars(Node *n, V6Plan *p)
 	if (n == NULL)
 		return NULL;
 	if ((IsA(n, FuncExpr) || IsA(n, CoerceViaIO)) && sift_v6_unnest_column(p, (const Expr *) n, &c) && c.src == SV6SRC_ELEM)
-		return (Node *) makeVar(p->elem_rel->relid, (AttrNumber) (SIFT_V6_ELEM_VATT + c.slot), c.typid, -1, exprCollation(n), 0);
+		return (Node *) makeVar(p->elem_rel->relid, (AttrNumber) (SIFT_AGG_ELEM_VATT + c.slot), c.typid, -1, exprCollation(n), 0);
 	return expression_tree_mutator(n, member_value_vars, p);
 }
 
@@ -730,6 +730,6 @@ sift_v6_pg_derived_col(V6Plan *p, Expr *e, bool key, SiftV6Col *col)
 	datum = !key && !sift_v6_type_native(restype) && sift_dkey_datum_type(restype);
 	if (!(sift_v6_type_native(restype) || datum || (key && sift_v6_type_generic(restype) && sift_genkey_supported(restype))) || (at = add_derive(p, &d)) == 0)
 		return false;
-	*col = (SiftV6Col) {.attno = d.src.attno,.typid = restype,.scale = datum ? SIFT_V6_SCALE_DATUM : 0,.derive = at,.collid = exprCollation((Node *) e)};
+	*col = (SiftV6Col) {.attno = d.src.attno,.typid = restype,.scale = datum ? SIFT_AGG_SCALE_DATUM : 0,.derive = at,.collid = exprCollation((Node *) e)};
 	return true;
 }

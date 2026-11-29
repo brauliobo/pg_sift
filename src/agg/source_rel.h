@@ -2,8 +2,8 @@
  * agg/source_rel.h - the relations an operator of Sift Aggregate may scan for a base relation of the query: the relation itself when a store format owns it as a sift_table, and each sift_col index
  * a format owns on it (a sift_table has no sift_col index, so a base relation has one kind of source). The planner asks what the sources are; the executor opens one by its oid and kind.
  */
-#ifndef SIFT_AGG_V6_SOURCE_REL_H
-#define SIFT_AGG_V6_SOURCE_REL_H
+#ifndef SIFT_AGG_SOURCE_REL_H
+#define SIFT_AGG_SOURCE_REL_H
 
 #include "postgres.h"
 
@@ -35,7 +35,7 @@ sift_v6_rte_stored(const RangeTblEntry *rte)
 }
 
 /* The room of the sources of a relation: the table and every index of it */
-#define SIFT_V6_REL_SOURCE_CAP(rel)	(1 + list_length((rel)->indexlist))
+#define SIFT_AGG_REL_SOURCE_CAP(rel)	(1 + list_length((rel)->indexlist))
 
 /* The base relation is a sift_table a store format scans, or has an index of one: an operator has something to scan */
 extern bool sift_v6_rel_has_source(PlannerInfo *root, RelOptInfo *rel);
@@ -57,7 +57,7 @@ extern AttrNumber sift_v6_table_lead(Oid relid);
 /* The price of the compiled statement over the sift_table relid as its aggregate scan runs it: the columns of spec decoded over the granules the quals of rel leave, into groups */
 extern void sift_v6_table_spec_cost(PlannerInfo *root, RelOptInfo *rel, Oid relid, const SiftV6Spec *spec, double groups, Cost *startup, Cost *total);
 
-/* The sources of the relation, the table first, then its indexes; out has room for max_out (SIFT_V6_REL_SOURCE_CAP); the number of them */
+/* The sources of the relation, the table first, then its indexes; out has room for max_out (SIFT_AGG_REL_SOURCE_CAP); the number of them */
 extern int	sift_v6_rel_sources(PlannerInfo *root, RelOptInfo *rel, SiftV6RelSource *out, int max_out);
 extern SiftV6RelSource *sift_v6_rel_sources_alloc(PlannerInfo *root, RelOptInfo *rel, int *n);
 
@@ -68,4 +68,4 @@ extern void sift_v6_source_close(Relation rel, bool is_table, LOCKMODE lockmode)
 /* Binds the plan to a source of its relation, opened as rel: its oid, index and the format that owns it; false when no format scans it, or the index is not one of Format 2.0 (the format of a test may own others) */
 extern bool sift_v6_plan_bind(V6Plan *p, const SiftV6RelSource *s, Relation rel);
 
-#endif							/* SIFT_AGG_V6_SOURCE_REL_H */
+#endif							/* SIFT_AGG_SOURCE_REL_H */

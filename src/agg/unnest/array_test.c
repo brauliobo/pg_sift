@@ -65,7 +65,7 @@ collation_ok(const Node *e)
 	return !OidIsValid(coll) || get_collation_isdeterministic(coll);
 }
 
-/* the values of the constant (one for ANY), NIL for NULL, an empty or multi-dimensional array, a NULL element or more than SIFT_V6_XPARTS values */
+/* the values of the constant (one for ANY), NIL for NULL, an empty or multi-dimensional array, a NULL element or more than SIFT_AGG_XPARTS values */
 static List *
 const_values(const Const *c, bool scalar, Oid elem)
 {
@@ -87,7 +87,7 @@ const_values(const Const *c, bool scalar, Oid elem)
 		return NIL;
 	get_typlenbyvalalign(elem, &len, &byval, &align);
 	deconstruct_array(a, elem, len, byval, align, &el, &nl, &n);
-	if (n == 0 || n > SIFT_V6_XPARTS)
+	if (n == 0 || n > SIFT_AGG_XPARTS)
 		return NIL;
 	for (int i = 0; i < n; i++)
 	{

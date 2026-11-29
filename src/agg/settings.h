@@ -1,8 +1,8 @@
 /*
  * agg/settings.h - the settings every aggregate scan reads
  */
-#ifndef SIFT_AGG_V6_SETTINGS_H
-#define SIFT_AGG_V6_SETTINGS_H
+#ifndef SIFT_AGG_SETTINGS_H
+#define SIFT_AGG_SETTINGS_H
 
 #include "postgres.h"
 
@@ -19,4 +19,4 @@ extern void sift_v6_define_gucs(void);
 extern void sift_v6_force_price(Path *p);
 extern Cost sift_v6_forced(Cost c);
 
-#endif							/* SIFT_AGG_V6_SETTINGS_H */
+#endif							/* SIFT_AGG_SETTINGS_H */

@@ -257,8 +257,8 @@ sift_v6_group_fold_rec(SiftV6Group *g, const int64 *key, const SiftV6StrIn *str,
 static void
 absorb_table(SiftV6Group *into, V6Set *is, const SiftV6Group *from, const V6Set *fs, const SiftSaltedHT *ht)
 {
-	int64		key[SIFT_V6_MAX_KEYS];
-	SiftV6StrIn str[SIFT_V6_MAX_KEYS];
+	int64		key[SIFT_AGG_MAX_KEYS];
+	SiftV6StrIn str[SIFT_AGG_MAX_KEYS];
 	uint64		nulls;
 
 	for (uint32 i = 0; i < ht->capacity; i++)

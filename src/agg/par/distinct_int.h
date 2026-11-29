@@ -1,8 +1,8 @@
 /*
  * agg/par/distinct_int.h - what distinct.c (phase 1, the seal, the answer) and distinct_p2.c (phase 2) share: the state of a thread and the records of the partitions.
  */
-#ifndef SIFT_AGG_V6_PAR_DISTINCT_INT_H
-#define SIFT_AGG_V6_PAR_DISTINCT_INT_H
+#ifndef SIFT_AGG_PAR_DISTINCT_INT_H
+#define SIFT_AGG_PAR_DISTINCT_INT_H
 
 #include "postgres.h"
 
@@ -117,4 +117,4 @@ dist_fail(SiftErr *err, const char *msg)
 /* Phase 2 of partition `part` on thread t */
 extern bool sift_dist_phase2(SiftParDistinct *d, int t, uint32 part, SiftArena *work);
 
-#endif							/* SIFT_AGG_V6_PAR_DISTINCT_INT_H */
+#endif							/* SIFT_AGG_PAR_DISTINCT_INT_H */

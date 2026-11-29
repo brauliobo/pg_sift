@@ -16,8 +16,8 @@
  * A batch is folded whole or not at all: when a thread's arena has no room for it, it says SIFT_ERR_WORK_MEM and the run hands what is folded to the consumer as partial aggregates (the count and
  * the sums of a row group) and the items that are not to the serial path (SiftParGroupHooks.overflow).
  */
-#ifndef SIFT_AGG_V6_PAR_GROUP_H
-#define SIFT_AGG_V6_PAR_GROUP_H
+#ifndef SIFT_AGG_PAR_GROUP_H
+#define SIFT_AGG_PAR_GROUP_H
 
 #include "postgres.h"
 
@@ -97,4 +97,4 @@ extern SiftParGroup *sift_par_group_create(SiftParArenas *ar, const SiftParGroup
 /* The operator: sift_par_run(cfg, &sift_par_group_ops, g, ar, rel) */
 extern const SiftParOps sift_par_group_ops;
 
-#endif							/* SIFT_AGG_V6_PAR_GROUP_H */
+#endif							/* SIFT_AGG_PAR_GROUP_H */

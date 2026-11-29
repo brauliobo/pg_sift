@@ -53,7 +53,7 @@ typedef struct TestBuilt
 	List	   *ors;			/* of each disjunction of the comparisons with the row: its other arms */
 	List	   *parts;			/* of a jsonpath or a containment */
 	Expr	   *heap;
-	int			map[SIFT_V6_XELEM_COLS];
+	int			map[SIFT_AGG_XELEM_COLS];
 	RelOptInfo *elem_rel;
 } TestBuilt;
 
@@ -324,7 +324,7 @@ collect_cands(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtr
 		cands = member_cands(root, (Node *) filter, table, filter_cands(root, (Node *) filter, table, cands));
 	if (splits != NIL && (cands = split_cands(root, splits, table, cands)) == NIL)
 		return NIL;
-	return list_length(cands) <= SIFT_V6_XTESTS ? cands : NIL;
+	return list_length(cands) <= SIFT_AGG_XTESTS ? cands : NIL;
 }
 
 /* ---- the columns of the elements the tests of the plan read, and one test's comparisons with the columns of its row ---- */
@@ -400,7 +400,7 @@ static bool
 elem_clause_ok(Expr *q)
 {
 	SiftClause	clause;
-	int			col[SIFT_V6_MAX_FCOLS],
+	int			col[SIFT_AGG_MAX_FCOLS],
 				nvec;
 
 	return sift_v6_unnest_elem_clause(CurrentMemoryContext, list_make1(q), &clause, col, &nvec);
@@ -412,7 +412,7 @@ add_cmp(V6Plan *p, TestBuilt *b, const Node *clause, int group)
 {
 	SiftV6XCmp	cmp = {.group = group};
 
-	if (!IsA(clause, OpExpr) || list_length(((const OpExpr *) clause)->args) != 2 || b->test.ncmps == SIFT_V6_XCMPS || !outer_cmp(p, b, (const OpExpr *) clause, &cmp))
+	if (!IsA(clause, OpExpr) || list_length(((const OpExpr *) clause)->args) != 2 || b->test.ncmps == SIFT_AGG_XCMPS || !outer_cmp(p, b, (const OpExpr *) clause, &cmp))
 		return false;
 	b->test.cmp[b->test.ncmps++] = cmp;
 	return true;
@@ -487,7 +487,7 @@ stream_of(const V6Plan *p, SiftV6TestStreams *st, const Expr *array, SiftV6ElemF
 	for (*at = st->nfixed; *at < st->n; (*at)++)
 		if (st->rte[*at].fn == fn && equal(st->rte[*at].array, array))
 			return &st->rte[*at];
-	if (st->n == SIFT_V6_XSTREAMS || (st->n > 0 && (p->ops->jsonb == NULL || !p->ops->jsonb->streams)))
+	if (st->n == SIFT_AGG_XSTREAMS || (st->n > 0 && (p->ops->jsonb == NULL || !p->ops->jsonb->streams)))
 		return NULL;
 	st->rte[st->n] = (SiftV6ElemRte) {0};
 	return &st->rte[st->n++];
@@ -683,7 +683,7 @@ sift_v6_unnest_test_qual(const V6Plan *p, const Node *conjunct)
 	bool		negated;
 	const Node *node = test_node(conjunct, p->is_table, &negated);
 	const int	k = node != NULL ? test_flag(p, node) : -1;
-	Var		   *flag = makeVar(INDEX_VAR, SIFT_V6_XFLAG_VATT + k, BOOLOID, -1, InvalidOid, 0);
+	Var		   *flag = makeVar(INDEX_VAR, SIFT_AGG_XFLAG_VATT + k, BOOLOID, -1, InvalidOid, 0);
 
 	return k < 0 ? NULL : make_opclause(BooleanEqualOperator, BOOLOID, false, (Expr *) flag, (Expr *) makeBoolConst(!negated, false), InvalidOid, InvalidOid);
 }
@@ -695,7 +695,7 @@ sift_v6_unnest_test_vatt(const V6Plan *p, const Expr *e)
 	const Node *node = test_node((const Node *) e, p->is_table, &negated);
 	const int	k = node != NULL && !negated && node == (const Node *) e ? test_flag(p, node) : -1;
 
-	return k < 0 ? InvalidAttrNumber : SIFT_V6_XFLAG_VATT + k;
+	return k < 0 ? InvalidAttrNumber : SIFT_AGG_XFLAG_VATT + k;
 }
 
 /* the document side of a member test (doc -> 'key') @> '[..]' (sift_v6_unnest_path_members) */

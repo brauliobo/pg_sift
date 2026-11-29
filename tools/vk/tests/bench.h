@@ -1,8 +1,8 @@
 /*
  * tests/bench.h - the data and the device jobs of vk_v6_bench, shared with its probes (bench_probe.c).
  */
-#ifndef VK_V6_BENCH_H
-#define VK_V6_BENCH_H
+#ifndef VK_BENCH_H
+#define VK_BENCH_H
 
 #include "common.h"
 
@@ -30,4 +30,4 @@ void		job_seal(Job *j);
 void		make_job(Job *j, const Bench *b, int shape);
 void		bench_probes(SiftVk *vk, const Bench *b);
 
-#endif							/* VK_V6_BENCH_H */
+#endif							/* VK_BENCH_H */

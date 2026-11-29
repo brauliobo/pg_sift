@@ -12,9 +12,9 @@
 /* Where the columns of an arm are in the shared source */
 typedef struct ArmMap
 {
-	int			col[SIFT_V6_MAX_COLS];
+	int			col[SIFT_AGG_MAX_COLS];
 	int			child[SIFT_V1_MAX_ELEM_COLS];
-	SiftVec		vcol[SIFT_V6_MAX_COLS];
+	SiftVec		vcol[SIFT_AGG_MAX_COLS];
 	SiftV1ElemBatch eb;
 } ArmMap;
 
@@ -30,7 +30,7 @@ union_col(SiftV6Input *in, const SiftV6InCol *c)
 	for (int i = 0; i < in->ncols; i++)
 		if (same_col(&in->col[i], c))
 			return i;
-	if (in->ncols == SIFT_V6_MAX_COLS)
+	if (in->ncols == SIFT_AGG_MAX_COLS)
 		return -1;
 	in->col[in->ncols] = *c;
 	return in->ncols++;

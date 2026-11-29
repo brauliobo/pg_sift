@@ -3,8 +3,8 @@
  * (SiftSaltedHT.lock_at), and from then on a row of another group is dropped before its aggregates are read; when the first key is an integer column the rows are first cut to those whose first key
  * is one of the K groups', by one vector compare of the batch.
  */
-#ifndef SIFT_AGG_V6_GROUP_LOCK_H
-#define SIFT_AGG_V6_GROUP_LOCK_H
+#ifndef SIFT_AGG_GROUP_LOCK_H
+#define SIFT_AGG_GROUP_LOCK_H
 
 #include "postgres.h"
 
@@ -28,4 +28,4 @@ extern uint16 sift_lock_set_rows(const SiftLockSet *ls, const SiftVec *k0, const
 /* The rows sel[0 .. n-1] whose slot is not NULL, with their slots, to the front; returns their number */
 extern uint16 sift_lock_compact(uint16 *sel, SiftAggSlot64 **slots, uint16 n);
 
-#endif							/* SIFT_AGG_V6_GROUP_LOCK_H */
+#endif							/* SIFT_AGG_GROUP_LOCK_H */

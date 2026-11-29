@@ -1,8 +1,8 @@
 /*
  * agg/explain.h - the EXPLAIN lines of Sift Aggregate that name what the scan reads (v6_explain.c)
  */
-#ifndef SIFT_AGG_V6_EXPLAIN_H
-#define SIFT_AGG_V6_EXPLAIN_H
+#ifndef SIFT_AGG_EXPLAIN_H
+#define SIFT_AGG_EXPLAIN_H
 
 #include "postgres.h"
 
@@ -76,4 +76,4 @@ extern void sift_agg_explain_v6(ExplainState *es, const SiftExplainStatsV6 *st, 
 /* the counters of a scan (the granules it read, pruned and answered, the rows a point directory named and those it vetted with the heap) as EXPLAIN (ANALYZE) prints them */
 extern void sift_v6_explain_scan_stats(const SiftV6ScanStats *s, SiftExplainStatsV6 *ex);
 
-#endif							/* SIFT_AGG_V6_EXPLAIN_H */
+#endif							/* SIFT_AGG_EXPLAIN_H */

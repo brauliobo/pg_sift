@@ -1,8 +1,8 @@
 /*
  * agg/bytes.h - a growing byte buffer, the form the keys of v6_distinct.h (the columns of a COUNT(DISTINCT) row) and of v6_argext.h (the columns of an ORDER BY) are built in.
  */
-#ifndef SIFT_AGG_V6_BYTES_H
-#define SIFT_AGG_V6_BYTES_H
+#ifndef SIFT_AGG_BYTES_H
+#define SIFT_AGG_BYTES_H
 
 #include "core/host.h"
 
@@ -70,4 +70,4 @@ sift_bytes_put1(SiftBytes *b, uint8 c)
 	b->len++;
 }
 
-#endif							/* SIFT_AGG_V6_BYTES_H */
+#endif							/* SIFT_AGG_BYTES_H */

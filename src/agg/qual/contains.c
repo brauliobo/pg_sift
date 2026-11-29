@@ -103,7 +103,7 @@ equals(Var *v, Datum value)
 static void
 type_test(Lower *l, int leaf, const char *type)
 {
-	l->tests = lappend(l->tests, equals(vatt(l, SIFT_V6_JTYPE_VATT, leaf, TEXTOID), CStringGetTextDatum(type)));
+	l->tests = lappend(l->tests, equals(vatt(l, SIFT_AGG_JTYPE_VATT, leaf, TEXTOID), CStringGetTextDatum(type)));
 }
 
 /* an integer of the range of the integer leaf d */
@@ -138,13 +138,13 @@ lower_scalar(Lower *l, const List *path, const JsonbValue *v)
 			if (!text_leaf)
 				return false;
 			type_test(l, leaf, v->type == jbvString ? "string" : "boolean");
-			l->tests = lappend(l->tests, equals(vatt(l, SIFT_V6_JTEXT_VATT, leaf, TEXTOID), v->type == jbvString ?
+			l->tests = lappend(l->tests, equals(vatt(l, SIFT_AGG_JTEXT_VATT, leaf, TEXTOID), v->type == jbvString ?
 												PointerGetDatum(cstring_to_text_with_len(v->val.string.val, v->val.string.len)) : CStringGetTextDatum(v->val.boolean ? "true" : "false")));
 			return true;
 		case jbvNumeric:
 			if (d->store != SIFT_COLS_INT || (d->type != SIFT_COLT_INT2 && d->type != SIFT_COLT_INT4 && d->type != SIFT_COLT_INT8) || !leaf_int(d, v->val.numeric, &iv))
 				return false;
-			l->tests = lappend(l->tests, equals(vatt(l, SIFT_V6_JHELD_VATT, leaf, INT8OID), Int64GetDatum(iv)));
+			l->tests = lappend(l->tests, equals(vatt(l, SIFT_AGG_JHELD_VATT, leaf, INT8OID), Int64GetDatum(iv)));
 			return true;
 		default:
 			return false;
@@ -236,7 +236,7 @@ doc_present(const Lower *l, const Var *doc)
 
 	for (int c = 0; c < sch->ncols; c++)
 		if (sch->cols[c].attno == l->att && sift_col_def_is_present(&sch->cols[c]))
-			return (Expr *) vatt(l, SIFT_V6_JHELD_VATT, c, INT8OID);
+			return (Expr *) vatt(l, SIFT_AGG_JHELD_VATT, c, INT8OID);
 	return (Expr *) copyObject(doc);
 }
 

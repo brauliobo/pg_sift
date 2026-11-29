@@ -2,8 +2,8 @@
  * col/f2/cube/int.h - what the files of col/f2/cube/ share: the ring and month-map accumulators of a build, and the final writer of the object.
  * Private to col/f2/cube/. Portable.
  */
-#ifndef SIFT_COL_SCOPE_V6_INT_H
-#define SIFT_COL_SCOPE_V6_INT_H
+#ifndef SIFT_COL_SCOPE_INT_H
+#define SIFT_COL_SCOPE_INT_H
 
 #include "col/f2/cube/meta.h"
 
@@ -288,4 +288,4 @@ extern uint32 sift_sdict_intern(SiftScopeDict *d, const char *s, uint32 len);
 extern void sift_sdict_write(const SiftScopeDict *d, StringInfo out);
 extern bool sift_sdict_seed(SiftScopeDict *d, const char *p, uint64 len);
 
-#endif							/* SIFT_COL_SCOPE_V6_INT_H */
+#endif							/* SIFT_COL_SCOPE_INT_H */

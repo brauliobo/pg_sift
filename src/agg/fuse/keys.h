@@ -3,8 +3,8 @@
  * it has besides; the pass reads with the other quals as they are (the arms have equal ones) and with the union of the lead key values, and each arm then takes of the rows of the pass those
  * its own quals on the lead key allow (its gate, a SiftClause over the columns the quals read).
  */
-#ifndef SIFT_AGG_V6_FUSE_KEYS_H
-#define SIFT_AGG_V6_FUSE_KEYS_H
+#ifndef SIFT_AGG_FUSE_KEYS_H
+#define SIFT_AGG_FUSE_KEYS_H
 
 #include "postgres.h"
 
@@ -27,4 +27,4 @@ extern List *sift_v6_fuse_union_quals(const SiftV6FuseCohort *c, Relation index,
 /* The spec of an arm for the pass (the spec with the columns its gate reads added) and its gate: the quals of the arm that are not common; false when the arm has none */
 extern bool sift_v6_fuse_gate(MemoryContext cx, const SiftV6FuseArm *arm, const List *common, const SiftV6Spec *spec, SiftV6Spec **pass_spec, struct SiftClause **gate);
 
-#endif							/* SIFT_AGG_V6_FUSE_KEYS_H */
+#endif							/* SIFT_AGG_FUSE_KEYS_H */

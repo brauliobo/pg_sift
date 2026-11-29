@@ -7,8 +7,8 @@
  * order prunes the query's predicates or gives its ORDER BY. A base part the projection cannot stand for (f2_proj_fresh.c) is read from the base, so the answer is always exact; the choice is
  * only about cost.
  */
-#ifndef SIFT_COL_F2_V6_PROJ_H
-#define SIFT_COL_F2_V6_PROJ_H
+#ifndef SIFT_COL_F2_AGG_PROJ_H
+#define SIFT_COL_F2_AGG_PROJ_H
 
 #include "core/host.h"
 
@@ -121,4 +121,4 @@ extern int	sift_v6_proj_pick_sort(const SiftProjSpec *const *spec, int n, const 
 
 extern SiftV6ProjChoice sift_v6_proj_choose(const SiftV6ProjInput *in, const SiftProjColumns *cols);
 
-#endif							/* SIFT_COL_F2_V6_PROJ_H */
+#endif							/* SIFT_COL_F2_AGG_PROJ_H */

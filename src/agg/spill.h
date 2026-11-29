@@ -3,8 +3,8 @@
  * v6_grace_join.h): a set of radix partitions, each a temporary file (BufFile) that is created at its first record and closed as soon as its pass is done. A record is a 64-bit tag, a length and
  * the bytes; the operator decides what the tag means (a hash, flags). Records come back in the order they were written.
  */
-#ifndef SIFT_AGG_V6_SPILL_H
-#define SIFT_AGG_V6_SPILL_H
+#ifndef SIFT_AGG_SPILL_H
+#define SIFT_AGG_SPILL_H
 
 #include "core/host.h"
 
@@ -38,4 +38,4 @@ sift_spill_part_of(uint64 hash, uint32 nparts)
 	return (uint32) (hash >> 32) & (nparts - 1);
 }
 
-#endif							/* SIFT_AGG_V6_SPILL_H */
+#endif							/* SIFT_AGG_SPILL_H */

@@ -2,8 +2,8 @@
  * tests/agg_case.h - what the aggregation tests share (agg.c T2..T9, emit.c T10): the columns of the logical data, a job with its program, and the check of a job
  * on the device against the oracle.
  */
-#ifndef VK_V6_AGG_CASE_H
-#define VK_V6_AGG_CASE_H
+#ifndef VK_AGG_CASE_H
+#define VK_AGG_CASE_H
 
 #include "common.h"
 

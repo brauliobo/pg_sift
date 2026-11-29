@@ -12,8 +12,8 @@
  * read in place. The storage underneath (extents, manifest) and the entity parts the granules live in are reached through the callbacks of
  * SiftScopeGranSource and SiftScopeEntity, so that the summary code owns no I/O.
  */
-#ifndef SIFT_COL_SCOPE_V6_META_H
-#define SIFT_COL_SCOPE_V6_META_H
+#ifndef SIFT_COL_SCOPE_META_H
+#define SIFT_COL_SCOPE_META_H
 
 #include "core/host.h"
 
@@ -996,4 +996,4 @@ extern void sift_scope_refresh_combined(const SiftScopeMeta *old, const SiftScop
 /* The keys of old whose summary may hold one of the members, or whose pairs in pm now list one, each with the members that may touch it: the dirty set of a refresh */
 extern uint32 sift_scope_dirty_fast(const SiftScopeMeta *old, SiftScopePairMap *pm, const int64 *members, uint32 nm, SiftScopeDirty **out);
 
-#endif							/* SIFT_COL_SCOPE_V6_META_H */
+#endif							/* SIFT_COL_SCOPE_META_H */

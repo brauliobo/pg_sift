@@ -10,8 +10,8 @@
  * adds its counts: the answer equals that of PostgreSQL's sort-and-compare whatever the budget. Past SIFT_DISTINCT_MAX_LEVEL levels a set stops spilling (its keys would have to collide in six
  * independent hashes).
  */
-#ifndef SIFT_AGG_V6_DISTINCT_H
-#define SIFT_AGG_V6_DISTINCT_H
+#ifndef SIFT_AGG_DISTINCT_DISTINCT_H
+#define SIFT_AGG_DISTINCT_DISTINCT_H
 
 #include "core/host.h"
 
@@ -101,4 +101,4 @@ extern void sift_distinct_add_i32(SiftDistinct *d, const SiftBatchSel *bs, const
 extern void sift_distinct_add_uuid(SiftDistinct *d, const SiftBatchSel *bs, const uint32 *gid, uint32 slot_base, const SiftVec *v);
 extern void sift_distinct_add_str(SiftDistinct *d, const SiftBatchSel *bs, const uint32 *gid, uint32 slot_base, const SiftVec *v, const char *slab);
 
-#endif							/* SIFT_AGG_V6_DISTINCT_H */
+#endif							/* SIFT_AGG_DISTINCT_DISTINCT_H */

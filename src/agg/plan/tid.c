@@ -95,7 +95,7 @@ sift_v6_tid_bounds(Index relid, const List *clauses, uint64 *lo, uint64 *hi, Lis
 	uint64		key;
 
 	*lo = 0;
-	*hi = SIFT_V6_TID_END;
+	*hi = SIFT_AGG_TID_END;
 	*rest = NIL;
 	foreach_node(RestrictInfo, ri, (List *) clauses)
 	{
@@ -130,7 +130,7 @@ sift_v6_tid_qual(V6Plan *p, const RestrictInfo *ri)
 		!tid_bound(p->rel->relid, ri->clause, &opno, &key))
 		return false;
 	if (!p->spec.tid_range)
-		p->spec.tid_hi = SIFT_V6_TID_END;
+		p->spec.tid_hi = SIFT_AGG_TID_END;
 	p->spec.tid_range = true;
 	narrow(opno, key, &p->spec.tid_lo, &p->spec.tid_hi);
 	return true;

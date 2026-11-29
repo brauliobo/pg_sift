@@ -8,8 +8,8 @@
  * A text state keeps its winner in the byte arena of the group: the offset in v0 and the length in v1, or the bytes themselves in v0 when there are at most 8 of them (pad bit 0); the rest of pad
  * is the room the winner has, so a later winner that fits takes its place without a new copy. The offsets stay valid while the group lives, in whatever table or spill the state is moved to.
  */
-#ifndef SIFT_AGG_V6_GROUP_EXT_H
-#define SIFT_AGG_V6_GROUP_EXT_H
+#ifndef SIFT_AGG_GROUP_EXT_H
+#define SIFT_AGG_GROUP_EXT_H
 
 #include "core/host.h"
 
@@ -269,4 +269,4 @@ sift_tslot_merge(SiftTextArena *ar, SiftTextSlot *d, const SiftTextSlot *s, bool
 	}
 }
 
-#endif							/* SIFT_AGG_V6_GROUP_EXT_H */
+#endif							/* SIFT_AGG_GROUP_EXT_H */

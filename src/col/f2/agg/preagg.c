@@ -43,11 +43,11 @@ typedef struct AggBind
 typedef struct KeyBatch
 {
 	int			n;
-	SiftVec		vec[SIFT_V6_MAX_KEYS];
-	SiftVec    *vp[SIFT_V6_MAX_KEYS];
-	void	   *data[SIFT_V6_MAX_KEYS];
-	uint64		valid[SIFT_V6_MAX_KEYS][SIFT_VEC_WORDS];
-	bool		any_null[SIFT_V6_MAX_KEYS];
+	SiftVec		vec[SIFT_AGG_MAX_KEYS];
+	SiftVec    *vp[SIFT_AGG_MAX_KEYS];
+	void	   *data[SIFT_AGG_MAX_KEYS];
+	uint64		valid[SIFT_AGG_MAX_KEYS][SIFT_VEC_WORDS];
+	bool		any_null[SIFT_AGG_MAX_KEYS];
 } KeyBatch;
 
 /* What the statement makes of the cubes of one part: the cube that holds it and where each key, aggregate and predicate is in it */
@@ -58,7 +58,7 @@ typedef struct PartBind
 	bool		usable;
 	const SiftPreaggPart *pp;
 	int			cube;
-	int			key_dim[SIFT_V6_MAX_KEYS];
+	int			key_dim[SIFT_AGG_MAX_KEYS];
 	AggBind    *agg;
 	int		   *pred_dim;		/* the dimension a predicate is on, -1: none, or the cube cannot test it */
 	bool	   *pred_ok;
@@ -74,8 +74,8 @@ struct SiftV6Preagg
 	SiftV6Group *group;		/* the cells of a granule fold into it; NULL: a morsel with no group, whose rows all go to the emit of the scan */
 	SiftV6Vet  *vet;
 	SiftV6ScanStats *stats;
-	int			key_leaf[SIFT_V6_MAX_KEYS];
-	bool		key_text[SIFT_V6_MAX_KEYS];
+	int			key_leaf[SIFT_AGG_MAX_KEYS];
+	bool		key_text[SIFT_AGG_MAX_KEYS];
 	int		   *agg_leaf;		/* of each aggregate, -1 for count(*) */
 	MemoryContext pcx;			/* what the part in hand is bound to */
 	MemoryContext gcx;			/* what a granule reads */

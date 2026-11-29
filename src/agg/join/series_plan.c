@@ -93,7 +93,7 @@ sift_v6_series_column(const V6Plan *p, const Var *v, SiftV6Col *out)
 {
 	if (p->series_rel == NULL || v->varno != p->series_rel->relid || v->varlevelsup != 0 || v->varattno != 1)
 		return false;
-	*out = (SiftV6Col) {.typid = v->vartype,.src = SV6SRC_DIM,.dim = SIFT_V6_SERIES_DIM,.slot = 0};
+	*out = (SiftV6Col) {.typid = v->vartype,.src = SV6SRC_DIM,.dim = SIFT_AGG_SERIES_DIM,.slot = 0};
 	return true;
 }
 

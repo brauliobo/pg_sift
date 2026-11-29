@@ -19,8 +19,8 @@
  * is in the order of the partition keys and then of the window order (as for agg/window.h); a FILTER is a bitmap of the rows that pass it, the form agg/vexpr.h makes. An aggregate ignores a row
  * that does not pass its filter or whose argument is NULL, and has no value (NULL) while it has seen none, except the counts, which are 0.
  */
-#ifndef SIFT_AGG_V6_DATEBIN_WIN_H
-#define SIFT_AGG_V6_DATEBIN_WIN_H
+#ifndef SIFT_AGG_WIN_DATEBIN_H
+#define SIFT_AGG_WIN_DATEBIN_H
 
 #include "core/host.h"
 
@@ -181,4 +181,4 @@ extern void sift_winx_run(SiftWinx *w);
 extern const SiftWinxStats *sift_winx_stats(const SiftWinx *w);
 extern void sift_winx_free(SiftWinx *w);
 
-#endif							/* SIFT_AGG_V6_DATEBIN_WIN_H */
+#endif							/* SIFT_AGG_WIN_DATEBIN_H */

@@ -238,7 +238,7 @@ sift_v6_fuse_lead(EState *estate, SiftV6FuseArm *arm, bool shared_keys_only, boo
 		SiftF2KeySet keys;
 		SiftF2TimeWin time;
 
-		if (c->narms >= SIFT_V6_FUSE_MAX_ARMS)
+		if (c->narms >= SIFT_AGG_FUSE_MAX_ARMS)
 			break;
 
 		if (!may_join(arm, b))

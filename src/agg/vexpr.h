@@ -8,8 +8,8 @@
  * An expression is compiled twice: when the path is made, to know that the machine runs it (parameters stand for typed NULLs), and when the node starts or is scanned again, with the
  * parameters of that execution (a generic plan keeps its Param nodes; no value is ever kept from the plan) and the zone of the session at that time (a plan outlives a SET TIME ZONE).
  */
-#ifndef SIFT_AGG_V6_VEXPR_H
-#define SIFT_AGG_V6_VEXPR_H
+#ifndef SIFT_AGG_VEXPR_PLAN_H
+#define SIFT_AGG_VEXPR_PLAN_H
 
 #include "postgres.h"
 
@@ -46,7 +46,7 @@ extern double sift_v6_index_addr_frac(Oid indexoid);
 /* the batches of the input over the snapshot of the estate: only the rows that pass quals (NULL: all), in the order of the index columns (ascending, NULLs last) when sorted is set */
 extern SiftV6Source *sift_v6_rel_open(EState *estate, const SiftV6Input *in, const SiftV6Vexpr *quals, bool sorted);
 
-#define SIFT_V6_MAX_BOUNDS	8
+#define SIFT_AGG_MAX_BOUNDS	8
 
 /* A conjunct of the quals that bounds an input column of the integer class (an int, a date, a timestamp) to a closed range: a source may leave unread what lies wholly outside it; a row it keeps is still tested by the program */
 typedef struct SiftV6Bound
@@ -59,17 +59,17 @@ typedef struct SiftV6Bound
 	bool		isnull;			/* a disjunct of an OR range set: the column IS NULL (lo and hi unused) */
 } SiftV6Bound;
 
-#define SIFT_V6_MAX_INSETS	4
+#define SIFT_AGG_MAX_INSETS	4
 
 /* A disjunct of an OR conjunct as the bounds it puts on the columns (an AND of them) */
 typedef struct SiftV6Range
 {
 	int			nbounds;
-	SiftV6Bound bound[SIFT_V6_MAX_BOUNDS];
+	SiftV6Bound bound[SIFT_AGG_MAX_BOUNDS];
 } SiftV6Range;
 
-#define SIFT_V6_MAX_RANGES	64
-#define SIFT_V6_MAX_SETS	4
+#define SIFT_AGG_MAX_RANGES	64
+#define SIFT_AGG_MAX_SETS	4
 
 /* An OR conjunct as the ranges of its disjuncts: a row passes it only inside one of them, so a source may leave unread what lies outside all of them (none: no row passes) */
 typedef struct SiftV6RangeSet
@@ -85,11 +85,11 @@ struct SiftV6Vexpr
 	SiftVexprProg prog;
 	ZoneOff    *zone;			/* the zone of a timestamptz the program reads: the scan covers the instants of a chunk before it evaluates (zone_cover) */
 	int			nbounds;
-	SiftV6Bound bound[SIFT_V6_MAX_BOUNDS];
+	SiftV6Bound bound[SIFT_AGG_MAX_BOUNDS];
 	int			ninsets;
-	SiftV6InSet inset[SIFT_V6_MAX_INSETS];
+	SiftV6InSet inset[SIFT_AGG_MAX_INSETS];
 	int			nsets;
-	SiftV6RangeSet set[SIFT_V6_MAX_SETS];
+	SiftV6RangeSet set[SIFT_AGG_MAX_SETS];
 };
 
 /* The decoding of a column of the type of the Var: false for a type the engine does not decode (SiftV6Class SV6C_NONE) or a numeric without a precision of at most 38 digits */
@@ -134,11 +134,11 @@ extern bool sift_v6_param_value(ParamListInfo params, const Param *p, Datum *val
  * quals of the table an unnest reads, of a generic plan run with (sift_v6_spec_unpack; while planning, and in a node started only to be explained, there are none) */
 extern void sift_v6_bind_params(SiftV6Spec *spec, ParamListInfo params);
 
-/* Adds to bound[0 .. *n - 1] the bounds a conjunct gives (at most SIFT_V6_MAX_BOUNDS), the columns it reads added to in */
+/* Adds to bound[0 .. *n - 1] the bounds a conjunct gives (at most SIFT_AGG_MAX_BOUNDS), the columns it reads added to in */
 extern void sift_v6_bounds_of(const Node *clause, Index relid, ParamListInfo params, SiftV6Input *in, int *n, SiftV6Bound *bound);
 /*
  * The ranges of a conjunct that is an OR (its arrays in keep), each disjunct an AND of comparisons, BETWEENs, IS NULL tests or an IN list (one range a value) of the columns bound_of takes, the columns added to in;
- * a disjunct no row passes adds none. false when the clause is no OR, or a disjunct bounds no column or has more ranges than SIFT_V6_MAX_RANGES: then the OR rules nothing out.
+ * a disjunct no row passes adds none. false when the clause is no OR, or a disjunct bounds no column or has more ranges than SIFT_AGG_MAX_RANGES: then the OR rules nothing out.
  */
 extern bool sift_v6_or_ranges_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftV6Input *in, SiftV6RangeSet *out);
 /* A conjunct that is `column IS NULL` as the one range of a set, as an OR of one disjunct is: a source may leave unread what holds no NULL of the column; false for any other conjunct */
@@ -185,4 +185,4 @@ extern List *sift_v6_scan_tlist(const List *exprs, Index relid, NodeTag extra);
 /* A numeric of v * 10^-scale, as PostgreSQL makes of the digits: a sum or an average that leaves the machine as a 128-bit integer */
 extern Datum sift_v6_numeric_from_i128(SiftI128 v, int scale);
 
-#endif							/* SIFT_AGG_V6_VEXPR_H */
+#endif							/* SIFT_AGG_VEXPR_PLAN_H */

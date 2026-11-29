@@ -6,8 +6,8 @@
  * all ones is the NULL key. What the words cannot say exactly is the scan's: a bin that raises (the scan raises it only for a row that survives its predicates), a NULL in a counted or summed column, a key
  * whose word is the NULL one.
  */
-#ifndef SIFT_AGG_V6_PAR_TSERIES_H
-#define SIFT_AGG_V6_PAR_TSERIES_H
+#ifndef SIFT_AGG_PAR_TSERIES_H
+#define SIFT_AGG_PAR_TSERIES_H
 
 #include "postgres.h"
 
@@ -51,4 +51,4 @@ sift_tseries_key_value(uint64 word, int64 *v)
 	return word != SIFT_TS_NULL_WORD;
 }
 
-#endif							/* SIFT_AGG_V6_PAR_TSERIES_H */
+#endif							/* SIFT_AGG_PAR_TSERIES_H */

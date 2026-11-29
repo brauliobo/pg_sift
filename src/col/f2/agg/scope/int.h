@@ -1,8 +1,8 @@
 /*
  * col/f2/agg/scope/int.h - the executor of the scope aggregate of Format 2 (run.c, topn.c): the plans of the scope planner (agg/scope/scope.h) read from the summary of col/f2/scope/scope.h.
  */
-#ifndef SIFT_COL_F2_V6_SCOPE_INT_H
-#define SIFT_COL_F2_V6_SCOPE_INT_H
+#ifndef SIFT_COL_F2_AGG_SCOPE_INT_H
+#define SIFT_COL_F2_AGG_SCOPE_INT_H
 
 #include "postgres.h"
 
@@ -16,4 +16,4 @@ extern bool sift_v6_scope_topn(SiftF2Scope *sc, const ScopeSpec *sp, int64 key, 
 
 extern PGDLLIMPORT const CustomScanMethods sift_agg_v6_scope_plan_methods;
 
-#endif							/* SIFT_COL_F2_V6_SCOPE_INT_H */
+#endif							/* SIFT_COL_F2_AGG_SCOPE_INT_H */

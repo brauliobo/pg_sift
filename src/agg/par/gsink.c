@@ -25,7 +25,7 @@ struct SiftV6GSink
 uint64
 sift_v6_gsink_record_bytes(const SiftParGroupSpec *gs)
 {
-	return 8 * (gs->nk + gs->nsum + 1) + (uint64) sift_pc64(gs->strs) * SIFT_V6_GSINK_STR;
+	return 8 * (gs->nk + gs->nsum + 1) + (uint64) sift_pc64(gs->strs) * SIFT_AGG_GSINK_STR;
 }
 
 SiftV6GSink *

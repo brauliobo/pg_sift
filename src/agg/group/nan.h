@@ -2,8 +2,8 @@
  * agg/group/nan.h - what the accumulator of an aggregate keeps of the NaN rows of a numeric column, apart from the rows that have a value: V6Acc.aux counts them (COUNT DISTINCT: 1 when there
  * is one). A NaN is not NULL: COUNT counts it, a SUM or an AVG that meets one is NaN, a MAX is NaN, a MIN is NaN when no other row has a value, and COUNT DISTINCT counts it as one more value.
  */
-#ifndef SIFT_AGG_V6_GROUP_NAN_H
-#define SIFT_AGG_V6_GROUP_NAN_H
+#ifndef SIFT_AGG_GROUP_NAN_H
+#define SIFT_AGG_GROUP_NAN_H
 
 #include "agg/group/int.h"
 #include "agg/batch.h"
@@ -51,4 +51,4 @@ v6acc_is_nan(const SiftV6Agg *a, const V6Acc *acc)
 	return acc->aux != 0 && (a->kind != SV6_MIN || acc->n == 0);
 }
 
-#endif							/* SIFT_AGG_V6_GROUP_NAN_H */
+#endif							/* SIFT_AGG_GROUP_NAN_H */

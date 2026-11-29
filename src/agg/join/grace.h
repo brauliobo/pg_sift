@@ -11,8 +11,8 @@
  * A key is the bytes the caller makes of the join columns (equal bytes, equal keys); a NULL key never matches: the build row is dropped, an inner or semi probe row is dropped, a left or anti probe row is
  * emitted with no match (NOT EXISTS, not NOT IN). The join takes equi conditions only: a residual qual of the join is the caller's to apply to the pairs (a left join with one is PostgreSQL's).
  */
-#ifndef SIFT_AGG_V6_GRACE_JOIN_H
-#define SIFT_AGG_V6_GRACE_JOIN_H
+#ifndef SIFT_AGG_JOIN_GRACE_H
+#define SIFT_AGG_JOIN_GRACE_H
 
 #include "core/host.h"
 
@@ -56,4 +56,4 @@ extern bool sift_gjoin_next(SiftGraceJoin *j);
 extern const SiftGraceStats *sift_gjoin_stats(const SiftGraceJoin *j);
 extern void sift_gjoin_free(SiftGraceJoin *j);
 
-#endif							/* SIFT_AGG_V6_GRACE_JOIN_H */
+#endif							/* SIFT_AGG_JOIN_GRACE_H */

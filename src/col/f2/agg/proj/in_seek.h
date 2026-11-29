@@ -3,8 +3,8 @@
  * the rows of one value are in the order of the statement, so each value is one sought stream of every projection part and the streams are merged in the order of the statement, which stops at
  * the limit. The values are distinct and at most SIFT_PROJ_IN_SEEK_MAX; a longer list is not sought (the statement is read from the relation). Nothing here reads a page.
  */
-#ifndef SIFT_COL_F2_V6_PROJ_IN_SEEK_H
-#define SIFT_COL_F2_V6_PROJ_IN_SEEK_H
+#ifndef SIFT_COL_F2_AGG_PROJ_IN_SEEK_H
+#define SIFT_COL_F2_AGG_PROJ_IN_SEEK_H
 
 #include "core/host.h"
 
@@ -23,4 +23,4 @@ extern int	sift_v6_in_seek_pred_index(const SiftProjSpec *order, const SiftV6Sor
 /* The order of the statement as the sort columns of a spec: what the streams are merged by */
 extern SiftProjSpec sift_v6_in_seek_order(const SiftV6ProjQuery *q);
 
-#endif							/* SIFT_COL_F2_V6_PROJ_IN_SEEK_H */
+#endif							/* SIFT_COL_F2_AGG_PROJ_IN_SEEK_H */

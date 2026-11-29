@@ -29,15 +29,15 @@ struct SiftV6Rows
 	TupleTableSlot *in;			/* the row offered to the sort */
 	TupleTableSlot *out;		/* the row it gives back */
 	MemoryContext tmp;
-	Datum		values[SIFT_V6_MAX_KEYS + 1];
-	bool		isnull[SIFT_V6_MAX_KEYS + 1];
-	Oid			base_typid[SIFT_V6_MAX_KEYS];	/* of each key: the type of a domain's values */
-	char		sbuf[SIFT_V6_MAX_KEYS][SHORT_TEXT_MAX + 1];
+	Datum		values[SIFT_AGG_MAX_KEYS + 1];
+	bool		isnull[SIFT_AGG_MAX_KEYS + 1];
+	Oid			base_typid[SIFT_AGG_MAX_KEYS];	/* of each key: the type of a domain's values */
+	char		sbuf[SIFT_AGG_MAX_KEYS][SHORT_TEXT_MAX + 1];
 	SiftF2Bound bound;
 	bool		bounded;		/* the first sort column is an integer: the heap's worst row bounds what a granule must hold */
 	bool		by_code;		/* the first sort column is a text in byte order: a dictionary lists its strings in that order, so the codes bound the rows as the strings do */
 	bool		desc;
-	uint64		source;			/* the partition being scanned, in the bits of its rows' addresses above SIFT_V6_ROWS_ADDR_BITS */
+	uint64		source;			/* the partition being scanned, in the bits of its rows' addresses above SIFT_AGG_ROWS_ADDR_BITS */
 	uint64		coded_out;		/* the rows by_code left out by their codes, without a look at their strings */
 };
 
@@ -242,8 +242,8 @@ sift_v6_rows_given_k(const List *count, ExprContext *ec)
 	const int64 skip = offset == NULL ? 0 : DatumGetInt64(ExecEvalExprSwitchContext(ExecInitExpr((Expr *) offset, NULL), ec, &offset_null));
 	int64		sum;
 
-	if (limit_null || limit < 0 || pg_add_s64_overflow(limit, offset_null || skip < 0 ? 0 : skip, &sum) || sum >= SIFT_V6_ROWS_ALL)
-		return SIFT_V6_ROWS_ALL;
+	if (limit_null || limit < 0 || pg_add_s64_overflow(limit, offset_null || skip < 0 ? 0 : skip, &sum) || sum >= SIFT_AGG_ROWS_ALL)
+		return SIFT_AGG_ROWS_ALL;
 	return (uint32) sum;
 }
 
@@ -266,10 +266,10 @@ static void
 rows_sort_begin(SiftV6Rows *r, TupleDesc desc)
 {
 	const SiftV6Spec *spec = r->spec;
-	AttrNumber	cols[SIFT_V6_MAX_TOPK_ITEMS];
-	Oid			ops[SIFT_V6_MAX_TOPK_ITEMS];
-	Oid			colls[SIFT_V6_MAX_TOPK_ITEMS];
-	bool		nulls_first[SIFT_V6_MAX_TOPK_ITEMS];
+	AttrNumber	cols[SIFT_AGG_MAX_TOPK_ITEMS];
+	Oid			ops[SIFT_AGG_MAX_TOPK_ITEMS];
+	Oid			colls[SIFT_AGG_MAX_TOPK_ITEMS];
+	bool		nulls_first[SIFT_AGG_MAX_TOPK_ITEMS];
 	bool		bounded;
 
 	for (int i = 0; i < spec->ntopk; i++)
@@ -279,7 +279,7 @@ rows_sort_begin(SiftV6Rows *r, TupleDesc desc)
 		colls[i] = spec->topk_item[i].collid;
 		nulls_first[i] = spec->topk_item[i].nulls_first;
 	}
-	bounded = spec->topk != SIFT_V6_ROWS_ALL && !spec->topk_ties;
+	bounded = spec->topk != SIFT_AGG_ROWS_ALL && !spec->topk_ties;
 	r->sort = tuplesort_begin_heap(desc, spec->ntopk, cols, ops, colls, nulls_first, work_mem, NULL,
 								   bounded ? TUPLESORT_ALLOWBOUNDED : TUPLESORT_NONE);
 	if (bounded)
@@ -499,7 +499,7 @@ sift_v6_rows_totals_new(MemoryContext cx, const SiftV6Spec *spec)
 void
 sift_v6_rows_source(SiftV6Rows *r, uint32 source)
 {
-	r->source = (uint64) source << SIFT_V6_ROWS_ADDR_BITS;
+	r->source = (uint64) source << SIFT_AGG_ROWS_ADDR_BITS;
 }
 
 /* the next best row into r->values and r->isnull, valid until the next one */
@@ -526,8 +526,8 @@ sift_v6_rows_next(SiftV6Rows *r, uint32 *source, uint64 *tid)
 	if (!rows_next(r))
 		return false;
 	addr = (uint64) DatumGetInt64(r->values[r->spec->nkeys]);
-	*source = (uint32) (addr >> SIFT_V6_ROWS_ADDR_BITS);
-	*tid = addr & ((UINT64CONST(1) << SIFT_V6_ROWS_ADDR_BITS) - 1);
+	*source = (uint32) (addr >> SIFT_AGG_ROWS_ADDR_BITS);
+	*tid = addr & ((UINT64CONST(1) << SIFT_AGG_ROWS_ADDR_BITS) - 1);
 	return true;
 }
 

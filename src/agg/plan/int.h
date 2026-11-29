@@ -1,8 +1,8 @@
 /*
  * agg/plan/int.h - what plan.c (a table) and plan_part.c (a table of partitions) of Sift Aggregate share: the state of the plan of one index, and the compile of a statement against it.
  */
-#ifndef SIFT_AGG_V6_PLAN_INT_H
-#define SIFT_AGG_V6_PLAN_INT_H
+#ifndef SIFT_AGG_PLAN_INT_H
+#define SIFT_AGG_PLAN_INT_H
 
 #include "postgres.h"
 
@@ -58,7 +58,7 @@ typedef struct V6Plan
 	Node	   *why_at;
 	bool		batch_ok;		/* the quals no scan key says may be run over the batches of the scan (SiftV6Spec.vqual): the scan of one relation that no other operator reads the rows of, or the unnest of its array by a store that runs them (SiftJsonbOps.row_quals) */
 	struct SiftV6Ext *xseed;	/* the dimensions or the unnest the join of the statement makes of its relations (v6_ext.h); NULL for a scan of the fact relation alone */
-	Node	   *pair_src[SIFT_V6_RESID_COLS];	/* the Var or the expression of the fact table each column xseed->rcol[i] of the pairs is (agg/join/pairs.h) */
+	Node	   *pair_src[SIFT_AGG_RESID_COLS];	/* the Var or the expression of the fact table each column xseed->rcol[i] of the pairs is (agg/join/pairs.h) */
 	List	   *dim_rels;		/* the RelOptInfo of each dimension, in the order of xseed->dim */
 	List	   *gen_vars;		/* the columns the generic aggregates read, from any relation of the statement: the position + 1 of a column is the attribute their expressions read it as (v6_gen.h) */
 	RelOptInfo *elem_rel;		/* the relation of the unnest */
@@ -275,9 +275,9 @@ extern bool sift_v6_unnest_compile(V6Plan *p, GroupPathExtraData *extra, List *g
 /* the quals of a relation (RestrictInfo) as the executor of the statement runs them: the cheaper first (a row that fails one is not given to a cast that raises for it), the order of the statement among equals */
 extern List *sift_v6_quals_in_order(PlannerInfo *root, List *infos);
 extern bool sift_v6_unnest_where(V6Plan *p);
-/* v6_unnest_exists.c: the qual of the flag of the test a conjunct of a FILTER is (the virtual attribute SIFT_V6_XFLAG_VATT + the test against true or false); NULL when it is none of the tests of the plan */
+/* v6_unnest_exists.c: the qual of the flag of the test a conjunct of a FILTER is (the virtual attribute SIFT_AGG_XFLAG_VATT + the test against true or false); NULL when it is none of the tests of the plan */
 extern Expr *sift_v6_unnest_test_qual(const V6Plan *p, const Node *conjunct);
-/* the virtual attribute of the flag of the test of the plan e is (SIFT_V6_XFLAG_VATT + the test), a column an expression of the scan reads; InvalidAttrNumber: none */
+/* the virtual attribute of the flag of the test of the plan e is (SIFT_AGG_XFLAG_VATT + the test), a column an expression of the scan reads; InvalidAttrNumber: none */
 extern int	sift_v6_unnest_test_vatt(const V6Plan *p, const Expr *e);
 /* e with each containment whose lists of strings the tests of the plan read as the flags of those tests and the containment of its other members, NULL where its document is */
 extern Expr *sift_v6_tests_split(const V6Plan *p, const Expr *e);
@@ -314,4 +314,4 @@ extern void sift_v6_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *
 /* The paths for a partitioned table: one Sift Aggregate over the live partitions, whose indexes all lay the statement out alike */
 extern void sift_agg_v6_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs);
 
-#endif							/* SIFT_AGG_V6_PLAN_INT_H */
+#endif							/* SIFT_AGG_PLAN_INT_H */

@@ -4,8 +4,8 @@
  * NULLS FIRST/LAST of each key; DISTINCT sorts on its own list, which starts with the ORDER BY keys). The memory is work_mem; a larger input goes to disk. DISTINCT drops an input
  * equal to the one before it in the same group.
  */
-#ifndef SIFT_AGG_V6_GEN_SORT_H
-#define SIFT_AGG_V6_GEN_SORT_H
+#ifndef SIFT_AGG_GEN_SORT_H
+#define SIFT_AGG_GEN_SORT_H
 
 #include "agg/gen/gen.h"
 
@@ -20,4 +20,4 @@ extern void v6_gen_sort_drain(V6Gen *gen, V6GenAgg *ga, V6Acc **accs, uint32 nsi
 extern void v6_gen_sort_each(V6GenSort *s, V6PairFn fn, void *arg);
 extern void v6_gen_sort_end(V6GenSort *s);
 
-#endif							/* SIFT_AGG_V6_GEN_SORT_H */
+#endif							/* SIFT_AGG_GEN_SORT_H */

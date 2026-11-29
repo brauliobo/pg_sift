@@ -39,7 +39,7 @@ typedef struct PartSort
 	uint16		ipos;
 	bool		ib_live;
 	bool		eof;
-	PsCol		col[SIFT_V6_MAX_COLS];
+	PsCol		col[SIFT_AGG_MAX_COLS];
 	uint64	   *tag;
 	uint32		n;
 	uint32		cap;
@@ -47,16 +47,16 @@ typedef struct PartSort
 	PsChunk    *chunks;
 	SiftWinSpill *sp;			/* the partition read is more than max_bytes: its rows are here, and one (the first) is held */
 	MemoryContext bcx;			/* what a batch of the spill points to */
-	uint8		ostate[SIFT_V6_MAX_COLS][SIFT_VEC_LEN];
+	uint8		ostate[SIFT_AGG_MAX_COLS][SIFT_VEC_LEN];
 	int64		speer[SIFT_WIN_MAX_KEYS][SIFT_VEC_LEN];
 	uint32	   *perm;
 	int64	   *peer[SIFT_WIN_MAX_KEYS];
 	uint32		opos;
 	int64		part_no;
-	SiftVec		ovec[SIFT_V6_MAX_COLS + 1 + SIFT_WIN_MAX_KEYS];
-	char	   *obuf[SIFT_V6_MAX_COLS + 1 + SIFT_WIN_MAX_KEYS];
-	uint64		ovalid[SIFT_V6_MAX_COLS + 1 + SIFT_WIN_MAX_KEYS][SIFT_VEC_WORDS];
-	uint64		onan[SIFT_V6_MAX_COLS + 1 + SIFT_WIN_MAX_KEYS][SIFT_VEC_WORDS];
+	SiftVec		ovec[SIFT_AGG_MAX_COLS + 1 + SIFT_WIN_MAX_KEYS];
+	char	   *obuf[SIFT_AGG_MAX_COLS + 1 + SIFT_WIN_MAX_KEYS];
+	uint64		ovalid[SIFT_AGG_MAX_COLS + 1 + SIFT_WIN_MAX_KEYS][SIFT_VEC_WORDS];
+	uint64		onan[SIFT_AGG_MAX_COLS + 1 + SIFT_WIN_MAX_KEYS][SIFT_VEC_WORDS];
 	uint64		otag[SIFT_VEC_LEN];
 } PartSort;
 
@@ -307,8 +307,8 @@ same_partition(const PartSort *ps, uint32 r)
 static void
 put_batch_row(PartSort *ps, uint32 r)
 {
-	uint8		state[SIFT_V6_MAX_COLS];
-	const char *cell[SIFT_V6_MAX_COLS];
+	uint8		state[SIFT_AGG_MAX_COLS];
+	const char *cell[SIFT_AGG_MAX_COLS];
 
 	for (int c = 0; c < ps->spec.ncols; c++)
 	{
@@ -321,8 +321,8 @@ put_batch_row(PartSort *ps, uint32 r)
 static void
 put_held_row(PartSort *ps, uint32 i)
 {
-	uint8		state[SIFT_V6_MAX_COLS];
-	const char *cell[SIFT_V6_MAX_COLS];
+	uint8		state[SIFT_AGG_MAX_COLS];
+	const char *cell[SIFT_AGG_MAX_COLS];
 
 	for (int c = 0; c < ps->spec.ncols; c++)
 	{
@@ -687,7 +687,7 @@ sift_win_partsort_open(MemoryContext cx, SiftV6Source *in, const SiftWinPsSpec *
 {
 	PartSort   *ps = MemoryContextAllocZero(cx, sizeof(PartSort));
 
-	SIFT_INVARIANT(spec->ncols <= SIFT_V6_MAX_COLS && spec->n_ord <= SIFT_WIN_MAX_KEYS && spec->n_part <= SIFT_WIN_MAX_KEYS, "window: too many columns or keys to sort");
+	SIFT_INVARIANT(spec->ncols <= SIFT_AGG_MAX_COLS && spec->n_ord <= SIFT_WIN_MAX_KEYS && spec->n_part <= SIFT_WIN_MAX_KEYS, "window: too many columns or keys to sort");
 	ps->in = in;
 	ps->cx = cx;
 	ps->spec = *spec;

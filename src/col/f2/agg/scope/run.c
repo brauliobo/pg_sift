@@ -538,7 +538,7 @@ topk_read(ScopeState *st, SiftF2Scope *sc)
 {
 	const ScopeSpec *sp = st->spec;
 	const int	nk = st->v6->nkeys;
-	int			leaves[SIFT_V6_MAX_KEYS],
+	int			leaves[SIFT_AGG_MAX_KEYS],
 				n;
 	bool		no_key;
 	const int64 key = key_value(st, &no_key);

@@ -7,8 +7,8 @@
  * whether SiftWinx runs the functions and adds the columns they read to the input. The FILTER clauses are compiled by sift_v6_winx_filters (the planner probes them with no parameters, the
  * executor compiles them with the ones of its execution), and each batch's bitmaps are what sift_v6_vexpr_filter makes of them.
  */
-#ifndef SIFT_AGG_V6_WINX_GLUE_H
-#define SIFT_AGG_V6_WINX_GLUE_H
+#ifndef SIFT_AGG_WIN_X_GLUE_H
+#define SIFT_AGG_WIN_X_GLUE_H
 
 #include "postgres.h"
 
@@ -40,4 +40,4 @@ extern Datum sift_v6_winx_datum(const SiftV6Winx *w, int f, const SiftWinxVal *v
 extern void sift_v6_winx_run(MemoryContext cx, const SiftV6Winx *w, const int *part_slot, const int *ord_slot, SiftV6Source *src, const SiftV6Vexpr *filters,
 							 SiftWinxEmit emit, void *emit_arg, SiftWinxStats *stats);
 
-#endif							/* SIFT_AGG_V6_WINX_GLUE_H */
+#endif							/* SIFT_AGG_WIN_X_GLUE_H */

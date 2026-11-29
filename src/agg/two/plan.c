@@ -140,7 +140,7 @@ add_arm(TwoPlan *t, RelOptInfo *rel, List *vars)
 	Path	   *v6;
 	int			ids = 0;
 
-	if (t->narms == SIFT_V6_FUSE_MAX_ARMS || rel->subroot == NULL || IS_DUMMY_REL(rel) || rel->lateral_relids != NULL)
+	if (t->narms == SIFT_AGG_FUSE_MAX_ARMS || rel->subroot == NULL || IS_DUMMY_REL(rel) || rel->lateral_relids != NULL)
 		return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
 	a->rel = rel;
 	a->sub = rel->subroot;
@@ -256,7 +256,7 @@ input_col(TwoPlan *t, Expr *e)
 	e = (Expr *) sift_two_phvs((Node *) e, t);
 	const Oid	typid = getBaseType(exprType((Node *) e));
 
-	return (SiftV6Col) {.attno = input_of(t, e),.typid = typid,.scale = sift_v6_type_native(typid) ? 0 : SIFT_V6_SCALE_DATUM,.collid = exprCollation((Node *) e)};
+	return (SiftV6Col) {.attno = input_of(t, e),.typid = typid,.scale = sift_v6_type_native(typid) ? 0 : SIFT_AGG_SCALE_DATUM,.collid = exprCollation((Node *) e)};
 }
 
 /* a key: grouped by its bytes (a text whose collation tells no two strings of other bytes equal) or by the values a datum key interns */
@@ -285,7 +285,7 @@ compile_keys(TwoPlan *t)
 
 		if (IsA(e, Const) && !((Const *) e)->constisnull && !sets)
 			continue;
-		if (t->spec->nkeys == SIFT_V6_MAX_KEYS || !compile_key(t, e, &t->spec->key[t->spec->nkeys]))
+		if (t->spec->nkeys == SIFT_AGG_MAX_KEYS || !compile_key(t, e, &t->spec->key[t->spec->nkeys]))
 			return refused(t, psprintf("the outer key %d is not one the node groups by", t->spec->nkeys + 1));
 		t->spec->nkeys++;
 		t->scan_tlist = lappend(t->scan_tlist, makeTargetEntry(e, list_length(t->scan_tlist) + 1, NULL, false));
@@ -374,7 +374,7 @@ compile_grouping(TwoPlan *t, GroupingFunc *gf)
 {
 	SiftV6Func	f = {.nargs = list_length(gf->refs)};
 
-	if (f.nargs > SIFT_V6_MAX_KEYS || gf->agglevelsup != 0)
+	if (f.nargs > SIFT_AGG_MAX_KEYS || gf->agglevelsup != 0)
 		return false;
 	foreach_int(ref, gf->refs)
 		if ((f.key[foreach_current_index(ref)] = key_index_of(t, ref)) < 0)

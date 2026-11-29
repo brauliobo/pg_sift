@@ -215,7 +215,7 @@ sift_v6_found_flat_map(const char *src, MemoryContext cx)
 SiftV6Col
 sift_v6_found_col(const SiftV6Found *f)
 {
-	return (SiftV6Col) {.attno = SIFT_V6_FOUND_ATTNO(f->conn),.typid = BOOLOID,.src = SV6SRC_ATTR};
+	return (SiftV6Col) {.attno = SIFT_AGG_FOUND_ATTNO(f->conn),.typid = BOOLOID,.src = SV6SRC_ATTR};
 }
 
 static inline bool

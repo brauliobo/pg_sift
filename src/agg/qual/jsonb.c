@@ -61,7 +61,7 @@ sift_v6_rel_leaves(const SiftV6Rel *rel)
 	return rel->table != NULL ? rel->table->leaves : rel->colrel != NULL ? rel->colrel->schema : NULL;
 }
 
-/* The column of the index (1-based) that holds the jsonb attribute e is, or the expression column of the index e stands for (SIFT_V6_IXPR_VATT), and is shredded; of a table, the attribute that has the leaves of declared paths */
+/* The column of the index (1-based) that holds the jsonb attribute e is, or the expression column of the index e stands for (SIFT_AGG_IXPR_VATT), and is shredded; of a table, the attribute that has the leaves of declared paths */
 static bool
 doc_of(const SiftV6Rel *rel, const Expr *e, int *att)
 {
@@ -74,7 +74,7 @@ doc_of(const SiftV6Rel *rel, const Expr *e, int *att)
 		*att = v->varattno;
 		return v->varattno > 0 && v->varattno <= rel->table->natts && rel->table->att_nleaves[v->varattno] > 1;
 	}
-	*att = v->varattno - SIFT_V6_IXPR_VATT;
+	*att = v->varattno - SIFT_AGG_IXPR_VATT;
 	if (*att > 0 && *att <= rel->index->ncolumns)
 		return rel->colrel->json[*att];
 	for (int i = 0; i < rel->index->ncolumns; i++)
@@ -382,7 +382,7 @@ typedef struct VarsCtx
 	bool		presence;		/* only the presence of keys and the members of maps: the scan of an unnest reads no other virtual column of a document */
 } VarsCtx;
 
-/* the column of whether the document doc has the key (SIFT_V6_JPRES_VATT + its leaf), of a format that reads it; InvalidAttrNumber: none */
+/* the column of whether the document doc has the key (SIFT_AGG_JPRES_VATT + its leaf), of a format that reads it; InvalidAttrNumber: none */
 static int
 presence_vatt(const SiftV6Rel *rel, const Expr *doc, const char *key)
 {
@@ -390,7 +390,7 @@ presence_vatt(const SiftV6Rel *rel, const Expr *doc, const char *key)
 
 	if (rel->ops == NULL || rel->ops->jsonb == NULL || !rel->ops->jsonb->key_presence || key == NULL || !doc_of(rel, doc, &att) || !exists_leaf(rel, att, key))
 		return InvalidAttrNumber;
-	return SIFT_V6_JPRES_VATT + key_leaf(rel, att, key);
+	return SIFT_AGG_JPRES_VATT + key_leaf(rel, att, key);
 }
 
 int
@@ -635,7 +635,7 @@ read_vatt(const SiftV6Rel *rel, const Node *n, bool values, Oid *typid)
 	if ((leaf = typeof_leaf(rel, n)) >= 0)
 	{
 		*typid = TEXTOID;
-		return SIFT_V6_JTYPE_VATT + leaf;
+		return SIFT_AGG_JTYPE_VATT + leaf;
 	}
 	if (!values || !sift_v6_json_read(rel, (const Expr *) n, &col))
 		return InvalidAttrNumber;
@@ -769,7 +769,7 @@ sift_v6_json_type_clash(const SiftV6Spec *s)
 	for (int d = 0; d < s->nderive; d++)
 		note_col(&j, &s->derive[d].src);
 	foreach_ptr(List, item, s->pgexpr)
-		for (int i = 1; i < list_length(lsecond(item)); i += SIFT_V6_PGX_INTS)
+		for (int i = 1; i < list_length(lsecond(item)); i += SIFT_AGG_PGX_INTS)
 			if (sift_v6_vatt_is_json(list_nth_int(lsecond(item), i)))
 				note_vatt(&j, list_nth_int(lsecond(item), i));
 	foreach_ptr(Node, clause, s->vqual)
@@ -810,7 +810,7 @@ sift_v6_json_text_qual(const SiftV6Rel *rel, const OpExpr *op)
 	if (c == NULL || !IsA(c, Const) || c->constisnull || c->consttype != TEXTOID || !sift_v6_json_text_unambiguous(TextDatumGetCString(c->constvalue)) || !sift_v6_json_read(rel, l, &col) || col.typid != TEXTOID)
 		return NULL;
 	q = copyObject((OpExpr *) op);
-	q->args = list_make2(makeVar(INDEX_VAR, SIFT_V6_JTEXT_VATT + col.jleaf - 1, TEXTOID, -1, op->inputcollid, 0), copyObject((Node *) c));
+	q->args = list_make2(makeVar(INDEX_VAR, SIFT_AGG_JTEXT_VATT + col.jleaf - 1, TEXTOID, -1, op->inputcollid, 0), copyObject((Node *) c));
 	return (Expr *) q;
 }
 

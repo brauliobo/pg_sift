@@ -125,7 +125,7 @@ add_item(OrderBuild *b, Expr *e, const PathKey *pk, Oid type)
 		return true;
 	by = (Expr *) key_ref((Node *) e, &k);
 	sortop = sift_pathkey_sortop(pk, type);
-	if (!k.ok || k.pos < 0 || b->s->nord == SIFT_V6_MAX_TOPK_ITEMS || !OidIsValid(sortop))
+	if (!k.ok || k.pos < 0 || b->s->nord == SIFT_AGG_MAX_TOPK_ITEMS || !OidIsValid(sortop))
 		return false;
 	b->s->ord[b->s->nord++] = (SiftV6TopKItem) {.pos = k.pos,.sortop = sortop,.collid = pk->pk_eclass->ec_collation,.nulls_first = pk->pk_nulls_first};
 	b->exprs = lappend(b->exprs, IsA(by, Var) ? NULL : by);

@@ -33,7 +33,7 @@ elem_var(const V6Plan *p, const Node *n, bool late_ok)
 
 	if (n == NULL || !sift_v6_unnest_column((V6Plan *) p, (const Expr *) n, &col) || col.src != SV6SRC_ELEM || (!late_ok && col_late(p, col.slot)))
 		return NULL;
-	return (Expr *) makeVar(INDEX_VAR, SIFT_V6_ELEM_VATT + col.slot, exprType(n), exprTypmod(n), exprCollation(n), 0);
+	return (Expr *) makeVar(INDEX_VAR, SIFT_AGG_ELEM_VATT + col.slot, exprType(n), exprTypmod(n), exprCollation(n), 0);
 }
 
 static Node *
@@ -44,7 +44,7 @@ elem_reads_mutator(Node *n, V6Plan *p)
 	if (n == NULL || IsA(n, Var))
 		return n;
 	if (sift_v6_unnest_column(p, (const Expr *) n, &col) && col.src == SV6SRC_ELEM)
-		return (Node *) makeVar(p->elem_rel->relid, SIFT_V6_ELEM_VATT + col.slot, exprType(n), exprTypmod(n), exprCollation(n), 0);
+		return (Node *) makeVar(p->elem_rel->relid, SIFT_AGG_ELEM_VATT + col.slot, exprType(n), exprTypmod(n), exprCollation(n), 0);
 	return expression_tree_mutator(n, elem_reads_mutator, p);
 }
 
@@ -136,7 +136,7 @@ sift_v6_unnest_elem_qual(const V6Plan *p, Node *clause)
 
 /*
  * a clause over the columns of the element that no comparison of the scan says (a regex, a function, another operator): a step PostgreSQL's evaluator runs on the elements the steps before it keep,
- * as (the clause over the inputs of SIFT_V6_PGX_RELID, the slot and the type of each input); NULL when it reads anything but columns the element has before its quals, or needs the node to run
+ * as (the clause over the inputs of SIFT_AGG_PGX_RELID, the slot and the type of each input); NULL when it reads anything but columns the element has before its quals, or needs the node to run
  */
 /* each column of the element in n (a member `e ->> 'k'` too) as a column of the lateral relation numbered by its virtual attribute, the input of the step it is */
 static Node *
@@ -161,11 +161,11 @@ elem_pg_step(const V6Plan *p, Expr *clause)
 		return NULL;
 	foreach_node(Var, v, vars)
 	{
-		const Var  *e = v->varattno >= SIFT_V6_ELEM_VATT ? v : (const Var *) elem_var(p, (const Node *) v, false);
+		const Var  *e = v->varattno >= SIFT_AGG_ELEM_VATT ? v : (const Var *) elem_var(p, (const Node *) v, false);
 
 		if (e == NULL || !sift_v6_type_native(v->vartype))
 			return NULL;
-		ints = lappend_int(lappend_int(ints, e->varattno - SIFT_V6_ELEM_VATT), (int) v->vartype);
+		ints = lappend_int(lappend_int(ints, e->varattno - SIFT_AGG_ELEM_VATT), (int) v->vartype);
 	}
 	return (Node *) list_make2(sift_v6_pgexpr_renumber(clause, p->elem_rel->relid, 0, vars), ints);
 }
@@ -176,7 +176,7 @@ elem_native_step(const V6Plan *p, Node *clause, bool *late)
 {
 	Expr	   *q = elem_qual(p, clause);
 	SiftClause *compiled = palloc(sizeof(SiftClause));
-	int			col[SIFT_V6_MAX_FCOLS],
+	int			col[SIFT_AGG_MAX_FCOLS],
 				nvec;
 
 	if (q == NULL || !sift_v6_unnest_elem_clause(CurrentMemoryContext, list_make1(q), compiled, col, &nvec))
@@ -230,7 +230,7 @@ sift_v6_unnest_elem_clause(MemoryContext cx, const List *quals, SiftClause *out,
 	if (!sift_v6_clause_make(cx, quals, &tmp, out, NULL))
 		return false;
 	for (int i = 0; i < tmp.nfcols; i++)
-		col[i] = tmp.fcol[i].attno - SIFT_V6_ELEM_VATT;
+		col[i] = tmp.fcol[i].attno - SIFT_AGG_ELEM_VATT;
 	*nvec = tmp.nfcols;
 	return true;
 }

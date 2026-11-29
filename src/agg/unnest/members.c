@@ -147,7 +147,7 @@ sift_v6_members_column(V6Plan *p, const Expr *e, SiftV6Col *out)
 
 		if (p->is_table && !held)
 			el->group_leaf = leaf = -1;
-		if (el->ncols == SIFT_V6_XELEM_COLS || (el->group_leaf < 0 ? !sift_v6_table_elem_type(type) : !held && !OidIsValid(valid_type)))
+		if (el->ncols == SIFT_AGG_XELEM_COLS || (el->group_leaf < 0 ? !sift_v6_table_elem_type(type) : !held && !OidIsValid(valid_type)))
 			return false;
 		el->col_leaf[at] = leaf;
 		el->col_type[at] = type;

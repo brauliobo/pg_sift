@@ -7,8 +7,8 @@
  * The node fetches the relation's own row for every address the projection hands out, so the statement's quals are applied to the row the snapshot sees and its target list is computed from it. When
  * no projection serves the statement at execution (none stands for a part under the snapshot, a cell cannot be read) the node reads the relation and keeps the first k rows in a bounded sort.
  */
-#ifndef SIFT_COL_F2_V6_PROJ_SORT_PLAN_H
-#define SIFT_COL_F2_V6_PROJ_SORT_PLAN_H
+#ifndef SIFT_COL_F2_AGG_PROJ_SORT_PLAN_H
+#define SIFT_COL_F2_AGG_PROJ_SORT_PLAN_H
 
 #include "nodes/pathnodes.h"
 
@@ -17,4 +17,4 @@ extern void sift_v6_proj_sort_plan_init(void);
 /* A ready projection serves the statement of the relation: its path, which carries the pathkeys, stands among those of the relation, and no generic top-N competes with it */
 extern bool sift_v6_proj_sort_offered(const RelOptInfo *rel);
 
-#endif							/* SIFT_COL_F2_V6_PROJ_SORT_PLAN_H */
+#endif							/* SIFT_COL_F2_AGG_PROJ_SORT_PLAN_H */

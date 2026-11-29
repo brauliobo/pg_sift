@@ -4,8 +4,8 @@
  * SiftV6Spec.fcol (the vectors the scan hands the group after those of the aggregates, sift_v6_spec_fvec) and gives the canonical bytes that tell one clause from another; the executor calls
  * sift_v6_clause_bind on the spec it unpacked. A constant the column does not compare with as an integer, a double or bytes (a date against a timestamp, whose comparison is of another unit) is refused.
  */
-#ifndef SIFT_AGG_V6_FILTER_PG_H
-#define SIFT_AGG_V6_FILTER_PG_H
+#ifndef SIFT_AGG_FILTER_PG_H
+#define SIFT_AGG_FILTER_PG_H
 
 #include "postgres.h"
 
@@ -25,4 +25,4 @@ extern Aggref *sift_v6_filter_fold(Aggref *a);
 extern int	sift_v6_numeric_typmod_scale(int32 typmod);
 extern bool sift_v6_clause_bind(MemoryContext cx, const List *quals, const SiftV6Spec *spec, SiftClause *out);
 
-#endif							/* SIFT_AGG_V6_FILTER_PG_H */
+#endif							/* SIFT_AGG_FILTER_PG_H */

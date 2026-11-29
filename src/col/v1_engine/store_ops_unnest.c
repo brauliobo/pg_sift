@@ -19,7 +19,7 @@
 static SiftVecType
 col_vec_type(const UnCol *c)
 {
-	if (c->scale == SIFT_V6_SCALE_DATUM)
+	if (c->scale == SIFT_AGG_SCALE_DATUM)
 		return SVEC_DATUM;
 	return c->typid == NUMERICOID ? SVEC_NUM64 : un_vec_type(c->cls);
 }
@@ -48,15 +48,15 @@ sift_v1_unnest_col_index(UnRun *u, const SiftV6Col *col, bool month)
 	}
 	cls = sift_v6_class(c->typid);
 	presence = c->jtype && c->typid == BOOLOID;
-	attno = presence ? sift_v6_col_input_attno(c) : c->jleaf > 0 ? SIFT_V6_JLEAF_VATT + c->jleaf - 1 : c->attno;
-	if ((c->jtype && !presence) || (c->attno >= SIFT_V6_JLEAF_VATT && c->jleaf == 0) || cls == SV6C_DATUM || cls == SV6C_NONE)
+	attno = presence ? sift_v6_col_input_attno(c) : c->jleaf > 0 ? SIFT_AGG_JLEAF_VATT + c->jleaf - 1 : c->attno;
+	if ((c->jtype && !presence) || (c->attno >= SIFT_AGG_JLEAF_VATT && c->jleaf == 0) || cls == SV6C_DATUM || cls == SV6C_NONE)
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("the aggregate scan of an unnest over Format 1 reads no column of type %u", c->typid),
 						errhint("Group by and aggregate integer, numeric, date, timestamp, float8 or text columns of the table that is unnested.")));
 	for (int i = 0; i < u->ncols; i++)
 		if (u->cols[i].attno == attno && u->cols[i].month == month && u->cols[i].scale == c->scale)
 			return i;
-	if (u->ncols == SIFT_V6_MAX_COLS)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the aggregate scan of an unnest reads at most %d columns of the table", SIFT_V6_MAX_COLS),
+	if (u->ncols == SIFT_AGG_MAX_COLS)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the aggregate scan of an unnest reads at most %d columns of the table", SIFT_AGG_MAX_COLS),
 						errhint("Aggregate fewer columns of the table that is unnested.")));
 	u->cols[u->ncols] = (UnCol) {.attno = attno,.typid = c->typid,.scale = c->scale,.cls = cls,.month = month};
 	return u->ncols++;
@@ -68,8 +68,8 @@ slot_of(UnRun *u, const SiftV6Col *c, bool month)
 {
 	if (sift_v6_col_is_flag(c))
 	{
-		u->flag_used[c->attno - SIFT_V6_XFLAG_VATT] = true;
-		return flag_slot(u, c->attno - SIFT_V6_XFLAG_VATT);
+		u->flag_used[c->attno - SIFT_AGG_XFLAG_VATT] = true;
+		return flag_slot(u, c->attno - SIFT_AGG_XFLAG_VATT);
 	}
 	if (c->derive > 0)
 		return u->ncols + u->nel + c->derive - 1;
@@ -132,7 +132,7 @@ setup_cols(UnRun *u)
 			const SiftV6XCmp *cmp = &u->x->test[k].cmp[c];
 			const SiftV6Col outer = {.attno = cmp->outer,.typid = cmp->outer_type};
 
-			u->outer_slot[k * SIFT_V6_XCMPS + c] = sift_v1_unnest_col_index(u, &outer, false);
+			u->outer_slot[k * SIFT_AGG_XCMPS + c] = sift_v1_unnest_col_index(u, &outer, false);
 		}
 }
 
@@ -150,7 +150,7 @@ static void
 bind_pg(UnRun *u, int k)
 {
 	SiftV6PgItem it;
-	SiftV6PgIn	pin[SIFT_V6_MAX_COLS];
+	SiftV6PgIn	pin[SIFT_AGG_MAX_COLS];
 
 	sift_v6_pgexpr_item(u->spec, &u->spec->derive[k], &it);
 	for (int c = 0; c < it.nin; c++)
@@ -330,7 +330,7 @@ heap_row(UnRun *u, const SiftV6Batch *b, uint32 row)
 static void
 emit_elems(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *eb)
 {
-	SiftVec		ev[SIFT_V6_XELEM_COLS];
+	SiftVec		ev[SIFT_AGG_XELEM_COLS];
 	SiftUnnestIn in = {.lay = &eb->layout,.parent_mask = u->bs.mask,.poison = u->poison,.doc_valid = eb->doc_valid,.left = u->x->elem.left};
 	SiftUnnestCursor cur = {0};
 	uint64		fallback[SIFT_VEC_WORDS] = {0};
@@ -440,7 +440,7 @@ setup_clauses(UnRun *u, Relation host)
 			u->wvecs[i] = NULL;
 			if (sift_v6_col_is_flag(&spec->fcol[i]))
 			{
-				const int k = spec->fcol[i].attno - SIFT_V6_XFLAG_VATT;
+				const int k = spec->fcol[i].attno - SIFT_AGG_XFLAG_VATT;
 
 				u->flag_where[k] = u->where_flags = true;
 				u->wvecs[i]    = &u->flagv[k];
@@ -490,8 +490,8 @@ static void
 source_input(UnRun *u, Relation heap, Relation index)
 {
 	const SiftSrcLayout *lay = sift_v1_reader_of(u->spec->is_table)->layout(u->spec->is_table ? heap : index);
-	SiftVecType type[SIFT_V6_XELEM_COLS];
-	int			leaf[SIFT_V6_XELEM_COLS];
+	SiftVecType type[SIFT_AGG_XELEM_COLS];
+	int			leaf[SIFT_AGG_XELEM_COLS];
 
 	if (u->spec->is_table)
 		sift_v6_input_init_table(&u->in, heap);

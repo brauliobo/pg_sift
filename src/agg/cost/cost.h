@@ -6,8 +6,8 @@
  * of those granules, and the price is that of the aggregate scan of a sift_col (agg/cost/model.h), with the open of the table before the first row. The rows its store keeps as rows
  * (SiftStoreStats.row_frac: the write buffers of Format 1) have no zones: each is decoded and vetted whatever the quals leave.
  */
-#ifndef SIFT_AGG_V6_COST_H
-#define SIFT_AGG_V6_COST_H
+#ifndef SIFT_AGG_COST_COST_H
+#define SIFT_AGG_COST_COST_H
 
 #include "postgres.h"
 
@@ -40,4 +40,4 @@ extern int	sift_v6_spec_ncols_read(const SiftV6Spec *spec);
 /* The selectivity of conditions a scan prices: the planner's own for a RestrictInfo it estimated, the scan's own estimate for any other (qual_selectivity_estimated counts those) */
 extern Selectivity sift_v6_quals_sel(PlannerInfo *root, List *quals, int var_relid);
 
-#endif							/* SIFT_AGG_V6_COST_H */
+#endif							/* SIFT_AGG_COST_COST_H */

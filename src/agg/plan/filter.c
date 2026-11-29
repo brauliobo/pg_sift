@@ -204,7 +204,7 @@ derived_qual(V6Plan *p, Expr *e)
 		return NULL;
 	while (i < p->spec.nfcols && !sift_v6_col_same(&p->spec.fcol[i], &col))
 		i++;
-	if (i == p->spec.nfcols && p->spec.nfcols == SIFT_V6_MAX_FCOLS)
+	if (i == p->spec.nfcols && p->spec.nfcols == SIFT_AGG_MAX_FCOLS)
 		return NULL;
 	p->spec.fcol[i] = col;
 	p->spec.nfcols = Max(p->spec.nfcols, i + 1);

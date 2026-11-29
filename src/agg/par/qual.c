@@ -108,7 +108,7 @@ int_clause(Node *clause, const int *first, ParShape *sh)
 		r = t;
 		swapped = true;
 	}
-	if (l == NULL || r == NULL || !IsA(l, Var) || !IsA(r, Const) || ((const Var *) l)->varno != SIFT_V6_BQ_RELID || ((const Var *) l)->varattno <= 0 || ((const Const *) r)->constisnull)
+	if (l == NULL || r == NULL || !IsA(l, Var) || !IsA(r, Const) || ((const Var *) l)->varno != SIFT_AGG_BQ_RELID || ((const Var *) l)->varattno <= 0 || ((const Const *) r)->constisnull)
 		return false;
 	if (!(is_int_type(((const Var *) l)->vartype) || is_time_type(((const Var *) l)->vartype)) || !op_of(name, &cmp) ||
 		!int_qual((const Var *) l, (const Const *) r, swapped ? commuted(cmp) : cmp, q))
@@ -124,7 +124,7 @@ one_qual(Node *clause, const int *first, ParShape *sh)
 	ParQual    *q = &sh->q[sh->nq];
 	const Var  *v;
 
-	if (!sift_text_qual_of(clause, SIFT_V6_BQ_RELID, &q->text, &v))
+	if (!sift_text_qual_of(clause, SIFT_AGG_BQ_RELID, &q->text, &v))
 		return int_clause(clause, first, sh);
 	q->kind = PQK_TEXT;
 	q->at = par_add_leaf(sh, first != NULL ? first[v->varattno] : 0, true);

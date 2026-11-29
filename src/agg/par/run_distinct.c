@@ -277,8 +277,8 @@ distinct_emit(void *arg, const SiftParDistinctRow *row)
 {
 	SiftV6ParScan *p = arg;
 	const SiftV6Spec *sp = p->spec;
-	int64		key[SIFT_V6_MAX_KEYS] = {0};
-	SiftV6StrIn str[SIFT_V6_MAX_KEYS] = {{0}};
+	int64		key[SIFT_AGG_MAX_KEYS] = {0};
+	SiftV6StrIn str[SIFT_AGG_MAX_KEYS] = {{0}};
 	SiftV6AccIn acc[AGGS_MAX] = {{0}};
 	int			word = 0,
 				m = 0,

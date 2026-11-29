@@ -45,7 +45,7 @@ fcol_index(Build *b, const Var *v)
 	for (int i = 0; i < *b->nfcols; i++)
 		if (b->fcol[i].derive == 0 && b->fcol[i].attno == v->varattno)
 			return i;
-	if (!b->add || *b->nfcols == SIFT_V6_MAX_FCOLS)
+	if (!b->add || *b->nfcols == SIFT_AGG_MAX_FCOLS)
 		return -1;
 	b->fcol[*b->nfcols] = sift_v6_vatt_is_json(v->varattno) ? sift_v6_vatt_col(v->varattno, v->varattno, v->vartype, 0) : sift_v6_elem_vatt_col(v->varattno, v->vartype);
 	if (v->vartype == NUMERICOID)
@@ -525,7 +525,7 @@ sift_v6_clause_make_params(MemoryContext cx, const List *quals, SiftV6Spec *spec
 bool
 sift_v6_clause_bind(MemoryContext cx, const List *quals, const SiftV6Spec *spec, SiftClause *out)
 {
-	SiftV6Col	fcol[SIFT_V6_MAX_FCOLS];
+	SiftV6Col	fcol[SIFT_AGG_MAX_FCOLS];
 	int			nfcols = spec->nfcols;
 	Build		b = {.cx = cx,.fcol = fcol,.nfcols = &nfcols,.add = false};
 

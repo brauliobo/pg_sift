@@ -6,8 +6,8 @@
  * as scaled integers aside, interval, money, bytea, arrays, ...), or a result of a PostgreSQL expression of such a type, is a SVEC_DATUM; so is nothing else. The Datums of a vector are valid for the
  * batch that made them: the memory they point into is the one of the batch (the per-tuple memory of v6_pg_expr.h), reset once for the next one.
  */
-#ifndef SIFT_AGG_V6_DATUM_H
-#define SIFT_AGG_V6_DATUM_H
+#ifndef SIFT_AGG_DATUM_H
+#define SIFT_AGG_DATUM_H
 
 #include "postgres.h"
 
@@ -85,4 +85,4 @@ extern int64 sift_v6_genkeys_get(SiftV6GenKeys *g, int k, const char **p);
 extern void sift_v6_genkeys_reset(SiftV6GenKeys *g);
 extern void sift_v6_genkeys_free(SiftV6GenKeys *g);
 
-#endif							/* SIFT_AGG_V6_DATUM_H */
+#endif							/* SIFT_AGG_DATUM_H */

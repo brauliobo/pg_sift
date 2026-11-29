@@ -4,6 +4,13 @@ CREATE EXTENSION pg_sift_test;
 SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_limits() ORDER BY id;
          id          |              macro              |        dflt         | unchanged | hooked 
 ---------------------+---------------------------------+---------------------+-----------+--------
+ agg_case_conds      | SIFT_AGG_MAX_CASE               |                   4 | t         | f
+ agg_derived         | SIFT_AGG_MAX_DERIVE             |                  64 | t         | f
+ agg_join_keys       | JOIN_MAX_KEYS                   |                   8 | t         | f
+ agg_lock_k          | SIFT_LOCK_MAX_K                 |                4096 | t         | f
+ agg_text_arms       | SIFT_AGG_TEXT_MAX_ARMS          |                  16 | t         | f
+ agg_topk_items      | SIFT_AGG_MAX_TOPK_ITEMS         |                  12 | t         | f
+ agg_topk_k          | SIFT_TOPK_MAX_K                 |               65536 | t         | f
  any_list_rows       | ANY_LIST_MAX_ROWS               |              100000 | t         | f
  arena_slots         | ARENA_SLOTS                     |                 256 | t         | f
  arith_stack         | SIFT_ARITH_MAX_STACK            |                   8 | t         | f
@@ -26,8 +33,8 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  explicit_groups     | SIFT_PAGG_CUBE_GROUPS           |                4096 | t         | f
  f2_leaves           | SIFT_F2_MAX_COLS                |                1024 | t         | t
  fields              | SIFT_MAX_FIELDS                 |                  14 | t         | f
- first_cols          | SIFT_V6_FIRST_MAX_COLS          |                  32 | t         | f
- float_sum_rows      | V6FSUM_MAX_ROWS                 |        137438953472 | t         | f
+ first_cols          | SIFT_AGG_FIRST_MAX_COLS         |                  32 | t         | f
+ float_sum_rows      | SIFT_AGG_FSUM_MAX_ROWS          |        137438953472 | t         | f
  gcache_blocks       | SIFT_F2_GCACHE_MAX_BLOCKS       |                 256 | t         | f
  gcache_frames       | SIFT_F2_GCACHE_MAX_FRAMES       |                 512 | t         | f
  gcache_granules     | SIFT_F2_GCACHE_MAX_GRANULES     |                  64 | t         | f
@@ -101,8 +108,8 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  shred_text          | SIFT_SHRED_MAX_TEXT             |             1048576 | t         | f
  skip_pending        | GORD_PEND_MAX                   |             1048576 | t         | t
  star_join_parts     | STAR_MAX_PARTS                  |               65536 | t         | f
- stream_aggs         | SIFT_V6_STREAM_MAX_AGGS         |                  16 | t         | f
- stream_filters      | SIFT_V6_STREAM_MAX_FILTERS      |                   4 | t         | f
+ stream_aggs         | SIFT_AGG_STREAM_MAX_AGGS        |                  16 | t         | f
+ stream_filters      | SIFT_AGG_STREAM_MAX_FILTERS     |                   4 | t         | f
  string_bytes        | SIFT_COL_MAX_VALUE              |          1073741823 | t         | t
  super_fan_max       | SIFT_SUPER_MAX_FAN              |                 256 | t         | f
  table_vblocks       | -                               |          4294967294 | t         | f
@@ -111,13 +118,6 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  term_tf             | SIFT_MAX_TF                     |                 255 | t         | f
  unit_bytes          | SIFT_COL_UNIT_MAX_BYTES         |          1073741823 | t         | t
  unit_rows           | SIFT_COL_UNIT_MAX_ROWS          |               74496 | t         | f
- v6_case_conds       | SIFT_V6_MAX_CASE                |                   4 | t         | f
- v6_derived          | SIFT_V6_MAX_DERIVE              |                  64 | t         | f
- v6_join_keys        | JOIN_MAX_KEYS                   |                   8 | t         | f
- v6_lock_k           | SIFT_LOCK_MAX_K                 |                4096 | t         | f
- v6_text_arms        | SIFT_V6_TEXT_MAX_ARMS           |                  16 | t         | f
- v6_topk_items       | SIFT_V6_MAX_TOPK_ITEMS          |                  12 | t         | f
- v6_topk_k           | SIFT_TOPK_MAX_K                 |               65536 | t         | f
  vexpr_args          | SIFT_VEXPR_MAX_ARGS             |                  17 | t         | f
  vexpr_masks         | SIFT_VEXPR_MAX_MASKS            |                  16 | t         | f
  vexpr_ops           | SIFT_VEXPR_MAX_OPS              |                  64 | t         | f

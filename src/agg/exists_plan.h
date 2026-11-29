@@ -6,8 +6,8 @@
  * PostgreSQL keeps the EXISTS as a correlated sub-plan filter of the join of the relations its arguments name (it has no equality to make a semi join of); the sub-select is read from the
  * planner it was planned under. Its relations take new numbers in the range table of the statement, after those it has.
  */
-#ifndef SIFT_AGG_V6_EXISTS_PLAN_H
-#define SIFT_AGG_V6_EXISTS_PLAN_H
+#ifndef SIFT_AGG_EXISTS_PLAN_H
+#define SIFT_AGG_EXISTS_PLAN_H
 
 #include "postgres.h"
 
@@ -42,4 +42,4 @@ extern const Const *sift_v6_exists_split_else(const SiftV6ExistsSplit *sx);
  * is probed by the row once it passed (agg/pipe.h): it may repeat a key */
 extern bool sift_v6_exists_main_unique(PlannerInfo *root, const SiftV6JoinShape *sh);
 
-#endif							/* SIFT_AGG_V6_EXISTS_PLAN_H */
+#endif							/* SIFT_AGG_EXISTS_PLAN_H */

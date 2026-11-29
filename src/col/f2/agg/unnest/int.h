@@ -1,8 +1,8 @@
 /*
  * col/f2/agg/unnest/int.h - the state of one pass of the aggregate scan of a LATERAL unnest (f2_v6_unnest_run.c), shared with the emission of its pairs (f2_v6_unnest_emit.c).
  */
-#ifndef SIFT_COL_F2_V6_UNNEST_INT_H
-#define SIFT_COL_F2_V6_UNNEST_INT_H
+#ifndef SIFT_COL_F2_AGG_UNNEST_INT_H
+#define SIFT_COL_F2_AGG_UNNEST_INT_H
 
 #include "postgres.h"
 
@@ -41,10 +41,10 @@
 #include "core/errctx.h"
 
 
-#define OUT_SLOTS	(SIFT_F2_PULL_MAX_COLS + SIFT_V6_XELEM_COLS + SIFT_V6_MAX_DERIVE + 1 + SIFT_V6_XTESTS)
+#define OUT_SLOTS	(SIFT_F2_PULL_MAX_COLS + SIFT_AGG_XELEM_COLS + SIFT_AGG_MAX_DERIVE + 1 + SIFT_AGG_XTESTS)
 #define MONTH_BITS	12
 
-StaticAssertDecl(SIFT_V6_XELEM_COLS <= SIFT_F2_PULL_MAX_CHILD, "an element column is a child leaf of the pull");
+StaticAssertDecl(SIFT_AGG_XELEM_COLS <= SIFT_F2_PULL_MAX_CHILD, "an element column is a child leaf of the pull");
 
 typedef struct UnCol
 {
@@ -78,8 +78,8 @@ typedef struct UnMap
 typedef struct UnArith
 {
 	int			nin;
-	int			in[SIFT_V6_MAX_CASE + 1];
-	bool		f64[SIFT_V6_MAX_CASE + 1];
+	int			in[SIFT_AGG_MAX_CASE + 1];
+	bool		f64[SIFT_AGG_MAX_CASE + 1];
 } UnArith;
 
 /* An array of the rows whose elements the run reads (a stream of SiftV6Ext): the element columns of the pull, and how a row read from the heap is taken apart */
@@ -87,8 +87,8 @@ typedef struct UnStream
 {
 	const SiftV6XElem *el;
 	int			nchild;			/* the element columns of the pull and how each is decoded */
-	SiftVecType ctype[SIFT_V6_XELEM_COLS];
-	SiftVecType etype[SIFT_V6_XELEM_COLS];	/* the columns of the element as the pairs and the tests read them */
+	SiftVecType ctype[SIFT_AGG_XELEM_COLS];
+	SiftVecType etype[SIFT_AGG_XELEM_COLS];	/* the columns of the element as the pairs and the tests read them */
 	AttrNumber	heap_att;		/* the array column of the table */
 	ExprState  *arr;			/* the array of a row of the heap when it is an expression (SiftV6Ext.elem_array), else NULL: the column heap_att */
 	int16		typlen;
@@ -119,15 +119,15 @@ typedef struct UnRun
 	int			ncols;
 	UnCol		cols[SIFT_F2_PULL_MAX_COLS];
 	int			nmasks;			/* the columns that are key-presence masks (UnCol.mask) */
-	UnArith		arith[SIFT_V6_MAX_DERIVE];
-	SiftV6PgExpr *pg[SIFT_V6_MAX_DERIVE];	/* an SVD_PG_EXPR derivation: its evaluator, the vector of the pairs each of its inputs is, and its result */
-	int			pgslot[SIFT_V6_MAX_DERIVE][SIFT_V6_MAX_COLS];
-	SiftVxOut	pgout[SIFT_V6_MAX_DERIVE];
+	UnArith		arith[SIFT_AGG_MAX_DERIVE];
+	SiftV6PgExpr *pg[SIFT_AGG_MAX_DERIVE];	/* an SVD_PG_EXPR derivation: its evaluator, the vector of the pairs each of its inputs is, and its result */
+	int			pgslot[SIFT_AGG_MAX_DERIVE][SIFT_AGG_MAX_COLS];
+	SiftVxOut	pgout[SIFT_AGG_MAX_DERIVE];
 	int			nel;			/* the columns of the element of the pairs (stream 0) */
 	int			row_slot;		/* the slot of the number of the row of each pair, for an EXISTS over the elements (-1: none) */
-	bool		eused[SIFT_V6_XELEM_COLS];	/* the statement reads the column; the others are read for the values their leaf cannot hold */
+	bool		eused[SIFT_AGG_XELEM_COLS];	/* the statement reads the column; the others are read for the values their leaf cannot hold */
 	int			nst;
-	UnStream	st[SIFT_V6_XSTREAMS];	/* st[0]: the array of the pairs, or the first one the tests read */
+	UnStream	st[SIFT_AGG_XSTREAMS];	/* st[0]: the array of the pairs, or the first one the tests read */
 	int			nmaps;
 	UnMap		map[SIFT_F2_PULL_MAX_GROUPS];
 	EState	   *estate;			/* the quals of the table as a row of the heap is tested with them */
@@ -143,24 +143,24 @@ typedef struct UnRun
 	SiftV6ElemEval *eev;		/* the quals of the element of a lateral unnest */
 	SiftV6Bq   *bq;				/* the quals of the table no scan key says (SiftV6Spec.vqual), NULL: none */
 	int			nbq;
-	int			bqcol[SIFT_V6_MAX_COLS];	/* the column of the batch each input of bq is */
-	SiftVec		bqv[SIFT_V6_MAX_COLS];
+	int			bqcol[SIFT_AGG_MAX_COLS];	/* the column of the batch each input of bq is */
+	SiftVec		bqv[SIFT_AGG_MAX_COLS];
 	SiftV6RowTests *tests;		/* the tests of the elements of a row (SiftV6Ext.test), NULL without any */
 	int			ntests;
-	int			outer_slot[SIFT_V6_XTESTS * SIFT_V6_XCMPS];	/* the column of the batch each comparison of a test is with */
-	AttrNumber	outer_att[SIFT_V6_XTESTS * SIFT_V6_XCMPS];	/* and its column of the heap */
-	int			doc_slot[SIFT_V6_XTESTS];	/* the column of the batch that is the presence of the document of a test (SiftV6XTest.doc_leaf), -1: none */
-	ExprState  *heap_test[SIFT_V6_XTESTS];	/* a jsonpath test: the call a row the leaves cannot hold is decided by */
-	bool		flag_used[SIFT_V6_XTESTS];	/* a FILTER of the statement reads the flag of the test */
-	uint64	   *flag_valid[SIFT_V6_XTESTS];
-	int64	   *flag_data[SIFT_V6_XTESTS];
-	SiftVec		flagv[SIFT_V6_XTESTS];	/* the flag of each row of the batch */
+	int			outer_slot[SIFT_AGG_XTESTS * SIFT_AGG_XCMPS];	/* the column of the batch each comparison of a test is with */
+	AttrNumber	outer_att[SIFT_AGG_XTESTS * SIFT_AGG_XCMPS];	/* and its column of the heap */
+	int			doc_slot[SIFT_AGG_XTESTS];	/* the column of the batch that is the presence of the document of a test (SiftV6XTest.doc_leaf), -1: none */
+	ExprState  *heap_test[SIFT_AGG_XTESTS];	/* a jsonpath test: the call a row the leaves cannot hold is decided by */
+	bool		flag_used[SIFT_AGG_XTESTS];	/* a FILTER of the statement reads the flag of the test */
+	uint64	   *flag_valid[SIFT_AGG_XTESTS];
+	int64	   *flag_data[SIFT_AGG_XTESTS];
+	SiftVec		flagv[SIFT_AGG_XTESTS];	/* the flag of each row of the batch */
 	uint64		held[SIFT_VEC_WORDS];	/* the rows of the batch the tests are decided for (those the layout holds) */
 	uint64		failed[SIFT_VEC_WORDS];	/* of those, the ones that fail a test the statement keeps its rows by */
 	uint64		raised[SIFT_VEC_WORDS];	/* the rows of the batch a cast of whose columns raises */
 	uint64		heap[SIFT_VEC_WORDS];	/* the rows of the batch read from the heap: those whose array the index cannot hold, and the raised */
-	uint64		yes[SIFT_V6_XTESTS][SIFT_VEC_WORDS];
-	uint64		known[SIFT_V6_XTESTS][SIFT_VEC_WORDS];
+	uint64		yes[SIFT_AGG_XTESTS][SIFT_VEC_WORDS];
+	uint64		known[SIFT_AGG_XTESTS][SIFT_VEC_WORDS];
 	SiftVec	   *out[OUT_SLOTS];
 	uint64	   *out_valid[OUT_SLOTS];
 	void	   *out_data[OUT_SLOTS];
@@ -244,4 +244,4 @@ extern void sift_f2_unnest_elem_preds(UnRun *u, const UnLeaves *r, SiftV6StarRun
 /* the pull of the run ends, its granules read and pruned counted (run.c) */
 extern void sift_f2_unnest_pull_end(UnRun *u);
 
-#endif							/* SIFT_COL_F2_V6_UNNEST_INT_H */
+#endif							/* SIFT_COL_F2_AGG_UNNEST_INT_H */

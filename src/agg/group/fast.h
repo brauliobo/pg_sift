@@ -7,8 +7,8 @@
  *   - the minimum and the maximum of a text column (Q21, Q22, Q28) are one accumulator of the state of a group: the first 8 bytes of the string (big endian, so one compare of 64 bits orders two
  *     strings that differ in them) and the string, kept in a slab the groups share.
  */
-#ifndef SIFT_AGG_V6_GROUP_FAST_H
-#define SIFT_AGG_V6_GROUP_FAST_H
+#ifndef SIFT_AGG_GROUP_FAST_H
+#define SIFT_AGG_GROUP_FAST_H
 
 #include "postgres.h"
 
@@ -122,4 +122,4 @@ extern void sift_strmm_offer(SiftStrSlab *sl, SiftStrMM *a, bool is_min, const u
 /* The state s into d (s keeps its string, which d may point to) */
 extern void sift_strmm_merge(SiftStrMM *d, const SiftStrMM *s, bool is_min);
 
-#endif							/* SIFT_AGG_V6_GROUP_FAST_H */
+#endif							/* SIFT_AGG_GROUP_FAST_H */

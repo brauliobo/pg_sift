@@ -44,7 +44,7 @@ sift_v6_split_quals(MemoryContext cx, PlannerInfo *root, const List *quals, Inde
 		{
 			Node	   *batch = copyObject(clause);
 
-			ChangeVarNodes(batch, relid, SIFT_V6_BQ_RELID, 0);
+			ChangeVarNodes(batch, relid, SIFT_AGG_BQ_RELID, 0);
 			if (root != NULL && !sift_v6_bq_plan_ok(root, in, (Expr *) batch))
 				return false;
 			out->text = lappend(out->text, batch);
@@ -74,7 +74,7 @@ typedef struct QualSource
 	SiftV6Source *inner;
 	SiftV6Bq   *bq;
 	SiftV6Input in;
-	SiftVec		held[SIFT_V6_MAX_COLS];
+	SiftVec		held[SIFT_AGG_MAX_COLS];
 	SiftBatchSel *sel;
 	uint64		mask[SIFT_VEC_WORDS];
 } QualSource;

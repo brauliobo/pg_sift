@@ -6,8 +6,8 @@
  * the planner allows only for a collation whose equality is the bytes'. A pred holds its constant in the form of the column it is for (the integer of an int2, int4, int8, date, timestamp or boolean
  * column, a double, the bytes of a string): the planner has already refused a constant of a type whose comparison with the column is not that.
  */
-#ifndef SIFT_AGG_V6_FILTER_EVAL_H
-#define SIFT_AGG_V6_FILTER_EVAL_H
+#ifndef SIFT_AGG_FILTER_EVAL_H
+#define SIFT_AGG_FILTER_EVAL_H
 
 #include "core/host.h"
 
@@ -76,4 +76,4 @@ extern void sift_pred_eval(const SiftPred *p, const SiftVec *v, uint32 n_raw, ui
 /* The comparison of PostgreSQL's float8: NaN above every number and equal to NaN */
 extern int sift_f8_cmp(double a, double b);
 
-#endif							/* SIFT_AGG_V6_FILTER_EVAL_H */
+#endif							/* SIFT_AGG_FILTER_EVAL_H */

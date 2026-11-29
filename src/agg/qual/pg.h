@@ -2,10 +2,10 @@
  * agg/qual/pg.h - SiftV6PgQual: the quals of the scan (SiftV6Spec.vqual) that no scan key says and the machine of agg/vexpr/vexpr.h does not run: LIKE, ILIKE and ~ of any pattern, IS DISTINCT FROM, = ANY and
  * <> ALL, CASE, a SQL or PL function, an arbitrary operator, a stable function (date_trunc of a timestamptz, to_char) - any Boolean expression over the columns the scan decodes, evaluated by
  * PostgreSQL's executor (v6_pg_expr.h) for the rows of a batch that the zone maps, the scan keys and the native predicates have left. An unknown is not a pass, as for a filter.
- * The clauses are over the columns of the relation as Vars of varno SIFT_V6_BQ_RELID (v6_bqual.h).
+ * The clauses are over the columns of the relation as Vars of varno SIFT_AGG_BQ_RELID (v6_bqual.h).
  */
-#ifndef SIFT_AGG_V6_PG_QUAL_H
-#define SIFT_AGG_V6_PG_QUAL_H
+#ifndef SIFT_AGG_QUAL_PG_H
+#define SIFT_AGG_QUAL_PG_H
 
 #include "postgres.h"
 
@@ -26,4 +26,4 @@ extern SiftV6PgQual *sift_v6_pgqual_open(MemoryContext cx, const List *quals, Si
 /* The rows of bs that the quals pass (an active row only): its mask, n_active and all_active are set; src[slot] is the vector of input column slot */
 extern void sift_v6_pgqual_filter(SiftV6PgQual *q, SiftBatchSel *bs, const SiftVec *const *src);
 
-#endif							/* SIFT_AGG_V6_PG_QUAL_H */
+#endif							/* SIFT_AGG_QUAL_PG_H */

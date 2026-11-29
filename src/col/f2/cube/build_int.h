@@ -2,8 +2,8 @@
  * col/f2/cube/build_int.h - what build.c (the granules, the nodes) and evict.c (the budget: evict open nodes, spill month cubes) of the summary
  * build share: the accumulators of a key and the state of one build.
  */
-#ifndef SIFT_COL_SCOPE_V6_BUILD_INT_H
-#define SIFT_COL_SCOPE_V6_BUILD_INT_H
+#ifndef SIFT_COL_SCOPE_BUILD_INT_H
+#define SIFT_COL_SCOPE_BUILD_INT_H
 
 #include "storage/buffile.h"
 
@@ -115,4 +115,4 @@ extern void sift_sbld_unspill(SiftScopeBuild *b, KeyAcc *k);
 /* Brings the accumulators back under the budget: flushes open nodes, then spills month cubes */
 extern void sift_sbld_evict_if_over(SiftScopeBuild *b);
 
-#endif							/* SIFT_COL_SCOPE_V6_BUILD_INT_H */
+#endif							/* SIFT_COL_SCOPE_BUILD_INT_H */

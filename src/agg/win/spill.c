@@ -48,7 +48,7 @@ struct SiftWinSpill
 	TupleTableSlot *in;
 	TupleTableSlot *out;
 	int64		seq;
-	size_t		esz[SIFT_V6_MAX_COLS];
+	size_t		esz[SIFT_AGG_MAX_COLS];
 	bool		have_prev;
 	int16		prev_code[SIFT_WIN_MAX_KEYS];
 	Datum		prev_val[SIFT_WIN_MAX_KEYS];

@@ -152,7 +152,7 @@ compile_distinct_row(V6Plan *p, const RowExpr *row, SiftV6Agg *g)
 {
 	int			n = 0;
 
-	if (row->args == NIL || list_length(row->args) > SIFT_V6_MAX_DCOLS)
+	if (row->args == NIL || list_length(row->args) > SIFT_AGG_MAX_DCOLS)
 		return false;
 	foreach_ptr(Expr, e, row->args)
 	{
@@ -225,7 +225,7 @@ sift_v6_compile_agg_native(V6Plan *p, Aggref *agg)
 			(sift_v6_col_class(&g.arg) == SV6C_DATUM && !(g.kind == SV6_COUNT_DISTINCT && sift_dkey_datum_type(g.arg.typid))))
 			return false;
 		if (sift_v6_class(g.arg.typid) == SV6C_NONE)
-			g.arg.scale = SIFT_V6_SCALE_DATUM;
+			g.arg.scale = SIFT_AGG_SCALE_DATUM;
 		if (g.arg.derive > 0 && p->spec.derive[g.arg.derive - 1].kind == SVD_PG_EXPR && g.kind >= SV6_STDDEV_POP && g.kind <= SV6_VAR_SAMP)
 			return false;
 		if (g.arg.derive > 0 && p->spec.derive[g.arg.derive - 1].kind == SVD_NUM_EXPR && g.kind != SV6_SUM && g.kind != SV6_AVG && g.kind != SV6_COUNT)
@@ -297,7 +297,7 @@ compile_grouping(V6Plan *p, GroupingFunc *gf)
 	SiftV6Func	f = {.nargs = list_length(gf->refs)};
 	int			i = 0;
 
-	if (f.nargs > SIFT_V6_MAX_KEYS || gf->agglevelsup != 0)
+	if (f.nargs > SIFT_AGG_MAX_KEYS || gf->agglevelsup != 0)
 		return false;
 	foreach_int(ref, gf->refs)
 	{
@@ -503,7 +503,7 @@ compile_keys(V6Plan *p, List *group_exprs)
 		if ((IsA(e, Const) && !((Const *) e)->constisnull && !sets) || affine_key(p, e))
 			continue;
 		ok = sift_v6_placeholder_key(p, (Node *) e, (Node **) &e, &p->unmatched_null) &&
-			((IsA(e, Const) && sets) || (p->spec.nkeys < SIFT_V6_MAX_KEYS && compile_key(p, e, k)));
+			((IsA(e, Const) && sets) || (p->spec.nkeys < SIFT_AGG_MAX_KEYS && compile_key(p, e, k)));
 		p->unmatched_null = false;
 		if (!ok)
 			return agg_refused_at(p, AGG_REFUSE_KEY, (Node *) e);
@@ -513,7 +513,7 @@ compile_keys(V6Plan *p, List *group_exprs)
 	}
 	nconst = sift_v6_const_keys_number(p, list_length(group_exprs));
 	p->spec.constant_groups = p->spec.nkeys == 0 && p->root->parse->groupClause != NIL && !sets;
-	if (p->spec.nkeys + nconst <= SIFT_V6_MAX_KEYS && (p->spec.nkeys > 0 || p->spec.constant_groups || group_exprs == NIL || nconst > 0))
+	if (p->spec.nkeys + nconst <= SIFT_AGG_MAX_KEYS && (p->spec.nkeys > 0 || p->spec.constant_groups || group_exprs == NIL || nconst > 0))
 		return true;
 	return agg_refused_at(p, AGG_REFUSE_KEY, NULL);
 }

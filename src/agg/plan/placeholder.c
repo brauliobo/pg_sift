@@ -263,7 +263,7 @@ kept_by(Contents *c, Index oj)
 {
 	NullTest   *t = makeNode(NullTest);
 
-	t->arg = oj == c->oj ? (Expr *) makeVar(c->p->elem_rel->relid, SIFT_V6_ELEM_PRESENT, INT8OID, -1, InvalidOid, 0) : fact_present(c->p, oj);
+	t->arg = oj == c->oj ? (Expr *) makeVar(c->p->elem_rel->relid, SIFT_AGG_ELEM_PRESENT, INT8OID, -1, InvalidOid, 0) : fact_present(c->p, oj);
 	t->nulltesttype = IS_NOT_NULL;
 	t->location = -1;
 	return t->arg != NULL ? (Node *) t : NULL;

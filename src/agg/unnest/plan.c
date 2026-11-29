@@ -176,14 +176,14 @@ is_untyped(const SiftV6Col *col)
 
 	if (col->src != SV6SRC_ATTR || col->derive != 0 || sift_v6_col_is_flag(col))
 		return false;
-	return is_type_tag(&c) || (c.attno >= SIFT_V6_JLEAF_VATT && c.jleaf == 0) || cls == SV6C_DATUM || cls == SV6C_NONE;
+	return is_type_tag(&c) || (c.attno >= SIFT_AGG_JLEAF_VATT && c.jleaf == 0) || cls == SV6C_DATUM || cls == SV6C_NONE;
 }
 
 /* a numeric of the table the scan reads as datums: the batches of an unnest hold a numeric as its scaled integer (sift_v6_unnest_class) */
 static bool
 is_datum_numeric(const SiftV6Col *c)
 {
-	return c->src == SV6SRC_ATTR && c->typid == NUMERICOID && c->scale == SIFT_V6_SCALE_DATUM;
+	return c->src == SV6SRC_ATTR && c->typid == NUMERICOID && c->scale == SIFT_AGG_SCALE_DATUM;
 }
 
 /* a whole array of the table: the batches of an unnest hold its elements, no vector of the array */

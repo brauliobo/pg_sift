@@ -8,8 +8,8 @@
  *
  * The node is described by its plan (the window clause, the keys, the function nodes): sift_v6_window_spec makes the engine's spec from it, when the plan is made and again when the node starts.
  */
-#ifndef SIFT_AGG_V6_WINDOW_H
-#define SIFT_AGG_V6_WINDOW_H
+#ifndef SIFT_AGG_WIN_WINDOW_H
+#define SIFT_AGG_WIN_WINDOW_H
 
 #include "postgres.h"
 
@@ -80,4 +80,4 @@ extern bool sift_v6_window_step(SiftV6WindowRun *r);
 extern const SiftWinStats *sift_v6_window_stats(const SiftV6WindowRun *r);
 extern void sift_v6_window_close(SiftV6WindowRun *r);
 
-#endif							/* SIFT_AGG_V6_WINDOW_H */
+#endif							/* SIFT_AGG_WIN_WINDOW_H */

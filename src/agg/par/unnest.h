@@ -8,8 +8,8 @@
  * whose end is the words of agg/par/wordsink.h; it knows nothing of the server. A slot a thread cannot fold exactly (a NULL in a counted or summed column, more pairs than its sink holds) is the leader's: it
  * expands the same slot into the pipe of the statement.
  */
-#ifndef SIFT_AGG_V6_PAR_UNNEST_H
-#define SIFT_AGG_V6_PAR_UNNEST_H
+#ifndef SIFT_AGG_PAR_UNNEST_H
+#define SIFT_AGG_PAR_UNNEST_H
 
 #include "postgres.h"
 
@@ -59,4 +59,4 @@ extern SiftParUnnest *sift_par_unnest_new(MemoryContext cx, const SiftParWordSha
 /* Thread `worker`: the words of the pairs of the slot, valid until its next call; SIFT_ERR_SERIAL, SIFT_ERR_ARENA_FULL leave the slot to the leader */
 extern bool sift_par_unnest_batch(SiftParUnnest *un, int worker, const SiftUnSlot *sl, SiftErr *err, SiftParGroupBatch *out);
 
-#endif							/* SIFT_AGG_V6_PAR_UNNEST_H */
+#endif							/* SIFT_AGG_PAR_UNNEST_H */

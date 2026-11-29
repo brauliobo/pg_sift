@@ -2,8 +2,8 @@
  * agg/par/pg.h - the parallel Sift Aggregate as a node of the executor: what the node keeps (SiftV6ParNode), the five callbacks of a parallel custom scan it implements (v6_par_node.c), the engine
  * over the groups (v6_par_group.c) and the paths the planner adds (v6_par_path.c).
  */
-#ifndef SIFT_AGG_V6_PAR_PG_H
-#define SIFT_AGG_V6_PAR_PG_H
+#ifndef SIFT_AGG_PAR_PG_H
+#define SIFT_AGG_PAR_PG_H
 
 #include "postgres.h"
 
@@ -67,4 +67,4 @@ extern const char *sift_v6_par_rows_serial_why(PlannerInfo *root, const RelOptIn
 extern double sift_v6_granule_rows(PlannerInfo *root, RelOptInfo *rel, const SiftV6Spec *spec, double groups);
 extern void sift_v6_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftV6Spec *spec, double groups, Path *path);
 
-#endif							/* SIFT_AGG_V6_PAR_PG_H */
+#endif							/* SIFT_AGG_PAR_PG_H */

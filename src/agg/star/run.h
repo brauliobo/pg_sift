@@ -6,8 +6,8 @@
  * distinct keys of the class in a last pass, as an anti join (a fact row of a key the class has no row of comes out once) or a semi join; a range join, or one of those with a condition on the
  * pairs, fails naming work_mem.
  */
-#ifndef SIFT_AGG_V6_STAR_RUN_H
-#define SIFT_AGG_V6_STAR_RUN_H
+#ifndef SIFT_AGG_STAR_RUN_H
+#define SIFT_AGG_STAR_RUN_H
 
 #include "postgres.h"
 
@@ -78,4 +78,4 @@ extern uint32 sift_v6_star_key_filters(const SiftV6StarRun *r);
 /* The tables are freed; the next open reads the plans again */
 extern void sift_v6_star_close(SiftV6StarRun *r);
 
-#endif							/* SIFT_AGG_V6_STAR_RUN_H */
+#endif							/* SIFT_AGG_STAR_RUN_H */

@@ -144,7 +144,7 @@ vars_walker(Node *n, VarsCtx *c)
 		foreach_ptr(Var, seen, c->vars)
 			if (seen->varno == v->varno && seen->varattno == v->varattno)
 				return false;
-		if (list_length(c->vars) == SIFT_V6_MAX_COLS)
+		if (list_length(c->vars) == SIFT_AGG_MAX_COLS)
 			c->overflow = true;
 		else
 			c->vars = lappend(c->vars, copyObject(v));
@@ -182,8 +182,8 @@ renumber_mutator(Node *n, RenumberCtx *c)
 		for (int k = 0; k < list_length(c->vars); k++)
 			if (((const Var *) list_nth(c->vars, k))->varno == v->varno && ((const Var *) list_nth(c->vars, k))->varattno == v->varattno)
 			{
-				v->varno = SIFT_V6_PGX_RELID;
-				v->varnosyn = SIFT_V6_PGX_RELID;
+				v->varno = SIFT_AGG_PGX_RELID;
+				v->varnosyn = SIFT_AGG_PGX_RELID;
 				v->varattno = (AttrNumber) (k + 1);
 				v->varattnosyn = v->varattno;
 				v->vartype = getBaseType(v->vartype);	/* the scan hands a column of a domain over as its base type */
@@ -245,10 +245,10 @@ sift_v6_pgexpr_item_at(const SiftV6Spec *s, int at, SiftV6PgItem *out)
 
 	out->expr = linitial(item);
 	out->restype = (Oid) linitial_int(ints);
-	out->nin = (list_length(ints) - 1) / SIFT_V6_PGX_INTS;
+	out->nin = (list_length(ints) - 1) / SIFT_AGG_PGX_INTS;
 	for (int i = 0; i < out->nin; i++)
 	{
-		const int	at = 1 + SIFT_V6_PGX_INTS * i;
+		const int	at = 1 + SIFT_AGG_PGX_INTS * i;
 
 		out->col[i] = (SiftV6Col) {.attno = list_nth_int(ints, at),.typid = (Oid) list_nth_int(ints, at + 1),.scale = list_nth_int(ints, at + 2),
 		.src = (SiftV6Src) list_nth_int(ints, at + 3),.slot = list_nth_int(ints, at + 4)};
@@ -372,7 +372,7 @@ sift_v6_pgexpr_open(MemoryContext cx, PlanState *ps, Expr *e, int nin, const Sif
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	TupleDesc	desc = CreateTemplateTupleDesc(Max(nin, 1));
 
-	Assert(nin <= SIFT_V6_MAX_COLS);
+	Assert(nin <= SIFT_AGG_MAX_COLS);
 	x->cx = cx;
 	x->nin = nin;
 	memcpy(x->in, in, nin * sizeof(SiftV6PgIn));
@@ -392,7 +392,7 @@ sift_v6_pgexpr_open(MemoryContext cx, PlanState *ps, Expr *e, int nin, const Sif
 	{
 		const Var  *col;
 
-		sift_v6_step_open(cx, (const Node *) e, SIFT_V6_PGX_RELID, &x->step, &col);
+		sift_v6_step_open(cx, (const Node *) e, SIFT_AGG_PGX_RELID, &x->step, &col);
 	}
 	MemoryContextSwitchTo(old);
 	return x;
@@ -494,7 +494,7 @@ SiftV6PgExpr *
 sift_v6_pgexpr_bind(MemoryContext cx, const SiftV6Spec *s, const SiftV6Derive *d, SiftV6BqCol col, void *arg, const SiftVec **in)
 {
 	SiftV6PgItem it;
-	SiftV6PgIn	pin[SIFT_V6_MAX_COLS];
+	SiftV6PgIn	pin[SIFT_AGG_MAX_COLS];
 
 	sift_v6_pgexpr_item(s, d, &it);
 	for (int i = 0; i < it.nin; i++)

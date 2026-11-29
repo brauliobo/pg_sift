@@ -21,7 +21,7 @@
 #define SCOPE_COL_KEY		(-1)
 #define SCOPE_COL_MONTH		(-2)
 
-#define SCOPE_COLS_MAX		(2 * SIFT_V6_MAX_KEYS)
+#define SCOPE_COLS_MAX		(2 * SIFT_AGG_MAX_KEYS)
 
 typedef struct ScopeSpec
 {

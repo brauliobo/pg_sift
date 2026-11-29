@@ -37,7 +37,7 @@ typedef struct HybScan
 {
 	const SiftHybridScan *s;
 	SiftV6Input in;
-	HybCol		col[SIFT_V6_MAX_COLS];
+	HybCol		col[SIFT_AGG_MAX_COLS];
 	int			ncols;
 	int			nviews;
 	SiftV6Vexpr quals;
@@ -286,9 +286,9 @@ typedef struct HybFold
 	bool		(*recheck) (void *arg, uint64 key);
 	void	   *recheck_arg;
 	int			ncols;
-	int			leaf[SIFT_V6_MAX_COLS];
-	int			scale[SIFT_V6_MAX_COLS];	/* the digits after the point of the scaled integer a numeric leaf holds */
-	SiftVec		vec[SIFT_V6_MAX_COLS];
+	int			leaf[SIFT_AGG_MAX_COLS];
+	int			scale[SIFT_AGG_MAX_COLS];	/* the digits after the point of the scaled integer a numeric leaf holds */
+	SiftVec		vec[SIFT_AGG_MAX_COLS];
 	int			npub;
 	SiftV6FoldCol *pub;
 } HybFold;
@@ -315,13 +315,13 @@ hybrid_fold_begin(const struct SiftV6Spec *spec, struct SiftV6Group *g, Relation
 	for (int i = 0; i < in->ncols; i++)
 	{
 		const SiftV6InCol *c = &in->col[i];
-		const SiftSrcLeaf *l = c->attno == SIFT_V6_SCORE_ATTNO ? NULL : sift_v1_att_leaf(lay, c->attno);
+		const SiftSrcLeaf *l = c->attno == SIFT_AGG_SCORE_ATTNO ? NULL : sift_v1_att_leaf(lay, c->attno);
 
 		vf->leaf[i] = l != NULL ? l->id : -1;
 		vf->scale[i] = l != NULL ? l->scale : 0;
 		vf->vec[i] = (SiftVec) {.data = MemoryContextAllocAligned(cx, (SIFT_VEC_LEN + 1) * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO),
 			.valid = palloc_aligned(SIFT_VEC_WORDS * sizeof(uint64), SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO),.dense = true,.type = c->type,.typid = c->typid,.scale = c->scale};
-		if (c->attno != SIFT_V6_SCORE_ATTNO)
+		if (c->attno != SIFT_AGG_SCORE_ATTNO)
 		{
 			SIFT_INVARIANT(l != NULL, "the aggregate over the rows of relation %u reads attribute %d, which no leaf of its layout holds", RelationGetRelid(r.rel), c->attno);
 			vf->pub[vf->npub++] = (SiftV6FoldCol) {.attno = c->attno,.leaf = l->id,.cls = sift_v6_class(c->typid),.scale = c->scale};
@@ -401,7 +401,7 @@ fold_slice(HybFold *vf, const uint64 *tid, const uint64 *live, const uint64 *may
 	if (n & 63)
 		mask[n / 64] &= (UINT64CONST(1) << (n & 63)) - 1;
 	for (int i = 0; i < vf->ncols; i++)
-		fill_vec(&vf->vec[i], in->col[i].attno == SIFT_V6_SCORE_ATTNO ? NULL : &cols[vf->leaf[i]], vf->scale[i], score, off, n, in->col[i].attno == SIFT_V6_SCORE_ATTNO);
+		fill_vec(&vf->vec[i], in->col[i].attno == SIFT_AGG_SCORE_ATTNO ? NULL : &cols[vf->leaf[i]], vf->scale[i], score, off, n, in->col[i].attno == SIFT_AGG_SCORE_ATTNO);
 	vf->stats->rows += n;
 	sift_srcfold_batch(vf->f, &b);
 }

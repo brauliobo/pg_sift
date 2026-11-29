@@ -66,9 +66,9 @@ typedef struct WalkPlan
 	List	   *pinned;			/* the condition of pin i of the bound */
 	SiftColZoneTest zone[GORD_ZONE_TESTS];	/* the tests of the conditions the zones of the units make: what a read of the units would take */
 	int			nzone;
-	AttrNumber	att[SIFT_V6_MAX_KEYS];	/* the attribute of the heap of each key */
-	bool		byval[SIFT_V6_MAX_KEYS];
-	int16		typlen[SIFT_V6_MAX_KEYS];
+	AttrNumber	att[SIFT_AGG_MAX_KEYS];	/* the attribute of the heap of each key */
+	bool		byval[SIFT_AGG_MAX_KEYS];
+	int16		typlen[SIFT_AGG_MAX_KEYS];
 	int			nucol;
 	UCol	   *ucol;
 	bool		ukeys;			/* every key after the lead is a column of ucol */
@@ -414,7 +414,7 @@ walk_plan(WalkPlan *p, const SiftV1GWalkShape *sh, Relation heap, Relation index
 	*p = (WalkPlan) {.sh = sh,.ukeys = true,.uquals = true};
 	if (!walk_shape(sh, heap, index, snap, &p->lay, &p->cur))
 		return false;
-	p->ucol = palloc((SIFT_V6_MAX_KEYS + RelationGetNumberOfAttributes(heap)) * sizeof(UCol));
+	p->ucol = palloc((SIFT_AGG_MAX_KEYS + RelationGetNumberOfAttributes(heap)) * sizeof(UCol));
 	for (int i = 0; i < sh->nkeys; i++)
 	{
 		const SiftV6Col *k = &sh->key[i];
@@ -621,8 +621,8 @@ group_close(const WalkPlan *p, SiftV1GOrd *g, TieGroup *gr, SiftV1GWinners *w)
 	uint8	   *ust = NULL;
 	const uint32 m = units ? group_values(p, g, gr, &uv, &ust) : 0;
 	uint32		k = 0;
-	Datum		val[SIFT_V6_MAX_KEYS];
-	bool		nul[SIFT_V6_MAX_KEYS];
+	Datum		val[SIFT_AGG_MAX_KEYS];
+	bool		nul[SIFT_AGG_MAX_KEYS];
 
 	for (uint32 i = 0; i < gr->n; i++)
 	{

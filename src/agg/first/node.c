@@ -59,7 +59,7 @@ first_keys(const Query *q, const PathTarget *t, SiftV6FirstKeys *k)
 	Oid			lhs,
 				rhs;
 
-	if (nd > SIFT_V6_FIRST_MAX_COLS || list_length(q->sortClause) > SIFT_V6_FIRST_MAX_COLS)
+	if (nd > SIFT_AGG_FIRST_MAX_COLS || list_length(q->sortClause) > SIFT_AGG_FIRST_MAX_COLS)
 		return false;
 	foreach_node(SortGroupClause, sgc, q->distinctClause)
 	{
@@ -78,7 +78,7 @@ first_keys(const Query *q, const PathTarget *t, SiftV6FirstKeys *k)
 	}
 	foreach_node(SortGroupClause, sgc, q->sortClause)
 	{
-		if (k->nsort == SIFT_V6_FIRST_MAX_COLS || !first_col(t, sgc, &k->sort_att[k->nsort], &k->sort_coll[k->nsort]))
+		if (k->nsort == SIFT_AGG_FIRST_MAX_COLS || !first_col(t, sgc, &k->sort_att[k->nsort], &k->sort_coll[k->nsort]))
 			return false;
 		k->sort_op[k->nsort] = sgc->sortop;
 		k->sort_nulls_first[k->nsort++] = sgc->nulls_first;

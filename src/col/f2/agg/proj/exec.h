@@ -3,8 +3,8 @@
  * under the statement's snapshot and costs less than scanning them, the groups come from its cells for those parts and from the relation for the rest: the parts it does not stand for, the slabs
  * and the rows the snapshot has deleted since a part was projected. The answer is the one the scan gives, row for row, for a sift_col index and a sift_table alike.
  */
-#ifndef SIFT_COL_F2_V6_PROJ_EXEC_H
-#define SIFT_COL_F2_V6_PROJ_EXEC_H
+#ifndef SIFT_COL_F2_AGG_PROJ_EXEC_H
+#define SIFT_COL_F2_AGG_PROJ_EXEC_H
 
 #include "agg/engine.h"
 #include "core/store/ops.h"
@@ -23,4 +23,4 @@ extern bool sift_v6_proj_serve_table(const SiftV6Spec *spec, Relation rel, ScanK
 /* The next group as the Datums of the keys then the aggregates; false after the last */
 extern bool sift_v6_proj_next(SiftProjResult *r, Datum *values, bool *isnull);
 
-#endif							/* SIFT_COL_F2_V6_PROJ_EXEC_H */
+#endif							/* SIFT_COL_F2_AGG_PROJ_EXEC_H */

@@ -4,8 +4,8 @@
  * scan do the join. The join must neither multiply nor drop fact rows: the small side is unique on the join column once its equalities to constants are given, or the join is the semi-join of an IN
  * (sub-select). A statement that has a scope summary for the pairs is answered by col/f2/agg/scope/scope.c when the summary is current; this path is the one for the rest.
  */
-#ifndef SIFT_AGG_V6_JOIN_PUSH_H
-#define SIFT_AGG_V6_JOIN_PUSH_H
+#ifndef SIFT_AGG_JOIN_PUSH_H
+#define SIFT_AGG_JOIN_PUSH_H
 
 #include "postgres.h"
 
@@ -34,4 +34,4 @@ extern void sift_v6_charge_probes(const RelOptInfo *fact, double g, double *char
 extern double sift_v6_skew_charge(PlannerInfo *root, RelOptInfo *fact, AttrNumber att, const RelOptInfo *small, double input_rows);
 
 
-#endif							/* SIFT_AGG_V6_JOIN_PUSH_H */
+#endif							/* SIFT_AGG_JOIN_PUSH_H */

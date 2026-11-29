@@ -25,7 +25,7 @@ struct SiftV1CalKey
 	SiftV6PgExpr *x;			/* a derivation; NULL: a bin */
 	SiftDateBin bin;
 	Oid			typid;			/* of the leaf */
-	int			cells;			/* the cells the key keeps its value over (SIFT_V6_CELL_*) */
+	int			cells;			/* the cells the key keeps its value over (SIFT_AGG_CELL_*) */
 	int64	   *in;				/* the leaf's value of each row */
 	uint64		valid[SIFT_VEC_WORDS];
 	SiftVxOut	out;
@@ -38,18 +38,18 @@ struct SiftV1CalTest
 	int			cells;
 };
 
-/* The cells of grain (SIFT_CAL_*) are among cells (SIFT_V6_CELL_*) */
+/* The cells of grain (SIFT_CAL_*) are among cells (SIFT_AGG_CELL_*) */
 static bool
 grain_in(int cells, int grain)
 {
 	switch (grain)
 	{
 		case SIFT_CAL_DAY:
-			return (cells & SIFT_V6_CELL_DAY) != 0;
+			return (cells & SIFT_AGG_CELL_DAY) != 0;
 		case SIFT_CAL_MONTH:
-			return (cells & SIFT_V6_CELL_MONTH) != 0;
+			return (cells & SIFT_AGG_CELL_MONTH) != 0;
 		default:
-			return (cells & SIFT_V6_CELL_YEAR) != 0;
+			return (cells & SIFT_AGG_CELL_YEAR) != 0;
 	}
 }
 
@@ -73,8 +73,8 @@ bin_cells(const SiftV6Bin *b)
 	if (b->status != SDB_OK)
 		return 0;
 	if (b->stride_us == SIFT_DATEBIN_MONTH)
-		return SIFT_V6_CELL_DAY | SIFT_V6_CELL_MONTH;
-	return b->stride_us % USECS_PER_DAY == 0 && b->origin % USECS_PER_DAY == 0 ? SIFT_V6_CELL_DAY : 0;
+		return SIFT_AGG_CELL_DAY | SIFT_AGG_CELL_MONTH;
+	return b->stride_us % USECS_PER_DAY == 0 && b->origin % USECS_PER_DAY == 0 ? SIFT_AGG_CELL_DAY : 0;
 }
 
 /* The leaf a key reads and the cells it keeps its value over, with the evaluator of a derivation in *x; NULL for any other key */
@@ -98,7 +98,7 @@ key_leaf(MemoryContext cx, const SiftV6Spec *spec, const SiftSrcLayout *lay, int
 		return NULL;
 	sift_v6_pgexpr_item(spec, d, &it);
 	l = it.nin == 1 && it.col[0].src == SV6SRC_ATTR ? sift_v1_att_leaf(lay, it.col[0].attno) : NULL;
-	if (l == NULL || (*cells = sift_v6_calendar_grains((const Node *) it.expr, SIFT_V6_PGX_RELID)) == 0)
+	if (l == NULL || (*cells = sift_v6_calendar_grains((const Node *) it.expr, SIFT_AGG_PGX_RELID)) == 0)
 		return NULL;
 	*x = sift_v6_pgexpr_of(cx, spec, d, &it, &(SiftV6PgIn) {.typid = it.col[0].typid,.scale = it.col[0].scale});
 	return l;
@@ -195,7 +195,7 @@ sift_v1_cal_test_of(const Node *clause, const List *vars, Oid typid)
 	if (exprType(clause) != BOOLOID || contain_volatile_functions((Node *) clause) || param_walker((Node *) clause, NULL))
 		return NULL;
 	e = sift_v6_pgexpr_renumber((const Expr *) clause, 1, 0, vars);
-	if ((cells = sift_v6_calendar_grains((const Node *) e, SIFT_V6_PGX_RELID)) == 0)
+	if ((cells = sift_v6_calendar_grains((const Node *) e, SIFT_AGG_PGX_RELID)) == 0)
 		return NULL;
 	t = palloc(sizeof(SiftV1CalTest));
 	*t = (SiftV1CalTest) {.x = sift_v6_pgexpr_open(CurrentMemoryContext, NULL, e, 1, &(SiftV6PgIn) {.typid = typid}),.typid = typid,.cells = cells};

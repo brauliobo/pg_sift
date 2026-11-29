@@ -6,8 +6,8 @@
  * range touching it: those fold the totals into the aggregate and skip the part. The totals are a by-product of the scan that read the whole part. They are kept in the backend cache
  * (sift.backend_cache_kb) under the file of the index, the generation, the header page and the row count of the part.
  */
-#ifndef SIFT_COL_F2_V6_COLSTAT_H
-#define SIFT_COL_F2_V6_COLSTAT_H
+#ifndef SIFT_COL_F2_AGG_COLSTAT_H
+#define SIFT_COL_F2_AGG_COLSTAT_H
 
 #include "postgres.h"
 
@@ -56,4 +56,4 @@ extern void sift_v6_colstat_note(V6ColStat *cs, const SiftF2Batch *b);
 /* The scan is over: the last part read whole is kept */
 extern void sift_v6_colstat_end(V6ColStat *cs);
 
-#endif							/* SIFT_COL_F2_V6_COLSTAT_H */
+#endif							/* SIFT_COL_F2_AGG_COLSTAT_H */

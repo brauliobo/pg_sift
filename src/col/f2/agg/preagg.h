@@ -9,8 +9,8 @@
  *   C. anything else (a boundary granule, a pending delete, more dead rows, a cube that left the granule out): the granule is read as it was, and only it.
  * The other granules of the part are answered from the cube the same.
  */
-#ifndef SIFT_COL_F2_V6_PREAGG_H
-#define SIFT_COL_F2_V6_PREAGG_H
+#ifndef SIFT_COL_F2_AGG_PREAGG_H
+#define SIFT_COL_F2_AGG_PREAGG_H
 
 #include "agg/engine.h"
 #include "agg/acc.h"
@@ -35,4 +35,4 @@ extern bool sift_v6_preagg_rows_known(SiftV6Vet *vet, const SiftF2GranOffer *o);
 /* The state of the aggregate a from the measure of a cell */
 extern void sift_v6_preagg_meas_acc(const SiftV6Agg *a, const SiftPreaggMeasure *pm, V6Acc *out);
 
-#endif							/* SIFT_COL_F2_V6_PREAGG_H */
+#endif							/* SIFT_COL_F2_AGG_PREAGG_H */

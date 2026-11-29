@@ -7,8 +7,8 @@
  * (sift_par_rows_excludes). The order is the sort columns as the statement gives them (direction, NULLs first or last; an integer, or text in byte order), then the address of the row: a total
  * order, so that the K best and their order are the same for any number of threads. finish hands them to the leader in order.
  */
-#ifndef SIFT_AGG_V6_PAR_ROWS_H
-#define SIFT_AGG_V6_PAR_ROWS_H
+#ifndef SIFT_AGG_PAR_ROWS_H
+#define SIFT_AGG_PAR_ROWS_H
 
 #include "postgres.h"
 
@@ -65,4 +65,4 @@ extern const SiftParOps sift_par_rows_ops;
 /* Whether a granule whose first sort column (an integer) lies in [min, max] (has_null: and holds NULLs) cannot hold a row better than the K-th best the threads have so far; leader or thread */
 extern bool sift_par_rows_excludes(const SiftParRows *r, int64 min, int64 max, bool has_null);
 
-#endif							/* SIFT_AGG_V6_PAR_ROWS_H */
+#endif							/* SIFT_AGG_PAR_ROWS_H */

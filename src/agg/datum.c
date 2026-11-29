@@ -269,15 +269,15 @@ struct SiftV6GenKeys
 	SiftV6Spec	spec;
 	MemoryContext scratch;
 	int			nkeys;
-	SiftGenKey *gen[SIFT_V6_MAX_KEYS];
-	Oid			typid[SIFT_V6_MAX_KEYS];
-	int			scale[SIFT_V6_MAX_KEYS];
-	int16		typlen[SIFT_V6_MAX_KEYS];
-	bool		typbyval[SIFT_V6_MAX_KEYS];
-	int64	   *codes[SIFT_V6_MAX_KEYS];
-	uint64		valid[SIFT_V6_MAX_KEYS][SIFT_VEC_WORDS];
-	SiftVec		vec[SIFT_V6_MAX_KEYS];
-	SiftVec    *out[SIFT_V6_MAX_KEYS];
+	SiftGenKey *gen[SIFT_AGG_MAX_KEYS];
+	Oid			typid[SIFT_AGG_MAX_KEYS];
+	int			scale[SIFT_AGG_MAX_KEYS];
+	int16		typlen[SIFT_AGG_MAX_KEYS];
+	bool		typbyval[SIFT_AGG_MAX_KEYS];
+	int64	   *codes[SIFT_AGG_MAX_KEYS];
+	uint64		valid[SIFT_AGG_MAX_KEYS][SIFT_VEC_WORDS];
+	SiftVec		vec[SIFT_AGG_MAX_KEYS];
+	SiftVec    *out[SIFT_AGG_MAX_KEYS];
 };
 
 SiftV6GenKeys *
@@ -294,7 +294,7 @@ sift_v6_genkeys_new(MemoryContext cx, const SiftV6Spec *spec)
 			g = MemoryContextAllocZero(cx, sizeof(SiftV6GenKeys));
 			g->spec = *spec;
 			g->nkeys = spec->nkeys;
-			g->spec.key = MemoryContextAlloc(cx, SIFT_V6_MAX_KEYS * sizeof(SiftV6Col));
+			g->spec.key = MemoryContextAlloc(cx, SIFT_AGG_MAX_KEYS * sizeof(SiftV6Col));
 			memcpy(g->spec.key, spec->key, spec->nkeys * sizeof(SiftV6Col));
 			g->scratch = sift_mem_allocset_create(cx, "sift agg v6 generic key values");
 		}

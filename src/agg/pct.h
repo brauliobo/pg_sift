@@ -5,8 +5,8 @@
  *
  * The offsets are those of the arena of one group table: a state is merged only into a state of the same table (a spill of a serial run), never across workers.
  */
-#ifndef SIFT_AGG_V6_PCT_H
-#define SIFT_AGG_V6_PCT_H
+#ifndef SIFT_AGG_PCT_H
+#define SIFT_AGG_PCT_H
 
 #include "postgres.h"
 
@@ -51,4 +51,4 @@ extern const char *sift_v6_pct_take(SiftTextArena *ar, V6Acc *dst, const V6Acc *
 /* The percentile of the values of a state with at least one value (its sort, if any, ends) */
 extern double sift_v6_pct_final(const SiftTextArena *ar, V6Acc *acc, double frac);
 
-#endif							/* SIFT_AGG_V6_PCT_H */
+#endif							/* SIFT_AGG_PCT_H */

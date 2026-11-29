@@ -113,10 +113,10 @@ struct F2Src
 	bool		sorted;
 	SiftVexprCtx *vctx;
 	int			nleaves;
-	int			leaves[SIFT_V6_MAX_COLS * SIFT_COL_MAX_LANES + SIFT_V6_MAX_MASKS + SIFT_KEY_ORDER_MAX];
-	int			leaf[SIFT_V6_MAX_COLS];
-	int			mleaf[SIFT_V6_MAX_MASKS];
-	int			bound_leaf[SIFT_V6_MAX_BOUNDS];
+	int			leaves[SIFT_AGG_MAX_COLS * SIFT_COL_MAX_LANES + SIFT_AGG_MAX_MASKS + SIFT_KEY_ORDER_MAX];
+	int			leaf[SIFT_AGG_MAX_COLS];
+	int			mleaf[SIFT_AGG_MAX_MASKS];
+	int			bound_leaf[SIFT_AGG_MAX_BOUNDS];
 	SiftF2TimeWin win;
 	SiftF2KeySet keys;			/* the integers of the lead key the bounds of the quals leave */
 	SiftKeyPlan keyplan;		/* and the ranges of the whole key they leave */
@@ -131,16 +131,16 @@ struct F2Src
 	bool		heap_ready;
 	int			cur_run;		/* the run an unsorted source reads */
 	/* the batch */
-	SiftVec		vec[SIFT_V6_MAX_COLS];
-	void	   *data[SIFT_V6_MAX_COLS];
-	uint64	   *valid[SIFT_V6_MAX_COLS];
-	uint64	   *nan[SIFT_V6_MAX_COLS];	/* of a numeric column: the rows that hold a NaN, which valid says are NULL */
-	bool		has_nan[SIFT_V6_MAX_COLS];
-	int16		typlen[SIFT_V6_MAX_COLS];	/* of a SVEC_DATUM column: its type, whose datum its head leaf and lanes make */
-	bool		typbyval[SIFT_V6_MAX_COLS];
-	SiftVexprMaskIn masks[SIFT_V6_MAX_MASKS];
-	uint64	   *mbits[SIFT_V6_MAX_MASKS];
-	uint64	   *mvalid[SIFT_V6_MAX_MASKS];
+	SiftVec		vec[SIFT_AGG_MAX_COLS];
+	void	   *data[SIFT_AGG_MAX_COLS];
+	uint64	   *valid[SIFT_AGG_MAX_COLS];
+	uint64	   *nan[SIFT_AGG_MAX_COLS];	/* of a numeric column: the rows that hold a NaN, which valid says are NULL */
+	bool		has_nan[SIFT_AGG_MAX_COLS];
+	int16		typlen[SIFT_AGG_MAX_COLS];	/* of a SVEC_DATUM column: its type, whose datum its head leaf and lanes make */
+	bool		typbyval[SIFT_AGG_MAX_COLS];
+	SiftVexprMaskIn masks[SIFT_AGG_MAX_MASKS];
+	uint64	   *mbits[SIFT_AGG_MAX_MASKS];
+	uint64	   *mvalid[SIFT_AGG_MAX_MASKS];
 	uint64		live_mask[SIFT_VEC_WORDS];
 	uint64		mask[SIFT_VEC_WORDS];
 	uint64		tag[SIFT_VEC_LEN];
@@ -153,8 +153,8 @@ static void
 key_set_init(F2Src *s)
 {
 	const SiftF2Rel *f = s->c->f;
-	SiftColPred preds[2 * SIFT_V6_MAX_BOUNDS];
-	SiftColValue vals[2 * SIFT_V6_MAX_BOUNDS] = {0};
+	SiftColPred preds[2 * SIFT_AGG_MAX_BOUNDS];
+	SiftColValue vals[2 * SIFT_AGG_MAX_BOUNDS] = {0};
 	int			n = 0;
 
 	for (int b = 0; f->nkey > 0 && b < s->quals.nbounds; b++)

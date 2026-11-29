@@ -390,7 +390,7 @@ v6g_dist_plain(SiftV6Group *g, V6Set *set, int j, uint16 n_raw, const uint64 *ta
 	if (v->type == SVEC_DICT32 && a->nxcols == 0 && dict_batch(g, set, j, v, n_raw, take))
 		return;
 	dict_slot_of(g, set, slot)->mixed = true;
-	V6_FOR_EACH_ROW(take, n_raw, r)
+	AGG_FOR_EACH_ROW(take, n_raw, r)
 	{
 		if (a->nxcols == 0 && !is_valid(v, r))
 			continue;
@@ -420,7 +420,7 @@ v6g_dist_flat(SiftV6Group *g, V6Set *set, int j, uint16 n_raw, const uint64 *tak
 
 	uint32		r;
 
-	V6_FOR_EACH_ROW(take, n_raw, r)
+	AGG_FOR_EACH_ROW(take, n_raw, r)
 		if (is_valid(v, r))
 			vals[n++] = (uint64) int_at(v, r);
 	if (n > 0)

@@ -6,8 +6,8 @@
  * SIFT_ERR_SERIAL for a granule whose rows it does not fold (a NULL in a column the statement reads). When any row was left to the serial path, the groups of the threads are dropped and every
  * handed-over granule runs through the scan, as it would have without the threads.
  */
-#ifndef SIFT_AGG_V6_PAR_RUN_H
-#define SIFT_AGG_V6_PAR_RUN_H
+#ifndef SIFT_AGG_PAR_RUN_H
+#define SIFT_AGG_PAR_RUN_H
 
 #include "postgres.h"
 
@@ -33,4 +33,4 @@ extern SiftPinWin *sift_v6_par_window(SiftV6ParScan *p);
 /* The scan has read every part: the threads fold the granules handed over (or the scan does), and the groups are in g. Before the scan ends */
 extern void sift_v6_par_end(SiftV6ParScan *p);
 
-#endif							/* SIFT_AGG_V6_PAR_RUN_H */
+#endif							/* SIFT_AGG_PAR_RUN_H */

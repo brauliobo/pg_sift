@@ -127,7 +127,7 @@ input_add(SiftV6Input *in, const Var *v, SiftV6InCol col, SiftV6Class cls)
 	for (int k = 0; k < in->ncols; k++)
 		if (in->col[k].attno == col.attno)
 			return k;
-	if (in->ncols == SIFT_V6_MAX_COLS || !sift_v6_input_holds(in, col.attno, cls))
+	if (in->ncols == SIFT_AGG_MAX_COLS || !sift_v6_input_holds(in, col.attno, cls))
 		return -1;
 	in->col[in->ncols] = col;
 	return in->ncols++;
@@ -224,11 +224,11 @@ typedef struct Comp
 	SiftV6Input *in;
 	ZoneOff    *zone;
 	int			nbounds;
-	SiftV6Bound bound[SIFT_V6_MAX_BOUNDS];
+	SiftV6Bound bound[SIFT_AGG_MAX_BOUNDS];
 	int			ninsets;
-	SiftV6InSet inset[SIFT_V6_MAX_INSETS];
+	SiftV6InSet inset[SIFT_AGG_MAX_INSETS];
 	int			nsets;
-	SiftV6RangeSet set[SIFT_V6_MAX_SETS];
+	SiftV6RangeSet set[SIFT_AGG_MAX_SETS];
 } Comp;
 
 static SiftVexprNode *conv(Comp *c, const Node *e);
@@ -295,7 +295,7 @@ mask_node(Comp *c, AttrNumber attno, const char *key)
 			break;
 	if (m == in->nmasks)
 	{
-		if (m == SIFT_V6_MAX_MASKS)
+		if (m == SIFT_AGG_MAX_MASKS)
 			return NULL;
 		in->mask[m] = (SiftV6InMask) {.attno = i + 1,.key = key == NULL ? NULL : MemoryContextStrdup(c->keep, key)};
 		in->nmasks++;
@@ -646,7 +646,7 @@ cast_node(Comp *c, SiftVecType to, int scale, SiftVexprNode *a)
 }
 
 /* col = ANY (constants): the equalities, ORed; no more elements than the machine's program holds, and a NULL array is no array the machine takes */
-#define SIFT_V6_ANY_MAX	12
+#define SIFT_AGG_ANY_MAX	12
 
 static SiftVexprNode *
 any_node(Comp *c, const ScalarArrayOpExpr *sa)
@@ -664,7 +664,7 @@ any_node(Comp *c, const ScalarArrayOpExpr *sa)
 		get_func_namespace(get_opcode(sa->opno)) != PG_CATALOG_NAMESPACE)
 		return NULL;
 	a = DatumGetArrayTypeP(arr->constvalue);
-	if (ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a)) > SIFT_V6_ANY_MAX || domain_of(exprType(left)) == DOM_NONE || domain_of(exprType(left)) != domain_of(ARR_ELEMTYPE(a)))
+	if (ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a)) > SIFT_AGG_ANY_MAX || domain_of(exprType(left)) == DOM_NONE || domain_of(exprType(left)) != domain_of(ARR_ELEMTYPE(a)))
 		return NULL;
 	sift_v6_array_elems(a, &el, &nulls, &n);
 	if (n == 0)
@@ -797,10 +797,10 @@ sift_v6_vexpr_quals(MemoryContext cxt, const List *clauses, Index relid, ParamLi
 		SiftVexprNode *x;
 
 		sift_v6_bounds_of(clause, c.relid, c.params, c.in, &c.nbounds, c.bound);
-		if (c.nsets < SIFT_V6_MAX_SETS && (sift_v6_or_ranges_of(cxt, clause, c.relid, c.params, c.in, &c.set[c.nsets]) ||
+		if (c.nsets < SIFT_AGG_MAX_SETS && (sift_v6_or_ranges_of(cxt, clause, c.relid, c.params, c.in, &c.set[c.nsets]) ||
 										   sift_v6_null_range_of(cxt, clause, c.relid, c.params, c.in, &c.set[c.nsets])))
 			c.nsets++;
-		if (c.ninsets < SIFT_V6_MAX_INSETS && sift_v6_inset_of(cxt, clause, c.relid, c.params, c.in, &c.inset[c.ninsets]))
+		if (c.ninsets < SIFT_AGG_MAX_INSETS && sift_v6_inset_of(cxt, clause, c.relid, c.params, c.in, &c.inset[c.ninsets]))
 		{
 			c.ninsets++;
 			continue;

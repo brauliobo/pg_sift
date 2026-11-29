@@ -15,8 +15,8 @@
  * default stands in), so that it replaces PostgreSQL's own only when it knows better. Nothing here reads shared memory: the structures are a view of the summary
  * the manifest keeps, a call takes a few microseconds, and it allocates only for an IN list of more than 256 values (sorted once, a copy).
  */
-#ifndef SIFT_AGG_V6_CARD_EST_H
-#define SIFT_AGG_V6_CARD_EST_H
+#ifndef SIFT_AGG_COST_CARD_EST_H
+#define SIFT_AGG_COST_CARD_EST_H
 
 #include "postgres.h"
 
@@ -202,4 +202,4 @@ extern double sift_card_ndv_multi(const double *d, int nkeys, double r_out, doub
 /* The rows of the scope keys: exact when a root holds each (at most SIFT_CARD_SCOPE_PROBES keys), else the mean root times the keys */
 extern double sift_card_scope_rows(const SiftCardStatsView *s, const uint64 *keys, uint32 nkeys, bool *exact);
 
-#endif							/* SIFT_AGG_V6_CARD_EST_H */
+#endif							/* SIFT_AGG_COST_CARD_EST_H */

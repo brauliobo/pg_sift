@@ -44,7 +44,7 @@ typedef struct StoreScan
 	SiftStoreSchema schema;
 	SiftV6Input in;
 	int			nreq;
-	Oid			outfn[SIFT_V6_MAX_COLS];
+	Oid			outfn[SIFT_AGG_MAX_COLS];
 } StoreScan;
 
 static SiftV6Class
@@ -151,8 +151,8 @@ datum_text(StoreScan *sc, int i, Datum d)
 static ArrayType *
 row_values(StoreScan *sc, const SiftV6Batch *b, int r)
 {
-	Datum		vals[SIFT_V6_MAX_COLS];
-	bool		nulls[SIFT_V6_MAX_COLS];
+	Datum		vals[SIFT_AGG_MAX_COLS];
+	bool		nulls[SIFT_AGG_MAX_COLS];
 	int			dims[1] = {sc->nreq};
 	int			lbs[1] = {1};
 
@@ -181,9 +181,9 @@ row_values(StoreScan *sc, const SiftV6Batch *b, int r)
 static ArrayType *
 fetched_values(StoreScan *sc, SiftV6Source *src, uint64 tag)
 {
-	Datum		vals[SIFT_V6_MAX_COLS];
-	bool		nulls[SIFT_V6_MAX_COLS];
-	AttrNumber	attnos[SIFT_V6_MAX_COLS];
+	Datum		vals[SIFT_AGG_MAX_COLS];
+	bool		nulls[SIFT_AGG_MAX_COLS];
+	AttrNumber	attnos[SIFT_AGG_MAX_COLS];
 	int			dims[1] = {sc->nreq};
 	int			lbs[1] = {1};
 

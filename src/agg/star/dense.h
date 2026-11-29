@@ -3,8 +3,8 @@
  * of the row of key k in slot k - dbase of arrays a little wider than the span of its keys, a bit for each slot that holds a row, and the payload columns in the bytes of their type. A probe is
  * one subtraction. The table leaves the form for the hash form (the rows it holds added again) at a second row of a key, a NULL key, or when the slots its keys span would pass its budget.
  */
-#ifndef SIFT_AGG_V6_STAR_DENSE_H
-#define SIFT_AGG_V6_STAR_DENSE_H
+#ifndef SIFT_AGG_STAR_DENSE_H
+#define SIFT_AGG_STAR_DENSE_H
 
 #include "agg/star/star.h"
 
@@ -86,4 +86,4 @@ extern void sift_star_dense_free(SiftStarDim *d);
 /* the bytes of the arena of the table once it holds len more bytes */
 extern uint64 sift_star_arena_grown(const SiftStarDim *d, uint64 len);
 
-#endif							/* SIFT_AGG_V6_STAR_DENSE_H */
+#endif							/* SIFT_AGG_STAR_DENSE_H */

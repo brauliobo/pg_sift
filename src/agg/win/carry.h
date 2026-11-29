@@ -6,8 +6,8 @@
  * the tag of the row, and gives them back, once, when the engine emits the row. A row that is not in it (the carry holds at most max_bytes: the rows past that, or one a Top-K left
  * unread, are not kept) is fetched from the heap as before.
  */
-#ifndef SIFT_AGG_V6_WIN_CARRY_H
-#define SIFT_AGG_V6_WIN_CARRY_H
+#ifndef SIFT_AGG_WIN_CARRY_H
+#define SIFT_AGG_WIN_CARRY_H
 
 #include "postgres.h"
 
@@ -39,4 +39,4 @@ extern void sift_win_carry_put(SiftWinCarry *c, const SiftV6Batch *b);
 extern bool sift_win_carry_take(SiftWinCarry *c, uint64 tag, Datum *values, bool *isnull);
 extern void sift_win_carry_free(SiftWinCarry *c);
 
-#endif							/* SIFT_AGG_V6_WIN_CARRY_H */
+#endif							/* SIFT_AGG_WIN_CARRY_H */

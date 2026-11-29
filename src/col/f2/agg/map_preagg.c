@@ -26,7 +26,7 @@ typedef struct MapBind
 	bool		usable;
 	const SiftPreaggPart *pp;
 	int			cube;
-	int			cdim[SIFT_V6_XELEM_COLS];	/* of each element column the statement reads as a dimension, the dimension of the cube */
+	int			cdim[SIFT_AGG_XELEM_COLS];	/* of each element column the statement reads as a dimension, the dimension of the cube */
 	int		   *meas;			/* of each aggregate the measure of the cube it reads, MAP_ROWS_ONLY or MAP_DIM_COUNT */
 	SiftKeyDict dict[SIFT_PREAGG_MAX_DIMS];	/* of each dimension of strings */
 } MapBind;
@@ -36,7 +36,7 @@ struct SiftV6MapPreagg
 	UnRun	   *u;
 	const SiftV6Spec *spec;
 	uint64		dims;			/* bit c: element column c is a dimension the statement reads */
-	SiftVec		ev[SIFT_V6_XELEM_COLS];	/* the element columns of a batch of cells */
+	SiftVec		ev[SIFT_AGG_XELEM_COLS];	/* the element columns of a batch of cells */
 	uint64		keep[SIFT_VEC_WORDS + 1];
 	V6Acc	   *acc;
 	MemoryContext pcx;			/* what the part in hand is bound to */

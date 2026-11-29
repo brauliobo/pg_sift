@@ -5,8 +5,8 @@
  *   extract(minute | hour FROM timestamp)   the unit of the microseconds, NULL for an infinite timestamp;
  *   CASE WHEN c1 = k1 AND .. THEN text ELSE constant END   the view of the text of a row whose conditions hold and the constant's else, no byte copied.
  */
-#ifndef SIFT_AGG_V6_EXPR_STR_H
-#define SIFT_AGG_V6_EXPR_STR_H
+#ifndef SIFT_AGG_EXPR_STR_H
+#define SIFT_AGG_EXPR_STR_H
 
 #include "postgres.h"
 
@@ -73,4 +73,4 @@ extern void sift_vx_derive(const SiftV6Derive *d, const SiftVec *src, SiftVec *c
 /* The first key (of the keys left after an affine collapse) of every active row is in [aff_lo, aff_hi] of the spec: else one of the keys that were elided overflows, and raises as PostgreSQL does */
 extern void sift_vx_affine_check(const SiftV6Spec *spec, const SiftVec *key, const SiftBatchSel *bs);
 
-#endif							/* SIFT_AGG_V6_EXPR_STR_H */
+#endif							/* SIFT_AGG_EXPR_STR_H */

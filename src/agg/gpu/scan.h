@@ -7,8 +7,8 @@
  * (lost, timeout, a chunk it cannot decode, a table too small) discards what it folded and the CPU runs the whole scan; an error of the program (division by zero, a value out of range) is raised as
  * PostgreSQL raises it.
  */
-#ifndef SIFT_AGG_GPU_V6_H
-#define SIFT_AGG_GPU_V6_H
+#ifndef SIFT_AGG_GPU_SCAN_H
+#define SIFT_AGG_GPU_SCAN_H
 
 #include "postgres.h"
 
@@ -210,4 +210,4 @@ extern void sift_gpu_v6_explain(const SiftGpuRun *run, ExplainState *es);
 /* Lets go of the parts pinned for the scan */
 extern void sift_gpu_v6_end(SiftGpuRun *run);
 
-#endif							/* SIFT_AGG_GPU_V6_H */
+#endif							/* SIFT_AGG_GPU_SCAN_H */

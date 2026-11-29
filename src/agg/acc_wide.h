@@ -1,30 +1,30 @@
 /*
  * agg/acc_wide.h - the state of SUM and AVG of a derived numeric (V6A_SUM_WIDE of v6_acc.h), in the 32 bytes of every accumulator: the sum as a signed 192-bit integer in two's complement
- * in v0, v1 and aux (the top limb), the rows with a value in n. A NaN row makes the sum NaN for good: aux is then V6W_NAN, the one top limb a sum cannot have (a sum that reaches it raises).
+ * in v0, v1 and aux (the top limb), the rows with a value in n. A NaN row makes the sum NaN for good: aux is then AGGW_NAN, the one top limb a sum cannot have (a sum that reaches it raises).
  * Nothing points out of the state, so that the spill of the groups and the merge of the partitions of a parallel run copy and combine it as any other.
  */
-#ifndef SIFT_AGG_V6_ACC_WIDE_H
-#define SIFT_AGG_V6_ACC_WIDE_H
+#ifndef SIFT_AGG_ACC_WIDE_H
+#define SIFT_AGG_ACC_WIDE_H
 
 #include "core/host.h"
 
 #include "agg/vec.h"
 #include "agg/acc_type.h"
 
-#define V6W_NAN		PG_INT64_MIN
+#define AGGW_NAN		PG_INT64_MIN
 
 extern _Noreturn void sift_v6_wide_overflow(void);
 
 static inline bool
 v6acc_wide_is_nan(const V6Acc *a)
 {
-	return a->aux == V6W_NAN;
+	return a->aux == AGGW_NAN;
 }
 
 static inline void
 v6acc_wide_set_nan(V6Acc *a)
 {
-	a->aux = V6W_NAN;
+	a->aux = AGGW_NAN;
 }
 
 /* a += the 192-bit integer (l2, l1, l0) */
@@ -37,7 +37,7 @@ v6acc_wide_add(V6Acc *a, uint64 l0, uint64 l1, int64 l2)
 
 	if (v6acc_wide_is_nan(a))
 		return;
-	if (__builtin_add_overflow(a->aux, l2, &top) | __builtin_add_overflow(top, (int64) (sum < lo), &top) | (top == V6W_NAN))
+	if (__builtin_add_overflow(a->aux, l2, &top) | __builtin_add_overflow(top, (int64) (sum < lo), &top) | (top == AGGW_NAN))
 		sift_v6_wide_overflow();
 	a->v0 = (uint64) sum;
 	a->v1 = (int64) (sum >> 64);
@@ -79,4 +79,4 @@ v6acc_wide_fits_i128(const V6Acc *a)
 	return a->aux == (a->v1 >> 63);
 }
 
-#endif							/* SIFT_AGG_V6_ACC_WIDE_H */
+#endif							/* SIFT_AGG_ACC_WIDE_H */

@@ -144,7 +144,7 @@ static void
 ts_fold(void *arg, const SiftParGroupRow *row)
 {
 	const TsRun *t = arg;
-	int64		key[SIFT_V6_MAX_KEYS] = {0};
+	int64		key[SIFT_AGG_MAX_KEYS] = {0};
 	uint64		nulls = 0;
 
 	for (int i = 0; i < t->sh.nk; i++)

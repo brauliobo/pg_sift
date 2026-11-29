@@ -20,8 +20,8 @@ typedef struct OpenScan
 {
 	const SiftV6Spec *spec;
 	SiftV6Input in;
-	SiftVec		vec[SIFT_V6_MAX_COLS];
-	SiftVec    *fact[SIFT_V6_MAX_COLS];
+	SiftVec		vec[SIFT_AGG_MAX_COLS];
+	SiftVec    *fact[SIFT_AGG_MAX_COLS];
 } OpenScan;
 
 static bool
@@ -50,7 +50,7 @@ typedef struct BatchCols
 		int			attno;
 		int			jmember;
 		SiftV6Class cls;
-	}			id[SIFT_V6_MAX_COLS + 1];
+	}			id[SIFT_AGG_MAX_COLS + 1];
 } BatchCols;
 
 static void
@@ -109,7 +109,7 @@ qual_cols(const SiftV6Spec *s)
 bool
 sift_v6_spec_batch_fits(const SiftV6Spec *s, int cap)
 {
-	BatchCols	bc = {.cap = Min(cap, SIFT_V6_MAX_COLS)};
+	BatchCols	bc = {.cap = Min(cap, SIFT_AGG_MAX_COLS)};
 	const SiftV6Ext *x = s->ext;
 
 	for (int i = 0; i < s->nkeys; i++)
@@ -141,7 +141,7 @@ sift_v6_open_scan_ok(const SiftV6Spec *s)
 	for (int j = 0; j < s->naggs; j++)
 		if (!agg_ok(&s->agg[j]))
 			return false;
-	return sift_v6_spec_batch_fits(s, SIFT_V6_MAX_COLS);
+	return sift_v6_spec_batch_fits(s, SIFT_AGG_MAX_COLS);
 }
 
 static SiftV6InCol
@@ -170,7 +170,7 @@ slot_of(OpenScan *os, const SiftV6InCol *c)
 	for (int k = 0; k < os->in.ncols; k++)
 		if (os->in.col[k].attno == c->attno)
 			return k;
-	SIFT_INVARIANT(os->in.ncols < SIFT_V6_MAX_COLS, "the aggregate scan of relation %u reads more columns than a batch holds", os->in.indexoid);
+	SIFT_INVARIANT(os->in.ncols < SIFT_AGG_MAX_COLS, "the aggregate scan of relation %u reads more columns than a batch holds", os->in.indexoid);
 	os->in.col[os->in.ncols] = wide_col(c);
 	return os->in.ncols++;
 }
@@ -204,7 +204,7 @@ static SiftV6Pipe *
 pipe_new(OpenScan *os, SiftV6Group *group)
 {
 	const SiftV6Spec *spec = os->spec;
-	SiftVecType type[SIFT_V6_MAX_COLS];
+	SiftVecType type[SIFT_AGG_MAX_COLS];
 	SiftV6Pipe *pipe;
 
 	for (int i = 0; i < os->in.ncols; i++)

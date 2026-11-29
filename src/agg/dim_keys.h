@@ -8,8 +8,8 @@
  * The keys may also be those of another dimension: a fact row that an inner or semi join of a table on fact.col keeps has a key of that table, so a dimension joined on the same column is read
  * by the keys the other table holds under its own conditions, ARRAY(SELECT key FROM other WHERE ...), an initplan PostgreSQL runs once before the node reads the dimension.
  */
-#ifndef SIFT_AGG_V6_DIM_KEYS_H
-#define SIFT_AGG_V6_DIM_KEYS_H
+#ifndef SIFT_AGG_DIM_KEYS_H
+#define SIFT_AGG_DIM_KEYS_H
 
 #include "postgres.h"
 
@@ -38,4 +38,4 @@ extern void sift_v6_dim_keys_join(PlannerInfo *root, struct SiftV6JoinShape *sh)
 /* the initplans of the keys that the plans of the dimensions of a node read (sift_v6_dim_keys_join), made when the node is planned */
 extern void sift_v6_dim_keys_plan(PlannerInfo *root, const List *dim_paths);
 
-#endif							/* SIFT_AGG_V6_DIM_KEYS_H */
+#endif							/* SIFT_AGG_DIM_KEYS_H */

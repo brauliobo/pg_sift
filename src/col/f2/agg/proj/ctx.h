@@ -4,8 +4,8 @@
  * need not stand for every base part: the parts it does not stand for (a part written since, a part with a deletion vector it cannot take rows away for, a partition with deletes pending) and the
  * slabs are read from the relation as any scan does.
  */
-#ifndef SIFT_COL_F2_V6_PROJ_CTX_H
-#define SIFT_COL_F2_V6_PROJ_CTX_H
+#ifndef SIFT_COL_F2_AGG_PROJ_CTX_H
+#define SIFT_COL_F2_AGG_PROJ_CTX_H
 
 #include "col/f2/agg/proj/proj.h"
 #include "col/f2/agg/proj/host.h"
@@ -49,4 +49,4 @@ extern uint64 *sift_v6_proj_served_gens(const SiftV6ProjCtx *c, const SiftV6Proj
 /* The predicate of the statement as the choice sees it */
 extern SiftV6ProjPred sift_v6_proj_query_pred(const SiftProjPred *p);
 
-#endif							/* SIFT_COL_F2_V6_PROJ_CTX_H */
+#endif							/* SIFT_COL_F2_AGG_PROJ_CTX_H */

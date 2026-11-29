@@ -1,8 +1,8 @@
 /*
  * agg/win/func.h - the spec of a window function of a Sift Window plan (v6_window.h).
  */
-#ifndef SIFT_AGG_V6_WIN_FUNC_H
-#define SIFT_AGG_V6_WIN_FUNC_H
+#ifndef SIFT_AGG_WIN_FUNC_H
+#define SIFT_AGG_WIN_FUNC_H
 
 #include "postgres.h"
 
@@ -17,4 +17,4 @@ extern bool sift_v6_win_func_spec(SiftV6Input *in, const WindowFunc *wf, bool ra
  * (a window of the whole set, OVER (), is the top-N scan's: agg/topn) */
 extern bool sift_v6_win_order_free(const SiftWindowSpec *w);
 
-#endif							/* SIFT_AGG_V6_WIN_FUNC_H */
+#endif							/* SIFT_AGG_WIN_FUNC_H */

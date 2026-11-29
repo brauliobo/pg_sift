@@ -128,9 +128,9 @@ v6_gen_args_of(V6Gen *gen, V6GenAgg *ga, SiftVec *const *argvec, uint16 r, Datum
 static void
 state_init(V6GenAgg *ga, V6Acc *acc)
 {
-	acc->n = V6GEN_INIT;
+	acc->n = AGGGEN_INIT;
 	if (ga->initnull)
-		acc->n |= V6GEN_NULL | (ga->strict ? V6GEN_NOVAL : 0);
+		acc->n |= AGGGEN_NULL | (ga->strict ? AGGGEN_NOVAL : 0);
 	else
 	{
 		MemoryContext old = MemoryContextSwitchTo(ga->cx->ecxt_per_tuple_memory);
@@ -154,7 +154,7 @@ keep_state(V6GenAgg *ga, V6Acc *acc, int64 f, Datum ov, Datum nv, bool nvnull)
 				nv = datumCopy(nv, ga->tbyval, ga->tlen);
 			MemoryContextSwitchTo(old);
 		}
-		if (!(f & V6GEN_NULL))
+		if (!(f & AGGGEN_NULL))
 		{
 			if (DatumIsReadWriteExpandedObject(ov, false, ga->tlen))
 				DeleteExpandedObject(ov);
@@ -163,7 +163,7 @@ keep_state(V6GenAgg *ga, V6Acc *acc, int64 f, Datum ov, Datum nv, bool nvnull)
 		}
 	}
 	acc->v0 = (uint64) nv;
-	acc->n = (f & ~(V6GEN_NULL | V6GEN_NOVAL)) | (nvnull ? V6GEN_NULL : 0);
+	acc->n = (f & ~(AGGGEN_NULL | AGGGEN_NOVAL)) | (nvnull ? AGGGEN_NULL : 0);
 }
 
 void
@@ -184,7 +184,7 @@ v6_gen_advance(V6Gen *gen, V6GenAgg *ga, V6Acc *acc, const Datum *args, const bo
 				ov;
 	MemoryContext old;
 
-	if (!(acc->n & V6GEN_INIT))
+	if (!(acc->n & AGGGEN_INIT))
 		state_init(ga, acc);
 	f = acc->n;
 	if (ga->strict)
@@ -192,20 +192,20 @@ v6_gen_advance(V6Gen *gen, V6GenAgg *ga, V6Acc *acc, const Datum *args, const bo
 		for (int k = 0; k < ga->ntrans; k++)
 			if (nulls[k])
 				return;
-		if (f & V6GEN_NOVAL)
+		if (f & AGGGEN_NOVAL)
 		{
 			old = MemoryContextSwitchTo(ga->cx->ecxt_per_tuple_memory);
 			acc->v0 = (uint64) datumCopy(args[0], ga->tbyval, ga->tlen);
 			MemoryContextSwitchTo(old);
-			acc->n = f & ~(V6GEN_NOVAL | V6GEN_NULL);
+			acc->n = f & ~(AGGGEN_NOVAL | AGGGEN_NULL);
 			return;
 		}
-		if (f & V6GEN_NULL)
+		if (f & AGGGEN_NULL)
 			return;
 	}
 	ov = (Datum) acc->v0;
 	fc->args[0].value = ov;
-	fc->args[0].isnull = (f & V6GEN_NULL) != 0;
+	fc->args[0].isnull = (f & AGGGEN_NULL) != 0;
 	for (int k = 0; k < ga->ntrans; k++)
 	{
 		fc->args[k + 1].value = args[k];
@@ -230,26 +230,26 @@ v6_gen_combine(V6Gen *gen, int j, V6Acc *d, const V6Acc *s)
 				res;
 	MemoryContext old;
 
-	if (!(s->n & V6GEN_INIT))
+	if (!(s->n & AGGGEN_INIT))
 		return;
-	if (!(d->n & V6GEN_INIT))
+	if (!(d->n & AGGGEN_INIT))
 		state_init(ga, d);
 	f = d->n;
-	if ((s->n & V6GEN_NULL) && ga->combinefn.fn_strict)
+	if ((s->n & AGGGEN_NULL) && ga->combinefn.fn_strict)
 		return;
-	if (ga->combinefn.fn_strict && (f & V6GEN_NULL))
+	if (ga->combinefn.fn_strict && (f & AGGGEN_NULL))
 	{
 		old = MemoryContextSwitchTo(ga->cx->ecxt_per_tuple_memory);
 		d->v0 = (uint64) datumCopy((Datum) s->v0, ga->tbyval, ga->tlen);
 		MemoryContextSwitchTo(old);
-		d->n = f & ~(V6GEN_NULL | V6GEN_NOVAL);
+		d->n = f & ~(AGGGEN_NULL | AGGGEN_NOVAL);
 		return;
 	}
 	ov = (Datum) d->v0;
 	fc->args[0].value = ov;
-	fc->args[0].isnull = (f & V6GEN_NULL) != 0;
+	fc->args[0].isnull = (f & AGGGEN_NULL) != 0;
 	fc->args[1].value = (Datum) s->v0;
-	fc->args[1].isnull = (s->n & V6GEN_NULL) != 0;
+	fc->args[1].isnull = (s->n & AGGGEN_NULL) != 0;
 	fc->isnull = false;
 	v6_gen_call_context(gen, ga, false);
 	old = MemoryContextSwitchTo(gen->tmp->ecxt_per_tuple_memory);
@@ -268,12 +268,12 @@ final_value(V6Gen *gen, V6GenAgg *ga, V6Acc *acc, bool *isnull)
 
 	if (!ga->has_final)
 	{
-		*isnull = (f & V6GEN_NULL) != 0;
+		*isnull = (f & AGGGEN_NULL) != 0;
 		return (Datum) acc->v0;
 	}
 	{
 		FunctionCallInfo fc = ga->ffc;
-		bool		anynull = (f & V6GEN_NULL) != 0;
+		bool		anynull = (f & AGGGEN_NULL) != 0;
 
 		v6_gen_call_context(gen, ga, true);
 		fc->args[0].value = MakeExpandedObjectReadOnly((Datum) acc->v0, anynull, ga->tlen);
@@ -349,7 +349,7 @@ v6_gen_final(V6Gen *gen, V6GenAgg *ga, V6Acc *acc)
 	bool		isnull;
 	Datum		res;
 
-	if (!(acc->n & V6GEN_INIT))
+	if (!(acc->n & AGGGEN_INIT))
 		state_init(ga, acc);
 	res = final_value(gen, ga, acc, &isnull);
 	if (!isnull && !ga->rbyval)
@@ -360,7 +360,7 @@ v6_gen_final(V6Gen *gen, V6GenAgg *ga, V6Acc *acc)
 	if (to_file)
 		ResetExprContext(gen->tmp);
 	acc->v0 = (uint64) res;
-	acc->n = (acc->n & V6GEN_INIT) | V6GEN_DONE | (isnull ? V6GEN_RNULL : 0) | (!isnull && to_file ? V6GEN_FILE : 0);
+	acc->n = (acc->n & AGGGEN_INIT) | AGGGEN_DONE | (isnull ? AGGGEN_RNULL : 0) | (!isnull && to_file ? AGGGEN_FILE : 0);
 }
 
 Datum
@@ -369,12 +369,12 @@ v6_gen_datum(V6Gen *gen, int j, V6Acc *acc, bool *isnull)
 	V6GenAgg   *ga = gen->agg[j];
 	Datum		res;
 
-	if (acc->n & V6GEN_DONE)
+	if (acc->n & AGGGEN_DONE)
 	{
-		*isnull = (acc->n & V6GEN_RNULL) != 0;
-		return acc->n & V6GEN_FILE ? result_get(gen, acc->v0) : (Datum) acc->v0;
+		*isnull = (acc->n & AGGGEN_RNULL) != 0;
+		return acc->n & AGGGEN_FILE ? result_get(gen, acc->v0) : (Datum) acc->v0;
 	}
-	if (!(acc->n & V6GEN_INIT))
+	if (!(acc->n & AGGGEN_INIT))
 		state_init(ga, acc);
 	res = final_value(gen, ga, acc, isnull);
 	if (!*isnull && !ga->rbyval)
@@ -869,13 +869,13 @@ sift_v6_vec_of_gen(const SiftV6Spec *spec, int v)
 }
 
 /* the bytes of a group: its slot, the states of its aggregates and what a sort or a state of a typical aggregate keeps beside them */
-#define V6GEN_GROUP_BYTES	128
+#define AGGGEN_GROUP_BYTES	128
 
 bool
 sift_v6_gen_fits(const SiftV6Spec *spec, double groups)
 {
 	return !sift_v6_spec_has_gen(spec) ||
-		(groups > 0 && groups * (sizeof(SiftAggSlot64) + 1 + (double) spec->naggs * sizeof(V6Acc) + V6GEN_GROUP_BYTES) <= (double) get_hash_memory_limit());
+		(groups > 0 && groups * (sizeof(SiftAggSlot64) + 1 + (double) spec->naggs * sizeof(V6Acc) + AGGGEN_GROUP_BYTES) <= (double) get_hash_memory_limit());
 }
 
 /* does the aggregate show a transition or final function that is volatile */
@@ -971,7 +971,7 @@ sift_v6_gen_compile(V6Plan *p, Aggref *a, SiftV6Agg *out)
 	}
 	foreach_node(Var, v, argument_vars(ref))
 	{
-		if (col == V6GEN_MAX_COLS || !sift_v6_plan_read_column(p, (Expr *) v, true, col == 0 ? &out->arg : col == 1 ? &out->arg2 : &out->xcol[col - 2]))
+		if (col == AGGGEN_MAX_COLS || !sift_v6_plan_read_column(p, (Expr *) v, true, col == 0 ? &out->arg : col == 1 ? &out->arg2 : &out->xcol[col - 2]))
 			return NULL;
 		col++;
 	}

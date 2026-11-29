@@ -5,8 +5,8 @@
  * The functions below that take no server are the decisions the sources make about the order of a part: whether the leading key of a part reads in the order the query asks, or in the
  * reverse of it, and which granule of such a part is read first and which next. They are shared by the sources and by the standalone tests.
  */
-#ifndef SIFT_COL_F2_V6_BRIDGE_H
-#define SIFT_COL_F2_V6_BRIDGE_H
+#ifndef SIFT_COL_F2_AGG_BRIDGE_H
+#define SIFT_COL_F2_AGG_BRIDGE_H
 
 #include "postgres.h"
 
@@ -251,4 +251,4 @@ extern bool sift_f2_v6_resolve_path(Oid indexoid, int att, const char *path, Sif
  */
 extern SiftF2OrderMatch sift_f2_v6_order_match(Oid indexoid, int att, bool want_desc, bool want_nulls_first);
 
-#endif							/* SIFT_COL_F2_V6_BRIDGE_H */
+#endif							/* SIFT_COL_F2_AGG_BRIDGE_H */

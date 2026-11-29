@@ -27,7 +27,7 @@ struct SiftV6DimLeaves
 	Oid			indexoid;
 	EState	   *estate;
 	SiftV6Input in;
-	AttrNumber	att[SIFT_V6_MAX_COLS];	/* the attribute of the table each column of the input holds */
+	AttrNumber	att[SIFT_AGG_MAX_COLS];	/* the attribute of the table each column of the input holds */
 	Relation	index;			/* open while a read is: NULL between reads */
 	SiftV6Source *src;
 	SiftV6Batch b;

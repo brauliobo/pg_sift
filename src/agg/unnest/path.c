@@ -350,7 +350,7 @@ sift_v6_unnest_cmp_pred(int col, Oid type, int op, Datum value)
 	OpExpr	   *e;
 
 	get_typlenbyval(type, &len, &byval);
-	e = (OpExpr *) make_opclause(opno, BOOLOID, false, (Expr *) makeVar(INDEX_VAR, SIFT_V6_ELEM_VATT + col, type, -1, coll, 0), (Expr *) makeConst(type, -1, coll, len, value, false, byval), InvalidOid, coll);
+	e = (OpExpr *) make_opclause(opno, BOOLOID, false, (Expr *) makeVar(INDEX_VAR, SIFT_AGG_ELEM_VATT + col, type, -1, coll, 0), (Expr *) makeConst(type, -1, coll, len, value, false, byval), InvalidOid, coll);
 	set_opfuncid(e);
 	return (Expr *) e;
 }
@@ -549,7 +549,7 @@ contains_parts(PathCtx *c, const Node *e)
 	JsonbValue	v;
 	List	   *parts = NIL;
 
-	if (arr == NULL || JsonContainerSize(arr) > SIFT_V6_XPARTS)
+	if (arr == NULL || JsonContainerSize(arr) > SIFT_AGG_XPARTS)
 		return NIL;
 	it = JsonbIteratorInit(arr);
 	(void) JsonbIteratorNext(&it, &v, true);
@@ -610,7 +610,7 @@ string_parts(PathCtx *c, const List *strings, bool any)
 	List	   *preds = NIL;
 	List	   *parts = NIL;
 
-	if (strings == NIL || list_length(strings) > SIFT_V6_XPARTS || sift_v6_unnest_member_type(c->p, c->rte, NULL, &astext) != TEXTOID || astext)
+	if (strings == NIL || list_length(strings) > SIFT_AGG_XPARTS || sift_v6_unnest_member_type(c->p, c->rte, NULL, &astext) != TEXTOID || astext)
 		return NIL;
 	foreach_ptr(void, s, strings)
 		preds = lappend(preds, sift_v6_unnest_cmp_pred(0, TEXTOID, SCMP_EQ, PointerGetDatum(s)));
@@ -629,7 +629,7 @@ int_parts(PathCtx *c, const List *ints)
 	const Oid	type = sift_v6_unnest_member_type(c->p, c->rte, NULL, &astext);
 	List	   *parts = NIL;
 
-	if (list_length(ints) > SIFT_V6_XPARTS || (type != INT2OID && type != INT4OID && type != INT8OID))
+	if (list_length(ints) > SIFT_AGG_XPARTS || (type != INT2OID && type != INT4OID && type != INT8OID))
 		return NIL;
 	foreach_node(Const, v, ints)
 	{

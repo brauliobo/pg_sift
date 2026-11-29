@@ -723,7 +723,7 @@ sift_v6_star_joined_col(V6Plan *p, Expr *e, bool key, SiftV6Col *out)
 	if ((je = sift_v6_pair_expr(p, (Node *) e)) == NULL)
 		return false;
 	x->jexpr = lappend(x->jexpr, je);
-	*out = (SiftV6Col) {.typid = restype,.scale = sift_v6_type_native(restype) ? 0 : SIFT_V6_SCALE_DATUM,.src = SV6SRC_DIM,.dim = SIFT_V6_JOINED_DIM,
+	*out = (SiftV6Col) {.typid = restype,.scale = sift_v6_type_native(restype) ? 0 : SIFT_AGG_SCALE_DATUM,.src = SV6SRC_DIM,.dim = SIFT_AGG_JOINED_DIM,
 	.slot = list_length(x->jexpr) - 1,.collid = exprCollation((Node *) e)};
 	return true;
 }
@@ -780,6 +780,6 @@ sift_v6_star_column(V6Plan *p, const Expr *e, SiftV6Col *out)
 		xd->pvarno[c] = varno;
 		xd->npay++;
 	}
-	*out = (SiftV6Col) {.typid = v->vartype,.scale = sift_v6_type_native(v->vartype) ? 0 : SIFT_V6_SCALE_DATUM,.src = SV6SRC_DIM,.dim = d,.slot = c};
+	*out = (SiftV6Col) {.typid = v->vartype,.scale = sift_v6_type_native(v->vartype) ? 0 : SIFT_AGG_SCALE_DATUM,.src = SV6SRC_DIM,.dim = d,.slot = c};
 	return true;
 }

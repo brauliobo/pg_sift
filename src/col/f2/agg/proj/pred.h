@@ -3,8 +3,8 @@
  * constants (IN), on a column compared as integers (integers, dates, timestamps, booleans, a numeric as its scaled integer) or as bytes (text, uuid). A NULL cell satisfies none of them, as in a
  * WHERE clause; a cell that carries an exception tag (a value the column could not hold) cannot be judged, and the statement is then read from the base.
  */
-#ifndef SIFT_COL_F2_V6_PROJ_PRED_H
-#define SIFT_COL_F2_V6_PROJ_PRED_H
+#ifndef SIFT_COL_F2_AGG_PROJ_PRED_H
+#define SIFT_COL_F2_AGG_PROJ_PRED_H
 
 #include "core/host.h"
 
@@ -66,4 +66,4 @@ typedef enum SiftProjRowVerdict
 
 extern SiftProjRowVerdict sift_proj_row_verdict(const SiftProjKey *first, const SiftProjPred *p, int n, const SiftCell *row);
 
-#endif							/* SIFT_COL_F2_V6_PROJ_PRED_H */
+#endif							/* SIFT_COL_F2_AGG_PROJ_PRED_H */

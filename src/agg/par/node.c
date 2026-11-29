@@ -275,7 +275,7 @@ sift_v6_par_node_worker(SiftV6ParNode *pn, void *chunk)
 {
 	SiftV6ParDsmHdr *h = sift_v6_par_dsm_block(chunk);
 
-	SIFT_INVARIANT(h->magic == SIFT_V6_PAR_DSM_MAGIC, "the leader initialized the shared block of the parallel aggregate");
+	SIFT_INVARIANT(h->magic == SIFT_AGG_PAR_DSM_MAGIC, "the leader initialized the shared block of the parallel aggregate");
 	sift_par_worker_attach_custom(sift_v6_par_coord(h), dsm_find_mapping(h->seg_handle));
 	pn->hdr = h;
 	if (pn->star != NULL && !h->alone)

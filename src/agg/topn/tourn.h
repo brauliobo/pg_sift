@@ -16,8 +16,8 @@
  * in the bound of the queue (topn_theta, core/par/topk.h) as an integer that only grows; a unit whose best value on the leading key is below it is not read by any of them, and the winners of all are
  * merged (sift_tourn_merge).
  */
-#ifndef SIFT_AGG_TOPN_V6_H
-#define SIFT_AGG_TOPN_V6_H
+#ifndef SIFT_AGG_TOPN_TOURN_H
+#define SIFT_AGG_TOPN_TOURN_H
 
 #include <math.h>
 
@@ -151,4 +151,4 @@ sift_f64_order_i64(double d)
 	return s < 0 ? s ^ INT64_MAX : s;
 }
 
-#endif							/* SIFT_AGG_TOPN_V6_H */
+#endif							/* SIFT_AGG_TOPN_TOURN_H */

@@ -14,7 +14,7 @@ sift_v6_fifo_open(SiftV6Fifo *f, MemoryContext query_cx)
 	MemoryContext old = MemoryContextSwitchTo(query_cx);
 
 	f->row_cx = AllocSetContextCreate(query_cx, "sift agg v6 tuple", ALLOCSET_SMALL_SIZES);
-	f->store = tuplestore_begin_heap(false, false, Max(work_mem, SIFT_V6_FIFO_MIN_KB));
+	f->store = tuplestore_begin_heap(false, false, Max(work_mem, SIFT_AGG_FIFO_MIN_KB));
 	MemoryContextSwitchTo(old);
 }
 

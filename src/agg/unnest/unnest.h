@@ -15,8 +15,8 @@
  *
  * Portable: only core/host.h, core/popcount.h and agg/vec.h.
  */
-#ifndef SIFT_AGG_V6_UNNEST_H
-#define SIFT_AGG_V6_UNNEST_H
+#ifndef SIFT_AGG_UNNEST_UNNEST_H
+#define SIFT_AGG_UNNEST_UNNEST_H
 
 #include "core/host.h"
 #include "core/popcount.h"
@@ -92,4 +92,4 @@ extern bool sift_unnest_float_int(int bits, double f, int64 *out);
 /* The float8 cells of an element column of lay (n_elems of them) read for that cast, as the integers it gives, in place: a parent with an element it cannot give is set in poison */
 extern void sift_unnest_int_cells(const SiftArrayLayout *lay, int bits, bool null_raises, void *cells, const uint64 *valid, uint64 *poison);
 
-#endif							/* SIFT_AGG_V6_UNNEST_H */
+#endif							/* SIFT_AGG_UNNEST_UNNEST_H */

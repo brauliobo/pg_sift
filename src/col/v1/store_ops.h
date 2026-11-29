@@ -31,7 +31,7 @@ extern const SiftZoneOps sift_v1_zone_ops;
 extern const SiftDictOps sift_v1_dict_ops;
 extern const SiftStoreParOps sift_v1_par_ops;
 
-/* The found flags of a connected index (col/v1/conn/found.c), and the leaf of the flag a scan reads as the column SIFT_V6_FOUND_ATTNO(c) */
+/* The found flags of a connected index (col/v1/conn/found.c), and the leaf of the flag a scan reads as the column SIFT_AGG_FOUND_ATTNO(c) */
 extern const SiftConnOps sift_v1_conn_ops;
 extern const SiftSrcLeaf *sift_v1_found_leaf(Relation index, const SiftSrcLayout *lay, int attno);
 
@@ -111,8 +111,8 @@ typedef struct SiftV1UnitSink
 	void	   *arg;
 } SiftV1UnitSink;
 
-#define SIFT_V1_MAX_ELEM_COLS	16	/* the columns of the elements of a shredded array a source reads (SIFT_V6_XELEM_COLS of the engine) */
-#define SIFT_V1_MAX_ELEM_ARRAYS	4	/* the shredded arrays of a row a source reads (SIFT_V6_XSTREAMS of the engine) */
+#define SIFT_V1_MAX_ELEM_COLS	16	/* the columns of the elements of a shredded array a source reads (SIFT_AGG_XELEM_COLS of the engine) */
+#define SIFT_V1_MAX_ELEM_ARRAYS	4	/* the shredded arrays of a row a source reads (SIFT_AGG_XSTREAMS of the engine) */
 
 /* The shredded array of a scan (an SCL_ARRAY leaf of the lengths with the child leaves of the columns of its elements) that the source reads of each unit besides the columns of its input; the child types are those of the vectors it gives */
 typedef struct SiftV1ElemSpec
@@ -145,7 +145,7 @@ typedef struct SiftV1ElemBatch
 } SiftV1ElemBatch;
 
 /*
- * What narrows a source besides the quals: the superblocks it reads, the units that hold a row of keep, the rows a text bridge holds (the score column of the input, SIFT_V6_SCORE_ATTNO, is theirs),
+ * What narrows a source besides the quals: the superblocks it reads, the units that hold a row of keep, the rows a text bridge holds (the score column of the input, SIFT_AGG_SCORE_ATTNO, is theirs),
  * the JSON types of leaves, the ctid range of the statement (SiftV6Spec.tid_range)
  */
 typedef struct SiftV1Scan

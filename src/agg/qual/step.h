@@ -3,8 +3,8 @@
  * where the column crosses a second, minute, hour, day or bin of its clock (the session's for a calendar call of a timestamptz, the instants themselves for date_bin), so an expression that reads
  * the column only through them keeps its value over such a step, and is evaluated once for each run of rows in one step.
  */
-#ifndef SIFT_AGG_V6_STEP_H
-#define SIFT_AGG_V6_STEP_H
+#ifndef SIFT_AGG_QUAL_STEP_H
+#define SIFT_AGG_QUAL_STEP_H
 
 #include "postgres.h"
 
@@ -48,4 +48,4 @@ extern bool sift_v6_utc_zone(const Node *e);
 /* EXPLAIN: " (per day)", " (per hour)" .. " (per 900 seconds)" for a step */
 extern const char *sift_v6_step_text(int64 us);
 
-#endif							/* SIFT_AGG_V6_STEP_H */
+#endif							/* SIFT_AGG_QUAL_STEP_H */

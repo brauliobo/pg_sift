@@ -19,8 +19,8 @@ sift_v1_unnest_setup_tests(UnRun *u)
 	{
 		for (int c = 0; c < u->x->test[k].ncmps; c++)
 		{
-			u->outer_att[k * SIFT_V6_XCMPS + c] = un_heap_column(u, u->x->test[k].cmp[c].outer);
-			sift_v1_unnest_heap_att(u, u->outer_att[k * SIFT_V6_XCMPS + c]);
+			u->outer_att[k * SIFT_AGG_XCMPS + c] = un_heap_column(u, u->x->test[k].cmp[c].outer);
+			sift_v1_unnest_heap_att(u, u->outer_att[k * SIFT_AGG_XCMPS + c]);
 		}
 		if (lsecond(tq) != NIL)
 			u->heap_test[k] = sift_v1_unnest_heap_expr(u, linitial(lsecond(tq)));
@@ -63,8 +63,8 @@ void
 sift_v1_unnest_decide_tests(UnRun *u, const SiftV6Batch *b, const SiftV1ElemBatch *const *eb)
 {
 	const uint32 words = (b->n + 63) / 64;
-	SiftVec		ev[SIFT_V6_XSTREAMS][SIFT_V6_XELEM_COLS];
-	SiftV6StreamIn in[SIFT_V6_XSTREAMS];
+	SiftVec		ev[SIFT_AGG_XSTREAMS][SIFT_AGG_XELEM_COLS];
+	SiftV6StreamIn in[SIFT_AGG_XSTREAMS];
 
 	MemoryContextReset(u->bcx);
 	memset(u->held, 0, sizeof(u->held));
@@ -127,7 +127,7 @@ heap_outer(UnRun *u, int k, int c, HeapCell *cell, uint64 *valid)
 {
 	const Oid	type = u->x->test[k].cmp[c].outer_type;
 	bool		isnull;
-	const Datum d = slot_getattr(u->heap_slot, u->outer_att[k * SIFT_V6_XCMPS + c], &isnull);
+	const Datum d = slot_getattr(u->heap_slot, u->outer_att[k * SIFT_AGG_XCMPS + c], &isnull);
 
 	*valid = !isnull;
 	if (!isnull)
@@ -144,7 +144,7 @@ heap_outer(UnRun *u, int k, int c, HeapCell *cell, uint64 *valid)
 static void
 heap_stream_flags(UnRun *u, int s, const bool *elems, bool *yes, ErrorData **err)
 {
-	SiftVec		ev[SIFT_V6_XELEM_COLS] = {0};
+	SiftVec		ev[SIFT_AGG_XELEM_COLS] = {0};
 	SiftV6RecFn *rec = u->st[s].rec;
 	ErrorData **late = NULL;
 	const uint32 nel = sift_v1_unnest_heap_elems(u, s, ev, sift_v6_stream_joined(u->x, s) ? err : NULL);
@@ -158,9 +158,9 @@ heap_stream_flags(UnRun *u, int s, const bool *elems, bool *yes, ErrorData **err
 	}
 	for (int k = 0; k < u->ntests; k++)
 	{
-		SiftVec		outer[SIFT_V6_XCMPS];
-		HeapCell	cell[SIFT_V6_XCMPS];
-		uint64		valid[SIFT_V6_XCMPS];
+		SiftVec		outer[SIFT_AGG_XCMPS];
+		HeapCell	cell[SIFT_AGG_XCMPS];
+		uint64		valid[SIFT_AGG_XCMPS];
 
 		if (!elems[k] || u->x->test[k].stream != s)
 			continue;
@@ -174,8 +174,8 @@ heap_stream_flags(UnRun *u, int s, const bool *elems, bool *yes, ErrorData **err
 static void
 heap_flags(UnRun *u, bool *yes, bool *known, ErrorData **err)
 {
-	bool		elems[SIFT_V6_XTESTS] = {0};
-	bool		streams[SIFT_V6_XSTREAMS] = {0};
+	bool		elems[SIFT_AGG_XTESTS] = {0};
+	bool		streams[SIFT_AGG_XSTREAMS] = {0};
 
 	for (int k = 0; k < u->ntests; k++)
 	{
@@ -210,11 +210,11 @@ void
 sift_v1_unnest_tests_from_heap(UnRun *u, uint64 tag, uint32 row)
 {
 	MemoryContext old = MemoryContextSwitchTo(u->bcx);
-	bool		yes[SIFT_V6_XTESTS],
-				known[SIFT_V6_XTESTS];
+	bool		yes[SIFT_AGG_XTESTS],
+				known[SIFT_AGG_XTESTS];
 	bool		kept = sift_v1_unnest_heap_load(u, tag);
 	ErrorData  *err = NULL;
-	SiftVec		none[SIFT_V6_XELEM_COLS] = {0};
+	SiftVec		none[SIFT_AGG_XELEM_COLS] = {0};
 
 	if (kept)
 		heap_flags(u, yes, known, &err);

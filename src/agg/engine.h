@@ -4,8 +4,8 @@
  * by the kernels of agg/kern/kern.h; one tuple leaves for each group. The planner side adds the path for a single table whose sift_col index of format major 2 holds every
  * column the query reads.
  */
-#ifndef SIFT_AGG_V6_H
-#define SIFT_AGG_V6_H
+#ifndef SIFT_AGG_ENGINE_H
+#define SIFT_AGG_ENGINE_H
 
 #include "postgres.h"
 
@@ -71,10 +71,10 @@ sift_v6_kind_base(SiftV6Kind kind)
 	return kind == SV6_SUM_DISTINCT ? SV6_SUM : kind == SV6_AVG_DISTINCT ? SV6_AVG : kind;
 }
 
-#define SIFT_V6_MAX_KEYS	32
-#define SIFT_V6_MAX_DCOLS	8		/* the columns of a COUNT(DISTINCT (a, b, ..)) */
-#define SIFT_V6_MAX_FILTERS	64		/* the distinct FILTER (WHERE ..) clauses of a statement: one bit of a row's mask each (v6_filter_pivot.h) */
-#define SIFT_V6_MAX_FCOLS	128		/* the columns they read */
+#define SIFT_AGG_MAX_KEYS	32
+#define SIFT_AGG_MAX_DCOLS	8		/* the columns of a COUNT(DISTINCT (a, b, ..)) */
+#define SIFT_AGG_MAX_FILTERS	64		/* the distinct FILTER (WHERE ..) clauses of a statement: one bit of a row's mask each (v6_filter_pivot.h) */
+#define SIFT_AGG_MAX_FCOLS	128		/* the columns they read */
 
 static inline bool
 sift_v6_kind_reads_column(SiftV6Kind kind)
@@ -117,7 +117,7 @@ sift_v6_unnest_class(Oid typid)
 }
 
 /* SiftV6Col.scale of a column the scan reads as datums: a type the native vectors do not hold, or a numeric whose NaN, infinities and digit count are values of it instead of scaled integers */
-#define SIFT_V6_SCALE_DATUM	(-1)
+#define SIFT_AGG_SCALE_DATUM	(-1)
 
 /* Where the values of a column of the scan come from */
 typedef enum SiftV6Src
@@ -128,10 +128,10 @@ typedef enum SiftV6Src
 } SiftV6Src;
 
 /* The virtual attribute of the boolean flag of test i of the elements of a row's array (SiftV6Ext.test, v6_ext.h), which a FILTER reads */
-#define SIFT_V6_XFLAG_VATT		(3 << 12)
+#define SIFT_AGG_XFLAG_VATT		(3 << 12)
 
 /* The ints each input of an SiftV6Spec.pgexpr item has after its result type: its attribute, type, scale, source and slot (agg/expr/pg.c) */
-#define SIFT_V6_PGX_INTS		5
+#define SIFT_AGG_PGX_INTS		5
 
 typedef struct SiftV6Col
 {
@@ -162,7 +162,7 @@ sift_v6_col_same(const SiftV6Col *a, const SiftV6Col *b)
 static inline SiftV6Class
 sift_v6_col_class(const SiftV6Col *c)
 {
-	return c->scale == SIFT_V6_SCALE_DATUM || c->typid == JSONBOID ? SV6C_DATUM : sift_v6_class(c->typid);
+	return c->scale == SIFT_AGG_SCALE_DATUM || c->typid == JSONBOID ? SV6C_DATUM : sift_v6_class(c->typid);
 }
 
 struct SiftV6Ext;
@@ -173,7 +173,7 @@ typedef struct SiftV6Agg
 	SiftV6Col	arg;			/* attno 0 for count(*) */
 	SiftV6Col	arg2;			/* sift.arg_max, sift.arg_min: the column the order is of; attno 0 for the others */
 	int			nxcols;			/* COUNT(DISTINCT (a, b, ..)): the columns after arg, which is the first */
-	SiftV6Col	xcol[SIFT_V6_MAX_DCOLS - 1];
+	SiftV6Col	xcol[SIFT_AGG_MAX_DCOLS - 1];
 	int			fclause;		/* FILTER (WHERE ..): 1 + the number of its clause in SiftV6Spec.filter, 0 for none */
 	Oid			restype;
 	const text *sep;
@@ -199,7 +199,7 @@ sift_v6_agg_takes_nan(const SiftV6Agg *a)
 typedef struct SiftV6Func
 {
 	int			nargs;
-	int			key[SIFT_V6_MAX_KEYS];
+	int			key[SIFT_AGG_MAX_KEYS];
 } SiftV6Func;
 
 /* A key that is date_bin(stride, column, origin) of a timestamp or timestamptz column: the key's column is the source, and the scan bins it (v6_datebin_win.h) */
@@ -224,9 +224,9 @@ typedef enum SiftV6DeriveKind
 	SVD_PG_EXPR					/* arbitrary PostgreSQL Expr evaluated over active rows via ExecEvalExpr with per-batch ResetExprContext */
 } SiftV6DeriveKind;
 
-#define SIFT_V6_MAX_DERIVE	64
-#define SIFT_V6_MAX_CASE	4
-#define SIFT_V6_ELSE_BYTES	12
+#define SIFT_AGG_MAX_DERIVE	64
+#define SIFT_AGG_MAX_CASE	4
+#define SIFT_AGG_ELSE_BYTES	12
 
 typedef struct SiftV6Derive
 {
@@ -234,10 +234,10 @@ typedef struct SiftV6Derive
 	SiftV6Col	src;
 	int64		aux;
 	int			ncond;
-	SiftV6Col	cond[SIFT_V6_MAX_CASE];
-	int64		cval[SIFT_V6_MAX_CASE];
+	SiftV6Col	cond[SIFT_AGG_MAX_CASE];
+	int64		cval[SIFT_AGG_MAX_CASE];
 	int			else_len;
-	uint8		else_bytes[SIFT_V6_ELSE_BYTES];
+	uint8		else_bytes[SIFT_AGG_ELSE_BYTES];
 	bool		utf8;			/* length counts characters of a UTF-8 string */
 } SiftV6Derive;
 
@@ -250,7 +250,7 @@ typedef struct SiftV6TopKItem
 	bool		nulls_first;
 } SiftV6TopKItem;
 
-#define SIFT_V6_MAX_TOPK_ITEMS	12
+#define SIFT_AGG_MAX_TOPK_ITEMS	12
 
 /* A column a row Top-N gives: the heap row of the winner (the plan's tlist names its attribute), a key its heap of winners carries (a column of a dimension), or an aggregate of the whole set */
 typedef enum SiftV6RowFrom
@@ -267,7 +267,7 @@ typedef struct SiftV6RowOut
 } SiftV6RowOut;
 
 /* the end of the keys of a TID range: no block is as large as this */
-#define SIFT_V6_TID_END	(UINT64CONST(1) << 48)
+#define SIFT_AGG_TID_END	(UINT64CONST(1) << 48)
 /* The ctid bounds by constant TIDs among the RestrictInfos clauses of the base relation relid as one range [*lo, *hi) of keys (block << 16 | offset), the other clauses in *rest; false: no bound
  * (agg/plan/tid.c) */
 extern bool sift_v6_tid_bounds(Index relid, const List *clauses, uint64 *lo, uint64 *hi, List **rest);
@@ -299,9 +299,9 @@ typedef struct SiftV6Spec
 	int			nfilters;
 	List	   *filter;			/* of each distinct FILTER clause, the list of its quals in the form of indexqual */
 	int			nfcols;
-	SiftV6Col	fcol[SIFT_V6_MAX_FCOLS];	/* the columns the clauses read, after the columns of the aggregates in the vectors of a batch */
+	SiftV6Col	fcol[SIFT_AGG_MAX_FCOLS];	/* the columns the clauses read, after the columns of the aggregates in the vectors of a batch */
 	int			nbins;
-	SiftV6Bin	bin[SIFT_V6_MAX_KEYS];
+	SiftV6Bin	bin[SIFT_AGG_MAX_KEYS];
 	List	   *jmembers;		/* of each member of a document the scan reads by a path (SiftV6Col.jmember): the attribute of the document, the leaf of the values and the type the member is read as (Integer nodes), then the keys from the document (String nodes) */
 	List	   *jsonqual;		/* the quals on the keys of jsonb documents the clauses of an operator class cannot say (agg/qual/jsonb.c) */
 	List	   *vqual;			/* the quals no scan key says (a column against a column, OR, a numeric against a constant), over the columns the scan decodes (agg/qual/bqual.h): they narrow every batch */
@@ -311,7 +311,7 @@ typedef struct SiftV6Spec
 	int			par_strategy;	/* SiftV6ParStrategy of the plan (0: serial) */
 	int			par_workers;
 	int			nderive;
-	SiftV6Derive derive[SIFT_V6_MAX_DERIVE];
+	SiftV6Derive derive[SIFT_AGG_MAX_DERIVE];
 	bool		affine;			/* keys elided because they are the first key plus a constant: a first key outside [aff_lo, aff_hi] overflows one of them, an error as it is in PostgreSQL */
 	Oid			aff_type;
 	int64		aff_lo;
@@ -331,11 +331,11 @@ typedef struct SiftV6Spec
 	Node	   *skip;			/* a row Top-N under a Limit that has no OFFSET: the OFFSET of the statement, whose rows the node passes over itself (NULL: none) */
 	uint64		skip_rows;		/* at run time, a row Top-N of one relation: the rows of skip, the first of which its store may pass over unread (SiftV6ScanStats.rows_skipped) */
 	int			ntopk;
-	SiftV6TopKItem topk_item[SIFT_V6_MAX_TOPK_ITEMS];
+	SiftV6TopKItem topk_item[SIFT_AGG_MAX_TOPK_ITEMS];
 	bool		topk_ties;		/* the best K and every row that ties the K-th on the sort items: the sort keys past them, which the node does not read, are sorted above it */
 	bool		having;			/* the node runs a HAVING qual on the groups: the K best are the best that pass it, not the best of all groups */
 	int			nord;			/* the groups leave sorted by ord[0..nord), keys of the node's tuple, for the pathkeys of the path (agg/plan/order.c); 0: in no order */
-	SiftV6TopKItem ord[SIFT_V6_MAX_TOPK_ITEMS];
+	SiftV6TopKItem ord[SIFT_AGG_MAX_TOPK_ITEMS];
 	List	   *ord_expr;		/* of each item of ord, the expression of its key it sorts by (a COALESCE of the key, a flag), on the node's tuple (Vars of INDEX_VAR), or NULL; NIL: none has one */
 	List	   *pgexpr;			/* the PostgreSQL expressions of the SVD_PG_EXPR derivations: their items (v6_pg_expr.h) */
 	bool		constant_groups;	/* GROUP BY of expressions that read no column: no group when no row is read (the single set of no keys has a row only once a row was folded) */
@@ -422,7 +422,7 @@ static inline bool
 sift_v6_spec_reads_score(const SiftV6Spec *s)
 {
 	for (int j = 0; j < s->naggs; j++)
-		if (sift_v6_kind_reads_column(s->agg[j].kind) && s->agg[j].arg.attno == SIFT_V6_SCORE_ATTNO)
+		if (sift_v6_kind_reads_column(s->agg[j].kind) && s->agg[j].arg.attno == SIFT_AGG_SCORE_ATTNO)
 			return true;
 	return false;
 }
@@ -458,9 +458,9 @@ extern const struct SiftColSchema *sift_v6_rel_leaves(const SiftV6Rel *rel);
 typedef int (*SiftV6MemberVatt) (void *arg, const Expr *e, Oid *typid);
 
 /*
- * e with every jsonb_typeof(doc -> 'key') of a shredded scalar key as a Var of the virtual attribute SIFT_V6_JTYPE_VATT + leaf (varno rel->relid, a copy), and with values every
+ * e with every jsonb_typeof(doc -> 'key') of a shredded scalar key as a Var of the virtual attribute SIFT_AGG_JTYPE_VATT + leaf (varno rel->relid, a copy), and with values every
  * `doc ->> 'key'` and its float8 cast as one of the text or float8 kind: the scan reads a value a leaf cannot hold from the exception of its chunk, which a scan key (a FILTER) does not; the column such a Var is.
- * A key test (`?`, `?|`, `?&`) of a NOT NULL document, or one read for its truth alone (truth: e is a WHERE or FILTER clause), is the presence of its keys (SIFT_V6_JPRES_VATT); a containment
+ * A key test (`?`, `?|`, `?&`) of a NOT NULL document, or one read for its truth alone (truth: e is a WHERE or FILTER clause), is the presence of its keys (SIFT_AGG_JPRES_VATT); a containment
  * read for its truth alone is the conjunction of the tests of its leaves (agg/qual/contains.h)
  */
 extern Expr *sift_v6_json_vars(const SiftV6Rel *rel, const Expr *e, bool values, bool truth, SiftV6MemberVatt member, void *arg);
@@ -480,13 +480,13 @@ sift_v6_col_input_attno(const SiftV6Col *c)
 	return sift_v6_jvatt_base(c->jtype, c->jint, c->typid) + c->jleaf - 1;
 }
 
-/* The attribute a batch of the scan holds the column in: a value of a key of a document is the leaf of the key (SIFT_V6_JLEAF_VATT), its type or presence the virtual one of it */
+/* The attribute a batch of the scan holds the column in: a value of a key of a document is the leaf of the key (SIFT_AGG_JLEAF_VATT), its type or presence the virtual one of it */
 static inline int
 sift_v6_col_batch_attno(const SiftV6Col *c)
 {
 	if (c->jleaf == 0)
 		return c->attno;
-	return c->jtype ? sift_v6_col_input_attno(c) : SIFT_V6_JLEAF_VATT + c->jleaf - 1;
+	return c->jtype ? sift_v6_col_input_attno(c) : SIFT_AGG_JLEAF_VATT + c->jleaf - 1;
 }
 
 /* The keys from the document to member jmember of a map (SiftV6Spec.jmembers) */
@@ -500,10 +500,10 @@ sift_v6_member_path(const SiftV6Spec *s, int jmember)
 static inline SiftV6Col
 sift_v6_member_col(const SiftV6Spec *s, int attno)
 {
-	const int	at = (attno - SIFT_V6_JMEMBER_VATT) / 2;
+	const int	at = (attno - SIFT_AGG_JMEMBER_VATT) / 2;
 	const List *m = list_nth(s->jmembers, at);
 
-	return (SiftV6Col) {.attno = intVal(linitial(m)),.typid = (Oid) intVal(lthird(m)),.jleaf = intVal(lsecond(m)) + 1,.jmember = at + 1,.jsonb_cast = (attno - SIFT_V6_JMEMBER_VATT) % 2 == 1};
+	return (SiftV6Col) {.attno = intVal(linitial(m)),.typid = (Oid) intVal(lthird(m)),.jleaf = intVal(lsecond(m)) + 1,.jmember = at + 1,.jsonb_cast = (attno - SIFT_AGG_JMEMBER_VATT) % 2 == 1};
 }
 
 /* The column of the scan a virtual attribute of a key of document attribute att is: the type or the presence, the text or a cast of it, of the key whose leaf is in the attribute */
@@ -703,7 +703,7 @@ typedef bool (*SiftV6ChunkFn) (void *arg, const SiftTidBridge **bridge);
 /* A text index of the rel that holds every row the query reads: the whole table, or the rows of a predicate the query implies */
 extern bool sift_v6_text_index(const IndexOptInfo *ix);
 /* The arms of a search are at most this many: the product of the branches of its ANDed clauses */
-#define SIFT_V6_TEXT_MAX_ARMS	16
+#define SIFT_AGG_TEXT_MAX_ARMS	16
 /* The clause is a search of a text index of rel, or an OR of searches of one: that index, and in branches the query (a text Const or $n) of each */
 extern IndexOptInfo *sift_v6_text_match(RelOptInfo *rel, RestrictInfo *ri, List **branches);
 /* The clause is a match of a text index of the relation, which no scan key or batch qual decides */
@@ -767,4 +767,4 @@ typedef struct SiftV6ScanArm
 } SiftV6ScanArm;
 
 
-#endif							/* SIFT_AGG_V6_H */
+#endif							/* SIFT_AGG_ENGINE_H */

@@ -10,8 +10,8 @@
  *
  * Portable: only core/host.h and agg/vec.h. The reading of a PlanState into a dimension, the planner and the executor node are in v6_star_plan.c and exec.c.
  */
-#ifndef SIFT_AGG_V6_STAR_H
-#define SIFT_AGG_V6_STAR_H
+#ifndef SIFT_AGG_STAR_STAR_H
+#define SIFT_AGG_STAR_STAR_H
 
 #include "core/host.h"
 
@@ -278,4 +278,4 @@ typedef struct SiftStarPush
 /* The push of key column k (palloc'd lists, in the current context) */
 extern SiftStarPush sift_star_push(const SiftStarDim *d, int k);
 
-#endif							/* SIFT_AGG_V6_STAR_H */
+#endif							/* SIFT_AGG_STAR_STAR_H */

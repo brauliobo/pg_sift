@@ -7,8 +7,8 @@
  * the leader (SIFT_ERR_SERIAL: a NULL it does not fold, a bin that overflows) goes through the scan and folds into the same groups as the serial path does, so that
  * the rows of the scan and the rows of the threads add up in any mix. When the streams of the threads fill, or the arenas do not fit work_mem, every granule goes through the scan.
  */
-#ifndef SIFT_AGG_V6_PAR_PINRUN_H
-#define SIFT_AGG_V6_PAR_PINRUN_H
+#ifndef SIFT_AGG_PAR_PINRUN_H
+#define SIFT_AGG_PAR_PINRUN_H
 
 #include "postgres.h"
 
@@ -69,4 +69,4 @@ extern SiftV6PinRun *sift_v6_pin_begin(const SiftV6Spec *spec, SiftV6Group *g, S
 extern void sift_v6_pin_fold_row(SiftV6Group *g, const SiftV6Spec *spec, const SiftParGroupRow *row, const int64 *key, const SiftV6StrIn *str, uint64 key_nulls,
 									 const SiftParWordShape *sh);
 
-#endif							/* SIFT_AGG_V6_PAR_PINRUN_H */
+#endif							/* SIFT_AGG_PAR_PINRUN_H */

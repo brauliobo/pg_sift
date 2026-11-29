@@ -7,8 +7,8 @@
  * The table is the set's only group table until something it cannot hold comes: a batch with a NULL argument, a budget that the table would pass, or a row count at which a sum could overflow. Its groups
  * then move to the group table of the set (v6g_compact_flush), which goes on alone and spills as it always did. A consumer that wants the best groups reads the table where it is (v6g_compact_each).
  */
-#ifndef SIFT_AGG_V6_GROUP_COMPACT_H
-#define SIFT_AGG_V6_GROUP_COMPACT_H
+#ifndef SIFT_AGG_GROUP_COMPACT_H
+#define SIFT_AGG_GROUP_COMPACT_H
 
 #include "agg/group/int.h"
 
@@ -36,4 +36,4 @@ extern void v6g_compact_acc(const SiftV6Group *g, const V6Set *set, const uint64
 /* The Datums of the key columns of the group of a slot whose bit of want is set (as v6g_key_datums) */
 extern void v6g_compact_key_datums(const SiftV6Group *g, const V6Set *set, const uint64 *slot, Datum *values, bool *isnull, uint32 want);
 
-#endif							/* SIFT_AGG_V6_GROUP_COMPACT_H */
+#endif							/* SIFT_AGG_GROUP_COMPACT_H */

@@ -3,7 +3,7 @@
  * and the records of other participants merge into it.
  *
  * A record is a SiftV6RecHdr and the engine's payload. A group of a set of keys is its accumulators and, for a wide key, the bytes of the key after them; the state of a set of no keys is its
- * accumulators (V6REC_PLAIN); a row of a COUNT(DISTINCT) is the bytes of its key (V6REC_DIST), which the owner of the hash adds to the exact set of its own state. The hash of a record is the one the
+ * accumulators (AGGREC_PLAIN); a row of a COUNT(DISTINCT) is the bytes of its key (AGGREC_DIST), which the owner of the hash adds to the exact set of its own state. The hash of a record is the one the
  * group has in its table (of the bytes of the value, for a set of no keys), so every record of a group (its accumulators and its distinct values) reaches the one partition that owns it and the
  * counts of the group are final there. A participant that scans adds the values of its rows to an exact set of its own and hands the keys it holds over as records when the set is full or the scan
  * is done: a value goes once for every time the set was emptied, not once for every row, which is exact because the partition counts it once.
@@ -144,7 +144,7 @@ static void
 put_dist_record(ParLocal *l, uint32 set_idx, uint32 slot, const void *bytes, uint32 len, uint64 hash, SiftV6RecPut put, void *arg)
 {
 	const uint32 rlen = (uint32) MAXALIGN(sizeof(SiftV6RecHdr) + len);
-	SiftV6RecHdr h = {.len = rlen,.set_idx = (uint16) set_idx,.flags = V6REC_DIST,.hash64 = hash};
+	SiftV6RecHdr h = {.len = rlen,.set_idx = (uint16) set_idx,.flags = AGGREC_DIST,.hash64 = hash};
 	uint8	   *rec;
 
 	sift_v6_par_check_record_size(rlen);
@@ -380,7 +380,7 @@ export_plain(ParLocal *l, int s, SiftV6RecPut put, void *arg)
 	const Size	accs = (Size) l->env->spec->naggs * sizeof(V6Acc);
 	Size		len;
 	uint8	   *rec;
-	SiftV6RecHdr h = {.set_idx = (uint16) s,.flags = V6REC_PLAIN};
+	SiftV6RecHdr h = {.set_idx = (uint16) s,.flags = AGGREC_PLAIN};
 
 	if (l->env->has_tail)
 		tail_build(l, set->plain, &l->tail);
@@ -430,7 +430,7 @@ export_groups(ParLocal *l, int s, const SiftV6RecSink *sink)
 		const V6Acc *acc;
 		uint32		rlen;
 		uint8	   *rec;
-		SiftV6RecHdr h = {.set_idx = (uint16) s,.flags = set->wide ? V6REC_WIDE : 0,.hash64 = slot->hash64,.key = slot->key};
+		SiftV6RecHdr h = {.set_idx = (uint16) s,.flags = set->wide ? AGGREC_WIDE : 0,.hash64 = slot->hash64,.key = slot->key};
 
 		if (fixed && export_fixed(l, sink, set, s, slot))
 			continue;
@@ -497,7 +497,7 @@ merge_record(ParLocal *l, const uint8 *rec)
 	SiftAggSlot64 *slot;
 	bool		found;
 
-	if (h->flags & V6REC_DIST_INT)
+	if (h->flags & AGGREC_DIST_INT)
 	{
 		if (l->dist == NULL)
 			l->dist = sift_v6_par_dist_new(g);
@@ -505,7 +505,7 @@ merge_record(ParLocal *l, const uint8 *rec)
 		return false;
 	}
 	set = &g->set[h->set_idx];
-	if (h->flags & V6REC_DIST)
+	if (h->flags & AGGREC_DIST)
 	{
 		const uint8 *key = rec + sizeof(*h);
 		const uint32 len = (uint32) h->key.i64[1];
@@ -513,17 +513,17 @@ merge_record(ParLocal *l, const uint8 *rec)
 		v6g_dist_add(g, set, (uint32) h->key.i64[0], key, len);
 		return false;
 	}
-	if (h->flags & V6REC_PLAIN)
+	if (h->flags & AGGREC_PLAIN)
 	{
 		combine_accs(l, set->plain, accs, (const char *) key_bytes);
 		set->plain_row = true;
 		return false;
 	}
-	if (h->flags & V6REC_WIDE)
+	if (h->flags & AGGREC_WIDE)
 		slot = sift_ht_upsert_wide(&set->ht, h->hash64, key_bytes, (uint32) h->key.i64[1], (uint64) h->key.i64[0], &found);
 	else
 		slot = sift_ht_upsert(&set->ht, h->hash64, &h->key, &found);
-	combine_accs(l, (V6Acc *) sift_ht_ext(&set->ht, slot), accs, (const char *) key_bytes + ((h->flags & V6REC_WIDE) ? (uint32) h->key.i64[1] : 0));
+	combine_accs(l, (V6Acc *) sift_ht_ext(&set->ht, slot), accs, (const char *) key_bytes + ((h->flags & AGGREC_WIDE) ? (uint32) h->key.i64[1] : 0));
 	return true;
 }
 
@@ -569,7 +569,7 @@ batch_flush(ParLocal *l, MergeBatch *b)
 static inline bool
 batchable(const ParLocal *l, const SiftV6RecHdr *h)
 {
-	return !(h->flags & (V6REC_WIDE | V6REC_DIST | V6REC_PLAIN | V6REC_DIST_INT)) && l->g->set[h->set_idx].ht.lock_at == 0;
+	return !(h->flags & (AGGREC_WIDE | AGGREC_DIST | AGGREC_PLAIN | AGGREC_DIST_INT)) && l->g->set[h->set_idx].ht.lock_at == 0;
 }
 
 static void
