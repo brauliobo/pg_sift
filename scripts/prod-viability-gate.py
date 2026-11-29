@@ -23,6 +23,7 @@ An operation that fails keeps what it measured up to the failure, a crash of a b
 from __future__ import annotations
 
 import argparse, collections, concurrent.futures, os, re, shutil, subprocess, sys, tempfile, threading, time
+from pathlib import Path
 from typing import NamedTuple
 
 MIB = 1048576
@@ -116,6 +117,7 @@ def read(name, q, cols, tmp="cap", mb=1, fixtures=()):
 
 
 Z1 = "set temp_file_limit='1MB';"
+COPY_TO = f"copy (select {ROWS} from base_{{s}}) to '{{dump}}' (format binary);"
 COPY_FROM = "\\copy a5_{s} from '{dump}' (format binary)"
 CASES = [
     Case("create_f2_col_serial", "A", 2, "zero", 8, (f"create index a1_{{s}}_col on base_{{s}} using sift_col ({COLS}) {ZSTD}",), drop="drop index if exists a1_{s}_col;", settings=Z1),
@@ -124,7 +126,7 @@ CASES = [
     Case("create_f2_col_cic", "A", 4, "zero", 8, ("create index concurrently a3_{s}_col on base_{s} using sift_col (k_hi, k_mid, k_lo, cat, txt, payload, amount, ts) " + ZSTD,),
          drop="drop index if exists a3_{s}_col;", settings=Z1),
     Case("create_f2_tbl_ctas", "A", 2, "zero", 8, ("create table a4_{s} using sift_table as select * from base_{s}",), drop=drops("a4"), settings=Z1),
-    Case("create_f2_tbl_copy", "A", 2, "zero", 8, (COPY_FROM,), setup="create table a5_{s} (like base_{s}) using sift_table;", drop=drops("a5"), settings=Z1),
+    Case("create_f2_tbl_copy", "A", 2, "zero", 8, (COPY_FROM,), setup=COPY_TO + "create table a5_{s} (like base_{s}) using sift_table;", drop=drops("a5"), settings=Z1),
     Case("create_bm25_idx", "A", 2, "cap", 8, ("create index a6_{s}_bm on base_{s} using sift (title)",), drop="drop index if exists a6_{s}_bm;", cols="title"),
     Case("write_f2_insert_select", "B", 2, "zero", 8, (f"insert into b1t_{{s}} select {SHIFTED} from base_{{s}}", f"insert into b1h_{{s}} select {SHIFTED} from base_{{s}}"),
          setup=tbl("b1t") + heap("b1h"), drop=drops("b1t", "b1h"), settings=Z1),
@@ -351,7 +353,6 @@ def number(out, tag):
 def trial(env, ctl, c, s, n, dump, pm):
     """setup, then one fresh backend runs the ops one by one (peak and scopes of each, the largest kept); the temp files are read once it has exited, which is when its statistics are flushed.
     An operation that fails keeps what was measured up to there (a crash restarts the server first)"""
-    dump = dump.replace("{s}", s)
     if c.drop or c.setup:
         script(env, BUILD + fill(c.drop + c.setup, s, n, dump))
     if c.settled:
@@ -635,7 +636,7 @@ def lanes_of(cases, k):
 def run_case(c, lane, args, ns, dump_dir, pm, prior=None):
     env, ctl = lane
     t0 = time.monotonic()
-    dump = dump_dir + "/copy_{s}.bin"
+    dump = f"{dump_dir}/copy-{os.getpid()}.bin" if COPY_FROM in c.ops else ""
     try:
         if c.kind == "av":
             if not args.av_port:
@@ -651,6 +652,9 @@ def run_case(c, lane, args, ns, dump_dir, pm, prior=None):
             r = run_scale(env, ctl, c, ns, dump, pm, args.no_rss)
     except (RuntimeError, ValueError, StopIteration) as e:
         r = Result(c, [], [f"error: {str(e)[:160] or type(e).__name__}"], {})
+    finally:
+        if dump:
+            Path(dump).unlink(missing_ok=True)
     print(f"{'GATE_RECHECK' if prior is not None else 'GATE_TIME'} {c.name} {time.monotonic() - t0:.1f}", file=sys.stderr, flush=True)
     return r
 
@@ -674,9 +678,6 @@ def run(args):
     script(envs[0], "create extension pg_sift; create extension pg_sift_test;")
     with concurrent.futures.ThreadPoolExecutor(len(SCALES)) as ex:
         list(ex.map(lambda x: script(envs[0], BUILD + fill(FIXTURES, x[0][0], x[1])), zip(SCALES, ns)))
-    if any(c.name == "create_f2_tbl_copy" for c in cases):
-        for (s, _) in SCALES:
-            script(envs[0], f"copy (select {ROWS} from base_{s}) to '{dump_dir}/copy_{s}.bin' (format binary);")
     for db in dbs[1:]:
         script(env, f"create database {db} template {dbs[0]} strategy file_copy;")
     with concurrent.futures.ThreadPoolExecutor(len(SCALES)) as ex:
@@ -711,9 +712,6 @@ def run(args):
     for db in dbs:
         script(env, f"drop database if exists {db} with (force);", strict=False)
     admin.close()
-    for (s, _) in SCALES:
-        if os.path.exists(f"{dump_dir}/copy_{s}.bin"):
-            os.unlink(f"{dump_dir}/copy_{s}.bin")
     if not args.dir:
         shutil.rmtree(dump_dir, ignore_errors=True)
     if args.summary_tsv:

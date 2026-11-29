@@ -224,10 +224,11 @@ mapcache_init(void)
 }
 
 static MapSlot *
-slot_find(Relation rel, uint64 part_id, uint64 part_gen, bool mvcc)
+slot_find(Relation rel, uint64 part_id, uint64 part_gen, uint32 granule, bool mvcc)
 {
 	for (int i = 0; i < MAP_SLOTS; i++)
-		if (OidIsValid(slots[i].relid) && slots[i].part_id == part_id && slots[i].part_gen == part_gen && slots[i].mvcc == mvcc && RelFileLocatorEquals(slots[i].loc, rel->rd_locator))
+		if (OidIsValid(slots[i].relid) && slots[i].part_id == part_id && slots[i].part_gen == part_gen && slots[i].granule == granule &&
+			slots[i].mvcc == mvcc && RelFileLocatorEquals(slots[i].loc, rel->rd_locator))
 			return &slots[i];
 	return NULL;
 }
@@ -280,7 +281,7 @@ watch_ahead(const SiftColDeltaWatch *from, const SiftColDeltaWatch *s)
 static void
 slot_catch_up(MapSlot *s, const MapSlot *from, const SiftTblVis *vis, const SiftColDeltaAnchor *a, uint64 want)
 {
-	if (from == NULL || from == s || from->granule != s->granule || (from->own && s->mvcc) || ((s->built_bloom | want) & ~from->built_bloom) != 0 || (want & from->skipped_bloom) != 0 || !watch_ahead(&from->watch, &s->watch) ||
+	if (from == NULL || (from->own && s->mvcc) || ((s->built_bloom | want) & ~from->built_bloom) != 0 || (want & from->skipped_bloom) != 0 || !watch_ahead(&from->watch, &s->watch) ||
 		!slot_answers(from, vis, a))
 		return;
 	sift_col_delta_part_map_unref(s->map);
@@ -443,8 +444,8 @@ sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint6
 		return false;
 	if (!mapcache_ready)
 		mapcache_init();
-	s = slot_find(rel, entry->part_id, part_gen, mvcc);
-	if (s != NULL && (s->watch.npages > a.npages || s->granule != scope))
+	s = slot_find(rel, entry->part_id, part_gen, scope, mvcc);
+	if (s != NULL && s->watch.npages > a.npages)
 	{
 		slot_drop(s);
 		s = NULL;
@@ -455,7 +456,7 @@ sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint6
 		slot_widen(s, want);
 	if (s == NULL)
 		s = slot_open(rel, entry->part_id, part_gen, scope, mvcc, want);
-	slot_catch_up(s, slot_find(rel, entry->part_id, part_gen, !mvcc), vis, &a, want);
+	slot_catch_up(s, slot_find(rel, entry->part_id, part_gen, scope, !mvcc), vis, &a, want);
 	hit = s->counted && !s->cut && s->appends == appends && sift_col_delta_watch_matches(&s->watch, entry, &a);
 	if (hit)
 		*map = sift_col_delta_part_map_ref(s->map);
