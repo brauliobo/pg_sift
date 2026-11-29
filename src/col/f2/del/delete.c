@@ -109,10 +109,14 @@ static DelOrder
 del_order(const SiftPendDelRec *recs, int n)
 {
 	DelOrder	o = {.recs = recs,.ord = del_array(n, sizeof(uint32), 0),.n = n};
+	int			ordered;
 
 	for (int i = 0; i < n; i++)
 		o.ord[i] = i;
-	qsort_arg(o.ord, n, sizeof(uint32), ord_cmp, (void *) recs);
+	for (ordered = 1; ordered < n && recs[ordered - 1].tid <= recs[ordered].tid; ordered++)
+		;
+	if (ordered < n)
+		qsort_arg(o.ord, n, sizeof(uint32), ord_cmp, (void *) recs);
 	return o;
 }
 
@@ -227,6 +231,7 @@ mark_granule(const SiftPart *part, uint32 g, const uint64 *tids, int nrows, cons
 	int		   *row = palloc(nc * sizeof(int));
 	int		   *emit = palloc(nc * sizeof(int));
 	int			ne = 0;
+	int			ordered;
 
 	cand_set_init(&cs, o->recs, cand, nc);
 	for (int c = 0; c < nc; c++)
@@ -245,7 +250,10 @@ mark_granule(const SiftPart *part, uint32 g, const uint64 *tids, int nrows, cons
 	for (int c = 0; c < nc; c++)
 		if (row[c] >= 0)
 			emit[ne++] = c;
-	qsort_arg(emit, ne, sizeof(int), by_target_cmp, (void *) cand);
+	for (ordered = 1; ordered < ne && cand[emit[ordered - 1]] < cand[emit[ordered]]; ordered++)
+		;
+	if (ordered < ne)
+		qsort_arg(emit, ne, sizeof(int), by_target_cmp, (void *) cand);
 	for (int e = 0; e < ne; e++)
 	{
 		uint32		i = cand[emit[e]];
