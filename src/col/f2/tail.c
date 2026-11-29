@@ -332,10 +332,11 @@ move_pieces_locked(Relation rel, const TailItem *it, BlockNumber cut, const Sift
 	{
 		const int	max = (int) Min(want, (uint64) SIFT_TAIL_MAX_PIECES);
 
+		/* A whole move uses the rewrite's placement so it leaves room for slab rehoming. */
 		to = palloc(max * sizeof(SiftExtent));
-		nto = sift_fsm_alloc_below(rel, want, whole != NULL ? whole->below_part : cut, true, to, max);
+		nto = sift_fsm_alloc_below(rel, want, whole != NULL ? whole->below_part : cut, whole == NULL, to, max);
 		if (nto == 0 && whole != NULL && whole->below_cut > whole->below_part)
-			nto = sift_fsm_alloc_below(rel, want, whole->below_cut, true, to, max);
+			nto = sift_fsm_alloc_below(rel, want, whole->below_cut, false, to, max);
 		if (nto == 0)
 			return PIECES_NO_ROOM;
 	}
