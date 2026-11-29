@@ -13,6 +13,7 @@
 #define SIFT_MODULE_VERSION		"6.0"
 
 extern int	sift_log_min_duration;
+extern PGDLLIMPORT int sift_vacuum_parallel_workers;
 
 /* Errors unless the caller may maintain the table of the index: its owner, or MAINTAIN on it (as for VACUUM and REINDEX) */
 extern void sift_check_maintain(Relation index);

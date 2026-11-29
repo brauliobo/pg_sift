@@ -35,6 +35,7 @@
 #include "core/store/store.h"
 
 int			sift_log_min_duration = 1000;
+int			sift_vacuum_parallel_workers = 0;
 
 static object_access_hook_type prev_object_access_hook;
 

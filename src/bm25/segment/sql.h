@@ -20,7 +20,7 @@ open_sift(Oid relid, const char *col_use)
 	if (!sift_may_inspect_rel(relid))
 		sift_require_acl(relid, ACL_SELECT | ACL_MAINTAIN);
 	index = index_open(relid, AccessShareLock);
-	sift_store_require_ready(index);
+	sift_inspect_require_ready(index);
 	sift_check_inspect(index);
 	return index;
 }

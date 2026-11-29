@@ -125,7 +125,7 @@ sections(FunctionCallInfo fcinfo, int64 only_gen)
 	if (!(rel->rd_rel->relkind == RELKIND_INDEX ? sift_col_is_index(rel) : rel->rd_rel->relkind == RELKIND_RELATION && sift_tbl_is_table(rel)))
 		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is not a sift_col index or a sift_table", RelationGetRelationName(rel))));
 	if (rel->rd_rel->relkind == RELKIND_INDEX)
-		sift_store_require_ready(rel);
+		sift_inspect_require_ready(rel);
 	sift_check_inspect(rel);
 	InitMaterializedSRF(fcinfo, 0);
 	if (RelationGetNumberOfBlocks(rel) == 0)	/* a sift_table nothing was written to has no metapage */

@@ -17,6 +17,7 @@
 #include "col/f2/compact/par.h"
 #include "col/f2/f2.h"
 #include "col/f2/store/store.h"
+#include "core/ops.h"
 #include "core/parbuild.h"
 #include "core/f2/gate.h"
 #include "core/xid_cache.h"
@@ -29,8 +30,6 @@
 
 /* The shares of the granules are this many for each participant, so that one that is slow does not keep the others waiting for a fourth of the list */
 #define SIFT_COMPACT_PAR_SHARES			2
-
-int			sift_vacuum_parallel_workers = 0;
 
 typedef struct CompactParShared
 {
