@@ -18,6 +18,7 @@
 #include "col/col.h"
 #include "col/f2/sink/sink.h"
 #include "col/f2/store/store.h"
+#include "core/f2/par_part.h"
 
 struct SiftTidBridge;
 
@@ -92,7 +93,7 @@ extern void sift_f2_store_scan_close(SiftStoreScan *s);
  * every participant reads runs of granules [first, first + n) of a unit with the table's own versions, and hands the rows each predicate accepted exactly to the sink (closing the scan gives back the part it holds open). A transaction's rows not
  * written yet are written by the listing, so the units hold them.
  */
-extern void sift_f2_store_par_plan(SiftStoreScan *s, SiftF2ParPlan *out);
+extern void sift_f2_store_par_plan(SiftStoreScan *s, SiftParPlan *out);
 extern void sift_f2_store_scan_morsel_begin(SiftStoreScan *s, const uint64 *staged_dead, uint32 nstaged);
 extern void sift_f2_store_scan_morsel(SiftStoreScan *s, const SiftParPartRef *ref, uint32 first, uint32 n, SiftF2Sink sink, void *arg);
 

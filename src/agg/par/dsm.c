@@ -37,6 +37,7 @@ lay_out(const SiftAggParShape *sh, SiftAggParDsmHdr *h)
 	const Size	participants = (Size) sh->nworkers + 1;
 	Size		at = LINE(sizeof(SiftAggParDsmHdr));
 
+	h->part_ref_bytes = sh->part_ref_bytes;
 	h->parts_off = at;
 	at = LINE(at + mul_size(sh->n_parts, sh->part_ref_bytes));
 	h->staged_dead_off = at;

@@ -64,7 +64,7 @@ patch_zones(Relation index, const SiftParPartRef *ref, const SiftF2PartPin *pin,
 	{
 		const SiftColDeltaGranMap *gm = &map->grans[i];
 
-		if (gm->granule_id >= ref->g_base && gm->granule_id < ref->g_base + ref->ngranules)
+		if (gm->granule_id >= ref->g_base && gm->granule_id < ref->g_base + ref->hdr.ngranules)
 			patch_zone(gm, leaf, &out[gm->granule_id - ref->g_base]);
 	}
 	sift_col_delta_part_map_free(map);
@@ -78,7 +78,7 @@ part_zones(Relation index, const SiftParPartRef *ref, int leaf, Snapshot snap, S
 	int			nexc;
 	const SiftVariantExcSummary *exc = sift_f2_pin_exc(index, pin, &nexc);
 
-	for (uint32 i = 0; i < ref->ngranules; i++)
+	for (uint32 i = 0; i < ref->hdr.ngranules; i++)
 	{
 		const uint32 g = ref->g_base + i;
 
@@ -90,7 +90,7 @@ part_zones(Relation index, const SiftParPartRef *ref, int leaf, Snapshot snap, S
 }
 
 bool
-sift_agg_scan_zones(SiftAggScan *s, const SiftF2ParPlan *plan, AttrNumber attno, SiftUnitZone *out)
+sift_agg_scan_zones(SiftAggScan *s, const SiftParPlan *plan, AttrNumber attno, SiftUnitZone *out)
 {
 	const AggScan *v = s;
 	int			leaf;
@@ -100,13 +100,13 @@ sift_agg_scan_zones(SiftAggScan *s, const SiftF2ParPlan *plan, AttrNumber attno,
 	leaf = sift_col_rel(v->host)->first[attno];
 	for (uint32 i = 0; i < plan->nrefs; i++)
 	{
-		const SiftParPartRef *ref = &plan->refs[i];
+		const SiftParPartRef *ref = &((const SiftParPartRef *) plan->refs)[i];
 
-		if (ref->flags & SIFT_PAR_PART_L0_SLAB)
+		if (ref->hdr.flags & SIFT_PAR_PART_L0_SLAB)
 			*out = (SiftUnitZone) {.rows = (uint32) Min(sift_l0_slab_rows(v->host, ref->part_id, ref->l0_slab_blk), PG_UINT32_MAX)};
 		else
 			part_zones(v->host, ref, leaf, v->scan->xs_snapshot, out);
-		out += ref->ngranules;
+		out += ref->hdr.ngranules;
 	}
 	return true;
 }

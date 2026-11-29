@@ -10,6 +10,8 @@
 
 #include "core/maint/sched.h"
 
+struct SiftPartitionEntry;
+
 /*
  * What a run does. CLEANUP, the cleanup of a vacuum: the stage is written, the matured extents are given back, the slabs that are due become parts and the settled parts are sealed; the rewriting is
  * requested of the maintenance workers, or done within sift.vacuum_rewrite_limit when the queue is not there. FULL (sift.col_maintain()) does all of it, now. MERGE_ALL (sift.merge with force) is
@@ -34,6 +36,6 @@ extern bool sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_
  * A write or a read that finds a partition with SIFT_COMPACT_L0_FANOUT level-0 parts or more asks for their compaction: nothing waits for a VACUUM, which an append-only table never gets.
  * wanted (NULL: every partition) says which of the entries the caller touched
  */
-extern void sift_f2_maint_note_parts(Relation rel, const SiftPartitionEntry *entries, int n, bool (*wanted) (const SiftPartitionEntry *e, void *arg), void *arg);
+extern void sift_f2_maint_note_parts(Relation rel, const struct SiftPartitionEntry *entries, int n, bool (*wanted) (const struct SiftPartitionEntry *e, void *arg), void *arg);
 
 #endif							/* SIFT_COL_F2_VACUUM_RUN_H */

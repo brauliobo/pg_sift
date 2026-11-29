@@ -31,7 +31,7 @@ par_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, 
 }
 
 static void
-par_plan(struct SiftAggScan *scan, SiftF2ParPlan *out)
+par_plan(struct SiftAggScan *scan, SiftParPlan *out)
 {
 	V1UnPar    *p = (V1UnPar *) scan;
 
@@ -45,10 +45,10 @@ par_morsel_begin(struct SiftAggScan *scan, const uint64 *view, uint32 nview)
 }
 
 static void
-par_morsel(struct SiftAggScan *scan, SiftAggGroup *into, const SiftParPartRef *ref, uint32 first, uint32 n)
+par_morsel(struct SiftAggScan *scan, SiftAggGroup *into, const SiftParPartHdr *ref, uint32 first, uint32 n)
 {
 	V1UnPar    *p = (V1UnPar *) scan;
-	const SiftV1Range range = {.view = p->view,.sb_lo = ref->g_base + first,.sb_hi = ref->g_base + first + n};
+	const SiftV1Range range = {.view = p->view,.sb_lo = first,.sb_hi = first + n};
 	MemoryContext old = MemoryContextSwitchTo(p->morsel_cx);
 
 	p->u.pipe->group = into;

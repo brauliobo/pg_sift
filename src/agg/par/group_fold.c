@@ -309,7 +309,7 @@ par_scan_morsel(void *local, const SiftMorsel *m, SiftAggParWorkerStats *st)
 {
 	ParLocal   *l = local;
 	ParEnv	   *e = l->env;
-	const SiftParPartRef *ref = (const SiftParPartRef *) ((const char *) e->hdr + e->hdr->parts_off) + m->part;
+	const SiftParPartHdr *ref = sift_par_ref((const char *) e->hdr + e->hdr->parts_off, e->hdr->part_ref_bytes, m->part);
 	SiftAggScan *scan = e->scan[ref->child_idx] != NULL ? e->scan[ref->child_idx] : open_scan(e, ref->child_idx);
 
 	scan_into(l);

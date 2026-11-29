@@ -59,7 +59,7 @@ struct SiftAggSweep
 	MemoryContext cx;
 	const SiftStoreParOps *par;
 	SiftAggScan *scan;
-	SiftF2ParPlan plan;
+	SiftParPlan plan;
 	Unit	   *unit;
 	Place	   *front;			/* front[b]: the start of unit b + 1, the rows of band b lie below it */
 	uint32		n;
@@ -256,7 +256,7 @@ units_take(SiftAggSweep *w, const SiftUnitZone *zones, uint32 n)
 
 	w->unit = palloc0(n * sizeof(Unit));
 	for (uint32 r = 0; r < w->plan.nrefs; r++)
-		for (uint32 g = 0; g < w->plan.refs[r].ngranules; g++, i++)
+		for (uint32 g = 0; g < sift_par_ref(w->plan.refs, w->plan.ref_bytes, r)->ngranules; g++, i++)
 		{
 			unit_of(w, &zones[i], &w->unit[i]);
 			w->unit[i].ref = r;
@@ -374,7 +374,7 @@ read_unit(SiftAggSweep *w)
 	const Unit *u = &w->unit[w->read];
 	MemoryContext old = MemoryContextSwitchTo(w->cx);
 
-	w->par->morsel(w->scan, NULL, &w->plan.refs[u->ref], u->g, 1);
+	w->par->morsel(w->scan, NULL, sift_par_ref(w->plan.refs, w->plan.ref_bytes, u->ref), u->g, 1);
 	MemoryContextSwitchTo(old);
 	w->read++;
 }
@@ -399,7 +399,7 @@ sift_agg_sweep_begin(const SiftAggSpec *spec, const SiftAggScanSrc *src, Snapsho
 	w->scan = par->begin(spec, src->heap, src->index, src->keys, src->nkeys, src->quals, snap, stats, NULL, route, w);
 	par->plan(w->scan, &w->plan);
 	for (uint32 r = 0; r < w->plan.nrefs; r++)
-		n += w->plan.refs[r].ngranules;
+		n += sift_par_ref(w->plan.refs, w->plan.ref_bytes, r)->ngranules;
 	zones = palloc0(Max(n, 1) * sizeof(SiftUnitZone));
 	if (n < 2 || !par->zones(w->scan, &w->plan, lead->attno, zones) || !units_take(w, zones, n))
 	{

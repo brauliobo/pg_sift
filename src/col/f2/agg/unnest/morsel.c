@@ -40,7 +40,7 @@ par_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, 
 
 /* every unit of the index: the predicates of the statement are the pull's, which rules out the granules of a unit it reads */
 static void
-par_plan(struct SiftAggScan *scan, SiftF2ParPlan *out)
+par_plan(struct SiftAggScan *scan, SiftParPlan *out)
 {
 	UnPar	   *p = (UnPar *) scan;
 	IndexScanDesc is = sift_index_beginscan(p->heap, p->index, p->u.snap, 0);
@@ -61,14 +61,14 @@ par_morsel_begin(struct SiftAggScan *scan, const uint64 *staged_dead, uint32 nst
 }
 
 static void
-par_morsel(struct SiftAggScan *scan, SiftAggGroup *into, const SiftParPartRef *ref, uint32 first, uint32 n)
+par_morsel(struct SiftAggScan *scan, SiftAggGroup *into, const SiftParPartHdr *hdr, uint32 first, uint32 n)
 {
 	UnPar	   *p = (UnPar *) scan;
 	const SiftF2PullStats since = *sift_f2_pull_stats(p->u.pull);
 	const SiftF2ExtBatch *b;
 
 	p->u.pipe->group = into;
-	sift_f2_pull_unit(p->u.pull, ref, first, n);
+	sift_f2_pull_unit(p->u.pull, (const SiftParPartRef *) hdr, first, n);
 	while ((b = sift_f2_pull_next(p->u.pull)) != NULL)
 		sift_f2_unnest_batch(&p->u, b);
 	sift_f2_unnest_count_grans(&p->u, &since);

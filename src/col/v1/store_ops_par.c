@@ -1,6 +1,6 @@
 /*
  * col/v1/store_ops_par.c - SiftStoreParOps of Format 1: the superblocks of a sift_col index, or of a sift_table, are the granules of a parallel scan. The leader lists them once as one unit (plan) and gives the directory
- * view its own source read in the words after the units (SiftF2ParPlan.staged_dead, which the engine carries to every participant without looking at it), so that every participant numbers the
+ * view its own source read in the words after the units (SiftParPlan.staged_dead, which the engine carries to every participant without looking at it), so that every participant numbers the
  * superblocks as the leader does however the index is maintained meanwhile; a participant reads the runs of superblocks the morsels give it through the source of col/v1/store_ops.c, which
  * vets each row against the tombstones and its snapshot and reads the write buffers as units, and hands the batches to the emit of the engine.
  */
@@ -52,22 +52,21 @@ par_begin(const struct SiftAggSpec *spec, Relation heap, Relation index, ScanKey
 }
 
 void
-sift_v1_par_plan(Relation heap, Relation index, Snapshot snap, MemoryContext cx, SiftF2ParPlan *out)
+sift_v1_par_plan(Relation heap, Relation index, Snapshot snap, MemoryContext cx, SiftParPlan *out)
 {
 	const SiftV1ReaderOps *rd = sift_v1_reader_of(index == NULL);
 	void	   *src = rd->open(heap, index, snap, cx, NULL);
 	const uint32 nsb = rd->nsb(src);
 	const Size	bytes = rd->view_size(src);
+	SiftParPartHdr *ref = palloc(sizeof(*ref));
 
-	*out = (SiftF2ParPlan) {0};
+	*ref = (SiftParPartHdr) {.ngranules = nsb};
+	*out = (SiftParPlan) {.refs = ref,.ref_bytes = sizeof(*ref),.nrefs = nsb != 0};
 	if (nsb == 0)
 	{
 		rd->close(src);
 		return;
 	}
-	out->refs = palloc0(sizeof(SiftParPartRef));
-	out->refs[0] = (SiftParPartRef) {.g_base = 0,.ngranules = nsb};
-	out->nrefs = 1;
 	out->nstaged = (uint32) ((bytes + sizeof(uint64) - 1) / sizeof(uint64));
 	out->staged_dead = palloc0(Max(out->nstaged, 1) * sizeof(uint64));
 	if (bytes > 0)
@@ -76,7 +75,7 @@ sift_v1_par_plan(Relation heap, Relation index, Snapshot snap, MemoryContext cx,
 }
 
 static void
-par_plan(struct SiftAggScan *scan, SiftF2ParPlan *out)
+par_plan(struct SiftAggScan *scan, SiftParPlan *out)
 {
 	V1ParScan  *s = (V1ParScan *) scan;
 
@@ -120,10 +119,10 @@ open_morsel(void *arg, const SiftAggInput *in, const SiftAggVexpr *quals, const 
 }
 
 static void
-par_morsel(struct SiftAggScan *scan, struct SiftAggGroup *into, const SiftParPartRef *ref, uint32 first, uint32 n)
+par_morsel(struct SiftAggScan *scan, struct SiftAggGroup *into, const SiftParPartHdr *ref, uint32 first, uint32 n)
 {
 	V1ParScan  *s = (V1ParScan *) scan;
-	V1Morsel	m = {.s = s,.range = {.view = s->view,.sb_lo = ref->g_base + first,.sb_hi = ref->g_base + first + n},.cube = into != NULL ? s->cube : NULL};
+	V1Morsel	m = {.s = s,.range = {.view = s->view,.sb_lo = first,.sb_hi = first + n},.cube = into != NULL ? s->cube : NULL};
 
 	if (m.cube != NULL)
 		sift_v1_cube_set_group(s->cube, into);
@@ -155,7 +154,7 @@ sb_zone(const SiftV1ReaderOps *rd, void *src, uint32 sb, int leaf, SiftUnitZone 
 }
 
 static bool
-par_zones(struct SiftAggScan *scan, const SiftF2ParPlan *plan, AttrNumber attno, SiftUnitZone *out)
+par_zones(struct SiftAggScan *scan, const SiftParPlan *plan, AttrNumber attno, SiftUnitZone *out)
 {
 	V1ParScan  *s = (V1ParScan *) scan;
 	const SiftV1ReaderOps *rd = sift_v1_reader_of(s->index == NULL);
@@ -165,7 +164,7 @@ par_zones(struct SiftAggScan *scan, const SiftF2ParPlan *plan, AttrNumber attno,
 	if (rd->zone == NULL || leaf < 0)
 		return false;
 	src = rd->open(s->heap, s->index, s->snap, s->cx, plan->nstaged > 0 ? plan->staged_dead : NULL);
-	for (uint32 sb = 0; plan->nrefs > 0 && sb < plan->refs[0].ngranules; sb++)
+	for (uint32 sb = 0; plan->nrefs > 0 && sb < ((const SiftParPartHdr *) plan->refs)->ngranules; sb++)
 		sb_zone(rd, src, sb, leaf, &out[sb]);
 	rd->close(src);
 	return true;

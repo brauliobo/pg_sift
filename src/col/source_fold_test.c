@@ -203,9 +203,9 @@ typedef struct Shared
 } Shared;
 
 static Size
-shared_size(int nparticipants, uint32 nstaged)
+shared_size(int nparticipants, uint32 nstaged, Size ref_bytes)
 {
-	return add_size(add_size(offsetof(Shared, part), mul_size(nparticipants, sizeof(Participant))), mul_size(nstaged, sizeof(uint64)));
+	return add_size(add_size(offsetof(Shared, part), mul_size(nparticipants, sizeof(Participant))), add_size(mul_size(nstaged, sizeof(uint64)), ref_bytes));
 }
 
 static uint64 *
@@ -247,13 +247,13 @@ participate(Shared *s, int slot)
 	const int	nkeys = index_keys(&s->q, &key);
 	SiftAggSpec *spec = make_spec(&s->q);
 	SiftAggScan *scan = par->begin(spec, heap, index, &key, nkeys, NULL, GetActiveSnapshot(), &stats, NULL, count_rows, p);
-	SiftParPartRef ref = {.g_base = 0,.ngranules = s->ngranules};
+	const SiftParPartHdr *ref = (const SiftParPartHdr *) (staged_of(s) + s->nstaged);
 	uint32		run;
 
 	par->morsel_begin(scan, staged_of(s), s->nstaged);
 	while ((run = pg_atomic_fetch_add_u32(&s->next_run, 1)) * PAR_RUN < s->ngranules)
 	{
-		par->morsel(scan, NULL, &ref, run * PAR_RUN, Min(PAR_RUN, s->ngranules - run * PAR_RUN));
+		par->morsel(scan, NULL, ref, run * PAR_RUN, Min(PAR_RUN, s->ngranules - run * PAR_RUN));
 		p->runs++;
 	}
 	par->end(scan);
@@ -284,7 +284,7 @@ sift_test_store_par(PG_FUNCTION_ARGS)
 	ScanKeyData key;
 	const int	nkeys = index_keys(&q, &key);
 	SiftAggScan *scan = par->begin(make_spec(&q), heap, index, &key, nkeys, NULL, GetActiveSnapshot(), &stats, NULL, NULL, NULL);
-	SiftF2ParPlan plan;
+	SiftParPlan plan;
 	ParallelContext *pcxt;
 	Shared	   *s;
 	Size		size;
@@ -295,7 +295,7 @@ sift_test_store_par(PG_FUNCTION_ARGS)
 
 	InitMaterializedSRF(fcinfo, 0);
 	par->plan(scan, &plan);
-	size = shared_size(workers + 1, plan.nstaged);
+	size = shared_size(workers + 1, plan.nstaged, plan.nrefs > 0 ? plan.ref_bytes : 0);
 	EnterParallelMode();
 	pcxt = CreateParallelContext("pg_sift", "sift_store_par_test_worker", workers);
 	shm_toc_estimate_chunk(&pcxt->estimator, size);
@@ -307,11 +307,14 @@ sift_test_store_par(PG_FUNCTION_ARGS)
 	memset(s, 0, size);
 	s->q = q;
 	pg_atomic_init_u32(&s->next_run, 0);
-	s->ngranules = plan.nrefs > 0 ? plan.refs[0].ngranules : 0;
+	s->ngranules = plan.nrefs > 0 ? ((const SiftParPartHdr *) plan.refs)->ngranules : 0;
 	s->nstaged = plan.nstaged;
 	s->nparticipants = workers + 1;
-	s->staged_off = shared_size(workers + 1, 0);
-	memcpy(staged_of(s), plan.staged_dead, plan.nstaged * sizeof(uint64));
+	s->staged_off = shared_size(workers + 1, 0, 0);
+	if (plan.nstaged > 0)
+		memcpy(staged_of(s), plan.staged_dead, plan.nstaged * sizeof(uint64));
+	if (plan.nrefs > 0)
+		memcpy(staged_of(s) + plan.nstaged, plan.refs, plan.ref_bytes);
 	shm_toc_insert(pcxt->toc, KEY_SHARED, s);
 	LaunchParallelWorkers(pcxt);
 	launched = pcxt->nworkers_launched;

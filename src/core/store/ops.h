@@ -319,13 +319,14 @@ typedef struct SiftStoreParOps
 	struct SiftAggScan *(*begin) (const struct SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals, Snapshot snap,
 								 struct SiftAggScanStats *stats, struct SiftAggStarRun *star, void (*emit) (void *arg, const struct SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec),
 								 void *emit_arg);
-	void		(*plan) (struct SiftAggScan *s, SiftF2ParPlan *out);
+	/* plan gives the byte stride of its pointer-free refs, whose payloads use at most MAXALIGN alignment */
+	void		(*plan) (struct SiftAggScan *s, SiftParPlan *out);
 	void		(*morsel_begin) (struct SiftAggScan *s, const uint64 *staged_dead, uint32 nstaged);
-	void		(*morsel) (struct SiftAggScan *s, struct SiftAggGroup *into, const SiftParPartRef *ref, uint32 first, uint32 n);
+	void		(*morsel) (struct SiftAggScan *s, struct SiftAggGroup *into, const SiftParPartHdr *ref, uint32 first, uint32 n);
 	void		(*unmatched) (struct SiftAggScan *s);
 	void		(*end) (struct SiftAggScan *s);
 	/* the zone of index attribute attno in each unit of plan, which out has room for (the granules of the refs, in order); false, or NULL: the store keeps no zone of it the units can be ordered by */
-	bool		(*zones) (struct SiftAggScan *s, const SiftF2ParPlan *plan, AttrNumber attno, SiftUnitZone *out);
+	bool		(*zones) (struct SiftAggScan *s, const SiftParPlan *plan, AttrNumber attno, SiftUnitZone *out);
 } SiftStoreParOps;
 
 /* 10. Shredded JSONB: the leaves of the declared paths of a document (a top-level key's keeps whether it is present on a row), and the scan of the elements of an array column (UNNEST) */

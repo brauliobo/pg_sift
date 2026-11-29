@@ -912,12 +912,12 @@ sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, Scan
 }
 
 void
-sift_agg_scan_plan(SiftAggScan *s, SiftF2ParPlan *out)
+sift_agg_scan_plan(SiftAggScan *s, SiftParPlan *out)
 {
 	if (s->scan != NULL)
 		sift_f2_par_plan_build(s->scan, out);
 	else if (s->unsatisfiable)
-		*out = (SiftF2ParPlan) {.refs = palloc(sizeof(SiftParPartRef))};
+		*out = (SiftParPlan) {.ref_bytes = sizeof(SiftParPartRef),.refs = palloc(sizeof(SiftParPartRef))};
 	else
 		sift_f2_store_par_plan(s->store_scan, out);
 }
@@ -932,8 +932,10 @@ sift_agg_scan_morsel_begin(SiftAggScan *s, const uint64 *staged_dead, uint32 nst
 }
 
 void
-sift_agg_scan_morsel(SiftAggScan *s, SiftAggGroup *into, const SiftParPartRef *ref, uint32 first, uint32 n)
+sift_agg_scan_morsel(SiftAggScan *s, SiftAggGroup *into, const SiftParPartHdr *hdr, uint32 first, uint32 n)
 {
+	const SiftParPartRef *ref = (const SiftParPartRef *) hdr;
+
 	s->into = into;
 	if (s->scan == NULL)
 	{
@@ -943,7 +945,7 @@ sift_agg_scan_morsel(SiftAggScan *s, SiftAggGroup *into, const SiftParPartRef *r
 	}
 	if (s->preagg != NULL)
 		sift_agg_preagg_set_group(s->preagg, into);
-	s->all_visible = (ref->flags & SIFT_PAR_PART_ALL_VISIBLE) != 0;
+	s->all_visible = (ref->hdr.flags & SIFT_PAR_PART_ALL_VISIBLE) != 0;
 	sift_f2_scan_morsel(s->scan, ref, first, n);
 	sift_f2_agg_flush_grans(s);
 	s->all_visible = false;

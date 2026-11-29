@@ -11,6 +11,7 @@
 #include "col/granule/granule.h"
 #include "core/scan_types.h"
 #include "core/f2/manifest/manifest.h"
+#include "core/f2/par_part.h"
 
 /*
  * The rows of a granule or of the slab of a partition that every predicate of a scan accepted exactly (the dead and the pending deletes left out): tid[r] is the heap address of
@@ -141,7 +142,7 @@ extern void sift_f2_scan_count_granules(IndexScanDesc scan, SiftF2GranCounts *co
 struct SiftPinWin;
 extern void sift_f2_scan_set_pin_win(IndexScanDesc scan, struct SiftPinWin *win);
 
-extern void sift_f2_par_plan_build(IndexScanDesc scan, SiftF2ParPlan *out);
+extern void sift_f2_par_plan_build(IndexScanDesc scan, SiftParPlan *out);
 /* A participant: the sink and the leaves it reads, as for sift_f2_scan_sink; then the runs of granules [first, first + n) of a unit, any number of times */
 extern void sift_f2_scan_morsel_begin(IndexScanDesc scan, SiftF2Sink sink, void *arg, const int *leaves, int nleaves, const uint64 *staged_dead, uint32 nstaged);
 extern void sift_f2_scan_morsel(IndexScanDesc scan, const SiftParPartRef *ref, uint32 first, uint32 n);

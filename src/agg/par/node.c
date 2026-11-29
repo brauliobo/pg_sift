@@ -155,7 +155,7 @@ chunk_budget(const SiftAggParNode *pn, int nparticipants, uint32 radix_nparts)
 	double		bytes;
 
 	for (uint32 i = 0; i < pn->plan.nrefs; i++)
-		rows += (double) pn->plan.refs[i].ngranules * SIFT_GRANULE_ROWS;
+		rows += (double) sift_par_ref(pn->plan.refs, pn->plan.ref_bytes, i)->ngranules * SIFT_GRANULE_ROWS;
 	group_recs = nparticipants * groups * (1.0 - exp(-rows / nparticipants / groups));
 	if (count_distinct(spec) == 0)
 		bytes = group_recs * rec_size;
@@ -174,8 +174,9 @@ static void
 list_units(SiftAggParNode *pn)
 {
 	SiftAggScanStats stats = {0};
-	SiftF2ParPlan *each = palloc(pn->nsources * sizeof(SiftF2ParPlan));
+	SiftParPlan *each = palloc(pn->nsources * sizeof(SiftParPlan));
 	SiftAggScan **scan = palloc(pn->nsources * sizeof(SiftAggScan *));
+	Size		ref_bytes = 0;
 	uint32		nrefs = 0,
 				nstaged = 0;
 
@@ -185,18 +186,22 @@ list_units(SiftAggParNode *pn)
 
 		scan[k] = sift_agg_src_par(src)->begin(src->spec, src->heap, src->index, src->keys, src->nkeys, src->quals, pn->snap, &stats, pn->star, NULL, NULL);
 		sift_agg_src_par(src)->plan(scan[k], &each[k]);
+		ref_bytes = Max(ref_bytes, each[k].ref_bytes);
 		nrefs += each[k].nrefs;
 		nstaged += each[k].nstaged;
 	}
-	pn->plan = (SiftF2ParPlan) {.refs = palloc(Max(nrefs, 1) * sizeof(SiftParPartRef)),.staged_dead = palloc(Max(nstaged, 1) * sizeof(uint64))};
+	ref_bytes = MAXALIGN(ref_bytes);
+	pn->plan = (SiftParPlan) {.refs = palloc0(mul_size(Max(nrefs, 1), ref_bytes)),.ref_bytes = ref_bytes,.staged_dead = palloc(Max(nstaged, 1) * sizeof(uint64))};
 	pn->staged_start = palloc((pn->nsources + 1) * sizeof(uint64));
 	for (int k = 0; k < pn->nsources; k++)
 	{
 		pn->staged_start[k] = pn->plan.nstaged;
 		for (uint32 i = 0; i < each[k].nrefs; i++)
 		{
-			pn->plan.refs[pn->plan.nrefs] = each[k].refs[i];
-			pn->plan.refs[pn->plan.nrefs++].child_idx = (uint16) k;
+			SiftParPartHdr *ref = (SiftParPartHdr *) ((char *) pn->plan.refs + (Size) pn->plan.nrefs++ * ref_bytes);
+
+			memcpy(ref, sift_par_ref(each[k].refs, each[k].ref_bytes, i), each[k].ref_bytes);
+			ref->child_idx = (uint16) k;
 		}
 		if (each[k].nstaged > 0)
 			memcpy(pn->plan.staged_dead + pn->plan.nstaged, each[k].staged_dead, each[k].nstaged * sizeof(uint64));
@@ -219,7 +224,7 @@ sift_agg_par_node_estimate(SiftAggParNode *pn, ParallelContext *pcxt)
 	const Size	lookup_bytes = pn->star != NULL ? lookup_read(pn) : 0;
 
 	list_units(pn);
-	pn->shape = (SiftAggParShape) {.strategy = (SiftAggParStrategy) spec->par_strategy,.nworkers = pcxt->nworkers,.n_parts = pn->plan.nrefs,.part_ref_bytes = sizeof(SiftParPartRef),
+	pn->shape = (SiftAggParShape) {.strategy = (SiftAggParStrategy) spec->par_strategy,.nworkers = pcxt->nworkers,.n_parts = pn->plan.nrefs,.part_ref_bytes = pn->plan.ref_bytes,
 		.n_children = pn->nsources,.n_staged_dead = pn->plan.nstaged,.n_aggs = (uint32) spec->naggs,.n_dist = count_distinct(spec),
 		.max_chunks = sift_agg_par_chunks((SiftAggParStrategy) spec->par_strategy, chunk_budget(pn, pcxt->nworkers + 1, radix_nparts)),.radix_nparts = radix_nparts,
 		.plain_slot_bytes = (uint32) (sizeof(SiftAggRecHdr) + (Size) Max(spec->naggs, 1) * sizeof(AggAcc)),.lookup_bytes = lookup_bytes};
@@ -234,7 +239,7 @@ granules_of(const SiftAggParNode *pn)
 	uint32	   *g = palloc(Max(pn->plan.nrefs, 1) * sizeof(uint32));
 
 	for (uint32 i = 0; i < pn->plan.nrefs; i++)
-		g[i] = pn->plan.refs[i].ngranules;
+		g[i] = sift_par_ref(pn->plan.refs, pn->plan.ref_bytes, i)->ngranules;
 	return g;
 }
 
@@ -245,7 +250,7 @@ sift_agg_par_node_initialize(SiftAggParNode *pn, ParallelContext *pcxt, void *ch
 	SiftAggParDsmHdr *h = sift_agg_par_dsm_init(chunk, pcxt->seg, &pn->shape, granules);
 
 	pfree(granules);
-	memcpy((char *) h + h->parts_off, pn->plan.refs, (Size) pn->plan.nrefs * sizeof(SiftParPartRef));
+	memcpy((char *) h + h->parts_off, pn->plan.refs, (Size) pn->plan.nrefs * pn->plan.ref_bytes);
 	memcpy(sift_agg_par_staged_starts(h), pn->staged_start, (Size) (pn->nsources + 1) * sizeof(uint64));
 	if (pn->plan.nstaged > 0)
 		memcpy(sift_agg_par_staged_starts(h) + pn->nsources + 1, pn->plan.staged_dead, (Size) pn->plan.nstaged * sizeof(uint64));
