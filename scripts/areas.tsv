@@ -187,4 +187,4 @@
 ^(scripts/(check-no-ifunc|musl-check)\.sh|packaging/docker/)	gh:musl
 ^scripts/docker-smoke\.sh$	-
 ^scripts/(test-regress-batch|selftest-pgtest-bisect)\.sh$	^regress-batch$
-^scripts/check-format-isolation\.sh$	^format-isolation$
+^scripts/(check-format-isolation\.(sh|py)|format-isolation\.baseline)$	^format-isolation$
