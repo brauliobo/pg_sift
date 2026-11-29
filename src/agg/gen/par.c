@@ -10,15 +10,12 @@
 #include "catalog/pg_proc.h"
 #include "catalog/pg_type.h"
 #include "utils/datum.h"
-#include "optimizer/optimizer.h"
-#include "parser/parsetree.h"
-#include "rewrite/rewriteManip.h"
 #include "utils/lsyscache.h"
-#include "utils/ruleutils.h"
 #include "utils/syscache.h"
 
 #include "core/catname.h"
 #include "core/compat.h"
+#include "agg/explain.h"
 #include "agg/gen/gen.h"
 #include "agg/osa/ship.h"
 
@@ -194,17 +191,11 @@ serial_aggregate(const Aggref *a)
 }
 
 const char *
-sift_v6_gen_serial_why(PlannerInfo *root, Index rti, const Aggref *a)
+sift_v6_gen_serial_why(PlannerInfo *root, const Aggref *a)
 {
-	const Oid	relid = planner_rt_fetch(rti, root)->relid;
 	const char *why = serial_aggregate(a);
-	Node	   *named;
 
 	if (why == NULL)
 		return NULL;
-	if (!bms_is_subset(pull_varnos(root, (Node *) a), bms_make_singleton(rti)))
-		return psprintf("%s: %s", get_func_name(a->aggfnoid), why);
-	named = copyObjectImpl(a);
-	ChangeVarNodes(named, rti, 1, 0);
-	return psprintf("%s: %s", deparse_expression(named, deparse_context_for(get_rel_name(relid), relid), true, false), why);
+	return psprintf("%s: %s", sift_v6_deparse_planning(root, (Node *) a, true), why);
 }

@@ -502,7 +502,7 @@ plan_serial_why(PlannerInfo *root, const RelOptInfo *rel, const SiftV6Spec *spec
 	if ((why = sift_v6_spec_serial_why(root, spec)) != NULL)
 		return why;
 	foreach_node(Aggref, a, spec->gen_written)
-		if ((why = sift_v6_gen_serial_why(root, rel->relid, a)) != NULL)
+		if ((why = sift_v6_gen_serial_why(root, a)) != NULL)
 			return why;
 	return NULL;
 }
