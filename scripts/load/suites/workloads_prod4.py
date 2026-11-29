@@ -370,15 +370,28 @@ R_IDS = 'CREATE INDEX e_col_id ON e_col (id); CREATE INDEX e_bm_id ON e_bm (id);
         'INSERT INTO e_side SELECT g, g FROM generate_series(1, 2048) g'
 REWRITES = ('VACUUM FULL e_tbl', 'CLUSTER e_col USING e_col_id', 'REINDEX TABLE CONCURRENTLY e_bm', 'VACUUM FULL e_bm', 'CLUSTER e_tbl USING e_tbl_pkey',
             'REINDEX TABLE CONCURRENTLY e_col', 'VACUUM FULL e_col', 'REINDEX TABLE CONCURRENTLY e_tbl', 'CLUSTER e_bm USING e_bm_id')
-R_CURSOR = ('BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM e_col; DECLARE c CURSOR FOR SELECT id FROM e_col ORDER BY id; FETCH 100 FROM c; '
-            'CLUSTER e_side USING e_side_pkey; FETCH ALL FROM c; COMMIT')
+R_REPLAN = ('40001', 'sift index "e_col_ix_ccold" left service after the statement was planned; the statement must be planned again')
+R_CURSOR = r"""
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(*) FROM e_col;
+\if :ERROR
+ROLLBACK;
+\else
+DECLARE c CURSOR FOR SELECT id FROM e_col ORDER BY id;
+FETCH 100 FROM c;
+CLUSTER e_side USING e_side_pkey;
+FETCH ALL FROM c;
+COMMIT;
+\endif
+"""
 R_READS = ((AGG.format(t='e_col'), 'sift.enable_agg', ('e_col_ix', 'e_col_id')), (BM.format(t='e_bm'), 'sift.enable_scan', ('e_bm_ix', 'e_bm_id')),
            ('SELECT count(*), sum(v) FROM e_tbl WHERE id % 7 = 3', 'sift.enable_scan', ('e_tbl_pkey',)))
 
 
 def repl_rewrite_cluster_standby(ctx):
     """on the primary 2 writers of the three engines, 1 session that rewrites them by turns (VACUUM FULL, CLUSTER, REINDEX TABLE CONCURRENTLY), idle DUTY times as long as
-    its last statement took, and 1 that clusters a side sift_table inside a REPEATABLE READ transaction with a cursor open over another table; 4 REPEATABLE READ sessions of
+    its last statement took, and 1 that clusters a side sift_table inside a REPEATABLE READ transaction with a cursor open over another table (retried from BEGIN if the
+    count was planned on the e_col index that REINDEX CONCURRENTLY retired); 4 REPEATABLE READ sessions of
     the hot standby compare the index paths with the heap while the rewrites replay (a query cancelled by a conflict with the recovery is no mismatch, nor a read the swap of
     a REINDEX CONCURRENTLY replayed under: suites.repl.snapshot_oracle): every committed row
     kept, every cursor whole, and after a catch-up the standby answers what the primary does and its sift.check, quarantine and health are clean"""
@@ -394,7 +407,9 @@ def repl_rewrite_cluster_standby(ctx):
         paced(w)
 
     def cursor(w, i):
-        out = w.do(R_CURSOR)
+        out = w.do(R_CURSOR, (R_REPLAN,))
+        if w.last == R_REPLAN:
+            out = w.do(R_CURSOR, (R_REPLAN,))
         w.ledger += out is not None and int(out[0]) != len(out) - 1
 
     def read(w, i):
@@ -404,7 +419,7 @@ def repl_rewrite_cluster_standby(ctx):
     lag += catchup(db, st)
     differ = sum(db.run(q) != st.run(q) for q in DIGEST)
     return base(ctx, busy, 'w', **add(multi_kept(db, 'e', ws[:2]), checks(st), {'oracle_mismatch': oracles(db) + ws[3].ledger}),
-                standby_mismatch=differ + lag + sum(w.ledger for w in rs), rewrites=busy['d'].ops, cursors=busy['c'].ops, conflicts=busy['r'].expected,
+                standby_mismatch=differ + lag + sum(w.ledger for w in rs), rewrites=busy['d'].ops, cursors=busy['c'].ops, cursor_replans=busy['c'].expected, conflicts=busy['r'].expected,
                 standby_reads=busy['r'].ops)
 
 

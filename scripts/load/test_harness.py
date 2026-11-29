@@ -247,6 +247,14 @@ class Harness(unittest.TestCase):
         self.assertEqual(run.unexpected([('25P02', 'aborted'), ('XX000', 'boom')], ('57014',), cascade=True), ('XX000', 'boom'))
         self.assertEqual(re.findall(r"(?<!LOCAL )statement_timeout = '\d+ms'|RESET statement_timeout", sources()), [])
 
+    def test_a_message_qualified_replan_does_not_allow_other_errors(self):
+        replan = ('40001', 'index left service')
+        for error in (('40001', 'serialization failure'), ('XX000', 'index left service'), ('25P02', 'aborted')):
+            with self.subTest(error=error):
+                self.assertEqual(run.unexpected([error], (replan,)), error)
+        self.assertIsNone(run.unexpected([replan, ('25P02', 'aborted')], (replan,)))
+        self.assertEqual(run.unexpected([replan, ('XX000', 'boom')], (replan,)), ('XX000', 'boom'))
+
     def test_a_cancel_never_leaves_a_worker_in_an_aborted_transaction(self):
         self.assertEqual(local('SELECT 1', lock_timeout='5ms'), "SET LOCAL lock_timeout = '5ms' \\; SELECT 1")
         self.assertEqual(local('SELECT 1', statement_timeout='25ms', lock_timeout='5ms'),
