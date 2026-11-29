@@ -95,6 +95,28 @@ sift_v6_aggs_row_cost(PlannerInfo *root, const SiftV6Spec *spec)
 	return trans.per_tuple + ops * cpu_operator_cost;
 }
 
+/* cost_agg omits the sorts of DISTINCT inputs that the subpath did not presort. */
+Cost
+sift_v6_distinct_sort_cost(PlannerInfo *root, double group_rows)
+{
+	Bitmapset  *seen = NULL;
+	Cost		cost = 0;
+
+	foreach_node(AggInfo, info, root->agginfos)
+	{
+		const Aggref *ref = linitial_node(Aggref, info->aggrefs);
+		double		rows;
+
+		if (ref->aggdistinct == NIL || ref->aggpresorted || bms_is_member(info->transno, seen))
+			continue;
+		seen = bms_add_member(seen, info->transno);
+		rows = group_rows * clause_selectivity(root, (Node *) ref->aggfilter, 0, JOIN_INNER, NULL);
+		cost += 2.0 * cpu_operator_cost * rows * log2(Max(rows, 1.0));
+	}
+	bms_free(seen);
+	return cost;
+}
+
 void
 sift_v6_scan_cost(const SiftV6CostIn *in, Cost *startup, Cost *total)
 {
