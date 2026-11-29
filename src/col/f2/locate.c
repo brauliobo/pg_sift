@@ -6,6 +6,8 @@
  */
 #include "postgres.h"
 
+#include "core/damage.h"
+
 #include "access/parallel.h"
 #include "access/xlog.h"
 #include "catalog/pg_class_d.h"

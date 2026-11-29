@@ -443,4 +443,10 @@ extern int	sift_cdsets_get(const uint8 *blob, uint32 len, int cal, int leaf, int
 /* The date leaf and the leaves (ascending, room for ncols of them) a blob holds sets of: their number, or -1 when it is malformed */
 extern int	sift_cdsets_leaves(const SiftColSchema *s, const uint8 *blob, uint32 len, int *cal, int *leaf);
 
+/*
+ * The stored sketch of the values of a leaf in a unit, appended to out; false (nothing appended) when the unit has no value or one overflowed (the sketch
+ * would miss it), or the leaf has no keys. dict: the segment's dictionary of a text or uuid leaf, whose keys are its codes. The writer and the verifier both build it here.
+ */
+extern bool sift_hll_build(const SiftColDef *def, const SiftCPaggCol *c, const SiftCDict *dict, StringInfo out);
+
 #endif							/* SIFT_COL_PREAGG_H */

@@ -18,6 +18,7 @@
 #include "catalog/pg_am_d.h"
 #include "bm25/am.h"
 #include "col/am/int.h"
+#include "col/v1/build.h"
 #include "core/dispatch.h"
 #include "core/quarantine/quarantine.h"
 
@@ -50,7 +51,7 @@ sift_col_make_row_rc(SiftColRel *r, ItemPointer tid, const Datum *values, const 
 	const int16 *attlen = r->attlen;
 	SiftColShredAdapter *shred = r->shred;
 	int			natts = r->natts,
-				conn_first = r->conn_first,
+				derived_first = r->derived_first,
 				ncols = schema->ncols;
 
 	row->tid = *tid;
@@ -71,7 +72,7 @@ sift_col_make_row_rc(SiftColRel *r, ItemPointer tid, const Datum *values, const 
 	}
 	if (shred)
 		sift_col_shred_row_rc(shred, values, isnull, row, first, mcxt, rc);
-	for (int k = conn_first; k < ncols; k++)	/* a row has no flag of its connections until a segment resolves them (col/v1/conn/conn.h) */
+	for (int k = derived_first; k < ncols; k++)
 		row->val[k].isnull = true;
 	MemoryContextSwitchTo(old);
 }
@@ -498,7 +499,7 @@ sift_col_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_
 	r = sift_col_rel(index);
 	if (r->out)
 		return skip_insert(index);
-	hint = r->hint;
+	hint = r->v1->hint;
 	rowcxt = sift_col_rel_rowcxt(r);
 	supersede = r->rowkey && batch_updates > 0;
 	speculative = batch_stmts > 0 || (batch_blind && !batch_blind_copy && heap->rd_rel->relam == HEAP_TABLE_AM_OID && sift_col_is_speculative(heap, heap_tid));
@@ -521,7 +522,7 @@ sift_col_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_
 	batch_seen = true;
 	MemoryContextReset(rowcxt);
 	/* the append reads the catalog, which can reload the relcache entry and free r: keep the hint in the entry as it is now */
-	sift_col_rel(index)->hint = hint;
+	sift_col_rel(index)->v1->hint = hint;
 	if (crossed)
 		sift_col_maint_after_seal(index);
 	if (sift_cwbuf_arena_gc_wanted())

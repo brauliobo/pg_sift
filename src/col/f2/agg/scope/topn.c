@@ -6,6 +6,8 @@
 /* check-memory: allow-allocs the rows follow the limit of one statement and the rows of one key that a slab or a part the summary lacks holds, at most a read keeps */
 #include "postgres.h"
 
+#include "core/page_io.h"
+
 #include "col/f2/agg/scope/int.h"
 #include "col/f2/scope/scope.h"
 #include "core/cmp.h"

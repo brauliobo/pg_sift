@@ -44,7 +44,7 @@ maint_scope_fill_begin(Relation index, MemoryContext cx, uint64 rows, struct Sif
 	SiftColFill *conn = sift_conn_fill_begin(index, cx, rows);
 
 	*sf = sift_scope_fill_begin(index, cx, rows);
-	return *sf != NULL ? sift_scope_fill_hook(*sf, conn, sift_col_rel_private(index, cx)->nconn) : conn;
+	return *sf != NULL ? sift_scope_fill_hook(*sf, conn, sift_col_rel_private(index, cx)->v1->nconn) : conn;
 }
 
 /* The scope segments of a run of rows: for each scope the rows replicated by the keys of their member, held until the run is written */
@@ -170,7 +170,7 @@ maint_scope_run_write(ScopeRun *run, SiftWriteTarget *wt, SiftColFill *fill, uin
 
 	for (int s = 0; s < r->nscope; s++)
 	{
-		SiftCPaggSpec pagg = r->pagg;
+		SiftCPaggSpec pagg = r->v1->pagg;
 		SiftColSegWriter *w;
 		int			cut[SIFT_COL_CUT_MAX],
 					ncut = sift_scope_cut(r, s, cut);
@@ -179,7 +179,7 @@ maint_scope_run_write(ScopeRun *run, SiftWriteTarget *wt, SiftColFill *fill, uin
 			continue;
 		pagg.lean = true;
 		sift_cpagg_spec_keep(&pagg, r->schema, r->scope_cols[s]);
-		w = sift_colw_begin(wt, sift_store_new_gen(run->index), r->schema, r->policy, format, run->cx, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2));
+		w = sift_colw_begin(wt, sift_store_new_gen(run->index), r->schema, r->v1->policy, format, run->cx, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2));
 		sift_colw_set_fill(w, fill);
 		sift_colw_set_index_rows(w, index_rows);
 		sift_colw_set_preagg(w, &pagg);
@@ -389,7 +389,7 @@ scope_out_next(void *arg, SiftColSegWriter *w, bool open)
 		o->wt = sift_wt_begin(o->index, SIFT_WRITE_SHARED);
 		if (o->n > 0)
 			sift_wt_expect(o->wt, o->out[o->n - 1].bytes);
-		o->w = sift_colw_begin(o->wt, sift_store_new_gen(o->index), o->r->schema, o->r->policy, o->format, o->pcx, o->budget);
+		o->w = sift_colw_begin(o->wt, sift_store_new_gen(o->index), o->r->schema, o->r->v1->policy, o->format, o->pcx, o->budget);
 		sift_colw_set_fill(o->w, o->fill);
 		sift_colw_set_index_rows(o->w, o->index_rows);
 		sift_colw_set_preagg(o->w, &o->pagg);
@@ -516,7 +516,7 @@ maint_scope_refill(Relation index, bool report)
 	for (int s = 0; s < r->nscope; s++)
 	{
 		MemoryContext mcx = AllocSetContextCreate(cx, "sift_col scope refill merge", ALLOCSET_DEFAULT_SIZES);
-		ScopeOut	o = {.index = index, .cx = mcx, .r = r, .scope = s, .format = sift_col_format_minor, .index_rows = rows, .fill = fill, .pagg = r->pagg,
+		ScopeOut	o = {.index = index, .cx = mcx, .r = r, .scope = s, .format = sift_col_format_minor, .index_rows = rows, .fill = fill, .pagg = r->v1->pagg,
 					 .budget = scope_out_budget(), .live_rows = count[s], .roots = maint_segs_roots(ents, nents)};
 
 		if (count[s] == 0)
@@ -676,7 +676,7 @@ maint_scope_merge_step(Relation index, bool force)
 #ifdef SIFT_TESTING
 		scope_merge_counted();
 #endif
-		progress |= maint_merge_segments(index, r->schema, r->policy, &r->pagg, sel, n, sift_col_format_minor, NULL, NULL,
+		progress |= maint_merge_segments(index, r->schema, r->v1->policy, &r->v1->pagg, sel, n, sift_col_format_minor, NULL, NULL,
 						   maint_part_kb > 0 ? (uint64) maint_part_kb * 1024 : 0, 1, NULL) < n;
 	}
 	pfree(sel);

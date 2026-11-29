@@ -5,6 +5,7 @@
 
 #include "core/host.h"
 #include "col/hll.h"
+#include "col/v1/preagg/preagg.h"
 #include "core/cmp.h"
 
 #define ENT(reg, rank)	((uint32) (reg) << 6 | (rank))

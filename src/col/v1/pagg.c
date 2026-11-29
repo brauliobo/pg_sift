@@ -15,7 +15,7 @@
 #include "utils/snapmgr.h"
 #include "utils/tuplestore.h"
 
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/v1/ktab.h"
 #include "col/v1/pagg.h"
 #include "core/cmp.h"
@@ -474,7 +474,7 @@ sift_col_unit_rollup(const SiftColUnit *unit, int list, MemoryContext mcxt, cons
 void
 sift_col_pagg_spec(Relation index, SiftCPaggSpec *spec)
 {
-	*spec = sift_col_rel(index)->pagg;
+	*spec = sift_col_rel(index)->v1->pagg;
 	sift_ktab_spec(sift_col_rel(index)->schema, spec);
 }
 

@@ -12,7 +12,6 @@
 #include "utils/relcache.h"
 
 #include "col/codec/codec.h"
-#include "col/v1/enc/enc.h"
 
 #define SIFT_KEYSTORE_AM_NAME		"sift_values"
 #define SIFT_KEYSTORE_LABEL			"sift_values"
@@ -41,13 +40,14 @@ extern void sift_keystore_note_drop(Oid relid);
  * is kept by the backend and read up to the newest run when it is asked for.
  */
 typedef struct SiftKeyStore SiftKeyStore;
+struct SiftCDict;
 
 extern SiftKeyStore *sift_keystore_open(Oid store, LOCKMODE lock);
 /* ... the runs of an epoch: a 5.x store reached the epoch of its compactions, a store 6.0 writes has epoch 0 */
 extern SiftKeyStore *sift_keystore_open_epoch(Oid store, LOCKMODE lock, uint64 epoch);
 extern void sift_keystore_close(SiftKeyStore *ks);
 /* map[i] = the code in the store of the key i of the batch; the keys it has not got are appended as one run; returns how many were */
-extern uint32 sift_keystore_intern(SiftKeyStore *ks, const SiftCDict *batch, const SiftCcPolicy *pol, uint32 *map);
+extern uint32 sift_keystore_intern(SiftKeyStore *ks, const struct SiftCDict *batch, const SiftCcPolicy *pol, uint32 *map);
 
 /* The view up to the newest run (sift_keystore_find_code looks in the view as it was last refreshed: a reader refreshes once), and the code of a string in it, -1 when the store has none */
 extern void sift_keystore_refresh(SiftKeyStore *ks);

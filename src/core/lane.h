@@ -9,6 +9,7 @@
 #ifndef SIFT_LANE_H
 #define SIFT_LANE_H
 
+#include "core/errctx.h"
 #include "core/store/store.h"
 
 typedef struct SiftLanePageHead
@@ -34,9 +35,6 @@ extern void sift_lane_init_header(Page page, uint64 gen, BlockNumber first, int 
 extern uint32 sift_lane_npages(const SiftWbufHeaderData *hdr);
 extern Buffer sift_lane_read_locked(Relation index, BlockNumber blk, int mode);
 extern void sift_lane_read_header(Relation index, const SiftSegEntry *e, SiftWbufHeaderData *hdr);
-
-/* The one refusal of an ALTER INDEX that would leave the segments of an index that holds some under other options (0A000): the replacement is built beside it */
-extern void sift_lane_alter_refuse(Relation index, const char *what);
 
 /*
  * The active segment's header block, generation, directory format and lane tails, creating the segment when there is none (make_room: called when the

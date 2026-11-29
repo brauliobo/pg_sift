@@ -13,7 +13,7 @@
 #include "utils/lsyscache.h"
 #include "utils/snapmgr.h"
 
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/v1/conn/conn.h"
 
 /*
@@ -116,7 +116,7 @@ sift_conn_fill_begin(Relation index, MemoryContext mcxt, uint64 rows)
 	Snapshot	snap;
 	bool		probing = false;
 
-	if (!sift_col_is_index(index) || sift_col_rel(index)->nconn == 0)
+	if (!sift_col_is_index(index) || sift_col_rel(index)->v1->nconn == 0)
 		return NULL;
 	/* a lock taken below (the table, a parent) can reload the relcache entry of the index and free the state it caches: the fill keeps a copy of its own */
 	r = sift_col_rel_private(index, mcxt);
@@ -125,10 +125,10 @@ sift_conn_fill_begin(Relation index, MemoryContext mcxt, uint64 rows)
 	f = MemoryContextAllocZero(mcxt, sizeof(SiftConnFill));
 	f->hook = (SiftColFill) {.batch = fill_batch,.stamp = fill_stamp,.end = fill_end};
 	f->cx = mcxt;
-	f->nconn = r->nconn;
+	f->nconn = r->v1->nconn;
 	/* in parallel mode no snapshot can be taken: the statement's own (it may be older than the journal, which then does not vouch) */
 	snap = IsInParallelMode() ? GetActiveSnapshot() : RegisterSnapshot(GetTransactionSnapshot());
-	for (int i = 0; i < r->nconn; i++)
+	for (int i = 0; i < r->v1->nconn; i++)
 	{
 		FillConn   *fc = &f->c[i];
 		const SiftConnSpec *s = specs->c[i];
@@ -136,7 +136,7 @@ sift_conn_fill_begin(Relation index, MemoryContext mcxt, uint64 rows)
 					pindex;
 		int			a = 0;
 
-		fc->found = r->conn_found[i];
+		fc->found = r->v1->conn_found[i];
 		for (int j = 0; j < index->rd_index->indnkeyatts; j++)
 			if (index->rd_index->indkey.values[j] == get_attnum(RelationGetRelid(heap), s->fk))
 				a = j + 1;
@@ -270,13 +270,13 @@ sift_conn_stale_begin(Relation index, MemoryContext mcxt)
 	SiftConnSpecs *specs;
 	Relation	heap;
 
-	if (!sift_col_is_index(index) || sift_col_rel(index)->nconn == 0)
+	if (!sift_col_is_index(index) || sift_col_rel(index)->v1->nconn == 0)
 		return NULL;
 	r = sift_col_rel_private(index, mcxt);
 	specs = sift_conn_specs(index);
 	heap = table_open(index->rd_index->indrelid, AccessShareLock);
 	s = MemoryContextAllocZero(mcxt, sizeof(SiftConnStale));
-	s->n = r->nconn;
+	s->n = r->v1->nconn;
 	s->snap = IsInParallelMode() ? GetActiveSnapshot() : GetTransactionSnapshot();
 	for (int i = 0; i < s->n; i++)
 	{

@@ -9,6 +9,7 @@
 #ifndef SIFT_GRANULE_FILTER_H
 #define SIFT_GRANULE_FILTER_H
 
+#include "col/api/predicate.h"
 #include "col/codec/codec.h"
 #include "col/col.h"
 #include "col/granule/int.h"

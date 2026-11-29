@@ -33,7 +33,7 @@
 #include "utils/syscache.h"
 #include "utils/timestamp.h"
 
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "core/dispatch.h"
 #include "core/restrict.h"
 #include "core/visibility/visibility.h"

@@ -5,6 +5,8 @@
  */
 #include "postgres.h"
 
+#include "core/page_io.h"
+
 #include "catalog/pg_class_d.h"
 #include "miscadmin.h"
 #include "utils/memutils.h"

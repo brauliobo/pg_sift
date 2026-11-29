@@ -56,7 +56,7 @@ maint_overlay_set(Relation index, RewriteView *v, bool *take, OverlayEv *ev)
 	memset(ev, 0, sizeof(*ev));
 	if (v->nkover > 0 || !sift_col_is_index(index) || !sift_col_key_cut(sift_col_rel(index)))
 		return false;
-	cut = sift_col_rel(index)->cut[0];
+	cut = sift_col_rel(index)->v1->cut[0];
 	idx = palloc(Max(v->n, 1) * sizeof(int));
 	for (int i = 0; i < v->n; i++)
 		large = Max(large, v->imm[i].bytes);
@@ -184,7 +184,7 @@ maint_key_meets(const RewriteView *v, int i)
 void
 maint_mark_key_overlap(Relation index, RewriteView *v)
 {
-	int			leaf = sift_col_rel(index)->cut[0];
+	int			leaf = sift_col_rel(index)->v1->cut[0];
 
 	for (int i = 0; i < v->n; i++)
 		maint_seg_key_range(v->seg[i], leaf, &v->klo[i], &v->khi[i]);

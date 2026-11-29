@@ -23,7 +23,7 @@
 #include "utils/syscache.h"
 
 #include "core/maint/maint.h"
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/v1/gorder/gorder.h"
 #include "col/v1/keycols/int.h"
 #include "core/restrict.h"
@@ -347,10 +347,10 @@ sift_col_auto_keys(Relation heap, Relation index)
 	if (sift_col_format_minor < SIFT_COL_FORMAT_PRESENCE)
 		return false;
 	rel = sift_col_rel_private(index, CurrentMemoryContext);	/* the loop reads catalogs, which reload the cached state */
-	if (sift_col_options_key_columns(index) != NULL && !rel->pagg.keyauto)
+	if (sift_col_options_key_columns(index) != NULL && !rel->v1->pagg.keyauto)
 		return false;
 	for (int c = 0; c < rel->schema->ncols; c++)
-		if (rel->pagg.set[c])
+		if (rel->v1->pagg.set[c])
 			return true;
 	initStringInfo(&list);
 	for (int c = 0; c < rel->schema->ncols; c++)
@@ -454,7 +454,7 @@ sift_col_auto_keys_merge(Relation index, const SiftSegEntry *in, int n)
 	if (!ConditionalLockRelationOid(index->rd_index->indrelid, ShareUpdateExclusiveLock))
 		return false;
 	rel = sift_col_rel_private(index, CurrentMemoryContext);
-	if (sift_col_options_key_columns(index) != NULL && !rel->pagg.keyauto)
+	if (sift_col_options_key_columns(index) != NULL && !rel->v1->pagg.keyauto)
 		return false;
 	cx = AllocSetContextCreate(CurrentMemoryContext, "sift_col auto keys merge", ALLOCSET_DEFAULT_SIZES);
 	for (int i = 0; i < n; i++)
@@ -463,10 +463,10 @@ sift_col_auto_keys_merge(Relation index, const SiftSegEntry *in, int n)
 		SiftCPaggCensus c;
 
 		units += seg->nsb;
-		sift_cseg_pre_census(seg, &rel->pagg, sift_col_format_minor, 0, &c);
-		for (int d = 0; d < rel->pagg.ndims; d++)
-			if (!rel->pagg.dim[d].cal)
-				cubed[rel->pagg.dim[d].leaf] += c.dim[d];
+		sift_cseg_pre_census(seg, &rel->v1->pagg, sift_col_format_minor, 0, &c);
+		for (int d = 0; d < rel->v1->pagg.ndims; d++)
+			if (!rel->v1->pagg.dim[d].cal)
+				cubed[rel->v1->pagg.dim[d].leaf] += c.dim[d];
 		sift_cseg_close(seg);
 		MemoryContextReset(cx);
 	}
@@ -475,7 +475,7 @@ sift_col_auto_keys_merge(Relation index, const SiftSegEntry *in, int n)
 	initStringInfo(&list);
 	for (int c = 0; c < rel->schema->ncols; c++)
 	{
-		if (rel->pagg.set[c])
+		if (rel->v1->pagg.set[c])
 			keycols_append_name(&list, keycols_leaf_name(index, &rel->schema->cols[c]));
 		else if (units > 0 && (uint64) cubed[c] * 100 < (uint64) units * SIFT_COL_AUTO_ADD_PCT && sift_col_key_shaped(heap, index, rel->schema, &rel->schema->cols[c]))
 		{
@@ -505,7 +505,7 @@ sift_col_pagg_rewrite(Relation index, const SiftSegEntry *in, int n, SiftCPaggSp
 	MemoryContext cx;
 	bool		kept = false;
 
-	*spec = rel->pagg;
+	*spec = rel->v1->pagg;
 	if (sift_col_format_minor < SIFT_COL_FORMAT_PRESENCE || (sift_col_options_key_columns(index) != NULL && !spec->keyauto))
 		return;
 	cx = AllocSetContextCreate(CurrentMemoryContext, "sift_col rewrite keys", ALLOCSET_DEFAULT_SIZES);
@@ -539,7 +539,7 @@ void
 sift_col_auto_keys_report(Relation index)
 {
 	const SiftColRel *rel = sift_col_rel_private(index, CurrentMemoryContext);	/* the relcache frees the cached state on a reload, and the loop calls into readers */
-	const SiftCPaggSpec *spec = &rel->pagg;
+	const SiftCPaggSpec *spec = &rel->v1->pagg;
 	SiftDirSnapshot *snap;
 	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift_col auto keys", ALLOCSET_DEFAULT_SIZES);
 	uint32		units = 0,

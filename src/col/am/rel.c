@@ -19,6 +19,8 @@
 #include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
 #include "col/am/int.h"
+#include "col/v1/am.h"
+#include "col/v1/build.h"
 #include "core/cachebudget.h"
 #include "core/catalog.h"
 #include "col/v1/conn/conn.h"
@@ -91,24 +93,25 @@ validate_rollup_options(Relation index, const SiftColRel *r, char **names)
 static void
 parse_v5_options(Relation index, SiftColRel *r, SiftColDef *defs, char **names, int n, int natts, TupleDesc desc)
 {
-	const char *err = sift_cpagg_spec_parse(sift_col_options_preagg(index), r->schema, (const char *const *) names, &r->pagg);
+	SiftColV1Rel *v1 = r->v1;
+	const char *err = sift_cpagg_spec_parse(sift_col_options_preagg(index), r->schema, (const char *const *) names, &v1->pagg);
 
 	if (err)
 		sift_col_option_error("preagg", sift_col_options_preagg(index), err);
-	if ((err = sift_cpagg_rollup_apply(sift_col_options_rollup_leaves(index), r->schema, (const char *const *) names, &r->pagg)) != NULL)
+	if ((err = sift_cpagg_rollup_apply(sift_col_options_rollup_leaves(index), r->schema, (const char *const *) names, &v1->pagg)) != NULL)
 		sift_col_option_error("rollup_leaves", sift_col_options_rollup_leaves(index), err);
-	if ((err = sift_cpagg_rows_apply(sift_col_options_rollup_columns(index), r->schema, (const char *const *) names, &r->pagg)) != NULL)
+	if ((err = sift_cpagg_rows_apply(sift_col_options_rollup_columns(index), r->schema, (const char *const *) names, &v1->pagg)) != NULL)
 		sift_col_option_error("rollup_columns", sift_col_options_rollup_columns(index), err);
-	say_rollup_skips(index, &r->pagg);
-	if ((err = sift_cpagg_calendar_apply(sift_col_options_calendar_columns(index), r->schema, (const char *const *) names, &r->pagg)) != NULL)
+	say_rollup_skips(index, &v1->pagg);
+	if ((err = sift_cpagg_calendar_apply(sift_col_options_calendar_columns(index), r->schema, (const char *const *) names, &v1->pagg)) != NULL)
 		sift_col_option_error("calendar_columns", sift_col_options_calendar_columns(index), err);
-	r->pagg.minmax = sift_col_options(index)->cube_minmax;
-	r->pagg.key_table = sift_col_options(index)->key_table;
-	if ((err = sift_cset_keys_parse(sift_col_options_key_columns(index), r->schema, (const char *const *) names, &r->pagg)) != NULL)
+	v1->pagg.minmax = sift_col_options(index)->cube_minmax;
+	v1->pagg.key_table = sift_col_options(index)->key_table;
+	if ((err = sift_cset_keys_parse(sift_col_options_key_columns(index), r->schema, (const char *const *) names, &v1->pagg)) != NULL)
 		sift_col_option_error("key_columns", sift_col_options_key_columns(index), err);
-	r->pagg.super = sift_col_options(index)->superunit;
-	for (int d = 0; r->nscope > 0 && r->pagg.super >= SIFT_SUPER_MIN_FAN && d < r->pagg.ndims; d++)
-		r->pagg.dsets[r->pagg.dim[d].leaf] = !r->pagg.dim[d].cal && sift_cdsets_leaf_ok(r->schema, r->pagg.dim[d].leaf);
+	v1->pagg.super = sift_col_options(index)->superunit;
+	for (int d = 0; r->nscope > 0 && v1->pagg.super >= SIFT_SUPER_MIN_FAN && d < v1->pagg.ndims; d++)
+		v1->pagg.dsets[v1->pagg.dim[d].leaf] = !v1->pagg.dim[d].cal && sift_cdsets_leaf_ok(r->schema, v1->pagg.dim[d].leaf);
 	if (sift_col_options(index)->ko_n > 2)
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("key_order lists %d columns, an index of format major 1 takes at most two", sift_col_options(index)->ko_n),
 						errhint("List 'group, key'.")));
@@ -127,36 +130,36 @@ parse_v5_options(Relation index, SiftColRel *r, SiftColDef *defs, char **names, 
 		if (i == n)
 			sift_col_option_error("key_order", sift_col_options_key_order(index), psprintf("column \"%s\" is not a column of the index", c));
 	}
-	if ((err = sift_cpagg_leaf_list(sift_cpagg_auto_list(sift_col_options_order_array_columns(index), &r->pagg.gorderauto), r->schema, (const char *const *) names, r->pagg.gorder, sift_cgord_leaf_array_ok,
+	if ((err = sift_cpagg_leaf_list(sift_cpagg_auto_list(sift_col_options_order_array_columns(index), &v1->pagg.gorderauto), r->schema, (const char *const *) names, v1->pagg.gorder, sift_cgord_leaf_array_ok,
 									"not an integer, date, timestamp, numeric or text column")) != NULL)
 		sift_col_option_error("order_array_columns", sift_col_options_order_array_columns(index), err);
 	for (int i = 0; i < n; i++)
-		if (r->pagg.gorder[i] && sift_cgord_leaf_text(&r->schema->cols[i]))
-			r->pagg.gorder_coll[i] = TupleDescAttr(desc, defs[i].attno - 1)->attcollation;	/* deterministic: the operator class of a text leaf demands it */
-	if ((err = sift_cgord_layout_parse(sift_col_options_order_layout(index), r->schema, (const char *const *) names, r->pagg.glayout)) != NULL)
+		if (v1->pagg.gorder[i] && sift_cgord_leaf_text(&r->schema->cols[i]))
+			v1->pagg.gorder_coll[i] = TupleDescAttr(desc, defs[i].attno - 1)->attcollation;	/* deterministic: the operator class of a text leaf demands it */
+	if ((err = sift_cgord_layout_parse(sift_col_options_order_layout(index), r->schema, (const char *const *) names, v1->pagg.glayout)) != NULL)
 		sift_col_option_error("order_layout", sift_col_options_order_layout(index), err);
-	const char *glist = sift_cpagg_auto_list(sift_col_options_order_array_group(index), &r->pagg.gorder_group_auto);
+	const char *glist = sift_cpagg_auto_list(sift_col_options_order_array_group(index), &v1->pagg.gorder_group_auto);
 	if (glist[0] != '\0' && strcmp(glist, "off") != 0)
 	{
 		bool		grp[SIFT_COL_MAX_COLS] = {false};
 		int			ng = 0;
-		const char *with = r->pagg.gorder_group_auto ? strchr(glist, ';') : NULL;
+		const char *with = v1->pagg.gorder_group_auto ? strchr(glist, ';') : NULL;
 		const char *only;
 
 		/* 'auto: g, a, b; c, d': the arrays that are grouped beside their plain order, after the ';' */
 		if (with != NULL)
 		{
-			if ((err = sift_cpagg_leaf_list(with + 1, r->schema, (const char *const *) names, r->pagg.gorder_with, sift_cgord_leaf_ok, "not an integer, date or timestamp column")) != NULL)
+			if ((err = sift_cpagg_leaf_list(with + 1, r->schema, (const char *const *) names, v1->pagg.gorder_with, sift_cgord_leaf_ok, "not an integer, date or timestamp column")) != NULL)
 				sift_col_option_error("order_array_group", sift_col_options_order_array_group(index), err);
-			r->pagg.gorder_listed = true;
+			v1->pagg.gorder_listed = true;
 			glist = pnstrdup(glist, with - glist);
 		}
-		only = r->pagg.gorder_group_auto ? strchr(glist, ',') : NULL;
+		only = v1->pagg.gorder_group_auto ? strchr(glist, ',') : NULL;
 
 		/* 'auto: g, a, b': the arrays after the group keep the ends of the plain order beside the second order */
 		if (only != NULL)
 		{
-			if ((err = sift_cpagg_leaf_list(only + 1, r->schema, (const char *const *) names, r->pagg.gorder_only, sift_cgord_leaf_ok, "not an integer, date or timestamp column")) != NULL)
+			if ((err = sift_cpagg_leaf_list(only + 1, r->schema, (const char *const *) names, v1->pagg.gorder_only, sift_cgord_leaf_ok, "not an integer, date or timestamp column")) != NULL)
 				sift_col_option_error("order_array_group", sift_col_options_order_array_group(index), err);
 			glist = pnstrdup(glist, only - glist);
 		}
@@ -166,25 +169,25 @@ parse_v5_options(Relation index, SiftColRel *r, SiftColDef *defs, char **names, 
 		for (int i = 0; i < n; i++)
 			if (grp[i])
 			{
-				if (r->pagg.gorder[i])
+				if (v1->pagg.gorder[i])
 					sift_col_option_error("order_array_group", sift_col_options_order_array_group(index), psprintf("column \"%s\" is in order_array_columns", names[i]));
-				r->pagg.gorder_group = i + 1;
+				v1->pagg.gorder_group = i + 1;
 				ng++;
 			}
 		if (ng != 1)
 			sift_col_option_error("order_array_group", sift_col_options_order_array_group(index), psprintf("one column, not %d", ng));
 	}
 	/* the second order of the second key column grouped by the first is what an ordered index-only scan of (g, k) reads group after group, and it gives exact keys (amscan/ordered.c): whole chunks unless order_layout says otherwise */
-	if (r->pagg.gorder_group > 0 && defs[r->pagg.gorder_group - 1].attno == 1)
+	if (v1->pagg.gorder_group > 0 && defs[v1->pagg.gorder_group - 1].attno == 1)
 		for (int i = 0; i < n; i++)
-			if (defs[i].attno == 2 && r->pagg.glayout[i] == SIFT_CGORD_OL_AUTO)
-				r->pagg.glayout[i] = SIFT_CGORD_OL_WHOLE;
-	if ((err = sift_hll_spec_parse(sift_col_options_hll_columns(index), r->schema, (const char *const *) names, r->pagg.hll)) != NULL)
+			if (defs[i].attno == 2 && v1->pagg.glayout[i] == SIFT_CGORD_OL_AUTO)
+				v1->pagg.glayout[i] = SIFT_CGORD_OL_WHOLE;
+	if ((err = sift_hll_spec_parse(sift_col_options_hll_columns(index), r->schema, (const char *const *) names, v1->pagg.hll)) != NULL)
 		sift_col_option_error("hll_columns", sift_col_options_hll_columns(index), err);
-	if ((err = sift_hll_spec_parse(sift_f2_kll_hll_columns(sift_col_options_sketches(index)), r->schema, (const char *const *) names, r->pagg.hll)) != NULL)
+	if ((err = sift_hll_spec_parse(sift_f2_kll_hll_columns(sift_col_options_sketches(index)), r->schema, (const char *const *) names, v1->pagg.hll)) != NULL)
 		sift_col_option_error("sketches", sift_col_options_sketches(index), err);
 	for (int i = 0; i < n; i++)
-		if (r->pagg.hll[i])
+		if (v1->pagg.hll[i])
 		{
 			Oid			t = TupleDescAttr(desc, defs[i].attno - 1)->atttypid;
 
@@ -193,30 +196,30 @@ parse_v5_options(Relation index, SiftColRel *r, SiftColDef *defs, char **names, 
 			if ((t == TEXTOID || t == VARCHAROID) && !get_collation_isdeterministic(TupleDescAttr(desc, defs[i].attno - 1)->attcollation))
 				sift_col_option_error("hll_columns", sift_col_options_hll_columns(index), psprintf("\"%s\" has a nondeterministic collation, whose hash is not that of its bytes", names[i]));
 			/* a column the build chose for its key list (key_columns 'auto') gives it up: a leaf has one blob a unit in the set section, and the user asked for the sketch */
-			if (r->pagg.set[i] && r->pagg.keyauto)
-				r->pagg.set[i] = r->pagg.pres[i] = false;
-			else if (r->pagg.set[i])
+			if (v1->pagg.set[i] && v1->pagg.keyauto)
+				v1->pagg.set[i] = v1->pagg.pres[i] = false;
+			else if (v1->pagg.set[i])
 				sift_col_option_error("hll_columns", sift_col_options_hll_columns(index), psprintf("\"%s\" is in key_columns, which keeps its distinct keys exactly", names[i]));
 		}
-	if ((err = sift_cpoint_spec_parse(sift_col_options_point_tid_columns(index), r->schema, (const char *const *) names, r->pagg.point_tid)) != NULL)
+	if ((err = sift_cpoint_spec_parse(sift_col_options_point_tid_columns(index), r->schema, (const char *const *) names, v1->pagg.point_tid)) != NULL)
 		sift_col_option_error("point_tid_columns", sift_col_options_point_tid_columns(index), err);
-	if ((err = sift_cpoint_spec_parse(sift_col_options_count_columns(index), r->schema, (const char *const *) names, r->pagg.count)) != NULL)
+	if ((err = sift_cpoint_spec_parse(sift_col_options_count_columns(index), r->schema, (const char *const *) names, v1->pagg.count)) != NULL)
 		sift_col_option_error("count_columns", sift_col_options_count_columns(index), err);
 	for (int i = 0; i < n; i++)
-		if (r->pagg.count[i] && r->schema->cols[i].store != SIFT_COLS_STR)
+		if (v1->pagg.count[i] && r->schema->cols[i].store != SIFT_COLS_STR)
 			sift_col_option_error("count_columns", sift_col_options_count_columns(index), psprintf("\"%s\" is not a text column", names[i]));
-	r->pagg.dict_hash = sift_col_options(index)->dict_lookup != SIFT_COL_DICT_OFF;
+	v1->pagg.dict_hash = sift_col_options(index)->dict_lookup != SIFT_COL_DICT_OFF;
 	for (int i = 0; i < n; i++)
-		r->pagg.lookup[i] = sift_col_options(index)->dict_lookup == SIFT_COL_DICT_ON || r->pagg.count[i] ||
-			(sift_col_options(index)->dict_lookup == SIFT_COL_DICT_AUTO && (r->pagg.set[i] || r->pagg.point_tid[i]));
+		v1->pagg.lookup[i] = sift_col_options(index)->dict_lookup == SIFT_COL_DICT_ON || v1->pagg.count[i] ||
+			(sift_col_options(index)->dict_lookup == SIFT_COL_DICT_AUTO && (v1->pagg.set[i] || v1->pagg.point_tid[i]));
 	for (int a = 1; a <= natts; a++)
 		if (r->ret[a] && sift_col_options(index)->dict_lookup == SIFT_COL_DICT_AUTO)
-			r->pagg.lookup[r->first[a]] = true;
+			v1->pagg.lookup[r->first[a]] = true;
 	/* a text leaf whose dictionary is read in place (and would have its order, whatever it holds) also counts the rows of each string, unless the option says off */
 	if (strcmp(sift_col_options_count_columns(index), "off") != 0)
 		for (int i = 0; i < n; i++)
-			if (r->schema->cols[i].store == SIFT_COLS_STR && r->schema->cols[i].type == SIFT_COLT_TEXT && r->pagg.lookup[i])
-				r->pagg.count[i] = true;
+			if (r->schema->cols[i].store == SIFT_COLS_STR && r->schema->cols[i].type == SIFT_COLT_TEXT && v1->pagg.lookup[i])
+				v1->pagg.count[i] = true;
 	{
 		for (const char *p = sift_col_options_key_cut(index); *p != '\0'; p += *p == ',')
 		{
@@ -226,10 +229,10 @@ parse_v5_options(Relation index, SiftColRel *r, SiftColDef *defs, char **names, 
 			for (int i = 0; i < n && id < 0; i++)
 				if (strcmp(names[i], tok) == 0)
 					id = i;
-			if (id < 0 || r->ncut == SIFT_COL_CUT_MAX || !(sift_crun_leaf_ok(r->schema, &r->schema->cols[id]) || sift_col_def_shape_start(r->schema->cols, id)))
+			if (id < 0 || v1->ncut == SIFT_COL_CUT_MAX || !(sift_crun_leaf_ok(r->schema, &r->schema->cols[id]) || sift_col_def_shape_start(r->schema->cols, id)))
 				sift_col_option_error("key_cut", sift_col_options_key_cut(index),
 									  psprintf("\"%s\" is not an integer, date, timestamp, numeric or float column of the index (at most %d)", tok, SIFT_COL_CUT_MAX));
-			r->cut[r->ncut++] = id;
+			v1->cut[v1->ncut++] = id;
 			pfree(tok);
 		}
 	}
@@ -319,9 +322,12 @@ build_rel_with(Relation index, MemoryContext mcxt, uint32 present)
 		}
 		n += k;
 	}
-	r->conn_first = n;
+	r->derived_first = n;
 	if (!f2)
-		n = sift_conn_leaves(index, defs, n, r->conn_found, &r->nconn);
+	{
+		r->v1 = palloc0(sizeof(SiftColV1Rel));
+		n = sift_conn_leaves(index, defs, n, r->v1->conn_found, &r->v1->nconn);
+	}
 	r->scope_first = n;
 	n = sift_scope_leaves(index, defs, n, r->scope_leaf, &r->nscope, r->scope_cols);
 	r->ret = palloc0((natts + 1) * sizeof(bool));
@@ -337,12 +343,14 @@ build_rel_with(Relation index, MemoryContext mcxt, uint32 present)
 	if (n == 0)
 		needs_paths(TupleDescAttr(desc, 0));
 	r->schema = sift_cschema_create(mcxt, defs, n);
-	r->policy = palloc(n * sizeof(SiftCcPolicy));
+	if (!f2)
+		r->v1->policy = palloc(n * sizeof(SiftCcPolicy));
 	names = palloc(n * sizeof(char *));
 	for (int i = 0; i < n; i++)
 	{
 		const char *name = defs[i].path[0] ? defs[i].path : NameStr(TupleDescAttr(desc, defs[i].attno - 1)->attname);
-		const char *err = sift_cc_policy_for_column(sift_col_options_compression(index), name, &r->policy[i]);
+		SiftCcPolicy policy;
+		const char *err = sift_cc_policy_for_column(sift_col_options_compression(index), name, f2 ? &policy : &r->v1->policy[i]);
 
 		names[i] = pstrdup(name);
 		if (err)
@@ -373,7 +381,7 @@ build_rel_with(Relation index, MemoryContext mcxt, uint32 present)
 	/* mcxt is the context of the index in the relcache for as long as the entry lives: the leaf definitions and names the parsers read are theirs only here */
 	for (int i = 0; i < n; i++)
 		pfree(names[i]);
-	for (int i = r->conn_first; i < n; i++)
+	for (int i = r->derived_first; i < n; i++)
 		pfree((char *) defs[i].path);
 	pfree(names);
 	pfree(defs);
@@ -568,7 +576,8 @@ bool
 sift_col_index_keyed(Oid indexoid)
 {
 	Relation	index = index_open(indexoid, AccessShareLock);
-	bool		keyed = sift_col_is_index(index) && sift_col_rel(index)->ncut > 0;
+	SiftColRel *r = sift_col_is_index(index) ? sift_col_rel(index) : NULL;
+	bool		keyed = r && r->v1 && r->v1->ncut > 0;
 
 	index_close(index, AccessShareLock);
 	return keyed;
@@ -718,7 +727,7 @@ sift_col_test_inval(Relation index)
 	if (!sift_test_col_rel_inval)
 		return;
 	/* the reload of the entry that a lock taken during the scan may cause frees the cached state and the options: first overwrite what they hold */
-	memset(sift_col_rel(index), 0x7f, sizeof(SiftColRel));
+	sift_col_rel_poison(sift_col_rel(index));
 	if (index->rd_options)
 	{
 		Size		sz = VARSIZE(index->rd_options);

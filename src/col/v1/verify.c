@@ -20,7 +20,7 @@
 #include "utils/snapmgr.h"
 #include "utils/tuplesort.h"
 
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/v1/order/bound.h"
 #include "col/pg.h"
 #include "col/v1/seg/seg.h"
@@ -474,7 +474,7 @@ heap_cb(Relation index, ItemPointer tid, Datum *values, bool *isnull, bool alive
 	if (sift_test_col_verify_inval)
 	{
 		/* a session that updates the index's statistics sends this invalidation, which frees the cached state mid-scan */
-		memset(sift_col_rel(hc->index), 0x7f, sizeof(SiftColRel));
+		sift_col_rel_poison(sift_col_rel(hc->index));
 		RelationCacheInvalidateEntry(RelationGetRelid(hc->index));
 	}
 #endif
@@ -509,7 +509,7 @@ step_part_bounds(void *arg)
 	{
 		if (!sift_bound_unpack(cv->parts[k].lo, &lo))
 			corrupt(cv->index, "The lower bound of the partition " UINT64_FORMAT " is no bound.", cv->parts[k].lineage);
-		if (k > 0 && sift_bound_cmp(&prev, &lo) >= (sift_col_rel(cv->index)->ncut > SIFT_BOUND_COMPS ? 1 : 0))
+		if (k > 0 && sift_bound_cmp(&prev, &lo) >= (sift_col_rel(cv->index)->v1->ncut > SIFT_BOUND_COMPS ? 1 : 0))
 			corrupt(cv->index, "The bounds of partitions %d and %d do not ascend.", k - 1, k);
 		prev = lo;
 	}

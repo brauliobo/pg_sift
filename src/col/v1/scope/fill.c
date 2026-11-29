@@ -19,7 +19,7 @@
 #include "utils/hsearch.h"
 #include "utils/snapmgr.h"
 
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/scope/scope.h"
 #include "core/limits.h"
 #include "core/memtrack.h"

@@ -26,7 +26,7 @@
 #include "parser/parsetree.h"
 #include "utils/inval.h"
 #include "utils/lsyscache.h"
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/pg.h"
 #include "col/v1/amscan/int.h"
 #include "core/ring.h"
@@ -43,7 +43,7 @@ sift_col_ordered_whole(Oid indexoid)
 {
 	Relation	irel = index_open(indexoid, AccessShareLock);
 	int			leaf = sift_col_rel(irel)->first[1];
-	bool		whole = leaf >= 0 && sift_col_rel(irel)->pagg.glayout[leaf] == SIFT_CGORD_OL_WHOLE;
+	bool		whole = leaf >= 0 && sift_col_rel(irel)->v1->pagg.glayout[leaf] == SIFT_CGORD_OL_WHOLE;
 
 	index_close(irel, NoLock);
 	return whole;

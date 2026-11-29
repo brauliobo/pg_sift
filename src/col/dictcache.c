@@ -21,7 +21,7 @@
 #include "utils/relfilenumbermap.h"
 
 #include "agg/stats.h"
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/dictshm/dictshm.h"
 #include "core/cachebudget.h"
 #include "core/hash.h"

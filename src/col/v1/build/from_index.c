@@ -195,7 +195,7 @@ old_state(Relation old, const SiftColRel *r, FromOld *f, uint64 *entries)
 		SiftColSegment *seg = sift_cseg_open(old, &f->in[i], seg_cx);
 		bool		stream = false;
 
-		if (sift_colk_streams(&stream, &seg, 1, r->cut, r->ncut, seg_cx) || (sift_col_key_cut(r) && !stream))
+		if (sift_colk_streams(&stream, &seg, 1, r->v1->cut, r->v1->ncut, seg_cx) || (sift_col_key_cut(r) && !stream))
 			why = "the segments are cut by another key";
 		sift_cseg_close(seg);
 		MemoryContextReset(seg_cx);
@@ -213,7 +213,7 @@ new_layout_refused(Relation index, const SiftColRel *r)
 		return "another column format minor is asked for";
 	if (r->nscope > 0)
 		return "the index has a scope";
-	if (r->nconn > 0)
+	if (r->v1->nconn > 0)
 		return "the index has connections";
 	return NULL;
 }
@@ -242,16 +242,16 @@ buffer_run(Relation old, Relation index, SiftWriteTarget *wt, const SiftColRel *
 		if (!sift_cbatch_kinds_exact(batches[i]))
 			format = Min(format, SIFT_COL_FORMAT_TAGS);
 	}
-	w = sift_colw_begin(wt, sift_store_new_gen(index), r->schema, r->policy, format, cx, sift_colb_budget(1));
+	w = sift_colw_begin(wt, sift_store_new_gen(index), r->schema, r->v1->policy, format, cx, sift_colb_budget(1));
 	fill = sift_conn_fill_begin(index, cx, rows);
 	sift_colw_set_fill(w, fill);
 	sift_colw_set_index_rows(w, rows);
-	sift_colw_set_preagg(w, &r->pagg);
+	sift_colw_set_preagg(w, &r->v1->pagg);
 	if (sift_col_key_cut(r))
 	{
 		aim = sift_colk_run_rows(index, batches, nb);
-		sift_colw_set_keyed(w, aim, r->cut, r->ncut);
-		sift_colk_write(w, batches, nb, r->schema, r->cut, r->ncut, sift_colk_unit_rows(aim), cx, 0);
+		sift_colw_set_keyed(w, aim, r->v1->cut, r->v1->ncut);
+		sift_colk_write(w, batches, nb, r->schema, r->v1->cut, r->v1->ncut, sift_colk_unit_rows(aim), cx, 0);
 	}
 	else
 		for (int i = 0; i < nb; i++)

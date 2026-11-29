@@ -9,7 +9,7 @@
 #include "fmgr.h"
 
 #include "col/am/format_ops.h"
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/f2/f2.h"
 #include "col/f2/choices.h"
 #include "col/pg.h"

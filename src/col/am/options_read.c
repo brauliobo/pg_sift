@@ -4,6 +4,7 @@
 #include "postgres.h"
 #include "access/reloptions.h"
 #include "col/am/int.h"
+#include "col/v1/am.h"
 #include "col/am/conn_route.h"
 #include "col/v1/conn/conn.h"
 #include "col/scope/scope.h"

@@ -699,7 +699,7 @@ sift_test_f2_compact_racing(PG_FUNCTION_ARGS)
 	for (int i = 0; i < ng; i++)
 		gens[i] = src[i];
 	sift_test_compact_delete = PG_GETARG_INT32(4);
-	done = sift_partition_compact_online(rel, PG_GETARG_INT64(1), f2t_arg_bound(fcinfo, 2, lo), gens, ng, &sift_f2_rel(rel)->spec, sift_f2_hot_cut(sift_f2_rel(rel)), sift_store_horizon(rel), &res);
+	done = sift_partition_compact_online(rel, PG_GETARG_INT64(1), f2t_arg_bound(fcinfo, 2, lo), gens, ng, &sift_f2_rel(rel)->spec, sift_f2_hot_cut(sift_f2_rel(rel)), sift_horizon(rel), &res);
 	sift_test_compact_delete = 0;
 	index_close(rel, NoLock);
 	PG_RETURN_BOOL(done);

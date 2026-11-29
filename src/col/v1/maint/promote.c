@@ -82,7 +82,7 @@ promote_one(Relation index, const SiftSegEntry *sealed, const SiftSegEntry *in, 
 	uint64		rows = 0,
 				records,
 				buffer_pages;
-	SiftCPaggSpec rewrite = r->pagg;
+	SiftCPaggSpec rewrite = r->v1->pagg;
 	SiftXWait	xwait = {InvalidTransactionId};
 	SiftScopeStamps stamps = {0};
 
@@ -105,7 +105,7 @@ promote_one(Relation index, const SiftSegEntry *sealed, const SiftSegEntry *in, 
 		if (!sift_cwbuf_stream_kinds_exact(stream))
 			format = Min(format, SIFT_COL_FORMAT_TAGS);
 		wt = sift_wt_begin(index, SIFT_WRITE_SHARED);
-		w = sift_colw_begin(wt, sift_store_new_gen(index), schema, r->policy, format, cx, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2));
+		w = sift_colw_begin(wt, sift_store_new_gen(index), schema, r->v1->policy, format, cx, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2));
 		fill = maint_scope_fill_begin(index, cx, nbrows, &sf);
 		sift_colw_set_fill(w, fill);
 		idx_rows = nbrows;
@@ -125,8 +125,8 @@ promote_one(Relation index, const SiftSegEntry *sealed, const SiftSegEntry *in, 
 		if (sift_col_key_cut(r))
 		{
 			/* the rows of the sealed buffer come out in units of a key range, so that they overlay the older units in as few of them as their keys span */
-			sift_colw_set_keyed(w, sift_colk_aim_rows(index), r->cut, r->ncut);
-			sift_colk_write(w, sift_cwbuf_stream_collect(stream, cx), nb, schema, r->cut, r->ncut, sift_colk_unit_rows(sift_colk_aim_rows(index)), cx, 0);
+			sift_colw_set_keyed(w, sift_colk_aim_rows(index), r->v1->cut, r->v1->ncut);
+			sift_colk_write(w, sift_cwbuf_stream_collect(stream, cx), nb, schema, r->v1->cut, r->v1->ncut, sift_colk_unit_rows(sift_colk_aim_rows(index)), cx, 0);
 		}
 		else if (maint_unit_floor_applies(unit, nbrows, nb))
 		{

@@ -8,6 +8,7 @@
 #define SIFT_ERRCTX_H
 
 #include "postgres.h"
+#include "utils/relcache.h"
 
 typedef struct SiftErrCtx
 {
@@ -56,5 +57,8 @@ extern const char *sift_errctx_frozen_name(Oid relid);
 
 /* "schema.name" of the relation, "OID n" when it is gone */
 extern char *sift_errctx_name(Oid relid);
+
+/* The one refusal of an ALTER INDEX that would leave the segments of an index that holds some under other options (0A000): the replacement is built beside it */
+extern void sift_lane_alter_refuse(Relation index, const char *what);
 
 #endif							/* SIFT_ERRCTX_H */

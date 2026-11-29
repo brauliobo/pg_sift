@@ -4,6 +4,8 @@
  */
 #include "postgres.h"
 
+#include "core/page_io.h"
+
 #include "access/htup_details.h"
 #include "access/transam.h"
 #include "access/xact.h"

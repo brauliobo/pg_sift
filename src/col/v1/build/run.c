@@ -185,14 +185,14 @@ compact(ColBuild *b)
 		memcpy(rel + nrel, e, next * sizeof(SiftExtent));
 		nrel += next;
 	}
-	w = sift_colw_begin(b->wt, colb_next_gen(b), b->r->schema, b->r->policy, sift_col_format_minor, cx, b->budget);
+	w = sift_colw_begin(b->wt, colb_next_gen(b), b->r->schema, b->r->v1->policy, sift_col_format_minor, cx, b->budget);
 	if (b->fill != NULL)
 		sift_colw_set_fill(w, b->fill);
-	sift_colw_set_preagg(w, &b->r->pagg);
+	sift_colw_set_preagg(w, &b->r->v1->pagg);
 	sift_colw_set_index_rows(w, b->total_rows);
-	sift_colw_set_keyed(w, b->aim, b->r->cut, b->r->ncut);
-	sift_colk_streams(stream, seg, n, b->r->cut, b->r->ncut, cx);
-	sift_colk_merge(w, in, seg, n, NULL, NULL, b->r->schema, b->r->cut, b->r->ncut, sift_colk_unit_rows(b->aim), b->budget / 1024, cx, NULL, NULL, 0, 1, 0, stream, NULL, NULL, NULL);
+	sift_colw_set_keyed(w, b->aim, b->r->v1->cut, b->r->v1->ncut);
+	sift_colk_streams(stream, seg, n, b->r->v1->cut, b->r->v1->ncut, cx);
+	sift_colk_merge(w, in, seg, n, NULL, NULL, b->r->schema, b->r->v1->cut, b->r->v1->ncut, sift_colk_unit_rows(b->aim), b->budget / 1024, cx, NULL, NULL, 0, 1, 0, stream, NULL, NULL, NULL);
 	sift_colw_finish(w, &neu);
 	MemoryContextSwitchTo(old);
 	for (int i = 0; i < n; i++)
@@ -219,12 +219,12 @@ colb_writer_begin(ColBuild *b, MemoryContext *wcxt, Size budget)
 	SiftColSegWriter *w;
 
 	*wcxt = AllocSetContextCreate(b->cxt, "sift_col build segment", ALLOCSET_DEFAULT_SIZES);
-	w = sift_colw_begin(b->wt, colb_next_gen(b), b->r->schema, b->r->policy, sift_col_format_minor, *wcxt, budget);
+	w = sift_colw_begin(b->wt, colb_next_gen(b), b->r->schema, b->r->v1->policy, sift_col_format_minor, *wcxt, budget);
 	if (b->fill != NULL)
 		sift_colw_set_fill(w, b->fill);
 	sift_colw_set_index_rows(w, b->total_rows);
-	sift_colw_set_preagg(w, &b->r->pagg);
-	sift_colw_set_keyed(w, b->aim, b->r->cut, b->r->ncut);
+	sift_colw_set_preagg(w, &b->r->v1->pagg);
+	sift_colw_set_keyed(w, b->aim, b->r->v1->cut, b->r->v1->ncut);
 	return w;
 }
 
@@ -262,7 +262,7 @@ colb_write_run(ColBuild *b, bool last)
 	/* the sort and the cut of the run allocate in the context of the segment, which goes with it: a scan holds its own context for the whole build */
 	old = MemoryContextSwitchTo(b->wcxt);
 	/* the runs of a build by ranges follow each other in the key as the partitions of a rewrite do: their units are numbered on from the last run's */
-	b->unit_base += sift_colk_write(b->w, in, n, b->r->schema, b->r->cut, b->r->ncut, sift_colk_unit_rows(b->aim), b->wcxt, b->spill_final ? b->unit_base : 0) * (b->spill_final ? 1 : 0);
+	b->unit_base += sift_colk_write(b->w, in, n, b->r->schema, b->r->v1->cut, b->r->v1->ncut, sift_colk_unit_rows(b->aim), b->wcxt, b->spill_final ? b->unit_base : 0) * (b->spill_final ? 1 : 0);
 	MemoryContextSwitchTo(old);
 	sift_colb_peak_note();
 	colb_end_segment(b);
@@ -313,11 +313,11 @@ colb_flush_batch(ColBuild *b)
 	if (b->w == NULL)
 	{
 		b->wcxt = AllocSetContextCreate(b->cxt, "sift_col build segment", ALLOCSET_DEFAULT_SIZES);
-		b->w = sift_colw_begin(b->wt, colb_next_gen(b), b->r->schema, b->r->policy, sift_col_format_minor, b->wcxt, b->budget);
+		b->w = sift_colw_begin(b->wt, colb_next_gen(b), b->r->schema, b->r->v1->policy, sift_col_format_minor, b->wcxt, b->budget);
 		if (b->fill != NULL)
 			sift_colw_set_fill(b->w, b->fill);
 		sift_colw_set_index_rows(b->w, b->total_rows);
-			sift_colw_set_preagg(b->w, &b->r->pagg);
+			sift_colw_set_preagg(b->w, &b->r->v1->pagg);
 	}
 	sift_colw_add(b->w, b->batch);
 	if (sift_colw_full(b->w))
@@ -484,7 +484,7 @@ colb_alloc(Relation index, SiftWriteTarget *wt, Size budget, SiftSegEntry *segs,
 	if (scope >= 0)
 	{
 		colb_scope_cut(b->r, scope);
-		sift_cpagg_spec_keep(&b->r->pagg, b->r->schema, b->r->scope_cols[scope]);
+		sift_cpagg_spec_keep(&b->r->v1->pagg, b->r->schema, b->r->scope_cols[scope]);
 		b->scope_leaf = b->r->scope_leaf[scope];
 	}
 	b->cxt = cxt;

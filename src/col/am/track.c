@@ -10,7 +10,7 @@
 #include "utils/inval.h"
 #include "utils/syscache.h"
 
-#include "col/am.h"
+#include "col/v1/am.h"
 
 PG_FUNCTION_INFO_V1(sift_col_track_old_rows);
 

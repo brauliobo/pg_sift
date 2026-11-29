@@ -129,7 +129,7 @@ roll_write(Relation index, const SiftSegEntry *in, int n, const SiftColWindow *w
 	const SiftColRel *r = sift_col_rel_private(index, CurrentMemoryContext);
 	int			nout = 0;
 
-	maint_merge_segments(index, r->schema, r->policy, &r->pagg, in, n, sift_col_format_minor, NULL, NULL, 0, parts,
+	maint_merge_segments(index, r->schema, r->v1->policy, &r->v1->pagg, in, n, sift_col_format_minor, NULL, NULL, 0, parts,
 						 &(MergeSlice) {.nslices = 1,.out = out,.win = win,.bytes = bytes,.nout = &nout});
 	return nout;
 }

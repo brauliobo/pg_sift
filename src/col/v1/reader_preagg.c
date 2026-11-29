@@ -3,7 +3,7 @@
  */
 #include "postgres.h"
 
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/col.h"
 #include "col/v1/pagg.h"
 #include "col/v1/reader.h"
@@ -93,5 +93,5 @@ sift_v1_idx_preagg(Relation index, SiftSrcPreagg *pa)
 int
 sift_v1_idx_key_leaf(Relation index)
 {
-	return sift_col_is_index(index) && sift_col_key_cut(sift_col_rel(index)) ? sift_col_rel(index)->cut[0] : -1;
+	return sift_col_is_index(index) && sift_col_key_cut(sift_col_rel(index)) ? sift_col_rel(index)->v1->cut[0] : -1;
 }

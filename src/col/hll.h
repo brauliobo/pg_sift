@@ -7,8 +7,7 @@
 #ifndef SIFT_COL_HLL_H
 #define SIFT_COL_HLL_H
 
-#include "col/v1/enc/enc.h"
-#include "col/v1/preagg/preagg.h"
+#include "col/api/schema.h"
 
 #define SIFT_HLL_P			14
 #define SIFT_HLL_M			(1 << SIFT_HLL_P)
@@ -39,12 +38,6 @@ extern int64 sift_hll_estimate(SiftHll *h);
 extern bool sift_hll_encode(SiftHll *h, StringInfo out);
 /* Whether a stored blob is well formed: form, count, ascending registers, ranks within 1..SIFT_HLL_TOP_RANK, zero padding, the canonical choice of form */
 extern bool sift_hll_check(const uint8 *blob, uint32 len);
-/*
- * The stored sketch of the values of a leaf in a unit, appended to out; false (nothing appended) when the unit has no value or one overflowed (the sketch
- * would miss it), or the leaf has no keys. dict: the segment's dictionary of a text or uuid leaf, whose keys are its codes. The writer and the verifier both build it here.
- */
-extern bool sift_hll_build(const SiftColDef *def, const SiftCPaggCol *c, const SiftCDict *dict, StringInfo out);
-
 /* The hash of a key of an integer leaf as PostgreSQL's extended hash of its type: int2, int4 and date hash as int4, int8 and the timestamps as int8 */
 extern uint64 sift_hll_hash_i32(int32 v);
 extern uint64 sift_hll_hash_i64(int64 v);

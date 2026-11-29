@@ -5,7 +5,7 @@
  */
 #include "postgres.h"
 #ifdef SIFT_TESTING
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/v1/pagg.h"
 #include "core/sql/sql.h"
 #endif							/* SIFT_TESTING */
@@ -164,7 +164,7 @@ sift_test_col_cube_damage(PG_FUNCTION_ARGS)
 		{
 			const uint8 *ecube = sift_cseg_ecube(seg, u, &elen);
 
-			sift_test_cube_damage(sift_col_rel(ts.index)->schema, &sift_col_rel(ts.index)->pagg, blob, len, ecube, elen, cx, &r);
+			sift_test_cube_damage(sift_col_rel(ts.index)->schema, &sift_col_rel(ts.index)->v1->pagg, blob, len, ecube, elen, cx, &r);
 		}
 	}
 	ctest_scan_close(&ts);

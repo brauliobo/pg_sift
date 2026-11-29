@@ -25,7 +25,7 @@
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 
-#include "col/am.h"
+#include "col/v1/am.h"
 #include "col/v1/seg/seg.h"
 #include "col/scope/scope.h"
 #include "col/v1/wbuf.h"
