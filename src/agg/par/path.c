@@ -139,7 +139,7 @@ spec_index(const RelOptInfo *rel, const SiftV6Spec *spec)
 }
 
 /* the rows of the granules the scan reads: those the zone maps of an index leave to the quals (agg/cost/card.h), the share the quals leave of a table or of partitions, all of them for a
- * qual on a text column that is not a key (a LIKE keeps every granule of the zone maps and decodes it); per_granule: the rows of one of them, at most those of a granule of the model */
+ * qual on a text column that is not a key (a LIKE keeps every granule of the zone maps and decodes it); per_granule: the rows of one of them */
 static double
 read_rows(PlannerInfo *root, RelOptInfo *rel, const SiftV6Spec *spec, double groups, double *per_granule)
 {
@@ -169,14 +169,20 @@ sift_v6_granule_rows(PlannerInfo *root, RelOptInfo *rel, const SiftV6Spec *spec,
 	return read_rows(root, rel, spec, groups, &per_granule);
 }
 
-/* the granules the scan reads, which its participants claim */
+/*
+ * Free launches budget workers by model granules. When pruning removes units and one source granule exceeds a worker's model share,
+ * the indivisible source granules left after pruning limit how many participants can help.
+ */
 static double
-granules_read(PlannerInfo *root, RelOptInfo *rel, const SiftV6Spec *spec, double groups)
+granule_worker_budget(PlannerInfo *root, RelOptInfo *rel, const SiftV6Spec *spec, double groups)
 {
 	double		per_granule;
 	const double rows = read_rows(root, rel, spec, groups, &per_granule);
+	const bool coarse_pruning = per_granule > GRANULE_ROWS * SIFT_PAR_MIN_GRANULES_PER_W && rows + per_granule <= rel->tuples;
 
-	return ceil(rows / Max(per_granule, 1.0));
+	if (parallel_setup_cost == 0 && !coarse_pruning)
+		return ceil(rows / Max(Min(per_granule, GRANULE_ROWS), 1.0)) / SIFT_PAR_MIN_GRANULES_PER_W;
+	return ceil(rows / Max(per_granule, 1.0)) / SIFT_PAR_MIN_GRANULES_PER_W - parallel_leader_participation;
 }
 
 /* The attribute of the table that attribute attno of the index is: 0 for an expression, or a virtual attribute of the scan (a leaf of a document) */
@@ -352,8 +358,9 @@ distinct_not_partitionable(const SiftV6Spec *spec, uint32 ndist)
 static SiftV6ParInput
 par_input(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const SiftV6Spec *spec, List *having, double groups, CostPick *pick)
 {
-	SiftV6ParInput in = {.parallel_scan = sift_parallel_scan,.max_workers = max_parallel_workers_per_gather,.leader_participates = parallel_leader_participation,
-		.exact_float = sift_agg_exact_float,.force = sift_agg_par_min_rows == 0,.nkeys = spec->nkeys,.nsets = spec->nsets,.naggs = spec->naggs,.est_rows = rel->rows,.g_eff = granules_read(root, rel, spec, groups),
+	SiftV6ParInput in = {.parallel_scan = sift_parallel_scan,.max_workers = max_parallel_workers_per_gather,
+		.exact_float = sift_agg_exact_float,.force = sift_agg_par_min_rows == 0,.nkeys = spec->nkeys,.nsets = spec->nsets,.naggs = spec->naggs,.est_rows = rel->rows,
+		.granule_workers = granule_worker_budget(root, rel, spec, groups),
 		.est_groups = groups,.hash_limit = (double) get_hash_memory_limit(),.cost_workers = pick_workers,.cost_arg = pick};
 	uint32		ndist = 0;
 	bool		slot_text = false;
