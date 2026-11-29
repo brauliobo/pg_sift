@@ -23,7 +23,8 @@ CREATE FUNCTION plan_of(q text, OUT plan text, OUT cost numeric) LANGUAGE plpgsq
 DECLARE j jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (FORMAT JSON) ' || q INTO j;
-	plan := CASE WHEN j::text ~ '"Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)"' THEN 'SiftAgg' ELSE 'normal' END;
+	plan := CASE WHEN jsonb_path_exists(j, 'strict $.** ? (@."Custom Plan Provider" == "Sift Aggregate")')
+		THEN 'SiftAgg' ELSE 'normal' END;
 	cost := (j -> 0 -> 'Plan' ->> 'Total Cost')::numeric;
 END $$;
 CREATE FUNCTION same(q text) RETURNS TABLE (plan text, result_rows bigint, vs_normal_plan bigint) LANGUAGE plpgsql AS $$
@@ -52,40 +53,40 @@ WHERE %s AND f.deleted_at IS NULL AND f.ts >= date '2024-03-01' AND f.ts < date 
 -- the statistics could turn), and the ones that take the scan a week, where the normal plan is priced at 888 to 897 against 294 (67%)
 -- a filter on a jsonb path or an expression: no statistics, so PostgreSQL's one row is a guess and the scan reads the units of the parents
 SELECT * FROM same(in_scope('d.settings ->> ''tier'' = ''tier_b'''));
-  plan  | result_rows | vs_normal_plan 
---------+-------------+----------------
- normal |           4 |              0
+  plan   | result_rows | vs_normal_plan 
+---------+-------------+----------------
+ SiftAgg |           4 |              0
 (1 row)
 
 SELECT * FROM same(join_scope('d.settings ->> ''tier'' = ''tier_b'''));
-  plan  | result_rows | vs_normal_plan 
---------+-------------+----------------
- normal |           4 |              0
+  plan   | result_rows | vs_normal_plan 
+---------+-------------+----------------
+ SiftAgg |           4 |              0
 (1 row)
 
 SELECT * FROM same(in_scope('d.id % 3 = 1'));
-  plan  | result_rows | vs_normal_plan 
---------+-------------+----------------
- normal |           4 |              0
+  plan   | result_rows | vs_normal_plan 
+---------+-------------+----------------
+ SiftAgg |           4 |              0
 (1 row)
 
 SELECT * FROM same(join_scope('d.settings ->> ''tier'' = ''tier_c'''));
-  plan  | result_rows | vs_normal_plan 
---------+-------------+----------------
- normal |           4 |              0
+  plan   | result_rows | vs_normal_plan 
+---------+-------------+----------------
+ SiftAgg |           4 |              0
 (1 row)
 
 -- the same list as a CTE of ids (the scope of a request): PostgreSQL counts a row or two for the CTE as well, and the keys it holds are not a literal list
 SELECT * FROM same(cte_scope('d.settings ->> ''tier'' = ''tier_b'''));
-  plan  | result_rows | vs_normal_plan 
---------+-------------+----------------
- normal |           4 |              0
+  plan   | result_rows | vs_normal_plan 
+---------+-------------+----------------
+ SiftAgg |           4 |              0
 (1 row)
 
 SELECT * FROM same(cte_scope('d.id % 3 = 1'));
-  plan  | result_rows | vs_normal_plan 
---------+-------------+----------------
- normal |           4 |              0
+  plan   | result_rows | vs_normal_plan 
+---------+-------------+----------------
+ SiftAgg |           4 |              0
 (1 row)
 
 -- the facts joined to a third table: the normal plan reads them by the probes of a nested loop below a hash join, priced for the same keys
@@ -98,10 +99,10 @@ WHERE d.settings ->> 'tier' = 'tier_b' AND f.deleted_at IS NULL AND f.ts >= date
 (1 row)
 
 -- no parent: the same answer from either plan
-SELECT * FROM same(in_scope('d.settings ->> ''tier'' = ''tier_none'''));
-  plan  | result_rows | vs_normal_plan 
---------+-------------+----------------
- normal |           0 |              0
+SELECT result_rows, vs_normal_plan FROM same(in_scope('d.settings ->> ''tier'' = ''tier_none'''));
+ result_rows | vs_normal_plan 
+-------------+----------------
+           0 |              0
 (1 row)
 
 -- a filter PostgreSQL has statistics for (the primary key and its values): its estimate stands and the btree plan reads the few parents

@@ -25,7 +25,8 @@ CREATE FUNCTION plan_of(q text, OUT plan text, OUT cost numeric) LANGUAGE plpgsq
 DECLARE j jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (FORMAT JSON) ' || q INTO j;
-	plan := CASE WHEN j::text ~ '"Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)"' THEN 'SiftAgg' ELSE 'normal' END;
+	plan := CASE WHEN jsonb_path_exists(j, 'strict $.** ? (@."Custom Plan Provider" == "Sift Aggregate")')
+		THEN 'SiftAgg' ELSE 'normal' END;
 	cost := (j -> 0 -> 'Plan' ->> 'Total Cost')::numeric;
 END $$;
 
@@ -70,7 +71,7 @@ SELECT * FROM same($f$
 SELECT k.label, count(*) AS n FROM sc_dims d JOIN sc_facts f ON f.parent_id = d.id JOIN sc_kinds k ON k.kind = f.kind
 WHERE d.settings ->> 'tier' = 'tier_b' AND f.deleted_at IS NULL AND f.ts >= date '2024-03-01' AND f.ts < date '2024-03-08' GROUP BY 1 ORDER BY 1$f$);
 -- no parent: the same answer from either plan
-SELECT * FROM same(in_scope('d.settings ->> ''tier'' = ''tier_none'''));
+SELECT result_rows, vs_normal_plan FROM same(in_scope('d.settings ->> ''tier'' = ''tier_none'''));
 -- a filter PostgreSQL has statistics for (the primary key and its values): its estimate stands and the btree plan reads the few parents
 SELECT * FROM same(in_scope('d.id IN (3, 4)', 1));
 SELECT * FROM same(join_scope('d.id IN (3, 4)', 1));

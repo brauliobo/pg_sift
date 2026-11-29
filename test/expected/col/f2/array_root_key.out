@@ -2,6 +2,7 @@
 -- through Sift Aggregate and the bitmap scan, as the heap says, while the array that holds the string t and the string t itself (the key as a root) stay true.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
+SET sift.test_create_format1 = off;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
