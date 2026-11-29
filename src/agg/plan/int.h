@@ -207,6 +207,7 @@ extern bool sift_v6_placeholder_key(V6Plan *p, Node *n, Node **out, bool *unmatc
 extern int	sift_v6_const_keys_number(V6Plan *p, int nexprs);
 /* the GROUPING() of each constant key, which the scan computes for its output; false (refused) when two constants are one expression, whose GROUPING() would be one */
 extern bool sift_v6_const_key_groupings(V6Plan *p, List **out);
+extern bool sift_v6_const_keys_as_written(const V6Plan *p);
 /* the outputs of tlist and qual with each constant key the scan computes the GROUPING() of (in scan_tlist) nulled in the sets that do not hold it */
 extern List *sift_v6_const_keys_output(PlannerInfo *root, List *tlist, List *scan_tlist, List **qual);
 /* The first refusal is the one sift_v6_compile_on names for the arm. */

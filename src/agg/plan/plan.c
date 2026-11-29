@@ -607,9 +607,11 @@ reads_only_scan_tlist(V6Plan *p, List *exprs, Node *having)
 
 /* the node returns the expressions of its target as written: a Gather above it finds each of its outputs by equal() */
 static bool
-outputs_as_written(const PathTarget *target)
+outputs_as_written(const V6Plan *p)
 {
-	return equal(sift_vn_rewrite_target(target), target->exprs);
+	const PathTarget *target = p->out->reltarget;
+
+	return sift_v6_const_keys_as_written(p) && equal(sift_vn_rewrite_target(target), target->exprs);
 }
 
 bool
@@ -754,7 +756,7 @@ sift_v6_add_join_path(V6Plan *p, List *group_exprs, List *having, List *child_pa
 	sift_v6_threads_price(p->root, p->rel, &p->spec, groups, &cp->path);
 	p->spec.lock_k = child_paths == NIL && p->spec.ext == NULL && p->spec.nparts == 0 ? sift_v6_limit_of(p->root->parse) : 0;
 	p->spec.serial_because = sift_v6_par_add_path(p->root, p->rel, p->out, &p->spec, &v6_path_methods, p->scan_tlist, having, groups, serial_total, sift_v6_forced(extra_startup), child_paths, passes,
-												   outputs_as_written(p->out->reltarget));
+											   outputs_as_written(p));
 	cp->custom_private = list_make3(sift_v6_spec_pack(&p->spec), p->scan_tlist, having);
 	p->spec.lock_k = 0;
 	p->spec.serial_because = NULL;

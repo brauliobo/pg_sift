@@ -33,6 +33,26 @@ const_of(const Node *e)
 	return IsA(e, Const) ? (const Const *) e : NULL;
 }
 
+static GroupingFunc *
+output_grouping(Index ref, const Const *key, List *scan_tlist)
+{
+	GroupingFunc *gf = ref != 0 && key != NULL ? const_key_grouping(ref, key) : NULL;
+
+	return gf != NULL && tlist_member((Expr *) gf, scan_tlist) != NULL ? gf : NULL;
+}
+
+bool
+sift_v6_const_keys_as_written(const V6Plan *p)
+{
+	const PathTarget *target = p->out->reltarget;
+
+	if (p->spec.nsets != 0)
+		foreach_ptr(Expr, e, target->exprs)
+			if (IsA(e, Const) && output_grouping(get_pathtarget_sortgroupref(target, foreach_current_index(e)), (const Const *) e, p->scan_tlist) != NULL)
+				return false;
+	return true;
+}
+
 int
 sift_v6_const_keys_number(V6Plan *p, int nexprs)
 {
@@ -97,11 +117,11 @@ sift_v6_const_keys_output(PlannerInfo *root, List *tlist, List *scan_tlist, List
 		return tlist;
 	foreach_node(TargetEntry, te, tlist)
 	{
-		const Const *k = te->ressortgroupref != 0 ? const_of((Node *) te->expr) : NULL;
-		GroupingFunc *gf;
+		const Const *k = const_of((Node *) te->expr);
+		GroupingFunc *gf = output_grouping(te->ressortgroupref, k, scan_tlist);
 		Node	   *out;
 
-		if (k == NULL || tlist_member((Expr *) (gf = const_key_grouping(te->ressortgroupref, k)), scan_tlist) == NULL)
+		if (gf == NULL)
 			continue;
 		out = nulled_by_sets(gf, k);
 		if (IsA(te->expr, PlaceHolderVar))
