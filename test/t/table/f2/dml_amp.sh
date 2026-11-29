@@ -34,10 +34,16 @@ row() {
 }
 # ratio_row CASE:METRIC V1 V2 V4 LIMIT: the growth is the 4x over the 1x
 ratio_row() { row "$1" "$2" "$3" "$4" "$(ratio "$4" "$2")" "$5"; }
+# median_time_row CASE "MS1 MS2 MS4"...: take the middle paired growth factor from three fresh histories.
+median_time_row() {
+	local case=$1 m1 m2 m4 growth
+	shift
+	diag "$case DML CPU ms across three histories: $(printf '[%s] ' "$@")"
+	read -r growth m1 m2 m4 < <(printf '%s\n' "$@" | awk '{ printf "%.6f %s\n", $3 / $1, $0 }' | sort -n | sed -n '2p')
+	row "$case:alpha_dml_time" "$m1" "$m2" "$m4" "$growth" 1.30
+}
 # done_case NAME: the seconds the case took, for the budget of the script
 done_case() { diag "$1: $((SECONDS - CASE_T0)) s"; CASE_T0=$SECONDS; }
-# mean N...: the mean of the numbers
-mean() { awk '{ s += $1 } END { printf "%.3f", s / NR }' < <(printf '%s\n' "$@"); }
 
 # PEAK_START, PEAK_KB: the private memory (RssAnon) the backend uses at most between the two, in kB, sampled by a timer of the backend itself: the peak of the process
 # less the shared buffers it maps at the end is no peak, as the buffers it touches after the private peak raise VmHWM too
@@ -106,25 +112,39 @@ cycle() {
 		echo "SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), :'l0')::int8 || ' ' || :ms || ' ' || pg_relation_size('$rel')"
 	} | sql ch | tail -1
 }
-# churn_cycles CASE REL POST: the four cycles of CYCLE_SQL c (one statement a line), "wal ms size" of each in $CYC1 to $CYC4
+# churn_cycles CASE REL POST: the four cycles of CYCLE_SQL c REL (one statement a line), "wal ms size" of each in $CYC1 to $CYC4
 churn_cycles() {
 	local c out stmts
 	for c in 1 2 3 4; do
-		mapfile -t stmts < <(CYCLE_SQL "$c")
+		mapfile -t stmts < <(CYCLE_SQL "$c" "$2")
 		out=$(cycle "$2" "$3" "${stmts[@]}") || bail "$1 cycle $c failed"
 		diag "$1 cycle $c: wal bytes, ms, relation bytes: $out"
 		printf -v "CYC$c" %s "$out"
 	done
 }
-# cycle_rows CASE: the growth of the file, the WAL and the time over the cycles of churn_cycles
+# cycle_rows CASE [LOAD REPLAY_REL ROWS POST]: report growth over churn_cycles, with two more timing histories when a replay fixture is supplied.
 cycle_rows() {
-	local w1 w2 w4 m1 m2 m4 s1 s2 s4
+	local case=$1 w1 w2 w4 m1 m2 m4 s1 s2 s4 samples=() sample
 	read -r w1 m1 s1 <<<"$CYC1"
 	read -r w2 m2 s2 <<<"$CYC2"
 	read -r w4 m4 s4 <<<"$CYC4"
 	ratio_row "$1:alpha_disk_cycles" "$s1" "$s2" "$s4" 1.60
 	ratio_row "$1:alpha_wal" "$w1" "$w2" "$w4" 1.25
-	ratio_row "$1:alpha_dml_time" "$m1" "$m2" "$m4" 1.30
+	if [[ $# == 1 ]]; then
+		ratio_row "$1:alpha_dml_time" "$m1" "$m2" "$m4" 1.30
+		return
+	fi
+	samples=("$m1 $m2 $m4")
+	for sample in 2 3; do
+		"$2" "$3" "$4"
+		churn_cycles "$case replay $sample" "$3" "$5"
+		sql ch "DROP TABLE $3" >/dev/null || bail "drop $3 failed"
+		read -r _ m1 _ <<<"$CYC1"
+		read -r _ m2 _ <<<"$CYC2"
+		read -r _ m4 _ <<<"$CYC4"
+		samples+=("$m1 $m2 $m4")
+	done
+	median_time_row "$case" "${samples[@]}"
 }
 # mem_rows CASE LOAD SQL...: the private peak of a fresh backend that runs the statements (TBL is the table) on 16,384, 32,768 and 65,536 rows: its growth and the bytes it adds for a row
 mem_rows() {
@@ -152,35 +172,51 @@ load_wide() {
 }
 
 # 1. tbl_f2_narrow_cd: one non-key column of a quarter of the rows, four times, and the memory of that on three sizes
-CYCLE_SQL() { echo "UPDATE nar SET v1 = v1 + 1 WHERE id % 4 = $(($1 - 1))"; }
+CYCLE_SQL() { echo "UPDATE $2 SET v1 = v1 + 1 WHERE id % 4 = $(($1 - 1))"; }
 N=32768
 load_narrow nar $N
 clean=$(footprint nar)
 tb0=$(temp_bytes)
 churn_cycles tbl_f2_narrow_cd nar ""
-cycle_rows tbl_f2_narrow_cd
+cycle_rows tbl_f2_narrow_cd load_narrow nar_repeat "$N" ""
 mem_rows tbl_f2_narrow_cd load_narrow "UPDATE TBL SET v1 = v1 + 1 WHERE id % 4 = 0" "UPDATE TBL SET v1 = v1 + 1 WHERE id % 4 = 1"
 settled_rows tbl_f2_narrow_cd nar "$clean" "$tb0"
 blocks_rows tbl_f2_narrow_cd "$clean"
 done_case tbl_f2_narrow_cd
 
 # 2. tbl_f2_hotkey_zipf: the hot 1% of the rows updated in 50 transactions, one by one in one session: the time of the transactions 1-10, 16-25 and 41-50, the memory at 10, 25 and 50
+hot_transactions() {
+	local k
+	{
+		echo "$PEAK_START;"
+		for k in $(seq 50); do
+			echo "SELECT $CPU_MS AS c0 \\gset"
+			echo "UPDATE $1 SET v1 = v1 + 1 WHERE id % 100 = 0;"
+			echo "SELECT 'T $k ' || round($CPU_MS - :c0, 3);"
+			(( k != 10 && k != 25 && k != 50 )) || echo "SELECT 'M $k ' || ($PEAK_KB); $PEAK_START \\gset"
+		done
+	} | sql ch
+}
+hot_times() {
+	awk '$1 == "T" {
+		if ($2 <= 10) a += $3
+		if ($2 >= 16 && $2 <= 25) b += $3
+		if ($2 >= 41) c += $3
+	} END { printf "%.3f %.3f %.3f\n", a / 10, b / 10, c / 10 }' <<<"$1"
+}
 load_narrow hot 32768
 clean=$(footprint hot)
 tb0=$(temp_bytes)
-out=$({
-	echo "$PEAK_START;"
-	for k in $(seq 50); do
-		echo "SELECT $CPU_MS AS c0 \\gset"
-		echo "UPDATE hot SET v1 = v1 + 1 WHERE id % 100 = 0;"
-		echo "SELECT 'T $k ' || round($CPU_MS - :c0, 3);"
-		(( k != 10 && k != 25 && k != 50 )) || echo "SELECT 'M $k ' || ($PEAK_KB); $PEAK_START \\gset"
-	done
-} | sql ch) || bail "hot key transactions failed"
-t() { awk -v lo="$1" -v hi="$2" '$1 == "T" && $2 >= lo && $2 <= hi { print $3 }' <<<"$out"; }
+out=$(hot_transactions hot) || bail "hot key transactions failed"
+hot_samples=("$(hot_times "$out")")
+for sample in 2 3; do
+	load_narrow hot_repeat 32768
+	replay=$(hot_transactions hot_repeat) || bail "hot key transactions failed"
+	hot_samples+=("$(hot_times "$replay")")
+	sql ch "DROP TABLE hot_repeat" >/dev/null || bail "drop hot_repeat failed"
+done
+median_time_row tbl_f2_hotkey_zipf "${hot_samples[@]}"
 m() { awk -v k="$1" '$1 == "M" && $2 <= k && $3 > p { p = $3 } END { print p }' <<<"$out"; }
-t1=$(mean $(t 1 10)) t2=$(mean $(t 16 25)) t4=$(mean $(t 41 50))
-ratio_row tbl_f2_hotkey_zipf:alpha_dml_time "$t1" "$t2" "$t4" 1.30
 ratio_row tbl_f2_hotkey_zipf:alpha_mem "$(m 10)" "$(m 25)" "$(m 50)" 1.15
 load_narrow rev 2048
 sql ch "UPDATE rev SET v1 = v1 + 1 WHERE id % 4 = 0" "BEGIN" "UPDATE rev SET v3 = v3 + 1 WHERE id = 4" "UPDATE rev SET v1 = v1 + 1 WHERE id = 4" "COMMIT" >/dev/null 2>&1
@@ -192,14 +228,21 @@ sql ch "DROP TABLE hot" "DROP TABLE rev" >/dev/null
 done_case tbl_f2_hotkey_zipf
 
 # 3. tbl_f2_wide_upd: the indexed column and the text of a quarter of the rows, four times with a VACUUM after each; then 1,200 one-row updates while a repeatable read snapshot is open
-CYCLE_SQL() { echo "UPDATE wid SET grp = grp + 100000, pad = repeat('y', 40) WHERE id % 4 = $(($1 - 1))"; }
+CYCLE_SQL() { echo "UPDATE $2 SET grp = grp + 100000, pad = repeat('y', 40) WHERE id % 4 = $(($1 - 1))"; }
+wide_warmup() {
+	sql ch "UPDATE $1 SET grp = grp + 100000, pad = repeat('y', 40) WHERE id % 5 = 4" "VACUUM $1" >/dev/null || bail "the first update of $1 failed"
+}
+load_wide_warmed() {
+	load_wide "$1" "$2"
+	wide_warmup "$1"
+}
 N=16384
 load_wide wid $N
 clean=$(footprint wid)
 tb0=$(temp_bytes)
-sql ch "UPDATE wid SET grp = grp + 100000, pad = repeat('y', 40) WHERE id % 5 = 4" "VACUUM wid" >/dev/null || bail "the first update of wid failed"
+wide_warmup wid
 churn_cycles tbl_f2_wide_upd wid "VACUUM wid"
-cycle_rows tbl_f2_wide_upd
+cycle_rows tbl_f2_wide_upd load_wide_warmed wid_repeat "$N" "VACUUM wid_repeat"
 settled_rows tbl_f2_wide_upd wid "$clean" "$tb0"
 load_wide snp 8192
 coproc SNAP { psql -X -At -q -v ON_ERROR_STOP=1 -h "$(node_sock ch)" -p "$(port ch)" -U postgres -d "$(node_db ch)"; }
@@ -224,15 +267,15 @@ done_case tbl_f2_wide_upd
 
 # 4. tbl_f2_del_ins: a quarter of the rows deleted and as many inserted, four times with a VACUUM after each
 CYCLE_SQL() {
-	echo "DELETE FROM di WHERE id > $((($1 - 1) * N / 4)) AND id <= $(($1 * N / 4))"
-	echo "INSERT INTO di SELECT $((N + ($1 - 1) * N / 4)) + g, g % 64, g, g * 3, g % 1000, repeat('x', 40) FROM generate_series(1, $((N / 4))) g"
+	echo "DELETE FROM $2 WHERE id > $((($1 - 1) * N / 4)) AND id <= $(($1 * N / 4))"
+	echo "INSERT INTO $2 SELECT $((N + ($1 - 1) * N / 4)) + g, g % 64, g, g * 3, g % 1000, repeat('x', 40) FROM generate_series(1, $((N / 4))) g"
 }
 N=32768
 load_narrow di $N
 clean=$(footprint di)
 tb0=$(temp_bytes)
 churn_cycles tbl_f2_del_ins di "VACUUM di"
-cycle_rows tbl_f2_del_ins
+cycle_rows tbl_f2_del_ins load_narrow di_repeat "$N" "VACUUM di_repeat"
 settled_rows tbl_f2_del_ins di "$clean" "$tb0"
 parts=$(sql ch "SELECT count(*) FROM sift.parts('di')")
 row tbl_f2_del_ins:parts_post 1 - "$parts" "$parts" 2
