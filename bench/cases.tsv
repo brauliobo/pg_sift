@@ -59,7 +59,7 @@ jsonb_key_read	-	events	-	Custom Scan \(Sift Aggregate\)	native	gin:search_path 
 count_distinct_big_set	-	events	-	Custom Scan \(Sift Aggregate\).*Group Key: group_id	native	-	ms	faster33	no	-
 semi_lut_bigint	by an `int8` key is answered from a byte table	events	-	Custom Scan \(Sift Aggregate\).*Lookup Joins: sl_members	native	-	ms	faster33	no	-
 star_snowflake_join	-	events	-	Custom Scan \(Sift Aggregate\).*Lookup Joins: sf_product, sf_category, sf_region	native	-	ms	faster33	yes	-
-partitioned_range_agg	-	events	-	Custom Scan \(Sift Aggregate\).*Partitions: [1-9]	native	-	ms	faster33	yes	-
+partitioned_range_agg	-	events	-	Custom Scan \(Sift Aggregate\).*Partitions Considered: [1-9]	native	-	ms	faster33	yes	-
 filter_pivot_agg	-	orders	default	Custom Scan \(Sift Aggregate\).*Group Key: country	native,pg_duckdb	-	ms	faster33	yes	-
 percentile_stddev_agg	-	orders	default	Custom Scan \(Sift Aggregate\).*Group Key: country	native,pg_duckdb	-	ms	faster33	yes	-
 distinct_on_latest	-	orders	default	Custom Scan \(Sift Distinct On\)	native,pg_duckdb	btree:search_path = c_distinct_on_latest__btree;sift.enable_agg = off	ms	faster33	yes	-

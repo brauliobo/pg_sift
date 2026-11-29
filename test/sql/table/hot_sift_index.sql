@@ -134,7 +134,7 @@ SET sift.agg_force = on;
 SELECT sift._test_tbl_hot_probes() >= 0 AS probes_reset;
 SELECT plan_has('SELECT count(*), sum(v) FROM big WHERE body @@> ''smart''', 'Custom Scan \(Sift (Aggregate|Streaming Aggregate|Two-Level Aggregate|Join Key Aggregate|Hybrid Aggregate)\)') AS reads_the_table;
 SELECT sift._test_tbl_hot_probes() = 0 AS probes_no_page;
-SELECT NOT plan_has('SELECT count(*), sum(v) FROM big WHERE body @@> ''smart''', 'Rows Checked Against Heap: [1-9]') AS vets_no_row;
+SELECT NOT plan_has('SELECT count(*), sum(v) FROM big WHERE body @@> ''smart''', 'Rows Checked Against Heap: [1-9]|[1-9][0-9]* rows checked against heap$') AS vets_no_row;
 SELECT count(*), sum(v) FROM big WHERE body @@> 'smart';
 RESET sift.agg_force;
 DROP FUNCTION plan_has(text, text);

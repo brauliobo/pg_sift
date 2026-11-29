@@ -262,20 +262,7 @@ test/expected/col/f2/opclasses_choices_1.out	efeafb4736c7c526d8dffa2e5116fa6b38f
 test/expected/col/f2/ordered_scan_1.out	019f6a6f0b4a4668ea3f0e3560db809cdb09dcec	17	(4 rows)
 test/expected/col/f2/ordered_scan_1.out	06db9b018342a84288131c02e3889606d65da734	17	Index Cond: (ROW(a, b) > ROW(30, 40))
 test/expected/col/f2/ordered_scan_1.out	5eae321912bb0181a74ee9aaeba901eb95101c9c	17	QUERY PLAN
-test/expected/col/gorder/text_suite_1.out	07da1b14bc08da9eb75cdfa2acbadd2bf2b1e2ba	17	buffers_desc | buffers_asc
-test/expected/col/gorder/text_suite_1.out	0eb645830783d7620c1fec0813705cad0e0b4996	17	result    | n
-test/expected/col/gorder/text_suite_1.out	11adc137244a6117128927a7eac607f350334ad5	17	result    | n
-test/expected/col/gorder/text_suite_1.out	1f887445df146d64a08dda5801db5242106e769d	17	result    | n
-test/expected/col/gorder/text_suite_1.out	32a6811f5983311bdb6563e67c9120b568929217	17	col   |  d   |    result    | count
-test/expected/col/gorder/text_suite_1.out	3312258fbfc159ef68a4c7a735a2a442a5c3dab1	17	result    | n
-test/expected/col/gorder/text_suite_1.out	4730724633566b7977721c845335ef154e616614	17	global order  | global order
-test/expected/col/gorder/text_suite_1.out	79ecf8605bebbfe80820cefc872eaa8945d2d115	17	result    | n
-test/expected/col/gorder/text_suite_1.out	7e3f9b9af376ef6dcde00fb57524d64b1494c289	17	result    | count
-test/expected/col/gorder/text_suite_1.out	ad4fd02ca2affaa1f927f6138d51075b2fea9c8f	17	tenant_page  | entity_page
-test/expected/col/gorder/text_suite_1.out	b173ad1c45dae5882da2334f1e7214236f419bc2	17	other_column | posix_sort |  not_equal   | expression | locale_prefix
-test/expected/col/gorder/text_suite_1.out	ebf2b23013854215f27a882ed4b6118a71682b52	17	result    | n
-test/expected/col/gorder/text_suite_1.out	edc93373d7a894ef61d9374550c3d6456229492a	17	merged_desc  |  merged_asc
-test/expected/col/gorder/text_suite_1.out	f724b742993b99c6a6551c0f71c133af380b6b8d	17	result    | n
+test/expected/col/gorder/text_suite_1.out	f74f6efa0109001d808b220d6aef8494a90e87c0	17	units|units|global order|units|units
 test/expected/col/ord_rowcompare_1.out	4de0ed9351ea9baf9faf15ea55161b171c433ed0	17	1 |     0
 test/expected/col/ord_rowcompare_1.out	95a66444f07d0ce4128817ceb17d9386acd0a691	17	date        | t            |     24 | t
 test/expected/col/point/dir_1.out	04a7b4965d2a574eec22a01d19697bc4823c5634	17	t = timestamp '1999-01-01'

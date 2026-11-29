@@ -20,14 +20,14 @@ CREATE INDEX pm_col ON pm USING sift_col (id, g, d, v);
 RESET client_min_messages;
 VACUUM (FREEZE, ANALYZE) pm;
 
-CREATE FUNCTION many_scan(stmt text) RETURNS TABLE (scan text, partitions_listed int, partitions_removed int, result_rows bigint, vs_normal_plan bigint) LANGUAGE plpgsql AS $$
+CREATE FUNCTION many_scan(stmt text) RETURNS TABLE (scan text, partitions_kept int, partitions_removed int, result_rows bigint, vs_normal_plan bigint) LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
-	scan := 'normal'; partitions_listed := 0; partitions_removed := 0;
+	scan := 'normal'; partitions_kept := 0; partitions_removed := 0;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || stmt LOOP
 		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN scan := 'SiftAgg'; END IF;
-		IF l LIKE '%Partitions Considered:%' THEN partitions_listed := array_length(string_to_array(l, ','), 1); END IF;
-		IF l ~ '(\d+) partitions removed' THEN partitions_removed := substring(l from '(\d+) partitions removed')::int; END IF;
+		IF l LIKE '%Partitions Considered:%' THEN partitions_kept := substring(l from 'Partitions Considered: (\d+)$')::int; END IF;
+		IF l ~ 'Partitions Removed: (\d+)$' THEN partitions_removed := substring(l from 'Partitions Removed: (\d+)$')::int; END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS %s', stmt);
 	SET LOCAL sift.enable_agg = off;

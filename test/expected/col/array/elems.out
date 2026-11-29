@@ -969,9 +969,9 @@ SELECT * FROM shapes('reindex', 'ae') UNION ALL SELECT * FROM shapes('reindex', 
 CREATE FUNCTION reads(q text) RETURNS SETOF text LANGUAGE sql AS $$
 	SELECT trim(l) FROM regexp_split_to_table(sift_helpers.plan_text(q, true), E'\n') WITH ORDINALITY t(l, n) WHERE l ~ '^ *Granules:' ORDER BY n $$;
 SELECT * FROM reads($q$SELECT count(*) FROM ae WHERE tags @> ARRAY['zz']$q$);
-                             reads                             
----------------------------------------------------------------
- Granules: scanned=0 pruned_zone=0 pruned_skip=0 pruned_dict=6
+                                           reads                                           
+-------------------------------------------------------------------------------------------
+ Granules: 0 scanned, 0 pruned by zone map, 0 pruned by skip index, 6 pruned by dictionary
 (1 row)
 
 CREATE TABLE ar (id int, ids int[]) WITH (autovacuum_enabled = false);
@@ -979,15 +979,15 @@ INSERT INTO ar SELECT id, ids FROM gen(1, 30000);
 CREATE INDEX ar_col ON ar USING sift_col (id, ids) WITH (paths = 'ids[] int4');
 VACUUM (FREEZE, ANALYZE) ar;
 SELECT * FROM reads($q$SELECT count(*) FROM ar WHERE ids @> ARRAY[1001, 2003]$q$);
-                      reads                       
---------------------------------------------------
- Granules: scanned=10 pruned_zone=0 pruned_skip=0
+                               reads                                
+--------------------------------------------------------------------
+ Granules: 10 scanned, 0 pruned by zone map, 0 pruned by skip index
 (1 row)
 
 SELECT * FROM reads($q$SELECT count(*) FROM ar WHERE ids @> ARRAY[1001]$q$);
-                      reads                       
---------------------------------------------------
- Granules: scanned=10 pruned_zone=0 pruned_skip=0
+                               reads                                
+--------------------------------------------------------------------
+ Granules: 10 scanned, 0 pruned by zone map, 0 pruned by skip index
 (1 row)
 
 DROP TABLE ae, ad, ar;
@@ -1959,9 +1959,9 @@ SELECT * FROM shapes('reindex', 'ae') UNION ALL SELECT * FROM shapes('reindex', 
 CREATE FUNCTION reads(q text) RETURNS SETOF text LANGUAGE sql AS $$
 	SELECT trim(l) FROM regexp_split_to_table(sift_helpers.plan_text(q, true), E'\n') WITH ORDINALITY t(l, n) WHERE l ~ '^ *Granules:' ORDER BY n $$;
 SELECT * FROM reads($q$SELECT count(*) FROM ae WHERE tags @> ARRAY['zz']$q$);
-                      reads                      
--------------------------------------------------
- Granules: scanned=0 pruned_zone=1 pruned_skip=0
+                               reads                               
+-------------------------------------------------------------------
+ Granules: 0 scanned, 1 pruned by zone map, 0 pruned by skip index
 (1 row)
 
 CREATE TABLE ar (id int, ids int[]) WITH (autovacuum_enabled = false);
@@ -1969,15 +1969,15 @@ INSERT INTO ar SELECT id, ids FROM gen(1, 30000);
 CREATE INDEX ar_col ON ar USING sift_col (id, ids) WITH (paths = 'ids[] int4');
 VACUUM (FREEZE, ANALYZE) ar;
 SELECT * FROM reads($q$SELECT count(*) FROM ar WHERE ids @> ARRAY[1001, 2003]$q$);
-                      reads                      
--------------------------------------------------
- Granules: scanned=1 pruned_zone=0 pruned_skip=0
+                               reads                               
+-------------------------------------------------------------------
+ Granules: 1 scanned, 0 pruned by zone map, 0 pruned by skip index
 (1 row)
 
 SELECT * FROM reads($q$SELECT count(*) FROM ar WHERE ids @> ARRAY[1001]$q$);
-                      reads                      
--------------------------------------------------
- Granules: scanned=1 pruned_zone=0 pruned_skip=0
+                               reads                               
+-------------------------------------------------------------------
+ Granules: 1 scanned, 0 pruned by zone map, 0 pruned by skip index
 (1 row)
 
 DROP TABLE ae, ad, ar;

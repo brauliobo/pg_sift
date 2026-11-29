@@ -35,7 +35,8 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		plan := plan || l;
-		IF l LIKE '%Rows Checked Against Heap: %' THEN vetted := trim(substr(l, position('Heap: ' in l) + 6)); END IF;
+		vetted := coalesce(substring(l from 'Rows Checked Against Heap: (\d+)$'),
+		                   substring(l from '^ *Scope Work: .* (\d+) rows checked against heap$'), vetted);
 		IF l ~ 'Seq Scan|Bitmap Heap Scan' AND l NOT LIKE '%never executed%' THEN scans := scans + 1; END IF;
 	END LOOP;
 	EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO a;
@@ -141,47 +142,47 @@ DELETE FROM events WHERE id % 241 = 4;
 SELECT same(q) FROM doc_queries() q;
                                                                                                    same                                                                                                   
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- same node 0 0 SELECT count(*) FROM events WHERE metrics ? 'latency'
- same node 0 0 SELECT count(*) FROM events WHERE NOT (metrics ? 'latency')
- same node 0 0 SELECT count(*) FROM events WHERE jsonb_exists(metrics, 'channel')
- same node 0 0 SELECT count(*) FROM events WHERE metrics ? 'channel' AND analysis ? 'flag'
+ same node 107 0 SELECT count(*) FROM events WHERE metrics ? 'latency'
+ same node 112 0 SELECT count(*) FROM events WHERE NOT (metrics ? 'latency')
+ same node 112 0 SELECT count(*) FROM events WHERE jsonb_exists(metrics, 'channel')
+ same node 50 0 SELECT count(*) FROM events WHERE metrics ? 'channel' AND analysis ? 'flag'
  same normal 0 1 SELECT count(*) FROM events WHERE analysis ? 'items'
  same normal 0 1 SELECT count(*) FROM events WHERE analysis ? 'absent'
- same node 0 0 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'number'
- same node 0 0 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'string'
- same node 0 0 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'null'
- same node 0 0 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'object'
- same node 0 0 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'boolean'
- same node 0 0 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'latency') IN ('null', 'number')
- same node 0 0 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'channel') IN ('string', 'number')
- same node 0 0 SELECT count(*) FROM events WHERE jsonb_typeof(analysis -> 'flag') = 'null'
- same node 0 0 SELECT metrics ->> 'channel' AS channel, count(*), round(avg((metrics ->> 'latency')::float8)::numeric, 6) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'number' GROUP BY 1
+ same node 46 0 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'number'
+ same node 57 0 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'string'
+ same node 1 0 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'null'
+ same node 2 0 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'object'
+ same node 1 0 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'boolean'
+ same node 47 0 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'latency') IN ('null', 'number')
+ same node 112 0 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'channel') IN ('string', 'number')
+ same node 11 0 SELECT count(*) FROM events WHERE jsonb_typeof(analysis -> 'flag') = 'null'
+ same node 46 0 SELECT metrics ->> 'channel' AS channel, count(*), round(avg((metrics ->> 'latency')::float8)::numeric, 6) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'number' GROUP BY 1
  same node 0 0 SELECT count(*), round(sum((metrics ->> 'latency')::float8)::numeric, 6) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'number' AND jsonb_typeof(metrics -> 'channel') = 'string'
- same node 0 0 SELECT metrics ->> 'channel' AS channel, count(*) FROM events WHERE jsonb_typeof(metrics -> 'channel') IN ('string', 'number', 'object') GROUP BY 1
+ same node 112 0 SELECT metrics ->> 'channel' AS channel, count(*) FROM events WHERE jsonb_typeof(metrics -> 'channel') IN ('string', 'number', 'object') GROUP BY 1
  same normal 0 1 SELECT metrics ->> 'channel' AS channel, count(*), count(metrics ->> 'latency') FROM events WHERE metrics ? 'latency' GROUP BY 1
- same node 0 0 SELECT analysis ->> 'flag' AS flag, count(*) FROM events WHERE analysis ? 'flag' GROUP BY 1
- same node 0 0 SELECT count(*), max((metrics ->> 'latency')::float8), min((metrics ->> 'latency')::float8) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'number'
- same node 0 0 SELECT count(*) FROM events WHERE metrics ?| ARRAY['latency', 'channel']
- same node 0 0 SELECT count(*) FROM events WHERE metrics ?& ARRAY['latency', 'channel']
+ same node 50 0 SELECT analysis ->> 'flag' AS flag, count(*) FROM events WHERE analysis ? 'flag' GROUP BY 1
+ same node 46 0 SELECT count(*), max((metrics ->> 'latency')::float8), min((metrics ->> 'latency')::float8) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'number'
+ same node 112 0 SELECT count(*) FROM events WHERE metrics ?| ARRAY['latency', 'channel']
+ same node 112 0 SELECT count(*) FROM events WHERE metrics ?& ARRAY['latency', 'channel']
  same normal 0 1 SELECT count(*) FROM events WHERE jsonb_typeof(metrics) = 'object'
  same normal 0 1 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'latency' -> 'a') = 'number'
 (24 rows)
 
 SELECT same(q) FROM scoped_queries() q;
-                                                                                              same                                                                                               
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- same node 0 0 SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 1 AND e.deleted_at IS NULL AND e.analysis ? 'flag'
- same node 0 0 SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 3 AND e.metrics ? 'latency'
+                                                                                               same                                                                                               
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ same node 50 0 SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 1 AND e.deleted_at IS NULL AND e.analysis ? 'flag'
+ same node 106 0 SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 3 AND e.metrics ? 'latency'
  same node 24 0 SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 2 AND NOT (e.metrics ? 'channel')
- same node 0 0 SELECT count(*), sum(e.amount) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 4 AND e.analysis ? 'flag'
- same node 0 0 SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 5 AND jsonb_typeof(e.metrics -> 'latency') = 'string'
- same node 0 0 SELECT e.metrics ->> 'channel' AS channel, count(*), round(avg((e.metrics ->> 'latency')::float8)::numeric, 6) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id+
+ same node 50 0 SELECT count(*), sum(e.amount) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 4 AND e.analysis ? 'flag'
+ same node 57 0 SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 5 AND jsonb_typeof(e.metrics -> 'latency') = 'string'
+ same node 45 0 SELECT e.metrics ->> 'channel' AS channel, count(*), round(avg((e.metrics ->> 'latency')::float8)::numeric, 6) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id+
                  WHERE ep.parent_id = 1 AND jsonb_typeof(e.metrics -> 'latency') = 'number' GROUP BY 1
  same node 0 1 SELECT count(*), min(e.id), max(e.id) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 2 AND e.deleted_at IS NULL AND e.analysis ? 'items'
  same node 0 0 SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 99 AND e.analysis ? 'flag'
  same node 3 0 SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 1 AND e.amount > 100
- same node 0 0 SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 1 AND e.analysis ? 'flag' AND e.updated_at >= timestamptz '2026-01-03'
- same node 0 0 SELECT ep.parent_id, count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE e.analysis ? 'flag' GROUP BY ep.parent_id
+ same node 40 0 SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 1 AND e.analysis ? 'flag' AND e.updated_at >= timestamptz '2026-01-03'
+ same node 50 0 SELECT ep.parent_id, count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE e.analysis ? 'flag' GROUP BY ep.parent_id
 (11 rows)
 
 VACUUM events;
@@ -237,11 +238,11 @@ INSERT INTO events SELECT i, 1 + i % 400, NULL, timestamptz '2026-03-01', 1, '{"
 SELECT same(q) FROM doc_queries() q WHERE q LIKE '%latency%' OR q LIKE '%flag%';
                                                                                                    same                                                                                                   
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- same node 0 0 SELECT count(*) FROM events WHERE metrics ? 'latency'
- same node 0 0 SELECT count(*) FROM events WHERE NOT (metrics ? 'latency')
- same node 0 0 SELECT count(*) FROM events WHERE metrics ? 'channel' AND analysis ? 'flag'
+ same node 50 0 SELECT count(*) FROM events WHERE metrics ? 'latency'
+ same node 50 0 SELECT count(*) FROM events WHERE NOT (metrics ? 'latency')
+ same node 50 0 SELECT count(*) FROM events WHERE metrics ? 'channel' AND analysis ? 'flag'
  same node 0 0 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'number'
- same node 0 0 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'string'
+ same node 50 0 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'string'
  same node 0 0 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'null'
  same node 0 0 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'object'
  same node 0 0 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'boolean'
@@ -250,21 +251,21 @@ SELECT same(q) FROM doc_queries() q WHERE q LIKE '%latency%' OR q LIKE '%flag%';
  same node 0 0 SELECT metrics ->> 'channel' AS channel, count(*), round(avg((metrics ->> 'latency')::float8)::numeric, 6) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'number' GROUP BY 1
  same node 0 0 SELECT count(*), round(sum((metrics ->> 'latency')::float8)::numeric, 6) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'number' AND jsonb_typeof(metrics -> 'channel') = 'string'
  same normal 0 1 SELECT metrics ->> 'channel' AS channel, count(*), count(metrics ->> 'latency') FROM events WHERE metrics ? 'latency' GROUP BY 1
- same node 0 0 SELECT analysis ->> 'flag' AS flag, count(*) FROM events WHERE analysis ? 'flag' GROUP BY 1
+ same node 50 0 SELECT analysis ->> 'flag' AS flag, count(*) FROM events WHERE analysis ? 'flag' GROUP BY 1
  same node 0 0 SELECT count(*), max((metrics ->> 'latency')::float8), min((metrics ->> 'latency')::float8) FROM events WHERE jsonb_typeof(metrics -> 'latency') = 'number'
- same node 0 0 SELECT count(*) FROM events WHERE metrics ?| ARRAY['latency', 'channel']
- same node 0 0 SELECT count(*) FROM events WHERE metrics ?& ARRAY['latency', 'channel']
+ same node 50 0 SELECT count(*) FROM events WHERE metrics ?| ARRAY['latency', 'channel']
+ same node 50 0 SELECT count(*) FROM events WHERE metrics ?& ARRAY['latency', 'channel']
  same normal 0 1 SELECT count(*) FROM events WHERE jsonb_typeof(metrics -> 'latency' -> 'a') = 'number'
 (18 rows)
 
 SELECT same(q) FROM scoped_queries() q WHERE q LIKE '%parent_id = 1 %';
                                                                                               same                                                                                               
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- same node 0 0 SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 1 AND e.deleted_at IS NULL AND e.analysis ? 'flag'
+ same node 47 0 SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 1 AND e.deleted_at IS NULL AND e.analysis ? 'flag'
  same node 0 0 SELECT e.metrics ->> 'channel' AS channel, count(*), round(avg((e.metrics ->> 'latency')::float8)::numeric, 6) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id+
                  WHERE ep.parent_id = 1 AND jsonb_typeof(e.metrics -> 'latency') = 'number' GROUP BY 1
  same node 0 0 SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 1 AND e.amount > 100
- same node 0 0 SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 1 AND e.analysis ? 'flag' AND e.updated_at >= timestamptz '2026-01-03'
+ same node 47 0 SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 1 AND e.analysis ? 'flag' AND e.updated_at >= timestamptz '2026-01-03'
 (4 rows)
 
 ROLLBACK;

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # A sift_col index of Format 2 that tracks its changes is told of every delete by its row trigger, and the build that left the trigger in place vouches for it (SiftColFormatOps.deletes_heard): a
-# read of a part whose inserters ended before the snapshot then leaves the heap alone (EXPLAIN heap_vet is 0) and still answers what the heap answers. The word ends, and the reads check the
+# read of a part whose inserters ended before the snapshot then leaves the heap alone (EXPLAIN reports 0 rows checked against heap) and still answers what the heap answers. The word ends, and the reads check the
 # heap again, when the trigger is disabled or made again (another catalog row), when a statement ran with the trigger muted, when the snapshot began before the build ended or is a
 # SERIALIZABLE one (its predicate locks are the heap's), and while a statement of the transaction that ended versions has not been heard yet. Every read here is compared with the heap plan.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
@@ -29,7 +29,7 @@ exact() {
 # vet [SETUP...]: the rows of the aggregate that the heap was asked about (EXPLAIN of the statement)
 vet() {
 	local n
-	n=$(sql th "LOAD 'pg_sift'" "$@" "SET sift.enable_agg = on" "EXPLAIN (ANALYZE, COSTS OFF) $Q" | sed -n 's/.*heap_vet=\([0-9][0-9]*\).*/\1/p' | head -n 1)
+	n=$(sql th "LOAD 'pg_sift'" "$@" "SET sift.enable_agg = on" "EXPLAIN (ANALYZE, COSTS OFF) $Q" | sed -n 's/^ *Scope Work: .* \([0-9][0-9]*\) rows checked against heap$/\1/p' | head -n 1)
 	echo "${n:-0}"
 }
 heap_free() { out=$(vet "$@"); [[ $out == 0 ]]; }
