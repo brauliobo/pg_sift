@@ -20,7 +20,7 @@
 #include "agg/scope/scope.h"
 #include "core/catalog.h"
 
-const char *const sift_v6_scope_why_subselect =
+const char *const sift_agg_scope_why_subselect =
 	"a sub-select reads the scope relation and is no select of it alone: the relation, a view or a sub-select that projects its columns, and the union of the two paths of a scope, are read "
 	"from the units";
 
@@ -100,7 +100,7 @@ key_joined(PlannerInfo *root, const SiftScopeLeg *leg, int s)
 			continue;
 		foreach_node(EquivalenceMember, em, ec->ec_members)
 		{
-			const Var  *v = (const Var *) sift_v6_strip_relabel((Node *) em->em_expr);
+			const Var  *v = (const Var *) sift_agg_strip_relabel((Node *) em->em_expr);
 
 			if (!IsA(v, Var) || v->varlevelsup != 0)
 				continue;
@@ -145,7 +145,7 @@ key_expression(PlannerInfo *root, const SiftScopeLeg *leg, int s, int k)
 
 		foreach_node(EquivalenceMember, em, ec->ec_members)
 		{
-			const Var  *v = (const Var *) sift_v6_strip_relabel((Node *) em->em_expr);
+			const Var  *v = (const Var *) sift_agg_strip_relabel((Node *) em->em_expr);
 
 			if (IsA(v, Var) && v->varno == s && v->varattno == leg->key)
 				key = (Node *) em->em_expr;
@@ -153,7 +153,7 @@ key_expression(PlannerInfo *root, const SiftScopeLeg *leg, int s, int k)
 				other = (Node *) em->em_expr;
 		}
 		if (key != NULL && other != NULL)
-			return psprintf("(%s = %s)", sift_v6_deparse_planning(root, key, true), sift_v6_deparse_planning(root, other, true));
+			return psprintf("(%s = %s)", sift_agg_deparse_planning(root, key, true), sift_agg_deparse_planning(root, other, true));
 	}
 	return NULL;
 }
@@ -204,7 +204,7 @@ reads_volatile(PlannerInfo *root, Relids rels)
 }
 
 const char *
-sift_v6_scope_shape_why(PlannerInfo *root, Relids rels)
+sift_agg_scope_shape_why(PlannerInfo *root, Relids rels)
 {
 	Relids		facts = NULL;
 	List	   *legs = scope_legs(root, rels, &facts);
@@ -221,7 +221,7 @@ sift_v6_scope_shape_why(PlannerInfo *root, Relids rels)
 		if (sj->jointype != JOIN_SEMI || bms_num_members(rhs) < 2 || !bms_overlap(rhs, scoped))
 			continue;
 		if (bms_is_subset(rhs, scoped))
-			return sift_v6_scope_why_subselect;
+			return sift_agg_scope_why_subselect;
 		s = bms_num_members(bms_intersect(rhs, scoped)) == 1 ? bms_singleton_member(bms_intersect(rhs, scoped)) : -1;
 		if (s >= 0 && (why = keys_why(root, leg_of(root, legs, s), s, bms_difference(rhs, scoped), true)) != NULL)
 			return why;

@@ -11,7 +11,7 @@
 #include "core/errctx.h"
 
 bool
-sift_v6_json_array_length(const char *payload, uint32 len, MemoryContext cx, int64 *n)
+sift_agg_json_array_length(const char *payload, uint32 len, MemoryContext cx, int64 *n)
 {
 	const Jsonb *jb = memcpy(MemoryContextAlloc(cx, len), payload, len);
 
@@ -20,7 +20,7 @@ sift_v6_json_array_length(const char *payload, uint32 len, MemoryContext cx, int
 }
 
 void
-sift_v6_json_array_length_raise(const char *payload, uint32 len, MemoryContext cx)
+sift_agg_json_array_length_raise(const char *payload, uint32 len, MemoryContext cx)
 {
 	(void) DirectFunctionCall1(jsonb_array_length, PointerGetDatum(memcpy(MemoryContextAlloc(cx, len), payload, len)));
 	SIFT_INVARIANT(false, "jsonb_array_length of a value that is no array raises");

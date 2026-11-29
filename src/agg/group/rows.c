@@ -116,13 +116,13 @@ rows_of(SiftAggGroup *g)
 	old = MemoryContextSwitchTo(cx);
 	rs = g->rows = palloc0(sizeof(AggRows));
 	rs->cx = cx;
-	rs->nslots = g->spec->nkeys + sift_v6_spec_nvec(g->spec);
+	rs->nslots = g->spec->nkeys + sift_agg_spec_nvec(g->spec);
 	/* check-memory: allow the columns of the statement, not its rows */
 	rs->slot = palloc0(rs->nslots * sizeof(RowSlot));
 	/* check-memory: allow the keys of the statement, not its rows */
 	rs->keyvec = palloc0(Max(g->spec->nkeys, 1) * sizeof(SiftVec *));
 	/* check-memory: allow the vectors of the statement's aggregates, not its rows */
-	rs->argvec = palloc0(Max(sift_v6_spec_nvec(g->spec), 1) * sizeof(SiftVec *));
+	rs->argvec = palloc0(Max(sift_agg_spec_nvec(g->spec), 1) * sizeof(SiftVec *));
 	initStringInfo(&rs->rec);
 	initStringInfo(&rs->in);
 	for (int i = 0; i < rs->nslots; i++)
@@ -247,14 +247,14 @@ put_row(SiftAggGroup *g, AggRows *rs, AggSet *set, SiftVec *const *keyvec, SiftV
 }
 
 void
-v6g_rows_stats(const SiftAggGroup *g, uint64 *puts, uint64 *bytes)
+group_rows_stats(const SiftAggGroup *g, uint64 *puts, uint64 *bytes)
 {
 	*puts += g->rows != NULL ? g->rows->puts : 0;
 	*bytes += g->rows != NULL ? g->rows->bytes : 0;
 }
 
 uint16
-v6g_rows_split(SiftAggGroup *g, AggSet *set, SiftVec *const *keyvec, SiftVec *const *argvec, const uint64 *hash, uint16 n)
+group_rows_split(SiftAggGroup *g, AggSet *set, SiftVec *const *keyvec, SiftVec *const *argvec, const uint64 *hash, uint16 n)
 {
 	uint16		kept = 0;
 
@@ -272,7 +272,7 @@ v6g_rows_split(SiftAggGroup *g, AggSet *set, SiftVec *const *keyvec, SiftVec *co
 }
 
 bool
-v6g_can_freeze(const SiftAggGroup *g)
+group_can_freeze(const SiftAggGroup *g)
 {
 	bool		keyed = false;
 
@@ -289,27 +289,27 @@ rows_only(const SiftAggSpec *spec)
 }
 
 bool
-v6g_rows_cheaper(const SiftAggGroup *g)
+group_rows_cheaper(const SiftAggGroup *g)
 {
 	bool		slots = g->gen == NULL && g->ndist == 0 && !g->spilled && rows_only(g->spec);
 
 	for (int j = 0; slots && j < g->spec->naggs; j++)
-		slots = !v6g_is_text_mm(&g->spec->agg[j]);
-	return slots && v6g_can_freeze(g);
+		slots = !group_is_text_mm(&g->spec->agg[j]);
+	return slots && group_can_freeze(g);
 }
 
 /* The groups of the compact tables move to the group tables first: the lock is the groups a table holds, and a frozen state has no compact table to fill or spill */
 void
-v6g_freeze(SiftAggGroup *g)
+group_freeze(SiftAggGroup *g)
 {
 	AggRows	   *rs;
 
-	v6g_sets_unfold(g);
+	group_sets_unfold(g);
 	rs = rows_of(g);
 	for (int s = 0; s < g->nsets; s++)
 		if (g->set[s].nk > 0)
 		{
-			v6g_compact_flush(g, &g->set[s]);
+			group_compact_flush(g, &g->set[s]);
 			g->set[s].frozen = true;
 			g->set[s].ht.lock_at = Max(g->set[s].ht.count, 1);
 		}
@@ -329,12 +329,12 @@ rows_unlock(SiftAggGroup *g)
 }
 
 void
-v6g_rows_spill_if_grown(SiftAggGroup *g)
+group_rows_spill_if_grown(SiftAggGroup *g)
 {
 	if (g->own_recs && g->tx.cap > g->rows->frozen_text_cap)
 	{
 		rows_unlock(g);
-		v6g_spill_all(g);
+		group_spill_all(g);
 	}
 }
 
@@ -524,7 +524,7 @@ batch_run(SiftAggGroup *g, AggRows *rs)
 		else
 			rs->argvec[i - g->spec->nkeys] = v;
 	}
-	v6g_update_set(g, rs->set, &bs, rs->keyvec, rs->argvec);
+	group_update_set(g, rs->set, &bs, rs->keyvec, rs->argvec);
 	rs->n = 0;
 }
 
@@ -622,7 +622,7 @@ out_seal(AggRows *rs)
 }
 
 void
-v6g_rows_drain(SiftAggGroup *g)
+group_rows_drain(SiftAggGroup *g)
 {
 	AggRows	   *rs = g->rows;
 
@@ -639,7 +639,7 @@ v6g_rows_drain(SiftAggGroup *g)
 }
 
 bool
-v6g_rows_replay(SiftAggGroup *g)
+group_rows_replay(SiftAggGroup *g)
 {
 	AggRows	   *rs = g->rows;
 	RowFile		next;
@@ -652,20 +652,20 @@ v6g_rows_replay(SiftAggGroup *g)
 		return false;
 	next = rs->pending[--rs->npending];
 	old = MemoryContextSwitchTo(g->cx);
-	sift_v6_group_recycle(g);
+	sift_agg_group_recycle(g);
 	if (g->gen != NULL)
-		v6_gen_restart(g->gen);
+		agg_gen_restart(g->gen);
 	rows_unlock(g);
 	rs->level = next.level;
 	file_replay(g, rs, next.file);
 	BufFileClose(next.file);
-	sift_v6_group_finish(g);
+	sift_agg_group_finish(g);
 	MemoryContextSwitchTo(old);
 	return true;
 }
 
 void
-v6g_rows_free(SiftAggGroup *g)
+group_rows_free(SiftAggGroup *g)
 {
 	AggRows	   *rs = g->rows;
 

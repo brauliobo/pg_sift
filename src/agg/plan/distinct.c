@@ -20,24 +20,24 @@ distinct_of_plain_scan(const Query *q)
 }
 
 void
-sift_v6_distinct_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel)
+sift_agg_distinct_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel)
 {
 	const Query *q = root->parse;
 	List	   *keys = NIL;
 
 	if (!distinct_of_plain_scan(q) || root->upper_targets[UPPERREL_DISTINCT] == NULL)
 		return;
-	sift_v6_stage_target(root, UPPERREL_DISTINCT, output_rel);
+	sift_agg_stage_target(root, UPPERREL_DISTINCT, output_rel);
 	foreach_node(SortGroupClause, sgc, q->distinctClause)
 		keys = lappend(keys, get_sortgroupclause_expr(sgc, q->targetList));
 	if (input_rel->reloptkind == RELOPT_JOINREL)
 	{
-		sift_v6_lookup_paths(root, input_rel, output_rel, NULL, keys);
+		sift_agg_lookup_paths(root, input_rel, output_rel, NULL, keys);
 	}
-	else if (!sift_v6_plan_shape(root, input_rel, output_rel))
+	else if (!sift_agg_plan_shape(root, input_rel, output_rel))
 		return;
 	else if (input_rel->part_scheme != NULL && planner_rt_fetch(input_rel->relid, root)->inh)
-		sift_agg_v6_partition_paths(root, input_rel, output_rel, NULL, keys);
+		sift_agg_partition_paths(root, input_rel, output_rel, NULL, keys);
 	else
-		sift_v6_scan_paths(root, input_rel, output_rel, NULL, keys);
+		sift_agg_scan_paths(root, input_rel, output_rel, NULL, keys);
 }

@@ -242,7 +242,7 @@ scan_cost_docs(PlannerInfo *root, RelOptInfo *rel, ScanCand *c, double docs, Sca
 	fetched = Min(index_pages_fetched(sc->docs, (BlockNumber) Min((double) rel->pages, Max(root->total_table_pages + c->index->pages, 1.0)), c->index->pages, root), pages);
 	sc->page = random_cost - (random_cost - seq_cost) * sqrt(fetched / pages);
 	sc->docs = Max(sc->docs, 1);
-	sc->tuple = sift_v6_fetch_cost(sift_relid_is_sift_table(planner_rt_fetch(rel->relid, root)->relid)) + sc->qual + fetched / sc->docs * sc->page;
+	sc->tuple = sift_agg_fetch_cost(sift_relid_is_sift_table(planner_rt_fetch(rel->relid, root)->relid)) + sc->qual + fetched / sc->docs * sc->page;
 }
 
 static void

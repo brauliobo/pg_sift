@@ -16,7 +16,7 @@
 
 #include "agg/vk/vk.h"
 
-#define SIFT_GPU_SHM_NAME			"sift_gpu_shm_v6"
+#define SIFT_GPU_SHM_NAME			"sift_gpu_shm"
 #define SIFT_GPU_SHM_VERSION		4
 #define SIFT_GPU_SLOTS				4
 /* MEM[MEM-VK-02]: SiftGpuShm staging DSM (SIFT_GPU_SLOTS * 4MiB = 16MiB of pinned shared memory, pages of idle slots dropped from the worker; was 4 * 16MiB) */

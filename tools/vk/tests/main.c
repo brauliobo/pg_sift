@@ -1,7 +1,7 @@
 /*
  * tests/main.c - Spec 39 on the real device: the selector (T0), the decoder against the codec's decoder value by value (T1), the
  * cache (T7) and the fallbacks (T8). The aggregation kernels are tests/agg.c (T2..T6). Exit status 0 when nothing failed.
- *   vk_v6_test [--device SEL] [--only T1,T7] [--seed N] [--nodriver]
+ *   vk_agg_test [--device SEL] [--only T1,T7] [--seed N] [--nodriver]
  */
 #include "postgres.h"
 

@@ -1,5 +1,5 @@
 /*
- * agg/join/grace.c - the partitioned hash join (v6_grace_join.h).
+ * agg/join/grace.c - the partitioned hash join (agg/join/grace.h).
  */
 #include "agg/join/grace.h"
 #include "agg/bytes.h"

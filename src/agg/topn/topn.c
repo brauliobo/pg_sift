@@ -77,11 +77,11 @@ initplan_mutator(Node *n, PlannerInfo *root)
 static char *
 sort_key_text(PlannerInfo *root, Node *e)
 {
-	return sift_v6_deparse_planning(root, initplan_mutator(e, root), false);
+	return sift_agg_deparse_planning(root, initplan_mutator(e, root), false);
 }
 
 char *
-sift_v6_topn_desc(PlannerInfo *root, int nkeys)
+sift_agg_topn_desc(PlannerInfo *root, int nkeys)
 {
 	const Query *q = root->parse;
 	StringInfoData buf;
@@ -101,7 +101,7 @@ sift_v6_topn_desc(PlannerInfo *root, int nkeys)
 }
 
 char *
-sift_v6_topn_limit_text(const Node *limit, const Node *offset)
+sift_agg_topn_limit_text(const Node *limit, const Node *offset)
 {
 	const Const *l = (const Const *) limit,
 			   *o = (const Const *) offset;
@@ -114,7 +114,7 @@ sift_v6_topn_limit_text(const Node *limit, const Node *offset)
 }
 
 void
-sift_v6_topn_explain(ExplainState *es, const char *desc, const char *limit)
+sift_agg_topn_explain(ExplainState *es, const char *desc, const char *limit)
 {
 	ExplainPropertyText("Top-N", psprintf("%s (limit %s)", desc, limit), es);
 }
@@ -267,7 +267,7 @@ key_col(TopNPlan *p, const Var *v, SiftAggCol *key)
 		*key = (SiftAggCol) {.attno = v->varattno,.typid = v->vartype};
 		return table_key_type_ok(v->vartype);
 	}
-	if ((slot = sift_v6_input_add_var(&p->in, v)) < 0 || !index_key_type_ok(&p->in.col[slot]))
+	if ((slot = sift_agg_input_add_var(&p->in, v)) < 0 || !index_key_type_ok(&p->in.col[slot]))
 		return false;
 	*key = (SiftAggCol) {.attno = p->in.col[slot].attno,.typid = p->in.col[slot].typid,.scale = p->in.col[slot].scale};
 	return true;
@@ -304,7 +304,7 @@ tlist_pos(const List *tlist, const SiftAggInput *in, int col)
 
 	foreach_node(TargetEntry, te, (List *) tlist)
 	{
-		if (((Var *) te->expr)->varattno == sift_v6_input_attno(in, col))
+		if (((Var *) te->expr)->varattno == sift_agg_input_attno(in, col))
 			return i;
 		i++;
 	}
@@ -315,7 +315,7 @@ tlist_pos(const List *tlist, const SiftAggInput *in, int col)
 static bool
 compile_outputs(TopNPlan *p)
 {
-	p->scan_tlist = sift_v6_scan_tlist(p->out->reltarget->exprs, p->rel->relid, T_Invalid);
+	p->scan_tlist = sift_agg_scan_tlist(p->out->reltarget->exprs, p->rel->relid, T_Invalid);
 	foreach_node(TargetEntry, te, p->scan_tlist)
 		if (((Var *) te->expr)->varattno <= 0)
 			return false;
@@ -336,10 +336,10 @@ compile_quals(TopNPlan *p)
 			return false;
 		p->quals = lappend(p->quals, ri->clause);
 	}
-	return sift_v6_vexpr_quals(CurrentMemoryContext, p->quals, p->rel->relid, NULL, &p->in, &probe);
+	return sift_agg_vexpr_quals(CurrentMemoryContext, p->quals, p->rel->relid, NULL, &p->in, &probe);
 }
 
-const CustomPathMethods sift_agg_topn_path_methods = {"Sift Top-N", sift_agg_v6_topn_plan_path, NULL};
+const CustomPathMethods sift_agg_topn_path_methods = {"Sift Top-N", sift_agg_topn_plan_path, NULL};
 
 /* Whether the leading key reads in the order of the parts, or in the reverse of it (NULLs at the other end): the tournament then reads from the best granule on and stops where the rows are enough */
 static bool
@@ -347,7 +347,7 @@ leading_key_ordered(const SiftAggTopNSpec *spec)
 {
 	const int	att = spec->key[0].attno;
 
-	return !spec->is_table && sift_v6_rel_sorted_by(spec->indexoid, false, &att, 1) && spec->order[0].desc == spec->order[0].nulls_first;
+	return !spec->is_table && sift_agg_rel_sorted_by(spec->indexoid, false, &att, 1) && spec->order[0].desc == spec->order[0].nulls_first;
 }
 
 /* How far the granules follow the leading key, best first: all the way when the parts are sorted by it, else as far as its column follows the order of the rows (the zones of the granules
@@ -355,7 +355,7 @@ leading_key_ordered(const SiftAggTopNSpec *spec)
 static double
 leading_key_clustered(const TopNPlan *p)
 {
-	return leading_key_ordered(&p->spec) ? 1.0 : sift_v6_var_clustered(p->root, (Node *) p->lead, 0);
+	return leading_key_ordered(&p->spec) ? 1.0 : sift_agg_var_clustered(p->root, (Node *) p->lead, 0);
 }
 
 /* The walk estimate counts OFFSET entries even when the tournament source can skip their heap fetches. */
@@ -383,15 +383,15 @@ index_total(TopNPlan *p, double k, double page)
 	Cost		open,
 				scan;
 
-	sift_v6_scan_price(p->root, p->rel, p->index, 0, &open, &scan);
+	sift_agg_scan_price(p->root, p->rel, p->index, 0, &open, &scan);
 	if (k > SIFT_TOURN_MAX_K)
 		return scan + cpu_tuple_cost * p->rel->rows + cpu_operator_cost * p->rel->rows * (p->spec.nkeys + list_length(p->quals) + log2(Max(p->rel->rows, 2.0)));
 	if (walked >= 0)
-		return open + (sift_v6_fetch_cost(false) + cpu_operator_cost) * Min(walked, p->rel->tuples) + cpu_tuple_cost * k;
-	if (!ordered && sift_v6_gpu_topn_forced(&p->spec))
+		return open + (sift_agg_fetch_cost(false) + cpu_operator_cost) * Min(walked, p->rel->tuples) + cpu_tuple_cost * k;
+	if (!ordered && sift_agg_gpu_topn_forced(&p->spec))
 		return open + cpu_tuple_cost * k;
 	return open + (scan - open) * read / Max(p->rel->tuples, 1.0) + cpu_tuple_cost * k + cpu_operator_cost * read * (p->spec.nkeys + list_length(p->quals)) +
-		sift_v6_topk_offset_cost(ordered ? Min(k, p->rel->rows) : p->rel->rows, k, page);
+		sift_agg_topk_offset_cost(ordered ? Min(k, p->rel->rows) : p->rel->rows, k, page);
 }
 
 /* A scan with no tournament (a sift_table, a numeric key): its columns are read whole in vectors, and each row that passes the quals is fetched once into a sort bounded by the limit */
@@ -401,8 +401,8 @@ rows_total(const TopNPlan *p, double k)
 	Cost		open,
 				scan;
 
-	sift_v6_source_scan_price(p->root, p->rel, p->src, 0, &open, &scan);
-	return scan + cpu_tuple_cost * k + sift_v6_fetch_cost(p->spec.is_table) * p->rel->rows +
+	sift_agg_source_scan_price(p->root, p->rel, p->src, 0, &open, &scan);
+	return scan + cpu_tuple_cost * k + sift_agg_fetch_cost(p->spec.is_table) * p->rel->rows +
 		cpu_operator_cost * (p->rel->tuples * list_length(p->quals) + p->rel->rows * p->spec.nkeys);
 }
 
@@ -414,8 +414,8 @@ topn_add_path(TopNPlan *p)
 
 	sift_agg_arm_priced("topn", total, sift_agg_normal_cost(p->out, k));
 	sift_agg_arm_refused_by("topn", AGG_REFUSE_COST, "the normal plan with the LIMIT reads fewer rows");
-	sift_v6_add_path(p->out, &sift_agg_topn_path_methods, sift_v6_forced(total - cpu_tuple_cost * k), sift_v6_forced(total), Min(k, p->rel->rows), p->root->sort_pathkeys,
-					 list_make3(sift_v6_topn_spec_pack(&p->spec), p->scan_tlist, p->quals), NIL);
+	sift_agg_add_path(p->out, &sift_agg_topn_path_methods, sift_agg_forced(total - cpu_tuple_cost * k), sift_agg_forced(total), Min(k, p->rel->rows), p->root->sort_pathkeys,
+					 list_make3(sift_agg_topn_spec_pack(&p->spec), p->scan_tlist, p->quals), NIL);
 }
 
 /* the Top-N scan a path of the final relation reads, through the projection that computes the output columns from its rows: this node's, or the row Top-N of Sift Aggregate; NULL: none */
@@ -424,7 +424,7 @@ topn_under(Path **pp)
 {
 	if (IsA(*pp, ProjectionPath))
 		pp = &((ProjectionPath *) *pp)->subpath;
-	return IsA(*pp, CustomPath) && (((CustomPath *) *pp)->methods == &sift_agg_topn_path_methods || ((CustomPath *) *pp)->methods == sift_v6_group_path_methods()) ?
+	return IsA(*pp, CustomPath) && (((CustomPath *) *pp)->methods == &sift_agg_topn_path_methods || ((CustomPath *) *pp)->methods == sift_agg_group_methods()) ?
 		(CustomPath **) pp : NULL;
 }
 
@@ -437,13 +437,13 @@ offset_spec(const CustomPath *cp, Node *offset)
 
 	if (cp->methods == &sift_agg_topn_path_methods)
 	{
-		topn = sift_v6_topn_spec_unpack(linitial(cp->custom_private));
+		topn = sift_agg_topn_spec_unpack(linitial(cp->custom_private));
 		topn->skips_offset = true;
-		return topn->with_ties ? NIL : sift_v6_topn_spec_pack(topn);
+		return topn->with_ties ? NIL : sift_agg_topn_spec_pack(topn);
 	}
-	rows = sift_v6_spec_unpack(linitial(cp->custom_private), NULL);
+	rows = sift_agg_spec_unpack(linitial(cp->custom_private), NULL);
 	rows->skip = offset;
-	return rows->rows ? sift_v6_spec_pack(rows) : NIL;
+	return rows->rows ? sift_agg_spec_pack(rows) : NIL;
 }
 
 /* the OFFSET of a Limit over a Top-N scan goes into the scan, which passes over those rows itself: the Limit neither receives nor discards them */
@@ -468,7 +468,7 @@ push_offsets(RelOptInfo *final_rel)
 }
 
 void
-sift_agg_v6_topn_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
+sift_agg_topn_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
 {
 	SiftAggTopNSpec shape = {0};
 	SiftAggRelSource *src;
@@ -476,25 +476,25 @@ sift_agg_v6_topn_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptI
 
 	if (stage == UPPERREL_FINAL)
 		push_offsets(output_rel);
-	if (stage != UPPERREL_ORDERED || !sift_v6_base_rel_ok(root, input_rel) || !shape_ok(root, &shape))
+	if (stage != UPPERREL_ORDERED || !sift_agg_base_rel_ok(root, input_rel) || !shape_ok(root, &shape))
 		return;
-	sift_v6_stage_target(root, stage, output_rel);
-	src = sift_v6_rel_sources_alloc(root, input_rel, &nsrc);
+	sift_agg_stage_target(root, stage, output_rel);
+	src = sift_agg_rel_sources_alloc(root, input_rel, &nsrc);
 	if (nsrc == 0)
 		sift_agg_refuse("topn", AGG_REFUSE_NO_SOURCE, NULL, 0, -1);
 	for (int i = 0; i < nsrc; i++)
 	{
 		TopNPlan	p = {.root = root,.rel = input_rel,.out = output_rel,.src = &src[i],.index = src[i].ix,.spec = shape,.in = src[i].input};
 
-		if (!sift_v6_source_usable(&src[i]) || (!src[i].is_table && !sift_v6_rel_ordered(src[i].reloid, false)))
+		if (!sift_agg_source_usable(&src[i]) || (!src[i].is_table && !sift_agg_rel_ordered(src[i].reloid, false)))
 			continue;
 		p.spec.indexoid = src[i].reloid;
 		p.spec.is_table = src[i].is_table;
 		p.spec.rti = input_rel->relid;
 		if (compile_keys(&p) && compile_outputs(&p) && compile_quals(&p))
 		{
-			p.spec.desc = sift_v6_topn_desc(root, list_length(root->parse->sortClause));
-			p.spec.serial_because = sift_v6_par_rows_serial_why(root, input_rel, false);
+			p.spec.desc = sift_agg_topn_desc(root, list_length(root->parse->sortClause));
+			p.spec.serial_because = sift_agg_par_rows_serial_why(root, input_rel, false);
 			topn_add_path(&p);
 			return;
 		}
@@ -502,16 +502,16 @@ sift_agg_v6_topn_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptI
 }
 
 Plan *
-sift_agg_v6_topn_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
+sift_agg_topn_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
 {
-	const SiftAggTopNSpec *spec = sift_v6_topn_spec_unpack(linitial(best->custom_private));
+	const SiftAggTopNSpec *spec = sift_agg_topn_spec_unpack(linitial(best->custom_private));
 
 	sift_agg_arm_used("topn");
-	return sift_v6_plan_scan(root, best, tlist, &sift_agg_v6_topn_plan_methods, spec->indexoid, (Node *) list_make3(spec->limit, spec->offset, lthird(best->custom_private)));
+	return sift_agg_plan_scan(root, best, tlist, &sift_agg_topn_plan_methods, spec->indexoid, (Node *) list_make3(spec->limit, spec->offset, lthird(best->custom_private)));
 }
 
 List *
-sift_v6_topn_spec_pack(const SiftAggTopNSpec *s)
+sift_agg_topn_spec_pack(const SiftAggTopNSpec *s)
 {
 	List	   *l = list_make4_int((int) s->indexoid, (int) s->rti, s->nkeys, s->is_table);
 
@@ -526,7 +526,7 @@ sift_v6_topn_spec_pack(const SiftAggTopNSpec *s)
 }
 
 SiftAggTopNSpec *
-sift_v6_topn_spec_unpack(const List *l)
+sift_agg_topn_spec_unpack(const List *l)
 {
 	const List *ints = linitial(l);
 	const List *rest = lsecond(l);
@@ -555,7 +555,7 @@ sift_v6_topn_spec_unpack(const List *l)
 }
 
 const SiftTopNWinRow *
-sift_v6_topn_run(MemoryContext cxt, const SiftAggTopNSpec *spec, SiftAggTopNSource *src, SiftTournament **tp, uint32 *n)
+sift_agg_topn_run(MemoryContext cxt, const SiftAggTopNSpec *spec, SiftAggTopNSource *src, SiftTournament **tp, uint32 *n)
 {
 	SiftTournSpec ts = {.nkeys = (uint8) spec->nkeys,.offset = 0,.limit = spec->rows,.with_ties = spec->with_ties};
 
@@ -598,10 +598,10 @@ topn_begin(CustomScanState *node, EState *estate, int eflags)
 	TopNState  *st = (TopNState *) node;
 	const CustomScan *cs = (CustomScan *) node->ss.ps.plan;
 	List	   *tlist = lsecond(cs->custom_private);
-	sift_v6_test_wait();
+	sift_agg_test_wait();
 	int			i = 0;
 
-	st->spec = sift_v6_topn_spec_unpack(linitial(cs->custom_private));
+	st->spec = sift_agg_topn_spec_unpack(linitial(cs->custom_private));
 	st->quals = lthird(cs->custom_private);
 	st->nattrs = list_length(tlist);
 	st->attnos = palloc(st->nattrs * sizeof(AttrNumber));
@@ -623,7 +623,7 @@ topn_release(TopNState *st)
 	st->last = NULL;
 	st->sort = NULL;
 	st->sorted = NULL;
-	sift_v6_gpu_end(&st->gpu);
+	sift_agg_gpu_end(&st->gpu);
 	st->gpu = (SiftAggGpu) {0};
 	if (st->src.close != NULL)
 		st->src.close(st->src.src);
@@ -643,7 +643,7 @@ topn_sort_rows(TopNState *st, EState *estate, const SiftAggInput *in, const Sift
 	const SiftAggTopNSpec *spec = st->spec;
 	TupleDesc	desc = st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor;
 	TupleTableSlot *slot = st->css.ss.ss_ScanTupleSlot;
-	SiftAggSource *src = sift_v6_rel_open(estate, in, quals, false);
+	SiftAggSource *src = sift_agg_rel_open(estate, in, quals, false);
 	List	   *tlist = lsecond(((CustomScan *) st->css.ss.ps.plan)->custom_private);
 	bool		nullsfirst[SIFT_TOURN_MAX_KEYS];
 	SiftAggBatch b;
@@ -739,7 +739,7 @@ topn_device(TopNState *st, EState *estate, Relation index, SiftAggInput *in)
 	if (st->src.device == NULL || st->spec->nkeys != 1)
 		return;
 	heap = table_open(index->rd_index->indrelid, AccessShareLock);
-	taken = sift_v6_gpu_topn(st->spec, in, st->quals, heap, index, estate->es_snapshot, leading_key_ordered(st->spec), st->cx, &st->gpu, &dev);
+	taken = sift_agg_gpu_topn(st->spec, in, st->quals, heap, index, estate->es_snapshot, leading_key_ordered(st->spec), st->cx, &st->gpu, &dev);
 	table_close(heap, NoLock);
 	if (taken)
 		st->src.device(st->src.src, &dev);
@@ -763,14 +763,14 @@ topn_run(TopNState *st, EState *estate)
 	bool		compiled,
 				opened;
 	bool		(*topn_open) (EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst);
-	Relation	source = sift_v6_source_open(st->spec->indexoid, st->spec->is_table, AccessShareLock, &in);
+	Relation	source = sift_agg_source_open(st->spec->indexoid, st->spec->is_table, AccessShareLock, &in);
 
-	st->skip = st->spec->skips_offset ? sift_v6_offset_value(st->spec->offset, st->css.ss.ps.ps_ExprContext) : 0;
+	st->skip = st->spec->skips_offset ? sift_agg_offset_value(st->spec->offset, st->css.ss.ps.ps_ExprContext) : 0;
 	st->spec->skip = (uint64) st->skip;
-	sift_v6_source_enter(source, st->spec->is_table, estate->es_snapshot);
-	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg v6 topn");
-	sift_v6_input_bind(&in, estate);
-	compiled = sift_v6_vexpr_quals(st->cx, st->quals, st->spec->rti, estate->es_param_list_info, &in, &quals);
+	sift_agg_source_enter(source, st->spec->is_table, estate->es_snapshot);
+	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg topn");
+	sift_agg_input_bind(&in, estate);
+	compiled = sift_agg_vexpr_quals(st->cx, st->quals, st->spec->rti, estate->es_param_list_info, &in, &quals);
 	SIFT_INVARIANT(compiled, "the quals of the Top-N scan of relation %u are not compiled", st->spec->indexoid);
 	st->ran = true;
 	topn_open = tournament_keys_ok(st->spec) ? sift_store_ops_for_oid(st->spec->indexoid, false)->order->topn_open : NULL;
@@ -778,14 +778,14 @@ topn_run(TopNState *st, EState *estate)
 		topn_open(estate, st->spec, &in, st->quals == NIL ? NULL : &quals, st->quals, &st->src);
 	if (!opened)
 	{
-		sift_v6_source_close(source, st->spec->is_table, NoLock);
+		sift_agg_source_close(source, st->spec->is_table, NoLock);
 		topn_sort_rows(st, estate, &in, st->quals == NIL ? NULL : &quals);
 		topn_rewind(st);
 		return;
 	}
 	topn_device(st, estate, source, &in);
-	sift_v6_source_close(source, st->spec->is_table, NoLock);
-	st->rows = sift_v6_topn_run(st->cx, st->spec, &st->src, &st->tourn, &st->nrows);
+	sift_agg_source_close(source, st->spec->is_table, NoLock);
+	st->rows = sift_agg_topn_run(st->cx, st->spec, &st->src, &st->tourn, &st->nrows);
 	st->skip -= (int64) st->src.skipped;
 	topn_rewind(st);
 }
@@ -847,7 +847,7 @@ topn_rescan(CustomScanState *node)
 }
 
 void
-sift_v6_topn_explain_fetches(ExplainState *es, uint64 n)
+sift_agg_topn_explain_fetches(ExplainState *es, uint64 n)
 {
 	SiftExplainLine ln;
 
@@ -861,27 +861,27 @@ topn_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 {
 	TopNState  *st = (TopNState *) node;
 
-	sift_v6_explain_index(es, st->spec->indexoid, st->spec->is_table);
-	sift_v6_topn_explain(es, st->spec->desc, sift_v6_topn_limit_text(st->spec->limit, st->spec->offset));
+	sift_agg_explain_index(es, st->spec->indexoid, st->spec->is_table);
+	sift_agg_topn_explain(es, st->spec->desc, sift_agg_topn_limit_text(st->spec->limit, st->spec->offset));
 	if (es->verbose && st->spec->serial_because != NULL)
 		ExplainPropertyText("Serial Because", st->spec->serial_because, es);
-	sift_v6_gpu_explain(&st->gpu, es);
+	sift_agg_gpu_explain(&st->gpu, es);
 	if (st->tourn != NULL && st->src.global_order)
 		ExplainPropertyBool("Global Order", true, es);
 	if (es->analyze && st->src.fetches != NULL)
-		sift_v6_topn_explain_fetches(es, st->src.fetches(st->src.src));
+		sift_agg_topn_explain_fetches(es, st->src.fetches(st->src.src));
 	if (st->tourn != NULL)
-		sift_v6_explain_count(es, "Top-N Rows", (int64) st->spec->rows);
+		sift_agg_explain_count(es, "Top-N Rows", (int64) st->spec->rows);
 	if (st->tourn != NULL)
 	{
 		const SiftTournStats *ts = sift_tourn_stats(st->tourn);
 		const SiftAggSkipStats none = {0},
 				   *skips = st->src.skips != NULL ? st->src.skips : &none;
 
-		sift_v6_explain_count(es, "Partitions Skipped", (int64) (ts->partitions_pruned + skips->partitions));
-		sift_v6_explain_count(es, "Parts Skipped", (int64) (ts->parts_pruned + skips->parts));
-		sift_v6_explain_count(es, "Granules Scanned", (int64) ts->granules_scanned);
-		sift_v6_explain_count(es, "Granules Pruned", (int64) (ts->granules_pruned + skips->granules));
+		sift_agg_explain_count(es, "Partitions Skipped", (int64) (ts->partitions_pruned + skips->partitions));
+		sift_agg_explain_count(es, "Parts Skipped", (int64) (ts->parts_pruned + skips->parts));
+		sift_agg_explain_count(es, "Granules Scanned", (int64) ts->granules_scanned);
+		sift_agg_explain_count(es, "Granules Pruned", (int64) (ts->granules_pruned + skips->granules));
 	}
 }
 
@@ -903,4 +903,4 @@ topn_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_agg_v6_topn_plan_methods = {"Sift Top-N", topn_create_state};
+const CustomScanMethods sift_agg_topn_plan_methods = {"Sift Top-N", topn_create_state};

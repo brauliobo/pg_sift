@@ -198,7 +198,7 @@ keys_of(Query *q, List *quals, Index a, Index d)
 		if (!join_equality(c, d, a, &dv, &av) || (key = group_key_of(sub, av->varattno)) == NULL)
 			continue;
 		dconds = alone_conds(quals, d, c);
-		if (dconds == NIL || !sift_v6_unique_key(drte->relid, 1, 0, &(int){dv->varattno}, NULL))
+		if (dconds == NIL || !sift_agg_unique_key(drte->relid, 1, 0, &(int){dv->varattno}, NULL))
 			return NULL;
 		return key_sublink(q, drte, d, dv, key, (OpExpr *) c, dconds);
 	}

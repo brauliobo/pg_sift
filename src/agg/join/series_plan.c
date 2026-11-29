@@ -39,7 +39,7 @@ step_of(const FuncExpr *fn, int64 *step)
 }
 
 bool
-sift_v6_series_rte(PlannerInfo *root, const RelOptInfo *fact, const RelOptInfo *rel, const FuncExpr **fn)
+sift_agg_series_rte(PlannerInfo *root, const RelOptInfo *fact, const RelOptInfo *rel, const FuncExpr **fn)
 {
 	const RangeTblEntry *rte = planner_rt_fetch(rel->relid, root);
 	const RangeTblFunction *rtf;
@@ -63,24 +63,24 @@ sift_v6_series_rte(PlannerInfo *root, const RelOptInfo *fact, const RelOptInfo *
 static int
 bound_expr(AggPlan *p, const Node *bound)
 {
-	Node	   *e = sift_v6_pair_expr(p, (Node *) bound);
+	Node	   *e = sift_agg_pair_expr(p, (Node *) bound);
 
 	if (e == NULL)
 		return 0;
 	foreach_node(Var, v, pull_var_clause(e, PVC_RECURSE_PLACEHOLDERS))
-		if (sift_v6_class(p->xseed->rcol[v->varattno - 1].typid) == SAGG_C_NONE)
+		if (sift_agg_class(p->xseed->rcol[v->varattno - 1].typid) == SAGG_C_NONE)
 			return 0;
 	p->xseed->kexpr = lappend(p->xseed->kexpr, e);
 	return list_length(p->xseed->kexpr);
 }
 
 bool
-sift_v6_series_seed(AggPlan *p, RelOptInfo *rel, const FuncExpr *fn, bool left)
+sift_agg_series_seed(AggPlan *p, RelOptInfo *rel, const FuncExpr *fn, bool left)
 {
 	SiftAggXSeries *s;
 
 	if (p->xseed == NULL)
-		p->xseed = sift_v6_ext_new();
+		p->xseed = sift_agg_ext_new();
 	s = &p->xseed->series;
 	s->type = fn->funcresulttype;
 	s->left = left;
@@ -89,7 +89,7 @@ sift_v6_series_seed(AggPlan *p, RelOptInfo *rel, const FuncExpr *fn, bool left)
 }
 
 bool
-sift_v6_series_column(const AggPlan *p, const Var *v, SiftAggCol *out)
+sift_agg_series_column(const AggPlan *p, const Var *v, SiftAggCol *out)
 {
 	if (p->series_rel == NULL || v->varno != p->series_rel->relid || v->varlevelsup != 0 || v->varattno != 1)
 		return false;
@@ -98,7 +98,7 @@ sift_v6_series_column(const AggPlan *p, const Var *v, SiftAggCol *out)
 }
 
 bool
-sift_v6_series_quals(SiftAggJoinShape *sh)
+sift_agg_series_quals(SiftAggJoinShape *sh)
 {
 	if (sh->elem_left && sh->elem->baserestrictinfo != NIL)
 		return false;
@@ -107,7 +107,7 @@ sift_v6_series_quals(SiftAggJoinShape *sh)
 }
 
 Cost
-sift_v6_series_cost(double pairs)
+sift_agg_series_cost(double pairs)
 {
 	return pairs * cpu_operator_cost * 2.0;
 }

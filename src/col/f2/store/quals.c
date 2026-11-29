@@ -43,7 +43,7 @@ key_of_operator(const SiftF2Store *store, Oid opno, Oid collid, int flags, const
 		k.sk_argument = ((const Const *) operand)->constvalue;
 	if (get_op_opfamily_strategy(opno, store->opfamily[v->varattno]) == 0)
 	{
-		strategy = sift_v6_qual_private_strategy(opno, store->opfamily[v->varattno]);
+		strategy = sift_agg_qual_private_strategy(opno, store->opfamily[v->varattno]);
 		righttype = exprType(operand);
 	}
 	else
@@ -108,7 +108,7 @@ sift_f2_store_compile_quals(Relation rel, const SiftF2Store *store, const List *
 		if (is_runtime_comparison(list_nth(quals, i)))
 			runtime = lappend_int(runtime, i);
 	}
-	sift_v6_json_append_scankeys(jsonqual, RelationGetRelid(rel), true, keys, &nkeys);
+	sift_agg_json_append_scankeys(jsonqual, RelationGetRelid(rel), true, keys, &nkeys);
 	if (runtime == NIL)
 	{
 		sift_f2_store_key_preds(rel, store, keys, nkeys, cx, out);

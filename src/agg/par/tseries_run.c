@@ -50,9 +50,9 @@ keys_of(const SiftAggSpec *sp, const int *first, TsRun *t)
 	for (int i = 0; i < sp->nkeys; i++)
 	{
 		const SiftAggCol *c = &sp->key[i];
-		const SiftAggClass cls = sift_v6_class(c->typid);
+		const SiftAggClass cls = sift_agg_class(c->typid);
 
-		if (!plain_col(c) || !(cls == SAGG_C_I32 || cls == SAGG_C_I64) || sift_v6_key_generic(sp, c))
+		if (!plain_col(c) || !(cls == SAGG_C_I32 || cls == SAGG_C_I64) || sift_agg_key_generic(sp, c))
 			return false;
 		sh->key[i].at = add_leaf(t, first, c);
 	}
@@ -111,7 +111,7 @@ shape_of(const SiftAggSpec *sp, const int *first, TsRun *t)
 }
 
 bool
-sift_v6_tseries_wanted(const SiftAggSpec *spec)
+sift_agg_tseries_wanted(const SiftAggSpec *spec)
 {
 	TsRun		t;
 
@@ -129,7 +129,7 @@ ts_fill(void *arg, int worker, const SiftPinSlot *sl, SiftArena *scratch, SiftPa
 	uint64	   *active;
 	uint32		nact;
 
-	if (!sift_v6_pin_slot_cols(sl, scratch, err, t->leaf, t->nleaves, NULL, cv, &active, &nact))
+	if (!sift_agg_pin_slot_cols(sl, scratch, err, t->leaf, t->nleaves, NULL, cv, &active, &nact))
 		return false;
 	if (nact == 0)
 		return true;
@@ -149,11 +149,11 @@ ts_fold(void *arg, const SiftParGroupRow *row)
 
 	for (int i = 0; i < t->sh.nk; i++)
 		nulls |= (uint64) !sift_tseries_key_value(row->key[i], &key[i]) << i;
-	sift_v6_pin_fold_row(t->g, t->spec, row, key, NULL, nulls, NULL);
+	sift_agg_pin_fold_row(t->g, t->spec, row, key, NULL, nulls, NULL);
 }
 
 SiftAggPinRun *
-sift_v6_tseries_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg)
+sift_agg_tseries_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg)
 {
 	TsRun	   *t = palloc(sizeof(TsRun));
 	SiftAggPinDesc d;
@@ -165,5 +165,5 @@ sift_v6_tseries_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggScanStats
 	}
 	t->g = g;
 	d = (SiftAggPinDesc) {.name = "tseries",.gs = t->sh.gs,.leaf = t->leaf,.nleaves = t->nleaves,.scratch_bytes = SCRATCH_BYTES,.fill = ts_fill,.fold = ts_fold,.arg = t,.bulk = g};
-	return sift_v6_pinrun_new(&d, spec, stats, index, snap, part_ok, part_arg);
+	return sift_agg_pinrun_new(&d, spec, stats, index, snap, part_ok, part_arg);
 }

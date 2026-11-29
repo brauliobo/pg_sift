@@ -76,7 +76,7 @@ struct SiftAggFirst
 };
 
 SiftAggFirst *
-sift_v6_first_new(MemoryContext cx, TupleDesc tupdesc, const SiftAggFirstKeys *keys, uint64 budget)
+sift_agg_first_new(MemoryContext cx, TupleDesc tupdesc, const SiftAggFirstKeys *keys, uint64 budget)
 {
 	SiftAggFirst *f = MemoryContextAllocZero(cx, sizeof(SiftAggFirst));
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -108,7 +108,7 @@ sift_v6_first_new(MemoryContext cx, TupleDesc tupdesc, const SiftAggFirstKeys *k
 	sift_tupdesc_finalize(f->sdesc);
 	f->sput = MakeSingleTupleTableSlot(f->sdesc, &TTSOpsVirtual);
 	f->sget = MakeSingleTupleTableSlot(f->sdesc, &TTSOpsMinimalTuple);
-	f->row_cx = sift_mem_allocset_create(cx, "sift agg v6 first row");
+	f->row_cx = sift_mem_allocset_create(cx, "sift agg first row");
 	MemoryContextSwitchTo(old);
 	return f;
 }
@@ -150,7 +150,7 @@ pass_new(SiftAggFirst *f, int level)
 {
 	FirstPass  *p = MemoryContextAllocZero(f->cx, sizeof(FirstPass));
 
-	p->cx = sift_mem_allocset_create(f->cx, "sift agg v6 first pass");
+	p->cx = sift_mem_allocset_create(f->cx, "sift agg first pass");
 	p->level = level;
 	if (level == FIRST_MAX_LEVEL)
 	{
@@ -331,7 +331,7 @@ pass_offer(SiftAggFirst *f, FirstPass *p, TupleTableSlot *slot)
 }
 
 void
-sift_v6_first_offer(SiftAggFirst *f, TupleTableSlot *slot)
+sift_agg_first_offer(SiftAggFirst *f, TupleTableSlot *slot)
 {
 	Assert(!f->started);
 	if (f->cur == NULL)
@@ -421,7 +421,7 @@ pass_of_spill(SiftAggFirst *f, FirstSpill *s)
 }
 
 bool
-sift_v6_first_next(SiftAggFirst *f, TupleTableSlot *slot)
+sift_agg_first_next(SiftAggFirst *f, TupleTableSlot *slot)
 {
 	if (!f->started)
 	{
@@ -460,13 +460,13 @@ sift_v6_first_next(SiftAggFirst *f, TupleTableSlot *slot)
 }
 
 const SiftAggFirstStats *
-sift_v6_first_stats(const SiftAggFirst *f)
+sift_agg_first_stats(const SiftAggFirst *f)
 {
 	return &f->st;
 }
 
 void
-sift_v6_first_free(SiftAggFirst *f)
+sift_agg_first_free(SiftAggFirst *f)
 {
 	if (f->cur != NULL)
 	{

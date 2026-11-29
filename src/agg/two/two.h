@@ -12,8 +12,8 @@
 #include "nodes/pathnodes.h"
 
 /* the outer statement over the arms at UPPERREL_GROUP_AGG: the path of the node, or the refusal of the arm "two_level" */
-extern void sift_agg_v6_two_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
+extern void sift_agg_two_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 
-extern PGDLLIMPORT const CustomScanMethods sift_agg_v6_two_plan_methods;
+extern PGDLLIMPORT const CustomScanMethods sift_agg_two_plan_methods;
 
 #endif							/* SIFT_AGG_TWO_H */

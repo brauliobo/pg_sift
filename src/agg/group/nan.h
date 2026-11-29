@@ -10,14 +10,14 @@
 #include "core/popcount.h"
 
 static inline bool
-v6acc_nan_row(const SiftVec *v, uint16 r)
+acc_nan_row(const SiftVec *v, uint16 r)
 {
 	return sift_vec_nan_at(v, r);
 }
 
 /* the NaN rows among those a bitmap of n_raw rows takes */
 static inline uint64
-v6acc_nan_rows(const SiftVec *v, const uint64 *take, uint16 n_raw)
+acc_nan_rows(const SiftVec *v, const uint64 *take, uint16 n_raw)
 {
 	uint64		n = 0;
 
@@ -27,7 +27,7 @@ v6acc_nan_rows(const SiftVec *v, const uint64 *take, uint16 n_raw)
 }
 
 static inline void
-v6acc_merge_nan(const SiftAggCall *a, AggAcc *d, const AggAcc *s)
+acc_merge_nan(const SiftAggCall *a, AggAcc *d, const AggAcc *s)
 {
 	if (a->kind == SAGG_COUNT_DISTINCT)
 		d->aux |= s->aux;
@@ -37,7 +37,7 @@ v6acc_merge_nan(const SiftAggCall *a, AggAcc *d, const AggAcc *s)
 
 /* the count COUNT and COUNT DISTINCT leave: the rows with a value, or the distinct ones, and the NaN rows */
 static inline int64
-v6acc_count(const SiftAggCall *a, const AggAcc *acc)
+acc_count(const SiftAggCall *a, const AggAcc *acc)
 {
 	if (a->kind == SAGG_COUNT_DISTINCT)
 		return (int64) acc->v0 + (acc->aux != 0);
@@ -46,7 +46,7 @@ v6acc_count(const SiftAggCall *a, const AggAcc *acc)
 
 /* is the result of SUM, AVG, MAX or MIN the NaN: a NaN row decides all but a minimum that another row's value is below */
 static inline bool
-v6acc_is_nan(const SiftAggCall *a, const AggAcc *acc)
+acc_is_nan(const SiftAggCall *a, const AggAcc *acc)
 {
 	return acc->aux != 0 && (a->kind != SAGG_MIN || acc->n == 0);
 }

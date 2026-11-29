@@ -34,9 +34,9 @@ get_typlenbyval(Oid typid, int16 *typlen, bool *typbyval)
 }
 
 bool
-sift_v6_type_native(Oid typid)
+sift_agg_type_native(Oid typid)
 {
-	return sift_v6_class(typid) != SAGG_C_NONE && typid != NUMERICOID;
+	return sift_agg_class(typid) != SAGG_C_NONE && typid != NUMERICOID;
 }
 
 void
@@ -46,67 +46,67 @@ sift_vx_out_init(SiftVxOut *o, MemoryContext cx)
 }
 
 void
-sift_v6_lookup_mark(const SiftStarDim *d, const uint32 *dim_row, uint32 n)
+sift_agg_lookup_mark(const SiftStarDim *d, const uint32 *dim_row, uint32 n)
 {
 	SERVER_CALL();
 }
 
 uint32
-sift_v6_lookup_unmatched(const SiftStarDim *d, uint32 *next, uint32 *dim_row, uint32 cap)
+sift_agg_lookup_unmatched(const SiftStarDim *d, uint32 *next, uint32 *dim_row, uint32 cap)
 {
 	SERVER_CALL();
 }
 
 SiftAggResid *
-sift_v6_resid_new(MemoryContext cx, const SiftAggExt *x)
+sift_agg_resid_new(MemoryContext cx, const SiftAggExt *x)
 {
 	return NULL;
 }
 
 void
-sift_v6_resid_free(SiftAggResid *r)
+sift_agg_resid_free(SiftAggResid *r)
 {
 	Assert(r == NULL);
 }
 
 bool
-sift_v6_resid_has(const SiftAggResid *r, int dim)
+sift_agg_resid_has(const SiftAggResid *r, int dim)
 {
 	return false;
 }
 
 void
-sift_v6_resid_filter(SiftAggResid *r, int dim, const SiftVec *const *cols, SiftBatchSel *bs)
+sift_agg_resid_filter(SiftAggResid *r, int dim, const SiftVec *const *cols, SiftBatchSel *bs)
 {
 	SERVER_CALL();
 }
 
 SiftAggPgExpr *
-sift_v6_pgexpr_open(MemoryContext cx, PlanState *ps, Expr *e, int nin, const SiftAggPgIn *in)
+sift_agg_pgexpr_open(MemoryContext cx, PlanState *ps, Expr *e, int nin, const SiftAggPgIn *in)
 {
 	SERVER_CALL();
 }
 
 void
-sift_v6_pgexpr_derive(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs, SiftVxOut *out)
+sift_agg_pgexpr_derive(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs, SiftVxOut *out)
 {
 	SERVER_CALL();
 }
 
 bool
-sift_v6_pgexpr_vars(const Expr *e, Index relid, Index elem_relid, List **vars)
+sift_agg_pgexpr_vars(const Expr *e, Index relid, Index elem_relid, List **vars)
 {
 	SERVER_CALL();
 }
 
 Expr *
-sift_v6_pgexpr_renumber(const Expr *e, Index relid, Index elem_relid, const List *vars)
+sift_agg_pgexpr_renumber(const Expr *e, Index relid, Index elem_relid, const List *vars)
 {
 	SERVER_CALL();
 }
 
 void
-sift_v6_rows_update(SiftAggRows *r, const SiftBatchSel *bs, SiftVec *const *keyvec, const uint64 *tid)
+sift_agg_rows_update(SiftAggRows *r, const SiftBatchSel *bs, SiftVec *const *keyvec, const uint64 *tid)
 {
 	SERVER_CALL();
 }

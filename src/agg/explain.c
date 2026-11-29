@@ -74,9 +74,9 @@ explain_filters(const SiftAggSpec *spec, Relation heap, Relation index, ExplainS
 	foreach_ptr(Node, q, list_concat_copy(spec->indexqual, spec->vqual))
 		if (!reads_json_type(q, NULL) && (spec->marker == NULL || q != (Node *) spec->marker->qual))
 		{
-			const int64 step = list_member_ptr(spec->vqual, q) ? sift_v6_bq_step((const Expr *) q) : 0;
+			const int64 step = list_member_ptr(spec->vqual, q) ? sift_agg_bq_step((const Expr *) q) : 0;
 
-			appendStringInfo(&buf, "%s%s%s", buf.len ? " AND " : "", deparse_expression(as_written(q, index), dpcontext, false, false), step > 0 ? sift_v6_step_text(step) : "");
+			appendStringInfo(&buf, "%s%s%s", buf.len ? " AND " : "", deparse_expression(as_written(q, index), dpcontext, false, false), step > 0 ? sift_agg_step_text(step) : "");
 		}
 	if (buf.len)
 		ExplainPropertyText("Filters", buf.data, es);
@@ -105,7 +105,7 @@ search_desc(const SiftAggSpec *spec)
 }
 
 char *
-sift_v6_deparse_planning(PlannerInfo *root, Node *e, bool prefix)
+sift_agg_deparse_planning(PlannerInfo *root, Node *e, bool prefix)
 {
 	PlannedStmt stmt = {.type = T_PlannedStmt,.rtable = root->parse->rtable};
 	List	   *names = select_rtable_names_for_explain(stmt.rtable, bms_add_range(NULL, 1, list_length(stmt.rtable)));
@@ -114,10 +114,10 @@ sift_v6_deparse_planning(PlannerInfo *root, Node *e, bool prefix)
 }
 
 void
-sift_v6_explain_reads(const SiftAggSpec *spec, Relation heap, Relation index, ExplainState *es)
+sift_agg_explain_reads(const SiftAggSpec *spec, Relation heap, Relation index, ExplainState *es)
 {
 	explain_filters(spec, heap, index, es);
-	sift_v6_marker_explain(spec->marker, spec->relid, es);
+	sift_agg_marker_explain(spec->marker, spec->relid, es);
 	if (OidIsValid(spec->text_indexoid))
 		ExplainPropertyText("Search", search_desc(spec), es);
 }
@@ -247,7 +247,7 @@ dimension_names(PlanState *ps, SiftAggJoinMode mode, ExplainState *es, List *nam
 }
 
 void
-sift_v6_explain_join_names(List *children, SiftAggJoinMode mode, ExplainState *es)
+sift_agg_explain_join_names(List *children, SiftAggJoinMode mode, ExplainState *es)
 {
 	List	   *names = NIL;
 
@@ -258,7 +258,7 @@ sift_v6_explain_join_names(List *children, SiftAggJoinMode mode, ExplainState *e
 }
 
 void
-sift_v6_explain_lookup_joins(CustomScanState *css, const SiftAggExt *ext, uint64 rows_shared, ExplainState *es)
+sift_agg_explain_lookup_joins(CustomScanState *css, const SiftAggExt *ext, uint64 rows_shared, ExplainState *es)
 {
 	List	   *names = NIL;
 	int			first_rows = 0;
@@ -300,10 +300,10 @@ computed_key(StringInfo buf, Expr *e, List *dpcontext)
 	List	   *vars = pull_var_clause((Node *) e, 0);
 	const Var  *col;
 	bool		local;
-	const int64 step = sift_v6_calendar_step((const Node *) e, ((const Var *) linitial(vars))->varno, &col, &local);
+	const int64 step = sift_agg_calendar_step((const Node *) e, ((const Var *) linitial(vars))->varno, &col, &local);
 
 	appendStringInfo(buf, "%s: %s%s", deparse_expression(linitial(vars), dpcontext, false, false), deparse_expression((Node *) e, dpcontext, true, false),
-					 step > 0 ? sift_v6_step_text(step) : "");
+					 step > 0 ? sift_agg_step_text(step) : "");
 }
 
 static bool
@@ -316,7 +316,7 @@ key_computed(const SiftAggSpec *spec, int i)
 }
 
 void
-sift_v6_explain_group_keys(CustomScanState *css, List *ancestors, const SiftAggSpec *spec, ExplainState *es)
+sift_agg_explain_group_keys(CustomScanState *css, List *ancestors, const SiftAggSpec *spec, ExplainState *es)
 {
 	const List *tlist = ((CustomScan *) css->ss.ps.plan)->custom_scan_tlist;
 	List	   *dpcontext = set_deparse_context_plan(es->deparse_cxt, css->ss.ps.plan, ancestors);
@@ -328,7 +328,7 @@ sift_v6_explain_group_keys(CustomScanState *css, List *ancestors, const SiftAggS
 	for (int i = 0; i < spec->nkeys; i++)
 	{
 		Expr	   *e = ((TargetEntry *) list_nth(tlist, i))->expr;
-		const char *name = col_name(sift_v6_spec_part_oid(spec, 0), sift_v6_spec_part_is_table(spec, 0), &spec->key[i]);
+		const char *name = col_name(sift_agg_spec_part_oid(spec, 0), sift_agg_spec_part_is_table(spec, 0), &spec->key[i]);
 
 		appendStringInfoString(&buf, i ? ", " : "");
 		if (key_computed(spec, i) && spec->ext == NULL && !IsA(e, Var) && pull_var_clause((Node *) e, 0) != NIL)
@@ -342,28 +342,28 @@ sift_v6_explain_group_keys(CustomScanState *css, List *ancestors, const SiftAggS
 }
 
 void
-sift_v6_explain_sets(const SiftAggSpec *spec, ExplainState *es)
+sift_agg_explain_sets(const SiftAggSpec *spec, ExplainState *es)
 {
-	if (es->analyze && sift_v6_spec_fold_set(spec) >= 0)
+	if (es->analyze && sift_agg_spec_fold_set(spec) >= 0)
 		ExplainPropertyInteger("Sets Summed From One", NULL, spec->nsets - 1, es);
 }
 
 void
-sift_v6_explain_rows_counted(const SiftAggSpec *spec, ExplainState *es)
+sift_agg_explain_rows_counted(const SiftAggSpec *spec, ExplainState *es)
 {
 	StringInfoData buf;
 
 	initStringInfo(&buf);
 	for (int j = 0; j < spec->naggs; j++)
 		if (spec->agg[j].kind == SAGG_COUNT_ROWS)
-			appendStringInfo(&buf, "%s%s", buf.len ? ", " : "", col_name(sift_v6_spec_part_oid(spec, 0), sift_v6_spec_part_is_table(spec, 0), &spec->agg[j].arg));
+			appendStringInfo(&buf, "%s%s", buf.len ? ", " : "", col_name(sift_agg_spec_part_oid(spec, 0), sift_agg_spec_part_is_table(spec, 0), &spec->agg[j].arg));
 	if (buf.len)
 		ExplainPropertyText("Distinct Rows Counted", buf.data, es);
 	pfree(buf.data);
 }
 
 void
-sift_v6_explain_stream_keys(const List *ints, const List *keys, ExplainState *es)
+sift_agg_explain_stream_keys(const List *ints, const List *keys, ExplainState *es)
 {
 	const Oid	relid = (Oid) linitial_int(ints);
 	const Oid	heapoid = list_nth_int(ints, 2) ? relid : IndexGetRelation(relid, false);
@@ -399,7 +399,7 @@ collect_aggs(Node *n, List **aggs)
 }
 
 void
-sift_v6_explain_pushed_aggs(CustomScanState *css, List *ancestors, ExplainState *es)
+sift_agg_explain_pushed_aggs(CustomScanState *css, List *ancestors, ExplainState *es)
 {
 	List	   *dpcontext = set_deparse_context_plan(es->deparse_cxt, css->ss.ps.plan, ancestors);
 	List	   *aggs = NIL;
@@ -444,7 +444,7 @@ explain_topn(Oid relid, bool is_table, const TopNKey *keys, int nkeys, const cha
 }
 
 void
-sift_v6_explain_topn_groups(const SiftAggSpec *spec, ExplainState *es)
+sift_agg_explain_topn_groups(const SiftAggSpec *spec, ExplainState *es)
 {
 	TopNKey		keys[SIFT_AGG_MAX_TOPK_ITEMS];
 
@@ -465,7 +465,7 @@ sift_v6_explain_topn_groups(const SiftAggSpec *spec, ExplainState *es)
 		keys[i] = (TopNKey) {.col = *k,.desc = cmptype == SIFT_CMP_GT,.nulls_first = spec->topk_item[i].nulls_first,
 							 .collid = OidIsValid(collid) && collid != DEFAULT_COLLATION_OID && collid != k->collid ? collid : InvalidOid};
 	}
-	explain_topn(sift_v6_spec_part_oid(spec, 0), sift_v6_spec_part_is_table(spec, 0), keys, spec->ntopk, psprintf("%u", spec->topk), es);
+	explain_topn(sift_agg_spec_part_oid(spec, 0), sift_agg_spec_part_is_table(spec, 0), keys, spec->ntopk, psprintf("%u", spec->topk), es);
 }
 
 /*
@@ -576,7 +576,7 @@ pct_of(uint64 part, uint64 whole)
 }
 
 void
-sift_agg_explain_v6(ExplainState *es, const SiftAggExplainStats *st, const char *simd, int workers_launched, int workers_planned)
+sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *simd, int workers_launched, int workers_planned)
 {
 	XLine		l;
 	const bool	hybrid = st->bm25_hits > 0 || st->hybrid_col_grans > 0,
@@ -761,10 +761,10 @@ explain_members(const SiftAggSpec *spec, TupleDesc desc, ExplainState *es)
 	initStringInfo(&b);
 	for (int m = 1; m <= list_length(spec->jmembers); m++)
 	{
-		const SiftAggCol c = sift_v6_member_col(spec, sift_v6_member_vatt(m, false));
+		const SiftAggCol c = sift_agg_member_col(spec, sift_agg_member_vatt(m, false));
 
 		appendStringInfo(&b, "%s%s", m > 1 ? ", " : "", NameStr(TupleDescAttr(desc, c.attno - 1)->attname));
-		foreach_node(String, k, sift_v6_member_path(spec, m))
+		foreach_node(String, k, sift_agg_member_path(spec, m))
 			appendStringInfo(&b, "['%s']", strVal(k));
 		appendStringInfo(&b, " %s", format_type_be(c.typid));
 	}
@@ -772,7 +772,7 @@ explain_members(const SiftAggSpec *spec, TupleDesc desc, ExplainState *es)
 }
 
 void
-sift_v6_explain_doc_reads(const SiftAggSpec *spec, TupleDesc desc, ExplainState *es)
+sift_agg_explain_doc_reads(const SiftAggSpec *spec, TupleDesc desc, ExplainState *es)
 {
 	const SiftAggExt *ext = spec->ext;
 
@@ -786,7 +786,7 @@ sift_v6_explain_doc_reads(const SiftAggSpec *spec, TupleDesc desc, ExplainState 
 }
 
 void
-sift_v6_explain_parts(const SiftAggSpec *spec, ExplainState *es)
+sift_agg_explain_parts(const SiftAggSpec *spec, ExplainState *es)
 {
 	if (spec->nparts == 0)
 		return;
@@ -798,7 +798,7 @@ sift_v6_explain_parts(const SiftAggSpec *spec, ExplainState *es)
 }
 
 void
-sift_v6_explain_proj(const SiftProjResult *proj, ExplainState *es)
+sift_agg_explain_proj(const SiftProjResult *proj, ExplainState *es)
 {
 	if (!proj->used)
 		return;
@@ -810,7 +810,7 @@ sift_v6_explain_proj(const SiftProjResult *proj, ExplainState *es)
 }
 
 void
-sift_v6_explain_scan_stats(const SiftAggScanStats *s, SiftAggExplainStats *ex)
+sift_agg_explain_scan_stats(const SiftAggScanStats *s, SiftAggExplainStats *ex)
 {
 	ex->heap_vet_rows = s->heap_vet_rows;
 	ex->grans_scanned = s->grans;

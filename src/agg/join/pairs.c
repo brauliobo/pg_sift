@@ -30,20 +30,20 @@ pair_source(AggPlan *p, Node *n, SiftAggCol *out)
 {
 	const Var  *v = (const Var *) n;
 
-	if (sift_v6_placeholder_below_join(n))
-		return sift_v6_pg_derived_col(p, (Expr *) n, false, out);
+	if (sift_agg_placeholder_below_join(n))
+		return sift_agg_pg_derived_col(p, (Expr *) n, false, out);
 	if (IsA(n, Var) && v->varno == INDEX_VAR)
 	{
 		*out = (SiftAggCol) {.attno = v->varattno,.typid = BOOLOID};
-		return sift_v6_col_is_flag(out) && v->varattno - SIFT_AGG_XFLAG_VATT < p->xseed->ntests;
+		return sift_agg_col_is_flag(out) && v->varattno - SIFT_AGG_XFLAG_VATT < p->xseed->ntests;
 	}
 	if (p->elem_rel != NULL && bms_equal(pull_varnos(p->root, n), p->elem_rel->relids))
-		return sift_v6_unnest_column(p, (const Expr *) n, out);
+		return sift_agg_unnest_column(p, (const Expr *) n, out);
 	if (!IsA(n, Var))
-		return bms_equal(pull_varnos(p->root, n), p->rel->relids) && sift_v6_read_of(p, (const Expr *) n, false, out) && out->src == SAGG_SRC_ATTR;
+		return bms_equal(pull_varnos(p->root, n), p->rel->relids) && sift_agg_read_of(p, (const Expr *) n, false, out) && out->src == SAGG_SRC_ATTR;
 	if (v->varlevelsup != 0)
 		return false;
-	return sift_v6_plan_read_column(p, (const Expr *) v, true, out);
+	return sift_agg_plan_read_column(p, (const Expr *) v, true, out);
 }
 
 /* the place of the column n is among the columns of the pairs, which it is added to when new; -1 when the pairs cannot carry it */
@@ -85,7 +85,7 @@ pair_column(PairCtx *c, Node *n)
 	Var		   *nv;
 	int			i;
 
-	if (!IsA(src, Var) && !sift_v6_placeholder_below_join(src) && (!(IsA(src, FuncExpr) || IsA(src, OpExpr)) || !contain_var_clause(src)))
+	if (!IsA(src, Var) && !sift_agg_placeholder_below_join(src) && (!(IsA(src, FuncExpr) || IsA(src, OpExpr)) || !contain_var_clause(src)))
 		return NULL;
 	if ((i = pair_col(c->p, src)) < 0)
 		return NULL;
@@ -102,7 +102,7 @@ pair_var(Node *n, PairCtx *c)
 
 	if (n == NULL || !c->ok)
 		return n;
-	if (IsA(n, SubPlan) && sift_v6_pgexpr_plan_ok(c->p->root, (Expr *) n))
+	if (IsA(n, SubPlan) && sift_agg_pgexpr_plan_ok(c->p->root, (Expr *) n))
 	{
 		Node	   *out;
 
@@ -113,9 +113,9 @@ pair_var(Node *n, PairCtx *c)
 	}
 	if (IsA(n, Param) && c->in_sub > 0)
 		return n;
-	if (IsA(n, PlaceHolderVar) && sift_v6_placeholder_is_expr(c->p->root, (PlaceHolderVar *) n))
+	if (IsA(n, PlaceHolderVar) && sift_agg_placeholder_is_expr(c->p->root, (PlaceHolderVar *) n))
 		return pair_var((Node *) ((PlaceHolderVar *) n)->phexpr, c);
-	if (sift_v6_placeholder_below_join(n) && (nv = pair_column(c, n)) != NULL)
+	if (sift_agg_placeholder_below_join(n) && (nv = pair_column(c, n)) != NULL)
 		return nv;
 	if (IsA(n, PlaceHolderVar) || IsA(n, Param) || IsA(n, SubLink) || IsA(n, SubPlan) || IsA(n, Aggref) || IsA(n, WindowFunc))
 	{
@@ -140,7 +140,7 @@ null_on_null(Node *e)
 }
 
 bool
-sift_v6_placeholder_is_expr(PlannerInfo *root, PlaceHolderVar *phv)
+sift_agg_placeholder_is_expr(PlannerInfo *root, PlaceHolderVar *phv)
 {
 	Node	   *e = (Node *) phv->phexpr;
 	const Relids vars = pull_varnos(root, e);
@@ -150,10 +150,10 @@ sift_v6_placeholder_is_expr(PlannerInfo *root, PlaceHolderVar *phv)
 }
 
 Node *
-sift_v6_pair_expr(AggPlan *p, Node *e)
+sift_agg_pair_expr(AggPlan *p, Node *e)
 {
 	PairCtx		c = {.p = p,.ok = true};
-	Node	   *out = pair_var(sift_v6_plan_unnest_keys(p) ? (Node *) sift_v6_plan_json_vars(p, (Expr *) e, false) : e, &c);
+	Node	   *out = pair_var(sift_agg_plan_unnest_keys(p) ? (Node *) sift_agg_plan_json_vars(p, (Expr *) e, false) : e, &c);
 
 	return c.ok ? out : NULL;
 }
@@ -163,15 +163,15 @@ opaque_placeholder(Node *n, void *context)
 {
 	PlannerInfo *root = (PlannerInfo *) context;
 
-	return n != NULL && ((IsA(n, PlaceHolderVar) && !sift_v6_placeholder_is_expr(root, (PlaceHolderVar *) n)) || expression_tree_walker(n, opaque_placeholder, context));
+	return n != NULL && ((IsA(n, PlaceHolderVar) && !sift_agg_placeholder_is_expr(root, (PlaceHolderVar *) n)) || expression_tree_walker(n, opaque_placeholder, context));
 }
 
 /*
- * a placeholder other than a strict expression (sift_v6_placeholder_is_expr) in a condition of the join or of a relation, or in a class of equal expressions a condition made (not the
- * order of a key): the keys and conditions of the pairs read columns, the other placeholders are the output's (sift_v6_placeholder_values)
+ * a placeholder other than a strict expression (sift_agg_placeholder_is_expr) in a condition of the join or of a relation, or in a class of equal expressions a condition made (not the
+ * order of a key): the keys and conditions of the pairs read columns, the other placeholders are the output's (sift_agg_placeholder_values)
  */
 bool
-sift_v6_join_placeholder_in_quals(PlannerInfo *root, Relids base)
+sift_agg_join_placeholder_in_quals(PlannerInfo *root, Relids base)
 {
 	int			r = -1;
 
@@ -201,7 +201,7 @@ seed_conditions(AggPlan *p, const List *quals, List **out)
 	{
 		Node	   *e;
 
-		if (contain_volatile_functions((Node *) ri->clause) || (e = sift_v6_pair_expr(p, (Node *) ri->clause)) == NULL)
+		if (contain_volatile_functions((Node *) ri->clause) || (e = sift_agg_pair_expr(p, (Node *) ri->clause)) == NULL)
 			return false;
 		*out = lappend(*out, e);
 	}
@@ -212,7 +212,7 @@ seed_conditions(AggPlan *p, const List *quals, List **out)
 static Node *
 split_result(const AggPlan *p, const SiftAggExistsSplit *sx, const Const *value)
 {
-	const int	flag = sift_v6_unnest_split_flag(p, sx->sp, value);
+	const int	flag = sift_agg_unnest_split_flag(p, sx->sp, value);
 
 	return flag < 0 ? NULL : (Node *) makeVar(INDEX_VAR, SIFT_AGG_XFLAG_VATT + flag, BOOLOID, -1, InvalidOid, 0);
 }
@@ -229,14 +229,14 @@ seed_split(AggPlan *p, const SiftAggExistsSplit *sx)
 	foreach_node(CaseWhen, w, cx->args)
 		if ((w->result = (Expr *) split_result(p, sx, (const Const *) w->result)) == NULL)
 			return false;
-	if ((cx->defresult = (Expr *) split_result(p, sx, sift_v6_exists_split_else(sx))) == NULL || (e = sift_v6_pair_expr(p, (Node *) cx)) == NULL)
+	if ((cx->defresult = (Expr *) split_result(p, sx, sift_agg_exists_split_else(sx))) == NULL || (e = sift_agg_pair_expr(p, (Node *) cx)) == NULL)
 		return false;
 	p->xseed->resid = lappend(p->xseed->resid, e);
 	return true;
 }
 
 bool
-sift_v6_join_seed_resid(AggPlan *p, const SiftAggJoinShape *sh)
+sift_agg_join_seed_resid(AggPlan *p, const SiftAggJoinShape *sh)
 {
 	if (!seed_conditions(p, sh->resid, &p->xseed->resid))
 		return false;

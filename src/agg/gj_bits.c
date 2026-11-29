@@ -1,5 +1,5 @@
 /*
- * agg/gj_bits.c - the windowed bits of v6_gj_bits.h.
+ * agg/gj_bits.c - the windowed bits of agg/gj_bits.h.
  */
 #include "agg/gj_bits.h"
 

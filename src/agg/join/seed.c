@@ -1,5 +1,5 @@
 /*
- * agg/join/seed.c - the Ext of the scan of a join of the fact table, its dimensions and their keys as the pipe probes them (sift_v6_join_seed_dims, agg/join/pairs.h).
+ * agg/join/seed.c - the Ext of the scan of a join of the fact table, its dimensions and their keys as the pipe probes them (sift_agg_join_seed_dims, agg/join/pairs.h).
  */
 #include "postgres.h"
 
@@ -41,7 +41,7 @@ rel_outputs(const RelOptInfo *rel, const Var *v)
 {
 	foreach_ptr(Node, n, rel->reltarget->exprs)
 	{
-		const Var  *out = sift_v6_plain_var(n);
+		const Var  *out = sift_agg_plain_var(n);
 
 		if (out != NULL && out->varattno == v->varattno && out->varno == v->varno)
 			return true;
@@ -63,19 +63,19 @@ probe_col(AggPlan *p, const SiftAggJoinShape *sh, const Var *v, int dim, SiftAgg
 	bool		ok;
 
 	if (v->varno == p->rel->relid)
-		ok = sift_v6_plan_read_column(p, (const Expr *) v, false, out);
+		ok = sift_agg_plan_read_column(p, (const Expr *) v, false, out);
 	else if (p->elem_rel != NULL && v->varno == p->elem_rel->relid)
-		ok = sift_v6_unnest_column(p, (const Expr *) v, out);
+		ok = sift_agg_unnest_column(p, (const Expr *) v, out);
 	else
-		ok = sift_v6_star_column(p, (const Expr *) v, out) && (out->src != SAGG_SRC_DIM || payload_before(sh, out->dim, dim));
-	return ok && sift_v6_key_type_ok(out->typid);
+		ok = sift_agg_star_column(p, (const Expr *) v, out) && (out->src != SAGG_SRC_DIM || payload_before(sh, out->dim, dim));
+	return ok && sift_agg_key_type_ok(out->typid);
 }
 
 /* a key probed by an expression: the expression over the virtual attributes of the columns of the pairs, each one a column the join can give before the dimension is probed */
 static bool
 seed_key_expr(AggPlan *p, const SiftAggJoinShape *sh, int dim, const Node *probe, SiftAggXDim *xd, int k)
 {
-	Node	   *e = sift_v6_pair_expr(p, (Node *) probe);
+	Node	   *e = sift_agg_pair_expr(p, (Node *) probe);
 
 	if (e == NULL)
 		return false;
@@ -83,7 +83,7 @@ seed_key_expr(AggPlan *p, const SiftAggJoinShape *sh, int dim, const Node *probe
 	{
 		const SiftAggCol *col = &p->xseed->rcol[v->varattno - 1];
 
-		if (col->src == SAGG_SRC_DIM ? !payload_before(sh, col->dim, dim) : sift_v6_class(col->typid) == SAGG_C_NONE)
+		if (col->src == SAGG_SRC_DIM ? !payload_before(sh, col->dim, dim) : sift_agg_class(col->typid) == SAGG_C_NONE)
 			return false;
 	}
 	p->xseed->kexpr = lappend(p->xseed->kexpr, e);
@@ -93,33 +93,33 @@ seed_key_expr(AggPlan *p, const SiftAggJoinShape *sh, int dim, const Node *probe
 }
 
 bool
-sift_v6_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraData *extra)
+sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraData *extra)
 {
 	SiftAggExt  *x;
 
 	if (sh->series != NULL)
 	{
-		if (!sift_v6_series_seed(p, sh->elem, sh->series, sh->elem_left))
+		if (!sift_agg_series_seed(p, sh->elem, sh->series, sh->elem_left))
 			return false;
 		x = p->xseed;
 	}
 	else if (sh->elem != NULL)
 	{
-		if (!sift_v6_unnest_seed(p, sh->elem, &sh->rte, sh->elem_left))
+		if (!sift_agg_unnest_seed(p, sh->elem, &sh->rte, sh->elem_left))
 			return false;
 		if (extra != NULL)
-			sift_v6_unnest_tests_beside(p, &sh->rte, p->out, extra, sh->splits);
+			sift_agg_unnest_tests_beside(p, &sh->rte, p->out, extra, sh->splits);
 		x = p->xseed;
 		x->elem.semi = sh->semi;
 	}
-	else if (extra != NULL && sh->splits != NIL && !sift_v6_unnest_tests_seed(p, extra, sh->splits))
+	else if (extra != NULL && sh->splits != NIL && !sift_agg_unnest_tests_seed(p, extra, sh->splits))
 		return false;
 	else
 	{
 		if (extra != NULL && sh->splits == NIL)
-			sift_v6_unnest_exists_seed(p, extra);
+			sift_agg_unnest_exists_seed(p, extra);
 		if ((x = p->xseed) == NULL)
-			p->xseed = x = sift_v6_ext_new();
+			p->xseed = x = sift_agg_ext_new();
 	}
 	p->spec.ext = x;
 	for (int d = 0; d < sh->nd; d++)
@@ -135,7 +135,7 @@ sift_v6_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraDat
 		{
 			SiftAggCol	col;
 
-			if (!(sift_star_period(jd->mode) ? jd->rel->rows <= SIFT_STAR_RANGE_MAX : sift_v6_key_type_ok(jd->key[k]->vartype)) || (jd->kexpr[k] == NULL && !rel_outputs(jd->rel, jd->key[k])))
+			if (!(sift_star_period(jd->mode) ? jd->rel->rows <= SIFT_STAR_RANGE_MAX : sift_agg_key_type_ok(jd->key[k]->vartype)) || (jd->kexpr[k] == NULL && !rel_outputs(jd->rel, jd->key[k])))
 				return false;
 			if (!IsA(jd->probe[k], Var))
 			{

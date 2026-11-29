@@ -45,7 +45,7 @@ char	   *sift_gpu_device = NULL;
 int			sift_gpu_cache_mb = GPU_CACHE_MB_DEFAULT;
 
 void
-sift_gpu_v6_init_gucs(void)
+sift_gpu_agg_init_gucs(void)
 {
 	DefineCustomEnumVariable("sift.gpu", "Runs aggregates and top-N scans on a Vulkan device: off, auto (when it is cheaper) or on.", "A build without Vulkan (make VULKAN=1) runs on the CPU.",
 							 &sift_gpu_mode, SIFT_GPU_OFF, gpu_mode_options, PGC_SUSET, 0, NULL, NULL, NULL);
@@ -93,7 +93,7 @@ typedef struct Exec
 	uint8	   *resident;
 } Exec;
 
-/* MEM[MEM-VK-11]: gpu_v6 decline path (sift_gpu_f2_free gives the whole plan back before the CPU scan runs: nothing of the plan stays in the query's context) */
+/* MEM[MEM-VK-11]: GPU aggregation decline path (sift_gpu_f2_free gives the whole plan back before the CPU scan runs: nothing of the plan stays in the query's context) */
 static bool pg_attribute_printf(2, 3)
 decline(SiftGpuRun *run, const char *fmt,...)
 {
@@ -634,7 +634,7 @@ fold_group(const Exec *x, SiftAggGroup *g, const int64 *key, uint64 nulls, const
 
 		in[a] = m >= 0 ? acc_in(x->job.agg[m].kind, w + 3 * m) : (SiftAggAccIn) {.v0 = (uint64) distinct};
 	}
-	sift_v6_group_fold_rec(g, key, sift_gpu_key_strings(x->q, x->plan, x->units, x->unit, x->job.nkeys, x->em->key_slot, key, nulls, str), nulls, in);
+	sift_agg_group_fold_rec(g, key, sift_gpu_key_strings(x->q, x->plan, x->units, x->unit, x->job.nkeys, x->em->key_slot, key, nulls, str), nulls, in);
 }
 
 static int64
@@ -687,7 +687,7 @@ typedef struct AggTake
 static SiftAggGroup *
 take_group_set(Exec *x, AggTake *t)
 {
-	return t->g != NULL ? t->g : (t->g = sift_v6_group_new(x->q->spec, t->cx, t->desc));
+	return t->g != NULL ? t->g : (t->g = sift_agg_group_new(x->q->spec, t->cx, t->desc));
 }
 
 static void
@@ -788,7 +788,7 @@ drive(Exec *x, const char *translated, const char *(*run) (Exec *, void *), void
 }
 
 SiftAggGroup *
-sift_gpu_v6_agg(const SiftGpuQuery *q, MemoryContext gcx, TupleDesc desc, SiftGpuRun **runp)
+sift_gpu_agg(const SiftGpuQuery *q, MemoryContext gcx, TupleDesc desc, SiftGpuRun **runp)
 {
 	MemoryContext old = MemoryContextSwitchTo(gcx);
 	Exec		x;
@@ -800,11 +800,11 @@ sift_gpu_v6_agg(const SiftGpuQuery *q, MemoryContext gcx, TupleDesc desc, SiftGp
 		if (!drive(&x, sift_gpu_emit_agg(x.em, q, &x.job), run_units, &t))
 		{
 			if (t.g != NULL)
-				sift_v6_group_free(t.g);
+				sift_agg_group_free(t.g);
 			t.g = NULL;
 		}
 		else if (t.g == NULL)
-			t.g = sift_v6_group_new(q->spec, gcx, desc);
+			t.g = sift_agg_group_new(q->spec, gcx, desc);
 	}
 	MemoryContextSwitchTo(old);
 	return t.g;
@@ -873,7 +873,7 @@ run_cands(Exec *x, void *arg)
 }
 
 bool
-sift_gpu_v6_topn(const SiftGpuQuery *q, uint32 k, bool desc, bool nulls_first, bool prunable, MemoryContext cx, SiftGpuRun **runp, SiftGpuCand **cand, uint32 *ncand)
+sift_gpu_agg_topn(const SiftGpuQuery *q, uint32 k, bool desc, bool nulls_first, bool prunable, MemoryContext cx, SiftGpuRun **runp, SiftGpuCand **cand, uint32 *ncand)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	Exec		x;
@@ -903,7 +903,7 @@ sift_gpu_v6_topn(const SiftGpuQuery *q, uint32 k, bool desc, bool nulls_first, b
 }
 
 bool
-sift_gpu_v6_covers(const SiftGpuRun *run, uint64 part_gen)
+sift_gpu_agg_covers(const SiftGpuRun *run, uint64 part_gen)
 {
 	return run != NULL && run->used && run->plan != NULL && run->plan->ops->covers(run->plan, part_gen);
 }
@@ -915,7 +915,7 @@ kernel_name(SiftVkMode m)
 }
 
 void
-sift_gpu_v6_explain(const SiftGpuRun *run, ExplainState *es)
+sift_gpu_agg_explain(const SiftGpuRun *run, ExplainState *es)
 {
 	if (run == NULL || (!run->used && run->why[0] == '\0'))
 		return;
@@ -935,7 +935,7 @@ sift_gpu_v6_explain(const SiftGpuRun *run, ExplainState *es)
 }
 
 void
-sift_gpu_v6_end(SiftGpuRun *run)
+sift_gpu_agg_end(SiftGpuRun *run)
 {
 	if (run == NULL || run->plan == NULL)
 		return;

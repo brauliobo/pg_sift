@@ -61,7 +61,7 @@ sift_test_agg_explain(PG_FUNCTION_ARGS)
 	}
 	es->indent = 1;
 	ExplainBeginOutput(es);
-	sift_agg_explain_v6(es, &st, "avx512", workers, workers);
+	sift_agg_explain(es, &st, "avx512", workers, workers);
 	ExplainEndOutput(es);
 	PG_RETURN_TEXT_P(cstring_to_text(es->str->data));
 }

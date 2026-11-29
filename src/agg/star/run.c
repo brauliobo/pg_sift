@@ -35,11 +35,11 @@ struct SiftAggStarRun
 	SiftAggFoundFact fact;		/* the fact scan whose found flags may answer a dimension (ops NULL: none) */
 	SiftAggFound *found[SIFT_STAR_MAX_DIMS];
 	SiftAggFoundStats fstats;
-	SiftDimTry *dc[SIFT_STAR_MAX_DIMS];	/* what the pass may keep of the dimension (v6_dim_cache.h) */
+	SiftDimTry *dc[SIFT_STAR_MAX_DIMS];	/* what the pass may keep of the dimension (agg/dim_cache.h) */
 	bool		kept[SIFT_STAR_MAX_DIMS];	/* the table is an entry of the cache: pinned until the tables are freed, not freed with them */
 	uint32		hits;			/* the dimensions read from the cache, and those read from the plan to be kept */
 	uint32		built;
-	bool		shared[SIFT_STAR_MAX_DIMS];	/* the table is the statement's, shared with the other nodes that join the same relation (v6_join_lookup.h): not this node's to free */
+	bool		shared[SIFT_STAR_MAX_DIMS];	/* the table is the statement's, shared with the other nodes that join the same relation (agg/join/lookup.h): not this node's to free */
 	uint32		nshared;		/* the tables another node had read */
 	uint32		nparts[SIFT_STAR_MAX_DIMS];
 	uint32		part[SIFT_STAR_MAX_DIMS];
@@ -50,7 +50,7 @@ struct SiftAggStarRun
 	bool		dirty[SIFT_STAR_MAX_DIMS];	/* the part or chunk of the pass is not the one the table holds */
 	uint32		passes;
 	uint32		nulls;			/* the rows of a NULL key the read of a dimension in hand passed over (take_row) */
-	uint32		key_filters;	/* the columns of the fact table the keys of a dimension filtered in its last scan (sift_v6_star_scan_keys) */
+	uint32		key_filters;	/* the columns of the fact table the keys of a dimension filtered in its last scan (sift_agg_star_scan_keys) */
 	uint32		scans_left;		/* the scans of the fact table the pass still has to read */
 	uint64		budget;
 	uint64		bytes;
@@ -61,7 +61,7 @@ struct SiftAggStarRun
 };
 
 uint64
-sift_v6_star_budget(int ndims)
+sift_agg_star_budget(int ndims)
 {
 	return Min(Max((uint64) get_hash_memory_limit() / 2 / Max(ndims, 1), 4096), MaxAllocSize);
 }
@@ -69,25 +69,25 @@ sift_v6_star_budget(int ndims)
 static uint64
 star_budget(const SiftAggExt *x)
 {
-	return sift_v6_star_budget(x->ndims);
+	return sift_agg_star_budget(x->ndims);
 }
 
 SiftAggStarRun *
-sift_v6_star_begin(const SiftAggExt *x, PlanState *const *children, MemoryContext cx)
+sift_agg_star_begin(const SiftAggExt *x, PlanState *const *children, MemoryContext cx)
 {
 	SiftAggStarRun *r = MemoryContextAllocZero(cx, sizeof(SiftAggStarRun));
 
 	r->x = x;
 	r->qcx = cx;
-	r->cx = sift_mem_allocset_create(cx, "sift agg v6 star dimensions");
-	r->rowcx = sift_mem_allocset_create(cx, "sift agg v6 star row");
+	r->cx = sift_mem_allocset_create(cx, "sift agg star dimensions");
+	r->rowcx = sift_mem_allocset_create(cx, "sift agg star row");
 	sift_mem_init(&r->mt, "agg_lookup", r->cx, false, SIFT_BUDGET_HASH_MEM, 1, 2);
 	r->budget = star_budget(x);
 	r->passes = 1;
 	for (int d = 0; d < x->ndims; d++)
 	{
 		r->ps[d] = children[d];
-		r->leaves[d] = sift_v6_dim_leaves(children[d], cx);
+		r->leaves[d] = sift_agg_dim_leaves(children[d], cx);
 		r->nparts[d] = r->nchunks[d] = 1;
 	}
 	return r;
@@ -96,9 +96,9 @@ sift_v6_star_begin(const SiftAggExt *x, PlanState *const *children, MemoryContex
 static SiftStarCls
 cls_of_type(Oid typid)
 {
-	if (!sift_v6_type_native(typid))
+	if (!sift_agg_type_native(typid))
 		return get_typbyval(typid) ? SSC_INT : SSC_STR;
-	switch (sift_v6_class(typid))
+	switch (sift_agg_class(typid))
 	{
 		case SAGG_C_F64:
 			return SSC_F64;
@@ -207,7 +207,7 @@ int_width(Oid typid)
 static StarCell
 cell_of(SiftStarCls cls, Oid typid)
 {
-	const bool	native = sift_v6_type_native(typid);
+	const bool	native = sift_agg_type_native(typid);
 
 	return (StarCell) {.cls = cls,.typid = typid,.native = native,.typlen = native ? 0 : get_typlen(typid)};
 }
@@ -299,7 +299,7 @@ static TupleTableSlot *
 next_row(SiftAggStarRun *r, int d)
 {
 	MemoryContext old = MemoryContextSwitchTo(r->qcx);
-	TupleTableSlot *slot = r->leaves[d] != NULL ? sift_v6_dim_leaves_next(r->leaves[d]) : ExecProcNode(r->ps[d]);
+	TupleTableSlot *slot = r->leaves[d] != NULL ? sift_agg_dim_leaves_next(r->leaves[d]) : ExecProcNode(r->ps[d]);
 
 	MemoryContextSwitchTo(old);
 	return slot;
@@ -309,7 +309,7 @@ static void
 rewind_dim(SiftAggStarRun *r, int d)
 {
 	if (r->read[d] && r->leaves[d] != NULL)
-		sift_v6_dim_leaves_close(r->leaves[d]);
+		sift_agg_dim_leaves_close(r->leaves[d]);
 	else if (r->read[d])
 	{
 		MemoryContext old = MemoryContextSwitchTo(r->qcx);
@@ -507,7 +507,7 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 	free_dim(r, d);
 	r->dc[d] = NULL;
 	if (pass == 0 && r->fact.ops != NULL)
-		r->found[d] = sift_v6_found_open(&r->fact, r->x, d, r->ps[d], r->cx, &r->fstats);
+		r->found[d] = sift_agg_found_open(&r->fact, r->x, d, r->ps[d], r->cx, &r->fstats);
 	if (r->found[d] != NULL)
 	{
 		r->dirty[d] = false;
@@ -535,7 +535,7 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 		if (!keep && pass == 0 && r->nparts[d] == 1)
 		{
 			shape_of(r->x, d, r->budget, &sh);
-			share = sift_v6_shared_dim_open(r->ps[d], &r->x->dim[d], &sh, &r->dim[d], &hit);
+			share = sift_agg_shared_dim_open(r->ps[d], &r->x->dim[d], &sh, &r->dim[d], &hit);
 		}
 		if (hit)
 		{
@@ -546,7 +546,7 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 		if (keep)
 			MemoryContextSwitchTo(sift_dimcache_read_cx(r->dc[d]));
 		else if (share != NULL)
-			MemoryContextSwitchTo(sift_v6_shared_dim_cx(share));
+			MemoryContextSwitchTo(sift_agg_shared_dim_cx(share));
 		fits = read_dim(r, d, r->nparts[d], r->part[d], chunk_from(r, d), chunk_to(r, d), r->budget);
 		MemoryContextSwitchTo(r->cx);
 		small = fits && (r->nparts[d] == 1 || r->dim[d].bytes <= r->budget / 2);
@@ -557,7 +557,7 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 			whole = false;
 			sift_star_dim_free(&r->dim[d]);
 			if (share != NULL)
-				sift_v6_shared_dim_abort(share);
+				sift_agg_shared_dim_abort(share);
 			share = NULL;
 			if (!keys_pass(r, d))
 			{
@@ -576,14 +576,14 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 		}
 		else if (settled && share != NULL)
 		{
-			sift_v6_shared_dim_publish(share, &r->dim[d]);
+			sift_agg_shared_dim_publish(share, &r->dim[d]);
 			r->shared[d] = true;
 		}
 		if (settled)
 			continue;
 		sift_star_dim_free(&r->dim[d]);
 		if (share != NULL)
-			sift_v6_shared_dim_abort(share);
+			sift_agg_shared_dim_abort(share);
 		r->nparts[d] *= 2;
 		r->part[d] = 0;
 	} while (!settled);
@@ -607,7 +607,7 @@ str_bytes(const SiftStarShape *sh, double width)
 }
 
 double
-sift_v6_star_dim_bytes(SiftAggJoinMode mode, Oid ktype, const Oid *ptypes, int npay, double rows, double width, double span, uint64 budget)
+sift_agg_star_dim_bytes(SiftAggJoinMode mode, Oid ktype, const Oid *ptypes, int npay, double rows, double width, double span, uint64 budget)
 {
 	SiftStarShape sh = {.mode = mode,.nkeys = 1,.npay = npay,.budget = budget,.lo_inc = true};
 
@@ -621,7 +621,7 @@ sift_v6_star_dim_bytes(SiftAggJoinMode mode, Oid ktype, const Oid *ptypes, int n
 }
 
 double
-sift_v6_star_reads(const SiftAggExt *x, int d, double rows, double width, double *passes)
+sift_agg_star_reads(const SiftAggExt *x, int d, double rows, double width, double *passes)
 {
 	const uint64 budget = star_budget(x);
 	SiftStarShape sh;
@@ -686,29 +686,29 @@ next_pass(SiftAggStarRun *r)
 }
 
 void
-sift_v6_star_fact(SiftAggStarRun *r, const SiftAggSpec *spec, const SiftAggFoundFact *fact)
+sift_agg_star_fact(SiftAggStarRun *r, const SiftAggSpec *spec, const SiftAggFoundFact *fact)
 {
-	if (sift_v6_found_serves(spec, fact))
+	if (sift_agg_found_serves(spec, fact))
 		r->fact = *fact;
 }
 
 bool
-sift_v6_star_found_col(const SiftAggStarRun *r, int d, SiftAggCol *col)
+sift_agg_star_found_col(const SiftAggStarRun *r, int d, SiftAggCol *col)
 {
 	if (r->found[d] == NULL)
 		return false;
-	*col = sift_v6_found_col(r->found[d]);
+	*col = sift_agg_found_col(r->found[d]);
 	return true;
 }
 
 const SiftAggFoundStats *
-sift_v6_star_found_stats(const SiftAggStarRun *r)
+sift_agg_star_found_stats(const SiftAggStarRun *r)
 {
 	return &r->fstats;
 }
 
 bool
-sift_v6_star_joins_none(const SiftAggStarRun *r)
+sift_agg_star_joins_none(const SiftAggStarRun *r)
 {
 	for (int d = 0; d < r->x->ndims && !sift_star_preserves_dim(r->x->dim[d].mode); d++)
 		if (r->found[d] == NULL && r->dim[d].nrows == 0 &&
@@ -718,7 +718,7 @@ sift_v6_star_joins_none(const SiftAggStarRun *r)
 }
 
 SiftStarOpen
-sift_v6_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
+sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 {
 	bool		preserves = false;
 
@@ -743,14 +743,14 @@ sift_v6_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 	for (int d = 0; d < r->x->ndims; d++)
 		if (r->found[d] == NULL && r->dim[d].nrows == 0 && (((r->x->dim[d].mode == SAGG_J_RIGHT_EQUI || sift_star_only_marks(r->x->dim[d].mode)) && !streams_nulls(r, d)) || r->x->dim[d].mode == SAGG_J_RANGE_RIGHT))
 			return SSO_EMPTY;
-	return !preserves && sift_v6_star_joins_none(r) ? SSO_EMPTY : SSO_SCAN;
+	return !preserves && sift_agg_star_joins_none(r) ? SSO_EMPTY : SSO_SCAN;
 }
 
 /* The rows of a NULL key of preserved dimension d, read from its plan in tables of a budget each, come out as rows no fact row matched */
 static void
 stream_nulls(SiftAggStarRun *r, int d, SiftAggPipe *p)
 {
-	MemoryContext cx = sift_mem_allocset_create(r->cx, "sift agg v6 star NULL keys");
+	MemoryContext cx = sift_mem_allocset_create(r->cx, "sift agg star NULL keys");
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	StarRead	rd;
 	SiftStarDim batch;
@@ -767,7 +767,7 @@ stream_nulls(SiftAggStarRun *r, int d, SiftAggPipe *p)
 			continue;
 		sift_star_dim_finish(&batch);
 		MemoryContextSwitchTo(old);
-		sift_v6_pipe_unmatched(p, d, &batch);
+		sift_agg_pipe_unmatched(p, d, &batch);
 		MemoryContextSwitchTo(cx);
 		MemoryContextReset(cx);
 		sift_star_dim_init(&batch, &rd.shape);
@@ -780,18 +780,18 @@ stream_nulls(SiftAggStarRun *r, int d, SiftAggPipe *p)
 }
 
 void
-sift_v6_star_scan_end(SiftAggStarRun *r, SiftAggPipe *p)
+sift_agg_star_scan_end(SiftAggStarRun *r, SiftAggPipe *p)
 {
 	if (--r->scans_left > 0)
 		return;
 	for (int d = 0; d < r->x->ndims; d++)
 		if (streams_nulls(r, d))
 			stream_nulls(r, d, p);
-	sift_v6_pipe_finish(p);
+	sift_agg_pipe_finish(p);
 }
 
 void
-sift_v6_star_attach(const SiftAggStarRun *r, SiftAggPipe *p)
+sift_agg_star_attach(const SiftAggStarRun *r, SiftAggPipe *p)
 {
 	for (int d = 0; d < r->x->ndims; d++)
 	{
@@ -803,7 +803,7 @@ sift_v6_star_attach(const SiftAggStarRun *r, SiftAggPipe *p)
 }
 
 bool
-sift_v6_star_one_pass(const SiftAggStarRun *r)
+sift_agg_star_one_pass(const SiftAggStarRun *r)
 {
 	for (int d = 0; d < r->x->ndims; d++)
 		if (r->nparts[d] > 1 || r->nchunks[d] > 1 || streams_nulls(r, d))
@@ -815,11 +815,11 @@ sift_v6_star_one_pass(const SiftAggStarRun *r)
 static uint64
 dim_flat_bytes(const SiftAggStarRun *r, int d)
 {
-	return r->found[d] != NULL ? sift_v6_found_flat_bytes(r->found[d]) : sift_star_dim_flat_bytes(&r->dim[d]);
+	return r->found[d] != NULL ? sift_agg_found_flat_bytes(r->found[d]) : sift_star_dim_flat_bytes(&r->dim[d]);
 }
 
 uint64
-sift_v6_star_flat_bytes(const SiftAggStarRun *r)
+sift_agg_star_flat_bytes(const SiftAggStarRun *r)
 {
 	uint64		bytes = MAXALIGN(2 * r->x->ndims * sizeof(uint64));
 
@@ -829,7 +829,7 @@ sift_v6_star_flat_bytes(const SiftAggStarRun *r)
 }
 
 uint64
-sift_v6_star_flat_write(const SiftAggStarRun *r, char *dst)
+sift_agg_star_flat_write(const SiftAggStarRun *r, char *dst)
 {
 	uint64	   *off = (uint64 *) dst;
 	uint64		at = MAXALIGN(2 * r->x->ndims * sizeof(uint64)),
@@ -840,7 +840,7 @@ sift_v6_star_flat_write(const SiftAggStarRun *r, char *dst)
 		off[2 * d] = at;
 		off[2 * d + 1] = r->found[d] != NULL;
 		if (r->found[d] != NULL)
-			sift_v6_found_flat_write(r->found[d], dst + at);
+			sift_agg_found_flat_write(r->found[d], dst + at);
 		else
 			sift_star_dim_flat_write(&r->dim[d], dst + at);
 		at += dim_flat_bytes(r, d);
@@ -850,14 +850,14 @@ sift_v6_star_flat_write(const SiftAggStarRun *r, char *dst)
 }
 
 void
-sift_v6_star_map(SiftAggStarRun *r, const char *src)
+sift_agg_star_map(SiftAggStarRun *r, const char *src)
 {
 	const uint64 *off = (const uint64 *) src;
 
 	for (int d = 0; d < r->x->ndims; d++)
 	{
 		free_dim(r, d);
-		r->found[d] = off[2 * d + 1] ? sift_v6_found_flat_map(src + off[2 * d], r->cx) : NULL;
+		r->found[d] = off[2 * d + 1] ? sift_agg_found_flat_map(src + off[2 * d], r->cx) : NULL;
 		if (r->found[d] == NULL)
 			sift_star_dim_flat_map(&r->dim[d], src + off[2 * d]);
 		r->have[d] = r->shared[d] = r->found[d] == NULL;
@@ -869,41 +869,41 @@ sift_v6_star_map(SiftAggStarRun *r, const char *src)
 }
 
 uint32
-sift_v6_star_passes(const SiftAggStarRun *r)
+sift_agg_star_passes(const SiftAggStarRun *r)
 {
 	return r->passes;
 }
 
 uint32
-sift_v6_star_shared(const SiftAggStarRun *r)
+sift_agg_star_shared(const SiftAggStarRun *r)
 {
 	return r->nshared;
 }
 
 uint32
-sift_v6_star_key_filters(const SiftAggStarRun *r)
+sift_agg_star_key_filters(const SiftAggStarRun *r)
 {
 	return r->key_filters;
 }
 
 uint64
-sift_v6_star_leaf_reads(const SiftAggStarRun *r)
+sift_agg_star_leaf_reads(const SiftAggStarRun *r)
 {
 	uint64		n = 0;
 
 	for (int d = 0; d < r->x->ndims; d++)
-		n += r->leaves[d] != NULL ? sift_v6_dim_leaves_reads(r->leaves[d]) : 0;
+		n += r->leaves[d] != NULL ? sift_agg_dim_leaves_reads(r->leaves[d]) : 0;
 	return n;
 }
 
 uint64
-sift_v6_star_bytes(const SiftAggStarRun *r)
+sift_agg_star_bytes(const SiftAggStarRun *r)
 {
 	return r->bytes;
 }
 
 bool
-sift_v6_star_cache(const SiftAggStarRun *r, uint32 *hits, uint32 *built)
+sift_agg_star_cache(const SiftAggStarRun *r, uint32 *hits, uint32 *built)
 {
 	*hits = r->hits;
 	*built = r->built;
@@ -921,7 +921,7 @@ filters_fact(const SiftAggStarRun *r, int d)
 }
 
 int
-sift_v6_star_elem_pushes(const SiftAggStarRun *r, int *elem, const SiftStarDim **dim, int *key, SiftStarPush *push)
+sift_agg_star_elem_pushes(const SiftAggStarRun *r, int *elem, const SiftStarDim **dim, int *key, SiftStarPush *push)
 {
 	int			n = 0;
 
@@ -937,13 +937,13 @@ sift_v6_star_elem_pushes(const SiftAggStarRun *r, int *elem, const SiftStarDim *
 }
 
 void
-sift_v6_star_add_key_filters(SiftAggStarRun *r, uint32 columns)
+sift_agg_star_add_key_filters(SiftAggStarRun *r, uint32 columns)
 {
 	r->key_filters += columns;
 }
 
 ScanKey
-sift_v6_star_scan_keys(SiftAggStarRun *r, Relation index, ScanKey keys, int nkeys, uint32 in_max, int *n)
+sift_agg_star_scan_keys(SiftAggStarRun *r, Relation index, ScanKey keys, int nkeys, uint32 in_max, int *n)
 {
 	ScanKey		out = palloc(((Size) nkeys + 3 * SIFT_STAR_MAX_KEYS * r->x->ndims) * sizeof(ScanKeyData));
 	Bitmapset  *filtered = NULL;
@@ -956,7 +956,7 @@ sift_v6_star_scan_keys(SiftAggStarRun *r, Relation index, ScanKey keys, int nkey
 		const SiftAggXDim *xd = &r->x->dim[d];
 
 		for (int k = 0; filters_fact(r, d) && k < xd->nkeys; k++)
-			if (xd->fsrc[k] == SAGG_SRC_ATTR && xd->kx[k] == 0 && sift_v6_star_push_keys(xd, &r->dim[d], k, index, in_max, out, n))
+			if (xd->fsrc[k] == SAGG_SRC_ATTR && xd->kx[k] == 0 && sift_agg_star_push_keys(xd, &r->dim[d], k, index, in_max, out, n))
 				filtered = bms_add_member(filtered, xd->fatt[k]);
 	}
 	r->key_filters = (uint32) bms_num_members(filtered);
@@ -964,12 +964,12 @@ sift_v6_star_scan_keys(SiftAggStarRun *r, Relation index, ScanKey keys, int nkey
 }
 
 void
-sift_v6_star_close(SiftAggStarRun *r)
+sift_agg_star_close(SiftAggStarRun *r)
 {
 	for (int d = 0; d < r->x->ndims; d++)
 	{
 		if (r->leaves[d] != NULL)
-			sift_v6_dim_leaves_close(r->leaves[d]);
+			sift_agg_dim_leaves_close(r->leaves[d]);
 		free_dim(r, d);
 		r->dc[d] = NULL;
 		r->found[d] = NULL;

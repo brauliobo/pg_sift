@@ -70,7 +70,7 @@ path_text(const char *name, const List *path)
 static int
 path_leaf(const Lower *l, const List *path)
 {
-	const SiftColSchema *sch = sift_v6_rel_leaves(l->rel);
+	const SiftColSchema *sch = sift_agg_rel_leaves(l->rel);
 
 	for (int c = 0; c < sch->ncols; c++)
 	{
@@ -122,7 +122,7 @@ static bool
 lower_scalar(Lower *l, const List *path, const JsonbValue *v)
 {
 	const int	leaf = path_leaf(l, path);
-	const SiftColDef *d = leaf >= 0 ? &sift_v6_rel_leaves(l->rel)->cols[leaf] : NULL;
+	const SiftColDef *d = leaf >= 0 ? &sift_agg_rel_leaves(l->rel)->cols[leaf] : NULL;
 	const bool	text_leaf = d != NULL && (d->store == SIFT_COLS_STR || (d->store == SIFT_COLS_INT && d->type == SIFT_COLT_BOOL));
 	int64		iv;
 
@@ -176,9 +176,9 @@ lower_object(Lower *l, const List *path, JsonbContainer *obj)
 static bool
 doc_path(Lower *l, const Expr *e, List **path)
 {
-	const Var  *doc = sift_v6_doc_chain(e, path);
+	const Var  *doc = sift_agg_doc_chain(e, path);
 
-	return doc != NULL && sift_v6_json_doc_att(l->rel, (const Expr *) doc, &l->att);
+	return doc != NULL && sift_agg_json_doc_att(l->rel, (const Expr *) doc, &l->att);
 }
 
 /* lhs @> rhs, lhs being the document or a path below it, rhs a constant object */
@@ -232,7 +232,7 @@ lower_positive(Lower *l, const Expr *clause)
 static Expr *
 doc_present(const Lower *l, const Var *doc)
 {
-	const SiftColSchema *sch = sift_v6_rel_leaves(l->rel);
+	const SiftColSchema *sch = sift_agg_rel_leaves(l->rel);
 
 	for (int c = 0; c < sch->ncols; c++)
 		if (sch->cols[c].attno == l->att && sift_col_def_is_present(&sch->cols[c]))
@@ -297,17 +297,17 @@ lower_clause(Lower *l, const Expr *clause)
 }
 
 List *
-sift_v6_contains_quals(const SiftAggRel *rel, const Expr *clause)
+sift_agg_contains_quals(const SiftAggRel *rel, const Expr *clause)
 {
 	Lower		l = {.rel = rel};
 
-	if (sift_v6_rel_leaves(rel) == NULL || !sift_v6_values_exact(rel) || !rel->ops->jsonb->exact_values)
+	if (sift_agg_rel_leaves(rel) == NULL || !sift_agg_values_exact(rel) || !rel->ops->jsonb->exact_values)
 		return NIL;
 	return lower_clause(&l, clause) ? l.tests : NIL;
 }
 
 Node *
-sift_v6_null_test_folded(const SiftAggRel *rel, const Node *n)
+sift_agg_null_test_folded(const SiftAggRel *rel, const Node *n)
 {
 	const NullTest *nt = IsA(n, NullTest) ? (const NullTest *) n : NULL;
 	const BooleanTest *bt = IsA(n, BooleanTest) ? (const BooleanTest *) n : NULL;
@@ -327,7 +327,7 @@ sift_v6_null_test_folded(const SiftAggRel *rel, const Node *n)
 }
 
 bool
-sift_v6_json_payload_member(const char *payload, uint32 len, const List *keys, MemoryContext cx, const char **out, uint32 *outlen)
+sift_agg_json_payload_member(const char *payload, uint32 len, const List *keys, MemoryContext cx, const char **out, uint32 *outlen)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	Jsonb	   *jb = memcpy(palloc(len), payload, len);

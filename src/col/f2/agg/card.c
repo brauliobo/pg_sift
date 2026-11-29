@@ -469,7 +469,7 @@ card_rel(Relation rel, bool is_table)
 }
 
 const SiftCardStatsView *
-sift_f2_v6_card_view(Oid relid, bool is_table)
+sift_f2_agg_card_view(Oid relid, bool is_table)
 {
 	Relation	rel = relation_open(relid, AccessShareLock);
 	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);

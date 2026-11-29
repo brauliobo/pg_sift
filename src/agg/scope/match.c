@@ -507,7 +507,7 @@ match_left(const Query *q, const SiftScopeLeg legs[2])
 }
 
 Query *
-sift_v6_match_two_paths(const Query *q, const SiftScopeLeg legs[2], bool once, const char **why)
+sift_agg_match_two_paths(const Query *q, const SiftScopeLeg legs[2], bool once, const char **why)
 {
 	*why = NULL;
 	return q->setOperations != NULL ? match_union(q, legs, once, why) : match_left(q, legs);
@@ -535,12 +535,12 @@ joined_by_member(const ScopePlan *p, AttrNumber fk)
 			continue;
 		foreach_node(EquivalenceMember, em, members)
 		{
-			const Var  *v = (const Var *) sift_v6_strip_relabel((Node *) em->em_expr);
+			const Var  *v = (const Var *) sift_agg_strip_relabel((Node *) em->em_expr);
 
 			if (!IsA(v, Var))
 				break;
 			has_fact |= v->varno == p->fact->relid && v->varattno == fk;
-			has_pairs |= sift_v6_scope_pairs_attno(p, v) == p->leg.member;
+			has_pairs |= sift_agg_scope_pairs_attno(p, v) == p->leg.member;
 		}
 		if (has_fact && has_pairs)
 			return true;
@@ -549,15 +549,15 @@ joined_by_member(const ScopePlan *p, AttrNumber fk)
 }
 
 bool
-sift_v6_plain_table(const RangeTblEntry *rte)
+sift_agg_plain_table(const RangeTblEntry *rte)
 {
 	return rte->rtekind == RTE_RELATION && rte->relkind == RELKIND_RELATION && !rte->inh && rte->tablesample == NULL && rte->securityQuals == NIL;
 }
 
 bool
-sift_v6_scope_plain_relation(PlannerInfo *root, RelOptInfo *rel)
+sift_agg_scope_plain_relation(PlannerInfo *root, RelOptInfo *rel)
 {
-	return rel != NULL && rel->reloptkind == RELOPT_BASEREL && sift_v6_plain_table(planner_rt_fetch(rel->relid, root)) && rel->lateral_relids == NULL && rel->joininfo == NIL;
+	return rel != NULL && rel->reloptkind == RELOPT_BASEREL && sift_agg_plain_table(planner_rt_fetch(rel->relid, root)) && rel->lateral_relids == NULL && rel->joininfo == NIL;
 }
 
 /* An output of a planned sub-select that the statement does not read: PostgreSQL computes NULL in its place */
@@ -573,7 +573,7 @@ single_table_query(const Query *q)
 {
 	if (q->commandType != CMD_SELECT || q->hasAggs || q->hasWindowFuncs || q->hasSubLinks || q->hasTargetSRFs || q->hasRowSecurity || q->groupClause != NIL || q->distinctClause != NIL ||
 		q->sortClause != NIL || q->limitCount != NULL || q->limitOffset != NULL || q->setOperations != NULL || q->cteList != NIL || q->rowMarks != NIL || q->havingQual != NULL ||
-		list_length(q->rtable) != 1 || list_length(q->jointree->fromlist) != 1 || !sift_v6_plain_table(linitial(q->rtable)) || !IsA(linitial(q->jointree->fromlist), RangeTblRef))
+		list_length(q->rtable) != 1 || list_length(q->jointree->fromlist) != 1 || !sift_agg_plain_table(linitial(q->rtable)) || !IsA(linitial(q->jointree->fromlist), RangeTblRef))
 		return false;
 	foreach_node(TargetEntry, te, q->targetList)
 		if (te->resjunk || !(IsA(te->expr, Var) ? ((Var *) te->expr)->varno == 1 : unread_output(te->expr)))
@@ -625,17 +625,17 @@ written_semi(Node *n, Index pairs_relid)
 /* The statement joins the two relations by one join, or by the semi join of IN or EXISTS: a member of the pairs of one key is there once, so a semi join keeps the rows an inner join does.
  * An outer or anti join is noted for the scope that matches the pairs to refuse */
 bool
-sift_v6_scope_pairs_joined(ScopePlan *p)
+sift_agg_scope_pairs_joined(ScopePlan *p)
 {
 	p->semi = p->root->join_info_list != NIL;
 	p->once = p->semi || written_semi((Node *) p->root->parse->jointree, p->pairs->relid);
-	p->outer = sift_v6_scope_outer_join(p->root);
+	p->outer = sift_agg_scope_outer_join(p->root);
 	return p->outer || !p->semi || semi_joins(p->root, p->pairs->relid);
 }
 
 /* The statement joins its two relations by an outer or an anti join (LEFT JOIN, NOT EXISTS): the scope that matches the pairs refuses it, and says so */
 bool
-sift_v6_scope_outer_join(const PlannerInfo *root)
+sift_agg_scope_outer_join(const PlannerInfo *root)
 {
 	const SpecialJoinInfo *sj = list_length(root->join_info_list) == 1 ? linitial(root->join_info_list) : NULL;
 
@@ -644,14 +644,14 @@ sift_v6_scope_outer_join(const PlannerInfo *root)
 
 /* A semi join names no key of the pairs and counts a member once: one key, or the keys of an array that the scan of their members reads once (the cubes of the keys add up) */
 bool
-sift_v6_scope_semi_ok(ScopePlan *p)
+sift_agg_scope_semi_ok(ScopePlan *p)
 {
-	return !p->semi || (sift_v6_scope_key_bound(p) && (!p->spec.key_array || p->spec.scan) && !p->spec.by_key);
+	return !p->semi || (sift_agg_scope_key_bound(p) && (!p->spec.key_array || p->spec.scan) && !p->spec.by_key);
 }
 
 /*
  * A security barrier view over the pairs relation without row-level security: the scope read evaluates no function of the statement over its rows, since its own conditions must be the
- * predicate of the pairs (sift_v6_scope_key_filter) and the statement may bind its key only
+ * predicate of the pairs (sift_agg_scope_key_filter) and the statement may bind its key only
  */
 static bool
 barrier_view_ok(PlannerInfo *root, const RelOptInfo *rel)
@@ -668,14 +668,14 @@ barrier_view_ok(PlannerInfo *root, const RelOptInfo *rel)
 }
 
 bool
-sift_v6_scope_pairs_ok(ScopePlan *p)
+sift_agg_scope_pairs_ok(ScopePlan *p)
 {
 	RelOptInfo *rel = p->pairs;
 
 	if (rel == NULL || rel->reloptkind != RELOPT_BASEREL || rel->lateral_relids != NULL ||
 		!(agg_rel_security_ok(p->root, rel) || barrier_view_ok(p->root, rel)))
 		return false;
-	if (sift_v6_plain_table(planner_rt_fetch(rel->relid, p->root)))
+	if (sift_agg_plain_table(planner_rt_fetch(rel->relid, p->root)))
 		return true;
 	p->pairs_query = pairs_subquery(p->root, rel);
 	if (p->pairs_query != NULL && !single_table_query(p->pairs_query))
@@ -713,7 +713,7 @@ refuse_form(ScopePlan *p, const SiftScopeLeg *legs, int nlegs)
 	else if (only != NULL && only->rtekind == RTE_RELATION && only->relid == rel && ((only->inh && has_subclass(rel)) || only->tablesample != NULL))
 		p->why = "the view over the scope relation reads its child tables or a sample of it: their rows are rows of the join, not pairs";
 	else if (p->pairs_raw != NULL && reads_rel_walker((Node *) p->pairs_raw, &rel))
-		p->why = sift_v6_scope_why_subselect;
+		p->why = sift_agg_scope_why_subselect;
 }
 
 /* The output column of a UNION of the two paths that is the scope key (0: none) */
@@ -737,7 +737,7 @@ union_condition_why(const ScopePlan *p, const Query *written, const SiftScopeLeg
 
 	foreach_ptr(Node, c, quals_of(p->root->parse->jointree->quals))
 		if (bms_equal(pull_varnos(p->root, c), bms_make_singleton(p->pairs->relid)) && !key_clause(c, p->pairs->relid, key, &k))
-			return psprintf("the union of the two paths of the scope has another condition: %s", sift_v6_deparse_planning(p->root, c, true));
+			return psprintf("the union of the two paths of the scope has another condition: %s", sift_agg_deparse_planning(p->root, c, true));
 	return NULL;
 }
 
@@ -748,10 +748,10 @@ match_planned(ScopePlan *p, const SiftScopeLeg legs[2])
 	const Query *written = planner_rt_fetch(p->pairs->relid, p->root)->subquery;
 	const char *why,
 			   *ignored;
-	Query	   *q = sift_v6_match_two_paths(p->pairs_raw, legs, p->once, &why);
+	Query	   *q = sift_agg_match_two_paths(p->pairs_raw, legs, p->once, &why);
 	Oid			rel = legs[0].rel;
 
-	if (q == NULL && written != NULL && written != p->pairs_raw && written->setOperations != NULL && sift_v6_match_two_paths(written, legs, p->once, &ignored) != NULL)
+	if (q == NULL && written != NULL && written != p->pairs_raw && written->setOperations != NULL && sift_agg_match_two_paths(written, legs, p->once, &ignored) != NULL)
 		why = union_condition_why(p, written, &legs[0]);
 	if (p->why == NULL && reads_rel_walker((Node *) p->pairs_raw, &rel))
 		p->why = why;
@@ -766,7 +766,7 @@ pairs_table(const ScopePlan *p)
 
 /* Does scope ord of the relation summarize the pairs relation: its paths, unique pairs, every row of the relation a pair, a key the summary codes, the facts joined by its member */
 bool
-sift_v6_scope_matches(ScopePlan *p, int ord)
+sift_agg_scope_matches(ScopePlan *p, int ord)
 {
 	SiftScopeLeg legs[2];
 	const int	nlegs = sift_scope_legs(p->irel, ord, legs);
@@ -793,7 +793,7 @@ sift_v6_scope_matches(ScopePlan *p, int ord)
 	p->spec.key_type = get_atttype(p->leg.rel, p->leg.key);
 	if (!p->scope->key_codes(p->spec.key_type, p->spec.key_type))
 		return false;
-	fk = sift_v6_scope_fact_attno(p, p->layout.member_col);
+	fk = sift_agg_scope_fact_attno(p, p->layout.member_col);
 	if (joined_by_member(p, fk))
 		return true;
 	if (p->why == NULL)

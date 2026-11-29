@@ -132,7 +132,7 @@ finish_walk(PlannedStmt *stmt, Plan *plan, bool scans)
 	if (plan == NULL)
 		return;
 	bitmap_recheck(plan);
-	sift_v6_window_finish_tlist(plan);
+	sift_agg_window_finish_tlist(plan);
 	if (IsA(plan, ModifyTable) && ((ModifyTable *) plan)->returningLists != NIL && has_score_column((ModifyTable *) plan))
 		returning_scores((ModifyTable *) plan);
 	if (scans)

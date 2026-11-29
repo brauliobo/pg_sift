@@ -1,5 +1,5 @@
 /*
- * agg/group/filter.c - FILTER (WHERE ..) in the groups of Sift Aggregate: the distinct clauses of a statement are evaluated once for a batch (v6_filter_eval.h), as bitmaps (v6_filter_pivot.h), and
+ * agg/group/filter.c - FILTER (WHERE ..) in the groups of Sift Aggregate: the distinct clauses of a statement are evaluated once for a batch (agg/filter/eval.h), as bitmaps (agg/filter/pivot.h), and
  * every aggregate that carries one takes the rows of it. A set with no keys folds an aggregate over the bitmap; a set with keys reads the 64-bit mask of each row (bit f: the row passes clause f), the
  * transposition of the bitmaps of each 64 rows, so that the one load of a row tells every aggregate of the statement whether the row is its own. A statement of up to 64 pivot columns reads the table once.
  */
@@ -10,7 +10,7 @@
 #include "core/popcount.h"
 
 void
-v6g_filter_init(SiftAggGroup *g)
+group_filter_init(SiftAggGroup *g)
 {
 	const SiftAggSpec *spec = g->spec;
 
@@ -20,9 +20,9 @@ v6g_filter_init(SiftAggGroup *g)
 	g->fmasks = sift_fmasks_create(g->cx, g->nfilters);
 	g->clause = MemoryContextAlloc(g->cx, sizeof(SiftClause) * g->nfilters);
 	for (int f = 0; f < g->nfilters; f++)
-		if (!sift_v6_clause_bind(g->cx, list_nth(spec->filter, f), spec, &g->clause[f]))
+		if (!sift_agg_clause_bind(g->cx, list_nth(spec->filter, f), spec, &g->clause[f]))
 			SIFT_INVARIANT(false, "the FILTER clause %d of the aggregate scan of relation %u is not compiled", f, spec->relid);
-	v6g_derive_init(g);
+	group_derive_init(g);
 }
 
 typedef struct EvalCtx
@@ -41,16 +41,16 @@ eval_clause(void *arg, int f, uint64 *out)
 }
 
 void
-v6g_filter_eval(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec)
+group_filter_eval(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec)
 {
-	EvalCtx		e = {.g = g,.vecs = argvec + sift_v6_spec_fvec(g->spec),.n_raw = bs->n_raw};
+	EvalCtx		e = {.g = g,.vecs = argvec + sift_agg_spec_fvec(g->spec),.n_raw = bs->n_raw};
 
 	if (g->nfilters > 0)
 		sift_fmasks_eval(g->fmasks, bs, eval_clause, &e);
 }
 
 const uint64 *
-v6g_filter_take(const SiftAggGroup *g, const SiftAggCall *a, const SiftBatchSel *bs, uint16 *n)
+group_filter_take(const SiftAggGroup *g, const SiftAggCall *a, const SiftBatchSel *bs, uint16 *n)
 {
 	const uint64 *bits;
 	uint32		count = 0;
@@ -68,7 +68,7 @@ v6g_filter_take(const SiftAggGroup *g, const SiftAggCall *a, const SiftBatchSel 
 }
 
 void
-v6g_filter_free(SiftAggGroup *g)
+group_filter_free(SiftAggGroup *g)
 {
 	if (g->fmasks != NULL)
 		sift_fmasks_free(g->fmasks);

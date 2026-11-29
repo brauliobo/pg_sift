@@ -35,6 +35,6 @@ run_card(uint32_t nparts)
 }
 
 const ScalingCase case_card = {
-	.name = "card_est", .under_test = "agg/v6_card_est.c, partitions x8, window a quarter", .n_small = 512, .factor = 8, .run = run_card,
+	.name = "card_est", .under_test = "agg/cost/card_est.c, partitions x8, window a quarter", .n_small = 512, .factor = 8, .run = run_card,
 	GATES({OP_STEPS, 9.5, NULL}, {OP_ALLOC_BYTES, 1.25, NULL}),
 };

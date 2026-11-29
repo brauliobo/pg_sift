@@ -90,7 +90,7 @@ sift_par_star_batch(SiftParStar *st, int worker, const SiftParCol *fact, const u
 		if (bs->n_active == 0)
 			continue;
 		slice_vectors(w, fact, at, cnt);
-		sift_v6_pipe_run(w->pipe, w->fact, bs);
+		sift_agg_pipe_run(w->pipe, w->fact, bs);
 		if (sift_par_words_refused(w->words, err))
 			return false;
 	}
@@ -108,7 +108,7 @@ worker_new(MemoryContext cx, const SiftParWordShape *sh, const SiftAggPipe *pipe
 
 	w->nfact = nfact;
 	w->words = sift_par_words_new(cx, sh, SIFT_GRANULE_ROWS);
-	w->pipe = sift_v6_pipe_clone(cx, pipe, sift_par_words_sink, w->words);
+	w->pipe = sift_agg_pipe_clone(cx, pipe, sift_par_words_sink, w->words);
 	w->fact = MemoryContextAlloc(cx, Max(nfact, 1) * sizeof(SiftVec *));
 	w->vec = MemoryContextAllocZero(cx, Max(nfact, 1) * sizeof(SiftVec));
 	w->data = MemoryContextAlloc(cx, Max(nfact, 1) * sizeof(int64 *));

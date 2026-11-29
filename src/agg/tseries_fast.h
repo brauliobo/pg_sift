@@ -1,5 +1,5 @@
 /*
- * agg/tseries_fast.h - the batch kernels of date_bin() and date_trunc('month') of v6_datebin_win.h.
+ * agg/tseries_fast.h - the batch kernels of date_bin() and date_trunc('month') of agg/win/datebin.h.
  *
  * A time series arrives in time order, so the rows of a batch fall in a few bins: a kernel keeps the bin of the last row as the interval [lo, hi) and answers a row inside it with two
  * comparisons and no division. A row outside it takes the arithmetic of timestamp_bin (the strides of every dashboard are divisions by a constant, any other stride the exact

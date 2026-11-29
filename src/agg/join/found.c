@@ -26,7 +26,7 @@ struct SiftAggFound
 };
 
 bool
-sift_v6_found_serves(const SiftAggSpec *spec, const SiftAggFoundFact *fact)
+sift_agg_found_serves(const SiftAggSpec *spec, const SiftAggFoundFact *fact)
 {
 	return fact->index != NULL && fact->ops->conn != NULL && !spec->rows && !spec->ext->unnest && spec->ext->resid == NIL;
 }
@@ -128,7 +128,7 @@ index_conn(PlannerInfo *root, const SiftStoreOps *ops, Oid fact_index, int fatt,
 }
 
 bool
-sift_v6_found_planned(PlannerInfo *root, const SiftStoreOps *ops, Oid fact_index, const SiftAggExt *x, int d, const Path *child)
+sift_agg_found_planned(PlannerInfo *root, const SiftStoreOps *ops, Oid fact_index, const SiftAggExt *x, int d, const Path *child)
 {
 	const SiftAggXDim *xd = &x->dim[d];
 
@@ -141,7 +141,7 @@ sift_v6_found_planned(PlannerInfo *root, const SiftStoreOps *ops, Oid fact_index
 }
 
 SiftAggFound *
-sift_v6_found_open(const SiftAggFoundFact *fact, const SiftAggExt *x, int d, PlanState *ps, MemoryContext cx, SiftAggFoundStats *stats)
+sift_agg_found_open(const SiftAggFoundFact *fact, const SiftAggExt *x, int d, PlanState *ps, MemoryContext cx, SiftAggFoundStats *stats)
 {
 	AttrNumber	key;
 	Relation	parent,
@@ -183,13 +183,13 @@ typedef struct FoundFlat
 } FoundFlat;
 
 uint64
-sift_v6_found_flat_bytes(const SiftAggFound *f)
+sift_agg_found_flat_bytes(const SiftAggFound *f)
 {
 	return MAXALIGN(sizeof(FoundFlat)) + ((uint64) f->changed.n + f->present.n) * sizeof(int64);
 }
 
 void
-sift_v6_found_flat_write(const SiftAggFound *f, char *dst)
+sift_agg_found_flat_write(const SiftAggFound *f, char *dst)
 {
 	int64	   *keys = (int64 *) (dst + MAXALIGN(sizeof(FoundFlat)));
 
@@ -199,7 +199,7 @@ sift_v6_found_flat_write(const SiftAggFound *f, char *dst)
 }
 
 SiftAggFound *
-sift_v6_found_flat_map(const char *src, MemoryContext cx)
+sift_agg_found_flat_map(const char *src, MemoryContext cx)
 {
 	const FoundFlat *h = (const FoundFlat *) src;
 	int64	   *keys = (int64 *) (src + MAXALIGN(sizeof(FoundFlat)));
@@ -213,7 +213,7 @@ sift_v6_found_flat_map(const char *src, MemoryContext cx)
 }
 
 SiftAggCol
-sift_v6_found_col(const SiftAggFound *f)
+sift_agg_found_col(const SiftAggFound *f)
 {
 	return (SiftAggCol) {.attno = SIFT_AGG_FOUND_ATTNO(f->conn),.typid = BOOLOID,.src = SAGG_SRC_ATTR};
 }
@@ -225,7 +225,7 @@ valid_at(const SiftVec *v, uint32 r)
 }
 
 void
-sift_v6_found_apply(const SiftAggFound *f, const SiftVec *flag, const SiftVec *key, SiftBatchSel *bs)
+sift_agg_found_apply(const SiftAggFound *f, const SiftVec *flag, const SiftVec *key, SiftBatchSel *bs)
 {
 	const bool	anti = f->mode == SAGG_J_ANTI_EQUI;
 
@@ -247,7 +247,7 @@ sift_v6_found_apply(const SiftAggFound *f, const SiftVec *flag, const SiftVec *k
 }
 
 void
-sift_v6_found_explain(const SiftAggFoundStats *s, ExplainState *es)
+sift_agg_found_explain(const SiftAggFoundStats *s, ExplainState *es)
 {
 	if (s->proofs > 0)
 	{

@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/lead.c - the integers the leading key column holds inside the bounds of a partition or a part (f2_v6_bridge.h).
+ * col/f2/agg/lead.c - the integers the leading key column holds inside the bounds of a partition or a part (col/f2/agg/bridge.h).
  */
 #include "postgres.h"
 
@@ -20,7 +20,7 @@ lead_int(const uint8 *packed, unsigned flags, int64 *v)
 }
 
 bool
-sift_f2_v6_lead_range(const uint8 *lo, const uint8 *hi, unsigned flags, int64 *min, int64 *max)
+sift_f2_agg_lead_range(const uint8 *lo, const uint8 *hi, unsigned flags, int64 *min, int64 *max)
 {
 	int64		a,
 				b;

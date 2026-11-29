@@ -4,7 +4,7 @@
  * The aggregate runs as ExecAgg runs it: the state of a group is a Datum of the transition type, made by aggtransfn through fmgr with an AggState as its context
  * (AggCheckCallContext, AggGetAggref, AggRegisterCallback), in memory that lives as long as the scan. A state is the 32 bytes of a AggAcc: n the flags below, v0 the state
  * (the result once AGGGEN_DONE), v1 the number of the group's sort (+ 1, 0: none yet), aux the inputs the sort holds for the group. DISTINCT, ORDER BY and WITHIN GROUP aggregates
- * put their inputs through one tuplesort (v6_gen_sort.h; the aggregates share work_mem), and the states of their groups are made from it, group by group, when the scan ends. The
+ * put their inputs through one tuplesort (agg/gen/sort.h; the aggregates share work_mem), and the states of their groups are made from it, group by group, when the scan ends. The
  * groups of a statement whose aggregates all take their inputs as they come and combine (array_agg, string_agg, ...) spill as states, serialized as a parallel run's. The groups of
  * any other statement never spill: it is planned only when the groups the planner expects fit the memory of the group table, and stops when they do not.
  */
@@ -124,49 +124,49 @@ typedef struct AggGen
 	bool		sorted;
 } AggGen;
 
-/* planner side (v6_gen.c): the generic aggregate of the spec, its argument columns in order, and the Aggref the groups run, whose columns are attributes 1.. of p->gen_vars; NULL when the scan cannot run it */
+/* planner side (agg/gen/gen.c): the generic aggregate of the spec, its argument columns in order, and the Aggref the groups run, whose columns are attributes 1.. of p->gen_vars; NULL when the scan cannot run it */
 struct AggPlan;
-extern Aggref *sift_v6_gen_compile(struct AggPlan *p, Aggref *a, SiftAggCall *out);
+extern Aggref *sift_agg_gen_compile(struct AggPlan *p, Aggref *a, SiftAggCall *out);
 /* the groups the planner expects fit the group table, for a spec whose aggregates never spill */
-extern bool sift_v6_gen_fits(const SiftAggSpec *spec, double groups);
-extern bool sift_v6_spec_has_gen(const SiftAggSpec *spec);
+extern bool sift_agg_gen_fits(const SiftAggSpec *spec, double groups);
+extern bool sift_agg_spec_has_gen(const SiftAggSpec *spec);
 
-/* executor side (v6_gen.c) */
-extern AggGen *v6_gen_new(const SiftAggSpec *spec, MemoryContext cx, uint64 limit);
-extern void v6_gen_free(AggGen *gen);
+/* executor side (agg/gen/gen.c) */
+extern AggGen *agg_gen_new(const SiftAggSpec *spec, MemoryContext cx, uint64 limit);
+extern void agg_gen_free(AggGen *gen);
 /* aggregate j of a group takes row r of the batch whose vectors are argvec: the group's state is acc */
-extern void v6_gen_fold(AggGen *gen, int j, AggAcc *acc, SiftVec *const *argvec, uint16 r);
+extern void agg_gen_fold(AggGen *gen, int j, AggAcc *acc, SiftVec *const *argvec, uint16 r);
 /* the state s of another table joins the state d of the same group */
-extern void v6_gen_combine(AggGen *gen, int j, AggAcc *d, const AggAcc *s);
+extern void agg_gen_combine(AggGen *gen, int j, AggAcc *d, const AggAcc *s);
 /* the result of the group of state acc, in the current memory context */
-extern Datum v6_gen_datum(AggGen *gen, int j, AggAcc *acc, bool *isnull);
+extern Datum agg_gen_datum(AggGen *gen, int j, AggAcc *acc, bool *isnull);
 /* the scan has ended: the inputs of the sorted aggregates go through the transition functions, group by group, and each group has its result */
-extern void v6_gen_finish(AggGen *gen, SiftAggGroup *g);
+extern void agg_gen_finish(AggGen *gen, SiftAggGroup *g);
 /* the group table of a statement that cannot spill holds more than its memory: the statement stops */
-extern void v6_gen_no_spill(const AggGen *gen);
+extern void agg_gen_no_spill(const AggGen *gen);
 /* the partial state of group j as the bytes that follow the accumulators of its record in a parallel run (none when it has no value), and a state that came that way joining dst */
-extern void v6_gen_state_put(AggGen *gen, int j, const AggAcc *acc, StringInfo buf);
-extern const char *v6_gen_state_take(AggGen *gen, int j, AggAcc *dst, const AggAcc *src, const char *tail);
+extern void agg_gen_state_put(AggGen *gen, int j, const AggAcc *acc, StringInfo buf);
+extern const char *agg_gen_state_take(AggGen *gen, int j, AggAcc *dst, const AggAcc *src, const char *tail);
 /* the inputs of the sorted aggregates of a participant leave with the records of its groups: held as their pairs, the inputs start over */
-extern void v6_gen_hold(AggGen *gen);
+extern void agg_gen_hold(AggGen *gen);
 /* every state of every group is dropped: the groups went elsewhere */
-extern void v6_gen_release(AggGen *gen);
+extern void agg_gen_release(AggGen *gen);
 /* the same after the scan has ended: the sorts of the sorted aggregates begin again, for the groups of the rows of another table */
-extern void v6_gen_restart(AggGen *gen);
+extern void agg_gen_restart(AggGen *gen);
 /* a participant of a parallel run holds what it holds until it hands its groups over */
-extern void v6_gen_unbound(AggGen *gen);
+extern void agg_gen_unbound(AggGen *gen);
 /* why the aggregate a of the statement cannot run in workers, naming it (NULL: it does not sort its inputs, has a combine function and, for an internal state, serial and deserial functions, and all are parallel safe) */
-extern const char *sift_v6_gen_serial_why(PlannerInfo *root, const Aggref *a);
-extern uint64 v6_gen_limit(const AggGen *gen);
+extern const char *sift_agg_gen_serial_why(PlannerInfo *root, const Aggref *a);
+extern uint64 agg_gen_limit(const AggGen *gen);
 /* the memory the states and the results of all groups hold */
-extern uint64 v6_gen_bytes(const AggGen *gen);
+extern uint64 agg_gen_bytes(const AggGen *gen);
 /* the states of the groups can leave for a spill and come back: every aggregate takes its inputs as they come and has a combine function and, for an internal state, serial and deserial ones */
-extern bool v6_gen_can_spill(const AggGen *gen);
+extern bool agg_gen_can_spill(const AggGen *gen);
 
 /* the AggState the functions are called with names the aggregate (or its final function) they run for */
-extern void v6_gen_call_context(AggGen *gen, AggGenAgg *ga, bool final);
-extern void v6_gen_advance(AggGen *gen, AggGenAgg *ga, AggAcc *acc, const Datum *args, const bool *nulls);
-extern void v6_gen_final(AggGen *gen, AggGenAgg *ga, AggAcc *acc);
-extern void v6_gen_args_of(AggGen *gen, AggGenAgg *ga, SiftVec *const *argvec, uint16 r, Datum *args, bool *nulls);
+extern void agg_gen_call_context(AggGen *gen, AggGenAgg *ga, bool final);
+extern void agg_gen_advance(AggGen *gen, AggGenAgg *ga, AggAcc *acc, const Datum *args, const bool *nulls);
+extern void agg_gen_final(AggGen *gen, AggGenAgg *ga, AggAcc *acc);
+extern void agg_gen_args_of(AggGen *gen, AggGenAgg *ga, SiftVec *const *argvec, uint16 r, Datum *args, bool *nulls);
 
 #endif							/* SIFT_AGG_GEN_GEN_H */

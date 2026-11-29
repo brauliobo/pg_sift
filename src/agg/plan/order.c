@@ -143,9 +143,9 @@ build_begin(OrderBuild *b, const Path *path)
 	const CustomPath *cp = (const CustomPath *) path;
 	SiftAggSpec *s;
 
-	if (!IsA(path, CustomPath) || (cp->methods != sift_v6_group_path_methods() && cp->methods != sift_v6_push_path_methods()) || path->parallel_aware)
+	if (!IsA(path, CustomPath) || (cp->methods != sift_agg_group_methods() && cp->methods != sift_agg_push_methods()) || path->parallel_aware)
 		return false;
-	s = sift_v6_spec_unpack(linitial(cp->custom_private), NULL);
+	s = sift_agg_spec_unpack(linitial(cp->custom_private), NULL);
 	if (s->topk > 0 || s->rows || s->lock_k > 0 || s->par_strategy != 0 || s->nkeys == 0)
 		return false;
 	*b = (OrderBuild) {.s = s,.scan_tlist = lsecond(cp->custom_private),.paid = s->nord > 0};
@@ -172,12 +172,12 @@ ordered_copy(PlannerInfo *root, const CustomPath *cp, OrderBuild *b, List *pathk
 				startup = sort->startup_cost - input - sift_sort_disabled_cost(),
 				total = sort->total_cost - input - sift_sort_disabled_cost() - cpu_operator_cost * sort->rows;
 
-		top->path.startup_cost = input + sift_v6_forced(startup);
-		top->path.total_cost = input + sift_v6_forced(Max(startup, total));
+		top->path.startup_cost = input + sift_agg_forced(startup);
+		top->path.total_cost = input + sift_agg_forced(Max(startup, total));
 	}
 	b->s->ord_expr = b->any_expr ? b->exprs : NIL;
 	top->custom_private = list_copy(cp->custom_private);
-	linitial(top->custom_private) = sift_v6_spec_pack(b->s);
+	linitial(top->custom_private) = sift_agg_spec_pack(b->s);
 	return top;
 }
 
@@ -265,7 +265,7 @@ merged_order(PlannerInfo *root)
 
 /* The paths can estimate different numbers of groups, so compare the cost of each with its order. */
 void
-sift_v6_order_paths(PlannerInfo *root, RelOptInfo *out)
+sift_agg_order_paths(PlannerInfo *root, RelOptInfo *out)
 {
 	List	   *wanted = wanted_orders(root, merged_order(root));
 	List	   *paths = NIL;
@@ -278,7 +278,7 @@ sift_v6_order_paths(PlannerInfo *root, RelOptInfo *out)
 }
 
 void
-sift_v6_order_push_paths(PlannerInfo *root, RelOptInfo *out, const CustomPath *cp)
+sift_agg_order_push_paths(PlannerInfo *root, RelOptInfo *out, const CustomPath *cp)
 {
 	List	   *paths = order_alternatives(root, cp, wanted_orders(root, root->group_pathkeys), NIL);
 
@@ -468,7 +468,7 @@ order_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte
 }
 
 void
-sift_v6_order_init(void)
+sift_agg_order_init(void)
 {
 	prev_pathlist_hook = set_rel_pathlist_hook;
 	set_rel_pathlist_hook = order_pathlist;

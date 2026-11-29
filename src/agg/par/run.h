@@ -20,17 +20,17 @@ typedef struct SiftAggParScan SiftAggParScan;
 #define SIFT_PAR_ITEMS_MIN	16
 
 /* Whether the threads of the backend run the statement (its shape, and the backend has threads): the planner then leaves the statement to the serial node, which starts them */
-extern bool sift_v6_par_wanted(const SiftAggSpec *spec);
+extern bool sift_agg_par_wanted(const SiftAggSpec *spec);
 
 /*
  * The scan of the index (first: the leaf of each attribute) hands its granules over: NULL when the statement is not of the shape the threads run, the backend has no threads for it, or the memory
  * the threads need is more than work_mem allows. The answer goes to g, or to rows for the Top-N of rows (exactly one of them).
  */
-extern SiftAggParScan *sift_v6_par_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggRows *rows, SiftAggScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok,
+extern SiftAggParScan *sift_agg_par_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggRows *rows, SiftAggScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok,
 										void *part_arg);
-extern SiftPinWin *sift_v6_par_window(SiftAggParScan *p);
+extern SiftPinWin *sift_agg_par_window(SiftAggParScan *p);
 
 /* The scan has read every part: the threads fold the granules handed over (or the scan does), and the groups are in g. Before the scan ends */
-extern void sift_v6_par_end(SiftAggParScan *p);
+extern void sift_agg_par_end(SiftAggParScan *p);
 
 #endif							/* SIFT_AGG_PAR_RUN_H */

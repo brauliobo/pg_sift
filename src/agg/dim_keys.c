@@ -256,7 +256,7 @@ sampled_key_path(PlannerInfo *root, RelOptInfo *dim, Path *best, const Var *key,
 		{
 			Path	   *p = key_path(root, ix, cond, entries);
 
-			if (p->total_cost < sift_v6_dim_cost(best))
+			if (p->total_cost < sift_agg_dim_cost(best))
 				best = p;
 		}
 	}
@@ -264,7 +264,7 @@ sampled_key_path(PlannerInfo *root, RelOptInfo *dim, Path *best, const Var *key,
 }
 
 Path *
-sift_v6_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, SiftAggJoinMode mode, int nkeys, const AttrNumber *probe_attno, const Var *const *key)
+sift_agg_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, SiftAggJoinMode mode, int nkeys, const AttrNumber *probe_attno, const Var *const *key)
 {
 	Path	   *best = cheapest_serial(dim, dim->cheapest_total_path);
 	List	   *conds = NIL;
@@ -364,7 +364,7 @@ keys_of_path(PlannerInfo *root, RelOptInfo *dim, const Var *key, const RelOptInf
 static bool
 keyed_dim(const SiftAggJoinShape *sh, const SiftAggJoinDim *jd)
 {
-	const Var  *v = sift_v6_plain_var(jd->probe[0]);
+	const Var  *v = sift_agg_plain_var(jd->probe[0]);
 
 	return jd->nkeys == 1 && jd->kexpr[0] == NULL && !jd->lateral && bms_membership(jd->rels) == BMS_SINGLETON && jd->rel->reloptkind == RELOPT_BASEREL &&
 		v != NULL && v->varno == sh->fact->relid;
@@ -386,7 +386,7 @@ keys_shape(const SiftAggJoinShape *sh)
 static int
 keys_source(const SiftAggJoinShape *sh, int d)
 {
-	const Var  *probe = sift_v6_plain_var(sh->dim[d].probe[0]);
+	const Var  *probe = sift_agg_plain_var(sh->dim[d].probe[0]);
 	int			best = -1;
 
 	for (int e = 0; e < sh->nd; e++)
@@ -394,7 +394,7 @@ keys_source(const SiftAggJoinShape *sh, int d)
 		const SiftAggJoinDim *je = &sh->dim[e];
 
 		if (e != d && (je->mode == SAGG_J_INNER_EQUI || je->mode == SAGG_J_SEMI_EQUI) && keyed_dim(sh, je) &&
-			sift_v6_plain_var(je->probe[0])->varattno == probe->varattno && (best < 0 || je->rel->rows < sh->dim[best].rel->rows))
+			sift_agg_plain_var(je->probe[0])->varattno == probe->varattno && (best < 0 || je->rel->rows < sh->dim[best].rel->rows))
 			best = e;
 	}
 	return best;
@@ -440,7 +440,7 @@ nested_loops(PlannerInfo *root, RelOptInfo *joinrel, Path *outer, Path *inner)
 }
 
 List *
-sift_v6_dim_join_paths(PlannerInfo *root, RelOptInfo *joinrel, Path *a, Path *b, bool inner)
+sift_agg_dim_join_paths(PlannerInfo *root, RelOptInfo *joinrel, Path *a, Path *b, bool inner)
 {
 	List	   *paths = NIL;
 
@@ -453,7 +453,7 @@ sift_v6_dim_join_paths(PlannerInfo *root, RelOptInfo *joinrel, Path *a, Path *b,
 }
 
 void
-sift_v6_dim_keys_join(PlannerInfo *root, SiftAggJoinShape *sh)
+sift_agg_dim_keys_join(PlannerInfo *root, SiftAggJoinShape *sh)
 {
 	if (!keys_shape(sh))
 		return;
@@ -477,7 +477,7 @@ keys_param(const RelOptInfo *rel)
 }
 
 void
-sift_v6_dim_keys_plan(PlannerInfo *root, const List *dim_paths)
+sift_agg_dim_keys_plan(PlannerInfo *root, const List *dim_paths)
 {
 	foreach_ptr(Path, path, dim_paths)
 	{

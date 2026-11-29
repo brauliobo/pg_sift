@@ -59,7 +59,7 @@ rows_keys(AggPlan *p)
 		Expr	   *e = (Expr *) get_sortgroupclause_expr(sgc, q->targetList);
 		SiftAggCol  *k = &p->spec.key[p->spec.nkeys];
 
-		if (IsA(e, Const) || !sift_v6_compile_sort_key(p, e, k))
+		if (IsA(e, Const) || !sift_agg_compile_sort_key(p, e, k))
 		{
 			p->spec.topk_ties = p->spec.ntopk > 0;
 			return p->spec.topk_ties;
@@ -90,12 +90,12 @@ sort_exprs_cost(PlannerInfo *root, double rows)
 }
 
 void
-sift_v6_rows_explain(ExplainState *es, const SiftAggSpec *spec)
+sift_agg_rows_explain(ExplainState *es, const SiftAggSpec *spec)
 {
-	const char *limit = spec->topk_count != NIL ? sift_v6_topn_limit_text(linitial(spec->topk_count), lsecond(spec->topk_count)) :
+	const char *limit = spec->topk_count != NIL ? sift_agg_topn_limit_text(linitial(spec->topk_count), lsecond(spec->topk_count)) :
 		spec->topk == SIFT_AGG_ROWS_ALL ? "all" : psprintf("%u", spec->topk);
 
-	sift_v6_topn_explain(es, spec->topn_desc, spec->topk_ties ? psprintf("%s with ties", limit) : limit);
+	sift_agg_topn_explain(es, spec->topn_desc, spec->topk_ties ? psprintf("%s with ties", limit) : limit);
 	if (spec->agg_desc != NULL)
 		ExplainPropertyText("Pushed Aggregates", spec->agg_desc, es);
 }
@@ -106,33 +106,33 @@ static bool
 rows_served(const AggPlan *p)
 {
 	const SiftOrderOps *order = p->ops->order;
-	const SiftAggRel rel = sift_v6_plan_rel(p);
+	const SiftAggRel rel = sift_agg_plan_rel(p);
 	const uint8 asks = (p->spec.naggs > 0 ? SIFT_ROWS_TOTALS : 0) | (p->spec.nderive > 0 ? SIFT_ROWS_DERIVED : 0) | (p->spec.ext != NULL ? SIFT_ROWS_STAR : 0) |
 		(OidIsValid(p->spec.text_indexoid) ? SIFT_ROWS_TEXT : 0);
 
-	return order != NULL && order->scan_rows != NULL && (order->rows_serves & asks) == asks && ((p->spec.nderive == 0 && !p->rows_from_store) || sift_v6_values_exact(&rel));
+	return order != NULL && order->scan_rows != NULL && (order->rows_serves & asks) == asks && ((p->spec.nderive == 0 && !p->rows_from_store) || sift_agg_values_exact(&rel));
 }
 
 /* the WHERE of the rows as quals of the scan; a condition it cannot test is the refusal of the single arm */
 static bool
 rows_quals(AggPlan *p)
 {
-	const bool	ok = sift_v6_compile_quals(p);
+	const bool	ok = sift_agg_compile_quals(p);
 
 	if (!ok)
-		sift_v6_single_refused(p);
+		sift_agg_single_refused(p);
 	return ok;
 }
 
 bool
-sift_v6_rows_compile(AggPlan *p, uint32 k)
+sift_agg_rows_compile(AggPlan *p, uint32 k)
 {
-	p->spec = (SiftAggSpec) {.relid = p->relid,.is_table = p->is_table,.rows = true,.topk = k,.topk_count = sift_v6_rows_count_of(p->root->parse),.ext = p->xseed};
+	p->spec = (SiftAggSpec) {.relid = p->relid,.is_table = p->is_table,.rows = true,.topk = k,.topk_count = sift_agg_rows_count_of(p->root->parse),.ext = p->xseed};
 	p->freg = sift_freg_create(CurrentMemoryContext);
 	p->cap_aggs = p->cap_funcs = 0;
 	p->why = AGG_REFUSE_NONE;
 	p->why_at = NULL;
-	return p->ops != NULL && sift_v6_index_complete(p) && rows_keys(p) && sift_v6_rows_outputs(p) && rows_quals(p) && rows_served(p);
+	return p->ops != NULL && sift_agg_index_complete(p) && rows_keys(p) && sift_agg_rows_outputs(p) && rows_quals(p) && rows_served(p);
 }
 
 /* the rows of the node in the order of the statement: a node that keeps the rows tying on the keys it reads is sorted on the others above it */
@@ -168,12 +168,12 @@ fetch_cost(const AggPlan *p, double rows)
 {
 	Cost		spc_random;
 
-	if (!sift_v6_spec_rows_fetch(&p->spec))
+	if (!sift_agg_spec_rows_fetch(&p->spec))
 		return 0;
 	if (p->is_table)
-		return rows * sift_v6_fetch_cost(true);
+		return rows * sift_agg_fetch_cost(true);
 	get_tablespace_page_costs(p->rel->reltablespace, &spc_random, NULL);
-	return rows * sift_v6_fetch_cost(false) + sift_agg_cold_share(p->rel->pages) * Min(rows, (double) p->rel->pages) * spc_random;
+	return rows * sift_agg_fetch_cost(false) + sift_agg_cold_share(p->rel->pages) * Min(rows, (double) p->rel->pages) * spc_random;
 }
 
 /* the column att of rel */
@@ -211,7 +211,7 @@ worst_first(const AggPlan *p)
 	bool		desc = false;
 
 	return lead > 0 && atts[1] > 0 && atts[1] != lead && OidIsValid(get_equality_op_for_ordering_op(p->spec.topk_item[0].sortop, &desc)) && desc && bound_by_eq(p->rel, lead) &&
-		sift_v6_rel_sorted_by(p->relid, p->is_table, atts, 2);
+		sift_agg_rel_sorted_by(p->relid, p->is_table, atts, 2);
 }
 
 /* the heap of the kept winners of the rows: as PostgreSQL prices its bounded sort (two operators a comparison, log2(2 * kept) a row) when every row displaces a winner, else a descent a row */
@@ -243,19 +243,19 @@ rows_path(AggPlan *p, uint32 k, double offered, Cost scan, double fed, List *dim
 	List	   *order = p->spec.topk_ties ? make_pathkeys_for_sortclauses(root, list_copy_head(root->parse->sortClause, p->spec.ntopk), root->parse->targetList) : root->sort_pathkeys;
 	Path		price;
 
-	p->spec.topn_desc = sift_v6_topn_desc(root, p->spec.ntopk);
-	p->spec.serial_because = sift_v6_par_rows_serial_why(root, p->rel, dims != NIL);
+	p->spec.topn_desc = sift_agg_topn_desc(root, p->spec.ntopk);
+	p->spec.serial_because = sift_agg_par_rows_serial_why(root, p->rel, dims != NIL);
 	scan += Max(heap_cost(p, Min((double) k, offered), fed),
-				cpu_operator_cost * fed * log2(page + 1.0) + sift_v6_topk_offset_cost(fed, Min((double) k, offered), page)) + sort_exprs_cost(root, fed) +
-		sift_v6_fetch_cost(p->is_table) * (kept - Min((double) k, offered));
+				cpu_operator_cost * fed * log2(page + 1.0) + sift_agg_topk_offset_cost(fed, Min((double) k, offered), page)) + sort_exprs_cost(root, fed) +
+		sift_agg_fetch_cost(p->is_table) * (kept - Min((double) k, offered));
 	price = (Path) {.startup_cost = scan + dims_startup,.total_cost = scan + cpu_tuple_cost * kept + fetch_cost(p, Max(kept - offset_rows(root->parse), 0.0)) + dims_total};
-	sift_v6_force_price(&price);
-	return rows_sorted(root, p->out, sift_v6_make_path(p->out, sift_v6_group_path_methods(), price.startup_cost, price.total_cost, kept, order,
-														list_make3(sift_v6_spec_pack(&p->spec), p->scan_tlist, NIL), dims));
+	sift_agg_force_price(&price);
+	return rows_sorted(root, p->out, sift_agg_make_path(p->out, sift_agg_group_methods(), price.startup_cost, price.total_cost, kept, order,
+														list_make3(sift_agg_spec_pack(&p->spec), p->scan_tlist, NIL), dims));
 }
 
 void
-sift_v6_rows_add(AggPlan *p, uint32 k, double offered, Cost scan, List *dims, Cost dims_startup, Cost dims_total)
+sift_agg_rows_add(AggPlan *p, uint32 k, double offered, Cost scan, List *dims, Cost dims_startup, Cost dims_total)
 {
 	add_path(p->out, rows_path(p, k, offered, scan, offered, dims, dims_startup, dims_total));
 }
@@ -267,11 +267,11 @@ rows_table_scan(AggPlan *p, Oid relid, uint32 k, Cost *scan)
 	Cost		open;
 	SiftAggCostIn in;
 
-	if (!sift_v6_plan_table(p, relid) || !sift_v6_rows_compile(p, k))
+	if (!sift_agg_plan_table(p, relid) || !sift_agg_rows_compile(p, k))
 		return false;
-	in = (SiftAggCostIn) {.tuples = p->rel->tuples,.rows = p->rel->rows,.f_prune = sift_v6_clause_prune(p->root, p->rel->baserestrictinfo, p->ops->order != NULL ? p->ops->order->lead_att(p->relid, true) : 0),.groups = k,
-	.row_frac = sift_v6_rel_row_frac(p->relid),.ncols_read = sift_v6_spec_ncols_read(&p->spec)};
-	sift_v6_scan_cost(&in, &open, scan);
+	in = (SiftAggCostIn) {.tuples = p->rel->tuples,.rows = p->rel->rows,.f_prune = sift_agg_clause_prune(p->root, p->rel->baserestrictinfo, p->ops->order != NULL ? p->ops->order->lead_att(p->relid, true) : 0),.groups = k,
+	.row_frac = sift_agg_rel_row_frac(p->relid),.ncols_read = sift_agg_spec_ncols_read(&p->spec)};
+	sift_agg_scan_cost(&in, &open, scan);
 	return true;
 }
 
@@ -294,19 +294,19 @@ rows_index_scan(AggPlan *p, uint32 k, Cost *scan, double *fed)
 	double		walked;
 	bool		ok;
 
-	if (!sift_v6_index_owned(p->index))
+	if (!sift_agg_index_owned(p->index))
 		return false;
 	irel = index_open(p->index->indexoid, AccessShareLock);
-	sift_v6_plan_index(p, irel);
-	ok = sift_v6_rows_compile(p, k);
+	sift_agg_plan_index(p, irel);
+	ok = sift_agg_rows_compile(p, k);
 	index_close(irel, NoLock);
 	if (!ok)
 		return false;
-	sift_v6_scan_price(p->root, p->rel, p->index, 0, &open, scan);
+	sift_agg_scan_price(p->root, p->rel, p->index, 0, &open, scan);
 	walked = rows_index_walked(p);
 	*fed = walked >= 0 ? walked : p->rel->rows;
 	if (walked >= 0)
-		*scan = open + sift_v6_fetch_cost(false) * walked;
+		*scan = open + sift_agg_fetch_cost(false) * walked;
 	if (p->ops->order->walk_rows != NULL)
 		*scan += SIFT_OPEN_PART_OPS * cpu_operator_cost;
 	return true;
@@ -319,7 +319,7 @@ rows_rel_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, uint32 k, boo
 	const Oid	relid = planner_rt_fetch(rel->relid, root)->relid;
 	Cost		scan;
 
-	if (sift_v6_rel_owned(relid, true))
+	if (sift_agg_rel_owned(relid, true))
 	{
 		AggPlan		p = {.root = root,.rel = rel,.out = out,.relid = relid,.batch_ok = true,.rows_from_store = from_store};
 
@@ -337,22 +337,22 @@ rows_rel_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, uint32 k, boo
 }
 
 Path *
-sift_v6_rows_store_path(PlannerInfo *root, RelOptInfo *rel)
+sift_agg_rows_store_path(PlannerInfo *root, RelOptInfo *rel)
 {
 	const Query *q = root->parse;
 
-	if (rel->reloptkind != RELOPT_BASEREL || q->sortClause == NIL || q->hasTargetSRFs || q->rowMarks != NIL || !sift_v6_base_rel_ok(root, rel))
+	if (rel->reloptkind != RELOPT_BASEREL || q->sortClause == NIL || q->hasTargetSRFs || q->rowMarks != NIL || !sift_agg_base_rel_ok(root, rel))
 		return NULL;
 	return rows_rel_path(root, rel, rel, SIFT_AGG_ROWS_ALL, true);
 }
 
-/* the rows of the best K of the rows of one table, or of a fact table joined to its dimensions, with every qual pushed to the scan: the rows go to a heap of the best K (v6_rows_topn.h); the
+/* the rows of the best K of the rows of one table, or of a fact table joined to its dimensions, with every qual pushed to the scan: the rows go to a heap of the best K (agg/topn/rows.h); the
  * window totals over the whole set are computed by the node, from the rows of the join (the input of the window stage) */
 void
-sift_v6_add_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel)
+sift_agg_add_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel)
 {
 	const Query *q = root->parse;
-	const uint32 k = sift_v6_rows_k_of(q);
+	const uint32 k = sift_agg_rows_k_of(q);
 	RelOptInfo *rel;
 	Path	   *path;
 
@@ -369,26 +369,26 @@ sift_v6_add_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out
 
 		if (join != NULL && join->reloptkind == RELOPT_JOINREL)
 		{
-			sift_v6_stage_target(root, UPPERREL_ORDERED, output_rel);
-			sift_v6_star_rows_paths(root, join, output_rel, k);
-			sift_v6_join_rows_paths(root, join, output_rel, k);
+			sift_agg_stage_target(root, UPPERREL_ORDERED, output_rel);
+			sift_agg_star_rows_paths(root, join, output_rel, k);
+			sift_agg_join_rows_paths(root, join, output_rel, k);
 		}
 		return;
 	}
 	rel = find_base_rel(root, bms_singleton_member(root->all_baserels));
 	if (proj_sort_offered(rel))
 		return;
-	if (sift_v6_partitioned_rel_ok(root, rel))
+	if (sift_agg_partitioned_rel_ok(root, rel))
 	{
 		if (q->hasWindowFuncs)
 			return;
-		sift_v6_stage_target(root, UPPERREL_ORDERED, output_rel);
-		sift_v6_add_rows_partition_paths(root, rel, output_rel, k);
+		sift_agg_stage_target(root, UPPERREL_ORDERED, output_rel);
+		sift_agg_add_rows_partition_paths(root, rel, output_rel, k);
 		return;
 	}
-	if (!sift_v6_base_rel_ok(root, rel))
+	if (!sift_agg_base_rel_ok(root, rel))
 		return;
-	sift_v6_stage_target(root, UPPERREL_ORDERED, output_rel);
+	sift_agg_stage_target(root, UPPERREL_ORDERED, output_rel);
 	if ((path = rows_rel_path(root, rel, output_rel, k, false)) != NULL)
 		add_path(output_rel, path);
 }

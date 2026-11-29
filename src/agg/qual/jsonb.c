@@ -56,7 +56,7 @@ text_const(const Expr *e)
 }
 
 const SiftColSchema *
-sift_v6_rel_leaves(const SiftAggRel *rel)
+sift_agg_rel_leaves(const SiftAggRel *rel)
 {
 	return rel->table != NULL ? rel->table->leaves : rel->colrel != NULL ? rel->colrel->schema : NULL;
 }
@@ -87,7 +87,7 @@ doc_of(const SiftAggRel *rel, const Expr *e, int *att)
 }
 
 bool
-sift_v6_json_doc_att(const SiftAggRel *rel, const Expr *e, int *att)
+sift_agg_json_doc_att(const SiftAggRel *rel, const Expr *e, int *att)
 {
 	return doc_of(rel, e, att);
 }
@@ -182,7 +182,7 @@ subscript_keys(const Expr *e)
 }
 
 bool
-sift_v6_json_member(const Expr *e, bool as_text, const Var **doc, const char **key)
+sift_agg_json_member(const Expr *e, bool as_text, const Var **doc, const char **key)
 {
 	const List *args;
 
@@ -220,8 +220,8 @@ field_leaf(const SiftAggRel *rel, const Expr *e, bool as_text, int *att, const c
 	const Var  *doc;
 	List	   *path = NIL;
 
-	if (!sift_v6_json_member(e, as_text, &doc, key) &&
-		(!as_text || (doc = sift_v6_doc_chain(e, &path)) == NULL || list_length(path) < 2 || exprType((const Node *) e) != TEXTOID))
+	if (!sift_agg_json_member(e, as_text, &doc, key) &&
+		(!as_text || (doc = sift_agg_doc_chain(e, &path)) == NULL || list_length(path) < 2 || exprType((const Node *) e) != TEXTOID))
 		return -1;
 	if (!doc_of(rel, (const Expr *) doc, att))
 		return -1;
@@ -245,7 +245,7 @@ chain_link(const Expr *e, bool *link)
 }
 
 const Var *
-sift_v6_doc_chain(const Expr *e, List **path)
+sift_agg_doc_chain(const Expr *e, List **path)
 {
 	*path = NIL;
 	for (e = strip(e); e != NULL; e = strip(e))
@@ -277,7 +277,7 @@ sift_v6_doc_chain(const Expr *e, List **path)
 static bool
 scalar_leaf(const SiftAggRel *rel, int leaf)
 {
-	return leaf >= 0 && sift_v6_rel_leaves(rel)->cols[leaf].kind == SIFT_COLK_SCALAR;
+	return leaf >= 0 && sift_agg_rel_leaves(rel)->cols[leaf].kind == SIFT_COLK_SCALAR;
 }
 
 static uint32
@@ -347,7 +347,7 @@ qual_of(int kind, int att, const char *key, uint32 mask)
 }
 
 List *
-sift_v6_json_qual(const SiftAggRel *rel, const Expr *clause)
+sift_agg_json_qual(const SiftAggRel *rel, const Expr *clause)
 {
 	const Expr *call;
 	const char *key;
@@ -394,7 +394,7 @@ presence_vatt(const SiftAggRel *rel, const Expr *doc, const char *key)
 }
 
 int
-sift_v6_json_presence(const SiftAggRel *rel, const Expr *clause)
+sift_agg_json_presence(const SiftAggRel *rel, const Expr *clause)
 {
 	clause = strip(clause);
 	if (func_of(clause) != F_JSONB_EXISTS || list_length(args_of(clause)) != 2)
@@ -485,7 +485,7 @@ presence_test(const VarsCtx *ctx, const Node *n)
 
 /* the format reads the values of the keys of a document as the heap does, or the scan runs alone, where a value no leaf holds is refused */
 bool
-sift_v6_values_exact(const SiftAggRel *rel)
+sift_agg_values_exact(const SiftAggRel *rel)
 {
 	return rel->ops != NULL && rel->ops->jsonb != NULL;
 }
@@ -513,7 +513,7 @@ int_leaf_fits(const SiftColDef *d, Oid typid)
 static bool
 leaf_reads(const SiftAggRel *rel, int leaf, Oid typid)
 {
-	const SiftColDef *d = &sift_v6_rel_leaves(rel)->cols[leaf];
+	const SiftColDef *d = &sift_agg_rel_leaves(rel)->cols[leaf];
 	const bool	exact = rel->ops->jsonb->exact_values;
 	const bool	bool_leaf = d->store == SIFT_COLS_INT && d->type == SIFT_COLT_BOOL && exact;
 
@@ -533,7 +533,7 @@ leaf_reads(const SiftAggRel *rel, int leaf, Oid typid)
 }
 
 bool
-sift_v6_json_read(const SiftAggRel *rel, const Expr *e, SiftAggCol *out)
+sift_agg_json_read(const SiftAggRel *rel, const Expr *e, SiftAggCol *out)
 {
 	const Expr *text = strip(e);
 	const char *key;
@@ -548,7 +548,7 @@ sift_v6_json_read(const SiftAggRel *rel, const Expr *e, SiftAggCol *out)
 		text = strip(((const CoerceViaIO *) text)->arg);
 	}
 	leaf = field_leaf(rel, text, true, &att, &key);
-	if (!scalar_leaf(rel, leaf) || !sift_v6_values_exact(rel) || !leaf_reads(rel, leaf, typid))
+	if (!scalar_leaf(rel, leaf) || !sift_agg_values_exact(rel) || !leaf_reads(rel, leaf, typid))
 		return false;
 	*out = (SiftAggCol) {.attno = att,.typid = typid,.jleaf = leaf + 1,.jint = is_int_type(typid)};
 	return true;
@@ -568,7 +568,7 @@ member_read(const Expr *e, List **path, Oid *typid, bool *jsonb_cast)
 	if (*jsonb_cast && !SIFT_JSON_NULL_CAST_RAISES)
 	{
 		*typid = ((const FuncExpr *) x)->funcresulttype;
-		return sift_v6_doc_chain(linitial(args_of(x)), path);
+		return sift_agg_doc_chain(linitial(args_of(x)), path);
 	}
 	*typid = TEXTOID;
 	if (x != NULL && IsA(x, CoerceViaIO) && ((const CoerceViaIO *) x)->resulttype == FLOAT8OID)
@@ -576,14 +576,14 @@ member_read(const Expr *e, List **path, Oid *typid, bool *jsonb_cast)
 		*typid = FLOAT8OID;
 		x = ((const CoerceViaIO *) x)->arg;
 	}
-	return x != NULL && (IsA(x, OpExpr) || IsA(x, FuncExpr)) && exprType((const Node *) x) == TEXTOID ? sift_v6_doc_chain(x, path) : NULL;
+	return x != NULL && (IsA(x, OpExpr) || IsA(x, FuncExpr)) && exprType((const Node *) x) == TEXTOID ? sift_agg_doc_chain(x, path) : NULL;
 }
 
 /* the leaf of a member holds what the read converts (text, float8, a wide enough integer, bool); a format without exact values casts the jsonb of a top-level leaf of its type alone (path_casts) */
 static bool
 member_leaf_reads(const SiftAggRel *rel, int leaf, Oid typid, bool jsonb_cast)
 {
-	const SiftColDef *d = &sift_v6_rel_leaves(rel)->cols[leaf];
+	const SiftColDef *d = &sift_agg_rel_leaves(rel)->cols[leaf];
 	const bool	cast = !jsonb_cast || rel->ops->jsonb->exact_values || (rel->ops->jsonb->path_casts && d->parent < 0 && (typid == FLOAT8OID) == (d->store == SIFT_COLS_F8));
 
 	if (typid == BOOLOID || typid == TEXTOID)
@@ -592,7 +592,7 @@ member_leaf_reads(const SiftAggRel *rel, int leaf, Oid typid, bool jsonb_cast)
 }
 
 bool
-sift_v6_json_map_member(const SiftAggRel *rel, const Expr *e, SiftAggCol *out, List **path)
+sift_agg_json_map_member(const SiftAggRel *rel, const Expr *e, SiftAggCol *out, List **path)
 {
 	const Var  *doc = NULL;
 	const SiftJsonbOps *jsonb = rel->ops != NULL ? rel->ops->jsonb : NULL;
@@ -604,7 +604,7 @@ sift_v6_json_map_member(const SiftAggRel *rel, const Expr *e, SiftAggCol *out, L
 	if (jsonb == NULL || jsonb->member_leaf == NULL || (doc = member_read(e, path, &typid, &jsonb_cast)) == NULL || *path == NIL || !doc_of(rel, (const Expr *) doc, &att) ||
 		(leaf = jsonb->member_leaf(rel->reloid, att, *path)) < 0 || !member_leaf_reads(rel, leaf, typid, jsonb_cast))
 		return false;
-	if (sift_v6_rel_leaves(rel)->cols[leaf].parent < 0 && !jsonb_cast)
+	if (sift_agg_rel_leaves(rel)->cols[leaf].parent < 0 && !jsonb_cast)
 		*path = NIL;
 	*out = (SiftAggCol) {.attno = att,.typid = typid,.jleaf = leaf + 1,.jsonb_cast = jsonb_cast};
 	return true;
@@ -622,7 +622,7 @@ typeof_leaf(const SiftAggRel *rel, const Node *n)
 	if (e == NULL || !IsA(e, FuncExpr) || func_of(e) != F_JSONB_TYPEOF || list_length(args_of(e)) != 1)
 		return -1;
 	leaf = field_leaf(rel, linitial(args_of(e)), false, &att, &key);
-	return scalar_leaf(rel, leaf) && sift_v6_values_exact(rel) ? leaf : -1;
+	return scalar_leaf(rel, leaf) && sift_agg_values_exact(rel) ? leaf : -1;
 }
 
 /* The virtual attribute of what n reads of a shredded scalar key (the type, the `->>` text of a text leaf, its float8 cast of a float8 leaf), InvalidAttrNumber for any other expression */
@@ -637,10 +637,10 @@ read_vatt(const SiftAggRel *rel, const Node *n, bool values, Oid *typid)
 		*typid = TEXTOID;
 		return SIFT_AGG_JTYPE_VATT + leaf;
 	}
-	if (!values || !sift_v6_json_read(rel, (const Expr *) n, &col))
+	if (!values || !sift_agg_json_read(rel, (const Expr *) n, &col))
 		return InvalidAttrNumber;
 	*typid = col.typid;
-	return sift_v6_col_input_attno(&col);
+	return sift_agg_col_input_attno(&col);
 }
 
 static Node *
@@ -657,14 +657,14 @@ vars_mutator(Node *n, VarsCtx *ctx)
 	if ((!ctx->presence && (vatt = read_vatt(ctx->rel, n, ctx->values, &typid)) != InvalidAttrNumber) ||
 		(ctx->values && ctx->member != NULL && (vatt = ctx->member(ctx->arg, (const Expr *) n, &typid)) != InvalidAttrNumber))
 		return (Node *) makeVar(ctx->rel->relid, vatt, typid, -1, exprCollation(n), 0);
-	if ((out = sift_v6_null_test_folded(ctx->rel, n)) != NULL)
+	if ((out = sift_agg_null_test_folded(ctx->rel, n)) != NULL)
 		return vars_mutator(out, ctx);
 	/* read for its truth, X IS TRUE is X and X IS FALSE is NOT X (pushed below its AND and OR): a NULL X is as false in each */
 	if (ctx->truth && IsA(n, BooleanTest) && (((const BooleanTest *) n)->booltesttype == IS_TRUE || ((const BooleanTest *) n)->booltesttype == IS_FALSE))
 		return vars_mutator(((const BooleanTest *) n)->booltesttype == IS_TRUE ? (Node *) ((const BooleanTest *) n)->arg : negate_clause(copyObject((Node *) ((const BooleanTest *) n)->arg)), ctx);
 	if ((out = presence_test(ctx, n)) != NULL)
 		return out;
-	if (ctx->truth && !ctx->presence && (tests = sift_v6_contains_quals(ctx->rel, (const Expr *) n)) != NIL)
+	if (ctx->truth && !ctx->presence && (tests = sift_agg_contains_quals(ctx->rel, (const Expr *) n)) != NIL)
 		return (Node *) make_ands_explicit(tests);
 	if (IsA(n, CaseWhen))
 	{
@@ -686,7 +686,7 @@ vars_mutator(Node *n, VarsCtx *ctx)
 }
 
 Expr *
-sift_v6_json_vars(const SiftAggRel *rel, const Expr *e, bool values, bool truth, SiftAggMemberVatt member, void *arg)
+sift_agg_json_vars(const SiftAggRel *rel, const Expr *e, bool values, bool truth, SiftAggMemberVatt member, void *arg)
 {
 	VarsCtx		ctx = {rel, values, truth, member, arg};
 
@@ -694,7 +694,7 @@ sift_v6_json_vars(const SiftAggRel *rel, const Expr *e, bool values, bool truth,
 }
 
 Expr *
-sift_v6_json_unnest_vars(const SiftAggRel *rel, const Expr *e, bool values, bool truth, SiftAggMemberVatt member, void *arg)
+sift_agg_json_unnest_vars(const SiftAggRel *rel, const Expr *e, bool values, bool truth, SiftAggMemberVatt member, void *arg)
 {
 	VarsCtx		ctx = {rel, values, truth, member, arg, true};
 
@@ -702,14 +702,14 @@ sift_v6_json_unnest_vars(const SiftAggRel *rel, const Expr *e, bool values, bool
 }
 
 bool
-sift_v6_json_type_col(const SiftAggRel *rel, const Var *v, SiftAggCol *out)
+sift_agg_json_type_col(const SiftAggRel *rel, const Var *v, SiftAggCol *out)
 {
-	const int	leaf = sift_v6_vatt_leaf(v->varattno);
-	const SiftColSchema *leaves = sift_v6_rel_leaves(rel);
+	const int	leaf = sift_agg_vatt_leaf(v->varattno);
+	const SiftColSchema *leaves = sift_agg_rel_leaves(rel);
 	const bool	held = leaves != NULL && leaf < leaves->ncols;
 
 	if (held)
-		*out = sift_v6_vatt_col(v->varattno, leaves->cols[leaf].attno, v->vartype, 0);
+		*out = sift_agg_vatt_col(v->varattno, leaves->cols[leaf].attno, v->vartype, 0);
 	return held;
 }
 
@@ -732,16 +732,16 @@ note_col(JsonLeaves *j, const SiftAggCol *c)
 static void
 note_vatt(JsonLeaves *j, int attno)
 {
-	if (sift_v6_vatt_is_type(attno) && !sift_v6_vatt_is_presence(attno))
-		j->type = bms_add_member(j->type, sift_v6_vatt_leaf(attno));
-	else if (sift_v6_vatt_raises(attno) && !sift_v6_vatt_is_member(attno))
-		j->value = bms_add_member(j->value, sift_v6_vatt_leaf(attno));
+	if (sift_agg_vatt_is_type(attno) && !sift_agg_vatt_is_presence(attno))
+		j->type = bms_add_member(j->type, sift_agg_vatt_leaf(attno));
+	else if (sift_agg_vatt_raises(attno) && !sift_agg_vatt_is_member(attno))
+		j->value = bms_add_member(j->value, sift_agg_vatt_leaf(attno));
 }
 
 static bool
 note_vars(Node *n, JsonLeaves *j)
 {
-	if (n != NULL && IsA(n, Var) && sift_v6_vatt_is_json(((const Var *) n)->varattno))
+	if (n != NULL && IsA(n, Var) && sift_agg_vatt_is_json(((const Var *) n)->varattno))
 		note_vatt(j, ((const Var *) n)->varattno);
 	return n != NULL && expression_tree_walker(n, note_vars, j);
 }
@@ -751,7 +751,7 @@ note_vars(Node *n, JsonLeaves *j)
  * numbers: a statement that reads both the type and the value of one key in the batches would raise for a row the heap skips. Only the scan keys of the type test (SiftAggSpec.jsonqual) drop those rows first.
  */
 bool
-sift_v6_json_type_clash(const SiftAggSpec *s)
+sift_agg_json_type_clash(const SiftAggSpec *s)
 {
 	JsonLeaves	j = {0};
 
@@ -770,7 +770,7 @@ sift_v6_json_type_clash(const SiftAggSpec *s)
 		note_col(&j, &s->derive[d].src);
 	foreach_ptr(List, item, s->pgexpr)
 		for (int i = 1; i < list_length(lsecond(item)); i += SIFT_AGG_PGX_INTS)
-			if (sift_v6_vatt_is_json(list_nth_int(lsecond(item), i)))
+			if (sift_agg_vatt_is_json(list_nth_int(lsecond(item), i)))
 				note_vatt(&j, list_nth_int(lsecond(item), i));
 	foreach_ptr(Node, clause, s->vqual)
 		note_vars(clause, &j);
@@ -782,14 +782,14 @@ sift_v6_json_type_clash(const SiftAggSpec *s)
  * the leaf reads as NULL): a comparison with a constant that no such value can be the text of is decided by the leaf alone.
  */
 bool
-sift_v6_json_text_unambiguous(const char *s)
+sift_agg_json_text_unambiguous(const char *s)
 {
 	return s[0] != '\0' && strchr("0123456789+-.{[", s[0]) == NULL && strcmp(s, "true") != 0 && strcmp(s, "false") != 0 && strcmp(s, "null") != 0 &&
 		pg_strcasecmp(s, "nan") != 0 && pg_strcasecmp(s, "infinity") != 0;
 }
 
 Expr *
-sift_v6_json_text_qual(const SiftAggRel *rel, const OpExpr *op)
+sift_agg_json_text_qual(const SiftAggRel *rel, const OpExpr *op)
 {
 	const Expr *l;
 	const Const *c;
@@ -807,7 +807,7 @@ sift_v6_json_text_qual(const SiftAggRel *rel, const OpExpr *op)
 		l = (const Expr *) c;
 		c = (const Const *) t;
 	}
-	if (c == NULL || !IsA(c, Const) || c->constisnull || c->consttype != TEXTOID || !sift_v6_json_text_unambiguous(TextDatumGetCString(c->constvalue)) || !sift_v6_json_read(rel, l, &col) || col.typid != TEXTOID)
+	if (c == NULL || !IsA(c, Const) || c->constisnull || c->consttype != TEXTOID || !sift_agg_json_text_unambiguous(TextDatumGetCString(c->constvalue)) || !sift_agg_json_read(rel, l, &col) || col.typid != TEXTOID)
 		return NULL;
 	q = copyObject((OpExpr *) op);
 	q->args = list_make2(makeVar(INDEX_VAR, SIFT_AGG_JTEXT_VATT + col.jleaf - 1, TEXTOID, -1, op->inputcollid, 0), copyObject((Node *) c));
@@ -815,7 +815,7 @@ sift_v6_json_text_qual(const SiftAggRel *rel, const OpExpr *op)
 }
 
 void
-sift_v6_json_append_scankeys(List *jsonqual, Oid reloid, bool is_table, ScanKey keys, int *nkeys)
+sift_agg_json_append_scankeys(List *jsonqual, Oid reloid, bool is_table, ScanKey keys, int *nkeys)
 {
 	const SiftJsonbOps *ops;
 
@@ -836,7 +836,7 @@ sift_v6_json_append_scankeys(List *jsonqual, Oid reloid, bool is_table, ScanKey 
 }
 
 void
-sift_v6_json_scankeys(const SiftAggSpec *spec, Relation index, ScanKey *keys, int *nkeys)
+sift_agg_json_scankeys(const SiftAggSpec *spec, Relation index, ScanKey *keys, int *nkeys)
 {
 	ScanKey		all;
 
@@ -845,6 +845,6 @@ sift_v6_json_scankeys(const SiftAggSpec *spec, Relation index, ScanKey *keys, in
 	all = palloc((*nkeys + list_length(spec->jsonqual)) * sizeof(ScanKeyData));
 	if (*nkeys > 0)
 		memcpy(all, *keys, *nkeys * sizeof(ScanKeyData));
-	sift_v6_json_append_scankeys(spec->jsonqual, RelationGetRelid(index), false, all, nkeys);
+	sift_agg_json_append_scankeys(spec->jsonqual, RelationGetRelid(index), false, all, nkeys);
 	*keys = all;
 }

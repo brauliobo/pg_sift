@@ -1,11 +1,11 @@
 /*
- * agg/join/lookup.h - what the dimensions of a join of Sift Aggregate do beyond the equality probe of v6_star.h: the rows a RIGHT or FULL join keeps whether or not a fact row matched them (the rows of
+ * agg/join/lookup.h - what the dimensions of a join of Sift Aggregate do beyond the equality probe of agg/star/star.h: the rows a RIGHT or FULL join keeps whether or not a fact row matched them (the rows of
  * the dimension are marked as the scan matches them and the ones left come out when it ends), and the conditions of the join that no key says (an inequality between the two sides, a WHERE over the
  * columns of a left join), which PostgreSQL's own expression evaluator runs on the pairs of a batch.
  *
  * A key of a dimension may be one more than the fact table's: the element of an unnest, or a payload column of an earlier dimension (SiftAggXDim.fsrc), and the dimension may be the result of any plan of
  * PostgreSQL (a table, a VALUES list, a CTE, a sub-select, a tree of joins) that the node reads whole when the scan starts. The hot paths of the node (a dimension whose keys are all different, probed by
- * one lookup a row, and the filter of the keys pushed into the scan: v6_star.h, v6_sip.h) do not come here.
+ * one lookup a row, and the filter of the keys pushed into the scan: agg/star/star.h, agg/sip_scan.h) do not come here.
  */
 #ifndef SIFT_AGG_JOIN_LOOKUP_H
 #define SIFT_AGG_JOIN_LOOKUP_H
@@ -19,9 +19,9 @@
 #include "agg/star/star.h"
 
 /* dim_row[i] (1-based, 0: none) of the n pairs of a batch matched the rows they name: marks them, for a dimension of a RIGHT or FULL join */
-extern void sift_v6_lookup_mark(const SiftStarDim *d, const uint32 *dim_row, uint32 n);
+extern void sift_agg_lookup_mark(const SiftStarDim *d, const uint32 *dim_row, uint32 n);
 /* The rows (1-based) of the dimension no pair matched, at most cap of them from *next (0 at the first call); returns how many, 0 when there are no more */
-extern uint32 sift_v6_lookup_unmatched(const SiftStarDim *d, uint32 *next, uint32 *dim_row, uint32 cap);
+extern uint32 sift_agg_lookup_unmatched(const SiftStarDim *d, uint32 *next, uint32 *dim_row, uint32 cap);
 
 /*
  * The tables of the dimensions are shared between the nodes of one statement: a dimension that is a plain or index scan of a table (the arms of a UNION ALL, a CTE read several times, a self join
@@ -31,13 +31,13 @@ extern uint32 sift_v6_lookup_unmatched(const SiftStarDim *d, uint32 *next, uint3
  */
 typedef struct SiftAggSharedDim SiftAggSharedDim;
 
-/* NULL when the dimension of plan ps cannot be shared or *hit: *dim is then the table another node read, as this node's shape reads it; else nothing was read yet, into sift_v6_shared_dim_cx of the result */
-extern SiftAggSharedDim *sift_v6_shared_dim_open(const PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh, SiftStarDim *dim, bool *hit);
-extern MemoryContext sift_v6_shared_dim_cx(const SiftAggSharedDim *h);
+/* NULL when the dimension of plan ps cannot be shared or *hit: *dim is then the table another node read, as this node's shape reads it; else nothing was read yet, into sift_agg_shared_dim_cx of the result */
+extern SiftAggSharedDim *sift_agg_shared_dim_open(const PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh, SiftStarDim *dim, bool *hit);
+extern MemoryContext sift_agg_shared_dim_cx(const SiftAggSharedDim *h);
 /* The table was read in that context: the next node of the statement finds it */
-extern void sift_v6_shared_dim_publish(SiftAggSharedDim *h, const SiftStarDim *dim);
+extern void sift_agg_shared_dim_publish(SiftAggSharedDim *h, const SiftStarDim *dim);
 /* The table was not read (it does not fit): the context goes */
-extern void sift_v6_shared_dim_abort(SiftAggSharedDim *h);
+extern void sift_agg_shared_dim_abort(SiftAggSharedDim *h);
 
 typedef struct SiftAggResid SiftAggResid;
 
@@ -45,14 +45,14 @@ typedef struct SiftAggResid SiftAggResid;
 #define SIFT_AGG_RESID_JOIN	(-1)
 
 /* The evaluators of x->resid and x->on, in cx; NULL when the join has no such condition */
-extern SiftAggResid *sift_v6_resid_new(MemoryContext cx, const SiftAggExt *x);
-extern void sift_v6_resid_free(SiftAggResid *r);
+extern SiftAggResid *sift_agg_resid_new(MemoryContext cx, const SiftAggExt *x);
+extern void sift_agg_resid_free(SiftAggResid *r);
 /* whether there are conditions of that kind */
-extern bool sift_v6_resid_has(const SiftAggResid *r, int dim);
+extern bool sift_agg_resid_has(const SiftAggResid *r, int dim);
 /* cols[i] is the vector of x->rcol[i], read only for the columns the conditions name; clears the rows of bs the conditions do not keep (NULL is not true) */
-extern void sift_v6_resid_filter(SiftAggResid *r, int dim, const SiftVec *const *cols, SiftBatchSel *bs);
+extern void sift_agg_resid_filter(SiftAggResid *r, int dim, const SiftVec *const *cols, SiftBatchSel *bs);
 
 /* The Lookup line of EXPLAIN ANALYZE: the rows the plans of the dimensions (dims, their PlanStates) read and passed on, and the index scans they ran */
-extern void sift_v6_explain_lookup_reads(List *dims, ExplainState *es);
+extern void sift_agg_explain_lookup_reads(List *dims, ExplainState *es);
 
 #endif							/* SIFT_AGG_JOIN_LOOKUP_H */

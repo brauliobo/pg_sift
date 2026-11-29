@@ -121,7 +121,7 @@ sift_two_from(TwoPlan *t)
 
 	if (t->input->reloptkind == RELOPT_BASEREL)
 		t->rel = arms_rel(root, t->input) ? t->input : NULL;
-	else if (t->input->reloptkind == RELOPT_JOINREL && (jp = join_path(t->input)) != NULL && bms_num_members(base = sift_v6_plan_base_relids(root, t->input)) == 2)
+	else if (t->input->reloptkind == RELOPT_JOINREL && (jp = join_path(t->input)) != NULL && bms_num_members(base = sift_agg_plan_base_relids(root, t->input)) == 2)
 		while ((i = bms_next_member(base, i)) >= 0)
 		{
 			RelOptInfo *rel = find_base_rel(root, i);

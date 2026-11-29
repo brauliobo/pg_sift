@@ -13,7 +13,7 @@ static AggAcc acc;
 static void
 add_one(void *arg)
 {
-	sift_v6_pct_add(&ar, &acc, 1.0);
+	sift_agg_pct_add(&ar, &acc, 1.0);
 }
 
 static void

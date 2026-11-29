@@ -1,5 +1,5 @@
 /*
- * agg/cost/cost.c - the price of a Sift Aggregate scan (v6_cost.h).
+ * agg/cost/cost.c - the price of a Sift Aggregate scan (agg/cost/cost.h).
  */
 #include "postgres.h"
 
@@ -27,7 +27,7 @@ add_col(Bitmapset **cols, SiftAggCol c)
 }
 
 int
-sift_v6_spec_ncols_read(const SiftAggSpec *spec)
+sift_agg_spec_ncols_read(const SiftAggSpec *spec)
 {
 	Bitmapset  *cols = NULL;
 	int			n;
@@ -35,7 +35,7 @@ sift_v6_spec_ncols_read(const SiftAggSpec *spec)
 	for (int i = 0; i < spec->nkeys; i++)
 		add_col(&cols, spec->key[i]);
 	for (int j = 0; j < spec->naggs; j++)
-		if (sift_v6_kind_reads_column(spec->agg[j].kind))
+		if (sift_agg_kind_reads_column(spec->agg[j].kind))
 		{
 			add_col(&cols, spec->agg[j].arg);
 			add_col(&cols, spec->agg[j].arg2);
@@ -50,7 +50,7 @@ sift_v6_spec_ncols_read(const SiftAggSpec *spec)
 }
 
 Selectivity
-sift_v6_quals_sel(PlannerInfo *root, List *quals, int var_relid)
+sift_agg_quals_sel(PlannerInfo *root, List *quals, int var_relid)
 {
 	foreach_ptr(Node, q, quals)
 		if (!IsA(q, RestrictInfo) || ((RestrictInfo *) q)->norm_selec < 0)
@@ -67,13 +67,13 @@ topk_heap_cost(double n, double k)
 }
 
 Cost
-sift_v6_topk_offset_cost(double n, double k, double page)
+sift_agg_topk_offset_cost(double n, double k, double page)
 {
 	return Max(topk_heap_cost(n, k) - topk_heap_cost(n, page), 0.0);
 }
 
 Cost
-sift_v6_aggs_row_cost(PlannerInfo *root, const SiftAggSpec *spec)
+sift_agg_aggs_row_cost(PlannerInfo *root, const SiftAggSpec *spec)
 {
 	QualCost	trans = {0};
 	double		ops = 0;
@@ -97,7 +97,7 @@ sift_v6_aggs_row_cost(PlannerInfo *root, const SiftAggSpec *spec)
 
 /* cost_agg omits the sorts of DISTINCT inputs that the subpath did not presort. */
 Cost
-sift_v6_distinct_sort_cost(PlannerInfo *root, double group_rows)
+sift_agg_distinct_sort_cost(PlannerInfo *root, double group_rows)
 {
 	Bitmapset  *seen = NULL;
 	Cost		cost = 0;
@@ -118,7 +118,7 @@ sift_v6_distinct_sort_cost(PlannerInfo *root, double group_rows)
 }
 
 void
-sift_v6_scan_cost(const SiftAggCostIn *in, Cost *startup, Cost *total)
+sift_agg_scan_cost(const SiftAggCostIn *in, Cost *startup, Cost *total)
 {
 	const double rows_kept = in->tuples * in->row_frac,
 				stored = in->tuples - rows_kept,

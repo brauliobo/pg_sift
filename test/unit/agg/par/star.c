@@ -26,7 +26,7 @@ static int	nchecks;
 
 /* the pipe of a compute thread never reaches the groups of the backend */
 void
-sift_v6_group_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
+sift_agg_group_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
 {
 	SIFT_CHECK(false);
 }
@@ -168,15 +168,15 @@ make_stmt(Dim *d, SiftAggJoinMode mode, bool text_key, bool with_count)
 	if (with_count)
 		sp->agg[2] = (SiftAggCall) {.kind = SAGG_COUNT,.arg = fact_col[2]};
 	SIFT_CHECK(sift_par_star_shape(sp, &st->sh));
-	st->pipe = sift_v6_pipe_new(CurrentMemoryContext, sp, NULL, NULL, 3, ftype);
+	st->pipe = sift_agg_pipe_new(CurrentMemoryContext, sp, NULL, NULL, 3, ftype);
 	st->pipe->dim[0] = &d->table;
 	st->pipe->nparts[0] = 1;
 	st->pipe->fslot[0][0] = 0;
-	st->pipe->key_slot[0] = sift_v6_pipe_dim_slot(st->pipe, 0, text_key ? 1 : 0);
+	st->pipe->key_slot[0] = sift_agg_pipe_dim_slot(st->pipe, 0, text_key ? 1 : 0);
 	if (!text_key)
 		st->pipe->key_slot[1] = 1;
-	for (int v = 0; v < sift_v6_spec_nvec(sp); v++)
-		st->pipe->arg_slot[v] = sift_v6_vec_col(sp, v) == NULL ? -1 : 2;
+	for (int v = 0; v < sift_agg_spec_nvec(sp); v++)
+		st->pipe->arg_slot[v] = sift_agg_vec_col(sp, v) == NULL ? -1 : 2;
 	return st;
 }
 

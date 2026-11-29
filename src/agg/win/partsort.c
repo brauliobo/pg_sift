@@ -1,5 +1,5 @@
 /*
- * agg/win/partsort.c - the partition-local sort of v6_win_partsort.h.
+ * agg/win/partsort.c - the partition-local sort of agg/win/partsort.h.
  */
 /* check-memory: allow-allocs a partition is held up to max_bytes, which the planner takes from work_mem; the arrays follow its rows */
 #include "core/host.h"

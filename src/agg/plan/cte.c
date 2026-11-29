@@ -339,7 +339,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	priced = w.found > 0 || sift_agg_flat_decorrelate(parse, false) || sift_agg_lateral_union(parse, false) || sift_agg_invert_parents(parse, false) ||
 		sift_agg_inline_mappings(parse, false) || sift_agg_place_dimension_unnests(parse, false) || sift_agg_window_cut(parse, false) ||
 		sift_agg_factor_constants(parse, false) || sift_agg_union_partials(parse, false);
-	scoped = !priced && sift_agg_scope && sift_v6_scope_rewrite(parse, false);
+	scoped = !priced && sift_agg_scope && sift_agg_scope_rewrite(parse, false);
 	keyed = sift_agg_key_push(parse, false);
 	priced |= scoped | keyed;
 	rows = sift_agg_having_to_where(parse, false) | sift_agg_inline_laterals(parse, false);
@@ -361,13 +361,13 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	sift_agg_window_cut(alt, true);
 	sift_agg_key_push(alt, true);
 	if (sift_agg_scope)
-		sift_v6_scope_rewrite(alt, true);
+		sift_agg_scope_rewrite(alt, true);
 	plain = plan_query(SIFT_PLANNER_ARGS(parse));
 	cx = sift_mem_allocset_create(caller, "sift rewritten plan");
 	MemoryContextSwitchTo(cx);
 	rewritten = plan_query(SIFT_PLANNER_ARGS(alt));
 	MemoryContextSwitchTo(caller);
-	if (runs_agg_scan(rewritten) ? (!scoped || sift_v6_scope_planned(rewritten)) && (!priced || sift_agg_force || no_costlier(rewritten->planTree, plain->planTree)) :
+	if (runs_agg_scan(rewritten) ? (!scoped || sift_agg_scope_planned(rewritten)) && (!priced || sift_agg_force || no_costlier(rewritten->planTree, plain->planTree)) :
 		keyed && !sift_agg_force && !no_costlier(plain->planTree, rewritten->planTree))
 		return rewritten;
 	MemoryContextDelete(cx);

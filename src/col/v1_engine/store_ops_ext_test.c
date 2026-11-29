@@ -171,14 +171,14 @@ sift_test_v1_topn(PG_FUNCTION_ARGS)
 	else if (!PG_ARGISNULL(6))
 		ScanKeyEntryInitialize(&key, 0, att, BTGreaterStrategyNumber, typid, InvalidOid, get_opcode(OpernameGetOprid(list_make1(makeString(">")), typid, typid)),
 							   typid == INT4OID ? Int32GetDatum((int32) PG_GETARG_INT64(6)) : Int64GetDatum(PG_GETARG_INT64(6)));
-	rows = sift_v6_rows_new(CurrentMemoryContext, spec);
+	rows = sift_agg_rows_new(CurrentMemoryContext, spec);
 	ops->order->scan_rows(spec, rows, NULL, NULL, heap, is_table ? NULL : rel, &key, !PG_ARGISNULL(6) && !is_table ? 1 : 0,
 						  is_table ? ops->zone->compile_quals(heap, spec->indexqual, spec->jsonqual, CurrentMemoryContext) : NULL, GetActiveSnapshot(), &stats, NULL, NULL, NULL);
-	sift_v6_rows_finish(rows);
+	sift_agg_rows_finish(rows);
 	getTypeOutputInfo(typid, &outfn, &varlena);
 	fetch = sift_table_index_fetch_begin(heap);
 	slot = table_slot_create(heap, NULL);
-	while (sift_v6_rows_next(rows, &source, &addr))
+	while (sift_agg_rows_next(rows, &source, &addr))
 	{
 		ItemPointerData tid;
 		bool		again = false,
@@ -255,13 +255,13 @@ sift_test_v1_unnest(PG_FUNCTION_ARGS)
 	TupleDescInitEntry(desc, nkeys + 1, NULL, INT8OID, -1, 0);
 	sift_tupdesc_finalize(desc);
 	BlessTupleDesc(desc);
-	g = sift_v6_group_new(spec, CurrentMemoryContext, desc);
+	g = sift_agg_group_new(spec, CurrentMemoryContext, desc);
 	node->state = CreateExecutorState();
-	sift_v6_exec_begin(spec, node);
+	sift_agg_exec_begin(spec, node);
 	ops->jsonb->unnest_run(spec, g, heap, is_table ? NULL : rel, NULL, 0, GetActiveSnapshot(), &stats, NULL);
 	FreeExecutorState(node->state);
-	sift_v6_group_finish(g);
-	while (sift_v6_group_next(g, values, nulls))
+	sift_agg_group_finish(g);
+	while (sift_agg_group_next(g, values, nulls))
 	{
 		Datum		out[4] = {0};
 		bool		onull[4] = {true, true, true, false};
@@ -331,9 +331,9 @@ sift_test_v1_match(PG_FUNCTION_ARGS)
 	ops_of(relid, is_table);
 	InitMaterializedSRF(fcinfo, 0);
 	if (is_table)
-		sift_v6_input_init_table(&in, rel);
+		sift_agg_input_init_table(&in, rel);
 	else
-		sift_v6_input_init_rel(&in, rel);
+		sift_agg_input_init_rel(&in, rel);
 	in.col[0] = (SiftAggInCol) {.attno = att,.typid = INT4OID,.type = SVEC_I32};
 	in.ncols = 1;
 	src = sift_v1_source_open(CurrentMemoryContext, GetActiveSnapshot(), &in, NULL, &(SiftV1Scan) {.keep = match_set(PG_GETARG_ARRAYTYPE_P(3))});

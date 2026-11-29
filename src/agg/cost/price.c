@@ -39,33 +39,33 @@ index_view(const IndexOptInfo *ix)
 {
 	if (ix == NULL || ix->hypothetical)
 		return NULL;
-	return sift_v6_rel_card_view(ix->indexoid, false);
+	return sift_agg_rel_card_view(ix->indexoid, false);
 }
 
 void
-sift_v6_card_apply_rel(PlannerInfo *root, RelOptInfo *rel)
+sift_agg_card_apply_rel(PlannerInfo *root, RelOptInfo *rel)
 {
 	if (rel->reloptkind != RELOPT_BASEREL)
 		return;
 	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
-		if (ix->indpred == NIL && sift_v6_card_rel(root, rel, ix, index_view(ix)))
+		if (ix->indpred == NIL && sift_agg_card_rel(root, rel, ix, index_view(ix)))
 			return;
 }
 
 void
-sift_agg_v6_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
+sift_agg_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
 {
 	if (rte->inh)
 		return;
-	sift_v6_card_apply_rel(root, rel);
-	sift_v6_range_join_rows(root, rel);
-	sift_agg_v6_sip_rel_paths(root, rel, rti, rte);
+	sift_agg_card_apply_rel(root, rel);
+	sift_agg_range_join_rows(root, rel);
+	sift_agg_sip_rel_paths(root, rel, rti, rte);
 }
 
 double
-sift_v6_card_group_estimate(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, List *group_exprs, double rows)
+sift_agg_card_group_estimate(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, List *group_exprs, double rows)
 {
-	const double groups = sift_v6_card_groups(root, rel, ix, index_view(ix), group_exprs, Max(rows, 1.0));
+	const double groups = sift_agg_card_groups(root, rel, ix, index_view(ix), group_exprs, Max(rows, 1.0));
 
 	return groups >= 1.0 ? groups : estimate_num_groups(root, group_exprs, rows, NULL, NULL);
 }
@@ -103,7 +103,7 @@ var_correlation(PlannerInfo *root, Node *var, AttrNumber lead_att)
 }
 
 double
-sift_v6_var_clustered(PlannerInfo *root, Node *var, AttrNumber lead_att)
+sift_agg_var_clustered(PlannerInfo *root, Node *var, AttrNumber lead_att)
 {
 	return Min(Max((var_correlation(root, var, lead_att) - SIFT_CORR_CLUSTERED) / (1.0 - SIFT_CORR_CLUSTERED), 0.0), 1.0);
 }
@@ -129,7 +129,7 @@ zone_answers(const Expr *clause)
 }
 
 /*
- * the share of the granules a clause leaves: a column that follows the order of the rows keeps the share of the rows, from |correlation| 0.7 up to Yao's at 0.7 and below (v6_card_cost.h); a clause
+ * the share of the granules a clause leaves: a column that follows the order of the rows keeps the share of the rows, from |correlation| 0.7 up to Yao's at 0.7 and below (agg/cost/price.c); a clause
  * no zone answers leaves every granule
  */
 static double
@@ -137,13 +137,13 @@ clause_share(PlannerInfo *root, RestrictInfo *ri, AttrNumber lead_att)
 {
 	const double sel = zone_answers(ri->clause) ? clause_selectivity(root, (Node *) ri, 0, JOIN_INNER, NULL) : 1.0;
 	List	   *vars = pull_var_clause((Node *) ri->clause, PVC_RECURSE_PLACEHOLDERS);
-	const double alpha = list_length(vars) == 1 ? sift_v6_var_clustered(root, linitial(vars), lead_att) : 0;
+	const double alpha = list_length(vars) == 1 ? sift_agg_var_clustered(root, linitial(vars), lead_att) : 0;
 
 	return alpha * sel + (1.0 - alpha) * yao_share(sel);
 }
 
 double
-sift_v6_key_skew(PlannerInfo *root, RelOptInfo *rel, AttrNumber att)
+sift_agg_key_skew(PlannerInfo *root, RelOptInfo *rel, AttrNumber att)
 {
 	Var		   *var = makeVar(rel->relid, att, InvalidOid, -1, InvalidOid, 0);
 	VariableStatData vd;
@@ -229,7 +229,7 @@ lookup_counted(PlannerInfo *root, const RelOptInfo *lookup)
 }
 
 double
-sift_v6_lookup_keys_guess(PlannerInfo *root, RelOptInfo *rel, AttrNumber att, const RelOptInfo *lookup)
+sift_agg_lookup_keys_guess(PlannerInfo *root, RelOptInfo *rel, AttrNumber att, const RelOptInfo *lookup)
 {
 	Var		   *var;
 	VariableStatData vd;
@@ -246,14 +246,14 @@ sift_v6_lookup_keys_guess(PlannerInfo *root, RelOptInfo *rel, AttrNumber att, co
 }
 
 double
-sift_v6_lookups_guess(PlannerInfo *root, RelOptInfo *rel, const AttrNumber *atts, RelOptInfo *const *lookups, int n, double input_rows)
+sift_agg_lookups_guess(PlannerInfo *root, RelOptInfo *rel, const AttrNumber *atts, RelOptInfo *const *lookups, int n, double input_rows)
 {
 	double		g[SIFT_STAR_MAX_DIMS],
 				f = 1.0;
 
 	Assert(n <= SIFT_STAR_MAX_DIMS);
 	for (int d = 0; d < n; d++)
-		g[d] = atts[d] > 0 ? sift_v6_lookup_keys_guess(root, rel, atts[d], lookups[d]) : 1.0;
+		g[d] = atts[d] > 0 ? sift_agg_lookup_keys_guess(root, rel, atts[d], lookups[d]) : 1.0;
 	for (int d = 0; d < n; d++)
 	{
 		double		most = g[d];
@@ -270,19 +270,19 @@ sift_v6_lookups_guess(PlannerInfo *root, RelOptInfo *rel, const AttrNumber *atts
 	return Min(f, Max(rel->rows / Max(input_rows, 1.0), 1.0));
 }
 
-/* The most groups a lifted count adds to the plan's own (sift_v6_reported_groups) */
+/* The most groups a lifted count adds to the plan's own (sift_agg_reported_groups) */
 #define SIFT_AGG_LIFT_GROUPS	1000
 
 double
-sift_v6_reported_groups(const AggPlan *p, List *group_exprs, double groups)
+sift_agg_reported_groups(const AggPlan *p, List *group_exprs, double groups)
 {
 	if (p->lift_rows <= 0 || p->spec.nkeys == 0)
 		return groups;
-	return Max(groups, Min(sift_v6_card_group_estimate(p->root, p->rel, p->index, group_exprs, p->lift_rows) * Max(p->spec.nsets, 1), groups + SIFT_AGG_LIFT_GROUPS));
+	return Max(groups, Min(sift_agg_card_group_estimate(p->root, p->rel, p->index, group_exprs, p->lift_rows) * Max(p->spec.nsets, 1), groups + SIFT_AGG_LIFT_GROUPS));
 }
 
 double
-sift_v6_clause_prune(PlannerInfo *root, const List *clauses, AttrNumber lead_att)
+sift_agg_clause_prune(PlannerInfo *root, const List *clauses, AttrNumber lead_att)
 {
 	double		share = 1.0;
 
@@ -328,7 +328,7 @@ block_share(Oid reloid, uint64 lo, uint64 hi, AttrNumber lead_att)
 }
 
 double
-sift_v6_table_prune(PlannerInfo *root, Index relid, const List *clauses, AttrNumber lead_att)
+sift_agg_table_prune(PlannerInfo *root, Index relid, const List *clauses, AttrNumber lead_att)
 {
 	const Oid	reloid = planner_rt_fetch(relid, root)->relid;
 	uint64		lo,
@@ -336,14 +336,14 @@ sift_v6_table_prune(PlannerInfo *root, Index relid, const List *clauses, AttrNum
 	List	   *rest;
 	double		share;
 
-	if (!sift_v6_tid_bounds(relid, clauses, &lo, &hi, &rest))
-		return sift_v6_clause_prune(root, clauses, lead_att);
-	share = tid_share(sift_v6_rel_card_view(reloid, true), lo, hi);
-	return (share >= 0 ? share : block_share(reloid, lo, hi, lead_att)) * sift_v6_clause_prune(root, rest, lead_att);
+	if (!sift_agg_tid_bounds(relid, clauses, &lo, &hi, &rest))
+		return sift_agg_clause_prune(root, clauses, lead_att);
+	share = tid_share(sift_agg_rel_card_view(reloid, true), lo, hi);
+	return (share >= 0 ? share : block_share(reloid, lo, hi, lead_att)) * sift_agg_clause_prune(root, rest, lead_att);
 }
 
 AttrNumber
-sift_v6_lead_heap_att(const IndexOptInfo *ix)
+sift_agg_lead_heap_att(const IndexOptInfo *ix)
 {
 	const SiftStoreOps *ops = ix != NULL ? sift_store_ops_for_oid(ix->indexoid, false) : NULL;
 	const int	lead = ops != NULL && ops->order != NULL ? ops->order->lead_att(ix->indexoid, false) : 0;
@@ -357,31 +357,31 @@ f_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCa
 {
 	List	   *rest,
 			   *others;
-	const double zones = sift_v6_card_prune(root, rel, ix, view, clauses, &rest);
+	const double zones = sift_agg_card_prune(root, rel, ix, view, clauses, &rest);
 	uint64		lo,
 				hi;
-	double		tids = sift_v6_tid_bounds(rel->relid, rest, &lo, &hi, &others) ? tid_share(view, lo, hi) : -1.0;
+	double		tids = sift_agg_tid_bounds(rel->relid, rest, &lo, &hi, &others) ? tid_share(view, lo, hi) : -1.0;
 	double		share;
 
 	if (tids >= 0)
 		rest = others;
-	share = (zones < 0 ? 1.0 : zones) * (tids < 0 ? 1.0 : tids) * sift_v6_clause_prune(root, rest, lead);
+	share = (zones < 0 ? 1.0 : zones) * (tids < 0 ? 1.0 : tids) * sift_agg_clause_prune(root, rest, lead);
 
 	return Min(Max(share, 1.0 / granules), 1.0);
 }
 
 double
-sift_v6_index_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, List *clauses)
+sift_agg_index_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, List *clauses)
 {
 	const SiftCardStatsView *view = index_view(ix);
 	const double granules = view != NULL ? (double) Max(view->total_granules, 1) : Max(1.0, ceil(Max(rel->tuples, 1.0) / SIFT_GRANULE_ROWS));
-	return f_prune(root, rel, ix, view, granules, sift_v6_lead_heap_att(ix), clauses);
+	return f_prune(root, rel, ix, view, granules, sift_agg_lead_heap_att(ix), clauses);
 }
 
 static int
 index_leaf(const IndexOptInfo *ix, int col)
 {
-	return col > 0 && col < SIFT_AGG_ELEM_VATT ? sift_v6_card_leaf(ix, col - 1) : -1;
+	return col > 0 && col < SIFT_AGG_ELEM_VATT ? sift_agg_card_leaf(ix, col - 1) : -1;
 }
 
 static int
@@ -389,7 +389,7 @@ heap_leaf(const IndexOptInfo *ix, int attno)
 {
 	const int	col = ix != NULL ? agg_index_col(ix, attno) : -1;
 
-	return col >= 0 ? sift_v6_card_leaf(ix, col) : -1;
+	return col >= 0 ? sift_agg_card_leaf(ix, col) : -1;
 }
 
 /*
@@ -458,7 +458,7 @@ cols_bytes(const SiftCardStatsView *view, const Bitmapset *cols, const IndexOptI
 
 /*
  * the bytes of a row of the columns of the quals: a column the statement reads for nothing else (read) is decoded only for the share keep of the rows whose granule its zone
- * does not decide (sift_v6_card_undecided; NULL: every row)
+ * does not decide (sift_agg_card_undecided; NULL: every row)
  */
 static double
 filter_bytes(const SiftCardStatsView *view, const Bitmapset *filter, const Bitmapset *read, const IndexOptInfo *ix, bool index_cols, const RelOptInfo *rel, const Bitmapset *wide,
@@ -551,7 +551,7 @@ leaves_bytes(const SiftCardStatsView *view, const Bitmapset *leaves, bool stored
 static void
 add_vatt_leaf(const SiftAggSpec *spec, Bitmapset **leaves, int attno)
 {
-	*leaves = bms_add_member(*leaves, sift_v6_spec_vatt_col(spec, attno, FLOAT8OID, 0).jleaf - 1);
+	*leaves = bms_add_member(*leaves, sift_agg_spec_vatt_col(spec, attno, FLOAT8OID, 0).jleaf - 1);
 }
 
 /* the columns of the index the clauses (filter: of the scan keys over the index, of the batch quals over the table) or the keys and arguments read, and the leaves of the keys of documents they read instead of the document: a scan decodes those alone */
@@ -569,7 +569,7 @@ spec_cols(const SiftAggSpec *spec, const IndexOptInfo *ix, bool filter, Bitmapse
 		pull_varattnos((Node *) spec->filter, INDEX_VAR, &cols);
 		pull_varattnos((Node *) spec->vqual, SIFT_AGG_BQ_RELID, &virt);
 		while ((a = bms_next_member(cols, a)) >= 0)
-			if (sift_v6_vatt_is_json(a + FirstLowInvalidHeapAttributeNumber))
+			if (sift_agg_vatt_is_json(a + FirstLowInvalidHeapAttributeNumber))
 			{
 				add_vatt_leaf(spec, leaves, a + FirstLowInvalidHeapAttributeNumber);
 				cols = bms_del_member(cols, a);
@@ -579,7 +579,7 @@ spec_cols(const SiftAggSpec *spec, const IndexOptInfo *ix, bool filter, Bitmapse
 			const int	att = a + FirstLowInvalidHeapAttributeNumber,
 						col = att > 0 ? agg_index_col(ix, att) : -1;
 
-			if (sift_v6_vatt_is_json(att))
+			if (sift_agg_vatt_is_json(att))
 				add_vatt_leaf(spec, leaves, att);
 			else if (col >= 0)
 				cols = bms_add_member(cols, col + 1 - FirstLowInvalidHeapAttributeNumber);
@@ -647,7 +647,7 @@ scan_bytes(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, AttrNumbe
 static void
 price_addresses(ScanBytes *b, const IndexOptInfo *ix)
 {
-	const double addr = ix != NULL ? sift_v6_index_addr_frac(ix->indexoid) : 0.0;
+	const double addr = ix != NULL ? sift_agg_index_addr_frac(ix->indexoid) : 0.0;
 
 	b->filter_row += addr * sizeof(ItemPointerData);
 	b->filter_io_row += addr * b->io_col_row;
@@ -695,9 +695,9 @@ pg_qual_cost(PlannerInfo *root, const IndexOptInfo *ix, const List *vqual)
 	SiftAggInput in = {.indexoid = ix->indexoid};
 	Cost		per_row = 0;
 
-	sift_v6_input_init_info(&in, ix);
+	sift_agg_input_init_info(&in, ix);
 	foreach_ptr(Expr, clause, (List *) vqual)
-		if (sift_v6_bq_runs_pg(&in, clause))
+		if (sift_agg_bq_runs_pg(&in, clause))
 		{
 			QualCost	qc;
 
@@ -719,9 +719,9 @@ in_test_ops(const SiftCardStatsView *view, const IndexOptInfo *ix, bool index_co
 	const int	leaf = index_cols ? index_leaf(ix, att) : heap_leaf(ix, att);
 	const SiftColCardStats *c = leaf >= 0 && view != NULL && (uint32) leaf < view->ncols ? &view->cols[leaf] : NULL;
 	const Oid	type = exprType(arg);
-	const double n = sift_v6_const_array_len(lsecond(sa->args));
+	const double n = sift_agg_const_array_len(lsecond(sa->args));
 
-	if (n <= 1 || !sa->useOr || type == NUMERICOID || (sift_v6_class(type) != SAGG_C_I32 && sift_v6_class(type) != SAGG_C_I64))
+	if (n <= 1 || !sa->useOr || type == NUMERICOID || (sift_agg_class(type) != SAGG_C_I32 && sift_agg_class(type) != SAGG_C_I64))
 		return 0;
 	if (c != NULL && ((double) c->max_i64 - (double) c->min_i64) * Max(c->zone_overlap_ratio, 1.0 / Max(view->total_granules, 1)) < SIFT_IN_BITMAP_SPAN)
 		return 1.0;
@@ -745,7 +745,7 @@ in_lists_cost(const SiftCardStatsView *view, const IndexOptInfo *ix, bool index_
 }
 
 Cost
-sift_v6_in_lists_cost(const IndexOptInfo *ix, const List *clauses)
+sift_agg_in_lists_cost(const IndexOptInfo *ix, const List *clauses)
 {
 	return in_lists_cost(index_view(ix), ix, false, clauses);
 }
@@ -766,7 +766,7 @@ pg_derive_cost(PlannerInfo *root, const SiftAggSpec *spec, Bitmapset **cols)
 			SiftAggPgItem it;
 			QualCost	qc;
 
-			sift_v6_pgexpr_item(spec, &spec->derive[i], &it);
+			sift_agg_pgexpr_item(spec, &spec->derive[i], &it);
 			cost_qual_eval_node(&qc, (Node *) it.expr, root);
 			per_row += qc.per_tuple + it.nin * cpu_operator_cost;
 			pg_exprs++;
@@ -795,7 +795,7 @@ vatt_ops(AttrNumber attno)
 {
 	const bool	two = attno < SIFT_AGG_JTEXT_VATT || (attno >= SIFT_AGG_JF8_VATT && attno < SIFT_AGG_JPRES_VATT) || (attno >= SIFT_AGG_JINT_VATT && attno < SIFT_AGG_JMEMBER_VATT);
 
-	return !sift_v6_vatt_is_json(attno) ? 0 : two ? 2.0 : 1.0;
+	return !sift_agg_vatt_is_json(attno) ? 0 : two ? 2.0 : 1.0;
 }
 
 static bool
@@ -822,9 +822,9 @@ pg_qual_rows_cost(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *
 	double		ops = 0;
 	int			a = -1;
 
-	sift_v6_input_init_info(&in, ix);
+	sift_agg_input_init_info(&in, ix);
 	foreach_ptr(Expr, clause, (List *) vqual)
-		if (sift_v6_bq_runs_pg(&in, clause))
+		if (sift_agg_bq_runs_pg(&in, clause))
 		{
 			Node	   *own = copyObject((Node *) clause);
 
@@ -841,7 +841,7 @@ pg_qual_rows_cost(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *
 }
 
 SiftAggAggPrice
-sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec, double groups)
+sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec, double groups)
 {
 	ScanBytes	b;
 	SiftAggAggPrice price;
@@ -854,8 +854,8 @@ sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, co
 	const Cost	derive_row = pg_derive_cost(root, spec, &read);
 	const double *keep;
 	double		answered;
-	scan_bytes(root, rel, ix, sift_v6_lead_heap_att(ix), &b);
-	keep = sift_v6_card_undecided(root, rel, ix, b.view);
+	scan_bytes(root, rel, ix, sift_agg_lead_heap_att(ix), &b);
+	keep = sift_agg_card_undecided(root, rel, ix, b.view);
 	b.surv = Min(Max(clauselist_selectivity(root, rel->baserestrictinfo, rel->relid, JOIN_INNER, NULL) * b.table_rows, 1.0), b.table_rows);
 	if (spec->key_runs > 0)
 	{
@@ -863,7 +863,7 @@ sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, co
 		b.surv = Min(b.surv, b.f_prune * b.table_rows);
 	}
 	price.rows_in_units = Max(b.f_prune * b.table_rows, b.surv);
-	if ((answered = sift_v6_preagg_answered(root, rel, ix, spec)) > 0)
+	if ((answered = sift_agg_preagg_answered(root, rel, ix, spec)) > 0)
 	{
 		b.f_prune *= 1.0 - answered;
 		b.surv = Max(b.surv * (1.0 - answered), 1.0);
@@ -886,15 +886,15 @@ sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, co
 }
 
 void
-sift_v6_agg_cost(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec, double groups, Cost *startup, Cost *total)
+sift_agg_agg_cost(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec, double groups, Cost *startup, Cost *total)
 {
-	const SiftAggAggPrice price = sift_v6_agg_price(root, rel, ix, spec, groups);
+	const SiftAggAggPrice price = sift_agg_agg_price(root, rel, ix, spec, groups);
 
 	sift_agg_choose_workers(&price.in, price.selectivity, false, false, price.open, 0, startup, total);
 }
 
 void
-sift_v6_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, AttrNumber key, Cost *open, Cost *total)
+sift_agg_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, AttrNumber key, Cost *open, Cost *total)
 {
 	ScanBytes	b;
 	SiftCostInputs in;
@@ -909,7 +909,7 @@ sift_v6_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, A
 	pull_varattnos((Node *) rel->reltarget->exprs, rel->relid, &measure);
 	read = key > 0 ? bms_add_member(bms_copy(measure), key - FirstLowInvalidHeapAttributeNumber) : measure;
 	scan_bytes(root, rel, ix, 0, &b);
-	keep = sift_v6_card_undecided(root, rel, ix, b.view);
+	keep = sift_agg_card_undecided(root, rel, ix, b.view);
 	b.filter_row = filter_bytes(b.view, filter, read, ix, false, rel, filter, false, SIFT_WORD_BYTES, keep);
 	b.measure_row = cols_bytes(b.view, measure, ix, false, rel, measure, false, SIFT_WORD_BYTES);
 	b.filter_io_row = filter_bytes(b.view, filter, read, ix, false, NULL, NULL, true, b.io_col_row, keep);
@@ -929,7 +929,7 @@ sift_v6_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, A
  * keys that vary together many times over (three keys of 11,334 groups are estimated 170,000), and a spill charged on it would refuse a scan five times faster than the normal plan
  */
 Cost
-sift_v6_group_spill_cost(const SiftAggSpec *spec, double groups, double rows, double *need_bytes)
+sift_agg_group_spill_cost(const SiftAggSpec *spec, double groups, double rows, double *need_bytes)
 {
 	const double per_group = sizeof(SiftAggSlot64) + 1 + Max(spec->naggs, 1) * sizeof(AggAcc),
 				budget = (double) get_hash_memory_limit(),

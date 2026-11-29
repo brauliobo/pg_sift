@@ -131,7 +131,7 @@ sift_test_store_agg(PG_FUNCTION_ARGS)
 	SiftAggSpec *spec = make_spec(&q);
 	SiftAggScanStats stats = {0};
 	TupleDesc	desc = group_desc(spec);
-	SiftAggGroup *g = sift_v6_group_new(spec, CurrentMemoryContext, desc);
+	SiftAggGroup *g = sift_agg_group_new(spec, CurrentMemoryContext, desc);
 	Snapshot	snap = GetActiveSnapshot();
 	Relation	rel = relation_open(q.relid, AccessShareLock);
 	Datum		values[3];
@@ -156,9 +156,9 @@ sift_test_store_agg(PG_FUNCTION_ARGS)
 		ops->zone->scan_run(spec, g, heap, rel, &key, nkeys, snap, NULL, 0, NULL, &stats, NULL, NULL, NULL);
 		relation_close(heap, AccessShareLock);
 	}
-	sift_v6_group_finish(g);
+	sift_agg_group_finish(g);
 	getTypeOutputInfo(spec->key[0].typid, &outfn, &isvarlena);
-	while (sift_v6_group_next(g, values, nulls))
+	while (sift_agg_group_next(g, values, nulls))
 	{
 		Datum		out[4] = {nulls[0] ? (Datum) 0 : CStringGetTextDatum(OidOutputFunctionCall(outfn, values[0])), values[1], spec->naggs > 1 ? values[2] : (Datum) 0,
 		Int64GetDatum((int64) stats.batches)};

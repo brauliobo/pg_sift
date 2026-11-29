@@ -28,7 +28,7 @@ carries_value(const AggAcc *acc)
 }
 
 void
-v6_gen_state_put(AggGen *gen, int j, const AggAcc *acc, StringInfo buf)
+agg_gen_state_put(AggGen *gen, int j, const AggAcc *acc, StringInfo buf)
 {
 	AggGenAgg   *ga = gen->agg[j];
 	MemoryContext old;
@@ -37,7 +37,7 @@ v6_gen_state_put(AggGen *gen, int j, const AggAcc *acc, StringInfo buf)
 	if (ga->sorted)
 	{
 		if (acc->v1 != 0)
-			v6_osa_put(ga, (uint32) acc->v1 - 1, buf);
+			agg_osa_put(ga, (uint32) acc->v1 - 1, buf);
 		return;
 	}
 	if (!carries_value(acc))
@@ -50,7 +50,7 @@ v6_gen_state_put(AggGen *gen, int j, const AggAcc *acc, StringInfo buf)
 		ga->sfc->args[0].value = (Datum) acc->v0;
 		ga->sfc->args[0].isnull = false;
 		ga->sfc->isnull = false;
-		v6_gen_call_context(gen, ga, false);
+		agg_gen_call_context(gen, ga, false);
 		r = DatumGetByteaPP(FunctionCallInvoke(ga->sfc));
 		len = VARSIZE_ANY(r);
 		appendBinaryStringInfo(buf, (char *) &len, sizeof(len));
@@ -73,7 +73,7 @@ v6_gen_state_put(AggGen *gen, int j, const AggAcc *acc, StringInfo buf)
 }
 
 const char *
-v6_gen_state_take(AggGen *gen, int j, AggAcc *dst, const AggAcc *src, const char *tail)
+agg_gen_state_take(AggGen *gen, int j, AggAcc *dst, const AggAcc *src, const char *tail)
 {
 	AggGenAgg   *ga = gen->agg[j];
 	AggAcc		s = *src;
@@ -81,7 +81,7 @@ v6_gen_state_take(AggGen *gen, int j, AggAcc *dst, const AggAcc *src, const char
 	MemoryContext old;
 
 	if (ga->sorted)
-		return src->v1 != 0 ? v6_osa_take(gen, ga, dst, tail) : tail;
+		return src->v1 != 0 ? agg_osa_take(gen, ga, dst, tail) : tail;
 	if (carries_value(src))
 	{
 		memcpy(&len, tail, sizeof(len));
@@ -97,7 +97,7 @@ v6_gen_state_take(AggGen *gen, int j, AggAcc *dst, const AggAcc *src, const char
 			ga->dfc->args[1].value = (Datum) 0;
 			ga->dfc->args[1].isnull = false;
 			ga->dfc->isnull = false;
-			v6_gen_call_context(gen, ga, false);
+			agg_gen_call_context(gen, ga, false);
 			s.v0 = (uint64) FunctionCallInvoke(ga->dfc);
 		}
 		else
@@ -110,24 +110,24 @@ v6_gen_state_take(AggGen *gen, int j, AggAcc *dst, const AggAcc *src, const char
 		MemoryContextSwitchTo(old);
 		tail += len;
 	}
-	v6_gen_combine(gen, j, dst, &s);
+	agg_gen_combine(gen, j, dst, &s);
 	ResetExprContext(gen->tmp);
 	return tail;
 }
 
 void
-v6_gen_release(AggGen *gen)
+agg_gen_release(AggGen *gen)
 {
 	for (int j = 0; j < gen->spec->naggs; j++)
 		if (gen->agg[j] != NULL)
 		{
-			v6_osa_release(gen->agg[j]);
+			agg_osa_release(gen->agg[j]);
 			ReScanExprContext(gen->agg[j]->cx);
 		}
 }
 
 void
-v6_gen_unbound(AggGen *gen)
+agg_gen_unbound(AggGen *gen)
 {
 	gen->limit = UINT64_MAX;
 }
@@ -181,7 +181,7 @@ serial_aggregate(const Aggref *a)
 	ag = (Form_pg_aggregate) GETSTRUCT(tup);
 	if (a->aggdistinct != NIL)
 		why = "DISTINCT keeps the values of a group in one sort or set";
-	else if (!sift_v6_osa_shippable(a))
+	else if (!sift_agg_osa_shippable(a))
 		why = state_serial_why(a, ag);
 	foreach_oid(fn, list_make5_oid(a->aggfnoid, ag->aggtransfn, ag->aggcombinefn, ag->aggserialfn, ag->aggdeserialfn))
 		if (why == NULL && OidIsValid(fn) && func_parallel(fn) != PROPARALLEL_SAFE)
@@ -191,11 +191,11 @@ serial_aggregate(const Aggref *a)
 }
 
 const char *
-sift_v6_gen_serial_why(PlannerInfo *root, const Aggref *a)
+sift_agg_gen_serial_why(PlannerInfo *root, const Aggref *a)
 {
 	const char *why = serial_aggregate(a);
 
 	if (why == NULL)
 		return NULL;
-	return psprintf("%s: %s", sift_v6_deparse_planning(root, (Node *) a, true), why);
+	return psprintf("%s: %s", sift_agg_deparse_planning(root, (Node *) a, true), why);
 }

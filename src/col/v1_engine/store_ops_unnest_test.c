@@ -14,7 +14,7 @@ sift_v1_unnest_setup_tests(UnRun *u)
 
 	if (u->ntests == 0)
 		return;
-	u->tests = sift_v6_row_tests_open(CurrentMemoryContext, u->x);
+	u->tests = sift_agg_row_tests_open(CurrentMemoryContext, u->x);
 	foreach_ptr(List, tq, u->x->test_quals)
 	{
 		for (int c = 0; c < u->x->test[k].ncmps; c++)
@@ -34,10 +34,10 @@ sift_v1_unnest_setup_tests(UnRun *u)
 static void
 elem_vecs(const UnRun *u, int s, const SiftV1ElemBatch *eb, SiftVec *ev)
 {
-	const SiftAggXElem *el = sift_v6_ext_stream(u->x, s);
+	const SiftAggXElem *el = sift_agg_ext_stream(u->x, s);
 
 	for (int c = 0; c < el->ncols; c++)
-		ev[c] = sift_v6_elem_col_vec(el, c, u->st[s].etype[c], eb->child_data[c], eb->child_valid[c], eb->layout.n_elems, u->bcx);
+		ev[c] = sift_agg_elem_col_vec(el, c, u->st[s].etype[c], eb->child_data[c], eb->child_valid[c], eb->layout.n_elems, u->bcx);
 }
 
 /* the flag of each row of the batch the statement reads, for the rows the layouts hold */
@@ -76,7 +76,7 @@ sift_v1_unnest_decide_tests(UnRun *u, const SiftAggBatch *b, const SiftV1ElemBat
 	for (uint32 w = 0; eb != NULL && w < words; w++)
 		u->held[w] = u->bs.mask[w] & ~u->poison[w];
 	if (eb != NULL)
-		sift_v6_row_tests_eval(u->tests, in, b->col, u->outer_slot, u->held, u->yes, u->known);
+		sift_agg_row_tests_eval(u->tests, in, b->col, u->outer_slot, u->held, u->yes, u->known);
 	for (int k = 0; k < u->ntests; k++)
 	{
 		const SiftAggXTest *xt = &u->x->test[k];
@@ -147,14 +147,14 @@ heap_stream_flags(UnRun *u, int s, const bool *elems, bool *yes, ErrorData **err
 	SiftVec		ev[SIFT_AGG_XELEM_COLS] = {0};
 	SiftAggRecFn *rec = u->st[s].rec;
 	ErrorData **late = NULL;
-	const uint32 nel = sift_v1_unnest_heap_elems(u, s, ev, sift_v6_stream_joined(u->x, s) ? err : NULL);
+	const uint32 nel = sift_v1_unnest_heap_elems(u, s, ev, sift_agg_stream_joined(u->x, s) ? err : NULL);
 
 	if (*err != NULL)
 		return;
 	if (nel > 0 && rec != NULL)
 	{
 		late = MemoryContextAllocZero(u->bcx, nel * sizeof(ErrorData *));
-		sift_v6_recfn_values(rec, NULL, u->bcx, ev, nel, late);
+		sift_agg_recfn_values(rec, NULL, u->bcx, ev, nel, late);
 	}
 	for (int k = 0; k < u->ntests; k++)
 	{
@@ -166,7 +166,7 @@ heap_stream_flags(UnRun *u, int s, const bool *elems, bool *yes, ErrorData **err
 			continue;
 		for (int c = 0; c < u->x->test[k].ncmps; c++)
 			outer[c] = heap_outer(u, k, c, &cell[c], &valid[c]);
-		yes[k] = nel > 0 && sift_v6_row_test_one(u->tests, k, ev, nel, outer, late);
+		yes[k] = nel > 0 && sift_agg_row_test_one(u->tests, k, ev, nel, outer, late);
 	}
 }
 

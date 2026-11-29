@@ -12,9 +12,9 @@
 
 #define OUTL(t, ...)	do { appendStringInfo(&(t)->out, __VA_ARGS__); appendStringInfoChar(&(t)->out, '\n'); } while (0)
 
-extern void scope_v6_scenario_inline(TCheck *t);
-extern void scope_v6_scenario_nullfilter(TCheck *t);
-extern void scope_v6_scenario_mapedit(TCheck *t);
+extern void scope_scenario_inline(TCheck *t);
+extern void scope_scenario_nullfilter(TCheck *t);
+extern void scope_scenario_mapedit(TCheck *t);
 
 /* ---------------------------------------------------------------------------
  * inline: a key that owns a few rows of a granule has no level-0 slice
@@ -91,7 +91,7 @@ check_refs(TCheck *t, const TWorld *w, const SiftScopeMeta *m, SiftScopePairMap 
 }
 
 void
-scope_v6_scenario_inline(TCheck *t)
+scope_scenario_inline(TCheck *t)
 {
 	TWorld		w;
 	TWorldSpec	sp = {.nmembers = 70, .maxrows = 70, .long_pct = 10, .granule_rows = 128, .nparts = 2, .months = 8, .nkeys = 10, .keys_per_member = 3};
@@ -186,7 +186,7 @@ check_excl_union(TCheck *t, const TWorld *w, int64 *granules)
 }
 
 void
-scope_v6_scenario_nullfilter(TCheck *t)
+scope_scenario_nullfilter(TCheck *t)
 {
 	TWorld		w;
 	TWorldSpec	sp = {.nmembers = 70, .maxrows = 120, .long_pct = 15, .granule_rows = 64, .nparts = 2, .months = 8, .nkeys = 8, .keys_per_member = 3,
@@ -331,7 +331,7 @@ mapedit_world(TCheck *t, const TWorldSpec *sp, uint32 flags, const char *label)
 }
 
 void
-scope_v6_scenario_mapedit(TCheck *t)
+scope_scenario_mapedit(TCheck *t)
 {
 	TWorldSpec	pp = {.nmembers = 320, .maxrows = 40, .long_pct = 2, .granule_rows = 64, .nparts = 2, .months = 6, .nkeys = 20, .clustered_pp = true, .multi_pct = 60};
 	TWorldSpec	one = {.nmembers = 320, .maxrows = 40, .long_pct = 2, .granule_rows = 64, .nparts = 2, .months = 6, .nkeys = 20, .clustered = true};

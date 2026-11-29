@@ -24,7 +24,7 @@ att_not_null(Oid relid, int att)
 }
 
 bool
-sift_v6_unique_key(Oid relid, int nkey, int nord, const int *atts, List **cols)
+sift_agg_unique_key(Oid relid, int nkey, int nord, const int *atts, List **cols)
 {
 	Relation	rel = table_open(relid, AccessShareLock);
 	List	   *indexes = RelationGetIndexList(rel);

@@ -11,7 +11,7 @@
 #include "core/zoneoff.h"
 
 SiftAggVexpr *
-sift_v6_vexpr_dup(MemoryContext cx, const SiftAggVexpr *quals)
+sift_agg_vexpr_dup(MemoryContext cx, const SiftAggVexpr *quals)
 {
 	SiftAggVexpr *copy = MemoryContextAlloc(cx, sizeof(SiftAggVexpr));
 
@@ -20,7 +20,7 @@ sift_v6_vexpr_dup(MemoryContext cx, const SiftAggVexpr *quals)
 }
 
 void
-sift_v6_vexpr_cover(const SiftAggVexpr *quals, const SiftAggInput *in, const SiftAggBatch *b)
+sift_agg_vexpr_cover(const SiftAggVexpr *quals, const SiftAggInput *in, const SiftAggBatch *b)
 {
 	int64		lo = INT64_MAX,
 				hi = INT64_MIN;

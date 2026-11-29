@@ -167,7 +167,7 @@ topn_cells(SiftF2Scope *sc, const TopRow *c, int have, const int *leaves, int nl
 }
 
 bool
-sift_v6_scope_topn(SiftF2Scope *sc, const ScopeSpec *sp, int64 key, bool no_key, int tie_leaf, const int *leaves, int nleaves, SiftF2ScopeCell **out, int *nout)
+sift_agg_scope_topn(SiftF2Scope *sc, const ScopeSpec *sp, int64 key, bool no_key, int tie_leaf, const int *leaves, int nleaves, SiftF2ScopeCell **out, int *nout)
 {
 	const int	ring = sift_f2_scope_ring_of(sc, sp->ring_col);
 	const SiftScopeL2Root *root = no_key ? NULL : sift_scope_l2_find(&sc->meta, key);

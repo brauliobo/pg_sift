@@ -97,12 +97,12 @@ struct SiftAggSource
 };
 
 /* The rows of the batch that pass quals (NULL: the batch's own), written to out as a bitmap of the batch rows; returns how many */
-extern uint16 sift_v6_vexpr_filter(SiftVexprCtx *ctx, const SiftAggVexpr *quals, const SiftAggBatch *b, uint64 *out);
+extern uint16 sift_agg_vexpr_filter(SiftVexprCtx *ctx, const SiftAggVexpr *quals, const SiftAggBatch *b, uint64 *out);
 
 /* A copy of the program in cx: the quals an operator hands to a source live as long as the source, not as long as the call */
-extern SiftAggVexpr *sift_v6_vexpr_dup(MemoryContext cx, const SiftAggVexpr *quals);
+extern SiftAggVexpr *sift_agg_vexpr_dup(MemoryContext cx, const SiftAggVexpr *quals);
 
-/* A source calls this on a batch before sift_v6_vexpr_filter: the instants of the timestamps of the batch are the zone a program that reads one covers */
-extern void sift_v6_vexpr_cover(const SiftAggVexpr *quals, const SiftAggInput *in, const SiftAggBatch *b);
+/* A source calls this on a batch before sift_agg_vexpr_filter: the instants of the timestamps of the batch are the zone a program that reads one covers */
+extern void sift_agg_vexpr_cover(const SiftAggVexpr *quals, const SiftAggInput *in, const SiftAggBatch *b);
 
 #endif							/* SIFT_AGG_BATCH_SOURCE_H */

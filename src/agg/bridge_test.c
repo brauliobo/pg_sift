@@ -1,8 +1,8 @@
 /*
- * agg/bridge_test.c - test-only SQL functions sift._test_v6_*, compiled only with SIFT_TESTING and registered by the pg_sift_test extension: the guards of agg/safety.h and the
- * bridges of Sift Aggregate (v6_topn.h, v6_window.h, v6_stream.h, v6_sip.h, v6_card.h, v6_vexpr.h) held to PostgreSQL's own answer.
+ * agg/bridge_test.c - test-only SQL functions sift._test_*, compiled only with SIFT_TESTING and registered by the pg_sift_test extension: the guards of agg/safety.h and the
+ * bridges of Sift Aggregate (agg/topn/topn.h, agg/win/window.h, agg/stream.h, agg/sip_scan.h, agg/cost/card.h, agg/vexpr.h) held to PostgreSQL's own answer.
  *
- * The format the bridges run over is a table: an index whose name ends in _v6 is one the test format owns, its columns are the columns of the table it names, the parts are the rows
+ * The format the bridges run over is a table: an index whose name ends in _agg is one the test format owns, its columns are the columns of the table it names, the parts are the rows
  * sorted by them (ascending, NULLs last), and a source reads the table with the snapshot of the statement into batches of TEST_BATCH rows. The bridges are put in the planner by the hooks
  * of sift._test_agg_check, which runs a query with them and without and compares the plan and the rows.
  *
@@ -172,7 +172,7 @@ numeric_scale_of(const TupleDesc desc, AttrNumber att)
 {
 	SiftAggInCol c;
 
-	return sift_v6_vec_type(NUMERICOID, TupleDescAttr(desc, att - 1)->atttypmod, &c) ? c.scale : 0;
+	return sift_agg_vec_type(NUMERICOID, TupleDescAttr(desc, att - 1)->atttypmod, &c) ? c.scale : 0;
 }
 
 static int
@@ -291,7 +291,7 @@ core_zone(TestCore *c)
 static TestCore *
 core_new(EState *estate, Oid indexoid, bool sorted, const SiftAggInput *in, const SiftAggVexpr *quals)
 {
-	MemoryContext cx = sift_mem_allocset_create(estate->es_query_cxt, "sift v6 test source");
+	MemoryContext cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg test source");
 	TestCore   *c = MemoryContextAllocZero(cx, sizeof(TestCore));
 	MemoryContext old = MemoryContextSwitchTo(cx);
 
@@ -384,7 +384,7 @@ core_batch(TestCore *c, int from, int n, SiftAggBatch *b)
 	*b = (SiftAggBatch) {.n = (uint16) n,.col = c->vec,.masks = c->masks,.tag = c->tag};
 	if (c->has_quals)
 	{
-		if (sift_v6_vexpr_filter(c->vctx, &c->quals, b, c->mask) == 0)
+		if (sift_agg_vexpr_filter(c->vctx, &c->quals, b, c->mask) == 0)
 			return false;
 		b->mask = c->mask;
 	}
@@ -451,7 +451,7 @@ fmt_owns_rel(Oid relid, bool is_table)
 static bool
 fmt_leaf_holds(Oid indexoid, bool is_table, int att, int cls)
 {
-	return cls != SAGG_C_NONE && sift_v6_class(get_atttype(indexoid, att)) == cls;
+	return cls != SAGG_C_NONE && sift_agg_class(get_atttype(indexoid, att)) == cls;
 }
 
 static bool
@@ -677,11 +677,11 @@ test_upper_hook(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_re
 	if (prev_upper_hook)
 		prev_upper_hook(root, stage, input_rel, output_rel, extra);
 	if (enabled & BR_TOPN)
-		sift_agg_v6_topn_upper_paths(root, stage, input_rel, output_rel, extra);
+		sift_agg_topn_upper_paths(root, stage, input_rel, output_rel, extra);
 	if (enabled & BR_WINDOW)
-		sift_agg_v6_window_upper_paths(root, stage, input_rel, output_rel, extra);
+		sift_agg_window_upper_paths(root, stage, input_rel, output_rel, extra);
 	if (enabled & BR_STREAM)
-		sift_agg_v6_stream_upper_paths(root, stage, input_rel, output_rel, extra);
+		sift_agg_stream_upper_paths(root, stage, input_rel, output_rel, extra);
 }
 
 static void
@@ -690,7 +690,7 @@ test_rel_hook(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
 	if (prev_rel_hook)
 		prev_rel_hook(root, rel, rti, rte);
 	if (enabled & BR_SIP)
-		sift_agg_v6_sip_rel_paths(root, rel, rti, rte);
+		sift_agg_sip_rel_paths(root, rel, rti, rte);
 	if ((enabled & BR_CARD) && rel->reloptkind == RELOPT_BASEREL && rte->rtekind == RTE_RELATION)
 		foreach_ptr(IndexOptInfo, ix, rel->indexlist)
 		{
@@ -698,9 +698,9 @@ test_rel_hook(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
 
 			if (!fmt_owns_rel(ix->indexoid, false))
 				continue;
-			sift_v6_card_query(rel->baserestrictinfo, rti, ix, &cq);
+			sift_agg_card_query(rel->baserestrictinfo, rti, ix, &cq);
 			card_result = (CardResult) {.npreds = cq.q.npreds,.nrest = list_length(cq.rest),.pg_rows = rel->rows,.calls = card_result.calls + 1};
-			card_result.replaced = sift_v6_card_rel(root, rel, ix, &card_view);
+			card_result.replaced = sift_agg_card_rel(root, rel, ix, &card_view);
 			card_result.rows = rel->rows;
 			break;
 		}
@@ -868,11 +868,11 @@ sift_test_agg_filter(PG_FUNCTION_ARGS)
 	q = linitial_node(Query, pg_analyze_and_rewrite_fixedparams(raw, "", argtypes, 1, NULL));
 	quals = make_ands_implicit((Expr *) eval_const_expressions(NULL, q->jointree->quals));
 	params->params[0] = (ParamExternData) {.value = PG_ARGISNULL(2) ? (Datum) 0 : PG_GETARG_DATUM(2),.isnull = PG_ARGISNULL(2),.pflags = PARAM_FLAG_CONST,.ptype = INT8OID};
-	sift_v6_input_init_rel(&plan_in, index);
-	sift_v6_input_init_rel(&run_in, index);
+	sift_agg_input_init_rel(&plan_in, index);
+	sift_agg_input_init_rel(&run_in, index);
 	index_close(index, AccessShareLock);
-	if (!sift_v6_vexpr_quals(CurrentMemoryContext, quals, 1, NULL, &plan_in, &plan_prog) ||
-		!sift_v6_vexpr_quals(CurrentMemoryContext, quals, 1, params, &run_in, &run_prog))
+	if (!sift_agg_vexpr_quals(CurrentMemoryContext, quals, 1, NULL, &plan_in, &plan_prog) ||
+		!sift_agg_vexpr_quals(CurrentMemoryContext, quals, 1, params, &run_in, &run_prog))
 		PG_RETURN_NULL();
 	estate->es_snapshot = GetActiveSnapshot();
 	c = core_new(estate, indexoid, false, &run_in, &run_prog);

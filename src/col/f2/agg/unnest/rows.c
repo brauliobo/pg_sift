@@ -14,9 +14,9 @@ sift_f2_unnest_vet_rows(UnRun *u, const SiftF2ExtBatch *b)
 {
 	const SiftAggSpec *s = u->spec;
 
-	if (s->tid_range && sift_v6_tid_mask(&u->vet, s->tid_lo, s->tid_hi, b->tid, 0, b->n, &u->bs) == 0)
+	if (s->tid_range && sift_agg_tid_mask(&u->vet, s->tid_lo, s->tid_hi, b->tid, 0, b->n, &u->bs) == 0)
 		return 0;
-	return sift_v6_vet_mask(&u->vet, b->tid, 0, b->visible, b->n, &u->bs);
+	return sift_agg_vet_mask(&u->vet, b->tid, 0, b->visible, b->n, &u->bs);
 }
 
 static uint16
@@ -48,8 +48,8 @@ sift_f2_unnest_restrict_quals(UnRun *u, const SiftF2ExtBatch *b)
 	if (count_active(bs) > 0)
 	{
 		for (int i = 0; i < u->nbq; i++)
-			u->bqv[i] = u->bqcol[i] < 0 ? sift_v6_unnest_cardinality(&b->elem[0].layout, b->elem[0].doc_valid, cardinality) : u->fv[u->bqcol[i]];
-		sift_v6_bq_filter(u->bq, bs);
+			u->bqv[i] = u->bqcol[i] < 0 ? sift_agg_unnest_cardinality(&b->elem[0].layout, b->elem[0].doc_valid, cardinality) : u->fv[u->bqcol[i]];
+		sift_agg_bq_filter(u->bq, bs);
 	}
 	for (int w = 0; w < (b->n + 63) / 64; w++)
 		bs->mask[w] |= heap[w];
@@ -78,9 +78,9 @@ bq_col(void *arg, const SiftAggInCol *c)
 {
 	BqCols	   *b = arg;
 	UnRun	   *u = b->u;
-	const SiftAggCol col = sift_v6_vatt_is_json(c->attno) ? sift_v6_spec_vatt_col(u->spec, c->attno, c->typid, c->scale) : (SiftAggCol) {.attno = c->attno,.typid = c->typid,.scale = c->scale};
+	const SiftAggCol col = sift_agg_vatt_is_json(c->attno) ? sift_agg_spec_vatt_col(u->spec, c->attno, c->typid, c->scale) : (SiftAggCol) {.attno = c->attno,.typid = c->typid,.scale = c->scale};
 
-	u->bqcol[u->nbq] = sift_v6_unnest_cardinality_input(&u->x->elem, c) ? -1 : sift_f2_unnest_col_index(u, b->r, &col, false);
+	u->bqcol[u->nbq] = sift_agg_unnest_cardinality_input(&u->x->elem, c) ? -1 : sift_f2_unnest_col_index(u, b->r, &col, false);
 	return &u->bqv[u->nbq++];
 }
 
@@ -94,8 +94,8 @@ sift_f2_unnest_setup_bq(UnRun *u, const UnLeaves *r)
 	if (u->spec->vqual == NIL)
 		return;
 	if (u->table)
-		sift_v6_input_init_table(&in, u->host);
+		sift_agg_input_init_table(&in, u->host);
 	else
-		sift_v6_input_init_rel(&in, u->host);
-	u->bq = sift_v6_bq_open(CurrentMemoryContext, u->spec->vqual, &in, bq_col, &cols, u->spec->exec);
+		sift_agg_input_init_rel(&in, u->host);
+	u->bq = sift_agg_bq_open(CurrentMemoryContext, u->spec->vqual, &in, bq_col, &cols, u->spec->exec);
 }

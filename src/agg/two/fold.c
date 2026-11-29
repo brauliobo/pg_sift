@@ -45,9 +45,9 @@ struct TwoFold
 static SiftVecType
 vec_type(Oid typid)
 {
-	if (!sift_v6_type_native(typid))
+	if (!sift_agg_type_native(typid))
 		return SVEC_DATUM;
-	switch (sift_v6_class(typid))
+	switch (sift_agg_class(typid))
 	{
 		case SAGG_C_I32:
 			return SVEC_I32;
@@ -96,7 +96,7 @@ sift_two_fold_new(const SiftAggSpec *spec, List *inputs, EState *estate, MemoryC
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	TwoFold    *f = palloc0(sizeof(TwoFold));
 
-	f->group = sift_v6_group_new(spec, cx, desc);
+	f->group = sift_agg_group_new(spec, cx, desc);
 	f->econtext = CreateExprContext(estate);
 	f->bcx = sift_mem_allocset_create(cx, "sift agg two cells");
 	f->ninputs = list_length(inputs);
@@ -107,9 +107,9 @@ sift_two_fold_new(const SiftAggSpec *spec, List *inputs, EState *estate, MemoryC
 	f->keyvec = palloc0(Max(spec->nkeys, 1) * sizeof(SiftVec *));
 	for (int i = 0; i < spec->nkeys; i++)
 		f->keyvec[i] = &f->vec[spec->key[i].attno - 1];
-	f->argvec = palloc0(Max(sift_v6_spec_nvec(spec), 1) * sizeof(SiftVec *));
+	f->argvec = palloc0(Max(sift_agg_spec_nvec(spec), 1) * sizeof(SiftVec *));
 	for (int j = 0; j < spec->naggs; j++)
-		if (sift_v6_kind_reads_column(spec->agg[j].kind))
+		if (sift_agg_kind_reads_column(spec->agg[j].kind))
 			f->argvec[j] = &f->vec[spec->agg[j].arg.attno - 1];
 	f->bs = palloc_aligned(sizeof(SiftBatchSel), 64, MCXT_ALLOC_ZERO);
 	MemoryContextSwitchTo(old);
@@ -131,7 +131,7 @@ put(TwoIn *in, uint16 r, Datum d)
 			((uint8 *) in->data)[r] = DatumGetBool(d);
 			break;
 		case SVEC_STRVIEW:
-			sift_v6_result_put(TEXTOID, in->data, r, datumCopy(d, false, -1));
+			sift_agg_result_put(TEXTOID, in->data, r, datumCopy(d, false, -1));
 			break;
 		case SVEC_DATUM:
 			((Datum *) in->data)[r] = datumCopy(d, in->typbyval, in->typlen);
@@ -166,7 +166,7 @@ flush(TwoFold *f)
 		f->vec[i] = (SiftVec) {.data = in->data,.valid = in->all_valid ? NULL : in->valid,.len = n,.all_valid = in->all_valid,.dense = true,.type = in->type,
 		.typid = datum ? in->typid : InvalidOid,.typlen = datum ? in->typlen : 0,.typbyval = datum && in->typbyval};
 	}
-	sift_v6_group_update(f->group, bs, f->keyvec, f->argvec);
+	sift_agg_group_update(f->group, bs, f->keyvec, f->argvec);
 	f->n = 0;
 	MemoryContextReset(f->bcx);
 }
@@ -206,7 +206,7 @@ SiftAggGroup *
 sift_two_fold_finish(TwoFold *f)
 {
 	flush(f);
-	sift_v6_group_finish(f->group);
+	sift_agg_group_finish(f->group);
 	return f->group;
 }
 

@@ -34,7 +34,7 @@ offer(void *arg, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
 	AggAcc		acc = {0};
 	uint64		rows;
 
-	if (seg == NULL || list_member_ptr(c->read, seg) || !sift_v6_group_takes_cells(c->u->pipe->group))
+	if (seg == NULL || list_member_ptr(c->read, seg) || !sift_agg_group_takes_cells(c->u->pipe->group))
 		return pass_on(c, rd, src, unit);
 	if (!list_member_ptr(c->counted, seg))
 	{
@@ -45,7 +45,7 @@ offer(void *arg, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
 		}
 		c->counted = lappend(c->counted, (void *) seg);
 		acc.n = (int64) rows;
-		sift_v6_group_merge_cells(c->u->pipe->group, NULL, &acc, 1);
+		sift_agg_group_merge_cells(c->u->pipe->group, NULL, &acc, 1);
 	}
 	c->u->stats->grans_preagg++;
 	return true;
@@ -70,9 +70,9 @@ bind_pred(UnCount *c, const UnRun *u)
 {
 	const List *parts = linitial((const List *) linitial(u->x->test_quals));
 	bool		calls;
-	const List *eqs = sift_v6_ext_required_elems(u->x, 0, &calls);
+	const List *eqs = sift_agg_ext_required_elems(u->x, 0, &calls);
 
-	return list_length(parts) == 1 && list_length(linitial(parts)) == 1 && list_length(eqs) == 1 && sift_v6_elem_leaf_pred(&u->x->elem, linitial(eqs), &c->pred, &c->val);
+	return list_length(parts) == 1 && list_length(linitial(parts)) == 1 && list_length(eqs) == 1 && sift_agg_elem_leaf_pred(&u->x->elem, linitial(eqs), &c->pred, &c->val);
 }
 
 SiftV1UnitSink *

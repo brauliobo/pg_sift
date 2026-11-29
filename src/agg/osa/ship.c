@@ -27,9 +27,9 @@ typedef struct AggOsaHeld
 } AggOsaHeld;
 
 bool
-sift_v6_osa_shippable(const Aggref *a)
+sift_agg_osa_shippable(const Aggref *a)
 {
-	return a->aggkind == AGGKIND_ORDERED_SET && a->aggdistinct == NIL && sift_v6_osa_eligible(a);
+	return a->aggkind == AGGKIND_ORDERED_SET && a->aggdistinct == NIL && sift_agg_osa_eligible(a);
 }
 
 static void
@@ -54,22 +54,22 @@ hold_pair(void *arg, uint32 sid, Datum value, int64 count)
 }
 
 void
-v6_osa_hold(AggGen *gen, AggGenAgg *ga)
+agg_osa_hold(AggGen *gen, AggGenAgg *ga)
 {
-	MemoryContext cx = sift_mem_allocset_create(gen->cx, "sift agg v6 ordered-set inputs held");
+	MemoryContext cx = sift_mem_allocset_create(gen->cx, "sift agg ordered-set inputs held");
 	MemoryContext old = MemoryContextSwitchTo(cx);
 
 	ga->held = palloc0(sizeof(AggOsaHeld));
 	*ga->held = (AggOsaHeld) {.cx = cx,.nsid = ga->nsid,.npairs = palloc0(Max(ga->nsid, 1) * sizeof(uint32)),.bytes = palloc0(Max(ga->nsid, 1) * sizeof(StringInfoData))};
 	get_typlenbyval(ga->arg[0].typid, &ga->held->typlen, &ga->held->typbyval);
 	if (ga->mode != NULL)
-		v6_mode_each(ga->mode, hold_pair, ga);
-	v6_gen_sort_each(ga->sort, hold_pair, ga);
+		agg_mode_each(ga->mode, hold_pair, ga);
+	agg_gen_sort_each(ga->sort, hold_pair, ga);
 	MemoryContextSwitchTo(old);
 }
 
 void
-v6_osa_put(AggGenAgg *ga, uint32 sid, StringInfo buf)
+agg_osa_put(AggGenAgg *ga, uint32 sid, StringInfo buf)
 {
 	const AggOsaHeld *h = ga->held;
 
@@ -80,7 +80,7 @@ v6_osa_put(AggGenAgg *ga, uint32 sid, StringInfo buf)
 }
 
 const char *
-v6_osa_take(AggGen *gen, AggGenAgg *ga, AggAcc *dst, const char *tail)
+agg_osa_take(AggGen *gen, AggGenAgg *ga, AggAcc *dst, const char *tail)
 {
 	const bool	isnull = false;
 	uint32		npairs;
@@ -106,8 +106,8 @@ v6_osa_take(AggGen *gen, AggGenAgg *ga, AggAcc *dst, const char *tail)
 		for (int64 c = 0; c < count; c++)
 		{
 			CHECK_FOR_INTERRUPTS();
-			if (ga->mode == NULL || !v6_mode_take(ga, (uint32) dst->v1 - 1, value))
-				v6_gen_sort_put(ga->sort, (uint32) dst->v1 - 1, &value, &isnull);
+			if (ga->mode == NULL || !agg_mode_take(ga, (uint32) dst->v1 - 1, value))
+				agg_gen_sort_put(ga->sort, (uint32) dst->v1 - 1, &value, &isnull);
 		}
 		MemoryContextSwitchTo(old);
 		ResetExprContext(gen->tmp);
@@ -117,7 +117,7 @@ v6_osa_take(AggGen *gen, AggGenAgg *ga, AggAcc *dst, const char *tail)
 }
 
 void
-v6_osa_release(AggGenAgg *ga)
+agg_osa_release(AggGenAgg *ga)
 {
 	if (ga->held == NULL)
 		return;

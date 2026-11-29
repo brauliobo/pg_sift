@@ -11,13 +11,13 @@
 #include "nodes/pathnodes.h"
 
 /* The columns of relation fact (one level up) that the sub-select reads, as Vars of fact; NIL when it reads none, a system column or another relation outside itself */
-extern List *sift_v6_fact_cols(Query *sub, Index fact);
+extern List *sift_agg_fact_cols(Query *sub, Index fact);
 /* The sub-select (a copy) and an expression of the planner with the columns of fact that cols lists as the columns of the query of the keys: relation 1, one level up in the sub-select */
-extern Query *sift_v6_key_cols_query(const Query *sub, Index fact, List *cols);
-extern Node *sift_v6_key_cols(Node *n, Index fact, List *cols);
+extern Query *sift_agg_key_cols_query(const Query *sub, Index fact, List *cols);
+extern Node *sift_agg_key_cols(Node *n, Index fact, List *cols);
 /* The relation of a sub-select query named name, lateral or not, with the names of its outputs */
-extern RangeTblEntry *sift_v6_subquery_rte(Query *sub, const char *name, bool lateral);
+extern RangeTblEntry *sift_agg_subquery_rte(Query *sub, const char *name, bool lateral);
 /* The keys of the rows of fact its own conditions keep: those rows, at most the distinct values of the columns cols */
-extern double sift_v6_fact_keys(PlannerInfo *root, const RelOptInfo *fact, List *cols);
+extern double sift_agg_fact_keys(PlannerInfo *root, const RelOptInfo *fact, List *cols);
 
 #endif							/* SIFT_AGG_LATERAL_KEYS_H */

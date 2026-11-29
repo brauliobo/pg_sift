@@ -12,7 +12,7 @@
 #include "agg/hybrid/hybrid.h"
 #include "core/memtrack.h"
 
-/* The cost of one row or granule of each step, on the scale the V6 scan runs at (300 units a millisecond of a warm backend, 0.0003 a nanosecond), measured on F2 by the best of 11 runs of each
+/* The cost of one row or granule of each step, on the scale the aggregate scan runs at (300 units a millisecond of a warm backend, 0.0003 a nanosecond), measured on F2 by the best of 11 runs of each
  * direction forced over 50,000 and 200,000 rows (terms in 1/2 to 1/1000 of the rows, a key that keeps 1/1000 to 6/10 of them) and on the tables of the plan gate */
 #define HYB_F2_ROW			0.002		/* a predicate on the compressed chunks of a row of a surviving granule, its column decoded: 6.5 ns */
 #define HYB_BRIDGE_ADD		0.005		/* the TID of a hit into the bridge: 16 ns */

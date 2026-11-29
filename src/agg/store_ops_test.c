@@ -96,7 +96,7 @@ quals_gt(StoreScan *sc, int att, int64 value)
 	bool		ok;
 
 	set_opfuncid(op);
-	ok = sift_v6_vexpr_quals(CurrentMemoryContext, list_make1(op), 1, NULL, &sc->in, out);
+	ok = sift_agg_vexpr_quals(CurrentMemoryContext, list_make1(op), 1, NULL, &sc->in, out);
 	if (!ok)
 		ereport(ERROR, (errmsg("the engine does not compile the qual on attribute %d", att)));
 	return out;
@@ -209,9 +209,9 @@ scan_start(StoreScan *sc, Oid relid, bool is_table, ArrayType *atts)
 	sc->nreq = ArrayGetNItems(ARR_NDIM(atts), ARR_DIMS(atts));
 	ops->schema(relid, is_table, &sc->schema);
 	if (is_table)
-		sift_v6_input_init_table(&sc->in, rel);
+		sift_agg_input_init_table(&sc->in, rel);
 	else
-		sift_v6_input_init_rel(&sc->in, rel);
+		sift_agg_input_init_rel(&sc->in, rel);
 	for (int i = 0; i < sc->nreq; i++)
 	{
 		const SiftStoreAtt *a = &sc->schema.atts[want[i] - 1];
@@ -244,7 +244,7 @@ sift_test_store_rows(PG_FUNCTION_ARGS)
 	InitMaterializedSRF(fcinfo, 0);
 	estate->es_snapshot = GetActiveSnapshot();
 	scan_start(&sc, relid, is_table, PG_GETARG_ARRAYTYPE_P(2));
-	sift_v6_input_bind(&sc.in, estate);
+	sift_agg_input_bind(&sc.in, estate);
 	if (!PG_ARGISNULL(3))
 		quals = quals_gt(&sc, PG_GETARG_INT32(3), PG_GETARG_INT64(4));
 	src = ops->open(estate, &sc.in, quals, false);

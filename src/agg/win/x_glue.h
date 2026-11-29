@@ -1,11 +1,11 @@
 /*
- * agg/win/x_glue.h - SiftWinx (v6_datebin_win.h) as the executor of the window node of Sift Aggregate (v6_window.c) when a function of the window has what the executor of agg/window.h has not: a
+ * agg/win/x_glue.h - SiftWinx (agg/win/datebin.h) as the executor of the window node of Sift Aggregate (agg/win/window.c) when a function of the window has what the executor of agg/window.h has not: a
  * FILTER (WHERE ..) clause, or a numeric argument (count, sum, avg, min and max over the scaled integers of agg/vec.h, the average exact, with no float8 in it).
  *
  * The window is the one frame SiftWinx has, from the start of the partition to the current row (ROWS, or RANGE with the peers of the row in it), over input in the order of the partition keys and the
- * window order, which the node already gets from the sorted parts. The planner and the executor build the spec with the same function, as for the executor of agg/window.h: sift_v6_winx_spec says
- * whether SiftWinx runs the functions and adds the columns they read to the input. The FILTER clauses are compiled by sift_v6_winx_filters (the planner probes them with no parameters, the
- * executor compiles them with the ones of its execution), and each batch's bitmaps are what sift_v6_vexpr_filter makes of them.
+ * window order, which the node already gets from the sorted parts. The planner and the executor build the spec with the same function, as for the executor of agg/window.h: sift_agg_winx_spec says
+ * whether SiftWinx runs the functions and adds the columns they read to the input. The FILTER clauses are compiled by sift_agg_winx_filters (the planner probes them with no parameters, the
+ * executor compiles them with the ones of its execution), and each batch's bitmaps are what sift_agg_vexpr_filter makes of them.
  */
 #ifndef SIFT_AGG_WIN_X_GLUE_H
 #define SIFT_AGG_WIN_X_GLUE_H
@@ -29,15 +29,15 @@ typedef struct SiftAggWinx
 } SiftAggWinx;
 
 /* Does a function of the window (a List of WindowFunc) carry a FILTER, or take a numeric: the executor of agg/window.h takes neither */
-extern bool sift_v6_winx_wanted(const List *funcs);
+extern bool sift_agg_winx_wanted(const List *funcs);
 /* The spec of SiftWinx for the functions; false when it does not have one of them. range: RANGE, not ROWS */
-extern bool sift_v6_winx_spec(const List *funcs, bool range, SiftAggInput *in, SiftAggWinx *out);
+extern bool sift_agg_winx_spec(const List *funcs, bool range, SiftAggInput *in, SiftAggWinx *out);
 /* The programs of the FILTER clauses, out[k] for the k-th clause of the spec; their columns are added to in. false: the machine does not run one */
-extern bool sift_v6_winx_filters(MemoryContext cx, const List *funcs, Index rti, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out);
-extern Datum sift_v6_winx_datum(const SiftAggWinx *w, int f, const SiftWinxVal *v);
+extern bool sift_agg_winx_filters(MemoryContext cx, const List *funcs, Index rti, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out);
+extern Datum sift_agg_winx_datum(const SiftAggWinx *w, int f, const SiftWinxVal *v);
 
 /* Runs SiftWinx over the source: every row it emits goes to emit */
-extern void sift_v6_winx_run(MemoryContext cx, const SiftAggWinx *w, const int *part_slot, const int *ord_slot, SiftAggSource *src, const SiftAggVexpr *filters,
+extern void sift_agg_winx_run(MemoryContext cx, const SiftAggWinx *w, const int *part_slot, const int *ord_slot, SiftAggSource *src, const SiftAggVexpr *filters,
 							 SiftWinxEmit emit, void *emit_arg, SiftWinxStats *stats);
 
 #endif							/* SIFT_AGG_WIN_X_GLUE_H */

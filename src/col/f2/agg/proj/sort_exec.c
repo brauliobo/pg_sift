@@ -150,7 +150,7 @@ query_with_preds(const SiftAggProjHost *h, const SiftAggProjQuery *rq)
 	{
 		bool		read = false;
 
-		q.pred[q.npred++] = sift_v6_proj_query_pred(&h->preds[k]);
+		q.pred[q.npred++] = sift_agg_proj_query_pred(&h->preds[k]);
 		for (int i = 0; i < q.nread; i++)
 			read |= q.read[i] == h->preds[k].leaf;
 		if (!read && q.nread < lengthof(q.read))
@@ -170,7 +170,7 @@ part_dead(const SiftAggSortScan *s, int i, const SiftProjLink *link)
 		return d;
 	d->dirty = (SiftProjDirty) {.blk = b->dirty_blk + b->dirty_off[i],.n = (int) (b->dirty_off[i + 1] - b->dirty_off[i])};
 	d->pend = sift_proj_part_meets_pend(&b->part[i], px) ? px : NULL;
-	d->dv_dead = sift_proj_dv_unchanged(&b->part[i], link) ? NULL : sift_v6_host_dv_dead(s->ctx.h, b, i);
+	d->dv_dead = sift_proj_dv_unchanged(&b->part[i], link) ? NULL : sift_agg_host_dv_dead(s->ctx.h, b, i);
 	return d;
 }
 
@@ -229,10 +229,10 @@ open_stream(SiftAggSortScan *s, int i, const PartDead *dead, const SiftProjPred 
 	int64		lo,
 				hi;
 
-	*p = (PartStream) {.cur = sift_proj_cursor_open(h->rel, sift_v6_proj_part_of(s->src, s->src->serve[i].proj_gen), SIFT_PROJ_PART_ID, &s->pps->spec, false),
+	*p = (PartStream) {.cur = sift_proj_cursor_open(h->rel, sift_agg_proj_part_of(s->src, s->src->serve[i].proj_gen), SIFT_PROJ_PART_ID, &s->pps->spec, false),
 		.pps = s->pps,.first = &spec->key[0],.preds = preds,.npreds = h->npreds,.ncols = h->store->ncols,.row = palloc(h->store->ncols * sizeof(SiftCell)),
 		.vet = s->vet,.vet_arg = s->vet_arg,.vet_all = s->vet_all,.dead = dead};
-	s->nseeked += sift_v6_proj_seek_plan(s->pps, spec, preds, h->npreds, &seek) && sift_proj_cursor_seek(p->cur, &seek.ks, &seek.plan);
+	s->nseeked += sift_agg_proj_seek_plan(s->pps, spec, preds, h->npreds, &seek) && sift_proj_cursor_seek(p->cur, &seek.ks, &seek.plan);
 	sift_proj_cursor_columns(p->cur, s->want);
 	sift_proj_cursor_progressive(p->cur);
 	if (first_key_bounds(s->pps, spec, preds, h->npreds, &lo, &hi))
@@ -247,11 +247,11 @@ open_part_streams(SiftAggSortScan *s, int i, const SiftAggProjQuery *q, const Si
 {
 	const SiftAggProjHost *h = s->ctx.h;
 	const SiftProjSpec *spec = &s->src->def->spec;
-	SiftAggSortUse use = sift_v6_sort_use(spec, q);
-	int			in_idx = sift_v6_in_seek_pred_index(spec, &use, h->preds, h->npreds);
+	SiftAggSortUse use = sift_agg_sort_use(spec, q);
+	int			in_idx = sift_agg_in_seek_pred_index(spec, &use, h->preds, h->npreds);
 	PartDead   *dead = part_dead(s, i, sift_proj_link_of(&s->src->parts, s->ctx.base.part[i].part_gen));
 	SiftProjConst vals[SIFT_PROJ_IN_SEEK_MAX];
-	int			nvals = in_idx >= 0 ? sift_v6_in_seek_values(&h->preds[in_idx], vals) : 0;
+	int			nvals = in_idx >= 0 ? sift_agg_in_seek_values(&h->preds[in_idx], vals) : 0;
 
 	if (in_idx < 0)
 		return open_stream(s, i, dead, h->preds);
@@ -260,7 +260,7 @@ open_part_streams(SiftAggSortScan *s, int i, const SiftAggProjQuery *q, const Si
 		SiftProjPred *pv = palloc(h->npreds * sizeof(SiftProjPred));
 		SiftProjConst *one = palloc(sizeof(SiftProjConst));
 
-		sift_v6_in_seek_preds(h->preds, h->npreds, in_idx, &vals[v], pv, one);
+		sift_agg_in_seek_preds(h->preds, h->npreds, in_idx, &vals[v], pv, one);
 		open_stream(s, i, dead, pv);
 	}
 }
@@ -271,12 +271,12 @@ open_streams(SiftAggSortScan *s, const SiftAggProjQuery *q)
 {
 	const SiftAggProjHost *h = s->ctx.h;
 	const SiftProjSpec *spec = &s->src->def->spec;
-	SiftAggSortUse use = sift_v6_sort_use(spec, q);
-	SiftProjSpec ospec = use.in_merge ? sift_v6_in_seek_order(q) : *spec;
+	SiftAggSortUse use = sift_agg_sort_use(spec, q);
+	SiftProjSpec ospec = use.in_merge ? sift_agg_in_seek_order(q) : *spec;
 	int			leaves[2 * SIFT_PROJ_MAX_COLS + SAGG_P_MAX];
 	int			nleaves = rest_leaves(q, spec, leaves),
 				nskip;
-	uint64	   *skip = sift_v6_proj_served_gens(&s->ctx, s->src, &nskip);
+	uint64	   *skip = sift_agg_proj_served_gens(&s->ctx, s->src, &nskip);
 
 	s->pps = palloc(sizeof(SiftProjPartSpec));
 	sift_proj_part_spec(h->store, spec, &s->ctx.cols, s->pps);
@@ -294,27 +294,27 @@ open_streams(SiftAggSortScan *s, const SiftAggProjQuery *q)
 			open_part_streams(s, i, q, &ospec);
 		}
 	s->nbase = s->ctx.base.n - nskip;
-	if (!sift_v6_host_scan_rest(h, s->ctx.plan, skip, nskip, leaves, nleaves, rest_row, s) || s->rest_over)
+	if (!sift_agg_host_scan_rest(h, s->ctx.plan, skip, nskip, leaves, nleaves, rest_row, s) || s->rest_over)
 		return false;
 	sift_proj_merge_add(s->merge, sift_proj_topk_stream(s->rest));
 	return true;
 }
 
 SiftAggSortScan *
-sift_v6_proj_sort_begin(const SiftAggProjHost *h, const SiftAggProjQuery *rq, SiftAggSortVetFn vet, void *vet_arg, bool vet_all, MemoryContext cx)
+sift_agg_proj_sort_begin(const SiftAggProjHost *h, const SiftAggProjQuery *rq, SiftAggSortVetFn vet, void *vet_arg, bool vet_all, MemoryContext cx)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftAggSortScan *s = palloc0(sizeof(SiftAggSortScan));
 	SiftAggProjQuery q = query_with_preds(h, rq);
 	SiftAggProjChoice ch;
 
-	if (!q.wants_rows || !sift_v6_proj_ctx_open(&s->ctx, h, SIFT_PROJ_SORT))
+	if (!q.wants_rows || !sift_agg_proj_ctx_open(&s->ctx, h, SIFT_PROJ_SORT))
 		goto none;
-	ch = sift_v6_proj_ctx_choose(&s->ctx, &q);
+	ch = sift_agg_proj_ctx_choose(&s->ctx, &q);
 	if (ch.cand < 0)
 		goto none;
 	s->src = &s->ctx.src[ch.cand];
-	if (q.norder > 0 && !sift_v6_sort_use(&s->src->def->spec, &q).order)
+	if (q.norder > 0 && !sift_agg_sort_use(&s->src->def->spec, &q).order)
 		goto none_open;
 	s->preds = h->preds;
 	s->npreds = h->npreds;
@@ -327,26 +327,26 @@ sift_v6_proj_sort_begin(const SiftAggProjHost *h, const SiftAggProjQuery *rq, Si
 		return s;
 	}
 none_open:
-	sift_v6_proj_sort_end(s);
+	sift_agg_proj_sort_end(s);
 none:
 	MemoryContextSwitchTo(old);
 	return NULL;
 }
 
 bool
-sift_v6_proj_sort_next(SiftAggSortScan *s, uint64 *tid, const SiftCell **row)
+sift_agg_proj_sort_next(SiftAggSortScan *s, uint64 *tid, const SiftCell **row)
 {
 	return sift_proj_merge_next(s->merge, tid, row);
 }
 
 const char *
-sift_v6_proj_sort_name(const SiftAggSortScan *s)
+sift_agg_proj_sort_name(const SiftAggSortScan *s)
 {
 	return s->src->ref->name;
 }
 
 SiftAggSortStats
-sift_v6_proj_sort_stats(const SiftAggSortScan *s)
+sift_agg_proj_sort_stats(const SiftAggSortScan *s)
 {
 	SiftAggSortStats st = {.nparts = s->nparts,.nbase = s->nbase,.nrest_rows = s->nrest_rows,.nseeked = s->nseeked};
 
@@ -365,7 +365,7 @@ sift_v6_proj_sort_stats(const SiftAggSortScan *s)
 }
 
 void
-sift_v6_proj_sort_end(SiftAggSortScan *s)
+sift_agg_proj_sort_end(SiftAggSortScan *s)
 {
 	for (int i = 0; i < s->nparts; i++)
 		stream_close(&s->streams[i]);

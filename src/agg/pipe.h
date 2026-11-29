@@ -2,7 +2,7 @@
  * agg/pipe.h - what a batch of the fact table goes through between the scan and the groups when the statement joins it to small relations: for each dimension (agg/star/star.h) the rows
  * of the batch are looked up, the rows an inner join does not keep leave the mask, and the payload columns the keys and aggregates read are gathered into vectors of the batch. A dimension
  * that holds a key more than once makes a batch of (fact row, dimension row) pairs of its own, which goes on to the next dimension and then to the groups; so does the unnest of
- * v6_unnest_run.c with its pairs of (row, element).
+ * col/f2/agg/unnest/run.c with its pairs of (row, element).
  *
  * The vectors of a batch are numbered: the slots of the fact side (the columns of the scan, and the element of an unnest) first, then the payload columns of the dimensions in the order of the
  * spec, then the expressions of the joined rows (SiftAggExt.jexpr), which PostgreSQL's evaluator computes after the last dimension. A key or an argument of the spec is one of them (key_slot,
@@ -26,7 +26,7 @@ typedef struct SiftAggPipeBatch SiftAggPipeBatch;
 typedef struct SiftAggKeyExpr SiftAggKeyExpr;
 
 /* An expression of the columns of the pairs (SiftAggExt.rcol): a key a dimension is probed by, or an expression of the joined rows; ps: the node, when it runs a sub-plan */
-extern SiftAggKeyExpr *sift_v6_key_expr_new(MemoryContext cx, PlanState *ps, const SiftAggExt *x, Expr *e);
+extern SiftAggKeyExpr *sift_agg_key_expr_new(MemoryContext cx, PlanState *ps, const SiftAggExt *x, Expr *e);
 
 typedef struct SiftAggPipe
 {
@@ -74,28 +74,28 @@ typedef struct SiftAggPipe
 } SiftAggPipe;
 
 /* The types of the fact slots (SVEC_I64, SVEC_F64 or SVEC_STRVIEW); the dimensions are in place with their parts chosen */
-extern SiftAggPipe *sift_v6_pipe_new(MemoryContext cx, const SiftAggSpec *spec, SiftAggGroup *group, SiftAggRows *rows, int nfact, const SiftVecType *ftype);
+extern SiftAggPipe *sift_agg_pipe_new(MemoryContext cx, const SiftAggSpec *spec, SiftAggGroup *group, SiftAggRows *rows, int nfact, const SiftVecType *ftype);
 /* The batches of the scan that made the pipe go through it to *emit (a participant of a parallel run), which the scan no longer calls: *emit is NULL after; nothing changes when it is NULL */
-extern void sift_v6_pipe_take_emit(SiftAggPipe *p, SiftAggBatchFn *emit, void **emit_arg);
+extern void sift_agg_pipe_take_emit(SiftAggPipe *p, SiftAggBatchFn *emit, void **emit_arg);
 /* A pipe over the dimensions, parts and slots of p, with every level made, whose batches go to sink: running it calls neither palloc nor the server, so that a compute thread may run it (the dimensions are read, never written) */
-extern SiftAggPipe *sift_v6_pipe_clone(MemoryContext cx, const SiftAggPipe *p, SiftAggBatchFn sink, void *sink_arg);
+extern SiftAggPipe *sift_agg_pipe_clone(MemoryContext cx, const SiftAggPipe *p, SiftAggBatchFn sink, void *sink_arg);
 /* The column the vector v of a batch is: argvec[j] is the argument of aggregate j, argvec[naggs + j] its second, then the columns of the COUNT(DISTINCT ..) rows and those of the FILTER clauses; NULL for none */
-extern const SiftAggCol *sift_v6_vec_col(const SiftAggSpec *spec, int v);
+extern const SiftAggCol *sift_agg_vec_col(const SiftAggSpec *spec, int v);
 /* The FILTER clause (SiftAggCall.fclause) of the aggregate that takes the vector v: PostgreSQL computes its column for the rows the clause keeps only; 0 for none, or for a column of a FILTER clause */
-extern int	sift_v6_vec_fclause(const SiftAggSpec *spec, int v);
+extern int	sift_agg_vec_fclause(const SiftAggSpec *spec, int v);
 /* The slot of the payload column of a dimension, of an expression of the joined rows (SIFT_AGG_JOINED_DIM) or of the value of the series (SIFT_AGG_SERIES_DIM) */
-extern int	sift_v6_pipe_dim_slot(const SiftAggPipe *p, int dim, int pay);
-/* An EXISTS over the elements: slot is the number of the fact row of each pair, and each batch of rows starts with sift_v6_pipe_semi_reset. A last dimension of a RIGHT or FULL join
+extern int	sift_agg_pipe_dim_slot(const SiftAggPipe *p, int dim, int pay);
+/* An EXISTS over the elements: slot is the number of the fact row of each pair, and each batch of rows starts with sift_agg_pipe_semi_reset. A last dimension of a RIGHT or FULL join
  * is probed by the row once its pair passed: the conditions of the join must not read it (the planner keeps them below it) */
-extern void sift_v6_pipe_semi(SiftAggPipe *p, int slot);
-extern void sift_v6_pipe_semi_reset(SiftAggPipe *p);
+extern void sift_agg_pipe_semi(SiftAggPipe *p, int slot);
+extern void sift_agg_pipe_semi_reset(SiftAggPipe *p);
 /* One batch of the fact side: fact[i] is slot i; bs gives its rows. The vectors must live until the call returns */
-extern void sift_v6_pipe_run(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs);
-/* The cells of a pre-aggregate bs keeps, a batch of the fact side with no dimension: fact[i] is slot i, acc[c * naggs + j] the state of aggregate j of cell c (sift_v6_group_update_cells) */
-extern void sift_v6_pipe_cells(SiftAggPipe *p, SiftVec *const *fact, const SiftBatchSel *bs, const AggAcc *acc);
+extern void sift_agg_pipe_run(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs);
+/* The cells of a pre-aggregate bs keeps, a batch of the fact side with no dimension: fact[i] is slot i, acc[c * naggs + j] the state of aggregate j of cell c (sift_agg_group_update_cells) */
+extern void sift_agg_pipe_cells(SiftAggPipe *p, SiftVec *const *fact, const SiftBatchSel *bs, const AggAcc *acc);
 /* The fact side has ended: the rows of the dimensions of a RIGHT or FULL join that no row matched go through the dimensions after them, with a NULL fact side */
-extern void sift_v6_pipe_finish(SiftAggPipe *p);
+extern void sift_agg_pipe_finish(SiftAggPipe *p);
 /* The rows of dim, a table of dimension d of a RIGHT or FULL join, that no row matched go through the dimensions after d, with a NULL fact side */
-extern void sift_v6_pipe_unmatched(SiftAggPipe *p, int d, const SiftStarDim *dim);
+extern void sift_agg_pipe_unmatched(SiftAggPipe *p, int d, const SiftStarDim *dim);
 
 #endif							/* SIFT_AGG_PIPE_H */

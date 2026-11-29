@@ -133,7 +133,7 @@ sort_groups(SiftAggOrder *o, TupleTableSlot *slot, SiftAggGroupNext next, void *
 }
 
 SiftAggOrder *
-sift_v6_order_run(MemoryContext cx, const SiftAggSpec *spec, TupleTableSlot *slot, SiftAggSweep *sweep, SiftAggGroupNext next, void *arg)
+sift_agg_order_run(MemoryContext cx, const SiftAggSpec *spec, TupleTableSlot *slot, SiftAggSweep *sweep, SiftAggGroupNext next, void *arg)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftAggOrder *o = palloc0(sizeof(SiftAggOrder));
@@ -157,28 +157,28 @@ sift_v6_order_run(MemoryContext cx, const SiftAggSpec *spec, TupleTableSlot *slo
 static bool
 band_next(void *arg, TupleTableSlot *slot)
 {
-	return sift_v6_group_next(arg, slot->tts_values, slot->tts_isnull);
+	return sift_agg_group_next(arg, slot->tts_values, slot->tts_isnull);
 }
 
 /* The groups of the next band of the sweep, sorted: every group of a band sorts before those of the next. False after the last band */
 static bool
 next_band(SiftAggOrder *o, TupleTableSlot *slot)
 {
-	SiftAggGroup *g = sift_v6_sweep_next(o->sweep);
+	SiftAggGroup *g = sift_agg_sweep_next(o->sweep);
 
 	if (g == NULL)
 		return false;
 	if (o->sort != NULL)
 		tuplesort_end(o->sort);
 	sort_groups(o, slot, band_next, g);
-	sift_v6_sweep_done(o->sweep, g);
+	sift_agg_sweep_done(o->sweep, g);
 	o->batches++;
-	o->spills = sift_v6_sweep_spills(o->sweep);
+	o->spills = sift_agg_sweep_spills(o->sweep);
 	return true;
 }
 
 bool
-sift_v6_order_next(SiftAggOrder *o, TupleTableSlot *slot)
+sift_agg_order_next(SiftAggOrder *o, TupleTableSlot *slot)
 {
 	while (o->sort == NULL || !tuplesort_gettupleslot(o->sort, true, false, o->out, NULL))
 		if (o->sweep == NULL || !next_band(o, slot))
@@ -190,12 +190,12 @@ sift_v6_order_next(SiftAggOrder *o, TupleTableSlot *slot)
 }
 
 void
-sift_v6_order_end(SiftAggOrder *o)
+sift_agg_order_end(SiftAggOrder *o)
 {
 	if (o->sort != NULL)
 		tuplesort_end(o->sort);
 	if (o->sweep != NULL)
-		sift_v6_sweep_end(o->sweep);
+		sift_agg_sweep_end(o->sweep);
 	ExecDropSingleTupleTableSlot(o->in);
 	ExecDropSingleTupleTableSlot(o->out);
 	FreeExprContext(o->econtext, true);
@@ -229,7 +229,7 @@ column_spread(const SiftAggScanSrc *src, AttrNumber attno, double *max_rows)
 
 /* The sweep of the groups in the order of the first order key, when it is a key of a column or a bin of one and the groups the planner expects do not fit hash memory */
 SiftAggSweep *
-sift_v6_order_sweep(const SiftAggSpec *spec, const SiftAggScanSrc *src, int nsources, Snapshot snap, SiftAggScanStats *stats, TupleDesc desc)
+sift_agg_order_sweep(const SiftAggSpec *spec, const SiftAggScanSrc *src, int nsources, Snapshot snap, SiftAggScanStats *stats, TupleDesc desc)
 {
 	const SiftAggTopKItem *first = &spec->ord[0];
 	SiftAggSweepLead lead;
@@ -237,18 +237,18 @@ sift_v6_order_sweep(const SiftAggSpec *spec, const SiftAggScanSrc *src, int nsou
 
 	if (spec->nord == 0 || nsources != 1 || src->index == NULL || spec->ext != NULL || OidIsValid(spec->text_indexoid) || spec->nsets > 0 || first->pos >= spec->nkeys ||
 		expr_of(spec, 0) != NULL || (double) spec->groups_est * SWEEP_GROUP_BYTES <= (double) get_hash_memory_limit() ||
-		!sift_v6_sweep_lead_col(spec, &spec->key[first->pos], first->pos, &lead))
+		!sift_agg_sweep_lead_col(spec, &spec->key[first->pos], first->pos, &lead))
 		return NULL;
 	if (lead.bin == NULL && !column_spread(src, lead.attno, &lead.value_rows))
 		return NULL;
 	get_equality_op_for_ordering_op(first->sortop, &reverse);
 	lead.desc = reverse;
 	lead.nulls_first = first->nulls_first;
-	return sift_v6_sweep_begin(spec, src, snap, stats, desc, &lead);
+	return sift_agg_sweep_begin(spec, src, snap, stats, desc, &lead);
 }
 
 void
-sift_v6_explain_groups(const SiftAggSpec *spec, const SiftAggOrder *o, uint64 spills, ExplainState *es)
+sift_agg_explain_groups(const SiftAggSpec *spec, const SiftAggOrder *o, uint64 spills, ExplainState *es)
 {
 	StringInfoData line;
 

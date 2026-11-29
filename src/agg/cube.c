@@ -1,5 +1,5 @@
 /*
- * agg/cube.c - the statements a pre-aggregated cube can answer (v6_cube.h).
+ * agg/cube.c - the statements a pre-aggregated cube can answer (agg/cube.h).
  */
 #include "postgres.h"
 
@@ -70,7 +70,7 @@ linear_of(const Expr *e, SiftAggLinear *lin)
 }
 
 bool
-sift_v6_agg_linear(const SiftAggSpec *spec, const SiftAggCall *a, SiftAggLinear *lin)
+sift_agg_agg_linear(const SiftAggSpec *spec, const SiftAggCall *a, SiftAggLinear *lin)
 {
 	const SiftAggDerive *d;
 	SiftAggPgItem it;
@@ -80,7 +80,7 @@ sift_v6_agg_linear(const SiftAggSpec *spec, const SiftAggCall *a, SiftAggLinear 
 	d = &spec->derive[a->arg.derive - 1];
 	if (d->kind != SVD_PG_EXPR)
 		return false;
-	sift_v6_pgexpr_item(spec, d, &it);
+	sift_agg_pgexpr_item(spec, d, &it);
 	return it.nin == 1 && it.col[0].src == SAGG_SRC_ATTR && it.col[0].jleaf == 0 && int_type(it.col[0].typid) && linear_of(it.expr, lin);
 }
 
@@ -91,7 +91,7 @@ line_at(const SiftAggLinear *lin, int64 x)
 }
 
 bool
-sift_v6_linear_fits(const SiftAggLinear *lin, int64 lo, int64 hi)
+sift_agg_linear_fits(const SiftAggLinear *lin, int64 lo, int64 hi)
 {
 	const int64 tmin = lin->type == INT2OID ? PG_INT16_MIN : lin->type == INT4OID ? PG_INT32_MIN : PG_INT64_MIN,
 				tmax = lin->type == INT2OID ? PG_INT16_MAX : lin->type == INT4OID ? PG_INT32_MAX : PG_INT64_MAX;
@@ -100,7 +100,7 @@ sift_v6_linear_fits(const SiftAggLinear *lin, int64 lo, int64 hi)
 }
 
 bool
-sift_v6_linear_sum(const SiftAggLinear *lin, SiftI128 sum, int64 n, SiftI128 *out)
+sift_agg_linear_sum(const SiftAggLinear *lin, SiftI128 sum, int64 n, SiftI128 *out)
 {
 	const __int128 s = (__int128) (((unsigned __int128) (uint64) sum.hi << 64) | sum.lo);
 	__int128	r;
@@ -114,13 +114,13 @@ sift_v6_linear_sum(const SiftAggLinear *lin, SiftI128 sum, int64 n, SiftI128 *ou
 static bool
 agg_cubeable(const SiftAggSpec *spec, const SiftAggCall *a, bool sketches)
 {
-	const SiftAggClass cls = sift_v6_class(a->arg.typid);
+	const SiftAggClass cls = sift_agg_class(a->arg.typid);
 	SiftAggLinear lin;
 
 	if (a->nxcols != 0 || a->arg.src != SAGG_SRC_ATTR || a->arg.jleaf > 0)
 		return false;
 	if (a->arg.derive > 0)
-		return sift_v6_agg_linear(spec, a, &lin);
+		return sift_agg_agg_linear(spec, a, &lin);
 	switch (a->kind)
 	{
 		case SAGG_COUNT_STAR:
@@ -135,26 +135,26 @@ agg_cubeable(const SiftAggSpec *spec, const SiftAggCall *a, bool sketches)
 		case SAGG_COUNT_DISTINCT:
 			return (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_TEXT) && a->arg.typid != NUMERICOID;
 		case SAGG_GEN_PG:
-			return sketches && sift_v6_agg_sketch(spec, a);
+			return sketches && sift_agg_agg_sketch(spec, a);
 		default:
 			return false;
 	}
 }
 
 bool
-sift_v6_key_cubeable(const SiftAggSpec *spec, int i)
+sift_agg_key_cubeable(const SiftAggSpec *spec, int i)
 {
 	const SiftAggCol *k = &spec->key[i];
-	const SiftAggClass cls = sift_v6_class(k->typid);
+	const SiftAggClass cls = sift_agg_class(k->typid);
 
 	for (int b = 0; b < spec->nbins; b++)
 		if (spec->bin[b].key == i)
 			return false;
-	return k->src == SAGG_SRC_ATTR && k->jleaf == 0 && k->derive == 0 && (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT) && !sift_v6_key_generic(spec, k);
+	return k->src == SAGG_SRC_ATTR && k->jleaf == 0 && k->derive == 0 && (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT) && !sift_agg_key_generic(spec, k);
 }
 
 bool
-sift_v6_spec_cube_aggs(const SiftAggSpec *spec, bool sketches)
+sift_agg_spec_cube_aggs(const SiftAggSpec *spec, bool sketches)
 {
 	if (spec->nsets != 0 || spec->nfuncs != 0 || spec->ext != NULL || spec->text_queries != NIL || spec->jsonqual != NIL || spec->constant_groups ||
 		spec->lock_k != 0 || spec->rows || spec->affine || spec->naggs < 1)
@@ -166,10 +166,10 @@ sift_v6_spec_cube_aggs(const SiftAggSpec *spec, bool sketches)
 }
 
 bool
-sift_v6_spec_cubeable(const SiftAggSpec *spec, bool sketches)
+sift_agg_spec_cubeable(const SiftAggSpec *spec, bool sketches)
 {
 	for (int i = 0; i < spec->nkeys; i++)
-		if (!sift_v6_key_cubeable(spec, i))
+		if (!sift_agg_key_cubeable(spec, i))
 			return false;
-	return sift_v6_spec_cube_aggs(spec, sketches);
+	return sift_agg_spec_cube_aggs(spec, sketches);
 }

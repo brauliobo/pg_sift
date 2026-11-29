@@ -1,5 +1,5 @@
 /*
- * agg/join/push.c - the path and the node of Sift Join Key Aggregate (v6_join_push.h).
+ * agg/join/push.c - the path and the node of Sift Join Key Aggregate (agg/join/push.h).
  */
 /* check-memory: allow-allocs the arrays follow the statement and the values of the small side of the join, which the planner bounded */
 #include "postgres.h"
@@ -93,7 +93,7 @@ plain_table(PlannerInfo *root, RelOptInfo *rel)
 	if (rel->reloptkind != RELOPT_BASEREL || rel->lateral_relids != NULL)
 		return false;
 	rte = planner_rt_fetch(rel->relid, root);
-	return sift_v6_rte_stored(rte) && !rte->inh && rte->tablesample == NULL && agg_rel_security_ok(root, rel);
+	return sift_agg_rte_stored(rte) && !rte->inh && rte->tablesample == NULL && agg_rel_security_ok(root, rel);
 }
 
 static bool
@@ -258,14 +258,14 @@ compile_fact(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra,
 	if (ix == NULL)
 	{
 		*int_col = j->fact_attno - 1;
-		return table_holds_join_column(root, j) && sift_v6_compile_fact(root, j->fact, out, NULL, extra, spec, scan_tlist);
+		return table_holds_join_column(root, j) && sift_agg_compile_fact(root, j->fact, out, NULL, extra, spec, scan_tlist);
 	}
-	if (!sift_v6_index_owned(ix))
+	if (!sift_agg_index_owned(ix))
 		return false;
 	*int_col = index_pos(ix, j->fact_attno);
 	ops = sift_store_ops_for_oid(ix->indexoid, false);
 	return *int_col >= 0 && ops->zone != NULL && ops->leaf_holds(ix->indexoid, false, *int_col + 1, SAGG_C_I64) &&
-		sift_v6_compile_fact(root, j->fact, out, ix, extra, spec, scan_tlist);
+		sift_agg_compile_fact(root, j->fact, out, ix, extra, spec, scan_tlist);
 }
 
 static ScalarArrayOpExpr *
@@ -288,7 +288,7 @@ static Plan *push_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best
 const CustomPathMethods sift_agg_push_path_methods = {"Sift Join Key Aggregate", push_plan_path, NULL};
 
 const CustomPathMethods *
-sift_v6_push_path_methods(void)
+sift_agg_push_methods(void)
 {
 	return &sift_agg_push_path_methods;
 }
@@ -322,7 +322,7 @@ add_push_path(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra
 
 	if (!compile_fact(root, j, out, extra, ix, &int_col, &spec, &scan_tlist) || OidIsValid(spec.text_indexoid))
 		return;
-	group_exprs = sift_v6_group_exprs_of(root);
+	group_exprs = sift_agg_group_exprs_of(root);
 	groups = spec.nkeys == 0 ? 1.0 : estimate_num_groups(root, group_exprs, j->fact->rows, NULL, NULL);
 	cp = makeNode(CustomPath);
 	cp->path.pathtype = T_CustomScan;
@@ -330,25 +330,25 @@ add_push_path(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra
 	cp->path.pathtarget = out->reltarget;
 	cp->path.rows = clamp_row_est(groups);
 	if (ix != NULL)
-		sift_v6_agg_cost(root, j->fact, ix, &spec, groups, &open, &scan);
+		sift_agg_agg_cost(root, j->fact, ix, &spec, groups, &open, &scan);
 	else
-		sift_v6_table_spec_cost(root, j->fact, planner_rt_fetch(j->fact->relid, root)->relid, &spec, groups, &open, &scan);
+		sift_agg_table_spec_cost(root, j->fact, planner_rt_fetch(j->fact->relid, root)->relid, &spec, groups, &open, &scan);
 	cp->path.startup_cost = dim_path->total_cost + open;
 	cp->path.total_cost = dim_path->total_cost + scan + cpu_tuple_cost * groups + cpu_operator_cost * (dim_path->rows + 2.0 * j->fact->rows) +
-		sift_v6_aggs_row_cost(root, &spec) * j->rows;
+		sift_agg_aggs_row_cost(root, &spec) * j->rows;
 	cp->methods = &sift_agg_push_path_methods;
 	cp->custom_paths = list_make1((Path *) dim_path);
-	cp->custom_private = list_make5(sift_v6_spec_pack(&spec), scan_tlist, ((GroupPathExtraData *) extra)->havingQual,
+	cp->custom_private = list_make5(sift_agg_spec_pack(&spec), scan_tlist, ((GroupPathExtraData *) extra)->havingQual,
 									list_make3(key_template(j, int_col, get_atttype(planner_rt_fetch(j->fact->relid, root)->relid, j->fact_attno)), copyObject(j->dim_var),
 											  makeBoolean(j->semi)),
 									scope_route(root, j, ix));
-	sift_v6_force_price(&cp->path);
-	sift_v6_order_push_paths(root, out, cp);
+	sift_agg_force_price(&cp->path);
+	sift_agg_order_push_paths(root, out, cp);
 	add_path(out, &cp->path);
 }
 
 bool
-sift_v6_push_small_side(PlannerInfo *root, RelOptInfo *rel)
+sift_agg_push_small_side(PlannerInfo *root, RelOptInfo *rel)
 {
 	return plain_table(root, rel) && rel->cheapest_total_path != NULL && rel->rows <= PUSH_ROWS_MAX;
 }
@@ -395,11 +395,11 @@ fact_probe(const Path *p, const RelOptInfo *fact, double *loops)
 #define PUSH_SKEW_FLOOR	2.0
 
 double
-sift_v6_skew_charge(PlannerInfo *root, RelOptInfo *fact, AttrNumber att, const RelOptInfo *small, double input_rows)
+sift_agg_skew_charge(PlannerInfo *root, RelOptInfo *fact, AttrNumber att, const RelOptInfo *small, double input_rows)
 {
 	if (small->rows > PUSH_ROWS_MAX)
 		return 1.0;
-	return Min(Max(sift_v6_key_skew(root, fact, att) / PUSH_SKEW_FLOOR, 1.0), Max(fact->rows / Max(input_rows, 1.0), 1.0));
+	return Min(Max(sift_agg_key_skew(root, fact, att) / PUSH_SKEW_FLOOR, 1.0), Max(fact->rows / Max(input_rows, 1.0), 1.0));
 }
 
 static Cost
@@ -412,7 +412,7 @@ btree_index_only_row_cost(const IndexOptInfo *index)
 }
 
 void
-sift_v6_charge_probes(const RelOptInfo *fact, double g, double *charged, RelOptInfo *out)
+sift_agg_charge_probes(const RelOptInfo *fact, double g, double *charged, RelOptInfo *out)
 {
 	const double step = g / *charged;
 
@@ -444,20 +444,20 @@ sift_v6_charge_probes(const RelOptInfo *fact, double g, double *charged, RelOptI
 
 /*
  * The plans that probe the fact once for each key of the small side are priced by PostgreSQL for the mean rows of a key; a small side it has statistics of passes the keys its rows hold,
- * which own the skew of the column, so those plans cost that many times more, up to the rows the fact's own filters keep. One it guesses is charged by the star (sift_v6_lookup_keys_guess).
+ * which own the skew of the column, so those plans cost that many times more, up to the rows the fact's own filters keep. One it guesses is charged by the star (sift_agg_lookup_keys_guess).
  */
 static void
 price_probes(PlannerInfo *root, const PushJoin *j, RelOptInfo *input_rel, RelOptInfo *out)
 {
 	double		charged = 1.0;
 
-	if (sift_v6_lookup_keys_guess(root, j->fact, j->fact_attno, j->dim) > 1.0)
+	if (sift_agg_lookup_keys_guess(root, j->fact, j->fact_attno, j->dim) > 1.0)
 		return;
-	sift_v6_charge_probes(j->fact, sift_v6_skew_charge(root, j->fact, j->fact_attno, j->dim, input_rel->rows), &charged, out);
+	sift_agg_charge_probes(j->fact, sift_agg_skew_charge(root, j->fact, j->fact_attno, j->dim, input_rel->rows), &charged, out);
 }
 
 void
-sift_agg_v6_join_push_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, void *extra)
+sift_agg_join_push_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, void *extra)
 {
 	const Query *parse = root->parse;
 	const int	a = bms_next_member(input_rel->relids, -1),
@@ -471,9 +471,9 @@ sift_agg_v6_join_push_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo
 	{
 		PushJoin	j = {.fact = root->simple_rel_array[swap ? b : a],.dim = root->simple_rel_array[swap ? a : b],.rows = input_rel->rows};
 
-		if (j.fact == NULL || j.dim == NULL || !plain_table(root, j.fact) || !sift_v6_push_small_side(root, j.dim) || !find_join(root, &j) || !(j.semi ? semi_inner(&j) : dim_unique(&j)))
+		if (j.fact == NULL || j.dim == NULL || !plain_table(root, j.fact) || !sift_agg_push_small_side(root, j.dim) || !find_join(root, &j) || !(j.semi ? semi_inner(&j) : dim_unique(&j)))
 			continue;
-		j.dim_path = sift_v6_dim_path(root, j.fact, j.dim, j.semi ? SAGG_J_SEMI_EQUI : SAGG_J_INNER_EQUI, 1, &j.fact_attno, (const Var *const *) &j.dim_var);
+		j.dim_path = sift_agg_dim_path(root, j.fact, j.dim, j.semi ? SAGG_J_SEMI_EQUI : SAGG_J_INNER_EQUI, 1, &j.fact_attno, (const Var *const *) &j.dim_var);
 		price_probes(root, &j, input_rel, out);
 		add_push_path(root, &j, out, extra, NULL);
 		foreach_ptr(IndexOptInfo, ix, j.fact->indexlist)
@@ -485,11 +485,11 @@ static Plan *
 push_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
 {
 	CustomScan *cs = makeNode(CustomScan);
-	SiftAggSpec *spec = sift_v6_spec_unpack(linitial(best->custom_private), NULL);
+	SiftAggSpec *spec = sift_agg_spec_unpack(linitial(best->custom_private), NULL);
 	List	   *join = lfourth(best->custom_private);
 	List	   *scope = list_nth(best->custom_private, 4);
 	const Var  *dim_var = lsecond(join);
-	const int	resno = sift_v6_child_resno(((Plan *) linitial(custom_plans))->targetlist, dim_var);
+	const int	resno = sift_agg_child_resno(((Plan *) linitial(custom_plans))->targetlist, dim_var);
 
 	SIFT_INVARIANT(resno != 0, "sift: the small side of the join does not give its join column");
 	cs->scan.plan.targetlist = tlist;
@@ -502,9 +502,9 @@ push_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 											   makeBoolean(scope != NIL)));
 	cs->custom_private = lappend(cs->custom_private, lthird(join));
 	cs->custom_exprs = scope == NIL ? NIL : list_make1(lsecond(scope));
-	sift_v6_collect_params((Node *) spec->indexqual, &cs->custom_exprs);
-	sift_v6_collect_params((Node *) spec->vqual, &cs->custom_exprs);
-	cs->methods = &sift_agg_v6_push_plan_methods;
+	sift_agg_collect_params((Node *) spec->indexqual, &cs->custom_exprs);
+	sift_agg_collect_params((Node *) spec->vqual, &cs->custom_exprs);
+	cs->methods = &sift_agg_push_plan_methods;
 	cs->scan.plan.qual = lthird(best->custom_private);
 	root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->relid);
 	return &cs->scan.plan;
@@ -544,8 +544,8 @@ push_begin(CustomScanState *node, EState *estate, int eflags)
 	CustomScan *cs = (CustomScan *) node->ss.ps.plan;
 	List	   *join = lsecond(cs->custom_private);
 
-	st->spec = sift_v6_spec_unpack(linitial(cs->custom_private), estate->es_param_list_info);
-	sift_v6_exec_begin(st->spec, &node->ss.ps);
+	st->spec = sift_agg_spec_unpack(linitial(cs->custom_private), estate->es_param_list_info);
+	sift_agg_exec_begin(st->spec, &node->ss.ps);
 	st->key = linitial(join);
 	st->resno = intVal(lsecond(join));
 	st->elemtype = (Oid) intVal(lthird(join));
@@ -560,7 +560,7 @@ push_begin(CustomScanState *node, EState *estate, int eflags)
 	st->index = st->spec->is_table ? NULL : index_open(st->spec->relid, AccessShareLock);
 	st->heap = table_open(st->spec->is_table ? st->spec->relid : st->index->rd_index->indrelid, AccessShareLock);
 	if (!(eflags & EXEC_FLAG_EXPLAIN_ONLY))
-		sift_v6_source_enter(st->spec->is_table ? st->heap : st->index, st->spec->is_table, estate->es_snapshot);
+		sift_agg_source_enter(st->spec->is_table ? st->heap : st->index, st->spec->is_table, estate->es_snapshot);
 	foreach_ptr(Plan, child, cs->custom_plans)
 		node->custom_ps = lappend(node->custom_ps, ExecInitNode(child, estate, eflags));
 }
@@ -668,7 +668,7 @@ push_scan(PushState *st, EState *estate, MemoryContext cx, ArrayType *ids)
 	}
 	else
 	{
-		sift_v6_qual_scankeys(&st->css.ss.ps, st->spec->jsonqual, st->index, quals, &keys, &nkeys, &rtkeys, &nrt);
+		sift_agg_qual_scankeys(&st->css.ss.ps, st->spec->jsonqual, st->index, quals, &keys, &nkeys, &rtkeys, &nrt);
 		if (nrt > 0)
 			ExecIndexEvalRuntimeKeys(st->css.ss.ps.ps_ExprContext, rtkeys, nrt);
 		st->ops->zone->scan_run(st->spec, st->group, st->heap, st->index, keys, nkeys, estate->es_snapshot, NULL, 0, st->router, &st->stats, NULL, NULL, NULL);
@@ -685,15 +685,15 @@ push_run(PushState *st, EState *estate)
 	int64	   *v;
 	int			n;
 
-	st->gcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg v6 push groups");
+	st->gcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg push groups");
 	st->ran = true;
 	st->router = scope_router(st, estate);
 	sift_mem_init(&mt, "agg_lookup", estate->es_query_cxt, true, SIFT_BUDGET_HASH_MEM, 1, 2);
 	v = small_side(st, mt.root_cx, &n);
 	sift_mem_assert_within(&mt);
 	st->nvalues = n;
-	st->group = sift_v6_group_new(st->spec, st->gcx, desc);
-	chunk_cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg v6 push chunk");
+	st->group = sift_agg_group_new(st->spec, st->gcx, desc);
+	chunk_cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg push chunk");
 	MemoryContextSwitchTo(chunk_cx);
 	for (int from = 0; from < n; from += PUSH_RUNTIME_CHUNK)
 	{
@@ -703,14 +703,14 @@ push_run(PushState *st, EState *estate)
 	MemoryContextSwitchTo(estate->es_query_cxt);
 	MemoryContextDelete(chunk_cx);
 	sift_mem_end(&mt);
-	sift_v6_group_finish(st->group);
+	sift_agg_group_finish(st->group);
 	MemoryContextSwitchTo(old);
 }
 
 static bool
 push_group_next(void *arg, TupleTableSlot *slot)
 {
-	return sift_v6_group_next(((PushState *) arg)->group, slot->tts_values, slot->tts_isnull);
+	return sift_agg_group_next(((PushState *) arg)->group, slot->tts_values, slot->tts_isnull);
 }
 
 static TupleTableSlot *
@@ -722,10 +722,10 @@ push_next(ScanState *ss)
 	if (!st->ran)
 		push_run(st, ss->ps.state);
 	if (st->spec->nord > 0 && st->order == NULL)
-		st->order = sift_v6_order_run(st->gcx, st->spec, slot, NULL, push_group_next, st);
+		st->order = sift_agg_order_run(st->gcx, st->spec, slot, NULL, push_group_next, st);
 	ExecClearTuple(slot);
 	MemoryContextSwitchTo(ss->ps.ps_ExprContext->ecxt_per_tuple_memory);
-	if (st->order != NULL ? !sift_v6_order_next(st->order, slot) : !push_group_next(st, slot))
+	if (st->order != NULL ? !sift_agg_order_next(st->order, slot) : !push_group_next(st, slot))
 		return NULL;
 	return ExecStoreVirtualTuple(slot);
 }
@@ -750,10 +750,10 @@ static void
 push_release(PushState *st)
 {
 	if (st->order != NULL)
-		sift_v6_order_end(st->order);
+		sift_agg_order_end(st->order);
 	st->order = NULL;
 	if (st->group != NULL)
-		sift_v6_group_free(st->group);
+		sift_agg_group_free(st->group);
 	if (st->gcx != NULL)
 		MemoryContextDelete(st->gcx);
 	st->group = NULL;
@@ -792,16 +792,16 @@ push_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 {
 	PushState  *st = (PushState *) node;
 
-	sift_v6_explain_index(es, RelationGetRelid(st->spec->is_table ? st->heap : st->index), st->spec->is_table);
+	sift_agg_explain_index(es, RelationGetRelid(st->spec->is_table ? st->heap : st->index), st->spec->is_table);
 	ExplainPropertyText("Join", "pushed into the scan as a key", es);
-	sift_v6_explain_join_names(node->custom_ps, st->semi ? SAGG_J_SEMI_EQUI : SAGG_J_INNER_EQUI, es);
+	sift_agg_explain_join_names(node->custom_ps, st->semi ? SAGG_J_SEMI_EQUI : SAGG_J_INNER_EQUI, es);
 	if (st->ran)
 	{
 		ExplainPropertyInteger("Join Keys Pushed", NULL, st->nvalues, es);
 		ExplainPropertyInteger("Join Key Filters", NULL, 1, es);
 	}
-	sift_v6_explain_groups(st->spec, st->order, 0, es);
-	sift_v6_explain_lookup_reads(node->custom_ps, es);
+	sift_agg_explain_groups(st->spec, st->order, 0, es);
+	sift_agg_explain_lookup_reads(node->custom_ps, es);
 	if (st->router != NULL)
 	{
 		int64		kept,
@@ -815,8 +815,8 @@ push_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	{
 		SiftAggExplainStats ex = {0};
 
-		sift_v6_explain_scan_stats(&st->stats, &ex);
-		sift_agg_explain_v6(es, &ex, sift_simd_level_name(sift_cpu.active), 0, 0);
+		sift_agg_explain_scan_stats(&st->stats, &ex);
+		sift_agg_explain(es, &ex, sift_simd_level_name(sift_cpu.active), 0, 0);
 	}
 }
 
@@ -838,4 +838,4 @@ push_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_agg_v6_push_plan_methods = {"Sift Join Key Aggregate", push_create_state};
+const CustomScanMethods sift_agg_push_plan_methods = {"Sift Join Key Aggregate", push_create_state};

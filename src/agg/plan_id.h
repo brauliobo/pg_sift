@@ -20,6 +20,6 @@ extern bool sift_is_agg_scan(const CustomScan *cs);
 extern bool sift_is_agg_family_scan(const CustomScan *cs);
 extern bool sift_is_agg_scan_excl_join_filter(const CustomScan *cs);
 extern bool sift_is_scope_scan(const CustomScan *cs);
-extern bool sift_has_v6_spec(const CustomScan *cs);
+extern bool sift_has_agg_spec(const CustomScan *cs);
 
 #endif

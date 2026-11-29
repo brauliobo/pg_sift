@@ -37,7 +37,7 @@ star_fill(void *arg, int worker, const SiftPinSlot *sl, SiftArena *scratch, Sift
 	uint64	   *active;
 	uint32		nact;
 
-	if (!sift_v6_pin_slot_cols(sl, scratch, err, r->leaf, r->nfact, NULL, cv, &active, &nact))
+	if (!sift_agg_pin_slot_cols(sl, scratch, err, r->leaf, r->nfact, NULL, cv, &active, &nact))
 		return false;
 	if (nact == 0)
 		return true;
@@ -51,11 +51,11 @@ star_fold(void *arg, const SiftParGroupRow *row)
 {
 	const StarRun *r = arg;
 
-	sift_v6_pin_fold_words(r->g, r->spec, &r->sh, row);
+	sift_agg_pin_fold_words(r->g, r->spec, &r->sh, row);
 }
 
 SiftAggPinRun *
-sift_v6_star_pin_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggScanStats *stats, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg, const SiftAggPipe *pipe,
+sift_agg_star_pin_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggScanStats *stats, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg, const SiftAggPipe *pipe,
 				   const SiftAggPinCol *cols, int ncols)
 {
 	StarRun    *r;
@@ -79,5 +79,5 @@ sift_v6_star_pin_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggScanStat
 	for (int i = 0; i < ncols; i++)
 		r->leaf[i] = cols[i].leaf;
 	d = (SiftAggPinDesc) {.name = "star",.gs = r->sh.gs,.leaf = r->leaf,.nleaves = ncols,.scratch_bytes = SCRATCH_BYTES,.prepare = star_prepare,.fill = star_fill,.fold = star_fold,.arg = r};
-	return sift_v6_pinrun_new(&d, spec, stats, index, snap, part_ok, part_arg);
+	return sift_agg_pinrun_new(&d, spec, stats, index, snap, part_ok, part_arg);
 }

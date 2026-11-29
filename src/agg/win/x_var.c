@@ -1,5 +1,5 @@
 /*
- * agg/win/x_var.c - the variance and standard deviation state of v6_winx_var.h.
+ * agg/win/x_var.c - the variance and standard deviation state of agg/win/x_var.h.
  */
 #include "core/host.h"
 

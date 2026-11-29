@@ -240,7 +240,7 @@ group_emit(void *arg, int worker, const SiftParGroupRow *row)
 			acc[j].v1 = (int64) acc[j].v0 < 0 ? -1 : 0;
 		}
 	}
-	sift_v6_group_fold_rec(p->g, key, str, nulls, acc);
+	sift_agg_group_fold_rec(p->g, key, str, nulls, acc);
 }
 
 static void *

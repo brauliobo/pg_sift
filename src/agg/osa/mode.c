@@ -73,7 +73,7 @@ countable(Oid typid, Oid collid, Oid sortop)
 }
 
 AggMode *
-v6_mode_new(const AggGenAgg *ga, MemoryContext cx, int mem_kb)
+agg_mode_new(const AggGenAgg *ga, MemoryContext cx, int mem_kb)
 {
 	const Aggref *ref = ga->ref;
 	const SortGroupClause *sgc;
@@ -87,7 +87,7 @@ v6_mode_new(const AggGenAgg *ga, MemoryContext cx, int mem_kb)
 	if (!countable(typid, ref->inputcollid, sgc->sortop))
 		return NULL;
 	m = MemoryContextAllocZero(cx, sizeof(AggMode));
-	m->cx = sift_mem_allocset_create(cx, "sift agg v6 mode");
+	m->cx = sift_mem_allocset_create(cx, "sift agg mode");
 	m->limit = (uint64) mem_kb * 1024;
 	m->typid = typid;
 	get_typlenbyval(typid, &m->typlen, &m->typbyval);
@@ -102,7 +102,7 @@ v6_mode_new(const AggGenAgg *ga, MemoryContext cx, int mem_kb)
 }
 
 void
-v6_mode_free(AggMode *m)
+agg_mode_free(AggMode *m)
 {
 	MemoryContextDelete(m->cx);
 	pfree(m);
@@ -198,14 +198,14 @@ move_to_sort(AggGenAgg *ga)
 		for (int64 i = 0; i < m->entry[e].count; i++)
 		{
 			CHECK_FOR_INTERRUPTS();
-			v6_gen_sort_put(ga->sort, m->entry[e].sid, &m->entry[e].value, &isnull);
+			agg_gen_sort_put(ga->sort, m->entry[e].sid, &m->entry[e].value, &isnull);
 		}
-	v6_mode_free(m);
+	agg_mode_free(m);
 	ga->mode = NULL;
 }
 
 bool
-v6_mode_take(AggGenAgg *ga, uint32 sid, Datum value)
+agg_mode_take(AggGenAgg *ga, uint32 sid, Datum value)
 {
 	if (count_pair(ga->mode, sid, value))
 		return true;
@@ -214,14 +214,14 @@ v6_mode_take(AggGenAgg *ga, uint32 sid, Datum value)
 }
 
 void
-v6_mode_each(const AggMode *m, AggPairFn fn, void *arg)
+agg_mode_each(const AggMode *m, AggPairFn fn, void *arg)
 {
 	for (uint32 e = 0; e < m->nentry; e++)
 		fn(arg, m->entry[e].sid, m->entry[e].value, m->entry[e].count);
 }
 
 void
-v6_mode_finish(AggGen *gen, AggGenAgg *ga, AggAcc **accs, uint32 nsid)
+agg_mode_finish(AggGen *gen, AggGenAgg *ga, AggAcc **accs, uint32 nsid)
 {
 	AggMode	   *m = ga->mode;
 	/* check-memory: allow one entry number for each group the scan met, which the group table holds as well */

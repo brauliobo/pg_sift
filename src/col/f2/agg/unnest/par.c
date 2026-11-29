@@ -266,7 +266,7 @@ un_fill(void *arg, int worker, uint32 lo, uint32 hi, SiftArena *scratch, SiftPar
 static void
 un_emit(void *arg, int worker, const SiftParGroupRow *row)
 {
-	sift_v6_gsink_emit(((UnPar *) arg)->sink, worker, row);
+	sift_agg_gsink_emit(((UnPar *) arg)->sink, worker, row);
 }
 
 /* The leader folds the rest itself when the threads leave it most of the slots (a NULL in a counted column of every batch) */
@@ -354,7 +354,7 @@ un_fold(void *arg, const SiftParGroupRow *row)
 {
 	const UnPar *r = arg;
 
-	sift_v6_pin_fold_words(r->g, r->spec, &r->sh, row);
+	sift_agg_pin_fold_words(r->g, r->spec, &r->sh, row);
 }
 
 /* The batches the threads had are read again and folded by the serial run, with the ones that were not read yet */
@@ -395,7 +395,7 @@ threads_fit(UnPar *r, int nthreads)
 }
 
 bool
-sift_v6_unnest_par(const SiftAggSpec *spec, SiftAggGroup *g, Relation index, const SiftAggUnnestSrc *src)
+sift_agg_unnest_par(const SiftAggSpec *spec, SiftAggGroup *g, Relation index, const SiftAggUnnestSrc *src)
 {
 	UnPar		run = {.src = src,.spec = spec,.g = g};
 	UnPar	   *r = &run;
@@ -411,7 +411,7 @@ sift_v6_unnest_par(const SiftAggSpec *spec, SiftAggGroup *g, Relation index, con
 		return false;
 	if ((nthreads = threads_fit(r, nthreads)) < 2)
 		return false;
-	r->cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg v6 unnest run");
+	r->cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg unnest run");
 	old = MemoryContextSwitchTo(r->cx);
 	r->nel = src->nel;
 	r->ncols = src->pipe->nfact - src->nel;
@@ -422,7 +422,7 @@ sift_v6_unnest_par(const SiftAggSpec *spec, SiftAggGroup *g, Relation index, con
 	for (uint32 s = 0; s < r->nslots; s++)
 		r->slot[s] = slot_new(r);
 	r->un = sift_par_unnest_new(r->cx, &r->sh, src->pipe, src->left, nthreads, r->ncols, r->nel, src->eused);
-	r->sink = sift_v6_gsink_new(r->cx, &r->sh.gs, nthreads, r->sink_bytes);
+	r->sink = sift_agg_gsink_new(r->cx, &r->sh.gs, nthreads, r->sink_bytes);
 	ar = sift_par_arenas_create(r->cx, nthreads, SCRATCH_BYTES, r->state_bytes, WORK_BYTES);
 	hooks = (SiftParGroupHooks) {.fill = un_fill,.emit = un_emit,.arg = r};
 	r->grp = sift_par_group_create(ar, &r->sh.gs, false, UINT64_MAX, &hooks, &err);
@@ -433,12 +433,12 @@ sift_v6_unnest_par(const SiftAggSpec *spec, SiftAggGroup *g, Relation index, con
 		return false;
 	}
 	done = sift_par_run(&(SiftParCfg) {.mode = SIFT_PAR_RING,.nthreads = nthreads,.ring_slots = r->nslots}, &un_ops, r, ar, index);
-	kept = done && !sift_v6_gsink_full(r->sink);
+	kept = done && !sift_agg_gsink_full(r->sink);
 	if (kept)
-		sift_v6_gsink_drain(r->sink, un_fold, r);
+		sift_agg_gsink_drain(r->sink, un_fold, r);
 	else
 		redo_serial(r);
-	elog(DEBUG1, "sift agg v6 unnest: %u batches on %d threads, %s", r->nbatch, nthreads, kept ? "folded by the threads" : "the groups outgrew the stream: folded by the scan");
+	elog(DEBUG1, "sift agg unnest: %u batches on %d threads, %s", r->nbatch, nthreads, kept ? "folded by the threads" : "the groups outgrew the stream: folded by the scan");
 	MemoryContextDelete(r->cx);
 	return true;
 }

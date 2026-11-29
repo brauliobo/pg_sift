@@ -75,7 +75,7 @@ input_nulled_by(PlannerInfo *root, const PlaceHolderVar *phv, Relids oj)
 	return false;
 }
 
-/* a placeholder one relation computes, which the scan of that relation reads as its expression when it is the fact table (sift_v6_placeholder_values) */
+/* a placeholder one relation computes, which the scan of that relation reads as its expression when it is the fact table (sift_agg_placeholder_values) */
 static bool
 one_rel_placeholder(PlannerInfo *root, PlaceHolderVar *phv)
 {
@@ -83,17 +83,17 @@ one_rel_placeholder(PlannerInfo *root, PlaceHolderVar *phv)
 }
 
 bool
-sift_v6_nulled_placeholder(Node *n, PlannerInfo *root)
+sift_agg_nulled_placeholder(Node *n, PlannerInfo *root)
 {
 	Relids		oj;
 
 	if (n == NULL)
 		return false;
-	if (IsA(n, PlaceHolderVar) && !bms_is_empty(oj = outer_nulling(root, (const PlaceHolderVar *) n)) && !sift_v6_placeholder_is_expr(root, (PlaceHolderVar *) n) &&
+	if (IsA(n, PlaceHolderVar) && !bms_is_empty(oj = outer_nulling(root, (const PlaceHolderVar *) n)) && !sift_agg_placeholder_is_expr(root, (PlaceHolderVar *) n) &&
 		(bms_membership(oj) != BMS_SINGLETON ||
 		 !(elem_left_join(root, bms_singleton_member(oj)) || fact_left_join(root, bms_singleton_member(oj), ((const PlaceHolderVar *) n)->phrels))) && !input_nulled_by(root, (const PlaceHolderVar *) n, oj) && !one_rel_placeholder(root, (PlaceHolderVar *) n))
 		return true;
-	return expression_tree_walker(n, sift_v6_nulled_placeholder, root);
+	return expression_tree_walker(n, sift_agg_nulled_placeholder, root);
 }
 
 /* the outer join oj of the placeholder is one the star join of p keeps the rows of a dimension for (a spine of buckets LEFT JOIN the rows of the scan), which nulls all the placeholder reads */
@@ -119,7 +119,7 @@ scan_side(const AggPlan *p, const PlaceHolderVar *phv)
 	return bms_is_subset(pull_varnos(p->root, (Node *) phv->phexpr), scan);
 }
 
-/* a placeholder the scan computes before its join (sift_v6_placeholder_values): no join nulls it there, and the pipe gives the rows the join adds a NULL of it */
+/* a placeholder the scan computes before its join (sift_agg_placeholder_values): no join nulls it there, and the pipe gives the rows the join adds a NULL of it */
 static Node *
 below_join(const PlaceHolderVar *phv, Node *e)
 {
@@ -131,7 +131,7 @@ below_join(const PlaceHolderVar *phv, Node *e)
 }
 
 bool
-sift_v6_placeholder_below_join(const Node *n)
+sift_agg_placeholder_below_join(const Node *n)
 {
 	return n != NULL && IsA(n, PlaceHolderVar) && bms_is_empty(((const PlaceHolderVar *) n)->phnullingrels);
 }
@@ -139,13 +139,13 @@ sift_v6_placeholder_below_join(const Node *n)
 static Node *
 below_join_stripped(Node *n, void *cx)
 {
-	if (sift_v6_placeholder_below_join(n))
+	if (sift_agg_placeholder_below_join(n))
 		return below_join_stripped((Node *) ((PlaceHolderVar *) n)->phexpr, cx);
 	return expression_tree_mutator(n, below_join_stripped, cx);
 }
 
 Node *
-sift_v6_placeholder_strip(Node *n)
+sift_agg_placeholder_strip(Node *n)
 {
 	return below_join_stripped(n, NULL);
 }
@@ -153,13 +153,13 @@ sift_v6_placeholder_strip(Node *n)
 static Node *
 below_join_as_null(Node *n, void *cx)
 {
-	if (sift_v6_placeholder_below_join(n))
+	if (sift_agg_placeholder_below_join(n))
 		return (Node *) makeNullConst(exprType(n), exprTypmod(n), exprCollation(n));
 	return expression_tree_mutator(n, below_join_as_null, cx);
 }
 
 Node *
-sift_v6_placeholder_above_join(Node *n)
+sift_agg_placeholder_above_join(Node *n)
 {
 	return below_join_as_null(n, NULL);
 }
@@ -168,7 +168,7 @@ sift_v6_placeholder_above_join(Node *n)
 static Index
 elem_join(const AggPlan *p)
 {
-	if (p->elem_rel == NULL || p->xseed == NULL || !sift_v6_ext_stream(p->xseed, p->elem_stream)->left)
+	if (p->elem_rel == NULL || p->xseed == NULL || !sift_agg_ext_stream(p->xseed, p->elem_stream)->left)
 		return 0;
 	foreach_node(SpecialJoinInfo, sj, p->root->join_info_list)
 		if (sj->jointype == JOIN_LEFT && bms_is_member(p->elem_rel->relid, sj->min_righthand))
@@ -250,7 +250,7 @@ fact_present(AggPlan *p, Index oj)
 
 				get_atttypetypmodcoll(planner_rt_fetch(rel->relid, p->root)->relid, v->varattno, &v->vartype, &v->vartypmod, &v->varcollid);
 				v->varnullingrels = bms_make_singleton(oj);
-				if (sift_v6_read_of(p, (Expr *) v, true, &col))
+				if (sift_agg_read_of(p, (Expr *) v, true, &col))
 					return (Expr *) v;
 			}
 		}
@@ -285,14 +285,14 @@ contents_mutator(Node *n, Contents *c)
 	e = contents_mutator((Node *) phv->phexpr, c);
 	if (bms_is_empty(ojs = outer_nulling(c->p->root, phv)))
 		return e;
-	if (sift_v6_placeholder_is_expr(c->p->root, (PlaceHolderVar *) phv))
+	if (sift_agg_placeholder_is_expr(c->p->root, (PlaceHolderVar *) phv))
 		return add_nulling_relids(e, find_placeholder_info(c->p->root, (PlaceHolderVar *) phv)->ph_eval_at, ojs);
 	if (kept_dims_join(c->p, phv, ojs))
-		return scan_side(c->p, phv) ? below_join(phv, e) : sift_v6_case_when(below_join(phv, makeBoolConst(true, false)), e);
+		return scan_side(c->p, phv) ? below_join(phv, e) : sift_agg_case_when(below_join(phv, makeBoolConst(true, false)), e);
 	while ((oj = bms_next_member(ojs, oj)) >= 0)
 		kept = lappend(kept, kept_by(c, (Index) oj));
 	if (!list_member_ptr(kept, NULL))
-		return sift_v6_case_when((Node *) make_ands_explicit(kept), e);
+		return sift_agg_case_when((Node *) make_ands_explicit(kept), e);
 	if (c->key && fact_nulled(c->p, phv))
 	{
 		c->unmatched = true;
@@ -303,7 +303,7 @@ contents_mutator(Node *n, Contents *c)
 }
 
 bool
-sift_v6_placeholder_values(AggPlan *p, Node *n, Node **out)
+sift_agg_placeholder_values(AggPlan *p, Node *n, Node **out)
 {
 	Contents	c = {p, elem_join(p), true};
 
@@ -312,18 +312,18 @@ sift_v6_placeholder_values(AggPlan *p, Node *n, Node **out)
 }
 
 bool
-sift_v6_placeholder_key(AggPlan *p, Node *n, Node **out, bool *unmatched)
+sift_agg_placeholder_key(AggPlan *p, Node *n, Node **out, bool *unmatched)
 {
 	Contents	c = {p, elem_join(p), true, true},
 				o = {p, elem_join(p), true, true, false, true};
 
 	*out = contents_mutator(n, &c);
 	*unmatched = c.unmatched;
-	return c.ok && (!c.unmatched || !contain_nonstrict_functions(sift_v6_placeholder_above_join(contents_mutator(n, &o))));
+	return c.ok && (!c.unmatched || !contain_nonstrict_functions(sift_agg_placeholder_above_join(contents_mutator(n, &o))));
 }
 
 Node *
-sift_v6_case_when(Node *cond, Node *e)
+sift_agg_case_when(Node *cond, Node *e)
 {
 	CaseExpr   *c = makeNode(CaseExpr);
 	CaseWhen   *w = makeNode(CaseWhen);

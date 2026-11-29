@@ -14,8 +14,8 @@
 
 #define OUTL(t, ...)	do { appendStringInfo(&(t)->out, __VA_ARGS__); appendStringInfoChar(&(t)->out, '\n'); } while (0)
 
-extern void scope_v6_scenario_refresh(TCheck *t);
-extern void scope_v6_scenario_compact(TCheck *t);
+extern void scope_scenario_refresh(TCheck *t);
+extern void scope_scenario_compact(TCheck *t);
 
 static uint64
 reads_of(const SiftScopeBuildStats *s)
@@ -188,7 +188,7 @@ owner_of_last_slice(const SiftScopeMeta *m)
 }
 
 void
-scope_v6_scenario_refresh(TCheck *t)
+scope_scenario_refresh(TCheck *t)
 {
 	TWorld		w;
 	TWorldSpec	sp = {.nmembers = 2400, .maxrows = 40, .long_pct = 8, .granule_rows = 96, .nparts = 2, .months = 6, .nkeys = 4, .keys_per_member = 2};
@@ -460,7 +460,7 @@ compact_round(TCheck *t, TWorld *w, SiftScopePairMap *pm, StringInfo obj, SiftSc
 }
 
 void
-scope_v6_scenario_compact(TCheck *t)
+scope_scenario_compact(TCheck *t)
 {
 	TWorld		w;
 	TWorldSpec	sp = {.nmembers = 300, .maxrows = 40, .long_pct = 8, .granule_rows = 16, .nparts = 3, .months = 6, .nkeys = 4, .keys_per_member = 2};

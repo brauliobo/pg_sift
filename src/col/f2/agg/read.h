@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/read.h - the granules of an index of format major 2 read one at a time for the operators of Sift Aggregate (f2_v6_bridge.c, f2_v6_topn.c): a snapshot of the index with the
+ * col/f2/agg/read.h - the granules of an index of format major 2 read one at a time for the operators of Sift Aggregate (col/f2/agg/bridge.c, col/f2/agg/topn.c): a snapshot of the index with the
  * deletions its pending deletes and its transaction's staged rows give, a part opened once with its deletion vector, and a granule or a slab decoded for the leaves asked, with the rows the
  * deletion vector and the pending deletes leave as a bitmap. The scan of the access method (f2_scan.c) does the same for the predicates of a query; here the quals are the operator's.
  */
@@ -67,32 +67,32 @@ typedef struct F2AggGran
 } F2AggGran;
 
 /* The index of the estate's statement: its relation opened, the staged rows written, the snapshot of the plan cache, the heap to vet rows in; everything in cx */
-extern F2AggCtx *f2v6_begin(MemoryContext cx, Snapshot snap, Oid indexoid);
-extern void f2v6_end(F2AggCtx *c);
+extern F2AggCtx *f2agg_begin(MemoryContext cx, Snapshot snap, Oid indexoid);
+extern void f2agg_end(F2AggCtx *c);
 
 /* The pending deletes of the partition the snapshot sees (and the staged rows' deletes) as a set; NULL: none */
-extern const SiftPendDelIndex *f2v6_pending(F2AggCtx *c, const SiftPartitionEntry *e);
+extern const SiftPendDelIndex *f2agg_pending(F2AggCtx *c, const SiftPartitionEntry *e);
 
 /* Whether the column deltas of the partition patched its time columns: the bounds of the partition and its parts do not hold for them */
-extern bool f2v6_time_dirty(F2AggCtx *c, const SiftPartitionEntry *e);
-extern bool f2v6_entry_meets_time(F2AggCtx *c, const SiftPartitionEntry *e, const SiftF2TimeWin *w);
-extern bool f2v6_part_meets_time(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftF2TimeWin *w);
+extern bool f2agg_time_dirty(F2AggCtx *c, const SiftPartitionEntry *e);
+extern bool f2agg_entry_meets_time(F2AggCtx *c, const SiftPartitionEntry *e, const SiftF2TimeWin *w);
+extern bool f2agg_part_meets_time(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftF2TimeWin *w);
 
-extern F2AggPart *f2v6_part_open(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPendDelIndex *px);
+extern F2AggPart *f2agg_part_open(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPendDelIndex *px);
 
 /* Granule g of the part decoded for the leaves, in the memory the caller resets for each granule */
-extern void f2v6_granule(F2AggCtx *c, const F2AggPart *p, uint32 g, const int *leaves, int nleaves, F2AggGran *out);
+extern void f2agg_granule(F2AggCtx *c, const F2AggPart *p, uint32 g, const int *leaves, int nleaves, F2AggGran *out);
 
 /* The rows of the slab of the partition (the rows its inserts staged and no part holds yet), for the leaves, in the order of a part when sorted */
-extern void f2v6_slab(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPendDelIndex *px, bool sorted, const int *leaves, int nleaves, F2AggGran *out);
+extern void f2agg_slab(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPendDelIndex *px, bool sorted, const int *leaves, int nleaves, F2AggGran *out);
 
 /* The zones of a leaf over every granule of the part; NULL when the part keeps none for it */
-extern SiftZone *f2v6_zones(F2AggCtx *c, const F2AggPart *p, int leaf);
+extern SiftZone *f2agg_zones(F2AggCtx *c, const F2AggPart *p, int leaf);
 
 /* Whether the heap shows the row at address addr to the snapshot (a page the visibility map has all visible needs no look) */
-extern bool f2v6_row_visible(F2AggCtx *c, uint64 addr);
+extern bool f2agg_row_visible(F2AggCtx *c, uint64 addr);
 
 /* The columns attnos[0 .. n-1] of the heap row at address addr; false when it is not visible to the snapshot */
-extern bool f2v6_fetch(F2AggCtx *c, uint64 addr, const AttrNumber *attnos, int n, Datum *values, bool *isnull);
+extern bool f2agg_fetch(F2AggCtx *c, uint64 addr, const AttrNumber *attnos, int n, Datum *values, bool *isnull);
 
 #endif							/* SIFT_COL_F2_AGG_READ_H */

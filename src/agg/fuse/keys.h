@@ -1,5 +1,5 @@
 /*
- * agg/fuse/keys.h - what arms of different scan keys need to read the index in one pass (v6_fuse.h): each arm says which values of the lead key column its quals allow and which quals
+ * agg/fuse/keys.h - what arms of different scan keys need to read the index in one pass (agg/fuse/fuse.h): each arm says which values of the lead key column its quals allow and which quals
  * it has besides; the pass reads with the other quals as they are (the arms have equal ones) and with the union of the lead key values, and each arm then takes of the rows of the pass those
  * its own quals on the lead key allow (its gate, a SiftClause over the columns the quals read).
  */
@@ -16,15 +16,15 @@
 struct SiftClause;
 
 /* The batch quals of the arm (those no scan key says) can run on the rows of a pass its gate allows: none of them raises an error for some rows or runs a sub-plan */
-extern bool sift_v6_fuse_batch_quals_ok(const SiftAggSpec *spec);
+extern bool sift_agg_fuse_batch_quals_ok(const SiftAggSpec *spec);
 
 /* Fills the key set and the quals of the arm from the quals of the spec, and the check of arms that may fuse with different keys */
-extern void sift_v6_fuse_describe(SiftAggFuseArm *arm, Relation index, const SiftAggSpec *spec);
+extern void sift_agg_fuse_describe(SiftAggFuseArm *arm, Relation index, const SiftAggSpec *spec);
 
 /* The quals of the pass of a cohort of different keys: the quals every arm has, and the lead key in the union of the values when they are few; common: the first of them */
-extern List *sift_v6_fuse_union_quals(const SiftAggFuseCohort *c, Relation index, List **common);
+extern List *sift_agg_fuse_union_quals(const SiftAggFuseCohort *c, Relation index, List **common);
 
 /* The spec of an arm for the pass (the spec with the columns its gate reads added) and its gate: the quals of the arm that are not common; false when the arm has none */
-extern bool sift_v6_fuse_gate(MemoryContext cx, const SiftAggFuseArm *arm, const List *common, const SiftAggSpec *spec, SiftAggSpec **pass_spec, struct SiftClause **gate);
+extern bool sift_agg_fuse_gate(MemoryContext cx, const SiftAggFuseArm *arm, const List *common, const SiftAggSpec *spec, SiftAggSpec **pass_spec, struct SiftClause **gate);
 
 #endif							/* SIFT_AGG_FUSE_KEYS_H */

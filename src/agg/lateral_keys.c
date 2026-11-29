@@ -73,7 +73,7 @@ key_cols_mutator(Node *n, KeyCols *k)
 }
 
 List *
-sift_v6_fact_cols(Query *sub, Index fact)
+sift_agg_fact_cols(Query *sub, Index fact)
 {
 	FactCols	f = {fact, NIL, true};
 
@@ -82,7 +82,7 @@ sift_v6_fact_cols(Query *sub, Index fact)
 }
 
 Query *
-sift_v6_key_cols_query(const Query *sub, Index fact, List *cols)
+sift_agg_key_cols_query(const Query *sub, Index fact, List *cols)
 {
 	KeyCols		k = {fact, cols, 1};
 
@@ -90,7 +90,7 @@ sift_v6_key_cols_query(const Query *sub, Index fact, List *cols)
 }
 
 Node *
-sift_v6_key_cols(Node *n, Index fact, List *cols)
+sift_agg_key_cols(Node *n, Index fact, List *cols)
 {
 	KeyCols		k = {fact, cols, 0};
 
@@ -98,7 +98,7 @@ sift_v6_key_cols(Node *n, Index fact, List *cols)
 }
 
 RangeTblEntry *
-sift_v6_subquery_rte(Query *sub, const char *name, bool lateral)
+sift_agg_subquery_rte(Query *sub, const char *name, bool lateral)
 {
 	RangeTblEntry *rte = makeNode(RangeTblEntry);
 	List	   *cols = NIL;
@@ -116,7 +116,7 @@ sift_v6_subquery_rte(Query *sub, const char *name, bool lateral)
 
 /* the keys of the fact rows the sub-select is run for: the rows of the fact table its own conditions keep (not those of the joins above it), at most the distinct values of its columns cols */
 double
-sift_v6_fact_keys(PlannerInfo *root, const RelOptInfo *fact, List *cols)
+sift_agg_fact_keys(PlannerInfo *root, const RelOptInfo *fact, List *cols)
 {
 	double		keys = 1;
 

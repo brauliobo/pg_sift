@@ -30,32 +30,32 @@
 #define SIFT_AGG_FSUM_MAX_ROWS		137438953472	/* 2^37 */
 
 static inline int64
-v6fsum_count(const AggAcc *a)
+fsum_count(const AggAcc *a)
 {
 	return (int64) ((uint64) a->n & SIFT_AGG_FSUM_COUNT_MASK);
 }
 
 /* the anchor bin, -1 when no number but zeros was folded */
 static inline int
-v6fsum_top(const AggAcc *a)
+fsum_top(const AggAcc *a)
 {
 	return (int) (((uint64) a->n >> SIFT_AGG_FSUM_TOP_SHIFT) & 0xff) - 1;
 }
 
 static inline unsigned
-v6fsum_flags(const AggAcc *a)
+fsum_flags(const AggAcc *a)
 {
 	return (unsigned) ((uint64) a->n >> SIFT_AGG_FSUM_FLAG_SHIFT);
 }
 
 static inline void
-v6fsum_set_top(AggAcc *a, int top)
+fsum_set_top(AggAcc *a, int top)
 {
 	a->n = (int64) (((uint64) a->n & ~((UINT64CONST(0xff)) << SIFT_AGG_FSUM_TOP_SHIFT)) | ((uint64) (top + 1) << SIFT_AGG_FSUM_TOP_SHIFT));
 }
 
 static inline void
-v6fsum_cols(const AggAcc *a, int64 c[3])
+fsum_cols(const AggAcc *a, int64 c[3])
 {
 	c[0] = (int64) a->v0;
 	c[1] = a->v1;
@@ -63,7 +63,7 @@ v6fsum_cols(const AggAcc *a, int64 c[3])
 }
 
 static inline void
-v6fsum_set_cols(AggAcc *a, const int64 c[3])
+fsum_set_cols(AggAcc *a, const int64 c[3])
 {
 	a->v0 = (uint64) c[0];
 	a->v1 = c[1];
@@ -72,31 +72,31 @@ v6fsum_set_cols(AggAcc *a, const int64 c[3])
 
 /* the columns of a state anchored delta bins lower, as they are under the higher anchor */
 static inline void
-v6fsum_shift(int64 c[3], int delta)
+fsum_shift(int64 c[3], int delta)
 {
 	for (int k = 2; k >= 0; k--)
 		c[k] = k >= delta ? c[k - delta] : 0;
 }
 
 static inline void
-v6fsum_raise(AggAcc *a, int top)
+fsum_raise(AggAcc *a, int top)
 {
-	const int	cur = v6fsum_top(a);
+	const int	cur = fsum_top(a);
 
 	if (cur >= 0)
 	{
 		int64		c[3];
 
-		v6fsum_cols(a, c);
-		v6fsum_shift(c, top - cur);
-		v6fsum_set_cols(a, c);
+		fsum_cols(a, c);
+		fsum_shift(c, top - cur);
+		fsum_set_cols(a, c);
 	}
-	v6fsum_set_top(a, top);
+	fsum_set_top(a, top);
 }
 
 /* one finite number that is not zero: its sign, mantissa and the grid position of the mantissa's lowest bit */
 static inline void
-v6fsum_deposit(AggAcc *a, double x)
+fsum_deposit(AggAcc *a, double x)
 {
 	uint64		u;
 	uint64		m;
@@ -112,11 +112,11 @@ v6fsum_deposit(AggAcc *a, double x)
 	m = (u & ((UINT64CONST(1) << 52) - 1)) | (e != 0 ? UINT64CONST(1) << 52 : 0);
 	pos = e != 0 ? e - 1 : 0;
 	top = (pos + 52) / SIFT_AGG_FSUM_BITS;
-	if (top > v6fsum_top(a))
-		v6fsum_raise(a, top);
-	s = pos - SIFT_AGG_FSUM_BITS * (v6fsum_top(a) - 2);
+	if (top > fsum_top(a))
+		fsum_raise(a, top);
+	s = pos - SIFT_AGG_FSUM_BITS * (fsum_top(a) - 2);
 	t = s >= 0 ? (unsigned __int128) m << s : (-s < 64 ? (unsigned __int128) (m >> -s) : 0);
-	v6fsum_cols(a, c);
+	fsum_cols(a, c);
 	if ((u >> 63) != 0)
 	{
 		c[0] -= (int64) (t >> (2 * SIFT_AGG_FSUM_BITS));
@@ -129,61 +129,61 @@ v6fsum_deposit(AggAcc *a, double x)
 		c[1] += (int64) ((t >> SIFT_AGG_FSUM_BITS) & SIFT_AGG_FSUM_MASK);
 		c[2] += (int64) (t & SIFT_AGG_FSUM_MASK);
 	}
-	v6fsum_set_cols(a, c);
+	fsum_set_cols(a, c);
 }
 
 /* a float of any kind into the bins and flags; the caller counts the row */
 static inline void
-v6fsum_add(AggAcc *a, double x)
+fsum_add(AggAcc *a, double x)
 {
 	if (isnan(x))
 		a->n |= (int64) SIFT_AGG_FSUM_NAN << SIFT_AGG_FSUM_FLAG_SHIFT;
 	else if (isinf(x))
 		a->n |= (int64) (x > 0 ? SIFT_AGG_FSUM_PINF : SIFT_AGG_FSUM_NINF) << SIFT_AGG_FSUM_FLAG_SHIFT;
 	else if (x != 0)
-		v6fsum_deposit(a, x);
+		fsum_deposit(a, x);
 }
 
 /* a state of the same group folded into d: the sum of the columns under the higher anchor */
 static inline void
-v6fsum_combine(AggAcc *d, const AggAcc *s)
+fsum_combine(AggAcc *d, const AggAcc *s)
 {
-	const int	stop = v6fsum_top(s);
-	const int64 n = v6fsum_count(d) + v6fsum_count(s);
-	const uint64 flags = (uint64) (v6fsum_flags(d) | v6fsum_flags(s)) << SIFT_AGG_FSUM_FLAG_SHIFT;
+	const int	stop = fsum_top(s);
+	const int64 n = fsum_count(d) + fsum_count(s);
+	const uint64 flags = (uint64) (fsum_flags(d) | fsum_flags(s)) << SIFT_AGG_FSUM_FLAG_SHIFT;
 
 	if (stop >= 0)
 	{
 		int64		sc[3];
 		int64		dc[3];
 
-		if (stop > v6fsum_top(d))
-			v6fsum_raise(d, stop);
-		v6fsum_cols(s, sc);
-		v6fsum_shift(sc, v6fsum_top(d) - stop);
-		v6fsum_cols(d, dc);
+		if (stop > fsum_top(d))
+			fsum_raise(d, stop);
+		fsum_cols(s, sc);
+		fsum_shift(sc, fsum_top(d) - stop);
+		fsum_cols(d, dc);
 		for (int k = 0; k < 3; k++)
 			dc[k] += sc[k];
-		v6fsum_set_cols(d, dc);
+		fsum_set_cols(d, dc);
 	}
 	d->n = (int64) (((uint64) d->n & ~(SIFT_AGG_FSUM_COUNT_MASK | (UINT64CONST(7) << SIFT_AGG_FSUM_FLAG_SHIFT))) | (uint64) n | flags);
 }
 
 /* a plain double sum of count numbers (a device's partial result) as a state */
 static inline AggAcc
-v6fsum_of_double(double sum, int64 count)
+fsum_of_double(double sum, int64 count)
 {
 	AggAcc		a = {.n = count};
 
-	v6fsum_add(&a, sum);
+	fsum_add(&a, sum);
 	return a;
 }
 
 /* the sum as the double nearest to what the three bins hold */
 static inline double
-v6fsum_value(const AggAcc *a)
+fsum_value(const AggAcc *a)
 {
-	const unsigned flags = v6fsum_flags(a);
+	const unsigned flags = fsum_flags(a);
 	int64		c[3];
 	__int128	t;
 	double		sum;
@@ -192,11 +192,11 @@ v6fsum_value(const AggAcc *a)
 		return NAN;
 	if (flags != 0)
 		return (flags & SIFT_AGG_FSUM_PINF) ? INFINITY : -INFINITY;
-	if (v6fsum_top(a) < 0)
+	if (fsum_top(a) < 0)
 		return 0.0;
-	v6fsum_cols(a, c);
+	fsum_cols(a, c);
 	t = ((__int128) c[0] << (2 * SIFT_AGG_FSUM_BITS)) + ((__int128) c[1] << SIFT_AGG_FSUM_BITS) + c[2];
-	sum = ldexp((double) t, SIFT_AGG_FSUM_BITS * (v6fsum_top(a) - 2) - 1074);
+	sum = ldexp((double) t, SIFT_AGG_FSUM_BITS * (fsum_top(a) - 2) - 1074);
 	if (isinf(sum))
 		float_overflow_error();
 	return sum;

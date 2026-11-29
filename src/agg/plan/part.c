@@ -132,7 +132,7 @@ typedef struct LeafSources
 static LeafSources
 leaf_sources(PlannerInfo *root, RelOptInfo *leaf, const RelOptInfo *top)
 {
-	LeafSources ls = {.src = sift_v6_rel_sources_alloc(root, leaf, &ls.n)};
+	LeafSources ls = {.src = sift_agg_rel_sources_alloc(root, leaf, &ls.n)};
 	int			kept = 0;
 
 	for (int i = 0; i < ls.n; i++)
@@ -141,7 +141,7 @@ leaf_sources(PlannerInfo *root, RelOptInfo *leaf, const RelOptInfo *top)
 
 		if (s->is_table)
 			s->part_att = table_attnos(root, leaf, top);
-		else if (!sift_v6_index_usable(s->ix) || (s->ix = index_as_parent(root, leaf, top->relid, s->ix)) == NULL)
+		else if (!sift_agg_index_usable(s->ix) || (s->ix = index_as_parent(root, leaf, top->relid, s->ix)) == NULL)
 			continue;
 		ls.src[kept++] = *s;
 	}
@@ -200,7 +200,7 @@ part_compile(AggPlan *p, const void *arg)
 {
 	const PartStmt *stmt = arg;
 
-	return stmt->topk > 0 ? sift_v6_rows_compile(p, stmt->topk) : sift_v6_compile_on(p, stmt->extra, stmt->group_exprs);
+	return stmt->topk > 0 ? sift_agg_rows_compile(p, stmt->topk) : sift_agg_compile_on(p, stmt->extra, stmt->group_exprs);
 }
 
 /* The attribute of each partition for each attribute of the parent: the partitions number their columns as they were made, the plan names those of the parent */
@@ -233,12 +233,12 @@ typedef struct PartPlan
 static bool
 compile_source(const PartPlan *pp, const SiftAggRelSource *s, AggPlan *p)
 {
-	Relation	rel = sift_v6_source_open(s->reloid, s->is_table, AccessShareLock, NULL);
+	Relation	rel = sift_agg_source_open(s->reloid, s->is_table, AccessShareLock, NULL);
 	bool		ok;
 
 	*p = (AggPlan) {.root = pp->root,.rel = pp->parent,.out = pp->out,.pg_derive = pp->pg_derive,.batch_ok = true};
-	ok = sift_v6_plan_bind(p, s, rel) && pp->compile(p, pp->stmt) && (s->part_att == NULL || sift_v6_spec_renames(&p->spec));
-	sift_v6_source_close(rel, s->is_table, NoLock);
+	ok = sift_agg_plan_bind(p, s, rel) && pp->compile(p, pp->stmt) && (s->part_att == NULL || sift_agg_spec_renames(&p->spec));
+	sift_agg_source_close(rel, s->is_table, NoLock);
 	return ok;
 }
 
@@ -250,7 +250,7 @@ layout_of(const AggPlan *p)
 
 	spec.relid = InvalidOid;
 	spec.is_table = false;
-	return list_make2(sift_v6_spec_pack(&spec), p->scan_tlist);
+	return list_make2(sift_agg_spec_pack(&spec), p->scan_tlist);
 }
 
 /* The index has the keys and operator families of the template's: the source that most likely compiles alike */
@@ -345,7 +345,7 @@ compile_templates(PartPlan *pp, const LeafSources *ls, int n, AggPlan *first)
 }
 
 static bool
-sift_v6_compile_partitions(PlannerInfo *root, RelOptInfo *parent, RelOptInfo *out, SiftAggCompileFn compile, const void *stmt, List *leaves, AggPlan *first, SiftAggRelSource *like)
+sift_agg_compile_partitions(PlannerInfo *root, RelOptInfo *parent, RelOptInfo *out, SiftAggCompileFn compile, const void *stmt, List *leaves, AggPlan *first, SiftAggRelSource *like)
 {
 	PartPlan	pp = {root, parent, out, compile, stmt, leaves};
 	LeafSources *ls;
@@ -372,7 +372,7 @@ sift_v6_compile_partitions(PlannerInfo *root, RelOptInfo *parent, RelOptInfo *ou
 	}
 	if (like != NULL)
 		*like = *template;
-	sift_v6_part_prune_plan(root, parent, pp.leaves, &first->spec);
+	sift_agg_part_prune_plan(root, parent, pp.leaves, &first->spec);
 	return true;
 }
 
@@ -384,7 +384,7 @@ groups_end_with_partition(PlannerInfo *root, const RelOptInfo *parent, const Sif
 	bool		distinct = false;
 
 	for (int a = 0; a < s->naggs; a++)
-		distinct |= sift_v6_kind_distinct(s->agg[a].kind);
+		distinct |= sift_agg_kind_distinct(s->agg[a].kind);
 	if (!distinct || s->nsets > 0 || s->topk > 0 || s->ext != NULL)
 		return false;
 	foreach_node(AppendRelInfo, app, root->append_rel_list)
@@ -397,19 +397,19 @@ groups_end_with_partition(PlannerInfo *root, const RelOptInfo *parent, const Sif
 }
 
 void
-sift_agg_v6_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs)
+sift_agg_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs)
 {
 	const PartStmt stmt = {.extra = extra,.group_exprs = group_exprs};
 	AggPlan		first;
 
-	if (!sift_v6_compile_partitions(root, input_rel, output_rel, part_compile, &stmt, live_leaves(root, input_rel), &first, NULL))
+	if (!sift_agg_compile_partitions(root, input_rel, output_rel, part_compile, &stmt, live_leaves(root, input_rel), &first, NULL))
 		return;
 	first.spec.part_finish = groups_end_with_partition(root, input_rel, &first.spec, group_exprs);
-	sift_v6_add_group_path(&first, output_rel, group_exprs, sift_v6_having(extra));
+	sift_agg_add_group_path(&first, output_rel, group_exprs, sift_agg_having(extra));
 }
 
 bool
-sift_v6_partitioned_rel_ok(PlannerInfo *root, RelOptInfo *rel)
+sift_agg_partitioned_rel_ok(PlannerInfo *root, RelOptInfo *rel)
 {
 	const RangeTblEntry *rte = planner_rt_fetch(rel->relid, root);
 
@@ -418,34 +418,34 @@ sift_v6_partitioned_rel_ok(PlannerInfo *root, RelOptInfo *rel)
 }
 
 bool
-sift_v6_join_fact_ok(PlannerInfo *root, RelOptInfo *fact)
+sift_agg_join_fact_ok(PlannerInfo *root, RelOptInfo *fact)
 {
-	return sift_v6_plan_fact_ok(root, fact) || sift_v6_partitioned_rel_ok(root, fact);
+	return sift_agg_plan_fact_ok(root, fact) || sift_agg_partitioned_rel_ok(root, fact);
 }
 
 void
-sift_v6_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *out, SiftAggCompileFn compile, SiftAggAddFn add, const void *stmt)
+sift_agg_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *out, SiftAggCompileFn compile, SiftAggAddFn add, const void *stmt)
 {
 	SiftAggRelSource *src;
 	int			nsrc;
 
-	if (sift_v6_partitioned_rel_ok(root, fact))
+	if (sift_agg_partitioned_rel_ok(root, fact))
 	{
 		AggPlan		first;
 
-		if (sift_v6_compile_partitions(root, fact, out, compile, stmt, live_leaves(root, fact), &first, NULL))
+		if (sift_agg_compile_partitions(root, fact, out, compile, stmt, live_leaves(root, fact), &first, NULL))
 			add(&first, stmt);
 		return;
 	}
-	src = sift_v6_rel_sources_alloc(root, fact, &nsrc);
+	src = sift_agg_rel_sources_alloc(root, fact, &nsrc);
 	for (int i = 0; i < nsrc; i++)
 	{
 		AggPlan		p = {.root = root,.rel = fact,.out = out,.batch_ok = true};
-		Relation	rel = sift_v6_source_open(src[i].reloid, src[i].is_table, AccessShareLock, NULL);
+		Relation	rel = sift_agg_source_open(src[i].reloid, src[i].is_table, AccessShareLock, NULL);
 
-		if (sift_v6_plan_bind(&p, &src[i], rel) && compile(&p, stmt))
+		if (sift_agg_plan_bind(&p, &src[i], rel) && compile(&p, stmt))
 			add(&p, stmt);
-		sift_v6_source_close(rel, src[i].is_table, NoLock);
+		sift_agg_source_close(rel, src[i].is_table, NoLock);
 	}
 }
 
@@ -454,7 +454,7 @@ sift_v6_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *out, SiftAgg
  * each, and the rows of them all
  */
 void
-sift_v6_add_rows_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k)
+sift_agg_add_rows_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k)
 {
 	const PartStmt stmt = {.topk = k};
 	SiftAggRelSource like;
@@ -465,18 +465,18 @@ sift_v6_add_rows_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOp
 	double		tuples = 0,
 				share;
 
-	if (!sift_v6_compile_partitions(root, input_rel, output_rel, part_compile, &stmt, leaves, &first, &like))
+	if (!sift_agg_compile_partitions(root, input_rel, output_rel, part_compile, &stmt, leaves, &first, &like))
 		return;
-	sift_v6_source_scan_price(root, input_rel, &like, 0, &open, &scan);
+	sift_agg_source_scan_price(root, input_rel, &like, 0, &open, &scan);
 	/* PG17 reports the filtered row count as the parent tuple count. */
 	foreach_ptr(RelOptInfo, leaf, leaves)
 		tuples += leaf->tuples;
 	share = linitial_node(RelOptInfo, leaves)->tuples / Max(tuples, 1.0);
-	if (sift_v6_part_prune_at_start(&first.spec))
+	if (sift_agg_part_prune_at_start(&first.spec))
 	{
-		sift_v6_rows_add(&first, k, input_rel->rows * share, scan, NIL, 0, 0);
+		sift_agg_rows_add(&first, k, input_rel->rows * share, scan, NIL, 0, 0);
 		return;
 	}
 	scan = open + (scan - open) / Max(share, 1.0 / first.spec.nparts) + SIFT_OPEN_PART_OPS * cpu_operator_cost * (first.spec.nparts - 1);
-	sift_v6_rows_add(&first, k, input_rel->rows, scan, NIL, 0, 0);
+	sift_agg_rows_add(&first, k, input_rel->rows, scan, NIL, 0, 0);
 }

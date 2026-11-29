@@ -1,6 +1,6 @@
 /*
  * col/f2/store/ops_hybrid.c - SiftHybridOps of format major 2: the scan of the store a BM25 text scan joins (Sift Hybrid Scan names what it reads), the survey of the granules the structured quals
- * leave, and the fold of the rows of a scan into the groups of an aggregate (f2_v6_scan.c). A sift_table's store decides visibility and has no undecided rows or scores; an index's scan hands the
+ * leave, and the fold of the rows of a scan into the groups of an aggregate (col/f2/agg/scan.c). A sift_table's store decides visibility and has no undecided rows or scores; an index's scan hands the
  * rows over with the ones a leaf could not decide and the scores of the bridge.
  */
 #include "postgres.h"
@@ -43,7 +43,7 @@ hybrid_sink(void *arg, const SiftF2Batch *b)
 	pfree(any);
 }
 
-/* the columns the sink reads are folded by the fold of the aggregate, which takes the NaN of a numeric or refuses it for the aggregate that cannot (f2_v6_scan_fill.c) */
+/* the columns the sink reads are folded by the fold of the aggregate, which takes the NaN of a numeric or refuses it for the aggregate that cannot (col/f2/agg/scan_fill.c) */
 static bool *
 folded_leaves(const SiftHybridScan *s, const SiftF2Store *store)
 {
@@ -122,8 +122,8 @@ const SiftHybridOps sift_f2_hybrid_ops = {
 	.scan = hybrid_scan,
 	.survey = hybrid_survey,
 	.table_has_preds = hybrid_table_has_preds,
-	.fold_begin = sift_v6_fold_begin,
-	.fold_cols = sift_v6_fold_cols,
-	.fold_batch_scored = sift_v6_fold_batch_scored,
-	.fold_end = sift_v6_fold_end
+	.fold_begin = sift_agg_fold_begin,
+	.fold_cols = sift_agg_fold_cols,
+	.fold_batch_scored = sift_agg_fold_batch_scored,
+	.fold_end = sift_agg_fold_end
 };

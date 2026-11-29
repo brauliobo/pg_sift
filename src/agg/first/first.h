@@ -48,11 +48,11 @@ typedef struct SiftAggFirstStats
 typedef struct SiftAggFirst SiftAggFirst;
 
 /* budget: the bytes a pass holds before the groups it has not met go to files; tupdesc: of the rows offered and returned */
-extern SiftAggFirst *sift_v6_first_new(MemoryContext cx, TupleDesc tupdesc, const SiftAggFirstKeys *keys, uint64 budget);
-extern void sift_v6_first_offer(SiftAggFirst *f, TupleTableSlot *slot);
+extern SiftAggFirst *sift_agg_first_new(MemoryContext cx, TupleDesc tupdesc, const SiftAggFirstKeys *keys, uint64 budget);
+extern void sift_agg_first_offer(SiftAggFirst *f, TupleTableSlot *slot);
 /* The next group's first row into slot (of tupdesc, minimal tuples); false after the last. The first call ends the input */
-extern bool sift_v6_first_next(SiftAggFirst *f, TupleTableSlot *slot);
-extern const SiftAggFirstStats *sift_v6_first_stats(const SiftAggFirst *f);
-extern void sift_v6_first_free(SiftAggFirst *f);
+extern bool sift_agg_first_next(SiftAggFirst *f, TupleTableSlot *slot);
+extern const SiftAggFirstStats *sift_agg_first_stats(const SiftAggFirst *f);
+extern void sift_agg_first_free(SiftAggFirst *f);
 
 #endif							/* SIFT_AGG_FIRST_FIRST_H */

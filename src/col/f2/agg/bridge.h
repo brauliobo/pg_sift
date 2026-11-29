@@ -1,6 +1,6 @@
 /*
  * col/f2/agg/bridge.h - what the index of format major 2 gives the operators of Sift Aggregate (agg/vexpr.h): the format that owns an index, says what it holds and how it is sorted,
- * opens its batches (f2_v6_bridge.c), the Top-N tournament source (f2_v6_topn.c) and the statistics for the planner (f2_v6_card.c). All of it is bound once at load by sift_f2_v6_format_init() (f2_v6_format.c).
+ * opens its batches (col/f2/agg/bridge.c), the Top-N tournament source (col/f2/agg/topn.c) and the statistics for the planner (col/f2/agg/card.c). All of it is bound once at load by sift_f2_agg_format_init() (col/f2/agg/format.c).
  *
  * The functions below that take no server are the decisions the sources make about the order of a part: whether the leading key of a part reads in the order the query asks, or in the
  * reverse of it, and which granule of such a part is read first and which next. They are shared by the sources and by the standalone tests.
@@ -61,7 +61,7 @@ sift_f2_frontier_next(SiftF2OrderMatch m, uint32 g, uint32 ngranules, uint32 *ne
  * The integers the leading key column holds in the keys [lo, hi] of a partition or a part (their packed bounds in the manifest), whatever the direction of the column (flags: SIFT_KEY_*).
  * Both bounds must hold an integer there: a bound that is unbounded or NULL says nothing of the range, and then no row of the unit is a NULL, which is why the range is the whole of it.
  */
-extern bool sift_f2_v6_lead_range(const uint8 *lo, const uint8 *hi, unsigned flags, int64 *min, int64 *max);
+extern bool sift_f2_agg_lead_range(const uint8 *lo, const uint8 *hi, unsigned flags, int64 *min, int64 *max);
 
 /* The bound of a unit from the integers its bounds give the leading key (the range of the values that are not NULL); a unit whose NULLs are not told may hold them */
 static inline SiftTournBound
@@ -70,7 +70,7 @@ sift_f2_range_bound(int64 min, int64 max, bool has_null, bool all_null)
 	return (SiftTournBound) {.known = true,.has_null = has_null || all_null,.all_null = all_null,.min = min,.max = max};
 }
 
-/* ---- the statistics the planner gets (f2_v6_card.c folds them from the sections of the parts; the folds are plain arithmetic) ---- */
+/* ---- the statistics the planner gets (col/f2/agg/card.c folds them from the sections of the parts; the folds are plain arithmetic) ---- */
 
 typedef struct SiftF2ZoneFold
 {
@@ -212,7 +212,7 @@ sift_f2_zone_hist(const SiftCardZone *z, const uint32 *nrows, uint32 n, int64 gm
 }
 
 /* The batches of the input over a sift_col index (SiftStoreOps.open of an index): the partitions and parts the bounds of the quals leave, in the order of the keys when sorted */
-extern SiftAggSource *sift_f2_v6_index_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted);
+extern SiftAggSource *sift_f2_agg_index_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted);
 
 /*
  * The rows of granules judged as a source judges them (the Top-N source reads granules by its own order): the quals of the input and the heap. The leaves are those the input, its masks and
@@ -220,35 +220,35 @@ extern SiftAggSource *sift_f2_v6_index_open(EState *estate, const SiftAggInput *
  */
 typedef struct F2Src F2Eval;
 
-extern F2Eval *sift_f2_v6_eval_new(MemoryContext cx, F2AggCtx *c, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted);
-extern const int *sift_f2_v6_eval_leaves(const F2Eval *e, int *n);
-extern const SiftF2TimeWin *sift_f2_v6_eval_window(const F2Eval *e);
-extern int	sift_f2_v6_eval_nbounds(const F2Eval *e);
-extern int	sift_f2_v6_eval_bound_leaf(const F2Eval *e, int b);
-extern bool sift_f2_v6_ruled_out(const F2Eval *e, SiftZone *const *zones, uint32 g, uint32 nrows);
+extern F2Eval *sift_f2_agg_eval_new(MemoryContext cx, F2AggCtx *c, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted);
+extern const int *sift_f2_agg_eval_leaves(const F2Eval *e, int *n);
+extern const SiftF2TimeWin *sift_f2_agg_eval_window(const F2Eval *e);
+extern int	sift_f2_agg_eval_nbounds(const F2Eval *e);
+extern int	sift_f2_agg_eval_bound_leaf(const F2Eval *e, int b);
+extern bool sift_f2_agg_ruled_out(const F2Eval *e, SiftZone *const *zones, uint32 g, uint32 nrows);
 
 /* What the bounds of the quals on the leading key leave of the partitions and parts: the units no row of which can pass are not opened, and counted */
-extern bool sift_f2_v6_eval_entry_meets_keys(const F2Eval *e, const SiftPartitionEntry *ent);
-extern bool sift_f2_v6_eval_part_meets_keys(const F2Eval *e, const SiftPartDesc *d);
-extern SiftAggSkipStats *sift_f2_v6_eval_skips(F2Eval *e);
-extern uint32 sift_f2_v6_eval_rows(F2Eval *e, const F2AggGran *g, const uint64 *cand, uint64 *pass);
+extern bool sift_f2_agg_eval_entry_meets_keys(const F2Eval *e, const SiftPartitionEntry *ent);
+extern bool sift_f2_agg_eval_part_meets_keys(const F2Eval *e, const SiftPartDesc *d);
+extern SiftAggSkipStats *sift_f2_agg_eval_skips(F2Eval *e);
+extern uint32 sift_f2_agg_eval_rows(F2Eval *e, const F2AggGran *g, const uint64 *cand, uint64 *pass);
 
 /* The Top-N tournament source over the index (SiftAggTopNOpen of agg/topn/topn.h) */
-extern bool sift_f2_v6_topn_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst);
+extern bool sift_f2_agg_topn_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst);
 
-/* The statistics of the index or the sift_table folded when its parts were written, cached with the plan snapshot of the relation; NULL when it has none (f2_v6_card.c) */
-extern const SiftCardStatsView *sift_f2_v6_card_view(Oid relid, bool is_table);
+/* The statistics of the index or the sift_table folded when its parts were written, cached with the plan snapshot of the relation; NULL when it has none (col/f2/agg/card.c) */
+extern const SiftCardStatsView *sift_f2_agg_card_view(Oid relid, bool is_table);
 
 /*
  * The leaf of the index that holds the key path of a jsonb attribute (doc->>'key' read as a scalar of class cls); false when the index shredded no such leaf. For the operators that read
  * a key of a document apart from the document.
  */
-extern bool sift_f2_v6_resolve_path(Oid indexoid, int att, const char *path, SiftAggClass cls, int *leaf_out);
+extern bool sift_f2_agg_resolve_path(Oid indexoid, int att, const char *path, SiftAggClass cls, int *leaf_out);
 
 /*
  * The attributes atts[0 .. n-1] of the index against the order its parts keep (ascending, NULLs last: the sort the operators of Sift Aggregate ask for), as the number of leading attributes
  * that match, and for the leading key the direction and the place of its NULLs (want_desc, want_nulls_first) against the parts': a Top-N or a window may read a part backwards.
  */
-extern SiftF2OrderMatch sift_f2_v6_order_match(Oid indexoid, int att, bool want_desc, bool want_nulls_first);
+extern SiftF2OrderMatch sift_f2_agg_order_match(Oid indexoid, int att, bool want_desc, bool want_nulls_first);
 
 #endif							/* SIFT_COL_F2_AGG_BRIDGE_H */

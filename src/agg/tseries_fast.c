@@ -1,5 +1,5 @@
 /*
- * agg/tseries_fast.c - the batch kernels of v6_tseries_fast.h.
+ * agg/tseries_fast.c - the batch kernels of agg/tseries_fast.h.
  */
 #include "agg/tseries_fast.h"
 

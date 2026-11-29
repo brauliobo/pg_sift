@@ -119,7 +119,7 @@ typedef struct Ties
 static bool
 tie_sides(Ties *t, Node *inner, Node *outer, Oid inputcollid)
 {
-	const Var  *key = sift_v6_plain_var(inner);
+	const Var  *key = sift_agg_plain_var(inner);
 	Levels		r = levels_of(outer);
 	Lift		l = {t->map, true};
 	Node	   *probe;
@@ -127,8 +127,8 @@ tie_sides(Ties *t, Node *inner, Node *outer, Oid inputcollid)
 	if (key == NULL || key->varno != 1 || key->varattno <= 0 || !(r.up1 || r.up2) || r.local || r.deeper || (r.up2 && t->map == NULL) || contain_volatile_functions(outer))
 		return false;
 	probe = lift_columns(outer, &l);
-	if (sift_v6_plain_var(probe) != NULL)
-		probe = (Node *) sift_v6_plain_var(probe);
+	if (sift_agg_plain_var(probe) != NULL)
+		probe = (Node *) sift_agg_plain_var(probe);
 	t->keys = lappend(t->keys, copyObject((Var *) key));
 	t->probes = lappend(t->probes, probe);
 	t->colls = lappend_oid(t->colls, inputcollid);
@@ -211,7 +211,7 @@ one_row_table(const Query *q)
 		list_length(q->rtable) != 1 || list_length(q->jointree->fromlist) != 1 || q->jointree->quals == NULL || !IsA(linitial(q->jointree->fromlist), RangeTblRef))
 		return NULL;
 	rte = linitial_node(RangeTblEntry, q->rtable);
-	return sift_v6_rte_stored(rte) && rte->tablesample == NULL && !agg_query_rte_has_rls(q, rte) && !has_subclass(rte->relid) &&
+	return sift_agg_rte_stored(rte) && rte->tablesample == NULL && !agg_query_rte_has_rls(q, rte) && !has_subclass(rte->relid) &&
 		!contain_volatile_functions((Node *) q->targetList) && !contain_volatile_functions((Node *) q->jointree) &&
 		!agg_node_may_raise((Node *) q->targetList) && !agg_node_may_raise((Node *) q->jointree) ? rte : NULL;
 }
@@ -257,7 +257,7 @@ unique_key(const RangeTblEntry *rte, const Ties *t)
 
 	for (int k = 0; k < nkeys; k++)
 		atts[k] = IsA(list_nth(t->keys, k), Var) ? ((const Var *) list_nth(t->keys, k))->varattno : InvalidAttrNumber;
-	return atts[0] != InvalidAttrNumber && sift_v6_unique_key(rte->relid, nkeys, 0, atts, NULL);
+	return atts[0] != InvalidAttrNumber && sift_agg_unique_key(rte->relid, nkeys, 0, atts, NULL);
 }
 
 /* the column is read above the sub-select, or by a condition of its own relation (which the plan of the dimension applies to the rows of a key) */
@@ -368,7 +368,7 @@ total_order(const RangeTblEntry *rte, const Query *q, const Ties *t)
 			return false;
 		atts[nkeys + nord++] = v->varattno;
 	}
-	return sift_v6_unique_key(rte->relid, nkeys, nord, atts, NULL);
+	return sift_agg_unique_key(rte->relid, nkeys, nord, atts, NULL);
 }
 
 /*
@@ -695,7 +695,7 @@ dimension_rel(PlannerInfo *root, const RelOptInfo *lateral, Index relid, Planner
 }
 
 bool
-sift_v6_lateral_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftAggLateralDim *out)
+sift_agg_lateral_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftAggLateralDim *out)
 {
 	const RangeTblEntry *lrte = planner_rt_fetch(lateral->relid, home);
 	const RangeTblEntry *rte;
@@ -796,14 +796,14 @@ static Query *
 keyed_query(PlannerInfo *root, const RelOptInfo *lateral, const Query *sub, const RelOptInfo *fact, const Ties *t, List *cols)
 {
 	Query	   *q = makeNode(Query);
-	Query	   *s = sift_v6_key_cols_query(sub, fact->relid, cols);
+	Query	   *s = sift_agg_key_cols_query(sub, fact->relid, cols);
 	RangeTblRef *refs[2] = {makeNode(RangeTblRef), makeNode(RangeTblRef)};
 	int			k = 0;
 
 	q->commandType = CMD_SELECT;
 	q->querySource = QSRC_ORIGINAL;
 	q->canSetTag = true;
-	q->rtable = list_make2(sift_v6_subquery_rte(keys_query(root, fact, cols), "sift_keys", false), sift_v6_subquery_rte(s, "sift_probe", true));
+	q->rtable = list_make2(sift_agg_subquery_rte(keys_query(root, fact, cols), "sift_keys", false), sift_agg_subquery_rte(s, "sift_probe", true));
 	refs[0]->rtindex = 1;
 	refs[1]->rtindex = 2;
 	q->jointree = makeFromExpr(list_make2(refs[0], refs[1]), NULL);
@@ -816,7 +816,7 @@ keyed_query(PlannerInfo *root, const RelOptInfo *lateral, const Query *sub, cons
 			q->targetList = lappend(q->targetList, makeTargetEntry(e, list_length(q->targetList) + 1, te->resname, false));
 		}
 	foreach_ptr(Node, probe, t->probes)
-		q->targetList = lappend(q->targetList, makeTargetEntry((Expr *) sift_v6_key_cols((Node *) probe, fact->relid, cols), list_length(q->targetList) + 1, psprintf("sift_key%d", ++k), false));
+		q->targetList = lappend(q->targetList, makeTargetEntry((Expr *) sift_agg_key_cols((Node *) probe, fact->relid, cols), list_length(q->targetList) + 1, psprintf("sift_key%d", ++k), false));
 	return q;
 }
 
@@ -842,7 +842,7 @@ keyed_dim(PlannerInfo *root, RelOptInfo *lateral, Index relid, const RelOptInfo 
 
 	if (!sift_nestloop_allowed(lateral) || frte->rtekind != RTE_RELATION || (frte->inh && has_subclass(frte->relid)) || ranked_rows(lrte->subquery, &from, &to) || !split_ties(lrte->subquery, &t))
 		return NULL;
-	cols = sift_v6_fact_cols(lrte->subquery, fact->relid);
+	cols = sift_agg_fact_cols(lrte->subquery, fact->relid);
 	if (cols == NIL || t.gates != NIL || list_length(cols) != list_length(t.probes))
 		return NULL;
 	foreach_ptr(Node, probe, t.probes)
@@ -855,18 +855,18 @@ keyed_dim(PlannerInfo *root, RelOptInfo *lateral, Index relid, const RelOptInfo 
 	set_cheapest(fetch_upper_rel(sub, UPPERREL_FINAL, NULL));
 	path = fetch_upper_rel(sub, UPPERREL_FINAL, NULL)->cheapest_total_path;
 	loop = (const JoinPath *) (IsA(path, ProjectionPath) ? ((const ProjectionPath *) path)->subpath : path);
-	if (!IsA(loop, NestPath) || (run = sift_v6_probe_run_cost(loop->innerjoinpath)) < 0)
+	if (!IsA(loop, NestPath) || (run = sift_agg_probe_run_cost(loop->innerjoinpath)) < 0)
 		return NULL;
 	path = dimension_path(ld.rel, path);
-	path->rows = ld.rel->rows = sift_v6_fact_keys(root, fact, cols);
-	path->total_cost = sift_v6_dim_cost(loop->outerjoinpath) + path->rows * (run + cpu_tuple_cost);
+	path->rows = ld.rel->rows = sift_agg_fact_keys(root, fact, cols);
+	path->total_cost = sift_agg_dim_cost(loop->outerjoinpath) + path->rows * (run + cpu_tuple_cost);
 	ld.rel->pathlist = ld.rel->cheapest_parameterized_paths = list_make1(path);
 	ld.rel->cheapest_startup_path = ld.rel->cheapest_total_path = path;
 	return ld.rel;
 }
 
 /*
- * what the node pays to read the dimension of rel into its table, as the plans of a dimension are chosen (sift_v6_read_cost): a keyed one the keys of the fact rows read and a run of the
+ * what the node pays to read the dimension of rel into its table, as the plans of a dimension are chosen (sift_agg_read_cost): a keyed one the keys of the fact rows read and a run of the
  * sub-select for each, the other the plan of its query as the cache holds the pages it reads
  */
 static Cost
@@ -875,7 +875,7 @@ dim_load(const RelOptInfo *rel, bool keyed)
 	const Path *path = rel->cheapest_total_path;
 	const Path *sub = ((const SubqueryScanPath *) path)->subpath;
 
-	return (keyed ? path->total_cost : sift_v6_read_cost(sub) + path->total_cost - sub->total_cost) + rel->rows * cpu_operator_cost * 2.0;
+	return (keyed ? path->total_cost : sift_agg_read_cost(sub) + path->total_cost - sub->total_cost) + rel->rows * cpu_operator_cost * 2.0;
 }
 
 /* the probe of the first key where the outer row passes the gates, else NULL, which matches no row of the sub-select: a row that fails a gate has none, as the sub-select gives it no row */
@@ -897,13 +897,13 @@ gated_probe(const Node *probe, List *gates)
 }
 
 bool
-sift_v6_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftAggJoinShape *sh, int at)
+sift_agg_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftAggJoinShape *sh, int at)
 {
 	SiftAggJoinDim *d = &sh->dim[at];
 	SiftAggLateralDim ld;
 	RelOptInfo *keyed;
 
-	if (!sift_v6_lateral_dim(root, home, map, lateral, relid, &ld))
+	if (!sift_agg_lateral_dim(root, home, map, lateral, relid, &ld))
 		return false;
 	if (ld.gates != NIL)
 		ld.probe[0] = gated_probe(ld.probe[0], ld.gates);
@@ -913,16 +913,16 @@ sift_v6_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map,
 	d->lateral = true;
 	for (int k = 0; k < ld.nkeys; k++)
 	{
-		const int	role = sift_v6_join_expr_role(sh, ld.probe[k]);
+		const int	role = sift_agg_join_expr_role(sh, ld.probe[k]);
 
-		if (role == ROLE_NONE || role >= at || (!IsA(ld.probe[k], Var) && !sift_v6_pgexpr_plan_ok(NULL, (const Expr *) ld.probe[k])) || !sift_v6_join_add_key(d, ld.probe[k], ld.key[k], ld.coll[k]))
+		if (role == ROLE_NONE || role >= at || (!IsA(ld.probe[k], Var) && !sift_agg_pgexpr_plan_ok(NULL, (const Expr *) ld.probe[k])) || !sift_agg_join_add_key(d, ld.probe[k], ld.key[k], ld.coll[k]))
 			return false;
 	}
 	return true;
 }
 
 void
-sift_v6_lateral_adopt(PlannerInfo *root, const List *dim_paths)
+sift_agg_lateral_adopt(PlannerInfo *root, const List *dim_paths)
 {
 	foreach_ptr(Path, path, dim_paths)
 	{

@@ -69,7 +69,7 @@ exec_param_walker(Node *n, void *context)
 
 /* The path of the arm's statement that is its Sift Aggregate aggregate, under the projection of its final target */
 static Path *
-arm_v6_path(PlannerInfo *sub)
+arm_agg_path(PlannerInfo *sub)
 {
 	foreach_ptr(Path, p, fetch_upper_rel(sub, UPPERREL_FINAL, NULL)->pathlist)
 	{
@@ -77,7 +77,7 @@ arm_v6_path(PlannerInfo *sub)
 
 		while (IsA(q, ProjectionPath))
 			q = ((const ProjectionPath *) q)->subpath;
-		if (IsA(q, CustomPath) && ((const CustomPath *) q)->methods == sift_v6_group_path_methods() && p->param_info == NULL && !p->parallel_aware)
+		if (IsA(q, CustomPath) && ((const CustomPath *) q)->methods == sift_agg_group_methods() && p->param_info == NULL && !p->parallel_aware)
 			return p;
 	}
 	return NULL;
@@ -137,7 +137,7 @@ add_arm(TwoPlan *t, RelOptInfo *rel, List *vars)
 {
 	TwoArm	   *a = &t->arm[t->narms];
 	const Query *q;
-	Path	   *v6;
+	Path	   *path;
 	int			ids = 0;
 
 	if (t->narms == SIFT_AGG_FUSE_MAX_ARMS || rel->subroot == NULL || IS_DUMMY_REL(rel) || rel->lateral_relids != NULL)
@@ -148,7 +148,7 @@ add_arm(TwoPlan *t, RelOptInfo *rel, List *vars)
 	if (q->groupClause == NIL || q->groupingSets != NIL || q->distinctClause != NIL || q->sortClause != NIL || q->limitCount != NULL || q->limitOffset != NULL ||
 		q->hasWindowFuncs || q->hasTargetSRFs || q->setOperations != NULL)
 		return refused(t, psprintf("arm %d is not a plain aggregate (it has DISTINCT, ORDER BY, LIMIT, windows, grouping sets or no GROUP BY)", t->narms + 1));
-	if ((v6 = arm_v6_path(a->sub)) == NULL)
+	if ((path = arm_agg_path(a->sub)) == NULL)
 		return refused(t, psprintf("arm %d is not an aggregate of the scan", t->narms + 1));
 	t->candidate = true;
 	foreach_node(SortGroupClause, sgc, q->groupClause)
@@ -164,7 +164,7 @@ add_arm(TwoPlan *t, RelOptInfo *rel, List *vars)
 		return refused(t, psprintf("arm %d does not read the scan of arm 1: its tables or joins differ", t->narms + 1));
 	foreach_ptr(Var, v, vars)
 		a->cols = lappend(a->cols, get_tle_by_resno(q->targetList, v->varattno)->expr);
-	a->path = &create_subqueryscan_path(t->root, rel, v6, false, NIL, NULL)->path;
+	a->path = &create_subqueryscan_path(t->root, rel, path, false, NIL, NULL)->path;
 	a->path->pathtarget = cell_target(t->root, vars);
 	t->narms++;
 	return true;
@@ -256,7 +256,7 @@ input_col(TwoPlan *t, Expr *e)
 	e = (Expr *) sift_two_phvs((Node *) e, t);
 	const Oid	typid = getBaseType(exprType((Node *) e));
 
-	return (SiftAggCol) {.attno = input_of(t, e),.typid = typid,.scale = sift_v6_type_native(typid) ? 0 : SIFT_AGG_SCALE_DATUM,.collid = exprCollation((Node *) e)};
+	return (SiftAggCol) {.attno = input_of(t, e),.typid = typid,.scale = sift_agg_type_native(typid) ? 0 : SIFT_AGG_SCALE_DATUM,.collid = exprCollation((Node *) e)};
 }
 
 /* a key: grouped by its bytes (a text whose collation tells no two strings of other bytes equal) or by the values a datum key interns */
@@ -266,9 +266,9 @@ compile_key(TwoPlan *t, Expr *e, SiftAggCol *k)
 	if (!sift_two_cell_expr(t, (Node *) e))
 		return false;
 	*k = input_col(t, e);
-	if (sift_v6_col_class(k) == SAGG_C_DATUM)
+	if (sift_agg_col_class(k) == SAGG_C_DATUM)
 		return sift_genkey_supported(k->typid);
-	return !(sift_v6_class(k->typid) == SAGG_C_TEXT && !sift_text_bytes_equal(k->collid));
+	return !(sift_agg_class(k->typid) == SAGG_C_TEXT && !sift_text_bytes_equal(k->collid));
 }
 
 static bool
@@ -339,7 +339,7 @@ agg_input(const Aggref *a, SiftAggKind *kind)
 		return *kind == SAGG_COUNT_STAR ? NULL : arg;
 	if (*kind == SAGG_COUNT_STAR)
 		*kind = SAGG_COUNT;
-	return (Expr *) sift_v6_case_when((Node *) a->aggfilter, (Node *) arg);
+	return (Expr *) sift_agg_case_when((Node *) a->aggfilter, (Node *) arg);
 }
 
 static bool
@@ -350,7 +350,7 @@ compile_agg(TwoPlan *t, Aggref *a)
 	Expr	   *arg;
 
 	plain.aggfilter = NULL;
-	if (a->agglevelsup != 0 || !sift_v6_agg_kind(&plain, &g.kind) || g.kind == SAGG_ARG_MAX || g.kind == SAGG_ARG_MIN ||
+	if (a->agglevelsup != 0 || !sift_agg_agg_kind(&plain, &g.kind) || g.kind == SAGG_ARG_MAX || g.kind == SAGG_ARG_MIN ||
 		(g.kind != SAGG_COUNT_STAR && (list_length(a->args) != 1 || IsA(linitial_node(TargetEntry, a->args)->expr, RowExpr))))
 		return false;
 	if ((arg = agg_input(a, &g.kind)) != NULL)
@@ -360,9 +360,9 @@ compile_agg(TwoPlan *t, Aggref *a)
 		if (!sift_two_cell_expr(t, (Node *) arg))
 			return false;
 		g.arg = input_col(t, arg);
-		if (!sift_v6_type_native(g.arg.typid) || !sift_v6_kind_takes(g.kind, g.arg.typid))
+		if (!sift_agg_type_native(g.arg.typid) || !sift_agg_kind_takes(g.kind, g.arg.typid))
 			return false;
-		if (sift_v6_class(g.arg.typid) == SAGG_C_TEXT && !((g.kind == SAGG_MIN || g.kind == SAGG_MAX) ? sift_collate_is_c(coll) : sift_text_bytes_equal(coll)))
+		if (sift_agg_class(g.arg.typid) == SAGG_C_TEXT && !((g.kind == SAGG_MIN || g.kind == SAGG_MAX) ? sift_collate_is_c(coll) : sift_text_bytes_equal(coll)))
 			return false;
 	}
 	t->spec->agg[t->spec->naggs++] = g;
@@ -417,7 +417,7 @@ compile_aggs(TwoPlan *t, List *exprs)
 static bool
 compile_outer(TwoPlan *t, RelOptInfo *output_rel, List *having)
 {
-	t->group_exprs = sift_v6_group_exprs_of(t->root);
+	t->group_exprs = sift_agg_group_exprs_of(t->root);
 	return compile_keys(t) && compile_sets(t) && compile_aggs(t, list_concat_copy(output_rel->reltarget->exprs, having));
 }
 
@@ -490,9 +490,9 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 	cp->methods = &sift_agg_two_path_methods;
 	cp->custom_paths = arms;
 	t->spec->groups_est = (uint32) Min(groups, (double) INT_MAX);
-	cp->custom_private = list_make5(sift_v6_spec_pack(t->spec), t->scan_tlist, having, t->inputs, list_make3(sift_two_labels(t), sorted ? t->sort : NIL, spine_private(t)));
+	cp->custom_private = list_make5(sift_agg_spec_pack(t->spec), t->scan_tlist, having, t->inputs, list_make3(sift_two_labels(t), sorted ? t->sort : NIL, spine_private(t)));
 	sift_agg_arm_priced(TWO_ARM, cp->path.total_cost, normal);
-	sift_v6_force_price(&cp->path);
+	sift_agg_force_price(&cp->path);
 	add_path(output_rel, &cp->path);
 }
 
@@ -511,7 +511,7 @@ compile_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 }
 
 void
-sift_agg_v6_two_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
+sift_agg_two_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
 {
 	if (stage != UPPERREL_GROUP_AGG || !sift_enable_agg || !root->parse->hasAggs || IS_DUMMY_REL(input_rel))
 		return;
@@ -584,6 +584,6 @@ two_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist,
 	cs->custom_plans = custom_plans;
 	cs->custom_private = list_make5(linitial(best->custom_private), inputs, linitial(rest), lsecond(rest), spine);
 	cs->scan.plan.qual = lthird(best->custom_private);
-	cs->methods = &sift_agg_v6_two_plan_methods;
+	cs->methods = &sift_agg_two_plan_methods;
 	return &cs->scan.plan;
 }

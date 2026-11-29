@@ -1,5 +1,5 @@
 /*
- * agg/win/datebin.c - date_bin, the exact numeric average and SiftWinx (v6_datebin_win.h).
+ * agg/win/datebin.c - date_bin, the exact numeric average and SiftWinx (agg/win/datebin.h).
  */
 #include "agg/win/datebin.h"
 

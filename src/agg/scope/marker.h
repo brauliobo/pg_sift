@@ -29,15 +29,15 @@ typedef struct SiftAggMarker
 } SiftAggMarker;
 
 /* The marker of a clause of the relation taken into p->spec.marker (true: the scan decides the clause), or the reason it stays a filter; the reasons of the markers of the joins of the relation */
-extern bool sift_v6_marker_take(struct AggPlan *p, const RestrictInfo *ri);
-extern void sift_v6_marker_joins(struct AggPlan *p);
+extern bool sift_agg_marker_take(struct AggPlan *p, const RestrictInfo *ri);
+extern void sift_agg_marker_joins(struct AggPlan *p);
 
-extern List *sift_v6_marker_pack(const SiftAggMarker *m);
-extern SiftAggMarker *sift_v6_marker_unpack(const List *l);
+extern List *sift_agg_marker_pack(const SiftAggMarker *m);
+extern SiftAggMarker *sift_agg_marker_unpack(const List *l);
 
 /* The run: the members of the keys as a qual of spec->indexqual and the router of the scan (NULL: none) */
-extern void sift_v6_marker_begin(SiftAggSpec *spec, EState *estate, int eflags);
-extern const struct SiftScopeRouter *sift_v6_marker_router(const SiftAggSpec *spec);
-extern void sift_v6_marker_explain(const SiftAggMarker *m, Oid indexoid, ExplainState *es);
+extern void sift_agg_marker_begin(SiftAggSpec *spec, EState *estate, int eflags);
+extern const struct SiftScopeRouter *sift_agg_marker_router(const SiftAggSpec *spec);
+extern void sift_agg_marker_explain(const SiftAggMarker *m, Oid indexoid, ExplainState *es);
 
 #endif							/* SIFT_AGG_SCOPE_MARKER_H */

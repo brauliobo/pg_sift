@@ -43,7 +43,7 @@ typedef struct CubeAgg
 	SiftAggLinear lin;
 	int			nf;				/* the conjuncts of its FILTER (WHERE ..), tests of the histogram's dimension each group passes or not; 0: none */
 	SiftV1Pred *f;
-	bool		sketch;			/* sift.approx_count_distinct of the leaf: the sketch the unit keeps of it (sift_v6_agg_sketch) */
+	bool		sketch;			/* sift.approx_count_distinct of the leaf: the sketch the unit keeps of it (sift_agg_agg_sketch) */
 } CubeAgg;
 
 typedef struct SiftV1Cube
@@ -152,7 +152,7 @@ global_sketch(const SiftV1Cube *c, const SiftV1ReaderOps *rd, void *src, const S
 
 	if (!rd->unit_hll(src, unit, leaf, &blob))
 		return false;
-	sift_v6_sketch_acc(blob, c->ucx, out);
+	sift_agg_sketch_acc(blob, c->ucx, out);
 	return true;
 }
 
@@ -200,7 +200,7 @@ global_acc(const SiftV1Cube *c, const SiftV1ReaderOps *rd, void *src, const Sift
 static void
 merge(SiftV1Cube *c, SiftVec *const *keys, int n)
 {
-	sift_v6_group_merge_cells(c->group, keys, c->acc, (uint16) n);
+	sift_agg_group_merge_cells(c->group, keys, c->acc, (uint16) n);
 }
 
 /* The state of aggregate g over the groups of h that pass the tests of its dimension; false for an aggregate other than count(*) and COUNT(DISTINCT) of the dimension */
@@ -557,7 +557,7 @@ offer(void *arg, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
 {
 	SiftV1Cube *c = arg;
 	SiftSrcUnit live = *unit;
-	const bool	done = sift_v6_group_takes_cells(c->group) && (live.nrow = rd->unit_rows(src, unit)) >= 0 && fold_unit(c, rd, src, unit, &live);
+	const bool	done = sift_agg_group_takes_cells(c->group) && (live.nrow = rd->unit_rows(src, unit)) >= 0 && fold_unit(c, rd, src, unit, &live);
 
 	c->stats->grans_except_read += !done && keeps_except(c, rd, src, unit);
 	return done;
@@ -621,7 +621,7 @@ bind_aggs(SiftV1Cube *c, Relation host, const SiftSrcLayout *lay, const bool *sk
 	{
 		const SiftAggCall *a = &c->spec->agg[j];
 		const SiftSrcLeaf *l = a->kind == SAGG_COUNT_STAR ? NULL : sift_v1_att_leaf(lay, a->arg.attno);
-		const SiftAggClass cls = sift_v6_class(a->arg.typid);
+		const SiftAggClass cls = sift_agg_class(a->arg.typid);
 		CubeAgg    *g = &c->agg[j];
 
 		*g = (CubeAgg) {.a = a,.leaf = l == NULL ? -1 : l->id,.is_float = cls == SAGG_C_F64,.slot = -1,.sketch = a->kind == SAGG_GEN_PG};
@@ -631,7 +631,7 @@ bind_aggs(SiftV1Cube *c, Relation host, const SiftSrcLayout *lay, const bool *sk
 				return false;
 			continue;
 		}
-		g->linear = sift_v6_agg_linear(c->spec, a, &g->lin);
+		g->linear = sift_agg_agg_linear(c->spec, a, &g->lin);
 		if (a->fclause > 0 && !bind_filter(c, host, lay, g))
 			return false;
 		if (a->kind != SAGG_COUNT_STAR && (!leaf_measure(l, a) || (cls == SAGG_C_F64) != (l->vtype == SCV_F64) || (cls == SAGG_C_TEXT && l->vtype != SCV_CODE)))
@@ -669,15 +669,15 @@ bind_aggs(SiftV1Cube *c, Relation host, const SiftSrcLayout *lay, const bool *sk
 static bool
 bind_keys(SiftV1Cube *c, const SiftSrcLayout *lay, MemoryContext cx)
 {
-	if (c->nkeys == 1 && !sift_v6_key_cubeable(c->spec, 0))
+	if (c->nkeys == 1 && !sift_agg_key_cubeable(c->spec, 0))
 		return (c->cal_key = sift_v1_cal_key_open(cx, c->spec, lay, &c->key_leaf[0])) != NULL;
 	for (int i = 0; i < c->nkeys; i++)
 	{
 		const SiftAggCol *k = &c->spec->key[i];
 		const SiftSrcLeaf *l = sift_v1_att_leaf(lay, k->attno);
 
-		c->key_text[i] = sift_v6_class(k->typid) == SAGG_C_TEXT;
-		if (!sift_v6_key_cubeable(c->spec, i) || !sift_v1_leaf_plain(l) || sift_v6_class(k->typid) == SAGG_C_BOOL ||
+		c->key_text[i] = sift_agg_class(k->typid) == SAGG_C_TEXT;
+		if (!sift_agg_key_cubeable(c->spec, i) || !sift_v1_leaf_plain(l) || sift_agg_class(k->typid) == SAGG_C_BOOL ||
 			(c->key_text[i] ? l->vtype != SCV_CODE : (l->vtype != SCV_I32 && l->vtype != SCV_I64)))
 			return false;
 		c->key_leaf[i] = l->id;
@@ -770,7 +770,7 @@ sift_v1_cube_begin(const SiftSrcFoldArgs *a, const SiftV1Scan *scan, MemoryConte
 	SiftSrcPreagg pa = {0};
 	SiftV1Cube *c;
 
-	if (a->emit != NULL || a->star != NULL || a->gate != NULL || a->stats == NULL || a->spec->nkeys > CUBE_KEYS || !sift_v6_spec_cube_aggs(a->spec, true) ||
+	if (a->emit != NULL || a->star != NULL || a->gate != NULL || a->stats == NULL || a->spec->nkeys > CUBE_KEYS || !sift_agg_spec_cube_aggs(a->spec, true) ||
 		(scan != NULL && (scan->keep != NULL || scan->bridge != NULL || scan->ntypes > 0 || scan->tid_range)))
 		return NULL;
 	rd = sift_v1_reader_of(a->host->rd_index == NULL);
@@ -820,7 +820,7 @@ sift_v1_cube_fold_seg(SiftV1UnitSink *sink, const SiftSrcHist *h)
 {
 	SiftV1Cube *c = sink->arg;
 
-	if (!sift_v6_group_takes_cells(c->group))
+	if (!sift_agg_group_takes_cells(c->group))
 		return false;
 	c->by_group = c->npred > 0;
 	return fold_groups(c, h);

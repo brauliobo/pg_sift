@@ -48,7 +48,7 @@ offer(void *arg, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
 	MemoryContext old;
 	AggAcc		acc = {0};
 
-	if (seg == NULL || list_member_ptr(d->read, seg) || !sift_v6_group_takes_cells(d->group))
+	if (seg == NULL || list_member_ptr(d->read, seg) || !sift_agg_group_takes_cells(d->group))
 		return pass_on(d, rd, src, unit);
 	if (!list_member_ptr(d->counted, seg))
 	{
@@ -64,7 +64,7 @@ offer(void *arg, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
 		if (!ok)
 			return pass_on(d, rd, src, unit);
 		acc.n = (int64) rows;
-		sift_v6_group_merge_cells(d->group, NULL, &acc, 1);
+		sift_agg_group_merge_cells(d->group, NULL, &acc, 1);
 	}
 	d->stats->grans_preagg++;
 	return true;
@@ -184,7 +184,7 @@ sift_v1_count_only(const SiftSrcFoldArgs *a, const SiftV1Scan *scan)
 {
 	const SiftAggSpec *spec = a->spec;
 
-	return a->host->rd_index != NULL && a->emit == NULL && a->star == NULL && a->gate == NULL && a->stats != NULL && sift_v6_spec_cubeable(spec, false) && spec->nkeys == 0 &&
+	return a->host->rd_index != NULL && a->emit == NULL && a->star == NULL && a->gate == NULL && a->stats != NULL && sift_agg_spec_cubeable(spec, false) && spec->nkeys == 0 &&
 		spec->naggs == 1 && spec->agg[0].kind == SAGG_COUNT_STAR && spec->agg[0].fclause == 0 &&
 		(scan == NULL || (scan->keep == NULL && scan->bridge == NULL && scan->ntypes == 0 && !scan->tid_range));
 }

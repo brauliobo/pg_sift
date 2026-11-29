@@ -19,16 +19,16 @@
 
 #define OUTL(t, ...)	do { appendStringInfo(&(t)->out, __VA_ARGS__); appendStringInfoChar(&(t)->out, '\n'); } while (0)
 
-extern void scope_v6_scenario_spill(TCheck *t);
-extern void scope_v6_scenario_evict(TCheck *t);
-extern void scope_v6_scenario_delta(TCheck *t);
+extern void scope_scenario_spill(TCheck *t);
+extern void scope_scenario_evict(TCheck *t);
+extern void scope_scenario_delta(TCheck *t);
 
 /* ---------------------------------------------------------------------------
  * spill: a small budget evicts the largest open node and spills the month cubes of level 2
  * ------------------------------------------------------------------------- */
 
 void
-scope_v6_scenario_spill(TCheck *t)
+scope_scenario_spill(TCheck *t)
 {
 	TWorld		w;
 	TWorldSpec	sp = {.nmembers = 300, .maxrows = 60, .long_pct = 10, .granule_rows = 32, .nparts = 2, .months = 36, .nkeys = 48, .keys_per_member = 3};
@@ -144,7 +144,7 @@ cancelled_build(TWorld *w, SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 }
 
 void
-scope_v6_scenario_evict(TCheck *t)
+scope_scenario_evict(TCheck *t)
 {
 	TWorld		w;
 	TWorldSpec	sp = {.nmembers = 600, .maxrows = 40, .long_pct = 10, .granule_rows = 32, .nparts = 2, .months = 24, .nkeys = 200, .keys_per_member = 3};
@@ -324,7 +324,7 @@ check_group_cancellation(TCheck *t, bool *group_marked, bool *exact_quiet)
 }
 
 void
-scope_v6_scenario_delta(TCheck *t)
+scope_scenario_delta(TCheck *t)
 {
 	TWorld		w;
 	TWorldSpec	sp = {.nmembers = 200, .maxrows = 200, .long_pct = 10, .granule_rows = 128, .nparts = 3, .months = 8, .nkeys = 5, .keys_per_member = 2, .rich = true};

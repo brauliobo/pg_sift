@@ -1,5 +1,5 @@
 /*
- * agg/vec.h - the physical column types and the 2048-row batch of the v6 aggregation engine.
+ * agg/vec.h - the physical column types and the 2048-row batch of the aggregation engine.
  *
  * A column chunk decodes to a native array of one SiftVecType; a row set is a bitmap of uint64 words (bit i of word i / 64 =
  * row i, the bits >= len zero); validity is a bitmap too (bit set = not NULL), never a byte per row. The numeric (p, s) of a

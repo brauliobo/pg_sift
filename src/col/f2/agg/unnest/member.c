@@ -40,7 +40,7 @@ sift_f2_unnest_member_col(UnRun *u, const UnLeaves *r, const SiftAggCol *c)
 	const bool	length = r->schema->cols[c->jleaf - 1].kind == SIFT_COLK_GROUP;
 	const int	map = !length && r->schema->cols[c->jleaf - 1].parent >= 0 ? 1 + map_of(u, r, c->jleaf - 1) : 0;
 	const int	leaf = map > 0 ? u->map[map - 1].group : c->jleaf - 1;
-	List	   *path = sift_v6_member_path(u->spec, c->jmember);
+	List	   *path = sift_agg_member_path(u->spec, c->jmember);
 	const char *key = length ? "" : strVal(llast(path));
 
 	for (int i = 0; i < u->ncols; i++)
@@ -49,7 +49,7 @@ sift_f2_unnest_member_col(UnRun *u, const UnLeaves *r, const SiftAggCol *c)
 	if (u->ncols == SIFT_F2_PULL_MAX_COLS)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the aggregate scan of an unnest reads at most %d columns of the table", SIFT_F2_PULL_MAX_COLS),
 						errhint("Aggregate fewer columns of the table that is unnested.")));
-	u->cols[u->ncols] = (UnCol) {.leaf = leaf,.cls = sift_v6_class(c->typid),.json = true,.typid = c->typid,.read = true,.jsonb_cast = c->jsonb_cast,
+	u->cols[u->ncols] = (UnCol) {.leaf = leaf,.cls = sift_agg_class(c->typid),.json = true,.typid = c->typid,.read = true,.jsonb_cast = c->jsonb_cast,
 		.heap_att = heap_attno(u, c->attno),.key = key,.keylen = strlen(key),.member = true,.map = map,.path = path,.length = length};
 	return u->ncols++;
 }
@@ -62,10 +62,10 @@ put(UnRun *u, int i, uint32 r, bool number, double f, const char *pay, uint32 le
 	SiftAggJsonValue val = {.value = Float8GetDatum(f)};
 	SiftAggJsonExc res = SAGG_JX_VALUE;
 
-	if (number && c->typid != FLOAT8OID && sift_v6_json_float_int(c->typid, f, &val.value) != SAGG_JX_VALUE)
+	if (number && c->typid != FLOAT8OID && sift_agg_json_float_int(c->typid, f, &val.value) != SAGG_JX_VALUE)
 		return false;
 	if (!number)
-		res = sift_v6_json_exception_read(c->typid, c->jsonb_cast, pay, len, u->bcx, &val);
+		res = sift_agg_json_exception_read(c->typid, c->jsonb_cast, pay, len, u->bcx, &val);
 	if (res == SAGG_JX_RAISES)
 		return false;
 	if (res != SAGG_JX_VALUE)
@@ -73,7 +73,7 @@ put(UnRun *u, int i, uint32 r, bool number, double f, const char *pay, uint32 le
 	if (c->typid == FLOAT8OID)
 		((double *) u->jdata[i])[r] = DatumGetFloat8(val.value);
 	else
-		((int64 *) u->jdata[i])[r] = sift_v6_json_int(c->typid, val.value);
+		((int64 *) u->jdata[i])[r] = sift_agg_json_int(c->typid, val.value);
 	u->jvalid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
 	return true;
 }
@@ -84,7 +84,7 @@ put_length(UnRun *u, int i, uint32 r, const char *pay, uint32 len)
 {
 	int64		n;
 
-	if (!sift_v6_json_array_length(pay, len, u->bcx, &n))
+	if (!sift_agg_json_array_length(pay, len, u->bcx, &n))
 		return false;
 	((int64 *) u->jdata[i])[r] = n;
 	u->jvalid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
@@ -110,12 +110,12 @@ slot_member(UnRun *u, int i, uint32 r, bool raise)
 	uint32		len;
 	bool		ok = true;
 
-	if (!isnull && sift_v6_json_payload_member((const char *) DatumGetJsonbP(doc), VARSIZE(DatumGetJsonbP(doc)), c->path, u->bcx, &pay, &len))
+	if (!isnull && sift_agg_json_payload_member((const char *) DatumGetJsonbP(doc), VARSIZE(DatumGetJsonbP(doc)), c->path, u->bcx, &pay, &len))
 		ok = c->length ? put_length(u, i, r, pay, len) : put(u, i, r, false, 0, pay, len);
 	if (!ok && raise && c->length)
-		sift_v6_json_array_length_raise(pay, len, u->bcx);
+		sift_agg_json_array_length_raise(pay, len, u->bcx);
 	if (!ok && raise)
-		sift_v6_json_exception_raise(c->typid, c->jsonb_cast, pay, len, u->bcx);
+		sift_agg_json_exception_raise(c->typid, c->jsonb_cast, pay, len, u->bcx);
 	MemoryContextSwitchTo(old);
 	return ok;
 }
@@ -124,7 +124,7 @@ slot_member(UnRun *u, int i, uint32 r, bool raise)
 static void
 heap_member(UnRun *u, int i, uint64 tid, uint32 r)
 {
-	const bool	found = sift_v6_vet_fetch(&u->vet, tid);
+	const bool	found = sift_agg_vet_fetch(&u->vet, tid);
 
 	SIFT_INVARIANT(found, "a row the aggregate scan keeps is there when its map is read");
 	if (!slot_member(u, i, r, false))
@@ -137,7 +137,7 @@ number_member(UnRun *u, int i, uint64 tid, uint32 r, double f)
 {
 	Datum		ignored;
 
-	if (u->cols[i].typid != FLOAT8OID && sift_v6_json_float_int(u->cols[i].typid, f, &ignored) == SAGG_JX_INEXACT)
+	if (u->cols[i].typid != FLOAT8OID && sift_agg_json_float_int(u->cols[i].typid, f, &ignored) == SAGG_JX_INEXACT)
 		heap_member(u, i, tid, r);
 	else if (!put(u, i, r, true, f, NULL, 0))
 		raised(u, r);

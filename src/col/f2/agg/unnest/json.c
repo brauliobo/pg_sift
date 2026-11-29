@@ -26,7 +26,7 @@ static SiftAggJsonExc
 json_read(UnRun *u, int i, uint16 r, SiftAggJsonValue *val, const char **payload, uint32 *len)
 {
 	*payload = sift_f2_pull_payload(u->pull, u->pcol[i], r, len);
-	return *payload == NULL || json_held(u, i) ? SAGG_JX_NULL : sift_v6_json_exception_read(json_type(u, i), false, *payload, *len, u->bcx, val);
+	return *payload == NULL || json_held(u, i) ? SAGG_JX_NULL : sift_agg_json_exception_read(json_type(u, i), false, *payload, *len, u->bcx, val);
 }
 
 void
@@ -61,7 +61,7 @@ sift_f2_unnest_json_column(UnRun *u, int i, const SiftF2ExtBatch *b, const SiftB
 			else if (u->cols[i].cls == SAGG_C_TEXT)
 				((SiftStrView *) u->jdata[i])[r] = sift_vstr_make(val.text, val.tlen);
 			else
-				((int64 *) u->jdata[i])[r] = sift_v6_json_int(json_type(u, i), val.value);
+				((int64 *) u->jdata[i])[r] = sift_agg_json_int(json_type(u, i), val.value);
 			u->jvalid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
 		}
 	u->fv[i].data = u->jdata[i];
@@ -80,6 +80,6 @@ sift_f2_unnest_json_raise(UnRun *u, uint32 r)
 
 		if (u->cols[i].json && u->cols[i].read && !u->cols[i].member && u->cols[i].mask == 0 && !((u->jvalid[i][r >> 6] >> (r & 63)) & 1) &&
 			json_read(u, i, (uint16) r, &val, &payload, &len) == SAGG_JX_RAISES)
-			sift_v6_json_exception_raise(json_type(u, i), false, payload, len, u->bcx);
+			sift_agg_json_exception_raise(json_type(u, i), false, payload, len, u->bcx);
 	}
 }

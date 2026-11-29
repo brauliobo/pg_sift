@@ -14,17 +14,17 @@
 
 /* e over the columns of the pairs of p->xseed, which gets those it lacks; NULL when a Var of e is none of them, or e holds what the evaluator of the pipe cannot run (a sub-plan, a placeholder
  * that is not its expression) */
-extern Node *sift_v6_pair_expr(AggPlan *p, Node *e);
+extern Node *sift_agg_pair_expr(AggPlan *p, Node *e);
 
 /* The placeholder is its expression in every row: a strict expression of columns of the relations it is evaluated at, all NULL in a row an outer join nulls it in (PostgreSQL wraps the
  * outputs of a sub-select pulled up under grouping sets so) */
-extern bool sift_v6_placeholder_is_expr(PlannerInfo *root, PlaceHolderVar *phv);
+extern bool sift_agg_placeholder_is_expr(PlannerInfo *root, PlaceHolderVar *phv);
 /* A placeholder other than a strict expression in a condition of the join of base: the keys and conditions of the pairs read columns */
-extern bool sift_v6_join_placeholder_in_quals(PlannerInfo *root, Relids base);
+extern bool sift_agg_join_placeholder_in_quals(PlannerInfo *root, Relids base);
 /* The conditions of the join of sh the pairs run (its residual quals, the CASE of each split over the flags of its tests, the ON clause of each dimension) into p->xseed; false when one
  * reads what the pairs do not carry */
-extern bool sift_v6_join_seed_resid(AggPlan *p, const SiftAggJoinShape *sh);
+extern bool sift_agg_join_seed_resid(AggPlan *p, const SiftAggJoinShape *sh);
 /* The Ext of p for the join of sh (seed.c): the unnest of the join, or the tests of the elements of the arrays of its rows, and its dimensions; false when a key is not one the pipe probes */
-extern bool sift_v6_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraData *extra);
+extern bool sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraData *extra);
 
 #endif							/* SIFT_AGG_JOIN_PAIRS_H */

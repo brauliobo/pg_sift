@@ -109,7 +109,7 @@ arg_type_ok(SiftWinFuncKind kind, Oid typid)
 }
 
 bool
-sift_v6_win_order_free(const SiftWindowSpec *w)
+sift_agg_win_order_free(const SiftWindowSpec *w)
 {
 	for (int f = 0; f < w->n_funcs; f++)
 		if (!(w->funcs[f].kind >= SWIN_COUNT_STAR && w->funcs[f].range_frame) && w->funcs[f].kind != SWIN_RANK && w->funcs[f].kind != SWIN_DENSE_RANK)
@@ -118,7 +118,7 @@ sift_v6_win_order_free(const SiftWindowSpec *w)
 }
 
 bool
-sift_v6_win_func_spec(SiftAggInput *in, const WindowFunc *wf, bool range, SiftAggWindowSpec *s, int f)
+sift_agg_win_func_spec(SiftAggInput *in, const WindowFunc *wf, bool range, SiftAggWindowSpec *s, int f)
 {
 	SiftWinFuncSpec *fs = &s->win.funcs[f];
 	const int	nargs = list_length(wf->args);
@@ -137,7 +137,7 @@ sift_v6_win_func_spec(SiftAggInput *in, const WindowFunc *wf, bool range, SiftAg
 		const Node *a = linitial(wf->args);
 		int			slot;
 
-		if (!IsA(a, Var) || (slot = sift_v6_input_add_var(in, (Var *) a)) < 0 || !is_arg_type(&in->col[slot]))
+		if (!IsA(a, Var) || (slot = sift_agg_input_add_var(in, (Var *) a)) < 0 || !is_arg_type(&in->col[slot]))
 			return false;
 		s->arg_slot[f] = slot;
 		s->arg_typid[f] = in->col[slot].typid;

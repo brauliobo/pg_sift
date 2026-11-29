@@ -184,7 +184,7 @@ join_sources_of(PlannerInfo *root)
 	join_sources->root = root;
 	join_sources->gone = (MemoryContextCallback) {.func = join_sources_gone,.arg = join_sources};
 	MemoryContextRegisterResetCallback(root->planner_cxt, &join_sources->gone);
-	join_sources->aggregate = sift_v6_rels_have_index(root, root->all_baserels);
+	join_sources->aggregate = sift_agg_rels_have_index(root, root->all_baserels);
 	for (int i = 1; i < root->simple_rel_array_size; i++)
 	{
 		RelOptInfo *rel = root->simple_rel_array[i];
@@ -276,11 +276,11 @@ sift_set_join_pathlist(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outer
 	if (prev_join_hook)
 		prev_join_hook(root, joinrel, outerrel, innerrel, jointype, extra);
 	sources = join_sources_of(root);
-	if (sources->aggregate && sift_v6_rels_have_index(root, joinrel->relids))
+	if (sources->aggregate && sift_agg_rels_have_index(root, joinrel->relids))
 	{
-		sift_agg_v6_join_paths(root, joinrel, outerrel, innerrel, jointype, extra);
-		sift_agg_v6_asof_paths(root, joinrel, outerrel, innerrel, jointype, extra);
-		sift_agg_v6_semi_paths(root, joinrel, outerrel, innerrel, jointype, extra);
+		sift_agg_join_paths(root, joinrel, outerrel, innerrel, jointype, extra);
+		sift_agg_asof_paths(root, joinrel, outerrel, innerrel, jointype, extra);
+		sift_agg_semi_paths(root, joinrel, outerrel, innerrel, jointype, extra);
 	}
 	if (sources->scored != NIL && !holds_all_rels(root, joinrel))
 		carry_join_scores(root, joinrel, sources->scored);
@@ -427,10 +427,10 @@ sift_set_rel_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEnt
 
 	if (prev_pathlist_hook)
 		prev_pathlist_hook(root, rel, rti, rte);
-	if (rte->rtekind == RTE_RELATION && sift_v6_rels_have_index(root, rel->relids))
-		sift_agg_v6_rel_paths(root, rel, rti, rte);
+	if (rte->rtekind == RTE_RELATION && sift_agg_rels_have_index(root, rel->relids))
+		sift_agg_rel_paths(root, rel, rti, rte);
 	else if (rte->rtekind == RTE_SUBQUERY)
-		sift_v6_subquery_ordered(root, rel, rti);
+		sift_agg_subquery_ordered(root, rel, rti);
 	if (!scannable(root, rel, rte))
 		return;
 	/* a relation the planner proved empty is left out of root->total_table_pages, which the page costs of a scan divide by */
@@ -561,12 +561,12 @@ sift_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_r
 	if (sift_query_touches_sift(root))
 	{
 		count_upper_paths(root, stage, input_rel, output_rel);
-		sift_agg_v6_upper_paths(root, stage, input_rel, output_rel, extra);
-		sift_agg_v6_live_upper_paths(root, stage, input_rel, output_rel, extra);
+		sift_agg_upper_paths(root, stage, input_rel, output_rel, extra);
+		sift_agg_live_upper_paths(root, stage, input_rel, output_rel, extra);
 	}
 	else if (stage == UPPERREL_GROUP_AGG && input_rel->reloptkind == RELOPT_BASEREL && planner_rt_fetch(input_rel->relid, root)->rtekind == RTE_RELATION)
 		sift_agg_refuse("single", AGG_REFUSE_NO_SOURCE, NULL, 0, -1);
-	sift_agg_v6_live_outer_paths(root, stage, input_rel, output_rel, extra);
+	sift_agg_live_outer_paths(root, stage, input_rel, output_rel, extra);
 	/* the aggregates read the scores out of the scan/join target, which holds only the Vars they use */
 	if (stage == UPPERREL_GROUP_AGG && input_rel->reloptkind == RELOPT_JOINREL)
 		carry_join_scores(root, input_rel, join_sources_of(root)->scored);
@@ -687,12 +687,12 @@ sift_planner_init(void)
 	RegisterCustomScanMethods(&sift_scan_plan_methods);
 	RegisterCustomScanMethods(&sift_count_plan_methods);
 	RegisterCustomScanMethods(&sift_fallback_plan_methods);
-	RegisterCustomScanMethods(&sift_agg_v6_plan_methods);
-	RegisterCustomScanMethods(&sift_agg_v6_ordered_plan_methods);
-	RegisterCustomScanMethods(&sift_agg_v6_join_plan_methods);
-	RegisterCustomScanMethods(&sift_agg_v6_asof_plan_methods);
-	RegisterCustomScanMethods(&sift_agg_v6_push_plan_methods);
-	sift_agg_v6_live_register();
+	RegisterCustomScanMethods(&sift_agg_plan_methods);
+	RegisterCustomScanMethods(&sift_agg_ordered_plan_methods);
+	RegisterCustomScanMethods(&sift_agg_join_plan_methods);
+	RegisterCustomScanMethods(&sift_agg_asof_plan_methods);
+	RegisterCustomScanMethods(&sift_agg_push_plan_methods);
+	sift_agg_live_register();
 	prev_pathlist_hook = set_rel_pathlist_hook;
 	set_rel_pathlist_hook = sift_set_rel_pathlist;
 	prev_join_hook = set_join_pathlist_hook;

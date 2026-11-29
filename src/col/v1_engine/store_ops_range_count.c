@@ -72,7 +72,7 @@ seg_counted(RangeCount *c, const SiftV1ReaderOps *rd, void *src, const SiftSrcUn
 	if (s->counted)
 	{
 		acc.n = (int64) rows;
-		sift_v6_group_merge_cells(c->group, NULL, &acc, 1);
+		sift_agg_group_merge_cells(c->group, NULL, &acc, 1);
 	}
 	return s;
 }
@@ -84,7 +84,7 @@ offer(void *arg, const SiftV1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
 	const void *seg = unit->nsu == 0 ? rd->unit_seg(src, unit) : NULL;
 	SegCount   *s = seg != NULL ? seg_count(c, seg) : NULL;
 
-	if (seg == NULL || (s == NULL && !sift_v6_group_takes_cells(c->group)))
+	if (seg == NULL || (s == NULL && !sift_agg_group_takes_cells(c->group)))
 		return pass_on(c, rd, src, unit);
 	if (s == NULL)
 		s = seg_counted(c, rd, src, unit, seg);

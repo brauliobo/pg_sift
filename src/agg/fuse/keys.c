@@ -1,5 +1,5 @@
 /*
- * agg/fuse/keys.c - the lead key of arms that fuse with different scan keys (v6_fuse_keys.h).
+ * agg/fuse/keys.c - the lead key of arms that fuse with different scan keys (agg/fuse/keys.h).
  */
 #include "postgres.h"
 
@@ -180,7 +180,7 @@ qual_gateable(QualEnt *e, const SiftAggSpec *spec)
 		SiftAggSpec	scratch = *spec;
 		SiftClause	gate;
 
-		e->gate = sift_v6_clause_make(CurrentMemoryContext, list_make1((void *) e->q), &scratch, &gate, NULL);
+		e->gate = sift_agg_clause_make(CurrentMemoryContext, list_make1((void *) e->q), &scratch, &gate, NULL);
 	}
 	return e->gate;
 }
@@ -202,7 +202,7 @@ only_gateable(const SiftAggFuseArm *a, const SiftAggFuseArm *b, int *common)
 static bool
 looks_up(const SiftAggFuseArm *a)
 {
-	return sift_v6_ext_piped(a->spec->ext);
+	return sift_agg_ext_piped(a->spec->ext);
 }
 
 /*
@@ -232,13 +232,13 @@ key_range_cmp(const void *x, const void *y)
 }
 
 bool
-sift_v6_fuse_batch_quals_ok(const SiftAggSpec *spec)
+sift_agg_fuse_batch_quals_ok(const SiftAggSpec *spec)
 {
 	return !agg_node_may_raise((Node *) spec->vqual) && !contain_subplans((Node *) spec->vqual);
 }
 
 void
-sift_v6_fuse_describe(SiftAggFuseArm *arm, Relation index, const SiftAggSpec *spec)
+sift_agg_fuse_describe(SiftAggFuseArm *arm, Relation index, const SiftAggSpec *spec)
 {
 	List	   *lead = NIL;
 
@@ -281,7 +281,7 @@ common_quals(const SiftAggFuseCohort *c)
 }
 
 List *
-sift_v6_fuse_union_quals(const SiftAggFuseCohort *c, Relation index, List **common)
+sift_agg_fuse_union_quals(const SiftAggFuseCohort *c, Relation index, List **common)
 {
 	const SiftAggFuseArm *lead = c->arms[0];
 	const SiftF2KeySet *u = &c->union_keys;
@@ -319,7 +319,7 @@ sift_v6_fuse_union_quals(const SiftAggFuseCohort *c, Relation index, List **comm
 }
 
 bool
-sift_v6_fuse_gate(MemoryContext cx, const SiftAggFuseArm *arm, const List *common, const SiftAggSpec *spec, SiftAggSpec **pass_spec, struct SiftClause **gate)
+sift_agg_fuse_gate(MemoryContext cx, const SiftAggFuseArm *arm, const List *common, const SiftAggSpec *spec, SiftAggSpec **pass_spec, struct SiftClause **gate)
 {
 	const SiftAggQualSet *shared = qual_set(common);
 	List	   *own = NIL;
@@ -332,6 +332,6 @@ sift_v6_fuse_gate(MemoryContext cx, const SiftAggFuseArm *arm, const List *commo
 	*pass_spec = MemoryContextAlloc(cx, sizeof(SiftAggSpec));
 	**pass_spec = *spec;
 	*gate = MemoryContextAlloc(cx, sizeof(SiftClause));
-	SIFT_INVARIANT(sift_v6_clause_make(cx, own, *pass_spec, *gate, NULL), "the quals of an arm of index %u are not compiled", spec->relid);
+	SIFT_INVARIANT(sift_agg_clause_make(cx, own, *pass_spec, *gate, NULL), "the quals of an arm of index %u are not compiled", spec->relid);
 	return true;
 }

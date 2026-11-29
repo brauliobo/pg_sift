@@ -5,7 +5,7 @@
  * scales, as numeric_mul gives it, and a sum of scales aligns to the larger one, as numeric_add does: the result is the integer PostgreSQL's numeric holds, at the scale of its display.
  *
  * A batch is computed in int64 with the overflow of every operation checked, and again in 128 bits only when one of its rows leaves int64 (the vector is then SVEC_NUM128), and in 192 bits when one
- * leaves those (SVEC_NUM256: the sums of SUM and AVG are 192-bit too, v6_acc_wide.h); a product of 2^191 or more (57 digits) is an error the statement can avoid with sift.enable_agg = off. A factor of one derivation that is the first factors of another (the discounted price of the charge) is computed once: the longer one multiplies
+ * leaves those (SVEC_NUM256: the sums of SUM and AVG are 192-bit too, agg/acc_wide.h); a product of 2^191 or more (57 digits) is an error the statement can avoid with sift.enable_agg = off. A factor of one derivation that is the first factors of another (the discounted price of the charge) is computed once: the longer one multiplies
  * the vector of the shorter. A NULL column makes the row NULL, else a NaN one makes it NaN (the vector's nan bitmap, as for a column): the scan lets the NaN of these columns through.
  *
  * A factor is stored in the fields of SiftAggDerive that the plan carries: cond[i] its column, cval[i] its constant k (at the scale s of the factor) and four bytes of else_bytes: negated (the factor is
@@ -31,7 +31,7 @@ sift_vn_carries_nan(const SiftAggDerive *d)
 	return d->kind == SVD_NUM_EXPR;
 }
 
-/* The scales of the columns of a derivation the plan carried as integers (they are not in the integers): after sift_v6_derive_unpack */
+/* The scales of the columns of a derivation the plan carried as integers (they are not in the integers): after sift_agg_derive_unpack */
 extern void sift_vn_derive_restore(SiftAggDerive *d);
 
 /* The derivation a is the first factors of the derivation b: b is a's vector times the others */
@@ -43,7 +43,7 @@ extern void sift_vn_derive(const SiftAggDerive *d, SiftVec *const *cond, const S
 /*
  * CASE WHEN cond THEN val [ELSE 0 | NULL] END as the argument of sum() or count() is the aggregate with FILTER (WHERE cond) over val: sum(CASE WHEN c THEN x ELSE NULL END) is sum(x) FILTER (WHERE c), the
  * same for count; with ELSE 0, sum(..) is sum(x) FILTER (WHERE c) except that it is 0, not NULL, for a group that has rows and none of them passes c (and NULL for no rows at all): the rewrite is
- * CASE WHEN count(*) = 0 THEN NULL ELSE coalesce(sum(x) FILTER (WHERE c), 0) END. The same tree gives the same copy, so that the plan can make it again (sift_v6_collapse_offset_sums).
+ * CASE WHEN count(*) = 0 THEN NULL ELSE coalesce(sum(x) FILTER (WHERE c), 0) END. The same tree gives the same copy, so that the plan can make it again (sift_agg_collapse_offset_sums).
  */
 extern Node *sift_vn_case_to_filter(Node *expr);
 

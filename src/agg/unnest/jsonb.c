@@ -31,7 +31,7 @@
 #include "col/am.h"
 
 bool
-sift_v6_leaf_holds(Oid typid, int32 typmod, const SiftColDef *d)
+sift_agg_leaf_holds(Oid typid, int32 typmod, const SiftColDef *d)
 {
 	if (typmod != -1 || d->kind != SIFT_COLK_SCALAR || d->lane != 0 || (d->flags & SIFT_COLD_LOSSY) ||
 		((d->flags & SIFT_COLD_ASTEXT) && typid != TEXTOID && typid != VARCHAROID))
@@ -65,15 +65,15 @@ leaf_type(const SiftColDef *d)
 	Oid			typ[] = {TEXTOID, INT2OID, INT4OID, INT8OID, BOOLOID};
 
 	for (int i = 0; i < lengthof(typ); i++)
-		if (sift_v6_leaf_holds(typ[i], -1, d))
+		if (sift_agg_leaf_holds(typ[i], -1, d))
 			return typ[i];
 	return InvalidOid;
 }
 
 bool
-sift_v6_unnest_rte(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *rel, SiftAggElemRte *out)
+sift_agg_unnest_rte(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *rel, SiftAggElemRte *out)
 {
-	return rel->joininfo == NIL && sift_v6_unnest_rte_joined(root, fact, rel, out);
+	return rel->joininfo == NIL && sift_agg_unnest_rte_joined(root, fact, rel, out);
 }
 
 /* doc -> 'key' or doc['key'] of a constant key: the document and the key */
@@ -87,7 +87,7 @@ field_key(const Expr *e, const Expr **doc)
 
 	if (IsA(e, SubscriptingRef))
 	{
-		if (!sift_v6_json_member(e, false, &v, &key))
+		if (!sift_agg_json_member(e, false, &v, &key))
 			return NULL;
 		*doc = (const Expr *) v;
 		return key;
@@ -102,7 +102,7 @@ field_key(const Expr *e, const Expr **doc)
 }
 
 int
-sift_v6_unnest_rte_col(SiftAggElemRte *rte, const char *name, Oid type, bool kind)
+sift_agg_unnest_rte_col(SiftAggElemRte *rte, const char *name, Oid type, bool kind)
 {
 	int			at = 0;
 
@@ -121,7 +121,7 @@ sift_v6_unnest_rte_col(SiftAggElemRte *rte, const char *name, Oid type, bool kin
 }
 
 void
-sift_v6_unnest_array_rte(const Expr *array, SiftAggElemRte *out)
+sift_agg_unnest_array_rte(const Expr *array, SiftAggElemRte *out)
 {
 	*out = (SiftAggElemRte) {.fn = SAGG_E_PATH,.array = array,.base = array,.elem = get_element_type(exprType((const Node *) array))};
 	out->key = field_key(array, &out->base);
@@ -129,7 +129,7 @@ sift_v6_unnest_array_rte(const Expr *array, SiftAggElemRte *out)
 
 /* the function of the lateral relation, taking the column array of the fact table: unnest of an array, or jsonb_to_recordset of a jsonb one with the columns it declares */
 bool
-sift_v6_unnest_rte_function(const RangeTblFunction *rtf, const Expr *v, SiftAggElemRte *out)
+sift_agg_unnest_rte_function(const RangeTblFunction *rtf, const Expr *v, SiftAggElemRte *out)
 {
 	const FuncExpr *fe = (const FuncExpr *) rtf->funcexpr;
 	const Oid	vartype = exprType((const Node *) v);
@@ -145,9 +145,9 @@ sift_v6_unnest_rte_function(const RangeTblFunction *rtf, const Expr *v, SiftAggE
 			(out->elem == TEXTOID || out->elem == VARCHAROID || out->elem == INT2OID || out->elem == INT4OID || out->elem == INT8OID);
 	}
 	if (fe->funcid == F_JSONB_ARRAY_ELEMENTS_TEXT)
-		return sift_v6_elems_rte(rtf, v, out);
+		return sift_agg_elems_rte(rtf, v, out);
 	if (fe->funcid == F_JSONB_ARRAY_ELEMENTS)
-		return sift_v6_members_rte(rtf, v, out);
+		return sift_agg_members_rte(rtf, v, out);
 	if (fe->funcid == F_JSONB_EACH || fe->funcid == F_JSONB_EACH_TEXT)
 	{
 		out->fn = fe->funcid == F_JSONB_EACH ? SAGG_E_EACH : SAGG_E_EACH_TEXT;
@@ -169,7 +169,7 @@ sift_v6_unnest_rte_function(const RangeTblFunction *rtf, const Expr *v, SiftAggE
 }
 
 bool
-sift_v6_unnest_array_ok(PlannerInfo *root, const RelOptInfo *fact, const Expr *e)
+sift_agg_unnest_array_ok(PlannerInfo *root, const RelOptInfo *fact, const Expr *e)
 {
 	if (IsA(e, Var))
 		return ((const Var *) e)->varno == fact->relid && ((const Var *) e)->varlevelsup == 0;
@@ -177,7 +177,7 @@ sift_v6_unnest_array_ok(PlannerInfo *root, const RelOptInfo *fact, const Expr *e
 }
 
 bool
-sift_v6_unnest_rte_joined(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *rel, SiftAggElemRte *out)
+sift_agg_unnest_rte_joined(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *rel, SiftAggElemRte *out)
 {
 	const RangeTblEntry *rte = planner_rt_fetch(rel->relid, root);
 	const RangeTblFunction *rtf;
@@ -188,9 +188,9 @@ sift_v6_unnest_rte_joined(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *rel, 
 		return false;
 	rtf = linitial(rte->functions);
 	fe = (const FuncExpr *) rtf->funcexpr;
-	if (!IsA(rtf->funcexpr, FuncExpr) || list_length(fe->args) != 1 || !sift_v6_unnest_array_ok(root, fact, linitial(fe->args)))
+	if (!IsA(rtf->funcexpr, FuncExpr) || list_length(fe->args) != 1 || !sift_agg_unnest_array_ok(root, fact, linitial(fe->args)))
 		return false;
-	return sift_v6_unnest_rte_function(rtf, linitial(fe->args), out);
+	return sift_agg_unnest_rte_function(rtf, linitial(fe->args), out);
 }
 
 typedef struct OuterTerms
@@ -221,7 +221,7 @@ outer_terms(Node *n, OuterTerms *c)
 }
 
 bool
-sift_v6_unnest_exists_rte(const RangeTblEntry *rte, const SubPlan *sp, SiftAggElemRte *out)
+sift_agg_unnest_exists_rte(const RangeTblEntry *rte, const SubPlan *sp, SiftAggElemRte *out)
 {
 	const RangeTblFunction *rtf = rte->functions != NIL ? linitial(rte->functions) : NULL;
 	OuterTerms	c = {.sp = sp,.ok = true};
@@ -231,12 +231,12 @@ sift_v6_unnest_exists_rte(const RangeTblEntry *rte, const SubPlan *sp, SiftAggEl
 		list_length(((const FuncExpr *) rtf->funcexpr)->args) != 1)
 		return false;
 	array = outer_terms(linitial(((const FuncExpr *) rtf->funcexpr)->args), &c);
-	return c.ok && sift_v6_unnest_rte_function(rtf, (const Expr *) array, out);
+	return c.ok && sift_agg_unnest_rte_function(rtf, (const Expr *) array, out);
 }
 
 /* the lengths leaf of the attribute's array (the document itself, or its key `key`) and its element leaves are the ones of a list of objects (no key leaf, which a map has) */
 int
-sift_v6_unnest_group_of(const SiftAggLeaves *r, int att, const char *key)
+sift_agg_unnest_group_of(const SiftAggLeaves *r, int att, const char *key)
 {
 	const size_t len = key != NULL ? strlen(key) : 0;
 	int			group = -1;
@@ -253,7 +253,7 @@ sift_v6_unnest_group_of(const SiftAggLeaves *r, int att, const char *key)
 }
 
 int
-sift_v6_unnest_member_leaf(const SiftAggLeaves *r, int att, int group, const char *name)
+sift_agg_unnest_member_leaf(const SiftAggLeaves *r, int att, int group, const char *name)
 {
 	foreach_att_leaf(i, r, att)
 	{
@@ -272,18 +272,18 @@ seed_recordset(AggPlan *p, SiftAggXElem *e, const SiftAggElemRte *rte, const cha
 	const SiftAggLeaves *r = &p->leaves;
 	int			c = 0;
 
-	if (!r->json[att] || (e->group_leaf = sift_v6_unnest_group_of(r, att, key)) < 0)
+	if (!r->json[att] || (e->group_leaf = sift_agg_unnest_group_of(r, att, key)) < 0)
 		return false;
 	foreach_att_leaf(i, r, att)
 		if (r->schema->cols[i].parent == e->group_leaf && r->schema->cols[i].path != NULL && strstr(r->schema->cols[i].path, "#key") != NULL)
 			return false;
 	foreach_node(String, n, rte->names)
 	{
-		const int	leaf = sift_v6_unnest_member_leaf(r, att, e->group_leaf, strVal(n));
+		const int	leaf = sift_agg_unnest_member_leaf(r, att, e->group_leaf, strVal(n));
 		const Oid	t = list_nth_oid(rte->types, c);
 		const bool	kind = rte->kinds != NIL && list_nth_int(rte->kinds, c) != 0;
 
-		if (leaf < 0 || (!kind && !sift_v6_leaf_holds(t, -1, &r->schema->cols[leaf])))
+		if (leaf < 0 || (!kind && !sift_agg_leaf_holds(t, -1, &r->schema->cols[leaf])))
 			return false;
 		e->col_leaf[c] = leaf;
 		e->col_type[c] = t;
@@ -295,12 +295,12 @@ seed_recordset(AggPlan *p, SiftAggXElem *e, const SiftAggElemRte *rte, const cha
 }
 
 Oid
-sift_v6_leaf_oid(const SiftColDef *d)
+sift_agg_leaf_oid(const SiftColDef *d)
 {
 	static const Oid held[] = {TEXTOID, INT2OID, INT4OID, INT8OID, FLOAT8OID};
 
 	for (int t = 0; t < lengthof(held); t++)
-		if (sift_v6_leaf_holds(held[t], -1, d))
+		if (sift_agg_leaf_holds(held[t], -1, d))
 			return held[t];
 	return InvalidOid;
 }
@@ -342,7 +342,7 @@ map_leaves_of(const SiftAggLeaves *r, int att, const char *mkey, int *group, int
 		else
 			return false;
 	}
-	return *key >= 0 && *value >= 0 && sift_v6_leaf_holds(TEXTOID, -1, &r->schema->cols[*key]) && sift_v6_leaf_oid(&r->schema->cols[*value]) != InvalidOid;
+	return *key >= 0 && *value >= 0 && sift_agg_leaf_holds(TEXTOID, -1, &r->schema->cols[*key]) && sift_agg_leaf_oid(&r->schema->cols[*value]) != InvalidOid;
 }
 
 /* the map `col.* type` or `col.mkey.* type` of attribute att: the leaf of its keys and the one of its values, which are the columns of jsonb_each and jsonb_each_text */
@@ -357,7 +357,7 @@ seed_each(AggPlan *p, SiftAggXElem *e, const char *mkey, int att)
 	e->col_leaf[0] = key;
 	e->col_type[0] = TEXTOID;
 	e->col_leaf[1] = value;
-	e->col_type[1] = sift_v6_leaf_oid(&p->leaves.schema->cols[value]);
+	e->col_type[1] = sift_agg_leaf_oid(&p->leaves.schema->cols[value]);
 	e->ncols = 2;
 	return true;
 }
@@ -367,7 +367,7 @@ static bool
 seed_unnest_array(AggPlan *p, SiftAggXElem *e, const SiftAggElemRte *rte, int att)
 {
 	const SiftAggLeaves *r = &p->leaves;
-	const SiftAggClass cls = sift_v6_class(rte->elem);
+	const SiftAggClass cls = sift_agg_class(rte->elem);
 
 	e->group_leaf = e->col_leaf[0] = -1;
 	foreach_att_leaf(i, r, att)
@@ -383,7 +383,7 @@ seed_unnest_array(AggPlan *p, SiftAggXElem *e, const SiftAggElemRte *rte, int at
 	}
 	e->col_type[0] = rte->elem;
 	e->ncols = 1;
-	return e->col_leaf[0] >= 0 || (!p->is_table && e->group_leaf < 0 && sift_v6_image_elems_seed(r, e, rte->elem, att));
+	return e->col_leaf[0] >= 0 || (!p->is_table && e->group_leaf < 0 && sift_agg_image_elems_seed(r, e, rte->elem, att));
 }
 
 /* the column of the index (0-based) that is the array: the column of the table, or the expression the index was made over when the format evaluates it (-1: none) */
@@ -419,7 +419,7 @@ rte_column(const AggPlan *p, const SiftAggElemRte *rte, const char **key)
 }
 
 Oid
-sift_v6_unnest_member_type(const AggPlan *p, const SiftAggElemRte *rte, const char *name, bool *astext)
+sift_agg_unnest_member_type(const AggPlan *p, const SiftAggElemRte *rte, const char *name, bool *astext)
 {
 	const SiftAggLeaves *r = &p->leaves;
 	const char *key;
@@ -427,14 +427,14 @@ sift_v6_unnest_member_type(const AggPlan *p, const SiftAggElemRte *rte, const ch
 	int			group,
 				leaf;
 
-	if (i < 0 || !r->json[i + 1] || (group = sift_v6_unnest_group_of(r, i + 1, key)) < 0 || (leaf = name != NULL ? sift_v6_unnest_member_leaf(r, i + 1, group, name) : sift_v6_elems_leaf(r, i + 1, group)) < 0)
+	if (i < 0 || !r->json[i + 1] || (group = sift_agg_unnest_group_of(r, i + 1, key)) < 0 || (leaf = name != NULL ? sift_agg_unnest_member_leaf(r, i + 1, group, name) : sift_agg_elems_leaf(r, i + 1, group)) < 0)
 		return InvalidOid;
 	*astext = (r->schema->cols[leaf].flags & SIFT_COLD_ASTEXT) != 0;
 	return leaf_type(&r->schema->cols[leaf]);
 }
 
 bool
-sift_v6_unnest_doc_leaf(const AggPlan *p, const SiftAggElemRte *rte, int *leaf)
+sift_agg_unnest_doc_leaf(const AggPlan *p, const SiftAggElemRte *rte, int *leaf)
 {
 	const char *key = NULL;
 	const int	att = rte->key != NULL ? rte_column(p, rte, &key) + 1 : 0;
@@ -470,16 +470,16 @@ fn_seed(AggPlan *p, const SiftAggElemRte *rte, SiftAggXElem *e, const char *key,
 			return seed_unnest_array(p, e, rte, att);
 		case SAGG_E_ELEMS_TEXT:
 		case SAGG_E_ELEMS_INT:
-			return sift_v6_elems_seed(&p->leaves, e, key, att, names);
+			return sift_agg_elems_seed(&p->leaves, e, key, att, names);
 		case SAGG_E_MEMBERS:
-			return sift_v6_members_seed(&p->leaves, e, key, att);
+			return sift_agg_members_seed(&p->leaves, e, key, att);
 		default:
 			return seed_each(p, e, key, att);
 	}
 }
 
 bool
-sift_v6_unnest_elem_seed(AggPlan *p, const SiftAggElemRte *rte, bool left, SiftAggXElem *e, List **names)
+sift_agg_unnest_elem_seed(AggPlan *p, const SiftAggElemRte *rte, bool left, SiftAggXElem *e, List **names)
 {
 	const char *key = NULL;
 	const int	att = p->is_table ? table_column(p, rte, &key) : rte_column(p, rte, &key) + 1;
@@ -491,15 +491,15 @@ sift_v6_unnest_elem_seed(AggPlan *p, const SiftAggElemRte *rte, bool left, SiftA
 		return att > 0;
 	*e = seed;
 	*names = NIL;
-	return p->is_table && sift_v6_table_elems_seed(p, e, rte, names);
+	return p->is_table && sift_agg_table_elems_seed(p, e, rte, names);
 }
 
 bool
-sift_v6_unnest_seed(AggPlan *p, RelOptInfo *elem_rel, const SiftAggElemRte *rte, bool left)
+sift_agg_unnest_seed(AggPlan *p, RelOptInfo *elem_rel, const SiftAggElemRte *rte, bool left)
 {
-	SiftAggExt  *x = sift_v6_ext_new();
+	SiftAggExt  *x = sift_agg_ext_new();
 
-	if (!sift_v6_unnest_elem_seed(p, rte, left, &x->elem, &x->elem_names))
+	if (!sift_agg_unnest_elem_seed(p, rte, left, &x->elem, &x->elem_names))
 		return false;
 	x->unnest = true;
 	x->elem_array = IsA(rte->array, Var) ? NIL : list_make1(copyObject(unconstify(Expr *, rte->array)));
@@ -609,10 +609,10 @@ value_column(AggPlan *p, const Expr *e, SiftAggCol *out)
 }
 
 bool
-sift_v6_unnest_column(AggPlan *p, const Expr *e, SiftAggCol *out)
+sift_agg_unnest_column(AggPlan *p, const Expr *e, SiftAggCol *out)
 {
 	const Var  *v = (const Var *) e;
-	const SiftAggXElem *el = p->xseed != NULL ? sift_v6_ext_stream(p->xseed, p->elem_stream) : NULL;
+	const SiftAggXElem *el = p->xseed != NULL ? sift_agg_ext_stream(p->xseed, p->elem_stream) : NULL;
 	SiftAggClass cls;
 	int			slot;
 
@@ -622,28 +622,28 @@ sift_v6_unnest_column(AggPlan *p, const Expr *e, SiftAggCol *out)
 		return present_column(p, out);
 	if (IsA(e, Var) && v->varno == p->elem_rel->relid && v->varattno >= SIFT_AGG_ELEM_VATT)
 	{
-		*out = sift_v6_elem_vatt_col(v->varattno, v->vartype);
+		*out = sift_agg_elem_vatt_col(v->varattno, v->vartype);
 		return out->src == SAGG_SRC_ELEM && out->slot < el->ncols && el->col_type[out->slot] == v->vartype;
 	}
 	if (el->fn == SAGG_E_MEMBERS)
-		return sift_v6_members_column(p, e, out);
+		return sift_agg_members_column(p, e, out);
 	if (el->fn >= SAGG_E_EACH && (!IsA(e, Var) || v->varattno == 2))
 		return value_column(p, e, out);
 	if (!IsA(e, Var) || v->varno != p->elem_rel->relid || v->varlevelsup != 0 || v->varattno < 1 || v->varattno > el->ncols || (el->fn >= SAGG_E_EACH && v->varattno != 1))
 		return false;
-	cls = sift_v6_class(v->vartype);
+	cls = sift_agg_class(v->vartype);
 	if (cls != SAGG_C_I32 && cls != SAGG_C_I64 && cls != SAGG_C_BOOL && cls != SAGG_C_TEXT && cls != SAGG_C_F64)
 		return false;
 	slot = p->elem_map != NULL ? p->elem_map[v->varattno - 1] : v->varattno - 1;
-	if (sift_v6_class(el->col_type[slot]) != cls || (cls == SAGG_C_I32 && el->col_type[slot] != v->vartype))
+	if (sift_agg_class(el->col_type[slot]) != cls || (cls == SAGG_C_I32 && el->col_type[slot] != v->vartype))
 		return false;
 	*out = (SiftAggCol) {.attno = el->attno,.typid = v->vartype,.src = SAGG_SRC_ELEM,.slot = slot};
 	return true;
 }
 
-/* date_trunc('month', date column)::date: the month of the date, which PostgreSQL finds through timestamptz and the zone of the session, is a key the batches of the scan compute (v6_unnest_run.c) */
+/* date_trunc('month', date column)::date: the month of the date, which PostgreSQL finds through timestamptz and the zone of the session, is a key the batches of the scan compute (col/f2/agg/unnest/run.c) */
 bool
-sift_v6_unnest_month_key(AggPlan *p, const Expr *e, SiftAggCol *k)
+sift_agg_unnest_month_key(AggPlan *p, const Expr *e, SiftAggCol *k)
 {
 	const FuncExpr *out = (const FuncExpr *) e;
 	const FuncExpr *trunc,
@@ -658,11 +658,11 @@ sift_v6_unnest_month_key(AggPlan *p, const Expr *e, SiftAggCol *k)
 	unit = linitial(trunc->args);
 	cast = lsecond(trunc->args);
 	return !unit->constisnull && pg_strcasecmp(TextDatumGetCString(unit->constvalue), "month") == 0 && cast->funcid == F_TIMESTAMPTZ_DATE &&
-		sift_v6_plan_column(p, linitial(cast->args), false, k) && k->typid == DATEOID;
+		sift_agg_plan_column(p, linitial(cast->args), false, k) && k->typid == DATEOID;
 }
 
 SiftAggCol
-sift_v6_elem_vatt_col(int attno, Oid typid)
+sift_agg_elem_vatt_col(int attno, Oid typid)
 {
 	const bool	elem = attno >= SIFT_AGG_ELEM_VATT && attno < SIFT_AGG_ELEM_VATT + SIFT_AGG_XELEM_COLS;
 
@@ -693,7 +693,7 @@ each_columns(TupleDesc desc, const SiftAggXElem *e)
 }
 
 SiftAggRecFn *
-sift_v6_recfn_new(MemoryContext cx, const SiftAggXElem *e, const List *names)
+sift_agg_recfn_new(MemoryContext cx, const SiftAggXElem *e, const List *names)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftAggRecFn *f = palloc0(sizeof(SiftAggRecFn));
@@ -715,7 +715,7 @@ sift_v6_recfn_new(MemoryContext cx, const SiftAggXElem *e, const List *names)
 		else
 		{
 			TupleDescInitEntry(f->desc, c + 1, strVal(n), e->col_kind[c] ? JSONBOID : e->col_type[c], -1, 0);
-			TupleDescInitEntryCollation(f->desc, c + 1, sift_v6_class(e->col_type[c]) == SAGG_C_TEXT ? DEFAULT_COLLATION_OID : InvalidOid);
+			TupleDescInitEntryCollation(f->desc, c + 1, sift_agg_class(e->col_type[c]) == SAGG_C_TEXT ? DEFAULT_COLLATION_OID : InvalidOid);
 		}
 		c++;
 	}
@@ -723,7 +723,7 @@ sift_v6_recfn_new(MemoryContext cx, const SiftAggXElem *e, const List *names)
 	{
 		f->type[c] = e->col_type[c];
 		f->present[c] = e->col_kind[c];
-		if (!sift_v6_elem_late(e, c))
+		if (!sift_agg_elem_late(e, c))
 			continue;
 		getTypeInputInfo(f->type[c], &typinput, &f->vio[c]);
 		fmgr_info(typinput, &f->vin[c]);
@@ -732,7 +732,7 @@ sift_v6_recfn_new(MemoryContext cx, const SiftAggXElem *e, const List *names)
 	BlessTupleDesc(f->desc);
 	if (f->fn >= SAGG_E_EACH)
 		fmgr_info(f->vread >= SAGG_V_CAST ? value_cast_fn(f->vread, f->type[1]) : F_JSONB_EXTRACT_PATH_TEXT, &f->vfn);
-	fmgr_info(f->fn == SAGG_E_MEMBERS ? F_JSONB_ARRAY_ELEMENTS : sift_v6_elem_fn_oid(f->fn), &f->flinfo);
+	fmgr_info(f->fn == SAGG_E_MEMBERS ? F_JSONB_ARRAY_ELEMENTS : sift_agg_elem_fn_oid(f->fn), &f->flinfo);
 	f->econtext = CreateStandaloneExprContext();
 	f->slot = MakeSingleTupleTableSlot(f->desc, &TTSOpsMinimalTuple);
 	f->rsinfo = (ReturnSetInfo) {.type = T_ReturnSetInfo,.econtext = f->econtext,.expectedDesc = f->desc,.allowedModes = (int) SFRM_Materialize,.returnMode = SFRM_ValuePerCall};
@@ -793,7 +793,7 @@ recfn_invoke(SiftAggRecFn *f, Datum doc, MemoryContext cx)
 }
 
 void
-sift_v6_recfn_open(SiftAggRecFn *f, Datum doc, MemoryContext cx, ErrorData **err)
+sift_agg_recfn_open(SiftAggRecFn *f, Datum doc, MemoryContext cx, ErrorData **err)
 {
 	if (err == NULL)
 	{
@@ -817,7 +817,7 @@ sift_v6_recfn_open(SiftAggRecFn *f, Datum doc, MemoryContext cx, ErrorData **err
 }
 
 uint32
-sift_v6_recfn_next(SiftAggRecFn *f, MemoryContext cx, SiftVec *ev, uint32 max)
+sift_agg_recfn_next(SiftAggRecFn *f, MemoryContext cx, SiftVec *ev, uint32 max)
 {
 	Tuplestorestate *ts = f->rsinfo.setResult;
 	const uint32 room = ts == NULL ? 0 : Min((uint64) tuplestore_tuple_count(ts), max);
@@ -827,7 +827,7 @@ sift_v6_recfn_next(SiftAggRecFn *f, MemoryContext cx, SiftVec *ev, uint32 max)
 	CHECK_FOR_INTERRUPTS();
 	for (int c = 0; c < f->ncols; c++)
 	{
-		ev[c].type = sift_v6_class(f->type[c]) == SAGG_C_F64 ? SVEC_F64 : sift_v6_class(f->type[c]) == SAGG_C_TEXT ? SVEC_STRVIEW : SVEC_I64;
+		ev[c].type = sift_agg_class(f->type[c]) == SAGG_C_F64 ? SVEC_F64 : sift_agg_class(f->type[c]) == SAGG_C_TEXT ? SVEC_STRVIEW : SVEC_I64;
 		ev[c].data = MemoryContextAllocAligned(cx, (Size) Max(room, 1) * sift_gather_width(ev[c].type) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 		ev[c].valid = MemoryContextAllocZero(cx, ((room + 63) / 64 + 1) * sizeof(uint64));
 		ev[c].all_valid = false;
@@ -848,7 +848,7 @@ sift_v6_recfn_next(SiftAggRecFn *f, MemoryContext cx, SiftVec *ev, uint32 max)
 				if (f->type[c] == TEXTOID)
 				{
 					bool		isnull;
-					const Datum d = sift_v6_member_text(f->val[k], f->member[c], &isnull);
+					const Datum d = sift_agg_member_text(f->val[k], f->member[c], &isnull);
 
 					put_cell(cx, &ev[c], TEXTOID, k, d, isnull);
 				}
@@ -879,14 +879,14 @@ sift_v6_recfn_next(SiftAggRecFn *f, MemoryContext cx, SiftVec *ev, uint32 max)
 }
 
 uint32
-sift_v6_recfn_call(SiftAggRecFn *f, Datum doc, MemoryContext cx, SiftVec *ev, ErrorData **err)
+sift_agg_recfn_call(SiftAggRecFn *f, Datum doc, MemoryContext cx, SiftVec *ev, ErrorData **err)
 {
-	sift_v6_recfn_open(f, doc, cx, err);
-	return sift_v6_recfn_next(f, cx, ev, f->rsinfo.setResult == NULL ? 0 : (uint32) tuplestore_tuple_count(f->rsinfo.setResult) + 1);
+	sift_agg_recfn_open(f, doc, cx, err);
+	return sift_agg_recfn_next(f, cx, ev, f->rsinfo.setResult == NULL ? 0 : (uint32) tuplestore_tuple_count(f->rsinfo.setResult) + 1);
 }
 
 void
-sift_v6_recfn_free(SiftAggRecFn *f)
+sift_agg_recfn_free(SiftAggRecFn *f)
 {
 	FreeExprContext(f->econtext, true);
 	ExecDropSingleTupleTableSlot(f->slot);
@@ -930,14 +930,14 @@ member_casts(SiftAggRecFn *f, uint32 k, MemoryContext cx, SiftVec *ev)
 		if (f->type[c] != TEXTOID)
 		{
 			bool		isnull;
-			const Datum t = sift_v6_member_text(f->val[k], f->member[c], &isnull);
+			const Datum t = sift_agg_member_text(f->val[k], f->member[c], &isnull);
 
 			put_cell(cx, &ev[c], f->type[c], k, isnull ? (Datum) 0 : InputFunctionCall(&f->vin[c], TextDatumGetCString(t), f->vio[c], -1), isnull);
 		}
 }
 
 void
-sift_v6_recfn_values(SiftAggRecFn *f, const uint64 *keep, MemoryContext cx, SiftVec *ev, uint32 n, ErrorData **late)
+sift_agg_recfn_values(SiftAggRecFn *f, const uint64 *keep, MemoryContext cx, SiftVec *ev, uint32 n, ErrorData **late)
 {
 	if (f->fn < SAGG_E_MEMBERS || (f->fn >= SAGG_E_EACH && f->vread == SAGG_V_NONE))
 		return;

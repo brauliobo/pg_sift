@@ -1,5 +1,5 @@
 /*
- * agg/bytes.h - a growing byte buffer, the form the keys of v6_distinct.h (the columns of a COUNT(DISTINCT) row) and of v6_argext.h (the columns of an ORDER BY) are built in.
+ * agg/bytes.h - a growing byte buffer, the form the keys of agg/distinct/distinct.h (the columns of a COUNT(DISTINCT) row) and of agg/argext/argext.h (the columns of an ORDER BY) are built in.
  */
 #ifndef SIFT_AGG_BYTES_H
 #define SIFT_AGG_BYTES_H

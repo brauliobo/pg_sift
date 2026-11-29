@@ -250,7 +250,7 @@ INSERT INTO gg (id, g, k, t, s) SELECT 60000 + i, i % 10, i % 700, NULL, 's' || 
 -- the executor state the run context of the scan hangs from, without its children, in one read of the view (each read numbers its contexts again)
 CREATE FUNCTION rs_mem() RETURNS bigint LANGUAGE sql AS
 $$ WITH m AS MATERIALIZED (SELECT name, level, total_bytes FROM pg_backend_memory_contexts)
-	SELECT max(c.total_bytes) FROM m c, m r WHERE r.name = 'sift agg v6 run' AND c.name = 'ExecutorState' AND c.level = r.level - 1 $$;
+	SELECT max(c.total_bytes) FROM m c, m r WHERE r.name = 'sift agg run' AND c.name = 'ExecutorState' AND c.level = r.level - 1 $$;
 SET sift.agg_force = on;
 SELECT max(CASE WHEN v.g = 20000 THEN rs_mem() END) - max(CASE WHEN v.g = 200 THEN rs_mem() END) BETWEEN 0 AND 65536 AS query_memory_is_bounded
 FROM generate_series(1, 20000) v(g), LATERAL (SELECT id FROM gg WHERE g = v.g % 10 ORDER BY k DESC, id LIMIT 1) x;

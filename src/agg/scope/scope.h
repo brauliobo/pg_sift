@@ -70,15 +70,15 @@ typedef struct ScopePlan
 	SiftScopeLayout layout;
 	SiftScopeLeg leg;
 	Query	   *pairs_query;	/* the single-table sub-select or CTE the pairs are, NULL for the relation itself */
-	Query	   *pairs_raw;		/* a sub-select or CTE of another form: it is the pairs of a scope of two paths when sift_v6_scope_matches says so (pairs_query then stands for it) */
+	Query	   *pairs_raw;		/* a sub-select or CTE of another form: it is the pairs of a scope of two paths when sift_agg_scope_matches says so (pairs_query then stands for it) */
 	Expr	   *key_expr;
 	Expr	   *lo_expr;
 	Expr	   *hi_expr;
 	Expr	   *month_expr;
 	List	   *scan_tlist;
 	ScopeSpec	spec;
-	SiftAggSpec	v6;				/* a scan of the facts: its spec and the columns of its tuple */
-	List	   *v6_tlist;
+	SiftAggSpec	scan_spec;				/* a scan of the facts: its spec and the columns of its tuple */
+	List	   *fact_tlist;
 	int			cap_aggs;
 	bool		semi;			/* the pairs are the right side of a semi join: IN or EXISTS over them */
 	bool		outer;			/* the pairs are joined by an outer or an anti join */
@@ -87,40 +87,40 @@ typedef struct ScopePlan
 } ScopePlan;
 
 /* keys.c: the key the statement binds the pairs to, and the attribute of the pairs relation a Var of the pairs side is */
-extern AttrNumber sift_v6_scope_pairs_attno(const ScopePlan *p, const Var *v);
-extern bool sift_v6_scope_key_var(const ScopePlan *p, const Node *n);
-extern bool sift_v6_scope_key_filter(ScopePlan *p);
-extern bool sift_v6_scope_key_bound(ScopePlan *p);
-extern Node *sift_v6_strip_relabel(Node *n);
+extern AttrNumber sift_agg_scope_pairs_attno(const ScopePlan *p, const Var *v);
+extern bool sift_agg_scope_key_var(const ScopePlan *p, const Node *n);
+extern bool sift_agg_scope_key_filter(ScopePlan *p);
+extern bool sift_agg_scope_key_bound(ScopePlan *p);
+extern Node *sift_agg_strip_relabel(Node *n);
 
 /* match.c: the pairs side and the scope of the relation that summarizes it */
-extern bool sift_v6_plain_table(const RangeTblEntry *rte);
-extern bool sift_v6_scope_plain_relation(PlannerInfo *root, RelOptInfo *rel);
-extern bool sift_v6_scope_pairs_ok(ScopePlan *p);
-extern bool sift_v6_scope_pairs_joined(ScopePlan *p);
-extern bool sift_v6_scope_outer_join(const PlannerInfo *root);
-extern bool sift_v6_scope_semi_ok(ScopePlan *p);
-extern bool sift_v6_scope_matches(ScopePlan *p, int ord);
+extern bool sift_agg_plain_table(const RangeTblEntry *rte);
+extern bool sift_agg_scope_plain_relation(PlannerInfo *root, RelOptInfo *rel);
+extern bool sift_agg_scope_pairs_ok(ScopePlan *p);
+extern bool sift_agg_scope_pairs_joined(ScopePlan *p);
+extern bool sift_agg_scope_outer_join(const PlannerInfo *root);
+extern bool sift_agg_scope_semi_ok(ScopePlan *p);
+extern bool sift_agg_scope_matches(ScopePlan *p, int ord);
 /* A sub-select or CTE with some form that sets the pairs of scope key K: the first path with its predicate, on its own; NULL and why it is not (*why NULL: no reason of its form). once: the
  * statement counts a member once (IN, EXISTS), so a UNION ALL of the paths is their pairs too */
-extern Query *sift_v6_match_two_paths(const Query *q, const SiftScopeLeg legs[2], bool once, const char **why);
+extern Query *sift_agg_match_two_paths(const Query *q, const SiftScopeLeg legs[2], bool once, const char **why);
 
 /* plan.c */
-extern int	sift_v6_scope_index_col(const ScopePlan *p, const Var *v);
-extern Oid	sift_v6_scope_opfamily(const ScopePlan *p, int col);
-extern AttrNumber sift_v6_scope_fact_attno(const ScopePlan *p, int col);
-extern List *sift_v6_scope_spec_pack(const ScopeSpec *s);
-extern ScopeSpec *sift_v6_scope_spec_unpack(const List *ints);
+extern int	sift_agg_scope_index_col(const ScopePlan *p, const Var *v);
+extern Oid	sift_agg_scope_opfamily(const ScopePlan *p, int col);
+extern AttrNumber sift_agg_scope_fact_attno(const ScopePlan *p, int col);
+extern List *sift_agg_scope_spec_pack(const ScopeSpec *s);
+extern ScopeSpec *sift_agg_scope_spec_unpack(const List *ints);
 
 /* The paths of the scope aggregate over the relations of the format whose scopes are scope, for SiftScopeOps.upper_paths, .topk_paths and .one_key */
-extern void sift_v6_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
-extern void sift_v6_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
+extern void sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
+extern void sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
 /* The scope of the index ix of the facts that summarizes the pairs relation the statement joins by member (fact column fact_att = pairs column pairs_att) and binds to one key: its ordinal and the expression of the key */
-extern bool sift_v6_scope_one_key(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord,
+extern bool sift_agg_scope_one_key(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord,
 								  Expr **key);
 
 /* rewrite.c: the statement with ARRAY(SELECT ..) over a scope relation as IN and a table of keys as an array of them; false when it has neither (apply: make the rewrites in place) */
-extern bool sift_v6_scope_rewrite(Query *q, bool apply);
+extern bool sift_agg_scope_rewrite(Query *q, bool apply);
 extern List *sift_scope_read_indexes(Relation heap);
 
 /* show.c: the EXPLAIN lines of a node of the scope aggregate: its relation and spec, the expression of its keys (NULL: none named), the keys of its run (-1: not run), why it ran the join (NULL: it did not) */
@@ -135,21 +135,21 @@ typedef struct ScopeShow
 
 struct ExplainState;
 /* The keys a constant names: one, or the distinct elements of an array that are not NULL */
-extern int	sift_v6_scope_const_keys(const Const *c);
-extern void sift_v6_scope_show(const ScopeShow *s, PlanState *ps, List *ancestors, struct ExplainState *es);
+extern int	sift_agg_scope_const_keys(const Const *c);
+extern void sift_agg_scope_show(const ScopeShow *s, PlanState *ps, List *ancestors, struct ExplainState *es);
 
 /* unread.c: why the statement, which holds a relation of a scope of an index of a table it scans, reads no scope summary (NULL: it reads one, or holds none) */
-extern const char *sift_v6_scope_unread(const PlannedStmt *ps);
+extern const char *sift_agg_scope_unread(const PlannedStmt *ps);
 /* unread.c: why the statement reads no scope when the plan reads its scope relation where the planner of the scope does not see it (a sub-plan, a lateral sub-select, partitions); NULL: none */
-extern const char *sift_v6_scope_placed(const PlannedStmt *ps);
+extern const char *sift_agg_scope_placed(const PlannedStmt *ps);
 /* unread.c: does the plan read a scope summary (a node of the scope aggregate) */
-extern bool sift_v6_scope_planned(const PlannedStmt *ps);
+extern bool sift_agg_scope_planned(const PlannedStmt *ps);
 
 /* shape.c: why a join of more than two relations that holds a scope relation reads no scope (NULL: no reason about the scope); the reason a sub-select of the scope relation gives */
-extern const char *sift_v6_scope_shape_why(PlannerInfo *root, Relids rels);
-extern const char *const sift_v6_scope_why_subselect;
+extern const char *sift_agg_scope_shape_why(PlannerInfo *root, Relids rels);
+extern const char *const sift_agg_scope_why_subselect;
 
 /* scan.c: the executor of the plans that scan the facts of the members of a key (ScopeSpec.scan), for every format */
-extern PGDLLIMPORT const CustomScanMethods sift_v6_scope_scan_methods;
+extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_scan_methods;
 
 #endif							/* SIFT_AGG_SCOPE_SCOPE_H */

@@ -13,36 +13,36 @@ struct SiftAggParTopK
 };
 
 SiftAggParTopK *
-sift_v6_par_topk_new(MemoryContext cx, const SiftAggSpec *spec, TupleDesc desc)
+sift_agg_par_topk_new(MemoryContext cx, const SiftAggSpec *spec, TupleDesc desc)
 {
 	SiftAggParTopK *t = MemoryContextAllocZero(cx, sizeof(SiftAggParTopK));
 
-	t->run = sift_v6_topk_run_new(cx, spec, desc);
+	t->run = sift_agg_topk_run_new(cx, spec, desc);
 	return t;
 }
 
 SiftAggTopKRun *
-sift_v6_par_topk_heap(const SiftAggParTopK *t)
+sift_agg_par_topk_heap(const SiftAggParTopK *t)
 {
 	return t->run;
 }
 
 bool
-sift_v6_par_topk_next(SiftAggParTopK *t, SiftAggParRun *r, Datum *values, bool *isnull)
+sift_agg_par_topk_next(SiftAggParTopK *t, SiftAggParRun *r, Datum *values, bool *isnull)
 {
 	if (!t->drained)
 	{
-		const bool	emitted = sift_v6_par_next(r, values, isnull);
+		const bool	emitted = sift_agg_par_next(r, values, isnull);
 
 		t->drained = true;
 		SIFT_INVARIANT(!emitted, "a run with a heap offers its groups there and emits none");
-		sift_v6_topk_run_finish(t->run);
+		sift_agg_topk_run_finish(t->run);
 	}
-	return sift_v6_topk_run_next(t->run, values, isnull);
+	return sift_agg_topk_run_next(t->run, values, isnull);
 }
 
 void
-sift_v6_par_topk_end(SiftAggParTopK *t)
+sift_agg_par_topk_end(SiftAggParTopK *t)
 {
-	sift_v6_topk_run_end(t->run);
+	sift_agg_topk_run_end(t->run);
 }

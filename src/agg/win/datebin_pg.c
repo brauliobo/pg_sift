@@ -1,5 +1,5 @@
 /*
- * agg/win/datebin_pg.c - the PostgreSQL side of v6_datebin_win.h.
+ * agg/win/datebin_pg.c - the PostgreSQL side of agg/win/datebin.h.
  */
 #include "agg/win/datebin_pg.h"
 

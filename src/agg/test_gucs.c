@@ -18,7 +18,7 @@ static bool test_agg_wait;
 static int	test_item_gate;
 
 void
-sift_v6_test_wait(void)
+sift_agg_test_wait(void)
 {
 	LOCKTAG		tag;
 
@@ -31,13 +31,13 @@ sift_v6_test_wait(void)
 
 /* every participant of a parallel aggregate waits for the advisory lock of this number before each item, so that what runs meanwhile is after the open of all of them */
 void
-sift_v6_test_item_gate(void)
+sift_agg_test_item_gate(void)
 {
 	sift_test_hold(test_item_gate);
 }
 
 void
-sift_v6_define_test_gucs(void)
+sift_agg_define_test_gucs(void)
 {
 	DefineCustomIntVariable("sift.test_item_gate",
 							"Testing: the participants of a parallel aggregate wait for the advisory lock of this number before each item (0 = none).",

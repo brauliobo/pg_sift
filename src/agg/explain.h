@@ -1,5 +1,5 @@
 /*
- * agg/explain.h - the EXPLAIN lines of Sift Aggregate that name what the scan reads (v6_explain.c)
+ * agg/explain.h - the EXPLAIN lines of Sift Aggregate that name what the scan reads (agg/explain.c)
  */
 #ifndef SIFT_AGG_EXPLAIN_H
 #define SIFT_AGG_EXPLAIN_H
@@ -14,43 +14,43 @@
 #include "core/store/ops.h"
 
 /* Filters (the quals of the scan: the index's and the batches') and Search (the text query of a sift index) of the scan of heap, read through index (NULL for a sift_table) */
-extern void sift_v6_explain_reads(const SiftAggSpec *spec, Relation heap, Relation index, ExplainState *es);
+extern void sift_agg_explain_reads(const SiftAggSpec *spec, Relation heap, Relation index, ExplainState *es);
 /* Group Keys: the columns the groups are of, when the statement names them as they are, and the keys the scan computes from a column as `column: expression`, with the calendar step a key keeps its value over */
-extern void sift_v6_explain_group_keys(CustomScanState *css, List *ancestors, const SiftAggSpec *spec, ExplainState *es);
+extern void sift_agg_explain_group_keys(CustomScanState *css, List *ancestors, const SiftAggSpec *spec, ExplainState *es);
 /* EXPLAIN ANALYZE: the grouping sets summed from the one the scan updates (agg/group/sets.c) */
-extern void sift_v6_explain_sets(const SiftAggSpec *spec, ExplainState *es);
+extern void sift_agg_explain_sets(const SiftAggSpec *spec, ExplainState *es);
 /* VERBOSE: the columns whose COUNT(DISTINCT) the scan counts as the rows they name (SAGG_COUNT_ROWS), with no set of values */
-extern void sift_v6_explain_rows_counted(const SiftAggSpec *spec, ExplainState *es);
+extern void sift_agg_explain_rows_counted(const SiftAggSpec *spec, ExplainState *es);
 /* the same for the keys of the stream aggregate (ints: the oid of its source, the range table index of the relation and whether the source is a sift_table): columns, and the bins it computes */
-extern void sift_v6_explain_stream_keys(const List *ints, const List *keys, ExplainState *es);
+extern void sift_agg_explain_stream_keys(const List *ints, const List *keys, ExplainState *es);
 /* Pushed Aggregates: the aggregates the scan runs (a CASE of an aggregate as its FILTER), as the statement names their columns */
-extern void sift_v6_explain_pushed_aggs(CustomScanState *css, List *ancestors, ExplainState *es);
+extern void sift_agg_explain_pushed_aggs(CustomScanState *css, List *ancestors, ExplainState *es);
 /* Lookup Joins: the relations the plans of the dimensions of a star join read; rows_shared: the rows of their tables the leader of a parallel scan shared with its workers */
-extern void sift_v6_explain_lookup_joins(CustomScanState *css, const SiftAggExt *ext, uint64 rows_shared, ExplainState *es);
+extern void sift_agg_explain_lookup_joins(CustomScanState *css, const SiftAggExt *ext, uint64 rows_shared, ExplainState *es);
 /* the Lookup Joins line of a node whose children are the plans of its lookups, all joined as mode */
-extern void sift_v6_explain_join_names(List *children, SiftAggJoinMode mode, ExplainState *es);
+extern void sift_agg_explain_join_names(List *children, SiftAggJoinMode mode, ExplainState *es);
 
 /* an expression of a statement being planned as the statement names its relations: the columns of every relation of its range table (prefix: qualified by their relation) */
-extern char *sift_v6_deparse_planning(PlannerInfo *root, Node *e, bool prefix);
+extern char *sift_agg_deparse_planning(PlannerInfo *root, Node *e, bool prefix);
 
 /* Partitions: the partitions the scan reads and those pruned, and whether it gives the groups of each when its rows end (SiftAggSpec.part_finish) */
-extern void sift_v6_explain_parts(const SiftAggSpec *spec, ExplainState *es);
+extern void sift_agg_explain_parts(const SiftAggSpec *spec, ExplainState *es);
 
 /* Projection: the projection a statement was served from, its parts and the rows of its base */
-extern void sift_v6_explain_proj(const SiftProjResult *proj, ExplainState *es);
+extern void sift_agg_explain_proj(const SiftProjResult *proj, ExplainState *es);
 
 /* Top-N: the sort keys and the limit of the groups (the spec of the aggregate scan, when it gives the best groups in order) */
-extern void sift_v6_explain_topn_groups(const SiftAggSpec *spec, ExplainState *es);
+extern void sift_agg_explain_topn_groups(const SiftAggSpec *spec, ExplainState *es);
 
 /*
  * Unnest, Map Keys and Unnest Value: the lateral columnar unnest of the scan, the members of documents it reads by a path (SiftAggSpec.jmembers) as
  * `attname['key'] type, ..`, and the array whose values it reads (desc: the attributes of the host)
  */
-extern void sift_v6_explain_doc_reads(const SiftAggSpec *spec, TupleDesc desc, ExplainState *es);
+extern void sift_agg_explain_doc_reads(const SiftAggSpec *spec, TupleDesc desc, ExplainState *es);
 
 /*
  * The counters of a run of the Format 2.0 engine for EXPLAIN (ANALYZE): every worker counts in a struct of its own, with no atomic in a loop, and the leader merges
- * them once at the end of the scan; sift_agg_explain_v6 prints them as the compact lines of the plan.
+ * them once at the end of the scan; sift_agg_explain prints them as the compact lines of the plan.
  */
 typedef struct SiftAggExplainStats
 {
@@ -72,8 +72,8 @@ typedef struct SiftAggExplainStats
 	int64		dict_shared_hits, dict_shared_misses;	/* VERBOSE: the segment dictionaries the backend copied from shared memory, and parsed itself, while the node ran (agg/stats.h) */
 } SiftAggExplainStats;
 
-extern void sift_agg_explain_v6(ExplainState *es, const SiftAggExplainStats *st, const char *simd, int workers_launched, int workers_planned);
+extern void sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *simd, int workers_launched, int workers_planned);
 /* the counters of a scan (the granules it read, pruned and answered, the rows a point directory named and those it vetted with the heap) as EXPLAIN (ANALYZE) prints them */
-extern void sift_v6_explain_scan_stats(const SiftAggScanStats *s, SiftAggExplainStats *ex);
+extern void sift_agg_explain_scan_stats(const SiftAggScanStats *s, SiftAggExplainStats *ex);
 
 #endif							/* SIFT_AGG_EXPLAIN_H */

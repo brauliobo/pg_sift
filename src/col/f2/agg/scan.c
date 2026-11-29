@@ -62,7 +62,7 @@ col_init(AggScan *s, int leaf, const SiftAggCol *c, bool key, bool takes_nan)
 	AggCol	   *n = &s->cols[s->ncols];
 
 	*n = (AggCol) {.leaf = leaf,.attno = c->attno,.scale = c->scale,.json = c->jleaf > 0,.jtype = c->jtype,.jsonb_cast = c->jsonb_cast,.jint = c->jint,.jbase = c->jtype ? type_of_leaf_value(s, leaf) : 0,
-		.typid = c->typid,.cls = sift_v6_col_class(c),.nan_ok = takes_nan,.key_only = key,.is_table = s->is_table && c->jleaf == 0};
+		.typid = c->typid,.cls = sift_agg_col_class(c),.nan_ok = takes_nan,.key_only = key,.is_table = s->is_table && c->jleaf == 0};
 	n->bare = n->is_table && sift_f2_store_open(s->host)->headerless && sift_f2_type_bare_bytes(c->typid);
 	/* MEM[MEM-AGG-05]: SiftAggScan batch column buffer (SIFT_VEC_LEN * elem + SIFT_VEC_PAD: 8B an element, 16KB a column; 16B, 32KB, only for a text or JSON column; was 32KB for every column) */
 	n->vec.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * (n->cls == SAGG_C_TEXT || c->jleaf > 0 ? sizeof(SiftStrView) : sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
@@ -86,7 +86,7 @@ lane_cols(AggScan *s, int head)
 static void
 member_cols(AggScan *s, AggCol *n, const SiftAggCol *c)
 {
-	AggMember   *m = sift_f2_v6_member_new(s, c);
+	AggMember   *m = sift_f2_agg_member_new(s, c);
 
 	n->member = m;
 	s->members |= m->group >= 0 || (c->typid != FLOAT8OID && s->defs[c->jleaf - 1].store == SIFT_COLS_F8);
@@ -102,7 +102,7 @@ member_cols(AggScan *s, AggCol *n, const SiftAggCol *c)
 static bool
 sourceless(const AggScan *s, const SiftAggCol *c)
 {
-	return c->derive > 0 && sift_v6_pgexpr_sourceless(s->spec, &s->spec->derive[c->derive - 1]);
+	return c->derive > 0 && sift_agg_pgexpr_sourceless(s->spec, &s->spec->derive[c->derive - 1]);
 }
 
 static AggCol *
@@ -113,13 +113,13 @@ col_for(AggScan *s, const int *first, SiftAggCol c, bool key, bool takes_nan, in
 
 	if (c.derive > 0)
 		c = s->spec->derive[c.derive - 1].src;
-	if (sift_v6_vatt_is_json(c.attno))
-		c = sift_v6_spec_vatt_col(s->spec, c.attno, c.typid, c.scale);
+	if (sift_agg_vatt_is_json(c.attno))
+		c = sift_agg_spec_vatt_col(s->spec, c.attno, c.typid, c.scale);
 	leaf = c.attno == SIFT_AGG_SCORE_ATTNO ? -1 : c.jleaf > 0 ? c.jleaf - 1 : first[c.attno];
 
 	for (int i = 0; i < s->ncols; i++)
 		if (s->cols[i].leaf == leaf && !s->cols[i].lane && s->cols[i].jmember == c.jmember && s->cols[i].jtype == c.jtype && s->cols[i].jsonb_cast == c.jsonb_cast && s->cols[i].jint == c.jint &&
-			s->cols[i].cls == sift_v6_col_class(&c))
+			s->cols[i].cls == sift_agg_col_class(&c))
 		{
 			s->cols[i].key_only &= key;
 			s->cols[i].nan_ok &= takes_nan || s->cols[i].cls == SAGG_C_DATUM;
@@ -149,11 +149,11 @@ reads_fact(const SiftAggCol *c)
 
 /* the slot of a column of the pipe: what the scan derived from columns, a payload column of a dimension, or the column of the fact side that col_for finds */
 int
-sift_f2_v6_slot_of(AggScan *s, const int *first, const SiftAggCol *c, bool takes_nan)
+sift_f2_agg_slot_of(AggScan *s, const int *first, const SiftAggCol *c, bool takes_nan)
 {
 	if (c->derive > 0)
 		return s->ncols + c->derive - 1;
-	return c->src == SAGG_SRC_DIM ? sift_v6_pipe_dim_slot(s->pipe, c->dim, c->slot) : (int) (col_for(s, first, *c, false, takes_nan, 0) - s->cols);
+	return c->src == SAGG_SRC_DIM ? sift_agg_pipe_dim_slot(s->pipe, c->dim, c->slot) : (int) (col_for(s, first, *c, false, takes_nan, 0) - s->cols);
 }
 
 /* whether a star join reads the column of the fact side: a key of a dimension or a column of a condition of the join */
@@ -162,7 +162,7 @@ join_reads(const SiftAggExt *x, int attno)
 {
 	for (int d = 0; x != NULL && d < x->ndims; d++)
 		for (int k = 0; k < x->dim[d].nkeys; k++)
-			if (sift_v6_xdim_key_is_col(&x->dim[d], k) && x->dim[d].fsrc[k] == SAGG_SRC_ATTR && sift_v6_xdim_key_col(&x->dim[d], k).attno == attno)
+			if (sift_agg_xdim_key_is_col(&x->dim[d], k) && x->dim[d].fsrc[k] == SAGG_SRC_ATTR && sift_agg_xdim_key_col(&x->dim[d], k).attno == attno)
 				return true;
 	for (int i = 0; x != NULL && i < x->nrcol; i++)
 		if (x->rcol[i].src == SAGG_SRC_ATTR && x->rcol[i].attno == attno)
@@ -179,7 +179,7 @@ read_by_code_only(const SiftAggSpec *spec, int attno)
 {
 	bool		distinct = false;
 
-	if (sift_v6_spec_pg_reads(spec) || join_reads(spec->ext, attno))
+	if (sift_agg_spec_pg_reads(spec) || join_reads(spec->ext, attno))
 		return false;
 	for (int i = 0; i < spec->nkeys; i++)
 		if (spec->key[i].attno == attno)
@@ -191,9 +191,9 @@ read_by_code_only(const SiftAggSpec *spec, int attno)
 		for (int c = 0; c < a->nxcols; c++)
 			if (a->xcol[c].attno == attno)
 				return false;
-		if ((a->kind == SAGG_ARG_MAX || a->kind == SAGG_ARG_MIN || v6g_is_gen(a)) && a->arg2.attno == attno)
+		if ((a->kind == SAGG_ARG_MAX || a->kind == SAGG_ARG_MIN || group_is_gen(a)) && a->arg2.attno == attno)
 			return false;
-		if (sift_v6_kind_reads_column(a->kind) && a->arg.attno == attno)
+		if (sift_agg_kind_reads_column(a->kind) && a->arg.attno == attno)
 		{
 			if (a->kind != SAGG_COUNT_DISTINCT || a->nxcols > 0)
 				return false;
@@ -221,7 +221,7 @@ setup_pipe(AggScan *s, const int *first, SiftAggStarRun *star)
 	for (int i = 0; i < s->ncols; i++)
 		type[i] = s->cols[i].vec.type;
 	for (int k = 0; k < s->nderived; k++)
-		type[s->ncols + k] = sift_v6_derive_vec_type(spec, s->derived[k].d);
+		type[s->ncols + k] = sift_agg_derive_vec_type(spec, s->derived[k].d);
 	for (int b = 0; b < s->nbins; b++)
 		type[nbin + b] = SVEC_I64;
 	if (s->rows != NULL)
@@ -229,25 +229,25 @@ setup_pipe(AggScan *s, const int *first, SiftAggStarRun *star)
 		type[nfact - 1] = SVEC_I64;
 		s->tidvec.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sizeof(uint64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 	}
-	s->pipe = sift_v6_pipe_new(CurrentMemoryContext, spec, s->group, s->rows, nfact, type);
-	sift_v6_pipe_take_emit(s->pipe, &s->emit, &s->emit_arg);
-	sift_v6_star_attach(star, s->pipe);
+	s->pipe = sift_agg_pipe_new(CurrentMemoryContext, spec, s->group, s->rows, nfact, type);
+	sift_agg_pipe_take_emit(s->pipe, &s->emit, &s->emit_arg);
+	sift_agg_star_attach(star, s->pipe);
 	for (int d = 0; d < x->ndims; d++)
 		for (int k = 0; k < x->dim[d].nkeys; k++)
-			if (sift_v6_xdim_key_is_col(&x->dim[d], k))
+			if (sift_agg_xdim_key_is_col(&x->dim[d], k))
 			{
-				const SiftAggCol key = sift_v6_xdim_key_col(&x->dim[d], k);
+				const SiftAggCol key = sift_agg_xdim_key_col(&x->dim[d], k);
 
-			s->pipe->fslot[d][k] = sift_f2_v6_slot_of(s, first, &key, false);
+			s->pipe->fslot[d][k] = sift_f2_agg_slot_of(s, first, &key, false);
 			}
 	for (int i = 0; i < x->nrcol; i++)
-		s->pipe->rslot[i] = sift_f2_v6_slot_of(s, first, &x->rcol[i], false);
+		s->pipe->rslot[i] = sift_f2_agg_slot_of(s, first, &x->rcol[i], false);
 	for (int i = 0; i < spec->nkeys; i++)
-		s->pipe->key_slot[i] = sift_f2_v6_slot_of(s, first, &spec->key[i], spec->rows);
+		s->pipe->key_slot[i] = sift_f2_agg_slot_of(s, first, &spec->key[i], spec->rows);
 	for (int b = 0; b < s->nbins; b++)
 		s->pipe->key_slot[s->bins[b].key] = nbin + b;
-	for (int v = 0; v < sift_v6_spec_nvec(spec); v++)
-		s->pipe->arg_slot[v] = sift_v6_vec_col(spec, v) == NULL ? -1 : sift_f2_v6_slot_of(s, first, sift_v6_vec_col(spec, v), sift_v6_vec_takes_nan(spec, v));
+	for (int v = 0; v < sift_agg_spec_nvec(spec); v++)
+		s->pipe->arg_slot[v] = sift_agg_vec_col(spec, v) == NULL ? -1 : sift_f2_agg_slot_of(s, first, sift_agg_vec_col(spec, v), sift_agg_vec_takes_nan(spec, v));
 	s->fact = palloc(nfact * sizeof(SiftVec *));
 	for (int i = 0; i < s->ncols; i++)
 		s->fact[i] = s->cols[i].lane ? &no_vec : &s->cols[i].vec;
@@ -285,7 +285,7 @@ setup_derived(AggScan *s, const int *first)
 		for (int j = 0; j < k && dv->prefix == NULL; j++)
 			if (sift_vn_prefix_of(&spec->derive[j], dv->d))
 				dv->prefix = &s->derived[j];
-		if (!sift_v6_pgexpr_sourceless(spec, dv->d))
+		if (!sift_agg_pgexpr_sourceless(spec, dv->d))
 			dv->src = &col_for(s, first, dv->d->src, false, dv->d->kind == SVD_PG_EXPR || sift_vn_carries_nan(dv->d), 0)->vec;
 		for (int i = 0; i < dv->d->ncond; i++)
 			dv->cond[i] = &col_for(s, first, dv->d->cond[i], false, sift_vn_carries_nan(dv->d), 0)->vec;
@@ -319,7 +319,7 @@ bq_col(void *arg, const SiftAggInCol *c)
 	return input_col(arg, c, false);
 }
 
-/* the inputs of an expression PostgreSQL evaluates: a NaN is the value it is for PostgreSQL (sift_v6_vec_datum) */
+/* the inputs of an expression PostgreSQL evaluates: a NaN is the value it is for PostgreSQL (sift_agg_vec_datum) */
 static const SiftVec *
 pg_col(void *arg, const SiftAggInCol *c)
 {
@@ -329,7 +329,7 @@ pg_col(void *arg, const SiftAggInCol *c)
 static bool
 reads_raising(Node *n, void *context)
 {
-	return n != NULL && ((IsA(n, Var) && sift_v6_vatt_raises(((const Var *) n)->varattno)) || expression_tree_walker(n, reads_raising, context));
+	return n != NULL && ((IsA(n, Var) && sift_agg_vatt_raises(((const Var *) n)->varattno)) || expression_tree_walker(n, reads_raising, context));
 }
 
 /* the quals no scan key says: their input is the relation's, their columns are decoded with the others */
@@ -343,15 +343,15 @@ setup_bq(AggScan *s, const int *first)
 	if (s->spec->vqual == NIL)
 		return;
 	if (s->is_table)
-		sift_v6_input_init_table(&in, s->host);
+		sift_agg_input_init_table(&in, s->host);
 	else
-		sift_v6_input_init_rel(&in, s->host);
-	s->bq = sift_v6_bq_open(CurrentMemoryContext, s->spec->vqual, &in, bq_col, &cols, s->spec->exec);
+		sift_agg_input_init_rel(&in, s->host);
+	s->bq = sift_agg_bq_open(CurrentMemoryContext, s->spec->vqual, &in, bq_col, &cols, s->spec->exec);
 	foreach_ptr(Node, q, s->spec->vqual)
 		if (!reads_raising((Node *) q, NULL))
 			uncast = lappend(uncast, q);
 	if (uncast != NIL && list_length(uncast) < list_length(s->spec->vqual))
-		s->bq_uncast = sift_v6_bq_open(CurrentMemoryContext, uncast, &in, bq_col, &cols, s->spec->exec);
+		s->bq_uncast = sift_agg_bq_open(CurrentMemoryContext, uncast, &in, bq_col, &cols, s->spec->exec);
 }
 
 /* the keys, arguments, derivations, quals and bins of the spec over the columns of the relation */
@@ -360,29 +360,29 @@ setup_spec(AggScan *s, const int *first)
 {
 	const SiftAggSpec *spec = s->spec;
 	const SiftAggExt *x = spec->ext;
-	const int	nvec = sift_v6_spec_nvec(spec);
+	const int	nvec = sift_agg_spec_nvec(spec);
 
 	for (int i = 0; i < spec->nkeys; i++)
 		if (reads_fact(&spec->key[i]) && !sourceless(s, &spec->key[i]))
-			s->keyvec[i] = &col_for(s, first, spec->key[i], x == NULL && (!spec->rows || sift_v6_rows_code_key(spec, i)), spec->rows, 0)->vec;
+			s->keyvec[i] = &col_for(s, first, spec->key[i], x == NULL && (!spec->rows || sift_agg_rows_code_key(spec, i)), spec->rows, 0)->vec;
 	for (int v = 0; v < nvec; v++)
-		if (sift_v6_vec_col(spec, v) != NULL && reads_fact(sift_v6_vec_col(spec, v)) && !sourceless(s, sift_v6_vec_col(spec, v)))
-			s->argvec[v] = &col_for(s, first, *sift_v6_vec_col(spec, v), false, sift_v6_vec_takes_nan(spec, v), sift_v6_vec_fclause(spec, v))->vec;
+		if (sift_agg_vec_col(spec, v) != NULL && reads_fact(sift_agg_vec_col(spec, v)) && !sourceless(s, sift_agg_vec_col(spec, v)))
+			s->argvec[v] = &col_for(s, first, *sift_agg_vec_col(spec, v), false, sift_agg_vec_takes_nan(spec, v), sift_agg_vec_fclause(spec, v))->vec;
 	for (int d = 0; x != NULL && d < x->ndims; d++)
 		for (int k = 0; k < x->dim[d].nkeys; k++)
-			if (sift_v6_xdim_key_is_col(&x->dim[d], k) && x->dim[d].fsrc[k] == SAGG_SRC_ATTR)
-				col_for(s, first, sift_v6_xdim_key_col(&x->dim[d], k), false, false, 0);
+			if (sift_agg_xdim_key_is_col(&x->dim[d], k) && x->dim[d].fsrc[k] == SAGG_SRC_ATTR)
+				col_for(s, first, sift_agg_xdim_key_col(&x->dim[d], k), false, false, 0);
 	for (int i = 0; x != NULL && i < x->nrcol; i++)
 		if (x->rcol[i].src == SAGG_SRC_ATTR && x->rcol[i].derive == 0)
 			col_for(s, first, x->rcol[i], false, false, 0);
 	setup_derived(s, first);
 	for (int i = 0; i < spec->nfcols; i++)
 		if (spec->fcol[i].derive > 0)
-			s->argvec[sift_v6_spec_fvec(spec) + i] = &s->derived[spec->fcol[i].derive - 1].out.vec;
+			s->argvec[sift_agg_spec_fvec(spec) + i] = &s->derived[spec->fcol[i].derive - 1].out.vec;
 	setup_bq(s, first);
 	for (int k = 0; k < s->nderived; k++)
 		if (s->derived[k].d->kind == SVD_PG_EXPR)
-			s->derived[k].pg = sift_v6_pgexpr_bind(CurrentMemoryContext, spec, s->derived[k].d, pg_col, &(BqCols) {s, first}, s->derived[k].pgin);
+			s->derived[k].pg = sift_agg_pgexpr_bind(CurrentMemoryContext, spec, s->derived[k].d, pg_col, &(BqCols) {s, first}, s->derived[k].pgin);
 	for (int i = 0; i < s->ncols; i++)
 		s->cols[i].by_code = s->cols[i].cls == SAGG_C_TEXT && !s->cols[i].json && read_by_code_only(spec, s->cols[i].attno);
 	s->bins = palloc0(Max(spec->nbins, 1) * sizeof(AggBin));
@@ -400,35 +400,35 @@ setup_spec(AggScan *s, const int *first)
 }
 
 void
-sift_f2_v6_scan_setup(AggScan *s, const SiftColDef *defs, const int *first, SiftAggStarRun *star)
+sift_f2_agg_scan_setup(AggScan *s, const SiftColDef *defs, const int *first, SiftAggStarRun *star)
 {
 	const SiftAggSpec *spec = s->spec;
 	const SiftAggExt *x = spec->ext;
-	const int	nvec = sift_v6_spec_nvec(spec);
+	const int	nvec = sift_agg_spec_nvec(spec);
 	MemoryContext old;
 
-	s->cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg v6 scan");
+	s->cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg scan");
 	old = MemoryContextSwitchTo(s->cx);
 	s->defs = defs;
 	s->first = first;
-	s->cols = palloc0((spec->nkeys + nvec + spec->nderive * (1 + SIFT_AGG_MAX_CASE) + sift_v6_spec_pg_inputs(spec) + (x != NULL ? x->ndims * SIFT_STAR_MAX_KEYS + x->nrcol : 0) + (spec->vqual != NIL ? SIFT_AGG_MAX_COLS : 0)) * SIFT_COL_MAX_LANES * sizeof(AggCol));
+	s->cols = palloc0((spec->nkeys + nvec + spec->nderive * (1 + SIFT_AGG_MAX_CASE) + sift_agg_spec_pg_inputs(spec) + (x != NULL ? x->ndims * SIFT_STAR_MAX_KEYS + x->nrcol : 0) + (spec->vqual != NIL ? SIFT_AGG_MAX_COLS : 0)) * SIFT_COL_MAX_LANES * sizeof(AggCol));
 	s->keyvec = palloc(Max(spec->nkeys, 1) * sizeof(SiftVec *));
 	s->argvec = palloc0(Max(nvec, 1) * sizeof(SiftVec *));
 	setup_spec(s, first);
 	for (int i = 0; i < s->ncols; i++)
 		if ((s->cols[i].json || s->cols[i].cls == SAGG_C_DATUM) && s->batch_cx == NULL)
 			/* MEM[MEM-AGG-05]: SiftAggScan batch_cx (the json exceptions of a batch, made only when a column reads a JSON key; was made for every scan) */
-			s->batch_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg v6 json exceptions");
-	sift_f2_v6_cols_setup(s);
-	if (sift_v6_ext_piped(x))
+			s->batch_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg json exceptions");
+	sift_f2_agg_cols_setup(s);
+	if (sift_agg_ext_piped(x))
 		setup_pipe(s, first, star);
 	MemoryContextSwitchTo(old);
 }
 
 void
-sift_f2_v6_scan_end(AggScan *s)
+sift_f2_agg_scan_end(AggScan *s)
 {
-	sift_f2_v6_member_end(s);
+	sift_f2_agg_member_end(s);
 	MemoryContextDelete(s->cx);
 }
 
@@ -439,7 +439,7 @@ derive_rows(void *arg, int k, const SiftBatchSel *bs)
 	const AggDerived *dv = &s->derived[k];
 
 	if (dv->d->kind == SVD_PG_EXPR)
-		sift_v6_pgexpr_derive(dv->pg, dv->pgin, bs, &s->derived[k].out);
+		sift_agg_pgexpr_derive(dv->pg, dv->pgin, bs, &s->derived[k].out);
 	else if (dv->d->kind == SVD_NUM_EXPR)
 		sift_vn_derive(dv->d, dv->cond, dv->prefix ? &dv->prefix->out.vec : NULL, dv->prefix ? dv->prefix->d->ncond : 0, bs, &s->derived[k].out);
 	else
@@ -447,18 +447,18 @@ derive_rows(void *arg, int k, const SiftBatchSel *bs)
 }
 
 void
-sift_f2_v6_derive_columns(AggScan *s)
+sift_f2_agg_derive_columns(AggScan *s)
 {
 	SiftAggGroup *g = s->pipe != NULL ? NULL : s->emit == NULL ? s->group : s->into;
 
-	sift_v6_derive_batch(g, s->nderived, &s->bs, s->argvec, derive_rows, s);
+	sift_agg_derive_batch(g, s->nderived, &s->bs, s->argvec, derive_rows, s);
 	if (s->spec->affine)
 		sift_vx_affine_check(s->spec, s->keyvec[0], &s->bs);
 }
 
 /* The keys that are date_bin() of a column, for the rows of the batch: the error of PostgreSQL for a row that overflows, raised only for a row the scan keeps */
 void
-sift_f2_v6_bin_keys(AggScan *s)
+sift_f2_agg_bin_keys(AggScan *s)
 {
 	for (int i = 0; i < s->nbins; i++)
 	{
@@ -478,7 +478,7 @@ sift_f2_v6_bin_keys(AggScan *s)
 }
 
 uint16
-sift_f2_v6_vet_slice(AggScan *s, const uint64 *live, const uint64 *tid, bool visible, int off, int n)
+sift_f2_agg_vet_slice(AggScan *s, const uint64 *live, const uint64 *tid, bool visible, int off, int n)
 {
 	SiftBatchSel *bs = &s->bs;
 	const int	words = (n + 63) / 64;
@@ -487,13 +487,13 @@ sift_f2_v6_vet_slice(AggScan *s, const uint64 *live, const uint64 *tid, bool vis
 	memcpy(bs->mask, live + off / 64, words * sizeof(uint64));
 	if (n & 63)
 		bs->mask[words - 1] &= (UINT64CONST(1) << (n & 63)) - 1;
-	if (s->spec->tid_range && sift_v6_tid_mask(&s->vet, s->spec->tid_lo, s->spec->tid_hi, tid, off, n, bs) == 0)
+	if (s->spec->tid_range && sift_agg_tid_mask(&s->vet, s->spec->tid_lo, s->spec->tid_hi, tid, off, n, bs) == 0)
 		return 0;
-	return sift_v6_vet_mask(&s->vet, tid, off, visible, n, bs);
+	return sift_agg_vet_mask(&s->vet, tid, off, visible, n, bs);
 }
 
 bool
-sift_f2_v6_batch_visible(const AggScan *s, const SiftF2Batch *b)
+sift_f2_agg_batch_visible(const AggScan *s, const SiftF2Batch *b)
 {
 	return s->vet.heap == NULL || s->all_visible || (b->part != NULL && b->part == s->visible_part);
 }
@@ -524,16 +524,16 @@ part_offer(void *arg, const SiftPartDesc *d, bool countable, bool *tids_unneeded
 {
 	AggScan	   *s = arg;
 
-	s->visible_part = sift_v6_vis_part_settled(&s->vet, d) || sift_v6_vis_part_all_visible(&s->vis, s->vet.heap, d) ? d : NULL;
+	s->visible_part = sift_agg_vis_part_settled(&s->vet, d) || sift_agg_vis_part_all_visible(&s->vis, s->vet.heap, d) ? d : NULL;
 	if (s->visible_part == NULL || s->spec->tid_range)
 		return false;
 	if (countable && s->count_only)
 	{
-		sift_v6_group_add_rows(s->group, d->nrows);
+		sift_agg_group_add_rows(s->group, d->nrows);
 		s->stats->rows += d->nrows;
 		return true;
 	}
-	if (s->stat != NULL && sift_v6_colstat_offer(s->stat, d, countable))
+	if (s->stat != NULL && sift_agg_colstat_offer(s->stat, d, countable))
 	{
 		s->stats->rows += d->nrows;
 		return true;
@@ -571,7 +571,7 @@ zone_offer(void *arg, const SiftPartDesc *d, const SiftF2PartZone *zone)
 	bs->n_active = 2;
 	bs->all_active = true;
 	bs->has_sel = false;
-	sift_v6_group_update(s->group, bs, s->keyvec, s->argvec);
+	sift_agg_group_update(s->group, bs, s->keyvec, s->argvec);
 	s->stats->rows += d->nrows;
 	return true;
 }
@@ -580,27 +580,27 @@ zone_offer(void *arg, const SiftPartDesc *d, const SiftF2PartZone *zone)
 static void
 fold_slice(AggScan *s, const ColView *views, const float4 *score, const uint64 *tid, uint64 part_gen, int off, int n)
 {
-	uint64	  **raises = sift_f2_v6_fill_cols(s, views, tid, score, part_gen, off, n);
+	uint64	  **raises = sift_f2_agg_fill_cols(s, views, tid, score, part_gen, off, n);
 	AggRaises	r;
 
 	if (s->pipe != NULL && s->emit == NULL)
 	{
-		sift_f2_v6_raises(s, raises, n, &r);
+		sift_f2_agg_raises(s, raises, n, &r);
 		if (s->rows != NULL)
 			fill_tids(s, tid + off, n);
-		sift_f2_v6_pipe_raises(s, views, tid, &r, off, n);
+		sift_f2_agg_pipe_raises(s, views, tid, &r, off, n);
 	}
 	else
-		sift_f2_v6_raise_kept(s, views, tid, raises, off, n);
+		sift_f2_agg_raise_kept(s, views, tid, raises, off, n);
 	if (s->bq != NULL)
 	{
-		sift_v6_bq_filter(s->bq, &s->bs);
+		sift_agg_bq_filter(s->bq, &s->bs);
 		if (s->bs.n_active == 0)
 			return;
 	}
-	sift_f2_v6_refuse_nans(s);
-	sift_f2_v6_derive_columns(s);
-	sift_f2_v6_bin_keys(s);
+	sift_f2_agg_refuse_nans(s);
+	sift_f2_agg_derive_columns(s);
+	sift_f2_agg_bin_keys(s);
 	s->stats->rows += s->bs.n_active;
 	if (s->emit != NULL)
 		s->emit(s->emit_arg, &s->bs, s->keyvec, s->argvec);
@@ -608,38 +608,38 @@ fold_slice(AggScan *s, const ColView *views, const float4 *score, const uint64 *
 	{
 		if (s->rows != NULL)
 			fill_tids(s, tid + off, n);
-		sift_v6_pipe_run(s->pipe, s->fact, &s->bs);
+		sift_agg_pipe_run(s->pipe, s->fact, &s->bs);
 	}
 	else
 	{
 		if (s->rows != NULL)
-			sift_v6_rows_update(s->rows, &s->bs, s->keyvec, tid + off);
+			sift_agg_rows_update(s->rows, &s->bs, s->keyvec, tid + off);
 		if (s->group != NULL)
-			sift_v6_group_update(s->group, &s->bs, s->keyvec, s->argvec);
+			sift_agg_group_update(s->group, &s->bs, s->keyvec, s->argvec);
 	}
 }
 
 void
-sift_f2_v6_sink(void *arg, const SiftF2Batch *b)
+sift_f2_agg_sink(void *arg, const SiftF2Batch *b)
 {
 	AggScan	   *s = arg;
-	const bool	visible = sift_f2_v6_batch_visible(s, b);
+	const bool	visible = sift_f2_agg_batch_visible(s, b);
 
 	if (s->stat != NULL && visible)
-		sift_v6_colstat_note(s->stat, b);
+		sift_agg_colstat_note(s->stat, b);
 	for (int off = 0; off < b->n; off += SIFT_VEC_LEN)
 	{
 		const int	n = Min(SIFT_VEC_LEN, b->n - off);
 
 		s->stats->batches++;
-		if (sift_f2_v6_vet_slice(s, b->live, b->tid, visible, off, n) == 0)
+		if (sift_f2_agg_vet_slice(s, b->live, b->tid, visible, off, n) == 0)
 			continue;
 		fold_slice(s, b->views, NULL, b->tid, b->part != NULL ? b->part->part_gen : 0, off, n);
 	}
 }
 
 void
-sift_f2_v6_flush_grans(AggScan *s)
+sift_f2_agg_flush_grans(AggScan *s)
 {
 	s->stats->grans += s->grans.scanned;
 	s->stats->grans_pruned_zone += s->grans.pruned_zone;
@@ -651,7 +651,7 @@ sift_f2_v6_flush_grans(AggScan *s)
 }
 
 int *
-sift_f2_v6_scan_leaves(const AggScan *s)
+sift_f2_agg_scan_leaves(const AggScan *s)
 {
 	int		   *leaves = palloc(Max(s->ncols, 1) * sizeof(int));
 
@@ -668,24 +668,24 @@ part_dict_offer(void *arg, const SiftPartDesc *d, const SiftGranuleDict *dicts)
 	SiftDictSrc src[SIFT_AGG_MAX_KEYS + 16];
 
 	if (s->visible_part == NULL || s->spec->tid_range || s->visible_part->part_gen != d->part_gen || s->group == NULL || s->emit != NULL || s->pipe != NULL || s->rows != NULL || s->gate != NULL ||
-		s->nbins > 0 || s->nderived > 0 || s->ncols > lengthof(src) || !v6g_dist_dict_only(s->group))
+		s->nbins > 0 || s->nderived > 0 || s->ncols > lengthof(src) || !group_dist_dict_only(s->group))
 		return false;
 	for (int i = 0; i < s->ncols; i++)
 	{
 		if (!s->cols[i].by_code || dicts[i].off == NULL)
 			return false;
-		src[i] = (SiftDictSrc) {.gen = sift_v6_dict_gen(s->host, d->part_gen),.n = dicts[i].n,.off = dicts[i].off,.bytes = dicts[i].bytes};
-		if (!v6g_dist_dict_fits(&src[i]))
+		src[i] = (SiftDictSrc) {.gen = sift_agg_dict_gen(s->host, d->part_gen),.n = dicts[i].n,.off = dicts[i].off,.bytes = dicts[i].bytes};
+		if (!group_dist_dict_fits(&src[i]))
 			return false;
 	}
 	for (int i = 0; i < s->ncols; i++)
-		v6g_dist_dict_part(s->group, s->cols[i].attno, &src[i]);
+		group_dist_dict_part(s->group, s->cols[i].attno, &src[i]);
 	s->stats->rows += d->nrows;
 	return true;
 }
 
 int
-sift_f2_v6_rows_bound_leaf(const AggScan *s)
+sift_f2_agg_rows_bound_leaf(const AggScan *s)
 {
 	const SiftVec *key = s->keyvec[s->spec->topk_item[0].pos];
 
@@ -713,7 +713,7 @@ pin_begin(AggScan *s, Relation index, Snapshot snap)
 	for (int i = 0; i < s->ncols; i++)
 		cols[i] = (SiftAggPinCol) {.leaf = s->cols[i].leaf,.plain_int = (s->cols[i].cls == SAGG_C_I32 || s->cols[i].cls == SAGG_C_I64) && s->cols[i].scale == 0 && !s->cols[i].json &&
 			s->cols[i].attno > 0 && s->cols[i].typid != NUMERICOID};
-	return sift_v6_pin_begin(s->spec, s->group, s->stats, sift_col_rel(index)->first, index, snap, par_part_ok, s, s->pipe, cols, s->ncols);
+	return sift_agg_pin_begin(s->spec, s->group, s->stats, sift_col_rel(index)->first, index, snap, par_part_ok, s, s->pipe, cols, s->ncols);
 }
 
 /* One pass over the index (over the rows of the bridge, when it is one) */
@@ -722,7 +722,7 @@ scan_pass(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sn
 {
 	IndexScanDesc scan = sift_index_beginscan(heap, index, snap, nkeys);
 	int			nzones;
-	const SiftColPrune *zones = sift_f2_v6_zone_tests(s->spec, index, &nzones, s->stats);
+	const SiftColPrune *zones = sift_f2_agg_zone_tests(s->spec, index, &nzones, s->stats);
 
 	index_rescan(scan, keys, nkeys, NULL, 0);
 	sift_f2_scan_skip_parts(scan, skip, nskip);
@@ -733,28 +733,28 @@ scan_pass(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sn
 	sift_f2_scan_set_part_sink(scan, part_offer);
 	sift_f2_scan_set_part_dict_sink(scan, part_dict_offer);
 	sift_f2_scan_set_zone_sink(scan, zone_offer);
-	if (s->rows != NULL && s->group == NULL && sift_v6_rows_bound(s->rows) != NULL)
+	if (s->rows != NULL && s->group == NULL && sift_agg_rows_bound(s->rows) != NULL)
 	{
-		const int	leaf = sift_f2_v6_rows_bound_leaf(s);
+		const int	leaf = sift_f2_agg_rows_bound_leaf(s);
 
 		if (leaf >= 0)
-			sift_f2_scan_set_bound(scan, leaf, sift_v6_rows_bound(s->rows));
+			sift_f2_scan_set_bound(scan, leaf, sift_agg_rows_bound(s->rows));
 	}
 	if (s->preagg != NULL)
-		sift_f2_scan_set_gran_sink(scan, sift_v6_preagg_try_granule, s->preagg);
-	sift_f2_scan_set_dict_leaves(scan, sift_f2_v6_dict_leaves(s));
+		sift_f2_scan_set_gran_sink(scan, sift_agg_preagg_try_granule, s->preagg);
+	sift_f2_scan_set_dict_leaves(scan, sift_f2_agg_dict_leaves(s));
 	if (s->par != NULL)
-		sift_f2_scan_set_pin_win(scan, sift_v6_par_window(s->par));
+		sift_f2_scan_set_pin_win(scan, sift_agg_par_window(s->par));
 	if (s->pin != NULL)
-		sift_f2_scan_set_pin_win(scan, sift_v6_pinrun_window(s->pin));
+		sift_f2_scan_set_pin_win(scan, sift_agg_pinrun_window(s->pin));
 	sift_f2_scan_count_granules(scan, &s->grans);
 	sift_f2_scan_set_zones(scan, zones, nzones);
-	sift_f2_scan_sink(scan, sift_f2_v6_sink, s, sift_f2_v6_scan_leaves(s), s->ncols);
-	sift_f2_v6_flush_grans(s);
+	sift_f2_scan_sink(scan, sift_f2_agg_sink, s, sift_f2_agg_scan_leaves(s), s->ncols);
+	sift_f2_agg_flush_grans(s);
 	if (s->par != NULL)
-		sift_v6_par_end(s->par);
+		sift_agg_par_end(s->par);
 	if (s->pin != NULL)
-		sift_v6_pinrun_end(s->pin);
+		sift_agg_pinrun_end(s->pin);
 	s->par = NULL;
 	s->pin = NULL;
 	index_endscan(scan);
@@ -767,24 +767,24 @@ scan_run(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sna
 	const SiftTidBridge *bridge = NULL;
 	bool		reads;
 
-	s->count_only = s->rows == NULL && s->spec->ext == NULL && s->spec->vqual == NIL && sift_v6_spec_count_only(s->spec);
+	s->count_only = s->rows == NULL && s->spec->ext == NULL && s->spec->vqual == NIL && sift_agg_spec_count_only(s->spec);
 	s->host = index;
-	sift_f2_v6_scan_setup(s, sift_col_rel(index)->schema->cols, sift_col_rel(index)->first, star);
-	s->minmax_only = s->rows == NULL && s->pipe == NULL && sift_v6_spec_minmax_only(s->spec);
-	reads = s->pipe == NULL || !sift_v6_star_joins_none(star);
-	sift_v6_vet_begin(&s->vet, heap, snap, s->stats);
+	sift_f2_agg_scan_setup(s, sift_col_rel(index)->schema->cols, sift_col_rel(index)->first, star);
+	s->minmax_only = s->rows == NULL && s->pipe == NULL && sift_agg_spec_minmax_only(s->spec);
+	reads = s->pipe == NULL || !sift_agg_star_joins_none(star);
+	sift_agg_vet_begin(&s->vet, heap, snap, s->stats);
 	s->rows_rel = heap;
 	s->rows_snap = snap;
-	sift_v6_vis_ask_index(&s->vet, index);
-	sift_v6_vis_init(&s->vis, CurrentMemoryContext);
+	sift_agg_vis_ask_index(&s->vet, index);
+	sift_agg_vis_init(&s->vis, CurrentMemoryContext);
 	if (s->rows == NULL && s->pipe == NULL && s->emit == NULL && nkeys == 0 && !s->spec->tid_range)
-		s->stat = sift_v6_colstat_begin(s->spec, s->group, index, sift_col_rel(index)->first, CurrentMemoryContext);
+		s->stat = sift_agg_colstat_begin(s->spec, s->group, index, sift_col_rel(index)->first, CurrentMemoryContext);
 	if (s->emit == NULL && s->rows == NULL && s->pipe == NULL && s->gate == NULL && next_chunk == NULL && s->group != NULL && !s->spec->tid_range)
-		s->preagg = sift_v6_preagg_begin(s->spec, s->group, sift_col_rel(index)->first, &s->vet, s->stats);
+		s->preagg = sift_agg_preagg_begin(s->spec, s->group, sift_col_rel(index)->first, &s->vet, s->stats);
 	if (next_chunk == NULL)
 	{
 		if (s->pipe == NULL && s->emit == NULL && s->gate == NULL && !s->spec->tid_range && (s->group != NULL) != (s->rows != NULL))
-			s->par = sift_v6_par_begin(s->spec, s->group, s->rows, s->stats, sift_col_rel(index)->first, index, snap, par_part_ok, s);
+			s->par = sift_agg_par_begin(s->spec, s->group, s->rows, s->stats, sift_col_rel(index)->first, index, snap, par_part_ok, s);
 		if (s->par == NULL && s->rows == NULL && s->emit == NULL && s->gate == NULL && s->group != NULL && !s->spec->tid_range)
 			s->pin = pin_begin(s, index, snap);
 		if (reads)
@@ -797,18 +797,18 @@ scan_run(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sna
 		scan_pass(s, heap, index, keys, nkeys, snap, skip, nskip, bridge);
 	}
 	if (s->pipe != NULL)
-		sift_v6_star_scan_end(star, s->pipe);
+		sift_agg_star_scan_end(star, s->pipe);
 	if (s->stat != NULL)
-		sift_v6_colstat_end(s->stat);
-	sift_v6_vis_free(&s->vis);
-	sift_v6_vet_end(&s->vet);
+		sift_agg_colstat_end(s->stat);
+	sift_agg_vis_free(&s->vis);
+	sift_agg_vet_end(&s->vet);
 	if (s->preagg != NULL)
-		sift_v6_preagg_end(s->preagg);
-	sift_f2_v6_scan_end(s);
+		sift_agg_preagg_end(s->preagg);
+	sift_f2_agg_scan_end(s);
 }
 
 void
-sift_v6_scan_run_ext(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const uint64 *skip, int nskip,
+sift_agg_scan_run_ext(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const uint64 *skip, int nskip,
 					 const SiftScopeRouter *router, SiftAggScanStats *stats, SiftAggStarRun *star, SiftAggChunkFn next_chunk, void *chunk_arg)
 {
 	AggScan		s = {.spec = spec,.group = g,.stats = stats,.router = router};
@@ -817,7 +817,7 @@ sift_v6_scan_run_ext(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Re
 }
 
 SiftAggFold *
-sift_v6_fold_begin(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, Snapshot snap, SiftAggScanStats *stats, SiftAggRecheck recheck, void *recheck_arg)
+sift_agg_fold_begin(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, Snapshot snap, SiftAggScanStats *stats, SiftAggRecheck recheck, void *recheck_arg)
 {
 	AggScan	   *s = sift_palloc0_aligned(AggScan, 1);
 
@@ -828,9 +828,9 @@ sift_v6_fold_begin(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Rela
 	s->recheck_arg = recheck_arg;
 	s->host = index != NULL ? index : heap;
 	s->is_table = index == NULL;
-	sift_f2_v6_scan_setup(s, index != NULL ? sift_col_rel(index)->schema->cols : sift_f2_store_open(heap)->schema->cols,
+	sift_f2_agg_scan_setup(s, index != NULL ? sift_col_rel(index)->schema->cols : sift_f2_store_open(heap)->schema->cols,
 			   index != NULL ? sift_col_rel(index)->first : sift_f2_store_open(heap)->att_first, NULL);
-	sift_v6_vet_begin(&s->vet, heap, snap, stats);
+	sift_agg_vet_begin(&s->vet, heap, snap, stats);
 	s->rows_rel = heap;
 	s->rows_snap = snap;
 	s->pub = palloc(Max(s->ncols, 1) * sizeof(SiftAggFoldCol));
@@ -841,21 +841,21 @@ sift_v6_fold_begin(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Rela
 }
 
 const SiftAggFoldCol *
-sift_v6_fold_cols(const SiftAggFold *s, int *n)
+sift_agg_fold_cols(const SiftAggFold *s, int *n)
 {
 	*n = s->nstore;
 	return s->pub;
 }
 
 void
-sift_v6_fold_batch_scored(SiftAggFold *s, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, const float4 *score, int total)
+sift_agg_fold_batch_scored(SiftAggFold *s, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, const float4 *score, int total)
 {
 	for (int off = 0; off < total; off += SIFT_VEC_LEN)
 	{
 		const int	n = Min(SIFT_VEC_LEN, total - off);
 
 		s->stats->batches++;
-		sift_f2_v6_vet_slice(s, live, tid, false, off, n);
+		sift_f2_agg_vet_slice(s, live, tid, false, off, n);
 		if (maybe != NULL)
 			vet_maybe(s, maybe, tid, off, n);
 		if (s->bs.n_active > 0)
@@ -864,20 +864,20 @@ sift_v6_fold_batch_scored(SiftAggFold *s, const uint64 *tid, const uint64 *live,
 }
 
 void
-sift_v6_fold_batch(SiftAggFold *s, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, int total)
+sift_agg_fold_batch(SiftAggFold *s, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, int total)
 {
-	sift_v6_fold_batch_scored(s, tid, live, maybe, views, NULL, total);
+	sift_agg_fold_batch_scored(s, tid, live, maybe, views, NULL, total);
 }
 
 void
-sift_v6_fold_end(SiftAggFold *s)
+sift_agg_fold_end(SiftAggFold *s)
 {
-	sift_v6_vet_end(&s->vet);
-	sift_f2_v6_scan_end(s);
+	sift_agg_vet_end(&s->vet);
+	sift_f2_agg_scan_end(s);
 }
 
 SiftAggScan *
-sift_v6_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, const SiftStoreQuals *quals, Snapshot snap, SiftAggScanStats *stats,
+sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, const SiftStoreQuals *quals, Snapshot snap, SiftAggScanStats *stats,
 				   SiftAggStarRun *star, SiftAggBatchFn emit, void *emit_arg)
 {
 	AggScan	   *s = sift_palloc0_aligned(AggScan, 1);
@@ -890,29 +890,29 @@ sift_v6_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanK
 	s->emit_arg = emit_arg;
 	if (index == NULL)
 	{
-		sift_f2_v6_scan_table_morsels(s, heap, quals, snap, star);
+		sift_f2_agg_scan_table_morsels(s, heap, quals, snap, star);
 		return s;
 	}
 	s->host = index;
-	sift_f2_v6_scan_setup(s, sift_col_rel(index)->schema->cols, sift_col_rel(index)->first, star);
-	s->leaves = sift_f2_v6_scan_leaves(s);
-	sift_v6_vet_begin(&s->vet, heap, snap, stats);
+	sift_f2_agg_scan_setup(s, sift_col_rel(index)->schema->cols, sift_col_rel(index)->first, star);
+	s->leaves = sift_f2_agg_scan_leaves(s);
+	sift_agg_vet_begin(&s->vet, heap, snap, stats);
 	s->rows_rel = heap;
 	s->rows_snap = snap;
 	s->scan = sift_index_beginscan(heap, index, snap, nkeys);
 	index_rescan(s->scan, keys, nkeys, NULL, 0);
-	sift_f2_scan_set_dict_leaves(s->scan, sift_f2_v6_dict_leaves(s));
+	sift_f2_scan_set_dict_leaves(s->scan, sift_f2_agg_dict_leaves(s));
 	sift_f2_scan_count_granules(s->scan, &s->grans);
-	zones = sift_f2_v6_zone_tests(spec, index, &nzones, stats);
+	zones = sift_f2_agg_zone_tests(spec, index, &nzones, stats);
 	sift_f2_scan_set_zones(s->scan, zones, nzones);
-	s->preagg = s->emit != NULL && !spec->tid_range && !sift_v6_spec_distinct(spec) ? sift_v6_preagg_begin(spec, NULL, sift_col_rel(index)->first, &s->vet, stats) : NULL;
+	s->preagg = s->emit != NULL && !spec->tid_range && !sift_agg_spec_distinct(spec) ? sift_agg_preagg_begin(spec, NULL, sift_col_rel(index)->first, &s->vet, stats) : NULL;
 	if (s->preagg != NULL)
-		sift_f2_scan_set_gran_sink(s->scan, sift_v6_preagg_try_granule, s->preagg);
+		sift_f2_scan_set_gran_sink(s->scan, sift_agg_preagg_try_granule, s->preagg);
 	return s;
 }
 
 void
-sift_v6_scan_plan(SiftAggScan *s, SiftF2ParPlan *out)
+sift_agg_scan_plan(SiftAggScan *s, SiftF2ParPlan *out)
 {
 	if (s->scan != NULL)
 		sift_f2_par_plan_build(s->scan, out);
@@ -923,70 +923,70 @@ sift_v6_scan_plan(SiftAggScan *s, SiftF2ParPlan *out)
 }
 
 void
-sift_v6_scan_morsel_begin(SiftAggScan *s, const uint64 *staged_dead, uint32 nstaged)
+sift_agg_scan_morsel_begin(SiftAggScan *s, const uint64 *staged_dead, uint32 nstaged)
 {
 	if (s->scan != NULL)
-		sift_f2_scan_morsel_begin(s->scan, sift_f2_v6_sink, s, s->leaves, s->ncols, staged_dead, nstaged);
+		sift_f2_scan_morsel_begin(s->scan, sift_f2_agg_sink, s, s->leaves, s->ncols, staged_dead, nstaged);
 	else
 		sift_f2_store_scan_morsel_begin(s->store_scan, staged_dead, nstaged);
 }
 
 void
-sift_v6_scan_morsel(SiftAggScan *s, SiftAggGroup *into, const SiftParPartRef *ref, uint32 first, uint32 n)
+sift_agg_scan_morsel(SiftAggScan *s, SiftAggGroup *into, const SiftParPartRef *ref, uint32 first, uint32 n)
 {
 	s->into = into;
 	if (s->scan == NULL)
 	{
-		sift_f2_store_scan_morsel(s->store_scan, ref, first, n, sift_f2_v6_sink, s);
-		sift_f2_v6_flush_grans(s);
+		sift_f2_store_scan_morsel(s->store_scan, ref, first, n, sift_f2_agg_sink, s);
+		sift_f2_agg_flush_grans(s);
 		return;
 	}
 	if (s->preagg != NULL)
-		sift_v6_preagg_set_group(s->preagg, into);
+		sift_agg_preagg_set_group(s->preagg, into);
 	s->all_visible = (ref->flags & SIFT_PAR_PART_ALL_VISIBLE) != 0;
 	sift_f2_scan_morsel(s->scan, ref, first, n);
-	sift_f2_v6_flush_grans(s);
+	sift_f2_agg_flush_grans(s);
 	s->all_visible = false;
 }
 
 void
-sift_v6_scan_unmatched(SiftAggScan *s)
+sift_agg_scan_unmatched(SiftAggScan *s)
 {
-	sift_v6_pipe_finish(s->pipe);
+	sift_agg_pipe_finish(s->pipe);
 }
 
 void
-sift_v6_scan_end(SiftAggScan *s)
+sift_agg_scan_end(SiftAggScan *s)
 {
 	if (s->scan == NULL)
 		sift_f2_store_scan_close(s->store_scan);
 	else
 	{
 		if (s->preagg != NULL)
-			sift_v6_preagg_end(s->preagg);
+			sift_agg_preagg_end(s->preagg);
 		index_endscan(s->scan);
-		sift_v6_vet_end(&s->vet);
+		sift_agg_vet_end(&s->vet);
 	}
-	sift_f2_v6_scan_end(s);
+	sift_f2_agg_scan_end(s);
 	pfree(s->leaves);
 	pfree(s);
 }
 
 void
-sift_v6_scan_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const uint64 *skip, int nskip,
+sift_agg_scan_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const uint64 *skip, int nskip,
 				 const SiftScopeRouter *router, SiftAggScanStats *stats, SiftAggChunkFn next_chunk, void *chunk_arg)
 {
-	sift_v6_scan_run_ext(spec, g, heap, index, keys, nkeys, snap, skip, nskip, router, stats, NULL, next_chunk, chunk_arg);
+	sift_agg_scan_run_ext(spec, g, heap, index, keys, nkeys, snap, skip, nskip, router, stats, NULL, next_chunk, chunk_arg);
 }
 
 void
-sift_v6_scan_rows(const SiftAggSpec *spec, SiftAggRows *rows, SiftAggGroup *totals, SiftAggStarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys,
+sift_agg_scan_rows(const SiftAggSpec *spec, SiftAggRows *rows, SiftAggGroup *totals, SiftAggStarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys,
 				  const SiftStoreQuals *quals, Snapshot snap, SiftAggScanStats *stats, SiftAggChunkFn next_chunk, void *chunk_arg, SiftRowsKeep *keep)
 {
 	AggScan		s = {.spec = spec,.rows = rows,.group = totals,.stats = stats};
 
 	if (index == NULL)
-		sift_f2_v6_scan_table_run(&s, heap, quals, snap, NULL, 0, star, next_chunk, chunk_arg);
+		sift_f2_agg_scan_table_run(&s, heap, quals, snap, NULL, 0, star, next_chunk, chunk_arg);
 	else
 		scan_run(&s, heap, index, keys, nkeys, snap, NULL, 0, star, next_chunk, chunk_arg);
 }

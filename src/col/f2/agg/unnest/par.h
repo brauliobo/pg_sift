@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/unnest/par.h - the aggregate scan of a LATERAL unnest (agg/v6_unnest_run.h) on the compute threads of the backend (core/par/pool.h).
+ * col/f2/agg/unnest/par.h - the aggregate scan of a LATERAL unnest (col/f2/agg/unnest/run.h) on the compute threads of the backend (core/par/pool.h).
  *
  * The leader reads the batches of the index and says which rows of each take part (the serial run's source below), and feeds them to a ring of slots that the threads expand and fold into
  * agg/par/group.h (agg/par/unnest.h). A slot a thread cannot fold exactly is folded by the leader, the same way the serial run does. When the groups are more than the threads fold (the table of a
@@ -32,6 +32,6 @@ typedef struct SiftAggUnnestSrc
 } SiftAggUnnestSrc;
 
 /* false: the statement is not one the threads take (nothing was read). true: every row is in the groups of g */
-extern bool sift_v6_unnest_par(const SiftAggSpec *spec, SiftAggGroup *g, Relation index, const SiftAggUnnestSrc *src);
+extern bool sift_agg_unnest_par(const SiftAggSpec *spec, SiftAggGroup *g, Relation index, const SiftAggUnnestSrc *src);
 
 #endif							/* SIFT_COL_F2_AGG_UNNEST_PAR_H */

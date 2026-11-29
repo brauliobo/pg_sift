@@ -24,7 +24,7 @@
 static bool
 raising_attno(int attno)
 {
-	return sift_v6_vatt_raises(attno);
+	return sift_agg_vatt_raises(attno);
 }
 
 /* the read of a member of a document by a path (SiftAggCol.jmember), its virtual attribute past the leaves */
@@ -42,7 +42,7 @@ static int
 raising_read(const SiftAggCol *c)
 {
 	if (c->jmember > 0)
-		return member_read(sift_v6_col_input_attno(c));
+		return member_read(sift_agg_col_input_attno(c));
 	if (c->jleaf > 0 && !c->jtype && (c->typid == FLOAT8OID || c->typid == BOOLOID || c->jint))
 		return c->jleaf - 1;
 	return -1;
@@ -57,8 +57,8 @@ filter_is_presence(const SiftAggSpec *s, int fclause, const Bitmapset *own)
 	const Var  *v = op != NULL && IsA(op, OpExpr) && list_length(op->args) == 2 ? linitial(op->args) : NULL;
 	const Const *c = v != NULL ? lsecond(op->args) : NULL;
 
-	return v != NULL && IsA(v, Var) && sift_v6_vatt_is_presence(v->varattno) && IsA(c, Const) && DatumGetBool(c->constvalue) && bms_num_members(own) == 1 &&
-		bms_is_member(sift_v6_vatt_leaf(v->varattno), own);
+	return v != NULL && IsA(v, Var) && sift_agg_vatt_is_presence(v->varattno) && IsA(c, Const) && DatumGetBool(c->constvalue) && bms_num_members(own) == 1 &&
+		bms_is_member(sift_agg_vatt_leaf(v->varattno), own);
 }
 
 /* an expression that evaluates its operands in an order, or not at all, so that a cast under it runs for fewer rows than the scan converts */
@@ -94,10 +94,10 @@ note_var(Reads *r, const Var *v)
 {
 	if (r->inputs)
 		r->leaves = bms_add_member(r->leaves, v->varattno);
-	else if (sift_v6_vatt_is_member(v->varattno))
+	else if (sift_agg_vatt_is_member(v->varattno))
 		r->leaves = bms_add_member(r->leaves, member_read(v->varattno));
 	else if (raising_attno(v->varattno))
-		r->leaves = bms_add_member(r->leaves, sift_v6_vatt_leaf(v->varattno));
+		r->leaves = bms_add_member(r->leaves, sift_agg_vatt_leaf(v->varattno));
 	else if (v->varattno >= SIFT_AGG_ELEM_VATT && v->varattno < SIFT_AGG_ELEM_VATT + SIFT_AGG_XELEM_COLS)
 		note_col(r->s, &r->leaves, &(SiftAggCol) {.typid = v->vartype,.src = SAGG_SRC_ELEM,.slot = v->varattno - SIFT_AGG_ELEM_VATT});
 }
@@ -106,7 +106,7 @@ note_var(Reads *r, const Var *v)
 static bool
 raising_vars(Node *n, List **vars)
 {
-	if (n != NULL && IsA(n, Var) && (raising_attno(((const Var *) n)->varattno) || sift_v6_vatt_is_member(((const Var *) n)->varattno)))
+	if (n != NULL && IsA(n, Var) && (raising_attno(((const Var *) n)->varattno) || sift_agg_vatt_is_member(((const Var *) n)->varattno)))
 		*vars = list_append_unique(*vars, n);
 	return n != NULL && !IsA(n, Var) && expression_tree_walker(n, raising_vars, vars);
 }
@@ -124,7 +124,7 @@ reads_raising_var(Node *n, Reads *r)
 static int
 input_read(int attno, const SiftAggCol *c)
 {
-	return sift_v6_vatt_is_member(attno) ? member_read(attno) : raising_attno(attno) ? sift_v6_vatt_leaf(attno) : raising_read(c);
+	return sift_agg_vatt_is_member(attno) ? member_read(attno) : raising_attno(attno) ? sift_agg_vatt_leaf(attno) : raising_read(c);
 }
 
 /* the read that raises of input idx (1-based) of an SiftAggSpec.pgexpr item, -1: none */
@@ -149,7 +149,7 @@ presence_leaf(const Reads *r, Node *n)
 	if (!IsA(n, Var))
 		return -1;
 	attno = r->inputs ? list_nth_int(r->ints, 1 + (((const Var *) n)->varattno - 1) * SIFT_AGG_PGX_INTS) : ((const Var *) n)->varattno;
-	return sift_v6_vatt_is_presence(attno) ? sift_v6_vatt_leaf(attno) : -1;
+	return sift_agg_vatt_is_presence(attno) ? sift_agg_vatt_leaf(attno) : -1;
 }
 
 static bool always_reads(Node *n, Reads *r);
@@ -263,7 +263,7 @@ note_arg(const SiftAggSpec *s, Bitmapset **own, Bitmapset **derived, const SiftA
 	}
 	else
 	{
-		sift_v6_pgexpr_item(s, d, &it);
+		sift_agg_pgexpr_item(s, d, &it);
 		for (int i = 0; i < it.nin; i++)
 			if (input_read(it.col[i].attno, &it.col[i]) >= 0)
 				*derived = bms_add_member(*derived, input_read(it.col[i].attno, &it.col[i]));
@@ -467,7 +467,7 @@ conversions(const SiftAggSpec *s, const Bitmapset *reads)
 
 	while ((r = bms_next_member(reads, r)) >= 0)
 	{
-		const SiftAggCol c = r < SIFT_AGG_JVIRT_SPAN ? (SiftAggCol) {0} : sift_v6_member_col(s, SIFT_AGG_JMEMBER_VATT + r - SIFT_AGG_JVIRT_SPAN);
+		const SiftAggCol c = r < SIFT_AGG_JVIRT_SPAN ? (SiftAggCol) {0} : sift_agg_member_col(s, SIFT_AGG_JMEMBER_VATT + r - SIFT_AGG_JVIRT_SPAN);
 
 		out = bms_add_member(out, r < SIFT_AGG_JVIRT_SPAN ? r : SIFT_AGG_JVIRT_SPAN + (c.jsonb_cast ? (int) c.typid : 0));
 	}
@@ -476,7 +476,7 @@ conversions(const SiftAggSpec *s, const Bitmapset *reads)
 
 /*
  * The scan of the rows raises, for the first row whose casts raise, the error PostgreSQL meets first in it: the cast of the WHERE clause, then a read of the row the clause keeps
- * (sift_f2_v6_raise_kept, SiftJsonbOps.raise_after_quals). A read the clause makes too raises for no row it keeps, so the error is PostgreSQL's when the other reads convert alike; the unnest of a row converts a column at a
+ * (sift_f2_agg_raise_kept, SiftJsonbOps.raise_after_quals). A read the clause makes too raises for no row it keeps, so the error is PostgreSQL's when the other reads convert alike; the unnest of a row converts a column at a
  * time, and its reads convert as the clause does
  */
 static bool
@@ -509,7 +509,7 @@ tested_first(const AggPlan *p, const List *casts, bool raise)
 	List	   *out = NIL;
 
 	foreach_node(RestrictInfo, ri, p->rel->baserestrictinfo)
-		if (!raise || list_member_ptr(casts, ri) || !(list_member_ptr(p->batch_quals, ri) || sift_v6_unnest_test_ri(p, ri)))
+		if (!raise || list_member_ptr(casts, ri) || !(list_member_ptr(p->batch_quals, ri) || sift_agg_unnest_test_ri(p, ri)))
 			out = lappend(out, ri);
 	return out;
 }
@@ -544,12 +544,12 @@ tests_after_casts(const AggPlan *p, const List *casts)
 
 	foreach_node(RestrictInfo, ri, p->rel->baserestrictinfo)
 		foreach_node(RestrictInfo, cast, casts)
-			after &= !sift_v6_unnest_test_ri(p, ri) || tested_after(p->root, p->rel->baserestrictinfo, ri, cast);
+			after &= !sift_agg_unnest_test_ri(p, ri) || tested_after(p->root, p->rel->baserestrictinfo, ri, cast);
 	return after;
 }
 
 bool
-sift_v6_json_cast_order_ok(AggPlan *p)
+sift_agg_json_cast_order_ok(AggPlan *p)
 {
 	const SiftAggSpec *s = &p->spec;
 	bool		filtered = false,
@@ -565,7 +565,7 @@ sift_v6_json_cast_order_ok(AggPlan *p)
 	/* clauses that cast the same values to the same type (a range of a key) raise the same error, whichever of them PostgreSQL tests first */
 	foreach_node(RestrictInfo, ri, p->rel->baserestrictinfo)
 	{
-		Expr	   *e = ri->pseudoconstant ? NULL : sift_v6_plan_json_vars(p, ri->clause, true);
+		Expr	   *e = ri->pseudoconstant ? NULL : sift_agg_plan_json_vars(p, ri->clause, true);
 		Bitmapset  *leaves = e != NULL ? expr_leaves(s, e) : NULL;
 		List	   *vars = NIL;
 

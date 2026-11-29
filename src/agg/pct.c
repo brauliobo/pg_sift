@@ -32,7 +32,7 @@ typedef struct PctChunk
 } PctChunk;
 
 bool
-sift_v6_pct_cont_of(const Aggref *a, double *frac)
+sift_agg_pct_cont_of(const Aggref *a, double *frac)
 {
 	const Const *c;
 	const TargetEntry *te;
@@ -85,7 +85,7 @@ chunk_new(SiftTextArena *ar, uint32 cap)
 }
 
 void
-sift_v6_pct_add(SiftTextArena *ar, AggAcc *acc, double x)
+sift_agg_pct_add(SiftTextArena *ar, AggAcc *acc, double x)
 {
 	PctChunk   *c;
 
@@ -123,7 +123,7 @@ sort_put_chunks(const SiftTextArena *ar, Tuplesortstate *ts, const AggAcc *acc)
 }
 
 void
-sift_v6_pct_sort(const SiftTextArena *ar, AggAcc *acc, int sort_kb)
+sift_agg_pct_sort(const SiftTextArena *ar, AggAcc *acc, int sort_kb)
 {
 	Tuplesortstate *ts;
 
@@ -136,21 +136,21 @@ sift_v6_pct_sort(const SiftTextArena *ar, AggAcc *acc, int sort_kb)
 }
 
 void
-sift_v6_pct_add_sorted(SiftTextArena *ar, AggAcc *acc, double x, int sort_kb)
+sift_agg_pct_add_sorted(SiftTextArena *ar, AggAcc *acc, double x, int sort_kb)
 {
 	if (acc->n >= PCT_SORT_AFTER)
-		sift_v6_pct_sort(ar, acc, sort_kb);
+		sift_agg_pct_sort(ar, acc, sort_kb);
 	if (acc->v1 == PCT_SORTED)
 	{
 		tuplesort_putdatum(sort_of(acc), Float8GetDatum(x), false);
 		acc->n++;
 	}
 	else
-		sift_v6_pct_add(ar, acc, x);
+		sift_agg_pct_add(ar, acc, x);
 }
 
 void
-sift_v6_pct_merge(SiftTextArena *ar, AggAcc *d, const AggAcc *s)
+sift_agg_pct_merge(SiftTextArena *ar, AggAcc *d, const AggAcc *s)
 {
 	if (s->n == 0)
 		return;
@@ -171,7 +171,7 @@ sift_v6_pct_merge(SiftTextArena *ar, AggAcc *d, const AggAcc *s)
 }
 
 void
-sift_v6_pct_put_begin(SiftPctPut *p, const SiftTextArena *ar, const AggAcc *acc)
+sift_agg_pct_put_begin(SiftPctPut *p, const SiftTextArena *ar, const AggAcc *acc)
 {
 	*p = (SiftPctPut) {.ar = ar,.left = acc->n,.off = acc->n > 0 ? acc->v0 : 0};
 	if (acc->v1 != PCT_SORTED)
@@ -181,7 +181,7 @@ sift_v6_pct_put_begin(SiftPctPut *p, const SiftTextArena *ar, const AggAcc *acc)
 }
 
 int64
-sift_v6_pct_put(SiftPctPut *p, StringInfo buf)
+sift_agg_pct_put(SiftPctPut *p, StringInfo buf)
 {
 	const int64 n = Min(p->left, SIFT_PCT_REC_VALUES);
 	Datum		d;
@@ -217,7 +217,7 @@ sift_v6_pct_put(SiftPctPut *p, StringInfo buf)
 }
 
 const char *
-sift_v6_pct_take(SiftTextArena *ar, AggAcc *dst, const AggAcc *src, const char *tail, bool sorts)
+sift_agg_pct_take(SiftTextArena *ar, AggAcc *dst, const AggAcc *src, const char *tail, bool sorts)
 {
 	for (int64 i = 0; i < src->n; i++, tail += sizeof(double))
 	{
@@ -225,9 +225,9 @@ sift_v6_pct_take(SiftTextArena *ar, AggAcc *dst, const AggAcc *src, const char *
 
 		memcpy(&x, tail, sizeof(x));
 		if (sorts)
-			sift_v6_pct_add_sorted(ar, dst, x, PCT_GROUP_KB);
+			sift_agg_pct_add_sorted(ar, dst, x, PCT_GROUP_KB);
 		else
-			sift_v6_pct_add(ar, dst, x);
+			sift_agg_pct_add(ar, dst, x);
 	}
 	return tail;
 }
@@ -284,7 +284,7 @@ sorted_final(Tuplesortstate *ts, int64 n, double frac)
 }
 
 void
-sift_v6_pct_finish(AggAcc *acc, double frac)
+sift_agg_pct_finish(AggAcc *acc, double frac)
 {
 	double		r;
 
@@ -297,14 +297,14 @@ sift_v6_pct_finish(AggAcc *acc, double frac)
 }
 
 void
-sift_v6_pct_release(AggAcc *acc)
+sift_agg_pct_release(AggAcc *acc)
 {
 	if (acc->v1 == PCT_SORTED)
 		tuplesort_end(sort_of(acc));
 }
 
 double
-sift_v6_pct_final(const SiftTextArena *ar, AggAcc *acc, double frac)
+sift_agg_pct_final(const SiftTextArena *ar, AggAcc *acc, double frac)
 {
 	const int64 n = acc->n;
 	const OsaRound *rd = osa_round(false);
@@ -316,7 +316,7 @@ sift_v6_pct_final(const SiftTextArena *ar, AggAcc *acc, double frac)
 				second,
 				r;
 
-	sift_v6_pct_finish(acc, frac);
+	sift_agg_pct_finish(acc, frac);
 	if (acc->v1 == PCT_DONE)
 	{
 		memcpy(&r, &acc->v0, sizeof(r));

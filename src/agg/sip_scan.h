@@ -21,21 +21,21 @@
 #define SIFT_AGG_SIP_DIM_ROWS		(1 << 20)
 #define SIFT_AGG_SIP_DIM_KEEP		0.5
 
-extern PGDLLIMPORT const CustomScanMethods sift_agg_v6_sip_plan_methods;
+extern PGDLLIMPORT const CustomScanMethods sift_agg_sip_plan_methods;
 
 /* set_rel_pathlist_hook: the path of the fact table of a join with a filter of its dimension */
-extern void sift_agg_v6_sip_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte);
-extern Plan *sift_agg_v6_sip_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
+extern void sift_agg_sip_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte);
+extern Plan *sift_agg_sip_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
 /*
  * The scan of the source with the filter applied to its batches: the rows whose key (the column key_slot of the input) the filter cannot hold leave the mask of the batch, and a batch with no
  * row left is not given. The filter is probed under the adaptive state of sip.h (stopped while nearly every row passes). The source is closed with the wrapper.
  */
-extern SiftAggSource *sift_v6_sip_wrap(MemoryContext cxt, SiftAggSource *inner, const SiftSipFilter *sip, int key_slot, SiftSipStats *stats);
+extern SiftAggSource *sift_agg_sip_wrap(MemoryContext cxt, SiftAggSource *inner, const SiftSipFilter *sip, int key_slot, SiftSipStats *stats);
 
-/* The filter of the keys of the dimension: sift_v6_sip_add_key for each row that passes, sift_v6_sip_finish once; est_ndv sizes it within the budget of sip.h */
-extern SiftSipFilter *sift_v6_sip_start(MemoryContext cxt, SiftVecType key_type, double est_ndv);
-extern void sift_v6_sip_add_key(SiftSipFilter *sip, int64 key);
-extern void sift_v6_sip_finish(SiftSipFilter *sip);
+/* The filter of the keys of the dimension: sift_agg_sip_add_key for each row that passes, sift_agg_sip_finish once; est_ndv sizes it within the budget of sip.h */
+extern SiftSipFilter *sift_agg_sip_start(MemoryContext cxt, SiftVecType key_type, double est_ndv);
+extern void sift_agg_sip_add_key(SiftSipFilter *sip, int64 key);
+extern void sift_agg_sip_finish(SiftSipFilter *sip);
 
 #endif							/* SIFT_AGG_SIP_SCAN_H */

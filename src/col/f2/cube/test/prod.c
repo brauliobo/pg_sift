@@ -12,8 +12,8 @@
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/test/world.h"
 
-extern void scope_v6_scenario_primary(TCheck *t);
-extern void scope_v6_scenario_route(TCheck *t);
+extern void scope_scenario_primary(TCheck *t);
+extern void scope_scenario_route(TCheck *t);
 
 /* ---------------------------------------------------------------------------
  * primary: a scope clustered by the first key of its members
@@ -175,7 +175,7 @@ auto_cases(TCheck *t)
 }
 
 void
-scope_v6_scenario_primary(TCheck *t)
+scope_scenario_primary(TCheck *t)
 {
 	uint64		base = pg_prng_uint64(&t->rng);
 	PrimaryAcc	a = {0};
@@ -608,7 +608,7 @@ route_roundtrip(TCheck *t, int64 *spill_entities, int64 *bytes_per_entity_x10)
 }
 
 void
-scope_v6_scenario_route(TCheck *t)
+scope_scenario_route(TCheck *t)
 {
 	uint64		base = pg_prng_uint64(&t->rng);
 	RouteAcc	a = {0};

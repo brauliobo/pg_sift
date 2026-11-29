@@ -1,5 +1,5 @@
 /*
- * col/f2/store/ops_zone.c - SiftZoneOps and SiftStoreParOps of format major 2: the aggregate scan of the parts of a relation (f2_v6_scan.c) over the granules its zones, dictionaries and skipping
+ * col/f2/store/ops_zone.c - SiftZoneOps and SiftStoreParOps of format major 2: the aggregate scan of the parts of a relation (col/f2/agg/scan.c) over the granules its zones, dictionaries and skipping
  * indexes leave, the predicates of the statement's quals a sift_table decides on its leaves (f2_store_scan.h), and the units of a parallel scan.
  */
 #include "postgres.h"
@@ -43,17 +43,17 @@ const SiftZoneOps sift_f2_zone_ops = {
 	.compile_quals = zone_compile_quals,
 	.bind_quals = zone_bind_quals,
 	.quals_keys = zone_quals_keys,
-	.scan_table = sift_v6_scan_table,
-	.scan_run = sift_v6_scan_run_ext,
-	.scan_arms = sift_v6_scan_run_arms
+	.scan_table = sift_agg_scan_table,
+	.scan_run = sift_agg_scan_run_ext,
+	.scan_arms = sift_agg_scan_run_arms
 };
 
 const SiftStoreParOps sift_f2_par_ops = {
-	.begin = sift_v6_scan_begin,
-	.plan = sift_v6_scan_plan,
-	.morsel_begin = sift_v6_scan_morsel_begin,
-	.morsel = sift_v6_scan_morsel,
-	.unmatched = sift_v6_scan_unmatched,
-	.end = sift_v6_scan_end,
-	.zones = sift_v6_scan_zones
+	.begin = sift_agg_scan_begin,
+	.plan = sift_agg_scan_plan,
+	.morsel_begin = sift_agg_scan_morsel_begin,
+	.morsel = sift_agg_scan_morsel,
+	.unmatched = sift_agg_scan_unmatched,
+	.end = sift_agg_scan_end,
+	.zones = sift_agg_scan_zones
 };

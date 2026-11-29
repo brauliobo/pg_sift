@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/unnest/emit.c - the pairs of (row, element) of the aggregate scan of a LATERAL unnest (f2_v6_unnest_run.c): the arithmetic and the PostgreSQL expressions over the pairs, their emission
+ * col/f2/agg/unnest/emit.c - the pairs of (row, element) of the aggregate scan of a LATERAL unnest (col/f2/agg/unnest/run.c): the arithmetic and the PostgreSQL expressions over the pairs, their emission
  * to the groups, and the rows the index cannot hold, which are read from the heap.
  */
 /* check-memory: allow-allocs every array here follows the columns of one statement, not the rows of the table */
@@ -70,7 +70,7 @@ pg_pairs(UnRun *u, int k)
 
 	for (int c = 0; c < nin; c++)
 		in[c] = u->out[u->pgslot[k][c]];
-	sift_v6_pgexpr_derive(u->pg[k], in, &u->obs, &u->pgout[k]);
+	sift_agg_pgexpr_derive(u->pg[k], in, &u->obs, &u->pgout[k]);
 	u->out[u->ncols + u->nel + k] = &u->pgout[k].vec;
 }
 
@@ -113,7 +113,7 @@ run_pairs(UnRun *u, uint32 m)
 	if (u->row_slot >= 0)
 		row_numbers(u, m);
 	if (bs->n_active > 0)
-		sift_v6_pipe_run(u->pipe, u->out, bs);
+		sift_agg_pipe_run(u->pipe, u->out, bs);
 }
 
 void
@@ -132,7 +132,7 @@ sift_f2_unnest_emit_cells(UnRun *u, const SiftVec *ev, const uint64 *keep, const
 	bs->all_active = bs->n_active == m;
 	derive_pairs(u, m);
 	if (bs->n_active > 0)
-		sift_v6_pipe_cells(u->pipe, u->out, bs, acc);
+		sift_agg_pipe_cells(u->pipe, u->out, bs, acc);
 }
 
 /* the pairs of (row, element) into the vectors of the pairs, and on to the groups: pidx[i] names the row of fact and eidx[i] the element of elems of pair i (SIFT_GATHER_NONE: a NULL one) */
@@ -194,8 +194,8 @@ reach_late(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *c
 
 	if (bs->n_active == 0)
 		return;
-	sift_v6_late_probe_check(lp->u->probe, lp->u->econtext, lp->member, lp->err);
-	sift_v6_group_update(lp->u->pipe->group, bs, keyvec, argvec);
+	sift_agg_late_probe_check(lp->u->probe, lp->u->econtext, lp->member, lp->err);
+	sift_agg_group_update(lp->u->pipe->group, bs, keyvec, argvec);
 }
 
 /* the pair of a member whose cast raised: decided when it reaches the groups, gone with it when a join drops it */
@@ -249,7 +249,7 @@ emit_chunk(UnRun *u, const SiftVec *fact, const SiftVec *ev, const uint64 *keep,
 static bool
 heap_row_kept(UnRun *u, uint64 tid, uint32 row)
 {
-	const bool	found = sift_v6_vet_fetch(&u->vet, tid);
+	const bool	found = sift_agg_vet_fetch(&u->vet, tid);
 
 	SIFT_INVARIANT(found, "a row the aggregate scan keeps is there when its array is read");
 	u->stats->heap_reread_rows++;
@@ -288,7 +288,7 @@ heap_open(UnRun *u, int s, HeapElems *h, ErrorData **err)
 	if (isnull)
 		return;
 	if (st->rec != NULL)
-		sift_v6_recfn_open(st->rec, d, u->rmt.root_cx, err);
+		sift_agg_recfn_open(st->rec, d, u->rmt.root_cx, err);
 	else
 		h->it = array_create_iterator(DatumGetArrayTypeP(d), 0, &meta);
 }
@@ -304,7 +304,7 @@ heap_next(UnRun *u, HeapElems *h, SiftVec *ev)
 	CHECK_FOR_INTERRUPTS();
 	if (h->done)
 		return 0;
-	n = h->st->rec != NULL ? sift_v6_recfn_next(h->st->rec, u->ccx, ev, SIFT_VEC_LEN) : array_elems(h->st, h->it, ev, u->ccx);
+	n = h->st->rec != NULL ? sift_agg_recfn_next(h->st->rec, u->ccx, ev, SIFT_VEC_LEN) : array_elems(h->st, h->it, ev, u->ccx);
 	h->done = n < SIFT_VEC_LEN;
 	return n;
 }
@@ -343,7 +343,7 @@ heap_pairs(UnRun *u, const SiftVec *fact, uint32 row)
 	while ((nel = heap_next(u, &h, ev)) > 0)
 	{
 		ErrorData **late;
-		const uint64 *keep = sift_v6_late_keep(u->probe, u->eev, u->st[0].rec, u->econtext, u->ccx, ev, nel, &late);
+		const uint64 *keep = sift_agg_late_keep(u->probe, u->eev, u->st[0].rec, u->econtext, u->ccx, ev, nel, &late);
 
 		kept += emit_chunk(u, fact, ev, keep, nel, row, late);
 	}
@@ -400,16 +400,16 @@ heap_stream_flags(UnRun *u, int s, const bool *elems, SiftVec (*outer)[SIFT_AGG_
 	HeapElems	h;
 	uint32		nel;
 
-	heap_open(u, s, &h, sift_v6_stream_joined(u->x, s) ? err : NULL);
+	heap_open(u, s, &h, sift_agg_stream_joined(u->x, s) ? err : NULL);
 	while (*err == NULL && (nel = heap_next(u, &h, ev)) > 0)
 	{
 		ErrorData **late = h.st->rec != NULL ? MemoryContextAllocZero(u->ccx, nel * sizeof(ErrorData *)) : NULL;
 
 		if (late != NULL)
-			sift_v6_recfn_values(h.st->rec, NULL, u->ccx, ev, nel, late);
+			sift_agg_recfn_values(h.st->rec, NULL, u->ccx, ev, nel, late);
 		for (int k = 0; k < u->ntests; k++)
 			if (elems[k] && u->x->test[k].stream == s && !yes[k])
-				yes[k] = sift_v6_row_test_one(u->tests, k, ev, nel, outer[k], late);
+				yes[k] = sift_agg_row_test_one(u->tests, k, ev, nel, outer[k], late);
 	}
 }
 

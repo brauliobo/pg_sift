@@ -29,7 +29,7 @@ typedef struct Exists
 } Exists;
 
 bool
-sift_v6_exists_clause(const RestrictInfo *ri)
+sift_agg_exists_clause(const RestrictInfo *ri)
 {
 	return IsA(ri->clause, SubPlan) && ((const SubPlan *) ri->clause)->subLinkType == EXISTS_SUBLINK;
 }
@@ -53,7 +53,7 @@ plain_sub(const PlannerInfo *sub)
 static bool
 elem_function(const Exists *x, const RelOptInfo *elem, const RelOptInfo *fact, SiftAggElemRte *out)
 {
-	return elem->lateral_relids == NULL && sift_v6_unnest_exists_rte(planner_rt_fetch(elem->relid, x->sub), x->sp, out) && sift_v6_unnest_array_ok(x->root, fact, out->array);
+	return elem->lateral_relids == NULL && sift_agg_unnest_exists_rte(planner_rt_fetch(elem->relid, x->sub), x->sp, out) && sift_agg_unnest_array_ok(x->root, fact, out->array);
 }
 
 /* the relations of the sub-select: its one function scan, and the lateral sub-selects each a lookup of one row (lateral, in the order of their numbers) */
@@ -230,8 +230,8 @@ add_dims(Exists *x, SiftAggJoinShape *sh, List *lateral, const bool *left)
 	{
 		const Index relid = x->map[rel->relid];
 
-		if (!sift_v6_join_add_dim(sh, bms_make_singleton(relid), left[rel->relid] ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI) ||
-			!sift_v6_lateral_join_dim(x->root, x->sub, x->map, rel, relid, sh, sh->nd - 1) || !sift_v6_dim_rel_ok(x->root, sh->dim[sh->nd - 1].rel, ndims))
+		if (!sift_agg_join_add_dim(sh, bms_make_singleton(relid), left[rel->relid] ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI) ||
+			!sift_agg_lateral_join_dim(x->root, x->sub, x->map, rel, relid, sh, sh->nd - 1) || !sift_agg_dim_rel_ok(x->root, sh->dim[sh->nd - 1].rel, ndims))
 			return false;
 	}
 	return true;
@@ -262,7 +262,7 @@ extend_shape(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 }
 
 bool
-sift_v6_exists_join(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
+sift_agg_exists_join(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 {
 	SiftAggJoinShape trial = *sh;
 
@@ -274,7 +274,7 @@ sift_v6_exists_join(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 }
 
 bool
-sift_v6_exists_main_unique(PlannerInfo *root, const SiftAggJoinShape *sh)
+sift_agg_exists_main_unique(PlannerInfo *root, const SiftAggJoinShape *sh)
 {
 	for (int d = 0; sh->semi && d < sh->nmain; d++)
 	{
@@ -293,7 +293,7 @@ sift_v6_exists_main_unique(PlannerInfo *root, const SiftAggJoinShape *sh)
 				return false;
 			atts[k] = jd->key[k]->varattno;
 		}
-		if (rte->rtekind != RTE_RELATION || !sift_v6_unique_key(rte->relid, jd->nkeys, 0, atts, NULL))
+		if (rte->rtekind != RTE_RELATION || !sift_agg_unique_key(rte->relid, jd->nkeys, 0, atts, NULL))
 			return false;
 	}
 	return true;
@@ -353,7 +353,7 @@ split_walk(Node *n, SplitWalk *w)
 }
 
 bool
-sift_v6_exists_split(PlannerInfo *root, SiftAggJoinShape *sh, const RestrictInfo *ri)
+sift_agg_exists_split(PlannerInfo *root, SiftAggJoinShape *sh, const RestrictInfo *ri)
 {
 	const SubPlan *sp = (const SubPlan *) ri->clause;
 	SplitWalk	w = {.root = root,.sh = sh,.sp = sp,.ok = true};
@@ -379,17 +379,17 @@ sift_v6_exists_split(PlannerInfo *root, SiftAggJoinShape *sh, const RestrictInfo
 }
 
 List *
-sift_v6_exists_split_values(const SiftAggExistsSplit *sx)
+sift_agg_exists_split_values(const SiftAggExistsSplit *sx)
 {
 	List	   *out = NIL;
 
 	foreach_node(CaseWhen, w, sx->cx->args)
 		out = list_append_unique(out, w->result);
-	return list_append_unique(out, unconstify(Const *, sift_v6_exists_split_else(sx)));
+	return list_append_unique(out, unconstify(Const *, sift_agg_exists_split_else(sx)));
 }
 
 const Const *
-sift_v6_exists_split_else(const SiftAggExistsSplit *sx)
+sift_agg_exists_split_else(const SiftAggExistsSplit *sx)
 {
 	return sx->cx->defresult != NULL ? (const Const *) sx->cx->defresult : makeNullConst(sx->cx->casetype, -1, sx->cx->casecollid);
 }

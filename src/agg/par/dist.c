@@ -1,5 +1,5 @@
 /*
- * agg/par/dist.c - COUNT(DISTINCT integer column) of the parallel Sift Aggregate over the flat sets of v6_distinct_u64.h (v6_par_dist.h).
+ * agg/par/dist.c - COUNT(DISTINCT integer column) of the parallel Sift Aggregate over the flat sets of agg/distinct/u64.h (agg/par/dist.h).
  *
  * A participant of a query of no keys leaves the values of its rows to the flat set the serial run fills (group_dist.c) and empties it into the partitions when it is full: its values repeat, so a
  * third of the rows is what it hands over. A participant of a GROUP BY makes a record of every row through the sink of group_dist.c: the set of (group, value) pairs is as large as the rows, and
@@ -18,18 +18,18 @@
 static inline bool
 flat_kind(const SiftAggCall *a)
 {
-	const SiftAggClass cls = sift_v6_col_class(&a->arg);
+	const SiftAggClass cls = sift_agg_col_class(&a->arg);
 
 	return a->nxcols == 0 && (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL);
 }
 
 bool
-sift_v6_par_dist_lean(const SiftAggSpec *spec)
+sift_agg_par_dist_lean(const SiftAggSpec *spec)
 {
 	bool		any = false;
 
 	for (int j = 0; j < spec->naggs; j++)
-		if (sift_v6_kind_distinct(spec->agg[j].kind))
+		if (sift_agg_kind_distinct(spec->agg[j].kind))
 		{
 			if (spec->agg[j].kind != SAGG_COUNT_DISTINCT || !flat_kind(&spec->agg[j]))
 				return false;
@@ -39,7 +39,7 @@ sift_v6_par_dist_lean(const SiftAggSpec *spec)
 }
 
 void
-sift_v6_par_check_record_size(uint32 rlen)
+sift_agg_par_check_record_size(uint32 rlen)
 {
 	if (rlen > MaxAllocSize)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("a group key or a COUNT(DISTINCT) value is over 1 GB"),
@@ -62,7 +62,7 @@ prefix_hash(const AggSet *set, const uint8 *prefix, uint32 plen)
 	uint64		nulls;
 
 	memcpy(&nulls, prefix, sizeof(nulls));
-	return v6g_group_hash(set, key, plen - (uint32) sizeof(nulls), nulls);
+	return group_group_hash(set, key, plen - (uint32) sizeof(nulls), nulls);
 }
 
 /* the plen of the head of a group of 65535 bytes or more: the length is the uint32 after the head */
@@ -110,13 +110,13 @@ row_sink(void *arg, uint32 set_idx, uint32 slot, const void *bytes, uint32 len)
 	memcpy(&plen, b, sizeof(plen));
 	memcpy(&value, b + len - sizeof(value), sizeof(value));
 	rlen = (uint32) MAXALIGN(value_head(plen) + plen);
-	sift_v6_par_check_record_size(rlen);
+	sift_agg_par_check_record_size(rlen);
 	fill_value(sift_bytes_room(&o->recs, rlen), rlen, slot, prefix_hash(&o->g->set[set_idx], b + sizeof(plen), plen), (uint64) value, b + sizeof(plen), plen);
 	o->recs.len += rlen;
 }
 
 SiftAggParDistOut *
-sift_v6_par_dist_out_new(SiftAggGroup *g, uint64 share)
+sift_agg_par_dist_out_new(SiftAggGroup *g, uint64 share)
 {
 	SiftAggParDistOut *o = MemoryContextAllocZero(g->cx, sizeof(SiftAggParDistOut));
 
@@ -124,7 +124,7 @@ sift_v6_par_dist_out_new(SiftAggGroup *g, uint64 share)
 	if (g->set[0].nk > 0)
 	{
 		sift_bytes_init(&o->recs, g->cx);
-		sift_v6_group_scan_sink(g, row_sink, o);
+		sift_agg_group_scan_sink(g, row_sink, o);
 	}
 	else
 	{
@@ -135,7 +135,7 @@ sift_v6_par_dist_out_new(SiftAggGroup *g, uint64 share)
 }
 
 uint64
-sift_v6_par_dist_load(const SiftAggParDistOut *o)
+sift_agg_par_dist_load(const SiftAggParDistOut *o)
 {
 	const SiftAggGroup *g = o->g;
 	const AggSet *set = &g->set[0];
@@ -164,7 +164,7 @@ put_plain(void *arg, uint64 value)
 }
 
 void
-sift_v6_par_dist_export(SiftAggParDistOut *o, SiftAggRecPut put, void *arg)
+sift_agg_par_dist_export(SiftAggParDistOut *o, SiftAggRecPut put, void *arg)
 {
 	AggSet	   *set = &o->g->set[0];
 
@@ -215,7 +215,7 @@ struct SiftAggParDist
 };
 
 SiftAggParDist *
-sift_v6_par_dist_new(SiftAggGroup *g)
+sift_agg_par_dist_new(SiftAggGroup *g)
 {
 	SiftAggParDist *d = MemoryContextAllocZero(g->cx, sizeof(SiftAggParDist));
 
@@ -241,7 +241,7 @@ add_generic(SiftAggParDist *d, uint32 slot, const uint8 *prefix, uint32 plen, ui
 		sift_bytes_put(&d->key, prefix, plen);
 	}
 	sift_dkey_i64(&d->key, (int64) value);
-	v6g_dist_add_dkey(g, set, slot, &d->key);
+	group_dist_add_dkey(g, set, slot, &d->key);
 }
 
 static void
@@ -274,7 +274,7 @@ move_to_generic(SiftAggParDist *d, uint32 slot)
 		set->flat_moved[slot] = true;
 	}
 	else
-		v6g_dist_gflat_flush(d->g, set);
+		group_dist_gflat_flush(d->g, set);
 }
 
 static bool
@@ -346,7 +346,7 @@ add_flat_pairs(SiftAggParDist *d, uint32 slot, DistIn *in)
 	for (uint32 i = 0; i < in->n; i++)
 		in->gid[i] = group_gid(set, in->hash[i], in->prefix.buf + in->off[i], in->plen[i]);
 	done = sift_du64g_add_batch(set->gflat[slot], in->gid, in->val, in->n);
-	v6g_spill_if_over(d->g);
+	group_spill_if_over(d->g);
 	return done;
 }
 
@@ -373,7 +373,7 @@ flush_slot(SiftAggParDist *d, uint32 slot)
 }
 
 void
-sift_v6_par_dist_add(SiftAggParDist *d, const uint8 *rec)
+sift_agg_par_dist_add(SiftAggParDist *d, const uint8 *rec)
 {
 	const SiftAggDistRec *h = (const SiftAggDistRec *) rec;
 	const uint32 slot = AGGREC_DIST_SLOT(h->flags);
@@ -393,25 +393,25 @@ sift_v6_par_dist_add(SiftAggParDist *d, const uint8 *rec)
 }
 
 void
-sift_v6_par_dist_flush(SiftAggParDist *d)
+sift_agg_par_dist_flush(SiftAggParDist *d)
 {
 	for (int k = 0; k < d->g->ndist; k++)
 		flush_slot(d, (uint32) k);
 }
 
 uint64
-sift_v6_par_dist_count(SiftAggParDist *d, uint32 slot)
+sift_agg_par_dist_count(SiftAggParDist *d, uint32 slot)
 {
 	AggSet	   *set = &d->g->set[0];
 
-	sift_v6_par_dist_flush(d);
+	sift_agg_par_dist_flush(d);
 	if (set->nk == 0 && set->flat != NULL && set->flat[slot] != NULL)
 		return sift_du64_count(set->flat[slot]);
-	return v6g_dist_count(d->g, slot);
+	return group_dist_count(d->g, slot);
 }
 
 void
-sift_v6_par_dist_reset(SiftAggParDist *d)
+sift_agg_par_dist_reset(SiftAggParDist *d)
 {
 	AggSet	   *set = &d->g->set[0];
 

@@ -24,7 +24,7 @@ scope_name(Relation rel, int ord)
 }
 
 int
-sift_v6_scope_const_keys(const Const *c)
+sift_agg_scope_const_keys(const Const *c)
 {
 	ArrayType  *a;
 	Datum	   *vals;
@@ -66,7 +66,7 @@ show_keys(const ScopeShow *s, PlanState *ps, List *ancestors, ExplainState *es)
 	}
 	if (IsA(s->key, Const))
 	{
-		ExplainPropertyInteger("Scope Keys", NULL, sift_v6_scope_const_keys((const Const *) s->key), es);
+		ExplainPropertyInteger("Scope Keys", NULL, sift_agg_scope_const_keys((const Const *) s->key), es);
 		return;
 	}
 	expr = deparse_expression((Node *) s->key, set_deparse_context_plan(es->deparse_cxt, ps->plan, ancestors), es->verbose, false);
@@ -74,7 +74,7 @@ show_keys(const ScopeShow *s, PlanState *ps, List *ancestors, ExplainState *es)
 }
 
 void
-sift_v6_scope_show(const ScopeShow *s, PlanState *ps, List *ancestors, ExplainState *es)
+sift_agg_scope_show(const ScopeShow *s, PlanState *ps, List *ancestors, ExplainState *es)
 {
 	ExplainPropertyText("Scope Index", psprintf("%s (%s)", RelationGetRelationName(s->rel), scope_name(s->rel, s->spec->ord)), es);
 	show_keys(s, ps, ancestors, es);

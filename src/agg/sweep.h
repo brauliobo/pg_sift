@@ -32,25 +32,25 @@ typedef struct SiftAggSweepLead
 typedef struct SiftAggSweep SiftAggSweep;
 
 /* The sweep of the one source of the node, NULL when the source keeps no zone of the column or the zones overlap too much for the bands to stay few */
-extern SiftAggSweep *sift_v6_sweep_begin(const SiftAggSpec *spec, const SiftAggScanSrc *src, Snapshot snap, SiftAggScanStats *stats, TupleDesc desc, const SiftAggSweepLead *lead);
-/* The groups of the next band that holds any, finished, in the order of the lead; NULL after the last. The caller hands them back with sift_v6_sweep_done */
-extern SiftAggGroup *sift_v6_sweep_next(SiftAggSweep *w);
-extern void sift_v6_sweep_done(SiftAggSweep *w, SiftAggGroup *g);
+extern SiftAggSweep *sift_agg_sweep_begin(const SiftAggSpec *spec, const SiftAggScanSrc *src, Snapshot snap, SiftAggScanStats *stats, TupleDesc desc, const SiftAggSweepLead *lead);
+/* The groups of the next band that holds any, finished, in the order of the lead; NULL after the last. The caller hands them back with sift_agg_sweep_done */
+extern SiftAggGroup *sift_agg_sweep_next(SiftAggSweep *w);
+extern void sift_agg_sweep_done(SiftAggSweep *w, SiftAggGroup *g);
 /* The rows of the units, the units read and the spills of the group tables of the bands so far */
-extern double sift_v6_sweep_rows(const SiftAggSweep *w);
-extern uint32 sift_v6_sweep_units(const SiftAggSweep *w);
-extern uint64 sift_v6_sweep_spills(const SiftAggSweep *w);
-extern void sift_v6_sweep_end(SiftAggSweep *w);
+extern double sift_agg_sweep_rows(const SiftAggSweep *w);
+extern uint32 sift_agg_sweep_units(const SiftAggSweep *w);
+extern uint64 sift_agg_sweep_spills(const SiftAggSweep *w);
+extern void sift_agg_sweep_end(SiftAggSweep *w);
 
 /* The lead of a column of the index of format integer: a column, or a bin of one, of int2, int4, int8, date, timestamp or timestamptz */
-extern bool sift_v6_sweep_lead_col(const SiftAggSpec *spec, const SiftAggCol *c, int key, SiftAggSweepLead *lead);
+extern bool sift_agg_sweep_lead_col(const SiftAggSpec *spec, const SiftAggCol *c, int key, SiftAggSweepLead *lead);
 
 /*
  * agg/sweep_dist.c: the groups of a statement of one COUNT(DISTINCT) of an integer column into *g by a sweep in the order of the zones of the column; false when it is not to be had, or when
  * the groups outgrew hash memory and it was given up (*g is then a new table, for the plain scan)
  */
-extern bool sift_v6_dist_sweep(SiftAggGroup **g, MemoryContext gcx, const SiftAggSpec *spec, const SiftAggScanSrc *src, int nsources, Snapshot snap, SiftAggScanStats *stats, TupleDesc desc);
+extern bool sift_agg_dist_sweep(SiftAggGroup **g, MemoryContext gcx, const SiftAggSpec *spec, const SiftAggScanSrc *src, int nsources, Snapshot snap, SiftAggScanStats *stats, TupleDesc desc);
 /* Distinct: the units of the sweep and whether it was given up */
-extern void sift_v6_explain_dist_sweep(const SiftAggScanStats *stats, ExplainState *es);
+extern void sift_agg_explain_dist_sweep(const SiftAggScanStats *stats, ExplainState *es);
 
 #endif							/* SIFT_AGG_SWEEP_H */

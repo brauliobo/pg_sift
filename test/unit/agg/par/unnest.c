@@ -25,7 +25,7 @@
 static int	nchecks;
 
 void
-sift_v6_group_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
+sift_agg_group_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
 {
 	SIFT_CHECK(false);
 }
@@ -271,11 +271,11 @@ make_stmt(Shape shape, bool text_elem, bool left, bool record)
 	sp->agg[0] = (SiftAggCall) {.kind = SAGG_COUNT_STAR};
 	sp->agg[1] = (SiftAggCall) {.kind = SAGG_SUM,.arg = qty};
 	SIFT_CHECK(sift_par_unnest_shape(sp, &st->sh));
-	st->pipe = sift_v6_pipe_new(CurrentMemoryContext, sp, NULL, NULL, 3 + st->nel, st->type);
+	st->pipe = sift_agg_pipe_new(CurrentMemoryContext, sp, NULL, NULL, 3 + st->nel, st->type);
 	st->pipe->key_slot[0] = shape == KEY_GRP_ELEM ? 0 : shape == KEY_ELEM ? 3 + ecol : shape == KEY_RECORD ? 4 : 2;
 	st->pipe->key_slot[1] = shape == KEY_RECORD ? 3 : 3 + ecol;
-	for (int v = 0; v < sift_v6_spec_nvec(sp); v++)
-		st->pipe->arg_slot[v] = sift_v6_vec_col(sp, v) == NULL ? -1 : sift_v6_vec_col(sp, v)->src == SAGG_SRC_ELEM ? 3 + ecol : 1;
+	for (int v = 0; v < sift_agg_spec_nvec(sp); v++)
+		st->pipe->arg_slot[v] = sift_agg_vec_col(sp, v) == NULL ? -1 : sift_agg_vec_col(sp, v)->src == SAGG_SRC_ELEM ? 3 + ecol : 1;
 	return st;
 }
 
@@ -533,7 +533,7 @@ static Vec
 replay(Ctx *c, const Stmt *st)
 {
 	SiftParWords *words = sift_par_words_new(CurrentMemoryContext, &st->sh, 1u << 20);
-	SiftAggPipe *own = sift_v6_pipe_clone(CurrentMemoryContext, st->pipe, sift_par_words_sink, words);
+	SiftAggPipe *own = sift_agg_pipe_clone(CurrentMemoryContext, st->pipe, sift_par_words_sink, words);
 	SiftUnPairs *pairs = sift_un_pairs_new(CurrentMemoryContext, own, 3, st->nel, st->eused);
 	Vec			all = {0},
 				v;

@@ -1,5 +1,5 @@
 /*
- * agg/acc_wide.h - the state of SUM and AVG of a derived numeric (AGGA_SUM_WIDE of v6_acc.h), in the 32 bytes of every accumulator: the sum as a signed 192-bit integer in two's complement
+ * agg/acc_wide.h - the state of SUM and AVG of a derived numeric (AGGA_SUM_WIDE of agg/acc.h), in the 32 bytes of every accumulator: the sum as a signed 192-bit integer in two's complement
  * in v0, v1 and aux (the top limb), the rows with a value in n. A NaN row makes the sum NaN for good: aux is then AGGW_NAN, the one top limb a sum cannot have (a sum that reaches it raises).
  * Nothing points out of the state, so that the spill of the groups and the merge of the partitions of a parallel run copy and combine it as any other.
  */
@@ -13,68 +13,68 @@
 
 #define AGGW_NAN		PG_INT64_MIN
 
-extern _Noreturn void sift_v6_wide_overflow(void);
+extern _Noreturn void sift_agg_wide_overflow(void);
 
 static inline bool
-v6acc_wide_is_nan(const AggAcc *a)
+acc_wide_is_nan(const AggAcc *a)
 {
 	return a->aux == AGGW_NAN;
 }
 
 static inline void
-v6acc_wide_set_nan(AggAcc *a)
+acc_wide_set_nan(AggAcc *a)
 {
 	a->aux = AGGW_NAN;
 }
 
 /* a += the 192-bit integer (l2, l1, l0) */
 static inline void
-v6acc_wide_add(AggAcc *a, uint64 l0, uint64 l1, int64 l2)
+acc_wide_add(AggAcc *a, uint64 l0, uint64 l1, int64 l2)
 {
 	const unsigned __int128 lo = ((unsigned __int128) (uint64) a->v1 << 64) | a->v0;
 	const unsigned __int128 sum = lo + (((unsigned __int128) l1 << 64) | l0);
 	int64		top;
 
-	if (v6acc_wide_is_nan(a))
+	if (acc_wide_is_nan(a))
 		return;
 	if (__builtin_add_overflow(a->aux, l2, &top) | __builtin_add_overflow(top, (int64) (sum < lo), &top) | (top == AGGW_NAN))
-		sift_v6_wide_overflow();
+		sift_agg_wide_overflow();
 	a->v0 = (uint64) sum;
 	a->v1 = (int64) (sum >> 64);
 	a->aux = top;
 }
 
 static inline void
-v6acc_wide_add_i64(AggAcc *a, int64 x)
+acc_wide_add_i64(AggAcc *a, int64 x)
 {
-	v6acc_wide_add(a, (uint64) x, (uint64) (x >> 63), x >> 63);
+	acc_wide_add(a, (uint64) x, (uint64) (x >> 63), x >> 63);
 }
 
 static inline void
-v6acc_wide_add_i128(AggAcc *a, SiftI128 x)
+acc_wide_add_i128(AggAcc *a, SiftI128 x)
 {
-	v6acc_wide_add(a, x.lo, (uint64) x.hi, x.hi >> 63);
+	acc_wide_add(a, x.lo, (uint64) x.hi, x.hi >> 63);
 }
 
 static inline void
-v6acc_wide_add_i256(AggAcc *a, const SiftI256 *x)
+acc_wide_add_i256(AggAcc *a, const SiftI256 *x)
 {
-	v6acc_wide_add(a, x->l[0], x->l[1], (int64) x->l[2]);
+	acc_wide_add(a, x->l[0], x->l[1], (int64) x->l[2]);
 }
 
 static inline void
-v6acc_wide_combine(AggAcc *d, const AggAcc *s)
+acc_wide_combine(AggAcc *d, const AggAcc *s)
 {
 	d->n += s->n;
-	if (v6acc_wide_is_nan(s))
-		v6acc_wide_set_nan(d);
+	if (acc_wide_is_nan(s))
+		acc_wide_set_nan(d);
 	else
-		v6acc_wide_add(d, s->v0, (uint64) s->v1, s->aux);
+		acc_wide_add(d, s->v0, (uint64) s->v1, s->aux);
 }
 
 /* the sum fits the 128 bits of v0 and v1 */
 static inline bool
-v6acc_wide_fits_i128(const AggAcc *a)
+acc_wide_fits_i128(const AggAcc *a)
 {
 	return a->aux == (a->v1 >> 63);
 }

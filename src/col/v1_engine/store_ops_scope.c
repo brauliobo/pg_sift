@@ -82,7 +82,7 @@ scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_t
 static void
 scope_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
 {
-	sift_v6_scope_upper_paths(&sift_v1_scope_ops, root, input_rel, output_rel, extra);
+	sift_agg_scope_upper_paths(&sift_v1_scope_ops, root, input_rel, output_rel, extra);
 }
 
 const SiftScopeOps sift_v1_scope_ops = {

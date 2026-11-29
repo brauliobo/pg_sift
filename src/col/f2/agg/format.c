@@ -10,8 +10,8 @@
 #include "col/f2/agg/scope/int.h"
 
 void
-sift_f2_v6_format_init(void)
+sift_f2_agg_format_init(void)
 {
 	sift_store_ops_register(&sift_f2_store_ops);
-	RegisterCustomScanMethods(&sift_agg_v6_scope_plan_methods);
+	RegisterCustomScanMethods(&sift_agg_scope_plan_methods);
 }

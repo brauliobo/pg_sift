@@ -1,5 +1,5 @@
 /*
- * agg/win/window.c - the path and the node of Sift Window. The plan's private list holds what the node needs to describe itself: sift_v6_window_spec turns it into the spec of the
+ * agg/win/window.c - the path and the node of Sift Window. The plan's private list holds what the node needs to describe itself: sift_agg_window_spec turns it into the spec of the
  * engine (agg/window.h) and the columns of the input; the planner calls it to know that the engine runs the query, the node to run it.
  */
 #include "postgres.h"
@@ -40,7 +40,7 @@
 enum
 {
 	PRIV_INTS = 0,				/* the oid of the source, rti, mode, run condition function (-1: none), range frame, how the partitions are made (WIN_EXACT, WIN_PARTSORT, WIN_REGROUP), the source is a sift_table, then per order key desc | nulls_first << 1 */
-	PRIV_TLIST = 1,				/* the scan tlist: sift_v6_plan_scan reads it from here */
+	PRIV_TLIST = 1,				/* the scan tlist: sift_agg_plan_scan reads it from here */
 	PRIV_PART = 2,
 	PRIV_ORD = 3,
 	PRIV_FUNCS = 4,
@@ -64,9 +64,9 @@ is_key_type(const SiftAggInCol *c)
 static int
 key_slot(SiftAggInput *in, const Var *v, bool partsort)
 {
-	const int	text = partsort ? sift_v6_input_add_text(in, v) : -1;
+	const int	text = partsort ? sift_agg_input_add_text(in, v) : -1;
 
-	return text >= 0 ? text : sift_v6_input_add_var(in, v);
+	return text >= 0 ? text : sift_agg_input_add_var(in, v);
 }
 
 static bool
@@ -143,7 +143,7 @@ ps_order(const List *ints, SiftAggWindowSpec *out)
 }
 
 bool
-sift_v6_window_spec(const List *priv, SiftAggInput *in, ParamListInfo params, SiftAggWindowSpec *out)
+sift_agg_window_spec(const List *priv, SiftAggInput *in, ParamListInfo params, SiftAggWindowSpec *out)
 {
 	const List *ints = list_nth(priv, PRIV_INTS);
 	const List *funcs = list_nth(priv, PRIV_FUNCS);
@@ -156,12 +156,12 @@ sift_v6_window_spec(const List *priv, SiftAggInput *in, ParamListInfo params, Si
 	*out = (SiftAggWindowSpec) {.indexoid = (Oid) list_nth_int(ints, 0),.rti = (Index) list_nth_int(ints, 1),.partsort = ps,.regroup = mode == WIN_REGROUP};
 	out->win.mode = (SiftWinMode) list_nth_int(ints, 2);
 	out->win.limit = SIFT_WIN_NO_LIMIT;
-	if (sift_v6_winx_wanted(funcs))
+	if (sift_agg_winx_wanted(funcs))
 	{
 		out->winx = palloc0(sizeof(SiftAggWinx));
 		out->win.n_funcs = (uint16) list_length(funcs);
 		if (!(out->win.mode == SWIN_MODE_WINDOW && topk_func < 0 && add_keys(in, list_nth(priv, PRIV_PART), out->part_slot, &out->win.n_part, ps) &&
-			  add_keys(in, list_nth(priv, PRIV_ORD), out->ord_slot, &out->win.n_ord, ps) && sift_v6_winx_spec(funcs, list_nth_int(ints, 4) != 0, in, out->winx)))
+			  add_keys(in, list_nth(priv, PRIV_ORD), out->ord_slot, &out->win.n_ord, ps) && sift_agg_winx_spec(funcs, list_nth_int(ints, 4) != 0, in, out->winx)))
 			return false;
 		out->winx->spec.n_part = out->win.n_part;
 		out->winx->spec.n_ord = out->win.n_ord;
@@ -174,7 +174,7 @@ sift_v6_window_spec(const List *priv, SiftAggInput *in, ParamListInfo params, Si
 	ps_order(ints, out);
 	foreach_node(WindowFunc, wf, funcs)
 	{
-		if (!sift_v6_win_func_spec(in, wf, list_nth_int(ints, 4) != 0, out, f++))
+		if (!sift_agg_win_func_spec(in, wf, list_nth_int(ints, 4) != 0, out, f++))
 			return false;
 	}
 	out->win.n_funcs = (uint16) f;
@@ -191,7 +191,7 @@ sift_v6_window_spec(const List *priv, SiftAggInput *in, ParamListInfo params, Si
 }
 
 void
-sift_v6_window_partsort(SiftAggWindowSpec *spec, const SiftAggInput *in)
+sift_agg_window_partsort(SiftAggWindowSpec *spec, const SiftAggInput *in)
 {
 	SiftWinPsSpec *ps = &spec->ps;
 
@@ -205,7 +205,7 @@ sift_v6_window_partsort(SiftAggWindowSpec *spec, const SiftAggInput *in)
 	memcpy(ps->part_slot, spec->part_slot, sizeof(spec->part_slot));
 	ps->n_ord = spec->win.n_ord;
 	ps->max_bytes = (uint64) work_mem * 1024 / 4;
-	ps->keep = sift_v6_window_keep(spec);
+	ps->keep = sift_agg_window_keep(spec);
 	spec->part_slot[0] = sift_win_ps_part_slot(ps);
 	spec->win.n_part = 1;
 	for (int j = 0; j < spec->win.n_ord; j++)
@@ -218,7 +218,7 @@ sift_v6_window_partsort(SiftAggWindowSpec *spec, const SiftAggInput *in)
 }
 
 Datum
-sift_v6_window_datum(const SiftAggWindowSpec *s, int f, const SiftWinVal *v)
+sift_agg_window_datum(const SiftAggWindowSpec *s, int f, const SiftWinVal *v)
 {
 	const SiftWinFuncSpec *fs = &s->win.funcs[f];
 
@@ -228,12 +228,12 @@ sift_v6_window_datum(const SiftAggWindowSpec *s, int f, const SiftWinVal *v)
 			if (fs->arg_type == SVEC_F64)
 				return Float8GetDatum(v->f);
 			if (s->res_typid[f] == NUMERICOID)
-				return sift_v6_numeric_from_i128(v->w, 0);
+				return sift_agg_numeric_from_i128(v->w, 0);
 			if (v->w.hi != ((int64) v->w.lo < 0 ? -1 : 0))
 				ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("bigint out of range")));
 			return Int64GetDatum((int64) v->w.lo);
 		case SWIN_AVG:
-			return fs->arg_type == SVEC_F64 ? Float8GetDatum(v->f) : sift_v6_numeric_from_i128(sift_win_num_coef(&v->num), v->num.scale);
+			return fs->arg_type == SVEC_F64 ? Float8GetDatum(v->f) : sift_agg_numeric_from_i128(sift_win_num_coef(&v->num), v->num.scale);
 		case SWIN_MIN:
 		case SWIN_MAX:
 		case SWIN_LAG:
@@ -288,7 +288,7 @@ struct SiftAggWindowRun
 };
 
 SiftAggWindowRun *
-sift_v6_window_open(MemoryContext cxt, const SiftAggWindowSpec *spec, SiftAggSource *src, SiftWinCarry *carry, SiftWinEmit emit, void *emit_arg)
+sift_agg_window_open(MemoryContext cxt, const SiftAggWindowSpec *spec, SiftAggSource *src, SiftWinCarry *carry, SiftWinEmit emit, void *emit_arg)
 {
 	SiftAggWindowRun *r = MemoryContextAllocAligned(cxt, sizeof(SiftAggWindowRun), alignof(SiftAggWindowRun), MCXT_ALLOC_ZERO);
 
@@ -298,19 +298,19 @@ sift_v6_window_open(MemoryContext cxt, const SiftAggWindowSpec *spec, SiftAggSou
 }
 
 bool
-sift_v6_window_step(SiftAggWindowRun *r)
+sift_agg_window_step(SiftAggWindowRun *r)
 {
 	return sift_window_step(r->w);
 }
 
 const SiftWinStats *
-sift_v6_window_stats(const SiftAggWindowRun *r)
+sift_agg_window_stats(const SiftAggWindowRun *r)
 {
 	return sift_window_stats(r->w);
 }
 
 void
-sift_v6_window_close(SiftAggWindowRun *r)
+sift_agg_window_close(SiftAggWindowRun *r)
 {
 	sift_window_free(r->w);
 	pfree(r);
@@ -376,7 +376,7 @@ int_vars(const List *vars)
 	SiftAggInCol c;
 
 	foreach_ptr(Var, v, (List *) vars)
-		if (!sift_v6_vec_type(v->vartype, v->vartypmod, &c) || !is_key_type(&c))
+		if (!sift_agg_vec_type(v->vartype, v->vartypmod, &c) || !is_key_type(&c))
 			return false;
 	return true;
 }
@@ -445,7 +445,7 @@ private_of(const WinPlan *p)
 	return lappend(list_make5(ints, p->scan_tlist, p->part, p->ord, p->funcs), p->bound);
 }
 
-const CustomPathMethods sift_agg_window_path_methods = {"Sift Window", sift_agg_v6_window_plan_path, NULL};
+const CustomPathMethods sift_agg_window_path_methods = {"Sift Window", sift_agg_window_plan_path, NULL};
 
 /* the engine runs the plan and the parts are sorted by the keys: the path is added */
 /* the Vars of the scan tlist: the columns the node gives back */
@@ -467,7 +467,7 @@ planned_keep(const WinPlan *p, const SiftAggWindowSpec *spec)
 	for (int i = 0; i < list_length(p->bound); i += 2)
 		if (!IsA(list_nth(p->bound, i), Const))
 			return 0;
-	return sift_v6_window_keep(spec);
+	return sift_agg_window_keep(spec);
 }
 
 static bool
@@ -491,8 +491,8 @@ window_finish(WinPlan *p, List *pathkeys, double rows)
 		p->quals = lappend(p->quals, ri->clause);
 	}
 	priv = private_of(p);
-	if (!sift_v6_window_spec(priv, &in, NULL, &spec) || (spec.win.n_ord == 0 && (spec.win.n_part == 0 || !sift_v6_win_order_free(&spec.win))) || !sift_v6_split_quals(CurrentMemoryContext, p->root, p->quals, p->rel->relid, NULL, &in, &probe) ||
-		(spec.winx != NULL && !sift_v6_winx_filters(CurrentMemoryContext, p->funcs, p->rel->relid, NULL, &in, filters)))
+	if (!sift_agg_window_spec(priv, &in, NULL, &spec) || (spec.win.n_ord == 0 && (spec.win.n_part == 0 || !sift_agg_win_order_free(&spec.win))) || !sift_agg_split_quals(CurrentMemoryContext, p->root, p->quals, p->rel->relid, NULL, &in, &probe) ||
+		(spec.winx != NULL && !sift_agg_winx_filters(CurrentMemoryContext, p->funcs, p->rel->relid, NULL, &in, filters)))
 		return false;
 	whole = p->part_mode == WIN_PARTSORT && spec.win.n_part == 0;
 	for (int i = 0; i < spec.win.n_part; i++)
@@ -500,19 +500,19 @@ window_finish(WinPlan *p, List *pathkeys, double rows)
 	for (int i = 0; p->part_mode == WIN_EXACT && i < spec.win.n_ord; i++)
 		atts[n++] = in.col[spec.ord_slot[i]].attno;
 	if (p->part_mode == WIN_REGROUP ? !sift_win_regroup_fits(&in, vars_of_tlist(p->scan_tlist), p->rel->rows, estimate_num_groups(p->root, p->part, p->rel->rows, NULL, NULL), planned_keep(p, &spec), (uint64) work_mem * 1024) :
-		(n > 0 && !sift_v6_rel_sorted_by(p->src->reloid, p->src->is_table, atts, n)))
+		(n > 0 && !sift_agg_rel_sorted_by(p->src->reloid, p->src->is_table, atts, n)))
 		return false;
-	if (whole && !sift_v6_window_whole_fits(&spec, &in, p->rel->rows))
+	if (whole && !sift_agg_window_whole_fits(&spec, &in, p->rel->rows))
 		return false;
-	sift_v6_source_scan_price(p->root, p->rel, p->src, 0, &open, &total);
+	sift_agg_source_scan_price(p->root, p->rel, p->src, 0, &open, &total);
 	total += cpu_tuple_cost * rows + cpu_operator_cost * p->rel->rows * (spec.win.n_funcs + list_length(p->quals));
 	if (p->part_mode != WIN_EXACT)
 		total += cpu_operator_cost * p->rel->rows * 2.0 * (1 + spec.win.n_ord);
 	if (p->part_mode == WIN_REGROUP)
 		total += cpu_operator_cost * p->rel->rows * 4.0;
 	if (whole)
-		total += sift_v6_window_whole_cost(&spec, p->rel->rows);
-	sift_v6_add_path(p->out, &sift_agg_window_path_methods, sift_v6_forced(open), sift_v6_forced(total), rows, pathkeys, lappend(list_copy(priv), p->quals), NIL);
+		total += sift_agg_window_whole_cost(&spec, p->rel->rows);
+	sift_agg_add_path(p->out, &sift_agg_window_path_methods, sift_agg_forced(open), sift_agg_forced(total), rows, pathkeys, lappend(list_copy(priv), p->quals), NIL);
 	return true;
 }
 
@@ -529,7 +529,7 @@ common_shape(PlannerInfo *root)
 static bool
 collect_funcs(WinPlan *p, const WindowClause *wc)
 {
-	p->scan_tlist = sift_v6_scan_tlist(p->out->reltarget->exprs, p->rel->relid, T_WindowFunc);
+	p->scan_tlist = sift_agg_scan_tlist(p->out->reltarget->exprs, p->rel->relid, T_WindowFunc);
 	foreach_node(TargetEntry, te, p->scan_tlist)
 	{
 		if (IsA(te->expr, WindowFunc))
@@ -553,7 +553,7 @@ vars_any(WinPlan *p, const List *clauses, List **vars, List **flags)
 		Var		   *v = clause_var(p->root, sgc, p->rel->relid);
 		bool		desc;
 
-		if (v == NULL || !OidIsValid(get_equality_op_for_ordering_op(sgc->sortop, &desc)) || (sift_v6_class(v->vartype) == SAGG_C_TEXT && !sift_collate_is_c(v->varcollid)))
+		if (v == NULL || !OidIsValid(get_equality_op_for_ordering_op(sgc->sortop, &desc)) || (sift_agg_class(v->vartype) == SAGG_C_TEXT && !sift_collate_is_c(v->varcollid)))
 			return false;
 		*vars = lappend(*vars, v);
 		if (flags != NULL)
@@ -606,10 +606,10 @@ window_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel)
 		return;
 	}
 	wc = linitial(q->windowClause);
-	src = sift_v6_rel_sources_alloc(root, input_rel, &nsrc);
+	src = sift_agg_rel_sources_alloc(root, input_rel, &nsrc);
 	for (int i = 0; i < nsrc; i++)
 	{
-		if (!sift_v6_source_usable(&src[i]))
+		if (!sift_agg_source_usable(&src[i]))
 			continue;
 		for (WinPartMode mode = WIN_EXACT; mode <= WIN_REGROUP; mode++)
 			if (window_try(root, input_rel, output_rel, &src[i], wc, mode))
@@ -641,7 +641,7 @@ distinct_try(WinPlan *p, const List *keys, const List *rest, WinPartMode mode)
 	}
 	else if (!(sorted ? vars_of(p, keys, false, &p->part) : vars_any(p, keys, &p->part, NULL) && int_vars(p->part)) || !vars_any(p, rest, &p->ord, &p->ord_flags))
 		return false;
-	p->scan_tlist = sift_v6_scan_tlist(p->out->reltarget->exprs, p->rel->relid, T_Invalid);
+	p->scan_tlist = sift_agg_scan_tlist(p->out->reltarget->exprs, p->rel->relid, T_Invalid);
 	foreach_node(TargetEntry, te, p->scan_tlist)
 		if (((Var *) te->expr)->varattno <= 0)
 			return false;
@@ -660,12 +660,12 @@ distinct_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel)
 
 	if (!q->hasDistinctOn || q->hasWindowFuncs || (q->sortClause != NIL && list_length(q->sortClause) < nd))
 		return;
-	src = sift_v6_rel_sources_alloc(root, input_rel, &nsrc);
+	src = sift_agg_rel_sources_alloc(root, input_rel, &nsrc);
 	for (int i = 0; i < nsrc; i++)
 	{
 		WinPlan		p = {.root = root,.rel = input_rel,.out = output_rel,.src = &src[i]};
 
-		if (!sift_v6_source_usable(&src[i]))
+		if (!sift_agg_source_usable(&src[i]))
 			continue;
 		for (WinPartMode mode = WIN_EXACT; mode <= WIN_REGROUP; mode++)
 			if (distinct_try(&p, keys, rest, mode))
@@ -674,11 +674,11 @@ distinct_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel)
 }
 
 void
-sift_agg_v6_window_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
+sift_agg_window_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
 {
-	if ((stage != UPPERREL_WINDOW && stage != UPPERREL_DISTINCT) || !common_shape(root) || !sift_v6_base_rel_ok(root, input_rel))
+	if ((stage != UPPERREL_WINDOW && stage != UPPERREL_DISTINCT) || !common_shape(root) || !sift_agg_base_rel_ok(root, input_rel))
 		return;
-	sift_v6_stage_target(root, stage, output_rel);
+	sift_agg_stage_target(root, stage, output_rel);
 	if (stage == UPPERREL_WINDOW)
 		window_path(root, input_rel, output_rel);
 	else
@@ -686,12 +686,12 @@ sift_agg_v6_window_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOp
 }
 
 Plan *
-sift_agg_v6_window_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
+sift_agg_window_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
 {
 	const List *priv = best->custom_private;
 	List	   *quals = list_length(priv) > PRIV_BOUND + 1 ? list_nth(priv, PRIV_BOUND + 1) : NIL;
 
-	return sift_v6_plan_scan(root, best, tlist, &sift_agg_v6_window_plan_methods, (Oid) list_nth_int(linitial(priv), 0),
+	return sift_agg_plan_scan(root, best, tlist, &sift_agg_window_plan_methods, (Oid) list_nth_int(linitial(priv), 0),
 							 (Node *) list_make3(list_nth(priv, PRIV_BOUND), list_nth(priv, PRIV_FUNCS), quals));
 }
 
@@ -741,7 +741,7 @@ window_begin(CustomScanState *node, EState *estate, int eflags)
 	st->entry = palloc(list_length(tlist) * sizeof(int));
 	st->vals = palloc(list_length(tlist) * sizeof(Datum));
 	st->nulls = palloc(list_length(tlist) * sizeof(bool));
-	sift_v6_fifo_open(&st->fifo, estate->es_query_cxt);
+	sift_agg_fifo_open(&st->fifo, estate->es_query_cxt);
 	foreach_node(TargetEntry, te, tlist)
 	{
 		int			f = 0;
@@ -795,7 +795,7 @@ window_put(WindowState *st, uint64 tag, const Datum *res, const bool *res_null)
 			st->vals[i] = res[f];
 		}
 	}
-	sift_v6_fifo_put(&st->fifo, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, st->vals, st->nulls);
+	sift_agg_fifo_put(&st->fifo, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, st->vals, st->nulls);
 }
 
 static void
@@ -809,7 +809,7 @@ window_emit_vals(void *arg, uint64 tag, const SiftWinVal *val, uint16 nulls)
 	for (int f = 0; f < st->spec->win.n_funcs; f++)
 	{
 		res_null[f] = (nulls >> f) & 1;
-		res[f] = res_null[f] ? (Datum) 0 : sift_v6_window_datum(st->spec, f, &val[f]);
+		res[f] = res_null[f] ? (Datum) 0 : sift_agg_window_datum(st->spec, f, &val[f]);
 	}
 	window_put(st, tag, res, res_null);
 	MemoryContextSwitchTo(old);
@@ -832,7 +832,7 @@ winx_emit(void *arg, uint64 tag, const SiftWinxVal *v)
 	for (int f = 0; f < st->spec->win.n_funcs; f++)
 	{
 		res_null[f] = v[f].null;
-		res[f] = v[f].null ? (Datum) 0 : sift_v6_winx_datum(st->spec->winx, f, &v[f]);
+		res[f] = v[f].null ? (Datum) 0 : sift_agg_winx_datum(st->spec->winx, f, &v[f]);
 	}
 	window_put(st, tag, res, res_null);
 	MemoryContextSwitchTo(old);
@@ -842,7 +842,7 @@ static void
 window_release(WindowState *st)
 {
 	if (st->run != NULL)
-		sift_v6_window_close(st->run);
+		sift_agg_window_close(st->run);
 	if (st->src != NULL)
 		st->src->close(st->src);
 	if (st->carry != NULL)
@@ -866,16 +866,16 @@ window_start(WindowState *st, EState *estate)
 	bool		compiled,
 				sorted;
 	const bool	is_table = list_nth_int(linitial(st->priv), 6);
-	Relation	source = sift_v6_source_open((Oid) list_nth_int(linitial(st->priv), 0), is_table, AccessShareLock, &in);
+	Relation	source = sift_agg_source_open((Oid) list_nth_int(linitial(st->priv), 0), is_table, AccessShareLock, &in);
 
-	sift_v6_source_enter(source, is_table, estate->es_snapshot);
-	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg v6 run");
+	sift_agg_source_enter(source, is_table, estate->es_snapshot);
+	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg run");
 	st->started = true;
-	sift_v6_input_bind(&in, estate);
-	sift_v6_source_close(source, is_table, NoLock);
+	sift_agg_input_bind(&in, estate);
+	sift_agg_source_close(source, is_table, NoLock);
 	st->filters = MemoryContextAllocZero(st->cx, SIFT_WINX_MAX_FUNCS * sizeof(SiftAggVexpr));
-	compiled = sift_v6_window_spec(st->priv, &in, estate->es_param_list_info, st->spec) && sift_v6_split_quals(st->cx, NULL, st->quals, st->spec->rti, estate->es_param_list_info, &in, &quals) &&
-		(st->spec->winx == NULL || sift_v6_winx_filters(st->cx, list_nth(st->priv, PRIV_FUNCS), st->spec->rti, estate->es_param_list_info, &in, st->filters));
+	compiled = sift_agg_window_spec(st->priv, &in, estate->es_param_list_info, st->spec) && sift_agg_split_quals(st->cx, NULL, st->quals, st->spec->rti, estate->es_param_list_info, &in, &quals) &&
+		(st->spec->winx == NULL || sift_agg_winx_filters(st->cx, list_nth(st->priv, PRIV_FUNCS), st->spec->rti, estate->es_param_list_info, &in, st->filters));
 	SIFT_INVARIANT(compiled, "the window scan of relation %u is not compiled", st->spec->indexoid);
 	if (st->spec->empty)
 	{
@@ -884,32 +884,32 @@ window_start(WindowState *st, EState *estate)
 	}
 	st->carry = st->spec->winx != NULL ? NULL : sift_win_carry_open(st->cx, &in, st->attvar, st->nattrs, (uint64) work_mem * 1024 / 4);
 	open_in = in;
-	sift_v6_split_quals_columns(&open_in, &quals);
+	sift_agg_split_quals_columns(&open_in, &quals);
 	sorted = !st->spec->partsort || (!st->spec->regroup && st->spec->win.n_part > 0);
-	st->src = sift_v6_source_over_quals(st->cx, sift_v6_rel_open(estate, &open_in, quals.has_machine ? &quals.machine : NULL, sorted), &open_in, &quals);
+	st->src = sift_agg_source_over_quals(st->cx, sift_agg_rel_open(estate, &open_in, quals.has_machine ? &quals.machine : NULL, sorted), &open_in, &quals);
 	if (st->spec->regroup)
 		st->src = sift_win_regroup_over(st->cx, st->src, &in, st->spec, (uint64) work_mem * 1024);
-	if (sift_v6_par_win_wanted(st->spec, &in))
+	if (sift_agg_par_win_wanted(st->spec, &in))
 	{
-		st->threads = sift_v6_par_win_run(st->cx, st->spec, &in, st->src, st->carry, window_emit_vals, st, &st->stats);
+		st->threads = sift_agg_par_win_run(st->cx, st->spec, &in, st->src, st->carry, window_emit_vals, st, &st->stats);
 		st->done = true;
 		return;
 	}
 	if (st->spec->partsort)
 	{
-		sift_v6_window_partsort(st->spec, &in);
+		sift_agg_window_partsort(st->spec, &in);
 		st->src = sift_win_partsort_open(st->cx, st->src, &st->spec->ps);
 	}
 	if (st->spec->winx != NULL)
 	{
 		SiftWinxStats wx;
 
-		sift_v6_winx_run(st->cx, st->spec->winx, st->spec->part_slot, st->spec->ord_slot, st->src, st->filters, winx_emit, st, &wx);
+		sift_agg_winx_run(st->cx, st->spec->winx, st->spec->part_slot, st->spec->ord_slot, st->src, st->filters, winx_emit, st, &wx);
 		st->stats = (SiftWinStats) {.rows_in = wx.rows,.rows_out = wx.rows,.max_pending = wx.max_pending};
 		st->done = true;
 	}
 	else
-		st->run = sift_v6_window_open(st->cx, st->spec, st->src, st->carry, window_emit, st);
+		st->run = sift_agg_window_open(st->cx, st->spec, st->src, st->carry, window_emit, st);
 }
 
 static TupleTableSlot *
@@ -921,11 +921,11 @@ window_next(ScanState *ss)
 		window_start(st, ss->ps.state);
 	for (;;)
 	{
-		TupleTableSlot *slot = sift_v6_fifo_get(&st->fifo, ss->ss_ScanTupleSlot);
+		TupleTableSlot *slot = sift_agg_fifo_get(&st->fifo, ss->ss_ScanTupleSlot);
 
 		if (slot != NULL || st->done)
 			return slot;
-		st->done = !sift_v6_window_step(st->run);
+		st->done = !sift_agg_window_step(st->run);
 	}
 }
 
@@ -947,7 +947,7 @@ window_end(CustomScanState *node)
 	WindowState *st = (WindowState *) node;
 
 	window_release(st);
-	sift_v6_fifo_close(&st->fifo);
+	sift_agg_fifo_close(&st->fifo);
 }
 
 /* a scan again reads the input again: no row of the run is kept to be given twice */
@@ -957,23 +957,23 @@ window_rescan(CustomScanState *node)
 	WindowState *st = (WindowState *) node;
 
 	window_release(st);
-	sift_v6_fifo_clear(&st->fifo);
+	sift_agg_fifo_clear(&st->fifo);
 }
 
 static void
 window_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 {
 	WindowState *st = (WindowState *) node;
-	const SiftWinStats *s = st->run != NULL ? sift_v6_window_stats(st->run) : &st->stats;
+	const SiftWinStats *s = st->run != NULL ? sift_agg_window_stats(st->run) : &st->stats;
 
-	sift_v6_explain_index(es, (Oid) list_nth_int(linitial(st->priv), 0), list_nth_int(linitial(st->priv), 6));
+	sift_agg_explain_index(es, (Oid) list_nth_int(linitial(st->priv), 0), list_nth_int(linitial(st->priv), 6));
 	if (st->started)
 	{
-		sift_v6_explain_count(es, "Rows In", (int64) s->rows_in);
-		sift_v6_explain_count(es, "Rows Out", (int64) s->rows_out);
-		sift_v6_explain_count(es, "Partitions Skipped", (int64) s->skips);
+		sift_agg_explain_count(es, "Rows In", (int64) s->rows_in);
+		sift_agg_explain_count(es, "Rows Out", (int64) s->rows_out);
+		sift_agg_explain_count(es, "Partitions Skipped", (int64) s->skips);
 		if (st->threads > 0)
-			sift_v6_explain_count(es, "Threads", st->threads);
+			sift_agg_explain_count(es, "Threads", st->threads);
 	}
 }
 
@@ -996,4 +996,4 @@ window_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_agg_v6_window_plan_methods = {"Sift Window", window_create_state};
+const CustomScanMethods sift_agg_window_plan_methods = {"Sift Window", window_create_state};

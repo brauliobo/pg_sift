@@ -1,5 +1,5 @@
 /*
- * agg/par/node.h - the parallel Sift Aggregate as exec.c sees it: an opaque node state and the callbacks of a parallel custom scan it forwards to. exec.c cannot include v6_par.h (the headers of the
+ * agg/par/node.h - the parallel Sift Aggregate as exec.c sees it: an opaque node state and the callbacks of a parallel custom scan it forwards to. exec.c cannot include agg/par/par.h (the headers of the
  * executor and those of the hash tables declare the same comparison operators), so what it needs of the run is here, as plain values.
  */
 #ifndef SIFT_AGG_PAR_NODE_H
@@ -43,24 +43,24 @@ typedef struct SiftAggParSummary
 } SiftAggParSummary;
 
 /* star: the lookup tables of the joins of the scan (NULL: none), which the leader reads once and the workers map from the shared block */
-extern SiftAggParNode *sift_v6_par_node_begin(const SiftAggSpec *spec, TupleDesc desc, const SiftAggScanSrc *sources, int nsources, struct SiftAggStarRun *star, Snapshot snap, MemoryContext mcx,
+extern SiftAggParNode *sift_agg_par_node_begin(const SiftAggSpec *spec, TupleDesc desc, const SiftAggScanSrc *sources, int nsources, struct SiftAggStarRun *star, Snapshot snap, MemoryContext mcx,
 											 MemoryContext tuple_cx);
 /* false: there is no shared block (a Gather with no workers makes none), or the leader runs the scan alone (SiftAggParDsmHdr.alone): the node runs as a serial one */
-extern bool sift_v6_par_node_attached(const SiftAggParNode *pn);
-extern Size sift_v6_par_node_estimate(SiftAggParNode *pn, ParallelContext *pcxt);
-extern void sift_v6_par_node_initialize(SiftAggParNode *pn, ParallelContext *pcxt, void *chunk);
-extern void sift_v6_par_node_reinitialize(SiftAggParNode *pn, ParallelContext *pcxt, void *chunk);
-extern void sift_v6_par_node_worker(SiftAggParNode *pn, void *chunk);
-extern void sift_v6_par_node_shutdown(SiftAggParNode *pn);
-extern bool sift_v6_par_node_next(SiftAggParNode *pn, Datum *values, bool *isnull);
-extern void sift_v6_par_node_end(SiftAggParNode *pn);
-extern void sift_v6_par_node_summary(const SiftAggParNode *pn, SiftAggParSummary *out);
+extern bool sift_agg_par_node_attached(const SiftAggParNode *pn);
+extern Size sift_agg_par_node_estimate(SiftAggParNode *pn, ParallelContext *pcxt);
+extern void sift_agg_par_node_initialize(SiftAggParNode *pn, ParallelContext *pcxt, void *chunk);
+extern void sift_agg_par_node_reinitialize(SiftAggParNode *pn, ParallelContext *pcxt, void *chunk);
+extern void sift_agg_par_node_worker(SiftAggParNode *pn, void *chunk);
+extern void sift_agg_par_node_shutdown(SiftAggParNode *pn);
+extern bool sift_agg_par_node_next(SiftAggParNode *pn, Datum *values, bool *isnull);
+extern void sift_agg_par_node_end(SiftAggParNode *pn);
+extern void sift_agg_par_node_summary(const SiftAggParNode *pn, SiftAggParSummary *out);
 /* The rows of the lookup tables the leader shared with the workers through the block */
-extern uint64 sift_v6_par_node_lookup_rows(const SiftAggParNode *pn);
+extern uint64 sift_agg_par_node_lookup_rows(const SiftAggParNode *pn);
 
 /* What the participants of the scan counted, added to the counters of EXPLAIN (ANALYZE) */
 struct SiftAggExplainStats;
-extern void sift_v6_par_node_explain(const SiftAggParNode *par, struct SiftAggExplainStats *ex);
-extern const char *sift_v6_par_strategy_name(int strategy);
+extern void sift_agg_par_node_explain(const SiftAggParNode *par, struct SiftAggExplainStats *ex);
+extern const char *sift_agg_par_strategy_name(int strategy);
 
 #endif							/* SIFT_AGG_PAR_NODE_H */

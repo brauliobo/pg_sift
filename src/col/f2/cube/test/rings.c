@@ -11,8 +11,8 @@
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/test/world.h"
 
-extern void scope_v6_scenario_rings(TCheck *t);
-extern void scope_v6_scenario_union(TCheck *t);
+extern void scope_scenario_rings(TCheck *t);
+extern void scope_scenario_union(TCheck *t);
 
 /* ---------------------------------------------------------------------------
  * rings: the order leaves beside the time leaf
@@ -568,7 +568,7 @@ rings_zipf(TCheck *t, int64 *saving, ZipfBytes *z)
 }
 
 void
-scope_v6_scenario_rings(TCheck *t)
+scope_scenario_rings(TCheck *t)
 {
 	uint64		base = pg_prng_uint64(&t->rng);
 	RingAcc		a = {0};
@@ -755,7 +755,7 @@ union_round(TCheck *t, int64 *double_counted, int64 *granules_union)
 }
 
 void
-scope_v6_scenario_union(TCheck *t)
+scope_scenario_union(TCheck *t)
 {
 	uint64		base = pg_prng_uint64(&t->rng);
 	int64		overlaps = 0,

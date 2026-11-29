@@ -58,10 +58,10 @@ struct SiftAggText
 	MemoryContext tmp;
 };
 
-static const SiftHybridStore v6_text_store = {.host = SIFT_HYB_HOST_TABLE};
+static const SiftHybridStore agg_text_store = {.host = SIFT_HYB_HOST_TABLE};
 
 bool
-sift_v6_text_index(const IndexOptInfo *ix)
+sift_agg_text_index(const IndexOptInfo *ix)
 {
 	return ix->relam == sift_catalog()->am && !ix->hypothetical && (ix->indpred == NIL || ix->predOK);
 }
@@ -80,13 +80,13 @@ static IndexOptInfo *
 arm_index(RelOptInfo *rel, Node *clause, Expr **query)
 {
 	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
-		if (sift_v6_text_index(ix) && get_rel_relkind(ix->indexoid) == RELKIND_INDEX && sift_match_clause(clause, ix, query) && query_given(*query))
+		if (sift_agg_text_index(ix) && get_rel_relkind(ix->indexoid) == RELKIND_INDEX && sift_match_clause(clause, ix, query) && query_given(*query))
 			return ix;
 	return NULL;
 }
 
 IndexOptInfo *
-sift_v6_text_match(RelOptInfo *rel, RestrictInfo *ri, List **branches)
+sift_agg_text_match(RelOptInfo *rel, RestrictInfo *ri, List **branches)
 {
 	List	   *clauses = IsA(ri->clause, BoolExpr) && ((BoolExpr *) ri->clause)->boolop == OR_EXPR ? ((BoolExpr *) ri->clause)->args : list_make1(ri->clause);
 	IndexOptInfo *text = NULL;
@@ -107,7 +107,7 @@ sift_v6_text_match(RelOptInfo *rel, RestrictInfo *ri, List **branches)
 
 /* The clause is a match of a text index of the relation (a text query the index answers, whatever its query): no scan key or batch qual of the aggregate decides it */
 bool
-sift_v6_text_clause(RelOptInfo *rel, RestrictInfo *ri)
+sift_agg_text_clause(RelOptInfo *rel, RestrictInfo *ri)
 {
 	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
 	{
@@ -124,7 +124,7 @@ sift_v6_text_clause(RelOptInfo *rel, RestrictInfo *ri)
 
 /* The hits cost the dictionary lookups and each posting its walk into the bridge: the rows the scan decodes are those of the granules the hits are in */
 double
-sift_v6_text_cost(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *text, List *quals, List *arms, double *touch)
+sift_agg_text_cost(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *text, List *quals, List *arms, double *touch)
 {
 	double		rows = Max(rel->tuples, 1.0),
 				granules = Max(1.0, ceil(rows / SIFT_GRANULE_ROWS)),
@@ -181,14 +181,14 @@ reads_by_key(PlannerInfo *root, const RelOptInfo *rel, const List *own)
 }
 
 bool
-sift_v6_search_key_first(PlannerInfo *root, RelOptInfo *rel, double postings)
+sift_agg_search_key_first(PlannerInfo *root, RelOptInfo *rel, double postings)
 {
 	List	   *own = NIL;
 
 	if (sift_agg_force)
 		return false;
 	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
-		if (!sift_v6_text_clause(rel, ri))
+		if (!sift_agg_text_clause(rel, ri))
 			own = lappend(own, ri);
 	return own != NIL && reads_by_key(root, rel, own) &&
 		Max(rel->tuples, 1.0) * clauselist_selectivity(root, own, rel->relid, JOIN_INNER, NULL) * SEARCH_KEY_ROW_OPS < postings * SEARCH_POSTING_OPS;
@@ -221,7 +221,7 @@ heap_text_begin(SiftAggText *t, Relation heap, Snapshot snapshot, const SiftPlan
 	t->info = BuildIndexInfo(t->index);
 	t->estate = CreateExecutorState();
 	t->slot = table_slot_create(heap, NULL);
-	t->tmp = sift_mem_allocset_create(t->cx, "sift agg v6 text recheck");
+	t->tmp = sift_mem_allocset_create(t->cx, "sift agg text recheck");
 }
 
 /* The text of the visible version of the row of the index entry (blk, off) matches the plan */
@@ -269,9 +269,9 @@ arm_next(SiftAggText *t, TextArm *a)
 }
 
 SiftAggText *
-sift_v6_text_open(const SiftAggSpec *spec, Relation heap, Snapshot snapshot, MemoryContext parent)
+sift_agg_text_open(const SiftAggSpec *spec, Relation heap, Snapshot snapshot, MemoryContext parent)
 {
-	MemoryContext cx = sift_mem_allocset_create(parent, "sift agg v6 text");
+	MemoryContext cx = sift_mem_allocset_create(parent, "sift agg text");
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftAggText *t = palloc0(sizeof(SiftAggText));
 
@@ -293,7 +293,7 @@ sift_v6_text_open(const SiftAggSpec *spec, Relation heap, Snapshot snapshot, Mem
 		arm_next(t, a);
 	}
 	t->word = SIFT_OFFMASK_WORDS;
-	t->run = sift_hybrid_begin(cx, SIFT_HYB_BM25_TO_COL, &v6_text_store, (Size) work_mem * 1024 / 2, NULL, NULL);
+	t->run = sift_hybrid_begin(cx, SIFT_HYB_BM25_TO_COL, &agg_text_store, (Size) work_mem * 1024 / 2, NULL, NULL);
 	MemoryContextSwitchTo(old);
 	return t;
 }
@@ -337,7 +337,7 @@ union_next(void *arg, SiftKey *key, float4 *score)
 }
 
 bool
-sift_v6_text_chunk(void *arg, const SiftTidBridge **bridge)
+sift_agg_text_chunk(void *arg, const SiftTidBridge **bridge)
 {
 	SiftAggText *t = arg;
 
@@ -348,7 +348,7 @@ sift_v6_text_chunk(void *arg, const SiftTidBridge **bridge)
 }
 
 void
-sift_v6_text_close(SiftAggText *t)
+sift_agg_text_close(SiftAggText *t)
 {
 	for (int i = 0; i < t->narms; i++)
 		if (t->arm[i].it != NULL)

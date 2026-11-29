@@ -1,6 +1,6 @@
 /*
  * col/f2/scope/probe.c - the pairs (member, scope key) of a scope for a build, held as the keys of the scope and not as its pairs. One pass over the btree of the pairs, which is led by the
- * member, counts the members and the pairs and meets the distinct keys; a member is then one probe of the btree for its keys (scope_v6/meta.h, SiftScopePairProbe), so a build holds what
+ * member, counts the members and the pairs and meets the distinct keys; a member is then one probe of the btree for its keys (col/f2/cube/meta.h, SiftScopePairProbe), so a build holds what
  * follows the keys of the scope, whatever the number of its pairs. A scope of two paths, or one whose member is a text, varchar or uuid column (its members are codes of a map held in
  * memory), keeps its pairs in memory (sift_f2s_load_pairs).
  */

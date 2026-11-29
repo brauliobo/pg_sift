@@ -93,12 +93,12 @@ def_plain(const SiftColDef *d)
 }
 
 SiftAggPreagg *
-sift_v6_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first, SiftAggVet *vet, SiftAggScanStats *stats)
+sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first, SiftAggVet *vet, SiftAggScanStats *stats)
 {
 	SiftAggPreagg *pa;
 	bool		dist = false;
 
-	if (!sift_v6_spec_cubeable(spec, false) || spec->nfilters != 0 || spec->vqual != NIL)
+	if (!sift_agg_spec_cubeable(spec, false) || spec->nfilters != 0 || spec->vqual != NIL)
 		return NULL;
 	pa = palloc0(sizeof(SiftAggPreagg));
 	pa->spec = spec;
@@ -109,15 +109,15 @@ sift_v6_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first,
 	for (int i = 0; i < spec->nkeys; i++)
 	{
 		pa->key_leaf[i] = first[spec->key[i].attno];
-		pa->key_text[i] = sift_v6_class(spec->key[i].typid) == SAGG_C_TEXT;
+		pa->key_text[i] = sift_agg_class(spec->key[i].typid) == SAGG_C_TEXT;
 	}
 	for (int j = 0; j < spec->naggs; j++)
 	{
 		pa->agg_leaf[j] = spec->agg[j].kind == SAGG_COUNT_STAR ? -1 : first[spec->agg[j].arg.attno];
 		dist |= spec->agg[j].kind == SAGG_COUNT_DISTINCT;
 	}
-	pa->pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift v6 preagg part");
-	pa->gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift v6 preagg granule");
+	pa->pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg preagg part");
+	pa->gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg preagg granule");
 	pa->kb = palloc0(sizeof(KeyBatch));
 	for (int i = 0; i < spec->nkeys; i++)
 		pa->kb->data[i] = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
@@ -130,13 +130,13 @@ sift_v6_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first,
 }
 
 void
-sift_v6_preagg_set_group(SiftAggPreagg *pa, SiftAggGroup *g)
+sift_agg_preagg_set_group(SiftAggPreagg *pa, SiftAggGroup *g)
 {
 	pa->group = g;
 }
 
 void
-sift_v6_preagg_end(SiftAggPreagg *pa)
+sift_agg_preagg_end(SiftAggPreagg *pa)
 {
 	MemoryContextDelete(pa->pcx);
 	MemoryContextDelete(pa->gcx);
@@ -215,7 +215,7 @@ bind_agg(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCube
 	const SiftAggCall *a = &pa->spec->agg[j];
 	const int	today = pa->agg_leaf[j],
 				leaf = today < 0 ? today : sift_f2_offer_leaf(o, today);
-	const SiftAggClass cls = sift_v6_class(a->arg.typid);
+	const SiftAggClass cls = sift_agg_class(a->arg.typid);
 	const bool	is_float = cls == SAGG_C_F64,
 				numeric = a->arg.typid == NUMERICOID;
 	int			m;
@@ -240,7 +240,7 @@ bind_agg(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCube
 		if (numeric && cd->meas_kind[m] == SIFT_PMEAS_NUM64 && schema->cols[today].scale != a->arg.scale)
 			return false;
 		*out = (AggBind) {ASRC_MEAS, m, leaf};
-		out->linear = sift_v6_agg_linear(pa->spec, a, &out->lin);
+		out->linear = sift_agg_agg_linear(pa->spec, a, &out->lin);
 	}
 	else if (a->kind == SAGG_COUNT && (m = find_dim(cd, leaf, cls == SAGG_C_TEXT ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64)) >= 0)
 		*out = (AggBind) {ASRC_DIM, m, leaf};
@@ -283,7 +283,7 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 
 			pb->reads.meas |= bit;
 			pb->reads.minmax |= a->kind == SAGG_MIN || a->kind == SAGG_MAX ? bit : 0;
-			pb->reads.float_sum |= sum && sift_v6_class(a->arg.typid) == SAGG_C_F64 ? bit : 0;
+			pb->reads.float_sum |= sum && sift_agg_class(a->arg.typid) == SAGG_C_F64 ? bit : 0;
 		}
 	}
 	for (int k = 0; k < o->npreds; k++)
@@ -304,7 +304,7 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 
 /* the generation of the dictionary of a part of host: the indexes of the children of a partitioned table each count their parts from 1, and a group folds the children (0: no part) */
 uint64
-sift_v6_dict_gen(Relation host, uint64 part_gen)
+sift_agg_dict_gen(Relation host, uint64 part_gen)
 {
 	return part_gen == 0 ? 0 : ((uint64) RelationGetRelid(host) << 32) ^ part_gen;
 }
@@ -349,7 +349,7 @@ bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 			if (cd->dim_kind[d] == SIFT_PDIM_DICT32 && pd == NULL)
 				pb->usable = false;
 			else if (pd != NULL)
-				pb->dict[d] = (SiftKeyDict) {.d = {.n = pd->n,.off = pd->off,.bytes = pd->bytes,.part = true},.gen = sift_v6_dict_gen(o->rel, o->desc->part_gen)};
+				pb->dict[d] = (SiftKeyDict) {.d = {.n = pd->n,.off = pd->off,.bytes = pd->bytes,.part = true},.gen = sift_agg_dict_gen(o->rel, o->desc->part_gen)};
 		}
 	}
 	MemoryContextSwitchTo(old);
@@ -497,7 +497,7 @@ cell_passes(const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftF2GranOf
 /* ---- the rows of the granule ---- */
 
 bool
-sift_v6_preagg_rows_known(SiftAggVet *vet, const SiftF2GranOffer *o)
+sift_agg_preagg_rows_known(SiftAggVet *vet, const SiftF2GranOffer *o)
 {
 	const BlockNumber lo = (BlockNumber) (o->gd->tid_min >> 16),
 				hi = (BlockNumber) (o->gd->tid_max >> 16);
@@ -518,20 +518,20 @@ static AggAcc
 float_sum_acc(const SiftPreaggMeasure *pm)
 {
 	if ((pm->flags & SIFT_PM_HAS_NAN) || ((pm->flags & SIFT_PM_HAS_PINF) && (pm->flags & SIFT_PM_HAS_NINF)))
-		return v6g_acc_of_f64_sum(get_float8_nan(), 0, pm->count_nonnull);
+		return group_acc_of_f64_sum(get_float8_nan(), 0, pm->count_nonnull);
 	if (pm->flags & SIFT_PM_HAS_PINF)
-		return v6g_acc_of_f64_sum(get_float8_infinity(), 0, pm->count_nonnull);
+		return group_acc_of_f64_sum(get_float8_infinity(), 0, pm->count_nonnull);
 	if (pm->flags & SIFT_PM_HAS_NINF)
-		return v6g_acc_of_f64_sum(-get_float8_infinity(), 0, pm->count_nonnull);
+		return group_acc_of_f64_sum(-get_float8_infinity(), 0, pm->count_nonnull);
 	if (!isfinite(pm->u.f.sum_hi) || !isfinite(pm->u.f.sum_lo))
 		float_overflow_error();
-	return v6g_acc_of_f64_sum(pm->u.f.sum_hi, pm->u.f.sum_lo, pm->count_nonnull);
+	return group_acc_of_f64_sum(pm->u.f.sum_hi, pm->u.f.sum_lo, pm->count_nonnull);
 }
 
 void
-sift_v6_preagg_meas_acc(const SiftAggCall *a, const SiftPreaggMeasure *pm, AggAcc *out)
+sift_agg_preagg_meas_acc(const SiftAggCall *a, const SiftPreaggMeasure *pm, AggAcc *out)
 {
-	const bool	is_float = sift_v6_class(a->arg.typid) == SAGG_C_F64;
+	const bool	is_float = sift_agg_class(a->arg.typid) == SAGG_C_F64;
 
 	out->n = pm->count_nonnull;
 	if (a->kind == SAGG_COUNT || pm->count_nonnull == 0)
@@ -541,14 +541,14 @@ sift_v6_preagg_meas_acc(const SiftAggCall *a, const SiftPreaggMeasure *pm, AggAc
 		if (is_float)
 			*out = float_sum_acc(pm);
 		else
-			v6acc_set_i128(out, (SiftI128) {(uint64) pm->u.i.sum_lo, pm->u.i.sum_hi});
+			acc_set_i128(out, (SiftI128) {(uint64) pm->u.i.sum_lo, pm->u.i.sum_hi});
 	}
 	else if (!is_float)
 		out->v0 = (uint64) (a->kind == SAGG_MIN ? pm->u.i.min_i : pm->u.i.max_i);
 	else if (a->kind == SAGG_MAX)
-		v6acc_set_f64(out, (pm->flags & SIFT_PM_HAS_NAN) ? get_float8_nan() : pm->u.f.max_f);
+		acc_set_f64(out, (pm->flags & SIFT_PM_HAS_NAN) ? get_float8_nan() : pm->u.f.max_f);
 	else
-		v6acc_set_f64(out, (pm->flags & SIFT_PM_HAS_NONNAN) ? pm->u.f.min_f : get_float8_nan());
+		acc_set_f64(out, (pm->flags & SIFT_PM_HAS_NONNAN) ? pm->u.f.min_f : get_float8_nan());
 }
 
 /* The state of the sum of a line of a measure: false when the line may leave its type on a row of the cell */
@@ -560,10 +560,10 @@ line_acc(const AggBind *b, const SiftPreaggMeasure *pm, AggAcc *out)
 	out->n = pm->count_nonnull;
 	if (pm->count_nonnull == 0)
 		return true;
-	if (!sift_v6_linear_fits(&b->lin, pm->u.i.min_i, pm->u.i.max_i) ||
-		!sift_v6_linear_sum(&b->lin, (SiftI128) {(uint64) pm->u.i.sum_lo, pm->u.i.sum_hi}, (int64) pm->count_nonnull, &sum))
+	if (!sift_agg_linear_fits(&b->lin, pm->u.i.min_i, pm->u.i.max_i) ||
+		!sift_agg_linear_sum(&b->lin, (SiftI128) {(uint64) pm->u.i.sum_lo, pm->u.i.sum_hi}, (int64) pm->count_nonnull, &sum))
 		return false;
-	v6acc_set_i128(out, sum);
+	acc_set_i128(out, sum);
 	return true;
 }
 
@@ -588,7 +588,7 @@ cell_acc(const PartBind *pb, const SiftAggSpec *spec, const SiftPreaggCubeDesc *
 				if (b->linear && !line_acc(b, sift_pag_measure(cd, grp, b->idx), &out[j]))
 					return false;
 				if (!b->linear)
-					sift_v6_preagg_meas_acc(&spec->agg[j], sift_pag_measure(cd, grp, b->idx), &out[j]);
+					sift_agg_preagg_meas_acc(&spec->agg[j], sift_pag_measure(cd, grp, b->idx), &out[j]);
 				break;
 			case ASRC_DIST:
 			case ASRC_DIM_DIST:
@@ -680,7 +680,7 @@ static bool
 read_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o, const SiftPreaggGran *gran, const int *cells, int ncells, int j, DistSet *out)
 {
 	const SiftPreaggCubeDesc *cd = &pb->pp->cube[pb->cube];
-	const bool	text = sift_v6_class(pa->spec->agg[j].arg.typid) == SAGG_C_TEXT;
+	const bool	text = sift_agg_class(pa->spec->agg[j].arg.typid) == SAGG_C_TEXT;
 
 	for (int i = 0; i < ncells; i++)
 	{
@@ -714,14 +714,14 @@ dist_flush(SiftAggPreagg *pa, const PartBind *pb, int j)
 	v->all_valid = true;
 	v->valid = NULL;
 	v->dense = true;
-	sift_v6_group_merge_dist(pa->group, j, keys, v, (uint16) pa->kb->n);
+	sift_agg_group_merge_dist(pa->group, j, keys, v, (uint16) pa->kb->n);
 	kb_reset(pa, pb);
 }
 
 static void
 merge_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, const int *cells, int ncells, int j, const DistSet *sets)
 {
-	const bool	text = sift_v6_class(pa->spec->agg[j].arg.typid) == SAGG_C_TEXT;
+	const bool	text = sift_agg_class(pa->spec->agg[j].arg.typid) == SAGG_C_TEXT;
 	const SiftPartDict *pd = text ? sift_part_dict_find(pb->dicts, pb->agg[j].leaf, SIFT_DICT_KIND_STR) : NULL;
 
 	pa->dvec = (SiftVec) {.data = pa->ddata,.dense = true,.type = text ? SVEC_STRVIEW : SVEC_I64};
@@ -748,7 +748,7 @@ merge_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd, 
 static void
 cells_flush(SiftAggPreagg *pa, const PartBind *pb, const AggAcc *acc)
 {
-	sift_v6_group_merge_cells(pa->group, kb_finish(pa), acc, (uint16) pa->kb->n);
+	sift_agg_group_merge_cells(pa->group, kb_finish(pa), acc, (uint16) pa->kb->n);
 	kb_reset(pa, pb);
 }
 
@@ -910,7 +910,7 @@ repatch_cells(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer
 }
 
 bool
-sift_v6_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
+sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 {
 	SiftAggPreagg *pa = arg;
 	PartBind   *pb = &pa->pb;
@@ -920,11 +920,11 @@ sift_v6_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	int			ndead;
 	bool		done = false;
 
-	if (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) || pa->group == NULL || !sift_v6_group_takes_cells(pa->group))
+	if (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) || pa->group == NULL || !sift_agg_group_takes_cells(pa->group))
 		return false;
 	if ((!pb->bound || pb->gen != o->desc->part_gen) && !bind_part(pa, o))
 		return false;
-	if (!pb->usable || !preds_answerable(pb, o) || !patch_answerable(pa, pb, o) || !sift_v6_preagg_rows_known(pa->vet, o) || (ndead = sift_preagg_dead_rows(o, dead)) < 0)
+	if (!pb->usable || !preds_answerable(pb, o) || !patch_answerable(pa, pb, o) || !sift_agg_preagg_rows_known(pa->vet, o) || (ndead = sift_preagg_dead_rows(o, dead)) < 0)
 		return false;
 	if (ndead > 0 && (pb->has_dist || pb->reads.float_sum != 0))
 		return false;

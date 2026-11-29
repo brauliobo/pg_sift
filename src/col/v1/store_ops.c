@@ -42,7 +42,7 @@
 static const SiftSrcLeaf *
 doc_leaf(const SiftSrcLayout *lay, int att)
 {
-	if (att < SIFT_AGG_JLEAF_VATT || sift_v6_vatt_is_json(att))
+	if (att < SIFT_AGG_JLEAF_VATT || sift_agg_vatt_is_json(att))
 		return NULL;
 	SIFT_INVARIANT(att - SIFT_AGG_JLEAF_VATT < lay->nleaves, "sift: attribute %d names leaf %d of a layout of %d leaves", att, att - SIFT_AGG_JLEAF_VATT, lay->nleaves);
 	return &lay->leaf[att - SIFT_AGG_JLEAF_VATT];
@@ -612,8 +612,8 @@ next_batch(SiftV1Src *s, SiftAggBatch *out)
 			continue;
 		if (s->quals != NULL)
 		{
-			sift_v6_vexpr_cover(s->quals, &s->in, out);
-			if (sift_v6_vexpr_filter(s->vctx, s->quals, out, s->mask) == 0)
+			sift_agg_vexpr_cover(s->quals, &s->in, out);
+			if (sift_agg_vexpr_filter(s->vctx, s->quals, out, s->mask) == 0)
 				continue;
 			out->mask = s->mask;
 		}
@@ -726,13 +726,13 @@ bind_doc(SiftV1Src *s, int i)
 static void
 bind_type(SiftV1Src *s, int i)
 {
-	const bool	present = sift_v6_vatt_is_presence(s->in.col[i].attno);
+	const bool	present = sift_agg_vatt_is_presence(s->in.col[i].attno);
 	SiftSrcStats st;
 
-	SIFT_INVARIANT(sift_v6_vatt_is_type(s->in.col[i].attno) && s->in.col[i].type == (present ? SVEC_I64 : SVEC_STRVIEW), "attribute %d of relation %u is not the JSON type of a key of a document",
+	SIFT_INVARIANT(sift_agg_vatt_is_type(s->in.col[i].attno) && s->in.col[i].type == (present ? SVEC_I64 : SVEC_STRVIEW), "attribute %d of relation %u is not the JSON type of a key of a document",
 				   s->in.col[i].attno, s->in.indexoid);
 	s->jkind[i] = present ? SIFT_V1_JSON_PRESENT : SIFT_V1_JSON_TYPE;
-	s->jleaf[i] = &s->lay->leaf[sift_v6_vatt_leaf(s->in.col[i].attno)];
+	s->jleaf[i] = &s->lay->leaf[sift_agg_vatt_leaf(s->in.col[i].attno)];
 	if (present)
 	{
 		s->rd->stats(s->rels.rel, &st);
@@ -758,8 +758,8 @@ static void
 bind_column(SiftV1Src *s, int i)
 {
 	SiftAggInCol *c = &s->in.col[i];
-	const bool	held = sift_v6_vatt_is_held(c->attno);
-	const int	att = held ? SIFT_AGG_JLEAF_VATT + sift_v6_vatt_leaf(c->attno) : c->attno;
+	const bool	held = sift_agg_vatt_is_held(c->attno);
+	const int	att = held ? SIFT_AGG_JLEAF_VATT + sift_agg_vatt_leaf(c->attno) : c->attno;
 	const SiftSrcLeaf *l;
 	size_t		width;
 
@@ -774,12 +774,12 @@ bind_column(SiftV1Src *s, int i)
 		bind_doc(s, i);
 		return;
 	}
-	if (sift_v6_vatt_is_json(c->attno) && !held)
+	if (sift_agg_vatt_is_json(c->attno) && !held)
 	{
 		bind_type(s, i);
 		return;
 	}
-	l = sift_v6_attno_found(c->attno) >= 0 ? sift_v1_found_leaf(s->rels.rel, s->lay, c->attno) : input_leaf(s, att, vec_class[c->type]);
+	l = sift_agg_attno_found(c->attno) >= 0 ? sift_v1_found_leaf(s->rels.rel, s->lay, c->attno) : input_leaf(s, att, vec_class[c->type]);
 	width = c->type == SVEC_STRVIEW ? sizeof(SiftStrView) : c->type == SVEC_I32 ? sizeof(int32) : c->type == SVEC_BOOL ? 1 : sizeof(int64);
 	SIFT_INVARIANT(c->type != SVEC_NUM64 || l->scale == c->scale, "numeric attribute %d of relation %u is stored at scale %d, not %d", c->attno, s->in.indexoid, l->scale, c->scale);
 	if (c->type == SVEC_DATUM)
@@ -918,7 +918,7 @@ sift_v1_source_open(MemoryContext parent, Snapshot snap, const SiftAggInput *in,
 	bind_columns(s);
 	bind_elems(s, scan->elem, scan->nelem);
 	if (quals != NULL)
-		s->quals = sift_v6_vexpr_dup(cx, quals);
+		s->quals = sift_agg_vexpr_dup(cx, quals);
 	s->src = open_reader(s, range);
 	if (s->cube != NULL && s->rd->super != NULL)
 		s->rd->super(s->src, true);

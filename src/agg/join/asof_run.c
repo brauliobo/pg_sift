@@ -3,10 +3,10 @@
  *
  *   FROM fact f LEFT | INNER JOIN LATERAL (SELECT .. FROM dim d WHERE d.k = f.k AND d.ts <= f.ts ORDER BY d.ts DESC LIMIT 1) x ON true
  *
- * (and the mirror with >= and ASC; < and > for the strict forms) and the node that runs it as one merge (v6_asof.h) instead of an index probe of dim for each fact row. dim must be a table with an
+ * (and the mirror with >= and ASC; < and > for the strict forms) and the node that runs it as one merge (agg/join/asof.h) instead of an index probe of dim for each fact row. dim must be a table with an
  * index of format major 2 (or be a sift_table) whose parts are sorted by (k, ts): its batches come from the format in that order, and what the sub-select returns of the row that matches is fetched by the row's tag. The
  * fact rows come from the plan PostgreSQL makes for the fact side and are sorted by (k, ts) by the node (a tuplesort, which spills past work_mem), so that the merge reads dim once and the fact rows once.
- * The sub-select must be exactly the idiom: a clause of dim that is none of the two, a column that is an expression, an ON clause or another sort leaves the join to PostgreSQL (v6_plan_shape.h).
+ * The sub-select must be exactly the idiom: a clause of dim that is none of the two, a column that is an expression, an ON clause or another sort leaves the join to PostgreSQL (agg/plan/shape.h).
  */
 /* check-memory: allow-allocs every array here follows the columns of one statement, not the rows of the tables */
 #include "postgres.h"
@@ -139,7 +139,7 @@ describe(const RelOptInfo *outerrel, const Query *sub, Idiom *id)
 	if (!id->shape.single_table)
 		return true;
 	rte = linitial(sub->rtable);
-	id->shape.single_table = sift_v6_rte_stored(rte) && !has_subclass(rte->relid) && rte->tablesample == NULL;
+	id->shape.single_table = sift_agg_rte_stored(rte) && !has_subclass(rte->relid) && rte->tablesample == NULL;
 	limit = (const Const *) eval_const_expressions(NULL, sub->limitCount);
 	id->shape.limit_one = limit != NULL && IsA(limit, Const) && !limit->constisnull && limit->consttype == INT8OID && DatumGetInt64(limit->constvalue) == 1 &&
 		sub->limitOption == LIMIT_OPTION_COUNT;
@@ -177,15 +177,15 @@ typedef struct DimHost
 static bool
 sorted_input(SiftAggInput *in, const Idiom *id)
 {
-	const int	ks = sift_v6_input_add_var(in, id->dim_k);
-	const int	ts = sift_v6_input_add_var(in, id->dim_ts);
+	const int	ks = sift_agg_input_add_var(in, id->dim_k);
+	const int	ts = sift_agg_input_add_var(in, id->dim_ts);
 	int			atts[2];
 
 	if (ks < 0 || ts < 0)
 		return false;
 	atts[0] = in->col[ks].attno;
 	atts[1] = in->col[ts].attno;
-	return sift_v6_rel_sorted_by(in->indexoid, in->is_table, atts, 2);
+	return sift_agg_rel_sorted_by(in->indexoid, in->is_table, atts, 2);
 }
 
 static bool
@@ -194,10 +194,10 @@ sorted_table(const RangeTblEntry *rte, const Idiom *id)
 	SiftAggInput in;
 	Relation	tbl;
 
-	if (!sift_v6_rel_ordered(rte->relid, true))
+	if (!sift_agg_rel_ordered(rte->relid, true))
 		return false;
 	tbl = table_open(rte->relid, AccessShareLock);
-	sift_v6_input_init_table(&in, tbl);
+	sift_agg_input_init_table(&in, tbl);
 	table_close(tbl, NoLock);
 	return sorted_input(&in, id);
 }
@@ -207,9 +207,9 @@ sorted_index(const IndexOptInfo *ix, const Idiom *id)
 {
 	SiftAggInput in;
 
-	if (ix->hypothetical || ix->indpred != NIL || !sift_v6_rel_ordered(ix->indexoid, false))
+	if (ix->hypothetical || ix->indpred != NIL || !sift_agg_rel_ordered(ix->indexoid, false))
 		return false;
-	sift_v6_input_init_info(&in, ix);
+	sift_agg_input_init_info(&in, ix);
 	return sorted_input(&in, id);
 }
 
@@ -248,7 +248,7 @@ resolvable(const RelOptInfo *joinrel, const RelOptInfo *innerrel, const Path *fa
 			if (v->varattno < 1 || v->varattno > list_length(id->sub_attno) || list_nth_int(id->sub_attno, v->varattno - 1) == 0)
 				return false;
 		}
-		else if (!sift_v6_target_has(fact->pathtarget, v))
+		else if (!sift_agg_target_has(fact->pathtarget, v))
 			return false;
 	}
 	return true;
@@ -259,7 +259,7 @@ static Plan *asof_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best
 const CustomPathMethods sift_agg_asof_path_methods = {"Sift As-Of Join", asof_plan_path, NULL};
 
 void
-sift_agg_v6_asof_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)
+sift_agg_asof_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)
 {
 	Idiom		id = {{0}};
 	SiftAsofSpec spec;
@@ -282,7 +282,7 @@ sift_agg_v6_asof_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outer
 	if (!describe(outerrel, rte->subquery, &id) || sift_shape_asof(&id.shape, &spec) != SSV_OK)
 		return;
 	if (agg_rte_has_rls(innerrel->subroot, planner_rt_fetch(1, innerrel->subroot)) || !sorted_host(innerrel->subroot, &id, &host) || !resolvable(joinrel, innerrel, fact, &id) ||
-		!sift_v6_target_has(fact->pathtarget, id.fact_k) || !sift_v6_target_has(fact->pathtarget, id.fact_ts))
+		!sift_agg_target_has(fact->pathtarget, id.fact_k) || !sift_agg_target_has(fact->pathtarget, id.fact_ts))
 		return;
 
 	n = Max(fact->rows, 1.0);
@@ -299,7 +299,7 @@ sift_agg_v6_asof_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outer
 	cp->custom_private = list_make3(lappend_int(list_make5_int((int) spec.dir, spec.strict, jointype == JOIN_LEFT, (int) host.oid, (int) innerrel->relid), host.is_table),
 									list_make4(id.dim_k, id.dim_ts, id.fact_k, id.fact_ts), id.sub_attno);
 	cp->methods = &sift_agg_asof_path_methods;
-	sift_v6_force_price(&cp->path);
+	sift_agg_force_price(&cp->path);
 	add_path(joinrel, &cp->path);
 }
 
@@ -322,7 +322,7 @@ asof_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 	const Var  *ft = lfourth(vars);
 	List	   *ints = list_copy(head);
 
-	ints = list_concat(ints, list_make5_int(dk->varattno, dt->varattno, sift_v6_child_resno(fact->targetlist, fk), sift_v6_child_resno(fact->targetlist, ft), (int) dk->vartype));
+	ints = list_concat(ints, list_make5_int(dk->varattno, dt->varattno, sift_agg_child_resno(fact->targetlist, fk), sift_agg_child_resno(fact->targetlist, ft), (int) dk->vartype));
 	ints = lappend_int(ints, (int) dt->vartype);
 	ints = lappend_int(ints, list_length(tlist));
 	foreach_node(TargetEntry, te, tlist)
@@ -332,7 +332,7 @@ asof_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 		if (v->varno == (Index) list_nth_int(head, 4))
 			ints = list_concat(ints, list_make2_int(1, list_nth_int(sub_attno, v->varattno - 1)));
 		else
-			ints = list_concat(ints, list_make2_int(0, sift_v6_child_resno(fact->targetlist, v)));
+			ints = list_concat(ints, list_make2_int(0, sift_agg_child_resno(fact->targetlist, v)));
 	}
 	cs->scan.plan.targetlist = tlist;
 	cs->scan.scanrelid = 0;
@@ -340,7 +340,7 @@ asof_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 	cs->custom_plans = custom_plans;
 	cs->custom_scan_tlist = tlist;
 	cs->custom_private = list_make1(ints);
-	cs->methods = &sift_agg_v6_asof_plan_methods;
+	cs->methods = &sift_agg_asof_plan_methods;
 	root->glob->relationOids = lappend_oid(root->glob->relationOids, (Oid) list_nth_int(head, 3));
 	return &cs->scan.plan;
 }
@@ -568,9 +568,9 @@ dim_input(const AggAsof *st, SiftAggInput *in)
 	Relation	rel = st->is_table ? table_open(st->indexoid, AccessShareLock) : index_open(st->indexoid, AccessShareLock);
 
 	if (st->is_table)
-		sift_v6_input_init_table(in, rel);
+		sift_agg_input_init_table(in, rel);
 	else
-		sift_v6_input_init_rel(in, rel);
+		sift_agg_input_init_rel(in, rel);
 	relation_close(rel, NoLock);
 }
 
@@ -584,10 +584,10 @@ merge_open(AggAsof *st, EState *estate)
 	Merge		m = {.feed = MemoryContextAllocZero(st->cx, sizeof(DimFeed))};
 
 	dim_input(st, &in);
-	m.feed->kslot = sift_v6_input_add_var(&in, kvar);
-	m.feed->tslot = sift_v6_input_add_var(&in, tvar);
+	m.feed->kslot = sift_agg_input_add_var(&in, kvar);
+	m.feed->tslot = sift_agg_input_add_var(&in, tvar);
 	SIFT_INVARIANT(m.feed->kslot >= 0 && m.feed->tslot >= 0, "the asof join of relation %u does not read its keys", st->indexoid);
-	m.feed->src = sift_v6_rel_open(estate, &in, NULL, true);
+	m.feed->src = sift_agg_rel_open(estate, &in, NULL, true);
 	m.stream = sift_asof_open(st->cx, st->spec, dim_next, m.feed);
 	return m;
 }
@@ -645,8 +645,8 @@ merge_row(AggAsof *st, Merge *m, TupleTableSlot *slot)
 static void
 asof_start(AggAsof *st, EState *estate)
 {
-	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg v6 run");
-	st->row_cx = AllocSetContextCreate(st->cx, "sift agg v6 tuple", ALLOCSET_SMALL_SIZES);
+	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg run");
+	st->row_cx = AllocSetContextCreate(st->cx, "sift agg tuple", ALLOCSET_SMALL_SIZES);
 	st->stats = (SiftAsofStats) {0};
 	st->have_prev = false;
 	st->merge = merge_open(st, estate);
@@ -773,7 +773,7 @@ asof_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	AggAsof	   *st = (AggAsof *) node;
 	SiftAsofStats s = st->stats;
 
-	sift_v6_explain_index(es, st->indexoid, st->is_table);
+	sift_agg_explain_index(es, st->indexoid, st->is_table);
 	ExplainPropertyText("Direction", st->spec.dir == SIFT_ASOF_BACKWARD ? (st->spec.strict ? "Backward, strict" : "Backward") : (st->spec.strict ? "Forward, strict" : "Forward"), es);
 	if (st->merge.stream != NULL)
 	{
@@ -785,9 +785,9 @@ asof_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	}
 	if (st->phase != ASOF_IDLE || s.fact_rows > 0)
 	{
-		sift_v6_explain_count(es, "Fact Rows", (int64) s.fact_rows);
-		sift_v6_explain_count(es, "Dim Rows Read", (int64) s.dim_rows);
-		sift_v6_explain_count(es, "Matched", (int64) s.matched);
+		sift_agg_explain_count(es, "Fact Rows", (int64) s.fact_rows);
+		sift_agg_explain_count(es, "Dim Rows Read", (int64) s.dim_rows);
+		sift_agg_explain_count(es, "Matched", (int64) s.matched);
 	}
 }
 
@@ -810,4 +810,4 @@ asof_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_agg_v6_asof_plan_methods = {"Sift As-Of Join", asof_create_state};
+const CustomScanMethods sift_agg_asof_plan_methods = {"Sift As-Of Join", asof_create_state};

@@ -16,13 +16,13 @@
 #include "core/compat.h"
 
 Cost
-sift_v6_fetch_cost(bool is_table)
+sift_agg_fetch_cost(bool is_table)
 {
 	return is_table ? SIFT_TABLE_FETCH_OPS * cpu_operator_cost : cpu_tuple_cost;
 }
 
 Cost
-sift_v6_rel_read_cost(const RelOptInfo *rel)
+sift_agg_rel_read_cost(const RelOptInfo *rel)
 {
 	Cost		spc_seq;
 
@@ -92,7 +92,7 @@ probe_of(const Path *inner)
 }
 
 Cost
-sift_v6_probe_run_cost(const Path *inner)
+sift_agg_probe_run_cost(const Path *inner)
 {
 	const Path *probe = probe_of(inner);
 
@@ -124,7 +124,7 @@ in_list_keys(const IndexPath *ip)
 
 	foreach_node(IndexClause, ic, ip->indexclauses)
 		if (IsA(ic->rinfo->clause, ScalarArrayOpExpr))
-			keys *= Max(sift_v6_const_array_len(lsecond(((const ScalarArrayOpExpr *) ic->rinfo->clause)->args)), 1);
+			keys *= Max(sift_agg_const_array_len(lsecond(((const ScalarArrayOpExpr *) ic->rinfo->clause)->args)), 1);
 	return keys;
 }
 
@@ -137,7 +137,7 @@ keyed_scan_of(const Path *p)
 	return IsA(p, IndexPath) && ((const IndexPath *) p)->indexinfo->relam == BTREE_AM_OID && in_list_keys((const IndexPath *) p) > 1 ? (const IndexPath *) p : NULL;
 }
 
-/* the price of a dimension read with child (sift_v6_dim_cost); keyed: a btree read for the keys of IN lists as the cache holds its pages too (sift_v6_read_cost) */
+/* the price of a dimension read with child (sift_agg_dim_cost); keyed: a btree read for the keys of IN lists as the cache holds its pages too (sift_agg_read_cost) */
 static Cost
 dim_price(const Path *child, bool keyed)
 {
@@ -153,7 +153,7 @@ dim_price(const Path *child, bool keyed)
 		const JoinPath *jp = (const JoinPath *) child;
 		const Path *outer = jp->outerjoinpath,
 				   *inner = jp->innerjoinpath;
-		const Cost	run = sift_v6_probe_run_cost(inner);
+		const Cost	run = sift_agg_probe_run_cost(inner);
 
 		if (run >= 0)
 			return dim_price(outer, keyed) + outer->rows * run + child->rows * cpu_tuple_cost;
@@ -168,13 +168,13 @@ dim_price(const Path *child, bool keyed)
 }
 
 Cost
-sift_v6_dim_cost(const Path *child)
+sift_agg_dim_cost(const Path *child)
 {
 	return dim_price(child, false);
 }
 
 Cost
-sift_v6_read_cost(const Path *child)
+sift_agg_read_cost(const Path *child)
 {
 	return dim_price(child, true);
 }

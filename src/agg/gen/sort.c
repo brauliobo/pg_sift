@@ -1,5 +1,5 @@
 /*
- * agg/gen/sort.c - the tuplesort of the inputs of a DISTINCT, ORDER BY or WITHIN GROUP aggregate (v6_gen_sort.h)
+ * agg/gen/sort.c - the tuplesort of the inputs of a DISTINCT, ORDER BY or WITHIN GROUP aggregate (agg/gen/sort.h)
  */
 #include "postgres.h"
 
@@ -63,7 +63,7 @@ number_columns(const AggGenAgg *ga, int *vcol)
 }
 
 AggGenSort *
-v6_gen_sort_begin(AggGenAgg *ga, MemoryContext cx, int mem_kb)
+agg_gen_sort_begin(AggGenAgg *ga, MemoryContext cx, int mem_kb)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	AggGenSort  *s = palloc0(sizeof(AggGenSort));
@@ -116,7 +116,7 @@ v6_gen_sort_begin(AggGenAgg *ga, MemoryContext cx, int mem_kb)
 	sift_tupdesc_finalize(desc);
 	/* MEM[MEM-AGG-26]: the inputs of the DISTINCT, ORDER BY and WITHIN GROUP aggregates of a scan (one tuplesort each, an equal part of work_mem, spilled to disk beyond it; the distinct inputs of the
 	 * previous tuple in a context of their own) */
-	s->pcx = AllocSetContextCreate(cx, "sift agg v6 distinct", ALLOCSET_SMALL_SIZES);
+	s->pcx = AllocSetContextCreate(cx, "sift agg distinct", ALLOCSET_SMALL_SIZES);
 	s->put = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
 	s->get = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
 	s->ts = tuplesort_begin_heap(desc, nk, att, ops, coll, nf, mem_kb, NULL, TUPLESORT_NONE);
@@ -125,7 +125,7 @@ v6_gen_sort_begin(AggGenAgg *ga, MemoryContext cx, int mem_kb)
 }
 
 void
-v6_gen_sort_put(AggGenSort *s, uint32 sid, const Datum *args, const bool *nulls)
+agg_gen_sort_put(AggGenSort *s, uint32 sid, const Datum *args, const bool *nulls)
 {
 	ExecClearTuple(s->put);
 	s->put->tts_values[0] = Int32GetDatum((int32) sid);
@@ -197,12 +197,12 @@ cut_keeps(AggGenSort *s, CutPos *pos)
 static void
 finish_group(AggGen *gen, AggGenAgg *ga, AggAcc *acc)
 {
-	v6_gen_final(gen, ga, acc);
+	agg_gen_final(gen, ga, acc);
 	ReScanExprContext(ga->cx);
 }
 
 void
-v6_gen_sort_drain(AggGen *gen, AggGenAgg *ga, AggAcc **accs, uint32 nsid)
+agg_gen_sort_drain(AggGen *gen, AggGenAgg *ga, AggAcc **accs, uint32 nsid)
 {
 	AggGenSort  *s = ga->sort;
 	CutPos		cut = {0};
@@ -235,7 +235,7 @@ v6_gen_sort_drain(AggGen *gen, AggGenAgg *ga, AggAcc **accs, uint32 nsid)
 		cur = sid;
 		if (!cut_keeps(s, &cut))
 			continue;
-		v6_gen_advance(gen, ga, accs[sid], args, nulls);
+		agg_gen_advance(gen, ga, accs[sid], args, nulls);
 		ResetExprContext(gen->tmp);
 	}
 	if (cur != UINT32_MAX)
@@ -243,7 +243,7 @@ v6_gen_sort_drain(AggGen *gen, AggGenAgg *ga, AggAcc **accs, uint32 nsid)
 }
 
 void
-v6_gen_sort_each(AggGenSort *s, AggPairFn fn, void *arg)
+agg_gen_sort_each(AggGenSort *s, AggPairFn fn, void *arg)
 {
 	bool		isnull;
 
@@ -261,7 +261,7 @@ v6_gen_sort_each(AggGenSort *s, AggPairFn fn, void *arg)
 }
 
 void
-v6_gen_sort_end(AggGenSort *s)
+agg_gen_sort_end(AggGenSort *s)
 {
 	tuplesort_end(s->ts);
 	ExecDropSingleTupleTableSlot(s->put);

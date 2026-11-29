@@ -61,7 +61,7 @@ typedef struct ScopeState
 	uint64		keys_read;
 	int64		nkeys;			/* the keys the run had (-1: not run) */
 	const char *fallback;		/* why the run took the join (NULL: it read the summary) */
-	SiftAggSpec *v6;				/* the newest rows of a key (spec->topk): the columns of the rows */
+	SiftAggSpec *scan_spec;				/* the newest rows of a key (spec->topk): the columns of the rows */
 	bool		inexact;		/* a minimum or maximum cannot be kept after the pair edits: the join answers */
 	SiftScopeServeMode mode;	/* how the summary served the read */
 } ScopeState;
@@ -72,9 +72,9 @@ scope_begin(CustomScanState *node, EState *estate, int eflags)
 	ScopeState *st = (ScopeState *) node;
 	CustomScan *cs = (CustomScan *) node->ss.ps.plan;
 
-	st->spec = sift_v6_scope_spec_unpack(linitial(cs->custom_private));
+	st->spec = sift_agg_scope_spec_unpack(linitial(cs->custom_private));
 	st->rel = st->spec->is_table ? table_open(st->spec->relid, AccessShareLock) : index_open(st->spec->relid, AccessShareLock);
-	st->rcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg v6 scope rows");
+	st->rcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg scope rows");
 	st->nkeys = -1;
 	if (sift_keymap_type(st->spec->key_type))
 		st->km = sift_f2_scope_keymap(st->rel, st->spec->ord);
@@ -90,7 +90,7 @@ scope_begin(CustomScanState *node, EState *estate, int eflags)
 	if (st->spec->hi_strat != 0)
 		st->hi = ExecInitExpr(list_nth(cs->custom_exprs, st->spec->key_given + (st->lo != NULL)), &node->ss.ps);
 	if (st->spec->topk)
-		st->v6 = sift_v6_spec_unpack(lsecond(cs->custom_private), estate->es_param_list_info);
+		st->scan_spec = sift_agg_spec_unpack(lsecond(cs->custom_private), estate->es_param_list_info);
 }
 
 static int64
@@ -160,7 +160,7 @@ sum_datum(const SiftAggCall *a, SiftCI128 sum)
 {
 	if (a->restype == INT8OID && (sum > PG_INT64_MAX || sum < PG_INT64_MIN))
 		ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("bigint out of range")));
-	return a->restype == INT8OID ? Int64GetDatum((int64) sum) : sift_v6_scaled_numeric(i128_of(sum), a->arg.scale);
+	return a->restype == INT8OID ? Int64GetDatum((int64) sum) : sift_agg_scaled_numeric(i128_of(sum), a->arg.scale);
 }
 
 static double
@@ -209,12 +209,12 @@ agg_datum(const SiftAggCall *a, const SiftScopeCubeAcc *c, bool *isnull)
 		case SAGG_SUM:
 			return sum_datum(a, l->sum);
 		case SAGG_AVG:
-			return DirectFunctionCall2(numeric_div, sift_v6_scaled_numeric(i128_of(l->sum), a->arg.scale), NumericGetDatum(int64_to_numeric((int64) nn)));
+			return DirectFunctionCall2(numeric_div, sift_agg_scaled_numeric(i128_of(l->sum), a->arg.scale), NumericGetDatum(int64_to_numeric((int64) nn)));
 		default:
 		{
 			const int64 v = a->kind == SAGG_MIN ? l->min : l->max;
 
-			return a->arg.typid == NUMERICOID ? sift_v6_scaled_numeric((SiftI128) {.lo = (uint64) v,.hi = v < 0 ? -1 : 0}, a->arg.scale) : int_datum(a->arg.typid, v);
+			return a->arg.typid == NUMERICOID ? sift_agg_scaled_numeric((SiftI128) {.lo = (uint64) v,.hi = v < 0 ? -1 : 0}, a->arg.scale) : int_datum(a->arg.typid, v);
 		}
 	}
 }
@@ -230,7 +230,7 @@ static void
 add_row(ScopeState *st, const SiftScopeCubeAcc *c, int64 key, int32 month)
 {
 	const ScopeSpec *sp = st->spec;
-	/* MEM[MEM-SCOPE-11]: scope_v6_run materialized rows (2 pallocs/row in st->rcx) */
+	/* MEM[MEM-SCOPE-11]: scope scan materialized rows (2 pallocs/row in st->rcx) */
 	Datum	   *v = palloc(Max(sp->ncols, 1) * sizeof(Datum));
 	bool	   *n = palloc0(Max(sp->ncols, 1) * sizeof(bool));
 
@@ -489,12 +489,12 @@ months_exact(const ScopeState *st)
 static Datum
 cell_datum(const SiftColDef *d, Oid typid, const SiftF2ScopeCell *c)
 {
-	switch (sift_v6_class(typid))
+	switch (sift_agg_class(typid))
 	{
 		case SAGG_C_I32:
 			return Int32GetDatum((int32) c->i);
 		case SAGG_C_I64:
-			return typid == NUMERICOID ? sift_v6_scaled_numeric((SiftI128) {.lo = (uint64) c->i,.hi = c->i < 0 ? -1 : 0}, d->scale) : Int64GetDatum(c->i);
+			return typid == NUMERICOID ? sift_agg_scaled_numeric((SiftI128) {.lo = (uint64) c->i,.hi = c->i < 0 ? -1 : 0}, d->scale) : Int64GetDatum(c->i);
 		case SAGG_C_F64:
 			return typid == FLOAT4OID ? Float4GetDatum((float4) c->f) : Float8GetDatum(c->f);
 		case SAGG_C_BOOL:
@@ -508,7 +508,7 @@ cell_datum(const SiftColDef *d, Oid typid, const SiftF2ScopeCell *c)
 static bool
 topk_tuples(ScopeState *st, const SiftF2ScopeCell *cells, int n, const int *leaves)
 {
-	const int	nk = st->v6->nkeys;
+	const int	nk = st->scan_spec->nkeys;
 
 	st->vals = palloc(Max(n, 1) * sizeof(Datum *));
 	st->nulls = palloc(Max(n, 1) * sizeof(bool *));
@@ -523,7 +523,7 @@ topk_tuples(ScopeState *st, const SiftF2ScopeCell *cells, int n, const int *leav
 			if (c->isnull && c->tag != 0)
 				return false;
 			st->nulls[k][j] = c->isnull;
-			st->vals[k][j] = c->isnull ? (Datum) 0 : cell_datum(&sift_col_rel(st->rel)->schema->cols[leaves[j]], st->v6->key[j].typid, c);
+			st->vals[k][j] = c->isnull ? (Datum) 0 : cell_datum(&sift_col_rel(st->rel)->schema->cols[leaves[j]], st->scan_spec->key[j].typid, c);
 		}
 	}
 	st->nrows = st->cap_rows = n;
@@ -531,13 +531,13 @@ topk_tuples(ScopeState *st, const SiftF2ScopeCell *cells, int n, const int *leav
 }
 
 /*
- * ORDER BY ring leaf DESC [, tie leaf] LIMIT n of the facts of the key: its ring and the rows the summary lacks, in the order of the statement (scope_v6_topn.c).
+ * ORDER BY ring leaf DESC [, tie leaf] LIMIT n of the facts of the key: its ring and the rows the summary lacks, in the order of the statement (col/f2/agg/scope/run.c).
  */
 static bool
 topk_read(ScopeState *st, SiftF2Scope *sc)
 {
 	const ScopeSpec *sp = st->spec;
-	const int	nk = st->v6->nkeys;
+	const int	nk = st->scan_spec->nkeys;
 	int			leaves[SIFT_AGG_MAX_KEYS],
 				n;
 	bool		no_key;
@@ -545,8 +545,8 @@ topk_read(ScopeState *st, SiftF2Scope *sc)
 	SiftF2ScopeCell *cells;
 
 	for (int j = 0; j < nk; j++)
-		leaves[j] = sift_col_rel(st->rel)->first[st->v6->key[j].attno];
-	return sift_v6_scope_topn(sc, sp, key, no_key, sp->tie_col > 0 ? sift_col_rel(st->rel)->first[sp->tie_col] : 0, leaves, nk, &cells, &n) && topk_tuples(st, cells, n, leaves);
+		leaves[j] = sift_col_rel(st->rel)->first[st->scan_spec->key[j].attno];
+	return sift_agg_scope_topn(sc, sp, key, no_key, sp->tie_col > 0 ? sift_col_rel(st->rel)->first[sp->tie_col] : 0, leaves, nk, &cells, &n) && topk_tuples(st, cells, n, leaves);
 }
 
 /* The summary for the statement's snapshot: of the keys it names the pairs may have been edited since; a read of every key, of months or of a window or ring answers only from pairs as they were */
@@ -689,7 +689,7 @@ scope_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	const ScopeShow show = {st->rel, st->spec, st->spec->key_given ? linitial(((CustomScan *) node->ss.ps.plan)->custom_exprs) : NULL, st->started ? st->nkeys : -1, st->fallback};
 
 	ExplainPropertyText(st->spec->is_table ? "Table" : "Index", RelationGetRelationName(st->rel), es);
-	sift_v6_scope_show(&show, &node->ss.ps, ancestors, es);
+	sift_agg_scope_show(&show, &node->ss.ps, ancestors, es);
 	ExplainPropertyText("Scope Read", !st->started ? "summary or join" : st->from_summary ? (st->spec->topk ? "ring" : "summary") : "join (the summary is not exact for the snapshot)", es);
 	if (st->started && st->from_summary && !st->spec->topk)
 	{
@@ -716,4 +716,4 @@ scope_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_agg_v6_scope_plan_methods = {"Sift Scope Summary", scope_create_state};
+const CustomScanMethods sift_agg_scope_plan_methods = {"Sift Scope Summary", scope_create_state};

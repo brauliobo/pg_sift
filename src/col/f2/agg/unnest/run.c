@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/unnest/run.c - the aggregate scan of a LATERAL unnest of an array column (agg/v6_unnest_run.h).
+ * col/f2/agg/unnest/run.c - the aggregate scan of a LATERAL unnest of an array column (col/f2/agg/unnest/run.h).
  */
 /* check-memory: allow-allocs every array here follows the columns of one statement, not the rows of the table */
 #include "postgres.h"
@@ -36,8 +36,8 @@ leaf_of(const UnLeaves *r, const SiftAggCol *c)
 {
 	int			present;
 
-	if (sift_v6_vatt_is_json(c->attno))
-		return sift_v6_vatt_leaf(c->attno);
+	if (sift_agg_vatt_is_json(c->attno))
+		return sift_agg_vatt_leaf(c->attno);
 	if (c->jleaf > 0)
 		return c->jleaf - 1;
 	present = c->typid == JSONBOID ? present_leaf(r, c->attno) : -1;
@@ -87,13 +87,13 @@ sift_f2_unnest_col_index(UnRun *u, const UnLeaves *r, const SiftAggCol *c, bool 
 
 	if (c->jmember > 0)
 		return sift_f2_unnest_member_col(u, r, c);
-	if (sift_v6_vatt_is_member(c->attno))
+	if (sift_agg_vatt_is_member(c->attno))
 	{
-		const SiftAggCol m = sift_v6_member_col(u->spec, c->attno);
+		const SiftAggCol m = sift_agg_member_col(u->spec, c->attno);
 
 		return sift_f2_unnest_member_col(u, r, &m);
 	}
-	if (sift_v6_vatt_is_presence(c->attno) || (c->jtype && c->typid == BOOLOID))
+	if (sift_agg_vatt_is_presence(c->attno) || (c->jtype && c->typid == BOOLOID))
 		return presence_col(u, r, leaf);
 	for (int i = 0; i < u->ncols; i++)
 		if (u->cols[i].leaf == leaf && !u->cols[i].member && u->cols[i].mask == 0 && u->cols[i].month == month && u->cols[i].jint == c->jint)
@@ -101,8 +101,8 @@ sift_f2_unnest_col_index(UnRun *u, const UnLeaves *r, const SiftAggCol *c, bool 
 	if (u->ncols == SIFT_F2_PULL_MAX_COLS)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the aggregate scan of an unnest reads at most %d columns of the table", SIFT_F2_PULL_MAX_COLS),
 						errhint("Aggregate fewer columns of the table that is unnested.")));
-	u->cols[u->ncols] = (UnCol) {.leaf = leaf,.cls = sift_v6_unnest_class(c->typid),.month = month,.json = (c->jleaf > 0 || sift_v6_vatt_is_json(c->attno)) && !sift_col_def_arrlen_lane(&r->schema->cols[leaf]),.typid = c->typid,
-		.jint = c->jint || sift_v6_vatt_is_int_cast(c->attno),.read = true};
+	u->cols[u->ncols] = (UnCol) {.leaf = leaf,.cls = sift_agg_unnest_class(c->typid),.month = month,.json = (c->jleaf > 0 || sift_agg_vatt_is_json(c->attno)) && !sift_col_def_arrlen_lane(&r->schema->cols[leaf]),.typid = c->typid,
+		.jint = c->jint || sift_agg_vatt_is_int_cast(c->attno),.read = true};
 	if (r->key_leaf[leaf] && sift_f2_def_top_key(&r->schema->cols[leaf], &key, &keylen))
 	{
 		u->cols[u->ncols].json = true;
@@ -117,7 +117,7 @@ sift_f2_unnest_col_index(UnRun *u, const UnLeaves *r, const SiftAggCol *c, bool 
 static int
 slot_of(UnRun *u, const UnLeaves *r, const SiftAggCol *c, bool month)
 {
-	if (sift_v6_col_is_flag(c))
+	if (sift_agg_col_is_flag(c))
 	{
 		u->flag_used[c->attno - SIFT_AGG_XFLAG_VATT] = true;
 		return flag_slot(u, c->attno - SIFT_AGG_XFLAG_VATT);
@@ -130,7 +130,7 @@ slot_of(UnRun *u, const UnLeaves *r, const SiftAggCol *c, bool month)
 		return u->ncols + c->slot;
 	}
 	if (c->src == SAGG_SRC_DIM)
-		return sift_v6_pipe_dim_slot(u->pipe, c->dim, c->slot);
+		return sift_agg_pipe_dim_slot(u->pipe, c->dim, c->slot);
 	return sift_f2_unnest_col_index(u, r, c, month);
 }
 
@@ -144,20 +144,20 @@ attr_cols(const SiftAggSpec *spec, UnColFn fn, void *arg)
 
 	for (int i = 0; i < spec->nkeys; i++)
 		if (spec->key[i].src == SAGG_SRC_ATTR && spec->key[i].derive == 0)
-			fn(arg, &spec->key[i], sift_v6_key_bin(spec, i) != NULL);
-	for (int v = 0; v < sift_v6_spec_nvec(spec); v++)
-		if (sift_v6_vec_col(spec, v) != NULL && sift_v6_vec_col(spec, v)->src == SAGG_SRC_ATTR && sift_v6_vec_col(spec, v)->derive == 0 && !sift_v6_col_is_flag(sift_v6_vec_col(spec, v)))
-			fn(arg, sift_v6_vec_col(spec, v), false);
+			fn(arg, &spec->key[i], sift_agg_key_bin(spec, i) != NULL);
+	for (int v = 0; v < sift_agg_spec_nvec(spec); v++)
+		if (sift_agg_vec_col(spec, v) != NULL && sift_agg_vec_col(spec, v)->src == SAGG_SRC_ATTR && sift_agg_vec_col(spec, v)->derive == 0 && !sift_agg_col_is_flag(sift_agg_vec_col(spec, v)))
+			fn(arg, sift_agg_vec_col(spec, v), false);
 	for (int d = 0; d < x->ndims; d++)
 		for (int k = 0; k < x->dim[d].nkeys; k++)
-			if (sift_v6_xdim_key_is_col(&x->dim[d], k) && x->dim[d].fsrc[k] == SAGG_SRC_ATTR)
+			if (sift_agg_xdim_key_is_col(&x->dim[d], k) && x->dim[d].fsrc[k] == SAGG_SRC_ATTR)
 			{
-				const SiftAggCol key = sift_v6_xdim_key_col(&x->dim[d], k);
+				const SiftAggCol key = sift_agg_xdim_key_col(&x->dim[d], k);
 
 				fn(arg, &key, false);
 			}
 	for (int i = 0; i < x->nrcol; i++)
-		if (x->rcol[i].src == SAGG_SRC_ATTR && x->rcol[i].derive == 0 && !sift_v6_col_is_flag(&x->rcol[i]))
+		if (x->rcol[i].src == SAGG_SRC_ATTR && x->rcol[i].derive == 0 && !sift_agg_col_is_flag(&x->rcol[i]))
 			fn(arg, &x->rcol[i], false);
 	for (int k = 0; k < spec->nderive; k++)
 	{
@@ -167,18 +167,18 @@ attr_cols(const SiftAggSpec *spec, UnColFn fn, void *arg)
 		{
 			SiftAggPgItem it;
 
-			sift_v6_pgexpr_item(spec, d, &it);
+			sift_agg_pgexpr_item(spec, d, &it);
 			for (int c = 0; c < it.nin; c++)
-				if (it.col[c].src == SAGG_SRC_ATTR && !sift_v6_col_is_flag(&it.col[c]))
+				if (it.col[c].src == SAGG_SRC_ATTR && !sift_agg_col_is_flag(&it.col[c]))
 					fn(arg, &it.col[c], false);
 			continue;
 		}
 		for (int c = 0; c <= d->ncond; c++)
-			if ((c == 0 ? d->src : d->cond[c - 1]).src == SAGG_SRC_ATTR && !sift_v6_col_is_flag(c == 0 ? &d->src : &d->cond[c - 1]))
+			if ((c == 0 ? d->src : d->cond[c - 1]).src == SAGG_SRC_ATTR && !sift_agg_col_is_flag(c == 0 ? &d->src : &d->cond[c - 1]))
 				fn(arg, c == 0 ? &d->src : &d->cond[c - 1], false);
 	}
 	for (int i = 0; x->where != NIL && i < spec->nfcols; i++)
-		if (spec->fcol[i].src == SAGG_SRC_ATTR && !sift_v6_col_is_flag(&spec->fcol[i]))
+		if (spec->fcol[i].src == SAGG_SRC_ATTR && !sift_agg_col_is_flag(&spec->fcol[i]))
 			fn(arg, &spec->fcol[i], false);
 }
 
@@ -232,7 +232,7 @@ pull_spec(const UnRun *u)
 
 		ps.group[s] = (SiftF2PullGroup) {.leaf = st->el->group_leaf,.image = st->el->image,.absent_empty = st->el->fn != SAGG_E_PATH,.nchild = st->nchild};
 		for (int c = 0; c < st->nchild; c++)
-			ps.group[s].child[c] = (SiftF2PullCol) {.leaf = st->el->col_leaf[c],.type = st->ctype[c],.kind = st->el->col_kind[c],.int_bits = (uint8) sift_v6_elem_int_bits(st->el, c),.null_raises = sift_v6_elem_null_cast_raises(st->el, c)};
+			ps.group[s].child[c] = (SiftF2PullCol) {.leaf = st->el->col_leaf[c],.type = st->ctype[c],.kind = st->el->col_kind[c],.int_bits = (uint8) sift_agg_elem_int_bits(st->el, c),.null_raises = sift_agg_elem_null_cast_raises(st->el, c)};
 	}
 	for (int m = 0; m < u->nmaps; m++)
 		ps.group[ps.ngroups++] = (SiftF2PullGroup) {.leaf = u->map[m].group,.nchild = 2,.child = {{.leaf = u->map[m].key,.type = SVEC_STRVIEW}, {.leaf = u->map[m].value,.type = SVEC_F64}}};
@@ -247,13 +247,13 @@ bind_pg(UnRun *u, const UnLeaves *r, int k)
 	SiftAggPgItem it;
 	SiftAggPgIn	pin[SIFT_AGG_MAX_COLS];
 
-	sift_v6_pgexpr_item(u->spec, &u->spec->derive[k], &it);
+	sift_agg_pgexpr_item(u->spec, &u->spec->derive[k], &it);
 	for (int c = 0; c < it.nin; c++)
 	{
 		u->pgslot[k][c] = slot_of(u, r, &it.col[c], false);
 		pin[c] = (SiftAggPgIn) {.typid = it.col[c].typid,.scale = it.col[c].scale};
 	}
-	u->pg[k] = sift_v6_pgexpr_of(CurrentMemoryContext, u->spec, &u->spec->derive[k], &it, pin);
+	u->pg[k] = sift_agg_pgexpr_of(CurrentMemoryContext, u->spec, &u->spec->derive[k], &it, pin);
 	sift_vx_out_init(&u->pgout[k], CurrentMemoryContext);
 }
 
@@ -269,31 +269,31 @@ setup_pipe(UnRun *u, const UnLeaves *r, SiftAggGroup *g, const SiftAggStarRun *s
 	for (int c = 0; c < u->nel; c++)
 		type[u->ncols + c] = u->st[0].etype[c];
 	for (int k = 0; k < spec->nderive; k++)
-		type[u->ncols + u->nel + k] = spec->derive[k].kind == SVD_PG_EXPR ? sift_v6_pgexpr_vec_type(spec, &spec->derive[k]) : SVEC_F64;
+		type[u->ncols + u->nel + k] = spec->derive[k].kind == SVD_PG_EXPR ? sift_agg_pgexpr_vec_type(spec, &spec->derive[k]) : SVEC_F64;
 	for (int k = 0; k < u->ntests; k++)
 		type[flag_slot(u, k)] = SVEC_I64;
 	if (u->x->elem.semi)
 		type[u->row_slot = nslots - 1] = SVEC_I64;
-	u->pipe = sift_v6_pipe_new(CurrentMemoryContext, spec, g, NULL, nslots, type);
+	u->pipe = sift_agg_pipe_new(CurrentMemoryContext, spec, g, NULL, nslots, type);
 	if (u->row_slot >= 0)
-		sift_v6_pipe_semi(u->pipe, u->row_slot);
+		sift_agg_pipe_semi(u->pipe, u->row_slot);
 	if (star != NULL)
-		sift_v6_star_attach(star, u->pipe);
+		sift_agg_star_attach(star, u->pipe);
 	for (int d = 0; d < u->x->ndims; d++)
 		for (int k = 0; k < u->x->dim[d].nkeys; k++)
-			if (sift_v6_xdim_key_is_col(&u->x->dim[d], k))
+			if (sift_agg_xdim_key_is_col(&u->x->dim[d], k))
 			{
-				const SiftAggCol key = sift_v6_xdim_key_col(&u->x->dim[d], k);
+				const SiftAggCol key = sift_agg_xdim_key_col(&u->x->dim[d], k);
 
 				u->pipe->fslot[d][k] = slot_of(u, r, &key, false);
 			}
 	for (int i = 0; i < u->x->nrcol; i++)
 		u->pipe->rslot[i] = slot_of(u, r, &u->x->rcol[i], false);
 	for (int i = 0; i < spec->nkeys; i++)
-		u->pipe->key_slot[i] = slot_of(u, r, &spec->key[i], sift_v6_key_bin(spec, i) != NULL);
-	for (int v = 0; v < sift_v6_spec_nvec(spec); v++)
+		u->pipe->key_slot[i] = slot_of(u, r, &spec->key[i], sift_agg_key_bin(spec, i) != NULL);
+	for (int v = 0; v < sift_agg_spec_nvec(spec); v++)
 	{
-		const SiftAggCol *c = sift_v6_vec_col(spec, v);
+		const SiftAggCol *c = sift_agg_vec_col(spec, v);
 
 		u->pipe->arg_slot[v] = c == NULL ? -1 : slot_of(u, r, c, false);
 	}
@@ -412,7 +412,7 @@ static void
 elem_vecs(const UnRun *u, int s, const SiftF2ElemStream *es, SiftVec *ev)
 {
 	for (int c = 0; c < u->st[s].nchild; c++)
-		ev[c] = sift_v6_elem_col_vec(u->st[s].el, c, u->st[s].etype[c], es->child_data[c], es->child_valid[c], es->n_elems, u->bcx);
+		ev[c] = sift_agg_elem_col_vec(u->st[s].el, c, u->st[s].etype[c], es->child_data[c], es->child_valid[c], es->n_elems, u->bcx);
 }
 
 /*
@@ -437,7 +437,7 @@ decide_tests(UnRun *u, const SiftF2ExtBatch *b)
 	}
 	for (uint32 w = 0; w < words; w++)
 		u->held[w] = u->bs.mask[w] & ~b->elem->poison[w];
-	sift_v6_row_tests_eval(u->tests, in, b->col, u->outer_slot, u->held, u->yes, u->known);
+	sift_agg_row_tests_eval(u->tests, in, b->col, u->outer_slot, u->held, u->yes, u->known);
 	for (int k = 0; k < u->ntests; k++)
 	{
 		const SiftAggXTest *xt = &u->x->test[k];
@@ -510,7 +510,7 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 
 	u->stats->batches++;
 	if (u->row_slot >= 0)
-		sift_v6_pipe_semi_reset(u->pipe);
+		sift_agg_pipe_semi_reset(u->pipe);
 	memset(bs->mask, 0, sizeof(bs->mask));
 	memcpy(bs->mask, b->live, words * sizeof(uint64));
 	if (n & 63)
@@ -545,7 +545,7 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 		if (u->eev != NULL)
 		{
 			keep = MemoryContextAllocZero(u->bcx, ((es->n_elems + 63) / 64 + 1) * sizeof(uint64));
-			sift_v6_elem_eval(u->eev, ev, 0, es->n_elems, &in, keep);
+			sift_agg_elem_eval(u->eev, ev, 0, es->n_elems, &in, keep);
 			in.elem_mask = keep;
 		}
 		while (!sift_unnest_done(&in, &cur))
@@ -575,7 +575,7 @@ par_plain(const UnRun *u)
 	const SiftAggElemFn fn = u->x->elem.fn;
 
 	if ((fn != SAGG_E_UNNEST && fn != SAGG_E_RECORDSET) || u->ntests > 0 || u->bq != NULL || u->row_slot >= 0 || u->spec->nderive > 0 || u->x->ndims > 0 ||
-		(u->eev != NULL && sift_v6_elem_eval_pg(u->eev)))
+		(u->eev != NULL && sift_agg_elem_eval_pg(u->eev)))
 		return false;
 	for (int i = 0; i < u->ncols; i++)
 		if (u->cols[i].month || u->cols[i].json || u->cols[i].mask > 0)
@@ -653,7 +653,7 @@ batch_keep(UnRun *u, const SiftF2ExtBatch *b, const SiftVec *ev)
 	if (u->eev == NULL)
 		return NULL;
 	keep = MemoryContextAllocZero(u->bcx, ((es->n_elems + 63) / 64 + 1) * sizeof(uint64));
-	sift_v6_elem_eval(u->eev, ev, es->layout.offsets[0], es->layout.offsets[b->n], NULL, keep);
+	sift_agg_elem_eval(u->eev, ev, es->layout.offsets[0], es->layout.offsets[b->n], NULL, keep);
 	return keep;
 }
 
@@ -728,7 +728,7 @@ unnest_par(UnRun *u, SiftAggGroup *g)
 	u->pairs = sift_un_pairs_new(CurrentMemoryContext, u->pipe, u->ncols, u->nel, eused);
 	src = (SiftAggUnnestSrc) {.next = par_next_batch,.fold = par_fold_pairs,.redo = par_redo,.elem_keep = par_elem_keep,.pairs = u->pairs,.pipe = u->pipe,.nel = u->nel,.eused = eused,
 		.left = u->x->elem.left,.arg = u};
-	return sift_v6_unnest_par(u->spec, g, u->host, &src);
+	return sift_agg_unnest_par(u->spec, g, u->host, &src);
 }
 
 static void
@@ -741,13 +741,13 @@ setup_clauses(UnRun *u, const UnLeaves *r)
 	if (u->x->where != NIL)
 	{
 		u->has_where = true;
-		bound = sift_v6_clause_bind(CurrentMemoryContext, u->x->where, spec, &u->where);
+		bound = sift_agg_clause_bind(CurrentMemoryContext, u->x->where, spec, &u->where);
 		SIFT_INVARIANT(bound, "the WHERE clause of the aggregate scan of an unnest compiled when it was planned");
 		u->wvecs = palloc0(Max(spec->nfcols, 1) * sizeof(SiftVec *));
 		u->wcol = palloc(Max(spec->nfcols, 1) * sizeof(int));
 		for (int i = 0; i < spec->nfcols; i++)
 		{
-			const bool	flag = sift_v6_col_is_flag(&spec->fcol[i]);
+			const bool	flag = sift_agg_col_is_flag(&spec->fcol[i]);
 
 			u->wcol[i] = spec->fcol[i].src == SAGG_SRC_ATTR && !flag ? sift_f2_unnest_col_index(u, r, &spec->fcol[i], false) : -1;
 			if (flag)
@@ -758,10 +758,10 @@ setup_clauses(UnRun *u, const UnLeaves *r)
 		}
 	}
 	if (u->x->elem_where != NIL)
-		u->eev = sift_v6_elem_eval_open(CurrentMemoryContext, u->x->elem_where);
+		u->eev = sift_agg_elem_eval_open(CurrentMemoryContext, u->x->elem_where);
 	if (u->ntests == 0)
 		return;
-	u->tests = sift_v6_row_tests_open(CurrentMemoryContext, u->x);
+	u->tests = sift_agg_row_tests_open(CurrentMemoryContext, u->x);
 	foreach_ptr(List, tq, u->x->test_quals)
 	{
 		for (int c = 0; c < u->x->test[k].ncmps; c++)
@@ -779,20 +779,20 @@ static void
 stream_init(UnRun *u, int s, AttrNumber heap_att)
 {
 	UnStream   *st = &u->st[s];
-	const SiftAggXElem *el = sift_v6_ext_stream(u->x, s);
+	const SiftAggXElem *el = sift_agg_ext_stream(u->x, s);
 
 	st->el = el;
 	st->nchild = el->ncols;
 	for (int c = 0; c < el->ncols; c++)
 	{
-		st->ctype[c] = vec_type(sift_v6_class(sift_v6_elem_read_type(el, c)));
-		st->etype[c] = vec_type(sift_v6_class(el->col_type[c]));
+		st->ctype[c] = vec_type(sift_agg_class(sift_agg_elem_read_type(el, c)));
+		st->etype[c] = vec_type(sift_agg_class(el->col_type[c]));
 	}
 	st->heap_att = heap_att;
 	if (el->fn == SAGG_E_UNNEST)
 		get_typlenbyvalalign(el->type, &st->typlen, &st->typbyval, &st->typalign);
-	else if (!sift_v6_elem_fn_tests_only(el->fn))
-		st->rec = sift_v6_recfn_new(CurrentMemoryContext, el, sift_v6_ext_stream_names(u->x, s));
+	else if (!sift_agg_elem_fn_tests_only(el->fn))
+		st->rec = sift_agg_recfn_new(CurrentMemoryContext, el, sift_agg_ext_stream_names(u->x, s));
 }
 
 static void
@@ -807,9 +807,9 @@ unrun_init(UnRun *u, const SiftAggSpec *spec, Relation heap, SiftAggScanStats *s
 	u->nst = 1 + u->x->nstreams;
 	for (int s = 0; s < u->nst; s++)
 		stream_init(u, s, s == 0 ? heap_attno(u, u->x->elem.attno) : 0);
-	u->bcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg v6 unnest batch");
+	u->bcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg unnest batch");
 	sift_mem_init(&u->rmt, "agg_unnest_heap_row", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 1);
-	u->ccx = sift_mem_allocset_create(u->rmt.root_cx, "sift agg v6 unnest heap chunk");
+	u->ccx = sift_mem_allocset_create(u->rmt.root_cx, "sift agg unnest heap chunk");
 	if (u->x->heap_where != NIL || u->x->elem_array != NIL || u->ntests > 0 || u->st[0].rec != NULL)
 	{
 		MemoryContext old = CurrentMemoryContext;
@@ -819,9 +819,9 @@ unrun_init(UnRun *u, const SiftAggSpec *spec, Relation heap, SiftAggScanStats *s
 		u->hqual = spec->exec->heap_qual;
 		u->hrow = MakeSingleTupleTableSlot(RelationGetDescr(heap), &TTSOpsVirtual);
 		for (int s = 0; s < u->nst; s++)
-			u->st[s].arr = sift_v6_ext_stream_array(u->x, s) != NULL ? ExecPrepareExpr(unconstify(Expr *, sift_v6_ext_stream_array(u->x, s)), u->estate) : NULL;
-		u->probe = u->st[0].rec != NULL ? sift_v6_late_probe_open(u->x->late_probe, u->x->late_where, u->estate, u->st[0].rec) : NULL;
-		u->econtext = sift_v6_exec_context(spec);
+			u->st[s].arr = sift_agg_ext_stream_array(u->x, s) != NULL ? ExecPrepareExpr(unconstify(Expr *, sift_agg_ext_stream_array(u->x, s)), u->estate) : NULL;
+		u->probe = u->st[0].rec != NULL ? sift_agg_late_probe_open(u->x->late_probe, u->x->late_where, u->estate, u->st[0].rec) : NULL;
+		u->econtext = sift_agg_exec_context(spec);
 		MemoryContextSwitchTo(old);
 	}
 	u->pidx = palloc(SIFT_VEC_LEN * sizeof(uint32));
@@ -868,8 +868,8 @@ sift_f2_unnest_count_grans(const UnRun *u, const SiftF2PullStats *since)
 void
 sift_f2_unnest_close(UnRun *u)
 {
-	sift_v6_pipe_finish(u->pipe);
-	sift_v6_vet_end(&u->vet);
+	sift_agg_pipe_finish(u->pipe);
+	sift_agg_vet_end(&u->vet);
 	if (u->estate != NULL)
 	{
 		ExecDropSingleTupleTableSlot(u->hrow);
@@ -878,7 +878,7 @@ sift_f2_unnest_close(UnRun *u)
 	}
 	for (int s = 0; s < u->nst; s++)
 		if (u->st[s].rec != NULL)
-			sift_v6_recfn_free(u->st[s].rec);
+			sift_agg_recfn_free(u->st[s].rec);
 	MemoryContextDelete(u->bcx);
 	sift_mem_end(&u->rmt);
 }
@@ -909,7 +909,7 @@ sift_f2_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation
 	sift_f2_unnest_setup_bq(u, &r);
 	setup_pipe(u, &r, g, star);
 	unrun_buffers(u);
-	sift_v6_vet_begin(&u->vet, heap, snap, stats);
+	sift_agg_vet_begin(&u->vet, heap, snap, stats);
 	u->ps = pull_spec(u);
 	for (int i = 0; i < u->ncols; i++)
 		u->pcol[i] = i;
@@ -925,7 +925,7 @@ sift_f2_unnest_pull_end(UnRun *u)
 }
 
 void
-sift_v6_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats, SiftAggStarRun *star)
+sift_agg_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats, SiftAggStarRun *star)
 {
 	UnRun		run;
 	UnRun	   *u = &run;
@@ -933,8 +933,8 @@ sift_v6_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Rela
 	const SiftF2ExtBatch *b;
 
 	sift_f2_unnest_open(u, spec, g, heap, index, keys, nkeys, snap, stats, star);
-	map = sift_v6_map_preagg_begin(u);
-	u->ps.gran_sink = map != NULL ? sift_v6_map_preagg_try_granule : NULL;
+	map = sift_agg_map_preagg_begin(u);
+	u->ps.gran_sink = map != NULL ? sift_agg_map_preagg_try_granule : NULL;
 	u->ps.gran_arg = map;
 	u->pull = sift_f2_pull_begin(u->host, snap, &u->ps);
 	if (map != NULL || !unnest_par(u, g))
@@ -942,6 +942,6 @@ sift_v6_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Rela
 			sift_f2_unnest_batch(u, b);
 	sift_f2_unnest_pull_end(u);
 	if (map != NULL)
-		sift_v6_map_preagg_end(map);
+		sift_agg_map_preagg_end(map);
 	sift_f2_unnest_close(u);
 }

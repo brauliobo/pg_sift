@@ -73,5 +73,5 @@ sift_un_pairs_emit(SiftUnPairs *p, const SiftVec *fact, const SiftVec *elems, ui
 	bs->n_raw = bs->n_active = (uint16) m;
 	bs->all_active = true;
 	bs->has_sel = false;
-	sift_v6_pipe_run(p->pipe, p->out, bs);
+	sift_agg_pipe_run(p->pipe, p->out, bs);
 }

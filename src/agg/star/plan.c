@@ -55,7 +55,7 @@ typedef struct StarDim
 } StarDim;
 
 const Var *
-sift_v6_plain_var(const Node *n)
+sift_agg_plain_var(const Node *n)
 {
 	while (n != NULL && (IsA(n, RelabelType) || (IsA(n, PlaceHolderVar) && bms_is_empty(((const PlaceHolderVar *) n)->phnullingrels))))
 		n = IsA(n, RelabelType) ? (const Node *) ((const RelabelType *) n)->arg : (const Node *) ((const PlaceHolderVar *) n)->phexpr;
@@ -95,7 +95,7 @@ image_key_type(Oid t)
 
 /* the join of the keys is one of the bytes' equality of one class: the same type, or two integer types, or two texts the equality compares by a collation whose equality is the bytes' (inputcollid of the operator) */
 bool
-sift_v6_key_types_agree(Oid ftype, Oid dtype, Oid inputcollid)
+sift_agg_key_types_agree(Oid ftype, Oid dtype, Oid inputcollid)
 {
 	if (text_type(ftype) && text_type(dtype))
 		return sift_text_bytes_equal(inputcollid);
@@ -106,9 +106,9 @@ sift_v6_key_types_agree(Oid ftype, Oid dtype, Oid inputcollid)
 
 /* a key the tables hold: an integer, a bool, a text or the bytes of an image_key_type */
 bool
-sift_v6_key_type_ok(Oid typid)
+sift_agg_key_type_ok(Oid typid)
 {
-	const SiftAggClass cls = sift_v6_class(typid);
+	const SiftAggClass cls = sift_agg_class(typid);
 
 	return cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT || image_key_type(typid);
 }
@@ -128,7 +128,7 @@ add_key(StarDim *d, const Var *f, const Var *v, Oid inputcollid)
 	for (int k = 0; k < d->nkeys; k++)
 		if (d->fvar[k]->varattno == f->varattno && d->dvar[k]->varattno == v->varattno)
 			return true;
-	if (d->nkeys == SIFT_STAR_MAX_KEYS || !sift_v6_key_types_agree(f->vartype, v->vartype, inputcollid))
+	if (d->nkeys == SIFT_STAR_MAX_KEYS || !sift_agg_key_types_agree(f->vartype, v->vartype, inputcollid))
 		return false;
 	d->fvar[d->nkeys] = f;
 	d->dvar[d->nkeys++] = v;
@@ -137,7 +137,7 @@ add_key(StarDim *d, const Var *f, const Var *v, Oid inputcollid)
 
 /* the class equates expressions of the query: a sort key (GROUP BY, ORDER BY) is a class of its one expression, which joins nothing */
 bool
-sift_v6_ec_equates(const EquivalenceClass *ec)
+sift_agg_ec_equates(const EquivalenceClass *ec)
 {
 	int			n = 0;
 
@@ -156,11 +156,11 @@ equivalence_keys(PlannerInfo *root, Relids base, Index fact, StarDim *dims, int 
 		Relids		rels = NULL;
 		bool		computed = false;
 
-		if (ec->ec_has_const || ec->ec_has_volatile || ec->ec_broken || !sift_v6_ec_equates(ec))
+		if (ec->ec_has_const || ec->ec_has_volatile || ec->ec_broken || !sift_agg_ec_equates(ec))
 			continue;
 		foreach_node(EquivalenceMember, em, ec->ec_members)
 		{
-			const Var  *v = sift_v6_plain_var((Node *) em->em_expr);
+			const Var  *v = sift_agg_plain_var((Node *) em->em_expr);
 			Relids		vr = bms_intersect(pull_varnos(root, (Node *) em->em_expr), base);
 
 			if (em->em_is_child)
@@ -176,7 +176,7 @@ equivalence_keys(PlannerInfo *root, Relids base, Index fact, StarDim *dims, int 
 			return false;
 		foreach_node(EquivalenceMember, em, ec->ec_members)
 		{
-			const Var  *v = sift_v6_plain_var((Node *) em->em_expr);
+			const Var  *v = sift_agg_plain_var((Node *) em->em_expr);
 			const int	d = v != NULL && !em->em_is_child ? dim_of(dims, nd, v->varno) : -1;
 
 			if (d >= 0 && !dims[d].left && !add_key(&dims[d], fvar, v, ec->ec_collation))
@@ -197,8 +197,8 @@ clause_key(RestrictInfo *ri, Index fact, StarDim *dims, int nd)
 
 	if (!IsA(ri->clause, OpExpr) || list_length(op->args) != 2 || ri->has_clone || ri->is_clone || !op_hashjoinable(op->opno, exprType(linitial(op->args))))
 		return false;
-	a = sift_v6_plain_var(linitial(op->args));
-	b = sift_v6_plain_var(lsecond(op->args));
+	a = sift_agg_plain_var(linitial(op->args));
+	b = sift_agg_plain_var(lsecond(op->args));
 	if (a == NULL || b == NULL)
 		return false;
 	if (b->varno == fact)
@@ -336,18 +336,18 @@ dim_hash_bytes(const RelOptInfo *rel)
 
 /* the table of a dimension can be read into the scan, whatever its size */
 bool
-sift_v6_dim_rel_readable(PlannerInfo *root, RelOptInfo *rel)
+sift_agg_dim_rel_readable(PlannerInfo *root, RelOptInfo *rel)
 {
 	bool		limited = false;
 
 	return dim_rel_readable(root, rel, &limited);
 }
 
-/* the table of one of ndims dimensions fits the share the node reads it into (sift_v6_star_budget) */
+/* the table of one of ndims dimensions fits the share the node reads it into (sift_agg_star_budget) */
 bool
-sift_v6_dim_rel_ok(PlannerInfo *root, RelOptInfo *rel, int ndims)
+sift_agg_dim_rel_ok(PlannerInfo *root, RelOptInfo *rel, int ndims)
 {
-	const uint64 budget = sift_v6_star_budget(ndims);
+	const uint64 budget = sift_agg_star_budget(ndims);
 	bool		limited = false;
 
 	return dim_rel_readable(root, rel, &limited) && dim_hash_bytes(rel) * (limited ? 2 : 1) <= (double) budget;
@@ -355,11 +355,11 @@ sift_v6_dim_rel_ok(PlannerInfo *root, RelOptInfo *rel, int ndims)
 
 /* ... or is one the node reads again in chunks when it does not (agg/star/run.h), the same rows at every read: a dimension of the mode, with a condition on its pairs or not */
 bool
-sift_v6_dim_rel_passes(PlannerInfo *root, RelOptInfo *rel, int ndims, SiftAggJoinMode mode, bool on_pairs)
+sift_agg_dim_rel_passes(PlannerInfo *root, RelOptInfo *rel, int ndims, SiftAggJoinMode mode, bool on_pairs)
 {
 	bool		limited = false;
 
-	return sift_v6_dim_rel_ok(root, rel, ndims) || (dim_rel_readable(root, rel, &limited) && !limited && sift_star_chunks(mode, on_pairs));
+	return sift_agg_dim_rel_ok(root, rel, ndims) || (dim_rel_readable(root, rel, &limited) && !limited && sift_star_chunks(mode, on_pairs));
 }
 
 static int64
@@ -423,7 +423,7 @@ dim_fits(PlannerInfo *root, StarDim *d, uint64 budget)
 			ptypes[npay++] = exprType(n);
 	if (d->span > 0)
 	{
-		const double dense = sift_v6_star_dim_bytes(d->left ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI, d->dvar[0]->vartype, ptypes, npay, d->rel->rows, d->rel->reltarget->width, d->span, budget);
+		const double dense = sift_agg_star_dim_bytes(d->left ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI, d->dvar[0]->vartype, ptypes, npay, d->rel->rows, d->rel->reltarget->width, d->span, budget);
 
 		d->sparse = dense < 0;
 		if (dense >= 0)
@@ -435,11 +435,11 @@ dim_fits(PlannerInfo *root, StarDim *d, uint64 budget)
 }
 
 bool
-sift_v6_in_target(const RelOptInfo *rel, const Var *v)
+sift_agg_in_target(const RelOptInfo *rel, const Var *v)
 {
 	foreach_ptr(Node, n, rel->reltarget->exprs)
 	{
-		const Var  *t = sift_v6_plain_var(n);
+		const Var  *t = sift_agg_plain_var(n);
 
 		if (t != NULL && t->varattno == v->varattno && t->varno == v->varno)
 			return true;
@@ -450,7 +450,7 @@ sift_v6_in_target(const RelOptInfo *rel, const Var *v)
 static bool
 seed_dims(AggPlan *p, StarDim *dims, int nd)
 {
-	SiftAggExt  *x = p->xseed != NULL ? p->xseed : sift_v6_ext_new();
+	SiftAggExt  *x = p->xseed != NULL ? p->xseed : sift_agg_ext_new();
 
 	x->ndims = nd;
 	for (int d = 0; d < nd; d++)
@@ -463,8 +463,8 @@ seed_dims(AggPlan *p, StarDim *dims, int nd)
 		{
 			SiftAggCol	col;
 
-			if (!sift_v6_plan_column(p, (const Expr *) dims[d].fvar[k], false, &col) || !sift_v6_key_type_ok(col.typid) ||
-				!sift_v6_in_target(dims[d].rel, dims[d].dvar[k]))
+			if (!sift_agg_plan_column(p, (const Expr *) dims[d].fvar[k], false, &col) || !sift_agg_key_type_ok(col.typid) ||
+				!sift_agg_in_target(dims[d].rel, dims[d].dvar[k]))
 				return false;
 			xd->fatt[k] = col.attno;
 			xd->ftype[k] = col.typid;
@@ -485,7 +485,7 @@ typedef struct StarGoal
 	GroupPathExtraData *extra;
 	List	   *group_exprs;
 	uint32		topk;
-	double	   *charge;			/* what each fact relation's probes are charged for the lookups PostgreSQL guesses (sift_v6_lookup_paths), by relid; NULL: nothing */
+	double	   *charge;			/* what each fact relation's probes are charged for the lookups PostgreSQL guesses (sift_agg_lookup_paths), by relid; NULL: nothing */
 } StarGoal;
 
 /* the statement compiled against the fact index and the dimensions seeded in it */
@@ -493,8 +493,8 @@ static bool
 star_compile(AggPlan *p, const StarGoal *goal)
 {
 	if (goal->topk > 0)
-		return sift_v6_rows_compile(p, goal->topk);
-	return sift_v6_compile_on(p, goal->extra, goal->group_exprs);
+		return sift_agg_rows_compile(p, goal->topk);
+	return sift_agg_compile_on(p, goal->extra, goal->group_exprs);
 }
 
 static void
@@ -506,13 +506,13 @@ star_add(AggPlan *p, const StarGoal *goal, double input_rows, List *children, Co
 					scan,
 					dims = input_rows * cpu_operator_cost * list_length(children);
 
-		sift_v6_scan_price(p->root, p->rel, p->index, 0, &open, &scan);
+		sift_agg_scan_price(p->root, p->rel, p->index, 0, &open, &scan);
 		foreach_ptr(Path, child, children)
 			dims += Max(child->parent->tuples, child->rows) * (cpu_tuple_cost + cpu_operator_cost * 2.0);
-		sift_v6_rows_add(p, goal->topk, input_rows, scan, children, dims, dims);
+		sift_agg_rows_add(p, goal->topk, input_rows, scan, children, dims, dims);
 	}
 	else
-		sift_v6_add_join_path(p, goal->group_exprs, sift_v6_having(goal->extra), children, startup, total, input_rows);
+		sift_agg_add_join_path(p, goal->group_exprs, sift_agg_having(goal->extra), children, startup, total, input_rows);
 }
 
 /* the statement, its dimensions and what the join of them to the fact makes of its input */
@@ -530,12 +530,12 @@ static bool
 star_compile_fn(AggPlan *p, const void *arg)
 {
 	const StarStmt *s = arg;
-	const bool	tests = s->goal->topk == 0 && !p->is_table && sift_v6_unnest_exists_seed(p, s->goal->extra);
+	const bool	tests = s->goal->topk == 0 && !p->is_table && sift_agg_unnest_exists_seed(p, s->goal->extra);
 
-	return seed_dims(p, s->dims, s->nd) && (tests ? sift_v6_unnest_exists_compile(p, s->goal->extra, s->goal->group_exprs) : star_compile(p, s->goal));
+	return seed_dims(p, s->dims, s->nd) && (tests ? sift_agg_unnest_exists_compile(p, s->goal->extra, s->goal->group_exprs) : star_compile(p, s->goal));
 }
 
-/* the fewest rows an inner dimension keyed on the lead key of the index keeps of the fact (agg/cost/card.h sift_v6_join_key_share) */
+/* the fewest rows an inner dimension keyed on the lead key of the index keeps of the fact (agg/cost/card.h sift_agg_join_key_share) */
 static void
 key_prune(AggPlan *p, const StarDim *dims, int nd)
 {
@@ -545,7 +545,7 @@ key_prune(AggPlan *p, const StarDim *dims, int nd)
 	{
 		double		keys = 0;
 		const double share = dims[d].left || dims[d].nkeys != 1 ? 1.0 :
-			sift_v6_join_key_share(p->root, p->rel, p->index, dims[d].fvar[0], dims[d].rel, dims[d].dvar[0], &keys);
+			sift_agg_join_key_share(p->root, p->rel, p->index, dims[d].fvar[0], dims[d].rel, dims[d].dvar[0], &keys);
 
 		if (share < p->spec.key_share)
 		{
@@ -566,17 +566,17 @@ star_add_fn(AggPlan *p, const void *arg)
 	for (int d = 0; d < s->nd; d++)
 	{
 		Path	   *child = s->dims[d].path;
-		const bool	found = !p->is_table && sift_v6_found_planned(p->root, p->ops, p->relid, p->spec.ext, d, child);
+		const bool	found = !p->is_table && sift_agg_found_planned(p->root, p->ops, p->relid, p->spec.ext, d, child);
 		const bool	dense = s->dims[d].span > 0;
 
 		children = lappend(children, child);
-		xs += found ? 0 : sift_v6_dim_cost(child);
-		xt += (found ? 0 : sift_v6_dim_cost(child) + child->rows * cpu_operator_cost * (dense ? SIFT_STAR_DENSE_LOAD_OPS : SIFT_STAR_LOAD_OPS)) +
+		xs += found ? 0 : sift_agg_dim_cost(child);
+		xt += (found ? 0 : sift_agg_dim_cost(child) + child->rows * cpu_operator_cost * (dense ? SIFT_STAR_DENSE_LOAD_OPS : SIFT_STAR_LOAD_OPS)) +
 			s->input_rows * cpu_operator_cost * (dense ? SIFT_STAR_DENSE_PROBE_OPS : SIFT_STAR_PROBE_OPS);
 	}
 	p->lift_rows = s->lift_rows;
 	key_prune(p, s->dims, s->nd);
-	star_add(p, s->goal, s->input_rows, children, xs, xt + (p->xseed->row_tests ? sift_v6_unnest_exists_cost(p) : 0));
+	star_add(p, s->goal, s->input_rows, children, xs, xt + (p->xseed->row_tests ? sift_agg_unnest_exists_cost(p) : 0));
 }
 
 /* the plan each dimension is read with: its cheapest, or the one that probes it by the constant keys of the fact table's filter */
@@ -589,11 +589,11 @@ plan_dims(PlannerInfo *root, const RelOptInfo *fact, StarDim *dims, int nd)
 
 		for (int k = 0; k < dims[d].nkeys; k++)
 			probe_attno[k] = dims[d].fvar[k]->varattno;
-		dims[d].path = sift_v6_dim_path(root, fact, dims[d].rel, dims[d].left ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI, dims[d].nkeys, probe_attno, dims[d].dvar);
+		dims[d].path = sift_agg_dim_path(root, fact, dims[d].rel, dims[d].left ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI, dims[d].nkeys, probe_attno, dims[d].dvar);
 	}
 }
 
-/* How many times more keys than PostgreSQL counts the inner dimensions pass to the fact (sift_v6_lookups_guess) */
+/* How many times more keys than PostgreSQL counts the inner dimensions pass to the fact (sift_agg_lookups_guess) */
 static double
 guessed_keys(PlannerInfo *root, RelOptInfo *fact, const StarDim *dims, int nd, double input_rows)
 {
@@ -605,7 +605,7 @@ guessed_keys(PlannerInfo *root, RelOptInfo *fact, const StarDim *dims, int nd, d
 		atts[d] = dims[d].left || dims[d].nkeys != 1 ? 0 : dims[d].fvar[0]->varattno;
 		rels[d] = dims[d].rel;
 	}
-	return sift_v6_lookups_guess(root, fact, atts, rels, nd, input_rows);
+	return sift_agg_lookups_guess(root, fact, atts, rels, nd, input_rows);
 }
 
 static void
@@ -613,13 +613,13 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, Relids base, RelOptInfo *outp
 {
 	StarDim		dims[SIFT_STAR_MAX_DIMS] = {0};
 	const int	nd = bms_num_members(base) - 1;
-	const uint64 budget = sift_v6_star_budget(nd);
+	const uint64 budget = sift_agg_star_budget(nd);
 	StarStmt	stmt = {dims, nd, goal, input_rel->rows};
 	double		guess;
 	int			n = 0,
 				r = -1;
 
-	if (!sift_v6_join_fact_ok(root, fact))
+	if (!sift_agg_join_fact_ok(root, fact))
 		return;
 	while ((r = bms_next_member(base, r)) >= 0)
 	{
@@ -644,9 +644,9 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, Relids base, RelOptInfo *outp
 	plan_dims(root, fact, dims, nd);
 	guess = guessed_keys(root, fact, dims, nd, input_rel->rows);
 	if (goal->charge != NULL)
-		sift_v6_charge_probes(fact, guess, &goal->charge[fact->relid], output_rel);
+		sift_agg_charge_probes(fact, guess, &goal->charge[fact->relid], output_rel);
 	stmt.lift_rows = guess > 1.0 ? input_rel->rows * guess : 0;
-	sift_v6_fact_paths(root, fact, output_rel, star_compile_fn, star_add_fn, &stmt);
+	sift_agg_fact_paths(root, fact, output_rel, star_compile_fn, star_add_fn, &stmt);
 }
 
 /* an outer join of the statement may null the rows of rels */
@@ -667,7 +667,7 @@ static bool
 placeholders_ok(const PlannerInfo *root)
 {
 	foreach_node(PlaceHolderInfo, phi, root->placeholder_list)
-		if (sift_v6_plain_var((const Node *) phi->ph_var) == NULL && outer_nullable(root, phi->ph_eval_at))
+		if (sift_agg_plain_var((const Node *) phi->ph_var) == NULL && outer_nullable(root, phi->ph_eval_at))
 			return false;
 	return true;
 }
@@ -675,7 +675,7 @@ placeholders_ok(const PlannerInfo *root)
 static void
 try_facts(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, const StarGoal *goal)
 {
-	Relids		base = sift_v6_plan_base_relids(root, input_rel);
+	Relids		base = sift_agg_plan_base_relids(root, input_rel);
 	const int	nrels = bms_num_members(base);
 	int			r = -1;
 
@@ -686,12 +686,12 @@ try_facts(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, cons
 }
 
 void
-sift_v6_star_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs, double *charge)
+sift_agg_star_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs, double *charge)
 {
 	const StarGoal goal = {.extra = extra,.group_exprs = group_exprs,.charge = charge};
-	const int	nrels = bms_num_members(sift_v6_plan_base_relids(root, input_rel));
+	const int	nrels = bms_num_members(sift_agg_plan_base_relids(root, input_rel));
 
-	if (!sift_v6_plan_query_ok(root, output_rel))
+	if (!sift_agg_plan_query_ok(root, output_rel))
 		return;
 	if (nrels > 1 + SIFT_STAR_MAX_DIMS + root->hasLateralRTEs)
 		sift_agg_arm_refused_by("single", AGG_REFUSE_JOIN, psprintf("%d tables, the fact table and up to %d it looks up", nrels, SIFT_STAR_MAX_DIMS));
@@ -699,7 +699,7 @@ sift_v6_star_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *o
 }
 
 void
-sift_v6_star_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k)
+sift_agg_star_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k)
 {
 	const StarGoal goal = {.topk = k};
 
@@ -711,19 +711,19 @@ sift_v6_star_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *ou
  * dimension on the values each joined row has (the NULLs of the unmatched side of an outer join too). col is its column, a slot of the pipe after the payload of the dimensions
  */
 bool
-sift_v6_star_joined_col(AggPlan *p, Expr *e, bool key, SiftAggCol *out)
+sift_agg_star_joined_col(AggPlan *p, Expr *e, bool key, SiftAggCol *out)
 {
 	SiftAggExt  *x = p->spec.ext;
 	const Oid	restype = getBaseType(exprType((Node *) e));
 	Node	   *je;
 
-	if (!sift_v6_ext_piped(x) || !sift_v6_pgexpr_plan_ok(p->root, (Expr *) sift_v6_placeholder_above_join((Node *) e)) || !contain_var_clause((Node *) e) ||
-		!(sift_v6_type_native(restype) || (key && sift_v6_type_generic(restype) && sift_genkey_supported(restype))))
+	if (!sift_agg_ext_piped(x) || !sift_agg_pgexpr_plan_ok(p->root, (Expr *) sift_agg_placeholder_above_join((Node *) e)) || !contain_var_clause((Node *) e) ||
+		!(sift_agg_type_native(restype) || (key && sift_agg_type_generic(restype) && sift_genkey_supported(restype))))
 		return false;
-	if ((je = sift_v6_pair_expr(p, (Node *) e)) == NULL)
+	if ((je = sift_agg_pair_expr(p, (Node *) e)) == NULL)
 		return false;
 	x->jexpr = lappend(x->jexpr, je);
-	*out = (SiftAggCol) {.typid = restype,.scale = sift_v6_type_native(restype) ? 0 : SIFT_AGG_SCALE_DATUM,.src = SAGG_SRC_DIM,.dim = SIFT_AGG_JOINED_DIM,
+	*out = (SiftAggCol) {.typid = restype,.scale = sift_agg_type_native(restype) ? 0 : SIFT_AGG_SCALE_DATUM,.src = SAGG_SRC_DIM,.dim = SIFT_AGG_JOINED_DIM,
 	.slot = list_length(x->jexpr) - 1,.collid = exprCollation((Node *) e)};
 	return true;
 }
@@ -732,7 +732,7 @@ sift_v6_star_joined_col(AggPlan *p, Expr *e, bool key, SiftAggCol *out)
 static bool
 probing_col(const SiftAggXDim *xd, const Var *v, Index varno, SiftAggCol *out)
 {
-	const SiftAggClass cls = sift_v6_class(v->vartype);
+	const SiftAggClass cls = sift_agg_class(v->vartype);
 
 	if (xd->mode != SAGG_J_INNER_EQUI || (cls != SAGG_C_I32 && cls != SAGG_C_I64) || v->vartype == NUMERICOID)
 		return false;
@@ -747,23 +747,23 @@ probing_col(const SiftAggXDim *xd, const Var *v, Index varno, SiftAggCol *out)
 }
 
 bool
-sift_v6_star_column(AggPlan *p, const Expr *e, SiftAggCol *out)
+sift_agg_star_column(AggPlan *p, const Expr *e, SiftAggCol *out)
 {
-	const Var  *v = sift_v6_plain_var((const Node *) e);
+	const Var  *v = sift_agg_plain_var((const Node *) e);
 	SiftAggExt  *x = p->spec.ext;
 	int			d = -1,
 				c;
 	SiftAggXDim *xd;
 	Index		varno;
 
-	if (v != NULL && sift_v6_series_column(p, v, out))
+	if (v != NULL && sift_agg_series_column(p, v, out))
 		return true;
 	if (x == NULL || x->ndims == 0 || v == NULL || get_typlen(v->vartype) == -2)
 		return false;
 	for (int i = 0; i < x->ndims; i++)
 		if (bms_is_member(v->varno, ((RelOptInfo *) list_nth(p->dim_rels, i))->relids))
 			d = i;
-	if (d < 0 || !sift_v6_in_target(list_nth(p->dim_rels, d), v))
+	if (d < 0 || !sift_agg_in_target(list_nth(p->dim_rels, d), v))
 		return false;
 	xd = &x->dim[d];
 	varno = ((RelOptInfo *) list_nth(p->dim_rels, d))->relid == 0 ? v->varno : 0;
@@ -780,6 +780,6 @@ sift_v6_star_column(AggPlan *p, const Expr *e, SiftAggCol *out)
 		xd->pvarno[c] = varno;
 		xd->npay++;
 	}
-	*out = (SiftAggCol) {.typid = v->vartype,.scale = sift_v6_type_native(v->vartype) ? 0 : SIFT_AGG_SCALE_DATUM,.src = SAGG_SRC_DIM,.dim = d,.slot = c};
+	*out = (SiftAggCol) {.typid = v->vartype,.scale = sift_agg_type_native(v->vartype) ? 0 : SIFT_AGG_SCALE_DATUM,.src = SAGG_SRC_DIM,.dim = d,.slot = c};
 	return true;
 }

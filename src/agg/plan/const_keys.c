@@ -42,7 +42,7 @@ output_grouping(Index ref, const Const *key, List *scan_tlist)
 }
 
 bool
-sift_v6_const_keys_as_written(const AggPlan *p)
+sift_agg_const_keys_as_written(const AggPlan *p)
 {
 	const PathTarget *target = p->out->reltarget;
 
@@ -54,7 +54,7 @@ sift_v6_const_keys_as_written(const AggPlan *p)
 }
 
 int
-sift_v6_const_keys_number(AggPlan *p, int nexprs)
+sift_agg_const_keys_number(AggPlan *p, int nexprs)
 {
 	int			nconst = 0;
 
@@ -65,7 +65,7 @@ sift_v6_const_keys_number(AggPlan *p, int nexprs)
 }
 
 bool
-sift_v6_const_key_groupings(AggPlan *p, List **out)
+sift_agg_const_key_groupings(AggPlan *p, List **out)
 {
 	for (int i = 0; i < list_length(p->root->processed_groupClause); i++)
 	{
@@ -90,7 +90,7 @@ nulled_by_sets(GroupingFunc *gf, const Const *c)
 											 InvalidOid, InvalidOid);
 
 	set_opfuncid(held);
-	return sift_v6_case_when((Node *) held, (Node *) copyObject(c));
+	return sift_agg_case_when((Node *) held, (Node *) copyObject(c));
 }
 
 typedef struct ConstOut
@@ -109,7 +109,7 @@ phv_mutator(Node *n, ConstOut *c)
 }
 
 List *
-sift_v6_const_keys_output(PlannerInfo *root, List *tlist, List *scan_tlist, List **qual)
+sift_agg_const_keys_output(PlannerInfo *root, List *tlist, List *scan_tlist, List **qual)
 {
 	ConstOut	c = {NIL};
 

@@ -32,7 +32,7 @@ list_column(PlannerInfo *root, RangeTblEntry *rte, int resno)
 
 	if (rte->rtekind == RTE_CTE)
 	{
-		PlannerInfo *body = sift_v6_cte_root(root, rte);
+		PlannerInfo *body = sift_agg_cte_root(root, rte);
 		Query	   *q;
 		TargetEntry *te = NULL;
 		Var		   *v;
@@ -195,7 +195,7 @@ range_join_clause(PlannerInfo *root, RelOptInfo *rel, RestrictInfo *rinfo)
 }
 
 void
-sift_v6_range_join_rows(PlannerInfo *root, RelOptInfo *rel)
+sift_agg_range_join_rows(PlannerInfo *root, RelOptInfo *rel)
 {
 	if (!sift_enable_agg)
 		return;

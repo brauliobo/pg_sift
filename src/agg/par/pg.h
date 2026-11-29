@@ -1,6 +1,6 @@
 /*
- * agg/par/pg.h - the parallel Sift Aggregate as a node of the executor: what the node keeps (SiftAggParNode), the five callbacks of a parallel custom scan it implements (v6_par_node.c), the engine
- * over the groups (v6_par_group.c) and the paths the planner adds (v6_par_path.c).
+ * agg/par/pg.h - the parallel Sift Aggregate as a node of the executor: what the node keeps (SiftAggParNode), the five callbacks of a parallel custom scan it implements (agg/par/node.c), the engine
+ * over the groups (agg/par/group_fold.c) and the paths the planner adds (agg/par/path.c).
  */
 #ifndef SIFT_AGG_PAR_PG_H
 #define SIFT_AGG_PAR_PG_H
@@ -47,24 +47,24 @@ struct SiftAggParNode
 };
 
 /* The parallel scan of a source: the unnest of the statement over its index, or its aggregate scan */
-extern const SiftStoreParOps *sift_v6_src_par(const SiftAggScanSrc *src);
+extern const SiftStoreParOps *sift_agg_src_par(const SiftAggScanSrc *src);
 
-extern void sift_v6_par_engine_make(SiftAggParEngine *eng, const SiftAggSpec *spec, MemoryContext cx, MemoryContext tuple_cx, TupleDesc desc, SiftAggParDsmHdr *hdr, const SiftAggScanSrc *sources,
+extern void sift_agg_par_engine_make(SiftAggParEngine *eng, const SiftAggSpec *spec, MemoryContext cx, MemoryContext tuple_cx, TupleDesc desc, SiftAggParDsmHdr *hdr, const SiftAggScanSrc *sources,
 									struct SiftAggStarRun *star, Snapshot snap);
-extern void sift_v6_par_engine_end(SiftAggParEngine *eng);
+extern void sift_agg_par_engine_end(SiftAggParEngine *eng);
 
 /*
- * Adds the Gather of a parallel node next to the serial path of add_group_path, when sift_v6_par_choose_strategy picks a parallel strategy; the spec of the path carries it. Returns the rule that
+ * Adds the Gather of a parallel node next to the serial path of add_group_path, when sift_agg_par_choose_strategy picks a parallel strategy; the spec of the path carries it. Returns the rule that
  * keeps the scan in one process when none is added (NULL: one is, or the session allows no workers); child_paths: the plans of the lookup tables of its joins, read in passes passes of the
  * scan, once_total of serial_total the reads of them no participant shares; as_written: the node returns the expressions of the target as the statement writes them
  */
-extern const char *sift_v6_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const SiftAggSpec *serial_spec, const CustomPathMethods *methods, List *scan_tlist,
+extern const char *sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const SiftAggSpec *serial_spec, const CustomPathMethods *methods, List *scan_tlist,
 										List *having, double groups, Cost serial_total, Cost once_total, List *child_paths, double passes, bool as_written);
 /* The rule that keeps a Top-N of the rows of rel in one process (NULL: the session allows no workers); joins: it reads the plans of lookup tables */
-extern const char *sift_v6_par_rows_serial_why(PlannerInfo *root, const RelOptInfo *rel, bool joins);
+extern const char *sift_agg_par_rows_serial_why(PlannerInfo *root, const RelOptInfo *rel, bool joins);
 /* Prices the serial path by the compute threads of the backend that run its scan, when the spec is one they take (agg/par/run.h, agg/par/pinrun.h) */
 /* the rows of the granules the scan of the spec reads: those the zone maps leave to its quals */
-extern double sift_v6_granule_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups);
-extern void sift_v6_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups, Path *path);
+extern double sift_agg_granule_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups);
+extern void sift_agg_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups, Path *path);
 
 #endif							/* SIFT_AGG_PAR_PG_H */

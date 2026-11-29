@@ -1,5 +1,5 @@
 /*
- * agg/periodic.c - an equality of a periodic calendar step as the ranges of its column (v6_vexpr.h sift_v6_ranges_of): extract(month|doy|day|hour|minute FROM x) = C, and to_char of x with the
+ * agg/periodic.c - an equality of a periodic calendar step as the ranges of its column (agg/vexpr.h sift_agg_ranges_of): extract(month|doy|day|hour|minute FROM x) = C, and to_char of x with the
  * numeric fields YYYY, MM, DD, HH24, MI, SS in that order, of a timestamp column. The step is not a range of x, but inside a window (the year of the month, the day of the hour ..) it never goes
  * back, so its equal values are one interval of the window, found by two bisections with PostgreSQL's own function in the session's zone. The windows of the span the statistics of the index
  * give, and the values before and after that span, are the ranges; the quals still test every row of the granules that are read.
@@ -144,7 +144,7 @@ operand_of(const Node *e, Oid type, ParamListInfo params, Datum *d)
 		*d = ((const Const *) e)->constvalue;
 		isnull = ((const Const *) e)->constisnull;
 	}
-	else if (!IsA(e, Param) || !sift_v6_param_value(params, (const Param *) e, d, &isnull))
+	else if (!IsA(e, Param) || !sift_agg_param_value(params, (const Param *) e, d, &isnull))
 		return false;
 	return exprType(e) == type && !isnull;
 }
@@ -341,8 +341,8 @@ windows_ranges(const Step *s, int slot, Timestamp min, Timestamp max, SiftAggRan
 static bool
 column_span(const SiftAggInput *in, int slot, const Step *s, Timestamp *min, Timestamp *max)
 {
-	const SiftCardStatsView *view = in->is_table ? NULL : sift_v6_rel_card_view(in->indexoid, false);
-	const int	leaf = view != NULL ? sift_v6_rel_card_leaf(in->indexoid, in->col[slot].attno - 1) : -1;
+	const SiftCardStatsView *view = in->is_table ? NULL : sift_agg_rel_card_view(in->indexoid, false);
+	const int	leaf = view != NULL ? sift_agg_rel_card_leaf(in->indexoid, in->col[slot].attno - 1) : -1;
 	const SiftColCardStats *st = leaf >= 0 && leaf < (int) view->ncols ? &view->cols[leaf] : NULL;
 	struct pg_tm tm;
 	fsec_t		fsec;
@@ -357,7 +357,7 @@ column_span(const SiftAggInput *in, int slot, const Step *s, Timestamp *min, Tim
 }
 
 bool
-sift_v6_periodic_ranges(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggRangeSet *out)
+sift_agg_periodic_ranges(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggRangeSet *out)
 {
 	Step		s;
 	const Var  *var;
@@ -365,7 +365,7 @@ sift_v6_periodic_ranges(MemoryContext keep, const Node *clause, Index relid, Par
 				max;
 	int			slot;
 
-	if (!equality_of(clause, relid, params, &s, &var) || (slot = sift_v6_input_add_var(in, var)) < 0 || !column_span(in, slot, &s, &min, &max))
+	if (!equality_of(clause, relid, params, &s, &var) || (slot = sift_agg_input_add_var(in, var)) < 0 || !column_span(in, slot, &s, &min, &max))
 		return false;
 	*out = (SiftAggRangeSet) {.range = MemoryContextAlloc(keep, (PERIODIC_MAX_WINDOWS + 2) * sizeof(SiftAggRange)),.periodic = true};
 	if (!windows_ranges(&s, slot, min, max, out))

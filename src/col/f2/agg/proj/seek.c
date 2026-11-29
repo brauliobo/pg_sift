@@ -69,7 +69,7 @@ key_vals(const SiftProjPred *p)
 }
 
 bool
-sift_v6_proj_seek_plan(const SiftProjPartSpec *pps, const SiftProjSpec *spec, const SiftProjPred *p, int n, SiftAggProjSeek *out)
+sift_agg_proj_seek_plan(const SiftProjPartSpec *pps, const SiftProjSpec *spec, const SiftProjPred *p, int n, SiftAggProjSeek *out)
 {
 	SiftKeyPred *kp = palloc(Max(n, 1) * sizeof(SiftKeyPred));
 	int			nkp = 0;

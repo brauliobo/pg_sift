@@ -1,6 +1,6 @@
 /*
  * agg/join/grace.h - the partitioned (Grace) hash join of Sift Aggregate: an inner, left, semi or anti equi-join whose build side does not fit in half of work_mem is not refused back to
- * PostgreSQL's row-at-a-time join but split into radix partitions (16..256, v6_spill.h) that go through BufFile temporary files and are joined one at a time within the budget.
+ * PostgreSQL's row-at-a-time join but split into radix partitions (16..256, agg/spill.h) that go through BufFile temporary files and are joined one at a time within the budget.
  *
  * The build side is read into a hash table of exact key bytes while it is under budget (work_mem / 2: the other half is the probe side's and the output's). At the first overflow the rows of every
  * partition but one go to their files and the table keeps that partition (the hybrid hash join: the probe rows of the resident partition are joined as they arrive, the others are written to the probe

@@ -48,7 +48,7 @@ push_datum(const SiftStarDim *d, int k, Oid typid, const SiftStarPush *push, uin
 {
 	if (d->shape.kcls[k] == SSC_INT)
 		return key_datum(typid, push->keys[i]);
-	if (sift_v6_type_native(typid))
+	if (sift_agg_type_native(typid))
 		return PointerGetDatum(cstring_to_text_with_len(d->arena + d->col[k][push->rows[i]], (int) d->len[k][push->rows[i]]));
 	return PointerGetDatum(d->arena + d->col[k][push->rows[i]]);
 }
@@ -98,7 +98,7 @@ pushable_type(const SiftStarDim *d, int k, Oid typid)
 {
 	if (d->shape.kcls[k] == SSC_INT)
 		return int_key_type(typid);
-	return d->shape.kcls[k] == SSC_STR && (sift_v6_type_native(typid) || get_typlen(typid) > 0);
+	return d->shape.kcls[k] == SSC_STR && (sift_agg_type_native(typid) || get_typlen(typid) > 0);
 }
 
 /* A dimension that holds no key joins no fact row: an integer key a range no value is in, which the zones of every granule rule out; any other an empty IN list */
@@ -111,7 +111,7 @@ empty_push(SiftStarPush push, bool is_int)
 }
 
 bool
-sift_v6_star_push_keys(const SiftAggXDim *xd, const SiftStarDim *d, int k, Relation index, uint32 in_max, ScanKey out, int *n)
+sift_agg_star_push_keys(const SiftAggXDim *xd, const SiftStarDim *d, int k, Relation index, uint32 in_max, ScanKey out, int *n)
 {
 	const AttrNumber att = (AttrNumber) xd->fatt[k];
 	const Oid	typid = xd->ftype[k];

@@ -30,7 +30,7 @@ probe_qual(Node *n, void *relid)
  * rows its quals do not say); 0: none, or the format does not say
  */
 double
-sift_v6_preagg_answered(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec)
+sift_agg_preagg_answered(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec)
 {
 	const SiftStoreOps *ops = sift_store_ops_for_oid(ix->indexoid, false);
 	Index		relid = rel->relid;

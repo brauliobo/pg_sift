@@ -118,7 +118,7 @@ settle_slabs(const SiftAggProjHost *h)
 }
 
 bool
-sift_v6_proj_ctx_open(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind kind)
+sift_agg_proj_ctx_open(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind kind)
 {
 	SiftProjDef *defs;
 	int			ndefs;
@@ -130,7 +130,7 @@ sift_v6_proj_ctx_open(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind 
 		return false;
 	c->cols = sift_proj_columns_of_store(h->rel, h->store);
 	defs = sift_proj_defs_load(h->rel, &c->cols, &ndefs);
-	c->base = sift_v6_host_base(h, c->plan, kind);
+	c->base = sift_agg_host_base(h, c->plan, kind);
 	if (c->base.n == 0)
 		return false;
 	c->nsrc = sources(c, defs, ndefs, kind, &c->src);
@@ -150,7 +150,7 @@ base_order_of(const SiftF2Store *store)
 }
 
 SiftAggProjChoice
-sift_v6_proj_ctx_choose(const SiftAggProjCtx *c, const SiftAggProjQuery *q)
+sift_agg_proj_ctx_choose(const SiftAggProjCtx *c, const SiftAggProjQuery *q)
 {
 	SiftAggProjCand *cand = palloc(c->nsrc * sizeof(SiftAggProjCand));
 	SiftProjSpec base_order = base_order_of(c->h->store);
@@ -160,11 +160,11 @@ sift_v6_proj_ctx_choose(const SiftAggProjCtx *c, const SiftAggProjQuery *q)
 		cand[i] = (SiftAggProjCand) {.ref = c->src[i].ref,.spec = &c->src[i].def->spec,.parts = &c->src[i].parts,.serve = c->src[i].serve};
 	in = (SiftAggProjInput) {.q = q,.cost = {seq_page_cost, random_page_cost, cpu_tuple_cost, cpu_operator_cost, cpu_index_tuple_cost},.base_order = base_order.nkeys > 0 ? &base_order : NULL,.base = c->base.part,.nbase = c->base.n,
 	.ncols = c->h->store->ncols,.ncand = c->nsrc,.cand = cand};
-	return sift_v6_proj_choose(&in, &c->cols);
+	return sift_agg_proj_choose(&in, &c->cols);
 }
 
 const SiftPartDesc *
-sift_v6_proj_part_of(const SiftAggProjSource *s, uint64 gen)
+sift_agg_proj_part_of(const SiftAggProjSource *s, uint64 gen)
 {
 	int			lo = 0,
 				hi = s->parts.nparts - 1;
@@ -191,7 +191,7 @@ gen_cmp(const void *a, const void *b)
 }
 
 uint64 *
-sift_v6_proj_served_gens(const SiftAggProjCtx *c, const SiftAggProjSource *s, int *n)
+sift_agg_proj_served_gens(const SiftAggProjCtx *c, const SiftAggProjSource *s, int *n)
 {
 	uint64	   *gens = palloc(Max(c->base.n, 1) * sizeof(uint64));
 
@@ -204,7 +204,7 @@ sift_v6_proj_served_gens(const SiftAggProjCtx *c, const SiftAggProjSource *s, in
 }
 
 SiftAggProjPred
-sift_v6_proj_query_pred(const SiftProjPred *p)
+sift_agg_proj_query_pred(const SiftProjPred *p)
 {
 	SiftAggProjPred q = {.leaf = p->leaf,.fn = SPF_COLUMN,.unit = SPU_NONE,.nvals = p->nvals,.cell = p};
 

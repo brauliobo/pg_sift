@@ -1,5 +1,5 @@
 /*
- * agg/bounds.c - the bounds the conjuncts of a WHERE clause put on the integer and date columns (v6_vexpr.h), for a source to leave the granules and parts they rule out unread.
+ * agg/bounds.c - the bounds the conjuncts of a WHERE clause put on the integer and date columns (agg/vexpr.h), for a source to leave the granules and parts they rule out unread.
  * A comparison of a column with a constant or a parameter, and `= ANY (constants)`, give a lowest and a highest value; the conjuncts a column has more of are kept as they are.
  */
 #include "postgres.h"
@@ -27,7 +27,7 @@ typedef struct BoundCtx
 
 /* The value this execution gives $n; false when the path is being made (no parameters) or the parameter is not of the type the plan was made for */
 bool
-sift_v6_param_value(ParamListInfo params, const Param *p, Datum *value, bool *isnull)
+sift_agg_param_value(ParamListInfo params, const Param *p, Datum *value, bool *isnull)
 {
 	ParamExternData workspace;
 	const ParamExternData *prm;
@@ -54,14 +54,14 @@ bind_param(Node *n, void *context)
 
 	if (n == NULL || !IsA(n, Param) || p->paramkind != PARAM_EXTERN)
 		return expression_tree_mutator(n, bind_param, context);
-	if (!sift_v6_param_value(context, p, &value, &isnull))
+	if (!sift_agg_param_value(context, p, &value, &isnull))
 		return copyObject(n);
 	get_typlenbyval(p->paramtype, &typlen, &byval);
 	return (Node *) makeConst(p->paramtype, p->paramtypmod, p->paramcollid, typlen, isnull ? (Datum) 0 : datumCopy(value, byval, typlen), isnull, byval);
 }
 
 void
-sift_v6_bind_params(SiftAggSpec *spec, ParamListInfo params)
+sift_agg_bind_params(SiftAggSpec *spec, ParamListInfo params)
 {
 	List	   *pgexpr = NIL;
 
@@ -108,7 +108,7 @@ bound_operand(const BoundCtx *c, const Node *e, Oid vartype, int64 *v)
 		isnull = ((const Const *) e)->constisnull;
 		t = ((const Const *) e)->consttype;
 	}
-	else if (IsA(e, Param) && sift_v6_param_value(c->params, (const Param *) e, &d, &isnull))
+	else if (IsA(e, Param) && sift_agg_param_value(c->params, (const Param *) e, &d, &isnull))
 		t = ((const Param *) e)->paramtype;
 	else
 		return false;
@@ -124,7 +124,7 @@ bound_add(BoundCtx *c, const Var *var, bool has_lo, int64 lo, bool has_hi, int64
 	int			slot;
 
 	if (*c->n == SIFT_AGG_MAX_BOUNDS || var->varno != c->relid || var->varlevelsup != 0 || var->varattno <= 0 || !bound_type(var->vartype) ||
-		(slot = sift_v6_input_add_var(c->in, var)) < 0 || c->in->col[slot].scale != 0)
+		(slot = sift_agg_input_add_var(c->in, var)) < 0 || c->in->col[slot].scale != 0)
 		return false;
 	c->bound[(*c->n)++] = (SiftAggBound) {.slot = slot,.has_lo = has_lo,.lo = lo,.has_hi = has_hi,.hi = hi};
 	return true;
@@ -141,7 +141,7 @@ bound_of_op(BoundCtx *c, const OpExpr *op)
 	int64		v;
 	int			cmp;
 
-	if (list_length(op->args) != 2 || name == NULL || !sift_v6_cmp_op_of(name, &cmp) || !IsA(var, Var) || !bound_type(var->vartype) ||
+	if (list_length(op->args) != 2 || name == NULL || !sift_agg_cmp_op_of(name, &cmp) || !IsA(var, Var) || !bound_type(var->vartype) ||
 		get_func_namespace(get_opcode(op->opno)) != PG_CATALOG_NAMESPACE || !bound_operand(c, swapped ? l : r, var->vartype, &v))
 		return;
 	if (swapped)
@@ -163,7 +163,7 @@ bound_of_any(BoundCtx *c, const ScalarArrayOpExpr *sa)
 	int			n;
 
 	if (!sa->useOr || name == NULL || strcmp(name, "=") != 0 || !IsA(var, Var) || !bound_type(var->vartype) ||
-		!sift_v6_array_ints(CurrentMemoryContext, lsecond(sa->args), var->vartype, c->params, &vals, &n) || n == 0)
+		!sift_agg_array_ints(CurrentMemoryContext, lsecond(sa->args), var->vartype, c->params, &vals, &n) || n == 0)
 		return;
 	bound_add(c, var, true, vals[0], true, vals[n - 1]);
 }
@@ -180,7 +180,7 @@ bounds_of(BoundCtx *c, const Node *clause)
 }
 
 void
-sift_v6_bounds_of(const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, int *n, SiftAggBound *bound)
+sift_agg_bounds_of(const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, int *n, SiftAggBound *bound)
 {
 	BoundCtx	c = {.relid = relid,.params = params,.in = in,.n = n,.bound = bound};
 
@@ -191,7 +191,7 @@ sift_v6_bounds_of(const Node *clause, Index relid, ParamListInfo params, SiftAgg
 
 /* no value lies in every bound the range puts on one of its columns */
 static bool
-v6_range_empty(const SiftAggRange *r)
+agg_range_empty(const SiftAggRange *r)
 {
 	for (int i = 0; i < r->nbounds; i++)
 		for (int j = 0; j < r->nbounds; j++)
@@ -205,7 +205,7 @@ range_add(SiftAggRangeSet *out, const SiftAggRange *r)
 {
 	if (r->nbounds == 0 || out->nranges == SIFT_AGG_MAX_RANGES)
 		return false;
-	if (!v6_range_empty(r))
+	if (!agg_range_empty(r))
 		out->range[out->nranges++] = *r;
 	return true;
 }
@@ -221,7 +221,7 @@ ranges_of_any(BoundCtx *c, const ScalarArrayOpExpr *sa, SiftAggRangeSet *out)
 	SiftAggRange r = {0};
 
 	if (!sa->useOr || name == NULL || strcmp(name, "=") != 0 || !IsA(var, Var) || !bound_type(var->vartype) ||
-		!sift_v6_array_ints(CurrentMemoryContext, lsecond(sa->args), var->vartype, c->params, &vals, &n))
+		!sift_agg_array_ints(CurrentMemoryContext, lsecond(sa->args), var->vartype, c->params, &vals, &n))
 		return false;
 	if (out->nranges + n > SIFT_AGG_MAX_RANGES)
 	{
@@ -299,21 +299,21 @@ range_set_of(MemoryContext keep, const Node *clause, bool null_test, Index relid
 }
 
 bool
-sift_v6_or_ranges_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggRangeSet *out)
+sift_agg_or_ranges_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggRangeSet *out)
 {
 	return range_set_of(keep, clause, false, relid, params, in, out);
 }
 
 bool
-sift_v6_null_range_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggRangeSet *out)
+sift_agg_null_range_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggRangeSet *out)
 {
 	return range_set_of(keep, clause, true, relid, params, in, out);
 }
 
 bool
-sift_v6_ranges_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggRangeSet *out)
+sift_agg_ranges_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggRangeSet *out)
 {
 	if (IsA(clause, RestrictInfo))
 		clause = (const Node *) ((const RestrictInfo *) clause)->clause;
-	return sift_v6_or_ranges_of(keep, clause, relid, params, in, out) || sift_v6_periodic_ranges(keep, clause, relid, params, in, out);
+	return sift_agg_or_ranges_of(keep, clause, relid, params, in, out) || sift_agg_periodic_ranges(keep, clause, relid, params, in, out);
 }

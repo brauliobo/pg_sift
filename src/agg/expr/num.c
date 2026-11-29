@@ -676,7 +676,7 @@ sift_vn_case_to_filter(Node *expr)
 Node *
 sift_vn_rewrite_aggs(Node *expr)
 {
-	return sift_v6_collapse_offset_sums(sift_vn_case_to_filter(expr));
+	return sift_agg_collapse_offset_sums(sift_vn_case_to_filter(expr));
 }
 
 /* an output as the scan computes it; a sorted one stays the expression of its pathkey, which the Sort above finds by equal() */

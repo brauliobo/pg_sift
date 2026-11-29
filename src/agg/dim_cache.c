@@ -159,7 +159,7 @@ dimcache_evict_all(void)
 		;
 }
 
-static const SiftCacheKind dimcache_kind = {"agg_v6_dimensions", dimcache_oldest, dimcache_evict_one, dimcache_evict_all};
+static const SiftCacheKind dimcache_kind = {"agg_dimensions", dimcache_oldest, dimcache_evict_one, dimcache_evict_all};
 
 static void
 pin_release(void *arg)
@@ -363,7 +363,7 @@ sift_dimcache_find(SiftDimTry *t, uint64 budget, SiftStarDim *out)
 MemoryContext
 sift_dimcache_read_cx(SiftDimTry *t)
 {
-	t->rcx = sift_cache_create_context_in(t->mcx, "sift cache v6 dimension");
+	t->rcx = sift_cache_create_context_in(t->mcx, "sift cache dimension");
 	return t->rcx;
 }
 
@@ -386,7 +386,7 @@ sift_dimcache_keep(SiftDimTry *t, const SiftStarDim *dim)
 		return false;
 	if (cache_cx == NULL)
 	{
-		cache_cx = sift_cache_create_context("sift cache v6 dimensions");
+		cache_cx = sift_cache_create_context("sift cache dimensions");
 		sift_cache_register(&dimcache_kind);
 		CacheRegisterSyscacheCallback(RELOID, dimcache_inval, (Datum) 0);
 	}

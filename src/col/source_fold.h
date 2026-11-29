@@ -40,7 +40,7 @@ struct SiftAggBq;
 typedef SiftAggSource *(*SiftSrcOpen) (void *arg, const SiftAggInput *in, const SiftAggVexpr *quals, const struct SiftAggBq *texts);
 
 extern SiftSrcFold *sift_srcfold_new(const SiftSrcFoldArgs *a, MemoryContext cx);
-/* Opens the source, folds every batch of it and closes it, unless no fact row joins (sift_v6_star_joins_none); the fold can run again (a morsel of a parallel scan) */
+/* Opens the source, folds every batch of it and closes it, unless no fact row joins (sift_agg_star_joins_none); the fold can run again (a morsel of a parallel scan) */
 extern void sift_srcfold_run(SiftSrcFold *f, SiftSrcOpen open, void *open_arg);
 /* The group the emit of a parallel morsel folds its batches into: an argument only aggregates with a FILTER take is derived for the rows those FILTERs keep, as when the fold folds into its group */
 extern void sift_srcfold_set_into(SiftSrcFold *f, struct SiftAggGroup *into);

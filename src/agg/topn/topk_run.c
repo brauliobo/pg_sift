@@ -33,7 +33,7 @@ struct SiftAggTopKRun
 };
 
 SiftAggTopKRun *
-sift_v6_topk_run_new(MemoryContext cx, const SiftAggSpec *spec, TupleDesc desc)
+sift_agg_topk_run_new(MemoryContext cx, const SiftAggSpec *spec, TupleDesc desc)
 {
 	SiftAggTopKRun *r = MemoryContextAllocZero(cx, sizeof(SiftAggTopKRun));
 	const int	n = desc->natts;
@@ -41,7 +41,7 @@ sift_v6_topk_run_new(MemoryContext cx, const SiftAggSpec *spec, TupleDesc desc)
 	r->spec = spec;
 	r->desc = desc;
 	/* MEM[MEM-AGG-25]: agg transient contexts of this file (sift_mem_allocset_create, 256KB max blocks; was the default allocator with up to 8MB blocks) */
-	r->tmp = sift_mem_allocset_create(cx, "sift agg v6 top k");
+	r->tmp = sift_mem_allocset_create(cx, "sift agg top k");
 	r->count_agg = -1;
 	if (spec->ntopk > 0 && spec->topk_item[0].pos >= spec->nkeys && (spec->topk_item[0].sortop == Int8LessOperator || spec->topk_item[0].sortop == INT8_GT_OPERATOR) &&
 		(spec->agg[spec->topk_item[0].pos - spec->nkeys].kind == SAGG_COUNT_STAR || spec->agg[spec->topk_item[0].pos - spec->nkeys].kind == SAGG_COUNT))
@@ -56,7 +56,7 @@ sift_v6_topk_run_new(MemoryContext cx, const SiftAggSpec *spec, TupleDesc desc)
 }
 
 bool
-sift_v6_topk_run_worst(const SiftAggTopKRun *r, int item, Datum *value, bool *isnull)
+sift_agg_topk_run_worst(const SiftAggTopKRun *r, int item, Datum *value, bool *isnull)
 {
 	return sift_gtopk_worst(r->heap, item, value, isnull);
 }
@@ -80,9 +80,9 @@ static void
 cand_keys(const Cand *c, uint32 want)
 {
 	if (c->cslot != NULL)
-		v6g_compact_key_datums(c->g, c->set, c->cslot, c->values, c->isnull, want);
+		group_compact_key_datums(c->g, c->set, c->cslot, c->values, c->isnull, want);
 	else
-		v6g_key_datums(c->g, c->set, &c->set->ht, c->slot, c->values, c->isnull, want);
+		group_key_datums(c->g, c->set, &c->set->ht, c->slot, c->values, c->isnull, want);
 }
 
 static Datum
@@ -102,9 +102,9 @@ cand_lazy(void *ctx, int item, bool *isnull)
 		return c->values[pos];
 	}
 	if (j >= 64)
-		return v6g_agg_datum(c->g, &spec->agg[j], &c->acc[j], c->set->mask, isnull);
+		return group_agg_datum(c->g, &spec->agg[j], &c->acc[j], c->set->mask, isnull);
 	if (!((c->aggs_done >> j) & 1))
-		c->values[pos] = v6g_agg_datum(c->g, &spec->agg[j], &c->acc[j], c->set->mask, &c->isnull[pos]);
+		c->values[pos] = group_agg_datum(c->g, &spec->agg[j], &c->acc[j], c->set->mask, &c->isnull[pos]);
 	c->aggs_done |= UINT64CONST(1) << j;
 	*isnull = c->isnull[pos];
 	return c->values[pos];
@@ -119,7 +119,7 @@ cand_whole_tuple(const Cand *c)
 	cand_keys(c, ~c->keys_done);
 	for (int j = 0; j < spec->naggs; j++)
 		if (j >= 64 || !((c->aggs_done >> j) & 1))
-			c->values[spec->nkeys + j] = v6g_agg_datum(c->g, &spec->agg[j], &c->acc[j], c->set->mask, &c->isnull[spec->nkeys + j]);
+			c->values[spec->nkeys + j] = group_agg_datum(c->g, &spec->agg[j], &c->acc[j], c->set->mask, &c->isnull[spec->nkeys + j]);
 }
 
 /* A group is done with: its temporary Datums go with the context every 64 groups, or when it holds 64 kB */
@@ -182,7 +182,7 @@ offer_whole(SiftAggTopKRun *r, Datum *values, bool *isnull, ExprState *qual, Exp
 }
 
 void
-sift_v6_topk_run_stream(SiftAggTopKRun *r, bool (*next) (void *arg, Datum *values, bool *isnull), void *arg, ExprState *qual, ExprContext *ec, TupleTableSlot *slot)
+sift_agg_topk_run_stream(SiftAggTopKRun *r, bool (*next) (void *arg, Datum *values, bool *isnull), void *arg, ExprState *qual, ExprContext *ec, TupleTableSlot *slot)
 {
 	MemoryContext old = MemoryContextSwitchTo(r->tmp);
 
@@ -277,18 +277,18 @@ offer_compact(void *arg, const uint64 *s)
 	CompactOffer *o = arg;
 
 	CHECK_FOR_INTERRUPTS();
-	if (o->bar.set && count_loses_n(o->r, &o->bar, (int64) v6g_compact_count(o->set, s)))
+	if (o->bar.set && count_loses_n(o->r, &o->bar, (int64) group_compact_count(o->set, s)))
 	{
 		o->r->refused++;
 		return;
 	}
-	v6g_compact_acc(o->g, o->set, s, o->acc);
+	group_compact_acc(o->g, o->set, s, o->acc);
 	offer_group(o->r, o->g, o->set, NULL, s, o->acc, &o->bar, o->qual, o->ec, o->slot);
 }
 
 /* The state blocks of a run of groups are fetched together before the first is read: the slots stream in table order, their blocks are where the groups were made; the heap is not finished, so the groups of another state can follow */
 void
-sift_v6_topk_run_offer_groups(SiftAggTopKRun *r, SiftAggGroup *g, ExprState *qual, ExprContext *ec, TupleTableSlot *slot)
+sift_agg_topk_run_offer_groups(SiftAggTopKRun *r, SiftAggGroup *g, ExprState *qual, ExprContext *ec, TupleTableSlot *slot)
 {
 	const AggSet *set = &g->set[0];
 	const SiftSaltedHT *ht = &set->ht;
@@ -298,7 +298,7 @@ sift_v6_topk_run_offer_groups(SiftAggTopKRun *r, SiftAggGroup *g, ExprState *qua
 	count_bar(r, &bar);
 	if (g->spilled || g->frozen || set->nk == 0)
 	{
-		while (sift_v6_group_next(g, r->values, r->isnull))
+		while (sift_agg_group_next(g, r->values, r->isnull))
 		{
 			CHECK_FOR_INTERRUPTS();
 			offer_whole(r, r->values, r->isnull, qual, ec, slot);
@@ -312,7 +312,7 @@ sift_v6_topk_run_offer_groups(SiftAggTopKRun *r, SiftAggGroup *g, ExprState *qua
 	{
 		CompactOffer o = {.r = r,.g = g,.set = set,.qual = qual,.ec = ec,.slot = slot,.acc = MemoryContextAlloc(g->cx, Max(g->spec->naggs, 1) * sizeof(AggAcc)),.bar = bar};
 
-		v6g_compact_each(set, offer_compact, &o);
+		group_compact_each(set, offer_compact, &o);
 		pfree(o.acc);
 		MemoryContextReset(r->tmp);
 		MemoryContextSwitchTo(old);
@@ -337,14 +337,14 @@ sift_v6_topk_run_offer_groups(SiftAggTopKRun *r, SiftAggGroup *g, ExprState *qua
 }
 
 void
-sift_v6_topk_run_groups(SiftAggTopKRun *r, SiftAggGroup *g, ExprState *qual, ExprContext *ec, TupleTableSlot *slot)
+sift_agg_topk_run_groups(SiftAggTopKRun *r, SiftAggGroup *g, ExprState *qual, ExprContext *ec, TupleTableSlot *slot)
 {
-	sift_v6_topk_run_offer_groups(r, g, qual, ec, slot);
+	sift_agg_topk_run_offer_groups(r, g, qual, ec, slot);
 	sift_gtopk_finish(r->heap);
 }
 
 bool
-sift_v6_topk_run_next(SiftAggTopKRun *r, Datum *values, bool *isnull)
+sift_agg_topk_run_next(SiftAggTopKRun *r, Datum *values, bool *isnull)
 {
 	const Datum *v;
 	const bool *n;
@@ -357,7 +357,7 @@ sift_v6_topk_run_next(SiftAggTopKRun *r, Datum *values, bool *isnull)
 }
 
 bool
-sift_v6_topk_run_wants(SiftAggTopKRun *r, SiftTopKValue value, void *ctx)
+sift_agg_topk_run_wants(SiftAggTopKRun *r, SiftTopKValue value, void *ctx)
 {
 	const bool	wants = sift_gtopk_wants(r->heap, value, ctx);
 
@@ -366,25 +366,25 @@ sift_v6_topk_run_wants(SiftAggTopKRun *r, SiftTopKValue value, void *ctx)
 }
 
 void
-sift_v6_topk_run_put(SiftAggTopKRun *r, const Datum *values, const bool *isnull)
+sift_agg_topk_run_put(SiftAggTopKRun *r, const Datum *values, const bool *isnull)
 {
 	heap_put(r, values, isnull);
 }
 
 uint64
-sift_v6_topk_run_dropped(const SiftAggTopKRun *r)
+sift_agg_topk_run_dropped(const SiftAggTopKRun *r)
 {
 	return r->refused + r->put - sift_gtopk_count(r->heap);
 }
 
 void
-sift_v6_topk_run_finish(SiftAggTopKRun *r)
+sift_agg_topk_run_finish(SiftAggTopKRun *r)
 {
 	sift_gtopk_finish(r->heap);
 }
 
 void
-sift_v6_topk_run_end(SiftAggTopKRun *r)
+sift_agg_topk_run_end(SiftAggTopKRun *r)
 {
 	sift_gtopk_end(r->heap);
 }

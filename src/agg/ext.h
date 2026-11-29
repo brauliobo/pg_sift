@@ -1,7 +1,7 @@
 /*
  * agg/ext.h - what the aggregate scan of Sift Aggregate reads beyond the columns of one table: the small relations of a star join (up to SIFT_STAR_MAX_DIMS dimensions, each an inner or left
  * equi join of the fact table, read whole from the plan of the dimension into the tables of agg/star/star.h) and the array an unnest of the index takes apart (the elements of the array
- * column's leaves, without the rows being built). The planner makes a SiftAggExt, plan.c stores it with the spec (v6_spec_pack.c), and exec.c hands it to the scan.
+ * column's leaves, without the rows being built). The planner makes a SiftAggExt, plan.c stores it with the spec (agg/spec_pack.c), and exec.c hands it to the scan.
  */
 #ifndef SIFT_AGG_EXT_H
 #define SIFT_AGG_EXT_H
@@ -21,7 +21,7 @@
 
 /* the column is the flag of a test (the virtual attribute SIFT_AGG_XFLAG_VATT + the test a FILTER reads it by), no column of the table */
 static inline bool
-sift_v6_col_is_flag(const SiftAggCol *c)
+sift_agg_col_is_flag(const SiftAggCol *c)
 {
 	return c->src == SAGG_SRC_ATTR && c->derive == 0 && c->jleaf == 0 && c->attno >= SIFT_AGG_XFLAG_VATT && c->attno < SIFT_AGG_XFLAG_VATT + SIFT_AGG_XTESTS;
 }
@@ -88,7 +88,7 @@ typedef enum SiftAggElemFn
 
 /* the function has no lateral relation of its own: only tests read its elements, and a row the leaves cannot hold is decided by the call of its test */
 static inline bool
-sift_v6_elem_fn_tests_only(SiftAggElemFn fn)
+sift_agg_elem_fn_tests_only(SiftAggElemFn fn)
 {
 	return fn == SAGG_E_PATH || fn == SAGG_E_ELEMS_INT;
 }
@@ -148,7 +148,7 @@ typedef struct SiftAggXCmp
 
 /*
  * A test of the elements of the array of a row, a boolean of the row: for each of its parts some element passes the quals of the part (test_quals[i]: the parts, each a list of quals over the
- * element columns, v6_unnest_jsonb.h) and the comparisons with the columns of the row.
+ * element columns, agg/unnest/jsonb.h) and the comparisons with the columns of the row.
  * A row whose document the leaves cannot hold is decided from the heap. need: the rows the statement keeps (0 all: a FILTER reads the flag as the virtual attribute SIFT_AGG_XFLAG_VATT + the test;
  * 1 those where it is true; 2 those where it is false). nullable: a jsonpath is NULL for a row with no document, an EXISTS is false; doc_leaf: the presence leaf of the document whose key the array
  * of a jsonpath is, which says the rows with no document (a document without the key has no array either; -1: a NULL array is a NULL document). joined: the conditions of the join read
@@ -159,7 +159,7 @@ typedef struct SiftAggXTest
 	int			need;
 	bool		nullable;
 	bool		joined;
-	int			stream;			/* the array whose elements the test reads (sift_v6_ext_stream) */
+	int			stream;			/* the array whose elements the test reads (sift_agg_ext_stream) */
 	int			doc_leaf;
 	int			ncmps;
 	SiftAggXCmp	cmp[SIFT_AGG_XCMPS];
@@ -175,7 +175,7 @@ typedef struct SiftAggExt
 	List	   *kexpr;			/* the probing sides of the keys that are expressions (lower(i.category), o.k + i.n - 3), over the virtual attributes 1.. of rcol like resid: PostgreSQL's evaluator gives their vectors before the dimension is probed */
 	List	   *jexpr;			/* the keys and arguments of the joined rows (coalesce(m.tag, '-'), s.kind || o.source), over the same attributes: PostgreSQL's evaluator gives their vectors after the
 								 * last dimension, the columns of SIFT_AGG_JOINED_DIM */
-	List	   *resid;			/* the conditions of the join that no key says (an inequality, a WHERE over the columns of a left join), over the virtual attributes 1.. of rcol (v6_join_lookup.h); a pair that fails one leaves the join */
+	List	   *resid;			/* the conditions of the join that no key says (an inequality, a WHERE over the columns of a left join), over the virtual attributes 1.. of rcol (agg/join/lookup.h); a pair that fails one leaves the join */
 	List	   *on[SIFT_STAR_MAX_DIMS];	/* the conditions of the ON clause of dimension d that no key says, over the same virtual attributes: a pair that fails one is no match (a fact row of a left or full join is kept without the dimension row, a row of a right or full join's dimension stays unmatched) */
 	int			nrcol;
 	SiftAggCol	rcol[SIFT_AGG_RESID_COLS];
@@ -186,7 +186,7 @@ typedef struct SiftAggExt
 	SiftAggXElem streams[SIFT_AGG_XSTREAMS - 1];
 	List	   *where;			/* unnest: the quals of the fact table over INDEX_VAR attributes, which the scan evaluates on its batches (it has no index keys) */
 	List	   *elem_where;		/* unnest: the quals of the element in the order the executor of the statement runs them (agg/unnest/test.h): a comparison the scan decides, over the virtual attributes of its
-								 * columns (v6_unnest_jsonb.h), or a clause PostgreSQL evaluates as (the clause over the inputs of SIFT_AGG_PGX_RELID, the slot and type of each input) */
+								 * columns (agg/unnest/jsonb.h), or a clause PostgreSQL evaluates as (the clause over the inputs of SIFT_AGG_PGX_RELID, the slot and type of each input) */
 	int			ntests;			/* tests of the row's elements: the scan gives each row once, with a flag for each test (the attribute SIFT_AGG_XFLAG_VATT + i of a FILTER) */
 	SiftAggXTest test[SIFT_AGG_XTESTS];
 	List	   *test_quals;		/* of each test: its parts over the element columns, the expression a row the leaves cannot hold is decided by (a jsonpath; NIL for an EXISTS, decided by the function),
@@ -200,18 +200,18 @@ typedef struct SiftAggExt
 	List	   *late_where;		/* unnest: the quals of the element as the statement has them, over the member, when elem_where reads a late column (agg/unnest/late.h); NIL otherwise */
 } SiftAggExt;
 
-extern SiftAggExt *sift_v6_ext_new(void);
+extern SiftAggExt *sift_agg_ext_new(void);
 
 /* The rows of the scan go through the pipe (agg/pipe.h): to the dimensions of a star join, or to the values of a series */
 static inline bool
-sift_v6_ext_piped(const SiftAggExt *x)
+sift_agg_ext_piped(const SiftAggExt *x)
 {
 	return x != NULL && (x->ndims > 0 || x->series.lo > 0);
 }
 
 /* Every test that reads stream s is one the conditions of the join read (SiftAggXTest.joined), and some test reads it */
 static inline bool
-sift_v6_stream_joined(const SiftAggExt *x, int s)
+sift_agg_stream_joined(const SiftAggExt *x, int s)
 {
 	bool		any = false;
 
@@ -227,35 +227,35 @@ sift_v6_stream_joined(const SiftAggExt *x, int s)
 
 /* The array s of the elements the scan reads, with the names of its recordset columns and, when it is no column of the table itself, its expression (NULL: the column of attno) */
 static inline const SiftAggXElem *
-sift_v6_ext_stream(const SiftAggExt *x, int s)
+sift_agg_ext_stream(const SiftAggExt *x, int s)
 {
 	return s == 0 ? &x->elem : &x->streams[s - 1];
 }
 
 static inline const List *
-sift_v6_ext_stream_names(const SiftAggExt *x, int s)
+sift_agg_ext_stream_names(const SiftAggExt *x, int s)
 {
 	return s == 0 ? x->elem_names : list_nth(x->stream_names, s - 1);
 }
 
 static inline const Expr *
-sift_v6_ext_stream_array(const SiftAggExt *x, int s)
+sift_agg_ext_stream_array(const SiftAggExt *x, int s)
 {
 	return s == 0 ? (x->elem_array != NIL ? linitial(x->elem_array) : NULL) : list_nth(x->stream_arrays, s - 1);
 }
 /* The column the probing side has key k of dimension d in: what the scan or the unnest maps to a slot of its pipe */
-extern SiftAggCol sift_v6_xdim_key_col(const SiftAggXDim *xd, int k);
+extern SiftAggCol sift_agg_xdim_key_col(const SiftAggXDim *xd, int k);
 
 /* the key is a column of the fact side (otherwise an expression the pipe evaluates) */
 static inline bool
-sift_v6_xdim_key_is_col(const SiftAggXDim *xd, int k)
+sift_agg_xdim_key_is_col(const SiftAggXDim *xd, int k)
 {
 	return xd->kx[k] == 0;
 }
 /* The Ext of a spec as a list: [ints, where, elem_where, elem_names, heap_where, resid, kexpr]; NIL for none */
-extern List *sift_v6_ext_pack(const SiftAggExt *x);
-extern SiftAggExt *sift_v6_ext_unpack(const List *l);
+extern List *sift_agg_ext_pack(const SiftAggExt *x);
+extern SiftAggExt *sift_agg_ext_unpack(const List *l);
 /* The positions of the key and payload columns of every dimension in the output of its plan (custom_plans of the node), from the attributes the planner chose */
-extern void sift_v6_ext_resolve(SiftAggExt *x, const List *custom_plans);
+extern void sift_agg_ext_resolve(SiftAggExt *x, const List *custom_plans);
 
 #endif							/* SIFT_AGG_EXT_H */

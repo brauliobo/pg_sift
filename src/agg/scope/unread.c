@@ -154,9 +154,9 @@ scans_scope(const Placed *pl, const Plan *p)
 		return false;
 	if (rti > 0 && list_member_oid(pl->rels, rt_fetch(rti, pl->ps->rtable)->relid))
 		return true;
-	if (IsA(p, CustomScan) && sift_has_v6_spec((const CustomScan *) p))
+	if (IsA(p, CustomScan) && sift_has_agg_spec((const CustomScan *) p))
 	{
-		const SiftAggSpec *spec = sift_v6_spec_unpack(((const CustomScan *) p)->custom_private, NULL);
+		const SiftAggSpec *spec = sift_agg_spec_unpack(((const CustomScan *) p)->custom_private, NULL);
 
 		if (list_member_oid(pl->rels, spec->is_table ? spec->relid : IndexGetRelation(spec->relid, false)))
 			return true;
@@ -255,7 +255,7 @@ placed_reason(const Placed *pl)
 }
 
 const char *
-sift_v6_scope_placed(const PlannedStmt *ps)
+sift_agg_scope_placed(const PlannedStmt *ps)
 {
 	const Oid	col_am = sift_catalog()->col_am;
 	Placed		pl = {.ps = ps};
@@ -316,13 +316,13 @@ unread_reason(const PlannedStmt *ps, Oid heap, Oid index)
 }
 
 bool
-sift_v6_scope_planned(const PlannedStmt *ps)
+sift_agg_scope_planned(const PlannedStmt *ps)
 {
 	return stmt_has(ps, sift_is_scope_scan);
 }
 
 const char *
-sift_v6_scope_unread(const PlannedStmt *ps)
+sift_agg_scope_unread(const PlannedStmt *ps)
 {
 	const Oid	col_am = sift_catalog()->col_am;
 

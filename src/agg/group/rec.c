@@ -1,8 +1,8 @@
 /*
- * agg/group/rec.c - the groups of Sift Aggregate that come as records, a key and the states of its aggregates (sift_v6_group_fold_rec). A record goes into the group table, which finds the group of its
- * key and merges the states. The records of a parallel run have no two of one key, so they need no table: sift_v6_group_bulk_begin keeps them as they come, and when the groups are read they are
+ * agg/group/rec.c - the groups of Sift Aggregate that come as records, a key and the states of its aggregates (sift_agg_group_fold_rec). A record goes into the group table, which finds the group of its
+ * key and merges the states. The records of a parallel run have no two of one key, so they need no table: sift_agg_group_bulk_begin keeps them as they come, and when the groups are read they are
  * the groups, at the price of the pass that reads them (a table of them costs a probe and a state block for each, and a second pass over the table to read them out). A group table that has groups
- * of its own by then takes them in (v6g_bulk_settle).
+ * of its own by then takes them in (group_bulk_settle).
  */
 #include "postgres.h"
 
@@ -13,7 +13,7 @@
 
 typedef struct AggBulk
 {
-	bool		open;			/* sift_v6_group_fold_rec adds to it */
+	bool		open;			/* sift_agg_group_fold_rec adds to it */
 	uint64		n;
 	uint64		cap;
 	uint64		at;				/* the next record to read */
@@ -28,10 +28,10 @@ acc_of_in(const SiftAggCall *a, const SiftAggAccIn *in)
 	AggAcc		acc = {.n = in->n,.v0 = in->v0,.v1 = in->v1};
 	double		sum;
 
-	if (v6g_acc_op(a) != AGGA_SUM_F64)
+	if (group_acc_op(a) != AGGA_SUM_F64)
 		return acc;
 	memcpy(&sum, &in->v0, sizeof(sum));
-	return v6fsum_of_double(sum, in->n);
+	return fsum_of_double(sum, in->n);
 }
 
 /* ---- the group table ---- */
@@ -45,7 +45,7 @@ rec_state(SiftAggGroup *g, const int64 *key, const SiftAggStrIn *str, uint64 key
 
 	if (set->nk == 0)
 		return (uint8 *) set->plain;
-	v6g_table_only(g, set);
+	group_table_only(g, set);
 	sift_ht_reserve(&set->ht, 1);
 	if (set->packed)
 	{
@@ -68,7 +68,7 @@ rec_state(SiftAggGroup *g, const int64 *key, const SiftAggStrIn *str, uint64 key
 				const SiftAggStrIn *s = str != NULL ? &str[set->kidx[i]] : NULL;
 
 				if (s != NULL && s->p != NULL)
-					v6g_append_key_str(g, s->p, s->len);
+					group_append_key_str(g, s->p, s->len);
 				else
 					appendBinaryStringInfo(&g->kbuf, (const char *) &key[set->kidx[i]], sizeof(int64));
 			}
@@ -96,7 +96,7 @@ bulk_bytes(const SiftAggSpec *spec, uint64 n)
 }
 
 bool
-sift_v6_group_bulk_begin(SiftAggGroup *g, uint64 records)
+sift_agg_group_bulk_begin(SiftAggGroup *g, uint64 records)
 {
 	const SiftAggSpec *spec = g->spec;
 	AggBulk	   *b;
@@ -106,7 +106,7 @@ sift_v6_group_bulk_begin(SiftAggGroup *g, uint64 records)
 		g->gen != NULL || g->slab != NULL || bulk_bytes(spec, records) > Min(g->budget, MaxAllocSize))
 		return false;
 	for (int k = 0; k < spec->nkeys; k++)
-		if (sift_v6_class(spec->key[k].typid) != SAGG_C_I32 && sift_v6_class(spec->key[k].typid) != SAGG_C_I64)
+		if (sift_agg_class(spec->key[k].typid) != SAGG_C_I32 && sift_agg_class(spec->key[k].typid) != SAGG_C_I64)
 			return false;
 	old = MemoryContextSwitchTo(g->cx);
 	g->bulk = b = palloc0(sizeof(AggBulk));
@@ -121,7 +121,7 @@ sift_v6_group_bulk_begin(SiftAggGroup *g, uint64 records)
 }
 
 void
-sift_v6_group_bulk_end(SiftAggGroup *g)
+sift_agg_group_bulk_end(SiftAggGroup *g)
 {
 	if (g->bulk != NULL)
 		g->bulk->open = false;
@@ -142,18 +142,18 @@ bulk_put(SiftAggGroup *g, const int64 *key, uint64 key_nulls, const SiftAggAccIn
 		const AggAcc in = acc_of_in(&spec->agg[j], &acc[j]);
 
 		d[j] = (AggAcc) {0};
-		v6g_merge_acc(g, &spec->agg[j], &d[j], &in);
+		group_merge_acc(g, &spec->agg[j], &d[j], &in);
 	}
 }
 
 uint64
-v6g_bulk_bytes(const SiftAggGroup *g)
+group_bulk_bytes(const SiftAggGroup *g)
 {
 	return g->bulk == NULL ? 0 : bulk_bytes(g->spec, g->bulk->cap);
 }
 
 void
-v6g_bulk_free(SiftAggGroup *g)
+group_bulk_free(SiftAggGroup *g)
 {
 	if (g->bulk == NULL)
 		return;
@@ -177,15 +177,15 @@ bulk_flush(SiftAggGroup *g)
 		uint8	   *state = rec_state(g, b->key + r * spec->nkeys, NULL, b->nulls[r]);
 
 		for (int j = 0; j < spec->naggs; j++)
-			v6g_merge_acc(g, &spec->agg[j], (AggAcc *) (state + g->off[j]), &b->acc[r * spec->naggs + j]);
-		v6g_spill_if_over(g);
+			group_merge_acc(g, &spec->agg[j], (AggAcc *) (state + g->off[j]), &b->acc[r * spec->naggs + j]);
+		group_spill_if_over(g);
 	}
 	MemoryContextSwitchTo(old);
-	v6g_bulk_free(g);
+	group_bulk_free(g);
 }
 
 void
-v6g_bulk_settle(SiftAggGroup *g)
+group_bulk_settle(SiftAggGroup *g)
 {
 	const AggSet *set = &g->set[0];
 
@@ -194,7 +194,7 @@ v6g_bulk_settle(SiftAggGroup *g)
 }
 
 bool
-v6g_bulk_next(SiftAggGroup *g, Datum *values, bool *isnull)
+group_bulk_next(SiftAggGroup *g, Datum *values, bool *isnull)
 {
 	AggBulk	   *b = g->bulk;
 	const SiftAggSpec *spec = g->spec;
@@ -213,17 +213,17 @@ v6g_bulk_next(SiftAggGroup *g, Datum *values, bool *isnull)
 		const int	k = set->kidx[i];
 
 		isnull[k] = (nulls >> i) & 1;
-		values[k] = isnull[k] ? (Datum) 0 : v6g_int_datum(spec->key[k].typid, key[k]);
+		values[k] = isnull[k] ? (Datum) 0 : group_int_datum(spec->key[k].typid, key[k]);
 	}
 	for (int j = 0; j < spec->naggs; j++)
-		values[spec->nkeys + j] = v6g_agg_datum(g, &spec->agg[j], &acc[j], set->mask, &isnull[spec->nkeys + j]);
+		values[spec->nkeys + j] = group_agg_datum(g, &spec->agg[j], &acc[j], set->mask, &isnull[spec->nkeys + j]);
 	return true;
 }
 
 /* ---- the records ---- */
 
 void
-sift_v6_group_fold_rec(SiftAggGroup *g, const int64 *key, const SiftAggStrIn *str, uint64 key_nulls, const SiftAggAccIn *acc)
+sift_agg_group_fold_rec(SiftAggGroup *g, const int64 *key, const SiftAggStrIn *str, uint64 key_nulls, const SiftAggAccIn *acc)
 {
 	MemoryContext old = MemoryContextSwitchTo(g->cx);
 	uint8	   *state;
@@ -245,9 +245,9 @@ sift_v6_group_fold_rec(SiftAggGroup *g, const int64 *key, const SiftAggStrIn *st
 		if (acc[j].str != NULL)
 			sift_tslot_offer(&g->tx, (SiftTextSlot *) (state + g->off[j]), g->spec->agg[j].kind == SAGG_MIN, (const char *) acc[j].str, acc[j].len, NULL, NULL);
 		else
-			v6g_merge_acc(g, &g->spec->agg[j], (AggAcc *) (state + g->off[j]), &in);
+			group_merge_acc(g, &g->spec->agg[j], (AggAcc *) (state + g->off[j]), &in);
 	}
-	v6g_spill_if_over(g);
+	group_spill_if_over(g);
 	MemoryContextSwitchTo(old);
 }
 
@@ -269,16 +269,16 @@ absorb_table(SiftAggGroup *into, AggSet *is, const SiftAggGroup *from, const Agg
 
 		if (!(ht->ctrl[i] & 0x80))
 			continue;
-		v6g_slot_keys(from, fs, ht, s, key, str, &nulls);
+		group_slot_keys(from, fs, ht, s, key, str, &nulls);
 		acc = (const AggAcc *) sift_ht_ext(ht, s);
-		dst = (AggAcc *) sift_ht_ext(&is->ht, v6g_slot_of(into, is, &is->ht, key, str, nulls));
+		dst = (AggAcc *) sift_ht_ext(&is->ht, group_slot_of(into, is, &is->ht, key, str, nulls));
 		for (int j = 0; j < into->spec->naggs; j++)
-			v6g_merge_acc(into, &into->spec->agg[j], &dst[j], &acc[j]);
+			group_merge_acc(into, &into->spec->agg[j], &dst[j], &acc[j]);
 	}
 }
 
 bool
-sift_v6_group_absorb(SiftAggGroup *into, SiftAggGroup *from)
+sift_agg_group_absorb(SiftAggGroup *into, SiftAggGroup *from)
 {
 	AggSet	   *is = &into->set[0];
 	AggSet	   *fs = &from->set[0];
@@ -289,16 +289,16 @@ sift_v6_group_absorb(SiftAggGroup *into, SiftAggGroup *from)
 	if (fs->nk == 0)
 	{
 		for (int j = 0; j < into->spec->naggs; j++)
-			v6g_merge_acc(into, &into->spec->agg[j], &is->plain[j], &fs->plain[j]);
+			group_merge_acc(into, &into->spec->agg[j], &is->plain[j], &fs->plain[j]);
 		is->plain_row |= fs->plain_row;
 	}
 	else
 	{
-		v6g_table_only(into, is);
-		for (const SiftSaltedHT *ht = fs->it != NULL ? v6g_spill_next(fs) : &fs->ht; ht != NULL; ht = fs->it != NULL ? v6g_spill_next(fs) : NULL)
+		group_table_only(into, is);
+		for (const SiftSaltedHT *ht = fs->it != NULL ? group_spill_next(fs) : &fs->ht; ht != NULL; ht = fs->it != NULL ? group_spill_next(fs) : NULL)
 			absorb_table(into, is, from, fs, ht);
 	}
-	v6g_spill_if_over(into);
+	group_spill_if_over(into);
 	MemoryContextSwitchTo(old);
 	return !into->spilled;
 }

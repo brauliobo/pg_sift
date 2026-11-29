@@ -1,5 +1,5 @@
 /*
- * agg/gen/gen.c - SAGG_GEN_PG: the states, arguments, transition, combine and final of the generic aggregates in the groups of Sift Aggregate (v6_gen.h)
+ * agg/gen/gen.c - SAGG_GEN_PG: the states, arguments, transition, combine and final of the generic aggregates in the groups of Sift Aggregate (agg/gen/gen.h)
  */
 #include "postgres.h"
 
@@ -52,8 +52,8 @@ int_vec_datum(const AggGenArg *a, int scale, const SiftVec *v, uint16 r)
 	const int64 x = v->type == SVEC_I32 ? ((const int32 *) v->data)[r] : v->type == SVEC_BOOL ? ((const uint8 *) v->data)[r] : ((const int64 *) v->data)[r];
 
 	if (a->typid == NUMERICOID)
-		return sift_v6_scaled_numeric(sift_i128_of_i64(x), scale);
-	return v6g_int_datum(a->typid, x);
+		return sift_agg_scaled_numeric(sift_i128_of_i64(x), scale);
+	return group_int_datum(a->typid, x);
 }
 
 /* the value of row r of a vector as a Datum of the argument's type, in the current memory context */
@@ -63,7 +63,7 @@ vec_datum(const AggGenArg *a, int scale, const SiftVec *v, uint16 r, bool *isnul
 	*isnull = !is_valid(v, r);
 	if (*isnull)
 	{
-		*isnull = !v6acc_nan_row(v, r);
+		*isnull = !acc_nan_row(v, r);
 		return *isnull ? (Datum) 0 : nan_numeric();
 	}
 	switch (v->type)
@@ -71,7 +71,7 @@ vec_datum(const AggGenArg *a, int scale, const SiftVec *v, uint16 r, bool *isnul
 		case SVEC_F64:
 			return a->typid == FLOAT4OID ? Float4GetDatum((float4) ((const double *) v->data)[r]) : Float8GetDatum(((const double *) v->data)[r]);
 		case SVEC_NUM128:
-			return sift_v6_scaled_numeric(((const SiftI128 *) v->data)[r], scale);
+			return sift_agg_scaled_numeric(((const SiftI128 *) v->data)[r], scale);
 		case SVEC_STRVIEW:
 			{
 				const SiftStrView *s = &((const SiftStrView *) v->data)[r];
@@ -79,7 +79,7 @@ vec_datum(const AggGenArg *a, int scale, const SiftVec *v, uint16 r, bool *isnul
 				return PointerGetDatum(cstring_to_text_with_len((const char *) sift_strview_bytes(s), s->len));
 			}
 		case SVEC_DICT32:
-			return sift_v6_dict_text(v, r);
+			return sift_agg_dict_text(v, r);
 		case SVEC_DATUM:
 			return ((const Datum *) v->data)[r];
 		default:
@@ -96,7 +96,7 @@ col_datum(const AggGen *gen, const AggGenAgg *ga, int c, SiftVec *const *argvec,
 }
 
 void
-v6_gen_args_of(AggGen *gen, AggGenAgg *ga, SiftVec *const *argvec, uint16 r, Datum *args, bool *nulls)
+agg_gen_args_of(AggGen *gen, AggGenAgg *ga, SiftVec *const *argvec, uint16 r, Datum *args, bool *nulls)
 {
 	for (int k = 0; k < ga->nargs; k++)
 	{
@@ -167,7 +167,7 @@ keep_state(AggGenAgg *ga, AggAcc *acc, int64 f, Datum ov, Datum nv, bool nvnull)
 }
 
 void
-v6_gen_call_context(AggGen *gen, AggGenAgg *ga, bool final)
+agg_gen_call_context(AggGen *gen, AggGenAgg *ga, bool final)
 {
 	gen->as->curpertrans = final ? NULL : &ga->pertrans;
 	gen->as->curperagg = final ? &ga->peragg : NULL;
@@ -176,7 +176,7 @@ v6_gen_call_context(AggGen *gen, AggGenAgg *ga, bool final)
 
 /* advance_transition_function: the transition function on one input; its temporary memory is the batch's */
 void
-v6_gen_advance(AggGen *gen, AggGenAgg *ga, AggAcc *acc, const Datum *args, const bool *nulls)
+agg_gen_advance(AggGen *gen, AggGenAgg *ga, AggAcc *acc, const Datum *args, const bool *nulls)
 {
 	FunctionCallInfo fc = ga->tfc;
 	int64		f;
@@ -212,7 +212,7 @@ v6_gen_advance(AggGen *gen, AggGenAgg *ga, AggAcc *acc, const Datum *args, const
 		fc->args[k + 1].isnull = nulls[k];
 	}
 	fc->isnull = false;
-	v6_gen_call_context(gen, ga, false);
+	agg_gen_call_context(gen, ga, false);
 	old = MemoryContextSwitchTo(gen->tmp->ecxt_per_tuple_memory);
 	nv = FunctionCallInvoke(fc);
 	MemoryContextSwitchTo(old);
@@ -221,7 +221,7 @@ v6_gen_advance(AggGen *gen, AggGenAgg *ga, AggAcc *acc, const Datum *args, const
 
 /* advance_combine_function: the state s of another table joins the state d of the same group */
 void
-v6_gen_combine(AggGen *gen, int j, AggAcc *d, const AggAcc *s)
+agg_gen_combine(AggGen *gen, int j, AggAcc *d, const AggAcc *s)
 {
 	AggGenAgg   *ga = gen->agg[j];
 	FunctionCallInfo fc = ga->cfc;
@@ -251,7 +251,7 @@ v6_gen_combine(AggGen *gen, int j, AggAcc *d, const AggAcc *s)
 	fc->args[1].value = (Datum) s->v0;
 	fc->args[1].isnull = (s->n & AGGGEN_NULL) != 0;
 	fc->isnull = false;
-	v6_gen_call_context(gen, ga, false);
+	agg_gen_call_context(gen, ga, false);
 	old = MemoryContextSwitchTo(gen->tmp->ecxt_per_tuple_memory);
 	res = FunctionCallInvoke(fc);
 	MemoryContextSwitchTo(old);
@@ -275,7 +275,7 @@ final_value(AggGen *gen, AggGenAgg *ga, AggAcc *acc, bool *isnull)
 		FunctionCallInfo fc = ga->ffc;
 		bool		anynull = (f & AGGGEN_NULL) != 0;
 
-		v6_gen_call_context(gen, ga, true);
+		agg_gen_call_context(gen, ga, true);
 		fc->args[0].value = MakeExpandedObjectReadOnly((Datum) acc->v0, anynull, ga->tlen);
 		fc->args[0].isnull = anynull;
 		for (int i = 1; i < ga->nfinal; i++)
@@ -342,7 +342,7 @@ results_close(AggGen *gen)
 
 /* the result of a group whose inputs went through the transition function (or none did): made once, kept in the results' memory until it holds limit, then in the results file */
 void
-v6_gen_final(AggGen *gen, AggGenAgg *ga, AggAcc *acc)
+agg_gen_final(AggGen *gen, AggGenAgg *ga, AggAcc *acc)
 {
 	const bool	to_file = !ga->rbyval && MemoryContextMemAllocated(gen->res, true) >= gen->limit;
 	MemoryContext old = MemoryContextSwitchTo(to_file ? gen->tmp->ecxt_per_tuple_memory : gen->res);
@@ -364,7 +364,7 @@ v6_gen_final(AggGen *gen, AggGenAgg *ga, AggAcc *acc)
 }
 
 Datum
-v6_gen_datum(AggGen *gen, int j, AggAcc *acc, bool *isnull)
+agg_gen_datum(AggGen *gen, int j, AggAcc *acc, bool *isnull)
 {
 	AggGenAgg   *ga = gen->agg[j];
 	Datum		res;
@@ -384,23 +384,23 @@ v6_gen_datum(AggGen *gen, int j, AggAcc *acc, bool *isnull)
 
 /* aggregate j of a group takes row r of the batch */
 void
-v6_gen_fold(AggGen *gen, int j, AggAcc *acc, SiftVec *const *argvec, uint16 r)
+agg_gen_fold(AggGen *gen, int j, AggAcc *acc, SiftVec *const *argvec, uint16 r)
 {
 	AggGenAgg   *ga = gen->agg[j];
 	Datum		args[FUNC_MAX_ARGS];
 	bool		nulls[FUNC_MAX_ARGS];
 	MemoryContext old = MemoryContextSwitchTo(gen->tmp->ecxt_per_tuple_memory);
 
-	v6_gen_args_of(gen, ga, argvec, r, args, nulls);
+	agg_gen_args_of(gen, ga, argvec, r, args, nulls);
 	if (!ga->sorted)
-		v6_gen_advance(gen, ga, acc, args, nulls);
-	else if (!ga->ordered || v6_osa_takes(ga, nulls))
+		agg_gen_advance(gen, ga, acc, args, nulls);
+	else if (!ga->ordered || agg_osa_takes(ga, nulls))
 	{
 		if (acc->v1 == 0)
 			acc->v1 = ++ga->nsid;
 		acc->aux++;
-		if (ga->mode == NULL || !v6_mode_take(ga, (uint32) acc->v1 - 1, args[0]))
-			v6_gen_sort_put(ga->sort, (uint32) acc->v1 - 1, args, nulls);
+		if (ga->mode == NULL || !agg_mode_take(ga, (uint32) acc->v1 - 1, args[0]))
+			agg_gen_sort_put(ga->sort, (uint32) acc->v1 - 1, args, nulls);
 	}
 	MemoryContextSwitchTo(old);
 	ResetExprContext(gen->tmp);
@@ -445,7 +445,7 @@ index_acc(void *arg, int j, AggAcc *acc)
 	if (acc->v1 != 0)
 		ix->accs[acc->v1 - 1] = acc;
 	else
-		v6_gen_final(ix->gen, ix->ga, acc);
+		agg_gen_final(ix->gen, ix->ga, acc);
 }
 
 /* the inputs of a sorted aggregate are gone: its sort and its count */
@@ -453,9 +453,9 @@ static void
 end_inputs(AggGenAgg *ga)
 {
 	if (ga->sort != NULL)
-		v6_gen_sort_end(ga->sort);
+		agg_gen_sort_end(ga->sort);
 	if (ga->mode != NULL)
-		v6_mode_free(ga->mode);
+		agg_mode_free(ga->mode);
 	ga->sort = NULL;
 	ga->mode = NULL;
 }
@@ -464,12 +464,12 @@ end_inputs(AggGenAgg *ga)
 static void
 begin_inputs(AggGenAgg *ga, MemoryContext cx, int sort_kb)
 {
-	ga->sort = v6_gen_sort_begin(ga, cx, sort_kb);
-	ga->mode = v6_mode_new(ga, cx, sort_kb);
+	ga->sort = agg_gen_sort_begin(ga, cx, sort_kb);
+	ga->mode = agg_mode_new(ga, cx, sort_kb);
 }
 
 void
-v6_gen_finish(AggGen *gen, SiftAggGroup *g)
+agg_gen_finish(AggGen *gen, SiftAggGroup *g)
 {
 	for (int j = 0; j < gen->spec->naggs; j++)
 	{
@@ -482,9 +482,9 @@ v6_gen_finish(AggGen *gen, SiftAggGroup *g)
 		ix.accs = palloc0(Max(ga->nsid, 1) * sizeof(AggAcc *));
 		each_acc(g, j, index_acc, &ix);
 		if (ga->mode != NULL)
-			v6_mode_finish(gen, ga, ix.accs, ga->nsid);
+			agg_mode_finish(gen, ga, ix.accs, ga->nsid);
 		else
-			v6_gen_sort_drain(gen, ga, ix.accs, ga->nsid);
+			agg_gen_sort_drain(gen, ga, ix.accs, ga->nsid);
 		end_inputs(ga);
 		pfree(ix.accs);
 	}
@@ -619,7 +619,7 @@ init_arguments(AggGen *gen, AggGenAgg *ga, const SiftAggCall *a)
 		const SiftAggCol *col = c == 0 ? &a->arg : c == 1 ? &a->arg2 : &a->xcol[c - 2];
 
 		ga->col[c] = (AggGenCol) {.att = list_nth_int(atts, c),.typid = col->typid,.scale = col->scale,
-			.vec = c == 0 ? ga->j : c == 1 ? gen->spec->naggs + ga->j : sift_v6_agg_xvec(gen->spec, ga->j) + c - 2};
+			.vec = c == 0 ? ga->j : c == 1 ? gen->spec->naggs + ga->j : sift_agg_agg_xvec(gen->spec, ga->j) + c - 2};
 		gen->natts = Max(gen->natts, ga->col[c].att);
 	}
 	foreach_node(TargetEntry, te, ga->ref->args)
@@ -732,7 +732,7 @@ make_slot(AggGen *gen)
 }
 
 AggGen *
-v6_gen_new(const SiftAggSpec *spec, MemoryContext cx, uint64 limit)
+agg_gen_new(const SiftAggSpec *spec, MemoryContext cx, uint64 limit)
 {
 	AggGen	   *gen;
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -749,7 +749,7 @@ v6_gen_new(const SiftAggSpec *spec, MemoryContext cx, uint64 limit)
 	gen->res = AllocSetContextCreate(cx, "sift agg generic results", ALLOCSET_SMALL_SIZES);
 	gen->agg = palloc0(Max(spec->naggs, 1) * sizeof(AggGenAgg *));
 	for (int j = 0; j < spec->naggs; j++)
-		if (v6g_is_gen(&spec->agg[j]))
+		if (group_is_gen(&spec->agg[j]))
 		{
 			gen->agg[j] = agg_new(gen, j, list_nth_node(Aggref, spec->genref, at++), sort_kb);
 			gen->sorted |= gen->agg[j]->sorted;
@@ -761,7 +761,7 @@ v6_gen_new(const SiftAggSpec *spec, MemoryContext cx, uint64 limit)
 }
 
 void
-v6_gen_free(AggGen *gen)
+agg_gen_free(AggGen *gen)
 {
 	for (int j = 0; j < gen->spec->naggs; j++)
 		if (gen->agg[j] != NULL)
@@ -777,7 +777,7 @@ v6_gen_free(AggGen *gen)
 }
 
 void
-v6_gen_hold(AggGen *gen)
+agg_gen_hold(AggGen *gen)
 {
 	for (int j = 0; j < gen->spec->naggs; j++)
 	{
@@ -785,7 +785,7 @@ v6_gen_hold(AggGen *gen)
 
 		if (ga == NULL || !ga->sorted)
 			continue;
-		v6_osa_hold(gen, ga);
+		agg_osa_hold(gen, ga);
 		end_inputs(ga);
 		ga->nsid = 0;
 		begin_inputs(ga, gen->cx, sort_share_kb(gen->spec));
@@ -793,13 +793,13 @@ v6_gen_hold(AggGen *gen)
 }
 
 void
-v6_gen_restart(AggGen *gen)
+agg_gen_restart(AggGen *gen)
 {
 	MemoryContext old = MemoryContextSwitchTo(gen->cx);
 
 	MemoryContextReset(gen->res);
 	results_close(gen);
-	v6_gen_release(gen);
+	agg_gen_release(gen);
 	for (int j = 0; j < gen->spec->naggs; j++)
 		if (gen->agg[j] != NULL && gen->agg[j]->sorted)
 		{
@@ -810,13 +810,13 @@ v6_gen_restart(AggGen *gen)
 }
 
 uint64
-v6_gen_limit(const AggGen *gen)
+agg_gen_limit(const AggGen *gen)
 {
 	return gen->limit;
 }
 
 uint64
-v6_gen_bytes(const AggGen *gen)
+agg_gen_bytes(const AggGen *gen)
 {
 	uint64		bytes = MemoryContextMemAllocated(gen->res, true);
 
@@ -827,7 +827,7 @@ v6_gen_bytes(const AggGen *gen)
 }
 
 bool
-v6_gen_can_spill(const AggGen *gen)
+agg_gen_can_spill(const AggGen *gen)
 {
 	for (int j = 0; j < gen->spec->naggs; j++)
 	{
@@ -841,7 +841,7 @@ v6_gen_can_spill(const AggGen *gen)
 
 /* a group table that cannot spill holds more than its memory: the planner's estimate of the groups was far off */
 void
-v6_gen_no_spill(const AggGen *gen)
+agg_gen_no_spill(const AggGen *gen)
 {
 	ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the groups of an aggregate that cannot spill outgrow the memory of the group table"),
 					errhint("Raise work_mem or hash_mem_multiplier, or run the statement with sift.enable_agg = off.")));
@@ -850,20 +850,20 @@ v6_gen_no_spill(const AggGen *gen)
 /* ---- the planner ---- */
 
 bool
-sift_v6_spec_has_gen(const SiftAggSpec *spec)
+sift_agg_spec_has_gen(const SiftAggSpec *spec)
 {
 	for (int j = 0; j < spec->naggs; j++)
-		if (v6g_is_gen(&spec->agg[j]))
+		if (group_is_gen(&spec->agg[j]))
 			return true;
 	return false;
 }
 
 bool
-sift_v6_vec_of_gen(const SiftAggSpec *spec, int v)
+sift_agg_vec_of_gen(const SiftAggSpec *spec, int v)
 {
 	for (int j = 0; j < spec->naggs; j++)
-		if (v6g_is_gen(&spec->agg[j]) &&
-			(v == j || v == spec->naggs + j || (v >= sift_v6_agg_xvec(spec, j) && v < sift_v6_agg_xvec(spec, j) + spec->agg[j].nxcols)))
+		if (group_is_gen(&spec->agg[j]) &&
+			(v == j || v == spec->naggs + j || (v >= sift_agg_agg_xvec(spec, j) && v < sift_agg_agg_xvec(spec, j) + spec->agg[j].nxcols)))
 			return true;
 	return false;
 }
@@ -872,9 +872,9 @@ sift_v6_vec_of_gen(const SiftAggSpec *spec, int v)
 #define AGGGEN_GROUP_BYTES	128
 
 bool
-sift_v6_gen_fits(const SiftAggSpec *spec, double groups)
+sift_agg_gen_fits(const SiftAggSpec *spec, double groups)
 {
-	return !sift_v6_spec_has_gen(spec) ||
+	return !sift_agg_spec_has_gen(spec) ||
 		(groups > 0 && groups * (sizeof(SiftAggSlot64) + 1 + (double) spec->naggs * sizeof(AggAcc) + AGGGEN_GROUP_BYTES) <= (double) get_hash_memory_limit());
 }
 
@@ -949,13 +949,13 @@ attribute_of(Node *n, List **vars)
 }
 
 Aggref *
-sift_v6_gen_compile(AggPlan *p, Aggref *a, SiftAggCall *out)
+sift_agg_gen_compile(AggPlan *p, Aggref *a, SiftAggCall *out)
 {
 	Aggref	   *ref;
 	int			col = 0;
 
-	if (a->agglevelsup != 0 || a->aggsplit != AGGSPLIT_SIMPLE || list_length(a->args) > FUNC_MAX_ARGS || volatile_fns(a->aggfnoid) || sift_v6_float_factor_sum(a) ||
-		(a->aggkind != AGGKIND_NORMAL && !sift_v6_osa_eligible(a)) || (a->aggdistinct != NIL && a->aggkind != AGGKIND_NORMAL) ||
+	if (a->agglevelsup != 0 || a->aggsplit != AGGSPLIT_SIMPLE || list_length(a->args) > FUNC_MAX_ARGS || volatile_fns(a->aggfnoid) || sift_agg_float_factor_sum(a) ||
+		(a->aggkind != AGGKIND_NORMAL && !sift_agg_osa_eligible(a)) || (a->aggdistinct != NIL && a->aggkind != AGGKIND_NORMAL) ||
 		(a->aggdistinct != NIL && list_length(a->aggdistinct) != list_length(a->args)))
 		return NULL;
 	foreach_ptr(Node, d, a->aggdirectargs)
@@ -967,11 +967,11 @@ sift_v6_gen_compile(AggPlan *p, Aggref *a, SiftAggCall *out)
 	{
 		if (!stable_arg(te->expr))
 			return NULL;
-		te->expr = sift_v6_plan_json_vars(p, te->expr, true);
+		te->expr = sift_agg_plan_json_vars(p, te->expr, true);
 	}
 	foreach_node(Var, v, argument_vars(ref))
 	{
-		if (col == AGGGEN_MAX_COLS || !sift_v6_plan_read_column(p, (Expr *) v, true, col == 0 ? &out->arg : col == 1 ? &out->arg2 : &out->xcol[col - 2]))
+		if (col == AGGGEN_MAX_COLS || !sift_agg_plan_read_column(p, (Expr *) v, true, col == 0 ? &out->arg : col == 1 ? &out->arg2 : &out->xcol[col - 2]))
 			return NULL;
 		col++;
 	}

@@ -45,7 +45,7 @@ two_begin(CustomScanState *node, EState *estate, int eflags)
 	TwoState   *st = (TwoState *) node;
 	const CustomScan *cs = (const CustomScan *) node->ss.ps.plan;
 
-	st->spec = sift_v6_spec_unpack(linitial(cs->custom_private), estate->es_param_list_info);
+	st->spec = sift_agg_spec_unpack(linitial(cs->custom_private), estate->es_param_list_info);
 	st->inputs = copyObject(lsecond(cs->custom_private));
 	st->labels = lthird(cs->custom_private);
 	st->sort = lfourth(cs->custom_private);
@@ -131,7 +131,7 @@ sort_groups(TwoState *st)
 		nulls_first[i] = lfourth_int(k) != 0;
 	}
 	st->sorted = tuplesort_begin_heap(slot->tts_tupleDescriptor, n, att, op, coll, nulls_first, work_mem, NULL, TUPLESORT_NONE);
-	for (ExecClearTuple(slot); sift_v6_group_next(st->group, slot->tts_values, slot->tts_isnull); ExecClearTuple(slot))
+	for (ExecClearTuple(slot); sift_agg_group_next(st->group, slot->tts_values, slot->tts_isnull); ExecClearTuple(slot))
 		tuplesort_puttupleslot(st->sorted, ExecStoreVirtualTuple(slot));
 	tuplesort_performsort(st->sorted);
 }
@@ -165,7 +165,7 @@ two_next(ScanState *ss)
 	MemoryContextSwitchTo(ss->ps.ps_ExprContext->ecxt_per_tuple_memory);
 	if (st->sorted != NULL)
 		return tuplesort_gettupleslot(st->sorted, true, false, st->sorted_slot, NULL) ? ExecCopySlot(slot, st->sorted_slot) : NULL;
-	if (!sift_v6_group_next(st->group, slot->tts_values, slot->tts_isnull))
+	if (!sift_agg_group_next(st->group, slot->tts_values, slot->tts_isnull))
 		return NULL;
 	return ExecStoreVirtualTuple(slot);
 }
@@ -260,4 +260,4 @@ two_create_state(CustomScan *cs)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_agg_v6_two_plan_methods = {"Sift Two-Level Aggregate", two_create_state};
+const CustomScanMethods sift_agg_two_plan_methods = {"Sift Two-Level Aggregate", two_create_state};

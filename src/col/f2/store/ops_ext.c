@@ -25,9 +25,9 @@ order_lead_att(Oid relid, bool is_table)
 const SiftOrderOps sift_f2_order_ops = {
 	.sorted_by = sift_f2_ops_sorted_by,
 	.lead_att = order_lead_att,
-	.scan_rows = sift_v6_scan_rows,
+	.scan_rows = sift_agg_scan_rows,
 	.rows_serves = SIFT_ROWS_ALL,
-	.topn_open = sift_f2_v6_topn_open
+	.topn_open = sift_f2_agg_topn_open
 };
 
 static bool
@@ -106,7 +106,7 @@ const SiftJsonbOps sift_f2_jsonb_ops = {
 	.streams = true,
 	.where_flags = true,
 	.table_elems = true,
-	.unnest_run = sift_v6_unnest_run,
-	.unnest_arms = sift_v6_unnest_run_arms,
+	.unnest_run = sift_agg_unnest_run,
+	.unnest_arms = sift_agg_unnest_run_arms,
 	.unnest_par = &sift_f2_unnest_par_ops
 };

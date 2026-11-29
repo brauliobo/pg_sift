@@ -1,5 +1,5 @@
 /*
- * agg/distinct/distinct.c - the exact COUNT(DISTINCT) set (v6_distinct.h).
+ * agg/distinct/distinct.c - the exact COUNT(DISTINCT) set (agg/distinct/distinct.h).
  */
 #include "postgres.h"
 

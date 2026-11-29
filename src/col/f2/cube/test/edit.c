@@ -13,9 +13,9 @@
 
 #define OUTL(t, ...)	do { appendStringInfo(&(t)->out, __VA_ARGS__); appendStringInfoChar(&(t)->out, '\n'); } while (0)
 
-extern void scope_v6_scenario_delete(TCheck *t);
-extern void scope_v6_scenario_edit(TCheck *t);
-extern void scope_v6_scenario_dedupe(TCheck *t);
+extern void scope_scenario_delete(TCheck *t);
+extern void scope_scenario_edit(TCheck *t);
+extern void scope_scenario_dedupe(TCheck *t);
 
 bool
 tw_cube_same(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b, bool extremes)
@@ -74,7 +74,7 @@ tw_check_live(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftScopePairMap *tp
 }
 
 void
-scope_v6_scenario_delete(TCheck *t)
+scope_scenario_delete(TCheck *t)
 {
 	TWorld		w;
 	TWorldSpec	sp = {.nmembers = 200, .maxrows = 250, .long_pct = 15, .granule_rows = 128, .nparts = 2, .months = 12, .nkeys = 8, .keys_per_member = 3};
@@ -547,7 +547,7 @@ tw_edit_round(TCheck *t, TWorld *w, StringInfoData *old, SiftScopeMeta *mold, ui
 }
 
 void
-scope_v6_scenario_edit(TCheck *t)
+scope_scenario_edit(TCheck *t)
 {
 	TWorld		w;
 	TWorldSpec	sp = {.nmembers = 140, .maxrows = 80, .long_pct = 12, .granule_rows = 64, .nparts = 3, .months = 10, .nkeys = 12, .keys_per_member = 3};
@@ -575,7 +575,7 @@ scope_v6_scenario_edit(TCheck *t)
  * ------------------------------------------------------------------------- */
 
 void
-scope_v6_scenario_dedupe(TCheck *t)
+scope_scenario_dedupe(TCheck *t)
 {
 	TWorld		w;
 	TWorldSpec	sp = {.nmembers = 90, .maxrows = 80, .long_pct = 10, .granule_rows = 64, .nparts = 2, .months = 8, .nkeys = 5, .keys_per_member = 3};

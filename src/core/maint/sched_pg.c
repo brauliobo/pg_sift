@@ -29,7 +29,7 @@
 #include "core/waits.h"
 #include "core/worker.h"
 
-#define TABLE_NAME		"sift_maint_v6"
+#define TABLE_NAME		"sift_maint"
 
 static struct
 {
@@ -60,7 +60,7 @@ sift_maint_table(void)
 	if (table == NULL && !table_tried)
 	{
 		table_tried = true;
-		/* MEM[MEM-SHM-06]: DSM maintenance queue sift_maint_v6 (fixed; 8192x128 B slots) */
+		/* MEM[MEM-SHM-06]: DSM maintenance queue sift_maint (fixed; 8192x128 B slots) */
 		if ((table = sift_dsm_try(TABLE_NAME, sift_maint_shmem_size(), table_init)) != NULL)
 		{
 			sift_tranche_register(table->tranche, "SiftMaintShmem");

@@ -31,7 +31,7 @@ run_inset(uint32_t v)
 
 		for (uint32_t w = 0; w < BATCH / 64; w++)
 			keep[w] = ~UINT64CONST(0);
-		left += sift_v6_inset_filter(&set, &vec, BATCH, keep, BATCH);
+		left += sift_agg_inset_filter(&set, &vec, BATCH, keep, BATCH);
 	}
 	OP_END();
 	free(vals);
@@ -42,6 +42,6 @@ run_inset(uint32_t v)
 }
 
 const ScalingCase case_inset = {
-	.name = "inset", .under_test = "agg/v6_inset_filter.c, IN list x8, rows fixed", .n_small = 512, .factor = 8, .run = run_inset,
+	.name = "inset", .under_test = "agg/inset/filter.c, IN list x8, rows fixed", .n_small = 512, .factor = 8, .run = run_inset,
 	GATES({OP_STEPS, 1.5, NULL}, {OP_CMPS, 1.5, NULL}, {OP_ALLOC_BYTES, 1.25, NULL}),
 };

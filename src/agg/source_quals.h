@@ -16,12 +16,12 @@ typedef struct SiftAggSplitQuals
 } SiftAggSplitQuals;
 
 /* Compile the machine's clauses against in (which gains the columns they read) and keep the text ones; false for a clause that is neither (root: the planner's, to check a text clause the batch quals run; NULL when the node replays what the planner checked) */
-extern bool sift_v6_split_quals(MemoryContext cx, PlannerInfo *root, const List *quals, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggSplitQuals *out);
+extern bool sift_agg_split_quals(MemoryContext cx, PlannerInfo *root, const List *quals, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggSplitQuals *out);
 
 /* The text columns the clauses read join the input, so that the source decodes them for the batches */
-extern void sift_v6_split_quals_columns(SiftAggInput *in, const SiftAggSplitQuals *sq);
+extern void sift_agg_split_quals_columns(SiftAggInput *in, const SiftAggSplitQuals *sq);
 
 /* The source over inner (closed with it): the batches of inner, narrowed to the rows the text clauses leave; in is the input inner was opened with, text columns included */
-extern SiftAggSource *sift_v6_source_over_quals(MemoryContext cx, SiftAggSource *inner, const SiftAggInput *in, const SiftAggSplitQuals *sq);
+extern SiftAggSource *sift_agg_source_over_quals(MemoryContext cx, SiftAggSource *inner, const SiftAggInput *in, const SiftAggSplitQuals *sq);
 
 #endif							/* SIFT_AGG_SOURCE_QUALS_H */

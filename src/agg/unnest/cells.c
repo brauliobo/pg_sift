@@ -16,7 +16,7 @@
 static bool
 agg_ok(const SiftAggCall *a)
 {
-	const SiftAggClass cls = sift_v6_class(a->arg.typid);
+	const SiftAggClass cls = sift_agg_class(a->arg.typid);
 
 	if (a->nxcols != 0 || a->arg.derive > 0)
 		return false;
@@ -58,7 +58,7 @@ derive_dims(const SiftAggSpec *spec, int k, uint64 *dims)
 				return false;
 		return col_dims(spec, &d->src, dims);
 	}
-	sift_v6_pgexpr_item(spec, d, &it);
+	sift_agg_pgexpr_item(spec, d, &it);
 	for (int c = 0; c < it.nin; c++)
 		if (!col_dims(spec, &it.col[c], dims))
 			return false;
@@ -74,7 +74,7 @@ filter_cols(const SiftAggSpec *spec)
 
 	for (int f = 0; f < spec->nfilters; f++)
 	{
-		const bool	bound = sift_v6_clause_bind(CurrentMemoryContext, list_nth(spec->filter, f), spec, &cl);
+		const bool	bound = sift_agg_clause_bind(CurrentMemoryContext, list_nth(spec->filter, f), spec, &cl);
 
 		SIFT_INVARIANT(bound, "the FILTER clause %d of the aggregate scan of relation %u is not compiled", f, spec->relid);
 		for (int p = 0; p < cl.npred; p++)
@@ -91,10 +91,10 @@ spec_ok(const SiftAggSpec *spec)
 	if (spec->nbins != 0 || spec->nfuncs != 0 || spec->text_queries != NIL || spec->jsonqual != NIL || spec->vqual != NIL || spec->genref != NIL || spec->constant_groups ||
 		spec->lock_k != 0 || spec->rows || spec->affine || spec->naggs < 1 || spec->tid_range || spec->indexqual != NIL)
 		return false;
-	if (x == NULL || !x->unnest || x->ndims != 0 || x->nrcol != 0 || x->ntests != 0 || x->resid != NIL || x->jexpr != NIL || x->elem.left || x->elem.semi || sift_v6_elem_null_cast_raises(&x->elem, 1))
+	if (x == NULL || !x->unnest || x->ndims != 0 || x->nrcol != 0 || x->ntests != 0 || x->resid != NIL || x->jexpr != NIL || x->elem.left || x->elem.semi || sift_agg_elem_null_cast_raises(&x->elem, 1))
 		return false;
 	for (int c = 0; c < x->elem.ncols; c++)
-		if (x->elem.col_kind[c] || sift_v6_elem_int_bits(&x->elem, c) > 0)
+		if (x->elem.col_kind[c] || sift_agg_elem_int_bits(&x->elem, c) > 0)
 			return false;
 	for (int j = 0; j < spec->naggs; j++)
 		if (!agg_ok(&spec->agg[j]))
@@ -115,7 +115,7 @@ may_raise(const SiftAggSpec *spec)
 
 		if (spec->derive[k].kind != SVD_PG_EXPR)
 			continue;
-		sift_v6_pgexpr_item(spec, &spec->derive[k], &it);
+		sift_agg_pgexpr_item(spec, &spec->derive[k], &it);
 		if (agg_node_may_raise((Node *) it.expr))
 			return true;
 	}
@@ -123,9 +123,9 @@ may_raise(const SiftAggSpec *spec)
 }
 
 bool
-sift_v6_elem_cells_ok(const SiftAggSpec *spec, const SiftAggElemEval *ee, uint64 *dims)
+sift_agg_elem_cells_ok(const SiftAggSpec *spec, const SiftAggElemEval *ee, uint64 *dims)
 {
-	*dims = ee != NULL ? sift_v6_elem_eval_cols(ee) : 0;
+	*dims = ee != NULL ? sift_agg_elem_eval_cols(ee) : 0;
 	if (!spec_ok(spec) || may_raise(spec))
 		return false;
 	for (int i = 0; i < spec->nkeys; i++)

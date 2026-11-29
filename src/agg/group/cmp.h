@@ -1,6 +1,6 @@
 /*
- * agg/group/cmp.h - the table of the compact group table of Sift Aggregate (agg/group/compact.h), shared by the table of integer keys (v6_group_compact.c), the table of one text key
- * (v6_group_str.c) and the threads of the parallel aggregation (agg/par/group.c): the one table, whatever memory it lives in. A slot is 2, 4 or 8 words. The count of the rows of a group is the
+ * agg/group/cmp.h - the table of the compact group table of Sift Aggregate (agg/group/compact.h), shared by the table of integer keys (agg/group/compact.c), the table of one text key
+ * (agg/group/str.c) and the threads of the parallel aggregation (agg/par/group.c): the one table, whatever memory it lives in. A slot is 2, 4 or 8 words. The count of the rows of a group is the
  * word after its key words, or, when cnt_hi is set, the upper half of key word 1: a packed key of two words whose null flags are all clear, and the one text key (word 0: the hash and the place in
  * the arena of its string, word 1: the length of the string), which then take half the words.
  *

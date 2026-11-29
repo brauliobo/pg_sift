@@ -26,7 +26,7 @@ typedef enum SiftAggClass
 
 /* the connection whose found flag the column of attno is, -1 for any other column */
 static inline int
-sift_v6_attno_found(int attno)
+sift_agg_attno_found(int attno)
 {
 	return attno <= SIFT_AGG_FOUND_ATTNO(0) ? SIFT_AGG_FOUND_ATTNO(0) - attno : -1;
 }
@@ -58,65 +58,65 @@ sift_v6_attno_found(int attno)
 #define SIFT_AGG_MAX_JMEMBERS	((PG_INT16_MAX - SIFT_AGG_JMEMBER_VATT) / 2)
 
 static inline bool
-sift_v6_vatt_is_json(int attno)
+sift_agg_vatt_is_json(int attno)
 {
 	return attno >= SIFT_AGG_JVIRT_VATT;
 }
 
 static inline bool
-sift_v6_vatt_is_member(int attno)
+sift_agg_vatt_is_member(int attno)
 {
 	return attno >= SIFT_AGG_JMEMBER_VATT;
 }
 
 static inline int
-sift_v6_member_vatt(int jmember, bool jsonb_cast)
+sift_agg_member_vatt(int jmember, bool jsonb_cast)
 {
 	return SIFT_AGG_JMEMBER_VATT + 2 * (jmember - 1) + jsonb_cast;
 }
 
 static inline int
-sift_v6_vatt_leaf(int attno)
+sift_agg_vatt_leaf(int attno)
 {
 	return (attno - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN;
 }
 
 /* the presence of the key: the scan reads it from the tags of the chunk of its leaf, as it reads the type */
 static inline bool
-sift_v6_vatt_is_presence(int attno)
+sift_agg_vatt_is_presence(int attno)
 {
 	return attno >= SIFT_AGG_JPRES_VATT && attno < SIFT_AGG_JPRES_VATT + SIFT_AGG_JVIRT_SPAN;
 }
 
 /* the integer the leaf of the key holds, NULL for a value it could not hold */
 static inline bool
-sift_v6_vatt_is_held(int attno)
+sift_agg_vatt_is_held(int attno)
 {
 	return attno >= SIFT_AGG_JHELD_VATT && attno < SIFT_AGG_JHELD_VATT + SIFT_AGG_JVIRT_SPAN;
 }
 
 static inline bool
-sift_v6_vatt_is_type(int attno)
+sift_agg_vatt_is_type(int attno)
 {
-	return (attno >= SIFT_AGG_JTYPE_VATT && attno < SIFT_AGG_JTEXT_VATT) || sift_v6_vatt_is_presence(attno);
+	return (attno >= SIFT_AGG_JTYPE_VATT && attno < SIFT_AGG_JTEXT_VATT) || sift_agg_vatt_is_presence(attno);
 }
 
 /* the conversion of a value of an exception that raises for a text that is no number, boolean or integer (the float8, the bool and the integer cast of the `->>` text, a member read by a path) */
 static inline bool
-sift_v6_vatt_raises(int attno)
+sift_agg_vatt_raises(int attno)
 {
 	return (attno >= SIFT_AGG_JF8_VATT && attno < SIFT_AGG_JPRES_VATT) || attno >= SIFT_AGG_JINT_VATT;
 }
 
 static inline bool
-sift_v6_vatt_is_int_cast(int attno)
+sift_agg_vatt_is_int_cast(int attno)
 {
 	return attno >= SIFT_AGG_JINT_VATT && attno < SIFT_AGG_JINT_VATT + SIFT_AGG_JVIRT_SPAN;
 }
 
 /* the first virtual attribute of what a column of a key reads: jtype with the type bool is the presence of the key, jint the integer cast of its text */
 static inline int
-sift_v6_jvatt_base(bool jtype, bool jint, Oid typid)
+sift_agg_jvatt_base(bool jtype, bool jint, Oid typid)
 {
 	if (jtype)
 		return typid == BOOLOID ? SIFT_AGG_JPRES_VATT : SIFT_AGG_JTYPE_VATT;

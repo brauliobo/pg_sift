@@ -135,7 +135,7 @@ collapse_mutator(Node *n, void *context)
 }
 
 Node *
-sift_v6_collapse_offset_sums(Node *expr)
+sift_agg_collapse_offset_sums(Node *expr)
 {
 	return collapse_mutator(expr, NULL);
 }
@@ -155,7 +155,7 @@ unique_key(const RelOptInfo *rel, const Var *x)
 }
 
 bool
-sift_v6_count_counts_rows(PlannerInfo *root, const Aggref *a)
+sift_agg_count_counts_rows(PlannerInfo *root, const Aggref *a)
 {
 	const Expr *arg = list_length(a->args) == 1 ? ((const TargetEntry *) linitial(a->args))->expr : NULL;
 	const Var  *x = (const Var *) arg;
@@ -174,7 +174,7 @@ sift_v6_count_counts_rows(PlannerInfo *root, const Aggref *a)
 }
 
 bool
-sift_v6_distinct_key_of_row(const Aggref *a, const RelOptInfo *rel)
+sift_agg_distinct_key_of_row(const Aggref *a, const RelOptInfo *rel)
 {
 	const Var  *x = list_length(a->args) == 1 ? (const Var *) ((const TargetEntry *) linitial(a->args))->expr : NULL;
 
@@ -202,7 +202,7 @@ on_key_columns(const RelOptInfo *rel)
 }
 
 List *
-sift_v6_count_present_vars(PlannerInfo *root, const Aggref *a)
+sift_agg_count_present_vars(PlannerInfo *root, const Aggref *a)
 {
 	Var		   *x = list_length(a->args) == 1 ? (Var *) ((const TargetEntry *) linitial(a->args))->expr : NULL;
 	const RelOptInfo *rel;
@@ -231,7 +231,7 @@ sift_v6_count_present_vars(PlannerInfo *root, const Aggref *a)
 /* ---- the first key plus a constant ---- */
 
 const Var *
-sift_v6_affine_of(const Expr *e, int64 *delta, Oid *type)
+sift_agg_affine_of(const Expr *e, int64 *delta, Oid *type)
 {
 	const OpExpr *op = (const OpExpr *) e;
 	const char *fn;
@@ -260,7 +260,7 @@ sift_v6_affine_of(const Expr *e, int64 *delta, Oid *type)
 }
 
 void
-sift_v6_affine_range(Oid type, int64 delta, int64 *lo, int64 *hi)
+sift_agg_affine_range(Oid type, int64 delta, int64 *lo, int64 *hi)
 {
 	const int64 tmin = type == INT4OID ? PG_INT32_MIN : PG_INT64_MIN,
 				tmax = type == INT4OID ? PG_INT32_MAX : PG_INT64_MAX;
@@ -274,7 +274,7 @@ sift_v6_affine_range(Oid type, int64 delta, int64 *lo, int64 *hi)
 /* ---- date_trunc ---- */
 
 bool
-sift_v6_date_trunc_bin(const SiftAggResolver *rs, const Expr *e, SiftAggCol *src, int64 *stride_us)
+sift_agg_date_trunc_bin(const SiftAggResolver *rs, const Expr *e, SiftAggCol *src, int64 *stride_us)
 {
 	static const struct
 	{
@@ -410,7 +410,7 @@ static bool
 host_of(const SiftAggResolver *rs, const FuncExpr *f, SiftAggDerive *d)
 {
 	return list_length(f->args) == 3 && func_named(f->funcid, "regexp_replace") && text_const(lsecond(f->args), "^https?://(?:www\\.)?([^/]+)/.*$") &&
-		text_const(lthird(f->args), "\\1") && rs->column(rs->ctx, linitial(f->args), false, &d->src) && sift_v6_class(d->src.typid) == SAGG_C_TEXT;
+		text_const(lthird(f->args), "\\1") && rs->column(rs->ctx, linitial(f->args), false, &d->src) && sift_agg_class(d->src.typid) == SAGG_C_TEXT;
 }
 
 /* extract(minute | hour FROM timestamp column) */
@@ -436,7 +436,7 @@ case_of(const SiftAggResolver *rs, const CaseExpr *c, SiftAggDerive *d)
 		return false;
 	w = linitial(c->args);
 	els = (const Const *) c->defresult;
-	if (els->constisnull || !rs->column(rs->ctx, w->result, false, &d->src) || sift_v6_class(d->src.typid) != SAGG_C_TEXT)
+	if (els->constisnull || !rs->column(rs->ctx, w->result, false, &d->src) || sift_agg_class(d->src.typid) != SAGG_C_TEXT)
 		return false;
 	t = DatumGetTextPP(els->constvalue);
 	d->else_len = VARSIZE_ANY_EXHDR(t);
@@ -455,7 +455,7 @@ case_of(const SiftAggResolver *rs, const CaseExpr *c, SiftAggDerive *d)
 		fn = get_func_name(get_opcode(op->opno));
 		k = lsecond(op->args);
 		if (k->constisnull || fn == NULL || strlen(fn) < 4 || strcmp(fn + strlen(fn) - 2, "eq") != 0 || strncmp(fn, "int", 3) != 0 ||
-			!rs->column(rs->ctx, linitial(op->args), false, &d->cond[d->ncond]) || sift_v6_class(d->cond[d->ncond].typid) != SAGG_C_I32)
+			!rs->column(rs->ctx, linitial(op->args), false, &d->cond[d->ncond]) || sift_agg_class(d->cond[d->ncond].typid) != SAGG_C_I32)
 			return false;
 		d->cval[d->ncond++] = k->consttype == INT2OID ? DatumGetInt16(k->constvalue) : k->consttype == INT4OID ? DatumGetInt32(k->constvalue) : DatumGetInt64(k->constvalue);
 	}
@@ -463,7 +463,7 @@ case_of(const SiftAggResolver *rs, const CaseExpr *c, SiftAggDerive *d)
 }
 
 bool
-sift_v6_derive_of(const SiftAggResolver *rs, const Expr *e, bool key, SiftAggDerive *d, Oid *restype)
+sift_agg_derive_of(const SiftAggResolver *rs, const Expr *e, bool key, SiftAggDerive *d, Oid *restype)
 {
 	const FuncExpr *f = (const FuncExpr *) e;
 
@@ -477,7 +477,7 @@ sift_v6_derive_of(const SiftAggResolver *rs, const Expr *e, bool key, SiftAggDer
 	else if (!key && arith_of(rs, e, d))
 		d->kind = SVD_ARITH;
 	else if (!key && IsA(e, FuncExpr) && list_length(f->args) == 1 && func_named(f->funcid, "length") && utf8_or_single_byte() &&
-			 rs->column(rs->ctx, linitial(f->args), false, &d->src) && sift_v6_class(d->src.typid) == SAGG_C_TEXT)
+			 rs->column(rs->ctx, linitial(f->args), false, &d->src) && sift_agg_class(d->src.typid) == SAGG_C_TEXT)
 	{
 		d->kind = SVD_STRLEN;
 		d->utf8 = GetDatabaseEncoding() == PG_UTF8;
@@ -540,7 +540,7 @@ items_unpack(const List *ints, int at, int *n, SiftAggTopKItem *item)
 }
 
 List *
-sift_v6_derive_pack(List *ints, const SiftAggSpec *s)
+sift_agg_derive_pack(List *ints, const SiftAggSpec *s)
 {
 	ints = lappend_int(ints, s->nderive);
 	for (int i = 0; i < s->nderive; i++)
@@ -571,7 +571,7 @@ sift_v6_derive_pack(List *ints, const SiftAggSpec *s)
 }
 
 void
-sift_v6_derive_unpack(SiftAggSpec *s, const List *ints, int at)
+sift_agg_derive_unpack(SiftAggSpec *s, const List *ints, int at)
 {
 	s->nderive = list_nth_int(ints, at++);
 	for (int i = 0; i < s->nderive; i++)
@@ -649,7 +649,7 @@ limit_plus_offset(const Query *q, int64 max_k)
 
 /* the K of the query: ORDER BY and LIMIT + OFFSET of constants */
 uint32
-sift_v6_topk_of(const Query *q)
+sift_agg_topk_of(const Query *q)
 {
 	return q->sortClause == NIL || q->hasWindowFuncs ? 0 : limit_plus_offset(q, SIFT_TOPK_MAX_K);
 }
@@ -673,7 +673,7 @@ given_count(Node *n)
 }
 
 List *
-sift_v6_rows_count_of(const Query *q)
+sift_agg_rows_count_of(const Query *q)
 {
 	if (q->sortClause == NIL || q->distinctClause != NIL || q->hasTargetSRFs || q->limitOption != LIMIT_OPTION_COUNT || q->limitCount == NULL ||
 		!agg_node_has_extern_param((Node *) list_make2(q->limitCount, q->limitOffset)) || !given_count(q->limitCount) || !given_count(q->limitOffset))
@@ -683,18 +683,18 @@ sift_v6_rows_count_of(const Query *q)
 
 /*
  * the K of the best rows of the query: the same, window functions over the whole set (the node of the rows computes them) allowed; a K that parameters give is planned as a typical page. Past the
- * heap the node keeps the rows by a sort bounded by K (sift_v6_rows_new): only for the window functions, which the top-N scan (agg/topn/topn.c), that sorts the plain rows past its own, does not compute
+ * heap the node keeps the rows by a sort bounded by K (sift_agg_rows_new): only for the window functions, which the top-N scan (agg/topn/topn.c), that sorts the plain rows past its own, does not compute
  */
 uint32
-sift_v6_rows_k_of(const Query *q)
+sift_agg_rows_k_of(const Query *q)
 {
 	const uint32 k = q->sortClause == NIL ? 0 : limit_plus_offset(q, q->hasWindowFuncs ? SIFT_AGG_ROWS_ALL - 1 : SIFT_TOPK_MAX_K);
 
-	return k == 0 && sift_v6_rows_count_of(q) != NIL ? SIFT_AGG_PARAM_ROWS : k;
+	return k == 0 && sift_agg_rows_count_of(q) != NIL ? SIFT_AGG_PARAM_ROWS : k;
 }
 
 uint32
-sift_v6_limit_of(const Query *q)
+sift_agg_limit_of(const Query *q)
 {
 	if (q->sortClause != NIL || q->hasWindowFuncs || q->groupClause == NIL || q->groupingSets != NIL || q->havingQual != NULL || q->hasDistinctOn || q->setOperations != NULL || q->rowMarks != NIL)
 		return 0;
@@ -729,7 +729,7 @@ order_items(const Query *q, const List *clauses, const List *scan_tlist, SiftAgg
 				break;
 			pos++;
 		}
-		if (!found || !OidIsValid(sgc->sortop) || (pos < s->nkeys && sift_v6_key_generic(s, &s->key[pos])))
+		if (!found || !OidIsValid(sgc->sortop) || (pos < s->nkeys && sift_agg_key_generic(s, &s->key[pos])))
 			return false;
 		s->topk_item[s->ntopk++] = (SiftAggTopKItem) {.pos = pos,.sortop = sgc->sortop,.collid = exprCollation((const Node *) e),.nulls_first = sgc->nulls_first};
 	}
@@ -737,7 +737,7 @@ order_items(const Query *q, const List *clauses, const List *scan_tlist, SiftAgg
 }
 
 bool
-sift_v6_topk_items(const Query *q, const List *scan_tlist, SiftAggSpec *s)
+sift_agg_topk_items(const Query *q, const List *scan_tlist, SiftAggSpec *s)
 {
 	return order_items(q, q->sortClause, scan_tlist, s);
 }
@@ -750,9 +750,9 @@ ordered_group_path(PlannerInfo *root, Path *path, RelOptInfo *out, PathTarget *t
 	SiftAggSpec *s;
 	CustomPath *top;
 
-	if (!IsA(path, CustomPath) || cp->methods != sift_v6_group_path_methods() || !equal(path->pathtarget->exprs, target->exprs))
+	if (!IsA(path, CustomPath) || cp->methods != sift_agg_group_methods() || !equal(path->pathtarget->exprs, target->exprs))
 		return NULL;
-	s = sift_v6_spec_unpack(linitial(cp->custom_private), NULL);
+	s = sift_agg_spec_unpack(linitial(cp->custom_private), NULL);
 	if (s->nsets > 0 || s->topk > 0 || s->nord > 0 || s->ext != NULL || s->nparts > 0 || s->par_strategy != 0 || cp->custom_paths != NIL || path->parallel_aware)
 		return NULL;
 	s->topk = k;
@@ -766,21 +766,21 @@ ordered_group_path(PlannerInfo *root, Path *path, RelOptInfo *out, PathTarget *t
 	top->path.pathkeys = pathkeys;
 	top->path.rows = Min(clamp_row_est(path->rows), (double) k);
 	top->path.total_cost = path->total_cost + extra;
-	top->custom_private = list_make3(sift_v6_spec_pack(s), lsecond(cp->custom_private), lthird(cp->custom_private));
+	top->custom_private = list_make3(sift_agg_spec_pack(s), lsecond(cp->custom_private), lthird(cp->custom_private));
 	return &top->path;
 }
 
 void
-sift_v6_topk_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel)
+sift_agg_topk_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel)
 {
-	const uint32 k = sift_v6_topk_of(root->parse);
+	const uint32 k = sift_agg_topk_of(root->parse);
 	PathTarget *target = root->upper_targets[UPPERREL_ORDERED];
 
 	if (k == 0 || target == NULL || input_rel->reloptkind != RELOPT_UPPER_REL)
 		return;
 	foreach_ptr(Path, path, input_rel->pathlist)
 	{
-		Path	   *top = ordered_group_path(root, path, output_rel, target, k, root->parse->sortClause, root->sort_pathkeys, sift_v6_forced(0.0001 * path->rows));
+		Path	   *top = ordered_group_path(root, path, output_rel, target, k, root->parse->sortClause, root->sort_pathkeys, sift_agg_forced(0.0001 * path->rows));
 
 		if (top != NULL)
 			add_path(output_rel, top);
@@ -828,7 +828,7 @@ ordered_prefix(PlannerInfo *root, const RelOptInfo *rel, Index rti, const List *
 }
 
 void
-sift_v6_subquery_ordered(PlannerInfo *root, RelOptInfo *rel, Index rti)
+sift_agg_subquery_ordered(PlannerInfo *root, RelOptInfo *rel, Index rti)
 {
 	List	   *more = NIL;
 
@@ -842,7 +842,7 @@ sift_v6_subquery_ordered(PlannerInfo *root, RelOptInfo *rel, Index rti)
 
 		if (sub != NULL && IsA(sub, ProjectionPath))
 			sub = ((const ProjectionPath *) sub)->subpath;
-		if (sub == NULL || !IsA(sub, CustomPath) || ((const CustomPath *) sub)->methods != sift_v6_group_path_methods() || p->pathkeys == NIL ||
+		if (sub == NULL || !IsA(sub, CustomPath) || ((const CustomPath *) sub)->methods != sift_agg_group_methods() || p->pathkeys == NIL ||
 			(n = ordered_prefix(root, rel, rti, p->pathkeys)) <= list_length(p->pathkeys))
 			continue;
 		np = makeNode(SubqueryScanPath);

@@ -69,7 +69,7 @@
 
 /* The attributes no row of the scan has NULL: the NOT NULL ones of the table, and the document whose array under a key the inner unnest of the statement takes apart (doc -> 'key'), an object in every row */
 Bitmapset *
-sift_v6_plan_rows_notnull(const AggPlan *p)
+sift_agg_plan_rows_notnull(const AggPlan *p)
 {
 	const SiftAggXElem *e = p->elem_rel != NULL && p->xseed != NULL && p->xseed->unnest && !p->is_table ? &p->xseed->elem : NULL;
 	const int	att = e != NULL && !e->left && !e->semi && e->key != NULL ? p->index->indexkeys[e->attno - 1] : 0;
@@ -126,7 +126,7 @@ unheld_walker(Node *n, UnheldCtx *c)
 
 /* what makes the WHERE condition clause one the scan cannot test, as the statement says it: a column the index does not hold, or a volatile function it calls; NULL: neither */
 static char *
-sift_v6_where_detail(const AggPlan *p, Node *clause)
+sift_agg_where_detail(const AggPlan *p, Node *clause)
 {
 	UnheldCtx	c = {p, InvalidAttrNumber};
 
@@ -136,27 +136,27 @@ sift_v6_where_detail(const AggPlan *p, Node *clause)
 }
 
 /*
- * the expression the compile refused as the statement names it, or for a WHERE condition what makes it one the scan cannot test (sift_v6_where_detail); NULL when it names none or reads another
+ * the expression the compile refused as the statement names it, or for a WHERE condition what makes it one the scan cannot test (sift_agg_where_detail); NULL when it names none or reads another
  * relation than the one planned (a sub-plan reads its own)
  */
 static char *
 refused_text(AggPlan *p)
 {
 	const Oid	relid = planner_rt_fetch(p->rel->relid, p->root)->relid;
-	char	   *detail = p->why == AGG_REFUSE_WHERE && p->why_at != NULL ? sift_v6_where_detail(p, p->why_at) : NULL;
+	char	   *detail = p->why == AGG_REFUSE_WHERE && p->why_at != NULL ? sift_agg_where_detail(p, p->why_at) : NULL;
 	Node	   *e;
 
 	if (detail != NULL)
 		return detail;
-	if (p->why_at == NULL || !bms_is_subset(pull_varnos(p->root, p->why_at), p->rel->relids) || sift_v6_pgexpr_exec(p->why_at))
+	if (p->why_at == NULL || !bms_is_subset(pull_varnos(p->root, p->why_at), p->rel->relids) || sift_agg_pgexpr_exec(p->why_at))
 		return NULL;
-	sift_v6_placeholder_values(p, p->why_at, &e);
+	sift_agg_placeholder_values(p, p->why_at, &e);
 	ChangeVarNodes(e, p->rel->relid, 1, 0);
 	return deparse_expression(e, deparse_context_for(get_rel_name(relid), relid), false, false);
 }
 
 void
-sift_v6_single_refused(AggPlan *p)
+sift_agg_single_refused(AggPlan *p)
 {
 	if (sift_agg_arms_noted())
 		sift_agg_arm_refused_by("single", p->why, refused_text(p));
@@ -177,7 +177,7 @@ host_scale(const AggPlan *p, int att)
 }
 
 Oid
-sift_v6_plan_opfamily(const AggPlan *p, int att)
+sift_agg_plan_opfamily(const AggPlan *p, int att)
 {
 	return p->is_table ? p->sch.att_opfamily[att] : p->index->opfamily[att - 1];
 }
@@ -228,7 +228,7 @@ schema_as_parent(AggPlan *p)
 }
 
 bool
-sift_v6_plan_table(AggPlan *p, Oid relid)
+sift_agg_plan_table(AggPlan *p, Oid relid)
 {
 	p->ops = sift_store_ops_for_oid(relid, true);
 	p->is_table = p->ops != NULL && p->ops->schema(relid, true, &p->sch);
@@ -244,7 +244,7 @@ sift_v6_plan_table(AggPlan *p, Oid relid)
 }
 
 void
-sift_v6_plan_index(AggPlan *p, Relation irel)
+sift_agg_plan_index(AggPlan *p, Relation irel)
 {
 	p->colrel = sift_col_is_index(irel) ? sift_col_rel_private(irel, CurrentMemoryContext) : NULL;
 	if (p->colrel != NULL)
@@ -261,7 +261,7 @@ sift_v6_plan_index(AggPlan *p, Relation irel)
 static bool
 index_column(const AggPlan *p, int att, Oid typid, SiftAggCol *out)
 {
-	const bool	held = typid != NUMERICOID && host_holds(p, att, sift_v6_class(typid));
+	const bool	held = typid != NUMERICOID && host_holds(p, att, sift_agg_class(typid));
 
 	if (held)
 		*out = (SiftAggCol) {.attno = att,.typid = typid};
@@ -287,26 +287,26 @@ column_of(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *out)
 		*out = (SiftAggCol) {.attno = v->varattno,.typid = BOOLOID};
 		return true;
 	}
-	if (sift_v6_vatt_is_member(v->varattno))
+	if (sift_agg_vatt_is_member(v->varattno))
 	{
-		*out = sift_v6_member_col(&p->spec, v->varattno);
+		*out = sift_agg_member_col(&p->spec, v->varattno);
 		return true;
 	}
-	if (sift_v6_vatt_is_json(v->varattno))
+	if (sift_agg_vatt_is_json(v->varattno))
 	{
-		const SiftAggRel rel = sift_v6_plan_rel(p);
+		const SiftAggRel rel = sift_agg_plan_rel(p);
 
-		return sift_v6_json_type_col(&rel, v, out);
+		return sift_agg_json_type_col(&rel, v, out);
 	}
 	att = host_attno(p, v->varattno);
-	if (att == 0 || !host_holds(p, att, sift_v6_class(typid)))
+	if (att == 0 || !host_holds(p, att, sift_agg_class(typid)))
 		return false;
 	*out = (SiftAggCol) {.attno = att,.typid = typid,.scale = typid == NUMERICOID ? host_scale(p, att) : 0};
 	return true;
 }
 
 bool
-sift_v6_plan_column(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *out)
+sift_agg_plan_column(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *out)
 {
 	return column_of(p, e, numeric_ok, out);
 }
@@ -318,7 +318,7 @@ datum_column_of(AggPlan *p, const Expr *e, SiftAggCol *out)
 	const Var  *v = (const Var *) e;
 	int			att;
 
-	if (e == NULL || !IsA(e, Var) || v->varno != p->rel->relid || v->varlevelsup != 0 || sift_v6_type_native(v->vartype) || v->vartype == JSONBOID)
+	if (e == NULL || !IsA(e, Var) || v->varno != p->rel->relid || v->varlevelsup != 0 || sift_agg_type_native(v->vartype) || v->vartype == JSONBOID)
 		return false;
 	att = host_attno(p, v->varattno);
 	if (att == 0 || !host_holds(p, att, SAGG_C_DATUM))
@@ -329,17 +329,17 @@ datum_column_of(AggPlan *p, const Expr *e, SiftAggCol *out)
 
 /* A column of the kernels' classes: the values the scan holds in a native vector, which an ordering of them follows */
 bool
-sift_v6_plan_native_column(AggPlan *p, const Expr *e, SiftAggCol *out)
+sift_agg_plan_native_column(AggPlan *p, const Expr *e, SiftAggCol *out)
 {
 	return column_of(p, e, false, out);
 }
 
 /* A column the scan reads as a value of any type: the columns of the kernels, the datums, and the payload of a dimension or the element of the unnest */
 bool
-sift_v6_plan_read_column(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *out)
+sift_agg_plan_read_column(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *out)
 {
 	return column_of(p, e, numeric_ok, out) || datum_column_of(p, e, out) ||
-		sift_v6_star_column(p, e, out) || (exprType((Node *) e) != NUMERICOID && sift_v6_unnest_column(p, e, out));
+		sift_agg_star_column(p, e, out) || (exprType((Node *) e) != NUMERICOID && sift_agg_unnest_column(p, e, out));
 }
 
 /* the jsonb documents of e that are shredded expression columns of the index, as their virtual columns: the reads of their keys are reads of the leaves of the column */
@@ -366,7 +366,7 @@ static int member_vatt(void *arg, const Expr *e, Oid *typid);
 static int map_member_vatt(void *arg, const Expr *e, Oid *typid);
 
 bool
-sift_v6_plan_unnest_keys(const AggPlan *p)
+sift_agg_plan_unnest_keys(const AggPlan *p)
 {
 	return p->xseed != NULL && p->xseed->unnest && p->ops != NULL && p->ops->jsonb != NULL && p->ops->jsonb->unnest_keys;
 }
@@ -374,21 +374,21 @@ sift_v6_plan_unnest_keys(const AggPlan *p)
 static Expr *
 json_vars(AggPlan *p, const Expr *e, bool values, bool truth)
 {
-	const SiftAggRel rel = sift_v6_plan_rel(p);
+	const SiftAggRel rel = sift_agg_plan_rel(p);
 
 	if (p->xseed != NULL && p->xseed->unnest)
-		return sift_v6_plan_unnest_keys(p) ? sift_v6_json_unnest_vars(&rel, e, values, truth, map_member_vatt, p) : (Expr *) e;
-	return sift_v6_json_vars(&rel, index_docs_as_columns(p, e), values, truth, member_vatt, p);
+		return sift_agg_plan_unnest_keys(p) ? sift_agg_json_unnest_vars(&rel, e, values, truth, map_member_vatt, p) : (Expr *) e;
+	return sift_agg_json_vars(&rel, index_docs_as_columns(p, e), values, truth, member_vatt, p);
 }
 
 Expr *
-sift_v6_plan_json_vars(AggPlan *p, const Expr *e, bool values)
+sift_agg_plan_json_vars(AggPlan *p, const Expr *e, bool values)
 {
 	return json_vars(p, e, values, false);
 }
 
 Expr *
-sift_v6_plan_json_test(AggPlan *p, const Expr *test, bool values)
+sift_agg_plan_json_test(AggPlan *p, const Expr *test, bool values)
 {
 	return json_vars(p, test, values, true);
 }
@@ -400,7 +400,7 @@ index_expr_of(const AggPlan *p, const Expr *e, SiftAggCol *out)
 	int			k = 0;
 	const Oid	typid = exprType((const Node *) e);
 
-	if (p->index == NULL || p->index->indexprs == NIL || sift_v6_class(typid) == SAGG_C_NONE)
+	if (p->index == NULL || p->index->indexprs == NIL || sift_agg_class(typid) == SAGG_C_NONE)
 		return false;
 	for (int i = 0; i < p->index->ncolumns; i++)
 		if (p->index->indexkeys[i] == 0 && equal(e, list_nth(p->index->indexprs, k++)))
@@ -453,7 +453,7 @@ generated_expr_of(AggPlan *p, const Expr *e, SiftAggCol *out)
 
 /* An expression of the query that is a column of the host: an index expression or a stored generated column */
 bool
-sift_v6_plan_expr_column(AggPlan *p, const Expr *e, SiftAggCol *out)
+sift_agg_plan_expr_column(AggPlan *p, const Expr *e, SiftAggCol *out)
 {
 	return index_expr_of(p, e, out) || generated_expr_of(p, e, out);
 }
@@ -468,14 +468,14 @@ array_length_of(const AggPlan *p, const SiftAggRel *rel, const Expr *e, SiftAggC
 				group;
 
 	if (!IsA(e, FuncExpr) || f->funcid != F_JSONB_ARRAY_LENGTH || rel->ops == NULL || rel->ops->jsonb == NULL || !rel->ops->jsonb->array_length ||
-		(doc = sift_v6_doc_chain(linitial(f->args), path)) == NULL || list_length(*path) > 1 || !sift_v6_json_doc_att(rel, (const Expr *) doc, &att) ||
-		(group = sift_v6_unnest_group_of(&p->leaves, att, *path != NIL ? strVal(linitial(*path)) : NULL)) < 0)
+		(doc = sift_agg_doc_chain(linitial(f->args), path)) == NULL || list_length(*path) > 1 || !sift_agg_json_doc_att(rel, (const Expr *) doc, &att) ||
+		(group = sift_agg_unnest_group_of(&p->leaves, att, *path != NIL ? strVal(linitial(*path)) : NULL)) < 0)
 		return false;
 	*out = (SiftAggCol) {.attno = att,.typid = INT4OID,.jleaf = group + 1};
 	return true;
 }
 
-/* a member of a document read by a path, or the length of a list: the column, the member in the spec (sift_v6_member_col); the value of a path the index declares is its leaf alone */
+/* a member of a document read by a path, or the length of a list: the column, the member in the spec (sift_agg_member_col); the value of a path the index declares is its leaf alone */
 static bool
 member_of(AggPlan *p, const SiftAggRel *rel, const Expr *e, SiftAggCol *out)
 {
@@ -484,7 +484,7 @@ member_of(AggPlan *p, const SiftAggRel *rel, const Expr *e, SiftAggCol *out)
 	int			at = 0;
 	const bool	length = array_length_of(p, rel, e, out, &path);
 
-	if (!length && (!(p->members || (rel->ops != NULL && rel->ops->jsonb != NULL && rel->ops->jsonb->exact_values)) || !sift_v6_json_map_member(rel, e, out, &path)))
+	if (!length && (!(p->members || (rel->ops != NULL && rel->ops->jsonb != NULL && rel->ops->jsonb->exact_values)) || !sift_agg_json_map_member(rel, e, out, &path)))
 		return false;
 	if (path == NIL && !length)
 		return true;
@@ -510,20 +510,20 @@ static int
 map_member_vatt(void *arg, const Expr *e, Oid *typid)
 {
 	AggPlan	   *p = arg;
-	const SiftAggRel rel = sift_v6_plan_rel(p);
+	const SiftAggRel rel = sift_agg_plan_rel(p);
 	SiftAggCol	col;
 
 	if (!member_of(p, &rel, e, &col))
 		return InvalidAttrNumber;
 	*typid = col.typid;
-	return sift_v6_col_input_attno(&col);
+	return sift_agg_col_input_attno(&col);
 }
 
 /* the flag of the test of the elements e is, or the member of a map it reads */
 static int
 member_vatt(void *arg, const Expr *e, Oid *typid)
 {
-	const int	flag = sift_v6_unnest_test_vatt(arg, e);
+	const int	flag = sift_agg_unnest_test_vatt(arg, e);
 
 	if (flag == InvalidAttrNumber)
 		return map_member_vatt(arg, e, typid);
@@ -533,18 +533,18 @@ member_vatt(void *arg, const Expr *e, Oid *typid)
 
 /* A column the scan reads as a value: a column of the index, the text or the float8 of a key of a jsonb document, a payload column of a dimension or the element of the unnest */
 bool
-sift_v6_read_of(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *out)
+sift_agg_read_of(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *out)
 {
-	const SiftAggRel rel = sift_v6_plan_rel(p);
+	const SiftAggRel rel = sift_agg_plan_rel(p);
 
-	return column_of(p, e, numeric_ok, out) || sift_v6_plan_expr_column(p, e, out) ||
-		sift_v6_json_read(&rel, index_docs_as_columns(p, e), out) || member_of(p, &rel, e, out) || sift_v6_plan_read_column(p, e, numeric_ok, out);
+	return column_of(p, e, numeric_ok, out) || sift_agg_plan_expr_column(p, e, out) ||
+		sift_agg_json_read(&rel, index_docs_as_columns(p, e), out) || member_of(p, &rel, e, out) || sift_agg_plan_read_column(p, e, numeric_ok, out);
 }
 
 bool
-sift_v6_resolve_column(void *ctx, const Expr *e, bool numeric_ok, SiftAggCol *out)
+sift_agg_resolve_column(void *ctx, const Expr *e, bool numeric_ok, SiftAggCol *out)
 {
-	return column_of(ctx, e, numeric_ok, out) || sift_v6_unnest_column(ctx, e, out);
+	return column_of(ctx, e, numeric_ok, out) || sift_agg_unnest_column(ctx, e, out);
 }
 
 /* A jsonb document attribute the format hands over whole, as the Datum of its row, to the expressions PostgreSQL evaluates over it */
@@ -567,7 +567,7 @@ document_of(const AggPlan *p, const Expr *e, SiftAggCol *out)
 static bool
 resolve_datum_column(void *ctx, const Expr *e, bool numeric_ok, SiftAggCol *out)
 {
-	return datum_column_of(ctx, e, out) || document_of(ctx, e, out) || sift_v6_plan_read_column(ctx, e, numeric_ok, out) || sift_v6_unnest_column(ctx, e, out);
+	return datum_column_of(ctx, e, out) || document_of(ctx, e, out) || sift_agg_plan_read_column(ctx, e, numeric_ok, out) || sift_agg_unnest_column(ctx, e, out);
 }
 
 static int
@@ -583,9 +583,9 @@ add_derive(AggPlan *p, const SiftAggDerive *d)
 }
 
 /*
- * the derivations the scan computes before the pipe of a join are those of PostgreSQL's evaluator (v6_pg_expr.h) over columns of the fact table and of the element of its unnest: the pipe has a vector
+ * the derivations the scan computes before the pipe of a join are those of PostgreSQL's evaluator (agg/expr/pg.h) over columns of the fact table and of the element of its unnest: the pipe has a vector
  * for each, which the rows of a RIGHT or FULL join's dimension that no fact row matched have NULL, as an expression that is NULL on NULL inputs has them. Any other is one of the joined rows
- * (sift_v6_star_joined_col)
+ * (sift_agg_star_joined_col)
  */
 static bool
 join_derive_ok(const AggPlan *p, const Expr *e)
@@ -597,7 +597,7 @@ join_derive_ok(const AggPlan *p, const Expr *e)
 		return true;
 	for (int d = 0; d < x->ndims; d++)
 		preserved |= sift_star_preserves_dim(x->dim[d].mode);
-	if (preserved && !p->unmatched_null && contain_nonstrict_functions(sift_v6_placeholder_above_join((Node *) e)))
+	if (preserved && !p->unmatched_null && contain_nonstrict_functions(sift_agg_placeholder_above_join((Node *) e)))
 		return false;
 	foreach_ptr(Var, v, pull_var_clause((Node *) e, PVC_RECURSE_PLACEHOLDERS))
 		if (v->varno != p->rel->relid && (p->elem_rel == NULL || v->varno != p->elem_rel->relid))
@@ -609,19 +609,19 @@ join_derive_ok(const AggPlan *p, const Expr *e)
 static bool
 pipe_carries(const AggPlan *p, const SiftAggDerive *d)
 {
-	return p->xseed == NULL || p->xseed->unnest || sift_v6_derive_vec_typed(d);
+	return p->xseed == NULL || p->xseed->unnest || sift_agg_derive_vec_typed(d);
 }
 
-/* e is a key or argument the scan computes (v6_plan_rewrite.h): col is its column, typed as e */
+/* e is a key or argument the scan computes (agg/plan/rewrite.h): col is its column, typed as e */
 bool
-sift_v6_derived_col(AggPlan *p, Expr *e, bool key, SiftAggCol *col)
+sift_agg_derived_col(AggPlan *p, Expr *e, bool key, SiftAggCol *col)
 {
-	const SiftAggResolver rs = {sift_v6_resolve_column, p, p->xseed != NULL && p->xseed->unnest};
+	const SiftAggResolver rs = {sift_agg_resolve_column, p, p->xseed != NULL && p->xseed->unnest};
 	SiftAggDerive d;
 	Oid			restype;
 	int			at;
 
-	if (p->pg_derive || !join_derive_ok(p, e) || !sift_v6_derive_of(&rs, e, key, &d, &restype) || !pipe_carries(p, &d) || (at = add_derive(p, &d)) == 0)
+	if (p->pg_derive || !join_derive_ok(p, e) || !sift_agg_derive_of(&rs, e, key, &d, &restype) || !pipe_carries(p, &d) || (at = add_derive(p, &d)) == 0)
 		return false;
 	*col = (SiftAggCol) {.attno = d.src.attno,.typid = restype,.scale = d.kind == SVD_NUM_EXPR ? (int) d.aux : 0,.derive = at};
 	return true;
@@ -645,7 +645,7 @@ undeclared_doc_walker(Node *n, const AggPlan *p)
 
 	if (n == NULL)
 		return false;
-	doc = sift_v6_doc_chain((const Expr *) n, &path);
+	doc = sift_agg_doc_chain((const Expr *) n, &path);
 	if (doc == NULL || doc->varno != p->rel->relid || doc->varlevelsup != 0)
 		return expression_tree_walker(n, undeclared_doc_walker, (void *) p);
 	if (p->ops->jsonb == NULL || p->ops->jsonb->path_declared == NULL)
@@ -664,8 +664,8 @@ casts_key_jsonb(Node *n, void *context)
 
 	if (n == NULL)
 		return false;
-	if (IsA(n, FuncExpr) && list_length(((FuncExpr *) n)->args) == 1 && sift_v6_jsonb_number_cast(((FuncExpr *) n)->funcid) &&
-		sift_v6_doc_chain(linitial(((FuncExpr *) n)->args), &path) != NULL)
+	if (IsA(n, FuncExpr) && list_length(((FuncExpr *) n)->args) == 1 && sift_agg_jsonb_number_cast(((FuncExpr *) n)->funcid) &&
+		sift_agg_doc_chain(linitial(((FuncExpr *) n)->args), &path) != NULL)
 		return true;
 	return expression_tree_walker(n, casts_key_jsonb, context);
 }
@@ -677,7 +677,7 @@ doc_nulls_mutator(Node *n, const AggPlan *p)
 	int			att;
 	Var		   *present;
 
-	if (n != NULL && IsA(n, NullTest) && !((const NullTest *) n)->argisrow && (present = sift_v6_doc_present_var(p, ((const NullTest *) n)->arg, &att)) != NULL)
+	if (n != NULL && IsA(n, NullTest) && !((const NullTest *) n)->argisrow && (present = sift_agg_doc_present_var(p, ((const NullTest *) n)->arg, &att)) != NULL)
 	{
 		NullTest   *nt = copyObject((NullTest *) n);
 
@@ -695,18 +695,18 @@ member_value_vars(Node *n, AggPlan *p)
 
 	if (n == NULL)
 		return NULL;
-	if ((IsA(n, FuncExpr) || IsA(n, CoerceViaIO)) && sift_v6_unnest_column(p, (const Expr *) n, &c) && c.src == SAGG_SRC_ELEM)
+	if ((IsA(n, FuncExpr) || IsA(n, CoerceViaIO)) && sift_agg_unnest_column(p, (const Expr *) n, &c) && c.src == SAGG_SRC_ELEM)
 		return (Node *) makeVar(p->elem_rel->relid, (AttrNumber) (SIFT_AGG_ELEM_VATT + c.slot), c.typid, -1, exprCollation(n), 0);
 	return expression_tree_mutator(n, member_value_vars, p);
 }
 
-/* e is a key or argument PostgreSQL's executor computes from columns of the scan (v6_pg_expr.h): col is its column, typed as e; an argument has a native vector or holds datums an exact distinct
+/* e is a key or argument PostgreSQL's executor computes from columns of the scan (agg/expr/pg.h): col is its column, typed as e; an argument has a native vector or holds datums an exact distinct
  * set takes (sift_dkey_datum_type), a key may be of any type that can be grouped */
 bool
-sift_v6_pg_derived_col(AggPlan *p, Expr *e, bool key, SiftAggCol *col)
+sift_agg_pg_derived_col(AggPlan *p, Expr *e, bool key, SiftAggCol *col)
 {
-	const SiftAggResolver rs = {p->elem_rel != NULL ? sift_v6_resolve_column : resolve_datum_column, p, false, p->elem_rel != NULL ? p->elem_rel->relid : 0};
-	const SiftAggRel rel = sift_v6_plan_rel(p);
+	const SiftAggResolver rs = {p->elem_rel != NULL ? sift_agg_resolve_column : resolve_datum_column, p, false, p->elem_rel != NULL ? p->elem_rel->relid : 0};
+	const SiftAggRel rel = sift_agg_plan_rel(p);
 	SiftAggDerive d = {0};
 	Oid			restype;
 	bool		datum;
@@ -718,17 +718,17 @@ sift_v6_pg_derived_col(AggPlan *p, Expr *e, bool key, SiftAggCol *col)
 		e = (Expr *) member_value_vars((Node *) e, p);
 	if (SIFT_JSON_NULL_CAST_RAISES && casts_key_jsonb((Node *) e, NULL))
 		return false;
-	e = (Expr *) doc_nulls_mutator((Node *) sift_v6_elem_reads_as_vars(p, sift_v6_json_vars(&rel, sift_v6_tests_split(p, e), true, false, member_vatt, p)), p);
+	e = (Expr *) doc_nulls_mutator((Node *) sift_agg_elem_reads_as_vars(p, sift_agg_json_vars(&rel, sift_agg_tests_split(p, e), true, false, member_vatt, p)), p);
 	if (undeclared_doc_walker((Node *) e, p))
 		return false;
 	if (!join_derive_ok(p, e))
-		return !p->unmatched_null && sift_v6_star_joined_col(p, e, key, col);
-	below = !equal(e, sift_v6_placeholder_above_join((Node *) e));
-	e = (Expr *) sift_v6_placeholder_strip((Node *) e);
-	if (!sift_v6_pgexpr_derive_of(p->root, &rs, p->rel->relid, e, !below && (key || p->xseed != NULL), &d, &restype, &p->spec.pgexpr))
+		return !p->unmatched_null && sift_agg_star_joined_col(p, e, key, col);
+	below = !equal(e, sift_agg_placeholder_above_join((Node *) e));
+	e = (Expr *) sift_agg_placeholder_strip((Node *) e);
+	if (!sift_agg_pgexpr_derive_of(p->root, &rs, p->rel->relid, e, !below && (key || p->xseed != NULL), &d, &restype, &p->spec.pgexpr))
 		return false;
-	datum = !key && !sift_v6_type_native(restype) && sift_dkey_datum_type(restype);
-	if (!(sift_v6_type_native(restype) || datum || (key && sift_v6_type_generic(restype) && sift_genkey_supported(restype))) || (at = add_derive(p, &d)) == 0)
+	datum = !key && !sift_agg_type_native(restype) && sift_dkey_datum_type(restype);
+	if (!(sift_agg_type_native(restype) || datum || (key && sift_agg_type_generic(restype) && sift_genkey_supported(restype))) || (at = add_derive(p, &d)) == 0)
 		return false;
 	*col = (SiftAggCol) {.attno = d.src.attno,.typid = restype,.scale = datum ? SIFT_AGG_SCALE_DATUM : 0,.derive = at,.collid = exprCollation((Node *) e)};
 	return true;

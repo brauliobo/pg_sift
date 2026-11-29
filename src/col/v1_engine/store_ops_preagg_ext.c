@@ -17,9 +17,9 @@ sift_v1_line_acc(const SiftAggLinear *lin, int64 n, SiftSrcI128 sum, int64 lo, i
 	*out = (AggAcc) {.n = n};
 	if (n == 0)
 		return true;
-	if (!sift_v6_linear_fits(lin, lo, hi) || !sift_v6_linear_sum(lin, (SiftI128) {(uint64) sum, (int64) (sum >> 64)}, n, &s))
+	if (!sift_agg_linear_fits(lin, lo, hi) || !sift_agg_linear_sum(lin, (SiftI128) {(uint64) sum, (int64) (sum >> 64)}, n, &s))
 		return false;
-	v6acc_set_i128(out, s);
+	acc_set_i128(out, s);
 	return true;
 }
 
@@ -30,9 +30,9 @@ sift_v1_sum_acc(bool is_float, int64 n, SiftSrcI128 isum, double fsum, AggAcc *o
 	if (n == 0)
 		return;
 	if (is_float)
-		*out = v6g_acc_of_f64_sum(fsum, 0, n);
+		*out = group_acc_of_f64_sum(fsum, 0, n);
 	else
-		v6acc_set_i128(out, (SiftI128) {(uint64) isum, (int64) (isum >> 64)});
+		acc_set_i128(out, (SiftI128) {(uint64) isum, (int64) (isum >> 64)});
 }
 
 void
@@ -42,7 +42,7 @@ sift_v1_extreme_acc(bool is_float, bool min, int64 n, int64 imin, int64 imax, do
 	if (n == 0)
 		return;
 	if (is_float)
-		v6acc_set_f64(out, min ? fmin : fmax);
+		acc_set_f64(out, min ? fmin : fmax);
 	else
 		out->v0 = (uint64) (min ? imin : imax);
 }
@@ -53,7 +53,7 @@ flush(SiftAggGroup *g, int agg, SiftVec *v, uint16 n)
 	SiftVec    *keys[1] = {v};
 
 	v->len = n;
-	sift_v6_group_merge_dist(g, agg, keys, v, n);
+	sift_agg_group_merge_dist(g, agg, keys, v, n);
 }
 
 void

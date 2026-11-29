@@ -22,8 +22,8 @@
 
 #define OUTL(t, ...)	do { appendStringInfo(&(t)->out, __VA_ARGS__); appendStringInfoChar(&(t)->out, '\n'); } while (0)
 
-extern void scope_v6_scenario_f8(TCheck *t);
-extern void scope_v6_scenario_monthtz(TCheck *t);
+extern void scope_scenario_f8(TCheck *t);
+extern void scope_scenario_monthtz(TCheck *t);
 
 /* ---------------------------------------------------------------------------
  * f8: NaN, infinities and signed zeros in the extremes and sums of a cube
@@ -303,7 +303,7 @@ f8_known(TCheck *t)
 }
 
 void
-scope_v6_scenario_f8(TCheck *t)
+scope_scenario_f8(TCheck *t)
 {
 	int64		exact = 0;
 	int			rounds = 16 * F8_NMODES;
@@ -480,7 +480,7 @@ monthtz_inside(TCheck *t)
 }
 
 void
-scope_v6_scenario_monthtz(TCheck *t)
+scope_scenario_monthtz(TCheck *t)
 {
 	int64		wrong_naive = 0,
 				answers = 0;

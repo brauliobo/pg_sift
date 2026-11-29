@@ -30,7 +30,7 @@ inner_body(SiftAggParRun *r)
 static void
 outer_body(SiftAggParRun *r)
 {
-	sift_v6_par_guarded(&runs[1], inner_body);
+	sift_agg_par_guarded(&runs[1], inner_body);
 }
 
 static void
@@ -38,7 +38,7 @@ test_exit_in_a_nested_run_leaves_every_barrier(void)
 {
 	for (int i = 0; i < 2; i++)
 		runs[i] = (SiftAggParRun) {.hdr = &hdr[i],.attached = true};
-	sift_v6_par_guarded(&runs[0], outer_body);
+	sift_agg_par_guarded(&runs[0], outer_body);
 	SIFT_CHECKF(!runs[0].attached && !runs[1].attached, "outer attached %d, inner attached %d", runs[0].attached, runs[1].attached);
 	SIFT_CHECKF(detached == 2, "%d barriers left", detached);
 }

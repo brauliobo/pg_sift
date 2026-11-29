@@ -290,7 +290,7 @@ arm_detail(const ArmPrice *a)
 static void
 why_scope_used(const PlannedStmt *ps)
 {
-	if (sift_v6_scope_planned(ps))
+	if (sift_agg_scope_planned(ps))
 		foreach_ptr(ArmPrice, x, arms)
 			if (strcmp(x->name, "scope") == 0)
 				x->used = true;
@@ -299,7 +299,7 @@ why_scope_used(const PlannedStmt *ps)
 static void
 why_scope_placed(const PlannedStmt *ps)
 {
-	const char *why = sift_v6_scope_placed(ps);
+	const char *why = sift_agg_scope_placed(ps);
 	ArmPrice   *a;
 
 	why_scope_used(ps);
@@ -320,7 +320,7 @@ why_scope_arm(const PlannedStmt *ps)
 	foreach_ptr(ArmPrice, a, arms)
 		if (strcmp(a->name, "scope") == 0)
 			return;
-	if ((why = sift_v6_scope_unread(ps)) != NULL)
+	if ((why = sift_agg_scope_unread(ps)) != NULL)
 		agg_report("scope", AGG_REFUSE_SCOPE, why, false, 0, -1);
 }
 

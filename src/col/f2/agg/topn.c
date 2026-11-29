@@ -2,7 +2,7 @@
  * col/f2/agg/topn.c - the units of the Top-N tournament (agg/topn/tourn.h) over an index of format major 2. The slab of a partition is queued first (its rows tighten theta before any part is opened); a
  * partition is queued with the bounds of its time column when the leading key is that column; a partition is opened into its parts, a part (opened once, with its deletion vector) into the one
  * frontier granule of a part that reads in the order of the query or the reverse of it, and into all its granules, each with the zones of its keys, otherwise. A granule is read by its leaves
- * of the keys first: the rows that cannot beat theta are dropped before the quals and the heap are looked at; the rows left are judged as the source of batches judges them (f2_v6_bridge.c).
+ * of the keys first: the rows that cannot beat theta are dropped before the quals and the heap are looked at; the rows left are judged as the source of batches judges them (col/f2/agg/bridge.c).
  * The parts the device read (SiftAggTopNDevice) are not opened: its best rows are offered first, with the addresses read from their granules, and tighten theta before the slab is scanned.
  */
 #include "postgres.h"
@@ -77,7 +77,7 @@ lead_bound(const TopSrc *s, int key, const uint8 *lo, const uint8 *hi)
 	int64		min,
 				max;
 
-	if (key != 0 || !s->lead_key || !sift_f2_v6_lead_range(lo, hi, s->lead_flags, &min, &max))
+	if (key != 0 || !s->lead_key || !sift_f2_agg_lead_range(lo, hi, s->lead_flags, &min, &max))
 		return unknown_bound;
 	return sift_f2_range_bound(min, max, false, false);
 }
@@ -97,7 +97,7 @@ partition_of(TopSrc *s, uint32 pi)
 	{
 		MemoryContext old = MemoryContextSwitchTo(s->cx);
 
-		tp->px = f2v6_pending(s->c, &s->c->plan->partitions[pi]);
+		tp->px = f2agg_pending(s->c, &s->c->plan->partitions[pi]);
 		tp->parts = palloc0(Max(s->c->plan->partlists[pi].nparts, 1) * sizeof(TopPart));
 		tp->init = true;
 		MemoryContextSwitchTo(old);
@@ -115,11 +115,11 @@ part_of(TopSrc *s, uint32 pi, uint32 pj)
 	{
 		MemoryContext old = MemoryContextSwitchTo(s->cx);
 
-		p->part = f2v6_part_open(s->c, &s->c->plan->partitions[pi], &s->c->plan->partlists[pi].parts[pj], tp->px);
+		p->part = f2agg_part_open(s->c, &s->c->plan->partitions[pi], &s->c->plan->partlists[pi].parts[pj], tp->px);
 		for (int k = 0; k < s->spec.nkeys; k++)
-			p->keyz[k] = f2v6_zones(s->c, p->part, s->key_leaf[k]);
-		for (int b = 0; b < sift_f2_v6_eval_nbounds(s->ev); b++)
-			p->boundz[b] = f2v6_zones(s->c, p->part, sift_f2_v6_eval_bound_leaf(s->ev, b));
+			p->keyz[k] = f2agg_zones(s->c, p->part, s->key_leaf[k]);
+		for (int b = 0; b < sift_f2_agg_eval_nbounds(s->ev); b++)
+			p->boundz[b] = f2agg_zones(s->c, p->part, sift_f2_agg_eval_bound_leaf(s->ev, b));
 		p->match = s->c->f->nkey > 0 && s->c->f->key_cols[0] == s->key_leaf[0] ?
 			sift_f2_order_match(s->c->f->spec.sort_flags[0] & SIFT_KEY_DESC, s->c->f->spec.sort_flags[0] & SIFT_KEY_NULLS_FIRST,
 								s->spec.order[0].desc, s->spec.order[0].nulls_first) : SF2_ORDER_NONE;
@@ -136,9 +136,9 @@ push_granule(TopSrc *s, SiftTournament *t, SiftTournKind kind, uint32 pi, uint32
 	SiftTournBound k0 = zone_bound(p->keyz[0] != NULL ? &p->keyz[0][g] : NULL, nrows),
 				k1 = s->spec.nkeys > 1 ? zone_bound(p->keyz[1] != NULL ? &p->keyz[1][g] : NULL, nrows) : unknown_bound;
 
-	if (sift_f2_v6_ruled_out(s->ev, (SiftZone *const *) p->boundz, g, nrows))
+	if (sift_f2_agg_ruled_out(s->ev, (SiftZone *const *) p->boundz, g, nrows))
 	{
-		sift_f2_v6_eval_skips(s->ev)->granules++;
+		sift_f2_agg_eval_skips(s->ev)->granules++;
 		return;
 	}
 	sift_tourn_push(t, kind, pi, g, pj, &k0, s->spec.nkeys > 1 ? &k1 : NULL);
@@ -226,7 +226,7 @@ offer_device(TopSrc *s, SiftTournament *t)
 			SIFT_INVARIANT(part != NULL, "the device read part generation %llu of index %u, which the plan of the scan lacks", (unsigned long long) c->part_gen, s->spec.indexoid);
 			MemoryContextReset(s->gcx);
 			old = MemoryContextSwitchTo(s->gcx);
-			f2v6_granule(s->c, part_of(s, part->slot, part->idx)->part, c->granule, NULL, 0, &g);
+			f2agg_granule(s->c, part_of(s, part->slot, part->idx)->part, c->granule, NULL, 0, &g);
 			MemoryContextSwitchTo(old);
 			at = c;
 		}
@@ -251,20 +251,20 @@ top_seed(void *src, SiftTournament *t)
 {
 	TopSrc	   *s = src;
 	const SiftPlanSnapshot *plan = s->c->plan;
-	SiftAggSkipStats *skips = sift_f2_v6_eval_skips(s->ev);
+	SiftAggSkipStats *skips = sift_f2_agg_eval_skips(s->ev);
 
 	offer_device(s, t);
 	for (int i = 0; i < plan->npartitions; i++)
-		if (plan->partitions[i].l0_slab_blk != InvalidBlockNumber && sift_f2_v6_eval_entry_meets_keys(s->ev, &plan->partitions[i]))
+		if (plan->partitions[i].l0_slab_blk != InvalidBlockNumber && sift_f2_agg_eval_entry_meets_keys(s->ev, &plan->partitions[i]))
 			sift_tourn_push(t, STOK_L0_SLAB, (uint32) i, 0, 0, NULL, NULL);
 	for (int i = 0; i < plan->npartitions; i++)
 	{
 		const SiftPartitionEntry *e = &plan->partitions[i];
-		const bool	dirty = f2v6_time_dirty(s->c, e);
+		const bool	dirty = f2agg_time_dirty(s->c, e);
 		SiftTournBound k0 = dirty ? unknown_bound : time_bound(s, 0, e->time_min, e->time_max),
 					k1 = s->spec.nkeys > 1 && !dirty ? time_bound(s, 1, e->time_min, e->time_max) : unknown_bound;
 
-		if (!sift_f2_v6_eval_entry_meets_keys(s->ev, e) || !f2v6_entry_meets_time(s->c, e, sift_f2_v6_eval_window(s->ev)))
+		if (!sift_f2_agg_eval_entry_meets_keys(s->ev, e) || !f2agg_entry_meets_time(s->c, e, sift_f2_agg_eval_window(s->ev)))
 		{
 			skips->partitions++;
 			continue;
@@ -290,14 +290,14 @@ top_expand(void *src, SiftTournament *t, const SiftTopNSchedTok *tok)
 		for (int j = 0; j < list->nparts; j++)
 		{
 			const SiftPartDesc *d = &list->parts[j];
-			const bool	known = part_time_known(d, 0) && part_time_known(d, 1) && !f2v6_time_dirty(s->c, e);
+			const bool	known = part_time_known(d, 0) && part_time_known(d, 1) && !f2agg_time_dirty(s->c, e);
 			SiftTournBound k0 = known ? time_bound(s, 0, d->time_min, d->time_max) : unknown_bound,
 						k1 = known && s->spec.nkeys > 1 ? time_bound(s, 1, d->time_min, d->time_max) : unknown_bound;
 
-			if (sift_store_gen_skipped(s->dev.skip, s->dev.nskip, d->part_gen) || !f2v6_part_meets_time(s->c, e, d, sift_f2_v6_eval_window(s->ev)) ||
-				!sift_f2_v6_eval_part_meets_keys(s->ev, d))
+			if (sift_store_gen_skipped(s->dev.skip, s->dev.nskip, d->part_gen) || !f2agg_part_meets_time(s->c, e, d, sift_f2_agg_eval_window(s->ev)) ||
+				!sift_f2_agg_eval_part_meets_keys(s->ev, d))
 			{
-				sift_f2_v6_eval_skips(s->ev)->parts++;
+				sift_f2_agg_eval_skips(s->ev)->parts++;
 				continue;
 			}
 			if (!k0.known && !patched(e))
@@ -382,12 +382,12 @@ top_scan(void *src, SiftTournament *t, const SiftTopNSchedTok *tok)
 	MemoryContextReset(s->gcx);
 	old = MemoryContextSwitchTo(s->gcx);
 	if (tok->kind == STOK_L0_SLAB)
-		f2v6_slab(s->c, &s->c->plan->partitions[tok->part_slot], partition_of(s, tok->part_slot)->px, false, s->leaves, s->nleaves, &g);
+		f2agg_slab(s->c, &s->c->plan->partitions[tok->part_slot], partition_of(s, tok->part_slot)->px, false, s->leaves, s->nleaves, &g);
 	else
-		f2v6_granule(s->c, part_of(s, tok->part_slot, tok->part_idx)->part, tok->local_g, s->leaves, s->nleaves, &g);
+		f2agg_granule(s->c, part_of(s, tok->part_slot, tok->part_idx)->part, tok->local_g, s->leaves, s->nleaves, &g);
 	pass = palloc((g.n + 63) / 64 * sizeof(uint64));
 	drop_worse_than_theta(s, t, &g, g.live);
-	if (sift_f2_v6_eval_rows(s->ev, &g, g.live, pass) > 0)
+	if (sift_f2_agg_eval_rows(s->ev, &g, g.live, pass) > 0)
 		offer(s, t, &g, pass, tok->part_slot, tok->kind == STOK_L0_SLAB ? 0 : tok->local_g);
 	MemoryContextSwitchTo(old);
 }
@@ -395,7 +395,7 @@ top_scan(void *src, SiftTournament *t, const SiftTopNSchedTok *tok)
 static bool
 top_fetch(void *src, const SiftTopNWinRow *w, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
 {
-	return f2v6_fetch(((TopSrc *) src)->c, w->tid, attnos, n, values, isnull);
+	return f2agg_fetch(((TopSrc *) src)->c, w->tid, attnos, n, values, isnull);
 }
 
 static void
@@ -403,27 +403,27 @@ top_close(void *src)
 {
 	TopSrc	   *s = src;
 
-	f2v6_end(s->c);
+	f2agg_end(s->c);
 	MemoryContextDelete(s->cx);
 }
 
 bool
-sift_f2_v6_topn_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst)
+sift_f2_agg_topn_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst)
 {
-	MemoryContext cx = sift_mem_allocset_create(estate->es_query_cxt, "sift f2 v6 topn");
+	MemoryContext cx = sift_mem_allocset_create(estate->es_query_cxt, "sift f2 agg topn");
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	TopSrc	   *s = palloc0(sizeof(TopSrc));
 	const SiftColRel *rel;
 	const int  *evl;
 
 	s->cx = cx;
-	s->gcx = sift_mem_allocset_create(cx, "sift f2 v6 topn granule");
+	s->gcx = sift_mem_allocset_create(cx, "sift f2 agg topn granule");
 	s->spec = *spec;
-	s->c = f2v6_begin(cx, estate->es_snapshot, spec->indexoid);
-	s->ev = sift_f2_v6_eval_new(cx, s->c, in, quals, false);
+	s->c = f2agg_begin(cx, estate->es_snapshot, spec->indexoid);
+	s->ev = sift_f2_agg_eval_new(cx, s->c, in, quals, false);
 	rel = sift_col_rel(s->c->index);
 	s->partitions = palloc0(Max(s->c->plan->npartitions, 1) * sizeof(TopPartition));
-	evl = sift_f2_v6_eval_leaves(s->ev, &s->nleaves);
+	evl = sift_f2_agg_eval_leaves(s->ev, &s->nleaves);
 	memcpy(s->leaves, evl, s->nleaves * sizeof(int));
 	for (int k = 0; k < spec->nkeys; k++)
 	{
@@ -431,7 +431,7 @@ sift_f2_v6_topn_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAggI
 
 		if (d->lanes > 1 || (d->store != SIFT_COLS_INT && d->store != SIFT_COLS_F4 && d->store != SIFT_COLS_F8))
 		{
-			f2v6_end(s->c);
+			f2agg_end(s->c);
 			MemoryContextSwitchTo(old);
 			MemoryContextDelete(cx);
 			return false;
@@ -443,6 +443,6 @@ sift_f2_v6_topn_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAggI
 	s->lead_key = s->c->f->nkey > 0 && s->key_leaf[0] == s->c->f->key_cols[0] && rel->schema->cols[s->key_leaf[0]].store == SIFT_COLS_INT;
 	s->lead_flags = s->c->f->spec.sort_flags[0];
 	MemoryContextSwitchTo(old);
-	*dst = (SiftAggTopNSource) {.ops = {.expand = top_expand,.frontier_next = top_frontier_next,.scan = top_scan},.src = s,.device = top_device,.seed = top_seed,.fetch = top_fetch,.close = top_close,.skips = sift_f2_v6_eval_skips(s->ev)};
+	*dst = (SiftAggTopNSource) {.ops = {.expand = top_expand,.frontier_next = top_frontier_next,.scan = top_scan},.src = s,.device = top_device,.seed = top_seed,.fetch = top_fetch,.close = top_close,.skips = sift_f2_agg_eval_skips(s->ev)};
 	return true;
 }

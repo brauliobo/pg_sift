@@ -34,19 +34,19 @@
 #include "core/compat.h"
 
 SiftSipFilter *
-sift_v6_sip_start(MemoryContext cxt, SiftVecType key_type, double est_ndv)
+sift_agg_sip_start(MemoryContext cxt, SiftVecType key_type, double est_ndv)
 {
 	return sift_sip_create(cxt, key_type, (uint64) Max(est_ndv, 1.0), sift_sip_budget_bytes());
 }
 
 void
-sift_v6_sip_add_key(SiftSipFilter *sip, int64 key)
+sift_agg_sip_add_key(SiftSipFilter *sip, int64 key)
 {
 	sift_sip_insert_i64(sip, key);
 }
 
 void
-sift_v6_sip_finish(SiftSipFilter *sip)
+sift_agg_sip_finish(SiftSipFilter *sip)
 {
 	sift_sip_finalize(sip);
 }
@@ -117,7 +117,7 @@ wrap_close(SiftAggSource *s)
 }
 
 SiftAggSource *
-sift_v6_sip_wrap(MemoryContext cxt, SiftAggSource *inner, const SiftSipFilter *sip, int key_slot, SiftSipStats *stats)
+sift_agg_sip_wrap(MemoryContext cxt, SiftAggSource *inner, const SiftSipFilter *sip, int key_slot, SiftSipStats *stats)
 {
 	SipSource  *w = MemoryContextAllocZero(cxt, sizeof(SipSource));
 
@@ -186,7 +186,7 @@ join_of(PlannerInfo *root, RelOptInfo *rel, const Node *l, const Node *r, bool p
 	if (j->dim == NULL || j->dim->reloptkind != RELOPT_BASEREL || !filtering_join(root, rel->relid, j->dim->relid, pushed))
 		return false;
 	rte = planner_rt_fetch(j->dim->relid, root);
-	if (!sift_v6_rte_stored(rte) || rte->inh || rte->tablesample != NULL || agg_rte_has_rls(root, rte) || j->dim->rows > SIFT_AGG_SIP_DIM_ROWS)
+	if (!sift_agg_rte_stored(rte) || rte->inh || rte->tablesample != NULL || agg_rte_has_rls(root, rte) || j->dim->rows > SIFT_AGG_SIP_DIM_ROWS)
 		return false;
 	foreach_node(RestrictInfo, ri, j->dim->baserestrictinfo)
 		if (ri->pseudoconstant || contain_volatile_functions((Node *) ri->clause) || contain_subplans((Node *) ri->clause))
@@ -226,13 +226,13 @@ pushable(RelOptInfo *rel, const SiftAggInput *source)
 		SiftAggInput in = *source;
 		SiftAggVexpr probe;
 
-		if (!ri->pseudoconstant && sift_v6_vexpr_quals(CurrentMemoryContext, list_make1(ri->clause), rel->relid, NULL, &in, &probe))
+		if (!ri->pseudoconstant && sift_agg_vexpr_quals(CurrentMemoryContext, list_make1(ri->clause), rel->relid, NULL, &in, &probe))
 			pushed = lappend(pushed, ri->clause);
 	}
 	return pushed;
 }
 
-const CustomPathMethods sift_agg_sip_path_methods = {"Sift Join Filter", sift_agg_v6_sip_plan_path, NULL};
+const CustomPathMethods sift_agg_sip_path_methods = {"Sift Join Filter", sift_agg_sip_plan_path, NULL};
 
 /* the scan gives the columns of the table, not its system columns (ctid): a condition or output that reads one is the heap's */
 static bool
@@ -288,7 +288,7 @@ static bool
 sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const SipJoin *j)
 {
 	SiftAggInput in = src->input;
-	const int	slot = sift_v6_input_add_var(&in, j->fact_key);
+	const int	slot = sift_agg_input_add_var(&in, j->fact_key);
 	const double rows = clamp_row_est(rel->rows * j->kept);
 	Cost		open,
 				scan;
@@ -299,8 +299,8 @@ sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const 
 	ints = list_make5_int((int) src->reloid, (int) rel->relid, (int) planner_rt_fetch(j->dim->relid, root)->relid, (int) j->dim->relid, j->fact_key->varattno);
 	ints = lappend_int(lappend_int(ints, j->dim_key->varattno), (int) Min(j->dim->rows, (double) INT_MAX));
 	ints = lappend_int(ints, src->is_table);
-	sift_v6_source_filter_price(root, rel, src, j->fact_key->varattno, &open, &scan);
-	sift_v6_add_path(rel, &sift_agg_sip_path_methods, open, scan + sift_v6_fetch_cost(src->is_table) * rows + sift_v6_rel_read_cost(j->dim) + cpu_operator_cost * rel->rows, rows, NIL,
+	sift_agg_source_filter_price(root, rel, src, j->fact_key->varattno, &open, &scan);
+	sift_agg_add_path(rel, &sift_agg_sip_path_methods, open, scan + sift_agg_fetch_cost(src->is_table) * rows + sift_agg_rel_read_cost(j->dim) + cpu_operator_cost * rel->rows, rows, NIL,
 					 list_make3(ints, pushable(rel, &src->input), clauses_of(j->dim->baserestrictinfo)), NIL);
 	return true;
 }
@@ -317,9 +317,9 @@ sip_join(PlannerInfo *root, RelOptInfo *rel, const Node *fact_key, const Node *d
 	j.kept = kept_share(root, rel, &j);
 	if (j.kept > SIFT_AGG_SIP_DIM_KEEP)
 		return false;
-	src = sift_v6_rel_sources_alloc(root, rel, &nsrc);
+	src = sift_agg_rel_sources_alloc(root, rel, &nsrc);
 	for (int i = 0; i < nsrc; i++)
-		if (sift_v6_source_usable(&src[i]) && sip_path(root, rel, &src[i], &j))
+		if (sift_agg_source_usable(&src[i]) && sip_path(root, rel, &src[i], &j))
 			return true;
 	return false;
 }
@@ -354,15 +354,15 @@ sip_joins(PlannerInfo *root, RelOptInfo *rel)
 }
 
 void
-sift_agg_v6_sip_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
+sift_agg_sip_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
 {
-	if (!sift_enable_agg || rte->rtekind != RTE_RELATION || rel->reloptkind != RELOPT_BASEREL || !sift_v6_base_rel_ok(root, rel))
+	if (!sift_enable_agg || rte->rtekind != RTE_RELATION || rel->reloptkind != RELOPT_BASEREL || !sift_agg_base_rel_ok(root, rel))
 		return;
 	(void) sip_joins(root, rel);
 }
 
 Plan *
-sift_agg_v6_sip_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
+sift_agg_sip_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
 {
 	CustomScan *cs = makeNode(CustomScan);
 	const List *ints = linitial(best->custom_private);
@@ -372,9 +372,9 @@ sift_agg_v6_sip_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, 
 	cs->scan.scanrelid = rel->relid;
 	cs->flags = best->flags;
 	cs->custom_private = best->custom_private;
-	sift_v6_collect_params((Node *) list_nth(best->custom_private, PRIV_FACT_QUALS), &cs->custom_exprs);
-	sift_v6_collect_params((Node *) list_nth(best->custom_private, PRIV_DIM_QUALS), &cs->custom_exprs);
-	cs->methods = &sift_agg_v6_sip_plan_methods;
+	sift_agg_collect_params((Node *) list_nth(best->custom_private, PRIV_FACT_QUALS), &cs->custom_exprs);
+	sift_agg_collect_params((Node *) list_nth(best->custom_private, PRIV_DIM_QUALS), &cs->custom_exprs);
+	cs->methods = &sift_agg_sip_plan_methods;
 	root->glob->relationOids = lappend_oid(lappend_oid(root->glob->relationOids, (Oid) list_nth_int(ints, 0)), (Oid) list_nth_int(ints, 2));
 	return &cs->scan.plan;
 }
@@ -431,7 +431,7 @@ sip_build(SipState *st, EState *estate, SiftVecType key_type)
 	ExprContext *ec = st->css.ss.ps.ps_ExprContext;
 	TableScanDesc scan = sift_table_beginscan(dim, estate->es_snapshot, 0, NULL);
 	TupleTableSlot *slot = table_slot_create(dim, NULL);
-	SiftSipFilter *sip = sift_v6_sip_start(st->cx, key_type, (double) list_nth_int(ints, 6));
+	SiftSipFilter *sip = sift_agg_sip_start(st->cx, key_type, (double) list_nth_int(ints, 6));
 	const AttrNumber key = (AttrNumber) list_nth_int(ints, 5);
 	const Oid	typid = TupleDescAttr(RelationGetDescr(dim), key - 1)->atttypid;
 
@@ -448,14 +448,14 @@ sip_build(SipState *st, EState *estate, SiftVecType key_type)
 		}
 		d = slot_getattr(slot, key, &isnull);
 		if (!isnull)
-			sift_v6_sip_add_key(sip, typid == INT2OID ? DatumGetInt16(d) : typid == INT8OID || typid == TIMESTAMPOID || typid == TIMESTAMPTZOID ? DatumGetInt64(d) : DatumGetInt32(d));
+			sift_agg_sip_add_key(sip, typid == INT2OID ? DatumGetInt16(d) : typid == INT8OID || typid == TIMESTAMPOID || typid == TIMESTAMPTZOID ? DatumGetInt64(d) : DatumGetInt32(d));
 		ResetExprContext(ec);
 		CHECK_FOR_INTERRUPTS();
 	}
 	ExecDropSingleTupleTableSlot(slot);
 	table_endscan(scan);
 	table_close(dim, NoLock);
-	sift_v6_sip_finish(sip);
+	sift_agg_sip_finish(sip);
 	return sip;
 }
 
@@ -467,24 +467,24 @@ sip_run(SipState *st, EState *estate)
 	SiftAggInput in;
 	SiftAggVexpr quals;
 	const bool	is_table = list_nth_int(ints, 7);
-	Relation	source = sift_v6_source_open((Oid) list_nth_int(ints, 0), is_table, AccessShareLock, &in);
+	Relation	source = sift_agg_source_open((Oid) list_nth_int(ints, 0), is_table, AccessShareLock, &in);
 	const AttrNumber fact_key = (AttrNumber) list_nth_int(ints, 4);
 	Var		   *key;
 	int			slot;
 	bool		compiled;
 
-	sift_v6_source_enter(source, is_table, estate->es_snapshot);
-	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg v6 sip");
-	sift_v6_input_bind(&in, estate);
+	sift_agg_source_enter(source, is_table, estate->es_snapshot);
+	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg sip");
+	sift_agg_input_bind(&in, estate);
 	key = makeVar((Index) list_nth_int(ints, 1), fact_key, TupleDescAttr(RelationGetDescr(st->css.ss.ss_currentRelation), fact_key - 1)->atttypid, -1, InvalidOid, 0);
-	sift_v6_source_close(source, is_table, NoLock);
-	compiled = (slot = sift_v6_input_add_var(&in, key)) >= 0 && sift_v6_vexpr_quals(st->cx, pushed, (Index) list_nth_int(ints, 1), estate->es_param_list_info, &in, &quals);
+	sift_agg_source_close(source, is_table, NoLock);
+	compiled = (slot = sift_agg_input_add_var(&in, key)) >= 0 && sift_agg_vexpr_quals(st->cx, pushed, (Index) list_nth_int(ints, 1), estate->es_param_list_info, &in, &quals);
 	SIFT_INVARIANT(compiled, "the filtered scan of relation %u is not compiled", (Oid) list_nth_int(ints, 0));
 	st->sip = sip_build(st, estate, in.col[slot].type);
 	st->ran = true;
 	if (sift_sip_is_empty(st->sip))
 		return;
-	st->src = sift_v6_sip_wrap(st->cx, sift_v6_rel_open(estate, &in, pushed == NIL ? NULL : &quals, false), st->sip, slot, &st->stats);
+	st->src = sift_agg_sip_wrap(st->cx, sift_agg_rel_open(estate, &in, pushed == NIL ? NULL : &quals, false), st->sip, slot, &st->stats);
 }
 
 static TupleTableSlot *
@@ -570,13 +570,13 @@ sip_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 {
 	SipState   *st = (SipState *) node;
 
-	sift_v6_explain_index(es, (Oid) linitial_int(linitial(st->priv)), list_nth_int(linitial(st->priv), 7));
+	sift_agg_explain_index(es, (Oid) linitial_int(linitial(st->priv)), list_nth_int(linitial(st->priv), 7));
 	ExplainPropertyList("Lookup Joins", list_make1(get_rel_name((Oid) list_nth_int(linitial(st->priv), 2))), es);
 	if (st->ran)
 	{
 		ExplainPropertyInteger("Join Key Filters", NULL, 1, es);
-		sift_v6_explain_count(es, "Filter Rows In", (int64) st->stats.rows_in);
-		sift_v6_explain_count(es, "Filter Rows Out", (int64) st->stats.rows_out);
+		sift_agg_explain_count(es, "Filter Rows In", (int64) st->stats.rows_in);
+		sift_agg_explain_count(es, "Filter Rows Out", (int64) st->stats.rows_out);
 	}
 }
 
@@ -599,4 +599,4 @@ sip_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_agg_v6_sip_plan_methods = {"Sift Join Filter", sip_create_state};
+const CustomScanMethods sift_agg_sip_plan_methods = {"Sift Join Filter", sip_create_state};

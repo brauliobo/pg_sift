@@ -12,7 +12,7 @@ same_value(bool bytes, const SiftProjConst *a, const SiftProjConst *b)
 }
 
 int
-sift_v6_in_seek_values(const SiftProjPred *in, SiftProjConst *out)
+sift_agg_in_seek_values(const SiftProjPred *in, SiftProjConst *out)
 {
 	int			n = 0;
 
@@ -32,7 +32,7 @@ sift_v6_in_seek_values(const SiftProjPred *in, SiftProjConst *out)
 }
 
 void
-sift_v6_in_seek_preds(const SiftProjPred *preds, int n, int in_idx, const SiftProjConst *val, SiftProjPred *out, SiftProjConst *one)
+sift_agg_in_seek_preds(const SiftProjPred *preds, int n, int in_idx, const SiftProjConst *val, SiftProjPred *out, SiftProjConst *one)
 {
 	memcpy(out, preds, n * sizeof(SiftProjPred));
 	*one = *val;
@@ -42,7 +42,7 @@ sift_v6_in_seek_preds(const SiftProjPred *preds, int n, int in_idx, const SiftPr
 }
 
 int
-sift_v6_in_seek_pred_index(const SiftProjSpec *order, const SiftAggSortUse *use, const SiftProjPred *preds, int n)
+sift_agg_in_seek_pred_index(const SiftProjSpec *order, const SiftAggSortUse *use, const SiftProjPred *preds, int n)
 {
 	if (!use->in_merge)
 		return -1;
@@ -53,7 +53,7 @@ sift_v6_in_seek_pred_index(const SiftProjSpec *order, const SiftAggSortUse *use,
 }
 
 SiftProjSpec
-sift_v6_in_seek_order(const SiftAggProjQuery *q)
+sift_agg_in_seek_order(const SiftAggProjQuery *q)
 {
 	SiftProjSpec s = {.kind = SIFT_PROJ_SORT,.nkeys = q->norder,.distinct_leaf = -1};
 

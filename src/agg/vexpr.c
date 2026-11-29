@@ -33,7 +33,7 @@
 #include "core/store/ops.h"
 
 bool
-sift_v6_vec_type(Oid typid, int32 typmod, SiftAggInCol *out)
+sift_agg_vec_type(Oid typid, int32 typmod, SiftAggInCol *out)
 {
 	*out = (SiftAggInCol) {.typid = typid};
 	switch (typid)
@@ -64,7 +64,7 @@ sift_v6_vec_type(Oid typid, int32 typmod, SiftAggInCol *out)
 }
 
 void
-sift_v6_input_init_info(SiftAggInput *in, const IndexOptInfo *ix)
+sift_agg_input_init_info(SiftAggInput *in, const IndexOptInfo *ix)
 {
 	*in = (SiftAggInput) {.indexoid = ix->indexoid,.nkeys = ix->ncolumns};
 	for (int i = 0; i < ix->ncolumns; i++)
@@ -72,13 +72,13 @@ sift_v6_input_init_info(SiftAggInput *in, const IndexOptInfo *ix)
 }
 
 void
-sift_v6_input_bind(SiftAggInput *in, EState *estate)
+sift_agg_input_bind(SiftAggInput *in, EState *estate)
 {
 	in->estate = estate;
 }
 
 void
-sift_v6_input_init_rel(SiftAggInput *in, Relation index)
+sift_agg_input_init_rel(SiftAggInput *in, Relation index)
 {
 	*in = (SiftAggInput) {.indexoid = RelationGetRelid(index),.nkeys = index->rd_index->indnatts};
 	for (int i = 0; i < in->nkeys; i++)
@@ -86,7 +86,7 @@ sift_v6_input_init_rel(SiftAggInput *in, Relation index)
 }
 
 void
-sift_v6_input_init_table(SiftAggInput *in, Relation tbl)
+sift_agg_input_init_table(SiftAggInput *in, Relation tbl)
 {
 	*in = (SiftAggInput) {.indexoid = RelationGetRelid(tbl),.is_table = true,.nkeys = RelationGetDescr(tbl)->natts};
 }
@@ -104,7 +104,7 @@ input_col(const SiftAggInput *in, AttrNumber attno)
 }
 
 int
-sift_v6_input_attno(const SiftAggInput *in, int col)
+sift_agg_input_attno(const SiftAggInput *in, int col)
 {
 	return in->is_table ? col : in->keys[col - 1];
 }
@@ -127,22 +127,22 @@ input_add(SiftAggInput *in, const Var *v, SiftAggInCol col, SiftAggClass cls)
 	for (int k = 0; k < in->ncols; k++)
 		if (in->col[k].attno == col.attno)
 			return k;
-	if (in->ncols == SIFT_AGG_MAX_COLS || !sift_v6_input_holds(in, col.attno, cls))
+	if (in->ncols == SIFT_AGG_MAX_COLS || !sift_agg_input_holds(in, col.attno, cls))
 		return -1;
 	in->col[in->ncols] = col;
 	return in->ncols++;
 }
 
 int
-sift_v6_input_add_var(SiftAggInput *in, const Var *v)
+sift_agg_input_add_var(SiftAggInput *in, const Var *v)
 {
 	SiftAggInCol col;
 
-	return sift_v6_vec_type(var_type(v), v->vartypmod, &col) ? input_add(in, v, col, sift_v6_class(var_type(v))) : -1;
+	return sift_agg_vec_type(var_type(v), v->vartypmod, &col) ? input_add(in, v, col, sift_agg_class(var_type(v))) : -1;
 }
 
 int
-sift_v6_input_add_text(SiftAggInput *in, const Var *v)
+sift_agg_input_add_text(SiftAggInput *in, const Var *v)
 {
 	const Oid	typid = var_type(v);
 
@@ -153,20 +153,20 @@ sift_v6_input_add_text(SiftAggInput *in, const Var *v)
 static bool
 value_vec(Oid typid, int32 typmod, SiftAggInCol *col)
 {
-	const SiftAggClass cls = sift_v6_class(typid);
+	const SiftAggClass cls = sift_agg_class(typid);
 
-	if (sift_v6_vec_type(typid, typmod, col))
+	if (sift_agg_vec_type(typid, typmod, col))
 		return col->type != SVEC_NUM128;
 	*col = (SiftAggInCol) {.typid = typid,.type = cls == SAGG_C_TEXT ? SVEC_STRVIEW : cls == SAGG_C_BOOL ? SVEC_BOOL : SVEC_F64};
 	return cls == SAGG_C_TEXT || cls == SAGG_C_BOOL || cls == SAGG_C_F64;
 }
 
 int
-sift_v6_input_add_value(SiftAggInput *in, const Var *v)
+sift_agg_input_add_value(SiftAggInput *in, const Var *v)
 {
 	const Oid	typid = var_type(v);
 	SiftAggInCol col;
-	const int	slot = value_vec(typid, v->vartypmod, &col) ? input_add(in, v, col, sift_v6_class(typid)) : -1;
+	const int	slot = value_vec(typid, v->vartypmod, &col) ? input_add(in, v, col, sift_agg_class(typid)) : -1;
 
 	return slot >= 0 ? slot : input_add(in, v, (SiftAggInCol) {.typid = typid,.type = SVEC_DATUM}, SAGG_C_DATUM);
 }
@@ -288,7 +288,7 @@ mask_node(Comp *c, AttrNumber attno, const char *key)
 	SiftVexprNode *n;
 	int			m;
 
-	if (i < 0 || !sift_v6_input_holds(in, i + 1, key == NULL ? SAGG_C_BOOL : SAGG_C_NONE))
+	if (i < 0 || !sift_agg_input_holds(in, i + 1, key == NULL ? SAGG_C_BOOL : SAGG_C_NONE))
 		return NULL;
 	for (m = 0; m < in->nmasks; m++)
 		if (in->mask[m].attno == i + 1 && (in->mask[m].key == NULL) == (key == NULL) && (key == NULL || strcmp(in->mask[m].key, key) == 0))
@@ -317,7 +317,7 @@ numeric_const(Comp *c, Datum value, bool isnull, int32 typmod)
 
 	if (isnull)
 	{
-		if (!sift_v6_vec_type(NUMERICOID, typmod, &t))
+		if (!sift_agg_vec_type(NUMERICOID, typmod, &t))
 			return NULL;
 		n = node_new(c, SVX_NULL, t.type);
 		n->scale = t.scale;
@@ -353,7 +353,7 @@ const_node(Comp *c, Oid typid, int32 typmod, Datum value, bool isnull)
 	}
 	if (typid == NUMERICOID)
 		return numeric_const(c, value, isnull, typmod);
-	if (!sift_v6_vec_type(typid, -1, &t))
+	if (!sift_agg_vec_type(typid, -1, &t))
 		return NULL;
 	if (isnull)
 		return node_new(c, SVX_NULL, t.type);
@@ -404,7 +404,7 @@ param_node(Comp *c, const Param *p)
 		return NULL;
 	if (c->params == NULL)
 		return const_node(c, p->paramtype, p->paramtypmod, (Datum) 0, true);
-	if (!sift_v6_param_value(c->params, p, &value, &isnull))
+	if (!sift_agg_param_value(c->params, p, &value, &isnull))
 		return NULL;
 	return const_node(c, p->paramtype, p->paramtypmod, value, isnull);
 }
@@ -419,7 +419,7 @@ var_node(Comp *c, const Var *v)
 		return NULL;
 	if (v->vartype == BOOLOID)
 		return mask_node(c, v->varattno, NULL);
-	if ((slot = sift_v6_input_add_var(c->in, v)) < 0)
+	if ((slot = sift_agg_input_add_var(c->in, v)) < 0)
 		return NULL;
 	n = node_new(c, SVX_COL, c->in->col[slot].type);
 	n->aux = slot;
@@ -454,7 +454,7 @@ jsonb_exists_node(Comp *c, List *args)
 }
 
 bool
-sift_v6_cmp_op_of(const char *name, int *op)
+sift_agg_cmp_op_of(const char *name, int *op)
 {
 	static const struct
 	{
@@ -482,11 +482,11 @@ binary_node(Comp *c, const char *name, const Node *l, const Node *r)
 
 	if (dl == DOM_NONE || dl != domain_of(exprType(r)))
 		return NULL;
-	if (!sift_v6_cmp_op_of(name, &cmp) && !(arithmetic_ok(l) && arithmetic_ok(r) && strlen(name) == 1 && strchr(dl == DOM_INT ? "+-*/%" : "+-*/", name[0])))
+	if (!sift_agg_cmp_op_of(name, &cmp) && !(arithmetic_ok(l) && arithmetic_ok(r) && strlen(name) == 1 && strchr(dl == DOM_INT ? "+-*/%" : "+-*/", name[0])))
 		return NULL;
 	if ((a = conv(c, l)) == NULL || (b = conv(c, r)) == NULL)
 		return NULL;
-	if (sift_v6_cmp_op_of(name, &cmp))
+	if (sift_agg_cmp_op_of(name, &cmp))
 	{
 		n = node_args2(c, SVX_CMP, SVEC_BOOL, a, b);
 		n->aux = cmp;
@@ -666,7 +666,7 @@ any_node(Comp *c, const ScalarArrayOpExpr *sa)
 	a = DatumGetArrayTypeP(arr->constvalue);
 	if (ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a)) > SIFT_AGG_ANY_MAX || domain_of(exprType(left)) == DOM_NONE || domain_of(exprType(left)) != domain_of(ARR_ELEMTYPE(a)))
 		return NULL;
-	sift_v6_array_elems(a, &el, &nulls, &n);
+	sift_agg_array_elems(a, &el, &nulls, &n);
 	if (n == 0)
 	{
 		acc = node_new(c, SVX_BOOL_CONST, SVEC_BOOL);
@@ -775,11 +775,11 @@ finish(Comp *c, SiftVexprNode *root, SiftAggVexpr *out)
 static Comp
 comp_start(MemoryContext keep, Index relid, ParamListInfo params, SiftAggInput *in)
 {
-	return (Comp) {.cxt = AllocSetContextCreate(CurrentMemoryContext, "sift v6 vexpr nodes", ALLOCSET_SMALL_SIZES),.keep = keep,.relid = relid,.params = params,.in = in};
+	return (Comp) {.cxt = AllocSetContextCreate(CurrentMemoryContext, "sift agg vexpr nodes", ALLOCSET_SMALL_SIZES),.keep = keep,.relid = relid,.params = params,.in = in};
 }
 
 bool
-sift_v6_vexpr_compile(MemoryContext cxt, const Node *e, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out)
+sift_agg_vexpr_compile(MemoryContext cxt, const Node *e, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out)
 {
 	Comp		c = comp_start(cxt, relid, params, in);
 
@@ -787,7 +787,7 @@ sift_v6_vexpr_compile(MemoryContext cxt, const Node *e, Index relid, ParamListIn
 }
 
 bool
-sift_v6_vexpr_quals(MemoryContext cxt, const List *clauses, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out)
+sift_agg_vexpr_quals(MemoryContext cxt, const List *clauses, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out)
 {
 	Comp		c = comp_start(cxt, relid, params, in);
 	SiftVexprNode *root = NULL;
@@ -796,11 +796,11 @@ sift_v6_vexpr_quals(MemoryContext cxt, const List *clauses, Index relid, ParamLi
 	{
 		SiftVexprNode *x;
 
-		sift_v6_bounds_of(clause, c.relid, c.params, c.in, &c.nbounds, c.bound);
-		if (c.nsets < SIFT_AGG_MAX_SETS && (sift_v6_or_ranges_of(cxt, clause, c.relid, c.params, c.in, &c.set[c.nsets]) ||
-										   sift_v6_null_range_of(cxt, clause, c.relid, c.params, c.in, &c.set[c.nsets])))
+		sift_agg_bounds_of(clause, c.relid, c.params, c.in, &c.nbounds, c.bound);
+		if (c.nsets < SIFT_AGG_MAX_SETS && (sift_agg_or_ranges_of(cxt, clause, c.relid, c.params, c.in, &c.set[c.nsets]) ||
+										   sift_agg_null_range_of(cxt, clause, c.relid, c.params, c.in, &c.set[c.nsets])))
 			c.nsets++;
-		if (c.ninsets < SIFT_AGG_MAX_INSETS && sift_v6_inset_of(cxt, clause, c.relid, c.params, c.in, &c.inset[c.ninsets]))
+		if (c.ninsets < SIFT_AGG_MAX_INSETS && sift_agg_inset_of(cxt, clause, c.relid, c.params, c.in, &c.inset[c.ninsets]))
 		{
 			c.ninsets++;
 			continue;
@@ -823,7 +823,7 @@ sift_v6_vexpr_quals(MemoryContext cxt, const List *clauses, Index relid, ParamLi
 }
 
 uint16
-sift_v6_vexpr_filter(SiftVexprCtx *ctx, const SiftAggVexpr *quals, const SiftAggBatch *b, uint64 *out)
+sift_agg_vexpr_filter(SiftVexprCtx *ctx, const SiftAggVexpr *quals, const SiftAggBatch *b, uint64 *out)
 {
 	const int	words = (b->n + 63) / 64;
 	uint16		left = 0;
@@ -844,12 +844,12 @@ sift_v6_vexpr_filter(SiftVexprCtx *ctx, const SiftAggVexpr *quals, const SiftAgg
 		for (int w = 0; w < words; w++)
 			left += pg_popcount64(out[w]);
 	for (int i = 0; quals != NULL && i < quals->ninsets; i++)
-		left = sift_v6_inset_filter(&quals->inset[i], &b->col[quals->inset[i].slot], b->n, out, left);
+		left = sift_agg_inset_filter(&quals->inset[i], &b->col[quals->inset[i].slot], b->n, out, left);
 	return left;
 }
 
 void
-sift_v6_explain_index(ExplainState *es, Oid relid, bool is_table)
+sift_agg_explain_index(ExplainState *es, Oid relid, bool is_table)
 {
 	ExplainPropertyText(is_table ? "Table" : "Index", get_rel_name(relid), es);
 	if (!is_table)
@@ -857,19 +857,19 @@ sift_v6_explain_index(ExplainState *es, Oid relid, bool is_table)
 }
 
 void
-sift_v6_explain_count(ExplainState *es, const char *label, int64 value)
+sift_agg_explain_count(ExplainState *es, const char *label, int64 value)
 {
 	ExplainPropertyInteger(label, NULL, value, es);
 }
 
 void
-sift_v6_add_path(RelOptInfo *output_rel, const CustomPathMethods *methods, double startup, double total, double rows, List *pathkeys, List *custom_private, List *custom_paths)
+sift_agg_add_path(RelOptInfo *output_rel, const CustomPathMethods *methods, double startup, double total, double rows, List *pathkeys, List *custom_private, List *custom_paths)
 {
-	add_path(output_rel, sift_v6_make_path(output_rel, methods, startup, total, rows, pathkeys, custom_private, custom_paths));
+	add_path(output_rel, sift_agg_make_path(output_rel, methods, startup, total, rows, pathkeys, custom_private, custom_paths));
 }
 
 Path *
-sift_v6_make_path(RelOptInfo *output_rel, const CustomPathMethods *methods, double startup, double total, double rows, List *pathkeys, List *custom_private, List *custom_paths)
+sift_agg_make_path(RelOptInfo *output_rel, const CustomPathMethods *methods, double startup, double total, double rows, List *pathkeys, List *custom_private, List *custom_paths)
 {
 	CustomPath *cp = makeNode(CustomPath);
 
@@ -887,13 +887,13 @@ sift_v6_make_path(RelOptInfo *output_rel, const CustomPathMethods *methods, doub
 }
 
 void
-sift_v6_stage_target(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *output_rel)
+sift_agg_stage_target(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *output_rel)
 {
 	output_rel->reltarget = root->upper_targets[stage];
 }
 
 bool
-sift_v6_collect_params(Node *n, List **out)
+sift_agg_collect_params(Node *n, List **out)
 {
 	if (n == NULL || IsA(n, SubPlan))
 		return false;
@@ -902,11 +902,11 @@ sift_v6_collect_params(Node *n, List **out)
 		*out = lappend(*out, n);
 		return false;
 	}
-	return expression_tree_walker(n, sift_v6_collect_params, out);
+	return expression_tree_walker(n, sift_agg_collect_params, out);
 }
 
 Plan *
-sift_v6_plan_scan(PlannerInfo *root, CustomPath *best, List *tlist, const CustomScanMethods *methods, Oid indexoid, const Node *exprs)
+sift_agg_plan_scan(PlannerInfo *root, CustomPath *best, List *tlist, const CustomScanMethods *methods, Oid indexoid, const Node *exprs)
 {
 	CustomScan *cs = makeNode(CustomScan);
 
@@ -915,14 +915,14 @@ sift_v6_plan_scan(PlannerInfo *root, CustomPath *best, List *tlist, const Custom
 	cs->flags = best->flags;
 	cs->custom_scan_tlist = lsecond(best->custom_private);
 	cs->custom_private = best->custom_private;
-	sift_v6_collect_params((Node *) exprs, &cs->custom_exprs);
+	sift_agg_collect_params((Node *) exprs, &cs->custom_exprs);
 	cs->methods = methods;
 	root->glob->relationOids = lappend_oid(root->glob->relationOids, indexoid);
 	return &cs->scan.plan;
 }
 
 List *
-sift_v6_scan_tlist(const List *exprs, Index relid, NodeTag extra)
+sift_agg_scan_tlist(const List *exprs, Index relid, NodeTag extra)
 {
 	List	   *tlist = NIL;
 	Bitmapset  *seen_vars = NULL;
@@ -943,7 +943,7 @@ sift_v6_scan_tlist(const List *exprs, Index relid, NodeTag extra)
 }
 
 Datum
-sift_v6_numeric_from_i128(SiftI128 v, int scale)
+sift_agg_numeric_from_i128(SiftI128 v, int scale)
 {
 	char		digits[48];
 	char		text[64];

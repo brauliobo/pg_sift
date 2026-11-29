@@ -1,5 +1,5 @@
 /*
- * agg/distinct/pg.c - the datums of a COUNT(DISTINCT) row as key bytes (v6_distinct_pg.h).
+ * agg/distinct/pg.c - the datums of a COUNT(DISTINCT) row as key bytes (agg/distinct/pg.h).
  */
 #include "agg/distinct/pg.h"
 

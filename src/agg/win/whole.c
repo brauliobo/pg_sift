@@ -22,7 +22,7 @@ rows_held(const SiftAggWindowSpec *spec, double rows)
 }
 
 bool
-sift_v6_window_whole_fits(const SiftAggWindowSpec *spec, const SiftAggInput *in, double rows)
+sift_agg_window_whole_fits(const SiftAggWindowSpec *spec, const SiftAggInput *in, double rows)
 {
 	double		row_bytes = sizeof(uint64);
 
@@ -32,7 +32,7 @@ sift_v6_window_whole_fits(const SiftAggWindowSpec *spec, const SiftAggInput *in,
 }
 
 Cost
-sift_v6_window_whole_cost(const SiftAggWindowSpec *spec, double rows)
+sift_agg_window_whole_cost(const SiftAggWindowSpec *spec, double rows)
 {
 	const double held = Max(rows_held(spec, rows), 2.0);
 

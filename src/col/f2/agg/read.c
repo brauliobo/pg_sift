@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/read.c - the granules of an index of format major 2 for the operators of Sift Aggregate (f2_v6_read.h).
+ * col/f2/agg/read.c - the granules of an index of format major 2 for the operators of Sift Aggregate (col/f2/agg/read.h).
  */
 #include "postgres.h"
 
@@ -19,7 +19,7 @@
 #include "col/granule/granule.h"
 
 F2AggCtx *
-f2v6_begin(MemoryContext cx, Snapshot snap, Oid indexoid)
+f2agg_begin(MemoryContext cx, Snapshot snap, Oid indexoid)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	F2AggCtx    *c = palloc0(sizeof(F2AggCtx));
@@ -48,7 +48,7 @@ f2v6_begin(MemoryContext cx, Snapshot snap, Oid indexoid)
 }
 
 void
-f2v6_end(F2AggCtx *c)
+f2agg_end(F2AggCtx *c)
 {
 	if (BufferIsValid(c->vmbuf))
 		ReleaseBuffer(c->vmbuf);
@@ -59,31 +59,31 @@ f2v6_end(F2AggCtx *c)
 }
 
 const SiftPendDelIndex *
-f2v6_pending(F2AggCtx *c, const SiftPartitionEntry *e)
+f2agg_pending(F2AggCtx *c, const SiftPartitionEntry *e)
 {
 	return sift_f2_pending_index(c->index, e, c->snap, c->staged_px);
 }
 
 bool
-f2v6_time_dirty(F2AggCtx *c, const SiftPartitionEntry *e)
+f2agg_time_dirty(F2AggCtx *c, const SiftPartitionEntry *e)
 {
 	return (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 && (sift_manifest_read_col_delta(c->index, e).flags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1)) != 0;
 }
 
 bool
-f2v6_entry_meets_time(F2AggCtx *c, const SiftPartitionEntry *e, const SiftF2TimeWin *w)
+f2agg_entry_meets_time(F2AggCtx *c, const SiftPartitionEntry *e, const SiftF2TimeWin *w)
 {
-	return sift_f2_entry_meets_time(e, w) || f2v6_time_dirty(c, e);
+	return sift_f2_entry_meets_time(e, w) || f2agg_time_dirty(c, e);
 }
 
 bool
-f2v6_part_meets_time(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftF2TimeWin *w)
+f2agg_part_meets_time(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftF2TimeWin *w)
 {
-	return sift_f2_part_meets_time(d, w) || f2v6_time_dirty(c, e);
+	return sift_f2_part_meets_time(d, w) || f2agg_time_dirty(c, e);
 }
 
 F2AggPart *
-f2v6_part_open(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPendDelIndex *px)
+f2agg_part_open(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPendDelIndex *px)
 {
 	F2AggPart   *p = palloc0(sizeof(F2AggPart));
 	uint64		tlen;
@@ -192,7 +192,7 @@ live_rows(uint64 *live, int n, const uint64 *dead, const SiftPendDelIndex *px, c
 }
 
 void
-f2v6_granule(F2AggCtx *c, const F2AggPart *p, uint32 g, const int *leaves, int nleaves, F2AggGran *out)
+f2agg_granule(F2AggCtx *c, const F2AggPart *p, uint32 g, const int *leaves, int nleaves, F2AggGran *out)
 {
 	SiftLazyGranule lg;
 	SiftGranuleView v;
@@ -234,7 +234,7 @@ f2v6_granule(F2AggCtx *c, const F2AggPart *p, uint32 g, const int *leaves, int n
 }
 
 void
-f2v6_slab(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPendDelIndex *px, bool sorted, const int *leaves, int nleaves, F2AggGran *out)
+f2agg_slab(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPendDelIndex *px, bool sorted, const int *leaves, int nleaves, F2AggGran *out)
 {
 /* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 	SiftRowBuf *rb = sift_rowbuf_new(&c->f->spec);
@@ -267,7 +267,7 @@ f2v6_slab(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPendDelIndex *px, 
 }
 
 SiftZone *
-f2v6_zones(F2AggCtx *c, const F2AggPart *p, int leaf)
+f2agg_zones(F2AggCtx *c, const F2AggPart *p, int leaf)
 {
 	const SiftSecDirEntry *zs = sift_part_section(p->part, SEC_ZONES);
 	const uint32 ng = p->ngranules;
@@ -288,7 +288,7 @@ f2v6_zones(F2AggCtx *c, const F2AggPart *p, int leaf)
 }
 
 bool
-f2v6_row_visible(F2AggCtx *c, uint64 addr)
+f2agg_row_visible(F2AggCtx *c, uint64 addr)
 {
 	ItemPointerData tid;
 	bool		again = false,
@@ -304,7 +304,7 @@ f2v6_row_visible(F2AggCtx *c, uint64 addr)
 }
 
 bool
-f2v6_fetch(F2AggCtx *c, uint64 addr, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
+f2agg_fetch(F2AggCtx *c, uint64 addr, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
 {
 	ItemPointerData tid;
 	bool		again = false,

@@ -1,9 +1,9 @@
 /*
  * agg/join/join.c - the partitioned (Grace) hash join of Sift Aggregate: the path of an inner, left, semi or anti join of columns compared for equality whose build side does not fit in half of work_mem, and
- * the node that runs it through v6_grace_join.h instead of the batches of PostgreSQL's hash join.
+ * the node that runs it through agg/join/grace.h instead of the batches of PostgreSQL's hash join.
  *
  * The path takes the cheapest unparameterized paths of the two sides as its children (PostgreSQL plans them, with every scan and filter of its own), the outer side is probed and the inner one built. The
- * keys are plain columns of the children, which the node encodes as the exact bytes of v6_distinct_pg.h (the integer types are one key type, the float types another: two columns of other types are no
+ * keys are plain columns of the children, which the node encodes as the exact bytes of agg/distinct/pg.h (the integer types are one key type, the float types another: two columns of other types are no
  * key); a join clause that is anything else is no join for this node and the path is not offered. Each child tuple is the payload of its row, a minimal tuple the node stores in the join's files and
  * reads back, so the join holds no more than its share of work_mem whatever the rows. The rows it makes are the tuple of the scan the planner asked for: the columns of the outer child and then those of
  * the inner one, the inner ones NULL for a probe row of a left join that matched nothing. They are given as they are made: the node reads the probe side a row at a time and hands out the rows of each
@@ -84,13 +84,13 @@ decide_rel(PlanRels *pr, int i, const RelOptInfo *r)
 {
 	const RangeTblEntry *rte = planner_rt_fetch(i, pr->root);
 	const Oid	am = sift_catalog()->am;
-	bool		owner = rte->rtekind == RTE_RELATION && sift_v6_rel_owned(rte->relid, true),
+	bool		owner = rte->rtekind == RTE_RELATION && sift_agg_rel_owned(rte->relid, true),
 				sifted = false;
 	MemoryContext old = MemoryContextSwitchTo(pr->root->planner_cxt);
 
 	foreach_ptr(IndexOptInfo, ix, r->indexlist)
 	{
-		owner |= sift_v6_index_owned(ix);
+		owner |= sift_agg_index_owned(ix);
 		sifted |= ix->relam == am;
 	}
 	pr->decided = bms_add_member(pr->decided, i);
@@ -108,7 +108,7 @@ decidable(const RelOptInfo *r)
 }
 
 bool
-sift_v6_rels_have_index(PlannerInfo *root, Relids relids)
+sift_agg_rels_have_index(PlannerInfo *root, Relids relids)
 {
 	PlanRels   *pr;
 	int			i = -1;
@@ -146,7 +146,7 @@ sift_query_touches_sift(PlannerInfo *root)
 }
 
 int
-sift_v6_child_resno(const List *tlist, const Var *v)
+sift_agg_child_resno(const List *tlist, const Var *v)
 {
 	foreach_node(TargetEntry, te, (List *) tlist)
 		if (IsA(te->expr, Var) && ((Var *) te->expr)->varno == v->varno && ((Var *) te->expr)->varattno == v->varattno)
@@ -155,7 +155,7 @@ sift_v6_child_resno(const List *tlist, const Var *v)
 }
 
 bool
-sift_v6_target_has(const PathTarget *target, const Var *v)
+sift_agg_target_has(const PathTarget *target, const Var *v)
 {
 	foreach_ptr(Expr, e, target->exprs)
 		if (IsA(e, Var) && ((Var *) e)->varno == v->varno && ((Var *) e)->varattno == v->varattno)
@@ -259,7 +259,7 @@ resolvable(const RelOptInfo *joinrel, const Path *op, const Path *ip, SiftJoinTy
 
 		if (!IsA(e, Var) || v->varlevelsup != 0)
 			return false;
-		if (!sift_v6_target_has(op->pathtarget, v) && (type == SGJ_SEMI || type == SGJ_ANTI || !sift_v6_target_has(ip->pathtarget, v)))
+		if (!sift_agg_target_has(op->pathtarget, v) && (type == SGJ_SEMI || type == SGJ_ANTI || !sift_agg_target_has(ip->pathtarget, v)))
 			return false;
 	}
 	return true;
@@ -270,7 +270,7 @@ static Plan *join_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best
 const CustomPathMethods sift_agg_join_path_methods = {"Sift Hash Join", join_plan_path, NULL};
 
 void
-sift_agg_v6_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)
+sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)
 {
 	SiftJoinShape shape = {.type = shape_type(jointype),.work_mem_bytes = (uint64) work_mem * 1024};
 	List	   *okeys = NIL,
@@ -284,7 +284,7 @@ sift_agg_v6_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outer
 				startup;
 
 	if (!sift_enable_agg || root->parse->commandType != CMD_SELECT || root->rowMarks != NIL || outerrel->lateral_relids != NULL || innerrel->lateral_relids != NULL ||
-		op == NULL || ip == NULL || op->param_info != NULL || ip->param_info != NULL || !sift_v6_rels_have_index(root, joinrel->relids))
+		op == NULL || ip == NULL || op->param_info != NULL || ip->param_info != NULL || !sift_agg_rels_have_index(root, joinrel->relids))
 		return;
 	shape.build_rows = ip->rows;
 	shape.build_width = ip->pathtarget->width;
@@ -306,7 +306,7 @@ sift_agg_v6_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outer
 	cp->custom_paths = list_make2((Path *) op, (Path *) ip);
 	cp->custom_private = list_make3(list_make3_int((int) type, (int) (uint32) (uint64) build_bytes, (int) (uint32) ((uint64) build_bytes >> 32)), okeys, ikeys);
 	cp->methods = &sift_agg_join_path_methods;
-	sift_v6_force_price(&cp->path);
+	sift_agg_force_price(&cp->path);
 	add_path(joinrel, &cp->path);
 }
 
@@ -331,16 +331,16 @@ join_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 		const Var  *ok = lfirst(ol);
 		const Var  *ik = lfirst(il);
 
-		ints = list_concat(ints, list_make4_int(sift_v6_child_resno(op->targetlist, ok), sift_v6_child_resno(ip->targetlist, ik), (int) exprType((Node *) ok),
+		ints = list_concat(ints, list_make4_int(sift_agg_child_resno(op->targetlist, ok), sift_agg_child_resno(ip->targetlist, ik), (int) exprType((Node *) ok),
 												(int) exprType((Node *) ik)));
 	}
 	ints = lappend_int(ints, list_length(tlist));
 	foreach_node(TargetEntry, te, tlist)
 	{
 		const Var  *v = (const Var *) te->expr;
-		const int	o = sift_v6_child_resno(op->targetlist, v);
+		const int	o = sift_agg_child_resno(op->targetlist, v);
 
-		ints = list_concat(ints, o > 0 ? list_make2_int(0, o) : list_make2_int(1, sift_v6_child_resno(ip->targetlist, v)));
+		ints = list_concat(ints, o > 0 ? list_make2_int(0, o) : list_make2_int(1, sift_agg_child_resno(ip->targetlist, v)));
 	}
 	cs->scan.plan.targetlist = tlist;
 	cs->scan.scanrelid = 0;
@@ -348,7 +348,7 @@ join_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 	cs->custom_plans = custom_plans;
 	cs->custom_scan_tlist = tlist;
 	cs->custom_private = list_make1(ints);
-	cs->methods = &sift_agg_v6_join_plan_methods;
+	cs->methods = &sift_agg_join_plan_methods;
 	return &cs->scan.plan;
 }
 
@@ -514,8 +514,8 @@ join_start(AggJoin *st, EState *estate)
 {
 	TupleTableSlot *slot = NULL;
 
-	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg v6 join");
-	st->row_cx = AllocSetContextCreate(st->cx, "sift agg v6 join tuple", ALLOCSET_SMALL_SIZES);
+	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg join");
+	st->row_cx = AllocSetContextCreate(st->cx, "sift agg join tuple", ALLOCSET_SMALL_SIZES);
 	st->wr = queue_begin(estate);
 	sift_dkey_init(&st->kb, st->cx);
 	st->gj = sift_gjoin_create(st->cx, st->type, (uint64) work_mem * 1024, st->est_build_bytes, join_emit, st);
@@ -657,11 +657,11 @@ join_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	{
 		const SiftGraceStats *gs = st->gj != NULL ? sift_gjoin_stats(st->gj) : &st->stats;
 
-		sift_v6_explain_count(es, "Build Rows", (int64) gs->build_rows);
-		sift_v6_explain_count(es, "Probe Rows", (int64) gs->probe_rows);
-		sift_v6_explain_count(es, "Partitions", (int64) gs->partitions);
-		sift_v6_explain_count(es, "Spilled Bytes", (int64) gs->spilled_bytes);
-		sift_v6_explain_count(es, "Peak Bytes", (int64) gs->peak_bytes);
+		sift_agg_explain_count(es, "Build Rows", (int64) gs->build_rows);
+		sift_agg_explain_count(es, "Probe Rows", (int64) gs->probe_rows);
+		sift_agg_explain_count(es, "Partitions", (int64) gs->partitions);
+		sift_agg_explain_count(es, "Spilled Bytes", (int64) gs->spilled_bytes);
+		sift_agg_explain_count(es, "Peak Bytes", (int64) gs->peak_bytes);
 	}
 }
 
@@ -684,4 +684,4 @@ join_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_agg_v6_join_plan_methods = {"Sift Hash Join", join_create_state};
+const CustomScanMethods sift_agg_join_plan_methods = {"Sift Hash Join", join_create_state};

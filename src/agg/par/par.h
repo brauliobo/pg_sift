@@ -79,7 +79,7 @@ typedef struct SiftAggParInput
 } SiftAggParInput;
 
 /* SAGG_P_SERIAL with *why the rule that keeps it serial (NULL: no workers asked for) */
-extern SiftAggParStrategy sift_v6_par_choose_strategy(const SiftAggParInput *in, int *nworkers, const char **why);
+extern SiftAggParStrategy sift_agg_par_choose_strategy(const SiftAggParInput *in, int *nworkers, const char **why);
 
 /* ---- the records ---- */
 
@@ -105,7 +105,7 @@ StaticAssertDecl(offsetof(SiftAggRecHdr, hash64) == 8 && sizeof(SiftAggRecHdr) =
 #define AGGREC_DIST_INT		0x0008		/* a value of an integer COUNT(DISTINCT), see SiftAggDistRec */
 #define AGGREC_DIST_SLOT(f)	((uint32) (f) >> 8)
 
-/* A value of an integer COUNT(DISTINCT) (v6_par_dist.h): the slot of its aggregate is in the bits of flags above AGGREC_DIST_INT, the plen bytes of its group (its nulls and its key) follow it */
+/* A value of an integer COUNT(DISTINCT) (agg/par/dist.h): the slot of its aggregate is in the bits of flags above AGGREC_DIST_INT, the plen bytes of its group (its nulls and its key) follow it */
 typedef struct SiftAggDistRec
 {
 	uint32		len;
@@ -240,7 +240,7 @@ typedef struct SiftAggParDsmHdr
 	Size		coord_off;
 	Size		plain_off;
 	Size		stats_off;
-	Size		lookup_off;			/* the lookup tables of the joins, which the leader read (agg/star/run.h: sift_v6_star_flat_write) */
+	Size		lookup_off;			/* the lookup tables of the joins, which the leader read (agg/star/run.h: sift_agg_star_flat_write) */
 	Size		lookup_bytes;
 	Size		total_bytes;
 
@@ -271,44 +271,44 @@ typedef struct SiftAggParShape
 	Size		lookup_bytes;
 } SiftAggParShape;
 
-extern uint32 sift_v6_par_chunks(SiftAggParStrategy strategy, double expected_bytes);
-extern uint32 sift_v6_par_radix_parts(SiftAggParStrategy strategy, int nworkers);
-extern Size sift_v6_par_dsm_size(const SiftAggParShape *sh);
-/* Lays the block out in raw (sift_v6_par_dsm_size bytes) and initializes every shared word; granules[p] is the granules of part p */
-extern SiftAggParDsmHdr *sift_v6_par_dsm_init(void *raw, dsm_segment *seg, const SiftAggParShape *sh, const uint32 *granules);
-extern SiftAggParDsmHdr *sift_v6_par_dsm_block(void *chunk);
-extern void sift_v6_par_dsm_reinit(SiftAggParDsmHdr *hdr, const uint32 *granules);
+extern uint32 sift_agg_par_chunks(SiftAggParStrategy strategy, double expected_bytes);
+extern uint32 sift_agg_par_radix_parts(SiftAggParStrategy strategy, int nworkers);
+extern Size sift_agg_par_dsm_size(const SiftAggParShape *sh);
+/* Lays the block out in raw (sift_agg_par_dsm_size bytes) and initializes every shared word; granules[p] is the granules of part p */
+extern SiftAggParDsmHdr *sift_agg_par_dsm_init(void *raw, dsm_segment *seg, const SiftAggParShape *sh, const uint32 *granules);
+extern SiftAggParDsmHdr *sift_agg_par_dsm_block(void *chunk);
+extern void sift_agg_par_dsm_reinit(SiftAggParDsmHdr *hdr, const uint32 *granules);
 
 static inline SiftParCoord *
-sift_v6_par_coord(SiftAggParDsmHdr *h)
+sift_agg_par_coord(SiftAggParDsmHdr *h)
 {
 	return (SiftParCoord *) ((char *) h + h->coord_off);
 }
 
 /* The deletes the leader's transaction made in relation child that are not written yet: the block holds n_children + 1 offsets (in addresses) of the lists, then the lists */
 static inline uint64 *
-sift_v6_par_staged_starts(const SiftAggParDsmHdr *h)
+sift_agg_par_staged_starts(const SiftAggParDsmHdr *h)
 {
 	return (uint64 *) ((char *) h + h->staged_dead_off);
 }
 
 static inline const uint64 *
-sift_v6_par_staged_dead(const SiftAggParDsmHdr *h, uint32 child, uint32 *n)
+sift_agg_par_staged_dead(const SiftAggParDsmHdr *h, uint32 child, uint32 *n)
 {
-	const uint64 *start = sift_v6_par_staged_starts(h);
+	const uint64 *start = sift_agg_par_staged_starts(h);
 
 	*n = (uint32) (start[child + 1] - start[child]);
 	return start + h->n_children + 1 + start[child];
 }
 
 static inline SiftMorselQueue *
-sift_v6_par_morsels(SiftAggParDsmHdr *h)
+sift_agg_par_morsels(SiftAggParDsmHdr *h)
 {
 	return (SiftMorselQueue *) ((char *) h + h->morsel_off);
 }
 
 static inline SiftAggParWorkerStats *
-sift_v6_par_stats(SiftAggParDsmHdr *h, int pid)
+sift_agg_par_stats(SiftAggParDsmHdr *h, int pid)
 {
 	return (SiftAggParWorkerStats *) ((char *) h + h->stats_off) + pid;
 }
@@ -340,37 +340,37 @@ typedef struct SiftAggParRun
 	SiftAggParWorkerStats stats;
 	uint64		ring_recs;
 	uint64		ring_bytes;
-	uint64		export_cap;			/* the bytes a table holds before it is handed to the partitions: sift_v6_par_share */
+	uint64		export_cap;			/* the bytes a table holds before it is handed to the partitions: sift_agg_par_share */
 	uint32		tick;				/* tuples since the last interrupt check */
 } SiftAggParRun;
 
 /* The bytes a participant of the run folds before it hands them over: its share of the hash memory of the statement, at most SIFT_PAR_LOCAL_BYTES */
-extern uint64 sift_v6_par_share(const SiftAggParDsmHdr *hdr);
-extern SiftAggParRun *sift_v6_par_run_new(SiftAggParDsmHdr *hdr, const SiftAggParEngine *eng, SiftAggTopKRun *topk);
+extern uint64 sift_agg_par_share(const SiftAggParDsmHdr *hdr);
+extern SiftAggParRun *sift_agg_par_run_new(SiftAggParDsmHdr *hdr, const SiftAggParEngine *eng, SiftAggTopKRun *topk);
 /* The next finished group of this participant, false when it has no more; the first call runs the scan */
-extern bool sift_v6_par_next(SiftAggParRun *r, Datum *values, bool *isnull);
+extern bool sift_agg_par_next(SiftAggParRun *r, Datum *values, bool *isnull);
 /* The next group of a final state, or with a heap every group of it offered there (false at once) */
-extern bool sift_v6_par_local_next(SiftAggParRun *r, void *local, Datum *values, bool *isnull);
+extern bool sift_agg_par_local_next(SiftAggParRun *r, void *local, Datum *values, bool *isnull);
 /* Leaves the barrier if this participant is still at it, publishes its counters, frees it */
-extern void sift_v6_par_run_end(SiftAggParRun *r);
+extern void sift_agg_par_run_end(SiftAggParRun *r);
 /* Runs body, so that an error in it or the exit of the process leaves the barrier of the others at once, not waiting for this participant */
-extern void sift_v6_par_guarded(SiftAggParRun *r, void (*body) (SiftAggParRun *r));
+extern void sift_agg_par_guarded(SiftAggParRun *r, void (*body) (SiftAggParRun *r));
 
-/* the pieces the strategies share (v6_par_scan.c) */
-extern int	sift_v6_par_attach(SiftAggParRun *r);
-extern void sift_v6_par_leave(SiftAggParRun *r);
-extern void sift_v6_par_scan(SiftAggParRun *r, void (*relief) (void *r));
-extern void sift_v6_par_export(SiftAggParRun *r);
-extern void sift_v6_par_export_plain(SiftAggParRun *r);
-extern void sift_v6_par_finish_stages(SiftAggParRun *r);
-extern void sift_v6_par_merge_part(SiftAggParRun *r, void *into, uint32 part);
-extern bool sift_v6_par_claim_part(SiftAggParRun *r, uint32 *part);
-extern uint32 sift_v6_par_barrier_event(void);
+/* the pieces the strategies share (agg/par/scan.c) */
+extern int	sift_agg_par_attach(SiftAggParRun *r);
+extern void sift_agg_par_leave(SiftAggParRun *r);
+extern void sift_agg_par_scan(SiftAggParRun *r, void (*relief) (void *r));
+extern void sift_agg_par_export(SiftAggParRun *r);
+extern void sift_agg_par_export_plain(SiftAggParRun *r);
+extern void sift_agg_par_finish_stages(SiftAggParRun *r);
+extern void sift_agg_par_merge_part(SiftAggParRun *r, void *into, uint32 part);
+extern bool sift_agg_par_claim_part(SiftAggParRun *r, uint32 *part);
+extern uint32 sift_agg_par_barrier_event(void);
 
-/* the strategies (v6_par_twostage.c, v6_par_radix.c) */
-extern bool sift_v6_par_two_stage_next(SiftAggParRun *r, Datum *values, bool *isnull);
-extern bool sift_v6_par_radix_next(SiftAggParRun *r, Datum *values, bool *isnull);
-extern bool sift_v6_par_dist_next(SiftAggParRun *r, Datum *values, bool *isnull);
-extern bool sift_v6_par_emit_parts(SiftAggParRun *r, Datum *values, bool *isnull);
+/* the strategies (agg/par/twostage.c, agg/par/radix_run.c) */
+extern bool sift_agg_par_two_stage_next(SiftAggParRun *r, Datum *values, bool *isnull);
+extern bool sift_agg_par_radix_next(SiftAggParRun *r, Datum *values, bool *isnull);
+extern bool sift_agg_par_dist_next(SiftAggParRun *r, Datum *values, bool *isnull);
+extern bool sift_agg_par_emit_parts(SiftAggParRun *r, Datum *values, bool *isnull);
 
 #endif							/* SIFT_AGG_PAR_PAR_H */

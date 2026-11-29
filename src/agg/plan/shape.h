@@ -1,9 +1,9 @@
 /*
  * agg/plan/shape.h - what the planner of Sift Aggregate asks of a statement before it offers the path of an operator of this directory, as functions of plain descriptions of the statement:
- * the adapters that read PostgreSQL's nodes (v6_filter_pg.c, join.c, join_asof.c, v6_datebin_plan.c, v6_winx_glue.c) fill a description and take the verdict, and these functions need no server, so
+ * the adapters that read PostgreSQL's nodes (agg/filter/pg.c, join.c, join_asof.c, agg/win/datebin_pg.c, agg/win/x_glue.c) fill a description and take the verdict, and these functions need no server, so
  * the standalone tests run every shape, the ones that are taken and each reason one is refused for.
  *
- *   FILTER   the distinct clauses of a statement get one number each (at most 64: one bit of the row mask of v6_filter_pivot.h each); a 65th distinct clause keeps the statement with PostgreSQL
+ *   FILTER   the distinct clauses of a statement get one number each (at most 64: one bit of the row mask of agg/filter/pivot.h each); a 65th distinct clause keeps the statement with PostgreSQL
  *   GRACE    an inner, left, semi or anti join of equality clauses over hashable operators and no other join clause, whose build side does not fit in half of work_mem
  *   ASOF     FROM fact LEFT | INNER JOIN LATERAL (SELECT .. FROM dim WHERE dim.k = fact.k AND dim.ts <= fact.ts ORDER BY dim.ts DESC LIMIT 1) ON true, and the mirror with >= and ASC
  *   DATEBIN  date_bin(stride, ts, origin) with constants a stride and an origin that PostgreSQL accepts for every source, as a GROUP BY key

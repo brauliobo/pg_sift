@@ -189,7 +189,7 @@ extern void sift_v1_unnest_run_pairs(UnRun *u, uint32 m);
 extern void sift_v1_unnest_emit_cells(UnRun *u, const SiftVec *ev, const uint64 *keep, const AggAcc *acc, uint32 m);
 extern void sift_v1_unnest_heap_open(UnRun *u, Relation heap);
 extern void sift_v1_unnest_heap_close(UnRun *u);
-/* the elements of array s of the heap row loaded, as columns: how many; with err, the data exception of the function is left there (sift_v6_recfn_call) */
+/* the elements of array s of the heap row loaded, as columns: how many; with err, the data exception of the function is left there (sift_agg_recfn_call) */
 extern uint32 sift_v1_unnest_heap_elems(UnRun *u, int s, SiftVec *ev, ErrorData **err);
 /* the row at tag of the heap, as the virtual row the expressions of the run read (their columns are those registered with sift_v1_unnest_heap_expr, sift_v1_unnest_heap_qual
  * and sift_v1_unnest_heap_att); false when the clauses only the heap row decides rule it out */

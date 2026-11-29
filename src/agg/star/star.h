@@ -8,7 +8,7 @@
  * the pairs of (fact row, dimension row), at most a batch of them at a time, which the cursor resumes. A key with a NULL is never equal to another: the rows of the dimension that have one are
  * not in the index, a fact row that has one finds no match. The dimension also tells what it proves of the fact scan (sift_star_push): the exact keys of a short list, the range of a longer one.
  *
- * Portable: only core/host.h and agg/vec.h. The reading of a PlanState into a dimension, the planner and the executor node are in v6_star_plan.c and exec.c.
+ * Portable: only core/host.h and agg/vec.h. The reading of a PlanState into a dimension, the planner and the executor node are in agg/star/plan.c and exec.c.
  */
 #ifndef SIFT_AGG_STAR_STAR_H
 #define SIFT_AGG_STAR_STAR_H
@@ -58,7 +58,7 @@ sift_star_anti(SiftAggJoinMode mode)
 	return mode == SAGG_J_ANTI_EQUI || mode == SAGG_J_RANGE_ANTI;
 }
 
-/* The rows of the dimension are kept whether or not a fact row matches them: they are marked as the scan matches them and the ones left come out when it ends (v6_join_lookup.h) */
+/* The rows of the dimension are kept whether or not a fact row matches them: they are marked as the scan matches them and the ones left come out when it ends (agg/join/lookup.h) */
 static inline bool
 sift_star_preserves_dim(SiftAggJoinMode mode)
 {
@@ -120,7 +120,7 @@ typedef struct SiftStarShape
 	SiftStarCls pcls[SIFT_STAR_MAX_PAY];
 	uint8		pwidth[SIFT_STAR_MAX_PAY];	/* the bytes of the values of an SSC_INT payload column in a dense table: 1, 2, 4 or 8 (0: 8) */
 	bool		left;			/* SAGG_J_RANGE_SMALL: a left join (a fact row of no period is kept); the equi joins say it by their mode */
-	bool		on;				/* a condition of the join runs on the pairs (v6_join_lookup.h): sift_star_expand gives the pairs of the keys, whether or not a fact row has one, and the caller keeps the fact rows no pair passes */
+	bool		on;				/* a condition of the join runs on the pairs (agg/join/lookup.h): sift_star_expand gives the pairs of the keys, whether or not a fact row has one, and the caller keeps the fact rows no pair passes */
 	bool		lo_inc;			/* SAGG_J_RANGE_SMALL: the bounds are in the period (BETWEEN) or not (< or >) */
 	bool		hi_inc;
 	bool		sparse;			/* SiftAggXDim.sparse: no dense form */
