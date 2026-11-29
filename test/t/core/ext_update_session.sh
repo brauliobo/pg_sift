@@ -5,7 +5,7 @@
 # with the objects; test ext_recreate does the same across DROP EXTENSION and CREATE EXTENSION). The library is the one of this tree over the SQL of 4.3.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 6
+plan 7
 VERSION=$(sed -n "s/^default_version = '\(.*\)'/\1/p" "${SIFT_REPO:?}/pg_sift.control")
 node_init eu 45 'autovacuum = off'
 node_start eu || bail "start failed"
@@ -15,6 +15,8 @@ round() {
 	cat <<EOF
 SELECT '$1 agg|' || plan_has('SELECT g, count(*) FROM t GROUP BY g', 'SiftAgg');
 SELECT '$1 read|' || plan_has('SELECT id FROM t WHERE g = 3', 'Index Only Scan using t_');
+SELECT '$1 read_rows|' || (ARRAY(SELECT id FROM t WHERE g = 3 ORDER BY id)
+                         = ARRAY(SELECT generate_series(3, 20000, 10)));
 SELECT '$1 search|' || plan_has('SELECT id FROM d WHERE body @@> ''w3'' ORDER BY sift.score(ctid) DESC LIMIT 3', 'SiftScan');
 SELECT '$1 source|' || NOT coalesce(bool_or(slug = 'no_source'), false) FROM sift.explain_why('SELECT id FROM t WHERE g = 3');
 SELECT '$1 rows|' || (SELECT count(*) FROM d WHERE body @@> 'w3') || ',' || (SELECT sum(c) FROM (SELECT count(*) c FROM t GROUP BY g) x);
@@ -37,7 +39,8 @@ DECLARE l text; BEGIN
 END $$;
 CREATE TABLE t (id int, g int);
 INSERT INTO t SELECT i, i % 10 FROM generate_series(1, 20000) i;
-CREATE INDEX t_col ON t USING sift_col (id, g);
+-- Sort by the filter key so its equality can prune the low-cardinality fixture.
+CREATE INDEX t_col ON t USING sift_col (id, g) WITH (key_order = 'g');
 CREATE TABLE d (id int PRIMARY KEY, body text);
 INSERT INTO d SELECT i, 'w' || i % 10 FROM generate_series(1, 1000) i;
 CREATE INDEX d_body ON d USING sift (body);
@@ -50,7 +53,7 @@ EOF
 	round after
 } | sql eu)
 
-tags="agg read search source rows"
+tags="agg read read_rows search source rows"
 for tag in $tags; do
 	b=$(sed -n "s/^before $tag|//p" <<<"$session") a=$(sed -n "s/^after $tag|//p" <<<"$session")
 	out=$session
