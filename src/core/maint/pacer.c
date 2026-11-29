@@ -356,15 +356,6 @@ sift_pacer_pause(SiftPacerTier tier)
 }
 
 void
-sift_wt_pace_worker(SiftWriteTarget *wt)
-{
-	if (!sift_worker_paced())
-		return;
-	sift_wt_pace(wt, sift_worker_tier());
-	sift_wt_wal_rate(wt, sift_maintenance_wal_rate);
-}
-
-void
 sift_maint_ring_open(void)
 {
 	MemoryContext old;

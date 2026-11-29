@@ -23,6 +23,7 @@
 #include "core/visibility/visibility.h"
 #include "core/maint/pacer.h"
 #include "core/waits.h"
+#include "core/worker.h"
 
 #define RUN_MIN				16
 #define RUN_MAX				1024
@@ -235,6 +236,15 @@ wt_spare(SiftWriteTarget *wt, BlockNumber start, uint32 n)
 }
 
 #define THROTTLE_PAGES	16		/* pages (128 kB) of I/O that earn one delay */
+
+void
+sift_wt_pace_worker(SiftWriteTarget *wt)
+{
+	if (!sift_worker_paced())
+		return;
+	sift_wt_pace(wt, sift_worker_tier());
+	sift_wt_wal_rate(wt, sift_maintenance_wal_rate);
+}
 
 void
 sift_wt_pace(SiftWriteTarget *wt, int tier)

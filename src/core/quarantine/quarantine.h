@@ -16,7 +16,7 @@
 
 #include "core/host.h"
 
-#include "core/store/store.h"
+#include "nodes/pathnodes.h"
 
 typedef enum SiftOnCorruption
 {

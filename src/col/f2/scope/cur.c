@@ -13,6 +13,7 @@
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
 #include "col/f2/vacuum/run.h"
+#include "core/page_io.h"
 #include "col/scope/scope.h"
 #include "table/f2/col_delta/col_delta.h"
 

@@ -83,9 +83,9 @@ sift_tbl_f2_identities_hash(const SiftPartColIdentity *ids, int n)
 static bool
 native_strings(Relation rel)
 {
-	SiftFormatStatus status = sift_meta_peek_format(rel).status;
+	SiftMetaPeek peek = sift_meta_peek_format(rel);
 
-	return status == SIFT_FMT_EMPTY || (status != SIFT_FMT_V1 && (sift_col_meta_read(rel).common.compat_flags & SIFT_COMPAT_NATIVE_STRINGS) != 0);
+	return peek.status == SIFT_FMT_EMPTY || (peek.major != SIFT_FORMAT_MAJOR && (sift_col_meta_read(rel).common.compat_flags & SIFT_COMPAT_NATIVE_STRINGS) != 0);
 }
 
 static void

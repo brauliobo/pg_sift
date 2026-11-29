@@ -269,7 +269,7 @@ static Relation
 open_inspected(Oid relid, SiftApiRel *r)
 {
 	*r = sift_api_open(relid, AccessShareLock);
-	if (!r->f2)
+	if (r->peek.major != SIFT_FORMAT2_MAJOR)
 		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("index \"%s\" is not a sift index of format major 2", RelationGetRelationName(r->rel))));
 	return r->rel;
 }

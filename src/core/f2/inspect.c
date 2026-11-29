@@ -1,0 +1,524 @@
+#include "postgres.h"
+
+#include "access/transam.h"
+#include "commands/vacuum.h"
+#include "storage/lmgr.h"
+#include "storage/lock.h"
+
+#include "col/f2/compact/compact.h"
+#include "col/f2/del/delvec_delta.h"
+#include "col/f2/l0/slab.h"
+#include "col/f2/meta.h"
+#include "col/f2/part/format.h"
+#include "col/f2/scope/scope.h"
+#include "col/f2/vacuum/run.h"
+#include "core/compat.h"
+#include "core/f2/fsm/fsm.h"
+#include "core/f2/inspect.h"
+#include "core/memtrack.h"
+#include "core/ops.h"
+#include "core/shm/lease.h"
+#include "core/sql/inspect_ops.h"
+#include "table/dispatch.h"
+#include "table/f2/col_delta/col_delta.h"
+
+SiftF2Free
+sift_f2_inspect_free(Relation rel)
+{
+	SiftFsmStats st = sift_fsm_check(rel);
+	SiftF2Free free = {.quarantine_blocks = st.quarantine_blocks, .quarantine_extents = st.quarantine_extents, .tail_blocks = st.tail_blocks};
+
+	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
+	{
+		free.reusable_blocks += st.class_blocks[k];
+		free.reusable_extents += st.class_extents[k];
+		if (st.class_extents[k] > 0)
+			free.largest_extent = SIFT_FSM_CLASS_BLOCKS(k);
+	}
+	return free;
+}
+
+SiftF2Counts
+sift_f2_inspect_partitions(Relation rel, bool read_lists, SiftF2PartitionFn visit, void *arg)
+{
+	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+	SiftF2Counts count = {.partitions = mr.n};
+	MemoryContext scratch = visit != NULL ? sift_mem_allocset_create(CurrentMemoryContext, "sift inspect partition") : NULL;
+
+	for (int i = 0; i < mr.n; i++)
+	{
+		const SiftPartitionEntry *e = &mr.entries[i];
+
+		count.parts += e->nparts;
+		count.slabs += e->l0_slab_blk != InvalidBlockNumber;
+		if (read_lists)
+		{
+			MemoryContext old = scratch != NULL ? MemoryContextSwitchTo(scratch) : CurrentMemoryContext;
+			int			n;
+			SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &n);
+			bool		more = visit == NULL || visit(rel, e, parts, n, arg);
+
+			pfree(parts);
+			if (scratch != NULL)
+			{
+				MemoryContextSwitchTo(old);
+				MemoryContextReset(scratch);
+			}
+			if (!more)
+				break;
+		}
+	}
+	if (scratch != NULL)
+		MemoryContextDelete(scratch);
+	pfree(mr.entries);
+	return count;
+}
+
+static bool
+maintenance_busy(Relation rel, bool probe)
+{
+	LOCKTAG		tag;
+
+	SET_LOCKTAG_PAGE(tag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId, SIFT_F2_MAINT_LOCK_BLKNO);
+	if (!probe)
+		return sift_inspect_lock_busy(&tag, ExclusiveLock);
+	if (LockAcquire(&tag, ExclusiveLock, false, true) == LOCKACQUIRE_NOT_AVAIL)
+		return true;
+	LockRelease(&tag, ExclusiveLock, false);
+	return false;
+}
+
+/* sift_col and sift_table of Format 2.0: the metapage, the allocator and the manifest */
+static void
+space_f2(const SiftApiRel *r, SiftApiSpace *s)
+{
+	SiftColMetaPageData meta = sift_col_meta_read(r->rel);
+	SiftF2Free st = sift_f2_inspect_free(r->rel);
+
+	s->has_largest = true;
+	s->reusable_blocks = st.reusable_blocks;
+	s->largest_free_extent = st.largest_extent;
+	s->free_extents = st.reusable_extents + st.quarantine_extents;
+	s->pending_blocks = st.quarantine_blocks;
+	s->tail_blocks = st.tail_blocks;
+	s->free_blocks = s->reusable_blocks + s->pending_blocks;
+	s->high_water = meta.high_water;
+	s->used_blocks = s->high_water - s->free_blocks;
+	s->parts = (int32) sift_f2_inspect_partitions(r->rel, false, NULL, NULL).parts;
+	s->rows = (int64) meta.total_rows;
+	s->dead_rows = (int64) meta.total_dead;
+	s->bytes = (int64) meta.total_bytes;
+	s->last_shrink = meta.last_shrink_at;
+	s->shrink_blocked_by = sift_api_shrink_blocked_by(sift_f2_shrink_block(meta.shrink_blocked, st.quarantine_blocks));
+	if (r->am == SIFT_API_TABLE)
+	{
+		s->has_vblocks = true;
+		/* the blocks the lease slot of the file handed out, not the chunk Block 0 gave the slot */
+		s->vblocks_left = (int64) MaxBlockNumber - (int64) Min(meta.next_vblock, sift_lease_vblock_cursor(&r->rel->rd_locator));
+	}
+	sift_inspect_set_busy(s, maintenance_busy(r->rel, false));
+}
+
+/* the bytes of the sections that hold the pre-aggregates of a part of Format 2.0 */
+static uint64
+preagg_bytes(const SiftPart *part)
+{
+	uint64		n = 0;
+
+	for (int i = 0; i < part->hdr.nsec; i++)
+		switch (part->secdir[i].tag)
+		{
+			case SEC_PREAGG:
+			case SEC_PREAGG_SUPER:
+			case SEC_PREAGG_ROLLUP:
+			case SEC_PREAGG_EXCEPT:
+				n += part->secdir[i].len;
+		}
+	return n;
+}
+
+static bool
+emit_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pd, int np, void *arg)
+{
+	PartRow	   *row = arg;
+
+	for (int p = 0; p < np; p++)
+	{
+		SiftPart   *part = sift_part_open_desc(rel, &pd[p], (uint32) e->part_id);
+
+		part_row_begin(row, "immutable");
+		part_row_set(row, PC_PART_ID, Int64GetDatum((int64) e->part_id));
+		part_row_set(row, PC_PART_GEN, Int64GetDatum((int64) pd[p].part_gen));
+		part_row_set(row, PC_LEVEL, Int16GetDatum((int16) pd[p].level));
+		part_row_set(row, PC_ROWS, Int64GetDatum((int64) pd[p].nrows));
+		part_row_set(row, PC_DEAD_ROWS, Int64GetDatum((int64) sift_dv_part_ndead(rel, &pd[p])));
+		part_row_set(row, PC_BYTES, Int64GetDatum((int64) pd[p].nbytes));
+		part_row_set(row, PC_GRANULES, Int32GetDatum((int32) part->hdr.ngranules));
+		part_row_set(row, PC_EXTENTS, Int32GetDatum((int32) part->hdr.total_extents));
+		part_row_set(row, PC_HAS_DV, BoolGetDatum(pd[p].dv_blk != InvalidBlockNumber));
+		part_row_set(row, PC_UNFROZEN, BoolGetDatum((pd[p].flags & SIFT_PART_FLAG_UNFROZEN) != 0));
+		part_row_set(row, PC_MIN_XID, TransactionIdGetDatum(XidFromFullTransactionId(pd[p].min_xid)));
+		part_row_set(row, PC_MAX_XID, TransactionIdGetDatum(XidFromFullTransactionId(pd[p].max_xid)));
+		part_row_set(row, PC_PREAGG_BYTES, Int64GetDatum((int64) preagg_bytes(part)));
+		part_row_emit(row);
+	}
+	if (e->l0_slab_blk != InvalidBlockNumber)
+	{
+		part_row_begin(row, "buffer");
+		part_row_set(row, PC_PART_ID, Int64GetDatum((int64) e->part_id));
+		part_row_set(row, PC_PART_GEN, Int64GetDatum(0));
+		part_row_set(row, PC_LEVEL, Int16GetDatum(0));
+		part_row_emit(row);
+	}
+	return true;
+}
+
+static void
+parts_f2(PartRow *row, Relation rel)
+{
+	(void) sift_f2_inspect_partitions(rel, true, emit_partition, row);
+}
+
+/* What a Format 2.0 relation holds, from the manifest and the headers of its parts */
+typedef enum Due
+{
+	DUE_NONE,
+	DUE_SLAB_FLUSH,
+	DUE_PEND_DEL,
+	DUE_COL_DELTA_FOLD,
+	DUE_L0_COMPACT,
+	DUE_DEAD_REWRITE,
+	DUE_SCOPE_REFRESH,
+	DUE_SPLIT,
+	DUE_MERGE,
+	DUE_TAIL_SHRINK
+} Due;
+
+static const char *const due_names[] = {
+	[DUE_NONE] = NULL,
+	[DUE_SLAB_FLUSH] = "slab_flush",
+	[DUE_PEND_DEL] = "pend_del",
+	[DUE_COL_DELTA_FOLD] = "col_delta_fold",
+	[DUE_L0_COMPACT] = "l0_compact",
+	[DUE_DEAD_REWRITE] = "dead_rewrite",
+	[DUE_SCOPE_REFRESH] = "scope_refresh",
+	[DUE_SPLIT] = "split",
+	[DUE_MERGE] = "merge",
+	[DUE_TAIL_SHRINK] = "tail_shrink"
+};
+
+typedef struct F2Tally
+{
+	int32		l0_parts;
+	int32		l1_parts;
+	int32		l2_parts;
+	int32		hot_parts;
+	int32		cold_parts;
+	int32		scopes;
+	int64		granules;
+	int64		dirty_rows;
+	int64		data_bytes;
+	int64		skip_bytes;
+	int64		scope_bytes;
+	int64		slack_bytes;
+	Due			due;
+} F2Tally;
+
+/* A reason noted already comes before d in the Due order: noting d would change nothing */
+static bool
+due_ranked(const F2Tally *t, Due d)
+{
+	return t->due != DUE_NONE && t->due < d;
+}
+
+static void
+due_note(F2Tally *t, Due d)
+{
+	if (t->due == DUE_NONE || d < t->due)
+		t->due = d;
+}
+
+/* The stream of a part by its section directory: the granules, the skipping indexes, and the pages of the stream left over by the sections as slack */
+static void
+part_sizes(const SiftPart *part, F2Tally *t)
+{
+	uint64		counted = 0;
+
+	for (int i = 0; i < part->hdr.nsec; i++)
+	{
+		const SiftSecDirEntry *s = &part->secdir[i];
+
+		if (s->flags & SIFT_SEC_FLAG_INLINE)
+			continue;
+		counted += s->len;
+		if (s->tag == SEC_GRANULES)
+			t->data_bytes += s->len;
+		else if (s->tag == SEC_SKIP_INDEX)
+			t->skip_bytes += s->len;
+	}
+	t->slack_bytes += (int64) (SIFT_PAYLOAD_PAGES(part->hdr.stream_bytes) * BLCKSZ - counted);
+	t->granules += part->hdr.ngranules;
+}
+
+/* Each reason is noted only when it outranks the one noted already (due_note keeps the first of the Due order): the plans that cost a scan of the parts of the partition are made only for a reason that could still win */
+static void
+partition_due(F2Tally *t, Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pd, int np)
+{
+	int			ngroups = 0,
+				ncand = 0;
+	bool		has_l0 = false;
+
+	if (e->l0_slab_blk != InvalidBlockNumber)
+		due_note(t, DUE_SLAB_FLUSH);
+	if (e->pend_del_blk != InvalidBlockNumber)
+		due_note(t, DUE_PEND_DEL);
+	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) && sift_manifest_read_col_delta(rel, e).npages >= SIFT_COL_DELTA_FOLD_PAGES)
+		due_note(t, DUE_COL_DELTA_FOLD);
+	if (e->flags & SIFT_PARTENTRY_SPLITTING)
+		due_note(t, DUE_SPLIT);
+	if (np == 0)
+		return;
+	for (int p = 0; p < np; p++)
+		has_l0 |= pd[p].level == 0;
+	if (!due_ranked(t, has_l0 ? DUE_L0_COMPACT : DUE_MERGE))
+	{
+		(void) sift_compact_plan(pd, np, UINT64_MAX, PG_INT64_MIN, &ngroups);
+		if (ngroups > 0)
+			due_note(t, has_l0 ? DUE_L0_COMPACT : DUE_MERGE);
+	}
+	if (!due_ranked(t, DUE_DEAD_REWRITE))
+	{
+		(void) sift_compact_candidates(pd, np, &ncand);
+		if (ncand > 0)
+			due_note(t, DUE_DEAD_REWRITE);
+	}
+}
+
+/* What waits for a flush or a fold: the rows of the slab, and the deletes of the pending chain (the successor record of an UPDATE is not one) */
+static int64
+partition_dirty_rows(Relation rel, const SiftPartitionEntry *e)
+{
+	int64		dirty = 0;
+
+	if (e->l0_slab_blk != InvalidBlockNumber)
+		dirty += (int64) sift_l0_slab_rows(rel, e->part_id, e->l0_slab_blk);
+	if (e->pend_del_blk != InvalidBlockNumber)
+	{
+		int			n;
+		SiftPendDelRec *recs = sift_pend_del_read(rel, e->part_id, e->pend_del_blk, &n, NULL, NULL);
+
+		for (int i = 0; i < n; i++)
+			dirty += (recs[i].tid & SIFT_PD_TID_SUCC) == 0;
+		pfree(recs);
+	}
+	return dirty;
+}
+
+static bool
+tally_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pd, int np, void *arg)
+{
+	F2Tally	   *t = arg;
+
+	t->hot_parts += e->hot_parts;
+	t->dirty_rows += partition_dirty_rows(rel, e);
+	for (int p = 0; p < np; p++)
+	{
+		t->l0_parts += pd[p].level == 0;
+		t->l1_parts += pd[p].level == 1;
+		t->l2_parts += pd[p].level >= 2;
+		t->cold_parts += (pd[p].flags & SIFT_PART_FLAG_TIME_COLD) != 0;
+		if (!(pd[p].ext_flags & SIFT_PART_EXT_REMOTE))
+			part_sizes(sift_part_open_desc(rel, &pd[p], (uint32) e->part_id), t);
+	}
+	partition_due(t, rel, e, pd, np);
+	return true;
+}
+
+static void
+tally_scopes(const SiftApiRel *r, const SiftColMetaPageData *meta, F2Tally *t)
+{
+	int			nref;
+	SiftManifestScopeRef *refs = sift_manifest_read_scopes(r->rel, meta, &nref);
+
+	for (int i = 0; i < nref; i++)
+	{
+		if (!(refs[i].flags & SIFT_SCOPEREF_ACTIVE) || refs[i].header_blk == InvalidBlockNumber)
+			continue;
+		t->scopes++;
+		t->scope_bytes += (int64) sift_part_open(r->rel, refs[i].header_blk, refs[i].meta_gen, 0)->hdr.stream_bytes;
+		if (r->am == SIFT_API_COL && !sift_f2_scope_current(r->rel, refs[i].scope_ord))
+			due_note(t, DUE_SCOPE_REFRESH);
+	}
+}
+
+/* What the registry of the manifests in shared memory holds of the relation: whether it has the manifest, and the share of the pins of its snapshot that found one (NULL before the first) */
+static void
+fill_shm(StatusRow *row, Relation rel)
+{
+	SiftShmIndexMeta peeked;
+	uint64		hits,
+				misses;
+	bool		cached = sift_shm_manifest_enabled() && sift_shm_manifest_peek(&rel->rd_locator, &peeked);
+	int64		bytes = 0;
+
+	put_bool(row, ST_SHM_MANIFEST_CACHED, cached);
+	if (cached)
+	{
+		const SiftShmManifestSnap *snap = sift_shm_snap_pin(&rel->rd_locator);
+
+		if (snap != NULL)
+		{
+			bytes = (int64) pg_atomic_read_u64(&((SiftShmManifestSnap *) snap)->snap_bytes);
+			sift_shm_snap_unpin(snap);
+		}
+		if (sift_shm_manifest_pin_stat(&rel->rd_locator, &hits, &misses))
+			put_percent(row, ST_SHM_HIT_PCT, (int64) hits, (int64) (hits + misses));
+	}
+	put_i64(row, ST_SHM_MANIFEST_BYTES, bytes);
+}
+
+static void
+fill_f2(StatusRow *row, const SiftApiRel *r, const SiftApiSpace *sp)
+{
+	SiftColMetaPageData meta = sift_col_meta_read(r->rel);
+	F2Tally		t = {0};
+	SiftF2Counts count = sift_f2_inspect_partitions(r->rel, true, tally_partition, &t);
+	int64		size = sp->relation_blocks * BLCKSZ;
+	int64		free_bytes = sp->free_blocks * BLCKSZ;
+
+	tally_scopes(r, &meta, &t);
+	if (sp->reusable_blocks >= SIFT_TAIL_SHRINK_MIN_BLOCKS && sp->reusable_blocks * 100 >= (int64) SIFT_TAIL_SHRINK_FREE_PCT * sp->high_water &&
+		(sp->tail_blocks > 0 || sp->relation_blocks > sp->high_water))
+		due_note(&t, DUE_TAIL_SHRINK);
+	put_i64(row, ST_DATA_BYTES, t.data_bytes);
+	put_i64(row, ST_META_BYTES, Max(0, size - t.data_bytes - t.scope_bytes - t.skip_bytes - free_bytes - t.slack_bytes));
+	put_i64(row, ST_SCOPE_BYTES, t.scope_bytes);
+	put_i64(row, ST_SKIP_BYTES, t.skip_bytes);
+	put_i64(row, ST_SLACK_BYTES, t.slack_bytes);
+	put_percent(row, ST_UTIL_PCT, size - free_bytes - t.slack_bytes, size);
+	put_i32(row, ST_PARTITIONS, (int32) count.partitions);
+	put_i32(row, ST_L0_SLABS, (int32) count.slabs);
+	put_i32(row, ST_L0_PARTS, t.l0_parts);
+	put_i32(row, ST_L1_PARTS, t.l1_parts);
+	put_i32(row, ST_L2_PARTS, t.l2_parts);
+	put_i32(row, ST_HOT_PARTS, t.hot_parts);
+	put_i32(row, ST_COLD_PARTS, t.cold_parts);
+	put_i64(row, ST_GRANULES, t.granules);
+	put_i64(row, ST_DIRTY_ROWS, t.dirty_rows);
+	put(row, ST_SCOPES, Int16GetDatum((int16) t.scopes));
+	if (t.due != DUE_NONE)
+		put_text(row, ST_MAINT_DUE, due_names[t.due]);
+	put_i32(row, ST_MAINT_FAILURES, (int32) meta.failures_consec);
+	put_ts(row, ST_LAST_MAINT_AT, meta.maint_ok_at);
+	fill_shm(row, r->rel);
+}
+
+/* What a step of Format 2.0 changed in the manifest: the dead rows and the parts counted by the metapage and the manifest */
+typedef struct F2Shape
+{
+	uint64		dead;
+	SiftF2Counts count;
+	int64		blocks;
+} F2Shape;
+
+static F2Shape
+f2_shape(Relation rel)
+{
+	return (F2Shape) {sift_col_meta_read(rel).total_dead, sift_f2_inspect_partitions(rel, false, NULL, NULL), RelationGetNumberOfBlocks(rel)};
+}
+
+static void
+f2_result(const F2Shape *before, const F2Shape *after, MaintainResult *res)
+{
+	res->blocks_before = before->blocks;
+	res->blocks_after = after->blocks;
+	res->dead_rows = before->dead > after->dead ? (int64) (before->dead - after->dead) : 0;
+	res->promoted = (int32) Max(0, before->count.slabs - after->count.slabs);
+	res->merged = (int32) Max(0, before->count.parts + res->promoted - after->count.parts);
+}
+
+/* A format 2 metapage keeps the flag in state_flags, under the checksum of its struct: one generic WAL record stamps it and seals the page again */
+static void
+stamp_flag(Relation index)
+{
+	Buffer		buf = sift_col_meta_lock(index, BUFFER_LOCK_EXCLUSIVE);
+	SiftXlog	x = sift_xlog_start(index);
+	Page		page = sift_xlog_register(&x, buf, 0);
+	SiftColMetaPageData *m = SIFT_COL_META(page);
+
+	m->state_flags |= SIFT_META_FLAG_QUARANTINED;
+	sift_meta_seal(page, m->common.struct_size);
+	sift_xlog_done(&x);
+}
+
+static void
+maintain_f2(const SiftApiRel *r, MaintainResult *res, bool force)
+{
+	Relation	rel = r->rel;
+	bool		col = r->am == SIFT_API_COL;
+	Oid			heapoid = col ? rel->rd_index->indrelid : RelationGetRelid(rel);
+	F2Shape		before,
+				after;
+
+	if (col)
+		sift_check_maintain(rel);
+	else
+		sift_inspect_maintain_table_acl(rel);
+	if (maintenance_busy(rel, true) || !ConditionalLockRelationOid(heapoid, ShareUpdateExclusiveLock))
+	{
+		res->busy = true;
+		res->blocks_before = res->blocks_after = RelationGetNumberOfBlocks(rel);
+		return;
+	}
+	before = f2_shape(rel);
+	if (col)
+	{
+		IndexVacuumInfo info = {.index = rel};
+
+		(void) sift_f2_vacuum_run(&info, NULL, force ? SIFT_F2_VACUUM_MERGE_ALL : SIFT_F2_VACUUM_CLEANUP);
+	}
+	else
+	{
+		VacuumParams params = {
+			.options = VACOPT_VACUUM,
+			.freeze_min_age = -1,
+			.freeze_table_age = -1,
+			.multixact_freeze_min_age = -1,
+			.multixact_freeze_table_age = -1,
+			.SIFT_VACPARAM_LOG_MIN_DURATION = -1,
+			.index_cleanup = VACOPTVALUE_DISABLED,
+			.truncate = VACOPTVALUE_ENABLED
+		};
+
+		sift_tbl_ops(rel)->tam->relation_vacuum(rel, &params, GetAccessStrategy(BAS_VACUUM));
+	}
+	after = f2_shape(rel);
+	UnlockRelationOid(heapoid, ShareUpdateExclusiveLock);
+	f2_result(&before, &after, res);
+}
+
+static int64
+progress_total(Relation rel, bool promote)
+{
+	return sift_f2_inspect_partitions(rel, false, NULL, NULL).parts;
+}
+
+static void
+quarantine_mark(Relation rel, bool already_flagged)
+{
+	if (!already_flagged)
+		stamp_flag(rel);
+	sift_shm_manifest_invalidate(&rel->rd_locator, true);
+}
+
+const SiftInspectOps sift_f2_inspect_ops = {
+	.space = space_f2,
+	.parts = parts_f2,
+	.status = fill_f2,
+	.maintain = maintain_f2,
+	.progress_total = progress_total,
+	.quarantine_mark = quarantine_mark,
+	.maintain_with_promote = true,
+	.quarantine_on_write = true,
+	.format_note = {"Format 2.0", "Format 2.0", "Format 2.0"}
+};

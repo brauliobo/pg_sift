@@ -1,0 +1,386 @@
+#include "postgres.h"
+
+#include "access/genam.h"
+#include "access/xlog.h"
+#include "miscadmin.h"
+#include "storage/lmgr.h"
+
+#include "col/v1/seg/seg.h"
+#include "col/v1/wbuf.h"
+#include "core/explain.h"
+#include "core/maint/int.h"
+#include "core/ops.h"
+#include "core/sql/inspect_ops.h"
+#include "core/f1/tomb/tomb.h"
+#include "table/v1/table.h"
+
+static bool
+table_maintenance_busy(Relation rel)
+{
+	LOCKTAG		tag;
+
+	SET_LOCKTAG_RELATION(tag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId);
+	return sift_inspect_lock_busy(&tag, ShareUpdateExclusiveLock);
+}
+
+typedef struct ExtentTally
+{
+	int64		used;
+	int64		reusable;
+	int64		pending;
+	int64		largest;
+	int64		extents;
+} ExtentTally;
+
+static void
+tally_extent(void *arg, const char *what, uint64 gen, BlockNumber start, uint64 nblocks, bool pending)
+{
+	ExtentTally *t = arg;
+
+	if (strcmp(what, "free extent") != 0)
+	{
+		t->used += nblocks;
+		return;
+	}
+	if (pending)
+		t->pending += nblocks;
+	else
+		t->reusable += nblocks;
+	t->extents++;
+	t->largest = Max(t->largest, (int64) nblocks);
+}
+
+/* sift and sift_col of Format 1: one directory, one free list */
+static void
+space_directory(const SiftApiRel *r, SiftApiSpace *s)
+{
+	SiftDirSnapshot *snap = sift_dir_read(r->rel);
+	ExtentTally t = {0};
+	SiftIndexStats st = {0};
+
+	sift_store_extent_map(r->rel, tally_extent, &t);
+	if (r->am == SIFT_API_BM25)
+		sift_bm25_stats(r->rel, &st);
+	else
+		sift_col_stats(r->rel, &st);
+	s->high_water = snap->meta.high_water;
+	s->used_blocks = t.used;
+	s->free_blocks = t.reusable + t.pending;
+	s->reusable_blocks = t.reusable;
+	s->pending_blocks = t.pending;
+	s->free_extents = t.extents;
+	s->largest_free_extent = t.largest;
+	s->has_largest = true;
+	s->parts = snap->nsegs;
+	s->rows = st.rows + st.buffered_rows;
+	s->dead_rows = st.dead_rows;
+	s->has_buffered = true;
+	s->buffered_rows = st.buffered_rows;
+	for (int i = 0; i < snap->nsegs; i++)
+		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE)
+			s->bytes += snap->segs[i].bytes;
+	s->last_shrink = snap->meta.last_shrink;
+	s->shrink_blocked_by = sift_api_shrink_blocked_by(snap->meta.shrink_blocked);
+	sift_inspect_set_busy(s, sift_maintenance_busy(r->rel));
+}
+
+/* a sift_table of Format 1: the segments of columns hold the rows, the free list the blocks nothing holds */
+static void
+space_table_v1(const SiftApiRel *r, SiftApiSpace *s)
+{
+	SiftTblRel *st = sift_tbl_rel(r->rel);
+	SiftFreeStats fs = {0};
+	sift_tbl_refresh_full(r->rel, st);
+	if (RelationGetNumberOfBlocks(r->rel) > 0)
+		fs = sift_store_free_stats(r->rel);
+	s->high_water = st->dir->meta.high_water;
+	s->free_blocks = fs.blocks;
+	s->reusable_blocks = fs.reusable;
+	s->pending_blocks = fs.blocks - fs.reusable;
+	s->used_blocks = s->high_water - fs.blocks;
+	s->free_extents = fs.records;
+	s->parts = st->dir->nsegs;
+	for (int i = 0; i < st->dir->nsegs; i++)
+	{
+		const SiftSegEntry *e = &st->dir->segs[i];
+		SiftColSegment *seg;
+
+		if (e->kind != SIFT_SEG_IMMUTABLE)
+			continue;
+		seg = sift_cseg_open(r->rel, e, CurrentMemoryContext);
+		s->rows += e->ndocs;
+		s->dead_rows += e->ndocs - sift_cseg_live_rows(seg);
+		s->bytes += e->bytes;
+		sift_cseg_close(seg);
+	}
+	s->last_shrink = st->dir->meta.last_shrink;
+	s->shrink_blocked_by = sift_api_shrink_blocked_by(st->dir->meta.shrink_blocked);
+	s->has_vblocks = true;
+	s->vblocks_left = (int64) MaxBlockNumber - (int64) SIFT_TBL_NEXT_VBLOCK(&st->dir->meta);
+	sift_inspect_set_busy(s, !RecoveryInProgress() && table_maintenance_busy(r->rel));
+}
+
+/* The columns that every immutable segment of Format 1 has, read from the segment: sift_col index and sift_table alike */
+static void
+segment_v1(PartRow *row, const SiftSegEntry *e, SiftColSegment *seg)
+{
+	uint64		dead = e->ndocs - sift_cseg_live_rows(seg);
+
+	part_row_set(row, PC_PART_GEN, Int64GetDatum((int64) e->gen));
+	part_row_set(row, PC_LEVEL, Int16GetDatum(1));
+	part_row_set(row, PC_ROWS, Int64GetDatum((int64) e->ndocs));
+	part_row_set(row, PC_DEAD_ROWS, Int64GetDatum((int64) dead));
+	part_row_set(row, PC_BYTES, Int64GetDatum((int64) e->bytes));
+	part_row_set(row, PC_GRANULES, Int32GetDatum((int32) seg->nsb));
+	part_row_set(row, PC_EXTENTS, Int32GetDatum((int32) seg->hdr->nextents));
+	part_row_set(row, PC_HAS_DV, BoolGetDatum(dead > 0));
+	part_row_set(row, PC_PREAGG_BYTES, Int64GetDatum((int64) sift_cseg_preagg_bytes(seg)));
+}
+
+static void
+parts_col_v1(PartRow *row, Relation rel)
+{
+	SiftDirSnapshot *snap = sift_dir_read(rel);
+
+	for (int i = 0; i < snap->nsegs; i++)
+	{
+		const SiftSegEntry *e = &snap->segs[i];
+
+		if (e->kind == SIFT_SEG_IMMUTABLE)
+		{
+			SiftColSegment *seg = sift_cseg_open(rel, e, CurrentMemoryContext);
+
+			part_row_begin(row, "immutable");
+			segment_v1(row, e, seg);
+			sift_cseg_close(seg);
+		}
+		else if (e->kind == SIFT_SEG_TOMB)
+		{
+			part_row_begin(row, "tombstones");
+			part_row_set(row, PC_PART_GEN, Int64GetDatum((int64) e->gen));
+			part_row_set(row, PC_ROWS, Int64GetDatum((int64) sift_tomb_entries(rel, snap)));
+		}
+		else
+		{
+			uint64		nrows,
+						npages;
+
+			sift_cwbuf_summary(rel, e, &nrows, &npages);
+			part_row_begin(row, e->kind == SIFT_SEG_WBUF_OPEN ? "buffer" : "sealed buffer");
+			part_row_set(row, PC_PART_GEN, Int64GetDatum((int64) e->gen));
+			part_row_set(row, PC_LEVEL, Int16GetDatum(0));
+			part_row_set(row, PC_ROWS, Int64GetDatum((int64) nrows));
+			part_row_set(row, PC_BYTES, Int64GetDatum((int64) npages * BLCKSZ));
+		}
+		part_row_emit(row);
+	}
+}
+
+static void
+parts_table_v1(PartRow *row, Relation rel)
+{
+	SiftTblRel *st = sift_tbl_rel(rel);
+
+	sift_tbl_refresh(rel, st);
+	for (int i = 0; i < st->dir->nsegs; i++)
+	{
+		const SiftSegEntry *e = &st->dir->segs[i];
+
+		if (e->kind == SIFT_SEG_IMMUTABLE)
+		{
+			SiftColSegment *seg = sift_cseg_open(rel, e, CurrentMemoryContext);
+			bool		unfrozen = sift_tbl_seg_unfrozen(e);
+
+			part_row_begin(row, "immutable");
+			segment_v1(row, e, seg);
+			part_row_set(row, PC_UNFROZEN, BoolGetDatum(unfrozen));
+			if (unfrozen)
+			{
+				uint32		lo,
+							hi;
+
+				sift_cseg_ver_range(seg, &lo, &hi);
+				part_row_set(row, PC_MIN_XID, TransactionIdGetDatum(lo));
+				part_row_set(row, PC_MAX_XID, TransactionIdGetDatum(hi));
+			}
+			sift_cseg_close(seg);
+		}
+		else
+		{
+			part_row_begin(row, e->flags & SIFT_TBL_SEG_TOMB ? "tombstones" : e->kind == SIFT_SEG_WBUF_OPEN ? "buffer" : "sealed buffer");
+			part_row_set(row, PC_PART_GEN, Int64GetDatum((int64) e->gen));
+			if (!(e->flags & SIFT_TBL_SEG_TOMB))
+				part_row_set(row, PC_LEVEL, Int16GetDatum(0));
+			if (e->flags & SIFT_TBL_SEG_WBUF)
+			{
+				SiftTblSeg	seg = {.gen = e->gen,.hdr = e->header_blk};
+
+				sift_tbl_seg_load(rel, &seg);
+				part_row_set(row, PC_BYTES, Int64GetDatum((int64) seg.npages * BLCKSZ));
+			}
+		}
+		part_row_emit(row);
+	}
+}
+
+/* The segments and buffers of a Format 1 relation: what its directory lists */
+static void
+fill_v1(StatusRow *row, const SiftApiRel *r, const SiftApiSpace *sp)
+{
+	bool		table = r->am == SIFT_API_TABLE;
+	const SiftDirSnapshot *dir = table ? sift_tbl_rel(r->rel)->dir : sift_dir_read(r->rel);
+	int32		open = 0,
+				sealed = 0,
+				immutable = 0;
+	int64		size = sp->relation_blocks * BLCKSZ;
+	int64		free_bytes = sp->free_blocks * BLCKSZ;
+	uint32		failures = table ? 0 : dir->meta.flags & SIFT_META_FAILURES_MASK;
+
+	for (int i = 0; i < dir->nsegs; i++)
+	{
+		const SiftSegEntry *e = &dir->segs[i];
+
+		if (table && (e->flags & SIFT_TBL_SEG_TOMB))
+			continue;
+		immutable += e->kind == SIFT_SEG_IMMUTABLE;
+		sealed += e->kind == SIFT_SEG_WBUF_SEALED;
+		open += e->kind == SIFT_SEG_WBUF_OPEN;
+	}
+	put_i64(row, ST_DATA_BYTES, sp->bytes);
+	put_i64(row, ST_META_BYTES, Max(0, size - sp->bytes - free_bytes));
+	put_percent(row, ST_UTIL_PCT, size - free_bytes, size);
+	put_i32(row, ST_L0_SLABS, open);
+	put_i32(row, ST_L0_PARTS, sealed);
+	put_i32(row, ST_L1_PARTS, immutable);
+	if (r->am == SIFT_API_COL)
+		put_i64(row, ST_GRANULES, (int64) sift_cseg_dir_units(dir));
+	if (sealed > 0)
+		put_text(row, ST_MAINT_DUE, "slab_flush");
+	put_i32(row, ST_MAINT_FAILURES, (int32) failures);
+	if (!table)
+		put_ts(row, ST_LAST_MAINT_AT, dir->meta.maint_ok_at);
+}
+
+/* sift and sift_col of Format 1: seal and promote the buffers, merge what the policy picks, cut the free end of the file */
+static void
+maintain_directory(const SiftApiRel *r, MaintainResult *res, bool force)
+{
+	const SiftMaintOps *ops = sift_mops_of(r->rel);
+	Relation	index = sift_mops_open_maintain(ops, RelationGetRelid(r->rel));
+	SiftIndexStats before = {0},
+				after = {0};
+	uint64		busy_gen = 0;
+
+	res->blocks_before = RelationGetNumberOfBlocks(index);
+	if (!sift_maint_lock(index, false))
+		res->busy = true;
+	else
+	{
+		if (r->am == SIFT_API_BM25)
+			sift_bm25_stats(index, &before);
+		else
+			sift_col_stats(index, &before);
+		if (ops->rewrite_due != NULL && ops->rewrite_due(index) != NULL)
+		{
+			int			rewritten;
+
+			sift_maint_unlock(index);
+			rewritten = sift_mops_rewrite_ex(ops, index, &res->promoted);
+			res->merged = Max(0, rewritten);
+		}
+		else
+		{
+			res->promoted = promote_locked(ops, index, true, true);
+			while (ops->merge_next(index, false, SIFT_GOAL_ANY, true, &busy_gen) == SIFT_STEP_DONE)
+			{
+				res->merged++;
+				CHECK_FOR_INTERRUPTS();
+			}
+			sift_maint_unlock(index);
+		}
+		sift_mops_cut_free_end(ops, index);
+		if (r->am == SIFT_API_BM25)
+			sift_bm25_stats(index, &after);
+		else
+			sift_col_stats(index, &after);
+		res->dead_rows = Max(0, before.dead_rows - after.dead_rows);
+	}
+	res->blocks_after = RelationGetNumberOfBlocks(index);
+	index_close(index, RowExclusiveLock);
+}
+
+/* a sift_table of Format 1: the steps of VACUUM on its segments and its file, without the indexes */
+static void
+maintain_table_v1(const SiftApiRel *r, MaintainResult *res, bool force)
+{
+	Oid			relid = RelationGetRelid(r->rel);
+	SiftTblMaintain t = {0};
+
+	sift_inspect_maintain_table_acl(r->rel);
+	if (ConditionalLockRelationOid(relid, ShareUpdateExclusiveLock))
+	{
+		sift_tbl_maintain(r->rel, false, true, &t);
+		UnlockRelationOid(relid, ShareUpdateExclusiveLock);
+	}
+	else
+		t.busy = true;
+	*res = (MaintainResult) {t.busy, t.dead_rows, t.promoted, t.merged, t.blocks_before, t.blocks_after};
+}
+
+static void
+stamp_flag(SiftMetaPageData *meta, SiftDirectoryData *dir, Page extra, void *arg)
+{
+	meta->flags |= SIFT_META_QUARANTINED;
+}
+
+static int64
+progress_total(Relation index, bool promote)
+{
+	SiftDirSnapshot *snap = sift_dir_read(index);
+	int64		n = 0;
+	SiftSegKind kind = promote ? SIFT_SEG_WBUF_SEALED : SIFT_SEG_IMMUTABLE;
+
+	for (int i = 0; i < snap->nsegs; i++)
+		n += snap->segs[i].kind == kind;
+	pfree(snap);
+	return n;
+}
+
+static void
+quarantine_mark(Relation rel, bool already_flagged)
+{
+	if (!already_flagged)
+		sift_dir_update(rel, &(SiftDirChange) {.fn = stamp_flag, .extra = InvalidBuffer});
+}
+
+static bool
+long_words(Relation rel)
+{
+	return (sift_dir_read(rel)->meta.flags & SIFT_META_LONG_WORDS) != 0;
+}
+
+const SiftInspectOps sift_directory_inspect_ops = {
+	.space = space_directory,
+	.parts = parts_col_v1,
+	.status = fill_v1,
+	.maintain = maintain_directory,
+	.progress_total = progress_total,
+	.quarantine_mark = quarantine_mark,
+	.quarantine_flags = sift_store_meta_flags,
+	.long_words = long_words,
+	.format_note = {
+		[SIFT_API_BM25] = "Format 1.7 (current)",
+		[SIFT_API_COL] = "Format 1.x (fully supported; optional REINDEX INDEX CONCURRENTLY upgrades to Format 2.0)"
+	}
+};
+
+const SiftInspectOps sift_v1_table_inspect_ops = {
+	.space = space_table_v1,
+	.parts = parts_table_v1,
+	.status = fill_v1,
+	.maintain = maintain_table_v1,
+	.progress_total = progress_total,
+	.format_note = {
+		[SIFT_API_TABLE] = "Format 1.x (fully supported; optional SELECT * FROM sift.upgrade_table(...) upgrades to Format 2.0)"
+	}
+};

@@ -1,0 +1,9 @@
+#ifndef SIFT_F2_META_PREFIX_H
+#define SIFT_F2_META_PREFIX_H
+
+#include "core/host.h"
+
+#define SIFT_F2_META_STATE_FLAGS_OFFSET 36
+#define SIFT_F2_META_PREFIX_QUARANTINED (UINT32_C(1) << 0)
+
+#endif

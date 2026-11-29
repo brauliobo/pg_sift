@@ -253,7 +253,7 @@ sift_test_index_format(PG_FUNCTION_ARGS)
 	SiftMetaPeek peek = sift_meta_peek_format(index);
 
 	index_close(index, AccessShareLock);
-	PG_RETURN_INT32(peek.status == SIFT_FMT_EMPTY ? 0 : peek.format_major);
+	PG_RETURN_INT32(peek.status == SIFT_FMT_EMPTY ? 0 : peek.major);
 }
 
 #endif							/* SIFT_TESTING */

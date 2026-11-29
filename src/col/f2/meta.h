@@ -9,6 +9,7 @@
 
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/meta.h"
+#include "core/f2/meta_prefix.h"
 #include "core/shm/manifest.h"
 
 #define SIFT_COL_MAINT_ERR_LEN	160
@@ -72,6 +73,9 @@ typedef struct SiftColMetaPageData
 	TransactionId track_xid;			/* SIFT_META_FLAG_DELETES_HEARD: the transaction of the build; a snapshot that began after it ended sees every row the build read as the heap shows it */
 	char		maint_errmsg[SIFT_COL_MAINT_ERR_LEN];
 } SiftColMetaPageData;
+
+StaticAssertDecl(offsetof(SiftColMetaPageData, state_flags) == SIFT_F2_META_STATE_FLAGS_OFFSET, "metapage peek state_flags offset");
+StaticAssertDecl(SIFT_META_FLAG_QUARANTINED == SIFT_F2_META_PREFIX_QUARANTINED, "metapage peek quarantine flag");
 
 StaticAssertDecl(sizeof(SiftColMetaPageData) == 432, "SiftColMetaPageData must be 432 bytes with no padding");
 StaticAssertDecl(sizeof(SiftColMetaPageData) <= SIFT_PAGE_PAYLOAD, "SiftColMetaPageData must fit block 0");

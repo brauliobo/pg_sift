@@ -78,7 +78,7 @@ sift_test_recycle(PG_FUNCTION_ARGS)
 static bool
 engine_checks(Relation rel)
 {
-	return strcmp(get_am_name(rel->rd_rel->relam), "sift_store_test") != 0 && sift_meta_peek_format(rel).status == SIFT_FMT_V2;
+	return strcmp(get_am_name(rel->rd_rel->relam), "sift_store_test") != 0 && sift_meta_is_f2(rel);
 }
 
 /* Verifies the store invariants; returns the number of orphan blocks (Format 2.0: sift.check() raises on a leaked block, so 0) */

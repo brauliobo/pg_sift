@@ -65,6 +65,10 @@ extern PGDLLEXPORT void sift_worker_main(Datum main_arg);
  */
 extern bool sift_worker_register(SiftWorkerKind kind, const char *subject, Datum main_arg);
 
+extern Oid	sift_maint_worker_connect(Datum main_arg, ErrorContextCallback *errctx);
+extern Relation sift_try_open_index(Oid indexoid, LOCKMODE lock);
+extern bool sift_maint_register_worker_oid(Oid indexoid, SiftWorkerKind kind, const char *subject);
+
 /* The workers of the kinds above that run or are about to: with those of the queue (core/maint/sched.h) they are the workers sift.max_maint_workers allows */
 extern int sift_worker_legacy_active(void);
 

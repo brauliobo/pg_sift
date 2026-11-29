@@ -12,8 +12,7 @@
 typedef enum SiftFormatStatus
 {
 	SIFT_FMT_EMPTY,				/* no block yet: a relation that is being built or was truncated */
-	SIFT_FMT_V1,				/* a metapage of format major 1 */
-	SIFT_FMT_V2,				/* a metapage of format major 2 */
+	SIFT_FMT_KNOWN,			/* a metapage of a supported format */
 	SIFT_FMT_OTHER,				/* a metapage of another format major: a newer release wrote it */
 	SIFT_FMT_BAD				/* block 0 is not a metapage of the sift formats */
 } SiftFormatStatus;
@@ -21,12 +20,13 @@ typedef enum SiftFormatStatus
 typedef struct SiftMetaPeek
 {
 	SiftFormatStatus status;
-	uint16		format_major;
-	uint16		format_minor;
+	uint16		major;
+	uint16		minor;
 	uint32		flags;			/* SIFT_META_QUARANTINED when the metapage says the index is out of service, whichever format keeps the flag; 0 for a block 0 that is not a metapage */
 } SiftMetaPeek;
 
 extern SiftMetaPeek sift_meta_peek_format(Relation rel);
+extern bool sift_meta_is_f2(Relation rel);
 
 /* The format major of an existing relation: that of its metapage, that of a new relation while it has none; ERROR for a newer one, damage for a bad block 0 */
 extern uint16 sift_meta_resolve_major(Relation rel);
