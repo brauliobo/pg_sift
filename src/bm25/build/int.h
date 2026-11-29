@@ -29,7 +29,7 @@
 #include "bm25/build/build.h"
 #include "core/parbuild.h"
 #include "storage/condition_variable.h"
-#include "table/v1/table.h"
+#include "table/dispatch.h"
 #include "core/visibility/visibility.h"
 
 #define BATCH			1024

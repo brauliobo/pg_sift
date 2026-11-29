@@ -39,7 +39,6 @@
 #include "core/varint.h"
 #include "core/visibility/visibility.h"
 #include "core/memtrack.h"
-#include "core/meta_peek.h"
 #include "table/dispatch.h"
 #include "bm25/doctext.h"
 
@@ -126,7 +125,7 @@ other_writers(Oid relid, bool wait)
 static bool
 stages_rows(Relation heap)
 {
-	return sift_tbl_is_table(heap) && sift_meta_resolve_major(heap) == SIFT_FORMAT2_MAJOR;
+	return sift_tbl_is_table(heap) && sift_tbl_ops(heap)->stages_rows;
 }
 
 /*
@@ -175,7 +174,7 @@ sift_doctext_open(Relation index, bool windowed)
 	sift_bm25_doc_keys(index, &d->keys, CurrentMemoryContext);
 	d->nblocks = sift_vis_nblocks(d->heap);
 	d->settle = windowed && stages_rows(d->heap) && !TransactionIdIsValid(GetTopTransactionIdIfAny());
-	if (windowed && index->rd_index->indnkeyatts == 1 && sift_tbl_is_table(d->heap) && ((SiftTblFetchHeader *) d->fetch)->ops->fetch_order != NULL)
+	if (windowed && index->rd_index->indnkeyatts == 1 && sift_tbl_is_table(d->heap) && sift_tbl_ops(d->heap)->fetch_order != NULL)
 	{
 		d->wcx = sift_mem_allocset_create(CurrentMemoryContext, "sift doctext window");
 		d->wkey = palloc(DOCTEXT_WINDOW * sizeof(SiftKey));
@@ -311,7 +310,7 @@ sift_doctext_prime(DocText *d, DocCursor *c)
 		ItemPointerData tid;
 
 		sift_key_to_tid(d->wkey[i], &tid);
-		order[i] = (DocLoc) {((SiftTblFetchHeader *) d->fetch)->ops->fetch_order(d->fetch, &tid), i};
+		order[i] = (DocLoc) {sift_tbl_fetch_order(d->fetch, &tid), i};
 	}
 	qsort(order, n, sizeof(DocLoc), docloc_cmp);
 	for (uint32 i = 0; i < n; i++)

@@ -16,6 +16,7 @@ typedef struct SiftTableFormatOps
 	uint16		format_major;
 	const char *name;
 	const TableAmRoutine *tam;
+	bool		stages_rows;
 	/* the per-table options of sift.table_set_option, table_reset_option and table_option_names; check_set and known are NULL for a format whose options table/v1/options.c keeps */
 	bool		(*option_check_set) (Relation rel, const char *name, const char *value, const char **why);
 	bool		(*option_known) (const char *name);
@@ -56,6 +57,12 @@ typedef struct SiftTblFetchHeader
 	IndexFetchTableData base;
 	const SiftTableFormatOps *ops;
 } SiftTblFetchHeader;
+
+static inline uint64
+sift_tbl_fetch_order(IndexFetchTableData *fetch, const ItemPointerData *tid)
+{
+	return ((SiftTblFetchHeader *) fetch)->ops->fetch_order(fetch, tid);
+}
 
 extern const SiftTableFormatOps sift_tbl_v1_ops;
 extern const SiftTableFormatOps sift_tbl_v2_ops;

@@ -23,7 +23,6 @@
 #include "core/sql/sql.h"
 #include "core/worker.h"
 #include "table/dispatch.h"
-#include "table/v1/table.h"
 #include "bm25/segment/sql.h"
 #include "bm25/doc.h"
 #include "core/catname.h"
