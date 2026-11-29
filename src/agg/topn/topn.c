@@ -356,14 +356,14 @@ leading_key_clustered(const TopNPlan *p)
 	return leading_key_ordered(&p->spec) ? 1.0 : sift_v6_var_clustered(p->root, (Node *) p->lead, 0);
 }
 
-/* Both nodes walk the same entries for an unfiltered head read. The row scan's estimate does not model the tournament source's OFFSET skipping. */
+/* The walk estimate counts OFFSET entries even when the tournament source can skip their heap fetches. */
 static double
 index_walk_rows(TopNPlan *p, double k)
 {
 	const SiftOrderOps *order = sift_store_ops_for_oid(p->spec.indexoid, false)->order;
 	SiftV6Spec	walk;
 
-	if (order->walk_rows == NULL || p->quals != NIL || p->spec.offset != NULL || k <= 0 || k > SIFT_TOURN_MAX_K || p->spec.with_ties)
+	if (order->walk_rows == NULL || p->quals != NIL || k <= 0 || k > SIFT_TOURN_MAX_K || p->spec.with_ties)
 		return -1;
 	walk = (SiftV6Spec) {.relid = p->spec.indexoid,.rows = true,.nkeys = p->spec.nkeys,.key = p->spec.key,.topk = (uint32) k,.ntopk = p->spec.nkeys,
 		.topk_item[0] = {.sortop = p->spec.sortop[0],.nulls_first = p->spec.order[0].nulls_first}};

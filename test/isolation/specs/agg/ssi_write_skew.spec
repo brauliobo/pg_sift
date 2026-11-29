@@ -11,12 +11,16 @@ setup
 	CREATE INDEX ka_col ON ka USING sift_col (id, v);
 	CREATE TABLE kb (id int);
 	CREATE FUNCTION ka_v6() RETURNS bool LANGUAGE plpgsql AS $$
-	DECLARE l text; found bool := false;
+	DECLARE q text; l text; found bool;
 	BEGIN
-		FOR l IN EXPLAIN (COSTS OFF) SELECT max(v), percentile_disc(0.5) WITHIN GROUP (ORDER BY v) FROM ka LOOP
-			found := found OR l LIKE '%SiftAggV6%';
+		FOREACH q IN ARRAY ARRAY['SELECT max(v) FROM ka', 'SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY v) FROM ka'] LOOP
+			found := false;
+			FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+				found := found OR l LIKE '%Custom Scan (SiftAggV6)%';
+			END LOOP;
+			IF NOT found THEN RETURN false; END IF;
 		END LOOP;
-		RETURN found;
+		RETURN true;
 	END $$;
 }
 
@@ -32,7 +36,7 @@ teardown
 }
 
 session s1
-setup		{ SET max_parallel_workers_per_gather = 0; }
+setup		{ SET max_parallel_workers_per_gather = 0; SET sift.agg_force = on; }
 step s1b	{ BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT ka_v6() AS v6; }
 step s1max	{ SELECT max(v) AS m FROM ka; }
 step s1pct	{ SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY v) AS p FROM ka; }
