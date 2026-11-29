@@ -193,7 +193,7 @@ worker_open(Oid relid)
 				 errmsg("\"%s\" is not a sift index", RelationGetRelationName(index))));
 	sift_check_inspect(index);
 	if (index->rd_rel->relkind == RELKIND_INDEX)
-		sift_store_require_ready(index);
+		sift_inspect_require_ready(index);
 	return index;
 }
 

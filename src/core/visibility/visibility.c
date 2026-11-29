@@ -18,7 +18,6 @@
 
 #include "bm25/kernels/kernels.h"
 #include "table/dispatch.h"
-#include "table/v1/table.h"
 #include "core/popcount.h"
 #include "core/cmp.h"
 #include "core/cpu.h"
@@ -566,18 +565,6 @@ page_cache_entry(SiftVis *v, BlockNumber blk, bool *found)
 	if (hash_get_num_entries(v->pagevis) >= SIFT_VIS_PAGE_CACHE_MAX)
 		return hash_search(v->pagevis, &blk, HASH_FIND, found);
 	return hash_search(v->pagevis, &blk, HASH_ENTER, found);
-}
-
-bool
-sift_vis_has_chains(Relation heap)
-{
-	return sift_tbl_is_table(heap) && sift_tbl_chains(heap) != NULL;
-}
-
-void
-sift_vis_chain_members(Relation heap, uint32 *pos, BlockNumber blk, const uint64 *offmask, SiftVisKeyFn fn, void *arg)
-{
-	sift_tbl_chain_members(heap, pos, blk, offmask, fn, arg);
 }
 
 /* Whether sift_vis_filter_page reads the page: it is in the heap and its visibility is not cached whole */

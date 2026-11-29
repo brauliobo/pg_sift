@@ -6,8 +6,8 @@
 #include "col/codec/codec.h"
 #include "col/compress.h"
 #include "core/damage.h"
-#include "core/extlock.h"
 #include "core/f2/bulk_io.h"
+#include "core/f2/bulk_run.h"
 #include "core/f2/meta.h"
 #include "core/page_io.h"
 

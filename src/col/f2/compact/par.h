@@ -8,9 +8,6 @@
 
 #include "col/f2/compact/compact.h"
 
-/* The participants of the compaction of a group (the one that runs VACUUM and its workers) that VACUUM (PARALLEL n) asks for: fewer than 2 is a serial compaction */
-extern PGDLLIMPORT int sift_vacuum_parallel_workers;
-
 typedef enum SiftCompactParResult
 {
 	SIFT_COMPACT_PAR_OFF,		/* not compacted here: too small a group, no worker to launch, no VACUUM (PARALLEL n) */

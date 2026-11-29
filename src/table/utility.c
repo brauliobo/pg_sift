@@ -20,8 +20,8 @@
 #include "utils/syscache.h"
 
 #include "core/cachebudget.h"
-#include "col/f2/compact/par.h"
 #include "core/catalog.h"
+#include "core/ops.h"
 #include "core/owner_sql.h"
 #include "table/dispatch.h"
 #include "table/wal.h"

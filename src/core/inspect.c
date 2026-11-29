@@ -12,6 +12,7 @@
 #include "catalog/pg_authid_d.h"
 #include "access/htup_details.h"
 #include "catalog/pg_class.h"
+#include "catalog/pg_index.h"
 #include "commands/defrem.h"
 #include "commands/trigger.h"
 #include "catalog/namespace.h"
@@ -28,6 +29,22 @@ PG_FUNCTION_INFO_V1(sift_may_inspect_sql);
 PG_FUNCTION_INFO_V1(sift_may_inspect_outer);
 PG_FUNCTION_INFO_V1(sift_require_owner);
 PG_FUNCTION_INFO_V1(sift_require_select);
+
+/*
+ * The SQL functions and views that look inside an index read its metapage, which an index of CREATE INDEX CONCURRENTLY or REINDEX CONCURRENTLY has not got until its
+ * build ends (the file is empty, or written past shared buffers with the metapage last, and a standby replays the build from the same WAL): while it is not ready, or when the
+ * build failed and left it so, the read is no corruption but a question the index cannot answer yet.
+ */
+void
+sift_inspect_require_ready(Relation index)
+{
+	if (!index->rd_index->indisready)
+		ereport(ERROR,
+				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+				 errmsg("sift index \"%s\" is not ready to be read", RelationGetRelationName(index)),
+				 errdetail("Its CREATE INDEX CONCURRENTLY or REINDEX CONCURRENTLY has not finished building it."),
+				 errhint("Wait for the build to finish, or DROP INDEX the one a failed build left.")));
+}
 
 bool
 sift_may_inspect_as(Oid user, Oid heap)

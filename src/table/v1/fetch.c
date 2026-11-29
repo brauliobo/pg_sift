@@ -331,27 +331,6 @@ sift_tbl_chains(Relation rel)
 	return sift_tomb_has_hot(&st->tomb) ? &st->tomb : NULL;
 }
 
-void
-sift_tbl_chain_members(Relation rel, uint32 *pos, BlockNumber blk, const uint64 *offmask, SiftTblKeyFn fn, void *arg)
-{
-	SiftTblRel *st = sift_tbl_rel(rel);
-	uint64		roots[SIFT_OFFMASK_WORDS] = {0};
-
-	sift_tomb_hot_offsets(&st->tomb, blk, pos, roots);
-	for (int wd = 0; wd < SIFT_OFFMASK_WORDS; wd++)
-		for (uint64 m = roots[wd] & offmask[wd]; m; m &= m - 1)
-		{
-			uint64		key = ((uint64) blk << 16) | (wd * 64 + pg_rightmost_one_pos64(m) + 1),
-						succ;
-
-			while (sift_tbl_hot_next(st, key, &succ))
-			{
-				fn(arg, succ);
-				key = succ;
-			}
-		}
-}
-
 bool
 sift_tbl_tuple_fetch_row_version(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot)
 {

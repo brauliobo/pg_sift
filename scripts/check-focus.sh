@@ -78,7 +78,8 @@ def check(root, tables, pins, moved):
             if old != path:
                 continue
             names = {fn, pre + fn} | ({fn[len(pre):]} if pre and fn.startswith(pre) else set())
-            if any(names & parse(p)[0] for p in glob.glob(new + "**/*.[ch]", recursive=True)):
+            paths = glob.glob(new + "**/*.[ch]", recursive=True) if new.endswith("/") else glob.glob(new)
+            if any(names & parse(p)[0] for p in paths):
                 return True
         return False
 
@@ -134,9 +135,10 @@ if mode == "--selftest":
         open(d + "/src/a/one.c", "w").write("static int\nkept(void)\n{\n\treturn 1;\n}\n#define PASTE(n) int f_##n(void) { return 0; }\n")
         open(d + "/src/a/two.c", "w").write("int\nmoved_here(void)\n{\n\treturn 1;\n}\nPG_FUNCTION_INFO_V1(sift_x);\n")
         open(d + "/src/a/split/in.c", "w").write("int\nsplit_fn(void)\n{\n\treturn 1;\n}\n")
-        open(d + "/scripts/moved-sources.tsv", "w").write("src/a/split/\tsrc/a/old.c\t\n")
+        open(d + "/scripts/moved-sources.tsv", "w").write("src/a/split/\tsrc/a/old.c\t\n"
+                                                         "src/a/two.c\tsrc/a/old.c\t\n")
         open(d + "/scripts/focus-pins.tsv", "w").write("# pins\nsrc/a/gone.c\tt1\n")
-        open(d + "/scripts/focus/t1.tsv", "w").write("t1\tsrc/a/old.c:split_fn src/a/one.c:f_made src/a/one.c:kept src/a/two.c:pg_finfo_sift_x\n")
+        open(d + "/scripts/focus/t1.tsv", "w").write("t1\tsrc/a/old.c:moved_here src/a/old.c:split_fn src/a/one.c:f_made src/a/one.c:kept src/a/two.c:pg_finfo_sift_x\n")
         open(d + "/scripts/focus/t2.tsv", "w").write("t2\tsrc/a/missing.c:kept src/a/one.c:moved_here src/a/two.c:renamed\n")
         open(d + "/scripts/focus/t3.tsv", "w").write("t3\tsrc/a/two.c:b src/a/one.c:a\n")
         open(d + "/scripts/focus/t4.tsv", "w").write("t4\tsrc/a/one.c:a")

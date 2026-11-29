@@ -794,6 +794,8 @@ core/extlock.h
 core/extver.c
 core/f2/bulk_io.c
 core/f2/bulk_io.h
+core/f2/bulk_run.c
+core/f2/bulk_run.h
 core/f2/col_delta_anchor.h
 core/f2/extent.c
 core/f2/extent.h

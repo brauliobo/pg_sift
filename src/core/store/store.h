@@ -111,7 +111,6 @@ extern void sift_wal_flush_inserted(void);
  * on a standby the mismatch path unlocks it to consult the directory.
  */
 extern void sift_store_check_page(Relation index, Buffer buf, SiftPageType type, uint64 gen);
-extern void sift_store_require_ready(Relation index);
 
 /*
  * Directory snapshot: plain copy of metapage + directory (invariant I3), of any number of entries up to SIFT_DIR_WIDE_MAX. It is one allocation made by

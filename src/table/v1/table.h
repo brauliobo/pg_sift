@@ -251,9 +251,6 @@ extern void sift_tbl_rowver_tuple(Relation rel, SiftTblRowVer *rv, const SiftTbl
 /* Clears the bits of offmask (bit i: offset i + 1, SIFT_OFFMASK_WORDS words of 64) whose row is not visible to snapshot; returns the bits left */
 /* The log of the table's HOT chains as this backend has read it, NULL when it holds none */
 extern const SiftTombLog *sift_tbl_chains(Relation rel);
-typedef void (*SiftTblKeyFn) (void *arg, uint64 key);
-/* Calls fn with the key of every member of the HOT chain of each row of vblock that offmask names: a search match is the root's, the table's own scans see the members. pos: as sift_tomb_hot_offsets, for the vblocks of a search in ascending order */
-extern void sift_tbl_chain_members(Relation rel, uint32 *pos, BlockNumber blk, const uint64 *offmask, SiftTblKeyFn fn, void *arg);
 extern int	sift_tbl_filter_page(IndexFetchTableData *fetch, Snapshot snapshot, BlockNumber vblock, uint64 *offmask);
 extern void sift_tbl_v1_check(struct SiftCheck *ck, Relation rel);
 /* The same for a reader that has its own copy of the directory: vers are the unfrozen groups of that copy */
