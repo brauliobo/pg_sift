@@ -39,19 +39,19 @@ CREATE TABLE orders (
 -- an astext leaf with every kind of scalar (a string that looks like a number too) among objects, arrays, JSON nulls and missing keys
 CREATE FUNCTION coldiff.fx_mixed(id bigint, seed int DEFAULT 0) RETURNS jsonb LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
 	SELECT CASE WHEN coldiff.u(id, 30, seed) < 0.05 THEN '{}'::jsonb
-				ELSE jsonb_build_object('weight', CASE floor(coldiff.u(id, 31, seed) * 20)::int
-					WHEN 0 THEN to_jsonb('heavy'::text) WHEN 1 THEN 'true'::jsonb WHEN 2 THEN '{"kg": 2}'::jsonb WHEN 3 THEN '[1, 2]'::jsonb WHEN 4 THEN 'null'::jsonb
-					ELSE to_jsonb(round((coldiff.u(id, 32, seed) * 80)::numeric, 1)::float8) END) END
+				ELSE ('{"weight":' || CASE floor(coldiff.u(id, 31, seed) * 20)::int
+					WHEN 0 THEN '"heavy"' WHEN 1 THEN 'true' WHEN 2 THEN '{"kg": 2}' WHEN 3 THEN '[1, 2]' WHEN 4 THEN 'null'
+					ELSE round((coldiff.u(id, 32, seed) * 80)::numeric, 1)::float8::text END || '}')::jsonb END
 		|| CASE WHEN coldiff.u(id, 33, seed) < 0.05 THEN '{}'::jsonb
-				ELSE jsonb_build_object('tier', CASE floor(coldiff.u(id, 34, seed) * 20)::int
-					WHEN 0 THEN to_jsonb(floor(coldiff.u(id, 35, seed) * 100)::int) WHEN 1 THEN 'false'::jsonb WHEN 2 THEN '{"level": 1}'::jsonb WHEN 3 THEN '[]'::jsonb
-					WHEN 4 THEN 'null'::jsonb ELSE to_jsonb((ARRAY['gold', 'silver', 'bronze', 'basic'])[1 + floor(coldiff.u(id, 36, seed) * 4)::int]) END) END
+				ELSE ('{"tier":' || CASE floor(coldiff.u(id, 34, seed) * 20)::int
+					WHEN 0 THEN floor(coldiff.u(id, 35, seed) * 100)::int::text WHEN 1 THEN 'false' WHEN 2 THEN '{"level": 1}' WHEN 3 THEN '[]'
+					WHEN 4 THEN 'null' ELSE (ARRAY['"gold"', '"silver"', '"bronze"', '"basic"'])[1 + floor(coldiff.u(id, 36, seed) * 4)::int] END || '}')::jsonb END
 		|| CASE WHEN coldiff.u(id, 37, seed) < 0.05 THEN '{}'::jsonb
-				ELSE jsonb_build_object('code', CASE floor(coldiff.u(id, 38, seed) * 20)::int
-					WHEN 0 THEN 'true'::jsonb WHEN 1 THEN 'false'::jsonb WHEN 2 THEN '{"k": 1}'::jsonb WHEN 3 THEN '[2]'::jsonb WHEN 4 THEN 'null'::jsonb
-					WHEN 5 THEN to_jsonb(floor(coldiff.u(id, 39, seed) * 100)::int) WHEN 6 THEN to_jsonb(round((coldiff.u(id, 39, seed) * 100)::numeric, 2))
-					WHEN 7 THEN to_jsonb(floor(coldiff.u(id, 39, seed) * 100)::int::text)
-					ELSE to_jsonb((ARRAY['ab', 'cd', 'ef'])[1 + floor(coldiff.u(id, 36, seed) * 3)::int]) END) END $$;
+				ELSE ('{"code":' || CASE floor(coldiff.u(id, 38, seed) * 20)::int
+					WHEN 0 THEN 'true' WHEN 1 THEN 'false' WHEN 2 THEN '{"k": 1}' WHEN 3 THEN '[2]' WHEN 4 THEN 'null'
+					WHEN 5 THEN floor(coldiff.u(id, 39, seed) * 100)::int::text WHEN 6 THEN round((coldiff.u(id, 39, seed) * 100)::numeric, 2)::text
+					WHEN 7 THEN '"' || floor(coldiff.u(id, 39, seed) * 100)::int::text || '"'
+					ELSE (ARRAY['"ab"', '"cd"', '"ef"'])[1 + floor(coldiff.u(id, 36, seed) * 3)::int] END || '}')::jsonb END $$;
 
 -- orders first_id .. last_id: store ~ u^2 over 400, source ~ u^2 over 30, dates 2022-01-01 .. 2025-10-31, 12 languages, 60 countries,
 -- 0..8 items (mean 3.2), 1..6 metrics, 0..3 notes, 2% soft-deleted, 70% with normalized items; NULLs in customer, status, country, in
@@ -66,18 +66,18 @@ CREATE FUNCTION coldiff.fx_orders(first_id int, last_id int, seed int DEFAULT 0)
 			   p.src, CASE WHEN coldiff.u(g.id, 17, seed) < 0.02 THEN NULL ELSE p.cc END, p.lang,
 			   round((10 + 490 * power(coldiff.u(g.id, 18, seed), 2))::numeric, 2),
 			   round((10 + 490 * power(coldiff.u(g.id, 18, seed), 2) * coldiff.u(g.id, 19, seed) * 0.2)::numeric, 2),
-			   jsonb_build_object('channel', (ARRAY['web','mobile','pos','marketplace'])[1 + floor(coldiff.u(g.id, 20, seed) * 4)::int],
-								  'device', (ARRAY['desktop','phone','tablet','kiosk'])[1 + floor(coldiff.u(g.id, 21, seed) * 4)::int], 'locale', p.lang)
+			   ('{"channel":"' || (ARRAY['web','mobile','pos','marketplace'])[1 + floor(coldiff.u(g.id, 20, seed) * 4)::int] ||
+				 '","device":"' || (ARRAY['desktop','phone','tablet','kiosk'])[1 + floor(coldiff.u(g.id, 21, seed) * 4)::int] || '","locale":"' || p.lang || '"}')::jsonb
 				 || CASE WHEN p.normalized THEN '{"normalized": true}'::jsonb ELSE '{}'::jsonb END || coldiff.fx_mixed(g.id, seed),
 			   CASE WHEN coldiff.u(g.id, 22, seed) < 0.03 THEN '{}'::jsonb ELSE
-				   (SELECT jsonb_object_agg((ARRAY['m_total','m_speed','packaging','support','value','quality','size_fit','accuracy',
-												   'returns_ease','checkout','communication','freshness'])[1 + (p.rs + i) % 12],
-											round((1 + 4 * sqrt(coldiff.u(g.id, 100 + i, seed)))::numeric, 1))
+				   (SELECT ('{' || string_agg('"' || (ARRAY['m_total','m_speed','packaging','support','value','quality','size_fit','accuracy',
+										   'returns_ease','checkout','communication','freshness'])[1 + (p.rs + i) % 12] ||
+						'":' || round((1 + 4 * sqrt(coldiff.u(g.id, 100 + i, seed)))::numeric, 1)::text, ',') || '}')::jsonb
 					FROM generate_series(0, p.nr - 1) i) END,
 			   CASE WHEN coldiff.u(g.id, 23, seed) < 0.1 THEN jsonb_strip_nulls(it.items) ELSE it.items END,
-			   (SELECT coalesce(jsonb_agg(jsonb_build_object('type', (ARRAY['kind_a','kind_b','internal'])[1 + floor(coldiff.u(g.id, 500 + j, seed) * 3)::int],
-															 'author_kind', (ARRAY['type_a','type_b'])[1 + floor(coldiff.u(g.id, 600 + j, seed) * 2)::int],
-															 'text', 'note ' || j) ORDER BY j), '[]'::jsonb)
+			   (SELECT ('[' || coalesce(string_agg('{"type":"' || (ARRAY['kind_a','kind_b','internal'])[1 + floor(coldiff.u(g.id, 500 + j, seed) * 3)::int] ||
+				 '","author_kind":"' || (ARRAY['type_a','type_b'])[1 + floor(coldiff.u(g.id, 600 + j, seed) * 2)::int] ||
+				 '","text":"note ' || j::text || '"}', ',' ORDER BY j), '') || ']')::jsonb
 				FROM generate_series(0, floor(coldiff.u(g.id, 24, seed) * 4)::int - 1) j),
 			   (SELECT string_agg((ARRAY['fast','late','damaged','refund','gift','invoice','exchange','missing','perfect','broken','express','pickup',
 										 'thanks','wrong','size','color','cable','wire','box','label'])[1 + floor(coldiff.u(g.id, 700 + w, seed) * 20)::int], ' ')
@@ -98,10 +98,13 @@ CREATE FUNCTION coldiff.fx_orders(first_id int, last_id int, seed int DEFAULT 0)
 								   1 + floor(coldiff.u(g.id, 7, seed) * 6)::int AS nr,
 								   floor(coldiff.u(g.id, 8, seed) * 12)::int AS rs) p
 		CROSS JOIN LATERAL (
-			SELECT coalesce(jsonb_agg(jsonb_build_object(
-					'category', CASE WHEN p.normalized THEN c.cat ELSE lower(c.cat) END, 'sku', 'SKU-' || (1 + floor(coldiff.u(g.id, 800 + j, seed) * 200)::int),
-					'kind', CASE WHEN p.normalized THEN c.kind ELSE upper(c.kind) END, 'qty', 1 + floor(coldiff.u(g.id, 900 + j, seed) * 5)::int,
-					'price', c.price, 'discount', CASE WHEN coldiff.u(g.id, 1000 + j, seed) < 0.3 THEN round(c.price * 0.1, 1) ELSE 0 END) ORDER BY j), '[]'::jsonb) AS items
+			SELECT ('[' || coalesce(string_agg(
+				'{"category":"' || CASE WHEN p.normalized THEN c.cat ELSE lower(c.cat) END ||
+				'","sku":"SKU-' || (1 + floor(coldiff.u(g.id, 800 + j, seed) * 200)::int)::text ||
+				'","kind":' || coalesce('"' || CASE WHEN p.normalized THEN c.kind ELSE upper(c.kind) END || '"', 'null') ||
+				',"qty":' || (1 + floor(coldiff.u(g.id, 900 + j, seed) * 5)::int)::text ||
+				',"price":' || c.price::text || ',"discount":' || (CASE WHEN coldiff.u(g.id, 1000 + j, seed) < 0.3 THEN round(c.price * 0.1, 1) ELSE 0 END)::text ||
+				'}', ',' ORDER BY j), '') || ']')::jsonb AS items
 			FROM generate_series(0, p.ni - 1) j
 			CROSS JOIN LATERAL (SELECT (ARRAY['Apparel','Shoes','Electronics','Home','Beauty','Toys','Sports','Books','Grocery','Garden','Pet','Office','Auto','Jewelry','Baby'])
 										   [1 + floor(power(coldiff.u(g.id, 200 + j, seed), 2) * 15)::int] AS cat,
@@ -409,18 +412,20 @@ INSERT INTO t_jp SELECT i, i % 7, coldiff.jp_doc(i), CASE WHEN i % 11 = 0 THEN N
 -- holds the value that column r4 has in row i + j - 1 (mod 6): every row has elements equal to the columns of the neighbour rows
 DROP TABLE IF EXISTS t_eo;
 CREATE TABLE t_eo (id integer PRIMARY KEY, grp integer NOT NULL, r4 integer, r8 bigint, rf float8, doc jsonb);
-CREATE FUNCTION coldiff.eo_doc(i int) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
-	SELECT CASE WHEN i % 10 = 0 THEN NULL ELSE coalesce(jsonb_agg(
-		jsonb_build_object('q', CASE WHEN (i * 3 + j * 5) % 8 = 0 THEN NULL ELSE (i + j - 1) % 6 END, 'q8', (i + j - 1) % 6 + CASE WHEN (i * 2 + j) % 13 = 0 THEN 3000000000 ELSE 0 END,
-						   'f', ((i + j - 1) % 6) * 0.5)
-		- CASE WHEN (i * 5 + j * 3) % 11 = 0 THEN 'q' ELSE '' END ORDER BY j), '[]') END
-	FROM generate_series(1, i % 5) j $$;
+CREATE FUNCTION coldiff.eo_doc(i int) RETURNS TABLE(doc jsonb) LANGUAGE sql IMMUTABLE AS $$
+	SELECT CASE WHEN i % 10 = 0 THEN NULL ELSE ('[' || coalesce(string_agg('{' ||
+		CASE WHEN (i * 5 + j * 3) % 11 = 0 THEN '' ELSE '"q":' ||
+			CASE WHEN (i * 3 + j * 5) % 8 = 0 THEN 'null' ELSE q::text END || ',' END ||
+		'"q8":' || (q + CASE WHEN (i * 2 + j) % 13 = 0 THEN 3000000000 ELSE 0 END)::text ||
+		',"f":' || (q * 0.5)::text || '}', ',' ORDER BY j), '') || ']')::jsonb END
+	FROM generate_series(1, i % 5) j
+	CROSS JOIN LATERAL (SELECT (i + j - 1) % 6 AS q) part $$;
 CREATE FUNCTION coldiff.fx_eo(first_id int, last_id int) RETURNS bigint LANGUAGE sql AS $$
 	WITH ins AS (
 		INSERT INTO t_eo SELECT i, i % 7, CASE WHEN i % 9 = 0 THEN NULL ELSE i % 6 END,
 			   CASE WHEN i % 11 = 0 THEN NULL WHEN i % 13 = 0 THEN 3000000000 ELSE i % 6 END,
-			   CASE WHEN i % 13 = 0 THEN NULL WHEN i % 17 = 0 THEN 'NaN'::float8 WHEN i % 23 = 0 THEN '-0'::float8 ELSE (i % 6) * 0.5 END, coldiff.eo_doc(i)
-		FROM generate_series(first_id, last_id) i RETURNING 1)
+			   CASE WHEN i % 13 = 0 THEN NULL WHEN i % 17 = 0 THEN 'NaN'::float8 WHEN i % 23 = 0 THEN '-0'::float8 ELSE (i % 6) * 0.5 END, doc
+		FROM generate_series(first_id, last_id) i CROSS JOIN LATERAL coldiff.eo_doc(i) RETURNING 1)
 	SELECT count(*) FROM ins $$;
 SELECT coldiff.fx_eo(1, greatest(2000, :n / 2));
 
@@ -429,15 +434,19 @@ SELECT coldiff.fx_eo(1, greatest(2000, :n / 2));
 -- (the error SQL raises for a row that reaches jsonb_to_recordset); the queries that must not raise filter them out with grp <> 6
 DROP TABLE IF EXISTS t_rc;
 CREATE TABLE t_rc (id integer PRIMARY KEY, grp integer NOT NULL, doc jsonb);
-CREATE FUNCTION coldiff.rc_doc(i int) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+CREATE FUNCTION coldiff.rc_doc(i int) RETURNS TABLE(doc jsonb) LANGUAGE sql IMMUTABLE AS $$
 	SELECT CASE i % 17 WHEN 0 THEN '[1, 2]'::jsonb WHEN 1 THEN '"text"'::jsonb WHEN 2 THEN '5'::jsonb WHEN 3 THEN 'null'::jsonb
-		ELSE jsonb_build_object('l', (SELECT coalesce(jsonb_agg(jsonb_build_object(
-			'k', CASE WHEN (i + j) % 11 = 0 THEN to_jsonb(j) ELSE to_jsonb('k' || (i + j) % 4) END,
-			'v', CASE WHEN i % 7 = 6 AND i % 13 = 0 AND j = 1 THEN to_jsonb('abc'::text) WHEN (i * 3 + j) % 7 = 0 THEN to_jsonb(((i + j) % 9)::text) ELSE to_jsonb(((i + j) % 9) * 0.5) END,
-			'n', CASE WHEN (i + j * 2) % 13 = 0 THEN to_jsonb(j::text) ELSE to_jsonb((i + j) % 5) END,
-			'ok', CASE WHEN (i + j) % 19 = 0 THEN to_jsonb('t'::text) ELSE to_jsonb((i + j) % 2 = 0) END) ORDER BY j), '[]') FROM generate_series(1, 1 + i % 4) j)) END $$;
+		ELSE ('{"l":[' || coalesce(string_agg(
+			'{"k":' || CASE WHEN (i + j) % 11 = 0 THEN j::text ELSE '"k' || ((i + j) % 4)::text || '"' END ||
+			',"v":' || CASE WHEN i % 7 = 6 AND i % 13 = 0 AND j = 1 THEN '"abc"' WHEN (i * 3 + j) % 7 = 0 THEN '"' || ((i + j) % 9)::text || '"'
+				ELSE (((i + j) % 9) * 0.5)::text END ||
+			',"n":' || CASE WHEN (i + j * 2) % 13 = 0 THEN '"' || j::text || '"' ELSE ((i + j) % 5)::text END ||
+			',"ok":' || CASE WHEN (i + j) % 19 = 0 THEN '"t"' ELSE ((i + j) % 2 = 0)::text END || '}', ',' ORDER BY j), '') || ']}')::jsonb END
+	FROM generate_series(1, 1 + i % 4) j $$;
 CREATE FUNCTION coldiff.fx_rc(first_id int, last_id int) RETURNS bigint LANGUAGE sql AS $$
-	WITH ins AS (INSERT INTO t_rc SELECT i, i % 7, coldiff.rc_doc(i) FROM generate_series(first_id, last_id) i RETURNING 1)
+	WITH ins AS (
+		INSERT INTO t_rc SELECT i, i % 7, doc
+		FROM generate_series(first_id, last_id) i CROSS JOIN LATERAL coldiff.rc_doc(i) RETURNING 1)
 	SELECT count(*) FROM ins $$;
 SELECT coldiff.fx_rc(1, greatest(2000, :n / 2));
 
@@ -455,7 +464,8 @@ CREATE FUNCTION coldiff.vd_doc(i int) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
 		'l', jsonb_build_array(jsonb_build_object('v', coldiff.vd_val(i)), jsonb_build_object('v', i % 10)),
 		'n', CASE i % 12 WHEN 2 THEN '"abc"'::jsonb WHEN 3 THEN '{"x": 1}'::jsonb WHEN 5 THEN 'null'::jsonb WHEN 6 THEN '7'::jsonb
 			ELSE jsonb_build_array(jsonb_build_object('x', i % 5), jsonb_build_object('x', i % 3)) END) $$;
-INSERT INTO t_vd SELECT i, i % 12, coldiff.vd_doc(i) FROM generate_series(1, 2000) i;
+WITH docs AS MATERIALIZED (SELECT i AS slot, coldiff.vd_doc(i) AS doc FROM generate_series(0, 419) i)
+INSERT INTO t_vd SELECT i, i % 12, doc FROM generate_series(1, 2000) i JOIN docs ON slot = i % 420 ORDER BY i;
 
 -- partitioned by year (the partition key is part of the primary key)
 CREATE TABLE orders_part (LIKE orders INCLUDING DEFAULTS) PARTITION BY RANGE (placed_at);
@@ -531,9 +541,9 @@ CREATE FUNCTION coldiff.sc_update_indexed(frac float8) RETURNS bigint LANGUAGE s
 		 d AS (DELETE FROM map_part WHERE category = 'Home' RETURNING 1),
 		 p AS (UPDATE t_jp SET doc = coldiff.jp_doc(id + 1), mdoc = coldiff.jp_doc(id + 2) WHERE coldiff.sample(id, 906, frac) RETURNING 1),
 		 pt AS (UPDATE t_part SET qty = coalesce(qty, 0) + 3, d = d + 1 + id % 40, tag = 'moved' WHERE coldiff.sample(id, 908, frac) RETURNING 1),
-		 eo AS (UPDATE t_eo SET r4 = (r4 + 1) % 6, rf = rf + 0.5, doc = coldiff.eo_doc(id + 1) WHERE coldiff.sample(id, 911, frac) RETURNING 1),
-		 rc AS (UPDATE t_rc SET doc = coldiff.rc_doc(id + 7) WHERE coldiff.sample(id, 917, frac) RETURNING 1),
-		 wl AS (UPDATE t_work SET dim_a_id = 1 + dim_a_id % 30, item_date = item_date + 1, metrics = coldiff.wl_metrics(id + 1, 3), doc = coldiff.wl_doc(id + 1, 3)
+		 eo AS (UPDATE t_eo SET r4 = (r4 + 1) % 6, rf = rf + 0.5, doc = (SELECT doc FROM coldiff.eo_doc(id + 1)) WHERE coldiff.sample(id, 911, frac) RETURNING 1),
+		 rc AS (UPDATE t_rc SET doc = (SELECT doc FROM coldiff.rc_doc(id + 7)) WHERE coldiff.sample(id, 917, frac) RETURNING 1),
+		 wl AS (UPDATE t_work SET dim_a_id = 1 + dim_a_id % 30, item_date = item_date + 1, (metrics, doc) = (SELECT x.metrics, x.doc FROM coldiff.wl_docs(id + 1, 3) x)
 				WHERE coldiff.sample(id, 913, frac) RETURNING 1)
 	SELECT (SELECT count(*) FROM wl) + (SELECT count(*) FROM rc) + (SELECT count(*) FROM eo) + (SELECT count(*) FROM pt) + (SELECT count(*) FROM p) + (SELECT count(*) FROM u) + (SELECT count(*) FROM j) + (SELECT count(*) FROM m) + (SELECT count(*) FROM t) + (SELECT count(*) FROM g) + (SELECT count(*) FROM d) $$;
 -- hard deletes and soft deletes

@@ -17,46 +17,6 @@ CREATE OR REPLACE FUNCTION coldiff.u(id bigint, draw int, seed int DEFAULT 0) RE
 
 DROP TABLE IF EXISTS t_work, t_work_dim, t_work_src, t_work_map CASCADE;
 
--- a metric value: 80% a number with one decimal, 10% an integer, 4% a number written as a string, 2% a JSON null, 2% text, 2% a boolean
-CREATE OR REPLACE FUNCTION coldiff.wl_value(id bigint, draw int, seed int) RETURNS jsonb LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-	SELECT CASE WHEN x < 0.04 THEN to_jsonb(d::text) WHEN x < 0.06 THEN 'null'::jsonb WHEN x < 0.08 THEN to_jsonb((ARRAY['n/a', 'none'])[1 + (id % 2)::int])
-				WHEN x < 0.10 THEN to_jsonb(d < 5) WHEN x < 0.20 THEN to_jsonb(d::int) ELSE to_jsonb(d::float8) END
-	FROM (SELECT coldiff.u(id, draw, seed) AS x, round((coldiff.u(id, draw + 500, seed) * 10)::numeric, 1) AS d) v $$;
-
--- the metrics object: the keys m_total (95%), catg_j, catg_b, catg_e, value and a key no mapping knows (10%)
-CREATE OR REPLACE FUNCTION coldiff.wl_metrics(id bigint, seed int) RETURNS jsonb LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-	SELECT coalesce(jsonb_object_agg(k, coldiff.wl_value(id, 100 + n::int, seed)) FILTER (WHERE coldiff.u(id, 90 + n::int, seed) < p), '{}')
-	FROM unnest(ARRAY['m_total', 'catg_j', 'catg_b', 'catg_e', 'value', 'unmapped_key'], ARRAY[0.95, 0.7, 0.7, 0.6, 0.4, 0.1]) WITH ORDINALITY t(k, p, n) $$;
-
-CREATE OR REPLACE FUNCTION coldiff.wl_notes(id bigint, seed int) RETURNS jsonb LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-	SELECT coalesce(jsonb_agg(jsonb_build_object('type', (ARRAY['general', 'type_a', 'type_b'])[1 + floor(coldiff.u(id, 110 + j, seed) * 3)::int], 'kind_b', 'c' || j) ORDER BY j), '[]')
-	FROM generate_series(1, floor(coldiff.u(id, 109, seed) * 3)::int) j $$;
-
--- one part: a category, a val (empty, NULL or a name), a sign (0.9% a JSON null, the number 1 or true) and a score that is a number, or (3%) a number written as a string, or (0.5%) text
-CREATE OR REPLACE FUNCTION coldiff.wl_part(id bigint, j int, seed int) RETURNS jsonb LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-	SELECT jsonb_build_object(
-		'category', (ARRAY['catg_b', 'catg_j', 'catg_e', 'value', 'catg_c', 'catg_d', 'catg_k', 'misc'])[1 + floor(coldiff.u(id, 120 + j, seed) ^ 1.5 * 8)::int],
-		'val', CASE floor(coldiff.u(id, 130 + j, seed) * 6)::int WHEN 0 THEN 'catg_n' WHEN 1 THEN 'catg_g' WHEN 2 THEN NULL ELSE '' END,
-		'dir_a', CASE WHEN coldiff.u(id, 141 + j, seed) < 0.004 THEN 'null'::jsonb WHEN coldiff.u(id, 141 + j, seed) < 0.007 THEN '1'::jsonb
-							 WHEN coldiff.u(id, 141 + j, seed) < 0.009 THEN 'true'::jsonb
-							 ELSE to_jsonb((ARRAY['up', 'down', 'flat'])[1 + floor(coldiff.u(id, 140 + j, seed) * 3)::int]) END,
-		'score', CASE WHEN coldiff.u(id, 150 + j, seed) < 0.03 THEN to_jsonb(round((coldiff.u(id, 160 + j, seed) * 10)::numeric, 1)::text)
-					  WHEN coldiff.u(id, 150 + j, seed) < 0.035 THEN '"n/a"'::jsonb
-					  ELSE to_jsonb(round((coldiff.u(id, 160 + j, seed) * 10)::numeric, 1)::float8) END,
-		'words', '["w"]'::jsonb) $$;
-
--- the document: 0.3% are not objects (an array, a string, a number, a JSON null); the others have a language, the flag mapped (true, false or absent) and
--- 0..5 parts (1.5% have no parts key, 0.5% a null one)
-CREATE OR REPLACE FUNCTION coldiff.wl_doc(id bigint, seed int) RETURNS jsonb LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-	SELECT CASE WHEN coldiff.u(id, 170, seed) < 0.003
-		THEN (ARRAY['[]', '"text"', '12', 'null'])[1 + floor(coldiff.u(id, 171, seed) * 4)::int]::jsonb
-		ELSE jsonb_build_object('lang', (ARRAY['en', 'de', 'fr', 'es', 'it'])[1 + floor(coldiff.u(id, 172, seed) * 5)::int])
-			|| CASE WHEN coldiff.u(id, 173, seed) < 0.4 THEN '{}'::jsonb ELSE jsonb_build_object('flag_a', coldiff.u(id, 174, seed) < 0.7) END
-			|| CASE WHEN coldiff.u(id, 175, seed) < 0.015 THEN '{}'::jsonb WHEN coldiff.u(id, 175, seed) < 0.02 THEN '{"parts": null}'::jsonb
-				ELSE jsonb_build_object('parts', (SELECT coalesce(jsonb_agg(coldiff.wl_part(id, j, seed) ORDER BY j), '[]')
-													 FROM generate_series(1, floor(coldiff.u(id, 176, seed) ^ 1.3 * 6)::int) j)) END
-		END $$;
-
 -- the document with its dirty scores repaired and the documents that are not objects NULL: the form an index of typed leaves reads
 CREATE OR REPLACE FUNCTION coldiff.doc_norm(doc jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
 	SELECT CASE
@@ -95,6 +55,45 @@ CREATE TABLE t_work (
 	country_code varchar(2), mix text, segment text, metrics jsonb DEFAULT '{}', tags_a jsonb DEFAULT '[]', doc jsonb DEFAULT '{}', title text
 ) WITH (fillfactor = 90);
 
+-- Build each document once from the generated fields. The inline SQL helper serves both the insert batch and the DML scenarios.
+CREATE OR REPLACE FUNCTION coldiff.wl_docs(i int, seed int) RETURNS TABLE(metrics jsonb, notes jsonb, doc jsonb)
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+	SELECT metrics.doc, notes.doc,
+	   CASE WHEN coldiff.u(i, 170, seed) < 0.003 THEN
+		   (ARRAY['[]', '"text"', '12', 'null'])[1 + floor(coldiff.u(i, 171, seed) * 4)::int]::jsonb
+	   ELSE ('{"lang":"' || (ARRAY['en', 'de', 'fr', 'es', 'it'])[1 + floor(coldiff.u(i, 172, seed) * 5)::int] || '"' ||
+		   CASE WHEN coldiff.u(i, 173, seed) < 0.4 THEN '' ELSE ',"flag_a":' || (coldiff.u(i, 174, seed) < 0.7)::text END ||
+		   CASE WHEN coldiff.u(i, 175, seed) < 0.015 THEN '' WHEN coldiff.u(i, 175, seed) < 0.02 THEN ',"parts":null'
+			   ELSE ',"parts":[' || parts.items || ']' END || '}')::jsonb END
+	FROM (
+		SELECT ('{' || coalesce(string_agg('"' || k || '":' ||
+			CASE WHEN x < 0.04 THEN '"' || d::text || '"' WHEN x < 0.06 THEN 'null'
+				WHEN x < 0.08 THEN (ARRAY['"n/a"', '"none"'])[1 + i % 2]
+				WHEN x < 0.10 THEN (d < 5)::text WHEN x < 0.20 THEN d::int::text ELSE d::float8::text END, ','), '') || '}')::jsonb AS doc
+		FROM unnest(ARRAY['m_total', 'catg_j', 'catg_b', 'catg_e', 'value', 'unmapped_key'],
+					ARRAY[0.95, 0.7, 0.7, 0.6, 0.4, 0.1]) WITH ORDINALITY t(k, p, n)
+		CROSS JOIN LATERAL (SELECT coldiff.u(i, 100 + n::int, seed) AS x, round((coldiff.u(i, 600 + n::int, seed) * 10)::numeric, 1) AS d) v
+		WHERE coldiff.u(i, 90 + n::int, seed) < p
+	) metrics
+	CROSS JOIN LATERAL (
+		SELECT ('[' || coalesce(string_agg('{"type":"' ||
+			(ARRAY['general', 'type_a', 'type_b'])[1 + floor(coldiff.u(i, 110 + j, seed) * 3)::int] ||
+			'","kind_b":"c' || j::text || '"}', ',' ORDER BY j), '') || ']')::jsonb AS doc
+		FROM generate_series(1, floor(coldiff.u(i, 109, seed) * 3)::int) j
+	) notes
+	CROSS JOIN LATERAL (
+		SELECT coalesce(string_agg('{"category":"' ||
+			(ARRAY['catg_b', 'catg_j', 'catg_e', 'value', 'catg_c', 'catg_d', 'catg_k', 'misc'])[1 + floor(coldiff.u(i, 120 + j, seed) ^ 1.5 * 8)::int] ||
+			'","val":' || (ARRAY['"catg_n"', '"catg_g"', 'null', '""', '""', '""'])[1 + floor(coldiff.u(i, 130 + j, seed) * 6)::int] ||
+			',"dir_a":' || CASE WHEN coldiff.u(i, 141 + j, seed) < 0.004 THEN 'null' WHEN coldiff.u(i, 141 + j, seed) < 0.007 THEN '1'
+				WHEN coldiff.u(i, 141 + j, seed) < 0.009 THEN 'true'
+				ELSE (ARRAY['"up"', '"down"', '"flat"'])[1 + floor(coldiff.u(i, 140 + j, seed) * 3)::int] END ||
+			',"score":' || CASE WHEN x < 0.03 THEN '"' || score::text || '"' WHEN x < 0.035 THEN '"n/a"' ELSE score::float8::text END ||
+			',"words":["w"]}', ',' ORDER BY j), '') AS items
+		FROM generate_series(1, floor(coldiff.u(i, 176, seed) ^ 1.3 * 6)::int) j
+		CROSS JOIN LATERAL (SELECT coldiff.u(i, 150 + j, seed) AS x, round((coldiff.u(i, 160 + j, seed) * 10)::numeric, 1) AS score) v
+	) parts $$;
+
 -- items first_id .. last_id: entity ~ u^2 over the entities, 3% without a source, 60% without a product, dates 2022-01-01 .. 2025-10-31 (1% NULL), 3% soft-deleted
 CREATE OR REPLACE FUNCTION coldiff.fx_wl(first_id int, last_id int, seed int DEFAULT 0) RETURNS bigint LANGUAGE sql AS $$
 	WITH ins AS (
@@ -108,7 +107,7 @@ CREATE OR REPLACE FUNCTION coldiff.fx_wl(first_id int, last_id int, seed int DEF
 			   CASE WHEN coldiff.u(i, 12, seed) < 0.05 THEN NULL ELSE (ARRAY['US', 'GB', 'DE', 'FR', 'ES', 'IT', 'NL', 'BR', 'JP', 'CA'])[1 + floor(coldiff.u(i, 13, seed) ^ 2 * 10)::int] END,
 			   CASE WHEN coldiff.u(i, 14, seed) < 0.1 THEN NULL ELSE (ARRAY['solo', 'couple', 'family', 'group', 'business', 'other'])[1 + floor(coldiff.u(i, 15, seed) * 6)::int] END,
 			   CASE WHEN coldiff.u(i, 16, seed) < 0.2 THEN NULL ELSE (ARRAY['leisure', 'work', 'event', 'transit', 'other'])[1 + floor(coldiff.u(i, 17, seed) * 5)::int] END,
-			   coldiff.wl_metrics(i, seed), coldiff.wl_notes(i, seed), coldiff.wl_doc(i, seed), 't' || i % 50
-		FROM generate_series(first_id, last_id) i RETURNING 1)
+			   payload.metrics, payload.notes, payload.doc, 't' || i % 50
+		FROM generate_series(first_id, last_id) i CROSS JOIN LATERAL coldiff.wl_docs(i, seed) payload RETURNING 1)
 	SELECT count(*) FROM ins $$;
 SELECT coldiff.fx_wl(1, :n);
