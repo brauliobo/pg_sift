@@ -31,7 +31,7 @@
 #include "col/v1/wbuf.h"
 #include "col/v1/wbuf/int.h"
 #include "col/v1/test/int.h"
-#include "core/lane.h"
+#include "core/f1/lane.h"
 #include "core/inspect.h"
 #include "core/f1/store/store.h"
 

@@ -21,7 +21,7 @@ ZONES = {
 }
 DIR_FILES = {
     "core/f1/dirpart.c", "core/f1/dirpart.h", "core/f1/page.h", "core/f1/relocate.c",
-    "core/lane.c", "core/lane.h",
+    "core/f1/lane.c", "core/f1/lane.h",
 }
 COMMON_ROOTS = ("core/", "col/", "table/")
 DISPATCH = {
@@ -343,8 +343,8 @@ def selftest():
             edge("common->f2", "core/store/ops.h", "core/f2/private.h"),
         }),
         ("BM25 directory substrate", {
-            "bm25/a.c": '#include "core/lane.h"',
-            "core/lane.h": '#include "core/f1/store/store.h"',
+            "bm25/a.c": '#include "core/f1/lane.h"',
+            "core/f1/lane.h": '#include "core/f1/store/store.h"',
             "core/f1/store/store.h": '#include "core/f1/page.h"',
             "core/f1/page.h": '#include "core/page.h"',
             "core/page.h": "",

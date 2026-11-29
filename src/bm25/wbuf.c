@@ -4,7 +4,7 @@
  * record and promoted to an immutable one by maintenance.
  *
  * Lock order: lane tail page, newly allocated page, header page (only when it
- * is free at once: core/lane.h). Sealing takes lane tails one at a time. A doc that does not
+ * is free at once: core/f1/lane.h). Sealing takes lane tails one at a time. A doc that does not
  * fit the tail is split into pieces written while the tail is held (lock
  * coupling to the new page), so one doc is always adjacent in one lane.
  */
@@ -25,7 +25,7 @@
 #include "bm25/am.h"
 #include "bm25/doc.h"
 #include "core/dispatch.h"
-#include "core/lane.h"
+#include "core/f1/lane.h"
 #include "core/quarantine/quarantine.h"
 #include "core/maint/maint.h"
 #include "bm25/wbuf.h"

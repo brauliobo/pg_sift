@@ -29,7 +29,7 @@
 #include "bm25/doc.h"
 #include "bm25/build/build.h"
 #include "core/compat.h"
-#include "core/lane.h"
+#include "core/f1/lane.h"
 #include "core/maint/pacer.h"
 #include "core/quarantine/quarantine.h"
 #include "core/maint/maint.h"

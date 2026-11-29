@@ -9,7 +9,7 @@
 #include "utils/rel.h"
 
 #include "col/v1/seg/seg.h"
-#include "core/lane.h"
+#include "core/f1/lane.h"
 #include "core/u64set.h"
 #include "table/v1/table.h"
 #include "table/v1/seg_int.h"

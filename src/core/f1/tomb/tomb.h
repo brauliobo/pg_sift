@@ -12,7 +12,7 @@
 
 #include "utils/snapshot.h"
 
-#include "core/lane.h"
+#include "core/f1/lane.h"
 #include "core/ring.h"
 #include "core/sortruns.h"
 #include "core/f1/store/store.h"
