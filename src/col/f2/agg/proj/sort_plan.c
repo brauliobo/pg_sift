@@ -649,7 +649,7 @@ sort_index_paths(SortPlan *p)
 		Relation	irel;
 
 		if (ix->relam != sift_catalog()->col_am || (ix->indpred != NIL && !ix->predOK) || ix->hypothetical ||
-			sift_col_index_oid_engine(ix->indexoid) != sift_col_v2_ops.format_major)
+			sift_col_index_oid_engine(ix->indexoid) != sift_col_v2_ops.major)
 			continue;
 		irel = index_open(ix->indexoid, AccessShareLock);
 		p->ix = ix;

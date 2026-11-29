@@ -307,21 +307,6 @@ put_columns(Out *o, Relation index, const Tally *t)
 				"Chosen granule by granule: the codec that stores the chunk in the fewest bytes, from constant, delta, frame of reference and bit-packing, a dictionary, FSST, ALP for doubles and zstd on the cold tier.", NULL);
 }
 
-bool
-sift_f2_relation(Oid relid)
-{
-	Relation	rel = try_relation_open(relid, AccessShareLock);
-	SiftApiAm	am;
-	bool		applies = false;
-
-	if (rel == NULL)
-		return false;
-	if (RELKIND_HAS_STORAGE(rel->rd_rel->relkind) && sift_api_am_of(rel, &am) && am != SIFT_API_BM25)
-		applies = sift_meta_peek_format(rel).status == SIFT_FMT_V2;
-	relation_close(rel, AccessShareLock);
-	return applies;
-}
-
 Datum
 sift_f2_index_choices(PG_FUNCTION_ARGS)
 {

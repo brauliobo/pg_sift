@@ -395,6 +395,9 @@ sift_f2_track_trigger(PG_FUNCTION_ARGS)
 	ItemPointerData tid;
 	Relation	index;
 
+	if (!TRIGGER_FIRED_FOR_ROW(td->tg_event))
+		return PointerGetDatum(NULL);
+
 #ifdef SIFT_TESTING
 	if (sift_test_no_track)
 	{

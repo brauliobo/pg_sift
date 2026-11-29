@@ -1082,3 +1082,7 @@ src/agg/bridge_test.c	src/agg/v6/bridge_test.c
 src/agg/distinct/u64_test.c	src/agg/v6/distinct/u64_test.c	
 src/agg/exec/	src/agg/exec.c	exec_
 src/core/f2/bulk_run.c	src/core/extlock.c	sift_bulk_run_
+src/col/v1/rel_cache.c	src/col/am/cache.c	
+src/col/am/rel.c	src/col/am/cache.c	
+src/col/v1/rel_ops.c	src/col/am/rel.c	
+src/col/f2/rel_ops.c	src/col/am/rel.c	

@@ -1,6 +1,6 @@
 /*
  * col/am/am.c - the column access method: the handler and the routing of its callbacks to the table of the format of the relation (col/am/format_ops.h).
- * The files of a format (col/v1/) do the work; reloptions, the relcache and the caches are in the files next to this one.
+ * The format providers implement the callbacks; the shared reloptions and relation layout are next to this file.
  */
 #include "postgres.h"
 #include "utils/inval.h"
@@ -11,14 +11,10 @@
 #include "catalog/pg_type_d.h"
 #include "commands/defrem.h"
 #include "commands/extension.h"
-#include "col/v1/am.h"
 #include "col/am/int.h"
 #include "col/am/conn_route.h"
-#include "col/f2/f2.h"
-#include "col/pg.h"
 #include "bm25/am.h"
 #include "core/meta_peek.h"
-#include "core/f2/progress.h"
 #include "core/ops.h"
 #include "core/quarantine/quarantine.h"
 
@@ -61,18 +57,13 @@ format1_only(Relation index)
 	return only;
 }
 
-/* INCLUDE columns, UNIQUE and a scope keyed by a date or a timestamp are held by the engine of format major 2 alone: the index that the build routes to format major 1 is refused them */
 static const SiftColFormatOps *
-ops_for_build(Relation index)
+ops_for_build(Relation heap, Relation index)
 {
 	const SiftColFormatOps *ops = sift_col_ops_for_build();
 
-	if (ops->format_major != SIFT_FORMAT2_MAJOR && (index->rd_index->indisunique || IndexRelationGetNumberOfAttributes(index) != IndexRelationGetNumberOfKeyAttributes(index)))
-		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a sift_col index of format major 1 has no %s", index->rd_index->indisunique ? "UNIQUE" : "INCLUDE columns"),
-						errhint("Leave out the connections to indexes of format major 1: the index is then built in format major 2.")));
-	if (ops->format_major != SIFT_FORMAT2_MAJOR && sift_scope_stamp_key(index))
-		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a sift_col index of format major 1 has no scope keyed by a date or a timestamp"),
-						errhint("Leave out the connections to indexes of format major 1: the index is then built in format major 2.")));
+	if (ops->check_build_features != NULL)
+		ops->check_build_features(heap, index);
 	return ops;
 }
 
@@ -93,10 +84,8 @@ route_ambuild(Relation heap, Relation index, IndexInfo *info)
 		sift_tbl_push_new_format(SIFT_FORMAT_MAJOR);
 	PG_TRY();
 	{
-		const SiftColFormatOps *ops = ops_for_build(index);
+		const SiftColFormatOps *ops = ops_for_build(heap, index);
 
-		if (ops->format_major == SIFT_FORMAT_MAJOR)
-			sift_conn_route_check_parents(heap, index, SIFT_FORMAT_MAJOR);
 		result = ops->ambuild(heap, index, info);
 	}
 	PG_FINALLY();
@@ -117,7 +106,7 @@ route_ambuildempty(Relation index)
 		sift_tbl_push_new_format(SIFT_FORMAT_MAJOR);
 	PG_TRY();
 	{
-		ops_for_build(index)->ambuildempty(index);
+		ops_for_build(NULL, index)->ambuildempty(index);
 	}
 	PG_FINALLY();
 	{
@@ -182,11 +171,14 @@ route_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Cost
 		*correlation = 0.0;
 }
 
-/* The session that reads pg_stat_progress_create_index is not the one that builds: the number of the subphase alone says the format that names it (core/f2/progress.h) */
+/* The session that reads pg_stat_progress_create_index is not the one that builds: the number of the subphase alone says the format that names it */
 static char *
 route_ambuildphasename(int64 phase)
 {
-	return (phase >= SIFT_F2_PHASE_SAMPLE ? &sift_col_v2_ops : &sift_col_v1_ops)->ambuildphasename(phase);
+	for (int major = lengthof(format_ops) - 1; major >= 0; major--)
+		if (format_ops[major] != NULL && phase >= format_ops[major]->first_build_phase)
+			return format_ops[major]->ambuildphasename(phase);
+	pg_unreachable();
 }
 
 /* A plan made before the index left service is refused as a scan that reads its directory refuses it: with 40001, and the plans that name the index are dropped */

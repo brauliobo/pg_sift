@@ -10,6 +10,9 @@
 #include "fmgr.h"
 
 struct SiftCheck;
+struct SiftColDef;
+struct SiftColRel;
+struct SiftColSchema;
 struct SiftColJournalOps;
 
 /* The SQL functions that read or drive the file of an index (sift.col_space ...): each format answers them in its own way */
@@ -32,10 +35,24 @@ typedef enum SiftColSqlFn
 	SIFT_SQL_REFRESH
 } SiftColSqlFn;
 
+/* Choices are handled by the format tables outside their maintenance SQL switches. */
+#define SIFT_SQL_CHOICES ((SiftColSqlFn) (SIFT_SQL_REFRESH + 1))
+
 typedef struct SiftColFormatOps
 {
-	uint16		format_major;
+	uint16		major;
 	const char *name;
+	int64		first_build_phase;
+
+	int			(*max_leaves) (void);
+	bool		infer_paths;
+	int			(*derived_leaves) (Relation index, struct SiftColRel *rel, struct SiftColDef *defs, int n);
+	void		(*init_rel) (Relation index, struct SiftColRel *rel, const struct SiftColDef *defs, char **names);
+	bool		(*stored_layout) (Relation index, uint32 *hash, uint32 *flags);
+	bool		(*rekey_layout) (Relation index, const struct SiftColSchema *schema, uint32 hash, int attno, const char *from, const char *to);
+	bool		(*take_leaves) (Relation index);
+	void		(*alter_check) (Relation index, Datum before);
+	void		(*check_build_features) (Relation heap, Relation index);
 
 	ambuild_function ambuild;
 	ambuildempty_function ambuildempty;
@@ -68,7 +85,7 @@ typedef struct SiftColFormatOps
 
 	Datum		(*sql) (SiftColSqlFn fn, FunctionCallInfo fcinfo);
 
-	/* The key journal of a parent index (col/am/conn_route.h); NULL: the format keeps it in the log of its tombstones (col/v1/conn/conn.h) */
+	/* The key journal of a parent index (col/am/conn_route.h) */
 	const struct SiftColJournalOps *journal;
 
 	/* sift.check: the steps of the verification of the index, reporting or raising by ck (core/check.h) */

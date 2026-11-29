@@ -10,7 +10,8 @@
 #include "utils/inval.h"
 #include "utils/syscache.h"
 
-#include "col/v1/am.h"
+#include "col/am.h"
+#include "core/meta_peek.h"
 
 PG_FUNCTION_INFO_V1(sift_col_track_old_rows);
 
@@ -33,8 +34,6 @@ served_inval(Datum arg, int cacheid, uint32 hashvalue)
 static const SiftColFormatOps *
 ops_serving(Trigger *trig)
 {
-	Oid			index;
-
 	if (!served.hooked)
 	{
 		CacheRegisterSyscacheCallback(RELOID, served_inval, (Datum) 0);
@@ -42,9 +41,11 @@ ops_serving(Trigger *trig)
 	}
 	if (served.trigger != trig->tgoid)
 	{
-		index = sift_col_track_trigger_index(trig->tgoid);
+		Oid			index = sift_col_track_trigger_index(trig->tgoid);
+		uint16		major = OidIsValid(index) ? sift_col_index_oid_format(index) : 0;
+
 		served.index_hash = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(index));
-		served.ops = OidIsValid(index) && sift_col_index_oid_format(index) == SIFT_FORMAT2_MAJOR ? &sift_col_v2_ops : &sift_col_v1_ops;
+		served.ops = sift_col_ops_of_major(major ? major : SIFT_FORMAT_MAJOR);
 		served.trigger = trig->tgoid;
 	}
 	return served.ops;
@@ -60,8 +61,6 @@ sift_col_track_old_rows(PG_FUNCTION_ARGS)
 	TriggerData *td = (TriggerData *) fcinfo->context;
 	const SiftColFormatOps *ops = CALLED_AS_TRIGGER(fcinfo) ? ops_serving(td->tg_trigger) : &sift_col_v1_ops;
 
-	if (ops == &sift_col_v2_ops && !TRIGGER_FIRED_FOR_ROW(td->tg_event))
-		return PointerGetDatum(NULL);
 	return ops->track_trigger(fcinfo);
 }
 

@@ -8,43 +8,67 @@
 #include "catalog/pg_class.h"
 #include "fmgr.h"
 
-#include "col/am/format_ops.h"
-#include "col/v1/am.h"
-#include "col/f2/f2.h"
-#include "col/f2/choices.h"
-#include "col/pg.h"
+#include "col/am.h"
 #include "core/check.h"
 #include "core/errctx.h"
 #include "core/meta_peek.h"
+#include "core/sql/api.h"
 #include "core/sql/sql.h"
 #include "table/dispatch.h"
 
 PG_FUNCTION_INFO_V1(sift_col_tracking);
 PG_FUNCTION_INFO_V1(sift_col_refresh);
 
-static bool
-f2_table_oid(Oid relid)
+static uint16
+table_major(Oid relid)
 {
 	Relation	rel = try_relation_open(relid, AccessShareLock);
-	bool		f2;
+	uint16		major = 0;
 
 	if (rel == NULL)
-		return false;
-	f2 = rel->rd_rel->relkind != RELKIND_INDEX && sift_tbl_is_table(rel) && sift_meta_resolve_major(rel) == SIFT_FORMAT2_MAJOR;
+		return 0;
+	if (rel->rd_rel->relkind != RELKIND_INDEX && sift_tbl_is_table(rel))
+		major = sift_meta_resolve_major(rel);
 	relation_close(rel, AccessShareLock);
-	return f2;
+	return major;
 }
 
 static const SiftColFormatOps *
 ops_of_index(Oid indexoid)
 {
-	return sift_col_index_oid_format(indexoid) == SIFT_FORMAT2_MAJOR || f2_table_oid(indexoid) ? &sift_col_v2_ops : &sift_col_v1_ops;
+	uint16		major = sift_col_index_oid_format(indexoid);
+
+	if (major == 0)
+		major = table_major(indexoid);
+	return sift_col_ops_of_major(major ? major : SIFT_FORMAT_MAJOR);
 }
 
 static Datum
 dispatch(SiftColSqlFn fn, FunctionCallInfo fcinfo)
 {
 	return ops_of_index(PG_GETARG_OID(0))->sql(fn, fcinfo);
+}
+
+/* Choices and worker history use the directory answer when there is no readable on-disk format. */
+static Datum
+dispatch_stored(SiftColSqlFn fn, FunctionCallInfo fcinfo)
+{
+	Relation	rel = try_relation_open(PG_GETARG_OID(0), AccessShareLock);
+	uint16		major = SIFT_FORMAT_MAJOR;
+	SiftApiAm	am;
+
+	if (rel != NULL)
+	{
+		if (RELKIND_HAS_STORAGE(rel->rd_rel->relkind) && sift_api_am_of(rel, &am) && am != SIFT_API_BM25)
+		{
+			SiftMetaPeek peek = sift_meta_peek_format(rel);
+
+			if (peek.status == SIFT_FMT_V1 || peek.status == SIFT_FMT_V2)
+				major = peek.format_major;
+		}
+		relation_close(rel, AccessShareLock);
+	}
+	return sift_col_ops_of_major(major)->sql(fn, fcinfo);
 }
 
 typedef struct OpsOf
@@ -83,25 +107,16 @@ sift_col_check(SiftCheck *ck, Oid indexoid, bool heapallindexed)
 		return dispatch(fn, fcinfo); \
 	}
 
-/* A sift_table of format major 2 has no index to resolve: the sections and the choices of any Format 2 relation are Format 2's, everything else is the format of the index's */
-extern PGDLLEXPORT Datum sift_col_sections(PG_FUNCTION_ARGS);
-extern PGDLLEXPORT Datum sift_col_index_choices(PG_FUNCTION_ARGS);
-extern PGDLLEXPORT Datum sift_index_choices(PG_FUNCTION_ARGS);
-
-Datum
-sift_col_sections(PG_FUNCTION_ARGS)
-{
-	return sift_f2_relation(PG_GETARG_OID(0)) ? sift_f2_sections(fcinfo) : dispatch(SIFT_SQL_SECTIONS, fcinfo);
-}
-
 PG_FUNCTION_INFO_V1(sift_index_choices);
 
 Datum
 sift_index_choices(PG_FUNCTION_ARGS)
 {
-	return sift_f2_relation(PG_GETARG_OID(0)) ? sift_f2_index_choices(fcinfo) : sift_col_index_choices(fcinfo);
+	return dispatch_stored(SIFT_SQL_CHOICES, fcinfo);
 }
 
+SIFT_SQL_ENTRY(sift_col_sections, SIFT_SQL_SECTIONS)
+SIFT_SQL_ENTRY(sift_worker_state, SIFT_SQL_WORKER_STATE)
 SIFT_SQL_ENTRY(sift_col_space, SIFT_SQL_SPACE)
 SIFT_SQL_ENTRY(sift_col_extents, SIFT_SQL_EXTENTS)
 SIFT_SQL_ENTRY(sift_col_shrink_history, SIFT_SQL_SHRINK_HISTORY)
@@ -115,15 +130,9 @@ SIFT_SQL_ENTRY(sift_col_maintenance_status, SIFT_SQL_MAINTENANCE_STATUS)
 SIFT_SQL_ENTRY(sift_col_tracking, SIFT_SQL_TRACKING)
 
 Datum
-sift_worker_state(PG_FUNCTION_ARGS)
-{
-	return sift_f2_relation(PG_GETARG_OID(0)) ? sift_col_v2_ops.sql(SIFT_SQL_WORKER_STATE, fcinfo) : dispatch(SIFT_SQL_WORKER_STATE, fcinfo);
-}
-
-Datum
 sift_worker_history(PG_FUNCTION_ARGS)
 {
-	return sift_f2_relation(PG_GETARG_OID(0)) ? sift_f2_worker_history(fcinfo) : sift_worker_history_dir(fcinfo);
+	return dispatch_stored(SIFT_SQL_WORKER_HISTORY, fcinfo);
 }
 
 /* not STRICT: a NULL index gives NULL, as it did before the format chose the answer */

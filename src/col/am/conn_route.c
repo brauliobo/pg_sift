@@ -12,7 +12,6 @@
 #include "catalog/pg_am_d.h"
 #include "utils/lsyscache.h"
 
-#include "col/v1/am.h"
 #include "col/am/int.h"
 #include "col/am/conn_route.h"
 #include "col/am/format_ops.h"
@@ -26,45 +25,37 @@
 bool
 sift_jrnl_on(Relation index)
 {
-	return JOURNAL_OF(index) != NULL ? JOURNAL_OF(index)->on(index) : sift_conn_journal_on(index);
+	return JOURNAL_OF(index)->on(index);
 }
 
 SiftConnWhy
 sift_jrnl_take(Relation heap, Relation index, Snapshot snap, SiftConnStamp *stamp)
 {
-	return JOURNAL_OF(index) != NULL ? JOURNAL_OF(index)->take(heap, index, snap, stamp) : sift_conn_take(heap, index, snap, stamp, NULL);
+	return JOURNAL_OF(index)->take(heap, index, snap, stamp);
 }
 
 SiftConnWhy
 sift_jrnl_vouches(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap)
 {
-	return JOURNAL_OF(index) != NULL ? JOURNAL_OF(index)->vouches(heap, index, stamp, snap) : sift_conn_vouches(heap, index, stamp, snap);
+	return JOURNAL_OF(index)->vouches(heap, index, stamp, snap);
 }
 
 uint64
 sift_jrnl_inserted_rows(Relation heap, Relation index, const SiftConnStamp *stamp)
 {
-	return JOURNAL_OF(index) != NULL ? JOURNAL_OF(index)->inserted_rows(heap, index, stamp) : sift_conn_inserted_rows(heap, index, stamp);
+	return JOURNAL_OF(index)->inserted_rows(heap, index, stamp);
 }
 
 SiftConnWhy
 sift_jrnl_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, SiftConnKeys *out)
 {
-	return JOURNAL_OF(index) != NULL ? JOURNAL_OF(index)->changed(heap, index, stamp, snap, cap, out) : sift_conn_changed(heap, index, stamp, snap, cap, out);
+	return JOURNAL_OF(index)->changed(heap, index, stamp, snap, cap, out);
 }
 
 bool
 sift_jrnl_state(Relation index, uint64 *lineage, uint64 *records)
 {
-	SiftConnGen gen;
-
-	if (JOURNAL_OF(index) != NULL)
-		return JOURNAL_OF(index)->state(index, lineage, records);
-	if (!sift_conn_gen(index, &gen))
-		return false;
-	*lineage = gen.lineage;
-	*records = gen.records;
-	return true;
+	return JOURNAL_OF(index)->state(index, lineage, records);
 }
 
 /* ---- the parent index of a declaration ---- */
@@ -79,7 +70,7 @@ serves(Relation parent, Relation idx, AttrNumber key)
 		return false;
 	if (sift_col_row_key_on(idx))
 		return idx->rd_index->indkey.values[sift_col_rel(idx)->rowkey_attno - 1] == key;
-	return sift_col_ops(idx)->journal != NULL && strcmp(sift_col_options_row_key(idx), "auto") == 0 && sift_col_row_key_why(parent, idx, &pk) == NULL && pk == key;
+	return JOURNAL_OF(idx)->accepts_auto_key && strcmp(sift_col_options_row_key(idx), "auto") == 0 && sift_col_row_key_why(parent, idx, &pk) == NULL && pk == key;
 }
 
 static Oid
@@ -198,13 +189,10 @@ void
 sift_conn_route_alter(Relation index)
 {
 	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
-	const SiftColJournalOps *ops = JOURNAL_OF(index);
+	const SiftColFormatOps *ops = sift_col_ops(index);
 
-	sift_conn_route_check_parents(heap, index, sift_col_ops(index)->format_major);
-	if (ops != NULL)
-		ops->alter(heap, index);
-	else
-		sift_conn_alter(index);
+	sift_conn_route_check_parents(heap, index, ops->major);
+	ops->journal->alter(heap, index);
 	table_close(heap, NoLock);
 }
 
@@ -244,23 +232,8 @@ Datum
 sift_col_conn_fill(PG_FUNCTION_ARGS)
 {
 	Relation	index = sift_col_open_inspect(PG_GETARG_OID(0), NULL);
-	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
-	SiftConnSpecs *specs;
+	Datum		result = JOURNAL_OF(index)->fill(index, fcinfo);
 
-	if (sift_col_ops(index)->journal == NULL)
-	{
-		index_close(index, NoLock);
-		return sift_col_connection_fill(fcinfo);
-	}
-	InitMaterializedSRF(fcinfo, 0);
-	specs = sift_conn_specs(index);
-	for (int c = 0; specs != NULL && c < specs->n; c++)
-	{
-		Datum		v[3] = {Int32GetDatum(c + 1), Int64GetDatum(0), Int64GetDatum(0)};
-		bool		nulls[3] = {false};
-
-		tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
-	}
 	index_close(index, NoLock);
-	return (Datum) 0;
+	return result;
 }
