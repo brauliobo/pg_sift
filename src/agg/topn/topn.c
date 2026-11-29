@@ -23,6 +23,7 @@
 #include "utils/ruleutils.h"
 #include "utils/rel.h"
 #include "utils/tuplesort.h"
+#include "agg/plan_id.h"
 #include "agg/test_gucs.h"
 
 #include "agg/agg.h"
@@ -338,7 +339,7 @@ compile_quals(TopNPlan *p)
 	return sift_v6_vexpr_quals(CurrentMemoryContext, p->quals, p->rel->relid, NULL, &p->in, &probe);
 }
 
-static const CustomPathMethods topn_path_methods = {"SiftAggV6TopN", sift_agg_v6_topn_plan_path, NULL};
+const CustomPathMethods sift_agg_topn_path_methods = {"SiftAggV6TopN", sift_agg_v6_topn_plan_path, NULL};
 
 /* Whether the leading key reads in the order of the parts, or in the reverse of it (NULLs at the other end): the tournament then reads from the best granule on and stops where the rows are enough */
 static bool
@@ -413,7 +414,7 @@ topn_add_path(TopNPlan *p)
 
 	sift_agg_arm_priced("topn", total, sift_agg_normal_cost(p->out, k));
 	sift_agg_arm_refused_by("topn", AGG_REFUSE_COST, "the normal plan with the LIMIT reads fewer rows");
-	sift_v6_add_path(p->out, &topn_path_methods, sift_v6_forced(total - cpu_tuple_cost * k), sift_v6_forced(total), Min(k, p->rel->rows), p->root->sort_pathkeys,
+	sift_v6_add_path(p->out, &sift_agg_topn_path_methods, sift_v6_forced(total - cpu_tuple_cost * k), sift_v6_forced(total), Min(k, p->rel->rows), p->root->sort_pathkeys,
 					 list_make3(sift_v6_topn_spec_pack(&p->spec), p->scan_tlist, p->quals), NIL);
 }
 
@@ -423,7 +424,7 @@ topn_under(Path **pp)
 {
 	if (IsA(*pp, ProjectionPath))
 		pp = &((ProjectionPath *) *pp)->subpath;
-	return IsA(*pp, CustomPath) && (((CustomPath *) *pp)->methods == &topn_path_methods || ((CustomPath *) *pp)->methods == sift_v6_group_path_methods()) ?
+	return IsA(*pp, CustomPath) && (((CustomPath *) *pp)->methods == &sift_agg_topn_path_methods || ((CustomPath *) *pp)->methods == sift_v6_group_path_methods()) ?
 		(CustomPath **) pp : NULL;
 }
 
@@ -434,7 +435,7 @@ offset_spec(const CustomPath *cp, Node *offset)
 	SiftV6TopNSpec *topn;
 	SiftV6Spec *rows;
 
-	if (cp->methods == &topn_path_methods)
+	if (cp->methods == &sift_agg_topn_path_methods)
 	{
 		topn = sift_v6_topn_spec_unpack(linitial(cp->custom_private));
 		topn->skips_offset = true;

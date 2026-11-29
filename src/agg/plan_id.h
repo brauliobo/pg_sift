@@ -1,0 +1,25 @@
+#ifndef SIFT_AGG_PLAN_ID_H
+#define SIFT_AGG_PLAN_ID_H
+
+#include "nodes/extensible.h"
+
+extern PGDLLIMPORT const CustomPathMethods sift_agg_asof_path_methods;
+extern PGDLLIMPORT const CustomPathMethods sift_agg_first_path_methods;
+extern PGDLLIMPORT const CustomPathMethods sift_agg_group_path_methods;
+extern PGDLLIMPORT const CustomPathMethods sift_agg_join_path_methods;
+extern PGDLLIMPORT const CustomPathMethods sift_agg_push_path_methods;
+extern PGDLLIMPORT const CustomPathMethods sift_agg_scope_path_methods;
+extern PGDLLIMPORT const CustomPathMethods sift_agg_sip_path_methods;
+extern PGDLLIMPORT const CustomPathMethods sift_agg_stream_path_methods;
+extern PGDLLIMPORT const CustomPathMethods sift_agg_topn_path_methods;
+extern PGDLLIMPORT const CustomPathMethods sift_agg_two_path_methods;
+extern PGDLLIMPORT const CustomPathMethods sift_agg_window_path_methods;
+
+extern bool sift_is_agg_path(const CustomPath *cp);
+extern bool sift_is_agg_scan(const CustomScan *cs);
+extern bool sift_is_agg_family_scan(const CustomScan *cs);
+extern bool sift_is_agg_scan_excl_join_filter(const CustomScan *cs);
+extern bool sift_is_scope_scan(const CustomScan *cs);
+extern bool sift_has_v6_spec(const CustomScan *cs);
+
+#endif

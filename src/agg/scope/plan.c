@@ -31,6 +31,7 @@
 #include "utils/rel.h"
 #include "utils/selfuncs.h"
 
+#include "agg/plan_id.h"
 #include "agg/agg.h"
 #include "agg/cost/card.h"
 #include "agg/cost/model.h"
@@ -45,7 +46,7 @@
 static Plan *scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 static void scope_refuse(const char *why, bool of_shape);
 
-static const CustomPathMethods scope_path_methods = {"SiftAggV6Scope", scope_plan_path, NULL};
+const CustomPathMethods sift_agg_scope_path_methods = {"SiftAggV6Scope", scope_plan_path, NULL};
 
 /* The column of the relation that keeps the summary a Var of the facts is: the attribute of a table, the position in the index of an index */
 int
@@ -639,7 +640,7 @@ sift_v6_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInf
 			cp->path.rows = root->limit_tuples;
 			summary_price(&p, root->limit_tuples, &cp->path);
 			cp->path.pathkeys = root->sort_pathkeys;
-			cp->methods = &scope_path_methods;
+			cp->methods = &sift_agg_scope_path_methods;
 			p.spec.once = p.once;
 			cp->custom_paths = list_make1(join);
 			cp->custom_private = list_make5(sift_v6_scope_spec_pack(&p.spec), p.v6_tlist, NIL, scope_exprs(&p), sift_v6_spec_pack(&p.v6));
@@ -802,7 +803,7 @@ add_scope_path(ScopePlan *p, RelOptInfo *input_rel, RelOptInfo *out, GroupPathEx
 		scan_price(p, input_rel, groups, &cp->path, &prices);
 	else
 		summary_price(p, groups, &cp->path);
-	cp->methods = &scope_path_methods;
+	cp->methods = &sift_agg_scope_path_methods;
 	p->spec.once = p->once;
 	cp->custom_paths = list_make1(fallback_path(p, p->spec.scan ? p->v6_tlist : p->scan_tlist, input_rel, out, extra, groups));
 	if (p->spec.scan)

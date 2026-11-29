@@ -33,6 +33,7 @@
 #include "utils/memutils.h"
 #include "utils/tuplestore.h"
 
+#include "agg/plan_id.h"
 #include "agg/refuse.h"
 #include "agg/scope/scope.h"
 #include "agg/stats.h"
@@ -198,7 +199,7 @@ agg_path(const Path *p)
 {
 	while (IsA(p, ProjectionPath) || IsA(p, GatherPath) || IsA(p, GatherMergePath))
 		p = IsA(p, ProjectionPath) ? ((const ProjectionPath *) p)->subpath : IsA(p, GatherPath) ? ((const GatherPath *) p)->subpath : ((const GatherMergePath *) p)->subpath;
-	return IsA(p, CustomPath) && strncmp(((const CustomPath *) p)->methods->CustomName, "SiftAgg", 7) == 0;
+	return IsA(p, CustomPath) && sift_is_agg_path((const CustomPath *) p);
 }
 
 double
@@ -407,15 +408,6 @@ forget_arms_subxact(SubXactEvent event, SubTransactionId my_subid, SubTransactio
 		forget_arms();
 }
 
-/* the nodes that fold the groups from a sift_col index: SiftAggV6 and its variants, SiftHybridAgg */
-static bool
-is_agg_scan(const CustomScan *cs)
-{
-	const char *name = cs->methods->CustomName;
-
-	return strncmp(name, "SiftAggV6", strlen("SiftAggV6")) == 0 || strcmp(name, "SiftHybridAgg") == 0;
-}
-
 typedef bool (*PlanTest) (const Plan *p, Oid amoid);
 
 /* an index, index-only or bitmap scan of the access method, or a node that aggregates from one */
@@ -431,7 +423,7 @@ reads_index(const Plan *p, Oid amoid)
 		case T_BitmapIndexScan:
 			return get_rel_relam(((const BitmapIndexScan *) p)->indexid) == amoid;
 		case T_CustomScan:
-			return is_agg_scan((const CustomScan *) p);
+			return sift_is_agg_scan((const CustomScan *) p);
 		default:
 			return false;
 	}
@@ -440,7 +432,7 @@ reads_index(const Plan *p, Oid amoid)
 static bool
 agg_scan(const Plan *p, Oid amoid)
 {
-	return IsA(p, CustomScan) && is_agg_scan((const CustomScan *) p);
+	return IsA(p, CustomScan) && sift_is_agg_scan((const CustomScan *) p);
 }
 
 static bool

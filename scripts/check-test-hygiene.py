@@ -13,7 +13,8 @@ Manifests (no PostgreSQL, no build):
   - a `# tap: pooled` shell test connects through $(node_sock NAME), never $(dir NAME)/sock: a pooled node is a database of the cluster of the lane, its directory holds no socket.
   - a test/t compare never calls a SQL function after set_config in the same call: the function runs the plan it cached under the settings before (EXECUTE the query text).
 High-level harnesses (test/{corpus,col,plan,fuzz,matrix}/, scripts/{corpus,coldiff,plangate,coverage,fast-gate}.sh) run on Format 1, Format 2.0 and the release library:
-  - a plan node is matched by its prefix (`Custom Scan (SiftAgg` or "SiftAgg), never `Custom Scan (SiftAgg)` or "SiftAgg", which SiftAggV6, SiftAggV6Sip, SiftAggV6TopN... are not;
+  - an aggregate provider family is matched by prefix or by its members, with each JSON provider kept whole; do not treat the base provider as the family.
+    For compact names use a prefix (`Custom Scan (SiftAgg` or "SiftAgg), never `Custom Scan (SiftAgg)` or "SiftAgg", which miss SiftAggV6, SiftAggV6Sip, SiftAggV6TopN and other variants;
   - the maintenance and the explanation go through the public 6.0 API (sift.promote, sift.merge, sift.maintain, sift.explain_why), never through the retired
     sift.col_promote, sift.col_merge, sift.table_maintain, sift.col_auto_merge, sift.enable_count or sift._test_explain_why.
 The harnesses of the workstreams that have not landed (PENDING below, with the count of findings each had when this check was written) may not get another finding;
@@ -34,6 +35,8 @@ SUFFIXES = ('.sql', '.py', '.sh', '.bash', '.tsv')
 RULES = [
     (re.compile(r"Custom Scan \(SiftAgg\)|%\"SiftAgg\"%|\"SiftAgg\""),
      "an exact SiftAgg plan node: match the prefix (`Custom Scan (SiftAgg` or `\"SiftAgg`), the V6 nodes are SiftAggV6, SiftAggV6Sip, SiftAggV6TopN..."),
+    (re.compile(r'Custom Scan \(Sift Aggregate\)|%"Sift Aggregate"%'),
+     "an exact Sift Aggregate plan node: match the aggregate family against individual Custom Plan Provider values"),
     (re.compile(r"sift\.(?:col_promote|col_merge|table_maintain|col_auto_merge|enable_count|_test_explain_why)\b"),
      "a retired SQL name: use the public 6.0 API (sift.promote, sift.merge, sift.maintain, sift.explain_why), or drop the setting the harness no longer needs"),
 ]
@@ -252,6 +255,11 @@ def selftest():
         ('a sort by a column is fine', {'test/sql/a.sql': 'SELECT r::regclass FROM t ORDER BY 1, r::text COLLATE "C";\n'}, False, {}, []),
         ('an exact SiftAgg node in a harness', {'test/col/run.sql': "SELECT 1 WHERE p LIKE '%Custom Scan (SiftAgg)%';\n"}, False, {}, ['test/col/run.sql:1: an exact SiftAgg plan node']),
         ('an exact JSON SiftAgg node', {'test/plan/run.sql': "j::text LIKE '%\"SiftAgg\"%'\n"}, False, {}, ['test/plan/run.sql:1: an exact SiftAgg plan node']),
+        ('an exact spaced aggregate in a text plan', {'test/plan/run.sql': "p LIKE '%Custom Scan (Sift Aggregate)%'\n"}, False, {},
+         ['test/plan/run.sql:1: an exact Sift Aggregate plan node']),
+        ('an exact spaced aggregate in serialized JSON', {'test/plan/run.sql': "j::text LIKE '%\"Sift Aggregate\"%'\n"}, False, {},
+         ['test/plan/run.sql:1: an exact Sift Aggregate plan node']),
+        ('a spaced provider as an individual JSON value', {'test/plan/run.sql': """jsonb_path_exists(j, '$.p ? (@."Custom Plan Provider" == "Sift Aggregate")')\n"""}, False, {}, []),
         ('a retired call in a fuzzer', {'test/fuzz/x.py': "q('SELECT sift.col_merge(i)')\n"}, False, {}, ['test/fuzz/x.py:1: a retired SQL name']),
         ('the prefix is fine', {'test/col/run.sql': "p LIKE '%Custom Scan (SiftAgg%' AND j ~ '\"SiftAgg'\n"}, False, {}, []),
         ('the public API is fine', {'test/fuzz/x.py': "q('SELECT sift.merge(i), sift.maintain(t), sift.explain_why(q)')\n"}, False, {}, []),

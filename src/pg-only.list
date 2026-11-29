@@ -41,6 +41,8 @@ agg/kern/test.c
 agg/par/
 agg/part_prune.c
 agg/part_prune.h
+agg/plan_id.c
+agg/plan_id.h
 agg/refuse.c
 agg/refuse.h
 agg/sip.c

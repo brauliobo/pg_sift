@@ -249,8 +249,13 @@ is_hybrid_node(Plan *plan)
 {
 	if (plan == NULL)
 		return false;
-	if (IsA(plan, CustomScan) && (strcmp(((CustomScan *) plan)->methods->CustomName, "SiftHybridScan") == 0 || strcmp(((CustomScan *) plan)->methods->CustomName, "SiftHybridAgg") == 0))
-		return true;
+	if (IsA(plan, CustomScan))
+	{
+		const CustomScanMethods *m = ((const CustomScan *) plan)->methods;
+
+		if (m == &sift_hybrid_plan_methods || m == &sift_hybrid_agg_plan_methods)
+			return true;
+	}
 	return is_hybrid_node(plan->lefttree) || is_hybrid_node(plan->righttree);
 }
 

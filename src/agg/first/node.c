@@ -18,6 +18,7 @@
 #include "utils/selfuncs.h"
 #include "utils/tuplesort.h"
 
+#include "agg/plan_id.h"
 #include "agg/agg.h"
 #include "agg/plan/int.h"
 #include "agg/first/first.h"
@@ -184,7 +185,7 @@ first_cost(PlannerInfo *root, const Path *child, const SiftV6FirstKeys *k, const
 
 static Plan *first_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
-static const CustomPathMethods first_path_methods = {"SiftAggV6First", first_plan_path, NULL};
+const CustomPathMethods sift_agg_first_path_methods = {"SiftAggV6First", first_plan_path, NULL};
 
 /* the inputs the node can take: the cheapest path of the rows, the rows of the cheapest partial path gathered from the workers, and the rows the store of the table decodes (no heap row read) */
 static List *
@@ -240,7 +241,7 @@ first_add_path(PlannerInfo *root, RelOptInfo *output_rel, Path *child)
 	cp->path.total_cost = total;
 	cp->custom_paths = list_make1((Path *) child);
 	cp->custom_private = list_make1(keys_pack(&keys));
-	cp->methods = &first_path_methods;
+	cp->methods = &sift_agg_first_path_methods;
 	sift_v6_force_price(&cp->path);
 	add_path(output_rel, &cp->path);
 }

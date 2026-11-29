@@ -23,6 +23,7 @@
 #include "utils/rel.h"
 #include "utils/selfuncs.h"
 
+#include "agg/plan_id.h"
 #include "agg/agg.h"
 #include "agg/ht/state.h"
 #include "agg/safety.h"
@@ -525,7 +526,7 @@ collect(StreamPlan *p)
 	return true;
 }
 
-static const CustomPathMethods stream_path_methods = {"SiftAggV6Stream", sift_agg_v6_stream_plan_path, NULL};
+const CustomPathMethods sift_agg_stream_path_methods = {"SiftAggV6Stream", sift_agg_v6_stream_plan_path, NULL};
 
 static bool
 stream_try(StreamPlan *p)
@@ -559,7 +560,7 @@ stream_try(StreamPlan *p)
 		groups = estimate_num_groups(p->root, p->keys, p->rel->rows, NULL, NULL);
 	sift_v6_source_scan_price(p->root, p->rel, p->src, 0, &open, &scan);
 	scan += cpu_tuple_cost * groups;
-	sift_v6_add_path(p->out, &stream_path_methods, sift_v6_forced(open + (scan - open) / Max(groups, 1.0)), sift_v6_forced(scan), groups, p->root->group_pathkeys, priv, NIL);
+	sift_v6_add_path(p->out, &sift_agg_stream_path_methods, sift_v6_forced(open + (scan - open) / Max(groups, 1.0)), sift_v6_forced(scan), groups, p->root->group_pathkeys, priv, NIL);
 	return true;
 }
 

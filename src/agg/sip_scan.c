@@ -23,6 +23,7 @@
 #include "utils/rel.h"
 #include "utils/selfuncs.h"
 
+#include "agg/plan_id.h"
 #include "agg/agg.h"
 #include "agg/safety.h"
 #include "agg/source_rel.h"
@@ -231,7 +232,7 @@ pushable(RelOptInfo *rel, const SiftV6Input *source)
 	return pushed;
 }
 
-static const CustomPathMethods sip_path_methods = {"SiftAggV6Sip", sift_agg_v6_sip_plan_path, NULL};
+const CustomPathMethods sift_agg_sip_path_methods = {"SiftAggV6Sip", sift_agg_v6_sip_plan_path, NULL};
 
 /* the scan gives the columns of the table, not its system columns (ctid): a condition or output that reads one is the heap's */
 static bool
@@ -299,7 +300,7 @@ sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftV6RelSource *src, const S
 	ints = lappend_int(lappend_int(ints, j->dim_key->varattno), (int) Min(j->dim->rows, (double) INT_MAX));
 	ints = lappend_int(ints, src->is_table);
 	sift_v6_source_filter_price(root, rel, src, j->fact_key->varattno, &open, &scan);
-	sift_v6_add_path(rel, &sip_path_methods, open, scan + sift_v6_fetch_cost(src->is_table) * rows + sift_v6_rel_read_cost(j->dim) + cpu_operator_cost * rel->rows, rows, NIL,
+	sift_v6_add_path(rel, &sift_agg_sip_path_methods, open, scan + sift_v6_fetch_cost(src->is_table) * rows + sift_v6_rel_read_cost(j->dim) + cpu_operator_cost * rel->rows, rows, NIL,
 					 list_make3(ints, pushable(rel, &src->input), clauses_of(j->dim->baserestrictinfo)), NIL);
 	return true;
 }
