@@ -9,43 +9,40 @@ SET jit = off;
 SET work_mem = '256MB';
 SET sift.test_create_format1 = off;
 SET sift.agg_force = on;
-\ir test/common/sql/agg/base.sql
+\ir test/common/sql/agg/parallel.sql
 \set ECHO none
-CREATE FUNCTION node_of(q text) RETURNS bool LANGUAGE plpgsql AS $$
-DECLARE l text;
-BEGIN
-	PERFORM set_config('sift.enable_agg', 'on', true);
-	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAgg%' THEN RETURN true; END IF;
-	END LOOP;
-	RETURN false;
-END $$;
-CREATE FUNCTION check_par(name text, q text) RETURNS TABLE (label text, same bool, node bool, nonempty bool) LANGUAGE plpgsql AS $$
-DECLARE a text := runq(q, true); b text := runq(q, false);
-BEGIN
-	RETURN QUERY SELECT name, a = b, node_of(q), b <> '[]' AND b NOT LIKE 'ERR%';
-END $$;
 
 -- items: SQL NULL, [], 1 to 5 objects (a NULL, a missing and a JSON null member, a long text); the rows 50001 to 55000 have members of another type than their column's (a number, a boolean and an object for text,
 -- a string for an integer) and a few arrays of 3000 objects: the index cannot hold those, and reads the rows of their slabs from the heap. doc -> 'rows' is such an array too, or a document without the key
 CREATE TABLE jr_t (id int, grp int, qty int, label text, items jsonb, doc jsonb) WITH (autovacuum_enabled = false);
+-- The generator uses JSON literals so every item avoids PostgreSQL catalog lookups for its field types.
+WITH fixture AS MATERIALIZED (
+	SELECT i, i BETWEEN 50001 AND 55000 AS dirty,
+		CASE WHEN i % 29 = 0 OR i % 23 = 0 THEN 0
+		     WHEN i BETWEEN 50001 AND 55000 AND i % 997 = 0 THEN 3000 ELSE 1 + i % 5 END AS len
+	-- Eight granules give each of the four compute participants two to process.
+	FROM generate_series(1, 60000) i
+), arrays AS MATERIALIZED (
+	SELECT i, ('[' || string_agg(CASE
+		WHEN len = 3000 THEN '{"kind":"bulk-' || (k % 40) || '","n":' || (k % 100) || '}'
+		WHEN k = 1 AND i % 31 = 0 THEN '{}'
+		WHEN k = 1 AND i % 37 = 0 THEN '{"kind":null,"n":1,"score":1.5}'
+		WHEN dirty AND k = 2 AND i % 41 = 0 THEN '{"kind":7,"n":"8","score":2.5}'
+		WHEN dirty AND k = 1 AND i % 43 = 0 THEN '{"kind":{"a":1},"n":3}'
+		WHEN dirty AND k = 1 AND i % 47 = 0 THEN '{"kind":true,"n":2,"extra":{"x":[1,2]}}'
+		ELSE '{"kind":"' || (CASE WHEN i % 53 = 0 THEN 'a-much-longer-kind-value-' || k ELSE 'k' || ((i + k) % 17) END)
+			|| '","n":' || coalesce((CASE WHEN (i + k) % 19 <> 0 THEN (i * k) % 12 END)::text, 'null')
+			|| ',"score":' || (((i * k) % 100) / 8.0) || '}'
+		END, ',' ORDER BY k) || ']')::jsonb AS items
+	FROM fixture CROSS JOIN LATERAL generate_series(1, len) k GROUP BY i
+)
 INSERT INTO jr_t
-SELECT i, i % 50, CASE WHEN i % 7 = 0 OR i % 50 = 3 THEN NULL ELSE i % 9 END, CASE WHEN i % 11 = 0 THEN NULL ELSE 'label-' || i % 13 END, a.items,
-	CASE WHEN i % 61 = 0 THEN NULL WHEN i % 59 = 0 THEN '{"name": "x"}' ELSE jsonb_build_object('name', 'n' || i % 5, 'rows', coalesce(a.items, '[]')) END
--- 60000 rows are 8 granules of 8192, the 2 a thread that 4 threads take (agg/par/par.h)
-FROM generate_series(1, 60000) i, LATERAL (SELECT
-	CASE WHEN i % 29 = 0 THEN NULL
-		WHEN i % 23 = 0 THEN '[]'::jsonb
-		WHEN i BETWEEN 50001 AND 55000 AND i % 997 = 0 THEN (SELECT jsonb_agg(jsonb_build_object('kind', 'bulk-' || k % 40, 'n', k % 100)) FROM generate_series(1, 3000) k)
-		ELSE (SELECT jsonb_agg(CASE
-				WHEN k = 1 AND i % 31 = 0 THEN '{}'::jsonb
-				WHEN k = 1 AND i % 37 = 0 THEN jsonb_build_object('kind', NULL::text, 'n', k, 'score', 1.5)
-				WHEN k = 2 AND i % 41 = 0 AND i BETWEEN 50001 AND 55000 THEN jsonb_build_object('kind', 7, 'n', '8', 'score', 2.5)
-				WHEN k = 1 AND i % 43 = 0 AND i BETWEEN 50001 AND 55000 THEN jsonb_build_object('kind', jsonb_build_object('a', 1), 'n', 3)
-				WHEN k = 1 AND i % 47 = 0 AND i BETWEEN 50001 AND 55000 THEN jsonb_build_object('kind', true, 'n', 2, 'extra', jsonb_build_object('x', jsonb_build_array(1, 2)))
-				ELSE jsonb_build_object('kind', CASE WHEN i % 53 = 0 THEN 'a-much-longer-kind-value-' || k ELSE 'k' || ((i + k) % 17) END,
-										'n', CASE WHEN (i + k) % 19 = 0 THEN NULL ELSE (i * k) % 12 END, 'score', ((i * k) % 100) / 8.0) END ORDER BY k)
-			FROM generate_series(1, 1 + i % 5) k) END AS items) a;
+SELECT i, i % 50, CASE WHEN i % 7 = 0 OR i % 50 = 3 THEN NULL ELSE i % 9 END, CASE WHEN i % 11 = 0 THEN NULL ELSE 'label-' || i % 13 END,
+	CASE WHEN i % 29 = 0 THEN NULL WHEN i % 23 = 0 THEN '[]'::jsonb ELSE a.items END,
+	CASE WHEN i % 61 = 0 THEN NULL WHEN i % 59 = 0 THEN '{"name": "x"}'
+	     ELSE jsonb_set(('{"name":"n' || (i % 5) || '"}')::jsonb, '{rows}', coalesce(a.items, '[]')) END
+FROM fixture LEFT JOIN arrays a USING (i)
+ORDER BY i;
 CREATE INDEX jr_t_col ON jr_t USING sift_col (id, grp, qty, label, items, doc)
 	WITH (paths = 'items[]{kind text, n int4, score float8}, doc.rows[]{kind text, n int4}', rollup_columns = 'off');
 VACUUM (FREEZE, ANALYZE) jr_t;
@@ -78,7 +75,8 @@ SET work_mem = '256MB';
 DELETE FROM jr_t WHERE id % 1000 = 7;
 UPDATE jr_t SET items = '[{"kind": "u", "n": 1}, {"kind": "v", "n": 2}]' WHERE id % 1000 = 11;
 UPDATE jr_t SET qty = 100 WHERE id % 1000 = 13;
-INSERT INTO jr_t SELECT 60000 + i, i % 50, i % 9, 'label-' || i % 13, jsonb_build_array(jsonb_build_object('kind', 'new' || i % 3, 'n', i % 5)), NULL FROM generate_series(1, 2000) i;
+INSERT INTO jr_t SELECT 60000 + i, i % 50, i % 9, 'label-' || i % 13, ('[{"kind":"new' || (i % 3) || '","n":' || (i % 5) || '}]')::jsonb, NULL
+FROM generate_series(1, 2000) i;
 SELECT * FROM check_par('after deletes, updates and inserts', $q$ SELECT e.kind, e.n, count(*), sum(f.qty) FROM jr_t f CROSS JOIN LATERAL jsonb_to_recordset(f.items) AS e(kind text, n int) GROUP BY 1, 2 $q$);
 SELECT * FROM check_par('after deletes, updates and inserts, left join', $q$ SELECT f.grp, e.kind, count(*), count(e.n) FROM jr_t f LEFT JOIN LATERAL jsonb_to_recordset(f.items) AS e(kind text, n int) ON true GROUP BY 1, 2 $q$);
 VACUUM jr_t;
@@ -86,9 +84,9 @@ SELECT * FROM check_par('after vacuum', $q$ SELECT e.kind, count(*), sum(f.qty) 
 
 -- members of every type the leaves hold
 CREATE TABLE jr_ty (id int, items jsonb) WITH (autovacuum_enabled = false);
-INSERT INTO jr_ty SELECT i, jsonb_build_array(
-	jsonb_build_object('t', 'v' || i % 7, 'i2', i % 100, 'i4', i * 1000 % 7919, 'i8', i::bigint * 100000000000 % 12345678901, 'f', i / 3.0, 'b', i % 2 = 0),
-	jsonb_build_object('t', NULL::text, 'i4', NULL::int, 'b', i % 3 = 0))
+INSERT INTO jr_ty SELECT i, ('[{"t":"v' || (i % 7) || '","i2":' || (i % 100) || ',"i4":' || (i * 1000 % 7919)
+	|| ',"i8":' || (i::bigint * 100000000000 % 12345678901) || ',"f":' || (i / 3.0) || ',"b":' || (i % 2 = 0)::text
+	|| '},{"t":null,"i4":null,"b":' || (i % 3 = 0)::text || '}]')::jsonb
 FROM generate_series(1, 30000) i;
 CREATE INDEX jr_ty_col ON jr_ty USING sift_col (id, items) WITH (paths = 'items[]{t text, i2 int2, i4 int4, i8 int8, f float8, b bool}', rollup_columns = 'off');
 VACUUM (FREEZE, ANALYZE) jr_ty;
@@ -106,6 +104,6 @@ VACUUM (FREEZE, ANALYZE) jr_bad;
 SELECT * FROM check_par('a scalar document', $q$ SELECT e.kind, count(*) FROM jr_bad f CROSS JOIN LATERAL jsonb_to_recordset(f.a) AS e(kind text, n int) GROUP BY 1 $q$);
 SELECT * FROM check_par('an object document', $q$ SELECT e.kind, count(*) FROM jr_bad f CROSS JOIN LATERAL jsonb_to_recordset(f.b) AS e(kind text, n int) GROUP BY 1 $q$);
 SELECT * FROM check_par('the same table with the bad row out of the way', $q$ SELECT e.kind, count(*) FROM jr_bad f CROSS JOIN LATERAL jsonb_to_recordset(f.b) AS e(kind text, n int) WHERE f.id < 5000 GROUP BY 1 $q$);
-DROP FUNCTION check_par(text, text), node_of(text), outcome(text, bool), runs_in_scan(text), pushed(text), runq(text, bool);
+DROP FUNCTION check_par(text, text), par_rows(text, bool);
 DROP TABLE jr_t, jr_ty, jr_bad;
 DROP EXTENSION pg_sift;
