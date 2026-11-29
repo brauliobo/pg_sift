@@ -1,9 +1,9 @@
 /*
- * core/v1_col/tomb/dv.c - the deletion record of the tombstone log (core/v1_col/tomb/dv.h): how rows are written as slots of the log and read back
+ * core/f1/tomb/dv.c - the deletion record of the tombstone log (core/f1/tomb/dv.h): how rows are written as slots of the log and read back
  */
 #include "postgres.h"
 
-#include "core/v1_col/tomb/dv.h"
+#include "core/f1/tomb/dv.h"
 
 #define SLOT_PAYLOAD(e)		((uint8 *) &(e)->xid)
 

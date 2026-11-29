@@ -49,7 +49,7 @@
 #include "core/dispatch.h"
 #include "core/maint/maint.h"
 #include "col/v1/am.h"
-#include "core/v1_col/tomb/tomb.h"
+#include "core/f1/tomb/tomb.h"
 
 static Oid
 trigger_index(Trigger *trig)

@@ -1,7 +1,7 @@
 /*
- * core/v1_col/tomb/dv.h - the deletion record of the tombstone log: one record says that rows of one part (a unit of a segment) were ended by one transaction.
+ * core/f1/tomb/dv.h - the deletion record of the tombstone log: one record says that rows of one part (a unit of a segment) were ended by one transaction.
  *
- * A record is a run of slots of the log (core/v1_col/tomb/tomb.h): a head of kind SIFT_TOMB_DVEC that carries the transaction and command, then body slots of kind SIFT_TOMB_DVEC_BODY that carry
+ * A record is a run of slots of the log (core/f1/tomb/tomb.h): a head of kind SIFT_TOMB_DVEC that carries the transaction and command, then body slots of kind SIFT_TOMB_DVEC_BODY that carry
  * the bytes of the rows (a list of 16-bit positions or a bitmap, whichever is smaller). A record never crosses a page of the log, so the appenders cannot interleave two of them, and it
  * is never split by the sort of the log: every slot has the key of the part, and the slots of one key stay in the order they were appended in.
  *
@@ -10,7 +10,7 @@
 #ifndef SIFT_CORE_TOMB_DV_H
 #define SIFT_CORE_TOMB_DV_H
 
-#include "core/v1_col/tomb/tomb.h"
+#include "core/f1/tomb/tomb.h"
 
 /* The bytes a record carries (the slots of a page less the head and the descriptor, 16 bytes each) */
 #define SIFT_DV_DATA_MAX		((SIFT_TOMB_CAP - 2) * SIFT_DV_SLOT_BYTES)

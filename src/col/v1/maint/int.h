@@ -226,7 +226,7 @@ extern void	maint_bulkdelete_immutable(Relation index, const SiftSegEntry *e, In
 
 extern void	maint_vacuum_log(IndexVacuumInfo *info);
 
-/* col/v1/maint/dvfold.c: the deletion records of the tombstone log (core/v1_col/tomb/dv.h) in VACUUM, the fold and the steps that replace segments */
+/* col/v1/maint/dvfold.c: the deletion records of the tombstone log (core/f1/tomb/dv.h) in VACUUM, the fold and the steps that replace segments */
 typedef struct DvSettle DvSettle;
 extern DvSettle *sift_col_dv_settle_begin(Relation index);
 /* May the record (its slots, n of them) leave the log: its transaction aborted, its segment is gone, or every row it names is cleared */

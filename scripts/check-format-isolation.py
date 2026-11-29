@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 
 ZONES = {
-    "f1": ("col/v1/", "col/v1_engine/", "table/v1/", "core/v1_col/", "core/f1/"),
+    "f1": ("col/v1/", "col/v1_engine/", "table/v1/", "core/f1/"),
     "dir_substrate": ("core/dirchain/", "core/freelist/", "core/live/", "core/space/"),
     "f2": ("col/f2/", "col/granule/", "col/skip/", "table/f2/", "core/f2/"),
     "agg": ("agg/",),

@@ -20,7 +20,7 @@
 #include "col/v1/wbuf.h"
 #include "core/sql/api.h"
 #include "core/store/store.h"
-#include "core/v1_col/tomb/tomb.h"
+#include "core/f1/tomb/tomb.h"
 #include "table/v1/table.h"
 
 PG_FUNCTION_INFO_V1(sift_parts);

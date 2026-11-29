@@ -15,7 +15,7 @@
 #include "col/v1/amscan/int.h"
 #include "core/errctx.h"
 #include "core/quarantine/quarantine.h"
-#include "core/v1_col/tomb/tomb.h"
+#include "core/f1/tomb/tomb.h"
 
 
 IndexScanDesc

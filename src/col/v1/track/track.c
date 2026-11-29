@@ -55,7 +55,7 @@
 #include "col/v1/am.h"
 #include "col/track_hear.h"
 #include "core/ring.h"
-#include "core/v1_col/tomb/tomb.h"
+#include "core/f1/tomb/tomb.h"
 #include "core/restrict.h"
 #include "core/visibility/visibility.h"
 

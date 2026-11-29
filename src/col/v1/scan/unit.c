@@ -13,7 +13,7 @@
 #include "core/cmp.h"
 #include "col/v1/pagg.h"
 #include "col/v1/seg/seg.h"
-#include "core/v1_col/tomb/tomb.h"
+#include "core/f1/tomb/tomb.h"
 #include "core/visibility/visibility.h"
 #include "col/v1/scan/int.h"
 #include "col/v1/wbuf.h"

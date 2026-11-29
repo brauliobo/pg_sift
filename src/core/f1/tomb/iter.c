@@ -1,12 +1,12 @@
 /*
- * core/v1_col/tomb/iter.c - the passes over the tombstone log of a backend (core/v1_col/tomb/tomb.h): the entries of one key, every entry in no order as arrays, and every entry in (key, seq) order, the ones
+ * core/f1/tomb/iter.c - the passes over the tombstone log of a backend (core/f1/tomb/tomb.h): the entries of one key, every entry in no order as arrays, and every entry in (key, seq) order, the ones
  * past the memory of the log read back from its runs
  */
 #include "postgres.h"
 
-#include "core/v1_col/tomb/tomb.h"
-#include "core/v1_col/tomb/dv.h"
-#include "core/v1_col/tomb/int.h"
+#include "core/f1/tomb/tomb.h"
+#include "core/f1/tomb/dv.h"
+#include "core/f1/tomb/int.h"
 
 static void
 key_enter(SiftTombKeyWalk *w)

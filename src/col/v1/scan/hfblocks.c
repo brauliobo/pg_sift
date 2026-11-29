@@ -10,7 +10,7 @@
 #include "common/hashfn.h"
 
 #include "col/am.h"
-#include "core/v1_col/tomb/tomb.h"
+#include "core/f1/tomb/tomb.h"
 #include "col/v1/scan/int.h"
 
 #define HF_BLOCKS_MAX	(1 << 17)

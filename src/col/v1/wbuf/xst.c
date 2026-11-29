@@ -2,7 +2,7 @@
  * col/v1/wbuf/xst.c - what is known of the inserter of a write buffer record when the record is read
  */
 #include "postgres.h"
-#include "core/v1_col/tomb/tomb.h"
+#include "core/f1/tomb/tomb.h"
 #include "col/v1/wbuf/int.h"
 
 static TransactionId xst_last = InvalidTransactionId;

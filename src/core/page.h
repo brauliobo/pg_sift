@@ -196,7 +196,7 @@ typedef enum SiftSegKind
 	SIFT_SEG_IMMUTABLE = 1,
 	SIFT_SEG_WBUF_OPEN,
 	SIFT_SEG_WBUF_SEALED,
-	SIFT_SEG_TOMB,				/* the tombstone log of a heap sift_col index (core/v1_col/tomb/tomb.h): a lane chain that is no write buffer */
+	SIFT_SEG_TOMB,				/* the tombstone log of a heap sift_col index (core/f1/tomb/tomb.h): a lane chain that is no write buffer */
 	SIFT_SEG_VALRUN				/* a run of values of a scope key store (col/keystore/run.c): reserved = epoch, sum_dl = first code, ndocs = values */
 } SiftSegKind;
 

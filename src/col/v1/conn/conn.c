@@ -33,7 +33,7 @@
 #include "core/memtrack.h"
 #include "core/quarantine/quarantine.h"
 #include "core/restrict.h"
-#include "core/v1_col/tomb/tomb.h"
+#include "core/f1/tomb/tomb.h"
 
 /* A stamp older than this many transaction ids is not compared with a current one: the comparison of two ids wraps at 2^31 and the journal drops records past this */
 #define CONN_AGE_MAX	(1U << 30)

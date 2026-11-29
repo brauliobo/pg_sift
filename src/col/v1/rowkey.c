@@ -27,7 +27,7 @@
 #include "core/compat.h"
 #include "core/dispatch.h"
 #include "core/quarantine/quarantine.h"
-#include "core/v1_col/tomb/tomb.h"
+#include "core/f1/tomb/tomb.h"
 #include "core/catname.h"
 
 bool

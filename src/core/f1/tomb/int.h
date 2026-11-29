@@ -1,10 +1,10 @@
 /*
- * core/v1_col/tomb/int.h - what tomb.c, tomb_write.c and tomb_iter.c share of the tombstone log: the reset of the cache, the merge of its recent entries into the main array and the lookup of a key in one array
+ * core/f1/tomb/int.h - what tomb.c, tomb_write.c and tomb_iter.c share of the tombstone log: the reset of the cache, the merge of its recent entries into the main array and the lookup of a key in one array
  */
 #ifndef SIFT_CORE_TOMB_INT_H
 #define SIFT_CORE_TOMB_INT_H
 
-#include "core/v1_col/tomb/tomb.h"
+#include "core/f1/tomb/tomb.h"
 
 extern void tomb_reset(SiftTombLog *t, const SiftSegEntry *e);
 extern void tomb_flatten(SiftTombLog *t);

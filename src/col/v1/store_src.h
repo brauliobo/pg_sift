@@ -13,7 +13,7 @@
 #include "col/v1/reader.h"
 #include "col/v1/store_ops.h"
 #include "core/tidbridge.h"
-#include "core/v1_col/tomb/tomb.h"
+#include "core/f1/tomb/tomb.h"
 #include "table/v1/rel.h"
 
 /* A text qual of the fold over a dictionary leaf: pass holds, for the strings of dictionary dict, whether each passes it */

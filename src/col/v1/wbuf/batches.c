@@ -6,7 +6,7 @@
 #include "storage/bufmgr.h"
 #include "core/cmp.h"
 #include "core/limits.h"
-#include "core/v1_col/tomb/tomb.h"
+#include "core/f1/tomb/tomb.h"
 #include "col/v1/wbuf/int.h"
 #include "core/cachebudget.h"
 #include "core/memtrack.h"

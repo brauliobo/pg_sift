@@ -1,5 +1,5 @@
 /*
- * col/v1/track/dv.c - the dead addresses of one statement, written to the tombstone log of a heap index with track_changes: as deletion records (core/v1_col/tomb/dv.h) for the units that hold
+ * col/v1/track/dv.c - the dead addresses of one statement, written to the tombstone log of a heap index with track_changes: as deletion records (core/f1/tomb/dv.h) for the units that hold
  * enough of them, as marks (one 32-byte entry each) for the rest. The statement's addresses are held (8 bytes each, a million at most) until the statement is done with them, so that they
  * are looked up in the units once and not for each chunk of the probe of the table's unique index.
  *
@@ -26,7 +26,7 @@
 #include "core/cmp.h"
 #include "core/memtrack.h"
 #include "core/quarantine/quarantine.h"
-#include "core/v1_col/tomb/dv.h"
+#include "core/f1/tomb/dv.h"
 
 /*
  * 150,000 rows, statements of 150 to 75,000 scattered rows, the same statement with marks and with records (release build), and the fold of each: (A) 125 units of 1,200 rows, key-cut on a key that is not

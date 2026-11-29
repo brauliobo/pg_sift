@@ -20,7 +20,7 @@ typedef struct SiftColV1Rel
 	uint16		journal_tagatt;	/* the column the records of the journal are tagged by (SIFT_TOMB_KEYS_TAGATT): 0 for none */
 } SiftColV1Rel;
 
-/* The tombstone log of a heap index with track_changes, synced with what is appended (core/v1_col/tomb/tomb.h); NULL when the index keeps none. sift_col_log_create adds the segment */
+/* The tombstone log of a heap index with track_changes, synced with what is appended (core/f1/tomb/tomb.h); NULL when the index keeps none. sift_col_log_create adds the segment */
 struct SiftTombLog;
 extern struct SiftTombLog *sift_col_log(Relation index);
 /* ... with the header alone read (completeness, key journal): for what asks what the log vouches for, and holds none of its entries in memory */
