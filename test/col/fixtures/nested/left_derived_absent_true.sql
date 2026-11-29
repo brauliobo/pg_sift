@@ -1,6 +1,7 @@
--- a computed test that is true for an absent input (a NULL document) is not a condition the scan can drop the guard of
+-- A derived null test is evaluated on the matched input and is NULL for a missing match.
 -- shape: join
--- expect: plain
+-- expect: agg
+-- expect_f1: plain
 -- key: -
 -- scenario: yes
 SELECT s.kind, count(*) FILTER (WHERE w.no_comments IS TRUE) AS n
