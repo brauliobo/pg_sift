@@ -11,7 +11,9 @@
 #include "core/host.h"
 
 #include "access/transam.h"
-#include "utils/snapshot.h"
+#include "access/xact.h"
+#include "storage/procarray.h"
+#include "utils/snapmgr.h"
 
 #define SIFT_XID_CACHE_SIZE		64
 #define SIFT_XID_CACHE_PROBES	4
@@ -45,8 +47,46 @@ typedef enum SiftXidStatus
 	SIFT_XSTAT_COMMITTED,			/* committed before the snapshot: its rows are there for it */
 	SIFT_XSTAT_NOT_SEEN,			/* running, or committed after the snapshot: its rows are not there for it */
 	SIFT_XSTAT_ABORTED,
-	SIFT_XSTAT_SELF				/* the transaction itself or one of its subtransactions: the command decides */
+	SIFT_XSTAT_SELF,				/* the transaction itself or one of its subtransactions: the command decides */
+	SIFT_XSTAT_RUNNING
 } SiftXidStatus;
+
+static inline SiftXidStatus
+sift_xid_mvcc_status(TransactionId xid, Snapshot snap, bool has_own_xid)
+{
+	if (has_own_xid && TransactionIdIsCurrentTransactionId(xid))
+		return SIFT_XSTAT_SELF;
+	if (XidInMVCCSnapshot(xid, snap))
+		return SIFT_XSTAT_NOT_SEEN;
+	return TransactionIdDidCommit(xid) ? SIFT_XSTAT_COMMITTED : SIFT_XSTAT_ABORTED;
+}
+
+static inline bool
+sift_xid_mvcc_visible(SiftXidStatus status, CommandId cid, Snapshot snap)
+{
+	return status == SIFT_XSTAT_COMMITTED || (status == SIFT_XSTAT_SELF && cid < snap->curcid);
+}
+
+static inline bool
+sift_xid_self_visible(TransactionId xid)
+{
+	return TransactionIdIsCurrentTransactionId(xid) || TransactionIdDidCommit(xid);
+}
+
+/* Probe in-progress first so a concurrent commit cannot be mistaken for an abort. */
+static inline SiftXidStatus
+sift_xid_foreign_status(TransactionId xid)
+{
+	if (TransactionIdIsInProgress(xid))
+		return SIFT_XSTAT_RUNNING;
+	return TransactionIdDidCommit(xid) ? SIFT_XSTAT_COMMITTED : SIFT_XSTAT_ABORTED;
+}
+
+static inline SiftXidStatus
+sift_xid_dirty_status(TransactionId xid)
+{
+	return TransactionIdIsCurrentTransactionId(xid) ? SIFT_XSTAT_SELF : sift_xid_foreign_status(xid);
+}
 
 typedef struct SiftXidSlot
 {
@@ -67,6 +107,14 @@ typedef struct SiftXidCache
 
 extern void sift_xid_cache_init(SiftXidCache *c, Snapshot snap);
 extern SiftXidStatus sift_xid_cache_status(SiftXidCache *c, TransactionId xid);
+
+static inline bool
+sift_xid_visible_cached(SiftXidCache *c, TransactionId xid, CommandId cid, bool insert)
+{
+	if (c->is_mvcc)
+		return sift_xid_mvcc_visible(sift_xid_cache_status(c, xid), cid, c->snap);
+	return TransactionIdIsInProgress(xid) ? insert : TransactionIdDidCommit(xid);
+}
 
 /* What a settle or a compaction does with the transaction of a row, as of the horizon: nothing a snapshot may still tell from a frozen row, or what has to be kept */
 typedef enum SiftHorizonStatus

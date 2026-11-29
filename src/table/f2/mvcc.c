@@ -8,15 +8,10 @@
  */
 #include "postgres.h"
 
-#include "access/transam.h"
-#include "access/xact.h"
-#include "storage/procarray.h"
-#include "utils/snapmgr.h"
-
+#include "core/compat.h"
 #include "table/f2/chain_cache.h"
 #include "table/f2/gcache.h"
 #include "table/f2/tbl.h"
-#include "core/compat.h"
 
 static uint64 pd_epochs = 0;
 
@@ -32,12 +27,6 @@ sift_tbl_f2_vis_begin(SiftTblVis *v, Relation rel, Snapshot snap)
 	v->pd_cid = snap->curcid;
 }
 
-static bool
-mvcc_like(Snapshot snap)
-{
-	return snap->snapshot_type == SNAPSHOT_MVCC || snap->snapshot_type == SNAPSHOT_HISTORIC_MVCC || snap->snapshot_type == SNAPSHOT_TOAST;
-}
-
 static void
 conflict_out(SiftTblVis *v, TransactionId xid)
 {
@@ -45,43 +34,37 @@ conflict_out(SiftTblVis *v, TransactionId xid)
 		CheckForSerializableConflictOut(v->rel, xid, v->snap);
 }
 
-/* The transaction did not roll back. A commit is final, so the log is asked first and the process array (ProcArrayLock) only of one the log has not seen commit, the log again after
- * it for one that committed in between */
-static bool
-not_aborted(TransactionId xid)
-{
-	return TransactionIdDidCommit(xid) || TransactionIdIsCurrentTransactionId(xid) || TransactionIdIsInProgress(xid) || TransactionIdDidCommit(xid);
-}
-
-/* The insert of (xmin, cmin) is there for the snapshot */
-static bool
-inserted(SiftTblVis *v, TransactionId xmin, CommandId cmin)
+static pg_attribute_always_inline bool
+change_visible(SiftTblVis *v, TransactionId xid, CommandId cid, bool insert)
 {
 	Snapshot	snap = v->snap;
+	SiftXidStatus status;
 
-	if (!TransactionIdIsNormal(xmin))
-		return true;
+	if (insert ? !TransactionIdIsNormal(xid) : !TransactionIdIsValid(xid))
+		return insert || snap->snapshot_type != SNAPSHOT_ANY;
 	switch (snap->snapshot_type)
 	{
 		case SNAPSHOT_SELF:
-			return TransactionIdIsCurrentTransactionId(xmin) || TransactionIdDidCommit(xmin);
+			return sift_xid_self_visible(xid);
 		case SNAPSHOT_ANY:
-			return not_aborted(xmin);
+			/* Committed writers need no ProcArrayLock. */
+			return insert && (TransactionIdDidCommit(xid) || sift_xid_dirty_status(xid) != SIFT_XSTAT_ABORTED);
 		case SNAPSHOT_DIRTY:
-			if (TransactionIdIsCurrentTransactionId(xmin))
-				return true;
-			if (TransactionIdIsInProgress(xmin))
+			status = sift_xid_dirty_status(xid);
+			if (status == SIFT_XSTAT_RUNNING)
 			{
-				snap->xmin = xmin;
-				return true;
+				*(insert ? &snap->xmin : &snap->xmax) = xid;
+				return insert;
 			}
-			return TransactionIdDidCommit(xmin);
+			return status != SIFT_XSTAT_ABORTED;
 		case SNAPSHOT_NON_VACUUMABLE:
-			return !TransactionIdDidAbort(xmin) || TransactionIdIsInProgress(xmin);
+			if (insert)
+				return !TransactionIdDidAbort(xid) || TransactionIdIsInProgress(xid);
+			return TransactionIdDidCommit(xid) && sift_vis_removable_xid(snap->vistest, xid);
 		default:
-			if (sift_vis_inserted_cached(&v->xc, xmin, cmin))
+			if (sift_xid_visible_cached(&v->xc, xid, cid, insert))
 				return true;
-			conflict_out(v, xmin);
+			conflict_out(v, xid);
 			return false;
 	}
 }
@@ -92,41 +75,8 @@ bool
 sift_tbl_f2_delta_visible(SiftTblVis *v, TransactionId xmin, CommandId cid)
 {
 	if (v->snap->snapshot_type == SNAPSHOT_DIRTY || v->snap->snapshot_type == SNAPSHOT_ANY)
-		return !TransactionIdIsNormal(xmin) || TransactionIdIsCurrentTransactionId(xmin) || TransactionIdDidCommit(xmin);
-	return inserted(v, xmin, cid);
-}
-
-/* The delete by (xmax, cmax) has happened for the snapshot: the row is gone for it */
-static bool
-deleted(SiftTblVis *v, TransactionId xmax, CommandId cmax)
-{
-	Snapshot	snap = v->snap;
-
-	if (!TransactionIdIsValid(xmax))
-		return snap->snapshot_type != SNAPSHOT_ANY;
-	switch (snap->snapshot_type)
-	{
-		case SNAPSHOT_SELF:
-			return TransactionIdIsCurrentTransactionId(xmax) || TransactionIdDidCommit(xmax);
-		case SNAPSHOT_ANY:
-			return false;
-		case SNAPSHOT_DIRTY:
-			if (TransactionIdIsCurrentTransactionId(xmax))
-				return true;
-			if (TransactionIdIsInProgress(xmax))
-			{
-				snap->xmax = xmax;
-				return false;
-			}
-			return TransactionIdDidCommit(xmax);
-		case SNAPSHOT_NON_VACUUMABLE:
-			return TransactionIdDidCommit(xmax) && sift_vis_removable_xid(snap->vistest, xmax);
-		default:
-			if (sift_vis_deleted_cached(&v->xc, xmax, cmax))
-				return true;
-			conflict_out(v, xmax);
-			return false;
-	}
+		return !TransactionIdIsNormal(xmin) || sift_xid_self_visible(xmin);
+	return change_visible(v, xmin, cid, true);
 }
 
 /* ---- pending deletes ---- */
@@ -150,10 +100,10 @@ sift_tbl_f2_pending_index(Relation rel, const SiftPartitionEntry *entry, Snapsho
 		recs = sift_pend_del_read(rel, entry->part_id, entry->pend_del_blk, &n, NULL, NULL);
 	dead = palloc(sizeof(uint64) * Max(n + nstaged, 1));
 	for (int i = 0; i < n; i++)
-		if ((recs[i].tid & SIFT_PD_TID_SUCC) == 0 && deleted(&v, recs[i].xmax, recs[i].cmax))
+		if ((recs[i].tid & SIFT_PD_TID_SUCC) == 0 && change_visible(&v, recs[i].xmax, recs[i].cmax, false))
 			dead[ndead++] = recs[i].tid & SIFT_PD_TID_MASK;
 	for (int i = 0; i < nstaged; i++)
-		if (deleted(&v, st->dels[i].xmax, st->dels[i].cmax))
+		if (change_visible(&v, st->dels[i].xmax, st->dels[i].cmax, false))
 			dead[ndead++] = st->dels[i].tid;
 	px = ndead > 0 ? sift_pdel_idx_build(dead, ndead) : NULL;
 	pfree(dead);
@@ -174,14 +124,14 @@ sift_tbl_f2_pending_dead(SiftTblVis *v, const SiftPartitionEntry *entry, uint64 
 
 	if (v->snap->snapshot_type == SNAPSHOT_ANY)
 		return false;
-	if (sift_stage_find_delete(v->rel, tid, &xmax, &cmax, &has_succ, &succ) && deleted(v, xmax, cmax))
+	if (sift_stage_find_delete(v->rel, tid, &xmax, &cmax, &has_succ, &succ) && change_visible(v, xmax, cmax, false))
 		return true;
 	log = sift_pend_del_log(v->rel, entry, v->snap->curcid == v->pd_cid ? v->pd_epoch : 0);
 	for (int i = log != NULL ? sift_pend_del_log_newest(log, tid) : -1; i >= 0; i = sift_pend_del_log_prev(log, i))
 	{
 		const SiftPendDelRec *r = sift_pend_del_log_rec(log, i);
 
-		if (deleted(v, r->xmax, r->cmax))
+		if (change_visible(v, r->xmax, r->cmax, false))
 			return true;
 	}
 	return false;
@@ -195,7 +145,7 @@ row_dead_in_dv(SiftTblVis *v, const SiftDvGran *dvg, uint16 row)
 	bool		dead;
 	const SiftDvXmaxEntry *e = sift_dv_find(dvg, row, &dead);
 
-	return dead && deleted(v, e != NULL ? e->xmax : InvalidTransactionId, e != NULL ? e->cmax : 0);
+	return dead && change_visible(v, e != NULL ? e->xmax : InvalidTransactionId, e != NULL ? e->cmax : 0, false);
 }
 
 static bool
@@ -204,8 +154,8 @@ row_inserted(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row)
 	if (gb->is_all_frozen)
 		return true;
 	if (gb->is_single_xact)
-		return inserted(v, gb->single_xmin, gb->single_cmin);
-	return inserted(v, gb->vers[row].xmin, gb->vers[row].cmin);
+		return change_visible(v, gb->single_xmin, gb->single_cmin, true);
+	return change_visible(v, gb->vers[row].xmin, gb->vers[row].cmin, true);
 }
 
 static bool
@@ -259,7 +209,7 @@ count_set(const uint64 *sel)
 static bool
 inserts_all_visible(SiftTblVis *v, SiftF2GranuleBuf *gb)
 {
-	return gb->is_all_frozen || (gb->pin != NULL && mvcc_like(v->snap) && FullTransactionIdIsValid(v->snap_xmin) && sift_vis_part_inserts_settled(&gb->pin->desc, v->snap_xmin));
+	return gb->is_all_frozen || (gb->pin != NULL && sift_vis_part_inserts_settled(&gb->pin->desc, v->snap_xmin));
 }
 
 uint16
@@ -271,10 +221,10 @@ sift_tbl_f2_vis_granule(SiftTblVis *v, SiftF2GranuleBuf *gb, const SiftPendDelIn
 	select_all(sel, gb->nrows);
 	if (!inserts_all_visible(v, gb))
 	{
-		if (gb->is_single_xact && !inserted(v, gb->single_xmin, gb->single_cmin))
+		if (gb->is_single_xact && !change_visible(v, gb->single_xmin, gb->single_cmin, true))
 			return memset(sel, 0, sizeof(uint64) * SIFT_DV_MASK_WORDS), 0;
 		for (uint16 r = 0; !gb->is_single_xact && r < gb->nrows; r++)
-			if (!inserted(v, gb->vers[r].xmin, gb->vers[r].cmin))
+			if (!change_visible(v, gb->vers[r].xmin, gb->vers[r].cmin, true))
 				sel[r / 64] &= ~(UINT64CONST(1) << (r % 64));
 	}
 	if (dvg != NULL && fast)

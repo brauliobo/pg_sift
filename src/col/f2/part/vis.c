@@ -3,11 +3,6 @@
  */
 #include "core/host.h"
 
-#include "access/transam.h"
-#include "access/xact.h"
-#include "storage/procarray.h"
-#include "utils/snapmgr.h"
-
 #include "col/f2/part/vis.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -78,55 +73,29 @@ sift_vis_granule_class(const SiftPartDesc *d, const SiftGranuleDesc *g, FullTran
 bool
 sift_vis_inserted(uint32 xmin, uint32 cmin, Snapshot snap)
 {
-	if (!TransactionIdIsNormal(xmin))
-		return true;
-	if (snap->snapshot_type != SNAPSHOT_MVCC)
-		return TransactionIdIsInProgress(xmin) || TransactionIdDidCommit(xmin);
-	if (TransactionIdIsCurrentTransactionId(xmin))
-		return cmin < snap->curcid;
-	if (XidInMVCCSnapshot(xmin, snap))
-		return false;
-	return TransactionIdDidCommit(xmin);
+	return !TransactionIdIsNormal(xmin) || (snap->snapshot_type == SNAPSHOT_MVCC
+		? sift_xid_mvcc_visible(sift_xid_mvcc_status(xmin, snap, true), cmin, snap)
+		: sift_xid_foreign_status(xmin) != SIFT_XSTAT_ABORTED);
 }
 
 bool
 sift_vis_deleted(TransactionId xmax, CommandId cmax, Snapshot snap)
 {
-	if (!TransactionIdIsValid(xmax))
-		return true;
-	if (snap->snapshot_type != SNAPSHOT_MVCC)
-		return !TransactionIdIsInProgress(xmax) && TransactionIdDidCommit(xmax);
-	if (TransactionIdIsCurrentTransactionId(xmax))
-		return cmax < snap->curcid;
-	if (XidInMVCCSnapshot(xmax, snap))
-		return false;
-	return TransactionIdDidCommit(xmax);
+	return !TransactionIdIsValid(xmax) || (snap->snapshot_type == SNAPSHOT_MVCC
+		? sift_xid_mvcc_visible(sift_xid_mvcc_status(xmax, snap, true), cmax, snap)
+		: sift_xid_foreign_status(xmax) == SIFT_XSTAT_COMMITTED);
 }
 
 bool
 sift_vis_inserted_cached(SiftXidCache *c, uint32 xmin, uint32 cmin)
 {
-	SiftXidStatus st;
-
-	if (!TransactionIdIsNormal(xmin))
-		return true;
-	if (!c->is_mvcc)
-		return sift_vis_inserted(xmin, cmin, c->snap);
-	st = sift_xid_cache_status(c, xmin);
-	return st == SIFT_XSTAT_COMMITTED || (st == SIFT_XSTAT_SELF && cmin < c->snap->curcid);
+	return !TransactionIdIsNormal(xmin) || sift_xid_visible_cached(c, xmin, cmin, true);
 }
 
 bool
 sift_vis_deleted_cached(SiftXidCache *c, TransactionId xmax, CommandId cmax)
 {
-	SiftXidStatus st;
-
-	if (!TransactionIdIsValid(xmax))
-		return true;
-	if (!c->is_mvcc)
-		return sift_vis_deleted(xmax, cmax, c->snap);
-	st = sift_xid_cache_status(c, xmax);
-	return st == SIFT_XSTAT_COMMITTED || (st == SIFT_XSTAT_SELF && cmax < c->snap->curcid);
+	return !TransactionIdIsValid(xmax) || sift_xid_visible_cached(c, xmax, cmax, false);
 }
 
 static bool
