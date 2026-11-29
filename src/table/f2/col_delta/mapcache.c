@@ -5,12 +5,10 @@
  * can use. A slot is made for the attributes of the first ask: the pages of the chain that patch none of them are not read, and the slot remembers the attributes of those pages. An ask whose attributes meet
  * them makes the slot over, for the attributes of both. The slot checks the partition's append count and reads the pages it gained for its attributes and those of the ask.
  *
- * A map is what a snapshot sees of the records of one part: it depends on the snapshot only through the writers whose fate the snapshot decides. A record whose writer finished before the
- * oldest transaction the snapshot can see (or, for a snapshot that takes any row, whose writer is not running or is the backend's own transaction, until that ends) is committed for every later snapshot or never visible to any, so a map
- * made of such records alone is the map of the next statement too, and a statement that appended records to the chain only adds them: pages are only ever added at the newest end of a
- * chain, and the page that grows is compared by what it held. The records the map covers and the pages it was read from are what the slot remembers; a chain that was folded or rewritten is made
- * of pages of other generations, and the slot goes. The slot covers the chain up to the first record whose writer the snapshot cannot settle yet (it is running, or newer than the snapshot):
- * that record and every one after it are the tail. A statement lays the tail patches its snapshot sees over the settled map, collecting only its requested granule for a point lookup.
+ * An MVCC map settles writers before xmin and keeps the IDs of newer committed writers that its snapshot sees. To reuse the map, the next snapshot must see those writers too.
+ * A snapshot that takes any row settles finished writers and the backend's own transaction. Only the newest page can grow in place. A fold or rewrite replaces pages with other generations.
+ * A slot covers the chain up to the first writer the snapshot cannot settle or whose ID the slot has no room to keep. The statement lays the visible tail patches over the settled map,
+ * collecting only its requested granule for a point lookup.
  *
  * check-memory: allow-allocs the budget of core/cachebudget.h bounds the slots and the maps they keep
  */
@@ -21,18 +19,28 @@
 #include "storage/procarray.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
+#include "utils/snapmgr.h"
 
 #include "core/cachebudget.h"
 #include "core/dispatch.h"
 #include "core/f2/col_delta_anchor.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
+#include "core/xid_cache.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/col_delta/dir.h"
 #include "table/f2/tbl.h"
 
 #define MAP_SLOTS		128
+#define RECENT_WRITERS	16
 #define ALL_ATTRS		(~UINT64CONST(0))
+
+typedef struct MapWriters
+{
+	TransactionId settled_through;
+	int			nrecent;
+	TransactionId recent[RECENT_WRITERS];
+} MapWriters;
 
 typedef struct MapSlot
 {
@@ -48,10 +56,8 @@ typedef struct MapSlot
 	SiftColDeltaWatch watch;	/* the pages of the chain the map covers, the newest as far as its copy says */
 	uint64		built_bloom;	/* the attributes the pages were chosen for; ALL_ATTRS: every page */
 	uint64		skipped_bloom;	/* the attributes of the pages left out */
-	TransactionId max_xmin;		/* the newest writer of a record the map covers */
-	bool		has_xmin;
-	bool		cut;			/* the watch ends at a record whose writer, cut_xmin, was not settled */
-	TransactionId cut_xmin;
+	MapWriters	writers;
+	bool		cut;			/* the watch ends at a writer the snapshot could not settle */
 	uint64		appends;		/* the writes in place of the partition's newest page counted before the watch read it */
 	bool		counted;
 	uint64		tick;
@@ -70,28 +76,53 @@ snapshot_supported(const SiftTblVis *vis)
 	return t == SNAPSHOT_MVCC || t == SNAPSHOT_ANY || t == SNAPSHOT_DIRTY;
 }
 
-/*
- * Whether the fate of the writer is settled for the snapshot and every later one: committed, or never visible. A snapshot that takes any row sees every record of the backend's own
- * transaction, and so does every later one of the backend until that transaction or one of its subtransactions ends without a commit, when the slots that took them go
- */
-static bool
-settled_xid(const SiftTblVis *vis, TransactionId xmin)
-{
-	if (vis->snap->snapshot_type == SNAPSHOT_MVCC)
-		return TransactionIdPrecedes(xmin, vis->snap->xmin);
-	return TransactionIdIsCurrentTransactionId(xmin) || !TransactionIdIsInProgress(xmin);
-}
-
 typedef struct Settled
 {
 	SiftTblVis *vis;
+	MapWriters	writers;
 	TransactionId last;
 	bool		last_settled;
-	TransactionId newest;
-	bool		any;
-	TransactionId refused;		/* the writer of the record at the cut */
-	bool		own;			/* a record of the backend's transaction is before the cut */
+	bool		own;
 } Settled;
+
+static void
+writers_settled_through(MapWriters *w, TransactionId xid)
+{
+	if (!TransactionIdIsValid(w->settled_through) || TransactionIdFollows(xid, w->settled_through))
+		w->settled_through = xid;
+}
+
+static void
+writers_advance(MapWriters *w, TransactionId xmin)
+{
+	for (int i = w->nrecent - 1; i >= 0; i--)
+		if (TransactionIdPrecedes(w->recent[i], xmin))
+		{
+			writers_settled_through(w, w->recent[i]);
+			w->recent[i] = w->recent[--w->nrecent];
+		}
+}
+
+static bool
+settled_xid(Settled *s, TransactionId xid)
+{
+	SiftTblVis *vis = s->vis;
+	MapWriters *w = &s->writers;
+
+	if (vis->snap->snapshot_type != SNAPSHOT_MVCC)
+		return TransactionIdIsCurrentTransactionId(xid) || !TransactionIdIsInProgress(xid);
+	if (TransactionIdPrecedes(xid, vis->snap->xmin))
+		return true;
+	if (sift_xid_cache_status(&vis->xc, xid) != SIFT_XSTAT_COMMITTED)
+		return TransactionIdDidAbort(xid);
+	for (int i = 0; i < w->nrecent; i++)
+		if (w->recent[i] == xid)
+			return true;
+	if (w->nrecent == RECENT_WRITERS)
+		return false;
+	w->recent[w->nrecent++] = xid;
+	return true;
+}
 
 /* The writer of a record before the cut: settled for the snapshot */
 static bool
@@ -104,36 +135,40 @@ settled_keep(void *ctx, TransactionId xmin)
 	if (xmin != s->last)
 	{
 		s->last = xmin;
-		s->last_settled = settled_xid(s->vis, xmin);
+		s->last_settled = settled_xid(s, xmin);
 	}
-	if (!s->last_settled)
-		s->refused = xmin;
-	else if (!s->own && s->vis->snap->snapshot_type != SNAPSHOT_MVCC && TransactionIdIsCurrentTransactionId(xmin))
+	if (s->last_settled && !s->own && s->vis->snap->snapshot_type != SNAPSHOT_MVCC && TransactionIdIsCurrentTransactionId(xmin))
 		s->own = true;
 	return s->last_settled;
 }
 
-/* A record before the cut, as the snapshot sees it: the newest writer of the ones it sees is the one the slot will need a later snapshot to have settled */
 static bool
 settled_visible(void *ctx, TransactionId xmin, CommandId cid)
 {
 	Settled    *s = ctx;
+	Snapshot	snap = s->vis->snap;
 
 	if (!sift_tbl_f2_delta_visible(s->vis, xmin, cid))
 		return false;
-	if (TransactionIdIsNormal(xmin) && (!s->any || TransactionIdFollows(xmin, s->newest)))
-	{
-		s->newest = xmin;
-		s->any = true;
-	}
+	if (TransactionIdIsNormal(xmin) && (snap->snapshot_type != SNAPSHOT_MVCC || TransactionIdPrecedes(xmin, snap->xmin)))
+		writers_settled_through(&s->writers, xmin);
 	return true;
 }
 
-/* Whether the records the slot covers are settled for the snapshot too: a snapshot that is older than the newest of their writers would not see them all */
 static bool
 slot_settled_for(const MapSlot *s, const SiftTblVis *vis)
 {
-	return !s->has_xmin || vis->snap->snapshot_type != SNAPSHOT_MVCC || TransactionIdPrecedes(s->max_xmin, vis->snap->xmin);
+	Snapshot	snap = vis->snap;
+	const MapWriters *w = &s->writers;
+
+	if (snap->snapshot_type != SNAPSHOT_MVCC)
+		return true;
+	if (TransactionIdIsValid(w->settled_through) && !TransactionIdPrecedes(w->settled_through, snap->xmin))
+		return false;
+	for (int i = 0; i < w->nrecent; i++)
+		if (XidInMVCCSnapshot(w->recent[i], snap))
+			return false;
+	return true;
 }
 
 /* ---- the slots ---- */
@@ -289,11 +324,12 @@ slot_catch_up(MapSlot *s, const MapSlot *from, const SiftTblVis *vis, const Sift
 	s->watch = from->watch;
 	s->built_bloom = from->built_bloom;
 	s->skipped_bloom = from->skipped_bloom;
-	s->max_xmin = from->max_xmin;
-	s->has_xmin = from->has_xmin;
+	s->writers = from->writers;
+	for (int i = 0; i < s->writers.nrecent; i++)
+		writers_settled_through(&s->writers, s->writers.recent[i]);
+	s->writers.nrecent = 0;
 	s->own = from->own;
 	s->cut = from->cut;
-	s->cut_xmin = from->cut_xmin;
 	s->appends = from->appends;
 	s->counted = from->counted;
 }
@@ -313,8 +349,7 @@ slot_widen(MapSlot *s, uint64 want)
 	s->built_bloom |= want;
 	s->skipped_bloom = 0;
 	s->own = false;
-	s->max_xmin = InvalidTransactionId;
-	s->has_xmin = false;
+	s->writers = (MapWriters) {0};
 	s->cut = false;
 	s->counted = false;
 }
@@ -369,12 +404,9 @@ slot_cover(MapSlot *s, const SiftColDeltaAnchor *a, const SiftColDeltaWatchRead 
 	else
 		sift_col_delta_watch_set(&s->watch, a, r);
 	s->skipped_bloom |= r->skipped_bloom;
-	if (n->st.any && (!s->has_xmin || TransactionIdFollows(n->st.newest, s->max_xmin)))
-		s->max_xmin = n->st.newest;
-	s->has_xmin |= n->st.any;
+	s->writers = n->st.writers;
 	s->own |= n->st.own;
 	s->cut = n->cut_page != NULL;
-	s->cut_xmin = n->st.refused;
 }
 
 /* The map with the collected records over it, in a context of its own that the cache adopts; the map itself when there are none. base_goes: the caller gives base up for it */
@@ -399,13 +431,15 @@ map_with(SiftColDeltaPartMap *base, bool base_goes, SiftColDeltaCollector *c, ui
 static bool
 slot_advance(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, uint32 ngranules, uint32 granule, const SiftColDeltaAnchor *a, SiftTblVis *vis, SiftColDeltaPartMap **map)
 {
-	News		n = {.st = {.vis = vis},.c = sift_col_delta_collector_new(),.tail = sift_col_delta_collector_new(),.part_gen = s->part_gen,.ngranules = ngranules,
+	News		n = {.st = {.vis = vis,.writers = s->writers},.c = sift_col_delta_collector_new(),.tail = sift_col_delta_collector_new(),.part_gen = s->part_gen,.ngranules = ngranules,
 		.granule = granule,.settled_granule = s->granule};
 	SiftColDeltaPrune prune = {.part_gen = s->part_gen,.attnum_bloom = s->built_bloom == ALL_ATTRS ? 0 : s->built_bloom | sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP),
 		.by_granule = s->granule != PG_UINT32_MAX,.granule_lo = s->granule,.granule_hi = s->granule};
 	SiftColDeltaWatchRead r;
 	bool		advanced;
 
+	if (s->mvcc)
+		writers_advance(&n.st.writers, vis->snap->xmin);
 	sift_col_delta_ops_make(&n.ops, &n.st, settled_visible);
 	sift_col_delta_ops_init(&n.tail_ops, vis);
 	advanced = sift_col_delta_watch_read(rel, entry, a, &s->watch, &prune, collect_news, &n, &r);
