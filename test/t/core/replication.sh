@@ -90,9 +90,9 @@ node_start standby || bail "standby start failed"
 catchup primary standby || bail "standby did not catch up"
 check "standby is in recovery and replayed CREATE EXTENSION" test "$(in_recovery standby)$(sql standby "SELECT extname FROM pg_extension WHERE extname = 'pg_sift'")" == tpg_sift
 same "standby answers like the primary (matches, phrase, count, metrics_a, filter pushdown)" primary standby docs
-check "standby plans SiftScan and SiftCount" test "$(sql standby "SET enable_seqscan = off" \
+check "standby plans Sift BM25 Search and Sift BM25 Count" test "$(sql standby "SET enable_seqscan = off" \
 	"EXPLAIN (costs off) SELECT id FROM docs WHERE body @@> 'case' ORDER BY sift.score(ctid) DESC LIMIT 5" \
-	"EXPLAIN (costs off) SELECT count(*) FROM docs WHERE body @@> 'case'" | grep -c -E 'SiftScan|SiftCount')" == 2
+	"EXPLAIN (costs off) SELECT count(*) FROM docs WHERE body @@> 'case'" | grep -c -E 'Sift BM25 Search|Sift BM25 Count')" == 2
 check "the standby is read-only" fails sql standby "INSERT INTO docs VALUES (-1, 'x', null)"
 
 sqls primary "$(change $((ROWS + 1)) 13 11)" docs >/dev/null && catchup primary standby

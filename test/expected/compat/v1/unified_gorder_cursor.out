@@ -51,7 +51,7 @@ CREATE FUNCTION node(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || replace(q, '@', 't') LOOP
-		IF l ~ 'Custom Scan' THEN RETURN (regexp_match(l, '\((\w+)\)'))[1]; END IF;
+		IF l ~ 'Custom Scan' THEN RETURN (regexp_match(l, 'Custom Scan \((Sift [^)]+)\)'))[1]; END IF;
 	END LOOP;
 	RETURN 'none';
 END $$;
@@ -97,12 +97,12 @@ SELECT * FROM quals(0);
 SELECT node(q) AS node, decoded(q) BETWEEN 1 AND 500 AS reads_the_head_of_the_order
 FROM (VALUES ('SELECT id FROM @ ORDER BY ts DESC LIMIT 10'), ('SELECT id FROM @ ORDER BY a NULLS FIRST LIMIT 10'), ('SELECT id FROM @ ORDER BY ts, id LIMIT 10'),
 	  ('SELECT id FROM @ WHERE a > 10 ORDER BY ts DESC, id LIMIT 10')) v(q);
-     node      | reads_the_head_of_the_order 
----------------+-----------------------------
- SiftAggV6TopN | t
- SiftAggV6TopN | t
- SiftAggV6TopN | t
- SiftAggV6     | t
+       node        | reads_the_head_of_the_order 
+-------------------+-----------------------------
+ Sift Top-N        | t
+ Sift Top-N        | t
+ Sift Top-N        | t
+ Sift Ordered Scan | t
 (4 rows)
 
 -- a non-key update, a key update and a delete, committed
@@ -226,9 +226,9 @@ SELECT * FROM quals(6);
 (1 row)
 
 SELECT node('SELECT id FROM @ ORDER BY a LIMIT 10') AS node, decoded('SELECT id FROM @ ORDER BY a LIMIT 10') BETWEEN 1 AND 500 AS reads_the_head_of_the_order;
-     node      | reads_the_head_of_the_order 
----------------+-----------------------------
- SiftAggV6TopN | t
+    node    | reads_the_head_of_the_order 
+------------+-----------------------------
+ Sift Top-N | t
 (1 row)
 
 ROLLBACK PREPARED 'gorder_in_progress';

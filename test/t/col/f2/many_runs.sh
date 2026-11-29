@@ -25,7 +25,7 @@ sql mr "ANALYZE w" >/dev/null || bail "analyze failed"
 PARTS=$(sql mr "SELECT count(*) FROM sift._test_f2_parts('w_idx', 1, NULL)")
 check "one partition holds more parts than 64 ($PARTS)" test "$PARTS" -gt 64
 out=$(sql mr "${MODE_index}" "EXPLAIN (COSTS OFF) $Q")
-check "the window is read from the index" test "$(grep -c 'Custom Scan (SiftAggV6Window)' <<<"$out")" == 1
+check "the window is read from the index" test "$(grep -c 'Custom Scan (Sift Window)' <<<"$out")" == 1
 ON=$(sql mr "${MODE_index}" "$Q")
 OFF=$(sql mr "${MODE_heap}" "$Q")
 diag "index: $ON"

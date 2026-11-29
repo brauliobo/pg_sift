@@ -126,9 +126,9 @@ SELECT count(*) FROM oc WHERE code OPERATOR(sift.===) 'code7'::text;
 SET enable_seqscan = off;
 SET enable_bitmapscan = off;
 EXPLAIN (COSTS OFF) SELECT id FROM oc WHERE code @@> 'code7';
-          QUERY PLAN          
-------------------------------
- Custom Scan (SiftScan) on oc
+              QUERY PLAN              
+--------------------------------------
+ Custom Scan (Sift BM25 Search) on oc
    Index: oc_code
    Query: 'code7'::text
 (3 rows)
@@ -136,9 +136,9 @@ EXPLAIN (COSTS OFF) SELECT id FROM oc WHERE code @@> 'code7';
 RESET enable_seqscan;
 RESET enable_bitmapscan;
 EXPLAIN (COSTS OFF) SELECT id FROM oc WHERE code @@> 'code7';
-          QUERY PLAN          
-------------------------------
- Custom Scan (SiftScan) on oc
+              QUERY PLAN              
+--------------------------------------
+ Custom Scan (Sift BM25 Search) on oc
    Index: oc_code
    Query: 'code7'::text
 (3 rows)

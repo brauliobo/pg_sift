@@ -1,5 +1,5 @@
 /*
- * agg/win/func.c - the window functions of pg_catalog the engine runs (agg/window.h), and the spec of each one of a SiftAggV6Window plan: its kind, the column of its argument, its result type.
+ * agg/win/func.c - the window functions of pg_catalog the engine runs (agg/window.h), and the spec of each one of a Sift Window plan: its kind, the column of its argument, its result type.
  */
 #include "postgres.h"
 

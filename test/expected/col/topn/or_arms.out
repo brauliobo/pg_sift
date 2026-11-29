@@ -84,12 +84,12 @@ SELECT oa_check('SELECT id FROM oa WHERE memo @@> ''gift'' AND (memo @@> ''cable
 
 -- an OR with a predicate on a column is not an arm of the match set: the BM25 index scan answers it, not the top-N
 EXPLAIN (COSTS OFF) SELECT id FROM oa WHERE memo @@> 'gift' AND (memo @@> 'cable' OR store = 3) ORDER BY ts, id LIMIT 5;
-                QUERY PLAN                
-------------------------------------------
+                    QUERY PLAN                    
+--------------------------------------------------
  Limit
    ->  Sort
          Sort Key: ts, id
-         ->  Custom Scan (SiftScan) on oa
+         ->  Custom Scan (Sift BM25 Search) on oa
                Index: oa_bm
                Query: 'gift'::text
 (6 rows)

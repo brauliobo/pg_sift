@@ -54,7 +54,7 @@ private_int(const CustomScan *cs, int field)
 	return DatumGetInt64(((const Const *) list_nth(cs->custom_private, field))->constvalue);
 }
 
-/* A SiftHybridScan of direction A (or one that takes its direction at run time) reads hits the ranker verifies itself, as the scan above does: the ranker may hand out the group tied with the last */
+/* A Sift Hybrid Scan of direction A (or one that takes its direction at run time) reads hits the ranker verifies itself, as the scan above does: the ranker may hand out the group tied with the last */
 static void
 tie_hybrid_scan(CustomScan *cs, int64 rows)
 {

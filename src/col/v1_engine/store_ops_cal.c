@@ -1,5 +1,5 @@
 /*
- * col/v1_engine/store_ops_cal.c - a key of SiftAggV6 computed from a date or timestamp leaf, from the groups of a Format 1 unit (col/v1_engine/store_ops_cal.h).
+ * col/v1_engine/store_ops_cal.c - a key of Sift Aggregate computed from a date or timestamp leaf, from the groups of a Format 1 unit (col/v1_engine/store_ops_cal.h).
  *
  * The key is the derivation the scan evaluates for its rows (agg/expr/pg.h), or the bin of a date_trunc('month') or date_bin key (agg/win/datebin.h), computed here for one row of each
  * group: its value as the leaf stores it (days or microseconds since 2000-01-01), or the first day of its cell (the UTC midnight of a timestamp or timestamptz leaf). A bin keeps its value over

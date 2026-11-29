@@ -725,36 +725,36 @@ SELECT status, count(*) AS n, sum(amount) AS total, sum(qty) AS units FROM tbl_s
 
 -- name: bench_cte_two_readers
 -- area: bench
--- node: ^SiftAggV6
+-- node: ^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$
 WITH s AS (SELECT parent_id, kind, count(*) AS n, sum(amount) AS a FROM events WHERE deleted_at IS NULL GROUP BY 1, 2)
 SELECT (SELECT sum(a) FROM s) AS total, (SELECT count(*) FROM s WHERE n > 100) AS big;
 
 -- name: bench_list_elements
 -- area: bench
--- node: ^SiftAggV6
+-- node: ^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$
 SELECT p.kind, count(*) AS n FROM events e CROSS JOIN LATERAL jsonb_to_recordset(e.doc -> 'parts') p(kind text, score float8)
 WHERE p.score > 5 AND e.deleted_at IS NULL AND e.ts >= date '2024-03-01' AND e.ts < date '2025-03-01' GROUP BY 1 ORDER BY 1;
 
 -- name: bench_null_count_zone
 -- area: bench
--- node: ^SiftAggV6
+-- node: ^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$
 SELECT count(*) AS n FROM events WHERE deleted_at IS NULL;
 
 -- name: bench_star_snowflake_join
 -- area: bench star
--- node: ^SiftAggV6
+-- node: ^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$
 SELECT c.label, r.tier, count(*) AS n, sum(e.qty * p.price) AS total FROM sf_events e JOIN sf_product p USING (prod_id) JOIN sf_category c USING (cat_id) JOIN sf_region r USING (reg_id)
 WHERE r.active AND e.day >= date '2024-06-01' GROUP BY 1, 2 ORDER BY 1, 2;
 
 -- name: bench_partitioned_range_agg
 -- area: bench
--- node: ^SiftAggV6
+-- node: ^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$
 SELECT date_trunc('month', ts)::date AS m, kind, count(*) AS n, sum(amount) AS total FROM events_part
 WHERE ts >= date '2024-04-01' AND ts < date '2025-10-01' AND deleted_at IS NULL GROUP BY 1, 2 ORDER BY 1, 2;
 
 -- name: bench_each_map
 -- area: bench jsonb
--- node: ^SiftAggV6
+-- node: ^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$
 -- forbid: Seq Scan on events
 SELECT e.kind, count(*) AS n, count(CAST(r.value AS float)) AS dim_b, avg(CAST(r.value AS float)) AS avg_value FROM events e
 LEFT JOIN LATERAL jsonb_each(e.doc -> 'metrics') r ON r.key = 'm_a' WHERE e.deleted_at IS NULL AND e.ts >= date '2025-01-01' GROUP BY 1 ORDER BY 1;
@@ -762,79 +762,79 @@ LEFT JOIN LATERAL jsonb_each(e.doc -> 'metrics') r ON r.key = 'm_a' WHERE e.dele
 -- name: bench_contains_object
 -- area: bench jsonb
 -- gap: S113-03
--- node: ^SiftAggV6
+-- node: ^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$
 -- forbid: Seq Scan on sf_events
 SELECT count(*) AS n FROM sf_events WHERE doc @> '{"channel": "ch_1", "flag": "ok"}';
 
 -- name: bench_contains_number
 -- area: bench jsonb
 -- gap: S113-03
--- node: ^SiftAggV6
+-- node: ^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$
 SELECT count(*) AS n FROM sf_events WHERE doc @> '{"score": 4}';
 
 -- name: bench_presence_not_null
 -- area: bench jsonb
 -- gap: S113-10
--- node: ^SiftAggV6
+-- node: ^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$
 SELECT count(*) AS n FROM sf_events WHERE doc IS NOT NULL;
 
 -- name: bench_subscript_group
 -- area: bench jsonb
 -- gap: S113-08
--- node: ^SiftAggV6
+-- node: ^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$
 SELECT doc['flag'] AS flag, count(*) AS n FROM sf_events GROUP BY 1 ORDER BY 1;
 
 -- name: bench_member_jsonb_group
 -- area: bench jsonb
 -- gap: S113-08
--- node: ^SiftAggV6
+-- node: ^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$
 SELECT doc -> 'flag' AS flag, count(*) AS n FROM sf_events GROUP BY 1 ORDER BY 1;
 
 -- name: bench_int_cast_filter
 -- area: bench jsonb
 -- gap: S113-08
--- node: ^SiftAggV6
+-- node: ^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$
 SELECT status, count(*) AS n FROM sf_events WHERE (doc ->> 'score')::int = 4 GROUP BY 1 ORDER BY 1;
 
 -- name: bench_jsonpath_exists
 -- area: bench jsonb
 -- gap: S113-11
--- node: ^SiftAggV6
+-- node: ^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$
 SELECT status, count(*) AS n FROM sf_events WHERE jsonb_path_exists(doc, '$.items[*] ? (@.kind == "k_1" && @.score >= 8)') GROUP BY 1 ORDER BY 1;
 
 -- name: bench_filter_key_exists
 -- area: bench jsonb
 -- gap: S113-14
--- node: ^SiftAggV6
+-- node: ^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$
 SELECT sum((doc ->> 'score')::float8) FILTER (WHERE doc ? 'flag') AS total, count(*) FILTER (WHERE doc ? 'flag') AS n FROM sf_events;
 
 -- name: bench_period_unnest
 -- area: bench jsonb
 -- gap: S113-05
--- node: ^SiftAggV6
+-- node: ^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$
 SELECT p.period, o.kind, round(avg(o.score)::numeric, 6) AS mean FROM events e
 JOIN (VALUES (1, daterange('2024-01-01', '2024-07-01')), (2, daterange('2024-04-01', '2025-01-01'))) p(period, span) ON e.ts <@ p.span
 CROSS JOIN LATERAL jsonb_to_recordset(e.doc -> 'parts') o(kind text, score float8) GROUP BY 1, 2 ORDER BY 1, 2;
 
 -- name: bench_window_rank_unordered
 -- area: bench
--- node: ^SiftAggV6Window$
+-- node: ^Sift Window$
 -- forbid: Seq Scan on events
 SELECT max(r) AS top FROM (SELECT rank() OVER (ORDER BY parent_id) r FROM events) s;
 
 -- name: bench_window_first_rows_sorted
 -- area: bench
--- node: SiftAggV6Window
+-- node: Sift Window
 SELECT * FROM (SELECT parent_id, id, row_number() OVER (PARTITION BY parent_id ORDER BY ts DESC, id) rn FROM events) s WHERE rn <= 3 ORDER BY parent_id, rn;
 
 -- name: bench_window_rows_verbose
 -- area: bench
--- node: SiftAggV6Window
+-- node: Sift Window
 SELECT parent_id, count(*) AS n, sum(rn) AS rn_sum FROM (SELECT parent_id, row_number() OVER (PARTITION BY parent_id ORDER BY ts DESC, id) rn FROM events) s GROUP BY 1 ORDER BY 1;
 
 -- name: bench_table_unnest
 -- area: bench table
 -- gap: S113-12
--- node: ^SiftAggV6
+-- node: ^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$
 SELECT i.kind, count(*) AS n, sum(t.qty * i.score) AS total FROM sf_events t CROSS JOIN LATERAL jsonb_to_recordset(t.doc -> 'items') i(kind text, score float8)
 WHERE t.day >= date '2024-06-01' GROUP BY 1 ORDER BY 1;

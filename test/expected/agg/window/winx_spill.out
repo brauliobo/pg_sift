@@ -55,7 +55,7 @@ $$ SELECT rows_text(replace(q, '@T', 'sh')) = spilled_text(replace(q, '@T', 'sr'
 CREATE FUNCTION plan_ok(q text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE line text; n int := 0;
 BEGIN
-	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'sr') LOOP n := n + (line LIKE '%SiftAggV6Window%')::int; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'sr') LOOP n := n + (line LIKE '%Sift Window%')::int; END LOOP;
 	RETURN n = 1;
 END $$;
 CREATE FUNCTION tmp_files() RETURNS bigint LANGUAGE sql AS $$ SELECT count(*) FROM pg_ls_tmpdir() $$;
@@ -137,7 +137,7 @@ BEGIN
 	PERFORM set_config('work_mem', '64kB', true);
 	EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, COSTS off, TIMING off, SUMMARY off, FORMAT json) EXECUTE spill_q' INTO plan;
 	DEALLOCATE spill_q;
-	RETURN CASE WHEN plan -> 0 -> 'Plan' ->> 'Custom Plan Provider' = 'SiftAggV6Window' THEN (plan -> 0 -> 'Plan' ->> 'Temp Written Blocks')::bigint END;
+	RETURN CASE WHEN plan -> 0 -> 'Plan' ->> 'Custom Plan Provider' = 'Sift Window' THEN (plan -> 0 -> 'Plan' ->> 'Temp Written Blocks')::bigint END;
 END $$;
 SELECT spill_blocks(replace(q, '@T', 'sl')) > spill_blocks(replace(q, '@T', 'su')) AS lag_cells_spill
 FROM (VALUES ('SELECT id, lag(n) OVER w, lag(n, 2) OVER w, lag(n, 3) OVER w, lag(n, 4) OVER w, sum(n) OVER w FROM @T WINDOW w AS (PARTITION BY p ORDER BY grp)')) v(q);

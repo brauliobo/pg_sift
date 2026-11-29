@@ -25,7 +25,7 @@ CREATE FUNCTION plan_of(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text := 'normal'; j text := '';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAgg%' THEN r := 'SiftAgg'; END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN r := 'SiftAgg'; END IF;
 		IF l LIKE '%Lookup Joins:%' THEN j := ' ' || trim(split_part(l, ':', 2)); END IF;
 		IF l LIKE '%semi tables%' THEN j := j || ', semi table'; END IF;
 		IF l LIKE '%key passes%' THEN j := j || ', key pass'; END IF;
@@ -64,7 +64,7 @@ SELECT * FROM same($$SELECT s.kind, count(*) AS n FROM ev e LEFT JOIN (SELECT id
 SELECT * FROM same($$SELECT s.kind, count(*) AS n FROM ev e JOIN (SELECT id::bigint AS id, kind FROM tenants WHERE id < 30 OFFSET 0) s ON e.tenant_id = s.id GROUP BY s.kind$$);
 SELECT * FROM same($$SELECT s.kind, count(*) AS n FROM ev e JOIN (SELECT region::varchar AS region, 'x' AS kind FROM ev GROUP BY region) s ON e.region = s.region GROUP BY s.kind$$);
 
--- an aggregate over a ranked top-k: IN a BM25 scan ordered by score (the SiftScan stays the child), and the scan as a join with its score
+-- an aggregate over a ranked top-k: IN a BM25 scan ordered by score (the Sift BM25 Search stays the child), and the scan as a join with its score
 SELECT * FROM same($$SELECT kind, count(*) AS n, sum(amount) AS s FROM ev WHERE id IN (SELECT id FROM ev WHERE memo @@> 'cable' ORDER BY sift.score(ctid) DESC, id LIMIT 100) GROUP BY kind$$);
 SELECT * FROM same($$SELECT e.kind, count(*) AS n, max(r.score) AS best FROM ev e JOIN (SELECT id, sift.score(ctid) AS score FROM ev WHERE memo @@> 'cable wire' ORDER BY sift.score(ctid) DESC, id LIMIT 50) r ON e.id = r.id GROUP BY e.kind$$);
 

@@ -1,5 +1,5 @@
 /*
- * col/f2/cube/test/format.c - the scenarios of sift._test_scope_v6 (col/f2/cube/test/core.c) about the bytes of the summary: the section tags and the
+ * col/f2/cube/test/format.c - the scenarios of sift._test_scope_summary (col/f2/cube/test/core.c) about the bytes of the summary: the section tags and the
  * sizes of the header and the roots, the wide ring of an object of more than 524,288 granules, the compressed cube with its rollups, distinct sets
  * and extremes, and the heap that picks the node to evict.
  */

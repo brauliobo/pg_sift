@@ -77,7 +77,7 @@ DECLARE
 	j jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || q INTO j;
-	RETURN (SELECT (n ->> 'Candidates')::bigint FROM jsonb_path_query(j, 'strict $.**') n WHERE n ->> 'Custom Plan Provider' = 'SiftScan' LIMIT 1);
+	RETURN (SELECT (n ->> 'Candidates')::bigint FROM jsonb_path_query(j, 'strict $.**') n WHERE n ->> 'Custom Plan Provider' = 'Sift BM25 Search' LIMIT 1);
 END $$;
 CREATE FUNCTION candidate_gaps(q text) RETURNS TABLE (flt text, candidates bigint, matching bigint) LANGUAGE plpgsql AS $$
 DECLARE

@@ -44,7 +44,7 @@ ANALYZE jt;
 
 -- the repro of the report: a join and a semi join under a ranked scan
 SELECT sift_plan('SELECT d.id, o.v FROM jd d JOIN jo o ON o.id = d.id WHERE d.id IN (SELECT id FROM js) AND d.body @@> ''honey''
-	ORDER BY sift.score(d.ctid) DESC LIMIT 10') ~ 'SiftScan' AS scan;
+	ORDER BY sift.score(d.ctid) DESC LIMIT 10') ~ 'Sift BM25 Search' AS scan;
 SELECT d.id, o.v, sift.score(d.ctid) FROM jd d JOIN jo o ON o.id = d.id WHERE d.id IN (SELECT id FROM js) AND d.body @@> 'honey'
 	ORDER BY sift.score(d.ctid) DESC, d.id LIMIT 5;
 
@@ -105,7 +105,7 @@ BEGIN
 		EXECUTE format('SELECT array_agg(t::text) FROM (%s) t', q0) INTO b;
 		n := coalesce(cardinality(a), 0);
 		same := a IS NOT DISTINCT FROM b;
-		scanned := sift_plan(q) ~ 'SiftScan';
+		scanned := sift_plan(q) ~ 'Sift BM25 Search';
 		RETURN NEXT;
 	END LOOP;
 END $$;

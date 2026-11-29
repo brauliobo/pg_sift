@@ -1,4 +1,4 @@
--- An aggregate of a partitioned table is read by one SiftAggV6 node that scans the index of every partition the planner keeps into one table of groups. Every shape is run with the aggregate on
+-- An aggregate of a partitioned table is read by one Sift Aggregate node that scans the index of every partition the planner keeps into one table of groups. Every shape is run with the aggregate on
 -- and off and the rows must be the same: counts, sums, averages, minimums, maximums and distinct counts, grouped by a column and by the month of a time, filtered by the partition key (some
 -- partitions are pruned), by a value and by none, with a HAVING, a default partition, rows written, changed and deleted in several partitions, and a partition whose columns are in another
 -- order (the table stays with PostgreSQL). The statements the node answered are counted, with the number of partitions it read for the pruned ones.
@@ -42,7 +42,7 @@ BEGIN
 		PERFORM set_config('sift.enable_agg', 'on', true);
 		EXECUTE 'SELECT coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''') FROM (' || s.q || ') x' INTO a;
 		FOR plan IN EXECUTE 'EXPLAIN (COSTS OFF) ' || s.q LOOP
-			IF plan LIKE '%Custom Scan (SiftAggV6)%' THEN served := 1; END IF;
+			IF plan LIKE '%Custom Scan (Sift Aggregate)%' THEN served := 1; END IF;
 		END LOOP;
 		PERFORM set_config('sift.enable_agg', 'off', true);
 		EXECUTE 'SELECT coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''') FROM (' || s.q || ') x' INTO b;

@@ -65,7 +65,7 @@ LANGUAGE plpgsql AS $$
 DECLARE plan text; a text; l text; table_scan bool := false;
 BEGIN
   plan := having_plan(q);
-  served := plan LIKE '%Custom Scan (SiftAgg%';
+  served := plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
   where_in_scan := CASE WHEN served THEN plan ~ E'\n +Filters: ' END;
   having_on_groups := CASE WHEN served THEN false END;
   FOR l IN SELECT regexp_split_to_table(plan, E'\n') LOOP
@@ -83,8 +83,8 @@ CREATE FUNCTION having_same(a text, b text, expect text DEFAULT 'same') RETURNS 
 LANGUAGE plpgsql AS $$
 DECLARE ra text;
 BEGIN
-  a_served := having_plan(a) LIKE '%Custom Scan (SiftAgg%';
-  b_served := having_plan(b) LIKE '%Custom Scan (SiftAgg%';
+  a_served := having_plan(a) ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
+  b_served := having_plan(b) ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
   ra := having_rows(a, true, false);
   a_vs_b := CASE WHEN ra = having_rows(b, true, false) THEN 'same' ELSE 'differs' END;
   as_expected := a_vs_b = expect;

@@ -92,7 +92,7 @@ SELECT * FROM nd_report();
  cable AND NOT (wire OR NOT fraud) |      44 | t    | t    | t       | t
 (10 rows)
 
-SELECT nd_plan('SELECT count(*) FROM nd_docs WHERE body @@> ''NOT wire''') ~ 'SiftCount' AS counted_by_the_index;
+SELECT nd_plan('SELECT count(*) FROM nd_docs WHERE body @@> ''NOT wire''') ~ 'Sift BM25 Count' AS counted_by_the_index;
  counted_by_the_index 
 ----------------------
  t
@@ -339,7 +339,7 @@ SELECT sd_copy('sd_u1', true), sd_copy('sd_u2', true), sd_copy('sd_u3', true), s
          |         |         |         | 
 (1 row)
 
-SELECT nd_plan('UPDATE sd_u1 SET s = sift.score(ctid) WHERE body @@> ''wire OR cable''') ~ 'Custom Scan \(SiftScan\)' AS update_scan;
+SELECT nd_plan('UPDATE sd_u1 SET s = sift.score(ctid) WHERE body @@> ''wire OR cable''') ~ 'Custom Scan \(Sift BM25 Search\)' AS update_scan;
  update_scan 
 -------------
  t
@@ -435,13 +435,13 @@ BEGIN
 		FROM (SELECT id, sift.score(ctid) AS s FROM su WHERE body @@> %1$L) a FULL JOIN (SELECT id, sift.score(ctid) AS s FROM sd_ix WHERE body @@> %1$L) b USING (id)', q);
 END $$;
 SELECT nd_plan('SELECT id, sift.score(ctid) FROM su WHERE body @@> ''wire''') AS unindexed_plan;
-          unindexed_plan           
------------------------------------
- Custom Scan (SiftScoreScan) on su+
+              unindexed_plan              
+------------------------------------------
+ Custom Scan (Sift BM25 Score Scan) on su+
  
 (1 row)
 
-SELECT nd_plan('SELECT id FROM su WHERE body @@> ''wire''') ~ 'SiftScoreScan' AS plain_select_keeps_its_plan;
+SELECT nd_plan('SELECT id FROM su WHERE body @@> ''wire''') ~ 'Sift BM25 Score Scan' AS plain_select_keeps_its_plan;
  plain_select_keeps_its_plan 
 -----------------------------
  f
@@ -501,7 +501,7 @@ SELECT id, round(sift.score(ctid)::numeric, 4) AS score FROM su WHERE body @@> '
 
 -- sift.enable_scan off: an indexed table is scored by the heap, with the same scores
 SET sift.enable_scan = off;
-SELECT nd_plan('SELECT id, sift.score(ctid) FROM sd_ix WHERE body @@> ''wire''') ~ 'SiftScoreScan' AS scan_off_heap_scored;
+SELECT nd_plan('SELECT id, sift.score(ctid) FROM sd_ix WHERE body @@> ''wire''') ~ 'Sift BM25 Score Scan' AS scan_off_heap_scored;
  scan_off_heap_scored 
 ----------------------
  t

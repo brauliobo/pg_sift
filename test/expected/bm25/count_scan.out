@@ -1,4 +1,4 @@
--- count(*) over the index (SiftCount): visibility map pages from bitmaps, other pages through
+-- count(*) over the index (Sift BM25 Count): visibility map pages from bitmaps, other pages through
 -- the heap, equal to a sequential count under dead, deleted and aborted rows
 CREATE EXTENSION pg_sift;
 CREATE TABLE c (id int PRIMARY KEY, body text, grp int);
@@ -52,10 +52,10 @@ SELECT * FROM all_same();
 (12 rows)
 
 SELECT sift_plan('SELECT count(*) FROM c WHERE body @@> ''fox''');
-        sift_plan        
--------------------------
- Custom Scan (SiftCount)+
-   Index: c_idx         +
+           sift_plan           
+-------------------------------
+ Custom Scan (Sift BM25 Count)+
+   Index: c_idx               +
    Query: 'fox'::text
 (1 row)
 
@@ -146,30 +146,30 @@ SELECT * FROM all_same();
 
 -- not every statement is a plain count: other aggregates, groups, filters keep the other plans
 SELECT sift_plan('SELECT count(*), max(id) FROM c WHERE body @@> ''fox''');
-             sift_plan             
------------------------------------
- Aggregate                        +
-   ->  Custom Scan (SiftScan) on c+
-         Index: c_idx             +
+                 sift_plan                 
+-------------------------------------------
+ Aggregate                                +
+   ->  Custom Scan (Sift BM25 Search) on c+
+         Index: c_idx                     +
          Query: 'fox'::text
 (1 row)
 
 SELECT sift_plan('SELECT grp, count(*) FROM c WHERE body @@> ''fox'' GROUP BY grp');
-             sift_plan             
------------------------------------
- HashAggregate                    +
-   Group Key: grp                 +
-   ->  Custom Scan (SiftScan) on c+
-         Index: c_idx             +
+                 sift_plan                 
+-------------------------------------------
+ HashAggregate                            +
+   Group Key: grp                         +
+   ->  Custom Scan (Sift BM25 Search) on c+
+         Index: c_idx                     +
          Query: 'fox'::text
 (1 row)
 
 SELECT sift_plan('SELECT count(*) FROM c WHERE body @@> ''fox'' AND grp = 1');
-             sift_plan             
------------------------------------
- Aggregate                        +
-   ->  Custom Scan (SiftScan) on c+
-         Index: c_idx             +
+                 sift_plan                 
+-------------------------------------------
+ Aggregate                                +
+   ->  Custom Scan (Sift BM25 Search) on c+
+         Index: c_idx                     +
          Query: 'fox'::text
 (1 row)
 
@@ -186,7 +186,7 @@ SELECT count(*), count(id) FROM c WHERE body @@> 'fox';
 (1 row)
 
 SET sift.enable_scan = off;
-SELECT sift_plan('SELECT count(*) FROM c WHERE body @@> ''fox''') !~ 'SiftCount' AS other_plan;
+SELECT sift_plan('SELECT count(*) FROM c WHERE body @@> ''fox''') !~ 'Sift BM25 Count' AS other_plan;
  other_plan 
 ------------
  t

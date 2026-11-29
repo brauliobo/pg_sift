@@ -34,7 +34,7 @@ VACUUM (ANALYZE) t;
 EXPLAIN (COSTS OFF) SELECT g, count(*) FROM t WHERE da < db GROUP BY g;
           QUERY PLAN           
 -------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    Index: t_col
    Filters: (da < db)
    Group Keys: g

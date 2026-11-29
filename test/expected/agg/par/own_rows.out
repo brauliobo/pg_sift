@@ -89,7 +89,7 @@ EXPLAIN (COSTS OFF) SELECT s.name, count(*) FROM zev e JOIN LATERAL (SELECT name
 ----------------------------------------------------------
  Gather
    Workers Planned: 1
-   ->  Parallel Custom Scan (SiftAggV6)
+   ->  Parallel Custom Scan (Sift Aggregate)
          Index: zev_c
          Pushed Aggregates: count(*)
          Star Dimensions: 1
@@ -152,7 +152,7 @@ EXPLAIN (COSTS OFF) SELECT g, count(*), sum(v) FROM pt GROUP BY g;
 ------------------------------------------------
  Gather
    Workers Planned: 1
-   ->  Parallel Custom Scan (SiftAggV6)
+   ->  Parallel Custom Scan (Sift Aggregate)
          Index: pt1_id_g_v_idx
          Partitions: 2
          Group Keys: g

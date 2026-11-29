@@ -1,5 +1,5 @@
--- SiftAggV6 answers what it is asked, as the heap does, over a sift_col index with an expression column, a range on a scaled numeric (NaN rows included) and a FILTER aggregate of a sift_table grouped
--- by a key. Every check prints t; plan_ok prints t when the statement ran as SiftAggV6.
+-- Sift Aggregate answers what it is asked, as the heap does, over a sift_col index with an expression column, a range on a scaled numeric (NaN rows included) and a FILTER aggregate of a sift_table grouped
+-- by a key. Every check prints t; plan_ok prints t when the statement ran as Sift Aggregate.
 -- requires: build col
 SET client_min_messages = warning;
 CREATE EXTENSION IF NOT EXISTS pg_sift;
@@ -29,7 +29,7 @@ $$ SELECT sift_helpers.same_rows(replace(q, '@T', 'ux_c'), replace(q, '@T', 'ux_
 CREATE FUNCTION plan_ok(q text, t text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE line text; n int := 0;
 BEGIN
-	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', t) LOOP n := n + (line LIKE '%SiftAggV6%')::int; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', t) LOOP n := n + (line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)')::int; END LOOP;
 	RETURN n = 1;
 END $$;
 SELECT plan_ok('SELECT grp, count(*), sum(amount) FROM @T WHERE amount > 10.00 AND amount <= 20.50 GROUP BY grp', 'ux_c') AS numeric_range_index_plan;

@@ -1,5 +1,5 @@
 /*
- * agg/gpu.c - the query of SiftAggV6 as the device is asked it: the quals of the scan (the forms agg/plan/plan.c keeps: column op constant, column IN constants, IS [NOT] NULL) as one
+ * agg/gpu.c - the query of Sift Aggregate as the device is asked it: the quals of the scan (the forms agg/plan/plan.c keeps: column op constant, column IN constants, IS [NOT] NULL) as one
  * program of agg/vexpr/vexpr.h and IN sets, the columns of the keys and the aggregates as slots of the leaves of the store, and the parts the device read as the generations the CPU scan leaves out.
  */
 #include "postgres.h"

@@ -1,9 +1,9 @@
 /*
- * agg/hybrid/exec.c - the executor of SiftHybridScan, over a sift_col index or a sift_table (its store scan decides visibility: no heap vet). Direction A: the store scan fills a bridge,
+ * agg/hybrid/exec.c - the executor of Sift Hybrid Scan, over a sift_col index or a sift_table (its store scan decides visibility: no heap vet). Direction A: the store scan fills a bridge,
  * the ranked search of the text index reads only what the bridge holds, and each row is fetched from the heap for its tuple. Direction B: the ranked search streams hits in score order
  * into chunks of a bridge; the store scan keeps the rows of each chunk, with the columns the query reads decoded from the store (no heap fetch), and the rows leave by score (a scan that
  * is neither ranked nor reads a score takes the matches in heap order, with no search). A column the store does not hold, or a qual it did not decide for the values it got, is read from
- * the heap for the rows that survive. The steps it shares with SiftHybridAgg are in hybrid_store.c.
+ * the heap for the rows that survive. The steps it shares with Sift Hybrid Aggregate are in hybrid_store.c.
  *
  * check-memory: allow-allocs every array here follows one chunk of hits or one batch of rows, which the byte budget of the bridge and the granule bound
  */
@@ -569,7 +569,7 @@ hybrid_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 }
 
 static const CustomExecMethods hybrid_exec_methods = {
-	.CustomName = "SiftHybridScan",
+	.CustomName = "Sift Hybrid Scan",
 	.BeginCustomScan = hybrid_begin,
 	.ExecCustomScan = hybrid_exec,
 	.EndCustomScan = hybrid_end,
@@ -586,4 +586,4 @@ hybrid_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_hybrid_plan_methods = {"SiftHybridScan", hybrid_create_state};
+const CustomScanMethods sift_hybrid_plan_methods = {"Sift Hybrid Scan", hybrid_create_state};

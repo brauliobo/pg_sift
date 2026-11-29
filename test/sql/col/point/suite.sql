@@ -93,7 +93,7 @@ CREATE FUNCTION pb_path(sql text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text := 'heap';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || sql LOOP
-		IF l ~ 'SiftAgg' THEN r := 'siftagg'; EXIT;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN r := 'siftagg'; EXIT;
 		ELSIF l ~ 'pb_bt' THEN r := 'btree'; EXIT;
 		ELSIF l ~ 'pb_col' THEN r := 'sift_col'; EXIT;
 		END IF;
@@ -270,7 +270,7 @@ DECLARE
 BEGIN
 	SET LOCAL sift.agg_exact_float = on;
 	EXECUTE 'EXPLAIN (COSTS OFF, FORMAT JSON) ' || q INTO j;
-	scan := CASE WHEN jsonb_path_exists(j, '$.** ? (@."Custom Plan Provider" like_regex "^SiftAgg")') THEN 'sift' ELSE 'normal' END;
+	scan := CASE WHEN jsonb_path_exists(j, '$.** ? (@."Custom Plan Provider" like_regex "^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$")') THEN 'sift' ELSE 'normal' END;
 	EXECUTE 'SELECT md5(string_agg(t::text, '','' ORDER BY t::text)) FROM (' || q || ') t' INTO got;
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE 'SELECT md5(string_agg(t::text, '','' ORDER BY t::text)) FROM (' || q || ') t' INTO want;

@@ -1,5 +1,5 @@
 /*
- * agg/group/fast.c - packed keys, batched byte keys and the text minimum and maximum of the groups of SiftAggV6 (agg/group/fast.h).
+ * agg/group/fast.c - packed keys, batched byte keys and the text minimum and maximum of the groups of Sift Aggregate (agg/group/fast.h).
  */
 /* check-memory: allow-allocs the rows of the wide batch are one batch of at most SIFT_VEC_LEN rows */
 #include "postgres.h"

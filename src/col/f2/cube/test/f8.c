@@ -1,5 +1,5 @@
 /*
- * col/f2/cube/test/f8.c - the scenarios of sift._test_scope_v6 (col/f2/cube/test/core.c) about what a value or a zone does to a cube: the float8 measures
+ * col/f2/cube/test/f8.c - the scenarios of sift._test_scope_summary (col/f2/cube/test/core.c) about what a value or a zone does to a cube: the float8 measures
  * with NaN, infinities and signed zeros (minimum, maximum, sum and average of cubes built, merged, copied through bytes and subtracted, against
  * PostgreSQL's own float8 order), and the month cells of timestamptz under UTC and other session zones (a local month answered from cells and
  * boundary scans against a count of the rows by their local month).

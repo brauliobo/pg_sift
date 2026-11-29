@@ -26,7 +26,7 @@ The corpus runs on the format of the library and on both storages, with one set 
 | `scripts/corpus.sh --format f1` | testing | Format 1 | `plans-f1.tsv` |
 | `scripts/corpus.sh --table` (with any of the formats) | as above | the base tables are `sift_table` (`table.sql`), no `sift_col` index | rows only |
 
-The plan slug names the `Custom Scan (Sift...)` nodes whole (`SiftAgg` of Format 1, `SiftAggV6`, `SiftAggV6Sip`, ... of Format 2.0): a statement that moves from one node to another of the family is a change of the plan and fails until the pins say so.
+The plan slug names the `Custom Scan (Sift...)` nodes whole (`SiftAgg` of Format 1, `Sift Aggregate`, `Sift Join Filter`, ... of Format 2.0): a statement that moves from one node to another of the family is a change of the plan and fails until the pins say so.
 
 ## Run
 

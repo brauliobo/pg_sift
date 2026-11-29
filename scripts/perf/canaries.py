@@ -10,8 +10,14 @@ from dataclasses import dataclass
 ROWS = 64000
 AREAS = ('star', 'clickbench', 'coexist', 'jsonb', 'table', 'bm25', 'gpu')
 
-AGG_FAMILY = ('SiftAgg', 'SiftProjSortScan')
-BM25_FAMILY = ('SiftScan', 'SiftHybridScan', 'SiftHybridAgg')
+AGG_FAMILY = (
+    'Sift Aggregate', 'Sift Ordered Scan', 'Sift Streaming Aggregate',
+    'Sift Two-Level Aggregate', 'Sift Top-N', 'Sift Window',
+    'Sift Distinct On', 'Sift Join Filter', 'Sift Hash Join',
+    'Sift As-Of Join', 'Sift Join Key Aggregate', 'Sift Scope Scan',
+    'Sift Scope Summary', 'Sift Projection Scan',
+)
+BM25_FAMILY = ('Sift BM25 Search', 'Sift Hybrid Scan', 'Sift Hybrid Aggregate')
 SIFT_FAMILY = AGG_FAMILY + BM25_FAMILY
 
 

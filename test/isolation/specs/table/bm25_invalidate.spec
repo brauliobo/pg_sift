@@ -1,4 +1,4 @@
-# The heap check of a BM25 count (SiftCount, the aggregate pushdown off) over a sift_table (sift_tbl_filter_page) judges the pages with the tombstones its scan began with, whatever
+# The heap check of a BM25 count (Sift BM25 Count, the aggregate pushdown off) over a sift_table (sift_tbl_filter_page) judges the pages with the tombstones its scan began with, whatever
 # the cache entry of the table is when it asks: a VACUUM invalidates it while the count waits, and an older snapshot keeps the log entries
 # of the rows deleted before the count's snapshot, so the new entry would have to read them again.
 # requires: tam gates

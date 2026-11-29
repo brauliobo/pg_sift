@@ -1,5 +1,5 @@
 /*
- * agg/join/asof.h - the ASOF join of SiftAggV6: PostgreSQL's idiom
+ * agg/join/asof.h - the ASOF join of Sift Aggregate: PostgreSQL's idiom
  *
  *   FROM fact l LEFT | INNER JOIN LATERAL (SELECT .. FROM dim r WHERE r.k = l.k AND r.ts <= l.ts ORDER BY r.ts DESC LIMIT 1) x ON true
  *

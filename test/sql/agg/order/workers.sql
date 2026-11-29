@@ -20,7 +20,7 @@ CREATE FUNCTION ow_plan(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; scan bool := false; workers bool := false;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		scan := scan OR l LIKE '%SiftAgg%';
+		scan := scan OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
 		workers := workers OR l LIKE '%Workers Planned%';
 	END LOOP;
 	RETURN CASE WHEN NOT scan THEN 'normal' WHEN workers THEN 'scan, workers' ELSE 'scan' END;

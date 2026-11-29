@@ -1,5 +1,5 @@
 -- @@> against an array (ANY, ALL, NOT ANY, prepared) plans and answers like the SQL it stands for: ANY is one scan of the OR of its queries
--- (a SiftScan, a SiftCount, the score), the bitmap scan with one index scan per element stays as sift.enable_scan = off; array_any_score
+-- (a Sift BM25 Search, a Sift BM25 Count, the score), the bitmap scan with one index scan per element stays as sift.enable_scan = off; array_any_score
 -- tests the scores and the ranking
 CREATE EXTENSION pg_sift;
 

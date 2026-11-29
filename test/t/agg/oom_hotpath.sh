@@ -61,7 +61,7 @@ flat() {
 	check "$1 holds the same memory over ${ROWS[$2_l]} rows as over ${ROWS[$2_s]} (+${s:+$((l - s))} kB, at most $max)" test "${l:-999999}" -le "$((${s:-0} + max))"
 }
 
-flat "numeric window functions" wn 4096 SiftAggV6Window "SELECT id, sum(x) OVER w, avg(x) OVER w, var_pop(x) OVER w, stddev_samp(x) OVER w FROM {T} WINDOW w AS (PARTITION BY g ORDER BY id)"
+flat "numeric window functions" wn 4096 'Sift Window' "SELECT id, sum(x) OVER w, avg(x) OVER w, var_pop(x) OVER w, stddev_samp(x) OVER w FROM {T} WINDOW w AS (PARTITION BY g ORDER BY id)"
 flat "date_trunc('month', date) of an unnest over 10,000 distinct days" um 64 "Unnest: lateral" \
 	"SELECT date_trunc('month', d)::date, r.kind, sum(r.qty) FROM {T}, jsonb_to_recordset(items) r(kind text, qty int) GROUP BY 1, 2"
 UM="SELECT date_trunc('month', d)::date, r.kind, sum(r.qty) FROM um_l, jsonb_to_recordset(items) r(kind text, qty int) GROUP BY 1, 2"

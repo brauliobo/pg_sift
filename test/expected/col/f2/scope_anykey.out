@@ -82,7 +82,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE format('SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)::text), ''[]'') FROM (%s) r', q) INTO b;
 	SET LOCAL sift.enable_agg = on;
-	RETURN (CASE WHEN a = b THEN 'same' ELSE 'DIFFERENT' END) || ' ' || (CASE WHEN plan LIKE '%SiftAggV6Scope%' THEN 'node' ELSE 'other' END);
+	RETURN (CASE WHEN a = b THEN 'same' ELSE 'DIFFERENT' END) || ' ' || (CASE WHEN plan ~ 'Custom Scan \(Sift Scope (Scan|Summary)\)' THEN 'node' ELSE 'other' END);
 END $$;
 -- the key n of a key type as a literal of the type of its column; n = 99: a key the pairs lack
 CREATE FUNCTION lit(ktype text, n int) RETURNS text LANGUAGE sql AS $$

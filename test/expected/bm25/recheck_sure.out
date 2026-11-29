@@ -1,6 +1,6 @@
 -- phrases inside a larger query: the documents the bitmaps decide alone (an OR branch without the
 -- phrase, a NOT of a superset) are not rechecked against the text, the others are, and every path
--- (SiftCount, SiftScan, Bitmap Heap Scan) returns what a sequential evaluation does. Run without word
+-- (Sift BM25 Count, Sift BM25 Search, Bitmap Heap Scan) returns what a sequential evaluation does. Run without word
 -- positions (the heap decides every phrase) and with them (the heap decides only the documents the
 -- positions do not cover: write buffers, a negated phrase)
 CREATE EXTENSION pg_sift;
@@ -35,7 +35,7 @@ END $$;
 CREATE FUNCTION via_seq(q text) RETURNS bigint LANGUAGE sql
 	SET sift.enable_scan = off SET enable_bitmapscan = off SET enable_indexscan = off
 	RETURN (SELECT count(*) FROM s WHERE body @@> q);
--- documents the SiftCount node reads and rechecks
+-- documents the Sift BM25 Count node reads and rechecks
 CREATE FUNCTION rechecked(q text) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE
 	l text;

@@ -1,4 +1,4 @@
-# A Custom Scan (SiftAggV6) that joins a dimension table through a lookup, run by two backends in turn, reads the dimension in the snapshot of each statement:
+# A Custom Scan (Sift Aggregate) that joins a dimension table through a lookup, run by two backends in turn, reads the dimension in the snapshot of each statement:
 # a write in flight, committed or rolled back, an update, a delete, and a snapshot older than a committed write all give the rows of the normal plan.
 # requires: build col
 
@@ -24,7 +24,7 @@ setup
 		differences bigint;
 	BEGIN
 		FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-			IF l LIKE '%Custom Scan (SiftAggV6)%' THEN nodes := nodes + 1; END IF;
+			IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN nodes := nodes + 1; END IF;
 		END LOOP;
 		EXECUTE 'CREATE TEMP TABLE iso_ls_on AS ' || q;
 		PERFORM set_config('sift.enable_agg', 'off', true);

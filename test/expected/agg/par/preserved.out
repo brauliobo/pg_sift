@@ -64,7 +64,7 @@ BEGIN
 	PERFORM set_config('max_parallel_workers_per_gather', workers::text, true);
 	PERFORM set_config('parallel_leader_participation', 'off', true);
 	p := sift_helpers.plan_text(q, true);
-	RETURN CASE WHEN p LIKE '%Parallel Custom Scan (SiftAggV6)%' AND p ~ 'Workers Launched: [1-9]' AND p ~ 'morsels_stolen=[1-9]' THEN 'parallel'
+	RETURN CASE WHEN p LIKE '%Parallel Custom Scan (Sift Aggregate)%' AND p ~ 'Workers Launched: [1-9]' AND p ~ 'morsels_stolen=[1-9]' THEN 'parallel'
 	            WHEN sift_helpers.plan_pushed(p) THEN 'serial' ELSE 'none' END;
 END $$;
 SELECT s.name, mode_of(s.q, 4) AS mode,

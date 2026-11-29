@@ -29,7 +29,7 @@ DECLARE l text;
 BEGIN
 	engine := 'normal';
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAggV6)%' THEN engine := 'SiftAggV6'; END IF;
+		IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN engine := 'Sift Aggregate'; END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT x::text AS r FROM (%s) x', q);
 	SET LOCAL sift.enable_agg = off;
@@ -58,43 +58,43 @@ INSERT INTO stmts VALUES
 (14, 'SELECT s.n, count(e.id) AS n, sum(e.qty) AS q FROM spine s JOIN @ e ON e.skew + e.qty = s.n GROUP BY 1'),
 (15, 'SELECT s.n, count(e.id) AS n FROM spine s LEFT JOIN @ e ON e.skew * 2 = s.n AND e.qty > 5 GROUP BY 1');
 SELECT 'f2' AS fmt, id, (same(replace(q, '@', 'ev_f2'))).* FROM stmts ORDER BY id;
- fmt | id |  engine   | result_rows | vs_heap 
------+----+-----------+-------------+---------
- f2  |  1 | SiftAggV6 |          25 |       0
- f2  |  2 | SiftAggV6 |           6 |       0
- f2  |  3 | SiftAggV6 |          26 |       0
- f2  |  4 | SiftAggV6 |           5 |       0
- f2  |  5 | SiftAggV6 |           5 |       0
- f2  |  6 | SiftAggV6 |           5 |       0
- f2  |  7 | SiftAggV6 |           5 |       0
- f2  |  8 | SiftAggV6 |           5 |       0
- f2  |  9 | SiftAggV6 |          21 |       0
- f2  | 10 | SiftAggV6 |           6 |       0
- f2  | 11 | SiftAggV6 |          30 |       0
- f2  | 12 | SiftAggV6 |          26 |       0
- f2  | 13 | SiftAggV6 |           8 |       0
- f2  | 14 | SiftAggV6 |           8 |       0
- f2  | 15 | SiftAggV6 |           8 |       0
+ fmt | id |     engine     | result_rows | vs_heap 
+-----+----+----------------+-------------+---------
+ f2  |  1 | Sift Aggregate |          25 |       0
+ f2  |  2 | Sift Aggregate |           6 |       0
+ f2  |  3 | Sift Aggregate |          26 |       0
+ f2  |  4 | Sift Aggregate |           5 |       0
+ f2  |  5 | Sift Aggregate |           5 |       0
+ f2  |  6 | Sift Aggregate |           5 |       0
+ f2  |  7 | Sift Aggregate |           5 |       0
+ f2  |  8 | Sift Aggregate |           5 |       0
+ f2  |  9 | Sift Aggregate |          21 |       0
+ f2  | 10 | Sift Aggregate |           6 |       0
+ f2  | 11 | Sift Aggregate |          30 |       0
+ f2  | 12 | Sift Aggregate |          26 |       0
+ f2  | 13 | Sift Aggregate |           8 |       0
+ f2  | 14 | Sift Aggregate |           8 |       0
+ f2  | 15 | Sift Aggregate |           8 |       0
 (15 rows)
 
 SELECT 'f1' AS fmt, id, (same(replace(q, '@', 'ev_f1'))).* FROM stmts ORDER BY id;
- fmt | id |  engine   | result_rows | vs_heap 
------+----+-----------+-------------+---------
- f1  |  1 | SiftAggV6 |          25 |       0
- f1  |  2 | SiftAggV6 |           6 |       0
- f1  |  3 | SiftAggV6 |          26 |       0
- f1  |  4 | SiftAggV6 |           5 |       0
- f1  |  5 | SiftAggV6 |           5 |       0
- f1  |  6 | SiftAggV6 |           5 |       0
- f1  |  7 | SiftAggV6 |           5 |       0
- f1  |  8 | SiftAggV6 |           5 |       0
- f1  |  9 | SiftAggV6 |          21 |       0
- f1  | 10 | SiftAggV6 |           6 |       0
- f1  | 11 | SiftAggV6 |          30 |       0
- f1  | 12 | SiftAggV6 |          26 |       0
- f1  | 13 | SiftAggV6 |           8 |       0
- f1  | 14 | SiftAggV6 |           8 |       0
- f1  | 15 | SiftAggV6 |           8 |       0
+ fmt | id |     engine     | result_rows | vs_heap 
+-----+----+----------------+-------------+---------
+ f1  |  1 | Sift Aggregate |          25 |       0
+ f1  |  2 | Sift Aggregate |           6 |       0
+ f1  |  3 | Sift Aggregate |          26 |       0
+ f1  |  4 | Sift Aggregate |           5 |       0
+ f1  |  5 | Sift Aggregate |           5 |       0
+ f1  |  6 | Sift Aggregate |           5 |       0
+ f1  |  7 | Sift Aggregate |           5 |       0
+ f1  |  8 | Sift Aggregate |           5 |       0
+ f1  |  9 | Sift Aggregate |          21 |       0
+ f1  | 10 | Sift Aggregate |           6 |       0
+ f1  | 11 | Sift Aggregate |          30 |       0
+ f1  | 12 | Sift Aggregate |          26 |       0
+ f1  | 13 | Sift Aggregate |           8 |       0
+ f1  | 14 | Sift Aggregate |           8 |       0
+ f1  | 15 | Sift Aggregate |           8 |       0
 (15 rows)
 
 DROP FUNCTION same(text);

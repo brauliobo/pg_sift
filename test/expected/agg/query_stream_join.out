@@ -1,4 +1,4 @@
--- The nodes of SiftAggV6 that give their rows as they make them (a stream of groups, a window, an ASOF join) read no more of their input than the statement takes, so a LIMIT writes no temporary file;
+-- The nodes of Sift Aggregate that give their rows as they make them (a stream of groups, a window, an ASOF join) read no more of their input than the statement takes, so a LIMIT writes no temporary file;
 -- a window sorts a partition larger than its slice of work_mem with files and not with an error, and with many columns at a small work_mem; a Grace hash join gives the rows of the partitions that
 -- went to files as it joins them. Every statement is compared with the rows of the normal plan (sift.enable_agg = off), and no temporary file is left after a LIMIT, a closed cursor or an error.
 CREATE EXTENSION pg_sift;
@@ -56,13 +56,13 @@ SELECT sift.table_maintain(t) IS NOT NULL FROM unnest(ARRAY['sg', 'wg']) t;
 ANALYZE sg, wg;
 SET work_mem = '64kB';
 -- a stream of groups: a LIMIT reads a few of them and writes no file
-SELECT has_node($$SELECT id, count(*), sum(amount) FROM sg GROUP BY id ORDER BY id$$, 'SiftAggV6Stream');
+SELECT has_node($$SELECT id, count(*), sum(amount) FROM sg GROUP BY id ORDER BY id$$, 'Sift Streaming Aggregate');
  has_node 
 ----------
  t
 (1 row)
 
-SELECT has_node($$SELECT id, count(*), sum(amount) FROM sg GROUP BY id ORDER BY id LIMIT 10$$, 'SiftAggV6Stream');
+SELECT has_node($$SELECT id, count(*), sum(amount) FROM sg GROUP BY id ORDER BY id LIMIT 10$$, 'Sift Streaming Aggregate');
  has_node 
 ----------
  t
@@ -87,7 +87,7 @@ SET random_page_cost = 10000;
 SET enable_indexscan = off;
 SET enable_indexonlyscan = off;
 SET enable_bitmapscan = off;
-SELECT has_node($$SELECT grp, id, sum(c1) OVER (PARTITION BY grp ORDER BY id) FROM wg$$, 'SiftAggV6Window');
+SELECT has_node($$SELECT grp, id, sum(c1) OVER (PARTITION BY grp ORDER BY id) FROM wg$$, 'Sift Window');
  has_node 
 ----------
  t
@@ -106,7 +106,7 @@ SELECT * FROM same_rows($$SELECT grp, id, sum(c1) OVER (PARTITION BY grp ORDER B
 (1 row)
 
 -- the partitions of 10000 rows are more than the work_mem / 4 a window may hold sorted by an order the table does not have: they are sorted with files
-SELECT has_node($$SELECT grp, ts, sum(c1) OVER (PARTITION BY grp ORDER BY ts) FROM wg$$, 'SiftAggV6Window');
+SELECT has_node($$SELECT grp, ts, sum(c1) OVER (PARTITION BY grp ORDER BY ts) FROM wg$$, 'Sift Window');
  has_node 
 ----------
  t
@@ -149,7 +149,7 @@ SELECT sift.table_maintain('wt') IS NOT NULL;
 (1 row)
 
 ANALYZE wt;
-SELECT has_node($$SELECT grp, id, rank() OVER (PARTITION BY grp ORDER BY t DESC NULLS FIRST, n6) FROM wt$$, 'SiftAggV6Window');
+SELECT has_node($$SELECT grp, id, rank() OVER (PARTITION BY grp ORDER BY t DESC NULLS FIRST, n6) FROM wt$$, 'Sift Window');
  has_node 
 ----------
  t
@@ -197,7 +197,7 @@ SELECT sift.table_maintain('wn') IS NOT NULL;
 ANALYZE wn;
 SET work_mem = '64kB';
 SELECT has_node($$SELECT g1, g2, g3, g4, o1, o2, o3, o4, row_number() OVER w rn, rank() OVER w rk, dense_rank() OVER w dr, sum(v1) OVER w s1, sum(v2) OVER w s2, count(v3) OVER w c3, min(v4) OVER w m4, max(v5) OVER w m5
-	FROM wn WINDOW w AS (PARTITION BY g1, g2, g3, g4 ORDER BY o1, o2, o3, o4)$$, 'SiftAggV6Window');
+	FROM wn WINDOW w AS (PARTITION BY g1, g2, g3, g4 ORDER BY o1, o2, o3, o4)$$, 'Sift Window');
  has_node 
 ----------
  t
@@ -292,7 +292,7 @@ SELECT sift.table_maintain(t) IS NOT NULL FROM unnest(ARRAY['af', 'af_d']) t;
 
 ANALYZE af, af_d;
 SET enable_nestloop = off;
-SELECT has_node($$SELECT f.id, q.px FROM af f LEFT JOIN LATERAL (SELECT px FROM af_d d WHERE d.k = f.k AND d.ts <= f.ts ORDER BY d.ts DESC LIMIT 1) q ON true$$, 'SiftAggV6Asof');
+SELECT has_node($$SELECT f.id, q.px FROM af f LEFT JOIN LATERAL (SELECT px FROM af_d d WHERE d.k = f.k AND d.ts <= f.ts ORDER BY d.ts DESC LIMIT 1) q ON true$$, 'Sift As-Of Join');
  has_node 
 ----------
  t
@@ -341,7 +341,7 @@ ANALYZE jp, jb, hp, hb;
 SET enable_hashjoin = off;
 SET enable_mergejoin = off;
 SET enable_nestloop = off;
-SELECT has_node($$SELECT p.id, b.v FROM jp p JOIN jb b ON b.k = p.k$$, 'SiftAggV6Join');
+SELECT has_node($$SELECT p.id, b.v FROM jp p JOIN jb b ON b.k = p.k$$, 'Sift Hash Join');
  has_node 
 ----------
  t
@@ -448,7 +448,7 @@ SELECT sift.table_maintain('fg') IS NOT NULL;
 
 ANALYZE fg;
 SET enable_sort = off;
-SELECT has_node($$SELECT DISTINCT ON (k) k, ts, txt FROM fg ORDER BY k, ts DESC$$, 'SiftAggV6First');
+SELECT has_node($$SELECT DISTINCT ON (k) k, ts, txt FROM fg ORDER BY k, ts DESC$$, 'Sift Distinct On');
  has_node 
 ----------
  t

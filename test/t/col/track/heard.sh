@@ -34,7 +34,7 @@ vet() {
 }
 heap_free() { out=$(vet "$@"); [[ $out == 0 ]]; }
 heap_asked() { out=$(vet "$@"); ((out > 0)); }
-uses_index() { out=$(sql th "LOAD 'pg_sift'" "SET sift.enable_agg = on" "EXPLAIN (COSTS OFF) $Q"); [[ $out == *SiftAggV6* ]]; }
+uses_index() { out=$(sql th "LOAD 'pg_sift'" "SET sift.enable_agg = on" "EXPLAIN (COSTS OFF) $Q"); [[ $out == *'Sift Aggregate'* ]]; }
 delete_rows() { sql th "$@" >/dev/null || bail "delete failed: $*"; }
 reindex() { sql th "REINDEX INDEX t_col" >/dev/null || bail "reindex failed"; }
 

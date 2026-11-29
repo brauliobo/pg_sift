@@ -1,5 +1,5 @@
 /*
- * agg/plan/int.h - what plan.c (a table) and plan_part.c (a table of partitions) of SiftAggV6 share: the state of the plan of one index, and the compile of a statement against it.
+ * agg/plan/int.h - what plan.c (a table) and plan_part.c (a table of partitions) of Sift Aggregate share: the state of the plan of one index, and the compile of a statement against it.
  */
 #ifndef SIFT_AGG_V6_PLAN_INT_H
 #define SIFT_AGG_V6_PLAN_INT_H
@@ -128,7 +128,7 @@ extern void sift_v6_distinct_paths(PlannerInfo *root, RelOptInfo *input_rel, Rel
 extern void sift_v6_add_group_path(V6Plan *p, RelOptInfo *output_rel, List *group_exprs, List *having);
 /* plan_topn_rows.c: the path of ORDER BY columns LIMIT K of the rows of one table, at the UPPERREL_ORDERED stage */
 extern void sift_v6_add_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
-/* the rows of the one table of the statement, all of them in the order of its ORDER BY, from the columns of its store: the input of a node above that reads every row (SiftAggV6First); NULL when the store cannot give them */
+/* the rows of the one table of the statement, all of them in the order of its ORDER BY, from the columns of its store: the input of a node above that reads every row (Sift Distinct On); NULL when the store cannot give them */
 extern Path *sift_v6_rows_store_path(PlannerInfo *root, RelOptInfo *rel);
 /* the row Top-N of the one index in hand (a partition's), and its path once the scan is priced: offered are the rows it tests (of the relation, or of its join); dims are the plans of the
  * dimensions of a join, and what they cost */
@@ -311,7 +311,7 @@ extern bool sift_v6_join_fact_ok(PlannerInfo *root, RelOptInfo *fact);
 /* The paths of the fact of a join: for each source of a plain table, the one plan over the partitions of a partitioned table */
 extern void sift_v6_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *out, SiftV6CompileFn compile, SiftV6AddFn add, const void *stmt);
 
-/* The paths for a partitioned table: one SiftAggV6 over the live partitions, whose indexes all lay the statement out alike */
+/* The paths for a partitioned table: one Sift Aggregate over the live partitions, whose indexes all lay the statement out alike */
 extern void sift_agg_v6_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs);
 
 #endif							/* SIFT_AGG_V6_PLAN_INT_H */

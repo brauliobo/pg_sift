@@ -1,5 +1,5 @@
 /*
- * agg/par/group.h - the grouped aggregation of SiftAggV6 for W threads that share nothing but their results, as an operator of core/par/morsel.h: in pure C, with no palloc, no ereport and no
+ * agg/par/group.h - the grouped aggregation of Sift Aggregate for W threads that share nothing but their results, as an operator of core/par/morsel.h: in pure C, with no palloc, no ereport and no
  * PostgreSQL call. Every byte a thread takes comes from the arenas that the leader made before the threads started (SiftParArenas), and what a thread cannot do it says in a SiftErr that the leader
  * raises after the barrier.
  *

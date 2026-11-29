@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Speedup of the parallel SiftScan / SiftCount over the serial plans, by number of workers.
+# Speedup of the parallel Sift BM25 Search / Sift BM25 Count over the serial plans, by number of workers.
 #
 #   PGHOST=... PGPORT=... PGUSER=... PGDATABASE=bench bench/steps/parallel.sh [-w "1 2 4 8"] [-r REPS] [-c REGEX]
 #   (-c: only the cells whose "kind|label|query" line matches REGEX)

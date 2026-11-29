@@ -3,7 +3,7 @@
 -- of the default budget does, and ends at its first granule when a cancel is pending.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
-SELECT sift._test_scope_v6('spill', 1);
-SELECT sift._test_scope_v6('evict', 1);
+SELECT sift._test_scope_summary('spill', 1);
+SELECT sift._test_scope_summary('evict', 1);
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

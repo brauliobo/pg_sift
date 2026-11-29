@@ -25,7 +25,7 @@ A="SELECT md5(coalesce(string_agg(tenant_id || ':' || n || ':' || s, ',' ORDER B
 MODE_free="SET max_parallel_workers_per_gather = 0; SET sift.enable_agg = on; SET sift.test_no_heapfree = off"
 MODE_oracle="SET max_parallel_workers_per_gather = 0; SET sift.enable_agg = off; SET sift.test_no_heapfree = off"
 ans() { local m=MODE_$1; sql p "${!m}" "$A"; }
-plan_free() { sql p "${MODE_free}" "EXPLAIN (COSTS OFF) $Q" | grep -q SiftAgg; }
+plan_free() { sql p "${MODE_free}" "EXPLAIN (COSTS OFF) $Q" | grep -q 'Custom Scan (Sift Aggregate)'; }
 agree() { local f=$(ans free) o=$(ans oracle); [[ $f == "$o" ]] || { diag "free $f oracle $o"; return 1; }; }
 check "the aggregate is a sift plan" plan_free
 

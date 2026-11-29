@@ -27,7 +27,7 @@ SELECT sift.projection_index('re_proj_ix', ARRAY['re_proj']);
 VACUUM (ANALYZE) re_t, re_doc, re_ev, re_pairs;
 
 -- the scans: the aggregate pushdown, a read of the index, a search, a scope read; the plan names the node and the rows are those of the heap
-SELECT plan_has('SELECT g, count(*), sum(id) FROM re_t GROUP BY g', 'SiftAgg') AS agg_pushdown;
+SELECT plan_has('SELECT g, count(*), sum(id) FROM re_t GROUP BY g', 'Sift Aggregate') AS agg_pushdown;
 SELECT plan_has('SELECT id FROM re_t WHERE g = 3', 'Index Only Scan using re_t_') AS col_index_read;
 SELECT plan_has($$SELECT id FROM re_doc WHERE body @@> 'word3' ORDER BY sift.score(ctid) DESC, id LIMIT 3$$, 'Sift') AS search;
 SELECT arm, used, slug FROM sift.explain_why('SELECT id FROM re_t WHERE g = 3');
@@ -45,4 +45,4 @@ CREATE INDEX re_t_c ON re_t USING sift_col (id, g);
 DROP INDEX re_t_c;
 ALTER TABLE re_t ADD COLUMN extra int;
 INSERT INTO re_t (id, g, uid, url) VALUES (5001, 1, '00000000-0000-0000-0000-000000005001', 'x');
-SELECT plan_has('SELECT g, count(*), sum(id) FROM re_t GROUP BY g', 'SiftAgg') AS agg_after_ddl;
+SELECT plan_has('SELECT g, count(*), sum(id) FROM re_t GROUP BY g', 'Sift Aggregate') AS agg_after_ddl;

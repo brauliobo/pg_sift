@@ -1,5 +1,5 @@
 /*
- * agg/expr/num.h - the exact numeric arguments of the scan of SiftAggV6 (SVD_NUM_EXPR of SiftV6Derive): the product of up to three affine factors of numeric columns,
+ * agg/expr/num.h - the exact numeric arguments of the scan of Sift Aggregate (SVD_NUM_EXPR of SiftV6Derive): the product of up to three affine factors of numeric columns,
  *   a * (1 - b) * (1 + c)      l_extendedprice * (1 - l_discount) * (1 + l_tax)
  * where a factor is a column, or a column plus or minus a constant, and every column is a scaled integer (value * 10^scale, up to 18 digits) of the index. The product of scales is the sum of the
  * scales, as numeric_mul gives it, and a sum of scales aligns to the larger one, as numeric_add does: the result is the integer PostgreSQL's numeric holds, at the scale of its display.
@@ -50,7 +50,7 @@ extern Node *sift_vn_case_to_filter(Node *expr);
 /* sum(x) FILTER (WHERE c) or count(x) FILTER (WHERE c) as sum(CASE WHEN c THEN x END): the aggregate of the argument that a scan computes as an expression when it decides no filter; NULL for any other aggregate */
 extern Aggref *sift_vn_filter_to_case(const Aggref *a);
 
-/* The expression of the statement as the planner and the plan of SiftAggV6 read it: CASE as FILTER, then the sums of an offset collapsed */
+/* The expression of the statement as the planner and the plan of Sift Aggregate read it: CASE as FILTER, then the sums of an offset collapsed */
 extern Node *sift_vn_rewrite_aggs(Node *expr);
 /* the entries of a plan's tlist, and the expressions of a path's target, rewritten so but for the sorted ones (the expressions of their pathkeys) */
 extern List *sift_vn_rewrite_tlist(List *tlist);

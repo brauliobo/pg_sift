@@ -1,5 +1,5 @@
 /*
- * col/f2/store/ops.c - the SiftStoreOps (core/store/ops.h) of format major 2: what a sift_col index and a sift_table tell the planner of SiftAggV6 (whether they own a relation, their leaf map,
+ * col/f2/store/ops.c - the SiftStoreOps (core/store/ops.h) of format major 2: what a sift_col index and a sift_table tell the planner of Sift Aggregate (whether they own a relation, their leaf map,
  * their statistics, whether a leaf holds a class as it is stored) and the source of their batches (f2_v6_source.c). The sub-vtables are the files f2_store_ops_*.c. Both kinds of relation are a
  * SiftF2Store, so each function is one implementation for the index and the table; a relation that has no storage of its own (a partitioned table or index) is owned by no format.
  */

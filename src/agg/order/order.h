@@ -11,10 +11,10 @@
 /* the sub-selects of q whose window a condition of q cuts, as the groups' arrays when apply; whether there is one */
 extern bool sift_agg_window_cut(Query *q, bool apply);
 
-/* SiftSort hands an input of fewer rows to a tuplesort, and the plan keeps a Sort it expects fewer rows of */
+/* Sift Sort hands an input of fewer rows to a tuplesort, and the plan keeps a Sort it expects fewer rows of */
 #define SIFT_RANK_MIN_ROWS 1024
 
-/* the Sorts of many rows of a finished plan that runs the aggregate scan, by keys of few distinct values, as SiftSort nodes */
+/* the Sorts of many rows of a finished plan that runs the aggregate scan, by keys of few distinct values, as Sift Sort nodes */
 extern void sift_agg_rank_sorts(PlannedStmt *stmt);
 extern PGDLLIMPORT const CustomScanMethods sift_agg_rank_plan_methods;
 

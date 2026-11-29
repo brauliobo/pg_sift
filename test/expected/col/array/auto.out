@@ -90,7 +90,7 @@ SELECT rep, count(*) FROM aa GROUP BY 1 ORDER BY 1 LIMIT 3;
 EXPLAIN (COSTS OFF) SELECT count(*) FROM aa WHERE rep @> ARRAY['r2'];
           QUERY PLAN           
 -------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    Index: aa_col
    Pushed Aggregates: count(*)
    Unnest: lateral columnar

@@ -25,7 +25,7 @@ CREATE FUNCTION ss_same(q text, ref text, OUT n int, OUT same boolean, OUT scan 
 BEGIN
 	n := jsonb_array_length(ss_rows(q));
 	same := ss_rows(q) = ss_rows(ref);
-	scan := ss_plan(q) ~ 'SiftScan';
+	scan := ss_plan(q) ~ 'Sift BM25 Search';
 END $$;
 
 CREATE TABLE ss_items (id int, grp int, body text);
@@ -65,7 +65,7 @@ SELECT * FROM ss_same('SELECT grp, count(*) AS n FROM ss_items WHERE body @@> ''
 INSERT INTO ss_dst SELECT id, sift.score(ctid) FROM ss_items WHERE body @@> 'alpha';
 SELECT count(*) = (SELECT count(*) FROM ss_ref) AS all_rows,
 	   ss_rows('SELECT id, s FROM ss_dst ORDER BY id') = ss_rows('SELECT id, s::float4 FROM ss_ref ORDER BY id') AS same_scores FROM ss_dst;
-SELECT ss_plan('INSERT INTO ss_dst SELECT id, sift.score(ctid) FROM ss_items WHERE body @@> ''alpha''') ~ 'SiftScan' AS insert_scan;
+SELECT ss_plan('INSERT INTO ss_dst SELECT id, sift.score(ctid) FROM ss_items WHERE body @@> ''alpha''') ~ 'Sift BM25 Search' AS insert_scan;
 TRUNCATE ss_dst;
 INSERT INTO ss_dst SELECT id, sift.score(ctid) FROM ss_items WHERE body @@> 'alpha' ORDER BY sift.score(ctid) DESC, id LIMIT 5;
 SELECT ss_rows('SELECT id, s FROM ss_dst ORDER BY s DESC, id') = ss_rows('SELECT id, s::float4 FROM ss_ref ORDER BY s DESC, id LIMIT 5') AS limited_insert;

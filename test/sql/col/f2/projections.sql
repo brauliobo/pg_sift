@@ -140,7 +140,7 @@ SELECT p_same('SELECT label, count(*) FROM w WHERE qty >= 3 AND qty < 6 AND NOT 
 SELECT sift.drop_projection('w_idx', 'by_kind');
 SELECT count(*) FROM sift.check('w_idx', false, 100);
 
--- A sort projection answers ORDER BY ... LIMIT through SiftProjSortScan, which names it in EXPLAIN: a part with key marks is sought by its marks (the granules outside the range are not read),
+-- A sort projection answers ORDER BY ... LIMIT through Sift Projection Scan, which names it in EXPLAIN: a part with key marks is sought by its marks (the granules outside the range are not read),
 -- numeric predicates are decided on the stored scaled integers (a NaN, which the cells cannot judge, by the row itself), and the node is never planned over row level security, a volatile
 -- expression, an order the projection does not have, or a join
 CREATE FUNCTION p_same_order(q text, ref text) RETURNS text LANGUAGE plpgsql AS $$

@@ -28,14 +28,14 @@ BEGIN
  SELECT count(*) INTO differences FROM ((TABLE r_off EXCEPT ALL TABLE r_on) UNION ALL (TABLE r_on EXCEPT ALL TABLE r_off)) d;
  pushed:=false;
  FOR line IN EXECUTE 'EXPLAIN(COSTS OFF) '||q LOOP
-  pushed:=pushed OR line LIKE '%Custom Scan (SiftAggV6)%';
+  pushed:=pushed OR line LIKE '%Custom Scan (Sift Aggregate)%';
  END LOOP;
   SET LOCAL enable_seqscan = off;
   SET LOCAL enable_indexscan = off;
   SET LOCAL enable_bitmapscan = off;
   SET LOCAL enable_indexonlyscan = off;
   eligible := false;
-  FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP eligible := eligible OR line LIKE '%Custom Scan (SiftAggV6)%'; END LOOP;
+  FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP eligible := eligible OR line LIKE '%Custom Scan (Sift Aggregate)%'; END LOOP;
  DROP TABLE r_off,r_on;
  RETURN NEXT;
 END$$;

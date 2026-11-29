@@ -31,7 +31,7 @@ CREATE FUNCTION plan(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE line text;
 BEGIN
 	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF line ~ 'Custom Scan \(SiftAgg' THEN RETURN 'sift'; END IF;
+		IF line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN RETURN 'sift'; END IF;
 	END LOOP;
 	RETURN 'native';
 END $$;

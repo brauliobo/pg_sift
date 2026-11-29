@@ -1,6 +1,6 @@
 /*
  * col/v1/store_ops.c - Format 1 behind the storage seam of the unified engine (core/store/ops.h): its sift_col indexes and sift_table tables are read, never written, as the batches of
- * SiftAggV6 (agg/batch_source.h) through the unit reader (col/v1/reader.h) that decodes their units. The rows of a unit that the tombstones and the snapshot leave go to batches of
+ * Sift Aggregate (agg/batch_source.h) through the unit reader (col/v1/reader.h) that decodes their units. The rows of a unit that the tombstones and the snapshot leave go to batches of
  * SIFT_VEC_LEN rows, which may span units; the quals of the operator run over each batch. The optional sub-vtables it hands over are in col/v1_engine/store_ops_ext.c and v1_store_ops_jsonb.c.
  */
 /* check-memory: allow-allocs every array here follows the columns of one scan or the rows of one batch, not the rows of the relation */

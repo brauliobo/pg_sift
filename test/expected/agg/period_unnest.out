@@ -1,4 +1,4 @@
--- A range-period join (fact.ts <@ periods.range) beside an unnest of the fact row: each row is multiplied by the periods that hold its date, independently of its elements, in SiftAggV6, on both
+-- A range-period join (fact.ts <@ periods.range) beside an unnest of the fact row: each row is multiplied by the periods that hold its date, independently of its elements, in Sift Aggregate, on both
 -- formats. Overlapping periods count a row once per period; an empty or NULL range holds no date, a NULL date is in no period. A LEFT join of the periods is the normal plan's.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;

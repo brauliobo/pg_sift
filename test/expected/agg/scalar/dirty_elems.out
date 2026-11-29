@@ -127,7 +127,7 @@ SET sift.explain_refusals = on;
 EXPLAIN (COSTS OFF) SELECT grp, avg((p ->> 'score')::float8) FROM e_t, jsonb_array_elements(doc -> 'parts') p WHERE p ->> 'c' = 'a' GROUP BY grp;
                                 QUERY PLAN                                 
 ---------------------------------------------------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)                                              
    Index: e_t_col
    Group Keys: grp
    Pushed Aggregates: avg(((p.value ->> 'score'::text))::double precision)

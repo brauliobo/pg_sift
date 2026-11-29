@@ -1,5 +1,5 @@
 /*
- * agg/win/x_glue.h - SiftWinx (v6_datebin_win.h) as the executor of the window node of SiftAggV6 (v6_window.c) when a function of the window has what the executor of agg/window.h has not: a
+ * agg/win/x_glue.h - SiftWinx (v6_datebin_win.h) as the executor of the window node of Sift Aggregate (v6_window.c) when a function of the window has what the executor of agg/window.h has not: a
  * FILTER (WHERE ..) clause, or a numeric argument (count, sum, avg, min and max over the scaled integers of agg/vec.h, the average exact, with no float8 in it).
  *
  * The window is the one frame SiftWinx has, from the start of the partition to the current row (ROWS, or RANGE with the peers of the row in it), over input in the order of the partition keys and the

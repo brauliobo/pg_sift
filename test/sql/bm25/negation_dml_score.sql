@@ -86,7 +86,7 @@ $$;
 
 -- 1. a query of only NOTs
 SELECT * FROM nd_report();
-SELECT nd_plan('SELECT count(*) FROM nd_docs WHERE body @@> ''NOT wire''') ~ 'SiftCount' AS counted_by_the_index;
+SELECT nd_plan('SELECT count(*) FROM nd_docs WHERE body @@> ''NOT wire''') ~ 'Sift BM25 Count' AS counted_by_the_index;
 
 -- rows after the build live in the write buffer, deletes and updates leave dead versions, VACUUM and a merge fold them
 INSERT INTO nd_docs SELECT 3000 + i, CASE WHEN i % 19 = 0 THEN NULL ELSE concat_ws(' ', CASE WHEN i % 2 = 0 THEN 'wire' END, 'fresh' || i % 4) END FROM generate_series(1, 300) i;
@@ -163,7 +163,7 @@ CREATE TABLE sd_ref AS SELECT id, sift.score(ctid)::float4 AS s FROM sd_ix WHERE
 SELECT count(*) AS reference_rows, count(DISTINCT s) AS distinct_scores, count(*) FILTER (WHERE s > (SELECT avg(s) FROM sd_ref)) AS above_the_mean FROM sd_ref;
 
 SELECT sd_copy('sd_u1', true), sd_copy('sd_u2', true), sd_copy('sd_u3', true), sd_copy('sd_d', true), sd_copy('sd_m', true);
-SELECT nd_plan('UPDATE sd_u1 SET s = sift.score(ctid) WHERE body @@> ''wire OR cable''') ~ 'Custom Scan \(SiftScan\)' AS update_scan;
+SELECT nd_plan('UPDATE sd_u1 SET s = sift.score(ctid) WHERE body @@> ''wire OR cable''') ~ 'Custom Scan \(Sift BM25 Search\)' AS update_scan;
 UPDATE sd_u1 SET s = sift.score(ctid) WHERE body @@> 'wire OR cable';
 SELECT count(*) AS updated, count(*) FILTER (WHERE u.s = r.s) AS same_score FROM sd_u1 u JOIN sd_ref r USING (id) WHERE u.s IS NOT NULL;
 
@@ -203,7 +203,7 @@ BEGIN
 END $$;
 
 SELECT nd_plan('SELECT id, sift.score(ctid) FROM su WHERE body @@> ''wire''') AS unindexed_plan;
-SELECT nd_plan('SELECT id FROM su WHERE body @@> ''wire''') ~ 'SiftScoreScan' AS plain_select_keeps_its_plan;
+SELECT nd_plan('SELECT id FROM su WHERE body @@> ''wire''') ~ 'Sift BM25 Score Scan' AS plain_select_keeps_its_plan;
 SELECT q, s.* FROM unnest(ARRAY['wire', 'wire OR fraud', 'wire fraud', '"wire fraud"', 'wire* OR cable', 'wire~1 OR fraud', '/wi.e/ OR cable', 'wire^3 fraud',
 	'wire NOT fraud', 'NOT wire', 'wire OR NOT fraud', 'doc1 OR doc2', 'cable^2 OR (wire AND doc3)']) q, LATERAL su_same(q) s;
 
@@ -216,7 +216,7 @@ SELECT id, round(sift.score(ctid)::numeric, 4) AS score FROM su WHERE body @@> '
 
 -- sift.enable_scan off: an indexed table is scored by the heap, with the same scores
 SET sift.enable_scan = off;
-SELECT nd_plan('SELECT id, sift.score(ctid) FROM sd_ix WHERE body @@> ''wire''') ~ 'SiftScoreScan' AS scan_off_heap_scored;
+SELECT nd_plan('SELECT id, sift.score(ctid) FROM sd_ix WHERE body @@> ''wire''') ~ 'Sift BM25 Score Scan' AS scan_off_heap_scored;
 SELECT count(*) AS scored_by_the_heap, count(*) FILTER (WHERE q.s = r.s) AS same_score
 	FROM (SELECT id, sift.score(ctid) AS s FROM sd_ix WHERE body @@> 'wire OR cable') q JOIN sd_ref r USING (id);
 RESET sift.enable_scan;

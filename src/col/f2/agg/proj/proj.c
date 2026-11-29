@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/proj/proj.c - the match of a SiftAggV6 query against the projections of a relation and the cost of each source (col/f2/agg/proj/proj.h).
+ * col/f2/agg/proj/proj.c - the match of a Sift Aggregate query against the projections of a relation and the cost of each source (col/f2/agg/proj/proj.h).
  */
 #include "core/host.h"
 

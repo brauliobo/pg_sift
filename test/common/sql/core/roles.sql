@@ -46,7 +46,7 @@ BEGIN
 			ELSIF stmt ~* '^explain\M' THEN
 				nodes := '{}';
 				FOR plan IN EXECUTE stmt LOOP
-					m := regexp_match(plan, '(Custom Scan \(\w+\)|Index (?:Only )?Scan using \w+|Bitmap Index Scan on \w+|Seq Scan on \w+)');
+					m := regexp_match(plan, '(Custom Scan \(Sift [^)]+\)|Index (?:Only )?Scan using \w+|Bitmap Index Scan on \w+|Seq Scan on \w+)');
 					IF m IS NOT NULL THEN nodes := nodes || m[1]; END IF;
 				END LOOP;
 				SELECT 'ok: plan ' || coalesce(string_agg(DISTINCT x, ', ' ORDER BY x), '(none)') INTO result FROM unnest(nodes) x;

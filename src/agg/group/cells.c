@@ -1,5 +1,5 @@
 /*
- * agg/group/cells.c - pre-aggregated cells folded into the groups of SiftAggV6 (agg/group/int.h): a cell stands for the rows of one group of a granule, its key one row of the key
+ * agg/group/cells.c - pre-aggregated cells folded into the groups of Sift Aggregate (agg/group/int.h): a cell stands for the rows of one group of a granule, its key one row of the key
  * vectors and its partial states the states the rows would have made, which combine into the group's exactly as two partial states of a parallel run do. The cells go to the sets of
  * keys as the rows of a batch do, and the distinct values a cell holds go through the same sets the rows of a batch do.
  */

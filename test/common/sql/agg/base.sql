@@ -16,7 +16,7 @@ DECLARE j jsonb;
 BEGIN
 	PERFORM set_config(s, 'false', true) FROM unnest(ARRAY['enable_seqscan', 'enable_indexscan', 'enable_bitmapscan', 'enable_indexonlyscan']) s;
 	EXECUTE 'EXPLAIN (FORMAT JSON) ' || q INTO j;
-	RETURN EXISTS (SELECT FROM jsonb_path_query(j, 'lax $.**."Custom Plan Provider"') p WHERE p #>> '{}' ~ '^Sift(Agg| Aggregate\M| Ordered Scan$| Join Filter$)');
+	RETURN EXISTS (SELECT FROM jsonb_path_query(j, 'lax $.**."Custom Plan Provider"') p WHERE p #>> '{}' ~ '^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$');
 END $$;
 CREATE OR REPLACE FUNCTION runq(q text, agg bool) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE r text;
@@ -31,6 +31,6 @@ DECLARE j jsonb;
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	EXECUTE 'EXPLAIN (FORMAT JSON) ' || q INTO j;
-	RETURN EXISTS (SELECT FROM jsonb_path_query(j, 'lax $.**."Custom Plan Provider"') p WHERE p #>> '{}' ~ '^Sift(Agg| Aggregate\M| Ordered Scan$| Join Filter$)');
+	RETURN EXISTS (SELECT FROM jsonb_path_query(j, 'lax $.**."Custom Plan Provider"') p WHERE p #>> '{}' ~ '^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$');
 END $$;
 \set ECHO all

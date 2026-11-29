@@ -26,7 +26,7 @@ DECLARE l text; scanned int := 0; pruned int := 0; pre int := 0;
 BEGIN
 	plan := 'normal';
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAgg%' THEN plan := 'SiftAgg'; END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN plan := 'SiftAgg'; END IF;
 		IF l ~ 'Granules: scanned=' THEN
 			scanned := substring(l from 'scanned=(\d+)');
 			pruned := substring(l from 'pruned_zone=(\d+)');

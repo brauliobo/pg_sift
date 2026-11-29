@@ -1,4 +1,4 @@
--- The scans of PostgreSQL are off, as in the plan-choice gate, so that the node plans where it can. A dimension of a join of Custom Scan (SiftAggV6) that the fact table's filter says the keys of (fact.k IN (...)) is read through its own index, one probe a key, and not whole.
+-- The scans of PostgreSQL are off, as in the plan-choice gate, so that the node plans where it can. A dimension of a join of Custom Scan (Sift Aggregate) that the fact table's filter says the keys of (fact.k IN (...)) is read through its own index, one probe a key, and not whole.
 -- Inner, left, semi and anti joins: the rows must be those of sift.enable_agg = off, with NULL keys on both sides, keys the dimension does not have, a NULL in the list, a list that
 -- leaves no fact row, keys that match many dimension rows, a dimension changed by the transaction, and a list of most of the keys, which the node does not probe.
 CREATE EXTENSION pg_sift;
@@ -31,8 +31,8 @@ BEGIN
 	engine := 'normal';
 	probed := false;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAggV6)%' THEN engine := 'SiftAggV6'; END IF;
-		IF l LIKE '%SiftAggV6Push%' THEN engine := 'push'; END IF;
+		IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN engine := 'Sift Aggregate'; END IF;
+		IF l LIKE '%Sift Join Key Aggregate%' THEN engine := 'push'; END IF;
 		IF l ~ '(Index|Recheck) Cond: .*k = ANY' THEN probed := true; END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT x::text AS r FROM (%s) x', q);

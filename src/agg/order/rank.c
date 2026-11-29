@@ -1,5 +1,5 @@
 /*
- * agg/order/rank.c - SiftSort: a Sort of many rows whose keys have few distinct values, sorted by the ranks of the values
+ * agg/order/rank.c - Sift Sort: a Sort of many rows whose keys have few distinct values, sorted by the ranks of the values
  *
  * The tail of an analytics statement (a window over the groups of two scans, an ORDER BY of a join of them) sorts tens of thousands of rows by keys that are a handful of
  * distinct values each: the text of a category, the id of an entity, a month, a flag. The Sort of PostgreSQL calls the comparator of every key for every compare, n log n times.
@@ -645,7 +645,7 @@ rank_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 }
 
 static const CustomExecMethods rank_exec_methods = {
-	.CustomName = "SiftSort",
+	.CustomName = "Sift Sort",
 	.BeginCustomScan = rank_begin,
 	.ExecCustomScan = rank_exec,
 	.EndCustomScan = rank_end,
@@ -666,4 +666,4 @@ rank_create_state(CustomScan *cscan)
 	return (Node *) ex;
 }
 
-const CustomScanMethods sift_agg_rank_plan_methods = {"SiftSort", rank_create_state};
+const CustomScanMethods sift_agg_rank_plan_methods = {"Sift Sort", rank_create_state};

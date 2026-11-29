@@ -23,7 +23,7 @@ CREATE FUNCTION plan_of(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; scan bool := false; keys bool := false; joins bool := false; semi bool := false;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		scan := scan OR l ~ 'Custom Scan \(SiftAggV6\)';
+		scan := scan OR l ~ 'Custom Scan \(Sift Aggregate\)';
 		keys := keys OR l ~ 'Group Keys:';
 		joins := joins OR l ~ 'Lookup Joins:';
 		semi := semi OR l ~ 'Semi Join';

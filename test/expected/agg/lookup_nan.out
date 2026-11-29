@@ -76,39 +76,39 @@ INSERT INTO cases (q) VALUES
 CREATE FUNCTION report(fact text, dim text) RETURNS TABLE (n int, same boolean, engine text) LANGUAGE sql AS
 $$ SELECT c.n, answer(fact, dim, c.q) = answer('ln_h', 'ln_d', c.q), engine(format(c.q, fact, dim)) FROM cases c ORDER BY c.n $$;
 SELECT 'index, heap dimension' AS plan, * FROM report('ln_i', 'ln_d');
-         plan          | n  | same |  engine   
------------------------+----+------+-----------
- index, heap dimension |  1 | t    | SiftAggV6
- index, heap dimension |  2 | t    | SiftAggV6
- index, heap dimension |  3 | t    | SiftAggV6
- index, heap dimension |  4 | t    | SiftAggV6
- index, heap dimension |  5 | t    | SiftAggV6
- index, heap dimension |  6 | t    | SiftAggV6
- index, heap dimension |  7 | t    | SiftAggV6
- index, heap dimension |  8 | t    | SiftAggV6
- index, heap dimension |  9 | t    | SiftAggV6
- index, heap dimension | 10 | t    | SiftAggV6
- index, heap dimension | 11 | t    | SiftAggV6
- index, heap dimension | 12 | t    | SiftAggV6
- index, heap dimension | 13 | t    | SiftAggV6
+         plan          | n  | same |     engine     
+-----------------------+----+------+----------------
+ index, heap dimension |  1 | t    | Sift Aggregate
+ index, heap dimension |  2 | t    | Sift Aggregate
+ index, heap dimension |  3 | t    | Sift Aggregate
+ index, heap dimension |  4 | t    | Sift Aggregate
+ index, heap dimension |  5 | t    | Sift Aggregate
+ index, heap dimension |  6 | t    | Sift Aggregate
+ index, heap dimension |  7 | t    | Sift Aggregate
+ index, heap dimension |  8 | t    | Sift Aggregate
+ index, heap dimension |  9 | t    | Sift Aggregate
+ index, heap dimension | 10 | t    | Sift Aggregate
+ index, heap dimension | 11 | t    | Sift Aggregate
+ index, heap dimension | 12 | t    | Sift Aggregate
+ index, heap dimension | 13 | t    | Sift Aggregate
 (13 rows)
 
 SELECT 'index, table dimension' AS plan, * FROM report('ln_i', 'ln_dt');
-          plan          | n  | same |  engine   
-------------------------+----+------+-----------
- index, table dimension |  1 | t    | SiftAggV6
- index, table dimension |  2 | t    | SiftAggV6
- index, table dimension |  3 | t    | SiftAggV6
- index, table dimension |  4 | t    | SiftAggV6
- index, table dimension |  5 | t    | SiftAggV6
- index, table dimension |  6 | t    | SiftAggV6
- index, table dimension |  7 | t    | SiftAggV6
- index, table dimension |  8 | t    | SiftAggV6
- index, table dimension |  9 | t    | SiftAggV6
- index, table dimension | 10 | t    | SiftAggV6
- index, table dimension | 11 | t    | SiftAggV6
- index, table dimension | 12 | t    | SiftAggV6
- index, table dimension | 13 | t    | SiftAggV6
+          plan          | n  | same |     engine     
+------------------------+----+------+----------------
+ index, table dimension |  1 | t    | Sift Aggregate
+ index, table dimension |  2 | t    | Sift Aggregate
+ index, table dimension |  3 | t    | Sift Aggregate
+ index, table dimension |  4 | t    | Sift Aggregate
+ index, table dimension |  5 | t    | Sift Aggregate
+ index, table dimension |  6 | t    | Sift Aggregate
+ index, table dimension |  7 | t    | Sift Aggregate
+ index, table dimension |  8 | t    | Sift Aggregate
+ index, table dimension |  9 | t    | Sift Aggregate
+ index, table dimension | 10 | t    | Sift Aggregate
+ index, table dimension | 11 | t    | Sift Aggregate
+ index, table dimension | 12 | t    | Sift Aggregate
+ index, table dimension | 13 | t    | Sift Aggregate
 (13 rows)
 
 SELECT 'table, table dimension' AS plan, n, same FROM report('ln_t', 'ln_dt');
@@ -136,39 +136,39 @@ SET parallel_tuple_cost = 0;
 SET min_parallel_table_scan_size = 0;
 SET min_parallel_index_scan_size = 0;
 SELECT 'index, heap dimension, 4 workers' AS plan, * FROM report('ln_i', 'ln_d');
-               plan               | n  | same |  engine   
-----------------------------------+----+------+-----------
- index, heap dimension, 4 workers |  1 | t    | SiftAggV6
- index, heap dimension, 4 workers |  2 | t    | SiftAggV6
- index, heap dimension, 4 workers |  3 | t    | SiftAggV6
- index, heap dimension, 4 workers |  4 | t    | SiftAggV6
- index, heap dimension, 4 workers |  5 | t    | SiftAggV6
- index, heap dimension, 4 workers |  6 | t    | SiftAggV6
- index, heap dimension, 4 workers |  7 | t    | SiftAggV6
- index, heap dimension, 4 workers |  8 | t    | SiftAggV6
- index, heap dimension, 4 workers |  9 | t    | SiftAggV6
- index, heap dimension, 4 workers | 10 | t    | SiftAggV6
- index, heap dimension, 4 workers | 11 | t    | SiftAggV6
- index, heap dimension, 4 workers | 12 | t    | SiftAggV6
- index, heap dimension, 4 workers | 13 | t    | SiftAggV6
+               plan               | n  | same |     engine     
+----------------------------------+----+------+----------------
+ index, heap dimension, 4 workers |  1 | t    | Sift Aggregate
+ index, heap dimension, 4 workers |  2 | t    | Sift Aggregate
+ index, heap dimension, 4 workers |  3 | t    | Sift Aggregate
+ index, heap dimension, 4 workers |  4 | t    | Sift Aggregate
+ index, heap dimension, 4 workers |  5 | t    | Sift Aggregate
+ index, heap dimension, 4 workers |  6 | t    | Sift Aggregate
+ index, heap dimension, 4 workers |  7 | t    | Sift Aggregate
+ index, heap dimension, 4 workers |  8 | t    | Sift Aggregate
+ index, heap dimension, 4 workers |  9 | t    | Sift Aggregate
+ index, heap dimension, 4 workers | 10 | t    | Sift Aggregate
+ index, heap dimension, 4 workers | 11 | t    | Sift Aggregate
+ index, heap dimension, 4 workers | 12 | t    | Sift Aggregate
+ index, heap dimension, 4 workers | 13 | t    | Sift Aggregate
 (13 rows)
 
 SELECT 'index, table dimension, 4 workers' AS plan, * FROM report('ln_i', 'ln_dt');
-               plan                | n  | same |  engine   
------------------------------------+----+------+-----------
- index, table dimension, 4 workers |  1 | t    | SiftAggV6
- index, table dimension, 4 workers |  2 | t    | SiftAggV6
- index, table dimension, 4 workers |  3 | t    | SiftAggV6
- index, table dimension, 4 workers |  4 | t    | SiftAggV6
- index, table dimension, 4 workers |  5 | t    | SiftAggV6
- index, table dimension, 4 workers |  6 | t    | SiftAggV6
- index, table dimension, 4 workers |  7 | t    | SiftAggV6
- index, table dimension, 4 workers |  8 | t    | SiftAggV6
- index, table dimension, 4 workers |  9 | t    | SiftAggV6
- index, table dimension, 4 workers | 10 | t    | SiftAggV6
- index, table dimension, 4 workers | 11 | t    | SiftAggV6
- index, table dimension, 4 workers | 12 | t    | SiftAggV6
- index, table dimension, 4 workers | 13 | t    | SiftAggV6
+               plan                | n  | same |     engine     
+-----------------------------------+----+------+----------------
+ index, table dimension, 4 workers |  1 | t    | Sift Aggregate
+ index, table dimension, 4 workers |  2 | t    | Sift Aggregate
+ index, table dimension, 4 workers |  3 | t    | Sift Aggregate
+ index, table dimension, 4 workers |  4 | t    | Sift Aggregate
+ index, table dimension, 4 workers |  5 | t    | Sift Aggregate
+ index, table dimension, 4 workers |  6 | t    | Sift Aggregate
+ index, table dimension, 4 workers |  7 | t    | Sift Aggregate
+ index, table dimension, 4 workers |  8 | t    | Sift Aggregate
+ index, table dimension, 4 workers |  9 | t    | Sift Aggregate
+ index, table dimension, 4 workers | 10 | t    | Sift Aggregate
+ index, table dimension, 4 workers | 11 | t    | Sift Aggregate
+ index, table dimension, 4 workers | 12 | t    | Sift Aggregate
+ index, table dimension, 4 workers | 13 | t    | Sift Aggregate
 (13 rows)
 
 SELECT 'table, table dimension, 4 workers' AS plan, n, same FROM report('ln_t', 'ln_dt');

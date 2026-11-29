@@ -14,7 +14,7 @@ CREATE FUNCTION sf_same(filtered text, ref text, OUT n int, OUT same boolean, OU
 BEGIN
 	n := jsonb_array_length(sf_rows(filtered));
 	same := sf_rows(filtered) = sf_rows(ref);
-	scan := sf_plan(filtered) ~ 'SiftScan';
+	scan := sf_plan(filtered) ~ 'Sift BM25 Search';
 END $$;
 
 -- the same for a prepared statement and its reference (EXECUTE is no subquery): the rows, and whether the plan has the scan
@@ -25,7 +25,7 @@ BEGIN
 	SELECT count(*), (SELECT jsonb_agg(to_jsonb(a)) FROM sf_a a) IS NOT DISTINCT FROM (SELECT jsonb_agg(to_jsonb(b)) FROM sf_b b)
 	INTO n, same FROM sf_a;
 	DROP TABLE sf_a, sf_b;
-	scan := sf_plan('EXECUTE ' || filtered) ~ 'SiftScan';
+	scan := sf_plan('EXECUTE ' || filtered) ~ 'Sift BM25 Search';
 END $$;
 
 CREATE TABLE r (id int PRIMARY KEY, body text, other text, grp int);
@@ -145,7 +145,7 @@ SELECT * FROM sf_same('SELECT id FROM r WHERE body @@> ''quick OR dog'' AND id %
 	'SELECT id FROM (SELECT id, sift.score(ctid) AS s FROM r WHERE body @@> ''quick OR dog'' AND id % 5 = 0 AND grp <> 2 OFFSET 0) q WHERE s > 0.95 ORDER BY 1');
 SELECT count(*) AS n, round(avg(id), 2) AS avg_id FROM r WHERE body @@> 'quick OR dog' AND sift.score(ctid) > 0.95;
 SELECT count(*) AS n, round(avg(id), 2) AS avg_id FROM (SELECT id, sift.score(ctid) AS s FROM r WHERE body @@> 'quick OR dog' OFFSET 0) q WHERE s > 0.95;
-SELECT sf_plan('SELECT count(*) FROM r WHERE body @@> ''quick OR dog'' AND sift.score(ctid) > 0.95') ~ 'SiftScan' AS count_scan;
+SELECT sf_plan('SELECT count(*) FROM r WHERE body @@> ''quick OR dog'' AND sift.score(ctid) > 0.95') ~ 'Sift BM25 Search' AS count_scan;
 SELECT grp, count(*) FROM r WHERE body @@> 'quick OR dog' AND sift.score(ctid) < 0.95 GROUP BY grp ORDER BY grp;
 SELECT grp, count(*) FROM (SELECT grp, sift.score(ctid) AS s FROM r WHERE body @@> 'quick OR dog' OFFSET 0) q WHERE s < 0.95 GROUP BY grp ORDER BY grp;
 CREATE TABLE jg (grp int PRIMARY KEY, label text);
@@ -229,7 +229,7 @@ SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
 SET min_parallel_index_scan_size = 0;
 SET max_parallel_workers_per_gather = 2;
-SELECT sf_plan('SELECT id FROM pr WHERE body @@> ''w3 OR x2'' AND sift.score(ctid) > 2 ORDER BY sift.score(ctid) DESC, id LIMIT 50') ~ 'Parallel Custom Scan \(SiftScan\)' AS parallel_from_below;
+SELECT sf_plan('SELECT id FROM pr WHERE body @@> ''w3 OR x2'' AND sift.score(ctid) > 2 ORDER BY sift.score(ctid) DESC, id LIMIT 50') ~ 'Parallel Custom Scan \(Sift BM25 Search\)' AS parallel_from_below;
 SELECT sf_plan('SELECT id FROM pr WHERE body @@> ''w3 OR x2'' AND sift.score(ctid) < 2 ORDER BY sift.score(ctid) DESC, id LIMIT 50') !~ 'Parallel' AS serial_from_above;
 SELECT * FROM sf_same('SELECT id, sift.score(ctid) AS s FROM pr WHERE body @@> ''w3 OR x2'' AND sift.score(ctid) > 2 ORDER BY sift.score(ctid) DESC, id LIMIT 50',
 	'SELECT id, s FROM (SELECT id, sift.score(ctid) AS s FROM pr WHERE body @@> ''w3 OR x2'' OFFSET 0) q WHERE s > 2 ORDER BY s DESC, id LIMIT 50');

@@ -13,7 +13,7 @@ DECLARE r text = '';
 	l text;
 BEGIN
 	FOR l IN EXECUTE format('EXPLAIN (COSTS OFF) %s', replace(q, '%win', 'd >= ''2024-03-10'' AND d < ''2024-04-10''')) LOOP r = r || l || E'\n'; END LOOP;
-	RETURN CASE WHEN r ~ 'SiftAgg' THEN 'SiftAgg' WHEN r ~ 'Bitmap Heap Scan' THEN 'bitmap scan' WHEN r ~ 'Index Scan' THEN 'index scan' ELSE 'other' END;
+	RETURN CASE WHEN r ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'SiftAgg' WHEN r ~ 'Bitmap Heap Scan' THEN 'bitmap scan' WHEN r ~ 'Index Scan' THEN 'index scan' ELSE 'other' END;
 END $$;
 SELECT pw_plan('SELECT count(*) FROM pw WHERE %win') AS count_of_the_dates,
        pw_plan('SELECT avg(score) FROM pw WHERE %win') AS avg_of_another_column,

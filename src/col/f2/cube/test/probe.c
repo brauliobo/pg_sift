@@ -1,5 +1,5 @@
 /*
- * col/f2/cube/test/probe.c - the scenario of sift._test_scope_v6 (col/f2/cube/test/core.c) for a pair map that asks its source for the keys of a member: it answers as the map that holds the pairs.
+ * col/f2/cube/test/probe.c - the scenario of sift._test_scope_summary (col/f2/cube/test/core.c) for a pair map that asks its source for the keys of a member: it answers as the map that holds the pairs.
  */
 /* check-memory: allow-allocs the arrays follow the pairs of a synthetic relation of a few thousand rows that a test builds */
 #include "postgres.h"

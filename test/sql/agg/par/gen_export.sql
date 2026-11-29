@@ -1,4 +1,4 @@
--- A participant of the parallel SiftAggV6 counts the states of its generic aggregates (min of a text) in what it holds: past its share of work_mem it hands its groups to the partitions
+-- A participant of the parallel Sift Aggregate counts the states of its generic aggregates (min of a text) in what it holds: past its share of work_mem it hands its groups to the partitions
 -- after a batch, not once at the end of its scan, and the answer is still the heap's.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;

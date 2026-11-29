@@ -1,4 +1,4 @@
-# A partitioned table is one source of Custom Scan (SiftAggV6), each partition read through its own index. A partition attached (it gets the table's index), detached (also
+# A partitioned table is one source of Custom Scan (Sift Aggregate), each partition read through its own index. A partition attached (it gets the table's index), detached (also
 # concurrently) or rows moved between partitions while a scan runs, in a snapshot older than the change or not, give the rows of the normal plan, and a prepared
 # statement made before a partition changed is planned again with the partitions it has now.
 # requires: build col
@@ -42,7 +42,7 @@ setup
 		differences bigint;
 	BEGIN
 		FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || stmt LOOP
-			IF l LIKE '%Custom Scan (SiftAggV6)%' THEN nodes := nodes + 1; END IF;
+			IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN nodes := nodes + 1; END IF;
 			IF l ~ 'Partitions: \d+' THEN listed := substring(l from 'Partitions: (\d+)')::int; END IF;
 		END LOOP;
 		EXECUTE 'CREATE TEMP TABLE iso_pp_on AS ' || stmt;

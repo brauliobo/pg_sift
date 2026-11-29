@@ -1,4 +1,4 @@
--- An equi-join of two columns of one family and two types (float8 = float4, int4 = int8) in SiftAggV6Join reads the key of each side as the type of that side: the rows are those of the
+-- An equi-join of two columns of one family and two types (float8 = float4, int4 = int8) in Sift Hash Join reads the key of each side as the type of that side: the rows are those of the
 -- normal plan, with the float4 side promoted to float8 and the int4 side to int8 as PostgreSQL compares them, whichever side is built.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
@@ -21,7 +21,7 @@ DECLARE l text;
 BEGIN
 	node := false;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		node := node OR l LIKE '%SiftAggV6Join%';
+		node := node OR l LIKE '%Sift Hash Join%';
 	END LOOP;
 	EXECUTE 'CREATE TEMP TABLE r_on AS ' || q;
 	SET LOCAL sift.enable_agg = off;

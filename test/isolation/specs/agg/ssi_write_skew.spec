@@ -1,4 +1,4 @@
-# SERIALIZABLE write skew through SiftAggV6 over the sift_col index of a heap table: s2 reads kb and writes ka (an insert or an update), s1, whose snapshot is older, reads ka
+# SERIALIZABLE write skew through Sift Aggregate over the sift_col index of a heap table: s2 reads kb and writes ka (an insert or an update), s1, whose snapshot is older, reads ka
 # by max, percentile_disc or sift.approx_percentile (its exact query) and then inserts into kb. Each read misses the other's write, so the second to commit fails with 40001. The
 # inserted row reaches the index only when s2 flushes its stage, at commit: that flush finds the SIREAD lock the aggregate scan left on the index.
 # requires: col
@@ -16,7 +16,7 @@ setup
 		FOREACH q IN ARRAY ARRAY['SELECT max(v) FROM ka', 'SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY v) FROM ka'] LOOP
 			found := false;
 			FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-				found := found OR l LIKE '%Custom Scan (SiftAggV6)%';
+				found := found OR l LIKE '%Custom Scan (Sift Aggregate)%';
 			END LOOP;
 			IF NOT found THEN RETURN false; END IF;
 		END LOOP;

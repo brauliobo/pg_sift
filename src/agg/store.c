@@ -1,5 +1,5 @@
 /*
- * agg/store.c - what the operators of SiftAggV6 ask of the format of a relation: the SiftStoreOps the registry finds (core/store/ops.h). An optional capability a format leaves out
+ * agg/store.c - what the operators of Sift Aggregate ask of the format of a relation: the SiftStoreOps the registry finds (core/store/ops.h). An optional capability a format leaves out
  * (NULL) answers as no order, no statistics and no leaf, and the operator that needs it is not planned.
  */
 #include "postgres.h"

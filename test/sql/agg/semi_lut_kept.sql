@@ -1,4 +1,4 @@
--- A semi, anti or inner join by an integer key is a lookup of SiftAggV6 that loads the rows of the joined table its condition keeps. Each statement runs twice in a
+-- A semi, anti or inner join by an integer key is a lookup of Sift Aggregate that loads the rows of the joined table its condition keeps. Each statement runs twice in a
 -- row, after the rows of the table change, and with a key that repeats in the table (an inner join repeats a tuple, a semi join does not): the rows must be those
 -- of the normal plan, and the lookup loads the rows of the table the statement sees.
 CREATE EXTENSION pg_sift;
@@ -21,7 +21,7 @@ DECLARE l text; node text := 'normal'; loaded text := '0';
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \((SiftAgg\w*)\)' THEN node := substring(l from 'Custom Scan \((SiftAgg\w*)\)'); END IF;
+		IF l ~ 'Custom Scan \((Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary))\)' THEN node := substring(l from 'Custom Scan \((Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary))\)'); END IF;
 		IF l ~ '(\d+) rows loaded' THEN loaded := substring(l from '(\d+) rows loaded'); END IF;
 	END LOOP;
 	RETURN format('%s, %s rows loaded', node, loaded);

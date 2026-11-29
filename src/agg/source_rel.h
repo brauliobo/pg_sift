@@ -1,5 +1,5 @@
 /*
- * agg/source_rel.h - the relations an operator of SiftAggV6 may scan for a base relation of the query: the relation itself when a store format owns it as a sift_table, and each sift_col index
+ * agg/source_rel.h - the relations an operator of Sift Aggregate may scan for a base relation of the query: the relation itself when a store format owns it as a sift_table, and each sift_col index
  * a format owns on it (a sift_table has no sift_col index, so a base relation has one kind of source). The planner asks what the sources are; the executor opens one by its oid and kind.
  */
 #ifndef SIFT_AGG_V6_SOURCE_REL_H

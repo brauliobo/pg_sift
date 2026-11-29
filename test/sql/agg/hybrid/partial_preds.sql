@@ -1,4 +1,4 @@
--- SiftHybridScan and SiftHybridAgg with partial indexes: a text index whose predicate the query does not imply holds only some of the rows and is not the match of the scan, and the
+-- Sift Hybrid Scan and Sift Hybrid Aggregate with partial indexes: a text index whose predicate the query does not imply holds only some of the rows and is not the match of the scan, and the
 -- quals of the OR form keep a conjunct the predicate of the store implies, since the matches of the text index the store does not hold are read past it. Every result is compared with the
 -- same query that the hybrid node refuses (a volatile qual is added), and the node is read from EXPLAIN.
 SET client_min_messages = warning;
@@ -25,7 +25,7 @@ CREATE FUNCTION pp_node(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; n text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftHybrid' THEN n := substring(l from 'Custom Scan \((SiftHybrid[A-Za-z]+)\)'); END IF;
+		IF l ~ 'Custom Scan \(Sift Hybrid ' THEN n := substring(l from 'Custom Scan \((Sift Hybrid (?:Scan|Aggregate))\)'); END IF;
 	END LOOP;
 	RETURN n;
 END $$;

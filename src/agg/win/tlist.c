@@ -1,5 +1,5 @@
 /*
- * agg/win/tlist.c - the scan tlist of a finished SiftAggV6Window plan, made so that EXPLAIN can print it.
+ * agg/win/tlist.c - the scan tlist of a finished Sift Window plan, made so that EXPLAIN can print it.
  *
  * PostgreSQL 18 prints a WindowFunc only under the WindowAgg node of its winref, and raises "could not find window clause" anywhere else. The planner
  * must see the WindowFunc nodes in the scan tlist (set_customscan_references matches the plan tlist to it by equal()), so the finished plan swaps each one

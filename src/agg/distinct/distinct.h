@@ -1,5 +1,5 @@
 /*
- * agg/distinct/distinct.h - exact COUNT(DISTINCT) of any width in SiftAggV6 (EXT-23): text, varchar, bytea, uuid, numeric and tuples of columns, in one hash set of exact key bytes, with no 64-bit cap and
+ * agg/distinct/distinct.h - exact COUNT(DISTINCT) of any width in Sift Aggregate (EXT-23): text, varchar, bytea, uuid, numeric and tuples of columns, in one hash set of exact key bytes, with no 64-bit cap and
  * no hash standing for a value (two keys are equal only when their bytes are).
  *
  * A key is the bytes of the value, or of the columns of a COUNT(DISTINCT (a, b, ..)) row encoded by SiftDistinctKey so that two rows give the same bytes only when every column is equal (a NULL equals

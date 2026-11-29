@@ -1,5 +1,5 @@
 /*
- * agg/join/semi.c - the distinct right side of a semi join as a group-by of SiftAggV6. PostgreSQL may plan a semi join as the inner join of the distinct join keys of its right side
+ * agg/join/semi.c - the distinct right side of a semi join as a group-by of Sift Aggregate. PostgreSQL may plan a semi join as the inner join of the distinct join keys of its right side
  * (JOIN_UNIQUE_INNER and JOIN_UNIQUE_OUTER); it makes them distinct inside join planning, where the grouping hook never runs, so the join hook plans that group-by over the index of the relation
  * and offers PostgreSQL's own hash join of it to the other side, both ways round.
  */

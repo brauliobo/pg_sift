@@ -1,5 +1,5 @@
 /*
- * col/f2/cube/test/prod.c - the scenarios of sift._test_scope_v6 (col/f2/cube/test/core.c) for the shapes of a real workload: a scope clustered by
+ * col/f2/cube/test/prod.c - the scenarios of sift._test_scope_summary (col/f2/cube/test/core.c) for the shapes of a real workload: a scope clustered by
  * the primary (smallest) key of its members with a few members of several keys, the route that finds the rows of one entity, the shapes
  * of the primary key and of the route. Each is compared with a brute force over the rows, for several seeds (col/f2/cube/test/rings.c has the rings and the union).
  */

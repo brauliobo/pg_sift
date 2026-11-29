@@ -15,10 +15,10 @@ CREATE FUNCTION plan(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$ DECLARE l
 -- (enable_sort is off: the merge is there whether or not the sort of so few groups is cheaper)
 -- two arms, the second with a column the first has as a constant
 SELECT l FROM plan($q$SELECT * FROM (SELECT g, h, count(*) AS n FROM ua GROUP BY g, h UNION ALL SELECT g, NULL::int, count(*) FROM ua GROUP BY g) u ORDER BY g, h$q$) l
-WHERE l ~ '(Sort|Merge Append|SiftAgg)';
+WHERE l ~ '(Sort|Merge Append|Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\))';
 -- the window of the statement: the previous value of a group
 SELECT l FROM plan($q$SELECT u.*, lag(n) OVER (PARTITION BY g ORDER BY h) AS prev FROM (SELECT g, h, count(*) AS n FROM ua GROUP BY g, h UNION ALL SELECT g, NULL::int, count(*) FROM ua GROUP BY g) u$q$) l
-WHERE l ~ '(Sort|Merge Append|SiftAgg|WindowAgg)';
+WHERE l ~ '(Sort|Merge Append|Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)|WindowAgg)';
 
 -- the rows are the normal plan's
 CREATE TABLE ua_scan AS SELECT * FROM (SELECT g, h, count(*) AS n FROM ua GROUP BY g, h UNION ALL SELECT g, NULL::int, count(*) FROM ua GROUP BY g) u ORDER BY g, h;

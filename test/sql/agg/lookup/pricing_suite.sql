@@ -168,7 +168,7 @@ BEGIN
 	SET LOCAL sift.backend_cache_kb = 0;
 	SET LOCAL sift.shared_cache_kb = 0;
 	pushed := false;
-	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP pushed := pushed OR l LIKE '%Custom Scan (SiftAgg%'; END LOOP;
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP pushed := pushed OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)'; END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_scan ON COMMIT DROP AS %s', q);
 	RESET sift.backend_cache_kb;
 	RESET sift.shared_cache_kb;
@@ -254,7 +254,7 @@ RESET client_min_messages;
 CREATE SCHEMA s5;
 GRANT USAGE ON SCHEMA s5 TO PUBLIC;
 SET search_path = s5, public;
--- A joined table no journal vouches for is read by every statement: the Dimension Cache of SiftAggV6 keeps only a journaled parent (docs/ARCHITECTURE.md).
+-- A joined table no journal vouches for is read by every statement: the Dimension Cache of Sift Aggregate keeps only a journaled parent (docs/ARCHITECTURE.md).
 -- Every statement is run with the cache, with sift.backend_cache_kb = 0 and with sift.enable_agg = off: the rows must be the same, whatever happened to the
 -- table in between.
 SET default_statistics_target = 10000;

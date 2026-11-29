@@ -73,7 +73,7 @@ BEGIN
 	PERFORM set_config('enable_bitmapscan', indexes::text, true);
 	via_index := false;
 	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		via_index := via_index OR line ~ 'SiftAgg|Index';
+		via_index := via_index OR line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)|Index';
 	END LOOP;
 	PERFORM sift._test_col_segments_opened(true);
 	EXECUTE 'SELECT coalesce(string_agg(r::text, '';'' ORDER BY r::text), '''') FROM (' || q || ') r' INTO rows;

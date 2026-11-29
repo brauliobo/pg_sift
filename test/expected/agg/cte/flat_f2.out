@@ -1,4 +1,4 @@
--- Over a sift_col index of Format 2.0 the CTE inlining and the flat rewrites of the planner hook engage as they do over Format 1, and SiftAggV6 plans the rewritten statement: a CTE read once is
+-- Over a sift_col index of Format 2.0 the CTE inlining and the flat rewrites of the planner hook engage as they do over Format 1, and Sift Aggregate plans the rewritten statement: a CTE read once is
 -- inlined into its one scan, a CTE read twice stays shared over the scan, and a correlated scalar sub-select becomes a join of scans, without a SubPlan.
 \set VERBOSITY terse
 SET client_min_messages = warning;
@@ -13,7 +13,7 @@ CREATE FUNCTION plan_shape(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; p text := '';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP p := p || l || E'\n'; END LOOP;
-	RETURN concat_ws(' ', CASE WHEN p ~ 'SiftAggV6' THEN 'v6' END, CASE WHEN p ~ 'CTE Scan' THEN 'cte-scan' END, CASE WHEN p ~ 'SubPlan' THEN 'subplan' END, CASE WHEN p ~ 'Seq Scan' THEN 'seqscan' END);
+	RETURN concat_ws(' ', CASE WHEN p ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'v6' END, CASE WHEN p ~ 'CTE Scan' THEN 'cte-scan' END, CASE WHEN p ~ 'SubPlan' THEN 'subplan' END, CASE WHEN p ~ 'Seq Scan' THEN 'seqscan' END);
 END $$;
 SELECT q.name, plan_shape(q.sql) AS shape
 FROM (VALUES ('cte_once',  $q$WITH c AS (SELECT source, count(*) n FROM orders GROUP BY 1) SELECT * FROM c WHERE n > 0$q$),

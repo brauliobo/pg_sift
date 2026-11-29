@@ -197,7 +197,7 @@ DROP TABLE rp_a_q, rp_a_s, rp_a_o, rp_a_d, rp_a_dp, rp_a_c, rp_a_cp, rp_a_u;
 -- An ordered scan that stops early reads a few rows of each part instead of its first granule: MIN(k), MAX(k) and ORDER BY k LIMIT n over a sift_col index of format major 2 whose
 -- parts overlap (two parts and the L0 slab) read the rows of a window of each granule, small first and doubling, and the addresses of the rows read only. Every query runs twice, as the planner is made
 -- to run it (an ordered index scan, no Sort) and on the heap (a sequential scan and a Sort), and the rows must be the same, after inserts, deletes, updates, an abort, a vacuum and a transaction's own changes.
--- The same holds for a sort projection (SiftProjSortScan): a part is read a window of its granule at a time, with and without a range of the sort column, with the projection's rows, the slab and the rows changed since.
+-- The same holds for a sort projection (Sift Projection Scan): a part is read a window of its granule at a time, with and without a range of the sort column, with the projection's rows, the slab and the rows changed since.
 SET timezone = 'UTC';
 SET sift.async_maintenance = off;
 
@@ -318,7 +318,7 @@ BEGIN
 	PERFORM set_config('enable_seqscan', 'false', true);
 	PERFORM set_config('enable_bitmapscan', 'false', true);
 	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, BUFFERS OFF, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		IF line ~ 'SiftProjSortScan' THEN node := 'SiftProjSortScan'; END IF;
+		IF line ~ 'Sift Projection Scan' THEN node := 'Sift Projection Scan'; END IF;
 		IF line ~ '^ *Source: ' THEN source := btrim(substr(line, position('Source: ' IN line) + 8)); END IF;
 		IF line ~ '^ *Index Only: true' THEN index_only := true; END IF;
 		IF line ~ '^ *Heap Fetches: ' THEN fetched := substr(line, position('Heap Fetches: ' IN line) + 14)::bigint > 0; END IF;

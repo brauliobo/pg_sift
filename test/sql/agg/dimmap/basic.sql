@@ -1,4 +1,4 @@
--- The Dimension Cache of SiftAggV6 (docs/ARCHITECTURE.md): the table of a joined dimension whose journal vouches for it (ev_col connects to dim) is built by the first
+-- The Dimension Cache of Sift Aggregate (docs/ARCHITECTURE.md): the table of a joined dimension whose journal vouches for it (ev_col connects to dim) is built by the first
 -- statement and shared by the next ones, kept in the backend under sift.backend_cache_kb. A write the statement's snapshot sees (the reader's own, or committed since the
 -- stamp) makes the next statement build it again, and a budget too small for it, or none, keeps nothing. dim2 has no journal: its table is never kept (shapes 6 and 7).
 -- Whatever happens to the tables, the answers are those of the normal plan, the rows of keys the table has no row for (orphans, NULL keys) included.

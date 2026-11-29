@@ -25,72 +25,72 @@ BEGIN
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE format('SELECT coalesce(string_agg(r::text, E''\n''), '''') FROM (%s) r', q) INTO y;
 	SET LOCAL sift.enable_agg = on;
-	node := coalesce((regexp_match(p, 'Custom Scan \((Sift\w+)\)'))[1], 'none');
+	node := coalesce((regexp_match(p, 'Custom Scan \((Sift [^)]+)\)'))[1], 'none');
 	same := x = y;
 	RETURN NEXT;
 END $$;
 -- a text equality and a NULL test, the sort on the date and the id (the plan-choice gate's top_rows_by_ts)
 SELECT * FROM check_q($$SELECT id, ts, amount FROM t WHERE gone IS NULL AND kind = 'cat_b' ORDER BY ts DESC, id DESC LIMIT 20$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+       node        | same 
+-------------------+------
+ Sift Ordered Scan | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT id, ts, amount FROM t WHERE kind = 'cat_b' ORDER BY ts, id LIMIT 20 OFFSET 7$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+       node        | same 
+-------------------+------
+ Sift Ordered Scan | t
 (1 row)
 
 -- a float8 sort is read from the batches
 SELECT * FROM check_q($$SELECT id, amount FROM t WHERE kind = 'cat_b' ORDER BY amount DESC, id LIMIT 10$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+       node        | same 
+-------------------+------
+ Sift Ordered Scan | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT id, amount FROM t WHERE gone IS NULL AND kind = 'cat_c' ORDER BY amount, id DESC LIMIT 15 OFFSET 4$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+       node        | same 
+-------------------+------
+ Sift Ordered Scan | t
 (1 row)
 
 -- a list of texts, a text that no row has, a text with a range of another column
 SELECT * FROM check_q($$SELECT id, amount FROM t WHERE kind = ANY (ARRAY['cat_a', 'cat_c']) ORDER BY amount DESC, id LIMIT 12$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+       node        | same 
+-------------------+------
+ Sift Ordered Scan | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT id, ts FROM t WHERE kind = 'none' ORDER BY ts, id LIMIT 5$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+       node        | same 
+-------------------+------
+ Sift Ordered Scan | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT id, amount FROM t WHERE kind = 'cat_d' AND ts >= date '2024-06-01' AND qty < 5 ORDER BY amount, id LIMIT 9$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+       node        | same 
+-------------------+------
+ Sift Ordered Scan | t
 (1 row)
 
 -- a text that differs, and a column against a column, are quals no scan key says
 SELECT * FROM check_q($$SELECT id, amount FROM t WHERE kind <> 'cat_a' ORDER BY amount DESC, id LIMIT 10$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+       node        | same 
+-------------------+------
+ Sift Ordered Scan | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT id, amount FROM t WHERE kind = 'cat_b' AND amount < qty + 8 ORDER BY amount DESC, id LIMIT 10$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+       node        | same 
+-------------------+------
+ Sift Ordered Scan | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT id, ts FROM t WHERE kind IS NULL ORDER BY ts DESC, id LIMIT 6$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+       node        | same 
+-------------------+------
+ Sift Ordered Scan | t
 (1 row)
 
 -- the rows themselves of the first statement and of one of the batches, against the heap

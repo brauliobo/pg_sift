@@ -1,4 +1,4 @@
--- A semi, anti or inner join by an integer key is a lookup of SiftAggV6 that loads the rows of the joined table its condition keeps. Each statement runs twice in a
+-- A semi, anti or inner join by an integer key is a lookup of Sift Aggregate that loads the rows of the joined table its condition keeps. Each statement runs twice in a
 -- row, after the rows of the table change, and with a key that repeats in the table (an inner join repeats a tuple, a semi join does not): the rows must be those
 -- of the normal plan, and the lookup loads the rows of the table the statement sees.
 CREATE EXTENSION pg_sift;
@@ -19,7 +19,7 @@ DECLARE l text; node text := 'normal'; loaded text := '0';
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \((SiftAgg\w*)\)' THEN node := substring(l from 'Custom Scan \((SiftAgg\w*)\)'); END IF;
+		IF l ~ 'Custom Scan \((Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary))\)' THEN node := substring(l from 'Custom Scan \((Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary))\)'); END IF;
 		IF l ~ '(\d+) rows loaded' THEN loaded := substring(l from '(\d+) rows loaded'); END IF;
 	END LOOP;
 	RETURN format('%s, %s rows loaded', node, loaded);
@@ -37,13 +37,13 @@ BEGIN
 	RETURN QUERY SELECT check_all.which, q.n, q.shape, run(q.sql, true) = run(q.sql, false), run(q.sql, true) = run(q.sql, false), lookup_of(q.sql) FROM q ORDER BY q.n;
 END $$;
 SELECT * FROM check_all('built');
- stage | n |              shape              | round1 | round2 |             lookup              
--------+---+---------------------------------+--------+--------+---------------------------------
- built | 1 | inner, group 1                  | t      | t      | SiftAggV6, 1000 rows loaded
- built | 2 | semi, group 1                   | t      | t      | SiftAggV6Push, 1000 rows loaded
- built | 3 | anti, group 1                   | t      | t      | SiftAggV6, 1000 rows loaded
- built | 4 | inner, group 2 live             | t      | t      | SiftAggV6, 450 rows loaded
- built | 5 | inner, group 1 after the others | t      | t      | SiftAggV6, 1000 rows loaded
+ stage | n |              shape              | round1 | round2 |                  lookup                   
+-------+---+---------------------------------+--------+--------+-------------------------------------------
+ built | 1 | inner, group 1                  | t      | t      | Sift Aggregate, 1000 rows loaded
+ built | 2 | semi, group 1                   | t      | t      | Sift Join Key Aggregate, 1000 rows loaded
+ built | 3 | anti, group 1                   | t      | t      | Sift Aggregate, 1000 rows loaded
+ built | 4 | inner, group 2 live             | t      | t      | Sift Aggregate, 450 rows loaded
+ built | 5 | inner, group 1 after the others | t      | t      | Sift Aggregate, 1000 rows loaded
 (5 rows)
 
 -- rows deleted and added
@@ -52,38 +52,38 @@ INSERT INTO dim_b SELECT 1, 10000 + i, NULL FROM generate_series(1, 50) i;
 UPDATE dim_b SET deleted_at = NULL WHERE group_id = 2 AND dim_a_id < 100;
 VACUUM dim_b;
 SELECT * FROM check_all('changed');
-  stage  | n |              shape              | round1 | round2 |             lookup             
----------+---+---------------------------------+--------+--------+--------------------------------
- changed | 1 | inner, group 1                  | t      | t      | SiftAggV6, 983 rows loaded
- changed | 2 | semi, group 1                   | t      | t      | SiftAggV6Push, 983 rows loaded
- changed | 3 | anti, group 1                   | t      | t      | SiftAggV6, 983 rows loaded
- changed | 4 | inner, group 2 live             | t      | t      | SiftAggV6, 455 rows loaded
- changed | 5 | inner, group 1 after the others | t      | t      | SiftAggV6, 983 rows loaded
+  stage  | n |              shape              | round1 | round2 |                  lookup                  
+---------+---+---------------------------------+--------+--------+------------------------------------------
+ changed | 1 | inner, group 1                  | t      | t      | Sift Aggregate, 983 rows loaded
+ changed | 2 | semi, group 1                   | t      | t      | Sift Join Key Aggregate, 983 rows loaded
+ changed | 3 | anti, group 1                   | t      | t      | Sift Aggregate, 983 rows loaded
+ changed | 4 | inner, group 2 live             | t      | t      | Sift Aggregate, 455 rows loaded
+ changed | 5 | inner, group 1 after the others | t      | t      | Sift Aggregate, 983 rows loaded
 (5 rows)
 
 -- a key that repeats: the inner join repeats a tuple per row of its key, the semi join does not
 INSERT INTO dim_b VALUES (1, 301, NULL), (1, 301, NULL);
 VACUUM dim_b;
 SELECT * FROM check_all('repeated');
-  stage   | n |              shape              | round1 | round2 |             lookup             
-----------+---+---------------------------------+--------+--------+--------------------------------
- repeated | 1 | inner, group 1                  | t      | t      | SiftAggV6, 985 rows loaded
- repeated | 2 | semi, group 1                   | t      | t      | SiftAggV6Push, 985 rows loaded
- repeated | 3 | anti, group 1                   | t      | t      | SiftAggV6, 985 rows loaded
- repeated | 4 | inner, group 2 live             | t      | t      | SiftAggV6, 455 rows loaded
- repeated | 5 | inner, group 1 after the others | t      | t      | SiftAggV6, 985 rows loaded
+  stage   | n |              shape              | round1 | round2 |                  lookup                  
+----------+---+---------------------------------+--------+--------+------------------------------------------
+ repeated | 1 | inner, group 1                  | t      | t      | Sift Aggregate, 985 rows loaded
+ repeated | 2 | semi, group 1                   | t      | t      | Sift Join Key Aggregate, 985 rows loaded
+ repeated | 3 | anti, group 1                   | t      | t      | Sift Aggregate, 985 rows loaded
+ repeated | 4 | inner, group 2 live             | t      | t      | Sift Aggregate, 455 rows loaded
+ repeated | 5 | inner, group 1 after the others | t      | t      | Sift Aggregate, 985 rows loaded
 (5 rows)
 
 DELETE FROM dim_b WHERE group_id = 1 AND dim_a_id = 301;
 VACUUM dim_b;
 SELECT * FROM check_all('unique again');
-    stage     | n |              shape              | round1 | round2 |             lookup             
---------------+---+---------------------------------+--------+--------+--------------------------------
- unique again | 1 | inner, group 1                  | t      | t      | SiftAggV6, 982 rows loaded
- unique again | 2 | semi, group 1                   | t      | t      | SiftAggV6Push, 982 rows loaded
- unique again | 3 | anti, group 1                   | t      | t      | SiftAggV6, 982 rows loaded
- unique again | 4 | inner, group 2 live             | t      | t      | SiftAggV6, 455 rows loaded
- unique again | 5 | inner, group 1 after the others | t      | t      | SiftAggV6, 982 rows loaded
+    stage     | n |              shape              | round1 | round2 |                  lookup                  
+--------------+---+---------------------------------+--------+--------+------------------------------------------
+ unique again | 1 | inner, group 1                  | t      | t      | Sift Aggregate, 982 rows loaded
+ unique again | 2 | semi, group 1                   | t      | t      | Sift Join Key Aggregate, 982 rows loaded
+ unique again | 3 | anti, group 1                   | t      | t      | Sift Aggregate, 982 rows loaded
+ unique again | 4 | inner, group 2 live             | t      | t      | Sift Aggregate, 455 rows loaded
+ unique again | 5 | inner, group 1 after the others | t      | t      | Sift Aggregate, 982 rows loaded
 (5 rows)
 
 DROP FUNCTION check_all(text), run(text, bool), lookup_of(text);

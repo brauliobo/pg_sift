@@ -1,4 +1,4 @@
--- The statements of SiftAggV6 are the foreground the maintenance pacer decides by: one run of the node in 16 of a backend (the first one always) feeds the averages of the pacer with the time
+-- The statements of Sift Aggregate are the foreground the maintenance pacer decides by: one run of the node in 16 of a backend (the first one always) feeds the averages of the pacer with the time
 -- it took, and the others read no clock. A telemetry that is empty has no foreground; after the runs of 32 statements of the node it has one, whatever the node (a sift_table and a
 -- sift_col index).
 CREATE EXTENSION pg_sift_test CASCADE;
@@ -23,7 +23,7 @@ CREATE FUNCTION engine(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text[] := '{}';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan' THEN r := r || substring(l from 'Custom Scan \(([A-Za-z0-9]+)\)'); END IF;
+		IF l ~ 'Custom Scan' THEN r := r || substring(l from 'Custom Scan \((Sift [^)]+)\)'); END IF;
 	END LOOP;
 	RETURN coalesce(nullif(array_to_string(r, ','), ''), 'normal');
 END $$;

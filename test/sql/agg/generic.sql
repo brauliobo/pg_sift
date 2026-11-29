@@ -1,5 +1,5 @@
--- Generic and ordered-set aggregates in SiftAggV6 (src/agg/gen/gen.c): PostgreSQL's own transition, combine and final functions run over the values the scan decodes, with DISTINCT, ORDER BY and WITHIN GROUP
--- inputs sorted by one tuplesort, held to the answer of the heap for the same rows. Each parity check prints t; plan_ok prints t when the statement ran as SiftAggV6 over the index and over the table.
+-- Generic and ordered-set aggregates in Sift Aggregate (src/agg/gen/gen.c): PostgreSQL's own transition, combine and final functions run over the values the scan decodes, with DISTINCT, ORDER BY and WITHIN GROUP
+-- inputs sorted by one tuplesort, held to the answer of the heap for the same rows. Each parity check prints t; plan_ok prints t when the statement ran as Sift Aggregate over the index and over the table.
 -- The statements hold on the release library too, whose indexes have the one format.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
@@ -32,9 +32,9 @@ $$ SELECT sift_helpers.same_rows(replace(q, '@T', 'gc'), replace(q, '@T', 'gh'))
 CREATE FUNCTION plan_ok(q text, with_table boolean DEFAULT true) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE line text; n int := 0;
 BEGIN
-	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'gc') LOOP n := n + (line LIKE '%SiftAggV6%')::int; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'gc') LOOP n := n + (line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)')::int; END LOOP;
 	IF with_table THEN
-		FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'gt') LOOP n := n + (line LIKE '%SiftAggV6%')::int; END LOOP;
+		FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'gt') LOOP n := n + (line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)')::int; END LOOP;
 	END IF;
 	RETURN n = 1 + with_table::int;
 END $$;
@@ -86,7 +86,7 @@ BEGIN
 	PERFORM set_config('parallel_tuple_cost', '0', true);
 	PERFORM set_config('min_parallel_table_scan_size', '0', true);
 	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'gc') LOOP
-		v6 := v6 OR line LIKE '%SiftAggV6%';
+		v6 := v6 OR line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
 		par := par OR line LIKE '%Workers Planned%';
 	END LOOP;
 	RETURN v6 AND par;

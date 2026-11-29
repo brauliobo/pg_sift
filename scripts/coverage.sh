@@ -12,7 +12,7 @@
 #   scripts/coverage.sh --pct --verify                                              recompute this build's counts and fail when they differ from the file (nightly)
 #
 # Each row of docs/coverage.tsv that has a sample query runs with EXPLAIN on a private fixture database (test/col/fixture.sql,
-# test/col/coverage_data.sql): the plan must have the node it claims (Custom Scan (SiftAgg*), SiftScan, SiftCount, a bitmap scan on the
+# test/col/coverage_data.sql): the plan must have the node it claims (Sift aggregate provider, Sift BM25 Search, Sift BM25 Count, a bitmap scan on the
 # sift index) or none (the normal plan), and the result must equal the one of the same query with every sift plan off
 # (sift.enable_agg and enable_scan off, no btree or bitmap scans). A row claiming an error runs its statement and
 # expects that SQLSTATE, and, when the row names a setting that avoids it, the statement without the error under that setting. Rows
@@ -179,8 +179,8 @@ Generated from [coverage.tsv](coverage.tsv) by `scripts/coverage.sh --gen`; `scr
 `EXPLAIN` on a test cluster and fails when a row claims what the plan does not do (the job `coverage` of `scripts/ci.sh`). Edit the `.tsv`,
 never this file.
 
-- **Yes**: the query runs on a sift index or table (`Custom Scan (SiftAgg...)` for aggregates on a `sift_col` index or a `sift_table`,
-  `Custom Scan (SiftScan)` / `SiftCount` for the BM25 `sift` index) when the planner can prove the result equals the normal plan's and the cost
+- **Yes**: the query runs on a sift index or table (`Sift aggregate provider` for aggregates on a `sift_col` index or a `sift_table`,
+  `Custom Scan (Sift BM25 Search)` / `Sift BM25 Count` for the BM25 `sift` index) when the planner can prove the result equals the normal plan's and the cost
   says it pays. A table of a few thousand rows is cheaper on the normal plan: the check raises `seq_page_cost` so that the shape, not the size,
   decides. The proof of a row is its fixture (`test/col/fixtures/<name>.sql`, run by `scripts/coldiff.sh` against `sift.enable_agg = off`
   on every variant and heap state) or a regress test.
@@ -195,8 +195,8 @@ never this file.
 - Every row has a sample query. A `true` query is a self-check (same result as the normal plan inside a transaction, with a second
   session writing, at several worker counts, a catalog or a setting); a few run on a second cluster (a hot standby, a logical publisher).
 
-To see what a query does: `EXPLAIN (COSTS OFF) <query>`; a `Custom Scan (SiftAgg...)` with `Pushed Aggregates`, `Group Keys` and `Lookup Joins`
-lines is the column index at work, `SiftScan` / `SiftCount` is the BM25 index, anything else is the normal plan.
+To see what a query does: `EXPLAIN (COSTS OFF) <query>`; a `Sift aggregate provider` with `Pushed Aggregates`, `Group Keys` and `Lookup Joins`
+lines is the column index at work, `Sift BM25 Search` / `Sift BM25 Count` is the BM25 index, anything else is the normal plan.
 
 EOF
 	gen_pct
@@ -308,7 +308,7 @@ ext_logical_prep() {
 }
 
 # D07: a hot standby (pg_basebackup of this cluster, then WAL replay of later changes) serves the primary's result from a SiftAgg plan on a
-# sift_col index and on a sift_table, and a BM25 match from a SiftScan / SiftCount plan
+# sift_col index and on a sift_table, and a BM25 match from a Sift BM25 Search / Sift BM25 Count plan
 ext_standby_prep() {
 	pg_basebackup -h "$SIFT_TMP/sock" -p "${SIFT_PORT:-56100}" -U postgres -D "$SIFT_TMP/side-standby/data" -X stream -c fast -R || return 1
 	# pgtest.sh start empties postgresql.auto.conf, where -R wrote primary_conninfo: the standby would stay at the state of the base backup
@@ -331,7 +331,7 @@ ext_standby_run() {
 	done
 	want=$(sql -c "$bm")
 	got=$(SIFT_DB=$DB side standby psql -qAt -c "LOAD 'pg_sift'" -c "SELECT CASE WHEN coverage.plan_of(\$q\$$bm\$q\$) ~ 'Custom Scan \\(Sift(Scan|Count)\\)' THEN ($bm)::text END" | grep -v '^LOAD$')
-	[[ -n $got && $got == "$want" ]] || { echo "the standby returned [${got:-no SiftScan plan}] for the BM25 match, the primary [$want]"; return 1; }
+	[[ -n $got && $got == "$want" ]] || { echo "the standby returned [${got:-no Sift BM25 Search plan}] for the BM25 match, the primary [$want]"; return 1; }
 }
 
 ext_record() {

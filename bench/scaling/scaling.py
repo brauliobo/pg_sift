@@ -67,9 +67,9 @@ def explain(sql, sets, reps):
 
 
 def node(plan):
-    if 'SiftAgg' in plan:
+    if 'Custom Scan (Sift ' in plan:
         return 'SiftAgg'
-    m = re.search(r'(?:Index(?: Only)? Scan|Bitmap Heap Scan|Seq Scan|Custom Scan \((\w+)\))[^\n]*', plan)
+    m = re.search(r'(?:Index(?: Only)? Scan|Bitmap Heap Scan|Seq Scan|Custom Scan \((Sift [^)]+)\))[^\n]*', plan)
     return (m.group(1) or m.group(0).split(' on ')[0].split(' using ')[0]).replace(' ', '_') if m else 'other'
 
 

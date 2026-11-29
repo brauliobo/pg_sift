@@ -13,7 +13,7 @@ ANALYZE rl;
 CREATE FUNCTION rl_plan(q text) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.plan_text(q) $$;
 
 -- the plan is the ranked scan with the limit as a hint
-SELECT rl_plan('SELECT id FROM rl WHERE body @@> ''common'' ORDER BY sift.score(ctid) DESC LIMIT 100000000') ~ 'SiftScan' AS ranked_scan;
+SELECT rl_plan('SELECT id FROM rl WHERE body @@> ''common'' ORDER BY sift.score(ctid) DESC LIMIT 100000000') ~ 'Sift BM25 Search' AS ranked_scan;
 
 -- the same rows as the small limit's, in the same order
 CREATE TABLE rl_ref AS

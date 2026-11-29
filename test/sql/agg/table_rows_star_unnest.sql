@@ -1,4 +1,4 @@
--- A sift_table with no sift_col index is read by the row Top-N, the star join and the unnest of SiftAggV6, row for row as its heap twin is answered. Every check prints t. Run: psql -X -v ON_ERROR_STOP=1 -f this file, on a build with sift_table.
+-- A sift_table with no sift_col index is read by the row Top-N, the star join and the unnest of Sift Aggregate, row for row as its heap twin is answered. Every check prints t. Run: psql -X -v ON_ERROR_STOP=1 -f this file, on a build with sift_table.
 -- requires: build col
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 CREATE EXTENSION pg_sift_helpers;
@@ -39,7 +39,7 @@ BEGIN
 END $$;
 
 -- ORDER BY .. LIMIT of the rows of one table
-SELECT plan_has('SELECT id, tag FROM @T WHERE k < 10 ORDER BY tag, id LIMIT 5', 'Custom Scan (SiftAggV6)') AS rows_served_by_agg_v6;
+SELECT plan_has('SELECT id, tag FROM @T WHERE k < 10 ORDER BY tag, id LIMIT 5', 'Custom Scan (Sift Ordered Scan)') AS rows_served_by_agg_v6;
 SELECT plan_has('SELECT id, tag FROM @T WHERE k < 10 ORDER BY tag, id LIMIT 5', 'Table: rt') AS rows_read_from_the_table;
 SELECT parity('SELECT id, tag, amount FROM @T WHERE k < 10 ORDER BY tag, id LIMIT 5') AS rows_asc;
 SELECT parity('SELECT id, note FROM @T WHERE grp = 3 ORDER BY tag DESC, id LIMIT 20') AS rows_desc;

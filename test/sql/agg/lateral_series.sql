@@ -1,4 +1,4 @@
--- CROSS JOIN LATERAL generate_series(lo, hi[, step]) of the fact row, and LEFT JOIN LATERAL ... ON true: the pipe of SiftAggV6 makes the values of each row from its bounds, so the
+-- CROSS JOIN LATERAL generate_series(lo, hi[, step]) of the fact row, and LEFT JOIN LATERAL ... ON true: the pipe of Sift Aggregate makes the values of each row from its bounds, so the
 -- rows are those of the normal plan whatever the format: NULL, zero and negative bounds give no value, a series stops before it would leave its type, and the conditions, FILTERs and
 -- keys read the value as a column.
 CREATE EXTENSION pg_sift;

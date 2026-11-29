@@ -546,21 +546,21 @@ class Methodology(unittest.TestCase):
 
     def test_the_aggregate_plan_is_the_whole_provider_family_and_nothing_else(self):
         case = next(c for c in gate.CASES if c.plan=='SiftAgg')
-        for provider in ('SiftAgg','SiftAggV6','SiftAggHybrid'):
+        for provider in ('Sift Aggregate', 'Sift Ordered Scan', 'Sift Two-Level Aggregate', 'Sift Join Filter'):
             gate.require_plan([{'Plan':{'Node Type':'Custom Scan','Custom Plan Provider':provider}}],case)
-        for node in ({'Node Type':'Custom Scan','Custom Plan Provider':'SiftScan'},{'Node Type':'Seq Scan'},
-                     {'Node Type':'Custom Scan','Custom Plan Provider':'XSiftAgg'},{'Node Type':'Aggregate','Custom Plan Provider':'SiftAggV6'}):
+        for node in ({'Node Type':'Custom Scan','Custom Plan Provider':'Sift BM25 Search'},{'Node Type':'Seq Scan'},
+                     {'Node Type':'Custom Scan','Custom Plan Provider':'Sift Aggregate Extra'},{'Node Type':'Aggregate','Custom Plan Provider':'Sift Aggregate'}):
             with self.assertRaises(gate.PlanAbsent):
                 gate.require_plan([{'Plan':node}],case)
 
     def test_a_text_case_accepts_every_sift_node_that_reads_its_text_index(self):
         case = next(c for c in gate.CASES if c.name=='bm25_filtered_count')
-        for node in ({'Custom Plan Provider':'SiftScan','Index':'docs_bm25'},{'Custom Plan Provider':'SiftCount','Index':'docs_bm25'},
-                     {'Custom Plan Provider':'SiftAggV6','Index':'docs_col','Text Index':'docs_bm25'},
-                     {'Custom Plan Provider':'SiftHybridScan','Relation Name':'docs'},{'Custom Plan Provider':'SiftHybridAgg','Text Index':'docs_bm25'}):
+        for node in ({'Custom Plan Provider':'Sift BM25 Search','Index':'docs_bm25'},{'Custom Plan Provider':'Sift BM25 Count','Index':'docs_bm25'},
+                     {'Custom Plan Provider':'Sift Aggregate','Index':'docs_col','Text Index':'docs_bm25'},
+                     {'Custom Plan Provider':'Sift Hybrid Scan','Relation Name':'docs'},{'Custom Plan Provider':'Sift Hybrid Aggregate','Text Index':'docs_bm25'}):
             gate.require_plan([{'Plan':dict(node,**{'Node Type':'Custom Scan'})}],case)
-        for node in ({'Node Type':'Custom Scan','Custom Plan Provider':'SiftAggV6','Index':'docs_col'},
-                     {'Node Type':'Custom Scan','Custom Plan Provider':'SiftAggV6','Text Index':'other_bm25'},
+        for node in ({'Node Type':'Custom Scan','Custom Plan Provider':'Sift Aggregate','Index':'docs_col'},
+                     {'Node Type':'Custom Scan','Custom Plan Provider':'Sift Aggregate','Text Index':'other_bm25'},
                      {'Node Type':'Custom Scan','Custom Plan Provider':'Other','Text Index':'docs_bm25'},{'Node Type':'Seq Scan','Text Index':'docs_bm25'}):
             with self.assertRaises(gate.PlanAbsent):
                 gate.require_plan([{'Plan':node}],case)
@@ -643,7 +643,7 @@ class Methodology(unittest.TestCase):
 
     def test_valid_plan_change_is_diagnostic_and_still_measured(self):
         first = [{'Plan':{'Node Type':'Index Scan','Index Name':'docs_bm25'}}]
-        second = [{'Plan':{'Node Type':'Custom Scan','Custom Plan Provider':'SiftScan','Index':'docs_bm25'}}]
+        second = [{'Plan':{'Node Type':'Custom Scan','Custom Plan Provider':'Sift BM25 Search','Index':'docs_bm25'}}]
         class Conn:
             def __init__(self,plan): self.plan = plan
             def script(self,sql): pass
@@ -719,7 +719,7 @@ class Methodology(unittest.TestCase):
 
     def test_worker_evidence_counts_planned_and_launched(self):
         plan = [{'Plan':{'Node Type':'Gather','Workers Planned':4,'Workers Launched':3,
-                         'Plans':[{'Node Type':'Custom Scan','Custom Plan Provider':'SiftAgg'}]}}]
+                         'Plans':[{'Node Type':'Custom Scan','Custom Plan Provider':'Sift Aggregate'}]}}]
         self.assertEqual(gate.workers(plan),{'planned':4,'launched':3})
         self.assertEqual(gate.workers([{'Plan':{'Node Type':'Seq Scan'}}]),{'planned':0,'launched':0})
 

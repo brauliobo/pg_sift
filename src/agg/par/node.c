@@ -1,5 +1,5 @@
 /*
- * agg/par/node.c - the parallel SiftAggV6 as the executor runs it: the callbacks of a parallel custom scan (estimate, initialize, reinitialize, worker, shutdown) that lay the shared block of
+ * agg/par/node.c - the parallel Sift Aggregate as the executor runs it: the callbacks of a parallel custom scan (estimate, initialize, reinitialize, worker, shutdown) that lay the shared block of
  * v6_par_dsm.c out in the DSM chunk of the node, and the node's next tuple, which is the next finished group of this participant's run (v6_par.h).
  *
  * Every participant (the leader and each worker) returns the groups it owns and no other does, so the Gather above passes the tuples through, and the leader and the workers run the same code. A node

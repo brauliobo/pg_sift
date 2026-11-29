@@ -132,7 +132,7 @@ CREATE EXTENSION pg_sift_test;
 -- the chains of the matches are found from the entries of the log, one walk for the statement: no probe of the log for each page the matches lie in
 SET sift.agg_force = on;
 SELECT sift._test_tbl_hot_probes() >= 0 AS probes_reset;
-SELECT plan_has('SELECT count(*), sum(v) FROM big WHERE body @@> ''smart''', 'Custom Scan \(Sift\w*Agg\w*\)') AS reads_the_table;
+SELECT plan_has('SELECT count(*), sum(v) FROM big WHERE body @@> ''smart''', 'Custom Scan \(Sift (Aggregate|Streaming Aggregate|Two-Level Aggregate|Join Key Aggregate|Hybrid Aggregate)\)') AS reads_the_table;
 SELECT sift._test_tbl_hot_probes() = 0 AS probes_no_page;
 SELECT NOT plan_has('SELECT count(*), sum(v) FROM big WHERE body @@> ''smart''', 'Heap Vet Rows: [1-9]') AS vets_no_row;
 SELECT count(*), sum(v) FROM big WHERE body @@> 'smart';

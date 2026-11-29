@@ -1,4 +1,4 @@
--- jsonb_each and jsonb_each_text over a map `col.* type` of a sift_col index of format major 2: the key and the value of each member are columns of the aggregate scan of SiftAggV6.
+-- jsonb_each and jsonb_each_text over a map `col.* type` of a sift_col index of format major 2: the key and the value of each member are columns of the aggregate scan of Sift Aggregate.
 -- Every query is run with the node and without it (sift.enable_agg) and the two answers are compared, errors included; the first word says they agree, the second that the plan is the node's.
 -- The plan comes from the cost of the pages, not from a setting that forces it.
 CREATE EXTENSION pg_sift;
@@ -59,7 +59,7 @@ BEGIN
 	a := answer(q);
 	SET LOCAL sift.enable_agg = off;
 	b := answer(q);
-	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan LIKE '%SiftAggV6%' THEN 'node' ELSE 'normal' END) || ' ' ||
+	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'node' ELSE 'normal' END) || ' ' ||
 		(CASE WHEN a LIKE 'error %' THEN a ELSE 'ok' END) || ' ' || q;
 END $$;
 

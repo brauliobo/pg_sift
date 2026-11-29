@@ -1,5 +1,5 @@
 /*
- * agg/plan/part.c - SiftAggV6 over a partitioned table: the partitions the planner left after pruning are each a sift_table of Format 2.0 or have a sift_col index of format major 2, and
+ * agg/plan/part.c - Sift Aggregate over a partitioned table: the partitions the planner left after pruning are each a sift_table of Format 2.0 or have a sift_col index of format major 2, and
  * the aggregate reads them one after the other into one set of groups, where an Append over one aggregate for each partition would hash every group once for each. The statement is compiled
  * against a source of the first live partition, with the columns of an index named by the attributes of the parent, and again against a source of every other: the path is made when each
  * has one that compiles to the very same plan, so that the plan names a column of the source and not of a partition. What the statement is compiled as is the caller's (SiftV6CompileFn):

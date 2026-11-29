@@ -1,4 +1,4 @@
--- jsonb arrays of objects as the elements of an unnest in SiftAggV6 (src/agg/v6_unnest_*.c, src/col/f2/agg/unnest/run.c): tests of one element joined by OR, EXISTS over the elements of an array,
+-- jsonb arrays of objects as the elements of an unnest in Sift Aggregate (src/agg/v6_unnest_*.c, src/col/f2/agg/unnest/run.c): tests of one element joined by OR, EXISTS over the elements of an array,
 -- group keys and arguments that are PostgreSQL expressions, and arrays that are a key of the document an index expression holds (doc_expr(doc) -> 'parts', its text columns held as astext) with a lookup
 -- join keyed by columns of the fact table and of the elements. Documents the leaves cannot hold (a number or an object where text is declared, a string where an int is, NULL members, missing keys, a
 -- missing or empty array, SQL NULL) are in the data and are decided from the heap. Every statement runs over the index and over a heap twin (the truth): the first word says they agree, the second
@@ -58,7 +58,7 @@ ANALYZE um;
 CREATE FUNCTION same(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE a text; b text; line text; node boolean := false;
 BEGIN
-	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'uc') LOOP node := node OR line LIKE '%SiftAgg%'; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'uc') LOOP node := node OR line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)'; END LOOP;
 	EXECUTE format('SELECT coalesce(md5(string_agg(r::text, ''|'' ORDER BY r::text)), '''') FROM (%s) r', replace(q, '@T', 'uc')) INTO a;
 	EXECUTE format('SELECT coalesce(md5(string_agg(r::text, ''|'' ORDER BY r::text)), '''') FROM (%s) r', replace(q, '@T', 'uh')) INTO b;
 	RETURN (CASE WHEN a = b THEN 'same' ELSE 'DIFFERENT' END) || ' ' || (CASE WHEN node THEN 'node' ELSE 'normal' END) || ' ' || q;

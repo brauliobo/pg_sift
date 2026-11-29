@@ -1,5 +1,5 @@
 -- An UPDATE that changes no array of a row of a published part is a column delta record: the row keeps its stored arrays, and its new heap address and the new cells of the scalars it changed
--- are laid over the part. The pull of the index (sift_f2_pull, read by the unnest of SiftAggV6) must read them as every other scan does: the rows an update moved are rows of the heap at their
+-- are laid over the part. The pull of the index (sift_f2_pull, read by the unnest of Sift Aggregate) must read them as every other scan does: the rows an update moved are rows of the heap at their
 -- new address, a scalar an update changed is read at its new value, in the vectors and in the predicates the zones of the part are asked for. Every query runs through the node and on a heap
 -- twin the same UPDATEs ran on (no index, no sift settings); the first word says that the answers agree, the second that the plan is the node's.
 CREATE EXTENSION pg_sift;
@@ -48,7 +48,7 @@ BEGIN
 	a := answer(q);
 	SET LOCAL sift.enable_agg = off;
 	b := answer(regexp_replace(regexp_replace(q, '\yFROM u\y', 'FROM uh'), '\yFROM s\y', 'FROM sh'));
-	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan LIKE '%SiftAggV6%' THEN 'node' ELSE 'normal' END) || ' ' || q;
+	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'node' ELSE 'normal' END) || ' ' || q;
 END $$;
 CREATE FUNCTION twin(stmt text) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN

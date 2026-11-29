@@ -1,4 +1,4 @@
--- Parallel SiftScan and SiftCount: workers take morsels of superblocks, a ranked scan shares its
+-- Parallel Sift BM25 Search and Sift BM25 Count: workers take morsels of superblocks, a ranked scan shares its
 -- threshold, and every shape returns what the serial plan returns (rows, scores, ties by ctid),
 -- under write buffers, dead rows, HOT chains, uncommitted deletes and a rescanned Gather
 --
@@ -99,29 +99,29 @@ SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
 SET min_parallel_index_scan_size = 0;
 SELECT ps_plan('SELECT count(*) FROM ps WHERE body @@> ''fox''');
-         ps_plan         
--------------------------
- Custom Scan (SiftCount)+
-   Index: ps_idx        +
+            ps_plan            
+-------------------------------
+ Custom Scan (Sift BM25 Count)+
+   Index: ps_idx              +
    Query: 'fox'::text
 (1 row)
 
 SELECT ps_plan('SELECT id FROM ps WHERE body @@> ''fox'' AND id % 3 = 0');
-           ps_plan            
-------------------------------
- Custom Scan (SiftScan) on ps+
-   Index: ps_idx             +
+               ps_plan                
+--------------------------------------
+ Custom Scan (Sift BM25 Search) on ps+
+   Index: ps_idx                     +
    Query: 'fox'::text
 (1 row)
 
 SELECT ps_plan('SELECT id, sift.score(ctid) FROM ps WHERE body @@> ''fox quick'' ORDER BY sift.score(ctid) DESC LIMIT 10');
-              ps_plan               
-------------------------------------
- Limit                             +
-   ->  Custom Scan (SiftScan) on ps+
-         Index: ps_idx             +
-         Query: 'fox quick'::text  +
-         Order: score DESC         +
+                  ps_plan                   
+--------------------------------------------
+ Limit                                     +
+   ->  Custom Scan (Sift BM25 Search) on ps+
+         Index: ps_idx                     +
+         Query: 'fox quick'::text          +
+         Order: score DESC                 +
          Limit Hint: 10
 (1 row)
 
@@ -141,68 +141,68 @@ SELECT ps_count('fox', 'par') AS count_with_guc_off;
 -- plan shapes: parallel when the cost model says so, serial where it cannot work
 SET sift.parallel_scan = on;
 SELECT ps_plan('SELECT count(*) FROM ps WHERE body @@> ''fox''');
-                   ps_plan                    
-----------------------------------------------
- Finalize Aggregate                          +
-   ->  Gather                                +
-         Workers Planned: 2                  +
-         ->  Parallel Custom Scan (SiftCount)+
-               Index: ps_idx                 +
+                      ps_plan                       
+----------------------------------------------------
+ Finalize Aggregate                                +
+   ->  Gather                                      +
+         Workers Planned: 2                        +
+         ->  Parallel Custom Scan (Sift BM25 Count)+
+               Index: ps_idx                       +
                Query: 'fox'::text
 (1 row)
 
 SELECT ps_plan('SELECT id FROM ps WHERE body @@> ''fox'' AND id % 3 = 0');
-                   ps_plan                   
----------------------------------------------
- Gather                                     +
-   Workers Planned: 2                       +
-   ->  Parallel Custom Scan (SiftScan) on ps+
-         Index: ps_idx                      +
+                       ps_plan                       
+-----------------------------------------------------
+ Gather                                             +
+   Workers Planned: 2                               +
+   ->  Parallel Custom Scan (Sift BM25 Search) on ps+
+         Index: ps_idx                              +
          Query: 'fox'::text
 (1 row)
 
 SELECT ps_plan('SELECT id, sift.score(ctid) FROM ps WHERE body @@> ''fox quick'' ORDER BY sift.score(ctid) DESC LIMIT 10');
-                      ps_plan                      
----------------------------------------------------
- Limit                                            +
-   ->  Gather Merge                               +
-         Workers Planned: 2                       +
-         ->  Parallel Custom Scan (SiftScan) on ps+
-               Index: ps_idx                      +
-               Query: 'fox quick'::text           +
-               Order: score DESC                  +
+                          ps_plan                          
+-----------------------------------------------------------
+ Limit                                                    +
+   ->  Gather Merge                                       +
+         Workers Planned: 2                               +
+         ->  Parallel Custom Scan (Sift BM25 Search) on ps+
+               Index: ps_idx                              +
+               Query: 'fox quick'::text                   +
+               Order: score DESC                          +
                Limit Hint: 10
 (1 row)
 
 SELECT ps_plan('SELECT id, sift.score(ctid) FROM ps WHERE body @@> ''fox quick'' ORDER BY sift.score(ctid) DESC LIMIT 10 OFFSET 5');
-                      ps_plan                      
----------------------------------------------------
- Limit                                            +
-   ->  Gather Merge                               +
-         Workers Planned: 2                       +
-         ->  Parallel Custom Scan (SiftScan) on ps+
-               Index: ps_idx                      +
-               Query: 'fox quick'::text           +
-               Order: score DESC                  +
+                          ps_plan                          
+-----------------------------------------------------------
+ Limit                                                    +
+   ->  Gather Merge                                       +
+         Workers Planned: 2                               +
+         ->  Parallel Custom Scan (Sift BM25 Search) on ps+
+               Index: ps_idx                              +
+               Query: 'fox quick'::text                   +
+               Order: score DESC                          +
                Limit Hint: 15
 (1 row)
 
 -- the number of rows the scan is asked for must be known: no LIMIT, no shared threshold
 SELECT ps_plan('SELECT id, sift.score(ctid) FROM ps WHERE body @@> ''fox quick'' ORDER BY sift.score(ctid) DESC');
-           ps_plan            
-------------------------------
- Custom Scan (SiftScan) on ps+
-   Index: ps_idx             +
-   Query: 'fox quick'::text  +
+               ps_plan                
+--------------------------------------
+ Custom Scan (Sift BM25 Search) on ps+
+   Index: ps_idx                     +
+   Query: 'fox quick'::text          +
    Order: score DESC
 (1 row)
 
 SELECT ps_plan('SELECT id, sift.score(ctid) FROM ps WHERE body @@> ''fox quick''');
-           ps_plan            
-------------------------------
- Custom Scan (SiftScan) on ps+
-   Index: ps_idx             +
-   Query: 'fox quick'::text  +
+               ps_plan                
+--------------------------------------
+ Custom Scan (Sift BM25 Search) on ps+
+   Index: ps_idx                     +
+   Query: 'fox quick'::text          +
    Order: score DESC
 (1 row)
 
@@ -210,37 +210,37 @@ SELECT ps_plan('SELECT id, sift.score(ctid) FROM ps WHERE body @@> ''fox quick''
 CREATE TABLE pj AS SELECT i AS id FROM generate_series(1, 10000) i;
 ALTER TABLE pj ADD PRIMARY KEY (id);
 SELECT ps_plan('SELECT p.id, sift.score(p.ctid) FROM ps p JOIN pj ON pj.id = p.id WHERE p.body @@> ''fox quick'' ORDER BY sift.score(p.ctid) DESC LIMIT 10');
-                     ps_plan                     
--------------------------------------------------
- Limit                                          +
-   ->  Nested Loop                              +
-         ->  Custom Scan (SiftScan) on ps p     +
-               Index: ps_idx                    +
-               Query: 'fox quick'::text         +
-               Order: score DESC                +
-               Limit Hint: 10                   +
-         ->  Index Only Scan using pj_pkey on pj+
+                      ps_plan                       
+----------------------------------------------------
+ Limit                                             +
+   ->  Nested Loop                                 +
+         ->  Custom Scan (Sift BM25 Search) on ps p+
+               Index: ps_idx                       +
+               Query: 'fox quick'::text            +
+               Order: score DESC                   +
+               Limit Hint: 10                      +
+         ->  Index Only Scan using pj_pkey on pj   +
                Index Cond: (id = p.id)
 (1 row)
 
 SET max_parallel_workers_per_gather = 1;
 SELECT ps_plan('SELECT count(*) FROM ps WHERE body @@> ''fox''');
-                   ps_plan                    
-----------------------------------------------
- Finalize Aggregate                          +
-   ->  Gather                                +
-         Workers Planned: 1                  +
-         ->  Parallel Custom Scan (SiftCount)+
-               Index: ps_idx                 +
+                      ps_plan                       
+----------------------------------------------------
+ Finalize Aggregate                                +
+   ->  Gather                                      +
+         Workers Planned: 1                        +
+         ->  Parallel Custom Scan (Sift BM25 Count)+
+               Index: ps_idx                       +
                Query: 'fox'::text
 (1 row)
 
 SET max_parallel_workers_per_gather = 0;
 SELECT ps_plan('SELECT count(*) FROM ps WHERE body @@> ''fox''');
-         ps_plan         
--------------------------
- Custom Scan (SiftCount)+
-   Index: ps_idx        +
+            ps_plan            
+-------------------------------
+ Custom Scan (Sift BM25 Count)+
+   Index: ps_idx              +
    Query: 'fox'::text
 (1 row)
 
@@ -248,20 +248,20 @@ SET max_parallel_workers_per_gather = 2;
 SET min_parallel_index_scan_size = '1GB';
 ALTER TABLE ps RESET (parallel_workers);
 SELECT ps_plan('SELECT count(*) FROM ps WHERE body @@> ''fox''');
-         ps_plan         
--------------------------
- Custom Scan (SiftCount)+
-   Index: ps_idx        +
+            ps_plan            
+-------------------------------
+ Custom Scan (Sift BM25 Count)+
+   Index: ps_idx              +
    Query: 'fox'::text
 (1 row)
 
 ALTER TABLE ps SET (parallel_workers = 3);
 ALTER TABLE ps SET (parallel_workers = 0);
 SELECT ps_plan('SELECT count(*) FROM ps WHERE body @@> ''fox''');
-         ps_plan         
--------------------------
- Custom Scan (SiftCount)+
-   Index: ps_idx        +
+            ps_plan            
+-------------------------------
+ Custom Scan (Sift BM25 Count)+
+   Index: ps_idx              +
    Query: 'fox'::text
 (1 row)
 
@@ -271,24 +271,24 @@ RESET min_parallel_index_scan_size;
 SET parallel_setup_cost = 1000;
 SET parallel_tuple_cost = 0.1;
 SELECT ps_plan('SELECT count(*) FROM ps WHERE body @@> ''fox''');
-                   ps_plan                    
-----------------------------------------------
- Finalize Aggregate                          +
-   ->  Gather                                +
-         Workers Planned: 2                  +
-         ->  Parallel Custom Scan (SiftCount)+
-               Index: ps_idx                 +
+                      ps_plan                       
+----------------------------------------------------
+ Finalize Aggregate                                +
+   ->  Gather                                      +
+         Workers Planned: 2                        +
+         ->  Parallel Custom Scan (Sift BM25 Count)+
+               Index: ps_idx                       +
                Query: 'fox'::text
 (1 row)
 
 SELECT ps_plan('SELECT id, sift.score(ctid) FROM ps WHERE body @@> ''fox quick'' ORDER BY sift.score(ctid) DESC LIMIT 10');
-              ps_plan               
-------------------------------------
- Limit                             +
-   ->  Custom Scan (SiftScan) on ps+
-         Index: ps_idx             +
-         Query: 'fox quick'::text  +
-         Order: score DESC         +
+                  ps_plan                   
+--------------------------------------------
+ Limit                                     +
+   ->  Custom Scan (Sift BM25 Search) on ps+
+         Index: ps_idx                     +
+         Query: 'fox quick'::text          +
+         Order: score DESC                 +
          Limit Hint: 10
 (1 row)
 
@@ -357,15 +357,15 @@ SET parallel_tuple_cost = 0;
 SET min_parallel_index_scan_size = 0;
 SET enable_material = off;
 SELECT ps_plan('SELECT * FROM (SELECT count(*) AS n FROM ps WHERE body @@> ''fox'') s RIGHT JOIN (VALUES (1), (2), (3)) v(x) ON true');
-                      ps_plan                       
-----------------------------------------------------
- Nested Loop Left Join                             +
-   ->  Values Scan on "*VALUES*"                   +
-   ->  Finalize Aggregate                          +
-         ->  Gather                                +
-               Workers Planned: 2                  +
-               ->  Parallel Custom Scan (SiftCount)+
-                     Index: ps_idx                 +
+                         ps_plan                          
+----------------------------------------------------------
+ Nested Loop Left Join                                   +
+   ->  Values Scan on "*VALUES*"                         +
+   ->  Finalize Aggregate                                +
+         ->  Gather                                      +
+               Workers Planned: 2                        +
+               ->  Parallel Custom Scan (Sift BM25 Count)+
+                     Index: ps_idx                       +
                      Query: 'fox'::text
 (1 row)
 
@@ -378,17 +378,17 @@ SELECT * FROM (SELECT count(*) AS n FROM ps WHERE body @@> 'fox') s RIGHT JOIN (
 (3 rows)
 
 SELECT ps_plan('SELECT * FROM (SELECT id FROM ps WHERE body @@> ''fox quick'' ORDER BY sift.score(ctid) DESC LIMIT 2) s RIGHT JOIN (VALUES (1), (2)) v(x) ON true');
-                         ps_plan                         
----------------------------------------------------------
- Nested Loop Left Join                                  +
-   ->  Values Scan on "*VALUES*"                        +
-   ->  Limit                                            +
-         ->  Gather Merge                               +
-               Workers Planned: 2                       +
-               ->  Parallel Custom Scan (SiftScan) on ps+
-                     Index: ps_idx                      +
-                     Query: 'fox quick'::text           +
-                     Order: score DESC                  +
+                             ps_plan                             
+-----------------------------------------------------------------
+ Nested Loop Left Join                                          +
+   ->  Values Scan on "*VALUES*"                                +
+   ->  Limit                                                    +
+         ->  Gather Merge                                       +
+               Workers Planned: 2                               +
+               ->  Parallel Custom Scan (Sift BM25 Search) on ps+
+                     Index: ps_idx                              +
+                     Query: 'fox quick'::text                   +
+                     Order: score DESC                          +
                      Limit Hint: 2
 (1 row)
 
@@ -404,15 +404,15 @@ SELECT * FROM (SELECT id FROM ps WHERE body @@> 'fox quick' ORDER BY sift.score(
 RESET enable_material;
 -- asking for more rows than the limit hint: the emitting worker searches on, as a serial scan does
 SELECT ps_plan('SELECT id FROM ps WHERE body @@> ''fox quick'' ORDER BY sift.score(ctid) DESC FETCH FIRST 10 ROWS WITH TIES');
-                      ps_plan                      
----------------------------------------------------
- Limit                                            +
-   ->  Gather Merge                               +
-         Workers Planned: 2                       +
-         ->  Parallel Custom Scan (SiftScan) on ps+
-               Index: ps_idx                      +
-               Query: 'fox quick'::text           +
-               Order: score DESC                  +
+                          ps_plan                          
+-----------------------------------------------------------
+ Limit                                                    +
+   ->  Gather Merge                                       +
+         Workers Planned: 2                               +
+         ->  Parallel Custom Scan (Sift BM25 Search) on ps+
+               Index: ps_idx                              +
+               Query: 'fox quick'::text                   +
+               Order: score DESC                          +
                Limit Hint: 10
 (1 row)
 

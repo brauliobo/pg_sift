@@ -1,5 +1,5 @@
 -- jsonb_array_elements(doc -> 'parts') AS e over a list of objects the index keeps shredded (paths `doc.parts[]{kind text, score float8}`), read by `e ->> 'k'` and `(e ->> 'k')::float8`: the members
--- are the leaves jsonb_to_recordset reads, in SiftAggV6, on both formats. A row the leaves cannot hold is taken apart by the function, and its members are read as the statement reads them.
+-- are the leaves jsonb_to_recordset reads, in Sift Aggregate, on both formats. A row the leaves cannot hold is taken apart by the function, and its members are read as the statement reads them.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;

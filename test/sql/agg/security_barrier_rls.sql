@@ -1,5 +1,5 @@
 -- A role that reads through a SECURITY BARRIER view or a table with row-level security sees the rows PostgreSQL's plan gives, and a predicate of its own that is not LEAKPROOF (a division that raises when it
--- meets the one hidden row) never meets a row the policy or the view hides: SiftAggV6 reads the columns of an index and not the table, so it is used only where no barrier and no policy applies, whatever the
+-- meets the one hidden row) never meets a row the policy or the view hides: Sift Aggregate reads the columns of an index and not the table, so it is used only where no barrier and no policy applies, whatever the
 -- node (the aggregate, the Top-N, the window, a star join with a dimension that has a policy, EXISTS, LATERAL, a keyset page) and whatever the table (a sift_table, a sift_col index, a
 -- partitioned table whose partitions have policies, which PostgreSQL does not apply to a read of the parent). A table with no policy of the same shape is the control that the node answers it.
 -- A text column of a nondeterministic collation compares as the collation says in a FILTER, an IN list and a LIKE, as PostgreSQL does.
@@ -24,7 +24,7 @@ DECLARE l text; r text[] := '{}';
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan' THEN r := r || substring(l from 'Custom Scan \(([A-Za-z0-9]+)\)'); END IF;
+		IF l ~ 'Custom Scan' THEN r := r || substring(l from 'Custom Scan \((Sift [^)]+)\)'); END IF;
 	END LOOP;
 	RETURN coalesce(nullif(array_to_string(r, ','), ''), 'normal');
 END $$;

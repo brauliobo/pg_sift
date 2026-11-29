@@ -1,4 +1,4 @@
-# A Custom Scan (SiftAggV6) that joins a dimension table through a lookup (Lookup Joins) reads the dimension in the snapshot of the statement: a write
+# A Custom Scan (Sift Aggregate) that joins a dimension table through a lookup (Lookup Joins) reads the dimension in the snapshot of the statement: a write
 # that is in flight, committed or rolled back, an update, a delete, and a snapshot older than a committed write all give the rows of the normal plan.
 # requires: build col
 
@@ -16,7 +16,7 @@ setup		{ VACUUM (FREEZE, ANALYZE) iso_lc_dim; }
 
 setup
 {
-	-- the SiftAggV6 nodes of the plan, and whether its rows are those of the normal plan, in the snapshot of the statement
+	-- the Sift Aggregate nodes of the plan, and whether its rows are those of the normal plan, in the snapshot of the statement
 	CREATE FUNCTION iso_lc_check(q text) RETURNS text LANGUAGE plpgsql AS $$
 	DECLARE
 		l text;
@@ -24,7 +24,7 @@ setup
 		differences bigint;
 	BEGIN
 		FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-			IF l LIKE '%Custom Scan (SiftAggV6)%' THEN nodes := nodes + 1; END IF;
+			IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN nodes := nodes + 1; END IF;
 		END LOOP;
 		EXECUTE 'CREATE TEMP TABLE iso_lc_on AS ' || q;
 		PERFORM set_config('sift.enable_agg', 'off', true);

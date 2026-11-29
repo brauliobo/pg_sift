@@ -1,5 +1,5 @@
 /*
- * agg/win/window.c - the path and the node of SiftAggV6Window. The plan's private list holds what the node needs to describe itself: sift_v6_window_spec turns it into the spec of the
+ * agg/win/window.c - the path and the node of Sift Window. The plan's private list holds what the node needs to describe itself: sift_v6_window_spec turns it into the spec of the
  * engine (agg/window.h) and the columns of the input; the planner calls it to know that the engine runs the query, the node to run it.
  */
 #include "postgres.h"
@@ -445,7 +445,7 @@ private_of(const WinPlan *p)
 	return lappend(list_make5(ints, p->scan_tlist, p->part, p->ord, p->funcs), p->bound);
 }
 
-const CustomPathMethods sift_agg_window_path_methods = {"SiftAggV6Window", sift_agg_v6_window_plan_path, NULL};
+const CustomPathMethods sift_agg_window_path_methods = {"Sift Window", sift_agg_v6_window_plan_path, NULL};
 
 /* the engine runs the plan and the parts are sorted by the keys: the path is added */
 /* the Vars of the scan tlist: the columns the node gives back */
@@ -978,7 +978,7 @@ window_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 }
 
 static const CustomExecMethods window_exec_methods = {
-	.CustomName = "SiftAggV6Window",
+	.CustomName = "Sift Window",
 	.BeginCustomScan = window_begin,
 	.ExecCustomScan = window_exec,
 	.EndCustomScan = window_end,
@@ -996,4 +996,4 @@ window_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_agg_v6_window_plan_methods = {"SiftAggV6Window", window_create_state};
+const CustomScanMethods sift_agg_v6_window_plan_methods = {"Sift Window", window_create_state};

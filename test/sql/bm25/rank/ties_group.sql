@@ -43,7 +43,7 @@ CREATE FUNCTION scan_node(q text, k int, m int DEFAULT 0, extra text DEFAULT '')
 DECLARE j jsonb;
 BEGIN
 	EXECUTE format('EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) SELECT id FROM tg WHERE body @@> %L %s ORDER BY sift.score(ctid) DESC, id LIMIT %s OFFSET %s', q, extra, k, m) INTO j;
-	RETURN (SELECT n FROM jsonb_path_query(j, 'strict $.**') n WHERE n ->> 'Custom Plan Provider' = 'SiftScan' LIMIT 1);
+	RETURN (SELECT n FROM jsonb_path_query(j, 'strict $.**') n WHERE n ->> 'Custom Plan Provider' = 'Sift BM25 Search' LIMIT 1);
 END $$;
 
 CREATE TABLE cases (q text, k int, m int);

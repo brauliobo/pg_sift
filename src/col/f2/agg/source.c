@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/source.c - the batches of a sift_table or a sift_col index of format major 2 for the operators of SiftAggV6 (agg/vexpr.h): the granules of the store scan (f2_store_scan.h) one
+ * col/f2/agg/source.c - the batches of a sift_table or a sift_col index of format major 2 for the operators of Sift Aggregate (agg/vexpr.h): the granules of the store scan (f2_store_scan.h) one
  * part at a time, their rows put in the vectors of the input, and the quals of the operator run over each batch.
  *
  * A sorted source merges the parts of a run by the key of the store (the columns of key_order, as they are ordered), a run being the partitions that start at one lower bound, so the rows come in the

@@ -220,7 +220,7 @@ typedef struct SiftScopeOps
 } SiftScopeOps;
 
 /*
- * 5. BM25 hybrid: the scan of the store a text scan joins (SiftHybridScan names what it reads; the sink takes the rows as a SiftHybridBatch, agg/hybrid/hybrid.h), the survey of the granules
+ * 5. BM25 hybrid: the scan of the store a text scan joins (Sift Hybrid Scan names what it reads; the sink takes the rows as a SiftHybridBatch, agg/hybrid/hybrid.h), the survey of the granules
  * its quals leave, whether the predicates a sift_table compiled (zone.compile_quals) leave a scan to do, and the fold of the rows of a scan into the groups of an aggregate (SiftV6Fold,
  * agg/engine.h): begin, the columns it reads, the batch with the scores of its hits, end. A format that reads through a SiftV6Source instead (Format 1) offers can_hybrid,
  * open_hybrid with the match set and batch_scores, and leaves the entries above NULL.

@@ -1,5 +1,5 @@
 /*
- * agg/cost/cost.h - the price of a SiftAggV6 scan for the planner, for a sift_col index and a sift_table alike. The constants are the planner's own (seq_page_cost, cpu_tuple_cost); no setting is
+ * agg/cost/cost.h - the price of a Sift Aggregate scan for the planner, for a sift_col index and a sift_table alike. The constants are the planner's own (seq_page_cost, cpu_tuple_cost); no setting is
  * added.
  *
  * A sift_table has no statistics of its own, so the granules its quals leave come from the statistics of PostgreSQL (v6_card.h): the bytes of the columns the statement reads are decoded for the rows

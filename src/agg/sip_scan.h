@@ -1,5 +1,5 @@
 /*
- * agg/sip_scan.h - the join filter of agg/sip.h as a scan of the fact table of a join `fact JOIN dim ON fact.k = dim.k` over an index of format major 2 (SiftAggV6Sip): the rows of the dimension
+ * agg/sip_scan.h - the join filter of agg/sip.h as a scan of the fact table of a join `fact JOIN dim ON fact.k = dim.k` over an index of format major 2 (Sift Join Filter): the rows of the dimension
  * that pass its own conditions give their keys to a filter (an exact set up to SIFT_SIP_EXACT_MAX keys, a Bloom filter above), and the scan of the fact table gives only the rows whose key the filter
  * may hold, the batches whose zone it rules out never read. The node is a scan of the fact table as the planner sees it: PostgreSQL's join above it still matches the rows exactly, so a false
  * positive of the filter costs a row and no result; a filter never drops a row of a key it was given. The dimension is read through the table access method, so it may be a heap table or a sift_table.

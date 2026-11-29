@@ -41,7 +41,7 @@ setup
 			tenant := t;
 			PERFORM set_config('sift.enable_agg', 'on', true);
 			EXECUTE format('EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) SELECT count(*) FROM iso_facts f WHERE sift.in_scope(''iso_facts_col''::regclass, ''tenant_id'', f.dim_a_id, %s)', tenant) INTO p;
-			v6 := p::text LIKE '%SiftAggV6%';
+			v6 := p::text ~ '"Custom Plan Provider": "Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)"';
 			EXECUTE format('SELECT count(*) FROM iso_facts f WHERE sift.in_scope(''iso_facts_col''::regclass, ''tenant_id'', f.dim_a_id, %s)', tenant) INTO from_units;
 			PERFORM set_config('sift.enable_agg', 'off', true);
 			EXECUTE format('SELECT count(*) FROM iso_facts f WHERE f.dim_a_id IN (SELECT dim_a_id FROM iso_grants WHERE tenant_id = %1$s AND deleted_at IS NULL AND dim_a_id IS NOT NULL

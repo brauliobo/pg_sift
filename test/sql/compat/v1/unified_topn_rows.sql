@@ -1,4 +1,4 @@
--- Format 1 on the unified scan (sift.test_unified_agg): ORDER BY .. LIMIT of the rows of a table is SiftAggV6 when the keys are computed from columns, when the statement carries the aggregates of the
+-- Format 1 on the unified scan (sift.test_unified_agg): ORDER BY .. LIMIT of the rows of a table is Sift Aggregate when the keys are computed from columns, when the statement carries the aggregates of the
 -- whole set (count(*) OVER ()), and when a text match narrows the rows, and a float sum has the same bits at any number of workers. The copy of the table without an index is the oracle.
 -- requires: build col
 CREATE EXTENSION pg_sift_test CASCADE;
@@ -27,12 +27,12 @@ BEGIN
 	RETURN x;
 END $$;
 
--- the plan of q on the table has SiftAggV6 (and the text index when it is named) and its rows, in order, are those of the copy
+-- the plan of q on the table has Sift Aggregate (and the text index when it is named) and its rows, in order, are those of the copy
 CREATE FUNCTION served(q text, fts boolean DEFAULT false) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE line text; agg boolean := false; txt boolean := NOT fts;
 BEGIN
 	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 't') LOOP
-		agg := agg OR line LIKE '%SiftAggV6%';
+		agg := agg OR line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
 		txt := txt OR line LIKE '%Search: t_fts%';
 	END LOOP;
 	RETURN agg AND txt AND rows_of(replace(q, '@T', 't')) = rows_of(replace(q, '@T', 'p'));

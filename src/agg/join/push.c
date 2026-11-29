@@ -1,5 +1,5 @@
 /*
- * agg/join/push.c - the path and the node of SiftAggV6Push (v6_join_push.h).
+ * agg/join/push.c - the path and the node of Sift Join Key Aggregate (v6_join_push.h).
  */
 /* check-memory: allow-allocs the arrays follow the statement and the values of the small side of the join, which the planner bounded */
 #include "postgres.h"
@@ -285,7 +285,7 @@ key_template(const PushJoin *j, int int_col, Oid fact_type)
 
 static Plan *push_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
-const CustomPathMethods sift_agg_push_path_methods = {"SiftAggV6Push", push_plan_path, NULL};
+const CustomPathMethods sift_agg_push_path_methods = {"Sift Join Key Aggregate", push_plan_path, NULL};
 
 const CustomPathMethods *
 sift_v6_push_path_methods(void)
@@ -821,7 +821,7 @@ push_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 }
 
 static const CustomExecMethods push_exec_methods = {
-	.CustomName = "SiftAggV6Push",
+	.CustomName = "Sift Join Key Aggregate",
 	.BeginCustomScan = push_begin,
 	.ExecCustomScan = push_exec,
 	.EndCustomScan = push_end,
@@ -838,4 +838,4 @@ push_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_agg_v6_push_plan_methods = {"SiftAggV6Push", push_create_state};
+const CustomScanMethods sift_agg_v6_push_plan_methods = {"Sift Join Key Aggregate", push_create_state};

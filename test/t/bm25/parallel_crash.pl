@@ -1,4 +1,4 @@
-# kill -9 of a parallel worker in the middle of a parallel SiftScan (aggregated, plain and ranked):
+# kill -9 of a parallel worker in the middle of a parallel Sift BM25 Search (aggregated, plain and ranked):
 # the leader fails with the rest of the cluster, crash recovery brings the index back, it verifies,
 # and parallel and serial plans agree with the SQL reference afterwards.
 use strict;

@@ -22,7 +22,7 @@ CREATE FUNCTION uses_projection(q text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%SiftProjSortScan%' THEN RETURN true; END IF;
+		IF l LIKE '%Sift Projection Scan%' THEN RETURN true; END IF;
 	END LOOP;
 	RETURN false;
 END $$;

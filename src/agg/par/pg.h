@@ -1,5 +1,5 @@
 /*
- * agg/par/pg.h - the parallel SiftAggV6 as a node of the executor: what the node keeps (SiftV6ParNode), the five callbacks of a parallel custom scan it implements (v6_par_node.c), the engine
+ * agg/par/pg.h - the parallel Sift Aggregate as a node of the executor: what the node keeps (SiftV6ParNode), the five callbacks of a parallel custom scan it implements (v6_par_node.c), the engine
  * over the groups (v6_par_group.c) and the paths the planner adds (v6_par_path.c).
  */
 #ifndef SIFT_AGG_V6_PAR_PG_H

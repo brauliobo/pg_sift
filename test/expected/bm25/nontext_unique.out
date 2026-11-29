@@ -82,9 +82,9 @@ EXPLAIN (COSTS OFF) SELECT count(*) FROM nt WHERE i4 @@> '17';
 (5 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM nt WHERE v @@> 'bar';
-       QUERY PLAN        
--------------------------
- Custom Scan (SiftCount)
+          QUERY PLAN           
+-------------------------------
+ Custom Scan (Sift BM25 Count)
    Index: nt_v
    Query: 'bar'::text
 (3 rows)

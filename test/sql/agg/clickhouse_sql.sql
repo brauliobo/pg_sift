@@ -1,4 +1,4 @@
--- The analytical SQL of ClickHouse in SiftAggV6 (src/agg/v6_{distinct,argext,filter_pivot,grace_join,asof,datebin_win}.c): sift.arg_max and sift.arg_min, exact COUNT(DISTINCT) of wide and of several columns above work_mem,
+-- The analytical SQL of ClickHouse in Sift Aggregate (src/agg/v6_{distinct,argext,filter_pivot,grace_join,asof,datebin_win}.c): sift.arg_max and sift.arg_min, exact COUNT(DISTINCT) of wide and of several columns above work_mem,
 -- a FILTER pivot of sixteen branches, date_bin(), and AVG of NUMERIC under a window with FILTER, each held to the SQL of the server that defines it. The data is made by arithmetic, so that the output does not depend on the version.
 CREATE EXTENSION pg_sift;
 SET timezone = 'UTC';
@@ -105,7 +105,7 @@ CREATE TABLE quotes AS SELECT i AS id, i % 5 AS sym, i * 13 AS t, i AS px FROM g
 SELECT count(*) AS trades, count(q.px) AS matched, sum(q.px) AS px_sum, sum(q.t) AS t_sum
 FROM trades AS tr LEFT JOIN LATERAL (SELECT px, t FROM quotes AS qq WHERE qq.sym = tr.sym AND qq.t <= tr.t ORDER BY qq.t DESC LIMIT 1) AS q ON true;
 -- ---------------------------------------------------------------------------------------------------------------------------------------------------
--- the same statements over an index of Format 2.0: SiftAggV6 runs them and the answer is the heap's
+-- the same statements over an index of Format 2.0: Sift Aggregate runs them and the answer is the heap's
 -- ---------------------------------------------------------------------------------------------------------------------------------------------------
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
@@ -124,7 +124,7 @@ CREATE FUNCTION runs_v6(q text) RETURNS boolean LANGUAGE plpgsql SET sift.enable
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAggV6)%' THEN RETURN true; END IF;
+		IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN RETURN true; END IF;
 	END LOOP;
 	RETURN false;
 END $$;

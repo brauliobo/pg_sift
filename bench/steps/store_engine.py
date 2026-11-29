@@ -129,7 +129,7 @@ class Client:
         if not self.psql:
             return None
         text = '\n'.join(self.psql.run('EXPLAIN (COSTS OFF) ' + st, capture=True))
-        nodes = list(dict.fromkeys(re.findall(r'Custom Scan \(\w+\)|(?:Parallel )?(?:Seq|Index Only|Index|Bitmap Heap) Scan', text)))
+        nodes = list(dict.fromkeys(re.findall(r'Custom Scan \(Sift [^)]+\)|(?:Parallel )?(?:Seq|Index Only|Index|Bitmap Heap) Scan', text)))
         return ', '.join(nodes)
 
     def close(self):

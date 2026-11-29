@@ -68,7 +68,7 @@ postmaster tree, workers included, and say their scope. Blocks are split by the 
 | `picked` | 0 or 1 | yes | 1 when this arm ran the plan the planner chooses by default: the same plan_hash (schema 7 on), before it the same structure and option |
 | `structure` | text | yes | the structure the EXPLAIN of this run names: heap, btree, gin, sift or mixed |
 | `plan_hash` | text |  | twelve hex digits of the shape of the plan that ran (node types, join types, relations and indexes; no cost, row count or time): rows with one hash ran one plan, so the pick of the planner among arms of one structure that differ in the join method is matched by it (a read, schema 7 on) |
-| `plan_shape` | text |  | the shape the hash is of, as text (`Hash Join[Inner](Seq Scan orders, Custom Scan SiftAgg orders_col)`), cut at 1,000 characters |
+| `plan_shape` | text |  | the shape the hash is of, as text (`Hash Join[Inner](Seq Scan orders, Custom Scan Sift Aggregate orders_col)`), cut at 1,000 characters |
 | `temp` | text | yes | warm or cold |
 | `rep` | integer | yes | the repetition, from 1 |
 | `est_cost` | number |  | the planner total cost of the plan that ran |

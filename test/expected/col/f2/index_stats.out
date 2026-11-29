@@ -127,9 +127,9 @@ SELECT pg_stat_reset_single_table_counters('s_col'::regclass);
 
 RESET enable_bitmapscan; RESET enable_seqscan; SET sift.agg_force = on; SET sift.enable_agg = on;
 SELECT s_nodes($$SELECT grp, sum(amount) FROM s GROUP BY grp$$);
-         s_nodes         
--------------------------
- Custom Scan (SiftAggV6)
+           s_nodes            
+------------------------------
+ Custom Scan (Sift Aggregate)
 (1 row)
 
 SELECT count(*) FROM (SELECT grp, sum(amount) FROM s GROUP BY grp) x;

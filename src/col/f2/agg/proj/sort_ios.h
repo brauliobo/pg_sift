@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/proj/sort_ios.h - SiftProjSortScan without the relation: when every attribute a statement reads (its output and its quals) is an integer-class column (bool, int2, int4, int8, date,
+ * col/f2/agg/proj/sort_ios.h - Sift Projection Scan without the relation: when every attribute a statement reads (its output and its quals) is an integer-class column (bool, int2, int4, int8, date,
  * timestamp, timestamptz) that the projection keeps, the row of an address whose page the visibility map of the relation says is all visible is built from the cells of the projection, and
  * the relation is read only for the addresses of the other pages (the contract of an index-only scan).
  */

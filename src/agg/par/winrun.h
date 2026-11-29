@@ -1,5 +1,5 @@
 /*
- * agg/par/winrun.h - the window node of SiftAggV6 (v6_window.h) on the compute threads of the backend (core/par/pool.h), for the windows that sort their partitions (the parts are sorted by the
+ * agg/par/winrun.h - the window node of Sift Aggregate (v6_window.h) on the compute threads of the backend (core/par/pool.h), for the windows that sort their partitions (the parts are sorted by the
  * PARTITION BY keys only, or by none: v6_win_partsort.h, v6_win_par.h).
  *
  * The leader reads the source (whose rows come with the rows of a partition together) and cuts it in items of whole partitions; a thread sorts the partitions of an item and runs the functions over them

@@ -57,18 +57,18 @@ prep=$(session "PREPARE pq(date) AS $QP" "EXECUTE pq('2026-01-05')" "EXECUTE pq(
 check "a prepared statement with a parameter runs in the scan from its first execution" test "$(scans "$prep")" -ge 3
 # the plan EXPLAIN shows is the one the statement gets, whether it runs or not; CREATE TABLE AS plans its query like a SELECT
 exp=$(session "EXPLAIN (COSTS OFF) $Q")
-check "EXPLAIN as the first statement of a session shows the scan" test "$(grep -c SiftAgg <<<"$exp")" -ge 1
+check "EXPLAIN as the first statement of a session shows the scan" test "$(grep -c 'Custom Scan (Sift Aggregate)' <<<"$exp")" -ge 1
 expa=$(session "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) $Q")
-check "EXPLAIN ANALYZE as the first statement of a session shows the scan and runs it" test "$(grep -c SiftAgg <<<"$expa")" -ge 1 -a "$(scans "$expa")" -ge 1
+check "EXPLAIN ANALYZE as the first statement of a session shows the scan and runs it" test "$(grep -c 'Custom Scan (Sift Aggregate)' <<<"$expa")" -ge 1 -a "$(scans "$expa")" -ge 1
 ctas=$(session "CREATE TEMP TABLE first_ctas AS $Q" "SELECT count(*) FROM first_ctas")
 check "CREATE TABLE AS as the first statement of a session runs its query in the scan" test "$(scans "$ctas")" -ge 1
 ctasoff=$(session "SET sift.enable_agg = off" "CREATE TEMP TABLE first_ctas AS $Q" "SELECT count(*) FROM first_ctas")
 check "and creates the rows of the normal plan" test "$(grep -v '^scans|' <<<"$ctas")" == "$(grep -v '^scans|' <<<"$ctasoff")"
 # an EXPLAIN that follows other statements of its query string (psql \;) is planned again from its own text, not from the first statement of the string
 expm=$({ echo "SELECT 1 \\; EXPLAIN (COSTS OFF) $Q;"; } | sql af)
-check "EXPLAIN after another statement of the same query string shows the scan" test "$(grep -c SiftAgg <<<"$expm")" -ge 1
+check "EXPLAIN after another statement of the same query string shows the scan" test "$(grep -c 'Custom Scan (Sift Aggregate)' <<<"$expm")" -ge 1
 expset=$({ echo "SET enable_seqscan = on \\; EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) $Q;"; echo "SELECT 'scans', value FROM sift.stats(local => true) WHERE name = 'scans';"; } | sql af)
-check "EXPLAIN ANALYZE after a SET of the same query string runs the scan" test "$(grep -c SiftAgg <<<"$expset")" -ge 1 -a "$(scans "$expset")" -ge 1
+check "EXPLAIN ANALYZE after a SET of the same query string runs the scan" test "$(grep -c 'Custom Scan (Sift Aggregate)' <<<"$expset")" -ge 1 -a "$(scans "$expset")" -ge 1
 # a table the cursor below reads
 sql af "CREATE TABLE lfacts (id int PRIMARY KEY, g int, items jsonb)" \
 	"INSERT INTO lfacts SELECT i, i % 9, jsonb_build_array(jsonb_build_object('qty', i % 5), jsonb_build_object('qty', i % 3)) FROM generate_series(1, 20000) i" \

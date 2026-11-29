@@ -41,7 +41,7 @@ SQL
 
 GROUPS_Q="SELECT coalesce(string_agg(grp || ':' || n || ':' || s, ',' ORDER BY grp), '') FROM (SELECT grp, count(*) AS n, sum(amount) AS s FROM t GROUP BY grp) x"
 answer() { sql "$1" "LOAD 'pg_sift'" "SET sift.enable_agg = $2" "SET max_parallel_workers_per_gather = 0" "$GROUPS_Q" | tail -1; }
-pushdown() { sql "$1" "LOAD 'pg_sift'" "SET sift.enable_agg = on" "SET max_parallel_workers_per_gather = 0" "EXPLAIN (COSTS OFF) $GROUPS_Q" | grep -c SiftAgg; }
+pushdown() { sql "$1" "LOAD 'pg_sift'" "SET sift.enable_agg = on" "SET max_parallel_workers_per_gather = 0" "EXPLAIN (COSTS OFF) $GROUPS_Q" | grep -c 'Custom Scan (Sift Aggregate)'; }
 valid() { [[ $(sql primary "SELECT indisvalid AND indisready FROM pg_index WHERE indexrelid = 't_idx'::regclass") == t ]]; }
 
 written() { [[ $(sql primary "SELECT count(*) FROM t WHERE pad = 'w'") -gt $base ]]; }

@@ -1,4 +1,4 @@
--- doc @? '$.items[*] ? (..)' and jsonb_path_exists(doc, '$.items[*] ? (..)') on an index of format major 2 that keeps the members of the elements of doc.items: SiftAggV6 tests the elements as
+-- doc @? '$.items[*] ? (..)' and jsonb_path_exists(doc, '$.items[*] ? (..)') on an index of format major 2 that keeps the members of the elements of doc.items: Sift Aggregate tests the elements as
 -- it tests those of the array doc -> 'items', and a row the leaves do not hold (a document that is no object, items that is no array, a member of another JSON type) is decided by the call itself, lax
 -- mode, strict mode and errors included. A comparison with a float leaf (the leaf rounds), a filter on a scalar path and Format 1 keep the normal plan. Each statement runs with the scan and without
 -- it: `scan` or `plain`, then whether the rows are the same; `why`: an arm the plan uses. NOT of the call is NULL for a NULL document only (the presence leaf of the column tells it from one

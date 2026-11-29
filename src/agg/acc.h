@@ -1,5 +1,5 @@
 /*
- * agg/acc.h - the accumulator of an aggregate of SiftAggV6 (32 bytes: n, v0, v1, aux), how two partial states of it combine, and the base-10000 digits of a scaled 128-bit sum.
+ * agg/acc.h - the accumulator of an aggregate of Sift Aggregate (32 bytes: n, v0, v1, aux), how two partial states of it combine, and the base-10000 digits of a scaled 128-bit sum.
  *
  * The combine is exact and associative for every kind: counts add, integer sums add as 128-bit integers (the sum of a derived numeric as a 192-bit one), a minimum or maximum keeps the better (a float with PostgreSQL's order: every NaN above
  * +Infinity), the argument of arg_max/arg_min keeps the better key, and the count of a COUNT(DISTINCT) is a piece of the count (the groups are disjoint across partitions) that adds. group.c folds

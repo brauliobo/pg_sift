@@ -1,5 +1,5 @@
 /*
- * agg/hybrid/hybrid.h - SiftHybridScan: a structured scan of the columnar store (a sift_col index or a sift_table) and a ranked text scan hand each other the TIDs they keep
+ * agg/hybrid/hybrid.h - Sift Hybrid Scan: a structured scan of the columnar store (a sift_col index or a sift_table) and a ranked text scan hand each other the TIDs they keep
  * as a core/tidbridge.h bridge.
  *
  * Direction A (SIFT_HYB_COL_TO_BM25): the structured quals are more selective than the query. The store scan fills the bridge, the ranked search reads only the superblocks

@@ -1,5 +1,5 @@
 /*
- * agg/par/node.h - the parallel SiftAggV6 as exec.c sees it: an opaque node state and the callbacks of a parallel custom scan it forwards to. exec.c cannot include v6_par.h (the headers of the
+ * agg/par/node.h - the parallel Sift Aggregate as exec.c sees it: an opaque node state and the callbacks of a parallel custom scan it forwards to. exec.c cannot include v6_par.h (the headers of the
  * executor and those of the hash tables declare the same comparison operators), so what it needs of the run is here, as plain values.
  */
 #ifndef SIFT_AGG_V6_PAR_NODE_H

@@ -1,4 +1,4 @@
--- A Sort of many rows over the groups of a scan is done by a SiftSort node: the distinct values of each sort key are sorted once with the comparator of the key
+-- A Sort of many rows over the groups of a scan is done by a Sift Sort node: the distinct values of each sort key are sorted once with the comparator of the key
 -- (its sort operator, collation and nulls order), and the rows by the ranks. The rows come out in the order of the Sort they replace, for text, numeric, float, date
 -- and expression keys, DESC, NULLS FIRST and LAST, ties, a scroll cursor read backwards, a merge join, a rescan, with workers, and the Sort under a Limit stays.
 CREATE EXTENSION pg_sift;
@@ -27,14 +27,14 @@ BEGIN
 	EXECUTE format('SELECT md5(string_agg(q::text, E''\n'')) FROM (%s) q', q) INTO r;
 	RETURN r;
 END $$;
--- whether the plan of the statement has a SiftSort node, and a Sort
+-- whether the plan of the statement has a Sift Sort node, and a Sort
 CREATE FUNCTION r_plan(q text, workers int) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text[] := '{}';
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	PERFORM set_config('max_parallel_workers_per_gather', workers::text, true);
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftSort\)' THEN r := r || 'SiftSort'::text; ELSIF l ~ '^\s*(-> +)?Sort$' THEN r := r || 'Sort'::text; END IF;
+		IF l ~ 'Custom Scan \(Sift Sort\)' THEN r := r || 'Sift Sort'::text; ELSIF l ~ '^\s*(-> +)?Sort$' THEN r := r || 'Sort'::text; END IF;
 	END LOOP;
 	RETURN CASE WHEN cardinality(r) = 0 THEN 'none' ELSE array_to_string(r, ' ') END;
 END $$;
@@ -57,11 +57,11 @@ INSERT INTO r_q VALUES
 	(15, 'SELECT a, c, n, s FROM (SELECT a, c, count(*) n, sum(id) s FROM r GROUP BY a, c) x FULL JOIN (SELECT a % 13 a, c, 1 m FROM r GROUP BY 1, 2) y USING (a, c) ORDER BY c DESC NULLS LAST, a, n');
 -- the group keys alone are ordered by the scan itself: the same shapes behind a measure, so that the Sort stays
 INSERT INTO r_q SELECT n + 100, replace(q, 'ORDER BY ', 'ORDER BY count(*) % 3, ') FROM r_q WHERE n BETWEEN 2 AND 8;
--- every shape: a SiftSort in the plan (a Sort when the node is not offered), and the rows equal to the normal plan's, without and with workers
+-- every shape: a Sift Sort in the plan (a Sort when the node is not offered), and the rows equal to the normal plan's, without and with workers
 SELECT n, r_plan(q, 0) plan_serial, r_sum(q, true, 0) = r_sum(q, false, 0) same_serial, r_sum(q, true, 3) = r_sum(q, false, 0) same_workers FROM r_q ORDER BY n;
   n  | plan_serial | same_serial | same_workers 
 -----+-------------+-------------+--------------
-   1 | SiftSort    | t           | t
+   1 | Sift Sort   | t           | t
    2 | none        | t           | t
    3 | none        | t           | t
    4 | none        | t           | t
@@ -69,47 +69,47 @@ SELECT n, r_plan(q, 0) plan_serial, r_sum(q, true, 0) = r_sum(q, false, 0) same_
    6 | none        | t           | t
    7 | none        | t           | t
    8 | none        | t           | t
-   9 | SiftSort    | t           | t
+   9 | Sift Sort   | t           | t
   10 | none        | t           | t
-  11 | SiftSort    | t           | t
-  12 | SiftSort    | t           | t
-  13 | SiftSort    | t           | t
-  14 | SiftSort    | t           | t
-  15 | SiftSort    | t           | t
- 102 | SiftSort    | t           | t
- 103 | SiftSort    | t           | t
- 104 | SiftSort    | t           | t
- 105 | SiftSort    | t           | t
- 106 | SiftSort    | t           | t
- 107 | SiftSort    | t           | t
- 108 | SiftSort    | t           | t
+  11 | Sift Sort   | t           | t
+  12 | Sift Sort   | t           | t
+  13 | Sift Sort   | t           | t
+  14 | Sift Sort   | t           | t
+  15 | Sift Sort   | t           | t
+ 102 | Sift Sort   | t           | t
+ 103 | Sift Sort   | t           | t
+ 104 | Sift Sort   | t           | t
+ 105 | Sift Sort   | t           | t
+ 106 | Sift Sort   | t           | t
+ 107 | Sift Sort   | t           | t
+ 108 | Sift Sort   | t           | t
 (22 rows)
 
 SELECT n, r_plan(q, 3) plan_workers FROM r_q ORDER BY n;
   n  | plan_workers 
 -----+--------------
-   1 | SiftSort
-   2 | SiftSort
-   3 | SiftSort
+   1 | Sift Sort
+   2 | Sift Sort
+   3 | Sift Sort
    4 | none
    5 | none
    6 | none
-   7 | SiftSort
-   8 | SiftSort
-   9 | SiftSort
-  10 | SiftSort
-  11 | SiftSort
-  12 | SiftSort
-  13 | SiftSort
-  14 | SiftSort
-  15 | SiftSort
- 102 | SiftSort
- 103 | SiftSort
- 104 | SiftSort
- 105 | SiftSort
- 106 | SiftSort
- 107 | SiftSort
- 108 | SiftSort
+   7 | Sift Sort
+   8 | Sift Sort
+   9 | Sift Sort
+  10 | Sift Sort
+  11 | Sift Sort
+  12 | Sift Sort
+  13 | Sift Sort
+  14 | Sift Sort
+  15 | Sift Sort
+ 102 | Sift Sort
+ 103 | Sift Sort
+ 104 | Sift Sort
+ 105 | Sift Sort
+ 106 | Sift Sort
+ 107 | Sift Sort
+ 108 | Sift Sort
 (22 rows)
 
 -- a key with a nondeterministic collation: the groups that are equal for the collation are one group, shown as either of the values, so the rows are compared lowered
@@ -120,15 +120,15 @@ CREATE INDEX rc_col ON rc USING sift_col (id, a, t);
 VACUUM ANALYZE rc;
 SELECT r_plan(q, 0) plan, r_sum(q, true, 0) = r_sum(q, false, 0) same
 FROM (VALUES ('SELECT lower(t), a, n FROM (SELECT t, a, count(*) n FROM rc GROUP BY t, a ORDER BY count(*) % 3, t, a DESC) q')) v(q);
-   plan   | same 
-----------+------
- SiftSort | t
+   plan    | same 
+-----------+------
+ Sift Sort | t
 (1 row)
 
 SELECT r_plan(q, 0) plan FROM (VALUES ('SELECT t, a, count(*) n FROM rc GROUP BY t, a ORDER BY count(*) % 3, t, a DESC')) v(q);
-   plan   
-----------
- SiftSort
+   plan    
+-----------
+ Sift Sort
 (1 row)
 
 -- a single key of an integer type is sorted by the Sort itself
@@ -148,9 +148,9 @@ SELECT r_plan('SELECT a, b, count(*) n FROM r WHERE id < 100 GROUP BY a, b ORDER
 
 SET work_mem = '64kB';
 SELECT r_plan(q, 0) FROM r_q WHERE n = 1;
-  r_plan  
-----------
- SiftSort
+  r_plan   
+-----------
+ Sift Sort
 (1 row)
 
 SELECT r_sum(q, true, 0) = r_sum(q, false, 0) FROM r_q WHERE n = 1;
@@ -227,7 +227,7 @@ SET enable_mergejoin = off;
 SELECT r_plan(q, 0) rescan_plan, r_sum(q, true, 0) = r_sum(q, false, 0) rescan_same FROM r_q2;
  rescan_plan | rescan_same 
 -------------+-------------
- SiftSort    | t
+ Sift Sort   | t
 (1 row)
 
 RESET enable_material;
@@ -237,9 +237,9 @@ RESET enable_mergejoin;
 SET enable_hashjoin = off;
 SET enable_nestloop = off;
 SELECT r_plan('SELECT x.a, x.b, x.n, y.n m FROM (SELECT a, b, count(*) n FROM r GROUP BY a, b ORDER BY count(*) % 3, b, a) x JOIN (SELECT a, b, count(*) n FROM r GROUP BY a, b ORDER BY count(*) % 3, b, a) y ON x.b = y.b AND x.a = y.a % 50', 0) merge_join_plan;
-           merge_join_plan           
--------------------------------------
- SiftSort SiftSort SiftSort SiftSort
+             merge_join_plan             
+-----------------------------------------
+ Sift Sort Sift Sort Sift Sort Sift Sort
 (1 row)
 
 RESET enable_hashjoin;
@@ -247,7 +247,7 @@ RESET enable_nestloop;
 SELECT r_plan('SELECT a, b, count(*) n FROM r GROUP BY a, b ORDER BY count(*) % 3, b DESC NULLS LAST, a', 0) cursor_plan;
  cursor_plan 
 -------------
- SiftSort
+ Sift Sort
 (1 row)
 
 DROP TABLE r_q;

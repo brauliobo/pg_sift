@@ -1,4 +1,4 @@
--- count(*) over the index (SiftCount): visibility map pages from bitmaps, other pages through
+-- count(*) over the index (Sift BM25 Count): visibility map pages from bitmaps, other pages through
 -- the heap, equal to a sequential count under dead, deleted and aborted rows
 CREATE EXTENSION pg_sift;
 
@@ -68,7 +68,7 @@ SELECT sift_plan('SELECT count(*) FROM c WHERE body @@> ''fox'' AND grp = 1');
 SELECT count(*) FROM c WHERE body @@> 'fox' AND grp = 1;
 SELECT count(*), count(id) FROM c WHERE body @@> 'fox';
 SET sift.enable_scan = off;
-SELECT sift_plan('SELECT count(*) FROM c WHERE body @@> ''fox''') !~ 'SiftCount' AS other_plan;
+SELECT sift_plan('SELECT count(*) FROM c WHERE body @@> ''fox''') !~ 'Sift BM25 Count' AS other_plan;
 RESET sift.enable_scan;
 
 -- vacuum clears the deleted documents' bits (dirty superblocks, pages back in the visibility map), and

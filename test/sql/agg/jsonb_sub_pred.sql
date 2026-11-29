@@ -1,4 +1,4 @@
--- keys of a jsonb document inside PostgreSQL expressions, with and without an unnest, in SiftAggV6 (src/agg/qual/jsonb.c, src/agg/expr/pg.c, src/col/f2/agg/unnest/run.c): the `->>` text and
+-- keys of a jsonb document inside PostgreSQL expressions, with and without an unnest, in Sift Aggregate (src/agg/qual/jsonb.c, src/agg/expr/pg.c, src/col/f2/agg/unnest/run.c): the `->>` text and
 -- float8 cast of a key as an input of an expression, and as a key or an argument beside the elements of an array. A row whose document holds the key as another JSON type than its leaf's (a number, a boolean,
 -- an object or an array where text is declared, a numeric string where a float is), a JSON null, a missing key, a missing document and a row still in the slab of the index are in the data: the value of the
 -- exception is the one the heap gives. Every statement runs over the index and over a heap twin (the truth): the first word says they agree, the second whether the plan is the node's.
@@ -47,7 +47,7 @@ ANALYZE sc;
 CREATE FUNCTION same(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE a text; b text; line text; node boolean := false;
 BEGIN
-	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'sc') LOOP node := node OR line LIKE '%SiftAgg%'; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'sc') LOOP node := node OR line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)'; END LOOP;
 	EXECUTE format('SELECT coalesce(md5(string_agg(r::text, ''|'' ORDER BY r::text)), '''') FROM (%s) r', replace(q, '@T', 'sc')) INTO a;
 	EXECUTE format('SELECT coalesce(md5(string_agg(r::text, ''|'' ORDER BY r::text)), '''') FROM (%s) r', replace(q, '@T', 'sh')) INTO b;
 	RETURN (CASE WHEN a = b THEN 'same' ELSE 'DIFFERENT' END) || ' ' || (CASE WHEN node THEN 'node' ELSE 'normal' END) || ' ' || q;

@@ -1,6 +1,6 @@
 /*
- * bm25/cscan/cscan.c - executor side of SiftScan (heap order or ranked) and
- * SiftCount.
+ * bm25/cscan/cscan.c - executor side of Sift BM25 Search (heap order or ranked) and
+ * Sift BM25 Count.
  *
  * The scan tuple has the layout of custom_scan_tlist: needed heap columns,
  * then sift.score / sift.max_score values the scan computes; upper nodes and

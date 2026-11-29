@@ -1,5 +1,5 @@
 /*
- * agg/two/two.h - SiftAggV6Two, the two-level aggregate: an outer aggregate over a sub-select (or a UNION ALL of them) whose arms are SiftAggV6 aggregates of one scan, each
+ * agg/two/two.h - Sift Two-Level Aggregate, the two-level aggregate: an outer aggregate over a sub-select (or a UNION ALL of them) whose arms are Sift Aggregate aggregates of one scan, each
  * grouped by a unique row id. The arms run as they plan (they share one pass of the index, agg/fuse/fuse.h) and every group of an arm (a cell: the share of one row in one
  * group) folds into the groups of the outer aggregate in the node, so no grouping of PostgreSQL runs above the arms.
  */

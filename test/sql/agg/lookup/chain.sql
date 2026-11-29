@@ -1,5 +1,5 @@
 -- A lookup join keyed by columns of an earlier lookup's table (entities of the same type, with NULLs): the rows are the same as the normal plan's.
--- SiftAggV6 groups by an expression of the second lookup's columns (the coalesce of an unmatched row) on the joined rows.
+-- Sift Aggregate groups by an expression of the second lookup's columns (the coalesce of an unmatched row) on the joined rows.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -45,7 +45,7 @@ SELECT label, n FROM r1_on WHERE label IN ('none', 'L0') ORDER BY label;
 -- order); the scan joins in the order of the statement and answers it
 \set chain_columns 'SELECT m.label, e.kind, count(*) AS n, sum(f.amount) AS total, count(m.label) AS labelled FROM facts f LEFT JOIN ents e ON e.id = f.ent_id LEFT JOIN maps m ON m.kind = e.kind AND m.tier = e.tier AND m.cat = f.cat GROUP BY 1, 2'
 \set chain_where 'SELECT e.tier, count(*) AS n FROM facts f LEFT JOIN ents e ON e.id = f.ent_id LEFT JOIN maps m ON m.kind = e.kind AND m.tier = e.tier WHERE m.label IS NULL GROUP BY 1'
-SELECT count(*) FILTER (WHERE l LIKE '%Custom Scan (SiftAggV6)%') AS v6 FROM (SELECT * FROM explain_lines(:'chain_columns') UNION ALL SELECT * FROM explain_lines(:'chain_where')) x(l);
+SELECT count(*) FILTER (WHERE l LIKE '%Custom Scan (Sift Aggregate)%') AS v6 FROM (SELECT * FROM explain_lines(:'chain_columns') UNION ALL SELECT * FROM explain_lines(:'chain_where')) x(l);
 CREATE TEMP TABLE r3_on AS :chain_columns;
 CREATE TEMP TABLE r4_on AS :chain_where;
 SET sift.enable_agg = off;

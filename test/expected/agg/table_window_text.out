@@ -1,4 +1,4 @@
--- The text quals of a window over a sift_table (a text =, <>, LIKE, IN or an OR of them in the WHERE of a window Top-N) are quals of the SiftAggV6Window scan: the machine of agg/vexpr/vexpr.h runs the
+-- The text quals of a window over a sift_table (a text =, <>, LIKE, IN or an OR of them in the WHERE of a window Top-N) are quals of the Sift Window scan: the machine of agg/vexpr/vexpr.h runs the
 -- clauses over numbers, and the clauses over text narrow the batches the source gives (agg/source_quals.h). Every check runs the statement on the table and on a heap twin holding the
 -- same rows, compares the rows as text, and asserts the node that read the table.
 -- requires: build col
@@ -45,7 +45,7 @@ BEGIN
 	IF text_of(replace(q, '@T@', 'wt')) IS DISTINCT FROM text_of(replace(q, '@T@', 'wh')) THEN
 		RAISE EXCEPTION 'FAILED %: the rows of the table are not those of the heap twin', name;
 	END IF;
-	IF plan NOT LIKE '%Custom Scan (SiftAggV6Window)%' OR plan LIKE '%Seq Scan%' THEN RAISE EXCEPTION 'FAILED %: SiftAggV6Window did not read the table: %', name, plan; END IF;
+	IF plan NOT LIKE '%Custom Scan (Sift Window)%' OR plan LIKE '%Seq Scan%' THEN RAISE EXCEPTION 'FAILED %: Sift Window did not read the table: %', name, plan; END IF;
 	RETURN name || ': ok';
 END $$;
 \echo == the Top-N of a partition with a text qual

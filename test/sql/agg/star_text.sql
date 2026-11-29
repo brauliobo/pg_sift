@@ -1,4 +1,4 @@
--- A text query (body @@> 'q') next to a lookup join: the star scan of SiftAggV6 takes the hits of the text index as the rows it reads (a Search line next to its Lookup Joins), except for a semi join;
+-- A text query (body @@> 'q') next to a lookup join: the star scan of Sift Aggregate takes the hits of the text index as the rows it reads (a Search line next to its Lookup Joins), except for a semi join;
 -- a row Top-N reads them on every pass of the dimensions as the groups do.
 -- Each statement returns what the same statement does with a volatile qual (the plan of PostgreSQL), and the plan column says whether the scan has a Search and Lookup Joins together.
 SET client_min_messages = warning;

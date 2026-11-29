@@ -49,7 +49,7 @@ BEGIN
 	FROM unnest((ARRAY['alpha', 'beta', 'gamma', 'delta', 'omega', 'sigma', 'kappa', 'zeta', 'red', 'green', 'blue', 'cyan', 'wire', 'cable', 'rope', 'pad', 'x17'])[1:n]) w;
 	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) SELECT id FROM os WHERE ' || q || ' ORDER BY sift.score(ctid) DESC LIMIT 3'
 	LOOP
-		found := found OR line LIKE '%SiftScan%';
+		found := found OR line LIKE '%Sift BM25 Search%';
 	END LOOP;
 	RETURN found;
 END $$;

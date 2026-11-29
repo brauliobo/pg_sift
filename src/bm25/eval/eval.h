@@ -2,7 +2,7 @@
  * bm25/eval/eval.h - query engine: bind a query to an index snapshot, then
  * iterate matches in heap order, rank top-k, or count.
  *
- * Independent of the planner: used by amgetbitmap, SiftScan, SiftCount,
+ * Independent of the planner: used by amgetbitmap, Sift BM25 Search, Sift BM25 Count,
  * selectivity estimation and sift.verify. Statistics (N, avgdl, df, idf)
  * are frozen at bind time, so rescans of the same plan are consistent.
  * Every object lives in the context passed to sift_state_open().

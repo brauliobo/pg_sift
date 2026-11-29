@@ -1,4 +1,4 @@
--- Ranked top-k through a partitioned parent: each partition runs its own ranked SiftScan with its own index
+-- Ranked top-k through a partitioned parent: each partition runs its own ranked Sift BM25 Search with its own index
 -- statistics and a MergeAppend takes the global top k. The reference is the same query on every leaf partition, merged by score.
 CREATE EXTENSION pg_sift;
 CREATE FUNCTION rp_plan(q text) RETURNS text LANGUAGE plpgsql AS $$
@@ -80,66 +80,66 @@ CREATE INDEX rp_tenant ON rp (tenant);
 ANALYZE rp;
 -- the plan: a ranked scan of every partition under a MergeAppend; the score reaches the output
 SELECT rp_plan('SELECT id, sift.score(ctid) FROM rp WHERE body @@> ''alpha beta'' ORDER BY sift.score(ctid) DESC LIMIT 5');
-                    rp_plan                     
-------------------------------------------------
- Limit                                         +
-   ->  Merge Append                            +
-         Sort Key: (sift.score(rp.ctid)) DESC  +
-         ->  Custom Scan (SiftScan) on rp1 rp_1+
-               Index: rp1_body_idx             +
-               Query: 'alpha beta'::text       +
-               Order: score DESC               +
-               Limit Hint: 5                   +
-               Shared Floor: true              +
-         ->  Custom Scan (SiftScan) on rp2 rp_2+
-               Index: rp2_body_idx             +
-               Query: 'alpha beta'::text       +
-               Order: score DESC               +
-               Limit Hint: 5                   +
-               Shared Floor: true              +
-         ->  Custom Scan (SiftScan) on rp3 rp_3+
-               Index: rp3_body_idx             +
-               Query: 'alpha beta'::text       +
-               Order: score DESC               +
-               Limit Hint: 5                   +
-               Shared Floor: true              +
-         ->  Custom Scan (SiftScan) on rp4 rp_4+
-               Index: rp4_body_idx             +
-               Query: 'alpha beta'::text       +
-               Order: score DESC               +
-               Limit Hint: 5                   +
+                        rp_plan                         
+--------------------------------------------------------
+ Limit                                                 +
+   ->  Merge Append                                    +
+         Sort Key: (sift.score(rp.ctid)) DESC          +
+         ->  Custom Scan (Sift BM25 Search) on rp1 rp_1+
+               Index: rp1_body_idx                     +
+               Query: 'alpha beta'::text               +
+               Order: score DESC                       +
+               Limit Hint: 5                           +
+               Shared Floor: true                      +
+         ->  Custom Scan (Sift BM25 Search) on rp2 rp_2+
+               Index: rp2_body_idx                     +
+               Query: 'alpha beta'::text               +
+               Order: score DESC                       +
+               Limit Hint: 5                           +
+               Shared Floor: true                      +
+         ->  Custom Scan (Sift BM25 Search) on rp3 rp_3+
+               Index: rp3_body_idx                     +
+               Query: 'alpha beta'::text               +
+               Order: score DESC                       +
+               Limit Hint: 5                           +
+               Shared Floor: true                      +
+         ->  Custom Scan (Sift BM25 Search) on rp4 rp_4+
+               Index: rp4_body_idx                     +
+               Query: 'alpha beta'::text               +
+               Order: score DESC                       +
+               Limit Hint: 5                           +
                Shared Floor: true
 (1 row)
 
 SELECT rp_plan('SELECT id FROM rp WHERE body @@> ''rare'' ORDER BY sift.score(ctid) DESC LIMIT 5');
-                    rp_plan                     
-------------------------------------------------
- Limit                                         +
-   ->  Merge Append                            +
-         Sort Key: (sift.score(rp.ctid)) DESC  +
-         ->  Custom Scan (SiftScan) on rp1 rp_1+
-               Index: rp1_body_idx             +
-               Query: 'rare'::text             +
-               Order: score DESC               +
-               Limit Hint: 5                   +
-               Shared Floor: true              +
-         ->  Custom Scan (SiftScan) on rp2 rp_2+
-               Index: rp2_body_idx             +
-               Query: 'rare'::text             +
-               Order: score DESC               +
-               Limit Hint: 5                   +
-               Shared Floor: true              +
-         ->  Custom Scan (SiftScan) on rp3 rp_3+
-               Index: rp3_body_idx             +
-               Query: 'rare'::text             +
-               Order: score DESC               +
-               Limit Hint: 5                   +
-               Shared Floor: true              +
-         ->  Custom Scan (SiftScan) on rp4 rp_4+
-               Index: rp4_body_idx             +
-               Query: 'rare'::text             +
-               Order: score DESC               +
-               Limit Hint: 5                   +
+                        rp_plan                         
+--------------------------------------------------------
+ Limit                                                 +
+   ->  Merge Append                                    +
+         Sort Key: (sift.score(rp.ctid)) DESC          +
+         ->  Custom Scan (Sift BM25 Search) on rp1 rp_1+
+               Index: rp1_body_idx                     +
+               Query: 'rare'::text                     +
+               Order: score DESC                       +
+               Limit Hint: 5                           +
+               Shared Floor: true                      +
+         ->  Custom Scan (Sift BM25 Search) on rp2 rp_2+
+               Index: rp2_body_idx                     +
+               Query: 'rare'::text                     +
+               Order: score DESC                       +
+               Limit Hint: 5                           +
+               Shared Floor: true                      +
+         ->  Custom Scan (Sift BM25 Search) on rp3 rp_3+
+               Index: rp3_body_idx                     +
+               Query: 'rare'::text                     +
+               Order: score DESC                       +
+               Limit Hint: 5                           +
+               Shared Floor: true                      +
+         ->  Custom Scan (Sift BM25 Search) on rp4 rp_4+
+               Index: rp4_body_idx                     +
+               Query: 'rare'::text                     +
+               Order: score DESC                       +
+               Limit Hint: 5                           +
                Shared Floor: true
 (1 row)
 
@@ -181,35 +181,35 @@ SELECT rp_check('rp', 'alpha beta') AS and_query, rp_check('rp', 'rare') AS rare
  ok        | ok   | ok       | ok        | ok     | ok     | ok       | ok
 (1 row)
 
--- pruning to one partition (a plain ranked SiftScan) and to none
+-- pruning to one partition (a plain ranked Sift BM25 Search) and to none
 SELECT rp_plan('SELECT id FROM rp WHERE body @@> ''rare'' AND id < 1000 ORDER BY sift.score(ctid) DESC LIMIT 5');
-                rp_plan                 
-----------------------------------------
- Limit                                 +
-   ->  Custom Scan (SiftScan) on rp1 rp+
-         Index: rp1_body_idx           +
-         Query: 'rare'::text           +
-         Order: score DESC             +
+                    rp_plan                     
+------------------------------------------------
+ Limit                                         +
+   ->  Custom Scan (Sift BM25 Search) on rp1 rp+
+         Index: rp1_body_idx                   +
+         Query: 'rare'::text                   +
+         Order: score DESC                     +
          Limit Hint: 5
 (1 row)
 
 SELECT rp_plan('SELECT id FROM rp WHERE body @@> ''rare'' AND id >= 1000 AND id < 2000 ORDER BY sift.score(ctid) DESC LIMIT 5');
-                    rp_plan                     
-------------------------------------------------
- Limit                                         +
-   ->  Merge Append                            +
-         Sort Key: (sift.score(rp.ctid)) DESC  +
-         ->  Custom Scan (SiftScan) on rp2 rp_1+
-               Index: rp2_body_idx             +
-               Query: 'rare'::text             +
-               Order: score DESC               +
-               Limit Hint: 5                   +
-               Shared Floor: true              +
-         ->  Custom Scan (SiftScan) on rp3 rp_2+
-               Index: rp3_body_idx             +
-               Query: 'rare'::text             +
-               Order: score DESC               +
-               Limit Hint: 5                   +
+                        rp_plan                         
+--------------------------------------------------------
+ Limit                                                 +
+   ->  Merge Append                                    +
+         Sort Key: (sift.score(rp.ctid)) DESC          +
+         ->  Custom Scan (Sift BM25 Search) on rp2 rp_1+
+               Index: rp2_body_idx                     +
+               Query: 'rare'::text                     +
+               Order: score DESC                       +
+               Limit Hint: 5                           +
+               Shared Floor: true                      +
+         ->  Custom Scan (Sift BM25 Search) on rp3 rp_2+
+               Index: rp3_body_idx                     +
+               Query: 'rare'::text                     +
+               Order: score DESC                       +
+               Limit Hint: 5                           +
                Shared Floor: true
 (1 row)
 
@@ -444,28 +444,28 @@ SELECT ro_same('alpha beta', 7), ro_same('alpha beta', 1000), ro_same('rare OR b
 (1 row)
 
 SELECT rp_plan('SELECT id FROM ro WHERE body @@> ''rare'' ORDER BY sift.score(ctid) DESC LIMIT 5');
-                    rp_plan                     
-------------------------------------------------
- Limit                                         +
-   ->  Merge Append                            +
-         Sort Key: (sift.score(ro.ctid)) DESC  +
-         ->  Custom Scan (SiftScan) on ro1 ro_1+
-               Index: ro1_body_idx             +
-               Query: 'rare'::text             +
-               Order: score DESC               +
-               Limit Hint: 5                   +
-               Shared Floor: true              +
-         ->  Custom Scan (SiftScan) on ro2 ro_2+
-               Index: ro2_body_idx             +
-               Query: 'rare'::text             +
-               Order: score DESC               +
-               Limit Hint: 5                   +
-               Shared Floor: true              +
-         ->  Custom Scan (SiftScan) on ro3 ro_3+
-               Index: ro3_body_idx             +
-               Query: 'rare'::text             +
-               Order: score DESC               +
-               Limit Hint: 5                   +
+                        rp_plan                         
+--------------------------------------------------------
+ Limit                                                 +
+   ->  Merge Append                                    +
+         Sort Key: (sift.score(ro.ctid)) DESC          +
+         ->  Custom Scan (Sift BM25 Search) on ro1 ro_1+
+               Index: ro1_body_idx                     +
+               Query: 'rare'::text                     +
+               Order: score DESC                       +
+               Limit Hint: 5                           +
+               Shared Floor: true                      +
+         ->  Custom Scan (Sift BM25 Search) on ro2 ro_2+
+               Index: ro2_body_idx                     +
+               Query: 'rare'::text                     +
+               Order: score DESC                       +
+               Limit Hint: 5                           +
+               Shared Floor: true                      +
+         ->  Custom Scan (Sift BM25 Search) on ro3 ro_3+
+               Index: ro3_body_idx                     +
+               Query: 'rare'::text                     +
+               Order: score DESC                       +
+               Limit Hint: 5                           +
                Shared Floor: true
 (1 row)
 
@@ -483,34 +483,34 @@ FROM generate_series(0, 2999) i;
 CREATE INDEX rm_body ON rm USING sift (body);
 ANALYZE rm;
 SELECT rp_plan('SELECT id FROM rm WHERE body @@> ''rare'' ORDER BY sift.score(ctid) DESC LIMIT 5');
-                      rp_plan                      
----------------------------------------------------
- Limit                                            +
-   ->  Merge Append                               +
-         Sort Key: (sift.score(rm.ctid)) DESC     +
-         ->  Custom Scan (SiftScan) on rm_lo0 rm_1+
-               Index: rm_lo0_body_idx             +
-               Query: 'rare'::text                +
-               Order: score DESC                  +
-               Limit Hint: 5                      +
-               Shared Floor: true                 +
-         ->  Custom Scan (SiftScan) on rm_lo1 rm_2+
-               Index: rm_lo1_body_idx             +
-               Query: 'rare'::text                +
-               Order: score DESC                  +
-               Limit Hint: 5                      +
-               Shared Floor: true                 +
-         ->  Custom Scan (SiftScan) on rm_hi0 rm_3+
-               Index: rm_hi0_body_idx             +
-               Query: 'rare'::text                +
-               Order: score DESC                  +
-               Limit Hint: 5                      +
-               Shared Floor: true                 +
-         ->  Custom Scan (SiftScan) on rm_hi1 rm_4+
-               Index: rm_hi1_body_idx             +
-               Query: 'rare'::text                +
-               Order: score DESC                  +
-               Limit Hint: 5                      +
+                          rp_plan                          
+-----------------------------------------------------------
+ Limit                                                    +
+   ->  Merge Append                                       +
+         Sort Key: (sift.score(rm.ctid)) DESC             +
+         ->  Custom Scan (Sift BM25 Search) on rm_lo0 rm_1+
+               Index: rm_lo0_body_idx                     +
+               Query: 'rare'::text                        +
+               Order: score DESC                          +
+               Limit Hint: 5                              +
+               Shared Floor: true                         +
+         ->  Custom Scan (Sift BM25 Search) on rm_lo1 rm_2+
+               Index: rm_lo1_body_idx                     +
+               Query: 'rare'::text                        +
+               Order: score DESC                          +
+               Limit Hint: 5                              +
+               Shared Floor: true                         +
+         ->  Custom Scan (Sift BM25 Search) on rm_hi0 rm_3+
+               Index: rm_hi0_body_idx                     +
+               Query: 'rare'::text                        +
+               Order: score DESC                          +
+               Limit Hint: 5                              +
+               Shared Floor: true                         +
+         ->  Custom Scan (Sift BM25 Search) on rm_hi1 rm_4+
+               Index: rm_hi1_body_idx                     +
+               Query: 'rare'::text                        +
+               Order: score DESC                          +
+               Limit Hint: 5                              +
                Shared Floor: true
 (1 row)
 
@@ -522,13 +522,13 @@ SELECT rp_check('rm', 'rare') AS rare, rp_check('rm', 'alpha beta') AS and_query
 (1 row)
 
 SELECT rp_plan('SELECT id FROM rm WHERE body @@> ''rare'' AND id >= 1000 AND id % 2 = 1 ORDER BY sift.score(ctid) DESC LIMIT 5');
-                  rp_plan                  
--------------------------------------------
- Limit                                    +
-   ->  Custom Scan (SiftScan) on rm_hi1 rm+
-         Index: rm_hi1_body_idx           +
-         Query: 'rare'::text              +
-         Order: score DESC                +
+                      rp_plan                      
+---------------------------------------------------
+ Limit                                            +
+   ->  Custom Scan (Sift BM25 Search) on rm_hi1 rm+
+         Index: rm_hi1_body_idx                   +
+         Query: 'rare'::text                      +
+         Order: score DESC                        +
          Limit Hint: 5
 (1 row)
 

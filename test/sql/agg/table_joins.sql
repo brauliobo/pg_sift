@@ -1,4 +1,4 @@
--- A sift_table with no sift_col index joined to a dimension whose rows are kept (RIGHT and FULL JOIN, the table on the nullable side of a LEFT JOIN) is read by SiftAggV6, row for row as its heap twin
+-- A sift_table with no sift_col index joined to a dimension whose rows are kept (RIGHT and FULL JOIN, the table on the nullable side of a LEFT JOIN) is read by Sift Aggregate, row for row as its heap twin
 -- is answered: the dimension rows no table row matches are given once, the table rows no dimension matches keep their NULLs. Every check prints t.
 -- requires: build col
 CREATE EXTENSION IF NOT EXISTS pg_sift;
@@ -40,7 +40,7 @@ INSERT INTO cases VALUES
 	('dimension full join', 'SELECT d.kind, count(f.id) AS n, sum(f.v) AS s FROM jd d FULL JOIN @T f ON d.id = f.k GROUP BY 1');
 
 SELECT name, parity(q) AS same_as_heap FROM cases ORDER BY name;
-SELECT name, plan_has(q, 'Custom Scan (SiftAggV6)') AS served_by_agg_v6, plan_has(q, 'Table: jt') AS reads_the_table FROM cases ORDER BY name;
+SELECT name, plan_has(q, 'Custom Scan (Sift Aggregate)') AS served_by_agg_v6, plan_has(q, 'Table: jt') AS reads_the_table FROM cases ORDER BY name;
 
 DROP TABLE cases, jt, jh, jd;
 DROP FUNCTION on_table(text, boolean), parity(text), plan_has(text, text);

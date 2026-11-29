@@ -1,4 +1,4 @@
--- The semi join pushed into the scan of SiftAggV6 as an array of keys (EXISTS over one equality of two integer columns) is a join of one pair of columns: a second equality of the
+-- The semi join pushed into the scan of Sift Aggregate as an array of keys (EXISTS over one equality of two integer columns) is a join of one pair of columns: a second equality of the
 -- subquery (another column of each side) stays with the join, whose rows the array does not decide. Every query is run with the node and without it (sift.enable_agg) and the two
 -- answers are compared; the first word says they agree, the second whether the plan pushed the join into the scan.
 CREATE EXTENSION pg_sift;
@@ -30,7 +30,7 @@ BEGIN
 	a := answer(q);
 	SET LOCAL sift.enable_agg = off;
 	b := answer(q);
-	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan LIKE '%SiftAggV6Push%' THEN 'pushed' ELSE 'not pushed' END);
+	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan LIKE '%Sift Join Key Aggregate%' THEN 'pushed' ELSE 'not pushed' END);
 END $$;
 
 SELECT q, same(q) FROM unnest(ARRAY[

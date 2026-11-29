@@ -31,7 +31,7 @@ BEGIN
 	scans := 0;
 	outer_agg := false;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftAgg' THEN scans := scans + 1; END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN scans := scans + 1; END IF;
 		IF l ~ 'Pushed Aggregates: .*count\(DISTINCT row\)' THEN outer_agg := true; END IF;
 	END LOOP;
 	DROP TABLE r_on, r_off;

@@ -1,5 +1,5 @@
 /*
- * agg/gen/gen.c - SV6_GEN_PG: the states, arguments, transition, combine and final of the generic aggregates in the groups of SiftAggV6 (v6_gen.h)
+ * agg/gen/gen.c - SV6_GEN_PG: the states, arguments, transition, combine and final of the generic aggregates in the groups of Sift Aggregate (v6_gen.h)
  */
 #include "postgres.h"
 

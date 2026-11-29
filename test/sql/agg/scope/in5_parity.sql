@@ -39,7 +39,7 @@ BEGIN
 		PERFORM set_config('sift.enable_agg', 'on', true);
 		EXECUTE q INTO a;
 		FOR plan IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-			IF plan LIKE '%SiftAggV6Scope%' THEN served := served + 1; END IF;
+			IF plan ~ 'Custom Scan \(Sift Scope (Scan|Summary)\)' THEN served := served + 1; END IF;
 		END LOOP;
 		PERFORM set_config('sift.enable_agg', 'off', true);
 		EXECUTE q INTO b;
@@ -79,7 +79,7 @@ CREATE FUNCTION pg_temp.scope_scan(q text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE l text; plan text := '';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP plan := plan || l; END LOOP;
-	RETURN plan LIKE '%SiftAggV6Scope%scan of the facts%';
+	RETURN plan LIKE '%Sift Scope Scan%scan of the facts%';
 END $$;
 SELECT pg_temp.scope_scan('EXECUTE in_by_kind(2, ''k1'')') AS generic_scan,
 	pg_temp.scope_scan('SELECT k, (SELECT count(*) FROM in_pf f JOIN in_pk p ON p.entity_id = f.entity_id WHERE p.parent_id = 3 AND f.qty > k AND f.kind <> ''k2'') FROM generate_series(1, 4) k') AS subplan_scan;

@@ -1,4 +1,4 @@
--- jsonb_typeof(doc -> 'key') of a shredded key as a column of the scan of SiftAggV6 (src/agg/qual/jsonb.c): the type each row's chunk keeps of the key (a value of the leaf's own type, the tag of
+-- jsonb_typeof(doc -> 'key') of a shredded key as a column of the scan of Sift Aggregate (src/agg/qual/jsonb.c): the type each row's chunk keeps of the key (a value of the leaf's own type, the tag of
 -- a value the leaf could not hold, a JSON null) is a text the scan hands to a group key, an aggregate argument, a FILTER and any qual that no scan key says (<>, NOT IN, IS NULL, OR, CASE), and a
 -- statement that reads both the type and the value of one key apart from the scan keys keeps the normal plan. Documents that are no object (a number, a string, an array, a JSON null, SQL NULL),
 -- a missing key, a JSON null and a string among the numbers are in the data. Every statement runs over the index and over a heap twin (the truth): the first word says they agree, the second whether
@@ -46,7 +46,7 @@ VACUUM (FREEZE, ANALYZE) jc;
 CREATE FUNCTION same(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE a text; b text; line text; node boolean := false;
 BEGIN
-	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'jc') LOOP node := node OR line LIKE '%SiftAgg%'; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'jc') LOOP node := node OR line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)'; END LOOP;
 	EXECUTE format('SELECT coalesce(md5(string_agg(r::text, ''|'' ORDER BY r::text)), '''') FROM (%s) r', replace(q, '@T', 'jc')) INTO a;
 	EXECUTE format('SELECT coalesce(md5(string_agg(r::text, ''|'' ORDER BY r::text)), '''') FROM (%s) r', replace(q, '@T', 'jh')) INTO b;
 	RETURN (CASE WHEN a = b THEN 'same' ELSE 'DIFFERENT' END) || ' ' || (CASE WHEN node THEN 'node' ELSE 'normal' END) || ' ' || q;

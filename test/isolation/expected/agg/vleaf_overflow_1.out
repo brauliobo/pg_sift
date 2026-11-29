@@ -8,7 +8,7 @@ step s1prep: BEGIN;
 		  EXPLAIN (COSTS OFF) EXECUTE len;
 QUERY PLAN                                                            
 ----------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                               
+Custom Scan (Sift Aggregate)                                          
   Index: iso_vl_col                                                   
   Group Keys: grp                                                     
   Pushed Aggregates: sum(((iso_vl.m ->> 'a'::text))::double precision)
@@ -17,7 +17,7 @@ Custom Scan (SiftAggV6)
 
 QUERY PLAN                                                             
 -----------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                
+Custom Scan (Sift Aggregate)                                           
   Index: iso_vl_col                                                    
   Group Keys: grp                                                      
   Pushed Aggregates: sum(jsonb_array_length((iso_vl.doc -> 'l'::text)))
@@ -36,7 +36,7 @@ step s1prep: BEGIN;
 		  EXPLAIN (COSTS OFF) EXECUTE len;
 QUERY PLAN                                                            
 ----------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                               
+Custom Scan (Sift Aggregate)                                          
   Index: iso_vl_col                                                   
   Group Keys: grp                                                     
   Pushed Aggregates: sum(((iso_vl.m ->> 'a'::text))::double precision)
@@ -45,7 +45,7 @@ Custom Scan (SiftAggV6)
 
 QUERY PLAN                                                             
 -----------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                
+Custom Scan (Sift Aggregate)                                           
   Index: iso_vl_col                                                    
   Group Keys: grp                                                      
   Pushed Aggregates: sum(jsonb_array_length((iso_vl.doc -> 'l'::text)))
@@ -64,7 +64,7 @@ step s1prep: BEGIN;
 		  EXPLAIN (COSTS OFF) EXECUTE len;
 QUERY PLAN                                                            
 ----------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                               
+Custom Scan (Sift Aggregate)                                          
   Index: iso_vl_col                                                   
   Group Keys: grp                                                     
   Pushed Aggregates: sum(((iso_vl.m ->> 'a'::text))::double precision)
@@ -73,7 +73,7 @@ Custom Scan (SiftAggV6)
 
 QUERY PLAN                                                             
 -----------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                
+Custom Scan (Sift Aggregate)                                           
   Index: iso_vl_col                                                    
   Group Keys: grp                                                      
   Pushed Aggregates: sum(jsonb_array_length((iso_vl.doc -> 'l'::text)))
@@ -99,7 +99,7 @@ grp|   s
 
 QUERY PLAN                                                            
 ----------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                               
+Custom Scan (Sift Aggregate)                                          
   Index: iso_vl_col                                                   
   Group Keys: grp                                                     
   Pushed Aggregates: sum(((iso_vl.m ->> 'a'::text))::double precision)
@@ -116,7 +116,7 @@ step s1prep: BEGIN;
 		  EXPLAIN (COSTS OFF) EXECUTE len;
 QUERY PLAN                                                            
 ----------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                               
+Custom Scan (Sift Aggregate)                                          
   Index: iso_vl_col                                                   
   Group Keys: grp                                                     
   Pushed Aggregates: sum(((iso_vl.m ->> 'a'::text))::double precision)
@@ -125,7 +125,7 @@ Custom Scan (SiftAggV6)
 
 QUERY PLAN                                                             
 -----------------------------------------------------------------------
-Custom Scan (SiftAggV6)                                                
+Custom Scan (Sift Aggregate)                                           
   Index: iso_vl_col                                                    
   Group Keys: grp                                                      
   Pushed Aggregates: sum(jsonb_array_length((iso_vl.doc -> 'l'::text)))

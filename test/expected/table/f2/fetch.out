@@ -85,9 +85,9 @@ BEGIN
 	END LOOP;
 END $$;
 SELECT plan_nodes('SELECT c, (SELECT count(*) FROM t o WHERE o.cust = c) FROM generate_series(1, 30) c');
-         plan_nodes          
------------------------------
- ->  Custom Scan (SiftAggV6)
+            plan_nodes            
+----------------------------------
+ ->  Custom Scan (Sift Aggregate)
 (1 row)
 
 SELECT rows_of('SELECT c, (SELECT count(*) FROM t o WHERE o.cust = c), (SELECT sum(amt) FROM t o WHERE o.cust = c) FROM generate_series(1, 30) c') =
@@ -141,9 +141,9 @@ EXECUTE pc(NULL);
 RESET plan_cache_mode;
 -- 3. a keyset page in descending order of the projection (a bounded sort of the rows that satisfy the quals)
 SELECT plan_nodes('SELECT id, ts, amt FROM t WHERE cust = 12 AND (ts, id) < (timestamptz ''2024-02-01'', 150000) ORDER BY ts DESC, id DESC LIMIT 25');
-             plan_nodes             
-------------------------------------
- ->  Custom Scan (SiftProjSortScan)
+               plan_nodes               
+----------------------------------------
+ ->  Custom Scan (Sift Projection Scan)
 (1 row)
 
 SELECT rows_of('SELECT id, ts, amt FROM t WHERE cust = 12 AND (ts, id) < (timestamptz ''2024-02-01'', 150000) ORDER BY ts DESC, id DESC LIMIT 25') =

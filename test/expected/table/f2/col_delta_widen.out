@@ -15,7 +15,7 @@ UPDATE wh SET amount = amount + 1 WHERE k % 2 = 0;
 EXPLAIN (COSTS OFF) SELECT count(*), sum(amount) FROM w WHERE k BETWEEN 100 AND 200;
                   QUERY PLAN                  
 ----------------------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    Table: w
    Filters: (k >= 100) AND (k <= 200)
    Pushed Aggregates: count(*), sum(w.amount)

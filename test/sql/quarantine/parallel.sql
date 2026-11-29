@@ -17,7 +17,7 @@ CREATE FUNCTION workers_of(q text) RETURNS int LANGUAGE plpgsql AS $$
 DECLARE l text; w int := 0; node boolean := false;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		node := node OR l ~ 'Parallel Custom Scan \(SiftAggV6\)';
+		node := node OR l ~ 'Parallel Custom Scan \(Sift Aggregate\)';
 		IF l ~ 'Workers Planned: ' THEN w := substring(l from 'Workers Planned: (\d+)')::int; END IF;
 	END LOOP;
 	RETURN CASE WHEN node THEN w ELSE 0 END;

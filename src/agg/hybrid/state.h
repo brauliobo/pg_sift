@@ -1,5 +1,5 @@
 /*
- * agg/hybrid/state.h - the state the executors of SiftHybridScan (hybrid_exec.c) and SiftHybridAgg (hybrid_agg_exec.c) share, and the steps they take the same way (hybrid_store.c): the
+ * agg/hybrid/state.h - the state the executors of Sift Hybrid Scan (hybrid_exec.c) and Sift Hybrid Aggregate (hybrid_agg_exec.c) share, and the steps they take the same way (hybrid_store.c): the
  * indexes and the quals opened, the right hand sides of the query and of the quals bound, the direction chosen once the query is known, the checks the heap makes of a TID.
  */
 #ifndef SIFT_HYBRID_STATE_H

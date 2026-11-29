@@ -1,6 +1,6 @@
 /*
  * agg/two/fold.h - the cells of the arms of a two-level aggregate folded into its outer groups: each cell's inputs (agg/two/int.h) evaluated into the vectors of a batch, which the
- * groups of SiftAggV6 (agg/engine.h) take as they take the batches of a scan.
+ * groups of Sift Aggregate (agg/engine.h) take as they take the batches of a scan.
  */
 #ifndef SIFT_AGG_TWO_FOLD_H
 #define SIFT_AGG_TWO_FOLD_H

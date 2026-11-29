@@ -1,5 +1,5 @@
 /*
- * col/f2/cube/test/shape.c - the scenarios of sift._test_scope_v6 (col/f2/cube/test/core.c) for three shapes of a scope that changes to the rows and the
+ * col/f2/cube/test/shape.c - the scenarios of sift._test_scope_summary (col/f2/cube/test/core.c) for three shapes of a scope that changes to the rows and the
  * pairs have to keep exact: a key with few rows in a granule (no level-0 slice), a null filter that leaves the soft-deleted rows out, and a scope
  * clustered by primary key whose members move between keys. Each is compared with a brute force over the rows.
  */

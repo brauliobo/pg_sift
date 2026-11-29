@@ -1,4 +1,4 @@
--- The filters of a statement are applied by the table source on the encoded chunks, as the sift_col index does (the Filters of SiftAggV6), and give the
+-- The filters of a statement are applied by the table source on the encoded chunks, as the sift_col index does (the Filters of Sift Aggregate), and give the
 -- rows of the normal plan: comparisons, ranges, IN and NOT IN lists, NULL tests, on a table with write buffer rows, tombstones, a numeric column
 -- holding NaN, and a column added after the first groups were written (those groups read it as NULL, or as the default of ADD COLUMN .. DEFAULT).
 CREATE EXTENSION pg_sift;
@@ -11,14 +11,14 @@ UPDATE tf SET n = 'NaN' WHERE id % 1001 = 0;
 VACUUM (FREEZE, ANALYZE) tf;
 
 \ir test/common/sql/agg/rows.sql
--- the conditions the table source applies: the conjuncts of the Filters of SiftAggV6 (forced: a top-N of a few rows is cheaper read by the normal plan), 'normal' for the normal plan
+-- the conditions the table source applies: the conjuncts of the Filters of Sift Aggregate (forced: a top-N of a few rows is cheaper read by the normal plan), 'normal' for the normal plan
 CREATE FUNCTION in_source(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text := 'normal';
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	PERFORM set_config('sift.agg_force', 'on', true);
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ 'SiftAggV6' THEN r := '0'; END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN r := '0'; END IF;
 		IF l ~ '^\s*Filters: ' THEN r := (SELECT count(*) + 1 FROM regexp_matches(l, '\) AND \(', 'g'))::text; END IF;
 	END LOOP;
 	RETURN r;

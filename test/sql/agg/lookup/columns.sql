@@ -1,4 +1,4 @@
--- A joined table of text, varchar, date, timestamp, timestamptz, int2, bigint, bool and numeric columns (a NaN included) is a lookup join of SiftAggV6, whether
+-- A joined table of text, varchar, date, timestamp, timestamptz, int2, bigint, bool and numeric columns (a NaN included) is a lookup join of Sift Aggregate, whether
 -- its sift_col index covers the columns or not: the rows are those of the snapshot (a row changed by the transaction, a dead row and a row of the write buffer
 -- included) and the answers are those of the normal plan.
 CREATE EXTENSION pg_sift;
@@ -44,7 +44,7 @@ INSERT INTO shapes VALUES
  (10, $q$SELECT dp.n, count(*) FROM ev JOIN dp ON dp.k = ev.k AND dp.i8 > 100000000 GROUP BY 1 ORDER BY 1 LIMIT 20$q$),
  (8, $q$SELECT dn.grp, count(*), sum(ev.v) FROM ev JOIN dn ON dn.k = ev.k GROUP BY 1 ORDER BY 1$q$);
 
--- the rows of the answer, and whether SiftAggV6 joins the table
+-- the rows of the answer, and whether Sift Aggregate joins the table
 CREATE FUNCTION lookup(sql text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE l text; BEGIN
 	PERFORM set_config('sift.enable_agg', 'true', true);

@@ -1,4 +1,4 @@
--- The scans of PostgreSQL are off, as in the plan-choice gate, so that the node plans where it can. A dimension of a join of Custom Scan (SiftAggV6) that the fact table's filter says the keys of (fact.k IN (...)) is read through its own index, one probe a key, and not whole.
+-- The scans of PostgreSQL are off, as in the plan-choice gate, so that the node plans where it can. A dimension of a join of Custom Scan (Sift Aggregate) that the fact table's filter says the keys of (fact.k IN (...)) is read through its own index, one probe a key, and not whole.
 -- Inner, left, semi and anti joins: the rows must be those of sift.enable_agg = off, with NULL keys on both sides, keys the dimension does not have, a NULL in the list, a list that
 -- leaves no fact row, keys that match many dimension rows, a dimension changed by the transaction, and a list of most of the keys, which the node does not probe.
 CREATE EXTENSION pg_sift;
@@ -28,8 +28,8 @@ BEGIN
 	engine := 'normal';
 	probed := false;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAggV6)%' THEN engine := 'SiftAggV6'; END IF;
-		IF l LIKE '%SiftAggV6Push%' THEN engine := 'push'; END IF;
+		IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN engine := 'Sift Aggregate'; END IF;
+		IF l LIKE '%Sift Join Key Aggregate%' THEN engine := 'push'; END IF;
 		IF l ~ '(Index|Recheck) Cond: .*k = ANY' THEN probed := true; END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT x::text AS r FROM (%s) x', q);
@@ -56,33 +56,33 @@ INSERT INTO stmts VALUES
 (11, 'SELECT f.g, count(*) FROM f JOIN d ON d.k = f.k WHERE f.k IN (3, 7) AND f.v > 10 AND d.w < 20 GROUP BY f.g'),
 (12, 'SELECT f.g, count(*) FROM f JOIN d ON d.k = f.k WHERE f.k = ANY (ARRAY[3, 7, 11]) GROUP BY f.g');
 SELECT id, (same(q)).* FROM stmts ORDER BY id;
- id |  engine   | probed | result_rows | vs_heap 
-----+-----------+--------+-------------+---------
-  1 | SiftAggV6 | t      |           2 |       0
-  2 | SiftAggV6 | t      |           2 |       0
-  3 | push      | t      |           2 |       0
-  4 | SiftAggV6 | t      |           2 |       0
-  5 | SiftAggV6 | t      |           1 |       0
-  6 | SiftAggV6 | t      |           4 |       0
-  7 | SiftAggV6 | t      |           0 |       0
-  8 | SiftAggV6 | t      |           4 |       0
-  9 | push      | t      |           0 |       0
- 10 | SiftAggV6 | t      |           1 |       0
- 11 | SiftAggV6 | t      |           1 |       0
- 12 | SiftAggV6 | t      |           1 |       0
+ id |     engine     | probed | result_rows | vs_heap 
+----+----------------+--------+-------------+---------
+  1 | Sift Aggregate | t      |           2 |       0
+  2 | Sift Aggregate | t      |           2 |       0
+  3 | push           | t      |           2 |       0
+  4 | Sift Aggregate | t      |           2 |       0
+  5 | Sift Aggregate | t      |           1 |       0
+  6 | Sift Aggregate | t      |           4 |       0
+  7 | Sift Aggregate | t      |           0 |       0
+  8 | Sift Aggregate | t      |           4 |       0
+  9 | push           | t      |           0 |       0
+ 10 | Sift Aggregate | t      |           1 |       0
+ 11 | Sift Aggregate | t      |           1 |       0
+ 12 | Sift Aggregate | t      |           1 |       0
 (12 rows)
 
 -- a list of most of the distinct keys reads the dimension whole
 SELECT (same(format('SELECT f.g, count(*), sum(d.w) FROM f JOIN d ON d.k = f.k WHERE f.k IN (%s) GROUP BY f.g', (SELECT string_agg(i::text, ',') FROM generate_series(1, 200) i)))).*;
-  engine   | probed | result_rows | vs_heap 
------------+--------+-------------+---------
- SiftAggV6 | f      |           4 |       0
+     engine     | probed | result_rows | vs_heap 
+----------------+--------+-------------+---------
+ Sift Aggregate | f      |           4 |       0
 (1 row)
 
 SELECT (same(format('SELECT f.g, count(*) FROM f WHERE f.k IN (%s) AND NOT EXISTS (SELECT 1 FROM d WHERE d.k = f.k AND d.w > 28) GROUP BY f.g', (SELECT string_agg(i::text, ',') FROM generate_series(1, 200) i)))).*;
-  engine   | probed | result_rows | vs_heap 
------------+--------+-------------+---------
- SiftAggV6 | f      |           4 |       0
+     engine     | probed | result_rows | vs_heap 
+----------------+--------+-------------+---------
+ Sift Aggregate | f      |           4 |       0
 (1 row)
 
 -- a dimension the transaction changed: the probe reads the rows of its snapshot
@@ -92,20 +92,20 @@ UPDATE d SET k = 7 WHERE k = 11;
 UPDATE d SET w = w + 100 WHERE k = 13;
 INSERT INTO d VALUES (20001, 3, 'tz', 1), (20002, NULL, 'tz', 2);
 SELECT id, (same(q)).* FROM stmts WHERE id IN (1, 2, 3, 4) ORDER BY id;
- id |  engine   | probed | result_rows | vs_heap 
-----+-----------+--------+-------------+---------
-  1 | SiftAggV6 | t      |           2 |       0
-  2 | SiftAggV6 | t      |           2 |       0
-  3 | push      | t      |           2 |       0
-  4 | SiftAggV6 | t      |           2 |       0
+ id |     engine     | probed | result_rows | vs_heap 
+----+----------------+--------+-------------+---------
+  1 | Sift Aggregate | t      |           2 |       0
+  2 | Sift Aggregate | t      |           2 |       0
+  3 | push           | t      |           2 |       0
+  4 | Sift Aggregate | t      |           2 |       0
 (4 rows)
 
 ROLLBACK;
 SELECT id, (same(q)).* FROM stmts WHERE id IN (1, 4) ORDER BY id;
- id |  engine   | probed | result_rows | vs_heap 
-----+-----------+--------+-------------+---------
-  1 | SiftAggV6 | t      |           2 |       0
-  4 | SiftAggV6 | t      |           2 |       0
+ id |     engine     | probed | result_rows | vs_heap 
+----+----------------+--------+-------------+---------
+  1 | Sift Aggregate | t      |           2 |       0
+  4 | Sift Aggregate | t      |           2 |       0
 (2 rows)
 
 DROP FUNCTION same(text);

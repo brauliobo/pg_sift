@@ -5,12 +5,12 @@ CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 
 CREATE FUNCTION pp_plan(q text) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.plan_text(q) $$;
--- a SiftScan with a bitmap child (under a Gather or not), a Gather over a SiftScan, a serial SiftScan or another plan
+-- a Sift BM25 Search with a bitmap child (under a Gather or not), a Gather over a Sift BM25 Search, a serial Sift BM25 Search or another plan
 CREATE FUNCTION pp_kind(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
 	p text := pp_plan(q);
 BEGIN
-	RETURN CASE WHEN p !~ 'SiftScan' THEN 'other' WHEN p ~ 'Bitmap Index Scan' THEN CASE WHEN p ~ 'Gather' THEN 'parallel pushdown' ELSE 'pushdown' END
+	RETURN CASE WHEN p !~ 'Sift BM25 Search' THEN 'other' WHEN p ~ 'Bitmap Index Scan' THEN CASE WHEN p ~ 'Gather' THEN 'parallel pushdown' ELSE 'pushdown' END
 	            WHEN p ~ 'Gather' THEN 'parallel' ELSE 'serial' END;
 END $$;
 
@@ -39,7 +39,7 @@ $$;
 CREATE TABLE pp_modes (par text, push text);
 INSERT INTO pp_modes VALUES ('off', 'off'), ('off', 'on'), ('off', 'force'), ('on', 'off'), ('on', 'on'), ('on', 'force');
 
--- the plan kind where the cost model leaves no choice: forced, the SiftScan has a bitmap child and is parallel when parallel scans are on
+-- the plan kind where the cost model leaves no choice: forced, the Sift BM25 Search has a bitmap child and is parallel when parallel scans are on
 CREATE FUNCTION pp_kinds(par text, push text, OUT ranked_filtered text, OUT ranked text) LANGUAGE plpgsql AS $$
 BEGIN
 	PERFORM pp_set(par, push);

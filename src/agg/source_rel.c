@@ -1,5 +1,5 @@
 /*
- * agg/source_rel.c - the sources of a base relation for the operators of SiftAggV6 (v6_source_rel.h), and the plan of one of them.
+ * agg/source_rel.c - the sources of a base relation for the operators of Sift Aggregate (v6_source_rel.h), and the plan of one of them.
  */
 #include "postgres.h"
 

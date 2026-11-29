@@ -48,7 +48,7 @@ CREATE FUNCTION plan_kind(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text := 'normal';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAgg%' THEN r := 'scan'; END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN r := 'scan'; END IF;
 	END LOOP;
 	RETURN r;
 END $$;
@@ -162,7 +162,7 @@ SELECT format(c.q, 'copy_parts', '$1') || ' ORDER BY 1' AS q FROM classes c WHER
 EXPLAIN (COSTS OFF) :q \bind 1 \g
                                QUERY PLAN                                
 -------------------------------------------------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    Index: copy_parts_p1_tenant_id_id_dim_a_id_created_at_kind_amount_idx
    Partitions: 1
    Filters: (tenant_id = 1)

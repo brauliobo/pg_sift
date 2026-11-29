@@ -1,5 +1,5 @@
 -- GROUP BY a key that is a constant for the statement (a literal, a stable function of settings) groups the rows into one group: an empty input has no group, so no row, where a
--- global aggregate has one. PostgreSQL drops such a key from the grouping it plans, and SiftAggV6 must not take what is left for a global aggregate: over a sift_col index and over a
+-- global aggregate has one. PostgreSQL drops such a key from the grouping it plans, and Sift Aggregate must not take what is left for a global aggregate: over a sift_col index and over a
 -- sift_table (no statistics: the plan the scan wins by its page costs) the statement answers the rows of the heap, with and without rows, with a real key beside the constant, and a global aggregate still gives its one row of zeros.
 -- requires: build col
 SET client_min_messages = warning;
@@ -27,8 +27,8 @@ $$ SELECT sift_helpers.same_rows(replace(q, '@T', 'cc'), replace(q, '@T', 'ch'))
 CREATE FUNCTION plan_ok(q text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE line text; n int := 0;
 BEGIN
-	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'cc') LOOP n := n + (line LIKE '%SiftAggV6%')::int; END LOOP;
-	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'ct') LOOP n := n + (line LIKE '%SiftAggV6%')::int; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'cc') LOOP n := n + (line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)')::int; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS off) ' || replace(q, '@T', 'ct') LOOP n := n + (line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)')::int; END LOOP;
 	RETURN n = 2;
 END $$;
 SELECT count(*) AS heap_rows FROM (SELECT (current_setting('server_version_num')::int > 0) AS k, count(*) AS n FROM ch WHERE total < 0 GROUP BY 1) s;

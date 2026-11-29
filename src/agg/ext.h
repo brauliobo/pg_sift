@@ -1,5 +1,5 @@
 /*
- * agg/ext.h - what the aggregate scan of SiftAggV6 reads beyond the columns of one table: the small relations of a star join (up to SIFT_STAR_MAX_DIMS dimensions, each an inner or left
+ * agg/ext.h - what the aggregate scan of Sift Aggregate reads beyond the columns of one table: the small relations of a star join (up to SIFT_STAR_MAX_DIMS dimensions, each an inner or left
  * equi join of the fact table, read whole from the plan of the dimension into the tables of agg/star/star.h) and the array an unnest of the index takes apart (the elements of the array
  * column's leaves, without the rows being built). The planner makes a SiftV6Ext, plan.c stores it with the spec (v6_spec_pack.c), and exec.c hands it to the scan.
  */

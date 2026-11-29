@@ -26,32 +26,32 @@ BEGIN
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE format('SELECT coalesce(string_agg(r::text, E''\n''), '''') FROM (%s) r', q) INTO y;
 	SET LOCAL sift.enable_agg = on;
-	node := coalesce((regexp_match(p, 'Custom Scan \((Sift\w+)\)'))[1], 'none');
+	node := coalesce((regexp_match(p, 'Custom Scan \((Sift [^)]+)\)'))[1], 'none');
 	same := x = y;
 	RETURN NEXT;
 END $$;
 SELECT * FROM check_q($$SELECT id, ts, amount FROM t WHERE memo @@> 'cable wire' AND gone IS NULL ORDER BY ts DESC, id DESC LIMIT 8$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+       node        | same 
+-------------------+------
+ Sift Ordered Scan | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT id, ts FROM t WHERE memo @@> 'plug' ORDER BY ts, id LIMIT 20 OFFSET 5$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+       node        | same 
+-------------------+------
+ Sift Ordered Scan | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT id, ts FROM t WHERE memo @@> 'panel' AND ts >= date '2024-06-01' ORDER BY ts DESC, id LIMIT 3$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+       node        | same 
+-------------------+------
+ Sift Ordered Scan | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT id, ts FROM t WHERE memo @@> 'cable wire fuse' ORDER BY ts, id LIMIT 5$$);
-   node    | same 
------------+------
- SiftAggV6 | t
+       node        | same 
+-------------------+------
+ Sift Ordered Scan | t
 (1 row)
 
 DROP TABLE t;

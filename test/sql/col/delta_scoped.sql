@@ -23,7 +23,7 @@ CREATE FUNCTION scope_plan() RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE line text;
 BEGIN
 	FOR line IN EXECUTE 'EXPLAIN (COSTS off) SELECT p.parent_id, count(*), sum(e.qty) FROM ev e JOIN entity_parents p USING (entity_id) GROUP BY p.parent_id' LOOP
-		IF line LIKE '%SiftAggV6Scope%' THEN RETURN true; END IF;
+		IF line ~ 'Custom Scan \(Sift Scope (Scan|Summary)\)' THEN RETURN true; END IF;
 	END LOOP;
 	RETURN false;
 END $$;

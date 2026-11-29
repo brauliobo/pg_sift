@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`col @@> ANY (array)`: the scan of the OR (SiftScan, SiftCount, the score) against the bitmap scan, by array size and shape.
+"""`col @@> ANY (array)`: the scan of the OR (Sift BM25 Search, Sift BM25 Count, the score) against the bitmap scan, by array size and shape.
 
   bench/any_array.py sets  DB TABLE COL            band LO HI NAME ...    store the arrays (table arrsets) from the words of a document-frequency band
   bench/any_array.py run   DB TABLE COL RUNS [NAME,...] > any-array.tsv   time every array in every mode; PG* variables pick the server
@@ -84,7 +84,7 @@ def planning(db, mode, query, runs):
 
 def plan_node(db, mode, query):
     out = psql(db, f"{MODES[mode]}\n\\pset format unaligned\n\\pset tuples_only on\nEXPLAIN (COSTS OFF) {query};\n")
-    for pat, name in (('SiftCount', 'SiftCount'), ('SiftScan', 'SiftScan'), ('Bitmap Heap Scan', 'Bitmap'), ('Seq Scan', 'SeqScan')):
+    for pat, name in (('Sift BM25 Count', 'Sift BM25 Count'), ('Sift BM25 Search', 'Sift BM25 Search'), ('Bitmap Heap Scan', 'Bitmap'), ('Seq Scan', 'SeqScan')):
         if pat in out:
             return name
     return '?'

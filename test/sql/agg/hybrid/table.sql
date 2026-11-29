@@ -1,4 +1,4 @@
--- SiftHybridAgg over a sift_table: the groups of an aggregate over a text query and structured quals, folded from the columns of the table's store. Every result is compared with the same
+-- Sift Hybrid Aggregate over a sift_table: the groups of an aggregate over a text query and structured quals, folded from the columns of the table's store. Every result is compared with the same
 -- query that the hybrid node refuses (a volatile qual is added) and the node is read from EXPLAIN (the direction is the cost model's: both are folded and compared). The statements run on a table with committed, updated and deleted rows,
 -- and again inside the transaction that changed them.
 SET client_min_messages = warning;
@@ -20,7 +20,7 @@ CREATE FUNCTION ha_node(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; n text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftHybrid' THEN n := substring(l from 'Custom Scan \((SiftHybrid[A-Za-z]+)\)'); END IF;
+		IF l ~ 'Custom Scan \(Sift Hybrid ' THEN n := substring(l from 'Custom Scan \((Sift Hybrid (?:Scan|Aggregate))\)'); END IF;
 		IF n <> 'none' AND l ~ 'Hybrid Store: ' THEN n := n || ' ' || substring(l from 'Hybrid Store: (.+)$'); END IF;
 	END LOOP;
 	RETURN n;

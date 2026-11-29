@@ -1,5 +1,5 @@
 -- SELECT DISTINCT, ctid ranges, joins to a sub-select, a range of periods and the shapes around them on Format 2.0: each statement runs with the cost settings of the coverage proofs
--- (a page costs 10000, no Memoize) and with sift.enable_agg = off, and the rows must be the same. The engine column is the plan of the first run: SiftAggV6 where the node serves the shape,
+-- (a page costs 10000, no Memoize) and with sift.enable_agg = off, and the rows must be the same. The engine column is the plan of the first run: Sift Aggregate where the node serves the shape,
 -- normal where PostgreSQL's plan does (a shape the node does not serve yet stays there with its rows as the heap's).
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
@@ -42,7 +42,7 @@ BEGIN
 	SET LOCAL enable_memoize = off;
 	SET LOCAL enable_tidscan = off;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAggV6)%' THEN engine := 'SiftAggV6'; END IF;
+		IF l LIKE '%Custom Scan (Sift Aggregate)%' THEN engine := 'Sift Aggregate'; END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT x::text AS r FROM (%s) x', q);
 	SET LOCAL sift.enable_agg = off;

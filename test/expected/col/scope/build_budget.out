@@ -3,15 +3,15 @@
 -- of the default budget does, and ends at its first granule when a cancel is pending.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
-SELECT sift._test_scope_v6('spill', 1);
-                                    _test_scope_v6                                    
+SELECT sift._test_scope_summary('spill', 1);
+                                 _test_scope_summary                                  
 --------------------------------------------------------------------------------------
  spill spilled_keys_positive=1 evictions_positive=1 peak_within_budget=1 lower_peak=1+
  failures=0
 (1 row)
 
-SELECT sift._test_scope_v6('evict', 1);
-                              _test_scope_v6                               
+SELECT sift._test_scope_summary('evict', 1);
+                            _test_scope_summary                            
 ---------------------------------------------------------------------------
  evict spills_and_evicts=1 flushes_bounded=1 spill_frees_memory=1 cancel=1+
  failures=0

@@ -6,7 +6,7 @@ CREATE EXTENSION pg_sift_test;
 SET extra_float_digits = 1;
 
 -- the 44 kernels of every level the CPU runs give the same answers as the scalar ones, the Bloom filter included
-SELECT sift._test_aggkern6_equiv(seed, 60) AS wrong FROM generate_series(1, 3) AS seed;
+SELECT sift._test_aggkern_equiv(seed, 60) AS wrong FROM generate_series(1, 3) AS seed;
 
 -- the filter of a join: 8 seeds of random sizes, key types, budgets, parts merged from four builders; a miss, a NULL that passes or a filter that
 -- is not exact for the 64 keys it keeps exactly is a failure

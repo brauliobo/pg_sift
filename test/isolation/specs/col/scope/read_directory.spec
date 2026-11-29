@@ -46,7 +46,7 @@ setup
 		EXECUTE 'SELECT count(*) || '':'' || sum(v) FROM iso_sd s WHERE sift.in_scope(''iso_sd_idx''::regclass, ''group_id'', s.dim_a_id, 3)' INTO a;
 		PERFORM set_config('sift.test_col_open_gate', '0', true);
 		EXECUTE 'EXPLAIN (COSTS OFF, TIMING OFF, SUMMARY OFF, ANALYZE, FORMAT JSON) SELECT count(*), sum(v) FROM iso_sd s WHERE sift.in_scope(''iso_sd_idx''::regclass, ''group_id'', s.dim_a_id, 3)' INTO p;
-		v6 := p LIKE '%SiftAggV6%';
+		v6 := p ~ '"Custom Plan Provider": "Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)"';
 		PERFORM set_config('sift.enable_agg', 'off', true);
 		EXECUTE 'SELECT count(*) || '':'' || sum(v) FROM iso_sd s WHERE s.dim_a_id IN (SELECT dim_a_id FROM iso_sd_pairs WHERE group_id = 3)' INTO b;
 		agree := a = b;

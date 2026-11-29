@@ -1,5 +1,5 @@
 /*
- * agg/par/group_fold.c - the engine of the parallel SiftAggV6 (v6_par.h) over the groups of group.c: the state a participant folds its morsels into is a SiftV6Group, its groups leave as records
+ * agg/par/group_fold.c - the engine of the parallel Sift Aggregate (v6_par.h) over the groups of group.c: the state a participant folds its morsels into is a SiftV6Group, its groups leave as records
  * and the records of other participants merge into it.
  *
  * A record is a SiftV6RecHdr and the engine's payload. A group of a set of keys is its accumulators and, for a wide key, the bytes of the key after them; the state of a set of no keys is its

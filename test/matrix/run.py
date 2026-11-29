@@ -146,7 +146,7 @@ class V:
         self.id = hashlib.md5((fam + sub + sql + str(prep)).encode()).hexdigest()[:8]
 
 
-TOPN, AGG = 'Top-N: ', 'Custom Scan (SiftAgg'
+TOPN, AGG = 'Top-N: ', r'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)'
 
 
 def lit(col):
@@ -518,7 +518,7 @@ def classify(v, out, err, slugs):
         return 'invalid', ''
     if 'ERROR' in section(err, 'ON'):
         return 'wrong', ''
-    if v.expect in plan:
+    if (re.search(v.expect, plan) if v.expect == AGG else v.expect in plan):
         return ('covered' if same(on, ref, v.ordered) else 'wrong'), ''
     arms = re.findall(r'SiftAgg not used: (\w+):[^\n]*\n(?:[^\n]*\n)?DETAIL:\s+arm: (\S+)', section(err, 'PLAN'))
     want = 'topn' if v.expect == TOPN else ('distinct' if 'DISTINCT' in v.sql.upper().split('FROM')[0] and 'COUNT(' not in v.sql.upper() else 'single')

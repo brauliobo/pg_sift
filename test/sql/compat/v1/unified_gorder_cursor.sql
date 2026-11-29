@@ -44,7 +44,7 @@ CREATE FUNCTION node(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || replace(q, '@', 't') LOOP
-		IF l ~ 'Custom Scan' THEN RETURN (regexp_match(l, '\((\w+)\)'))[1]; END IF;
+		IF l ~ 'Custom Scan' THEN RETURN (regexp_match(l, 'Custom Scan \((Sift [^)]+)\)'))[1]; END IF;
 	END LOOP;
 	RETURN 'none';
 END $$;

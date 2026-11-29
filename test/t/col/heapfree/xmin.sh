@@ -41,7 +41,7 @@ pages() {
 # the heap blocks every read of a vacuumed table fetches, whatever the log and the stamps say (the checked read of the fresh table takes the same): what "no heap page" means below
 FLOOR=$(pages p free)
 ((FLOOR <= 1)) || bail "a read of the fresh table fetched $FLOOR heap blocks"
-plan_has() { local m=MODE_$2; sql "$1" "${!m}" "EXPLAIN (COSTS OFF) $Q" | grep -q SiftAgg; }
+plan_has() { local m=MODE_$2; sql "$1" "${!m}" "EXPLAIN (COSTS OFF) $Q" | grep -q 'Custom Scan (Sift Aggregate)'; }
 agree() { local f=$(ans "$1" free) c=$(ans "$1" checked) o=$(ans "$1" oracle); [[ $f == "$c" && $f == "$o" ]] || { diag "$1: free $f checked $c oracle $o"; return 1; }; }
 stamped() { sql p "SELECT count(stamp) FROM sift.col_stamps('events_c')"; }
 segs() { sql p "SELECT count(*) FROM sift.col_stamps('events_c')"; }

@@ -32,7 +32,7 @@ DECLARE l text; BEGIN
 	served := 'normal'; heap_fetches := 0;
 	PERFORM set_config('sift.enable_agg', 'true', true);
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || sql LOOP
-		IF l ~ 'Custom Scan \(SiftAgg' THEN served := 'rows'; END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN served := 'rows'; END IF;
 		IF l ~ 'Dimension Cache: [1-9]\d* hit' THEN served := 'shared map'; END IF;
 		IF l ~ 'Dimension Cache: \d+ hit, [1-9]\d* built' THEN served := 'new map'; END IF;
 		IF l ~ '\d+ heap fetches' THEN heap_fetches := substring(l from '(\d+) heap fetches')::int; END IF;

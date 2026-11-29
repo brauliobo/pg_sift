@@ -1,4 +1,4 @@
--- A statement of SiftAggV6 that scans a sift_col index counts one scan of the index in pg_stat_user_indexes (idx_scan), and one that scans a sift_table counts one in pg_stat_user_tables
+-- A statement of Sift Aggregate that scans a sift_col index counts one scan of the index in pg_stat_user_indexes (idx_scan), and one that scans a sift_table counts one in pg_stat_user_tables
 -- (seq_scan), as the scan of any other index or table does: a table whose analytical queries all run in the node must not look unused to the tools that read these views. The
 -- Top-N node of a sift_table counts as well.
 CREATE EXTENSION pg_sift;
@@ -23,7 +23,7 @@ CREATE FUNCTION engine(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text[] := '{}';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan' THEN r := r || substring(l from 'Custom Scan \(([A-Za-z0-9]+)\)'); END IF;
+		IF l ~ 'Custom Scan' THEN r := r || substring(l from 'Custom Scan \((Sift [^)]+)\)'); END IF;
 	END LOOP;
 	RETURN coalesce(nullif(array_to_string(r, ','), ''), 'normal');
 END $$;

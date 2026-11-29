@@ -168,7 +168,7 @@ BEGIN
 		plan := '';
 		SET LOCAL sift.enable_agg = on;
 		FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || replace(q, '%T', t) LOOP plan := plan || l; END LOOP;
-		out := out || ' ' || t || ':' || (CASE WHEN plan LIKE '%Custom Scan (SiftAgg%' THEN 'node' ELSE 'normal' END) || '/' ||
+		out := out || ' ' || t || ':' || (CASE WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'node' ELSE 'normal' END) || '/' ||
 			(CASE WHEN answer(replace(q, '%T', t)) IS DISTINCT FROM want THEN 'DIFFERENT' ELSE 'same' END);
 		SET LOCAL sift.enable_agg = off;
 		out := out || '/' || (CASE WHEN answer(replace(q, '%T', t)) IS DISTINCT FROM want THEN 'DIFFERENT' ELSE 'same' END);

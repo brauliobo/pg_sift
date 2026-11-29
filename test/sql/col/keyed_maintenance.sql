@@ -24,7 +24,7 @@ BEGIN
 	ELSIF how = 'heap' THEN q := replace(q, ' km ', ' km_heap ');
 	END IF;
 	IF how <> 'heap' THEN
-		FOR pl IN EXECUTE 'EXPLAIN (COSTS off) ' || q LOOP used := used OR pl LIKE '%km_i%' OR pl LIKE '%SiftAgg%'; END LOOP;
+		FOR pl IN EXECUTE 'EXPLAIN (COSTS off) ' || q LOOP used := used OR pl LIKE '%km_i%' OR pl ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)'; END LOOP;
 		IF NOT used THEN RETURN -1; END IF;
 	END IF;
 	EXECUTE 'SELECT count(*) FROM (' || q || ') s' INTO n;

@@ -14,7 +14,7 @@ BEGIN
 	PERFORM set_config('sift.enable_agg', 'off', true);
 	EXECUTE format('SELECT md5(coalesce(string_agg(r::text, E''\n'' ORDER BY r::text), '''')) FROM (%s) r', q) INTO want;
 	PERFORM set_config('sift.enable_agg', 'on', true);
-	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP node := node OR l LIKE '%Custom Scan (SiftAgg%'; END LOOP;
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP node := node OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)'; END LOOP;
 	DEALLOCATE ALL;
 	PERFORM set_config('plan_cache_mode', 'force_generic_plan', true);
 	EXECUTE 'PREPARE tq AS ' || q;

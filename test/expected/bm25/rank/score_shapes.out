@@ -22,7 +22,7 @@ CREATE FUNCTION ss_same(q text, ref text, OUT n int, OUT same boolean, OUT scan 
 BEGIN
 	n := jsonb_array_length(ss_rows(q));
 	same := ss_rows(q) = ss_rows(ref);
-	scan := ss_plan(q) ~ 'SiftScan';
+	scan := ss_plan(q) ~ 'Sift BM25 Search';
 END $$;
 CREATE TABLE ss_items (id int, grp int, body text);
 INSERT INTO ss_items SELECT i, i % 5, repeat('alpha ', 1 + i % 5) || repeat('beta ', i % 4) || 'w' || i % 31 FROM generate_series(1, 2000) i;
@@ -107,7 +107,7 @@ SELECT count(*) = (SELECT count(*) FROM ss_ref) AS all_rows,
  t        | t
 (1 row)
 
-SELECT ss_plan('INSERT INTO ss_dst SELECT id, sift.score(ctid) FROM ss_items WHERE body @@> ''alpha''') ~ 'SiftScan' AS insert_scan;
+SELECT ss_plan('INSERT INTO ss_dst SELECT id, sift.score(ctid) FROM ss_items WHERE body @@> ''alpha''') ~ 'Sift BM25 Search' AS insert_scan;
  insert_scan 
 -------------
  t

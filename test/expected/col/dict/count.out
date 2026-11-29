@@ -62,7 +62,7 @@ DECLARE
 	r1 bigint;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		pushed := pushed OR l LIKE '%Custom Scan (SiftAgg%';
+		pushed := pushed OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
 	END LOOP;
 	IF NOT pushed THEN RETURN -1; END IF;
 	SELECT value INTO r0 FROM sift.stats(local => true) WHERE name = 'rows_decoded';

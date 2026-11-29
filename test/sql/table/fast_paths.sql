@@ -41,46 +41,46 @@ VACUUM (FREEZE, ANALYZE) ft;
 SELECT sum(granules) > 16 AS many_granules FROM sift.parts('ft'::regclass);
 
 \echo == a point lookup of a sort column is answered from the cells of its projection
-SELECT * FROM check_fast('lookup', 'SiftProjSortScan', $q$ SELECT uid FROM ft WHERE uid = 1234 $q$);
-SELECT * FROM check_fast('lookup of a range', 'SiftProjSortScan', $q$ SELECT uid FROM ft WHERE uid BETWEEN 10 AND 12 $q$);
-SELECT * FROM check_fast('lookup of the whole row', 'SiftProjSortScan', $q$ SELECT * FROM ft WHERE uid = 1234 $q$);
-SELECT * FROM check_fast('lookup of a column the projection does not sort', 'SiftProjSortScan', $q$ SELECT uid, ph FROM ft WHERE uid = 1234 $q$);
+SELECT * FROM check_fast('lookup', 'Sift Projection Scan', $q$ SELECT uid FROM ft WHERE uid = 1234 $q$);
+SELECT * FROM check_fast('lookup of a range', 'Sift Projection Scan', $q$ SELECT uid FROM ft WHERE uid BETWEEN 10 AND 12 $q$);
+SELECT * FROM check_fast('lookup of the whole row', 'Sift Projection Scan', $q$ SELECT * FROM ft WHERE uid = 1234 $q$);
+SELECT * FROM check_fast('lookup of a column the projection does not sort', 'Sift Projection Scan', $q$ SELECT uid, ph FROM ft WHERE uid = 1234 $q$);
 DELETE FROM ft WHERE uid = 1234 AND id % 20000 < 10000;
 DELETE FROM fh WHERE uid = 1234 AND id % 20000 < 10000;
-SELECT * FROM check_fast('lookup after a delete', 'SiftProjSortScan', $q$ SELECT uid FROM ft WHERE uid = 1234 $q$);
+SELECT * FROM check_fast('lookup after a delete', 'Sift Projection Scan', $q$ SELECT uid FROM ft WHERE uid = 1234 $q$);
 INSERT INTO ft SELECT 400000 + i, 1234, timestamp '2025-01-01' + i * interval '1 second', 1, 1, 'new', 'http://new', 1 FROM generate_series(1, 5) i;
 INSERT INTO fh SELECT * FROM ft WHERE id > 400000;
-SELECT * FROM check_fast('lookup after an insert', 'SiftProjSortScan', $q$ SELECT uid FROM ft WHERE uid = 1234 $q$);
+SELECT * FROM check_fast('lookup after an insert', 'Sift Projection Scan', $q$ SELECT uid FROM ft WHERE uid = 1234 $q$);
 VACUUM (FREEZE, ANALYZE) ft;
 
 \echo == a text =, <> or LIKE of a literal is decided on the bytes of the strings
-SELECT * FROM check_fast('contains', 'SiftAggV6', $q$ SELECT count(*), sum(rw) FROM ft WHERE url LIKE '%google%' $q$);
-SELECT * FROM check_fast('contains, grouped', 'SiftAggV6', $q$ SELECT adv, count(*) FROM ft WHERE url LIKE '%google%' GROUP BY 1 $q$);
-SELECT * FROM check_fast('not contains', 'SiftAggV6', $q$ SELECT count(*) FROM ft WHERE url NOT LIKE '%google%' $q$);
-SELECT * FROM check_fast('prefix', 'SiftAggV6', $q$ SELECT count(*) FROM ft WHERE url LIKE 'http://site1%' $q$);
-SELECT * FROM check_fast('suffix', 'SiftAggV6', $q$ SELECT count(*) FROM ft WHERE url LIKE '%/p1' $q$);
-SELECT * FROM check_fast('equal', 'SiftAggV6', $q$ SELECT count(*) FROM ft WHERE ph = 'phrase 7' $q$);
-SELECT * FROM check_fast('not equal', 'SiftAggV6', $q$ SELECT count(*), sum(adv) FROM ft WHERE ph <> '' $q$);
-SELECT * FROM check_fast('two text quals', 'SiftAggV6', $q$ SELECT ph, count(*) FROM ft WHERE ph <> '' AND url LIKE '%google%' GROUP BY 1 $q$);
-SELECT * FROM check_fast('a pattern with _', 'SiftAggV6', $q$ SELECT count(*) FROM ft WHERE url LIKE 'http://site_.example.org%' $q$);
+SELECT * FROM check_fast('contains', 'Sift Aggregate', $q$ SELECT count(*), sum(rw) FROM ft WHERE url LIKE '%google%' $q$);
+SELECT * FROM check_fast('contains, grouped', 'Sift Aggregate', $q$ SELECT adv, count(*) FROM ft WHERE url LIKE '%google%' GROUP BY 1 $q$);
+SELECT * FROM check_fast('not contains', 'Sift Aggregate', $q$ SELECT count(*) FROM ft WHERE url NOT LIKE '%google%' $q$);
+SELECT * FROM check_fast('prefix', 'Sift Aggregate', $q$ SELECT count(*) FROM ft WHERE url LIKE 'http://site1%' $q$);
+SELECT * FROM check_fast('suffix', 'Sift Aggregate', $q$ SELECT count(*) FROM ft WHERE url LIKE '%/p1' $q$);
+SELECT * FROM check_fast('equal', 'Sift Aggregate', $q$ SELECT count(*) FROM ft WHERE ph = 'phrase 7' $q$);
+SELECT * FROM check_fast('not equal', 'Sift Aggregate', $q$ SELECT count(*), sum(adv) FROM ft WHERE ph <> '' $q$);
+SELECT * FROM check_fast('two text quals', 'Sift Aggregate', $q$ SELECT ph, count(*) FROM ft WHERE ph <> '' AND url LIKE '%google%' GROUP BY 1 $q$);
+SELECT * FROM check_fast('a pattern with _', 'Sift Aggregate', $q$ SELECT count(*) FROM ft WHERE url LIKE 'http://site_.example.org%' $q$);
 
 \echo == a <> of an integer column is a scan key
-SELECT * FROM check_fast('integer <>', 'SiftAggV6', $q$ SELECT count(*), sum(rw) FROM ft WHERE adv <> 0 $q$);
-SELECT * FROM check_fast('integer <>, grouped', 'SiftAggV6', $q$ SELECT adv, count(*) FROM ft WHERE adv <> 0 GROUP BY 1 $q$);
+SELECT * FROM check_fast('integer <>', 'Sift Aggregate', $q$ SELECT count(*), sum(rw) FROM ft WHERE adv <> 0 $q$);
+SELECT * FROM check_fast('integer <>, grouped', 'Sift Aggregate', $q$ SELECT adv, count(*) FROM ft WHERE adv <> 0 GROUP BY 1 $q$);
 
 \echo == a text key and a computed key on the compute threads
-SELECT * FROM check_fast('text key', 'SiftAggV6', $q$ SELECT ph, count(*), sum(rw) FROM ft GROUP BY 1 $q$);
-SELECT * FROM check_fast('text key, filtered', 'SiftAggV6', $q$ SELECT url, count(*) FROM ft WHERE ph <> '' GROUP BY 1 $q$);
-SELECT * FROM check_fast('distinct text', 'SiftAggV6', $q$ SELECT count(DISTINCT ph) FROM ft $q$);
-SELECT * FROM check_fast('computed numeric key', 'SiftAggV6', $q$ SELECT extract(minute FROM ev) AS m, count(*) FROM ft GROUP BY 1 $q$);
-SELECT * FROM check_fast('two keys', 'SiftAggV6', $q$ SELECT adv, ph, count(*) FROM ft WHERE ph <> '' GROUP BY 1, 2 $q$);
+SELECT * FROM check_fast('text key', 'Sift Aggregate', $q$ SELECT ph, count(*), sum(rw) FROM ft GROUP BY 1 $q$);
+SELECT * FROM check_fast('text key, filtered', 'Sift Aggregate', $q$ SELECT url, count(*) FROM ft WHERE ph <> '' GROUP BY 1 $q$);
+SELECT * FROM check_fast('distinct text', 'Sift Aggregate', $q$ SELECT count(DISTINCT ph) FROM ft $q$);
+SELECT * FROM check_fast('computed numeric key', 'Sift Aggregate', $q$ SELECT extract(minute FROM ev) AS m, count(*) FROM ft GROUP BY 1 $q$);
+SELECT * FROM check_fast('two keys', 'Sift Aggregate', $q$ SELECT adv, ph, count(*) FROM ft WHERE ph <> '' GROUP BY 1, 2 $q$);
 
 \echo == ORDER BY .. LIMIT of the rows
-SELECT * FROM check_fast('top by time', 'SiftAggV6', $q$ SELECT ph FROM ft WHERE ph <> '' ORDER BY ev LIMIT 10 $q$);
-SELECT * FROM check_fast('top by time, descending', 'SiftAggV6', $q$ SELECT ph FROM ft WHERE ph <> '' ORDER BY ev DESC LIMIT 10 $q$);
-SELECT * FROM check_fast('top by text', 'SiftAggV6', $q$ SELECT ph FROM ft WHERE ph <> '' ORDER BY ph LIMIT 10 $q$);
-SELECT * FROM check_fast('top by time and text', 'SiftAggV6', $q$ SELECT ph FROM ft WHERE ph <> '' ORDER BY ev, ph LIMIT 10 $q$);
-SELECT * FROM check_fast('top of a match, whole rows', 'SiftAggV6', $q$ SELECT * FROM ft WHERE url LIKE '%google%' ORDER BY ev LIMIT 10 $q$);
+SELECT * FROM check_fast('top by time', 'Sift Ordered Scan', $q$ SELECT ph FROM ft WHERE ph <> '' ORDER BY ev LIMIT 10 $q$);
+SELECT * FROM check_fast('top by time, descending', 'Sift Ordered Scan', $q$ SELECT ph FROM ft WHERE ph <> '' ORDER BY ev DESC LIMIT 10 $q$);
+SELECT * FROM check_fast('top by text', 'Sift Ordered Scan', $q$ SELECT ph FROM ft WHERE ph <> '' ORDER BY ph LIMIT 10 $q$);
+SELECT * FROM check_fast('top by time and text', 'Sift Ordered Scan', $q$ SELECT ph FROM ft WHERE ph <> '' ORDER BY ev, ph LIMIT 10 $q$);
+SELECT * FROM check_fast('top of a match, whole rows', 'Sift Ordered Scan', $q$ SELECT * FROM ft WHERE url LIKE '%google%' ORDER BY ev LIMIT 10 $q$);
 
 DROP FUNCTION check_fast(text, text, text), node_is(text, text), outcome(text, bool), runs_in_scan(text), pushed(text), runq(text, bool);
 DROP TABLE ft, fh;

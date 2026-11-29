@@ -1,5 +1,5 @@
 /*
- * agg/first/node.c - the path and the node of SiftAggV6First (v6_first_node.h).
+ * agg/first/node.c - the path and the node of Sift Distinct On (v6_first_node.h).
  */
 #include "postgres.h"
 
@@ -185,7 +185,7 @@ first_cost(PlannerInfo *root, const Path *child, const SiftV6FirstKeys *k, const
 
 static Plan *first_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
-const CustomPathMethods sift_agg_first_path_methods = {"SiftAggV6First", first_plan_path, NULL};
+const CustomPathMethods sift_agg_first_path_methods = {"Sift Distinct On", first_plan_path, NULL};
 
 /* the inputs the node can take: the cheapest path of the rows, the rows of the cheapest partial path gathered from the workers, and the rows the store of the table decodes (no heap row read) */
 static List *
@@ -423,7 +423,7 @@ first_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 }
 
 static const CustomExecMethods first_exec_methods = {
-	.CustomName = "SiftAggV6First",
+	.CustomName = "Sift Distinct On",
 	.BeginCustomScan = first_begin,
 	.ExecCustomScan = first_exec,
 	.EndCustomScan = first_end,
@@ -441,4 +441,4 @@ first_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_agg_v6_first_plan_methods = {"SiftAggV6First", first_create_state};
+const CustomScanMethods sift_agg_v6_first_plan_methods = {"Sift Distinct On", first_create_state};

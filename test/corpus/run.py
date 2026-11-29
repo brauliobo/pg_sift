@@ -88,7 +88,7 @@ def rows(path):
 
 def plan_of(path):
     t = open(path).read() if os.path.exists(path) else ""
-    nodes = sorted(set(re.findall(r"Custom Scan \((Sift\w*)\)", t)))
+    nodes = sorted(set(re.findall(r"Custom Scan \((Sift[^)]+)\)", t)))
     why = ""
     for l in t.splitlines():
         if re.match(r"^[a-z_]+:[tf]", l) or l.startswith("n/a"):

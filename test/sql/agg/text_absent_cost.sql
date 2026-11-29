@@ -1,8 +1,8 @@
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
--- A SiftAggV6 scan that a text query narrows costs at least what opening the scan costs, whatever the query hits: a term the text
+-- A Sift Aggregate scan that a text query narrows costs at least what opening the scan costs, whatever the query hits: a term the text
 -- index does not hold used to price the scan at its start-up cost and a total of zero, below the start-up, and the scan then
--- won the count of a match over SiftCount.
+-- won the count of a match over Sift BM25 Count.
 CREATE EXTENSION pg_sift;
 
 CREATE TABLE ta (id int PRIMARY KEY, tenant int, memo text) WITH (autovacuum_enabled = off);

@@ -1,5 +1,5 @@
 /*
- * agg/exec.c - the executor node of SiftAggV6: the scan of the index folds every row into the groups when the node is first asked for a tuple, then one tuple leaves for each group.
+ * agg/exec.c - the executor node of Sift Aggregate: the scan of the index folds every row into the groups when the node is first asked for a tuple, then one tuple leaves for each group.
  */
 #include "postgres.h"
 
@@ -831,7 +831,7 @@ v6_par_shutdown(CustomScanState *node)
 }
 
 static const CustomExecMethods v6_exec_methods = {
-	.CustomName = "SiftAggV6",
+	.CustomName = "Sift Aggregate",
 	.BeginCustomScan = v6_begin,
 	.ExecCustomScan = v6_exec,
 	.EndCustomScan = v6_end,
@@ -853,4 +853,5 @@ v6_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_agg_v6_plan_methods = {"SiftAggV6", v6_create_state};
+const CustomScanMethods sift_agg_v6_plan_methods = {"Sift Aggregate", v6_create_state};
+const CustomScanMethods sift_agg_v6_ordered_plan_methods = {"Sift Ordered Scan", v6_create_state};

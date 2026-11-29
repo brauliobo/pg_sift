@@ -1,5 +1,5 @@
 /*
- * agg/explain.c - the EXPLAIN lines of SiftAggV6 that name what the scan reads: its Filters, its Search and the relations of its Lookup Joins, labelled as the plan of SiftAgg
+ * agg/explain.c - the EXPLAIN lines of Sift Aggregate that name what the scan reads: its Filters, its Search and the relations of its Lookup Joins, labelled as the plan of SiftAgg
  * labels them (agg/exec/explain.c), so that one claim of docs/coverage.tsv holds for both engines.
  */
 #include "postgres.h"

@@ -18,7 +18,7 @@ ROLLBACK;
 EXPLAIN (COSTS OFF) SELECT g, count(*) FROM we WHERE g < 3 GROUP BY g;
           QUERY PLAN           
 -------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    Index: we_col
    Filters: (g < 3)
    Group Keys: g

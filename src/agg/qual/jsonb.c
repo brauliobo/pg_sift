@@ -1,5 +1,5 @@
 /*
- * agg/qual/jsonb.c - the keys of the jsonb documents of an index of format major 2 as the aggregate scan of SiftAggV6 reads them: the leaf of a top-level key (col/f2/rel.c) says on which rows
+ * agg/qual/jsonb.c - the keys of the jsonb documents of an index of format major 2 as the aggregate scan of Sift Aggregate reads them: the leaf of a top-level key (col/f2/rel.c) says on which rows
  * `doc ? 'k'` holds and of which JSON type the value is (jsonb_typeof), and holds the value of the rows that are of its type; the other rows keep their value as the payload of an exception.
  */
 /* check-memory: allow-allocs every array here follows the quals of one statement, not the rows of the table */

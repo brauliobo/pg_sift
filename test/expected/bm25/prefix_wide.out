@@ -95,18 +95,18 @@ SELECT q FROM qs() q WHERE cnt('pw', q) <> oracle('pw', q);
 RESET sift.enable_scan;
 RESET sift.enable_scan;
 EXPLAIN (COSTS OFF) SELECT count(*) FROM pw WHERE body @@> 'tk*';
-       QUERY PLAN        
--------------------------
- Custom Scan (SiftCount)
+          QUERY PLAN           
+-------------------------------
+ Custom Scan (Sift BM25 Count)
    Index: pw_idx
    Query: 'tk*'::text
 (3 rows)
 
 EXPLAIN (COSTS OFF) SELECT id FROM pw WHERE body @@> 'tk*' ORDER BY sift.score(ctid) DESC LIMIT 5;
-             QUERY PLAN             
-------------------------------------
+                 QUERY PLAN                 
+--------------------------------------------
  Limit
-   ->  Custom Scan (SiftScan) on pw
+   ->  Custom Scan (Sift BM25 Search) on pw
          Index: pw_idx
          Query: 'tk*'::text
          Order: score DESC

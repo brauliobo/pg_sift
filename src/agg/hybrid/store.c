@@ -1,5 +1,5 @@
 /*
- * agg/hybrid/store.c - what SiftHybridScan and SiftHybridAgg do the same way (agg/hybrid/state.h): the right hand sides of the query and of the quals are evaluated when the scan
+ * agg/hybrid/store.c - what Sift Hybrid Scan and Sift Hybrid Aggregate do the same way (agg/hybrid/state.h): the right hand sides of the query and of the quals are evaluated when the scan
  * starts (and again after a rescan, when a parameter changed): the query binds, the keys of the index quals and the predicates of agg/hybrid/quals.h are made, and an adaptive scan takes the
  * direction the bound query makes cheaper (sift_hybrid_pick), with the document frequency of the query, the granules the zone maps leave and the share of the rows the bound quals keep.
  *

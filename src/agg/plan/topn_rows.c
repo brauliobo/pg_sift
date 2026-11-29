@@ -1,5 +1,5 @@
 /*
- * agg/plan/topn_rows.c - the path of SiftAggV6 for ORDER BY columns LIMIT K of the rows of one table: the rows of the winners come from the scan of the index.
+ * agg/plan/topn_rows.c - the path of Sift Aggregate for ORDER BY columns LIMIT K of the rows of one table: the rows of the winners come from the scan of the index.
  */
 /* check-memory: allow-allocs every array here follows the sort keys of one statement, not the rows of the table */
 #include "postgres.h"

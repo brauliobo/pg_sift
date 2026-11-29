@@ -1,4 +1,4 @@
--- Spec 51 Pillar 5: SiftHybridAgg, the groups of a faceted aggregate folded from the store, with runtime Params, the adaptive direction, a tenant EXISTS, residual quals, rescans and DML.
+-- Spec 51 Pillar 5: Sift Hybrid Aggregate, the groups of a faceted aggregate folded from the store, with runtime Params, the adaptive direction, a tenant EXISTS, residual quals, rescans and DML.
 -- Every result is compared with the same query that the hybrid node refuses (a volatile qual is added), and the node and its direction are read from EXPLAIN.
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift;
@@ -36,7 +36,7 @@ CREATE FUNCTION hy_node(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; n text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftHybrid' THEN n := substring(l from 'Custom Scan \((SiftHybrid[A-Za-z]+)\)'); END IF;
+		IF l ~ 'Custom Scan \(Sift Hybrid ' THEN n := substring(l from 'Custom Scan \((Sift Hybrid (?:Scan|Aggregate))\)'); END IF;
 		IF n <> 'none' AND l ~ 'Hybrid Direction: ' THEN n := n || ' ' || substring(l from 'Hybrid Direction: (.+)$'); END IF;
 	END LOOP;
 	RETURN n;
@@ -157,7 +157,7 @@ CREATE FUNCTION hy_shape(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; hybrid boolean := false; semi boolean := false; joined boolean := false; arr boolean := false;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		hybrid := hybrid OR l ~ 'SiftHybrid';
+		hybrid := hybrid OR l ~ 'Sift Hybrid ';
 		semi := semi OR l ~ 'Semi Join';
 		joined := joined OR l ~ '(Join|Nested Loop)';
 		arr := arr OR l ~ '(InitPlan|SubPlan|ARRAY)';

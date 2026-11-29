@@ -42,7 +42,7 @@ CREATE FUNCTION plan_of(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; pushed bool := false; workers text := ''; filters text := ''; pruned text := '';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		pushed := pushed OR l LIKE '%Custom Scan (SiftAgg%';
+		pushed := pushed OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
 		IF l ~ 'Join Key Filters: (\d+)' THEN filters := ' key filters ' || substring(l from 'Join Key Filters: (\d+)'); END IF;
 		IF l ~ 'pruned_(zone|skip)=[1-9]' THEN pruned := ' units pruned'; END IF;
 		IF l ~ 'Workers Launched: [1-9]' THEN workers := ' with workers'; END IF;
@@ -161,7 +161,7 @@ CREATE FUNCTION agg_cost_of(q text) RETURNS float8 LANGUAGE plpgsql AS $$
 DECLARE j json;
 BEGIN
 	EXECUTE 'EXPLAIN (FORMAT JSON) ' || q INTO j;
-	IF j::text NOT LIKE '%"SiftAggV6%' THEN RETURN NULL; END IF;
+	IF j::text !~ '"Custom Plan Provider": "Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)"' THEN RETURN NULL; END IF;
 	RETURN (j -> 0 -> 'Plan' ->> 'Total Cost')::float8;
 END $$;
 SELECT agg_cost_of($$SELECT e.label, count(*) FROM ev JOIN ents e ON e.id = ev.dim_a_id WHERE e.id IN (5, 4000) GROUP BY 1$$) <

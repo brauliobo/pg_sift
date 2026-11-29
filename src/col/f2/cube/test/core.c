@@ -1,5 +1,5 @@
 /*
- * col/f2/cube/test/core.c - test-only SQL function sift._test_scope_v6(scenario, seed): the scope summary (col/f2/cube/) against a brute force over
+ * col/f2/cube/test/core.c - test-only SQL function sift._test_scope_summary(scenario, seed): the scope summary (col/f2/cube/) against a brute force over
  * a synthetic entity table, compiled only with SIFT_TESTING and registered by the pg_sift_test extension. It returns one text of lines: the
  * scenario's measures and "failures=N". The scenarios that change the entity parts under the summary are in col/f2/cube/test/edit.c.
  */
@@ -14,7 +14,7 @@
 #include "core/cmp.h"
 #include "col/f2/cube/test/world.h"
 
-PG_FUNCTION_INFO_V1(sift_test_scope_v6);
+PG_FUNCTION_INFO_V1(sift_test_scope_summary);
 
 extern void scope_v6_scenario_delete(TCheck *t);
 extern void scope_v6_scenario_edit(TCheck *t);
@@ -957,9 +957,9 @@ static const Scenario scenarios[] = {
 	{"nullfilter", scope_v6_scenario_nullfilter}, {"mapedit", scope_v6_scenario_mapedit},
 };
 
-/* sift._test_scope_v6(scenario text, seed int8): the lines of one scenario, the last one "failures=N" */
+/* sift._test_scope_summary(scenario text, seed int8): the lines of one scenario, the last one "failures=N" */
 Datum
-sift_test_scope_v6(PG_FUNCTION_ARGS)
+sift_test_scope_summary(PG_FUNCTION_ARGS)
 {
 	char	   *name = text_to_cstring(PG_GETARG_TEXT_PP(0));
 	TCheck		t = {0};

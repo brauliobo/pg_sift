@@ -1,5 +1,5 @@
 /*
- * agg/join/lookup.h - what the dimensions of a join of SiftAggV6 do beyond the equality probe of v6_star.h: the rows a RIGHT or FULL join keeps whether or not a fact row matched them (the rows of
+ * agg/join/lookup.h - what the dimensions of a join of Sift Aggregate do beyond the equality probe of v6_star.h: the rows a RIGHT or FULL join keeps whether or not a fact row matched them (the rows of
  * the dimension are marked as the scan matches them and the ones left come out when it ends), and the conditions of the join that no key says (an inequality between the two sides, a WHERE over the
  * columns of a left join), which PostgreSQL's own expression evaluator runs on the pairs of a batch.
  *

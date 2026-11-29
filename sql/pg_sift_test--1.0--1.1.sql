@@ -103,7 +103,7 @@ CREATE FUNCTION sift._test_f2_key(nrows int4, nvalid int4, njnull int4 DEFAULT 0
 CREATE FUNCTION sift._test_f2_fsst(pattern text, nstrings int4, detail bool DEFAULT false) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_fsst' LANGUAGE C STRICT;
 -- The format major of an index of either format, from its block 0 (core/meta_peek.c): 1 or 2, 0 while it has no block
 CREATE FUNCTION sift._test_index_format(index regclass) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_index_format' LANGUAGE C STRICT;
--- The Top-N tournament (src/agg/v6/topn/test.c): the rows it outputs over arrays cut into granules, parts and partitions, and the units it did not read.
+-- The Top-N tournament (src/agg/topn/test.c): the rows it outputs over arrays cut into granules, parts and partitions, and the units it did not read.
 CREATE FUNCTION sift._test_topn(k0 int8[], k1 int8[], k2 int8[], keep bool[], descs bool[], nulls_firsts bool[], granule_rows int4, granules_per_part int4,
 								parts_per_partition int4, slab_rows int4, lim int8, off int8, with_ties bool DEFAULT false, workers int4 DEFAULT 1,
 								frontier bool DEFAULT false) RETURNS TABLE(rank int4, idx int4)
@@ -113,7 +113,7 @@ CREATE FUNCTION sift._test_topn_stats(OUT partitions_pruned int8, OUT parts_prun
 	AS 'MODULE_PATHNAME', 'sift_test_topn_stats' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f64_order(x float8) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_f64_order' LANGUAGE C STRICT;
--- The cardinality estimator (src/agg/v6/cost/card_est_test.c): the estimate of predicates over the statistics folded from arrays.
+-- The cardinality estimator (src/agg/cost/card_est_test.c): the estimate of predicates over the statistics folded from arrays.
 CREATE FUNCTION sift._test_card_est(c0 int8[], c1 int8[], c2 int8[], doc bool[], present bool[], preds text, granule_rows int4 DEFAULT 1024,
 									granules_per_partition int4 DEFAULT 16, sample int4 DEFAULT 64)
 	RETURNS TABLE(est_rows float8, selectivity float8, g_eff float8, g_total float8, confidence float8, exact_zero bool, used_scope bool, ndv_c1 float8)
@@ -123,11 +123,11 @@ CREATE FUNCTION sift._test_window_tail_tie(vals int8[], granule int4) RETURNS in
 	AS 'MODULE_PATHNAME', 'sift_test_window_tail_tie' LANGUAGE C STRICT;
 
 -- 2048-row operators (src/agg/kern6/test.c): every SIMD level against scalar, through sift.simd.
-CREATE FUNCTION sift._test_aggkern6_equiv(seed int8, cases int4) RETURNS int8
-	AS 'MODULE_PATHNAME', 'sift_test_aggkern6_equiv' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_aggkern6_level() RETURNS text
-	AS 'MODULE_PATHNAME', 'sift_test_aggkern6_level' LANGUAGE C STRICT;
--- Salted hash table, array element masks and the cost of a SiftAgg path (src/agg/v6/core_test.c): the number of failed cases.
+CREATE FUNCTION sift._test_aggkern_equiv(seed int8, cases int4) RETURNS int8
+	AS 'MODULE_PATHNAME', 'sift_test_aggkern_equiv' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_aggkern_level() RETURNS text
+	AS 'MODULE_PATHNAME', 'sift_test_aggkern_level' LANGUAGE C STRICT;
+-- Salted hash table, array element masks and the cost of a SiftAgg path (src/agg/core_test.c): the number of failed cases.
 CREATE FUNCTION sift._test_salted_ht(seed int8, cases int4) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_salted_ht' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_agg_cost(g_eff float8, b_dec float8, n_groups float8, f_join float8, selectivity float8, is_preagg bool,
@@ -183,8 +183,8 @@ CREATE FUNCTION sift._test_vexpr(prog text, i int8[], j int8[], k int4[], x floa
 								 n int8[] DEFAULT NULL, w numeric[] DEFAULT NULL, t timestamp[] DEFAULT NULL, dt date[] DEFAULT NULL)
 	RETURNS TABLE(ord int4, res text)
 	AS 'MODULE_PATHNAME', 'sift_test_vexpr' LANGUAGE C;
-CREATE FUNCTION sift._test_explain_v6(scenario int, format text, verbose bool DEFAULT false) RETURNS text
-	AS 'MODULE_PATHNAME', 'sift_test_explain_v6' LANGUAGE C;
+CREATE FUNCTION sift._test_agg_explain(scenario int, format text, verbose bool DEFAULT false) RETURNS text
+	AS 'MODULE_PATHNAME', 'sift_test_agg_explain' LANGUAGE C;
 CREATE FUNCTION sift._test_vexpr_compiles(prog text) RETURNS bool
 	AS 'MODULE_PATHNAME', 'sift_test_vexpr_compiles' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_state_flags(index regclass) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_f2_state_flags' LANGUAGE C STRICT;
@@ -192,19 +192,19 @@ CREATE FUNCTION sift._test_f2_pack_tails(index regclass) RETURNS int4 AS 'MODULE
 CREATE FUNCTION sift._test_f2_pack_info(index regclass, part_id int8, plo int8, OUT part_gen int8, OUT header_blk int8, OUT packed bool, OUT slot int4, OUT inline bool)
 	RETURNS SETOF record AS 'MODULE_PATHNAME', 'sift_test_f2_pack_info' LANGUAGE C;
 CREATE FUNCTION sift._test_f2_compact_racing(index regclass, part_id int8, plo int8, gens int8[], deleted_meanwhile int4) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_f2_compact_racing' LANGUAGE C;
--- The guards of the planners of the aggregation (src/agg/v6/safety.c) and the bridges of SiftAggV6 (src/agg/v6/bridge_test.c): whether a rewritten query has row security or a security barrier; the guards on
+-- The guards of the planners of the aggregation (src/agg/safety.c) and the bridges of Sift Aggregate (src/agg/bridge_test.c): whether a rewritten query has row security or a security barrier; the guards on
 -- built nodes (the number of wrong answers); the ids of the rows the vector machine passes for a WHERE clause over the columns of the table of an index (NULL: it does not run it); what a query is as the
 -- planner and the executor give it with the bridges (the plan has the node, the rows are those of the normal plan: 'ok' or what differs); the clauses the cardinality bridge made of a query.
 CREATE FUNCTION sift._test_agg_guards() RETURNS int4
 	AS 'MODULE_PATHNAME', 'sift_test_agg_guards' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_agg_query_rls(query text) RETURNS bool
 	AS 'MODULE_PATHNAME', 'sift_test_agg_query_rls' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_v6_filter(idx regclass, cond text, p int8 DEFAULT NULL) RETURNS int8[]
-	AS 'MODULE_PATHNAME', 'sift_test_v6_filter' LANGUAGE C;
-CREATE FUNCTION sift._test_v6_check(query text, node text, bridges text[], ordered bool DEFAULT false) RETURNS text
-	AS 'MODULE_PATHNAME', 'sift_test_v6_check' LANGUAGE C;
-CREATE FUNCTION sift._test_v6_card(query text, OUT npreds int4, OUT nrest int4, OUT replaced bool, OUT pg_rows float8, OUT rows float8, OUT calls int4)
-	AS 'MODULE_PATHNAME', 'sift_test_v6_card' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_agg_filter(idx regclass, cond text, p int8 DEFAULT NULL) RETURNS int8[]
+	AS 'MODULE_PATHNAME', 'sift_test_agg_filter' LANGUAGE C;
+CREATE FUNCTION sift._test_agg_check(query text, node text, bridges text[], ordered bool DEFAULT false) RETURNS text
+	AS 'MODULE_PATHNAME', 'sift_test_agg_check' LANGUAGE C;
+CREATE FUNCTION sift._test_agg_card(query text, OUT npreds int4, OUT nrest int4, OUT replaced bool, OUT pg_rows float8, OUT rows float8, OUT calls int4)
+	AS 'MODULE_PATHNAME', 'sift_test_agg_card' LANGUAGE C STRICT;
 
 -- The queue of the background maintenance (src/core/maint/step_test.c): _test_maint_enqueue requests a step of an index of format major 2 as a trigger does (kind 3 is the compaction of a part),
 -- _test_maint_stats reads the counters of the queue and how many requests it holds.

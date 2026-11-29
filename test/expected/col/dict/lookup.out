@@ -198,7 +198,7 @@ BEGIN
 	PERFORM dl_mode(m);
 	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
 		IF line ~ 'dl_idx' AND r = 'heap' THEN r := 'index'; END IF;
-		IF line ~ 'SiftAgg' THEN r := 'pushdown'; END IF;
+		IF line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN r := 'pushdown'; END IF;
 	END LOOP;
 	RETURN r;
 END $$;

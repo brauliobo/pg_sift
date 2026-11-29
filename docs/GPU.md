@@ -1,8 +1,8 @@
 # Vulkan compute for aggregates (experimental, opt-in, 3.1)
 
-`SiftAgg` can run grouped and filtered integer counts and sums of a `sift_col` index on a Vulkan compute device. It is **off by default** twice: the library is built without it unless `make VULKAN=1`, and a build that has it runs on the CPU unless `sift.gpu` says otherwise. A query the device cannot take, a unit it cannot read and a device that fails all run on the CPU, with the same rows.
+`Sift Aggregate` can run grouped and filtered integer counts and sums of a `sift_col` index on a Vulkan compute device. It is **off by default** twice: the library is built without it unless `make VULKAN=1`, and a build that has it runs on the CPU unless `sift.gpu` says otherwise. A query the device cannot take, a unit it cannot read and a device that fails all run on the CPU, with the same rows.
 
-**6.0 status.** Vulkan stays a first-class opt-in feature of 6.0 and its 4 `sift.gpu*` settings are part of the 27 release GUCs (no knob is added). The 6.0 device path is an overhaul for Format Major 2 and `SiftAggV6`, summarized below; the eligibility rules and limits in the sections after it describe the 5.x backend and are replaced when the 6.0 backend is integrated. The GPU-versus-CPU numbers for 6.0 are regenerated at release (`bench/gpu/pg.sh`, [benchmarks/scalability.md](benchmarks/scalability.md#vulkan-gpu-against-cpu-opt-in)); the figures marked *development host* are from the staging suite and are replaced by the integrated run.
+**6.0 status.** Vulkan stays a first-class opt-in feature of 6.0 and its 4 `sift.gpu*` settings are part of the 27 release GUCs (no knob is added). The 6.0 device path is an overhaul for Format Major 2 and `Sift Aggregate`, summarized below; the eligibility rules and limits in the sections after it describe the 5.x backend and are replaced when the 6.0 backend is integrated. The GPU-versus-CPU numbers for 6.0 are regenerated at release (`bench/gpu/pg.sh`, [benchmarks/scalability.md](benchmarks/scalability.md#vulkan-gpu-against-cpu-opt-in)); the figures marked *development host* are from the staging suite and are replaced by the integrated run.
 
 ## 6.0 Overhaul Summary
 
@@ -47,7 +47,7 @@ VULKAN=1 scripts/pgtest.sh install
 
 ## What runs on the device
 
-A `SiftAgg` scan of a `sift_col` index (not `sift_table`) at row level with at most one group key, all of these:
+A `Sift Aggregate` scan of a `sift_col` index (not `sift_table`) at row level with at most one group key, all of these:
 
 - **Group key:** none, a plain `int2` / `int4` / `date` column, or a dictionary-coded text column (`varchar`, `char(n)`, `name`), with at most 64 distinct values in a unit.
 - **Aggregates:** `count(*)`, `count(col)` of a column with no NULL in the unit, `sum` and `avg` of an `int2` / `int4` column and of a `numeric(p, s)` column (`p <= 18`), at most four different summed columns. Integer sums and counts are exact: the device adds 16-bit halves in 32-bit words and the host adds them in 128 bits, so the result does not depend on the order of additions.
@@ -68,7 +68,7 @@ Eligibility is per unit: units the device cannot take (the write buffer, a delta
 ## EXPLAIN
 
 ```
-Custom Scan (SiftAgg)
+Custom Scan (Sift Aggregate)
   Filters: quantity >= 2
   Group Keys: country
   GPU: units 364 / 364
@@ -107,7 +107,7 @@ Reading the table:
 
 ## Code layout
 
-`SiftAggV6` asks for the device once, before it scans: `sift_gpu_v6_agg` (`src/agg/gpu/scan.c`) gives back the groups the device made of the parts it could read, or NULL when the CPU runs everything, and the CPU scans the rest into the same groups. The settings are in `src/agg/gpu/cfg.h`, the device layer is `agg/vk/` and the chunk plans are in `src/col/gpu.c`. The persistent worker and the connection of a backend to it are `src/agg/gpu/worker.c`. A backend sees a narrow view of the scan and hands back exact sums. Without `VULKAN=1` the path is only the settings and the NOTICE.
+`Sift Aggregate` asks for the device once, before it scans: `sift_gpu_v6_agg` (`src/agg/gpu/scan.c`) gives back the groups the device made of the parts it could read, or NULL when the CPU runs everything, and the CPU scans the rest into the same groups. The settings are in `src/agg/gpu/cfg.h`, the device layer is `agg/vk/` and the chunk plans are in `src/col/gpu.c`. The persistent worker and the connection of a backend to it are `src/agg/gpu/worker.c`. A backend sees a narrow view of the scan and hands back exact sums. Without `VULKAN=1` the path is only the settings and the NOTICE.
 
 ## Limits
 

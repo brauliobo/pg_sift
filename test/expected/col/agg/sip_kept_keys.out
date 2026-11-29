@@ -1,4 +1,4 @@
--- The join filter of a dimension (SiftAggV6Sip) keeps the rows of the fact table whose key one of the dimension's rows has: the share of the keys its conditions keep,
+-- The join filter of a dimension (Sift Join Filter) keeps the rows of the fact table whose key one of the dimension's rows has: the share of the keys its conditions keep,
 -- not the share of its rows. A condition that keeps a fifth of the rows of every parent keeps every key, filters nothing, and plans no filter.
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
@@ -18,7 +18,7 @@ DECLARE j jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (FORMAT JSON) ' || q INTO j;
 	RETURN (SELECT (p ->> 'Plan Rows')::float8 FROM jsonb_path_query(j, 'strict $.**') p
-		WHERE jsonb_typeof(p) = 'object' AND p ->> 'Custom Plan Provider' = 'SiftAggV6Sip' LIMIT 1);
+		WHERE jsonb_typeof(p) = 'object' AND p ->> 'Custom Plan Provider' = 'Sift Join Filter' LIMIT 1);
 END $$;
 -- the other scans of the fact table off: the filter is the plan of the fact table whenever it is a path of it
 SET enable_seqscan = off;

@@ -1,4 +1,4 @@
--- What SiftAggV6 holds at once stays within work_mem (the plans are made at a larger one): a dimension of a left, full or anti star join that one key makes too large to split
+-- What Sift Aggregate holds at once stays within work_mem (the plans are made at a larger one): a dimension of a left, full or anti star join that one key makes too large to split
 -- is read in chunks of rows and a last pass of its distinct keys, and the rows the heap of an ORDER BY .. LIMIT of the groups copies move to a sort that writes to disk. A star join
 -- whose condition runs on the pairs, which no keys answer, fails naming work_mem.
 SET client_min_messages = warning;
@@ -20,20 +20,20 @@ PREPARE full_star AS SELECT d.label_a, count(f.id), count(d.id) FROM facts f FUL
 PREPARE anti_star AS SELECT f.counter_a, count(*) FROM facts f WHERE NOT EXISTS (SELECT 1 FROM dim_a d WHERE d.id = f.dim_a_id) GROUP BY 1 ORDER BY 1;
 PREPARE left_pairs AS SELECT d.label_a, count(*) FROM facts f LEFT JOIN dim_a d ON d.id = f.dim_a_id AND d.id + f.counter_a > 3 GROUP BY d.label_a ORDER BY 1;
 EXPLAIN (COSTS OFF) EXECUTE left_star;
-          QUERY PLAN           
--------------------------------
- Custom Scan (SiftAggV6)
-   Index: facts_col
-   Pushed Aggregates: count(*)
-   Star Dimensions: 1
-   Lookup Joins: dim_a (left)
-   ->  Seq Scan on dim_a d
+           QUERY PLAN           
+--------------------------------
+ Custom Scan (Sift Aggregate)   
+ Index: facts_col               
+ Pushed Aggregates: count(*)    
+ Star Dimensions: 1             
+ Lookup Joins: dim_a (left)     
+ ->  Seq Scan on dim_a d        
 (6 rows)
 
 EXPLAIN (COSTS OFF) EXECUTE full_star;
                  QUERY PLAN                  
 ---------------------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)                
    Index: facts_col
    Pushed Aggregates: count(id), count(d.id)
    Star Dimensions: 1
@@ -42,28 +42,28 @@ EXPLAIN (COSTS OFF) EXECUTE full_star;
 (6 rows)
 
 EXPLAIN (COSTS OFF) EXECUTE anti_star;
-             QUERY PLAN              
--------------------------------------
- Sort
-   Sort Key: counter_a
-   ->  Custom Scan (SiftAggV6)
-         Index: facts_col
-         Group Keys: counter_a
-         Pushed Aggregates: count(*)
-         Star Dimensions: 1
-         Lookup Joins: dim_a (anti)
-         ->  Seq Scan on dim_a d
+                QUERY PLAN                
+------------------------------------------
+ Sort                                     
+ Sort Key: counter_a                      
+ ->  Custom Scan (Sift Aggregate)         
+ Index: facts_col                         
+ Group Keys: counter_a                    
+ Pushed Aggregates: count(*)              
+ Star Dimensions: 1                       
+ Lookup Joins: dim_a (anti)               
+ ->  Seq Scan on dim_a d                  
 (9 rows)
 
 EXPLAIN (COSTS OFF) EXECUTE left_pairs;
-          QUERY PLAN           
--------------------------------
- Custom Scan (SiftAggV6)
-   Index: facts_col
-   Pushed Aggregates: count(*)
-   Star Dimensions: 1
-   Lookup Joins: dim_a (left)
-   ->  Seq Scan on dim_a d
+           QUERY PLAN           
+--------------------------------
+ Custom Scan (Sift Aggregate)   
+ Index: facts_col               
+ Pushed Aggregates: count(*)    
+ Star Dimensions: 1             
+ Lookup Joins: dim_a (left)     
+ ->  Seq Scan on dim_a d        
 (6 rows)
 
 EXECUTE left_star;
@@ -164,7 +164,7 @@ EXPLAIN (COSTS OFF) SELECT id % 1000 AS k, max(label) FROM facts GROUP BY 1 ORDE
                  QUERY PLAN                  
 ---------------------------------------------
  Limit
-   ->  Custom Scan (SiftAggV6)
+ ->  Custom Scan (Sift Aggregate)            
          Index: facts_col
          Group Keys: id: (facts.id % 1000)
          Pushed Aggregates: max(facts.label)

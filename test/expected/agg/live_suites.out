@@ -90,13 +90,13 @@ SELECT s52_ok('ascending lead key: partitions the first ones fill the heap beyon
  
 (1 row)
 
-SELECT s52_check('descending lead key rows', $q$SELECT id FROM multi ORDER BY dim_a_id DESC, recorded_on DESC, id DESC LIMIT 20$q$, 'SiftAggV6TopN');
+SELECT s52_check('descending lead key rows', $q$SELECT id FROM multi ORDER BY dim_a_id DESC, recorded_on DESC, id DESC LIMIT 20$q$, 'Sift Top-N');
  s52_check 
 -----------
  
 (1 row)
 
-SELECT s52_check('ascending lead key rows', $q$SELECT id FROM multi ORDER BY dim_a_id, recorded_on, id LIMIT 20 OFFSET 30$q$, 'SiftAggV6TopN');
+SELECT s52_check('ascending lead key rows', $q$SELECT id FROM multi ORDER BY dim_a_id, recorded_on, id LIMIT 20 OFFSET 30$q$, 'Sift Top-N');
  s52_check 
 -----------
  
@@ -132,48 +132,48 @@ SELECT s52_check('after updates, deletes and inserts: equality', $q$SELECT id FR
  
 (1 row)
 
-SELECT s52_check('after updates, deletes and inserts: descending', $q$SELECT id, dim_a_id FROM multi ORDER BY dim_a_id DESC, recorded_on DESC, id DESC LIMIT 60$q$, 'SiftAggV6TopN');
+SELECT s52_check('after updates, deletes and inserts: descending', $q$SELECT id, dim_a_id FROM multi ORDER BY dim_a_id DESC, recorded_on DESC, id DESC LIMIT 60$q$, 'Sift Top-N');
  s52_check 
 -----------
  
 (1 row)
 
-SELECT s52_check('after updates, deletes and inserts: ascending', $q$SELECT id, dim_a_id FROM multi ORDER BY dim_a_id, recorded_on, id LIMIT 60$q$, 'SiftAggV6TopN');
+SELECT s52_check('after updates, deletes and inserts: ascending', $q$SELECT id, dim_a_id FROM multi ORDER BY dim_a_id, recorded_on, id LIMIT 60$q$, 'Sift Top-N');
  s52_check 
 -----------
  
 (1 row)
 
-SELECT s52_check('after updates, deletes and inserts: the moved partition', $q$SELECT id FROM multi WHERE dim_a_id BETWEEN 6 AND 9 ORDER BY dim_a_id DESC, id LIMIT 80$q$, 'SiftAggV6TopN');
+SELECT s52_check('after updates, deletes and inserts: the moved partition', $q$SELECT id FROM multi WHERE dim_a_id BETWEEN 6 AND 9 ORDER BY dim_a_id DESC, id LIMIT 80$q$, 'Sift Top-N');
  s52_check 
 -----------
  
 (1 row)
 
 SELECT name, ok FROM checks ORDER BY name COLLATE "C";
-                                  name                                  | ok 
-------------------------------------------------------------------------+----
- = ANY ($n) over partitions: same rows                                  | t
- = ANY ($n): partitions of the array only                               | t
- IN list on the lead key (the range of its values): same rows           | t
- after updates, deletes and inserts: ascending: SiftAggV6TopN           | t
- after updates, deletes and inserts: ascending: same rows               | t
- after updates, deletes and inserts: descending: SiftAggV6TopN          | t
- after updates, deletes and inserts: descending: same rows              | t
- after updates, deletes and inserts: equality: same rows                | t
- after updates, deletes and inserts: the moved partition: SiftAggV6TopN | t
- after updates, deletes and inserts: the moved partition: same rows     | t
- ascending lead key rows: SiftAggV6TopN                                 | t
- ascending lead key rows: same rows                                     | t
- ascending lead key: partitions the first ones fill the heap beyond     | t
- descending lead key rows: SiftAggV6TopN                                | t
- descending lead key rows: same rows                                    | t
- descending lead key: partitions the first ones fill the heap beyond    | t
- equality on the lead key: same rows                                    | t
- four partitions of four lead keys each                                 | t
- no row can satisfy the bounds: same rows                               | t
- range on the lead key: same rows                                       | t
- the keys filled the four partitions                                    | t
+                                name                                 | ok 
+---------------------------------------------------------------------+----
+ = ANY ($n) over partitions: same rows                               | t
+ = ANY ($n): partitions of the array only                            | t
+ IN list on the lead key (the range of its values): same rows        | t
+ after updates, deletes and inserts: ascending: Sift Top-N           | t
+ after updates, deletes and inserts: ascending: same rows            | t
+ after updates, deletes and inserts: descending: Sift Top-N          | t
+ after updates, deletes and inserts: descending: same rows           | t
+ after updates, deletes and inserts: equality: same rows             | t
+ after updates, deletes and inserts: the moved partition: Sift Top-N | t
+ after updates, deletes and inserts: the moved partition: same rows  | t
+ ascending lead key rows: Sift Top-N                                 | t
+ ascending lead key rows: same rows                                  | t
+ ascending lead key: partitions the first ones fill the heap beyond  | t
+ descending lead key rows: Sift Top-N                                | t
+ descending lead key rows: same rows                                 | t
+ descending lead key: partitions the first ones fill the heap beyond | t
+ equality on the lead key: same rows                                 | t
+ four partitions of four lead keys each                              | t
+ no row can satisfy the bounds: same rows                            | t
+ range on the lead key: same rows                                    | t
+ the keys filled the four partitions                                 | t
 (21 rows)
 
 TRUNCATE checks;
@@ -261,7 +261,7 @@ BEGIN
 END $do$;
 PREPARE s52_pany(int[], int[], bigint) AS SELECT id FROM records WHERE deleted_at IS NULL AND dim_a_id = ANY ($1) AND dim_b_id = ANY ($2)
   ORDER BY recorded_on DESC, id DESC LIMIT $3;
-SELECT s52_ok('Q-A16 = ANY ($n): the top-N reads the granules of the values of the array only', one ~ 'Custom Scan \(SiftAggV6' AND read_one < read_all)
+SELECT s52_ok('Q-A16 = ANY ($n): the top-N reads the granules of the values of the array only', one ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' AND read_one < read_all)
   FROM (SELECT s52_plan($$EXECUTE s52_pany('{3}', '{1,2,3,4,5,6,7}', 20)$$) one) a,
        LATERAL (SELECT substring(one FROM '(?:scanned=|Granules Scanned: )(\d+)')::int AS read_one) b,
        LATERAL (SELECT substring(s52_plan($$EXECUTE s52_pany('{1,2,3,4,5,6,7,8,9,10,11,12}', '{1,2,3,4,5,6,7}', 20)$$) FROM '(?:scanned=|Granules Scanned: )(\d+)')::int AS read_all) c;
@@ -270,7 +270,7 @@ SELECT s52_ok('Q-A16 = ANY ($n): the top-N reads the granules of the values of t
  
 (1 row)
 
-SELECT s52_check('Q-A16 offset 0', $q$SELECT id FROM records WHERE deleted_at IS NULL ORDER BY recorded_on DESC, id DESC LIMIT 50 OFFSET 0$q$, 'SiftAggV6TopN');
+SELECT s52_check('Q-A16 offset 0', $q$SELECT id FROM records WHERE deleted_at IS NULL ORDER BY recorded_on DESC, id DESC LIMIT 50 OFFSET 0$q$, 'Sift Top-N');
  s52_check 
 -----------
  
@@ -282,7 +282,7 @@ SELECT s52_check('Q-A16 limit 0', $q$SELECT id FROM records ORDER BY recorded_on
  
 (1 row)
 
-SELECT s52_check('Q-A16 with ties', $q$SELECT id, tier_score FROM records ORDER BY tier_score DESC NULLS LAST FETCH FIRST 40 ROWS WITH TIES$q$, 'SiftAggV6TopN');
+SELECT s52_check('Q-A16 with ties', $q$SELECT id, tier_score FROM records ORDER BY tier_score DESC NULLS LAST FETCH FIRST 40 ROWS WITH TIES$q$, 'Sift Top-N');
  s52_check 
 -----------
  
@@ -314,7 +314,7 @@ BEGIN
   PERFORM s52_ok('Q-A13 parameterized run condition: same rows', h1 = h2);
 END $do$;
 SELECT s52_check('Q-A13 literal', $q$SELECT * FROM (SELECT geo_code, id, row_number() OVER (PARTITION BY geo_code ORDER BY tier_score DESC NULLS LAST, id) rn FROM strata
-  WHERE deleted_at IS NULL) s WHERE rn <= 5$q$, 'SiftAggV6Window');
+  WHERE deleted_at IS NULL) s WHERE rn <= 5$q$, 'Sift Window');
  s52_check 
 -----------
  
@@ -330,7 +330,7 @@ SELECT s52_check('Q-A13 lateral summary is not fused', $q$SELECT d.dim_a_id, l.n
 -- Q-A11: snapshot evolution windows over an inner aggregate, DISTINCT ON
 SELECT s52_check('Q-A11 numeric windows', $q$SELECT dim_a_id, item_id, dim_b_id, currency_code, month, amount, lag(amount) OVER w, first_value(amount) OVER w,
   stddev_pop(amount) OVER w, stddev_samp(amount) OVER w, var_pop(amount) OVER w, var_samp(amount) OVER w
-  FROM snapshots WINDOW w AS (PARTITION BY dim_a_id, item_id, dim_b_id, currency_code ORDER BY month)$q$, 'SiftAggV6Window');
+  FROM snapshots WINDOW w AS (PARTITION BY dim_a_id, item_id, dim_b_id, currency_code ORDER BY month)$q$, 'Sift Window');
  s52_check 
 -----------
  
@@ -378,13 +378,13 @@ SELECT s52_check('Q-A9 base against peers', $q$SELECT 'base' side, dim_b_id, cou
 (1 row)
 
 -- streaming GROUP BY with monotonic bucket keys
-SELECT s52_check('stream date_trunc week', $q$SELECT date_trunc('week', recorded_on) w, count(*), sum(amount), avg(score), min(id), max(id) FROM ticks GROUP BY 1$q$, 'SiftAggV6Stream');
+SELECT s52_check('stream date_trunc week', $q$SELECT date_trunc('week', recorded_on) w, count(*), sum(amount), avg(score), min(id), max(id) FROM ticks GROUP BY 1$q$, 'Sift Streaming Aggregate');
  s52_check 
 -----------
  
 (1 row)
 
-SELECT s52_check('stream date_bin hour', $q$SELECT date_bin('1 hour', started_at, TIMESTAMPTZ '2026-01-01') b, count(*) FILTER (WHERE amount > 5), count(amount) FROM bins GROUP BY 1$q$, 'SiftAggV6Stream');
+SELECT s52_check('stream date_bin hour', $q$SELECT date_bin('1 hour', started_at, TIMESTAMPTZ '2026-01-01') b, count(*) FILTER (WHERE amount > 5), count(amount) FROM bins GROUP BY 1$q$, 'Sift Streaming Aggregate');
  s52_check 
 -----------
  
@@ -427,7 +427,7 @@ BEGIN
   CREATE POLICY s52_p ON records FOR SELECT TO s52_tenant USING (dim_a_id = 1);
   SET LOCAL ROLE s52_tenant;
   p := s52_plan('SELECT id FROM records ORDER BY recorded_on DESC LIMIT 20');
-  denied := position('SiftAggV6' IN p) = 0;
+  denied := position('Sift Aggregate' IN p) = 0;
   RESET ROLE;
   PERFORM s52_ok('row level security: no custom scan', denied);
   ALTER TABLE records DISABLE ROW LEVEL SECURITY;
@@ -437,14 +437,14 @@ SET enable_hashjoin = off;
 SET enable_mergejoin = off;
 SET enable_material = off;
 SELECT s52_check('rescan of a top-N', $q$SELECT a, t.id FROM generate_series(1, 3) a LEFT JOIN (SELECT id FROM records ORDER BY recorded_on DESC, id DESC LIMIT 5) t ON true$q$,
-                 'SiftAggV6TopN', 'loops=3');
+                 'Sift Top-N', 'loops=3');
  s52_check 
 -----------
  
 (1 row)
 
 SELECT s52_check('rescan of a window', $q$SELECT a, t.* FROM generate_series(1, 3) a LEFT JOIN (SELECT dim_a_id, month, lag(amount) OVER w lg, stddev_pop(amount) OVER w sd
-  FROM snapshots WINDOW w AS (PARTITION BY dim_a_id, item_id, dim_b_id, currency_code ORDER BY month)) t ON true$q$, 'SiftAggV6Window', 'loops=3');
+  FROM snapshots WINDOW w AS (PARTITION BY dim_a_id, item_id, dim_b_id, currency_code ORDER BY month)) t ON true$q$, 'Sift Window', 'loops=3');
  s52_check 
 -----------
  
@@ -460,7 +460,7 @@ RESET enable_hashjoin;
 RESET enable_mergejoin;
 RESET enable_material;
 BEGIN READ ONLY;
-SELECT s52_check('read only transaction', $q$SELECT id FROM records WHERE deleted_at IS NULL ORDER BY recorded_on DESC, id DESC LIMIT 20$q$, 'SiftAggV6TopN');
+SELECT s52_check('read only transaction', $q$SELECT id FROM records WHERE deleted_at IS NULL ORDER BY recorded_on DESC, id DESC LIMIT 20$q$, 'Sift Top-N');
  s52_check 
 -----------
  
@@ -487,10 +487,10 @@ SELECT name, ok FROM checks ORDER BY name COLLATE "C";
  Q-A11 DISTINCT ON: same rows                                                   | t
  Q-A11 float windows: same rows                                                 | t
  Q-A11 inner aggregate under a window: same rows                                | t
- Q-A11 numeric windows: SiftAggV6Window                                         | t
+ Q-A11 numeric windows: Sift Window                                             | t
  Q-A11 numeric windows: same rows                                               | t
  Q-A13 lateral summary is not fused: same rows                                  | t
- Q-A13 literal: SiftAggV6Window                                                 | t
+ Q-A13 literal: Sift Window                                                     | t
  Q-A13 literal: same rows                                                       | t
  Q-A13 parameterized run condition: same rows                                   | t
  Q-A16 = ANY ($n) empty and NULL arrays: no rows                                | t
@@ -499,11 +499,11 @@ SELECT name, ok FROM checks ORDER BY name COLLATE "C";
  Q-A16 beyond the tournament bound: same rows                                   | t
  Q-A16 limit 0: same rows                                                       | t
  Q-A16 literal feed: same rows                                                  | t
- Q-A16 offset 0: SiftAggV6TopN                                                  | t
+ Q-A16 offset 0: Sift Top-N                                                     | t
  Q-A16 offset 0: same rows                                                      | t
  Q-A16 seven generic-plan pages: same rows                                      | t
  Q-A16 text key: same rows                                                      | t
- Q-A16 with ties: SiftAggV6TopN                                                 | t
+ Q-A16 with ties: Sift Top-N                                                    | t
  Q-A16 with ties: same rows                                                     | t
  Q-A6 materialized base: Fused Arms: 2                                          | t
  Q-A6 materialized base: Fused Keys: union                                      | t
@@ -512,20 +512,20 @@ SELECT name, ok FROM checks ORDER BY name COLLATE "C";
  Q-A9 base against peers: Fused Keys: union                                     | t
  Q-A9 base against peers: same rows                                             | t
  outer LIMIT over fused arms: same rows                                         | t
- read only transaction: SiftAggV6TopN                                           | t
+ read only transaction: Sift Top-N                                              | t
  read only transaction: same rows                                               | t
  rescan of a stream: same rows                                                  | t
- rescan of a top-N: SiftAggV6TopN                                               | t
+ rescan of a top-N: Sift Top-N                                                  | t
  rescan of a top-N: loops=3                                                     | t
  rescan of a top-N: same rows                                                   | t
- rescan of a window: SiftAggV6Window                                            | t
+ rescan of a window: Sift Window                                                | t
  rescan of a window: loops=3                                                    | t
  rescan of a window: same rows                                                  | t
  row level security: no custom scan                                             | t
  scroll cursor backward                                                         | t
- stream date_bin hour: SiftAggV6Stream                                          | t
+ stream date_bin hour: Sift Streaming Aggregate                                 | t
  stream date_bin hour: same rows                                                | t
- stream date_trunc week: SiftAggV6Stream                                        | t
+ stream date_trunc week: Sift Streaming Aggregate                               | t
  stream date_trunc week: same rows                                              | t
  stream four keys: same rows                                                    | t
  time zone: day buckets of a timestamptz: same rows                             | t

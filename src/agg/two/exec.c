@@ -1,5 +1,5 @@
 /*
- * agg/two/exec.c - the executor node of SiftAggV6Two (agg/two/two.h): when the first tuple is asked, every cell of every arm folds into the outer groups (agg/two/fold.h), then one
+ * agg/two/exec.c - the executor node of Sift Two-Level Aggregate (agg/two/two.h): when the first tuple is asked, every cell of every arm folds into the outer groups (agg/two/fold.h), then one
  * tuple leaves for each group. The arms are nodes of the plan the node runs itself: the first one asked leads the one pass of the index the arms share (agg/fuse/fuse.h), and
  * EXPLAIN shows the node alone, with the arms, the keys of the cells and what the outer aggregates read of a cell.
  */
@@ -243,7 +243,7 @@ two_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 }
 
 static const CustomExecMethods two_exec_methods = {
-	.CustomName = "SiftAggV6Two",
+	.CustomName = "Sift Two-Level Aggregate",
 	.BeginCustomScan = two_begin,
 	.ExecCustomScan = two_exec,
 	.EndCustomScan = two_end,
@@ -260,4 +260,4 @@ two_create_state(CustomScan *cs)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_agg_v6_two_plan_methods = {"SiftAggV6Two", two_create_state};
+const CustomScanMethods sift_agg_v6_two_plan_methods = {"Sift Two-Level Aggregate", two_create_state};

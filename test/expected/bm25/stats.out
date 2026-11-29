@@ -65,9 +65,9 @@ SELECT id FROM d WHERE body @@> 'word9' ORDER BY sift.score(ctid) DESC, id LIMIT
 (3 rows)
 
 SELECT plan_nodes($$SELECT id FROM d WHERE body @@> 'word9' ORDER BY sift.score(ctid) DESC, id LIMIT 3$$);
-           plan_nodes            
----------------------------------
- ->  Custom Scan (SiftScan) on d
+               plan_nodes                
+-----------------------------------------
+ ->  Custom Scan (Sift BM25 Search) on d
 (1 row)
 
 SELECT pg_stat_force_next_flush();
@@ -96,9 +96,9 @@ SELECT count(*) FROM (SELECT id FROM d WHERE body @@> 'word9' AND cat = 4 OFFSET
 (1 row)
 
 SELECT plan_nodes($$SELECT id FROM d WHERE body @@> 'word9' AND cat = 4 OFFSET 0$$);
-         plan_nodes          
------------------------------
- Custom Scan (SiftScan) on d
+             plan_nodes              
+-------------------------------------
+ Custom Scan (Sift BM25 Search) on d
 (1 row)
 
 SELECT pg_stat_force_next_flush();
@@ -127,9 +127,9 @@ SELECT count(*) FROM d WHERE body @@> 'word3';
 (1 row)
 
 SELECT plan_nodes($$SELECT count(*) FROM d WHERE body @@> 'word3'$$);
-       plan_nodes        
--------------------------
- Custom Scan (SiftCount)
+          plan_nodes           
+-------------------------------
+ Custom Scan (Sift BM25 Count)
 (1 row)
 
 SELECT pg_stat_force_next_flush();

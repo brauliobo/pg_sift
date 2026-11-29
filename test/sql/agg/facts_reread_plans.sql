@@ -126,7 +126,7 @@ END $$;
 -- the plans the session keeps: a window of the zones with workers, and over the scope units
 SELECT prepared_rows('by_window') = normal_rows(window_q(1000, 30000)) AS window_run,
        prepared_rows('by_scope') = normal_rows(scope_q(5)) AS scope_run;
-SELECT plan_has('EXPLAIN (COSTS OFF) EXECUTE by_window', 'SiftAgg') AS window_scan,
+SELECT plan_has('EXPLAIN (COSTS OFF) EXECUTE by_window', 'Sift Aggregate') AS window_scan,
        plan_has('EXPLAIN (COSTS OFF) EXECUTE by_window', 'Workers Planned') AS with_workers,
        plan_has('EXPLAIN (COSTS OFF) EXECUTE by_scope', 'Scope Index') AS over_scope;
 SELECT kept_plans_same() AS baseline;

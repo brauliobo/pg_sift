@@ -5,7 +5,7 @@ CREATE EXTENSION pg_sift;
 CREATE SCHEMA s1;
 GRANT USAGE ON SCHEMA s1 TO PUBLIC;
 SET search_path = s1, public;
--- A joined table whose columns are in two sift_col indexes, none of them holding all, is a lookup join of SiftAggV6, by its key or by a sparse key. The answers
+-- A joined table whose columns are in two sift_col indexes, none of them holding all, is a lookup join of Sift Aggregate, by its key or by a sparse key. The answers
 -- are those of the normal plan in every case, for a filter on a column of each index, a text column of the second, a LEFT JOIN, NULLs, rows changed after the
 -- indexes were made and an index made again.
 SET work_mem = '256MB';
@@ -38,7 +38,7 @@ DECLARE r text; BEGIN
 	RETURN r;
 END $$;
 
--- 'lookup' when SiftAggV6 joins the table, else 'normal'
+-- 'lookup' when Sift Aggregate joins the table, else 'normal'
 CREATE FUNCTION loaded(sql text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text := 'normal'; BEGIN
 	PERFORM set_config('sift.enable_agg', 'true', true);
@@ -217,7 +217,7 @@ CREATE FUNCTION chosen(sql text, OUT scan bool, OUT rows_read bigint) LANGUAGE p
 DECLARE l text; BEGIN
 	scan := false; rows_read := 0;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || sql LOOP
-		scan := scan OR l ~ 'Custom Scan \(SiftAgg';
+		scan := scan OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
 		IF l ~ '(\d+) rows read' THEN rows_read := substring(l from '(\d+) rows read')::bigint; END IF;
 	END LOOP;
 END $$;

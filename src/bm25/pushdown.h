@@ -1,6 +1,6 @@
 /*
  * bm25/pushdown.h - planner side of the filter-mask pushdown (extras
- * item 10): a ranked SiftScan whose child is a bitmap scan over the other
+ * item 10): a ranked Sift BM25 Search whose child is a bitmap scan over the other
  * quals of the relation; the executor turns the bitmap into masks the ranker
  * ANDs into its candidates (core/filter.h).
  */

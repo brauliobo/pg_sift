@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/read.c - the granules of an index of format major 2 for the operators of SiftAggV6 (f2_v6_read.h).
+ * col/f2/agg/read.c - the granules of an index of format major 2 for the operators of Sift Aggregate (f2_v6_read.h).
  */
 #include "postgres.h"
 

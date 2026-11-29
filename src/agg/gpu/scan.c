@@ -1,5 +1,5 @@
 /*
- * agg/gpu/scan.c - the Vulkan path of SiftAggV6 (agg/gpu/scan.h, Spec 39): the settings, the choice between the device and the CPU, the program of the query as the device runs it, the batches of
+ * agg/gpu/scan.c - the Vulkan path of Sift Aggregate (agg/gpu/scan.h, Spec 39): the settings, the choice between the device and the CPU, the program of the query as the device runs it, the batches of
  * parts sent to it and the groups it gives back folded into those of the CPU.
  *
  * The choice (sift.gpu = auto) is a cost (agg/gpu/cost.c, fitted to the measurements of BENCHMARK-RESULTS.md): what the device would take (a fixed start, the kernel over the rows, the readback of

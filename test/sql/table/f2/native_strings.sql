@@ -1,5 +1,5 @@
 -- A Format 2.0 sift_table keeps text, varchar, char(n), bytea and name as bare bytes and a uuid as its 16 bytes, as a sift_col index does (SIFT_COMPAT_NATIVE_STRINGS): their leaves are exact, so the
--- aggregate engine of Format 2.0 (SiftAggV6) reads them. Every check runs the same statement on the table and on a heap twin and compares the rows.
+-- aggregate engine of Format 2.0 (Sift Aggregate) reads them. Every check runs the same statement on the table and on a heap twin and compares the rows.
 -- requires: build col
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 CREATE EXTENSION IF NOT EXISTS pageinspect;

@@ -9,10 +9,10 @@ ANALYZE pf;
 SET enable_seqscan = off;
 SET enable_bitmapscan = off;
 EXPLAIN (COSTS OFF) SELECT sum(a_count) FROM pf WHERE body @@> 'rare';
-             QUERY PLAN             
-------------------------------------
+                 QUERY PLAN                 
+--------------------------------------------
  Aggregate
-   ->  Custom Scan (SiftScan) on pf
+   ->  Custom Scan (Sift BM25 Search) on pf
          Index: pf_idx
          Query: 'rare'::text
 (4 rows)

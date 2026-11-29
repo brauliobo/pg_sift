@@ -1,5 +1,5 @@
 /*
- * agg/acc_type.h - the accumulator of an aggregate of SiftAggV6 (32 bytes: n, v0, v1, aux)
+ * agg/acc_type.h - the accumulator of an aggregate of Sift Aggregate (32 bytes: n, v0, v1, aux)
  */
 #ifndef SIFT_AGG_V6_ACC_TYPE_H
 #define SIFT_AGG_V6_ACC_TYPE_H

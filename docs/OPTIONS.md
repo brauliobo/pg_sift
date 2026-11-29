@@ -2,7 +2,7 @@
 
 `pg_sift` 6.0 ships **63 total configuration knobs**: 27 server settings (`sift.*`, 4 of them for the opt-in [Vulkan backend](GPU.md)), 12 `sift_col` reloptions, 14 `sift` (BM25) reloptions, and 10 `sift_table` options (5 core storage options plus the 5 analytical options it shares with `sift_col`: `scope`, `connect`, `preagg`, `sketches`, `skip_index`). Most workloads run well with defaults, and most tables set none.
 
-**Everything that is strictly better is automatic and has no knob:** compression codec choice (FSST, ALP, byte-stream-split, dictionaries, sparse and 1-bit encodings), late materialization and direct-on-compressed filtering, per-granule skipping indexes (dictionary, small-integer bitset, exact set, and medium-cardinality Bloom), hybrid heap/column scans (including `SiftHybridScan` of a `sift` BM25 index with a `sift_col` index or a `sift_table`) and runtime join filters, parallel build and compaction sizing, read streams and asynchronous I/O batching, time-bound pruning, range partitioning by `key_order` (the 5.x `key_cut` option is gone), change tracking by heap address on any table (no primary key needed), and primary-parent scope clustering. `sift.parallel_scan` is `on` by default and is only a kill switch.
+**Everything that is strictly better is automatic and has no knob:** compression codec choice (FSST, ALP, byte-stream-split, dictionaries, sparse and 1-bit encodings), late materialization and direct-on-compressed filtering, per-granule skipping indexes (dictionary, small-integer bitset, exact set, and medium-cardinality Bloom), hybrid heap/column scans (including `Sift Hybrid Scan` of a `sift` BM25 index with a `sift_col` index or a `sift_table`) and runtime join filters, parallel build and compaction sizing, read streams and asynchronous I/O batching, time-bound pruning, range partitioning by `key_order` (the 5.x `key_cut` option is gone), change tracking by heap address on any table (no primary key needed), and primary-parent scope clustering. `sift.parallel_scan` is `on` by default and is only a kill switch.
 
 ## The 8 Knobs Worth Touching
 
@@ -24,7 +24,7 @@
 <!-- sift-settings:start -->
 | Setting | Default | Range | Context | Purpose |
 |---|---|---|---|---|
-| `sift.agg_exact_float` | `off` | `on`, `off` | session | Force bit-identical row-order float8 summation instead of parallel IEEE-754 sums ([ARCHITECTURE.md](ARCHITECTURE.md#3-2048-row-simd-vectorized-execution-siftagg)) |
+| `sift.agg_exact_float` | `off` | `on`, `off` | session | Force bit-identical row-order float8 summation instead of parallel IEEE-754 sums ([ARCHITECTURE.md](ARCHITECTURE.md#3-2048-row-simd-vectorized-execution-sift-aggregate)) |
 | `sift.async_maintenance` | `on` | `on`, `off` | superuser | Run the background maintenance scheduler: L0 flush, compaction, scope refresh, and sift_table defrag ([OPERATIONS.md](OPERATIONS.md#5-emergency-switches)) |
 | `sift.backend_cache_kb` | `32768` (32 MB) | `0..max` kB | superuser | Hard per-backend LRU cache cap (-1 unlimited removed in 6.0) ([OPERATIONS.md](OPERATIONS.md#1-the-3-budget-o1-memory-model)) |
 | `sift.count_refusals` | `off` | `on`, `off` | superuser | Record aggregate refusal counts in sift.stats() ([ARCHITECTURE.md](ARCHITECTURE.md#refusal-slugs)) |
@@ -45,10 +45,10 @@
 | `sift.max_expansions` | `512` | `1..1000000` | superuser | Max terms expanded by a wildcard, prefix, regex, or fuzzy BM25 leaf before merging ([SEARCH.md](SEARCH.md#2-siftql-query-syntax)) |
 | `sift.max_maint_workers` | `4` | `0..16` | reload | Cap on the dynamic pool of background maintenance workers ([OPERATIONS.md](OPERATIONS.md#5-emergency-switches)) |
 | `sift.on_corruption` | `quarantine` | `quarantine`, `error` | superuser | Quarantine damaged indexes and fall back to heap, or raise errors immediately ([OPERATIONS.md](OPERATIONS.md#6-quarantine-and-corruption-recovery)) |
-| `sift.parallel_scan` | `on` | `on`, `off` | session | Allow parallel scan, aggregation, build, and compaction plans (bounded by max_parallel_workers_per_gather) ([ARCHITECTURE.md](ARCHITECTURE.md#3-2048-row-simd-vectorized-execution-siftagg)) |
+| `sift.parallel_scan` | `on` | `on`, `off` | session | Allow parallel scan, aggregation, build, and compaction plans (bounded by max_parallel_workers_per_gather) ([ARCHITECTURE.md](ARCHITECTURE.md#3-2048-row-simd-vectorized-execution-sift-aggregate)) |
 | `sift.rls_scores` | `off` | `on`, `off` | superuser | Permit BM25 ranked scans under row-level security ([SEARCH.md](SEARCH.md#8-row-level-security-siftrls_scores)) |
 | `sift.shared_cache_kb` | `131072` (128 MB) | `0..max` kB | superuser | Unified server-wide DSM cap across manifests, parsed dictionaries, and leaf stats ([OPERATIONS.md](OPERATIONS.md#1-the-3-budget-o1-memory-model)) |
-| `sift.simd` | `auto` | `auto`, `scalar`, `avx2`, `avx512`, `neon` | session | Override runtime SIMD kernel selection for testing or diagnostics ([ARCHITECTURE.md](ARCHITECTURE.md#3-2048-row-simd-vectorized-execution-siftagg)) |
+| `sift.simd` | `auto` | `auto`, `scalar`, `avx2`, `avx512`, `neon` | session | Override runtime SIMD kernel selection for testing or diagnostics ([ARCHITECTURE.md](ARCHITECTURE.md#3-2048-row-simd-vectorized-execution-sift-aggregate)) |
 | `sift.standby_conflicts` | `on` | `on`, `off` | superuser | Delay extent reuse on primary to reduce retryable 40001 conflicts on standbys ([OPERATIONS.md](OPERATIONS.md#7-crash-safety-locks-and-replication)) |
 | `sift.vacuum_rewrite_limit` | `0` | `0..max` MB | superuser | Max MB an autovacuum pass rewrites (0 = unlimited); VACUUM FREEZE and a manual VACUUM are never capped ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 <!-- sift-settings:end -->

@@ -1,6 +1,6 @@
 -- Runner of the plan-choice gate (scripts/plangate.sh). Needs test/col/run.sql (header(), materialize(), compare(), median()).
 -- Each shape of shapes.sql runs three ways in one session: native (sift.enable_agg off: the plan PostgreSQL has without sift), chosen (the
--- planner's own choice) and scan (the sequential, index and bitmap scans off, so that Custom Scan (SiftAgg...) runs when the query is one it can).
+-- planner's own choice) and scan (the sequential, index and bitmap scans off, so that a Sift aggregate or ordered scan runs when the query is one it can).
 -- It checks, and records in plangate.results:
 --   * the results: equal across the paths by the contract of coldiff.compare (text for every type, floats within 1e-12 + 1e-9 * max);
 --   * the plan chosen against the plan of the row of the shape in test/plan/bands.tsv (lane, shape, PLAN, LO, HI): scan, normal or either;
@@ -38,9 +38,9 @@ CREATE FUNCTION plangate.providers(j jsonb) RETURNS text[] LANGUAGE sql IMMUTABL
 	SELECT ARRAY(SELECT DISTINCT p #>> '{}' FROM jsonb_path_query(j, 'lax $.**."Custom Plan Provider"') p ORDER BY 1) $$;
 
 CREATE FUNCTION plangate.has_agg_provider(nodes text[]) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
-	SELECT EXISTS (SELECT FROM unnest(nodes) n WHERE n ~ '^Sift(Agg| Aggregate\M| Ordered Scan$| Join Filter$)') $$;
+	SELECT EXISTS (SELECT FROM unnest(nodes) n WHERE n ~ '^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$') $$;
 
--- whether the plan has a Custom Scan of the family Sift (SiftAgg of Format 1, SiftAggV6 and its variants of Format 2.0, SiftHybridAgg, SiftScan), its total cost, the most workers a node
+-- whether the plan has a Custom Scan of the family Sift (the aggregate family, Sift Hybrid Aggregate, Sift BM25 Search), its total cost, the most workers a node
 -- of it plans, the plan without its costs (two paths that plan the same nodes run the same plan), its Custom Plan Providers and the plan itself. Before PostgreSQL 18 a disabled node
 -- adds 1e10 to the cost: taken off. An EXPLAIN that fails gives its error and NULL for the rest (a Sift node that PostgreSQL cannot print)
 CREATE FUNCTION plangate.cost(q text, OUT siftagg boolean, OUT cost float8, OUT workers int, OUT plan text, OUT nodes text[], OUT j jsonb, OUT err text) LANGUAGE plpgsql AS $$
@@ -53,7 +53,7 @@ BEGIN
 	c := (j -> 0 -> 'Plan' ->> 'Total Cost')::float8;
 	nodes := plangate.providers(j);
 	siftagg := plangate.has_agg_provider(nodes)
-		OR EXISTS (SELECT FROM unnest(nodes) n WHERE n ~ '^Sift(HybridAgg|Scan| Hybrid Aggregate$| Scan$)');
+		OR EXISTS (SELECT FROM unnest(nodes) n WHERE n ~ '^Sift (Hybrid Aggregate|BM25 Search)$');
 	cost := c - 1e10 * floor(c / 1e10);
 	workers := coalesce((SELECT max(m[1]::int) FROM regexp_matches(j::text, '"Workers Planned": (\d+)', 'g') m), 0);
 	plan := regexp_replace(j::text, '"(Startup|Total) Cost": [^,}]*', '', 'g');

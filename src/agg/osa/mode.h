@@ -1,5 +1,5 @@
 /*
- * agg/osa/mode.h - mode() WITHIN GROUP (ORDER BY x) in the groups of SiftAggV6 as a count of the (group, value) pairs instead of a sort of every value. The values of a type whose
+ * agg/osa/mode.h - mode() WITHIN GROUP (ORDER BY x) in the groups of Sift Aggregate as a count of the (group, value) pairs instead of a sort of every value. The values of a type whose
  * equal values have one image (integers, dates, timestamps, bool, float8, text of a deterministic collation) are counted in a hash of their own memory, an equal part of work_mem as
  * a sort of the aggregate holds; when it is full, every pair goes to the sort of the aggregate (v6_gen_sort.h) as many times as it was counted, and the sort runs the aggregate from then on.
  * The answer of a group is the value counted most, the first in the order of the call among the values counted as often (nodeAgg's mode_final).

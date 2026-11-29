@@ -1,5 +1,5 @@
 /*
- * agg/kern/test.c - test-only SQL functions sift._test_aggkern6_*, compiled only with SIFT_TESTING and registered by the pg_sift_test
+ * agg/kern/test.c - test-only SQL functions sift._test_aggkern_*, compiled only with SIFT_TESTING and registered by the pg_sift_test
  * extension. They run the random cases of agg/kern/cases.h inside the backend, through the sift.simd dispatch (the standalone harness,
  * tools/aggkern, is the exhaustive check).
  */
@@ -14,12 +14,12 @@
 
 #include "agg/kern/cases.h"
 
-PG_FUNCTION_INFO_V1(sift_test_aggkern6_equiv);
-PG_FUNCTION_INFO_V1(sift_test_aggkern6_level);
+PG_FUNCTION_INFO_V1(sift_test_aggkern_equiv);
+PG_FUNCTION_INFO_V1(sift_test_aggkern_level);
 
 /* Cases where a SIMD level the CPU supports differs from scalar */
 Datum
-sift_test_aggkern6_equiv(PG_FUNCTION_ARGS)
+sift_test_aggkern_equiv(PG_FUNCTION_ARGS)
 {
 	int64		bad = 0;
 
@@ -42,7 +42,7 @@ sift_test_aggkern6_equiv(PG_FUNCTION_ARGS)
 
 /* The level of the active table: the dispatch follows sift.simd */
 Datum
-sift_test_aggkern6_level(PG_FUNCTION_ARGS)
+sift_test_aggkern_level(PG_FUNCTION_ARGS)
 {
 	sift_aggkern_init();
 	for (SiftSimdLevel l = SIFT_SIMD_TOP; l > SIFT_SIMD_SCALAR; l--)

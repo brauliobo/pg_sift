@@ -27,8 +27,8 @@ DECLARE
 BEGIN
 	PERFORM pd_set(3);
 	p := sift_helpers.plan_text(format('SELECT id, sift.score(ctid) FROM pd WHERE body @@> %L AND %s ORDER BY sift.score(ctid) DESC LIMIT %s', q, flt, k));
-	RETURN CASE WHEN p ~ 'Parallel Custom Scan \(SiftScan\)' AND p ~ 'Bitmap Index Scan' THEN 'parallel pushdown'
-	            WHEN p ~ 'SiftScan' AND p ~ 'Bitmap Index Scan' THEN 'serial pushdown' ELSE 'other' END;
+	RETURN CASE WHEN p ~ 'Parallel Custom Scan \(Sift BM25 Search\)' AND p ~ 'Bitmap Index Scan' THEN 'parallel pushdown'
+	            WHEN p ~ 'Sift BM25 Search' AND p ~ 'Bitmap Index Scan' THEN 'serial pushdown' ELSE 'other' END;
 END $$;
 
 CREATE FUNCTION pd_top(q text, flt text, k int, workers int) RETURNS text LANGUAGE plpgsql AS $$
@@ -51,7 +51,7 @@ BEGIN
 	RETURN n;
 END $$;
 
--- the plan: one SiftScan under the Gather, the bitmap of the filter its child
+-- the plan: one Sift BM25 Search under the Gather, the bitmap of the filter its child
 SELECT pd_plan('common w3', 'tenant < 50', 10);
 SELECT pd_plan('common w3', 'tenant < 250', 1000);
 

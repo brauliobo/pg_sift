@@ -1,6 +1,6 @@
 -- A correlated child reads a column of another joined table that has several rows for each scanned row, or the scanned table's own column: the fan-out of
 -- the first runs in the scan while the joined table fits the share of the hash memory the scan reads it into (past it the passes over its chunks cost more
--- than the normal plan, explain_why: cost), the one of the second is the join of its arms' numbers, which SiftAggV6 runs.
+-- than the normal plan, explain_why: cost), the one of the second is the join of its arms' numbers, which Sift Aggregate runs.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -15,7 +15,7 @@ CREATE FUNCTION plan_has_scan(q text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE l text; found bool := false;
 BEGIN
   PERFORM set_config(s, 'false', true) FROM unnest(ARRAY['enable_seqscan', 'enable_indexscan', 'enable_bitmapscan', 'enable_indexonlyscan']) s;
-  FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP found := found OR l LIKE '%Custom Scan (SiftAgg%'; END LOOP;
+  FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP found := found OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)'; END LOOP;
   RETURN found;
 END $$;
 -- 20,000 distinct values of items.v reach the child through 100 scanned rows: the 20,000 rows of items fit the share of the hash memory, not that of 1 MB of work_mem

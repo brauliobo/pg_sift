@@ -41,21 +41,29 @@ def topology(plan):
             for n in plan_nodes(plan)]
 
 
-SIFT_PROVIDERS = ('SiftScan','SiftCount','SiftHybrid','SiftAgg')
+AGG_PROVIDERS = (
+    'Sift Aggregate', 'Sift Ordered Scan', 'Sift Streaming Aggregate',
+    'Sift Two-Level Aggregate', 'Sift Top-N', 'Sift Window',
+    'Sift Distinct On', 'Sift Join Filter', 'Sift Hash Join',
+    'Sift As-Of Join', 'Sift Join Key Aggregate', 'Sift Scope Scan',
+    'Sift Scope Summary',
+)
+HYBRID_PROVIDERS = ('Sift Hybrid Scan', 'Sift Hybrid Aggregate')
+SIFT_PROVIDERS = AGG_PROVIDERS + HYBRID_PROVIDERS + ('Sift BM25 Search', 'Sift BM25 Count')
 
 
 def sift_provider(node):
-    return node.get('Node Type')=='Custom Scan' and node.get('Custom Plan Provider','').startswith(SIFT_PROVIDERS)
+    return node.get('Node Type')=='Custom Scan' and node.get('Custom Plan Provider') in SIFT_PROVIDERS
 
 
 def require_plan(plan,case):
     nodes = plan_nodes(plan)
     if case.plan=='SiftAgg':
-        valid = any(sift_provider(n) and n['Custom Plan Provider'].startswith('SiftAgg') for n in nodes)
+        valid = any(sift_provider(n) and n['Custom Plan Provider'] in AGG_PROVIDERS for n in nodes)
     else:
         valid = any((n.get('Node Type') in ('Index Scan','Index Only Scan','Bitmap Index Scan') and n.get('Index Name')==case.plan) or
                     # a hybrid scan names no index: it is the text index and the column store of its relation together
-                    (sift_provider(n) and (n['Custom Plan Provider'].startswith('SiftHybrid') or case.plan in (n.get('Index'),n.get('Text Index')))) for n in nodes)
+                    (sift_provider(n) and (n['Custom Plan Provider'] in HYBRID_PROVIDERS or case.plan in (n.get('Index'),n.get('Text Index')))) for n in nodes)
     if not valid:
         raise PlanAbsent(f'{case.name}: required structured plan {case.plan} absent: {topology(plan)}')
 

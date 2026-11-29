@@ -25,7 +25,7 @@ CREATE FUNCTION hint_of(q text, k int, keys text) RETURNS bigint LANGUAGE plpgsq
 DECLARE j jsonb;
 BEGIN
 	EXECUTE format('EXPLAIN (COSTS OFF, FORMAT JSON) SELECT id FROM docs WHERE body @@> %L ORDER BY sift.score(ctid) DESC%s LIMIT %s', q, keys, k) INTO j;
-	RETURN (SELECT (n ->> 'Limit Hint')::bigint FROM jsonb_path_query(j, 'strict $.**') n WHERE n ->> 'Custom Plan Provider' = 'SiftScan' LIMIT 1);
+	RETURN (SELECT (n ->> 'Limit Hint')::bigint FROM jsonb_path_query(j, 'strict $.**') n WHERE n ->> 'Custom Plan Provider' = 'Sift BM25 Search' LIMIT 1);
 END $$;
 
 CREATE TABLE cases (q text, k int);

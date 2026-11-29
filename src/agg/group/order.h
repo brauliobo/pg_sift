@@ -1,5 +1,5 @@
 /*
- * agg/group/order.h - the groups of SiftAggV6 in the order the parent sorts by (SiftV6Spec.ord): a sort of the node's tuples by the comparator of each pathkey (its sort operator, collation
+ * agg/group/order.h - the groups of Sift Aggregate in the order the parent sorts by (SiftV6Spec.ord): a sort of the node's tuples by the comparator of each pathkey (its sort operator, collation
  * and nulls order), bounded by work_mem as a Sort is, so that no Sort is planned above the node. The planner side is agg/plan/order.c.
  */
 #ifndef SIFT_AGG_V6_GROUP_ORDER_H

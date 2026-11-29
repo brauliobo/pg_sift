@@ -1,4 +1,4 @@
--- What the groups of SiftAggV6 hold and write when they spill (work_mem 1MB: hash memory 2MB): the groups of keys the table does not hold by their bytes (numeric, uuid, interval)
+-- What the groups of Sift Aggregate hold and write when they spill (work_mem 1MB: hash memory 2MB): the groups of keys the table does not hold by their bytes (numeric, uuid, interval)
 -- and the strings of MIN and MAX of text leave the memory with the groups, so that the table spills as often as the groups of integer keys do; a spill is read back one partition at a time
 -- and the only thing the statement writes but for the partitions that do not fit the memory, which are split once, so that a LIMIT writes no more than the full statement and the temp_file_limit is that of the spill; an aggregate whose groups the planner
 -- underestimated spills instead of stopping; the values of percentile_cont over the elements of a JSON array are the values of PostgreSQL's aggregate; no file is left in the temporary directory.
@@ -28,7 +28,7 @@ CREATE TABLE gj (id int PRIMARY KEY, cat int, items jsonb);
 INSERT INTO gj SELECT g, g % 20, jsonb_build_array(jsonb_build_object('category', 'c' || (g % 20), 'price', (g::bigint * 7919 % 1000003)::float8 / 7)) FROM generate_series(1, 100000) g;
 CREATE INDEX gj_col ON gj USING sift_col (id, cat, items) WITH (paths = 'items[].category text, items[].price float8');
 VACUUM (FREEZE, ANALYZE) gj;
--- the rows of a statement, by md5, with SiftAggV6 and with PostgreSQL's aggregate
+-- the rows of a statement, by md5, with Sift Aggregate and with PostgreSQL's aggregate
 CREATE FUNCTION rows_md5(q text, sift boolean) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE r text;
 BEGIN
@@ -50,13 +50,13 @@ BEGIN
 		END IF;
 	END LOOP;
 END $$;
--- the plan is SiftAggV6
+-- the plan is Sift Aggregate
 CREATE FUNCTION is_v6(q text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	PERFORM set_config('sift.agg_force', 'on', true);
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%SiftAggV6%' THEN RETURN true; END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN RETURN true; END IF;
 	END LOOP;
 	RETURN false;
 END $$;
@@ -265,7 +265,7 @@ BEGIN
 END $$;
 SET work_mem = '128kB';
 SET hash_mem_multiplier = 1;
-SELECT jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "SiftAggV6" && @.Sift."I/O & Mem".Spills > 0)') AS v6_spilled
+SELECT jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate" && @.Sift."I/O & Mem".Spills > 0)') AS v6_spilled
 FROM sift_string_plan('TABLE string_groups') n;
  v6_spilled 
 ------------
@@ -280,7 +280,7 @@ FROM ((TABLE string_groups EXCEPT ALL TABLE pg_groups) UNION ALL
            0
 (1 row)
 
-SELECT jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "SiftAggV6" && @.Sift."I/O & Mem".Spills > 0)') AS v6_spilled
+SELECT jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate" && @.Sift."I/O & Mem".Spills > 0)') AS v6_spilled
 FROM sift_string_plan($q$SELECT k, string_agg(v, '|'), min(v COLLATE "C") FROM strings GROUP BY k$q$) n;
  v6_spilled 
 ------------
@@ -336,7 +336,7 @@ SET min_parallel_index_scan_size = 0;
 SET max_parallel_workers_per_gather = 2;
 SET sift.test_agg_par_min_rows = 0;
 SELECT jsonb_path_exists(n, '$.** ? (@."Node Type" == "Gather" && @."Workers Launched" > 0)') AS workers,
-       jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "SiftAggV6" && @.Sift.Parallel."Partial Merge" > 0)') AS v6_merged
+       jsonb_path_exists(n, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate" && @.Sift.Parallel."Partial Merge" > 0)') AS v6_merged
 FROM sift_string_plan('TABLE parallel_strings') n;
  workers | v6_merged 
 ---------+-----------

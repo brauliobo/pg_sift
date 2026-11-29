@@ -1,4 +1,4 @@
--- SiftAggV6Asof under a qual on the columns of the LATERAL subquery: the qual cannot go past its LIMIT 1, so it stays on the subquery's rel and the ASOF node is not the plan of the join.
+-- Sift As-Of Join under a qual on the columns of the LATERAL subquery: the qual cannot go past its LIMIT 1, so it stays on the subquery's rel and the ASOF node is not the plan of the join.
 -- Every statement is compared with the rows of the normal plan (sift.enable_agg = off).
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
@@ -49,7 +49,7 @@ SELECT sift.table_maintain(t) IS NOT NULL FROM unnest(ARRAY['af', 'ad']) t;
 (2 rows)
 
 ANALYZE af, ad;
-SELECT q, has_node(q, 'SiftAggV6Asof') AS asof, s.* FROM (VALUES
+SELECT q, has_node(q, 'Sift As-Of Join') AS asof, s.* FROM (VALUES
 	('SELECT f.id, x.px FROM af f LEFT JOIN LATERAL (SELECT px FROM ad d WHERE d.k = f.k AND d.ts <= f.ts ORDER BY d.ts DESC LIMIT 1) x ON true'),
 	('SELECT f.id, x.px FROM af f LEFT JOIN LATERAL (SELECT px FROM ad d WHERE d.k = f.k AND d.ts <= f.ts ORDER BY d.ts DESC LIMIT 1) x ON true WHERE x.px > 100'),
 	('SELECT f.id, x.px FROM af f JOIN LATERAL (SELECT px FROM ad d WHERE d.k = f.k AND d.ts <= f.ts ORDER BY d.ts DESC LIMIT 1) x ON true WHERE x.px > 100'),

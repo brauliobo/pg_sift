@@ -22,7 +22,7 @@ BEGIN
 	EXECUTE 'CREATE TEMP TABLE r_on ON COMMIT DROP AS ' || q;
 	sift := false;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		sift := sift OR l LIKE '%SiftAggV6%';
+		sift := sift OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
 	END LOOP;
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE 'CREATE TEMP TABLE r_off ON COMMIT DROP AS ' || q;

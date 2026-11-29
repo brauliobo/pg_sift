@@ -1,5 +1,5 @@
 /*
- * agg/plan/rewrite.c - the rewrites of the planner of SiftAggV6 (agg/plan/rewrite.h).
+ * agg/plan/rewrite.c - the rewrites of the planner of Sift Aggregate (agg/plan/rewrite.h).
  */
 /* check-memory: allow-allocs every node here follows the expressions of one statement, not the rows of the table */
 #include "postgres.h"

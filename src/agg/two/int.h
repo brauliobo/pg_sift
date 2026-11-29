@@ -1,5 +1,5 @@
 /*
- * agg/two/int.h - what the planner (agg/two/plan.c) and the executor (agg/two/exec.c) of SiftAggV6Two share: the layout of the plan.
+ * agg/two/int.h - what the planner (agg/two/plan.c) and the executor (agg/two/exec.c) of Sift Two-Level Aggregate share: the layout of the plan.
  *
  * CustomScan (scanrelid 0):
  *   custom_plans      = the subquery scan of each arm, whose tuple is the columns of the outer FROM item in order (a cell), then the plan of the spine if there is one

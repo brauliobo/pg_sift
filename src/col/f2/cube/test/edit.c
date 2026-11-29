@@ -1,5 +1,5 @@
 /*
- * col/f2/cube/test/edit.c - the scenarios of sift._test_scope_v6 (col/f2/cube/test/core.c) in which the entity parts change under a built summary:
+ * col/f2/cube/test/edit.c - the scenarios of sift._test_scope_summary (col/f2/cube/test/core.c) in which the entity parts change under a built summary:
  * deleted rows, pair edits (read-time patch and refresh of the keys that changed) and a query over several keys of one member. The checks of
  * a changed scope are shared with col/f2/cube/test/shape.c (col/f2/cube/test/edit.h).
  */

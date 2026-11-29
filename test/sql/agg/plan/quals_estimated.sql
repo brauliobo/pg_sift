@@ -13,7 +13,7 @@ CREATE FUNCTION estimated(q text) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE line text; scan bool := false;
 BEGIN
 	PERFORM sift.stats_reset();
-	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP scan := scan OR line ~ 'SiftAgg'; END LOOP;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP scan := scan OR line ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)'; END LOOP;
 	RETURN CASE WHEN scan THEN (SELECT value FROM sift.stats(local => true) WHERE name = 'qual_selectivity_estimated') ELSE -1 END;
 END $$;
 

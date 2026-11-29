@@ -1,6 +1,6 @@
 -- A statement planned while an index was in service keeps its plan, which names the index, when the index leaves service without the plan being invalidated (another backend recorded
 -- the damage while this transaction holds the locks of the plan, so it takes no invalidation before it runs the plan again). The other backend keeps its transaction open until the
--- plans have run: the worker that flags the metapage starts when it ends, and its invalidation would drop the plans whenever this backend catches up on the queue. The node of SiftAggV6
+-- plans have run: the worker that flags the metapage starts when it ends, and its invalidation would drop the plans whenever this backend catches up on the queue. The node of Sift Aggregate
 -- that opens the index is refused with SQLSTATE 40001, the one a client retries, and the plans that name the index are dropped, so the retry is planned without it and gives the rows of
 -- PostgreSQL's plan. A node must not read the index under the plan of before. Each node has a table of its own: the refusal drops every plan of a table. Needs dblink and pg_sift_test.
 CREATE EXTENSION pg_sift_test CASCADE;
@@ -22,7 +22,7 @@ CREATE FUNCTION engine(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text[] := '{}';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan' THEN r := r || substring(l from 'Custom Scan \(([A-Za-z0-9]+)\)'); END IF;
+		IF l ~ 'Custom Scan' THEN r := r || substring(l from 'Custom Scan \((Sift [^)]+)\)'); END IF;
 	END LOOP;
 	RETURN coalesce(nullif(array_to_string(r, ','), ''), 'normal');
 END $$;

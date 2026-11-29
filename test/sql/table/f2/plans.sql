@@ -1,4 +1,4 @@
--- The plans a Format 2.0 sift_table gets: the aggregate engine of Format 2.0 (SiftAggV6) reads the table itself, with the quals it decides on the stored values, the answer of a projection where a
+-- The plans a Format 2.0 sift_table gets: the aggregate engine of Format 2.0 (Sift Aggregate) reads the table itself, with the quals it decides on the stored values, the answer of a projection where a
 -- ready one stands for parts, and the same rows as the heap twin. The plans are those of EXPLAIN (COSTS off); a node that is not offered shows as the standard plan.
 -- requires: build col
 CREATE EXTENSION IF NOT EXISTS pg_sift;

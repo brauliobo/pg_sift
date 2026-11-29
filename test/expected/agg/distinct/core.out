@@ -36,11 +36,11 @@ BEGIN
 END $$;
 -- the plan: the aggregates are the first row's columns by the ORDER BY
 EXPLAIN (COSTS OFF) SELECT DISTINCT ON (tenant_id) tenant_id, id, ts, amount FROM ev ORDER BY tenant_id, ts DESC, id;
-             QUERY PLAN              
--------------------------------------
+             QUERY PLAN             
+------------------------------------
  Sort
    Sort Key: tenant_id, ts DESC, id
-   ->  Custom Scan (SiftAggV6Window)
+   ->  Custom Scan (Sift Window)
          Index: ev_col
 (4 rows)
 

@@ -17,7 +17,7 @@ CREATE FUNCTION pqp_cost(q text) RETURNS float8 LANGUAGE plpgsql AS $$
 DECLARE j jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (FORMAT JSON) ' || q INTO j;
-	ASSERT j::text ~ '"Custom Plan Provider": "SiftAggV6"', 'the aggregate scan plans ' || q;
+	ASSERT j::text ~ '"Custom Plan Provider": "Sift Aggregate"', 'the aggregate scan plans ' || q;
 	RETURN (j -> 0 -> 'Plan' ->> 'Total Cost')::float8;
 END $$;
 

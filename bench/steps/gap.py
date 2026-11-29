@@ -76,7 +76,7 @@ def explain(sql, options='', reps=7):
     finally:
         s.close()
     first, last = runs[0], runs[-1]
-    agg = next((n for n in walk(last['Plan']) if n.get('Custom Plan Provider') == 'SiftAgg'), None)
+    agg = next((n for n in walk(last['Plan']) if n.get('Custom Plan Provider') == 'Sift Aggregate'), None)
     keys = ('Workers Planned', 'Workers Launched', 'Units', 'Units Pruned', 'Rows Scanned', 'Tuples Aggregated', 'Rows Vetted By Heap', 'Groups', 'Heap Pages')
     return dict(planning_first_ms=first['Planning Time'], planning_ms=statistics.median(r['Planning Time'] for r in runs[2:]),   # the second run warms the plan caches
                 execution_ms=statistics.median(r['Execution Time'] for r in runs[2:]), top=last['Plan']['Node Type'],

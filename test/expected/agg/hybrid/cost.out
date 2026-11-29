@@ -22,7 +22,7 @@ CREATE FUNCTION ct_node(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; n text := 'standard';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftHybrid' THEN n := substring(l from 'Custom Scan \((SiftHybrid[A-Za-z]+)\)'); END IF;
+		IF l ~ 'Custom Scan \(Sift Hybrid ' THEN n := substring(l from 'Custom Scan \((Sift Hybrid (?:Scan|Aggregate))\)'); END IF;
 	END LOOP;
 	RETURN n;
 END $$;
@@ -52,26 +52,26 @@ SELECT name, ct_node(ct_sql(tenant, term, false)) AS custom_plan, (ct_cmp(ct_sql
 
 SET enable_nestloop = off;
 SELECT name, ct_node(ct_sql(tenant, term, false)) AS without_nested_loop FROM ct_q ORDER BY name;
-     name     | without_nested_loop 
---------------+---------------------
+     name     |  without_nested_loop  
+--------------+-----------------------
  large_common | standard
  large_rare   | standard
- mid_common   | SiftHybridAgg
+ mid_common   | Sift Hybrid Aggregate
  mid_rare     | standard
- small_common | SiftHybridAgg
+ small_common | Sift Hybrid Aggregate
  small_rare   | standard
 (6 rows)
 
 RESET enable_nestloop;
 SET enable_indexscan = off;
 SELECT name, ct_node(ct_sql(tenant, term, false)) AS without_index_scan FROM ct_q ORDER BY name;
-     name     | without_index_scan 
---------------+--------------------
+     name     |  without_index_scan   
+--------------+-----------------------
  large_common | standard
  large_rare   | standard
- mid_common   | SiftHybridAgg
+ mid_common   | Sift Hybrid Aggregate
  mid_rare     | standard
- small_common | SiftHybridAgg
+ small_common | Sift Hybrid Aggregate
  small_rare   | standard
 (6 rows)
 
@@ -79,14 +79,14 @@ RESET enable_indexscan;
 -- a cold heap makes the probe real reads: the hybrid node takes the small tenants too
 SET effective_cache_size = '8kB';
 SELECT name, ct_node(ct_sql(tenant, term, false)) AS cold_heap FROM ct_q ORDER BY name;
-     name     |   cold_heap    
---------------+----------------
+     name     |       cold_heap       
+--------------+-----------------------
  large_common | standard
  large_rare   | standard
- mid_common   | SiftHybridAgg
- mid_rare     | SiftHybridAgg
- small_common | SiftHybridAgg
- small_rare   | SiftHybridScan
+ mid_common   | Sift Hybrid Aggregate
+ mid_rare     | Sift Hybrid Aggregate
+ small_common | Sift Hybrid Aggregate
+ small_rare   | Sift Hybrid Scan
 (6 rows)
 
 RESET effective_cache_size;
@@ -94,9 +94,9 @@ PREPARE ct_p(int, text) AS SELECT region, count(*), sum(amount), avg(amount), ma
 PREPARE ct_p_std(int, text) AS SELECT region, count(*), sum(amount), avg(amount), max(amount) FROM ct_docs c WHERE random() < 2 AND EXISTS (SELECT 1 FROM ct_acl a WHERE a.tenant_id = $1 AND a.item_id = c.id) AND body @@> $2 GROUP BY region;
 SET plan_cache_mode = force_generic_plan;
 SELECT ct_node('EXECUTE ct_p(1, ''common'')') AS generic_small, ct_node('EXECUTE ct_p(2, ''rare'')') AS generic_large;
- generic_small | generic_large 
----------------+---------------
- SiftHybridAgg | SiftHybridAgg
+     generic_small     |     generic_large     
+-----------------------+-----------------------
+ Sift Hybrid Aggregate | Sift Hybrid Aggregate
 (1 row)
 
 SELECT q.name, (ct_cmp(format('EXECUTE ct_p(%s, %L)', q.tenant, q.term), format('EXECUTE ct_p_std(%s, %L)', q.tenant, q.term))).* FROM ct_q q ORDER BY q.name;

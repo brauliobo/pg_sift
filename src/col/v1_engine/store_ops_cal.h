@@ -1,5 +1,5 @@
 /*
- * col/v1_engine/store_ops_cal.h - a key or a test of SiftAggV6 that is an expression of one date or timestamp leaf of a Format 1 unit (date_trunc, extract, ::date: agg/qual/grain.h), answered
+ * col/v1_engine/store_ops_cal.h - a key or a test of Sift Aggregate that is an expression of one date or timestamp leaf of a Format 1 unit (date_trunc, extract, ::date: agg/qual/grain.h), answered
  * from the groups of the leaf's histogram or from its calendar cells (col/v1_engine/store_ops_preagg.c): the key of a group is the expression of its value, the key of a cell the expression of
  * its first instant, which is the key of every row of the cell when the expression keeps its value over cells of that grain; a test is decided the same way.
  */

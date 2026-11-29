@@ -1,5 +1,5 @@
 /*
- * agg/par/par.h - the parallel SiftAggV6: two strategies over one scan and one transport, chosen by the planner from the estimated number of groups (no GUC: the constants below are those
+ * agg/par/par.h - the parallel Sift Aggregate: two strategies over one scan and one transport, chosen by the planner from the estimated number of groups (no GUC: the constants below are those
  * of the cost model of agg/cost/model.h and of PostgreSQL's own settings).
  *
  *   SV6P_TWO_STAGE            few groups: every participant aggregates its morsels into a table of its own; the first to finish keeps its table and the others hand it their groups as records; after one

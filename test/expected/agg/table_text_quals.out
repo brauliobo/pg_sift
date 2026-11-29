@@ -1,6 +1,6 @@
--- The text quals of a sift_table (=, <>, <, >=, IN, LIKE, NOT LIKE, BETWEEN, a column against a column, OR of them) are quals of the SiftAggV6 scan, like those of an index: the scan decodes the text
+-- The text quals of a sift_table (=, <>, <, >=, IN, LIKE, NOT LIKE, BETWEEN, a column against a column, OR of them) are quals of the Sift Aggregate scan, like those of an index: the scan decodes the text
 -- cell of the table as it does the key of a group, and the quals run over the batch. Every check runs the statement on the table and on a heap twin holding the same rows, compares the rows as text,
--- and asserts the node that read the table (SiftAggV6 over the table, never a Seq Scan).
+-- and asserts the node that read the table (Sift Aggregate over the table, never a Seq Scan).
 -- requires: build col
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -59,7 +59,7 @@ BEGIN
 	IF text_of(replace(q, '@T@', 'qt')) IS DISTINCT FROM text_of(replace(q, '@T@', 'qh')) THEN
 		RAISE EXCEPTION 'FAILED %: the rows of the table are not those of the heap twin', name;
 	END IF;
-	IF plan NOT LIKE '%Custom Scan (SiftAggV6)%Table: qt%' OR plan LIKE '%Seq Scan%' THEN RAISE EXCEPTION 'FAILED %: SiftAggV6 did not read the table: %', name, plan; END IF;
+	IF plan !~ 'Custom Scan \(Sift (Aggregate|Ordered Scan)\).*Table: qt' OR plan LIKE '%Seq Scan%' THEN RAISE EXCEPTION 'FAILED %: Sift Aggregate did not read the table: %', name, plan; END IF;
 	RETURN name || ': ok';
 END $$;
 \echo == one text qual and a count

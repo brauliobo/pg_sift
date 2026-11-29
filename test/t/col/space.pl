@@ -141,7 +141,7 @@ for my $kind (qw(col tbl))
 		my $before = size($primary, $kind);
 		my $bg = $primary->background_psql('postgres');
 		my $query = $kind eq 'col' ? 'SELECT v, count(*) FROM s WHERE v > 0 GROUP BY v' : 'SELECT * FROM s';
-		like($primary->safe_psql('postgres', "$cursor_settings; EXPLAIN (COSTS OFF) $query"), qr/SiftAgg/, 'cursor reads the column index') if $kind eq 'col';
+		like($primary->safe_psql('postgres', "$cursor_settings; EXPLAIN (COSTS OFF) $query"), qr/Custom Scan \(Sift Aggregate\)/, 'cursor reads the column index') if $kind eq 'col';
 		$bg->query_safe("BEGIN; $cursor_settings; DECLARE c CURSOR FOR $query; FETCH 1 FROM c");
 		my $groups = $primary->safe_psql('postgres', 'SELECT count(DISTINCT v) FROM s WHERE v > 0');
 		# the cut asks for its lock for 5 s (lock_timeout ends the wait), so the statement timeout only proves that the wait ended at the lock timeout
@@ -210,7 +210,7 @@ for my $feedback (qw(off on))
 			$primary->wait_for_catchup($standby);
 			my $bg = $standby->background_psql('postgres', on_error_stop => 0);
 			my $query = $kind eq 'col' ? 'SELECT v, count(*) FROM s WHERE v > 0 GROUP BY v' : 'SELECT * FROM s';
-			like($standby->safe_psql('postgres', "$cursor_settings; EXPLAIN (COSTS OFF) $query"), qr/SiftAgg/, 'cursor reads the column index') if $kind eq 'col';
+			like($standby->safe_psql('postgres', "$cursor_settings; EXPLAIN (COSTS OFF) $query"), qr/Custom Scan \(Sift Aggregate\)/, 'cursor reads the column index') if $kind eq 'col';
 			$bg->query_safe("BEGIN ISOLATION LEVEL REPEATABLE READ; $cursor_settings; DECLARE c CURSOR FOR $query; FETCH 1 FROM c");
 			$primary->poll_query_until('postgres', "SELECT xmin IS NOT NULL FROM pg_replication_slots WHERE slot_name = 'space_slot'") or die 'cursor feedback did not arrive' if $feedback eq 'on';
 			my $offset = -s $standby->logfile;

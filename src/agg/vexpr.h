@@ -1,5 +1,5 @@
 /*
- * agg/vexpr.h - what the operators of SiftAggV6 (v6_topn.h, v6_window.h, v6_stream.h, v6_sip.h, v6_card.h) share: the format they run over, the columns of the index a query reads,
+ * agg/vexpr.h - what the operators of Sift Aggregate (v6_topn.h, v6_window.h, v6_stream.h, v6_sip.h, v6_card.h) share: the format they run over, the columns of the index a query reads,
  * the batches a scan hands them, and the compiler of the expressions of the query (agg/vexpr/vexpr.h) from the Expr trees PostgreSQL planned.
  *
  * The format of a relation is the SiftStoreOps the registry finds for it (core/store/ops.h): whether it owns an index, holds a leaf in a column, is sorted by columns, and the source of batches

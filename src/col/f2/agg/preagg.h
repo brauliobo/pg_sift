@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/preagg.h - SiftAggV6 answering granules from the pre-aggregates of their part (col/f2/preagg/v2.h) instead of decoding them.
+ * col/f2/agg/preagg.h - Sift Aggregate answering granules from the pre-aggregates of their part (col/f2/preagg/v2.h) instead of decoding them.
  *
  * The scan of col/f2/scan/scan.c offers each granule it is about to read (SiftF2GranOffer). A granule is answered from a cube of its part when the statement is one the cubes hold (keys that are
  * dimensions, aggregates that are measures or distinct sets of the cube, tests on dimensions or that its zones decide for every row) and every row of it is known to the snapshot:

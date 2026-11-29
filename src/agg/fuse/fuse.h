@@ -93,6 +93,7 @@ extern SiftV6FuseCohort *sift_v6_fuse_lead(EState *estate, SiftV6FuseArm *arm, b
 extern void sift_v6_fuse_detach(SiftV6FuseArm *arm);
 
 /* Fused Arms, Fused Role (leader, follower), Fused Keys and Shared Rows Vetted of an arm of a cohort; nothing for a node that scans alone */
+struct ExplainState;
 extern void sift_v6_fuse_explain(const SiftV6FuseArm *arm, struct ExplainState *es);
 
 /*

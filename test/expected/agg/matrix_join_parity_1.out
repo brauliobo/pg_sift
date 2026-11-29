@@ -28,7 +28,7 @@ DECLARE l text;
 BEGIN
 	engine := 'normal';
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAggV6%' THEN engine := 'SiftAggV6'; END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN engine := 'Sift Aggregate'; END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT x::text AS r FROM (%s) x', q);
 	SET LOCAL sift.enable_agg = off;
@@ -103,59 +103,59 @@ INSERT INTO stmts VALUES
 -- an aggregate whose FILTER reads a column of the dimension: the scan cannot compute CASE WHEN d.w > 1 THEN f.v END from the columns of one relation
 (52, 'SELECT d.t, sum(f.v) FILTER (WHERE d.w > 1), count(*) FILTER (WHERE f.v > 20) FROM f JOIN d ON d.k = f.k GROUP BY d.t');
 SELECT id, (same(q)).* FROM stmts ORDER BY id;
- id |  engine   | result_rows | vs_heap 
-----+-----------+-------------+---------
-  1 | SiftAggV6 |           5 |       0
-  2 | SiftAggV6 |           5 |       0
-  3 | SiftAggV6 |           5 |       0
-  4 | SiftAggV6 |           5 |       0
-  5 | SiftAggV6 |           6 |       0
-  6 | SiftAggV6 |           5 |       0
-  7 | SiftAggV6 |           5 |       0
-  8 | SiftAggV6 |           5 |       0
-  9 | SiftAggV6 |           5 |       0
- 10 | SiftAggV6 |          15 |       0
- 11 | SiftAggV6 |           6 |       0
- 12 | SiftAggV6 |           6 |       0
- 13 | SiftAggV6 |           6 |       0
- 14 | SiftAggV6 |           6 |       0
- 15 | SiftAggV6 |           6 |       0
- 16 | SiftAggV6 |           6 |       0
- 17 | SiftAggV6 |           6 |       0
- 18 | SiftAggV6 |           6 |       0
- 19 | SiftAggV6 |           1 |       0
- 20 | SiftAggV6 |           6 |       0
- 21 | SiftAggV6 |           6 |       0
- 22 | SiftAggV6 |           6 |       0
- 23 | SiftAggV6 |           6 |       0
- 24 | SiftAggV6 |           6 |       0
- 25 | SiftAggV6 |           7 |       0
- 26 | SiftAggV6 |           7 |       0
- 27 | SiftAggV6 |           7 |       0
- 28 | SiftAggV6 |           7 |       0
- 29 | SiftAggV6 |           7 |       0
- 30 | SiftAggV6 |           7 |       0
- 31 | SiftAggV6 |           5 |       0
- 32 | normal    |           2 |       0
- 33 | SiftAggV6 |           1 |       0
- 34 | SiftAggV6 |           6 |       0
- 35 | SiftAggV6 |           2 |       0
- 36 | SiftAggV6 |           4 |       0
- 37 | SiftAggV6 |          14 |       0
- 38 | SiftAggV6 |           4 |       0
- 39 | SiftAggV6 |           5 |       0
- 40 | SiftAggV6 |           7 |       0
- 41 | SiftAggV6 |          10 |       0
- 42 | SiftAggV6 |          11 |       0
- 43 | SiftAggV6 |           4 |       0
- 44 | SiftAggV6 |           5 |       0
- 45 | SiftAggV6 |           5 |       0
- 46 | SiftAggV6 |          24 |       0
- 47 | SiftAggV6 |          10 |       0
- 49 | SiftAggV6 |           5 |       0
- 50 | SiftAggV6 |           5 |       0
- 51 | normal    |           1 |       0
- 52 | SiftAggV6 |           5 |       0
+ id |     engine     | result_rows | vs_heap 
+----+----------------+-------------+---------
+  1 | Sift Aggregate |           5 |       0
+  2 | Sift Aggregate |           5 |       0
+  3 | Sift Aggregate |           5 |       0
+  4 | Sift Aggregate |           5 |       0
+  5 | Sift Aggregate |           6 |       0
+  6 | Sift Aggregate |           5 |       0
+  7 | Sift Aggregate |           5 |       0
+  8 | Sift Aggregate |           5 |       0
+  9 | Sift Aggregate |           5 |       0
+ 10 | Sift Aggregate |          15 |       0
+ 11 | Sift Aggregate |           6 |       0
+ 12 | Sift Aggregate |           6 |       0
+ 13 | Sift Aggregate |           6 |       0
+ 14 | Sift Aggregate |           6 |       0
+ 15 | Sift Aggregate |           6 |       0
+ 16 | Sift Aggregate |           6 |       0
+ 17 | Sift Aggregate |           6 |       0
+ 18 | Sift Aggregate |           6 |       0
+ 19 | Sift Aggregate |           1 |       0
+ 20 | Sift Aggregate |           6 |       0
+ 21 | Sift Aggregate |           6 |       0
+ 22 | Sift Aggregate |           6 |       0
+ 23 | Sift Aggregate |           6 |       0
+ 24 | Sift Aggregate |           6 |       0
+ 25 | Sift Aggregate |           7 |       0
+ 26 | Sift Aggregate |           7 |       0
+ 27 | Sift Aggregate |           7 |       0
+ 28 | Sift Aggregate |           7 |       0
+ 29 | Sift Aggregate |           7 |       0
+ 30 | Sift Aggregate |           7 |       0
+ 31 | Sift Aggregate |           5 |       0
+ 32 | normal         |           2 |       0
+ 33 | Sift Aggregate |           1 |       0
+ 34 | Sift Aggregate |           6 |       0
+ 35 | Sift Aggregate |           2 |       0
+ 36 | Sift Aggregate |           4 |       0
+ 37 | Sift Aggregate |          14 |       0
+ 38 | Sift Aggregate |           4 |       0
+ 39 | Sift Aggregate |           5 |       0
+ 40 | Sift Aggregate |           7 |       0
+ 41 | Sift Aggregate |          10 |       0
+ 42 | Sift Aggregate |          11 |       0
+ 43 | Sift Aggregate |           4 |       0
+ 44 | Sift Aggregate |           5 |       0
+ 45 | Sift Aggregate |           5 |       0
+ 46 | Sift Aggregate |          24 |       0
+ 47 | Sift Aggregate |          10 |       0
+ 49 | Sift Aggregate |           5 |       0
+ 50 | Sift Aggregate |           5 |       0
+ 51 | normal         |           1 |       0
+ 52 | Sift Aggregate |           5 |       0
 (51 rows)
 
 -- a dimension the transaction changed, and an empty one
@@ -163,32 +163,32 @@ BEGIN;
 DELETE FROM d WHERE k < 5;
 INSERT INTO d VALUES (60, 3, 'G1', 1, 1), (61, NULL, 'G2', 2, NULL);
 SELECT id, (same(q)).* FROM stmts WHERE id IN (1, 6, 11, 22, 26, 30, 32, 35, 36) ORDER BY id;
- id |  engine   | result_rows | vs_heap 
-----+-----------+-------------+---------
-  1 | SiftAggV6 |           5 |       0
-  6 | SiftAggV6 |           5 |       0
- 11 | SiftAggV6 |           6 |       0
- 22 | SiftAggV6 |           6 |       0
- 26 | SiftAggV6 |           7 |       0
- 30 | SiftAggV6 |           7 |       0
- 32 | normal    |           3 |       0
- 35 | SiftAggV6 |           3 |       0
- 36 | SiftAggV6 |           4 |       0
+ id |     engine     | result_rows | vs_heap 
+----+----------------+-------------+---------
+  1 | Sift Aggregate |           5 |       0
+  6 | Sift Aggregate |           5 |       0
+ 11 | Sift Aggregate |           6 |       0
+ 22 | Sift Aggregate |           6 |       0
+ 26 | Sift Aggregate |           7 |       0
+ 30 | Sift Aggregate |           7 |       0
+ 32 | normal         |           3 |       0
+ 35 | Sift Aggregate |           3 |       0
+ 36 | Sift Aggregate |           4 |       0
 (9 rows)
 
 ROLLBACK;
 BEGIN;
 DELETE FROM d;
 SELECT id, (same(q)).* FROM stmts WHERE id IN (1, 5, 11, 20, 25, 33, 36) ORDER BY id;
- id |  engine   | result_rows | vs_heap 
-----+-----------+-------------+---------
-  1 | SiftAggV6 |           0 |       0
-  5 | SiftAggV6 |           0 |       0
- 11 | SiftAggV6 |           1 |       0
- 20 | SiftAggV6 |           0 |       0
- 25 | SiftAggV6 |           1 |       0
- 33 | SiftAggV6 |           1 |       0
- 36 | SiftAggV6 |           3 |       0
+ id |     engine     | result_rows | vs_heap 
+----+----------------+-------------+---------
+  1 | Sift Aggregate |           0 |       0
+  5 | Sift Aggregate |           0 |       0
+ 11 | Sift Aggregate |           1 |       0
+ 20 | Sift Aggregate |           0 |       0
+ 25 | Sift Aggregate |           1 |       0
+ 33 | Sift Aggregate |           1 |       0
+ 36 | Sift Aggregate |           3 |       0
 (7 rows)
 
 ROLLBACK;

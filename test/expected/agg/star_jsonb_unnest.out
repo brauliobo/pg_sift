@@ -1,4 +1,4 @@
--- SiftAggV6 over an index of format major 2 beyond one table of plain columns: the shredded scalars of a jsonb column (doc->>'k' and (doc->>'k')::float8), star joins of the fact
+-- Sift Aggregate over an index of format major 2 beyond one table of plain columns: the shredded scalars of a jsonb column (doc->>'k' and (doc->>'k')::float8), star joins of the fact
 -- table with inner and left dimensions (unique or not, up to sixteen, and a dimension that does not fit work_mem in one pass), and LATERAL unnest of an array column.
 -- Every query is run with the node and without it (sift.enable_agg) and the two answers are compared; the first word says they agree, the second that the plan is the node's.
 CREATE EXTENSION pg_sift;
@@ -54,7 +54,7 @@ BEGIN
 	a := answer(q);
 	SET LOCAL sift.enable_agg = off;
 	b := answer(q);
-	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan LIKE '%SiftAggV6%' THEN 'node' ELSE 'normal' END) || ' ' || q;
+	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'node' ELSE 'normal' END) || ' ' || q;
 END $$;
 CREATE FUNCTION passes(q text) RETURNS int LANGUAGE plpgsql AS $$
 DECLARE l text;
@@ -68,7 +68,7 @@ END $$;
 EXPLAIN (COSTS OFF) SELECT d1.name, count(*), sum(sf.v) FROM sf JOIN d1 ON sf.k = d1.k GROUP BY d1.name;
               QUERY PLAN               
 ---------------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    Index: sf_col
    Pushed Aggregates: count(*), sum(v)
    Star Dimensions: 1
@@ -79,7 +79,7 @@ EXPLAIN (COSTS OFF) SELECT d1.name, count(*), sum(sf.v) FROM sf JOIN d1 ON sf.k 
 EXPLAIN (COSTS OFF) SELECT d1.name, d3.cat, count(*) FROM sf JOIN d1 ON sf.k = d1.k LEFT JOIN d3 ON sf.g = d3.g GROUP BY 1, 2;
           QUERY PLAN           
 -------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    Index: sf_col
    Pushed Aggregates: count(*)
    Star Dimensions: 2
@@ -91,7 +91,7 @@ EXPLAIN (COSTS OFF) SELECT d1.name, d3.cat, count(*) FROM sf JOIN d1 ON sf.k = d
 EXPLAIN (COSTS OFF) SELECT u.e, count(*) FROM sf CROSS JOIN LATERAL unnest(sf.tags) AS u(e) GROUP BY u.e;
           QUERY PLAN           
 -------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    Index: sf_col
    Pushed Aggregates: count(*)
    Unnest: lateral columnar
@@ -100,7 +100,7 @@ EXPLAIN (COSTS OFF) SELECT u.e, count(*) FROM sf CROSS JOIN LATERAL unnest(sf.ta
 EXPLAIN (COSTS OFF) SELECT sf.doc->>'t', sum((sf.doc->>'a')::float8) FROM sf GROUP BY 1;
                               QUERY PLAN                              
 ----------------------------------------------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    Index: sf_col
    Pushed Aggregates: sum(((sf.doc ->> 'a'::text))::double precision)
 (3 rows)
@@ -108,7 +108,7 @@ EXPLAIN (COSTS OFF) SELECT sf.doc->>'t', sum((sf.doc->>'a')::float8) FROM sf GRO
 EXPLAIN (COSTS OFF) SELECT d3.cat, sf.doc->>'t', sum((sf.doc->>'a')::float8) FROM sf LEFT JOIN d3 ON sf.g = d3.g GROUP BY 1, 2;
                             QUERY PLAN                             
 -------------------------------------------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
    Index: sf_col
    Pushed Aggregates: sum(((doc ->> 'a'::text))::double precision)
    Star Dimensions: 1

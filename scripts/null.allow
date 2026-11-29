@@ -45,7 +45,7 @@ src/agg/plan/plan.c	sift_agg_v6_plan_path	list-first	custom_private of the path 
 src/agg/vexpr.c	sift_v6_plan_scan	list-first	custom_private is the list every caller of sift_v6_add_path passes (stream, window, SIP, top-N): a list of at least three, the scan tlist second
 src/agg/unnest/exists.c	exists_subplan	list-first	sp is a SubPlan of the plan: its plan_id is the 1-based position of its root in glob->subroots
 src/agg/unnest/jsonb.c	array_column	list-first	an index column whose indexkeys entry is 0 is an expression: the index has one indexprs entry for each of them, in order
-src/agg/first/node.c	first_begin	list-first	custom_private and custom_plans of a SiftAggV6First plan are the lists its own path function made: the packed columns and the one plan of the rows
+src/agg/first/node.c	first_begin	list-first	custom_private and custom_plans of a Sift Distinct On plan are the lists its own path function made: the packed columns and the one plan of the rows
 src/agg/safety.c	initplan_ok	list-first	subplan_runs_at_start has just tested plan_id against the length of glob->subroots, and the loop only reaches an init plan of this root
 src/col/f2/agg/proj/sort_plan.c	sort_plan_path	list-first	best is a CustomPath of sort_path_methods, whose custom_private is the list its own path function made, every entry present
 src/agg/scope/match.c	match_left	list-first	s is the Query this function has just made, whose fromlist is the list_make1 of its one RangeTblRef

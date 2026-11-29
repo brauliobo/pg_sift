@@ -331,7 +331,7 @@ scan_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 }
 
 static const CustomExecMethods scan_exec_methods = {
-	.CustomName = "SiftAggV6Scope",
+	.CustomName = "Sift Scope Scan",
 	.BeginCustomScan = scan_begin,
 	.ExecCustomScan = scan_exec,
 	.EndCustomScan = scan_end,
@@ -348,4 +348,4 @@ scan_create_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
-const CustomScanMethods sift_v6_scope_scan_methods = {"SiftAggV6Scope", scan_create_state};
+const CustomScanMethods sift_v6_scope_scan_methods = {"Sift Scope Scan", scan_create_state};

@@ -1,5 +1,5 @@
 /*
- * agg/hybrid/quals.c - the structured quals of SiftHybridScan (agg/hybrid/quals.h).
+ * agg/hybrid/quals.c - the structured quals of Sift Hybrid Scan (agg/hybrid/quals.h).
  */
 #include "postgres.h"
 

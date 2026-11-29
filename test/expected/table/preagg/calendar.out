@@ -2,7 +2,7 @@
 -- a unit stores the groups of its days, else of its months, else of its years (the finest that fits), and a group key that is a function of the cell
 -- (date_trunc, extract, ::date), a range on the column or a test of its calendar parts is answered from them. Every query runs three ways, which must give
 -- the same rows: from the pre-aggregates, scanning every unit (sift.agg_preagg off), and the plain plan (sift.enable_agg off). `pre` says how many units
--- the first one answered from metadata: all, some, none of those it reads (a unit its zones rule out is not read; 'scan': no SiftAggV6 node).
+-- the first one answered from metadata: all, some, none of those it reads (a unit its zones rule out is not read; 'scan': no Sift Aggregate node).
 -- Size, 16 s of CPU: tcy has 150000 rows (8 units in more than one segment) so that a range that cuts a day leaves some units without rows in it, which is 'some' of shapes 24, 27
 -- and 46, and tcm has them too; tcd has 60000, which is as many units as it needs.
 -- The plain plan is 38 ms a shape on 150000 rows and runs once for each of about 420 checks: 48 shapes on 3 tables, 15 in each of 7 states of tcm, 47 twice on tci and 14 in each of 3 time zones.
@@ -18,14 +18,14 @@ CREATE TABLE tcd (id int, ts timestamp, d date, tz timestamptz, cat int, amt num
 CREATE TABLE tcm (LIKE tcd) USING sift_table;
 CREATE TABLE tcy (LIKE tcd) USING sift_table;
 CREATE FUNCTION pm_rows(q text, pre bool, push bool) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.rows_agg_preagg_and_pushdown(q, pre, push) $$;
--- the granules the SiftAggV6 node reads (scanned or answered from the pre-aggregates, not those its zones rule out) and those it answered from the pre-aggregates (NULL: no SiftAggV6,
+-- the granules the Sift Aggregate node reads (scanned or answered from the pre-aggregates, not those its zones rule out) and those it answered from the pre-aggregates (NULL: no Sift Aggregate,
 -- or the query fails)
 CREATE FUNCTION pm_units(q text, OUT units int, OUT pre int) LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ 'SiftAggV6' AND units IS NULL THEN
+		IF l ~ 'Sift Aggregate' AND units IS NULL THEN
 			units := 0;
 			pre := 0;
 		ELSIF l ~ '^\s*Granules: ' THEN

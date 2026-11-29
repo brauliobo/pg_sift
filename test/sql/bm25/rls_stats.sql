@@ -28,7 +28,7 @@ END $$;
 GRANT EXECUTE ON FUNCTION rls_plan(text) TO sift_t_rls;
 
 -- the table owner is not under the policy: it keeps the scan
-SELECT rls_plan('SELECT count(*) FROM rls_a WHERE body @@> ''needle''') ~ 'SiftCount' AS owner_counts_with_the_index;
+SELECT rls_plan('SELECT count(*) FROM rls_a WHERE body @@> ''needle''') ~ 'Sift BM25 Count' AS owner_counts_with_the_index;
 
 ALTER TABLE rls_a ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rls_b ENABLE ROW LEVEL SECURITY;

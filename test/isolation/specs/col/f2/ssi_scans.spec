@@ -1,5 +1,5 @@
 # SERIALIZABLE write skew through the reads of a sift_col index of format major 2: two transactions read a group that has no rows, then each inserts into it. Every read must leave the
-# SIREAD lock that makes the second writer fail with 40001, whichever way the rows are read: an index only scan, a bitmap scan, the ordered scan of key_order and the SiftAggV6 grouping. The
+# SIREAD lock that makes the second writer fail with 40001, whichever way the rows are read: an index only scan, a bitmap scan, the ordered scan of key_order and the Sift Aggregate grouping. The
 # lock is the one of the index relation that index_beginscan takes for an access method without page predicate locks, which every scan of the index goes through. A delete writes
 # no index entry: two transactions that each read a row of one group and delete the row of the other fail the same way, through the SIREAD locks the scans leave on the heap.
 # requires: col

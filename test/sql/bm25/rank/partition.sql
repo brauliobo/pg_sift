@@ -1,4 +1,4 @@
--- Ranked top-k through a partitioned parent: each partition runs its own ranked SiftScan with its own index
+-- Ranked top-k through a partitioned parent: each partition runs its own ranked Sift BM25 Search with its own index
 -- statistics and a MergeAppend takes the global top k. The reference is the same query on every leaf partition, merged by score.
 CREATE EXTENSION pg_sift;
 
@@ -97,7 +97,7 @@ SELECT rp_check('rp', 'alpha beta') AS and_query, rp_check('rp', 'rare') AS rare
 	rp_check('rp', 'beta NOT w3') AS not_query, rp_check('rp', '"alpha beta"') AS phrase, rp_check('rp', 'w1*') AS prefix,
 	rp_check('rp', 'nothing') AS no_match, rp_check('rp', 'rare', 'tenant = 7') AS filtered;
 
--- pruning to one partition (a plain ranked SiftScan) and to none
+-- pruning to one partition (a plain ranked Sift BM25 Search) and to none
 SELECT rp_plan('SELECT id FROM rp WHERE body @@> ''rare'' AND id < 1000 ORDER BY sift.score(ctid) DESC LIMIT 5');
 SELECT rp_plan('SELECT id FROM rp WHERE body @@> ''rare'' AND id >= 1000 AND id < 2000 ORDER BY sift.score(ctid) DESC LIMIT 5');
 SELECT rp_plan('SELECT id FROM rp WHERE body @@> ''rare'' AND id < 0 ORDER BY sift.score(ctid) DESC LIMIT 5');

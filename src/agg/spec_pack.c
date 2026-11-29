@@ -1,5 +1,5 @@
 /*
- * agg/spec_pack.c - the spec of SiftAggV6 as the lists a plan carries (custom_private): the integers of its keys, aggregates, sets, FILTER columns, bins and partitions, then its quals, its FILTER
+ * agg/spec_pack.c - the spec of Sift Aggregate as the lists a plan carries (custom_private): the integers of its keys, aggregates, sets, FILTER columns, bins and partitions, then its quals, its FILTER
  * clauses, its quals on jsonb keys and its Ext (v6_ext.h).
  */
 /* check-memory: allow-allocs every array here follows the keys and aggregates of one statement, not the rows of the table */

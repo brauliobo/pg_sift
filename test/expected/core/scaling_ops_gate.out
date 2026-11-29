@@ -134,20 +134,20 @@ SELECT pg_temp.gate('point lookup', 'SELECT val FROM pt2k WHERE id = 1234', 'SEL
  PASS | point lookup | node_ok=t | temp=0 | ratio_ok=t
 (1 row)
 
-SELECT pg_temp.gate('scope count, clean', pg_temp.scope_count(16), pg_temp.scope_count(128), 'SiftAggV6Scope', 1.8);
+SELECT pg_temp.gate('scope count, clean', pg_temp.scope_count(16), pg_temp.scope_count(128), 'Sift Scope Summary', 1.8);
                             gate                             
 -------------------------------------------------------------
  PASS | scope count, clean | node_ok=t | temp=0 | ratio_ok=t
 (1 row)
 
 SELECT pg_temp.dirty_scope(16000), pg_temp.dirty_scope(128000) \gset
-SELECT pg_temp.gate('scope count, dirty', pg_temp.scope_count(16), pg_temp.scope_count(128), 'SiftAggV6Scope', 1.8);
+SELECT pg_temp.gate('scope count, dirty', pg_temp.scope_count(16), pg_temp.scope_count(128), 'Sift Scope Summary', 1.8);
                             gate                             
 -------------------------------------------------------------
  PASS | scope count, dirty | node_ok=t | temp=0 | ratio_ok=t
 (1 row)
 
-SELECT pg_temp.gate('scope top 20, dirty', pg_temp.scope_top(16), pg_temp.scope_top(128), 'SiftAggV6Scope', 2.0, 'Spec 66 #3: dirty ring and added slab (63D-Scope)');
+SELECT pg_temp.gate('scope top 20, dirty', pg_temp.scope_top(16), pg_temp.scope_top(128), 'Sift Scope Summary', 2.0, 'Spec 66 #3: dirty ring and added slab (63D-Scope)');
                                                             gate                                                             
 -----------------------------------------------------------------------------------------------------------------------------
  PENDING | scope top 20, dirty | node_ok=t | temp=0 | ratio_ok=f | pending Spec 66 #3: dirty ring and added slab (63D-Scope)
@@ -165,21 +165,21 @@ SELECT pg_temp.gate('column update', 'UPDATE tb2k SET v = v + 1 WHERE id % 8 = 0
  PASS | column update | node_ok=t | temp=0 | ratio_ok=t
 (1 row)
 
-SELECT pg_temp.gate('in list', pg_temp.inlist(2, 2000), pg_temp.inlist(16, 16000), 'SiftAggV6', 10.0, NULL, '{"sift.agg_force = on"}', '{"sift.agg_force = on"}');
+SELECT pg_temp.gate('in list', pg_temp.inlist(2, 2000), pg_temp.inlist(16, 16000), 'Sift Aggregate', 10.0, NULL, '{"sift.agg_force = on"}', '{"sift.agg_force = on"}');
                        gate                       
 --------------------------------------------------
  PASS | in list | node_ok=t | temp=0 | ratio_ok=t
 (1 row)
 
 SELECT pg_temp.gate('star range join', 'SELECT d.cat, count(*), sum(f.val) FROM fx2k f JOIN dm2k d ON f.ts >= d.lo AND f.ts < d.hi GROUP BY d.cat',
-					'SELECT d.cat, count(*), sum(f.val) FROM fx16k f JOIN dm16k d ON f.ts >= d.lo AND f.ts < d.hi GROUP BY d.cat', 'SiftAggV6', 11.5, NULL,
+					'SELECT d.cat, count(*), sum(f.val) FROM fx16k f JOIN dm16k d ON f.ts >= d.lo AND f.ts < d.hi GROUP BY d.cat', 'Sift Aggregate', 11.5, NULL,
 					'{"sift.agg_force = on"}', '{"sift.agg_force = on"}');
                            gate                           
 ----------------------------------------------------------
  PASS | star range join | node_ok=t | temp=0 | ratio_ok=t
 (1 row)
 
-SELECT pg_temp.gate('bm25 terms', pg_temp.terms(2, 16), pg_temp.terms(16, 128), 'SiftScan', 11.5);
+SELECT pg_temp.gate('bm25 terms', pg_temp.terms(2, 16), pg_temp.terms(16, 128), 'Sift BM25 Search', 11.5);
                         gate                         
 -----------------------------------------------------
  PASS | bm25 terms | node_ok=t | temp=0 | ratio_ok=t

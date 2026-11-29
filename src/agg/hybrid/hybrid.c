@@ -1,5 +1,5 @@
 /*
- * agg/hybrid/hybrid.c - the cost choice and the two drivers of SiftHybridScan (agg/hybrid/hybrid.h): what is portable of it, the executor and the planner of PostgreSQL are
+ * agg/hybrid/hybrid.c - the cost choice and the two drivers of Sift Hybrid Scan (agg/hybrid/hybrid.h): what is portable of it, the executor and the planner of PostgreSQL are
  * hybrid_exec.c and hybrid_plan.c.
  *
  * check-memory: allow-allocs every array here follows one chunk of hits or one batch of rows, which the byte budget of the bridge and the granule bound

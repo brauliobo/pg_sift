@@ -1,5 +1,5 @@
 /*
- * agg/order/rank_plan.c - where the finished plan of a statement that runs the aggregate scan sorts many rows, SiftSort (agg/order/rank.c) sorts them
+ * agg/order/rank_plan.c - where the finished plan of a statement that runs the aggregate scan sorts many rows, Sift Sort (agg/order/rank.c) sorts them
  *
  * What the Sort does that the node does not do, it leaves to the Sort: a Sort under a Limit stays (the bounded heapsort), so does one under a Gather, one of few rows
  * expected and one of a single key the Sort compares as an integer.

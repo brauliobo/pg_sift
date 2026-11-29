@@ -49,7 +49,7 @@ CREATE FUNCTION node_of(q text) RETURNS text LANGUAGE plpgsql SET sift.enable_ag
 DECLARE l text; r text := 'normal plan';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(Sift[A-Za-z0-9]*\)' THEN r := substring(l from 'Custom Scan \((Sift[A-Za-z0-9]*)\)'); EXIT; END IF;
+		IF l ~ 'Custom Scan \(Sift [^)]+\)' THEN r := substring(l from 'Custom Scan \((Sift [^)]+)\)'); EXIT; END IF;
 		IF l ~ 'Index (Only )?Scan using hits_' THEN r := 'index scan'; END IF;
 		IF l ~ 'Bitmap Index Scan on hits_bm' THEN r := 'bm25 bitmap'; END IF;
 	END LOOP;

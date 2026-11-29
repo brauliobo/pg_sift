@@ -1,4 +1,4 @@
--- What SiftAggV6 holds at once stays within work_mem (the plans are made at a larger one): a dimension of a left, full or anti star join that one key makes too large to split
+-- What Sift Aggregate holds at once stays within work_mem (the plans are made at a larger one): a dimension of a left, full or anti star join that one key makes too large to split
 -- is read in chunks of rows and a last pass of its distinct keys, and the rows the heap of an ORDER BY .. LIMIT of the groups copies move to a sort that writes to disk. A star join
 -- whose condition runs on the pairs, which no keys answer, fails naming work_mem.
 SET client_min_messages = warning;

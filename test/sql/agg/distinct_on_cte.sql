@@ -1,4 +1,4 @@
--- DISTINCT ON without a sorted index (SiftAggV6Window, which puts the rows of each partition together in memory, or SiftAggV6First over the rows) and the per-order arms over a CTE (SiftAggV6 with a column of the order that its key decides) on Format 2.0: each statement runs with the cost
+-- DISTINCT ON without a sorted index (Sift Window, which puts the rows of each partition together in memory, or Sift Distinct On over the rows) and the per-order arms over a CTE (Sift Aggregate with a column of the order that its key decides) on Format 2.0: each statement runs with the cost
 -- settings of the coverage proofs (a page costs 10000) and with sift.enable_agg = off, and the rows must be the same. The engine column is the plan of the first run; spilled says that the groups outgrew
 -- the hash memory of the node and went to partitions on temporary files.
 CREATE EXTENSION pg_sift;
@@ -41,10 +41,10 @@ BEGIN
 		SET LOCAL hash_mem_multiplier = 1;
 	END IF;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, BUFFERS OFF) ' || q LOOP
-		IF l LIKE '%Custom Scan (SiftAggV6First)%' THEN engine := 'SiftAggV6First'; END IF;
-		IF l LIKE '%Custom Scan (SiftAggV6Window)%' THEN engine := 'SiftAggV6Window'; END IF;
-		IF l LIKE '%Custom Scan (SiftAggV6Two)%' THEN engine := 'SiftAggV6Two'; END IF;
-		IF l LIKE '%Custom Scan (SiftAggV6)%' AND engine = 'normal' THEN engine := 'SiftAggV6'; END IF;
+		IF l LIKE '%Custom Scan (Sift Distinct On)%' THEN engine := 'Sift Distinct On'; END IF;
+		IF l LIKE '%Custom Scan (Sift Window)%' THEN engine := 'Sift Window'; END IF;
+		IF l LIKE '%Custom Scan (Sift Two-Level Aggregate)%' THEN engine := 'Sift Two-Level Aggregate'; END IF;
+		IF l LIKE '%Custom Scan (Sift Aggregate)%' AND engine = 'normal' THEN engine := 'Sift Aggregate'; END IF;
 		IF l ~ 'Spilled Rows: [1-9]' THEN spilled := true; END IF;
 	END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS SELECT x::text AS r FROM (%s) x', q);
@@ -100,7 +100,7 @@ INSERT INTO stmts VALUES
 
 SELECT s.id, r.engine, r.spilled, r.result_rows, r.vs_heap FROM stmts s, LATERAL same(s.q, s.forced) r ORDER BY s.id;
 
--- the input of SiftAggV6First is every row of the table decoded from the columns of the index, sorted by the ORDER BY with no heap row read, when the index holds every column
+-- the input of Sift Distinct On is every row of the table decoded from the columns of the index, sorted by the ORDER BY with no heap row read, when the index holds every column
 -- the statement reads (a column it lacks, note, keeps the rows of the heap); the groups outgrow the hash memory
 CREATE FUNCTION store_input(q text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE l text; first boolean := false; store boolean := false;
@@ -110,7 +110,7 @@ BEGIN
 	SET LOCAL work_mem = '64kB';
 	SET LOCAL hash_mem_multiplier = 1;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		first := first OR l LIKE '%Custom Scan (SiftAggV6First)%';
+		first := first OR l LIKE '%Custom Scan (Sift Distinct On)%';
 		store := store OR l LIKE '%Top-N: % (limit all)';
 	END LOOP;
 	RETURN first AND store;

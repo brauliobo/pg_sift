@@ -1,5 +1,5 @@
 /*
- * col/v1_engine/store_ops_range_count.c - SiftAggV6 answering count(*) of a range of one leaf of a Format 1 index from the global orders of its segments (option order_array_columns).
+ * col/v1_engine/store_ops_range_count.c - Sift Aggregate answering count(*) of a range of one leaf of a Format 1 index from the global orders of its segments (option order_array_columns).
  *
  * The order of a leaf keeps the key and the heap address of every row of a segment sorted by the key (the ranks of the strings, for a text leaf), so the rows of a segment in a range
  * are the entries between two bisections. A segment answers once, at the first unit of it the source offers, for its units that are exact (sift_col_unit_seg_range); its other units, and

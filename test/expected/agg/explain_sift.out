@@ -35,7 +35,7 @@ SET sift.agg_force = on;
 SELECT * FROM sift_lines('SELECT c, sum(v) FROM o GROUP BY c');
                         sift_lines                        
 ----------------------------------------------------------
- Custom Scan (SiftAggV6)
+ Custom Scan (Sift Aggregate)
  Sift Index State: 1 segments, 0 buffered rows, 0.0% dead
 (2 rows)
 
@@ -43,7 +43,7 @@ RESET sift.agg_force;
 SELECT * FROM sift_lines($$SELECT count(*) FROM d WHERE body @@> 'word3'$$);
                                         sift_lines                                        
 ------------------------------------------------------------------------------------------
- Custom Scan (SiftCount)
+ Custom Scan (Sift BM25 Count)
  Sift Index State: 1 segments, 0 buffered rows, 0.0% dead
  Sift: not used: no_source: no sift_col index or sift_table covers the table (arm single)
 (3 rows)
@@ -51,7 +51,7 @@ SELECT * FROM sift_lines($$SELECT count(*) FROM d WHERE body @@> 'word3'$$);
 SELECT * FROM sift_lines($$SELECT id FROM d WHERE body @@> 'word9' ORDER BY sift.score(ctid) DESC LIMIT 3$$);
                         sift_lines                        
 ----------------------------------------------------------
- ->  Custom Scan (SiftScan) on d
+ ->  Custom Scan (Sift BM25 Search) on d
  Sift Index State: 1 segments, 0 buffered rows, 0.0% dead
 (2 rows)
 
@@ -73,7 +73,7 @@ INSERT INTO d SELECT i, i % 5, 'common word' || i % 10 || ' tail' || i FROM gene
 SELECT * FROM sift_lines($$SELECT count(*) FROM d WHERE body @@> 'word3'$$);
                                         sift_lines                                        
 ------------------------------------------------------------------------------------------
- Custom Scan (SiftCount)
+ Custom Scan (Sift BM25 Count)
  Sift Index State: 1 segments, 200 buffered rows, 0.0% dead
  Sift: not used: no_source: no sift_col index or sift_table covers the table (arm single)
 (3 rows)
@@ -83,7 +83,7 @@ VACUUM d;
 SELECT * FROM sift_lines($$SELECT count(*) FROM d WHERE body @@> 'word3'$$);
                                         sift_lines                                        
 ------------------------------------------------------------------------------------------
- Custom Scan (SiftCount)
+ Custom Scan (Sift BM25 Count)
  Sift Index State: 1 segments, 0 buffered rows, 0.0% dead
  Sift: not used: no_source: no sift_col index or sift_table covers the table (arm single)
 (3 rows)

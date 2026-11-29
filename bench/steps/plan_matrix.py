@@ -129,7 +129,7 @@ def instructions(db, wm, mode, stmt):
 
 def cell(db, rows, dirty, wbuf, wm, name, cls, stmt, planning):
     plan_on, plan_off = explain(db, wm, 'on', stmt), explain(db, wm, 'off', stmt)
-    sift = 'SiftAgg' in plan_on
+    sift = 'Custom Scan (Sift ' in plan_on
     row = {'shape': name, 'class': cls, 'rows': rows, 'dirty': dirty, 'wbuf': wbuf, 'work_mem': wm, 'sift': sift, 'same_as_off': '-' if sift else plan_on == plan_off,
            'est_x': round(est_factor(explain(db, wm, 'on', stmt, True)), 1), 'on_ms': median_ms(db, wm, 'on', stmt), 'off_ms': median_ms(db, wm, 'off', stmt)}
     forced = not sift and explain(db, wm, 'force', stmt) != plan_on

@@ -1,5 +1,5 @@
 /*
- * agg/osa/osa.h - SV6_OSA: the ordered-set and hypothetical-set aggregates (WITHIN GROUP) of SiftAggV6. They run as the other generic aggregates (v6_gen.h) over the sort of their inputs
+ * agg/osa/osa.h - SV6_OSA: the ordered-set and hypothetical-set aggregates (WITHIN GROUP) of Sift Aggregate. They run as the other generic aggregates (v6_gen.h) over the sort of their inputs
  * (v6_gen_sort.h): the values of a group reach the aggregate's transition function, which sorts them as it does in nodeAgg, and its final function takes the direct arguments.
  */
 #ifndef SIFT_AGG_V6_OSA_H

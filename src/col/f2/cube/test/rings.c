@@ -1,5 +1,5 @@
 /*
- * col/f2/cube/test/rings.c - the scenarios of sift._test_scope_v6 (col/f2/cube/test/core.c) for the rings of several order leaves beside the time leaf, and the rows a deletion
+ * col/f2/cube/test/rings.c - the scenarios of sift._test_scope_summary (col/f2/cube/test/core.c) for the rings of several order leaves beside the time leaf, and the rows a deletion
  * vector and a sparse IS NULL predicate take out together. Each is compared with a brute force over the rows, for several seeds.
  */
 /* check-memory: allow-allocs the arrays follow the rows of a synthetic table of a few thousand rows that a test builds */

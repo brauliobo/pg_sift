@@ -34,7 +34,7 @@ BEGIN
   pushed := false;
   PERFORM set_config('sift.enable_agg', 'on', true);
   FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-    pushed := pushed OR l LIKE '%Custom Scan (SiftAgg%';
+    pushed := pushed OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)';
   END LOOP;
   RETURN NEXT;
 END $$;

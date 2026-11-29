@@ -1,5 +1,5 @@
 /*
- * agg/group/compact.c - the compact group table of SiftAggV6 (agg/group/compact.h).
+ * agg/group/compact.c - the compact group table of Sift Aggregate (agg/group/compact.h).
  */
 #include "postgres.h"
 

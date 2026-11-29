@@ -16,7 +16,7 @@ VACUUM (FREEZE, ANALYZE) m;
 SET work_mem = '64kB';
 SET hash_mem_multiplier = 1;
 SET sift.agg_force = on;
--- the rows of a query, by md5, with SiftAggV6 and with PostgreSQL's aggregate
+-- the rows of a query, by md5, with Sift Aggregate and with PostgreSQL's aggregate
 CREATE FUNCTION rows_md5(q text, sift boolean) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE r text;
 BEGIN

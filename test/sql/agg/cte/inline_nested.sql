@@ -40,7 +40,7 @@ DECLARE l text;
 BEGIN
 	scan_nodes := 0; cte_scans := 0;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF l ~ 'Custom Scan \(SiftAgg' THEN scan_nodes := scan_nodes + 1; END IF;
+		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN scan_nodes := scan_nodes + 1; END IF;
 		IF l ~ 'CTE Scan on part_rows' THEN cte_scans := cte_scans + 1; END IF;
 	END LOOP;
 	RETURN NEXT;

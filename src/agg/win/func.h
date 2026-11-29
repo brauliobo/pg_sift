@@ -1,5 +1,5 @@
 /*
- * agg/win/func.h - the spec of a window function of a SiftAggV6Window plan (v6_window.h).
+ * agg/win/func.h - the spec of a window function of a Sift Window plan (v6_window.h).
  */
 #ifndef SIFT_AGG_V6_WIN_FUNC_H
 #define SIFT_AGG_V6_WIN_FUNC_H

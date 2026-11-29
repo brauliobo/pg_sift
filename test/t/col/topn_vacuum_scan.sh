@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tap: pooled
-# A VACUUM that runs while a top-N scan (Custom Scan (SiftAggV6TopN)) is open, after its snapshot and its source, before it reads the
+# A VACUUM that runs while a top-N scan (Custom Scan (Sift Top-N)) is open, after its snapshot and its source, before it reads the
 # units. The scan keeps the rows its snapshot sees and, at the end,
 # fetches the n winners from the heap by TID: a row of a tuple that VACUUM removed after the snapshot, on a page it made all-visible, would
 # be a winner that is not in the heap ("top-N row is not in the heap"). The scan (sift.test_agg_wait) waits for an advisory lock after it
@@ -39,7 +39,7 @@ differ() {
 # stored units: the index is built last, on the rows; the largest ids are the deleted ones
 sql vs "CREATE TABLE stored (id int, g int, n int)" "INSERT INTO stored SELECT i, i % 7, i % 100 FROM generate_series(1, 20000) i" \
 	"CREATE INDEX stored_idx ON stored USING sift_col (id, g, n)" "VACUUM stored" "DELETE FROM stored WHERE id % 5 = 0" >/dev/null || bail "setup stored failed"
-check "the query is a top-N scan" test "$(sql vs "SET enable_sort = off" "EXPLAIN (COSTS OFF) SELECT id FROM stored ORDER BY id DESC LIMIT 10" | grep -c 'SiftAggV6TopN')" == 1
+check "the query is a top-N scan" test "$(sql vs "SET enable_sort = off" "EXPLAIN (COSTS OFF) SELECT id FROM stored ORDER BY id DESC LIMIT 10" | grep -c 'Sift Top-N')" == 1
 race stored
 check "stored units: the top-N returns the rows of its snapshot" test "$(differ stored)" == 0
 

@@ -1,4 +1,4 @@
--- Filter-mask pushdown: a ranked SiftScan whose child is a bitmap of the other quals,
+-- Filter-mask pushdown: a ranked Sift BM25 Search whose child is a bitmap of the other quals,
 -- turned into page and offset masks the ranker ANDs into its candidates. Every answer must equal the post-filter plan
 -- (scores and order of the scores; the ctids of every group of equal scores, but for the last one of a list that a LIMIT cuts, where any of the rows
 -- of the group will do: SQL does not define the order of equal scores) and the sequential evaluation of the same query, for exact, lossy and combined
@@ -12,7 +12,7 @@ DECLARE
 	j jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || q INTO j;
-	RETURN (SELECT n FROM jsonb_path_query(j, 'strict $.**') n WHERE n ->> 'Custom Plan Provider' = 'SiftScan' LIMIT 1);
+	RETURN (SELECT n FROM jsonb_path_query(j, 'strict $.**') n WHERE n ->> 'Custom Plan Provider' = 'Sift BM25 Search' LIMIT 1);
 END $$;
 
 -- 4 superblocks of rows 300 bytes wide: tenant spreads over every page (80 rows of 500 tenants), cat is clustered
@@ -40,7 +40,7 @@ BEGIN
 	PERFORM set_config('sift.filter_pushdown', 'on', true);
 END $$;
 
--- the plan kind of that query: pushdown (a bitmap under the SiftScan), post-filter or other
+-- the plan kind of that query: pushdown (a bitmap under the Sift BM25 Search), post-filter or other
 CREATE FUNCTION pd_kind(tbl regclass, q text, flt text, mode text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
 	p text;
@@ -48,7 +48,7 @@ BEGIN
 	PERFORM set_config('sift.filter_pushdown', mode, true);
 	p := sift_plan(format('SELECT sift.score(ctid) FROM %s WHERE body @@> %L AND (%s) ORDER BY sift.score(ctid) DESC LIMIT 10', tbl, q, flt));
 	PERFORM set_config('sift.filter_pushdown', 'on', true);
-	RETURN CASE WHEN p !~ 'SiftScan' THEN 'other' WHEN p ~ 'Bitmap Index Scan' THEN 'pushdown' ELSE 'post-filter' END;
+	RETURN CASE WHEN p !~ 'Sift BM25 Search' THEN 'other' WHEN p ~ 'Bitmap Index Scan' THEN 'pushdown' ELSE 'post-filter' END;
 END $$;
 
 -- the matches of the queries by sequential evaluation, per table state

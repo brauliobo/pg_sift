@@ -18,7 +18,7 @@ BEGIN
 		p := p || l;
 	END LOOP;
 	DEALLOCATE fp_q;
-	RETURN CASE WHEN p !~ 'SiftScan' THEN 'other' WHEN p ~ 'Bitmap Index Scan' THEN 'pushdown' ELSE 'post-filter' END;
+	RETURN CASE WHEN p !~ 'Sift BM25 Search' THEN 'other' WHEN p ~ 'Bitmap Index Scan' THEN 'pushdown' ELSE 'post-filter' END;
 END $$;
 
 -- the top rows of a prepared query as generic plan under a mode: ctid and score of each, in order

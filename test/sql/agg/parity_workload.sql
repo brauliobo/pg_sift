@@ -1,4 +1,4 @@
--- SiftAggV6 over an index of format major 2, the statements the aggregate scan takes beyond constants and a bare table: parameters of a generic plan, a partial index, windows and DISTINCT ON above
+-- Sift Aggregate over an index of format major 2, the statements the aggregate scan takes beyond constants and a bare table: parameters of a generic plan, a partial index, windows and DISTINCT ON above
 -- the groups, stddev, variance, bool_or, bool_and and min and max of a text, <>, a join whose fact table the filter of its dimension prunes, a table under row security, and date_trunc of a date.
 -- Every query is run with the node and without it (sift.enable_agg) and the two answers are compared; the first word says they agree, the second that the plan is the node's.
 CREATE EXTENSION IF NOT EXISTS pg_sift;
@@ -41,7 +41,7 @@ BEGIN
 	a := answer(q);
 	SET LOCAL sift.enable_agg = off;
 	b := answer(q);
-	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan LIKE '%SiftAggV6%' THEN 'node' ELSE 'normal' END) || ' ' || q;
+	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN 'node' ELSE 'normal' END) || ' ' || q;
 END $$;
 
 -- Q-A01. A parameter of a generic plan is read when the scan starts, and again at every rescan: the answer follows the value

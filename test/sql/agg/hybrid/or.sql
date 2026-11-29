@@ -1,4 +1,4 @@
--- SiftHybridScan with SIFT_HYB_OR: a text match ORed with structured quals that the store decides (a sift_col index of a heap, the store of a sift_table). The rows the quals take come
+-- Sift Hybrid Scan with SIFT_HYB_OR: a text match ORed with structured quals that the store decides (a sift_col index of a heap, the store of a sift_table). The rows the quals take come
 -- from one scan of the store and the matches they do not take follow, so no index on the other column is needed. Every result is compared with the same query that the hybrid node refuses
 -- (a volatile qual is added) and the node is read from EXPLAIN. The statements run on tables with committed, updated, inserted and deleted rows, and again in the transaction that changed them.
 SET client_min_messages = warning;
@@ -26,7 +26,7 @@ CREATE FUNCTION oc_node(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; n text := 'none';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ 'Hybrid Direction: OR' THEN n := 'SiftHybridScan OR'; END IF;
+		IF l ~ 'Hybrid Direction: OR' THEN n := 'Sift Hybrid Scan OR'; END IF;
 	END LOOP;
 	RETURN n;
 END $$;

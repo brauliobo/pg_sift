@@ -21,7 +21,7 @@ LIMIT 10;
 - **One key per index:** Index a `text` column or an immutable expression (`coalesce(title, '') || ' ' || coalesce(body, '')`). `NULL` values are skipped.
 - **`INCLUDE (col1, ...)` (up to 8 scalar columns):** Stores `boolean`, `smallint`, `integer`, `bigint`, `date`, `timestamp`, and `timestamptz` columns inside the BM25 segment with per-superblock min/max bounds. The ranker skips entire superblocks outside the filter range and drops non-matching documents before scoring (`EXPLAIN` shows `Include Tests: N`). Supported on heap tables.
 - **Filter pushdown (`sift.filter_pushdown = on`):** For columns indexed by separate B-tree, BRIN, or GIN indexes, the planner builds a bitmap mask and feeds it into the ranked scan when cheaper than post-filtering (`off`, `on`, or `force`).
-- **Index-only `count(*)`:** `SELECT count(*) FROM docs WHERE body @@> 'wireless';` runs as a `SiftCount` scan without heap fetches (gated by `sift.enable_scan`).
+- **Index-only `count(*)`:** `SELECT count(*) FROM docs WHERE body @@> 'wireless';` runs as a `Sift BM25 Count` scan without heap fetches (gated by `sift.enable_scan`).
 
 ## 2. SiftQL Query Syntax
 
@@ -46,7 +46,7 @@ Patterns expanding past `sift.max_expansions` (default `512`) still match every 
 - `WHERE sift.score(ctid) > 0.5` pushes simple threshold comparisons (`>`, `>=`, `<`, `<=`) against constants or parameters directly into the scan (`Score Filter`). Any other condition on the score is tested on the row the scan scores.
 - `ORDER BY category, sift.score(ctid) DESC LIMIT k` scores only rows tied with the `k`-th key value (`Order: category, score DESC`).
 - `UPDATE`, `DELETE`, `MERGE` and `SELECT ... FOR UPDATE / FOR SHARE` read `sift.score(ctid)` in their own scan of the table, including a row a concurrent transaction changed (it is matched and scored again from its new text). The score is not available in `RETURNING`: select it in a subquery or `WITH` query of the statement.
-- A table that no `sift` index scan serves (no index, `sift.enable_scan = off`, a partition without an index, row-level security without `sift.rls_scores`) is scored by `SiftScoreScan`, which reads the heap twice: the first pass counts the documents and the document frequencies, the second scores the rows with the formulas of the index. The statistics are those of the rows the role may see. A leaf that matches several words (prefix, wildcard, regular expression, fuzzy) weighs by the number of documents it matches, and the BM25 parameters are the defaults. Without a `@@>` condition every score is `0`.
+- A table that no `sift` index scan serves (no index, `sift.enable_scan = off`, a partition without an index, row-level security without `sift.rls_scores`) is scored by `Sift BM25 Score Scan`, which reads the heap twice: the first pass counts the documents and the document frequencies, the second scores the rows with the formulas of the index. The statistics are those of the rows the role may see. A leaf that matches several words (prefix, wildcard, regular expression, fuzzy) weighs by the number of documents it matches, and the BM25 parameters are the defaults. Without a `@@>` condition every score is `0`.
 
 ## 4. Combining BM25 Search with `sift_col` Analytics
 
@@ -118,7 +118,7 @@ Inspect the generated query with `sift.facet_sql(...)`.
 
 ## 8. Row-Level Security (`sift.rls_scores`)
 
-Roles subject to RLS policies do not use ranked index scans by default because BM25 corpus statistics (document count, term document frequencies, average length) span the whole index. Their `sift.score()` is computed by `SiftScoreScan` from the rows the role may see.
+Roles subject to RLS policies do not use ranked index scans by default because BM25 corpus statistics (document count, term document frequencies, average length) span the whole index. Their `sift.score()` is computed by `Sift BM25 Score Scan` from the rows the role may see.
 
 - **Opt-in:** A superuser can enable ranked scans for a role via `ALTER ROLE app SET sift.rls_scores = on;`. Policy predicates run before query filters, hidden rows are never returned, and `EXPLAIN` omits hidden-row counters.
 - **Security caveat:** Because BM25 scores depend on global term frequencies, a user who knows their own document lengths can infer corpus-level term prevalence. Keep `sift.rls_scores = off` or partition one index per tenant when tenants must not observe corpus statistics.

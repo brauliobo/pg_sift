@@ -1,4 +1,4 @@
--- The partitions of a SiftAggV6Join that spilled are joined at the first level when their build files fit the budget: four times the rows write four times the bytes, not more.
+-- The partitions of a Sift Hash Join that spilled are joined at the first level when their build files fit the budget: four times the rows write four times the bytes, not more.
 -- The keys are 64 apart, so that no star join holds the dimension (agg/star/dense.h).
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;

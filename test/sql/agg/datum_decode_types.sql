@@ -1,6 +1,6 @@
--- SiftAggV6 over the columns of every PostgreSQL type, from a sift_col index and from a sift_table of format major 2: money, time, timetz, enum, bytea, uuid, inet, cidr, macaddr, bit, arrays, ranges,
+-- Sift Aggregate over the columns of every PostgreSQL type, from a sift_col index and from a sift_table of format major 2: money, time, timetz, enum, bytea, uuid, inet, cidr, macaddr, bit, arrays, ranges,
 -- char(n), name, interval, and a numeric that holds a NaN, an infinity or fifty digits, as keys, as arguments of PostgreSQL's own aggregates and in quals and FILTER clauses; the text and the many
--- columns of a sift_table. Every statement runs over the heap twin (the truth), the index and the table; each prints whether the three answer alike and whether the index and the table ran as SiftAggV6.
+-- columns of a sift_table. Every statement runs over the heap twin (the truth), the index and the table; each prints whether the three answer alike and whether the index and the table ran as Sift Aggregate.
 -- requires: build col
 SET client_min_messages = warning;
 CREATE EXTENSION IF NOT EXISTS pg_sift;
@@ -51,7 +51,7 @@ CREATE FUNCTION ran(rel text, q text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE line text;
 BEGIN
 	FOR line IN EXECUTE format('EXPLAIN (COSTS OFF) %s', format(q, rel)) LOOP
-		IF line LIKE '%Custom Scan (SiftAggV6)%' THEN RETURN true; END IF;
+		IF line LIKE '%Custom Scan (Sift Aggregate)%' THEN RETURN true; END IF;
 	END LOOP;
 	RETURN false;
 END $$;

@@ -19,8 +19,8 @@ BEGIN
 	RETURN p;
 END $$;
 SET max_parallel_workers_per_gather = 0;
-SELECT plan_of('SELECT country, count(*) FROM pl GROUP BY country') LIKE '%SiftAgg%' AS grouped_count_pushed_down;
-SELECT plan_of('SELECT status, sum(amount) FROM pl WHERE country = ''DE'' GROUP BY status') LIKE '%SiftAgg%' AS filtered_sum_pushed_down;
+SELECT plan_of('SELECT country, count(*) FROM pl GROUP BY country') ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' AS grouped_count_pushed_down;
+SELECT plan_of('SELECT status, sum(amount) FROM pl WHERE country = ''DE'' GROUP BY status') ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' AS filtered_sum_pushed_down;
 SELECT country, count(*) FROM pl GROUP BY country ORDER BY country;
 DROP TABLE pl;
 DROP EXTENSION pg_sift;

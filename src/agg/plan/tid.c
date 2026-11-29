@@ -1,5 +1,5 @@
 /*
- * agg/plan/tid.c - the WHERE clauses of a SiftAggV6 statement that bound ctid: = < <= > >= (either side) of a constant TID, and so BETWEEN. Together they make one range of the keys
+ * agg/plan/tid.c - the WHERE clauses of a Sift Aggregate statement that bound ctid: = < <= > >= (either side) of a constant TID, and so BETWEEN. Together they make one range of the keys
  * (block << 16 | offset) of SiftV6Spec; the scan keeps the rows whose heap row's ctid is in it (v6_vet.h).
  */
 #include "postgres.h"

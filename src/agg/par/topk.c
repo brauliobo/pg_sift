@@ -1,5 +1,5 @@
 /*
- * agg/par/topk.c - the heap of the best groups of a participant of the parallel SiftAggV6 (agg/par/topk.h).
+ * agg/par/topk.c - the heap of the best groups of a participant of the parallel Sift Aggregate (agg/par/topk.h).
  */
 #include "postgres.h"
 

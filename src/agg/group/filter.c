@@ -1,5 +1,5 @@
 /*
- * agg/group/filter.c - FILTER (WHERE ..) in the groups of SiftAggV6: the distinct clauses of a statement are evaluated once for a batch (v6_filter_eval.h), as bitmaps (v6_filter_pivot.h), and
+ * agg/group/filter.c - FILTER (WHERE ..) in the groups of Sift Aggregate: the distinct clauses of a statement are evaluated once for a batch (v6_filter_eval.h), as bitmaps (v6_filter_pivot.h), and
  * every aggregate that carries one takes the rows of it. A set with no keys folds an aggregate over the bitmap; a set with keys reads the 64-bit mask of each row (bit f: the row passes clause f), the
  * transposition of the bitmaps of each 64 rows, so that the one load of a row tells every aggregate of the statement whether the row is its own. A statement of up to 64 pivot columns reads the table once.
  */
