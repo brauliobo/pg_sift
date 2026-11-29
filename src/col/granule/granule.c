@@ -59,20 +59,16 @@ void
 sift_granule_ints(const SiftGranuleView *v, int col, int64 *out, bool *isnull)
 {
 	SiftChunk	c;
-	int			n,
-				k = 0;
-	int64	   *vals;
+	int			k;
 
 	sift_chunk_open_col(v, col, &c);
-	n = c.nrows;
-	vals = sift_alloc(Max(c.nnonnull, 1) * sizeof(int64));
-	sift_chunk_ints(&c, 0, c.nnonnull, vals);
-	for (int i = 0; i < n; i++)
+	k = c.nnonnull;
+	sift_chunk_ints(&c, 0, k, out);
+	for (int i = c.nrows - 1; i >= 0; i--)
 	{
 		isnull[i] = !sift_chunk_row_valid(&c, i);
-		out[i] = isnull[i] ? 0 : vals[k++];
+		out[i] = isnull[i] ? 0 : out[--k];
 	}
-	sift_free(vals);
 	sift_chunk_close(&c);
 }
 

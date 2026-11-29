@@ -39,9 +39,6 @@ extern const SiftRowPackBlk *sift_f2_gcache_row_pack_block(Relation rel, SiftF2P
 /* The granules of a relation file whose part generations start again (a TRUNCATE of a table made in the transaction): the ones a lookup holds go when it is done */
 extern void sift_f2_gcache_forget(const RelFileLocator *locator);
 
-/* The columns decoded since the granule was handed out count against the budget: whatever is not pinned and is older than it goes if the cache is over */
-extern void sift_f2_gcache_charge(void);
-
 /* Offers the rows that the address hash of a part with a row pack names for the address (the hits) to hit, part by part, until it returns true; true when it did. No granule is read, no slab is flushed and the stage of the transaction is not written: an address the stage holds is not offered */
 typedef bool (*SiftF2PackedHit) (SiftF2PartPin *pin, const SiftPartitionEntry *entry, const SiftTidHashHit *hits, int nhits, void *arg);
 extern bool sift_f2_locate_packed(Relation rel, SiftF2Store *store, uint64 tid, SiftF2PackedHit hit, void *arg);

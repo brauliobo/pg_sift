@@ -638,17 +638,6 @@ sift_f2_gcache_forget(const RelFileLocator *locator)
 	}
 }
 
-void
-sift_f2_gcache_charge(void)
-{
-	Size		limit = (Size) sift_backend_cache_kb * 1024 / 2;
-
-	if (gcache == NULL || hash_get_num_entries(gcache) == 0)
-		return;
-	while (MemoryContextMemAllocated(gcache_cx, true) > limit && gcache_evict_one())
-		;
-}
-
 bool
 sift_f2_locate_cached(Relation rel, SiftF2Store *store, uint64 tid, SiftF2Loc *loc)
 {

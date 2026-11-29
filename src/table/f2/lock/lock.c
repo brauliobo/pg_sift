@@ -524,6 +524,7 @@ sift_rowlock_release_tier1(const RelFileLocator *loc, uint64 part_id, SubTransac
 	}
 	if (at != NULL)
 		pfree(at);
+	sift_touched_trim();
 }
 
 void

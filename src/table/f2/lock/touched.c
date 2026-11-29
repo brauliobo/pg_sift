@@ -12,6 +12,7 @@
 
 #include "core/cachebudget.h"
 #include "core/host.h"
+#include "core/memtrack.h"
 #include "table/f2/lock/int.h"
 
 #define TOUCHED_INDEXED_AT	32	/* entries from which a lookup by hash replaces the scan */
@@ -356,6 +357,24 @@ sift_touched_remove(uint32 i)
 	}
 	ntouched = last;
 	return moved;
+}
+
+void
+sift_touched_trim(void)
+{
+	uint32		keep = (ntouched + TOUCHED_CHUNK - 1) / TOUCHED_CHUNK;
+	Size		freed = (nchunks - keep) * sizeof(Row) * TOUCHED_CHUNK;
+
+	while (nchunks > keep)
+		pfree(chunks[--nchunks]);
+	if (ntouched == 0 && touched_ix != NULL)
+	{
+		freed += ixcap * sizeof(*touched_ix);
+		pfree(touched_ix);
+		touched_ix = NULL;
+		ixcap = 0;
+	}
+	sift_mem_release_os(freed);
 }
 
 void
