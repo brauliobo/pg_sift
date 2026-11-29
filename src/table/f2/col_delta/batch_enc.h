@@ -66,8 +66,8 @@ extern bool sift_col_delta_recs_next(SiftColDeltaRecs *it, const uint8 **rec, Si
 /* The rows a record holds: 1 for a record of one row */
 extern uint32 sift_col_delta_rec_rows(const uint8 *rec);
 
-/* NULL when the avail bytes at rec start a whole batch record, else why they do not */
-extern const char *sift_col_delta_batch_check(const uint8 *rec, uint32 avail);
+/* Check a batch record and, when requested, collect its row and column blooms. */
+extern const char *sift_col_delta_batch_check(const uint8 *rec, uint32 avail, SiftColDeltaBatch *summary);
 
 /* ---- writing: the records that are alike as the batch they make ---- */
 

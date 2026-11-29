@@ -160,8 +160,46 @@ sift_col_delta_decode_col(const uint8 *p, const uint8 *end, SiftColDeltaPatch *o
 	return p + x;
 }
 
-const char *
-sift_col_delta_rec_check(const uint8 *rec, uint32 avail)
+/* What a record says of its row, whatever its columns are */
+static void
+bloom_of_hdr(SiftColDeltaBatch *b, const SiftColDeltaEntryHdr *h)
+{
+	if (b->part_gen_bloom == 0)
+	{
+		b->part_gen = h->part_gen;
+		b->granule_lo = b->granule_hi = h->granule_id;
+	}
+	else
+	{
+		b->part_gen = b->part_gen == h->part_gen ? h->part_gen : 0;
+		b->granule_lo = Min(b->granule_lo, h->granule_id);
+		b->granule_hi = Max(b->granule_hi, h->granule_id);
+	}
+	b->part_gen_bloom |= sift_cd_part_bit(h->part_gen);
+	b->tid_bloom |= sift_cd_tid_bit(sift_col_delta_hdr_tid(h));
+	if ((h->flags & SIFT_CDENT_FLAG_DIRTY_SCOPE) != 0)
+		b->page_flags |= SIFT_CDPG_DIRTY_SCOPE;
+	if ((h->flags & SIFT_CDENT_FLAG_HAS_TIME0) != 0)
+		b->page_flags |= SIFT_CDPG_DIRTY_TIME0;
+	if ((h->flags & SIFT_CDENT_FLAG_HAS_TIME1) != 0)
+		b->page_flags |= SIFT_CDPG_DIRTY_TIME1;
+}
+
+static const char *
+check_batch(const uint8 *rec, uint32 avail, const SiftColDeltaEntryHdr *h, SiftColDeltaBatch *summary)
+{
+	const char *why = sift_col_delta_batch_check(rec, avail, summary);
+
+	if (why == NULL && summary != NULL)
+	{
+		bloom_of_hdr(summary, h);
+		summary->dir_flags |= SIFT_CDD_FLAG_HAS_BATCH;
+	}
+	return why;
+}
+
+static const char *
+record_check(const uint8 *rec, uint32 avail, SiftColDeltaBatch *summary)
 {
 	SiftColDeltaEntryHdr h;
 	const uint8 *p,
@@ -177,7 +215,7 @@ sift_col_delta_rec_check(const uint8 *rec, uint32 avail)
 	if (h.rec_bytes > avail)
 		return "a record runs past the bytes of its page";
 	if ((h.flags & SIFT_CDENT_FLAG_BATCH) != 0)
-		return sift_col_delta_batch_check(rec, avail);
+		return check_batch(rec, avail, &h, summary);
 	if ((h.flags & ~SIFT_CDENT_KNOWN) != 0 || h.ncols > ((h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0 ? SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR : SIFT_COL_DELTA_MAX_COLS_PER_REC) ||
 		((h.flags & SIFT_CDENT_FLAG_NOOP) != 0) != (h.ncols == 0))
 		return "a record has flags or a column count the format does not allow";
@@ -208,56 +246,13 @@ sift_col_delta_rec_check(const uint8 *rec, uint32 avail)
 	return NULL;
 }
 
+const char *
+sift_col_delta_rec_check(const uint8 *rec, uint32 avail)
+{
+	return record_check(rec, avail, NULL);
+}
+
 /* ---- batches and pages ---- */
-
-/* What a record says of its row, whatever its columns are */
-static void
-bloom_of_hdr(SiftColDeltaBatch *b, const SiftColDeltaEntryHdr *h)
-{
-	if (b->part_gen_bloom == 0)
-	{
-		b->part_gen = h->part_gen;
-		b->granule_lo = b->granule_hi = h->granule_id;
-	}
-	else
-	{
-		b->part_gen = b->part_gen == h->part_gen ? h->part_gen : 0;
-		b->granule_lo = Min(b->granule_lo, h->granule_id);
-		b->granule_hi = Max(b->granule_hi, h->granule_id);
-	}
-	b->part_gen_bloom |= sift_cd_part_bit(h->part_gen);
-	b->tid_bloom |= sift_cd_tid_bit(sift_col_delta_hdr_tid(h));
-	if ((h->flags & SIFT_CDENT_FLAG_DIRTY_SCOPE) != 0)
-		b->page_flags |= SIFT_CDPG_DIRTY_SCOPE;
-	if ((h->flags & SIFT_CDENT_FLAG_HAS_TIME0) != 0)
-		b->page_flags |= SIFT_CDPG_DIRTY_TIME0;
-	if ((h->flags & SIFT_CDENT_FLAG_HAS_TIME1) != 0)
-		b->page_flags |= SIFT_CDPG_DIRTY_TIME1;
-}
-
-/* The blooms of a batch: the rows of a batch name the columns of the batch, and the address each row moves to when the batch has that column */
-static void
-bloom_of_batch(SiftColDeltaBatch *b, const uint8 *rec, uint32 rec_bytes)
-{
-	SiftColDeltaRecs rows;
-	SiftColDeltaEntryHdr rh;
-	const uint8 *row;
-
-	b->dir_flags |= SIFT_CDD_FLAG_HAS_BATCH;
-	sift_col_delta_recs_init_hdrs(&rows, rec, rec + rec_bytes);
-	while (sift_col_delta_recs_next(&rows, &row, &rh))
-	{
-		bloom_of_hdr(b, &rh);
-		for (int k = 0; k < rows.ncols; k++)
-		{
-			b->attnum_bloom |= sift_cd_att_bit(rows.attnum[k]);
-			if (rows.attnum[k] == SIFT_CD_ATT_TID_REMAP)
-				b->tid_bloom |= sift_cd_tid_bit((uint64) rows.cols[k].cell.i);
-			else
-				b->page_flags |= SIFT_CDPG_LEAVES;
-		}
-	}
-}
 
 static void
 bloom_of_record(SiftColDeltaBatch *b, const SiftColDeltaEntryHdr *h, const uint8 *rec)
@@ -267,7 +262,9 @@ bloom_of_record(SiftColDeltaBatch *b, const SiftColDeltaEntryHdr *h, const uint8
 
 	if ((h->flags & SIFT_CDENT_FLAG_BATCH) != 0)
 	{
-		bloom_of_batch(b, rec, h->rec_bytes);
+		const char *why = check_batch(rec, h->rec_bytes, h, b);
+
+		SIFT_INVARIANT(why == NULL, "invalid column delta batch: %s", why);
 		return;
 	}
 	bloom_of_hdr(b, h);
@@ -405,13 +402,14 @@ check_records(const char *page, const SiftColDeltaPageData *h)
 
 	while (p < end)
 	{
-		const char *why = sift_col_delta_rec_check(p, (uint32) (end - p));
+		const char *why = record_check(p, (uint32) (end - p), &seen);
 		SiftColDeltaEntryHdr rh;
 
 		if (why != NULL)
 			return why;
 		memcpy(&rh, p, sizeof(rh));
-		bloom_of_record(&seen, &rh, p);
+		if ((rh.flags & SIFT_CDENT_FLAG_BATCH) == 0)
+			bloom_of_record(&seen, &rh, p);
 		n += (int) sift_col_delta_rec_rows(p);
 		p += rh.rec_bytes;
 	}
