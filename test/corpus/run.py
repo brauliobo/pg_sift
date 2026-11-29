@@ -11,7 +11,7 @@ import fnmatch, glob, hashlib, os, re, shutil, subprocess, sys, tempfile, thread
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = "set statement_timeout='90s'; set extra_float_digits=-5; set max_parallel_workers_per_gather=0; set jit=off; set work_mem='256MB';"
-OFF = ("set sift.enable_agg=off; set sift.enable_col_scan=off; set sift.enable_scan=off; set sift.enable_topn=off;")
+OFF = ("set sift.enable_agg=off; set sift.enable_col_scan=off; set sift.enable_scan=off;")
 ON = "set sift.enable_agg=on;" + os.environ.get("CORPUS_ON_SET", "")
 
 
