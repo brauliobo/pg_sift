@@ -121,10 +121,16 @@ check "1 pruned time window: one row moved in time reads <= 2.5x the clean one" 
 
 # 1x, 2x, 4x: cycles of narrow updates of the column x of an eighth of the rows each (12.5%, 25%, 50%)
 for c in 1 2 3 4; do
+	if [[ $c == 3 ]]; then
+		sess_open cs older
+		sess_say older "BEGIN; SELECT 'xmin held by ' || pg_current_xact_id();"
+		wait_for "grep -q '^xmin held by ' '$(dir cs)/older.out'" 30 || bail "the older transaction did not acquire an XID"
+	fi
 	both "UPDATE @T SET x = x + 1 WHERE id % 8 = $((c - 1))"
 	case $c in 1) measure_tbl c1 ;; 2) measure_tbl c2 ;; 4) measure_tbl c4 ;; esac
 done
 check "sift_table with 50% narrow updates: every read answers the rows of the heap twin" same_rows fact_tbl fact_ref "${READS[@]}"
+sess_close older
 settle fact_tbl "$TBL_STATE"
 measure_tbl post
 check "sift_table settled: every read answers the rows of the heap twin" same_rows fact_tbl fact_ref "${READS[@]}"
