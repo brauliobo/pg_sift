@@ -16,8 +16,7 @@ MAX_GLIBC=${MAX_GLIBC:-2.34}
 
 install_pkgs() {
 	if [[ $FMT == deb ]]; then
-		export DEBIAN_FRONTEND=noninteractive
-		apt-get update -qq && apt-get install -y -qq --no-install-recommends "$@" >/dev/null
+		apt_install "$@" >/dev/null
 	else
 		dnf -y -q install "$@" >/dev/null
 	fi
