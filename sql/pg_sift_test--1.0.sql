@@ -756,7 +756,7 @@ CREATE FUNCTION sift._test_xstamp_pack(top int8, open int8[]) RETURNS text
 CREATE FUNCTION sift._test_xstamp_union(a text, b text) RETURNS text
 	AS 'MODULE_PATHNAME', 'sift_test_xstamp_union' LANGUAGE C STRICT;
 
--- the scope summary (col/scope_v6/) against a brute force over a synthetic entity table: the lines of one scenario, the last one failures=N
+-- the scope summary (col/f2/agg/scope/) against a brute force over a synthetic entity table: the lines of one scenario, the last one failures=N
 CREATE FUNCTION sift._test_scope_summary(scenario text, seed int8) RETURNS text
 	AS 'MODULE_PATHNAME', 'sift_test_scope_summary' LANGUAGE C STRICT;
 

@@ -5,7 +5,7 @@
 # maintenance worker settled, by the median buffers (EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)) and the median execution time of the runs of one session, and against an oracle that
 # never took the churn path (a heap twin, the heap plan, the score scan). The reads are the statements a user writes, planned as the planner plans them:
 #   1 pruned time window of a multi-part sift_table   2 SiftAgg GROUP BY over a column no update touched, the patched one, the pre-aggregates   3 top-N ORDER BY .. LIMIT 20
-#   4 scope_v6 of one key and of every key            5 point read of a sift_table under column deltas                                           6 BM25 ranked search
+#   4 scope summary of one key and of every key            5 point read of a sift_table under column deltas                                           6 BM25 ranked search
 # Every case prints CHURN_ROW case | 1x | 2x | 4x | growth_factor | limit | verdict as a TAP comment. The limits are those of Spec 97: dirty reads <= 2.0x the clean ones (2.5x
 # for the pruned window), the third cycle <= 1.25x the first, and the settled reads <= 1.15x the clean ones. A time passes when its median or its best run is within the limit of the clean one plus 3 ms:
 # a read of a few milliseconds is not a measurement of the host that runs a test beside others.
@@ -188,9 +188,9 @@ check "sift_col settled: every aggregate answers the rows of the heap plan" same
 check "2 SiftAgg pre-aggregates: reads <= 2.0x the clean ones with 10%, 25% and 50% of the rows deleted" emit_all dirty 2.00 d10 d25 d50 clean preagg
 check "2 SiftAgg pre-aggregates: settled reads <= 1.15x the clean ones after 10% deleted" emit_all post 1.15 clean d10 p10 clean preagg
 check "2 SiftAgg pre-aggregates: settled reads <= 1.15x the clean ones after 50% deleted" emit_all post 1.15 clean d50 p50 clean preagg
-check "4 scope_v6 of one key and of every key: reads <= 2.0x the clean ones with 10%, 25% and 50% of the facts deleted" emit_all dirty 2.00 d10 d25 d50 clean scope1 scopekeys
-check "4 scope_v6 of one key and of every key: settled reads <= 1.15x the clean ones after 10% deleted" emit_all post 1.15 clean d10 p10 clean scope1 scopekeys
-check "4 scope_v6 of one key and of every key: settled reads <= 1.15x the clean ones after 50% deleted" emit_all post 1.15 clean d50 p50 clean scope1 scopekeys
+check "4 scope summary of one key and of every key: reads <= 2.0x the clean ones with 10%, 25% and 50% of the facts deleted" emit_all dirty 2.00 d10 d25 d50 clean scope1 scopekeys
+check "4 scope summary of one key and of every key: settled reads <= 1.15x the clean ones after 10% deleted" emit_all post 1.15 clean d10 p10 clean scope1 scopekeys
+check "4 scope summary of one key and of every key: settled reads <= 1.15x the clean ones after 50% deleted" emit_all post 1.15 clean d50 p50 clean scope1 scopekeys
 
 # 6: a BM25 index, the 25% of the documents with the highest scores deleted, then 25% updated
 sql cs "CREATE TABLE docs_bm25 (id int PRIMARY KEY, body text) WITH (autovacuum_enabled = false)" \

@@ -60,6 +60,6 @@ dbsql d1 "CREATE TABLE t (id int, k int)" "CREATE INDEX t_col ON t USING sift_co
 pg_dump -h "$SOCK" -p "$PORT" -U postgres -d d1 -f "$(dir lc)/dump.sql" || bail "pg_dump failed"
 check "the dump of sift.projections holds the definition of a table that is there" test "$(grep -c '^p98_live	' "$(dir lc)/dump.sql")" = 1
 check "and none of a table that is gone" test "$(grep -c '^p98_gone	' "$(dir lc)/dump.sql")" = 0
-out=$(dbsql d1 "ALTER SCHEMA sift RENAME TO sift_v6" 2>&1)
+out=$(dbsql d1 "ALTER SCHEMA sift RENAME TO sift_renamed" 2>&1)
 check "the schema of the extension keeps its name" test "$(dbsql d1 "SELECT count(*) FROM pg_namespace WHERE nspname = 'sift'")" = 1
 finish
