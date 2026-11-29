@@ -349,7 +349,7 @@ OLAP = (AGG.format(t='e_col'), 'SELECT id, v FROM e_col ORDER BY v DESC, id LIMI
 
 def mix_oltp_par_olap(ctx):
     """4 writers of the three engines beside 2 parallel analytic readers, the readers alone before and after: every committed row kept, every answer agrees, the p99 of the
-    readers under the writers. Waits for S117-22: on Format 2.0 a parallel two-stage SiftAggV6 GROUP BY of a sift_table fails with XX002 (meta.c sift_page_expect_snap:
+    readers under the writers. Waits for S117-22: on Format 2.0 a parallel two-stage pushed-down GROUP BY of a sift_table fails with XX002 (meta.c sift_page_expect_snap:
     "expected page type 34 of partition 4294967295, found type 37 of partition 1") once ten rows were inserted one transaction each; the serial plan and the heap path answer
     (the case is intermittent, Format 1.0 meets no error)"""
     engines(ctx.db)
