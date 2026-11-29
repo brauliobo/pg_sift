@@ -193,9 +193,10 @@ extern bool sift_f2_locate_row_now(Relation rel, SiftF2Store *store, uint64 tid,
 typedef bool (*SiftF2GranuleVisit) (SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, void *arg);
 extern void sift_f2_visit_granules(Relation rel, SiftF2Store *store, uint64 tid_lo, uint64 tid_hi, SiftF2GranuleVisit cb, void *arg);
 
-/* The same, the granule of each visit made by load (a reference the visit gives back): the point cache's, which reads a granule's chunks as they are asked for */
 typedef SiftF2GranuleBuf *(*SiftF2GranuleLoader) (Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g);
-extern void sift_f2_visit_granules_via(Relation rel, SiftF2Store *store, uint64 tid_lo, uint64 tid_hi, SiftF2GranuleLoader load, SiftF2GranuleVisit cb, void *arg);
+typedef struct SiftF2TidScan SiftF2TidScan;
+extern SiftF2TidScan *sift_f2_tid_scan_open(Relation rel, SiftF2Store *store, MemoryContext cx);
+extern void sift_f2_tid_scan_visit(const SiftF2TidScan *scan, uint64 tid_lo, uint64 tid_hi, SiftF2GranuleLoader load, SiftF2GranuleVisit cb, void *arg);
 
 /* The row at an address, each granule made by load (a reference in loc->gb); false when no part or slab holds it */
 extern bool sift_f2_locate_via(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, SiftF2Loc *loc);

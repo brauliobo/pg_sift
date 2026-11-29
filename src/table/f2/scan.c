@@ -224,7 +224,7 @@ sift_tbl_f2_parallelscan_reinitialize(Relation rel pg_attribute_unused(), Parall
 
 typedef struct SiftTblF2Page SiftTblF2Page;
 
-static void page_drop(SiftTblF2Page *pg);
+static void page_drop(SiftTblF2Page *pg, bool end);
 
 /* MEM[MEM-TBL-04]: struct SiftTblF2Scan (1816 B packed; per-scan ctx + rowcx) */
 typedef struct SiftTblF2Scan
@@ -458,7 +458,8 @@ scan_release(SiftTblF2Scan *s)
 	drop_granule(s);
 	drop_pin(s);
 	if (s->page != NULL)
-		page_drop(s->page);
+		page_drop(s->page, true);
+	s->page = NULL;
 }
 
 void
@@ -751,11 +752,13 @@ sift_tbl_f2_scan_analyze_next(TableScanDesc scan, TupleTableSlot *slot, double *
 
 /* ---- the rows of one virtual block: bitmap scans and TABLESAMPLE ---- */
 
-/* MEM[MEM-TBL-05]: struct SiftTblF2Page (5840 B lazy on bitmap/sample scan + patches ctx) */
+/* MEM[MEM-TBL-05]: struct SiftTblF2Page (5856 B lazy on bitmap/sample scan + scan and patches contexts) */
 struct SiftTblF2Page
 {
 	uint16		n;
 	uint16		pos;
+	MemoryContext owner;
+	SiftF2TidScan *scan;
 	MemoryContext cx;			/* holds a reference of each part map the rows of the page read their patches of column deltas from, as the snapshot sees them */
 	OffsetNumber off[SIFT_TBL_ROWS_PER_VBLOCK];
 	SiftF2GranuleBuf *gb[SIFT_TBL_ROWS_PER_VBLOCK];
@@ -773,12 +776,15 @@ typedef struct PageLoad
 } PageLoad;
 
 static void
-page_drop(SiftTblF2Page *pg)
+page_drop(SiftTblF2Page *pg, bool end)
 {
 	for (uint16 i = 0; i < pg->n; i++)
 		sift_f2_gbuf_unhold(pg->gb[i]);
 	pg->n = pg->pos = 0;
-	MemoryContextReset(pg->cx);
+	if (end)
+		MemoryContextDelete(pg->owner);
+	else
+		MemoryContextReset(pg->cx);
 }
 
 /* The first row of the granule whose address is at least addr: the addresses of a lazy granule ascend */
@@ -871,15 +877,19 @@ page_load(SiftTblF2Scan *s, BlockNumber vblock, const OffsetNumber *offsets, int
 
 	if (s->page == NULL)
 	{
-		s->page = MemoryContextAllocZero(s->cx, sizeof(SiftTblF2Page));
-		s->page->cx = AllocSetContextCreate(s->cx, "sift f2 page patches", ALLOCSET_SMALL_SIZES);
+		MemoryContext owner = sift_mem_allocset_create(s->cx, "sift f2 tid scan");
+		SiftTblF2Page *pg = MemoryContextAllocZero(owner, sizeof(*pg));
+
+		pg->owner = owner;
+		pg->scan  = sift_f2_tid_scan_open(s->base.rs_rd, s->store, owner);
+		pg->cx    = AllocSetContextCreate(owner, "sift f2 page patches", ALLOCSET_SMALL_SIZES);
+		s->page   = pg;
 	}
-	page_drop(s->page);
+	page_drop(s->page, false);
 	for (int i = 0; i < noffsets; i++)
 		pl.want[offsets[i]] = true;
 	sift_tbl_f2_predicate_point(s->base.rs_rd, (uint64) vblock << 16, s->base.rs_snapshot);
-	s->store = sift_f2_store_open(s->base.rs_rd);
-	sift_f2_visit_granules_via(s->base.rs_rd, s->store, (uint64) vblock << 16, ((uint64) vblock << 16) | 0xFFFF, sift_f2_gcache_get, page_cb, &pl);
+	sift_f2_tid_scan_visit(s->page->scan, (uint64) vblock << 16, ((uint64) vblock << 16) | 0xFFFF, sift_f2_gcache_get, page_cb, &pl);
 	page_sort(s->page);
 }
 

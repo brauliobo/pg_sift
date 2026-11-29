@@ -702,16 +702,45 @@ visit_granules(Relation rel, SiftF2Store *store, uint64 lo, uint64 hi, SiftF2Gra
 	return visit_view(rel, store, lo, hi, load, cb, arg, flush);
 }
 
-void
-sift_f2_visit_granules_via(Relation rel, SiftF2Store *store, uint64 lo, uint64 hi, SiftF2GranuleLoader load, SiftF2GranuleVisit cb, void *arg)
+struct SiftF2TidScan
 {
-	(void) visit_granules(rel, store, lo, hi, load, cb, arg, true);
+	Relation rel;
+	SiftF2Store *store;
+	const SiftPlanSnapshot *view;
+	const TidIndex *index;
+};
+
+SiftF2TidScan *
+sift_f2_tid_scan_open(Relation rel, SiftF2Store *store, MemoryContext cx)
+{
+	SiftF2TidScan *scan = MemoryContextAllocZero(cx, sizeof(*scan));
+
+	scan->rel = rel;
+	scan->store = store;
+	scan->view = sift_f2_view(rel, store, cx);
+	if (scan->view->slabs_in_memory)
+		scan->index = tid_index_of(rel, scan->view, cx);
+	return scan;
+}
+
+void
+sift_f2_tid_scan_visit(const SiftF2TidScan *scan, uint64 lo, uint64 hi, SiftF2GranuleLoader load, SiftF2GranuleVisit cb, void *arg)
+{
+	MemoryContext pins = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
+	VisitPart vp = {scan->rel, scan->store, scan->view, lo, hi, (lo >> 16) == (hi >> 16), load, cb, arg};
+
+	tid_visit_begin(pins);
+	tid_index_visit(scan->index != NULL ? scan->index : tid_index_of(scan->rel, scan->view, pins), lo, hi, visit_part, &vp);
+	MemoryContextDelete(pins);
 }
 
 void
 sift_f2_visit_granules(Relation rel, SiftF2Store *store, uint64 lo, uint64 hi, SiftF2GranuleVisit cb, void *arg)
 {
-	sift_f2_visit_granules_via(rel, store, lo, hi, sift_f2_gbuf_load, cb, arg);
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 tid scan");
+
+	sift_f2_tid_scan_visit(sift_f2_tid_scan_open(rel, store, cx), lo, hi, sift_f2_gbuf_load, cb, arg);
+	MemoryContextDelete(cx);
 }
 
 typedef struct LocateArg

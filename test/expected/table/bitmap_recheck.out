@@ -61,6 +61,34 @@ UNION ALL SELECT 'f1', count(*) FILTER (WHERE v < 0), count(*) FILTER (WHERE v <
  f1 |   42857 |     0 |     0
 (2 rows)
 
+SET sift.test_create_format1 = off;
+CREATE TABLE brc_slab (id bigint PRIMARY KEY, v int) USING sift_table;
+INSERT INTO brc_slab SELECT g, g FROM generate_series(1, 8192) g;
+INSERT INTO brc_slab SELECT g, g FROM generate_series(1000000, 1000127) g;
+SET maintenance_work_mem = '1MB';
+VACUUM (ANALYZE) brc_slab;
+SELECT pending_blocks = 0 AS vacuum_drained FROM sift.space('brc_slab');
+ vacuum_drained 
+----------------
+ t
+(1 row)
+
+SET enable_seqscan = off;
+SET enable_indexscan = off;
+SELECT count(*) = 128 AND sum(v) = 128008128 AS bitmap_reads_slab
+FROM brc_slab WHERE id >= 1000000 AND id < 100000000;
+ bitmap_reads_slab 
+-------------------
+ t
+(1 row)
+
+SELECT pending_blocks = 0 AS bitmap_leaves_no_pending FROM sift.space('brc_slab');
+ bitmap_leaves_no_pending 
+--------------------------
+ t
+(1 row)
+
+DROP TABLE brc_slab;
 DROP TABLE brc_h, brc_f2, brc_f1;
 DROP FUNCTION brc_lossy(text);
 DROP EXTENSION pg_sift;

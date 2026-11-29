@@ -132,6 +132,8 @@ SELECT ct_granules('SELECT id FROM ct2 WHERE memo @@> ''fast'' ORDER BY id DESC 
 FROM (SELECT sum(granules) AS g FROM sift.parts('ct2')) t;
 SELECT ct_check('SELECT id, seq FROM ct2 WHERE memo @@> ''thanks'' ORDER BY seq DESC LIMIT 10') AS ct2_desc,
 	   ct_check('SELECT id, ts FROM ct2 WHERE status = ''paid'' ORDER BY ts, id LIMIT 10') AS ct2_asc;
+UPDATE ct2 SET seq = 1000000 WHERE id = 1;
+SELECT ct_check('SELECT id, seq FROM ct2 ORDER BY seq DESC LIMIT 10') AS ct2_patched_winner;
 DROP FUNCTION ct_granules(text);
 DROP TABLE ct2;
 
