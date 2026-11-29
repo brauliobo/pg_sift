@@ -1033,6 +1033,8 @@ src/table/f2/lock/ovf.h	src/table/f2/f2_lock_ovf.h
 src/table/f2/lock/touched.c	src/table/f2/f2_lock_touched.c	
 src/table/f2/mvcc.c	src/table/f2/f2_mvcc.c	
 src/table/f2/ops.c	src/table/f2/f2_ops.c	
+src/table/am.c	src/table/f2/options.c	sift_tbl_
+src/table/am.c	src/table/v1/options.c	sift_tbl_
 src/table/f2/options.c	src/table/f2/f2_options.c	
 src/table/f2/paths.c	src/table/f2/f2_paths.c	
 src/table/f2/row/pack.c	src/table/f2/f2_row_pack.c	

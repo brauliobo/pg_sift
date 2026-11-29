@@ -21,10 +21,8 @@
 #include "miscadmin.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
-#include "utils/fmgroids.h"
 #include "utils/fmgrprotos.h"
 #include "utils/guc.h"
-#include "utils/inval.h"
 #include "utils/lsyscache.h"
 #include "utils/regproc.h"
 #include "utils/syscache.h"
@@ -34,6 +32,7 @@
 #include "col/v1/seg/seg.h"
 #include "core/inspect.h"
 #include "core/restrict.h"
+#include "table/options_int.h"
 #include "table/v1/table.h"
 #include "core/catname.h"
 
@@ -95,24 +94,6 @@ PG_FUNCTION_INFO_V1(sift_table_get_option);
 PG_FUNCTION_INFO_V1(sift_table_option_stored);
 PG_FUNCTION_INFO_V1(sift_table_reset_option);
 
-/*
- * The entry of the table in the cache of every backend is replaced at commit: its pg_class row is invalidated, which the relcache entry of Format 1 and the store of
- * Format 2.0 both follow (a table that is being dropped has none to replace)
- */
-static void
-opt_invalidate(Oid relid)
-{
-	Relation	classrel = table_open(RelationRelationId, AccessShareLock);
-	HeapTuple	tup = SearchSysCache1(RELOID, ObjectIdGetDatum(relid));
-
-	if (HeapTupleIsValid(tup))
-	{
-		CacheInvalidateHeapTuple(classrel, tup, NULL);
-		ReleaseSysCache(tup);
-	}
-	table_close(classrel, AccessShareLock);
-}
-
 /* ---- the key: the OID of a table, written as its name ---- */
 
 /* The table of a name as pg_dump writes it (qualified); 0 when there is none, so that a restore without the table skips its rows. A number is a name here, never an OID */
@@ -150,13 +131,13 @@ sift_table_option_values_trg(PG_FUNCTION_ARGS)
 	{
 		rel = DatumGetObjectId(heap_getattr(td->tg_trigtuple, 1, td->tg_relation->rd_att, &isnull));
 		if (OidIsValid(rel))
-			opt_invalidate(rel);
+			sift_tbl_opt_invalidate(rel);
 		ret = td->tg_newtuple;
 	}
 	rel = DatumGetObjectId(heap_getattr(ret, 1, td->tg_relation->rd_att, &isnull));
 	if (!OidIsValid(rel))
 		return PointerGetDatum(NULL);
-	opt_invalidate(rel);
+	sift_tbl_opt_invalidate(rel);
 	return PointerGetDatum(ret);
 }
 
@@ -205,27 +186,6 @@ sift_table_option_names(PG_FUNCTION_ARGS)
 
 /* ---- the config table ---- */
 
-static Oid
-config_relid(void)
-{
-	Oid			nsp = get_namespace_oid("sift", true);
-
-	return OidIsValid(nsp) ? get_relname_relid("table_option_values", nsp) : InvalidOid;
-}
-
-/* The only index of the config table: the unique one on (rel, name), with the operator class of oid */
-static Oid
-config_index(Relation cfg)
-{
-	List	   *l = RelationGetIndexList(cfg);
-	Oid			idx = l != NIL ? linitial_oid(l) : InvalidOid;
-
-	list_free(l);
-	SIFT_INVARIANT(OidIsValid(idx), "sift.table_option_values has no index");
-	return idx;
-}
-
-/* Reads the stored text of an option back into the value of its kind; false for a text that no longer parses (a row from another version) */
 static bool
 opt_parse(int id, const char *text, int *val)
 {
@@ -248,43 +208,29 @@ opt_parse(int id, const char *text, int *val)
 	return false;
 }
 
+static void
+load_option(const char *name, const char *value, void *arg)
+{
+	SiftTblRel *st = arg;
+	SiftTblOpts *o = st->opts;
+	int			id = opt_find(name);
+	int			v;
+
+	if (id >= 0 && opt_parse(id, value, &v))
+	{
+		o->set |= (uint32) 1 << id;
+		o->val[id] = v;
+		o->text[id] = MemoryContextStrdup(st->cxt, value);
+	}
+	else
+		ereport(LOG, (errmsg("ignoring the option \"%s\" = \"%s\" of table %s in sift.table_option_values", name, value, sift_rel_label(st->relid))));
+}
+
 void
 sift_tbl_opts_load(SiftTblRel *st)
 {
-	SiftTblOpts *o = MemoryContextAllocZero(st->cxt, sizeof(SiftTblOpts));
-	Oid			cfgid = config_relid();
-
-	st->opts = o;
-	if (!OidIsValid(cfgid))
-		return;
-	{
-		Relation	cfg = table_open(cfgid, AccessShareLock);
-		ScanKeyData key;
-		SysScanDesc scan;
-		HeapTuple	tup;
-
-		ScanKeyInit(&key, 1, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(st->relid));
-		scan = systable_beginscan(cfg, config_index(cfg), true, NULL, 1, &key);
-		while (HeapTupleIsValid(tup = systable_getnext(scan)))
-		{
-			bool		isnull;
-			char	   *name = TextDatumGetCString(heap_getattr(tup, 2, RelationGetDescr(cfg), &isnull));
-			char	   *txt = TextDatumGetCString(heap_getattr(tup, 3, RelationGetDescr(cfg), &isnull));
-			int			id = opt_find(name);
-			int			v;
-
-			if (id >= 0 && opt_parse(id, txt, &v))
-			{
-				o->set |= (uint32) 1 << id;
-				o->val[id] = v;
-				o->text[id] = MemoryContextStrdup(st->cxt, txt);
-			}
-			else
-				ereport(LOG, (errmsg("ignoring the option \"%s\" = \"%s\" of table %s in sift.table_option_values", name, txt, sift_rel_label(st->relid))));
-		}
-		systable_endscan(scan);
-		table_close(cfg, AccessShareLock);
-	}
+	st->opts = MemoryContextAllocZero(st->cxt, sizeof(SiftTblOpts));
+	sift_tbl_read_rows(st->relid, false, load_option, st);
 }
 
 bool
@@ -439,7 +385,7 @@ opt_require_known(Relation rel, const char *name)
 static Relation
 config_open(void)
 {
-	Oid			cfgid = config_relid();
+	Oid			cfgid = sift_tbl_config_relid();
 
 	if (!OidIsValid(cfgid))
 		ereport(ERROR, (errcode(ERRCODE_UNDEFINED_TABLE), errmsg("sift.table_option_values does not exist"),
@@ -451,13 +397,11 @@ config_open(void)
 static bool
 config_delete(Relation cfg, Oid relid, const char *name)
 {
-	ScanKeyData key;
 	SysScanDesc scan;
 	HeapTuple	tup;
 	bool		found = false;
 
-	ScanKeyInit(&key, 1, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(relid));
-	scan = systable_beginscan(cfg, config_index(cfg), true, NULL, 1, &key);
+	scan = sift_tbl_config_scan(cfg, relid, false);
 	while (HeapTupleIsValid(tup = systable_getnext(scan)))
 	{
 		bool		isnull;
@@ -475,7 +419,7 @@ config_delete(Relation cfg, Oid relid, const char *name)
 static void
 opt_changed(Oid relid)
 {
-	opt_invalidate(relid);
+	sift_tbl_opt_invalidate(relid);
 	CommandCounterIncrement();
 }
 
@@ -558,9 +502,8 @@ sift_table_reset_option(PG_FUNCTION_ARGS)
 static char *
 config_get(Oid relid, const char *name)
 {
-	Oid			cfgid = config_relid();
+	Oid			cfgid = sift_tbl_config_relid();
 	Relation	cfg;
-	ScanKeyData key;
 	SysScanDesc scan;
 	HeapTuple	tup;
 	char	   *value = NULL;
@@ -568,8 +511,7 @@ config_get(Oid relid, const char *name)
 	if (!OidIsValid(cfgid))
 		return NULL;
 	cfg = table_open(cfgid, AccessShareLock);
-	ScanKeyInit(&key, 1, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(relid));
-	scan = systable_beginscan(cfg, config_index(cfg), true, NULL, 1, &key);
+	scan = sift_tbl_config_scan(cfg, relid, false);
 	while (value == NULL && HeapTupleIsValid(tup = systable_getnext(scan)))
 	{
 		bool		isnull;

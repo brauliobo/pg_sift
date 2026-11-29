@@ -45,19 +45,10 @@ static relopt_kind col_relopt_kind;
 void
 sift_col_validate_compression(const char *value)
 {
-	char	   *list = pstrdup(value),
-			   *save = NULL;
+	const char *err = sift_cc_policy_validate_list(value, NIL);
 
-	for (char *e = strtok_r(list, ";", &save); e; e = strtok_r(NULL, ";", &save))
-	{
-		SiftCcPolicy p;
-		const char *eq = strchr(e, '='),
-				   *err = sift_cc_policy_parse(eq ? eq + 1 : e, &p);
-
-		if (err)
-			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid compression option \"%s\": %s", value, err)));
-	}
-	pfree(list);
+	if (err)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid compression option \"%s\": %s", value, err)));
 }
 
 /* 'a, b': the names of the text, varchar and uuid columns a tuple scan returns; r NULL: just the syntax. Empty or 'off': none */
@@ -244,7 +235,7 @@ key_order_syntax(const char *value)
 
 	if (value[0] == '\0' || strcmp(value, "off") == 0 || strcmp(value, "auto") == 0)
 		return NULL;
-	return sift_key_order_parse(strncmp(value, "auto:", 5) == 0 ? value + 5 : value, items, &n);
+	return sift_key_order_parse(strncmp(value, "auto:", 5) == 0 ? value + 5 : value, items, &n, false);
 }
 
 SYNTAX_VALIDATOR(key_order, key_order_syntax(value))
@@ -746,7 +737,7 @@ key_order_expand(SiftColOptions **op)
 
 	if (strcmp(spec, "off") == 0 || strcmp(spec, "auto") == 0)
 		return;
-	if (sift_key_order_parse(autochosen ? spec + 5 : spec, items, &n) != NULL)
+	if (sift_key_order_parse(autochosen ? spec + 5 : spec, items, &n, false) != NULL)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid value for key_order: \"%s\"", spec)));
 	for (int i = 0; i < n; i++)
 		need += strlen(items[i].name) + 1;

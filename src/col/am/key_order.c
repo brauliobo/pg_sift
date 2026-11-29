@@ -34,7 +34,7 @@ last_word(const char *start, const char *end, const char **w, size_t *n, const c
 
 /* One item, [start, end) of the text: the modifiers off its end, then the name */
 static bool
-item_parse(const char *start, const char *end, SiftKeyOrderItem *it)
+item_parse(const char *start, const char *end, SiftKeyOrderItem *it, bool table)
 {
 	const char *w,
 			   *before,
@@ -63,14 +63,14 @@ item_parse(const char *start, const char *end, SiftKeyOrderItem *it)
 	text = pnstrdup(start, end - start);
 	p = text;
 	it->name = sift_ident_take(&p, "");
-	it->flags = (desc ? SIFT_KEY_DESC : 0) | ((nulls_said ? nulls_first : desc) ? SIFT_KEY_NULLS_FIRST : 0);
+	it->flags = (desc ? SIFT_KEY_DESC : 0) | ((nulls_said ? nulls_first : desc && !table) ? SIFT_KEY_NULLS_FIRST : 0);
 	whole = it->name[0] != '\0' && *p == '\0';
 	pfree(text);
 	return whole;
 }
 
 const char *
-sift_key_order_parse(const char *text, SiftKeyOrderItem *items, int *n)
+sift_key_order_parse(const char *text, SiftKeyOrderItem *items, int *n, bool table)
 {
 	const char *p = text;
 
@@ -82,10 +82,13 @@ sift_key_order_parse(const char *text, SiftKeyOrderItem *items, int *n)
 
 		for (; *p != '\0' && (quoted || *p != ','); p++)
 			quoted ^= *p == '"';
+		if (*n == SIFT_KEY_ORDER_MAX && table)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("key_order names more than %d columns", SIFT_KEY_ORDER_MAX),
+							errhint("Name at most %d columns in key_order.", SIFT_KEY_ORDER_MAX)));
 		if (*n == SIFT_KEY_ORDER_MAX)
 			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("key_order lists more than %d columns", SIFT_KEY_ORDER_MAX),
 							errdetail("SIFT_KEY_ORDER_MAX is %d.", SIFT_KEY_ORDER_MAX)));
-		if (!item_parse(start, p, &items[*n]))
+		if (!item_parse(start, p, &items[*n], table))
 			return SYNTAX;
 		(*n)++;
 		if (*p == '\0')

@@ -97,6 +97,56 @@ sift_cc_policy_parse(const char *spec, SiftCcPolicy *p)
 	return err;
 }
 
+static const char *
+policy_list_item(const char *item, bool legacy_sep)
+{
+	const char *eq = strchr(item, '=');
+	const char *err;
+	SiftCcPolicy policy;
+
+	if (eq != NULL)
+		return sift_cc_policy_parse(eq + 1, &policy);
+	err = sift_cc_policy_parse(item, &policy);
+	if (legacy_sep && err)
+	{
+		const char *colon = strchr(item, ':');
+
+		if (colon != NULL && colon > item)
+			return sift_cc_policy_parse(colon + 1, &policy);
+	}
+	return err;
+}
+
+const char *
+sift_cc_policy_validate_list(const char *spec, const List *legacy_items)
+{
+	const char *err = NULL;
+
+	if (spec != NULL)
+	{
+		char	   *copy = pstrdup(spec),
+				   *save = NULL;
+
+		for (char *item = strtok_r(copy, ";", &save); item && !err; item = strtok_r(NULL, ";", &save))
+			err = policy_list_item(item, false);
+		pfree(copy);
+	}
+	else
+	{
+		ListCell   *lc;
+
+		foreach(lc, legacy_items)
+		{
+			const char *item = lfirst(lc);
+
+			err = *item == '=' ? "empty compression column" : policy_list_item(item, true);
+			if (err)
+				break;
+		}
+	}
+	return err;
+}
+
 const char *
 sift_cc_policy_for_column(const char *spec, const char *colname, SiftCcPolicy *p)
 {

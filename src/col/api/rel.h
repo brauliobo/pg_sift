@@ -247,8 +247,8 @@ typedef struct SiftKeyOrderItem
 	uint8		flags;
 } SiftKeyOrderItem;
 
-/* The columns of the text (after any 'auto:') into items (room for SIFT_KEY_ORDER_MAX), their number in *n; NULL, or what the text lacks to be a list of them. More than SIFT_KEY_ORDER_MAX is an error */
-extern const char *sift_key_order_parse(const char *text, SiftKeyOrderItem *items, int *n);
+/* Parses into items (room for SIFT_KEY_ORDER_MAX) and *n. Table keys default to NULLS LAST for either direction. Returns a syntax error or NULL. */
+extern const char *sift_key_order_parse(const char *text, SiftKeyOrderItem *items, int *n, bool table);
 extern void sift_col_validate_count_columns(const char *value);
 extern void sift_col_validate_return_columns(const char *value);
 /* Whether attribute a (leaves of it, a shredded jsonb or not) is a text, varchar or uuid column a tuple scan can return */

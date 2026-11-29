@@ -6,12 +6,17 @@
 
 #include "access/heapam.h"
 #include "access/table.h"
+#include "catalog/namespace.h"
 #include "catalog/pg_class.h"
 #include "commands/defrem.h"
 #include "commands/trigger.h"
 #include "fmgr.h"
 #include "storage/lmgr.h"
 #include "utils/acl.h"
+#include "utils/builtins.h"
+#include "utils/fmgroids.h"
+#include "utils/inval.h"
+#include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/syscache.h"
 
@@ -22,6 +27,7 @@
 #include "core/ops.h"
 #include "core/sql/sql.h"
 #include "table/dispatch.h"
+#include "table/options_int.h"
 
 PG_FUNCTION_INFO_V1(sift_table_handler);
 
@@ -49,6 +55,69 @@ sift_tbl_ops(Relation rel)
 	if (rel->rd_amcache != NULL)
 		return ((SiftTblRelHeader *) rel->rd_amcache)->ops;
 	return sift_tbl_ops_of_major(sift_meta_resolve_major(rel));
+}
+
+Oid
+sift_tbl_config_relid(void)
+{
+	Oid			nsp = get_namespace_oid("sift", true);
+
+	return OidIsValid(nsp) ? get_relname_relid("table_option_values", nsp) : InvalidOid;
+}
+
+SysScanDesc
+sift_tbl_config_scan(Relation cfg, Oid relid, bool missing_index_ok)
+{
+	List	   *indexes = RelationGetIndexList(cfg);
+	Oid			idx = indexes != NIL ? linitial_oid(indexes) : InvalidOid;
+	ScanKeyData key;
+
+	list_free(indexes);
+	SIFT_INVARIANT(missing_index_ok || OidIsValid(idx), "sift.table_option_values has no index");
+	ScanKeyInit(&key, 1, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(relid));
+	return systable_beginscan(cfg, idx, OidIsValid(idx), NULL, 1, &key);
+}
+
+void
+sift_tbl_read_rows(Oid relid, bool missing_index_ok, SiftTblOptionVisit visit, void *arg)
+{
+	Oid			cfgid = sift_tbl_config_relid();
+	Relation	cfg;
+	SysScanDesc scan;
+	HeapTuple	tup;
+
+	if (!OidIsValid(cfgid))
+		return;
+	cfg = table_open(cfgid, AccessShareLock);
+	scan = sift_tbl_config_scan(cfg, relid, missing_index_ok);
+	while (HeapTupleIsValid(tup = systable_getnext(scan)))
+	{
+		bool		isnull;
+		char	   *name = TextDatumGetCString(heap_getattr(tup, 2, RelationGetDescr(cfg), &isnull));
+		char	   *value = TextDatumGetCString(heap_getattr(tup, 3, RelationGetDescr(cfg), &isnull));
+
+		visit(name, value, arg);
+	}
+	systable_endscan(scan);
+	table_close(cfg, AccessShareLock);
+}
+
+/*
+ * The entry of the table in the cache of every backend is replaced at commit: its pg_class row is invalidated, which the relcache entry of Format 1 and the store of
+ * Format 2.0 both follow (a table that is being dropped has none to replace)
+ */
+void
+sift_tbl_opt_invalidate(Oid relid)
+{
+	Relation	classrel = table_open(RelationRelationId, AccessShareLock);
+	HeapTuple	tup = SearchSysCache1(RELOID, ObjectIdGetDatum(relid));
+
+	if (HeapTupleIsValid(tup))
+	{
+		CacheInvalidateHeapTuple(classrel, tup, NULL);
+		ReleaseSysCache(tup);
+	}
+	table_close(classrel, AccessShareLock);
 }
 
 PG_FUNCTION_INFO_V1(sift_table_paths_trg);
