@@ -74,14 +74,13 @@ if [[ -d /proc/self ]]; then   # the memory of a process is read from /proc: not
 	app_pids() { sql gate "SELECT pid FROM pg_stat_activity WHERE application_name IN ('leaker', 'idler') ORDER BY application_name"; }
 	wait_for "[[ \$(app_pids | wc -l) == 2 ]]" 10
 	leaker_pid=$(sql gate "SELECT pid FROM pg_stat_activity WHERE application_name = 'leaker'")
-	# the check fits a line over the samples after the first third, whose clock is whole seconds: the watch ends when the leaker has grown 48 MB (six times the threshold) over at least
-	# four of them, with the samples the check reads
+	# The watch ends after at least four seconds and 48 MB of growth in the samples the check reads.
 	leaker_ready() { awk -v p="$leaker_pid" '$2 == p { n++; if (!t0) t0 = $1; t1 = $1; if (!lo || $3 < lo) lo = $3; if ($3 > hi) hi = $3 } END { exit !(n >= 12 && t1 - t0 >= 4 && (hi - lo) / 1024 >= 48) }' "$D/memory.tsv"; }
 	leak_watch_start "$D/memory.tsv" app_pids 0.05
 	wait_for leaker_ready 60
 	LEAK_QUARANTINE_MB=0 leak_watch_stop "$D/memory.tsv" >"$D/growth.out"
 	kill "$leaker" "$idler" 2>/dev/null
-	check "the growth check fails the backend that leaks, not the idle one" bash -c \
+	out=$(<"$D/growth.out") check "the growth check fails the backend that leaks, not the idle one" bash -c \
 		'[[ $(grep -c GROWING "$1") == 1 ]] && [[ $(grep -c " ok$" "$1") == 1 ]]' _ "$D/growth.out"
 else
 	skip 1 "no /proc: the growth check of the long-lived processes is Linux only"
