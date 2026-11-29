@@ -5,15 +5,54 @@
 
 #include "access/generic_xlog.h"
 #include "access/transam.h"
+#include "access/xlog.h"
 #include "storage/bufmgr.h"
 #include "storage/lmgr.h"
 #include "utils/rel.h"
 
-#include "core/v1_col/tomb/tomb.h"
+#include "core/v1_col/tomb/int.h"
 #include "core/damage.h"
 
 #define corrupt(rel, ...) \
 	SIFT_DAMAGE_DATA(rel, errmsg("relation \"%s\" has a corrupted tombstone log", RelationGetRelationName(rel)), errdetail(__VA_ARGS__))
+
+/* The directory and snapshot protect the header. A table reader on the primary needs only its atomic append count. */
+bool
+tomb_table_count(Relation rel, const SiftSegEntry *e, const SiftTombLog *t, uint64 *n)
+{
+#ifdef PG_HAVE_8BYTE_SINGLE_COPY_ATOMICITY
+	Buffer		buf;
+
+	StaticAssertDecl((SIFT_PAGE_DATA_OFFSET + MAXALIGN(sizeof(SiftWbufHeaderData)) + offsetof(SiftTombHdr, nentries)) % 8 == 0,
+					 "the tombstone append count must be aligned");
+	if (e->kind != SIFT_SEG_WBUF_OPEN || e->header_blk != t->hdr || !BlockNumberIsValid(t->last) || RecoveryInProgress())
+		return false;
+	buf = ReadBuffer(rel, e->header_blk);
+	pg_read_barrier();
+	sift_store_check_page(rel, buf, SIFT_PT_WBUFHEADER, e->gen);
+	*n = __atomic_load_n(&SIFT_TOMB_HDR(BufferGetPage(buf))->nentries, __ATOMIC_ACQUIRE);
+	ReleaseBuffer(buf);
+	return true;
+#else
+	return false;
+#endif
+}
+
+void
+tomb_read_page(Relation rel, uint64 gen, BlockNumber blk, uint32 from, SiftTombPageRead *read)
+{
+	Buffer		buf = sift_lane_read_locked(rel, blk, BUFFER_LOCK_SHARE);
+	Page		page = BufferGetPage(buf);
+	const SiftTombPage *tp = SIFT_TOMB_PAGE(page);
+
+	sift_store_check_page(rel, buf, SIFT_PT_WBUFDATA, gen);
+	read->nent = tp->nent;
+	read->next = tp->next;
+	if (read->nent > SIFT_TOMB_CAP || from > read->nent)
+		corrupt(rel, "Tombstone page %u lists %u entries, %u fit.", blk, read->nent, (uint32) SIFT_TOMB_CAP);
+	memcpy(read->entries, SIFT_TOMB_ENTS(page) + from, (read->nent - from) * sizeof(SiftTomb));
+	UnlockReleaseBuffer(buf);
+}
 
 /* The completeness the record says is the same; VACUUM freezing the transaction that made the log complete says nothing new */
 static bool

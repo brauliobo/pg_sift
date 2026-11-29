@@ -8,6 +8,15 @@
 
 extern void tomb_reset(SiftTombLog *t, const SiftSegEntry *e);
 extern void tomb_flatten(SiftTombLog *t);
+typedef struct SiftTombPageRead
+{
+	BlockNumber next;
+	uint32		nent;
+	SiftTomb	entries[SIFT_TOMB_CAP];
+} SiftTombPageRead;
+
+extern void tomb_read_page(Relation rel, uint64 gen, BlockNumber blk, uint32 from, SiftTombPageRead *read);
+extern bool tomb_table_count(Relation rel, const SiftSegEntry *e, const SiftTombLog *t, uint64 *n);
 /* The run of entries for key in the sorted array a: its first element and length */
 extern const SiftTomb *tomb_find_run(const SiftTomb *a, uint32 na, uint64 key, uint32 *n);
 

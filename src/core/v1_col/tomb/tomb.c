@@ -3,11 +3,9 @@
  */
 #include "postgres.h"
 
-#include "access/generic_xlog.h"
 #include "access/transam.h"
 #include "access/xact.h"
 #include "storage/bufmgr.h"
-#include "storage/lmgr.h"
 #include "storage/lwlock.h"
 #include "storage/procarray.h"
 #include "utils/hsearch.h"
@@ -367,7 +365,6 @@ tomb_held(const SiftTombLog *t, const SiftTomb *ent)
 	return false;
 }
 
-
 bool
 sift_tomb_over(uint64 entries)
 {
@@ -380,10 +377,7 @@ sift_tomb_pressure(uint64 entries)
 	return entries >= SIFT_TOMB_PRESSURE_ENTRIES;
 }
 
-/*
- * The generation of the log that dir names and what its header page says (the completeness and key journal records): the entries are not read. n: the entries appended so far,
- * blk: the page the next read of the entries starts from. NULL when the relation has no log.
- */
+/* Reads the append count and the next data block, refreshing index metadata and following generation changes. */
 static const SiftSegEntry *
 tomb_sync_header(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir, uint64 *n, BlockNumber *blk)
 {
@@ -401,6 +395,11 @@ tomb_sync_header(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir, uint6
 			tomb_reset(t, e);
 		else
 			tomb_follow(t, e);
+	}
+	else if (tomb_table_count(rel, e, t, n))
+	{
+		*blk = t->last;
+		return e;
 	}
 	buf = sift_lane_read_locked(rel, e->header_blk, BUFFER_LOCK_SHARE);
 	sift_store_check_page(rel, buf, SIFT_PT_WBUFHEADER, e->gen);
@@ -426,7 +425,7 @@ static void
 tomb_sync(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir, bool maintenance)
 {
 	const SiftSegEntry *e;
-	Buffer		buf;
+	SiftTombPageRead read;
 	SiftTomb   *batch = NULL;
 	uint32		nbatch = 0, capbatch = 0, lastcnt;
 	uint64		n, synced;
@@ -443,7 +442,6 @@ tomb_sync(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir, bool mainten
 		tomb_spill(t);
 	if (n == t->synced)
 		return;
-	/* the header says how many entries are new: the batch holds them, or a chunk of them that the memory of the log allows (appenders may add more while it is read) */
 	/* MEM[MEM-CORE-07]: transient v1 tomb sync batch ctx (ALLOCSET_SMALL_SIZES) */
 	bcx = AllocSetContextCreate(CurrentMemoryContext, "sift tomb sync batch", ALLOCSET_SMALL_SIZES);
 	SiftMemTracker mt_tomb_sync_batch;
@@ -458,34 +456,28 @@ tomb_sync(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir, bool mainten
 	lastcnt = t->lastcnt;
 	while (BlockNumberIsValid(blk))
 	{
-		const SiftTombPage *tp;
 		uint32		from = blk == last ? lastcnt : 0;
 
-		buf = sift_lane_read_locked(rel, blk, BUFFER_LOCK_SHARE);
-		sift_store_check_page(rel, buf, SIFT_PT_WBUFDATA, e->gen);
-		tp = SIFT_TOMB_PAGE(BufferGetPage(buf));
-		if (tp->nent > SIFT_TOMB_CAP || from > tp->nent)
-			corrupt(rel, "Tombstone page %u lists %u entries, %u fit.", blk, tp->nent, (uint32) SIFT_TOMB_CAP);
+		tomb_read_page(rel, e->gen, blk, from, &read);
 		/* appenders add pages meanwhile, so the chain is not bounded by the header's count: a chain longer than the file loops */
 		if (++visited > 4096 && visited > RelationGetNumberOfBlocks(rel))
 			corrupt(rel, "The tombstone pages form a loop.");
-		if (nbatch + (tp->nent - from) > capbatch)
+		if (nbatch + (read.nent - from) > capbatch)
 		{
-			capbatch = Max(64, Max(capbatch * 2, nbatch + tp->nent));
+			capbatch = Max(64, Max(capbatch * 2, nbatch + read.nent));
 			SIFT_REGROW_HUGE_IN(bcx, batch, capbatch * sizeof(SiftTomb));
 		}
-		for (uint32 i = from; i < tp->nent; i++)
+		for (uint32 i = from; i < read.nent; i++)
 		{
-			SiftTomb ent = SIFT_TOMB_ENTS(BufferGetPage(buf))[i];
+			SiftTomb ent = read.entries[i - from];
 
 			ent.seq = t->seqbase + synced++;
 			if (!t->followed || !tomb_held(t, &ent))
 				batch[nbatch++] = ent;
 		}
 		last = blk;
-		lastcnt = tp->nent;
-		blk = tp->next;
-		UnlockReleaseBuffer(buf);
+		lastcnt = read.nent;
+		blk = read.next;
 		if (nbatch >= chunk)
 		{
 			sift_mem_assert_within(&mt_tomb_sync_batch);
@@ -504,6 +496,8 @@ tomb_sync(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir, bool mainten
 	t->synced = synced;
 	t->last = last;
 	t->lastcnt = lastcnt;
+	if (e->kind == SIFT_SEG_WBUF_OPEN && t->append_gen == e->gen)
+		t->append_tail = last;
 	MemoryContextDelete(bcx);
 }
 
