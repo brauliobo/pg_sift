@@ -52,9 +52,9 @@ DEADLOCKS = 'SELECT coalesce(sum(deadlocks), 0) FROM pg_stat_database'
 
 
 def unexpected(errs: list, allow: tuple, cascade: bool = False):
-    """the first error of ERRS (the errors of one batch) that ALLOW does not expect; a 25P02 after an expected error is its cascade, also in the batch after one that ended
+    """the first error of ERRS (the errors of one batch) that ALLOW does not expect by SQLSTATE or exact (SQLSTATE, message); a 25P02 after an expected error is its cascade, also in the batch after one that ended
     on an expected error (CASCADE: a cancel of its COMMIT leaves the transaction aborted)"""
-    ok = lambda e: e[0] in allow or (e[0] in LOST and set(LOST) & set(allow))
+    ok = lambda e: e in allow or e[0] in allow or (e[0] in LOST and set(LOST) & set(allow))
     cascade = cascade or ok(errs[0])
     return next((e for e in errs if not ok(e) and not (cascade and e[0] == '25P02')), None)
 
@@ -146,8 +146,7 @@ def errors(out: list) -> list:
 
 
 class Worker(Psql):
-    """a session under load: do() times a statement, counts its errors (the SQLSTATEs in allow are expected) and keeps the unexpected ones in bad, across the phases of
-    the case"""
+    """a session under load: do() times a statement, counts expected errors (see unexpected()) and keeps the unexpected ones in bad, across the phases of the case"""
 
     def __init__(self, init: str, app: str, db: str = 'postgres', seed: int = 0, conn: dict | None = None):
         self.seed, self.lat, self.ok, self.expected, self.bad, self.ledger, self.last = seed, [], 0, 0, [], 0, None
