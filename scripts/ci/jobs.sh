@@ -5,6 +5,7 @@
 # job ID SUITE CLUSTER CMD...: queued in the order of the calls, so the longest come first (a job queued twice keeps its first
 # place). CLUSTER=1 uses the cluster of the lane (the job names its own databases); the others get a directory of their own and
 # the port block of the lane.
+# J_AFTER jobs run outside the pool on the last shard, or on the specified K/N shard when the run has N shards.
 declare -A J_SUITE J_CLUSTER J_CMD J_AFTER
 J_ID=() SUITES=()
 # skipped ID: the run never queues the job (SKIP_RE of config.sh). A Format 1.0 run queues no job that builds an older release either: those test the upgrade from released formats, which the Format 2.0 run covers
@@ -31,7 +32,7 @@ queue() {
 # workers of the lanes load, and the lanes would test the wrong flavor or fail to load it: it runs after the pool (--selftest checks the plan)
 flavor_job() {
 	job "$1" "$2" 0 "${@:3}"
-	(( PG_MAJOR >= 18 )) || [[ ! -v J_SUITE[$1] ]] || J_AFTER[$1]=1
+	(( PG_MAJOR >= 18 )) || [[ ! -v J_SUITE[$1] ]] || J_AFTER[$1]=last
 }
 named() { local n; for n in "$@"; do echo "$n"; done; }
 # rest DIR SUFFIX NAME...: the files test/DIR/**/*SUFFIX that are not named, so that a new test is queued without editing the lists

@@ -146,7 +146,7 @@ if [[ $MODE == --selftest ]]; then
 		(( n == 8 )) || { echo "FAIL: ASSERT_SKIP selects $n regression tests, want the 8 it names"; bad=1; }
 	fi
 	if st_on shards-quick; then
-		# the quick tier of every flavour (PostgreSQL 17, 18, 19, arm64) is cut by weight: every job once, the shards within 15% of each other (the jobs after the pool counted in the last, times the lanes they idle), and each
+		# the quick tier of every flavour (PostgreSQL 17, 18, 19, arm64) is cut by weight: every job once, the shards within 15% of each other (the jobs after the pool counted on their shard, times the lanes they idle), and each
 		# shard queues its jobs heaviest first
 		for fl in 17 18 19 arm; do
 		for ns in 3 4; do
@@ -206,8 +206,12 @@ if [[ $MODE == --selftest ]]; then
 	if st_on shards-quick; then
 		# the weights of scripts/ci-times.py are the median of the runs, not the newest (one hosted run is noisy)
 		out=$(python3 -I "$REPO/scripts/ci-times.py" --selftest 2>&1) || { echo "FAIL: scripts/ci-times.py --selftest: $out"; bad=1; }
-		# the plans of the shards made all at once (SIFT_CI_SHARD=all/N) are those of a run for the shard alone, for a shard of the pool and the last one (it runs the jobs after the pool)
-		for k in 1/3 3/3; do
+		out=$(env SIFT_FORMAT=2 SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_CI_SHARD=3/4 "$0" --plan quick)
+		[[ $(awk '$1 == "tap-shell-agg/viability_gate" { print $3 }' <<<"$out") == after ]] || {
+			echo "FAIL: the viability gate must run after the pool on shard 3/4"; bad=1
+		}
+		# The combined and individual plans agree for a pool-only shard and shards with jobs after the pool.
+		for k in 1/3 3/3 3/4; do
 			m=quick
 			plan_of $m 18 $k
 			[[ $PLAN_OUT == "$(env SIFT_CI_SHARD=$k SIFT_CI_PG_MAJOR=18 FLAVOUR=18 "$0" --plan $m)" ]] || { echo "FAIL: the $m plan of shard $k made with all the shards differs from the plan of that shard alone"; bad=1; }
