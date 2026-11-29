@@ -5,6 +5,7 @@
 #define SIFT_RUNS_INT_H
 
 #include "core/host.h"
+#include "core/varint.h"
 
 #include "bm25/runs.h"
 
@@ -73,13 +74,9 @@ io_put(RunIO *io, const void *p, int n)
 static inline void
 io_varint(RunIO *io, uint64 x)
 {
-	uint8		v[10];
-	int			n = 0;
-
-	for (; x >= 0x80; x >>= 7)
-		v[n++] = (uint8) (x | 0x80);
-	v[n++] = (uint8) x;
-	io_put(io, v, n);
+	if (io->len > IO_BUF - 10)
+		io_flush(io);
+	io->len = sift_put_varint(io->buf + io->len, x) - io->buf;
 }
 
 /* The offset of the next byte of a run being written */
