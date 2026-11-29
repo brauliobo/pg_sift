@@ -610,7 +610,7 @@ spec_keys(const SiftV6Spec *spec)
 	return keys;
 }
 
-/* what a scan pays once before its rows: the open of the source and of each part it reads (agg/cost/model.h) */
+/* The source opens its first part as part of a streaming scan. Scan keys and lookups prepare the parts before scanning rows. */
 static double
 open_cost(double parts)
 {
@@ -880,7 +880,7 @@ sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, co
 		arrays_intern_ops(root, rel, ix, bms_union(filter, measure), true) * cpu_operator_cost;
 	price.selectivity = Min(b.surv / (price.in.g_eff * SIFT_GRANULE_ROWS), 1.0);
 	price.in.qual_row += derive_row * price.selectivity + pg_qual_rows_cost(root, rel, ix, spec->vqual, price.selectivity);
-	price.open = open_cost(scan_parts(&b) - (rel->baserestrictinfo == NIL && spec->ext == NULL));	/* the first unit of an unrestricted scan is included in the source open */
+	price.open = open_cost(scan_parts(&b) - (rel->baserestrictinfo == NIL && spec->indexqual == NIL && spec->jsonqual == NIL && spec->ext == NULL));
 	price.granule_rows = b.table_rows / b.granules;
 	return price;
 }
@@ -917,7 +917,7 @@ sift_v6_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, A
 	price_addresses(&b, ix);
 	in = scan_inputs(&b);
 	in.qual_row = in_lists_cost(b.view, ix, false, rel->baserestrictinfo) + arrays_intern_ops(root, rel, ix, bms_union(filter, measure), false) * cpu_operator_cost;
-	*open = open_cost(scan_parts(&b));
+	*open = open_cost(scan_parts(&b) - 1.0);
 	sift_agg_choose_workers(&in, Min(b.surv / (in.g_eff * SIFT_GRANULE_ROWS), 1.0), false, false, *open, 0, &startup, total);
 }
 
