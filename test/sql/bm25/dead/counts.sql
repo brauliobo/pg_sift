@@ -6,7 +6,8 @@ CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SELECT sift.version() IS NOT NULL AS library_loaded;
 
-CREATE TABLE dc (id int PRIMARY KEY, body text, pad text) WITH (autovacuum_enabled = off, fillfactor = 70);
+-- A temporary heap gives VACUUM a session-local horizon so it can remove these deletes even while other snapshots are open.
+CREATE TEMP TABLE dc (id int PRIMARY KEY, body text, pad text) WITH (fillfactor = 70);
 ALTER TABLE dc ALTER COLUMN pad SET STORAGE PLAIN;
 CREATE FUNCTION dc_doc(i int) RETURNS text LANGUAGE sql IMMUTABLE AS $$
 	SELECT (ARRAY['quick brown fox', 'lazy dog', 'the quick fox jumps', 'brown dog runs fast', 'fox'])[1 + i % 5]
