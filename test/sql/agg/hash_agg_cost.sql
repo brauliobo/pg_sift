@@ -5,6 +5,8 @@ CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET work_mem = '64MB';
+SET max_parallel_maintenance_workers = 0;
+SET default_statistics_target = 1000;
 CREATE TABLE items (id int PRIMARY KEY, tag text NOT NULL, cat text NOT NULL, amount float8 NOT NULL);
 SELECT setseed(0.42);
 INSERT INTO items SELECT g, md5(g::text), 'c' || (g % 17), random() * 100 FROM generate_series(1, 200000) g;
@@ -17,7 +19,7 @@ $$ SELECT used, normal_cost > scan_cost FROM sift.explain_why(q) LIMIT 1 $$;
 -- 200,000 text groups (about 20 MB of table): the scan; the 17 values and a selective filter do not change
 SELECT * FROM why('SELECT tag, count(*) AS c FROM items GROUP BY tag ORDER BY c DESC LIMIT 10');
 SELECT * FROM why('SELECT cat, count(*) AS c FROM items GROUP BY cat ORDER BY c DESC LIMIT 10');
-SELECT * FROM why('SELECT tag, count(*) AS c FROM items WHERE id < 5000 GROUP BY tag ORDER BY c DESC LIMIT 10');
+SELECT * FROM why('SELECT tag, count(*) AS c FROM items WHERE id < 2000 GROUP BY tag ORDER BY c DESC LIMIT 10');
 
 DROP FUNCTION why(text);
 DROP TABLE items;

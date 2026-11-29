@@ -193,8 +193,6 @@ sift_src_leaf_stats(const SiftColDef *cols, int ncols, const SiftColLeafStats *l
 		double		nonnull = ls[i].nvals - ls[i].nnull;
 
 		st->ovf[i] = (ls[i].has_ovf || wovf[i]) && def->type != SIFT_COLT_NUMERIC;
-		st->ovf_units[i] = st->ovf[i] ? Max(ls[i].novf, 1.0) / Max(ls[i].nunits, 1.0) : 0;
-		st->ovf_frac[i] = ls[i].ovf_vals > 0 ? ls[i].ovf_slots / ls[i].ovf_vals : -1;
 		st->nokinds[i] = ls[i].nokinds;
 		st->null_frac[i] = ls[i].nvals > 0 ? Min(ls[i].nnull / ls[i].nvals, 1.0) : 0;
 		st->rootless[i] = ls[i].nvals > 0 ? ls[i].rootless * ls[i].nnull / ls[i].nvals : ls[i].rootless;
@@ -226,10 +224,16 @@ sift_src_leaf_stats(const SiftColDef *cols, int ncols, const SiftColLeafStats *l
 			st->min[i] = (double) ls[i].min;
 			st->max[i] = (double) ls[i].max;
 		}
-	}	/* an element that overflowed has its row read again: the share of rows is the elements' times those of a row */
+	}
 	for (int i = 0; i < ncols && i < SIFT_COLSRC_MAX_LEAVES; i++)
-		if (cols[i].parent >= 0 && st->ovf_frac[i] > 0)
-			st->ovf_frac[i] = Min(1.0, st->ovf_frac[i] * Max(st->elems_per_row[cols[i].parent], 1.0));
+		if (st->ovf[i] && ls[i].novf > 0)
+		{
+			const int	parent = cols[i].parent;
+			const double elems = parent >= 0 ? Max(st->elems_per_row[parent], 1.0) : 1.0;
+			const double share = ls[i].ovf_vals > 0 ? Min(1.0, ls[i].ovf_slots / ls[i].ovf_vals * elems) : 1.0;
+
+			st->unheld_rows[i] = st->nrows * (ls[i].novf / Max(ls[i].nunits, 1.0)) * share;
+		}
 	stats_bygroup(st, ls, ncols);
 }
 
@@ -255,6 +259,9 @@ sift_v1_idx_stats(Relation index, SiftSrcStats *st)
 		wjnull[i] = (meta->stats.wbuf_jnull & SIFT_COL_OVF_BIT(i)) != 0;
 	}
 	sift_src_leaf_stats(meta->cols, meta->ncols, memo.leaves, wovf, wjnull, st);
+	for (int i = 0; i < meta->ncols && i < SIFT_COLSRC_MAX_LEAVES; i++)
+		if (wovf[i] && st->ovf[i])
+			st->unheld_rows[i] += meta->stats.wbuf_ovf_rows;
 }
 
 /*

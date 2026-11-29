@@ -1,7 +1,7 @@
 -- A text query (body @@> 'q') among the quals of an aggregate of a sift_table with a sift text index: the scan of the table reads the rows of the hits only, the hits of the query going to it in heap
 -- order as the chunks of a bridge (agg/text.c), as they go to the scan of a sift_col index. Every check compares the statement with the same statement that carries a volatile qual (which
 -- keeps the text query out of the scan) and asserts the node that read the table and, where the text intake is the point, the text index it names. A scan of an unnest or a star join takes no
--- text intake: those statements are not planned on SiftAggV6. A text query that hits no row or a few rows is left to the text index's own scan by the cost model.
+-- text intake. SiftAggV6 can still group the right side of a semi join to get its distinct keys. A text query that hits no row or a few rows is left to the text index's own scan.
 -- requires: build col
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -58,6 +58,7 @@ INSERT INTO tm_q VALUES
 	('rows_topn_text',	'SELECT id, amount FROM tm WHERE body @@> ''mid'' ORDER BY amount DESC, id LIMIT 5'),
 	('rows_topn_or',	'SELECT id, amount FROM tm WHERE body @@> ''mid'' OR body @@> ''rareterm'' ORDER BY amount DESC, id LIMIT 5'),
 	('semi_join',	'SELECT region, count(*) FROM tm WHERE body @@> ''mid'' AND tenant IN (SELECT tenant FROM tm WHERE amount = 7) GROUP BY region'),
+	('semi_join_matches', 'SELECT region, count(*) FROM tm WHERE body @@> ''mid'' AND tenant IN (SELECT tenant FROM tm WHERE amount = 20) GROUP BY region'),
 	('unnest',		'SELECT u, count(*) FROM tm, unnest(tm.arr) u WHERE tm.body @@> ''mid'' GROUP BY u');
 
 \echo -- the answers are those of the statement without the text intake, and the node that read the table

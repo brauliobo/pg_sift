@@ -106,8 +106,7 @@ END $$;
 
 CREATE FUNCTION set_of(n int, step int) RETURNS int4[] LANGUAGE sql AS 'SELECT array_agg(x) FROM generate_series(1, n, step) x';
 SELECT * FROM compare_modes('SELECT small_id, count(*) AS n, sum(amount) AS s FROM ev WHERE small_id = ANY ($1) GROUP BY small_id', '''{1,5,9,NULL}''::int2[]');
--- big_id holds a value in 2 rows spread over every granule: the array is a key of the scan, which decodes the column of each, and the bitmap scan of the 10 values the
--- planner assumes costs as much (0.4 against 0.5 ms), so a generic plan of = ANY on it keeps the normal plan
+-- An unbound big_id array has no point-lookup limit at plan time. The generic plan uses the aggregate scan for short lists and for lists too long for a point directory.
 SELECT * FROM compare_modes('SELECT kind, count(*) AS n, sum(amount) AS s FROM ev WHERE big_id = ANY ($1) GROUP BY kind', '''{5000000001,5000000007,5000000011}''::int8[]');
 SELECT * FROM compare_modes('SELECT kind, count(*) AS n FROM ev WHERE dim_a_id = ANY ($1) AND small_id = ANY ($2) GROUP BY kind',
                             '''{1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40}''::int4[]', '''{1,2,3,4,5}''::int2[]');

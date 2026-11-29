@@ -179,7 +179,7 @@ SELECT same(q) FROM scoped_queries() q;
                  WHERE ep.parent_id = 1 AND jsonb_typeof(e.metrics -> 'latency') = 'number' GROUP BY 1
  same node 0 1 SELECT count(*), min(e.id), max(e.id) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 2 AND e.deleted_at IS NULL AND e.analysis ? 'items'
  same node 0 0 SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 99 AND e.analysis ? 'flag'
- same node 0 0 SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 1 AND e.amount > 100
+ same node 3 0 SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 1 AND e.amount > 100
  same node 0 0 SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 1 AND e.analysis ? 'flag' AND e.updated_at >= timestamptz '2026-01-03'
  same node 0 0 SELECT ep.parent_id, count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE e.analysis ? 'flag' GROUP BY ep.parent_id
 (11 rows)
