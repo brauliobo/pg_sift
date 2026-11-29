@@ -212,13 +212,16 @@ sift_col_delta_recs_patch(const SiftColDeltaRecs *it, int k, SiftColDeltaPatch *
 /* ---- checking ---- */
 
 const char *
-sift_col_delta_batch_check(const uint8 *rec, uint32 avail)
+sift_col_delta_batch_check(const uint8 *rec, uint32 avail, SiftColDeltaBatch *summary)
 {
 	SiftColDeltaEntryHdr h;
 	const uint8 *p,
 			   *end;
 	uint32		nrows;
 	int16		prev = -1;
+	int			remap = -1;
+	uint64		tid_bloom = 0,
+				remapped_tid = 0;
 	bool		leaf_addr;
 	bool		seen_str[SIFT_COL_DELTA_MAX_COLS_PER_REC] = {false};
 	int64		ord,
@@ -246,6 +249,14 @@ sift_col_delta_batch_check(const uint8 *rec, uint32 avail)
 			(SIFT_CDCOL_KIND(ch.flags) != SIFT_CELL_INT && SIFT_CDCOL_KIND(ch.flags) != SIFT_CELL_F8 && SIFT_CDCOL_KIND(ch.flags) != SIFT_CELL_STR) ||
 			(ch.attnum == SIFT_CD_ATT_TID_REMAP && (!leaf_addr || SIFT_CDCOL_KIND(ch.flags) != SIFT_CELL_INT || (ch.flags & SIFT_CDCOL_IS_NULL) != 0)))
 			return "a column of a batch is not one of the format";
+		if (summary != NULL)
+		{
+			summary->attnum_bloom |= sift_cd_att_bit(ch.attnum);
+			if (ch.attnum == SIFT_CD_ATT_TID_REMAP)
+				remap = k;
+			else
+				summary->page_flags |= SIFT_CDPG_LEAVES;
+		}
 		prev = ch.attnum;
 	}
 	ord = h.row_ordinal;
@@ -264,6 +275,8 @@ sift_col_delta_batch_check(const uint8 *rec, uint32 avail)
 		tid += sift_unzigzag(x);
 		if (ord < 0 || ord >= SIFT_COL_DELTA_MAX_ROW_ORDINAL || (tid & 0xFFFF) == 0)
 			return "a batch names a row the format does not have";
+		if (summary != NULL)
+			tid_bloom |= sift_cd_tid_bit((uint64) tid);
 		for (int k = 0; k < h.ncols; k++)
 		{
 			SiftColDeltaColHdr ch;
@@ -288,8 +301,17 @@ sift_col_delta_batch_check(const uint8 *rec, uint32 avail)
 					p += x >> 1;
 				seen_str[k] = true;
 			}
-			else if ((p = sift_get_varint64_n(p, end, &x)) == NULL)
-				return "the row of a batch is not one of the format";
+			else
+			{
+				p = sift_get_varint64_n(p, end, &x);
+				if (p == NULL)
+					return "the row of a batch is not one of the format";
+				if (k == remap)
+				{
+					remapped_tid += (uint64) sift_unzigzag(x);
+					tid_bloom |= sift_cd_tid_bit(remapped_tid);
+				}
+			}
 		}
 	}
 	if (end - p >= 8)
@@ -297,6 +319,8 @@ sift_col_delta_batch_check(const uint8 *rec, uint32 avail)
 	for (; p < end; p++)
 		if (*p != 0)
 			return "the padding of a batch is not zero";
+	if (summary != NULL)
+		summary->tid_bloom |= tid_bloom;
 	return NULL;
 }
 

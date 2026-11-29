@@ -169,29 +169,20 @@ collect_batch_row(SiftColDeltaCollector *c, const SiftColDeltaRecs *recs, const 
 	collect_done(c, h);
 }
 
-/* The records of the page from byte from_used of its data (0: the first) to byte to_used */
-static void
-recs_of_range(SiftColDeltaRecs *recs, const char *page, uint32 from_used, uint32 to_used)
-{
-	sift_col_delta_recs_init_hdrs(recs, from_used > 0 ? (const uint8 *) SiftPageGetData(page) + from_used : sift_col_delta_page_first(page), (const uint8 *) SiftPageGetData(page) + to_used);
-}
-
 uint32
 sift_col_delta_page_cut(const char *page, uint32 from_used, uint64 part_gen, bool (*keep) (void *ctx, TransactionId xmin), void *ctx)
 {
-	SiftColDeltaRecs recs;
-	SiftColDeltaEntryHdr h;
-	const uint8 *rec,
-			   *start = NULL;
+	const uint8 *data = (const uint8 *) SiftPageGetData(page);
+	const uint8 *p = from_used > 0 ? data + from_used : sift_col_delta_page_first(page);
+	const uint8 *end = sift_col_delta_page_end(page);
 
 	if ((sift_col_delta_page_hdr(page)->part_gen_bloom & sift_cd_part_bit(part_gen)) == 0)
 		return SiftPageGetUsed(page);
-	recs_of_range(&recs, page, from_used, SiftPageGetUsed(page));
-	for (const uint8 *at = recs.p; sift_col_delta_recs_next(&recs, &rec, &h); at = recs.left == 0 ? recs.p : start)
+	for (SiftColDeltaEntryHdr h; p < end; p += h.rec_bytes)
 	{
-		start = at;
+		memcpy(&h, p, sizeof(h));
 		if (h.part_gen == part_gen && !keep(ctx, h.xmin))
-			return (uint32) (start - (const uint8 *) SiftPageGetData(page));
+			return (uint32) (p - data);
 	}
 	return SiftPageGetUsed(page);
 }
@@ -199,26 +190,38 @@ sift_col_delta_page_cut(const char *page, uint32 from_used, uint64 part_gen, boo
 bool
 sift_col_delta_collect_page(SiftColDeltaCollector *c, const char *page, uint32 from_used, uint32 to_used, uint64 part_gen, uint32 ngranules, const SiftColDeltaOps *ops, const char **why)
 {
-	SiftColDeltaRecs recs;
-	SiftColDeltaEntryHdr h;
-	const uint8 *rec;
+	const uint8 *data = (const uint8 *) SiftPageGetData(page);
+	const uint8 *p = from_used > 0 ? data + from_used : sift_col_delta_page_first(page);
+	const uint8 *end = data + to_used;
 
 	if ((sift_col_delta_page_hdr(page)->part_gen_bloom & sift_cd_part_bit(part_gen)) == 0)
 		return true;
-	recs_of_range(&recs, page, from_used, to_used);
-	while (sift_col_delta_recs_next(&recs, &rec, &h))
+	for (SiftColDeltaEntryHdr h; p < end; p += h.rec_bytes)
 	{
-		if (h.part_gen == part_gen && ops->visible(ops->ctx, h.xmin, h.cid))
+		SiftColDeltaRecs recs;
+		SiftColDeltaEntryHdr row;
+		const uint8 *rec;
+
+		memcpy(&h, p, sizeof(h));
+		if (h.part_gen != part_gen || !ops->visible(ops->ctx, h.xmin, h.cid))
+			continue;
+		if (h.granule_id >= ngranules)
 		{
-			if (h.granule_id >= ngranules)
-			{
-				*why = "a column delta record names a granule the part does not have";
-				return false;
-			}
+			*why = "a column delta record names a granule the part does not have";
+			return false;
+		}
+		if ((h.flags & SIFT_CDENT_FLAG_BATCH) == 0)
+		{
+			sift_col_delta_collect_record(c, p, &h);
+			continue;
+		}
+		sift_col_delta_recs_init_hdrs(&recs, p, p + h.rec_bytes);
+		while (sift_col_delta_recs_next(&recs, &rec, &row))
+		{
 			if (rec != NULL)
-				sift_col_delta_collect_record(c, rec, &h);
+				sift_col_delta_collect_record(c, rec, &row);
 			else
-				collect_batch_row(c, &recs, &h);
+				collect_batch_row(c, &recs, &row);
 		}
 	}
 	return true;

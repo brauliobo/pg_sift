@@ -288,17 +288,24 @@ run_hdr(const ForeignRun *r, int k)
 static bool
 log_visit(void *arg pg_attribute_unused(), const char *page, uint32 from_used)
 {
-	SiftColDeltaRecs recs;
-	SiftColDeltaEntryHdr h;
-	const uint8 *rec;
+	const uint8 *p = from_used > 0 ? (const uint8 *) SiftPageGetData(page) + from_used : sift_col_delta_page_first(page);
+	const uint8 *end = sift_col_delta_page_end(page);
 
-	sift_col_delta_recs_init_hdrs(&recs, from_used > 0 ? (const uint8 *) SiftPageGetData(page) + from_used : sift_col_delta_page_first(page), sift_col_delta_page_end(page));
-	while (sift_col_delta_recs_next(&recs, &rec, &h))
+	for (SiftColDeltaEntryHdr h; p < end; p += h.rec_bytes)
 	{
-		uint64		seq = flog->seq++;
+		SiftColDeltaRecs recs;
+		SiftColDeltaEntryHdr row;
+		const uint8 *rec;
 
-		if (!writer_settled(h.xmin))
-			log_keep(&h, seq);
+		memcpy(&h, p, sizeof(h));
+		if (writer_settled(h.xmin))
+		{
+			flog->seq += sift_col_delta_rec_rows(p);
+			continue;
+		}
+		sift_col_delta_recs_init_hdrs(&recs, p, p + h.rec_bytes);
+		while (sift_col_delta_recs_next(&recs, &rec, &row))
+			log_keep(&row, flog->seq++);
 	}
 #ifdef SIFT_TESTING
 	sift_chain_cache_pages++;
@@ -390,18 +397,23 @@ log_of(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *
 {
 	bool		primary = !RecoveryInProgress();
 	uint64		appends = primary ? sift_part_appends(&rel->rd_locator, (uint32) entry->part_id) : 0;
+	bool		changed;
 
 	log_open(rel, entry->part_id);
-	flog->tick = sift_cache_tick();
 	log_settle();
-	if (!log_current(rel, entry, anchor, primary, appends))
+	changed = !log_current(rel, entry, anchor, primary, appends);
+	flog->tick = sift_cache_tick();
+	if (changed)
 		log_follow(rel, entry, anchor);
 	flog->manifest_blk = entry->manifest_blk;
 	flog->manifest_gen = entry->manifest_gen;
 	flog->appends = appends;
 	flog->counted = primary;
-	flog->tick = sift_cache_tick();
-	sift_cache_commit();
+	if (changed)
+	{
+		flog->tick = sift_cache_tick();
+		sift_cache_commit();
+	}
 	return flog;
 }
 

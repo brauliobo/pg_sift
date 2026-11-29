@@ -47,7 +47,7 @@ make(uint8 *buf, uint32 ord, uint64 tid, int ncols, int64 base, bool with_double
 	const char *word = words[(uint64) base % 17 == 0 ? 1 + (uint64) base / 17 % 3 : 0];
 
 	if (shape == SHAPE_LEAF_ADDR)
-		cols[0] = (SiftColDeltaCol) {.attnum = SIFT_CD_ATT_TID_REMAP,.kind = SIFT_CELL_INT,.cell = {.i = (int64) (tid + 3 + (uint64) ord % 5)}};
+		cols[0] = (SiftColDeltaCol) {.attnum = SIFT_CD_ATT_TID_REMAP,.kind = SIFT_CELL_INT,.cell = {.i = (int64) (tid + 3 + ((uint64) (ord % 5) << 16))}};
 	for (int k = first; k < ncols; k++)
 	{
 		cols[k].attnum = (int16) (k + 2 - first);
@@ -93,6 +93,8 @@ check_round_trip(const Feed *f, const char *what)
 	SiftColDeltaRecs *it = malloc(sizeof(*it));
 	const uint8 *rec;
 	SiftColDeltaEntryHdr h;
+	SiftColDeltaBatch encoded = {0},
+				expanded = {0};
 	int			got = 0;
 
 	sift_col_delta_run_init(run);
@@ -102,11 +104,13 @@ check_round_trip(const Feed *f, const char *what)
 
 		for (uint32 at = len; at < len + n; at += ((SiftColDeltaEntryHdr *) (out + at))->rec_bytes)
 		{
-			const char *why = (((SiftColDeltaEntryHdr *) (out + at))->flags & SIFT_CDENT_FLAG_BATCH) != 0 ?
-				sift_col_delta_batch_check(out + at, len + n - at) : sift_col_delta_rec_check(out + at, len + n - at);
+			SiftColDeltaEntryHdr *h = (SiftColDeltaEntryHdr *) (out + at);
+			const char *why = record_check(out + at, len + n - at, &encoded);
 
 			SIFT_CHECKF(why == NULL, "%s: a written record passes its check: %s", what, why != NULL ? why : "");
-			SIFT_CHECKF(((SiftColDeltaEntryHdr *) (out + at))->rec_bytes <= SIFT_COL_DELTA_MAX_REC_BYTES, "%s: a record is not more than the most", what);
+			SIFT_CHECKF(h->rec_bytes <= SIFT_COL_DELTA_MAX_REC_BYTES, "%s: a record is not more than the most", what);
+			if ((h->flags & SIFT_CDENT_FLAG_BATCH) == 0)
+				bloom_of_record(&encoded, h, out + at);
 		}
 		len += n;
 		if (i < f->n)
@@ -116,8 +120,12 @@ check_round_trip(const Feed *f, const char *what)
 	while (sift_col_delta_recs_next(it, &rec, &h) && got < f->n)
 	{
 		SIFT_CHECKF(h.rec_bytes == f->bytes[got] && memcmp(rec, f->rec[got], f->bytes[got]) == 0, "%s: record %d is the record that was fed", what, got);
+		bloom_of_record(&expanded, &h, rec);
 		got++;
 	}
+	SIFT_CHECKF(encoded.tid_bloom == expanded.tid_bloom && encoded.attnum_bloom == expanded.attnum_bloom &&
+				encoded.part_gen_bloom == expanded.part_gen_bloom && encoded.page_flags == expanded.page_flags,
+				"%s: batched and expanded blooms and page flags agree", what);
 	SIFT_CHECKF(got == f->n && !sift_col_delta_recs_more(it), "%s: %d of %d records came back", what, got, f->n);
 	SIFT_CHECKF(len <= in_bytes, "%s: %u bytes written for %u fed", what, len, in_bytes);
 	free(it);
