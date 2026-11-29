@@ -10,7 +10,7 @@ agg_percentile	SiftAggV6	single:t
 agg_mode	SiftAggV6	single:t
 agg_array_agg	SiftAggV6	single:t
 agg_string_agg	SiftAggV6	single:t
-agg_json_agg	-	single:f:cost
+agg_json_agg	SiftAggV6	single:t
 agg_jsonb_object_agg	SiftAggV6	single:t,two_level:f:two_arms
 agg_rollup	SiftAggV6	single:t
 agg_cube	SiftAggV6	single:t
@@ -44,9 +44,9 @@ join_set_bigdim_cte	SiftAggV6	single:t
 semi_exists	SiftAggV6Push	index:t
 anti_not_exists	SiftAggV6	single:t
 anti_not_in	SiftAggV6	single:t
-in_array_10	-	single:f:cost
+in_array_10	SiftAggV6	single:t
 in_values_1k	-	single:f:cost
-in_array_1k_gen	-	single:f:cost
+in_array_1k_gen	SiftAggV6	single:t
 in_array_100k	-	single:f:cost
 join_orders_items	SiftAggV6	single:t
 join_orders_customer	SiftAggV6	single:t
@@ -60,8 +60,8 @@ win_distinct_on	SiftAggV6Window,SiftSort	index:t
 topn_order_limit	SiftAggV6TopN	topn:t
 topn_order_limit_filter	-	topn:f:cost
 topn_lateral_per_entity	-	topn:f:cost
-page_keyset	-	index:t
-page_offset	-	topn:f:cost
+page_keyset	-	index:f:where
+page_offset	SiftAggV6	topn:t
 minmax_by_group	SiftAggV6	single:t
 ts_daily_gapfill	-	single:f:cost
 ts_last_30_days	SiftAggV6	single:t
@@ -119,7 +119,7 @@ arch_ecom_revenue_day	SiftAggV6	single:t
 arch_ecom_top_products	SiftAggV6	single:t
 arch_ecom_customer_ltv	SiftAggV6	single:t
 arch_ledger_balance	-	single:f:cost
-arch_ledger_monthly	-	single:f:cost
+arch_ledger_monthly	SiftAggV6	single:t
 arch_weblog_top_paths	SiftAggV6	single:t
 arch_weblog_errors	SiftAggV6	single:t
 arch_eav_pivot	SiftAggV6	single:t
@@ -212,7 +212,7 @@ c2_cal_week_gapfill	SiftAggV6	single:t
 c2_cal_month_gapfill_sum	SiftAggV6	single:t
 c2_cal_quarter_kind	SiftAggV6	single:t
 c2_cal_dow_hour	SiftAggV6	single:t
-c2_cal_cross_join_days	-	single:f:cost
+c2_cal_cross_join_days	SiftAggV6	single:t
 c2_cohort_first_month	SiftAggV6	single:t,two_level:f:two_arms
 c2_retention_cohort_activity	SiftAggV6	single:t,two_level:f:two_arms
 c2_returning_two_months	SiftAggV6,SiftSort	single:t
@@ -228,7 +228,7 @@ c2_lateral_top3_amount	-	topn:f:cost
 c2_coalesce_measures	SiftAggV6	single:t
 c2_case_size_bands	SiftAggV6	single:t
 c2_string_agg_status_entity	SiftAggV6	single:t
-c2_jsonb_agg_entity	-	single:f:cost
+c2_jsonb_agg_entity	SiftAggV6	single:t
 c2_array_agg_kinds_region	SiftAggV6	single:t
 c2_bool_or_and_region	SiftAggV6	single:t
 c2_minmax_ts_span	SiftAggV6	single:t
@@ -405,7 +405,7 @@ scope_param_array_generic	-	n/a(prepared)
 scope_param_array_nulls	-	n/a(prepared)
 scope_param_null	-	n/a(prepared)
 scope_param_topn_generic	-	n/a(prepared)
-scope_initplan_array	SiftAggV6Scope	scope:t
+scope_initplan_array	SiftAggV6Scope	scope:t,single:f:cost
 scope_initplan_scalar	SiftAggV6	scope:f:cost,single:f:no_source,single:t
 scope_keytable_in	SiftAggV6	scope:f:cost,single:t
 scope_keytable_exists	SiftAggV6	scope:f:cost,single:t
@@ -440,11 +440,11 @@ scope_union_param	-	n/a(prepared)
 scope_refused_nested_in	SiftAggV6	scope:f:scope,single:t
 scope_refused_not_in	SiftAggV6	scope:f:scope,single:t
 scope_refused_two_in	SiftAggV6	scope:f:scope,single:t
-scope_array_any	SiftAggV6	scope:f:cost,single:t
-scope_array_any_keys	SiftAggV6	scope:f:cost,single:t
-scope_array_any_union	SiftAggV6	scope:f:cost,single:t
+scope_array_any	SiftAggV6	scope:f:scope,single:t
+scope_array_any_keys	SiftAggV6	scope:f:scope,single:t
+scope_array_any_union	SiftAggV6	scope:f:scope,single:t
 scope_array_limit	SiftAggV6	scope:f:scope,single:t
-scope_array_or	SiftAggV6	scope:f:scope,single:t
+scope_array_or	-	scope:f:scope,single:f:cost
 sip_materialize_nl	SiftAggV6	single:t
 sip_materialize_twice	SiftAggV6	single:t
 sip_materialize_semi	SiftAggV6	single:t

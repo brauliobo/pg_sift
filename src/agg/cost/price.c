@@ -610,11 +610,11 @@ spec_keys(const SiftV6Spec *spec)
 	return keys;
 }
 
-/* the source open includes its first part (agg/cost/model.h) */
+/* what a scan pays once before its rows: the open of the source and of each part it reads (agg/cost/model.h) */
 static double
 open_cost(double parts)
 {
-	return (SIFT_OPEN_OPS + SIFT_OPEN_PART_OPS * (parts - 1.0)) * cpu_operator_cost;
+	return (SIFT_OPEN_OPS + SIFT_OPEN_PART_OPS * parts) * cpu_operator_cost;
 }
 
 typedef struct ScanBytes
@@ -742,13 +742,14 @@ sift_v6_in_lists_cost(const IndexOptInfo *ix, const List *clauses)
 }
 
 /*
- * per row that passes the quals, what the derivations PostgreSQL evaluates cost (agg/expr/pg.h): the operators of the expression, as PostgreSQL prices it in its own plan, and one for each input the
- * row puts in the slot of the expression; the columns of the index they read are added to cols
+ * per row that passes the quals, what the derivations PostgreSQL evaluates cost (agg/expr/pg.h): the operators of the expression, as PostgreSQL prices it in its own plan,
+ * one for each input put in the slot, and the virtual tuple held separately by each additional expression; the columns of the index they read are added to cols
  */
 static Cost
 pg_derive_cost(PlannerInfo *root, const SiftV6Spec *spec, Bitmapset **cols)
 {
 	Cost		per_row = 0;
+	int			pg_exprs = 0;
 
 	for (int i = 0; i < spec->nderive; i++)
 		if (spec->derive[i].kind == SVD_PG_EXPR)
@@ -759,11 +760,12 @@ pg_derive_cost(PlannerInfo *root, const SiftV6Spec *spec, Bitmapset **cols)
 			sift_v6_pgexpr_item(spec, &spec->derive[i], &it);
 			cost_qual_eval_node(&qc, (Node *) it.expr, root);
 			per_row += qc.per_tuple + it.nin * cpu_operator_cost;
+			pg_exprs++;
 			for (int k = 0; k < it.nin; k++)
 				if (it.col[k].src == SV6SRC_ATTR && it.col[k].attno > 0)
 					*cols = bms_add_member(*cols, it.col[k].attno - FirstLowInvalidHeapAttributeNumber);
 		}
-	return per_row;
+	return per_row + 2 * Max(pg_exprs - 1, 0) * cpu_operator_cost;
 }
 
 /* the operators PostgreSQL's executor runs for an operator it estimates as a pattern match (LIKE, ILIKE, a regular expression) or as an array containment or overlap, by its estimator; else 0 */
@@ -868,7 +870,7 @@ sift_v6_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, co
 		arrays_intern_ops(root, rel, ix, bms_union(filter, measure), true) * cpu_operator_cost;
 	price.selectivity = Min(b.surv / (price.in.g_eff * SIFT_GRANULE_ROWS), 1.0);
 	price.in.qual_row += derive_row * price.selectivity + pg_qual_rows_cost(root, rel, ix, spec->vqual, price.selectivity);
-	price.open = open_cost(scan_parts(&b));
+	price.open = open_cost(scan_parts(&b) - (rel->baserestrictinfo == NIL && spec->ext == NULL));	/* the first unit of an unrestricted scan is included in the source open */
 	price.granule_rows = b.table_rows / b.granules;
 	return price;
 }
