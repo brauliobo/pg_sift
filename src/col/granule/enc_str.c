@@ -230,7 +230,14 @@ put_fsst(StringInfo s, const SiftColIn *col, int n, int nn, const SiftChunkOpts 
 			p[k] = col->s[i];
 			raw += len[k++] = col->slen[i];
 		}
-	pays = raw >= SIFT_FSST_MIN_BYTES && raw < (uint64) SIFT_FSST_AVG_MAX * nn && sift_fsst_train(t, p, len, nn) <= SIFT_FSST_MAX_PERMILLE;
+	pays = raw >= SIFT_FSST_MIN_BYTES && raw < (uint64) SIFT_FSST_AVG_MAX * nn;
+	if (pays)
+	{
+		uint32		permille;
+
+		sift_fsst_train(t, p, len, nn, &permille);
+		pays = permille <= SIFT_FSST_MAX_PERMILLE;
+	}
 	if (pays)
 	{
 		enc = sift_alloc(2 * (Size) raw + 1);

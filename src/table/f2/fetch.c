@@ -259,13 +259,10 @@ fetch_packed(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *s
 	return sift_f2_locate_packed(f->base.rel, f->store, tid, packed_hit, &p) && p.found;
 }
 
-/* A SERIALIZABLE fetch locates each row again: the entry of its partition can have taken its first column delta since the last row of the granule */
-static bool
-fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot)
+static void
+fetch_snapshot(SiftTblF2Fetch *f, Snapshot snapshot)
 {
 	Relation	rel = f->base.rel;
-	const SiftColDeltaGranMap *gm;
-	int			row;
 
 	if (!snap_same(&f->vis_key, snapshot))
 	{
@@ -275,6 +272,17 @@ fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot
 		sift_col_delta_scan_reset(f->delta);
 	}
 	f->vis.snap = f->vis.xc.snap = snapshot;
+}
+
+/* A SERIALIZABLE fetch locates each row again: the entry of its partition can have taken its first column delta since the last row of the granule */
+static bool
+fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot)
+{
+	Relation	rel = f->base.rel;
+	const SiftColDeltaGranMap *gm;
+	int			row;
+
+	fetch_snapshot(f, snapshot);
 	row = f->gb != NULL && !f->vis.serializable ? row_in_granule(f->gb, tid) : -1;
 	ExecClearTuple(slot);
 	MemoryContextReset(f->rowcx);
@@ -371,20 +379,32 @@ tx_fetch_for(Relation rel)
 }
 
 bool
-sift_tbl_f2_fetch_row(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot)
-{
-	SiftTblF2Fetch *f = tx_fetch_for(rel);
-
-	sift_col_delta_scan_reset(f->delta);
-	return fetch_one(f, sift_tbl_tid_pack(tid), snapshot, slot);
-}
-
-bool
 sift_tbl_f2_tuple_fetch_row_version(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot)
 {
-	bool		found = sift_tbl_f2_fetch_row(rel, tid, snapshot, slot);
+	SiftTblF2Fetch *f = tx_fetch_for(rel);
+	bool		found;
 
+	sift_col_delta_scan_reset(f->delta);
+	found = fetch_one(f, sift_tbl_tid_pack(tid), snapshot, slot);
 	if (found)
 		ExecMaterializeSlot(slot);
 	return found;
+}
+
+void
+sift_tbl_f2_store_locked_row(Relation rel, SiftF2Store *store, const SiftF2Loc *loc, TupleTableSlot *slot)
+{
+	SiftColDeltaPartMap *map = NULL;
+	const SiftColDeltaGranMap *gm = NULL;
+
+	if ((loc->entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+	{
+		SiftTblF2Fetch *f = tx_fetch_for(rel);
+
+		fetch_snapshot(f, SnapshotAny);
+		sift_col_delta_scan_reset(f->delta);
+		gm = sift_col_delta_scan_map(f->delta, &loc->entry, loc->gb);
+		map = sift_col_delta_scan_part_map(f->delta);
+	}
+	sift_f2_slot_store(slot, rel, store, loc->gb, loc->row, map, gm, CurrentMemoryContext, NULL);
 }

@@ -666,7 +666,7 @@ sift_test_f2_fsst(PG_FUNCTION_ARGS)
 		raw += len[r];
 		appendBinaryStringInfo(&cat, p[r], len[r]);
 	}
-	permille = sift_fsst_train(t, (const char *const *) p, len, n);
+	sift_fsst_train(t, (const char *const *) p, len, n, &permille);
 	enc = palloc(2 * raw + 2);
 	one = palloc(8 * 2 * 8192 + SIFT_FSST_SLACK);
 	off[0] = 0;

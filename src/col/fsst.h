@@ -24,8 +24,8 @@ typedef struct SiftFsst
 	uint8		order[SIFT_FSST_MAX_SYMBOLS];
 } SiftFsst;
 
-/* The table the strings p[i] (len[i] bytes, n of them) train: a sample of SIFT_FSST_SAMPLE_BYTES of them, five generations of the greedy choice by gain. Returns the sample's coded size in per mille of its raw size */
-extern uint32 sift_fsst_train(SiftFsst *t, const char *const *p, const uint32 *len, uint32 n);
+/* The table the strings p[i] (len[i] bytes, n of them) train: a sample of SIFT_FSST_SAMPLE_BYTES of them, five generations of the greedy choice by gain. With permille set, also measures the sample's coded size in per mille of its raw size */
+extern void sift_fsst_train(SiftFsst *t, const char *const *p, const uint32 *len, uint32 n, uint32 *permille);
 
 /* One string coded into out (room for 2 * len bytes); returns the coded length */
 extern uint32 sift_fsst_encode(const SiftFsst *t, const char *s, uint32 len, uint8 *out);

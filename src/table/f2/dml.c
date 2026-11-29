@@ -345,16 +345,12 @@ sift_tbl_f2_tuple_complete_speculative(Relation rel, TupleTableSlot *slot, uint3
 
 /* The row as it is now, or NULL when it left the table: a TTL drop of its part (col/f2/ttl.h) between the scan that found it and this statement is a delete by another statement */
 static TupleTableSlot *
-fetch_current(Relation rel, ItemPointer tid, bool lazy)
+fetch_current(Relation rel, ItemPointer tid)
 {
-	TupleTableSlot *slot = MakeSingleTupleTableSlot(RelationGetDescr(rel), lazy ? sift_f2_slot_ops() : &TTSOpsVirtual);
+	TupleTableSlot *slot = MakeSingleTupleTableSlot(RelationGetDescr(rel), &TTSOpsVirtual);
 
-	if (sift_tbl_f2_fetch_row(rel, tid, SnapshotAny, slot))
-	{
-		if (!lazy)
-			ExecMaterializeSlot(slot);
+	if (sift_tbl_f2_tuple_fetch_row_version(rel, tid, SnapshotAny, slot))
 		return slot;
-	}
 	ExecDropSingleTupleTableSlot(slot);
 	return NULL;
 }
@@ -403,9 +399,11 @@ delete_row(Relation rel, ItemPointer tid, CommandId cid, Snapshot snapshot, Snap
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 	uint64		packed = sift_tbl_tid_pack(tid);
+	SiftF2Loc	loc;
 	bool		waited;
-	TM_Result	res = sift_tbl_f2_lock_for_modify(rel, packed, LockTupleExclusive, wait, snapshot, cid, tmfd, &waited);
-	TupleTableSlot *old;
+	TM_Result	res = sift_tbl_f2_lock_for_modify(rel, packed, LockTupleExclusive, wait, snapshot, cid, tmfd, &waited, &loc);
+	TupleTableSlot *old = NULL;
+	bool		published;
 	uint8		key[SIFT_BOUND_BYTES];
 
 	if (res != TM_Ok)
@@ -413,18 +411,27 @@ delete_row(Relation rel, ItemPointer tid, CommandId cid, Snapshot snapshot, Snap
 	if (crosscheck != InvalidSnapshot && crosscheck_fails(rel, tid, crosscheck))
 	{
 		tmfd->ctid = *tid;
+		sift_f2_gbuf_unhold(loc.gb);
 		return TM_Updated;
 	}
 	sift_tbl_f2_conflict_in(rel, packed);
-	old = fetch_current(rel, tid, true);
-	if (old == NULL)
-		return TM_Deleted;
+	published = sift_tbl_check_publication(rel);
+	if (published || sift_spec_int_keys(&store->spec) > 0)
+	{
+		old = MakeSingleTupleTableSlot(RelationGetDescr(rel), sift_f2_slot_ops());
+		sift_tbl_f2_store_locked_row(rel, store, &loc, old);
+		key_of_slot(store, old, packed, key);
+	}
+	else
+		sift_row_key(&store->spec, NULL, packed, key);
+	sift_f2_gbuf_unhold(loc.gb);
 	sift_tbl_vm_clear(rel, ItemPointerGetBlockNumber(tid));
-	key_of_slot(store, old, packed, key);
 	sift_stage_delete(sift_stage_get(rel, &store->spec), key, packed);
 	sift_tbl_f2_record_delete(rel, packed, cid, changingPart);
-	log_change(rel, SIFT_TBL_OP_DELETE, NULL, old);
-	ExecDropSingleTupleTableSlot(old);
+	if (published)
+		log_published(rel, SIFT_TBL_OP_DELETE, NULL, old);
+	if (old != NULL)
+		ExecDropSingleTupleTableSlot(old);
 	pgstat_count_heap_delete(rel);
 	return TM_Ok;
 }
@@ -493,11 +500,11 @@ update_row(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, 
 	uint8		old_key[SIFT_BOUND_BYTES];
 	SiftColDeltaPlan patch;
 
-	old = fetch_current(rel, otid, false);
+	old = fetch_current(rel, otid);
 	if (old == NULL)
 		return TM_Deleted;
 	*lockmode = key_intact(rel, store, old, slot) ? LockTupleNoKeyExclusive : LockTupleExclusive;
-	res = sift_tbl_f2_lock_for_modify(rel, old_packed, *lockmode, wait, snapshot, cid, tmfd, &waited);
+	res = sift_tbl_f2_lock_for_modify(rel, old_packed, *lockmode, wait, snapshot, cid, tmfd, &waited, NULL);
 	if (res == TM_Ok && crosscheck != InvalidSnapshot && crosscheck_fails(rel, otid, crosscheck))
 	{
 		tmfd->ctid = *otid;
@@ -511,7 +518,7 @@ update_row(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, 
 	if (waited)
 	{
 		ExecDropSingleTupleTableSlot(old);
-		old = fetch_current(rel, otid, false);
+		old = fetch_current(rel, otid);
 	}
 	if (old == NULL || !plan_col_delta(rel, store, old_packed, old, slot, &patch))
 	{

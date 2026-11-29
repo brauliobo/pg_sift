@@ -67,6 +67,7 @@ typedef struct ForeignLog
 	BlockNumber manifest_blk;
 	uint64		manifest_gen;
 	uint64		appends;
+	TransactionId xmin;
 	bool		counted;
 	uint64		seq;
 	bool		following;		/* a read of the chain began and did not end (a cancel, out of memory): the records and the watch are not the chain's */
@@ -361,7 +362,6 @@ log_follow(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnch
 	int			sorted;
 
 	flog->following = true;
-	log_forget_settled();
 	sorted = flog->n;
 	if (!sift_col_delta_watch_read(rel, entry, a, &flog->watch, NULL, log_visit, NULL, &r))
 	{
@@ -401,6 +401,14 @@ log_of(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *
 
 	log_open(rel, entry->part_id);
 	log_settle();
+	if (flog->xmin != TransactionXmin)
+	{
+		if (TransactionIdPrecedes(TransactionXmin, flog->xmin))
+			log_reset();
+		else
+			log_forget_settled();
+		flog->xmin = TransactionXmin;
+	}
 	changed = !log_current(rel, entry, anchor, primary, appends);
 	flog->tick = sift_cache_tick();
 	if (changed)

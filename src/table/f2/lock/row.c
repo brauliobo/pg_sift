@@ -88,7 +88,7 @@ undo_raise(Relation rel, uint64 tid, uint64 part_id, const SiftRowLockResult *to
 
 /* The lock is held before the deltas are read: no one else can add one while the row is ours */
 static TM_Result
-lock_row(Relation rel, uint64 tid, LockTupleMode mode, LockWaitPolicy wait_policy, Snapshot snap, CommandId cid, TM_FailureData *tmfd, bool judge_delta, bool *waited)
+lock_row(Relation rel, uint64 tid, LockTupleMode mode, LockWaitPolicy wait_policy, Snapshot snap, CommandId cid, TM_FailureData *tmfd, bool judge_delta, bool *waited, SiftF2Loc *locked)
 {
 	ItemPointerData waiting_for;
 	Snapshot	delta_snapshot = judge_delta && mode != LockTupleKeyShare ? snap : NULL;
@@ -116,8 +116,8 @@ lock_row(Relation rel, uint64 tid, LockTupleMode mode, LockWaitPolicy wait_polic
 			continue;
 		}
 		raised = took.added || (int) mode > took.prev_mode;
-		if (res == TM_Ok && (raised || delta_snapshot != NULL))
-			res = sift_row_locked_result(rel, tid, cid, raised, delta_snapshot, tmfd);
+		if (res == TM_Ok && (raised || delta_snapshot != NULL || locked != NULL))
+			res = sift_row_locked_result(rel, tid, cid, raised, delta_snapshot, tmfd, locked);
 		if (res != TM_Ok && raised)
 			undo_raise(rel, tid, rs.part_id, &took);
 		if (res != TM_BeingModified || wait_policy != LockWaitBlock)
@@ -129,9 +129,9 @@ lock_row(Relation rel, uint64 tid, LockTupleMode mode, LockWaitPolicy wait_polic
 
 /* A statement outside the executor (the apply worker of logical replication: ExecSimpleRelationDelete and Update pass its unset es_snapshot) gives no snapshot: the row was found under the latest one */
 TM_Result
-sift_tbl_f2_lock_for_modify(Relation rel, uint64 tid, LockTupleMode mode, bool wait, Snapshot snap, CommandId cid, TM_FailureData *tmfd, bool *waited)
+sift_tbl_f2_lock_for_modify(Relation rel, uint64 tid, LockTupleMode mode, bool wait, Snapshot snap, CommandId cid, TM_FailureData *tmfd, bool *waited, SiftF2Loc *locked)
 {
-	return lock_row(rel, tid, mode, wait ? LockWaitBlock : LockWaitError, snap != NULL ? snap : GetLatestSnapshot(), cid, tmfd, true, waited);
+	return lock_row(rel, tid, mode, wait ? LockWaitBlock : LockWaitError, snap != NULL ? snap : GetLatestSnapshot(), cid, tmfd, true, waited, locked);
 }
 
 /* ---- the callbacks ---- */
@@ -164,7 +164,7 @@ sift_tbl_f2_tuple_lock(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTa
 	for (;;)
 	{
 		bool		waited;
-		TM_Result	res = lock_row(rel, sift_tbl_tid_pack(&cur), mode, wait_policy, snapshot, cid, tmfd, !at_latest, &waited);
+		TM_Result	res = lock_row(rel, sift_tbl_tid_pack(&cur), mode, wait_policy, snapshot, cid, tmfd, !at_latest, &waited, NULL);
 
 		if (res == TM_BeingModified && wait_policy == LockWaitSkip)
 			return TM_WouldBlock;

@@ -352,20 +352,19 @@ next_table(SiftFsst *t, const Sample *sm)
 	sift_free(c);
 }
 
-uint32
-sift_fsst_train(SiftFsst *t, const char *const *p, const uint32 *len, uint32 n)
+void
+sift_fsst_train(SiftFsst *t, const char *const *p, const uint32 *len, uint32 n, uint32 *permille)
 {
 	Sample		sm = take_sample(p, len, n);
-	uint64		coded;
 
 	memset(t, 0, sizeof(*t));
 	index_table(t);
 	for (int g = 0; g < GENERATIONS && sm.bytes > 0; g++)
 		next_table(t, &sm);
-	coded = sm.bytes > 0 ? code_sample(t, &sm, NULL, NULL) : 0;
+	if (permille != NULL)
+		*permille = sm.bytes > 0 ? (uint32) (code_sample(t, &sm, NULL, NULL) * 1000 / sm.bytes) : 1000;
 	sift_free(sm.p);
 	sift_free(sm.len);
-	return sm.bytes > 0 ? (uint32) (coded * 1000 / sm.bytes) : 1000;
 }
 
 void
