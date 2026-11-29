@@ -1,12 +1,6 @@
 /*
  * core/xid_cache.c - the cache of what the transaction log says of a transaction id (core/xid_cache.h).
  */
-#include "core/host.h"
-
-#include "access/xact.h"
-#include "storage/procarray.h"
-#include "utils/snapmgr.h"
-
 #include "core/xid_cache.h"
 
 /* The slot of an id: the one that holds it, else the first free among the probes of its hash, else the first of them (which the id replaces) */
@@ -35,30 +29,26 @@ sift_xid_cache_init(SiftXidCache *c, Snapshot snap)
 	c->has_own_xid = FullTransactionIdIsValid(GetTopFullTransactionIdIfAny());
 }
 
-static SiftXidStatus
-resolve(const SiftXidCache *c, TransactionId xid)
+static inline SiftXidSlot *
+resolve(SiftXidCache *c, TransactionId xid)
 {
-	if (c->has_own_xid && TransactionIdIsCurrentTransactionId(xid))
-		return SIFT_XSTAT_SELF;
-	if (XidInMVCCSnapshot(xid, c->snap))
-		return SIFT_XSTAT_NOT_SEEN;
-	return TransactionIdDidCommit(xid) ? SIFT_XSTAT_COMMITTED : SIFT_XSTAT_ABORTED;
+	SiftXidSlot *s = slot_of(c->slots, xid);
+
+	if (s->xid != xid)
+		*s = (SiftXidSlot) {xid, sift_xid_mvcc_status(xid, c->snap, c->has_own_xid)};
+	return s;
 }
 
 SiftXidStatus
 sift_xid_cache_status(SiftXidCache *c, TransactionId xid)
 {
-	SiftXidSlot *s;
-
 	Assert(c->is_mvcc && TransactionIdIsNormal(xid));
-	if (xid == c->last_xid)
-		return (SiftXidStatus) c->last_status;
-	s = slot_of(c->slots, xid);
-	if (s->xid != xid)
-		*s = (SiftXidSlot) {xid, resolve(c, xid)};
-	c->last_xid = xid;
-	c->last_status = s->status;
-	return (SiftXidStatus) s->status;
+	if (xid != c->last_xid)
+	{
+		c->last_status = resolve(c, xid)->status;
+		c->last_xid = xid;
+	}
+	return (SiftXidStatus) c->last_status;
 }
 
 void
@@ -82,15 +72,13 @@ sift_xid_horizon_status(SiftXidHorizonCache *c, TransactionId xid)
 	s = slot_of(c->slots, xid);
 	if (s->xid != xid)
 	{
-		SiftHorizonStatus st;
+		SiftXidStatus status = sift_xid_foreign_status(xid);
+		SiftHorizonStatus st = SIFT_H_ABORTED;
 
-		/* in progress first: a transaction that commits between the two questions is asked committed, never aborted */
-		if (TransactionIdIsInProgress(xid))
+		if (status == SIFT_XSTAT_RUNNING)
 			st = SIFT_H_RUNNING;
-		else if (TransactionIdDidCommit(xid))
+		else if (status == SIFT_XSTAT_COMMITTED)
 			st = sift_xid_horizon_older(c, xid) ? SIFT_H_COMMITTED_OLD : SIFT_H_COMMITTED_NEW;
-		else
-			st = SIFT_H_ABORTED;
 		*s = (SiftXidSlot) {xid, st};
 	}
 	return (SiftHorizonStatus) s->status;

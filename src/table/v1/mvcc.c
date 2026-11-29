@@ -6,13 +6,10 @@
  */
 #include "postgres.h"
 
-#include "access/transam.h"
-#include "access/xact.h"
 #include "storage/predicate.h"
-#include "storage/procarray.h"
 #include "utils/hsearch.h"
-#include "utils/snapmgr.h"
 
+#include "core/xid_cache.h"
 #include "table/v1/table.h"
 
 /* The chains whose settled prefix a backend keeps: one hop each (16 bytes and the hash entry), past them a walk starts from the chain's start */
@@ -27,7 +24,7 @@ typedef struct TblHop
 bool
 sift_tbl_xid_aborted(TransactionId xid)
 {
-	return !TransactionIdIsCurrentTransactionId(xid) && !TransactionIdIsInProgress(xid) && !TransactionIdDidCommit(xid);
+	return sift_xid_dirty_status(xid) == SIFT_XSTAT_ABORTED;
 }
 
 bool
@@ -51,6 +48,7 @@ bool
 sift_tbl_inserted_visible(Snapshot snapshot, const SiftTblRowVer *rv, bool *dead)
 {
 	TransactionId xmin = rv->xmin;
+	SiftXidStatus status;
 
 	*dead = false;
 	if (snapshot->snapshot_type == SNAPSHOT_DIRTY)
@@ -70,42 +68,30 @@ sift_tbl_inserted_visible(Snapshot snapshot, const SiftTblRowVer *rv, bool *dead
 		case SNAPSHOT_ANY:
 			return true;
 		case SNAPSHOT_MVCC:
-			if (TransactionIdIsCurrentTransactionId(xmin))
-				return rv->cmin < snapshot->curcid;
-			if (XidInMVCCSnapshot(xmin, snapshot))
-				return false;
-			if (TransactionIdDidCommit(xmin))
-				return true;
-			*dead = true;
-			return false;
+			status = sift_xid_mvcc_status(xmin, snapshot, true);
+			*dead = status == SIFT_XSTAT_ABORTED;
+			return sift_xid_mvcc_visible(status, rv->cmin, snapshot);
 		case SNAPSHOT_SELF:
-			if (TransactionIdIsCurrentTransactionId(xmin) || TransactionIdDidCommit(xmin))
+			if (sift_xid_self_visible(xmin))
 				return true;
 			*dead = !TransactionIdIsInProgress(xmin);
 			return false;
 		case SNAPSHOT_DIRTY:
-			if (TransactionIdIsCurrentTransactionId(xmin))
-				return true;
-			if (TransactionIdIsInProgress(xmin))
+		case SNAPSHOT_NON_VACUUMABLE:
+			status = sift_xid_dirty_status(xmin);
+			if (status == SIFT_XSTAT_RUNNING && snapshot->snapshot_type == SNAPSHOT_DIRTY)
 			{
 				snapshot->xmin = xmin;
 				if (rv->flags & SIFT_TBL_REC_SPEC)
 					snapshot->speculativeToken = rv->token;
-				return true;
 			}
-			if (TransactionIdDidCommit(xmin))
-				return true;
-			*dead = true;
-			return false;
-		case SNAPSHOT_NON_VACUUMABLE:
-			if (TransactionIdIsCurrentTransactionId(xmin) || TransactionIdIsInProgress(xmin) || TransactionIdDidCommit(xmin))
-				return true;
-			*dead = true;
-			return false;
+			break;
 		default:
 			SIFT_INVARIANT(false, "sift_table: unsupported snapshot type %d", (int) snapshot->snapshot_type);
+			return false;
 	}
-	return false;
+	*dead = status == SIFT_XSTAT_ABORTED;
+	return !*dead;
 }
 
 SiftTblVerState
@@ -253,35 +239,24 @@ sift_tbl_del_state(const SiftTblRel *st, uint64 key, SiftTblDel *del)
 		return;
 	for (int i = 0; i < n; i++)
 	{
-		SiftTblDelState state;
+		SiftXidStatus status = sift_xid_dirty_status(e[i].xid);
 
-		if (TransactionIdIsCurrentTransactionId(e[i].xid))
+		if (e[i].kind == SIFT_TOMB_LOCK)
 		{
-			if (e[i].kind == SIFT_TOMB_LOCK)
-			{
+			if (status == SIFT_XSTAT_SELF)
 				del->self_locked = true;
-				continue;
-			}
-			state = SIFT_TBL_DEL_SELF;
-		}
-		else if (TransactionIdIsInProgress(e[i].xid))
-		{
-			if (e[i].kind == SIFT_TOMB_LOCK)
-			{
+			else if (status == SIFT_XSTAT_RUNNING)
 				del->lockxid = e[i].xid;
-				continue;
-			}
-			state = SIFT_TBL_DEL_INPROGRESS;
+			continue;
 		}
-		else if (TransactionIdDidCommit(e[i].xid))
-		{
-			if (e[i].kind == SIFT_TOMB_LOCK)
-				continue;
-			state = e[i].kind == SIFT_TOMB_UPDATE ? SIFT_TBL_DEL_UPDATED : SIFT_TBL_DEL_DELETED;
-		}
+		if (status == SIFT_XSTAT_ABORTED)
+			continue;
+		if (status == SIFT_XSTAT_SELF)
+			del->state = SIFT_TBL_DEL_SELF;
+		else if (status == SIFT_XSTAT_RUNNING)
+			del->state = SIFT_TBL_DEL_INPROGRESS;
 		else
-			continue;			/* aborted */
-		del->state = state;
+			del->state = e[i].kind == SIFT_TOMB_UPDATE ? SIFT_TBL_DEL_UPDATED : SIFT_TBL_DEL_DELETED;
 		del->xid = e[i].xid;
 		del->cid = e[i].cid;
 		del->succ = e[i].succ;
