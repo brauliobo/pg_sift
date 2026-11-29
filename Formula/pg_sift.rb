@@ -78,7 +78,7 @@ class PgSift < Formula
           BEGIN
             SELECT string_agg(l, E'\\n') INTO plan FROM
               pg_temp.explain('SELECT sum(amount) FROM metrics WHERE category = 1') l;
-            ASSERT plan LIKE '%SiftAgg%', plan;
+            ASSERT plan LIKE '%Custom Scan (Sift Aggregate)%', plan;
             ASSERT (SELECT sum(amount) FROM metrics WHERE category = 1) = 167167;
           END $$;
         SQL

@@ -13,12 +13,12 @@ step s1prep: BEGIN;
 		  EXPLAIN (COSTS OFF) EXECUTE io;
 		  EXPLAIN (COSTS OFF) EXECUTE jc;
 		  EXPLAIN (COSTS OFF) EXECUTE el;
-          QUERY PLAN          
-------------------------------
+QUERY PLAN                   
+-----------------------------
 Custom Scan (Sift Aggregate) 
-            Index: iso_sc_col 
-              Group Keys: grp 
-  Pushed Aggregates: count(*) 
+  Index: iso_sc_col          
+  Group Keys: grp            
+  Pushed Aggregates: count(*)
 (4 rows)
 
 QUERY PLAN                                                              
@@ -95,12 +95,12 @@ step s1prep: BEGIN;
 		  EXPLAIN (COSTS OFF) EXECUTE io;
 		  EXPLAIN (COSTS OFF) EXECUTE jc;
 		  EXPLAIN (COSTS OFF) EXECUTE el;
-          QUERY PLAN          
-------------------------------
+QUERY PLAN                   
+-----------------------------
 Custom Scan (Sift Aggregate) 
-            Index: iso_sc_col 
-              Group Keys: grp 
-  Pushed Aggregates: count(*) 
+  Index: iso_sc_col          
+  Group Keys: grp            
+  Pushed Aggregates: count(*)
 (4 rows)
 
 QUERY PLAN                                                              
@@ -146,12 +146,12 @@ step s1prep: BEGIN;
 		  EXPLAIN (COSTS OFF) EXECUTE io;
 		  EXPLAIN (COSTS OFF) EXECUTE jc;
 		  EXPLAIN (COSTS OFF) EXECUTE el;
-          QUERY PLAN          
-------------------------------
+QUERY PLAN                   
+-----------------------------
 Custom Scan (Sift Aggregate) 
-            Index: iso_sc_col 
-              Group Keys: grp 
-  Pushed Aggregates: count(*) 
+  Index: iso_sc_col          
+  Group Keys: grp            
+  Pushed Aggregates: count(*)
 (4 rows)
 
 QUERY PLAN                                                              
@@ -205,12 +205,12 @@ step s1prep: BEGIN;
 		  EXPLAIN (COSTS OFF) EXECUTE io;
 		  EXPLAIN (COSTS OFF) EXECUTE jc;
 		  EXPLAIN (COSTS OFF) EXECUTE el;
-          QUERY PLAN          
-------------------------------
+QUERY PLAN                   
+-----------------------------
 Custom Scan (Sift Aggregate) 
-            Index: iso_sc_col 
-              Group Keys: grp 
-  Pushed Aggregates: count(*) 
+  Index: iso_sc_col          
+  Group Keys: grp            
+  Pushed Aggregates: count(*)
 (4 rows)
 
 QUERY PLAN                                                              
@@ -256,12 +256,12 @@ step s1prep: BEGIN;
 		  EXPLAIN (COSTS OFF) EXECUTE io;
 		  EXPLAIN (COSTS OFF) EXECUTE jc;
 		  EXPLAIN (COSTS OFF) EXECUTE el;
-          QUERY PLAN          
-------------------------------
+QUERY PLAN                   
+-----------------------------
 Custom Scan (Sift Aggregate) 
-            Index: iso_sc_col 
-              Group Keys: grp 
-  Pushed Aggregates: count(*) 
+  Index: iso_sc_col          
+  Group Keys: grp            
+  Pushed Aggregates: count(*)
 (4 rows)
 
 QUERY PLAN                                                              
@@ -321,12 +321,12 @@ step s1prep: BEGIN;
 		  EXPLAIN (COSTS OFF) EXECUTE io;
 		  EXPLAIN (COSTS OFF) EXECUTE jc;
 		  EXPLAIN (COSTS OFF) EXECUTE el;
-          QUERY PLAN          
-------------------------------
+QUERY PLAN                   
+-----------------------------
 Custom Scan (Sift Aggregate) 
-            Index: iso_sc_col 
-              Group Keys: grp 
-  Pushed Aggregates: count(*) 
+  Index: iso_sc_col          
+  Group Keys: grp            
+  Pushed Aggregates: count(*)
 (4 rows)
 
 QUERY PLAN                                                              
@@ -379,12 +379,12 @@ step s1prep: BEGIN;
 		  EXPLAIN (COSTS OFF) EXECUTE io;
 		  EXPLAIN (COSTS OFF) EXECUTE jc;
 		  EXPLAIN (COSTS OFF) EXECUTE el;
-          QUERY PLAN          
-------------------------------
+QUERY PLAN                   
+-----------------------------
 Custom Scan (Sift Aggregate) 
-            Index: iso_sc_col 
-              Group Keys: grp 
-  Pushed Aggregates: count(*) 
+  Index: iso_sc_col          
+  Group Keys: grp            
+  Pushed Aggregates: count(*)
 (4 rows)
 
 QUERY PLAN                                                              

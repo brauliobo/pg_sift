@@ -330,7 +330,7 @@ ext_standby_run() {
 		[[ -n $got && $got == "$want" ]] || { echo "the standby returned [${got:-no SiftAgg plan or not in recovery}] for $q, the primary [$want]"; return 1; }
 	done
 	want=$(sql -c "$bm")
-	got=$(SIFT_DB=$DB side standby psql -qAt -c "LOAD 'pg_sift'" -c "SELECT CASE WHEN coverage.plan_of(\$q\$$bm\$q\$) ~ 'Custom Scan \\(Sift(Scan|Count)\\)' THEN ($bm)::text END" | grep -v '^LOAD$')
+	got=$(SIFT_DB=$DB side standby psql -qAt -c "LOAD 'pg_sift'" -c "SELECT CASE WHEN coverage.plan_of(\$q\$$bm\$q\$) ~ 'Custom Scan \\(Sift BM25 (Search|Count)\\)' THEN ($bm)::text END" | grep -v '^LOAD$')
 	[[ -n $got && $got == "$want" ]] || { echo "the standby returned [${got:-no Sift BM25 Search plan}] for the BM25 match, the primary [$want]"; return 1; }
 }
 

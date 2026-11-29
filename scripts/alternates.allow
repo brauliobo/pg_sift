@@ -36,7 +36,6 @@ test/expected/agg/exists_dirty_lists_1.out	d4236ea468ea2cde85728da16593a69628f0f
 test/expected/agg/exists_dirty_lists_1.out	f8e52efb0f25a94805db23ed6300da40cf8bbe4a	17	same
 test/expected/agg/exists_dirty_lists_1.out	fb5994b963cef458743ed9e0ae215bf5d9cc5629	17	workers_cast_error
 test/expected/agg/exists_elements_1.out	1620e547ae2fe412ad843d6cd7e06295e86c80a1	17	t      | t        |           0
-test/expected/agg/exists_elements_1.out	248ef4922938e91dd1c3aecd2ff1c757cfbd8f9b	17	Custom Scan (Sift Aggregate)
 test/expected/agg/explain_sift_1.out	2c04dac3ac3ffa061e06193e05ba60c99e7489bd	17	
 test/expected/agg/explain_sift_1.out	32ca0447c95eca8ce1567befeb554945cf20b41d	17	sift_lines
 test/expected/agg/explain_sift_1.out	4148b089f33064724d2716c1c96edd654a2b36ad	17	sift_refusals
@@ -121,10 +120,7 @@ test/expected/agg/natural_cost_1.out	4d5fe00f9133c0037b601097b3c8235205f49ea5	17
 test/expected/agg/natural_cost_1.out	5b0e8ace259f103e17e6cd0494cc84bcfd5705dc	17	plan   | result_rows | vs_normal_plan
 test/expected/agg/partial_index_1.out	33b7a1fbb9d5fa58aca5ec63aea3a9edfa0e958e	17	path                   | t    | t    | [{"k": 0, "count": 2150}, {"k": 1, "coun
 test/expected/agg/partial_index_1.out	38327ccd089607e70f461e2dc9a905c4e1b0b61c	17	path                   | t    | t    | [{"k": 0, "count": 1430}, {"k": 1, "coun
-test/expected/agg/plan/tables_1.out	3ff63814a1e38c22145580681cd0f289b3a3313e	19	Custom Scan (Sift Aggregate)
 test/expected/agg/plan/tables_1.out	a1de4d3fcc0ea5fe62a6f71958da8515d3e1bd6e	19	Lookup Joins: ANY_subquery (subquery) (semi)
-test/expected/agg/plan/tables_1.out	c1a7c592b32e903eee434fe8a12712ea8f3b7369	19	->  Custom Scan (Sift BM25 Search) on ev
-test/expected/agg/plan/tables_1.out	e13f9694567b40046df8490510ff3863bfbc526d	19	QUERY PLAN
 test/expected/agg/plan/tables_1.out	e27dc9de096ede2f9088587ed6eb69289afab2e5	19	plan                  | result_rows | vs_normal_plan
 test/expected/agg/plan_inval_1.out	6ab53ce63347db3f14ccc55c1976a1c74635a77f	17	json map key     | v6 same
 test/expected/agg/preserved_where_1.out	1620e547ae2fe412ad843d6cd7e06295e86c80a1	17	t      | t        |           0
@@ -203,7 +199,6 @@ test/expected/agg/subplan_lut_1.out	8e4b2bd006cc4460a1b913e49ad1e815bab49a2d	19	
 test/expected/agg/subplan_lut_1.out	9f091d125d7ac4247abc29e8c3cdc12d9051624b	19	locking
 test/expected/agg/subplan_lut_1.out	aa6cc9989b11c764e71a69b687989ef2877582d2	19	after_drop
 test/expected/agg/subplan_lut_1.out	ba3c14d64ad8882d64f444bd73ccdb376ea36be5	19	with_subplan
-test/expected/agg/subplan_lut_1.out	d33ea4fc48cbc09da4793338f8d8232a270e2e0f	19	Custom Scan (Sift Aggregate)
 test/expected/agg/subplan_lut_1.out	e67128f7a4ef0d9e5e220f22a7c13547981b6f19	19	plan          | result_rows | vs_normal_plan
 test/expected/agg/subplan_lut_1.out	e7248545797ed2149f35d80e5693d6b0b9f4be4c	19	pushdown_off
 test/expected/agg/subplan_lut_1.out	e78e16e5116dbe6668acd8776b984acc39b99fc0	19	row_valued_in

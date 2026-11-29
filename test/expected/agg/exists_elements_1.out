@@ -175,7 +175,7 @@ WHERE EXISTS (SELECT 1 FROM LATERAL (
 GROUP BY e.kind;
                              QUERY PLAN                              
 ---------------------------------------------------------------------
- Custom Scan (Sift Aggregate)                                        
+ Custom Scan (Sift Aggregate)
    Index: facts_col
    Pushed Aggregates: count(*)
    Star Dimensions: 2
