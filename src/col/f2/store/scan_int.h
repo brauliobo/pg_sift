@@ -73,6 +73,7 @@ typedef struct SiftPartRead
 	int		   *active;			/* the check_cols of the scan that carry tags in the granule loaded */
 	int			nactive;
 	ColView    *views;
+	bool		dv_ready;
 	bool		pend_hit;
 	bool		any_dead;
 	uint64		dead[SIFT_DV_MASK_WORDS];

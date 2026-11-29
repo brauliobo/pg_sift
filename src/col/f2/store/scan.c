@@ -302,7 +302,7 @@ part_open_pin(SiftStorePart *p)
 	SiftStoreScan *s = p->s;
 
 	part_read_begin(p);
-	p->pin = sift_f2_pin_open(s->o->rel, s->store, p->d, (uint32) p->e->part_id);
+	p->pin = sift_f2_pin_open_deferred(s->o->rel, s->store, p->d, (uint32) p->e->part_id);
 	p->r->nspans = sift_f2_granule_spans(s->o->rel, p->pin->part, &s->f, &s->ks, &s->plan, p->r->spans);
 	p->r->g = p->r->nspans > 0 ? p->r->spans[0][0] : 0;
 	p->r->phys = sift_f2_store_part_phys(s->store, p->pin->col_map, p->cx);
@@ -340,9 +340,18 @@ offer_zones(const SiftStorePart *p, uint32 g)
 	}
 }
 
+static void
+part_read_dv(SiftStorePart *p)
+{
+	if (p->r->dv_ready)
+		return;
+	sift_f2_pin_refresh_dv(p->s->o->rel, p->pin, p->d);
+	p->r->dv_ready = true;
+}
+
 /* The granule of a table offered to the sink of the scan before a byte of it is read: true when the sink answered it */
 static bool
-granule_answered(const SiftStorePart *p, uint32 g)
+granule_answered(SiftStorePart *p, uint32 g)
 {
 	const SiftStoreScan *s = p->s;
 	const SiftF2PartPin *pin = p->pin;
@@ -350,6 +359,7 @@ granule_answered(const SiftStorePart *p, uint32 g)
 
 	if (o->gran_sink == NULL || s->vis != &table_vis || o->bridge != NULL)
 		return false;
+	part_read_dv(p);
 	offer_zones(p, g);
 	return o->gran_sink(o->gran_arg, &(SiftF2GranOffer) {.rel = o->rel,.part = pin->part,.desc = p->d,.schema = s->store->schema,.g = g,.gd = &pin->gdir[g],
 						 .dead = pin->dv != NULL ? sift_dv_granule(pin->dv, g) : NULL,.snap = o->snap,.preds = o->preds,.npreds = o->npreds,.decided = s->offer_decided,
@@ -540,6 +550,7 @@ part_load_granule(SiftStorePart *p)
 		count_granule(s, pruned);
 		if (pruned)
 			continue;
+		part_read_dv(p);
 		if (!part_handed_over(p, g))
 		{
 			p->r->gb = sift_f2_gbuf_load(s->o->rel, s->store, p->pin, g);
@@ -606,7 +617,7 @@ part_replay(void *arg, const void *host, SiftF2PartPin *pin, uint32 g)
 	SiftF2Batch b;
 
 	part_read_begin(p);
-	p->pin = sift_f2_pin_open(s->o->rel, s->store, &pin->desc, pin->part_id);
+	p->pin = sift_f2_pin_open_deferred(s->o->rel, s->store, &pin->desc, pin->part_id);
 	p->r->nspans = 1;
 	p->r->spans[0][0] = p->r->g = g;
 	p->r->spans[0][1] = g + 1;
