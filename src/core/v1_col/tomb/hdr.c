@@ -39,19 +39,33 @@ tomb_table_count(Relation rel, const SiftSegEntry *e, const SiftTombLog *t, uint
 }
 
 void
-tomb_read_page(Relation rel, uint64 gen, BlockNumber blk, uint32 from, SiftTombPageRead *read)
+tomb_read_page(Relation rel, uint64 gen, BlockNumber blk, uint32 from,
+			   bool published, uint64 remaining, SiftTombPageRead *read)
 {
-	Buffer		buf = sift_lane_read_locked(rel, blk, BUFFER_LOCK_SHARE);
+	Buffer		buf = published ? ReadBuffer(rel, blk) : sift_lane_read_locked(rel, blk, BUFFER_LOCK_SHARE);
 	Page		page = BufferGetPage(buf);
 	const SiftTombPage *tp = SIFT_TOMB_PAGE(page);
 
 	sift_store_check_page(rel, buf, SIFT_PT_WBUFDATA, gen);
-	read->nent = tp->nent;
-	read->next = tp->next;
+	read->nent = __atomic_load_n(&tp->nent, __ATOMIC_RELAXED);
 	if (read->nent > SIFT_TOMB_CAP || from > read->nent)
 		corrupt(rel, "Tombstone page %u lists %u entries, %u fit.", blk, read->nent, (uint32) SIFT_TOMB_CAP);
+	/* The acquired header count publishes both the entries and any links needed to reach them. */
+	if (published && read->nent - from >= remaining)
+	{
+		read->nent = from + remaining;
+		read->next = InvalidBlockNumber;
+	}
+	else
+	{
+		read->next = tp->next;
+		if (published && !BlockNumberIsValid(read->next))
+			corrupt(rel, "Tombstone log ends before its published entry count.");
+	}
 	memcpy(read->entries, SIFT_TOMB_ENTS(page) + from, (read->nent - from) * sizeof(SiftTomb));
-	UnlockReleaseBuffer(buf);
+	if (!published)
+		LockBuffer(buf, BUFFER_LOCK_UNLOCK);
+	ReleaseBuffer(buf);
 }
 
 /* The completeness the record says is the same; VACUUM freezing the transaction that made the log complete says nothing new */
