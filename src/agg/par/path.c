@@ -477,7 +477,7 @@ lookup_serial_why(PlannerInfo *root, const SiftV6Spec *spec, List *child_paths, 
 	}
 	if (passes > 1)
 		return "a lookup table past its share of work_mem is joined in passes of the scan";
-	if (reads_lookup_column(spec))
+	if (reads_lookup_column(spec) && sift_v6_spec_fold_set(spec) < 0)
 		return LOOKUP_LOADED;
 	return NULL;
 }
