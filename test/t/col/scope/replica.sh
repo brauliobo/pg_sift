@@ -11,17 +11,17 @@ REPO=${SIFT_REPO:?}
 
 SECS=$(knob SIFT_COL_REPLICA_SECS 15 3)
 plan 19
-node_init scp 49 "wal_level = replica
+FORMAT=${SIFT_FORMAT:-2}
+node_init scp 1 "wal_level = replica
 max_wal_senders = 4
 wal_keep_size = $(knob SIFT_WAL_KEEP 1GB 256MB)
-autovacuum = off
-sift.test_create_format1 = on"
+autovacuum = off"
 node_start scp || bail "primary start failed"
 sql scp "CREATE EXTENSION pg_sift_test CASCADE" \
 	"CREATE TABLE tenant_scope (dim_a_id int NOT NULL, tenant_id int NOT NULL, PRIMARY KEY (dim_a_id, tenant_id)) WITH (autovacuum_enabled = false)" \
 	"INSERT INTO tenant_scope SELECT m, 1 + (m * 31 + j * 13) % 40 FROM generate_series(1, 600) m, generate_series(0, 5) j WHERE j < m % 7 AND m NOT BETWEEN 100 AND 109" \
 	"CREATE INDEX tenant_scope_journal ON tenant_scope USING sift_col (dim_a_id, tenant_id) WITH (track_changes = 'ctid')" \
-	"CREATE TABLE events (id bigserial PRIMARY KEY, dim_a_id int, created_at timestamptz NOT NULL, v int NOT NULL, pad text) WITH (autovacuum_enabled = false)" \
+	"CREATE TABLE events (id bigserial PRIMARY KEY, dim_a_id int, created_at timestamptz NOT NULL, v int NOT NULL, pad text) WITH (autovacuum_enabled = false, fillfactor = 80)" \
 	"INSERT INTO events (dim_a_id, created_at, v, pad) SELECT CASE WHEN i % 97 = 0 THEN NULL WHEN i % 89 = 0 THEN 9999 ELSE 1 + (i * 7919) % 650 END,
 		timestamptz '2026-01-01' + (i % 300) * interval '1 day', i % 10, repeat('x', 60) FROM generate_series(1, 30000) i" \
 	"CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, v) WITH (write_buffer_limit = 64, scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id) max_multiplicity(64)')" \
@@ -55,7 +55,7 @@ sql scp "CREATE EXTENSION pg_sift_test CASCADE" \
 	END \$\$" \
 	>/dev/null || bail "setup failed"
 
-node_clone scp scs 50 "hot_standby_feedback = on
+node_clone scp scs 2 "hot_standby_feedback = on
 wal_receiver_status_interval = 1s"
 node_start scs || bail "standby start failed"
 ok "standby streaming from a base backup"
@@ -115,21 +115,39 @@ check "the standby reads every key through the scope path as its join does" test
 check "the same for sets of keys counted once" test "$(sql scs "SELECT scope_set_same('{2,9,31}') AND scope_set_same('{1,2,3,4,5,6}') AND scope_set_same('{40,41}') AND scope_set_same('{}')")" == t
 check "the standby reads as the primary does" test "$(sql scs "$SC")" == "$(sql scp "$SC")"
 check "the index verifies on the standby" test -z "$(sql scs "SELECT sift.col_verify('events_col', true)" 2>&1)"
-ENT="SELECT (SELECT count(*) FROM sift._test_col_scope_entries('events_col')) > 0"
-check "the standby holds scope segments" test "$(sql scs "$ENT")" == t
+scope_storage() {
+	local idx=$1 facts=$2 pairs=$3
+	if [[ $FORMAT == 1 ]]; then
+		scope_entries_are_join "$idx" "$facts" "$pairs"
+	else
+		echo "WITH stored AS (SELECT scope_key, rows FROM sift._test_f2_scope_keys('$idx', 0)),
+			expected AS (SELECT tenant_id, count(*) AS rows FROM $facts JOIN $pairs USING (dim_a_id) GROUP BY tenant_id)
+			SELECT NOT EXISTS (SELECT FROM stored FULL JOIN expected ON scope_key = tenant_id WHERE stored.rows IS DISTINCT FROM expected.rows)"
+	fi
+}
+if [[ $FORMAT == 1 ]]; then
+	ENT="SELECT EXISTS (SELECT FROM sift._test_col_scope_entries('events_col'))"
+else
+	ENT="SELECT EXISTS (SELECT FROM sift._test_f2_scope_dir('events_col'))"
+fi
+check "the standby holds stored scope data" test "$(sql scs "$ENT")" == t
 
-# the scope segments written again, replayed: the standby reads them (stored where the reader may) and exactly
-sql scp "REINDEX INDEX events_col" >/dev/null
+# A HOT update leaves the scope entry at the root TID even after REINDEX.
+hot=$(sql scp "INSERT INTO tenant_scope VALUES (5, 41)" \
+	"INSERT INTO events (id, dim_a_id, created_at, v, pad) VALUES (0, 5, '2026-01-01', 1, 'x')" \
+	"BEGIN" "UPDATE events SET pad = 'y' WHERE id = 0" \
+	"SELECT n_tup_hot_upd FROM pg_stat_xact_user_tables WHERE relname = 'events'" "COMMIT") || bail "HOT update failed"
+[[ $hot == 1 ]] || bail "expected one HOT update, got $hot"
+sql scp "REINDEX INDEX events_col" >/dev/null || bail "REINDEX of events_col failed"
 catchup scp scs || bail "the standby did not replay the REINDEX"
-ENTJ="SELECT (SELECT md5(string_agg(tid::text || ':' || key, ',' ORDER BY tid, key)) FROM sift._test_col_scope_entries('events_col') WHERE tid IN (SELECT ctid FROM events))
-	= (SELECT md5(string_agg(e.ctid::text || ':' || s.tenant_id, ',' ORDER BY e.ctid, s.tenant_id)) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id)"
+ENTJ=$(scope_storage events_col events tenant_scope)
 entries_are_join() {
 	out=$(sql scs "$ENTJ" 2>&1)
 	[[ $out == t ]] && return 0
 	out="standby: $out; primary: $(sql scp "$ENTJ" 2>&1); replayed $(sql scs "SELECT pg_last_wal_replay_lsn()") of $(sql scp "SELECT pg_current_wal_insert_lsn()")"
 	return 1
 }
-check "after a REINDEX of the primary the scope entries of the standby are the join" entries_are_join
+check "after a REINDEX of the primary the stored scope data of the standby agrees with the join" entries_are_join
 check "... and its reads are the join's" test "$(sql scs "$SC")" == t
 check "the index verifies on the standby after the REINDEX" test -z "$(sql scs "SELECT sift.col_verify('events_col', true)" 2>&1)"
 
@@ -156,14 +174,19 @@ check "two paths: readers on the standby, the scope path and the join of the uni
 catchup scp scs
 check "two paths: the standby reads as the join of the union, and as the primary does" test "$(twohop_reads scs)|$(sql scs "SELECT bool_and(hop_same(k)) FROM generate_series(1, 17) k")" == "same|t" \
 	-a "$(sql scs "$TWOHOP_Q_PAIR")" == "$(sql scp "$TWOHOP_Q_PAIR")"
-diag "two paths: the standby says $(twohop_why scs); stamps $(twohop_vouch scs)"
-sql scp "REINDEX INDEX hop_col" >/dev/null
-catchup scp scs
+if [[ $FORMAT == 1 ]]; then
+	diag "two paths: the standby says $(twohop_why scs); stamps $(twohop_vouch scs)"
+else
+	diag "two paths: the standby says $(twohop_why scs)"
+fi
+sql scp "REINDEX INDEX hop_col" >/dev/null || bail "REINDEX of hop_col failed"
+catchup scp scs || bail "the standby did not replay the REINDEX"
+HOP_ENTJ=$(scope_storage hop_col hop_events hop_pairs)
 hop_after_reindex() {
-	out="entries $(sql scs "$TWOHOP_ENTRIES"), reads $(twohop_reads scs), verify: $(sql scs "SELECT sift.col_verify('hop_col', true)" "SELECT sift.col_verify('grants_by_member', true)" "SELECT sift.col_verify('grants_by_group', true)" "SELECT sift.col_verify('memberships_by_member', true)" 2>&1)"
+	out="entries $(sql scs "$HOP_ENTJ"), reads $(twohop_reads scs), verify: $(sql scs "SELECT sift.col_verify('hop_col', true)" "SELECT sift.col_verify('grants_by_member', true)" "SELECT sift.col_verify('grants_by_group', true)" "SELECT sift.col_verify('memberships_by_member', true)" 2>&1)"
 	[[ $out == "entries t, reads same, verify: " ]]
 }
-check "two paths: after a REINDEX of the primary the entries of the standby are the join, its reads are the join's and the indexes verify" hop_after_reindex
+check "two paths: after a REINDEX of the primary the stored scope data of the standby agrees with the join, its reads are the join's and the indexes verify" hop_after_reindex
 
 node_promote scs
 for _ in $(seq 100); do [[ $(sql scs "SELECT pg_is_in_recovery()") == f ]] && break; sleep 0.1; done

@@ -27,6 +27,7 @@
 #include "core/catname.h"
 #include "core/store/store.h"
 #include "core/host.h"
+#include "core/visibility/visibility.h"
 
 PG_FUNCTION_INFO_V1(sift_test_member_hash);
 PG_FUNCTION_INFO_V1(sift_test_scope_expand);
@@ -91,18 +92,28 @@ sift_test_scope_expand(PG_FUNCTION_ARGS)
 
 /*
  * sift._test_col_scope_entries(index): every live entry of the scope segments, (generation, unit, address of the fact row, scope leaf, scope key) in the order the units are
- * stored; the scope leaf is the ordinal of its derived key among those of the schema
+ * stored; the scope leaf is the ordinal of its derived key among those of the schema. With visible_only, addresses resolve to the version visible in the snapshot.
  */
 Datum
 sift_test_col_scope_entries(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
 	Relation	index = sift_test_open_index_am(PG_GETARG_OID(0), AccessShareLock, "sift_col");
+	bool		visible_only = PG_NARGS() == 2 && PG_GETARG_BOOL(1);
+	Relation	heap = NULL;
+	TupleTableSlot *slot = NULL;
+	SiftVis		vis;
 	SiftDirSnapshot *dir;
 	SiftColBatch *batch = sift_cbatch_create(CurrentMemoryContext, sift_col_rel(index)->schema);
 
 	InitMaterializedSRF(fcinfo, 0);
 	dir = sift_dir_read(index);
+	if (visible_only)
+	{
+		heap = table_open(index->rd_index->indrelid, AccessShareLock);
+		slot = table_slot_create(heap, NULL);
+		sift_vis_begin(&vis, heap, GetActiveSnapshot(), index, 0);
+	}
 	for (int i = 0; i < dir->nsegs; i++)
 	{
 		SiftColSegment *seg;
@@ -114,9 +125,14 @@ sift_test_col_scope_entries(PG_FUNCTION_ARGS)
 		{
 			sift_cseg_decode_unit(seg, u, batch);
 			for (uint32 r = 0; r < batch->nrows; r++)
+			{
+				ItemPointerData tid;
+
+				sift_key_to_tid(batch->keys[r], &tid);
+				if (visible_only && !sift_vis_fetch(&vis, &tid, slot))
+					continue;
 				for (int c = 0, ord = 0; c < seg->schema->ncols; c++)
 				{
-					ItemPointerData tid;
 					Datum		v[5];
 					bool		nulls[5] = {false};
 
@@ -124,7 +140,6 @@ sift_test_col_scope_entries(PG_FUNCTION_ARGS)
 						continue;
 					if (!sift_col_bit_test(batch->col[c].nulls, r))
 					{
-						sift_key_to_tid(batch->keys[r], &tid);
 						v[0] = Int64GetDatum(dir->segs[i].gen);
 						v[1] = Int32GetDatum((int32) u);
 						v[2] = ItemPointerGetDatum(&tid);
@@ -134,8 +149,15 @@ sift_test_col_scope_entries(PG_FUNCTION_ARGS)
 					}
 					ord++;
 				}
+			}
 		}
 		sift_cseg_close(seg);
+	}
+	if (visible_only)
+	{
+		ExecDropSingleTupleTableSlot(slot);
+		sift_vis_end(&vis);
+		table_close(heap, AccessShareLock);
 	}
 	index_close(index, AccessShareLock);
 	return (Datum) 0;

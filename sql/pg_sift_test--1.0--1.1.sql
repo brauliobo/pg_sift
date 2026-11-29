@@ -1,5 +1,8 @@
 \echo Use "ALTER EXTENSION pg_sift_test UPDATE TO '1.1'" to execute this file. \quit
 
+CREATE FUNCTION sift._test_col_scope_entries(index regclass, visible_only bool, OUT gen int8, OUT unit int4, OUT tid tid, OUT scope int4, OUT key int8) RETURNS SETOF record
+	AS 'MODULE_PATHNAME', 'sift_test_col_scope_entries' LANGUAGE C STRICT;
+
 -- Format major 2 (src/col/f2/): a sift_store_test index turned into an index of the new format, and the layers on top of it
 CREATE FUNCTION sift._test_f2_scan_counters(reset bool) RETURNS int8[] AS 'MODULE_PATHNAME', 'sift_test_f2_scan_counters' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_prune_counters(reset bool) RETURNS int8[] AS 'MODULE_PATHNAME', 'sift_test_f2_prune_counters' LANGUAGE C STRICT;
