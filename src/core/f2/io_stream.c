@@ -7,7 +7,7 @@
 #include "storage/read_stream.h"
 
 #include "core/compat.h"
-#include "core/f2/pace.h"
+#include "core/maint/pace.h"
 #include "core/f2/io_stream.h"
 #include "core/maint/pacer.h"
 

@@ -10,6 +10,7 @@
 #include "postgres.h"
 #include "datatype/timestamp.h"
 #include "utils/timestamp.h"
+#include "core/maint/dir_maint.h"
 #include "core/ops.h"
 #include "bm25/merge/merge.h"
 #ifdef SIFT_TESTING

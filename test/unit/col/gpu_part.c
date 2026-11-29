@@ -1,11 +1,11 @@
 /*
- * test_gpu_part - which parts the device reads (col/gpu.c): a compacted part of the table is read on it, a level 0 part and a part in object storage are read on the CPU, which streams the object
+ * test_gpu_part - which parts the device reads (col/f2/gpu/chunk.c): a compacted part of the table is read on it, a level 0 part and a part in object storage are read on the CPU, which streams the object
  * through the cache of the tier and does not stop a scan on the wait for a remote read in the planning of the device.
  */
 #include "postgres.h"
 
 #include "core/f2/manifest/manifest.h"
-#include "col/gpu.h"
+#include "col/f2/gpu/chunk.h"
 #include "test/common/check.h"
 
 SiftVisClass

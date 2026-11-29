@@ -1,5 +1,5 @@
 /*
- * test/unit/core/f2/pace.c - the ring of the standby-safe horizon (core/f2/pace.c) as a seqlock: the writer makes the version odd, then stores the slots with release (or after a release
+ * test/unit/core/f2/pace.c - the ring of the standby-safe horizon (core/maint/pace.c) as a seqlock: the writer makes the version odd, then stores the slots with release (or after a release
  * fence), so that a reader on a weakly ordered CPU (ARM64) that sees a new slot also sees the odd version and discards its copy. The atomics of the source are logged in the order the writer issues them, and a reader
  * that copies the ring while a writer records never gets a sample whose time and horizon are of two records.
  */
@@ -11,7 +11,7 @@
 
 #include "test/common/bench.h"
 
-#include "core/f2/pace.h"
+#include "core/maint/pace.h"
 
 static const void *version_at;
 static bool odd,
@@ -45,7 +45,7 @@ logged_store(const void *p, int order)
 #define __atomic_thread_fence(o)	(logged_fence(o), __atomic_thread_fence(o))
 #define __atomic_store_n(p, v, o)	(logged_store(p, o), __atomic_store_n(p, v, o))
 
-#include "core/f2/pace.c"
+#include "core/maint/pace.c"
 
 #undef __atomic_compare_exchange_n
 #undef __atomic_thread_fence

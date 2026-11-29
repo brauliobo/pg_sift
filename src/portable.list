@@ -137,6 +137,7 @@ core/range.h
 core/span.h
 core/spool.h
 core/f1/store/store.h
+core/store/relocate.h
 core/varint.h
 core/visibility/visibility.h
 bm25/rank/int.h

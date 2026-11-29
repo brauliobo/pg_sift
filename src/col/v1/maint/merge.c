@@ -14,6 +14,7 @@
 #include "col/v1/maint/int.h"
 #include "col/v1/order/bound.h"
 #include "col/v1/point.h"
+#include "core/maint/dir_maint.h"
 #include "core/maint/pacer.h"
 #include "core/memtrack.h"
 

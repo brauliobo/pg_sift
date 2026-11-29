@@ -36,7 +36,7 @@
 #include "core/dispatch.h"
 #include "core/errctx.h"
 #include "core/cachebudget.h"
-#include "core/f2/pace.h"
+#include "core/maint/pace.h"
 #include "core/f2/progress.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/horizon.h"

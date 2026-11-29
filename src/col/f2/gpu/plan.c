@@ -26,6 +26,7 @@
 #include "col/f2/marks.h"
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/l0/stage.h"
+#include "col/f2/gpu/chunk.h"
 #include "col/gpu.h"
 #include "core/cmp.h"
 #include "table/f2/col_delta/col_delta.h"
@@ -773,10 +774,12 @@ sift_gpu_f2_part(const SiftGpuPlan *p, uint32 i, uint32 *g0, uint32 *g1)
 	*g1 = pp->g0 + pp->nsel;
 }
 
-const SiftPartDict *
+SiftGpuDictView
 sift_gpu_f2_dict(const SiftGpuPlan *p, uint32 i, int slot)
 {
-	return p->priv->part[i].dict[slot];
+	const SiftPartDict *d = p->priv->part[i].dict[slot];
+
+	return (SiftGpuDictView) {.n = d->n,.off = d->off,.bytes = d->bytes};
 }
 
 bool

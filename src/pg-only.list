@@ -529,9 +529,11 @@ col/f2/uniq/parts.h
 col/f2/choices.c
 col/f2/choices.h
 col/f2/zone_test.c
-col/gpu.c
+col/f2/gpu/chunk.c
+col/f2/gpu/chunk.h
 col/gpu.h
-col/gpu_unwrap.c
+col/chunk_hint.h
+col/f2/gpu/unwrap.c
 col/granule/cfilt/cc.c
 col/granule/cfilt/cc.h
 col/granule/cfilt/str_simd.c
@@ -811,8 +813,7 @@ core/f2/extent.c
 core/f2/extent.h
 core/f2/gate.h
 core/f2/meta_prefix.h
-core/f2/pace.c
-core/f2/pace.h
+core/f2/par_part.h
 core/f2/progress.c
 core/f2/progress.h
 core/f2/fsm/fsm.c
@@ -880,6 +881,9 @@ core/maint/inspect.c
 core/maint/jobs.c
 core/maint/vacuum_owed.c
 core/maint/int.h
+core/maint/pace.c
+core/maint/pace.h
+core/maint/dir_maint.h
 core/maint/pacer.c
 core/maint/pacer.h
 core/maint/pacer_test.c

@@ -1,9 +1,9 @@
 /*
- * core/f2/pace.c - the pacing and the standby-safe horizon of the maintenance of format major 2 (core/f2/pace.h).
+ * core/maint/pace.c - the pacing and the standby-safe horizon of the maintenance of format major 2 (core/maint/pace.h).
  */
 #include "postgres.h"
 
-#include "core/f2/pace.h"
+#include "core/maint/pace.h"
 
 /* A reader that loads a slot a writer stored also sees the odd version the writer set before it, on a weakly ordered CPU too, and discards its copy */
 #define LOAD(p)			__atomic_load_n(&(p), __ATOMIC_ACQUIRE)

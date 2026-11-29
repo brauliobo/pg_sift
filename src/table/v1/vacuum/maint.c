@@ -7,6 +7,7 @@
 
 #include "col/v1/wbuf.h"
 #include "core/maint/vacuum.h"
+#include "core/maint/dir_maint.h"
 #include "core/worker.h"
 
 void

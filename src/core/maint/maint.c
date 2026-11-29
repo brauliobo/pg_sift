@@ -24,6 +24,7 @@
 #include "utils/snapmgr.h"
 #include "utils/timestamp.h"
 
+#include "core/maint/dir_maint.h"
 #include "core/u64set.h"
 #include "core/catname.h"
 #include "core/errctx.h"

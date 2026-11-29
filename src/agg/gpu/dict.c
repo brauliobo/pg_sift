@@ -5,20 +5,19 @@
 #include "postgres.h"
 
 #include "agg/gpu/dict.h"
-#include "col/gpu.h"
 
 /* The code of the string in the dictionary of the part, whose strings are in byte order; -1: the part has none like it */
 static int64
-code_in(const SiftPartDict *d, const char *s, uint32 len)
+code_in(const SiftGpuDictView d, const char *s, uint32 len)
 {
 	uint32		lo = 0,
-				hi = d->n;
+				hi = d.n;
 
 	while (lo < hi)
 	{
 		const uint32 mid = lo + (hi - lo) / 2,
-					mlen = d->off[mid + 1] - d->off[mid];
-		int			c = memcmp(d->bytes + d->off[mid], s, Min(mlen, len));
+					mlen = d.off[mid + 1] - d.off[mid];
+		int			c = memcmp(d.bytes + d.off[mid], s, Min(mlen, len));
 
 		if (c == 0)
 			c = (mlen > len) - (mlen < len);
@@ -120,11 +119,11 @@ sift_gpu_units(const SiftGpuQuery *q, const SiftGpuPlan *p, MemoryContext cx, co
 bool
 sift_gpu_unit_str(const SiftGpuPlan *p, const SiftGpuUnit *u, int slot, int64 code, SiftAggStrIn *out)
 {
-	const SiftPartDict *d = p->ops->dict(p, u->part, slot);
+	const SiftGpuDictView d = p->ops->dict(p, u->part, slot);
 
-	if (code < 0 || code >= (int64) d->n)
+	if (code < 0 || code >= (int64) d.n)
 		return false;
-	*out = (SiftAggStrIn) {.p = d->bytes + d->off[code],.len = d->off[code + 1] - d->off[code]};
+	*out = (SiftAggStrIn) {.p = d.bytes + d.off[code],.len = d.off[code + 1] - d.off[code]};
 	return true;
 }
 

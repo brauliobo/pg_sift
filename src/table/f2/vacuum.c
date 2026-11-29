@@ -25,7 +25,7 @@
 #include "utils/timestamp.h"
 
 #include "core/compat.h"
-#include "core/f2/pace.h"
+#include "core/maint/pace.h"
 #include "core/f2/progress.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/del/pend.h"

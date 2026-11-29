@@ -24,7 +24,7 @@
 #include "core/crash_point.h"
 #include "core/compat.h"
 #include "core/f2/fsm/fsm.h"
-#include "core/f2/pace.h"
+#include "core/maint/pace.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"
 

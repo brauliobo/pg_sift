@@ -1,11 +1,11 @@
 /*
- * col/gpu.c - the chunks of a part of format major 2 as the device takes them (col/gpu.h).
+ * col/f2/gpu/chunk.c - the chunks of a part of format major 2 as the device takes them (col/f2/gpu/chunk.h).
  */
 #include "postgres.h"
 
 #include "agg/vk/layout.h"
 #include "col/codec/codec.h"
-#include "col/gpu.h"
+#include "col/f2/gpu/chunk.h"
 #include "col/granule/int.h"
 
 SiftVkKey

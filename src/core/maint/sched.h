@@ -27,7 +27,7 @@
 #include "datatype/timestamp.h"
 #include "port/atomics.h"
 
-#include "core/f2/pace.h"
+#include "core/maint/pace.h"
 #include "core/shm/port.h"
 
 #ifdef SIFT_SHM_STANDALONE
@@ -282,7 +282,7 @@ typedef struct SiftMaintShmem
 	SiftMaintCoalesced coalesced[SIFT_MAINT_COALESCED_SHARDS];	/* the requests a queued request already covers, counted without the lock */
 	SiftMaintWorkerSlot worker[SIFT_MAINT_MAX_WORKERS];
 	uint8		pad3[PG_CACHE_LINE_SIZE];
-	SiftStandbyHorizon horizon;		/* the primary's horizon as it was a minute ago: what a maintenance pass strips at (core/f2/pace.h) */
+	SiftStandbyHorizon horizon;		/* the primary's horizon as it was a minute ago: what a maintenance pass strips at (core/maint/pace.h) */
 	uint8		pad4[3 * PG_CACHE_LINE_SIZE - sizeof(SiftStandbyHorizon)];
 	pg_atomic_uint32 heat[SIFT_MAINT_HEAT];	/* reads of a relation, sampled 1 in 128 */
 	uint32		khash[SIFT_MAINT_SLOTS];	/* 0 for a free slot: the dedup scan reads 2 kB, not 64 kB */

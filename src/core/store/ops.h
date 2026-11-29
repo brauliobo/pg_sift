@@ -33,7 +33,6 @@ struct SiftColSchema;
 struct SiftGpuPlan;
 struct SiftHybridBatch;
 struct SiftGpuQuery;
-struct SiftPartDict;
 struct SiftScopeRouter;
 struct SiftStoreQuals;
 struct SiftTidBridge;
@@ -265,6 +264,13 @@ typedef struct SiftHybridOps
  * 6. Vulkan: the parts of the relation the device reads (plan, then load and unload their chunks), what the CPU scan leaves out because the device read it, and where a granule of the plan
  * is in its part. The plan and its query are the engine's (agg/gpu/scan.h); the format fills them.
  */
+typedef struct SiftGpuDictView
+{
+	uint32		n;
+	const uint32 *off;
+	const char *bytes;
+} SiftGpuDictView;
+
 typedef struct SiftGpuOps
 {
 	struct SiftGpuPlan *(*plan) (const struct SiftGpuQuery *q, MemoryContext mcxt);
@@ -274,7 +280,7 @@ typedef struct SiftGpuOps
 	void		(*keys) (const struct SiftGpuPlan *p, SiftVkKey *out);
 	void		(*tab_key) (const struct SiftGpuPlan *p, uint32 g0, uint32 g1, SiftVkTabKey *out);
 	void		(*part) (const struct SiftGpuPlan *p, uint32 i, uint32 *g0, uint32 *g1);
-	const struct SiftPartDict *(*dict) (const struct SiftGpuPlan *p, uint32 i, int slot);
+	SiftGpuDictView (*dict) (const struct SiftGpuPlan *p, uint32 i, int slot);
 	void		(*locate) (const struct SiftGpuPlan *p, uint32 i, uint32 *part_id, uint64 *part_gen, uint32 *granule);
 	bool		(*covers) (const struct SiftGpuPlan *p, uint64 part_gen);
 } SiftGpuOps;

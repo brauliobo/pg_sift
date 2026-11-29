@@ -1,5 +1,5 @@
 /*
- * col/gpu_unwrap.c - a blob of the column codec as the device reads it (col/gpu.h): the device unwraps LZ4, so a node wrapped in zstd (what a cold part writes for a stream that shrinks by a
+ * col/f2/gpu/unwrap.c - a blob of the column codec as the device reads it (col/f2/gpu/chunk.h): the device unwraps LZ4, so a node wrapped in zstd (what a cold part writes for a stream that shrinks by a
  * few percent: low cardinality columns, dates, small integers) is replaced here by the node it holds, and the nodes a cold part writes under that layer only (DELTA_BYTE, BSS) by a
  * frame of reference of whole bytes, which is what they decode to. The layout of the nodes is the codec's (col/codec/write.c): a node is a multiple of 8 bytes
  * and the byte lengths of the children of RLE, DICT, ALP and SCALE are in the node, so no leaf has to be measured.
@@ -10,7 +10,7 @@
 
 #include "col/codec/codec.h"
 #include "col/compress.h"
-#include "col/gpu.h"
+#include "col/f2/gpu/chunk.h"
 
 #define BLOB_HEAD	SIFT_CC_HDRLEN
 #define BLOB_TAIL	8				/* the checksum of the blob and its padding */

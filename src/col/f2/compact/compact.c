@@ -28,7 +28,7 @@
 #include "core/crash_point.h"
 #include "core/f2/col_delta_anchor.h"
 #include "core/f2/gate.h"
-#include "core/f2/pace.h"
+#include "core/maint/pace.h"
 #include "core/page_io.h"
 #include "core/visibility/visibility.h"
 #include "core/wal_conflict.h"

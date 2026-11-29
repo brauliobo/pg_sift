@@ -893,8 +893,8 @@ src/core/f1/dirchain/int.h	src/core/dirchain_int.h
 src/core/f1/dirchain/memo.c	src/core/dirchain_memo.c	
 src/core/f1/dirchain/test.c	src/core/dirchain_test.c	
 src/core/f2/gate.h	src/core/f2/f2_gate.h	
-src/core/f2/pace.c	src/core/f2/f2_pace.c	
-src/core/f2/pace.h	src/core/f2/f2_pace.h	
+src/core/maint/pace.c	src/core/f2/f2_pace.c	
+src/core/maint/pace.h	src/core/f2/f2_pace.h	
 src/core/f2/progress.c	src/core/f2/f2_progress.c	
 src/core/f2/progress.h	src/core/f2/f2_progress.h	
 src/core/f2/ux.c	src/core/f2/f2_ux.c	
@@ -1128,3 +1128,8 @@ src/core/f1/store/store.h	src/core/store/store.h
 src/core/f1/store/test.c	src/core/store/test.c	
 src/core/f1/store/test_am.c	src/core/store/test_am.c	
 src/core/f1/store/test_int.h	src/core/store/test_int.h	
+src/col/f2/gpu/chunk.c	src/col/gpu.c	
+src/col/f2/gpu/unwrap.c	src/col/gpu_unwrap.c	
+src/core/maint/pace.c	src/core/f2/pace.c	
+src/core/maint/pace.h	src/core/f2/pace.h	
+src/core/f1/space/space.c	src/core/shrink.c	
