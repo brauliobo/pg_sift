@@ -9,6 +9,7 @@
 #include "access/xact.h"
 #include "utils/snapmgr.h"
 
+#include "col/f2/scope/cache.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
@@ -58,9 +59,8 @@ sift_f2s_meta_map(const SiftScopeMeta *m, SiftGenMap *gm)
  * under the snapshot, a deleter at a time), and no partition keeps a slab or a pending delete: what the cubes count is then what the heap, or the versions of the table, show the snapshot.
  */
 static bool
-parts_match(Relation rel, const SiftManifestRead *manifest, const SiftScopeMeta *m, Snapshot snap, bool settled)
+parts_match(const SiftPlanSnapshot *plan, const SiftScopeMeta *m, Snapshot snap, bool settled)
 {
-	const SiftManifestRead mr = *manifest;
 	FullTransactionId xmin = sift_vis_snap_xmin(snap);
 	uint32		named = 0,
 				found = 0,
@@ -70,12 +70,12 @@ parts_match(Relation rel, const SiftManifestRead *manifest, const SiftScopeMeta 
 	sift_f2s_meta_map(m, &gm);
 	for (uint32 e = 0; e < m->hdr.nparts; e++)
 		named += m->parts[e].part_gen != 0;
-	for (int k = 0; k < mr.n; k++)
+	for (int k = 0; k < plan->npartitions; k++)
 	{
-		int			np;
-		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr.entries[k], &np);
+		const int	np = plan->partlists[k].nparts;
+		const SiftPartDesc *parts = plan->partlists[k].parts;
 
-		if (settled && (mr.entries[k].l0_slab_blk != InvalidBlockNumber || mr.entries[k].pend_del_blk != InvalidBlockNumber))
+		if (settled && (plan->partitions[k].l0_slab_blk != InvalidBlockNumber || plan->partitions[k].pend_del_blk != InvalidBlockNumber))
 			return false;
 		for (int j = 0; j < np; j++)
 		{
@@ -198,15 +198,13 @@ sift_f2s_schema_matches(const SiftF2Store *store, const SiftScopeMeta *m)
 static bool
 scope_matches(Relation rel, const SiftF2Store *store, int ord, Snapshot snap, bool settled)
 {
-	SiftScopeMeta m;
-	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
-	bool		ok;
+	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
+	const SiftManifestRead mr = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
+	const SiftScopeMeta *m = sift_f2_scope_cache_get(rel, plan, ord, CurrentMemoryContext);
 
-	if (!sift_f2s_object(rel, ord, &m, SIFT_SMETA_OPEN_LAZY_TOPK))
+	if (m == NULL)
 		return false;
-	ok = sift_f2s_schema_matches(store, &m) && parts_match(rel, &mr, &m, snap, settled) && sift_f2s_pairs_unchanged(rel, ord, &m, snap) && (!settled || sift_f2s_deltas_clear(rel, store, ord, &mr));
-	sift_scope_meta_close(&m);
-	return ok;
+	return sift_f2s_schema_matches(store, m) && parts_match(plan, m, snap, settled) && sift_f2s_pairs_unchanged(rel, ord, m, snap) && (!settled || sift_f2s_deltas_clear(rel, store, ord, &mr));
 }
 
 Snapshot

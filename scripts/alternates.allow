@@ -281,8 +281,7 @@ test/expected/col/ord_rowcompare_1.out	95a66444f07d0ce4128817ceb17d9386acd0a691	
 test/expected/col/point/dir_1.out	04a7b4965d2a574eec22a01d19697bc4823c5634	17	t = timestamp '1999-01-01'
 test/expected/col/point/dir_1.out	089b736f352809b9a5e23c37515171e2564f3ccb	17	d = date '2030-01-01'
 test/expected/col/point/dir_1.out	2e3f51aea843ac2ad4e29d2b67cf22ebb119ca8d	17	i2 = 1500
-test/expected/col/scope/covered_1.out	9dc90d1a3b5280912d00be3de0cd619e4094aca7	17	n | same |                   route
-test/expected/col/scope/covered_1.out	f6687a7681a077d6a06956e18d0a3469befbb7eb	17	5 | t    | scan of the facts (the members of the key)
+test/expected/col/scope/covered_1.out	e8e62f9440894d0d83bd280fe06451c059ca7b6b	17	5 | t    | Member scan
 test/expected/col/scope/dedupe_1.out	10914ac895e189259981481a1f50edf711da0c5c	17	3 | count  | t    | Member scan
 test/expected/col/scope/dedupe_1.out	8cf017b3de7c7ab05db0371dcf6310d2b8764c7f	17	5 | count  | t    | Member scan
 test/expected/col/scope/dedupe_1.out	98f9c56518e36b2526eae8125e9d81241a6bc8aa	17	4 | count  | t    | Member scan
@@ -291,8 +290,7 @@ test/expected/col/scope/dedupe_1.out	c484e0969ad140eb8e2ffa1b8e0ae71b103b31d6	17
 test/expected/col/scope/dedupe_1.out	c57c1a383351daa20fdd2cc44013a24c3788ca6d	17	4 | count | t    | Member scan
 test/expected/col/scope/dedupe_1.out	cfba441e1985535b6375b53a2b47ae2c786bf17b	17	6 | count  | t    | Member scan
 test/expected/col/scope/dedupe_1.out	e8a1795fc830298a93abfdc20e6b02f2b572bc9f	17	1 | count  | t    | Member scan
-test/expected/col/scope/hot_chain_1.out	9dc90d1a3b5280912d00be3de0cd619e4094aca7	17	n | same |                   route
-test/expected/col/scope/hot_chain_1.out	f6687a7681a077d6a06956e18d0a3469befbb7eb	17	5 | t    | scan of the facts (the members of the key)
+test/expected/col/scope/hot_chain_1.out	e8e62f9440894d0d83bd280fe06451c059ca7b6b	17	5 | t    | Member scan
 test/expected/col/scope/manymany_1.out	fca40f6eba20f24567ac1098b1961068caee4cb5	17	n | same |    route
 test/expected/col/skip_map_1.out	200271921995c65698d6521f4cb726bcc492fec3	18	sm_o | avg(f)  | 6 | k < 0                 | normal                    |
 test/expected/col/skip_map_1.out	42c9691c59600b08f1427499788fe9278580ae86	18	sm_o | avg(f)  | 3 | k = 500               | normal                    |

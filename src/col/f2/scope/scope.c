@@ -288,9 +288,9 @@ static SiftF2Scope *
 scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const int64 *keys, uint32 nkeys, SiftKeyMap *km)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
-	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
-	SiftManifestRead mr;
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope reader");
+	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, cx);
+	const SiftManifestRead mr = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftF2Scope *sc = palloc0(sizeof(SiftF2Scope));
 	SiftF2ScopeCfg *cfg = palloc(sizeof(SiftF2ScopeCfg));
@@ -318,7 +318,6 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 	sift_f2s_cfg(rel, store, ord, cfg);
 	sift_f2s_cfg_rings_of(cfg, store, &sc->meta);
 	cfg->mem = sift_f2s_mem_open(heap, rel, store, cfg, false);
-	mr = sift_manifest_read_range(rel, NULL, NULL);
 	p = sift_f2s_parts_new(rel, store, heap, cfg, snap, NULL, sc->meta.hdr.nparts);
 	p->excl_leaf = excl_col > 0 ? store->att_first[excl_col] : -1;
 	p->km = km;
@@ -384,7 +383,7 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 	}
 	p->fkeys = keys;
 	p->nfkeys = nkeys;
-	if (live && !sift_f2s_overlay_open(p, &mr, &sc->meta, sc->cached))
+	if (live && !sift_f2s_overlay_open(p, plan, &sc->meta, sc->cached))
 		return scope_abandon(cx, old, rel, heap);
 	if (!live)
 		sift_f2s_stored_visibility(p, &mr);

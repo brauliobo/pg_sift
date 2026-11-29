@@ -583,15 +583,15 @@ sift_f2s_stored_visibility(SiftF2ScopeParts *p, const SiftManifestRead *mr)
 
 /* The parts of the manifest the summary does not name, after the ones it does */
 static void
-add_unnamed_parts(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScopeMeta *m)
+add_unnamed_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m)
 {
 	SiftGenMap	named;
 
 	sift_f2s_meta_map(m, &named);
-	for (int k = 0; k < mr->n; k++)
+	for (int k = 0; k < plan->npartitions; k++)
 	{
-		int			np;
-		SiftPartDesc *parts = sift_manifest_read_parts(p->rel, &mr->entries[k], &np);
+		const int	np = plan->partlists[k].nparts;
+		const SiftPartDesc *parts = plan->partlists[k].parts;
 
 		for (int j = 0; j < np; j++)
 		{
@@ -600,12 +600,12 @@ add_unnamed_parts(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftSco
 
 			if (sift_f2s_gen_map_find(&named, parts[j].part_gen, &at))
 				continue;
-			part = sift_part_open_desc(p->rel, &parts[j], (uint32) mr->entries[k].part_id);
+			part = sift_part_open_desc(p->rel, &parts[j], (uint32) plan->partitions[k].part_id);
 			if (part->hdr.ngranules == 0)
 				continue;
 			if (p->n + p->nadd == p->cap)
 				p->s = repalloc(p->s, (p->cap = Max(p->cap * 2, 16)) * sizeof(SiftF2ScopeSlot));
-			p->s[p->n + p->nadd++] = (SiftF2ScopeSlot) {.part_gen = parts[j].part_gen,.part_id = mr->entries[k].part_id,.d = parts[j],.ng = part->hdr.ngranules,.part = part};
+			p->s[p->n + p->nadd++] = (SiftF2ScopeSlot) {.part_gen = parts[j].part_gen,.part_id = plan->partitions[k].part_id,.d = parts[j],.ng = part->hdr.ngranules,.part = part};
 		}
 	}
 }
@@ -694,20 +694,21 @@ added_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, MemoryContext cx, ui
 }
 
 bool
-sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScopeMeta *m, const SiftScopeMeta *cached)
+sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m, const SiftScopeMeta *cached)
 {
+	const SiftManifestRead mr = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
 	uint64		stamp,
 				rows;
 	MemoryContext rows_cx = GetMemoryChunkContext(p);
 	bool		ok,
 				added_ok = true;
 
-	parts_visibility_begin(p, mr);
-	add_unnamed_parts(p, mr, m);
-	p->settled_ok = cached != NULL && p->excl_leaf < 0 && p->sc->mem == NULL && sift_f2s_overlay_stamp(p, mr, &stamp);
+	parts_visibility_begin(p, &mr);
+	add_unnamed_parts(p, plan, m);
+	p->settled_ok = cached != NULL && p->excl_leaf < 0 && p->sc->mem == NULL && sift_f2s_overlay_stamp(p, &mr, &stamp);
 	if (p->settled_ok && (p->settled = sift_f2_scope_snap_find(cached, stamp)) != NULL)
 	{
-		slots_unseen_lazy(p, mr);
+		slots_unseen_lazy(p, &mr);
 		sift_f2_scope_snap_grown(p->settled, GetMemoryChunkContext(p));
 		p->added = p->settled->added;
 		p->gone = p->settled->gone;
@@ -719,10 +720,10 @@ sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, const Sif
 		p->settled = sift_f2_scope_snap_start(cached, stamp);
 		rows_cx = p->settled->cx;
 	}
-	ok = load_partitions(p, mr, overlay_cap(p), &rows);
+	ok = load_partitions(p, &mr, overlay_cap(p), &rows);
 	if (ok)
 	{
-		p->added = added_open(p, mr, rows_cx, rows, overlay_cap(p), &added_ok);
+		p->added = added_open(p, &mr, rows_cx, rows, overlay_cap(p), &added_ok);
 		ok = added_ok;
 	}
 	if (ok && p->settled != NULL)
