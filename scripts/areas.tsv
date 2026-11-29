@@ -52,6 +52,7 @@
 ^scripts/prod-viability-gate\.py$	^tap-shell-(agg/viability_gate)$|{ci}
 ^scripts/bpr/	^tap-shell-(core/storage_bpr)$|{ci}
 ^scripts/load/	^tap-shell-core/load_(gate|workloads|repl|stress)$|{ci}
+^test/t/lib/oltp_hook_cpu\.py$	^tap-shell-core/oltp_hook_zero_tax$|{ci}
 ^test/t/lib/load\.bash$	^tap-shell-core/load_(gate|workloads|repl|stress)$|{ci}
 ^(test/t/col/f2/aux_reads_scale\.py)$	^tap-shell-(col/f2/aux_reads_scale)$|{ci}
 ^(test/t/table/f2/object_store_mock\.py)$	^tap-shell-(col/f2/tier_s3_faults)$|{ci}

@@ -2,7 +2,7 @@
 # A plain statement costs the hooks of the library next to nothing, in a database that has no extension and in one that has it beside plain tables: a 6-table B-tree join, a single-row SELECT,
 # an INSERT and an ALTER TABLE on plain heap tables with 5 B-tree indexes each ask no format about an index of another access method (the probes of the testing library count them), read no more of
 # pg_depend than a server that has not loaded the library, and plan as fast as it does (the same database on both servers: the extension itself adds operator families that every plan of the
-# database sees). The statements of the library still plan as its own.
+# database sees). The join measures planning; the prepared lookup uses a warm plan to measure the executor. The statements of the library still plan as its own.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 TABLES=6
@@ -20,17 +20,18 @@ node_start un || bail "start failed"
 
 db() { local node=$1 d=$2; shift 2; psql -X -At -q -v ON_ERROR_STOP=1 -h "$(dir "$node")/sock" -p "$(port "$node")" -U postgres -d "$d" "${@/#/--command=}"; }
 
+# PG18 loads the AM handlers of the join operator families. OID keeps the B-tree workload and has no sift_col family.
 schema() {
 	local node=$1 d=$2 i
 	for i in $(seq $TABLES); do
-		db "$node" "$d" "CREATE TABLE t$i (id int PRIMARY KEY, a int, b int, c int, d int)" \
+		db "$node" "$d" "CREATE TABLE t$i (id oid PRIMARY KEY, a oid, b oid, c oid, d oid)" \
 			"CREATE INDEX ON t$i (a)" "CREATE INDEX ON t$i (b)" "CREATE INDEX ON t$i (c)" "CREATE INDEX ON t$i (d)" \
-			"INSERT INTO t$i SELECT g, g, g, g, g FROM generate_series(1, 200) g" "ANALYZE t$i" >/dev/null || bail "schema of $node/$d failed"
+			"INSERT INTO t$i SELECT g::oid, g::oid, g::oid, g::oid, g::oid FROM generate_series(1, 200) g" "ANALYZE t$i" >/dev/null || bail "schema of $node/$d failed"
 	done
 }
 
-JOIN="SELECT count(*) FROM t1 JOIN t2 USING (id) JOIN t3 USING (id) JOIN t4 USING (id) JOIN t5 USING (id) JOIN t6 USING (id) WHERE t1.a < 50"
-LOOKUP="SELECT * FROM t1 WHERE id = 7"
+JOIN="SELECT count(*) FROM t1 JOIN t2 USING (id) JOIN t3 USING (id) JOIN t4 USING (id) JOIN t5 USING (id) JOIN t6 USING (id) WHERE t1.a < 50::oid"
+LOOKUP="SELECT * FROM t1 WHERE id = 7::oid"
 FILL_PROBE="CREATE FUNCTION probes(bool) RETURNS int8 AS 'pg_sift', 'sift_test_foreign_probes' LANGUAGE C STRICT"
 
 for d in postgres mixed; do
@@ -61,53 +62,19 @@ depend_scans() {
 	echo $((after - before))
 }
 
-# Batch simple queries to keep client round trips out of the backend CPU samples. Each statement still plans and runs separately.
-statements() {
-	awk -v runs="$1" -v sql="$(<"$2")" 'BEGIN {
-		for (i = 1; i <= runs; i++)
-			printf "%s%s", sql, (i % 10 == 0 || i == runs) ? ";\n" : "\\; "
-	}'
-}
-
-latency() {
-	local node=$1 d=$2 file=$3 runs=$4 start=$(dir "$1")/cpu.start end=$(dir "$1")/cpu.end
-	{
-		echo "SELECT pg_backend_pid() AS pid \\gset"
-		echo "\\setenv BACKEND_PID :pid"
-		echo "\\o /dev/null"
-		statements "$WARMUP" "$file"
-		echo "\\! cut -d' ' -f1 /proc/\$BACKEND_PID/schedstat >$start"
-		statements "$runs" "$file"
-		echo "\\! cut -d' ' -f1 /proc/\$BACKEND_PID/schedstat >$end"
-	} | psql -X -q -v ON_ERROR_STOP=1 -h "$(dir "$node")/sock" -p "$(port "$node")" -U postgres -d "$d" >/dev/null || return 1
-	awk -v runs="$runs" -v s="$(<"$start")" -v e="$(<"$end")" 'BEGIN {
-		if (s !~ /^[0-9]+$/ || e !~ /^[0-9]+$/ || e <= s) exit 1
-		printf "%.3f\n", (e - s) / runs / 1000
-	}'
-}
-
-# Compare paired rounds, alternating which server goes first. Use the median paired ratio to dampen transient load.
 latencies() {
-	local d=$1 file=$2 runs=$3 rounds=$4 r un oz un_time oz_time pairs=()
-	for ((r = 0; r < rounds; r++)); do
-		if ((r % 2 == 0)); then
-			un=$(latency un "$d" "$file" "$runs") && oz=$(latency oz "$d" "$file" "$runs") || bail "CPU sample failed"
-		else
-			oz=$(latency oz "$d" "$file" "$runs") && un=$(latency un "$d" "$file" "$runs") || bail "CPU sample failed"
-		fi
-		pairs+=("$un $oz")
-		diag "CPU sample $((r + 1)) $d/${file##*/}: $oz us with the library, $un us without"
-	done
-	read -r un_time oz_time < <(printf '%s\n' "${pairs[@]}" | awk '{ print $0, $2 / $1 }' |
-		sort -k3,3n | awk -v middle="$((rounds / 2 + 1))" 'NR == middle { print $1, $2 }')
-	LAT_UN=$un_time LAT_OZ=$oz_time
+	local d=$1 file=$2 runs=$3 rounds=$4 samples
+	samples=$(python3 -I "$TAP_LIB/oltp_hook_cpu.py" "$d" "$file" "$runs" "$rounds" "$WARMUP" \
+		"$(dir un)/sock" "$(port un)" "$(dir oz)/sock" "$(port oz)") || bail "CPU sample failed"
+	printf '%s\n' "${samples%$'\n'*}"
+	read -r LAT_UN LAT_OZ <<<"${samples##*$'\n'}"
 }
 within() { awk -v a="$1" -v b="$2" -v pct="$3" 'BEGIN { exit !(a <= b * (1 + pct / 100)) }'; }
 
 SCRIPTS=$(dir oz)/lat
 mkdir -p "$SCRIPTS"
 echo "EXPLAIN (COSTS off) $JOIN" >"$SCRIPTS/join.sql"
-echo "$LOOKUP" >"$SCRIPTS/lookup.sql"
+printf 'PREPARE lookup AS %s;\nEXECUTE lookup\n' "$LOOKUP" >"$SCRIPTS/lookup.sql"
 
 out=$(probes postgres)
 check "a database without the extension: no relation of another access method is opened by a hook ($out)" test "$out" -eq 0
