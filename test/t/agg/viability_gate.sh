@@ -7,7 +7,7 @@
 # One GATE_ROW line a case (a comment, as the job log of a passing test keeps comments) and one check each. PROD_GATE_ONLY=RE runs the cases whose name matches, PROD_GATE_ROWS the
 # smallest size, PROD_GATE_LANES the cases that run side by side (2), PROD_GATE_CACHE the sift.backend_cache_kb of the operations (1MB).
 # A server built with assertions or run under a sanitizer judges everything but the resident memory (the shadow memory and the checks of an allocation move it).
-# The nodes write no full-page images: with max_wal_size 48 MB the VACUUM of a 4x heap crossed checkpoints and imaged its pages again, a cost of PostgreSQL the 1x did not pay.
+# The nodes write no full-page images: the VACUUM of a 4x heap can cross checkpoints and image pages again, a cost the 1x does not pay.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 REPO=${SIFT_REPO:?}
 
@@ -18,7 +18,9 @@ shared_buffers = 64MB
 full_page_writes = off
 restart_after_crash = on
 sift.async_maintenance = off"
-node_init pv 0 "$NODE_CONF"
+node_init pv 0 "$NODE_CONF
+max_wal_size = 96MB
+wal_recycle = on"
 node_init pvav 1 "$NODE_CONF
 autovacuum = on
 log_line_prefix = '%b [%p] '
@@ -44,9 +46,9 @@ if [[ $(sql pv "SHOW debug_assertions") == on || -n ${SIFT_PRELOAD:-} ]]; then
 	args+=(--no-rss)
 	diag "assertions or sanitizer: the resident memory is not judged, the memory scopes, the temp files, the disk and the autovacuum worker are"
 fi
-out=$(gate run "${args[@]}" 2>"$(dir pv)/gate.err")
+out=$(gate run "${args[@]}" 2>"$(dir pv)/gate.log")
 diag "$(grep '^GATE_' <<<"$out")"
-diag "$(cat "$(dir pv)/gate.err")"
+diag "$(cat "$(dir pv)/gate.log")"
 diag "gate wall time: ${SECONDS} s"
 rows=$(grep '^GATE_ROW ' <<<"$out")
 done_testing

@@ -430,12 +430,12 @@ sift_rowbuf_add_granule(SiftRowBuf *rb, const SiftGranuleView *v, const SiftRowV
 
 /* The numerics of chunk pc of n rows written as scaled integers, for a column that now keeps numeric values: a NaN keeps its datum in the payload of its exception */
 static void
-widen_num64(const SiftGranuleView *v, int pc, int scale, int n, bool *nv, uint8 *tv, SiftStrCell *sv)
+widen_num64(const SiftGranuleView *v, int pc, int scale, int n, int from, int to, bool *nv, uint8 *tv, SiftStrCell *sv)
 {
 	int64	   *iv = palloc(Max(n, 1) * sizeof(int64));
 
 	sift_granule_ints(v, pc, iv, nv);
-	for (int r = 0; r < n; r++)
+	for (int r = from; r < to; r++)
 	{
 		uint32		len = 0;
 		const char *p = tv[r] != 0 ? sift_granule_exc_payload(v, pc, r, &len) : NULL;
@@ -447,8 +447,7 @@ widen_num64(const SiftGranuleView *v, int pc, int scale, int n, bool *nv, uint8 
 			p = DatumGetPointer(d);
 			len = VARSIZE_ANY(p);
 		}
-		sv[r] = (SiftStrCell) {.p = p,.len = len,.isnull = p == NULL};
-		nv[r] = p == NULL;
+		sv[r - from] = (SiftStrCell) {.p = p,.len = len,.isnull = p == NULL};
 		tv[r] = 0;
 	}
 	pfree(iv);
@@ -465,15 +464,16 @@ typedef struct DecodedCol
 } DecodedCol;
 
 static DecodedCol
-decode_column(const SiftRowBuf *rb, const SiftGranuleView *v, int c, int pc, int len, const SiftCodeMap *code_map, const SiftColRemap *remap)
+decode_column(const SiftRowBuf *rb, const SiftGranuleView *v, int c, int pc, int from, int to, const SiftCodeMap *code_map, const SiftColRemap *remap)
 {
+	int			len = sift_granule_chunk_len(v, pc);
 	DecodedCol	d = {.nv = palloc(Max(len, 1) * sizeof(bool)),.tv = palloc(Max(len, 1))};
 
 	sift_granule_tags(v, pc, d.tv);
 	if (remap != NULL && remap->num64_scale != NULL && remap->num64_scale[c] >= 0)
 	{
-		d.sv = palloc(Max(len, 1) * sizeof(SiftStrCell));
-		widen_num64(v, pc, remap->num64_scale[c], len, d.nv, d.tv, d.sv);
+		d.sv = palloc(Max(to - from, 1) * sizeof(SiftStrCell));
+		widen_num64(v, pc, remap->num64_scale[c], len, from, to, d.nv, d.tv, d.sv);
 	}
 	else if (rb->kinds[c] == SIFT_CELL_INT)
 	{
@@ -490,8 +490,8 @@ decode_column(const SiftRowBuf *rb, const SiftGranuleView *v, int c, int pc, int
 	}
 	else
 	{
-		d.sv = palloc(Max(len, 1) * sizeof(SiftStrCell));
-		sift_granule_strs(v, pc, d.sv);
+		d.sv = palloc(Max(to - from, 1) * sizeof(SiftStrCell));
+		sift_granule_strs_range(v, pc, from, to, d.sv);
 	}
 	return d;
 }
@@ -506,9 +506,9 @@ store_decoded(SiftRowBuf *rb, int c, int dst, int from, int to, const SiftGranul
 
 		if (rb->kinds[c] == SIFT_CELL_STR)
 		{
-			cell.isnull = d->sv[at].isnull;
-			cell.s = d->sv[at].p;
-			cell.slen = d->sv[at].len;
+			cell.isnull = d->sv[at - from].isnull;
+			cell.s = d->sv[at - from].p;
+			cell.slen = d->sv[at - from].len;
 		}
 		else
 		{
@@ -580,7 +580,7 @@ add_granule_rows(SiftRowBuf *rb, const SiftGranuleView *v, const SiftRowVer *ver
 		}
 		else
 		{
-			DecodedCol	d = decode_column(rb, v, c, pc, sift_granule_chunk_len(v, pc), code_map, remap);
+			DecodedCol	d = decode_column(rb, v, c, pc, r0, r1, code_map, remap);
 
 			store_decoded(rb, c, base, r0, r1, v, pc, &d);
 			if (sift_rowbuf_is_group(rb, c))
@@ -614,7 +614,7 @@ add_granule_rows(SiftRowBuf *rb, const SiftGranuleView *v, const SiftRowVer *ver
 			if (pc < 0 || total == 0)
 				continue;
 			MemoryContextSwitchTo(col_cx);
-			d = decode_column(rb, v, c, pc, sift_granule_chunk_len(v, pc), code_map, remap);
+			d = decode_column(rb, v, c, pc, from, from + total, code_map, remap);
 			store_decoded(rb, c, rb->nelem[g], from, from + total, v, pc, &d);
 			MemoryContextReset(col_cx);
 		}

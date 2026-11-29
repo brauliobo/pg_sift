@@ -10,7 +10,7 @@ B the budget of the case and dN = N(4x) - N(1x):
   beta_rss  = (P4 - P1) / dN and beta_exact = (X4 - X1) / dN, in bytes a row                                          at most 8 and 2
   P4 at most 3 B + base (8 MiB, 12 for a maintenance, 16 for a parallel build)
   temp_bytes (pg_stat_database) and the files left in pg_ls_tmpdir(): `zero` cases write none under temp_file_limit 1 MB, `cap` cases stay under their cap with alpha_tmp at most 5, every case leaves none
-  alpha_time = T4 / max(T1, 0.05 s) at most 5.5 (a case over it measures the smallest and the largest size once more and keeps the lower times); alpha_disk = size after a churn and VACUUM over the size of a clean build, at most 2 and no growth over 3 cycles
+  alpha_time = T4 / max(T1, 0.05 s) at most 5.5 (a case over it measures the smallest and the largest size once more after the lanes finish, and keeps the lower times); alpha_disk = size after a churn and VACUUM over the size of a clean build, at most 2 and no growth over 3 cycles
   maint_autovacuum_isolation: a real autovacuum worker with autovacuum_work_mem 2 MB and maintenance_work_mem 64 MB stays under 20 MiB and its scopes report that budget.
 
   scripts/prod-viability-gate.py run [--scale-base N] [--only RE] [--summary-tsv PATH] [--dir D] [--av-host H --av-port P --av-log FILE] [--no-rss]
@@ -346,7 +346,8 @@ def trial(env, ctl, c, s, n, dump, pm):
     """setup, then one fresh backend runs the ops one by one (peak and scopes of each, the largest kept); the temp files are read once it has exited, which is when its statistics are flushed.
     An operation that fails keeps what was measured up to there (a crash restarts the server first)"""
     dump = dump.replace("{s}", s)
-    script(env, BUILD + fill(c.drop + c.setup, s, n, dump))
+    if c.drop or c.setup:
+        script(env, BUILD + fill(c.drop + c.setup, s, n, dump))
     if c.settled:
         settle_horizon(ctl)
     me = Psql(env)
@@ -388,7 +389,8 @@ def trial(env, ctl, c, s, n, dump, pm):
     wait_until(lambda: backend_gone(ctl, pid), 30)
     tmp, left = temp_bytes(ctl) - tb0, leftovers(ctl, pid)
     post = ctl.value(fill(c.post, s, n, dump)) if c.post and s == "4x" and not failure else "t"
-    script(env, fill(c.drop, s, n, dump), strict=False)
+    if c.drop:
+        script(env, fill(c.drop, s, n, dump), strict=False)
     return Trial(peak, exact, tmp, left, secs, failure[:110]), post == "t"
 
 
@@ -479,15 +481,24 @@ def run_scale(env, ctl, c, ns, dump, pm, skip_rss):
             trials += [Trial(0, 0, 0, 0, 0, "not run")] * (len(SCALES) - len(trials))
             break
     caps = [c.cap_mb * MIB if c.cap_mb else 2.5 * input_bytes(ctl, c.cols, s) for (s, _) in SCALES] if c.temp == "cap" else [0, 0, 0]
+    return scale_result(c, trials, ns, caps, skip_rss, post_ok)
+
+
+def scale_result(c, trials, ns, caps, skip_rss, post_ok):
     fails, alpha, beta_ex, beta_rss, a_time = judge(c, trials, ns, caps, skip_rss)
-    if a_time > ALPHA_TIME and not any(t.err for t in trials):
-        for k in (0, 2):
-            again = attempt(env, ctl, c, SCALES[k][0], ns[k], dump, pm)[0]
-            trials[k] = trials[k]._replace(secs=min(trials[k].secs, again.secs), peak=min(trials[k].peak, again.peak))
-        fails, alpha, beta_ex, beta_rss, a_time = judge(c, trials, ns, caps, skip_rss)
     if not post_ok:
         fails.append("the operation did not leave the relation in the expected state")
-    return Result(c, trials, fails, dict(alpha=alpha, beta_ex=beta_ex, beta_rss=beta_rss, a_time=a_time, skip=skip_rss))
+    return Result(c, trials, fails, dict(alpha=alpha, beta_ex=beta_ex, beta_rss=beta_rss, a_time=a_time, skip=skip_rss, caps=caps, post_ok=post_ok))
+
+
+def remeasure_scale(env, ctl, r, ns, dump, pm):
+    trials = r.trials.copy()
+    post_ok = r.cols["post_ok"]
+    for k in (0, 2):
+        again, ok = attempt(env, ctl, r.case, SCALES[k][0], ns[k], dump, pm)
+        post_ok &= ok
+        trials[k] = trials[k]._replace(err=again.err) if again.err else trials[k]._replace(secs=min(trials[k].secs, again.secs), peak=min(trials[k].peak, again.peak))
+    return scale_result(r.case, trials, ns, r.cols["caps"], r.cols["skip"], post_ok)
 
 
 def input_bytes(ctl, cols, s):
@@ -496,10 +507,9 @@ def input_bytes(ctl, cols, s):
 
 def run_disk(env, ctl, c, ns):
     s = "2x"
-    script(env, BUILD + f"drop table if exists dt, dh, dtb, dhb cascade; create table dt using sift_table as select * from base_{s}; create table dh as select * from base_{s}; "
-           f"create index dh_col on dh using sift_col ({COLS}) {ZSTD}; create table dtb using sift_table as select * from base_{s}; create table dhb as select * from base_{s}; "
-           f"create index dhb_col on dhb using sift_col ({COLS}) {ZSTD};")
-    base_t, base_h = int(ctl.value("select pg_relation_size('dtb')")), int(ctl.value("select pg_relation_size('dhb_col')"))
+    script(env, BUILD + f"drop table if exists dt, dh cascade; create table dt using sift_table as select * from base_{s}; create table dh as select * from base_{s}; "
+           f"create index dh_col on dh using sift_col ({COLS}) {ZSTD};")
+    base_t, base_h = int(ctl.value("select pg_relation_size('dt')")), int(ctl.value("select pg_relation_size('dh_col')"))
     sizes, tmp0, fails = [], temp_bytes(ctl), []
     for _ in range(3):
         me = Psql(env)
@@ -518,7 +528,7 @@ def run_disk(env, ctl, c, ns):
         fails.append(f"size(c3)/size(c1)={flat:.2f}>{DISK_FLAT}")
     if tmp:
         fails.append(f"temp_bytes={tmp}>0")
-    script(env, "drop table if exists dt, dh, dtb, dhb cascade;", strict=False)
+    script(env, "drop table if exists dt, dh cascade;", strict=False)
     return Result(c, [], fails, dict(disk=f"{ratio:.2f}" if sizes else "-", tmp=f"{tmp} B", p2=f"c3/c1={flat:.2f}" if sizes else "-"))
 
 
@@ -616,9 +626,10 @@ def lanes_of(cases, k):
     return lanes
 
 
-def run_case(c, lane, args, ns, dump_dir, pm):
+def run_case(c, lane, args, ns, dump_dir, pm, prior=None):
     env, ctl = lane
     t0 = time.monotonic()
+    dump = dump_dir + "/copy_{s}.bin"
     try:
         if c.kind == "av":
             if not args.av_port:
@@ -628,11 +639,13 @@ def run_case(c, lane, args, ns, dump_dir, pm):
             r = run_disk(env, ctl, c, ns)
         elif c.kind == "cleanup":
             r = run_cleanup(env, ctl, c, ns)
+        elif prior is not None:
+            r = remeasure_scale(env, ctl, prior, ns, dump, pm)
         else:
-            r = run_scale(env, ctl, c, ns, dump_dir + "/copy_{s}.bin", pm, args.no_rss)
+            r = run_scale(env, ctl, c, ns, dump, pm, args.no_rss)
     except (RuntimeError, ValueError, StopIteration) as e:
         r = Result(c, [], [f"error: {str(e)[:160] or type(e).__name__}"], {})
-    print(f"GATE_TIME {c.name} {time.monotonic() - t0:.1f}", file=sys.stderr, flush=True)
+    print(f"{'GATE_RECHECK' if prior is not None else 'GATE_TIME'} {c.name} {time.monotonic() - t0:.1f}", file=sys.stderr, flush=True)
     return r
 
 
@@ -659,18 +672,22 @@ def run(args):
         for (s, _) in SCALES:
             script(envs[0], f"copy (select {ROWS} from base_{s}) to '{dump_dir}/copy_{s}.bin' (format binary);")
     for db in dbs[1:]:
-        script(env, f"create database {db} template {dbs[0]};")
+        script(env, f"create database {db} template {dbs[0]} strategy file_copy;")
     results = {}
 
-    def run_lane(lane, e):
+    def run_lane(lane, e, recheck=False):
         ctl = Ctl(e)
         for c in lane:
-            results[c.name] = run_case(c, (e, ctl), args, ns, dump_dir, pm)
+            results[c.name] = run_case(c, (e, ctl), args, ns, dump_dir, pm, results[c.name] if recheck else None)
         ctl.close()
 
     with concurrent.futures.ThreadPoolExecutor(len(lanes)) as ex:
         for f in [ex.submit(run_lane, lane, e) for lane, e in zip(lanes, envs)]:
             f.result()
+    for lane, e in zip(lanes, envs):
+        retry = [c for c in lane if results[c.name].cols.get("a_time", 0) > ALPHA_TIME and not any(t.err for t in results[c.name].trials)]
+        if retry:
+            run_lane(retry, e, recheck=True)
     # VACUUM and extent reclamation need the horizon after each churn, without other gate sessions taking snapshots.
     run_lane([c for c in cases if c.kind == "disk"], envs[0])
     rows = [cells_of(results[c.name]) for c in cases]
