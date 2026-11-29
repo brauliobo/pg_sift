@@ -170,7 +170,7 @@ UPDATE gevents SET dim_a_id = 1 + (dim_a_id + 17) % 640 WHERE id % 53 = 0;
 SELECT * FROM state('facts changed');
      state     | differing | scope_reads | scope_without_workers | join_without_workers | forms 
 ---------------+-----------+-------------+-----------------------+----------------------+-------
- facts changed |         0 |           6 |                     5 |                    5 |    11
+ facts changed |         0 |           5 |                     5 |                    5 |    11
 (1 row)
 
 -- a read of one key in a SERIALIZABLE transaction

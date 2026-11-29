@@ -760,6 +760,8 @@ scan_price(ScopePlan *p, RelOptInfo *input_rel, double groups, Path *path, List 
 
 	sift_v6_scan_price(p->root, p->fact, p->index, 0, &open, &scan);
 	scan += cpu_operator_cost * p->fact->rows - open;
+	if (p->spec.key_array && IsA(p->key_expr, Param) && ((const Param *) p->key_expr)->paramkind == PARAM_EXEC)
+		open += SIFT_OPEN_PART_OPS * cpu_operator_cost;
 	path->startup_cost = open;
 	path->total_cost = open + scan_kept(p, input_rel) * scan + cpu_tuple_cost * groups;
 	*prices = list_make4(makeFloat(psprintf("%.17g", open)), makeFloat(psprintf("%.17g", scan)), makeFloat(psprintf("%.17g", cpu_tuple_cost * groups)),
