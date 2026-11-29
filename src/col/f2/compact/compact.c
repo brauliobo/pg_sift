@@ -278,7 +278,7 @@ sink_held(const Sink *s)
 	return s->rb[0]->mem_bytes + (s->split ? s->rb[1]->mem_bytes : 0);
 }
 
-/* Defer an overlapping cut while the merge still has budget to read the other input. */
+/* An overlapping cut can wait between granules, where the merge can switch inputs. */
 static void
 sink_flush_due(Sink *s, Size least_held, const SiftCompactMerge *merge)
 {
@@ -289,7 +289,7 @@ sink_flush_due(Sink *s, Size least_held, const SiftCompactMerge *merge)
 
 		if (s->rb[side]->n == 0)
 			return;
-		s->cut_deferred = used < s->mem->budget && sift_compact_merge_under(merge, s->rb[side]);
+		s->cut_deferred = merge != NULL && used < s->mem->budget && sift_compact_merge_under(merge, s->rb[side]);
 		if (s->cut_deferred)
 			return;
 		sink_flush(s, side, true);
@@ -369,17 +369,17 @@ measure_row(Sink *s, const SiftGranuleView *v, const SiftRowVer *vers, const Sif
 	sift_rowbuf_free(probe);
 }
 
-/* The rows of the next slice of a granule of nrows rows that has left rows */
+/* A deferred slice can occupy both its decoded buffer and the merge buffer. */
 static int
 slice_rows(Sink *s, int nrows, int left)
 {
-	if (!granule_sliced(s, nrows))
+	if (!s->cut_deferred && !granule_sliced(s, nrows))
 		return left;
 	Size		used = sift_mem_used(s->mem);
 	Size		held = sink_held(s);
 	Size		limit = s->cut_deferred ? s->mem->budget : s->flush_bytes;
-	Size		room = Max(used < limit ? limit - used : 0, held < s->flush_bytes / 2 ? s->flush_bytes / 2 - held : 0);
-
+	Size		room = used < limit ? limit - used : 0;
+	room = s->cut_deferred ? room / 2 : Max(room, held < s->flush_bytes / 2 ? s->flush_bytes / 2 - held : 0);
 	return (int) Min((Size) left, Max(room / s->row_bytes, 1));
 }
 
@@ -444,8 +444,8 @@ add_part_rows(Relation rel, SiftPart *part, const SiftPartDesc *d, uint32 part_i
 			r1 = r0 + slice_rows(sink, v.hdr->nrows, v.hdr->nrows - r0);
 			add_slice(sink, &v, vers, r0, r1, code_map, remap, d->part_gen, fold, &gr, merge, input, rel_ext, nrel);
 			least_held = granule_sliced(sink, v.hdr->nrows) ? sink->flush_bytes / 2 : 0;
-			if (r1 < v.hdr->nrows && least_held > 0)
-				sink_flush_due(sink, least_held, merge);
+			if (r1 < v.hdr->nrows)
+				sink_flush_due(sink, least_held, NULL);
 		}
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(granule_cx);
