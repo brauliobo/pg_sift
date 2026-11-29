@@ -307,6 +307,8 @@ rows_index_scan(V6Plan *p, uint32 k, Cost *scan, double *fed)
 	*fed = walked >= 0 ? walked : p->rel->rows;
 	if (walked >= 0)
 		*scan = open + sift_v6_fetch_cost(false) * walked;
+	if (p->ops->order->walk_rows != NULL)
+		*scan += SIFT_OPEN_PART_OPS * cpu_operator_cost;
 	return true;
 }
 
