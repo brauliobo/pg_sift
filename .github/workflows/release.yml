@@ -25,7 +25,8 @@ run-name: release ${{ inputs.tag || github.ref_name }}
 
 on:
   push:
-    tags: ['v*']
+    # Skip v*rc* prerelease tags for AUR-only RC testing without creating a GitHub release.
+    tags: ['v*', '!v*rc*']
     branches: [main]
   pull_request:
     paths:
