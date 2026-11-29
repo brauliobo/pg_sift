@@ -1,8 +1,4 @@
-/*
- * agg/cost/cost.c - what the planner knows of a scan of an index of format major 2 from the statistics its parts folded (agg/cost/card.h): the rows of the relation, the groups of its keys, and the
- * cost of the aggregate scan from the granules the clauses leave and the bytes of the columns it reads (agg/cost/model.h, the five inputs and the settings of PostgreSQL itself). The open of the index is
- * not in it: every plan that reads the index pays it, so it does not tell them apart.
- */
+/* Estimates aggregate scan costs from the rows, groups and stored columns that survive pruning. */
 #include "postgres.h"
 
 #include "access/sysattr.h"
