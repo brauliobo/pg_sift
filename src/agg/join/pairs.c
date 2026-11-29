@@ -153,7 +153,7 @@ Node *
 sift_v6_pair_expr(V6Plan *p, Node *e)
 {
 	PairCtx		c = {.p = p,.ok = true};
-	Node	   *out = pair_var((Node *) sift_v6_plan_json_presence(p, (Expr *) e), &c);
+	Node	   *out = pair_var(sift_v6_plan_unnest_keys(p) ? (Node *) sift_v6_plan_json_vars(p, (Expr *) e, false) : e, &c);
 
 	return c.ok ? out : NULL;
 }

@@ -231,8 +231,6 @@ extern bool sift_v6_plan_unnest_keys(const V6Plan *p);
 extern Var *sift_v6_doc_present_var(const V6Plan *p, const Expr *doc, int *att);
 /* the conjuncts of a clause, its nested ANDs flattened */
 extern List *sift_v6_conjuncts(Expr *clause);
-/* sift_v6_plan_json_vars without the values of keys: the type and presence tests of keys as their columns, the expressions of the pairs of a join read them by (agg/join/pairs.h) */
-extern Expr *sift_v6_plan_json_presence(V6Plan *p, const Expr *e);
 /* sift_v6_plan_json_vars of a WHERE or FILTER clause, read for its truth alone (sift_v6_json_vars) */
 extern Expr *sift_v6_plan_json_test(V6Plan *p, const Expr *test, bool values);
 /* The scan raises the error of a float8 cast of a key of a document for the rows PostgreSQL's own plan raises it for (agg/jsonb_order.c) */

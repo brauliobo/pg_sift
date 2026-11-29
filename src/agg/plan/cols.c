@@ -328,12 +328,6 @@ sift_v6_plan_json_vars(V6Plan *p, const Expr *e, bool values)
 }
 
 Expr *
-sift_v6_plan_json_presence(V6Plan *p, const Expr *e)
-{
-	return json_vars(p, e, false, false);
-}
-
-Expr *
 sift_v6_plan_json_test(V6Plan *p, const Expr *test, bool values)
 {
 	return json_vars(p, test, values, true);
