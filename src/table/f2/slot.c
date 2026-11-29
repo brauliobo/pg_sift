@@ -139,7 +139,7 @@ frame_cell(Relation rel, const SiftF2GranuleBuf *gb, const CellSource *src, int 
 
 /* The cell of column phys; true when it made the granule decode the column whole */
 static bool
-read_cell(Relation rel, SiftF2Store *store, const CellSource *src, int a, int phys, SiftCellKind kind, bool wide, SiftF2Cell *cell)
+read_cell(Relation rel, SiftF2Store *store, const CellSource *src, int a, int phys, SiftCellKind kind, SiftF2Cell *cell)
 {
 	if (src->rp != NULL && sift_row_pack_cell(src->rp, phys, cell) != SIFT_RPACK_EXTERNAL)
 		return false;
@@ -151,7 +151,7 @@ read_cell(Relation rel, SiftF2Store *store, const CellSource *src, int a, int ph
 	}
 	if (frame_cell(rel, *src->gb, src, a, phys, kind, cell))
 		return false;
-	return sift_f2_gbuf_cell(rel, *src->gb, phys, kind, src->row, wide, cell);
+	return sift_f2_gbuf_cell(rel, *src->gb, phys, kind, src->row, cell);
 }
 
 /* True when the attribute made the granule decode a column that no row asked for before: only then does the cache hold more */
@@ -187,7 +187,7 @@ fill_att(Relation rel, SiftF2Store *store, const CellSource *src, const SiftColD
 		return false;
 	}
 	kind = map == NULL ? store->kinds[leaf] : (SiftCellKind) map->phys_kind[leaf];
-	decoded = read_cell(rel, store, src, a, phys, kind, sift_tbl_extra(store)->has_wide || sift_f2_attr_may_have_exceptions(att), &cell);
+	decoded = read_cell(rel, store, src, a, phys, kind, &cell);
 	if (cell.isnull && !is_wide_blob(&cell) && !(kind == SIFT_CELL_INT && cell.tag == SIFT_COLTAG_UNSURE))
 		return decoded;
 	slot->tts_isnull[a - 1] = false;

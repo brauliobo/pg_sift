@@ -567,7 +567,7 @@ load_granule(SiftTblF2Scan *s, int64 G)
 	if (n > 0 && s->has_range)
 		clip_to_tid_range(s);
 	if (n > 0 && s->prune != NULL)
-		n = sift_tbl_f2_prune_rows(s->prune, s->base.rs_rd, s->gb, s->sel);
+		n = sift_tbl_f2_prune_rows(s->prune, s->gb, s->sel);
 	if (n == 0)
 	{
 		drop_granule(s);

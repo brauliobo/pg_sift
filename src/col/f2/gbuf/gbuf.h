@@ -137,15 +137,14 @@ extern int	sift_f2_gbuf_row_of(SiftF2GranuleBuf *gb, uint64 tid);
 /* The first row with the address after row `after` (-1: from the first), or -1: the rows of an address VACUUM gave to a later row are walked one by one */
 extern int	sift_f2_gbuf_row_next(SiftF2GranuleBuf *gb, uint64 tid, int after);
 
-/* Column phys of the granule decoded (once): integers, floats or string cells, and for string columns that may hold wide values their tags */
-extern void sift_f2_gbuf_decode(SiftF2GranuleBuf *gb, int phys, SiftCellKind kind, bool wide);
+/* Decode column phys of the granule, including any tags stored in its chunk. */
+extern void sift_f2_gbuf_decode(SiftF2GranuleBuf *gb, int phys, SiftCellKind kind);
 
 /*
- * The granule of the point cache: the header and the chunk table only, then _tid; the other chunks are read by sift_f2_gbuf_column when a row asks for a column of them, so a lookup
+ * The granule of the point cache: the header and the chunk table only, then _tid; the other chunks are read when a row asks for a column of them, so a lookup
  * of one row reads the blocks of the columns it returns, not those of the granule. parent holds the buffer (the cache's context, or one of the statement).
  */
 extern SiftF2GranuleBuf *sift_f2_gbuf_load_lazy(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent);
-extern void sift_f2_gbuf_column(Relation rel, SiftF2GranuleBuf *gb, int phys, SiftCellKind kind, bool wide);
 
 /* A cell of a column of the granule: the value of its kind (i, f, or s), whether it is NULL, and for a column that may hold exceptions the tag of the row */
 typedef struct SiftF2Cell
@@ -162,7 +161,7 @@ typedef struct SiftF2Cell
  * row at a time, until SIFT_F2_POINT_READS cells have been read this way, and decodes the column whole after that, as a granule that is not lazy does at once. True when it decoded the column whole.
  */
 #define SIFT_F2_POINT_READS	64
-extern bool sift_f2_gbuf_cell(Relation rel, SiftF2GranuleBuf *gb, int phys, SiftCellKind kind, uint16 row, bool wide, SiftF2Cell *cell);
+extern bool sift_f2_gbuf_cell(Relation rel, SiftF2GranuleBuf *gb, int phys, SiftCellKind kind, uint16 row, SiftF2Cell *cell);
 
 /* The bytes of the buffer and what it holds, for the budget of the cache */
 extern Size sift_f2_gbuf_bytes(const SiftF2GranuleBuf *gb);

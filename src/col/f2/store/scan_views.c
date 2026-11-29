@@ -101,7 +101,7 @@ decoded_view(SiftStorePart *p, int leaf, int phys, SiftCellKind kind)
 	if (kind == SIFT_CELL_STR && s->o->dict_leaves != NULL && s->o->dict_leaves[leaf] && gb->patch == NULL && codes_view(p, phys, &v))
 		return v;
 	if (!gb->col_decoded[phys])
-		sift_f2_gbuf_decode(gb, phys, kind, s->wide || s->store->hints[leaf] == SIFT_CHINT_NUM64 || sift_f2_leaf_is_path(s->store, leaf));
+		sift_f2_gbuf_decode(gb, phys, kind);
 	v.isnull = gb->col_isnull[phys];
 	v.tag = gb->col_tag[phys];
 	v.i = gb->col_i[phys];
@@ -153,7 +153,7 @@ widened_view(SiftStorePart *p, int leaf, int phys, uint8 scale)
 	ColView		v;
 
 	if (!gb->col_decoded[phys])
-		sift_f2_gbuf_decode(gb, phys, SIFT_CELL_INT, true);
+		sift_f2_gbuf_decode(gb, phys, SIFT_CELL_INT);
 	v = decoded_view(p, leaf, phys, SIFT_CELL_INT);
 	old = MemoryContextSwitchTo(p->r->gcx);
 	for (int r = 0; r < n; r++)

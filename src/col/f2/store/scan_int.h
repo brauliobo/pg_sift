@@ -46,7 +46,6 @@ struct SiftStoreScan
 	SiftPredSet *psets;			/* the constants of each IN predicate, hashed when the list is long */
 	int		   *check_cols;		/* the wanted leaves that are not NaN leaves: the ones whose unsure cells a table scan refuses */
 	int			ncheck;
-	bool		wide;
 	bool		possible;
 	SiftF2Sink	sink;			/* sift_f2_store_scan_sink: where the granules a thread left go */
 	void	   *sink_arg;
