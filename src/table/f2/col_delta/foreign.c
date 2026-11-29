@@ -5,8 +5,7 @@
  * the transaction's own that a later command of it meets the row it changed (TM_SelfModified, its xmin and cmin). A writer older than the oldest transaction a snapshot of the backend can
  * see is committed for all of them or never visible, and a modify finds the same without its record. The log keeps what a modify reads of the headers of those records, a run of them
  * for the records a writer wrote for rows a step apart (a statement that patches a million rows, or every fourth one, writes a few runs a page, not a million records), and follows the chain
- * from one statement to the next the way the watch of a chain does (f2_col_delta.h): it reads the pages the chain gained, not the chain, and merges their records into the ones it has. A backend keeps the logs of the FOREIGN_LOGS partitions it modified last, so that a statement that goes from one
- * partition to another reads neither chain again.
+ * from one statement to the next: it reads the pages the chain gained and merges the watched granule's records into the ones it has. A backend keeps the last FOREIGN_LOGS granules.
  *
  * check-memory: allow-allocs the log holds the runs of the records of the writers a snapshot may still tell apart, which is the chain written since the oldest running transaction began, and the budget of core/cachebudget.h bounds it
  */
@@ -50,6 +49,8 @@ typedef struct ForeignLog
 	MemoryContext cx;			/* NULL: no log; holds everything below */
 	RelFileLocator loc;
 	uint64		part_id;
+	uint64		part_gen;
+	uint32		granule;
 	SiftColDeltaWatch watch;	/* the pages of the chain the log has read */
 	uint64		appends;
 	TransactionId xmin;
@@ -135,9 +136,9 @@ sift_col_delta_foreign_forget(const RelFileLocator *loc)
 
 static const SiftCacheKind foreign_kind = {"table_f2_col_delta_foreign_log", foreign_oldest, foreign_evict_one, foreign_evict_all};
 
-/* The log of the partition, made in a free place or in the one of the log used the longest ago: no pointer to a log outlives the call that read it */
+/* Reuse the log of the granule or take the least recently used slot. */
 static void
-log_open(Relation rel, uint64 part_id)
+log_open(Relation rel, uint64 part_id, const SiftColDeltaTarget *t)
 {
 	if (foreign_cx == NULL)
 	{
@@ -145,7 +146,8 @@ log_open(Relation rel, uint64 part_id)
 		sift_cache_register(&foreign_kind);
 	}
 	for (int i = 0; i < FOREIGN_LOGS; i++)
-		if (logs[i].cx != NULL && RelFileLocatorEquals(logs[i].loc, rel->rd_locator) && logs[i].part_id == part_id)
+		if (logs[i].cx != NULL && RelFileLocatorEquals(logs[i].loc, rel->rd_locator) && logs[i].part_id == part_id &&
+			logs[i].part_gen == t->part_gen && logs[i].granule == t->granule_id)
 		{
 			flog = &logs[i];
 			return;
@@ -157,7 +159,8 @@ log_open(Relation rel, uint64 part_id)
 	flog->cx = sift_mem_allocset_create(foreign_cx, "sift cache f2 column delta foreign log entry");
 	flog->loc = rel->rd_locator;
 	flog->part_id = part_id;
-	sift_col_delta_watch_init(&flog->watch, flog->cx);
+	flog->part_gen = t->part_gen;
+	flog->granule = t->granule_id;
 }
 
 static void
@@ -262,7 +265,7 @@ log_visit(void *arg pg_attribute_unused(), const char *page, uint32 from_used)
 		const uint8 *rec;
 
 		memcpy(&h, p, sizeof(h));
-		if (writer_settled(h.xmin))
+		if (h.part_gen != flog->part_gen || h.granule_id != flog->granule || writer_settled(h.xmin))
 		{
 			flog->seq += sift_col_delta_rec_rows(p);
 			continue;
@@ -322,15 +325,16 @@ static void
 log_follow(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a)
 {
 	SiftColDeltaWatchRead r;
+	SiftColDeltaPrune prune = {.part_gen = flog->part_gen,.by_granule = true,.granule_lo = flog->granule,.granule_hi = flog->granule};
 	int			sorted;
 
 	flog->following = true;
 	sorted = flog->n;
-	if (!sift_col_delta_watch_read(rel, entry, a, &flog->watch, NULL, log_visit, NULL, &r))
+	if (!sift_col_delta_watch_read(rel, entry, a, &flog->watch, &prune, log_visit, NULL, &r))
 	{
 		log_reset();
 		sorted = 0;
-		if (!sift_col_delta_watch_read(rel, entry, a, &flog->watch, NULL, log_visit, NULL, &r))
+		if (!sift_col_delta_watch_read(rel, entry, a, &flog->watch, &prune, log_visit, NULL, &r))
 			SIFT_CORRUPT(rel, "the column delta chain of partition %llu cannot be read.", (unsigned long long) entry->part_id);
 	}
 	sift_col_delta_watch_set(&flog->watch, a, &r);
@@ -340,13 +344,13 @@ log_follow(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnch
 }
 
 static const ForeignLog *
-log_of(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *anchor)
+log_of(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *anchor, const SiftColDeltaTarget *t)
 {
 	bool		primary = !RecoveryInProgress();
 	uint64		appends = primary ? sift_part_appends(&rel->rd_locator, (uint32) entry->part_id) : 0;
 	bool		changed;
 
-	log_open(rel, entry->part_id);
+	log_open(rel, entry->part_id, t);
 	log_settle();
 	if (flog->xmin != TransactionXmin)
 	{
@@ -413,7 +417,7 @@ seq_desc(const void *a, const void *b)
 SiftColDeltaWriters
 sift_col_delta_foreign_writers(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *anchor, const SiftColDeltaTarget *t, const SiftColDeltaOps *ops)
 {
-	const ForeignLog *l = log_of(rel, entry, anchor);
+	const ForeignLog *l = log_of(rel, entry, anchor, t);
 	SiftColDeltaWriters w = {0};
 	int			at = runs_from(l, t->tid),
 				end = runs_from(l, t->tid + 1),

@@ -1,11 +1,9 @@
 /*
  * table/f2/col_delta/watch.c - what a cache of the records of a column delta chain remembers of the chain it has read, and how it reads what the chain gained (f2_col_delta.h).
  *
- * Pages are only ever added at the newest end of a chain, and the newest page grows in place: a cache that read a chain once reads the pages after the last one it saw, and the new records of that
- * one, and the rest of the chain is the one it knows when the blocks of its pages are the blocks the directory names and its newest page is still that page (its generation, depth and link) with the
- * records it held. A chain that was folded or rewritten is made of pages of other generations.
+ * Only the newest page can grow in place. Its block, generation, depth, link and record prefix identify the chain the watch has read. A fold or rewrite allocates pages of other generations.
  *
- * check-memory: allow-allocs a watch holds the block list of one chain, in the context of the cache that owns it, and the budget of core/cachebudget.h bounds the caches
+ * check-memory: allow-allocs each read holds only the directory suffix from the watched page onward and a page buffer
  */
 #include "postgres.h"
 
@@ -17,28 +15,9 @@
 #include "table/f2/col_delta/dir.h"
 
 void
-sift_col_delta_watch_init(SiftColDeltaWatch *w, MemoryContext cx)
-{
-	*w = (SiftColDeltaWatch) {.cx = cx};
-}
-
-void
 sift_col_delta_watch_reset(SiftColDeltaWatch *w)
 {
 	w->npages = 0;
-}
-
-void
-sift_col_delta_watch_copy(SiftColDeltaWatch *w, const SiftColDeltaWatch *from)
-{
-	if (w->blks != NULL)
-		pfree(w->blks);
-	w->blks = MemoryContextAlloc(w->cx, sizeof(BlockNumber) * Max(from->npages, 1));
-	memcpy(w->blks, from->blks, sizeof(BlockNumber) * from->npages);
-	w->manifest_blk = from->manifest_blk;
-	w->manifest_gen = from->manifest_gen;
-	w->npages = from->npages;
-	w->head = from->head;
 }
 
 /* The checksum of the first used bytes of the records of a page */
@@ -94,13 +73,13 @@ chain_entries(const SiftColDeltaAnchor *a, const SiftColDeltaPageReader *reader,
 	BlockNumber blk = a->delta_head_blkno;
 
 	if ((a->flags & SIFT_CDLA_INDEXED_DIR) != 0)
-		return sift_cddir_chain_entries(a, reader, &r->ent, &r->dir_blks, &r->ndir) == NULL;
-	r->ent = palloc(sizeof(SiftColDeltaDirEntry) * a->npages);
-	for (int i = a->npages - 1; i >= 0; i--)
+		return sift_cddir_chain_entries(a, reader, r->start, &r->ent, &r->dir_blks, &r->ndir) == NULL;
+	r->ent = palloc(sizeof(SiftColDeltaDirEntry) * (a->npages - r->start));
+	for (int i = a->npages - 1; i >= r->start; i--)
 	{
 		if (!read_page(reader, blk, page))
 			return false;
-		r->ent[i] = sift_cddir_entry_of_page(blk, page);
+		r->ent[i - r->start] = sift_cddir_entry_of_page(blk, page);
 		blk = sift_col_delta_page_hdr(page)->prev_blk;
 	}
 	return true;
@@ -116,7 +95,7 @@ sift_col_delta_watch_matches(const SiftColDeltaWatch *w, const SiftPartitionEntr
 static bool
 watch_read_head(const SiftColDeltaPageReader *reader, const SiftColDeltaWatch *w, SiftColDeltaPageVisit visit, void *arg, char *page)
 {
-	return read_page(reader, w->blks[w->npages - 1], page) && same_head(&w->head, page) && visit(arg, page, w->head.used);
+	return read_page(reader, w->blk, page) && same_head(&w->head, page) && visit(arg, page, w->head.used);
 }
 
 static bool
@@ -125,20 +104,20 @@ watch_read_pages(const SiftColDeltaPageReader *reader, const SiftColDeltaAnchor 
 {
 	bool		ok = chain_entries(a, reader, r, r->last);
 
-	for (int i = 0; i < w->npages && ok; i++)
-		ok = r->ent[i].blkno == w->blks[i];
 	if (ok && w->npages > 0)
-		ok = watch_read_head(reader, w, visit, arg, r->last);
+		ok = r->ent[0].blkno == w->blk && watch_read_head(reader, w, visit, arg, r->last);
 	for (int i = w->npages; i < a->npages && ok; i++)
 	{
-		if (i < a->npages - 1 && prune != NULL && !sift_cddir_entry_wanted(&r->ent[i], prune))
+		const SiftColDeltaDirEntry *e = &r->ent[i - r->start];
+
+		if (i < a->npages - 1 && prune != NULL && !sift_cddir_entry_wanted(e, prune))
 		{
-			if (left_out(prune, &r->ent[i]))
-				r->skipped_bloom |= r->ent[i].attnum_bloom;
+			if (left_out(prune, e))
+				r->skipped_bloom |= e->attnum_bloom;
 			continue;
 		}
-		ok = read_page(reader, r->ent[i].blkno, r->last) &&
-			sift_col_delta_check_link(r->last, i + 1, i > 0 ? r->ent[i - 1].blkno : InvalidBlockNumber) == NULL && visit(arg, r->last, 0);
+		ok = read_page(reader, e->blkno, r->last) &&
+			sift_col_delta_check_link(r->last, i + 1, i > 0 ? e[-1].blkno : InvalidBlockNumber) == NULL && visit(arg, r->last, 0);
 	}
 	return ok;
 }
@@ -151,7 +130,7 @@ sift_col_delta_watch_read(Relation rel, const SiftPartitionEntry *entry, const S
 	SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&d);
 	bool		ok;
 
-	*r = (SiftColDeltaWatchRead) {.manifest_blk = entry->manifest_blk,.manifest_gen = entry->manifest_gen};
+	*r = (SiftColDeltaWatchRead) {.manifest_blk = entry->manifest_blk,.manifest_gen = entry->manifest_gen,.start = Max(w->npages - 1, 0)};
 	if (!sift_col_delta_anchor_sane(a) || !sift_col_delta_anchor_has_chain(a) || a->npages < w->npages)
 		return false;
 	r->last = palloc(BLCKSZ);
@@ -168,11 +147,7 @@ void
 sift_col_delta_watch_cover(SiftColDeltaWatch *w, const SiftColDeltaWatchRead *r, int npages, const char *head, uint32 used)
 {
 	if (r->ent != NULL)
-	{
-		w->blks = w->blks == NULL ? MemoryContextAlloc(w->cx, sizeof(BlockNumber) * npages) : repalloc(w->blks, sizeof(BlockNumber) * npages);
-		for (int i = 0; i < npages; i++)
-			w->blks[i] = r->ent[i].blkno;
-	}
+		w->blk = r->ent[npages - 1 - r->start].blkno;
 	w->manifest_blk = r->manifest_blk;
 	w->manifest_gen = r->manifest_gen;
 	w->head = head_seen_to(head, used);

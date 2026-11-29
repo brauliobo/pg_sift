@@ -245,6 +245,7 @@ struct SiftColDeltaScan
 	Relation	rel;
 	SiftTblVis *vis;
 	MemoryContext cx;
+	bool		point_lookup;
 	uint64		attnum_bloom;	/* 0: every attribute */
 	uint64		asks;
 	ScanPart   *cur;			/* the part of the last ask */
@@ -270,7 +271,7 @@ scan_release(void *arg)
 }
 
 SiftColDeltaScan *
-sift_col_delta_scan_begin(Relation rel, SiftTblVis *vis, MemoryContext cx)
+sift_col_delta_scan_begin(Relation rel, SiftTblVis *vis, MemoryContext cx, bool point_lookup)
 {
 	SiftColDeltaScan *ds = MemoryContextAllocZero(cx, sizeof(SiftColDeltaScan));
 	MemoryContextCallback *cb = MemoryContextAlloc(cx, sizeof(*cb));
@@ -278,6 +279,7 @@ sift_col_delta_scan_begin(Relation rel, SiftTblVis *vis, MemoryContext cx)
 	ds->rel = rel;
 	ds->vis = vis;
 	ds->cx = cx;
+	ds->point_lookup = point_lookup;
 	cb->func = scan_release;
 	cb->arg = ds;
 	MemoryContextRegisterResetCallback(cx, cb);
@@ -396,7 +398,8 @@ static void
 scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entry, const SiftF2PartPin *pin, uint32 granule_id)
 {
 	bool		held = sp->retained && (!sp->key.one_granule || sp->key.granule == granule_id);
-	bool		whole = sp->valid || (held && !sp->key.one_granule);
+	bool		point = ds->point_lookup && ds->vis->snap->snapshot_type == SNAPSHOT_ANY && pin->part->hdr.ngranules > 1;
+	bool		whole = !point && (sp->valid || (held && !sp->key.one_granule));
 	MapKey		now = {.part_id = entry->part_id,.part_gen = pin->part_gen};
 	bool		keyed = map_key_now(ds, entry, pin, &now);
 	MemoryContext map_cx;
@@ -412,9 +415,10 @@ scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entr
 		return;
 	sift_col_delta_part_map_unref(sp->map);
 	sp->map = NULL;
-	if (sift_col_delta_mapcache_get(ds->rel, entry, pin->part_gen, pin->part->hdr.ngranules, whole ? PG_UINT32_MAX : granule_id, ds->vis, ds->attnum_bloom, &loaded, &settled))
+	if (sift_col_delta_mapcache_get(ds->rel, entry, pin->part_gen, pin->part->hdr.ngranules, whole ? PG_UINT32_MAX : granule_id,
+								   point ? granule_id : PG_UINT32_MAX, ds->vis, ds->attnum_bloom, &loaded, &settled))
 	{
-		if (settled)
+		if (settled && !point)
 		{
 			now.one_granule = false;
 			now.granule = 0;

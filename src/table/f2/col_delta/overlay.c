@@ -559,8 +559,10 @@ sift_col_delta_part_map_unref(SiftColDeltaPartMap *map)
 	if (--map->refcnt == 0)
 	{
 		SiftColDeltaPartMap *under = map->under;
+		Size		freed = map->bytes - (under != NULL ? under->bytes : 0);
 
 		MemoryContextDelete(map->cx);
+		sift_mem_release_os(freed);
 		sift_col_delta_part_map_unref(under);
 	}
 }
