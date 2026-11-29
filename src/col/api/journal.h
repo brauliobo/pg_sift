@@ -90,6 +90,9 @@ extern SiftConnProbe *sift_conn_probe_begin(MemoryContext cx, Relation parent, A
 extern void sift_conn_probe_batch(SiftConnProbe *p, const int64 *keys, const uint64 *nulls, uint32 nrows, bool *one);
 
 typedef struct SiftKeyMap SiftKeyMap;
+struct SiftCDict;
+
+extern void sift_keymap_batch_codes(SiftKeyMap *m, const struct SiftCDict *dict, const int64 *key, const uint64 *nulls, uint32 nrows, bool intern, int64 *out);
 
 /*
  * The code of a column that is not an integer (col/scope/keys.c): a text, varchar or uuid column of a scope relation reaches the machinery as the codes of the value store of the column.

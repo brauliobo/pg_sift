@@ -20,7 +20,7 @@
 #include "utils/syscache.h"
 
 #include "col/am.h"
-#include "col/v1/conn/conn.h"
+#include "col/api/journal.h"
 #include "col/names.h"
 #include "col/scope/scope.h"
 #include "core/catname.h"

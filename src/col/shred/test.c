@@ -13,7 +13,7 @@
 #include "utils/jsonb.h"
 
 #include "core/simd_kern.h"
-#include "col/v1/enc/enc.h"
+#include "col/api/predicate.h"
 #include "col/shred/pg.h"
 
 PG_FUNCTION_INFO_V1(sift_test_shred_spec);

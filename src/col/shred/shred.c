@@ -15,7 +15,7 @@
 #include <string.h>
 
 #include "core/simd_kern.h"
-#include "col/v1/enc/enc.h"
+#include "col/api/predicate.h"
 #include "core/hash.h"
 #include "core/limits.h"
 #include "col/shred/int.h"

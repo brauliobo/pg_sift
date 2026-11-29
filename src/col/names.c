@@ -41,7 +41,6 @@
 
 #include "col/am.h"
 #include "col/f2/proj/proj.h"
-#include "col/v1/enc/enc.h"
 #include "col/names.h"
 #include "col/pg.h"
 #include "col/keystore/keystore.h"

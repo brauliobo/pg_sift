@@ -2,8 +2,7 @@
  * col/schema.c - L1 of the column engine: the schema, the leaf list of an index.
  */
 
-#include "col/v1/enc/enc.h"
-#include "col/v1/enc/int.h"
+#include "col/api/schema.h"
 
 #define COLS_MAGIC		0x534C4F43	/* bytes 'C' 'O' 'L' 'S' */
 
@@ -86,8 +85,8 @@ schema_put_def(StringInfo out, const SiftColDef *d, bool with_flags)
 	const char *path = d->path ? d->path : "";
 	SiftColDefDisk disk = {d->id, d->parent, d->kind, d->store, with_flags ? d->flags : 0, d->attno, (uint16) strlen(path), d->type, d->scale, d->lanes, d->lane};
 
-	put_val(out, disk);
-	put_bytes(out, path, disk.pathlen);
+	appendBinaryStringInfo(out, (const char *) &disk, sizeof(disk));
+	appendBinaryStringInfo(out, path, disk.pathlen);
 }
 
 static uint32
@@ -206,7 +205,7 @@ sift_cschema_serialize(const SiftColSchema *s, StringInfo out)
 {
 	uint32		head[3] = {COLS_MAGIC, (uint32) s->ncols, s->hash};
 
-	put_val(out, head);
+	appendBinaryStringInfo(out, (const char *) head, sizeof(head));
 	for (int i = 0; i < s->ncols; i++)
 		schema_put_def(out, &s->cols[i], true);
 }

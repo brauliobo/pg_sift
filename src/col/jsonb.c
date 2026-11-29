@@ -14,7 +14,8 @@
 #include "utils/rel.h"
 #include "utils/syscache.h"
 
-#include "col/v1/build.h"
+#include "col/am.h"
+#include "col/api/predicate.h"
 #include "col/shred/pg.h"
 
 typedef enum LeafKind

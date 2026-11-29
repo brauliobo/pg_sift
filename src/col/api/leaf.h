@@ -6,6 +6,19 @@
  * 1. Leaf columns and values
  * ------------------------------------------------------------------------- */
 
+/* One leaf of a unit as the writer sees it, in the key domain; key is the segment's code for a dictionary leaf. n: the rows of the unit, the elements of the unit's list for a leaf of one */
+typedef struct SiftCPaggCol
+{
+	const int64 *key;
+	const uint64 *nulls;
+	const uint64 *ovf;
+	uint32		n;
+	bool		ready;					/* key is usable: false for a STR leaf stored inline and for a leaf that was not decoded */
+	bool		ranged;					/* the caller knows the zone: lo and hi bound the keys of the rows that are not NULL (false: not known) */
+	int64		lo,
+				hi;
+} SiftCPaggCol;
+
 typedef enum SiftColKind
 {
 	SIFT_COLK_SCALAR = 1,
