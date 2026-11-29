@@ -180,13 +180,19 @@ slot_drop(MapSlot *s)
 	memset(s, 0, sizeof(*s));
 }
 
+static bool
+slot_evictable(const MapSlot *s)
+{
+	return OidIsValid(s->relid) && (s->map == NULL || s->map->refcnt == 1);
+}
+
 static uint64
 mapcache_oldest(void)
 {
 	uint64		oldest = UINT64_MAX;
 
 	for (int i = 0; i < MAP_SLOTS; i++)
-		if (OidIsValid(slots[i].relid) && !sift_cache_used_in_xact(slots[i].tick))
+		if (slot_evictable(&slots[i]))
 			oldest = Min(oldest, slots[i].tick);
 	return oldest;
 }
@@ -197,7 +203,7 @@ mapcache_evict_one(void)
 	MapSlot    *lru = NULL;
 
 	for (int i = 0; i < MAP_SLOTS; i++)
-		if (OidIsValid(slots[i].relid) && !sift_cache_used_in_xact(slots[i].tick) && (lru == NULL || slots[i].tick < lru->tick))
+		if (slot_evictable(&slots[i]) && (lru == NULL || slots[i].tick < lru->tick))
 			lru = &slots[i];
 	if (lru == NULL)
 		return false;
@@ -209,7 +215,7 @@ static void
 mapcache_evict_all(void)
 {
 	for (int i = 0; i < MAP_SLOTS; i++)
-		if (OidIsValid(slots[i].relid) && !sift_cache_used_in_xact(slots[i].tick))
+		if (slot_evictable(&slots[i]))
 			slot_drop(&slots[i]);
 }
 

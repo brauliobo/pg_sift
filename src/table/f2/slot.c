@@ -17,6 +17,7 @@
 #include "table/f2/row/state.h"
 #include "table/f2/slot.h"
 #include "table/f2/tbl.h"
+#include "core/cachebudget.h"
 #include "core/catname.h"
 #include "core/host.h"
 
@@ -314,7 +315,7 @@ f2_slot_getsomeattrs(TupleTableSlot *slot, int natts)
 	MemoryContextSwitchTo(old);
 	slot->tts_nvalid = natts;
 	if (decoded && ss->gb != NULL && ss->gb->cached)
-		sift_f2_gcache_charge();
+		(void) sift_cache_commit();
 }
 
 Datum
@@ -390,8 +391,13 @@ realize(TupleTableSlot *slot)
 static void
 slot_materialize(TupleTableSlot *slot)
 {
+	SiftF2Slot *ss = (SiftF2Slot *) slot;
+
 	realize(slot);
 	TTSOpsVirtual.materialize(slot);
+	ss->gm = NULL;
+	if (ss->holder != NULL)
+		holder_release(ss->holder);
 }
 
 static HeapTuple

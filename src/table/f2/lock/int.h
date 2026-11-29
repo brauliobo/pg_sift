@@ -48,6 +48,7 @@ extern uint32 *sift_touched_sub_of(const RelFileLocator *loc, uint64 part_id, Su
 
 /* Removes entry i: the last entry takes its place, and the return is the position that one had (-1 when i was the last), for a walk that holds a position */
 extern int32 sift_touched_remove(uint32 i);
+extern void sift_touched_trim(void);
 
 /* A subtransaction released: its entries are its parent's, and retag runs on each of them once */
 extern void sift_touched_promote(SubTransactionId sub, SubTransactionId parent, void (*retag) (const SiftTouched *t, SubTransactionId parent));

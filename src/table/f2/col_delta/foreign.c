@@ -89,14 +89,14 @@ log_drop(ForeignLog *l)
 	memset(l, 0, sizeof(*l));
 }
 
-/* The log used the longest ago, of the ones no statement of the transaction used when unpinned */
+/* Keep the current granule's writer log while the transaction is using it. */
 static ForeignLog *
 log_lru(bool unpinned)
 {
 	ForeignLog *lru = NULL;
 
 	for (int i = 0; i < FOREIGN_LOGS; i++)
-		if (logs[i].cx != NULL && !(unpinned && sift_cache_used_in_xact(logs[i].tick)) && (lru == NULL || logs[i].tick < lru->tick))
+		if (logs[i].cx != NULL && !(unpinned && &logs[i] == flog && sift_cache_used_in_xact(logs[i].tick)) && (lru == NULL || logs[i].tick < lru->tick))
 			lru = &logs[i];
 	return lru;
 }
