@@ -533,7 +533,7 @@ sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint6
 	if (s != NULL && s->watch.npages > a.npages)
 	{
 		slot_drop(s);
-		return false;
+		s = NULL;
 	}
 	if (s != NULL && !slot_settled_for(s, vis))
 		return false;

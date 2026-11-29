@@ -284,8 +284,18 @@ pin_load_dv(Relation rel, SiftF2PartPin *pin, const SiftPartDesc *d)
 	}
 }
 
+void
+sift_f2_pin_refresh_dv(Relation rel, SiftF2PartPin *pin, const SiftPartDesc *d)
+{
+	if (d->dv_gen == pin->dv_gen && (d->dv_blk != InvalidBlockNumber) == (pin->dv != NULL) &&
+		(!sift_dvd_part_takes(d) || sift_dv_stream_len(rel, d->dv_blk) == pin->dv_len))
+		return;
+	pin_load_dv(rel, pin, d);
+	sift_cache_commit();
+}
+
 static SiftF2PartPin *
-pin_build(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id)
+pin_build(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id, bool current_dv)
 {
 	/* MEM[MEM-IDLE-05]: cachebudget f2 part pin ctx (1 KB init / 16 KB max block so the header image and section arrays are exact-fit chunks; evictable LRU) */
 	MemoryContext cx = AllocSetContextCreateInternal(CurrentMemoryContext, "sift cache f2 part pin", ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, PIN_CX_MAX_BLOCK);
@@ -312,7 +322,8 @@ pin_build(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_i
 	}
 	pin->desc = *d;
 	MemoryContextSwitchTo(old);
-	pin_load_dv(rel, pin, d);
+	if (current_dv)
+		pin_load_dv(rel, pin, d);
 	return pin;
 }
 
@@ -320,7 +331,7 @@ pin_build(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_i
 SiftF2PartPin *
 sift_f2_pin_open_uncached(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id)
 {
-	SiftF2PartPin *pin = pin_build(rel, store, d, part_id);
+	SiftF2PartPin *pin = pin_build(rel, store, d, part_id, true);
 
 	MemoryContextSetParent(pin->cx, TopTransactionContext);
 	pin->uncached = true;
@@ -345,6 +356,12 @@ sift_f2_pin_open_scan(Relation rel, SiftF2Store *store, const SiftPartDesc *d, u
 }
 
 SiftF2PartPin *
+sift_f2_pin_open_deferred(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id)
+{
+	return pin_open(rel, store, d, part_id, false, false);
+}
+
+SiftF2PartPin *
 sift_f2_pin_open_header(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id)
 {
 	return pin_open(rel, store, d, part_id, false, true);
@@ -356,7 +373,6 @@ pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id
 	PinKey		key;
 	PinEntry   *e;
 	bool		built = false;
-	bool		reloaded = false;
 
 	if (pins.by_key == NULL)
 		pin_cache_init();
@@ -374,7 +390,7 @@ pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id
 
 		if (hash_get_num_entries(pins.by_key) >= PIN_CACHE_MAX)
 			pin_evict_one();
-		pin = pin_build(rel, store, d, part_id);
+		pin = pin_build(rel, store, d, part_id, current_dv);
 		e = hash_search(pins.by_key, &key, HASH_ENTER, NULL);
 		e->pin = pin;
 		e->relid = RelationGetRelid(rel);
@@ -394,17 +410,13 @@ pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id
 	e->pin->stale = false;
 	e->pin->refcnt++;
 	e->pin->lru_tick = sift_cache_tick();
-	if (current_dv && (d->dv_gen != e->pin->dv_gen || (d->dv_blk != InvalidBlockNumber) != (e->pin->dv != NULL) ||
-					   (sift_dvd_part_takes(d) && sift_dv_stream_len(rel, d->dv_blk) != e->pin->dv_len)))
-	{
-		pin_load_dv(rel, e->pin, d);
-		reloaded = true;
-	}
 	e->pin->desc = *d;
 	if (built && scan)
 		scan_ring_admit(e);
-	if (built || reloaded)
+	if (built)
 		sift_cache_commit();
+	else if (current_dv)
+		sift_f2_pin_refresh_dv(rel, e->pin, d);
 	return e->pin;
 }
 
