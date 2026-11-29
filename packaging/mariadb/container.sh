@@ -6,14 +6,13 @@
 # Env: SERIES (for example 11.8), VER, ARCH (x86_64 or aarch64), HOST_UID (owner of the /out files), TARBALL (test).
 set -euo pipefail
 
-. /etc/os-release
-FMT=deb # read by net.sh
 # shellcheck source=/dev/null
-. /net.sh
+. /etc/os-release
+# shellcheck source=/dev/null
+FMT=deb . /net.sh
 # the library binds to the glibc of its build image; the floor of each series is printed and goes into the tarball (BUILD-INFO)
 build() {
-	export DEBIAN_FRONTEND=noninteractive
-	apt-get update -qq && apt-get install -y -qq --no-install-recommends build-essential libmariadbd-dev libmariadb-dev >/dev/null
+	apt_install build-essential libmariadbd-dev libmariadb-dev >/dev/null
 	cp -r /src /build && cd /build/mariadb
 	nice make -j4 OUT=/build/out SIFT_VERSION="$VER" /build/out/libsift_udf.so
 	make isa-check OUT=/build/out SIFT_VERSION="$VER"
