@@ -9,6 +9,7 @@ CREATE INDEX nullp_parent ON nullp (parent_id);
 SET client_min_messages = warning;
 CREATE INDEX nullp_col ON nullp USING sift_col (parent_id, deleted_at, kind) WITH (rollup_columns = 'off', key_cut = 'off');
 RESET client_min_messages;
+ALTER TABLE nullp ALTER COLUMN parent_id SET STATISTICS 1000;
 ANALYZE nullp;
 
 CREATE FUNCTION nullp_plan_index(q text) RETURNS text LANGUAGE plpgsql AS $$
@@ -20,11 +21,14 @@ BEGIN
 	RETURN CASE WHEN r LIKE '%nullp_col%' THEN 'nullp_col' WHEN r LIKE '%nullp_parent%' THEN 'nullp_parent' ELSE r END;
 END $$;
 
-SELECT q, nullp_plan_index(q) AS index_used FROM unnest(ARRAY[
-	'SELECT id, kind, body FROM nullp WHERE parent_id = 7 AND deleted_at IS NOT NULL',
-	'SELECT id, kind, body FROM nullp WHERE parent_id = 7 AND deleted_at IS NULL AND kind = 3',
-	'SELECT id, body FROM nullp WHERE deleted_at IS NOT NULL AND kind = 3'
-]) q;
+-- Format 2 has no point directory for the repeated parent keys. The b-tree wins for the hot, mostly live parent.
+SELECT q, nullp_plan_index(q) = expected AS expected_index
+FROM sift.status('nullp_col'), LATERAL (VALUES
+	('SELECT id, kind, body FROM nullp WHERE parent_id = 7 AND deleted_at IS NOT NULL', 'nullp_col'),
+	('SELECT id, kind, body FROM nullp WHERE parent_id = 7 AND deleted_at IS NULL AND kind = 3',
+	 CASE WHEN format_major = 2 THEN 'nullp_parent' ELSE 'nullp_col' END),
+	('SELECT id, body FROM nullp WHERE deleted_at IS NOT NULL AND kind = 3', 'nullp_col')
+) v(q, expected);
 
 DROP FUNCTION nullp_plan_index(text);
 DROP TABLE nullp;

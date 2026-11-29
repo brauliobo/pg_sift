@@ -263,6 +263,7 @@ test/expected/col/f2/opclasses_choices_1.out	efeafb4736c7c526d8dffa2e5116fa6b38f
 test/expected/col/f2/ordered_scan_1.out	019f6a6f0b4a4668ea3f0e3560db809cdb09dcec	17	(4 rows)
 test/expected/col/f2/ordered_scan_1.out	06db9b018342a84288131c02e3889606d65da734	17	Index Cond: (ROW(a, b) > ROW(30, 40))
 test/expected/col/f2/ordered_scan_1.out	5eae321912bb0181a74ee9aaeba901eb95101c9c	17	QUERY PLAN
+test/expected/col/gorder/text_suite_1.out	b173ad1c45dae5882da2334f1e7214236f419bc2	17	other_column | posix_sort |  not_equal   | expression | locale_prefix
 test/expected/col/ord_rowcompare_1.out	4de0ed9351ea9baf9faf15ea55161b171c433ed0	17	1 |     0
 test/expected/col/ord_rowcompare_1.out	95a66444f07d0ce4128817ceb17d9386acd0a691	17	date        | t            |     24 | t
 test/expected/col/point/dir_1.out	04a7b4965d2a574eec22a01d19697bc4823c5634	17	t = timestamp '1999-01-01'

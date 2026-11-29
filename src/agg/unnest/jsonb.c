@@ -820,6 +820,7 @@ uint32
 sift_v6_recfn_next(SiftV6RecFn *f, MemoryContext cx, SiftVec *ev, uint32 max)
 {
 	Tuplestorestate *ts = f->rsinfo.setResult;
+	const uint32 room = ts == NULL ? 0 : Min((uint64) tuplestore_tuple_count(ts), max);
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	uint32		k = 0;
 
@@ -827,15 +828,15 @@ sift_v6_recfn_next(SiftV6RecFn *f, MemoryContext cx, SiftVec *ev, uint32 max)
 	for (int c = 0; c < f->ncols; c++)
 	{
 		ev[c].type = sift_v6_class(f->type[c]) == SV6C_F64 ? SVEC_F64 : sift_v6_class(f->type[c]) == SV6C_TEXT ? SVEC_STRVIEW : SVEC_I64;
-		ev[c].data = MemoryContextAllocAligned(cx, (Size) Max(max, 1) * sift_gather_width(ev[c].type) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
-		ev[c].valid = MemoryContextAllocZero(cx, ((max + 63) / 64 + 1) * sizeof(uint64));
+		ev[c].data = MemoryContextAllocAligned(cx, (Size) Max(room, 1) * sift_gather_width(ev[c].type) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
+		ev[c].valid = MemoryContextAllocZero(cx, ((room + 63) / 64 + 1) * sizeof(uint64));
 		ev[c].all_valid = false;
 	}
 	if (f->fn >= SV6E_MEMBERS)
 	{
-		f->val = MemoryContextAlloc(cx, Max(max, 1) * sizeof(Datum));
-		f->val_null = MemoryContextAllocZero(cx, Max(max, 1) * sizeof(bool));
-		f->key = MemoryContextAlloc(cx, Max(max, 1) * sizeof(Datum));
+		f->val = MemoryContextAlloc(cx, Max(room, 1) * sizeof(Datum));
+		f->val_null = MemoryContextAllocZero(cx, Max(room, 1) * sizeof(bool));
+		f->key = MemoryContextAlloc(cx, Max(room, 1) * sizeof(Datum));
 	}
 	for (; k < max && ts != NULL && tuplestore_gettupleslot(ts, true, false, f->slot); k++)
 	{
