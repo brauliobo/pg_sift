@@ -13,7 +13,7 @@ node_start eu || bail "start failed"
 # one round of statements: the answers of the round are lines "<tag>|<value>"
 round() {
 	cat <<EOF
-SELECT '$1 agg|' || plan_has('SELECT g, count(*) FROM t GROUP BY g', 'Sift Aggregate');
+SELECT '$1 agg|' || plan_has('SELECT g, count(*) FROM t GROUP BY g', 'Custom Scan [(]Sift (Streaming )?Aggregate[)]');
 SELECT '$1 read|' || plan_has('SELECT id FROM t WHERE g = 3', 'Index Only Scan using t_');
 SELECT '$1 read_rows|' || (ARRAY(SELECT id FROM t WHERE g = 3 ORDER BY id)
                          = ARRAY(SELECT generate_series(3, 20000, 10)));
@@ -30,10 +30,10 @@ session=$({
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 CREATE EXTENSION pg_sift VERSION '4.3';
-CREATE FUNCTION plan_has(q text, node text) RETURNS bool LANGUAGE plpgsql AS $$
+CREATE FUNCTION plan_has(q text, node_pattern text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE l text; BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF position(node in l) > 0 THEN RETURN true; END IF;
+		IF l ~ node_pattern THEN RETURN true; END IF;
 	END LOOP;
 	RETURN false;
 END $$;
