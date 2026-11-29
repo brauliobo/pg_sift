@@ -60,6 +60,7 @@ struct SiftPostingWriter
 	uint32		n;
 	uint32		cap;
 	uint32		grouped_min;	/* df from which the term is GROUPED */
+	uint64		expected;	/* live postings when the merge already knows the count */
 	uint32		spool_min;		/* GROUPED terms of this many postings or more are staged (0 = never) */
 	int			ctype;			/* container choice of GROUPED terms (SIFT_CT_*) */
 	uint32		open_start;		/* first posting of the last group in keys (staging keeps it) */
@@ -186,8 +187,6 @@ static pg_attribute_always_inline void
 postw_add(SiftPostingWriter *w, const SiftKey *keys, const uint8 *tf, const uint16 *dl, int n, const uint8 *pos,
 		  const uint32 *poslen, bool staged)
 {
-	if (n <= 0)
-		return;
 	if (w->n + n > w->cap)
 	{
 		/* a term that is staged from spool_limit postings on never needs more room than that */
@@ -217,7 +216,7 @@ postw_add(SiftPostingWriter *w, const SiftKey *keys, const uint8 *tf, const uint
 	w->n += n;
 	if (!staged)
 		return;
-	if (w->sp == NULL && w->n >= spool_limit(w, pos != NULL))
+	if (w->sp == NULL)
 		spool_begin(w);
 	if (w->open_start > 0)
 		spool_stage(w, w->open_start);
@@ -234,7 +233,10 @@ void
 sift_postw_add(SiftPostingWriter *w, const SiftKey *keys, const uint8 *tf, const uint16 *dl, int n,
 			   const uint8 *pos, const uint32 *poslen)
 {
-	if (unlikely(w->sp != NULL || (w->spool_min && (int64) w->n + n >= spool_limit(w, pos != NULL))))
+	if (n <= 0)
+		return;
+	if (unlikely(w->sp != NULL ||
+				 (w->spool_min && Max((uint64) w->n + n, w->expected) >= spool_limit(w, pos != NULL))))
 		postw_add_staged(w, keys, tf, dl, n, pos, poslen);
 	else
 		postw_add(w, keys, tf, dl, n, pos, poslen, false);
@@ -495,7 +497,13 @@ sift_postw_spool(SiftPostingWriter *w, uint64 min_postings)
 		w->spool_min = (uint32) Min(Max(min_postings, w->grouped_min), PG_INT32_MAX);
 }
 
-/* The term reached spool_min postings: its records and checkpoints so far go to the files */
+void
+sift_postw_expect(SiftPostingWriter *w, uint64 df)
+{
+	w->expected = df;
+}
+
+/* A term being staged starts its files with the records and checkpoints already buffered. */
 static void
 spool_begin(SiftPostingWriter *w)
 {
@@ -797,6 +805,7 @@ term_done(SiftPostingWriter *w)
 	}
 	w->n = 0;
 	w->poslen = 0;
+	w->expected = 0;
 }
 
 void

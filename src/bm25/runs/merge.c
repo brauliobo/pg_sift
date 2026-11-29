@@ -96,6 +96,7 @@ out_begin_term(MergeOut *mo, Batch *bt, const char *term, int len, uint64 df)
 	if (mo->sw)
 	{
 		bt->pw = sift_segw_begin_term(mo->sw, term, len);
+		sift_postw_expect(bt->pw, df);
 		return;
 	}
 	run_sample(&mo->io, term, len);
