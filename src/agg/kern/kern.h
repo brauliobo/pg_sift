@@ -3,7 +3,7 @@
  *
  * One dispatch table per SIMD level, bound through sift_cpu_register() at run time from the CPU and sift.simd. The scalar
  * table (agg/kern/kern.c, agg/kern/cmp.c) is the specification: every other level returns bit-identical results, floats included (the order of
- * sum_f64_fast is fixed below, whatever the level), and every level implements every slot. sift_aggkern6_for(level) returns the table of a
+ * sum_f64_fast is fixed below, whatever the level), and every level implements every slot. sift_aggkern_for(level) returns the table of a
  * level for tests, never NULL (a level the CPU lacks falls back downwards).
  *
  * Row sets are bitmaps of uint64 words (bit i of word i / 64 = row i); a kernel that writes one writes ceil(n / 64) whole words
@@ -19,8 +19,8 @@
  *
  * No allocation, no ereport, no state; only the dispatch pointer and const tables are global.
  */
-#ifndef SIFT_AGGKERN6_H
-#define SIFT_AGGKERN6_H
+#ifndef SIFT_AGGKERN_H
+#define SIFT_AGGKERN_H
 
 #include "agg/vec.h"
 #include "core/cpu.h"
@@ -37,11 +37,11 @@ typedef enum SiftCmpOp
 } SiftCmpOp;
 
 /* the most values of an in_set_i64 set that the kernels keep in registers; a longer set is still exact */
-#define SIFT_AK6_SET_REGS	16
+#define SIFT_AK_SET_REGS	16
 /* the readable bytes after the last entry of a lut_u32 table */
-#define SIFT_AK6_LUT_PAD	4
+#define SIFT_AK_LUT_PAD	4
 
-typedef struct SiftAggKernelsV6
+typedef struct SiftAggKernels
 {
 	/* ---- bitmaps ---- */
 	/* dst &= ~del over n bits; returns popcount(dst) */
@@ -62,9 +62,9 @@ typedef struct SiftAggKernelsV6
 	void		(*cmp2_i32) (uint64 *out, const int32 *a, const int32 *b, uint16 n, SiftCmpOp op);
 	void		(*cmp2_i64) (uint64 *out, const int64 *a, const int64 *b, uint16 n, SiftCmpOp op);
 	void		(*cmp2_f64) (uint64 *out, const double *a, const double *b, uint16 n, SiftCmpOp op);
-	/* bit i = (uint32) (v[i] - base) < nlut && lut[v[i] - base] != 0; lut has SIFT_AK6_LUT_PAD readable bytes after its last entry */
+	/* bit i = (uint32) (v[i] - base) < nlut && lut[v[i] - base] != 0; lut has SIFT_AK_LUT_PAD readable bytes after its last entry */
 	void		(*lut_u32) (uint64 *out, const uint32 *v, uint16 n, uint32 base, uint32 nlut, const uint8 *lut);
-	/* bit i = v[i] equals one of set[0..nset); the kernels keep up to SIFT_AK6_SET_REGS values in registers */
+	/* bit i = v[i] equals one of set[0..nset); the kernels keep up to SIFT_AK_SET_REGS values in registers */
 	void		(*in_set_i64) (uint64 *out, const int64 *v, uint16 n, const int64 *set, uint8 nset);
 	/* bit i = the string v[i] equals target: the same length and bytes (views of more than 12 bytes hold a pointer, which is compared by content); the equality of a column of a deterministic collation only (sift_text_bytes_equal) */
 	void		(*cmp_strview_eq) (uint64 *out, const SiftStrView *v, uint16 n, SiftStrView target);
@@ -79,7 +79,7 @@ typedef struct SiftAggKernelsV6
 	 * hash = f(v); with mix, h[i] = f(rotl(h[i], 5) ^ v) so that the hash of a key of several columns is built column by column.
 	 * hash_i32 hashes the sign-extended value: an int4 and an int8 key of one value agree. hash_i128 is the hash of the low half
 	 * and then, mixed, of the high half; hash_strview of a view of at most 12 bytes the hash of its first and then, mixed, of its second
-	 * 8 bytes, and of a longer one sift_aggk6_hash_bytes of its whole string.
+	 * 8 bytes, and of a longer one sift_aggk_hash_bytes of its whole string.
 	 */
 	void		(*hash_i32) (uint64 *h, const int32 *v, const uint16 *sel, uint16 n, bool mix);
 	void		(*hash_i64) (uint64 *h, const int64 *v, const uint16 *sel, uint16 n, bool mix);
@@ -140,22 +140,22 @@ typedef struct SiftAggKernelsV6
 	/* the same for the rows whose key is in [min_key, max_key] and whose hash, hash_i64 of the key (no mix), is in the filter: no key outside the range is hashed */
 	uint16		(*sbbf_probe_vec_i64) (const SiftSbbfBlock *blocks, uint32 nblocks, int64 min_key, int64 max_key, const int64 *keys, uint64 *io_mask,
 									   uint16 n);
-} SiftAggKernelsV6;
+} SiftAggKernels;
 
 /* The rows of a granule (col/granule.h), the most a mask_and_gran takes */
 #define SIFT_GRAN_ROWS		8192
 
-extern PGDLLIMPORT const SiftAggKernelsV6 *sift_aggk6;
+extern PGDLLIMPORT const SiftAggKernels *sift_aggk;
 
-extern const SiftAggKernelsV6 sift_aggkern6_scalar;
-extern const SiftAggKernelsV6 *sift_aggkern6_for(SiftSimdLevel level);
+extern const SiftAggKernels sift_aggkern_scalar;
+extern const SiftAggKernels *sift_aggkern_for(SiftSimdLevel level);
 
 /* Registers the dispatch rebind (sift_cpu_register); idempotent */
-extern void sift_aggkern6_init(void);
+extern void sift_aggkern_init(void);
 
 /* The hash of one value, the specification of hash_i64 */
 static inline uint64
-sift_aggk6_hash1(uint64 x)
+sift_aggk_hash1(uint64 x)
 {
 	x = (x ^ (x >> 32)) * UINT64CONST(0x9E3779B97F4A7C15);
 	x = (x ^ (x >> 29)) * UINT64CONST(0xBF58476D1CE4E5B9);
@@ -163,17 +163,17 @@ sift_aggk6_hash1(uint64 x)
 }
 
 /*
- * The hash of len bytes (a wide key, a string): CRC32C lanes of 8-byte words mixed by sift_aggk6_hash1 (agg/kern/hash.c), the same bytes giving the same hash at every level and on every host,
- * whether the CPU has the CRC instruction or not. sift_aggk6_hash_lenpfx(p, len) is the hash of the len bytes of p behind their length as 4 bytes (the bytes of a string key of a group table), taken
- * from p, which is not copied. The batches: h[k] of the key k of a buffer (sift_aggk6_hash1 of its hash and its null flags), and h[k] the sift_aggk6_hash1 of the sift_aggk6_hash_lenpfx of the view v[sel[k]], the hash of a string key with no nulls (a row whose bit of valid is clear, when valid is not NULL, is not read and its h[k] is left as it is).
+ * The hash of len bytes (a wide key, a string): CRC32C lanes of 8-byte words mixed by sift_aggk_hash1 (agg/kern/hash.c), the same bytes giving the same hash at every level and on every host,
+ * whether the CPU has the CRC instruction or not. sift_aggk_hash_lenpfx(p, len) is the hash of the len bytes of p behind their length as 4 bytes (the bytes of a string key of a group table), taken
+ * from p, which is not copied. The batches: h[k] of the key k of a buffer (sift_aggk_hash1 of its hash and its null flags), and h[k] the sift_aggk_hash1 of the sift_aggk_hash_lenpfx of the view v[sel[k]], the hash of a string key with no nulls (a row whose bit of valid is clear, when valid is not NULL, is not read and its h[k] is left as it is).
  */
-extern uint64 sift_aggk6_hash_bytes(const void *p, uint32 len);
-extern uint64 sift_aggk6_hash_lenpfx(const void *p, uint32 len);
-extern void sift_aggk6_hash_wide_batch(uint64 *h, const uint8 *buf, const uint32 *off, const uint32 *len, const uint64 *nulls, uint16 n);
-extern void sift_aggk6_hash_str_batch(uint64 *h, const SiftStrView *v, const uint64 *valid, const uint16 *sel, uint16 n);
+extern uint64 sift_aggk_hash_bytes(const void *p, uint32 len);
+extern uint64 sift_aggk_hash_lenpfx(const void *p, uint32 len);
+extern void sift_aggk_hash_wide_batch(uint64 *h, const uint8 *buf, const uint32 *off, const uint32 *len, const uint64 *nulls, uint16 n);
+extern void sift_aggk_hash_str_batch(uint64 *h, const SiftStrView *v, const uint64 *valid, const uint16 *sel, uint16 n);
 
 /* The bits of a hash: the first probe group (0..31), the salt (48..54), the radix partition (56..63, top radix_bits) */
 #define SIFT_HASH_SALT(h)		((uint8) (0x80 | (((h) >> 48) & 0x7F)))
 #define SIFT_HASH_RADIX(h, bits)	((uint32) ((h) >> (64 - (bits))))
 
-#endif							/* SIFT_AGGKERN6_H */
+#endif							/* SIFT_AGGKERN_H */

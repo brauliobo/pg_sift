@@ -46,7 +46,7 @@ static void
 cells_into_set(SiftV6Group *g, V6Set *set, const SiftBatchSel *bs, SiftVec *const *keyvec, const V6Acc *acc, bool filters)
 {
 	const int	naggs = g->spec->naggs;
-	const uint16 n = sift_aggk6->mask_to_sel16(g->sel, bs->mask, bs->n_raw);
+	const uint16 n = sift_aggk->mask_to_sel16(g->sel, bs->mask, bs->n_raw);
 
 	if (set->nk > 0)
 	{
@@ -127,7 +127,7 @@ sift_v6_group_merge_dist(SiftV6Group *g, int agg, SiftVec *const *keyvec, SiftVe
 	if (set->nk > 0)
 	{
 		v6g_table_only(g, set);
-		v6g_grouped_slots(g, set, sift_aggk6->mask_to_sel16(g->sel, bs.mask, n), cell_keys(g, keyvec, &bs));
+		v6g_grouped_slots(g, set, sift_aggk->mask_to_sel16(g->sel, bs.mask, n), cell_keys(g, keyvec, &bs));
 	}
 	if (set->nk == 0)
 		v6g_dist_plain(g, set, agg, n, bs.mask, argvec);

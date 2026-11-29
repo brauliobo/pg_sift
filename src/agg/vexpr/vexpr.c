@@ -494,7 +494,7 @@ op_cmp(Run *r, const SiftVecOp *op)
 	const bool	bk = (op->flags & VOP_FLAG_CONST_B) != 0;
 	const SiftVec b = bk ? a : r->c->regs[op->b];
 	VMask	   *m = slot(r, op->dst);
-	const SiftAggKernelsV6 *k = sift_aggk6;
+	const SiftAggKernels *k = sift_aggk;
 	const SiftCmpOp cmp = (SiftCmpOp) op->aux;
 
 	switch (op->type)
@@ -822,7 +822,7 @@ op_calendar(Run *r, const SiftVecOp *op)
 void
 sift_vexpr_eval(SiftVexprCtx *c, const SiftVexprProg *prog, const SiftVexprIn *in, const uint64 *active, uint16 n, SiftVexprOut *out)
 {
-	Run			run = {c, in, n, AK6_NW(n), AK6_TAIL(n), {INT32_MAX, 0}};
+	Run			run = {c, in, n, AK_NW(n), AK_TAIL(n), {INT32_MAX, 0}};
 	VMask	   *m0 = &c->m[0];
 
 	Assert(n <= SIFT_VEC_LEN);
@@ -922,7 +922,7 @@ sift_vexpr_filter(SiftVexprCtx *c, const SiftVexprProg *prog, const SiftVexprIn 
 
 	Assert(prog->out_is_bool);
 	sift_vexpr_eval(c, prog, in, active, n, &out);
-	for (int w = 0; w < AK6_NW(n); w++)
+	for (int w = 0; w < AK_NW(n); w++)
 	{
 		active[w] &= out.true_bits[w];
 		left += (uint32) sift_pc64(active[w]);

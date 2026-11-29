@@ -27,8 +27,8 @@ gid_max_nosel(const uint32 *gid, int from, int n)
 	return r;
 }
 
-#define AK6_GID_ATTR		SIFT_TARGET_AVX512
-#define AK6_GID_MAX_NOSEL	gid_max_nosel
+#define AK_GID_ATTR		SIFT_TARGET_AVX512
+#define AK_GID_MAX_NOSEL	gid_max_nosel
 #include "agg/kern/gid.h"
 
 /* ---- bitmaps ---- */
@@ -36,7 +36,7 @@ gid_max_nosel(const uint32 *gid, int from, int n)
 F5 uint16
 mask_andn_del_avx512(uint64 *dst, const uint64 *del, uint16 n)
 {
-	const int	nw = AK6_NW(n),
+	const int	nw = AK_NW(n),
 				full = nw - ((n & 63) != 0);
 	uint32		pc = 0;
 	int			w = 0;
@@ -55,7 +55,7 @@ mask_andn_del_avx512(uint64 *dst, const uint64 *del, uint16 n)
 	}
 	if (w < nw)
 	{
-		dst[w] = dst[w] & ~del[w] & AK6_TAIL(n);
+		dst[w] = dst[w] & ~del[w] & AK_TAIL(n);
 		pc += _mm_popcnt_u64(dst[w]);
 	}
 	return pc;
@@ -64,7 +64,7 @@ mask_andn_del_avx512(uint64 *dst, const uint64 *del, uint16 n)
 F5 uint16
 mask_and_avx512(uint64 *dst, const uint64 *a, const uint64 *b, uint16 n)
 {
-	const int	nw = AK6_NW(n),
+	const int	nw = AK_NW(n),
 				full = nw - ((n & 63) != 0);
 	uint32		pc = 0;
 	int			w = 0;
@@ -83,7 +83,7 @@ mask_and_avx512(uint64 *dst, const uint64 *a, const uint64 *b, uint16 n)
 	}
 	if (w < nw)
 	{
-		dst[w] = a[w] & b[w] & AK6_TAIL(n);
+		dst[w] = a[w] & b[w] & AK_TAIL(n);
 		pc += _mm_popcnt_u64(dst[w]);
 	}
 	return pc;
@@ -94,12 +94,12 @@ mask_to_sel16_avx512(uint16 *sel, const uint64 *mask, uint16 n)
 {
 	static const uint16 iota[32] __attribute__((aligned(64))) = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
 		16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
-	const int	nw = AK6_NW(n);
+	const int	nw = AK_NW(n);
 	uint32		k = 0;
 
 	for (int w = 0; w < nw; w++)
 	{
-		const uint64 bits = mask[w] & (w == nw - 1 ? AK6_TAIL(n) : ~UINT64CONST(0));
+		const uint64 bits = mask[w] & (w == nw - 1 ? AK_TAIL(n) : ~UINT64CONST(0));
 
 		for (int h = 0; h < 2; h++)
 		{
@@ -120,7 +120,7 @@ mask_to_sel16_avx512(uint16 *sel, const uint64 *mask, uint16 n)
 F5 uint16
 key_present_apply_avx512(uint64 *dst, const uint64 *kp, const uint64 *doc_valid, uint16 n, bool negate)
 {
-	const int	nw = AK6_NW(n),
+	const int	nw = AK_NW(n),
 				full = nw - ((n & 63) != 0);
 	uint32		pc = 0;
 	int			w = 0;
@@ -136,7 +136,7 @@ key_present_apply_avx512(uint64 *dst, const uint64 *kp, const uint64 *doc_valid,
 	{
 		dst[w] &= negate ? ~kp[w] & doc_valid[w] : kp[w];
 		if (w == nw - 1)
-			dst[w] &= AK6_TAIL(n);
+			dst[w] &= AK_TAIL(n);
 		pc += _mm_popcnt_u64(dst[w]);
 	}
 	return pc;
@@ -152,7 +152,7 @@ hash_i64_avx512(uint64 *h, const int64 *v, const uint16 *sel, uint16 n, bool mix
 	for (; i + 8 <= n; i += 8)
 		ST(h + i, hash_step(mix ? LD(h + i) : _mm512_setzero_si512(), ld64x8(v, sel, i), mix));
 	for (; i < n; i++)
-		h[i] = AK6_HASH_STEP(h[i], (uint64) v[ROW_OF_SEL(sel, i)], mix);
+		h[i] = AK_HASH_STEP(h[i], (uint64) v[ROW_OF_SEL(sel, i)], mix);
 }
 
 F5 void
@@ -163,7 +163,7 @@ hash_i32_avx512(uint64 *h, const int32 *v, const uint16 *sel, uint16 n, bool mix
 	for (; i + 8 <= n; i += 8)
 		ST(h + i, hash_step(mix ? LD(h + i) : _mm512_setzero_si512(), ld32x8(v, sel, i), mix));
 	for (; i < n; i++)
-		h[i] = AK6_HASH_STEP(h[i], (uint64) (int64) v[ROW_OF_SEL(sel, i)], mix);
+		h[i] = AK_HASH_STEP(h[i], (uint64) (int64) v[ROW_OF_SEL(sel, i)], mix);
 }
 
 F5 void
@@ -183,7 +183,7 @@ hash_i128_avx512(uint64 *h, const SiftI128 *v, const uint16 *sel, uint16 n, bool
 	{
 		const SiftI128 *x = &v[ROW_OF_SEL(sel, i)];
 
-		h[i] = AK6_HASH_STEP(AK6_HASH_STEP(h[i], x->lo, mix), (uint64) x->hi, true);
+		h[i] = AK_HASH_STEP(AK_HASH_STEP(h[i], x->lo, mix), (uint64) x->hi, true);
 	}
 }
 
@@ -204,7 +204,7 @@ hash_strview_avx512(uint64 *h, const SiftStrView *v, const uint16 *sel, uint16 n
 		if (__builtin_popcount(longs) > 2)
 		{
 			for (int j = i; j < i + 8; j++)
-				h[j] = ak6_sv_hash(h[j], &v[ROW_OF_SEL(sel, j)], mix);
+				h[j] = ak_sv_hash(h[j], &v[ROW_OF_SEL(sel, j)], mix);
 			continue;
 		}
 		{
@@ -217,7 +217,7 @@ hash_strview_avx512(uint64 *h, const SiftStrView *v, const uint16 *sel, uint16 n
 				ST(lane, r);
 				for (int j = 0; j < 8; j++)
 					if ((longs >> j) & 1)
-						lane[j] = ak6_sv_hash(h[i + j], &v[ROW_OF_SEL(sel, i + j)], mix);
+						lane[j] = ak_sv_hash(h[i + j], &v[ROW_OF_SEL(sel, i + j)], mix);
 				memcpy(h + i, lane, sizeof(lane));
 			}
 			else
@@ -225,7 +225,7 @@ hash_strview_avx512(uint64 *h, const SiftStrView *v, const uint16 *sel, uint16 n
 		}
 	}
 	for (; i < n; i++)
-		h[i] = ak6_sv_hash(h[i], &v[ROW_OF_SEL(sel, i)], mix);
+		h[i] = ak_sv_hash(h[i], &v[ROW_OF_SEL(sel, i)], mix);
 }
 
 /* ---- reductions ---- */
@@ -257,7 +257,7 @@ sum_i64_to_i128_avx512(const int64 *v, const uint64 *mask, uint16 n, SiftI128 in
 	__m512i		a = _mm512_setzero_si512(),
 				b = a,
 				c = a;
-	ak6_u128	s = ak6_u128_of(init);
+	ak_u128	s = ak_u128_of(init);
 	int			i = 0;
 
 	for (; i + 8 <= n; i += 8)
@@ -269,12 +269,12 @@ sum_i64_to_i128_avx512(const int64 *v, const uint64 *mask, uint16 n, SiftI128 in
 		b = _mm512_add_epi64(b, u);
 		c = _mm512_add_epi64(c, _mm512_srli_epi64(u, 31));
 	}
-	s += ak6_split_total((uint64) _mm512_reduce_add_epi64(a), (uint64) _mm512_reduce_add_epi64(b),
+	s += ak_split_total((uint64) _mm512_reduce_add_epi64(a), (uint64) _mm512_reduce_add_epi64(b),
 						 (uint64) _mm512_reduce_add_epi64(c));
 	for (; i < n; i++)
 		if (!mask || ROWBIT(mask, i))
-			s += (ak6_u128) (__int128) v[i];
-	return ak6_i128_of(s);
+			s += (ak_u128) (__int128) v[i];
+	return ak_i128_of(s);
 }
 
 F5 bool
@@ -282,7 +282,7 @@ sum_i64_checked_avx512(const int64 *v, const uint64 *mask, uint16 n, int64 *out)
 {
 	const SiftI128 zero = {0, 0};
 
-	return ak6_fits_i64(sum_i64_to_i128_avx512(v, mask, n, zero), out);
+	return ak_fits_i64(sum_i64_to_i128_avx512(v, mask, n, zero), out);
 }
 
 /* Four 128-bit values per register: the mask register holds each row bit twice */
@@ -294,7 +294,7 @@ sum_i128_avx512(const SiftI128 *v, const uint64 *mask, uint16 n, SiftI128 init)
 				b = a;
 	uint64		la[8],
 				lb[8];
-	ak6_u128	s = ak6_u128_of(init);
+	ak_u128	s = ak_u128_of(init);
 	uint64		hi = 0;
 	int			i = 0;
 
@@ -309,14 +309,14 @@ sum_i128_avx512(const SiftI128 *v, const uint64 *mask, uint16 n, SiftI128 init)
 	ST(lb, b);
 	for (int j = 0; j < 8; j += 2)
 	{
-		s += (ak6_u128) la[j] + ((ak6_u128) lb[j] << 32);
+		s += (ak_u128) la[j] + ((ak_u128) lb[j] << 32);
 		hi += la[j + 1] + (lb[j + 1] << 32);
 	}
-	s += (ak6_u128) hi << 64;
+	s += (ak_u128) hi << 64;
 	for (; i < n; i++)
 		if (!mask || ROWBIT(mask, i))
-			s += ak6_u128_of(v[i]);
-	return ak6_i128_of(s);
+			s += ak_u128_of(v[i]);
+	return ak_i128_of(s);
 }
 
 F5 double
@@ -331,35 +331,35 @@ sum_f64_fast_avx512(const double *v, const uint64 *mask, uint16 n, double init)
 	_mm512_storeu_pd(a, acc);
 	for (; i < n; i++)
 		a[i & 7] += (!mask || ROWBIT(mask, i)) ? v[i] : 0.0;
-	return ak6_f64_tree(a, init);
+	return ak_f64_tree(a, init);
 }
 
-#define AK6_INIT5(s)	.s = s##_avx512,
-#define AK6_INIT5X(s)	AK6_INIT_AT(s, avx512)
+#define AK_INIT5(s)	.s = s##_avx512,
+#define AK_INIT5X(s)	AK_INIT_AT(s, avx512)
 
-#define AK6_COMMON_AVX512 \
-	AK6_INIT5(mask_andn_del) AK6_INIT5(mask_and) AK6_INIT5(mask_to_sel16) AK6_INIT5(key_present_apply) \
-	AK6_INIT5(hash_i32) AK6_INIT5(hash_i64) AK6_INIT5(hash_i128) AK6_INIT5(hash_strview) \
-	AK6_INIT5(sum_i32) AK6_INIT5(sum_i64_checked) AK6_INIT5(sum_i64_to_i128) AK6_INIT5(sum_i128) AK6_INIT5(sum_f64_fast) \
-	AK6_OTHER_AVX512(AK6_INIT5X) \
-	AK6_FMV_SLOTS(AK6_INIT_FMV) \
-	AK6_ADDED_SLOTS(AK6_INIT5X)
+#define AK_COMMON_AVX512 \
+	AK_INIT5(mask_andn_del) AK_INIT5(mask_and) AK_INIT5(mask_to_sel16) AK_INIT5(key_present_apply) \
+	AK_INIT5(hash_i32) AK_INIT5(hash_i64) AK_INIT5(hash_i128) AK_INIT5(hash_strview) \
+	AK_INIT5(sum_i32) AK_INIT5(sum_i64_checked) AK_INIT5(sum_i64_to_i128) AK_INIT5(sum_i128) AK_INIT5(sum_f64_fast) \
+	AK_OTHER_AVX512(AK_INIT5X) \
+	AK_FMV_SLOTS(AK_INIT_FMV) \
+	AK_ADDED_SLOTS(AK_INIT5X)
 
-const SiftAggKernelsV6 sift_aggkern6_avx512 = {
-	AK6_COMMON_AVX512
-	.count_gid = ak6_g_count_gid,
-	.sum_gid_i32 = ak6_g_sum_gid_i32,
-	.sum_gid_i64 = ak6_g_sum_gid_i64,
-	.sum_gid_i64_to_i128 = ak6_g_sum_gid_i64_to_i128,
-	.sum_gid_i128 = ak6_g_sum_gid_i128,
-	.sum_gid_f64_fast = ak6_g_sum_gid_f64_fast,
-	.minmax_gid_i64 = ak6_g_minmax_gid_i64,
-	.minmax_gid_f64 = ak6_g_minmax_gid_f64,
+const SiftAggKernels sift_aggkern_avx512 = {
+	AK_COMMON_AVX512
+	.count_gid = ak_g_count_gid,
+	.sum_gid_i32 = ak_g_sum_gid_i32,
+	.sum_gid_i64 = ak_g_sum_gid_i64,
+	.sum_gid_i64_to_i128 = ak_g_sum_gid_i64_to_i128,
+	.sum_gid_i128 = ak_g_sum_gid_i128,
+	.sum_gid_f64_fast = ak_g_sum_gid_f64_fast,
+	.minmax_gid_i64 = ak_g_minmax_gid_i64,
+	.minmax_gid_f64 = ak_g_minmax_gid_f64,
 };
 
-const SiftAggKernelsV6 sift_aggkern6_avx512_conflict = {
-	AK6_COMMON_AVX512
-	AK6_CONFLICT_AVX512(AK6_INIT5X)
+const SiftAggKernels sift_aggkern_avx512_conflict = {
+	AK_COMMON_AVX512
+	AK_CONFLICT_AVX512(AK_INIT5X)
 };
 
 #endif							/* __x86_64__ */

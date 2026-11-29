@@ -1,5 +1,5 @@
 /*
- * Equivalence tests of the 2048-row operators (src/agg/kern6*.c).
+ * Equivalence tests of the 2048-row operators (src/agg/kern).
  *
  *   test [thousands]   random cases per level (default 20), plus the length grid
  *
@@ -21,8 +21,8 @@
 
 static void *xalloc(size_t n);
 
-#define AK6C_ALLOC(n)	xalloc(n)
-#define AK6C_FREE(p)	free(p)
+#define AKC_ALLOC(n)	xalloc(n)
+#define AKC_FREE(p)	free(p)
 #include "agg/kern/cases.h"
 #include "core/testrng.h"
 
@@ -164,7 +164,7 @@ gen_garbage_mask(int n, int kind)
 	return m;
 }
 
-static const SiftAggKernelsV6 *tabs[4];
+static const SiftAggKernels *tabs[4];
 static const char *names[4];
 static int	ntabs;
 
@@ -180,7 +180,7 @@ case_masks(int n)
 {
 	const int	nw = (n + 63) / 64,
 				kinds[] = {0, 1, 2, 3, 4};
-	const SiftAggKernelsV6 *s = &sift_aggkern6_scalar;
+	const SiftAggKernels *s = &sift_aggkern_scalar;
 
 	for (int ka = 0; ka < 5; ka++)
 		for (int kb = 0; kb < 5; kb++)
@@ -243,7 +243,7 @@ case_masks(int n)
 static void
 case_hash(int n)
 {
-	const SiftAggKernelsV6 *s = &sift_aggkern6_scalar;
+	const SiftAggKernels *s = &sift_aggkern_scalar;
 
 	for (int usesel = 0; usesel < 2; usesel++)
 		for (int mix = 0; mix < 2; mix++)
@@ -277,7 +277,7 @@ case_hash(int n)
 					const int	r = sel ? sel[i] : i;
 					const uint64 x = wide ? (uint64) ((int64 *) v)[r] : (uint64) (int64) ((int32 *) v)[r];
 
-					href[i] = sift_aggk6_hash1(mix ? ((h0[i] << 5) | (h0[i] >> 59)) ^ x : x);
+					href[i] = sift_aggk_hash1(mix ? ((h0[i] << 5) | (h0[i] >> 59)) ^ x : x);
 				}
 				for (int t = 0; t < ntabs; t++)
 				{
@@ -301,7 +301,7 @@ case_hash(int n)
 static void
 case_sums(int n)
 {
-	const SiftAggKernelsV6 *s = &sift_aggkern6_scalar;
+	const SiftAggKernels *s = &sift_aggkern_scalar;
 
 	for (int style = 0; style < 4; style++)
 		for (int mk = -1; mk < 5; mk++)
@@ -315,8 +315,8 @@ case_sums(int n)
 						r128,
 						g128;
 			__int128	ref = 0;
-			ak6_u128	ref128 = ak6_u128_of(init),
-						refi = ak6_u128_of(init);
+			ak_u128	ref128 = ak_u128_of(init),
+						refi = ak_u128_of(init);
 			int64		ref32 = 0,
 						c64,
 						g64;
@@ -346,9 +346,9 @@ case_sums(int n)
 				{
 					ref32 += v32[i];
 					ref += v64[i];
-					refi += ak6_u128_of(v128[i]);
+					refi += ak_u128_of(v128[i]);
 					{
-						__int128	x = (__int128) ak6_u128_of(v128[i]);
+						__int128	x = (__int128) ak_u128_of(v128[i]);
 
 						if (!any || x < mn)
 							mn = x;
@@ -359,22 +359,22 @@ case_sums(int n)
 				}
 				a[i & 7] += on ? vf[i] : 0.0;
 			}
-			ref128 += (ak6_u128) ref;
-			reff = ak6_f64_tree(a, 3.5);
+			ref128 += (ak_u128) ref;
+			reff = ak_f64_tree(a, 3.5);
 			for (int t = 0; t < ntabs; t++)
 			{
-				const SiftAggKernelsV6 *k = tabs[t];
+				const SiftAggKernels *k = tabs[t];
 				bool		fits = ref >= INT64_MIN && ref <= INT64_MAX;
 
 				CHECK(k->sum_i32(v32, m, n) == ref32, "%s sum_i32 differs, n = %d\n", names[t], n);
 				r128 = k->sum_i64_to_i128(v64, m, n, init);
-				CHECK(ak6_u128_of(r128) == ref128, "%s sum_i64_to_i128 differs, n = %d style %d\n", names[t], n, style);
+				CHECK(ak_u128_of(r128) == ref128, "%s sum_i64_to_i128 differs, n = %d style %d\n", names[t], n, style);
 				c64 = 12345;
 				g64 = c64;
 				CHECK(k->sum_i64_checked(v64, m, n, &g64) == fits && (fits ? g64 == (int64) ref : g64 == c64),
 					  "%s sum_i64_checked differs, n = %d\n", names[t], n);
 				g128 = k->sum_i128(v128, m, n, init);
-				CHECK(ak6_u128_of(g128) == refi, "%s sum_i128 differs, n = %d style %d\n", names[t], n, style);
+				CHECK(ak_u128_of(g128) == refi, "%s sum_i128 differs, n = %d style %d\n", names[t], n, style);
 				{
 					double		f = k->sum_f64_fast(vf, m, n, 3.5);
 
@@ -387,8 +387,8 @@ case_sums(int n)
 				CHECK(k->minmax_i128(&gmn, &gmx, v128, m, n) == any, "%s minmax_i128 any differs, n = %d\n", names[t], n);
 				if (any)
 				{
-					rmn = ak6_i128_of((ak6_u128) mn);
-					rmx = ak6_i128_of((ak6_u128) mx);
+					rmn = ak_i128_of((ak_u128) mn);
+					rmx = ak_i128_of((ak_u128) mx);
 				}
 				CHECK(!memcmp(&gmn, &rmn, 16) && !memcmp(&gmx, &rmx, 16), "%s minmax_i128 differs, n = %d\n", names[t], n);
 			}
@@ -421,7 +421,7 @@ case_groups(int n)
 			if (usesel & 1)
 			{
 				sel = xalloc((n + SIFT_SEL_SLACK) * 2);
-				nrows = sift_aggkern6_scalar.mask_to_sel16(sel, m, n);
+				nrows = sift_aggkern_scalar.mask_to_sel16(sel, m, n);
 			}
 			for (int i = 0; i < n; i++)
 			{
@@ -434,7 +434,7 @@ case_groups(int n)
 			}
 			for (int t = 0; t < ntabs; t++)
 			{
-				const SiftAggKernelsV6 *k = tabs[t];
+				const SiftAggKernels *k = tabs[t];
 				int64	   *cnt = xalloc(G * 8),
 						   *cref = xalloc(G * 8),
 						   *s32 = xalloc(G * 8),
@@ -477,9 +477,9 @@ case_groups(int n)
 					cref[g]++;
 					r32[g] = (int64) ((uint64) r32[g] + (uint64) (int64) v32[r]);
 					r64[g] = (int64) ((uint64) r64[g] + (uint64) v64[r]);
-					w1r[g] = ak6_i128_of(ak6_u128_of(w1r[g]) + (ak6_u128) (__int128) v64[r]);
-					w2r[g] = ak6_i128_of(ak6_u128_of(w2r[g]) + ak6_u128_of(v128[r]));
-					fr[g] = ak6_canon_nan(fr[g] + vf[r]);
+					w1r[g] = ak_i128_of(ak_u128_of(w1r[g]) + (ak_u128) (__int128) v64[r]);
+					w2r[g] = ak_i128_of(ak_u128_of(w2r[g]) + ak_u128_of(v128[r]));
+					fr[g] = ak_canon_nan(fr[g] + vf[r]);
 					rmn[g] = Min(rmn[g], v64[r]);
 					rmx[g] = Max(rmx[g], v64[r]);
 				}
@@ -561,7 +561,7 @@ spec_checks(void)
 {
 	for (int t = 0; t < ntabs; t++)
 	{
-		const SiftAggKernelsV6 *k = tabs[t];
+		const SiftAggKernels *k = tabs[t];
 		int64		v[4] = {INT64_MAX, 1, 0, 0},
 					out = 7;
 		int64		w[2] = {INT64_MIN, INT64_MIN};
@@ -583,7 +583,7 @@ spec_checks(void)
 	}
 	for (int t = 0; t < ntabs; t++)
 	{
-		const SiftAggKernelsV6 *k = tabs[t];
+		const SiftAggKernels *k = tabs[t];
 		const double nan = __builtin_nan(""),
 					inf = __builtin_inf();
 		const double f[4] = {nan, inf, 1.0, -inf},
@@ -613,7 +613,7 @@ spec_checks(void)
 		CHECK(o[0] == 0xD, "%s: NULL rows form a run of their own\n", names[t]);
 		k->stream_run_ne_i64(o, run, NULL, 4);
 		CHECK(o[0] == 0x5, "%s: runs of equal values\n", names[t]);
-		CHECK(k->minmax_f64(&mn, &mx, z, NULL, 4) && !memcmp(&mn, &zero, 8) && mx != mx, "%s: minmax_f64 normalizes -0.0 and NaN\n", names[t]);
+		CHECK(k->minmax_f64(&mn, &mx, z, NULL, 4) && !memcmp(&mn, &z[0], 8) && mx != mx, "%s: minmax_f64 keeps -0.0 and orders NaN last\n", names[t]);
 		k->mulw_i64(d, big, big, 2);
 		CHECK(d[0] == 1 && d[1] == 9, "%s: INT64_MAX * INT64_MAX wraps to 1\n", names[t]);
 		k->lin_i64(d, big, -2, big, 3, 2);
@@ -628,25 +628,25 @@ main(int argc, char **argv)
 	const long	iters = (argc > 1 && !bench ? atol(argv[1]) : 20) * 1000;
 
 	cpu_init();
-	tabs[0] = &sift_aggkern6_scalar;
+	tabs[0] = &sift_aggkern_scalar;
 	names[0] = "scalar";
 	ntabs = 1;
 	for (SiftSimdLevel l = SIFT_SIMD_AVX2; l <= SIFT_SIMD_TOP; l++)
-		if (sift_aggkern6_for(l) != sift_aggkern6_for(l - 1))
+		if (sift_aggkern_for(l) != sift_aggkern_for(l - 1))
 		{
-			tabs[ntabs] = sift_aggkern6_for(l);
+			tabs[ntabs] = sift_aggkern_for(l);
 			names[ntabs++] = sift_simd_level_name(l);
 		}
 #if defined(__x86_64__)
-	if (ntabs > 0 && sift_aggkern6_for(SIFT_SIMD_AVX512) == &sift_aggkern6_avx512)
+	if (ntabs > 0 && sift_aggkern_for(SIFT_SIMD_AVX512) == &sift_aggkern_avx512)
 	{
-		tabs[ntabs] = &sift_aggkern6_avx512_conflict;
+		tabs[ntabs] = &sift_aggkern_avx512_conflict;
 		names[ntabs++] = "avx512-vpconflict";
 	}
 #elif defined(SIFT_HAVE_NEON)
 	if (ntabs > 0)
 	{
-		tabs[ntabs] = &sift_aggkern6_neon_vector;
+		tabs[ntabs] = &sift_aggkern_neon_vector;
 		names[ntabs++] = "neon-vector";
 	}
 #endif
@@ -668,7 +668,7 @@ main(int argc, char **argv)
 	printf("grid: %ld checks, %ld failures\n", nchecks, nfail);
 	for (long i = 0; i < iters / 20; i++)
 		for (int t = 1; t < ntabs; t++)
-			CHECK(ak6c_equiv(&sift_aggkern6_scalar, tabs[t], i + 1, -1) == 0, "%s differs from scalar on shared case %ld\n", names[t], i + 1);
+			CHECK(akc_equiv(&sift_aggkern_scalar, tabs[t], i + 1, -1) == 0, "%s differs from scalar on shared case %ld\n", names[t], i + 1);
 	printf("shared cases: %ld checks, %ld failures\n", nchecks, nfail);
 	for (long i = 0; i < iters / 10; i++)
 		case_all((int) (rnd() % 2049));

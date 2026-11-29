@@ -57,7 +57,7 @@ group_state(V6Set *set, const uint8 *prefix, uint32 plen)
 		const uint32 klen = plen - (uint32) sizeof(nulls);
 		bool		found;
 
-		s = sift_ht_upsert_wide(&set->ht, sift_aggk6_hash1(sift_aggk6_hash_bytes(key, klen) ^ nulls), key, klen, nulls, &found);
+		s = sift_ht_upsert_wide(&set->ht, sift_aggk_hash1(sift_aggk_hash_bytes(key, klen) ^ nulls), key, klen, nulls, &found);
 	}
 	else if (set->packed)
 	{
@@ -75,7 +75,7 @@ group_state(V6Set *set, const uint8 *prefix, uint32 plen)
 
 		memcpy(&ik.i64[0], prefix + sizeof(nulls), sizeof(int64));
 		ik.i64[1] = (int64) nulls;
-		h = sift_aggk6_hash1((uint64) ik.i64[0]);
+		h = sift_aggk_hash1((uint64) ik.i64[0]);
 		sift_ht_upsert_batch(&set->ht, &h, &ik, 1, &s);
 	}
 	return sift_ht_ext(&set->ht, s);

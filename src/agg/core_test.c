@@ -107,7 +107,7 @@ ht_matches(const SiftSaltedHT *ht, const SiftAggSlot64 *ref, uint32 nref)
 	{
 		const uint32 at = find_ref(ref, nref, &s->key);
 
-		if (at == nref || !same_agg(s, &ref[at]) || s->hash64 != sift_aggk6_hash1(s->key.u64[0]))
+		if (at == nref || !same_agg(s, &ref[at]) || s->hash64 != sift_aggk_hash1(s->key.u64[0]))
 			return false;
 		seen++;
 	}
@@ -161,7 +161,7 @@ ht_case(void)
 				for (uint32 i = 0; i < m; i++)
 				{
 					keys[i] = key_of(rows[base + i].k);
-					hashes[i] = sift_aggk6_hash1(rows[base + i].k);
+					hashes[i] = sift_aggk_hash1(rows[base + i].k);
 				}
 				sift_ht_upsert_batch(&ht[w], hashes, keys, m, slots);
 				for (uint32 i = 0; i < m; i++)
@@ -177,7 +177,7 @@ ht_case(void)
 			{
 				const SiftInlineKey16 key = key_of(rows[i].k);
 				bool		found;
-				SiftAggSlot64 *s = sift_ht_upsert(&ht[w], sift_aggk6_hash1(rows[i].k), &key, &found);
+				SiftAggSlot64 *s = sift_ht_upsert(&ht[w], sift_aggk_hash1(rows[i].k), &key, &found);
 
 				if (!found)
 					sift_slot_cmsm_init(s);
@@ -225,7 +225,7 @@ ht_case(void)
 	{
 		const SiftInlineKey16 key = key_of(rows[i].k);
 		bool		found;
-		SiftAggSlot64 *s = sift_ht_upsert(&ht[2], sift_aggk6_hash1(rows[i].k), &key, &found);
+		SiftAggSlot64 *s = sift_ht_upsert(&ht[2], sift_aggk_hash1(rows[i].k), &key, &found);
 
 		if (!found)
 			sift_slot_cmsm_init(s);

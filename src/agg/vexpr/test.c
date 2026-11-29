@@ -442,7 +442,7 @@ sift_test_vexpr(PG_FUNCTION_ARGS)
 	SiftVexprIn in;
 	SiftVexprOut out;
 
-	sift_aggkern6_init();
+	sift_aggkern_init();
 	InitMaterializedSRF(fcinfo, 0);
 	if (!compile_text(text_to_cstring(PG_GETARG_TEXT_PP(0)), &prog))
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("the program is not one the machine runs")));

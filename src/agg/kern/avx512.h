@@ -1,11 +1,11 @@
 /*
- * agg/kern/avx512.h - what the AVX-512 files of the 2048-row operators share (agg/kern6_avx512*.c): the load and store shorthands, the
+ * agg/kern/avx512.h - what the AVX-512 files of the 2048-row operators share (agg/kern/avx512*.c): the load and store shorthands, the
  * hash step with VPMULLQ, the loads of eight rows through a selection vector (a gather), the float8 key of eight doubles, and the
  * 128-bit order on mask registers. The grouped accumulation is a gather, an add and a scatter of eight cells, which is exact only when
  * the eight groups differ: VPCONFLICTD says so, and a window with a repeated group runs its rows in order (agg/kern/avx512_fold.c).
  */
-#ifndef SIFT_AGGKERN6_AVX512_H
-#define SIFT_AGGKERN6_AVX512_H
+#ifndef SIFT_AGGKERN_AVX512_H
+#define SIFT_AGGKERN_AVX512_H
 
 #include "agg/kern/int.h"
 
@@ -25,7 +25,7 @@
 #define SET32(x)	_mm512_set1_epi32((int) (x))
 
 #define BITS_AT(mask, i, m)	((uint32) ((mask)[(i) >> 6] >> ((i) & 63)) & (m))
-#define ROWBIT(mask, i)		AK6_ROWBIT(mask, i)
+#define ROWBIT(mask, i)		AK_ROWBIT(mask, i)
 
 K5 __m512i
 hash1(__m512i x)
@@ -96,7 +96,7 @@ ld128x8(const void *v, const uint16 *sel, int i, __m512i *lo, __m512i *hi)
 	*hi = _mm512_permutex2var_epi64(a, ihi, b);
 }
 
-/* The float8 key (ak6_f8_key) of eight doubles: -0.0 as 0, every NaN the quiet NaN, then the low 63 bits flipped for a negative number */
+/* The float8 key (ak_f8_key) of eight doubles: -0.0 as 0, every NaN the quiet NaN, then the low 63 bits flipped for a negative number */
 K5 __m512i
 f8key8(__m512d x)
 {
@@ -104,15 +104,15 @@ f8key8(__m512d x)
 				zero = _mm512_cmp_pd_mask(x, _mm512_setzero_pd(), _CMP_EQ_OQ);
 	__m512i		b = _mm512_maskz_mov_epi64((__mmask8) ~zero, _mm512_castpd_si512(x));
 
-	b = _mm512_mask_mov_epi64(b, nan, SET64(AK6_F8_NAN_BITS));
-	return _mm512_xor_si512(b, _mm512_and_si512(_mm512_srai_epi64(b, 63), SET64(AK6_F8_FLIP)));
+	b = _mm512_mask_mov_epi64(b, nan, SET64(AK_F8_NAN_BITS));
+	return _mm512_xor_si512(b, _mm512_and_si512(_mm512_srai_epi64(b, 63), SET64(AK_F8_FLIP)));
 }
 
-/* Eight doubles with every NaN the quiet NaN (ak6_f8_norm) */
+/* Eight doubles with every NaN the quiet NaN (ak_f8_norm) */
 K5 __m512d
 f8norm8(__m512d x)
 {
-	return _mm512_mask_mov_pd(x, _mm512_cmp_pd_mask(x, x, _CMP_UNORD_Q), _mm512_castsi512_pd(SET64(AK6_F8_NAN_BITS)));
+	return _mm512_mask_mov_pd(x, _mm512_cmp_pd_mask(x, x, _CMP_UNORD_Q), _mm512_castsi512_pd(SET64(AK_F8_NAN_BITS)));
 }
 
 /* The pairs (low, high) of 128-bit values of a and b: the lanes of both halves of a pair where a < b (high signed, then low unsigned) */
@@ -128,20 +128,20 @@ lt128_8(__m512i a, __m512i b)
 }
 
 /* The slots of the level that its other files define (declared for them and for the table) */
-#define AK6_OTHER_AVX512(X) \
+#define AK_OTHER_AVX512(X) \
 	X(cmp_i32) X(cmp_i64) X(cmp_f64) X(cmp_i128) X(cmp2_i32) X(cmp2_i64) X(cmp2_f64) X(lut_u32) X(in_set_i64) X(cmp_strview_eq) \
 	X(stream_run_ne_i64) X(minmax_i32) X(minmax_i64) X(minmax_i128) X(minmax_f64)
 /*
  * The grouped slots by VPCONFLICTD, gather and scatter (agg/kern/avx512_fold.c). They are exact, and not the slots of the table of the level: on the
  * AMD cores measured (Zen 5) a gather and a scatter of eight cells cost more than eight loop iterations, 1.5 to 3 times, so the table of the level has
- * the loop of agg/kern/gid.h and these are the table sift_aggkern6_avx512_conflict, for a core whose scatter is fast.
+ * the loop of agg/kern/gid.h and these are the table sift_aggkern_avx512_conflict, for a core whose scatter is fast.
  */
-#define AK6_CONFLICT_AVX512(X) \
+#define AK_CONFLICT_AVX512(X) \
 	X(count_gid) X(sum_gid_i32) X(sum_gid_i64) X(sum_gid_i64_to_i128) X(sum_gid_i128) X(sum_gid_f64_fast) X(minmax_gid_i64) X(minmax_gid_f64)
-#define AK6_DECL5(s)	AK6_DECLARE_AT(s, avx512)
-AK6_OTHER_AVX512(AK6_DECL5)
-AK6_CONFLICT_AVX512(AK6_DECL5)
+#define AK_DECL5(s)	AK_DECLARE_AT(s, avx512)
+AK_OTHER_AVX512(AK_DECL5)
+AK_CONFLICT_AVX512(AK_DECL5)
 
 #endif							/* __x86_64__ */
 
-#endif							/* SIFT_AGGKERN6_AVX512_H */
+#endif							/* SIFT_AGGKERN_AVX512_H */

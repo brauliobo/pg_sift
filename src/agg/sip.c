@@ -89,7 +89,7 @@ sift_sip_insert_i64(SiftSipFilter *sip, int64 key)
 	if (sip->exact_open)
 		exact_add(sip, key);
 	sip->n_inserted++;
-	sift_sbbf_insert(sift_sip_blocks(sip), sip->n_blocks, sift_aggk6_hash1((uint64) key));
+	sift_sbbf_insert(sift_sip_blocks(sip), sip->n_blocks, sift_aggk_hash1((uint64) key));
 }
 
 double
@@ -205,14 +205,14 @@ sift_sip_probe_granule(const SiftSipFilter *sip, int64 zmin, int64 zmax, SiftSip
 		return count_prune(st, lo < sip->n_exact && sip->exact_keys[lo] <= zmax);
 	}
 	if (zmin == zmax && (f & SIFT_SIP_FLAG_HAS_BLOOM))
-		return count_prune(st, sift_sbbf_probe_scalar(sift_sip_blocks(sip), sip->n_blocks, sift_aggk6_hash1((uint64) zmin)));
+		return count_prune(st, sift_sbbf_probe_scalar(sift_sip_blocks(sip), sip->n_blocks, sift_aggk_hash1((uint64) zmin)));
 	return count_prune(st, true);
 }
 
 static uint16
 rows_left(uint64 *io_mask, uint16 n, const uint64 *keep)
 {
-	return sift_aggk6->mask_and(io_mask, io_mask, keep, n);
+	return sift_aggk->mask_and(io_mask, io_mask, keep, n);
 }
 
 static uint16
@@ -220,7 +220,7 @@ rows_of(const uint64 *mask, uint16 n)
 {
 	uint32		pc = 0;
 
-	for (int w = 0; w < AK6_NW(n); w++)
+	for (int w = 0; w < AK_NW(n); w++)
 		pc += (uint32) sift_pc64(mask[w]);
 	return (uint16) pc;
 }
@@ -241,7 +241,7 @@ sift_sip_probe_vec(const SiftSipFilter *sip, const SiftVec *keys, uint64 *io_mas
 {
 	const uint16 n = keys->len;
 	const uint32 f = sift_sip_flags(sip);
-	const SiftAggKernelsV6 *k = sift_aggk6;
+	const SiftAggKernels *k = sift_aggk;
 	int64		wide[SIFT_VEC_LEN];
 	const int64 *v = keys->data;
 	uint16		in = rows_of(io_mask, n),
@@ -254,7 +254,7 @@ sift_sip_probe_vec(const SiftSipFilter *sip, const SiftVec *keys, uint64 *io_mas
 		return count_rows(st, in, in);
 	if (f & SIFT_SIP_FLAG_EMPTY)
 	{
-		memset(io_mask, 0, AK6_NW(n) * sizeof(uint64));
+		memset(io_mask, 0, AK_NW(n) * sizeof(uint64));
 		return count_rows(st, in, 0);
 	}
 	if (keys->type == SVEC_I32)
@@ -295,12 +295,12 @@ sift_sip_probe_hashes(const SiftSipFilter *sip, const uint64 *hashes, uint64 *io
 		return count_rows(st, in, in);
 	if (f & SIFT_SIP_FLAG_EMPTY)
 	{
-		memset(io_mask, 0, AK6_NW(n) * sizeof(uint64));
+		memset(io_mask, 0, AK_NW(n) * sizeof(uint64));
 		return count_rows(st, in, 0);
 	}
 	if (!(f & SIFT_SIP_FLAG_HAS_BLOOM))
 		return count_rows(st, in, in);
-	return count_rows(st, in, sift_aggk6->sbbf_probe_vec_hash(sift_sip_blocks(sip), sip->n_blocks, hashes, io_mask, n));
+	return count_rows(st, in, sift_aggk->sbbf_probe_vec_hash(sift_sip_blocks(sip), sip->n_blocks, hashes, io_mask, n));
 }
 
 uint16

@@ -15,7 +15,7 @@
 #define MAX64(a, b)		_mm256_blendv_epi8(b, a, _mm256_cmpgt_epi64(a, b))
 
 X2 bool
-ak6_minmax_i32_avx2(int32 *mn, int32 *mx, const int32 *v, const uint64 *mask, uint16 n)
+ak_minmax_i32_avx2(int32 *mn, int32 *mx, const int32 *v, const uint64 *mask, uint16 n)
 {
 	__m256i		lo = SET32(INT32_MAX),
 				hi = SET32(INT32_MIN);
@@ -25,7 +25,7 @@ ak6_minmax_i32_avx2(int32 *mn, int32 *mx, const int32 *v, const uint64 *mask, ui
 				b = INT32_MIN;
 	int			i = 0;
 
-	if (!ak6_any_row(mask, n))
+	if (!ak_any_row(mask, n))
 		return false;
 	for (; i + 8 <= n; i += 8)
 	{
@@ -43,7 +43,7 @@ ak6_minmax_i32_avx2(int32 *mn, int32 *mx, const int32 *v, const uint64 *mask, ui
 		b = Max(b, h[k]);
 	}
 	for (; i < n; i++)
-		if (!mask || AK6_ROWBIT(mask, i))
+		if (!mask || AK_ROWBIT(mask, i))
 		{
 			a = Min(a, v[i]);
 			b = Max(b, v[i]);
@@ -65,7 +65,7 @@ minmax64(int64 *mn, int64 *mx, const void *v, const uint64 *mask, uint16 n, bool
 				b = INT64_MIN;
 	int			i = 0;
 
-	if (!ak6_any_row(mask, n))
+	if (!ak_any_row(mask, n))
 		return false;
 	for (; i + 4 <= n; i += 4)
 	{
@@ -83,9 +83,9 @@ minmax64(int64 *mn, int64 *mx, const void *v, const uint64 *mask, uint16 n, bool
 		b = Max(b, h[k]);
 	}
 	for (; i < n; i++)
-		if (!mask || AK6_ROWBIT(mask, i))
+		if (!mask || AK_ROWBIT(mask, i))
 		{
-			const int64 x = f8 ? ak6_f8_key(((const double *) v)[i]) : ((const int64 *) v)[i];
+			const int64 x = f8 ? ak_f8_key(((const double *) v)[i]) : ((const int64 *) v)[i];
 
 			a = Min(a, x);
 			b = Max(b, x);
@@ -96,22 +96,22 @@ minmax64(int64 *mn, int64 *mx, const void *v, const uint64 *mask, uint16 n, bool
 }
 
 X2 bool
-ak6_minmax_i64_avx2(int64 *mn, int64 *mx, const int64 *v, const uint64 *mask, uint16 n)
+ak_minmax_i64_avx2(int64 *mn, int64 *mx, const int64 *v, const uint64 *mask, uint16 n)
 {
 	return minmax64(mn, mx, v, mask, n, false);
 }
 
 X2 bool
-ak6_minmax_f64_avx2(double *mn, double *mx, const double *v, const uint64 *mask, uint16 n)
+ak_minmax_f64_avx2(double *mn, double *mx, const double *v, const uint64 *mask, uint16 n)
 {
 	int64		a,
 				b;
 
 	if (!minmax64(&a, &b, v, mask, n, true))
 		return false;
-	*mn = ak6_f8_of_key(a);
-	*mx = ak6_f8_of_key(b);
-	ak6_f8_zero_sign(mn, mx, v, mask, n);
+	*mn = ak_f8_of_key(a);
+	*mx = ak_f8_of_key(b);
+	ak_f8_zero_sign(mn, mx, v, mask, n);
 	return true;
 }
 
@@ -132,7 +132,7 @@ halves128(const SiftI128 *v, __m256i *lo, __m256i *hi)
 }
 
 X2 bool
-ak6_minmax_i128_avx2(SiftI128 *mn, SiftI128 *mx, const SiftI128 *v, const uint64 *mask, uint16 n)
+ak_minmax_i128_avx2(SiftI128 *mn, SiftI128 *mx, const SiftI128 *v, const uint64 *mask, uint16 n)
 {
 	const __m256i all = _mm256_set1_epi64x(-1),
 				sign = SET64(SIGN64);
@@ -150,7 +150,7 @@ ak6_minmax_i128_avx2(SiftI128 *mn, SiftI128 *mx, const SiftI128 *v, const uint64
 				lhi = INT64_MIN;
 	int			i = 0;
 
-	if (!ak6_any_row(mask, n))
+	if (!ak_any_row(mask, n))
 		return false;
 	for (; i + 4 <= n; i += 4)
 	{
@@ -170,7 +170,7 @@ ak6_minmax_i128_avx2(SiftI128 *mn, SiftI128 *mx, const SiftI128 *v, const uint64
 		hhi = Max(hhi, hh[k]);
 	}
 	for (int r = i; r < n; r++)
-		if (!mask || AK6_ROWBIT(mask, r))
+		if (!mask || AK_ROWBIT(mask, r))
 		{
 			hlo = Min(hlo, v[r].hi);
 			hhi = Max(hhi, v[r].hi);
@@ -203,7 +203,7 @@ ak6_minmax_i128_avx2(SiftI128 *mn, SiftI128 *mx, const SiftI128 *v, const uint64
 					uhi = (uint64) lhi ^ (uint64) SIGN64;
 
 		for (int r = i; r < n; r++)
-			if (!mask || AK6_ROWBIT(mask, r))
+			if (!mask || AK_ROWBIT(mask, r))
 			{
 				if (v[r].hi == hlo)
 					ulo = Min(ulo, v[r].lo);

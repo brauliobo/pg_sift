@@ -1,5 +1,5 @@
 /*
- * tools/aggkern6/test_sbbf.h - the checks of the split-block Bloom filter (core/sbbf.c) and of the slots made of it, the granule bitmap and the
+ * tools/aggkern/test_sbbf.h - the checks of the split-block Bloom filter (core/sbbf.c) and of the slots made of it, the granule bitmap and the
  * dictionary pair (agg/kern/sbbf.c), against references written out here: the membership of a hash by its bits, no false negative over a million
  * keys at every level, the false positive rate against the expected one, the same bytes from every insert (atomic and concurrent included), and
  * the edges of the slots (an empty list, the range of keys, the bits past the last row). Included by test.c after its tables.
@@ -67,7 +67,7 @@ sbbf_levels(void)
 	{
 		keys[i] = (int64) rnd();
 		absent[i] = (int64) rnd();
-		hs[i] = sift_aggk6_hash1((uint64) keys[i]);
+		hs[i] = sift_aggk_hash1((uint64) keys[i]);
 		sift_sbbf_insert_scalar(ref, nblocks, hs[i]);
 	}
 	CHECK(sift_sbbf_blocks_for(0, 12) == 1 && sift_sbbf_blocks_for(1, 12) == 1 && sift_sbbf_blocks_for(1000, 12) == 47, "blocks_for sizes the filter\n");
@@ -92,10 +92,10 @@ sbbf_levels(void)
 				m[i >> 6] |= UINT64CONST(1) << (i & 63);
 			CHECK(sift_sbbf_probe_batch_at(ops[l], b, nblocks, hs + from, m, len) == len, "%s: a hash in the filter is found (batch)\n", on[l]);
 			memset(m, 0xFF, sizeof(m));
-			CHECK(sift_aggkern6_for((SiftSimdLevel) l)->sbbf_probe_vec_i64(b, nblocks, INT64_MIN, INT64_MAX, keys + from, m, len) == len,
+			CHECK(sift_aggkern_for((SiftSimdLevel) l)->sbbf_probe_vec_i64(b, nblocks, INT64_MIN, INT64_MAX, keys + from, m, len) == len,
 				  "%s: a key in the filter is found (vec_i64)\n", on[l]);
 			memset(m, 0xFF, sizeof(m));
-			fp += sift_aggkern6_for((SiftSimdLevel) l)->sbbf_probe_vec_i64(b, nblocks, INT64_MIN, INT64_MAX, absent + from, m, len);
+			fp += sift_aggkern_for((SiftSimdLevel) l)->sbbf_probe_vec_i64(b, nblocks, INT64_MIN, INT64_MAX, absent + from, m, len);
 		}
 		for (int i = 0; i < 20000; i++)
 		{
@@ -156,7 +156,7 @@ sbbf_edges(void)
 {
 	for (int t = 0; t < ntabs; t++)
 	{
-		const SiftAggKernelsV6 *k = tabs[t];
+		const SiftAggKernels *k = tabs[t];
 		SiftSbbfBlock *b = sb_new(1);
 		const uint64 h[3] = {0, ~UINT64CONST(0), 0x8000000080000000};
 		const int64 key[5] = {5, -3, INT64_MIN, INT64_MAX, 9};
@@ -172,9 +172,9 @@ sbbf_edges(void)
 		m[0] = ~UINT64CONST(0);
 		CHECK(k->sbbf_probe_vec_hash(b, 1, h, m, 3) <= 3 && (m[0] >> 3) == 0, "%s: the bits past the last row are clear\n", names[t]);
 		m[0] = 0x1F;
-		sift_sbbf_insert_scalar(b, 1, sift_aggk6_hash1((uint64) key[0]));
-		sift_sbbf_insert_scalar(b, 1, sift_aggk6_hash1((uint64) key[2]));
-		sift_sbbf_insert_scalar(b, 1, sift_aggk6_hash1((uint64) key[3]));
+		sift_sbbf_insert_scalar(b, 1, sift_aggk_hash1((uint64) key[0]));
+		sift_sbbf_insert_scalar(b, 1, sift_aggk_hash1((uint64) key[2]));
+		sift_sbbf_insert_scalar(b, 1, sift_aggk_hash1((uint64) key[3]));
 		CHECK(k->sbbf_probe_vec_i64(b, 1, INT64_MIN, INT64_MAX, key, m, 5) >= 3 && (m[0] & 0xD) == 0xD, "%s: the three keys in the filter are found\n", names[t]);
 		m[0] = 0x1F;
 		CHECK(k->sbbf_probe_vec_i64(b, 1, 0, 5, key, m, 5) == 1 && m[0] == 1, "%s: a range keeps only the keys in it\n", names[t]);
@@ -194,9 +194,9 @@ sbbf_granule(void)
 	for (int t = 0; t < ntabs; t++)
 		for (int rep = 0; rep < 200; rep++)
 		{
-			const SiftAggKernelsV6 *k = tabs[t];
+			const SiftAggKernels *k = tabs[t];
 			const int	n = rep < 4 ? SIFT_GRAN_ROWS - rep : 1 + (int) (rnd() % SIFT_GRAN_ROWS);
-			const int	nw = AK6_NW(n);
+			const int	nw = AK_NW(n);
 			uint64	   *a = gen_mask(n, rnd() % 5),
 					   *b = gen_mask(n, rnd() % 5),
 					   *d = xalloc(nw * 8 + 1);
@@ -216,7 +216,7 @@ sbbf_granule(void)
 	for (int t = 0; t < ntabs; t++)
 		for (int rep = 0; rep < 200; rep++)
 		{
-			const SiftAggKernelsV6 *k = tabs[t];
+			const SiftAggKernels *k = tabs[t];
 			const int	n = (int) (rnd() % (SIFT_VEC_LEN + 1));
 			const uint32 dom1 = 1 + (uint32) (rnd() % 5000),
 						null0 = (uint32) rnd(),
@@ -228,7 +228,7 @@ sbbf_granule(void)
 					   *v1 = rnd() & 1 ? gen_mask(n, 2) : NULL,
 					   *act = gen_mask(n, rnd() % 5);
 			uint16	   *sel = xalloc((n + SIFT_SEL_SLACK) * 2);
-			const int	nsel = sift_aggkern6_scalar.mask_to_sel16(sel, act, n);
+			const int	nsel = sift_aggkern_scalar.mask_to_sel16(sel, act, n);
 			bool		ok = true;
 
 			for (int i = 0; i < n; i++)
@@ -273,7 +273,7 @@ sbbf_unaligned(void)
 
 	for (int i = 0; i < NH; i++)
 	{
-		hs[i] = sift_aggk6_hash1(rnd());
+		hs[i] = sift_aggk_hash1(rnd());
 		absent[i] = rnd();
 		sift_sbbf_insert_scalar(ref, NB, hs[i]);
 	}
@@ -289,7 +289,7 @@ sbbf_unaligned(void)
 			CHECK(!memcmp(p, ref, (size_t) NB * SIFT_SBBF_BLOCK_BYTES), "level %d, offset %d: an unaligned insert sets the bits of the aligned one\n", l, off);
 			for (int i = 0; i < NH; i += 64)
 			{
-				const uint64 w = ops[l]->probe_word(p, NB, absent + i, NH - i >= 64 ? ~UINT64CONST(0) : AK6_LOW(NH - i));
+				const uint64 w = ops[l]->probe_word(p, NB, absent + i, NH - i >= 64 ? ~UINT64CONST(0) : AK_LOW(NH - i));
 
 				for (int j = 0; j < 64 && i + j < NH; j++)
 					CHECK(((w >> j) & 1) == sift_sbbf_probe_scalar(ref, NB, absent[i + j]), "level %d, offset %d: an unaligned probe differs\n", l, off);

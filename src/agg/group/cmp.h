@@ -151,12 +151,12 @@ cmp_key_hash(const SiftCompact *c, const uint64 *k)
 	uint64		h;
 
 	if (c->kw == 1)
-		return sift_aggk6_hash1(k[0]);
+		return sift_aggk_hash1(k[0]);
 	if (c->kw == 2 && c->strk < 0)
 		return sift_pack_hash(&(SiftInlineKey16) {.u64 = {k[0], c->cnt_hi ? (uint32) k[1] : k[1]}});
-	h = sift_aggk6_hash1(k[c->kw - 1]);
+	h = sift_aggk_hash1(k[c->kw - 1]);
 	for (int i = c->kw - 2; i >= 0; i--)
-		h = sift_aggk6_hash1(k[i] ^ h);
+		h = sift_aggk_hash1(k[i] ^ h);
 	return h;
 }
 
@@ -190,7 +190,7 @@ extern uint32 cmp_intern_h(SiftCompact *c, uint64 h, const char *p, uint32 len);
 static inline uint32
 cmp_intern(SiftCompact *c, const char *p, uint32 len)
 {
-	return cmp_intern_h(c, sift_aggk6_hash_bytes(p, len), p, len);
+	return cmp_intern_h(c, sift_aggk_hash_bytes(p, len), p, len);
 }
 
 /* Room for n more strings of bytes bytes in all: their numbers, and the places they take, so that cmp_intern of that many cannot fail */
@@ -209,7 +209,7 @@ cmp_h32(uint64 h)
 static inline uint64
 cmp_str_hash(const char *p, uint32 len)
 {
-	return sift_aggk6_hash1(sift_aggk6_hash_lenpfx(p, len));
+	return sift_aggk_hash1(sift_aggk_hash_lenpfx(p, len));
 }
 
 static inline uint32

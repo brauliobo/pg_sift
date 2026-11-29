@@ -293,9 +293,9 @@ cmp_rows(SiftV6RowTests *t, const SiftV6XCmp *cmp, const SiftVec *e, const SiftV
 
 		sift_vec_gather(&g, t->gvalid, t->gdata, outer, idx != NULL ? idx + at : t->zero, cnt);
 		if (e->type == SVEC_F64)
-			sift_aggk6->cmp2_f64(bits, a, g.data, (uint16) cnt, (SiftCmpOp) cmp->op);
+			sift_aggk->cmp2_f64(bits, a, g.data, (uint16) cnt, (SiftCmpOp) cmp->op);
 		else
-			sift_aggk6->cmp2_i64(bits, a, g.data, (uint16) cnt, (SiftCmpOp) cmp->op);
+			sift_aggk->cmp2_i64(bits, a, g.data, (uint16) cnt, (SiftCmpOp) cmp->op);
 		for (uint32 w = 0; w < (cnt + 63) / 64; w++)
 			out[at / 64 + w] = bits[w] & t->gvalid[w] & e->valid[at / 64 + w];
 	}

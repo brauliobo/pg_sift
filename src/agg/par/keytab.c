@@ -16,7 +16,7 @@ sift_key_hash(const SiftKeyShape *sh, const uint64 *w, const uint8 *p, uint32 le
 
 	for (int i = 0; i < sh->kw; i++)
 		h = sift_du64_mix(h + w[i] + UINT64CONST(0x9e3779b97f4a7c15));
-	return sh->str ? sift_aggk6_hash1(h ^ sift_aggk6_hash_lenpfx(p, len)) : h;
+	return sh->str ? sift_aggk_hash1(h ^ sift_aggk_hash_lenpfx(p, len)) : h;
 }
 
 static inline uint32

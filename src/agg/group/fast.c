@@ -184,7 +184,7 @@ sift_wide_batch_build(SiftWideBatch *wb, const int *kidx, int nk, SiftVec *const
 		wb->len[k] = (uint32) (at - wb->off[k]);
 		wb->nulls[k] = nulls;
 	}
-	sift_aggk6_hash_wide_batch(wb->hash, wb->buf, wb->off, wb->len, wb->nulls, n);
+	sift_aggk_hash_wide_batch(wb->hash, wb->buf, wb->off, wb->len, wb->nulls, n);
 }
 
 void
@@ -216,7 +216,7 @@ sift_wide_batch_upsert(SiftSaltedHT *ht, const SiftWideBatch *wb, uint16 n, Sift
 static inline uint64
 null_hash(void)
 {
-	return sift_aggk6_hash1(sift_aggk6_hash_bytes("", 0) ^ 1);
+	return sift_aggk_hash1(sift_aggk_hash_bytes("", 0) ^ 1);
 }
 
 void
@@ -226,7 +226,7 @@ sift_str_batch_upsert(SiftSaltedHT *ht, const SiftVec *kv, const uint16 *sel, ui
 	const uint64 *valid = kv->all_valid ? NULL : kv->valid;
 	uint32		gen = ht->gen;
 
-	sift_aggk6_hash_str_batch(hash, v, valid, sel, n);
+	sift_aggk_hash_str_batch(hash, v, valid, sel, n);
 	for (uint16 k = 0; k < n; k++)
 	{
 		const bool	null = valid != NULL && !((valid[sel[k] >> 6] >> (sel[k] & 63)) & 1);

@@ -157,12 +157,12 @@ words_hash(const uint64 *k, uint32 nk, bool cnt_hi)
 	uint64		h;
 
 	if (nk == 1)
-		return sift_aggk6_hash1(k[0]);
+		return sift_aggk_hash1(k[0]);
 	if (nk == 2)
-		return sift_aggk6_hash1(k[0] ^ sift_aggk6_hash1(cnt_hi ? (uint32) k[1] : k[1]));
-	h = sift_aggk6_hash1(k[nk - 1]);
+		return sift_aggk_hash1(k[0] ^ sift_aggk_hash1(cnt_hi ? (uint32) k[1] : k[1]));
+	h = sift_aggk_hash1(k[nk - 1]);
 	for (int i = nk - 2; i >= 0; i--)
-		h = sift_aggk6_hash1(k[i] ^ h);
+		h = sift_aggk_hash1(k[i] ^ h);
 	return h;
 }
 

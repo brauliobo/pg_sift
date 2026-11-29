@@ -79,7 +79,7 @@ grow_case(void)
 	{
 		const SiftInlineKey16 key = key16(n);
 		bool		found;
-		SiftAggSlot64 *s = sift_ht_upsert(&ht, sift_aggk6_hash1(n), &key, &found);
+		SiftAggSlot64 *s = sift_ht_upsert(&ht, sift_aggk_hash1(n), &key, &found);
 		const uint32 cap = expected_capacity(n);
 
 		s->agg.i64[0] = n;
@@ -93,7 +93,7 @@ grow_case(void)
 	{
 		const SiftInlineKey16 key = key16(n);
 		bool		found;
-		SiftAggSlot64 *s = sift_ht_upsert(&ht, sift_aggk6_hash1(n), &key, &found);
+		SiftAggSlot64 *s = sift_ht_upsert(&ht, sift_aggk_hash1(n), &key, &found);
 
 		bad += !found || s->agg.i64[0] != n || ht.count != 5000;
 	}
@@ -117,7 +117,7 @@ grow_case(void)
 		for (uint32 i = 0; i < 113; i++)
 		{
 			keys[i] = key16(i + 1);
-			hashes[i] = sift_aggk6_hash1(i + 1);
+			hashes[i] = sift_aggk_hash1(i + 1);
 		}
 		sift_ht_init(&ht, 1);
 		bad += sift_ht_upsert_batch(&ht, hashes, keys, 100, out) != 100;

@@ -413,7 +413,7 @@ accumulate(SiftWindowExec *w, int f, SiftWinVal arg, bool null)
 		if (flt)
 			s->sum_f = s->count ? float8_pl(s->sum_f, arg.f) : arg.f;
 		else
-			s->sum_i = ak6_i128_of(ak6_u128_of(s->sum_i) + (ak6_u128) (__int128) arg.i);
+			s->sum_i = ak_i128_of(ak_u128_of(s->sum_i) + (ak_u128) (__int128) arg.i);
 	}
 	else if (fn->kind == SWIN_MIN || fn->kind == SWIN_MAX)
 	{
@@ -423,7 +423,7 @@ accumulate(SiftWindowExec *w, int f, SiftWinVal arg, bool null)
 			s->mm = arg;
 		else if (flt)
 		{
-			const int	c = ak6_f8_cmp(s->mm.f, arg.f);
+			const int	c = ak_f8_cmp(s->mm.f, arg.f);
 
 			if (mn ? !(c < 0) : !(c > 0))
 				s->mm = arg;
@@ -576,7 +576,7 @@ key_differs(const SiftWindowExec *w, int c0, int n, uint16 i, const int64 *cur, 
 static uint16
 next_set(const uint64 *m, uint16 from, uint16 n)
 {
-	for (uint16 w = from >> 6; w < AK6_NW(n); w++)
+	for (uint16 w = from >> 6; w < AK_NW(n); w++)
 	{
 		const uint64 x = m[w] & (w == (from >> 6) ? ~UINT64CONST(0) << (from & 63) : ~UINT64CONST(0));
 
@@ -795,7 +795,7 @@ consume_batch(SiftWindowExec *w, const SiftWinBatch *b)
 				no = w->spec.n_ord;
 
 	w->batch = b;
-	w->cn = b->mask ? sift_aggk6->mask_to_sel16(w->sel, b->mask, b->n) : b->n;
+	w->cn = b->mask ? sift_aggk->mask_to_sel16(w->sel, b->mask, b->n) : b->n;
 	w->st.rows_in += w->cn;
 	if (!w->cn)
 		return;
@@ -812,8 +812,8 @@ consume_batch(SiftWindowExec *w, const SiftWinBatch *b)
 	{
 		uint64	   *dst = k < nk ? w->pchg : w->ochg;
 
-		sift_aggk6->stream_run_ne_i64(w->tmp, COL(w, k), COLV(w, k), w->cn);
-		for (int x = 0; x < AK6_NW(w->cn); x++)
+		sift_aggk->stream_run_ne_i64(w->tmp, COL(w, k), COLV(w, k), w->cn);
+		for (int x = 0; x < AK_NW(w->cn); x++)
 			dst[x] |= w->tmp[x];
 	}
 	for (uint16 i = 0; i < w->cn && !w->done; i++)

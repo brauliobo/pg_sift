@@ -129,14 +129,14 @@ v6g_slot_of(SiftV6Group *g, V6Set *set, SiftSaltedHT *ht, const int64 *key, cons
 				else
 					appendBinaryStringInfo(&g->kbuf, (const char *) &key[set->kidx[i]], sizeof(int64));
 			}
-		return sift_ht_upsert_wide(ht, sift_aggk6_hash1(sift_aggk6_hash_bytes(g->kbuf.data, g->kbuf.len) ^ nulls), g->kbuf.data, g->kbuf.len, nulls, &found);
+		return sift_ht_upsert_wide(ht, sift_aggk_hash1(sift_aggk_hash_bytes(g->kbuf.data, g->kbuf.len) ^ nulls), g->kbuf.data, g->kbuf.len, nulls, &found);
 	}
 	{
 		const int64 x = (nulls & 1) ? 0 : key[set->kidx[0]];
 
 		g->ikey[0].i64[0] = x;
 		g->ikey[0].i64[1] = nulls & 1;
-		g->hash[0] = sift_aggk6_hash1((uint64) x);
+		g->hash[0] = sift_aggk_hash1((uint64) x);
 		sift_ht_upsert_batch(ht, g->hash, g->ikey, 1, g->slots);
 		return g->slots[0];
 	}
@@ -260,7 +260,7 @@ own_flush(const SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *buf, Sif
 		out.len = OWN_HDR;
 		memset(out.data, 0, OWN_HDR);
 		appendBinaryStringInfo(&out, (const char *) ext, g->stride);
-		hash = sift_aggk6_hash1(nulls);
+		hash = sift_aggk_hash1(nulls);
 		for (int i = 0; i < set->nk; i++)
 		{
 			const int	k = set->kidx[i];
@@ -275,16 +275,16 @@ own_flush(const SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *buf, Sif
 			}
 			else if (str[k].p != NULL)
 			{
-				kh = sift_aggk6_hash_bytes(str[k].p, str[k].len);
+				kh = sift_aggk_hash_bytes(str[k].p, str[k].len);
 				appendBinaryStringInfo(&out, (const char *) &str[k].len, sizeof(uint32));
 				appendBinaryStringInfo(&out, str[k].p, str[k].len);
 			}
 			else
 			{
-				kh = sift_aggk6_hash1((uint64) key[k]);
+				kh = sift_aggk_hash1((uint64) key[k]);
 				appendBinaryStringInfo(&out, (const char *) &key[k], sizeof(int64));
 			}
-			hash = sift_aggk6_hash1(hash ^ kh);
+			hash = sift_aggk_hash1(hash ^ kh);
 		}
 		keys_end = out.len;
 		for (int j = 0; j < spec->naggs; j++)

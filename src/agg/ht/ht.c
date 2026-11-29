@@ -39,7 +39,7 @@ sift_ht_match16(const uint8 *ctrl, uint8 b)
 uint64
 sift_hash_bytes(const void *p, uint32 len)
 {
-	return sift_aggk6_hash_bytes(p, len);
+	return sift_aggk_hash_bytes(p, len);
 }
 
 static void

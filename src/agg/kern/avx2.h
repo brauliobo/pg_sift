@@ -1,10 +1,10 @@
 /*
- * agg/kern/avx2.h - what the AVX2 files of the 2048-row operators share (agg/kern6_avx2*.c): the load and store shorthands, the lane
+ * agg/kern/avx2.h - what the AVX2 files of the 2048-row operators share (agg/kern/avx2*.c): the load and store shorthands, the lane
  * masks of a bitmap word, the 64-bit multiply built from 32-bit products, the hash step, and the loads of four rows through a selection
  * vector (a gather: AVX2 has no scatter, so the grouped accumulation is in agg/kern/gid.h).
  */
-#ifndef SIFT_AGGKERN6_AVX2_H
-#define SIFT_AGGKERN6_AVX2_H
+#ifndef SIFT_AGGKERN_AVX2_H
+#define SIFT_AGGKERN_AVX2_H
 
 #include "agg/kern/int.h"
 
@@ -113,7 +113,7 @@ ld128x4(const void *v, const uint16 *sel, int i, __m256i *lo, __m256i *hi)
 	*hi = _mm256_permute4x64_epi64(_mm256_unpackhi_epi64(a, b), 0xD8);
 }
 
-/* The float8 key (ak6_f8_key) of four doubles: -0.0 as 0, every NaN the quiet NaN, then the low 63 bits flipped for a negative number */
+/* The float8 key (ak_f8_key) of four doubles: -0.0 as 0, every NaN the quiet NaN, then the low 63 bits flipped for a negative number */
 K2 __m256i
 f8key4(__m256d x)
 {
@@ -121,8 +121,8 @@ f8key4(__m256d x)
 				zero = _mm256_cmp_pd(x, _mm256_setzero_pd(), _CMP_EQ_OQ);
 	__m256i		b = _mm256_andnot_si256(_mm256_castpd_si256(zero), _mm256_castpd_si256(x));
 
-	b = _mm256_blendv_epi8(b, SET64(AK6_F8_NAN_BITS), _mm256_castpd_si256(nan));
-	return _mm256_xor_si256(b, _mm256_and_si256(_mm256_cmpgt_epi64(_mm256_setzero_si256(), b), SET64(AK6_F8_FLIP)));
+	b = _mm256_blendv_epi8(b, SET64(AK_F8_NAN_BITS), _mm256_castpd_si256(nan));
+	return _mm256_xor_si256(b, _mm256_and_si256(_mm256_cmpgt_epi64(_mm256_setzero_si256(), b), SET64(AK_F8_FLIP)));
 }
 
 /* The popcount of four words */
@@ -134,12 +134,12 @@ pc4(__m256i x)
 }
 
 /* The slots of the level that its other files define (declared for them and for the table) */
-#define AK6_OTHER_AVX2(X) \
+#define AK_OTHER_AVX2(X) \
 	X(cmp_i32) X(cmp_i64) X(cmp_f64) X(cmp_i128) X(cmp2_i32) X(cmp2_i64) X(cmp2_f64) X(lut_u32) X(in_set_i64) X(cmp_strview_eq) \
 	X(stream_run_ne_i64) X(minmax_i32) X(minmax_i64) X(minmax_i128) X(minmax_f64)
-#define AK6_DECL2(s)	AK6_DECLARE_AT(s, avx2)
-AK6_OTHER_AVX2(AK6_DECL2)
+#define AK_DECL2(s)	AK_DECLARE_AT(s, avx2)
+AK_OTHER_AVX2(AK_DECL2)
 
 #endif							/* __x86_64__ */
 
-#endif							/* SIFT_AGGKERN6_AVX2_H */
+#endif							/* SIFT_AGGKERN_AVX2_H */

@@ -20,7 +20,7 @@
 	} while (0)
 
 #define LOOP_ROWS(n, check, ...) \
-	for (int w_ = 0; w_ < AK6_NW(n); w_++) \
+	for (int w_ = 0; w_ < AK_NW(n); w_++) \
 	{ \
 		uint64		bad_ = 0; \
 		const int	hi_ = Min(64, (n) - w_ * 64); \
@@ -90,7 +90,7 @@ DEF_INT_EXACT(, vx_mul_i64, int64, __builtin_mul_overflow, E_INT8)
 void \
 NAME(T *d, const T *a, const T *b, T bc, bool bk, const uint64 *chk, uint16 n, Fail *f) \
 { \
-	for (int w = 0; w < AK6_NW(n); w++) \
+	for (int w = 0; w < AK_NW(n); w++) \
 		for (uint64 m = chk[w]; m; m &= m - 1) \
 		{ \
 			const int i = w * 64 + __builtin_ctzll(m); \
@@ -202,7 +202,7 @@ sub_f64_exact(double *d, const double *a, const double *b, double bc, bool bk, c
 static void
 mul_f64_exact(double *d, const double *a, const double *b, double bc, bool bk, const uint64 *chk, uint16 n, Fail *f)
 {
-	for (int w = 0; w < AK6_NW(n); w++)
+	for (int w = 0; w < AK_NW(n); w++)
 	{
 		uint64		over = 0,
 					under = 0;
@@ -237,7 +237,7 @@ DEF_F64(vx_mul_f64, *, F64_OVF | F64_UNF, mul_f64_exact)
 void
 vx_div_f64(double *d, const double *a, const double *b, double bc, bool bk, const uint64 *chk, uint16 n, Fail *f)
 {
-	for (int w = 0; w < AK6_NW(n); w++)
+	for (int w = 0; w < AK_NW(n); w++)
 		for (uint64 m = chk[w]; m; m &= m - 1)
 		{
 			const int	i = w * 64 + __builtin_ctzll(m);
