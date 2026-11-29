@@ -471,8 +471,10 @@ setup_clauses(UnRun *u, Relation host)
 			u->wvecs[i] = NULL;
 			if (sift_v6_col_is_flag(&spec->fcol[i]))
 			{
-				u->flag_used[spec->fcol[i].attno - SIFT_V6_XFLAG_VATT] = u->where_flags = true;
-				u->wvecs[i] = &u->flagv[spec->fcol[i].attno - SIFT_V6_XFLAG_VATT];
+				const int k = spec->fcol[i].attno - SIFT_V6_XFLAG_VATT;
+
+				u->flag_where[k] = u->where_flags = true;
+				u->wvecs[i]    = &u->flagv[k];
 			}
 		}
 	}

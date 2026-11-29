@@ -126,7 +126,8 @@ typedef struct UnRun
 	int			outer_slot[SIFT_V6_XTESTS * SIFT_V6_XCMPS];	/* the column of the batch each comparison of a test is with */
 	AttrNumber	outer_att[SIFT_V6_XTESTS * SIFT_V6_XCMPS];	/* and its column of the heap */
 	ExprState  *heap_test[SIFT_V6_XTESTS];	/* a jsonpath test: the call a row the leaves cannot hold is decided by */
-	bool		flag_used[SIFT_V6_XTESTS];	/* a FILTER or the WHERE of the statement reads the flag of the test */
+	bool		flag_where[SIFT_V6_XTESTS];
+	bool		flag_used[SIFT_V6_XTESTS];
 	uint64	   *flag_valid[SIFT_V6_XTESTS];
 	int64	   *flag_data[SIFT_V6_XTESTS];
 	SiftVec		flagv[SIFT_V6_XTESTS];	/* the flag of each row of the batch */

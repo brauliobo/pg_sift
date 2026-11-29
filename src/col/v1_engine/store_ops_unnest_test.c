@@ -48,7 +48,7 @@ fill_flags(UnRun *u, uint32 n)
 
 	for (int k = 0; k < u->ntests; k++)
 	{
-		if (!u->flag_used[k])
+		if (!u->flag_where[k] && !u->flag_used[k])
 			continue;
 		for (uint32 r = 0; r < n; r++)
 			u->flag_data[k][r] = (u->yes[k][r >> 6] >> (r & 63)) & 1;
@@ -183,6 +183,8 @@ heap_flags(UnRun *u, bool *yes, bool *known, ErrorData **err)
 
 		known[k] = true;
 		yes[k] = false;
+		if (!u->flag_used[k] && u->x->test[k].need == 0)
+			continue;
 		if (u->heap_test[k] != NULL)
 		{
 			const Datum d = ExecEvalExprSwitchContext(u->heap_test[k], u->econtext, &isnull);
@@ -231,6 +233,8 @@ sift_v1_unnest_tests_from_heap(UnRun *u, uint64 tag, uint32 row)
 		kept = need_met(&u->x->test[k], yes[k], known[k]);
 	for (int k = 0; kept && k < u->ntests; k++)
 	{
+		if (!u->flag_used[k])
+			continue;
 		u->flag_data[k][row] = yes[k];
 		u->flag_valid[k][row >> 6] |= (uint64) (!u->x->test[k].nullable || known[k]) << (row & 63);
 	}
