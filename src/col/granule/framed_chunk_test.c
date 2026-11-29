@@ -105,7 +105,13 @@ case_failures(const FramedCase *k, const SiftGranuleView *v)
 		if (k->str)
 		{
 			SiftStrCell *po = palloc(m * sizeof(SiftStrCell));
+			int			from = rows[0];
+			int			to = Min(from + 257, n);
+			SiftStrCell *slice = palloc((to - from) * sizeof(SiftStrCell));
 
+			sift_granule_strs_range(v, 0, from, to, slice);
+			for (int j = from; j < to; j++)
+				failures += !cell_same(&slice[j - from], &ws[j]);
 			sift_granule_point_strs(v, 0, rows, (uint16) m, po);
 			for (int j = 0; j < m; j++)
 				failures += !cell_same(&po[j], &ws[rows[j]]);

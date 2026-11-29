@@ -40,6 +40,7 @@ typedef struct DelRun
 	int			entry;
 	int			from;
 	int			to;
+	int			nupdates;
 	bool		done;
 } DelRun;
 
@@ -47,7 +48,7 @@ typedef struct DelRun
 static SiftPendDelRec *
 run_recs(const SiftTxnStage *st, const DelRun *r, int *nrecs, bool at_end)
 {
-	SiftPendDelRec *recs = palloc(2 * (r->to - r->from) * sizeof(SiftPendDelRec));
+	SiftPendDelRec *recs = palloc((r->to - r->from + r->nupdates) * sizeof(SiftPendDelRec));
 	TransactionId top = at_end ? GetTopTransactionId() : InvalidTransactionId;
 	int			n = 0;
 
@@ -67,7 +68,7 @@ run_recs(const SiftTxnStage *st, const DelRun *r, int *nrecs, bool at_end)
 static DelRun *
 del_runs(SiftTxnStage *st, const SiftManifestRead *mr, int *nruns)
 {
-	DelRun	   *runs = palloc(Max(st->ndels, 1) * sizeof(DelRun));
+	DelRun	   *runs = palloc(Max(Min(st->ndels, mr->n), 1) * sizeof(DelRun));
 	int			m = 0;
 	int			ordered;
 
@@ -78,11 +79,13 @@ del_runs(SiftTxnStage *st, const SiftManifestRead *mr, int *nruns)
 		qsort(st->dels, st->ndels, sizeof(SiftStageDel), del_cmp);
 	for (int i = 0, j; i < st->ndels; i = j)
 	{
+		int			nupdates = st->dels[i].is_update;
+
 		while (m + 1 < mr->n && memcmp(mr->entries[m + 1].key_lo, st->dels[i].key, SIFT_BOUND_BYTES) <= 0)
 			m++;
 		for (j = i + 1; j < st->ndels && (m + 1 >= mr->n || memcmp(st->dels[j].key, mr->entries[m + 1].key_lo, SIFT_BOUND_BYTES) < 0); j++)
-			;
-		runs[(*nruns)++] = (DelRun) {.entry = m,.from = i,.to = j};
+			nupdates += st->dels[j].is_update;
+		runs[(*nruns)++] = (DelRun) {.entry = m,.from = i,.to = j,.nupdates = nupdates};
 	}
 	return runs;
 }
@@ -543,6 +546,8 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 	DelRun	   *runs;
 	int			nruns;
 
+	if (st->nparts == 0)
+		return;
 	if (at_end)
 	{
 		cancel_staged(st);

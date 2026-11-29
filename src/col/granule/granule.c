@@ -150,29 +150,43 @@ sift_granule_f8(const SiftGranuleView *v, int col, double *out, bool *isnull)
 	sift_chunk_close(&c);
 }
 
+static void
+read_strs(SiftChunk *c, int from, int to, SiftStrCell *out)
+{
+	int			k0 = sift_chunk_rank(c, from);
+	int			k1 = to == c->nrows ? c->nnonnull : sift_chunk_rank(c, to);
+	const char **p = sift_alloc(Max(k1 - k0, 1) * sizeof(char *));
+	uint32	   *len = sift_alloc(Max(k1 - k0, 1) * sizeof(uint32));
+
+	sift_chunk_strs(c, k0, k1, p, len);
+	for (int i = from, k = 0; i < to; i++, out++)
+	{
+		out->isnull = !sift_chunk_row_valid(c, i);
+		out->p = out->isnull ? NULL : p[k];
+		out->len = out->isnull ? 0 : len[k];
+		k += !out->isnull;
+	}
+	sift_free(p);
+	sift_free(len);
+}
+
 void
 sift_granule_strs(const SiftGranuleView *v, int col, SiftStrCell *out)
 {
 	SiftChunk	c;
-	int			n,
-				k = 0;
-	const char **p;
-	uint32	   *len;
 
 	sift_chunk_open_col(v, col, &c);
-	n = c.nrows;
-	p = sift_alloc(Max(c.nnonnull, 1) * sizeof(char *));
-	len = sift_alloc(Max(c.nnonnull, 1) * sizeof(uint32));
-	sift_chunk_strs(&c, 0, c.nnonnull, p, len);
-	for (int i = 0; i < n; i++)
-	{
-		out[i].isnull = !sift_chunk_row_valid(&c, i);
-		out[i].p = out[i].isnull ? NULL : p[k];
-		out[i].len = out[i].isnull ? 0 : len[k];
-		k += !out[i].isnull;
-	}
-	sift_free(p);
-	sift_free(len);
+	read_strs(&c, 0, c.nrows, out);
+	sift_chunk_release_strs(&c);
+}
+
+void
+sift_granule_strs_range(const SiftGranuleView *v, int col, int from, int to, SiftStrCell *out)
+{
+	SiftChunk	c;
+
+	sift_chunk_open_col(v, col, &c);
+	read_strs(&c, from, to, out);
 	sift_chunk_release_strs(&c);
 }
 
@@ -208,6 +222,12 @@ sift_granule_tags(const SiftGranuleView *v, int col, uint8 *tag)
 {
 	SiftChunk	c;
 
+	sift_granule_check_col(v, col);
+	if (!(v->hdr->chunks[col + 1].flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)))
+	{
+		memset(tag, 0, sift_granule_chunk_len(v, col));
+		return;
+	}
 	sift_chunk_open_col(v, col, &c);
 	memset(tag, 0, c.nrows);
 	if (c.exc != NULL)

@@ -11,6 +11,18 @@
 #include "core/page_io.h"
 #include "core/xid_cache.h"
 
+static bool
+can_freeze(const SiftPartDesc *part, FullTransactionId horizon)
+{
+	SiftXidHorizonCache hc;
+
+	if (!(part->flags & SIFT_PART_FLAG_UNFROZEN) || (part->ext_flags & SIFT_PART_EXT_TID_HASH) ||
+		part->dv_blk != InvalidBlockNumber || !FullTransactionIdEquals(part->min_xid, part->max_xid) || !FullTransactionIdPrecedes(part->max_xid, horizon))
+		return false;
+	sift_xid_horizon_init(&hc, horizon);
+	return sift_xid_horizon_status(&hc, XidFromFullTransactionId(part->max_xid)) == SIFT_H_COMMITTED_OLD;
+}
+
 static int
 by_key(const void *a, const void *b)
 {
@@ -63,6 +75,7 @@ sift_compact_join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, i
 	bool		split = spec->time_cols[cut->slot] > 0 && cut->at != PG_INT64_MIN;
 	uint32		side = split ? part_side(at[0], cut, bounds_hold) : 0;
 	uint32		tier0 = at[0]->flags & (SIFT_PART_FLAG_TIME_HOT | SIFT_PART_FLAG_TIME_COLD);
+	bool		freeze = n == 1 && can_freeze(at[0], horizon);
 
 	SiftPart  **src = palloc(n * sizeof(SiftPart *));
 	SiftPartDesc *sorted = palloc(n * sizeof(SiftPartDesc));
@@ -92,7 +105,7 @@ sift_compact_join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, i
 		ndead[i] = at[i]->ndead;
 		sorted[i].dv_blk = InvalidBlockNumber;
 	}
-	if (!sift_parts_joinable(rel, src, n) || sift_f2_part_key_sig(rel, src[0]) != sift_f2_spec_key_sig(spec) || (spec->preagg && sift_part_section(src[0], SEC_PREAGG) == NULL) || !sift_dv_join_sparse(nrows, ndead, n, sift_dead_rewrite_pct))
+	if (!sift_parts_joinable(rel, src, n, freeze) || sift_f2_part_key_sig(rel, src[0]) != sift_f2_spec_key_sig(spec) || (spec->preagg && sift_part_section(src[0], SEC_PREAGG) == NULL) || !sift_dv_join_sparse(nrows, ndead, n, sift_dead_rewrite_pct))
 		return false;
 	res->new_gen = sift_manifest_new_gen(rel, 1);
 	if (spec->kll != NULL && sift_part_section(src[0], SEC_KLL) != NULL && sift_dv_join_keeps_sketch(nrows, ndead, n))
@@ -105,7 +118,7 @@ sift_compact_join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, i
 				return false;
 			}
 	}
-	*out = sift_part_write_joined(rel, (uint32) part_id, res->new_gen, Min(level + 1, SIFT_MAX_PART_LEVEL), src, sorted, n,
+	*out = sift_part_write_joined(rel, (uint32) part_id, res->new_gen, Min(level + 1, SIFT_MAX_PART_LEVEL), src, sorted, n, freeze,
 								  spec->preagg_decl, kll, &ngranules, &writer_bytes);
 	for (int i = 0; i < n; i++)
 	{
@@ -113,6 +126,11 @@ sift_compact_join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, i
 		sift_compact_release_part(src[i], rel_ext, nrel);
 	}
 	carry_deletes(rel, part_id, src, at, n, horizon, res, out);
+	if (freeze)
+	{
+		res->stripped = sift_fxid_max(res->stripped, at[0]->max_xid);
+		res->frozen = at[0]->nrows;
+	}
 	res->rows_out = res->rows_in;
 	res->granules_copied = res->granules_written = ngranules;
 	res->writer_bytes = writer_bytes;

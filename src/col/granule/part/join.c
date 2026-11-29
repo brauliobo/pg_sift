@@ -15,7 +15,7 @@
 #include "core/page_io.h"
 
 bool
-sift_parts_joinable(Relation rel, SiftPart *const *src, int n)
+sift_parts_joinable(Relation rel, SiftPart *const *src, int n, bool freeze)
 {
 	static const uint16 same[] = {SEC_SCHEMA, SEC_DICTS};
 	static const uint16 never[] = {SEC_VERS, SEC_PREAGG_SUPER, SEC_PREAGG_ROLLUP, SEC_PREAGG_EXCEPT, SEC_SETS, SEC_HLL, SEC_KTAB, SEC_RUNS, SEC_ROW_PACK};
@@ -27,7 +27,7 @@ sift_parts_joinable(Relation rel, SiftPart *const *src, int n)
 		base[t] = sift_part_read_section(rel, src[0], same[t], &blen[t]);
 	for (int i = 0; ok && i < n; i++)
 	{
-		if (src[i]->hdr.ncols != src[0]->hdr.ncols || (src[i]->hdr.flags & SIFT_PART_FLAG_UNFROZEN) || (sift_part_section(src[i], SEC_GRANULE_TSTRIDE) != NULL) != (sift_part_section(src[0], SEC_GRANULE_TSTRIDE) != NULL) ||
+		if (src[i]->hdr.ncols != src[0]->hdr.ncols || (!freeze && (src[i]->hdr.flags & SIFT_PART_FLAG_UNFROZEN)) || (sift_part_section(src[i], SEC_GRANULE_TSTRIDE) != NULL) != (sift_part_section(src[0], SEC_GRANULE_TSTRIDE) != NULL) ||
 			(sift_part_section(src[i], SEC_PREAGG) != NULL) != (sift_part_section(src[0], SEC_PREAGG) != NULL) ||
 			(sift_part_section(src[i], SEC_KLL) != NULL) != (sift_part_section(src[0], SEC_KLL) != NULL))
 			ok = false;
@@ -227,7 +227,7 @@ join_fill(void *arg, uint64 off, uint64 n, char *out)
 }
 
 SiftPartDesc
-sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftPart *const *src, const SiftPartDesc *sdesc, int n, const struct SiftPreaggDecl *preagg_decl, SiftF2KllBuild *kll, uint64 *granules,
+sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftPart *const *src, const SiftPartDesc *sdesc, int n, bool freeze, const struct SiftPreaggDecl *preagg_decl, SiftF2KllBuild *kll, uint64 *granules,
 					   uint64 *writer_bytes)
 {
 	StringInfoData excs,
@@ -290,9 +290,17 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 		first[i] = goff;
 		for (uint32 g = 0; g < pg; g++)
 		{
-			dir[goff + g] = pdir[g];
-			dir[goff + g].data_off = gtotal;
-			dir[goff + g].row_base = nrows;
+			SiftGranuleDesc *gd = &dir[goff + g];
+
+			*gd = pdir[g];
+			gd->data_off = gtotal;
+			gd->row_base = nrows;
+			if (freeze)
+			{
+				gd->flags = (gd->flags & ~SIFT_GDESC_SINGLE_XACT) | SIFT_GDESC_ALL_FROZEN;
+				gd->single_cmin = 0;
+				gd->min_xid = gd->max_xid = sift_xid_to_fxid(FrozenTransactionId);
+			}
 			gtotal += TYPEALIGN(8, pdir[g].data_len);
 			nrows += pdir[g].nrows;
 			tix[goff + g] = ptix[g];
@@ -384,8 +392,8 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 	in.nrows = nrows;
 	in.ngranules = ng;
 	in.granule_rows = SIFT_GRANULE_ROWS;
-	in.min_xid = pmin;
-	in.max_xid = pmax;
+	in.min_xid = freeze ? sift_xid_to_fxid(FrozenTransactionId) : pmin;
+	in.max_xid = freeze ? in.min_xid : pmax;
 	in.sections = secs;
 	in.nsections = nsec;
 	in.inline_extent_cap = -1;

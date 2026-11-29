@@ -505,6 +505,7 @@ typedef struct SiftStrCell
 } SiftStrCell;
 
 extern void sift_granule_strs(const SiftGranuleView *v, int col, SiftStrCell *out);
+extern void sift_granule_strs_range(const SiftGranuleView *v, int col, int from, int to, SiftStrCell *out);
 /* The strings of the ascending rows; out[j] is of rows[j] (isnull set), the strings point into the record or into a scratch of the current context */
 extern void sift_granule_point_strs(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, SiftStrCell *out);
 
@@ -651,13 +652,13 @@ extern uint64 **sift_part_read_tids_batch(Relation rel, const SiftPart *part, co
 extern SiftGranuleDesc *sift_part_granule_dir(Relation rel, const SiftPart *part);
 
 /*
- * Parts that can be joined as they are: the same schema and dictionaries, rows frozen, no pre-aggregate. sift_part_write_joined writes one part whose granules are those of the
+ * Parts that can be joined as they are: the same schema and dictionaries, rows frozen or one part with a proven-committed inserter. sift_part_write_joined writes one part whose granules are those of the
  * parts in the order given (their keys ascend from one to the next), copied with their zones, address index, time strides and exceptions, and their pre-aggregates within the budget of one
  * part (preagg_decl: what the option preagg declares, whose cubes have none; NULL: nothing); *granules is how many. The granules are read from the parts and written
  * one page at a time, so what the writer holds is the metadata of the sections and one granule, *writer_bytes of them.
  */
-extern bool sift_parts_joinable(Relation rel, SiftPart *const *src, int n);
-extern SiftPartDesc sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftPart *const *src, const SiftPartDesc *sdesc, int n, const struct SiftPreaggDecl *preagg_decl,
+extern bool sift_parts_joinable(Relation rel, SiftPart *const *src, int n, bool freeze);
+extern SiftPartDesc sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftPart *const *src, const SiftPartDesc *sdesc, int n, bool freeze, const struct SiftPreaggDecl *preagg_decl,
 										  struct SiftF2KllBuild *kll, uint64 *granules, uint64 *writer_bytes);
 
 /* The inserter transactions of the rows of granule g (xmin, cmin per row; a granule of one transaction and command keeps none in SEC_VERS and is made from its entry), or NULL when the granule is frozen */
