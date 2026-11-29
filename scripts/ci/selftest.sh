@@ -216,12 +216,15 @@ if [[ $MODE == --selftest ]]; then
 	if st_on tooling; then
 		# the fast gate runs on the release library, on Format 1 and under assertions; the Format 1.0 run queues neither the release library nor its canaries
 		out=$(env SIFT_CI_PG_MAJOR=18 SIFT_PREBUILT_RELEASE=/stage "$0" --plan quick) || { echo "FAIL: --plan quick"; bad=1; }
-		[[ $(awk '$1 == "fast-gate-release"' <<<"$out") == *"--format release --root /stage"* ]] || { echo "FAIL: the plan has no fast gate on the release library"; bad=1; }
-		[[ $(awk '$1 == "compat-f1-fast-gate"' <<<"$out") == *"--format f1"* ]] || { echo "FAIL: the plan has no fast gate on Format 1"; bad=1; }
+		[[ $(awk '$1 == "fast-gate-release"' <<<"$out") == *" pool "*"--format release --root /stage"* ]] || { echo "FAIL: the plan has no fast gate on the release library"; bad=1; }
+		[[ $(awk '$1 == "compat-f1-fast-gate"' <<<"$out") == *" pool "*"--format f1"* ]] || { echo "FAIL: the plan has no fast gate on Format 1"; bad=1; }
 		[[ -z $(awk '$1 == "fast-gate-assert"' <<<"$out") ]] || { echo "FAIL: the plan queues the fast gate with assertions without the assertion shard"; bad=1; }
 		[[ -z $(env SIFT_CI_PG_MAJOR=18 "$0" --plan quick | awk '$1 == "fast-gate-release"') ]] || { echo "FAIL: the plan queues the fast gate on the release library with no staged one"; bad=1; }
 		[[ -z $(env SIFT_CI_PG_MAJOR=17 SIFT_PREBUILT_RELEASE=/stage "$0" --plan quick | awk '$1 ~ /^fast-gate/') ]] || { echo "FAIL: the plan on PostgreSQL 17 queues a fast gate (it needs extension_control_path)"; bad=1; }
-		[[ $(env SIFT_CI_PG_MAJOR=18 SIFT_CI_ASSERT=1 "$0" --plan quick | awk '$1 == "fast-gate-assert"') == *"--format f2 --assert"* ]] || { echo "FAIL: the plan of the assertion shard has no fast gate with assertions"; bad=1; }
+		out=$(env SIFT_CI_PG_MAJOR=18 SIFT_CI_ASSERT=1 SIFT_CI_AFFECTED="$ASSERT_JOBS" SIFT_CI_SHARD=all/2 SIFT_LANES=4 "$0" --plan quick)
+		[[ $(awk '$2 == "fast-gate-assert"' <<<"$out") == "2 fast-gate-assert fast-gate after "*"--format f2 --assert"* ]] || {
+			echo "FAIL: the assertion fast gate must run after the pool on shard 2/2"; bad=1
+		}
 		[[ $(env SIFT_CI_PG_MAJOR=18 SIFT_CI_JOBS="$COMPAT_F1_JOBS" "$0" --plan quick | awk '{ printf "%s ", $1 }' | grep -o 'compat-f1-fast-gate' | wc -l) == 1 ]] || { echo "FAIL: the Format 1 lane (COMPAT_F1_JOBS) has not the fast gate once"; bad=1; }
 		[[ -z $(env SIFT_FORMAT=1 SIFT_CI_PG_MAJOR=18 SIFT_PREBUILT_RELEASE=/stage "$0" --plan quick | awk '$1 ~ /^(fast-gate-(release|assert)|perf-gate-)/') ]] || { echo "FAIL: the Format 1.0 plan queues the fast gate on the release library or its canaries"; bad=1; }
 		# a released extension script is never edited (an install upgraded in place would miss the change): new objects go into the next version's scripts

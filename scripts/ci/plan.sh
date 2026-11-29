@@ -24,7 +24,10 @@ fast_gate_jobs() {
 	(( PG_MAJOR >= 18 )) || return 0
 	[[ -z ${SIFT_PREBUILT_RELEASE:-} ]] || job fast-gate-release fast-gate 0 "$S/fast-gate.sh" --format release --root "$SIFT_PREBUILT_RELEASE"
 	job compat-f1-fast-gate fast-gate 0 "$S/fast-gate.sh" --format f1
-	[[ -z ${SIFT_CI_ASSERT:-} && ${SIFT_CI_JOBS:-} != *assert* ]] || job fast-gate-assert fast-gate 0 "$S/fast-gate.sh" --format f2 --assert
+	if [[ -n ${SIFT_CI_ASSERT:-} || ${SIFT_CI_JOBS:-} == *assert* ]] && kept fast-gate-assert; then
+		queue fast-gate-assert fast-gate 0 "$S/fast-gate.sh" --format f2 --assert
+		J_AFTER['fast-gate-assert']=1
+	fi
 }
 # the black-box canaries of scripts/perf/gate.py on the staged release library, a job for each area of scripts/areas.tsv (a change runs the jobs of the areas it is mapped to, the
 # core and the build run the smoke set). They need PostgreSQL 18 (extension_control_path) and the staged release library: a local run has none and queues none, `scripts/perf-select.py --run gate` runs them there

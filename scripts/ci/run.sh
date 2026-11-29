@@ -38,7 +38,7 @@ for (( n = 1; n <= LANES; n++ )); do
 done
 wait "${pids[@]}" ${lint:-} ${spantest:-}
 [[ -z ${sbflavour:-} ]] || wait "$sbflavour" || { cat "$LOG/sb-flavour.log"; failed=1; }
-# the jobs that install a flavor of the server's own library (flavor_job) run alone, now that no worker of a lane is left to load it
+# exclusive jobs run after the lane clusters have stopped
 for id in "${J_ID[@]}"; do [[ -v J_AFTER[$id] ]] || continue; if run_job "$id"; then tidy "$id"; else shed "$id"; fi; done
 step leakcheck leakcheck "$S/leakcheck.sh" scan "$BASE"
 # reports and uploads, never fails the run: the memory slope tests are the gates
