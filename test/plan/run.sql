@@ -25,7 +25,7 @@ CREATE TABLE plangate.results (
 	known text[] NOT NULL DEFAULT '{}',          -- of those, the ones the gap of the band holds (not failures)
 	gap text,                                    -- the gap the shape names (`-- gap: S113-NN`), or the one of its band
 	coexist boolean NOT NULL DEFAULT false,      -- the shape is of the area coexist: PostgreSQL's plan may be its answer
-	nodes text);                                 -- the Custom Plan Providers of the plan chosen
+	nodes text[]);                               -- the Custom Plan Providers of the plan chosen
 -- the expectation of a shape in a lane (test/plan/bands.tsv, bands-f1.tsv for Format 1; the lane in the setting plangate.lane): its plan and its band.
 -- A band is a factor of 2 around the ratio at 30000 rows, the size of the full CI tier: the ratio falls with the rows (plangate.sh --rows), so another size has bands of its own, the lane `LANE@ROWS`
 CREATE TABLE plangate.bands (lane text, name text, plan text, lo text, hi text);
@@ -34,10 +34,16 @@ CREATE FUNCTION plangate.path(p text) RETURNS void LANGUAGE sql AS $$
 	SELECT set_config('sift.enable_agg', (p <> 'native')::text, false), set_config(s, (p <> 'scan')::text, false)
 	FROM unnest(ARRAY['enable_seqscan', 'enable_indexscan', 'enable_bitmapscan', 'enable_indexonlyscan']) s $$;
 
+CREATE FUNCTION plangate.providers(j jsonb) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
+	SELECT ARRAY(SELECT DISTINCT p #>> '{}' FROM jsonb_path_query(j, 'lax $.**."Custom Plan Provider"') p ORDER BY 1) $$;
+
+CREATE FUNCTION plangate.has_agg_provider(nodes text[]) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+	SELECT EXISTS (SELECT FROM unnest(nodes) n WHERE n ~ '^Sift(Agg| Aggregate\M| Ordered Scan$| Join Filter$)') $$;
+
 -- whether the plan has a Custom Scan of the family Sift (SiftAgg of Format 1, SiftAggV6 and its variants of Format 2.0, SiftHybridAgg, SiftScan), its total cost, the most workers a node
 -- of it plans, the plan without its costs (two paths that plan the same nodes run the same plan), its Custom Plan Providers and the plan itself. Before PostgreSQL 18 a disabled node
 -- adds 1e10 to the cost: taken off. An EXPLAIN that fails gives its error and NULL for the rest (a Sift node that PostgreSQL cannot print)
-CREATE FUNCTION plangate.cost(q text, OUT siftagg boolean, OUT cost float8, OUT workers int, OUT plan text, OUT nodes text, OUT j jsonb, OUT err text) LANGUAGE plpgsql AS $$
+CREATE FUNCTION plangate.cost(q text, OUT siftagg boolean, OUT cost float8, OUT workers int, OUT plan text, OUT nodes text[], OUT j jsonb, OUT err text) LANGUAGE plpgsql AS $$
 DECLARE c float8;
 BEGIN
 	BEGIN
@@ -45,8 +51,9 @@ BEGIN
 	EXCEPTION WHEN OTHERS THEN err := SQLERRM; RETURN;
 	END;
 	c := (j -> 0 -> 'Plan' ->> 'Total Cost')::float8;
-	nodes := (SELECT string_agg(DISTINCT p #>> '{}', ' ' ORDER BY p #>> '{}') FROM jsonb_path_query(j, 'lax $.**."Custom Plan Provider"') p);
-	siftagg := coalesce(nodes ~ '(^| )Sift(Hybrid)?Agg|(^| )SiftScan', false);
+	nodes := plangate.providers(j);
+	siftagg := plangate.has_agg_provider(nodes)
+		OR EXISTS (SELECT FROM unnest(nodes) n WHERE n ~ '^Sift(HybridAgg|Scan| Hybrid Aggregate$| Scan$)');
 	cost := c - 1e10 * floor(c / 1e10);
 	workers := coalesce((SELECT max(m[1]::int) FROM regexp_matches(j::text, '"Workers Planned": (\d+)', 'g') m), 0);
 	plan := regexp_replace(j::text, '"(Startup|Total) Cost": [^,}]*', '', 'g');
@@ -63,9 +70,9 @@ END $$;
 
 -- the problems of the nodes of a plan with a Sift node (j: EXPLAIN (FORMAT JSON)): the Custom Plan Providers against the tag `-- node: RE`, a Seq Scan of a relation that a Sift node of the
 -- plan reads (the heap read beside the scan), and the nodes of the tags `-- forbid: NODE on RELATION`
-CREATE FUNCTION plangate.node_problems(txt text, j jsonb, nodes text) RETURNS text[] LANGUAGE sql AS $$
+CREATE FUNCTION plangate.node_problems(txt text, j jsonb, nodes text[]) RETURNS text[] LANGUAGE sql AS $$
 	SELECT array_remove(ARRAY[
-		(SELECT format('node: the plan has %s, not /%s/', nodes, m[1]) FROM regexp_match(txt, '(?n)^-- node: (.*?)\s*$') m WHERE m IS NOT NULL AND nodes !~ m[1])]
+		(SELECT format('node: the plan has %s, not /%s/', array_to_string(nodes, ', '), m[1]) FROM regexp_match(txt, '(?n)^-- node: (.*?)\s*$') m WHERE m IS NOT NULL AND NOT EXISTS (SELECT FROM unnest(nodes) n WHERE n ~ m[1]))]
 		|| ARRAY(SELECT DISTINCT format('forbid: Seq Scan on %s, which the Sift node reads', r #>> '{}')
 				 FROM jsonb_path_query(j, 'lax $.** ? (@."Node Type" == "Seq Scan")."Relation Name"') r
 				 WHERE r IN (SELECT jsonb_path_query(j, 'lax $.** ? (@."Custom Plan Provider" like_regex "^Sift")."Relation Name"')))

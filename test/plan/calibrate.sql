@@ -40,7 +40,7 @@ BEGIN
 			FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || s.body LOOP t := t || l || E'\n'; END LOOP;
 			-- a node a setting disabled costs 1e10 more before PostgreSQL 18 (taken off, as plangate.cost does) and PostgreSQL 18 says Disabled: true, which is not another plan
 			t := regexp_replace(t, E'\\n *Disabled: true', '', 'g');
-			INSERT INTO plangate.cal_plans VALUES (s.name, v, c - 1e10 * floor(c / 1e10), md5(t), j::text LIKE '%"SiftAgg%');
+			INSERT INTO plangate.cal_plans VALUES (s.name, v, c - 1e10 * floor(c / 1e10), md5(t), plangate.has_agg_provider(plangate.providers(j)));
 		END LOOP;
 	END LOOP;
 	PERFORM plangate.cal_set('chosen');
@@ -62,14 +62,12 @@ END $$;
 
 -- does the plan the planner chooses for a shape run in the scan
 CREATE FUNCTION plangate.cal_taken(nm text) RETURNS boolean LANGUAGE plpgsql AS $$
-DECLARE q text; r record;
+DECLARE q text; j jsonb;
 BEGIN
 	SELECT body INTO q FROM plangate.cal_shapes WHERE name = nm;
 	PERFORM plangate.cal_set('chosen');
-	FOR r IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		IF r::text LIKE '%SiftAgg%' THEN RETURN true; END IF;
-	END LOOP;
-	RETURN false;
+	EXECUTE 'EXPLAIN (FORMAT JSON) ' || q INTO j;
+	RETURN plangate.has_agg_provider(plangate.providers(j));
 END $$;
 
 -- the verdict of a shape: the plan the planner chooses against the best measured one (instructions, planning taken off)

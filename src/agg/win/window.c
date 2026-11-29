@@ -19,6 +19,7 @@
 #include "utils/rel.h"
 #include "utils/selfuncs.h"
 
+#include "agg/plan_id.h"
 #include "agg/refuse.h"
 #include "utils/tuplestore.h"
 
@@ -444,7 +445,7 @@ private_of(const WinPlan *p)
 	return lappend(list_make5(ints, p->scan_tlist, p->part, p->ord, p->funcs), p->bound);
 }
 
-static const CustomPathMethods window_path_methods = {"SiftAggV6Window", sift_agg_v6_window_plan_path, NULL};
+const CustomPathMethods sift_agg_window_path_methods = {"SiftAggV6Window", sift_agg_v6_window_plan_path, NULL};
 
 /* the engine runs the plan and the parts are sorted by the keys: the path is added */
 /* the Vars of the scan tlist: the columns the node gives back */
@@ -511,7 +512,7 @@ window_finish(WinPlan *p, List *pathkeys, double rows)
 		total += cpu_operator_cost * p->rel->rows * 4.0;
 	if (whole)
 		total += sift_v6_window_whole_cost(&spec, p->rel->rows);
-	sift_v6_add_path(p->out, &window_path_methods, sift_v6_forced(open), sift_v6_forced(total), rows, pathkeys, lappend(list_copy(priv), p->quals), NIL);
+	sift_v6_add_path(p->out, &sift_agg_window_path_methods, sift_v6_forced(open), sift_v6_forced(total), rows, pathkeys, lappend(list_copy(priv), p->quals), NIL);
 	return true;
 }
 

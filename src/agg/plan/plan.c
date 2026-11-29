@@ -30,6 +30,7 @@
 #include "utils/selfuncs.h"
 #include "utils/timestamp.h"
 
+#include "agg/plan_id.h"
 #include "agg/safety.h"
 #include "agg/agg.h"
 #include "agg/ht/ht.h"
@@ -76,7 +77,7 @@ sift_v6_plan_rel(const V6Plan *p)
 	.int_casts = p->ops != NULL && p->ops->jsonb != NULL && p->ops->jsonb->int_casts && (p->members || p->ops->jsonb->exact_values)};
 }
 
-static const CustomPathMethods v6_path_methods = {"SiftAggV6", sift_agg_v6_plan_path, NULL};
+const CustomPathMethods sift_agg_group_path_methods = {"SiftAggV6", sift_agg_v6_plan_path, NULL};
 
 static void
 scan_cost(const V6Plan *p, double groups, Cost *startup, Cost *total)
@@ -749,13 +750,13 @@ sift_v6_add_join_path(V6Plan *p, List *group_exprs, List *having, List *child_pa
 	spill = sift_v6_group_spill_cost(&p->spec, groups, input_rows, &need);
 	cp->path.startup_cost += extra_startup + passes_extra + spill;
 	cp->path.total_cost += extra_total + passes_extra + spill;
-	cp->methods = &v6_path_methods;
+	cp->methods = &sift_agg_group_path_methods;
 	cp->custom_paths = child_paths;
 	p->spec.groups_est = (uint32) Min(groups, (double) INT_MAX);
 	serial_total = sift_v6_forced(cp->path.total_cost);
 	sift_v6_threads_price(p->root, p->rel, &p->spec, groups, &cp->path);
 	p->spec.lock_k = child_paths == NIL && p->spec.ext == NULL && p->spec.nparts == 0 ? sift_v6_limit_of(p->root->parse) : 0;
-	p->spec.serial_because = sift_v6_par_add_path(p->root, p->rel, p->out, &p->spec, &v6_path_methods, p->scan_tlist, having, groups, serial_total, sift_v6_forced(extra_startup), child_paths, passes,
+	p->spec.serial_because = sift_v6_par_add_path(p->root, p->rel, p->out, &p->spec, &sift_agg_group_path_methods, p->scan_tlist, having, groups, serial_total, sift_v6_forced(extra_startup), child_paths, passes,
 											   outputs_as_written(p));
 	cp->custom_private = list_make3(sift_v6_spec_pack(&p->spec), p->scan_tlist, having);
 	p->spec.lock_k = 0;
@@ -776,7 +777,7 @@ sift_v6_add_group_path(V6Plan *p, RelOptInfo *output_rel, List *group_exprs, Lis
 const CustomPathMethods *
 sift_v6_group_path_methods(void)
 {
-	return &v6_path_methods;
+	return &sift_agg_group_path_methods;
 }
 
 static int

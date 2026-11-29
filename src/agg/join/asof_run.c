@@ -36,6 +36,7 @@
 #include "utils/tuplesort.h"
 #include "utils/typcache.h"
 
+#include "agg/plan_id.h"
 #include "agg/agg.h"
 #include "agg/safety.h"
 #include "agg/join/asof.h"
@@ -255,7 +256,7 @@ resolvable(const RelOptInfo *joinrel, const RelOptInfo *innerrel, const Path *fa
 
 static Plan *asof_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
-static const CustomPathMethods asof_path_methods = {"SiftAggV6Asof", asof_plan_path, NULL};
+const CustomPathMethods sift_agg_asof_path_methods = {"SiftAggV6Asof", asof_plan_path, NULL};
 
 void
 sift_agg_v6_asof_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)
@@ -297,7 +298,7 @@ sift_agg_v6_asof_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outer
 	cp->custom_paths = list_make1((Path *) fact);
 	cp->custom_private = list_make3(lappend_int(list_make5_int((int) spec.dir, spec.strict, jointype == JOIN_LEFT, (int) host.oid, (int) innerrel->relid), host.is_table),
 									list_make4(id.dim_k, id.dim_ts, id.fact_k, id.fact_ts), id.sub_attno);
-	cp->methods = &asof_path_methods;
+	cp->methods = &sift_agg_asof_path_methods;
 	sift_v6_force_price(&cp->path);
 	add_path(joinrel, &cp->path);
 }

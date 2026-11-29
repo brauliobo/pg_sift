@@ -21,6 +21,7 @@
 #include "utils/lsyscache.h"
 #include "utils/selfuncs.h"
 
+#include "agg/plan_id.h"
 #include "agg/datum.h"
 #include "agg/ht/generic.h"
 #include "agg/ht/ht.h"
@@ -36,7 +37,7 @@
 
 static Plan *two_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
-static const CustomPathMethods two_path_methods = {"SiftAggV6Two", two_plan_path, NULL};
+const CustomPathMethods sift_agg_two_path_methods = {"SiftAggV6Two", two_plan_path, NULL};
 
 static bool
 refused(TwoPlan *t, char *why)
@@ -486,7 +487,7 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 	cp->path.rows = groups;
 	cp->path.total_cost = cp->path.startup_cost + groups * cpu_tuple_cost;
 	cp->path.pathkeys = sorted ? make_pathkeys_for_sortclauses(t->root, t->root->processed_groupClause, t->root->processed_tlist) : NIL;
-	cp->methods = &two_path_methods;
+	cp->methods = &sift_agg_two_path_methods;
 	cp->custom_paths = arms;
 	t->spec->groups_est = (uint32) Min(groups, (double) INT_MAX);
 	cp->custom_private = list_make5(sift_v6_spec_pack(t->spec), t->scan_tlist, having, t->inputs, list_make3(sift_two_labels(t), sorted ? t->sort : NIL, spine_private(t)));

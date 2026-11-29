@@ -28,6 +28,7 @@
 #include "utils/spccache.h"
 #include "utils/typcache.h"
 
+#include "agg/plan_id.h"
 #include "agg/safety.h"
 #include "agg/agg.h"
 #include "agg/plan/int.h"
@@ -284,12 +285,12 @@ key_template(const PushJoin *j, int int_col, Oid fact_type)
 
 static Plan *push_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
-static const CustomPathMethods push_path_methods = {"SiftAggV6Push", push_plan_path, NULL};
+const CustomPathMethods sift_agg_push_path_methods = {"SiftAggV6Push", push_plan_path, NULL};
 
 const CustomPathMethods *
 sift_v6_push_path_methods(void)
 {
-	return &push_path_methods;
+	return &sift_agg_push_path_methods;
 }
 
 /* The scope of the index whose summary keeps the scan to the granules of the one key the statement binds the small side to: (ordinal, key expression), NIL for none */
@@ -335,7 +336,7 @@ add_push_path(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra
 	cp->path.startup_cost = dim_path->total_cost + open;
 	cp->path.total_cost = dim_path->total_cost + scan + cpu_tuple_cost * groups + cpu_operator_cost * (dim_path->rows + 2.0 * j->fact->rows) +
 		sift_v6_aggs_row_cost(root, &spec) * j->rows;
-	cp->methods = &push_path_methods;
+	cp->methods = &sift_agg_push_path_methods;
 	cp->custom_paths = list_make1((Path *) dim_path);
 	cp->custom_private = list_make5(sift_v6_spec_pack(&spec), scan_tlist, ((GroupPathExtraData *) extra)->havingQual,
 									list_make3(key_template(j, int_col, get_atttype(planner_rt_fetch(j->fact->relid, root)->relid, j->fact_attno)), copyObject(j->dim_var),

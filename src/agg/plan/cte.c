@@ -13,6 +13,7 @@
 #include "rewrite/rewriteManip.h"
 #include "utils/memutils.h"
 
+#include "agg/plan_id.h"
 #include "agg/agg.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/flat_rewrite.h"
@@ -259,7 +260,7 @@ agg_scan_in(const Plan *p)
 {
 	if (p == NULL)
 		return false;
-	if (IsA(p, CustomScan) && strncmp(((const CustomScan *) p)->methods->CustomName, "SiftAgg", 7) == 0)
+	if (IsA(p, CustomScan) && sift_is_agg_family_scan((const CustomScan *) p))
 		return true;
 	if (IsA(p, CustomScan))
 		foreach_ptr(Plan, c, ((const CustomScan *) p)->custom_plans)

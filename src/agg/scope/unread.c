@@ -15,21 +15,16 @@
 #include "utils/rel.h"
 #include "utils/rls.h"
 
+#include "agg/plan_id.h"
 #include "agg/agg.h"
 #include "agg/scope/scope.h"
 #include "agg/settings.h"
 #include "core/catname.h"
 
-/* A node of the aggregate that reads the table: SiftAggV6 and its variants; SiftAggV6Sip only filters the rows a join reads */
-static bool
-named(const char *name, const char *prefix)
-{
-	return strncmp(name, prefix, strlen(prefix)) == 0 && strcmp(name, "SiftAggV6Sip") != 0;
-}
+typedef bool (*ScanTest) (const CustomScan *cs);
 
-/* Does a node of the plan or of its children have a custom name with the prefix */
 static bool
-plan_has(const Plan *p, const char *prefix)
+plan_has(const Plan *p, ScanTest test)
 {
 	List	   *kids = NIL;
 
@@ -37,7 +32,7 @@ plan_has(const Plan *p, const char *prefix)
 		return false;
 	if (IsA(p, CustomScan))
 	{
-		if (named(((const CustomScan *) p)->methods->CustomName, prefix))
+		if (test((const CustomScan *) p))
 			return true;
 		kids = ((const CustomScan *) p)->custom_plans;
 	}
@@ -48,18 +43,18 @@ plan_has(const Plan *p, const char *prefix)
 	else if (IsA(p, SubqueryScan))
 		kids = list_make1(((const SubqueryScan *) p)->subplan);
 	foreach_ptr(Plan, k, kids)
-		if (plan_has(k, prefix))
+		if (plan_has(k, test))
 			return true;
-	return plan_has(p->lefttree, prefix) || plan_has(p->righttree, prefix);
+	return plan_has(p->lefttree, test) || plan_has(p->righttree, test);
 }
 
 static bool
-stmt_has(const PlannedStmt *ps, const char *prefix)
+stmt_has(const PlannedStmt *ps, ScanTest test)
 {
-	if (plan_has(ps->planTree, prefix))
+	if (plan_has(ps->planTree, test))
 		return true;
 	foreach_ptr(Plan, sub, ps->subplans)
-		if (plan_has(sub, prefix))
+		if (plan_has(sub, test))
 			return true;
 	return false;
 }
@@ -159,7 +154,7 @@ scans_scope(const Placed *pl, const Plan *p)
 		return false;
 	if (rti > 0 && list_member_oid(pl->rels, rt_fetch(rti, pl->ps->rtable)->relid))
 		return true;
-	if (IsA(p, CustomScan) && strcmp(((const CustomScan *) p)->methods->CustomName, "SiftAggV6") == 0)
+	if (IsA(p, CustomScan) && sift_has_v6_spec((const CustomScan *) p))
 	{
 		const SiftV6Spec *spec = sift_v6_spec_unpack(((const CustomScan *) p)->custom_private, NULL);
 
@@ -266,7 +261,7 @@ sift_v6_scope_placed(const PlannedStmt *ps)
 	Placed		pl = {.ps = ps};
 	bool		partition = false;
 
-	if (!OidIsValid(col_am) || stmt_has(ps, "SiftAggV6Scope"))
+	if (!OidIsValid(col_am) || stmt_has(ps, sift_is_scope_scan))
 		return NULL;
 	foreach_node(RangeTblEntry, rte, ps->rtable)
 	{
@@ -310,18 +305,20 @@ unread_reason(const PlannedStmt *ps, Oid heap, Oid index)
 		return "sift.agg_scope is off";
 	if (!sift_enable_agg)
 		return "sift.enable_agg is off";
-	if (!stmt_has(ps, "SiftAgg") && reads_rls(ps))
-		return "no SiftAgg scan is planned: row-level security is enabled on a relation of the statement";
-	if (!stmt_has(ps, "SiftAgg"))
+	if (!stmt_has(ps, sift_is_agg_scan_excl_join_filter))
+	{
+		if (reads_rls(ps))
+			return "no SiftAgg scan is planned: row-level security is enabled on a relation of the statement";
 		return psprintf("no SiftAgg scan of \"%s\" is planned, so its join to the scope relation runs as written (the arms index and single say why the scan is not planned)",
 						sift_rel_name(heap));
+	}
 	return psprintf("the SiftAgg scan of \"%s\" does not take its join to the scope relation of index %s as a scope read", sift_rel_name(heap), sift_rel_name(index));
 }
 
 bool
 sift_v6_scope_planned(const PlannedStmt *ps)
 {
-	return stmt_has(ps, "SiftAggV6Scope");
+	return stmt_has(ps, sift_is_scope_scan);
 }
 
 const char *
@@ -329,7 +326,7 @@ sift_v6_scope_unread(const PlannedStmt *ps)
 {
 	const Oid	col_am = sift_catalog()->col_am;
 
-	if (!OidIsValid(col_am) || stmt_has(ps, "SiftAggV6Scope"))
+	if (!OidIsValid(col_am) || stmt_has(ps, sift_is_scope_scan))
 		return NULL;
 	foreach_node(RangeTblEntry, rte, ps->rtable)
 	{
