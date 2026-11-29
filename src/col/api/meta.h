@@ -16,6 +16,7 @@ typedef struct SiftColIndexStats
 	uint32		nwbuf;		/* write buffers */
 	uint32		wbuf_ovf;		/* the leaves a write buffer holds an overflow value of (SIFT_COL_OVF_BIT) */
 	uint32		wbuf_jnull;		/* ... and a JSON null of */
+	uint64		wbuf_ovf_rows;	/* rows in buffers flagged for overflow */
 	uint64		bytes;			/* of the immutable segments */
 	uint32		nunits;			/* (segment, sb) units */
 	double		keyed_frac;		/* share of the rows in segments whose units a declared key cuts: each such unit spans the whole heap */

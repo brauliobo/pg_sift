@@ -13,6 +13,7 @@
 #include "nodes/nodeFuncs.h"
 #include "nodes/pathnodes.h"
 #include "optimizer/cost.h"
+#include "optimizer/pathnode.h"
 #include "catalog/pg_type_d.h"
 #include "optimizer/optimizer.h"
 #include "utils/fmgroids.h"
@@ -33,7 +34,6 @@
 #include "access/stratnum.h"
 #include "nodes/makefuncs.h"
 #include "optimizer/clauses.h"
-#include "optimizer/pathnode.h"
 #include "optimizer/restrictinfo.h"
 #include "optimizer/paths.h"
 #include "optimizer/plancat.h"
@@ -196,17 +196,17 @@ returned_columns(const IndexPath *path)
 
 /* The values an equality or a short list asks of the column expr of an index a point directory answers from three pages each (at most the pages of the index); 0 for any other qual */
 static int
-point_values(PlannerInfo *root, const IndexClause *ic, const Node *expr)
+point_values(const IndexClause *ic, const Node *expr)
 {
 	const Node *clause = (const Node *) ic->rinfo->clause;
-	int			nvals = 0;
+	uint32		nvals = 0;
 
 	if (!point_type(exprType(expr), exprCollation(expr)))
 		return 0;
 	if (IsA(clause, OpExpr) && get_oprrest(((const OpExpr *) clause)->opno) == F_EQSEL)
 		nvals = 1;
 	else if (IsA(clause, ScalarArrayOpExpr) && ((const ScalarArrayOpExpr *) clause)->useOr && get_oprrest(((const ScalarArrayOpExpr *) clause)->opno) == F_EQSEL)
-		nvals = estimate_array_length(root, (Node *) lsecond(((const ScalarArrayOpExpr *) clause)->args));
+		nvals = sift_v6_const_array_len(lsecond(((const ScalarArrayOpExpr *) clause)->args));
 	return nvals <= SIFT_POINT_MAX_VALUES ? nvals : 0;
 }
 
@@ -234,7 +234,7 @@ point_lookups(PlannerInfo *root, const IndexPath *path, int lead)
 	foreach_node(IndexClause, ic, path->indexclauses)
 	{
 		Node	   *expr = (Node *) list_nth_node(TargetEntry, index->indextlist, ic->indexcol)->expr;
-		const int	nvals = ic->indexcol == lead ? 0 : point_values(root, ic, expr);
+		const int	nvals = ic->indexcol == lead ? 0 : point_values(ic, expr);
 
 		if (nvals == 0)
 			continue;

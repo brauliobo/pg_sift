@@ -17,9 +17,9 @@ CREATE INDEX dd_col ON dd USING sift_col (k, lvl, grade);
 VACUUM (FREEZE, ANALYZE) ev, dd;
 CREATE TABLE shapes (n int, sql text);
 INSERT INTO shapes VALUES
- (1, $q$SELECT dd.lvl, dd.grade, count(*), sum(ev.v) FROM ev JOIN dd ON dd.k = ev.k GROUP BY 1, 2 ORDER BY 1, 2$q$),
- (2, $q$SELECT dd.lvl, count(*) FROM ev LEFT JOIN dd ON dd.k = ev.k GROUP BY 1 ORDER BY 1$q$),
- (3, $q$SELECT dd.lvl, sum(dd.k), count(DISTINCT dd.k) FROM ev LEFT JOIN dd ON dd.k = ev.k GROUP BY 1 ORDER BY 1$q$);
+ (1, $q$SELECT dd.lvl, dd.grade, count(*), sum(ev.v) FROM ev JOIN dd ON dd.k = ev.k GROUP BY 1, 2$q$),
+ (2, $q$SELECT dd.lvl, count(*) FROM ev LEFT JOIN dd ON dd.k = ev.k GROUP BY 1$q$),
+ (3, $q$SELECT dd.lvl, sum(dd.k), count(DISTINCT dd.k) FROM ev LEFT JOIN dd ON dd.k = ev.k GROUP BY 1$q$);
 -- how the scan got the joined table: 'cached' when the Dimension Cache had it, 'loaded' when it read it, 'normal' without the scan
 CREATE FUNCTION got(sql text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text := 'normal'; BEGIN

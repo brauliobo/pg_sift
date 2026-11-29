@@ -543,7 +543,16 @@ index_meta_read(Relation index, SiftColLeafMemo *memo)
 				m->stats.keyed_frac += e->ndocs;
 		}
 		else if (e->kind != SIFT_SEG_TOMB)
+		{
 			m->stats.nwbuf++;
+			if (sift_seg_is_wbuf(e) && e->reserved != 0)
+			{
+				uint64		rows, pages;
+
+				sift_cwbuf_summary(index, e, &rows, &pages);
+				m->stats.wbuf_ovf_rows += rows;
+			}
+		}
 	}
 	if (m->stats.nrows > 0)
 		m->stats.keyed_frac /= m->stats.nrows;

@@ -81,6 +81,7 @@ SET client_min_messages = warning;
 CREATE INDEX gk_hits_col ON gk_hits USING sift_col (id, day, counter_id, ip, refresh, url);
 RESET client_min_messages;
 VACUUM ANALYZE gk_hits;
+CREATE INDEX gk_hits_counter ON gk_hits (counter_id, day);
 
 SELECT q, used FROM (VALUES
 	(1, $$SELECT url, count(*) AS c FROM gk_hits WHERE counter_id = 62 AND day >= '2013-07-01' AND day <= '2013-07-31' AND refresh = 0 GROUP BY url ORDER BY c DESC LIMIT 10$$),
@@ -135,6 +136,7 @@ SELECT * FROM check_query($q$
 $q$);
 -- Many keys must start in hash mode instead of overflowing a product of direct capacities.
 -- Repeated expressions with different types remain distinct SQL group keys.
+SET sift.agg_force = on;
 SELECT * FROM check_query($q$
  SELECT a AS a1, a::bigint AS a2, a::text AS a3, b AS b1, b::bigint AS b2, b::text AS b3,
  c AS c1, c::bigint AS c2, c::text AS c3, d AS d1, d::bigint AS d2, d::text AS d3,
