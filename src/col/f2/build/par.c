@@ -1,9 +1,4 @@
-/*
- * col/f2/build/par.c - the parallel CREATE INDEX and CREATE INDEX CONCURRENTLY of format major 2 (col/f2/build/build.h). The leader writes the metapage, then every participant, the leader
- * included, takes blocks of the heap from one parallel scan, shreds them into rows of its own, sorts and encodes each run that fills its share of maintenance_work_mem and writes the
- * part straight into the index (its blocks come from the allocator, the generation from the manifest). The leader merges the participants' sorted UNIQUE keys before committing
- * their parts from shared memory (col/f2/build/par.h).
- */
+/* col/f2/build/par.c - participants share a heap scan and either write parts or feed a parallel range sort. */
 #include "postgres.h"
 
 #include "access/parallel.h"
@@ -20,13 +15,17 @@
 #include "col/f2/uniq/unique.h"
 #include "core/f2/gate.h"
 #include "core/f2/progress.h"
+#include "core/memtrack.h"
 #include "core/parbuild.h"
+
+#define SIFT_BUILD_MIN_SORT_KB 64
 
 typedef struct F2BuildShared
 {
 	SiftParCommon common;
 	int			nparticipants;
 	Size		sort_offset;
+	int			sort_kb;
 	SiftF2BuildGens gens;
 	slock_t		mutex;
 	double		reltuples;
@@ -119,25 +118,37 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 	SiftParLeader *ldr;
 	F2BuildShared *sh;
 	double		reltuples;
-	uint64		first_gen;
 	Size		scan_end;
-	Size		sort_bytes = info->ii_Unique ? tuplesort_estimate_shared(nworkers + 1) : 0;
+	Size		sort_bytes;
 	SortCoordinateData sort = {.isWorker = true,.nParticipants = -1};
+	bool		ranged = sift_f2_build_ranged(leader);
+	int			sort_total_kb = sift_mem_maint_kb() / 2;
+	Size		parts_size;
 
+	if (ranged)
+		nworkers = Min(nworkers, sort_total_kb / SIFT_BUILD_MIN_SORT_KB - 1);
 	if (nworkers < 1)
 		return false;
+	parts_size = ranged ? tuplesort_estimate_shared(nworkers + 1) : mul_size(sizeof(SiftF2BuildHand), nworkers + 1);
+	sort_bytes = info->ii_Unique ? tuplesort_estimate_shared(nworkers + 1) : 0;
 	ldr = sift_par_enter(info->ii_Concurrent);
 	scan_end = BUFFERALIGN(add_size(BUFFERALIGN(sizeof(F2BuildShared)), table_parallelscan_estimate(heap, ldr->snapshot)));
 	if (!sift_par_setup(ldr, "sift_f2_build_worker", nworkers, add_size(scan_end, sort_bytes),
-						mul_size(sizeof(SiftF2BuildHand), nworkers + 1), false))
+						parts_size, false))
 		return false;
 	sh = ldr->shared;
-	*sh = (F2BuildShared) {.common = {RelationGetRelid(heap), RelationGetRelid(index), info->ii_Concurrent},.nparticipants = nworkers + 1};
+	*sh = (F2BuildShared) {.common = {RelationGetRelid(heap), RelationGetRelid(index), info->ii_Concurrent},.nparticipants = nworkers + 1,.sort_kb = ranged ? sort_total_kb / (nworkers + 1) : 0};
 	SpinLockInit(&sh->mutex);
 	ConditionVariableInit(&sh->ready_cv);
-	first_gen = sift_manifest_new_gen(index, SIFT_F2_BUILD_GENS_PER_PARTICIPANT * sh->nparticipants);
-	pg_atomic_init_u64(&sh->gens.next, first_gen);
-	sh->gens.end = first_gen + SIFT_F2_BUILD_GENS_PER_PARTICIPANT * sh->nparticipants;
+	if (ranged)
+		tuplesort_initialize_shared(ldr->parts, sh->nparticipants, ldr->pcxt->seg);
+	else
+	{
+		uint64		first_gen = sift_manifest_new_gen(index, SIFT_F2_BUILD_GENS_PER_PARTICIPANT * sh->nparticipants);
+
+		pg_atomic_init_u64(&sh->gens.next, first_gen);
+		sh->gens.end = first_gen + SIFT_F2_BUILD_GENS_PER_PARTICIPANT * sh->nparticipants;
+	}
 	init_scan(heap, sh, ldr->snapshot);
 	if (sort_bytes > 0)
 	{
@@ -147,7 +158,10 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 	}
 	if (!sift_par_launch(ldr, "sift_col", index, nworkers))
 		return false;
-	sift_f2_build_share(leader, hand_of(ldr->parts), &sh->gens);
+	if (ranged)
+		sift_f2_build_sort(leader, &(SortCoordinateData) {.isWorker = true,.nParticipants = -1,.sharedsort = ldr->parts}, sh->sort_kb);
+	else
+		sift_f2_build_share(leader, hand_of(ldr->parts), &sh->gens);
 	await_workers(sh, ldr->pcxt->nworkers_launched);
 #ifdef SIFT_TESTING
 	sift_test_col_workers = ldr->pcxt->nworkers_launched;
@@ -158,10 +172,16 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 	{
 		sort.isWorker = false;
 		sort.nParticipants = ldr->pcxt->nworkers_launched + 1;
-		sift_f2_unique_build_end(sift_f2_unique_build_begin(heap, index, 1, &sort), false);
+		sift_f2_unique_build_end(sift_f2_unique_build_begin(heap, index, sort_total_kb, &sort), false);
 	}
 	sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
-	sift_f2_build_commit_hands(leader, ldr->parts, sh->nparticipants);
+	if (ranged)
+	{
+		sift_f2_build_sort(leader, &(SortCoordinateData) {.nParticipants = ldr->pcxt->nworkers_launched + 1,.sharedsort = ldr->parts}, 0);
+		sift_f2_build_finish_sort(leader);
+	}
+	else
+		sift_f2_build_commit_hands(leader, ldr->parts, sh->nparticipants);
 	res->heap_tuples = reltuples + sh->reltuples;
 	res->index_tuples = sh->indexed;
 	sift_par_end(ldr);
@@ -183,7 +203,13 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 	sh = w.shared;
 	sift_col_building = RelationGetRelid(w.index);
 	bs = sift_f2_build_begin(w.heap, w.index, sh->nparticipants);
-	sift_f2_build_share(bs, hand_of(w.parts), &sh->gens);
+	if (sh->sort_kb > 0)
+	{
+		tuplesort_attach_shared(w.parts, seg);
+		sift_f2_build_sort(bs, &(SortCoordinateData) {.isWorker = true,.nParticipants = -1,.sharedsort = w.parts}, sh->sort_kb);
+	}
+	else
+		sift_f2_build_share(bs, hand_of(w.parts), &sh->gens);
 	if (sh->sort_offset != 0)
 	{
 		sort.sharedsort = (Sharedsort *) ((char *) sh + sh->sort_offset);

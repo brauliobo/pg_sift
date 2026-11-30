@@ -164,6 +164,8 @@ extern SiftCompactGroup *sift_compact_plan_all(const SiftPartDesc *parts, int np
 /* What the VACUUM of a table adds to the parts it chose itself (those with dead rows, old or of level 0): the small parts that are not frozen merged, the parts of a bulk insert re-tiered, the parts joined */
 extern SiftCompactGroup *sift_compact_plan_rewrites(const SiftPartDesc *parts, int nparts, const SiftPartDesc *before, int nbefore, uint64 budget, int *ngroups);
 
+extern bool sift_compact_heavy_overlap(const SiftPartDesc *const *at, int n);
+
 /* Some key both parts may hold */
 extern bool sift_compact_parts_overlap(const SiftPartDesc *a, const SiftPartDesc *b);
 

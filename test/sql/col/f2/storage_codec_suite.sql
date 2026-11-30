@@ -22,11 +22,11 @@ BEGIN
 	RETURN CASE WHEN via_index = via_heap THEN 'same' ELSE 'DIFFERENT: ' || via_index || ' / ' || via_heap END;
 END $$;
 
-CREATE TABLE runs (id bigint, grp int, tag text, pad text);
+CREATE TABLE runs (id bigint, grp int, tag text, pad text, bucket int DEFAULT 0);
 SET sift.test_limits = 'f2_granule_rows=512';
 INSERT INTO runs SELECT i, i % 7, CASE WHEN i % 11 = 0 THEN NULL ELSE 'tag-' || (i % 500) END, repeat(md5(i::text), 48) FROM generate_series(1, 25000) i;
 SET maintenance_work_mem = '1MB';
-CREATE INDEX runs_idx ON runs USING sift_col (id, grp, tag, pad) WITH (key_order = 'id');
+CREATE INDEX runs_idx ON runs USING sift_col (id, grp, tag, pad, bucket) WITH (key_order = 'bucket, id');
 RESET sift.test_limits;
 RESET maintenance_work_mem;
 
@@ -244,9 +244,12 @@ SET max_parallel_maintenance_workers = 0;
 CREATE INDEX pk_idx ON pk USING sift_col (id, entity_id, event_date, updated_at, tag, inv, amount, score, notes) WITH (key_order = 'entity_id, event_date', paths = 'notes.tag text');
 RESET maintenance_work_mem;
 
--- The runs of the build: whole granules; the 100000 rows of narrow cells make two granules to a run under 4MB
-SELECT rows, rows % 8192 = 0 AS whole_granules, units FROM sift.col_segments('pk_idx') ORDER BY gen;
-SELECT sum(rows) AS rows, count(*) AS parts FROM sift.col_segments('pk_idx');
+-- Full runs hold two whole granules. Each partition can end with a partial granule.
+\pset format unaligned
+SELECT count(*) FILTER (WHERE rows = 16384 AND units = 2) >= 6 AS whole_runs,
+       bool_and(units = (rows + 8191) / 8192) AS granules_match, sum(rows) = 100000 AS all_rows
+FROM sift.col_segments('pk_idx');
+\pset format aligned
 
 -- The size of the index under a floor with room over what the codecs make of the numbers and the prefixed text
 SELECT pg_relation_size('pk_idx') / 100000.0 < 24 AS under_24_bytes_a_row;
