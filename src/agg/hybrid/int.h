@@ -7,7 +7,7 @@
  * CustomScan layout (scanrelid is the heap, custom_scan_tlist the Vars of the rel the query reads, then every sift.score of it):
  *   custom_private = list_make3(ints, qinfo, estimate)
  *     ints         = SiftHybridPriv fields as an integer list
- *     qinfo        = of each pushed qual three integers: its SiftHybQualKind, the column of the store's index it is on, whether its pattern folds (agg/hybrid/quals.h)
+ *     qinfo        = of each pushed qual three integers: its SiftHybQualKind, the column of the store's index it is on, whether its pattern folds or the key-set cap (SHQ_KEYSET)
  *     estimate     = SIFT_NHYBE float8 Consts, the numbers of the planner that the executor takes the direction of SIFT_HYB_ADAPTIVE from
  *   custom_exprs   = the query (an expression: a Const, a Param, a stable function of them), then the pushed quals with their column on the left: the Params of both are what makes
  *                    the scan rescan when one changes, and what setrefs.c keeps true

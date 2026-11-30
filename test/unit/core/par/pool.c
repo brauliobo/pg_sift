@@ -183,8 +183,9 @@ tk_better(const void *a, const void *b, const void *ctx)
 }
 
 static bool
-tk_store(void *dst, const void *cand, SiftArena *str, const void *ctx)
+tk_store(void *dst, const void *cand, SiftParTopK *tk)
 {
+	SiftArena  *str = &tk->str;
 	const TkElem *c = cand;
 	TkElem	   *d = dst;
 	char	   *buf = sift_arena_alloc(str, c->len, 1);

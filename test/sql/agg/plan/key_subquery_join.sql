@@ -65,6 +65,12 @@ INSERT INTO cases (slug, q) VALUES
 		FROM events e WHERE status <> 'void' GROUP BY 1 HAVING count(*) > 100$q$),
 	('order_limit', $q$SELECT (SELECT t.kind FROM tenants t WHERE t.id = e.tenant_id) AS ty, count(*) AS n FROM events e GROUP BY 1 ORDER BY 2 DESC LIMIT 2$q$),
 	('not_unique_stays', $q$SELECT (SELECT b.label FROM dim_b b WHERE b.id = e.tenant_id) AS l, count(*) AS n FROM events e GROUP BY 1$q$);
+ALTER TABLE tenants ADD COLUMN id64 bigint GENERATED ALWAYS AS (id::bigint) STORED;
+CREATE UNIQUE INDEX ON tenants (id64);
+INSERT INTO cases (slug, q) VALUES
+    ('commuted_bigint_key', $q$SELECT (SELECT t.kind FROM tenants t WHERE e.tenant_id = t.id64) AS ty, count(*) FROM events e GROUP BY 1$q$),
+    ('duplicate_filter_keys', $q$SELECT a.tenant_id, a.n, d.label FROM (SELECT tenant_id, count(*) AS n FROM events GROUP BY tenant_id) a
+       JOIN dim_c d ON d.id = a.tenant_id WHERE d.label IS NOT NULL$q$);
 SELECT slug, (check_rows(q)).* FROM cases ORDER BY n;
 SET max_parallel_workers_per_gather = 2;
 SET parallel_setup_cost = 0;

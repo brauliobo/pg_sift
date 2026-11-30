@@ -31,6 +31,7 @@
 #include "utils/lsyscache.h"
 #include "utils/typcache.h"
 
+#include "agg/jsonpath.h"
 #include "agg/agg.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/safety.h"
@@ -417,25 +418,40 @@ null_on_empty(const Aggref *a)
 	return false;
 }
 
-/* `table.column = outer column` of one type, by the equality that groups the type, which has an ordering (the GROUP BY of the rewrite takes its sort operator) */
+/* A tie between the inner and outer columns, using the inner type's grouping equality or its integer cross-type equivalent. */
 bool
 sift_agg_key_equality(Node *c, Var **in, Var **out)
 {
 	OpExpr	   *op = (OpExpr *) c;
 	TypeCacheEntry *tc;
-	Var		   *l,
+	Node	   *l,
 			   *r;
+	Oid			lt,
+				rt;
+	Var		   *lv,
+			   *rv;
 
-	if (!IsA(c, OpExpr) || list_length(op->args) != 2 || !IsA(linitial(op->args), Var) || !IsA(lsecond(op->args), Var))
+	if (!IsA(c, OpExpr) || list_length(op->args) != 2)
 		return false;
 	l = linitial(op->args);
 	r = lsecond(op->args);
-	*in = l->varlevelsup == 0 ? l : r;
-	*out = l->varlevelsup == 0 ? r : l;
-	if ((*in)->varlevelsup != 0 || (*in)->varno != 1 || (*in)->varattno <= 0 || (*out)->varlevelsup != 1 || (*out)->varattno <= 0 || (*in)->vartype != (*out)->vartype)
+	if (!IsA(strip_relabel(l), Var) || !IsA(strip_relabel(r), Var))
 		return false;
-	tc = lookup_type_cache((*in)->vartype, TYPECACHE_EQ_OPR | TYPECACHE_LT_OPR);
-	return tc->eq_opr == op->opno && OidIsValid(tc->lt_opr);
+	lv = (Var *) strip_relabel(l);
+	rv = (Var *) strip_relabel(r);
+	*in = lv->varlevelsup == 0 ? lv : rv;
+	*out = lv->varlevelsup == 0 ? rv : lv;
+	if ((*in)->varlevelsup != 0 || (*in)->varno != 1 || (*in)->varattno <= 0 || (*out)->varlevelsup != 1 || (*out)->varattno <= 0)
+		return false;
+	lt = exprType(l);
+	rt = exprType(r);
+	tc = lookup_type_cache(lv == *in ? lt : rt, TYPECACHE_EQ_OPR | TYPECACHE_LT_OPR | TYPECACHE_BTREE_OPFAMILY);
+	if (!OidIsValid(tc->lt_opr))
+		return false;
+	if (lt == rt)
+		return tc->eq_opr == op->opno;
+	return ((lt == INT4OID && rt == INT8OID) || (lt == INT8OID && rt == INT4OID)) &&
+		get_opfamily_member(tc->btree_opf, lt, rt, BTEqualStrategyNumber) == op->opno;
 }
 
 /* the query of one table as PostgreSQL 17 parses it, in place: no range table entry for its grouping (18 adds one for any GROUP BY), its columns the expressions they group by */
@@ -596,21 +612,28 @@ group_by_ties(Query *g, RangeTblEntry *rte, Index rti, List *eqs, List *rest, bo
 				   *out;
 		SortGroupClause *sgc = group ? makeNode(SortGroupClause) : NULL;
 		const int	resno = list_length(g->targetList) + 1;
+		bool		inner_left;
+		Node	   *inner,
+				   *outer;
 		TargetEntry *key;
+		Expr	   *v;
 
 		sift_agg_key_equality((Node *) eq, &in, &out);
-		out = copyObject(out);
-		out->varlevelsup = 0;
-		key = makeTargetEntry((Expr *) copyObject(in), resno, psprintf("k%d", resno), false);
+		inner_left = strip_relabel(linitial(eq->args)) == (Node *) in;
+		inner = list_nth(eq->args, !inner_left);
+		outer = copyObject((Node *) list_nth(eq->args, inner_left));
+		IncrementVarSublevelsUp(outer, -1, 1);
+		key = makeTargetEntry((Expr *) copyObject(inner), resno, psprintf("k%d", resno), false);
 		g->targetList = lappend(g->targetList, key);
 		if (group)
 		{
-			get_sort_group_operators(in->vartype, true, true, false, &sgc->sortop, &sgc->eqop, NULL, &sgc->hashable);
+			get_sort_group_operators(exprType(inner), true, true, false, &sgc->sortop, &sgc->eqop, NULL, &sgc->hashable);
 			sgc->tleSortGroupRef = key->ressortgroupref = resno;
 			g->groupClause = lappend(g->groupClause, sgc);
 		}
-		on = lappend(on, make_opclause(eq->opno, BOOLOID, false, (Expr *) makeVar(rti, resno, in->vartype, in->vartypmod, in->varcollid, 0), (Expr *) out, InvalidOid,
-									   eq->inputcollid));
+		v = (Expr *) makeVarFromTargetEntry(rti, key);
+		on = lappend(on, make_opclause(eq->opno, BOOLOID, false, inner_left ? v : (Expr *) outer,
+									  inner_left ? (Expr *) outer : v, InvalidOid, eq->inputcollid));
 	}
 	foreach_node(TargetEntry, te, g->targetList)
 		names = lappend(names, makeString(te->resname != NULL ? te->resname : psprintf("c%d", te->resno)));

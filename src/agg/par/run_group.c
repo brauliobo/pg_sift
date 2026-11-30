@@ -10,6 +10,7 @@
 
 #include "agg/par/run_int.h"
 #include "agg/expr/str.h"
+#include "agg/fsum.h"
 #include "core/compat.h"
 #include "core/popcount.h"
 
@@ -33,7 +34,7 @@ static bool
 aggs_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 {
 	for (int j = 0; j < sp->naggs; j++)
-		if (!par_count_sum_of(&sp->agg[j], sp, first, sh))
+		if (!par_count_sum_of(&sp->agg[j], sp, first, sh, true))
 			return false;
 	return true;
 }
@@ -52,10 +53,11 @@ metric_of(const SiftAggSpec *sp, const SiftAggTopKItem *m, ParShape *sh)
 		return false;
 	a = &sp->agg[m->pos - sp->nkeys];
 	for (int j = 0; j < m->pos - sp->nkeys; j++)
-		sum += sp->agg[j].kind == SAGG_SUM || sp->agg[j].kind == SAGG_AVG;
+		if (sp->agg[j].kind == SAGG_SUM || sp->agg[j].kind == SAGG_AVG)
+			sum += sp->agg[j].arg.typid == FLOAT8OID ? 4 : 1 + (sp->agg[j].arg.typid == INT8OID);
 	if (a->kind == SAGG_COUNT_STAR || a->kind == SAGG_COUNT)
 		sh->gs.order = 0;
-	else if (a->kind == SAGG_SUM)
+	else if (a->kind == SAGG_SUM && (a->arg.typid == INT2OID || a->arg.typid == INT4OID))
 		sh->gs.order = 1 + sum;
 	else
 		return false;
@@ -173,6 +175,32 @@ affine_holds(const SiftAggSpec *sp, const uint64 *key, uint32 n)
 	return true;
 }
 
+static bool
+fill_float_sum(const ParLoad *ld, const ParSrc *src, SiftArena *scratch, const uint64 **args, SiftErr *err)
+{
+	const ColView *cv = &ld->cv[src->at];
+	uint64	   *words[4];
+
+	for (int m = 0; m < lengthof(words); m++)
+	{
+		words[m] = scratch_array(scratch, ld->nact, sizeof(uint64), err);
+		if (words[m] == NULL)
+			return false;
+		args[m] = words[m];
+	}
+	PAR_EACH_ROW(ld, r, i)
+	{
+		AggAcc		a = {.n = 1};
+
+		fsum_add(&a, cv->f[r]);
+		words[0][i] = (uint64) a.n;
+		words[1][i] = a.v0;
+		words[2][i] = (uint64) a.v1;
+		words[3][i] = (uint64) a.aux;
+	}
+	return true;
+}
+
 /* The keys and the sums of the rows that pass, into the batch */
 static bool
 group_fill(void *arg, int worker, uint32 lo, uint32 hi, SiftArena *scratch, SiftParGroupBatch *out, SiftErr *err)
@@ -195,13 +223,34 @@ group_fill(void *arg, int worker, uint32 lo, uint32 hi, SiftArena *scratch, Sift
 		return par_serial(err, "a first key out of the range of the keys elided");
 	for (int m = 0; m < sh->nsum; m++)
 	{
-		uint64	   *sum = scratch_array(scratch, ld.nact, sizeof(uint64), err);
+		uint64	   *sum;
 
+		if ((sh->gs.float_sums >> m) & 1)
+		{
+			if (!fill_float_sum(&ld, &sh->sum_src[m], scratch, out->arg + m, err))
+				return false;
+			m += 3;
+			continue;
+		}
+		sum = scratch_array(scratch, ld.nact, sizeof(uint64), err);
 		if (sum == NULL)
 			return false;
 		if (!par_src_ints(&sh->sum_src[m], &ld, 0, sum))
 			return par_serial(err, "an argument with no value");
 		out->arg[m] = sum;
+		if ((sh->wide_sums >> m) & 1)
+		{
+			uint64	   *high = scratch_array(scratch, ld.nact, sizeof(uint64), err);
+
+			if (high == NULL)
+				return false;
+			for (uint32 i = 0; i < ld.nact; i++)
+			{
+				high[i] = (int64) sum[i] >> 32;
+				sum[i] = (uint32) sum[i];
+			}
+			out->arg[++m] = high;
+		}
 	}
 	p->w[worker].rows += ld.nact;
 	out->n = ld.nact;
@@ -236,8 +285,27 @@ group_emit(void *arg, int worker, const SiftParGroupRow *row)
 		acc[j] = (SiftAggAccIn) {.n = (int64) row->count};
 		if (sp->agg[j].kind == SAGG_SUM || sp->agg[j].kind == SAGG_AVG)
 		{
-			acc[j].v0 = row->sum[m++];
-			acc[j].v1 = (int64) acc[j].v0 < 0 ? -1 : 0;
+			if ((p->sh.gs.float_sums >> m) & 1)
+			{
+				acc[j].n = row->sum[m++];
+				acc[j].v0 = row->sum[m++];
+				acc[j].v1 = row->sum[m++];
+				acc[j].aux = row->sum[m++];
+				acc[j].fsum = true;
+			}
+			else if ((p->sh.wide_sums >> m) & 1)
+			{
+				const uint64 low = row->sum[m++];
+				const int64 high = (int64) row->sum[m++] + (int64) (low >> 32);
+
+				acc[j].v0 = ((uint64) high << 32) | (uint32) low;
+				acc[j].v1 = high >> 32;
+			}
+			else
+			{
+				acc[j].v0 = row->sum[m++];
+				acc[j].v1 = (int64) acc[j].v0 < 0 ? -1 : 0;
+			}
 		}
 	}
 	sift_agg_group_fold_rec(p->g, key, str, nulls, acc);

@@ -73,6 +73,9 @@ SELECT same($$SELECT g, count(*), sum(w) FILTER (WHERE q > 500) FROM gx GROUP BY
 SELECT same($$SELECT count(*), sum(w) FROM gx WHERE g IN (1, 2, 3) OR q = 5$$) AS or_predicate;
 SELECT same($$SELECT g, count(*), sum(w + q) FROM gx GROUP BY g$$) AS expression_sum;
 
+SELECT same($$SELECT w, count(*) FROM gx GROUP BY w$$) AS dense_over_65536;
+SELECT same($$SELECT w, count(DISTINCT q) FROM gx GROUP BY w$$) AS distinct_over_65536;
+
 -- units with dead rows or pages that are not all-visible are read by the CPU in the same query
 UPDATE gx SET w = w + 1, a = a - 5 WHERE id % 97 = 0;
 DELETE FROM gx WHERE id % 1013 = 0;

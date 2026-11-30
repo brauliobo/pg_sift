@@ -238,6 +238,18 @@ SELECT same($$SELECT g, count(*), sum(w + q) FROM gx GROUP BY g$$) AS expression
  t
 (1 row)
 
+SELECT same($$SELECT w, count(*) FROM gx GROUP BY w$$) AS dense_over_65536;
+ dense_over_65536 
+------------------
+ t
+(1 row)
+
+SELECT same($$SELECT w, count(DISTINCT q) FROM gx GROUP BY w$$) AS distinct_over_65536;
+ distinct_over_65536 
+---------------------
+ t
+(1 row)
+
 -- units with dead rows or pages that are not all-visible are read by the CPU in the same query
 UPDATE gx SET w = w + 1, a = a - 5 WHERE id % 97 = 0;
 DELETE FROM gx WHERE id % 1013 = 0;

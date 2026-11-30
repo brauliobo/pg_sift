@@ -217,7 +217,7 @@ shape_of(const SiftAggExt *x, int d, uint64 budget, SiftStarShape *sh)
 {
 	const SiftAggXDim *xd = &x->dim[d];
 
-	*sh = (SiftStarShape) {.mode = xd->mode,.nkeys = xd->nkeys,.npay = xd->npay,.budget = budget,.lo_inc = true,.on = x->on[d] != NIL,.sparse = xd->sparse};
+	*sh = (SiftStarShape) {.mode = xd->mode,.nkeys = xd->nkeys,.npay = xd->npay,.budget = budget,.lo_inc = true,.hi_inc = true,.on = x->on[d] != NIL,.sparse = xd->sparse};
 	for (int k = 0; k < xd->nkeys; k++)
 		sh->kcls[k] = sift_star_period(xd->mode) ? SSC_INT : cls_of_type(xd->ktype[k]);
 	for (int c = 0; c < xd->npay; c++)
@@ -240,7 +240,7 @@ read_of(const SiftAggExt *x, int d, uint64 budget, StarRead *rd)
 	rd->range_tc = sift_star_period(xd->mode) ? lookup_type_cache(xd->ktype[0], TYPECACHE_RANGE_INFO) : NULL;
 }
 
-/* The period a range column holds, as the int64 bounds [lo, hi) of its elements (a date or an int4): the row of an empty or NULL range is no period, and its first key is its lower bound (the one key a period dimension has) */
+/* The period a range column holds, as the inclusive int64 bounds of its elements: the row of an empty or NULL range is no period, and its first key is its lower bound (the one key a period dimension has) */
 static void
 take_period(const SiftAggXDim *xd, TypeCacheEntry *tc, Datum v, bool isnull, SiftStarRow *row)
 {
@@ -254,8 +254,17 @@ take_period(const SiftAggXDim *xd, TypeCacheEntry *tc, Datum v, bool isnull, Sif
 	row->key_null[0] = isnull;
 	if (empty)
 		return;
-	row->lo = lower.infinite ? PG_INT64_MIN : int_of(xd->ftype[0], lower.val) + !lower.inclusive;
-	row->hi = upper.infinite ? PG_INT64_MAX : int_of(xd->ftype[0], upper.val) + upper.inclusive;
+	row->lo = lower.infinite ? PG_INT64_MIN : int_of(xd->ftype[0], lower.val);
+	row->hi = upper.infinite ? PG_INT64_MAX : int_of(xd->ftype[0], upper.val);
+	if ((!lower.infinite && !lower.inclusive && row->lo == PG_INT64_MAX) ||
+		(!upper.infinite && !upper.inclusive && row->hi == PG_INT64_MIN))
+	{
+		row->lo_null = row->hi_null = true;
+		return;
+	}
+	row->lo += !lower.infinite && !lower.inclusive;
+	row->hi -= !upper.infinite && !upper.inclusive;
+	row->lo_null = row->hi_null = row->lo > row->hi;
 	row->key_i[0] = row->lo;
 }
 
@@ -465,7 +474,7 @@ chunk_dim(SiftAggStarRun *r, int d)
 
 	if (!sift_star_chunks(mode, r->x->on[d] != NIL))
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("a dimension of a star join does not fit work_mem and no chunks of it answer the join"),
-						errdetail("A range join, or an outer, semi or anti join with a condition on its pairs, is not read in chunks."), errhint("Increase work_mem.")));
+						errdetail("A range semi or anti join, or an outer, semi or anti join with a condition on its pairs, is not read in chunks."), errhint("Increase work_mem.")));
 	r->keyed[d] = joins_keys(mode);
 	r->nchunks[d] = 0;
 	if (mode != SAGG_J_SEMI_EQUI && mode != SAGG_J_ANTI_EQUI)
@@ -609,7 +618,7 @@ str_bytes(const SiftStarShape *sh, double width)
 double
 sift_agg_star_dim_bytes(SiftAggJoinMode mode, Oid ktype, const Oid *ptypes, int npay, double rows, double width, double span, uint64 budget)
 {
-	SiftStarShape sh = {.mode = mode,.nkeys = 1,.npay = npay,.budget = budget,.lo_inc = true};
+	SiftStarShape sh = {.mode = mode,.nkeys = 1,.npay = npay,.budget = budget,.lo_inc = true,.hi_inc = true};
 
 	sh.kcls[0] = cls_of_type(ktype);
 	for (int c = 0; c < npay; c++)
@@ -639,8 +648,10 @@ sift_agg_star_reads(const SiftAggExt *x, int d, double rows, double width, doubl
 		return 1;
 	if (!sift_star_parts_split(&sh))
 	{
-		*passes = x->dim[d].mode == SAGG_J_INNER_EQUI ? ceil(bytes / budget) : 1;
-		return 2 + (x->dim[d].mode == SAGG_J_INNER_EQUI ? *passes : 0);
+		const bool	chunks = sift_star_chunks(sh.mode, sh.on);
+
+		*passes = chunks ? ceil(bytes / budget) : 1;
+		return 2 + (chunks ? *passes : 0);
 	}
 	while (parts < STAR_MAX_PARTS && sift_star_table_est(&sh, rows / parts, strs) > budget / 2)
 		parts *= 2;
@@ -721,6 +732,7 @@ SiftStarOpen
 sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 {
 	bool		preserves = false;
+	int			split = 0;
 
 	if (pass == 0)
 		for (int d = 0; d < r->x->ndims; d++)
@@ -739,7 +751,13 @@ sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 			build_dim(r, d, pass);
 	sift_mem_used(&r->mt);
 	for (int d = 0; d < r->x->ndims; d++)
+	{
+		split += r->nparts[d] > 1 || r->nchunks[d] > 1;
 		preserves |= sift_star_preserves_dim(r->x->dim[d].mode);
+	}
+	if (split > 1)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("more than one star join dimension exceeded its work_mem budget"),
+						errhint("Increase work_mem or run the statement with sift.enable_agg = off.")));
 	for (int d = 0; d < r->x->ndims; d++)
 		if (r->found[d] == NULL && r->dim[d].nrows == 0 && (((r->x->dim[d].mode == SAGG_J_RIGHT_EQUI || sift_star_only_marks(r->x->dim[d].mode)) && !streams_nulls(r, d)) || r->x->dim[d].mode == SAGG_J_RANGE_RIGHT))
 			return SSO_EMPTY;

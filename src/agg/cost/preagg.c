@@ -1,13 +1,17 @@
 #include "postgres.h"
 
+#include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "utils/builtins.h"
 #include "utils/lsyscache.h"
+#include "utils/numeric.h"
+#include "utils/uuid.h"
 
 #include "agg/cost/card.h"
 #include "core/store/ops.h"
 
-/* a qual of rel as the scan binds its cubes: over Vars of varno 1, a parameter of a type passed by value standing for a value of it (the cubes bind a test by its leaf, not by its value) */
+/* a qual of rel as the scan binds its cubes: over Vars of varno 1, a typed placeholder for a parameter (the cubes bind a test by its leaf, not by its value) */
 static Node *
 probe_qual(Node *n, void *relid)
 {
@@ -20,8 +24,24 @@ probe_qual(Node *n, void *relid)
 		v->varno = v->varnosyn = 1;
 		return (Node *) v;
 	}
-	if (IsA(n, Param) && get_typbyval(((Param *) n)->paramtype))
-		return (Node *) makeConst(((Param *) n)->paramtype, ((Param *) n)->paramtypmod, ((Param *) n)->paramcollid, get_typlen(((Param *) n)->paramtype), (Datum) 0, false, true);
+	if (IsA(n, Param))
+	{
+		const Param *p = (const Param *) n;
+		Datum		value = 0;
+		int16		len;
+		bool		byval;
+
+		get_typlenbyval(p->paramtype, &len, &byval);
+		if (p->paramtype == TEXTOID || p->paramtype == VARCHAROID || p->paramtype == BPCHAROID)
+			value = PointerGetDatum(cstring_to_text(""));
+		else if (p->paramtype == UUIDOID)
+			value = PointerGetDatum(palloc0(sizeof(pg_uuid_t)));
+		else if (p->paramtype == NUMERICOID)
+			value = NumericGetDatum(int64_to_numeric(0));
+		else if (!byval)
+			return copyObject(n);
+		return (Node *) makeConst(p->paramtype, p->paramtypmod, p->paramcollid, len, value, false, byval);
+	}
 	return expression_tree_mutator(n, probe_qual, relid);
 }
 

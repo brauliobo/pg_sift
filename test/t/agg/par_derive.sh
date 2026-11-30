@@ -7,7 +7,7 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 ROWS=$(knob SIFT_PAR_DERIVE_ROWS 300000 160000)
-plan 15
+plan 18
 node_init pd 64 "autovacuum = off"
 node_start pd || bail "start failed"
 SET=("SET max_parallel_workers_per_gather = 3" "SET work_mem = '256MB'" "SET sift.gpu = off")
@@ -19,10 +19,11 @@ URLS="CASE i % 23 WHEN 0 THEN '' WHEN 1 THEN 'http://www.example.com/a/b?x=1' WH
 sql pd "SET sift.test_create_format1 = off" \
 	"CREATE TABLE pd AS SELECT i, $URLS AS u, 'r' || (i % 41) AS r,
 		TIMESTAMP '1969-12-31 23:00:00' + ((i * 977) % 400000) * INTERVAL '1 second' - CASE WHEN i % 7 = 0 THEN INTERVAL '400 years' ELSE INTERVAL '0' END AS ts,
-		(i % 3 - 1)::int AS a, (i % 2)::int AS b, (i % 5)::smallint AS c, (i % 4)::smallint AS e, (i % 9973 - 5000)::int AS x, (i % 100)::int AS k FROM generate_series(1, $ROWS) i" \
+		(i % 3 - 1)::int AS a, (i % 2)::int AS b, (i % 5)::smallint AS c, (i % 4)::smallint AS e, (i % 9973 - 5000)::int AS x, (i % 100)::int AS k, CASE WHEN i % 2 = 0 THEN '9223372036854775807'::bigint ELSE '-9223372036854775808'::bigint END AS big,
+		(i % 1009 - 500)::double precision / 2 AS f FROM generate_series(1, $ROWS) i" \
 	"CREATE TABLE pm AS SELECT i, CASE WHEN i % 31 = 0 THEN NULL ELSE u END AS u, r, CASE WHEN i % 4001 = 0 THEN 'infinity'::timestamp ELSE ts END AS ts, a, b, c, e, x, k FROM pd" \
 	"CREATE TABLE pe AS SELECT i, u, r, ts, a, b, c, e, CASE WHEN i % 1000 = 0 THEN -2147483648 + (i % 3) ELSE x END AS x, k FROM pd" \
-	"CREATE INDEX pd_col ON pd USING sift_col (u, r, ts, a, b, c, e, x, k)" "CREATE INDEX pm_col ON pm USING sift_col (u, r, ts, a, b, c, e, x, k)" \
+	"CREATE INDEX pd_col ON pd USING sift_col (u, r, ts, a, b, c, e, x, k, big, f)" "CREATE INDEX pm_col ON pm USING sift_col (u, r, ts, a, b, c, e, x, k)" \
 	"CREATE INDEX pe_col ON pe USING sift_col (u, r, ts, a, b, c, e, x, k)" "VACUUM (FREEZE, ANALYZE) pd" "VACUUM (FREEZE, ANALYZE) pm" "VACUUM (FREEZE, ANALYZE) pe" >/dev/null || bail "load failed"
 
 thr() { sql pd "${SET[@]}" "SET client_min_messages = debug1" "$@" 2>&1; }
@@ -55,4 +56,7 @@ check "the host as a key with the text minimum of its rows, an average length an
 check "the minute of a timestamp as a key with the text minimum and maximum of its rows" same "SELECT extract(minute FROM ts) AS m, min(u), max(r), sum(length(r)), count(*) FROM pd GROUP BY m ORDER BY m"
 check "NULL texts are left to the scan, which answers as the heap does" replayed "SELECT $HOST AS h, avg(length(u)), count(*) FROM pm GROUP BY h ORDER BY h"
 check "an infinite timestamp is left to the scan, which answers as the heap does" replayed "SELECT extract(minute FROM ts) AS m, count(*) FROM pm GROUP BY m ORDER BY m"
+check "bigint sums carry beyond a signed word" same "SELECT k, sum(big), round(avg(big), 4) FROM pd GROUP BY k ORDER BY k"
+check "float sums match the heap" same "SELECT k, sum(f), count(*) FROM pd GROUP BY k ORDER BY k"
+check "float averages match the heap" same "SELECT k, avg(f), count(*) FROM pd GROUP BY k ORDER BY k"
 finish

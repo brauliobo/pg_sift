@@ -12,8 +12,8 @@
 
 #include "agg/unique_key.h"
 
-static bool
-att_not_null(Oid relid, int att)
+bool
+sift_agg_att_not_null(Oid relid, int att)
 {
 	HeapTuple	tup = SearchSysCache2(ATTNUM, ObjectIdGetDatum(relid), Int16GetDatum(att));
 	bool		notnull = HeapTupleIsValid(tup) && ((Form_pg_attribute) GETSTRUCT(tup))->attnotnull;
@@ -50,7 +50,7 @@ sift_agg_unique_key(Oid relid, int nkey, int nord, const int *atts, List **cols)
 
 				while (k < nkey + nord && atts[k] != ix->indkey.values[n])
 					k++;
-				if (k == nkey + nord || (k >= nkey && !ix->indnullsnotdistinct && !att_not_null(relid, atts[k])))
+				if (k == nkey + nord || (k >= nkey && !ix->indnullsnotdistinct && !sift_agg_att_not_null(relid, atts[k])))
 					break;
 			}
 			found = n == ix->indnkeyatts;

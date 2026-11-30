@@ -14,8 +14,10 @@
 
 /* Whether a ranks before b */
 typedef bool (*SiftTopKBetter) (const void *a, const void *b, const void *ctx);
+struct SiftParTopK;
+
 /* The candidate into the slot dst, once it is among the K best: the bytes that it points to (a text key) are copied into str. false when str has no room */
-typedef bool (*SiftTopKStore) (void *dst, const void *cand, SiftArena *str, const void *ctx);
+typedef bool (*SiftTopKStore) (void *dst, const void *cand, struct SiftParTopK *tk);
 
 typedef struct SiftParTopK
 {

@@ -17,6 +17,7 @@
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
 
+#include "agg/jsonpath.h"
 #include "agg/plan/int.h"
 #include "col/am/preds.h"
 #include "core/compat.h"
@@ -45,7 +46,7 @@ default_passes(PlannerInfo *root, OpExpr *op, Node *dflt, Node *other, bool dflt
 	Node	   *v;
 
 	test->args = dflt_left ? list_make2(dflt, other) : list_make2(other, dflt);
-	v = estimate_expression_value(root, (Node *) test);
+	v = eval_const_expressions(root, (Node *) test);
 	return !IsA(v, Const) || (!((Const *) v)->constisnull && DatumGetBool(((Const *) v)->constvalue));
 }
 
@@ -66,7 +67,7 @@ coalesce_column(PlannerInfo *root, OpExpr *op, int side)
 	const CoalesceExpr *ce = list_nth(op->args, side);
 	Node	   *other = list_nth(op->args, 1 - side);
 
-	if (list_length(ce->args) != 2 || !IsA(linitial(ce->args), Var) || !IsA(lsecond(ce->args), Const) || !IsA(other, Const) ||
+	if (list_length(ce->args) != 2 || !IsA(strip_relabel(linitial(ce->args)), Var) || !IsA(lsecond(ce->args), Const) || (!IsA(other, Const) && !IsA(other, Param)) ||
 		default_passes(root, op, lsecond(ce->args), other, side == 0))
 		return NULL;
 	return with_operand(op, side, linitial(ce->args));
@@ -78,7 +79,7 @@ nullif_column(OpExpr *op, int side)
 {
 	const NullIfExpr *ni = list_nth(op->args, side);
 
-	return IsA(linitial(ni->args), Var) && op_strict(op->opno) ? with_operand(op, side, linitial(ni->args)) : NULL;
+	return IsA(strip_relabel(linitial(ni->args)), Var) && op_strict(op->opno) ? with_operand(op, side, linitial(ni->args)) : NULL;
 }
 
 /* a LIKE pattern: '%r%' of its longest literal run r, its wildcards escaped, which every match holds */
@@ -129,13 +130,34 @@ op_implied(PlannerInfo *root, OpExpr *op)
 
 /* NOT (a IS DISTINCT FROM c) with c not NULL: a = c */
 static Expr *
-not_distinct_equal(const BoolExpr *b)
+not_distinct_equal(PlannerInfo *root, const BoolExpr *b)
 {
 	const DistinctExpr *d = linitial(b->args);
+	Node	   *l,
+			   *r;
+	bool		flip;
 
-	if (b->boolop != NOT_EXPR || !IsA(d, DistinctExpr) || !IsA(lsecond(d->args), Const) || ((const Const *) lsecond(d->args))->constisnull)
+	if (b->boolop != NOT_EXPR || !IsA(d, DistinctExpr))
 		return NULL;
-	return make_opclause(d->opno, BOOLOID, false, copyObject((Expr *) linitial(d->args)), copyObject((Expr *) lsecond(d->args)), InvalidOid, d->inputcollid);
+	l = linitial(d->args);
+	r = lsecond(d->args);
+	flip = IsA(strip_relabel(r), Var);
+	if (flip && !OidIsValid(get_commutator(d->opno)))
+		return NULL;
+	if (flip)
+	{
+		Node	   *tmp = l;
+
+		l = r;
+		r = tmp;
+	}
+	if (!IsA(strip_relabel(l), Var))
+		return NULL;
+	if (IsA(r, Param))
+		r = eval_const_expressions(root, r);
+	if (!IsA(r, Const) || ((const Const *) r)->constisnull)
+		return NULL;
+	return make_opclause(flip ? get_commutator(d->opno) : d->opno, BOOLOID, false, copyObject((Expr *) l), copyObject((Expr *) r), InvalidOid, d->inputcollid);
 }
 
 static Expr *
@@ -148,7 +170,7 @@ implied_of(PlannerInfo *root, Expr *clause)
 		case T_OpExpr:
 			return op_implied(root, (OpExpr *) clause);
 		case T_BoolExpr:
-			return not_distinct_equal((const BoolExpr *) clause);
+			return not_distinct_equal(root, (const BoolExpr *) clause);
 		default:
 			return NULL;
 	}
@@ -161,7 +183,7 @@ sift_agg_distinct_tests(const DistinctExpr *d)
 	Expr	   *a = copyObject((Expr *) list_nth(d->args, flip));
 	const Const *c = list_nth(d->args, !flip);
 	NullTest   *nt = makeNode(NullTest);
-	const Oid	ne = get_negator(d->opno);
+	const Oid	ne = get_negator(flip ? get_commutator(d->opno) : d->opno);
 	Expr	   *q;
 
 	if (!IsA(c, Const) || IsA(a, Const) || (!c->constisnull && !OidIsValid(ne)))

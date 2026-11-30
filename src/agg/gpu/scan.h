@@ -38,6 +38,8 @@ typedef struct SiftAggAccIn
 	int64		v1;				/* the high half of an integer sum */
 	const uint8 *str;			/* the minimum or maximum of a text column: its bytes, which the group copies (NULL: none) */
 	uint32		len;
+	bool		fsum;			/* native float sum state, including aux */
+	int64		aux;
 } SiftAggAccIn;
 
 /* The value of a text key of a group of the device: the bytes, which no int64 holds */

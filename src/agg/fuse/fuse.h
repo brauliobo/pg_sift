@@ -3,8 +3,9 @@
  * pass of the scan. The first arm of a group that is asked for a tuple leads: it finds the other arms that have not started and can read with it (a cohort), runs the one scan, and every
  * batch the scan accepts goes to every arm, each folding it into its own groups; the others find their groups ready when they are asked.
  *
- * Which arms fuse is decided here, on plain descriptions (SiftAggFuseArm): an arm that is in a parallel worker, depends on a parameter another node sets, or reads a pre-aggregate runs alone;
- * arms with the same scan keys share them as they are, and arms with other keys fuse only when the may_union of the arm says they can (a quals the arms have in common and the others a gate evaluates), the values of their lead keys unite into at most SIFT_F2_MAX_RANGES
+ * Which arms fuse is decided here, on plain descriptions (SiftAggFuseArm): a parallel-aware arm runs alone, as does one that depends on a parameter another node sets
+ * or reads a pre-aggregate;
+ * arms with the same scan keys share them as they are, and arms with other keys fuse only when the may_union of the arm says they can (a quals the arms have in common and the others a gate evaluates), the values of their lead keys unite into at most SIFT_FUSE_MAX_SPANS
  * ranges (each is probed apart, so the pass reads no granule that no arm asked for), and the windows of their time columns do not leave more than a quarter between them. Each such arm
  * takes of the rows of the pass those that its own quals not common to all arms allow (agg/fuse/keys.h).
  * The arms of a statement are kept in a registry of the executor state of the statement, which goes with the memory of the query.
@@ -23,7 +24,7 @@
 struct SiftAggSpec;
 struct SiftAggQualSet;
 
-#define SIFT_AGG_FUSE_MAX_ARMS	16
+#define SIFT_AGG_FUSE_MAX_ARMS	32
 
 struct SiftAggFuseCohort;
 
@@ -35,12 +36,12 @@ typedef struct SiftAggFuseArm
 	uint64		scan_sig;		/* of the scan keys: equal signatures are equal keys */
 	bool		ordered;		/* the arm reads its rows in the order of the index */
 	bool		unnest;			/* the arm unnests an array of the rows: it shares a pass only with arms that unnest too (SiftJsonbOps.unnest_arms) */
-	bool		parallel;		/* a parallel-aware node or a worker */
+	bool		parallel;		/* a parallel-aware node */
 	bool		param_exec;		/* depends on a parameter another node sets: it scans again for each value */
 	bool		cube_served;	/* reads a pre-aggregate, which is cheaper than any shared pass */
 	bool		started;
 	bool		detached;
-	SiftF2KeySet key_set;
+	SiftScanSpans key_set;
 	SiftF2TimeWin time_win;
 	int			lead_att;		/* the lead key column as the index numbers it, 0 when the arm has none to unite */
 	List	   *quals;			/* the quals of the scan of the arm */
@@ -55,7 +56,7 @@ typedef struct SiftAggFuseCohort
 	int			narms;
 	SiftAggFuseArm *arms[SIFT_AGG_FUSE_MAX_ARMS];	/* the leader first */
 	bool		same_keys;		/* every arm has the scan keys of the leader */
-	SiftF2KeySet union_keys;
+	SiftScanSpans union_keys;
 	SiftF2TimeWin union_time;
 	uint64		granules_scanned;
 	uint64		granules_pruned;
@@ -69,10 +70,9 @@ typedef struct SiftAggFuseReg
 } SiftAggFuseReg;
 
 /*
- * The union of the ranges of two key sets, each in ascending order of the leading integer, as at most SIFT_F2_MAX_RANGES disjoint ranges in that order, each range a half-open [ilo, ihi) of an arm; false when
- * they unite into more, or a range holds only NULLs (it cannot be merged with the others by its integers).
+ * The union of two sorted lists of bounded [ilo, ihi) lead-key ranges. An empty list means unrestricted. Returns false if the union exceeds the inline capacity.
  */
-extern bool sift_agg_fuse_union_keys(const SiftF2KeySet *a, const SiftF2KeySet *b, SiftF2KeySet *out);
+extern bool sift_agg_fuse_union_keys(const SiftScanSpans *a, const SiftScanSpans *b, SiftScanSpans *out);
 
 /* The window of both: the time columns every arm narrows, from the least lower bound to the greatest upper one; false when the gap that leaves between the arms is more than a quarter of what they ask for */
 extern bool sift_agg_fuse_union_time(const SiftF2TimeWin *a, const SiftF2TimeWin *b, SiftF2TimeWin *out);

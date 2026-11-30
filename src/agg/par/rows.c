@@ -3,8 +3,6 @@
  */
 #include "postgres.h"
 
-#include "port/pg_bitutils.h"
-
 #include "agg/par/rows.h"
 
 #define STR_BYTES_MAX	(64 << 10)
@@ -12,8 +10,9 @@
 typedef struct RowEnt
 {
 	SiftParRowsRow row;
-	uint8	   *buf[SIFT_PAR_ROWS_MAX_KEYS];	/* the bytes of its text keys, scap of them */
-	uint32		scap[SIFT_PAR_ROWS_MAX_KEYS];
+	uint8	   *buf;
+	size_t		cap;
+	size_t		len;
 } RowEnt;
 
 struct SiftParRows
@@ -59,35 +58,98 @@ row_better(const void *va, const void *vb, const void *ctx)
 	return a->tid < b->tid;
 }
 
-/* The row into entry dst, whose bytes of the text keys are copied here, once the row is among the K best */
-static bool
-row_store(void *dst, const void *cand, SiftArena *str, const void *ctx)
+static int
+row_offset_cmp(const void *a, const void *b)
 {
-	const SiftParRowsSpec *sp = ctx;
-	const SiftParRowsRow *r = &((const RowEnt *) cand)->row;
-	RowEnt	   *e = dst;
-	uint8	   *buf[SIFT_PAR_ROWS_MAX_KEYS];
+	const RowEnt *x = *(RowEnt *const *) a,
+			   *y = *(RowEnt *const *) b;
 
-	memcpy(buf, e->buf, sizeof(buf));
+	return (x->buf > y->buf) - (x->buf < y->buf);
+}
+
+static void
+rebase_text(const SiftParRowsSpec *sp, RowEnt *e, uint8 *buf)
+{
+	e->buf = buf;
 	for (int j = 0; j < sp->nkeys; j++)
-	{
-		if (!sp->str[j] || r->isnull[j] || r->str[j].len <= e->scap[j])
-			continue;
-		e->scap[j] = Max(64, pg_nextpower2_32(r->str[j].len));
-		if ((e->buf[j] = sift_arena_alloc(str, e->scap[j], 8)) == NULL)
+		if (sp->str[j] && !e->row.isnull[j])
 		{
-			memcpy(e->buf, buf, sizeof(buf));
-			return false;
+			const uint32 len = e->row.str[j].len;
+
+			e->row.str[j].p = len > 0 ? buf : (const uint8 *) "";
+			if (len > 0)
+				buf += len;
+		}
+}
+
+/* Move the live text in allocation order so each destination is at or below its source. */
+static uint8 *
+compact_text(SiftParTopK *tk, const RowEnt *dst, size_t need)
+{
+	const SiftParRowsSpec *sp = tk->ctx;
+	RowEnt	   *live[SIFT_PAR_ROWS_K_MAX];
+	int			n = 0;
+	size_t		bytes = need;
+
+	for (uint32 i = 0; i < tk->n; i++)
+	{
+		RowEnt	   *e = (RowEnt *) (tk->slot + i * tk->elem_size);
+
+		if (e != dst && e->len > 0)
+		{
+			live[n++] = e;
+			bytes += e->len;
 		}
 	}
-	e->row = *r;
+	if (bytes > tk->str.cap)
+		return NULL;
+	qsort(live, n, sizeof(*live), row_offset_cmp);
+	sift_arena_reset(&tk->str);
+	for (int i = 0; i < n; i++)
+	{
+		RowEnt	   *e = live[i];
+		uint8	   *buf = sift_arena_alloc(&tk->str, e->len, 1);
+
+		memmove(buf, e->buf, e->len);
+		rebase_text(sp, e, buf);
+		e->cap = e->len;
+	}
+	for (uint32 i = 0; i < tk->n; i++)
+	{
+		RowEnt	   *e = (RowEnt *) (tk->slot + i * tk->elem_size);
+
+		if (e != dst && e->len == 0)
+			e->buf = NULL, e->cap = 0;
+	}
+	return sift_arena_alloc(&tk->str, need, 1);
+}
+
+static bool
+row_store(void *dst, const void *cand, SiftParTopK *tk)
+{
+	const SiftParRowsSpec *sp = tk->ctx;
+	const SiftParRowsRow *r = &((const RowEnt *) cand)->row;
+	RowEnt	   *e = dst;
+	size_t		len = 0;
+	uint8	   *buf;
+
 	for (int j = 0; j < sp->nkeys; j++)
 		if (sp->str[j] && !r->isnull[j])
-		{
-			if (r->str[j].len > 0)
-				memcpy(e->buf[j], r->str[j].p, r->str[j].len);
-			e->row.str[j].p = e->buf[j];
-		}
+			len += r->str[j].len;
+	if (len > e->cap)
+	{
+		buf = sift_arena_alloc(&tk->str, len, 1);
+		if (buf == NULL && (buf = compact_text(tk, e, len)) == NULL)
+			return false;
+		e->buf = buf;
+		e->cap = len;
+	}
+	e->row = *r;
+	e->len = len;
+	rebase_text(sp, e, e->buf);
+	for (int j = 0; j < sp->nkeys; j++)
+		if (sp->str[j] && !r->isnull[j] && r->str[j].len > 0)
+			memcpy((void *) e->row.str[j].p, r->str[j].p, r->str[j].len);
 	return true;
 }
 

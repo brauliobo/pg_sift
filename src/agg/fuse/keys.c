@@ -4,6 +4,7 @@
 #include "postgres.h"
 
 #include "access/genam.h"
+#include "access/stratnum.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_type_d.h"
 #include "common/hashfn.h"
@@ -11,7 +12,6 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
-#include "parser/parse_oper.h"
 #include "utils/array.h"
 #include "utils/lsyscache.h"
 
@@ -24,6 +24,7 @@
 #include "agg/safety.h"
 #include "col/am.h"
 #include "core/errctx.h"
+#include "col/am/preds.h"
 
 static bool
 int_of(const Node *e, int64 *v)
@@ -40,6 +41,8 @@ int_of(const Node *e, int64 *v)
 		case DATEOID:
 			return (*v = DatumGetInt32(k->constvalue), true);
 		case INT8OID:
+		case TIMESTAMPOID:
+		case TIMESTAMPTZOID:
 			return (*v = DatumGetInt64(k->constvalue), true);
 		default:
 			return false;
@@ -47,56 +50,106 @@ int_of(const Node *e, int64 *v)
 }
 
 static bool
-is_equality(Oid opno)
+lead_var(const Node *n, int att)
 {
-	const char *name = get_opname(opno);
+	const Var  *v = (const Var *) n;
 
-	return name != NULL && strcmp(name, "=") == 0;
+	return IsA(v, Var) && v->varno == INDEX_VAR && v->varattno == att;
 }
 
 static bool
-add_value(SiftF2KeySet *ks, int64 v)
+add_value(SiftScanSpans *ks, int64 v)
 {
-	if (ks->n == SIFT_F2_MAX_RANGES || v == PG_INT64_MAX)
+	if (ks->n == SIFT_FUSE_MAX_SPANS || v == PG_INT64_MAX)
 		return false;
-	ks->range[ks->n++] = (SiftF2KeyRange) {.has_lo = true,.has_hi = true,.ilo = v,.ihi = v + 1};
+	ks->span[ks->n++] = (SiftScanSpan) {.lo = v,.hi = v + 1};
 	return true;
 }
 
-/* the values the one qual allows on the lead key: an equality with a constant or a list of them; false for any other qual, which the key set leaves open */
 static bool
-values_of(const Node *q, SiftF2KeySet *ks)
+array_values(const ScalarArrayOpExpr *q, int att, Oid family, SiftScanSpans *ks)
+{
+	const Const *arr = lsecond(q->args);
+	ArrayType  *a;
+	int16		len;
+	bool		byval;
+	char		align;
+	Datum	   *el;
+	bool	   *nulls;
+	int			n;
+
+	if (!q->useOr || !lead_var(linitial(q->args), att) || get_op_opfamily_strategy(q->opno, family) != BTEqualStrategyNumber ||
+		!IsA(arr, Const) || arr->constisnull || !OidIsValid(get_element_type(arr->consttype)))
+		return false;
+	a = DatumGetArrayTypeP(arr->constvalue);
+	if (exprType(linitial(q->args)) != ARR_ELEMTYPE(a) && !sift_int_pair(exprType(linitial(q->args)), ARR_ELEMTYPE(a)))
+		return false;
+	get_typlenbyvalalign(ARR_ELEMTYPE(a), &len, &byval, &align);
+	deconstruct_array(a, ARR_ELEMTYPE(a), len, byval, align, &el, &nulls, &n);
+	for (int i = 0; i < n; i++)
+	{
+		const Const k = {.xpr.type = T_Const,.consttype = ARR_ELEMTYPE(a),.constvalue = el[i],.constisnull = nulls[i]};
+		int64		v;
+
+		if (!nulls[i] && (!int_of((const Node *) &k, &v) || !add_value(ks, v)))
+			return false;
+	}
+	return true;
+}
+
+static bool
+narrow(const OpExpr *q, int att, Oid family, int64 *lo, int64 *hi)
 {
 	int64		v;
+	int			strategy;
 
-	if (IsA(q, OpExpr) && is_equality(((const OpExpr *) q)->opno) && list_length(((const OpExpr *) q)->args) == 2)
-		return int_of(lsecond(((const OpExpr *) q)->args), &v) && add_value(ks, v);
-	if (IsA(q, ScalarArrayOpExpr) && ((const ScalarArrayOpExpr *) q)->useOr && is_equality(((const ScalarArrayOpExpr *) q)->opno))
-	{
-		const Const *arr = lsecond(((const ScalarArrayOpExpr *) q)->args);
-		ArrayType  *a;
-		int16		len;
-		bool		byval;
-		char		align;
-		Datum	   *el;
-		bool	   *nulls;
-		int			n;
+	if (list_length(q->args) != 2 || !lead_var(linitial(q->args), att) || !int_of(lsecond(q->args), &v) ||
+		(exprType(linitial(q->args)) != exprType(lsecond(q->args)) && !sift_int_pair(exprType(linitial(q->args)), exprType(lsecond(q->args)))))
+		return false;
+	strategy = get_op_opfamily_strategy(q->opno, family);
+	if (strategy < BTLessStrategyNumber || strategy > BTGreaterStrategyNumber || (v == PG_INT64_MAX &&
+		(strategy == BTEqualStrategyNumber || strategy == BTLessEqualStrategyNumber || strategy == BTGreaterStrategyNumber)))
+		return false;
+	if (strategy >= BTEqualStrategyNumber)
+		*lo = Max(*lo, v + (strategy == BTGreaterStrategyNumber));
+	if (strategy <= BTEqualStrategyNumber)
+		*hi = Min(*hi, v + (strategy != BTLessStrategyNumber));
+	return true;
+}
 
-		if (!IsA(arr, Const) || arr->constisnull || !OidIsValid(get_element_type(arr->consttype)))
-			return false;
-		a = DatumGetArrayTypeP(arr->constvalue);
-		get_typlenbyvalalign(ARR_ELEMTYPE(a), &len, &byval, &align);
-		deconstruct_array(a, ARR_ELEMTYPE(a), len, byval, align, &el, &nulls, &n);
-		for (int i = 0; i < n; i++)
+static bool
+bounded_keys(const List *quals, int att, Oid family, SiftScanSpans *ks)
+{
+	int64		lo = PG_INT64_MIN,
+				hi = PG_INT64_MAX;
+	bool		array = false;
+
+	foreach_ptr(Node, q, quals)
+		if (IsA(q, OpExpr))
 		{
-			const Const k = {.xpr.type = T_Const,.consttype = ARR_ELEMTYPE(a),.constvalue = el[i],.constisnull = nulls[i]};
-
-			if (!int_of((const Node *) &k, &v) || !add_value(ks, v))
+			if (!narrow((const OpExpr *) q, att, family, &lo, &hi))
 				return false;
 		}
-		return true;
+		else if (!array && IsA(q, ScalarArrayOpExpr))
+		{
+			if (!array_values((const ScalarArrayOpExpr *) q, att, family, ks))
+				return false;
+			array = true;
+		}
+		else
+			return false;
+	if (array)
+	{
+		int			n = 0;
+
+		for (int i = 0; i < ks->n; i++)
+			if (ks->span[i].lo >= lo && ks->span[i].lo < hi)
+				ks->span[n++] = ks->span[i];
+		ks->n = n;
 	}
-	return false;
+	else if (lo > PG_INT64_MIN && hi < PG_INT64_MAX && lo < hi)
+		ks->span[ks->n++] = (SiftScanSpan) {.lo = lo,.hi = hi};
+	return true;
 }
 
 static int
@@ -196,8 +249,8 @@ may_union(const SiftAggFuseArm *a, const SiftAggFuseArm *b)
 static int
 key_range_cmp(const void *x, const void *y)
 {
-	const int64 a = ((const SiftF2KeyRange *) x)->ilo,
-				b = ((const SiftF2KeyRange *) y)->ilo;
+	const int64 a = ((const SiftScanSpan *) x)->lo,
+				b = ((const SiftScanSpan *) y)->lo;
 
 	return a < b ? -1 : a > b;
 }
@@ -226,10 +279,10 @@ sift_agg_fuse_describe(SiftAggFuseArm *arm, Relation index, const SiftAggSpec *s
 		if (arm->lead_att > 0 && bms_is_member(arm->lead_att - FirstLowInvalidHeapAttributeNumber, atts))
 			lead = lappend(lead, q);
 	}
-	arm->key_set = (SiftF2KeySet) {0};
-	if (list_length(lead) != 1 || !values_of(linitial(lead), &arm->key_set))
-		arm->key_set = (SiftF2KeySet) {0};
-	qsort(arm->key_set.range, arm->key_set.n, sizeof(SiftF2KeyRange), key_range_cmp);
+	arm->key_set = (SiftScanSpans) {0};
+	if (lead != NIL && !bounded_keys(lead, arm->lead_att, index->rd_opfamily[arm->lead_att - 1], &arm->key_set))
+		arm->key_set = (SiftScanSpans) {0};
+	qsort(arm->key_set.span, arm->key_set.n, sizeof(SiftScanSpan), key_range_cmp);
 }
 
 /* the quals every arm of the cohort has: the pass applies them, and no gate does */
@@ -255,10 +308,10 @@ List *
 sift_agg_fuse_union_quals(const SiftAggFuseCohort *c, Relation index, List **common)
 {
 	const SiftAggFuseArm *lead = c->arms[0];
-	const SiftF2KeySet *u = &c->union_keys;
+	const SiftScanSpans *u = &c->union_keys;
 	List	   *quals = common_quals(c);
-	const Oid	typid = TupleDescAttr(RelationGetDescr(index), lead->lead_att - 1)->atttypid;
-	Datum		el[SIFT_F2_MAX_RANGES];
+	Oid			typid;
+	Datum		el[SIFT_FUSE_MAX_SPANS];
 	ArrayType  *arr;
 	ScalarArrayOpExpr *sa;
 	int16		len;
@@ -269,15 +322,16 @@ sift_agg_fuse_union_quals(const SiftAggFuseCohort *c, Relation index, List **com
 	*common = quals;
 	if (u->n == 0)
 		return quals;
+	typid = TupleDescAttr(RelationGetDescr(index), lead->lead_att - 1)->atttypid;
 	for (int i = 0; i < u->n; i++)
 	{
-		if (u->range[i].ihi != u->range[i].ilo + 1)
+		if (u->span[i].hi - 1 != u->span[i].lo)
 			return quals;
-		el[i] = typid == INT8OID ? Int64GetDatum(u->range[i].ilo) : typid == INT2OID ? Int16GetDatum((int16) u->range[i].ilo) : Int32GetDatum((int32) u->range[i].ilo);
+		el[i] = (typid == INT8OID || typid == TIMESTAMPOID || typid == TIMESTAMPTZOID) ? Int64GetDatum(u->span[i].lo) : typid == INT2OID ? Int16GetDatum((int16) u->span[i].lo) : Int32GetDatum((int32) u->span[i].lo);
 	}
 	get_typlenbyvalalign(typid, &len, &byval, &align);
 	arr = construct_array(el, u->n, typid, len, byval, align);
-	opno = OpernameGetOprid(list_make1(makeString("=")), typid, typid);
+	opno = get_opfamily_member(index->rd_opfamily[lead->lead_att - 1], typid, typid, BTEqualStrategyNumber);
 	sa = makeNode(ScalarArrayOpExpr);
 	sa->opno = opno;
 	sa->opfuncid = get_opcode(opno);

@@ -28,7 +28,9 @@ acc_of_in(const SiftAggCall *a, const SiftAggAccIn *in)
 	AggAcc		acc = {.n = in->n,.v0 = in->v0,.v1 = in->v1};
 	double		sum;
 
-	if (group_acc_op(a) != AGGA_SUM_F64)
+	if (in->fsum)
+		acc.aux = in->aux;
+	if (in->fsum || group_acc_op(a) != AGGA_SUM_F64)
 		return acc;
 	memcpy(&sum, &in->v0, sizeof(sum));
 	return fsum_of_double(sum, in->n);

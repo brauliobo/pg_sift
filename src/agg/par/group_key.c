@@ -4,6 +4,7 @@
 #include "postgres.h"
 
 #include "agg/par/group_key.h"
+#include "agg/fsum.h"
 
 #define ROWS_HALF_SLOT_MAX	(UINT64CONST(1) << 31)
 
@@ -109,7 +110,29 @@ pgk_add(SiftCompact *c, const SiftParGroupSpec *sp, const SiftParGroupRow *r, co
 
 	if (s == NULL)
 		return false;
-	cmp_fold(c, s, r->count, r->sum);
+	if (sp->float_sums == 0)
+		cmp_fold(c, s, r->count, r->sum);
+	else
+	{
+		s[c->cw] += r->count << c->cshift;
+		for (int m = 0; m < sp->nsum;)
+			if ((sp->float_sums >> m) & 1)
+			{
+				AggAcc		dst,
+							src;
+
+				memcpy(&dst, s + c->sum0 + m, sizeof(dst));
+				memcpy(&src, r->sum + m, sizeof(src));
+				fsum_combine(&dst, &src);
+				memcpy(s + c->sum0 + m, &dst, sizeof(dst));
+				m += 4;
+			}
+			else
+			{
+				s[c->sum0 + m] += r->sum[m];
+				m++;
+			}
+	}
 	return true;
 }
 

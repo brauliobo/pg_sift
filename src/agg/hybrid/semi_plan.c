@@ -6,13 +6,13 @@
  * PostgreSQL turns the EXISTS into a semi join, whose other side the scan of c never sees: every hit is fetched from the heap to be thrown away at the join. A copy of the query is
  * planned as well, in which the EXISTS stays (as a qual of the rows of c, tested by PostgreSQL's own sub-plan) and a hint is added next to it:
  *
- *   AND (c.id = ANY (ARRAY (SELECT tl.item_id FROM tenant_links tl WHERE tl.tenant_id = $2 AND tl.deleted_at IS NULL LIMIT 4097))) IS NOT UNKNOWN
+ *   AND (c.id = ANY (ARRAY (SELECT tl.item_id FROM tenant_links tl WHERE tl.tenant_id = $2 AND tl.deleted_at IS NULL LIMIT cap + 1))) IS NOT UNKNOWN
  *
- * The hint is true of every row whatever the array holds (a NULL key is no row of the EXISTS either), so it can never take a row from the answer. The hybrid scan reads it as a key set
+ * The array has no NULLs. The hint cannot reject a row that passes EXISTS. The hybrid scan reads it as a key set
  * of the store, an IN list its key marks and zones skip by, when the set holds at most SIFT_HYB_ACL_PUSH_MAX keys and the query is one the set helps; the array is an init plan,
  * run only when the scan asks for its value, and bounded by its LIMIT.
  *
- * The plan of the copy is used only when it holds a hybrid scan and costs no more than the plan of the query as it is, which keeps its semi join. Only a query with a text match is
+ * For a custom plan the hybrid alternative competes with the standard semi join. A generic plan can accept a selected hybrid scan directly. Only a query with a text match is
  * copied, only for an EXISTS at the top of its WHERE whose sub-select reads one plain relation (no policy of it: the array would run before one), joins it to a key column of a
  * sift_col index of c by one equality, and has no other reference to the outer query.
  */
@@ -26,18 +26,19 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/planner.h"
+#include "miscadmin.h"
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 
 #include "agg/hybrid/int.h"
+#include "agg/unique_key.h"
 #include "bm25/planner/planner.h"
 #include "bm25/planner/int.h"
 #include "col/am.h"
 #include "core/store/ops.h"
 #include "core/catalog.h"
 #include "core/sift.h"
-#include "core/store/ops.h"
 
 static planner_hook_type prev_planner_hook;
 
@@ -136,7 +137,7 @@ col_key_indexed(Oid relid, AttrNumber attno)
 
 /* The key set of the sub-select, outer = ANY (ARRAY (... LIMIT n)), or NULL when the EXISTS is not of the shape */
 static Node *
-exists_key_set(Query *parse, SubLink *sl)
+exists_key_set(Query *parse, SubLink *sl, int nquals)
 {
 	Query	   *sub = (Query *) sl->subselect;
 	RangeTblEntry *rte,
@@ -148,13 +149,21 @@ exists_key_set(Query *parse, SubLink *sl)
 	int			outer_refs = 0;
 	SubLink    *arr;
 	ScalarArrayOpExpr *saop;
+	int			width,
+				cap;
 
 	if (sl->subLinkType != EXISTS_SUBLINK || !IsA(sub, Query) || !simple_exists(sub))
 		return NULL;
 	rte = linitial_node(RangeTblEntry, sub->rtable);
 	if (rte->rtekind != RTE_RELATION || rte->relkind != RELKIND_RELATION || (rte->inh && has_subclass(rte->relid)) || rte->securityQuals != NIL || rte->tablesample)
 		return NULL;
-	if ((join = join_clause(and_list(sub->jointree->quals), &inner, &outer)) == NULL)
+	if ((join = join_clause(and_list(sub->jointree->quals), &inner, &outer)) == NULL || !op_strict(join->opno))
+		return NULL;
+	width = get_typlen(inner->vartype);
+	if (width < 1)
+		return NULL;
+	cap = Min(SIFT_HYB_ACL_PUSH_MAX, (uint64) work_mem * 1024 / (4 * (uint64) nquals * (64 + width)));
+	if (cap < 1)
 		return NULL;
 	foreach_ptr(Node, q, and_list(sub->jointree->quals))
 		if (q != (Node *) join)
@@ -167,8 +176,18 @@ exists_key_set(Query *parse, SubLink *sl)
 		return NULL;
 	sub = copyObject(sub);
 	sub->targetList = list_make1(makeTargetEntry((Expr *) copyObject(inner), 1, NULL, false));
-	sub->jointree->quals = rest == NIL ? NULL : (Node *) make_ands_explicit(copyObject(rest));
-	sub->limitCount = (Node *) makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(SIFT_HYB_ACL_PUSH_MAX + 1), false, FLOAT8PASSBYVAL);
+	rest = copyObject(rest);
+	if (!sift_agg_att_not_null(rte->relid, inner->varattno))
+	{
+		NullTest   *nonnull = makeNode(NullTest);
+
+		nonnull->arg = (Expr *) copyObject(inner);
+		nonnull->nulltesttype = IS_NOT_NULL;
+		nonnull->location = -1;
+		rest = lappend(rest, nonnull);
+	}
+	sub->jointree->quals = (Node *) make_ands_explicit(rest);
+	sub->limitCount = (Node *) makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(cap + 1), false, FLOAT8PASSBYVAL);
 	arr = makeNode(SubLink);
 	arr->subLinkType = ARRAY_SUBLINK;
 	arr->subselect = (Node *) sub;
@@ -230,7 +249,7 @@ exists_as_arrays(Query *parse)
 	alt = copyObject(parse);
 	foreach_ptr(Node, q, and_list(alt->jointree->quals))
 	{
-		Node	   *set = IsA(q, SubLink) ? exists_key_set(alt, (SubLink *) q) : NULL;
+		Node	   *set = IsA(q, SubLink) ? exists_key_set(alt, (SubLink *) q, list_length(quals)) : NULL;
 
 		changed |= set != NULL;
 		if (set == NULL)
@@ -259,19 +278,32 @@ is_hybrid_node(Plan *plan)
 	return is_hybrid_node(plan->lefttree) || is_hybrid_node(plan->righttree);
 }
 
-/* The standard plan, unless the plan of the query with its EXISTS as key sets is one of a hybrid scan that costs no more */
+static bool
+has_extern_param(Node *node, void *context)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, Param))
+		return ((Param *) node)->paramkind == PARAM_EXTERN;
+	return IsA(node, Query) ? query_tree_walker((Query *) node, has_extern_param, context, 0) : expression_tree_walker(node, has_extern_param, context);
+}
+
 static PlannedStmt *
 semi_planner(SIFT_PLANNER_PARAMS)
 {
+	planner_hook_type plan = prev_planner_hook ? prev_planner_hook : standard_planner;
 	Query	   *alt = sift_enable_scan && parse->commandType == CMD_SELECT && parse->hasSubLinks && parse->rowMarks == NIL ?
 		exists_as_arrays(parse) : NULL;
-	PlannedStmt *std = prev_planner_hook ? prev_planner_hook(SIFT_PLANNER_ARGS(parse)) : standard_planner(SIFT_PLANNER_ARGS(parse));
+	const bool	generic = alt != NULL && boundParams == NULL && has_extern_param((Node *) parse, NULL);
+	PlannedStmt *std = generic ? NULL : plan(SIFT_PLANNER_ARGS(parse));
 	PlannedStmt *hyb;
 
 	if (alt == NULL)
 		return std;
-	hyb = prev_planner_hook ? prev_planner_hook(SIFT_PLANNER_ARGS(alt)) : standard_planner(SIFT_PLANNER_ARGS(alt));
-	return is_hybrid_node(hyb->planTree) && hyb->planTree->total_cost <= std->planTree->total_cost ? hyb : std;
+	hyb = plan(SIFT_PLANNER_ARGS(alt));
+	if (is_hybrid_node(hyb->planTree) && (std == NULL || hyb->planTree->total_cost <= std->planTree->total_cost))
+		return hyb;
+	return std != NULL ? std : plan(SIFT_PLANNER_ARGS(parse));
 }
 
 void

@@ -330,11 +330,12 @@ clause_level_ok(const RestrictInfo *ri, SiftAggJoinMode mode)
 	return mode == SAGG_J_SEMI_EQUI || ri->is_pushed_down == (mode == SAGG_J_INNER_EQUI);
 }
 
-/* the discrete range types, whose bounds are int64 values: a date or int4 element of the fact table in a range column of a dimension is a period of the range join */
+/* The range and element pairs whose bounds and probes fit in int64. */
 static bool
 period_types(Oid elem, Oid range)
 {
-	return (elem == DATEOID && range == DATERANGEOID) || (elem == INT4OID && range == INT4RANGEOID);
+	return (elem == DATEOID && range == DATERANGEOID) || (elem == INT4OID && range == INT4RANGEOID) || (elem == INT8OID && range == INT8RANGEOID) ||
+		(elem == TIMESTAMPOID && range == TSRANGEOID) || (elem == TIMESTAMPTZOID && range == TSTZRANGEOID);
 }
 
 /* fact.col <@ dim.range: the dimension is the periods, probed by the column; an inner join multiplies a row by the periods that hold it before its elements are taken apart (SAGG_J_RANGE_SMALL),

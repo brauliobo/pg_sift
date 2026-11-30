@@ -3,7 +3,7 @@
  * work_mem is read in: its keys fall into as many classes as it takes for one class to fit, and each pass joins the fact rows of one class (every fact row is in one pass). A class that is still
  * more than work_mem (the rows of one key) is read in chunks that each fit, and the fact rows of the class are joined to each chunk in a pass of its own, as an inner join (a right one when the join
  * keeps the rows of the dimension: those of a chunk no fact row matched come out at the end of its pass). A left, full, semi or anti join whose condition is its keys then joins the fact rows to the
- * distinct keys of the class in a last pass, as an anti join (a fact row of a key the class has no row of comes out once) or a semi join; a range join, or one of those with a condition on the
+ * distinct keys of the class in a last pass, as an anti join (a fact row of a key the class has no row of comes out once) or a semi join; a range semi or anti join, or one of those with a condition on the
  * pairs, fails naming work_mem.
  */
 #ifndef SIFT_AGG_STAR_RUN_H

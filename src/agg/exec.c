@@ -4,7 +4,6 @@
 #include "postgres.h"
 
 #include "access/genam.h"
-#include "access/parallel.h"
 #include "access/table.h"
 #include "common/hashfn.h"
 #include "datatype/timestamp.h"
@@ -137,7 +136,7 @@ begin_arm(SiftAggState *st, CustomScanState *node, EState *estate, int eflags)
 		return;
 	st->explain_only = (eflags & EXEC_FLAG_EXPLAIN_ONLY) != 0;
 	st->arm = (SiftAggFuseArm) {.owner = st,.indexoid = st->spec->relid,.snap = estate->es_snapshot,.scan_sig = scan_signature(st->spec),
-	.parallel = node->ss.ps.plan->parallel_aware || IsParallelWorker(),.param_exec = node->ss.ps.plan->extParam != NULL,.unnest = st->spec->ext != NULL && st->spec->ext->unnest};
+	.parallel = node->ss.ps.plan->parallel_aware,.param_exec = node->ss.ps.plan->extParam != NULL,.unnest = st->spec->ext != NULL && st->spec->ext->unnest};
 	sift_agg_fuse_describe(&st->arm, src->index, st->spec);
 	sift_agg_fuse_arm_add(estate, &st->arm);
 }
@@ -230,7 +229,8 @@ pass_keys(SiftAggState *st, const SiftAggFuseCohort *c, List *quals, int *nkeys)
 	if (c->same_keys)
 		return (*nkeys = src->nkeys, src->keys);
 	sift_agg_qual_scankeys(&st->css.ss.ps, st->spec->jsonqual, src->index, quals, 0, &keys, nkeys, &rtkeys, &nrt);
-	SIFT_INVARIANT(nrt == 0, "the quals of the aggregate scan are constants");
+	if (nrt > 0)
+		ExecIndexEvalRuntimeKeys(st->css.ss.ps.ps_ExprContext, rtkeys, nrt);
 	return keys;
 }
 

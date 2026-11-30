@@ -6,7 +6,7 @@
 bounds.c: bound_operand ranges_of range_add range_set_of ranges_of_any sift_agg_param_value agg_range_empty # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 cost/card.c: compare_pred in_pred leaf_value op_pred sift_agg_card_rel # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 cost/card_est.c: mcv_find vals_ordered zone_decides # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
-cost/price.c: match_walker # a walker that counts the pattern and array matches of a qual for its price: false keeps walking, no arm of the planner is given up
+cost/price.c: match_walker zone_answers # a qual walker and a zone capability test for pricing: false gives up no arm of the planner
 cost/range_join.c: range_conds # shape test of a selectivity estimate: false keeps the estimate of PostgreSQL, no arm of the planner is given up
 cost/read.c: param_keyed # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
 cube.c: agg_cubeable linear_of sift_agg_agg_linear sift_agg_key_cubeable sift_agg_linear_sum spec_cube_aggs sift_agg_spec_cubeable # shape tests of the statements a stored cube can answer: false is not this shape, and the scan reads the units as it always did
@@ -27,7 +27,7 @@ filter/pg.c: btree_op build filter_op param_operand pred_compare pred_kind pred_
 filter/pg.c: add_or add_pred pred_derived pred_like # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
 first/node.c: first_col first_keys reads_owned_table # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
 fuse/fuse.c: sift_agg_fuse_union_keys sift_agg_fuse_union_time # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
-fuse/keys.c: add_value int_of may_union qual_has sift_agg_fuse_gate values_of # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
+fuse/keys.c: add_value array_values bounded_keys int_of may_union narrow qual_has sift_agg_fuse_gate # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 gen/gen.c: sift_agg_spec_has_gen sift_agg_vec_of_gen agg_gen_can_spill # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
 gen/par.c: unbounded_state # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
 inset/filter.c: member # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal

@@ -3,13 +3,14 @@
  * `FROM (SELECT k, count(*) FROM f GROUP BY k) a JOIN d ON d.id = a.k WHERE d.name = 'x'` makes every group of f and keeps the ones d has a row for. Every row of a group has its key, so
  * the sub-select can ask for those groups alone: `WHERE k IN (SELECT id FROM d WHERE d.name = 'x')` is a semi join the planner answers with a few probes of an index of f, where the groups
  * of the whole table cost a scan. The join above stays as written. Only an inner join drops the groups d has no row for, and only a sub-select that cuts no groups itself (LIMIT, a window,
- * DISTINCT, grouping sets) has groups that can be chosen first; a security barrier view is never given a condition of the statement. d is a table of keys (a unique index on the join column)
- * picked by a comparison with a constant.
+ * DISTINCT, grouping sets) has groups that can be chosen first; a security barrier view is never given a condition of the statement. d is a table of keys picked by a filter.
  */
 #include "postgres.h"
 
 #include "catalog/pg_class.h"
+#include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
@@ -19,7 +20,6 @@
 #include "agg/jsonpath.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/key_push.h"
-#include "agg/unique_key.h"
 
 /* the entries of the inner joins of the FROM list (their ON conditions and the WHERE test the same rows) and their conditions */
 static void
@@ -156,6 +156,12 @@ picks_rows(Node *c)
 {
 	List	   *args = IsA(c, OpExpr) ? ((OpExpr *) c)->args : IsA(c, ScalarArrayOpExpr) ? ((ScalarArrayOpExpr *) c)->args : NIL;
 
+	if (IsA(c, BoolExpr) && ((BoolExpr *) c)->boolop == NOT_EXPR)
+		c = linitial(((BoolExpr *) c)->args);
+	if (IsA(c, NullTest))
+		return !((NullTest *) c)->argisrow && IsA(strip_relabel((Node *) ((NullTest *) c)->arg), Var);
+	if (IsA(c, Var))
+		return ((Var *) c)->vartype == BOOLOID;
 	return list_length(args) == 2 && ((IsA(strip_relabel(linitial(args)), Var) && fixed_operand(lsecond(args))) ||
 									  (IsA(strip_relabel(lsecond(args)), Var) && fixed_operand(linitial(args))));
 }
@@ -198,7 +204,7 @@ keys_of(Query *q, List *quals, Index a, Index d)
 		if (!join_equality(c, d, a, &dv, &av) || (key = group_key_of(sub, av->varattno)) == NULL)
 			continue;
 		dconds = alone_conds(quals, d, c);
-		if (dconds == NIL || !sift_agg_unique_key(drte->relid, 1, 0, &(int){dv->varattno}, NULL))
+		if (dconds == NIL)
 			return NULL;
 		return key_sublink(q, drte, d, dv, key, (OpExpr *) c, dconds);
 	}

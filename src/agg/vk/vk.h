@@ -29,6 +29,7 @@
 #define SIFT_VK_MAXAGGS			16
 #define SIFT_VK_MAXKEYS			8
 #define SIFT_VK_GRANULE_ROWS	8192
+#define SIFT_VK_MAX_DENSE_WORDS	(1u << 20)
 #define SIFT_VK_SLAB_BYTES		((uint64_t) 4 << 20)
 /* the device memory the shared worker holds at its peak: the cache, what it holds besides (its context, the work buffers of the slots, the result buffers: 100 MiB measured) and the table of a job */
 #define SIFT_VK_VRAM_ENVELOPE	((uint64_t) 369 << 20)

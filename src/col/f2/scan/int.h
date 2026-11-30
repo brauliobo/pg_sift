@@ -89,6 +89,7 @@ typedef struct F2Scan
 	SiftPredSet *psets;			/* the constants of each IN predicate, hashed when the list is long (f2_pred.h) */
 	int			npreds;
 	SiftF2KeySet keys;
+	const SiftScanSpans *union_keys;
 	SiftF2TimeWin time;
 	bool		possible;
 	bool		prepared;
