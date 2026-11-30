@@ -1,6 +1,5 @@
 /*
- * col/f2/cube/meta.h - the scope summary of an index: one immutable object per declared scope that holds every scope key's aggregates once,
- * instead of a copy of every fact row per key. Portable (core/host.h only).
+ * col/f2/cube/meta.h - the immutable scope summary, storing each key's aggregates once. Portable (core/host.h only).
  *
  *   level 0   a granule that holds one member is pure: its own pre-aggregate cube serves every key that owns the member, no bytes are
  *             stored; a granule that holds several members stores one thin slice cube for each (granule, key) it only partly belongs to
@@ -9,8 +8,7 @@
  *   top-k     the newest 64 rows of every key, and for every key the granules of each month, newest month first
  *
  * The object is a byte string: sections, then the section directory, then a trailer. It is built by appending only (no temporary file) and
- * read in place. The storage underneath (extents, manifest) and the entity parts the granules live in are reached through the callbacks of
- * SiftScopeGranSource and SiftScopeEntity, so that the summary code owns no I/O.
+ * read in place. SiftScopeGranSource and SiftScopeEntity callbacks provide storage and entity I/O.
  */
 #ifndef SIFT_COL_SCOPE_META_H
 #define SIFT_COL_SCOPE_META_H
@@ -789,7 +787,8 @@ typedef enum SiftScopeGone
 {
 	SIFT_GONE_NONE,
 	SIFT_GONE_ROWS,
-	SIFT_GONE_MANY
+	SIFT_GONE_MANY,
+	SIFT_GONE_ABORT
 } SiftScopeGone;
 
 /* The rows a read takes by their time: every row (those whose time is NULL too), or those whose time is in [lo, hi) */
@@ -852,8 +851,8 @@ typedef struct SiftScopeEntity
 	uint32		(*owns_count) (void *arg, int64 member, const int64 *keys, uint32 nkeys, bool semi);
 	/* member_cube for members (ascending, distinct) in one pass over the granules: out[i] is initialized, and has[i] set when it holds a row (NULL: member_cube for each) */
 	void		(*members_cubes) (void *arg, const int64 *members, uint32 n, SiftScopeSpan span, SiftScopeCubeAcc *out, bool *has);
-	/* the member belonged to the scope key in the pairs the object was built from (NULL: not known; the object's own nodes tell) */
-	bool		(*old_owns) (void *arg, int64 member, int64 scope_key);
+	/* Returns true when the base can tell whether the member belonged to the key. */
+	bool		(*old_owns) (void *arg, int64 member, int64 scope_key, bool *owns);
 } SiftScopeEntity;
 
 /* The ring of a key, decoded from the compact or the wide slot: the entries newest first in out[0..SIFT_SCOPE_TOPK_CAP), the rest zero; returns how many are set */
@@ -880,6 +879,7 @@ extern bool sift_scope_ring_serves(const SiftScopeMeta *m, uint32 ring, bool nul
 extern bool sift_scope_ring_present(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 ring);
 extern bool sift_scope_ring_partial(const SiftScopeL2Root *r, uint32 ring);
 /* The n live rows of a key with the largest value of the order leaf of ring (ring 0: sift_scope_latest), largest first; *from_ring: how many came from the ring alone; tie_at_cut (may be NULL): the last row has the value of a live row not returned, so a query that breaks ties by another order reads sift_scope_ring_ties */
+extern const SiftScopeNewest *sift_scope_ring_next_live(const SiftScopeEntity *e, const SiftScopeNewest *rows, uint32 n, uint32 *at);
 extern uint32 sift_scope_latest_ring(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 ring, uint32 n, bool filtered, const SiftScopeEntity *e, SiftScopeNewest *out, uint32 *from_ring, bool *tie_at_cut);
 /* Every live row of the key (that passes the filter) with this value of the leaf of ring, in no order: only the granules whose zone (ring 0: the month of the value and the strides) holds it are read; palloc'd */
 extern uint32 sift_scope_ring_ties(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 ring, int64 value, const SiftScopeEntity *e, SiftScopeNewest **out);
@@ -936,9 +936,9 @@ typedef struct SiftScopeDeltaStats
 	uint32		node_descents;
 	uint32		subtracted;		/* granules whose few dead rows were taken out */
 	uint32		surgical;		/* granules replaced alone: their cube out, their live rows in */
+	bool		aborted;
 	bool		clean;			/* no part has a deletion vector: the cube of the key was returned as it is */
 } SiftScopeDeltaStats;
-
 /* The union of two ascending row lists (a deletion vector and the rows a sparse IS NULL predicate excludes) without a row twice; its length, or cap + 1 when longer than cap */
 extern uint32 sift_scope_excl_union(const uint16 *a, uint32 na, const uint16 *b, uint32 nb, uint16 *out, uint32 cap);
 

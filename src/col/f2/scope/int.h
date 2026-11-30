@@ -45,6 +45,8 @@ typedef struct SiftF2ScopeSlot
 	bool		map_read;
 	SiftGranuleDesc *gdir;
 	SiftZone  **zones;
+	SiftZone   *excl_zones;
+	bool		excl_all_null;
 	SiftDv	   *dv;
 	bool		dv_read;
 	const SiftPendDelIndex *px;	/* the pending deletes of its partition that the snapshot sees, NULL: none */
@@ -88,6 +90,7 @@ typedef struct SiftF2ScopeParts
 	int			nadd;			/* the parts the summary does not name, after the n it does (f2_scope_over.c) */
 	int			cap;
 	MemoryContext gcx;
+	MemoryContext xcx;
 	MemoryContext scx;		/* the strides of the granule asked for last: the caller reads them while it decodes the rows of others, which reset gcx */
 	MemoryContext dcx;		/* the dead rows of the granules asked for, kept for the keys that follow */
 	SiftScopeRows **dead_rows;
@@ -101,7 +104,11 @@ typedef struct SiftF2ScopeParts
 	Relation	heap;
 	SiftKeyMap *km;				/* the map of the codes of the scope key the statement reads by, NULL for an integer key */
 	SiftScopePairMap *pm;
-	SiftScopePairMap *pm_object;	/* with edited pairs: the map of the object that pm patches, NULL: no read settled it (pm is then the pairs now) */
+	SiftScopePairMap *pm_object;
+	const int64 *pair_unknown;
+	uint32		npair_unknown;
+	const int64 *pair_changed;
+	uint32		npair_changed;
 	const SiftScopeMeta *meta;		/* the summary of a live read: its stamps say which pairs the object was built from */
 	const int64 *fkeys;			/* the keys the read asks for (ascending, distinct; none: every key): a row of the overlay whose member owns none of them is not kept, unless the rows are kept for other statements */
 	uint32		nfkeys;
@@ -117,6 +124,7 @@ typedef struct SiftF2ScopeParts
 	SiftXidCache xc;
 	struct SiftF2ScopeRowSet *added;	/* the rows of the parts and slabs the summary does not hold, as the snapshot sees them (f2_scope_over.c) */
 	struct SiftF2ScopeRowSet *gone;		/* the rows of the parts it holds that the snapshot does not see, read when the first key asks for them */
+	SiftScopeSpan gone_span;
 	bool		gone_many;				/* they are more than a read is worth */
 	SiftManifestRead mr;				/* the partitions the slots belong to, as the statement read them */
 	const SiftPendDelIndex **px_part;	/* the pending deletes of each partition of mr that the snapshot sees, built when first asked for (sift_f2s_slot_px) */
@@ -258,14 +266,14 @@ extern bool sift_f2s_unreadable(Relation rel, const SiftF2Store *store, Snapshot
 extern bool sift_f2s_deltas_clear(Relation rel, const SiftF2Store *store, int ord, const SiftManifestRead *mr);
 extern SiftScopePairMap *sift_f2s_pairs(SiftF2ScopeParts *p);
 /* The pairs of the object with those of the changed members as the snapshot sees them, for the scope keys the read asks for (f2_scope_pairs.c) */
-extern SiftScopePairMap *sift_f2s_edited_pairs(Relation heap, Relation rel, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, const SiftScopePairMap *object, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged);
 /* The map of the object of generation object_gen that the backend kept, pinned for reader; NULL when it holds none */
-extern SiftScopePairMap *sift_f2s_cached_pairs(Relation index, uint64 object_gen, MemoryContext reader);
+extern bool sift_f2s_all_pair_edits(SiftF2ScopeParts *p, int64 **out, uint32 *nout);
 /* The pairs as the snapshot sees them; kept for the object of generation object_gen when settled (no pair of any key changed since the summary: they are the object's), else in reader */
-extern SiftScopePairMap *sift_f2s_object_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, uint64 object_gen, MemoryContext reader, bool settled);
+extern SiftScopePairMap *sift_f2s_object_pairs(SiftF2ScopeParts *p);
 extern bool sift_f2s_added_cube(void *arg, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out);
 extern SiftScopeGone sift_f2s_gone_cube(void *arg, int64 scope_key, int32 month, SiftScopeCubeAcc *out);
-extern bool sift_f2s_slot_dirty(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s);
+extern bool sift_f2s_slot_dirty(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
+extern bool sift_f2s_slot_excl(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
 extern uint32 sift_f2s_added_months(void *arg, int64 scope_key, const int32 **months);
 
 #endif							/* SIFT_F2_SCOPE_INT_H */

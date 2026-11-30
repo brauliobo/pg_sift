@@ -604,6 +604,19 @@ scan_months(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeEnt
 	pfree(rows);
 }
 
+const SiftScopeNewest *
+sift_scope_ring_next_live(const SiftScopeEntity *e, const SiftScopeNewest *rows, uint32 n, uint32 *at)
+{
+	while (*at < n)
+	{
+		const SiftScopeNewest *row = &rows[(*at)++];
+
+		if (e->live(e->arg, row->gidx, row->row_ord))
+			return row;
+	}
+	return NULL;
+}
+
 uint32
 sift_scope_latest(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 n, bool filtered, const SiftScopeEntity *e, SiftScopeNewest *out, uint32 *from_ring)
 {
@@ -620,12 +633,13 @@ sift_scope_latest(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 n, bo
 		SiftScopeNewest ring[SIFT_SCOPE_TOPK_CAP];
 		uint32		k = sift_scope_topk_get(m, r, ring);
 
-		for (uint32 i = 0; i < k && set.n < n; i++)
-		{
-			last = ring[i];
-			if (e->live(e->arg, last.gidx, last.row_ord))
-				out[set.n++] = last;
-		}
+		uint32		at = 0;
+		const SiftScopeNewest *row;
+
+		while (set.n < n && (row = sift_scope_ring_next_live(e, ring, k, &at)) != NULL)
+			out[set.n++] = *row;
+		if (at > 0)
+			last = ring[at - 1];
 		*from_ring = set.n;
 		bounded = k > 0;
 		spill = set.n < n && (k == SIFT_SCOPE_TOPK_CAP || (r->flags & SIFT_L2_TOPK_PARTIAL));
@@ -724,12 +738,13 @@ ring_latest(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 ring, uint3
 		SiftScopeNewest slot[SIFT_SCOPE_TOPK_CAP];
 		uint32		k = sift_scope_topk_get_ring(m, r, ring, slot);
 
-		for (uint32 i = 0; i < k && set.n < n; i++)
-		{
-			last = slot[i];
-			if (e->live(e->arg, last.gidx, last.row_ord))
-				out[set.n++] = last;
-		}
+		uint32		at = 0;
+		const SiftScopeNewest *row;
+
+		while (set.n < n && (row = sift_scope_ring_next_live(e, slot, k, &at)) != NULL)
+			out[set.n++] = *row;
+		if (at > 0)
+			last = slot[at - 1];
 		*from_ring = set.n;
 		bounded = k > 0;
 		spill = set.n < n && (k == SIFT_SCOPE_TOPK_CAP || sift_scope_ring_partial(r, ring));

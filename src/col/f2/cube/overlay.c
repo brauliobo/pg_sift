@@ -23,9 +23,10 @@ static OldMember
 old_member(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeEntity *e, int64 key, int64 member)
 {
 	OldMember	seen = OLD_NO;
+	bool		owns;
 
-	if (r != NULL && e->old_owns != NULL)
-		return e->old_owns(e->arg, member, key) ? OLD_YES : OLD_NO;
+	if (r != NULL && e->old_owns != NULL && e->old_owns(e->arg, member, key, &owns))
+		return owns ? OLD_YES : OLD_NO;
 	for (uint32 i = 0; r != NULL && i < r->l1_count; i++)
 	{
 		const SiftScopeL1Node *nd = sift_scope_node_at(m, r->l1_first + i, &(SiftScopeL1Node) {0});
@@ -238,7 +239,13 @@ sift_scope_overlay_key_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, Si
 	if (ed->nchanged == 0)
 	{
 		if (r != NULL)
-			return sift_scope_cube_live(m, r, q, e, out, NULL);
+		{
+			SiftScopeDeltaStats stats;
+			const bool has = sift_scope_cube_live(m, r, q, e, out, &stats);
+
+			*exact = !stats.aborted;
+			return has;
+		}
 		sift_scube_init(out, shape);
 		sift_scube_free(out);
 		return false;

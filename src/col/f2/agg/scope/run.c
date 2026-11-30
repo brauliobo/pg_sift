@@ -311,7 +311,11 @@ cube_at(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key,
 	bool		has;
 
 	if (sc->nchanged == 0)
-		return root != NULL && sift_scope_cube_live(&sc->meta, root, q, &sc->entity, out, &stats);
+	{
+		has = root != NULL && sift_scope_cube_live(&sc->meta, root, q, &sc->entity, out, &stats);
+		st->inexact |= stats.aborted;
+		return has;
+	}
 	has = sift_f2_scope_key_cube(sc, key, q, out, &exact);
 	st->inexact |= !exact;
 	return has;
@@ -384,6 +388,7 @@ read_months(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, SiftSc
 	uint64		in_months = 0;
 	SiftScopeCubeAcc all;
 
+	st->keys_read++;
 	for (uint32 i = 0; i < nm; i++)
 	{
 		SiftScopeCubeAcc c;
@@ -470,8 +475,14 @@ static bool
 read_summary(ScopeState *st, SiftF2Scope *sc, const MonthWindow *w, const int64 *keys, uint32 nkeys)
 {
 	const SiftScopeQueryNeeds q = {.minmax = needs_minmax(st->spec),.month = SIFT_SCOPE_NO_MONTH};
+	const SiftScopeSpan span = w->ranged ? (SiftScopeSpan) {.lo = sift_scope_month_start(w->first),.hi = sift_scope_month_end(w->last)} : SIFT_SPAN_ALL;
 	bool		ok = true;
 
+	if ((!st->spec->key_given || nkeys > 0) && !sift_f2_scope_prepare_exclusions(sc, span))
+	{
+		st->fallback = "the exclusion overlay exceeds its row limit";
+		return false;
+	}
 	if (!st->spec->key_given && !st->spec->by_key)
 		return read_merged(st, sc, NULL, sc->meta.hdr.nkeys, &q, w);
 	if (st->spec->key_array && !st->spec->by_key)
@@ -615,7 +626,8 @@ scope_run(ScopeState *st, EState *estate)
 		sift_f2_scope_close(sc);
 		if (!st->from_summary)
 		{
-			st->fallback = st->inexact ? "a minimum or a maximum of the cubes cannot be kept after the pair edits" : "the summary is not exact for the snapshot";
+			if (st->fallback == NULL)
+				st->fallback = st->inexact ? "a minimum or a maximum of the cubes cannot be kept after the pair edits" : "the summary is not exact for the snapshot";
 			st->nrows = st->cap_rows = st->at = 0;
 			st->vals = NULL;
 			st->nulls = NULL;

@@ -10,8 +10,8 @@
 SiftScopeServeMode
 sift_f2_scope_mode(const SiftF2Scope *sc)
 {
-	const SiftF2ScopeParts *p = sc->entity.arg;
-	bool		dirty = sc->nchanged > 0 || p->added != NULL;
+	SiftF2ScopeParts *p = sc->entity.arg;
+	bool		dirty = sc->nchanged > 0 || p->added != NULL || p->excl_leaf >= 0;
 
 	for (int i = 0; !dirty && i < p->n; i++)
 		dirty = p->s[i].part_gen != 0 && sift_f2s_slot_dirty(p, &p->s[i]);
@@ -54,7 +54,13 @@ sift_f2_scope_key_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *q,
 
 	*exact = true;
 	if (sc->nchanged == 0)
-		return r != NULL && sift_scope_cube_live(&sc->meta, r, q, &sc->entity, out, NULL);
+	{
+		SiftScopeDeltaStats stats;
+		const bool have = r != NULL && sift_scope_cube_live(&sc->meta, r, q, &sc->entity, out, &stats);
+
+		*exact = r == NULL || !stats.aborted;
+		return have;
+	}
 	sift_scope_overlay_classify(&sc->meta, r, key, &sc->entity, sc->changed, NULL, sc->nchanged, &ed);
 	has = key_cube_compute(sc, r, key, q, &ed, out, exact);
 	sift_scope_edit_free(&ed);

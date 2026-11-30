@@ -57,10 +57,22 @@ member_head(void *arg, uint32 gidx, SiftScopeGranHead *h)
 	h->member = (SiftScopeZone) {.min = z.min,.max = z.max,.has_min_max = !(z.flags & SIFT_ZONE_NONE)};
 }
 
+static void
+timed_head(void *arg, uint32 gidx, SiftScopeGranHead *h)
+{
+	SiftF2ScopeParts *p = arg;
+	uint32		g;
+	SiftF2ScopeSlot *s = sift_f2s_slot_of(p, gidx, &g);
+	const SiftZone z = sift_f2s_slot_zone(p, s, p->sc->time_leaf, g);
+
+	h->time = (SiftScopeZone) {.min = z.min * p->sc->time_unit,.max = z.max * p->sc->time_unit,.has_min_max = !(z.flags & SIFT_ZONE_NONE)};
+	member_head(arg, gidx, h);
+}
+
 void
 sift_f2s_read_mask(SiftF2ScopeParts *p, const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged, const SiftScopeSpan *span, SiftScopeReadMask *mask)
 {
-	const SiftScopeGranSource src = {.arg = p,.head = member_head};
+	const SiftScopeGranSource src = {.arg = p,.head = span->all ? member_head : timed_head};
 
 	sift_scope_rmask_build(m, keys, nkeys, changed, nchanged, &src, span, mask);
 }
