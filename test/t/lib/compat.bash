@@ -56,7 +56,7 @@ problems() {
 }
 sound() { out=$(problems "$1" "$(relations "$2")"); [[ -z $out ]]; }
 sound_all() {
-	if on_older_library "$1"; then out=$(problems "$1" "$SIFT_RELS" | grep -vE "^(${2//,/|}) ")
+	if on_older_library "$1"; then out=$(problems "$1" "$SIFT_RELS"); [[ -z ${2:-} ]] || out=$(grep -vE "^(${2//,/|}) " <<<"$out" || true)
 	else out=$(sql "$1" "SELECT index::text || ' ' || problem FROM sift.check() WHERE index::text <> ALL ('{${2:-}}')" 2>&1); fi
 	[[ -z $out ]]
 }
