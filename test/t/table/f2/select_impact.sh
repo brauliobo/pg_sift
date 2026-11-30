@@ -12,7 +12,7 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 plan 30
-node_init cs 76 "autovacuum = off
+node_init cs 0 "autovacuum = off
 shared_buffers = 64MB
 max_parallel_workers_per_gather = 0
 maintenance_work_mem = '4MB'
@@ -103,7 +103,7 @@ for lo in 1 15001 30001 45001; do
 done
 sql cs "CREATE TABLE fact_ref AS SELECT * FROM fact_tbl" "VACUUM (FREEZE, ANALYZE) fact_tbl" "ANALYZE fact_ref" >/dev/null || bail "load failed"
 TBL_STATE="SELECT count(*) || '/' || coalesce(sum(bytes), 0) FROM sift.table_segments('fact_tbl')"
-wait_stable cs "$TBL_STATE" 60
+wait_stable cs "$TBL_STATE" 60 || bail "initial maintenance did not settle"
 
 Q_WIN="SELECT count(*), sum(y) FROM @T WHERE ts >= '2026-02-20' AND ts < '2026-02-25'"
 Q_UNT="SELECT grp, count(*), sum(y) FROM @T GROUP BY grp ORDER BY grp"
@@ -119,9 +119,13 @@ both "UPDATE @T SET ts = ts + interval '1 second' WHERE id = 10"
 measure_all t1 "window=${Q_WIN//@T/fact_tbl}"
 check "1 pruned time window: one row moved in time reads <= 2.5x the clean one" emit dirty window 2.50 t1 t1 t1 clean
 
+# Run compaction at explicit boundaries so it cannot rewrite parts during a sample.
+settle fact_tbl "$TBL_STATE" || bail "maintenance after the moved row did not settle"
+sql cs "ALTER DATABASE postgres SET sift.async_maintenance = off" || bail "could not pause maintenance"
 # 1x, 2x, 4x: cycles of narrow updates of the column x of an eighth of the rows each (12.5%, 25%, 50%)
 for c in 1 2 3 4; do
 	if [[ $c == 3 ]]; then
+		settle fact_tbl "$TBL_STATE" || bail "maintenance before pinning xmin did not settle"
 		sess_open cs older
 		sess_say older "BEGIN; SELECT 'xmin held by ' || pg_current_xact_id();"
 		wait_for "grep -q '^xmin held by ' '$(dir cs)/older.out'" 30 || bail "the older transaction did not acquire an XID"
@@ -131,7 +135,8 @@ for c in 1 2 3 4; do
 done
 check "sift_table with 50% narrow updates: every read answers the rows of the heap twin" same_rows fact_tbl fact_ref "${READS[@]}"
 sess_close older
-settle fact_tbl "$TBL_STATE"
+sql cs "ALTER DATABASE postgres RESET sift.async_maintenance" || bail "could not resume maintenance"
+settle fact_tbl "$TBL_STATE" || bail "post-update maintenance did not settle"
 measure_tbl post
 check "sift_table settled: every read answers the rows of the heap twin" same_rows fact_tbl fact_ref "${READS[@]}"
 
