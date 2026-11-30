@@ -33,7 +33,7 @@
 #                                           segments, for the tests whose point is WAL (always a real initdb)
 #
 # SIFT_FORMAT=2|1 (default 2): the format the clusters create (1 sets sift.test_create_format1 = on; testing library only).
-# SIFT_TMP (default /tmp/sift-arch) and SIFT_PORT (56100-56299, default
+# SIFT_TMP (default /tmp/sift-arch) and SIFT_PORT (56100-56999, default
 # 56100) let several jobs run clusters side by side; SIFT_ROOT (default
 # $SIFT_TMP/root) lets clusters in other SIFT_TMP directories share one install; TAP clusters use
 # SIFT_PORT + 1 and up. SIFT_TESTING=1 (default) builds the sift._test_*
@@ -77,7 +77,7 @@ export PGHOST=$SOCK PGPORT=$PORT
 export SIFT_TESTING=${SIFT_TESTING-1}
 FLAVOR="${SANITIZE:+asan }${SIFT_TESTING:+testing }${SIFT_HARDEN:+harden$SIFT_HARDEN${SIFT_UBSAN_SET:+(${SIFT_UBSAN_SET// /,})}${SIFT_POINTER_OVERFLOW:++ptr} }$([[ -n ${SIFT_LTO:-} ]] && echo lto || echo nolto)${VULKAN:+ vulkan} pg$PG_MAJOR"
 
-(( PORT >= 56100 && PORT <= 56299 )) || { echo "SIFT_PORT must be in 56100-56299" >&2; exit 1; }
+(( PORT >= 56100 && PORT <= 56999 )) || { echo "SIFT_PORT must be in 56100-56999" >&2; exit 1; }
 
 DLSUFFIX=.so; [[ $(uname) != Darwin ]] || DLSUFFIX=.dylib   # the suffix of a PostgreSQL module
 

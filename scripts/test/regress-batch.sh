@@ -3,7 +3,7 @@
 # of 20 tests with one that leaves a table behind, one whose output differs and one that leaves a table another test creates must each name exactly those tests,
 # and a clean batch passes; the same holds for tests in folders (sub/a, a name past the 44 bytes of a database name); a batch of many reds is cut only until SIFT_BISECT_REDS of them are named. The tests are small fixtures in a directory of their own (SIFT_REGRESS_DIR) on a cluster of this script's own.
 #
-#   scripts/test/regress-batch.sh        (SIFT_PORT in 56100-56299, default 56100 + 7)
+#   scripts/test/regress-batch.sh        (SIFT_PORT in 56100-56999, default 56100 + 7)
 set -uo pipefail
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)

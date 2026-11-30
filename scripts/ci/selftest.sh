@@ -230,12 +230,14 @@ if [[ $MODE == --selftest ]]; then
 		out=$(env SIFT_CI_PG_MAJOR=18 SIFT_PREBUILT_RELEASE=/stage "$0" --plan quick) || { echo "FAIL: --plan quick"; bad=1; }
 		[[ $(awk '$1 == "fast-gate-release"' <<<"$out") == *" pool "*"--format release --root /stage"* ]] || { echo "FAIL: the plan has no fast gate on the release library"; bad=1; }
 		[[ $(awk '$1 == "compat-f1-fast-gate"' <<<"$out") == *" pool "*"--format f1"* ]] || { echo "FAIL: the plan has no fast gate on Format 1"; bad=1; }
-		[[ -z $(awk '$1 == "fast-gate-assert"' <<<"$out") ]] || { echo "FAIL: the plan queues the fast gate with assertions without the assertion shard"; bad=1; }
+		[[ -z $(awk '$1 ~ /^fast-gate-assert-/' <<<"$out") ]] || { echo "FAIL: the plan queues the fast gate with assertions without the assertion shard"; bad=1; }
 		[[ -z $(awk '$1 == "fast-gate-release"' <<<"$plan18") ]] || { echo "FAIL: the plan queues the fast gate on the release library with no staged one"; bad=1; }
 		[[ -z $(env SIFT_CI_PG_MAJOR=17 SIFT_PREBUILT_RELEASE=/stage "$0" --plan quick | awk '$1 ~ /^fast-gate/') ]] || { echo "FAIL: the plan on PostgreSQL 17 queues a fast gate (it needs extension_control_path)"; bad=1; }
 		out=$(env SIFT_CI_PG_MAJOR=18 SIFT_CI_ASSERT=1 SIFT_CI_AFFECTED="$ASSERT_JOBS" SIFT_CI_SHARD=all/2 SIFT_LANES=4 "$0" --plan quick)
-		[[ $(awk '$2 == "fast-gate-assert" {print $4}' <<<"$out") == pool ]] || {
-			echo "FAIL: the assertion fast gate must run once in the pool"; bad=1
+		gate_parts=$(awk '$2 ~ /^fast-gate-assert-/ && $4 == "pool" {gsub(/\\/, "", $NF); print $1, $2, $NF}' <<<"$out" | sort)
+		[[ $gate_parts == $'1 fast-gate-assert-b 4,6,7,8\n2 fast-gate-assert-a 1,2,3,9' ||
+		   $gate_parts == $'1 fast-gate-assert-a 1,2,3,9\n2 fast-gate-assert-b 4,6,7,8' ]] || {
+			echo "FAIL: each assertion shard must run one disjoint half of the fast gate"; bad=1
 		}
 		out=$(env SIFT_FORMAT=2 SIFT_CI_PG_MAJOR=18 SIFT_CI_JOBS="$COMPAT_F1_JOBS" "$0" --plan quick)
 		out=$(awk '$1 == "compat-f1-fast-gate"' <<<"$out")
@@ -245,7 +247,7 @@ if [[ $MODE == --selftest ]]; then
 		[[ $(awk '$1 ~ /^plan-gate(-table)?$/ {n++} END {print n}' <<<"$out") == 2 &&
 		   $out == *'--lane stock\,stock-4t\,tuned --runs 0'* && $out == *'--table --lane stock\,tuned --runs 0'* ]] ||
 			{ echo "FAIL: the two plan gate jobs must cover all five lanes"; bad=1; }
-		[[ -z $(env SIFT_FORMAT=1 SIFT_CI_PG_MAJOR=18 SIFT_PREBUILT_RELEASE=/stage "$0" --plan quick | awk '$1 ~ /^(fast-gate-(release|assert)|perf-gate-)/') ]] || { echo "FAIL: the Format 1.0 plan queues the fast gate on the release library or its canaries"; bad=1; }
+		[[ -z $(env SIFT_FORMAT=1 SIFT_CI_PG_MAJOR=18 SIFT_PREBUILT_RELEASE=/stage "$0" --plan quick | awk '$1 ~ /^(fast-gate-(release|assert-)|perf-gate-)/') ]] || { echo "FAIL: the Format 1.0 plan queues the fast gate on the release library or its canaries"; bad=1; }
 		# a released extension script is never edited (an install upgraded in place would miss the change): new objects go into the next version's scripts
 		(cd "$REPO" && scripts/build/sha256.sh --quiet -c scripts/release/sql.sha256) || { echo "FAIL: a released sql/pg_sift--*.sql differs from its tag; add the change to the scripts of the next version (a release appends its own scripts to scripts/release/sql.sha256)"; bad=1; }
 		# scripts/run/leftovers.allow: a test that exists, an object and a reason on every line

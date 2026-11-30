@@ -26,7 +26,7 @@ chmod +x "$R/scripts/pgtest.sh" "$R/scripts/lint.sh" "$T/bin/initdb"
 build_fails() {
 	local name=$1 t0=$SECONDS rc
 	shift
-	( cd "$R" && env CI=1 PATH="$T/bin:$PATH" SIFT_CI_TMP="$T/run-$name" "$@" "${TM[@]}" scripts/ci.sh quick >"$T/$name.log" 2>&1 )
+	( cd "$R" && env CI=1 PATH="$T/bin:$PATH" SIFT_CI_TMP="$T/run-$name" SIFT_CI_AFFECTED='^installcheck-bm25/facets$' "$@" "${TM[@]}" scripts/ci.sh quick >"$T/$name.log" 2>&1 )
 	rc=$?
 	(( rc != 124 )) || fail "$name: the run was still going after 100 s"
 	(( rc != 0 )) || fail "$name: the run exited 0 after a failed build"

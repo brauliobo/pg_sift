@@ -1,7 +1,7 @@
 # job	PostgreSQL 17 lane seconds	18	19 (built from git)	arm64 (18): the median of the passing jobs of runs 44588361815 44596589730 44603053598 (scripts/ci/times.py --weights; name three or more); the shards are cut by these, the other jobs weigh 10
 # PG18 x86-64 jobs refreshed from run 46488554401; combined planner jobs use the total of their lanes.
 # Upgrade weights account for shared build reuse.
-fuzz	48	135	48	276
+fuzz	48	35	48	50
 tap-shell-fault/matrix-2	134	150	186	245
 tap-shell-fault/matrix-1	189	228	232	235
 tap-shell-col/scope/oracle	165	47	234	191

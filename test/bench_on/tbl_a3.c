@@ -7,7 +7,8 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <time.h>
+
+#include "host.h"
 
 #undef printf
 #undef fprintf
@@ -61,15 +62,6 @@ rnd(void)
 	return s;
 }
 
-static double
-clock_ns(void)
-{
-	struct timespec t;
-
-	clock_gettime(CLOCK_MONOTONIC, &t);
-	return t.tv_sec * 1e9 + t.tv_nsec;
-}
-
 static void
 fail(const char *what)
 {
@@ -116,7 +108,7 @@ run(uint32 rows, bool model)
 	uint32		ops = 0;
 
 	sift_touched_reset();
-	t0 = clock_ns();
+	t0 = bench_cpu_ns();
 	for (uint32 i = 0; i < rows; i++)
 	{
 		SiftRowLockKey k = row_key(i + 1);
@@ -155,7 +147,7 @@ run(uint32 rows, bool model)
 		if (model && ntouched % 5 == 0)
 			check();
 	}
-	t1 = clock_ns();
+	t1 = bench_cpu_ns();
 	if (sift_touched_sub_first(1) >= 0)
 		fail("a list is left with no row");
 	sift_touched_reset();

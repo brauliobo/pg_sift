@@ -3,7 +3,7 @@ name: assert
 # The memory-debugging lanes (docs/SAFETY.md): sift on a PostgreSQL built from source with assertions, memory-context checking, clobbered
 # freed memory and randomized new memory (scripts/run/assert.sh), and the same server under valgrind memcheck (scripts/mem/valgrind/run.sh). Weekly
 # and on demand, never blocking a pull request: a failure is a finding to read, not a gate.
-# The lean sanitizer lane (asan-build, asan-ubsan) runs what only the ASan+UBSan build sees, about ten minutes: the leak set (scripts/mem/leaks-asan.sh), the fuzz harnesses (scripts/run/fuzz.sh --budget 1) and one seed
+# The lean sanitizer lane (asan-build, asan-ubsan) runs what only the ASan+UBSan build sees, about ten minutes: the leak set (scripts/mem/leaks-asan.sh), the fuzz harnesses (quick tier of scripts/run/fuzz.sh) and one seed
 # of the differential fuzzers (diff_fuzz.py, txn_fuzz.py), on PostgreSQL 18 with Format 2.0 and with Format 1.0 from one build.
 # The every-test leak check (scripts/mem/leakcheck.sh, run by every driver) catches what the server logs and the shared tables show; the weekly memcheck leak gate (--leaks of
 # scripts/mem/valgrind/run.sh) is the deep check for what no hook can see (a palloc chunk of a long-lived context nothing points to, a malloc that is never freed).
