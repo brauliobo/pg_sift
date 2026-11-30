@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # Spec 105 WS-105-6: statements the aggregate scan, the vector expressions and the hybrid scan run return the rows of the normal plan. A narrow numeric
 # holds NaN, which is no NULL in a filter or a group key; LIMIT + OFFSET near the int64 limit does not wrap; sum(CASE WHEN
 # c THEN x ELSE 0 END) of rows that are all c and all NULL x is NULL; a nondeterministic collation decides text[] && and @>; EXTRACT of an infinite
@@ -68,6 +69,6 @@ same "an infinite year is no group of finite ones" "SELECT EXTRACT(year FROM ts)
 
 same "a CASE does not cast the value of a row that takes the other arm" "SELECT sum(CASE WHEN id > 0 THEN (doc->>'a')::float8 ELSE 0 END) FROM nt"
 check "the server is up" test "$(sql nr "SELECT 1")" == 1
-check "the server log shows no crash" test "$(grep -c -E 'TRAP|PANIC|terminated by signal' "$(dir nr)/postgres.log")" == 0
+check "the server log shows no crash" test "$(node_log nr | grep -cE 'TRAP|PANIC|terminated by signal')" == 0
 
 finish

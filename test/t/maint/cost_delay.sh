@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # sift.maintenance_cost_delay throttles the merges of the maintenance worker, like vacuum_cost_delay: 24 promoted segments are merged
 # by the worker with no delay (the default: as fast as ever) and with 30 ms for every 16 pages (128 kB) of I/O, which
 # cannot take less than the number of pages the merge reads and writes allows. The throttle is counted where it acts: a testing build logs each
@@ -16,9 +17,8 @@ sql delay "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "setup fail
 
 BATCH="INSERT INTO %s (body) SELECT string_agg(md5((g * %s + j)::text), ' ') FROM generate_series(1, 600) g, generate_series(1, 6) j GROUP BY g"
 DELAY_MS=30
-LOG=$(dir delay)/postgres.log
 
-naps() { grep -c 'sift test: throttle nap' "$LOG" || true; }
+naps() { node_log delay | grep -c 'sift test: throttle nap' || true; }
 
 # load TABLE: 24 promoted segments, no merge (the worker is off for the session)
 load() {
@@ -35,7 +35,7 @@ merged() {
 	for k in $(seq 8); do sql delay "$(printf "$BATCH" "$1" "$((5000 + k))")" >/dev/null || bail "insert failed"; done
 	for _ in $(seq 2400); do
 		segs=$(sql delay "SELECT count(*) FROM sift.segments('${1}_idx')")
-		live=$(sql delay "SELECT count(*) FROM pg_stat_activity WHERE backend_type LIKE 'sift %'")
+		live=$(sql delay "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND backend_type LIKE 'sift %'")
 		[[ $live == 0 && $segs -le 12 ]] && break
 		sleep 0.05
 	done
@@ -47,7 +47,7 @@ load fast
 merged fast
 FAST=$NAPS
 load slow
-sql delay "ALTER DATABASE postgres SET sift.maintenance_cost_delay = $DELAY_MS" >/dev/null
+sql delay "ALTER DATABASE $(node_db delay) SET sift.maintenance_cost_delay = $DELAY_MS" >/dev/null
 merged slow
 SLOW=$NAPS
 MB=$(sql delay "SELECT sum(bytes) / 1048576 FROM sift.segments('slow_idx')")
@@ -72,7 +72,7 @@ sess_open delay holder
 sess_say holder "BEGIN; LOCK TABLE lk IN SHARE UPDATE EXCLUSIVE MODE; \\echo @@held"
 wait_for "grep -q '@@held' '$(dir delay)/holder.out'" 30 || bail "the lock was not taken"
 dead() { sql delay "SELECT coalesce(sum(dead_rows), 0) FROM sift.parts('lk_col')"; }
-held_waits() { sql delay "SELECT count(*) FROM pg_stat_activity WHERE backend_type LIKE 'sift %' AND wait_event_type = 'Lock'"; }
+held_waits() { sql delay "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND backend_type LIKE 'sift %' AND wait_event_type = 'Lock'"; }
 no_lock_wait() { ! wait_for "[[ \$(held_waits) -gt 0 ]]" 5; }
 sql delay "DELETE FROM lk WHERE id % 2 = 0" >/dev/null || bail "delete failed"
 check "the deleted rows wait for a compaction" test "$(dead)" -gt 0

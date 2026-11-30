@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # The predicates and projections of a sift_col index answer what the heap answers on the values at the edge of their types (Spec 105, WS-105-5): a timestamp column against a
 # timestamptz constant and a date past the range of timestamps, a date column against a timestamptz at a fall-back that crosses midnight, the group keys of a projection of
 # every key type (numeric, uuid, bytea, char(n)), numeric NaN in the measures and the included columns of a projection, date_trunc of +-infinity, a literal of a
@@ -17,7 +18,7 @@ uses() { [[ $(q "SELECT p_uses(\$q\$$1\$q\$, '$2')") == t ]]; }
 
 sql r "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 psql -X -q -v ON_ERROR_STOP=1 -h "$(node_sock r)" -p "$(port r)" -U postgres -d "$(node_db r)" -f "$SIFT_REPO/test/common/sql/col/proj/base.sql" >/dev/null || bail "helpers failed"
-q "ALTER DATABASE postgres SET TimeZone = 'UTC'" >/dev/null
+q "ALTER DATABASE $(node_db r) SET TimeZone = 'UTC'" >/dev/null
 
 # 1. temporal predicates across types: the index answers what the heap answers
 q "CREATE TABLE xt (id int, ts timestamp, tstz timestamptz, d date)" "INSERT INTO xt VALUES (1, '2026-01-01 00:00:00', '2026-01-01 00:00:00+00', '2026-01-01')" \

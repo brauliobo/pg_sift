@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # REINDEX of two sift_col indexes of one table at the same time. PostgreSQL holds ShareLock of the table for a REINDEX; the build used to drop and make the two change-tracking
 # triggers of its log again, which takes a stronger lock of the table while the other REINDEX holds its ShareLock, and one of them ended with "deadlock detected" (8 of 16 runs). A
 # REINDEX keeps the triggers that are what the option made (their catalog rows are the log's witnesses: the new log names them), so it takes no lock stronger than its own.
@@ -35,7 +36,7 @@ ntrig() { sql n "SELECT count(*) FROM pg_trigger WHERE tgrelid = 'h'::regclass A
 # the triggers of the two tracked indexes as their builds made them (Format 1: two each, Format 2: one each)
 TRIG=$(ntrig)
 ((TRIG >= 2)) || bail "the indexes have $TRIG triggers"
-deadlocks() { grep -c 'deadlock detected' "$D/postgres.log" || true; }
+deadlocks() { node_log n | grep -c 'deadlock detected' || true; }
 
 # 1. a REINDEX that stays open holds ShareLock of the table: the REINDEX of the other index goes through it
 rm -f "$D/held" "$D/release"
@@ -55,7 +56,7 @@ check "... and the log of both is complete with their triggers" complete
 # and waits for the table lock, since it waits for older snapshots while it holds ShareUpdateExclusiveLock (plain btrees do it in 20 of 30 rounds beside a plain REINDEX, and beside another
 # REINDEX CONCURRENTLY nearly every round): a round of those may end with one statement failed. What must hold in all of them is that no deadlock comes from a lock that the extension takes
 # (AccessExclusiveLock or ShareRowExclusiveLock of the table for the triggers, AccessShareLock of the other index for the rules of a build).
-own_deadlocks() { grep -c 'waits for \(AccessExclusive\|ShareRowExclusive\|AccessShare\)Lock' "$D/postgres.log" || true; }
+own_deadlocks() { node_log n | grep -c 'waits for \(AccessExclusive\|ShareRowExclusive\|AccessShare\)Lock' || true; }
 rounds() {
 	local r i fails=0
 	pgbench_bg n 4 "$((ROUNDS * 6))" -f "$D/w.sql"

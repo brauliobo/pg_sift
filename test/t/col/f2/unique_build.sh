@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # The two copies of a key reach different parallel scans and are compared by the leader.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
@@ -31,7 +32,8 @@ sess_open ub build
 sess_say build "\set VERBOSITY verbose"
 sess_say build "CREATE UNIQUE INDEX t_bad ON t USING sift_col (build_key(id)); SELECT 'finished';"
 blocked() {
-	sql ub "SELECT count(DISTINCT pid) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND classid = 0 AND objid IN (1, 40000)"
+	sql ub "SELECT count(DISTINCT pid) FROM pg_locks WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
+		AND locktype = 'advisory' AND NOT granted AND classid = 0 AND objid IN (1, 40000)"
 }
 wait_for '[[ $(blocked) == 2 ]]' 30
 check "different participants scan the two rows of the duplicate key" test "$(blocked)" = 2
