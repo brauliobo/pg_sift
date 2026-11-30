@@ -90,7 +90,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  query_depth           | SIFT_MAX_DEPTH                  |                1024 | t         | f
  query_leaves          | SIFT_MAX_LEAVES                 |               65535 | t         | f
  rank_batch_leaves     | RANK_BATCH_MAX_LEAVES           |                   4 | t         | f
- rank_batch_units      | RANK_BATCH_MAX_UNITS            |                2048 | t         | f
+ rank_batch_units      | RANK_BATCH_MAX_UNITS            |               65536 | t         | f
  regex_bytes           | SIFT_MAX_REGEX_BYTES            |                1000 | t         | f
  rollup_dims           | SIFT_PAGG_MAX_RDIMS             |                   6 | t         | f
  rollup_queue          | ROLLUP_QUEUE                    |                  64 | t         | f

@@ -424,7 +424,7 @@ postw_encode(SiftPostingWriter *w, SiftTermInfo *info)
 	}
 	if (info->nnib == 0)
 		info->flags |= SIFT_TERM_ALL_TF1;
-	if (n <= SIFT_INLINE_MAX)
+	if (n <= SIFT_INLINE_MAX && (!w->haspos || w->poslen <= SIFT_INLINE_POS_MAX))
 	{
 		info->flags |= SIFT_TERM_INLINE;
 		memcpy(info->inline_keys, w->keys, n * sizeof(SiftKey));

@@ -51,7 +51,7 @@ struct SiftSegmentWriter
 	uint8	   *as;				/* the SiftAttrState of each */
 	SiftSpool  *arecs[SIFT_ATTR_MAXCOLS];	/* the records of each column */
 	uint64		arec_len[SIFT_ATTR_MAXCOLS];
-	SiftAttrRef *adir;			/* [SB][col] */
+	SiftAttrDirEntry *adir;			/* [SB][col] */
 	/* the length of each field of every doc (SIFT_SEGFMT_FIELDDL): the rows of the SB being accumulated, the records of the SBs flushed (SB by SB, field by field) and where they are */
 	int			nf;
 	uint16	   *fdl;			/* [field][slotcap]: the rows as dl's */
@@ -249,7 +249,7 @@ sift_segw_attrs(SiftSegmentWriter *w, const SiftAttrSrc *src)
 	w->as = palloc0(n);
 	for (int c = 0; c < src->ncols; c++)
 		w->arecs[c] = sift_spool_begin();
-	w->adir = palloc(w->maxsb * src->ncols * sizeof(SiftAttrRef));
+	w->adir = palloc(w->maxsb * src->ncols * sizeof(SiftAttrDirEntry));
 	MemoryContextSwitchTo(old);
 }
 
@@ -320,16 +320,21 @@ flush_attr(SiftSegmentWriter *w)
 						hi = Max(hi, v);
 						any = true;
 					}
-			if (any && (uint64) hi - (uint64) lo >= (UINT64CONST(1) << SIFT_ATTR_MAXWIDTH) - 2)
-				hdr.flags = SIFT_ATTR_NOROWS;
 		}
 		if (!(hdr.flags & SIFT_ATTR_NOROWS))
 		{
 			hdr.flags = unknown ? 0 : SIFT_ATTR_NOUNK;
 			hdr.base = any ? lo : 0;
-			hdr.unk = any ? (uint64) hi - (uint64) lo + 2 : 1;
-			/* STOR[STOR-BM25-08]: adir INCLUDE per-SB bitpack width=bits(hi-lo+2) over 0..maxoff-1 (v7 dict/frame) */
-			hdr.width = code_bits(hdr.unk);
+			if (any && (uint64) hi - (uint64) lo >= (UINT64CONST(1) << SIFT_ATTR_MAXWIDTH) - 2)
+			{
+				hdr.width = SIFT_ATTR_RAW;
+				hdr.unk = (uint64) hi;
+			}
+			else
+			{
+				hdr.unk = any ? (uint64) hi - (uint64) lo + 2 : 1;
+				hdr.width = code_bits(hdr.unk);
+			}
 			for (int p = 0; p < SIFT_SB_PAGES; p++)
 				if (w->pagemask[p / 64] & (1ULL << (p % 64)))
 					total += ATTR_ROW_BYTES(w->maxoff[p], hdr.width);
@@ -351,8 +356,17 @@ flush_attr(SiftSegmentWriter *w)
 				{
 					uint8		st = w->as[c * cols + p * MAXOFF + s];
 
+					int64		v = w->av[c * cols + p * MAXOFF + s];
+
+					if (hdr.width == SIFT_ATTR_RAW)
+					{
+						if (st == SIFT_AV_VALUE)
+							memcpy(row + s * sizeof(v), &v, sizeof(v));
+						row[w->maxoff[p] * sizeof(v) + s] = st;
+						continue;
+					}
 					code = st == SIFT_AV_NULL ? 0 : st == SIFT_AV_UNKNOWN ? hdr.unk :
-						(uint64) (w->av[c * cols + p * MAXOFF + s] - hdr.base) + 1;
+						(uint64) v - (uint64) hdr.base + 1;
 				}
 				x = code << (bit & 7);
 				for (int k = 0; k < 8 && x >> (8 * k); k++)
@@ -362,7 +376,7 @@ flush_attr(SiftSegmentWriter *w)
 			memset(w->as + c * cols + p * MAXOFF, 0, MAXOFF);
 		}
 		pad = ALIGN4(total) - total;
-		w->adir[(Size) w->nsb * w->attr.ncols + c] = (SiftAttrRef) {w->arec_len[c], (uint32) total, 0};
+		w->adir[(Size) w->nsb * w->attr.ncols + c] = (SiftAttrDirEntry) {{w->arec_len[c], (uint32) total, 0}, hdr};
 		sift_spool_write(w->arecs[c], rec, total);
 		sift_spool_write(w->arecs[c], "\0\0\0", pad);
 		w->arec_len[c] += total + pad;
@@ -397,7 +411,7 @@ flush_sb(SiftSegmentWriter *w)
 		w->maxsb *= 2;
 		w->sbdir = repalloc(w->sbdir, w->maxsb * sizeof(SiftDocSBRef));
 		if (w->adir)
-			w->adir = repalloc(w->adir, w->maxsb * w->attr.ncols * sizeof(SiftAttrRef));
+			w->adir = repalloc(w->adir, w->maxsb * w->attr.ncols * sizeof(SiftAttrDirEntry));
 		if (w->fdir)
 			w->fdir = repalloc(w->fdir, w->maxsb * w->nf * sizeof(SiftFieldDlRef));
 	}
@@ -519,14 +533,15 @@ write_trailer(SiftSegmentWriter *w)
 {
 	uint64		recs_end = sift_sw_tell(w->sw),
 				start = recs_end;
-	uint32		nc = w->attr.ncols;
+	uint32		nc = w->attr.ncols,
+				colflags = nc ? nc | SIFT_ATTR_ZONES : 0;
 
 	for (uint32 c = 0; c < nc; c++)
 	{
 		copy_records(w, w->arecs[c], &start, w->arec_len[c]);
 		w->arecs[c] = NULL;
 		for (uint32 i = 0; i < w->nsb; i++)
-			w->adir[(Size) i * nc + c].off += start - w->arec_len[c];
+			w->adir[(Size) i * nc + c].ref.off += start - w->arec_len[c];
 	}
 	if (w->nf)
 	{
@@ -538,7 +553,7 @@ write_trailer(SiftSegmentWriter *w)
 	}
 	sift_sw_write(w->sw, w->sbdir, w->nsb * sizeof(SiftDocSBRef));
 	if (nc)
-		sift_sw_write(w->sw, w->adir, (Size) w->nsb * nc * sizeof(SiftAttrRef));
+		sift_sw_write(w->sw, w->adir, (Size) w->nsb * nc * sizeof(SiftAttrDirEntry));
 	if (w->nf)
 	{
 		w->ft.fdir_off = sift_sw_tell(w->sw);
@@ -546,7 +561,7 @@ write_trailer(SiftSegmentWriter *w)
 		sift_sw_write(w->sw, &w->ft, sizeof(w->ft));
 	}
 	sift_sw_write(w->sw, &recs_end, sizeof(uint64));
-	sift_sw_write(w->sw, &nc, sizeof(uint32));
+	sift_sw_write(w->sw, &colflags, sizeof(uint32));
 	sift_sw_write(w->sw, &w->nsb, sizeof(uint32));
 }
 

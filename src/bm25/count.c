@@ -47,13 +47,16 @@ visible_offsets(CountCtx *cc, BlockNumber blk, uint64 *offmask)
 static int
 recheck_page(CountCtx *cc, SiftPageMatch *pm)
 {
+	bool		attrs = cc->plan->nattrs > 0;
 	uint64		sure[SIFT_OFFMASK_WORDS],
 				any = 0;
 	int			n = 0;
 
-	memcpy(sure, pm->sure, sizeof(sure));
 	for (int wd = 0; wd < SIFT_OFFMASK_WORDS; wd++)
 	{
+		sure[wd] = pm->recheck ? pm->sure[wd] : pm->offmask[wd];
+		if (attrs)
+			sure[wd] &= pm->attr_sure[wd];
 		any |= sure[wd];
 		for (uint64 m = pm->offmask[wd] & ~sure[wd]; m; m &= m - 1)
 		{
@@ -61,9 +64,11 @@ recheck_page(CountCtx *cc, SiftPageMatch *pm)
 			text	   *doc = NULL;
 			MemoryContext old = MemoryContextSwitchTo(cc->tmpcx);
 
+			bool		doc_needed = pm->recheck && !(pm->sure[wd] & (m & -m));
+
 			ItemPointerSet(&tid, pm->blk, wd * 64 + pg_rightmost_one_pos64(m) + 1);
 			cc->plan->stats.candidates++;
-			if (cc->verify(cc->arg, &tid, true, &doc) && doc_pass(cc->plan, doc, NULL))
+			if (cc->verify(cc->arg, &tid, doc_needed, &doc) && (!doc_needed || doc_pass(cc->plan, doc, NULL)))
 				n++;
 			else
 				pm->offmask[wd] &= ~(m & -m);
@@ -101,7 +106,7 @@ eval_pages(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg, SiftPag
 		int			left;
 
 		CHECK_FOR_INTERRUPTS();
-		left = pm.recheck ? recheck_page(&cc, &pm) : visible_offsets(&cc, pm.blk, pm.offmask);
+		left = pm.recheck || plan->nattrs ? recheck_page(&cc, &pm) : visible_offsets(&cc, pm.blk, pm.offmask);
 		if (left == 0)
 			continue;
 		n += left;
@@ -239,7 +244,7 @@ int64
 sift_eval_count_ranges(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg,
 					   SiftNextRangeFn next, void *next_arg)
 {
-	if (!plan->heap && plan->npleaf == 0 && plan->nmhit == 0)
+	if (!plan->heap && plan->npleaf == 0 && plan->nmhit == 0 && plan->nattrs == 0)
 		return count_visible(plan, vis, next, next_arg);
 	return eval_pages(plan, vis, verify, arg, count_page, NULL, next, next_arg);
 }

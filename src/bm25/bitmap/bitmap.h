@@ -87,6 +87,7 @@ struct sift_cur {
 	int state;           /* 0 unpositioned, 1 positioned, 2 exhausted */
 	uint8_t *buf;        /* SIFT_CUR_BUF bytes, caller owned */
 	const uint8_t *tf, *ub, *blk;  /* ub: per-group bounds, blk: 16-page block nibbles (GROUPED) */
+	const uint8_t *(*group_read)(sift_cur *c, uint32_t off, uint32_t len);
 	uint32_t ub1;               /* term bound (LIST), 255 if unknown */
 	union {
 		struct { const uint8_t *payload; const uint32_t *key, *poff, *base; uint32_t ng, i, plen, pi; } gr;	/* pi: the group sift_cur_peek_gid found */
@@ -145,6 +146,9 @@ extern void sift_codec_corrupt(const char *what) __attribute__((noreturn));
  * sift_cur_blob follows the lengths and offsets of blob[0, len), which it validates as it reads them (sift_blob_check is the exhaustive
  * check that sift.verify runs); the blob is followed by SIFT_KERN_PAD zero bytes.
  */
+#define SIFT_GROUPED_TABLE_BYTES(groups) (12 + sizeof(uint32_t) * (3 * (uint64_t) (groups) + 2))
+void sift_cur_grouped(sift_cur *c, const uint8_t *tables, size_t len, uint8_t *buf,
+							 const uint8_t *(*read)(sift_cur *, uint32_t, uint32_t));
 void sift_cur_blob(sift_cur *c, const uint8_t *blob, size_t len, uint8_t *buf);
 void sift_cur_tids(sift_cur *c, const sift_tid *t, uint32_t n, uint8_t *buf);
 void sift_cur_and(sift_cur *c, sift_cur **kid, int k, uint8_t *buf);

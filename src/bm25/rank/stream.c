@@ -274,6 +274,25 @@ seed_worst(const SeedEnt *ent)
 	return w;
 }
 
+static int
+seed_required_leaf(UnitStream *st)
+{
+	uint64		fewest = PG_UINT64_MAX;
+	int			leaf = -1;
+
+	for (int k = 0; k < st->nreq; k++)
+	{
+		SiftLeafBoundCur *c = st->req[k];
+		uint64		n = 0;
+
+		for (int j = 0; j < c->nterms; j++)
+			n += c->terms[j].ngb;
+		if (n < fewest)
+			fewest = n, leaf = c->leaf;
+	}
+	return leaf;
+}
+
 /*
  * The (up to RANK_SEED) units that the leaves with the largest bounds, three of them, have their best superblocks in, in ascending order; the
  * threshold is near its final value before the sweep, which then leaves them out. Their bound is that of the one leaf, which is all
@@ -293,15 +312,35 @@ rank_seed_units(SiftRanker *r, Unit *seed)
 	while (ntop < 3 && (top[ntop] = seed_leaf(r, top, ntop)) >= 0)
 		ntop++;
 	for (int s = 0; s < p->nsegs; s++)
-		for (int k = 0; r->seg[s].root && k < ntop; k++)
-			for (int j = 0; j < p->leaves[top[k]].nterms[s]; j++)
+	{
+		int			required = -1;
+
+		if (!r->seg[s].root)
+			continue;
+		if (r->mode == SIFT_RM_CONJUNCTIVE)
+			required = seed_required_leaf(seg_stream(r, s));
+		for (int k = 0; k < (required >= 0 ? 1 : ntop); k++)
+			for (int j = 0, leaf = required >= 0 ? required : top[k]; j < p->leaves[leaf].nterms[s]; j++)
 			{
-				const RkTerm *t = &r->seg[s].term[r->seg[s].first[top[k]] + j];
+				const RkTerm *t = &r->seg[s].term[r->seg[s].first[leaf] + j];
 
 				for (int g = 0; g < t->ngb; g++)
 				{
 					SeedEnt		e = {t->ubw * (float4) t->gb[g].bound, s, t->gb[g].gid};
 
+					if (required >= 0)
+					{
+						Unit		u;
+						int			slot;
+
+						if (!unit_at(seg_stream(r, s), e.gid, &u))
+							continue;
+						for (slot = 0; slot < n && (ent[slot].seg != e.seg || ent[slot].gid != e.gid); slot++)
+							;
+						if (slot < n)
+							continue;
+						e.ub = u.maxub;
+					}
 					if (n < RANK_SEED)
 						ent[n++] = e;
 					else if (e.ub > ent[worst].ub)
@@ -312,6 +351,7 @@ rank_seed_units(SiftRanker *r, Unit *seed)
 						worst = seed_worst(ent);
 				}
 			}
+	}
 	qsort(ent, n, sizeof(SeedEnt), seed_cmp);
 	for (int i = 0; i < n; i++)
 		if ((i == 0 || seed_cmp(&ent[i - 1], &ent[i]) != 0) && unit_at(seg_stream(r, ent[i].seg), ent[i].gid, &seed[nseed]))

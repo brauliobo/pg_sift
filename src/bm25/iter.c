@@ -152,6 +152,8 @@ sift_iter_begin(SiftPlan *plan)
 	it->grp = MemoryContextAllocZero(plan->mcxt, Max(plan->nsegs, 1) * sizeof(sift_grp *));
 	it->om = MemoryContextAllocAligned(plan->mcxt, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS * sizeof(uint64),
 									   SIFT_SIMD_ALIGN, 0);
+	if (plan->nattrs)
+		it->aom = MemoryContextAlloc(plan->mcxt, SIFT_SB_PAGES * sizeof(*it->aom));
 	it->page = SIFT_SB_PAGES;
 	it->sb_end = UINT32_MAX;
 	if (plan->nphr > 0)
@@ -276,7 +278,20 @@ iter_merge(SiftMatchIter *it, int s, const sift_grp *g, bool sure)
 	bool		pos = !sure && p->npleaf > 0,
 				decided = !sure && it->som && !p->hardrecheck && (p->segheap == NULL || !p->segheap[s]);
 	const SiftFilterSB *fs = iter_filter_sb(it);
+	SiftDocChunk dc;
+	SiftAttrBlock attr[SIFT_ATTR_MAXCOLS];
+	int			ncols = p->nattrs ? sift_seg_attr_ncols(seg) : 0,
+				block = -1;
 
+	if (ncols)
+	{
+		if (sift_seg_attr_excludes(seg, g->gid, p->attrs, p->nattrs))
+		{
+			sift_sr_release(&seg->sr);
+			return;
+		}
+		sift_seg_docs(seg, g->gid, &dc);
+	}
 	if (pos)
 		iter_phrase_groups(it, s, g->gid);
 
@@ -284,7 +299,8 @@ iter_merge(SiftMatchIter *it, int s, const sift_grp *g, bool sure)
 		for (uint64 m = g->pages[wd]; m; m &= m - 1, off += g->w)
 		{
 			int			page = wd * 64 + pg_rightmost_one_pos64(m);
-			uint64		mask[SIFT_OFFMASK_WORDS] = {0};
+			uint64		mask[SIFT_OFFMASK_WORDS] = {0},
+						unknown[SIFT_OFFMASK_WORDS] = {0};
 			bool		any = false;
 
 			memcpy(mask, off, g->w);
@@ -292,6 +308,26 @@ iter_merge(SiftMatchIter *it, int s, const sift_grp *g, bool sure)
 				continue;
 			if (dirty)
 				sift_seg_live_mask(seg, g->gid, page, mask);
+			if (ncols)
+			{
+				int			b = page / SIFT_BLK_PAGES;
+
+				if (b != block)
+				{
+					for (int t = 0; t < p->nattrs; t++)
+					{
+						int			col = p->attrs[t].col;
+
+						if (col < ncols)
+							sift_seg_block_attr(seg, &dc, b, UINT32_MAX, col, &attr[col]);
+					}
+					block = b;
+				}
+
+			}
+			for (int t = 0; t < p->nattrs; t++)
+				sift_seg_attr_page_mask(p->attrs[t].col < ncols ? &attr[p->attrs[t].col] : NULL,
+										page % SIFT_BLK_PAGES, &p->attrs[t], mask, unknown);
 			if (pos)
 				phrases_filter(it->pos, s, page, mask);
 			for (int k = 0; k < SIFT_OFFMASK_WORDS; k++)
@@ -308,6 +344,12 @@ iter_merge(SiftMatchIter *it, int s, const sift_grp *g, bool sure)
 			mask_or(it->pages, it->om, page, mask);
 			if (decided)
 				mask_or(it->spages, it->som, page, mask);
+			if (it->aom)
+			{
+				for (int k = 0; k < SIFT_OFFMASK_WORDS; k++)
+					mask[k] &= ~unknown[k];
+				mask_or(it->apages, it->aom, page, mask);
+			}
 		}
 	sift_sr_release(&seg->sr);
 }
@@ -432,6 +474,7 @@ iter_load_sb(SiftMatchIter *it)
 		memset(it->pages, 0, sizeof(it->pages));
 		memset(it->heap, 0, sizeof(it->heap));
 		memset(it->spages, 0, sizeof(it->spages));
+		memset(it->apages, 0, sizeof(it->apages));
 		for (int s = 0; s < it->plan->nsegs; s++)
 			if (it->grp[s] && it->grp[s]->gid == sb)
 			{
@@ -482,6 +525,9 @@ sift_iter_next(SiftMatchIter *it, SiftPageMatch *out)
 	out->blk = (BlockNumber) it->sb << SIFT_SB_SHIFT | page;
 	memcpy(out->offmask, it->om[page], sizeof(out->offmask));
 	memset(out->sure, 0, sizeof(out->sure));
+	memset(out->attr_sure, 0, sizeof(out->attr_sure));
+	if (it->apages[page / 64] >> (page & 63) & 1)
+		memcpy(out->attr_sure, it->aom[page], sizeof(out->attr_sure));
 	out->recheck = it->plan->hardrecheck || (it->heap[page / 64] >> (page & 63) & 1);
 	if (out->recheck && it->spages[page / 64] >> (page & 63) & 1)
 	{

@@ -1,10 +1,7 @@
 /*
  * bm25/semi_cache.c - the key sets of the small tables a ranked scan tests an INCLUDE column against (SIFT_PRIV_SEMI), kept by the backend for the next statement.
  *
- * What a snapshot sees of a table is told by one number when it lists no running transaction: a row is visible when its inserting transaction is below the snapshot's
- * xmax and committed, so two such snapshots of one xmax see the same rows, and a statement that changes the table (an insert, a delete, a rewrite, a TRUNCATE all take a transaction
- * number) moves the next xmax up. A backend that has taken a number itself (its own rows are visible by command), a SERIALIZABLE one (which must lock what it reads), a snapshot of
- * a standby, and one that lists running transactions keep and use nothing. No relcache callback is taken (scripts/check/relcache-slots.sh): the xmax is the whole of the test.
+ * The key includes the visibility horizon and the in-progress transaction IDs from the snapshot.
  */
 #include "postgres.h"
 
@@ -24,6 +21,11 @@ typedef struct SemiEnt
 	AttrNumber	attno;
 	char	   *quals;
 	uint64		xmax;
+	TransactionId xmin;
+	uint32		xcnt;
+	int32		subxcnt;
+	TransactionId *xip;
+	TransactionId *subxip;
 	int			nset;
 	int64	   *set;
 	uint64		used;			/* sift_cache_tick() of the last use */
@@ -31,11 +33,14 @@ typedef struct SemiEnt
 
 static SemiEnt ents[SEMI_ENTRIES];
 static bool registered;
+#ifdef SIFT_TESTING
+uint64 sift_semi_cache_hits;
+#endif
 
 static bool
-settled_xmax(Snapshot snap, uint64 *xmax)
+cache_snapshot(Snapshot snap, uint64 *xmax)
 {
-	if (snap->snapshot_type != SNAPSHOT_MVCC || snap->xcnt != 0 || snap->subxcnt != 0 || snap->suboverflowed || snap->takenDuringRecovery || IsolationIsSerializable() ||
+	if (snap->snapshot_type != SNAPSHOT_MVCC || snap->suboverflowed || snap->takenDuringRecovery || IsolationIsSerializable() ||
 		TransactionIdIsValid(GetTopTransactionIdIfAny()) || TransactionIdIsValid(GetCurrentTransactionIdIfAny()))
 		return false;
 	*xmax = U64FromFullTransactionId(FullTransactionIdFromAllowableAt(ReadNextFullTransactionId(), snap->xmax));
@@ -98,10 +103,14 @@ ent_free(void)
 }
 
 static SemiEnt *
-ent_find(Oid dim, AttrNumber attno, const char *quals, uint64 xmax)
+ent_find(Oid dim, AttrNumber attno, const char *quals, uint64 xmax, Snapshot snap)
 {
 	for (int i = 0; i < SEMI_ENTRIES; i++)
-		if (ents[i].cx != NULL && ents[i].dim == dim && ents[i].attno == attno && ents[i].xmax == xmax && strcmp(ents[i].quals, quals) == 0)
+		if (ents[i].cx != NULL && ents[i].dim == dim && ents[i].attno == attno && ents[i].xmax == xmax && ents[i].xmin == snap->xmin &&
+			ents[i].xcnt == snap->xcnt && ents[i].subxcnt == snap->subxcnt &&
+			(!snap->xcnt || memcmp(ents[i].xip, snap->xip, snap->xcnt * sizeof(TransactionId)) == 0) &&
+			(!snap->subxcnt || memcmp(ents[i].subxip, snap->subxip, snap->subxcnt * sizeof(TransactionId)) == 0) &&
+			strcmp(ents[i].quals, quals) == 0)
 			return &ents[i];
 	return NULL;
 }
@@ -112,9 +121,12 @@ sift_semi_cache_get(Oid dim, AttrNumber attno, const char *quals, Snapshot snaps
 	uint64		xmax;
 	SemiEnt    *e;
 
-	if (!settled_xmax(snapshot, &xmax) || (e = ent_find(dim, attno, quals, xmax)) == NULL)
+	if (!cache_snapshot(snapshot, &xmax) || (e = ent_find(dim, attno, quals, xmax, snapshot)) == NULL)
 		return false;
 	e->used = sift_cache_tick();
+#ifdef SIFT_TESTING
+	sift_semi_cache_hits++;
+#endif
 	*nset = e->nset;
 	*set = NULL;
 	if (e->nset > 0)
@@ -134,15 +146,16 @@ sift_semi_cache_put(Oid dim, AttrNumber attno, const char *quals, Snapshot snaps
 				fresh;
 	MemoryContext cx;
 
-	if (!settled_xmax(snapshot, &xmax))
+	if (!cache_snapshot(snapshot, &xmax))
 		return;
-	need = strlen(quals) + 1 + (Size) Max(nset, 0) * sizeof(int64);
+	need = strlen(quals) + 1 + (Size) Max(nset, 0) * sizeof(int64) +
+		((Size) snapshot->xcnt + snapshot->subxcnt) * sizeof(TransactionId);
 	if (!registered)
 	{
 		sift_cache_register(&semi_kind);
 		registered = true;
 	}
-	if (!sift_cache_room(need + 1024) || ent_find(dim, attno, quals, xmax) != NULL)
+	if (!sift_cache_room(need + 1024) || ent_find(dim, attno, quals, xmax, snapshot) != NULL)
 		return;
 	if ((e = ent_free()) == NULL)
 	{
@@ -151,6 +164,13 @@ sift_semi_cache_put(Oid dim, AttrNumber attno, const char *quals, Snapshot snaps
 	}
 	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache semi set");
 	fresh = (SemiEnt) {.cx = cx,.dim = dim,.attno = attno,.xmax = xmax,.nset = nset,.used = sift_cache_tick()};
+	fresh.xmin = snapshot->xmin;
+	fresh.xcnt = snapshot->xcnt;
+	fresh.subxcnt = snapshot->subxcnt;
+	if (fresh.xcnt)
+		fresh.xip = memcpy(MemoryContextAlloc(cx, fresh.xcnt * sizeof(TransactionId)), snapshot->xip, fresh.xcnt * sizeof(TransactionId));
+	if (fresh.subxcnt)
+		fresh.subxip = memcpy(MemoryContextAlloc(cx, fresh.subxcnt * sizeof(TransactionId)), snapshot->subxip, fresh.subxcnt * sizeof(TransactionId));
 	fresh.quals = MemoryContextStrdup(cx, quals);
 	if (nset > 0)
 	{

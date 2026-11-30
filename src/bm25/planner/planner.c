@@ -61,12 +61,13 @@ split_quals(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, bool ranked, S
 		else
 			c->residual = lappend(c->residual, rinfo);
 	}
-	if (c->queries != NIL && ranked && ii->ncolumns > ii->nkeycolumns)
+	if (c->queries != NIL && ii->ncolumns > ii->nkeycolumns)
 	{
 		double		sel = 1.0;
 
 		c->attr = scan_attr_tests(root, rel, ii, c->residual, &c->attr_sel, &c->attr_all);
-		c->semi = scan_semi_tests(root, rel, ii, &c->semi_rels, &sel);
+		if (ranked)
+			c->semi = scan_semi_tests(root, rel, ii, &c->semi_rels, &sel);
 		c->attr_sel *= sel;
 	}
 	return c->queries != NIL;
@@ -492,7 +493,7 @@ static bool
 count_cand(PlannerInfo *root, RelOptInfo *rel, ScanCand *c)
 {
 	foreach_node(IndexOptInfo, ii, rel->indexlist)
-		if (split_quals(root, rel, ii, false, c) && c->residual == NIL)
+		if (split_quals(root, rel, ii, false, c) && (c->residual == NIL || c->attr_all))
 			return true;
 	return false;
 }

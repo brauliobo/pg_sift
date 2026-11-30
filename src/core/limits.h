@@ -209,7 +209,7 @@
 	X(rank_batch_leaves, "RANK_BATCH_MAX_LEAVES", "bm25/bounds.c", 4, "terms", \
 	  "scoring leaves of a top-k query up to which the batched block-max ranking is used", \
 	  "normal plan: the query is ranked by max-score over the superblocks instead", "-", 0) \
-	X(rank_batch_units, "RANK_BATCH_MAX_UNITS", "bm25/bounds.c", 2048, "units", \
+	X(rank_batch_units, "RANK_BATCH_MAX_UNITS", "bm25/bounds.c", 65536, "units", \
 	  "ranking units of a top-k query up to which the batched block-max ranking is used", \
 	  "normal plan: the query is ranked by max-score over the superblocks instead", "-", 0) \
 	X(prefetch_blocks, "SIFT_PREFETCH_MAX_BLKS", "core/f1/store/store.h", 512, "blocks", \

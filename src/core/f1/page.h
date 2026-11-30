@@ -366,10 +366,18 @@ typedef struct SiftWbufWideHeaderData
 	uint64		wide[SIFT_WBUF_WIDE_WORDS];	/* 8,192-bit bloom of term hashes */
 } SiftWbufWideHeaderData;
 
+typedef struct SiftWbufFieldHeaderData
+{
+	SiftWbufWideHeaderData wide;
+	uint32		sum_fdl[SIFT_MAX_FIELDS];
+	uint32		nfdocs;
+} SiftWbufFieldHeaderData;
+
 #define SIFT_WBUFPAGE_SEALED	0x0001
 #define SIFT_WBUFPAGE_SPANS	0x0002
 #define SIFT_WBUFPAGE_WIDE	0x0004	/* the wide bloom of the page is filled (set when the page is full: the pages being appended to have the small one) */
 #define SIFT_WBUFPAGE_KEYS	0x0008	/* column buffer of format SIFT_COL_FORMAT_WBUFKEY: some row that starts on the page has a key, and kmin..kmax of the page head hold the range of the keys */
+#define SIFT_WBUFPAGE_DELETED	0x0020
 #define SIFT_WBUFPAGE_LEAF_SHIFT 8		/* the bits above hold the leaf the range is of, plus one (0: no row has started on the page) */
 #define SIFT_WBUFPAGE_LEAF_MASK	0xff00
 #define SIFT_WBUFPAGE_KEYUNK	0x0010	/* column buffer of format SIFT_COL_FORMAT_WBUFKEY: a row that starts on the page has a key the range cannot hold (an overflow value), so a read of a key range reads the page */

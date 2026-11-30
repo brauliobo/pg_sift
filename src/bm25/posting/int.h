@@ -62,12 +62,30 @@ typedef struct PosWin
 	uint32		cap;
 } PosWin;
 
+typedef struct SiftPostStream
+{
+	uint64		groups;
+	uint64		blkrows;
+	uint64		l1;
+	uint64		nib;
+	uint64		esc;
+	uint64		end;
+	uint8	   *payload;
+	Size		payload_cap;
+	uint8	   *tf;
+	Size		tf_cap;
+	uint8	   *decoded;
+	Size		decoded_cap;
+	uint32		decoded_group;
+} SiftPostStream;
+
 struct SiftPostingCursor
 {
 	SiftTermInfo info;
 	sift_cur	cur;
 	uint8	   *curbuf;
 	const uint8 *blob;
+	SiftPostStream *stream;
 	const SiftGroupScore *gs;	/* GROUPED */
 	uint32		ng;
 	const uint8 *blkrows;
@@ -80,7 +98,6 @@ struct SiftPostingCursor
 	uint64		posoff;			/* its offset in the segment stream */
 	uint32		poslen;
 	uint32		nck;
-	uint32	   *ckpt;			/* checkpoints, read with the first position */
 	PosWin		win;
 	uint32		cblk;			/* position blocks: the block open in bk, + 1 (0 = none) */
 	SiftPosBlk	bk;

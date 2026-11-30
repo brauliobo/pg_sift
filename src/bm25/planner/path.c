@@ -17,6 +17,7 @@
 #include "optimizer/paths.h"
 #include "optimizer/planner.h"
 #include "optimizer/prep.h"
+#include "optimizer/restrictinfo.h"
 #include "optimizer/tlist.h"
 #include "utils/array.h"
 #include "utils/float.h"
@@ -29,6 +30,7 @@
 #include "bm25/am.h"
 #include "bm25/estimate.h"
 #include "bm25/eval/eval.h"
+#include "bm25/parallel.h"
 #include "bm25/planner/planner.h"
 #include "bm25/planner/int.h"
 #include "bm25/pushdown.h"
@@ -583,7 +585,9 @@ add_scan_paths(PlannerInfo *root, RelOptInfo *rel, ScanCand *c, const ScanEst *e
 			   BitmapHeapPath *filter, bool push, bool parallel, bool only_best, CustomPath **best, CustomPath **best_partial)
 {
 	CustomPath *cp = scan_path(root, rel, c, est, mode, k, pathkeys, filter, push, 0);
-	int			nworkers = parallel && (!push || filter->path.parallel_safe) ? scan_workers(rel, c, &est->sc, mode, k) : 0;
+	double		shared_hits = mode != SIFT_MODE_RANKED ? 0 : list_length(root->query_pathkeys) > 1 ? Max(k, est->sc.docs) : k;
+	bool		fits = shared_hits * sizeof(SiftParHit) <= (double) work_mem * 512;
+	int			nworkers = parallel && fits && (!push || filter->path.parallel_safe) ? scan_workers(rel, c, &est->sc, mode, k) : 0;
 
 	if (cheaper(cp, *best))
 		*best = cp;
@@ -759,12 +763,13 @@ count_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, Sca
 				vet,
 				shared;
 
+	cp->custom_private = lappend(cp->custom_private, extract_actual_clauses(c->residual, false));
 	scan_cost(root, input_rel, c, false, &sc);
 	dict = parallel_dict_cost(&sc.idx, nworkers);
 	vet = sift_relid_is_sift_table(heapoid) ? sc.docs * SIFT_TABLE_VET_OPS * cpu_operator_cost :
 		Min(sc.docs, Max(input_rel->pages, 1)) * sc.page + sc.docs * cpu_tuple_cost;
 	shared = (sc.idx.known ? sc.idx.cost - dict : 0) +
-		(1.0 - input_rel->allvisfrac) * vet +
+		(c->attr != NIL ? c->attr_sel : 1.0 - input_rel->allvisfrac) * vet +
 		sc.docs * cpu_operator_cost * POSTING_CPU_FRACTION;
 	cp->path.rows = 1;
 	cp->path.parallel_safe = parallel_ok(output_rel);

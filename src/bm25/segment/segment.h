@@ -39,6 +39,7 @@ typedef struct SiftDocSBRef
 #define SIFT_ATTR_NOROWS	1
 #define SIFT_ATTR_NOUNK		2		/* no doc of the SB is unknown in this column: base and unk are its exact range, and a test no value of it passes drops the SB (an older segment never sets it) */
 #define SIFT_ATTR_MAXWIDTH	56
+#define SIFT_ATTR_RAW		64
 #define SIFT_ATTR_TABLE		16384	/* codes of a block for which an IN test is a table of bytes, not a search of its set */
 
 /* The source of the values of the docs of a page at a write: state[col * n + i] and vals[col * n + i] for the doc at offs[i] of block blk */
@@ -168,6 +169,7 @@ typedef struct SiftAttrBlock
 	int			nslots[SIFT_BLK_PAGES];	/* the slots of each row */
 } SiftAttrBlock;
 
+extern void sift_seg_attr_page_mask(const SiftAttrBlock *ab, int pg, const SiftAttrTest *test, uint64 *mask, uint64 *unknown);
 extern void sift_seg_block_attr(SiftSegment *seg, const SiftDocChunk *dc, int block, uint32 want, int col, SiftAttrBlock *out);
 
 /* The value of slot (offset - 1) in the row of page pg of the block: an SiftAttrState, and the value in *v for SIFT_AV_VALUE */
@@ -179,6 +181,11 @@ sift_attr_get(const SiftAttrBlock *a, int pg, int slot, int64 *v)
 
 	if (a->norows || a->row[pg] == NULL)
 		return SIFT_AV_UNKNOWN;
+	if (a->width == SIFT_ATTR_RAW)
+	{
+		memcpy(v, a->row[pg] + slot * sizeof(*v), sizeof(*v));
+		return a->row[pg][a->nslots[pg] * sizeof(*v) + slot];
+	}
 	bit = (uint64) slot * a->width;
 	memcpy(&code, a->row[pg] + (bit >> 3), sizeof(code));
 	code = (code >> (bit & 7)) & ((UINT64CONST(1) << a->width) - 1);
@@ -186,7 +193,7 @@ sift_attr_get(const SiftAttrBlock *a, int pg, int slot, int64 *v)
 		return SIFT_AV_NULL;
 	if (code == a->unk)
 		return SIFT_AV_UNKNOWN;
-	*v = a->base + (int64) code - 1;
+	*v = (int64) ((uint64) a->base + code - 1);
 	return SIFT_AV_VALUE;
 }
 
@@ -216,6 +223,7 @@ typedef enum SiftSegcacheKind
 	SIFT_SEGCACHE_FIELDDEAD
 } SiftSegcacheKind;
 
+extern bool sift_segcache_can_keep(Size size);
 extern bool sift_segcache_get(const SiftStreamReader *sr, int kind, uint64 id, Size size, MemoryContext mcxt,
 							  void **obj, void **handle);
 /* Is what sift_segcache_get would return already there and filled: no entry made, nothing pinned */
@@ -445,7 +453,7 @@ extern void sift_seg_stream(SiftSegment *seg, Size budget, const SiftSegSink *si
 /*
  * The same live part of a segment as a cursor, for a merge that reads its input segments directly: the docs in key order, or the
  * terms from lo (NULL: the first) with a live posting, each with its postings in key order. A cursor reads either, not both. The
- * memory is that of sift_seg_stream. next_term gives info->df the number of live postings; the term and info are valid until the next call.
+ * memory is that of sift_seg_stream. next_term gives info->df an upper bound on live postings; the term and info are valid until the next call.
  */
 typedef struct SiftSegCursor SiftSegCursor;
 

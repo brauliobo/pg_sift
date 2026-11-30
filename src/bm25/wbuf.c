@@ -50,9 +50,12 @@ sift_wbuf_bloom_has(const uint64 *bloom, int nwords, uint32 h)
 
 /* the format a buffer opened now has */
 static uint16
-new_format(void)
+new_format(Relation index)
 {
-	return sift_test_wbuf_narrow ? 0 : SIFT_WBUF_FORMAT_WIDE;
+	if (sift_test_wbuf_narrow)
+		return 0;
+	return IndexRelationGetNumberOfKeyAttributes(index) > 1 || *sift_options_fields(sift_index_options(index)) ?
+		SIFT_WBUF_FORMAT_FIELDS : SIFT_WBUF_FORMAT_WIDE;
 }
 
 static uint32
@@ -64,7 +67,9 @@ limit_pages(Relation index)
 uint64
 sift_wbuf_seal(Relation index, bool force)
 {
-	return sift_lane_seal(index, force, hdr_size(new_format()), new_format(), 0, limit_pages(index), sift_wbuf_has_docs);
+	uint16		format = new_format(index);
+
+	return sift_lane_seal(index, force, hdr_size(format), format, 0, limit_pages(index), sift_wbuf_has_docs);
 }
 
 /*
@@ -75,7 +80,9 @@ sift_wbuf_seal(Relation index, bool force)
 uint64
 sift_wbuf_seal_vacuum(Relation index)
 {
-	return sift_lane_seal(index, false, hdr_size(new_format()), new_format(), 0, WBUF_VACUUM_SEAL_PAGES, sift_wbuf_has_docs);
+	uint16		format = new_format(index);
+
+	return sift_lane_seal(index, false, hdr_size(format), format, 0, WBUF_VACUUM_SEAL_PAGES, sift_wbuf_has_docs);
 }
 
 /* Cached per relation: the active segment and the lane tails last seen */
@@ -98,7 +105,9 @@ get_hint(Relation index)
 static void
 refresh_hint(Relation index, WbufHint *h, uint32 analyzer_hash)
 {
-	sift_lane_refresh(index, analyzer_hash, "analyzer options", hdr_size(new_format()), new_format(), 0, sift_maint_make_room,
+	uint16		format = new_format(index);
+
+	sift_lane_refresh(index, analyzer_hash, "analyzer options", hdr_size(format), format, 0, sift_maint_make_room,
 					  &h->gen, &h->hdr, &h->format, h->tail);
 }
 
@@ -119,7 +128,27 @@ fit(Size room, const SiftTermFreq *t, int nterms, int nfields, int *termbytes)
 }
 
 static void
-put_piece(Page page, ItemPointer tid, uint32 dl, const uint16 *fdl, int nfields, bool cont, const SiftTermFreq *t, int n, int termbytes)
+add_fields(Page page, uint16 format, const uint16 *fdl, int nf)
+{
+	SiftWbufFieldHeaderData *ph = (SiftWbufFieldHeaderData *) WBUFPAGE(page);
+
+	if (format < SIFT_WBUF_FORMAT_FIELDS || nf == 0)
+		return;
+	ph->nfdocs++;
+	for (int f = 0; f < nf; f++)
+		ph->sum_fdl[f] += fdl[f];
+}
+
+static void
+edit_fields(SiftPageEdit *edit, uint16 format)
+{
+	if (format >= SIFT_WBUF_FORMAT_FIELDS)
+		sift_page_edit_extra(edit, SIFT_PAGE_DATA_OFFSET + sizeof(SiftWbufWideHeaderData),
+							 sizeof(SiftWbufFieldHeaderData) - sizeof(SiftWbufWideHeaderData));
+}
+
+static void
+put_piece(Page page, uint16 format, ItemPointer tid, uint32 dl, const uint16 *fdl, int nfields, bool cont, const SiftTermFreq *t, int n, int termbytes)
 {
 	SiftWbufPageHeaderData *ph = WBUFPAGE(page);
 	int			nf = cont ? 0 : nfields;
@@ -136,7 +165,10 @@ put_piece(Page page, ItemPointer tid, uint32 dl, const uint16 *fdl, int nfields,
 	d->flags = cont ? SIFT_WBUF_CONT : nf ? SIFT_WBUF_FIELDDL : 0;
 	d->reserved = nf;
 	if (nf)
+	{
 		memcpy(d + 1, fdl, nf * sizeof(uint16));
+		add_fields(page, format, fdl, nf);
+	}
 	d->nterms = n;
 	d->dl = cont ? 0 : dl;
 	d->termbytes = termbytes;
@@ -175,10 +207,10 @@ typedef struct PieceArg
 
 /* The page is full: the terms of its records, and those of the piece that goes in it, go to the wide bloom (the append of a record changes the head of the page, whose log record grows with the bytes it changes); built before the link is logged */
 static void
-wide_bloom(Page page, const SiftTermFreq *t, int n, uint64 *wide)
+wide_bloom(Page page, uint16 format, const SiftTermFreq *t, int n, uint64 *wide)
 {
 	memset(wide, 0, SIFT_WBUF_WIDE_WORDS * sizeof(uint64));
-	for (Size pos = sizeof(SiftWbufWideHeaderData); pos < SiftPageGetUsed(page);)
+	for (Size pos = hdr_size(format); pos < SiftPageGetUsed(page);)
 	{
 		const SiftWbufDocData *d = (const SiftWbufDocData *) (SiftPageGetData(page) + pos);
 		const uint32 *hash = REC_HASH(d);
@@ -198,7 +230,7 @@ fill_piece(Page cp, Page np, void *arg)
 
 	if (a->place)
 	{
-		put_piece(cp, a->tid, a->dl, a->fdl, a->nfields, a->cont, a->t, a->n, a->termbytes);
+		put_piece(cp, a->format, a->tid, a->dl, a->fdl, a->nfields, a->cont, a->t, a->n, a->termbytes);
 		if (a->spans)
 			WBUFPAGE(cp)->flags |= SIFT_WBUFPAGE_SPANS;
 	}
@@ -239,7 +271,8 @@ write_doc(Relation index, WbufHint *h, int lane, Buffer cur, ItemPointer tid, co
 			SiftPageEdit ed;
 
 			sift_page_edit_begin(&ed, cur, SIFT_PAGE_DATA_OFFSET + sizeof(SiftWbufPageHeaderData));
-			put_piece(ed.page, tid, dl, fdl, nfields, !first, t + i, n, tb);
+			edit_fields(&ed, h->format);
+			put_piece(ed.page, h->format, tid, dl, fdl, nfields, !first, t + i, n, tb);
 			sift_page_edit_end(index, &ed, 1);
 			break;
 		}
@@ -248,7 +281,7 @@ write_doc(Relation index, WbufHint *h, int lane, Buffer cur, ItemPointer tid, co
 						  !(first && RECSIZE(nterms, whole_bytes, nfields) <= SIFT_PAGE_PAYLOAD - hdr_size(h->format)));
 		pa = (PieceArg) {tid, dl, fdl, nfields, !first, t + i, n, tb, i + n < nterms, h->format, place};
 		if (h->format >= SIFT_WBUF_FORMAT_WIDE)
-			wide_bloom(BufferGetPage(cur), place ? t + i : NULL, place ? n : 0, pa.wide);
+			wide_bloom(BufferGetPage(cur), h->format, place ? t + i : NULL, place ? n : 0, pa.wide);
 		cur = sift_lane_link(index, h->gen, h->hdr, lane, cur, hdr_size(h->format), limit_pages(index),
 							 fill_piece, &pa, &crossed);
 		if (place)
@@ -303,7 +336,7 @@ sift_wbuf_append(Relation index, ItemPointer tid, const SiftTermFreq *terms, int
  * does a parallel worker), and before the commit. A subtransaction that aborts drops the docs it staged: their rows are dead, and VACUUM may reuse their addresses, which it
  * would not for a doc that is in the index.
  */
-#define STAGE_BYTES		(SIFT_PAGE_PAYLOAD - sizeof(SiftWbufWideHeaderData))	/* fit an empty page of either format */
+#define STAGE_BYTES		(SIFT_PAGE_PAYLOAD - sizeof(SiftWbufFieldHeaderData))
 #define STAGE_SLOTS		64		/* stages of as many indexes, a page each: 512 KB, allocated as needed and freed at the end of the transaction */
 #define STAGE_PAGE(s)	((Page) (s)->page.data)
 #define STAGE_HDR		sizeof(SiftWbufPageHeaderData)
@@ -377,7 +410,7 @@ stage_take(const WbufStage *s, Size room, StageCopy *c)
 }
 
 static void
-append_recs(Page page, const StageCopy *c)
+append_recs(Page page, uint16 format, const StageCopy *c)
 {
 	SiftWbufPageHeaderData *ph = WBUFPAGE(page);
 	Size		used = SiftPageGetUsed(page);
@@ -385,6 +418,15 @@ append_recs(Page page, const StageCopy *c)
 	memcpy(SiftPageGetData(page) + used, c->recs, c->bytes);
 	ph->ndocs += c->ndocs;
 	ph->sum_dl += c->sum_dl;
+	if (format >= SIFT_WBUF_FORMAT_FIELDS)
+		for (Size pos = 0; pos < c->bytes;)
+		{
+			const SiftWbufDocData *d = (const SiftWbufDocData *) (c->recs + pos);
+			int			nf = REC_NFIELDS(d);
+
+			add_fields(page, format, (const uint16 *) (d + 1), nf);
+			pos += RECSIZE(d->nterms, d->termbytes, nf);
+		}
 	for (int i = 0; i < 4; i++)
 		ph->bloom[i] |= c->bloom[i];
 	SiftPageSetUsed(page, used + c->bytes);
@@ -400,7 +442,7 @@ fill_stage(Page cp, Page np, void *arg)
 		memcpy(((SiftWbufWideHeaderData *) WBUFPAGE(cp))->wide, f->wide, sizeof(f->wide));
 		WBUFPAGE(cp)->flags |= SIFT_WBUFPAGE_WIDE;
 	}
-	append_recs(np, &f->copy);
+	append_recs(np, f->format, &f->copy);
 }
 
 /* The staged docs go to the tail of a lane in one record, and those that do not fit it to a new page in another */
@@ -430,14 +472,15 @@ flush_stage(Relation index, WbufStage *s)
 	if (c.bytes > 0)
 	{
 		sift_page_edit_begin(&ed, buf, SIFT_PAGE_DATA_OFFSET + sizeof(SiftWbufPageHeaderData));
-		append_recs(ed.page, &c);
+		edit_fields(&ed, hint.format);
+		append_recs(ed.page, hint.format, &c);
 		sift_page_edit_end(index, &ed, 1);
 	}
 	if (c.bytes < total)
 	{
 		f = (StageFill) {{c.recs + c.bytes, total - c.bytes, sh->ndocs - c.ndocs, sh->sum_dl - c.sum_dl, sh->bloom}, hint.format};
 		if (hint.format >= SIFT_WBUF_FORMAT_WIDE)
-			wide_bloom(BufferGetPage(buf), NULL, 0, f.wide);
+			wide_bloom(BufferGetPage(buf), hint.format, NULL, 0, f.wide);
 		buf = sift_lane_link(index, hint.gen, hint.hdr, lane, buf, hdr_size(hint.format), limit_pages(index), fill_stage, &f, &crossed);
 	}
 	hint.tail[lane] = BufferGetBlockNumber(buf);
@@ -526,7 +569,7 @@ stage_append(Relation index, ItemPointer tid, const SiftTermFreq *terms, int nte
 	{
 		if (fit(STAGE_BYTES - stage_bytes(s), terms, nterms, nfields, &tb) == nterms)
 		{
-			put_piece(STAGE_PAGE(s), tid, dl, fdl, nfields, false, terms, nterms, tb);
+			put_piece(STAGE_PAGE(s), 0, tid, dl, fdl, nfields, false, terms, nterms, tb);
 			return false;
 		}
 		flush_stage(index, s);

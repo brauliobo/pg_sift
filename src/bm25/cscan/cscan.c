@@ -164,7 +164,7 @@ scan_verify(void *arg, ItemPointer tid, bool want_doc, text **doc)
 	if (ss->quals && !ss->late)
 	{
 		ResetExprContext(econtext);
-		econtext->ecxt_scantuple = fill_scan_slot(ss, 0);
+		econtext->ecxt_scantuple = ss->mode == SIFT_MODE_COUNT ? ss->heapslot : fill_scan_slot(ss, 0);
 		if (!ExecQual(ss->quals, econtext))
 			return false;
 	}

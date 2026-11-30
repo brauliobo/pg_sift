@@ -14,7 +14,7 @@ typedef struct SiftHitSpill SiftHitSpill;
 
 /* The sort, holding at most work_mem_kb in memory, made in mcxt; NULL where the host has none */
 extern SiftHitSpill *sift_hitspill_begin(MemoryContext mcxt, int work_mem_kb);
-extern void sift_hitspill_put(SiftHitSpill *s, SiftKey key, float4 score);
+extern void sift_hitspill_put(SiftHitSpill *s, SiftKey key, SiftKey root, float4 score);
 /* After the last put and before the first next */
 extern void sift_hitspill_sort(SiftHitSpill *s);
 /* The next hit, best first; false at the end */

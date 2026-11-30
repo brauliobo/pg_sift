@@ -156,6 +156,7 @@ extern SiftPostingCursor *sift_post_open(SiftStreamReader *sr, const SiftTermInf
 										 MemoryContext mcxt);
 
 /* As sift_post_open, for a segment a maintenance pass reads once: the blob and the bounds of the term are in mcxt, not kept by the backend (bm25/segcache.c) */
+extern SiftPostingCursor *sift_post_open_stream(SiftStreamReader *sr, const SiftTermInfo *info, MemoryContext mcxt);
 extern SiftPostingCursor *sift_post_open_uncached(SiftStreamReader *sr, const SiftTermInfo *info,
 												  MemoryContext mcxt);
 
@@ -176,6 +177,8 @@ typedef struct SiftPostStats
 	uint64		blob_bytes;
 	uint64		blob_hits;		/* term blobs found in the backend's cache instead */
 	uint64		group_tf;		/* groups whose tf stream was decoded whole */
+	uint64		pos_ckpt_bytes;
+	uint64		stream_groups;
 	uint64		block_tf;		/* blocks whose tf stream was decoded on their own */
 } SiftPostStats;
 extern SiftPostStats sift_post_stats;

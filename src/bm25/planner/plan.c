@@ -129,6 +129,7 @@ sift_plan_count(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlis
 	cs->flags = best->flags;
 	cs->custom_scan_tlist = tlist;
 	cs->custom_private = list_copy_head(best->custom_private, SIFT_NPRIV);
+	cs->custom_private = lappend(cs->custom_private, copyObject(list_nth(best->custom_private, SIFT_NPRIV + 2)));
 	cs->custom_exprs = list_make5(copyObject(list_nth(best->custom_private, SIFT_NPRIV)), NIL, NIL, NIL, NIL);
 	cs->methods = &sift_count_plan_methods;
 	root->glob->relationOids = lappend_oid(root->glob->relationOids,

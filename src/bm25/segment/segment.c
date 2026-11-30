@@ -183,6 +183,8 @@ docmap(SiftSegment *seg)
 		seg_read(seg, s->off + s->len - sizeof(tail), sizeof(tail), tail);
 		memcpy(&dm->recs_end, tail, sizeof(uint64));
 		memcpy(&dm->ncols, tail + 8, sizeof(uint32));
+		dm->azones = (dm->ncols & SIFT_ATTR_ZONES) != 0;
+		dm->ncols &= ~SIFT_ATTR_ZONES;
 		if (seg->fmt >= SIFT_SEGFMT_FIELDDL)
 		{
 			dm->ft = MemoryContextAlloc(seg->mcxt, sizeof(SiftFieldDlTrailer));
@@ -196,7 +198,7 @@ docmap(SiftSegment *seg)
 		}
 		if (dm->ncols > SIFT_ATTR_MAXCOLS || (dm->ncols == 0 && seg->fmt < SIFT_SEGFMT_FIELDDL))
 			corrupt(seg, "DOCMAP lists %u INCLUDE columns.", dm->ncols);
-		adirlen = (uint64) nsb * dm->ncols * sizeof(SiftAttrRef);
+		adirlen = (uint64) nsb * dm->ncols * (dm->azones ? sizeof(SiftAttrDirEntry) : sizeof(SiftAttrRef));
 		if (adirlen + (uint64) nsb * sizeof(SiftDocSBRef) + extra > s->len)
 			corrupt(seg, "DOCMAP of %llu bytes lists %u SBs and their INCLUDE and field records.", ULL(s->len), nsb);
 		dm->dir_off = s->off + s->len - extra - adirlen - nsb * sizeof(SiftDocSBRef);
@@ -583,19 +585,23 @@ sift_seg_attr_ncols(SiftSegment *seg)
 #define ATTR_POINT_READS	16
 #define ATTR_POINT_MIN		8192
 
-static const SiftAttrRef *
+static const uint8 *
 attr_dir_ref(SiftSegment *seg, DocMap *dm, int64 i, int col)
 {
-	Size		bytes = (Size) dm->nsb * dm->ncols * sizeof(SiftAttrRef);
+	Size		stride = dm->azones ? sizeof(SiftAttrDirEntry) : sizeof(SiftAttrRef),
+				bytes = (Size) dm->nsb * dm->ncols * stride,
+				pos = ((Size) i * dm->ncols + col) * stride;
 	uint64		off = dm->dir_off + (uint64) dm->nsb * sizeof(SiftDocSBRef);
 	void	   *dir,
 			   *handle;
 
+	if (dm->adir)
+		return dm->adir + pos;
 	if (bytes > ATTR_POINT_MIN && dm->areads < ATTR_POINT_READS && !sift_segcache_has(&seg->sr, SIFT_SEGCACHE_ATTRDIR, off, bytes))
 	{
 		dm->areads++;
-		seg_read(seg, off + ((uint64) i * dm->ncols + col) * sizeof(SiftAttrRef), sizeof(SiftAttrRef), &dm->atmp);
-		return &dm->atmp;
+		seg_read(seg, off + pos, stride, &dm->atmp);
+		return (const uint8 *) &dm->atmp;
 	}
 	if (!sift_seg_cache_get(seg, SIFT_SEGCACHE_ATTRDIR, off, bytes, &dir, &handle))
 	{
@@ -604,19 +610,14 @@ attr_dir_ref(SiftSegment *seg, DocMap *dm, int64 i, int col)
 			sift_segcache_ready(handle);
 	}
 	dm->adir = dir;
-	return &dm->adir[i * dm->ncols + col];
+	return dm->adir + pos;
 }
 
 /* The directory entry of the INCLUDE column col of the SB at index i of the docmap directory */
 static const SiftAttrRef *
 attr_ref(SiftSegment *seg, DocMap *dm, int64 i, int col)
 {
-	const SiftAttrRef *a;
-
-	if (dm->adir == NULL)
-		a = attr_dir_ref(seg, dm, i, col);
-	else
-		a = &dm->adir[i * dm->ncols + col];
+	const SiftAttrRef *a = (const SiftAttrRef *) attr_dir_ref(seg, dm, i, col);
 	if (a->off < dm->recs_end || a->len < sizeof(SiftAttrColHdr) || a->off % 4 != 0 || a->off + a->len > dm->dir_off)
 		corrupt(seg, "INCLUDE record of SB %u (%u bytes at %llu) is outside the records.", dm->dir[i].sb, a->len, ULL(a->off));
 	return a;
@@ -646,7 +647,7 @@ attr_load(SiftSegment *seg, DocMap *dm, int col)
 	memcpy(h, dm->arec[col], sizeof(*h));
 	if (!(h->flags & SIFT_ATTR_NOROWS))
 	{
-		if (h->width == 0 || h->width > SIFT_ATTR_MAXWIDTH)
+		if (h->width == 0 || (h->width > SIFT_ATTR_MAXWIDTH && h->width != SIFT_ATTR_RAW))
 			corrupt(seg, "INCLUDE record of SB %u has a column of width %u.", dm->dir[i].sb, h->width);
 		for (int p = 0; p < SIFT_SB_PAGES; p++)
 		{
@@ -724,9 +725,13 @@ sift_seg_attr_excludes(SiftSegment *seg, uint32 sb, const SiftAttrTest *tests, i
 
 		if (tests[k].col >= dm->ncols)
 			continue;
-		seg_read(seg, attr_ref(seg, dm, i, tests[k].col)->off, sizeof(h), &h);
+		if (dm->azones)
+			memcpy(&h, attr_dir_ref(seg, dm, i, tests[k].col) + offsetof(SiftAttrDirEntry, zone), sizeof(h));
+		else
+			seg_read(seg, attr_ref(seg, dm, i, tests[k].col)->off, sizeof(h), &h);
 		if ((h.flags & (SIFT_ATTR_NOROWS | SIFT_ATTR_NOUNK)) == SIFT_ATTR_NOUNK &&
-			zone_fails(&tests[k], h.base, h.unk < 2 ? h.base - 1 : h.base + (int64) (h.unk - 2)))
+			zone_fails(&tests[k], h.base, h.width == SIFT_ATTR_RAW ? (int64) h.unk :
+					   h.unk < 2 ? -1 : (int64) ((uint64) h.base + h.unk - 2)))
 			return true;
 	}
 	return false;
@@ -749,4 +754,28 @@ sift_seg_block_attr(SiftSegment *seg, const SiftDocChunk *dc, int block, uint32 
 		out->row[pg] = !out->norows && (want >> pg & 1) && dm->rows[page] ? dm->arec[col] + dm->arow[col][page] : NULL;
 		out->nslots[pg] = dm->rowlen[page];
 	}
+}
+
+void
+sift_seg_attr_page_mask(const SiftAttrBlock *ab, int pg, const SiftAttrTest *test, uint64 *mask, uint64 *unknown)
+{
+	if (ab == NULL || ab->row[pg] == NULL)
+	{
+		if (unknown)
+			for (int k = 0; k < SIFT_OFFMASK_WORDS; k++)
+				unknown[k] |= mask[k];
+		return;
+	}
+	for (int k = 0; k < SIFT_OFFMASK_WORDS; k++)
+		for (uint64 m = mask[k]; m; m &= m - 1)
+		{
+			int			bit = pg_rightmost_one_pos64(m);
+			int64		v = 0;
+			int			st = sift_attr_get(ab, pg, k * 64 + bit, &v);
+
+			if (unknown && st == SIFT_AV_UNKNOWN)
+				unknown[k] |= UINT64CONST(1) << bit;
+			if (!sift_attr_test_pass(test, st, v))
+				mask[k] &= ~(UINT64CONST(1) << bit);
+		}
 }

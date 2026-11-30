@@ -5,7 +5,6 @@
 #include "bm25/deadkeys.h"
 #include "core/memtrack.h"
 
-/* Index entry of a hit whose visible tuple sits elsewhere on the page (HOT chain) */
 typedef struct HotEnt
 {
 	SiftKey		vis;
@@ -39,6 +38,11 @@ ties_forget(SiftRanker *r, SiftTopK *tk)
 	for (int64 i = 0; i < tk->ntie; i++)
 		hot_take(r, tk->tie[i].key);
 	tk->ntie = tk->nlazy = 0;
+	if (r->spill)
+	{
+		rank_spill_end(r);
+		r->nhit = 0;
+	}
 }
 
 void
@@ -49,10 +53,28 @@ hot_forget(SiftRanker *r)
 	r->hot = NULL;
 }
 
-/*
- * The hits a search holds (the K best, the ties and the candidates waiting) must fit work_mem, and one allocation, as each array of them is one: K is unbounded
- * without a limit, and one search then holds every match
- */
+static const SiftHit *
+rank_spill_head(SiftRanker *r)
+{
+	if (!r->spill_ready)
+		r->spill_ready = sift_hitspill_next(r->spill, &r->spill_head.key, &r->spill_head.score);
+	return &r->spill_head;
+}
+void
+rank_spill_end(SiftRanker *r)
+{
+	if (r->spill)
+		sift_hitspill_end(r->spill);
+	r->spill = NULL;
+	r->spill_ready = false;
+}
+
+static bool
+rank_fits(Size bytes)
+{
+	return bytes <= Min((Size) work_mem * 1024, MaxAllocSize) / 2;
+}
+
 static void
 rank_budget(const SiftTopK *tk, int64 hits)
 {
@@ -66,14 +88,10 @@ rank_budget(const SiftTopK *tk, int64 hits)
 						errhint("Use a smaller LIMIT, or %s.", hint)));
 }
 
-/*
- * A search without a limit holds every match, which may be more than work_mem: it keeps its hits in memory up to half of it and sorts the rest outside, in a tuplesort
- * of the other half (bm25/hitspill.h). The hits come back from there best first, as from the heap.
- */
 static bool
 rank_spill_flush(SiftRanker *r, SiftTopK *tk)
 {
-	if (!r->spill_ok || ((int64) Min(tk->k, 2 * tk->cap) * sizeof(SiftHit) + tk->lazycap * sizeof(SiftLazyHit)) / 1024 <= Min(work_mem, (int) (MaxAllocSize / 1024)) / 2)
+	if (!r->spill_ok || rank_fits(Min(tk->k, 2 * tk->cap) * sizeof(SiftHit)))
 		return false;
 	if (r->spill == NULL && (r->spill = sift_hitspill_begin(r->plan->mcxt, work_mem / 2)) == NULL)
 	{
@@ -81,18 +99,18 @@ rank_spill_flush(SiftRanker *r, SiftTopK *tk)
 		return false;
 	}
 	for (int64 i = 0; i < tk->n; i++)
-		sift_hitspill_put(r->spill, hot_take(r, tk->hit[i].key), tk->hit[i].score);
+		sift_hitspill_put(r->spill, tk->hit[i].key, hot_take(r, tk->hit[i].key), tk->hit[i].score);
 	r->nhit += tk->n;
 	tk->n = 0;
+	tk->k = PG_INT64_MAX;
 	return true;
 }
 
-/* The search is over: what the heap still holds joins the sorted hits, which are all of them */
 static void
 rank_spill_finish(SiftRanker *r, SiftTopK *tk)
 {
 	for (int64 i = 0; i < tk->n; i++)
-		sift_hitspill_put(r->spill, hot_take(r, tk->hit[i].key), tk->hit[i].score);
+		sift_hitspill_put(r->spill, tk->hit[i].key, hot_take(r, tk->hit[i].key), tk->hit[i].score);
 	r->nhit += tk->n;
 	pfree(tk->hit);
 	sift_hitspill_sort(r->spill);
@@ -100,47 +118,63 @@ rank_spill_finish(SiftRanker *r, SiftTopK *tk)
 	r->hitcap = 0;
 }
 
-/* The hit at pos, read ahead from the sorted hits */
-static const SiftHit *
-rank_spill_head(SiftRanker *r)
+static bool
+tie_spill(SiftRanker *r, SiftTopK *tk)
 {
-	if (!r->spill_ready)
-		r->spill_ready = sift_hitspill_next(r->spill, &r->spill_head.key, &r->spill_head.score);
-	return &r->spill_head;
-}
-
-void
-rank_spill_end(SiftRanker *r)
-{
-	if (r->spill)
-		sift_hitspill_end(r->spill);
-	r->spill = NULL;
-	r->spill_ready = false;
-}
-
-/* A tie-inclusive search keeps, next to the K best hits, every verified hit that ties with the worst of them (r->ties) */
-static void
-tie_add(SiftRanker *r, SiftTopK *tk, SiftKey key, float4 score)
-{
-	if (tk->ntie == tk->tiecap)
+	r->spill = sift_hitspill_begin(r->plan->mcxt, work_mem / 2);
+	if (!r->spill)
 	{
-		tk->tiecap = Max(2 * tk->tiecap, 256);
-		rank_budget(tk, tk->cap);
-		SIFT_REGROW_IN(r->plan->mcxt, tk->tie, tk->tiecap * sizeof(SiftHit));
+		r->spill_ok = false;
+		return false;
+	}
+	for (int64 i = 0; i < tk->ntie; i++)
+		sift_hitspill_put(r->spill, tk->tie[i].key, hot_take(r, tk->tie[i].key), tk->tie[i].score);
+	r->nhit = tk->ntie;
+	tk->ntie = 0;
+	return true;
+}
+
+static bool
+tie_add(SiftRanker *r, SiftTopK *tk, SiftKey key, SiftKey root, float4 score)
+{
+	if (!r->spill && tk->ntie == tk->tiecap)
+	{
+		int64		cap = Max(2 * tk->tiecap, 256);
+
+		if (!r->spill_ok || rank_fits((tk->cap + cap) * sizeof(SiftHit) + tk->lazycap * sizeof(SiftLazyHit)) || !tie_spill(r, tk))
+		{
+			tk->tiecap = cap;
+			rank_budget(tk, tk->cap);
+			SIFT_REGROW_IN(r->plan->mcxt, tk->tie, cap * sizeof(SiftHit));
+		}
+	}
+	if (r->spill)
+	{
+		sift_hitspill_put(r->spill, key, root, score);
+		r->nhit++;
+		return false;
 	}
 	tk->tie[tk->ntie++] = (SiftHit) {.key = key,.score = score};
+	return true;
 }
 
-static void
+static bool
 tie_defer(SiftRanker *r, SiftTopK *tk, SiftKey key, float4 score, int seg)
 {
+	if (r->spill)
+		return false;
 	if (tk->nlazy == tk->lazycap)
 	{
-		tk->lazycap = Max(2 * tk->lazycap, 256);
+		int64		cap = Max(2 * tk->lazycap, 256);
+
+		if (r->spill_ok && !rank_fits((tk->cap + tk->tiecap) * sizeof(SiftHit) + cap * sizeof(SiftLazyHit)) && tie_spill(r, tk))
+			return false;
+		tk->lazycap = cap;
 		rank_budget(tk, tk->cap);
-		SIFT_REGROW_IN(r->plan->mcxt, tk->lazy, tk->lazycap * sizeof(SiftLazyHit));
+		SIFT_REGROW_IN(r->plan->mcxt, tk->lazy, cap * sizeof(SiftLazyHit));
 	}
 	tk->lazy[tk->nlazy++] = (SiftLazyHit) {.key = key,.score = score,.seg = seg};
+	return true;
 }
 
 static inline bool
@@ -178,11 +212,9 @@ rank_candidate(SiftRanker *r, SiftTopK *tk, SiftKey key, float4 score, int seg)
 	 * worst scores of a search are low and their groups large, so it waits (its score is exact when no text decides it) and the
 	 * search verifies the ones that tie with the final worst score (rank_close_ties)
 	 */
-	if (!heap && r->ties && !sift_kern_topk_admits(tk, score, (key & ~UINT64CONST(0xFFFF)) | 1))
-	{
-		tie_defer(r, tk, key, score, seg);
+	if (!heap && r->ties && !sift_kern_topk_admits(tk, score, (key & ~UINT64CONST(0xFFFF)) | 1) &&
+		tie_defer(r, tk, key, score, seg))
 		return;
-	}
 	sift_key_to_tid(key, &tid);
 	p->stats.candidates++;
 	old = MemoryContextSwitchTo(r->tmpcx);
@@ -208,7 +240,12 @@ rank_candidate(SiftRanker *r, SiftTopK *tk, SiftKey key, float4 score, int seg)
 		sift_kern_topk_push(tk, score, vis);
 		/* the hit the new one pushed out ties with the new worst one, or the worst score rose and the ties are behind it */
 		if (r->ties && full && tk->hit[0].score == out.score)
-			tie_add(r, tk, out.key, out.score);
+		{
+			SiftKey		root = hot_take(r, out.key);
+
+			if (tie_add(r, tk, out.key, root, out.score) && root != out.key)
+				hot_remember(r, out.key, root);
+		}
 		else if (full)
 		{
 			hot_take(r, out.key);
@@ -216,9 +253,7 @@ rank_candidate(SiftRanker *r, SiftTopK *tk, SiftKey key, float4 score, int seg)
 				ties_forget(r, tk);
 		}
 	}
-	else if (tie_hit(r, tk, score))
-		tie_add(r, tk, vis, score);
-	else
+	else if (!tie_hit(r, tk, score) || !tie_add(r, tk, vis, key, score))
 		return;
 	if (vis != key)
 		hot_remember(r, vis, key);
@@ -234,7 +269,6 @@ sift_rank_dead_tid(SiftRanker *r, ItemPointer tid)
 			sift_deadkeys_note(r->plan->seg[s], key);
 }
 
-/* Verifies the deferred candidates that tie with the final worst score and keeps the ones that pass */
 static void
 rank_close_ties(SiftRanker *r, SiftTopK *tk)
 {
@@ -262,8 +296,7 @@ rank_close_ties(SiftRanker *r, SiftTopK *tk)
 			continue;
 		p->stats.verified++;
 		vis = sift_key_from_tid(&tid);
-		tie_add(r, tk, vis, c->score);
-		if (vis != c->key)
+		if (tie_add(r, tk, vis, c->key, c->score) && vis != c->key)
 			hot_remember(r, vis, c->key);
 	}
 	tk->nlazy = 0;
@@ -275,7 +308,6 @@ hit_key_cmp(const void *a, const void *b)
 	return pg_cmp_u64(((const SiftHit *) a)->key, ((const SiftHit *) b)->key);
 }
 
-/* The tied hits follow the sorted ones, by ascending key as equal scores sort */
 static void
 rank_append_ties(SiftTopK *tk)
 {
@@ -292,7 +324,6 @@ rank_append_ties(SiftTopK *tk)
 	tk->ntie = 0;
 }
 
-/* Blocks by descending bound, ties by block number: at most 16 entries, so an insertion sort */
 static void
 order_blocks(int *order, int n, const float4 *ub)
 {
@@ -433,8 +464,6 @@ rank_theta(const SiftRanker *r, const SiftTopK *tk)
 	return r->par_active ? Max(theta, sift_par_theta(r->par)) : theta;
 }
 
-#define ZONE_TRIES	32
-
 static void
 rank_unit(SiftRanker *r, const Unit *u, SiftTopK *tk)
 {
@@ -452,17 +481,14 @@ rank_unit(SiftRanker *r, const Unit *u, SiftTopK *tk)
 	uint64		pages[4];
 	bool		have;
 
-	/* data that is not ordered like the column has no superblock to drop: stop asking when none of the first ones was */
-	if (p->nattrs && (r->wk->zone_drops > 0 || r->wk->zone_checks < ZONE_TRIES))
+	if (p->nattrs && sift_seg_attr_excludes(seg, u->gid, p->attrs, p->nattrs))
 	{
-		r->wk->zone_checks++;
-		if (sift_seg_attr_excludes(seg, u->gid, p->attrs, p->nattrs))
-		{
-			r->wk->zone_drops++;
-			p->stats.blocks_skipped += u->nblk;
-			sift_sr_release(&seg->sr);
-			return;
-		}
+#ifdef SIFT_TESTING
+		sift_rank_stats.zone_drops++;
+#endif
+		p->stats.blocks_skipped += u->nblk;
+		sift_sr_release(&seg->sr);
+		return;
 	}
 	if ((int64) u->gid < rs->last)
 		seg_rewind(rs);
@@ -751,7 +777,6 @@ par_hit_cmp(const void *a, const void *b)
 	return pg_cmp_u64(x->key, y->key);
 }
 
-/* Publishes the participant's sorted hits; the last participant takes everyone's hits as the result */
 static void
 rank_merge_shared(SiftRanker *r)
 {
@@ -793,8 +818,6 @@ rank_merge_shared(SiftRanker *r)
 }
 
 #define RANK_INITIAL_K	1024
-
-/* Searches the K best verified hits from scratch; the heap grows with the hits found, not with K (K is unbounded without a hint: one search holds every match) */
 static void
 rank_search_once(SiftRanker *r)
 {
@@ -807,7 +830,7 @@ rank_search_once(SiftRanker *r)
 	rank_spill_end(r);
 	if (r->hit)
 		pfree(r->hit);
-	r->spill_ok = r->K == PG_INT64_MAX && !r->ties && !shared;
+	r->spill_ok = !shared;
 	r->nhit = 0;
 	cap = Min(r->K, RANK_INITIAL_K);
 	sift_kern_topk_init(&tk, MemoryContextAlloc(p->mcxt, cap * sizeof(SiftHit)), cap, r->K);
@@ -823,14 +846,25 @@ rank_search_once(SiftRanker *r)
 	p->stats.theta = sift_kern_topk_theta(&tk);
 	if (r->group_floor && !r->searched && tk.n == tk.k)
 		*r->group_floor = Max(*r->group_floor, p->stats.theta);
-	r->complete = r->ties || tk.n < r->K;
+	r->spill_all = r->spill && tk.k == PG_INT64_MAX;
+	r->complete = r->ties || r->spill_all || tk.n < r->K;
 	rank_close_ties(r, &tk);
+	if (!r->spill && tk.ntie && r->spill_ok &&
+		!rank_fits((tk.n + tk.ntie + tk.tiecap) * sizeof(SiftHit) + tk.lazycap * sizeof(SiftLazyHit)))
+		tie_spill(r, &tk);
+	if (tk.tie && r->spill)
+		pfree(tk.tie);
+	if (tk.lazy)
+		pfree(tk.lazy);
+	tk.lazycap = 0;
 	if (r->spill)
 		rank_spill_finish(r, &tk);
 	else
 	{
 		sift_kern_topk_sort(&tk);
 		rank_append_ties(&tk);
+		if (tk.tie)
+			pfree(tk.tie);
 		r->nhit = tk.n;
 		r->hit = tk.hit;
 		r->hitcap = tk.cap;
@@ -870,24 +904,13 @@ rank_search(SiftRanker *r)
 		sift_plan_remember_theta(r->plan, r->K, r->plan->stats.theta);
 }
 
-/*
- * A consumer that pulls past K rows is lossy (a join or a filter above the scan): every search scores
- * the blocks again, so the next K grows fast while the hit array is small (an unfiltered join passes
- * about a tenth of the rows, a search of 160 serves it where 40 did not) and slowly beyond it.
- */
 #define RANK_FAST_GROWTH_K	4096
-
 int64
 sift_rank_next_k(int64 k)
 {
 	return k * (k < RANK_FAST_GROWTH_K ? 16 : 4);
 }
 
-/*
- * The hits that the rows the consumer still wants take, at the rate it kept in the hits the last search added (the first search: of all),
- * three standard deviations over, and at least 4 times the last search: the kept rows of a score are seldom spread as evenly as the
- * rows are, and each search scores the blocks again.
- */
 static int64
 rank_dropped_k(SiftRanker *r)
 {
@@ -929,7 +952,7 @@ sift_rank_group_floor(SiftRanker *r, float4 *cell)
 void
 sift_rank_reopen(SiftRanker *r)
 {
-	if (!r->ties)
+	if (!r->ties || r->spill_all)
 		return;
 	r->ties = false;
 	r->complete = false;
@@ -957,7 +980,7 @@ sift_rank_next(SiftRanker *r, ItemPointer tid, float4 *score)
 		return false;
 	hit = r->spill ? rank_spill_head(r) : &r->hit[r->pos];
 	key = hit->key;
-	if (r->hot && (e = hash_search(r->hot, &key, HASH_FIND, NULL)) != NULL)
+	if (!r->spill && r->hot && (e = hash_search(r->hot, &key, HASH_FIND, NULL)) != NULL)
 		key = e->root;
 	sift_key_to_tid(key, tid);
 	*score = hit->score;
