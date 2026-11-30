@@ -11,8 +11,6 @@
 
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/scope/scope.h"
-#include "col/f2/scope/cache.h"
-#include "col/f2/scope/snap.h"
 #include "col/f2/l0/slab.h"
 #include "col/f2/part/vis.h"
 #include "core/cmp.h"
@@ -466,16 +464,15 @@ sift_f2s_added_months(void *arg, int64 scope_key, const int32 **months)
 	return n;
 }
 
-/* The rows of the overlay a read is worth: a tenth of those of the parts the summary names, within bounds; for rows the backend keeps (settled) the reads that follow pay nothing for them, so more */
+/* The rows of the overlay a read is worth: a tenth of those of the parts the summary names, within bounds */
 static uint64
 overlay_cap(const SiftF2ScopeParts *p)
 {
-	const bool	kept = p->settled_ok;
 	uint64		object_rows = 0;
 
 	for (int i = 0; i < p->n; i++)
 		object_rows += p->s[i].d.nrows;
-	return Min(Max(object_rows / 100 * (kept ? SIFT_SCOPE_OVERLAY_KEPT_PCT : SIFT_SCOPE_OVERLAY_PCT), SIFT_SCOPE_OVERLAY_MIN_ROWS), SIFT_SCOPE_OVERLAY_MAX_ROWS);
+	return Min(Max(object_rows / 100 * SIFT_SCOPE_OVERLAY_PCT, SIFT_SCOPE_OVERLAY_MIN_ROWS), SIFT_SCOPE_OVERLAY_MAX_ROWS);
 }
 
 /* The pending deletes of each partition of the manifest the snapshot sees, built when first asked for */
@@ -530,7 +527,7 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, uint64 max_rows
 		if (dead != NULL)
 			pfree(dead);
 		sift_f2s_gen_map_put(&part_at, e->part_id + 1, (uint32) k);
-		if (npend > (p->settled_ok ? max_rows : SIFT_SCOPE_OVERLAY_PEND_MAX))
+		if (npend > SIFT_SCOPE_OVERLAY_PEND_MAX)
 			return false;
 	}
 	for (int i = 0; i < p->n + p->nadd; i++)
@@ -637,7 +634,7 @@ static bool
 added_slab_of(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPendDelIndex *px, MemoryContext cx, uint64 *rows, uint64 max_rows)
 {
 /* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
-	SiftRowBuf *rb = sift_rowbuf_new_named(&p->store->spec, p->settled != NULL ? "sift cache scope settled slab" : "sift row buffer");
+	SiftRowBuf *rb = sift_rowbuf_new(&p->store->spec);
 	BlockNumber *pages;
 	int			npages;
 	uint32		before;
@@ -670,7 +667,6 @@ added_slab_of(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const SiftParti
 	return true;
 }
 
-/* The rows the summary lacks that the snapshot sees, in the context of the change the backend keeps when there is one; NULL with *ok false when they pass max_rows, NULL when there are none */
 static struct SiftF2ScopeRowSet *
 added_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, MemoryContext cx, uint64 rows, uint64 max_rows, bool *ok)
 {
@@ -694,68 +690,19 @@ added_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, MemoryContext cx, ui
 	return *ok ? a : NULL;
 }
 
-static bool
-overlay_empty(const SiftF2ScopeParts *p, const SiftManifestRead *mr)
-{
-	const FullTransactionId xmin = sift_vis_snap_xmin(p->snap);
-
-	if (p->nadd > 0)
-		return false;
-	for (int k = 0; k < mr->n; k++)
-		if (mr->entries[k].l0_slab_blk != InvalidBlockNumber || mr->entries[k].pend_del_blk != InvalidBlockNumber)
-			return false;
-	for (int i = 0; i < p->n; i++)
-		if (sift_f2s_slot_dirty(p, &p->s[i]) || !sift_vis_part_inserts_settled(&p->s[i].d, xmin))
-			return false;
-	return true;
-}
-
 bool
-sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m, const SiftScopeMeta *cached)
+sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m)
 {
 	const SiftManifestRead mr = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
-	uint64		stamp,
-				rows;
-	MemoryContext rows_cx = GetMemoryChunkContext(p);
-	bool		ok,
-				share_rows,
-				added_ok = true;
+	uint64		rows;
+	const uint64 cap = overlay_cap(p);
+	bool		ok = true;
 
 	parts_visibility_begin(p, &mr);
 	add_unnamed_parts(p, plan, m);
-	p->settled_ok = cached != NULL && p->excl_leaf < 0 && p->sc->mem == NULL && sift_f2s_overlay_stamp(p, &mr, &stamp);
-	share_rows = p->settled_ok && (p->nfkeys == 0 || overlay_empty(p, &mr));
-	if (share_rows && (p->settled = sift_f2_scope_snap_find(cached, stamp)) != NULL)
-	{
-		slots_unseen_lazy(p, &mr);
-		sift_f2_scope_snap_grown(p->settled, GetMemoryChunkContext(p));
-		p->added = p->settled->added;
-		p->gone = p->settled->gone;
-		p->gone_many = p->settled->gone_many;
-		return true;
-	}
-	if (share_rows)
-	{
-		p->settled = sift_f2_scope_snap_start(cached, stamp);
-		rows_cx = p->settled->cx;
-	}
-	ok = load_partitions(p, &mr, overlay_cap(p), &rows);
-	if (ok)
-	{
-		p->added = added_open(p, &mr, rows_cx, rows, overlay_cap(p), &added_ok);
-		ok = added_ok;
-	}
-	if (ok && p->settled != NULL)
-	{
-		p->settled->added = p->added;
-		sift_f2_scope_snap_keep(cached, p->settled);
-		sift_f2_scope_snap_grown(p->settled, GetMemoryChunkContext(p));
-	}
-	else if (!ok && p->settled != NULL)
-	{
-		sift_f2_scope_snap_drop(p->settled);
-		p->settled = NULL;
-	}
+	if (!load_partitions(p, &mr, cap, &rows))
+		return false;
+	p->added = added_open(p, &mr, GetMemoryChunkContext(p), rows, cap, &ok);
 	return ok;
 }
 
@@ -841,20 +788,14 @@ gone_open(SiftF2ScopeParts *p)
 
 	if (gone_granules(p, &gran, &ngran, overlay_cap(p), &total))
 	{
-		MemoryContext old = MemoryContextSwitchTo(p->settled != NULL ? p->settled->cx : GetMemoryChunkContext(p));
+		MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
 
 		p->gone = gone_rows(p, gran, ngran, total);
 		MemoryContextSwitchTo(old);
 	}
 	else
 		p->gone_many = true;
-	if (p->settled != NULL)
-	{
-		p->settled->gone = p->gone;
-		p->settled->gone_many = p->gone_many;
-		p->settled->gone_read = true;
-		sift_f2_scope_snap_grown(p->settled, GetMemoryChunkContext(p));
-	}
+	p->gone_read = true;
 }
 
 SiftScopeGone
@@ -862,7 +803,7 @@ sift_f2s_gone_cube(void *arg, int64 scope_key, int32 month, SiftScopeCubeAcc *ou
 {
 	SiftF2ScopeParts *p = arg;
 
-	if (p->gone == NULL && !p->gone_many && !(p->settled != NULL && p->settled->gone_read))
+	if (!p->gone_read)
 		gone_open(p);
 	if (p->gone_many)
 		return SIFT_GONE_MANY;

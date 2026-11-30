@@ -77,7 +77,6 @@ typedef struct SiftF2ScopeExcl
 
 #define SIFT_F2S_EXCL_SLOTS 16
 
-#define SIFT_SCOPE_OVERLAY_KEPT_PCT 60
 
 typedef struct SiftF2ScopeParts
 {
@@ -122,8 +121,7 @@ typedef struct SiftF2ScopeParts
 	SiftManifestRead mr;				/* the partitions the slots belong to, as the statement read them */
 	const SiftPendDelIndex **px_part;	/* the pending deletes of each partition of mr that the snapshot sees, built when first asked for (sift_f2s_slot_px) */
 	bool	   *px_built;
-	bool		settled_ok;				/* the rows may be kept: the snapshot is settled for them and the read keeps no leaf out */
-	struct SiftF2ScopeSnap *settled;	/* the entry of the backend's cache that holds the rows above for the statements that follow while the parts are as they are (f2_scope_snap.h), NULL: they are the statement's own */
+	bool		gone_read;
 } SiftF2ScopeParts;
 
 #define SIFT_F2S_SRC_PART 0x80000000U
@@ -234,7 +232,7 @@ extern uint32 sift_f2s_granule_excl(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uin
 /* f2_scope_over.c: the rows a summary lacks or counts too many, for the snapshot */
 extern uint32 sift_f2s_unseen_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint16 *rows, uint32 n);
 extern void sift_f2s_stored_visibility(SiftF2ScopeParts *p, const SiftManifestRead *mr);
-extern bool sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m, const SiftScopeMeta *cached);
+extern bool sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m);
 /* The pending deletes of the partition of the slot that the snapshot sees (built on the first ask), NULL: none */
 extern const SiftPendDelIndex *sift_f2s_slot_px(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
 /* What the column delta chain says of granule g of the slot for the snapshot, NULL: none (f2_scope_slot.c) */

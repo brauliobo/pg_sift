@@ -102,7 +102,18 @@ sift_scope_dict_map(SiftScopeBuild *b, uint32 n, const char *const *strs)
 void
 sift_scope_build_seed_dict(SiftScopeBuild *b, const SiftScopeMeta *old)
 {
-	SIFT_INVARIANT(sift_sdict_seed(&b->dict, old->dict.p, old->dict.len), "scope summary: a damaged dictionary");
+	for (uint32 code = 0;; code++)
+	{
+		char	   *owned;
+		uint32		len;
+		const char *str = sift_scope_dict_get(old, code, &len, &owned);
+
+		if (str == NULL)
+			break;
+		SIFT_INVARIANT(sift_sdict_intern(&b->dict, str, len) == code, "scope summary: a damaged dictionary");
+		if (owned != NULL)
+			pfree(owned);
+	}
 }
 
 void

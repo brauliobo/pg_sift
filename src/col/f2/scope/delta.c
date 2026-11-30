@@ -6,7 +6,6 @@
 #include "postgres.h"
 
 #include "col/f2/scope/int.h"
-#include "col/f2/scope/snap.h"
 
 SiftScopeServeMode
 sift_f2_scope_mode(const SiftF2Scope *sc)
@@ -49,8 +48,7 @@ key_cube_compute(SiftF2Scope *sc, const SiftScopeL2Root *r, int64 key, const Sif
 bool
 sift_f2_scope_key_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *q, SiftScopeCubeAcc *out, bool *exact)
 {
-	const SiftScopeL2Root *r = sift_scope_l2_find(&sc->meta, key);
-	SiftF2ScopeSnap *settled = ((const SiftF2ScopeParts *) sc->entity.arg)->settled;
+	const SiftScopeL2Root *r = sift_scope_l2_find(&sc->meta, key, &(SiftScopeL2Root) {0});
 	SiftScopeEdit ed;
 	bool		has;
 
@@ -58,12 +56,7 @@ sift_f2_scope_key_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *q,
 	if (sc->nchanged == 0)
 		return r != NULL && sift_scope_cube_live(&sc->meta, r, q, &sc->entity, out, NULL);
 	sift_scope_overlay_classify(&sc->meta, r, key, &sc->entity, sc->changed, NULL, sc->nchanged, &ed);
-	if (settled == NULL || !sift_f2_scope_snap_recall(settled, key, q, &ed, out, &has))
-	{
-		has = key_cube_compute(sc, r, key, q, &ed, out, exact);
-		if (settled != NULL && *exact)
-			sift_f2_scope_snap_remember(settled, key, q, &ed, has ? out : NULL);
-	}
+	has = key_cube_compute(sc, r, key, q, &ed, out, exact);
 	sift_scope_edit_free(&ed);
 	return has;
 }
@@ -73,7 +66,7 @@ static bool
 slice_cube(SiftF2Scope *sc, int64 key, int64 lo, int64 hi, SiftScopeCubeAcc *out)
 {
 	sift_scube_init(out, ((const SiftF2ScopeParts *) sc->entity.arg)->sc->shape);
-	(void) sift_scope_overlay_slice(&sc->meta, sift_scope_l2_find(&sc->meta, key), key, &sc->entity, sc->changed, sc->nchanged, (SiftScopeSpan) {.lo = lo,.hi = hi}, out);
+	(void) sift_scope_overlay_slice(&sc->meta, sift_scope_l2_find(&sc->meta, key, &(SiftScopeL2Root) {0}), key, &sc->entity, sc->changed, sc->nchanged, (SiftScopeSpan) {.lo = lo,.hi = hi}, out);
 	if (out->row_count > 0)
 		return true;
 	sift_scube_free(out);

@@ -44,7 +44,7 @@ sift_plan_drops(const SiftScopeMeta *old, SiftKeyPlan *p)
 		return;
 	for (uint32 i = 0; i < p->old->l1_count; i++)
 	{
-		const SiftScopeL1Node *nd = &old->nodes[p->old->l1_first + i];
+		const SiftScopeL1Node *nd = sift_scope_node_at(old, p->old->l1_first + i, &(SiftScopeL1Node) {0});
 		SiftScopeGranRef *refs;
 
 		if (!p->dirty_node[i])
@@ -79,28 +79,23 @@ rec_from_meta(const SiftScopeMeta *m, const SiftScopeL2Root *root, SiftKeyRec *r
 	memset(rec, 0, sizeof(*rec));
 	rec->root = *root;
 	rec->nnodes = root->l1_count;
-	rec->nodes = palloc(sizeof(SiftKeyNodeRec) * Max(root->l1_count, 1));
+	rec->nodes = palloc0(sizeof(SiftKeyNodeRec) * Max(root->l1_count, 1));
 	for (uint32 i = 0; i < root->l1_count; i++)
 	{
-		const SiftScopeL1Node *nd = &m->nodes[root->l1_first + i];
+		const SiftScopeL1Node *nd = sift_scope_node_at(m, root->l1_first + i, &(SiftScopeL1Node) {0});
 
 		rec->nodes[i].node = *nd;
-		rec->nodes[i].block = m->l1.p + nd->ref_off;
 		rec->nodes[i].block_len = sift_block_end(nd) - nd->ref_off;
 		rec->nodes[i].block_off = nd->ref_off;
 		rec->nodes[i].from = m;
 	}
 	SIFT_INVARIANT(!m->topk_packed, "scope refresh: the rings of the summary were not unpacked");
-	if (root->flags & SIFT_L2_HAS_TOPK)
-		rec->topk = m->topk.p + root->topk_off;
+	rec->from = m;
 	rec->topk_wide = (m->hdr.flags & SIFT_SMETA_TOPK_WIDE) != 0;
-	if (root->flags & SIFT_L2_HAS_MONTHMAP)
-		rec->monthmap = m->monthmap.p + root->monthmap_off;
 	if (!(root->flags & SIFT_L2_SINGLE_L1))
 	{
 		uint32		end = root->nmonths > 0 ? root->month_dir_off + root->nmonths * (uint32) sizeof(SiftScopeMonthCell) : root->all_cube_off + root->all_cube_len;
 
-		rec->l2block = m->l2.p + root->all_cube_off;
 		rec->l2block_len = end - root->all_cube_off;
 		rec->l2block_off = root->all_cube_off;
 	}
@@ -113,7 +108,7 @@ rec_from_meta(const SiftScopeMeta *m, const SiftScopeL2Root *root, SiftKeyRec *r
 typedef struct NodeSrc
 {
 	const SiftScopeMeta *meta;
-	const SiftScopeL1Node *nd;
+	SiftScopeL1Node nd;
 	uint32		origin;			/* 0: the old object, 1: the rebuilt one */
 	uint32		idx;			/* the node's place among those of its key in its own object */
 } NodeSrc;
@@ -124,8 +119,8 @@ node_src_cmp(const void *a, const void *b)
 	const NodeSrc *x = a,
 			   *y = b;
 
-	if (x->nd->member_lo != y->nd->member_lo)
-		return x->nd->member_lo < y->nd->member_lo ? -1 : 1;
+	if (x->nd.member_lo != y->nd.member_lo)
+		return x->nd.member_lo < y->nd.member_lo ? -1 : 1;
 	if (x->origin != y->origin)
 		return x->origin < y->origin ? -1 : 1;
 	return x->idx < y->idx ? -1 : x->idx > y->idx;
@@ -139,7 +134,7 @@ nodes_cubes(const SiftScopeBuildSpec *spec, const NodeSrc *ns, uint32 n, SiftSco
 	sift_smonth_init(months);
 	for (uint32 i = 0; i < n; i++)
 	{
-		const SiftScopeL1Node *nd = ns[i].nd;
+		const SiftScopeL1Node *nd = &ns[i].nd;
 		SiftScopeCubeAcc c;
 
 		SIFT_INVARIANT(sift_scope_node_cube(ns[i].meta, nd, SIFT_SCOPE_NO_MONTH, &c), "scope refresh: a node whose cube does not read");
@@ -149,7 +144,7 @@ nodes_cubes(const SiftScopeBuildSpec *spec, const NodeSrc *ns, uint32 n, SiftSco
 		{
 			SiftScopeMonthCell cell;
 
-			memcpy(&cell, ns[i].meta->l1.p + nd->month_dir_off + (Size) j * sizeof(cell), sizeof(cell));
+			sift_scope_bytes_read(&ns[i].meta->l1, nd->month_dir_off + (Size) j * sizeof(cell), sizeof(cell), &cell);
 			SIFT_INVARIANT(sift_scope_node_cube(ns[i].meta, nd, cell.month_id, &c), "scope refresh: a month cube of a node that does not read");
 			sift_smonth_merge_cube(months, spec->shape, cell.month_id, &c, NULL);
 			sift_scube_free(&c);
@@ -273,21 +268,21 @@ join_monthmap(const SiftScopeMeta *old, const SiftScopeL2Root *oroot, const Sift
 	for (uint32 i = 0, at = 0; oroot != NULL && i < oroot->l1_count; i++)
 	{
 		obase[i] = at;
-		at += old->nodes[oroot->l1_first + i].nrefs;
+		at += sift_scope_node_at(old, oroot->l1_first + i, &(SiftScopeL1Node) {0})->nrefs;
 	}
 	for (uint32 i = 0, at = 0; froot != NULL && i < froot->l1_count; i++)
 	{
 		fbase[i] = at;
-		at += fresh->nodes[froot->l1_first + i].nrefs;
+		at += sift_scope_node_at(fresh, froot->l1_first + i, &(SiftScopeL1Node) {0})->nrefs;
 	}
 	for (uint32 i = 0; i < n; i++)
 	{
 		uint32	   *map = ns[i].origin == 0 ? omap : fmap;
 		uint32		from = ns[i].origin == 0 ? obase[ns[i].idx] : fbase[ns[i].idx];
 
-		for (uint32 q = 0; q < ns[i].nd->nrefs; q++)
+		for (uint32 q = 0; q < ns[i].nd.nrefs; q++)
 			map[from + q] = total + q;
-		total += ns[i].nd->nrefs;
+		total += ns[i].nd.nrefs;
 	}
 	map_months(old, oroot, omap, nold, &acc);
 	map_months(fresh, froot, fmap, nfresh, &acc);
@@ -323,24 +318,23 @@ join_key(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftKeyPla
 	ns = palloc(sizeof(*ns) * ((oroot == NULL ? 0 : oroot->l1_count) + (froot == NULL ? 0 : froot->l1_count) + 1));
 	for (uint32 i = 0; oroot != NULL && i < oroot->l1_count; i++)
 		if (!plan->dirty_node[i])
-			ns[n++] = (NodeSrc) {old, &old->nodes[oroot->l1_first + i], 0, i};
+			ns[n++] = (NodeSrc) {old, *sift_scope_node_at(old, oroot->l1_first + i, &(SiftScopeL1Node) {0}), 0, i};
 	for (uint32 i = 0; froot != NULL && i < froot->l1_count; i++)
-		ns[n++] = (NodeSrc) {fresh, &fresh->nodes[froot->l1_first + i], 1, i};
+		ns[n++] = (NodeSrc) {fresh, *sift_scope_node_at(fresh, froot->l1_first + i, &(SiftScopeL1Node) {0}), 1, i};
 	if (n == 0)
 		return false;
 	qsort(ns, n, sizeof(*ns), node_src_cmp);
 
 	memset(rec, 0, sizeof(*rec));
 	rec->nnodes = n;
-	rec->nodes = palloc(sizeof(SiftKeyNodeRec) * n);
+	rec->nodes = palloc0(sizeof(SiftKeyNodeRec) * n);
 	for (uint32 i = 0; i < n; i++)
 	{
-		rec->nodes[i].node = *ns[i].nd;
-		rec->nodes[i].block = ns[i].meta->l1.p + ns[i].nd->ref_off;
-		rec->nodes[i].block_len = sift_block_end(ns[i].nd) - ns[i].nd->ref_off;
-		rec->nodes[i].block_off = ns[i].nd->ref_off;
+		rec->nodes[i].node = ns[i].nd;
+		rec->nodes[i].block_len = sift_block_end(&ns[i].nd) - ns[i].nd.ref_off;
+		rec->nodes[i].block_off = ns[i].nd.ref_off;
 		rec->nodes[i].from = ns[i].meta;
-		members += ns[i].nd->member_count;
+		members += ns[i].nd.member_count;
 	}
 	nodes_cubes(&job->spec, ns, n, &all, &months);
 	rec->root.scope_key = plan->key;
@@ -352,8 +346,8 @@ join_key(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftKeyPla
 	if (n == 1)
 	{
 		rec->root.flags |= SIFT_L2_SINGLE_L1;
-		rec->root.nmonths = ns[0].nd->nmonths;
-		if (ns[0].nd->nmonths > 0)
+		rec->root.nmonths = ns[0].nd.nmonths;
+		if (ns[0].nd.nmonths > 0)
 			rec->root.flags |= SIFT_L2_HAS_MONTHS;
 	}
 	else
@@ -398,7 +392,7 @@ renumber_node(SiftKeyNodeRec *nr, const uint32 *rank, uint32 base, uint32 live_o
 	initStringInfo(&blk);
 	sift_put_refs(&blk, refs, nr->node.nrefs);
 	shift = (int64) blk.len - old_len;
-	appendBinaryStringInfo(&blk, nr->block + old_len, nr->block_len - old_len);
+	sift_scope_bytes_append(&blk, &nr->from->l1, nr->block_off + old_len, nr->block_len - old_len);
 	copy = blk.data;
 	nr->node.ref_len = (uint32) (blk.len - (nr->block_len - old_len));
 	if (nr->node.bloom_len > 0)
@@ -449,7 +443,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	StringInfoData part,
 				pool;
 	SiftScopeMeta fresh;
-	const SiftScopeSection no_route = {NULL, 0};
+	const SiftScopeSection no_route = {0};
 	SiftScopeGranMask mask;
 	SiftKeyRec *recs;
 	SiftScopeL0SliceEntry *entries;
@@ -461,7 +455,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 				   ((job->spec.flags & SIFT_SMETA_NULL_FILTERED) == 0 || job->spec.null_filter_leaf == sift_scope_null_filter_leaf(old)),
 				   "scope refresh: the null filter of the spec is not the object's");
 	for (uint32 i = 0; i < nl0; i++)
-		dead[i] = old->slices[i].cube_len == 0;
+		dead[i] = sift_scope_slice_at(old, i, &(SiftScopeL0SliceEntry) {0})->cube_len == 0;
 	for (uint32 p = 0; p < job->nplans; p++)
 		for (uint32 i = 0; i < job->plans[p].ndead; i++)
 			dead[job->plans[p].dead_slices[i]] = true;
@@ -507,7 +501,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	recs = palloc(sizeof(*recs) * Max(old->hdr.nkeys + fresh.hdr.nkeys, 1));
 	while (ik < old->hdr.nkeys || ip < job->nplans)
 	{
-		const SiftScopeL2Root *o = ik < old->hdr.nkeys ? &old->roots[ik] : NULL;
+		const SiftScopeL2Root *o = ik < old->hdr.nkeys ? sift_scope_root_at(old, ik, &(SiftScopeL2Root) {0}) : NULL;
 		const SiftKeyPlan *pl = ip < job->nplans ? &job->plans[ip] : NULL;
 
 		if (pl == NULL || (o != NULL && o->scope_key < pl->key))
@@ -517,7 +511,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		}
 		else
 		{
-			const SiftScopeL2Root *f = sift_scope_l2_find(&fresh, pl->key);
+			const SiftScopeL2Root *f = sift_scope_l2_find(&fresh, pl->key, &(SiftScopeL2Root) {0});
 
 			if (o != NULL && o->scope_key == pl->key)
 				ik++;
@@ -537,14 +531,14 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	entries = palloc(sizeof(*entries) * Max(base + fresh.hdr.nl0_slices, 1));
 	for (uint32 i = 0; i < base; i++)
 	{
-		SiftScopeL0SliceEntry e = old->slices[i];
+		SiftScopeL0SliceEntry e = *sift_scope_slice_at(old, i, &(SiftScopeL0SliceEntry) {0});
 
 		if (dead[i] && renumber)
 			continue;
 		if (dead[i])
 			e = (SiftScopeL0SliceEntry) {0};
 		else
-			appendBinaryStringInfo(&pool, old->l0.p + e.cube_off, e.cube_len);
+			sift_scope_bytes_append(&pool, &old->l0, e.cube_off, e.cube_len);
 		e.cube_off = (uint32) pool.len - e.cube_len;
 		entries[nentries++] = e;
 	}
@@ -573,7 +567,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	em.l0_nentries = nentries;
 	em.dict = fresh.dict.p;
 	em.dict_len = fresh.dict.len;
-	if (old->ent_route.p != NULL || fresh.ent_route.p != NULL)
+	if (old->ent_route.len != 0 || fresh.ent_route.p != NULL)
 	{
 		StringInfoData route;
 

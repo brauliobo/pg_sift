@@ -254,7 +254,7 @@ scope_scenario_refresh(TCheck *t)
 	tw_check_meta(t, &w, &m1, pm1, "one member out");
 	pool_check(t, &m1, "one member out", &tombs);
 	{
-		const SiftScopeL2Root *nb = sift_scope_l2_find(&m1, big->scope_key);
+		const SiftScopeL2Root *nb = sift_scope_l2_find(&m1, big->scope_key, &(SiftScopeL2Root) {0});
 
 		TCHK(t, nb != NULL, "the key is still there");
 		kept = nb == NULL ? 0 : nodes_kept(&m0, big, &m1, nb);
@@ -264,7 +264,7 @@ scope_scenario_refresh(TCheck *t)
 	for (uint32 k = 0; k < m0.hdr.nkeys; k++)
 	{
 		const SiftScopeL2Root *o = &m0.roots[k],
-				   *n = sift_scope_l2_find(&m1, o->scope_key);
+				   *n = sift_scope_l2_find(&m1, o->scope_key, &(SiftScopeL2Root) {0});
 
 		if (o->scope_key == big->scope_key || n == NULL)
 			continue;
@@ -310,9 +310,9 @@ scope_scenario_refresh(TCheck *t)
 			TCHK(t, tombs == 0 && m2.hdr.nl0_slices == owned, "more dead slices than live ones: they are numbered again, %u slices left of %u (%u live)", m2.hdr.nl0_slices, nl0, owned);
 		else
 			TCHK(t, tombs == nl0 - owned && m2.hdr.nl0_slices == nl0, "fewer dead slices than live ones: the numbers stay, %u tombstones", tombs);
-		TCHK(t, sift_scope_l2_find(&m2, last_owner->scope_key) != NULL && m2.hdr.nkeys == 1, "the key that kept its members is the only one");
+		TCHK(t, sift_scope_l2_find(&m2, last_owner->scope_key, &(SiftScopeL2Root) {0}) != NULL && m2.hdr.nkeys == 1, "the key that kept its members is the only one");
 		{
-			const SiftScopeL2Root *n = sift_scope_l2_find(&m2, last_owner->scope_key);
+			const SiftScopeL2Root *n = sift_scope_l2_find(&m2, last_owner->scope_key, &(SiftScopeL2Root) {0});
 
 			for (uint32 i = 0; n != NULL && i < n->l1_count; i++)
 			{
@@ -354,7 +354,7 @@ check_rings_after(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftScopePairMap
 	for (uint32 k = 0; k < pm->nkeys; k++)
 	{
 		int64		key = pm->scope_keys[k];
-		const SiftScopeL2Root *r = sift_scope_l2_find(m, key);
+		const SiftScopeL2Root *r = sift_scope_l2_find(m, key, &(SiftScopeL2Root) {0});
 
 		for (int filtered = 0; r != NULL && filtered < 2; filtered++)
 		{
@@ -432,7 +432,7 @@ compact_round(TCheck *t, TWorld *w, SiftScopePairMap *pm, StringInfo obj, SiftSc
 	for (uint32 k = 0; k < m->hdr.nkeys; k++)
 	{
 		const SiftScopeL2Root *o = &m->roots[k],
-				   *n = sift_scope_l2_find(&mn, o->scope_key);
+				   *n = sift_scope_l2_find(&mn, o->scope_key, &(SiftScopeL2Root) {0});
 
 		for (uint32 i = 0; n != NULL && i < o->l1_count; i++)
 		{

@@ -90,46 +90,23 @@ sift_sdict_write(const SiftScopeDict *d, StringInfo out)
 		appendBinaryStringInfo(out, d->str[i], d->len[i]);
 }
 
-bool
-sift_sdict_seed(SiftScopeDict *d, const char *p, uint64 len)
-{
-	uint32		n;
-
-	if (len < 4)
-		return false;
-	memcpy(&n, p, 4);
-	if (len < 4 + ((uint64) n + 1) * 4)
-		return false;
-	for (uint32 i = 0; i < n; i++)
-	{
-		uint32		a,
-					b;
-
-		memcpy(&a, p + 4 + (uint64) i * 4, 4);
-		memcpy(&b, p + 4 + (uint64) (i + 1) * 4, 4);
-		if (a > b || 4 + ((uint64) n + 1) * 4 + b > len)
-			return false;
-		if (sift_sdict_intern(d, p + 4 + ((uint64) n + 1) * 4 + a, b - a) != i)
-			return false;
-	}
-	return true;
-}
-
 const char *
-sift_scope_dict_get(const SiftScopeMeta *m, uint32 code, uint32 *len)
+sift_scope_dict_get(const SiftScopeMeta *m, uint32 code, uint32 *len, char **owned)
 {
 	uint32		n,
 				a,
 				b;
-	const char *p = m->dict.p;
+	const SiftScopeSection *s = &m->dict;
 
-	memcpy(&n, p, 4);
+	sift_scope_bytes_read(s, 0, 4, &n);
+	SIFT_INVARIANT(4 + ((uint64) n + 1) * 4 <= s->len, "scope object: invalid dictionary size");
 	if (code >= n)
 		return NULL;
-	memcpy(&a, p + 4 + (uint64) code * 4, 4);
-	memcpy(&b, p + 4 + (uint64) (code + 1) * 4, 4);
+	sift_scope_bytes_read(s, 4 + (uint64) code * 4, 4, &a);
+	sift_scope_bytes_read(s, 4 + ((uint64) code + 1) * 4, 4, &b);
+	SIFT_INVARIANT(b >= a, "scope object: invalid dictionary offsets");
 	*len = b - a;
-	return p + 4 + ((uint64) n + 1) * 4 + a;
+	return sift_scope_bytes_view(s, 4 + ((uint64) n + 1) * 4 + a, *len, owned);
 }
 
 /* ---------------------------------------------------------------------------
@@ -205,9 +182,10 @@ put_ring_as(StringInfo out, const SiftKeyRec *rec, bool wide, uint32 nrings)
 	{
 		SiftScopeNewest e[SIFT_SCOPE_TOPK_CAP];
 		SiftTopKHeap h = {.n = sift_ring_count(&rec->root, r),.e = e};
-		const char *slot = rec->topk + sift_ring_start(&rec->root, r, rec->topk_wide);
-
-		sift_topk_read(slot, h.n, rec->topk_wide, h.e);
+		if (rec->from != NULL)
+			h.n = sift_scope_topk_get_ring(rec->from, &rec->root, r, h.e);
+		else
+			sift_topk_read(rec->topk + sift_ring_start(&rec->root, r, rec->topk_wide), h.n, rec->topk_wide, h.e);
 		(void) sift_topk_write(&h, wide, out);
 	}
 }
@@ -237,7 +215,7 @@ end_topk_section(StringInfo out, SiftScopeSecEntry *dir, uint32 *nsec, uint64 st
 				clen = 0;
 
 	SIFT_INVARIANT(raw_len <= UINT32_MAX, "scope object: the rings take %llu bytes", (unsigned long long) raw_len);
-	if (raw_len > 0 && sift_scope_inner_lz4())
+	if (raw_len > 0 && raw_len <= 64 * 1024 && sift_scope_inner_lz4())
 	{
 		cap = sift_colz_bound(SIFT_CC_ALG_LZ4, raw_len);
 		packed = palloc(cap);
@@ -306,7 +284,10 @@ sift_emit_object(StringInfo out, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs)
 			wire_pad8(out);
 			at = out->len - s;
 			delta = (int64) at - (int64) nr->block_off;
-			appendBinaryStringInfo(out, nr->block, nr->block_len);
+			if (nr->block != NULL)
+				appendBinaryStringInfo(out, nr->block, nr->block_len);
+			else
+				sift_scope_bytes_append(out, &nr->from->l1, nr->block_off, nr->block_len);
 			d.node_id = nnodes;
 			d.key_ordinal = i;
 			d.ref_off = (uint32) ((int64) d.ref_off + delta);
@@ -345,11 +326,15 @@ sift_emit_object(StringInfo out, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs)
 			uint32		bytes = sift_rings_bytes(&recs[i].root, nrings, wide);
 
 			SIFT_INVARIANT(out->len - s + bytes <= UINT32_MAX, "scope object: the rings of %u keys do not fit a 32-bit offset", i + 1);
-			recs[i].root.topk_off = (uint32) (out->len - s);
-			if (recs[i].topk_wide == wide)
-				appendBinaryStringInfo(out, recs[i].topk, bytes);
-			else
+			uint32		off = out->len - s;
+
+			if (recs[i].topk_wide != wide)
 				put_ring_as(out, &recs[i], wide, nrings);
+			else if (recs[i].from != NULL)
+				sift_scope_bytes_append(out, &recs[i].from->topk, recs[i].root.topk_off, bytes);
+			else
+				appendBinaryStringInfo(out, recs[i].topk, bytes);
+			recs[i].root.topk_off = off;
 		}
 	end_topk_section(out, dir, &nsec, s);
 
@@ -357,8 +342,13 @@ sift_emit_object(StringInfo out, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs)
 	for (uint32 i = 0; i < nrecs; i++)
 		if (recs[i].root.flags & SIFT_L2_HAS_MONTHMAP)
 		{
-			recs[i].root.monthmap_off = out->len - s;
-			appendBinaryStringInfo(out, recs[i].monthmap, recs[i].root.monthmap_len);
+			uint32		off = out->len - s;
+
+			if (recs[i].from != NULL)
+				sift_scope_bytes_append(out, &recs[i].from->monthmap, recs[i].root.monthmap_off, recs[i].root.monthmap_len);
+			else
+				appendBinaryStringInfo(out, recs[i].monthmap, recs[i].root.monthmap_len);
+			recs[i].root.monthmap_off = off;
 			wire_pad8(out);
 		}
 	end_section(out, dir, &nsec, s);
@@ -377,7 +367,10 @@ sift_emit_object(StringInfo out, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs)
 			wire_pad8(out);
 			at = out->len - s;
 			delta = (int64) at - (int64) r->l2block_off;
-			appendBinaryStringInfo(out, r->l2block, r->l2block_len);
+			if (r->from != NULL)
+				sift_scope_bytes_append(out, &r->from->l2, r->l2block_off, r->l2block_len);
+			else
+				appendBinaryStringInfo(out, r->l2block, r->l2block_len);
 			r->root.all_cube_off = (uint32) ((int64) r->root.all_cube_off + delta);
 			if (r->root.nmonths > 0)
 			{
@@ -437,14 +430,16 @@ sift_emit_object(StringInfo out, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs)
  * ------------------------------------------------------------------------- */
 
 static bool
-section_find(const char *base, uint64 len, const SiftScopeSecEntry *dir, uint32 nsec, uint16 tag, SiftScopeSection *s)
+section_find(const SiftScopeSection *obj, uint64 len, const SiftScopeSecEntry *dir, uint32 nsec, uint16 tag, SiftScopeSection *s)
 {
 	for (uint32 i = 0; i < nsec; i++)
 		if (dir[i].tag == tag)
 		{
 			if (dir[i].off > len || dir[i].len > len - dir[i].off)
 				return false;
-			s->p = base + dir[i].off;
+			*s = *obj;
+			s->p = obj->p != NULL ? obj->p + dir[i].off : NULL;
+			s->off += dir[i].off;
 			s->len = dir[i].len;
 			return true;
 		}
@@ -459,8 +454,8 @@ footer_read(const SiftScopeSection *s, uint32 *count, uint64 *pool, uint64 rec_s
 
 	if (s->len < 16)
 		return false;
-	memcpy(f, s->p + s->len - 16, 8);
-	memcpy(pool, s->p + s->len - 8, 8);
+	sift_scope_bytes_read(s, s->len - 16, 8, f);
+	sift_scope_bytes_read(s, s->len - 8, 8, pool);
 	*count = f[0];
 	if ((uint64) f[0] * rec_size + 16 > s->len || *pool > s->len)
 		return false;
@@ -512,14 +507,15 @@ topk_unpack(SiftScopeMeta *m, bool lz4)
 {
 	uint32		raw_len;
 	uint64		clen;
-	char	   *raw;
+	char	   *raw, *owned;
+	bool		ok;
 
 	m->topk_stored = m->topk.len;
 	if (!lz4)
 		return true;
 	if (m->topk.len <= sizeof(raw_len) || !sift_colz_available(SIFT_CC_ALG_LZ4))
 		return false;
-	memcpy(&raw_len, m->topk.p, sizeof(raw_len));
+	sift_scope_bytes_read(&m->topk, 0, sizeof(raw_len), &raw_len);
 	clen = m->topk.len - sizeof(raw_len);
 	/* LZ4 cannot expand more than 255 to 1, and the writer keeps a block only when it is smaller: anything else is a damaged length, and the buffer is never larger than the bytes can fill */
 	if (raw_len <= clen || raw_len / 255 > clen ||
@@ -527,7 +523,10 @@ topk_unpack(SiftScopeMeta *m, bool lz4)
 		return false;
 	/* MEM[MEM-SCOPE-08]: LZ4 ring section unpacked whole in lazy rings cx (nkeys*rings*depth*12 B) */
 	raw = palloc(raw_len);
-	if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, m->topk.p + sizeof(raw_len), clen, raw, raw_len))
+	ok = sift_colz_decompress(SIFT_CC_ALG_LZ4, sift_scope_bytes_view(&m->topk, sizeof(raw_len), clen, &owned), clen, raw, raw_len);
+	if (owned != NULL)
+		pfree(owned);
+	if (!ok)
 	{
 		pfree(raw);
 		return false;
@@ -541,8 +540,11 @@ topk_unpack(SiftScopeMeta *m, bool lz4)
 void
 sift_scope_meta_close(SiftScopeMeta *m)
 {
-	if (m->topk_raw != NULL)
+	if (m->owner != NULL)
+		MemoryContextDelete(m->owner);
+	else if (m->topk_raw != NULL)
 		pfree(m->topk_raw);
+	m->owner = NULL;
 	m->topk_raw = NULL;
 }
 
@@ -571,8 +573,15 @@ sift_scope_meta_ensure_topk(SiftScopeMeta *m)
 bool
 sift_scope_meta_open_ex(SiftScopeMeta *m, const char *base, uint64 len, uint32 flags)
 {
+	return sift_scope_meta_open_range(m, &(SiftScopeSection) {.p = base,.len = len}, flags);
+}
+
+bool
+sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32 flags)
+{
 	SiftScopeTrailer tr;
-	const SiftScopeSecEntry *dir;
+	SiftScopeSecEntry dir[SIFT_SCOPE_SECTIONS_CAP];
+	uint64		len = obj->len;
 	SiftScopeSection hdr;
 	uint32		cnt;
 	uint64		pool,
@@ -582,40 +591,50 @@ sift_scope_meta_open_ex(SiftScopeMeta *m, const char *base, uint64 len, uint32 f
 	memset(m, 0, sizeof(*m));
 	if (len < sizeof(tr))
 		return false;
-	memcpy(&tr, base + len - sizeof(tr), sizeof(tr));
-	if (tr.magic != SIFT_SCOPE_META_MAGIC || tr.nsec > SIFT_SCOPE_SECTIONS_CAP || tr.dir_off > len || (uint64) tr.nsec * sizeof(*dir) > len - sizeof(tr) - tr.dir_off ||
+	sift_scope_bytes_read(obj, len - sizeof(tr), sizeof(tr), &tr);
+	if (tr.magic != SIFT_SCOPE_META_MAGIC || tr.nsec > SIFT_SCOPE_SECTIONS_CAP || tr.dir_off > len - sizeof(tr) ||
 		len - sizeof(tr) - tr.dir_off != (uint64) tr.nsec * sizeof(*dir))
 		return false;
-	dir = (const SiftScopeSecEntry *) (base + tr.dir_off);
-	if (!section_find(base, len, dir, tr.nsec, SEC_SCOPE_HDR, &hdr) || hdr.len < sizeof(m->hdr))
+	sift_scope_bytes_read(obj, tr.dir_off, tr.nsec * sizeof(*dir), dir);
+	if (!section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_HDR, &hdr) || hdr.len < sizeof(m->hdr))
 		return false;
-	memcpy(&m->hdr, hdr.p, sizeof(m->hdr));
+	sift_scope_bytes_read(&hdr, 0, sizeof(m->hdr), &m->hdr);
 	if (m->hdr.magic != SIFT_SCOPE_META_MAGIC || m->hdr.version != SIFT_SCOPE_META_VER ||
 		hdr.len != sizeof(m->hdr) + (uint64) m->hdr.nparts * sizeof(SiftScopePartMapEntry) ||
 		((m->hdr.flags & SIFT_SMETA_TOPK_WIDE) != 0) != (m->hdr.total_granules > SIFT_TOPK_COMPACT_GRANS) || (m->hdr.flags & (SIFT_SMETA_VAR_TOPK | SIFT_SMETA_TOPK_DELTA)) != (SIFT_SMETA_VAR_TOPK | SIFT_SMETA_TOPK_DELTA))
 		return false;
 	if (!rings_valid(&m->hdr, &m->ntopk_rings) || !filter_valid(&m->hdr))
 		return false;
-	m->base = base;
 	m->len = len;
-	m->parts = (const SiftScopePartMapEntry *) (hdr.p + sizeof(m->hdr));
-	if (!section_find(base, len, dir, tr.nsec, SEC_SCOPE_L0_SLICE, &m->l0) || !section_find(base, len, dir, tr.nsec, SEC_SCOPE_L1, &m->l1) ||
-		!section_find(base, len, dir, tr.nsec, SEC_SCOPE_TOPK, &m->topk) || !section_find(base, len, dir, tr.nsec, SEC_SCOPE_MONTHMAP, &m->monthmap) ||
-		!section_find(base, len, dir, tr.nsec, SEC_SCOPE_L2, &m->l2) || !section_find(base, len, dir, tr.nsec, SEC_SCOPE_KEYDIR, &m->keydir) ||
-		!section_find(base, len, dir, tr.nsec, SEC_SCOPE_DICT, &m->dict))
+	m->partmap = hdr;
+	m->partmap.off += sizeof(m->hdr);
+	m->partmap.len -= sizeof(m->hdr);
+	if (hdr.p != NULL)
+		m->partmap.p += sizeof(m->hdr);
+	m->parts = (const SiftScopePartMapEntry *) m->partmap.p;
+	if (!section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_L0_SLICE, &m->l0) || !section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_L1, &m->l1) ||
+		!section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_TOPK, &m->topk) || !section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_MONTHMAP, &m->monthmap) ||
+		!section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_L2, &m->l2) || !section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_KEYDIR, &m->keydir) ||
+		!section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_DICT, &m->dict))
 		return false;
-	if (section_find(base, len, dir, tr.nsec, SEC_SCOPE_ENT_ROUTE, &m->ent_route) &&
+	if (section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_ENT_ROUTE, &m->ent_route) &&
 		(!(m->hdr.flags & SIFT_SMETA_CLUSTERED_PP) || !sift_ent_route_check(&m->ent_route)))
 		return false;
 	if (!footer_read(&m->l0, &cnt, &pool, sizeof(SiftScopeL0SliceEntry), &off) || cnt != m->hdr.nl0_slices)
 		return false;
-	m->slices = (const SiftScopeL0SliceEntry *) (m->l0.p + off);
+	m->slices_off = off;
+	if (m->l0.p != NULL)
+		m->slices = (const SiftScopeL0SliceEntry *) (m->l0.p + off);
 	if (!footer_read(&m->l1, &cnt, &pool, sizeof(SiftScopeL1Node), &off) || cnt != m->hdr.nl1_nodes)
 		return false;
-	m->nodes = (const SiftScopeL1Node *) (m->l1.p + off);
+	m->nodes_off = off;
+	if (m->l1.p != NULL)
+		m->nodes = (const SiftScopeL1Node *) (m->l1.p + off);
 	if (!footer_read(&m->l2, &cnt, &pool, sizeof(SiftScopeL2Root), &off) || cnt != m->hdr.nkeys)
 		return false;
-	m->roots = (const SiftScopeL2Root *) (m->l2.p + off);
+	m->roots_off = off;
+	if (m->l2.p != NULL)
+		m->roots = (const SiftScopeL2Root *) (m->l2.p + off);
 	if (m->keydir.len != (uint64) ((m->hdr.nkeys + 255) / 256) * sizeof(int64))
 		return false;
 	for (uint32 i = 0; i < tr.nsec; i++)
@@ -635,7 +654,7 @@ sift_scope_meta_open_ex(SiftScopeMeta *m, const char *base, uint64 len, uint32 f
 }
 
 const SiftScopeL2Root *
-sift_scope_l2_find(const SiftScopeMeta *m, int64 scope_key)
+sift_scope_l2_find(const SiftScopeMeta *m, int64 scope_key, SiftScopeL2Root *out)
 {
 	uint32		nf = m->keydir.len / sizeof(int64),
 				lo = 0,
@@ -647,7 +666,7 @@ sift_scope_l2_find(const SiftScopeMeta *m, int64 scope_key)
 		uint32		mid = lo + (hi - lo) / 2;
 		int64		fence;
 
-		memcpy(&fence, m->keydir.p + (uint64) mid * sizeof(int64), sizeof(int64));
+		sift_scope_bytes_read(&m->keydir, (uint64) mid * sizeof(fence), sizeof(fence), &fence);
 		if (fence <= scope_key)
 			lo = mid + 1;
 		else
@@ -662,9 +681,11 @@ sift_scope_l2_find(const SiftScopeMeta *m, int64 scope_key)
 	{
 		uint32		mid = lo + (hi - lo) / 2;
 
-		if (m->roots[mid].scope_key == scope_key)
-			return &m->roots[mid];
-		if (m->roots[mid].scope_key < scope_key)
+		const SiftScopeL2Root *r = sift_scope_root_at(m, mid, out);
+
+		if (r->scope_key == scope_key)
+			return r;
+		if (r->scope_key < scope_key)
 			lo = mid + 1;
 		else
 			hi = mid;
@@ -678,19 +699,26 @@ sift_scope_gidx_part(const SiftScopeMeta *m, uint32 gidx, uint64 *part_gen, uint
 	uint32		lo = 0,
 				hi = m->hdr.nparts;
 
+	const SiftScopePartMapEntry *part;
+	SiftScopePartMapEntry entry;
+
 	while (lo < hi)
 	{
 		uint32		mid = lo + (hi - lo) / 2;
 
-		if (m->parts[mid].base_granule_idx + m->parts[mid].ngranules <= gidx)
+		part = sift_scope_part_at(m, mid, &entry);
+		if (part->base_granule_idx + part->ngranules <= gidx)
 			lo = mid + 1;
 		else
 			hi = mid;
 	}
-	if (lo == m->hdr.nparts || m->parts[lo].base_granule_idx > gidx || m->parts[lo].part_gen == 0)
+	if (lo == m->hdr.nparts)
 		return false;
-	*part_gen = m->parts[lo].part_gen;
-	*granule_id = gidx - m->parts[lo].base_granule_idx;
+	part = sift_scope_part_at(m, lo, &entry);
+	if (part->base_granule_idx > gidx || part->part_gen == 0)
+		return false;
+	*part_gen = part->part_gen;
+	*granule_id = gidx - part->base_granule_idx;
 	return true;
 }
 
@@ -700,7 +728,9 @@ sift_scope_node_refs(const SiftScopeMeta *m, const SiftScopeL1Node *n, SiftScope
 	WireCur		c;
 	int64		prev = 0;
 
-	wire_cur(&c, m->l1.p + n->ref_off, n->ref_len);
+	char *owned;
+
+	wire_cur(&c, sift_scope_bytes_view(&m->l1, n->ref_off, n->ref_len, &owned), n->ref_len);
 	for (uint32 i = 0; i < n->nrefs; i++)
 	{
 		uint64		g = wire_get_var(&c);
@@ -709,6 +739,8 @@ sift_scope_node_refs(const SiftScopeMeta *m, const SiftScopeL1Node *n, SiftScope
 		prev = i == 0 ? wire_unzig(g) : prev + wire_unzig(g);
 		out[i] = (SiftScopeGranRef) {(uint32) prev, slice};
 	}
+	if (owned != NULL)
+		pfree(owned);
 	SIFT_INVARIANT(!c.bad, "scope object: a damaged ref list");
 	return n->nrefs;
 }
@@ -720,7 +752,7 @@ sift_scope_key_refs(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeG
 
 	for (uint32 i = 0; i < r->l1_count; i++)
 	{
-		const SiftScopeL1Node *nd = &m->nodes[r->l1_first + i];
+		const SiftScopeL1Node *nd = sift_scope_node_at(m, r->l1_first + i, &(SiftScopeL1Node) {0});
 
 		if (out != NULL)
 			sift_scope_node_refs(m, nd, out + n);
@@ -769,24 +801,17 @@ sift_bloom_has(const char *bits, uint32 len, int64 member)
 }
 
 /* The exact members of a node: ascending int64 */
-static inline int64
-list_at(const char *list, uint32 i)
-{
-	int64		v;
-
-	memcpy(&v, list + (uint64) i * 8, 8);
-	return v;
-}
-
 static bool
-sorted_list_has(const char *list, uint32 n, int64 member)
+sorted_list_has(const SiftScopeSection *s, uint32 off, uint32 n, int64 member)
 {
 	uint32		lo = 0;
 
 	while (lo < n)
 	{
 		uint32		mid = lo + (n - lo) / 2;
-		int64		v = list_at(list, mid);
+		int64		v;
+
+		sift_scope_bytes_read(s, off + (uint64) mid * sizeof(v), sizeof(v), &v);
 
 		if (v == member)
 			return true;
@@ -806,18 +831,21 @@ sift_scope_node_has_member(const SiftScopeMeta *m, const SiftScopeL1Node *n, int
 	if (n->bloom_len == 0)
 		return true;
 	if (n->flags & SIFT_L1_HAS_BLOOM)
-		return sift_bloom_has(m->l1.p + n->bloom_off, n->bloom_len, member);
-	return sorted_list_has(m->l1.p + n->bloom_off, n->bloom_len / 8, member);
+		{
+		uint32		block = (member_hash(member) >> 32) % (n->bloom_len / 32);
+		char		bits[32];
+
+		sift_scope_bytes_read(&m->l1, n->bloom_off + (uint64) block * sizeof(bits), sizeof(bits), bits);
+		return sift_bloom_has(bits, sizeof(bits), member);
+	}
+	return sorted_list_has(&m->l1, n->bloom_off, n->bloom_len / 8, member);
 }
 
 bool
 sift_scope_node_hits_any(const SiftScopeMeta *m, const SiftScopeL1Node *n, const int64 *sorted, uint32 nm)
 {
 	uint32		lo = 0,
-				hi = nm,
-				i = 0,
-				cnt = n->bloom_len / 8;
-	const char *list = m->l1.p + n->bloom_off;
+				hi = nm;
 
 	if (nm == 0 || sorted[nm - 1] < n->member_lo || sorted[0] > n->member_hi)
 		return false;
@@ -833,27 +861,23 @@ sift_scope_node_hits_any(const SiftScopeMeta *m, const SiftScopeL1Node *n, const
 	if (n->bloom_len == 0)
 		return lo < nm && sorted[lo] <= n->member_hi;
 	for (; lo < nm && sorted[lo] <= n->member_hi; lo++)
-	{
-		if (n->flags & SIFT_L1_HAS_BLOOM)
-		{
-			if (sift_bloom_has(list, n->bloom_len, sorted[lo]))
-				return true;
-			continue;
-		}
-		while (i < cnt && list_at(list, i) < sorted[lo])
-			i++;
-		if (i == cnt)
-			return false;
-		if (list_at(list, i) == sorted[lo])
+		if (sift_scope_node_has_member(m, n, sorted[lo]))
 			return true;
-	}
 	return false;
 }
 
 static bool
 cube_at(const SiftScopeSection *s, uint32 off, uint32 len, SiftScopeCubeAcc *out)
 {
-	return (uint64) off + len <= s->len && sift_scube_read(s->p + off, len, out);
+	char	   *owned;
+	bool		ok;
+
+	if (!sift_scope_bytes_fit(s, off, len))
+		return false;
+	ok = sift_scube_read(sift_scope_bytes_view(s, off, len, &owned), len, out);
+	if (owned != NULL)
+		pfree(owned);
+	return ok;
 }
 
 /* The cell of month in a directory of nmonths cells at off in s */
@@ -867,7 +891,7 @@ month_cell(const SiftScopeSection *s, uint32 off, uint32 nmonths, int32 month, S
 	{
 		uint32		mid = lo + (hi - lo) / 2;
 
-		memcpy(cell, s->p + off + (uint64) mid * sizeof(*cell), sizeof(*cell));
+		sift_scope_bytes_read(s, off + (uint64) mid * sizeof(*cell), sizeof(*cell), cell);
 		if (cell->month_id == month)
 			return true;
 		if (cell->month_id < month)
@@ -902,7 +926,12 @@ sift_scope_node_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, int32 mon
 bool
 sift_scope_slice_cube(const SiftScopeMeta *m, uint32 slice_id, SiftScopeCubeAcc *out)
 {
-	return slice_id < m->hdr.nl0_slices && cube_at(&m->l0, m->slices[slice_id].cube_off, m->slices[slice_id].cube_len, out);
+	const SiftScopeL0SliceEntry *slice;
+
+	if (slice_id >= m->hdr.nl0_slices)
+		return false;
+	slice = sift_scope_slice_at(m, slice_id, &(SiftScopeL0SliceEntry) {0});
+	return cube_at(&m->l0, slice->cube_off, slice->cube_len, out);
 }
 
 uint32
@@ -912,11 +941,12 @@ sift_scope_group_by(const SiftScopeMeta *m, int32 month, void (*fn) (void *arg, 
 
 	for (uint32 i = 0; i < m->hdr.nkeys; i++)
 	{
+		const SiftScopeL2Root *r = sift_scope_root_at(m, i, &(SiftScopeL2Root) {0});
 		SiftScopeCubeAcc c;
 
-		if (!sift_scope_key_cube(m, &m->roots[i], month, &c))
+		if (!sift_scope_key_cube(m, r, month, &c))
 			continue;
-		fn(arg, &m->roots[i], &c);
+		fn(arg, r, &c);
 		sift_scube_free(&c);
 		n++;
 	}

@@ -28,7 +28,7 @@ old_member(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeEnti
 		return e->old_owns(e->arg, member, key) ? OLD_YES : OLD_NO;
 	for (uint32 i = 0; r != NULL && i < r->l1_count; i++)
 	{
-		const SiftScopeL1Node *nd = &m->nodes[r->l1_first + i];
+		const SiftScopeL1Node *nd = sift_scope_node_at(m, r->l1_first + i, &(SiftScopeL1Node) {0});
 
 		if (!sift_scope_node_has_member(m, nd, member))
 			continue;
@@ -177,7 +177,7 @@ nodes_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeShape shap
 		sift_scube_init(&own_rows[j], shape);
 	for (uint32 i = 0; r != NULL && i < r->l1_count; i++)
 	{
-		const SiftScopeL1Node *nd = &m->nodes[r->l1_first + i];
+		const SiftScopeL1Node *nd = sift_scope_node_at(m, r->l1_first + i, &(SiftScopeL1Node) {0});
 		SiftScopeCubeAcc c;
 
 		if (node_touched(m, nd, ed) || node_has_dead(m, nd, e))
@@ -202,8 +202,12 @@ static bool
 parts_clean(const SiftScopeMeta *m, const SiftScopeEntity *e)
 {
 	for (uint32 p = 0; p < m->hdr.nparts; p++)
-		if (m->parts[p].part_gen != 0 && e->part_dirty(e->arg, m->parts[p].part_gen))
+	{
+		uint64		gen = sift_scope_part_at(m, p, &(SiftScopePartMapEntry) {0})->part_gen;
+
+		if (gen != 0 && e->part_dirty(e->arg, gen))
 			return false;
+	}
 	return true;
 }
 

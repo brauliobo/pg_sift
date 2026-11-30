@@ -81,7 +81,7 @@ check_rings(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftScopePairMap *pm, 
 	for (uint32 k = 0; k < pm->nkeys; k++)
 	{
 		int64		key = pm->scope_keys[k];
-		const SiftScopeL2Root *r = sift_scope_l2_find(m, key);
+		const SiftScopeL2Root *r = sift_scope_l2_find(m, key, &(SiftScopeL2Root) {0});
 		SiftScopeNewest ring[SIFT_SCOPE_TOPK_CAP],
 					truth[SIFT_SCOPE_TOPK_CAP],
 					got[20];
@@ -158,7 +158,7 @@ check_shifted_rings(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftScopePairM
 	for (uint32 k = 0; k < pm->nkeys; k++)
 	{
 		int64		key = pm->scope_keys[k];
-		const SiftScopeL2Root *r = sift_scope_l2_find(m, key);
+		const SiftScopeL2Root *r = sift_scope_l2_find(m, key, &(SiftScopeL2Root) {0});
 		SiftScopeNewest ring[SIFT_SCOPE_TOPK_CAP],
 					truth[SIFT_SCOPE_TOPK_CAP];
 		uint32		nt = tw_truth_newest(w, pm, key, SIFT_SCOPE_TOPK_CAP, truth),

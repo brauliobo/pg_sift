@@ -121,6 +121,7 @@ sift_scope_topk_get_ring(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint3
 	uint32		esize = sift_topk_entry_size(wide),
 				n;
 	uint64		at;
+	char		bytes[SIFT_SCOPE_TOPK_CAP * sizeof(SiftScopeTopKEntryWide)];
 
 	SIFT_INVARIANT(!m->topk_packed, "scope rings are read before sift_scope_meta_ensure_topk unpacked them");
 	memset(out, 0, sizeof(*out) * SIFT_SCOPE_TOPK_CAP);
@@ -130,7 +131,13 @@ sift_scope_topk_get_ring(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint3
 	at = (uint64) r->topk_off + sift_ring_start(r, ring, wide);
 	if (at + (uint64) n * esize > m->topk.len)
 		return 0;
-	sift_topk_read(m->topk.p + at, n, wide, out);
+	if (m->topk.p != NULL)
+		sift_topk_read(m->topk.p + at, n, wide, out);
+	else
+	{
+		sift_scope_bytes_read(&m->topk, at, n * esize, bytes);
+		sift_topk_read(bytes, n, wide, out);
+	}
 	return n;
 }
 
@@ -310,65 +317,58 @@ sift_mmap_write(SiftMonthMapAcc *a, uint32 ngranules, const uint32 *remap, Strin
 }
 
 /* A key of one granule stores no map: its month cells (month_id ascending, in the level-1 section) are the months of that granule */
-static const SiftScopeMonthCell *
-monthmap_cells(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 *n)
+static uint32
+monthmap_cells(const SiftScopeMeta *m, const SiftScopeL2Root *r)
 {
-	*n = 0;
-	if ((r->flags & SIFT_L2_HAS_MONTHMAP) || !(r->flags & SIFT_L2_HAS_MONTHS) || r->l1_count != 1 || m->nodes[r->l1_first].nrefs != 1 ||
+	if ((r->flags & SIFT_L2_HAS_MONTHMAP) || !(r->flags & SIFT_L2_HAS_MONTHS) || r->l1_count != 1 || sift_scope_node_at(m, r->l1_first, &(SiftScopeL1Node) {0})->nrefs != 1 ||
 		(uint64) r->month_dir_off + (uint64) r->nmonths * sizeof(SiftScopeMonthCell) > m->l1.len)
-		return NULL;
-	*n = r->nmonths;
-	return (const SiftScopeMonthCell *) (m->l1.p + r->month_dir_off);
+		return 0;
+	return r->nmonths;
 }
 
 uint32
 sift_scope_monthmap_nmonths(const SiftScopeMeta *m, const SiftScopeL2Root *r)
 {
 	SiftScopeMonthMapHeader h;
-	uint32		n;
 
 	if (r->flags & SIFT_L2_HAS_MONTHMAP)
 	{
-		memcpy(&h, m->monthmap.p + r->monthmap_off, sizeof(h));
+		sift_scope_bytes_read(&m->monthmap, r->monthmap_off, sizeof(h), &h);
 		return h.nmonths;
 	}
-	monthmap_cells(m, r, &n);
-	return n;
+	return monthmap_cells(m, r);
 }
 
 uint32
 sift_scope_monthmap_ngranules(const SiftScopeMeta *m, const SiftScopeL2Root *r)
 {
 	SiftScopeMonthMapHeader h;
-	uint32		n;
 
 	if (r->flags & SIFT_L2_HAS_MONTHMAP)
 	{
-		memcpy(&h, m->monthmap.p + r->monthmap_off, sizeof(h));
+		sift_scope_bytes_read(&m->monthmap, r->monthmap_off, sizeof(h), &h);
 		return h.ngranules;
 	}
-	monthmap_cells(m, r, &n);
-	return n > 0;
+	return monthmap_cells(m, r) > 0;
 }
 
 uint32
 sift_scope_monthmap_buckets(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeMonthBucket *out, uint32 max)
 {
 	uint32		n = Min(sift_scope_monthmap_nmonths(m, r), max),
-				ncells;
-	const SiftScopeMonthCell *cells = monthmap_cells(m, r, &ncells);
+				ncells = monthmap_cells(m, r);
 
-	if (cells == NULL)
+	if (ncells == 0)
 	{
 		if (n > 0)
-			memcpy(out, m->monthmap.p + r->monthmap_off + sizeof(SiftScopeMonthMapHeader), n * sizeof(*out));
+			sift_scope_bytes_read(&m->monthmap, r->monthmap_off + sizeof(SiftScopeMonthMapHeader), n * sizeof(*out), out);
 		return n;
 	}
 	for (uint32 i = 0; i < n; i++)
 	{
 		SiftScopeMonthCell c;
 
-		memcpy(&c, &cells[ncells - 1 - i], sizeof(c));
+		sift_scope_bytes_read(&m->l1, r->month_dir_off + (uint64) (ncells - 1 - i) * sizeof(c), sizeof(c), &c);
 		out[i] = (SiftScopeMonthBucket) {c.month_id, SIFT_MMAP_LIST16, 1, 0};
 	}
 	return n;
@@ -376,7 +376,7 @@ sift_scope_monthmap_buckets(const SiftScopeMeta *m, const SiftScopeL2Root *r, Si
 
 /* The local granule ordinals of one bucket: the set bits of a bitset a word at a time, or its list */
 static uint32
-bucket_granules(const char *base, const SiftScopeMonthMapHeader *h, const SiftScopeMonthBucket *b, uint32 *out, uint32 max)
+bucket_granules(const SiftScopeSection *s, uint64 base, const SiftScopeMonthMapHeader *h, const SiftScopeMonthBucket *b, uint32 *out, uint32 max)
 {
 	uint32		n = 0;
 
@@ -388,7 +388,7 @@ bucket_granules(const char *base, const SiftScopeMonthMapHeader *h, const SiftSc
 		{
 			uint64		word = 0;
 
-			memcpy(&word, base + b->data_off + (Size) w * 8, Min(8, nbytes - (Size) w * 8));
+			sift_scope_bytes_read(s, base + b->data_off + (Size) w * 8, Min(8, nbytes - (Size) w * 8), &word);
 #ifdef WORDS_BIGENDIAN
 			word = pg_bswap64(word);
 #endif
@@ -402,12 +402,12 @@ bucket_granules(const char *base, const SiftScopeMonthMapHeader *h, const SiftSc
 		{
 			uint16		v;
 
-			memcpy(&v, base + b->data_off + j * 2, 2);
+			sift_scope_bytes_read(s, base + b->data_off + j * 2, 2, &v);
 			out[n++] = v;
 		}
 	else
 		for (uint32 j = 0; j < b->count && n < max; j++)
-			memcpy(&out[n++], base + b->data_off + j * 4, 4);
+			sift_scope_bytes_read(s, base + b->data_off + j * 4, 4, &out[n++]);
 	return n;
 }
 
@@ -415,40 +415,38 @@ uint32
 sift_scope_monthmap_bucket_granules(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeMonthBucket *b, uint32 *out, uint32 max)
 {
 	SiftScopeMonthMapHeader h;
-	const char *base = m->monthmap.p + r->monthmap_off;
-	uint32		ncells;
+	uint64		base = r->monthmap_off;
 
 	if (max == 0)
 		return 0;
-	if (monthmap_cells(m, r, &ncells) != NULL)
+	if (monthmap_cells(m, r) > 0)
 	{
 		out[0] = 0;
 		return 1;
 	}
 	if (!(r->flags & SIFT_L2_HAS_MONTHMAP))
 		return 0;
-	memcpy(&h, base, sizeof(h));
-	return bucket_granules(base, &h, b, out, max);
+	sift_scope_bytes_read(&m->monthmap, base, sizeof(h), &h);
+	return bucket_granules(&m->monthmap, base, &h, b, out, max);
 }
 
 uint32
 sift_scope_monthmap_granules(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, uint32 *out, uint32 max)
 {
 	SiftScopeMonthMapHeader h;
-	const char *base = m->monthmap.p + r->monthmap_off;
+	uint64		base = r->monthmap_off;
 	uint32		lo = 0,
 				hi,
-				ncells;
-	const SiftScopeMonthCell *cells = monthmap_cells(m, r, &ncells);
+				ncells = monthmap_cells(m, r);
 
-	if (cells != NULL)
+	if (ncells > 0)
 	{
 		for (hi = ncells; max > 0 && lo < hi;)
 		{
 			uint32		mid = lo + (hi - lo) / 2;
 			SiftScopeMonthCell c;
 
-			memcpy(&c, &cells[mid], sizeof(c));
+			sift_scope_bytes_read(&m->l1, r->month_dir_off + (uint64) mid * sizeof(c), sizeof(c), &c);
 			if (c.month_id == month)
 			{
 				out[0] = 0;
@@ -463,15 +461,15 @@ sift_scope_monthmap_granules(const SiftScopeMeta *m, const SiftScopeL2Root *r, i
 	}
 	if (!(r->flags & SIFT_L2_HAS_MONTHMAP))
 		return 0;
-	memcpy(&h, base, sizeof(h));
+	sift_scope_bytes_read(&m->monthmap, base, sizeof(h), &h);
 	for (hi = h.nmonths; lo < hi;)
 	{
 		uint32		mid = lo + (hi - lo) / 2;
 		SiftScopeMonthBucket b;
 
-		memcpy(&b, base + sizeof(h) + mid * sizeof(b), sizeof(b));
+		sift_scope_bytes_read(&m->monthmap, base + sizeof(h) + mid * sizeof(b), sizeof(b), &b);
 		if (b.month_id == month)
-			return bucket_granules(base, &h, &b, out, max);
+			return bucket_granules(&m->monthmap, base, &h, &b, out, max);
 		if (b.month_id > month)
 			lo = mid + 1;
 		else

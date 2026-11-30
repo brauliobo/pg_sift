@@ -10,6 +10,7 @@
 #define SIFT_F2_SCOPE_H
 
 #include "col/f2/f2.h"
+#include "col/f2/cache.h"
 #include "col/scope/scope.h"
 #include "col/f2/cube/meta.h"
 #include "col/f2/cube/overlay.h"
@@ -44,9 +45,11 @@ extern void sift_f2_scope_move(Relation rel, int ord);
 /* The blocks of the summary of scope ord (the extents of its part), and the rows of its part header: false when the scope has none */
 extern bool sift_f2_scope_blocks(Relation rel, int ord, SiftExtent **ext, int *n);
 
-/* The object of a summary as its part keeps it: packed behind a header (f2_scope_pack.c); the bytes of the object, NULL when the part holds none that reads */
+/* The packed summary and the reader of its stored part */
 extern void sift_f2_scope_pack(const StringInfoData *obj, StringInfo out);
-extern char *sift_f2_scope_read_object(Relation rel, const SiftPart *part, uint64 *len);
+extern bool sift_f2_scope_open_part(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags);
+extern void sift_f2_scope_open_ref(Relation rel, const SiftManifestScopeRef *ref, SiftScopeMeta *m, uint32 flags);
+extern const SiftManifestScopeRef *sift_f2_scope_ref(const SiftPlanSnapshot *plan, int ord);
 
 /* An opened summary: the object, the entity parts it describes and the entity side the queries over it read (deletion vectors, strides, cubes of whole granules) */
 typedef struct SiftF2Scope SiftF2Scope;
@@ -57,7 +60,6 @@ struct SiftF2Scope
 	MemoryContext cx;
 	int			ord;
 	SiftScopeMeta meta;
-	const SiftScopeMeta *cached;	/* the entry of the backend's cache (f2_scope_cache.h) that meta copies: not the scope's to close, its rings unpacked by sift_f2_scope_rings; NULL when the scope read the object itself */
 	int64	   *changed;		/* the members whose pairs changed since the summary for the keys the read asked for, ascending, each a member the keys may have gained or lost (f2_scope_delta.c) */
 	uint32		nchanged;
 	SiftScopeEntity entity;

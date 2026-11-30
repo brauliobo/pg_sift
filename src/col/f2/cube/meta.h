@@ -17,10 +17,10 @@
 
 #include "core/host.h"
 
-#include "col/f2/part/format.h"
+#include "col/f2/part/tags.h"
 #include "col/codec/codec.h"
 #include "col/compress.h"
-#include "col/granule/granule.h"
+#include "col/granule/tstride.h"
 
 typedef __int128 SiftCI128 __attribute__((aligned(8)));
 
@@ -53,7 +53,6 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SEC_LZ4				(1U << 0)
 #define SIFT_SCOPE_TOPK_LZ4_MIN_PCT	10
 
-/* The object of an F2 part is packed whole by zstd (f2_scope_pack.c): an inner LZ4 block only costs the outer layer its redundancy, so it is written when there is no zstd */
 static inline bool
 sift_scope_inner_lz4(void)
 {
@@ -721,21 +720,22 @@ extern void sift_scope_build_note_homes(SiftScopeBuild *b, const SiftScopeGranSo
 /* Writes the object to out (appended) and releases the builder */
 extern void sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *stats);
 
-/* ---------------------------------------------------------------------------
- * 5. Reading
- * ------------------------------------------------------------------------- */
-
 typedef struct SiftScopeSection
 {
 	const char *p;
 	uint64		len;
+	uint64		off;
+	void (*read) (void *arg, uint64 off, uint64 len, void *dst);
+	void	   *arg;
 } SiftScopeSection;
 
 struct SiftScopeMeta
 {
-	const char *base;
-	uint64		len;
 	SiftScopeMetaHeader hdr;
+	uint64		len;
+	MemoryContext owner;
+	SiftScopeSection partmap;
+	uint64		slices_off, nodes_off, roots_off;
 	const SiftScopePartMapEntry *parts;
 	SiftScopeSection l0,
 				l1,
@@ -744,7 +744,7 @@ struct SiftScopeMeta
 				l2,
 				keydir,
 				dict,
-				ent_route;		/* p is NULL when the object has none */
+				ent_route;		/* len is zero when the object has none */
 	uint32		ntopk_rings;	/* the rings of a key: 1, or the count of the header's SiftScopeTopKDesc */
 	char	   *topk_raw;		/* topk.p when the section is stored LZ4-compressed: the bytes it was unpacked to */
 	uint64		topk_stored;	/* the bytes the section takes in the object */
@@ -754,9 +754,10 @@ struct SiftScopeMeta
 	const SiftScopeL1Node *nodes;
 	const SiftScopeL0SliceEntry *slices;
 };
+#include "col/f2/cube/access.h"
 
+extern bool sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32 flags);
 extern bool sift_scope_meta_open(SiftScopeMeta *m, const char *base, uint64 len);
-/* SIFT_SMETA_OPEN_LAZY_TOPK leaves the rings packed: a statement that reads cubes only never pays for them; the one that reads rings unpacks them once (sift_scope_meta_ensure_topk, into the context of the bytes) */
 #define SIFT_SMETA_OPEN_LAZY_TOPK	1
 extern bool sift_scope_meta_open_ex(SiftScopeMeta *m, const char *base, uint64 len, uint32 flags);
 extern bool sift_scope_meta_ensure_topk(SiftScopeMeta *m);
@@ -765,14 +766,14 @@ extern int sift_scope_null_filter_leaf(const SiftScopeMeta *m);
 extern bool sift_scope_serves_null_filter(const SiftScopeMeta *m, int is_null_leaf);
 /* Releases what an open unpacked; the object bytes are the caller's */
 extern void sift_scope_meta_close(SiftScopeMeta *m);
-extern const SiftScopeL2Root *sift_scope_l2_find(const SiftScopeMeta *m, int64 scope_key);
+extern const SiftScopeL2Root *sift_scope_l2_find(const SiftScopeMeta *m, int64 scope_key, SiftScopeL2Root *out);
 extern bool sift_scope_gidx_part(const SiftScopeMeta *m, uint32 gidx, uint64 *part_gen, uint32 *granule_id);
 extern uint32 sift_scope_node_refs(const SiftScopeMeta *m, const SiftScopeL1Node *n, SiftScopeGranRef *out);
 extern uint32 sift_scope_key_refs(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeGranRef *out);
 /* Some member of sorted (ascending) may be in the node */
 extern bool sift_scope_node_hits_any(const SiftScopeMeta *m, const SiftScopeL1Node *n, const int64 *sorted, uint32 nm);
 extern bool sift_scope_node_has_member(const SiftScopeMeta *m, const SiftScopeL1Node *n, int64 member);
-extern const char *sift_scope_dict_get(const SiftScopeMeta *m, uint32 code, uint32 *len);
+extern const char *sift_scope_dict_get(const SiftScopeMeta *m, uint32 code, uint32 *len, char **owned);
 /* The cube of a key (month SIFT_SCOPE_NO_MONTH: all time): false when the key has no rows in that month */
 extern bool sift_scope_key_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, SiftScopeCubeAcc *out);
 extern bool sift_scope_node_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, int32 month, SiftScopeCubeAcc *out);

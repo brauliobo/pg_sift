@@ -49,9 +49,11 @@ mark_changed(const SiftScopeMeta *m, const int64 *changed, uint32 nchanged, cons
 {
 	for (uint32 e = 0; e < m->hdr.nparts; e++)
 	{
-		if (m->parts[e].part_gen == 0)
+		const SiftScopePartMapEntry *part = sift_scope_part_at(m, e, &(SiftScopePartMapEntry) {0});
+
+		if (part->part_gen == 0)
 			continue;
-		for (uint32 g = m->parts[e].base_granule_idx; g < m->parts[e].base_granule_idx + m->parts[e].ngranules; g++)
+		for (uint32 g = part->base_granule_idx; g < part->base_granule_idx + part->ngranules; g++)
 		{
 			SiftScopeGranHead h = {0};
 
@@ -70,7 +72,7 @@ sift_scope_rmask_build(const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, 
 	*out = (SiftScopeReadMask) {.n = (uint32) m->hdr.total_granules,.want = palloc0(sizeof(uint64) * Max(words, 1))};
 	for (uint32 i = 0; i < nkeys; i++)
 	{
-		const SiftScopeL2Root *r = sift_scope_l2_find(m, keys[i]);
+		const SiftScopeL2Root *r = sift_scope_l2_find(m, keys[i], &(SiftScopeL2Root) {0});
 
 		if (r != NULL)
 			mark_key(m, r, out);

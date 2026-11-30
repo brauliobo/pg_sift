@@ -199,7 +199,9 @@ part_of(const SiftScopeMeta *m, uint32 gidx)
 	{
 		uint32		mid = lo + (hi - lo) / 2;
 
-		if (m->parts[mid].base_granule_idx + m->parts[mid].ngranules <= gidx)
+		const SiftScopePartMapEntry *part = sift_scope_part_at(m, mid, &(SiftScopePartMapEntry) {0});
+
+		if (part->base_granule_idx + part->ngranules <= gidx)
 			lo = mid + 1;
 		else
 			hi = mid;
@@ -214,7 +216,11 @@ dirty_parts(const SiftScopeMeta *m, const SiftScopeEntity *e, bool *dirty)
 	bool		any = false;
 
 	for (uint32 p = 0; p < m->hdr.nparts; p++)
-		any |= dirty[p] = m->parts[p].part_gen != 0 && e->part_dirty(e->arg, m->parts[p].part_gen);
+	{
+		uint64 gen = sift_scope_part_at(m, p, &(SiftScopePartMapEntry) {0})->part_gen;
+
+		any |= dirty[p] = gen != 0 && e->part_dirty(e->arg, gen);
+	}
 	return any;
 }
 
@@ -226,7 +232,7 @@ sum_nodes(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeGranR
 
 	for (uint32 n = 0; n < r->l1_count; n++)
 	{
-		const SiftScopeL1Node *nd = &m->nodes[r->l1_first + n];
+		const SiftScopeL1Node *nd = sift_scope_node_at(m, r->l1_first + n, &(SiftScopeL1Node) {0});
 		SiftScopeCubeAcc nc;
 		uint64		nd_dead = 0;
 
@@ -498,7 +504,7 @@ sift_scope_cube_untouched(const SiftScopeMeta *m, const SiftScopeL2Root *r, int3
 {
 	for (uint32 n = 0; n < r->l1_count; n++)
 	{
-		const SiftScopeL1Node *nd = &m->nodes[r->l1_first + n];
+		const SiftScopeL1Node *nd = sift_scope_node_at(m, r->l1_first + n, &(SiftScopeL1Node) {0});
 		SiftScopeCubeAcc c;
 
 		touched[n] = false;

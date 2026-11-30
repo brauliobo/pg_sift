@@ -206,7 +206,7 @@ live_round(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftScopePairMap *tpm, 
 	for (uint32 k = 0; k < tpm->nkeys; k++)
 	{
 		int64		key = tpm->scope_keys[k];
-		const SiftScopeL2Root *r = sift_scope_l2_find(m, key);
+		const SiftScopeL2Root *r = sift_scope_l2_find(m, key, &(SiftScopeL2Root) {0});
 		SiftScopeQueryNeeds q = {minmax, SIFT_SCOPE_NO_MONTH, distinct};
 		SiftScopeCubeAcc got,
 					truth;

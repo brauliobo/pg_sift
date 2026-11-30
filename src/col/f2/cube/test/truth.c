@@ -215,7 +215,7 @@ tw_check_meta(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftScopePairMap *pm
 		int64		key = pm->scope_keys[k];
 		SiftScopeCubeAcc truth,
 					got;
-		const SiftScopeL2Root *r = sift_scope_l2_find(m, key);
+		const SiftScopeL2Root *r = sift_scope_l2_find(m, key, &(SiftScopeL2Root) {0});
 		bool		has = tw_truth_cube(w, pm, &key, SIFT_SCOPE_NO_MONTH, false, &truth);
 
 		TCHK(t, has == (r != NULL), "%s: key %lld %s in the object", label, (long long) key, has ? "missing" : "present");

@@ -17,11 +17,12 @@
 typedef struct RouteView
 {
 	SiftEntRouteHeader h;
-	const char *keys;			/* int64[nhome_keys] */
-	const char *fences;			/* int64[nfences] */
-	const char *ids;			/* int64[nentities] */
-	const char *refs;			/* uint32[nentities] */
-	const char *over;			/* uint32[noverflow] */
+	const SiftScopeSection *s;
+	uint64		keys;			/* int64[nhome_keys] */
+	uint64		fences;			/* int64[nfences] */
+	uint64		ids;			/* int64[nentities] */
+	uint64		refs;			/* uint32[nentities] */
+	uint64		over;			/* uint32[noverflow] */
 } RouteView;
 
 static inline uint64
@@ -199,17 +200,18 @@ view_open(const SiftScopeSection *s, RouteView *v)
 {
 	uint64		len;
 
-	if (s->p == NULL || s->len < sizeof(v->h))
+	if (s->len < sizeof(v->h))
 		return false;
-	memcpy(&v->h, s->p, sizeof(v->h));
+	sift_scope_bytes_read(s, 0, sizeof(v->h), &v->h);
 	if (v->h.magic != SIFT_ENT_ROUTE_MAGIC || v->h.version != SIFT_ENT_ROUTE_VER || v->h.flags != 0 ||
 		v->h.nfences != ((uint64) v->h.nentities + SIFT_ENT_ROUTE_FENCE - 1) / SIFT_ENT_ROUTE_FENCE)
 		return false;
-	len = sizeof(v->h) + (uint64) 8 * (v->h.nhome_keys + v->h.nfences + v->h.nentities) + pad8((uint64) 4 * v->h.nentities) +
+	len = sizeof(v->h) + 8 * ((uint64) v->h.nhome_keys + v->h.nfences + v->h.nentities) + pad8((uint64) 4 * v->h.nentities) +
 		pad8((uint64) 4 * v->h.noverflow);
 	if (len != s->len)
 		return false;
-	v->keys = s->p + sizeof(v->h);
+	v->s = s;
+	v->keys = sizeof(v->h);
 	v->fences = v->keys + (uint64) 8 * v->h.nhome_keys;
 	v->ids = v->fences + (uint64) 8 * v->h.nfences;
 	v->refs = v->ids + (uint64) 8 * v->h.nentities;
@@ -226,20 +228,20 @@ sift_ent_route_check(const SiftScopeSection *s)
 }
 
 static inline int64
-get_i64(const char *base, uint32 i)
+get_i64(const SiftScopeSection *s, uint64 base, uint32 i)
 {
 	int64		x;
 
-	memcpy(&x, base + (uint64) i * 8, 8);
+	sift_scope_bytes_read(s, base + (uint64) i * 8, 8, &x);
 	return x;
 }
 
 static inline uint32
-get_u32(const char *base, uint32 i)
+get_u32(const SiftScopeSection *s, uint64 base, uint32 i)
 {
 	uint32		x;
 
-	memcpy(&x, base + (uint64) i * 4, 4);
+	sift_scope_bytes_read(s, base + (uint64) i * 4, 4, &x);
 	return x;
 }
 
@@ -247,7 +249,7 @@ get_u32(const char *base, uint32 i)
 static uint32
 view_homes(const RouteView *v, uint32 at, int64 *homes, uint32 max)
 {
-	uint32		ref = get_u32(v->refs, at),
+	uint32		ref = get_u32(v->s, v->refs, at),
 				cnt = 1,
 				off = 0;
 
@@ -255,15 +257,15 @@ view_homes(const RouteView *v, uint32 at, int64 *homes, uint32 max)
 	{
 		off = ref & ~SIFT_ENT_ROUTE_MULTI;
 		SIFT_INVARIANT(off < v->h.noverflow, "scope route: a reference outside the overflow pool");
-		cnt = get_u32(v->over, off++);
+		cnt = get_u32(v->s, v->over, off++);
 		SIFT_INVARIANT(cnt > 1 && (uint64) off + cnt <= v->h.noverflow, "scope route: an overflow record that does not fit the pool");
 	}
 	for (uint32 i = 0; i < cnt && i < max; i++)
 	{
-		uint32		k = ref & SIFT_ENT_ROUTE_MULTI ? get_u32(v->over, off + i) : ref;
+		uint32		k = ref & SIFT_ENT_ROUTE_MULTI ? get_u32(v->s, v->over, off + i) : ref;
 
 		SIFT_INVARIANT(k < v->h.nhome_keys, "scope route: a home that is not among the keys");
-		homes[i] = get_i64(v->keys, k);
+		homes[i] = get_i64(v->s, v->keys, k);
 	}
 	return cnt;
 }
@@ -284,7 +286,7 @@ sift_scope_ent_route(const SiftScopeMeta *m, int64 entity_id, int64 *homes, uint
 	{
 		uint32		mid = lo + (hi - lo) / 2;
 
-		if (get_i64(v.fences, mid) <= entity_id)
+		if (get_i64(v.s, v.fences, mid) <= entity_id)
 			lo = mid + 1;
 		else
 			hi = mid;
@@ -297,7 +299,7 @@ sift_scope_ent_route(const SiftScopeMeta *m, int64 entity_id, int64 *homes, uint
 	while (lo < hi)
 	{
 		uint32		mid = lo + (hi - lo) / 2;
-		int64		id = get_i64(v.ids, mid);
+		int64		id = get_i64(v.s, v.ids, mid);
 
 		if (id == entity_id)
 		{
@@ -342,7 +344,7 @@ view_expand(const RouteView *v, SiftEntHome **out, uint32 *n, uint32 *cap)
 			*out = *out == NULL ? palloc(sizeof(SiftEntHome) * *cap) : repalloc(*out, sizeof(SiftEntHome) * *cap);
 		}
 		for (uint32 q = 0; q < cnt; q++)
-			(*out)[(*n)++] = (SiftEntHome) {get_i64(v->ids, i), hp[q]};
+			(*out)[(*n)++] = (SiftEntHome) {get_i64(v->s, v->ids, i), hp[q]};
 		if (hp != homes)
 			pfree(hp);
 	}

@@ -35,7 +35,7 @@ sift_test_f2_scope_keys(PG_FUNCTION_ARGS)
 		ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("index \"%s\" has no summary for scope %d", RelationGetRelationName(rel), PG_GETARG_INT32(1))));
 	for (uint32 i = 0; i < sc->meta.hdr.nkeys; i++)
 	{
-		const SiftScopeL2Root *root = &sc->meta.roots[i];
+		const SiftScopeL2Root *root = sift_scope_root_at(&sc->meta, i, &(SiftScopeL2Root) {0});
 		SiftScopeCubeAcc cube;
 		SiftScopeDeltaStats st = {0};
 		Datum		v[5];
@@ -77,9 +77,9 @@ sift_test_f2_scope_latest(PG_FUNCTION_ARGS)
 
 	if (sc == NULL)
 		ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("index \"%s\" has no summary for scope %d", RelationGetRelationName(rel), PG_GETARG_INT32(1))));
-	root = sift_scope_l2_find(&sc->meta, PG_GETARG_INT64(2));
+	root = sift_scope_l2_find(&sc->meta, PG_GETARG_INT64(2), &(SiftScopeL2Root) {0});
 	out = palloc(Max(n, 1) * sizeof(SiftScopeNewest));
-	got = root == NULL ? 0 : sift_scope_latest(&sc->meta, root, n, false, &sc->entity, out, &ring);
+	got = root == NULL || !sift_f2_scope_rings(sc) ? 0 : sift_scope_latest(&sc->meta, root, n, false, &sc->entity, out, &ring);
 	times = palloc(Max(got, 1) * sizeof(Datum));
 	for (uint32 i = 0; i < got; i++)
 		times[i] = Int64GetDatum(out[i].time);

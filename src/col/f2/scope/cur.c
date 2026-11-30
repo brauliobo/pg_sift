@@ -9,7 +9,6 @@
 #include "access/xact.h"
 #include "utils/snapmgr.h"
 
-#include "col/f2/scope/cache.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
@@ -31,11 +30,7 @@ sift_f2s_object(Relation rel, int ord, SiftScopeMeta *m, uint32 open_flags)
 	for (int i = 0; i < n; i++)
 		if (refs[i].scope_ord == ord && (refs[i].flags & SIFT_SCOPEREF_ACTIVE))
 		{
-			uint64		len;
-			char	   *bytes = sift_f2_scope_read_object(rel, sift_part_open(rel, refs[i].header_blk, refs[i].meta_gen, 0), &len);
-
-			if (bytes == NULL || !sift_scope_meta_open_ex(m, bytes, len, open_flags))
-				SIFT_CORRUPT(rel, "The summary of scope %d is damaged.", ord);
+			sift_f2_scope_open_ref(rel, &refs[i], m, open_flags);
 			return true;
 		}
 	return false;
@@ -47,10 +42,11 @@ sift_f2s_meta_map(const SiftScopeMeta *m, SiftGenMap *gm)
 	sift_f2s_gen_map_init(gm, m->hdr.nparts);
 	for (uint32 e = 0; e < m->hdr.nparts; e++)
 	{
+		const SiftScopePartMapEntry *part = sift_scope_part_at(m, e, &(SiftScopePartMapEntry) {0});
 		uint32		have;
 
-		if (m->parts[e].part_gen != 0 && !sift_f2s_gen_map_find(gm, m->parts[e].part_gen, &have))
-			sift_f2s_gen_map_put(gm, m->parts[e].part_gen, e);
+		if (part->part_gen != 0 && !sift_f2s_gen_map_find(gm, part->part_gen, &have))
+			sift_f2s_gen_map_put(gm, part->part_gen, e);
 	}
 }
 
@@ -69,7 +65,7 @@ parts_match(const SiftPlanSnapshot *plan, const SiftScopeMeta *m, Snapshot snap,
 
 	sift_f2s_meta_map(m, &gm);
 	for (uint32 e = 0; e < m->hdr.nparts; e++)
-		named += m->parts[e].part_gen != 0;
+		named += sift_scope_part_at(m, e, &(SiftScopePartMapEntry) {0})->part_gen != 0;
 	for (int k = 0; k < plan->npartitions; k++)
 	{
 		const int	np = plan->partlists[k].nparts;
@@ -200,11 +196,17 @@ scope_matches(Relation rel, const SiftF2Store *store, int ord, Snapshot snap, bo
 {
 	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
 	const SiftManifestRead mr = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
-	const SiftScopeMeta *m = sift_f2_scope_cache_get(rel, plan, ord, CurrentMemoryContext);
+	const SiftManifestScopeRef *ref = sift_f2_scope_ref(plan, ord);
+	SiftScopeMeta m;
+	bool		ok;
 
-	if (m == NULL)
+	if (ref == NULL)
 		return false;
-	return sift_f2s_schema_matches(store, m) && parts_match(plan, m, snap, settled) && sift_f2s_pairs_unchanged(rel, ord, m, snap) && (!settled || sift_f2s_deltas_clear(rel, store, ord, &mr));
+	sift_f2_scope_open_ref(rel, ref, &m, SIFT_SMETA_OPEN_LAZY_TOPK);
+	ok = sift_f2s_schema_matches(store, &m) && parts_match(plan, &m, snap, settled) &&
+		sift_f2s_pairs_unchanged(rel, ord, &m, snap) && (!settled || sift_f2s_deltas_clear(rel, store, ord, &mr));
+	sift_scope_meta_close(&m);
+	return ok;
 }
 
 Snapshot

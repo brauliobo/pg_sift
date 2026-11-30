@@ -39,7 +39,7 @@ tw_check_live(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftScopePairMap *tp
 	for (uint32 k = 0; k < tpm->nkeys; k++)
 	{
 		int64		key = tpm->scope_keys[k];
-		const SiftScopeL2Root *r = sift_scope_l2_find(m, key);
+		const SiftScopeL2Root *r = sift_scope_l2_find(m, key, &(SiftScopeL2Root) {0});
 
 		if (r == NULL)
 			continue;
@@ -216,7 +216,7 @@ tw_check_latest(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftScopePairMap *
 	for (uint32 k = 0; k < tpm->nkeys; k++)
 	{
 		int64		key = tpm->scope_keys[k];
-		const SiftScopeL2Root *r = sift_scope_l2_find(m, key);
+		const SiftScopeL2Root *r = sift_scope_l2_find(m, key, &(SiftScopeL2Root) {0});
 
 		for (int filtered = 0; filtered < 2; filtered++)
 		{
@@ -374,7 +374,7 @@ tw_edit_round(TCheck *t, TWorld *w, StringInfoData *old, SiftScopeMeta *mold, ui
 					xn = members_of(after, nafter, key, mn),
 					na = 0,
 					nr = 0;
-		const SiftScopeL2Root *r = sift_scope_l2_find(mold, key);
+		const SiftScopeL2Root *r = sift_scope_l2_find(mold, key, &(SiftScopeL2Root) {0});
 		bool		touched[256];
 
 		for (uint32 q = 0; q < xn; q++)
@@ -483,7 +483,7 @@ tw_edit_round(TCheck *t, TWorld *w, StringInfoData *old, SiftScopeMeta *mold, ui
 		const SiftScopeL2Root *o = &mold->roots[k],
 				   *n;
 
-		if (has_member(dirty, nd, o->scope_key) || (n = sift_scope_l2_find(&mnew, o->scope_key)) == NULL)
+		if (has_member(dirty, nd, o->scope_key) || (n = sift_scope_l2_find(&mnew, o->scope_key, &(SiftScopeL2Root) {0})) == NULL)
 			continue;
 		TCHK(t, n->row_count == o->row_count && n->l1_count == o->l1_count && n->flags == o->flags, "an untouched key changed its root");
 		{
@@ -516,8 +516,8 @@ tw_edit_round(TCheck *t, TWorld *w, StringInfoData *old, SiftScopeMeta *mold, ui
 			 "refresh and rebuild disagree on the route: %llu and %llu bytes", (unsigned long long) mnew.ent_route.len, (unsigned long long) mfull.ent_route.len);
 		for (uint32 k = 0; k < new_truth->nkeys; k++)
 		{
-			const SiftScopeL2Root *a = sift_scope_l2_find(&mnew, new_truth->scope_keys[k]),
-					   *b = sift_scope_l2_find(&mfull, new_truth->scope_keys[k]);
+			const SiftScopeL2Root *a = sift_scope_l2_find(&mnew, new_truth->scope_keys[k], &(SiftScopeL2Root) {0}),
+					   *b = sift_scope_l2_find(&mfull, new_truth->scope_keys[k], &(SiftScopeL2Root) {0});
 			SiftScopeNewest ra[SIFT_SCOPE_TOPK_CAP],
 						rb[SIFT_SCOPE_TOPK_CAP];
 			uint32		na,
@@ -618,7 +618,7 @@ scope_scenario_dedupe(TCheck *t)
 		sift_scube_init(&acc, w.shape);
 		for (uint32 i = 0; i < nk; i++)
 		{
-			const SiftScopeL2Root *r = sift_scope_l2_find(&m, keys[i]);
+			const SiftScopeL2Root *r = sift_scope_l2_find(&m, keys[i], &(SiftScopeL2Root) {0});
 			SiftScopeCubeAcc c;
 			bool		dup = false;
 

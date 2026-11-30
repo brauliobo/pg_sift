@@ -50,7 +50,7 @@ rings_check(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftScopePairMap *pm, 
 	for (uint32 k = 0; k < pm->nkeys; k++)
 	{
 		int64		key = pm->scope_keys[k];
-		const SiftScopeL2Root *r = sift_scope_l2_find(m, key);
+		const SiftScopeL2Root *r = sift_scope_l2_find(m, key, &(SiftScopeL2Root) {0});
 		SiftScopeNewest truth[320],
 					got[320],
 					slot[SIFT_SCOPE_TOPK_CAP],
@@ -686,7 +686,7 @@ union_live(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftScopePairMap *pm, c
 	for (uint32 k = 0; k < pm->nkeys; k++)
 	{
 		int64		key = pm->scope_keys[k];
-		const SiftScopeL2Root *r = sift_scope_l2_find(m, key);
+		const SiftScopeL2Root *r = sift_scope_l2_find(m, key, &(SiftScopeL2Root) {0});
 
 		for (int mm = 0; r != NULL && mm < 2; mm++)
 		{
