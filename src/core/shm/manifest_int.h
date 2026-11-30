@@ -11,6 +11,7 @@
 
 /* a slot whose index is committing a version that the registry does not hold yet: readers find nothing, and a meta of an older version is not published over it */
 #define SIFT_SHM_SLOT_HELD	(1U << 4)
+#define SIFT_SHM_SLOT_REUSABLE	(1U << 5)
 
 /* what the slot of a list of a partition holds while the backend that makes the list copies it: the others find no list and make none */
 #define SIFT_LIST_INSTALLING	((dsa_pointer) UINT64_MAX)
@@ -29,15 +30,15 @@ typedef struct Table
 	pg_atomic_uint32 snaps_live TABLE_LINE;
 	pg_atomic_uint64 snap_bytes;
 	pg_atomic_uint64 list_copies;	/* the lists copied into the area */
+	pg_atomic_uint64 vm_changes[SIFT_SHM_MANIFEST_SLOTS];
 	pg_atomic_uint32 unleased[SIFT_SHM_TID_UNLEASED];	/* the runs of vblocks that backends fill with no lease slot, by the bucket of their table */
 	pg_atomic_uint64 global_epoch TABLE_LINE;	/* bumped when a snapshot is retired */
 	LWLock		retire_lock TABLE_LINE;
 	dsa_pointer retired_head;	/* the snapshots retired and not freed yet, oldest first: their retire epochs grow along the list (retire_lock) */
 	dsa_pointer retired_tail;
-	pg_atomic_uint64 epoch_mask[SIFT_SHM_EPOCH_SLOTS / 64] TABLE_LINE;	/* the backends that have pinned in an epoch slot and not exited: all that oldest_epoch reads */
-	SiftEpochSlot epoch[SIFT_SHM_EPOCH_SLOTS];
 	SiftShmIndexSlot slot[SIFT_SHM_MANIFEST_SLOTS];
 	SiftShmTidLease lease[SIFT_SHM_TID_LEASES];
+	SiftEpochSlot epoch[FLEXIBLE_ARRAY_MEMBER];
 } Table;
 
 extern Table *sift_shm_registry(void);
@@ -53,6 +54,8 @@ extern void sift_shm_meta_write(SiftShmIndexSlot *s, const SiftShmIndexMeta *met
 extern uint64 sift_shm_tick(Table *t);
 extern void sift_shm_snap_retire(Table *t, dsa_area *a, dsa_pointer dp);
 extern dsa_pointer sift_shm_snap_build(Table *t, dsa_area *a, const RelFileLocator *locator, const SiftShmSnapSpec *spec);
+extern SiftShmManifestSnap *sift_shm_snap_ref(Table *t, SiftShmIndexSlot *s, dsa_area *a);
+extern Size sift_shm_list_ref(dsa_area *a, dsa_pointer dp);
 extern void sift_shm_snap_free(dsa_area *a, SiftShmManifestSnap *snap);
 
 #endif

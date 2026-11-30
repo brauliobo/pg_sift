@@ -14,8 +14,10 @@
 #include "core/catname.h"
 #include "core/part_lock.h"
 #include "core/shm/manifest.h"
+#include "core/shm/budget.h"
 
 PG_FUNCTION_INFO_V1(sift_test_shm_manifest_publish);
+PG_FUNCTION_INFO_V1(sift_test_shm_manifest_reuse);
 PG_FUNCTION_INFO_V1(sift_test_shm_manifest_peek);
 PG_FUNCTION_INFO_V1(sift_test_shm_manifest_invalidate);
 PG_FUNCTION_INFO_V1(sift_test_shm_manifest_served);
@@ -88,6 +90,72 @@ Datum
 sift_test_shm_manifest_publish(PG_FUNCTION_ARGS)
 {
 	PG_RETURN_BOOL(publish_version(PG_GETARG_OID(0), PG_GETARG_INT64(1), PG_GETARG_INT32(2), PG_GETARG_BOOL(3)));
+}
+
+typedef struct TestPart
+{
+	int			key;
+	int			generation;
+} TestPart;
+
+static int
+test_part_order(const void *a, const void *b)
+{
+	return ((const TestPart *) a)->key - ((const TestPart *) b)->key;
+}
+
+static bool
+test_same_list(const void *a, const void *b)
+{
+	return ((const TestPart *) a)->generation == ((const TestPart *) b)->generation;
+}
+
+Datum
+sift_test_shm_manifest_reuse(PG_FUNCTION_ARGS)
+{
+	SiftShmIndexMeta meta = meta_of(900699, 1);
+	TestPart	first[] = {{10, 1}, {20, 1}, {30, 1}};
+	TestPart	second[] = {{20, 1}, {30, 2}, {40, 1}};
+	SiftShmSnapSpec spec = {.manifest_version = 1,.npartitions = lengthof(first),.part_entries = first,.part_entry_size = sizeof(TestPart),
+		.part_order = test_part_order,.same_part_list = test_same_list};
+	const SiftShmManifestSnap *old,
+			   *next;
+	const int	list = 73;
+	Size		before = sift_shm_pool_used(SIFT_SHM_MANIFEST);
+	bool		ok;
+
+	if (!sift_shm_manifest_publish(&meta, &spec) || (old = sift_shm_snap_pin(&meta.locator)) == NULL)
+		PG_RETURN_BOOL(false);
+	for (int i = 0; i < lengthof(first); i++)
+		sift_shm_snap_part_list_install(old, i, &list, sizeof(list));
+	meta = meta_of(900699, 2);
+	spec.manifest_version = 2;
+	spec.part_entries = second;
+	sift_shm_manifest_hold(&meta.locator, 2);
+	ok = sift_shm_manifest_publish(&meta, NULL);
+	next = sift_shm_snap_pin(&meta.locator);
+	ok &= next == NULL;
+	if (next != NULL)
+		sift_shm_snap_unpin(next);
+	ok &= sift_shm_manifest_publish(&meta, &spec);
+	next = sift_shm_snap_pin(&meta.locator);
+	if (next != NULL)
+	{
+		const int  *reused = sift_shm_snap_part_list(next, 0);
+
+		ok &= reused != NULL && reused == sift_shm_snap_part_list(old, 1) &&
+			sift_shm_snap_part_list(next, 1) == NULL && sift_shm_snap_part_list(next, 2) == NULL;
+		sift_shm_snap_unpin(old);
+		ok &= reused != NULL && *reused == list;
+		sift_shm_snap_unpin(next);
+	}
+	else
+	{
+		sift_shm_snap_unpin(old);
+		ok = false;
+	}
+	sift_shm_manifest_invalidate(&meta.locator, false);
+	PG_RETURN_BOOL(ok && sift_shm_pool_used(SIFT_SHM_MANIFEST) == before);
 }
 
 /* sift._test_shm_manifest_peek(rel oid): the meta as a reader copies it, 'version flags whole', or NULL where the registry does not know the index */

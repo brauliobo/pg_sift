@@ -6,6 +6,7 @@
 
 #include "access/htup_details.h"
 #include "access/sysattr.h"
+#include "access/xact.h"
 #include "catalog/pg_type.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
@@ -42,6 +43,9 @@ typedef struct SiftF2Slot
 	SiftF2PartPin *pin;			/* referenced while rp is: the part the row is in */
 	uint32		granule_id;
 	SiftF2Frame **frames;		/* by attribute, the copy of the frame its last framed cell was read from, which the rows that follow read */
+	SiftRowState sysattrs;
+	Snapshot	sysattr_snap;
+	CommandId	sysattr_cid;
 	bool		decoded_any;	/* decoded_ahead has a bit set */
 	uint64		decoded_ahead[(MaxTupleAttributeNumber + 63) / 64];	/* the attributes a read of one attribute decoded ahead of the leading ones */
 } SiftF2Slot;
@@ -277,6 +281,7 @@ slot_clear(TupleTableSlot *slot)
 
 	lazy_drop(ss);
 	ss->gm = NULL;
+	ss->sysattrs.found = false;
 	if (ss->decoded_any)
 		memset(ss->decoded_ahead, 0, sizeof(ss->decoded_ahead));
 	ss->decoded_any = false;
@@ -341,7 +346,9 @@ sift_f2_slot_getattr_single(TupleTableSlot *slot, int attnum, bool *isnull)
 static Datum
 f2_slot_getsysattr(TupleTableSlot *slot, int attnum, bool *isnull)
 {
-	Relation	rel;
+	SiftF2Slot *ss = (SiftF2Slot *) slot;
+	Snapshot	snap;
+	CommandId	cid;
 	SiftRowState rs;
 
 	if (attnum != MinTransactionIdAttributeNumber && attnum != MinCommandIdAttributeNumber && attnum != MaxTransactionIdAttributeNumber && attnum != MaxCommandIdAttributeNumber)
@@ -349,11 +356,20 @@ f2_slot_getsysattr(TupleTableSlot *slot, int attnum, bool *isnull)
 	*isnull = false;
 	if (!ItemPointerIsValid(&slot->tts_tid))
 		return (Datum) 0;
-	rel = sift_relation_get(slot->tts_tableOid);
-	rs = sift_row_sysattr_read(rel, sift_tbl_tid_pack(&slot->tts_tid), GetActiveSnapshot());
-	SIFT_INVARIANT(rs.found, "the row (%u,%u) of \"%s\" is gone", ItemPointerGetBlockNumberNoCheck(&slot->tts_tid), ItemPointerGetOffsetNumberNoCheck(&slot->tts_tid),
-				   RelationGetRelationName(rel));
-	RelationClose(rel);
+	snap = GetActiveSnapshot();
+	cid = GetCurrentCommandId(false);
+	if (!ss->sysattrs.found || ss->sysattr_snap != snap || ss->sysattr_cid != cid)
+	{
+		Relation	rel = sift_relation_get(slot->tts_tableOid);
+
+		ss->sysattrs = sift_row_sysattr_read(rel, sift_tbl_tid_pack(&slot->tts_tid), snap);
+		ss->sysattr_snap = snap;
+		ss->sysattr_cid = cid;
+		SIFT_INVARIANT(ss->sysattrs.found, "the row (%u,%u) of \"%s\" is gone", ItemPointerGetBlockNumberNoCheck(&slot->tts_tid), ItemPointerGetOffsetNumberNoCheck(&slot->tts_tid),
+					   RelationGetRelationName(rel));
+		RelationClose(rel);
+	}
+	rs = ss->sysattrs;
 	switch (attnum)
 	{
 		case MinTransactionIdAttributeNumber:

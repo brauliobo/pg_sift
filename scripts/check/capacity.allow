@@ -101,3 +101,4 @@ array-append	src/agg/sweep.c	act[na++] = (Piece) {u[i].dlo, u[i].dhi, u[i].rows}
 array-append	src/agg/sweep.c	act[na++] = (Piece) {u[i].llo, u[i].lhi, u[i].lrows};	the estimate gives up (-1) before the two pieces of a unit when na + 2 passes SWEEP_ACTIVE, the length of act
 array-append	src/agg/sweep.c	act[k++] = *e;	k counts the pieces of act kept, at most the na already in it
 array-append	src/agg/star/run.c	key[n++] = k;	the arrays hold SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS entries and n counts the keys of at most ndims <= SIFT_STAR_MAX_DIMS dimensions of at most SIFT_STAR_MAX_KEYS keys each
+array-append	src/core/f2/manifest/combine.c	leaves[distinct++] = leaves[i];	the combiner passes at most SIFT_MC_MAX_BATCH entries, and distinct is at most i at each step

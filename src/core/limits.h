@@ -215,9 +215,6 @@
 	X(prefetch_blocks, "SIFT_PREFETCH_MAX_BLKS", "core/f1/store/store.h", 512, "blocks", \
 	  "blocks of segment pages one wave of the read-ahead of a ranked query asks for", \
 	  "the next wave starts after the blocks of this one", "-", 0) \
-	X(shm_epoch_slots, "SIFT_SHM_EPOCH_SLOTS", "core/shm/manifest.h", 1024, "backends", \
-	  "backends whose epoch the registry of the manifests in shared memory tracks: a snapshot is pinned without a lock by the backends numbered below it", \
-	  "a backend numbered above it pins a snapshot under the lock of its slot", "-", 0) \
 	X(star_join_parts, "STAR_MAX_PARTS", "agg/star/run.c", 65536, "parts", \
 	  "parts one small relation of a star join is read in when it does not fit hash memory: each part is one more pass over the facts", \
 	  "ERROR 54000 naming work_mem and hash_mem_multiplier", "work_mem, hash_mem_multiplier", 0) \
@@ -338,9 +335,6 @@
 	X(gcache_granules, "SIFT_F2_GCACHE_MAX_GRANULES", "table/f2/gcache.h", SIFT_F2_GCACHE_MAX_GRANULES, "granules", \
 	  "decoded granules of sift_table the cache of a backend keeps", \
 	  "the oldest granule is dropped and read again when needed", "-", 0) \
-	X(gcache_blocks, "SIFT_F2_GCACHE_MAX_BLOCKS", "table/f2/gcache.h", SIFT_F2_GCACHE_MAX_BLOCKS, "blocks", \
-	  "decoded row pack blocks of 64 rows of sift_table the cache of a backend keeps", \
-	  "the oldest block is dropped and read again when a row asks for it", "-", 0) \
 	X(zstd_dict_bytes, "SIFT_ZSTD_DICT_MAX_BYTES", "col/compress.h", SIFT_ZSTD_DICT_MAX_BYTES, "bytes", \
 	  "the dictionary of the zstd compression of a part", \
 	  "a larger dictionary is not written; the part is compressed without it", "-", 0) \

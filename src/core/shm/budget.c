@@ -5,6 +5,7 @@
 
 #include <limits.h>
 
+#include "access/xact.h"
 #include "port/atomics.h"
 #include "storage/ipc.h"
 #include "utils/guc.h"
@@ -41,11 +42,10 @@ typedef struct SiftShmPoolSlot
 
 StaticAssertDecl(sizeof(SiftShmPoolSlot) == PG_CACHE_LINE_SIZE, "a pool of the ledger occupies one cache line");
 
-/* No counter of the total is shared by all the pools: a pool is bounded by its share, and the sum of the counters, read after the pool's own is raised, bounds the total once the limit is lowered under what the pools hold */
 typedef struct SiftShmLedger
 {
 	SiftShmPoolSlot pool[SIFT_SHM_NPOOL];
-	pg_atomic_uint64 limit_hwm;		/* the highest limit any backend has seen, a line of its own: the pools hold within their shares of it, and the total is added up only when a limit is under it */
+	pg_atomic_uint64 total;
 	char		pad[PG_CACHE_LINE_SIZE - sizeof(pg_atomic_uint64)];
 } SiftShmLedger;
 
@@ -60,7 +60,7 @@ sift_shm_budget_define_gucs(void)
 {
 	DefineCustomIntVariable("sift.shared_cache_kb",
 							"Dynamic shared memory, for all backends together, that the shared caches of the extension keep (write-buffer references, parsed dictionaries and index statistics) (0: none is shared).",
-							"The pools share it: 42% the manifests and write-buffer references, 42% the parsed dictionaries, 16% the statistics of the indexes. A pool that is full does without: a row is written with its values, a backend loads its own tables.",
+							"Manifests, parsed dictionaries and index statistics can use any unreserved bytes in the shared budget.",
 							&sift_shared_cache_kb, 128 * 1024, 0, MAX_KILOBYTES,
 							PGC_SUSET, GUC_UNIT_KB, NULL, NULL, NULL);
 }
@@ -95,7 +95,7 @@ ledger_init(SIFT_DSM_INIT_ARGS)
 		pg_atomic_init_u64(&l->pool[i].refusals, 0);
 		pg_atomic_init_u64(&l->pool[i].evictions, 0);
 	}
-	pg_atomic_init_u64(&l->limit_hwm, 0);
+	pg_atomic_init_u64(&l->total, 0);
 }
 
 static SiftShmLedger *
@@ -112,32 +112,6 @@ ledger_get(void)
 	return ledger;
 }
 
-/* adds bytes to a counter that may not pass limit */
-static bool
-add_within(pg_atomic_uint64 *counter, Size bytes, Size limit, uint64 *after)
-{
-	uint64		used = pg_atomic_read_u64(counter);
-
-	do
-	{
-		if (used + bytes > limit)
-			return false;
-	} while (!pg_atomic_compare_exchange_u64(counter, &used, used + bytes));
-	*after = used + bytes;
-	return true;
-}
-
-/* The limit is raised in the ledger when it is the highest seen; true where it is under the highest, which is where the pools may hold more than the total allows */
-static bool
-limit_shrank(SiftShmLedger *l, Size limit)
-{
-	uint64		hwm = pg_atomic_read_u64(&l->limit_hwm);
-
-	while (limit > hwm && !pg_atomic_compare_exchange_u64(&l->limit_hwm, &hwm, limit))
-		;
-	return limit < hwm;
-}
-
 static void
 note_peak(pg_atomic_uint64 *peak, uint64 used)
 {
@@ -147,33 +121,19 @@ note_peak(pg_atomic_uint64 *peak, uint64 used)
 		;
 }
 
-static Size
-ledger_total(SiftShmLedger *l)
-{
-	Size		total = 0;
-
-	for (int i = 0; i < SIFT_SHM_NPOOL; i++)
-		total += pg_atomic_read_u64(&l->pool[i].bytes_used);
-	return total;
-}
-
 static bool
 ledger_take(SiftShmLedger *l, SiftShmPoolId pool, Size bytes)
 {
 	SiftShmPoolSlot *s = &l->pool[pool];
 	Size		limit = sift_shm_limit_bytes();
-	Size		pool_limit = sift_shm_pool_bytes(pool);
-	bool		shrank = limit_shrank(l, limit);
-	uint64		used;
+	uint64		used = pg_atomic_read_u64(&l->total);
 
-	if (!add_within(&s->bytes_used, bytes, pool_limit, &used))
-		return false;
-	if ((shrank || used > pool_limit - pool_limit / 8) && ledger_total(l) > limit)
+	do
 	{
-		pg_atomic_fetch_sub_u64(&s->bytes_used, bytes);
-		return false;
-	}
-	note_peak(&s->peak_bytes, used);
+		if (bytes > limit || used > limit - bytes)
+			return false;
+	} while (!pg_atomic_compare_exchange_u64(&l->total, &used, used + bytes));
+	note_peak(&s->peak_bytes, pg_atomic_add_fetch_u64(&s->bytes_used, bytes));
 	return true;
 }
 
@@ -182,6 +142,7 @@ ledger_give(SiftShmLedger *l, SiftShmPoolId pool, Size bytes)
 {
 	Assert(pg_atomic_read_u64(&l->pool[pool].bytes_used) >= bytes);
 	pg_atomic_fetch_sub_u64(&l->pool[pool].bytes_used, bytes);
+	pg_atomic_fetch_sub_u64(&l->total, bytes);
 }
 
 static void
@@ -195,13 +156,21 @@ return_credits(int code, Datum arg)
 		}
 }
 
-/* The credit of the backend grows: by a batch it draws, or by bytes it releases (that another backend may have reserved); the ledger gets it back when the backend exits */
+static void
+budget_xact_end(XactEvent event, void *arg)
+{
+	if (event == XACT_EVENT_COMMIT || event == XACT_EVENT_ABORT ||
+		event == XACT_EVENT_PARALLEL_COMMIT || event == XACT_EVENT_PARALLEL_ABORT || event == XACT_EVENT_PREPARE)
+		return_credits(0, (Datum) 0);
+}
+
 static int64
 credit(SiftShmPoolId pool, int64 bytes)
 {
 	if (!exit_registered)
 	{
 		before_shmem_exit(return_credits, 0);
+		RegisterXactCallback(budget_xact_end, NULL);
 		exit_registered = true;
 	}
 	return local_credit[pool] += bytes;
@@ -293,7 +262,7 @@ sift_shm_total_bytes(void)
 {
 	SiftShmLedger *l = ledger_get();
 
-	return l == NULL ? 0 : ledger_total(l);
+	return l == NULL ? 0 : pg_atomic_read_u64(&l->total);
 }
 
 const char *

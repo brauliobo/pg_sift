@@ -5,13 +5,15 @@
  * the transaction's own that a later command of it meets the row it changed (TM_SelfModified, its xmin and cmin). A writer older than the oldest transaction a snapshot of the backend can
  * see is committed for all of them or never visible, and a modify finds the same without its record. The log keeps what a modify reads of the headers of those records, a run of them
  * for the records a writer wrote for rows a step apart (a statement that patches a million rows, or every fourth one, writes a few runs a page, not a million records), and follows the chain
- * from one statement to the next: it reads the pages the chain gained and merges the watched granule's records into the ones it has. A backend keeps the last FOREIGN_LOGS granules.
+ * from one statement to the next: it reads the pages the chain gained and merges the watched granule's records into the ones it has.
  *
  * check-memory: allow-allocs the log holds the runs of the records of the writers a snapshot may still tell apart, which is the chain written since the oldest running transaction began, and the budget of core/cachebudget.h bounds it
  */
 #include "postgres.h"
 
 #include "access/xact.h"
+#include "lib/ilist.h"
+#include "utils/hsearch.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
@@ -28,8 +30,6 @@
 #include "table/f2/col_delta/io.h"
 #include "table/f2/chain_cache.h"
 
-#define FOREIGN_LOGS	8
-
 /* Records a writer wrote one after the other for rows a step apart in a granule and in the addresses: record k of the run is the one of row ordinal + k * step at tid + k * step, its seq is seq + k */
 typedef struct ForeignRun
 {
@@ -44,13 +44,19 @@ typedef struct ForeignRun
 	uint16		step;			/* 0 while the run has one record */
 } ForeignRun;
 
-typedef struct ForeignLog
+typedef struct ForeignKey
 {
-	MemoryContext cx;			/* NULL: no log; holds everything below */
-	RelFileLocator loc;
 	uint64		part_id;
 	uint64		part_gen;
+	RelFileLocator loc;
 	uint32		granule;
+} ForeignKey;
+
+typedef struct ForeignLog
+{
+	ForeignKey	key;
+	dlist_node	lru;
+	MemoryContext cx;
 	SiftColDeltaWatch watch;	/* the pages of the chain the log has read */
 	uint64		appends;
 	TransactionId xmin;
@@ -65,7 +71,8 @@ typedef struct ForeignLog
 } ForeignLog;
 
 static MemoryContext foreign_cx = NULL;
-static ForeignLog logs[FOREIGN_LOGS];
+static HTAB *logs;
+static dlist_head foreign_lru = DLIST_STATIC_INIT(foreign_lru);
 static ForeignLog *flog;		/* the log being read */
 
 static int
@@ -84,27 +91,33 @@ run_cmp(const void *a, const void *b)
 static void
 log_drop(ForeignLog *l)
 {
+	if (flog == l)
+		flog = NULL;
 	if (l->cx != NULL)
 		MemoryContextDelete(l->cx);
-	memset(l, 0, sizeof(*l));
+	dlist_delete(&l->lru);
+	hash_search(logs, &l->key, HASH_REMOVE, NULL);
 }
 
-/* Keep the current granule's writer log while the transaction is using it. */
 static ForeignLog *
-log_lru(bool unpinned)
+log_lru(void)
 {
-	ForeignLog *lru = NULL;
+	dlist_iter	it;
 
-	for (int i = 0; i < FOREIGN_LOGS; i++)
-		if (logs[i].cx != NULL && !(unpinned && &logs[i] == flog && sift_cache_used_in_xact(logs[i].tick)) && (lru == NULL || logs[i].tick < lru->tick))
-			lru = &logs[i];
-	return lru;
+	dlist_foreach(it, &foreign_lru)
+	{
+		ForeignLog *l = dlist_container(ForeignLog, lru, it.cur);
+
+		if (l != flog || !sift_cache_used_in_xact(l->tick))
+			return l;
+	}
+	return NULL;
 }
 
 static uint64
 foreign_oldest(void)
 {
-	ForeignLog *l = log_lru(true);
+	ForeignLog *l = log_lru();
 
 	return l != NULL ? l->tick : UINT64_MAX;
 }
@@ -112,7 +125,7 @@ foreign_oldest(void)
 static bool
 foreign_evict_one(void)
 {
-	ForeignLog *l = log_lru(true);
+	ForeignLog *l = log_lru();
 
 	if (l != NULL)
 		log_drop(l);
@@ -129,38 +142,43 @@ foreign_evict_all(void)
 void
 sift_col_delta_foreign_forget(const RelFileLocator *loc)
 {
-	for (int i = 0; i < FOREIGN_LOGS; i++)
-		if (logs[i].cx != NULL && RelFileLocatorEquals(logs[i].loc, *loc))
-			log_drop(&logs[i]);
+	dlist_mutable_iter it;
+
+	dlist_foreach_modify(it, &foreign_lru)
+	{
+		ForeignLog *l = dlist_container(ForeignLog, lru, it.cur);
+
+		if (RelFileLocatorEquals(l->key.loc, *loc))
+			log_drop(l);
+	}
 }
 
 static const SiftCacheKind foreign_kind = {"table_f2_col_delta_foreign_log", foreign_oldest, foreign_evict_one, foreign_evict_all};
 
-/* Reuse the log of the granule or take the least recently used slot. */
 static void
 log_open(Relation rel, uint64 part_id, const SiftColDeltaTarget *t)
 {
+	ForeignKey	key = {.part_id = part_id,.part_gen = t->part_gen,.loc = rel->rd_locator,.granule = t->granule_id};
+	bool		found;
+
 	if (foreign_cx == NULL)
 	{
+		HASHCTL		ctl = {.keysize = sizeof(ForeignKey),.entrysize = sizeof(ForeignLog)};
+
 		foreign_cx = sift_cache_create_context("sift cache f2 column delta foreign log");
+		ctl.hcxt = foreign_cx;
+		logs = hash_create("sift f2 column delta foreign logs", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 		sift_cache_register(&foreign_kind);
 	}
-	for (int i = 0; i < FOREIGN_LOGS; i++)
-		if (logs[i].cx != NULL && RelFileLocatorEquals(logs[i].loc, rel->rd_locator) && logs[i].part_id == part_id &&
-			logs[i].part_gen == t->part_gen && logs[i].granule == t->granule_id)
-		{
-			flog = &logs[i];
-			return;
-		}
-	for (flog = &logs[0]; flog < logs + FOREIGN_LOGS && flog->cx != NULL; flog++)
-		;
-	flog = flog < logs + FOREIGN_LOGS ? flog : log_lru(false);
-	log_drop(flog);
-	flog->cx = sift_mem_allocset_create(foreign_cx, "sift cache f2 column delta foreign log entry");
-	flog->loc = rel->rd_locator;
-	flog->part_id = part_id;
-	flog->part_gen = t->part_gen;
-	flog->granule = t->granule_id;
+	flog = hash_search(logs, &key, HASH_ENTER, &found);
+	if (!found)
+	{
+		*flog = (ForeignLog) {.key = key};
+		dlist_push_tail(&foreign_lru, &flog->lru);
+	}
+	if (flog->cx == NULL)
+		flog->cx = sift_mem_allocset_create(foreign_cx, "sift cache f2 column delta foreign log entry");
+	dlist_move_tail(&foreign_lru, &flog->lru);
 }
 
 static void
@@ -265,7 +283,7 @@ log_visit(void *arg pg_attribute_unused(), const char *page, uint32 from_used)
 		const uint8 *rec;
 
 		memcpy(&h, p, sizeof(h));
-		if (h.part_gen != flog->part_gen || h.granule_id != flog->granule || writer_settled(h.xmin))
+		if (h.part_gen != flog->key.part_gen || h.granule_id != flog->key.granule || writer_settled(h.xmin))
 		{
 			flog->seq += sift_col_delta_rec_rows(p);
 			continue;
@@ -325,7 +343,7 @@ static void
 log_follow(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a)
 {
 	SiftColDeltaWatchRead r;
-	SiftColDeltaPrune prune = {.part_gen = flog->part_gen,.by_granule = true,.granule_lo = flog->granule,.granule_hi = flog->granule};
+	SiftColDeltaPrune prune = {.part_gen = flog->key.part_gen,.by_granule = true,.granule_lo = flog->key.granule,.granule_hi = flog->key.granule};
 	int			sorted;
 
 	flog->following = true;

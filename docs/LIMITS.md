@@ -146,7 +146,6 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | scoring leaves of a top-k query up to which the batched block-max ranking is used | `4 terms` | normal plan: the query is ranked by max-score over the superblocks instead | — | `bm25/bounds.c` `RANK_BATCH_MAX_LEAVES` |
 | ranking units of a top-k query up to which the batched block-max ranking is used | `65,536 units` | normal plan: the query is ranked by max-score over the superblocks instead | — | `bm25/bounds.c` `RANK_BATCH_MAX_UNITS` |
 | blocks of segment pages one wave of the read-ahead of a ranked query asks for | `512 blocks` | the next wave starts after the blocks of this one | — | `core/f1/store/store.h` `SIFT_PREFETCH_MAX_BLKS` |
-| backends whose epoch the registry of the manifests in shared memory tracks: a snapshot is pinned without a lock by the backends numbered below it | `1,024 backends` | a backend numbered above it pins a snapshot under the lock of its slot | — | `core/shm/manifest.h` `SIFT_SHM_EPOCH_SLOTS` |
 | background maintenance workers the scheduler runs at one time | `16 workers` | a larger sift.max_maint_workers runs this many | `sift.max_maint_workers` | `core/maint/sched.h` `SIFT_MAINT_MAX_WORKERS` |
 | slabs of the free-space map root | `200 slabs` | further slabs go in the chain | — | `core/f2/fsm/fsm.h` `SIFT_FSM_ROOT_SLABS` |
 | slabs of each free-space map chain page | `203 slabs` | a further slab needs a chain page | — | `core/f2/fsm/fsm.h` `SIFT_FSM_CHAIN_SLABS` |
@@ -160,7 +159,6 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | virtual blocks of TIDs of a sift_table, never reused (sift.table_space: vblocks_left) | `4,294,967,294 blocks` | ERROR 54000, VACUUM FULL renumbers them | — | `table/v1/wbuf.c` |
 | frames of 256 values of the strings and doubles of sift_table the cache of a backend keeps | `512 frames` | the oldest frame is dropped and inflated again when a row asks for it | — | `table/f2/gcache.h` `SIFT_F2_GCACHE_MAX_FRAMES` |
 | decoded granules of sift_table the cache of a backend keeps | `64 granules` | the oldest granule is dropped and read again when needed | — | `table/f2/gcache.h` `SIFT_F2_GCACHE_MAX_GRANULES` |
-| decoded row pack blocks of 64 rows of sift_table the cache of a backend keeps | `256 blocks` | the oldest block is dropped and read again when a row asks for it | — | `table/f2/gcache.h` `SIFT_F2_GCACHE_MAX_BLOCKS` |
 | row locks held for a partition before escalation | `32,768 rows` | the transaction can lock the partition | — | `table/f2/lock/esc.h` `SIFT_ROWLOCK_ESCALATE_AT` |
 | smallest Format 1 table write buffer option | `2,048 (2 MiB) kB` | a smaller option is rejected | — | `table/v1/table.h` `SIFT_TBL_WBUF_MIN_KB` |
 | validation window at the minimum maintenance budget on standard blocks | `225 blocks` | validation scans further windows | — | `table/f2/am.c` |

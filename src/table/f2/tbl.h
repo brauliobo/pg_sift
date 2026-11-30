@@ -314,7 +314,10 @@ extern void sift_tbl_f2_conflict_in(Relation rel, uint64 tid);
 extern bool sift_tbl_f2_delta_visible(SiftTblVis *v, TransactionId xmin, CommandId cid);
 
 /* The rows of the virtual block whose offsets are set in offmask that the snapshot does not see are cleared from it (a BM25 index asks before it scores a row) */
-extern void sift_tbl_f2_filter_page(Relation rel, Snapshot snap, BlockNumber vblock, uint64 *offmask);
+typedef struct SiftTblPagePdel SiftTblPagePdel;
+
+extern void sift_tbl_f2_filter_page(SiftTblVis *vis, BlockNumber vblock, uint64 *offmask, SiftTblPagePdel **pdel, MemoryContext cx);
+extern int sift_tbl_f2_fetch_filter_page(IndexFetchTableData *fetch, Snapshot snap, BlockNumber vblock, uint64 *offmask);
 extern uint64 sift_tbl_f2_nvblocks(Relation rel);
 
 /* ---- locks (f2_lock.c) ---- */
@@ -347,6 +350,7 @@ extern void sift_tbl_f2_index_validate_scan(Relation table_rel, Relation index_r
 extern TableScanDesc sift_tbl_f2_scan_begin(Relation rel, Snapshot snapshot, int nkeys, struct ScanKeyData *key, ParallelTableScanDesc pscan, uint32 flags);
 extern void sift_tbl_f2_scan_end(TableScanDesc scan);
 extern void sift_tbl_f2_scan_rescan(TableScanDesc scan, struct ScanKeyData *key, bool set_params, bool allow_strat, bool allow_sync, bool allow_pagemode);
+extern SiftF2Loc sift_tbl_f2_scan_location(TableScanDesc scan);
 extern bool sift_tbl_f2_scan_getnextslot(TableScanDesc scan, ScanDirection direction, TupleTableSlot *slot);
 extern void sift_tbl_f2_scan_set_snapshot(TableScanDesc scan, Snapshot snapshot);
 /* The rows a scan that has not read a row yet returns are judged by snapshot too: sift_tbl_f2_scan_row_alive says whether it sees the row the last getnextslot returned */

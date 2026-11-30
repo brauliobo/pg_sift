@@ -349,7 +349,8 @@ granule_answered(SiftStorePart *p, uint32 g)
 	SiftF2PartPin *pin = p->pin;
 	const SiftStoreScanOpts *o = s->o;
 
-	if (o->gran_sink == NULL || s->vis != &table_vis || o->bridge != NULL)
+	if (o->gran_sink == NULL || s->vis != &table_vis || o->bridge != NULL ||
+		(s->staged_px != NULL && sift_pdel_idx_may_hit_granule(s->staged_px, &sift_f2_pin_tidx(o->rel, pin)[g])))
 		return false;
 	offer_zones(p, g);
 	return o->gran_sink(o->gran_arg, &(SiftF2GranOffer) {.rel = o->rel,.part = pin->part,.desc = p->d,.schema = s->store->schema,.g = g,.gd = &pin->gdir[g],
@@ -525,31 +526,35 @@ count_granule(const SiftStoreScan *s, bool pruned)
 }
 
 static bool
-part_load_granule(SiftStorePart *p)
+granule_load(SiftStorePart *p, uint32 g)
 {
 	const SiftStoreScan *s = p->s;
+	bool		pruned;
+
+	if (granule_answered(p, g) || bound_excludes(p, g))
+		return false;
+	pruned = zones_exclude(p, g);
+	count_granule(s, pruned);
+	if (pruned)
+		return false;
+	if (part_handed_over(p, g))
+		return false;
+	p->r->gb = sift_f2_gbuf_load(s->o->rel, s->store, p->pin, g);
+	if (s->delta != NULL)
+		sift_col_delta_scan_attach(s->delta, p->e, p->r->gb);
+	return true;
+}
+
+static bool
+part_load_granule(SiftStorePart *p)
+{
 	uint32		g;
 
 	if (!p->started)
 		part_open_pin(p);
 	while (p->r != NULL && part_next_granule_id(p, &g))
-	{
-		bool		pruned;
-
-		if (!granule_wanted(p, g) || granule_answered(p, g) || bound_excludes(p, g))
-			continue;
-		pruned = zones_exclude(p, g);
-		count_granule(s, pruned);
-		if (pruned)
-			continue;
-		if (!part_handed_over(p, g))
-		{
-			p->r->gb = sift_f2_gbuf_load(s->o->rel, s->store, p->pin, g);
-			if (s->delta != NULL)
-				sift_col_delta_scan_attach(s->delta, p->e, p->r->gb);
+		if (granule_wanted(p, g) && granule_load(p, g))
 			return true;
-		}
-	}
 	part_release_pin(p);
 	return false;
 }
@@ -855,8 +860,6 @@ sift_f2_store_scan_sink(const SiftStoreScanOpts *o, SiftF2Sink sink, void *sink_
 		sift_f2_scan_sink(o->scan, sink, sink_arg, o->leaves, o->nleaves);
 }
 
-/* ---- a parallel scan of a sift_table: the units the leader lists, the runs of granules a participant reads ---- */
-
 /* What a participant keeps between its runs: the part it has open, and the pending deletes of its partition */
 typedef struct MorselPart
 {
@@ -956,6 +959,7 @@ morsel_part(SiftStoreScan *s, const SiftParPartRef *ref)
 	m->part->px = m->px;
 	part_read_begin(m->part);
 	m->part->pin = sift_f2_pin_open(s->o->rel, s->store, &m->d, (uint32) m->e.part_id);
+	m->part->r->phys = sift_f2_store_part_phys(s->store, m->part->pin->col_map, m->part->cx);
 	return m->part;
 }
 
@@ -968,10 +972,7 @@ sift_f2_store_scan_morsel(SiftStoreScan *s, const SiftParPartRef *ref, uint32 fi
 
 	for (uint32 g = ref->g_base + first; g < ref->g_base + first + n; g++)
 	{
-		p->r->gb = sift_f2_gbuf_load(s->o->rel, s->store, p->pin, g);
-		if (s->delta != NULL)
-			sift_col_delta_scan_attach(s->delta, p->e, p->r->gb);
-		if (granule_batch(p, &b))
+		if (granule_load(p, g) && granule_batch(p, &b))
 			sink(arg, &b);
 		part_release_granule(p);
 	}

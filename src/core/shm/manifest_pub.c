@@ -22,6 +22,13 @@ typedef enum Steady
 	STEADY_WRITTEN
 } Steady;
 
+typedef enum SnapWrite
+{
+	SNAP_HOLD,
+	SNAP_META,
+	SNAP_BUILD
+} SnapWrite;
+
 /* What a slot costs to give up: a dead one nothing, a live one its cache; a quarantined one is not given up, it keeps the index from being trusted */
 static int
 slot_value(SiftShmIndexSlot *s)
@@ -135,11 +142,11 @@ keeps_snapshot(const SiftShmIndexSlot *s, const SiftShmIndexMeta *m)
 }
 
 /*
- * The meta, and the snapshot dp where swap, go to the slot unless it refuses them; the check and the write are one hold of its build_lock (held), so a writer that holds that lock alone
+ * The meta, and the snapshot dp when the write replaces it, go to the slot unless it refuses them; the check and the write are one hold of its build_lock (held), so a writer that holds that lock alone
  * and commits a newer version in between is not undone. The snapshot the slot had goes to *old
  */
 static Steady
-slot_put(Table *t, SiftShmIndexSlot *s, const SiftShmIndexMeta *meta, bool swap, dsa_pointer dp, dsa_pointer *old)
+slot_put(Table *t, SiftShmIndexSlot *s, const SiftShmIndexMeta *meta, SnapWrite write, dsa_pointer dp, dsa_pointer *old)
 {
 	SiftShmIndexMeta m = *meta;
 
@@ -148,8 +155,11 @@ slot_put(Table *t, SiftShmIndexSlot *s, const SiftShmIndexMeta *meta, bool swap,
 		return STEADY_REFUSED;
 	slot_adopt(s, &m.locator);
 	if (keeps_snapshot(s, &m))
-		m.state_flags |= SIFT_SHM_SLOT_HAS_SNAP;
-	else if (swap)
+		m.state_flags |= s->meta.state_flags & (SIFT_SHM_SLOT_HAS_SNAP | SIFT_SHM_SLOT_REUSABLE);
+	else if (write != SNAP_BUILD && RelFileLocatorEquals(s->meta.locator, m.locator) &&
+			 (s->meta.state_flags & SIFT_SHM_SLOT_REUSABLE))
+		m.state_flags |= SIFT_SHM_SLOT_REUSABLE;
+	else if (write != SNAP_HOLD)
 		*old = sift_shm_slot_set_snap(s, dp);
 	sift_shm_meta_write(s, &m);
 	pg_atomic_write_u64(&s->last_used_tick, sift_shm_tick(t));
@@ -189,7 +199,7 @@ slot_probe(Table *t, const RelFileLocator *loc)
 
 /* A writer of an index that the registry holds (valid or held, not quarantined or dead) takes the build_lock of its slot and nothing else; the snapshot it replaces is retired once the lock is let go */
 static Steady
-write_steady(Table *t, dsa_area *a, const SiftShmIndexMeta *m, bool swap, dsa_pointer dp)
+write_steady(Table *t, dsa_area *a, const SiftShmIndexMeta *m, SnapWrite write, dsa_pointer dp)
 {
 	SiftShmIndexSlot *s = slot_probe(t, &m->locator);
 	dsa_pointer old;
@@ -203,12 +213,12 @@ write_steady(Table *t, dsa_area *a, const SiftShmIndexMeta *m, bool swap, dsa_po
 		return STEADY_NO;
 	LWLockAcquire(&s->build_lock, LW_EXCLUSIVE);
 	if (!RelFileLocatorEquals(s->meta.locator, m->locator) || !(s->meta.state_flags & (SIFT_SHM_SLOT_VALID | SIFT_SHM_SLOT_HELD)) ||
-		(s->meta.state_flags & SIFT_SHM_SLOT_QUARANTINED) || (swap && a == NULL && pg_atomic_read_u64(&s->current_snap_dp) != InvalidDsaPointer))
+		(s->meta.state_flags & SIFT_SHM_SLOT_QUARANTINED) || (write != SNAP_HOLD && a == NULL && pg_atomic_read_u64(&s->current_snap_dp) != InvalidDsaPointer))
 	{
 		LWLockRelease(&s->build_lock);
 		return STEADY_NO;
 	}
-	steady = slot_put(t, s, m, swap, dp, &old);
+	steady = slot_put(t, s, m, write, dp, &old);
 	LWLockRelease(&s->build_lock);
 	retire_if_any(t, a, old);
 	return steady;
@@ -222,14 +232,14 @@ sift_shm_manifest_hold(const RelFileLocator *locator, uint64 version)
 	dsa_pointer old;
 	SiftShmIndexMeta m = {.locator = *locator,.manifest_version = version,.state_flags = SIFT_SHM_SLOT_HELD};
 
-	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL || write_steady(t, NULL, &m, false, InvalidDsaPointer) != STEADY_NO)
+	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL || write_steady(t, NULL, &m, SNAP_HOLD, InvalidDsaPointer) != STEADY_NO)
 		return;
 	LWLockAcquire(&t->claim_lock, LW_EXCLUSIVE);
 	s = slot_claim(t, locator);
 	if (s != NULL)
 	{
 		LWLockAcquire(&s->build_lock, LW_EXCLUSIVE);
-		(void) slot_put(t, s, &m, false, InvalidDsaPointer, &old);
+		(void) slot_put(t, s, &m, SNAP_HOLD, InvalidDsaPointer, &old);
 		LWLockRelease(&s->build_lock);
 	}
 	LWLockRelease(&t->claim_lock);
@@ -237,7 +247,7 @@ sift_shm_manifest_hold(const RelFileLocator *locator, uint64 version)
 
 /* The slot of the index is chosen under claim_lock; the snapshot it had is retired after the lock is let go */
 static Steady
-publish_claimed(Table *t, dsa_area *a, const SiftShmIndexMeta *m, dsa_pointer dp)
+publish_claimed(Table *t, dsa_area *a, const SiftShmIndexMeta *m, SnapWrite write, dsa_pointer dp)
 {
 	SiftShmIndexSlot *s;
 	dsa_pointer old;
@@ -272,7 +282,7 @@ publish_claimed(Table *t, dsa_area *a, const SiftShmIndexMeta *m, dsa_pointer dp
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
-	steady = slot_put(t, s, m, true, dp, &old);
+	steady = slot_put(t, s, m, write, dp, &old);
 	LWLockRelease(&s->build_lock);
 	LWLockRelease(&t->claim_lock);
 	retire_if_any(t, drop_area != NULL ? drop_area : a, old);
@@ -327,19 +337,73 @@ claim_note(Table *t, const SiftShmIndexMeta *meta)
 	claim.t = t;
 }
 
+static void
+reuse_part_lists(dsa_area *a, SiftShmManifestSnap *next, const SiftShmManifestSnap *prev, const SiftShmSnapSpec *spec)
+{
+	const char *left = dsa_get_address(a, prev->part_entries_dp);
+	const char *right = dsa_get_address(a, next->part_entries_dp);
+	pg_atomic_uint64 *src = dsa_get_address(a, prev->part_lists_dp);
+	pg_atomic_uint64 *dst = dsa_get_address(a, next->part_lists_dp);
+	Size		stride = spec->part_entry_size;
+	Size		bytes = 0;
+
+	for (uint32 i = 0, j = 0; i < prev->npartitions && j < next->npartitions;)
+	{
+		const void *from = left + i * stride;
+		const void *to = right + j * stride;
+		int			order = spec->part_order(from, to);
+
+		if (order == 0 && spec->same_part_list(from, to))
+		{
+			dsa_pointer lp = pg_atomic_read_u64(&src[i]);
+
+			if (lp != InvalidDsaPointer && lp != SIFT_LIST_INSTALLING)
+			{
+				pg_read_barrier();
+				bytes += sift_shm_list_ref(a, lp);
+				pg_atomic_write_u64(&dst[j], lp);
+			}
+		}
+		i += order <= 0;
+		j += order >= 0;
+	}
+	pg_atomic_fetch_add_u64(&next->snap_bytes, bytes);
+}
+
+static void
+inherit_part_lists(Table *t, dsa_area *a, const SiftShmIndexMeta *meta, const SiftShmSnapSpec *spec, dsa_pointer dp)
+{
+	SiftShmIndexSlot *s = slot_probe(t, &meta->locator);
+	const SiftShmManifestSnap *prev;
+
+	if (s == NULL || spec->part_order == NULL || (prev = sift_shm_snap_ref(t, s, a)) == NULL)
+		return;
+	if (RelFileLocatorEquals(prev->locator, meta->locator) && prev->manifest_version < spec->manifest_version &&
+		prev->part_entry_size == spec->part_entry_size)
+		reuse_part_lists(a, dsa_get_address(a, dp), prev, spec);
+	sift_shm_snap_unpin(prev);
+}
+
 static Steady
 publish_built(Table *t, const SiftShmIndexMeta *meta, const SiftShmSnapSpec *spec, dsa_pointer *dp)
 {
 	dsa_area   *a = sift_shm_area_attach(t, spec != NULL);
+	SnapWrite	write = spec == NULL ? SNAP_META : SNAP_BUILD;
 	Steady		steady;
 	SiftShmIndexMeta m = *meta;
 
 	if (spec != NULL && a != NULL)
+	{
 		*dp = sift_shm_snap_build(t, a, &meta->locator, spec);
-	m.state_flags = SIFT_SHM_SLOT_VALID | (*dp != InvalidDsaPointer ? SIFT_SHM_SLOT_HAS_SNAP : 0);
-	steady = write_steady(t, a, &m, true, *dp);
+		if (*dp != InvalidDsaPointer)
+			inherit_part_lists(t, a, meta, spec, *dp);
+	}
+	m.state_flags = SIFT_SHM_SLOT_VALID;
+	if (*dp != InvalidDsaPointer)
+		m.state_flags |= SIFT_SHM_SLOT_HAS_SNAP | (spec->part_order != NULL ? SIFT_SHM_SLOT_REUSABLE : 0);
+	steady = write_steady(t, a, &m, write, *dp);
 	if (steady == STEADY_NO)
-		steady = publish_claimed(t, a, &m, *dp);
+		steady = publish_claimed(t, a, &m, write, *dp);
 	if (steady == STEADY_REFUSED && *dp != InvalidDsaPointer)
 		sift_shm_snap_free(a, dsa_get_address(a, *dp));
 	return steady;

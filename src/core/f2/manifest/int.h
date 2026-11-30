@@ -45,6 +45,8 @@ typedef struct Change
 {
 	int			first;
 	int			span;
+	const int  *leaves;
+	int		   *offsets;
 	SiftPartitionEntry *ents;
 	int			nents;
 	int64		d_rows;
@@ -221,6 +223,10 @@ extern Tree *sift_mf_read_tree_path(Relation rel, const SiftColMetaPageData *met
 extern int	sift_mf_find_leaf(const Tree *t, const uint8 *key_lo);
 extern bool sift_mf_find_entry_at(Relation rel, const SiftColMetaPageData *meta, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry *out, int *pages);
 /* The change of a commit: its leaves read into ch, the entry of a partition in it, its effect on the totals, the record that makes it the manifest (false: another commit moved the version, read again) and the pages of a record that was not made */
+extern bool sift_mf_anchor_get(const RelFileLocator *loc, const SiftPartitionEntry *entry, SiftColDeltaAnchor *out);
+extern void sift_mf_anchor_put(const RelFileLocator *loc, const SiftPartitionEntry *entry, SiftColDeltaAnchor a);
+extern bool sift_mf_anchor_evict(void);
+extern void sift_mf_read_leaf(Relation rel, Tree *t, int leaf, Change *ch);
 extern void sift_mf_read_leaves(Relation rel, Tree *t, int first, int span, Change *ch, int slack);
 extern int	sift_mf_find_entry_idx(const Change *ch, uint64 part_id, const uint8 *key_lo);
 extern void sift_mf_account(Change *ch, const SiftPartitionEntry *before, const SiftPartitionEntry *after);

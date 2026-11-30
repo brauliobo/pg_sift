@@ -85,8 +85,8 @@ stage_state(Relation rel, uint64 tid, SiftRowState *rs)
 	rs->succ = succ;
 }
 
-static SiftRowState
-state_at(Relation rel, uint64 tid, const SiftF2Loc *loc)
+SiftRowState
+sift_row_state_at(Relation rel, uint64 tid, const SiftF2Loc *loc)
 {
 	SiftRowState rs = {.found = true,.part_id = loc->entry.part_id,.xmax = InvalidTransactionId};
 	SiftF2GranuleBuf *gb = loc->gb;
@@ -99,36 +99,17 @@ state_at(Relation rel, uint64 tid, const SiftF2Loc *loc)
 	return rs;
 }
 
-static SiftRowState
-row_state(Relation rel, uint64 tid, bool (*locate) (Relation, SiftF2Store *, uint64, SiftF2Loc *))
+SiftRowState
+sift_row_state_read(Relation rel, uint64 tid)
 {
 	SiftF2Loc	loc;
 	SiftRowState rs;
 
-	if (!locate(rel, sift_f2_store_open(rel), tid, &loc))
+	if (!sift_f2_locate_cached_read(rel, sift_f2_store_open(rel), tid, &loc))
 		return (SiftRowState) {0};
-	rs = state_at(rel, tid, &loc);
+	rs = sift_row_state_at(rel, tid, &loc);
 	sift_f2_gbuf_unref(loc.gb);
 	return rs;
-}
-
-SiftRowState
-sift_row_state_read(Relation rel, uint64 tid)
-{
-	return row_state(rel, tid, sift_f2_locate_cached_read);
-}
-
-/* A row of a micro-slab read where it is, from the granules as they are on disk */
-static bool
-locate_in_place(Relation rel, SiftF2Store *store, uint64 tid, SiftF2Loc *loc)
-{
-	return sift_f2_locate_read(rel, store, tid, sift_f2_gbuf_load, loc);
-}
-
-SiftRowState
-sift_row_state_read_settled(Relation rel, uint64 tid)
-{
-	return row_state(rel, tid, locate_in_place);
 }
 
 /* The version of the row a reader holds: every one its own transaction wrote (the new row an UPDATE returns included), else what its snapshot sees */
@@ -138,23 +119,9 @@ reader_sees(void *ctx, TransactionId xmin, CommandId cid)
 	return TransactionIdIsCurrentTransactionId(xmin) || sift_tbl_f2_delta_visible((SiftTblVis *) ctx, xmin, cid);
 }
 
-/* The writers of the column deltas of a row of a part, as the chain of its partition says and the reader sees them */
-static SiftColDeltaWriters
-deltas_on_disk(Relation rel, uint64 tid, const SiftColDeltaOps *ops)
-{
-	SiftF2Loc	loc;
-	SiftColDeltaWriters w = {0};
-
-	if (!sift_f2_locate_cached_read(rel, sift_f2_store_open(rel), tid, &loc))
-		return w;
-	w = sift_col_delta_writers_of(rel, &loc, tid, ops);
-	sift_f2_gbuf_unref(loc.gb);
-	return w;
-}
-
 /* The writers of the column deltas of the row: the one whose entry of the row lock has not committed is the newest, wherever its record is */
 static SiftColDeltaWriters
-delta_writers(Relation rel, uint64 tid, Snapshot snap, const SiftRowLockPeek *held)
+delta_writers(Relation rel, uint64 tid, Snapshot snap, const SiftRowLockPeek *held, const SiftF2Loc *loc)
 {
 	SiftTblVis	vis;
 	SiftColDeltaOps ops;
@@ -163,7 +130,7 @@ delta_writers(Relation rel, uint64 tid, Snapshot snap, const SiftRowLockPeek *he
 
 	sift_tbl_f2_vis_begin(&vis, rel, snap);
 	sift_col_delta_ops_make(&ops, &vis, reader_sees);
-	w = deltas_on_disk(rel, tid, &ops);
+	w = sift_col_delta_writers_of(rel, loc, tid, &ops);
 	if (!pending.found)
 		return w;
 	w.newest = pending;
@@ -179,17 +146,22 @@ delta_writers(Relation rel, uint64 tid, Snapshot snap, const SiftRowLockPeek *he
 SiftRowState
 sift_row_sysattr_read(Relation rel, uint64 tid, Snapshot snap)
 {
-	SiftRowState rs = sift_row_state_read(rel, tid);
+	SiftF2Loc	loc;
+	SiftRowState rs = {0};
 	SiftRowLockPeek held = sift_tbl_rowlock_peek(rel, tid);
 	SiftColDeltaWriters w = {0};
 
-	if (!rs.found)
+	if (sift_f2_locate_cached_read(rel, sift_f2_store_open(rel), tid, &loc))
+	{
+		rs = sift_row_state_at(rel, tid, &loc);
+		w = delta_writers(rel, tid, snap, &held, &loc);
+		sift_f2_gbuf_unref(loc.gb);
+	}
+	else
 	{
 		rs.found = sift_stage_find_insert(rel, tid, &rs.xmin, &rs.cmin);
 		stage_state(rel, tid, &rs);
 	}
-	else
-		w = delta_writers(rel, tid, snap, &held);
 	if (w.seen.found)
 	{
 		rs.xmin = w.seen.xid;
@@ -208,22 +180,21 @@ sift_row_sysattr_read(Relation rel, uint64 tid, Snapshot snap)
 }
 
 SiftRowState
-sift_row_version_read(Relation rel, uint64 tid, Snapshot snap)
+sift_row_version_at(Relation rel, uint64 tid, Snapshot snap, const SiftF2Loc *loc, SiftRowState base)
 {
-	SiftRowState rs = sift_row_state_read(rel, tid);
 	SiftTblVis	vis;
 	SiftColDeltaOps ops;
 	SiftColDeltaWriters w;
 
 	sift_tbl_f2_vis_begin(&vis, rel, snap);
 	sift_col_delta_ops_init(&ops, &vis);
-	w = deltas_on_disk(rel, tid, &ops);
+	w = sift_col_delta_writers_of(rel, loc, tid, &ops);
 	if (w.seen.found)
 	{
-		rs.xmin = w.seen.xid;
-		rs.cmin = w.seen.cid;
+		base.xmin = w.seen.xid;
+		base.cmin = w.seen.cid;
 	}
-	return rs;
+	return base;
 }
 
 void
@@ -288,7 +259,7 @@ sift_row_locked_result(Relation rel, uint64 tid, CommandId cid, bool raised, Sna
 	}
 	if (raised)
 	{
-		SiftRowState rs = state_at(rel, tid, &loc);
+		SiftRowState rs = sift_row_state_at(rel, tid, &loc);
 
 		res = sift_row_state_result(&rs, cid, tmfd, tid);
 	}
@@ -335,7 +306,7 @@ sift_row_part_count(Relation rel)
 bool
 sift_row_dead_to_all(Relation rel, GlobalVisState *vistest, uint64 tid, TransactionId *xmax)
 {
-	SiftRowState rs = sift_row_state_read_settled(rel, tid);
+	SiftRowState rs = sift_row_state_read(rel, tid);
 
 	*xmax = rs.xmax;
 	return rs.found && TransactionIdIsValid(rs.xmax) && !TransactionIdIsInProgress(rs.xmax) && (!TransactionIdIsNormal(rs.xmax) || TransactionIdDidCommit(rs.xmax)) &&

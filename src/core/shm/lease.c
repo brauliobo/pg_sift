@@ -10,6 +10,7 @@
 #include "postgres.h"
 
 #include "common/hashfn.h"
+#include "miscadmin.h"
 #include "port/pg_bitutils.h"
 #include "storage/ipc.h"
 #include "storage/proc.h"
@@ -617,6 +618,18 @@ sift_shm_tid_unleased(const RelFileLocator *locator, int delta)
 	return t != NULL;
 }
 
+uint64
+sift_shm_tid_vm_changes(const RelFileLocator *locator, bool record)
+{
+	Table	   *t = sift_shm_registry();
+	pg_atomic_uint64 *changes;
+
+	if (t == NULL)
+		return UINT64_MAX;
+	changes = &t->vm_changes[slot_hash(locator) % lengthof(t->vm_changes)];
+	return record ? pg_atomic_add_fetch_u64(changes, 1) : pg_atomic_read_u64(changes);
+}
+
 bool
 sift_shm_tid_lease_floor(const RelFileLocator *locator, uint64 next_vblock, uint64 *floor)
 {
@@ -632,28 +645,36 @@ sift_shm_tid_lease_floor(const RelFileLocator *locator, uint64 next_vblock, uint
 	for (int i = 0; i < SIFT_SHM_TID_LEASES; i++)
 	{
 		SiftShmTidLease *l = &t->lease[i];
-		uint64		seq = pg_atomic_read_u64(&l->seq),
-					lo;
-		uint32		owner;
-		bool		mine;
 
-		pg_read_barrier();
-		owner = pg_atomic_read_u32(&l->owner);
-		pg_read_barrier();
-		if (owner == 0)
-			continue;
-		mine = RelFileLocatorEquals(l->locator, *locator);
-		lo = pg_atomic_read_u64(&l->lo);
-		pg_read_barrier();
-		if (owner == SIFT_TID_LEASE_CLAIMING || pg_atomic_read_u64(&l->seq) != seq)
-			*floor = 0;
-		else if (mine && lease_is_idle(owner))
+		for (;;)
 		{
-			if (!pg_atomic_compare_exchange_u32(&l->owner, &owner, 0))
-				*floor = 0;
+			uint64		seq = pg_atomic_read_u64(&l->seq);
+			uint32		owner;
+			uint64		lo;
+			bool		mine;
+
+			pg_read_barrier();
+			owner = pg_atomic_read_u32(&l->owner);
+			if (owner == 0)
+				break;
+			pg_read_barrier();
+			mine = RelFileLocatorEquals(l->locator, *locator);
+			lo = pg_atomic_read_u64(&l->lo);
+			pg_read_barrier();
+			if (owner == SIFT_TID_LEASE_CLAIMING || pg_atomic_read_u64(&l->seq) != seq)
+			{
+				CHECK_FOR_INTERRUPTS();
+				continue;
+			}
+			if (mine && lease_is_idle(owner))
+			{
+				if (!pg_atomic_compare_exchange_u32(&l->owner, &owner, 0))
+					continue;
+			}
+			else if (mine)
+				*floor = Min(*floor, lo);
+			break;
 		}
-		else if (mine)
-			*floor = Min(*floor, lo);
 	}
 	return true;
 }

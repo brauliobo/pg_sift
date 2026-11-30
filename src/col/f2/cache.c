@@ -309,6 +309,24 @@ shm_directory_copy(const SiftShmManifestSnap *shm, void *arg)
 		memcpy(d->scopes, sift_shm_snap_scopes(shm), d->nscopes * sizeof(SiftManifestScopeRef));
 }
 
+static int
+part_order(const void *a, const void *b)
+{
+	const SiftPartitionEntry *x = a,
+			   *y = b;
+
+	return memcmp(x->key_lo, y->key_lo, SIFT_BOUND_BYTES);
+}
+
+static bool
+same_part_list(const void *a, const void *b)
+{
+	const SiftPartitionEntry *x = a,
+			   *y = b;
+
+	return x->part_id == y->part_id && x->manifest_gen == y->manifest_gen && x->manifest_blk == y->manifest_blk;
+}
+
 /* The entries of the partitions and the scope refs of the version the registry holds a snapshot of, else those the pages hold (and the registry gets them for the next backend); *shared: the registry's snapshot of that version serves the part lists */
 static SiftManifestRead
 read_directory(Relation rel, const SiftShmIndexMeta *meta, bool *shared, SiftManifestScopeRef **scopes, int *nscopes)
@@ -330,7 +348,7 @@ read_directory(Relation rel, const SiftShmIndexMeta *meta, bool *shared, SiftMan
 	if ((meta->state_flags & SIFT_SHM_SLOT_VALID) && !(meta->state_flags & SIFT_SHM_SLOT_HAS_SNAP) && mr.version == meta->manifest_version)
 	{
 		SiftShmSnapSpec spec = {.manifest_version = meta->manifest_version,.scope_dir_gen = meta->scope_dir_gen,.npartitions = mr.n,.nscopes = *nscopes,.part_entries = mr.entries,
-		.part_entry_size = sizeof(SiftPartitionEntry),.scopes = *scopes,.scope_entry_size = sizeof(SiftManifestScopeRef)};
+		.part_entry_size = sizeof(SiftPartitionEntry),.scopes = *scopes,.scope_entry_size = sizeof(SiftManifestScopeRef),.part_order = part_order,.same_part_list = same_part_list};
 
 		if (sift_shm_manifest_publish(meta, &spec))
 		{

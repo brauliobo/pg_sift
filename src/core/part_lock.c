@@ -46,15 +46,21 @@ sift_part_stripes(void)
 	return stripe_table()->stripe;
 }
 
-uint32
-sift_part_shard_stripe(const RelFileLocator *locator, uint64 part_id, uint32 shard)
+static uint64
+part_shard_hash(const RelFileLocator *locator, uint64 part_id, uint32 shard)
 {
 	uint64		h = ((uint64) locator->relNumber << 32) ^ (part_id * UINT64CONST(0x9e3779b97f4a7c15)) ^ shard;
 
 	h ^= h >> 33;
 	h *= UINT64CONST(0xff51afd7ed558ccd);
 	h ^= h >> 33;
-	return (uint32) (h & (SIFT_PART_LOCK_STRIPES - 1));
+	return h;
+}
+
+uint32
+sift_part_shard_stripe(const RelFileLocator *locator, uint64 part_id, uint32 shard)
+{
+	return (uint32) (part_shard_hash(locator, part_id, shard) & (SIFT_PART_LOCK_STRIPES - 1));
 }
 
 uint32
@@ -153,9 +159,9 @@ pg_atomic_uint64 *
 sift_part_append_counter(const RelFileLocator *locator, uint32 part_id)
 {
 	if (append_counts == NULL)
-		/* MEM[MEM-SHM-22]: DSM counts of the in-place writes of the newest pages of the column delta chains (256 cache lines) */
+		/* MEM[MEM-SHM-22]: DSM counts of the in-place writes of the newest pages of the column delta chains (4096 cache lines) */
 		append_counts = (AppendCounts *) TYPEALIGN(PG_CACHE_LINE_SIZE, sift_dsm_join(APPENDS_TABLE_NAME, sizeof(AppendCounts) + PG_CACHE_LINE_SIZE, appends_init));
-	return &append_counts->slot[sift_part_lock_stripe(locator, part_id) % SIFT_PART_APPEND_SLOTS].appends;
+	return &append_counts->slot[part_shard_hash(locator, part_id, 0) % SIFT_PART_APPEND_SLOTS].appends;
 }
 
 uint64

@@ -942,14 +942,14 @@ sift_agg_scan_morsel(SiftAggScan *s, SiftAggGroup *into, const SiftParPartHdr *h
 	const SiftParPartRef *ref = (const SiftParPartRef *) hdr;
 
 	s->into = into;
+	if (s->preagg != NULL)
+		sift_agg_preagg_set_group(s->preagg, into);
 	if (s->scan == NULL)
 	{
 		sift_f2_store_scan_morsel(s->store_scan, ref, first, n, sift_f2_agg_sink, s);
 		sift_f2_agg_flush_grans(s);
 		return;
 	}
-	if (s->preagg != NULL)
-		sift_agg_preagg_set_group(s->preagg, into);
 	s->all_visible = (ref->hdr.flags & SIFT_PAR_PART_ALL_VISIBLE) != 0;
 	sift_f2_scan_morsel(s->scan, ref, first, n);
 	sift_f2_agg_flush_grans(s);
@@ -965,12 +965,12 @@ sift_agg_scan_unmatched(SiftAggScan *s)
 void
 sift_agg_scan_end(SiftAggScan *s)
 {
+	if (s->preagg != NULL)
+		sift_agg_preagg_end(s->preagg);
 	if (s->scan == NULL)
 		sift_f2_store_scan_close(s->store_scan);
 	else
 	{
-		if (s->preagg != NULL)
-			sift_agg_preagg_end(s->preagg);
 		index_endscan(s->scan);
 		sift_agg_vis_free(&s->vis);
 		sift_agg_vet_end(&s->vet);

@@ -17,6 +17,7 @@
 #include "port/pg_bitutils.h"
 #include "miscadmin.h"
 #include "storage/ipc.h"
+#include "storage/proc.h"
 #include "utils/memutils.h"
 #include "utils/resowner.h"
 
@@ -32,7 +33,8 @@
 typedef struct ListHdr
 {
 	uint64		bytes;
-	uint64		pad;
+	pg_atomic_uint32 refs;
+	uint32		pad;
 } ListHdr;
 
 StaticAssertDecl(sizeof(ListHdr) % MAXIMUM_ALIGNOF == 0, "the list of a partition after its header is aligned for the entries a reader casts it to");
@@ -62,6 +64,18 @@ table_base(void *raw)
 	return (Table *) TYPEALIGN(PG_CACHE_LINE_SIZE, raw);
 }
 
+static inline pg_atomic_uint64 *
+epoch_mask(Table *t)
+{
+	return (pg_atomic_uint64 *) (t->epoch + MaxBackends);
+}
+
+static inline int
+epoch_words(void)
+{
+	return (MaxBackends + 63) / 64;
+}
+
 static void
 table_init(SIFT_DSM_INIT_ARGS)
 {
@@ -74,10 +88,10 @@ table_init(SIFT_DSM_INIT_ARGS)
 	LWLockInitialize(&t->retire_lock, t->tranche);
 	pg_atomic_init_u64(&t->global_epoch, 1);
 	t->retired_head = t->retired_tail = InvalidDsaPointer;
-	for (int i = 0; i < SIFT_SHM_EPOCH_SLOTS; i++)
+	for (int i = 0; i < MaxBackends; i++)
 		pg_atomic_init_u64(&t->epoch[i].epoch, 0);
-	for (int i = 0; i < SIFT_SHM_EPOCH_SLOTS / 64; i++)
-		pg_atomic_init_u64(&t->epoch_mask[i], 0);
+	for (int i = 0; i < epoch_words(); i++)
+		pg_atomic_init_u64(&epoch_mask(t)[i], 0);
 	t->area_handle = DSA_HANDLE_INVALID;
 	pg_atomic_init_u64(&t->clock, 1);
 	pg_atomic_init_u32(&t->snaps_live, 0);
@@ -95,6 +109,7 @@ table_init(SIFT_DSM_INIT_ARGS)
 	{
 		SiftShmIndexSlot *s = &t->slot[i];
 
+		pg_atomic_init_u64(&t->vm_changes[i], 0);
 		pg_atomic_init_u64(&s->seq, 0);
 		pg_atomic_init_u64(&s->current_snap_dp, InvalidDsaPointer);
 		pg_atomic_init_u64(&s->last_used_tick, 0);
@@ -116,8 +131,9 @@ sift_shm_registry(void)
 {
 	if (table == NULL)
 	{
-		/* MEM[MEM-SHM-03]: DSM registry sift_shm_manifest (1024 epochs + 8192 slots + 2048 vblock leases, fixed) */
-		void	   *raw = sift_dsm_try(REGISTRY_NAME, sizeof(Table) + PG_CACHE_LINE_SIZE, table_init);
+		/* MEM[MEM-SHM-03]: DSM registry sift_shm_manifest (MaxBackends epochs + 8192 slots + 2048 vblock leases) */
+		Size		bytes = offsetof(Table, epoch) + MaxBackends * sizeof(SiftEpochSlot) + epoch_words() * sizeof(pg_atomic_uint64);
+		void	   *raw = sift_dsm_try(REGISTRY_NAME, bytes + PG_CACHE_LINE_SIZE, table_init);
 
 		if (raw == NULL)
 			return NULL;
@@ -133,10 +149,10 @@ static void
 epoch_leave(int code, Datum arg)
 {
 	hits_flush();
-	if ((uint32) MyProcNumber < SIFT_SHM_EPOCH_SLOTS)
+	if ((uint32) MyProcNumber < (uint32) MaxBackends)
 	{
 		pg_atomic_write_u64(&table->epoch[MyProcNumber].epoch, 0);
-		pg_atomic_fetch_and_u64(&table->epoch_mask[MyProcNumber / 64], ~(UINT64CONST(1) << (MyProcNumber % 64)));
+		pg_atomic_fetch_and_u64(&epoch_mask(table)[MyProcNumber / 64], ~(UINT64CONST(1) << (MyProcNumber % 64)));
 	}
 }
 
@@ -148,7 +164,7 @@ epoch_register(Table *t)
 
 	if (registered)
 		return;
-	pg_atomic_fetch_or_u64(&t->epoch_mask[MyProcNumber / 64], UINT64CONST(1) << (MyProcNumber % 64));
+	pg_atomic_fetch_or_u64(&epoch_mask(t)[MyProcNumber / 64], UINT64CONST(1) << (MyProcNumber % 64));
 	registered = true;
 }
 
@@ -278,8 +294,8 @@ oldest_epoch(Table *t)
 {
 	uint64		oldest = UINT64_MAX;
 
-	for (int w = 0; w < SIFT_SHM_EPOCH_SLOTS / 64; w++)
-		for (uint64 bits = pg_atomic_read_u64(&t->epoch_mask[w]); bits != 0; bits &= bits - 1)
+	for (int w = 0; w < epoch_words(); w++)
+		for (uint64 bits = pg_atomic_read_u64(&epoch_mask(t)[w]); bits != 0; bits &= bits - 1)
 		{
 			uint64		e = pg_atomic_read_u64(&t->epoch[w * 64 + pg_rightmost_one_pos64(bits)].epoch);
 
@@ -441,14 +457,6 @@ area_leave(int code, Datum arg)
 	LWLockRelease(&t->claim_lock);
 }
 
-/* ---------- the snapshots ---------- */
-
-/*
- * The snapshot of spec, one reader (the registry); InvalidDsaPointer where the ledger or the system has no room for it. The header, the partition entries, the scope entries and the
- * table of lists are one allocation, so that making or freeing a snapshot takes the lock of the area once, whatever the partitions it has; the lists a query reads later are allocations of
- * their own
- */
-/* MEM[MEM-CORE-11]: DSA snapshot sub-alloc helper (coalesce into MEM-SHM-04) */
 dsa_pointer
 sift_shm_snap_build(Table *t, dsa_area *a, const RelFileLocator *locator, const SiftShmSnapSpec *spec)
 {
@@ -499,6 +507,15 @@ sift_shm_snap_build(Table *t, dsa_area *a, const RelFileLocator *locator, const 
 }
 
 /* One free for the snapshot; the lists that queries installed are each an allocation, given back before it. No lock of the registry is held by the callers that matter (reclaim_now) */
+Size
+sift_shm_list_ref(dsa_area *a, dsa_pointer dp)
+{
+	ListHdr    *list = dsa_get_address(a, dp);
+
+	pg_atomic_fetch_add_u32(&list->refs, 1);
+	return list->bytes;
+}
+
 void
 sift_shm_snap_free(dsa_area *a, SiftShmManifestSnap *snap)
 {
@@ -509,14 +526,17 @@ sift_shm_snap_free(dsa_area *a, SiftShmManifestSnap *snap)
 	{
 		dsa_pointer lp = pg_atomic_read_u64(&lists[p]);
 
-		if (lp != InvalidDsaPointer && lp != SIFT_LIST_INSTALLING)
+		ListHdr    *list = lp != InvalidDsaPointer && lp != SIFT_LIST_INSTALLING ? dsa_get_address(a, lp) : NULL;
+
+		if (list != NULL && pg_atomic_sub_fetch_u32(&list->refs, 1) == 0)
 		{
-			sift_shm_release_shared(SIFT_SHM_MANIFEST, ((ListHdr *) dsa_get_address(a, lp))->bytes);
+			sift_shm_release_shared(SIFT_SHM_MANIFEST, list->bytes);
+			pg_atomic_fetch_sub_u64(&t->snap_bytes, list->bytes);
 			dsa_free(a, lp);
 		}
 	}
 	sift_shm_release_shared(SIFT_SHM_MANIFEST, snap->base_bytes);
-	pg_atomic_fetch_sub_u64(&t->snap_bytes, pg_atomic_read_u64(&snap->snap_bytes));
+	pg_atomic_fetch_sub_u64(&t->snap_bytes, snap->base_bytes);
 	pg_atomic_fetch_sub_u32(&t->snaps_live, 1);
 	dsa_free(a, snap->self_dp);
 }
@@ -674,6 +694,18 @@ pin_missed(SiftShmIndexSlot *s)
 	return NULL;
 }
 
+SiftShmManifestSnap *
+sift_shm_snap_ref(Table *t, SiftShmIndexSlot *s, dsa_area *a)
+{
+	SiftShmManifestSnap *snap;
+
+	ResourceOwnerEnlarge(CurrentResourceOwner);
+	snap = (uint32) MyProcNumber < (uint32) MaxBackends ? pin_in_epoch(t, s, a) : pin_locked(s, a);
+	if (snap != NULL)
+		ResourceOwnerRemember(CurrentResourceOwner, (Datum) snap->self_dp, &snap_pin_desc);
+	return snap;
+}
+
 /* The snapshot of the slot that holds `looked_up`, pinned for the reader of `expected`: the slot may have been given to another index since the lookup, and then its snapshot is not the reader's */
 static const SiftShmManifestSnap *
 pin_found_for(const RelFileLocator *looked_up, const RelFileLocator *expected)
@@ -691,16 +723,14 @@ pin_found_for(const RelFileLocator *looked_up, const RelFileLocator *expected)
 		return NULL;
 	if (!(meta.state_flags & SIFT_SHM_SLOT_HAS_SNAP) || (a = sift_shm_area_attach(t, false)) == NULL)
 		return pin_missed(s);
-	ResourceOwnerEnlarge(CurrentResourceOwner);
-	snap = (uint32) MyProcNumber < SIFT_SHM_EPOCH_SLOTS ? pin_in_epoch(t, s, a) : pin_locked(s, a);
+	snap = sift_shm_snap_ref(t, s, a);
 	if (snap == NULL)
 		return pin_missed(s);
-	if (!RelFileLocatorEquals(snap->locator, *expected))
+	if (snap->manifest_version < meta.manifest_version || !RelFileLocatorEquals(snap->locator, *expected))
 	{
-		snap_decref(a, snap->self_dp);
+		sift_shm_snap_unpin(snap);
 		return NULL;
 	}
-	ResourceOwnerRemember(CurrentResourceOwner, (Datum) snap->self_dp, &snap_pin_desc);
 	hits_note(s);
 	return snap;
 }
@@ -792,7 +822,7 @@ sift_shm_snap_with_epoch(const RelFileLocator *locator, uint64 version, SiftShmS
 		(void) pin_missed(s);
 		return false;
 	}
-	ran = (uint32) MyProcNumber < SIFT_SHM_EPOCH_SLOTS ? run_on_snapshot(t, s, a, locator, version, fn, arg) : run_on_pinned(s, a, locator, version, fn, arg);
+	ran = (uint32) MyProcNumber < (uint32) MaxBackends ? run_on_snapshot(t, s, a, locator, version, fn, arg) : run_on_pinned(s, a, locator, version, fn, arg);
 	if (ran)
 		hits_note(s);
 	else
@@ -812,7 +842,7 @@ sift_shm_manifest_announce_epoch(void)
 {
 	Table	   *t = sift_shm_registry();
 
-	if (t != NULL && (uint32) MyProcNumber < SIFT_SHM_EPOCH_SLOTS)
+	if (t != NULL && (uint32) MyProcNumber < (uint32) MaxBackends)
 	{
 		epoch_register(t);
 		pg_atomic_write_u64(&t->epoch[MyProcNumber].epoch, pg_atomic_read_u64(&t->global_epoch) | SIFT_EPOCH_ACTIVE_BIT);
@@ -888,7 +918,10 @@ list_block(const void *data, Size bytes, Size total)
 	lp = dsa_allocate_extended(area, total, DSA_ALLOC_NO_OOM);
 	if (lp != InvalidDsaPointer)
 	{
-		((ListHdr *) dsa_get_address(area, lp))->bytes = total;
+		ListHdr    *list = dsa_get_address(area, lp);
+
+		list->bytes = total;
+		pg_atomic_init_u32(&list->refs, 1);
 		memcpy(list_payload(lp), data, bytes);
 	}
 	return lp;
@@ -958,7 +991,7 @@ sift_shm_manifest_stats(SiftShmManifestStats *stats)
 	sift_shm_pool_stat(SIFT_SHM_MANIFEST, &pool);
 	stats->evictions = pool.evictions;
 	stats->list_copies = pg_atomic_read_u64(&t->list_copies);
-	for (int i = 0; i < SIFT_SHM_EPOCH_SLOTS; i++)
+	for (int i = 0; i < MaxBackends; i++)
 		stats->epochs_active += pg_atomic_read_u64(&t->epoch[i].epoch) != 0;
 	LWLockAcquire(&t->area_lock, LW_SHARED);
 	stats->area_users = t->area_users;
