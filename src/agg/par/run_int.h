@@ -33,6 +33,7 @@ typedef struct ParShape
 	ParSrc		key_src[SIFT_PAR_GROUP_MAX_KEYS];
 	int			nsum;
 	ParSrc		sum_src[SIFT_PAR_GROUP_MAX_SUM];
+	unsigned	wide_sums;	/* first word of each bigint sum */
 	SiftParGroupSpec gs;
 	SiftParDistinctSpec ds;		/* distinct: the keys (words, then the text), the sums and the counted value */
 	int			val_at;			/* distinct: the leaf of the counted value */
@@ -112,7 +113,7 @@ par_leaf_of(const int *first, const SiftAggCol *c)
 extern bool par_plain_col(const SiftAggCol *c);
 
 /* The aggregate that counts or sums: COUNT(*), COUNT(column), SUM and AVG of an int2 or int4 column or of length() of a text column (the sums of sh, and the leaves it reads, which cannot hold a NULL for a thread); false for any other */
-extern bool par_count_sum_of(const SiftAggCall *a, const SiftAggSpec *sp, const int *first, ParShape *sh);
+extern bool par_count_sum_of(const SiftAggCall *a, const SiftAggSpec *sp, const int *first, ParShape *sh, bool wide);
 
 /* Whether the column c is a key or an argument the threads read (a plain column, or one the spec computes by a derive of a plain column and plain conditions), with its leaves added to the shape, and to the ones in which a NULL is not for a thread */
 extern bool par_src_of(ParShape *sh, const SiftAggSpec *sp, const int *first, const SiftAggCol *c, ParSrc *s);

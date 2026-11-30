@@ -12,6 +12,7 @@
 #include "agg/qual/bqual.h"
 #include "agg/star/run.h"
 #include "agg/vet.h"
+#include "col/f2/scan/int.h"
 #include "col/f2/sink/sink.h"
 #include "col/f2/agg/scan_int.h"
 
@@ -146,6 +147,8 @@ sift_agg_scan_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Re
 	sift_agg_vet_begin(&a.s[0].vet, heap, snap, a.s[0].stats);
 	scan = sift_index_beginscan(heap, index, snap, nkeys);
 	index_rescan(scan, keys, nkeys, NULL, 0);
+	if (!cohort->same_keys && cohort->union_keys.n > 0)
+		((F2Scan *) scan->opaque)->union_keys = &cohort->union_keys;
 	sift_f2_scan_count_granules(scan, &a.s[0].grans);
 	sift_f2_scan_sink(scan, arms_sink, &a, leaves, nleaves);
 	sift_f2_agg_flush_grans(&a.s[0]);

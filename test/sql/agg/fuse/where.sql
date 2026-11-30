@@ -87,6 +87,18 @@ SET min_parallel_index_scan_size = 0;
 SET max_parallel_workers_per_gather = 2;
 SELECT same(:'beyond') AS beyond_par_same, same(:'own') AS own_par_same, same(:'lines') AS lines_par_same, same(:'lines_row') AS lines_row_par_same;
 
+SET max_parallel_workers_per_gather = 0;
+SET sift.agg_force = on;
+CREATE TABLE days AS
+SELECT i, DATE '2026-01-01' + i / 256 AS day FROM generate_series(0, 49151) i;
+CREATE INDEX days_col ON days USING sift_col (day, i) WITH (key_order = 'day DESC');
+VACUUM (FREEZE, ANALYZE) days;
+SELECT string_agg(format('SELECT %s AS arm, count(*) AS n, sum(i) FROM days WHERE day >= DATE %L AND DATE %L > day',
+                        i, DATE '2026-01-01' + i * 8, DATE '2026-01-03' + i * 8), ' UNION ALL ' ORDER BY i) AS spans
+FROM generate_series(0, 23) i \gset
+SELECT arms_shared(:'spans') AS spans_shared, same(:'spans') AS spans_same;
+DROP TABLE days;
+
 DROP FUNCTION arms_shared(text), same(text);
 DROP TABLE ev, dims;
 DROP EXTENSION pg_sift_helpers;

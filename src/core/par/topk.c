@@ -70,7 +70,7 @@ static bool
 store_into(SiftParTopK *tk, uint32 i, const void *cand)
 {
 	if (tk->store != NULL)
-		return tk->store(elem(tk, i), cand, &tk->str, tk->ctx);
+		return tk->store(elem(tk, i), cand, tk);
 	memcpy(elem(tk, i), cand, tk->elem_size);
 	return true;
 }

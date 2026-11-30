@@ -231,15 +231,31 @@ classify_table_quals(HybridPlan *h)
 	return true;
 }
 
-/* The keys of the set of an array an init plan makes, as the planner estimates them (the plan's LIMIT bounds them) */
+static Plan *
+key_set_plan(PlannerInfo *root, const Node *n)
+{
+	if (IsA(n, Param) && ((const Param *) n)->paramkind == PARAM_EXEC)
+		foreach_node(SubPlan, sp, root->init_plans)
+			if (list_member_int(sp->setParam, ((const Param *) n)->paramid))
+				return list_nth(root->glob->subplans, sp->plan_id - 1);
+	return NULL;
+}
+
 static double
 init_plan_rows(PlannerInfo *root, Param *param)
 {
-	if (param->paramkind == PARAM_EXEC)
-		foreach_node(SubPlan, sp, root->init_plans)
-			if (list_member_int(sp->setParam, param->paramid))
-				return ((Plan *) list_nth(root->glob->subplans, sp->plan_id - 1))->plan_rows;
-	return 0;
+	const Plan *plan = key_set_plan(root, (Node *) param);
+
+	return plan != NULL ? plan->plan_rows : 0;
+}
+
+static int
+key_set_cap(PlannerInfo *root, const ScalarArrayOpExpr *sa)
+{
+	const Plan *plan = key_set_plan(root, lsecond(sa->args));
+	const Node *limit = plan != NULL && IsA(plan, Limit) ? ((const Limit *) plan)->limitCount : NULL;
+
+	return limit != NULL && IsA(limit, Const) ? DatumGetInt64(((const Const *) limit)->constvalue) - 1 : SIFT_HYB_ACL_PUSH_MAX;
 }
 
 /* The share a key set's init plan is estimated to keep over the share its selectivity took for an array it cannot see, as the executor scales it once the set is bound (key_set_scale of
@@ -250,7 +266,7 @@ key_set_scale(PlannerInfo *root, ScalarArrayOpExpr *sa, double tuples)
 	Node	   *set = lsecond(sa->args);
 	const double n = IsA(set, Param) ? init_plan_rows(root, (Param *) set) : 0;
 
-	return n <= 0 ? 1.0 : (n > SIFT_HYB_ACL_PUSH_MAX ? Max(tuples, 1.0) : n) / SIFT_HYB_ARRAY_GUESS;
+	return n <= 0 ? 1.0 : (n > key_set_cap(root, sa) ? Max(tuples, 1.0) : n) / SIFT_HYB_ARRAY_GUESS;
 }
 
 static bool
@@ -274,8 +290,8 @@ classify_quals(HybridPlan *h)
 			if (sift_hybrid_qual_pushable(h->store.index, h->colrel, ((BooleanTest *) ri->clause)->arg, &q, &norm) && q.kind == SHQ_STD)
 			{
 				h->quals = lappend(h->quals, norm);
-				h->qinfo = lappend_int(lappend_int(lappend_int(h->qinfo, SHQ_KEYSET), q.col), 0);
 				h->key_set = (ScalarArrayOpExpr *) ((BooleanTest *) ri->clause)->arg;
+				h->qinfo = lappend_int(lappend_int(lappend_int(h->qinfo, SHQ_KEYSET), q.col), key_set_cap(h->root, h->key_set));
 			}
 			continue;
 		}
@@ -428,7 +444,7 @@ is_exists_clause(Expr *clause)
 static bool
 heap_checks(HybridPlan *h)
 {
-	const bool	set_taken = h->key_set != NULL && h->key_scale * SIFT_HYB_ARRAY_GUESS <= SIFT_HYB_ACL_PUSH_MAX;
+	const bool	set_taken = h->key_set != NULL && h->key_scale * SIFT_HYB_ARRAY_GUESS <= key_set_cap(h->root, h->key_set);
 
 	foreach_ptr(Expr, c, h->residuals)
 		if (!(set_taken && is_exists_clause(c)))

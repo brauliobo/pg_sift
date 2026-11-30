@@ -291,9 +291,10 @@ ent_better(const void *a, const void *b, const void *ctx)
 
 /* the group into entry dst, whose bytes of its texts are copied here, once the group is among the K best */
 static bool
-ent_store(void *dst, const void *cand, SiftArena *str, const void *ctx)
+ent_store(void *dst, const void *cand, SiftParTopK *tk)
 {
-	const SiftParGroupSpec *sp = ctx;
+	SiftArena  *str = &tk->str;
+	const SiftParGroupSpec *sp = tk->ctx;
 	const SiftParGroupRow *r = &((const SiftTopEnt *) cand)->row;
 	SiftTopEnt *e = dst;
 
@@ -498,7 +499,7 @@ fold_chunk(void *arg, const uint8 *b, uint32 len)
 {
 	const Fold *f = arg;
 
-	if (!f->sp->strs)
+	if (!f->sp->strs && f->sp->float_sums == 0)
 		return fold_words(f, b, len);
 	for (uint32 off = 0; off < len;)
 	{

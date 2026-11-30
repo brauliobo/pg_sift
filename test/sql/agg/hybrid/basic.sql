@@ -241,6 +241,20 @@ END $$;
 SELECT hy_plan_kb('SELECT count(*) FROM mm_docs c JOIN mm_args a ON a.n = c.region WHERE c.body @@> ''common'' AND EXISTS (SELECT 1 FROM mm_acl tl WHERE tl.tenant_id = 1 AND tl.item_id = c.id)')
 	< 1.5 * hy_plan_kb('SELECT count(*) FROM mm_docs c JOIN mm_args a ON a.n = c.region WHERE c.body @@> ''common'' AND NOT EXISTS (SELECT 1 FROM mm_acl tl WHERE tl.tenant_id = 1 AND tl.item_id = c.id)') AS planned_once;
 DROP FUNCTION hy_plan_kb(text);
+ALTER TABLE mm_acl ALTER COLUMN item_id DROP NOT NULL;
+INSERT INTO mm_acl VALUES (4, NULL, NULL);
+SET plan_cache_mode = force_generic_plan;
+SET work_mem = '64kB';
+PREPARE acl_capped(int) AS SELECT count(*) FROM mm_docs c WHERE c.body @@> 'common'
+    AND EXISTS (SELECT 1 FROM mm_acl tl WHERE tl.tenant_id = $1 AND tl.item_id = c.id);
+SELECT (hy_cmp('EXECUTE acl_capped(4)', $$SELECT count(*) FROM mm_docs c WHERE random() < 2 AND c.body @@> 'common'
+    AND EXISTS (SELECT 1 FROM mm_acl tl WHERE tl.tenant_id = 4 AND tl.item_id = c.id)$$)).*;
+SET work_mem = '4MB';
+EXECUTE acl_capped(4);
+DEALLOCATE acl_capped;
+RESET work_mem;
+RESET plan_cache_mode;
+
 DROP FUNCTION hy_cmp(text, text), hy_node(text), hy_prop(text, text), hy_same(text), hy_shape(text);
 DROP TABLE mm_docs, mm_part, mm_acl, mm_args, hy_acl, hy_q, hy_sink;
 DROP EXTENSION pg_sift;

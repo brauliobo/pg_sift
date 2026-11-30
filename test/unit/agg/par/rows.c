@@ -136,7 +136,7 @@ test_emit(void *arg, const SiftParRowsRow *row)
 }
 
 static void
-run_case(const SiftParRowsSpec *sp, int nthreads, const uint32 *order)
+run_case(const SiftParRowsSpec *sp, int nthreads, const uint32 *order, Size work)
 {
 	static Case c;
 	SiftParArenas *ar;
@@ -147,7 +147,7 @@ run_case(const SiftParRowsSpec *sp, int nthreads, const uint32 *order)
 	pgshim_reset();
 	memset(&c, 0, sizeof(c));
 	c.sp = *sp;
-	ar = sift_par_arenas_create(CurrentMemoryContext, nthreads, 64 << 10, 1 << 20, 16 << 20);
+	ar = sift_par_arenas_create(CurrentMemoryContext, nthreads, 64 << 10, 1 << 20, work);
 	r = sift_par_rows_create(ar, sp, &hooks, &err);
 	SIFT_CHECK(r != NULL);
 	SIFT_CHECK(sift_par_run(&(SiftParCfg) {.nthreads = nthreads,.items = ROWS / BATCH}, &sift_par_rows_ops, r, ar, NULL) && !sift_par_pool_busy());
@@ -164,7 +164,29 @@ test_spec(const SiftParRowsSpec *sp, uint32 *order)
 		order[i] = i;
 	qsort(order, ROWS, sizeof(uint32), qcmp);
 	for (int w = 1; w <= 4; w++)
-		run_case(sp, w, order);
+		run_case(sp, w, order, 16 << 20);
+}
+
+static void
+test_growing_text(uint32 *order)
+{
+	const SiftParRowsSpec sp = {.nkeys = 3,.k = 9,.str = {true, true, true},.desc = {true, true, true}};
+
+	for (uint32 i = 0; i < ROWS; i++)
+	{
+		const uint32 len = Min(i / sp.k + 15, TEXT_MAX - 1);
+
+		memset(D->bytes[i], 'a', len);
+		for (int j = 0; j < sp.nkeys; j++)
+		{
+			D->isnull[j][i] = false;
+			D->str[j][i] = (SiftStrRef) {D->bytes[i], len};
+		}
+		order[i] = i;
+	}
+	sort_spec = &sp;
+	qsort(order, ROWS, sizeof(*order), qcmp);
+	run_case(&sp, 1, order, 16 << 10);
 }
 
 int
@@ -191,6 +213,7 @@ main(void)
 			test_spec(&sp, order);
 			ncases++;
 		}
+	test_growing_text(order);
 	free(order);
 	free(D);
 	par_host_proc_exit();

@@ -17,9 +17,9 @@
 #include "agg/vk/vk.h"
 
 #define SIFT_GPU_SHM_NAME			"sift_gpu_shm"
-#define SIFT_GPU_SHM_VERSION		4
-#define SIFT_GPU_SLOTS				4
-/* MEM[MEM-VK-02]: SiftGpuShm staging DSM (SIFT_GPU_SLOTS * 4MiB = 16MiB of pinned shared memory, pages of idle slots dropped from the worker; was 4 * 16MiB) */
+#define SIFT_GPU_SHM_VERSION		5
+#define SIFT_GPU_SLOTS				8
+/* MEM[MEM-VK-02]: SiftGpuShm staging DSM (SIFT_GPU_SLOTS * 4MiB = 32MiB of pinned shared memory, pages of idle slots dropped from the worker; was 4 * 16MiB) */
 #define SIFT_GPU_STAGE_BYTES		((Size) 4 << 20)
 /* MEM[MEM-VK-01]: worker idle tiers (the device gives back its buffers and cache after SIFT_GPU_RELEASE_US without a job, the worker ends after SIFT_GPU_IDLE_US; was 300s with all of it held) */
 #define SIFT_GPU_RELEASE_US			(15 * USECS_PER_SEC)

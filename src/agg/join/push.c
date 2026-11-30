@@ -20,6 +20,7 @@
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
+#include "optimizer/restrictinfo.h"
 #include "parser/parsetree.h"
 #include "utils/selfuncs.h"
 #include "utils/array.h"
@@ -56,7 +57,6 @@
 
 /* A small side of more rows than this stays with the join: the array is a key of the scan */
 #define PUSH_ROWS_MAX	50000
-#define PUSH_RUNTIME_CHUNK (PUSH_ROWS_MAX * 2)
 
 typedef struct PushJoin
 {
@@ -159,46 +159,53 @@ find_join(PlannerInfo *root, PushJoin *j)
 	return class_vars(joining, j);
 }
 
-#define PUSH_PINNED_MAX 64
-
 typedef struct Pinned
 {
-	int			n;
-	Bitmapset  *atts;
-	AttrNumber	attno[PUSH_PINNED_MAX];
-	Oid			opno[PUSH_PINNED_MAX];
+	AttrNumber	attno;
+	Oid			opno;
 } Pinned;
 
 /* The columns of the dim that the statement pins to a constant, with the operator that pins them: one pass over its restrictions */
-static void
-collect_pinned(const RelOptInfo *dim, Pinned *pin)
+static List *
+collect_pinned(const RelOptInfo *dim)
 {
-	pin->n = 0;
-	pin->atts = NULL;
+	List	   *pinned = NIL;
+
 	foreach_node(RestrictInfo, ri, dim->baserestrictinfo)
 	{
 		const OpExpr *op = (const OpExpr *) ri->clause;
 		const Var  *v;
+		Node	   *value;
+		Oid			opno;
 
-		if (pin->n == PUSH_PINNED_MAX || !IsA(op, OpExpr) || list_length(op->args) != 2)
+		if (!IsA(op, OpExpr) || list_length(op->args) != 2)
 			continue;
-		v = linitial(op->args);
-		if (IsA(v, Var) && (Index) v->varno == dim->relid && v->varattno > 0 && IsA(lsecond(op->args), Const) && !((Const *) lsecond(op->args))->constisnull)
+		v = sift_agg_plain_var(linitial(op->args));
+		value = lsecond(op->args);
+		opno = op->opno;
+		if (v == NULL)
 		{
-			pin->attno[pin->n] = v->varattno;
-			pin->opno[pin->n++] = op->opno;
-			pin->atts = bms_add_member(pin->atts, v->varattno - FirstLowInvalidHeapAttributeNumber);
+			v = sift_agg_plain_var(value);
+			value = linitial(op->args);
+			opno = get_commutator(opno);
+		}
+		if (v != NULL && (Index) v->varno == dim->relid && v->varattno > 0 && OidIsValid(opno) &&
+			((IsA(value, Const) && !((Const *) value)->constisnull) || (IsA(value, Param) && ((Param *) value)->paramkind == PARAM_EXTERN)))
+		{
+			Pinned	   *pin = palloc(sizeof(*pin));
+
+			*pin = (Pinned) {.attno = v->varattno,.opno = opno};
+			pinned = lappend(pinned, pin);
 		}
 	}
+	return pinned;
 }
 
 static bool
-pinned_to_const(const Pinned *pin, AttrNumber attno, Oid opfamily)
+pinned_to_const(const List *pinned, AttrNumber attno, Oid opfamily)
 {
-	if (!bms_is_member(attno - FirstLowInvalidHeapAttributeNumber, pin->atts))
-		return false;
-	for (int i = 0; i < pin->n; i++)
-		if (pin->attno[i] == attno && get_op_opfamily_strategy(pin->opno[i], opfamily) == BTEqualStrategyNumber)
+	foreach_ptr(Pinned, pin, pinned)
+		if (pin->attno == attno && get_op_opfamily_strategy(pin->opno, opfamily) == BTEqualStrategyNumber)
 			return true;
 	return false;
 }
@@ -207,15 +214,16 @@ pinned_to_const(const Pinned *pin, AttrNumber attno, Oid opfamily)
 static bool
 dim_unique(const PushJoin *j)
 {
-	Pinned		pin;
+	List	   *pinned = collect_pinned(j->dim);
+	List	   *clauses = extract_actual_clauses(j->dim->baserestrictinfo, false);
 
-	collect_pinned(j->dim, &pin);
 	foreach_ptr(IndexOptInfo, ix, j->dim->indexlist)
 	{
-		bool		all = ix->unique && ix->indpred == NIL && ix->indexprs == NIL && !ix->hypothetical && ix->nkeycolumns > 0;
+		bool		all = ix->unique && ix->immediate && ix->indexprs == NIL && !ix->hypothetical && ix->nkeycolumns > 0 &&
+			(ix->indpred == NIL || predicate_implied_by(ix->indpred, clauses, false));
 
 		for (int k = 0; all && k < ix->nkeycolumns; k++)
-			all = ix->indexkeys[k] == j->dim_var->varattno || pinned_to_const(&pin, ix->indexkeys[k], ix->opfamily[k]);
+			all = ix->indexkeys[k] == j->dim_var->varattno || pinned_to_const(pinned, ix->indexkeys[k], ix->opfamily[k]);
 		if (all)
 			return true;
 	}
@@ -681,6 +689,7 @@ push_run(PushState *st, EState *estate)
 	MemoryContext old = MemoryContextSwitchTo(estate->es_query_cxt);
 	TupleDesc	desc = st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor;
 	MemoryContext chunk_cx;
+	const int	chunk = Min(PUSH_ROWS_MAX * 2, (uint64) work_mem * 1024 / (4 * sizeof(Datum)));
 	SiftMemTracker mt;
 	int64	   *v;
 	int			n;
@@ -695,10 +704,10 @@ push_run(PushState *st, EState *estate)
 	st->group = sift_agg_group_new(st->spec, st->gcx, desc);
 	chunk_cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg push chunk");
 	MemoryContextSwitchTo(chunk_cx);
-	for (int from = 0; from < n; from += PUSH_RUNTIME_CHUNK)
+	for (int from = 0; from < n; from += chunk)
 	{
 		MemoryContextReset(chunk_cx);
-		push_scan(st, estate, chunk_cx, values_array(st, v + from, Min(PUSH_RUNTIME_CHUNK, n - from)));
+		push_scan(st, estate, chunk_cx, values_array(st, v + from, Min(chunk, n - from)));
 	}
 	MemoryContextSwitchTo(estate->es_query_cxt);
 	MemoryContextDelete(chunk_cx);

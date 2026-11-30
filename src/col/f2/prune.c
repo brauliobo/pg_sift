@@ -220,6 +220,34 @@ sift_f2_key_set(Relation rel, const SiftF2Rel *f, const SiftColPred *preds, int 
 	return true;
 }
 
+void
+sift_f2_key_set_union(const SiftF2Rel *f, const SiftScanSpans *ranges, SiftF2KeySet *keys, MemoryContext cx)
+{
+	const unsigned flags = f->spec.sort_flags[0];
+	const bool	desc = flags & SIFT_KEY_DESC;
+	SiftF2KeyRange *encoded = keys->range;
+
+	/* check-memory: allow one encoded range per fused span */
+	if (ranges->n > SIFT_F2_MAX_RANGES)
+		keys->overflow = encoded = MemoryContextAlloc(cx, ranges->n * sizeof(*encoded));
+	keys->n = ranges->n;
+	keys->n_in_vals = 0;
+	for (int i = 0; i < ranges->n; i++)
+	{
+		const SiftScanSpan *r = &ranges->span[desc ? ranges->n - i - 1 : i];
+
+		range_of(&(LeadRange) {.lo = r->lo,.hi = r->hi - 1,.ints_only = true}, flags, &encoded[i]);
+	}
+	if (keys->trusted_gen == 0)
+		range_of(&(LeadRange) {.lo = ranges->span[0].lo,.hi = ranges->span[ranges->n - 1].hi - 1,.ints_only = true}, flags, &keys->hull);
+}
+
+static const SiftF2KeyRange *
+key_range_at(const SiftF2KeySet *ks, int i)
+{
+	return &(ks->n > SIFT_F2_MAX_RANGES ? ks->overflow : ks->range)[i];
+}
+
 static bool
 key_range_meets(const SiftPartDesc *d, const SiftF2KeyRange *k)
 {
@@ -296,7 +324,7 @@ sift_f2_part_overlaps(const SiftPartDesc *d, const SiftF2KeySet *ks)
 	if (ks->n_in_vals > 0)
 		return part_meets_list(d, ks) && key_bounds_overlap(d->key_lo, d->key_hi, ks);
 	for (int i = 0; i < ks->n; i++)
-		if (key_range_meets(d, &ks->range[i]))
+		if (key_range_meets(d, key_range_at(ks, i)))
 			return key_bounds_overlap(d->key_lo, d->key_hi, ks);
 	return false;
 }
@@ -417,7 +445,8 @@ sift_f2_granule_spans(Relation rel, const SiftPart *part, const SiftF2Rel *f, co
 	const SiftKeyMarks *km = in_key && plan->state == SIFT_KEY_PLAN_RANGES ? sift_part_key_marks(rel, part, f) : NULL;
 	uint32		ng = part->hdr.ngranules;
 	uint32		(*spans)[2] = out->local;
-	uint32		cap = km != NULL ? sift_key_span_capacity(plan, ng) : ks->n_in_vals > 0 ? ng / 2 + ng % 2 : 0;
+	const uint32 max_spans = ng / 2 + ng % 2;
+	const uint32 cap = km != NULL ? sift_key_span_capacity(plan, ng) : ks->n_in_vals > 0 ? max_spans : Min(max_spans, (uint32) ks->n);
 	int			n = 0;
 
 	/* check-memory: allow at most one disjoint span per two granules */
@@ -441,7 +470,7 @@ sift_f2_granule_spans(Relation rel, const SiftPart *part, const SiftF2Rel *f, co
 		uint32		g0,
 					g1;
 
-		if (!range_span(rel, part, zs, f->key_cols[0], &ks->range[i], f->spec.sort_flags[0], &g0, &g1))
+		if (!range_span(rel, part, zs, f->key_cols[0], key_range_at(ks, i), f->spec.sort_flags[0], &g0, &g1))
 			continue;
 		if (n > 0 && g0 <= spans[n - 1][1])
 			spans[n - 1][1] = Max(spans[n - 1][1], g1);

@@ -24,6 +24,17 @@ END $$;
 
 SELECT k AS keys, list_plan(k) AS plan FROM unnest(ARRAY[1, 10, 60, 500]) k ORDER BY k;
 
+CREATE TABLE entries (k bigint NOT NULL, active bool NOT NULL);
+INSERT INTO entries SELECT i % 1000, i <= 1000 FROM generate_series(1, 20000) i;
+CREATE UNIQUE INDEX entries_active ON entries (k) WHERE active;
+CREATE INDEX entries_col ON entries USING sift_col (k, active);
+VACUUM (FREEZE, ANALYZE) entries;
+SET sift.agg_force = on;
+SELECT count(DISTINCT k) AS partial_unique FROM entries WHERE active;
+SELECT count(DISTINCT k) AS unrestricted FROM entries;
+DROP TABLE entries;
+RESET sift.agg_force;
+
 DROP FUNCTION list_plan(int);
 DROP TABLE keyed;
 DROP EXTENSION pg_sift;

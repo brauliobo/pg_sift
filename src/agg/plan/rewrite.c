@@ -16,6 +16,7 @@
 #include "optimizer/optimizer.h"
 #include "optimizer/paths.h"
 #include "optimizer/pathnode.h"
+#include "optimizer/restrictinfo.h"
 #include "parser/parsetree.h"
 
 #include "agg/expr/num.h"
@@ -149,7 +150,8 @@ unique_key(const RelOptInfo *rel, const Var *x)
 	if (!bms_is_member(x->varattno, rel->notnullattnums))
 		return false;
 	foreach_node(IndexOptInfo, ix, rel->indexlist)
-		if (ix->unique && ix->immediate && ix->indpred == NIL && ix->nkeycolumns == 1 && ix->indexkeys[0] == x->varattno)
+		if (ix->unique && ix->immediate && !ix->hypothetical && ix->nkeycolumns == 1 && ix->indexkeys[0] == x->varattno &&
+			(ix->indpred == NIL || (ix->predOK && predicate_implied_by(ix->indpred, extract_actual_clauses(rel->baserestrictinfo, false), false))))
 			return true;
 	return false;
 }

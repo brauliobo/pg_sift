@@ -121,6 +121,13 @@ ordering_op(Oid opno)
 static bool
 zone_answers(const Expr *clause)
 {
+	if (IsA(clause, BoolExpr) && ((const BoolExpr *) clause)->boolop == OR_EXPR)
+	{
+		foreach_ptr(Expr, arm, ((const BoolExpr *) clause)->args)
+			if (!zone_answers(arm))
+				return false;
+		return true;
+	}
 	if (IsA(clause, NullTest))
 		return true;
 	if (IsA(clause, OpExpr))
@@ -137,7 +144,8 @@ clause_share(PlannerInfo *root, RestrictInfo *ri, AttrNumber lead_att)
 {
 	const double sel = zone_answers(ri->clause) ? clause_selectivity(root, (Node *) ri, 0, JOIN_INNER, NULL) : 1.0;
 	List	   *vars = pull_var_clause((Node *) ri->clause, PVC_RECURSE_PLACEHOLDERS);
-	const double alpha = list_length(vars) == 1 ? sift_agg_var_clustered(root, linitial(vars), lead_att) : 0;
+	List	   *distinct = list_concat_unique(NIL, vars);
+	const double alpha = list_length(distinct) == 1 ? sift_agg_var_clustered(root, linitial(distinct), lead_att) : 0;
 
 	return alpha * sel + (1.0 - alpha) * yao_share(sel);
 }

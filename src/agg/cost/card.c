@@ -17,6 +17,7 @@
 #include "utils/lsyscache.h"
 #include "utils/selfuncs.h"
 
+#include "agg/jsonpath.h"
 #include "agg/safety.h"
 #include "agg/engine.h"
 #include "agg/cost/card.h"
@@ -563,7 +564,7 @@ sift_agg_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix,
 		sift_agg_card_query(rel->baserestrictinfo, rel->relid, ix, &cq);
 	foreach_ptr(Node, e, (List *) group_exprs)
 	{
-		const double g = key_groups(root, rel, ix, view, &cq.q, e, rows);
+		const double g = key_groups(root, rel, ix, view, &cq.q, strip_relabel(e), rows);
 
 		if (g < 0)
 			return -1;

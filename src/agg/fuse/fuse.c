@@ -12,103 +12,27 @@
 
 /* ---- the unions ---- */
 
-typedef struct Span
-{
-	int64		lo;				/* INT64_MIN: unbounded below */
-	int64		hi;				/* exclusive; unbounded above when open */
-	bool		open;
-	const SiftF2KeyRange *lo_src,
-			   *hi_src;
-} Span;
-
-static int
-spans_of(const SiftF2KeySet *ks, Span *out)
-{
-	static const SiftF2KeyRange everything;
-	int			n = 0;
-
-	if (ks->n == 0)
-		out[n++] = (Span) {.lo = INT64_MIN,.open = true,.lo_src = &everything,.hi_src = &everything};
-	for (int i = 0; i < ks->n; i++)
-	{
-		const SiftF2KeyRange *r = &ks->range[i];
-
-		out[n++] = (Span) {.lo = r->has_lo ? r->ilo : INT64_MIN,.hi = r->ihi,.open = !r->has_hi,.lo_src = r,.hi_src = r};
-	}
-	return n;
-}
-
-static void
-spans_merge(const Span *a, int na, const Span *b, int nb, Span *out)
+bool
+sift_agg_fuse_union_keys(const SiftScanSpans *a, const SiftScanSpans *b, SiftScanSpans *out)
 {
 	int			i = 0,
-				j = 0,
-				n = 0;
+				j = 0;
 
-	while (i < na && j < nb)
-		out[n++] = b[j].lo < a[i].lo ? b[j++] : a[i++];
-	while (i < na)
-		out[n++] = a[i++];
-	while (j < nb)
-		out[n++] = b[j++];
-}
-
-bool
-sift_agg_fuse_union_keys(const SiftF2KeySet *a, const SiftF2KeySet *b, SiftF2KeySet *out)
-{
-	Span		sa[SIFT_F2_MAX_RANGES + 1],
-				sb[SIFT_F2_MAX_RANGES + 1],
-				all[2 * SIFT_F2_MAX_RANGES + 2];
-	int			na,
-				nb,
-				n,
-				merged = 0;
-
-	for (int i = 0; i < a->n; i++)
-		if (a->range[i].null_only)
-			return false;
-	for (int i = 0; i < b->n; i++)
-		if (b->range[i].null_only)
-			return false;
-	na = spans_of(a, sa);
-	nb = spans_of(b, sb);
-	n = na + nb;
-	spans_merge(sa, na, sb, nb, all);
-	for (int i = 0; i < n; i++)
+	*out = (SiftScanSpans) {0};
+	if (a->n == 0 || b->n == 0)
+		return true;
+	while (i < a->n || j < b->n)
 	{
-		Span	   *cur = merged > 0 ? &all[merged - 1] : NULL;
+		const SiftScanSpan *next = j == b->n || (i < a->n && a->span[i].lo <= b->span[j].lo) ? &a->span[i++] : &b->span[j++];
+		SiftScanSpan *last = out->n > 0 ? &out->span[out->n - 1] : NULL;
 
-		if (cur != NULL && (cur->open || all[i].lo <= cur->hi))
-		{
-			if (!cur->open && (all[i].open || all[i].hi > cur->hi))
-			{
-				cur->hi = all[i].hi;
-				cur->open = all[i].open;
-				cur->hi_src = all[i].hi_src;
-			}
-			continue;
-		}
-		all[merged++] = all[i];
+		if (last != NULL && next->lo <= last->hi)
+			last->hi = Max(last->hi, next->hi);
+		else if (out->n < SIFT_FUSE_MAX_SPANS)
+			out->span[out->n++] = *next;
+		else
+			return false;
 	}
-	if (merged > SIFT_F2_MAX_RANGES)
-		return false;
-	*out = (SiftF2KeySet) {.n = merged};
-	for (int i = 0; i < merged; i++)
-	{
-		SiftF2KeyRange r = *all[i].lo_src;
-
-		memcpy(r.hi, all[i].hi_src->hi, sizeof(r.hi));
-		r.has_lo = all[i].lo != INT64_MIN;
-		r.has_hi = !all[i].open;
-		r.null_only = false;
-		r.ilo = all[i].lo_src->ilo;
-		r.ihi = all[i].hi;
-		out->range[i] = r;
-	}
-	out->hull = out->range[0];
-	memcpy(out->hull.hi, out->range[merged - 1].hi, sizeof(out->hull.hi));
-	out->hull.has_hi = out->range[merged - 1].has_hi;
-	out->hull.ihi = out->range[merged - 1].ihi;
 	return true;
 }
 
@@ -235,7 +159,7 @@ sift_agg_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, b
 	c->union_time = arm->time_win;
 	foreach_ptr(SiftAggFuseArm, b, r->arms)
 	{
-		SiftF2KeySet keys;
+		SiftScanSpans keys;
 		SiftF2TimeWin time;
 		const bool	different = b->scan_sig != arm->scan_sig;
 

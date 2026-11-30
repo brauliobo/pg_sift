@@ -80,6 +80,7 @@ typedef struct HybridState
 	IndexInfo  *iinfo;
 	ScanKey		keys;
 	int			nkeys;
+	List	   *hint_caps;
 	ScanKey		hint_keys;		/* the key sets of the tenant EXISTS: taken when they help (hybrid_semi_plan.c) */
 	int			nhint,
 				nhrt;

@@ -257,6 +257,7 @@ init_quals(HybridState *st, CustomScan *cs)
 		switch (hq.kind)
 		{
 			case SHQ_KEYSET:
+				st->hint_caps = lappend_int(st->hint_caps, list_nth_int(qinfo, 3 * i + 2));
 				st->hint_quals = lappend(st->hint_quals, map_var((Node *) q, &to_index));
 				set_forms = lappend(set_forms, map_var((Node *) q, &to_heap));
 				break;
@@ -301,9 +302,9 @@ key_set_size(const ScanKeyData *sk)
 
 /* The share of the rows a key set of n values keeps, over the SIFT_HYB_ARRAY_GUESS values the planner assumed of one it cannot see; all the rows for a set the store does not take */
 static double
-key_set_scale(const HybridState *st, int n)
+key_set_scale(const HybridState *st, int n, int cap)
 {
-	return (n > SIFT_HYB_ACL_PUSH_MAX ? st->est[0] : n) / (double) SIFT_HYB_ARRAY_GUESS;
+	return (n > cap ? st->est[0] : n) / (double) SIFT_HYB_ARRAY_GUESS;
 }
 
 /*
@@ -321,12 +322,13 @@ take_hints(HybridState *st)
 		return;
 	if (pays && st->nhrt > 0)
 		ExecIndexEvalRuntimeKeys(st->rt_econtext, st->hint_rtkeys, st->nhrt);
-	for (int k = 0; k < st->nhint; k++)
+	foreach_int(cap, st->hint_caps)
 	{
+		const int k = foreach_current_index(cap);
 		int			n = pays && !(st->hint_keys[k].sk_flags & SK_ISNULL) ? key_set_size(&st->hint_keys[k]) : INT_MAX;
 
-		st->key_scale *= key_set_scale(st, n);
-		if (n <= SIFT_HYB_ACL_PUSH_MAX)
+		st->key_scale *= key_set_scale(st, n, cap);
+		if (n <= cap)
 		{
 			st->scan_keys[st->nscan++] = st->hint_keys[k];
 			st->hints_taken++;
@@ -355,7 +357,7 @@ eval_quals(HybridState *st)
 	st->key_scale = 1.0;
 	for (int i = 0; i < st->nrt; i++)
 		if (key_set_size(st->rtkeys[i].scan_key) > 0)
-			st->key_scale *= key_set_scale(st, key_set_size(st->rtkeys[i].scan_key));
+			st->key_scale *= key_set_scale(st, key_set_size(st->rtkeys[i].scan_key), SIFT_HYB_ACL_PUSH_MAX);
 	for (int k = 0; k < st->nkeys; k++)
 		if (key_set_size(&st->keys[k]) > SIFT_HYB_ACL_PUSH_MAX)
 			st->exact_quals = false;

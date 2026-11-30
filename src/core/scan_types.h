@@ -120,7 +120,11 @@ typedef struct SiftF2KeySet
 {
 	int			n;
 	SiftF2KeyRange range[SIFT_F2_MAX_RANGES];
-	const int64 *in_vals;
+	union
+	{
+		const int64 *in_vals;	/* n_in_vals > 0 */
+		const SiftF2KeyRange *overflow;	/* n > SIFT_F2_MAX_RANGES */
+	};
 	uint32		n_in_vals;
 	unsigned	flags;
 	SiftF2KeyRange hull;			/* of the partitions; unbounded unless every part is in the key (trusted_gen 0) */
@@ -129,6 +133,21 @@ typedef struct SiftF2KeySet
 	uint8		bound_flags[SIFT_BOUND_COMPS];
 	uint64		trusted_gen;		/* a part of a smaller generation is in another key (col/f2/key_sig.h): its bounds, zones and marks are not of this key */
 } SiftF2KeySet;
+
+/* A fusion cohort's lead-key spans, in ascending order, before a store encodes the bounds. */
+#define SIFT_FUSE_MAX_SPANS	32
+
+typedef struct SiftScanSpan
+{
+	int64		lo;
+	int64		hi;
+} SiftScanSpan;
+
+typedef struct SiftScanSpans
+{
+	int			n;
+	SiftScanSpan span[SIFT_FUSE_MAX_SPANS];
+} SiftScanSpans;
 
 /* The integers the predicates allow the time columns (SiftF2Rel.spec.time_cols), as closed ranges; a column no predicate narrows is not used (use[s] false) */
 #define SIFT_SCAN_TIME_COLS 2

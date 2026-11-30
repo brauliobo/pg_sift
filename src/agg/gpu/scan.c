@@ -59,7 +59,7 @@ sift_gpu_agg_init_gucs(void)
 
 #define ROUTER_UNKNOWN_GROUPS		100000	/* modelled: the groups assumed when the planner has no estimate */
 
-#define DENSE_MAX_GROUPS			65536
+#define DENSE_RESULT_WORDS		Min(SIFT_GPU_STAGE_BYTES / sizeof(uint64), SIFT_VK_MAX_DENSE_WORDS)
 #define HASH_EST_FACTOR				1.5
 #define CACHE_USE					0.75	/* of the device cache one job's decoded chunks may take: none of them is then evicted by the job itself */
 #define GRANULES_PER_JOB_SHARED		1024
@@ -152,24 +152,29 @@ job_end(const Exec *x, uint32 g0)
 }
 
 /* The group keys as the dense number of a DENSE job: the span of each (its values and the slot of NULL) from the zones of the plan; the groups there are, 0 when they are too many or a key has no zone */
-static uint64
-dense_groups(const Exec *x, uint64 *span)
+static uint32
+dense_groups(const Exec *x, SiftVkJob *job, uint32 max_groups)
 {
 	const SiftGpuPlan *p = x->plan;
-	uint64		total = 1;
+	uint32		total = 1;
 
 	if (x->job.nkeys < 1 || x->job.nkeys > 2)
 		return 0;
 	for (uint32 i = 0; i < x->job.nkeys; i++)
 	{
 		const int	c = x->em->key_slot[i];
+		uint64		width;
 
-		if (c < 0 || !p->zrange[c] || (uint64) p->zmax[c] - (uint64) p->zmin[c] >= DENSE_MAX_GROUPS)
+		if (c < 0 || !p->zrange[c])
 			return 0;
-		span[i] = (uint64) p->zmax[c] - (uint64) p->zmin[c] + 2;
-		total *= span[i];
+		width = (uint64) p->zmax[c] - (uint64) p->zmin[c];
+		if (width >= max_groups || width + 2 > max_groups / total)
+			return 0;
+		job->dense_kmin[i] = p->zmin[c];
+		job->dense_span[i] = (uint32) width + 2;
+		total *= job->dense_span[i];
 	}
-	return total <= DENSE_MAX_GROUPS ? total : 0;
+	return total;
 }
 
 static void
@@ -177,21 +182,15 @@ choose_kernel(Exec *x)
 {
 	const SiftGpuPlan *p = x->plan;
 	SiftVkJob  *j = &x->job;
-	uint64		span[2],
-				total;
+	uint32		total;
 
 	if (j->mode == SIFT_VK_TOPN)
 		return;
 	j->mode = j->nkeys == 0 ? SIFT_VK_UNGROUPED : SIFT_VK_HASH;
 	x->groups = 1;
-	if ((total = dense_groups(x, span)) > 0)
+	if ((total = dense_groups(x, j, DENSE_RESULT_WORDS / (1 + 3 * j->naggs))) > 0)
 	{
 		j->mode = SIFT_VK_DENSE;
-		for (uint32 i = 0; i < j->nkeys; i++)
-		{
-			j->dense_kmin[i] = p->zmin[x->em->key_slot[i]];
-			j->dense_span[i] = (uint32) span[i];
-		}
 		x->groups = (double) total;
 	}
 	else if (j->nkeys > 0)
@@ -236,8 +235,7 @@ choose_finish(Exec *x)
 	const SiftGpuPlan *p = x->plan;
 	SiftVkJob  *j = &x->job,
 			   *d = &x->djob;
-	uint64		span[2],
-				pairs;
+	uint64		pairs;
 	int			c = x->em->dist_slot;
 
 	x->dist = c >= 0;
@@ -253,17 +251,22 @@ choose_finish(Exec *x)
 		return NULL;
 	}
 	make_prime(x);
-	x->dgroups = 1;
-	if (j->nkeys > 0 && (x->dgroups = (uint32) dense_groups(x, span)) == 0)
-		return "COUNT(DISTINCT) of the groups of keys that are not dense numbers";
 	*d = *j;
+	x->dgroups = j->nkeys == 0 ? 1 : dense_groups(x, d, DENSE_RESULT_WORDS);
+	if (x->dgroups == 0)
+		return "COUNT(DISTINCT) of the groups of keys that are not dense numbers";
 	d->mode = SIFT_VK_HASH;
 	d->naggs = 0;
 	d->key_reg[d->nkeys++] = (uint8) x->em->dist_reg;
 	d->finish = j->nkeys == 0 ? SIFT_VK_FIN_COUNT : SIFT_VK_FIN_DENSE_COUNT;
 	pairs = p->rows;
-	if (p->zrange[c] && (uint64) p->zmax[c] - (uint64) p->zmin[c] + 2 <= p->rows / x->dgroups)
-		pairs = ((uint64) p->zmax[c] - (uint64) p->zmin[c] + 2) * x->dgroups;
+	if (p->zrange[c] && pairs / x->dgroups >= 2)
+	{
+		const uint64 width = (uint64) p->zmax[c] - (uint64) p->zmin[c];
+
+		if (width <= pairs / x->dgroups - 2)
+			pairs = (width + 2) * x->dgroups;
+	}
 	d->est_groups = pairs * 2 / 3 + 1024;
 	x->pairs = (double) pairs;
 	x->dcount = palloc0(x->dgroups * sizeof(int64));

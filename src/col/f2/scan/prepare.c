@@ -155,6 +155,16 @@ sift_f2_scan_prepare(IndexScanDesc scan, F2Scan *s)
 #endif
 	s->npreds = s->possible ? sift_f2_scan_append_ext(s, sift_f2_net_lane_preds(ck.defs, s->preds, sift_col_preds_keep(s->preds, s->npreds))) : s->npreds;
 	plan_keys(scan, s, rows, nrows);
+	if (s->possible && s->union_keys != NULL)
+	{
+		for (int i = 0; i < s->union_keys->n; i++)
+			if (s->union_keys->span[i].hi - 1 != s->union_keys->span[i].lo)
+			{
+				sift_f2_key_set_union(sift_f2_rel(scan->indexRelation), s->union_keys, &s->keys, s->cx);
+				s->keyplan.state = SIFT_KEY_PLAN_FULL;
+				break;
+			}
+	}
 	return_columns(scan, s);
 	s->recheck_all = ck.recheck;
 	s->prepared = true;

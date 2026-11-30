@@ -34,7 +34,8 @@ typedef struct SiftParGroupSpec
 {
 	uint8		nk;				/* the key columns */
 	uint8		strs;			/* bit j: key j is a text, else a word */
-	uint8		nsum;			/* the sums of 64-bit arguments, after the count */
+	uint8		nsum;			/* the accumulator words after the count */
+	uint8		float_sums;		/* bit m: an AggAcc for a float sum starts at word m */
 	bool		key1_u32;		/* two words, and the second has no bit above 31 (a text is one): the count takes its upper half (16 or 32 byte slots) */
 	uint16		topk;			/* 0: every group goes to the consumer; else the K best are kept */
 	uint8		order;			/* 0: by count, 1 + i: by sum i (as int64), SIFT_PAR_GROUP_BY_KEY: by the keys alone */

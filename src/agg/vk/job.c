@@ -65,7 +65,7 @@ plan_finish(const SiftVkJob *job, Plan *p)
 			g *= job->dense_span[j];
 		p->groups = (uint32_t) g;
 		p->out_bytes = g * 8;
-		return g > 0 && g <= ((uint64_t) 1 << 20);
+		return g > 0 && g <= SIFT_VK_MAX_DENSE_WORDS;
 	}
 	return job->nkeys >= 1;
 }
@@ -122,7 +122,7 @@ plan_job(SiftVk *vk, const SiftVkJob *job, Plan *p)
 			g *= job->dense_span[j];
 		p->groups = (uint32_t) g;
 		p->stride = 1 + 3 * n;
-		if (g == 0 || g * p->stride > ((uint64_t) 1 << 20))
+		if (g == 0 || g > SIFT_VK_MAX_DENSE_WORDS / p->stride)
 		{
 			snprintf(vk->err, sizeof(vk->err), "the dense groups do not fit the result");
 			return false;

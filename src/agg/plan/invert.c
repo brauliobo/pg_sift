@@ -21,6 +21,7 @@
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 
+#include "agg/jsonpath.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/safety.h"
 #include "agg/unique_key.h"
@@ -157,14 +158,13 @@ static Query *
 keys_query(const Query *q, const Invert *iv)
 {
 	OpExpr	   *eq = copyObject(iv->eq);
-	Var		   *pk = copyObject(iv->pkey),
-			   *fk = copyObject(iv->ckey);
+	Var		   *l = (Var *) strip_relabel(linitial(eq->args)),
+			   *r = (Var *) strip_relabel(lsecond(eq->args));
 	Query	   *parents,
 			   *keys;
 
-	pk->varlevelsup = 0;
-	fk->varlevelsup = 1;
-	eq->args = list_make2(pk, fk);
+	l->varlevelsup = 1 - l->varlevelsup;
+	r->varlevelsup = 1 - r->varlevelsup;
 	parents = new_select(q, q->rtable, q->rteperminfos, q->jointree->fromlist, lcons(eq, copyObject(iv->prest)),
 						 (Expr *) makeConst(INT4OID, -1, InvalidOid, sizeof(int32), Int32GetDatum(1), false, true), NULL);
 	keys = new_select(q, iv->sub->rtable, iv->sub->rteperminfos, iv->sub->jointree->fromlist,

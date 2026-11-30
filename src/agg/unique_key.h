@@ -8,6 +8,8 @@
 
 #include "nodes/pg_list.h"
 
+extern bool sift_agg_att_not_null(Oid relid, int att);
+
 /*
  * does a usable unique index of the table hold only columns among atts (nkey compared with `=`, then nord of an ORDER BY, NOT NULL where the index
  * holds them: it takes NULLs for different)? Then a row is the only one with its values of them. *cols, when given, gets the columns of that index.

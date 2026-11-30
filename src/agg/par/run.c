@@ -12,6 +12,7 @@
 #include "agg/par/run_int.h"
 #include "agg/datum.h"
 #include "agg/expr/pg.h"
+#include "agg/settings.h"
 #include "core/memtrack.h"
 #include "core/par/pool.h"
 
@@ -47,17 +48,25 @@ par_check_leaf(ParShape *sh, int at)
 }
 
 bool
-par_count_sum_of(const SiftAggCall *a, const SiftAggSpec *sp, const int *first, ParShape *sh)
+par_count_sum_of(const SiftAggCall *a, const SiftAggSpec *sp, const int *first, ParShape *sh, bool wide)
 {
+	const bool	bigint = wide && a->arg.typid == INT8OID;
+	const bool	floating = wide && a->arg.typid == FLOAT8OID && a->arg.derive == 0 && !sift_agg_exact_float;
+	const int	words = floating ? 4 : 1 + bigint;
+
 	if (a->fclause != 0 || a->nxcols != 0)
 		return false;
 	if (a->kind == SAGG_COUNT_STAR)
 		return true;
 	if (a->kind == SAGG_COUNT && par_plain_col(&a->arg))
 		par_check_leaf(sh, par_add_leaf(sh, par_leaf_of(first, &a->arg), false));
-	else if ((a->kind == SAGG_SUM || a->kind == SAGG_AVG) && (a->arg.typid == INT2OID || a->arg.typid == INT4OID) && sh->nsum < SIFT_PAR_GROUP_MAX_SUM &&
+	else if ((a->kind == SAGG_SUM || a->kind == SAGG_AVG) && (a->arg.typid == INT2OID || a->arg.typid == INT4OID || bigint || floating) && sh->nsum + words <= SIFT_PAR_GROUP_MAX_SUM &&
 			 par_src_of(sh, sp, first, &a->arg, &sh->sum_src[sh->nsum]))
-		sh->nsum++;
+	{
+		sh->wide_sums |= (unsigned) bigint << sh->nsum;
+		sh->gs.float_sums |= (unsigned) floating << sh->nsum;
+		sh->nsum += words;
+	}
 	else
 		return false;
 	return true;
@@ -135,7 +144,7 @@ arenas_size(const ParShape *sh, uint32 groups_est, uint64 rows, int nthreads, Pa
 	const uint64 each = (uint64) work_mem * 1024 * 3 / 4 / nthreads;
 
 	sh->kind->sizes(sh, groups_est, rows, nthreads, sz);
-	if (each < (uint64) sz->scratch + sz->work + sz->state_min)
+	if ((sh->wide_sums != 0 && rows > PG_INT32_MAX) || each < (uint64) sz->scratch + sz->work + sz->state_min)
 		return false;
 	*state = Min(sz->state_want, each - sz->scratch - sz->work);
 	return true;

@@ -84,7 +84,7 @@ aggs_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 			if (!min_max_of(a, first, sh))
 				return false;
 		}
-		else if (!par_count_sum_of(a, sp, first, sh))
+		else if (!par_count_sum_of(a, sp, first, sh, false))
 			return false;
 	}
 	sh->ds.nsum = sh->nsum;
