@@ -114,6 +114,17 @@ step() {
 	job_row "$id" "$status" $((SECONDS - t)) "$peak" "$LOG/$key.log" >>"$LOG/jobs.tsv"
 	# a job that outgrew the estimate the scheduler trusts is named in the summary: the budget holds only while EST_MB is true
 	(( peak > ${EST_MB[$id]:-$JOB_MB} * 5 / 4 + 100 )) && echo "$id $peak ${EST_MB[$id]:-$JOB_MB}" >>"$LOG/estimates"
+	# emit slow inner timings before passing logs are removed, so batches and fast-gate runs never hide a slow test or step in hosted logs
+	if [[ $id == installcheck-* ]]; then
+		awk -v id="$id" -v min="${CI_SLOW_SQL_MS:-5000}" \
+			'$1 == "ok" && $6 == "ms" && $5 + 0 >= min { printf "ci: slow-sql %s %.1fs (%s)\n", $4, $5 / 1000, id }
+			 $1 == "not" && $2 == "ok" && $7 == "ms" && $6 + 0 >= min { printf "ci: slow-sql %s %.1fs (%s)\n", $5, $6 / 1000, id }' \
+			"$LOG/$key.log" 2>/dev/null || true
+	elif [[ $id == fast-gate* || $id == compat-f1-fast-gate ]]; then
+		awk -v id="$id" -v min="${CI_SLOW_STEP_SECS:-10}" \
+			'$1 != "step" && $2 ~ /^[0-9]+$/ && ($3 == "ok" || $3 == "FAIL") && $4 ~ /^[0-9]+$/ && $4 + 0 >= min { printf "ci: slow-step %s/%s %ss\n", id, $1, $4 }' \
+			"$LOG/$key.log" 2>/dev/null || true
+	fi
 	# the log of a run that is cut (a timeout, a hang) names the jobs that had finished: the results are in the logs artifact of a failed run only
 	printf 'ci: %-44s %s %5ss lane %s\n' "$id" "$status" $((SECONDS - t)) "$LANE"
 	[[ $status == PASS ]]

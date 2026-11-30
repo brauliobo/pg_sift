@@ -162,10 +162,12 @@ asan:
 tsan:
 	$(MAKE) B=build-tsan EXTRA="-fsanitize=thread -fno-omit-frame-pointer" OPT=-O1 build-tsan/stress
 
-# the stress test on the TSan build: separate connections, one shared connection, with and without parallel scans
+# the stress test on the TSan build: separate connections, one shared connection, with and without parallel scans (2 at a time)
 tsan-run: tsan
-	for a in "-m multi -r 4" "-m serialized -r 4" "-c -r 4" "-m multi -r 3 -p 3" "-c -r 3 -p 3"; do \
-		TSAN_OPTIONS="suppressions=$(CURDIR)/tests/tsan.supp exitcode=66" build-tsan/stress -s 10 $$a || exit 1; done
+	@tsan_run() { TSAN_OPTIONS="suppressions=$(CURDIR)/tests/tsan.supp exitcode=66" build-tsan/stress -s 10 $$1; }; \
+	tsan_run "-m multi -r 4" & p1=$$!; tsan_run "-m serialized -r 4" & p2=$$!; wait $$p1 && wait $$p2 || exit 1; \
+	tsan_run "-c -r 4" & p1=$$!; tsan_run "-m multi -r 3 -p 3" & p2=$$!; wait $$p1 && wait $$p2 || exit 1; \
+	tsan_run "-c -r 3 -p 3"
 
 # Without an aarch64 sysroot the build machine's x86-64 glibc headers stand in: bits/floatn.h is skipped and bits/wordsize.h and bits/pthreadtypes-arch.h are
 # replaced by LP64 ones (generated), so only the types and the code are checked, nothing is linked or run.

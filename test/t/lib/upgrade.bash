@@ -30,6 +30,10 @@ build_old() (
 	local src=$TAPDIR/old-src testing=1 cache= tmp rev abi flag
 	local -a flags
 	[[ -z $OLD_REF ]] || testing=
+	if [[ -z $OLD_REF && -n ${SIFT_PREBUILT_OLD_ROOT:-} && -f $SIFT_PREBUILT_OLD_ROOT/.flavor ]]; then
+		mkdir -p "$2" && cp -a "$SIFT_PREBUILT_OLD_ROOT/." "$2/"
+		return
+	fi
 	if [[ -n $OLD_REF ]] || [[ -z $(git -C "$REPO" status --porcelain -- src sql Makefile '*.control' 'scripts/build/*.mk' scripts/build/{sql-parts,id,code-id}.sh) ]]; then
 		rev=$(git -C "$REPO" rev-parse "${OLD_REF:-HEAD}^{commit}") || return 1
 		flags=(SANITIZE SIFT_LTO SIFT_HARDEN SIFT_UBSAN_SET SIFT_POINTER_OVERFLOW VULKAN SIFT_VULKAN SIFT_SB_SHIFT SIFT_NO_LZ4 SIFT_NO_ZSTD CC CFLAGS CPPFLAGS LDFLAGS PG_LDFLAGS)
@@ -45,11 +49,11 @@ build_old() (
 	mkdir -p "$src"
 	if [[ -n $OLD_REF || -n $cache ]]; then git -C "$REPO" archive "${OLD_REF:-HEAD}" | tar -x -C "$src"
 	else tar -C "$REPO" --exclude=.git --exclude='*.o' --exclude='*.d' --exclude='*.so' --exclude='*.dylib' --exclude='*.bc' --exclude=.build-flavor --exclude=bench/out -cf - . | tar -x -C "$src"; fi
-	nice env -u SIFT_BUILD_DIR -u SIFT_BUILD_ROOT make -C "$src" -j4 USE_PGXS=1 PG_CONFIG="$1" SIFT_TESTING=$testing SIFT_FAST_DEBUG=1 >"$TAPDIR/old-build.log" 2>&1 || {
+	nice env -u SIFT_BUILD_DIR -u SIFT_BUILD_ROOT CCACHE_BASEDIR="$src" CCACHE_NOHASHDIR=1 make -C "$src" -j4 USE_PGXS=1 PG_CONFIG="$1" SIFT_TESTING=$testing SIFT_FAST_DEBUG=1 >"$TAPDIR/old-build.log" 2>&1 || {
 		[[ -n $OLD_REF ]] || return 1
 		echo "1..0 # SKIP the release $OLD_REF cannot be built for PostgreSQL $OLD_MAJOR"; return 77
 	}
-	nice env -u SIFT_BUILD_DIR -u SIFT_BUILD_ROOT make -C "$src" USE_PGXS=1 PG_CONFIG="$1" SIFT_TESTING=$testing SIFT_FAST_DEBUG=1 DESTDIR="$2" install >>"$TAPDIR/old-build.log" 2>&1 || return 1
+	nice env -u SIFT_BUILD_DIR -u SIFT_BUILD_ROOT CCACHE_BASEDIR="$src" CCACHE_NOHASHDIR=1 make -C "$src" USE_PGXS=1 PG_CONFIG="$1" SIFT_TESTING=$testing SIFT_FAST_DEBUG=1 DESTDIR="$2" install >>"$TAPDIR/old-build.log" 2>&1 || return 1
 	if [[ -n $cache ]]; then
 		tmp=$(mktemp -d "${cache%/*}/.tmp.XXXXXX") || return 1
 		trap 'rm -rf "$tmp"' EXIT

@@ -11,11 +11,11 @@
 #                               also the comparison with pg_sift's evaluator (bench/compare_pg.py documents the file)
 set -e
 cd "$(dirname "$0")"
-../scripts/check/portable.sh
 if command -v ccache >/dev/null && [ "${CC%% *}" != ccache ]; then
 	export CC="ccache ${CC:-cc}"
 	export CCACHE_BASEDIR=${CCACHE_BASEDIR:-$PWD} CCACHE_NOHASHDIR=1
 fi
+../scripts/check/portable.sh
 run_tests() {
 	for test; do
 		python3 -I "tests/$test.py" || return
@@ -41,12 +41,17 @@ done
 [ "$status" -eq 0 ] || exit "$status"
 if [ -n "$SIFT_SANITIZE" ]; then
 	nice make -j4 asan span-test-asan
+	nice make -j2 tsan &
+	tsan_build=$!
 	export ASAN_OPTIONS=detect_leaks=0
 	for t in sift features port2; do
 		SIFT_EXT="$PWD/build-asan/sift" LD_PRELOAD="$(cc -print-file-name=libasan.so) $(cc -print-file-name=libubsan.so)" python3 -I tests/$t.py
 	done
-	# shellcheck disable=SC2086  # the options are split on purpose
-	for a in "-m multi -r 3 -p 3" "-c -r 3 -p 4"; do build-asan/stress -s 8 $a; done
+	build-asan/stress -s 8 -m multi -r 3 -p 3 &
+	s1=$!
+	build-asan/stress -s 8 -c -r 3 -p 4 &
+	s2=$!
+	wait "$s1" && wait "$s2" && wait "$tsan_build"
 	nice make -j4 tsan-run
 fi
 if [ -n "$SIFT_ARTICLES" ]; then

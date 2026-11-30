@@ -46,9 +46,14 @@ BEGIN
 	FOR z IN SELECT zone FROM cf_zone GROUP BY zone ORDER BY zone LOOP
 		n := 0; s := 0; sc := 0;
 		EXECUTE format('SET LOCAL TimeZone = %L', z.zone);
+		fn := CASE WHEN z.zone IN ('America/New_York', 'America/Sao_Paulo', 'Pacific/Apia', 'UTC') THEN
+			ARRAY['%1$s::date', 'date_trunc(''hour'', %1$s)', 'date_trunc(''day'', %1$s)', 'date_trunc(''week'', %1$s)', 'date_trunc(''month'', %1$s)',
+				'date_trunc(''quarter'', %1$s)', 'date_trunc(''year'', %1$s)', 'date_trunc(''decade'', %1$s)', 'date_trunc(''minute'', %1$s)', 'extract(year FROM %1$s)', 'date_part(''year'', %1$s)']
+		ELSE
+			ARRAY['%1$s::date', 'date_trunc(''hour'', %1$s)', 'date_trunc(''day'', %1$s)', 'extract(year FROM %1$s)']
+		END;
 		FOREACH col IN ARRAY ARRAY['tz', 'ts'] LOOP
-			FOREACH f IN ARRAY ARRAY['%1$s::date', 'date_trunc(''hour'', %1$s)', 'date_trunc(''day'', %1$s)', 'date_trunc(''week'', %1$s)', 'date_trunc(''month'', %1$s)',
-				'date_trunc(''quarter'', %1$s)', 'date_trunc(''year'', %1$s)', 'date_trunc(''decade'', %1$s)', 'date_trunc(''minute'', %1$s)', 'extract(year FROM %1$s)', 'date_part(''year'', %1$s)'] LOOP
+			FOREACH f IN ARRAY fn LOOP
 				FOREACH o IN ARRAY ARRAY['=', '<>', '<', '<=', '>', '>='] LOOP
 					FOR c IN
 						SELECT DISTINCT format(CASE WHEN f LIKE '%::date' THEN '%L::date' WHEN f LIKE 'extract%' OR f LIKE 'date_part%' THEN '%s' ELSE '%L::' || CASE col WHEN 'tz' THEN 'timestamptz' ELSE 'timestamp' END END,

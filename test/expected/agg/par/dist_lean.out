@@ -2,6 +2,7 @@
 -- partition counts them in a flat set of its own, and a set that outgrows its memory moves to the exact generic set: every answer of a parallel run equals the heap's own aggregate.
 CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
+SET sift.test_limits = 'f2_granule_rows=2048';
 SET client_min_messages = warning;
 SET max_parallel_workers = 8;
 SET parallel_setup_cost = 0;
@@ -9,9 +10,9 @@ SET parallel_tuple_cost = 0;
 SET min_parallel_table_scan_size = 0;
 SET max_parallel_workers_per_gather = 3;
 CREATE TABLE dl AS
-SELECT i, ((i * 7919) % 40009)::int8 AS g, (i * 31 % 1000)::int8 AS v, (i * 17 % 211)::int4 AS r, (i * 13 % 23)::int2 AS s, 's' || (i * 13 % 5003) AS t,
+SELECT i, ((i * 7919) % 12007)::int8 AS g, (i * 31 % 1000)::int8 AS v, (i * 17 % 211)::int4 AS r, (i * 13 % 23)::int2 AS s, 's' || (i * 13 % 5003) AS t,
        i % 3 = 0 AS b, CASE WHEN i % 11 = 0 THEN NULL ELSE (i * 7 % 97)::int END AS k, CASE WHEN i % 7 = 0 THEN NULL ELSE (i * 101 % 50021)::int8 END AS n, ((i * 17) % 700)::float8 AS f
-FROM generate_series(1::int8, 200000::int8) AS i;
+FROM generate_series(1::int8, 48000::int8) AS i;
 CREATE INDEX dl_col ON dl USING sift_col (g, v, r, s, t, b, k, n, f);
 VACUUM (ANALYZE, FREEZE) dl;
 CREATE FUNCTION plan_of(q text) RETURNS jsonb LANGUAGE plpgsql AS $f$

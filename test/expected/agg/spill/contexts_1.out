@@ -40,13 +40,22 @@ BEGIN
 	END LOOP;
 END $$;
 CREATE TABLE cells (kind text, ctx text, rows bigint, differ bigint, spilled boolean, reran boolean, state text, workers boolean);
+CREATE TEMP TABLE want_cache (kind text, k text, n bigint, x text);
+DO $$
+DECLARE rec record;
+BEGIN
+	SET LOCAL work_mem = '64MB';
+	SET LOCAL sift.enable_agg = off;
+	FOR rec IN SELECT kind, q FROM kinds ORDER BY kind LOOP
+		EXECUTE format('INSERT INTO want_cache SELECT %L, s.k, s.n, s.x FROM (%s) s', rec.kind, format(rec.q, '0'));
+	END LOOP;
+END $$;
 CREATE FUNCTION stat(n text) RETURNS bigint LANGUAGE sql AS $$ SELECT value FROM sift.stats(local => true) WHERE name = n $$;
 CREATE FUNCTION run_cell(kind text, ctx text) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE i int; q text; sp bigint; rr bigint; wl bigint; r record; err text := 'ok'; nrows bigint; nd bigint; js json;
+DECLARE i int; q text; sp bigint; rr bigint; wl bigint; r record; err text := 'ok'; nrows bigint; nd bigint; js json; wm text;
 BEGIN
 	SELECT n, kinds.q INTO i, q FROM (SELECT row_number() OVER (ORDER BY kinds.kind) AS n, kinds.kind, kinds.q FROM kinds) kinds WHERE kinds.kind = run_cell.kind;
 	DROP TABLE IF EXISTS got;
-	DROP TABLE IF EXISTS want;
 	CREATE TEMP TABLE got (k text, n bigint, x text);
 	sp := stat('group_table_spills');
 	rr := stat('statements_rerun');
@@ -113,11 +122,12 @@ BEGIN
 		RESET min_parallel_index_scan_size;
 		RESET parallel_leader_participation;
 	END;
-	PERFORM set_config('sift.enable_agg', 'off', true);
-	EXECUTE format('CREATE TEMP TABLE want AS %s', format(q, '0'));
-	PERFORM set_config('sift.enable_agg', 'on', true);
+	wm := current_setting('work_mem');
+	PERFORM set_config('work_mem', '64MB', true);
 	SELECT count(*) INTO nrows FROM got;
-	SELECT count(*) INTO nd FROM (SELECT * FROM got EXCEPT ALL SELECT * FROM want UNION ALL SELECT * FROM want EXCEPT ALL SELECT * FROM got) d;
+	SELECT count(*) INTO nd FROM (SELECT * FROM got EXCEPT ALL SELECT w.k, w.n, w.x FROM want_cache w WHERE w.kind = run_cell.kind
+		UNION ALL SELECT w.k, w.n, w.x FROM want_cache w WHERE w.kind = run_cell.kind EXCEPT ALL SELECT * FROM got) d;
+	PERFORM set_config('work_mem', wm, true);
 	INSERT INTO cells VALUES (kind, ctx, nrows, nd, stat('group_table_spills') > sp, stat('statements_rerun') > rr, err, stat('workers_launched') > wl);
 END $$;
 SELECT run_cell(kind, ctx) FROM kinds, unnest(ARRAY['plain', 'cursor', 'scroll cursor', 'plpgsql function', 'sql function', 'prepared', 'workers only', 'insert', 'volatile']) ctx
