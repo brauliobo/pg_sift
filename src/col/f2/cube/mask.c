@@ -14,14 +14,46 @@ set_bit(uint64 *bits, uint32 g)
 }
 
 static void
-mark_key(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeReadMask *k)
+mark_months(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeSpan *span,
+			uint32 nmonths, const SiftScopeGranRef *refs, SiftScopeReadMask *k)
+{
+	const uint32 cap = sift_scope_monthmap_ngranules(m, r);
+	SiftScopeMonthBucket *buckets = palloc(sizeof(*buckets) * nmonths);
+	uint32	   *ords = palloc(sizeof(*ords) * cap);
+	int32		lo,
+				hi;
+
+	sift_scope_monthmap_buckets(m, r, buckets, nmonths);
+	lo = span->lo == PG_INT64_MIN ? buckets[nmonths - 1].month_id : sift_scope_month_of(span->lo);
+	hi = span->hi == PG_INT64_MAX ? buckets[0].month_id : sift_scope_month_of(span->hi - 1);
+	for (uint32 b = 0; b < nmonths && buckets[b].month_id >= lo; b++)
+		if (buckets[b].month_id <= hi)
+		{
+			const uint32 n = sift_scope_monthmap_granules(m, r, buckets[b].month_id, ords, cap);
+
+			for (uint32 i = 0; i < n; i++)
+				set_bit(k->want, refs[ords[i]].global_granule_idx);
+		}
+	pfree(ords);
+	pfree(buckets);
+}
+
+static void
+mark_key(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeSpan *span, SiftScopeReadMask *k)
 {
 	const uint32 nrefs = sift_scope_key_refs(m, r, NULL);
+	const uint32 nmonths = span->all ? 0 : sift_scope_monthmap_nmonths(m, r);
 	SiftScopeGranRef *refs = palloc(sizeof(*refs) * Max(nrefs, 1));
 
 	sift_scope_key_refs(m, r, refs);
-	for (uint32 i = 0; i < nrefs; i++)
-		set_bit(k->want, refs[i].global_granule_idx);
+	if (nmonths > 0)
+	{
+		if (span->lo < span->hi)
+			mark_months(m, r, span, nmonths, refs, k);
+	}
+	else
+		for (uint32 i = 0; i < nrefs; i++)
+			set_bit(k->want, refs[i].global_granule_idx);
 	pfree(refs);
 }
 
@@ -65,7 +97,7 @@ mark_changed(const SiftScopeMeta *m, const int64 *changed, uint32 nchanged, cons
 }
 
 void
-sift_scope_rmask_build(const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged, const SiftScopeGranSource *src, SiftScopeReadMask *out)
+sift_scope_rmask_build(const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged, const SiftScopeGranSource *src, const SiftScopeSpan *span, SiftScopeReadMask *out)
 {
 	const uint32 words = (uint32) ((m->hdr.total_granules + 63) / 64);
 
@@ -75,7 +107,7 @@ sift_scope_rmask_build(const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, 
 		const SiftScopeL2Root *r = sift_scope_l2_find(m, keys[i], &(SiftScopeL2Root) {0});
 
 		if (r != NULL)
-			mark_key(m, r, out);
+			mark_key(m, r, span, out);
 	}
 	if (nchanged > 0)
 		mark_changed(m, changed, nchanged, src, out);

@@ -460,7 +460,6 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 		uint32		live;
 		uint16		arows[SIFT_POINT_ROWS_MAX];
 		const uint16 *rows;
-
 		CHECK_FOR_INTERRUPTS();
 		if (wi == 0)
 			prune_window(rel, s, schema, pin, pp, dir, dir, zones, g0, g, Min(SIFT_PF_WINDOW_GRANULES, g1 - g), (g - g0) / SIFT_PF_WINDOW_GRANULES, exc, nexc, tix, &win);
@@ -504,7 +503,6 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 		if (ncand >= 0 && s->cands != NULL)
 		{
 			const int	chunk = s->cands->pred->col + 1;
-
 			sift_lazy_granule_load(rel, &lg, &chunk, 1);
 			ncand = sift_point_cands_verify(s->cands, &v, cand, ncand);
 			decided[s->cands->pred_idx] = true;
@@ -520,6 +518,7 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 			if (n & 63)
 				active[n / 64] = (UINT64CONST(1) << (n & 63)) - 1;
 		}
+		sift_f2_scan_stride_mask(rel, part, pp, g, n, active);
 		live = sift_f2_scan_bridge_probe(rel, s, g, &lg, &v, dg, px, pend_hit, snap, active) == 0 ? 0 : sift_f2_filter_chunks(rel, s, g, &lg, &v, pp, exceptions, decided, active);
 		if (live == 0)
 		{
@@ -672,7 +671,6 @@ bool
 part_open(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPartitionEntry *e, SiftF2PartPin *pin, Snapshot snap, PartCx *cx)
 {
 	const bool	patched = (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
-	const SiftPointDir *pd = s->npreds > 0 && !patched ? sift_f2_pin_point(rel, pin) : NULL;
 
 	cx->pin = pin;
 	cx->pp.exc = sift_f2_pin_exc(rel, pin, &cx->pp.nexc);
@@ -682,26 +680,28 @@ part_open(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPartit
 		F2_STAT(part_pruned);
 		return false;
 	}
-	sift_f2_seed_filter(rel, pin->part, &pin->desc, s->preds, s->npreds, &s->lf.af);
+	sift_f2_scan_stride_begin(rel, s, pin, &cx->pp);
+	if (s->lf.af.granules_seen == 0)
+		sift_f2_seed_filter(rel, pin->part, &pin->desc, s->preds, s->npreds, &s->lf.af);
 	price_filter(rel, s, pin, &cx->pp, schema, &s->lf.af);
 	if (s->npreds > 0 && s->part_sink != NULL)
 		s->part_sink(s->sink_arg, s->part, false, &s->tids_unneeded);
 	s->tids_unneeded &= !patched;
-	s->cands = pd != NULL && sift_point_dir_cands(rel, pin->part, pd, schema, s->preds, s->npreds, CurrentMemoryContext, &cx->pc) ? &cx->pc : NULL;
+	s->cands = sift_f2_scan_point(rel, s, schema, pin, patched, &cx->pc);
 	return true;
 }
 
-/* The granules of a pinned part the key ranges and the zones leave */
 static void
 scan_pinned(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema, const SiftPartitionEntry *e, SiftF2PartPin *pin, const SiftPendDelIndex *px, Snapshot snap)
 {
 	SiftF2Spans spans;
 	int			nspans;
 	PartCx		cx;
-
 	if (sift_f2_part_dicts_answer(rel, s, e, pin, px))
 		return;
 	nspans = sift_f2_granule_spans(rel, pin->part, f, &s->keys, &s->keyplan, &spans, CurrentMemoryContext);
+	if (s->router != NULL)
+		nspans = sift_scope_router_filter_spans(s->router, pin->desc.part_gen, spans.items, nspans);
 	F2_STAT(parts_read);
 	if (nspans > 0 && part_open(rel, s, schema, e, pin, snap, &cx))
 		for (int i = 0; i < nspans; i++)

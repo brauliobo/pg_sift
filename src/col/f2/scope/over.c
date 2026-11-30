@@ -718,7 +718,7 @@ gone_granules(SiftF2ScopeParts *p, struct GoneGranule **out, uint32 *ngran, uint
 	*total = 0;
 	*ngran = 0;
 	if (p->nfkeys > 0 && p->meta != NULL)
-		sift_f2s_read_mask(p, p->meta, p->fkeys, p->nfkeys, p->changed, p->nchanged, &mask);
+		sift_f2s_read_mask(p, p->meta, p->fkeys, p->nfkeys, p->changed, p->nchanged, &SIFT_SPAN_ALL, &mask);
 	for (int i = 0; ok && i < p->n; i++)
 	{
 		SiftF2ScopeSlot *s = &p->s[i];

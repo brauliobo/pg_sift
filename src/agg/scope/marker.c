@@ -249,7 +249,7 @@ sift_agg_marker_begin(SiftAggSpec *spec, EState *estate, int eflags)
 	heap = table_open(index->rd_index->indrelid, AccessShareLock);
 	att = TupleDescAttr(RelationGetDescr(index), m->member_col - 1);
 	keys = marker_keys(m->keys, &nkeys);
-	sift_store_ops_for_oid(spec->relid, false)->scope->key_members(heap, index, m->ord, estate->es_snapshot, INT8OID, keys, nkeys, att->atttypid, estate->es_query_cxt, &mem, &m->router);
+	sift_store_ops_for_oid(spec->relid, false)->scope->key_members(heap, index, m->ord, estate->es_snapshot, INT8OID, keys, nkeys, att->atttypid, NULL, 0, estate->es_query_cxt, &mem, &m->router);
 	sift_budget_check(mem.n * (sizeof(Datum) + sizeof(uint32)), work_mem, "the members of the scope keys", "work_mem", NULL);
 	m->members = mem.n;
 	m->qual = member_qual(att, m->member_col, &mem);

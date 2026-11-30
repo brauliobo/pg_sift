@@ -114,6 +114,7 @@ typedef struct SiftF2ScanStats
 	int64		compressed;				/* the predicates of a granule that ran on a chunk as it is stored */
 	int64		late_skipped;			/* the granules the chunks left no row of before the _tid and the other columns were read */
 	int64		prefetched;				/* the pages a scan asked of the storage ahead of reading the granules that lie on them */
+	int64		strides_pruned;
 } SiftF2ScanStats;
 
 extern SiftF2ScanStats sift_f2_scan_stats;
@@ -124,6 +125,7 @@ extern SiftF2KeyRange sift_f2_scan_lead_range(Relation index, const ScanKeyData 
 extern bool sift_f2_key_set(Relation rel, const SiftF2Rel *f, const SiftColPred *preds, int npreds, SiftF2KeySet *ks);
 
 /* The time window of the predicates; false when no row can satisfy them */
+extern bool sift_f2_time_window_leaf(int col, const SiftColPred *preds, int npreds, bool *use, int64 *lo, int64 *hi);
 extern bool sift_f2_time_window(const SiftF2Rel *f, const SiftColPred *preds, int npreds, SiftF2TimeWin *w);
 
 /* May the immutable parts of a partition, or a part, hold a row inside the window (by the exact bounds of their time columns); the slab of a partition is not judged here: it is always read */

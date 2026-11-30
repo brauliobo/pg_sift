@@ -164,13 +164,13 @@ f2t_srf_put(ReturnSetInfo *rsi, Datum *values, bool *nulls)
 	tuplestore_putvalues(rsi->setResult, rsi->setDesc, values, nulls);
 }
 
-/* {exact, recheck, zone_skipped, read, sparse, skip_probed, skip_pruned, part_pruned, compressed, late_skipped, set tests run by the kernels of the stored form (col/granule/cfilt/cc.h), those they left to the codec, pages read ahead} of the scans since the last read (SiftF2ScanStats); the argument true resets them */
+/* {exact, recheck, zone_skipped, read, sparse, skip_probed, skip_pruned, part_pruned, compressed, late_skipped, set tests run by the kernels of the stored form (col/granule/cfilt/cc.h), those they left to the codec, pages read ahead, time strides pruned} of the scans since the last read (SiftF2ScanStats); the argument true resets them */
 Datum
 sift_test_f2_scan_counters(PG_FUNCTION_ARGS)
 {
 	const SiftF2ScanStats *st = &sift_f2_scan_stats;
 	uint64		kernel = 0;
-	Datum		d[12];
+	Datum		d[13];
 	ArrayType  *a;
 
 	for (int k = 0; k < lengthof(sift_cf_cc_stats.node); k++)
@@ -178,7 +178,8 @@ sift_test_f2_scan_counters(PG_FUNCTION_ARGS)
 	d[0] = Int64GetDatum(st->exact), d[1] = Int64GetDatum(st->recheck), d[2] = Int64GetDatum(st->zone_skipped), d[3] = Int64GetDatum(st->read), d[4] = Int64GetDatum(st->sparse);
 	d[5] = Int64GetDatum(st->skip_probed), d[6] = Int64GetDatum(st->skip_pruned), d[7] = Int64GetDatum(st->part_pruned), d[8] = Int64GetDatum(st->compressed), d[9] = Int64GetDatum(st->late_skipped);
 	d[10] = Int64GetDatum(kernel), d[11] = Int64GetDatum(st->prefetched);
-	a = construct_array_builtin(d, 12, INT8OID);
+	d[12] = Int64GetDatum(st->strides_pruned);
+	a = construct_array_builtin(d, lengthof(d), INT8OID);
 	if (PG_GETARG_BOOL(0))
 	{
 		sift_f2_scan_stats = (SiftF2ScanStats) {0};

@@ -456,25 +456,27 @@ sift_f2_granule_spans(Relation rel, const SiftPart *part, const SiftF2Rel *f, co
 }
 
 bool
+sift_f2_time_window_leaf(int col, const SiftColPred *preds, int npreds, bool *use, int64 *lo, int64 *hi)
+{
+	LeadRange r = {.lo = PG_INT64_MIN,.hi = PG_INT64_MAX};
+
+	for (int i = 0; i < npreds; i++)
+		if (preds[i].col == col)
+			lead_narrow(&r, &preds[i]);
+	*use = r.ints_only && !r.null_only;
+	*lo = r.lo;
+	*hi = r.hi;
+	return !(r.null_only && r.ints_only) && r.lo <= r.hi;
+}
+
+bool
 sift_f2_time_window(const SiftF2Rel *f, const SiftColPred *preds, int npreds, SiftF2TimeWin *w)
 {
 	*w = (SiftF2TimeWin) {0};
 	for (int s = 0; s < SIFT_MANIFEST_TIME_COLS; s++)
-	{
-		LeadRange	r = {.lo = PG_INT64_MIN,.hi = PG_INT64_MAX};
-		int			col = f->spec.time_cols[s] - 1;
-
-		if (col < 0)
-			continue;
-		for (int i = 0; i < npreds; i++)
-			if (preds[i].col == col)
-				lead_narrow(&r, &preds[i]);
-		if ((r.null_only && r.ints_only) || r.lo > r.hi)
+		if (f->spec.time_cols[s] > 0 &&
+			!sift_f2_time_window_leaf(f->spec.time_cols[s] - 1, preds, npreds, &w->use[s], &w->lo[s], &w->hi[s]))
 			return false;
-		w->use[s] = r.ints_only && !r.null_only;
-		w->lo[s] = r.lo;
-		w->hi[s] = r.hi;
-	}
 	return true;
 }
 
