@@ -1,9 +1,8 @@
 /*
  * col/f2/key/plan.h - what the predicates of a scan leave of the key space of an index, and the granules of a part that it can reach (the composite form of the lead column range of f2_prune.c).
  *
- * The plan walks the key columns in order while the predicates pin them: an equality or a short IN list (at most SIFT_KEY_PLAN_MAX_RANGES values together) extends the prefix, IS NULL extends it
- * with the NULL, and the first column that has only a range (<, <=, >, >=, BETWEEN, a longer IN list as its least and greatest value, a text prefix, IS NOT NULL) ends it. The result is at most
- * SIFT_KEY_PLAN_MAX_RANGES inline ranges of key bytes. A large IN list on the integer lead key uses a sorted list and a single suffix range, combined when the marks are probed.
+ * Equality, IN and IS NULL extend the key prefix. The first range or unbound column ends it. A large integer lead IN keeps its sorted values separately
+ * and combines them with the suffix ranges as the marks are probed.
  *
  * A range holds the first key_bytes of its bounds, as a mark does, so that a granule is tested by comparing the bytes of its marks with them.
  */
@@ -63,6 +62,8 @@ typedef struct SiftKeyPlan
 	SiftKeyPlanState state;
 	int			n;
 	SiftMarkRange range[SIFT_KEY_PLAN_MAX_RANGES];	/* ascending by lower bound */
+	SiftMarkRange *extra;
+	int			cap;
 	struct SiftKeyLeadPlan *lead;
 	int			prefix_cols;	/* the columns the ranges pin by an equality: how deep the plan went */
 	bool		range_col;		/* and the next one is confined by a range */
@@ -70,6 +71,8 @@ typedef struct SiftKeyPlan
 
 extern void sift_key_plan_build_in(const SiftKeySpec *spec, const SiftKeyPred *preds, int npreds, const int64 *vals, uint32 nvals, SiftKeyPlan *plan);
 extern int sift_key_marks_list_spans(const SiftKeyMarks *km, const SiftKeyPlan *plan, uint32 spans[][2]);
+extern uint32 sift_key_span_capacity(const SiftKeyPlan *plan, uint32 ngranules);
+extern bool sift_key_plan_overlaps(const SiftKeyPlan *plan, const uint8 *lo, const uint8 *hi, uint8 key_bytes);
 
 extern void sift_key_plan_build(const SiftKeySpec *spec, const SiftKeyPred *preds, int npreds, SiftKeyPlan *plan);
 
@@ -84,7 +87,7 @@ extern bool sift_mark_range_has(const SiftMarkRange *r, const uint8 *key, uint8 
 
 /*
  * The granules of the part that the ranges of the plan can reach, as ascending disjoint spans [spans[i][0], spans[i][1]): each range is two binary searches over the marks, the first granule whose
- * last key is not below the range and the first whose first key is above it. Returns the number of spans (at most SIFT_KEY_PLAN_MAX_RANGES). A plan that is FULL gives the whole part, an EMPTY one none.
+ * last key is not below the range and the first whose first key is above it. Returns the number of spans. A plan that is FULL gives the whole part, an EMPTY one none.
  */
 extern int	sift_key_marks_spans(const SiftKeyMarks *km, const SiftKeyPlan *plan, uint32 spans[][2]);
 

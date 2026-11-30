@@ -20,14 +20,19 @@
 
 StaticAssertDecl((PROJ_WIN_FIRST << (PROJ_WIN_DOUBLED - 1)) <= SIFT_POINT_ROWS_MAX, "the windows that double are rows a granule decodes at their own values");
 
-StaticAssertDecl(SIFT_PROJ_SPANS_MAX == SIFT_KEY_PLAN_MAX_RANGES, "a key plan fits the spans of a cursor");
-
-struct SiftProjCursor
+struct SiftProjRead
 {
 	Relation	rel;
 	SiftPart   *part;
-	SiftGranuleDesc *dir;
+	const SiftGranuleDesc *dir;
 	SiftDv	   *dv;
+	SiftKeyMarks marks;
+};
+
+struct SiftProjCursor
+{
+	SiftProjRead *read;
+	MemoryContext owned;
 	const SiftPartSpec *spec;
 	bool		dead_only;
 	SiftProjSpans spans;		/* the granules to read */
@@ -50,43 +55,83 @@ struct SiftProjCursor
 	int			nwin;			/* the windows read so far: the next one is larger */
 };
 
+SiftProjRead *
+sift_proj_read_open(Relation rel, const SiftPartDesc *d, uint32 part_id)
+{
+	SiftProjRead *read = palloc0(sizeof(SiftProjRead));
+
+	read->rel = rel;
+	read->part = sift_part_open_desc(rel, d, part_id);
+	read->dir = sift_part_granule_dir(rel, read->part);
+	if (d->dv_blk != InvalidBlockNumber)
+	{
+		uint32		ng = read->part->hdr.ngranules;
+		uint16	   *grows = palloc(Max(ng, 1) * sizeof(uint16));
+
+		for (uint32 g = 0; g < ng; g++)
+			grows[g] = read->dir[g].nrows;
+		read->dv = sift_dv_read(rel, d, part_id, grows);
+		pfree(grows);
+	}
+	return read;
+}
+
 SiftProjCursor *
-sift_proj_cursor_open(Relation rel, const SiftPartDesc *d, uint32 part_id, const SiftPartSpec *spec, bool dead_only)
+sift_proj_cursor_on(SiftProjRead *read, const SiftPartSpec *spec, bool dead_only)
 {
 	SiftProjCursor *c = palloc0(sizeof(SiftProjCursor));
-	uint16	   *grows;
 
-	c->rel = rel;
-	c->part = sift_part_open_desc(rel, d, part_id);
-	c->dir = sift_part_granule_dir(rel, c->part);
-	grows = palloc(Max(c->part->hdr.ngranules, 1) * sizeof(uint16));
-	for (uint32 g = 0; g < c->part->hdr.ngranules; g++)
-		grows[g] = c->dir[g].nrows;
-	c->dv = d->dv_blk != InvalidBlockNumber ? sift_dv_read(rel, d, part_id, grows) : NULL;
+	c->read = read;
 	c->spec = spec;
 	c->dead_only = dead_only;
 	c->gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift proj granule");
-	sift_proj_spans_whole(&c->spans, c->part->hdr.ngranules);
+	sift_proj_spans_whole(&c->spans, read->part->hdr.ngranules);
+	return c;
+}
+
+SiftProjCursor *
+sift_proj_cursor_open(Relation rel, const SiftPartDesc *d, uint32 part_id, const SiftPartSpec *spec, bool dead_only)
+{
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift proj part");
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	SiftProjRead *read = sift_proj_read_open(rel, d, part_id);
+	SiftProjCursor *c = sift_proj_cursor_on(read, spec, dead_only);
+
+	MemoryContextSwitchTo(old);
+	c->owned = cx;
 	return c;
 }
 
 bool
 sift_proj_cursor_seek(SiftProjCursor *c, const SiftKeySpec *ks, const SiftKeyPlan *plan)
 {
-	SiftKeyMarks km;
-	uint32		spans[SIFT_PROJ_SPANS_MAX][2];
-	uint64		len;
-	void	   *blob;
-	const char *err;
+	uint32		local[SIFT_PROJ_SPANS_MAX][2];
+	uint32		cap = sift_key_span_capacity(plan, c->read->part->hdr.ngranules);
+	uint32		(*spans)[2];
+	MemoryContext old;
+	SiftProjRead *read = c->read;
 
-	if (sift_part_section(c->part, SIFT_PROJ_SEC_KEY_MARKS) == NULL)
+	if (sift_part_section(c->read->part, SIFT_PROJ_SEC_KEY_MARKS) == NULL)
 		return false;
-	blob = sift_part_read_section(c->rel, c->part, SIFT_PROJ_SEC_KEY_MARKS, &len);
-	err = sift_key_marks_open(blob, len, ks, c->part->hdr.ngranules, &km);
-	if (err != NULL)
-		SIFT_SEG_CORRUPT(c->rel, c->part->hdr.part_gen, "%s.", err);
-	sift_proj_spans_set(&c->spans, (const uint32 (*)[2]) spans, sift_key_marks_spans(&km, plan, spans), c->part->hdr.ngranules);
-	pfree(blob);
+	if (read->marks.base == NULL)
+	{
+		uint64		len;
+		void	   *blob;
+		const char *err;
+
+		old = MemoryContextSwitchTo(GetMemoryChunkContext(read));
+		blob = sift_part_read_section(read->rel, read->part, SIFT_PROJ_SEC_KEY_MARKS, &len);
+		MemoryContextSwitchTo(old);
+		err = sift_key_marks_open(blob, len, ks, read->part->hdr.ngranules, &read->marks);
+		if (err != NULL)
+			SIFT_SEG_CORRUPT(read->rel, read->part->hdr.part_gen, "%s.", err);
+	}
+	spans = cap > lengthof(local) ? palloc(cap * sizeof(*spans)) : local;
+	old = MemoryContextSwitchTo(GetMemoryChunkContext(c));
+	sift_proj_spans_set(&c->spans, (const uint32 (*)[2]) spans, sift_key_marks_spans(&read->marks, plan, spans), c->read->part->hdr.ngranules);
+	MemoryContextSwitchTo(old);
+	if (spans != local)
+		pfree(spans);
 	return true;
 }
 
@@ -146,19 +191,21 @@ window_rows(const SiftProjCursor *c, const SiftGranuleView *v, int *r0, int *r1)
 static void
 open_granule(SiftProjCursor *c, uint32 g)
 {
-	SiftGranuleDesc gd;
+	const SiftGranuleDesc *gd = &c->read->dir[g];
 	MemoryContext old;
 	char	   *rec;
 
 	MemoryContextReset(c->gcx);
 	old = MemoryContextSwitchTo(c->gcx);
-	rec = sift_part_read_granule_cols(c->rel, c->part, g, c->want, &gd);
-	c->view = sift_granule_open_part(c->rel, c->part, rec, gd.data_len, &gd);
+	/* check-memory: allow one granule record */
+	rec = palloc(gd->data_len);
+	sift_part_read_granule_into(c->read->rel, c->read->part, g, c->want, gd, rec);
+	c->view = sift_granule_open_part(c->read->rel, c->read->part, rec, gd->data_len, gd);
 	MemoryContextSwitchTo(old);
 	c->g = g;
-	c->gn = gd.nrows;
+	c->gn = gd->nrows;
 	c->hi = 0;
-	sift_dv_cursor_init(&c->dgc, c->dv ? sift_dv_granule(c->dv, g) : NULL);
+	sift_dv_cursor_init(&c->dgc, c->read->dv ? sift_dv_granule(c->read->dv, g) : NULL);
 	c->nread++;
 }
 
@@ -343,8 +390,15 @@ sift_proj_cursor_close(SiftProjCursor *c)
 {
 	if (c->one != NULL)
 		sift_rowbuf_free(c->one);
-	MemoryContextDelete(c->gcx);
-	pfree(c);
+	if (c->owned != NULL)
+		MemoryContextDelete(c->owned);
+	else
+	{
+		MemoryContextDelete(c->gcx);
+		if (c->spans.extra != NULL)
+			pfree(c->spans.extra);
+		pfree(c);
+	}
 }
 
 void

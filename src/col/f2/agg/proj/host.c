@@ -31,16 +31,17 @@
 #include "table/f2/tbl.h"
 
 static SiftProjHostVis
-part_vis(const SiftAggProjHost *h, const SiftPartDesc *d, SiftProjKind kind, FullTransactionId xmin, AggVisMap *vis, BlockNumber *dirty, int *ndirty)
+part_vis(const SiftAggProjHost *h, const SiftPartDesc *d, SiftProjKind kind, FullTransactionId xmin, AggVisMap *vis)
 {
 	SiftVisClass c = sift_vis_part_class(d, false, xmin);
 	SiftProjVisIn in = {.inserts_settled = sift_vis_part_inserts_settled(d, xmin),.has_dv = d->dv_blk != InvalidBlockNumber,.dv_settled = c == SIFT_VIS_PART_SETTLED_DV,
 	.heap_host = h->heap != NULL,.sort_kind = kind == SIFT_PROJ_SORT,.has_envelope = d->tid_max != 0};
 
-	*ndirty = 0;
-	if (in.inserts_settled && in.heap_host && !in.sort_kind)
-		in.ndirty_blocks = sift_agg_vis_dirty_blocks(vis, h->heap, d, dirty, SIFT_PROJ_MAX_DIRTY_VM_BLKS);
-	*ndirty = Max(in.ndirty_blocks, 0);
+	if (in.inserts_settled && in.heap_host && !in.sort_kind && in.has_envelope)
+	{
+		in.dirty_vm = !sift_agg_vis_part_all_visible(vis, h->heap, d);
+		in.has_envelope = !vis->dirty.all_dirty && (BlockNumber) (d->tid_max >> 16) < vis->dirty.nheap_blocks;
+	}
 	return sift_proj_vis_class(&in);
 }
 
@@ -76,17 +77,13 @@ sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, SiftP
 	SiftAggBaseParts b = {.nseg = plan->npartitions};
 	AggVisMap	vm;
 	SiftTblVis	vis;
-	BlockNumber dirty[SIFT_PROJ_MAX_DIRTY_VM_BLKS];
-	Size		alloc_dirty;
 	int			total = 0,
-				nstaged = 0,
-				ndirty = 0;
+				nstaged = 0;
 	uint64	   *staged = h->heap != NULL ? sift_stage_dead(h->rel, h->snap, &nstaged) : NULL;
 	const SiftPendDelIndex *staged_px = sift_f2_staged_index(staged, nstaged);
 
 	for (int i = 0; i < plan->npartitions; i++)
 		total += plan->partlists[i].nparts;
-	alloc_dirty = Max(total, 1);
 	b.part = palloc(Max(total, 1) * sizeof(SiftPartDesc));
 	b.part_id = palloc(Max(total, 1) * sizeof(uint32));
 	b.part_seg = palloc(Max(total, 1) * sizeof(int));
@@ -94,8 +91,6 @@ sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, SiftP
 	b.cd_bloom = palloc0(Max(total, 1) * sizeof(uint64));
 	b.seg_start = palloc((plan->npartitions + 1) * sizeof(int));
 	b.seg_pdel = palloc(Max(plan->npartitions, 1) * sizeof(SiftPendDelIndex *));
-	b.dirty_off = palloc((total + 1) * sizeof(uint32));
-	b.dirty_blk = palloc(alloc_dirty * sizeof(BlockNumber));
 	sift_agg_vis_init(&vm, CurrentMemoryContext);
 	if (h->heap == NULL)
 		sift_tbl_f2_vis_begin(&vis, h->rel, h->snap);
@@ -108,27 +103,16 @@ sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, SiftP
 		b.seg_pdel[i] = partition_pending(h, e, staged_px);
 		for (int k = 0; k < list->nparts; k++)
 		{
-			int			nd;
-
 			b.part[b.n] = list->parts[k];
 			b.part_id[b.n] = (uint32) e->part_id;
 			b.part_seg[b.n] = i;
-			b.vis[b.n] = part_vis(h, &list->parts[k], kind, xmin, &vm, dirty, &nd);
+			b.vis[b.n] = part_vis(h, &list->parts[k], kind, xmin, &vm);
 			b.cd_bloom[b.n] = part_patched_attrs(h, &vis, e, &list->parts[k]);
-			b.dirty_off[b.n] = ndirty;
-			if (ndirty + nd > alloc_dirty)
-			{
-				alloc_dirty = Max(alloc_dirty * 2, ndirty + nd);
-				b.dirty_blk = repalloc(b.dirty_blk, alloc_dirty * sizeof(BlockNumber));
-			}
-			memcpy(b.dirty_blk + ndirty, dirty, nd * sizeof(BlockNumber));
-			ndirty += nd;
 			b.n++;
 		}
 	}
 	b.seg_start[plan->npartitions] = b.n;
-	b.dirty_off[b.n] = ndirty;
-	sift_agg_vis_free(&vm);
+	b.dirty = vm.dirty;
 	return b;
 }
 
@@ -168,7 +152,7 @@ sift_agg_host_overlay_rows(const SiftAggProjHost *h, const SiftAggBaseParts *b, 
 {
 	const SiftPartDesc *d = &b->part[i];
 	const SiftPendDelIndex *px = b->seg_pdel[b->part_seg[i]];
-	SiftProjDirty dirty = {.blk = b->dirty_blk + b->dirty_off[i],.n = (int) (b->dirty_off[i + 1] - b->dirty_off[i])};
+	const SiftVmDirtySet *dirty = h->heap != NULL && sift_vm_dirty_overlaps(&b->dirty, (BlockNumber) (d->tid_min >> 16), (BlockNumber) (d->tid_max >> 16)) ? &b->dirty : NULL;
 	bool		unchanged = sift_proj_dv_unchanged(d, link),
 				pend = sift_proj_part_meets_pend(d, px);
 	HeapVisible hv = {.h = h};
@@ -180,9 +164,8 @@ sift_agg_host_overlay_rows(const SiftAggProjHost *h, const SiftAggBaseParts *b, 
 	SiftTidIndexEntry none = {0};
 	uint64		len;
 
-	if (unchanged && !pend && dirty.n == 0)
+	if (unchanged && !pend && dirty == NULL)
 		return;
-	dirty.bloom = sift_proj_dirty_bloom(dirty.blk, dirty.n);
 	part = sift_part_open_desc(h->rel, d, b->part_id[i]);
 	dir = sift_part_granule_dir(h->rel, part);
 	if (d->dv_blk != InvalidBlockNumber)
@@ -193,12 +176,12 @@ sift_agg_host_overlay_rows(const SiftAggProjHost *h, const SiftAggBaseParts *b, 
 			rows[g] = dir[g].nrows;
 		dv = sift_dv_read(h->rel, d, b->part_id[i], rows);
 	}
-	if (pend || dirty.n > 0)
+	if (pend || dirty != NULL)
 	{
 		tix = sift_part_read_section(h->rel, part, SEC_TID_INDEX, &len);
 		SIFT_INVARIANT(tix != NULL && len == (uint64) part->hdr.ngranules * sizeof(*tix), "a projected part has its address index");
 	}
-	if (dirty.n > 0)
+	if (dirty != NULL)
 	{
 		hv.fetch = sift_table_index_fetch_begin(h->heap);
 		hv.slot = table_slot_create(h->heap, NULL);
@@ -214,7 +197,7 @@ sift_agg_host_overlay_rows(const SiftAggProjHost *h, const SiftAggBaseParts *b, 
 		CHECK_FOR_INTERRUPTS();
 		if (dg != NULL && !unchanged && ssi != NULL)
 			sift_dv_conflict_out(dg, ssi, h->snap);
-		if (!sift_proj_overlay_granule_hit(dg != NULL && !unchanged, in.pend, &dirty, tix != NULL ? &tix[g] : &none))
+		if (!sift_proj_overlay_granule_hit(dg != NULL && !unchanged, in.pend, dirty, tix != NULL ? &tix[g] : &none))
 			continue;
 		if (dg != NULL && !unchanged && sift_dv_mask64(dg, h->snap, dv_dead) > 0)
 			in.dv_dead = dv_dead;

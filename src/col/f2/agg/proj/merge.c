@@ -60,7 +60,6 @@ sift_proj_order_cmp(const SiftProjSpec *spec, const SiftProjColumns *cols, const
 typedef struct Head
 {
 	SiftProjStream src;
-	bool		has;
 	uint64		tid;
 	const SiftCell *row;
 } Head;
@@ -74,7 +73,7 @@ struct SiftProjMerge
 	Head	   *head;
 	int			n;
 	int			cap;
-	int			last;			/* the source whose row was given last: it moves on at the next call */
+	bool		advance;
 };
 
 SiftProjMerge *
@@ -82,57 +81,71 @@ sift_proj_merge_new(const SiftProjSpec *spec, const SiftProjColumns *cols, int64
 {
 	SiftProjMerge *m = palloc0(sizeof(SiftProjMerge));
 
-	*m = (SiftProjMerge) {.spec = spec,.cols = cols,.limit = limit,.last = -1};
+	*m = (SiftProjMerge) {.spec = spec,.cols = cols,.limit = limit};
 	return m;
 }
 
-static void
-advance(Head *h)
+static bool
+head_before(const SiftProjMerge *m, const Head *a, const Head *b)
 {
-	h->has = h->src.next(h->src.arg, &h->tid, &h->row);
+	int			c = sift_proj_order_cmp(m->spec, m->cols, a->row, b->row);
+
+	return c < 0 || (c == 0 && a->tid < b->tid);
 }
 
 void
 sift_proj_merge_add(SiftProjMerge *m, SiftProjStream s)
 {
+	Head		h = {.src = s};
+	int			i;
+
+	Assert(!m->advance);
+	if (!s.next(s.arg, &h.tid, &h.row))
+		return;
 	if (m->n == m->cap)
 	{
 		m->cap = m->cap == 0 ? 8 : m->cap * 2;
-		m->head = m->head == NULL ? palloc(m->cap * sizeof(Head)) : repalloc(m->head, m->cap * sizeof(Head));
+		m->head = m->head == NULL ? palloc((Size) m->cap * sizeof(Head)) : repalloc(m->head, (Size) m->cap * sizeof(Head));
 	}
-	m->head[m->n] = (Head) {.src = s};
-	advance(&m->head[m->n++]);
+	for (i = m->n++; i > 0 && head_before(m, &h, &m->head[(i - 1) / 2]); i = (i - 1) / 2)
+		m->head[i] = m->head[(i - 1) / 2];
+	m->head[i] = h;
+}
+
+static void
+advance_head(SiftProjMerge *m)
+{
+	Head		h = m->head[0];
+	int			i = 0;
+
+	if (!h.src.next(h.src.arg, &h.tid, &h.row))
+		h = m->head[--m->n];
+	while (i < m->n / 2)
+	{
+		int			child = i * 2 + 1;
+
+		if (child + 1 < m->n && head_before(m, &m->head[child + 1], &m->head[child]))
+			child++;
+		if (!head_before(m, &m->head[child], &h))
+			break;
+		m->head[i] = m->head[child];
+		i = child;
+	}
+	m->head[i] = h;
 }
 
 bool
 sift_proj_merge_next(SiftProjMerge *m, uint64 *tid, const SiftCell **row)
 {
-	int			best = -1;
-
-	if (m->limit >= 0 && m->given >= m->limit)
+	if (m->n == 0 || (m->limit >= 0 && m->given >= m->limit))
 		return false;
-	if (m->last >= 0)
-		advance(&m->head[m->last]);
-	for (int i = 0; i < m->n; i++)
-	{
-		int			c;
-
-		if (!m->head[i].has)
-			continue;
-		if (best < 0)
-		{
-			best = i;
-			continue;
-		}
-		c = sift_proj_order_cmp(m->spec, m->cols, m->head[i].row, m->head[best].row);
-		if (c < 0 || (c == 0 && m->head[i].tid < m->head[best].tid))
-			best = i;
-	}
-	m->last = best;
-	if (best < 0)
+	if (m->advance)
+		advance_head(m);
+	m->advance = true;
+	if (m->n == 0)
 		return false;
-	*tid = m->head[best].tid;
-	*row = m->head[best].row;
+	*tid = m->head[0].tid;
+	*row = m->head[0].row;
 	m->given++;
 	return true;
 }

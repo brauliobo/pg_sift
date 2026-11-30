@@ -200,7 +200,8 @@ sift_agg_sort_use(const SiftProjSpec *order, const SiftAggProjQuery *q)
 	SiftAggSortUse use = {.prefix_sel = 1.0};
 	int			eqs = 0,
 				j = 0;
-	bool		ranged = false;
+	bool		ranged = false,
+				order_includes_in = false;
 
 	for (int k = 0; k < order->nkeys && !ranged; k++)
 	{
@@ -208,7 +209,7 @@ sift_agg_sort_use(const SiftProjSpec *order, const SiftAggProjQuery *q)
 
 		for (int i = 0; i < q->npred && hit == NULL; i++)
 			if (q->pred[i].leaf == order->key[k].leaf && q->pred[i].fn == order->key[k].fn && q->pred[i].unit == order->key[k].unit &&
-				(q->pred[i].op == SAGG_P_EQ || q->pred[i].op == SAGG_P_RANGE || (q->pred[i].op == SAGG_P_IN && q->pred[i].nvals <= SIFT_PROJ_IN_SEEK_MAX)))
+				(q->pred[i].op == SAGG_P_EQ || q->pred[i].op == SAGG_P_RANGE || q->pred[i].op == SAGG_P_IN))
 				hit = &q->pred[i];
 		if (hit == NULL)
 			break;
@@ -231,8 +232,10 @@ sift_agg_sort_use(const SiftProjSpec *order, const SiftAggProjQuery *q)
 		while (j < eqs && !same_order(&q->order[i], &order->key[j]))
 			j++;
 		use.order = j < order->nkeys && same_order(&q->order[i], &order->key[j]);
+		order_includes_in |= j == use.in_key_idx;
 		j++;
 	}
+	use.in_merge &= use.order && !order_includes_in;
 	return use;
 }
 

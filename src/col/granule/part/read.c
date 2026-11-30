@@ -372,75 +372,28 @@ sift_part_read_nonnull_rows(Relation rel, const SiftPart *part, const SiftGranul
 	return sift_chunk_nonnull_rows(&ref, bytes, vlen, gdesc->nrows, out, cap);
 }
 
-/*
- * What the readers of a part work out once for all its granules (the SiftPart itself is the owner of the format and has no room for it): the first row of each granule in SEC_VERS and the
- * offsets of SEC_GRANULE_TSTRIDE. A record lives in the memory context of its part and is reached through a few slots; the reset of that context takes it out of them before its memory goes, so
- * a part freed and another allocated at its address never find it (and the generation and the header page of the part are compared as well). A part of the same context takes a record the slots
- * let go over, so a scan that interleaves more parts than there are slots does not pile up records.
- */
-#define PART_AUX_SLOTS	16
-
 typedef struct PartAux
 {
-	MemoryContextCallback cb;
 	MemoryContext cx;
-	const SiftPart *part;
-	uint64		part_gen;
-	BlockNumber header_blk;
-	uint64	   *vers_base;		/* ngranules + 1: the rows of the granules before each in SEC_VERS */
-	uint32	   *tstride_off;	/* the strides before each granule; NULL until the section is read */
+	uint64	   *vers_base;
+	uint32	   *tstride_off;
 	uint32		tstride_ng;
-	uint64		tstride_data;	/* where the strides start in the section */
+	uint64		tstride_data;
 } PartAux;
-
-static PartAux *part_aux_tab[PART_AUX_SLOTS];
-static SiftRing part_aux_ring;
-
-static void
-part_aux_reset(void *arg)
-{
-	for (int i = 0; i < PART_AUX_SLOTS; i++)
-		if (part_aux_tab[i] == arg)
-			part_aux_tab[i] = NULL;
-}
-
-static void
-part_aux_drop_data(PartAux *a)
-{
-	if (a->vers_base != NULL)
-		pfree(a->vers_base);
-	if (a->tstride_off != NULL)
-		pfree(a->tstride_off);
-	a->vers_base = NULL;
-	a->tstride_off = NULL;
-}
 
 static PartAux *
 part_aux(const SiftPart *part)
 {
-	MemoryContext cx = GetMemoryChunkContext((void *) part);
-	PartAux    *a;
-	uint32		slot;
+	SiftPart   *p = (SiftPart *) part;
 
-	for (int i = 0; i < PART_AUX_SLOTS; i++)
-		if (part_aux_tab[i] != NULL && part_aux_tab[i]->part == part && part_aux_tab[i]->part_gen == part->hdr.part_gen && part_aux_tab[i]->header_blk == part->header_blk)
-			return part_aux_tab[i];
-	slot = SIFT_RING_SLOT(part_aux_ring, PART_AUX_SLOTS);
-	a = part_aux_tab[slot];
-	if (a != NULL && a->cx == cx)
-		part_aux_drop_data(a);
-	else
+	if (p->aux == NULL)
 	{
-		a = MemoryContextAllocZero(cx, sizeof(PartAux));
-		a->cb = (MemoryContextCallback) {.func = part_aux_reset,.arg = a};
-		a->cx = cx;
-		MemoryContextRegisterResetCallback(cx, &a->cb);
-		part_aux_tab[slot] = a;
+		MemoryContext cx = GetMemoryChunkContext(p);
+
+		p->aux = MemoryContextAllocZero(cx, sizeof(PartAux));
+		p->aux->cx = cx;
 	}
-	a->part = part;
-	a->part_gen = part->hdr.part_gen;
-	a->header_blk = part->header_blk;
-	return a;
+	return p->aux;
 }
 
 /* The rows of the granules before granule g that have bytes in SEC_VERS, for every g of the part: one pass over the directory for all of them */
@@ -579,30 +532,27 @@ sift_part_visit_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *
 	pfree(recs);
 }
 
-/* The offsets of the strides of each granule of the part: the whole section is read (and its checksum compared) once, for all its granules */
 static const PartAux *
-tstride_aux(Relation rel, const SiftPart *part)
+tstride_aux(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
 {
 	PartAux    *a = part_aux(part);
-	uint64      len;
-	char       *sec;
-	const SiftTStrideHeader *h;
+	SiftTStrideHeader h;
+	Size		off_len;
 
 	if (a->tstride_off != NULL)
 		return a;
-	sec = sift_part_read_section(rel, part, SEC_GRANULE_TSTRIDE, &len);
-	h = (const SiftTStrideHeader *) sec;
-	if (len < sizeof(*h) || len != MAXALIGN(sizeof(*h) + (h->ngranules + 1) * sizeof(uint32)) + (uint64) h->total_strides * sizeof(SiftTimeStride))
+	sift_part_read_section_bytes(rel, part, sec, 0, sizeof(h), &h);
+	off_len = ((Size) h.ngranules + 1) * sizeof(uint32);
+	a->tstride_data = MAXALIGN(sizeof(h) + off_len);
+	if (h.ngranules != part->hdr.ngranules || sec->len != a->tstride_data + (uint64) h.total_strides * sizeof(SiftTimeStride))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The time stride index of the part does not hold its granules.");
 	/* check-memory: allow one entry for each granule of one part */
-	a->tstride_off = MemoryContextAlloc(a->cx, ((Size) h->ngranules + 1) * sizeof(uint32));
-	memcpy(a->tstride_off, sec + sizeof(*h), ((Size) h->ngranules + 1) * sizeof(uint32));
-	a->tstride_ng = h->ngranules;
-	a->tstride_data = MAXALIGN(sizeof(*h) + (h->ngranules + 1) * sizeof(uint32));
-	for (uint32 i = 0; i < h->ngranules; i++)
-		if (a->tstride_off[i + 1] < a->tstride_off[i] || a->tstride_off[i + 1] > h->total_strides)
+	a->tstride_off = MemoryContextAlloc(a->cx, off_len);
+	sift_part_read_section_bytes(rel, part, sec, sizeof(h), off_len, a->tstride_off);
+	a->tstride_ng = h.ngranules;
+	for (uint32 i = 0; i < h.ngranules; i++)
+		if (a->tstride_off[i + 1] < a->tstride_off[i] || a->tstride_off[i + 1] > h.total_strides)
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The time stride index of the part does not hold granule %u.", i);
-	pfree(sec);
 	return a;
 }
 
@@ -615,7 +565,7 @@ sift_part_read_tstride(Relation rel, const SiftPart *part, uint32 g, int *n)
 
 	if (sec == NULL)
 		return NULL;
-	a = tstride_aux(rel, part);
+	a = tstride_aux(rel, part, sec);
 	if (g >= a->tstride_ng)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The time stride index of the part does not hold granule %u.", g);
 	*n = a->tstride_off[g + 1] - a->tstride_off[g];

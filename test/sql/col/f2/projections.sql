@@ -180,6 +180,20 @@ DROP TABLE k;
 SELECT p_same_order('SELECT id FROM s WHERE qty >= 900 ORDER BY qty, id LIMIT 10', 'SELECT id FROM s WHERE qty >= 900 ORDER BY qty + 0, id LIMIT 10');
 SELECT p_same_order('SELECT id FROM s WHERE qty = 17 ORDER BY qty, id LIMIT 10', 'SELECT id FROM s WHERE qty = 17 ORDER BY qty + 0, id LIMIT 10');
 SELECT p_same_order('SELECT id FROM s WHERE qty IN (3, 500, 996) ORDER BY qty, id LIMIT 12', 'SELECT id FROM s WHERE qty IN (3, 500, 996) ORDER BY qty + 0, id LIMIT 12');
+-- The suffix order merges a stream for each distinct value of a large IN list.
+SELECT p_uses(q, 'by_qty') AS projected, p_same_order(q, replace(q, 'ORDER BY id', 'ORDER BY id + 0')) AS parity
+FROM (SELECT format('SELECT id, qty FROM s WHERE qty = ANY (%L::int[]) ORDER BY id LIMIT 80 OFFSET 7',
+	ARRAY[4, 4, 5, 5, 700] || ARRAY(SELECT i FROM generate_series(40, 119) i)) AS q) s;
+
+CREATE TABLE vm (id int, g int, v bigint, pad text) WITH (fillfactor = 60);
+INSERT INTO vm SELECT i, i % 8, i % 97, repeat('a', 1000) FROM generate_series(1, 12000) i;
+CREATE INDEX vm_i ON vm USING sift_col (id, g, v) WITH (key_order = 'id');
+SELECT sift.create_projection('vm_i', 'by_g', 'GROUP BY g MEASURES count(*), sum(v)');
+VACUUM (FREEZE, ANALYZE) vm;
+UPDATE vm SET pad = repeat('b', 1000) WHERE id % 99 = 0;
+SELECT p_uses('SELECT g, count(*), sum(v) FROM vm GROUP BY g', 'by_g') AS projected,
+	p_same('SELECT g, count(*), sum(v) FROM vm GROUP BY g') AS parity;
+DROP TABLE vm;
 -- Rows the projection has not seen (the slab, a delete, an update) and a NaN and a NULL among the numerics
 INSERT INTO s VALUES (30001, 3, 'NaN', 'nan'), (30002, 3, NULL, 'null'), (30003, 3, 100.50, 'edge');
 DELETE FROM s WHERE id <= 40;

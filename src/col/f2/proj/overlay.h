@@ -11,6 +11,7 @@
 #include "col/f2/del/delvec.h"
 #include "col/f2/proj/proj.h"
 #include "col/f2/del/pend.h"
+#include "col/f2/vacuum/vm.h"
 
 /* What the host knows of a part's visibility before it asks the rules: the inserters, the deletion vector, and for a sift_col the heap blocks of the part that are not all-visible */
 typedef struct SiftProjVisIn
@@ -21,7 +22,7 @@ typedef struct SiftProjVisIn
 	bool		heap_host;			/* a sift_col: the heap decides the rows the part cannot */
 	bool		sort_kind;
 	bool		has_envelope;		/* the part has an address range (tid_max != 0) */
-	int			ndirty_blocks;		/* heap_host and AGG: the blocks of the range that are not all-visible, -1 when the range is too wide to inspect */
+	bool		dirty_vm;		/* heap_host and AGG: the address range includes a heap block that is not all-visible */
 } SiftProjVisIn;
 
 extern SiftProjHostVis sift_proj_vis_class(const SiftProjVisIn *in);
@@ -29,19 +30,8 @@ extern SiftProjHostVis sift_proj_vis_class(const SiftProjVisIn *in);
 /* A pending delete of the partition may name a row of the part: its address range meets the part's (no page of either is read) */
 extern bool sift_proj_part_meets_pend(const SiftPartDesc *base, const SiftPendDelIndex *px);
 
-/* The heap blocks of a part that are not all-visible, ascending, and the bloom bits of them as SEC_TID_INDEX has them */
-typedef struct SiftProjDirty
-{
-	const BlockNumber *blk;
-	int			n;
-	uint64		bloom;
-} SiftProjDirty;
-
-extern bool sift_proj_dirty_has(const SiftProjDirty *d, BlockNumber blk);
-extern uint64 sift_proj_dirty_bloom(const BlockNumber *blk, int n);
-
 /* Whether a granule can hold a row that has died since the link: by the deletion vector, a pending delete, or a heap block that is not all-visible, each told in a comparison of memory */
-extern bool sift_proj_overlay_granule_hit(bool dv_has_granule, const SiftPendDelIndex *pend, const SiftProjDirty *dirty, const SiftTidIndexEntry *tix);
+extern bool sift_proj_overlay_granule_hit(bool dv_has_granule, const SiftPendDelIndex *pend, const SiftVmDirtySet *dirty, const SiftTidIndexEntry *tix);
 
 typedef bool (*SiftProjHeapVisibleFn) (void *arg, uint64 tid);
 
@@ -53,7 +43,7 @@ typedef struct SiftProjOverlayIn
 	const uint64 *dv_dead;			/* the rows the deletion vector now has dead for the snapshot (bit r); NULL: none */
 	const uint64 *baseline_dead;	/* the rows the vector the part was written from had dead: already out of the cells; NULL: none */
 	const SiftPendDelIndex *pend;	/* the pending deletes and the deletes of this transaction the snapshot sees */
-	SiftProjDirty dirty;
+	const SiftVmDirtySet *dirty;
 	SiftProjHeapVisibleFn visible;	/* the heap row at the address is visible to the snapshot (a HOT chain followed) */
 	void	   *arg;
 } SiftProjOverlayIn;

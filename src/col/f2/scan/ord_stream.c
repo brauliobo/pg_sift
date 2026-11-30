@@ -102,6 +102,8 @@ part_cursors(SiftOrdStream *os, int idx)
 	MemoryContextReset(os->pcx);
 	os->ncur = os->nheap = 0;
 	os->last = -1;
+	if (!sift_f2_entry_overlaps(e, &s->keys))
+		return;
 	old = MemoryContextSwitchTo(os->pcx);
 	cb = MemoryContextAlloc(os->pcx, sizeof(*cb));
 	*cb = (MemoryContextCallback) {ord_release, os};
@@ -123,12 +125,12 @@ part_cursors(SiftOrdStream *os, int idx)
 		c->pin = sift_f2_scan_pin(os->rel, d, (uint32) e->part_id);
 		s->part = d;
 		c->ngran = 0;
-		c->cached = os->rc != NULL && sift_rescan_part_ok(os->rel, e, c->pin);
-		if (c->cached || part_open(os->rel, s, os->schema, e, c->pin, os->snap, &c->pcx))
+		c->nspans = sift_f2_granule_spans(os->rel, c->pin->part, os->f, &s->keys, &s->keyplan, &c->spans, os->pcx);
+		c->cached = c->nspans > 0 && os->rc != NULL && sift_rescan_part_ok(os->rel, e, c->pin);
+		if (c->nspans > 0 && (c->cached || part_open(os->rel, s, os->schema, e, c->pin, os->snap, &c->pcx)))
 		{
 			c->cands = s->cands;
 			s->cands = NULL;
-			c->nspans = sift_f2_granule_spans(os->rel, c->pin->part, os->f, &s->keys, &s->keyplan, &c->spans, os->pcx);
 			if (c->nspans > SIFT_F2_MAX_RANGES)
 				c->span_ends = MemoryContextAlloc(os->pcx, c->nspans * sizeof(uint32));
 			for (int i = 0; i < c->nspans; i++)

@@ -153,7 +153,7 @@ static void
 key_set_init(F2Src *s)
 {
 	const SiftF2Rel *f = s->c->f;
-	SiftColPred preds[2 * SIFT_AGG_MAX_BOUNDS];
+	SiftColPred preds[2 * SIFT_AGG_MAX_BOUNDS + SIFT_AGG_MAX_INSETS];
 	SiftColValue vals[2 * SIFT_AGG_MAX_BOUNDS] = {0};
 	int			n = 0;
 
@@ -161,8 +161,6 @@ key_set_init(F2Src *s)
 	{
 		const SiftAggBound *bd = &s->quals.bound[b];
 
-		if (s->bound_leaf[b] != f->key_cols[0])
-			continue;
 		if (bd->has_lo)
 		{
 			vals[n].v.i = bd->lo;
@@ -176,15 +174,34 @@ key_set_init(F2Src *s)
 			n++;
 		}
 	}
+	for (int i = 0; f->nkey > 0 && i < s->quals.ninsets; i++)
+	{
+		const SiftAggInSet *in = &s->quals.inset[i];
+		const int	leaf = s->leaf[in->slot];
+
+		for (int k = 0; k < f->nkey; k++)
+			if (leaf == f->key_cols[k])
+			{
+				SiftColValue *values = palloc0(Max(in->n, 1) * sizeof(SiftColValue));
+
+				for (int j = 0; j < in->n; j++)
+					values[j].v.i = in->vals[j];
+				preds[n++] = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_IN,.nvals = in->n,.vals = values};
+				break;
+			}
+	}
 	s->possible = sift_f2_key_set(s->c->index, f, preds, n, &s->keys);
 	sift_f2_key_plan(f, s->c->schema->cols, preds, n, &s->keys, &s->keyplan);
 	s->possible = s->possible && s->keyplan.state != SIFT_KEY_PLAN_EMPTY;
+	for (int i = 0; i < n; i++)
+		if (preds[i].op == SIFT_COLOP_IN)
+			pfree((void *) preds[i].vals);
 }
 
 bool
 sift_f2_agg_eval_entry_meets_keys(const F2Eval *s, const SiftPartitionEntry *e)
 {
-	return s->possible && sift_manifest_overlaps(e->key_lo, e->key_hi, s->keys.hull.has_lo ? s->keys.hull.lo : NULL, s->keys.hull.has_hi ? s->keys.hull.hi : NULL);
+	return s->possible && sift_f2_entry_overlaps(e, &s->keys);
 }
 
 bool

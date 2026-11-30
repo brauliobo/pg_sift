@@ -10,6 +10,7 @@
 
 #include "col/f2/pred/pred.h"
 #include "col/f2/point_dir.h"
+#include "core/cmp.h"
 #include "core/damage.h"
 
 #define POINT_POOL		6		/* columns that are not keys by themselves and are tried together */
@@ -393,9 +394,9 @@ key_preds(const SiftColSchema *schema, const SiftPointCol *col, const SiftColPre
 		pred[i] = col->leaves[i] < (uint32) schema->ncols ? leaf_pred(schema, col->leaves[i], preds, npreds) : NULL;
 		if (pred[i] == NULL)
 			return 0;
-		lookups *= Max(pred[i]->nvals, 1);
-		if (lookups > SIFT_POINT_MAX_VALUES)
+		if (Max(pred[i]->nvals, 1) > SIFT_POINT_MAX_VALUES / lookups)
 			return 0;
+		lookups *= Max(pred[i]->nvals, 1);
 	}
 	return lookups;
 }
@@ -415,10 +416,11 @@ combo_hash(const SiftColSchema *schema, const SiftPointCol *col, const SiftColPr
 	for (int i = 0; i < col->nleaves; i++)
 	{
 		const SiftColValue *v = &pred[i]->vals[digit[i]];
-		const uint64 x = const_hash(&schema->cols[col->leaves[i]], v);
+		uint64		x;
 
 		if (v->isnull)
 			return false;
+		x = const_hash(&schema->cols[col->leaves[i]], v);
 		h = i == 0 ? x : sift_point_hash_combine(h, x);
 	}
 	*hash = h;
@@ -427,12 +429,12 @@ combo_hash(const SiftColSchema *schema, const SiftPointCol *col, const SiftColPr
 
 /* The rows of the bucket of a hash, appended to the candidates */
 static void
-add_bucket(Relation rel, const SiftPart *part, const SiftPointDir *pd, const SiftPointCol *col, uint64 hash, SiftPointCands *pc, uint32 *cap)
+add_bucket(Relation rel, const SiftPart *part, const SiftPointDir *pd, const SiftPointCol *col, uint32 bucket, SiftPointCands *pc, uint32 *cap)
 {
 	uint32		range[2],
 				cnt;
 
-	sift_part_read_section_bytes(rel, part, &pd->sec, col->off_buckets + (uint64) sift_point_bucket(hash, col->log2_buckets) * 4, sizeof(range), range);
+	sift_part_read_section_bytes(rel, part, &pd->sec, col->off_buckets + (uint64) bucket * 4, sizeof(range), range);
 	if (range[0] > range[1] || range[1] > col->nentries)
 		SIFT_DAMAGE_DATA(rel, errmsg("sift: a point directory bucket is past its entries"));
 	cnt = range[1] - range[0];
@@ -469,6 +471,17 @@ cheapest_key(const SiftPointDir *pd, const SiftColSchema *schema, const SiftColP
 	return best;
 }
 
+static int
+point_value_cmp(const void *a, const void *b, void *arg)
+{
+	const SiftColValue *x = a,
+			   *y = b;
+
+	if (*(const bool *) arg)
+		return sift_f2_str_cmp(x->v.s, x->len, y->v.s, y->len);
+	return x->v.i < y->v.i ? -1 : x->v.i > y->v.i;
+}
+
 bool
 sift_point_dir_cands(Relation rel, const SiftPart *part, const SiftPointDir *pd, const SiftColSchema *schema, const SiftColPred *preds, int npreds, MemoryContext cx, SiftPointCands *pc)
 {
@@ -478,18 +491,26 @@ sift_point_dir_cands(Relation rel, const SiftPart *part, const SiftPointDir *pd,
 	int			lookups,
 				digit[SIFT_POINT_MAX_COMP] = {0};
 	uint32		cap = 0;
+	uint32	   *buckets;
+	int			nbuckets = 0;
 
 	col = cheapest_key(pd, schema, preds, npreds, pred, &lookups);
 	if (col == NULL)
 		return false;
 	old = MemoryContextSwitchTo(cx);
 	*pc = (SiftPointCands) {.pred = pred[0],.pred_idx = (int) (pred[0] - preds),.str = schema->cols[col->leaves[0]].store == SIFT_COLS_STR};
+	pc->vals = palloc(Max(pred[0]->nvals, 1) * sizeof(*pc->vals));
+	for (int j = 0; j < pred[0]->nvals; j++)
+		if (!pred[0]->vals[j].isnull)
+			pc->vals[pc->nvals++] = pred[0]->vals[j];
+	qsort_arg(pc->vals, pc->nvals, sizeof(*pc->vals), point_value_cmp, &pc->str);
+	buckets = palloc(lookups * sizeof(*buckets));
 	for (int j = 0; j < lookups; j++)
 	{
 		uint64		hash;
 
 		if (combo_hash(schema, col, pred, digit, &hash))
-			add_bucket(rel, part, pd, col, hash, pc, &cap);
+			buckets[nbuckets++] = sift_point_bucket(hash, col->log2_buckets);
 		for (int i = col->nleaves - 1; i >= 0; i--)
 		{
 			if (++digit[i] < Max(pred[i]->nvals, 1))
@@ -497,6 +518,11 @@ sift_point_dir_cands(Relation rel, const SiftPart *part, const SiftPointDir *pd,
 			digit[i] = 0;
 		}
 	}
+	qsort(buckets, nbuckets, sizeof(*buckets), uint32_cmp);
+	for (int j = 0; j < nbuckets; j++)
+		if (j == 0 || buckets[j] != buckets[j - 1])
+			add_bucket(rel, part, pd, col, buckets[j], pc, &cap);
+	pfree(buckets);
 	MemoryContextSwitchTo(old);
 	qsort(pc->ref, pc->n, sizeof(uint32), uint32_cmp);
 	{
@@ -553,21 +579,16 @@ sift_point_cands_next(const SiftPointCands *pc, uint32 g)
 }
 
 static bool
-str_hit(const SiftColPred *p, const SiftStrCell *cell)
+point_value_has(const SiftPointCands *pc, const SiftColValue *value)
 {
-	for (int m = 0; m < p->nvals && !cell->isnull; m++)
-		if (!p->vals[m].isnull && p->vals[m].len == cell->len && memcmp(p->vals[m].v.s, cell->p, cell->len) == 0)
-			return true;
-	return false;
-}
+	int			lo = 0,
+				hi = pc->nvals;
+	bool		str = pc->str;
 
-static bool
-int_hit(const SiftColPred *p, int64 v, bool isnull)
-{
-	for (int m = 0; m < p->nvals && !isnull; m++)
-		if (!p->vals[m].isnull && p->vals[m].v.i == v)
-			return true;
-	return false;
+	if (value->isnull)
+		return false;
+	SIFT_BISECT(int, m, lo, hi, point_value_cmp(&pc->vals[m], value, &str) < 0);
+	return lo < pc->nvals && point_value_cmp(&pc->vals[lo], value, &str) == 0;
 }
 
 int
@@ -583,8 +604,13 @@ sift_point_cands_verify(const SiftPointCands *pc, const SiftGranuleView *v, uint
 	else
 		sift_granule_point_ints(v, pc->pred->col, rows, n, vals, isnull);
 	for (int j = 0; j < n; j++)
-		if (pc->str ? str_hit(pc->pred, &cells[j]) : int_hit(pc->pred, vals[j], isnull[j]))
+		{
+		SiftColValue value = pc->str ? (SiftColValue) {.v.s = cells[j].p,.len = cells[j].len,.isnull = cells[j].isnull} :
+			(SiftColValue) {.v.i = vals[j],.isnull = isnull[j]};
+
+		if (point_value_has(pc, &value))
 			rows[kept++] = rows[j];
+	}
 	return kept;
 }
 

@@ -81,11 +81,13 @@ BEGIN
 		q := 'SELECT count(*), sum(metric) FROM events WHERE cat = 2';
 		full_blocks := pg_temp.measure(q, q, direction || ' full', 'Sift Aggregate', NULL);
 		FOR data IN SELECT * FROM predicates ORDER BY n LOOP
-			FOREACH date_filter IN ARRAY ARRAY['', ' AND event_date >= DATE ''2025-01-03'' AND event_date < DATE ''2025-01-04'''] LOOP
+			FOREACH date_filter IN ARRAY ARRAY['', ' AND event_date >= DATE ''2025-01-03'' AND event_date < DATE ''2025-01-04''',
+				format(' AND event_date = ANY (%L::date[])',
+					ARRAY[date '2025-01-03'] || ARRAY(SELECT date '2026-01-01' + i FROM generate_series(1, 24) i))] LOOP
 				q := format('SELECT count(*), sum(metric) FROM events WHERE entity_id %s%s',
 					CASE WHEN data.n = 75 THEN 'IN (' || (SELECT string_agg(quote_nullable(v), ',') FROM unnest(data.vals) v) || ')'
 					     ELSE format('= ANY (%L::bigint[])', data.vals) END, date_filter);
-				PERFORM pg_temp.measure(q, q, concat_ws(' ', direction, data.n, CASE WHEN date_filter <> '' THEN 'date' END),
+				PERFORM pg_temp.measure(q, q, concat_ws(' ', direction, data.n, CASE WHEN date_filter LIKE '%ANY%' THEN 'date list' WHEN date_filter <> '' THEN 'date' END),
 					'Sift Aggregate', full_blocks);
 			END LOOP;
 		END LOOP;

@@ -30,8 +30,6 @@ extern void sift_agg_vis_init(AggVisMap *m, MemoryContext cx);
 extern bool sift_agg_vis_range_all_visible(AggVisMap *m, Relation heap, uint64 tid_min, uint64 tid_max);
 /* Whether every heap block of the addresses of the part is all-visible: then no row of it needs the heap */
 extern bool sift_agg_vis_part_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d);
-/* The blocks of the addresses of the part that are not all-visible, at most max of them: how many, or -1 when the part has no address range or has more */
-extern int	sift_agg_vis_dirty_blocks(AggVisMap *m, Relation heap, const SiftPartDesc *d, BlockNumber *out, int max);
 extern void sift_agg_vis_free(AggVisMap *m);
 /* Asks the index whether it was told of every delete the snapshot of the vet sees (SiftColFormatOps.deletes_heard) */
 extern void sift_agg_vis_ask_index(SiftAggVet *v, Relation index);

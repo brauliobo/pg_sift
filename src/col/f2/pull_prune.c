@@ -49,7 +49,7 @@ sift_f2_pull_prune_entry(const SiftF2PullPrune *pr, const SiftPartitionEntry *e)
 
 	if (pr->npred == 0)
 		return false;
-	if (!pr->possible || !sift_manifest_overlaps(e->key_lo, e->key_hi, pr->keys.hull.has_lo ? pr->keys.hull.lo : NULL, pr->keys.hull.has_hi ? pr->keys.hull.hi : NULL))
+	if (!pr->possible || !sift_f2_entry_overlaps(e, &pr->keys))
 		return true;
 	win = sift_f2_time_window_clean(pr->index, e, &pr->win);
 	return e->l0_slab_blk == InvalidBlockNumber && !sift_f2_entry_meets_time(e, &win);

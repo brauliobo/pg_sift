@@ -75,7 +75,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  pivot_filters         | SIFT_PIVOT_MAX_FILTERS          |                  64 | t         | f
  point_cols            | SIFT_POINT_MAX_COLS             |                   8 | t         | f
  point_comp            | SIFT_POINT_MAX_COMP             |                   4 | t         | f
- point_values          | SIFT_POINT_MAX_VALUES           |                  64 | t         | f
+ point_values          | SIFT_POINT_MAX_VALUES           |                4096 | t         | f
  pre_census_units      | -                               |                  16 | t         | t
  preagg_dims           | SIFT_PREAGG_MAX_DIMS            |                   4 | t         | f
  preagg_meas           | SIFT_PREAGG_MAX_MEAS            |                   8 | t         | f

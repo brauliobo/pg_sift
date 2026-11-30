@@ -63,18 +63,6 @@ sift_agg_vis_part_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d
 	return sift_agg_vis_range_all_visible(m, heap, d->tid_min, d->tid_max);
 }
 
-int
-sift_agg_vis_dirty_blocks(AggVisMap *m, Relation heap, const SiftPartDesc *d, BlockNumber *out, int max)
-{
-	const BlockNumber lo = (BlockNumber) (d->tid_min >> 16),
-				hi = (BlockNumber) (d->tid_max >> 16);
-
-	if (d->tid_max == 0)
-		return -1;
-	vis_build(m, heap);
-	return sift_vm_dirty_collect(&m->dirty, lo, hi, out, max);
-}
-
 void
 sift_agg_vis_free(AggVisMap *m)
 {
@@ -162,41 +150,35 @@ typedef struct StatEnt
 #define STAT_SLOTS	1024		/* direct mapped: a part and a column have one slot, the one they replace is a part read again */
 
 static StatEnt *stat_slots;
+static MemoryContext stat_cx;
+static uint64 stat_tick;
 
 static uint64
 stat_oldest(void)
 {
-	uint64		oldest = UINT64_MAX;
-
-	for (int i = 0; stat_slots != NULL && i < STAT_SLOTS; i++)
-		if (stat_slots[i].used != 0 && stat_slots[i].used < oldest)
-			oldest = stat_slots[i].used;
-	return oldest;
+	return stat_slots != NULL ? stat_tick : UINT64_MAX;
 }
 
 static bool
 stat_evict_one(void)
 {
-	int			at = -1;
-
-	for (int i = 0; stat_slots != NULL && i < STAT_SLOTS; i++)
-		if (stat_slots[i].used != 0 && (at < 0 || stat_slots[i].used < stat_slots[at].used))
-			at = i;
-	if (at >= 0)
-		stat_slots[at].used = 0;
-	return at >= 0;
+	if (stat_slots == NULL)
+		return false;
+	MemoryContextDelete(stat_cx);
+	stat_slots = NULL;
+	return true;
 }
 
 static void
 stat_evict_all(void)
 {
-	for (int i = 0; stat_slots != NULL && i < STAT_SLOTS; i++)
-		stat_slots[i].used = 0;
+	(void) stat_evict_one();
 }
 
 static StatEnt *
 stat_slot(const RelFileLocator *rel, uint64 part_gen, int leaf)
 {
+	static bool registered;
 	static const SiftCacheKind kind = {"part column totals", stat_oldest, stat_evict_one, stat_evict_all};
 	const uint64 h = (part_gen * UINT64CONST(0x9E3779B97F4A7C15) ^ (uint64) leaf * UINT64CONST(0xC2B2AE3D27D4EB4F) ^ rel->relNumber) * UINT64CONST(0x9E3779B97F4A7C15);
 
@@ -204,9 +186,15 @@ stat_slot(const RelFileLocator *rel, uint64 part_gen, int leaf)
 	{
 		if (!sift_cache_room(STAT_SLOTS * sizeof(StatEnt)))
 			return NULL;
-		stat_slots = MemoryContextAllocAligned(sift_cache_create_context("sift cache part column totals"), STAT_SLOTS * sizeof(StatEnt), 32, MCXT_ALLOC_ZERO);
-		sift_cache_register(&kind);
+		stat_cx = sift_cache_create_context("sift cache part column totals");
+		stat_slots = MemoryContextAllocAligned(stat_cx, STAT_SLOTS * sizeof(StatEnt), 32, MCXT_ALLOC_ZERO);
+		if (!registered)
+		{
+			sift_cache_register(&kind);
+			registered = true;
+		}
 	}
+	stat_tick = sift_cache_tick();
 	return &stat_slots[h >> 54];
 }
 

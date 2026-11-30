@@ -16,7 +16,7 @@ sift_cost_class_ns(SiftCostClass c)
 }
 
 double
-sift_afilt_rank(const SiftAdaptiveFilter *af, const uint16 *order, int pos)
+sift_afilt_rank(const SiftAdaptiveFilter *af, const int *order, int pos)
 {
 	const SiftConjunctState *s = &af->st[order[pos]];
 	double		w = af->io_cold ? SIFT_AFILT_W_IO_COLD : SIFT_AFILT_W_IO_WARM,
@@ -32,9 +32,9 @@ sift_afilt_rank(const SiftAdaptiveFilter *af, const uint16 *order, int pos)
 }
 
 static void
-swap_pos(uint16 *order, int a, int b)
+swap_pos(int *order, int a, int b)
 {
-	uint16		t = order[a];
+	int		t = order[a];
 
 	order[a] = order[b];
 	order[b] = t;
@@ -69,9 +69,9 @@ cluster_columns(SiftAdaptiveFilter *af)
 			for (int q = pos + 2; q < b; q++)
 				if (af->st[af->order[q]].col == af->st[af->order[pos]].col)
 				{
-					uint16		moved = af->order[q];
+					int		moved = af->order[q];
 
-					memmove(&af->order[pos + 2], &af->order[pos + 1], (q - pos - 1) * sizeof(uint16));
+					memmove(&af->order[pos + 2], &af->order[pos + 1], (q - pos - 1) * sizeof(int));
 					af->order[pos + 1] = moved;
 					af->n_reorders++;
 					break;
@@ -103,7 +103,21 @@ set_groups(SiftAdaptiveFilter *af)
 void
 sift_afilt_init(SiftAdaptiveFilter *af, const SiftConjunctInit *init, int n, bool io_cold)
 {
-	*af = (SiftAdaptiveFilter) {.n = Min(n, SIFT_AFILT_MAX),.io_cold = io_cold,.explore_slot = -1,.window = 0xFFFF};
+	int		   *order = palloc(Max(n, 1) * 4 * sizeof(int));
+
+	*af = (SiftAdaptiveFilter) {.n = n,.order = order,.cur = order + n,.seg_start = order + 2 * n,.seg_end = order + 3 * n,
+		.st = palloc(Max(n, 1) * sizeof(SiftConjunctState))};
+	sift_afilt_reset(af, init, io_cold);
+}
+
+void
+sift_afilt_reset(SiftAdaptiveFilter *af, const SiftConjunctInit *init, bool io_cold)
+{
+	af->io_cold = io_cold;
+	af->explore_slot = -1;
+	af->explore_cursor = 0;
+	af->granules_seen = 0;
+	af->window = 0xFFFF;
 	for (int i = 0; i < af->n; i++)
 	{
 		af->st[i] = (SiftConjunctState) {.col = init[i].col,.barrier_group = init[i].barrier_group,.pass = Max(0.001, Min(0.99, init[i].pass_prior)),
@@ -114,10 +128,10 @@ sift_afilt_init(SiftAdaptiveFilter *af, const SiftConjunctInit *init, int n, boo
 	sort_groups(af, 1.0);
 	cluster_columns(af);
 	af->n_reorders = 0;
-	memcpy(af->cur, af->order, sizeof(af->order));
+	memcpy(af->cur, af->order, af->n * sizeof(*af->order));
 }
 
-const uint16 *
+const int *
 sift_afilt_order(const SiftAdaptiveFilter *af)
 {
 	return af->cur;
@@ -198,16 +212,16 @@ sift_afilt_granule_done(SiftAdaptiveFilter *af, bool survived)
 		sort_groups(af, SIFT_AFILT_HYSTERESIS);
 		cluster_columns(af);
 	}
-	memcpy(af->cur, af->order, sizeof(af->order));
+	memcpy(af->cur, af->order, af->n * sizeof(*af->order));
 	af->explore_slot = -1;
 	if (af->n > 1 && af->granules_seen % SIFT_AFILT_EXPLORE == 0)
 		pos = pick_explore(af);
 	if (pos >= 0)
 	{
 		int			front = af->seg_start[pos];
-		uint16		moved = af->order[pos];
+		int		moved = af->order[pos];
 
-		memmove(&af->cur[front + 1], &af->order[front], (pos - front) * sizeof(uint16));
+		memmove(&af->cur[front + 1], &af->order[front], (pos - front) * sizeof(int));
 		af->cur[front] = moved;
 		af->explore_slot = moved;
 	}

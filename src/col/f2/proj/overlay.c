@@ -34,9 +34,9 @@ sift_proj_vis_class(const SiftProjVisIn *in)
 		return SPV_SORT_INS_SETTLED;
 	if (in->heap_host)
 	{
-		if (!in->has_envelope || in->ndirty_blocks < 0 || in->ndirty_blocks > SIFT_PROJ_MAX_DIRTY_VM_BLKS)
+		if (!in->has_envelope)
 			return SPV_UNSETTLED;
-		if (in->ndirty_blocks > 0)
+		if (in->dirty_vm)
 			return SPV_LIVE_DV;
 	}
 	if (!in->has_dv)
@@ -128,40 +128,11 @@ sift_proj_part_meets_pend(const SiftPartDesc *base, const SiftPendDelIndex *px)
 	return px != NULL && !sift_part_tid_excludes(base, px->tid_min, px->tid_max);
 }
 
-uint64
-sift_proj_dirty_bloom(const BlockNumber *blk, int n)
-{
-	uint64		bloom = 0;
-
-	for (int i = 0; i < n; i++)
-		bloom |= sift_tid_block_bit((uint64) blk[i] << 16);
-	return bloom;
-}
-
 bool
-sift_proj_dirty_has(const SiftProjDirty *d, BlockNumber blk)
+sift_proj_overlay_granule_hit(bool dv_has_granule, const SiftPendDelIndex *pend, const SiftVmDirtySet *dirty, const SiftTidIndexEntry *tix)
 {
-	int			lo = 0,
-				hi = d->n - 1;
-
-	while (lo <= hi)
-	{
-		int			mid = lo + (hi - lo) / 2;
-
-		if (d->blk[mid] == blk)
-			return true;
-		if (d->blk[mid] < blk)
-			lo = mid + 1;
-		else
-			hi = mid - 1;
-	}
-	return false;
-}
-
-bool
-sift_proj_overlay_granule_hit(bool dv_has_granule, const SiftPendDelIndex *pend, const SiftProjDirty *dirty, const SiftTidIndexEntry *tix)
-{
-	return dv_has_granule || (pend != NULL && sift_pdel_idx_may_hit_granule(pend, tix)) || (dirty->n > 0 && (tix->blk_bloom & dirty->bloom) != 0);
+	return dv_has_granule || (pend != NULL && sift_pdel_idx_may_hit_granule(pend, tix)) ||
+		(dirty != NULL && sift_vm_dirty_overlaps_bloom(dirty, (BlockNumber) (tix->tid_min >> 16), (BlockNumber) (tix->tid_max >> 16), tix->blk_bloom));
 }
 
 static bool
@@ -182,7 +153,13 @@ row_dead(const SiftProjOverlayIn *in, uint32 r)
 	tid = in->tids[r];
 	if (in->pend != NULL && sift_pdel_idx_has(in->pend, tid))
 		return true;
-	return in->dirty.n > 0 && sift_proj_dirty_has(&in->dirty, (BlockNumber) (tid >> 16)) && !in->visible(in->arg, tid);
+	if (in->dirty != NULL)
+	{
+		BlockNumber blk = (BlockNumber) (tid >> 16);
+
+		return sift_vm_dirty_overlaps(in->dirty, blk, blk) && !in->visible(in->arg, tid);
+	}
+	return false;
 }
 
 int

@@ -95,6 +95,20 @@ SELECT sum(v), avg(v) FROM a;
  5000 | 1.00000000000000000000
 (1 row)
 
+SELECT count(*) AS totals_cached FROM pg_backend_memory_contexts WHERE name = 'sift cache part column totals';
+ totals_cached 
+---------------
+             1
+(1 row)
+
+SET LOCAL sift.backend_cache_kb = 0;
+SELECT count(*) AS totals_freed FROM pg_backend_memory_contexts WHERE name = 'sift cache part column totals';
+ totals_freed 
+--------------
+            0
+(1 row)
+
+RESET sift.backend_cache_kb;
 TRUNCATE a;
 COPY a FROM PROGRAM 'seq 1 5000 | sed "s/$/\t2/"' FREEZE;
 SELECT sift.col_maintain('a_i');

@@ -195,39 +195,40 @@ prior_of(const SiftColDef *d, const SiftColPred *p, double *pass, double *cost)
 void
 compile_preds(F2Scan *s, const SiftColSchema *schema)
 {
-	SiftConjunctInit init[SIFT_AFILT_MAX];
+	SiftConjunctInit *init;
+	MemoryContext old = MemoryContextSwitchTo(s->cx);
 
-	s->cf = MemoryContextAlloc(s->cx, Max(s->npreds, 1) * sizeof(SiftCfiltPred));
+	s->cf = MemoryContextAllocZero(s->cx, Max(s->npreds, 1) * sizeof(SiftCfiltPred));
 	s->cf_ok = MemoryContextAllocZero(s->cx, Max(s->npreds, 1));
 	s->psets = sift_f2_pred_sets_new(s->cx, s->npreds);
+	init = palloc(Max(s->npreds, 1) * sizeof(*init));
 	for (int k = 0; k < s->npreds; k++)
 	{
 		const SiftColDef *d = &schema->cols[s->preds[k].col];
 
 		s->cf_ok[k] = sift_cfilt_compile(&s->cf[k], d, &s->preds[k]);
-		if (k < SIFT_AFILT_MAX)
-		{
-			init[k] = (SiftConjunctInit) {.col = s->preds[k].col};
-			prior_of(d, &s->preds[k], &init[k].pass_prior, &init[k].cpu_ns_row);
-		}
+		init[k] = (SiftConjunctInit) {.col = s->preds[k].col};
+		prior_of(d, &s->preds[k], &init[k].pass_prior, &init[k].cpu_ns_row);
 	}
-	sift_lf_init(&s->lf, &sift_f2_granule_filter_ops, NULL, init, Min(s->npreds, SIFT_AFILT_MAX), false);
+	sift_lf_init(&s->lf, &sift_f2_granule_filter_ops, NULL, init, s->npreds, false);
+	pfree(init);
 	s->compiled = true;
+	MemoryContextSwitchTo(old);
 }
 
 bool
 sift_f2_part_cfilt(Relation rel, const SiftPart *part, const SiftColSchema *schema, const SiftVariantExcSummary *exc, int nexc, const SiftColPred *preds, int npreds, const bool *cf_ok,
 				   SiftCfiltPred *cf)
 {
-	bool		meets = true;
 	bool	   *col_has_exc = palloc0(schema->ncols);
+	bool		meets = true;
 
 	for (int i = 0; i < nexc; i++)
 		col_has_exc[exc[i].col] = true;
 	for (int k = 0; k < npreds; k++)
 	{
 		const SiftColPred *p = &preds[k];
-		const bool str = SIFT_COLOP_IS_EXT(p->op) || (cf_ok[k] && cf[k].str);
+		const bool str = (SIFT_COLOP_IS_EXT(p->op) || (cf_ok[k] && cf[k].str)) && !sift_f2_undecided(&schema->cols[p->col], p);
 		const SiftPartDict *dict = str ? sift_part_dict_load(rel, part, p->col, SIFT_DICT_KIND_STR) : NULL;
 
 		if (dict != NULL)
@@ -256,9 +257,11 @@ part_preds(Relation rel, const F2Scan *s, const SiftColSchema *schema, const Sif
 	pp->cf = palloc(Max(s->npreds, 1) * sizeof(SiftCfiltPred));
 	if (s->npreds > 0)
 		memcpy(pp->cf, s->cf, s->npreds * sizeof(SiftCfiltPred));
+	if (!sift_f2_part_cfilt(rel, part, schema, exc, nexc, s->preds, s->npreds, s->cf_ok, pp->cf))
+		return false;
 	for (int k = 0; k < s->npreds; k++)
-		pp->sq[k] = sift_skip_query(pp->skip, &schema->cols[s->preds[k].col], &s->preds[k], schema->cols[s->preds[k].col].store == SIFT_COLS_STR ? sift_part_dict_load(rel, part, s->preds[k].col, SIFT_DICT_KIND_STR) : NULL, &s->psets[k]);
-	return sift_f2_part_cfilt(rel, part, schema, exc, nexc, s->preds, s->npreds, s->cf_ok, pp->cf);
+		pp->sq[k] = sift_skip_query(pp->skip, &schema->cols[s->preds[k].col], &s->preds[k], pp->cf[k].part, &s->psets[k]);
+	return true;
 }
 
 /* What the skipping indexes say of the predicates the zones left, for granule g: false when a predicate rules the granule out */
@@ -642,12 +645,12 @@ eq_pass(Relation rel, SiftF2PartPin *pin, int col)
 static void
 price_filter(Relation rel, const F2Scan *s, SiftF2PartPin *pin, const PartPreds *pp, const SiftColSchema *schema, SiftAdaptiveFilter *af)
 {
-	SiftConjunctInit init[SIFT_AFILT_MAX];
-	const int	n = Min(s->npreds, SIFT_AFILT_MAX);
+	SiftConjunctInit *init;
 
-	if (af->granules_seen > 0 || n == 0)
+	if (af->granules_seen > 0 || s->npreds == 0)
 		return;
-	for (int k = 0; k < n; k++)
+	init = palloc(s->npreds * sizeof(*init));
+	for (int k = 0; k < s->npreds; k++)
 	{
 		const SiftConjunctState *st = &af->st[k];
 		const SiftDictPredCache *dc = pp->cf[k].part;
@@ -661,7 +664,8 @@ price_filter(Relation rel, const F2Scan *s, SiftF2PartPin *pin, const PartPreds 
 		else if (s->preds[k].op == SIFT_COLOP_EQ && schema->cols[s->preds[k].col].store == SIFT_COLS_INT)
 			init[k].pass_prior = Min(st->pass, eq_pass(rel, pin, s->preds[k].col));
 	}
-	sift_afilt_init(af, init, n, af->io_cold);
+	sift_afilt_reset(af, init, af->io_cold);
+	pfree(init);
 }
 
 bool
@@ -678,12 +682,12 @@ part_open(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPartit
 		F2_STAT(part_pruned);
 		return false;
 	}
-	sift_f2_seed_filter(rel, pin->part, &pin->desc, s->preds, Min(s->npreds, SIFT_AFILT_MAX), &s->lf.af);
+	sift_f2_seed_filter(rel, pin->part, &pin->desc, s->preds, s->npreds, &s->lf.af);
 	price_filter(rel, s, pin, &cx->pp, schema, &s->lf.af);
 	if (s->npreds > 0 && s->part_sink != NULL)
 		s->part_sink(s->sink_arg, s->part, false, &s->tids_unneeded);
 	s->tids_unneeded &= !patched;
-	s->cands = pd != NULL && sift_point_dir_cands(rel, pin->part, pd, schema, s->preds, s->npreds, s->cx, &cx->pc) ? &cx->pc : NULL;
+	s->cands = pd != NULL && sift_point_dir_cands(rel, pin->part, pd, schema, s->preds, s->npreds, CurrentMemoryContext, &cx->pc) ? &cx->pc : NULL;
 	return true;
 }
 
@@ -864,6 +868,8 @@ walk_units(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap,
 		CHECK_FOR_INTERRUPTS();
 		if (!sift_manifest_overlaps(e->key_lo, e->key_hi, NULL, hi))
 			break;
+		if (!sift_f2_entry_overlaps(e, &s->keys))
+			continue;
 		sift_f2_maint_note_parts(rel, e, 1, NULL, NULL);
 		if (!in_window && e->l0_slab_blk == InvalidBlockNumber)
 		{

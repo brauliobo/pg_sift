@@ -129,7 +129,7 @@ SIFT_HORIZON_RING_SLOTS	slots of a fixed internal table or shared array: a capac
 SIFT_HT_MAX_LOAD_DEN	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 SIFT_HT_MAX_LOAD_NUM	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 SIFT_HT_MIN_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
-SIFT_KEY_PLAN_MAX_RANGES	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
+SIFT_KEY_PLAN_MAX_RANGES	inline storage for key ranges; longer lists allocate more ranges
 SIFT_KLL_MAX_LEVELS	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_KLL_SEC_MAX_ENTRIES	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_L0_GC_MAX_BATCH	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
@@ -149,7 +149,6 @@ SIFT_PACKED_MAX_SLOTS	slots of a fixed internal table or shared array: a capacit
 SIFT_PACKED_SLOT_MAX_BYTES	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_PF_MAX_GAP_PAGES	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 SIFT_POINT_MAX_PCT	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
-SIFT_PROJ_MAX_DIRTY_VM_BLKS	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 SIFT_RADIX_MQ_WIDE_WORKERS	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 SIFT_REMOTE_MAX_BYTES	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_SCOPE_OVERLAY_MAX_ROWS	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
@@ -195,7 +194,6 @@ SIFT_PAR_TWO_STAGE_MAX_GROUPS	size of the table a participant of the two-stage p
 SIFT_PAR_WIDE_WORKERS	the number of parallel workers from which the radix strategy uses more partitions: a tuning bound, the rows are the same
 AGG_NUMERIC_MAX_DIGITS	size of the digit buffer of a 128-bit numeric (the largest value of the format has 12 base-10000 digits): a representation size, not a limit a user reaches
 CHAIN_SLOTS	slots of the backend cache of the logs of pending deletes and column delta chains of partitions (table/f2/chain_cache.c): past them the least recently used log is dropped and read again from the pages of the chain; the rows the statement reads are the same
-PART_AUX_SLOTS	records of the parts a scan reads (the first row of each granule in SEC_VERS, the offsets of SEC_GRANULE_TSTRIDE) that a backend keeps (col/granule/part/read.c): the slots are taken in turn and the record that loses its slot is worked out again when asked for; the rows are the same
 PIN_CX_MAX_BLOCK	the largest block (16 kB) of the memory context of one cached part pin (col/f2/gbuf/gbuf.c): a larger request gets a block of its own; the pin holds the same data
 QUAR_CACHE_SLOTS	slots (512, for the 256 entries of QUAR_ENTRIES) of the open-addressing set a backend copies the confirmed quarantine entries into (core/quarantine/quarantine.c): it holds every entry the registry can hold, so nothing is evicted; it is rebuilt when the generation of the registry moves
 SIFT_F2S_EXCL_SLOTS	granules whose excluded rows an open scope keeps (col/f2/scope/int.h), direct-mapped by granule and slot: the entry a new one replaces is worked out again when asked for; the rows are the same
@@ -227,7 +225,6 @@ SIFT_MAX_BM25_FIELDS	the capacity (16) of the field length arrays of a segment (
 SIFT_UNIQ_SHM_SLOTS	the entries of the shared registry of the staged keys of unique sift_col indexes (col/f2/uniq/shm.h): a stripe with no entry free borrows a spare one (SIFT_UNIQ_SHM_SPARE), and with none left sends the stage of the transaction to the partition and the entries go; no count is refused
 SLAB_SLOTS	the hashes of the rows of a slab a probe of a unique key keeps (col/f2/uniq/slab.c): a slab with more distinct hashes than half of it is not filtered and is probed as it is; the rows are the same
 RC_SLOTS	the granules a pin of the rescan cache keeps (col/f2/scan/rescan_cache.c): a full pin evicts the oldest; the rows are the same
-RC_MAX_LEAVES	the integer leaves the rescan cache holds for one scan (col/f2/scan/rescan_cache.c): a table with more columns is not served from the cache and scans as before; the rows are the same
 SIFT_KJ_SLOTS	the record pages a block of the connect journal names (col/f2/journal.h): a layout bound of the page, no count is refused
 LOCK_YIELD_SLOTS	fixed direct-mapped table of recent maintenance contention; collisions leave the per-request lock backoff in place
 SIFT_MAINT_CONNECT_BACKOFF_MAX_US	the pause after a worker could not connect to its database: 60 s at most, a state of the queue that no setting names

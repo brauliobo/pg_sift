@@ -241,7 +241,7 @@ key_val(int kind, const SiftColValue *v)
 {
 	SiftKeyVal	out = {.isnull = v->isnull};
 
-	if (kind == SIFT_KK_FLOAT8)
+	if (kind == SIFT_KK_FLOAT8 || kind == SIFT_KK_FLOAT4)
 		out.f = v->v.f;
 	else if (kind == SIFT_KK_TEXT || kind == SIFT_KK_UUID)
 	{
@@ -282,7 +282,7 @@ key_op(SiftColOp op)
 }
 
 void
-sift_f2_key_plan(const SiftF2Rel *f, const SiftColDef *cols, const SiftColPred *preds, int npreds, const SiftF2KeySet *keys, SiftKeyPlan *plan)
+sift_f2_key_plan(const SiftF2Rel *f, const SiftColDef *cols, const SiftColPred *preds, int npreds, SiftF2KeySet *keys, SiftKeyPlan *plan)
 {
 	SiftKeySpec spec;
 	SiftKeyPred *kp;
@@ -320,6 +320,12 @@ sift_f2_key_plan(const SiftF2Rel *f, const SiftColDef *cols, const SiftColPred *
 		sift_key_plan_build_in(&spec, kp, nkp, keys->in_vals, keys->n_in_vals, plan);
 	else
 		sift_key_plan_build(&spec, kp, nkp, plan);
+	keys->nbound_keys = Min(sift_spec_int_keys(&f->spec), SIFT_BOUND_COMPS);
+	if (keys->nbound_keys > 1 && (plan->prefix_cols > 1 || (plan->prefix_cols == 1 && plan->range_col)))
+	{
+		keys->bound_plan = plan;
+		memcpy(keys->bound_flags, f->spec.sort_flags, keys->nbound_keys);
+	}
 	pfree(kp);
 	pfree(vals);
 }
@@ -482,12 +488,13 @@ void
 sift_f2_seed_filter(Relation rel, const SiftPart *part, const SiftPartDesc *d, const SiftColPred *preds, int npreds, SiftAdaptiveFilter *af)
 {
 	SiftColStats cs;
-	SiftConjunctInit init[SIFT_AFILT_MAX];
-	int			n = Min(npreds, SIFT_AFILT_MAX);
+	SiftConjunctInit *init;
+	int			n = npreds;
 
 	af->io_cold = sift_lf_part_is_cold(d->level, d->ext_flags);
 	if (af->granules_seen > 0 || n == 0 || !sift_part_col_stats(rel, part, &cs))
 		return;
+	init = palloc(n * sizeof(*init));
 	for (int k = 0; k < n; k++)
 	{
 		SiftPartColStat st = sift_col_stats_get(&cs, preds[k].col);
@@ -497,5 +504,6 @@ sift_f2_seed_filter(Relation rel, const SiftPart *part, const SiftPartDesc *d, c
 			.pass_prior = sift_col_stats_pass_prior(&st, part->hdr.nrows, nulls, pred_shape(preds[k].op), preds[k].nvals),
 			.cpu_ns_row = Max(af->st[k].cpu, sift_cost_class_ns(cost_class(st.dominant_enc))),.io_bytes_row = sift_col_stats_bytes_per_row(&st, part->hdr.nrows)};
 	}
-	sift_afilt_init(af, init, n, af->io_cold);
+	sift_afilt_reset(af, init, af->io_cold);
+	pfree(init);
 }

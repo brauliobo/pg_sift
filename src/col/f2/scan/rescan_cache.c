@@ -6,6 +6,8 @@
  */
 #include "postgres.h"
 
+#include "nodes/bitmapset.h"
+
 #include "utils/memutils.h"
 
 #include "col/f2/part/pin_scan.h"
@@ -15,7 +17,6 @@
 #include "core/memtrack.h"
 
 #define RC_SLOTS		64
-#define RC_MAX_LEAVES	64
 #define RC_MIN_RESCANS	2
 
 typedef struct RcBound
@@ -38,7 +39,7 @@ typedef struct RcGranule
 {
 	MemoryContext cx;
 	uint32		g;
-	uint64		leaves;
+	Bitmapset  *leaves;
 	uint64		tick;
 	int			n;
 	uint64		tid_base;
@@ -59,10 +60,10 @@ struct SiftRescanScan
 	ColView    *views;
 	bool	   *none;
 	uint64	   *tid;
-	int64	   *vals[RC_MAX_LEAVES];
-	uint64		leaves;
+	int64	  **vals;
+	Bitmapset  *leaves;
 	int			nleaf;
-	int			leaf[RC_MAX_LEAVES];
+	int		   *leaf;
 	int			key0;
 	int			key_pos;
 	bool		desc;
@@ -76,9 +77,14 @@ struct SiftRescanScan
 static bool
 leaf_add(SiftRescanScan *sc, const SiftColSchema *schema, int leaf)
 {
-	if (leaf < 0 || leaf >= schema->ncols || leaf >= RC_MAX_LEAVES || !sift_f2_integer_leaf(&schema->cols[leaf]))
+	MemoryContext old;
+
+	if (leaf < 0 || leaf >= schema->ncols || !sift_f2_integer_leaf(&schema->cols[leaf]))
 		return false;
-	sc->leaves |= UINT64CONST(1) << leaf;
+	old = MemoryContextSwitchTo(sc->cx);
+
+	sc->leaves = bms_add_member(sc->leaves, leaf);
+	MemoryContextSwitchTo(old);
 	return true;
 }
 
@@ -164,10 +170,13 @@ scan_state(F2Scan *s, const SiftColSchema *schema)
 
 		sc = MemoryContextAllocZero(cx, sizeof(SiftRescanScan));
 		sc->cx = cx;
+		sc->leaf = MemoryContextAlloc(cx, schema->ncols * sizeof(int));
+		sc->vals = MemoryContextAllocZero(cx, schema->ncols * sizeof(int64 *));
 		sc->views = MemoryContextAllocZero(cx, schema->ncols * sizeof(ColView));
 		s->rescan = sc;
 	}
-	sc->leaves = 0;
+	bms_free(sc->leaves);
+	sc->leaves = NULL;
 	sc->nonnull = sc->null_only = false;
 	sc->first = sc->last = (RcBound) {0};
 	return sc;
@@ -178,7 +187,7 @@ sift_rescan_begin(F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema)
 {
 	SiftRescanScan *sc;
 
-	if (!scan_eligible(s) || f->nkey == 0 || schema->ncols > RC_MAX_LEAVES)
+	if (!scan_eligible(s) || f->nkey == 0)
 		return NULL;
 	sc = scan_state(s, schema);
 	sc->key0 = f->key_cols[0];
@@ -193,13 +202,12 @@ sift_rescan_begin(F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema)
 	if (!leaf_add(sc, schema, sc->key0))
 		return NULL;
 	sc->nleaf = 0;
-	for (int leaf = 0; leaf < schema->ncols; leaf++)
-		if ((sc->leaves >> leaf) & 1)
-		{
-			if (leaf == sc->key0)
-				sc->key_pos = sc->nleaf;
-			sc->leaf[sc->nleaf++] = leaf;
-		}
+	for (int leaf = -1; (leaf = bms_next_member(sc->leaves, leaf)) >= 0;)
+	{
+		if (leaf == sc->key0)
+			sc->key_pos = sc->nleaf;
+		sc->leaf[sc->nleaf++] = leaf;
+	}
 	for (int k = 0; k < s->npreds; k++)
 		bound_pred(sc, schema, &s->preds[k]);
 	bound_rows(sc, s);
@@ -310,7 +318,9 @@ fill(Relation rel, const SiftRescanScan *sc, SiftF2PartPin *pin, uint32 g)
 	sift_lazy_granule_load(rel, &lg, chunks, sc->nleaf + 1);
 	gr->cx = cx;
 	gr->g = g;
-	gr->leaves = sc->leaves;
+	MemoryContextSwitchTo(cx);
+	gr->leaves = bms_copy(sc->leaves);
+	MemoryContextSwitchTo(tmp);
 	gr->n = lg.gd.nrows;
 	tv = palloc((Size) gr->n * sizeof(uint64));
 	sift_granule_tids(&v, tv);
@@ -343,7 +353,7 @@ part_store(SiftF2PartPin *pin)
 }
 
 static RcGranule *
-slot_for(SiftRescanPart *rp, uint32 g, uint64 leaves, bool *found)
+slot_for(SiftRescanPart *rp, uint32 g, const Bitmapset *leaves, bool *found)
 {
 	RcGranule  *victim = &rp->slot[0];
 
@@ -351,7 +361,7 @@ slot_for(SiftRescanPart *rp, uint32 g, uint64 leaves, bool *found)
 	{
 		RcGranule  *gr = &rp->slot[i];
 
-		if (gr->cx != NULL && gr->g == g && gr->leaves == leaves)
+		if (gr->cx != NULL && gr->g == g && bms_equal(gr->leaves, leaves))
 		{
 			*found = true;
 			return gr;

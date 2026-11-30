@@ -50,6 +50,33 @@ SELECT q, sift_helpers.f2_same(q, false) FROM unnest(ARRAY[
 	'SELECT id FROM mk WHERE v = 5 AND s = ''k4'' AND a > 2'
 ]) AS t(q);
 
+-- Sparse lists on the second and third columns extend the composite prefix.
+SELECT sift_helpers.f2_same(format(
+	'SELECT id FROM mk WHERE a IN (1, 5) AND b = ANY (%L::int[]) AND c = ANY (%L::int[])',
+	ARRAY[3, 15] || ARRAY(SELECT i FROM generate_series(40, 62) i),
+	ARRAY[0, 499] || ARRAY(SELECT i FROM generate_series(501, 522) i)), false) AS composite_lists;
+
+SET max_parallel_maintenance_workers = 0;
+CREATE TABLE ml (id int, k text COLLATE "C", sub int);
+INSERT INTO ml SELECT i, (ARRAY['a', 'n', 'z'])[1 + (i - 1) / 16384], i % 23 FROM generate_series(1, 49152) i;
+CREATE INDEX ml_i ON ml USING sift_col (id, k, sub) WITH (key_order = 'k, sub DESC');
+DO $$
+DECLARE counters bigint[];
+BEGIN
+	SET LOCAL sift.enable_agg = off;
+	PERFORM sift._test_f2_scan_counters(true);
+	IF sift_helpers.f2_same(format('SELECT id FROM ml WHERE k = ANY (%L::text[])',
+		ARRAY['a', 'z'] || ARRAY(SELECT 'm' || i FROM generate_series(1, 24) i)), false, false) <> 'same' THEN
+		RAISE EXCEPTION 'text key IN differs from the heap';
+	END IF;
+	counters := sift._test_f2_scan_counters(true);
+	IF counters[4] <> 4 OR counters[3] > 0 OR counters[7] > 0 THEN
+		RAISE EXCEPTION 'text key IN did not prune the other granules by marks';
+	END IF;
+END $$;
+RESET max_parallel_maintenance_workers;
+DROP TABLE ml;
+
 -- A key that names the columns as they are ordered: DESC, NULLS FIRST
 CREATE TABLE mkd (id int, a int, b int, c int, d date, ts timestamptz, f bool);
 INSERT INTO mkd SELECT i, i % 50, CASE WHEN i % 41 = 0 THEN NULL ELSE i % 30 END, i % 700, date '2020-01-01' + (i % 400), timestamptz '2020-01-01' + (i % 9000) * interval '1 minute', i % 3 = 0

@@ -124,6 +124,9 @@ typedef struct SiftF2KeySet
 	uint32		n_in_vals;
 	unsigned	flags;
 	SiftF2KeyRange hull;			/* of the partitions; unbounded unless every part is in the key (trusted_gen 0) */
+	const struct SiftKeyPlan *bound_plan;
+	uint8		nbound_keys;
+	uint8		bound_flags[SIFT_BOUND_COMPS];
 	uint64		trusted_gen;		/* a part of a smaller generation is in another key (col/f2/key_sig.h): its bounds, zones and marks are not of this key */
 } SiftF2KeySet;
 
