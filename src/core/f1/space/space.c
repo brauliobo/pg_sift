@@ -148,7 +148,7 @@ cut_lock_try(Relation rel, LOCKMODE mode, int *waited_ms)
 		if (waited >= wait_ms)
 		{
 			if (MyBackendType == B_BG_WORKER)
-				sift_pacer_note_lock_yield();
+				sift_pacer_note_lock_yield(RelationGetRelid(rel));
 			*waited_ms = waited;
 			return false;
 		}

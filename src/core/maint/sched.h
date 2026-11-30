@@ -2,7 +2,7 @@
  * core/maint/sched.h - SiftMaintShmem: the one queue of the background maintenance of sift, and the activation of the workers that drain it.
  *
  * 8192 slots of 128 B in shared memory, one lock held for a few hundred ns, tiers P0..P3 that are the tiers of maint_pacer.h. A request is
- * keyed by (database, relation, kind): a second request of the same key is coalesced into the first (the higher priority wins), and one that
+ * keyed by (database, relation, kind), plus the partition for slab flushes and delete folds: a second request of the same key is coalesced into the first (the higher priority wins), and one that
  * arrives while a worker has the key in flight sets a rerun flag, so no key is ever worked on by two processes and no trigger is lost.
  *
  *   score   P0 10000..29999 (the mark of a quarantine 20000+)   P1 1000..9999   P2 200..999   P3 50..199
@@ -141,7 +141,7 @@ typedef struct SiftMaintReq
 	SiftMaintKind kind;
 	int			tier;			/* SIFT_MAINT_TIER_DEFAULT: the tier of the kind */
 	uint32		urgency;		/* points above the floor of the tier, the heat of the relation scales them in P1 */
-	uint64		part_id;		/* 0: the whole relation; two requests for different parts coalesce into a whole-relation one */
+	uint64		part_id;		/* 0: the whole relation */
 } SiftMaintReq;
 
 typedef struct SiftMaintClaim
@@ -176,7 +176,8 @@ typedef struct SiftMaintSlot
 	uint32		failures;
 	uint32		crashes;
 	uint8		phase;
-	uint8		pad0[7];
+	uint16		active_pos;
+	uint8		pad0[4];
 	uint64		done;
 	uint64		total;
 	uint64		bytes_written;
@@ -293,6 +294,8 @@ typedef struct SiftMaintShmem
 	pg_atomic_uint64 heat_decayed_us;	/* when the heat counters last lost half, by the first request that finds a naptime gone (0 until then) */
 	int16		hash_idx[SIFT_MAINT_HASH_SIZE];	/* open addressing over khash: the slot of a key, -1 where empty */
 	uint64		free_bits[SIFT_MAINT_FREE_WORDS];	/* 1 for a free slot */
+	uint16		queued[SIFT_MAINT_SLOTS];
+	uint16		claimed[SIFT_MAINT_SLOTS];
 	SiftMaintDbState dbstate[SIFT_MAINT_DBSTATE];
 	uint32		nrefused;		/* the requests of refused[] that wait for a free slot */
 	SiftMaintRefused refused[SIFT_MAINT_REFUSED];
@@ -409,6 +412,13 @@ extern SiftMaintKick sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *hos
 /* What sched.c and sched_reap.c share: the writers' bracket on the table, a claim back in the queue, a worker slot freed, the backoff of a failed step */
 extern void sift_maint_begin(SiftMaintShmem *m);
 extern void sift_maint_end(SiftMaintShmem *m);
+static inline bool
+sift_maint_part_parallel(SiftMaintKind kind, uint64 part_id)
+{
+	return part_id != 0 && (kind == SIFT_MK_SLAB_FLUSH || kind == SIFT_MK_PEND_DEL_FOLD);
+}
+
+extern void sift_maint_unclaim(SiftMaintShmem *m, SiftMaintSlot *s);
 extern void sift_maint_requeue(SiftMaintShmem *m, SiftMaintSlot *s, TimestampTz not_before);
 extern void sift_maint_worker_free(SiftMaintShmem *m, int w);
 extern TimestampTz sift_maint_backoff_us(const SiftMaintShmem *m, uint32 failures);

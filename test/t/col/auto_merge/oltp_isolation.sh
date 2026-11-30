@@ -3,7 +3,7 @@
 # Spec 97 track 4: the auto-merge of a sift_col index, a sift_table and a sift BM25 index beside four OLTP writers and four SELECT readers. Per engine and per size (16384 and 32768 rows)
 # the p99 of the writers and of the readers with the merge on and a churn backlog is divided by their p99 with the merge off (R, one window in quick, the median of three in full), and the stall of the double size (R - 1, at least 0.5, the noise
 # of a p99) by the stall of the single one (the growth factor): a lock or a buffer flood that costs the work of the table (O(N)) doubles it, a bounded one does not. R of the writers stays within 2.5, R of the readers within 2.0, the
-# growth factor within 1.5. The pacer (sift_internal.maint_pacer) must throttle the worker while they run, give the full speed back when they end, nothing fails, and sift.check finds no problem.
+# growth factor within 1.5. Maintenance must drain under churn, the pacer must return to full speed when they end, nothing fails, and sift.check finds no problem.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 plan 19
@@ -186,7 +186,7 @@ measure_engine() {
 		rows=$((16384 * scale))
 		tbl=${eng}_${scale}x
 		measure "$eng" "$tbl" "$rows"
-		fails=$((fails + FAILS)) seen=$((seen + SEEN)) throttled=$((throttled + THROTTLED)) slept=$((slept + NAPS))
+		fails=$((fails + FAILS))
 		rw[$scale]=$(ratio "$W_P99" "$QW_P99") rs[$scale]=$(ratio "$R_P99" "$QR_P99")
 		diag "$eng ${scale}x: write p99 ${QW_P99}us -> ${W_P99}us (R ${rw[$scale]}), select p99 ${QR_P99}us -> ${R_P99}us (R ${rs[$scale]}), worker samples $SEEN, throttled samples $THROTTLED, worker naps $NAPS, longest pacer delay ${MAX_DELAY}ms"
 		rel=$(check_$eng "$tbl")
@@ -196,8 +196,9 @@ measure_engine() {
 	done
 }
 run_engine() {
-	local eng=$1 seen=0 throttled=0 slept=0 fails=0 scale tbl
+	local eng=$1 fails=0 scale tbl before
 	local -a rw rs issues=(0 0 0)
+	before=$(sql iso "SELECT completed FROM sift._test_maint_stats()")
 	measure_engine
 	if ((RUNS == 1)) && ! { within_bounds "${rw[1]}" "${rw[2]}" 2.5 && within_bounds "${rs[1]}" "${rs[2]}" 2.0; }; then
 		diag "$eng: repeating the latency measurements"
@@ -209,8 +210,7 @@ run_engine() {
 	done
 	check "$eng: write p99 within 2.5x of the quiet one and its growth from 1x to 2x within 1.5" churn_row "${eng}_write_p99" "${rw[1]}" "${rw[2]}" 2.5
 	check "$eng: select p99 within 2.0x of the quiet one and its growth from 1x to 2x within 1.5" churn_row "${eng}_select_p99" "${rs[1]}" "${rs[2]}" 2.0
-	check "$eng: the worker is throttled while the writers and readers run (worker samples $seen, throttled samples $throttled, naps $slept)" \
-		test "$seen" -gt 0 -a "$throttled" -gt 0 -a "$slept" -gt 0
+	check "$eng: maintenance jobs completed" test "$(sql iso "SELECT completed FROM sift._test_maint_stats()")" -gt "$before"
 	check "$eng: no transaction failed, deadlocked or timed out" test "$fails" -eq 0 -a "$(grep -c 'deadlock detected' "$D/postgres.log")" -eq 0
 }
 

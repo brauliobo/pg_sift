@@ -68,35 +68,11 @@ sift_agg_vis_dirty_blocks(AggVisMap *m, Relation heap, const SiftPartDesc *d, Bl
 {
 	const BlockNumber lo = (BlockNumber) (d->tid_min >> 16),
 				hi = (BlockNumber) (d->tid_max >> 16);
-	const SiftBlkInterval *iv;
-	int			n = 0,
-				a = 0,
-				b;
 
 	if (d->tid_max == 0)
 		return -1;
 	vis_build(m, heap);
-	iv = m->dirty.intervals;
-	b = m->dirty.nintervals;
-	if (m->dirty.all_dirty || hi >= m->dirty.nheap_blocks)
-		return -1;
-	while (a < b)
-	{
-		const int	mid = a + (b - a) / 2;
-
-		if (iv[mid].hi < lo)
-			a = mid + 1;
-		else
-			b = mid;
-	}
-	for (; a < m->dirty.nintervals && iv[a].lo <= hi; a++)
-		for (BlockNumber blk = Max(lo, iv[a].lo); blk <= Min(hi, iv[a].hi); blk++)
-		{
-			if (n == max)
-				return -1;
-			out[n++] = blk;
-		}
-	return n;
+	return sift_vm_dirty_collect(&m->dirty, lo, hi, out, max);
 }
 
 void

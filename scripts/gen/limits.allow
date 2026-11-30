@@ -183,7 +183,6 @@ SIFT_AGG_MAX_KEYS	the most items (columns, keys, filters, masks, operations) one
 SIFT_AGG_MAX_MASKS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_VK_AK_MAX_F	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_VK_DEC_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
-SIFT_VM_DIRTY_MAX_BLOOM_BLOCKS	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 SIFT_WIN_NO_LIMIT	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SORT_LIMIT_GUESS	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 SORT_RESIDUAL_MAX_ROWS	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
@@ -230,12 +229,12 @@ SLAB_SLOTS	the hashes of the rows of a slab a probe of a unique key keeps (col/f
 RC_SLOTS	the granules a pin of the rescan cache keeps (col/f2/scan/rescan_cache.c): a full pin evicts the oldest; the rows are the same
 RC_MAX_LEAVES	the integer leaves the rescan cache holds for one scan (col/f2/scan/rescan_cache.c): a table with more columns is not served from the cache and scans as before; the rows are the same
 SIFT_KJ_SLOTS	the record pages a block of the connect journal names (col/f2/journal.h): a layout bound of the page, no count is refused
+LOCK_YIELD_SLOTS	fixed direct-mapped table of recent maintenance contention; collisions leave the per-request lock backoff in place
 SIFT_MAINT_CONNECT_BACKOFF_MAX_US	the pause after a worker could not connect to its database: 60 s at most, a state of the queue that no setting names
 SIFT_PAR_MAX_THREADS	the threads of the pool of a statement, the backend included (core/par/pool.h): the use is capped at max_parallel_workers_per_gather + 1; the rows are the same
 SIFT_ROWLOCK_CHUNK_ENTRIES	the row lock entries of one chunk of dynamic shared memory (table/f2/lock/ovf.h): a full stripe takes another chunk; no count is refused
 PROBE_BATCH_MAX_BYTES	validation TID batch and sort workspace: a full batch drains in heap block order
 PROBE_VM_MAX_BYTES	validation visibility bitset: VM pages beyond the cached range are read in heap block order
-SIFT_VM_DIRTY_MAX_INTERVALS	the runs of dirty heap blocks a set of a visibility map pass keeps (col/f2/vacuum/vm.h): past it the set skips nothing; no count is refused
 FIRST_MAX_LEVEL	levels (4) of repartitioning of the groups of a DISTINCT ON first-row scan that outgrew its memory (agg/first/first.c): at the last level the pass stays in memory; the rows are the same
 KEYED_MAX_FRACTION	share (0.5) of the distinct keys a list of keys may be for the planner to take it as selective (agg/dim_keys.c): a cost heuristic, no count is refused
 KEYED_SAMPLE_ENTRIES	bound on B-tree entries inspected to price an unanalyzed lookup

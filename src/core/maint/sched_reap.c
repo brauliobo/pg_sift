@@ -13,13 +13,13 @@ release_pid_locked(SiftMaintShmem *m, const SiftMaintHost *host, int pid, bool f
 	TimestampTz now = host->now();
 	int			n = 0;
 
-	for (int i = 0; i < SIFT_MAINT_SLOTS; i++)
+	for (int at = (int) m->nclaimed - 1; at >= 0; at--)
 	{
-		SiftMaintSlot *s = &m->slot[i];
+		SiftMaintSlot *s = &m->slot[m->claimed[at]];
 
-		if (s->state != SIFT_SLOT_CLAIMED || s->pid != pid)
+		if (s->pid != pid)
 			continue;
-		m->nclaimed--;
+		sift_maint_unclaim(m, s);
 		if (failed)
 		{
 			s->failures++;
@@ -100,9 +100,8 @@ owner_pids(SiftMaintShmem *m, TimestampTz now, Pids *p, Owners *o)
 		if (running)
 			p->pid[n++] = m->worker[w].pid;
 	}
-	for (int i = 0; i < SIFT_MAINT_SLOTS; i++)
-		if (m->slot[i].state == SIFT_SLOT_CLAIMED)
-			p->pid[n++] = m->slot[i].pid;
+	for (uint32 at = 0; at < m->nclaimed; at++)
+		p->pid[n++] = m->slot[m->claimed[at]].pid;
 	sift_shm_unlock(&m->lock);
 	qsort(p->pid, n, sizeof(int), pid_order);
 	p->n = 0;
@@ -129,16 +128,20 @@ reap_dead(SiftMaintShmem *m, TimestampTz now, const Pids *dead, const Owners *o)
 		else if (ws->state == 2 && ws->gen == o->worker_gen[w] && pids_has(dead, ws->pid))
 			sift_maint_worker_free(m, w);
 	}
-	for (int i = 0; i < SIFT_MAINT_SLOTS; i++)
-		if (m->slot[i].state == SIFT_SLOT_CLAIMED && m->slot[i].gen <= o->gen_seen && pids_has(dead, m->slot[i].pid))
+	for (int at = (int) m->nclaimed - 1; at >= 0; at--)
+	{
+		SiftMaintSlot *s = &m->slot[m->claimed[at]];
+
+		if (s->gen <= o->gen_seen && pids_has(dead, s->pid))
 		{
-			m->nclaimed--;
-			m->slot[i].failures++;
-			m->slot[i].crashes++;
-			sift_maint_requeue(m, &m->slot[i], now + sift_maint_backoff_us(m, m->slot[i].failures));
+			sift_maint_unclaim(m, s);
+			s->failures++;
+			s->crashes++;
+			sift_maint_requeue(m, s, now + sift_maint_backoff_us(m, s->failures));
 			m->stats.reclaimed++;
 			n++;
 		}
+	}
 	sift_maint_end(m);
 	return n;
 }

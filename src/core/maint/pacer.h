@@ -5,16 +5,16 @@
  * dead-row and space pass of a table) and P3 (space: the cut of the free end of a file, the sweep of orphan blocks). The load of the foreground decides how long a step sleeps for the pages it
  * writes and whether a P2 or P3 step starts at all:
  *
- *   B = running client backends / parallel slots (at least two slots), zero for fewer than two clients
+ *   B = running client backends / CPU slots after reserving one for maintenance (at least two slots), zero for fewer than two clients
  *   H = running client backends / CPU slots after reserving one for maintenance (at least two slots)
  *   S = fast average of the duration of a scan / its slow average (at least 1 ms)
  *
- *   THROTTLED  H >= 0.75, S >= 2.5 or a lock yielded  P0 0..2 ms   P1 20..50 ms, P2 and P3 do not start: they ask again after 5..30 s (mode DEFERRED while one waits)
+ *   THROTTLED  H >= 0.75, S >= 2.5 or a lock of this relation yielded  P0 0..2 ms   P1 20..50 ms, P2 and P3 do not start: they ask again after 5..30 s (mode DEFERRED while one waits)
  *   MODERATE   otherwise if B >= 0.25 or S >= 1.5    P0 0 ms      P1 2..15 ms, P2 and P3 10..30 ms (never less than sift.maintenance_cost_delay)
  *   FULL       otherwise                             P0 0 ms      P1, P2, P3 sift.maintenance_cost_delay
  *
  * (a delay is per 16 pages, 128 kB, as sift.maintenance_cost_delay always was; the point in the range is the share of the way to the next regime). The telemetry is a few atomics in the
- * shared memory of the directory (col/dsmreg.h): the backends that finish a scan feed the averages (one scan of 64, one operation of 16 for the engines of sift_pacer_fg_sample_begin). A worker samples active backends every 25 ms until throttled and every 250 ms thereafter. A foreground that
+ * shared memory of the directory (col/dsmreg.h): the backends that finish a scan feed the averages (one scan of 64, one operation of 16 for the engines of sift_pacer_fg_sample_begin). A worker samples active backends at most every 250 ms. A foreground that
  * stays silent for a second is over: the averages fall back to the usual, the backoff of a heavy regime ends with the load, and a read of the pacer after the workers have left looks again.
  * A request for a worker that finds none free marks its tier; the workers of a lower tier leave after the step they are in, so a P0 request is served before a P1 one, and so on.
  * The reads and writes of a worker go through a BAS_VACUUM ring, so a merge never takes the buffers of the queries. SIGTERM, a cancel and the end of the postmaster wake a sleep at once.
@@ -51,7 +51,6 @@ typedef enum SiftPacerMode
 typedef struct SiftPaceLoad
 {
 	uint32		active_oltp;	/* client backends that run a statement now */
-	uint32		parallel_slots;	/* max_parallel_workers within the available CPUs: the occupancy for moderate pacing */
 	uint32		cpu_slots;		/* CPU capacity allowing for a maintenance worker: the occupancy for throttling */
 	uint64		lat_ewma_us;	/* fast average of the duration of a scan */
 	uint64		lat_base_us;	/* slow average */
@@ -91,7 +90,8 @@ sift_pacer_fg_sample_begin(TimestampTz *t0)
 extern void sift_pacer_record_foreground(int64 usecs);
 
 /* A step of a worker could not take a lock that the foreground holds and gave way */
-extern void sift_pacer_note_lock_yield(void);
+extern void sift_pacer_note_lock_yield(Oid rel);
+extern void sift_pacer_queue_relation(Oid rel);
 
 /* A request for a worker of tier found none free at now */
 extern void sift_pacer_note_starved(SiftPacerTier tier, TimestampTz now);
@@ -100,10 +100,10 @@ extern void sift_pacer_note_starved(SiftPacerTier tier, TimestampTz now);
 extern bool sift_pacer_should_yield(SiftPacerTier tier, TimestampTz now);
 
 /* Must a step of a worker of this tier wait for a quieter moment? True for P2 and P3 under THROTTLED, and then they ask again after the backoff */
-extern bool sift_pacer_defer(SiftPacerTier tier);
+extern bool sift_pacer_defer(SiftPacerTier tier, Oid rel);
 
 /* A worker paid for 16 pages of I/O: sleeps what the load asks, under the wait event SiftMaintenancePace */
-extern void sift_pacer_pause(SiftPacerTier tier);
+extern void sift_pacer_pause(SiftPacerTier tier, Oid rel);
 
 /* The writes of the steps of this worker are paced as its tier says and keep to sift.maintenance_wal_rate; a process that is no paced worker is left alone */
 extern void sift_wt_pace_worker(struct SiftWriteTarget *wt);

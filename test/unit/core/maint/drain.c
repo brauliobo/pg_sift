@@ -70,13 +70,8 @@ before_shmem_exit(pg_on_exit_callback function, Datum arg)
 	exit_cb = function;
 }
 
-void
-pgstat_clear_backend_activity_snapshot(void)
-{
-}
-
 int
-pgstat_fetch_stat_numbackends(void)
+sift_backends_visit(SiftBackendVisit visit, void *arg)
 {
 	return 0;
 }

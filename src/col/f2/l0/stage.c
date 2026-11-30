@@ -92,7 +92,9 @@ static SiftTxnStage *stage_of(Relation rel);
 static uint32
 del_flush_cap(void)
 {
-	return Min(Max(((uint64) work_mem * 1024) / (2 * sizeof(SiftStageDel)), 4096), 65536);
+	const Size bytes = 2 * sizeof(SiftStageDel);
+
+	return Min(Max(((uint64) work_mem * 1024) / bytes, 4096), MaxAllocSize / bytes);
 }
 
 static uint32
@@ -737,7 +739,7 @@ add_delete(SiftTxnStage *st, const uint8 *key, uint64 tid, uint64 succ_tid, Tran
 
 	if (st->ndels == st->capdels)
 	{
-		st->capdels = Min(Max(64, st->capdels * 2), (int) del_flush_cap());
+		st->capdels = Max(64, st->capdels * 2);
 		st->dels = st->dels ? repalloc(st->dels, st->capdels * sizeof(SiftStageDel)) : palloc(st->capdels * sizeof(SiftStageDel));
 	}
 	MemoryContextSwitchTo(old);
