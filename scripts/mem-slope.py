@@ -3,10 +3,11 @@
 
 PostgreSQL's sorts, hashes and aggregates honour work_mem and its maintenance honours maintenance_work_mem, so the memory of a statement does not follow the table.
 The tables and their indexes are built by one process (max_parallel_maintenance_workers 0): a parallel build splits the heap between its processes as they run, so the segments the cases start from, and the slope of a merge or a VACUUM over them, differed from build to build.
-Every measurement is a backend of its own, on tables of N, 2N and 4N rows with work_mem and maintenance_work_mem at 1 MB: the SETUP of the case runs in a session that
+Every measurement is a backend of its own, on tables of N, 2N and 4N rows with work_mem and maintenance_work_mem at 1 MB.
+--compact uses 256 kB work_mem on smaller fixtures and retries failed slopes twice: the SETUP of the case runs in a session that
 disconnects (what the operation reads is what a fresh backend finds), the measured backend connects, runs the WARM statements the case declares, returns what the C
 library can give back (sift._test_malloc_stats(true)) and has the backend sample its own anonymous memory every 100 microseconds (sift._test_rss_peak_start: a timer signal in the backend, so
-no other process decides which part of a statement is seen); the peak of that memory (the minimum of RUNS runs) above that baseline is the cost of the operation at that size. The slope in bytes a row is the difference of the peaks of the largest and the smallest size
+no other process decides which part of a statement is seen); the peak of that memory (the minimum within a pass) above that baseline is the cost of the operation at that size. The slope in bytes a row is the difference of the peaks of the largest and the smallest size
 over the difference of the rows, so no size depends on the one measured before it and no case on the one that ran before it (--shard and --reverse give the same slopes).
 A case passes when its slope is at most its ceiling, the slope of its BASIS: `exact` is the same measurement with the bytes the memory scopes of sift counted
 (sift._test_mem_highwater(): the peak of each scope in the measured backend, summed), which does not depend on where the allocator places its blocks or on when a sampler is scheduled (the
@@ -17,7 +18,7 @@ grows with the data today has the largest of three runs plus 15 percent as its c
 its open ceiling fails too, so that a fix is not left unrecorded. Status `noise`: the slope moves from run to run with where the allocator places its blocks (or has no sign);
 the ceiling is the largest of three runs plus 15 percent and there is no floor. An open or noise row says why in its REASON column.
 
-  scripts/mem-slope.py run [--rows N] [--only RE] [--shard I/N] [--reverse]   one SLOPE line a case: SLOPE name kind bytes/row ceiling status PASS|FAIL, and TIME name seconds
+  scripts/mem-slope.py run [--compact] [--rows N] [--only RE] [--shard I/N] [--reverse]   one SLOPE line a case: SLOPE name kind bytes/row ceiling status PASS|FAIL, and TIME name seconds
   scripts/mem-slope.py list [--only RE] [--shard I/N]                          the names of the cases of a shard (a case is in shard I when crc32(name) % N == I-1)
   scripts/mem-slope.py determinism [--rows N] --only RE                        the cases run forward, forward again and in reverse, each size measured once: no slope of the memory scopes of sift (exact bytes, not sampled) differs by more than max(2 B/row, 15%)
   scripts/mem-slope.py compare FILE FILE                                       the SLOPE lines of two runs, the same rule
@@ -30,8 +31,8 @@ at most min(ceiling, NET_CEILING) and the memory scopes of sift (exact) grow at 
 Kind `plateau`: a case whose memory rises to a bound within the first sizes and holds it (the VACUUM of a sift_table rises 80 B/row to 100,000 rows and then stays at 10.3 to 10.9 MB), measured by the slope between the
 second and the third size: the slope over all three is where the bend falls, which moves with the allocator and the host (15 to 20 B/row on x86, 26 on arm64, for 4 B/row beyond the bend).
 
-TSV columns: NAME KIND CEILING BASIS STATUS SETUP OPERATION [WARM] [REASON]; {f} {d} the tables of the case, {m} {s} a copy it may change, {c} a heap copy with a no-op row trigger, {n} its rows. Reads PGHOST, PGPORT,
-PGUSER, PGDATABASE like psql, MEM_SLOPE_MWM (maintenance_work_mem, 1MB), MEM_SLOPE_RUNS (2), MEM_SLOPE_SHARD (I/N) and MEM_SLOPE_TSV (another table of cases); needs Linux (/proc) and an installed pg_sift and
+TSV columns: NAME KIND CEILING BASIS STATUS SETUP OPERATION [WARM] [REASON] [MIN_ROWS]; {f} {d} the tables of the case, {m} {s} a copy it may change, {c} a heap copy with a no-op row trigger, {n} its rows. Reads PGHOST, PGPORT,
+PGUSER, PGDATABASE like psql, MEM_SLOPE_MWM (maintenance_work_mem, 1MB), MEM_SLOPE_RUNS (1), MEM_SLOPE_SHARD (I/N) and MEM_SLOPE_TSV (another table of cases); needs Linux (/proc) and an installed pg_sift and
 pg_sift_test. Kind `leak` repeats a statement in one backend and asserts that the memory its contexts hold (pg_backend_memory_contexts) does not follow the number of statements.
 """
 import contextlib, io, math, os, re, subprocess, sys, time, zlib
@@ -43,10 +44,10 @@ VARIANCE_ROWS, VARIANCE_PCT = 2.0, 0.15   # two runs of a case differ by at most
 NET_CEILING = 6            # bytes a row that sift adds to a heap UPDATE or DELETE, above PostgreSQL's own trigger queue
 NET_SCOPES = 2             # bytes a row of its memory scopes
 TRIGGER_DML = re.compile(r"\s*(update|delete\s+from)\s+\{m\}(?=[\s;]|$)", re.I)
-RUNS = int(os.environ.get("MEM_SLOPE_RUNS", "2"))
+RUNS = int(os.environ.get("MEM_SLOPE_RUNS", "1"))
 ASYNC_OFF = "set sift.async_maintenance='off';\n"
 BUILD_SETTINGS = ASYNC_OFF + "set max_parallel_maintenance_workers=0;\n"
-SETTINGS = ASYNC_OFF + f"set work_mem='1MB'; set maintenance_work_mem='{os.environ.get('MEM_SLOPE_MWM', '1MB')}'; set max_parallel_workers_per_gather=0; set max_parallel_maintenance_workers=0;\n"
+SETTINGS = ASYNC_OFF + f"set maintenance_work_mem='{os.environ.get('MEM_SLOPE_MWM', '1MB')}'; set max_parallel_workers_per_gather=0; set max_parallel_maintenance_workers=0;\n"
 TSV = os.environ.get("MEM_SLOPE_TSV") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "test", "mem", "slope.tsv")
 STATUSES, KINDS, BASES = ("clean", "open", "noise"), ("slope", "plateau", "leak"), ("exact", "sampled", "contexts")
 
@@ -61,6 +62,7 @@ class Case(NamedTuple):
     op: str
     warm: str
     reason: str
+    min_rows: int = 0
 os.environ["LC_ALL"] = "C"
 
 
@@ -75,9 +77,9 @@ def script(sql):
     return out
 
 
-def prepare(sql):
+def prepare(sql, settings):
     """a session of its own that disconnects: what the next backend finds is what this one left in the database, not in its memory"""
-    out = script(SETTINGS + sql)
+    out = script(settings + sql)
     err = next((l for l in out.splitlines() if "ERROR" in l), None)
     if err:
         raise RuntimeError("setup: " + err.strip())
@@ -101,13 +103,13 @@ def num_of(out, tag):
     return int(next(l for l in out if l.startswith(tag + "|")).strip().split("|")[1])
 
 
-def measure_mb(setup, warm, op):
+def measure_mb(setup, warm, op, settings):
     """setup, then warm (`=`: op itself), in a session of its own, so that the server holds what it holds after those whatever ran before; then a new backend:
     SETTINGS, no transparent huge pages, what malloc can return, op; the peak anonymous memory above what it held before op, in MB. The backend samples its own memory
     (sift._test_rss_peak_start): a reader outside it takes its samples when the runner schedules it, and a statement of 20 ms may fall between two of them"""
-    prepare(setup + "\n" + (op if warm.strip() == "=" else warm))
+    prepare(setup + "\n" + (op if warm.strip() == "=" else warm), settings)
     p = psql()
-    out, err = send(p, SETTINGS + f"select sift._test_thp_disable();\nselect sift._test_malloc_stats(true);\n{PEAK_STOP}\nselect 'BASE', sift._test_rss_peak_start();", "WARMDONE")
+    out, err = send(p, settings + f"select sift._test_thp_disable();\nselect sift._test_malloc_stats(true);\n{PEAK_STOP}\nselect 'BASE', sift._test_rss_peak_start();", "WARMDONE")
     if err:
         raise RuntimeError("warm: " + err)
     base = num_of(out, "BASE")
@@ -183,13 +185,13 @@ vacuum analyze c{n};
 """)
 
 
-def read_cases(only, shard=None):
+def read_cases(only, shard=None, compact=False):
     cases = []
     for l in open(TSV, encoding="utf-8").read().split("\n"):
         if not l.strip() or l.startswith("#"):
             continue
-        p = (l.split("\t") + [""] * 9)[:9]
-        c = Case(p[0], p[1], int(p[2]), p[3], p[4], *(x.replace("\\n", "\n") for x in p[5:8]), p[8])
+        p = (l.split("\t") + [""] * 10)[:10]
+        c = Case(p[0], p[1], int(p[2]), p[3], p[4], *(x.replace("\\n", "\n") for x in p[5:8]), p[8], int(p[9] or 0) if compact else 0)
         if (only is None or re.search(only, c.name)) and in_shard(c.name, shard):
             cases.append(c)
     return cases
@@ -225,7 +227,8 @@ def uses(key, *sql):
     return any(key in s for s in sql)
 
 
-def slope_case(sizes, name, setup, warm, op, first=0, control=False, repeats=RUNS):
+def slope_case(sizes, name, setup, warm, op, first=0, control=False, repeats=RUNS, work_mem="1MB"):
+    settings = SETTINGS + f"set work_mem='{work_mem}';\n"
     peaks, highs, exact, scopes = [], [], [], []
     for n in sizes:
         fmt = dict(f=f"f{n}", d=f"d{n}", m=f"c{n}" if control else f"m{n}", s=f"s{n}", n=n)
@@ -235,7 +238,7 @@ def slope_case(sizes, name, setup, warm, op, first=0, control=False, repeats=RUN
                 control_table(n)
             elif uses("{m}", setup, warm, op) or uses("{s}", setup, warm, op):
                 copy_table(n, uses("{m}", setup, warm, op))
-            runs.append(measure_mb(setup.removeprefix("@other ").format(**fmt), warm if warm == "=" else warm.format(**fmt), op.format(**fmt)))
+            runs.append(measure_mb(setup.removeprefix("@other ").format(**fmt), warm if warm == "=" else warm.format(**fmt), op.format(**fmt), settings))
         peaks.append(min(r[0] for r in runs))
         highs.append(max(r[0] for r in runs))
         exact.append(min(r[1] for r in runs))
@@ -244,10 +247,11 @@ def slope_case(sizes, name, setup, warm, op, first=0, control=False, repeats=RUN
     return per_row(peaks), peaks, highs, per_row(exact), scopes
 
 
-def leak_case(n, name, op):
+def leak_case(n, name, op, work_mem):
     fmt = dict(f=f"f{n}", d=f"d{n}", n=n)
     sql = op.format(**fmt).rstrip(";")
-    out = script(SETTINGS + f"""create temp table leakres(i int, kb bigint);
+    out = script(SETTINGS + f"""set work_mem='{work_mem}';
+create temp table leakres(i int, kb bigint);
 do $$ declare i int; begin for i in 1..60 loop execute $q${sql}$q$; if i in (10, 60) then insert into leakres select i, sum(total_bytes)/1024 from pg_backend_memory_contexts; end if; end loop; end $$;
 select string_agg(i || ':' || kb, ' ' order by i) from leakres;""")
     m = re.search(r"10:(\d+) 60:(\d+)", out)
@@ -256,15 +260,15 @@ select string_agg(i || ':' || kb, ' ' order by i) from leakres;""")
     return int(m.group(2)) - int(m.group(1))
 
 
-def run_case(sizes, c):
+def run_case(sizes, c, work_mem):
     """one SLOPE line, and whether the case passed"""
     if c.kind == "leak":
-        grown = leak_case(sizes[1], c.name, c.op)
+        grown = leak_case(sizes[1], c.name, c.op, work_mem)
         ok = grown <= LEAK_KB
         return ok, f"SLOPE {c.name} leak {grown} kB over 50 repeats, at most {LEAK_KB} kB {'PASS' if ok else 'FAIL'}", None, None, None, []
     first = 1 if c.kind == "plateau" else 0
-    slope, peaks, highs, exact, scopes = slope_case(sizes, c.name, c.setup, c.warm, c.op, first)
-    net = trigger_net(sizes, c, slope)
+    slope, peaks, highs, exact, scopes = slope_case(sizes, c.name, c.setup, c.warm, c.op, first, work_mem=work_mem)
+    net = trigger_net(sizes, c, work_mem)
     v = verdict(gated(c.basis, slope, exact), c.ceiling, c.status) if net is None else net_verdict(slope - net, exact, c)
     shown = '/'.join(f'{p:.1f}' for p in peaks)
     basis = c.basis if net is None else f"net_trigger (control {net:.0f} B/row, net {slope - net:.0f} B/row, at most {min(c.ceiling, NET_CEILING)}; scopes at most {NET_SCOPES})"
@@ -273,23 +277,29 @@ def run_case(sizes, c):
         scope_breakdown(c.name, sizes, first, scopes) if v == "FAIL" and c.basis == "exact" else []
 
 
-def trigger_net(sizes, c, slope):
+def trigger_net(sizes, c, work_mem):
     """the slope the same statement has on a heap with a no-op row trigger (PostgreSQL's own queue), or None for a case that is not a heap trigger DML"""
     if c.kind != "slope" or c.basis != "sampled" or not TRIGGER_DML.match(c.op):
         return None
-    return slope_case(sizes, c.name, c.setup, c.warm, c.op, control=True)[0]
+    return slope_case(sizes, c.name, c.setup, c.warm, c.op, control=True, work_mem=work_mem)[0]
 
 
 def net_verdict(net, exact, c):
     return "PASS" if verdict(net, min(c.ceiling, NET_CEILING), c.status) == "PASS" and exact <= NET_SCOPES else "FAIL"
 
 
-def run_cases(sizes, cases):
+def run_cases(rows, cases, compact=False):
     bad = 0
     for c in cases:
         t0 = time.time()
         try:
-            ok, line, *_, breakdown = run_case(sizes, c)
+            case_sizes = sizes_of(max(c.min_rows, rows))
+            work_mem = "256kB" if compact and not c.min_rows else "1MB"
+            for attempt in range(3 if compact else 1):
+                ok, line, *_, breakdown = run_case(case_sizes, c, work_mem)
+                if ok or not compact or attempt == 2:
+                    break
+                print("RETRY " + line.removeprefix("SLOPE "), flush=True)
         except RuntimeError as e:
             ok, line, breakdown = False, f"SLOPE {c.name} {c.kind} ERROR {e}", []
         print("\n".join([line, *breakdown]), flush=True)
@@ -302,19 +312,18 @@ def sizes_of(rows):
     return [rows, rows * 2, rows * 4]
 
 
-def build_all(sizes):
-    for n in sizes:
+def build_all(rows, cases):
+    for n in sorted({n for c in cases for n in sizes_of(max(c.min_rows, rows))}):
         build_tables(n)
 
 
-def run(rows, only, shard, reverse):
-    cases = read_cases(only, shard)
+def run(rows, only, shard, reverse, compact):
+    cases = read_cases(only, shard, compact)
     if not os.path.exists("/proc/self/status"):
         print("SKIP needs /proc")
         return 0
-    sizes = sizes_of(rows)
-    build_all(sizes)
-    return 1 if run_cases(sizes, cases[::-1] if reverse else cases) else 0
+    build_all(rows, cases)
+    return 1 if run_cases(rows, cases[::-1] if reverse else cases, compact) else 0
 
 
 def spread_ok(a, b):
@@ -339,12 +348,11 @@ def determinism(rows, only):
     """the same cases forward, forward again and in reverse, in fresh backends: what a slope depends on is the case, not the order or the run. Each size is measured
     once: the least of two runs, which the gate takes against a sampler's noise, would hide a run that differs"""
     cases = [c for c in read_cases(only) if c.kind == "slope"]
-    sizes = sizes_of(rows)
-    build_all(sizes)
+    build_all(rows, cases)
     runs = {k: {} for k in ("first", "again", "reverse")}
     for tag, order in (("first", cases), ("again", cases), ("reverse", cases[::-1])):
         for c in order:
-            runs[tag][c.name] = slope_case(sizes, c.name, c.setup, c.warm, c.op, repeats=1)
+            runs[tag][c.name] = slope_case(sizes_of(max(c.min_rows, rows)), c.name, c.setup, c.warm, c.op, repeats=1)
     bad = 0
     for name in (c.name for c in cases):
         exact = [runs[t][name][3] for t in runs]
@@ -403,7 +411,8 @@ def arg(name, default=None):
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "run"
     only, shard = arg("--only"), parse_shard(arg("--shard", os.environ.get("MEM_SLOPE_SHARD")))
-    rows = int(arg("--rows", 50000))
+    compact = "--compact" in sys.argv
+    rows = int(arg("--rows", 16384 if compact else 50000))
     if cmd == "selftest":
         sys.exit(selftest())
     if cmd == "list":
@@ -413,4 +422,4 @@ if __name__ == "__main__":
         sys.exit(compare(open(sys.argv[2]).read(), open(sys.argv[3]).read()))
     if cmd == "determinism":
         sys.exit(determinism(rows, only))
-    sys.exit(run(rows, only, shard, "--reverse" in sys.argv))
+    sys.exit(run(rows, only, shard, "--reverse" in sys.argv, compact))

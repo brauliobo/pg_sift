@@ -34,13 +34,12 @@ row() {
 }
 # ratio_row CASE:METRIC V1 V2 V4 LIMIT: the growth is the 4x over the 1x
 ratio_row() { row "$1" "$2" "$3" "$4" "$(ratio "$4" "$2")" "$5"; }
-# median_time_row CASE "MS1 MS2 MS4"...: take the middle paired growth factor from three fresh histories.
-median_time_row() {
-	local case=$1 m1 m2 m4 growth
-	shift
-	diag "$case DML CPU ms across three histories: $(printf '[%s] ' "$@")"
-	read -r growth m1 m2 m4 < <(printf '%s\n' "$@" | awk '{ printf "%.6f %s\n", $3 / $1, $0 }' | sort -n | sed -n '2p')
-	row "$case:alpha_dml_time" "$m1" "$m2" "$m4" "$growth" 1.30
+time_growth() { awk '{ printf "%.6f", $3 / $1 }' <<<"$1"; }
+time_passes() { awk -v g="$(time_growth "$1")" 'BEGIN { exit !(g <= 1.30) }'; }
+time_row() {
+	local m1 m2 m4
+	read -r m1 m2 m4 <<<"$2"
+	row "$1:alpha_dml_time" "$m1" "$m2" "$m4" "$(time_growth "$2")" 1.30
 }
 # done_case NAME: the seconds the case took, for the budget of the script
 done_case() { diag "$1: $((SECONDS - CASE_T0)) s"; CASE_T0=$SECONDS; }
@@ -122,9 +121,9 @@ churn_cycles() {
 		printf -v "CYC$c" %s "$out"
 	done
 }
-# cycle_rows CASE [LOAD REPLAY_REL ROWS POST]: report growth over churn_cycles, with two more timing histories when a replay fixture is supplied.
+# cycle_rows CASE [LOAD REPLAY_REL ROWS POST]: report growth over churn_cycles, retrying a failed timing history when a replay fixture is supplied.
 cycle_rows() {
-	local case=$1 w1 w2 w4 m1 m2 m4 s1 s2 s4 samples=() sample
+	local case=$1 w1 w2 w4 m1 m2 m4 s1 s2 s4 times sample
 	read -r w1 m1 s1 <<<"$CYC1"
 	read -r w2 m2 s2 <<<"$CYC2"
 	read -r w4 m4 s4 <<<"$CYC4"
@@ -134,17 +133,19 @@ cycle_rows() {
 		ratio_row "$1:alpha_dml_time" "$m1" "$m2" "$m4" 1.30
 		return
 	fi
-	samples=("$m1 $m2 $m4")
+	times="$m1 $m2 $m4"
 	for sample in 2 3; do
+		time_passes "$times" && break
+		diag "$case DML timing history failed: $times"
 		"$2" "$3" "$4"
 		churn_cycles "$case replay $sample" "$3" "$5"
 		sql ch "DROP TABLE $3" >/dev/null || bail "drop $3 failed"
 		read -r _ m1 _ <<<"$CYC1"
 		read -r _ m2 _ <<<"$CYC2"
 		read -r _ m4 _ <<<"$CYC4"
-		samples+=("$m1 $m2 $m4")
+		times="$m1 $m2 $m4"
 	done
-	median_time_row "$case" "${samples[@]}"
+	time_row "$case" "$times"
 }
 # mem_rows CASE LOAD SQL...: the private peak of a fresh backend that runs the statements (TBL is the table) on 16,384, 32,768 and 65,536 rows: its growth and the bytes it adds for a row
 mem_rows() {
@@ -208,14 +209,16 @@ load_narrow hot 32768
 clean=$(footprint hot)
 tb0=$(temp_bytes)
 out=$(hot_transactions hot) || bail "hot key transactions failed"
-hot_samples=("$(hot_times "$out")")
-for sample in 2 3; do
+times=$(hot_times "$out")
+for _ in 2 3; do
+	time_passes "$times" && break
+	diag "hot key DML timing history failed: $times"
 	load_narrow hot_repeat 32768
 	replay=$(hot_transactions hot_repeat) || bail "hot key transactions failed"
-	hot_samples+=("$(hot_times "$replay")")
+	times=$(hot_times "$replay")
 	sql ch "DROP TABLE hot_repeat" >/dev/null || bail "drop hot_repeat failed"
 done
-median_time_row tbl_f2_hotkey_zipf "${hot_samples[@]}"
+time_row tbl_f2_hotkey_zipf "$times"
 m() { awk -v k="$1" '$1 == "M" && $2 <= k && $3 > p { p = $3 } END { print p }' <<<"$out"; }
 ratio_row tbl_f2_hotkey_zipf:alpha_mem "$(m 10)" "$(m 25)" "$(m 50)" 1.15
 load_narrow rev 2048

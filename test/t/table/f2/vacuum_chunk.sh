@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
-# The maintenance of a sift_table holds a memory that follows its budget and not its size (Spec 95, WS-95-1b). Every case is built at 1x, 2x and 4x of 32768 rows (8 to 10 times
-# compressible payloads, parts written under a 64 MB maintenance_work_mem) and measured in a backend of its own at a 2 MB budget under temp_file_limit = 1MB:
+# The maintenance of a sift_table holds a memory that follows its budget and not its size (Spec 95, WS-95-1b). Every case is built at 1x, 2x and 4x of 8192 rows (8 to 10 times
+# compressible payloads, parts written under a 64 MB maintenance_work_mem) and measured in a backend of its own at a 512 kB budget under temp_file_limit = 1MB:
 #   alpha_mem  = peak(4x) / peak(1x), the peaks above a floor of the budget; at most 1.15            beta_exact = the slope of the bytes the memory scopes counted; at most 2 B/row
 #   beta_rss   = the slope of the anonymous memory of the backend; at most 8 B/row                    temp_bytes = pg_stat_database.temp_bytes the case wrote; none
 #   alpha_disk = the table after the case over the table before it; at most 2 (the parts that a VACUUM writes are beside the ones they replace)     alpha_time = cpu(4x) / cpu(1x), the backend's time on a CPU; at most 5.5
@@ -12,10 +12,10 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 [[ -r /proc/self/status && -r /proc/self/schedstat ]] || { echo '1..0 # SKIP needs /proc'; exit 0; }
-N1=32768
+N1=8192
 SCALES=(1 2 4)
-BUDGET=2097152
-MWM=2MB
+BUDGET=524288
+MWM=512kB
 PAYLOAD="md5(g::text) || md5((g * 7)::text) || repeat('seg=' || lpad((g % 16)::text, 2, '0') || '|grp=' || lpad((g % 128)::text, 3, '0') || '|pad=0123456789abcdef|', 8)"
 
 done_testing
@@ -105,8 +105,10 @@ verdict() {
 }
 
 burn_vblocks() {
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -h "$(dir vc)/sock" -p "$(port vc)" -U postgres -d postgres \
-		-c "BEGIN" -c "COPY $1 FROM PROGRAM 'seq -f \"-%g,0,x\" 1 100' (DELIMITER ',')" -c "ROLLBACK" >/dev/null || bail "the burn of virtual blocks failed"
+	local b
+	for ((b = 0; b < $2; b++)); do
+		printf '%s\n' "BEGIN;" "COPY $1 FROM PROGRAM 'seq -f \"-%g,0,x\" 1 100' (DELIMITER ',');" "ROLLBACK;"
+	done
 }
 
 
@@ -136,6 +138,9 @@ sql vc "SET maintenance_work_mem = '64MB'" "CREATE TABLE $CAP (id bigint, k_lo i
 for q in 0 1 2 3; do
 	sql vc "SET maintenance_work_mem = '64MB'" "INSERT INTO $CAP SELECT g, g % 8, $PAYLOAD FROM generate_series($((q * N1 + 1)), $(((q + 1) * N1))) g" >/dev/null || bail "insert $CAP failed"
 done
+over_budget=$(sql vc "SELECT count(*) FROM (SELECT part_id FROM sift.parts('$CAP') WHERE unfrozen
+	GROUP BY part_id HAVING count(*) FILTER (WHERE greatest(rows * 64, bytes * 8) > $BUDGET) >= 2) p")
+check "freeze_cap: one partition holds multiple unfrozen parts above the compaction budget" test "$over_budget" -gt 0
 want_cap=$(digest $CAP)
 xid=$(relfrozen $CAP)
 xid0=$xid
@@ -164,9 +169,10 @@ check "freeze_cap: the pass ends with every part frozen and the rows as they wer
 for s in "${SCALES[@]}"; do
 	t=vm_span_$s
 	load "$t" "$(rows_of "$s")" || bail "load $t failed"
-	for ((b = 0; b < 32 * s; b++)); do
-		burn_vblocks "$t"
-	done
+done
+for s in "${SCALES[@]}"; do burn_vblocks "vm_span_$s" "$((32 * s))"; done | sql vc >/dev/null || bail "the burn of virtual blocks failed"
+for s in "${SCALES[@]}"; do
+	t=vm_span_$s
 	sql vc "SET maintenance_work_mem = '1GB'" "INSERT INTO $t SELECT g + $(rows_of "$s"), g % 8, $PAYLOAD FROM generate_series(1, $(rows_of "$s")) g" "VACUUM FREEZE $t" >/dev/null || bail "vm_span $s prepare failed"
 	want[$s]=$(digest "$t")
 	before=$(stats_now)

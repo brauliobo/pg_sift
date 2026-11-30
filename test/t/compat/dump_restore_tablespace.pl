@@ -57,10 +57,10 @@ my %EXTRA_QUERIES = (
 
 sub everything
 {
-	my ($node) = @_;
-	my $d = snapshot($node);
+	my ($node, $db) = @_;
+	my $d = snapshot($node, $db);
 	delete $d->{ranked};    # the scores of an index counts its dead documents until the next merge: a rebuilt index ranks them out
-	$d->{$_} = digest($node, $EXTRA_QUERIES{$_}) for keys %EXTRA_QUERIES;
+	$d->{$_} = digest($node, $EXTRA_QUERIES{$_}, 0, $db) for keys %EXTRA_QUERIES;
 	return $d;
 }
 
@@ -79,9 +79,9 @@ like($bm25_format, qr/^1\.[67]$/, "$BM25 is Format 1");
 # one internal tracking trigger per sift_col index of a table, none on a partition parent and none in a dump
 sub trigger_state
 {
-	my ($node, $table) = @_;
+	my ($node, $table, $db) = @_;
 	return sql($node, "SELECT (SELECT count(*) FROM pg_trigger WHERE tgrelid = '$table'::regclass AND tgname LIKE 'sift_track_%' AND tgisinternal) || ' of '
-		|| (SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_am a ON a.oid = c.relam WHERE i.indrelid = '$table'::regclass AND a.amname = 'sift_col')");
+		|| (SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_am a ON a.oid = c.relam WHERE i.indrelid = '$table'::regclass AND a.amname = 'sift_col')", $db);
 }
 my %triggers = map { $_ => trigger_state($src, $_) } qw(ev ev3 ev_ts);
 is($triggers{ev3}, '3 of 3', 'ev3: one tracking trigger for each of its three sift_col indexes');
@@ -89,41 +89,43 @@ is($triggers{ev3}, '3 of 3', 'ev3: one tracking trigger for each of its three si
 # ------------------------------------------------------------------ the checks every restored node passes
 sub restored_ok
 {
-	my ($node, $label) = @_;
-	is_deeply(everything($node), $want, "$label: every query answers as the source");
-	is_deeply(formats($node, @SIFT_COL, qw(ev3_a ev3_b ev3_c ev_ts_col), @TABLES), formats($src, @SIFT_COL, qw(ev3_a ev3_b ev3_c ev_ts_col), @TABLES),
+	my ($node, $db, $label) = @_;
+	is_deeply(everything($node, $db), $want, "$label: every query answers as the source");
+	my @rels = (@SIFT_COL, qw(ev3_a ev3_b ev3_c ev_ts_col), @TABLES);
+	is_deeply({ map { $_ => format_of($node, $_, $db) } @rels }, formats($src, @rels),
 		"$label: the formats of the source");
-	like(format_of($node, $BM25), qr/^1\.[4-7]$/, "$label: the BM25 index is Format 1");
-	is_deeply({ map { $_ => trigger_state($node, $_) } qw(ev ev3 ev_ts) }, \%triggers, "$label: one tracking trigger per sift_col index, none twice, none missing");
-	is(sql($node, "SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'sift_track_%' AND NOT tgisinternal"), '0', "$label: no tracking trigger is a user trigger");
-	is(sql($node, "SELECT string_agg(name || '=' || value, ',' ORDER BY name) FROM sift.table_option_values WHERE rel::oid = 'st'::regclass::oid"),
+	like(format_of($node, $BM25, $db), qr/^1\.[4-7]$/, "$label: the BM25 index is Format 1");
+	is_deeply({ map { $_ => trigger_state($node, $_, $db) } qw(ev ev3 ev_ts) }, \%triggers, "$label: one tracking trigger per sift_col index, none twice, none missing");
+	is(sql($node, "SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'sift_track_%' AND NOT tgisinternal", $db), '0', "$label: no tracking trigger is a user trigger");
+	is(sql($node, "SELECT string_agg(name || '=' || value, ',' ORDER BY name) FROM sift.table_option_values WHERE rel::oid = 'st'::regclass::oid", $db),
 		'key_order=grp, id', "$label: the options of the sift_table are restored");
-	is(sql($node, "SELECT count(*) FROM sift.check()"), '0', "$label: sift.check() finds no problem");
-	is(sql($node, "SELECT string_agg(spcname, ',' ORDER BY spcname) FROM pg_tablespace WHERE spcname LIKE 'ts%'"), 'ts1,ts2', "$label: the tablespaces are there");
-	is(sql($node, "SELECT t.spcname FROM pg_class c JOIN pg_tablespace t ON t.oid = c.reltablespace WHERE c.relname = 'ev_ts_col'"), 'ts2',
+	is(sql($node, "SELECT count(*) FROM sift.check()", $db), '0', "$label: sift.check() finds no problem");
+	is(sql($node, "SELECT string_agg(spcname, ',' ORDER BY spcname) FROM pg_tablespace WHERE spcname LIKE 'ts%'", $db), 'ts1,ts2', "$label: the tablespaces are there");
+	is(sql($node, "SELECT t.spcname FROM pg_class c JOIN pg_tablespace t ON t.oid = c.reltablespace WHERE c.relname = 'ev_ts_col'", $db), 'ts2',
 		"$label: the sift_col index is in the tablespace of the source");
 
-	sql($node, dml(1, @ALL_DML));
-	sql($node, 'VACUUM (ANALYZE) ev, ev3, ev_ts, docs, st, st_heap');
-	agree_with_heap($node, "$label after writes");
-	is(sql($node, 'SELECT count(*) FROM sift.check(NULL, true)'), '0', "$label: sift.check(heapallindexed) finds no problem after VACUUM");
+	sql($node, dml(1, @ALL_DML), $db);
+	sql($node, 'VACUUM (ANALYZE) ev, ev3, ev_ts, docs, st, st_heap', $db);
+	agree_with_heap($node, "$label after writes", $db);
+	is(sql($node, 'SELECT count(*) FROM sift.check(NULL, true)', $db), '0', "$label: sift.check(heapallindexed) finds no problem after VACUUM");
 }
 
-sub options_unapplied { my ($node) = @_; return sql($node, "SELECT count(*) FROM sift.health('st') WHERE check_name = 'table_options_unapplied'") }
+sub options_unapplied { my ($node, $db) = @_; return sql($node, "SELECT count(*) FROM sift.health('st') WHERE check_name = 'table_options_unapplied'", $db) }
 
 # ------------------------------------------------------------------ EXT-09: pg_dump | psql in one transaction
+my $dst = restore_node('dst');
 my $plain = $src->basedir . '/dump.sql';
 $src->command_ok([ 'pg_dump', '-p', $src->port, '-h', $src->host, '-d', 'postgres', '-f', $plain ], 'EXT-09: pg_dump');
 unlike(slurp_file($plain), qr/CREATE TRIGGER sift_track_/, 'EXT-09: the dump holds no internal tracking trigger');
 {
-	my $dst = restore_node('dump_psql');
-	$dst->command_ok([ 'psql', '-X', '-q', '-1', '-v', 'ON_ERROR_STOP=1', '-p', $dst->port, '-h', $dst->host, '-d', 'postgres', '-f', $plain ],
+	my $db = 'dump_psql';
+	sql($dst, "CREATE DATABASE $db");
+	$dst->command_ok([ 'psql', '-X', '-q', '-1', '-v', 'ON_ERROR_STOP=1', '-p', $dst->port, '-h', $dst->host, '-d', $db, '-f', $plain ],
 		'EXT-09: the restore in one transaction has no error');
-	cmp_ok(options_unapplied($dst), '>', 0, 'EXT-09: the options that the one-transaction restore loaded after the rows are reported as unapplied before VACUUM FULL');
-	sql($dst, 'VACUUM FULL st');
-	is(options_unapplied($dst), '0', 'EXT-09: VACUUM FULL applies the restored options');
-	restored_ok($dst, 'EXT-09 pg_dump | psql');
-	$dst->stop;
+	cmp_ok(options_unapplied($dst, $db), '>', 0, 'EXT-09: the options that the one-transaction restore loaded after the rows are reported as unapplied before VACUUM FULL');
+	sql($dst, 'VACUUM FULL st', $db);
+	is(options_unapplied($dst, $db), '0', 'EXT-09: VACUUM FULL applies the restored options');
+	restored_ok($dst, $db, 'EXT-09 pg_dump | psql');
 }
 
 # ------------------------------------------------------------------ EXT-10: pg_dump -Fc, pg_restore -j 4
@@ -133,18 +135,19 @@ my $toc = `pg_restore -l $custom`;
 is($?, 0, 'EXT-10: pg_restore -l');
 like($toc, qr/TABLE DATA sift table_option_values/, 'EXT-09: the dump carries the options of the sift_tables as extension configuration data');
 {
-	my $dst = restore_node('restore_j4');
-	$dst->command_ok([ 'pg_restore', '-j', '4', '-p', $dst->port, '-h', $dst->host, '-d', 'postgres', $custom ],
+	my $db = 'restore_j4';
+	sql($dst, "CREATE DATABASE $db");
+	$dst->command_ok([ 'pg_restore', '-j', '4', '-p', $dst->port, '-h', $dst->host, '-d', $db, $custom ],
 		'EXT-10: pg_restore -j 4 has no error and no deadlock');
-	sql($dst, 'VACUUM FULL st');
-	restored_ok($dst, 'EXT-10 pg_restore -j 4');
-	$dst->stop;
+	sql($dst, 'VACUUM FULL st', $db);
+	restored_ok($dst, $db, 'EXT-10 pg_restore -j 4');
 }
 
 # the options before the rows: nothing is left to rewrite
 {
-	my $dst = restore_node('restore_two_phase');
-	my @r = ('-p', $dst->port, '-h', $dst->host, '-d', 'postgres');
+	my $db = 'restore_two_phase';
+	sql($dst, "CREATE DATABASE $db");
+	my @r = ('-p', $dst->port, '-h', $dst->host, '-d', $db);
 	$dst->command_ok([ 'pg_restore', '--section=pre-data', @r, $custom ], 'EXT-09: pg_restore, pre-data');
 	my $option_data = qr/TABLE DATA sift (table_option_values|table_paths) /;
 	my ($options, $rest) = map { $src->basedir . "/$_.list" } qw(options rest);
@@ -153,10 +156,11 @@ like($toc, qr/TABLE DATA sift table_option_values/, 'EXT-09: the dump carries th
 	$dst->command_ok([ 'pg_restore', '--section=data', '-L', $options, @r, $custom ], 'EXT-09: pg_restore, the data of the option tables');
 	$dst->command_ok([ 'pg_restore', '--section=data', '-L', $rest, @r, $custom ], 'EXT-09: pg_restore, the rest of the data');
 	$dst->command_ok([ 'pg_restore', '--section=post-data', @r, $custom ], 'EXT-09: pg_restore, post-data');
-	is(options_unapplied($dst), '0', 'EXT-09: restored in two phases, no part predates the restored options');
-	restored_ok($dst, 'EXT-09 two-phase pg_restore');
-	$dst->stop;
+	is(options_unapplied($dst, $db), '0', 'EXT-09: restored in two phases, no part predates the restored options');
+	restored_ok($dst, $db, 'EXT-09 two-phase pg_restore');
 }
+
+$dst->stop;
 
 # ------------------------------------------------------------------ EXT-17: SET TABLESPACE
 sub tablespace_of
@@ -169,6 +173,7 @@ sub in_tablespace_dir { my ($node, $rel) = @_; return sql($node, "SELECT pg_rela
 
 my $before = everything($src);
 my $phase = 1;
+my $checks = $src->background_psql('postgres');
 for my $move (
 	[ 'ALTER INDEX ev_col SET TABLESPACE ts1',      'ev_col',    'ts1' ],
 	[ 'ALTER INDEX ev_trk SET TABLESPACE ts2',      'ev_trk',    'ts2' ],
@@ -183,7 +188,7 @@ for my $move (
 	is(tablespace_of($src, $rel), $to, "EXT-17: $stmt");
 	is(in_tablespace_dir($src, $rel), $to eq 'pg_default' ? 'f' : 't', "EXT-17: the file of $rel is where the tablespace says");
 	is_deeply(everything($src), $before, "EXT-17: after $stmt every query answers as before");
-	is(sql($src, 'SELECT count(*) FROM sift.check(NULL, true)'), '0', "EXT-17: sift.check(heapallindexed) after $stmt");
+	is($checks->query_safe('SELECT count(*) FROM sift.check(NULL, true)'), '0', "EXT-17: sift.check(heapallindexed) after $stmt");
 	sql($src, dml(++$phase, @ALL_DML));
 	for my $name (sort keys %HEAP_QUERIES)
 	{
@@ -191,6 +196,7 @@ for my $move (
 	}
 	$before = everything($src);
 }
+$checks->quit;
 for my $rel (@SIFT_COL, @TABLES) { is(format_of($src, $rel), '2.0', "EXT-17: $rel is still Format 2.0") }
 
 sql($src, 'CHECKPOINT');

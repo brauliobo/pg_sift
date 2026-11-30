@@ -41,19 +41,25 @@ statements() {
 		echo "SELECT e.id, e.created_at, e.amount FROM ev_$t e JOIN pm_$t p ON p.member = e.member WHERE p.key = 2 ORDER BY e.created_at DESC LIMIT 5"
 	done
 }
-answers() { # NODE ON|OFF
-	local q
-	while IFS= read -r q; do
-		sql "$1" "SET sift.enable_agg = $2" "SET max_parallel_workers_per_gather = 0" "SELECT coalesce(string_agg(r::text, '|' ORDER BY r::text), '') FROM ($q) r" 2>&1
-	done < <(statements)
+answers() { # NODE ON|OFF [MODE ...]
+	local node=$1 mode q
+	shift
+	{
+		echo "SET max_parallel_workers_per_gather = 0;"
+		for mode; do
+			[[ $mode == on ]] || echo "\echo END"
+			echo "SET sift.enable_agg = $mode;"
+			while IFS= read -r q; do
+				echo "SELECT coalesce(string_agg(r::text, '|' ORDER BY r::text), '') FROM ($q) r;"
+			done < <(statements)
+		done
+	} | sql "$node"
 }
 agree() { # NODE DESCRIPTION
-	local on off
-	on=$(answers "$1" on)
-	off=$(answers "$1" off)
-	out=$on
-	check "$2: no statement fails" test "$(grep -c ERROR <<<"$on$off")" == 0
-	check "$2: the summary answers what the join does" test "$on" == "$off"
+	local out rc=0
+	out=$(answers "$1" on off 2>&1) || rc=$?
+	check "$2: no statement fails" test "$rc" -eq 0 -a "$(grep -c ERROR <<<"$out")" -eq 0
+	check "$2: the summary answers what the join does" test "${out%%$'\n'END*}" == "${out#*$'\n'END$'\n'}"
 }
 
 agree "$s" "the standby after the build"
@@ -69,10 +75,11 @@ sql "$p" "VACUUM ev_text" "VACUUM ev_uuid" >/dev/null || bail "vacuum failed"
 check "the standby catches up with the vacuum" catchup "$p" "$s"
 agree "$s" "the standby after the vacuum"
 agree "$p" "the primary"
-before=$(answers "$p" on)
+before=$(answers "$p" on) || bail "reading the primary failed"
 crash "$p"
 node_start "$p" || bail "primary restart failed"
-check "the primary after a crash answers what it did" test "$(answers "$p" on)" == "$before"
+after=$(answers "$p" on) || bail "reading the restarted primary failed"
+check "the primary after a crash answers what it did" test "$after" == "$before"
 node_promote "$s"
 sql "$s" "SET sift.test_create_format1 = off" "INSERT INTO pm_text SELECT 'member-' || m, 9 FROM generate_series(13, 20) m" "INSERT INTO ev_text SELECT 20000 + i, 'member-' || (1 + i % 60), timestamptz '2027-01-01' + i * interval '1 second', 1 FROM generate_series(1, 50) i" "VACUUM ev_text" >/dev/null || bail "the promoted standby does not write"
 agree "$s" "the promoted standby after its own writes"
