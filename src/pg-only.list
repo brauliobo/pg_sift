@@ -361,8 +361,6 @@ col/f2/scope/spool.c
 col/f2/scope/spool.h
 col/f2/scope/added.c
 col/f2/scope/build.c
-col/f2/scope/cache.c
-col/f2/scope/cache.h
 col/f2/scope/cells.c
 col/f2/scope/cur.c
 col/f2/scope/delta.c
@@ -377,8 +375,6 @@ col/f2/scope/pairs.c
 col/f2/scope/route.c
 col/f2/scope/route.h
 col/f2/scope/slot.c
-col/f2/scope/snap.c
-col/f2/scope/snap.h
 col/f2/scope/twohop.c
 col/f2/sink/sink.h
 col/f2/sink/ext.c
@@ -470,6 +466,7 @@ col/f2/l0/stage_int.h
 col/f2/l0/stage_test.c
 col/f2/part/format.c
 col/f2/part/format.h
+col/f2/part/tags.h
 col/f2/part/read.c
 col/f2/part/vis.c
 col/f2/part/vis.h
@@ -542,6 +539,7 @@ col/granule/enc_frame.c
 col/granule/enc_str.c
 col/granule/granule.c
 col/granule/granule.h
+col/granule/tstride.h
 col/granule/a.h
 col/granule/codes.c
 col/granule/dec.c
@@ -583,6 +581,7 @@ col/scope/make.c
 col/scope/memo.c
 col/scope/memo.h
 col/scope/parse.c
+col/f2/cube/access.h
 col/f2/cube/assemble.c
 col/f2/cube/build.c
 col/f2/cube/build_int.h

@@ -170,7 +170,7 @@ bool
 sift_agg_scope_topn(SiftF2Scope *sc, const ScopeSpec *sp, int64 key, bool no_key, int tie_leaf, const int *leaves, int nleaves, SiftF2ScopeCell **out, int *nout)
 {
 	const int	ring = sift_f2_scope_ring_of(sc, sp->ring_col);
-	const SiftScopeL2Root *root = no_key ? NULL : sift_scope_l2_find(&sc->meta, key);
+	const SiftScopeL2Root *root = no_key ? NULL : sift_scope_l2_find(&sc->meta, key, &(SiftScopeL2Root) {0});
 	const bool	edited = sc->nchanged > 0;
 	const int	want = edited ? sp->limit * 2 : sp->limit;
 	SiftScopeNewest *rows = palloc(want * sizeof(SiftScopeNewest));

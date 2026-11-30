@@ -415,10 +415,13 @@ read_merged(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys, co
 
 	for (uint32 i = 0; i < nkeys; i++)
 	{
+		SiftScopeL2Root scratch;
+		const SiftScopeL2Root *root = keys == NULL ? sift_scope_root_at(&sc->meta, i, &scratch) : sift_scope_l2_find(&sc->meta, keys[i], &scratch);
+		int64		key = keys == NULL ? root->scope_key : keys[i];
 		SiftScopeCubeAcc c;
 
 		st->keys_read++;
-		if (!read_cube(st, sc, sift_scope_l2_find(&sc->meta, keys[i]), keys[i], *q, w, &c))
+		if (!read_cube(st, sc, root, key, *q, w, &c))
 			continue;
 		if (any)
 		{
@@ -443,17 +446,6 @@ read_merged(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys, co
 	return !st->inexact;
 }
 
-/* The keys of the summary, for a statement that names none and does not group by the key: the join over every pair */
-static int64 *
-every_key(const SiftF2Scope *sc)
-{
-	int64	   *keys = palloc(Max(sc->meta.hdr.nkeys, 1) * sizeof(int64));
-
-	for (uint32 i = 0; i < sc->meta.hdr.nkeys; i++)
-		keys[i] = sc->meta.roots[i].scope_key;
-	return keys;
-}
-
 static bool
 read_summary(ScopeState *st, SiftF2Scope *sc, const MonthWindow *w, const int64 *keys, uint32 nkeys)
 {
@@ -461,13 +453,13 @@ read_summary(ScopeState *st, SiftF2Scope *sc, const MonthWindow *w, const int64 
 	bool		ok = true;
 
 	if (!st->spec->key_given && !st->spec->by_key)
-		return read_merged(st, sc, every_key(sc), sc->meta.hdr.nkeys, &q, w);
+		return read_merged(st, sc, NULL, sc->meta.hdr.nkeys, &q, w);
 	if (st->spec->key_array && !st->spec->by_key)
 		return read_merged(st, sc, keys, nkeys, &q, w);
 	for (uint32 i = 0; i < (st->spec->key_given ? Max(nkeys, 1) : sc->meta.hdr.nkeys); i++)
 	{
 		const int64 key = st->spec->key_given && i < nkeys ? keys[i] : 0;
-		const SiftScopeL2Root *root = !st->spec->key_given ? &sc->meta.roots[i] : i < nkeys ? sift_scope_l2_find(&sc->meta, key) : NULL;
+		const SiftScopeL2Root *root = !st->spec->key_given ? sift_scope_root_at(&sc->meta, i, &(SiftScopeL2Root) {0}) : i < nkeys ? sift_scope_l2_find(&sc->meta, key, &(SiftScopeL2Root) {0}) : NULL;
 
 		if (st->spec->by_month && st->spec->key_given && root == NULL)
 			continue;

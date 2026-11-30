@@ -1,21 +1,24 @@
-/*
- * col/f2/scope/pack.c - the object of a scope summary as the part keeps it (f2_scope.h): the serialized object behind an 8-byte header, zstd-compressed when that makes it smaller.
- * The cubes are small varint records, so the whole object compresses four to six times where each cube alone (cubewire.c) is under the size that pays for a codec.
- * The fixed-width record arrays of the object (the slices of level 0, the nodes of level 1, the roots of level 2 and the rings) are compressed byte plane by byte plane: the records of
- * an array differ in few of their bytes (offsets, counts, the steps of a ring), so the planes hold long runs where the records interleave them. A summary of 55,744 bytes packs to
- * 3,823 bytes so, against 8,161 for the records as they are (zstd 1.5.7, level 19): its part takes one page whatever the version of zstd.
- */
 #include "postgres.h"
+
+#include "fmgr.h"
+#include "utils/memutils.h"
 
 #include "col/compress.h"
 #include "col/codec/codec.h"
 #include "col/f2/scope/scope.h"
-#include "col/f2/part/format.h"
+#include "core/f2/meta.h"
+#include "core/memtrack.h"
+#include "core/page_io.h"
 
 #define SCOPE_PACK_RAW		0
 #define SCOPE_PACK_ZSTD		1			/* the object as it is (summaries written before the planes) */
 #define SCOPE_PACK_PLANES	2			/* the object with its record arrays in byte planes */
 /* STOR[STOR-SCOPE-05]: scope object zstd level 19 (level 22 measured equal at 160k rows) */
+#define SCOPE_PACK_CHUNKED	3
+#define SCOPE_CHUNK_PLANES	(UINT32_C(1) << 31)
+#define SCOPE_CHUNK_BYTES	(64U * 1024)
+#define SCOPE_CHUNK_SLOTS	8
+#define SCOPE_INDEX_SLOTS	128
 #define SCOPE_PACK_LEVEL	19
 /* the footer of a section of records: their count, a zero, the length of the pool before them (col/f2/cube/object.c) */
 #define SCOPE_FOOTER_BYTES	16
@@ -23,7 +26,8 @@
 typedef struct ScopePackHdr
 {
 	uint8		alg;
-	uint8		pad[3];
+	uint8		nspans;
+	uint8		pad[2];
 	uint32		rawlen;
 } ScopePackHdr;
 
@@ -31,8 +35,8 @@ StaticAssertDecl(sizeof(ScopePackHdr) == 8, "the header keeps the object 8-byte 
 
 typedef struct PlaneSpan
 {
-	uint64		off;
-	uint64		nrec;
+	uint32		off;
+	uint32		nrec;
 	uint32		width;
 } PlaneSpan;
 
@@ -133,8 +137,8 @@ planes_apply(char *to, const char *from, uint64 len, bool put)
 	return n >= 0;
 }
 
-void
-sift_f2_scope_pack(const StringInfoData *obj, StringInfo out)
+static void
+pack_small(const StringInfoData *obj, StringInfo out)
 {
 	ScopePackHdr h = {.alg = SCOPE_PACK_RAW,.rawlen = obj->len};
 	Size		clen = 0;
@@ -163,11 +167,9 @@ sift_f2_scope_pack(const StringInfoData *obj, StringInfo out)
 		pfree(packed);
 }
 
-char *
-sift_f2_scope_read_object(Relation index, const SiftPart *part, uint64 *len)
+static char *
+unpack_legacy(char *bytes, uint64 plen, uint64 *len)
 {
-	uint64		plen;
-	char	   *bytes = sift_part_read_section(index, part, SEC_SCOPE_HDR, &plen);
 	ScopePackHdr h;
 	char	   *obj,
 			   *planes;
@@ -176,8 +178,12 @@ sift_f2_scope_read_object(Relation index, const SiftPart *part, uint64 *len)
 		return NULL;
 	memcpy(&h, bytes, sizeof(h));
 	*len = h.rawlen;
+	if (h.rawlen > MaxAllocSize)
+		return NULL;
 	if (h.alg == SCOPE_PACK_RAW)
+	{
 		return plen - sizeof(h) == h.rawlen ? bytes + sizeof(h) : NULL;
+	}
 	if (h.alg != SCOPE_PACK_ZSTD && h.alg != SCOPE_PACK_PLANES)
 		return NULL;
 	planes = palloc(h.rawlen);
@@ -192,3 +198,334 @@ sift_f2_scope_read_object(Relation index, const SiftPart *part, uint64 *len)
 	pfree(planes);
 	return obj;
 }
+
+typedef struct ScopeChunk
+{
+	uint32		off;
+	uint32		len;
+	uint32		crc;
+} ScopeChunk;
+
+typedef struct ScopeChunkSlot
+{
+	uint32		number;
+	uint64		used;
+	char	   *bytes;
+} ScopeChunkSlot;
+
+typedef struct ScopeReader
+{
+	Relation	rel;
+	const SiftPart *part;
+	const SiftSecDirEntry *sec;
+	MemoryContext cx;
+	uint32		rawlen;
+	uint32		nchunks;
+	uint32		nspans;
+	PlaneSpan	spans[SIFT_SCOPE_SECTIONS_CAP];
+	uint32		index_first;
+	uint32		index_count;
+	uint64		tick;
+	ScopeChunk	index[SCOPE_INDEX_SLOTS];
+	ScopeChunkSlot slot[SCOPE_CHUNK_SLOTS];
+	char	   *packed;
+} ScopeReader;
+
+static uint32
+chunk_count(uint32 len)
+{
+	return len / SCOPE_CHUNK_BYTES + (len % SCOPE_CHUNK_BYTES != 0);
+}
+
+static uint64
+index_offset(uint32 nspans)
+{
+	return sizeof(ScopePackHdr) + nspans * sizeof(PlaneSpan);
+}
+
+/* Transform only complete records in this chunk. The two fragments of a split record keep their original order. */
+static bool
+chunk_planes(char *to, const char *from, uint32 off, uint32 len, const PlaneSpan *spans, uint32 nspans, bool put)
+{
+	bool		moved = false;
+
+	for (uint32 i = 0; i < nspans; i++)
+	{
+		const PlaneSpan *s = &spans[i];
+		uint32		first,
+					end;
+
+		if (off + len <= s->off || off >= s->off + (uint64) s->nrec * s->width)
+			continue;
+		first = off <= s->off ? 0 : (off - s->off + s->width - 1) / s->width;
+		end = Min(s->nrec, (off + len - s->off) / s->width);
+		if (end <= first + 1)
+			continue;
+		if (!moved)
+			memcpy(to, from, len);
+		moved = true;
+		{
+			uint32		at = s->off + first * s->width - off;
+
+			planes_move(to + at, from + at, &(PlaneSpan) {.nrec = end - first,.width = s->width}, put);
+		}
+	}
+	return moved;
+}
+
+void
+sift_f2_scope_pack(const StringInfoData *obj, StringInfo out)
+{
+	ScopePackHdr h = {.alg = SCOPE_PACK_CHUNKED,.rawlen = obj->len};
+	ScopeChunk	empty = {0};
+	PlaneSpan	spans[SIFT_SCOPE_SECTIONS_CAP];
+	uint32		n = chunk_count(h.rawlen);
+	int			nspans;
+	Size		cap;
+	char	   *packed,
+			   *planes;
+
+	if (n <= 1)
+	{
+		pack_small(obj, out);
+		return;
+	}
+
+	cap = sift_colz_bound(SIFT_CC_ALG_ZSTD, SCOPE_CHUNK_BYTES);
+	packed = cap != 0 ? palloc(cap) : NULL;
+	planes = cap != 0 ? palloc(SCOPE_CHUNK_BYTES) : NULL;
+	nspans = cap != 0 ? plane_spans(obj->data, obj->len, spans) : 0;
+	SIFT_INVARIANT(nspans >= 0, "scope summary: invalid chunk plane layout");
+	h.nspans = nspans;
+	initStringInfo(out);
+	appendBinaryStringInfo(out, (char *) &h, sizeof(h));
+	appendBinaryStringInfo(out, (char *) spans, nspans * sizeof(*spans));
+	for (uint32 i = 0; i < n; i++)
+		appendBinaryStringInfo(out, (char *) &empty, sizeof(empty));
+	for (uint32 i = 0; i < n; i++)
+	{
+		uint32		off = i * SCOPE_CHUNK_BYTES;
+		uint32		len = Min(SCOPE_CHUNK_BYTES, h.rawlen - off);
+		const char *raw = obj->data + off;
+		bool		transposed = planes != NULL && chunk_planes(planes, raw, off, len, spans, nspans, true);
+		Size		clen = packed != NULL ? sift_colz_compress(SIFT_CC_ALG_ZSTD, SCOPE_PACK_LEVEL, transposed ? planes : raw, len, packed, cap) : 0;
+		bool		compressed = clen > 0 && clen < len;
+		ScopeChunk	chunk = {.off = out->len,.len = compressed ? clen : len,.crc = sift_crc32c(raw, len)};
+
+		if (compressed && transposed)
+			chunk.len |= SCOPE_CHUNK_PLANES;
+		memcpy(out->data + index_offset(nspans) + i * sizeof(chunk), &chunk, sizeof(chunk));
+		appendBinaryStringInfo(out, compressed ? packed : raw, compressed ? clen : len);
+	}
+	if (packed != NULL)
+	{
+		pfree(planes);
+		pfree(packed);
+	}
+}
+
+static ScopeChunk
+chunk_index(ScopeReader *r, uint32 number)
+{
+	if (number < r->index_first || number - r->index_first >= r->index_count)
+	{
+		r->index_first = number / SCOPE_INDEX_SLOTS * SCOPE_INDEX_SLOTS;
+		r->index_count = Min(SCOPE_INDEX_SLOTS, r->nchunks - r->index_first);
+		sift_part_read_section_bytes(r->rel, r->part, r->sec, index_offset(r->nspans) + r->index_first * sizeof(ScopeChunk),
+									 r->index_count * sizeof(ScopeChunk), r->index);
+	}
+	return r->index[number - r->index_first];
+}
+
+static const char *
+chunk_get(ScopeReader *r, uint32 number)
+{
+	ScopeChunkSlot *s = &r->slot[0];
+	ScopeChunk	c;
+	uint32		len;
+	uint64		data_start = index_offset(r->nspans) + r->nchunks * sizeof(c);
+	bool		transposed;
+
+	for (int i = 0; i < SCOPE_CHUNK_SLOTS; i++)
+	{
+		ScopeChunkSlot *at = &r->slot[i];
+
+		if (at->bytes != NULL && at->number == number)
+		{
+			at->used = ++r->tick;
+			return at->bytes;
+		}
+		if (at->used < s->used)
+			s = at;
+	}
+	c = chunk_index(r, number);
+	transposed = (c.len & SCOPE_CHUNK_PLANES) != 0;
+	c.len &= ~SCOPE_CHUNK_PLANES;
+	len = Min(SCOPE_CHUNK_BYTES, r->rawlen - number * SCOPE_CHUNK_BYTES);
+	if (c.off < data_start || c.off > r->sec->len || c.len == 0 || c.len > len || c.len > r->sec->len - c.off || (transposed && c.len == len))
+		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid scope chunk directory entry.");
+	if (s->bytes == NULL)
+		s->bytes = MemoryContextAlloc(r->cx, SCOPE_CHUNK_BYTES);
+	if (c.len == len)
+		sift_part_read_section_bytes(r->rel, r->part, r->sec, c.off, c.len, s->bytes);
+	else
+	{
+		if (r->packed == NULL)
+			r->packed = MemoryContextAlloc(r->cx, SCOPE_CHUNK_BYTES);
+		sift_part_read_section_bytes(r->rel, r->part, r->sec, c.off, c.len, r->packed);
+		if (!sift_colz_decompress(SIFT_CC_ALG_ZSTD, r->packed, c.len, s->bytes, len))
+			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed scope chunk.");
+		if (transposed)
+		{
+			memcpy(r->packed, s->bytes, len);
+			if (!chunk_planes(s->bytes, r->packed, number * SCOPE_CHUNK_BYTES, len, r->spans, r->nspans, false))
+				SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid scope chunk plane layout.");
+		}
+	}
+	if (c.crc != sift_crc32c(s->bytes, len))
+		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope chunk checksum mismatch.");
+	s->number = number;
+	s->used = ++r->tick;
+	return s->bytes;
+}
+
+static void
+scope_read(void *arg, uint64 off, uint64 len, void *out)
+{
+	ScopeReader *r = arg;
+	char	   *dst = out;
+
+	while (len != 0)
+	{
+		uint32		local = off % SCOPE_CHUNK_BYTES;
+		uint32		take = Min(len, SCOPE_CHUNK_BYTES - local);
+		const char *chunk = chunk_get(r, off / SCOPE_CHUNK_BYTES);
+
+		memcpy(dst, chunk + local, take);
+		off += take;
+		dst += take;
+		len -= take;
+	}
+}
+
+static bool
+open_object(Relation rel, const SiftPart *part, SiftScopeSection *obj)
+{
+	const SiftSecDirEntry *sec = sift_part_section(part, SEC_SCOPE_HDR);
+	ScopePackHdr h;
+	ScopeReader *reader;
+	uint32		n;
+
+	if (sec == NULL || sec->len < sizeof(h))
+		return false;
+	sift_part_read_section_bytes(rel, part, sec, 0, sizeof(h), &h);
+	if (h.alg != SCOPE_PACK_CHUNKED)
+	{
+		uint64		packed_len;
+		char	   *bytes = sift_part_read_section(rel, part, SEC_SCOPE_HDR, &packed_len);
+
+		obj->p = unpack_legacy(bytes, packed_len, &obj->len);
+		return obj->p != NULL;
+	}
+	n = chunk_count(h.rawlen);
+	if (h.rawlen > MaxAllocSize || n == 0 || h.nspans > SIFT_SCOPE_SECTIONS_CAP || sec->len < index_offset(h.nspans) + n * sizeof(ScopeChunk))
+		return false;
+	reader = palloc0(sizeof(*reader));
+	*reader = (ScopeReader) {.rel = rel,.part = part,.sec = sec,.cx = CurrentMemoryContext,.rawlen = h.rawlen,.nchunks = n,.nspans = h.nspans};
+	if (reader->nspans > 0)
+		sift_part_read_section_bytes(rel, part, sec, sizeof(h), reader->nspans * sizeof(PlaneSpan), reader->spans);
+	for (uint32 i = 0; i < reader->nspans; i++)
+	{
+		const PlaneSpan *s = &reader->spans[i];
+
+		if (s->width == 0 || s->width > SCOPE_CHUNK_BYTES || s->off + (uint64) s->nrec * s->width > h.rawlen)
+			return false;
+	}
+	*obj = (SiftScopeSection) {.len = h.rawlen,.read = scope_read,.arg = reader};
+	return true;
+}
+
+bool
+sift_f2_scope_open_part(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags)
+{
+	SiftScopeSection obj = {0};
+
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope summary");
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	bool		ok = open_object(rel, part, &obj) && sift_scope_meta_open_range(m, &obj, flags);
+
+	MemoryContextSwitchTo(old);
+	if (ok)
+		m->owner = cx;
+	else
+		MemoryContextDelete(cx);
+	return ok;
+}
+
+const SiftManifestScopeRef *
+sift_f2_scope_ref(const SiftPlanSnapshot *plan, int ord)
+{
+	for (int i = 0; i < plan->nscopes; i++)
+		if (plan->scopes[i].scope_ord == ord && (plan->scopes[i].flags & SIFT_SCOPEREF_ACTIVE))
+			return &plan->scopes[i];
+	return NULL;
+}
+
+void
+sift_f2_scope_open_ref(Relation rel, const SiftManifestScopeRef *ref, SiftScopeMeta *m, uint32 flags)
+{
+	if (!sift_f2_scope_open_part(rel, sift_part_open(rel, ref->header_blk, ref->meta_gen, 0), m, flags))
+		SIFT_CORRUPT(rel, "The summary of scope %d is damaged.", ref->scope_ord);
+}
+
+#ifdef SIFT_TESTING
+
+PG_FUNCTION_INFO_V1(sift_test_scope_pack_legacy);
+
+Datum
+sift_test_scope_pack_legacy(PG_FUNCTION_ARGS)
+{
+	typedef struct LegacyObject
+	{
+		SiftScopeMetaHeader hdr;
+		SiftScopeTopKEntry ring[32];
+		SiftScopeSecEntry dir[2];
+		SiftScopeTrailer trailer;
+	} LegacyObject;
+	LegacyObject raw = {.hdr = {.magic = SIFT_SCOPE_META_MAGIC}};
+	ScopePackHdr hdr = {.rawlen = sizeof(raw)};
+	char	   *decoded;
+	uint64		len = 0;
+	StringInfoData packed;
+	Size		cap = sift_colz_bound(SIFT_CC_ALG_ZSTD, sizeof(raw));
+	char	   *bytes = palloc(sizeof(hdr) + Max(cap, sizeof(raw)));
+
+	raw.dir[0] = (SiftScopeSecEntry) {.tag = SEC_SCOPE_HDR,.len = sizeof(raw.hdr)};
+	raw.dir[1] = (SiftScopeSecEntry) {.tag = SEC_SCOPE_TOPK,.off = offsetof(LegacyObject, ring),.len = sizeof(raw.ring)};
+	raw.trailer = (SiftScopeTrailer) {SIFT_SCOPE_META_MAGIC, 2, offsetof(LegacyObject, dir)};
+	for (uint32 i = 0; i < lengthof(raw.ring); i++)
+		raw.ring[i] = (SiftScopeTopKEntry) {i * 512, i * 8};
+
+	memcpy(bytes, &hdr, sizeof(hdr));
+	memcpy(bytes + sizeof(hdr), &raw, sizeof(raw));
+	decoded = unpack_legacy(bytes, sizeof(hdr) + sizeof(raw), &len);
+	if (decoded == NULL || len != sizeof(raw) || memcmp(decoded, &raw, len) != 0)
+		PG_RETURN_BOOL(false);
+	if (cap == 0)
+		PG_RETURN_BOOL(true);
+
+	hdr.alg = SCOPE_PACK_ZSTD;
+	memcpy(bytes, &hdr, sizeof(hdr));
+	cap = sift_colz_compress(SIFT_CC_ALG_ZSTD, SCOPE_PACK_LEVEL, &raw, sizeof(raw), bytes + sizeof(hdr), cap);
+	decoded = unpack_legacy(bytes, sizeof(hdr) + cap, &len);
+	if (decoded == NULL || len != sizeof(raw) || memcmp(decoded, &raw, len) != 0)
+		PG_RETURN_BOOL(false);
+
+	pack_small(&(StringInfoData) {.data = (char *) &raw,.len = sizeof(raw)}, &packed);
+	if ((uint8) packed.data[0] != SCOPE_PACK_PLANES)
+		PG_RETURN_BOOL(false);
+	decoded = unpack_legacy(packed.data, packed.len, &len);
+	PG_RETURN_BOOL(decoded != NULL && len == sizeof(raw) && memcmp(decoded, &raw, len) == 0);
+}
+
+#endif

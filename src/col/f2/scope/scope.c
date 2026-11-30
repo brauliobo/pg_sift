@@ -16,7 +16,6 @@
 #include "col/f2/del/delvec.h"
 #include "col/f2/cache.h"
 #include "col/f2/scope/scope.h"
-#include "col/f2/scope/cache.h"
 #include "col/f2/store/schema.h"
 #include "col/f2/part/vis.h"
 #include "col/scope/scope.h"
@@ -265,24 +264,6 @@ scope_abandon(MemoryContext cx, MemoryContext old, Relation rel, Relation heap)
 	return NULL;
 }
 
-/* The summary of scope ord as the directory names it: the entry of the backend's cache when the statement reads the cubes of a snapshot (live), else the object read from its part, rings unpacked */
-static const SiftScopeMeta *
-scope_object(Relation rel, const SiftPlanSnapshot *plan, int ord, MemoryContext cx, bool live, SiftScopeMeta *own)
-{
-	const SiftManifestScopeRef *ref = sift_f2_scope_cache_ref(plan, ord);
-	uint64		len;
-	char	   *bytes;
-
-	if (ref == NULL)
-		return NULL;
-	if (live)
-		return sift_f2_scope_cache_get(rel, plan, ord, cx);
-	bytes = sift_f2_scope_read_object(rel, sift_part_open(rel, ref->header_blk, ref->meta_gen, 0), &len);
-	if (bytes == NULL || !sift_scope_meta_open(own, bytes, len))
-		SIFT_CORRUPT(rel, "The summary of scope %d is damaged.", ord);
-	return own;
-}
-
 uint64
 sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m)
 {
@@ -307,7 +288,7 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 		}
 	for (uint32 i = 0; i < m->hdr.nparts; i++)
 	{
-		const SiftScopePartMapEntry *e = &m->parts[i];
+		const SiftScopePartMapEntry *e = sift_scope_part_at(m, i, &(SiftScopePartMapEntry) {0});
 		uint32		at;
 		int			k,
 					j;
@@ -335,24 +316,19 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 	SiftF2Scope *sc = palloc0(sizeof(SiftF2Scope));
 	SiftF2ScopeCfg *cfg = palloc(sizeof(SiftF2ScopeCfg));
 	SiftF2ScopeParts *p;
-	const SiftScopeMeta *meta;
+	const SiftManifestScopeRef *ref = sift_f2_scope_ref(plan, ord);
 	uint64		missing;
 	Relation	heap = sift_f2s_is_table(store) ? rel : table_open(sift_scope_fact_oid(rel), AccessShareLock);
 
-	meta = scope_object(rel, plan, ord, cx, live, &sc->meta);
-	if (meta == NULL)
+	if (ref == NULL)
 		return scope_abandon(cx, old, rel, heap);
-	if (!sift_f2s_schema_matches(store, meta))
+	sift_f2_scope_open_ref(rel, ref, &sc->meta, SIFT_SMETA_OPEN_LAZY_TOPK);
+	if (!sift_f2s_schema_matches(store, &sc->meta))
 	{
 		if (live)
 			return scope_abandon(cx, old, rel, heap);
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("the summary of scope %d of \"%s\" is of the columns the table had before it was altered", ord, RelationGetRelationName(rel)),
 						errhint("Run VACUUM on the table: it builds the summary again.")));
-	}
-	if (meta != &sc->meta)
-	{
-		sc->meta = *meta;
-		sc->cached = meta;
 	}
 	sift_f2s_cfg(rel, store, ord, cfg);
 	sift_f2s_cfg_rings_of(cfg, store, &sc->meta);
@@ -360,7 +336,7 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 	p = sift_f2s_parts_new(rel, store, heap, cfg, snap, NULL, sc->meta.hdr.nparts);
 	p->excl_leaf = excl_col > 0 ? store->att_first[excl_col] : -1;
 	p->km = km;
-	missing = sift_f2s_named_parts(p, plan, meta);
+	missing = sift_f2s_named_parts(p, plan, &sc->meta);
 	if (missing != 0 && live)
 		return scope_abandon(cx, old, rel, heap);
 	if (missing != 0)
@@ -371,7 +347,7 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 		return scope_abandon(cx, old, rel, heap);
 	if (live && (!sift_f2s_deltas_clear(rel, store, ord, &mr) || !sift_f2s_pair_edits(rel, ord, &sc->meta, snap, keys, nkeys, km, &sc->changed, &sc->nchanged)))
 		return scope_abandon(cx, old, rel, heap);
-	p->pair_gen = live ? sift_f2_scope_cache_ref(plan, ord)->meta_gen : 0;
+	p->pair_gen = live ? ref->meta_gen : 0;
 	p->meta = &sc->meta;
 	if (live && sc->nchanged > 0)
 	{
@@ -388,7 +364,7 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 	}
 	p->fkeys = keys;
 	p->nfkeys = nkeys;
-	if (live && !sift_f2s_overlay_open(p, plan, &sc->meta, sc->cached))
+	if (live && !sift_f2s_overlay_open(p, plan, &sc->meta))
 		return scope_abandon(cx, old, rel, heap);
 	if (!live)
 		sift_f2s_stored_visibility(p, &mr);
@@ -434,8 +410,7 @@ sift_f2_scope_close(SiftF2Scope *sc)
 	Relation	heap = sc->heap;
 	bool		own_heap = heap != sc->rel;
 
-	if (sc->cached == NULL)
-		sift_scope_meta_close(&sc->meta);
+	sift_scope_meta_close(&sc->meta);
 	MemoryContextDelete(sc->cx);
 	if (own_heap)
 		table_close(heap, NoLock);
@@ -444,12 +419,7 @@ sift_f2_scope_close(SiftF2Scope *sc)
 bool
 sift_f2_scope_rings(SiftF2Scope *sc)
 {
-	if (sc->cached == NULL)
-		return true;
-	if (!sift_f2_scope_cache_rings(sc->cached))
-		return false;
-	sc->meta = *sc->cached;
-	return true;
+	return sift_scope_meta_ensure_topk(&sc->meta);
 }
 
 int

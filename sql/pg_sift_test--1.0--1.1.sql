@@ -24,6 +24,7 @@ CREATE FUNCTION sift._test_f2_scope_latest(index regclass, scope_ord int4, scope
 CREATE FUNCTION sift._test_f2_scope_info(index regclass, scope_ord int4) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_scope_info' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_scope_current(index regclass, scope_ord int4) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_f2_scope_current' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_scope_refresh(index regclass) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_f2_scope_refresh' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_scope_pack_legacy() RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_scope_pack_legacy' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_scope_dir(index regclass)
 	RETURNS TABLE(scope_ord int4, flags int4, header_blk int8, meta_gen int8)
 	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_dir' LANGUAGE C STRICT;

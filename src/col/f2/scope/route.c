@@ -12,7 +12,6 @@
 #include "col/f2/scope/scope.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
-#include "col/f2/scope/cache.h"
 #include "col/f2/scope/route.h"
 
 /* A router earns its cost when the keys take at most this share of the granules; above it the scan reads nearly all of them anyway */
@@ -35,9 +34,13 @@ router_of(const SiftScopeMeta *m, const SiftScopeReadMask *mask)
 	r->mask = *mask;
 	r->parts = palloc(Max(m->hdr.nparts, 1) * sizeof(SiftScopeRoutePart));
 	for (uint32 e = 0; e < m->hdr.nparts; e++)
-		if (m->parts[e].part_gen != 0)
-			r->parts[r->nparts++] = (SiftScopeRoutePart) {m->parts[e].part_gen, m->parts[e].base_granule_idx, m->parts[e].ngranules,
-				sift_rmask_want_span(mask, m->parts[e].base_granule_idx, m->parts[e].ngranules)};
+	{
+		const SiftScopePartMapEntry *p = sift_scope_part_at(m, e, &(SiftScopePartMapEntry) {0});
+
+		if (p->part_gen != 0)
+			r->parts[r->nparts++] = (SiftScopeRoutePart) {p->part_gen, p->base_granule_idx, p->ngranules,
+				sift_rmask_want_span(mask, p->base_granule_idx, p->ngranules)};
+	}
 	qsort(r->parts, r->nparts, sizeof(SiftScopeRoutePart), part_by_gen);
 	return r;
 }
@@ -103,7 +106,9 @@ sift_f2_scope_build_router(Relation rel, int ord, Snapshot snap, const int64 *ke
 	MemoryContext scratch,
 				old;
 	const SiftPlanSnapshot *plan;
-	const SiftScopeMeta *meta;
+	SiftScopeMeta m;
+	const SiftScopeMeta *meta = &m;
+	const SiftManifestScopeRef *ref;
 	SiftScopeReadMask mask;
 	SiftScopeRouter *r = NULL;
 
@@ -112,8 +117,10 @@ sift_f2_scope_build_router(Relation rel, int ord, Snapshot snap, const int64 *ke
 	scratch = sift_mem_allocset_create(mcxt, "sift scope router");
 	old = MemoryContextSwitchTo(scratch);
 	plan = sift_plan_cache_get(rel, scratch);
-	meta = sift_f2_scope_cache_get(rel, plan, ord, scratch);
-	if (meta != NULL && sift_f2s_schema_matches(store, meta) && route_mask(rel, store, plan, meta, ord, snap, keys, nkeys, km, &mask))
+	ref = sift_f2_scope_ref(plan, ord);
+	if (ref != NULL)
+		sift_f2_scope_open_ref(rel, ref, &m, SIFT_SMETA_OPEN_LAZY_TOPK);
+	if (ref != NULL && sift_f2s_schema_matches(store, meta) && route_mask(rel, store, plan, meta, ord, snap, keys, nkeys, km, &mask))
 	{
 		const Size bytes = Max((mask.n + UINT64CONST(63)) / 64, 1) * sizeof(uint64);
 

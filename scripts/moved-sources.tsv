@@ -547,8 +547,6 @@ src/col/f2/scope/scope.c	src/col/f2/f2_scope.c
 src/col/f2/scope/scope.h	src/col/f2/f2_scope.h	
 src/col/f2/scope/added.c	src/col/f2/f2_scope_added.c	
 src/col/f2/scope/build.c	src/col/f2/f2_scope_build.c	
-src/col/f2/scope/cache.c	src/col/f2/f2_scope_cache.c	
-src/col/f2/scope/cache.h	src/col/f2/f2_scope_cache.h	
 src/col/f2/scope/cells.c	src/col/f2/f2_scope_cells.c	
 src/col/f2/scope/cur.c	src/col/f2/f2_scope_cur.c	
 src/col/f2/scope/delta.c	src/col/f2/f2_scope_delta.c	
@@ -564,8 +562,6 @@ src/col/f2/scope/probe.c	src/col/f2/f2_scope_probe.c
 src/col/f2/scope/route.c	src/col/f2/f2_scope_route.c	
 src/col/f2/scope/route.h	src/col/f2/f2_scope_route.h	
 src/col/f2/scope/slot.c	src/col/f2/f2_scope_slot.c	
-src/col/f2/scope/snap.c	src/col/f2/f2_scope_snap.c	
-src/col/f2/scope/snap.h	src/col/f2/f2_scope_snap.h	
 src/col/f2/scope/twohop.c	src/col/f2/f2_scope_twohop.c	
 src/col/f2/sink/sink.h	src/col/f2/f2_sink.h	
 src/col/f2/sink/ext.c	src/col/f2/f2_sink_ext.c	

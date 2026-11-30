@@ -14,6 +14,7 @@
 
 #include "agg/vec.h"
 #include "col/chunk_hint.h"
+#include "col/granule/tstride.h"
 #include "col/f2/part/format.h"
 
 #define SIFT_GRANULE_ROWS		8192
@@ -669,23 +670,6 @@ sift_tid_block_bit(uint64 tid)
 {
 	return UINT64CONST(1) << (((tid >> 16) * UINT64CONST(0x9E3779B97F4A7C15)) >> 58);
 }
-
-#define SIFT_TSTRIDE_ROWS		256
-
-/* The least and the greatest time of 256 rows of a granule (SEC_GRANULE_TSTRIDE: a header, the first stride of each granule, then the strides) */
-typedef struct SiftTimeStride
-{
-	int64		time_min;
-	int64		time_max;
-} SiftTimeStride;
-
-StaticAssertDecl(sizeof(SiftTimeStride) == 16, "SiftTimeStride is 16 bytes");
-
-typedef struct SiftTStrideHeader
-{
-	uint32		ngranules;
-	uint32		total_strides;
-} SiftTStrideHeader;
 
 /* The strides of granule g of an opened part (palloc'd, *n of them); NULL when the part keeps no time index */
 extern SiftTimeStride *sift_part_read_tstride(Relation rel, const SiftPart *part, uint32 g, int *n);

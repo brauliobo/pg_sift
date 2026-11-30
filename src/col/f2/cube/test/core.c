@@ -568,7 +568,8 @@ scenario_build(TCheck *t)
 	}
 	{
 		uint32		code_len;
-		const char *s = sift_scope_dict_get(&m, 0, &code_len);
+		char *owned;
+		const char *s = sift_scope_dict_get(&m, 0, &code_len, &owned);
 
 		TCHK(t, s != NULL && code_len == 2 && s[0] == 'v', "the canonical dictionary holds the strings");
 	}
@@ -597,12 +598,12 @@ scenario_lookup(TCheck *t)
 	TCHK(t, m.keydir.len == (uint64) (m.hdr.nkeys + 255) / 256 * 8 && m.hdr.nkeys > 256, "the key directory has a fence for every 256 keys: %llu bytes", (unsigned long long) m.keydir.len);
 	for (int64 key = 90; key < 100 + 7 * 700 + 20; key++)
 	{
-		const SiftScopeL2Root *r = sift_scope_l2_find(&m, key);
+		const SiftScopeL2Root *r = sift_scope_l2_find(&m, key, &(SiftScopeL2Root) {0});
 
 		if (r != NULL)
 			TCHK(t, r->scope_key == key, "a lookup of %lld found %lld", (long long) key, (long long) r->scope_key);
 	}
-	TCHK(t, sift_scope_l2_find(&m, INT64_MIN) == NULL && sift_scope_l2_find(&m, INT64_MAX) == NULL, "keys outside the range");
+	TCHK(t, sift_scope_l2_find(&m, INT64_MIN, &(SiftScopeL2Root) {0}) == NULL && sift_scope_l2_find(&m, INT64_MAX, &(SiftScopeL2Root) {0}) == NULL, "keys outside the range");
 	OUTL(t, "lookup keys_in_object=%lld fences=%lld", (long long) with_rows, (long long) m.keydir.len / 8);
 }
 
@@ -647,7 +648,7 @@ scenario_topk(TCheck *t)
 		for (uint32 k = 0; k < tpm->nkeys; k++)
 		{
 			int64		key = tpm->scope_keys[k];
-			const SiftScopeL2Root *r = sift_scope_l2_find(&m, key);
+			const SiftScopeL2Root *r = sift_scope_l2_find(&m, key, &(SiftScopeL2Root) {0});
 			SiftScopeNewest truth[200],
 						got[200];
 			uint32		counts[3] = {20, 64, 100};
@@ -686,7 +687,7 @@ scenario_topk(TCheck *t)
 	for (uint32 k = 0; k < tpm->nkeys; k++)
 	{
 		int64		key = tpm->scope_keys[k];
-		const SiftScopeL2Root *r = sift_scope_l2_find(&m, key);
+		const SiftScopeL2Root *r = sift_scope_l2_find(&m, key, &(SiftScopeL2Root) {0});
 		SiftScopeNewest truth[40],
 					got[40];
 		uint32		from_ring,
@@ -779,7 +780,7 @@ scenario_robust(TCheck *t)
 
 		copy[at] ^= 1 << TRAND(t, 8);
 		if (sift_scope_meta_open(&m, copy, obj.len) && m.hdr.nkeys > 0)
-			(void) sift_scope_l2_find(&m, m.roots[0].scope_key);
+			(void) sift_scope_l2_find(&m, m.roots[0].scope_key, &(SiftScopeL2Root) {0});
 		pfree(copy);
 	}
 	OUTL(t, "robust prefixes_refused=%lld of=%lld", (long long) refused, (long long) obj.len);
@@ -876,7 +877,7 @@ coded_world(TCheck *t, const TWorldSpec *sp, int64 *blooms, int64 *exacts, int64
 	}
 	for (uint32 k = 0; k < tpm->nkeys; k++)
 	{
-		const SiftScopeL2Root *r = sift_scope_l2_find(&m, tpm->scope_keys[k]);
+		const SiftScopeL2Root *r = sift_scope_l2_find(&m, tpm->scope_keys[k], &(SiftScopeL2Root) {0});
 
 		if (r == NULL)
 			continue;

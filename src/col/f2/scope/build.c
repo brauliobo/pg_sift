@@ -4,6 +4,8 @@
  */
 #include "postgres.h"
 
+#include "port/pg_crc32c.h"
+
 #include "access/relation.h"
 #include "access/table.h"
 #include "access/xact.h"
@@ -67,21 +69,27 @@ unnamed_written(Relation rel)
 
 /* The part a summary is kept in: one section, the object */
 static SiftManifestScopeRef
+write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 gen, uint32 nkeys)
+{
+	SiftPartIn	in = {.part_id = 0,.part_gen = gen,.level = 0,.ncols = 0,.flags = SIFT_PART_FLAG_SCOPE,.nrows = nkeys,.ngranules = 0,.granule_rows = SIFT_GRANULE_ROWS,
+	.min_xid = sift_xid_to_fxid(FrozenTransactionId),.max_xid = sift_xid_to_fxid(FrozenTransactionId),.sections = sec,.nsections = 1,.inline_extent_cap = -1,.bulk_tail = true};
+	SiftPartDesc d;
+
+	unnamed_written(rel);
+	d = sift_part_write(rel, &in);
+	return (SiftManifestScopeRef) {.scope_ord = ord,.flags = SIFT_SCOPEREF_ACTIVE,.header_blk = d.header_blk,.meta_gen = gen};
+}
+
+static SiftManifestScopeRef
 write_object(Relation rel, int ord, const StringInfoData *obj, uint64 gen, uint32 nkeys)
 {
 	StringInfoData packed;
-	SiftSecInput sec = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
-	SiftPartIn	in = {.part_id = 0,.part_gen = gen,.level = 0,.ncols = 0,.flags = SIFT_PART_FLAG_SCOPE,.nrows = nkeys,.ngranules = 0,.granule_rows = SIFT_GRANULE_ROWS,
-	.min_xid = sift_xid_to_fxid(FrozenTransactionId),.max_xid = sift_xid_to_fxid(FrozenTransactionId),.sections = &sec,.nsections = 1,.inline_extent_cap = -1,.bulk_tail = true};
-	SiftPartDesc d;
+	SiftManifestScopeRef ref;
 
 	sift_f2_scope_pack(obj, &packed);
-	sec.data = packed.data;
-	sec.len = packed.len;
-	unnamed_written(rel);
-	d = sift_part_write(rel, &in);
+	ref = write_summary(rel, ord, &(SiftSecInput) {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED,.data = packed.data,.len = packed.len}, gen, nkeys);
 	pfree(packed.data);
-	return (SiftManifestScopeRef) {.scope_ord = ord,.flags = SIFT_SCOPEREF_ACTIVE,.header_blk = d.header_blk,.meta_gen = gen};
+	return ref;
 }
 
 static void
@@ -403,8 +411,12 @@ diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRead *mr, c
 		pfree(parts);
 	}
 	for (uint32 e = 0; e < old->hdr.nparts; e++)
-		if (old->parts[e].part_gen != 0 && !seen[e])
-			d->retired[d->nretired++] = old->parts[e].part_gen;
+		{
+			uint64		gen = sift_scope_part_at(old, e, &(SiftScopePartMapEntry) {0})->part_gen;
+
+			if (gen != 0 && !seen[e])
+				d->retired[d->nretired++] = gen;
+		}
 	pfree(seen);
 }
 
@@ -442,7 +454,7 @@ refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 			if (ngranules == 0)
 				continue;
 			if (sift_f2s_gen_map_find(&named, parts[j].part_gen, &at))
-				base = old->parts[at].base_granule_idx;
+				base = sift_scope_part_at(old, at, &(SiftScopePartMapEntry) {0})->base_granule_idx;
 			next += base == next ? ngranules : 0;
 			(void) sift_f2s_parts_add(p, &parts[j], mr->entries[k].part_id, base, ngranules);
 		}
@@ -631,21 +643,54 @@ sift_f2_scope_blocks(Relation rel, int ord, SiftExtent **ext, int *n)
 	return true;
 }
 
+typedef struct ScopeCopy
+{
+	Relation	rel;
+	const SiftPart *part;
+	const SiftSecDirEntry *sec;
+	pg_crc32c	crc;
+} ScopeCopy;
+
+static void
+copy_summary(void *arg, uint64 off, uint64 len, char *out)
+{
+	ScopeCopy  *copy = arg;
+
+	sift_part_read_section_bytes(copy->rel, copy->part, copy->sec, off, len, out);
+	COMP_CRC32C(copy->crc, out, len);
+	if (off + len == copy->sec->len)
+	{
+		FIN_CRC32C(copy->crc);
+		if (!EQ_CRC32C(copy->crc, copy->sec->crc32c))
+			SIFT_SEG_CORRUPT(copy->rel, copy->part->hdr.part_gen, "Scope section checksum mismatch.");
+	}
+}
+
 void
 sift_f2_scope_move(Relation rel, int ord)
 {
 	int			nscope = sift_f2s_nscopes(sift_f2_store_open(rel));
 	SiftManifestScopeRef *refs = current_refs(rel, nscope);
 	SiftPart   *part = sift_part_open(rel, refs[ord].header_blk, refs[ord].meta_gen, 0);
-	StringInfoData obj = {0};
+	const SiftSecDirEntry *sec = sift_part_section(part, SEC_SCOPE_HDR);
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 	bool	   *replaced = palloc0(nscope * sizeof(bool));
-	uint64		len;
+	ScopeCopy	copy = {.rel = rel,.part = part,.sec = sec};
+	SiftSecInput input = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
 
-	obj.data = sift_f2_scope_read_object(rel, part, &len);
-	obj.len = (int) len;
+	if (sec == NULL)
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Missing scope section.");
+	if (sec->flags & SIFT_SEC_FLAG_INLINE)
+		input.data = sift_part_read_section(rel, part, SEC_SCOPE_HDR, &input.len);
+	else
+	{
+		INIT_CRC32C(copy.crc);
+		input.len = sec->len;
+		input.fill = copy_summary;
+		input.fill_arg = &copy;
+	}
 	replaced[ord] = true;
-	refs[ord] = write_object(rel, ord, &obj, sift_manifest_new_gen(rel, 1), (uint32) part->hdr.nrows);
+	refs[ord] = write_summary(rel, ord, &input, sift_manifest_new_gen(rel, 1), (uint32) part->hdr.nrows);
 	commit_scopes(rel, &mr, refs, nscope, replaced);
 }
 
@@ -656,11 +701,11 @@ names_dropped(Relation rel, int ord, const SiftManifestEdit *edit)
 	SiftScopeMeta old;
 	bool		named = false;
 
-	if (!sift_f2s_object(rel, ord, &old, 0))
+	if (!sift_f2s_object(rel, ord, &old, SIFT_SMETA_OPEN_LAZY_TOPK))
 		return false;
 	for (uint32 i = 0; i < old.hdr.nparts && !named; i++)
 		for (int d = 0; d < edit->ndrop && !named; d++)
-			named = old.parts[i].part_gen == edit->drop_gens[d];
+			named = sift_scope_part_at(&old, i, &(SiftScopePartMapEntry) {0})->part_gen == edit->drop_gens[d];
 	sift_scope_meta_close(&old);
 	return named;
 }

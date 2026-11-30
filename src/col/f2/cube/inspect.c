@@ -48,7 +48,7 @@ roots_with_ring(const SiftScopeMeta *m)
 	int32		n = 0;
 
 	for (uint32 k = 0; k < m->hdr.nkeys; k++)
-		n += m->roots[k].topk_count > 0;
+		n += sift_scope_root_at(m, k, &(SiftScopeL2Root) {0})->topk_count > 0;
 	return n;
 }
 
@@ -56,14 +56,12 @@ static void
 scope_row(ReturnSetInfo *rsi, const SiftApiRel *r, const SiftManifestScopeRef *ref)
 {
 	SiftPart   *part = sift_part_open(r->rel, ref->header_blk, ref->meta_gen, 0);
-	uint64		len;
-	char	   *obj = sift_f2_scope_read_object(r->rel, part, &len);
 	SiftScopeMeta m;
 	SiftScopeSpecs *specs = sift_scope_specs(r->rel);
 	Datum		v[SC_NCOLS] = {0};
 	bool		nulls[SC_NCOLS] = {false};
 
-	if (obj == NULL || !sift_scope_meta_open(&m, obj, len))
+	if (!sift_f2_scope_open_part(r->rel, part, &m, SIFT_SMETA_OPEN_LAZY_TOPK))
 		SIFT_DAMAGE_INDEX(r->rel, errmsg("the summary of scope %u of \"%s\" is not readable", ref->scope_ord, RelationGetRelationName(r->rel)));
 	v[SC_SCOPE_ORD] = Int16GetDatum((int16) ref->scope_ord);
 	nulls[SC_SCOPE_NAME] = specs == NULL || ref->scope_ord >= specs->n;

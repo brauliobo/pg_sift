@@ -148,6 +148,7 @@ typedef struct SiftKeyRec
 	const char *topk;
 	bool		topk_wide;		/* the entries at topk are of the wide ring */
 	const char *monthmap;
+	const SiftScopeMeta *from;
 	const char *l2block;		/* the level-2 cubes of the key, one run of the source pool (SIFT_L2_SINGLE_L1: none) */
 	uint32		l2block_len;
 	uint32		l2block_off;
@@ -211,7 +212,8 @@ extern void sift_put_refs(StringInfo out, const SiftScopeGranRef *refs, uint32 n
 typedef struct SiftKeyPlan
 {
 	int64		key;
-	const SiftScopeL2Root *old;	/* NULL: the key is new */
+	const SiftScopeL2Root *old;
+	SiftScopeL2Root old_root;	/* NULL: the key is new */
 	bool	   *dirty_node;		/* for each node of old: it goes */
 	uint32	   *drop;			/* ascending: the granules of the nodes that go */
 	uint32		ndrop;
@@ -286,6 +288,5 @@ typedef struct SiftScopeDict
 extern void sift_sdict_init(SiftScopeDict *d, MemoryContext mcxt);
 extern uint32 sift_sdict_intern(SiftScopeDict *d, const char *s, uint32 len);
 extern void sift_sdict_write(const SiftScopeDict *d, StringInfo out);
-extern bool sift_sdict_seed(SiftScopeDict *d, const char *p, uint64 len);
 
 #endif							/* SIFT_COL_SCOPE_INT_H */

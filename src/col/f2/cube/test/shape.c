@@ -226,7 +226,7 @@ scope_scenario_nullfilter(TCheck *t)
 	tw_check_latest(t, &w, &m, tpm, &e, "nullfilter");
 	for (uint32 k = 0; k < tpm->nkeys; k++)
 	{
-		const SiftScopeL2Root *r = sift_scope_l2_find(&m, tpm->scope_keys[k]);
+		const SiftScopeL2Root *r = sift_scope_l2_find(&m, tpm->scope_keys[k], &(SiftScopeL2Root) {0});
 
 		for (uint32 ring = 1; r != NULL && ring < m.ntopk_rings; ring++)
 		{
@@ -283,7 +283,7 @@ scope_scenario_nullfilter(TCheck *t)
 	{
 		SiftScopeMeta bad;
 		SiftScopeMetaHeader hd = m.hdr;
-		uint64		hdr_off = (const char *) m.parts - m.base - sizeof(hd);
+		uint64		hdr_off = m.partmap.off - sizeof(hd);
 		char	   *copy = memcpy(palloc(plain.len), plain.data, plain.len);
 
 		hd.reserved[1] = 0xFFFF;
