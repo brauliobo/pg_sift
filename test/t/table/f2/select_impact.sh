@@ -7,7 +7,7 @@
 #   1 pruned time window of a multi-part sift_table   2 SiftAgg GROUP BY over a column no update touched, the patched one, the pre-aggregates   3 top-N ORDER BY .. LIMIT 20
 #   4 scope summary of one key and of every key            5 point read of a sift_table under column deltas                                           6 BM25 ranked search
 # Every case prints CHURN_ROW case | 1x | 2x | 4x | growth_factor | limit | verdict as a TAP comment. The limits are those of Spec 97: dirty reads <= 2.0x the clean ones (2.5x
-# for the pruned window), the third cycle <= 1.25x the first, and the settled reads <= 1.15x the clean ones. A time passes when its median or its best run is within the limit of the clean one plus 3 ms:
+# for the pruned window), the third cycle <= 1.25x the first, and the settled reads <= 1.15x the clean ones. A time passes when its median or its best run is within the limit of the clean one plus 3 ms (0.5 ms for scope summaries):
 # a read of a few milliseconds is not a measurement of the host that runs a test beside others.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
@@ -23,7 +23,7 @@ sift.maintenance_naptime = 200"
 node_start cs || bail "start failed"
 
 declare -A V
-declare -A RUNS=([topn]=3)
+declare -A RUNS=([topn]=3 [scope1]=9 [scopekeys]=9)
 SLACK_MS=3
 
 # measure_all STAGE CASE=QUERY...: the median time, the median buffers and the best time of the runs (5, RUNS) of every QUERY, in one session
@@ -31,7 +31,7 @@ measure_all() {
 	local stage=$1 spec out r i=0 names=() stmts=()
 	shift
 	for spec; do names+=("${spec%%=*}"); stmts+=("SELECT churn_measure(\$q\$${spec#*=}\$q\$, ${RUNS[${spec%%=*}]:-5})"); done
-	out=$(sql cs "LOAD 'pg_sift'" "${stmts[@]}") || bail "measure $stage failed: $out"
+	out=$(sql cs "LOAD 'pg_sift'" "SET default_transaction_isolation = '${sample_isolation:-read committed}'" "${stmts[@]}") || bail "measure $stage failed: $out"
 	for r in $out; do IFS='|' read -r V[ms.${names[i]}.$stage] V[bf.${names[i]}.$stage] V[mn.${names[i]}.$stage] <<<"$r"; i=$((i + 1)); done
 	((i == ${#names[@]})) || bail "measure $stage: ${#names[@]} cases, $i answers: $out"
 }
@@ -164,6 +164,7 @@ check "3 top-N: reads <= 2.0x the clean ones with 25% and 50% of the rows delete
 check "3 top-N: settled reads <= 1.15x the clean ones after the deletes" emit_all post 1.15 post d50 dpost post topn
 
 # 2, 4: a sift_col index with pre-aggregates and a scope on a heap table, 10%, 25% and 50% of the facts deleted
+sql cs "ALTER DATABASE postgres SET sift.async_maintenance = off" || bail "could not pause scope maintenance"
 sql cs "CREATE TABLE dim_scope (member_id int NOT NULL, scope_id int NOT NULL)" "CREATE UNIQUE INDEX dim_scope_u ON dim_scope (member_id, scope_id)" \
 	"INSERT INTO dim_scope SELECT g, g % 50 FROM generate_series(1, 1000) g" \
 	"CREATE TABLE fact_col (id int PRIMARY KEY, member_id int NOT NULL, ts timestamptz NOT NULL, grp int, x int, y int) WITH (autovacuum_enabled = false)" \
@@ -171,31 +172,35 @@ sql cs "CREATE TABLE dim_scope (member_id int NOT NULL, scope_id int NOT NULL)" 
 	"CREATE INDEX fact_col_idx ON fact_col USING sift_col (id, member_id, ts, grp, x, y) WITH (key_order = 'ts, id', preagg = 'auto', scope = 's0: member_id -> dim_scope(member_id, scope_id)', track_changes = 'ctid')" \
 	"VACUUM (FREEZE, ANALYZE) fact_col, dim_scope" >/dev/null || bail "sift_col failed"
 COL_STATE="SELECT count(*) || '/' || coalesce(sum(bytes), 0) || '/' || coalesce(sum(dead_rows), 0) FROM sift.col_segments('fact_col_idx')"
-wait_stable cs "$COL_STATE" 60
+wait_stable cs "$COL_STATE" 60 || bail "initial scope maintenance did not settle"
 Q_PRE="SELECT grp, count(*), sum(y) FROM fact_col GROUP BY grp ORDER BY grp"
 Q_ONE="SELECT count(*), sum(f.y) FROM fact_col f JOIN dim_scope d ON d.member_id = f.member_id WHERE d.scope_id = 7"
 Q_KEYS="SELECT d.scope_id, count(*), sum(f.y) FROM fact_col f JOIN dim_scope d ON d.member_id = f.member_id GROUP BY d.scope_id ORDER BY d.scope_id"
-measure_col() { measure_all "$1" "preagg=$Q_PRE" "scope1=$Q_ONE" "scopekeys=$Q_KEYS"; }
+measure_col() { local sample_isolation='repeatable read'; measure_all "$1" "preagg=$Q_PRE" "scope1=$Q_ONE" "scopekeys=$Q_KEYS"; }
 delete_col() { sql cs "DELETE FROM fact_col WHERE ${DELETE_STEPS[$1]}" >/dev/null || bail "delete failed"; }
+settle_col() { sql cs "VACUUM fact_col" "SELECT sift.merge('fact_col_idx', true)" >/dev/null || bail "scope compaction failed"; }
+scope_dirty() { local SLACK_MS=0.5; emit_all dirty 2.00 d10 d25 d50 clean scope1 scopekeys; }
 measure_col clean
 delete_col 0
 measure_col d10
-settle fact_col "$COL_STATE"
+settle_col
 measure_col p10
 delete_col 1
 measure_col d25
 delete_col 2
 measure_col d50
 check "sift_col with 50% deleted: every aggregate answers the rows of the heap plan" same_plain "$Q_PRE" "$Q_ONE" "$Q_KEYS"
-settle fact_col "$COL_STATE"
+settle_col
 measure_col p50
 check "sift_col settled: every aggregate answers the rows of the heap plan" same_plain "$Q_PRE" "$Q_ONE" "$Q_KEYS"
 check "2 SiftAgg pre-aggregates: reads <= 2.0x the clean ones with 10%, 25% and 50% of the rows deleted" emit_all dirty 2.00 d10 d25 d50 clean preagg
 check "2 SiftAgg pre-aggregates: settled reads <= 1.15x the clean ones after 10% deleted" emit_all post 1.15 clean d10 p10 clean preagg
 check "2 SiftAgg pre-aggregates: settled reads <= 1.15x the clean ones after 50% deleted" emit_all post 1.15 clean d50 p50 clean preagg
-check "4 scope summary of one key and of every key: reads <= 2.0x the clean ones with 10%, 25% and 50% of the facts deleted" emit_all dirty 2.00 d10 d25 d50 clean scope1 scopekeys
+check "4 scope summary of one key and of every key: reads <= 2.0x the clean ones with 10%, 25% and 50% of the facts deleted" scope_dirty
 check "4 scope summary of one key and of every key: settled reads <= 1.15x the clean ones after 10% deleted" emit_all post 1.15 clean d10 p10 clean scope1 scopekeys
 check "4 scope summary of one key and of every key: settled reads <= 1.15x the clean ones after 50% deleted" emit_all post 1.15 clean d50 p50 clean scope1 scopekeys
+
+sql cs "ALTER DATABASE postgres RESET sift.async_maintenance" || bail "could not resume maintenance"
 
 # 6: a BM25 index, the 25% of the documents with the highest scores deleted, then 25% updated
 sql cs "CREATE TABLE docs_bm25 (id int PRIMARY KEY, body text) WITH (autovacuum_enabled = false)" \
