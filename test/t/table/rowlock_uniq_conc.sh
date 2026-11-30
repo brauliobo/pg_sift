@@ -41,7 +41,7 @@ sql rc "CREATE EXTENSION pg_sift_test CASCADE" \
 
 intent_locks() { sql rc "SELECT count(*) FROM pg_locks WHERE locktype = 'page' AND relation = 'h'::regclass AND page BETWEEN -12288 AND -4097"; }
 tps() { sed -n 's/^tps = \([0-9.]*\) .*/\1/p' "$1" | head -n 1; }
-bench() { pgbench -n -c "$1" -j 4 -T "${4:-1}" -f "$2" "${CONN[@]}" >"$3" 2>&1; }
+bench() { pgbench -n -c "$1" -j 4 -f "$2" "${@:4}" "${CONN[@]}" >"$3" 2>&1; }
 
 cat >"$D/upd.pgb" <<'EOF'
 \set id (:client_id % 16) * 1000 + random(1, 1000)
@@ -58,7 +58,8 @@ cat >"$D/ins.pgb" <<'EOF'
 INSERT INTO u SELECT nextval('useq'), :client_id;
 EOF
 cat >"$D/dup.pgb" <<'EOF'
-\set k random(1, 400)
+\set k 1 + permute(:attempt, 400, :client_id)
+\set attempt :attempt + 1
 INSERT INTO uc VALUES (:k, :client_id) ON CONFLICT DO NOTHING;
 EOF
 
@@ -84,15 +85,15 @@ COMMIT;
 EOF
 out=$(sql rc "BEGIN" "UPDATE pt SET v = v + 1 WHERE id <= 16" "$own_intents" "ROLLBACK")
 check "a transaction that holds a row of each of 16 partitions takes no page lock for its intentions" test "$out" -eq 0
-bench 16 "$D/parts.pgb" "$D/parts16.out"; brc=$?
+bench 16 "$D/parts.pgb" "$D/parts16.out" -T 1; brc=$?
 out=$(cat "$D/parts16.out")
 check "neither do 16 clients that each hold a row of each of the 16 partitions" test "$brc" -eq 0
 
-bench 1 "$D/lock.pgb" "$D/lock1.out"
-bench 16 "$D/lock.pgb" "$D/lock16.out"
+bench 1 "$D/lock.pgb" "$D/lock1.out" -T 1
+bench 16 "$D/lock.pgb" "$D/lock16.out" -T 1
 sql rc "UPDATE h SET v = 0" >/dev/null
 polls=0
-bench 16 "$D/upd.pgb" "$D/upd16.out" 2 &
+bench 16 "$D/upd.pgb" "$D/upd16.out" -T 2 &
 bpid=$!
 for _ in 1 2 3 4 5 6; do sleep 0.25; polls=$((polls + $(intent_locks))); done
 wait "$bpid"; brc=$?
@@ -105,13 +106,15 @@ t1=$(tps "$D/lock1.out"); t16=$(tps "$D/lock16.out")
 out="1 client $t1 tps, 16 clients $t16 tps"
 scales 3 "16 clients that lock disjoint rows run at 3 times the rate of one or better" awk -v a="$t1" -v b="$t16" 'BEGIN { exit !(b >= 3 * a) }'
 
-bench 16 "$D/ins.pgb" "$D/ins.out"
+bench 16 "$D/ins.pgb" "$D/ins.out" -T 1
 tx=$(sed -n 's/^number of transactions actually processed: //p' "$D/ins.out")
 out=$(sql rc "SELECT count(*) || ' ' || count(DISTINCT id) FROM u")
 check "16 clients that insert into a UNIQUE index leave a row for each insert" test "$out" == "$tx $tx"
-bench 16 "$D/dup.pgb" "$D/dup.out"
-out=$(sql rc "SELECT count(*) || ' ' || count(DISTINCT id) FROM uc")
-check "16 clients that insert the same 400 keys leave one row of each" test "$out" == "400 400"
+bench 16 "$D/dup.pgb" "$D/dup.out" -t 400 -D attempt=0; brc=$?
+tx=$(sed -n 's/^number of transactions actually processed: //p' "$D/dup.out")
+rows=$(sql rc "SELECT count(*) || ' ' || count(DISTINCT id) FROM uc")
+out="$rows"$'\n'"$(<"$D/dup.out")"
+check "16 clients that insert the same 400 keys leave one row of each" test "$rows" == "400 400" -a "$tx" == "6400/6400" -a "$brc" -eq 0
 
 sess_open rc ea; sess_open rc eb
 sess_say ea "SET application_name = 'ea'; BEGIN; UPDATE big SET v = 1 WHERE k = 40000; \\echo held"

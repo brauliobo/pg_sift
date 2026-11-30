@@ -295,7 +295,7 @@ sess_open() {
 	local d=$(dir "$1") fd other
 	mkfifo "$d/$2.in"
 	(for other in "${SESS_FD[@]}"; do exec {other}>&-; done
-	 exec psql -X -At -q -h "$d/sock" -p "$(port "$1")" -U postgres -d postgres <"$d/$2.in" >"$d/$2.out" 2>&1) &
+	 exec psql -X -At -q -h "$d/sock" -p "$(port "$1")" -U postgres -d postgres <"$d/$2.in") >"$d/$2.out" 2>&1 &
 	SESS_PID[$2]=$!
 	SESS_DIR[$2]=$d
 	exec {fd}>"$d/$2.in"
