@@ -15,6 +15,9 @@ $primary->append_conf('postgresql.conf', "sift.test_create_format1 = on\nsift.as
 $primary->start;
 install_sift_test($primary, 'space crash injection needs the testing build');
 
+my $rows = knob('SIFT_SPACE_ROWS', 60000, 30000);
+my $batch = knob('SIFT_SPACE_BATCH_ROWS', 80000, 60000);
+
 sub fixture
 {
 	my ($kind) = @_;
@@ -26,7 +29,7 @@ sub fixture
 		$primary->poll_query_until('postgres', "SELECT xmin IS NULL FROM pg_replication_slots WHERE slot_name = 'space_slot'") or die 'old feedback did not clear';
 	}
 	$primary->safe_psql('postgres', "DROP TABLE IF EXISTS s; CREATE TABLE s (id int, v bigint, body text)$am WITH (autovacuum_enabled = false, vacuum_truncate = false)");
-	$primary->safe_psql('postgres', "INSERT INTO s SELECT g, g * 3, repeat(md5(g::text), CASE WHEN g % 400 = 0 THEN 300 ELSE 1 END) FROM generate_series(1, 60000) g");
+	$primary->safe_psql('postgres', "INSERT INTO s SELECT g, g * 3, repeat(md5(g::text), CASE WHEN g % 400 = 0 THEN 300 ELSE 1 END) FROM generate_series(1, $rows) g");
 	$primary->safe_psql('postgres', "CREATE INDEX s_col ON s USING sift_col(v, body) WITH (vacuum_truncate = false)") if $kind eq 'col';
 	$primary->safe_psql('postgres', 'UPDATE s SET v = v + 1 WHERE id % 10 = 0; DELETE FROM s WHERE id % 20 = 1');
 	$primary->safe_psql('postgres', 'VACUUM s');
@@ -108,7 +111,7 @@ subtest 'col shift crash after a round' => sub {
 # (a table that is shifted as well as an index: the crash after the first round leaves the segment whole), a session that had read the table sees the same rows after, and the file is cut
 subtest 'tbl shift crash after a round' => sub {
 	$primary->safe_psql('postgres', "DROP TABLE IF EXISTS s; CREATE TABLE s (id int, v bigint, body text) USING sift_table WITH (autovacuum_enabled = false, vacuum_truncate = false)");
-	$primary->safe_psql('postgres', "INSERT INTO s SELECT g, g * 3, md5(g::text) || md5((g * 7)::text) FROM generate_series($_ * 80000 + 1, ($_ + 1) * 80000) g") for 0 .. 1;
+	$primary->safe_psql('postgres', "INSERT INTO s SELECT g, g * 3, md5(g::text) || md5((g * 7)::text) FROM generate_series($_ * $batch + 1, ($_ + 1) * $batch) g") for 0 .. 1;
 	$primary->safe_psql('postgres', 'VACUUM s');
 	$primary->safe_psql('postgres', 'ALTER TABLE s RESET (vacuum_truncate)');
 	my $expected = digest($primary);

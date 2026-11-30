@@ -137,6 +137,16 @@ port() { if [[ -v POOL_DB[$1] ]]; then echo "$SIFT_PORT"; else echo $((SIFT_PORT
 node_db() { echo "${POOL_DB[$1]:-postgres}"; }
 node_sock() { if [[ -v POOL_DB[$1] ]]; then echo "$POOL_SOCK"; else echo "$(dir "$1")/sock"; fi; }
 
+node_log() {
+	local log offset
+	if [[ -v POOL_DB[$1] ]]; then
+		read -r log offset <"$LEAK_MARKS/tap-$POOL_SCRIPT-$1" || return
+		tail -c +"$((offset + 1))" "$log"
+	else
+		cat "$(dir "$1")/postgres.log"
+	fi
+}
+
 # real_node NAME WHAT: WHAT needs a server of its own; a pooled node fails the script with the way out
 real_node() { [[ ! -v POOL_DB[$1] ]] || bail "$2 on the pooled node $1: a script that does it is no \`# tap: pooled\` script"; }
 pool_psql() { psql -X -At -q -v ON_ERROR_STOP=1 -h "$POOL_SOCK" -p "$SIFT_PORT" -U postgres -d postgres "$@"; }
@@ -237,7 +247,7 @@ node_clone() {
 	mkdir -p "$d/sock"
 	echo "$3" >"$d/offset"
 	NODES+=("$2")
-	pg_basebackup -h "$(dir "$1")/sock" -p "$(port "$1")" -U postgres -D "$d/data" -R -C -S "$2" -X stream -c fast \
+	pg_basebackup -h "$(dir "$1")/sock" -p "$(port "$1")" -U postgres -D "$d/data" -R -C -S "$2" -X stream -c fast --no-sync \
 		>"$d/basebackup.log" 2>&1 || bail "pg_basebackup $2 failed"
 	node_conf "$2" "port = $(port "$2")
 unix_socket_directories = '$d/sock'
@@ -281,12 +291,8 @@ node_stop() { real_node "$1" node_stop; [[ -f $(dir "$1")/data/postmaster.pid ]]
 sql() {
 	local name=$1
 	shift
-	if [[ -v POOL_DB[$name] ]]; then
-		PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 -h "$POOL_SOCK" -p "$SIFT_PORT" -U postgres -d "${POOL_DB[$name]}" "${@/#/--command=}"
-		return
-	fi
-	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 -h "$(dir "$name")/sock" \
-		-p "$(port "$name")" -U postgres -d postgres "${@/#/--command=}"
+	PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 -h "$(node_sock "$name")" \
+		-p "$(port "$name")" -U postgres -d "$(node_db "$name")" "${@/#/--command=}"
 }
 
 # sess_open NODE NAME: a psql session of NODE that reads its statements from a FIFO (sess_say NAME STATEMENTS), the output in <node directory>/NAME.out; sess_close NAME ends it and waits for it
@@ -295,7 +301,7 @@ sess_open() {
 	local d=$(dir "$1") fd other
 	mkfifo "$d/$2.in"
 	(for other in "${SESS_FD[@]}"; do exec {other}>&-; done
-	 exec psql -X -At -q -h "$d/sock" -p "$(port "$1")" -U postgres -d postgres <"$d/$2.in") >"$d/$2.out" 2>&1 &
+	 exec psql -X -At -q -h "$(node_sock "$1")" -p "$(port "$1")" -U postgres -d "$(node_db "$1")" <"$d/$2.in") >"$d/$2.out" 2>&1 &
 	SESS_PID[$2]=$!
 	SESS_DIR[$2]=$d
 	exec {fd}>"$d/$2.in"

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # A modify of a row whose column delta chain is too long for the chain cache asks the foreign log of the partition (table/f2/col_delta/foreign.c), which follows the chain from one statement
 # to the next: a session that updates rows of two such tables in turn reads the pages each chain gained (sift._test_chain_cache_pages), not both chains again at every turn, and the rows are exact;
@@ -44,5 +45,5 @@ sess_say rd "COMMIT;"
 sess_close rd
 out=$(sql fl "SELECT sum(v) FROM p" "SELECT sum(v) FROM q" | paste -sd' ' -)
 check "the rows are exact" test "$out" == "$((6 * 20000 + 2 * (TURNS + 1))) $((6 * 20000 + 2 * (TURNS + 1)))"
-check "no backend died" test "$(grep -ac 'terminated by signal' "$(dir fl)/postgres.log")" -eq 0
+check "no backend died" test "$(grep -ac 'terminated by signal' <(node_log fl))" -eq 0
 finish

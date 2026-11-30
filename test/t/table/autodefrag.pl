@@ -23,6 +23,12 @@ my $worker = qr/table maintenance worker finished/;
 sub defrag { my ($tbl, $on) = @_; $node->safe_psql('postgres', "SELECT sift.table_set_option('$tbl', 'auto_defrag', '$on')"); }
 my $digest = 'SET sift.enable_agg = off; SELECT count(*) || $$:$$ || sum(id) || $$:$$ || sum(v) || $$:$$ || sum(length(t)) FROM %s';
 
+sub wait_for_idle
+{
+	$node->poll_query_until('postgres', "SELECT NOT EXISTS (SELECT 1 FROM sift.activity() WHERE kind IN ('worker', 'queued'))")
+	  or die 'maintenance did not finish';
+}
+
 sub fill
 {
 	my ($tbl) = @_;
@@ -31,7 +37,7 @@ sub fill
 	# settled into column segments, the tombstone log empty: the thresholds are about what the churn adds
 	$node->safe_psql('postgres', "VACUUM $tbl");
 	# the VACUUM closes a buffer too and may have asked for a pass; a request inside the naptime of that one is not made
-	Time::HiRes::sleep(0.5);
+	wait_for_idle();
 }
 # rows written again so that write buffers fill and close (the point where the backend looks)
 sub churn_writes
@@ -48,7 +54,6 @@ sub readers
 	defrag($tbl, 'off');
 	$node->safe_psql('postgres', "SELECT count(*) FROM $tbl;" x 50);
 	defrag($tbl, 'on');
-	Time::HiRes::sleep(0.5);
 }
 sub fired
 {
@@ -83,7 +88,7 @@ subtest 'writes alone, with no read of the table, ask for nothing' => sub {
 subtest 'a table that only appends asks for no pass' => sub {
 	$node->safe_psql('postgres', 'DROP TABLE IF EXISTS ap; CREATE TABLE ap (id int, v bigint, t text) USING sift_table WITH (autovacuum_enabled = false); SELECT sift.table_set_option(\'ap\', \'write_buffer_limit\', \'2048kB\')');
 	my $offset = -s $node->logfile;
-	for my $i (1 .. 8)
+	for my $i (1 .. knob('SIFT_DEFRAG_APPEND_BATCHES', 8, 4))
 	{
 		$node->safe_psql('postgres', "INSERT INTO ap SELECT g + $i * 100000, g * 3, 'text ' || md5(g::text) FROM generate_series(1, $rows) g");
 	}
@@ -128,7 +133,6 @@ subtest 'a read after the deletes asks for the pass' => sub {
 	$node->safe_psql('postgres', 'DELETE FROM e WHERE id % 10 < 4');
 	readers('e');
 	my $offset = -s $node->logfile;
-	Time::HiRes::sleep(0.5);
 	$node->safe_psql('postgres', 'SELECT count(*) FROM e');	# the aggregate source
 	ok(fired($offset), 'a worker started and finished');
 	is($node->safe_psql('postgres', "SELECT sum(dead_rows) FROM sift.table_segments('e') WHERE kind = 'columns'"), '0', 'the dead rows were cleared and dropped');
@@ -141,7 +145,6 @@ subtest 'a delete after the earlier ones committed asks for the pass' => sub {
 	$node->safe_psql('postgres', 'DELETE FROM f WHERE id % 10 < 4');
 	readers('f');
 	my $offset = -s $node->logfile;
-	Time::HiRes::sleep(0.5);
 	$node->safe_psql('postgres', 'DELETE FROM f WHERE id = 5');
 	ok(fired($offset), 'a worker started and finished');
 };
@@ -155,7 +158,6 @@ subtest 'a read before the reads pay, or with the setting off, asks for nothing'
 	$node->safe_psql('postgres', 'DELETE FROM h WHERE id % 10 < 4');
 	readers('h');
 	my $offset = -s $node->logfile;
-	Time::HiRes::sleep(0.5);
 	defrag('g', 'on');
 	$node->safe_psql('postgres', 'SELECT count(*) FROM g; SELECT * FROM g WHERE id = 7');
 	defrag('h', 'off');
@@ -172,14 +174,12 @@ subtest 'a pass that could remove nothing is not asked for until the old transac
 	$node->safe_psql('postgres', 'DELETE FROM n WHERE id % 10 < 4');
 	readers('n');
 	my $offset = -s $node->logfile;
-	Time::HiRes::sleep(0.5);
 	$node->safe_psql('postgres', 'SELECT count(*) FROM n');
 	$node->safe_psql('postgres', 'DELETE FROM n WHERE id = 5');
 	ok(quiet_for($offset, 3), 'no worker started');
 	is($node->safe_psql('postgres', "SELECT sum(dead_rows) FROM sift.table_segments('n') WHERE kind = 'columns'"), '0', 'no segment was read for it');
 	$old->query_safe('COMMIT');
 	$old->quit;
-	Time::HiRes::sleep(0.5);
 	$node->safe_psql('postgres', 'SELECT count(*) FROM n');
 	ok(fired($offset), 'a worker started once the old transaction ended');
 	is($node->safe_psql('postgres', 'SELECT count(*) FROM n'), $rows * 6 / 10 - 1, 'the live rows are all there');
@@ -187,7 +187,7 @@ subtest 'a pass that could remove nothing is not asked for until the old transac
 
 # sift.maintenance_wal_rate: the worker sleeps whenever it is ahead of the rate, so a pass cannot take less than its WAL needs
 subtest 'the pass keeps to a WAL rate' => sub {
-	my $big = 100000;
+	my $big = knob('SIFT_DEFRAG_WAL_ROWS', 100000, 50000);
 	$node->safe_psql('postgres', "DROP TABLE IF EXISTS w; CREATE TABLE w (id int, v bigint, t text) USING sift_table WITH (autovacuum_enabled = false); SELECT sift.table_set_option('w', 'write_buffer_limit', '2048kB')");
 	$node->safe_psql('postgres', "INSERT INTO w SELECT g, g * 3, 'text ' || md5(g::text) FROM generate_series(1, $big) g; VACUUM w");
 	defrag('w', 'off');
@@ -195,7 +195,8 @@ subtest 'the pass keeps to a WAL rate' => sub {
 	readers('w');
 	my $expected = $node->safe_psql('postgres', sprintf($digest, 'w'));
 	$node->safe_psql('postgres', 'ALTER SYSTEM SET sift.maintenance_wal_rate = 512; SELECT pg_reload_conf()');
-	Time::HiRes::sleep(0.5);
+	$node->poll_query_until('postgres', "SELECT current_setting('sift.maintenance_wal_rate') = '512'")
+	  or die 'the WAL rate was not reloaded';
 	my $offset = -s $node->logfile;
 	my $lsn = $node->safe_psql('postgres', 'SELECT pg_current_wal_lsn()');
 	$node->safe_psql('postgres', 'SELECT count(*) FROM w');
@@ -229,8 +230,7 @@ subtest 'a pass merges the small groups next to the one it rewrites' => sub {
 		readers($t);
 		my $expected = $node->safe_psql('postgres', sprintf($digest, $t));
 		my $offset = -s $node->logfile;
-		Time::HiRes::sleep(0.5);
-		$node->safe_psql('postgres', "SELECT count(*) FROM $t");
+			$node->safe_psql('postgres', "SELECT count(*) FROM $t");
 		ok(fired($offset), "$coalesce: a worker started and finished");
 		$after{$coalesce} = $node->safe_psql('postgres', $groups);
 		is($node->safe_psql('postgres', sprintf($digest, $t)), $expected, "$coalesce: the same rows");
@@ -256,8 +256,9 @@ subtest 'a reader holding the table makes the worker give up the tail without wa
 # A crash at each boundary of the space step leaves the old or the new directory
 sub crash_fixture
 {
+	my $crash_rows = knob('SIFT_DEFRAG_CRASH_ROWS', 60000, 30000);
 	$node->safe_psql('postgres', "DROP TABLE IF EXISTS s; CREATE TABLE s (id int, v bigint, body text) USING sift_table WITH (autovacuum_enabled = false, vacuum_truncate = false); SELECT sift.table_set_option('s', 'write_buffer_limit', '2048kB')");
-	$node->safe_psql('postgres', "INSERT INTO s SELECT g, g * 3, repeat(md5(g::text), CASE WHEN g % 400 = 0 THEN 300 ELSE 1 END) FROM generate_series(1, 60000) g");
+	$node->safe_psql('postgres', "INSERT INTO s SELECT g, g * 3, repeat(md5(g::text), CASE WHEN g % 400 = 0 THEN 300 ELSE 1 END) FROM generate_series(1, $crash_rows) g");
 	defrag('s', 'off');
 	$node->safe_psql('postgres', 'UPDATE s SET v = v + 1 WHERE id % 10 = 0; DELETE FROM s WHERE id % 20 = 1');
 	$node->safe_psql('postgres', 'VACUUM s');

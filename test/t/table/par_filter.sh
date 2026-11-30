@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # The filtered aggregate of a sift_table on the compute threads of the backend (col/f2/pin_win.h): a granule whose rows are all there for the snapshot goes to the threads with the predicates
 # of the statement; a granule a pending delete of another transaction can touch, a snapshot that is serializable or a state the stored chunks cannot judge goes through the scan as it always
@@ -61,7 +62,7 @@ out=$(thr "$QD")
 check "rolled back: the rows are those of the heap" test "$(rows <<<"$out")" == "$(ref "$QD")"
 
 # the snapshot of a REPEATABLE READ transaction is older than what another session commits meanwhile
-other() { echo "\\! psql -X -At -q -v ON_ERROR_STOP=1 -h '$D/sock' -p '$(port pf)' -U postgres -d postgres -c \"${1//TT/pf}\""; }
+other() { echo "\\! psql -X -At -q -v ON_ERROR_STOP=1 -h '$(node_sock pf)' -p '$(port pf)' -U postgres -d "$(node_db pf)" -c \"${1//TT/pf}\""; }
 script() { # QUERY: the answers of the threads and of the heap executor, to the snapshot of the first statement
 	printf '%s;\n' "${SET[@]}" "SET client_min_messages = debug1" "BEGIN ISOLATION LEVEL REPEATABLE READ" "SELECT count(*) FROM pf"
 	for s in "${DML[@]}"; do other "$s"; done
@@ -69,7 +70,7 @@ script() { # QUERY: the answers of the threads and of the heap executor, to the 
 }
 snapshot() { # QUERY: THREADS and HEAP answers agree, say no error, and the threads took none of the granules the commits touched
 	local got
-	got=$(script "$1" | psql -X -At -q -h "$D/sock" -p "$(port pf)" -U postgres -d postgres 2>&1)
+	got=$(script "$1" | psql -X -At -q -h "$(node_sock pf)" -p "$(port pf)" -U postgres -d "$(node_db pf)" 2>&1)
 	! grep -q ERROR <<<"$got" && (( $(sed -n '/^THREADS/,/^HEAP/p' <<<"$got" | took) < FILTERED )) && [[ $(sed -n '/^THREADS/,/^HEAP/p' <<<"$got" | rows | sed '/^THREADS$/d;/^HEAP$/d') == "$(sed -n '/^HEAP/,$p' <<<"$got" | rows | sed 1d)" ]]
 }
 check "deletes, updates and inserts committed after the snapshot: the threads see the rows of the snapshot" snapshot "$QD"

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # Two contracts of the table access method that PostgreSQL states in its assertions, which a server built with them (--enable-cassert) turns into an abort of the backend:
 # - a TID range scan is given the ends of the range as the executor makes them: an exclusive end is stepped to the address next to it, so an end may be (block, 0) or (block, 65535), and no row
 #   is there. The rows it returns are those of the range, each with its address;
@@ -64,5 +65,5 @@ out=$(sql ac "SELECT v FROM t WHERE k = 7")
 check "an UPDATE waits for the transaction that holds its row, then changes it" test "$out" -eq 100
 waits_for_holder 8 "SELECT v FROM t WHERE k = 8 FOR UPDATE"
 check "a SELECT FOR UPDATE waits for the transaction that holds its row, then gets it" test "$(cat "$D/waiter.out")" -eq 3
-check "no backend aborted" test "$(grep -ac 'TRAP:\|terminated by signal' "$(dir ac)/postgres.log")" -eq 0
+check "no backend aborted" test "$(grep -ac 'TRAP:\|terminated by signal' <(node_log ac))" -eq 0
 finish

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # The trigger of sift.table_paths is safe to run again with the rest of the 6.0 SQL, and it takes the lock it needs on the table at once: two sessions that change the paths of two columns of a table,
 # one of which has read the table already, wait for each other's transaction and never deadlock on a lock that one of them raised.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
@@ -11,7 +12,7 @@ sql tp "CREATE EXTENSION pg_sift" "CREATE TABLE t (id int, doc jsonb, doc2 jsonb
 D=$(dir tp)
 
 sed "s,MODULE_PATHNAME,\$libdir/pg_sift,g" "$SIFT_REPO/sql/6.0/35-table-paths-trigger.sql" >"$D/part35.sql"
-check "the part that makes the trigger runs again without error" psql -X -q -v ON_ERROR_STOP=1 -h "$D/sock" -p "$(port tp)" -U postgres -d postgres -f "$D/part35.sql"
+check "the part that makes the trigger runs again without error" psql -X -q -v ON_ERROR_STOP=1 -h "$(node_sock tp)" -p "$(port tp)" -U postgres -d "$(node_db tp)" -f "$D/part35.sql"
 check "the trigger is still on the table, once" test "$(sql tp "SELECT count(*) FROM pg_trigger WHERE tgrelid = 'sift.table_paths'::regclass AND tgname = 'table_paths_trg'")" == 1
 
 CHANGE_A="UPDATE sift.table_paths SET spec = 'doc.k int4' WHERE relid = 't'::regclass AND attname = 'doc'"

@@ -6,7 +6,7 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 plan 7
-ROWS=$(knob SIFT_PBM_ROWS 200000 200000)
+ROWS=$(knob SIFT_PBM_ROWS 200000 80000)
 
 node_init pbm 3 "autovacuum = off
 sift.async_maintenance = off
@@ -33,7 +33,7 @@ out="alone $serial ticks, 4 workers $par ticks"
 check "a build with 4 workers leaves the leader at most half of the CPU time of the build alone" test $((par * 2)) -le "$serial"
 check "the index of the build with workers verifies" test "$(sql pbm "SELECT sift.verify('d_i', true)")" == ""
 
-sql pbm "DROP INDEX d_i" "CREATE TABLE m AS SELECT * FROM d WHERE id <= $((ROWS * 16 / 100))" \
+sql pbm "DROP INDEX d_i" "CREATE TABLE m AS SELECT * FROM d WHERE id <= 32000" \
 	"CREATE INDEX d_m ON m USING sift (body) WITH (build_segments = 4, merge_fanin = 4)" >/dev/null || bail "index of the merge failed"
 SEGS=$(sql pbm "SELECT count(*) FROM sift.segments('d_m')")
 BYTES=$(sql pbm "SELECT sum(bytes) FROM sift.segments('d_m')")

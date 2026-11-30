@@ -13,6 +13,8 @@ my $node = sift_node('space_cache');
 $node->append_conf('postgresql.conf', "sift.test_create_format1 = on\nsift.async_maintenance = off\nmax_parallel_maintenance_workers = 0");
 $node->start;
 install_sift_test($node, 'publication error injection needs the testing build');
+my $rows = knob('SIFT_SPACE_CACHE_ROWS', 60000, 30000);
+
 sub fixture
 {
 	my ($kind) = @_;
@@ -21,7 +23,7 @@ sub fixture
 		$node->safe_psql('postgres', "CREATE INDEX idx ON s USING " . ($kind eq 'col' ? 'sift_col(v, body)' : 'sift(body)') . ' WITH (vacuum_truncate = false)') unless $kind eq 'tbl';
 		my $rel = $kind eq 'tbl' ? 's' : 'idx';
 		$node->safe_psql('postgres', "INSERT INTO s VALUES (0,0,'initialize')") if $kind eq 'tbl';
-		$node->safe_psql('postgres', "SELECT sift._test_alloc('$rel', 512, 1, 0); INSERT INTO s SELECT g, g * 3, repeat(md5(g::text), 2) FROM generate_series(1,60000) g");
+		$node->safe_psql('postgres', "SELECT sift._test_alloc('$rel', 512, 1, 0); INSERT INTO s SELECT g, g * 3, repeat(md5(g::text), 2) FROM generate_series(1,$rows) g");
 		$node->safe_psql('postgres', 'UPDATE s SET v = v + 1, body = body || chr(32) WHERE id % 10 = 0; DELETE FROM s WHERE id % 20 = 1; VACUUM s');
 		$node->safe_psql('postgres', $kind eq 'tbl' ? 'ALTER TABLE s RESET (vacuum_truncate)' : 'ALTER INDEX idx RESET (vacuum_truncate)');
 	my $view = $kind eq 'tbl' ? "sift.table_segments('s')" : $kind eq 'col' ? "sift.col_segments('idx')" : "sift.segments('idx')";
@@ -69,7 +71,7 @@ for my $kind (qw(bm25 col tbl))
 		like($err, qr/WARNING:.*injected failure after 1 pages/s, 'copy actually failed under the maintenance error contract');
 		is($node->safe_psql('postgres', "SELECT string_agg(gen::text, ',' ORDER BY gen) FROM $view"), $before, 'unpublished replacement never entered the directory');
 		is($node->safe_psql('postgres', "SELECT sift._test_check('$rel')"), '0', 'aborted target returned every allocated extent');
-		is($node->safe_psql('postgres', 'SET sift.enable_agg = off; SELECT count(*) FROM s'), '57000' + ($kind eq 'tbl' ? 1 : 0), 'rows survive the failed copy');
+		is($node->safe_psql('postgres', 'SET sift.enable_agg = off; SELECT count(*) FROM s'), $rows - int(($rows + 19) / 20) + ($kind eq 'tbl' ? 1 : 0), 'rows survive the failed copy');
 		$node->safe_psql('postgres', 'DROP TABLE s');
 	};
 }

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # A lazy VACUUM runs with PROC_IN_VACUUM: every snapshot leaves its transaction id out. The VACUUM re-baselines the track_changes log of an index built concurrently (a tombstone for every
 # address no version is live for, stamped with the transaction id the VACUUM took, and the log names that id as its base). A snapshot taken while the VACUUM runs finds that id below its
 # xmax and not running, so after the VACUUM commits it counts the baseline as made before the snapshot. The baseline tombstones are only for addresses that no version is live for, and a
@@ -59,5 +60,5 @@ wait "$sp"
 check "the VACUUM re-baselined the log: heap-free reads" test "$(sql vt "SELECT heap_free FROM sift.col_tracking('t_c')")" == t
 check "the older snapshot reads the same rows from the heap after the VACUUM" test "$(cat "$D/heap")" == "$(cat "$D/before")"
 check "... and the heap-free read of the older snapshot is the heap's answer" test "$(cat "$D/free")" == "$(cat "$D/heap")"
-check "the log has no error" test "$(grep -cE 'ERROR|TRAP' "$D/postgres.log")" == 0
+check "the log has no error" test "$(grep -cE 'ERROR|TRAP' <(node_log vt))" == 0
 finish

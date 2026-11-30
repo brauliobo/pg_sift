@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # Two REINDEX of two sift_col indexes of one table that both have to make their change-tracking triggers (they are disabled, or the index has none yet: the option was never resolved). Each holds
 # ShareLock of the table, and a REINDEX that made the triggers asked the table for a stronger lock under it, which the ShareLock of the other one refuses: one of them ended with "deadlock
 # detected". The window is held open with an advisory lock (sift.test_col_track_gate: the install waits for it before it asks for anything), so that both hold ShareLock before either goes on,
@@ -33,7 +34,7 @@ ntrig() { sql n "SELECT count(*) FROM pg_trigger WHERE tgrelid = 'h'::regclass A
 waiting_at() { [[ $(sql n "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objid = $1") == 2 ]]; }
 at_gate() { waiting_at $GATE; }
 at_decided() { waiting_at $DECIDED; }
-deadlocks() { grep -c 'deadlock detected' "$D/postgres.log" || true; }
+deadlocks() { grep -c 'deadlock detected' <(node_log n) || true; }
 both() { [[ $(tracking h_a)'|'$(tracking h_b)'|'$(ntrig) == "t|t|$((2 * TPI))" ]]; }
 complete_again() {
 	local i

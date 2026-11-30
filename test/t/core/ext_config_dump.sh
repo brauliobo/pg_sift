@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # The extension tables that keep the definitions of a sift_table by the OID of the table (sift.projection_defs, sift.ttl_policies, sift.table_paths) are dumped with the database, and a dump
 # or a restore that does not have the table must neither fail nor carry a dangling row: a restore without the table reads the key of sift.projection_defs as 0, so that two tables that are
 # missing with a projection of one name must not meet in its unique key; a row that names a table that is gone (a stale OID prints as a number) is not written to the dump, and the
@@ -17,7 +18,7 @@ sql ed "CREATE EXTENSION pg_sift" \
 	"SELECT sift.table_set_paths('tt', 'doc', 'doc.k int4')" \
 	"SELECT sift.create_projection('tt', 'by_ts', 'ORDER BY ts')" >/dev/null || bail "setup failed"
 
-dump() { pg_dump -h "$(dir ed)/sock" -p "$(port ed)" -U postgres -d postgres -f "$1"; }
+dump() { pg_dump -h "$(node_sock ed)" -p "$(port ed)" -U postgres -d "$(node_db ed)" -f "$1"; }
 upgrade_orphans() { sql ed "SELECT count(*) FROM sift.upgrade_check() WHERE kind = 'option' AND object IN ('sift.table_paths', 'sift.ttl_policies', 'sift.projection_defs')"; }
 
 out=$(printf 'public.gone_a\tby_b\tORDER BY b\npublic.gone_b\tby_b\tORDER BY b\n' | sql ed "COPY sift.projection_defs (rel, name, spec) FROM STDIN" 2>&1)

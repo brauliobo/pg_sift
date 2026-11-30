@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # A DELETE beside CREATE INDEX CONCURRENTLY of a second sift_col index of its table (what pg_repack --only-indexes and REINDEX CONCURRENTLY run): the trigger of the first index asks
 # whether another index tracks the same key, and it used to read the metapage of the index being built. The build writes its file past shared buffers, data pages first and the metapage
 # last, so the reader found the hole of block 0, kept it in shared buffers, and the build, its writers and its readers failed with "sift index ... is corrupted" (block 0 with lower, upper
@@ -43,5 +44,5 @@ wait "$cp"
 check "the build finished: the index is valid and ready" test "$(sql bu "SELECT indisvalid AND indisready FROM pg_index WHERE indexrelid = 't_copy'::regclass")" == t
 check "... and verifies against the heap" test -z "$(sql bu "SELECT sift.col_verify('t_copy', true)" 2>&1)"
 check "the writers go on beside both indexes" test "$(sql bu "DELETE FROM t WHERE id % 100 = 3" "SELECT count(*) FROM t WHERE id % 100 = 3")" == "0"
-check "no sift index was reported corrupted" test "$(grep -c 'is corrupted' "$D/postgres.log")" == 0
+check "no sift index was reported corrupted" test "$(grep -c 'is corrupted' <(node_log bu))" == 0
 finish

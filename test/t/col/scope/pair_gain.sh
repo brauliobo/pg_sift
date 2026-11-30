@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # A pair written after the summary was built gives a scope key a member the summary never held: the newest rows of the key (a ring read) must include the rows of that member. Who the key held
 # at the build is the summary's own (its nodes): a map of the pairs read from the pair relation after the edit already holds the new pair and tells the member was there, so the read
@@ -36,7 +37,7 @@ warm_same() {
 	sess_open pg warm
 	sess_say warm "$SCOPE_ON;"
 	sess_say warm "$(newest "$t");"
-	sess_say warm "\\! psql -X -q -h '$(dir pg)/sock' -p $(port pg) -U postgres -d postgres -c \"$edit\""
+	sess_say warm "\\! psql -X -q -h '$(node_sock pg)' -p $(port pg) -U postgres -d '$(node_db pg)' -c \"$edit\""
 	sess_say warm "$(newest "$t");"
 	sess_close warm
 	before=$(sed -n 1p "$(dir pg)/warm.out")

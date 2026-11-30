@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # The shares of a VACUUM (PARALLEL 2) of a sift_col index. A partition whose rows lie on both sides of the hot cut, compacted under a tight maintenance_work_mem, writes a part of each side
 # for every granule of a share: the slot of the share holds them all, and the VACUUM succeeds. When the leader and a worker both fail (both cancelled while they wait at the gate after a share,
 # sift.test_phase_gate), the leader waits out the second error too and gives back the parts of the shares that were done: no block is left that nothing names.

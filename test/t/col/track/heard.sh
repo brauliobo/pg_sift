@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # A sift_col index of Format 2 that tracks its changes is told of every delete by its row trigger, and the build that left the trigger in place vouches for it (SiftColFormatOps.deletes_heard): a
 # read of a part whose inserters ended before the snapshot then leaves the heap alone (EXPLAIN reports 0 rows checked against heap) and still answers what the heap answers. The word ends, and the reads check the

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # One workload of DELETE, UPDATE (of a column a b-tree reads: a HOT chain, and of its key), INSERT, VACUUM and reads, run on a heap table, on a sift_table with the
 # tombstone log in memory (sift.backend_cache_kb 8 GB) and on one whose log lives in runs on temp files (64 kB, 1,024 entries): after every step the three give the same
@@ -50,6 +51,6 @@ for r in $(seq "$ROUNDS"); do
 	check "round $r: VACUUM removes as many rows with the log in runs as with the log in memory" test -n "${removed[lm]}" -a "${removed[lm]}" == "${removed[ls]}"
 	same "round $r after VACUUM"
 done
-check "the logs were kept in temp files" grep -q "temporary file" "$D/postgres.log"
+check "the logs were kept in temp files" grep -q "temporary file" <(node_log primary)
 check "the store verifies" test "$(sql primary "SELECT sift._test_check('lm') >= 0 AND sift._test_check('ls') >= 0")" == t
 finish

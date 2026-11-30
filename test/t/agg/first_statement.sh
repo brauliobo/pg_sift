@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # The first statement of a session that has not preloaded the library loads it while the planner opens the column index: the aggregates of
 # that statement still run in the scan, like the statements after it. A fresh psql is a fresh backend: nothing is loaded before the statement
 # under test, and sift.stats(local => true) reads the scans that backend ran.
@@ -81,6 +82,6 @@ scroll=$(session "DO \$\$ DECLARE c refcursor; r record; fwd text := ''; bwd tex
 	RAISE WARNING 'cursor: %', CASE WHEN fwd = bwd AND fwd <> '' THEN 'backward is the same' ELSE 'DIFFERS' END; END \$\$" 2>&1)
 check "a scrollable cursor as the first statement of a session is not planned again, and fetches backward what it fetched forward" test "$(grep -c 'backward is the same' <<<"$scroll")" == 1
 check "the server is up" test "$(sql af "SELECT 1")" == 1
-check "the server log shows no error" test "$(grep -c -E 'ERROR|FATAL|PANIC' "$(dir af)/postgres.log")" == 0
+check "the server log shows no error" test "$(grep -c -E 'ERROR|FATAL|PANIC' <(node_log af))" == 0
 
 finish

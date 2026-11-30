@@ -5,9 +5,6 @@
 #  - kill -9 of the primary under load, recovery, and the standby following it
 #  - a pg_basebackup taken while the workload runs restores (alone, and as a standby that is then promoted)
 #    to an index that sift.verify accepts and that agrees with the SQL reference
-# Not shrunk below this size: the kill has to land inside the running workload (promotion, merge, VACUUM), and
-# each kill point costs about 4.5 s (the kill, crash recovery, the standby catching up, verification and the
-# agreement with the SQL reference); a shorter workload ends before the kill and crashes nothing.
 use strict;
 use warnings FATAL => 'all';
 use FindBin;
@@ -18,6 +15,8 @@ use PostgreSQL::Test::Cluster;
 use Test::More;
 
 my $secs = knob('SIFT_TAP_SECONDS', 12, 5);
+my $transactions = knob('SIFT_WAL_TRANSACTIONS', 0, 50);
+my $rows = knob('SIFT_WAL_ROWS', 20000, 3000);
 my ($t, $idx) = ('wc', 'wc_idx');
 my $sift = sift_am();
 
@@ -25,25 +24,25 @@ my $primary = sift_node('wc_primary', allows_streaming => 1);
 $primary->append_conf('postgresql.conf', "wal_consistency_checking = 'generic'\nshared_buffers = 64MB");
 $primary->start;
 install_sift($primary);
-load_corpus($primary, $t, 20000);
+load_corpus($primary, $t, $rows);
 $primary->safe_psql('postgres', "CREATE SEQUENCE wc_ids START 100001; CREATE INDEX $idx ON $t USING sift (body) WITH (write_buffer_limit = 64)");
 
 my $dir = $primary->basedir;
 my %scripts = (
-	update => [ 40, "\\set id random(1, 20000)\n\\set w random_zipfian(1, 100, 1.1)\n"
+	update => [ 40, "\\set id random(1, $rows)\n\\set w random_zipfian(1, 100, 1.1)\n"
 		  . "UPDATE $t SET body = 'w' || :w || ' rare upd ' || :id WHERE id = :id;\n" ],
 	insert => [ 40, "\\set w random(1, 100)\nINSERT INTO $t VALUES (nextval('wc_ids'), 'w' || :w || ' w1 ins');\n" ],
-	delete => [ 10, "\\set id random(1, 20000)\nDELETE FROM $t WHERE id = :id;\n" ],
+	delete => [ 10, "\\set id random(1, $rows)\nDELETE FROM $t WHERE id = :id;\n" ],
 	promote => [ 2, "SELECT sift.promote('$idx');\n" ],
 	merge => [ 1, "SELECT sift.merge('$idx');\n" ],
 	vacuum => [ 1, "VACUUM $t;\n" ],
 	reindex => [ 1, "REINDEX INDEX $idx;\n" ]);
 
-# Starts pgbench against $node for $secs seconds; mixes the scripts of %scripts. Returns the IPC::Run handle.
+# Mixes the scripts of %scripts under the requested pgbench limit.
 sub workload
 {
-	my ($node, $secs) = @_;
-	my @cmd = ('pgbench', '-n', '-h', $node->host, '-p', $node->port, '-c', 4, '-j', 2, '-T', $secs);
+	my ($node, @limit) = @_;
+	my @cmd = ('pgbench', '-n', '-h', $node->host, '-p', $node->port, '-c', 4, '-j', 2, @limit);
 	for my $name (sort keys %scripts)
 	{
 		my $file = "$dir/$name.sql";
@@ -53,8 +52,19 @@ sub workload
 		push @cmd, '-f', "$file\@$scripts{$name}[0]";
 	}
 	my ($out, $err) = ('', '');
+	local $ENV{PGAPPNAME} = 'pgbench';
 	my $h = IPC::Run::start([ @cmd, 'postgres' ], '>', \$out, '2>', \$err);
 	return { handle => $h, out => \$out, err => \$err };
+}
+
+sub start_churn
+{
+	my ($node) = @_;
+	my $lsn = $node->lsn('insert');
+	my $running = workload($node, '-T', $secs);
+	$node->poll_query_until('postgres', "SELECT pg_current_wal_insert_lsn() > '$lsn' AND EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'pgbench')")
+	  or die 'pgbench did not start writing';
+	return $running;
 }
 
 sub healthy
@@ -104,7 +114,8 @@ my $start_lsn = $primary->lsn('insert');
 # the Generic records of the pgbench workload depend on how many statements a host runs in $secs seconds (199 in a quick run on a lab host, 96 on a loaded CI runner,
 # whose few promotions and merges write most of them): a fixed batch of writes and one promotion make the count independent of the speed of the host
 $primary->safe_psql('postgres', join('', map { "INSERT INTO $t VALUES (nextval('wc_ids'), 'w$_ w1 burst');\n" } 1 .. 200) . "SELECT sift.promote('$idx');");
-my $w = workload($primary, $secs);
+my @limit = $transactions && !defined $ENV{SIFT_TAP_SECONDS} ? ('-t', $transactions) : ('-T', $secs);
+my $w = workload($primary, @limit);
 $w->{handle}->finish;
 cmp_ok($primary->safe_psql('postgres', "SELECT coalesce(sum(count), 0) FROM pg_get_wal_stats(greatest('$start_lsn'::pg_lsn, pg_current_wal_lsn() - 33554432), pg_current_wal_lsn())"
 	. q{ WHERE "resource_manager/record_type" LIKE 'Generic%'}), '>', 100, 'the workload wrote Generic WAL records');
@@ -117,8 +128,7 @@ is(rows($standby), rows($primary), 'standby returns the primary rows');
 
 # phase 2: kill -9 of the primary while it works; recovery replays and re-checks the pages
 my $log_offset = -s $primary->logfile;
-$w = workload($primary, $secs);
-sleep 3;
+$w = start_churn($primary);
 kill9_wait($primary);
 eval { $w->{handle}->finish };
 $primary->start;
@@ -133,8 +143,7 @@ $primary->safe_psql('postgres', "SELECT pg_drop_replication_slot('wc_standby')")
 
 # phase 3: a base backup taken while the workload runs; a slot keeps the WAL the copy needs after the backup
 $primary->safe_psql('postgres', "SELECT pg_create_physical_replication_slot('copy_slot', true)");
-$w = workload($primary, $secs);
-sleep 2;
+$w = start_churn($primary);
 $primary->backup('during');
 $w->{handle}->finish;
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # A delete that writes deletion records (core/f1/tomb/dv.h) holds the tombstone lock shared from before it finds the units of its rows until its records are appended; the merge that replaces
 # the segments takes the lock exclusive from the carry of the records to the switch of the directory. Held only around the append, the lock would let a delete find a segment, lose to a whole
 # merge, and then append a record for a segment that is gone: its rows would come back. The delete is held after its lookup (sift.test_phase_gate, gate SIFT_COL_GATE_DELETE = 8) with a merge started
@@ -30,7 +31,7 @@ before=$(gens)
 check "the index has two immutable segments" test "$(tr -cd , <<<"$before" | wc -c)" -ge 1
 
 rm -f "$D/H.in"; mkfifo "$D/H.in"
-psql -X -At -q -h "$D/sock" -p "$(port dl)" -U postgres -d postgres <"$D/H.in" >"$D/H.out" 2>&1 &
+psql -X -At -q -h "$(node_sock dl)" -p "$(port dl)" -U postgres -d "$(node_db dl)" <"$D/H.in" >"$D/H.out" 2>&1 &
 exec {FD}>"$D/H.in"
 echo "SELECT pg_advisory_lock($((G + 8)));" >&"$FD"
 echo '\echo gate_taken' >&"$FD"

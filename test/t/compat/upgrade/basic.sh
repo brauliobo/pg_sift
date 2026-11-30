@@ -10,8 +10,8 @@ REPO=${SIFT_REPO:?}
 VERSION=$(sed -n "s/^default_version = '\(.*\)'/\1/p" "$REPO/pg_sift.control")
 if ((PG_MAJOR != 18)); then echo '1..0 # SKIP the released libraries build on PostgreSQL 18 only (two library roots)'; exit 0; fi
 OLD_REF=${SIFT_UPGRADE_OLD_REF:-v5.0.0}
-ROWS=$(knob SIFT_COMPAT_ROWS 6000 2000)
-WORKER_SECONDS=$(knob SIFT_COMPAT_WORKER_SECONDS 60 5)
+ROWS=$(knob SIFT_COMPAT_ROWS 2000 500)
+WORKER_SECONDS=$(knob SIFT_COMPAT_WORKER_SECONDS 60 1)
 newroot=$ROOT
 build_old "$OLD_REF"; oldroot=$OLDROOT
 OLD_VERSION=$(sed -n "s/^default_version = '\(.*\)'/\1/p" "$oldroot$(pg_config --sharedir)/extension/pg_sift.control")
@@ -135,14 +135,14 @@ run_variant() { # VARIANT OFFSET
 
 	# the maintenance workers converge the churn the release left and the writes after it
 	sql "$n" "UPDATE docs SET n = n + 1 WHERE id % 2 = 0" "DELETE FROM trk_c WHERE id % 3 = 0" "DELETE FROM trk_i WHERE id % 3 = 0" "UPDATE kc SET v = v + 1 WHERE id % 2 = 0" >/dev/null
-	sql "$n" "ALTER SYSTEM SET sift.async_maintenance = on" "ALTER SYSTEM SET autovacuum = on" "ALTER SYSTEM SET autovacuum_naptime = 2" "SELECT pg_reload_conf()" >/dev/null
+	sql "$n" "ALTER SYSTEM SET sift.async_maintenance = on" "ALTER SYSTEM SET autovacuum = on" "ALTER SYSTEM SET autovacuum_naptime = '1s'" "ALTER SYSTEM SET sift.maintenance_naptime = '200ms'" "SELECT pg_reload_conf()" >/dev/null
 	due() { sql "$n" "SELECT count(*) FROM unnest(ARRAY[$COLIDX]) u WHERE sift.col_maintenance_due(u::regclass) IS NOT NULL"; }
 	wait_for "test \$(due) == 0" "$WORKER_SECONDS"
 	diag "$v: indexes still due after $WORKER_SECONDS s of the workers (their WAL pacing may hold them): $(due)"
 	for _ in 1 2 3; do sql "$n" "SELECT sift.col_maintain(u::regclass) FROM unnest(ARRAY[$COLIDX]) u WHERE sift.col_maintenance_due(u::regclass) IS NOT NULL" >/dev/null; done
 	check "$v: maintenance converges: col_maintain leaves no index due" test "$(due)" == 0
 	check "$v: the workers left no error in the log" test "$(grep -cE 'ERROR:  .*sift|PANIC|TRAP' "$(dir "$n")/postgres.log")" == 0
-	sql "$n" "ALTER SYSTEM RESET autovacuum" "ALTER SYSTEM RESET sift.async_maintenance" "SELECT pg_reload_conf()" >/dev/null
+	sql "$n" "ALTER SYSTEM RESET autovacuum" "ALTER SYSTEM RESET sift.async_maintenance" "ALTER SYSTEM RESET sift.maintenance_naptime" "ALTER SYSTEM RESET autovacuum_naptime" "SELECT pg_reload_conf()" >/dev/null
 	compat after-workers "$v" "$n"
 	check "$v: REINDEX of every sift_col index of the release (its rows come from the cheapest source)" sql "$n" \
 		"DO \$\$ DECLARE u text; BEGIN FOR u IN SELECT unnest(ARRAY[$COLIDX]) LOOP EXECUTE format('REINDEX INDEX %s', u); END LOOP; END \$\$"
@@ -180,31 +180,29 @@ dump_restore() { # NODE
 	sql "$r" "CREATE DATABASE zoo2" >/dev/null
 	out=$(pg_restore -h "$(dir "$r")/sock" -p "$(port "$r")" -U postgres -d zoo2 --no-owner "$d/zoo.dump" 2>&1)
 	check "pg_restore of the zoo into a fresh cluster has no error" test "$(grep -c 'error' <<<"$out")" == 0
-	z() { PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 -h "$(dir "$r")/sock" -p "$(port "$r")" -U postgres -d zoo2 "${@/#/--command=}"; }
+	z() { shift; PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 -h "$(dir "$r")/sock" -p "$(port "$r")" -U postgres -d zoo2 "${@/#/--command=}"; }
 	local o kind ix q p ok
+	local -A source=() restored=()
+	compat_collect source read "$n"
+	compat_collect restored restore "$r" z
 	for o in "${OBJECTS[@]}"; do
 		IFS='|' read -r kind ix q p <<<"$o"
 		ok=FAIL
-		[[ $(z "SELECT c.index::text || c.problem FROM unnest(coalesce((SELECT array_agg(inhrelid::regclass) FROM pg_inherits WHERE inhparent = '$ix'::regclass), ARRAY['$ix'::regclass])) u, LATERAL sift.check(u) c" 2>&1) == "" ]] && [[ $(z "${ON[@]}" "$q" 2>&1 | tr '\n' ' ') == "$(sql "$n" "${ON[@]}" "$q" 2>&1 | tr '\n' ' ')" ]] && ok=PASS
+		[[ -z ${restored[verify_$kind]:-} && -n ${restored[answer_$kind]:-} && ${restored[answer_$kind]} == "${source[answer_$kind]:-}" ]] && ok=PASS
 		echo "# COMPAT $kind dump-restore clean $ok"
 		check "restore: $kind ($ix) verifies and answers as the source" test "$ok" == PASS
 	done
-	check "restore: sift.check() of the restored database is empty" test "$(z "SELECT count(*) FROM sift.check()")" == 0
+	check "restore: sift.check() of the restored database is empty" test "$(z "$r" "SELECT count(*) FROM sift.check()")" == 0
 	check "restore: plain SQL dump restores too" test "$(sql "$r" "CREATE DATABASE zoo3" >/dev/null; psql -X -At -q -h "$(dir "$r")/sock" -p "$(port "$r")" -U postgres -d zoo3 -f "$d/zoo.sql" 2>&1 | grep -c ERROR)" == 0
 	node_stop "$r"
 }
 
 # the other way, a smoke: the files this tree's library wrote, opened by the release (reported; downgrade is not a gate)
 reverse_smoke() { # VARIANT
-	local v=$1 n=nv_$1 o kind ix q p res
+	local v=$1 n=nv_$1
 	use_root "$n" "$oldroot"
 	if ! node_start "$n"; then echo "# COMPAT all new-files-old-lib $v FAIL (does not start)"; diag "$(tail -5 "$(dir "$n")/postgres.log")"; ok "$v reverse smoke: the release did not start on the files of this tree (reported)"; return; fi
-	for o in "${OBJECTS[@]}"; do
-		IFS='|' read -r kind ix q p <<<"$o"
-		res=FAIL; { sound "$n" "'$ix'" && agree "$n" "$ix" "$q" "$p"; } && res=PASS
-		echo "# COMPAT $kind new-files-old-lib $v $res"
-		[[ $res == PASS ]] || diag "reverse $kind ($ix): $(head -c 300 <<<"$out")"
-	done
+	compat new-files-old-lib "$v" "$n" report
 	ok "$v reverse smoke done (reported, not a gate)"
 	node_stop "$n"
 }

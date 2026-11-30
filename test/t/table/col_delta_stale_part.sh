@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # A transaction updates a column no index holds, which stages a column delta for a row of a part; another session rewrites that part (VACUUM of rows deleted before the
 # transaction began) before the transaction commits. The commit finds the staged delta on a part that is gone and looks the row up in the part that replaced it: it must
@@ -7,7 +8,7 @@
 
 plan 5
 CONF="autovacuum = off
-sift.maintenance_naptime = 60000"
+sift.async_maintenance = off"
 [[ -z ${SIFT_TESTING:-} ]] || CONF+=$'\nsift.test_create_format1 = off'
 node_init sp 97 "$CONF"
 node_start sp || bail "start failed"

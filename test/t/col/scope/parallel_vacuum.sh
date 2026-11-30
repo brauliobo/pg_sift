@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # A VACUUM whose index cleanup runs in parallel workers (the leader cleans up its indexes inside the parallel operation) compacts the parts of a Format 2.0 scope index and rebuilds the summary of
 # the scope for them: the statement completes, the index verifies and its reads are the join's.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
@@ -16,7 +17,7 @@ sql pv "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" \
 	"CREATE INDEX facts_col ON facts USING sift_col (id, m, d, v) WITH (scope = 't: m -> pairs(m, t) max_multiplicity(64)', key_order = 'm, d')" \
 	"CREATE INDEX facts_m ON facts (m)" "CREATE INDEX facts_d ON facts (d)" "DELETE FROM facts WHERE id % 5 = 1" >/dev/null || bail "setup failed"
 
-vacuum() { PGOPTIONS="-c min_parallel_index_scan_size=0" psql -X -At -h "$(dir pv)/sock" -p "$(port pv)" -U postgres -c "VACUUM (VERBOSE) facts" 2>&1; }
+vacuum() { PGOPTIONS="-c min_parallel_index_scan_size=0" psql -X -At -h "$(node_sock pv)" -p "$(port pv)" -U postgres -d "$(node_db pv)" -c "VACUUM (VERBOSE) facts" 2>&1; }
 READ="SELECT count(*), sum(v) FROM facts e WHERE sift.in_scope('facts_col'::regclass, 't', e.m, 5)"
 JOIN="SELECT count(*), sum(v) FROM facts e WHERE e.m IN (SELECT m FROM pairs WHERE t = 5)"
 
