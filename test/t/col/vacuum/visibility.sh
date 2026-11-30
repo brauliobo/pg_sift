@@ -5,12 +5,14 @@
 # pages the churn touched out, and one more VACUUM after it ends sets them.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+ROWS=$(knob SIFT_COL_VACUUM_VISIBILITY_ROWS 100000 30000)
+
 plan 4
 node_init vm 26 "autovacuum = off
 synchronous_commit = on"
 node_start vm || bail "start failed"
 sql vm "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_visibility" "CREATE TABLE t (id int PRIMARY KEY, k int, pad text) WITH (autovacuum_enabled = false)" \
-	"INSERT INTO t SELECT g, g % 100, repeat('x', 150) FROM generate_series(1, 100000) g" "CREATE INDEX t_c ON t USING sift_col (id, k)" \
+	"INSERT INTO t SELECT g, g % 100, repeat('x', 150) FROM generate_series(1, $ROWS) g" "CREATE INDEX t_c ON t USING sift_col (id, k)" \
 	"VACUUM (FREEZE, DISABLE_PAGE_SKIPPING) t" >/dev/null || bail "setup failed"
 D=$(dir vm)
 unclean() { sql vm "SELECT relpages - all_visible FROM pg_visibility_map_summary('t'), (SELECT relpages FROM pg_class WHERE relname = 't') c"; }

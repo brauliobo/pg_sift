@@ -7,6 +7,8 @@
 # (sift.test_vis_pause, a testing build), which the test holds until the VACUUM is done: no timing involved.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+# Keep four distinct race fixtures and the second segment of agg4 at half the base size.
+ROWS=$(knob SIFT_BM25_VACUUM_SNAPSHOT_ROWS 60000 30000)
 plan 9
 node_init va 18 "autovacuum = off
 sift.test_create_format1 = on
@@ -51,24 +53,24 @@ mk() { # TABLE ROWS: the BM25 index after the column index, so that a VACUUM cle
 		"VACUUM ANALYZE $1" >/dev/null || bail "setup $1 failed"
 }
 
-mk agg 60000
+mk agg "$ROWS"
 sql va "DELETE FROM agg WHERE id % 5 = 0" >/dev/null
 check "the aggregate runs as SiftAgg with the search" test "$(shape agg)" -ge 2
 check "no VACUUM under the scan: the groups are the snapshot's" test "$(race "$(groups agg)" 1 "SELECT 1")" == "$(seen agg)"
 check "a VACUUM under the scan: the groups are the snapshot's" test "$(race "$(groups agg)" 1 "VACUUM agg")" == "$(seen agg)"
 
-mk agg2 60000
+mk agg2 "$ROWS"
 sql va "DELETE FROM agg2 WHERE id % 7 = 0" "VACUUM agg2" "DELETE FROM agg2 WHERE id % 5 = 0" >/dev/null
 check "a dirty segment, a merge and a VACUUM under the scan" test "$(race "$(groups agg2)" 1 "SELECT sift.merge('agg2_idx', true)" "VACUUM agg2")" == "$(seen agg2)"
 
-mk agg3 60000
+mk agg3 "$ROWS"
 sql va "DELETE FROM agg3 WHERE id % 5 = 0" >/dev/null
 check "a plain count(*) of the matches: a VACUUM under the scan" \
 	test "$(race "SELECT count(*) FROM agg3 WHERE body @@> 'x7'" 1 "VACUUM agg3")" == "$(sql va "SET sift.enable_agg = off" "SET enable_indexscan = off" "SET enable_bitmapscan = off" "SELECT count(*) FROM agg3 WHERE body ~ '(^| )x7( |$)'" | tail -1)"
 # a merge that replaces the segment under a scan that began on it (a rollup refresh does the same): the rows are the snapshot's, and the scan, whose segment
 # is no longer the directory's (segments_current), takes none of its granules as exact: it reads them all instead of answering from their pre-aggregates
-mk agg4 60000
-sql va "INSERT INTO agg4 SELECT i, 'zzword w' || i, 'c' || (i % 7), i % 100 FROM generate_series(60001, 90000) i" "SELECT sift.col_promote('agg4_col')" "VACUUM agg4" >/dev/null
+mk agg4 "$ROWS"
+sql va "INSERT INTO agg4 SELECT i, 'zzword w' || i, 'c' || (i % 7), i % 100 FROM generate_series($((ROWS + 1)), $((ROWS * 3 / 2))) i" "SELECT sift.col_promote('agg4_col')" "VACUUM agg4" >/dev/null
 check "the index has two segments to merge" test "$(sql va "SELECT segments FROM sift.col_index_info('agg4_col')" | tail -1)" -ge 2
 q4="SELECT cat, count(*), sum(n) FROM agg4 GROUP BY cat"
 x4="EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) $q4"

@@ -4,6 +4,8 @@
 # left free blocks: a snapshot that may still read them) and last_shrink (when the file was last cut), kept in the metapage.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+ROWS=$(knob SIFT_COL_DISK_GROWTH_ROWS 100000 50000)
+
 plan 5
 # Format 1: the length of the file of Format 1 segments, which a merge cuts (sift.col_shrink_history)
 node_init wg 67 "sift.test_create_format1 = on
@@ -14,7 +16,7 @@ sift.log_min_duration = 0"
 node_start wg || bail "start failed"
 D=$(dir wg)
 sql wg "CREATE EXTENSION pg_sift" "CREATE TABLE t (id int, grp int, amount numeric(10,2), pad text) WITH (autovacuum_enabled = off)" \
-	"INSERT INTO t SELECT g, g % 500, g % 997, md5(g::text) || md5((g * 7)::text) FROM generate_series(1, 100000) g" "VACUUM (FREEZE, ANALYZE) t" >/dev/null || bail "setup failed"
+	"INSERT INTO t SELECT g, g % 500, g % 997, md5(g::text) || md5((g * 7)::text) FROM generate_series(1, $ROWS) g" "VACUUM (FREEZE, ANALYZE) t" >/dev/null || bail "setup failed"
 space() { sql wg "SELECT $1 FROM sift.col_space('t_idx')"; }
 shrink() { sql wg "SELECT $1 FROM sift.col_shrink_history('t_idx')"; }
 sql wg "SET sift.async_maintenance = off" "CREATE INDEX t_idx ON t USING sift_col (id, grp, amount, pad)" >/dev/null || bail "create failed"

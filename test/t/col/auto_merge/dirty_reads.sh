@@ -5,6 +5,8 @@
 # the index: the units stay dirty, the answers are the table's, sift.col_maintenance_status recommends REINDEX, and the REINDEX is what makes the reads cheap again.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+# Keep the entire dirty range plus clean units. Keep all 60 probe keys and all 4,000 reads.
+ROWS=$(knob SIFT_DIRTY_READ_ROWS 300000 160000)
 plan 5
 # Format 1: dirty units of a segment, the point directory and sift.col_maintenance_status; Format 2 has parts and deletion vectors
 node_init rd 25 "sift.test_create_format1 = on
@@ -14,7 +16,7 @@ sift.log_min_duration = 0"
 node_start rd || bail "start failed"
 D=$(dir rd)
 sql rd "CREATE EXTENSION pg_sift" "CREATE TABLE t (id int, k int, v int, pad text)" \
-	"INSERT INTO t SELECT g, g % 3000, g % 1000, md5(g::text) FROM generate_series(1, 300000) g" \
+	"INSERT INTO t SELECT g, g % 3000, g % 1000, md5(g::text) FROM generate_series(1, $ROWS) g" \
 	"CREATE INDEX t_c ON t USING sift_col (id, k, v)" "VACUUM (ANALYZE, FREEZE) t" >/dev/null || bail "setup failed"
 sql rd "ALTER DATABASE postgres SET sift.async_maintenance = on" >/dev/null
 

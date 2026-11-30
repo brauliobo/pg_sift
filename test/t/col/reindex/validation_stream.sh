@@ -2,6 +2,10 @@
 # tap: pooled
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+# The padded case spans multiple VM pages. Halve the TID buffer (maintenance_work_mem / 8) for the narrow cases.
+ROWS=$(knob SIFT_VALIDATION_ROWS 131072 65536)
+VISIBLE_ROWS=$(knob SIFT_VALIDATION_VISIBLE_ROWS 131072 104448)
+PROBE_MEM_MB=$(knob SIFT_VALIDATION_PROBE_MEM_MB 16 8)
 plan 33
 node_init n 0 "autovacuum = off
 sift.test_create_format1 = off
@@ -28,7 +32,7 @@ scan_done() {
 
 validate() {
 	local name=$1 command=$2 state=$3 pid base peak current start elapsed offered expected heap_blocks vm_blocks probe
-	local settings="SET sift.test_build_gate = on; SET client_min_messages = debug1; SET application_name = 'validation'; SET work_mem = '64kB'; SET maintenance_work_mem = '16MB'"
+	local settings="SET sift.test_build_gate = on; SET client_min_messages = debug1; SET application_name = 'validation'; SET work_mem = '64kB'; SET maintenance_work_mem = '${PROBE_MEM_MB}MB'"
 	expected=$(sql n "SELECT count(*) FROM t")
 	read -r heap_blocks vm_blocks < <(sql n "SELECT pg_relation_size('t') / current_setting('block_size')::int, pg_relation_size('t', 'vm') / current_setting('block_size')::int" | tr '|' ' ')
 	tap_tx_hold n build "SELECT pg_advisory_lock(20983, 8)"
@@ -96,10 +100,10 @@ validate() {
 }
 
 for layout in scoped ordered visible; do
-	rows=131072
+	rows=$ROWS
 	padding=0
-	[[ $layout != ordered ]] || rows=196608
-	[[ $layout != visible ]] || padding=2100
+	[[ $layout != ordered ]] || rows=$((ROWS * 3 / 2))
+	[[ $layout != visible ]] || { padding=2100; rows=$VISIBLE_ROWS; }
 	sql n "CREATE TABLE t (id int, k int, d date, j jsonb, p text STORAGE PLAIN)" \
 		"INSERT INTO t SELECT i, (hashint8(i)::bigint & 2147483647) % 1024, date '2025-01-01' + i % 731, jsonb_build_object('x', i % 37), repeat('x', $padding) FROM generate_series(1, $rows) i" \
 		"ANALYZE t" >/dev/null || bail "table setup failed"

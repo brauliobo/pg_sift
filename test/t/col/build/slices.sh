@@ -8,6 +8,8 @@
 
 plan 15
 # Format 1: the merge of a parallel build in slices (col/f1/build_par.c, sift_col_merge_slice) and its PANIC before the directory switch
+# Keep the partition size large enough that per-segment metadata fits the 10% space budget.
+ROWS=$(knob SIFT_BUILD_SLICE_ROWS 240000 200000)
 node_init mc 22 "sift.test_create_format1 = on
 autovacuum = off
 max_worker_processes = 16
@@ -15,7 +17,7 @@ max_parallel_workers = 8"
 node_start mc || bail "start failed"
 # 12 members of 20,000 rows (more than a unit holds), dates scattered over the heap
 sql mc "CREATE EXTENSION pg_sift_test CASCADE" "CREATE TABLE t (id int, dim_b_id int, day date, v int, pad text) WITH (fillfactor = 20, autovacuum_enabled = off)" \
-	"INSERT INTO t SELECT g, 1 + (g::bigint * 7919 % 12)::int, date '2018-01-01' + (((g::bigint * 2654435761) % 4294967296 / 65536) % 2900)::int, g % 100, repeat('x', 60) FROM generate_series(1, 240000) g" \
+	"INSERT INTO t SELECT g, 1 + (g::bigint * 7919 % 12)::int, date '2018-01-01' + (((g::bigint * 2654435761) % 4294967296 / 65536) % 2900)::int, g % 100, repeat('x', 60) FROM generate_series(1, $ROWS) g" \
 	"VACUUM (FREEZE, ANALYZE) t" "ALTER TABLE t SET (parallel_workers = 4)" >/dev/null || bail "setup failed"
 OPTS="SET max_parallel_maintenance_workers = 4"
 SMALL="SET min_parallel_table_scan_size = 0"

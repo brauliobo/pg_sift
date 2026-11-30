@@ -9,6 +9,8 @@ REPO=${SIFT_REPO:?}
 # pg_stat_io counts bytes from PostgreSQL 18 (read_bytes); before it, reads of op_bytes (8 kB)
 RB=read_bytes; ((PG_MAJOR >= 18)) || RB='reads * op_bytes'
 
+# The eviction heap stays over twice shared_buffers.
+EVICT_ROWS=$(knob SIFT_FIRST_READ_EVICT_ROWS 300000 150000)
 plan 9
 node_init fs 29 "sift.test_create_format1 = on
 autovacuum = off
@@ -26,7 +28,7 @@ sql fs "CREATE TABLE ev (id int PRIMARY KEY, dim_a_id int NOT NULL, kind_id int 
 	"SET sift.test_col_unit_rows = 400" \
 	"CREATE INDEX ev_col ON ev USING sift_col (id, dim_a_id, kind_id, day, amount, m1, m2, m3, m4, m5, m6, m7, m8) WITH (key_cut = dim_a_id)" \
 	"CREATE TABLE evict (id serial PRIMARY KEY, k int NOT NULL, pad text NOT NULL)" \
-	"INSERT INTO evict (k, pad) SELECT (random() * 1000000)::int, repeat('x', 200) FROM generate_series(1, 300000)" \
+	"INSERT INTO evict (k, pad) SELECT (random() * 1000000)::int, repeat('x', 200) FROM generate_series(1, $EVICT_ROWS)" \
 	"CREATE INDEX evict_k ON evict (k)" \
 	"SET synchronous_commit = on" "VACUUM (FREEZE, ANALYZE) ev, evict" >/dev/null || bail "setup failed"
 

@@ -6,6 +6,8 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+# Retain both heap index formats, both B-trees, and the 20 separate F2 churn batches.
+ROWS=$(knob SIFT_SHARD_PAR_VAC_ROWS 100000 40000)
 plan 8
 node_init p 2 "autovacuum = off
 shared_preload_libraries = 'pg_sift'
@@ -66,7 +68,7 @@ check "and sift.col_verify finds every row" sql p "SELECT sift.col_verify('u_c',
 
 # VACUUM (PARALLEL 2) of heaps with B-trees and a sift_col index of format 1 and of format 2
 for t in pv1 pv2; do
-	sql p "CREATE TABLE $t (id int, v int, t text)" "INSERT INTO $t SELECT i, i % 100, 'x' || i FROM generate_series(1, 100000) i" \
+	sql p "CREATE TABLE $t (id int, v int, t text)" "INSERT INTO $t SELECT i, i % 100, 'x' || i FROM generate_series(1, $ROWS) i" \
 		"CREATE INDEX ${t}_b ON $t (id)" "CREATE INDEX ${t}_b2 ON $t (v)" >/dev/null
 done
 sql p "SET sift.test_create_format1 = on" "CREATE INDEX pv1_c ON pv1 USING sift_col (id, v, t)" >/dev/null
@@ -74,7 +76,7 @@ sql p "CREATE INDEX pv2_c ON pv2 USING sift_col (id, v, t)" >/dev/null
 sql p "DO \$\$ BEGIN FOR r IN 1..20 LOOP INSERT INTO pv2 SELECT i, 1, 'y' FROM generate_series(1000000 + r * 1000, 1000000 + r * 1000 + 999) i; END LOOP; END \$\$" \
 	"DELETE FROM pv1 WHERE id % 3 = 0" "DELETE FROM pv2 WHERE id % 3 = 0" >/dev/null
 out=$(sql p "SET min_parallel_index_scan_size = 0" "VACUUM (PARALLEL 2) pv1" "VACUUM (PARALLEL 2) pv2" "SELECT count(*) FROM pv1" "SELECT count(*) FROM pv2" 2>&1)
-want=$(sql p "SELECT count(*) FROM generate_series(1, 100000) i WHERE i % 3 <> 0" "SELECT count(*) FROM (SELECT generate_series(1, 100000) UNION ALL SELECT generate_series(1001000, 1020999)) s(i) WHERE i % 3 <> 0")
+want=$(sql p "SELECT count(*) FROM generate_series(1, $ROWS) i WHERE i % 3 <> 0" "SELECT count(*) FROM (SELECT generate_series(1, $ROWS) UNION ALL SELECT generate_series(1001000, 1020999)) s(i) WHERE i % 3 <> 0")
 check "VACUUM (PARALLEL 2) of format 1 and format 2 sift_col indexes beside B-trees: no error, every row kept" test "$out" == "$want"
 
 # the rows a transaction drops from its own stage (UPDATE, DELETE, a savepoint rolled back) in a table of element columns

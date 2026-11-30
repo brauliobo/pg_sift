@@ -5,6 +5,10 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+# Keep the lock escalation fixtures. The short bulk load still uses reservations of 1 + 4 + 16 + 64 + 256 blocks.
+BULK_ROWS=$(knob SIFT_OLTP_DEFAULTS_BULK_ROWS 50000 30000)
+MIN_BLOCKS=$(((BULK_ROWS + 290) / 291))
+MAX_BLOCKS=$(knob SIFT_OLTP_DEFAULTS_BULK_MAX_BLOCKS 512 341)
 done_testing
 node_init od 1 "autovacuum = off
 sift.async_maintenance = off
@@ -86,20 +90,20 @@ V1=$(next_vblock)
 le "100 sessions of one row take at most 100 virtual blocks" "$((V1 - V0))" 100
 diag "100 sessions: $((V1 - V0)) virtual blocks"
 
-sql od "INSERT INTO vb SELECT i, 'y' FROM generate_series(1, 50000) i" >/dev/null
+sql od "INSERT INTO vb SELECT i, 'y' FROM generate_series(1, $BULK_ROWS) i" >/dev/null
 V2=$(next_vblock)
-ge "50,000 rows of one session take the virtual blocks of their rows" "$((V2 - V1))" 172
-le "50,000 rows of one session ramp to large reservations" "$((V2 - V1))" 512
-diag "50,000 rows of one session: $((V2 - V1)) virtual blocks"
+ge "$BULK_ROWS rows of one session take the virtual blocks of their rows" "$((V2 - V1))" "$MIN_BLOCKS"
+le "$BULK_ROWS rows of one session ramp to large reservations" "$((V2 - V1))" "$MAX_BLOCKS"
+diag "$BULK_ROWS rows of one session: $((V2 - V1)) virtual blocks"
 
 seq 1 100 | sql od "COPY vb (id) FROM STDIN"
 V3=$(next_vblock)
 le "a COPY of 100 rows takes at most 4 virtual blocks" "$((V3 - V2))" 4
 diag "COPY of 100 rows: $((V3 - V2)) virtual blocks"
 
-seq 1 50000 | sql od "COPY vb (id) FROM STDIN"
+seq 1 "$BULK_ROWS" | sql od "COPY vb (id) FROM STDIN"
 V4=$(next_vblock)
-ge "a COPY of 50,000 rows takes the virtual blocks of its rows" "$((V4 - V3))" 172
-le "a COPY of 50,000 rows takes at most 512 virtual blocks" "$((V4 - V3))" 512
-diag "COPY of 50,000 rows: $((V4 - V3)) virtual blocks"
-eq "every row is there" "$(sql od "SELECT count(*), count(DISTINCT ctid) FROM vb")" "100200|100200"
+ge "a COPY of $BULK_ROWS rows takes the virtual blocks of its rows" "$((V4 - V3))" "$MIN_BLOCKS"
+le "a COPY of $BULK_ROWS rows takes at most 512 virtual blocks" "$((V4 - V3))" "$MAX_BLOCKS"
+diag "COPY of $BULK_ROWS rows: $((V4 - V3)) virtual blocks"
+eq "every row is there" "$(sql od "SELECT count(*), count(DISTINCT ctid) FROM vb")" "$((2 * BULK_ROWS + 200))|$((2 * BULK_ROWS + 200))"

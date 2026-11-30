@@ -11,6 +11,8 @@
 # without an error, and the choice the VACUUM saw is written by the explicit rewrite.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+# Each phase still starts with its own batch and the full number of concurrent VACUUM rounds.
+ROWS=$(knob SIFT_CATALOG_XID_ROWS 60000 30000)
 plan 9
 # Format 1: the choices of a Format 1 index (key_cut, key_columns, point_tid_columns, order columns) that its VACUUM merge makes and the explicit rewrite writes
 node_init vc 48 "sift.test_create_format1 = on
@@ -21,10 +23,10 @@ node_start vc || bail "start failed"
 D=$(dir vc)
 sql vc "CREATE EXTENSION pg_sift" "CREATE EXTENSION pageinspect" "CREATE TABLE bump (a int)" \
 	"CREATE TABLE rc (id int PRIMARY KEY, tenant_id int, foreign_id int, counter_a int, updated_at timestamp, pad text) WITH (autovacuum_enabled = off)" \
-	"INSERT INTO rc SELECT i, i / 150, 1 + i % 12, hashint4(i) & 1048575, TIMESTAMP '2026-01-01' + (hashint4(i + 7) & 16777215) * INTERVAL '1 second', repeat('x', 100) FROM generate_series(1, 60000) i" \
+	"INSERT INTO rc SELECT i, i / 150, 1 + i % 12, hashint4(i) & 1048575, TIMESTAMP '2026-01-01' + (hashint4(i + 7) & 16777215) * INTERVAL '1 second', repeat('x', 100) FROM generate_series(1, $ROWS) i" \
 	"VACUUM ANALYZE rc" \
 	"CREATE INDEX rc_ix ON rc USING sift_col (id, tenant_id, foreign_id, counter_a, updated_at) WITH (dead_rewrite_pct = 50)" \
-	"INSERT INTO rc SELECT i, (hashint4(i) & 2147483647) % 800, 1 + i % 12, hashint4(i) & 1048575, TIMESTAMP '2026-01-01', repeat('x', 100) FROM generate_series(60001, 120000) i" >/dev/null || bail "setup failed"
+	"INSERT INTO rc SELECT i, (hashint4(i) & 2147483647) % 800, 1 + i % 12, hashint4(i) & 1048575, TIMESTAMP '2026-01-01', repeat('x', 100) FROM generate_series($((ROWS + 1)), $((2 * ROWS))) i" >/dev/null || bail "setup failed"
 
 options() { sql vc "SELECT reloptions::text FROM pg_class WHERE relname = 'rc_ix'"; }
 # the tuples of pg_class with an updater that committed and a header that says nobody updated them

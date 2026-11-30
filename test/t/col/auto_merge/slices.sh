@@ -7,16 +7,20 @@
 # are left to the worker, whose naptime here is 200 s).
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+# Keep the 1 MiB VACUUM trigger. Size the short partition cut for the smaller post-delete rewrite.
+ROWS=$(knob SIFT_AUTO_MERGE_SLICE_ROWS 400000 265000)
+PART_KB=$(knob SIFT_AUTO_MERGE_SLICE_PART_KB 0 640)
 plan 7
 # Format 1: the rewrite of an index by partitions of sift.vacuum_rewrite_limit, counted in segments; Format 2 compacts parts
 node_init sl 24 "sift.test_create_format1 = on
 autovacuum = off
 sift.test_col_net = off
 sift.maintenance_naptime = 200
-sift.vacuum_rewrite_limit = 1"
+sift.vacuum_rewrite_limit = 1
+sift.test_col_partition_kb = $PART_KB"
 node_start sl || bail "start failed"
 sql sl "CREATE EXTENSION pg_sift" "CREATE TABLE facts (id int, key int, kind text, amount numeric(10,2), pad text)" \
-	"INSERT INTO facts SELECT g, (hashint8(g) & 1048575)::int, 'cat_' || (g % 8), (hashint8(g + 1) & 65535) / 100.0, repeat('x', 100) FROM generate_series(1, 400000) g" \
+	"INSERT INTO facts SELECT g, (hashint8(g) & 1048575)::int, 'cat_' || (g % 8), (hashint8(g + 1) & 65535) / 100.0, repeat('x', 100) FROM generate_series(1, $ROWS) g" \
 	"SET max_parallel_maintenance_workers = 0" "CREATE INDEX facts_idx ON facts USING sift_col (id, key, kind, amount) WITH (order_array_columns = 'off')" "VACUUM facts" >/dev/null || bail "setup failed"
 
 segments() { sql sl "SELECT count(*) FROM sift.col_segments('facts_idx') WHERE kind = 'immutable'"; }
@@ -36,7 +40,8 @@ sql sl "ALTER INDEX facts_idx SET (dead_rewrite_pct = 50)" "UPDATE facts SET amo
 check "the index is over the limit with its dead rows" test "$(over)" == t -a "$(dead)" -gt 0
 check "the server's own rule finds it due" test "$(sql sl "SELECT coalesce(sift.col_maintenance_due('facts_idx', true), '-')")" != "-"
 sql sl "SELECT sift.col_maintain('facts_idx')" >/dev/null
-check "its rewrite leaves partitions and no dead row" test "$(segments)" -ge 2 -a "$(dead)" == 0
+out="$(segments)|$(dead)"
+check "its rewrite leaves partitions and no dead row" test "${out%|*}" -ge 2 -a "${out#*|}" == 0
 check "the index verifies and answers as the heap does" verified
 check "it is not due again" test "$(sql sl "SELECT coalesce(sift.col_maintenance_due('facts_idx', true), '-')")" == "-"
 

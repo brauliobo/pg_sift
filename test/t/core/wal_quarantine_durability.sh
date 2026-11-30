@@ -7,17 +7,22 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+# Keep multiple granules in each WAL case, including the bulk-writer control.
+GRANULE_ROWS=$(knob SIFT_WAL_DURABILITY_GRANULE_ROWS 8192 2048)
+BUILD_ROWS=$(knob SIFT_WAL_DURABILITY_BUILD_ROWS 100000 25000)
+WRITE_ROWS=$(knob SIFT_WAL_DURABILITY_WRITE_ROWS 300000 75000)
 plan 17
 node_init p 3 "wal_level = replica
 max_wal_senders = 5
 autovacuum = off
 synchronous_commit = on
 sift.test_create_format1 = off
-sift.on_corruption = quarantine"
+sift.on_corruption = quarantine
+sift.test_limits = 'f2_granule_rows=$GRANULE_ROWS'"
 node_start p || bail "start failed"
 D=$(dir p)
 sql p "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" "CREATE EXTENSION pg_walinspect" "CREATE EXTENSION pg_buffercache" \
-	"CREATE TABLE w (id int, v int)" "INSERT INTO w SELECT i, i % 7 FROM generate_series(1, 100000) i" \
+	"CREATE TABLE w (id int, v int)" "INSERT INTO w SELECT i, i % 7 FROM generate_series(1, $BUILD_ROWS) i" \
 	"CREATE TABLE m (id int, v int)" "INSERT INTO m SELECT i, i % 7 FROM generate_series(1, 20000) i" "CREATE INDEX m_idx ON m USING sift_col (id, v)" \
 	"CREATE TABLE q (id int, v int)" "INSERT INTO q SELECT i, i % 7 FROM generate_series(1, 20000) i" "CREATE INDEX q_idx ON q USING sift_col (id, v)" \
 	"ANALYZE m" "ANALYZE q" >/dev/null || bail "setup failed"
@@ -43,8 +48,8 @@ sql p "CREATE INDEX CONCURRENTLY w_cic ON w USING sift_col (id, v)" >/dev/null |
 check "CREATE INDEX CONCURRENTLY writes no bulk full-page records into the committed index file" test "$(full_pages "$from" "$(lsn)" w_cic)" == 0
 sql p "CREATE TABLE c (id int, v int)" "INSERT INTO c SELECT i, i % 7 FROM generate_series(1, 1000) i" "CREATE INDEX c_idx ON c USING sift_col (id, v)" >/dev/null || bail "setup of c failed"
 check "writes and sift.col_maintain rewrite parts without bulk full-page records" no_bulk_pages c_idx \
-	"INSERT INTO c SELECT i, i % 7 FROM generate_series(1001, 300000) i" "SELECT sift.col_maintain('c_idx')"
-sql p "CREATE TABLE st (id int, v int) USING sift_table" "COPY (SELECT i, i % 7 FROM generate_series(1, 300000) i) TO '$D/st.csv' CSV" >/dev/null || bail "setup of st failed"
+	"INSERT INTO c SELECT i, i % 7 FROM generate_series(1001, $WRITE_ROWS) i" "SELECT sift.col_maintain('c_idx')"
+sql p "CREATE TABLE st (id int, v int) USING sift_table" "COPY (SELECT i, i % 7 FROM generate_series(1, $WRITE_ROWS) i) TO '$D/st.csv' CSV" >/dev/null || bail "setup of st failed"
 check "a bulk COPY into a sift_table writes no bulk full-page records into its committed file" no_bulk_pages st "COPY st FROM '$D/st.csv' CSV"
 from=$(lsn)
 sql p "CREATE INDEX w_new ON w USING sift_col (id, v)" >/dev/null || bail "CREATE INDEX failed"
@@ -78,7 +83,8 @@ check "q: and the statements run on the heap with its rows" heap_count
 sql p "REINDEX INDEX q_idx" >/dev/null || bail "REINDEX failed"
 check "q: REINDEX takes it out of the list" test "$(sql p "SELECT count(*) FROM sift.quarantine WHERE index = 'q_idx'::regclass")" == 0
 node_stop p
-node_conf p "sift.on_corruption = quarantine"
+node_conf p "sift.on_corruption = quarantine
+sift.test_limits = 'f2_granule_rows=$GRANULE_ROWS'"
 node_start p || bail "restart failed"
 
 sess_open s ss

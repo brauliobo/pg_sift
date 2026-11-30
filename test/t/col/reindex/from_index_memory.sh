@@ -7,9 +7,11 @@
 # maintenance_work_mem plus a constant.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-SIZES=(50000 100000 200000)
+# Keep the 1:2:4 series and shrink the writer budget with the data.
+BASE_ROWS=$(knob SIFT_REINDEX_MEMORY_BASE_ROWS 50000 30000)
+SIZES=("$BASE_ROWS" "$((2 * BASE_ROWS))" "$((4 * BASE_ROWS))")
 MB=1024
-MWM=8
+MWM=$(knob SIFT_REINDEX_MEMORY_MB 8 4)
 plan 8
 
 node_init cm 91 "sift.test_create_format1 = on

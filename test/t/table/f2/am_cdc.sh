@@ -54,7 +54,10 @@ check "VACUUM keeps relminmxid at the newest MultiXactId a row lock still holds"
 touch "$D/release"
 wait "${holders[@]}"
 
-sql am "CREATE TABLE slow (id int, a int, b text) USING sift_table" "CREATE INDEX slow_a ON slow (a)" "INSERT INTO slow SELECT g, g, repeat('x', 40) FROM generate_series(1, 60000) g" \
+# Preserve the granule count and the one-third delete that drives vacuum cost accounting.
+ROWS=$(knob SIFT_AM_CDC_VAC_ROWS 60000 48000)
+GRANULE_ROWS=$(knob SIFT_AM_CDC_VAC_GRANULE_ROWS 8192 6144)
+sql am "SET sift.test_limits = 'f2_granule_rows=$GRANULE_ROWS'" "CREATE TABLE slow (id int, a int, b text) USING sift_table" "CREATE INDEX slow_a ON slow (a)" "INSERT INTO slow SELECT g, g, repeat('x', 40) FROM generate_series(1, $ROWS) g" \
 	"DELETE FROM slow WHERE id % 3 = 0" >/dev/null
 sql am "SET vacuum_cost_delay = 20" "SET vacuum_cost_limit = 4" "SET track_cost_delay_timing = on" "VACUUM slow" >/dev/null 2>&1 &
 vac=$!

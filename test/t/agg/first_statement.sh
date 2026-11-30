@@ -4,6 +4,8 @@
 # that statement still run in the scan, like the statements after it. A fresh psql is a fresh backend: nothing is loaded before the statement
 # under test, and sift.stats(local => true) reads the scans that backend ran.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
+
+ROWS=$(knob SIFT_AGG_FIRST_STATEMENT_ROWS 60000 24000)
 REPO=${SIFT_REPO:?}
 
 plan 19
@@ -15,7 +17,7 @@ sql af "CREATE EXTENSION pg_sift" \
 	"INSERT INTO dim_a SELECT i, (ARRAY['a', 'b', 'c', 'd'])[1 + i % 4] FROM generate_series(1, 60) i" \
 	"CREATE TABLE facts (id int, day date, dim_a_id int, deleted_at timestamp, items jsonb)" \
 	"INSERT INTO facts SELECT i, '2026-01-01'::date + (i % 15), 1 + i % 70, CASE WHEN i % 17 = 0 THEN now() END,
-		jsonb_build_array(jsonb_build_object('qty', i % 5), jsonb_build_object('qty', i % 3)) FROM generate_series(1, 60000) i" \
+		jsonb_build_array(jsonb_build_object('qty', i % 5), jsonb_build_object('qty', i % 3)) FROM generate_series(1, $ROWS) i" \
 	"CREATE INDEX facts_col ON facts USING sift_col (id, day, dim_a_id, deleted_at, items) WITH (paths = 'items[]{qty float8}')" \
 	"VACUUM (FREEZE, ANALYZE) facts" "ANALYZE dim_a" >/dev/null || bail "setup failed"
 

@@ -7,6 +7,8 @@
 
 TABLES=2100
 out=
+# Keep all 2,100 leases and scale only the subsequent multi-granule bulk load.
+ROWS=$(knob SIFT_VM_LEASE_BULK_ROWS 100000 30000)
 plan 11
 node_init vl 80 "autovacuum = off
 shared_preload_libraries = 'pg_sift'
@@ -20,8 +22,8 @@ out=$(sql vl "DO \$\$ BEGIN FOR i IN 1..$TABLES LOOP EXECUTE format('INSERT INTO
 check "one session inserts into more tables than the registry has leases" test -z "$out"
 out=$(sql vl "DO \$\$ DECLARE n bigint := 0; BEGIN FOR i IN 1..$TABLES LOOP EXECUTE format('SELECT count(*) FROM lt_%s', i) INTO n; IF n <> 3 THEN RAISE EXCEPTION 'lt_% has % rows', i, n; END IF; END LOOP; END \$\$" 2>&1)
 check "every table holds its rows" test -z "$out"
-out=$(sql vl "INSERT INTO lt_1 SELECT g, g FROM generate_series(1, 100000) g" "VACUUM lt_1" "SELECT count(*) FROM lt_1" 2>&1 | tail -1)
-check "a bulk insert and VACUUM of the first table follow" test "$out" = 100003
+out=$(sql vl "INSERT INTO lt_1 SELECT g, g FROM generate_series(1, $ROWS) g" "VACUUM lt_1" "SELECT count(*) FROM lt_1" 2>&1 | tail -1)
+check "a bulk insert and VACUUM of the first table follow" test "$out" = "$((ROWS + 3))"
 
 D=$(dir vl)
 sql vl "CREATE EXTENSION pg_sift_test" "CREATE FUNCTION lease_fill(int) RETURNS int AS 'pg_sift', 'sift_test_vm_lease_fill' LANGUAGE C STRICT" \

@@ -7,7 +7,8 @@ if ((PG_MAJOR != 18)); then echo '1..0 # SKIP the released libraries build on Po
 ref=v4.3.0
 git -C "$REPO" rev-parse -q --verify "refs/tags/$ref" >/dev/null || { echo "1..0 # SKIP no release tag $ref"; exit 0; }
 newroot=$ROOT
-N=$(knob SIFT_KO_ROWS 300000 90000)
+# Keep 500 keys spread over the heap before sorting and a separate 20% drift batch.
+N=$(knob SIFT_KO_ROWS 300000 60000)
 
 LOAD="INSERT INTO t SELECT i, (hashint8(i) & 2147483647) % 500, timestamptz '2024-01-01' + ((hashint8(i * 3) & 2147483647) % 100000) * interval '1 minute', 'v' || i % 97
 	FROM generate_series(1, $N) i"
@@ -96,14 +97,12 @@ check "the restored table has its option and its rows" test "$(psql -X -At -h "$
 before=$(rows a)
 
 # pg_upgrade
-if [[ ! -f $(pg_config --pkglibdir)/pg_sift$DLSUFFIX ]]; then
-	skip 3 "pg_upgrade needs sift installed in $(pg_config --pkglibdir)"
-	plan $NTEST
-	finish
-fi
+. "$TAP_LIB/upgrade.bash"
+OVERLAY=$TAPDIR/overlay
+overlay "$(command -v pg_config)" "$OVERLAY" "$newroot"
 node_stop a
 node_init up 8 "sift.test_create_format1 = on"
-BIN=$(pg_config --bindir)
+BIN=$OVERLAY$(pg_config --bindir)
 (cd "$(dir up)" && LD_PRELOAD=${SIFT_PRELOAD:-} pg_upgrade -b "$BIN" -B "$BIN" -d "$(dir a)/data" -D "$(dir up)/data" \
 	-U postgres -p "$(port a)" -P "$(port up)" -s "$(dir up)/sock" >"$(dir up)/pg_upgrade.log" 2>&1)
 upgraded=$?

@@ -9,17 +9,19 @@
 
 plan 4
 # Format 1: the tiers of Format 1 segments, which a VACUUM merges apart
+# Preserve the number of equal-sized promoted runs while cutting each batch in half.
+ROWS=$(knob SIFT_TIER_APART_ROWS 100000 50000)
 node_init ta 25 "sift.test_create_format1 = on
 autovacuum = off
 sift.maintenance_naptime = 200
 sift.vacuum_rewrite_limit = 1"
 node_start ta || bail "start failed"
 sql ta "CREATE EXTENSION pg_sift" "CREATE TABLE facts (id int, key int, kind text, amount numeric(10,2))" \
-	"INSERT INTO facts SELECT g, (hashint8(g) & 1048575)::int, 'cat_' || (g % 8), (hashint8(g + 1) & 65535) / 100.0 FROM generate_series(1, 100000) g" \
+	"INSERT INTO facts SELECT g, (hashint8(g) & 1048575)::int, 'cat_' || (g % 8), (hashint8(g + 1) & 65535) / 100.0 FROM generate_series(1, $ROWS) g" \
 	"CREATE INDEX facts_idx ON facts USING sift_col (id, key, kind, amount) WITH (order_array_columns = 'off')" "VACUUM facts" >/dev/null || bail "setup failed"
 # eight appended batches, each promoted to a segment of its own over superblocks no other segment holds
 for b in 1 2 3 4 5 6 7 8; do
-	sql ta "SET sift.async_maintenance = off" "INSERT INTO facts SELECT g, (hashint8(g) & 1048575)::int, 'cat_' || (g % 8), (hashint8(g + 1) & 65535) / 100.0 FROM generate_series($b * 100000 + 1, $b * 100000 + 100000) g" \
+	sql ta "SET sift.async_maintenance = off" "INSERT INTO facts SELECT g, (hashint8(g) & 1048575)::int, 'cat_' || (g % 8), (hashint8(g + 1) & 65535) / 100.0 FROM generate_series($b * $ROWS + 1, $b * $ROWS + $ROWS) g" \
 		"SELECT sift.col_promote('facts_idx')" >/dev/null || bail "batch $b failed"
 done
 segments() { sql ta "SELECT count(*) FROM sift.col_segments('facts_idx') WHERE kind = 'immutable'"; }

@@ -5,6 +5,8 @@
 # and the rewrite asked again completes into partitions. Then a second PANIC, in the rewrite of one dirty partition of those, leaves the others as they were.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+# The cut stays a quarter of the original segment and the second churn stays in the last 5%.
+ROWS=$(knob SIFT_AUTO_MERGE_PART_CRASH_ROWS 80000 40000)
 plan 13
 # Format 1: the rewrite of one segment into partitions (sift.test_col_partition_kb) and its PANIC before the directory switch; Format 2 compacts parts
 node_init pc 25 "sift.test_create_format1 = on
@@ -12,7 +14,7 @@ autovacuum = off
 sift.test_col_net = off"
 node_start pc || bail "start failed"
 sql pc "CREATE EXTENSION pg_sift_test CASCADE" "CREATE TABLE facts (id int, key int, kind text, amount numeric(10,2), pad text) WITH (autovacuum_enabled = false)" \
-	"INSERT INTO facts SELECT g, g % 1000, 'cat_' || (g % 8), g % 997, repeat('x', 150) FROM generate_series(1, 80000) g" \
+	"INSERT INTO facts SELECT g, g % 1000, 'cat_' || (g % 8), g % 997, repeat('x', 150) FROM generate_series(1, $ROWS) g" \
 	"CREATE INDEX facts_idx ON facts USING sift_col (id, key, kind, amount)" "VACUUM facts" >/dev/null || bail "setup failed"
 # a quarter of the index
 PART=$(sql pc "SELECT (sum(bytes) / 4096)::int FROM sift.col_segments('facts_idx')")
@@ -56,7 +58,7 @@ sql pc "VACUUM facts" "VACUUM facts" >/dev/null
 check "the index verifies, the answers are the heap's and every block is accounted for" test "$(sql pc "SELECT sift.col_verify('facts_idx', true)" 2>&1)|$(answer on)|$([[ $(unaccounted) -le 4 ]] && echo ok)" == "|$HEAP|ok"
 
 # the churn of the newest rows dirties the last partition: its rewrite PANICs after it wrote its partition, the other three are as they were
-churn 76000 2
+churn "$((ROWS * 95 / 100))" 2
 sql pc "CHECKPOINT" >/dev/null
 MAXGEN=$(sql pc "SELECT max(gen) FROM sift.col_segments('facts_idx')")
 HEAP=$(answer off)

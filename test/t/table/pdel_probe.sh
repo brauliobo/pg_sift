@@ -7,6 +7,9 @@
 # key of a row the transaction deleted (held in memory, or written) is free again for the transaction, a key that is alive is a duplicate, and the rows are exact.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+# The large UPDATE still exceeds rowlock escalation at 32,768 rows and spills pending deletes.
+LARGE_ROWS=$(knob SIFT_PDEL_PROBE_ROWS 80000 48000)
+UPDATE_ROWS=$((LARGE_ROWS * 3 / 4))
 plan 11
 node_init pp 60 "autovacuum = off
 sift.async_maintenance = off
@@ -20,7 +23,7 @@ sql pp "CREATE EXTENSION pg_sift_test CASCADE" \
 	"INSERT INTO u SELECT g, 0 FROM generate_series(1, 20000) g" \
 	"INSERT INTO t SELECT g, 0 FROM generate_series(1, 6000) g" \
 	"INSERT INTO w SELECT g, 0 FROM generate_series(1, 6000) g" \
-	"INSERT INTO z SELECT g, 0 FROM generate_series(1, 80000) g" >/dev/null || bail "setup failed"
+	"INSERT INTO z SELECT g, 0 FROM generate_series(1, $LARGE_ROWS) g" >/dev/null || bail "setup failed"
 
 bump() { echo "UPDATE u SET v = v + 1 WHERE k <= 10000"; }
 out=$(sql pp "BEGIN" "CREATE TEMP TABLE r AS SELECT sift._test_pend_del_reads() AS n" "$(bump)" "$(bump)" "$(bump)" "$(bump)" \
@@ -28,10 +31,10 @@ out=$(sql pp "BEGIN" "CREATE TEMP TABLE r AS SELECT sift._test_pend_del_reads() 
 check "4 UPDATEs of 10,000 rows read the chain of pending deletes fewer than 300 times" test "$out" == "t"
 out=$(sql pp "SELECT count(*) || ' ' || sum(v) FROM u")
 check "the rows after the UPDATEs are exact" test "$out" == "20000 40000"
-out=$(sql pp "BEGIN" "CREATE TEMP TABLE r AS SELECT sift._test_pend_del_reads() AS n" "UPDATE z SET v = v + 1 WHERE k <= 60000" "SELECT sift._test_pend_del_reads() - n < 300 FROM r" "COMMIT")
-check "an UPDATE of 60,000 rows reads the chain of pending deletes fewer than 300 times" test "$out" == "t"
+out=$(sql pp "BEGIN" "CREATE TEMP TABLE r AS SELECT sift._test_pend_del_reads() AS n" "UPDATE z SET v = v + 1 WHERE k <= $UPDATE_ROWS" "SELECT sift._test_pend_del_reads() - n < 300 FROM r" "COMMIT")
+check "an UPDATE of $UPDATE_ROWS rows reads the chain of pending deletes fewer than 300 times" test "$out" == "t"
 out=$(sql pp "SELECT count(*) || ' ' || sum(v) FROM z")
-check "and changes each of them once" test "$out" == "80000 60000"
+check "and changes each of them once" test "$out" == "$LARGE_ROWS $UPDATE_ROWS"
 
 out=$(sql pp "BEGIN" "DELETE FROM t WHERE k = 1" "INSERT INTO t VALUES (1, 7)" "SELECT v FROM t WHERE k = 1" "COMMIT")
 check "a key deleted by the transaction and held in memory is free for it" test "$out" == "7"

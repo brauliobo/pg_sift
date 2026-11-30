@@ -5,12 +5,14 @@
 # blocks of the last one, so how long that takes is not for a script to fix) and the reader has compared 30 snapshots. No answer differs, nothing fails, and the index verifies and ends clean.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+# Keep the writer, reader and rewrite iteration counts fixed while scaling the base table.
+ROWS=$(knob SIFT_AUTO_MERGE_CONCURRENT_ROWS 60000 30000)
 plan 7
 node_init cc 23 "autovacuum = off
 sift.log_min_duration = 0"
 node_start cc || bail "start failed"
 sql cc "CREATE EXTENSION pg_sift CASCADE" "CREATE TABLE facts (id int, key int, kind text, amount numeric(10,2), pad text) WITH (autovacuum_enabled = false)" \
-	"INSERT INTO facts SELECT g, g % 1000, 'cat_' || (g % 8), g % 997, repeat('x', 150) FROM generate_series(1, 60000) g" \
+	"INSERT INTO facts SELECT g, g % 1000, 'cat_' || (g % 8), g % 997, repeat('x', 150) FROM generate_series(1, $ROWS) g" \
 	"CREATE INDEX facts_idx ON facts USING sift_col (id, key, kind, amount)" "VACUUM facts" >/dev/null || bail "setup failed"
 D=$(dir cc)
 
@@ -20,7 +22,7 @@ writer() {
 	local i=0
 	while running; do
 		i=$((i + 1))
-		sql cc "UPDATE facts SET amount = amount + 1 WHERE id % 100 = $((i % 50))" "DELETE FROM facts WHERE id % 100 = $((i % 50 + 50)) AND id < 60000" \
+		sql cc "UPDATE facts SET amount = amount + 1 WHERE id % 100 = $((i % 50))" "DELETE FROM facts WHERE id % 100 = $((i % 50 + 50)) AND id < $ROWS" \
 			"INSERT INTO facts SELECT 1000000 + $i * 1000 + g, g % 1000, 'cat_' || (g % 8), g % 997, repeat('x', 150) FROM generate_series(1, 300) g" >/dev/null 2>>"$D/writer.err" || echo failed >>"$D/writer.err"
 		echo >>"$D/writer.n"
 	done

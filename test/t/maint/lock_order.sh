@@ -10,6 +10,8 @@
 # Both beside the assertions of the lock order (Assert in sift_try_open_index and sift_maint_open).
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+ROWS=$(knob SIFT_MAINT_LOCK_ORDER_ROWS 100000 40000)
+
 pg_config --configure | grep -q -- --enable-injection-points || { echo "1..0 # SKIP PostgreSQL without injection points (scripts/build/pg-assert.sh --inject)"; exit 0; }
 # 17 names the wait of a point differently
 ((PG_MAJOR >= 18)) || { echo "1..0 # SKIP the wait of an injection point is named from PostgreSQL 18"; exit 0; }
@@ -29,7 +31,7 @@ check "sift.col_auto_merge is not a setting any more" retired_guc_gone
 
 setup_f2() {
 	sql lo "SET sift.test_create_format1 = off" "CREATE TABLE facts (id int, key int, kind text, amount numeric(10,2), pad text)" \
-		"INSERT INTO facts SELECT g, g % 1000, 'cat_' || (g % 8), g % 997, repeat('x', 100) FROM generate_series(1, 100000) g" \
+		"INSERT INTO facts SELECT g, g % 1000, 'cat_' || (g % 8), g % 997, repeat('x', 100) FROM generate_series(1, $ROWS) g" \
 		"CREATE INDEX facts_idx ON facts USING sift_col (id, key, kind, amount)" "VACUUM (FREEZE, DISABLE_PAGE_SKIPPING) facts" >/dev/null
 }
 setup_bm25() {

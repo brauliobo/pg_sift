@@ -5,6 +5,8 @@
 # index. An assert build stops at the guard (Assert), so the test needs a release build of the library.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+ROWS=$(knob SIFT_COL_CATALOG_WRITE_RESTRICTED_ROWS 60000 30000)
+
 # Format 1: a build that writes the options it chose (key_cut, key_columns, point_tid_columns) in the catalog row of the index; the guards do not depend on the format
 node_init cw 50 "sift.test_create_format1 = on
 autovacuum = off
@@ -31,7 +33,7 @@ check "the flag is off again after a refused call" test "$(sql cw "SELECT sift._
 
 # a build chooses the options of the index, also beside the writers and again for a REINDEX
 sql cw "CREATE TABLE rc (id int PRIMARY KEY, tenant_id int, foreign_id int, counter_a int, updated_at timestamp, pad text) WITH (autovacuum_enabled = off)" \
-	"INSERT INTO rc SELECT i, i / 150, 1 + i % 12, hashint4(i) & 1048575, TIMESTAMP '2026-01-01' + (hashint4(i + 7) & 16777215) * INTERVAL '1 second', repeat('x', 100) FROM generate_series(1, 60000) i" \
+	"INSERT INTO rc SELECT i, i / 150, 1 + i % 12, hashint4(i) & 1048575, TIMESTAMP '2026-01-01' + (hashint4(i + 7) & 16777215) * INTERVAL '1 second', repeat('x', 100) FROM generate_series(1, $ROWS) i" \
 	"VACUUM ANALYZE rc" >/dev/null || bail "table failed"
 options() { sql cw "SELECT reloptions::text FROM pg_class WHERE relname = 'rc_ix'"; }
 sql cw "CREATE INDEX CONCURRENTLY rc_ix ON rc USING sift_col (id, tenant_id, foreign_id, counter_a, updated_at) WITH (key_cut = 'auto', key_columns = 'auto', point_tid_columns = 'auto')" >/dev/null 2>&1

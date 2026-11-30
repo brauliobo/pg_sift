@@ -16,8 +16,10 @@ sift.test_col_net = off
 sift.maintenance_naptime = 200"
 node_start ws || bail "start failed"
 D=$(dir ws)
+# The relation explicitly requests two workers and disables scan-size and cost gates.
+ROWS=$(knob SIFT_WORKER_SLOTS_ROWS 400000 20000)
 TABLE="(id int, key int, kind text, amount numeric(10,2), pad text, h1 bigint DEFAULT (random() * 1e12)::bigint, h2 bigint DEFAULT (random() * 1e12)::bigint, h3 bigint DEFAULT (random() * 1e12)::bigint)"
-sql ws "CREATE EXTENSION pg_sift" "CREATE TABLE big AS SELECT g FROM generate_series(1, 400000) g" "ALTER TABLE big SET (parallel_workers = 2, autovacuum_enabled = off)" "ANALYZE big" >/dev/null || bail "setup failed"
+sql ws "CREATE EXTENSION pg_sift" "CREATE TABLE big AS SELECT g FROM generate_series(1, $ROWS) g" "ALTER TABLE big SET (parallel_workers = 2, autovacuum_enabled = off)" "ANALYZE big" >/dev/null || bail "setup failed"
 load() { sql $1 "CREATE TABLE $2 $TABLE" "INSERT INTO $2 SELECT g, g % 1000, 'cat_' || (g % 8), g % 997, repeat('x', 150) FROM generate_series(1, 20000) g" \
 	"CREATE INDEX $2_idx ON $2 USING sift_col (id, key, kind, amount, h1, h2, h3)" "VACUUM $2" >/dev/null || bail "load of $2 failed"; }
 change() { sql ws "UPDATE $1 SET amount = amount + 1 WHERE id % 5 = 0" "DELETE FROM $1 WHERE id % 100 = 50" \

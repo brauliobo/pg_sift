@@ -2,6 +2,10 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+GROUPS_N=$(knob SIFT_SCOPE_SEEK_KEYS 8192 8192)
+ROWS_PER_KEY=$(knob SIFT_SCOPE_SEEK_ROWS_PER_KEY 192 64)
+DELETED_EVERY=$(knob SIFT_SCOPE_SEEK_DELETED_EVERY 97 31)
+KEY=$((GROUPS_N / 2))
 done_testing
 node_init pg 0 "autovacuum = off
 max_wal_size = 512MB
@@ -9,48 +13,48 @@ sift.test_create_format1 = off
 sift.async_maintenance = off
 sift.backend_cache_kb = '1MB'"
 node_start pg || bail "start failed"
-sql pg <<'SQL' || bail "setup failed"
+sql pg <<SQL || bail "setup failed"
 CREATE EXTENSION pg_sift_test CASCADE;
 CREATE TABLE group_entities (entity_id int NOT NULL, group_id int NOT NULL, deleted_at date);
-INSERT INTO group_entities SELECT i, i FROM generate_series(1,8192) i;
+INSERT INTO group_entities SELECT i, i FROM generate_series(1,$GROUPS_N) i;
 CREATE UNIQUE INDEX group_entities_active ON group_entities (group_id, entity_id) WHERE deleted_at IS NULL;
 CREATE INDEX group_entities_journal ON group_entities USING sift_col (entity_id, group_id) WITH (track_changes = 'ctid');
 
 CREATE TABLE events (id int PRIMARY KEY, entity_id int NOT NULL, event_date date NOT NULL, metric int NOT NULL, deleted_at date);
 INSERT INTO events
-SELECT (i - 1) * 64 + j, i, DATE '2025-01-01' + (j * 17 + i) % 365, hashint4((i - 1) * 64 + j),
-       CASE WHEN j % 31 = 0 THEN CURRENT_DATE END
-FROM generate_series(1,8192) i CROSS JOIN generate_series(1,64) j;
+SELECT (i - 1) * $ROWS_PER_KEY + j, i, DATE '2025-01-01' + (j * 17 + i) % 365, hashint4((i - 1) * $ROWS_PER_KEY + j),
+       CASE WHEN j % $DELETED_EVERY = 0 THEN CURRENT_DATE END
+FROM generate_series(1,$GROUPS_N) i CROSS JOIN generate_series(1,$ROWS_PER_KEY) j;
 SET maintenance_work_mem = '64MB';
 CREATE INDEX events_scope ON events USING sift_col (id, entity_id, event_date, metric, deleted_at)
 WITH (key_order = 'entity_id, event_date',
       scope = 'group_id: entity_id -> group_entities(entity_id, group_id) using group_entities_active');
 VACUUM (FREEZE, ANALYZE) group_entities, events;
 
-CREATE FUNCTION peak_kb() RETURNS int LANGUAGE sql AS $$
+CREATE FUNCTION peak_kb() RETURNS int LANGUAGE sql AS \$\$
 	SELECT (regexp_match(pg_read_file('/proc/self/status', 0, 65536, true), 'VmHWM:\s+(\d+)'))[1]::int
-$$;
+\$\$;
 
 CREATE FUNCTION measure(query text, OUT provider text, OUT source text, OUT buffers int, OUT milliseconds numeric, OUT rss_kb int)
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql AS \$\$
 DECLARE
 	p jsonb;
 	before_kb int := peak_kb();
 BEGIN
 	EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, FORMAT JSON) ' || query INTO p;
 	rss_kb := peak_kb() - before_kb;
-	provider := jsonb_path_query_first(p, '$.**."Custom Plan Provider"') #>> '{}';
-	source := jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}';
+	provider := jsonb_path_query_first(p, '\$.**."Custom Plan Provider"') #>> '{}';
+	source := jsonb_path_query_first(p, '\$.**."Scope Source"') #>> '{}';
 	buffers := (p->0->'Plan'->>'Shared Hit Blocks')::int + (p->0->'Plan'->>'Shared Read Blocks')::int;
 	milliseconds := (p->0->>'Execution Time')::numeric;
-END $$;
+END \$\$;
 SQL
 
 settings="SET max_parallel_workers_per_gather = 0; SET jit = off"
 on="$settings; SET sift.enable_agg = on; SET sift.enable_col_scan = on; SET sift.agg_force = on; SET seq_page_cost = 1000; SET random_page_cost = 1000; SET temp_file_limit = 0"
 off="$settings; SET sift.enable_agg = off; SET sift.enable_col_scan = off"
 joined="FROM events e JOIN group_entities g USING (entity_id) WHERE g.deleted_at IS NULL AND e.deleted_at IS NULL"
-keyed="$joined AND g.group_id = 4096"
+keyed="$joined AND g.group_id = $KEY"
 member="SELECT count(*), sum(abs(e.metric::bigint)) $keyed"
 filtered="SELECT count(*), sum(e.metric) $keyed AND e.metric > -1"
 summary="SELECT count(*) $keyed"
@@ -91,12 +95,12 @@ for query in member filtered summary monthly latest grouped; do
 	check "$query matches the heap" same "${!query}"
 done
 
-sql pg <<'SQL' || bail "edits failed"
-INSERT INTO events VALUES (1600000, 4096, DATE '2025-05-10', 17, NULL);
-DELETE FROM events WHERE id = (4096 - 1) * 64 + 2;
-UPDATE events SET deleted_at = CURRENT_DATE WHERE id = (4096 - 1) * 64 + 3;
-UPDATE group_entities SET deleted_at = CURRENT_DATE WHERE entity_id = 4096;
-INSERT INTO group_entities VALUES (8193, 4096, NULL);
+sql pg <<SQL || bail "edits failed"
+INSERT INTO events VALUES ($((GROUPS_N * ROWS_PER_KEY + 1)), $KEY, DATE '2025-05-10', 17, NULL);
+DELETE FROM events WHERE id = ($KEY - 1) * $ROWS_PER_KEY + 2;
+UPDATE events SET deleted_at = CURRENT_DATE WHERE id = ($KEY - 1) * $ROWS_PER_KEY + 3;
+UPDATE group_entities SET deleted_at = CURRENT_DATE WHERE entity_id = $KEY;
+INSERT INTO group_entities VALUES ($((GROUPS_N + 1)), $KEY, NULL);
 SQL
 for query in filtered summary monthly latest; do
 	check "$query matches the heap after row and pair edits" same "${!query}"
