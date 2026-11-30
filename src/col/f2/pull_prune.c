@@ -122,12 +122,11 @@ add_patch_exceptions(SiftF2PullPrune *pr, const SiftColDeltaPartMap *cd)
 static void
 elem_dicts(SiftF2PullPrune *pr, Relation index, const SiftPart *part)
 {
-	const SiftPartDicts *ds = pr->nelem > 0 ? sift_part_dicts(index, part) : NULL;
 
 	pr->elem_dict_none = palloc0(Max(pr->nelem, 1) * sizeof(bool));
 	for (int k = 0; k < pr->nelem; k++)
 	{
-		const SiftPartDict *d = sift_part_dict_find(ds, pr->elem[k].col, SIFT_DICT_KIND_STR);
+		const SiftPartDict *d = sift_part_dict_load(index, part, pr->elem[k].col, SIFT_DICT_KIND_STR);
 		const SiftDictPredCache *dc = d != NULL && !SIFT_COLOP_IS_EXT(pr->elem[k].op) ? sift_dict_pred_prepare(&pr->elem[k], d->n, d->off, d->bytes) : NULL;
 
 		pr->elem_dict_none[k] = dc != NULL && dc->n_matches + dc->n_maybe == 0;

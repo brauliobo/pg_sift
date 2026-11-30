@@ -8,11 +8,15 @@
 #ifdef SIFT_TESTING
 
 #include "col/f2/test_int.h"
+#include "col/f2/agg/bridge.h"
+#include "col/f2/pin_win.h"
 #include "col/f2/store/store.h"
 #include "core/catname.h"
 #include "core/horizon.h"
 
 PG_FUNCTION_INFO_V1(sift_test_f2_alloc);
+PG_FUNCTION_INFO_V1(sift_test_f2_pin_scale);
+PG_FUNCTION_INFO_V1(sift_test_f2_pin_codec);
 PG_FUNCTION_INFO_V1(sift_test_f2_pack_tails);
 PG_FUNCTION_INFO_V1(sift_test_f2_state_flags);
 PG_FUNCTION_INFO_V1(sift_test_f2_pack_info);
@@ -610,6 +614,106 @@ sift_test_f2_state_flags(PG_FUNCTION_ARGS)
 
 	index_close(rel, NoLock);
 	PG_RETURN_INT32((int32) flags);
+}
+
+Datum
+sift_test_f2_pin_scale(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
+	SiftF2Store *store = sift_f2_store_open(rel);
+	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
+	const SiftCardStatsView *card = sift_f2_agg_card_view(RelationGetRelid(rel), false);
+	const uint64 first = 0;
+	SiftCardPred pred = {.kind = SCP_EQ,.vals = &first,.nvals = 1};
+	SiftCardEst est;
+	SiftColValue low = {.v.i = PG_INT64_MIN},
+				last = {.v.i = PG_GETARG_INT64(1)};
+	SiftColPred preds[33];
+	SiftPinWin *w = sift_pin_win_new(rel, GetActiveSnapshot(), NULL, 0, 1, NULL, NULL);
+	SiftArena  *arena = sift_arena_create(CurrentMemoryContext, 64 * 1024);
+	uint32		nparts = 0,
+				matches = 0;
+	bool		lazy = true;
+
+	sift_card_estimate(card, &(SiftCardQuery) {.preds = &pred,.npreds = 1}, &est);
+	if (est.exact_zero || (card->cols[0].flags & (SIFT_CSTAT_HAS_RANGE | SIFT_CSTAT_HAS_HIST)) !=
+		(SIFT_CSTAT_HAS_RANGE | SIFT_CSTAT_HAS_HIST))
+		elog(ERROR, "the sampled range or histogram is missing or ruled out an unsampled value");
+	pred = (SiftCardPred) {.kind = SCP_RANGE,.has_hi = true,.hi = last.v.i / 2};
+	sift_card_estimate(card, &(SiftCardQuery) {.preds = &pred,.npreds = 1}, &est);
+	if (est.selectivity < 0.35 || est.selectivity > 0.65)
+		elog(ERROR, "the sampled range selectivity is %g", est.selectivity);
+	for (int k = 0; k < lengthof(preds); k++)
+		preds[k] = (SiftColPred) {.op = SIFT_COLOP_GE,.nvals = 1,.vals = k == lengthof(preds) - 1 ? &last : &low};
+	sift_pin_win_table_preds(w, store->schema, preds, lengthof(preds));
+	for (int i = 0; i < plan->npartitions; i++)
+		for (int j = 0; j < plan->partlists[i].nparts; j++)
+		{
+			SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_pin_open(rel, store, &plan->partlists[i].parts[j], (uint32) plan->partitions[i].part_id));
+
+			lazy &= pin->tidx == NULL && pin->dv_cx == NULL && pin->part->dicts == NULL;
+			(void) sift_pin_win_take_table(w, rel, store->schema, NULL, pin, 0, true, NULL, NULL);
+			sift_f2_pin_unhold(pin);
+			nparts++;
+		}
+	if (!lazy || card->total_granules != nparts || sift_pin_win_items(w) != nparts || sift_pin_win_refused(w) != 0)
+		elog(ERROR, "expected lazy pins and %u granules, got %u listed with %u refused", nparts, sift_pin_win_items(w), sift_pin_win_refused(w));
+	for (uint32 j = 0; j < nparts; j++)
+	{
+		SiftErr		err = {0};
+		uint64		active[SIFT_PIN_ACTIVE_WORDS];
+		uint32		nactive;
+
+		sift_arena_reset(arena);
+		if (!sift_pin_win_feed(w, 0, j) || !sift_pin_slot_filter_a(sift_pin_win_slot(w, 0), arena, &err, sift_pin_memo_new(arena), active, &nactive))
+			elog(ERROR, "could not filter window granule %u", j);
+		matches += nactive;
+	}
+	sift_pin_win_end(w);
+	relation_close(rel, AccessShareLock);
+	PG_RETURN_INT32(matches);
+}
+
+Datum
+sift_test_f2_pin_codec(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
+	SiftF2Store *store = sift_f2_store_open(rel);
+	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
+	const SiftDictKind kind = PG_GETARG_INT32(1);
+	bool		tested = false;
+
+	for (int i = 0; i < plan->npartitions && !tested; i++)
+		for (int j = 0; j < plan->partlists[i].nparts && !tested; j++)
+		{
+			SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_pin_open(rel, store, &plan->partlists[i].parts[j], (uint32) plan->partitions[i].part_id));
+			SiftF2GranuleBuf *gb = sift_f2_gbuf_hold(sift_f2_gbuf_load(rel, store, pin, 0));
+			const SiftGranuleView *v = &gb->view;
+			int64		vals[SIFT_GRANULE_ROWS];
+			bool		nulls[SIFT_GRANULE_ROWS];
+
+			sift_granule_ints(v, 0, vals, nulls);
+			if (pin->part->dicts != NULL || pin->tidx != NULL)
+				elog(ERROR, "a numeric granule read loaded dictionary or TID metadata");
+			const SiftPartDicts *dicts = sift_part_dicts(rel, pin->part);
+
+			for (int c = 0; dicts != NULL && c < dicts->n; c++)
+				if (dicts->d[c].kind == kind)
+				{
+					const SiftPartDict *d = sift_part_dict_load(rel, pin->part, dicts->d[c].col, kind);
+					const SiftTidIndexEntry *tidx = sift_f2_pin_tidx(rel, pin);
+					int			loaded = 0;
+
+					for (int k = 0; k < dicts->n; k++)
+						loaded += dicts->d[k].n != 0;
+					tested = d->n > 0 && loaded == 1 && tidx[0].tid_min == gb->gdesc.tid_min && tidx[0].tid_max == gb->gdesc.tid_max;
+					break;
+				}
+			sift_f2_gbuf_unhold(gb);
+			sift_f2_pin_unhold(pin);
+		}
+	relation_close(rel, AccessShareLock);
+	PG_RETURN_BOOL(tested);
 }
 
 #endif							/* SIFT_TESTING */

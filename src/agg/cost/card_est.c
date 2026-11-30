@@ -123,7 +123,7 @@ eq_rest(const SiftColCardStats *cs, double *conf)
 static bool
 out_of_range(const SiftColCardStats *cs, uint64 v, bool is_hash)
 {
-	return !is_hash && (cs->flags & SIFT_CSTAT_HAS_RANGE) && ((int64) v < cs->min_i64 || (int64) v > cs->max_i64);
+	return !is_hash && (cs->flags & (SIFT_CSTAT_HAS_RANGE | SIFT_CSTAT_SAMPLED)) == SIFT_CSTAT_HAS_RANGE && ((int64) v < cs->min_i64 || (int64) v > cs->max_i64);
 }
 
 static double
@@ -150,7 +150,7 @@ single_eq(const SiftCardPred *p, const SiftColCardStats *cs)
 		return r;
 	}
 	r.sel = eq_sel(cs, p->vals[0], p->is_hash, &r.conf);
-	r.exact_zero = r.sel == 0 && r.conf == 1.0;
+	r.exact_zero = r.sel == 0 && r.conf == 1.0 && !(cs->flags & SIFT_CSTAT_SAMPLED);
 	return r;
 }
 
@@ -204,7 +204,7 @@ in_span(const SiftColCardStats *cs, const SiftCardPred *p, const PredVals *pv, u
 {
 	*first = 0;
 	*end = pv->n;
-	if (!p->is_hash && (cs->flags & SIFT_CSTAT_HAS_RANGE))
+	if (!p->is_hash && (cs->flags & (SIFT_CSTAT_HAS_RANGE | SIFT_CSTAT_SAMPLED)) == SIFT_CSTAT_HAS_RANGE)
 	{
 		*first = vals_lower_bound(pv, cs->min_i64);
 		*end = cs->max_i64 == INT64_MAX ? pv->n : vals_lower_bound(pv, cs->max_i64 + 1);
@@ -244,7 +244,7 @@ single_in(const SiftCardPred *p, const SiftColCardStats *cs, const PredVals *pv)
 		r.conf = Min(r.conf, conf);
 	}
 	r.sel = Min(r.sel, 1.0 - null_frac(cs));
-	r.exact_zero = r.sel == 0 && r.conf == 1.0;
+	r.exact_zero = r.sel == 0 && r.conf == 1.0 && !(cs->flags & SIFT_CSTAT_SAMPLED);
 	return r;
 }
 
@@ -286,16 +286,15 @@ single_range(const SiftCardPred *p, const SiftColCardStats *cs)
 	int64		lo = p->has_lo ? p->lo : INT64_MIN,
 				hi = p->has_hi ? p->hi : INT64_MAX;
 	const double nonnull = 1.0 - null_frac(cs);
+	const bool sampled = (cs->flags & SIFT_CSTAT_SAMPLED) != 0;
 
 	if (!(cs->flags & SIFT_CSTAT_HAS_RANGE))
 		return r;
-	r.conf = 1.0;
-	if (hi < cs->min_i64 || lo > cs->max_i64 || lo > hi)
-	{
-		r.sel = 0;
-		r.exact_zero = true;
-		return r;
-	}
+	if (lo > hi)
+		return (Single) {0, 1.0, true};
+	if (hi < cs->min_i64 || lo > cs->max_i64)
+		return sampled ? r : (Single) {0, 1.0, true};
+	r.conf = sampled ? CONF_LINEAR : 1.0;
 	lo = Max(lo, cs->min_i64);
 	hi = Min(hi, cs->max_i64);
 	if (mcv_complete(cs))
@@ -342,11 +341,11 @@ single_of(const SiftCardStatsView *s, const SiftCardPred *p, const PredVals *pv)
 	{
 		case SCP_IS_NULL:
 			r.sel = null_frac(cs);
-			r.exact_zero = cs->null_rows == 0;
+			r.exact_zero = cs->null_rows == 0 && !(cs->flags & SIFT_CSTAT_SAMPLED);
 			return r;
 		case SCP_IS_NOT_NULL:
 			r.sel = 1.0 - null_frac(cs);
-			r.exact_zero = cs->null_rows == cs->total_rows;
+			r.exact_zero = cs->null_rows == cs->total_rows && !(cs->flags & SIFT_CSTAT_SAMPLED);
 			return r;
 		case SCP_KEY_EXISTS:
 		case SCP_KEY_ABSENT:
@@ -358,7 +357,7 @@ single_of(const SiftCardStatsView *s, const SiftCardPred *p, const PredVals *pv)
 			}
 			r.sel = p->kind == SCP_KEY_EXISTS ? frac_of(cs->key_present_rows, cs->total_rows) :
 				frac_of(cs->total_rows - cs->null_rows - Min(cs->key_present_rows, cs->total_rows - cs->null_rows), cs->total_rows);
-			r.exact_zero = r.sel == 0;
+			r.exact_zero = r.sel == 0 && !(cs->flags & SIFT_CSTAT_SAMPLED);
 			return r;
 		case SCP_EQ:
 			return single_eq(p, cs);
@@ -605,7 +604,7 @@ estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out, V
 				frac_gran = 1.0,
 				sel;
 	bool		zero = false;
-	const bool	sample_full = s->n_sample > 0 && s->n_sample >= s->total_granules;
+	const bool	sample_full = !s->has_l0 && s->n_sample > 0 && s->n_sample >= s->total_granules;
 
 	memset(out, 0, sizeof(*out));
 	out->total_live_rows = (double) s->total_live_rows;

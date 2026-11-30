@@ -204,7 +204,7 @@ compile_preds(F2Scan *s, const SiftColSchema *schema)
 	{
 		const SiftColDef *d = &schema->cols[s->preds[k].col];
 
-		s->cf_ok[k] = k < SIFT_AFILT_MAX && sift_cfilt_compile(&s->cf[k], d, &s->preds[k]);
+		s->cf_ok[k] = sift_cfilt_compile(&s->cf[k], d, &s->preds[k]);
 		if (k < SIFT_AFILT_MAX)
 		{
 			init[k] = (SiftConjunctInit) {.col = s->preds[k].col};
@@ -216,7 +216,7 @@ compile_preds(F2Scan *s, const SiftColSchema *schema)
 }
 
 bool
-sift_f2_part_cfilt(const SiftPartDicts *ds, const SiftColSchema *schema, const SiftVariantExcSummary *exc, int nexc, const SiftColPred *preds, int npreds, const bool *cf_ok,
+sift_f2_part_cfilt(Relation rel, const SiftPart *part, const SiftColSchema *schema, const SiftVariantExcSummary *exc, int nexc, const SiftColPred *preds, int npreds, const bool *cf_ok,
 				   SiftCfiltPred *cf)
 {
 	bool		meets = true;
@@ -227,9 +227,10 @@ sift_f2_part_cfilt(const SiftPartDicts *ds, const SiftColSchema *schema, const S
 	for (int k = 0; k < npreds; k++)
 	{
 		const SiftColPred *p = &preds[k];
-		const SiftPartDict *dict = sift_part_dict_find(ds, p->col, SIFT_DICT_KIND_STR);
+		const bool str = SIFT_COLOP_IS_EXT(p->op) || (cf_ok[k] && cf[k].str);
+		const SiftPartDict *dict = str ? sift_part_dict_load(rel, part, p->col, SIFT_DICT_KIND_STR) : NULL;
 
-		if (dict != NULL && (SIFT_COLOP_IS_EXT(p->op) || (cf_ok[k] && cf[k].str)))
+		if (dict != NULL)
 		{
 			SiftDictPredCache *dc = sift_dict_pred_prepare(p, dict->n, dict->off, dict->bytes);
 			cf[k].part = dc;
@@ -237,7 +238,7 @@ sift_f2_part_cfilt(const SiftPartDicts *ds, const SiftColSchema *schema, const S
 		}
 		else if (cf_ok[k] && cf[k].str && (p->op == SIFT_COLOP_EQ || p->op == SIFT_COLOP_IN || p->op == SIFT_COLOP_PREFIX))
 		{
-			const SiftPartDict *fd = sift_part_dict_find(ds, p->col, SIFT_DICT_KIND_FSST);
+			const SiftPartDict *fd = sift_part_dict_load(rel, part, p->col, SIFT_DICT_KIND_FSST);
 
 			if (fd != NULL)
 				cf[k].fsst_part = sift_fsst_pred_prepare(fd->fsst, p);
@@ -250,16 +251,14 @@ sift_f2_part_cfilt(const SiftPartDicts *ds, const SiftColSchema *schema, const S
 static bool
 part_preds(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftVariantExcSummary *exc, int nexc, PartPreds *pp)
 {
-	const SiftPartDicts *ds = sift_part_dicts(rel, part);
-
 	pp->skip = sift_skip_open(rel, part);
 	pp->sq = palloc0(Max(s->npreds, 1) * sizeof(SiftSkipQuery *));
 	pp->cf = palloc(Max(s->npreds, 1) * sizeof(SiftCfiltPred));
 	if (s->npreds > 0)
 		memcpy(pp->cf, s->cf, s->npreds * sizeof(SiftCfiltPred));
 	for (int k = 0; k < s->npreds; k++)
-		pp->sq[k] = sift_skip_query(pp->skip, &schema->cols[s->preds[k].col], &s->preds[k], sift_part_dict_find(ds, s->preds[k].col, SIFT_DICT_KIND_STR), &s->psets[k]);
-	return sift_f2_part_cfilt(ds, schema, exc, nexc, s->preds, s->npreds, s->cf_ok, pp->cf);
+		pp->sq[k] = sift_skip_query(pp->skip, &schema->cols[s->preds[k].col], &s->preds[k], schema->cols[s->preds[k].col].store == SIFT_COLS_STR ? sift_part_dict_load(rel, part, s->preds[k].col, SIFT_DICT_KIND_STR) : NULL, &s->psets[k]);
+	return sift_f2_part_cfilt(rel, part, schema, exc, nexc, s->preds, s->npreds, s->cf_ok, pp->cf);
 }
 
 /* What the skipping indexes say of the predicates the zones left, for granule g: false when a predicate rules the granule out */
@@ -422,8 +421,7 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 {
 	const SiftPart *part = pin->part;
 	const SiftGranuleDesc *dir = pin->gdir;
-	const SiftDv *dv = pin->dv;
-	const SiftTidIndexEntry *tix = sift_f2_bridge_needs_tix(px != NULL, s->bridge, s->tid_range) ? pin->tidx : NULL;
+	const SiftTidIndexEntry *tix = sift_f2_bridge_needs_tix(px != NULL, s->bridge, s->tid_range) ? sift_f2_pin_tidx(rel, pin) : NULL;
 	const SiftVariantExcSummary *exc = pp->exc;
 	int			nexc = pp->nexc;
 	const SiftZone **zones = pred_zones(rel, s, pin, g0);
@@ -449,7 +447,7 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 					active[SIFT_CFILT_WORDS + 2] = {0},
 					sink_live[SIFT_CFILT_WORDS + 2] = {0},
 					sink_maybe[SIFT_CFILT_WORDS + 2] = {0};
-		const SiftDvGran *dg = dv ? sift_dv_granule(dv, g) : NULL;
+		const SiftDvGran *dg;
 		bool		any_dead = false,
 					few;
 		bool		pend_hit = px != NULL && sift_pdel_idx_may_hit_granule(px, &tix[g]);
@@ -470,6 +468,7 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 			s->survey_granules++;
 			continue;
 		}
+		dg = sift_f2_pin_dv_granule(rel, pin, g);
 		if (s->gran_sink != NULL && s->bridge == NULL && s->cands == NULL)
 		{
 			for (int k = 0; k < s->npreds; k++)

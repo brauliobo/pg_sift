@@ -61,7 +61,8 @@ typedef struct PartBind
 	int		   *pred_dim;		/* the dimension a predicate is on, -1: none, or the cube cannot test it */
 	bool	   *pred_ok;
 	SiftKeyDict dict[SIFT_PREAGG_MAX_DIMS];
-	const SiftPartDicts *dicts;
+	Relation	rel;
+	const SiftPart *part;
 	SiftPreaggReads reads;		/* what the aggregates read of the measures */
 	bool		has_dist;
 } PartBind;
@@ -324,7 +325,8 @@ bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 	pb->pred_dim = palloc(Max(o->npreds, 1) * sizeof(int));
 	pb->pred_ok = palloc(Max(o->npreds, 1));
 	pb->pp = sift_preagg_part_open(o->rel, o->part);
-	pb->dicts = sift_part_dicts(o->rel, o->part);
+	pb->rel = o->rel;
+	pb->part = o->part;
 	for (int k = 0; pb->pp != NULL && k < pb->pp->hdr.ncubes; k++)
 	{
 		const int	score = bind_cube(pa, o, &pb->pp->cube[k], pb);
@@ -344,7 +346,7 @@ bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 		pb->usable = true;
 		for (int d = 0; d < cd->ndims; d++)
 		{
-			const SiftPartDict *pd = cd->dim_kind[d] == SIFT_PDIM_DICT32 ? sift_part_dict_find(pb->dicts, cd->dim_leaf[d], SIFT_DICT_KIND_STR) : NULL;
+			const SiftPartDict *pd = cd->dim_kind[d] == SIFT_PDIM_DICT32 ? sift_part_dict_load(pb->rel, pb->part, cd->dim_leaf[d], SIFT_DICT_KIND_STR) : NULL;
 
 			if (cd->dim_kind[d] == SIFT_PDIM_DICT32 && pd == NULL)
 				pb->usable = false;
@@ -682,7 +684,7 @@ static void
 merge_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, const int *cells, int ncells, int j, const DistSet *sets)
 {
 	const bool	text = sift_agg_class(pa->spec->agg[j].arg.typid) == SAGG_C_TEXT;
-	const SiftPartDict *pd = text ? sift_part_dict_find(pb->dicts, pb->agg[j].leaf, SIFT_DICT_KIND_STR) : NULL;
+	const SiftPartDict *pd = text ? sift_part_dict_load(pb->rel, pb->part, pb->agg[j].leaf, SIFT_DICT_KIND_STR) : NULL;
 
 	pa->dvec = (SiftVec) {.data = pa->ddata,.dense = true,.type = text ? SVEC_STRVIEW : SVEC_I64};
 	kb_reset(pa, pb);

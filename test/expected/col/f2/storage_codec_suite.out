@@ -880,6 +880,11 @@ SELECT f2_same('SELECT count(*), sum(id) FROM sc WHERE u LIKE ''%/item4999''');
  same
 (1 row)
 
+ALTER INDEX sc_idx SET (compression = 'none');
+REINDEX INDEX sc_idx;
+SELECT sift._test_f2_pin_codec('sc_idx', 1) AS lazy_fsst \gset
+\echo :lazy_fsst
+t
 CREATE TABLE lg (id bigint, doc text);
 INSERT INTO lg SELECT i, (SELECT string_agg(substr(md5('w' || ((i * 31 + j * 17 + (i * j) % 13 + (i * j * j) % 7) % 3000)), 1, 8), ' ') FROM generate_series(1, 30) j) FROM generate_series(1, 24000) i;
 CREATE INDEX lg_idx ON lg USING sift_col (id, doc) WITH (key_order = 'id');
@@ -904,6 +909,9 @@ SELECT sift._test_f2_check_keys('lg_idx');
  parts=1 granules=2 rows=16000 exact
 (1 row)
 
+SELECT sift._test_f2_pin_codec('lg_idx', 2) AS lazy_zstd \gset
+\echo :lazy_zstd
+t
 SELECT f2_same('SELECT id, md5(doc) FROM lg WHERE id IN (7, 12345, 23999)');
  f2_same 
 ---------

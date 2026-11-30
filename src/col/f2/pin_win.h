@@ -39,7 +39,7 @@ struct SiftPinSlot
 	uint32		granule;
 	uint32		job;			/* the place of the granule in the list of the window */
 	uint16		nrows;
-	uint32		decided;		/* bit k: predicate k is decided on the granule, no row of it needs the test */
+	const bool *decided;		/* entry k: predicate k is decided on the granule, no row of it needs the test */
 	bool		any_dead;
 	uint64		dead[SIFT_DV_MASK_WORDS];
 	char	   *slab;

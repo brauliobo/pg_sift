@@ -10,18 +10,16 @@
 bool
 sift_f2_part_dicts_answer(Relation rel, F2Scan *s, const SiftPartitionEntry *e, SiftF2PartPin *pin, const SiftPendDelIndex *px)
 {
-	const SiftPartDicts *ds;
 	SiftGranuleDict *dicts;
 	bool		answered;
 
 	if (s->part_dict_sink == NULL || s->sink_dict == NULL || s->npreds > 0 || s->bridge != NULL || px != NULL || (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 ||
 		pin->desc.dv_blk != InvalidBlockNumber || pin->desc.ndead != 0)
 		return false;
-	ds = sift_part_dicts(rel, pin->part);
 	dicts = palloc0(Max(s->nsink_leaves, 1) * sizeof(SiftGranuleDict));
 	for (int j = 0; j < s->nsink_leaves; j++)
 	{
-		const SiftPartDict *pd = s->sink_dict[j] ? sift_part_dict_find(ds, s->sink_leaves[j], SIFT_DICT_KIND_STR) : NULL;
+		const SiftPartDict *pd = s->sink_dict[j] ? sift_part_dict_load(rel, pin->part, s->sink_leaves[j], SIFT_DICT_KIND_STR) : NULL;
 
 		if (pd != NULL)
 			dicts[j] = (SiftGranuleDict) {.n = pd->n,.off = pd->off,.bytes = pd->bytes,.part = true};

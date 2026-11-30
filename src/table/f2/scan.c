@@ -114,7 +114,7 @@ cursor_take(Relation rel, SiftF2Store *store, UnitCursor *c, UnitList *out, cons
 	d = &v->partlists[c->part].parts[c->next++];
 	if ((tid_range != NULL && sift_part_tid_excludes(d, tid_range[0], tid_range[1])) || sift_tbl_f2_prune_part(prune, e, d))
 		return true;
-	pin = sift_f2_pin_open_header(rel, store, d, (uint32) e->part_id);
+	pin = sift_f2_pin_open(rel, store, d, (uint32) e->part_id);
 	nspans = sift_tbl_f2_prune_spans(prune, rel, e, pin, &spans);
 	sift_f2_pin_release(pin);
 	for (int i = 0; i < nspans; i++)
@@ -437,7 +437,7 @@ part_pin(SiftTblF2Scan *s, const ScanUnit *u)
 	{
 		drop_pin(s);
 		s->pin_part_id = u->entry.part_id;
-		s->pin = sift_f2_pin_hold(sift_f2_pin_open_scan(s->base.rs_rd, s->store, &u->desc, (uint32) u->entry.part_id));
+		s->pin = sift_f2_pin_hold(sift_f2_pin_open(s->base.rs_rd, s->store, &u->desc, (uint32) u->entry.part_id));
 	}
 	return s->pin;
 }
@@ -552,7 +552,7 @@ load_granule(SiftTblF2Scan *s, int64 G)
 	drop_granule(s);
 	s->hidden = 0;
 	pin = part_pin(s, u);
-	if (s->has_range && (pin->tidx[g].tid_max < s->mintid || pin->tidx[g].tid_min > s->maxtid))
+	if (s->has_range && (pin->gdir[g].tid_max < s->mintid || pin->gdir[g].tid_min > s->maxtid))
 		return false;
 	if (s->prune != NULL && sift_tbl_f2_prune_granule(s->prune, s->base.rs_rd, s->store, pin, g, sift_col_delta_scan_granule(s->delta, &u->entry, pin, g)))
 		return false;

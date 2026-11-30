@@ -35,8 +35,38 @@ sift_granule_open_part(Relation rel, const SiftPart *part, const char *rec, uint
 {
 	SiftGranuleView v = sift_granule_open(rel, rec, len, desc);
 
-	v.dicts = sift_part_dicts(rel, part);
+	v.dict_rel = rel;
+	v.dict_part = part;
+	v.load_dict = sift_part_dict_load;
 	return v;
+}
+
+void
+sift_granule_prepare_dicts(SiftGranuleView *v, const bool *want)
+{
+	for (int c = 1; c < v->hdr->nchunks; c++)
+	{
+		const uint16 enc = v->hdr->chunks[c].enc;
+		SiftDictKind kind;
+
+		if (!want[c - 1] || !(enc & SIFT_ENC_PART_DICT))
+			continue;
+		switch (enc & SIFT_ENC_MASK)
+		{
+			case SIFT_CENC_DICT_CODE:
+				kind = SIFT_DICT_KIND_STR;
+				break;
+			case SIFT_CENC_STR_FSST:
+				kind = SIFT_DICT_KIND_FSST;
+				break;
+			default:
+				kind = SIFT_DICT_KIND_ZSTD;
+				break;
+		}
+		(void) sift_granule_part_dict(v, c - 1, kind);
+	}
+	v->dicts = v->dict_part->dicts;
+	v->load_dict = NULL;
 }
 
 void

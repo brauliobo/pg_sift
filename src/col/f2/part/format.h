@@ -197,8 +197,7 @@ typedef struct SiftPart
 	bool		is_packed;
 	uint8		pack_slot;
 	struct SiftTierRemote *remote;	/* a part in object storage (SIFT_PART_EXT_REMOTE): the stream is read from the object; there are no extents */
-	struct SiftPartDicts *dicts;	/* SEC_DICTS decoded (col/granule.c), once dicts_read */
-	bool		dicts_read;
+	struct SiftPartDicts *dicts;	/* SEC_DICTS directory and loaded entries */
 	void	   *key_marks;		/* SEC_KEY_MARKS opened (col/f2/marks.c), once key_marks_read; NULL: the part has none */
 	bool		key_marks_read;
 	SiftPartReadPage *read_page;

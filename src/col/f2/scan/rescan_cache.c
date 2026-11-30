@@ -466,7 +466,7 @@ sift_rescan_granule(Relation rel, F2Scan *s, SiftRescanScan *sc, const SiftColSc
 {
 	bool		kept;
 	RcGranule  *gr = granule_of(rel, sc, pin, g, &kept);
-	const SiftDvGran *dg = pin->dv != NULL ? sift_dv_granule(pin->dv, g) : NULL;
+	const SiftDvGran *dg = sift_f2_pin_dv_granule(rel, pin, g);
 	const ColView *views;
 	bool	   *decided = palloc0(Max(s->npreds, 1));
 	uint64		dead[SIFT_DV_MASK_WORDS];

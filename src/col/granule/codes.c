@@ -10,9 +10,17 @@ const SiftPartDict *
 sift_part_dict_find(const SiftPartDicts *ds, int col, SiftDictKind kind)
 {
 	for (int i = 0; ds != NULL && i < ds->n; i++)
-		if (ds->d[i].col == col && ds->d[i].kind == kind)
+		if (ds->d[i].col == col && ds->d[i].kind == kind && ds->d[i].n != 0)
 			return &ds->d[i];
 	return NULL;
+}
+
+const SiftPartDict *
+sift_granule_part_dict(const SiftGranuleView *v, int col, SiftDictKind kind)
+{
+	if (v->load_dict != NULL)
+		return v->load_dict(v->dict_rel, v->dict_part, col, kind);
+	return sift_part_dict_find(v->dicts, col, kind);
 }
 
 bool

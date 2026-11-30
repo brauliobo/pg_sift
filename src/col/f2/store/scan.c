@@ -73,11 +73,12 @@ table_row(SiftStorePart *p, uint16 r)
 static void
 index_granule(SiftStorePart *p)
 {
-	const SiftF2PartPin *pin = p->r->gb->pin;
-	const SiftDvGran *dg = pin->dv != NULL ? sift_dv_granule(pin->dv, p->r->gb->granule_id) : NULL;
+	SiftF2PartPin *pin = p->r->gb->pin;
+	Relation rel = p->s->o->rel;
+	const SiftDvGran *dg = sift_f2_pin_dv_granule(rel, pin, p->r->gb->granule_id);
 
 	p->r->any_dead = dg != NULL && sift_dv_mask64(dg, p->s->o->snap, p->r->dead) > 0;
-	p->r->pend_hit = p->px != NULL && sift_pdel_idx_may_hit_granule(p->px, &pin->tidx[p->r->gb->granule_id]);
+	p->r->pend_hit = p->px != NULL && sift_pdel_idx_may_hit_granule(p->px, &sift_f2_pin_tidx(rel, pin)[p->r->gb->granule_id]);
 }
 
 static bool
@@ -302,7 +303,7 @@ part_open_pin(SiftStorePart *p)
 	SiftStoreScan *s = p->s;
 
 	part_read_begin(p);
-	p->pin = sift_f2_pin_open_deferred(s->o->rel, s->store, p->d, (uint32) p->e->part_id);
+	p->pin = sift_f2_pin_open(s->o->rel, s->store, p->d, (uint32) p->e->part_id);
 	p->r->nspans = sift_f2_granule_spans(s->o->rel, p->pin->part, &s->f, &s->ks, &s->plan, &p->r->spans, p->cx);
 	p->r->g = p->r->nspans > 0 ? p->r->spans.items[0][0] : 0;
 	p->r->phys = sift_f2_store_part_phys(s->store, p->pin->col_map, p->cx);
@@ -340,30 +341,20 @@ offer_zones(const SiftStorePart *p, uint32 g)
 	}
 }
 
-static void
-part_read_dv(SiftStorePart *p)
-{
-	if (p->r->dv_ready)
-		return;
-	sift_f2_pin_refresh_dv(p->s->o->rel, p->pin, p->d);
-	p->r->dv_ready = true;
-}
-
 /* The granule of a table offered to the sink of the scan before a byte of it is read: true when the sink answered it */
 static bool
 granule_answered(SiftStorePart *p, uint32 g)
 {
 	const SiftStoreScan *s = p->s;
-	const SiftF2PartPin *pin = p->pin;
+	SiftF2PartPin *pin = p->pin;
 	const SiftStoreScanOpts *o = s->o;
 
 	if (o->gran_sink == NULL || s->vis != &table_vis || o->bridge != NULL)
 		return false;
-	part_read_dv(p);
 	offer_zones(p, g);
 	return o->gran_sink(o->gran_arg, &(SiftF2GranOffer) {.rel = o->rel,.part = pin->part,.desc = p->d,.schema = s->store->schema,.g = g,.gd = &pin->gdir[g],
-						 .dead = pin->dv != NULL ? sift_dv_granule(pin->dv, g) : NULL,.snap = o->snap,.preds = o->preds,.psets = s->psets,.npreds = o->npreds,.decided = s->offer_decided,
-						 .zones = s->offer_zones,.exceptions = s->offer_exceptions,.pend_hit = p->px != NULL && sift_pdel_idx_may_hit_granule(p->px, &pin->tidx[g]),
+						 .dead = sift_f2_pin_dv_granule(o->rel, pin, g),.snap = o->snap,.preds = o->preds,.psets = s->psets,.npreds = o->npreds,.decided = s->offer_decided,
+						 .zones = s->offer_zones,.exceptions = s->offer_exceptions,.pend_hit = p->px != NULL && sift_pdel_idx_may_hit_granule(p->px, &sift_f2_pin_tidx(o->rel, pin)[g]),
 						 .patch = sift_col_delta_scan_granule(s->delta, p->e, pin, g),.patch_attno = s->store->leaf_attno,.px = p->px,.vis = granule_vis(p, g),.phys = p->r->phys});
 }
 
@@ -425,14 +416,15 @@ static bool
 granule_wanted(const SiftStorePart *p, uint32 g)
 {
 	const SiftStoreScanOpts *o = p->s->o;
-	const SiftTidIndexEntry *t = &p->pin->tidx[g];
+	const SiftGranuleDesc *gd = &p->pin->gdir[g];
+	const SiftTidIndexEntry *t = o->bridge != NULL ? &sift_f2_pin_tidx(o->rel, p->pin)[g] : NULL;
 	bool		wanted = o->bridge == NULL || sift_tidbridge_granule_may_match(o->bridge, t->tid_min, t->tid_max, t->blk_bloom);
 
 	if (o->bridge_seen != NULL)
 		(*o->bridge_seen)++;
 	if (!wanted && o->bridge_skipped != NULL)
 		(*o->bridge_skipped)++;
-	return wanted && !tid_excludes(p->s, p->e, t->tid_min, t->tid_max);
+	return wanted && !tid_excludes(p->s, p->e, gd->tid_min, gd->tid_max);
 }
 
 static void part_replay(void *arg, const void *host, SiftF2PartPin *pin, uint32 g);
@@ -447,7 +439,7 @@ part_handed_over(SiftStorePart *p, uint32 g)
 
 	if (s->o->pinwin == NULL || s->replaying)
 		return false;
-	eligible = (p->px == NULL || !sift_pdel_idx_may_hit_granule(p->px, &p->pin->tidx[g])) && s->o->bridge == NULL && !v->serializable && v->snap->snapshot_type == SNAPSHOT_MVCC &&
+	eligible = (p->px == NULL || !sift_pdel_idx_may_hit_granule(p->px, &sift_f2_pin_tidx(s->o->rel, p->pin)[g])) && s->o->bridge == NULL && !v->serializable && v->snap->snapshot_type == SNAPSHOT_MVCC &&
 		(p->e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 &&
 		((p->pin->gdir[g].flags & SIFT_GDESC_ALL_FROZEN) != 0 || (FullTransactionIdIsValid(v->snap_xmin) && sift_vis_part_inserts_settled(&p->pin->desc, v->snap_xmin)));
 	return sift_pin_win_take_table(s->o->pinwin, s->o->rel, s->store->schema, p->e, p->pin, g, eligible, part_replay, (void *) s);
@@ -550,7 +542,6 @@ part_load_granule(SiftStorePart *p)
 		count_granule(s, pruned);
 		if (pruned)
 			continue;
-		part_read_dv(p);
 		if (!part_handed_over(p, g))
 		{
 			p->r->gb = sift_f2_gbuf_load(s->o->rel, s->store, p->pin, g);
@@ -617,7 +608,7 @@ part_replay(void *arg, const void *host, SiftF2PartPin *pin, uint32 g)
 	SiftF2Batch b;
 
 	part_read_begin(p);
-	p->pin = sift_f2_pin_open_deferred(s->o->rel, s->store, &pin->desc, pin->part_id);
+	p->pin = sift_f2_pin_open(s->o->rel, s->store, &pin->desc, pin->part_id);
 	p->r->nspans = 1;
 	p->r->spans.items = p->r->spans.local;
 	p->r->spans.items[0][0] = p->r->g = g;
@@ -888,7 +879,7 @@ add_part_units(SiftStoreScan *s, UnitList *u, const SiftPartitionEntry *e, const
 	SiftParPartRef ref = {.desc = *d,.part_id = e->part_id,.l0_slab_blk = InvalidBlockNumber,.pend_del_blk = e->pend_del_blk,.entry_flags = e->flags,.manifest_gen = e->manifest_gen,
 	.manifest_blk = e->manifest_blk};
 	SiftF2Spans spans;
-	SiftF2PartPin *pin = sift_f2_pin_open_header(s->o->rel, s->store, d, (uint32) e->part_id);
+	SiftF2PartPin *pin = sift_f2_pin_open(s->o->rel, s->store, d, (uint32) e->part_id);
 	int			nspans = sift_f2_granule_spans(s->o->rel, pin->part, &s->f, &s->ks, &s->plan, &spans, CurrentMemoryContext);
 
 	sift_f2_pin_release(pin);

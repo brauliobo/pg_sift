@@ -284,6 +284,14 @@ extern SiftGranuleDesc sift_granule_encode(StringInfo out, const SiftGranuleIn *
 extern void sift_granule_chunk_put(StringInfo body, SiftChunkRef *ref, const SiftGranuleIn *in, int c);
 extern SiftGranuleDesc sift_granule_assemble(StringInfo out, const SiftGranuleIn *in, const StringInfoData *bodies, const SiftChunkRef *refs);
 
+/* What SEC_DICTS holds for a column of a part: its distinct strings (the codes of its chunks), the table of symbols all its chunks are coded by, or a dictionary of zstd for the bytes of its chunks */
+typedef enum SiftDictKind
+{
+	SIFT_DICT_KIND_STR = 0,
+	SIFT_DICT_KIND_FSST = 1,
+	SIFT_DICT_KIND_ZSTD = 2
+} SiftDictKind;
+
 /* A granule record read back: the pieces a decode needs */
 typedef struct SiftGranuleView
 {
@@ -291,6 +299,9 @@ typedef struct SiftGranuleView
 	uint32		len;
 	const SiftGranuleHeader *hdr;
 	const struct SiftPartDicts *dicts;	/* the dictionaries of the part the granule is in, when a chunk is coded by them */
+	Relation	dict_rel;
+	const SiftPart *dict_part;
+	const struct SiftPartDict *(*load_dict) (Relation rel, const SiftPart *part, int col, SiftDictKind kind);
 } SiftGranuleView;
 
 /*
@@ -552,14 +563,6 @@ typedef struct SiftDictEnc
 	int			nrows;
 } SiftDictEnc;
 
-/* What SEC_DICTS holds for a column of a part: its distinct strings (the codes of its chunks), the table of symbols all its chunks are coded by, or a dictionary of zstd for the bytes of its chunks */
-typedef enum SiftDictKind
-{
-	SIFT_DICT_KIND_STR = 0,
-	SIFT_DICT_KIND_FSST = 1,
-	SIFT_DICT_KIND_ZSTD = 2
-} SiftDictKind;
-
 struct SiftFsst;
 
 typedef struct SiftPartDict
@@ -570,20 +573,26 @@ typedef struct SiftPartDict
 	uint32	   *off;			/* STR: n + 1 */
 	char	   *bytes;			/* STR: the strings; ZSTD: the dictionary as stored */
 	struct SiftFsst *fsst;		/* FSST */
-	void	   *zstd_ddict;		/* ZSTD: the handle of sift_colz_zstd_create_ddict, freed with the memory context the part's dictionaries are in */
+	const void *zstd_ddict;		/* ZSTD: the handle of sift_colz_zstd_create_ddict, owned by the dictionary context */
 } SiftPartDict;
 
 typedef struct SiftPartDicts
 {
 	int			n;
 	SiftPartDict *d;
+	struct SiftDictsEntry *dir;
 } SiftPartDicts;
 
 /* The dictionary of the given kind that column col of the part has among its dictionaries (ds may be NULL), or NULL */
 extern const SiftPartDict *sift_part_dict_find(const SiftPartDicts *ds, int col, SiftDictKind kind);
 
-/* The dictionaries of a part (SEC_DICTS), read and cached with the part; NULL when it has none */
+extern const SiftPartDict *sift_granule_part_dict(const SiftGranuleView *v, int col, SiftDictKind kind);
+extern const SiftPartDict *sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind kind);
+extern void sift_granule_prepare_dicts(SiftGranuleView *v, const bool *want);
+
+/* The dictionary directory of a part (SEC_DICTS), cached with the part; NULL when it has none */
 extern const SiftPartDicts *sift_part_dicts(Relation rel, const SiftPart *part);
+extern const SiftPartDicts *sift_part_codec_dicts(Relation rel, const SiftPart *part);
 
 /* The number of rows from `from` that make one granule: SIFT_GRANULE_ROWS, or fewer when an array column would hold more elements than that */
 extern int	sift_rows_granule_len(const SiftRows *rows, int from);

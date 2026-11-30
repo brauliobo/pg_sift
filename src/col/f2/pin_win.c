@@ -13,10 +13,8 @@
 #include "core/popcount.h"
 #include "utils/memutils.h"
 
-#define PIN_WIN_PARTS_MAX	64		/* the parts a window holds the pins of: a scan of more reads the rest on the serial path */
-#define PIN_WIN_ITEMS_MAX	(1u << 24)
+#define PIN_WIN_ITEMS_MAX	Min((1u << 24), MaxAllocSize / Max(sizeof(PinJob), sizeof(SiftPinPart)))
 #define PIN_WIN_RECORD_MAX	(32u << 20)
-#define PIN_WIN_PREDS_MAX	32		/* the predicates of a granule: the bits of SiftPinSlot.decided */
 
 typedef struct SiftPinPart
 {
@@ -34,7 +32,7 @@ typedef struct PinJob
 	uint32		part;
 	uint32		granule;
 	uint16		nrows;
-	uint32		decided;
+	const bool *decided;
 	bool		zone_ok;
 	int64		zmin;
 	int64		zmax;
@@ -62,6 +60,7 @@ struct SiftPinWin
 	void	   *part_arg;
 	SiftPinPart *parts;
 	uint32		nparts;
+	uint32		part_cap;
 	PinJob	   *jobs;
 	uint32		njobs;
 	uint32		cap;
@@ -110,7 +109,8 @@ sift_pin_win_new(Relation rel, Snapshot snap, const int *leaves, int nleaves, ui
 	w->zmax = INT64_MIN;
 	w->cap = 64;
 	w->jobs = MemoryContextAlloc(cx, sizeof(PinJob) * w->cap);
-	w->parts = MemoryContextAllocZero(cx, sizeof(SiftPinPart) * PIN_WIN_PARTS_MAX);
+	w->part_cap = 64;
+	w->parts = MemoryContextAlloc(cx, sizeof(SiftPinPart) * w->part_cap);
 	w->nleaves = nleaves;
 	w->want = NULL;
 	w->slot[0].slab_cap = 0;
@@ -218,14 +218,17 @@ sift_pin_win_zone_range(const SiftPinWin *w, int64 *min, int64 *max)
 
 /* The part of the scan the pin and the predicate set belong to, the first time a granule of it is handed over */
 static uint32
-part_of(SiftPinWin *w, Relation rel, const SiftColSchema *schema, SiftF2PartPin *pin, const PartPreds *pp, const SiftColPred *preds, int npreds, bool tids_unneeded, const void *host)
+part_of(SiftPinWin *w, const SiftColSchema *schema, SiftF2PartPin *pin, const PartPreds *pp, const SiftColPred *preds, int npreds, bool tids_unneeded, const void *host)
 {
 	SiftPinPart *p;
 
 	if (w->nparts > 0 && w->parts[w->nparts - 1].pp.cf == pp->cf && w->parts[w->nparts - 1].host == host && w->parts[w->nparts - 1].pin->part_gen == pin->part_gen)
 		return w->nparts - 1;
+	if (w->nparts == w->part_cap)
+		w->parts = repalloc(w->parts, sizeof(SiftPinPart) * (w->part_cap = Min(w->part_cap * 2, PIN_WIN_ITEMS_MAX)));
 	p = &w->parts[w->nparts];
-	p->pin = sift_f2_scan_pin(rel, &pin->desc, pin->part_id);
+	p->pin = pin;
+	pin->refcnt++;
 	p->pp = *pp;
 	p->preds = preds;
 	p->npreds = npreds;
@@ -238,23 +241,23 @@ part_of(SiftPinWin *w, Relation rel, const SiftColSchema *schema, SiftF2PartPin 
 /* The granule into the list; false when the window cannot take it */
 static bool
 list_granule(SiftPinWin *w, Relation rel, const SiftColSchema *schema, SiftF2PartPin *pin, const PartPreds *pp, const SiftColPred *preds, int npreds, bool tids_unneeded, const void *host,
-			 uint32 g, uint32 decided)
+			 uint32 g, const bool *decided)
 {
 	const SiftGranuleDesc *gd = &pin->gdir[g];
-	PinJob		job = {.granule = g,.nrows = gd->nrows,.decided = decided};
+	PinJob		job = {.granule = g,.nrows = gd->nrows};
 
 	for (int c = 0; c < w->ncols; c++)
 		if (w->want[c] && (sift_f2_exc_has(pp->exc, pp->nexc, g, c) || schema->cols[c].path[0] != '\0'))
 			return false;
 	if (gd->data_len > PIN_WIN_RECORD_MAX || w->njobs >= PIN_WIN_ITEMS_MAX)
 		return false;
-	if (w->nparts == PIN_WIN_PARTS_MAX && (w->parts[w->nparts - 1].pp.cf != pp->cf || w->parts[w->nparts - 1].host != host || w->parts[w->nparts - 1].pin->part_gen != pin->part_gen))
-		return false;
-	job.part = part_of(w, rel, schema, pin, pp, preds, npreds, tids_unneeded, host);
+	job.part = part_of(w, schema, pin, pp, preds, npreds, tids_unneeded, host);
+	if (decided != NULL && npreds > 0)
+		job.decided = memcpy(MemoryContextAlloc(w->cx, npreds * sizeof(bool)), decided, npreds * sizeof(bool));
 	if (w->zone_leaf >= 0)
 		note_zone(w, &job, sift_f2_pin_zones(rel, pin, w->zone_leaf), g);
 	if (w->njobs == w->cap)
-		w->jobs = repalloc(w->jobs, sizeof(PinJob) * (w->cap *= 2));
+		w->jobs = repalloc(w->jobs, sizeof(PinJob) * (w->cap = Min(w->cap * 2, PIN_WIN_ITEMS_MAX)));
 	w->jobs[w->njobs++] = job;
 	w->rows += gd->nrows;
 	return true;
@@ -264,24 +267,19 @@ bool
 sift_pin_win_take(SiftPinWin *w, Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin, const PartPreds *pp, uint32 g, const bool *decided, const SiftPendDelIndex *px,
 				  Snapshot snap)
 {
-	uint32		mask = 0;
-
 	if (w->head > 0)
 	{
 		w->head--;
 		return false;
 	}
 	w->refused++;
-	if (px != NULL || s->cands != NULL || s->bridge != NULL || s->sink == NULL || s->sink_maybe || s->heap_decide || s->survey || s->npreds > PIN_WIN_PREDS_MAX || sift_cdi_scan_granule_map(s, g) != NULL ||
+	if (px != NULL || s->cands != NULL || s->bridge != NULL || s->sink == NULL || s->sink_maybe || s->heap_decide || s->survey || sift_cdi_scan_granule_map(s, g) != NULL ||
 		!w->part_ok(w->part_arg, &pin->desc))
 		return false;
 	for (int k = 0; k < s->npreds; k++)
-	{
 		if (!decided[k] && (!s->cf_ok[k] || sift_f2_exc_has(pp->exc, pp->nexc, g, s->preds[k].col)))
 			return false;
-		mask |= (uint32) decided[k] << k;
-	}
-	if (!list_granule(w, rel, schema, pin, pp, s->preds, s->npreds, s->tids_unneeded, NULL, g, mask))
+	if (!list_granule(w, rel, schema, pin, pp, s->preds, s->npreds, s->tids_unneeded, NULL, g, decided))
 		return false;
 	w->scan = s;
 	w->refused--;
@@ -295,7 +293,7 @@ sift_pin_win_table_preds(SiftPinWin *w, const SiftColSchema *schema, const SiftC
 	w->ntpreds = npreds;
 	w->tcf = MemoryContextAlloc(w->cx, Max(npreds, 1) * sizeof(SiftCfiltPred));
 	w->tcf_ok = MemoryContextAllocZero(w->cx, Max(npreds, 1));
-	w->tpreds_ok = npreds <= PIN_WIN_PREDS_MAX;
+	w->tpreds_ok = true;
 	for (int k = 0; w->tpreds_ok && k < npreds; k++)
 		w->tpreds_ok = w->tcf_ok[k] = sift_cfilt_compile(&w->tcf[k], &schema->cols[preds[k].col], &preds[k]);
 }
@@ -316,7 +314,7 @@ table_part_preds(SiftPinWin *w, Relation rel, const SiftColSchema *schema, const
 		MemoryContext old = MemoryContextSwitchTo(w->cx);
 
 		pp->cf = memcpy(palloc(w->ntpreds * sizeof(SiftCfiltPred)), w->tcf, w->ntpreds * sizeof(SiftCfiltPred));
-		sift_f2_part_cfilt(sift_part_dicts(rel, pin->part), schema, pp->exc, pp->nexc, w->tpreds, w->ntpreds, w->tcf_ok, pp->cf);
+		sift_f2_part_cfilt(rel, pin->part, schema, pp->exc, pp->nexc, w->tpreds, w->ntpreds, w->tcf_ok, pp->cf);
 		MemoryContextSwitchTo(old);
 	}
 	return true;
@@ -339,7 +337,7 @@ sift_pin_win_take_table(SiftPinWin *w, Relation rel, const SiftColSchema *schema
 		return false;
 	pp.exc = sift_f2_pin_exc(rel, pin, &nexc);
 	pp.nexc = nexc;
-	if (!table_part_preds(w, rel, schema, host, pin, g, &pp) || !list_granule(w, rel, schema, pin, &pp, w->tpreds, w->ntpreds, false, host, g, 0))
+	if (!table_part_preds(w, rel, schema, host, pin, g, &pp) || !list_granule(w, rel, schema, pin, &pp, w->tpreds, w->ntpreds, false, host, g, NULL))
 		return false;
 	w->replay = replay;
 	w->replay_arg = replay_arg;
@@ -375,15 +373,16 @@ sift_pin_win_feed(SiftPinWin *w, uint32 item, uint32 jobno)
 	pt = &w->parts[job->part];
 	sl = &w->slot[item % w->nslots];
 	gd = &pt->pin->gdir[job->granule];
-	dg = pt->pin->dv != NULL ? sift_dv_granule(pt->pin->dv, job->granule) : NULL;
+	dg = sift_f2_pin_dv_granule(w->rel, pt->pin, job->granule);
 	Assert(w->ncols <= SIFT_PIN_MAX_LEAVES);
 	memcpy(want, w->want, w->ncols);
 	for (int k = 0; k < pt->npreds; k++)
-		if (!((job->decided >> k) & 1))
+		if (job->decided == NULL || !job->decided[k])
 			want[pt->preds[k].col] = true;
 	slab_for(w, sl, gd->data_len);
 	sift_part_read_granule_into(w->rel, pt->pin->part, job->granule, want, gd, sl->slab);
 	sl->view = sift_granule_open_part(w->rel, pt->pin->part, sl->slab, gd->data_len, gd);
+	sift_granule_prepare_dicts(&sl->view, want);
 	sl->part = pt;
 	sl->granule = job->granule;
 	sl->job = jobno;
@@ -488,7 +487,7 @@ sift_pin_slot_filter_a(const SiftPinSlot *sl, SiftArena *a, SiftErr *err, SiftSt
 		uint64		mask[SIFT_PIN_ACTIVE_WORDS];
 		SiftCfiltResult res;
 
-		if ((sl->decided >> k) & 1)
+		if (sl->decided != NULL && sl->decided[k])
 			continue;
 		if (!sift_granule_filter_compressed_live_a(a, err, memo, &sl->view, &pt->pp.cf[k], active, mask, &res))
 			return false;

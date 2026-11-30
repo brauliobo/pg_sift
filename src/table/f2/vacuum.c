@@ -195,7 +195,7 @@ static uint32
 granule_dead(Relation rel, SiftF2PartPin *pin, uint32 g, TransactionId oldest, SiftXidHorizonCache *hc, uint16 *rows, uint64 *tids)
 {
 	const SiftGranuleDesc *gd = &pin->gdir[g];
-	const SiftDvGran *dvg = pin->dv != NULL ? sift_dv_granule(pin->dv, g) : NULL;
+	const SiftDvGran *dvg = sift_f2_pin_dv_granule(rel, pin, g);
 	const bool	frozen = (gd->flags & SIFT_GDESC_ALL_FROZEN) != 0,
 				single = (gd->flags & SIFT_GDESC_SINGLE_XACT) != 0;
 	const bool	single_aborted = !frozen && single && aborted(hc, XidFromFullTransactionId(gd->min_xid));
@@ -287,7 +287,7 @@ settle_dv(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *cur, Fu
 	*old = (SiftExtent) {cur->dv_blk, cur->dv_nblocks};
 	PG_TRY();
 	{
-		settled = sift_dv_settle(pin->dv, oldest_fx, &stripped);
+		settled = sift_dv_settle(sift_f2_pin_dv(rel, pin), oldest_fx, &stripped);
 		if (FullTransactionIdIsValid(stripped))
 			sift_wal_snapshot_conflict(rel, cur->dv_blk, stripped);
 		sift_dv_write(rel, settled, (uint32) e->part_id, nd);

@@ -161,6 +161,11 @@ check_point(Relation rel, const SiftPart *part)
 static void
 check_sections(Relation rel, const SiftPartDesc *d, const SiftPart *part, uint32 part_id, const uint16 *granule_rows)
 {
+	uint64		len;
+	void	   *dicts = sift_part_read_section(rel, part, SEC_DICTS, &len);
+
+	if (dicts != NULL)
+		pfree(dicts);
 	if (sift_part_section(part, SEC_PREAGG) != NULL)
 		check_preagg(rel, part);
 	if (sift_part_section(part, SEC_POINT) != NULL)

@@ -90,7 +90,7 @@ oracle_ints(const SiftGranuleView *v, int leaf, bool is_dict, int nr, int64 **ou
 	else
 	{
 		SiftStrCell *sc = palloc(nr * sizeof(SiftStrCell));
-		const SiftPartDict *pd = sift_part_dict_find(v->dicts, leaf, SIFT_DICT_KIND_STR);
+		const SiftPartDict *pd = sift_granule_part_dict(v, leaf, SIFT_DICT_KIND_STR);
 
 		sift_granule_strs(v, leaf, sc);
 		for (int r = 0; r < nr; r++)
@@ -130,7 +130,7 @@ oracle_read(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v, OracleCols *
 		}
 	}
 	for (int d = 0; d < cd->ndistinct; d++)
-		oracle_ints(v, cd->dist_leaf[d], v->dicts != NULL && sift_part_dict_find(v->dicts, cd->dist_leaf[d], SIFT_DICT_KIND_STR) != NULL, nr, &oc->dist[d], &oc->distnull[d]);
+		oracle_ints(v, cd->dist_leaf[d], sift_granule_part_dict(v, cd->dist_leaf[d], SIFT_DICT_KIND_STR) != NULL, nr, &oc->dist[d], &oc->distnull[d]);
 }
 
 static void

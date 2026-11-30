@@ -161,7 +161,7 @@ row_inserted(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row)
 static bool
 row_visible(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIndex *pdel, bool pending_dead)
 {
-	const SiftDvGran *dvg = gb->pin != NULL && gb->pin->dv != NULL ? sift_dv_granule(gb->pin->dv, gb->granule_id) : NULL;
+	const SiftDvGran *dvg = gb->pin != NULL ? sift_f2_pin_dv_granule(v->rel, gb->pin, gb->granule_id) : NULL;
 
 	if (v->snap->snapshot_type == SNAPSHOT_DIRTY)
 		v->snap->xmin = v->snap->xmax = InvalidTransactionId;
@@ -215,7 +215,7 @@ inserts_all_visible(SiftTblVis *v, SiftF2GranuleBuf *gb)
 uint16
 sift_tbl_f2_vis_granule(SiftTblVis *v, SiftF2GranuleBuf *gb, const SiftPendDelIndex *pdel, uint64 *sel)
 {
-	const SiftDvGran *dvg = gb->pin != NULL && gb->pin->dv != NULL ? sift_dv_granule(gb->pin->dv, gb->granule_id) : NULL;
+	const SiftDvGran *dvg = gb->pin != NULL ? sift_f2_pin_dv_granule(v->rel, gb->pin, gb->granule_id) : NULL;
 	bool		fast = v->snap->snapshot_type == SNAPSHOT_MVCC && !v->serializable;
 
 	select_all(sel, gb->nrows);
@@ -239,7 +239,7 @@ sift_tbl_f2_vis_granule(SiftTblVis *v, SiftF2GranuleBuf *gb, const SiftPendDelIn
 		for (uint16 r = 0; r < gb->nrows; r++)
 			if ((sel[r / 64] & (UINT64CONST(1) << (r % 64))) != 0 && row_dead_in_dv(v, dvg, r))
 				sel[r / 64] &= ~(UINT64CONST(1) << (r % 64));
-	if (pdel != NULL && gb->pin != NULL && sift_pdel_idx_may_hit_granule(pdel, &gb->pin->tidx[gb->granule_id]))
+	if (pdel != NULL && gb->pin != NULL && sift_pdel_idx_may_hit_granule(pdel, &sift_f2_pin_tidx(v->rel, gb->pin)[gb->granule_id]))
 	{
 		const uint64 *tids = sift_f2_gbuf_tids(gb);
 
@@ -321,10 +321,10 @@ page_all_visible(PageFilter *f, SiftF2GranuleBuf *gb)
 	uint64		vmin,
 				vmax;
 
-	if (f->snap->snapshot_type != SNAPSHOT_MVCC || gb->pin == NULL || gb->pin->tidx == NULL || !inserts_all_visible(&f->vis, gb) ||
-		(gb->pin->dv != NULL && sift_dv_granule(gb->pin->dv, gb->granule_id) != NULL))
+	if (f->snap->snapshot_type != SNAPSHOT_MVCC || gb->pin == NULL || !inserts_all_visible(&f->vis, gb) ||
+		sift_f2_pin_dv_granule(f->vis.rel, gb->pin, gb->granule_id) != NULL)
 		return false;
-	t = &gb->pin->tidx[gb->granule_id];
+	t = &sift_f2_pin_tidx(f->vis.rel, gb->pin)[gb->granule_id];
 	if (!holds_every_tid(t, gb->nrows) || (f->pdel != NULL && sift_pdel_idx_may_hit_granule(f->pdel, t)))
 		return false;
 	vmin = t->tid_min >> 16;

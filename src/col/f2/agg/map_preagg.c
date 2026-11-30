@@ -161,7 +161,7 @@ bind_dicts(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, MapBind *pb)
 {
 	for (int d = 0; d < cd->ndims; d++)
 	{
-		const SiftPartDict *pd = cd->dim_kind[d] == SIFT_PDIM_DICT32 ? sift_part_dict_find(sift_part_dicts(o->rel, o->part), cd->dim_leaf[d], SIFT_DICT_KIND_STR) : NULL;
+		const SiftPartDict *pd = cd->dim_kind[d] == SIFT_PDIM_DICT32 ? sift_part_dict_load(o->rel, o->part, cd->dim_leaf[d], SIFT_DICT_KIND_STR) : NULL;
 
 		if (cd->dim_kind[d] == SIFT_PDIM_DICT32 && pd == NULL)
 			return false;

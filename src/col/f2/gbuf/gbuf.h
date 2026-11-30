@@ -1,7 +1,7 @@
 /*
  * col/f2/gbuf/gbuf.h - the part pin and the decoded granule of the shared Format 2.0 cache, for sift_col and sift_table alike (merged into col/f2/cache.h at integration).
  *
- * A pin holds a part opened once (header, granule directory, TID index, dictionaries, deletion vector) and no Buffer; a granule buffer is reference counted by the scan cursor and by
+ * A pin holds a part opened once (header and granule directory, with the TID index, dictionaries and deletion vector read on demand) and no Buffer; a granule buffer is reference counted by the scan cursor and by
  * every slot that points into it, and is freed when the last reference goes.
  */
 #ifndef SIFT_F2_GBUF_H
@@ -34,11 +34,12 @@ typedef struct SiftF2PartPin
 	SiftPartDesc desc;
 	SiftGranuleDesc *gdir;
 	SiftTidIndexEntry *tidx;
-	const SiftPartDicts *dicts;
 	struct SiftF2ColMap *col_map;	/* NULL when the part has the schema of the store */
 	uint64		tid_min;
 	uint64		tid_max;
 
+	bool		dv_current;
+	BlockNumber dv_blk;
 	uint64		dv_gen;
 	uint32		dv_len;			/* the bytes of the vector the pin decoded, delta tail included: a delta changes them and not dv_gen */
 	SiftDv	   *dv;
@@ -102,13 +103,9 @@ extern void sift_f2_gbuf_forget(Relation rel);
 /* The part of the descriptor opened once (cached under sift.backend_cache_kb) and given back; the pin of a granule is held until it is released */
 extern SiftF2PartPin *sift_f2_pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id);
 
-/* The pin of a sequential scan: one it makes stays in the cache with the few the scans before it made, so that a scan of a table of many parts does not fill the cache with pins it will not meet again */
-extern SiftF2PartPin *sift_f2_pin_open_scan(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id);
-
-/* The pin for what the header of the part says (the units a sequential scan lists), like sift_f2_pin_open_scan: its deletion vector is not brought up to date, for the caller that reads no row */
-extern SiftF2PartPin *sift_f2_pin_open_header(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id);
-extern SiftF2PartPin *sift_f2_pin_open_deferred(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id);
-extern void sift_f2_pin_refresh_dv(Relation rel, SiftF2PartPin *pin, const SiftPartDesc *d);
+extern const SiftDv *sift_f2_pin_dv(Relation rel, SiftF2PartPin *pin);
+extern const SiftDvGran *sift_f2_pin_dv_granule(Relation rel, SiftF2PartPin *pin, uint32 g);
+extern const SiftTidIndexEntry *sift_f2_pin_tidx(Relation rel, SiftF2PartPin *pin);
 
 /* A pin of the part that no other statement finds and the cache never counts: it holds its memory in the transaction until its last release, for the caller that reads a part once (a VACUUM pass) */
 extern SiftF2PartPin *sift_f2_pin_open_uncached(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id);

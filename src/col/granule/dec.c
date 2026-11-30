@@ -680,7 +680,7 @@ sift_chunk_f8_sel(const SiftChunk *c, const uint32 *idx, int m, double *out)
 static const SiftPartDict *
 part_dict(const SiftChunk *c, SiftDictKind kind)
 {
-	const SiftPartDict *d = sift_part_dict_find(c->view->dicts, c->idx - 1, kind);
+	const SiftPartDict *d = sift_granule_part_dict(c->view, c->idx - 1, kind);
 
 	if (d == NULL)
 		SIFT_FAIL_CORRUPT("sift: column %d is coded by a dictionary of its part, which the part does not have", c->idx - 1);

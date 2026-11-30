@@ -189,6 +189,8 @@ CREATE FUNCTION sift._test_agg_explain(scenario int, format text, verbose bool D
 CREATE FUNCTION sift._test_vexpr_compiles(prog text) RETURNS bool
 	AS 'MODULE_PATHNAME', 'sift_test_vexpr_compiles' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_state_flags(index regclass) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_f2_state_flags' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_pin_codec(index regclass, kind int4) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_f2_pin_codec' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_pin_scale(index regclass, filter_low int8) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_f2_pin_scale' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_pack_tails(index regclass) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_f2_pack_tails' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_pack_info(index regclass, part_id int8, plo int8, OUT part_gen int8, OUT header_blk int8, OUT packed bool, OUT slot int4, OUT inline bool)
 	RETURNS SETOF record AS 'MODULE_PATHNAME', 'sift_test_f2_pack_info' LANGUAGE C;

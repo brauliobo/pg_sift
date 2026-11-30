@@ -447,7 +447,7 @@ sift_fsst_chunk_open(const SiftChunk *c, SiftFsstChunk *f)
 	*f = (SiftFsstChunk) {0};
 	if (c->ref->enc & SIFT_ENC_PART_DICT)
 	{
-		const SiftPartDict *pd = sift_part_dict_find(c->view->dicts, c->idx - 1, SIFT_DICT_KIND_FSST);
+		const SiftPartDict *pd = sift_granule_part_dict(c->view, c->idx - 1, SIFT_DICT_KIND_FSST);
 
 		if (pd == NULL)
 			return false;
