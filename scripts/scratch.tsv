@@ -2,6 +2,7 @@
 # budget of the shard (CI_BUDGET_MB); a job not listed counts JOB_MB (a regression batch BATCH_MB). A run lists the jobs above their row at its end. Made from the summaries a run retains:
 #   scripts/ci.sh --scratch FILE... > new && mv new scripts/scratch.tsv      (FILE: $TMPDIR/sift-ci-summary/*.tsv of the shards of the tier)
 tap-shell-agg/viability_gate	2760
+compat-f1-fast-gate	600
 installcheck-batch23	2290
 installcheck-batch4	2100
 installcheck-batch12	1510
@@ -53,11 +54,11 @@ tap-col/space	520
 isolation-2	510
 tap-shell-col/merge/flat_memory	510
 installcheck-batch17	490
-plan-gate-tuned	460
+plan-gate	460
 tap-shell-col/disk_growth	460
 tap-shell-col/merge/memory	460
 tap-shell-col/track/revouch	460
-plan-gate-table-tuned	430
+plan-gate-table	430
 tap-bm25/standby	420
 tap-bm25/wal_consistency	420
 tap-shell-bm25/store/replica	400

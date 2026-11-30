@@ -29,6 +29,8 @@ eval "$("$REPO/scripts/pgtest.sh" env)"
 export PGDATABASE=sift_fuzz PGOPTIONS='-c client_min_messages=warning' ASAN_OPTIONS=detect_leaks=$([[ $(uname -s) == Linux ]] && echo 1 || echo 0)
 TMP=${SIFT_TMP:-/tmp/sift-arch}
 OUT=$TMP/fuzz
+HARNESS_KEY=$({ pg_config --version --configure --includedir-server --pkglibdir && printf '%s\n' "${CC:-}"; } |
+	"$REPO/scripts/sha256.sh" | cut -c1-16)
 SCALE=10 SEED=1 BUDGET=0 JOBS=${FZ_JOBS:-4}
 SERVER=' canary query sql '
 SAN='-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all'
@@ -68,7 +70,7 @@ prep() {
 	case $1 in
 		codec|blob) CFLAGS="$SAN" build -C "$REPO/tools/codec" OUT="$OUT/codec" "$OUT/codec/test" "$OUT/codec/fuzz" ;;
 		kernels|colwide|gquant) build -C "$REPO/tools/$1" SANITIZE=1 OUT="$OUT/$1" "$OUT/$1/test" ;;
-		analyze|query) build -C "$REPO/tools/$1" -B SANITIZE=1 harness && mv "$REPO/tools/$1/harness" "$OUT/$1-harness" ;;
+		analyze|query) build -C "$REPO/tools/$1" SANITIZE=1 HARNESS="$OUT/$1-$HARNESS_KEY" ;;
 		colchunk|bm25|shred) build -C "$REPO/test/fuzz" OUT="$OUT/lf" "$OUT/lf/$1" ;;
 		bm25-raw) prep bm25 ;;
 	esac
@@ -89,7 +91,7 @@ gquant() { "$OUT/gquant/test" "${FZ_GQUANT_N:-$SCALE}"; }
 # the header-only structures (core/u64set.h, table/f2/lock/touched.c, table/v1/keyidx.h) against the scans they replace, under ASan and UBSan (test/bench_on)
 bench_on() { "$REPO/test/bench_on/run.sh"; }
 
-analyze() { "$OUT/analyze-harness" fuzz "${FZ_ANALYZE_ITERS:-$((20000 * SCALE))}" "$SEED"; }
+analyze() { "$OUT/analyze-$HARNESS_KEY" fuzz "${FZ_ANALYZE_ITERS:-$((20000 * SCALE))}" "$SEED"; }
 
 # libfuzz TARGET [NAME]: a test/fuzz target for 6 s per scale step (FZ_SECS: that many seconds instead; the seeds and the inputs of the fixed findings run first either way); a kept corpus in $OUT/lf-NAME (default TARGET), crash files in $OUT/lf-NAME/artifacts
 libfuzz() {
@@ -111,7 +113,7 @@ bm25-raw() { FZ_MODE= libfuzz bm25 bm25-raw; }
 
 query() {
 	python3 -I "$REPO/tools/query/gen.py" --mode fuzz -n $((2000 * SCALE)) --seed "$SEED" -o "$OUT/queries.copy" &&
-		"$OUT/query-harness" "$OUT/queries.copy" && q -v file="$OUT/queries.copy" -f "$REPO/tools/query/fuzz.sql"
+		"$OUT/query-$HARNESS_KEY" "$OUT/queries.copy" && q -v file="$OUT/queries.copy" -f "$REPO/tools/query/fuzz.sql"
 }
 
 sql() {

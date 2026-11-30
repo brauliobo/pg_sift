@@ -14,15 +14,26 @@ LIBS = $(PGLIB) -lpgcommon -lpgport $(SIFT_PGLIBS) -lm
 DATA ?= data
 # LeakSanitizer is on: the stub frees its palloc arena at exit (test/common/pgshim.c), so what it reports is a real malloc leak
 
-harness: harness.c $(COMMON)/pgshim.c $(COMMON)/pgshim.h $(SRC)/bm25/analyze/analyze.c $(SRC)/bm25/analyze/config.c $(SRC)/bm25/analyze/stem.c $(SRC)/bm25/analyze/analyze.h \
-		$(SRC)/bm25/analyze/tables.h $(wildcard $(SRC)/bm25/analyze_tables/*.h)
-	$(CC) $(CFLAGS) -o $@ harness.c $(COMMON)/pgshim.c $(SRC)/bm25/analyze/analyze.c $(SRC)/bm25/analyze/config.c $(SRC)/bm25/analyze/stem.c $(LIBS)
+HARNESS ?= harness
+MODULE   = $(SRC)/bm25/analyze
+OBJDIR   = $(HARNESS).$(if $(SANITIZE),asan,plain).obj
+OBJS     = $(addprefix $(OBJDIR)/,harness.o pgshim.o analyze.o config.o stem.o)
+vpath %.c $(MODULE) $(COMMON)
 
-check: harness
-	./harness stem $(DATA)/en_voc.txt $(DATA)/en_output.txt
-	./harness invariant $(DATA)/en_voc.txt
-	./harness fuzz 200000 1
-	python3 -I reference.py $(DATA)/ucd ./harness 3000
+$(HARNESS): $(OBJS)
+	$(CC) $(CFLAGS) -o $@ $(OBJS) $(LIBS)
+
+$(OBJDIR)/%.o: %.c Makefile $(COMMON)/rules.mk
+	@mkdir -p $(@D)
+	$(CCACHE) $(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+
+-include $(OBJS:.o=.d)
+
+check: $(HARNESS)
+	$(abspath $(HARNESS)) stem $(DATA)/en_voc.txt $(DATA)/en_output.txt
+	$(abspath $(HARNESS)) invariant $(DATA)/en_voc.txt
+	$(abspath $(HARNESS)) fuzz 200000 1
+	python3 -I reference.py $(DATA)/ucd $(abspath $(HARNESS)) 3000
 
 UCD = https://www.unicode.org/Public/16.0.0/ucd
 SNOWBALL = https://raw.githubusercontent.com/snowballstem/snowball-data/master/english
@@ -35,6 +46,6 @@ fetch:
 	curl -sSf -o $(DATA)/en_output.txt $(SNOWBALL)/output.txt
 
 clean:
-	rm -f harness
+	rm -rf $(HARNESS) $(HARNESS).plain.obj $(HARNESS).asan.obj
 
 .PHONY: check fetch clean

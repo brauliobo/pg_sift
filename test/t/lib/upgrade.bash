@@ -26,22 +26,36 @@ overlay() {
 # build_old PG_CONFIG ROOT: pg_sift for another major, built in a copy of this tree (the tree under test keeps its objects); OLD_MAJOR names that major.
 # The copy of this tree is the testing library like the staged one (the SQL of the test sets sift.test_* settings on both sides); a release is the release library.
 # Returns 77 after the SKIP line when the compile of a tagged release (OLD_REF) fails: a release cannot follow a newer major; any other failure is 1
-build_old() {
-	local src=$TAPDIR/old-src testing=1 cache= tmp
+build_old() (
+	local src=$TAPDIR/old-src testing=1 cache= tmp rev abi flag
+	local -a flags
 	[[ -z $OLD_REF ]] || testing=
-	# a release is the same files for the same commit and major: with SIFT_OLD_BUILD_CACHE (a directory) its install is kept there and copied, not compiled again
-	[[ -z $OLD_REF || -z ${SIFT_OLD_BUILD_CACHE:-} ]] || cache=$SIFT_OLD_BUILD_CACHE/$(git -C "$REPO" rev-parse "$OLD_REF^{commit}")-$("$1" --version | tr -c 'A-Za-z0-9.\n' _)
-	[[ -z $cache || ! -d $cache ]] || { mkdir -p "$2" && cp -a "$cache/." "$2/"; return; }
+	if [[ -n $OLD_REF ]] || [[ -z $(git -C "$REPO" status --porcelain -- src sql Makefile '*.control' 'scripts/*.mk' scripts/{sql-parts,build-id,code-id}.sh) ]]; then
+		rev=$(git -C "$REPO" rev-parse "${OLD_REF:-HEAD}^{commit}") || return 1
+		flags=(SANITIZE SIFT_LTO SIFT_HARDEN SIFT_UBSAN_SET SIFT_POINTER_OVERFLOW VULKAN SIFT_VULKAN SIFT_SB_SHIFT SIFT_NO_LZ4 SIFT_NO_ZSTD CC CFLAGS CPPFLAGS LDFLAGS PG_LDFLAGS)
+		abi=$({ "$1" --version --configure --pkglibdir --sharedir || return 1
+			for flag in "${flags[@]}"; do printf '%s=%s\n' "$flag" "${!flag-}"; done; } |
+			"$REPO/scripts/sha256.sh" | cut -c1-16) || return 1
+		cache=${SIFT_OLD_BUILD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/sift/upgrade}/$rev-pg$OLD_MAJOR-$abi-$([[ -n $testing ]] && echo testing || echo release)
+		mkdir -p "${cache%/*}" || return 1
+		exec 9>"$cache.lock"
+		perl -e 'flock(STDIN, 2) or die "lock: $!"' <&9 || return 1
+		[[ ! -d $cache ]] || { mkdir -p "$2" && cp -a "$cache/." "$2/"; return; }
+	fi
 	mkdir -p "$src"
-	if [[ -n $OLD_REF ]]; then git -C "$REPO" archive "$OLD_REF" | tar -x -C "$src"
+	if [[ -n $OLD_REF || -n $cache ]]; then git -C "$REPO" archive "${OLD_REF:-HEAD}" | tar -x -C "$src"
 	else tar -C "$REPO" --exclude=.git --exclude='*.o' --exclude='*.d' --exclude='*.so' --exclude='*.dylib' --exclude='*.bc' --exclude=.build-flavor --exclude=bench/out -cf - . | tar -x -C "$src"; fi
-	nice env -u SIFT_BUILD_DIR -u SIFT_BUILD_ROOT make -C "$src" -j4 USE_PGXS=1 PG_CONFIG="$1" SIFT_TESTING=$testing >"$TAPDIR/old-build.log" 2>&1 || {
+	nice env -u SIFT_BUILD_DIR -u SIFT_BUILD_ROOT make -C "$src" -j4 USE_PGXS=1 PG_CONFIG="$1" SIFT_TESTING=$testing SIFT_FAST_DEBUG=1 >"$TAPDIR/old-build.log" 2>&1 || {
 		[[ -n $OLD_REF ]] || return 1
 		echo "1..0 # SKIP the release $OLD_REF cannot be built for PostgreSQL $OLD_MAJOR"; return 77
 	}
-	env -u SIFT_BUILD_DIR -u SIFT_BUILD_ROOT make -C "$src" USE_PGXS=1 PG_CONFIG="$1" SIFT_TESTING=$testing DESTDIR="$2" install >>"$TAPDIR/old-build.log" 2>&1 || return 1
-	[[ -z $cache ]] || { mkdir -p "${cache%/*}" && tmp=$(mktemp -d "${cache%/*}/.tmp.XXXXXX") && cp -a "$2/." "$tmp/" && publish "$tmp" "$cache"; }
-}
+	nice env -u SIFT_BUILD_DIR -u SIFT_BUILD_ROOT make -C "$src" USE_PGXS=1 PG_CONFIG="$1" SIFT_TESTING=$testing SIFT_FAST_DEBUG=1 DESTDIR="$2" install >>"$TAPDIR/old-build.log" 2>&1 || return 1
+	if [[ -n $cache ]]; then
+		tmp=$(mktemp -d "${cache%/*}/.tmp.XXXXXX") || return 1
+		trap 'rm -rf "$tmp"' EXIT
+		cp -a "$2/." "$tmp/" && mv "$tmp" "$cache"
+	fi
+)
 
 # checksum_template BINDIR: the data directory initdb of BINDIR makes, with data checksums: made once for the binaries of BINDIR under $SIFT_TMP/initdb-k, copied from then on
 checksum_template() {

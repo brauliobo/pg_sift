@@ -6,12 +6,22 @@ PG_LIB := $(PGLIB) -L$(shell $(PG_CONFIG) --pkglibdir)
 CFLAGS = -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all \
 	-ffp-contract=off -fwrapv -fno-strict-aliasing -Wall $(SIFT_INC) $(SIFT_TEST_INC) -I$(PGINC) $(SIFT_PGCPP) -D_GNU_SOURCE
 
-QUERY_C = $(SRC)/bm25/query/query.c $(SRC)/bm25/query/analyze.c $(SRC)/bm25/query/match.c
+HARNESS ?= harness
+MODULE   = $(SRC)/bm25/query
+OBJDIR   = $(HARNESS).obj
+OBJS     = $(addprefix $(OBJDIR)/,harness.o pgshim.o query.o analyze.o match.o)
+vpath %.c $(MODULE) $(COMMON)
 
-harness: harness.c $(COMMON)/pgshim.c $(COMMON)/pgshim.h $(QUERY_C) $(SRC)/bm25/query/query.h $(SRC)/bm25/query/int.h
-	$(CC) $(CFLAGS) -o $@ harness.c $(COMMON)/pgshim.c $(QUERY_C) $(PG_LIB) -lpgcommon -lpgport $(SIFT_PGLIBS) -lm
+$(HARNESS): $(OBJS)
+	$(CC) $(CFLAGS) -o $@ $(OBJS) $(PG_LIB) -lpgcommon -lpgport $(SIFT_PGLIBS) -lm
+
+$(OBJDIR)/%.o: %.c Makefile $(COMMON)/rules.mk
+	@mkdir -p $(@D)
+	$(CCACHE) $(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+
+-include $(OBJS:.o=.d)
 
 clean:
-	rm -f harness
+	rm -rf $(HARNESS) $(OBJDIR)
 
 .PHONY: clean
