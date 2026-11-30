@@ -471,5 +471,3 @@ lateral_jsonb_unnest_exists	-	single:f:cost
 rls_heap_fetch	-	single:f:other
 rls_indexed_agg	-	single:f:other
 rls_join_dim	-	single:f:other
-scope_union_in@19	Sift Aggregate	single:t,two_level:f:two_arms
-scope_union_missing@19	Sift Aggregate	scope:f:scope,single:t,two_level:f:two_arms
