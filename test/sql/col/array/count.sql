@@ -11,8 +11,11 @@ SET client_min_messages = warning;
 SET sift.async_maintenance = off;
 SET max_parallel_maintenance_workers = 0;
 
+SELECT NOT current_setting('sift.test_create_format1')::bool AS also_f2 \gset
+\if :also_f2
 SET sift.test_create_format1 = off;
 \ir test/common/sql/col/array_count.sql
+\endif
 SET sift.test_create_format1 = on;
 \ir test/common/sql/col/array_count.sql
 DROP EXTENSION pg_sift;

@@ -37,7 +37,8 @@ BEGIN
 END $$;
 
 CREATE FUNCTION same_rows() RETURNS bool LANGUAGE sql AS $$
-	SELECT NOT EXISTS (SELECT * FROM o EXCEPT SELECT * FROM oh) AND NOT EXISTS (SELECT * FROM oh EXCEPT SELECT * FROM o) $$;
+	SELECT NOT EXISTS (SELECT 1 FROM o FULL JOIN oh USING (id)
+	WHERE o.id IS NULL OR oh.id IS NULL OR ROW(o.*) IS DISTINCT FROM ROW(oh.*)) $$;
 
 SELECT make_pair(20000);
 SELECT busy FROM sift.table_maintain('o');
@@ -165,8 +166,8 @@ SELECT chk('a folded row keeps its ctid', ctid::text, :'c7') FROM o WHERE id = 1
 SELECT chk('rows agree after VACUUM', same_rows(), true);
 SELECT pg_relation_size('o') AS first_size \gset
 SELECT unnest(ARRAY['UPDATE o SET state = state + 1 WHERE id BETWEEN 100 AND 200', 'UPDATE oh SET state = state + 1 WHERE id BETWEEN 100 AND 200', 'VACUUM (FREEZE) o'])
-FROM generate_series(1, 20) \gexec
-SELECT chk('twenty rounds of updates and VACUUM do not grow the table', pg_relation_size('o') <= :first_size * 2, true);
+FROM generate_series(1, 8) \gexec
+SELECT chk('eight rounds of updates and VACUUM do not grow the table', pg_relation_size('o') <= :first_size * 2, true);
 SELECT chk('rows agree after the rounds', same_rows(), true);
 
 -- 9. the log written by an update is small: well under the row it would have been

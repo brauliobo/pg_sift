@@ -17,10 +17,31 @@ VACUUM (FREEZE, ANALYZE) ad;
 SELECT sift.col_verify('ad_col', true);
 SELECT leaf, path, type FROM sift.col_leaves('ad_col') ORDER BY leaf;
 
-CREATE FUNCTION chk(q text) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.agg_check_outcome(q) $$;
+CREATE FUNCTION chk(state text, t text, query text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+	q text := format(query, t);
+	pushed bool;
+	actual text[];
+	expected text[];
+BEGIN
+	SET sift.enable_agg = on;
+	pushed := sift_helpers.plan_pushed(sift_helpers.plan_text(q));
+	q := format('SELECT array_agg(r::text ORDER BY r::text COLLATE "C") FROM (%s) r', q);
+	EXECUTE q INTO actual;
+	SELECT p.rows INTO expected FROM ae_plain p WHERE (p.state, p.query) = (chk.state, chk.query);
+	IF NOT FOUND THEN
+		SET sift.enable_agg = off;
+		SET enable_sort = off;
+		EXECUTE q INTO expected;
+		RESET enable_sort;
+		INSERT INTO ae_plain VALUES (state, query, expected);
+	END IF;
+	RESET sift.enable_agg;
+	RETURN (CASE WHEN pushed THEN 'scan ' ELSE 'plain ' END) || (CASE WHEN actual IS NOT DISTINCT FROM expected THEN 'same' ELSE 'DIFF' END);
+END $$;
 
-CREATE FUNCTION shapes(tag text, t text) RETURNS TABLE(shape text, result text) LANGUAGE sql AS $$
-	SELECT tag || ' ' || s.name, chk(format(s.q, t)) FROM (VALUES
+CREATE FUNCTION shapes(tag text, t text, state text DEFAULT NULL) RETURNS TABLE(shape text, result text) LANGUAGE sql AS $$
+	SELECT tag || ' ' || s.name, chk(coalesce(state, tag), t, s.q) FROM (VALUES
 		('rare', $q$SELECT count(*) AS c, sum(id) AS s FROM %1$I WHERE tags @> ARRAY['t7']$q$),
 		('common', $q$SELECT count(*) AS c, sum(id) AS s FROM %1$I WHERE tags @> ARRAY['u1']$q$),
 		('two', $q$SELECT count(*) AS c, sum(id) AS s FROM %1$I WHERE tags @> ARRAY['t7', 'u1']$q$),
@@ -109,9 +130,9 @@ SELECT * FROM shapes('delete', 'ae');
 SELECT sift.col_verify('ae_col', true), sift.col_verify('ad_col', true);
 VACUUM ae;
 VACUUM ad;
-SELECT * FROM shapes('vacuum', 'ae') UNION ALL SELECT * FROM shapes('vacuum', 'ad');
+SELECT * FROM shapes('vacuum', 'ae', 'delete') UNION ALL SELECT * FROM shapes('vacuum', 'ad', 'delete');
 SELECT sift.col_merge('ae_col', true) > 0 AS merged, sift.col_merge('ad_col', true) > 0 AS merged;
-SELECT * FROM shapes('merge', 'ae');
+SELECT * FROM shapes('merge', 'ae', 'delete');
 INSERT INTO ae SELECT * FROM gen(20001, 24000);
 INSERT INTO ad SELECT * FROM gen(20001, 24000);
 SELECT sift.col_merge('ae_col', true) > 0 AS merged, sift.col_merge('ad_col', true) > 0 AS merged;
@@ -119,7 +140,7 @@ SELECT * FROM shapes('merge2', 'ae');
 SELECT sift.col_verify('ae_col', true);
 REINDEX INDEX ae_col;
 REINDEX INDEX ad_col;
-SELECT * FROM shapes('reindex', 'ae') UNION ALL SELECT * FROM shapes('reindex', 'ad');
+SELECT * FROM shapes('reindex', 'ae', 'merge2') UNION ALL SELECT * FROM shapes('reindex', 'ad', 'merge2');
 
 -- the granules the scan reads for a value no row owns and for values in a few thousand rows
 CREATE FUNCTION reads(q text) RETURNS SETOF text LANGUAGE sql AS $$
@@ -132,4 +153,4 @@ VACUUM (FREEZE, ANALYZE) ar;
 SELECT * FROM reads($q$SELECT count(*) FROM ar WHERE ids @> ARRAY[1001, 2003]$q$);
 SELECT * FROM reads($q$SELECT count(*) FROM ar WHERE ids @> ARRAY[1001]$q$);
 DROP TABLE ae, ad, ar;
-DROP FUNCTION gen(int, int), chk(text), shapes(text, text), reads(text);
+DROP FUNCTION gen(int, int), chk(text, text, text), shapes(text, text, text), reads(text);

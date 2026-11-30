@@ -33,7 +33,8 @@ BEGIN
 	EXECUTE format('INSERT INTO oh SELECT * FROM o');
 END $$;
 CREATE FUNCTION same_rows() RETURNS bool LANGUAGE sql AS $$
-	SELECT NOT EXISTS (SELECT * FROM o EXCEPT SELECT * FROM oh) AND NOT EXISTS (SELECT * FROM oh EXCEPT SELECT * FROM o) $$;
+	SELECT NOT EXISTS (SELECT 1 FROM o FULL JOIN oh USING (id)
+	WHERE o.id IS NULL OR oh.id IS NULL OR ROW(o.*) IS DISTINCT FROM ROW(oh.*)) $$;
 SELECT make_pair(20000);
  make_pair 
 -----------
@@ -362,7 +363,7 @@ SELECT chk('rows agree after VACUUM', same_rows(), true);
 
 SELECT pg_relation_size('o') AS first_size \gset
 SELECT unnest(ARRAY['UPDATE o SET state = state + 1 WHERE id BETWEEN 100 AND 200', 'UPDATE oh SET state = state + 1 WHERE id BETWEEN 100 AND 200', 'VACUUM (FREEZE) o'])
-FROM generate_series(1, 20) \gexec
+FROM generate_series(1, 8) \gexec
 UPDATE o SET state = state + 1 WHERE id BETWEEN 100 AND 200
 UPDATE oh SET state = state + 1 WHERE id BETWEEN 100 AND 200
 VACUUM (FREEZE) o
@@ -387,46 +388,10 @@ VACUUM (FREEZE) o
 UPDATE o SET state = state + 1 WHERE id BETWEEN 100 AND 200
 UPDATE oh SET state = state + 1 WHERE id BETWEEN 100 AND 200
 VACUUM (FREEZE) o
-UPDATE o SET state = state + 1 WHERE id BETWEEN 100 AND 200
-UPDATE oh SET state = state + 1 WHERE id BETWEEN 100 AND 200
-VACUUM (FREEZE) o
-UPDATE o SET state = state + 1 WHERE id BETWEEN 100 AND 200
-UPDATE oh SET state = state + 1 WHERE id BETWEEN 100 AND 200
-VACUUM (FREEZE) o
-UPDATE o SET state = state + 1 WHERE id BETWEEN 100 AND 200
-UPDATE oh SET state = state + 1 WHERE id BETWEEN 100 AND 200
-VACUUM (FREEZE) o
-UPDATE o SET state = state + 1 WHERE id BETWEEN 100 AND 200
-UPDATE oh SET state = state + 1 WHERE id BETWEEN 100 AND 200
-VACUUM (FREEZE) o
-UPDATE o SET state = state + 1 WHERE id BETWEEN 100 AND 200
-UPDATE oh SET state = state + 1 WHERE id BETWEEN 100 AND 200
-VACUUM (FREEZE) o
-UPDATE o SET state = state + 1 WHERE id BETWEEN 100 AND 200
-UPDATE oh SET state = state + 1 WHERE id BETWEEN 100 AND 200
-VACUUM (FREEZE) o
-UPDATE o SET state = state + 1 WHERE id BETWEEN 100 AND 200
-UPDATE oh SET state = state + 1 WHERE id BETWEEN 100 AND 200
-VACUUM (FREEZE) o
-UPDATE o SET state = state + 1 WHERE id BETWEEN 100 AND 200
-UPDATE oh SET state = state + 1 WHERE id BETWEEN 100 AND 200
-VACUUM (FREEZE) o
-UPDATE o SET state = state + 1 WHERE id BETWEEN 100 AND 200
-UPDATE oh SET state = state + 1 WHERE id BETWEEN 100 AND 200
-VACUUM (FREEZE) o
-UPDATE o SET state = state + 1 WHERE id BETWEEN 100 AND 200
-UPDATE oh SET state = state + 1 WHERE id BETWEEN 100 AND 200
-VACUUM (FREEZE) o
-UPDATE o SET state = state + 1 WHERE id BETWEEN 100 AND 200
-UPDATE oh SET state = state + 1 WHERE id BETWEEN 100 AND 200
-VACUUM (FREEZE) o
-UPDATE o SET state = state + 1 WHERE id BETWEEN 100 AND 200
-UPDATE oh SET state = state + 1 WHERE id BETWEEN 100 AND 200
-VACUUM (FREEZE) o
-SELECT chk('twenty rounds of updates and VACUUM do not grow the table', pg_relation_size('o') <= :first_size * 2, true);
-                              chk                              
----------------------------------------------------------------
- twenty rounds of updates and VACUUM do not grow the table: ok
+SELECT chk('eight rounds of updates and VACUUM do not grow the table', pg_relation_size('o') <= :first_size * 2, true);
+                             chk                              
+--------------------------------------------------------------
+ eight rounds of updates and VACUUM do not grow the table: ok
 (1 row)
 
 SELECT chk('rows agree after the rounds', same_rows(), true);

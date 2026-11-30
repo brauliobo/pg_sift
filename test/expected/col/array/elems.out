@@ -1,6 +1,6 @@
 -- the elements of an array column (docs/COL-SHRED.md): an index with a path name[] text keeps the elements of a text[] column as the list of a jsonb array, with a
 -- point directory that lists the rows that own a value. Every query runs with and without the pushdown and the rows must be the same; the shapes with 'scan'
--- ran the pushdown. The same after every kind of write, and col_verify checks the index against the chunks each time. About 17 s: 54 shapes after each of 9 states
+-- ran the pushdown. The same after every kind of write, and col_verify checks the index against the chunks each time. The plain answers are reused for each data state
 -- on ae, the index that keeps no image of the arrays, and on ad, the one that does in the states built, orders, vacuum and reindex (ad gets the same writes in between),
 -- first on Format 2.0 indexes, then on Format 1 ones: only Format 1 keeps the lengths of the arrays as lanes (tags#1, tags#2).
 CREATE EXTENSION pg_sift;
@@ -10,6 +10,7 @@ SET seq_page_cost = 1000;
 SET random_page_cost = 1000;
 SET client_min_messages = warning;
 SET work_mem = '16MB';
+CREATE TEMP TABLE ae_plain (state text, query text, rows text[], PRIMARY KEY (state, query));
 SET sift.test_create_format1 = off;
 \ir test/common/sql/col/array_elems.sql
 -- the shapes of col/array/elems after every kind of write, on the indexes of the format the session creates (sift.test_create_format1)
@@ -51,9 +52,30 @@ SELECT leaf, path, type FROM sift.col_leaves('ad_col') ORDER BY leaf;
     6 | ids[]  | integer
 (7 rows)
 
-CREATE FUNCTION chk(q text) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.agg_check_outcome(q) $$;
-CREATE FUNCTION shapes(tag text, t text) RETURNS TABLE(shape text, result text) LANGUAGE sql AS $$
-	SELECT tag || ' ' || s.name, chk(format(s.q, t)) FROM (VALUES
+CREATE FUNCTION chk(state text, t text, query text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+	q text := format(query, t);
+	pushed bool;
+	actual text[];
+	expected text[];
+BEGIN
+	SET sift.enable_agg = on;
+	pushed := sift_helpers.plan_pushed(sift_helpers.plan_text(q));
+	q := format('SELECT array_agg(r::text ORDER BY r::text COLLATE "C") FROM (%s) r', q);
+	EXECUTE q INTO actual;
+	SELECT p.rows INTO expected FROM ae_plain p WHERE (p.state, p.query) = (chk.state, chk.query);
+	IF NOT FOUND THEN
+		SET sift.enable_agg = off;
+		SET enable_sort = off;
+		EXECUTE q INTO expected;
+		RESET enable_sort;
+		INSERT INTO ae_plain VALUES (state, query, expected);
+	END IF;
+	RESET sift.enable_agg;
+	RETURN (CASE WHEN pushed THEN 'scan ' ELSE 'plain ' END) || (CASE WHEN actual IS NOT DISTINCT FROM expected THEN 'same' ELSE 'DIFF' END);
+END $$;
+CREATE FUNCTION shapes(tag text, t text, state text DEFAULT NULL) RETURNS TABLE(shape text, result text) LANGUAGE sql AS $$
+	SELECT tag || ' ' || s.name, chk(coalesce(state, tag), t, s.q) FROM (VALUES
 		('rare', $q$SELECT count(*) AS c, sum(id) AS s FROM %1$I WHERE tags @> ARRAY['t7']$q$),
 		('common', $q$SELECT count(*) AS c, sum(id) AS s FROM %1$I WHERE tags @> ARRAY['u1']$q$),
 		('two', $q$SELECT count(*) AS c, sum(id) AS s FROM %1$I WHERE tags @> ARRAY['t7', 'u1']$q$),
@@ -605,7 +627,7 @@ SELECT sift.col_verify('ae_col', true), sift.col_verify('ad_col', true);
 
 VACUUM ae;
 VACUUM ad;
-SELECT * FROM shapes('vacuum', 'ae') UNION ALL SELECT * FROM shapes('vacuum', 'ad');
+SELECT * FROM shapes('vacuum', 'ae', 'delete') UNION ALL SELECT * FROM shapes('vacuum', 'ad', 'delete');
            shape           |   result   
 ---------------------------+------------
  vacuum rare               | scan same
@@ -722,7 +744,7 @@ SELECT sift.col_merge('ae_col', true) > 0 AS merged, sift.col_merge('ad_col', tr
  t      | t
 (1 row)
 
-SELECT * FROM shapes('merge', 'ae');
+SELECT * FROM shapes('merge', 'ae', 'delete');
           shape           |   result   
 --------------------------+------------
  merge rare               | scan same
@@ -854,7 +876,7 @@ SELECT sift.col_verify('ae_col', true);
 
 REINDEX INDEX ae_col;
 REINDEX INDEX ad_col;
-SELECT * FROM shapes('reindex', 'ae') UNION ALL SELECT * FROM shapes('reindex', 'ad');
+SELECT * FROM shapes('reindex', 'ae', 'merge2') UNION ALL SELECT * FROM shapes('reindex', 'ad', 'merge2');
            shape            |   result   
 ----------------------------+------------
  reindex rare               | scan same
@@ -991,7 +1013,7 @@ SELECT * FROM reads($q$SELECT count(*) FROM ar WHERE ids @> ARRAY[1001]$q$);
 (1 row)
 
 DROP TABLE ae, ad, ar;
-DROP FUNCTION gen(int, int), chk(text), shapes(text, text), reads(text);
+DROP FUNCTION gen(int, int), chk(text, text, text), shapes(text, text, text), reads(text);
 SET sift.test_create_format1 = on;
 \ir test/common/sql/col/array_elems.sql
 -- the shapes of col/array/elems after every kind of write, on the indexes of the format the session creates (sift.test_create_format1)
@@ -1037,9 +1059,30 @@ SELECT leaf, path, type FROM sift.col_leaves('ad_col') ORDER BY leaf;
    10 | ids[]  | integer
 (11 rows)
 
-CREATE FUNCTION chk(q text) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.agg_check_outcome(q) $$;
-CREATE FUNCTION shapes(tag text, t text) RETURNS TABLE(shape text, result text) LANGUAGE sql AS $$
-	SELECT tag || ' ' || s.name, chk(format(s.q, t)) FROM (VALUES
+CREATE FUNCTION chk(state text, t text, query text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+	q text := format(query, t);
+	pushed bool;
+	actual text[];
+	expected text[];
+BEGIN
+	SET sift.enable_agg = on;
+	pushed := sift_helpers.plan_pushed(sift_helpers.plan_text(q));
+	q := format('SELECT array_agg(r::text ORDER BY r::text COLLATE "C") FROM (%s) r', q);
+	EXECUTE q INTO actual;
+	SELECT p.rows INTO expected FROM ae_plain p WHERE (p.state, p.query) = (chk.state, chk.query);
+	IF NOT FOUND THEN
+		SET sift.enable_agg = off;
+		SET enable_sort = off;
+		EXECUTE q INTO expected;
+		RESET enable_sort;
+		INSERT INTO ae_plain VALUES (state, query, expected);
+	END IF;
+	RESET sift.enable_agg;
+	RETURN (CASE WHEN pushed THEN 'scan ' ELSE 'plain ' END) || (CASE WHEN actual IS NOT DISTINCT FROM expected THEN 'same' ELSE 'DIFF' END);
+END $$;
+CREATE FUNCTION shapes(tag text, t text, state text DEFAULT NULL) RETURNS TABLE(shape text, result text) LANGUAGE sql AS $$
+	SELECT tag || ' ' || s.name, chk(coalesce(state, tag), t, s.q) FROM (VALUES
 		('rare', $q$SELECT count(*) AS c, sum(id) AS s FROM %1$I WHERE tags @> ARRAY['t7']$q$),
 		('common', $q$SELECT count(*) AS c, sum(id) AS s FROM %1$I WHERE tags @> ARRAY['u1']$q$),
 		('two', $q$SELECT count(*) AS c, sum(id) AS s FROM %1$I WHERE tags @> ARRAY['t7', 'u1']$q$),
@@ -1595,7 +1638,7 @@ SELECT sift.col_verify('ae_col', true), sift.col_verify('ad_col', true);
 
 VACUUM ae;
 VACUUM ad;
-SELECT * FROM shapes('vacuum', 'ae') UNION ALL SELECT * FROM shapes('vacuum', 'ad');
+SELECT * FROM shapes('vacuum', 'ae', 'delete') UNION ALL SELECT * FROM shapes('vacuum', 'ad', 'delete');
            shape           |   result   
 ---------------------------+------------
  vacuum rare               | scan same
@@ -1712,7 +1755,7 @@ SELECT sift.col_merge('ae_col', true) > 0 AS merged, sift.col_merge('ad_col', tr
  t      | t
 (1 row)
 
-SELECT * FROM shapes('merge', 'ae');
+SELECT * FROM shapes('merge', 'ae', 'delete');
           shape           |   result   
 --------------------------+------------
  merge rare               | scan same
@@ -1844,7 +1887,7 @@ SELECT sift.col_verify('ae_col', true);
 
 REINDEX INDEX ae_col;
 REINDEX INDEX ad_col;
-SELECT * FROM shapes('reindex', 'ae') UNION ALL SELECT * FROM shapes('reindex', 'ad');
+SELECT * FROM shapes('reindex', 'ae', 'merge2') UNION ALL SELECT * FROM shapes('reindex', 'ad', 'merge2');
            shape            |   result   
 ----------------------------+------------
  reindex rare               | scan same
@@ -1981,6 +2024,7 @@ SELECT * FROM reads($q$SELECT count(*) FROM ar WHERE ids @> ARRAY[1001]$q$);
 (1 row)
 
 DROP TABLE ae, ad, ar;
-DROP FUNCTION gen(int, int), chk(text), shapes(text, text), reads(text);
+DROP FUNCTION gen(int, int), chk(text, text, text), shapes(text, text, text), reads(text);
+DROP TABLE ae_plain;
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift;

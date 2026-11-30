@@ -58,27 +58,26 @@ END $$;
 -- units checked and mismatches of the histogram of a list leaf (dim: leaf name, dimx: the SQL expression of its key as text over e) and one measure
 -- (NULL: the counts only; measx its SQL expression, fl: float measure); src is the FROM item that makes e, one row per element. The histogram of the heap is
 -- computed once for each state of the table (its rows and their addresses) and kept in pe_heap
-CREATE TABLE pe_heap (state text, sig text, sb int, key text, n bigint, nn bigint, s numeric, sf float8);
+CREATE TABLE pe_heap (sig text, sb int, key text, n bigint, nn bigint, s numeric, sf float8);
 CREATE FUNCTION pe_hist(idx regclass, tbl regclass, src text, dim text, dimx text, meas text, measx text, fl bool, OUT checked bool, OUT bad bigint, OUT stored bool)
 LANGUAGE plpgsql AS $f$
-DECLARE r record; st text; sg text := md5(concat_ws('|', tbl, src, dimx, measx));
+DECLARE r record; sg text := concat_ws('|', tbl, src, dimx, measx);
 BEGIN
-	EXECUTE format($q$SELECT concat_ws(':', count(*), sum(id), sum(hashtext(ctid::text))) FROM %s$q$, tbl) INTO st;
-	IF NOT EXISTS (SELECT FROM pe_heap WHERE state = st AND sig = sg) THEN
+	IF NOT EXISTS (SELECT FROM pe_heap WHERE sig = sg) THEN
 		EXECUTE format($q$
-			INSERT INTO pe_heap SELECT %L, %L, pa_sb(d.ctid), (%s), count(*), count(%s), sum(%s)::numeric, sum((%s)::float8) FROM %s d CROSS JOIN LATERAL %s GROUP BY 3, 4
-		$q$, st, sg, dimx, coalesce(measx, '1'), coalesce(measx, '1'), coalesce(measx, '1'), tbl, src);
+			INSERT INTO pe_heap SELECT %L, pa_sb(d.ctid), (%s), count(*), count(%s), sum(%s)::numeric, sum((%s)::float8) FROM %s d CROSS JOIN LATERAL %s GROUP BY 2, 3
+		$q$, sg, dimx, coalesce(measx, '1'), coalesce(measx, '1'), coalesce(measx, '1'), tbl, src);
 	END IF;
 	EXECUTE format($q$
 		WITH s AS (SELECT * FROM sift.col_unit_hist(%1$L, %2$L, %3$L)),
 		     one AS (SELECT sb FROM sift.col_unit_agg(%1$L, 'id') WHERE sb IN (SELECT sb FROM s) GROUP BY sb HAVING count(*) = 1 AND bool_and(exact)),
-		     h AS (SELECT sb, key, n, nn, s, sf FROM pe_heap WHERE state = %4$L AND sig = %5$L)
+		     h AS (SELECT sb, key, n, nn, s, sf FROM pe_heap WHERE sig = %4$L)
 		SELECT (SELECT count(*) FROM one) > 0 AS c, count(*) FILTER (WHERE s.n IS DISTINCT FROM h.n OR (s.nn IS NOT NULL AND
-		       (s.nn IS DISTINCT FROM h.nn OR (s.nn > 0 AND %6$s)))) AS b,
+		       (s.nn IS DISTINCT FROM h.nn OR (s.nn > 0 AND %5$s)))) AS b,
 		       (SELECT count(*) FROM s) > 0 AS st
 		FROM (SELECT * FROM s WHERE sb IN (SELECT sb FROM one)) s
 		FULL JOIN (SELECT * FROM h WHERE sb IN (SELECT sb FROM one)) h ON s.sb = h.sb AND s.key IS NOT DISTINCT FROM h.key
-	$q$, idx, dim, meas, st, sg,
+	$q$, idx, dim, meas, sg,
 		CASE WHEN fl THEN 's.sum_float IS DISTINCT FROM h.sf' ELSE 's.sum IS DISTINCT FROM h.s' END) INTO r;
 	checked := r.c;
 	bad := r.b;
@@ -216,6 +215,7 @@ SELECT count(*) > 0 AS tags, (SELECT count(*) > 0 FROM sift.col_unit_hist('pe_co
 SELECT count(*) FROM sift.col_unit_hist('pe_col', 'items[]');
 ERROR:  index "pe_col" has no leaf "items[]"
 -- DML: inserts (write buffer), updates and deletes make the touched units inexact, never wrong
+TRUNCATE pe_heap;
 INSERT INTO pe SELECT g, g % 7, mk_items(g), mk_tags(g), mk_map(g), repeat('x', 400) FROM generate_series(20501, 22500) g;
 UPDATE pe SET items = mk_items(id + 3) WHERE id % 97 = 0 AND id < 10000;
 DELETE FROM pe WHERE id % 89 = 0 AND id < 10000;
@@ -340,6 +340,7 @@ RESET maintenance_work_mem;
 -- minor 3 beside minor 4: a segment written under minor 3 has no element cubes and the plain cube of 3.0, the merge of both
 -- writes the setting's minor
 SET sift.test_col_format_minor = 3;
+TRUNCATE pe_heap;
 INSERT INTO pe SELECT g, g % 7, mk_items(g), mk_tags(g), mk_map(g), repeat('x', 400) FROM generate_series(22501, 26500) g;
 SELECT sift.col_promote('pe_col') >= 0 AS promoted;
  promoted 

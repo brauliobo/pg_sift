@@ -35,6 +35,7 @@ VACUUM (FREEZE, ANALYZE) gs;
 VACUUM (FREEZE, ANALYZE) gr;
 VACUUM (FREEZE, ANALYZE) gh;
 -- the query with the memory given: is there a Sort above the scan, did the scan give batches or spill, are the rows the normal plan's, in the same order
+CREATE TEMP TABLE stream_plain (stmt text PRIMARY KEY, digest text);
 CREATE FUNCTION stream_case(tbl text, cols text, keys text, ord text, mem text, filt text DEFAULT '', extra text DEFAULT '') RETURNS TABLE (shape text, mem_set text, sorted boolean, streamed boolean, spilled boolean, same boolean)
 LANGUAGE plpgsql AS $$
 DECLARE q text; l text; srt boolean := false; st boolean := false; sp boolean := false; a text; b text;
@@ -48,9 +49,13 @@ BEGIN
 	END LOOP;
 	EXECUTE format('SELECT md5(string_agg(r::text, ''|'')) FROM (%s) r', q) INTO a;
 	RESET work_mem; RESET hash_mem_multiplier; RESET enable_hashagg; RESET enable_sort;
-	SET sift.enable_agg = off;
-	EXECUTE format('SELECT md5(string_agg(r::text, ''|'')) FROM (%s) r', q) INTO b;
-	RESET sift.enable_agg;
+	SELECT digest INTO b FROM stream_plain WHERE stmt = q;
+	IF NOT FOUND THEN
+		SET sift.enable_agg = off;
+		EXECUTE format('SELECT md5(string_agg(r::text, ''|'')) FROM (%s) r', q) INTO b;
+		RESET sift.enable_agg;
+		INSERT INTO stream_plain VALUES (q, b);
+	END IF;
 	RETURN QUERY SELECT ord, mem, srt, st, sp, a = b;
 END $$;
 CREATE FUNCTION stream_cases(tbl text) RETURNS TABLE (shape text, mem_set text, sorted boolean, streamed boolean, spilled boolean, same boolean) LANGUAGE sql AS $$
@@ -94,6 +99,7 @@ SELECT * FROM stream_cases('gs');
 (14 rows)
 
 -- rows of the write buffer, appended to the heap, with times anywhere in the range (and in none): the superblocks that hold them have no zone to go by and are read first
+TRUNCATE stream_plain;
 INSERT INTO gs SELECT 200000 + i, CASE WHEN i % 90 = 0 THEN NULL ELSE timestamp '2025-01-01' + (i * 7919 % 60000) * interval '1 minute' END, date '2025-01-01' + i % 150, i % 50, i % 1000, repeat('y', 100), (i % 7) * 0.5
 FROM generate_series(1, 3000) i;
 SELECT * FROM stream_cases('gs');
@@ -116,6 +122,7 @@ SELECT * FROM stream_cases('gs');
 (14 rows)
 
 -- updated rows (the old versions are dead, the new ones in the write buffer of every superblock: no superblock has a zone) and deleted ones
+TRUNCATE stream_plain;
 UPDATE gs SET ts = ts + interval '3 days' WHERE id % 100 = 0 AND ts IS NOT NULL;
 UPDATE gs SET ts = NULL WHERE id % 1777 = 0;
 DELETE FROM gs WHERE id % 777 = 0;
