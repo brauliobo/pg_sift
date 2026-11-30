@@ -25,6 +25,16 @@ out=$(sql cs "LOAD 'pg_sift'" "SET maintenance_work_mem = '32MB'" "VACUUM (PARAL
 check "the VACUUM (PARALLEL 2) of a partition cut at the hot cut succeeds" test -z "$out"
 check "the index is clean and holds the rows of the heap" test "$(sql cs "SELECT count(*) FROM sift.check('ev_col', true)")" = 0
 
+# Four input granules of one part, each wider than a participant's writer budget.
+sql cs "SET max_parallel_maintenance_workers = 0" "SET maintenance_work_mem = '512MB'" \
+	"CREATE TABLE tw (a bigint, b text)" \
+	"INSERT INTO tw SELECT g, (SELECT string_agg(md5((g * 40 + j)::text), '') FROM generate_series(1, 40) j)
+		FROM generate_series(1, 25000) g" \
+	"CREATE INDEX tw_col ON tw USING sift_col (a, b)" "DELETE FROM tw WHERE a % 5 = 0" >/dev/null || bail "the wide load failed"
+out=$(sql cs "LOAD 'pg_sift'" "SET maintenance_work_mem = '4MB'" "VACUUM (PARALLEL 2) tw" 2>&1) || bail "the wide VACUUM failed: $out"
+check "wide rows survive parallel compaction" test "$(sql cs "SELECT count(*) || '/' || sum(a) FROM tw")" = 20000/250000000
+check "the wide index agrees with the heap" test "$(sql cs "SELECT count(*) FROM sift.check('tw_col', true)")" = 0
+
 D=$(dir cs)
 G=4300
 waiting() {
@@ -55,6 +65,7 @@ cancelled() {
 }
 two_failures() {
 	sql cs "CREATE EXTENSION pg_sift_test" >/dev/null || bail "the test extension failed"
+	check "wide compaction left no orphan blocks" test "$(sql cs "SELECT sift._test_f2_sweep('tw_col')")" = 0
 	cancelled t1 "backend_type = 'client backend'" 1
 	cancelled t2 true 2
 	check "the index is clean" test "$(problems t2_col)" = 0
@@ -65,6 +76,6 @@ two_failures() {
 if [[ $(sql cs "SELECT count(*) FROM pg_settings WHERE name = 'sift.test_phase_gate'") == 1 ]]; then
 	two_failures
 else
-	skip 5 "the release library has no gate"
+	skip 6 "the release library has no gate"
 fi
 finish

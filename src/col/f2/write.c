@@ -336,7 +336,7 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 	MemoryContext part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 bulkdelete part"),
 				partition_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 bulkdelete partition");
 	uint64		scanned = 0;
-	int			dead_max = (int) Max(64, Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1) / sizeof(SiftPendDelRec), INT_MAX / 2));
+	int			dead_max = (int) Max(64, Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1) / sizeof(SiftPendDelRec), MaxAllocSize / sizeof(SiftPendDelRec)));
 
 	if (stats == NULL)
 		stats = palloc0(sizeof(IndexBulkDeleteResult));

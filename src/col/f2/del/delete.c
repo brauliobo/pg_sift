@@ -63,8 +63,11 @@ marks_add(Marks *mk, SiftDvMark m)
 {
 	if (mk->n == mk->cap)
 	{
-		mk->cap = Max(16, mk->cap * 2);
-		mk->v = mk->v ? repalloc(mk->v, mk->cap * sizeof(SiftDvMark)) : MemoryContextAlloc(mk->cx, mk->cap * sizeof(SiftDvMark));
+		mk->cap = (int) Max(16, Min((int64) mk->cap * 2, INT_MAX));
+		const Size bytes = mk->cap * sizeof(SiftDvMark);
+
+		/* check-memory: allow one mark per target in the batch, which can include a long pending delete chain */
+		mk->v = mk->v ? repalloc_huge(mk->v, bytes) : MemoryContextAllocHuge(mk->cx, bytes);
 	}
 	mk->v[mk->n++] = m;
 }
@@ -174,7 +177,7 @@ typedef struct CandSet
 	const uint32 *cand;
 	int			n;
 	uint32	   *slots;			/* the place in cand of the first of an address, plus one (NULL: the candidates are compared in turn) */
-	uint32		mask;
+	Size		mask;
 } CandSet;
 
 static void
@@ -183,11 +186,11 @@ cand_set_init(CandSet *cs, const SiftPendDelRec *recs, const uint32 *cand, int n
 	*cs = (CandSet) {.recs = recs,.cand = cand,.n = n};
 	if (n <= DEL_LINEAR_CANDIDATES)
 		return;
-	cs->mask = pg_nextpower2_32(2 * (uint32) n) - 1;
-	cs->slots = palloc0((cs->mask + 1) * sizeof(uint32));
+	cs->mask = pg_nextpower2_size_t((Size) n * 2) - 1;
+	cs->slots = del_array(cs->mask + 1, sizeof(uint32), MCXT_ALLOC_ZERO);
 	for (int i = 0; i < n; i++)
 	{
-		uint32		h = (uint32) (sift_fmix64(recs[cand[i]].tid) & cs->mask);
+		Size		h = sift_fmix64(recs[cand[i]].tid) & cs->mask;
 
 		while (cs->slots[h] != 0 && recs[cand[cs->slots[h] - 1]].tid != recs[cand[i]].tid)
 			h = (h + 1) & cs->mask;
@@ -207,7 +210,7 @@ cand_first(const CandSet *cs, uint64 tid)
 				return i;
 		return -1;
 	}
-	for (uint32 h = (uint32) (sift_fmix64(tid) & cs->mask); cs->slots[h] != 0; h = (h + 1) & cs->mask)
+	for (Size h = sift_fmix64(tid) & cs->mask; cs->slots[h] != 0; h = (h + 1) & cs->mask)
 		if (cs->recs[cs->cand[cs->slots[h] - 1]].tid == tid)
 			return cs->slots[h] - 1;
 	return -1;
@@ -228,8 +231,8 @@ static void
 mark_granule(const SiftPart *part, uint32 g, const uint64 *tids, int nrows, const DelOrder *o, const uint32 *cand, int nc, bool *done, Marks *mk, const DeadRows *dead_rows, const SiftCdRemapMap *rm)
 {
 	CandSet		cs;
-	int		   *row = palloc(nc * sizeof(int));
-	int		   *emit = palloc(nc * sizeof(int));
+	int		   *row = del_array(nc, sizeof(int), 0);
+	int		   *emit = del_array(nc, sizeof(int), 0);
 	int			ne = 0;
 	int			ordered;
 
@@ -400,7 +403,7 @@ append_deltas(Relation rel, uint64 part_id, SiftPartDesc *parts, PartMarks *pm, 
 		if (pm[p].nm == 0 || pm[p].unaborted || !sift_dvd_part_takes(&parts[p]))
 			continue;
 		gran = palloc0((pm[p].ngranules + pm[p].nm / SIFT_DV_DELTA_MAX_MARKS + 1) * sizeof(SiftDvDeltaGran));
-		rows = palloc(pm[p].nm * sizeof(uint16));
+		rows = del_array(pm[p].nm, sizeof(uint16), 0);
 		dp[nd] = (SiftDvDeltaPart) {.desc = &parts[p],.gran = gran,.ngran = delta_grans(pm[p].marks, pm[p].nm, gran, rows)};
 		at[nd++] = p;
 	}

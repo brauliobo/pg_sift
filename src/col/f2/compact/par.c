@@ -11,6 +11,7 @@
 #include "access/parallel.h"
 #include "miscadmin.h"
 #include "port/atomics.h"
+#include "utils/memutils.h"
 #include "utils/rel.h"
 
 #include "col/f2/compact/compact.h"
@@ -43,7 +44,7 @@ typedef struct CompactParShared
 	uint32		nshares;
 	uint32		slot_cap;
 	pg_atomic_uint32 next;		/* the first share nobody has taken */
-	pg_atomic_uint32 unsettled;	/* a share found a deletion that is not settled: the shares that follow are left */
+	pg_atomic_uint32 stopped;	/* result bits of shares that could not finish */
 	pg_atomic_uint32 abort;		/* the leader failed: the participants take no more shares */
 	/* the nin descriptors of the inputs and the nin counts of their granules follow */
 } CompactParShared;
@@ -132,11 +133,13 @@ run_share(Relation rel, CompactParShared *sh, void *slots, uint32 s)
 	SiftPartDesc *sub = palloc(sh->nin * sizeof(SiftPartDesc));
 	int			k = share_of(granules_of(sh), sh->nin, s, sh->nshares, idx, lo, hi);
 	int			nout = 0;
+	SiftCompactParResult result;
 
 	for (int j = 0; j < k; j++)
 		sub[j] = inputs_of(sh)[idx[j]];
-	if (k > 0 && !sift_compact_write_slice(rel, sh->part_id, spec_of(rel), sub, k, lo, hi, &sh->cut, sh->bounds_hold, FullTransactionIdFromU64(sh->horizon), (int) sh->nparticipants, &slot->res, slot->out, (int) sh->slot_cap, &nout))
-		pg_atomic_write_u32(&sh->unsettled, 1);
+	result = sift_compact_write_slice(rel, sh->part_id, spec_of(rel), sub, k, lo, hi, &sh->cut, sh->bounds_hold, FullTransactionIdFromU64(sh->horizon), (int) sh->nparticipants, &slot->res, slot->out, (int) sh->slot_cap, &nout);
+	if (result != SIFT_COMPACT_PAR_DONE)
+		pg_atomic_fetch_or_u32(&sh->stopped, 1U << result);
 	slot->nout = nout;
 	pfree(idx);
 	pfree(lo);
@@ -144,13 +147,13 @@ run_share(Relation rel, CompactParShared *sh, void *slots, uint32 s)
 	pfree(sub);
 }
 
-/* Takes the shares one after another while there are any, no share has found a deletion that is not settled and the leader has not failed */
+/* Takes the shares one after another while there are any, no share has stopped and the leader has not failed */
 static void
 run_shares(Relation rel, CompactParShared *sh, void *slots)
 {
 	uint32		s;
 
-	while (pg_atomic_read_u32(&sh->unsettled) == 0 && pg_atomic_read_u32(&sh->abort) == 0 && (s = pg_atomic_fetch_add_u32(&sh->next, 1)) < sh->nshares)
+	while (pg_atomic_read_u32(&sh->stopped) == 0 && pg_atomic_read_u32(&sh->abort) == 0 && (s = pg_atomic_fetch_add_u32(&sh->next, 1)) < sh->nshares)
 	{
 		run_share(rel, sh, slots, s);
 		SIFT_F2_GATE(COMPACT_PAR_GATE_SHARE);
@@ -191,7 +194,12 @@ res_add(SiftCompactResult *to, const SiftCompactResult *r)
 static SiftPartDesc *
 slot_outputs(void *slots, uint32 cap, uint32 nshares, int *nout)
 {
-	SiftPartDesc *out = palloc(Max(nshares * cap, 1) * sizeof(SiftPartDesc));
+	SiftPartDesc *out;
+	int			total = 0;
+
+	for (uint32 s = 0; s < nshares; s++)
+		total += slot_at(slots, cap, s)->nout;
+	out = palloc(Max(total, 1) * sizeof(SiftPartDesc));	/* check-memory: allow bounded by the slot allocation */
 
 	*nout = 0;
 	for (uint32 s = 0; s < nshares; s++)
@@ -271,16 +279,13 @@ abort_shares(Relation rel, uint64 part_id, SiftParLeader *ldr, uint32 cap, uint3
 	ReThrowError(e);
 }
 
-/*
- * The parts a share of the granules writes at most: each granule read writes at most one part of each side of the cut (sink_flush_due in compact.c), and the end of the share one more of each
- * side; a share is at most ceil(total / nshares) granules (share_of).
- */
-static uint32
+/* Reserve for one flush per granule and side, plus the final flush. Sliced granules can write more. */
+static uint64
 slot_cap(Relation rel, const SiftCompactCut *cut, uint64 total, uint32 nshares)
 {
 	uint32		sides = spec_of(rel)->time_cols[cut->slot] > 0 && cut->at != PG_INT64_MIN ? 2 : 1;
 
-	return sides * ((uint32) ((total + nshares - 1) / nshares) + 1);
+	return sides * ((total + nshares - 1) / nshares + 1);
 }
 
 /* The participants the group is worth (none in parallel mode: the leader of a parallel VACUUM of the heap is in it, and a worker is): what VACUUM (PARALLEL n) asks for, no more than the leader and the workers max_parallel_maintenance_workers allows, and two granules for each */
@@ -301,8 +306,8 @@ sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, con
 	CompactParShared *sh;
 	SiftParLeader *ldr;
 	bool		index = rel->rd_rel->relkind == RELKIND_INDEX;
-	bool		unsettled;
-	uint32		cap;
+	uint32		stopped;
+	uint64		cap;
 	MemoryContext cx = CurrentMemoryContext;
 
 	for (int i = 0; i < nin; i++)
@@ -312,6 +317,8 @@ sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, con
 		return SIFT_COMPACT_PAR_OFF;
 	nshares = (uint32) Min((uint64) SIFT_COMPACT_PAR_SHARES * n, total / SIFT_COMPACT_PAR_MIN_GRANULES);
 	cap = slot_cap(rel, cut, total, nshares);
+	if (cap > MaxAllocSize / sizeof(SiftPartDesc) || slot_size(cap) > MaxAllocSize / nshares)
+		return SIFT_COMPACT_PAR_OFF;
 	ldr = sift_par_enter(false);
 	if (!sift_par_setup(ldr, "sift_compact_par_worker", (int) n - 1, shared_size(nin), mul_size(slot_size(cap), nshares), false))
 		return SIFT_COMPACT_PAR_OFF;
@@ -319,7 +326,7 @@ sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, con
 	*sh = (CompactParShared) {.common = {index ? InvalidOid : RelationGetRelid(rel), index ? RelationGetRelid(rel) : InvalidOid, false},.part_id = (uint32) part_id,.bounds_hold = bounds_hold,
 		.cut = *cut,.horizon = U64FromFullTransactionId(horizon),.nin = nin,.nparticipants = n,.nshares = nshares,.slot_cap = cap};
 	pg_atomic_init_u32(&sh->next, 0);
-	pg_atomic_init_u32(&sh->unsettled, 0);
+	pg_atomic_init_u32(&sh->stopped, 0);
 	pg_atomic_init_u32(&sh->abort, 0);
 	memcpy(inputs_of(sh), in, nin * sizeof(SiftPartDesc));
 	memcpy(granules_of(sh), granules, nin * sizeof(uint32));
@@ -341,10 +348,19 @@ sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, con
 		abort_shares(rel, part_id, ldr, cap, nshares, cx);
 	}
 	PG_END_TRY();
-	unsettled = pg_atomic_read_u32(&sh->unsettled) != 0;
+	stopped = pg_atomic_read_u32(&sh->stopped);
+	*out = slot_outputs(ldr->parts, cap, nshares, nout);
+	if (stopped & (1U << SIFT_COMPACT_PAR_OFF))
+	{
+		sift_par_end(ldr);
+		sift_compact_release_outputs(rel, part_id, *out, *nout);
+		pfree(*out);
+		*out = NULL;
+		*nout = 0;
+		return SIFT_COMPACT_PAR_OFF;
+	}
 	for (uint32 s = 0; s < nshares; s++)
 		res_add(res, &slot_at(ldr->parts, cap, s)->res);
-	*out = slot_outputs(ldr->parts, cap, nshares, nout);
 	sift_par_end(ldr);
-	return unsettled ? SIFT_COMPACT_PAR_UNSETTLED : SIFT_COMPACT_PAR_DONE;
+	return stopped != 0 ? SIFT_COMPACT_PAR_UNSETTLED : SIFT_COMPACT_PAR_DONE;
 }
