@@ -99,6 +99,11 @@ static List *
 index_id(const RelOptInfo *rel, const IndexOptInfo *ix, const List *groups)
 {
 	List	   *id = NIL;
+#if PG_VERSION_NUM >= 180000
+	const bool	nnd = ix->nullsnotdistinct;
+#else
+	const bool	nnd = false;
+#endif
 
 	if (!ix->unique || !ix->immediate || ix->hypothetical || (ix->indpred != NIL && !ix->predOK))
 		return NIL;
@@ -121,7 +126,7 @@ index_id(const RelOptInfo *rel, const IndexOptInfo *ix, const List *groups)
 		}
 		if (key == NULL)
 			return NIL;
-		if (!ix->nullsnotdistinct && !bms_is_member(att, rel->notnullattnums))
+		if (!nnd && !bms_is_member(att, rel->notnullattnums))
 		{
 			NullTest   *nn = makeNode(NullTest);
 
