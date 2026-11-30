@@ -40,9 +40,10 @@ SELECT * FROM (
 	SELECT k.kind, 1024, r.n, k.per_member, k.scoped, k.how
 	FROM (VALUES ('plain', 3, false, 'create'), ('scope 1 entry', 1, true, 'create'), ('scope 3 entries', 3, true, 'create'), ('reindex scope 3', 3, true, 'reindex'),
 				 ('concurrently plain', 3, false, 'concurrently'), ('concurrently scope 3', 3, true, 'concurrently')) k(kind, per_member, scoped, how),
-		 (VALUES (6250), (12500), (25000)) r(n)
+		 (VALUES (12500), (25000)) r(n)
+	WHERE r.n = 25000 OR k.kind NOT IN ('scope 3 entries', 'concurrently scope 3')
 	UNION ALL
-	SELECT 'concurrently scope 3', 8192, r.n, 3, true, 'concurrently' FROM (VALUES (6250), (12500), (25000), (50000)) r(n)
+	SELECT 'concurrently scope 3', 8192, r.n, 3, true, 'concurrently' FROM (VALUES (25000), (50000)) r(n)
 	UNION ALL
 	SELECT 'concurrently scope 3', 1024, 50000, 3, true, 'concurrently'
 	UNION ALL

@@ -64,10 +64,11 @@ END $$;
 
 -- Corpus diff_docs(id, body, pad): 256-row runs share a page profile, from
 -- tiny rows (~150 per heap page, every 4th run) to 3 kB pads (2 per page)
-CREATE OR REPLACE FUNCTION sift_diff.build(seed float8, ndocs int, nvocab int) RETURNS void LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION sift_diff.build(seed float8, ndocs int, nvocab int, pin_layout bool DEFAULT false) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
 	g int;
 	p int;
+	body text;
 BEGIN
 	PERFORM setseed(seed);
 	DROP TABLE IF EXISTS diff_vocab, diff_docs;
@@ -86,8 +87,12 @@ BEGIN
 	FOR g IN 1 .. ndocs LOOP
 		IF g % 256 = 1 THEN
 			p := CASE WHEN g % 1024 = 1 THEN 0 ELSE sift_diff.rand_int(0, 5) END;
+			-- The quick corpus needs to reach block 255 even if the random runs are mostly narrow.
+			IF pin_layout AND g BETWEEN 257 AND 768 THEN p := 5; END IF;
 		END IF;
-		INSERT INTO diff_docs VALUES (g, sift_diff.make_body(p = 0), repeat('x', (ARRAY[0, 0, 40, 400, 1500, 3000])[p + 1]));
+		body := sift_diff.make_body(p = 0);
+		IF pin_layout AND g <= 16 THEN body := 'difftesttie'; END IF;
+		INSERT INTO diff_docs VALUES (g, body, repeat('x', (ARRAY[0, 0, 40, 400, 1500, 3000])[p + 1]));
 	END LOOP;
 END $$;
 
@@ -236,12 +241,13 @@ BEGIN
 	RETURN q;
 END $$;
 
-CREATE OR REPLACE FUNCTION sift_diff.gen_queries(seed float8, n int) RETURNS SETOF text LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION sift_diff.gen_queries(seed float8, n int, pin_layout bool DEFAULT false) RETURNS SETOF text LANGUAGE plpgsql AS $$
 BEGIN
 	PERFORM setseed(seed);
 	RETURN QUERY SELECT unnest(ARRAY[sift_diff.esc((SELECT word FROM diff_vocab WHERE rank = 1)),
 		(SELECT word FROM diff_vocab WHERE rank = 5), '+++', '"" ' || sift_diff.esc((SELECT word FROM diff_vocab WHERE rank = 2)),
 		sift_diff.esc((SELECT word FROM diff_vocab WHERE rank = 1)) || ' OR ' || sift_diff.esc((SELECT word FROM diff_vocab WHERE rank = 2))]);
+	IF pin_layout THEN RETURN NEXT 'difftesttie'; END IF;
 	FOR i IN 1 .. n LOOP
 		RETURN NEXT sift_diff.gen_query();
 	END LOOP;

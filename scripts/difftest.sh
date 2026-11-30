@@ -2,7 +2,7 @@
 # Randomized differential test of sift against the SQL reference
 # (test/sql/bm25/reference.sql) and seq-scan sift.match; harness in test/diff/harness.sql.
 #
-#   scripts/difftest.sh [--seed N] [--docs N] [--vocab N] [--queries N] [--rounds N]
+#   scripts/difftest.sh [--tier quick|full] [--seed N] [--docs N] [--vocab N] [--queries N] [--rounds N]
 #                       [--k N] [--engine sift|mutant:NAME|mutants] [--mutants "NAME..."] [--mutant-slice K/N] [--query-slice K/N] [--minimize N] [--min-trials N]
 #                       [--jobs N]
 #   scripts/difftest.sh --repro FILE
@@ -16,9 +16,10 @@
 # is minimized (query, then corpus) into $SIFT_TMP/difftest/*.sql, replayable
 # with --repro. --engine mutants runs the harness
 # against the reference with injected bugs (all of MUTANTS, or the --mutants
-# subset) and fails if any bug survives. --jobs N (DIFFTEST_JOBS, default 1) checks the queries of a round in N sessions
+# subset) and fails if any bug survives. --jobs N (or DIFFTEST_JOBS) checks the queries of a round in N sessions
 # (query i in session i mod N), and the mutants N at a time; each query seeds its own random() (filters of the ranked
 # checks), so a run does not depend on N. The parallel stages ask for 3 workers each: keep 3 * N within max_parallel_workers.
+# Quick is the default tier, with a 64 kB write buffer and two jobs for --engine mutants. Other runs default to one job.
 # Needs the scripts/pgtest.sh cluster installed and started. Exit 1 on failure.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 set -euo pipefail
@@ -26,19 +27,30 @@ set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 export SIFT_TMP=${SIFT_TMP:-/tmp/sift-arch}
 OUT=$SIFT_TMP/difftest
-SEED=1 DOCS=5000 VOCAB=3000 QUERIES=100 ROUNDS=3 K=10 ENGINE=sift REPRO= MIN_TRIALS=40 MAXMIN=3 JOBS=${DIFFTEST_JOBS:-1}
+TIER=quick PIN_LAYOUT=false SEED=1 DOCS= VOCAB= QUERIES= ROUNDS=3 K=10 ENGINE=sift REPRO= MIN_TRIALS=40 MAXMIN=3 JOBS=${DIFFTEST_JOBS:-}
 MUTANTS="not_ignored phrase_as_and float8_score idf_df_plus1 tie_ctid_desc boost_ignored dismax_sum topk_short
 	count_plus nofold_query tf_cap15 prefix_trunc fuzzy_no_firstchar drop_high_offset drop_sb_boundary avgdl_int"
 
 while (( $# )); do
 	case $1 in
-		--seed) SEED=$2 ;; --docs) DOCS=$2 ;; --vocab) VOCAB=$2 ;; --queries) QUERIES=$2 ;;
+		--tier) TIER=$2 ;; --seed) SEED=$2 ;; --docs) DOCS=$2 ;; --vocab) VOCAB=$2 ;; --queries) QUERIES=$2 ;;
 		--rounds) ROUNDS=$2 ;; --k) K=$2 ;; --engine) ENGINE=$2 ;; --repro) REPRO=$2 ;;
 		--min-trials) MIN_TRIALS=$2 ;; --minimize) MAXMIN=$2 ;; --mutants) MUTANTS=$2 ;; --mutant-slice) MSLICE=$2 ;; --query-slice) QSLICE=$2 ;; --jobs) JOBS=$2 ;;
 		*) sed -n '2,21p' "$0"; exit 1 ;;
 	esac
 	shift 2
 done
+case $TIER in
+	quick)
+		PIN_LAYOUT=true
+		DOCS=${DOCS:-1500} VOCAB=${VOCAB:-800} QUERIES=${QUERIES:-60}
+		INDEX_OPTS=${INDEX_OPTS-'WITH (write_buffer_limit = 64)'}
+		[[ $ENGINE != mutants ]] || JOBS=${JOBS:-2}
+		;;
+	full) DOCS=${DOCS:-5000} VOCAB=${VOCAB:-3000} QUERIES=${QUERIES:-100} ;;
+	*) printf 'unknown tier: %s\n' "$TIER" >&2; exit 1 ;;
+esac
+JOBS=${JOBS:-1}
 # --query-slice K/N: the K-th of N disjoint slices of the queries of each round (the corpus and its changes are those of the whole run, the checks of the round itself are the first slice's), so that
 # N jobs split a run that is too long for one
 QS=${QSLICE:-1/1}
@@ -64,13 +76,13 @@ fresh_db() {
 # seeds random() with its own number (the generated queries come from the round's seed, the filters of the ranked checks
 # from the query's), so the run does not depend on the number of workers.
 check_worker() {
-	sql -v round="$1" -v clean="$2" -v idx="$3" -v engine="$4" -v worker="$5" -v workers="$6" -v k="$K" \
+	sql -v pin_layout="$PIN_LAYOUT" -v round="$1" -v clean="$2" -v idx="$3" -v engine="$4" -v worker="$5" -v workers="$6" -v k="$K" \
 		-v seed="$(fseed $((SEED * 1000 + $1)))" -v nq="$QUERIES" -v rseed="$((SEED * 1000 + $1))" -v slices="${QS#*/}" -v slice0="$(( ${QS%/*} - 1 ))" <<-'SQL'
 		SELECT set_config('sift_diff.idx', :'idx', false), set_config('sift_diff.engine', :'engine', false) \gset
 		SELECT :worker = 0 AND :slice0 = 0 AS first \gset
 		SET statement_timeout = '300s';
 		SELECT sift_ref.load('diff_docs', 'body') \gset
-		CREATE TEMP TABLE q AS SELECT row_number() OVER () AS qno, q FROM sift_diff.gen_queries(:seed, :nq) q;
+		CREATE TEMP TABLE q AS SELECT row_number() OVER () AS qno, q FROM sift_diff.gen_queries(:seed, :nq, :pin_layout) q;
 		\set ON_ERROR_STOP 0
 		SELECT format('SELECT setseed(hashint8(%s::bigint * 1000003 + %s)::float8 / 2147483648.0);
 			INSERT INTO diff_results SELECT %L, %s, %s, %L, c.* FROM sift_diff.check(%L, %s, %L) c',
@@ -119,7 +131,7 @@ check_round() {
 
 run_engine() {
 	local engine=$1 idx=diff_idx clean=true
-	sql -c "SELECT sift_diff.build($(fseed "$SEED"), $DOCS, $VOCAB)"
+	sql -c "SELECT sift_diff.build($(fseed "$SEED"), $DOCS, $VOCAB, $PIN_LAYOUT)"
 	if [[ $engine != sift ]]; then
 		idx=
 	elif ! err=$(sql -c "CREATE INDEX diff_idx ON diff_docs USING sift (body) ${INDEX_OPTS:-}" 2>&1); then

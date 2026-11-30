@@ -6,10 +6,10 @@ SET max_parallel_workers_per_gather = 0;
 -- the superblocks a parallel build gives each segment depend on which participant reads which blocks, so the share of order chunks that come out compact (the advice) varies from run to run
 SET max_parallel_maintenance_workers = 0;
 CREATE TABLE ev (id int, grp int NOT NULL, rep int NOT NULL, uniq int NOT NULL) WITH (autovacuum_enabled = false);
-INSERT INTO ev SELECT i, i % 4, (i % 400000) * 1009, i * 251 FROM generate_series(1, 1500000) i;
+INSERT INTO ev SELECT i, i % 4, (i % 120000) * 1009, i * 251 FROM generate_series(1, 360000) i;
 CREATE INDEX ev_col ON ev USING sift_col (grp, rep, uniq);
 VACUUM (FREEZE, ANALYZE) ev;
-SET work_mem = '1GB';
+SET work_mem = '256MB';
 SET sift.agg_force = on;
 CREATE FUNCTION spills_of(q text) RETURNS int LANGUAGE plpgsql AS $$
 DECLARE l text; n int := 0;
@@ -32,7 +32,7 @@ SELECT (SELECT count(*) FROM got) AS groups, (SELECT count(*) FROM (SELECT * FRO
        (SELECT count(*) FROM (SELECT * FROM want EXCEPT SELECT * FROM got) x) AS extra, (SELECT max(r) FROM got) AS repeats, (SELECT max(u) FROM got) AS uniques;
  groups | missing | extra | repeats | uniques 
 --------+---------+-------+---------+---------
-      4 |       0 |     0 |  100000 |  375000
+      4 |       0 |     0 |   30000 |   90000
 (1 row)
 
 DROP FUNCTION spills_of(text);

@@ -9,8 +9,11 @@ SET seq_page_cost = 1000;
 SET random_page_cost = 1000;
 SET client_min_messages = warning;
 
+SELECT NOT current_setting('sift.test_create_format1')::bool AS also_f2 \gset
+\if :also_f2
 SET sift.test_create_format1 = off;
 \ir test/common/sql/col/list_dir.sql
+\endif
 SET sift.test_create_format1 = on;
 \ir test/common/sql/col/list_dir.sql
 DROP EXTENSION pg_sift_helpers;

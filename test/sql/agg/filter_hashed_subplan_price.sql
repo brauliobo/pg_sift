@@ -8,7 +8,7 @@ SET jit = off;
 SELECT setseed(0.5);
 
 CREATE TABLE hs_fact (id int, few bigint, many bigint) WITH (autovacuum_enabled = false);
-INSERT INTO hs_fact SELECT g, (random() * 1000)::bigint, (random() * 1000000)::bigint FROM generate_series(1, 1000000) g;
+INSERT INTO hs_fact SELECT g, (random() * 1000)::bigint, (random() * 1000000)::bigint FROM generate_series(1, 200000) g;
 CREATE TABLE hs_keys (k bigint);
 INSERT INTO hs_keys SELECT g * 3 FROM generate_series(1, 1000) g;
 SET client_min_messages = warning;

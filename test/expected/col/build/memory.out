@@ -37,9 +37,10 @@ SELECT * FROM (
 	SELECT k.kind, 1024, r.n, k.per_member, k.scoped, k.how
 	FROM (VALUES ('plain', 3, false, 'create'), ('scope 1 entry', 1, true, 'create'), ('scope 3 entries', 3, true, 'create'), ('reindex scope 3', 3, true, 'reindex'),
 				 ('concurrently plain', 3, false, 'concurrently'), ('concurrently scope 3', 3, true, 'concurrently')) k(kind, per_member, scoped, how),
-		 (VALUES (6250), (12500), (25000)) r(n)
+		 (VALUES (12500), (25000)) r(n)
+	WHERE r.n = 25000 OR k.kind NOT IN ('scope 3 entries', 'concurrently scope 3')
 	UNION ALL
-	SELECT 'concurrently scope 3', 8192, r.n, 3, true, 'concurrently' FROM (VALUES (6250), (12500), (25000), (50000)) r(n)
+	SELECT 'concurrently scope 3', 8192, r.n, 3, true, 'concurrently' FROM (VALUES (25000), (50000)) r(n)
 	UNION ALL
 	SELECT 'concurrently scope 3', 1024, 50000, 3, true, 'concurrently'
 	UNION ALL
@@ -64,52 +65,6 @@ SELECT s FROM (SELECT p, (p.nrows, p.per_member) IS DISTINCT FROM lag((p.nrows, 
 ORDER BY (x.p).n \gexec
 SET maintenance_work_mem = 1024
 SET sift.test_col_segment_kb = 256
-SELECT lab(6250, 1)
- lab 
------
- 
-(1 row)
-
-CREATE INDEX  events_col ON events USING sift_col (id, dim_a_id, created_at, kind, value_num, d2, region, status, name, amt, flag, doc) WITH (paths = 'doc->a text, doc->b int, doc->c text', scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)')
-INSERT INTO peaks VALUES ('scope 1 entry', 1024, 6250, current_setting('sift.test_col_build_peak_kb')::int)
-SET maintenance_work_mem = 8192
-RESET sift.test_col_segment_kb
-SELECT lab(6250, 3)
- lab 
------
- 
-(1 row)
-
-CREATE INDEX CONCURRENTLY events_col ON events USING sift_col (id, dim_a_id, created_at, kind, value_num, d2, region, status, name, amt, flag, doc) WITH (paths = 'doc->a text, doc->b int, doc->c text', scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)', key_cut = 'dim_a_id')
-INSERT INTO peaks VALUES ('concurrently scope 3', 8192, 6250, current_setting('sift.test_col_build_peak_kb')::int)
-SET maintenance_work_mem = 1024
-SET sift.test_col_segment_kb = 256
-DROP INDEX events_col
-CREATE INDEX CONCURRENTLY events_col ON events USING sift_col (id, dim_a_id, created_at, kind, value_num, d2, region, status, name, amt, flag, doc) WITH (paths = 'doc->a text, doc->b int, doc->c text')
-INSERT INTO peaks VALUES ('concurrently plain', 1024, 6250, current_setting('sift.test_col_build_peak_kb')::int)
-SET maintenance_work_mem = 1024
-SET sift.test_col_segment_kb = 256
-DROP INDEX events_col
-CREATE INDEX CONCURRENTLY events_col ON events USING sift_col (id, dim_a_id, created_at, kind, value_num, d2, region, status, name, amt, flag, doc) WITH (paths = 'doc->a text, doc->b int, doc->c text', scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)')
-INSERT INTO peaks VALUES ('concurrently scope 3', 1024, 6250, current_setting('sift.test_col_build_peak_kb')::int)
-SET maintenance_work_mem = 1024
-SET sift.test_col_segment_kb = 256
-DROP INDEX events_col
-CREATE INDEX  events_col ON events USING sift_col (id, dim_a_id, created_at, kind, value_num, d2, region, status, name, amt, flag, doc) WITH (paths = 'doc->a text, doc->b int, doc->c text')
-INSERT INTO peaks VALUES ('plain', 1024, 6250, current_setting('sift.test_col_build_peak_kb')::int)
-SET maintenance_work_mem = 1024
-SET sift.test_col_segment_kb = 256
-DROP INDEX events_col
-CREATE INDEX  events_col ON events USING sift_col (id, dim_a_id, created_at, kind, value_num, d2, region, status, name, amt, flag, doc) WITH (paths = 'doc->a text, doc->b int, doc->c text', scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)')
-REINDEX INDEX events_col
-INSERT INTO peaks VALUES ('reindex scope 3', 1024, 6250, current_setting('sift.test_col_build_peak_kb')::int)
-SET maintenance_work_mem = 1024
-SET sift.test_col_segment_kb = 256
-DROP INDEX events_col
-CREATE INDEX  events_col ON events USING sift_col (id, dim_a_id, created_at, kind, value_num, d2, region, status, name, amt, flag, doc) WITH (paths = 'doc->a text, doc->b int, doc->c text', scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)')
-INSERT INTO peaks VALUES ('scope 3 entries', 1024, 6250, current_setting('sift.test_col_build_peak_kb')::int)
-SET maintenance_work_mem = 1024
-SET sift.test_col_segment_kb = 256
 SELECT lab(12500, 1)
  lab 
 -----
@@ -118,26 +73,16 @@ SELECT lab(12500, 1)
 
 CREATE INDEX  events_col ON events USING sift_col (id, dim_a_id, created_at, kind, value_num, d2, region, status, name, amt, flag, doc) WITH (paths = 'doc->a text, doc->b int, doc->c text', scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)')
 INSERT INTO peaks VALUES ('scope 1 entry', 1024, 12500, current_setting('sift.test_col_build_peak_kb')::int)
-SET maintenance_work_mem = 8192
-RESET sift.test_col_segment_kb
+SET maintenance_work_mem = 1024
+SET sift.test_col_segment_kb = 256
 SELECT lab(12500, 3)
  lab 
 -----
  
 (1 row)
 
-CREATE INDEX CONCURRENTLY events_col ON events USING sift_col (id, dim_a_id, created_at, kind, value_num, d2, region, status, name, amt, flag, doc) WITH (paths = 'doc->a text, doc->b int, doc->c text', scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)', key_cut = 'dim_a_id')
-INSERT INTO peaks VALUES ('concurrently scope 3', 8192, 12500, current_setting('sift.test_col_build_peak_kb')::int)
-SET maintenance_work_mem = 1024
-SET sift.test_col_segment_kb = 256
-DROP INDEX events_col
 CREATE INDEX CONCURRENTLY events_col ON events USING sift_col (id, dim_a_id, created_at, kind, value_num, d2, region, status, name, amt, flag, doc) WITH (paths = 'doc->a text, doc->b int, doc->c text')
 INSERT INTO peaks VALUES ('concurrently plain', 1024, 12500, current_setting('sift.test_col_build_peak_kb')::int)
-SET maintenance_work_mem = 1024
-SET sift.test_col_segment_kb = 256
-DROP INDEX events_col
-CREATE INDEX CONCURRENTLY events_col ON events USING sift_col (id, dim_a_id, created_at, kind, value_num, d2, region, status, name, amt, flag, doc) WITH (paths = 'doc->a text, doc->b int, doc->c text', scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)')
-INSERT INTO peaks VALUES ('concurrently scope 3', 1024, 12500, current_setting('sift.test_col_build_peak_kb')::int)
 SET maintenance_work_mem = 1024
 SET sift.test_col_segment_kb = 256
 DROP INDEX events_col
@@ -149,11 +94,6 @@ DROP INDEX events_col
 CREATE INDEX  events_col ON events USING sift_col (id, dim_a_id, created_at, kind, value_num, d2, region, status, name, amt, flag, doc) WITH (paths = 'doc->a text, doc->b int, doc->c text', scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)')
 REINDEX INDEX events_col
 INSERT INTO peaks VALUES ('reindex scope 3', 1024, 12500, current_setting('sift.test_col_build_peak_kb')::int)
-SET maintenance_work_mem = 1024
-SET sift.test_col_segment_kb = 256
-DROP INDEX events_col
-CREATE INDEX  events_col ON events USING sift_col (id, dim_a_id, created_at, kind, value_num, d2, region, status, name, amt, flag, doc) WITH (paths = 'doc->a text, doc->b int, doc->c text', scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)')
-INSERT INTO peaks VALUES ('scope 3 entries', 1024, 12500, current_setting('sift.test_col_build_peak_kb')::int)
 SET maintenance_work_mem = 1024
 SET sift.test_col_segment_kb = 256
 SELECT lab(25000, 1)

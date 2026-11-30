@@ -54,10 +54,20 @@ SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 SET sift.async_maintenance = off;
 CREATE TABLE events (id int PRIMARY KEY, x int NOT NULL, ts timestamp NOT NULL, amount int NOT NULL) WITH (autovacuum_enabled = false);
+-- Preserve the cost model's row estimate while keeping enough physical rows for the deepest page.
+SELECT :SERVER_VERSION_NUM >= 180000 AS restore_stats \gset
+\if :restore_stats
+\set deep_rows 525000
+\else
+\set deep_rows 600000
+\endif
 INSERT INTO events SELECT g, (hashint4(g) & 2147483647) % 100, timestamp '2024-01-01' + (hashint4(g + 1) & 2147483647) % 100000000 * interval '1 second', g % 1000
-FROM generate_series(1, 600000) g;
+FROM generate_series(1, :deep_rows) g;
 CREATE INDEX events_col ON events USING sift_col (x, ts, amount, id) WITH (order_array_columns = off);
 VACUUM (FREEZE, ANALYZE) events;
+\if :restore_stats
+SELECT pg_restore_relation_stats('schemaname', current_schema()::text, 'relname', 'events', 'reltuples', 600000::real) AS restored \gset
+\endif
 -- the plan without the extension is not an alternative here: its cost is not what is checked
 SET enable_sort = off;
 SET enable_seqscan = off;
