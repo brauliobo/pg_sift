@@ -13,7 +13,7 @@ It fails when
 - the **plan slug** is not the pinned one in `plans.tsv` (`plans-f1.tsv` for `--format f1`): the Custom Scan (Sift...) nodes of `explain (costs off)` and the verdict of `sift.explain_why` per arm (`t` used, `f:SLUG` refused). A statement that stops engaging, starts engaging, or is refused for another reason is a failure. Changing the set is allowed with `scripts/corpus.sh --update` **in the same commit**: read the diff of `plans.tsv`, a statement that left the engaged set is a regression unless the change says so.
 
 A node `~` in `plans.tsv` leaves a statement whose engagement is a cost call that differs across majors unpinned (rows are still compared); `--update` keeps it.
-A row `slug@19` pins the plan of that statement on PostgreSQL 19 where the major's planner gives a label the others do not (the row without `@` is the pin of the other majors); `--update` keeps those rows as they are, and is run on PostgreSQL 18. The two rows there: PostgreSQL 19 turns the semi join of an `IN` over a UNION into an inner join, which the two level analysis then reads and refuses (`two_level:f:two_arms`), while the scope read of the statement is the same.
+A row `slug@19` overrides the shared plan pin for a statement on server major 19. Run `--update` on major 18 to update the shared pins and preserve version-specific overrides.
 
 ## Formats and tables
 

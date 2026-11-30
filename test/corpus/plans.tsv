@@ -406,10 +406,10 @@ scope_param_array_nulls	-	n/a(prepared)
 scope_param_null	-	n/a(prepared)
 scope_param_topn_generic	-	n/a(prepared)
 scope_initplan_array	Sift Scope Scan	scope:t,single:f:cost
-scope_initplan_scalar	Sift Aggregate	scope:f:cost,single:f:no_source,single:t
-scope_keytable_in	Sift Aggregate	scope:f:cost,single:t
-scope_keytable_exists	Sift Aggregate	scope:f:cost,single:t
-scope_keytable_empty	Sift Aggregate	scope:f:cost,single:t
+scope_initplan_scalar	Sift Scope Scan	scope:t,single:f:no_source,single:f:cost
+scope_keytable_in	Sift Scope Scan	scope:t,single:t
+scope_keytable_exists	Sift Scope Scan	scope:t,single:t
+scope_keytable_empty	Sift Scope Scan	scope:t,single:t
 scope_keytable_join_one	Sift Aggregate	scope:f:scope,single:t
 scope_keytable_join_null	Sift Aggregate	scope:f:scope,single:t
 scope_keytable_join_many	Sift Aggregate	scope:f:scope,single:t
@@ -424,14 +424,14 @@ scope_choice_array_one	-	n/a(prepared)
 scope_choice_array_many	-	n/a(prepared)
 scope_choice_pairs_few	-	n/a(prepared)
 scope_choice_pairs_many	-	n/a(prepared)
-scope_pairs_predicate_join	Sift Aggregate	scope:f:cost,single:t
+scope_pairs_predicate_join	Sift Scope Scan	scope:t,single:f:cost
 scope_pairs_predicate_in	Sift Scope Scan	scope:t,single:f:cost
 scope_pairs_predicate_missing	Sift Aggregate	scope:f:scope,single:t
 scope_pairs_predicate_in_missing	Sift Aggregate	scope:f:scope,single:t
-scope_union_in	Sift Aggregate	scope:f:cost,single:t
+scope_union_in	Sift Scope Scan	scope:t,single:f:cost
 scope_union_in_view	Sift Scope Scan	scope:t,single:f:cost
-scope_union_join_view	Sift Aggregate	scope:f:cost,single:t
-scope_union_join_keys	Sift Aggregate	scope:f:cost,single:t
+scope_union_join_view	Sift Scope Scan	scope:t,single:f:cost
+scope_union_join_keys	Sift Scope Scan	scope:t,single:f:cost
 scope_union_join_every_key	Sift Aggregate	scope:f:scope,single:t
 scope_union_group_key	Sift Scope Summary	scope:t,single:f:cost
 scope_union_join_all	Sift Aggregate	scope:f:scope,single:t
@@ -440,9 +440,9 @@ scope_union_param	-	n/a(prepared)
 scope_refused_nested_in	Sift Aggregate	scope:f:scope,single:t
 scope_refused_not_in	Sift Aggregate	scope:f:scope,single:t
 scope_refused_two_in	Sift Aggregate	scope:f:scope,single:t
-scope_array_any	Sift Aggregate	scope:f:scope,single:t
-scope_array_any_keys	Sift Aggregate	scope:f:scope,single:t
-scope_array_any_union	Sift Aggregate	scope:f:scope,single:t
+scope_array_any	Sift Scope Scan	scope:t,single:t
+scope_array_any_keys	Sift Scope Scan	scope:t,single:t
+scope_array_any_union	Sift Scope Scan	scope:t,single:t
 scope_array_limit	Sift Aggregate	scope:f:scope,single:t
 scope_array_or	-	scope:f:scope,single:f:cost
 sip_materialize_nl	Sift Aggregate	single:t
@@ -471,5 +471,3 @@ lateral_jsonb_unnest_exists	-	single:f:cost
 rls_heap_fetch	-	single:f:other
 rls_indexed_agg	-	single:f:other
 rls_join_dim	-	single:f:other
-scope_union_in@19	Sift Aggregate	single:t,two_level:f:two_arms
-scope_union_missing@19	Sift Aggregate	scope:f:scope,single:t,two_level:f:two_arms
