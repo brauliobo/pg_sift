@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # 16 clients write a sift_col index over a heap table (60% INSERT, 30% UPDATE, 10% DELETE) while a session flushes its slab (sift._test_f2_slab_flush) again and again. The slab of a
 # partition is a chain of references to heap tuples (small writes) or of batches (a write the chain of references refuses), and the writers turn it over from one to the other: a flush
 # decides which it holds, and must read that chain while it holds the lock of the partition, not one it looked at before (it once read a chain of references as one of batches: "the slab
@@ -49,11 +50,11 @@ wait "$PGBENCH_PID"; bench=$?
 touch "$D/stop"
 wait ${gp:-} ${fp:-}
 diag "$(grep -E 'transactions actually processed|tps' "$D/pgbench.log" | tr '\n' ' ') flush sessions: $(wc -l <"$D/flush.n" | tr -d ' ')"
-diag "first damage in the log: $(grep -a -m2 -A1 -E 'is damaged|is corrupted' "$D/postgres.log" | cut -c1-240)"$'\n'"flusher: $(head -n 3 "$D/flusher.err" | cut -c1-240)"
+diag "first damage in the log: $(grep -a -m2 -A1 -E 'is damaged|is corrupted' <(node_log sc) | cut -c1-240)"$'\n'"flusher: $(head -n 3 "$D/flusher.err" | cut -c1-240)"
 check "pgbench ran its 16 clients to the end" test "$bench" -eq 0
 check "no statement of the 16 clients failed" test "$(grep -ac -E '^(pgbench: error|ERROR)|failed transactions: [1-9]' "$D/pgbench.log")" -eq 0
 check "the flusher ran and met no damage" test ! -s "$D/flusher.err" -a "$(wc -l <"$D/flush.n")" -ge "$((TESTING * 5))"
-check "no slab is damaged and no index quarantined (log of the server)" test "$(grep -ac -E 'is damaged|is corrupted|quarantine' "$D/postgres.log")" -eq 0
+check "no slab is damaged and no index quarantined (log of the server)" test "$(grep -ac -E 'is damaged|is corrupted|quarantine' <(node_log sc))" -eq 0
 sql sc "VACUUM facts" >/dev/null
 check "afterwards the index verifies" test -z "$(sql sc "SELECT sift.col_verify('facts_idx', true)" 2>&1)"
 check "the column scan counts and sums the rows of the heap" test "$(sql sc "SET sift.enable_agg = on" "SELECT count(*), sum(amount) FROM facts" | tail -1)" == "$(sql sc "SET sift.enable_agg = off" "SELECT count(*), sum(amount) FROM facts" | tail -1)"

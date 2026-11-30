@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # A maintenance operation holds no lock that keeps writers or readers out of the table while it works, and no path releases a lock it does not own. Each case stops an operation inside its
 # work at a test gate (an advisory lock a test holds, so no timing is involved) and looks at pg_locks: the operation holds no relation or extension lock of a mode that conflicts with
 # RowExclusiveLock (ShareLock, ShareRowExclusiveLock, ExclusiveLock, AccessExclusiveLock) on the table or its indexes; then an INSERT, an UPDATE, a DELETE and a SELECT run on the table under
@@ -114,5 +115,5 @@ check "maintenance in an exception block, undone, then VACUUM" test $? -eq 0
 sql lm "SET sift.async_maintenance = off" "BEGIN" "DECLARE cur CURSOR WITH HOLD FOR SELECT id FROM c WHERE id > 0" "FETCH 5 FROM cur" "SELECT sift.col_merge('c_idx', true)" "COMMIT" \
 	"FETCH 5 FROM cur" "CLOSE cur" "VACUUM c" >"$D/cu" 2>&1
 check "maintenance around a held cursor" test $? -eq 0
-check "no lock was released that the backend did not own" test "$(grep -c "don't own a lock" "$(dir lm)/postgres.log")" -eq 0
+check "no lock was released that the backend did not own" test "$(grep -c "don't own a lock" <(node_log lm))" -eq 0
 finish

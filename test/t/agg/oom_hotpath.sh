@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # The memory of an aggregate scan stays flat in the rows it reads: each case runs over a table of 20,000 rows and over one of 100,000, each in a new backend, and the peak
 # of the resident memory the backend samples (sift._test_rss_peak_start) may grow from the first to the second by what work_mem bounds (twice it: the window holds its
 # run and its queue of rows under it) and 1 MB. The window is planned at work_mem 4MB, the other cases run at 64kB. Before Spec 105 each of them held memory for
@@ -37,7 +38,7 @@ settings() { echo "SET seq_page_cost = 10000; SET random_page_cost = 10000; SET 
 
 # peak WORK_MEM_KB QUERY: the peak resident kB of a new backend above what it held before QUERY; the rows go nowhere
 peak() {
-	psql -X -At -q -v ON_ERROR_STOP=1 -h "$(dir ah)/sock" -p "$(port ah)" -U postgres -d postgres <<-SQL | sed -n 's/^PEAK|//p'
+	psql -X -At -q -v ON_ERROR_STOP=1 -h "$(node_sock ah)" -p "$(port ah)" -U postgres -d "$(node_db ah)" <<-SQL | sed -n 's/^PEAK|//p'
 		$(settings "$1")
 		SELECT sift._test_thp_disable();
 		SELECT sift._test_malloc_stats(true) IS NOT NULL;
@@ -70,5 +71,5 @@ check "date_trunc('month', date) of the unnest answers what the heap answers" te
 flat "jsonb_each_text of documents read again from the heap" ue 64 "Expansion: Lateral" "SELECT e.key, sum(e.value::float8) FROM {T}, jsonb_each_text(m) e GROUP BY 1"
 flat "a hybrid OR over text and numeric columns read from the heap" ho 64 "Search Strategy: Union of matches" \
 	"SELECT region, count(*), sum(amt) FROM {T} WHERE (body @@> 'common' OR tenant = 5) GROUP BY region"
-check "the server log has no TRAP" bash -c "! grep -q TRAP '$(dir ah)/postgres.log'"
+check "the server log has no TRAP" test "$(grep -c TRAP <(node_log ah))" -eq 0
 finish

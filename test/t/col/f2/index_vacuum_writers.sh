@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # 16 clients write a heap table with a sift_col index (60% INSERT, 30% UPDATE of one column, 10% DELETE) while VACUUM and sift.maintain run on it again and again. The lazy VACUUM of
 # the index (ambulkdelete) reads the slab and the part list of every partition while the writers and the maintenance replace them: it must never follow a pointer to a block that was
 # freed and reused (it once did: "expected page type 33 ... found type 38" while vacuuming the index, the index quarantined; and a double free in sift.maintain). No statement fails, the
@@ -40,7 +41,7 @@ wait "$PGBENCH_PID"; bench=$?
 touch "$D/stop"
 wait "$mp"
 diag "$(grep -E 'transactions actually processed|tps' "$D/pgbench.log" | tr '\n' ' ') maintenance passes: $(wc -l <"$D/maintain.n" | tr -d ' ')"
-trouble() { grep -a -v 'listening on Unix socket' "$D/postgres.log" | grep -a -E 'terminated by signal|double free|is damaged|is corrupted|quarantine|TRAP'; }
+trouble() { grep -a -v 'listening on Unix socket' <(node_log ivw) | grep -a -E 'terminated by signal|double free|is damaged|is corrupted|quarantine|TRAP'; }
 diag "first trouble in the log: $(trouble | head -n 3 | cut -c1-240)"$'\n'"maintainer: $(head -n 3 "$D/maintain.err" | cut -c1-240)"
 check "pgbench ran its 16 clients to the end" test "$bench" -eq 0
 check "no statement of the 16 clients failed" test "$(grep -ac -E '^(pgbench: error|ERROR)|failed transactions: [1-9]' "$D/pgbench.log")" -eq 0

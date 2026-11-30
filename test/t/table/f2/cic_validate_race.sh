@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # The validation of CREATE UNIQUE INDEX CONCURRENTLY inserts the rows its build did not see. One of them that another transaction deleted since the snapshot of the
 # validation, and replaced by a row of the same key that the index has, is no duplicate: the index ends valid. The build and the validation stop at injection points

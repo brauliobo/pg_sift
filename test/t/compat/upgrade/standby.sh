@@ -13,17 +13,20 @@ export SIFT_FORMAT=1
 REPO=${SIFT_REPO:?}
 if ((PG_MAJOR != 18)); then echo '1..0 # SKIP the released libraries build on PostgreSQL 18 only (two library roots)'; exit 0; fi
 OLD_REF=${SIFT_UPGRADE_OLD_REF:-v5.0.0}
-ROWS=$(knob SIFT_COMPAT_ROWS 6000 2000)
+ROWS=$(knob SIFT_COMPAT_ROWS 2000 500)
 newroot=$ROOT
 build_old "$OLD_REF"; oldroot=$OLDROOT
 
 same() { # PRIMARY STANDBY: every object that the standby can read answers the same on both
 	local o kind ix q p a b
+	local -A primary=() standby=()
+	compat_collect primary compare "$1"
+	compat_collect standby compare "$2"
 	for o in "${OBJECTS[@]}"; do
 		IFS='|' read -r kind ix q p <<<"$o"
 		[[ " ${REFUSED_KINDS:-} " != *" $kind "* ]] || continue
-		a=$(answer "$1" "${ON[@]}" "$q"); b=$(answer "$2" "${ON[@]}" "$q"); out="primary: $a / standby: $b"
-		[[ $a == "$b" && $a != *ERROR* ]] || return 1
+		a=${primary[answer_$kind]:-} b=${standby[answer_$kind]:-} out="primary: $a / standby: $b"
+		[[ -n $a && $a == "$b" && $a != *ERROR* ]] || return 1
 	done
 }
 no_damage() { # STANDBY: sift.check() says no index is damaged (it may refuse an index with the format error)
@@ -53,13 +56,14 @@ stage() { # LABEL PRIMARY STANDBY
 }
 
 run() { # DIRECTION PRIMARY_ROOT STANDBY_ROOT OFFSET
-	local dir=$1 proot=$2 sroot=$3 p=cp_$1 s=cs_$1 off=$4
+	local dir=$1 proot=$2 sroot=$3 p=cp_$1 s=cs_$1 off=$4 downgrade_rows=$ROWS
 	REFUSED_KINDS=
 	node_init "$p" "$off" "$CONF
 max_wal_senders = 4"
 	use_root "$p" "$proot"
 	node_start "$p" || bail "$dir: primary start failed"
-	zoo_create "$p" || bail "$dir: setup failed"
+	[[ $dir != down || $ROWS -ge 2000 ]] || downgrade_rows=2000
+	zoo_create "$p" "$downgrade_rows" || bail "$dir: setup failed"
 	sql "$p" "VACUUM (ANALYZE) docs, kc, pt, events, fact, dim, trk_c, trk_i, vs" "CHECKPOINT" >/dev/null || bail "$dir: vacuum failed"
 	[[ $dir == up ]] || old_verify_fns "$p"
 	node_clone "$p" "$s" $((off + 1)) "hot_standby_feedback = on

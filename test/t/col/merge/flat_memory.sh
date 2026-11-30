@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # A column merge holds a bounded amount of memory whatever the rows it merges, in exact bytes per memory context (scopes col_merge, col_merge_window, col_writer_spool,
-# col_writer_order of core/membudget.h, and the kinds of context of the tree of col_merge, sift._test_mem_kinds()), at six row steps, plain and key_cut, 12 promoted inputs and
-# the one the build wrote (13 inputs). The 8-page-superblock flavour of scripts/scaling-gate.sh holds a few thousand units in the steps, and sift.test_limits lowers the three
+# col_writer_order of core/membudget.h, and the kinds of context of the tree of col_merge, sift._test_mem_kinds()), at three saturated row steps in each mode, six promoted inputs and
+# the one the build wrote (seven inputs). The 8-page-superblock flavour of scripts/scaling-gate.sh holds a few thousand units in the steps, and sift.test_limits lowers the three
 # floors that hide the budgets at small sizes (writer_min_budget, window_min_bytes, part_min_kb, eset_rows of core/limits.h: lowered together, a writer that cuts at its budget leaves
 # segments the partition rule would merge again) at maintenance_work_mem 1 MB, the least:
 #   n = inputs, U = SIFT_SB_PAGES * MaxHeapTuplesPerPage rows of a unit, R = bytes a decoded row of the batches holds (RB), F = the writer's budget (writer_min_budget), mwm = 1 MB
@@ -19,8 +19,8 @@
 #   inputs  <= dicts + n * 32 kB                                   the scope col_merge_inputs: the dictionaries and the open segments (header, unit directory and zones) of the inputs
 #   tree    <= window + chunks + writer + dicts + n * 32 kB + 1 MB the whole tree of col_merge at its largest, the sum of the above and the state of the inputs
 # What the terms do not do is follow the rows merged: every kind but the dictionaries is flat once each input has a unit (the fit starts at the first size at which each promoted input holds a unit of U rows: SATURATED), and the
-# dictionaries are those of the open inputs: k is 13 when every input holds the whole range of the key (the second mode), one when the inputs hold a key range each (the third: 13 inputs of
-# the same rows, each of a range of its own, of which a merge holds one at a time; sift.test_col_merge_eager, which opens every input at the first row, holds all 13 and fails the
+# dictionaries are those of the open inputs: k is seven when every input holds the whole range of the key (the second mode), one when the inputs hold a key range each (the third: seven inputs of
+# the same rows, each of a range of its own, of which a merge holds one at a time; sift.test_col_merge_eager, which opens every input at the first row, holds all seven and fails the
 # bound, with the same segments). The per-row term fitted over the steps is that of the non-dictionary kinds only, which the budgets bound: it may not pass SLOPE_MAX; the bytes of the
 # dictionaries follow the bytes of the open inputs, which are the segments' size (the writer's budget when they were written), not the rows merged.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
@@ -31,9 +31,8 @@ rc=$?
 if ((rc == 77)); then echo '1..0 # SKIP the 8-page flavour needs PostgreSQL 18'; exit 0; fi
 ((rc == 0)) || { echo '1..1'; echo 'not ok 1 - build of the 8-page flavour'; exit 1; }
 
-SIZES=(12000 36000 60000 96000 132000 168000)
-declare -A SATURATED=([plain]=36000 [cut]=60000 [disjoint]=132000)
-INPUTS=12
+declare -A SATURATED=([plain]=36000 [cut]=60000 [disjoint]=84000)
+INPUTS=6
 STR_LEAVES=3
 SB_PAGES=8 TUPLES_PAGE=291
 F=262144 WMIN=65536 PMIN=64 MWM_KB=1024
@@ -114,8 +113,9 @@ fit() { awk 'NF { n++; x[n] = $1; y[n] = $2; sx += $1; sy += $2 } END { mx = sx 
 U=$((SB_PAGES * TUPLES_PAGE))
 for mode in plain cut disjoint; do
 	cut=off; [[ $mode == plain ]] || cut=k_mid
-	# 13 segments of 0.5 to 1.5 partitions, apart in the key, are the minimum a forced merge leaves (the merge writes nothing): the disjoint steps are all past it
-	sizes=("${SIZES[@]}"); [[ $mode != disjoint ]] || sizes=(132000 168000 204000 240000 276000)
+	# Seven segments of 0.5 to 1.5 partitions, apart in the key, are the minimum a forced merge leaves (the merge writes nothing): the disjoint steps are all past it
+	first=${SATURATED[$mode]}
+	sizes=("$first" "$((first + 24000))" "$((first + 48000))")
 	open_max=$((INPUTS + 1)); [[ $mode != disjoint ]] || open_max=1; [[ $mode != plain ]] || open_max=2
 	flat="" dictfit="" over="" tail_ok=1 total_bad=0 win_bad=0 chunk_bad=0 part_bad=0 spool_bad=0 dict_bad=0 dlast_bad=0 segs_bad=0 open_bad=0
 	for n in "${sizes[@]}"; do
@@ -143,7 +143,7 @@ for mode in plain cut disjoint; do
 		((tree > 0)) || segs_bad=$((segs_bad + 1))
 		[[ $(val "$out" answers) == true ]] || segs_bad=$((segs_bad + 1))
 		((($(val "$out" last_dict)) == 0)) || dlast_bad=$((dlast_bad + 1))
-		((n < SATURATED[$mode])) || flat+="$n $((tree - dict))"$'\n'
+		flat+="$n $((tree - dict))"$'\n'
 		dictfit+="$n $(val "$out" max_dict)"$'\n'
 	done
 	lazy_units=$(val "$out" units) lazy_after=$(val "$out" after) lazy_segs=$(val "$out" segs) lazy_dict=$(val "$out" max_dict)

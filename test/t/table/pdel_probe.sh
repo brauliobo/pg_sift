@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # The uniqueness probe of a sift_table asks whether the version it meets was deleted by a pending delete: the deletes the transaction holds in memory and the ones written to the chain of the
 # partition. It asks the row by its address of the log of the partition, so a bulk UPDATE of a table with a primary key reads the chain a few times (when the transaction appends to it) and not once
 # for each row: sift._test_pend_del_reads counts the reads, and 4 UPDATEs of 10,000 rows each in one transaction, which probe 40,000 times, read the chain fewer than 300 times; so does one UPDATE
@@ -44,5 +45,5 @@ out=$(sql pp "BEGIN" "SAVEPOINT s" "DELETE FROM t WHERE k = 10" "ROLLBACK TO s" 
 check "a delete a savepoint rolled back leaves the key a duplicate" bash -c "[[ \$1 == *'duplicate key value violates unique constraint'* ]]" _ "$out"
 out=$(sql pp "SELECT (SELECT count(*) FROM t) || ' ' || (SELECT count(*) FROM w)")
 check "the tables hold the rows that committed" test "$out" == "6000 6000"
-check "no backend died" test "$(grep -ac 'terminated by signal' "$(dir pp)/postgres.log")" -eq 0
+check "no backend died" test "$(grep -ac 'terminated by signal' <(node_log pp))" -eq 0
 finish

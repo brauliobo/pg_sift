@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # The pacer measures the client backends against the CPUs of the host, not against max_parallel_workers: six running queries with the default 8 parallel workers on a host of many cores are a
 # busy server (moderate: P2 and P3 still run, paced) and not a saturated one (throttled: P2 and P3 wait). Needs 16 cores, so that six queries are under three quarters of them.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"

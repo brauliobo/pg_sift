@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # The delete of the version an UPDATE of a sift_table replaced is two records of the pending deletes of its partition: the address of the old version with a flag that says it was an UPDATE, and the
 # address of the new one with the flag of a successor. The set of addresses a snapshot sees deleted (the one a reader of the partition matches rows with) holds the address of each replaced version
@@ -9,7 +10,7 @@
 plan 5
 [[ -n ${SIFT_TESTING:-} ]] || { skip 5 "needs the pending deletes of the testing flavour"; finish; }
 node_init pd 99 "autovacuum = off
-sift.maintenance_naptime = 60000
+sift.async_maintenance = off
 sift.test_create_format1 = off"
 node_start pd || bail "start failed"
 sql pd "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" \

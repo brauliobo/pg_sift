@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # An UPDATE that changes no leaf of the index but moves the row to another heap address is a record of the column delta chain: the part keeps the address the row had, and the delete of the row
 # that follows names it by the new one. The summary read of a scope matched the pending deletes with the addresses of the part, so a deleted row stayed in the cubes of every snapshot that sees
@@ -7,7 +8,7 @@
 
 plan 2
 node_init rv 96 "autovacuum = off
-sift.maintenance_naptime = 60000${SIFT_TESTING:+
+sift.async_maintenance = off${SIFT_TESTING:+
 sift.test_create_format1 = off}"
 node_start rv || bail "start failed"
 SCOPE="scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id) max_multiplicity(8)'"

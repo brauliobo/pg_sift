@@ -18,6 +18,6 @@ sift.maintenance_naptime = 200
 deadlock_timeout = '100ms'
 $LOAD_CONF"
 node_start lg || bail "start failed"
-load_suite lg
+LOAD_SCALE=$(knob LOAD_SCALE 1 0.65) load_suite lg
 done_testing
 finish

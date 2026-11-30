@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # The column delta chain of a partition is kept by the backend for the writes to its rows (src/table/f2/chain_cache.c). A chain that grows by one transaction after another is read from its
 # newest page on, not whole each time: 40 transactions that each update 400 rows of a table whose chain grows by 3 pages read the pages of the chain once (sift._test_chain_cache_pages counts
 # them), a few hundred, and not the 2,000 that a whole read of the chain for each transaction costs. The rows are as exact as ever, whatever happens to the chain in between: a writer of
@@ -23,7 +24,7 @@ sql cc "CREATE EXTENSION pg_sift_test CASCADE" \
 BUMP="UPDATE %s SET v = v + 1 WHERE id %% 10 = %d;\n"
 bump() { printf "$BUMP" "$1" "$2"; }
 # other SQL: a statement run by a session of its own, from the session that runs the script
-other() { printf '\\! psql -X -q -h %s -p %s -U postgres -d postgres -c "%s"\n' "$(dir cc)/sock" "$(port cc)" "$1"; }
+other() { printf '\\! psql -X -q -h %s -p %s -U postgres -d %s -c "%s"\n' "$(node_sock cc)" "$(port cc)" "$(node_db cc)" "$1"; }
 same_rows() { sql cc "SELECT count(*) FROM (SELECT * FROM h EXCEPT SELECT * FROM hs) d, (SELECT 1) one" | tr -d '\n'; }
 
 out=$({

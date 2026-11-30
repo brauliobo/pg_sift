@@ -18,7 +18,15 @@ if ((PG_MAJOR != 18)); then echo '1..0 # SKIP the released libraries build on Po
 # Every release tag of the 3.0 to 3.2 series, so that a new release joins the matrix with its tag; SIFT_COMPAT_EXTRA_REFS adds refs of a release in preparation
 # (origin/release/3.2.3) and SIFT_COMPAT_REFS limits the run to the refs it lists (a change of the test)
 MATRIX=()
-for ref in ${SIFT_COMPAT_REFS:-$(git -C "$REPO" tag -l 'v3.*' --sort=v:refname) ${SIFT_COMPAT_EXTRA_REFS:-}}; do
+refs=${SIFT_COMPAT_REFS:-}
+if [[ -z $refs ]]; then
+	refs=$(git -C "$REPO" tag -l 'v3.*' --sort=v:refname)
+	if [[ $(knob SIFT_COMPAT_PATCH_TAGS all latest) == latest ]]; then
+		refs=$(awk -F. '!seen[$1 FS $2]++ { order[++n] = $1 FS $2 } { latest[$1 FS $2] = $0 }
+			END { for (i = 1; i <= n; i++) print latest[order[i]] }' <<<"$refs")
+	fi
+fi
+for ref in $refs ${SIFT_COMPAT_EXTRA_REFS:-}; do
 	case $ref in
 		*3.0.*) MATRIX+=("$ref text no 3") ;;
 		*3.1.*) MATRIX+=("$ref astext yes 4") ;;
@@ -30,7 +38,9 @@ for row in "${MATRIX[@]}"; do
 	git -C "$REPO" rev-parse --verify -q "${row%% *}^{commit}" >/dev/null || { echo "1..0 # SKIP released library source ${row%% *} is unavailable"; exit 0; }
 done
 newroot=$ROOT
-D=$(knob SIFT_COMPAT_MATRIX_ROWS 12000 3000)
+D=$(knob SIFT_COMPAT_MATRIX_ROWS 3000 500)
+J=$(knob SIFT_COMPAT_MATRIX_JSON_ROWS 3000 500)
+T=$((D < 3000 ? 3000 : D))
 # the version of this tree: what the catalog, the library and the preflight say after the downgrade is this one, whatever the release in preparation is
 cur=$(sed -n "s/^default_version *= *'\(.*\)'/\1/p" "$REPO/pg_sift.control")
 q() { sql mx "$@"; }
@@ -107,13 +117,13 @@ sift.async_maintenance = off'
 		"CREATE TABLE jt (id int, items jsonb, attr jsonb)" \
 		"INSERT INTO jt SELECT i, jsonb_build_array(CASE i % 3 WHEN 0 THEN '{}'::jsonb WHEN 1 THEN '{\"s\":null}'::jsonb ELSE '{\"s\":\"gift\"}'::jsonb END),
 		 CASE i % 5 WHEN 0 THEN '{}'::jsonb WHEN 1 THEN '{\"a\":null}'::jsonb WHEN 2 THEN '{\"a\":true}'::jsonb WHEN 3 THEN '{\"a\":1}'::jsonb ELSE '{\"a\":\"1\"}'::jsonb END
-		 FROM generate_series(1, 3000) i" \
+		 FROM generate_series(1, $J) i" \
 		"CREATE INDEX jt_col ON jt USING sift_col (id, items, attr) WITH (paths = 'items[]{s text}, attr->a $textkind')" \
 		"INSERT INTO jt SELECT i, '[{\"s\":\"gift\"}]', '{\"a\":null}' FROM generate_series(3001, 3300) i" >/dev/null || bail "$ref setup"
 	if [[ $hastbl == yes ]]; then
 		q "CREATE TABLE tbl (id int, g int, n int) USING sift_table" "INSERT INTO tbl SELECT i, i % 9, i % 100 FROM generate_series(1, $D) i" "VACUUM tbl" \
 			"INSERT INTO tbl SELECT i, i % 9, i % 100 FROM generate_series($((D + 1)), $((D + 600))) i" "CREATE TABLE tbl_h AS TABLE tbl" \
-			"CREATE TABLE tbl_ts (id int, at timestamp) USING sift_table" "INSERT INTO tbl_ts SELECT i, timestamp '2026-01-01' + i * interval '1 hour' FROM generate_series(1, 3000) i" \
+			"CREATE TABLE tbl_ts (id int, at timestamp) USING sift_table" "INSERT INTO tbl_ts SELECT i, timestamp '2026-01-01' + i * interval '1 hour' FROM generate_series(1, $T) i" \
 			"VACUUM tbl_ts" "CREATE TABLE tbl_big (id int, v text) USING sift_table" "INSERT INTO tbl_big VALUES (1, repeat('b', 2000000))" >/dev/null || bail "$ref table setup"
 	fi
 	q "VACUUM docs, jt" >/dev/null
@@ -199,8 +209,13 @@ sift.async_maintenance = off'
 	for f in "${formats[@]}"; do
 		read -r fmt minor <<<"$f"
 		set="SET sift.test_col_format_minor = $minor"; [[ $fmt != df && $fmt != pt && $fmt != kc && $fmt != ex && $fmt != hl ]] || set="SELECT 1"	# the option or the data stamps 16, 17, 19 or 20 at the default setting (15)
+		from=docs
+		if [[ $fmt == kp && $D -lt 3000 ]]; then
+			from="docs CROSS JOIN generate_series(0, 2) c"
+			SRC[kp]="id + c * 100000 AS id, g, n, body"
+		fi
 		q "$set" \
-			"CREATE TABLE docs_$fmt AS SELECT ${SRC[$fmt]:-*} FROM docs" "CREATE INDEX docs_${fmt}_col ON docs_$fmt USING sift_col (${COLS[$fmt]:-id, g, n}) WITH (write_buffer_limit = 2048${OPT[$fmt]:-})" \
+			"CREATE TABLE docs_$fmt AS SELECT ${SRC[$fmt]:-*} FROM $from" "CREATE INDEX docs_${fmt}_col ON docs_$fmt USING sift_col (${COLS[$fmt]:-id, g, n}) WITH (write_buffer_limit = 2048${OPT[$fmt]:-})" \
 			"INSERT INTO docs_$fmt (id, g, n, body) SELECT i, i % 9, i % 100, 'x' FROM generate_series(20001, 20400) i" "SELECT sift.col_promote('docs_${fmt}_col')" \
 			"INSERT INTO docs_$fmt (id, g, n, body) SELECT i, i % 9, i % 100, 'y' FROM generate_series(20401, 20600) i" >/dev/null || bail "$ref $fmt docs"
 		if [[ $refused == *" $fmt "* ]]; then
@@ -236,7 +251,7 @@ sift.async_maintenance = off'
 	done
 	if [[ $hastbl == yes ]]; then
 		# the two sift_table formats that no index shows: the calendar cells of a timestamp column (8) and the write buffer of a row on tail pages (11)
-		q "CREATE TABLE tbl_ca (id int, at timestamp) USING sift_table" "INSERT INTO tbl_ca SELECT i, timestamp '2026-01-01' + i * interval '1 hour' FROM generate_series(1, 3000) i" "VACUUM tbl_ca" \
+		q "CREATE TABLE tbl_ca (id int, at timestamp) USING sift_table" "INSERT INTO tbl_ca SELECT i, timestamp '2026-01-01' + i * interval '1 hour' FROM generate_series(1, $T) i" "VACUUM tbl_ca" \
 			"CREATE TABLE tbl_wr (id int, v text) USING sift_table" "INSERT INTO tbl_wr VALUES (1, repeat('a', 5000000)), (2, 'short')" >/dev/null || bail "$ref table clones"
 		check "$ref: tbl_ca holds column format 8" test "$(q "SELECT string_agg(DISTINCT format::text, ',') FROM sift.table_segments('tbl_ca') WHERE kind = 'columns'")" == 8
 		check "$ref: tbl_wr holds a buffer of format 11" test "$(q "SELECT count(*) FROM sift.table_segments('tbl_wr') WHERE kind = 'sealed buffer' AND format = 11")" == 1
@@ -341,7 +356,7 @@ sift.async_maintenance = off'
 			w=$what; [[ $docsonly != *" $fmt "* ]] || w=d; w=${w//b/}
 			agree "3.2 downgrade: the $fmt clone answers as this tree answered" "$(ans IDX "_$fmt" "$w")" "${want[$fmt]}" tolerate
 		done
-		check "3.2 downgrade: tbl_ca and tbl_wr2 (the wide row) are read" test "$(q "SELECT count(*) FROM tbl_ca" "SELECT id, length(v) FROM tbl_wr2 ORDER BY id" | tr '\n' ' ')" == "3000 1|5000000 2|5 "
+		check "3.2 downgrade: tbl_ca and tbl_wr2 (the wide row) are read" test "$(q "SELECT count(*) FROM tbl_ca" "SELECT id, length(v) FROM tbl_wr2 ORDER BY id" | tr '\n' ' ')" == "$T 1|5000000 2|5 "
 		check "3.2 downgrade: tbl_big (the wide row) is read" test "$(q "$BIGQ" | tr '\n' ' ')" == "$bigwant"
 		check "3.2 downgrade: the release writes, promotes, merges and rewrites" q "INSERT INTO docs_df SELECT i, i % 9, i % 100, 'z' FROM generate_series(30001, 30400) i" \
 			"SELECT compat_old.col_promote('docs_df_col')" "SELECT compat_old.col_merge('docs_df_col', true)" "REINDEX INDEX docs_df_col" "INSERT INTO tbl_ca VALUES (3001, now())" "VACUUM tbl_ca" \

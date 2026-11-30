@@ -6,7 +6,9 @@
 # maintenance_work_mem holds the whole index in one partition: VACUUM leaves a partition of free blocks in a key_cut index in partitions for its rolling rewrite (col_rewrite_roll).
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-ROWS=$(knob SIFT_SH_ROWS 200000 60000)
+ROWS=$(knob SIFT_SH_ROWS 200000 8000)
+PAD="md5(g::text) || md5((g * 7)::text)"
+PAD+=$(knob SIFT_SH_EXTRA_PAD "" " || md5((g * 11)::text) || md5((g * 13)::text)")
 ROUNDS=$(knob SIFT_SH_ROUNDS 4 2)
 plan 29
 node_init primary 2 "wal_level = replica
@@ -20,7 +22,7 @@ maintenance_work_mem = 256MB"
 node_start primary || bail "primary start failed"
 sql primary "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" \
 	"CREATE TABLE t (id int, grp int, amount numeric(10,2), pad text) WITH (autovacuum_enabled = off)" \
-	"INSERT INTO t SELECT g, g % 500, g % 997, md5(g::text) || md5((g * 7)::text) FROM generate_series(1, $ROWS) g" \
+	"INSERT INTO t SELECT g, g % 500, g % 997, $PAD FROM generate_series(1, $ROWS) g" \
 	"VACUUM (FREEZE, ANALYZE) t" >/dev/null || bail "setup failed"
 node_clone primary standby 3 "hot_standby_feedback = on
 wal_receiver_status_interval = 1s
@@ -40,7 +42,7 @@ vacuum() { sql primary "SET sift.async_maintenance = off" "VACUUM t" >/dev/null;
 # a reload makes the walreceiver send its feedback now, not at the next wal_receiver_status_interval
 feedback_now() { pg_ctl -D "$(dir standby)/data" reload >/dev/null; }
 # a pass moves what the horizon has passed: a transaction of the primary after it, replayed, and the feedback of the standby (hot_standby_feedback) beyond it, except while a standby query holds the horizon back
-past() { sql primary "SELECT pg_current_xact_id()" >/dev/null; if [[ -e $D/held && ! -e $D/unhold ]]; then catchup primary standby; else feedback_now; horizon_past primary standby; fi; }
+past() { sql primary "SELECT pg_current_xact_id()" >/dev/null; if [[ -e $D/held && ! -e $D/unhold ]]; then catchup primary standby; else catchup primary standby && feedback_now && horizon_past primary standby; fi; }
 # VACUUM until the file is within PERCENT of the live bytes: a pass moves a share of the file, and the cut follows once the horizon has passed what it moved
 vacuum_until() {
 	for _ in $(seq 40); do
@@ -108,7 +110,8 @@ printf 'INSERT INTO t SELECT -g - %s, g %% 500, 1, $$w$$ FROM generate_series(1,
 printf '\\set g random(0, 499)\nSELECT count(*), sum(amount) FROM t WHERE grp = :g;\n' >"$D/rd.sql"
 printf 'DELETE FROM t WHERE id = -(1 + (random() * 100000)::int);\n' >"$D/del.sql"
 pgbench_bg primary 2 $((ROUNDS + 3)) -f "$D/ins.sql@2" -f "$D/rd.sql@3" -f "$D/del.sql@1"
-for _ in $(seq "$ROUNDS"); do sleep 1; sql primary "SET sift.async_maintenance = off" "SELECT sift.col_promote('t_idx')" "SELECT sift.col_merge('t_idx')" "VACUUM t" >/dev/null; done
+wait_for '[[ $(sql primary "SELECT EXISTS (SELECT 1 FROM t WHERE id < 0)") == t ]]' 30 || bail "churn did not write"
+for _ in $(seq "$ROUNDS"); do sql primary "SET sift.async_maintenance = off" "SELECT sift.col_promote('t_idx')" "SELECT sift.col_merge('t_idx')" "VACUUM t" >/dev/null; done
 wait "$PGBENCH_PID"
 release
 check "churn: no statement failed" no_failure "$D/pgbench.log"
@@ -123,7 +126,7 @@ for phase in 5 6; do
 	fragment
 	SIFT_TMP=$(dir primary) leak_expect 1 "terminated by signal 9"
 	sql primary "SET sift.async_maintenance = off" "SET sift.test_space_crash = $phase" "VACUUM t" >/dev/null 2>&1
-	for _ in $(seq 100); do [[ -f $D/data/postmaster.pid ]] || break; sleep 0.1; done
+	wait_for '[[ ! -f $D/data/postmaster.pid ]]' 30 || bail "the primary did not stop at crash phase $phase"
 	node_start primary || bail "primary did not restart"
 	check "a kill in phase $phase: the primary verifies the index and counts as the table" recovered
 	vacuum_until

@@ -1,3 +1,4 @@
+((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # Shared by upgrade_compat.sh and upgrade_compat_standby.sh (sourced after common.bash): the zoo of objects one library writes and another opens, and the
 # checks of one object kind (it verifies with sift.check and answers as the heap).
 CONF="autovacuum = off
@@ -46,45 +47,86 @@ old_verify_fns() {
 }
 # on_older_library NODE: the node runs a library older than this tree's over a catalog that has compat_old
 on_older_library() { [[ ${NODE_ROOT[$1]:-$newroot} != "$newroot" && $(sql "$1" "SELECT to_regprocedure('compat_old.check_rows(regclass[])') IS NOT NULL") == t ]]; }
-# problems NODE RELATIONS: the problems sift.check finds in the relations (an SQL expression of a regclass array), a row each: the relation, the problem
+old_problem_sql() { echo "SELECT p FROM compat_old.check_rows($1) p"; }
+problem_sql() { echo "SELECT c.index::text || ' ' || c.problem || ' ' || coalesce(c.detail, '') FROM unnest($1) u, LATERAL sift.check(u) c"; }
+relations() { echo "coalesce((SELECT array_agg(inhrelid::regclass) FROM pg_inherits WHERE inhparent = $1::regclass), ARRAY[$1::regclass])"; }
 problems() {
-	if on_older_library "$1"; then sql "$1" "SELECT p FROM compat_old.check_rows($2) p" 2>&1
-	else sql "$1" "SELECT c.index::text || ' ' || c.problem || ' ' || coalesce(c.detail, '') FROM unnest($2) u, LATERAL sift.check(u) c" 2>&1; fi
+	if on_older_library "$1"; then sql "$1" "$(old_problem_sql "$2")" 2>&1
+	else sql "$1" "$(problem_sql "$2")" 2>&1; fi
 }
-sound() { local n=$1; shift; out=$(problems "$n" "coalesce((SELECT array_agg(inhrelid::regclass) FROM pg_inherits WHERE inhparent = $1::regclass), ARRAY[$1::regclass])"); [[ -z $out ]]; }
+sound() { out=$(problems "$1" "$(relations "$2")"); [[ -z $out ]]; }
 sound_all() {
 	if on_older_library "$1"; then out=$(problems "$1" "$SIFT_RELS" | grep -vE "^(${2//,/|}) ")
 	else out=$(sql "$1" "SELECT index::text || ' ' || problem FROM sift.check() WHERE index::text <> ALL ('{${2:-}}')" 2>&1); fi
 	[[ -z $out ]]
 }
-# refused NODE QUERY: the library cannot read what a newer one wrote and says so with the format error and the hint, not with damage or an answer
-refused() { out=$(answer "$1" "${ON[@]}" "$2"); [[ $out =~ ERROR.*this\ build.*reads && $out == *REINDEX* && $out != *corrupted* ]]; }
-# kinds in REFUSED_KINDS (space separated) are the ones the library must refuse; every other kind verifies and answers as the heap
-compat() { # DIRECTION VARIANT NODE: one COMPAT line and one check for each object kind
-	local dir=$1 var=$2 n=$3 o kind ix q p ok
+compat_statements() {
+	local mode=$1 older=$2 o kind ix q p rels
+	printf '%s\n' '\set ON_ERROR_STOP off'
+	if [[ $mode == check || $mode == restore ]]; then
+		printf 'SELECT %s AS compat_old \\gset\n' "$older"
+		for o in "${OBJECTS[@]}"; do
+			IFS='|' read -r kind ix q p <<<"$o"
+			[[ " ${REFUSED_KINDS:-} " != *" $kind "* ]] || continue
+			rels=$(relations "'$ix'")
+			printf '\\echo compat_verify_%s\n\\if :compat_old\n%s;\n\\else\n%s;\n\\endif\n' "$kind" \
+				"$(old_problem_sql "$rels")" "$(problem_sql "$rels")"
+		done
+	fi
+	printf '%s\n' '\echo compat_setup'
+	if [[ $mode == check ]]; then printf '%s;\n' "${OFF[@]}"; else printf '%s;\n' "${ON[@]}"; fi
 	for o in "${OBJECTS[@]}"; do
 		IFS='|' read -r kind ix q p <<<"$o"
-		ok=FAIL
+		[[ $mode == read || " ${REFUSED_KINDS:-} " != *" $kind "* ]] || continue
+		[[ $mode != check ]] || q=${p:-$q}
+		printf '\\echo compat_answer_%s\n%s;\n' "$kind" "$q"
+	done
+}
+compat_collect() {
+	local -n result=$1
+	local mode=$2 node=$3 runner=${4:-sql} older=false line key=setup
+	if [[ ${NODE_ROOT[$node]:-$newroot} != "$newroot" ]]; then older="to_regprocedure('compat_old.check_rows(regclass[])') IS NOT NULL"; fi
+	while IFS= read -r line; do
+		if [[ $line == compat_setup ]]; then
+			key=setup
+		elif [[ $line =~ ^compat_(verify|answer)_([a-z0-9_-]+)$ ]]; then
+			key=${BASH_REMATCH[1]}_${BASH_REMATCH[2]}
+		else
+			result[$key]+="$line "
+		fi
+	done < <(compat_statements "$mode" "$older" | "$runner" "$node" 2>&1)
+}
+compat() { # DIRECTION VARIANT NODE [report]: one COMPAT line per kind; report leaves the reverse smoke informational
+	local dir=$1 var=$2 n=$3 o kind ix q p ok got want
+	local -A heap=() sift=()
+	compat_collect heap check "$n"
+	compat_collect sift read "$n"
+	for o in "${OBJECTS[@]}"; do
+		IFS='|' read -r kind ix q p <<<"$o"
+		ok=FAIL got=${sift[answer_$kind]:-} want=${heap[answer_$kind]:-}
 		if [[ " ${REFUSED_KINDS:-} " == *" $kind "* ]]; then
-			refused "$n" "$q" && ok=PASS
+			[[ -z ${sift[setup]:-} && $got =~ ERROR.*this\ build.*reads && $got == *REINDEX* && $got != *corrupted* ]] && ok=PASS
 			echo "# COMPAT $kind $dir $var refused $ok"
 			check "$dir/$var: $kind ($ix) is refused with the format error" test "$ok" == PASS
+			[[ $ok == PASS ]] || diag "$got"
 			continue
 		fi
-		{ sound "$n" "'$ix'" && agree "$n" "$ix" "$q" "$p"; } && ok=PASS
+		out="verify: ${heap[verify_$kind]:-} sift: $got / heap: $want"
+		[[ -z ${sift[setup]:-}${heap[setup]:-}${heap[verify_$kind]:-} && -n $got && $got != *ERROR* && $got == "$want" ]] && ok=PASS
 		echo "# COMPAT $kind $dir $var $ok"
-		check "$dir/$var: $kind ($ix) verifies and answers as the heap" test "$ok" == PASS
+		[[ ${4:-} == report ]] || check "$dir/$var: $kind ($ix) verifies and answers as the heap" test "$ok" == PASS
 		[[ $ok == PASS ]] || diag "$out"
 	done
 }
 heap_counts() { sql "$1" "SELECT 'docs=' || count(*) FROM docs" "SELECT 'tbl=' || count(*) FROM tbl" "SELECT 'trk=' || count(*) FROM trk_c" "SELECT 'vs=' || count(*) FROM vs" | tr '\n' ' '; }
 
 
-# zoo_create NODE: every index kind of the matrix on generic data
+# zoo_create NODE [DOWNGRADE_ROWS]: every index kind of the matrix on generic data
 zoo_create() {
+	local downgrade_rows=${2:-$ROWS}
 	sql "$1" "CREATE EXTENSION pg_sift" \
 	"CREATE TABLE docs (id int PRIMARY KEY, g int, n int, body text)" \
-	"INSERT INTO docs SELECT i, i % 9, i % 100, 'alpha' || i % 5 || ' beta' || i % 11 FROM generate_series(1, $ROWS) i" \
+	"INSERT INTO docs SELECT i, i % 9, i % 100, 'alpha' || i % 5 || ' beta' || i % 11 FROM generate_series(1, $downgrade_rows) i" \
 	"CREATE INDEX docs_idx ON docs USING sift (body)" "CREATE INDEX docs_col ON docs USING sift_col (id, g, n)" \
 	"CREATE TABLE kc (id int PRIMARY KEY, k int, v int)" "INSERT INTO kc SELECT i, i % 20, i % 50 FROM generate_series(1, $ROWS) i" \
 	"CREATE INDEX kc_cut ON kc USING sift_col (id, k, v) WITH (key_cut = 'k')" "CREATE INDEX kc_auto ON kc USING sift_col (k, v)" \
@@ -101,7 +143,7 @@ zoo_create() {
 	"CREATE INDEX fact_col ON fact USING sift_col (id, dim_id, v)" \
 	"CREATE TABLE trk_c (id int PRIMARY KEY, g int, v int)" "INSERT INTO trk_c SELECT i, i % 8, i % 60 FROM generate_series(1, $ROWS) i" \
 	"CREATE INDEX trk_c_col ON trk_c USING sift_col (id, g, v) WITH (track_changes = 'ctid')" \
-	"CREATE TABLE trk_i (id int PRIMARY KEY, g int, v int)" "INSERT INTO trk_i SELECT i, i % 8, i % 60 FROM generate_series(1, $ROWS) i" \
+	"CREATE TABLE trk_i (id int PRIMARY KEY, g int, v int)" "INSERT INTO trk_i SELECT i, i % 8, i % 60 FROM generate_series(1, $downgrade_rows) i" \
 	"CREATE INDEX trk_i_col ON trk_i USING sift_col (id, g, v) WITH (track_changes = 'id')" \
 	"CREATE TABLE tbl (id int, g int, n int) USING sift_table" "INSERT INTO tbl SELECT i, i % 9, i % 100 FROM generate_series(1, $ROWS) i" "VACUUM tbl" \
 	"CREATE TABLE vs (id int, a text, b text, n int)" \

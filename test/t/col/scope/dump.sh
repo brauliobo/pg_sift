@@ -32,13 +32,20 @@ Q_SET="SELECT count(*), sum(v) FROM events e WHERE sift.in_scope('events_col'::r
 P_SET="SELECT count(*), sum(v) FROM events e WHERE EXISTS (SELECT 1 FROM tenant_scope s WHERE s.dim_a_id = e.dim_a_id AND s.tenant_id IN (2, 5, 9))"
 Q_PAIR="SELECT k, (SELECT count(*) FROM events e WHERE sift.in_scope('events_col'::regclass, 'tenant_id', e.dim_a_id, k)) FROM generate_series(1, 13) k ORDER BY k"
 P_PAIR="SELECT k, (SELECT count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = k) FROM generate_series(1, 13) k ORDER BY k"
-reads() { # DB: the scope forms and the join, one string each, joined by the verdict of their comparison
-	local db=$1
-	[[ $(dbq "$db" "$READ" "$Q_ONE" "$Q_SET" "$Q_PAIR") == "$(dbq "$db" "SET sift.enable_agg = off" "$P_ONE" "$P_SET" "$P_PAIR")" ]] && echo same || echo DIFFERENT
+reads() {
+	local out
+	out=$(dbq "$1" "$READ" "$Q_ONE" "$Q_SET" "$Q_PAIR" '\echo oracle' \
+		"SET sift.enable_agg = off" "$P_ONE" "$P_SET" "$P_PAIR") || return
+	[[ ${out%$'\noracle\n'*} == "${out#*$'\noracle\n'}" ]] && echo same || echo DIFFERENT
+}
+metadata() {
+	local opts edges entries
+	{ read -r opts; read -r edges; read -r entries; } < <(dbq "$@")
+	printf '%s | %s | entries %s' "$opts" "$edges" "$entries"
 }
 state() {
 	local db=$1
-	echo "$(dbq "$db" "$OPTS") | $(dbq "$db" "$EDGES") | entries $(dbq "$db" "$ENTRIES") | reads $(reads "$db")" \
+	echo "$(metadata "$db" "$OPTS" "$EDGES" "$ENTRIES") | reads $(reads "$db")" \
 		"| refused $(dbq "$db" "DO \$\$ BEGIN DROP INDEX tenant_scope_pkey; EXCEPTION WHEN dependent_objects_still_exist THEN RAISE WARNING 'refused'; END \$\$" 2>&1 | grep -c refused)"
 }
 
@@ -64,7 +71,7 @@ dbq src "${TWOHOP_STMTS[@]}" "CREATE UNIQUE INDEX grants_direct_all ON grants (d
 hopstate() { # DB: of both indexes, the option, the edges to the btrees and the journals, the entries, the reads, and how many of the two btrees of the direct grants cannot be dropped
 	local db=$1 ix out=
 	for ix in hop_col hop_using; do
-		out+="$ix: $(dbq "$db" "${OPTS//events_col/$ix}") | $(dbq "$db" "${EDGES//events_col/$ix}") | entries $(dbq "$db" "${TWOHOP_ENTRIES//hop_col/$ix}") | reads $(TWOHOP_IX=$ix twohop_reads "$db"); "
+		out+="$ix: $(metadata "$db" "${OPTS//events_col/$ix}" "${EDGES//events_col/$ix}" "${TWOHOP_ENTRIES//hop_col/$ix}") | reads $(TWOHOP_IX=$ix twohop_reads "$db"); "
 	done
 	echo "${out}refused $(dbq "$db" "DO \$\$ DECLARE b text; BEGIN FOREACH b IN ARRAY ARRAY['grants_direct', 'grants_direct_all'] LOOP BEGIN EXECUTE 'DROP INDEX ' || b; EXCEPTION WHEN dependent_objects_still_exist THEN RAISE WARNING 'refused'; END; END LOOP; END \$\$" 2>&1 | grep -c refused)"
 }
@@ -133,10 +140,10 @@ done
 FOLLOW="SELECT (SELECT string_agg(source || ':' || source_column || ':' || pairs || ':' || definition, ',') FROM sift.scope_follows) || ' ' || (SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'sift\_scope\_%')
 	|| ' ' || (SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'sift\_scope\_%' AND tgnargs > 0)"
 FOLLOWS="fs.fl_src2:tenant:fl_pairs2:fl_view 4 0"
-followed() { # DB: a write to the source changes the pairs, and the state is the one the tables have now
-	local db=$1
-	dbq "$db" "INSERT INTO fs.fl_src2 (tenant, dim_a_id) VALUES (9, 90)" >/dev/null
-	echo "$(dbq "$db" "$FOLLOW") $(dbq "$db" "SELECT count(*) FROM fl_pairs2 WHERE tenant_id = 9 AND dim_a_id = 90") $(dbq "$db" "SELECT count(*) FROM (TABLE fl_pairs2 EXCEPT TABLE fl_view) d")"
+followed() {
+	dbq "$1" "INSERT INTO fs.fl_src2 (tenant, dim_a_id) VALUES (9, 90)" "$FOLLOW" \
+		"SELECT count(*) FROM fl_pairs2 WHERE tenant_id = 9 AND dim_a_id = 90" \
+		"SELECT count(*) FROM (TABLE fl_pairs2 EXCEPT TABLE fl_view) d" | paste -sd ' ' -
 }
 check "the follow after the renames and the move: its names, four triggers with no argument, a write to the source changes the pairs, which equal the view" test "$(followed fsrc)" == "$FOLLOWS 1 0"
 pg_dump "${S[@]}" -Fc -f "$D/follow.custom" fsrc

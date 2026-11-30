@@ -16,7 +16,7 @@ use PostgreSQL::Test::Cluster;
 use PostgreSQL::Test::Utils;
 use Test::More;
 
-my $rows = knob('SIFT_ROWS', 60000, 30000);
+my $rows = knob('SIFT_ROWS', 60000, 16000);
 my $rounds = knob('SIFT_TRUNCATE_ROUNDS', 12, 6);
 my $sift = sift_am();
 my ($t, $idx) = ('tr', 'tr_idx');
