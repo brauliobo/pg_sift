@@ -83,6 +83,7 @@ SET search_path = s2, public;
 -- Format major 2 tests a set of more than 8 keys on a chunk as it is stored (frame of reference, delta, runs, dictionary), and asks the storage for the pages of the granules a scan keeps
 -- in windows ahead of it also when no predicate is on the key: a predicate that rules out most granules reads little more than it uses. Every answer is the heap's.
 SET sift.test_create_format1 = off;
+SET sift.test_limits = 'f2_granule_rows=1024';
 SET client_min_messages = warning;
 \set VERBOSITY terse
 
@@ -107,9 +108,9 @@ BEGIN
 	prefetched := c[12];
 END $$;
 
--- 200000 rows; none of the columns but id is in the key: w is a delta (ascending), r a column of runs, d a dictionary of 50 strings, f a frame of reference
+-- none of the columns but id is in the key: w is a delta (ascending), r a column of runs, d a dictionary of 50 strings, f a frame of reference
 CREATE TABLE rp (id int, w int, r int, d text COLLATE "C", f int, pad text);
-INSERT INTO rp SELECT i, i * 3, i / 2000, 'd' || lpad((i % 50)::text, 2, '0'), 1000000 + (i * 7919) % 5000, repeat('x', 40) FROM generate_series(1, 200000) i;
+INSERT INTO rp SELECT i, i * 3, i / 250, 'd' || lpad((i % 50)::text, 2, '0'), 1000000 + (i * 7919) % 5000, repeat('x', 40) FROM generate_series(1, 25000) i;
 CREATE INDEX rp_idx ON rp USING sift_col (id, w, r, d, f, pad) WITH (key_order = 'id');
 SELECT sift._test_f2_check('rp_idx') ~ '^parts=[0-9]+ ' AS consistent;
 
@@ -118,7 +119,7 @@ SELECT n, parity, CASE WHEN n IN (1, 3) THEN kernels > 0 END AS by_kernels FROM 
 	(1, 'SELECT id FROM rp WHERE f IN (1000001, 1000002, 1000003, 1000004, 1000005, 1000006, 1000007, 1000008)'),
 	(2, 'SELECT id FROM rp WHERE f IN (1000001, 1000002, 1000003, 1000004, 1000005, 1000006, 1000007, 1000008, 1000009)'),
 	(3, 'SELECT id FROM rp WHERE r IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 99)'),
-	(4, 'SELECT id FROM rp WHERE w IN (3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 599997, 5)')
+	(4, 'SELECT id FROM rp WHERE w IN (3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 74997, 5)')
 ) v(n, q), LATERAL run(q) ORDER BY n;
 SELECT n, parity FROM (VALUES
 	(5, 'SELECT id FROM rp WHERE d IN (''d01'', ''d02'', ''d03'', ''d04'', ''d05'', ''d06'', ''d07'', ''d08'', ''d09'', ''nope'')'),
@@ -128,7 +129,7 @@ SELECT n, parity FROM (VALUES
 
 -- A predicate that rules out most granules asks for the pages of the few it keeps, not of every granule; one that keeps all of them asks for all
 SELECT sel.parity, all_.parity AS parity_all, all_.prefetched > 0 AS full_scan_asks_ahead, sel.prefetched * 4 < all_.prefetched AS selective_asks_less
-FROM run('SELECT id FROM rp WHERE w BETWEEN 300000 AND 303000') sel, run('SELECT id FROM rp WHERE w >= 0') all_;
+FROM run('SELECT id FROM rp WHERE w BETWEEN 37500 AND 37875') sel, run('SELECT id FROM rp WHERE w >= 0') all_;
 
 DROP TABLE rp;
 DROP FUNCTION f2_same(text), run(text);
@@ -440,6 +441,7 @@ SET search_path = s7, public;
 -- the delete of a row visible to scans at once, an UPDATE that no index column sees writing nothing, the rows of a transaction that ends them again never written, and a TRUNCATE leaving no
 -- row of its transaction behind.
 SET sift.test_create_format1 = off;
+SET sift.test_limits = 'f2_granule_rows=1024';
 SET client_min_messages = warning;
 \set VERBOSITY terse
 
@@ -474,10 +476,10 @@ CREATE TABLE nopk (id int, g int, v int, pad int);
 CREATE TABLE cpk (a int, b int, g int, v int, PRIMARY KEY (a, b));
 CREATE TABLE upk (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), n int, v int);
 CREATE TABLE tpk (name text PRIMARY KEY, n int, v int);
-INSERT INTO nopk SELECT i, i % 7, i, 0 FROM generate_series(1, 30000) i;
-INSERT INTO cpk SELECT i % 100, i, i % 7, i FROM generate_series(1, 30000) i;
-INSERT INTO upk SELECT gen_random_uuid(), i, i FROM generate_series(1, 30000) i;
-INSERT INTO tpk SELECT 'k' || i, i, i FROM generate_series(1, 30000) i;
+INSERT INTO nopk SELECT i, i % 7, i, 0 FROM generate_series(1, 5000) i;
+INSERT INTO cpk SELECT i % 100, i, i % 7, i FROM generate_series(1, 5000) i;
+INSERT INTO upk SELECT gen_random_uuid(), i, i FROM generate_series(1, 5000) i;
+INSERT INTO tpk SELECT 'k' || i, i, i FROM generate_series(1, 5000) i;
 CREATE INDEX nopk_i ON nopk USING sift_col (id, g, v) WITH (key_order = 'id');
 CREATE INDEX cpk_i ON cpk USING sift_col (b, g, v) WITH (key_order = 'b');
 CREATE INDEX upk_i ON upk USING sift_col (n, id, v) WITH (key_order = 'n');
@@ -508,7 +510,7 @@ SELECT f2_same('SELECT * FROM untracked WHERE id BETWEEN 1 AND 30') AS reads_che
 
 -- An UPDATE that no index column sees (a HOT update) writes nothing to the index; one that an index column sees is written in one record of the index
 CREATE TABLE hot (id int, g int, v int, pad int) WITH (fillfactor = 50);
-INSERT INTO hot SELECT i, i % 7, i, 0 FROM generate_series(1, 30000) i;
+INSERT INTO hot SELECT i, i % 7, i, 0 FROM generate_series(1, 5000) i;
 CREATE INDEX hot_i ON hot USING sift_col (id, g, v) WITH (key_order = 'id');
 CHECKPOINT;
 SELECT pg_current_wal_insert_lsn() AS l0 \gset
@@ -522,7 +524,7 @@ SELECT idx_rows('SELECT * FROM hot WHERE id IN (1000, 2000)') AS updated_rows, c
 SELECT f2_same('SELECT * FROM hot WHERE id BETWEEN 1 AND 3000');
 -- the first update of a partition (no slab, no pending deletes yet) makes the pages of both in one record
 CREATE TABLE cold (id int, g int, v int) WITH (fillfactor = 50);
-INSERT INTO cold SELECT i, i % 7, i FROM generate_series(1, 30000) i;
+INSERT INTO cold SELECT i, i % 7, i FROM generate_series(1, 5000) i;
 CREATE INDEX cold_i ON cold USING sift_col (id, g, v) WITH (key_order = 'id');
 SELECT has_slab, has_pending FROM sift._test_f2_partitions('cold_i');
 UPDATE cold SET v = v + 1000000 WHERE id = 1000;
@@ -531,7 +533,7 @@ SELECT f2_same('SELECT * FROM cold WHERE id BETWEEN 1 AND 3000');
 
 -- Rows a transaction inserts and ends again are never written: no record of the index, no dead row
 CREATE TABLE churn (id int, g int, v int);
-INSERT INTO churn SELECT i, i % 7, i FROM generate_series(1, 30000) i;
+INSERT INTO churn SELECT i, i % 7, i FROM generate_series(1, 5000) i;
 CREATE INDEX churn_i ON churn USING sift_col (id, g, v) WITH (key_order = 'id');
 SELECT sum(total_rows) AS rows_before, sum(total_dead) AS dead_before FROM sift._test_f2_partitions('churn_i') \gset
 CHECKPOINT;
@@ -572,6 +574,7 @@ SELECT idx_rows('SELECT * FROM churn WHERE id > 300000') AS after_release, count
 SELECT f2_same('SELECT * FROM churn WHERE id > 199000');
 
 -- A bulk delete keeps one deleter for each granule it touches, not one for each row
+RESET sift.test_limits;
 CREATE TABLE bulk (id int, g int, v int);
 INSERT INTO bulk SELECT i, i % 7, i FROM generate_series(1, 40000) i;
 CREATE INDEX bulk_i ON bulk USING sift_col (id, g, v) WITH (key_order = 'id');
@@ -584,7 +587,7 @@ SELECT f2_same('SELECT g, count(*) FROM bulk WHERE id BETWEEN 1 AND 40000 GROUP 
 
 -- INSERT; TRUNCATE; COMMIT leaves no ghost row of the transaction in the index it rebuilt
 CREATE TABLE trunc (id int, g int, v int);
-INSERT INTO trunc SELECT i, i % 7, i FROM generate_series(1, 30000) i;
+INSERT INTO trunc SELECT i, i % 7, i FROM generate_series(1, 5000) i;
 CREATE INDEX trunc_i ON trunc USING sift_col (id, g, v) WITH (key_order = 'id');
 BEGIN;
 SET LOCAL enable_bitmapscan = off; SET LOCAL enable_indexscan = off;
@@ -642,6 +645,7 @@ SET search_path = s8, public;
 -- that rows have, lack or hold as a JSON null is one bit per row, so that jsonb ? 'key' is answered by the index without the heap; the partitions and their part lists are
 -- parsed once per backend and a commit of the manifest reloads the partition it changed; an UPDATE that stays in a partition writes its rows and its deletes in one record.
 SET sift.test_create_format1 = off;
+SET sift.test_limits = 'f2_granule_rows=1024';
 SET sift.enable_agg = off;
 SET client_min_messages = warning;
 \set VERBOSITY terse
@@ -694,7 +698,7 @@ FROM (VALUES (8192, 8192, 0, 0, 0, false), (8192, 0, 0, 0, 0, false), (8192, 800
 -- IS NULL and IS NOT NULL are answered by the zones: a column no row has a value on gives every row for IS NULL without reading it and no row, no granule read, for IS NOT NULL; a sparse
 -- column's IS NOT NULL reads the rows it lists; the answers are those of the heap
 CREATE TABLE sp (id int, g int, s text, z text);
-INSERT INTO sp SELECT i, i % 7, CASE WHEN i % 400 = 50 THEN 'x' END, NULL FROM generate_series(1, 40000) i;
+INSERT INTO sp SELECT i, i % 7, CASE WHEN i % 50 = 7 THEN 'x' END, NULL FROM generate_series(1, 5000) i;
 CREATE INDEX sp_i ON sp USING sift_col (id, g, s, z) WITH (key_order = 'id');
 SELECT sift._test_f2_check_keys('sp_i');
 SELECT scans() IS NOT NULL AS reset;
@@ -714,10 +718,10 @@ SELECT f2_same('SELECT id FROM sp WHERE z IS NULL AND s IS NOT NULL') AS both;
 -- The pre-aggregate of a granule less the union of its dead rows and the rows WHERE col IS NULL leaves out: a row that is both is taken out once. Taking the two lists out one after the
 -- other counts it twice (naive_mismatched), and the union is the cube of the rows that are left (mismatched)
 CREATE TABLE pe (id int, g int, v int, s text);
-INSERT INTO pe SELECT i, i % 7, i, CASE WHEN i % 400 = 50 THEN 'x' END FROM generate_series(1, 40000) i;
+INSERT INTO pe SELECT i, i % 7, i, CASE WHEN i % 50 = 7 THEN 'x' END FROM generate_series(1, 5000) i;
 CREATE INDEX pe_i ON pe USING sift_col (id, g, v, s) WITH (key_order = 'id', track_changes = 'ctid');
 SELECT granules, with_excl, corrected, rescanned, mismatched, naive_mismatched, dead, not_null, overlap FROM sift._test_f2_preagg_excl('pe_i', 1, 2, 3);
-DELETE FROM pe WHERE id % 800 IN (50, 7, 450);
+DELETE FROM pe WHERE id % 100 IN (7, 13, 57);
 SELECT granules, with_excl, corrected > 0 AS corrected, rescanned, mismatched, naive_mismatched > 0 AS naive_wrong, dead, not_null, overlap > 0 AS overlap
 FROM sift._test_f2_preagg_excl('pe_i', 1, 2, 3);
 SELECT f2_same('SELECT g, count(*), sum(v) FROM pe WHERE s IS NULL GROUP BY g') AS grouped;
@@ -744,10 +748,10 @@ SELECT scans() AS untracked_key_is_tested_again;
 SELECT f2_same('SELECT id FROM ke WHERE doc ? ''b''') AS other_key;
 SELECT sift._test_f2_check_keys('ke_i');
 
--- At the scale of a fact table's shape: a third of 40,000 documents have the key; the index returns their addresses exactly, no address is left for the heap to test
+-- At the scale of a fact table's shape: a third of 5,000 documents have the key; the index returns their addresses exactly, no address is left for the heap to test
 CREATE TABLE kb (id int, g int, doc jsonb);
 INSERT INTO kb SELECT i, i % 5, CASE i % 6 WHEN 0 THEN '{"flag_a": true, "m": 1}'::jsonb WHEN 1 THEN '{"flag_a": null}'::jsonb WHEN 2 THEN '{"m": 2}'::jsonb
-									WHEN 3 THEN '{}'::jsonb WHEN 4 THEN NULL ELSE '["flag_a"]'::jsonb END FROM generate_series(1, 40000) i;
+									WHEN 3 THEN '{}'::jsonb WHEN 4 THEN NULL ELSE '["flag_a"]'::jsonb END FROM generate_series(1, 5000) i;
 CREATE INDEX kb_i ON kb USING sift_col (id, g, doc sift.col_jsonb_ops) WITH (key_order = 'id', paths = 'doc.flag_a bool');
 SELECT scans() IS NOT NULL AS reset;
 SELECT idx_rows('SELECT id FROM kb WHERE doc ? ''flag_a''') AS index_rows;
@@ -784,7 +788,7 @@ SELECT plan_buffers('SELECT count(*) FROM kb WHERE doc ? ''flag_a''') <= 5 AS wa
 -- An UPDATE of rows of one partition: the new versions and the deletes of the old ones are in one transaction, one partition lock and one record; the answers are those of the heap whether
 -- one row is updated, a few of them are, or a statement rolls back
 CREATE TABLE up (id int, g int, v int);
-INSERT INTO up SELECT i, i % 7, i FROM generate_series(1, 30000) i;
+INSERT INTO up SELECT i, i % 7, i FROM generate_series(1, 4000) i;
 CREATE INDEX up_i ON up USING sift_col (id, g, v) WITH (key_order = 'id', track_changes = 'ctid');
 UPDATE up SET v = v + 1 WHERE id = 100;
 UPDATE up SET v = v + 1 WHERE id = 101;
@@ -801,10 +805,10 @@ COMMIT;
 SELECT f2_same('SELECT id, v FROM up WHERE id BETWEEN 190 AND 210') AS one_transaction;
 UPDATE up SET v = v + 1 WHERE id BETWEEN 1000 AND 1099;
 SELECT f2_same('SELECT id, v FROM up WHERE id BETWEEN 990 AND 1110') AS bulk_rows;
-UPDATE up SET v = v + 1 WHERE id IN (500, 20000, 29000);
-SELECT f2_same('SELECT id, v FROM up WHERE id IN (500, 20000, 29000)') AS rows_of_other_granules;
+UPDATE up SET v = v + 1 WHERE id IN (500, 2500, 3700);
+SELECT f2_same('SELECT id, v FROM up WHERE id IN (500, 2500, 3700)') AS rows_of_other_granules;
 SELECT f2_same('SELECT g, count(*), sum(v) FROM up GROUP BY g') AS grouped;
-SELECT idx_rows('SELECT * FROM up WHERE id BETWEEN 1 AND 30000') AS index_rows, count(*) AS heap_rows FROM up;
+SELECT idx_rows('SELECT * FROM up WHERE id BETWEEN 1 AND 4000') AS index_rows, count(*) AS heap_rows FROM up;
 SELECT sift._test_f2_check_keys('up_i');
 
 DROP TABLE sp, pe, ke, kb, pc, up;

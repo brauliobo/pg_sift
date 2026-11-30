@@ -188,7 +188,7 @@ CREATE TABLE customers AS SELECT i AS id, (ARRAY['A', 'B', 'C', 'D'])[1 + i % 4]
 CREATE TABLE sales AS
 SELECT i AS id, 1 + (i::bigint * 7919 % 5000)::int AS customer_id, DATE '2024-01-01' + (i * 13) % 700 AS ordered, DATE '2024-01-01' + (i * 13) % 700 + (i * 31) % 40 AS shipped,
 	   (i % 97)::float8 AS amount
-FROM generate_series(1, 150000) i;
+FROM generate_series(1, 30000) i;
 CREATE INDEX customers_col ON customers USING sift_col (id, segment);
 CREATE INDEX sales_col ON sales USING sift_col (customer_id, ordered, shipped, amount);
 VACUUM (FREEZE, ANALYZE) customers, sales;
@@ -459,13 +459,17 @@ DECLARE r text; BEGIN
 	RETURN coalesce(r, '');
 END $$;
 CREATE FUNCTION compare_all() RETURNS TABLE (name text, kind text, workers int, same_answers boolean, not_empty boolean) LANGUAGE sql AS $$
-	SELECT k.name, q.kind, w.workers,
-		   answers(k.range, q.kind, 'probe', w.workers) = answers(k.range, q.kind, 'whole', w.workers) AND answers(k.range, q.kind, 'probe', w.workers) = answers(k.range, q.kind, 'normal', w.workers),
-		   answers(k.range, q.kind, 'probe', w.workers) <> ''
-	FROM (VALUES ('few', '100 AND 109'), ('one', '7 AND 7'), ('absent', '5000 AND 5004'), ('multiples_of_seven', '0 AND 20'), ('every', '0 AND 2999')) k(name, range),
-		 (VALUES ('inner'), ('inner_covered'), ('inner_heap'), ('left'), ('semi'), ('anti'), ('in'), ('comma'), ('comma_three'), ('not_in'), ('not_in_nullable'), ('system_column'), ('comma_lateral'), ('sublink'), ('sublink_in_list'), ('whole_row'), ('join_alias'), ('anti_two_tables'), ('lateral_entry')) q(kind), (VALUES (0), (3)) w(workers)
-	WHERE NOT (q.kind = 'left_null_keys')
-	ORDER BY 1, 2, 3
+	WITH compared AS MATERIALIZED (
+		SELECT k.name, q.kind, w.workers,
+			   answers(k.range, q.kind, 'probe', w.workers) AS probed,
+			   answers(k.range, q.kind, 'whole', w.workers) AS whole,
+			   answers(k.range, q.kind, 'normal', w.workers) AS normal
+		FROM (VALUES ('few', '100 AND 109'), ('one', '7 AND 7'), ('absent', '5000 AND 5004'), ('multiples_of_seven', '0 AND 20'), ('every', '0 AND 2999')) k(name, range),
+			 (VALUES ('inner'), ('inner_covered'), ('inner_heap'), ('left'), ('semi'), ('anti'), ('in'), ('comma'), ('comma_three'), ('not_in'), ('not_in_nullable'), ('system_column'), ('comma_lateral'), ('sublink'), ('sublink_in_list'), ('whole_row'), ('join_alias'), ('anti_two_tables'), ('lateral_entry')) q(kind), (VALUES (0), (3)) w(workers)
+		WHERE NOT (q.kind = 'left_null_keys')
+	)
+	SELECT name, kind, workers, probed = whole AND probed = normal, probed <> ''
+	FROM compared ORDER BY 1, 2, 3
 $$;
 SELECT * FROM compare_all();
 -- the events without a key (a tenth of them: a NULL meets no row of the table, and the left join and NOT EXISTS keep them)
@@ -560,13 +564,17 @@ DECLARE r text; BEGIN
 	RETURN coalesce(r, '');
 END $$;
 CREATE FUNCTION compare_all() RETURNS TABLE (name text, kind text, workers int, same_answers boolean, not_empty boolean) LANGUAGE sql AS $$
-	SELECT k.name, q.kind, w.workers,
-		   answers(k.range, q.kind, 'probe', w.workers) = answers(k.range, q.kind, 'whole', w.workers) AND answers(k.range, q.kind, 'probe', w.workers) = answers(k.range, q.kind, 'normal', w.workers),
-		   answers(k.range, q.kind, 'probe', w.workers) <> ''
-	FROM (VALUES ('few', '111 AND 119'), ('one', '8 AND 8'), ('absent', '5000 AND 5004'), ('every', '0 AND 2999')) k(name, range),
-		 (VALUES ('inner'), ('left'), ('comma'), ('status'), ('no_predicate'), ('deleted'), ('other_column'), ('range')) q(kind),
-		 (VALUES (0), (3)) w(workers)
-	ORDER BY 1, 2, 3
+	WITH compared AS MATERIALIZED (
+		SELECT k.name, q.kind, w.workers,
+			   answers(k.range, q.kind, 'probe', w.workers) AS probed,
+			   answers(k.range, q.kind, 'whole', w.workers) AS whole,
+			   answers(k.range, q.kind, 'normal', w.workers) AS normal
+		FROM (VALUES ('few', '111 AND 119'), ('one', '8 AND 8'), ('absent', '5000 AND 5004'), ('every', '0 AND 2999')) k(name, range),
+			 (VALUES ('inner'), ('left'), ('comma'), ('status'), ('no_predicate'), ('deleted'), ('other_column'), ('range')) q(kind),
+			 (VALUES (0), (3)) w(workers)
+	)
+	SELECT name, kind, workers, probed = whole AND probed = normal, probed <> ''
+	FROM compared ORDER BY 1, 2, 3
 $$;
 SELECT * FROM compare_all();
 

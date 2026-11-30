@@ -8,18 +8,18 @@ SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
 SET sift.async_maintenance = off;
-SET sift.test_col_segment_kb = 1024;
-SET sift.test_col_partition_kb = 512;
+SET sift.test_col_segment_kb = 128;
+SET sift.test_col_partition_kb = 24;
 SET sift.test_col_net = off;
 SET statement_timeout = '120s';
 
-CREATE TABLE ad (id int PRIMARY KEY, dim int NOT NULL, day date NOT NULL, v int, w int) WITH (autovacuum_enabled = false);
-INSERT INTO ad SELECT g, 1 + (g::bigint * 7919 % 12)::int, date '2018-01-01' + (((g::bigint * 2654435761) % 4294967296 / 65536) % 2900)::int, g % 100, (g::bigint * 40503 % 1000003)::int FROM generate_series(1, 400000) g;
+CREATE TABLE ad (id int PRIMARY KEY, dim int NOT NULL, day date NOT NULL, v int, w int) WITH (autovacuum_enabled = false, fillfactor = 10);
+INSERT INTO ad SELECT g, 1 + (g::bigint * 7919 % 12)::int, date '2018-01-01' + (((g::bigint * 2654435761) % 4294967296 / 65536) % 2900)::int, g % 100, (g::bigint * 40503 % 1000003)::int FROM generate_series(1, 100000) g;
 SET sift.test_col_record_partitions = off;
 CREATE INDEX ad_idx ON ad USING sift_col (id, dim, day, v, w) WITH (key_cut = 'dim, day', track_changes = 'id', dead_rewrite_pct = 100);
 VACUUM (FREEZE, ANALYZE) ad;
 RESET sift.test_col_record_partitions;
-SELECT count(*) > 10 AS partition_sized_segments, (SELECT count(*) FROM sift._test_dir_parts('ad_idx')) AS recorded FROM sift.col_segments('ad_idx') WHERE kind = 'immutable' AND bytes >= 256 * 1024;
+SELECT count(*) > 10 AS partition_sized_segments, (SELECT count(*) FROM sift._test_dir_parts('ad_idx')) AS recorded FROM sift.col_segments('ad_idx') WHERE kind = 'immutable' AND bytes >= 12 * 1024;
 
 CREATE FUNCTION chk(OUT same_as_heap bool) LANGUAGE plpgsql AS $$
 DECLARE a text; o text; q text;
@@ -65,8 +65,8 @@ SELECT * FROM chk();
 SELECT sift.col_verify('ad_idx', true);
 
 -- the maintenance adopts by itself: a merge step on an index without recorded partitions records them first
-CREATE TABLE ae (id int PRIMARY KEY, dim int NOT NULL, day date NOT NULL, v int, w int) WITH (autovacuum_enabled = false);
-INSERT INTO ae SELECT g, 1 + (g::bigint * 7919 % 12)::int, date '2018-01-01' + (((g::bigint * 2654435761) % 4294967296 / 65536) % 2900)::int, g % 100, (g::bigint * 40503 % 1000003)::int FROM generate_series(1, 400000) g;
+CREATE TABLE ae (id int PRIMARY KEY, dim int NOT NULL, day date NOT NULL, v int, w int) WITH (autovacuum_enabled = false, fillfactor = 10);
+INSERT INTO ae SELECT g, 1 + (g::bigint * 7919 % 12)::int, date '2018-01-01' + (((g::bigint * 2654435761) % 4294967296 / 65536) % 2900)::int, g % 100, (g::bigint * 40503 % 1000003)::int FROM generate_series(1, 100000) g;
 SET sift.test_col_record_partitions = off;
 CREATE INDEX ae_idx ON ae USING sift_col (id, dim, day, v, w) WITH (key_cut = 'dim, day');
 RESET sift.test_col_record_partitions;

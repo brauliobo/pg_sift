@@ -6,7 +6,7 @@ STOCK_SMOKE="bm25/sift_basic bm25/count_scan bm25/filter/pushdown_gate bm25/rank
 SLOW_REGRESS="agg/parent_child agg/parallel_2stage_robust table/f2/col_delta
 	col/preagg/elem table/writepath col/array/elems table/preagg/calendar agg/group/stream bm25/facets bm25/filter/pushdown bm25/index/build_postings"
 JOB_WEIGHT_DEFAULT=10
-REGRESS_BATCH_SECS=60 REGRESS_TEST_SECS=1
+REGRESS_BATCH_SECS=50 REGRESS_TEST_SECS=1
 declare -A REGRESS_SECS=()
 while IFS=$'\t' read -r t s; do [[ $t == '#'* || -z $t ]] || REGRESS_SECS[$t]=$s; done <"$REPO/scripts/ci/regress-times.tsv"
 if [[ -n ${SIFT_CI_ASSERT:-} ]]; then

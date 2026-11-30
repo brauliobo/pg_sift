@@ -47,7 +47,7 @@ sql	agg/join/count_flag.sql	1	predates the budget of test/README.md
 sql	agg/join/filter.sql	2	predates the budget of test/README.md
 sql	agg/join/filter_text.sql	1	predates the budget of test/README.md
 sql	agg/join/filter_uuid.sql	1	predates the budget of test/README.md
-sql	agg/join/flip_probe_consolidated.sql	6	predates the budget of test/README.md
+sql	agg/join/flip_probe_consolidated.sql	5	predates the budget of test/README.md
 sql	agg/join/pricing_suite.sql	2	predates the budget of test/README.md
 sql	agg/key/entries_cost.sql	1	predates the budget of test/README.md
 sql	agg/key/infinity_dates.sql	1	predates the budget of test/README.md
@@ -96,13 +96,11 @@ sql	agg/sparse_keys.sql	3	predates the budget of test/README.md
 sql	agg/statement_cte_children.sql	1	predates the budget of test/README.md
 sql	agg/stats.sql	1	predates the budget of test/README.md
 sql	agg/subplan_lookup_cost.sql	2	predates the budget of test/README.md
-sql	agg/subplan_lut.sql	1	predates the budget of test/README.md
 sql	agg/sum/int_expr.sql	1	predates the budget of test/README.md
 sql	agg/topn/cost_plan_suite.sql	2	predates the budget of test/README.md
 sql	agg/topn/offset_ties_suite.sql	1	predates the budget of test/README.md
 sql	agg/unique_key_in_list.sql	1	predates the budget of test/README.md
 sql	agg/core_suite.sql	2	predates the budget of test/README.md
-sql	agg/par/distinct_dict.sql	2	predates the budget of test/README.md
 sql	agg/par/topk_ext.sql	1	predates the budget of test/README.md
 sql	agg/parallel_2stage.sql	1	predates the budget of test/README.md
 sql	agg/params_float_exec.sql	1	predates the budget of test/README.md
@@ -115,7 +113,6 @@ sql	agg/wildcard_key_cost.sql	1	predates the budget of test/README.md
 sql	agg/zone/cost.sql	1	predates the budget of test/README.md
 sql	agg/zone/or.sql	1	predates the budget of test/README.md
 sql	agg/zone/sets.sql	1	predates the budget of test/README.md
-sql	bm25/analyze/invariant.sql	1	predates the budget of test/README.md
 sql	bm25/and_many_terms.sql	1	predates the budget of test/README.md
 sql	bm25/dead_windows.sql	1	predates the budget of test/README.md
 sql	bm25/negation_dml_score.sql	1	predates the budget of test/README.md
@@ -149,7 +146,7 @@ sql	col/decide_scale.sql	1	predates the budget of test/README.md
 sql	col/delvec_delta_chunks.sql	1	predates the budget of test/README.md
 sql	col/dict/count.sql	2	predates the budget of test/README.md
 sql	col/dir_lineage.sql	1	predates the budget of test/README.md
-sql	col/dir_nested.sql	4	predates the budget of test/README.md
+sql	col/dir_nested.sql	1	predates the budget of test/README.md
 sql	col/dir_past_policy.sql	1	predates the budget of test/README.md
 sql	col/dv/key_range.sql	1	predates the budget of test/README.md
 sql	col/extent_map.sql	1	predates the budget of test/README.md
@@ -184,7 +181,7 @@ sql	col/key_cut/big_overlays.sql	1	predates the budget of test/README.md
 sql	col/key_cut/grown_overlay.sql	1	predates the budget of test/README.md
 sql	col/key_cut/overlap.sql	1	predates the budget of test/README.md
 sql	col/key_cut/overlay_mass.sql	1	predates the budget of test/README.md
-sql	col/key_cut/overlays_suite.sql	8	predates the budget of test/README.md
+sql	col/key_cut/overlays_suite.sql	6	predates the budget of test/README.md
 sql	col/key_cut/paced.sql	1	predates the budget of test/README.md
 sql	col/key_cut/partition.sql	1	predates the budget of test/README.md
 sql	col/key_cut/ranges.sql	1	predates the budget of test/README.md
@@ -267,7 +264,6 @@ sql	bm25/edge_documents.sql	2	predates the budget of test/README.md
 sql	bm25/edge_queries.sql	1	predates the budget of test/README.md
 sql	col/f2/key_order.sql	1	predates the budget of test/README.md
 sql	col/f2/marks_prewhere.sql	3	predates the budget of test/README.md
-sql	col/f2/meta_marks_suite.sql	1	predates the budget of test/README.md
 sql	col/f2/parallel_conc.sql	1	predates the budget of test/README.md
 sql	col/f2/partitioned_agg.sql	1	predates the budget of test/README.md
 sql	col/f2/point_v2.sql	2	predates the budget of test/README.md
@@ -306,10 +302,8 @@ sql	table/analyze_thin.sql	1	predates the budget of test/README.md
 sql	table/bitmap_lazy.sql	1	predates the budget of test/README.md
 sql	table/bulk/parallel.sql	1	predates the budget of test/README.md
 sql	table/bulk/runs.sql	1	predates the budget of test/README.md
-sql	table/fetch_sparse.sql	5	predates the budget of test/README.md
 sql	table/filter.sql	1	predates the budget of test/README.md
 sql	table/hot_sift_index.sql	1	predates the budget of test/README.md
-sql	table/index_delete.sql	1	predates the budget of test/README.md
 sql	table/key_order.sql	2	predates the budget of test/README.md
 sql	table/key.sql	1	predates the budget of test/README.md
 sql	table/lists_runs.sql	1	predates the budget of test/README.md
