@@ -94,13 +94,35 @@ sift_cc_decode_strs(MemoryContext mcxt, const uint8 *blob, Size len, uint32 want
 	sift_cc_decode_strs_dict(mcxt, blob, len, want, min_n, min_bytes, off, bytes, NULL);
 }
 
-void
-sift_cc_decode_strs_dict(MemoryContext mcxt, const uint8 *blob, Size len, uint32 want, uint32 min_n, Size min_bytes, uint32 **off, char **bytes, const void *ddict)
+static uint32
+strs_size(const uint8 *blob, Size len, uint32 want, uint32 *ll)
+{
+	uint32		total;
+
+	if (len < 24 || (len & 7) || ((uintptr_t) blob & 7) || get32(blob) != (CC_STRS_MAGIC | (SIFT_CC_VERSION << 8)))
+		CC_CORRUPT("bad string list header");
+	*ll = get32(blob + 8);
+	total = get32(blob + 12);
+	if (get32(blob + 4) != want || want > SIFT_CC_MAXROWS || (*ll & 7) || (uint64) *ll + 24 > len || total > (uint64) 1 << 31)
+		CC_CORRUPT("bad string list sizes");
+	return total;
+}
+
+uint32
+sift_cc_strs_bytes(const uint8 *blob, Size len, uint32 n)
+{
+	uint32		ll;
+
+	return strs_size(blob, len, n, &ll);
+}
+
+static void
+decode_strs(MemoryContext mcxt, const uint8 *blob, Size len, uint32 n, uint32 min_n, Size min_bytes,
+			uint32 **off, char **bytes, const void *ddict, bool into)
 {
 	MemoryContext cx = cc_cx_open(NULL);
-	uint32		n,
-				ll,
-				total,
+	uint32		ll,
+				total = strs_size(blob, len, n, &ll),
 				form,
 				clen;
 	CcNode	   *nd;
@@ -111,13 +133,8 @@ sift_cc_decode_strs_dict(MemoryContext mcxt, const uint8 *blob, Size len, uint32
 				pos;
 	uint64		sum = 0;
 
-	if (len < 24 || (len & 7) || ((uintptr_t) blob & 7) || get32(blob) != (CC_STRS_MAGIC | (SIFT_CC_VERSION << 8)))
-		CC_CORRUPT("bad string list header");
-	n = get32(blob + 4);
-	ll = get32(blob + 8);
-	total = get32(blob + 12);
-	if (n != want || n > SIFT_CC_MAXROWS || (ll & 7) || (uint64) ll + 16 + 8 > len || total > (uint64) 1 << 31)
-		CC_CORRUPT("bad string list sizes");
+	if (into && (Size) total + 1 > min_bytes)
+		CC_CORRUPT("string list exceeds its output buffer");
 	nd = parse_node(cx, SIFT_CC_INT, blob + 16, ll, n, 0, &u);
 	if (u != ll)
 		CC_CORRUPT("string lengths node does not match");
@@ -131,8 +148,8 @@ sift_cc_decode_strs_dict(MemoryContext mcxt, const uint8 *blob, Size len, uint32
 		CC_CORRUPT("raw string bytes length does not match");
 	lens = sift_alloc(sizeof(uint32) * CC_CAP32(n));
 	nd_u32(nd, 0, lens);
-	o = cc_alloc(mcxt, sizeof(uint32) * ((size_t) Max(n, min_n) + 1));
-	b = cc_alloc(mcxt, Max((size_t) total + 1, min_bytes));
+	o = into ? *off : cc_alloc(mcxt, sizeof(uint32) * ((size_t) Max(n, min_n) + 1));
+	b = into ? *bytes : cc_alloc(mcxt, Max((size_t) total + 1, min_bytes));
 	o[0] = 0;
 	for (uint32 i = 0; i < n; i++)
 	{
@@ -162,6 +179,18 @@ sift_cc_decode_strs_dict(MemoryContext mcxt, const uint8 *blob, Size len, uint32
 	*bytes = b;
 	sift_free(lens);
 	cc_cx_close(cx);
+}
+
+void
+sift_cc_decode_strs_dict(MemoryContext mcxt, const uint8 *blob, Size len, uint32 n, uint32 min_n, Size min_bytes, uint32 **off, char **bytes, const void *ddict)
+{
+	decode_strs(mcxt, blob, len, n, min_n, min_bytes, off, bytes, ddict, false);
+}
+
+void
+sift_cc_decode_strs_into(const uint8 *blob, Size len, uint32 n, uint32 *off, char *bytes, Size capacity)
+{
+	decode_strs(NULL, blob, len, n, n, capacity, &off, &bytes, NULL, true);
 }
 
 /*

@@ -570,9 +570,13 @@ sift_f2_gbuf_ref(SiftF2GranuleBuf *gb)
 void
 sift_f2_gbuf_unref(SiftF2GranuleBuf *gb)
 {
-	if (--gb->refcnt > 0)
-		return;
-	MemoryContextDelete(gb->cx);
+	if (--gb->refcnt == 0)
+	{
+		Size		freed = sift_f2_gbuf_bytes(gb);
+
+		MemoryContextDelete(gb->cx);
+		sift_mem_release_os(freed);
+	}
 }
 
 static void

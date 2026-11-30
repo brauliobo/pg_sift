@@ -229,6 +229,8 @@ extern bool sift_cc_encode_strs_dict(StringInfo out, const uint32 *off, const ch
 extern void sift_cc_decode_strs(MemoryContext mcxt, const uint8 *blob, Size len, uint32 n, uint32 min_n, Size min_bytes, uint32 **off, char **bytes);
 /* A list written by sift_cc_encode_strs_dict: ddict is the decompression handle of the dictionary of its writer (NULL for a list that did not use one) */
 extern void sift_cc_decode_strs_dict(MemoryContext mcxt, const uint8 *blob, Size len, uint32 n, uint32 min_n, Size min_bytes, uint32 **off, char **bytes, const void *ddict);
+extern uint32 sift_cc_strs_bytes(const uint8 *blob, Size len, uint32 n);
+extern void sift_cc_decode_strs_into(const uint8 *blob, Size len, uint32 n, uint32 *off, char *bytes, Size capacity);
 /* A bit vector of nbits: constant, raw words, or the positions of the minority bit as an integer cascade. */
 extern void sift_cc_encode_bits(StringInfo out, const uint64 *words, uint32 nbits, const SiftCcPolicy *pol);
 extern void sift_cc_decode_bits(const uint8 *blob, Size len, uint32 nbits, uint64 *words);

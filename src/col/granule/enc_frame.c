@@ -68,20 +68,28 @@ frame_at(const SiftChunk *c, uint32 f, uint32 *len, int *cnt)
 	return c->body + table + lo;
 }
 
-int
-sift_frame_strs(const SiftChunk *c, uint32 f, uint32 **off, char **bytes)
+static const uint8 *
+frame_str_blob(const SiftChunk *c, uint32 f, uint32 *len, int *cnt)
 {
-	uint32		avail,
-				len;
-	int			cnt;
-	const char *p = frame_at(c, f, &avail, &cnt);
+	uint32		avail;
+	const char *p = frame_at(c, f, &avail, cnt);
 
 	if (avail < 8)
 		SIFT_FAIL_CORRUPT("sift: a frame of strings is shorter than its length");
-	memcpy(&len, p, 4);
-	if (len > avail - 8)
-		SIFT_FAIL_CORRUPT("sift: a frame of strings of %u bytes does not fit its chunk of %u", len, avail);
-	sift_cc_decode_strs_dict(NULL, (const uint8 *) p + 8, len, cnt, cnt, 0, off, bytes, NULL);
+	memcpy(len, p, 4);
+	if (*len > avail - 8)
+		SIFT_FAIL_CORRUPT("sift: a frame of strings of %u bytes does not fit its chunk of %u", *len, avail);
+	return (const uint8 *) p + 8;
+}
+
+int
+sift_frame_strs(const SiftChunk *c, uint32 f, uint32 **off, char **bytes)
+{
+	uint32		len;
+	int			cnt;
+	const uint8 *blob = frame_str_blob(c, f, &len, &cnt);
+
+	sift_cc_decode_strs_dict(NULL, blob, len, cnt, cnt, 0, off, bytes, NULL);
 	return cnt;
 }
 
@@ -90,8 +98,6 @@ sift_frames_strs(const SiftChunk *c, int k0, int k1, const char **p, uint32 *len
 {
 	const uint32 f0 = k0 / SIFT_FRAME_ROWS,
 				f1 = (k1 - 1) / SIFT_FRAME_ROWS;
-	uint32	  **offs = sift_alloc((f1 - f0 + 1) * sizeof(uint32 *));
-	char	  **bytes = sift_alloc((f1 - f0 + 1) * sizeof(char *));
 	uint64		total = 0;
 	char	   *all;
 
@@ -99,30 +105,31 @@ sift_frames_strs(const SiftChunk *c, int k0, int k1, const char **p, uint32 *len
 		return;
 	for (uint32 f = f0; f <= f1; f++)
 	{
-		sift_frame_strs(c, f, &offs[f - f0], &bytes[f - f0]);
-		total += offs[f - f0][Min(SIFT_FRAME_ROWS, c->nnonnull - (int) (f * SIFT_FRAME_ROWS))];
+		uint32		len;
+		int			cnt;
+		const uint8 *blob = frame_str_blob(c, f, &len, &cnt);
+
+		total += sift_cc_strs_bytes(blob, len, cnt);
 	}
-	if (total > UINT32_MAX)
+	if (total > UINT32_MAX || total >= SIZE_MAX)
 		SIFT_DAMAGE_DATA(NULL, errmsg("sift: the strings of %u frames are %llu bytes, more than a chunk holds", f1 - f0 + 1, (unsigned long long) total));
-	all = sift_alloc_huge(Max(total, 1));
+	all = sift_alloc_huge(total + 1);
 	for (uint32 f = f0, at = 0; f <= f1; f++)
 	{
-		const int	base = (int) (f * SIFT_FRAME_ROWS),
-					cnt = Min(SIFT_FRAME_ROWS, c->nnonnull - base);
-		const uint32 *o = offs[f - f0];
+		const int	base = (int) (f * SIFT_FRAME_ROWS);
+		uint32		blob_len,
+					off[SIFT_FRAME_ROWS + 1];
+		int			cnt;
+		const uint8 *blob = frame_str_blob(c, f, &blob_len, &cnt);
 
-		memcpy(all + at, bytes[f - f0], o[cnt]);
+		sift_cc_decode_strs_into(blob, blob_len, cnt, off, all + at, total - at + 1);
 		for (int k = Max(k0 - base, 0); k < Min(k1 - base, cnt); k++)
 		{
-			p[base + k - k0] = all + at + o[k];
-			len[base + k - k0] = o[k + 1] - o[k];
+			p[base + k - k0] = all + at + off[k];
+			len[base + k - k0] = off[k + 1] - off[k];
 		}
-		at += o[cnt];
-		sift_free(offs[f - f0]);
-		sift_free(bytes[f - f0]);
+		at += off[cnt];
 	}
-	sift_free(offs);
-	sift_free(bytes);
 	if (bytes_out != NULL)
 		*bytes_out = all;
 }
@@ -134,25 +141,17 @@ sift_frames_block_strs(const SiftChunk *c, uint32 **offs, char **bytes)
 	const char **p = sift_alloc(Max(nn, 1) * sizeof(char *));
 	uint32	   *len = sift_alloc(Max(nn, 1) * sizeof(uint32));
 	uint32	   *o = sift_alloc((nn + 1) * sizeof(uint32));
-	uint64		total = 0;
 	void	   *all = NULL;
 
 	if (nn > 0)
 		sift_frames_strs(c, 0, nn, p, len, &all);
+	else
+		all = sift_alloc0(1);
 	for (int k = 0; k < nn; k++)
-		total += len[k];
-	*bytes = sift_alloc_huge(Max(total, 1));
-	for (int k = 0; k < nn; k++)
-	{
-		const uint32 at = k == 0 ? 0 : o[k - 1] + len[k - 1];
-
-		o[k] = at;
-		memcpy(*bytes + at, p[k], len[k]);
-	}
-	o[nn] = (uint32) total;
+		o[k] = p[k] - (char *) all;
+	o[nn] = nn > 0 ? o[nn - 1] + len[nn - 1] : 0;
 	*offs = o;
-	if (all != NULL)
-		sift_free(all);
+	*bytes = all;
 	sift_free(p);
 	sift_free(len);
 }
