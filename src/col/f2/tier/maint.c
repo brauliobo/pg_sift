@@ -235,14 +235,12 @@ section_off_cmp(const void *a, const void *b)
 
 /* The ranges a reader may ask for alone: the sections that are in the stream, cut into RANGE_BYTES, each with the checksum of its bytes */
 static SiftRemoteRange *
-object_ranges(LocalPart *lp, uint32 *nranges)
+object_ranges(const SiftPart *p, uint32 *nranges)
 {
-	const SiftPart *p = lp->part;
 	const SiftSecDirEntry **secs = palloc(Max(p->hdr.nsec, 1) * sizeof(*secs));
 	int			ns = 0;
 	uint32		n = 0;
 	SiftRemoteRange *ranges;
-	char	   *buf = palloc(RANGE_BYTES);
 
 	for (int i = 0; i < p->hdr.nsec; i++)
 		if (!(p->secdir[i].flags & SIFT_SEC_FLAG_INLINE) && p->secdir[i].len > 0)
@@ -257,11 +255,9 @@ object_ranges(LocalPart *lp, uint32 *nranges)
 		{
 			uint32		len = (uint32) Min(RANGE_BYTES, secs[i]->len - at);
 
-			read_local(lp, secs[i]->off + at, len, buf);
-			ranges[n] = (SiftRemoteRange) {.col = secs[i]->tag,.granule = (uint32) (at / RANGE_BYTES),.off = secs[i]->off + at,.len = len,.crc32c = sift_tier_crc32c_extend(0, buf, len)};
+			ranges[n] = (SiftRemoteRange) {.col = secs[i]->tag,.granule = (uint32) (at / RANGE_BYTES),.off = secs[i]->off + at,.len = len};
 			n++;
 		}
-	pfree(buf);
 	pfree(secs);
 	*nranges = n;
 	return ranges;
@@ -272,44 +268,60 @@ object_ranges(LocalPart *lp, uint32 *nranges)
  * delta chain during the upload keeps its parts, which the fold of the chain rewrites: the object no commit names is the sweep's.
  */
 static void
-commit_tiered(const Step *s, const SiftPartitionEntry *listed, const SiftTierPartRef *ref)
+commit_tiered(const Step *s, const SiftPartitionEntry *listed, const SiftPartDesc *const *uploaded, SiftTierPartRef *refs, int n)
 {
-	SiftManifestRead mr;
-	SiftPartitionEntry *e;
+	SiftPartitionEntry e;
 
+	if (n == 0 || !sift_tier_lock_compaction(s->rel, listed->part_id))
+		return;
 	sift_tier_lock_part(s->rel, listed->part_id);
-	e = entry_locked(s->rel, listed, &mr);
-	if (e != NULL && (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
+	if (sift_manifest_find_entry(s->rel, listed->part_id, listed->key_lo, &e) && (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
 	{
-		int			np;
-		SiftPartDesc *parts = sift_manifest_read_parts(s->rel, e, &np);
-		const SiftPartDesc *now = sift_tier_find_part(parts, np, ref->part_gen);
+		int			np,
+					nup = 0;
+		SiftPartDesc *parts = sift_manifest_read_parts(s->rel, &e, &np);
+		SiftPartGenIndex by_gen;
+		SiftPartDesc remote[SIFT_TIER_BATCH];
+		uint64		gens[SIFT_TIER_BATCH];
+		SiftExtent *rel_ext;
 
-		if (now != NULL)
+		sift_part_gen_idx_init(&by_gen, parts, np);
+		for (int i = 0; i < n; i++)
 		{
-			SiftPartDesc remote = *now;
-			SiftExtent *rel_ext;
-			int			nrel = sift_tier_release_extents(s->rel, e->part_id, parts, np, &ref->part_gen, 1, false, &rel_ext);
-			SiftManifestEdit edit = {.part_id = e->part_id,.key_lo = e->key_lo,.update_parts = &remote,.nupdate = 1,.set_tier = ref,.nset_tier = 1,.release = rel_ext,.nrelease = nrel};
+			const SiftPartDesc *now = sift_part_gen_idx_find(&by_gen, refs[i].part_gen);
 
-			remote.ext_flags |= SIFT_PART_EXT_REMOTE;
-			remote.header_blk = InvalidBlockNumber;
+			if (now == NULL || now->header_blk != uploaded[i]->header_blk || (now->ext_flags & (SIFT_PART_EXT_REMOTE | SIFT_PART_EXT_EXPIRED)) != 0)
+				continue;
+			gens[nup] = now->part_gen;
+			remote[nup] = *now;
+			remote[nup].ext_flags |= SIFT_PART_EXT_REMOTE;
+			remote[nup].header_blk = InvalidBlockNumber;
+			Assert(nup < n);
+			refs[nup++] = refs[i];
+		}
+		if (nup > 0)
+		{
+			int			nrel = sift_tier_release_extents(s->rel, e.part_id, parts, np, gens, nup, false, &rel_ext);
+			SiftManifestEdit edit = {.part_id = e.part_id,.key_lo = e.key_lo,.update_parts = remote,.nupdate = nup,.set_tier = refs,.nset_tier = nup,.release = rel_ext,.nrelease = nrel};
+
 			sift_manifest_commit(s->rel, &edit);
 			SIFT_CRASH_POINT(f2_tier_evict_post_p2);
 		}
+		sift_part_gen_idx_free(&by_gen);
 	}
 	sift_tier_unlock_part(s->rel, listed->part_id);
+	sift_tier_unlock_compaction(s->rel, listed->part_id);
 }
 
 typedef enum TierMove
 {
 	TIER_SKIPPED,				/* the part stays: its stream is in its header, it is packed, or its wide values are in blocks of the relation that no object holds */
-	TIER_MOVED,
+	TIER_UPLOADED,
 	TIER_STORE_FAILED			/* a WARNING says how, and the step ends */
 } TierMove;
 
 static TierMove
-move_part(const Step *s, const TierRun *t, const SiftPartitionEntry *e, const SiftPartDesc *d)
+move_part(const Step *s, const TierRun *t, const SiftPartitionEntry *e, const SiftPartDesc *d, SiftTierPartRef *ref)
 {
 	SiftPart   *part = sift_part_open_desc(s->rel, d, (uint32) e->part_id);
 	LocalPart	lp = {s->rel, part};
@@ -318,7 +330,6 @@ move_part(const Step *s, const TierRun *t, const SiftPartitionEntry *e, const Si
 	char	   *image;
 	SiftRemoteRange *ranges;
 	SiftTierPartSrc src;
-	SiftTierPartRef ref;
 	SiftTierErr err = {0};
 	char		key[160];
 	SiftTierStatus st;
@@ -326,30 +337,29 @@ move_part(const Step *s, const TierRun *t, const SiftPartitionEntry *e, const Si
 	if (part->is_packed || (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) || sift_part_section(part, SEC_VARIANT_EXC) != NULL)
 		return TIER_SKIPPED;
 	image = object_image(part, &image_len);
-	ranges = object_ranges(&lp, &nranges);
+	ranges = object_ranges(part, &nranges);
 	src = (SiftTierPartSrc) {.part_gen = d->part_gen,.part_id = (uint32) e->part_id,.image = image,.image_len = image_len,.stream_len = part->hdr.stream_bytes,
 	.read_stream = read_local,.arg = &lp,.ranges = ranges,.nranges = nranges};
 	sift_tier_object_key(key, sizeof(key), t->pol.scope_id, s->rel->rd_locator.relNumber, (uint32) e->part_id, d->part_gen);
-	st = sift_tier_upload(t->be, key, &src, t->pol.policy_id, GetCurrentTimestamp(), &ref, &err);
+	st = sift_tier_upload(t->be, key, &src, t->pol.policy_id, GetCurrentTimestamp(), ref, &err);
 	if (st != SIFT_TIER_OK)
 	{
 		warn_store("cannot move a part to object storage", &err);
 		return TIER_STORE_FAILED;
 	}
-	ref.rel_number = s->rel->rd_locator.relNumber;
+	ref->rel_number = s->rel->rd_locator.relNumber;
 	SIFT_CRASH_POINT(f2_tier_upload_post_remote_pre_commit);
 	SIFT_F2_GATE(SIFT_F2_GATE_TIER);
-	commit_tiered(s, e, &ref);
-	return TIER_MOVED;
+	return TIER_UPLOADED;
 }
 
 /* The part is read and uploaded in a context of its own, which the next part does not inherit */
 static TierMove
-tier_one(const Step *s, const TierRun *t, const SiftPartitionEntry *e, const SiftPartDesc *d)
+tier_one(const Step *s, const TierRun *t, const SiftPartitionEntry *e, const SiftPartDesc *d, SiftTierPartRef *ref)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift tier part");
 	MemoryContext old = MemoryContextSwitchTo(cx);
-	TierMove	move = move_part(s, t, e, d);
+	TierMove	move = move_part(s, t, e, d, ref);
 
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
@@ -360,28 +370,32 @@ tier_one(const Step *s, const TierRun *t, const SiftPartitionEntry *e, const Sif
 static bool
 tier_partition(const Step *s, const TierRun *t, const SiftPartitionEntry *listed, int *budget)
 {
-	SiftManifestRead mr;
-	SiftPartitionEntry *e;
+	SiftPartitionEntry e;
 	bool		failed = false;
 
-	if (!sift_tier_lock_compaction(s->rel, listed->part_id))
-		return true;
-	e = entry_locked(s->rel, listed, &mr);
-	if (e != NULL && (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
+	if (sift_manifest_find_entry(s->rel, listed->part_id, listed->key_lo, &e) && (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
 	{
-		int			np;
-		SiftPartDesc *parts = sift_manifest_read_parts(s->rel, e, &np);
+		int			np,
+					n = 0;
+		SiftPartDesc *parts = sift_manifest_read_parts(s->rel, &e, &np);
+		const SiftPartDesc *uploaded[SIFT_TIER_BATCH];
+		SiftTierPartRef refs[SIFT_TIER_BATCH];
 
 		for (int i = 0; i < np && !failed && *budget > 0; i++)
 			if (sift_tier_part_eligible(&parts[i], t->slot, t->cutoff))
 			{
-				TierMove	move = tier_one(s, t, e, &parts[i]);
+				TierMove	move = tier_one(s, t, &e, &parts[i], &refs[n]);
 
-				*budget -= move == TIER_MOVED;
+				if (move == TIER_UPLOADED)
+				{
+					Assert(n < lengthof(uploaded));
+					uploaded[n++] = &parts[i];
+					(*budget)--;
+				}
 				failed = move == TIER_STORE_FAILED;
 			}
+		commit_tiered(s, &e, uploaded, refs, n);
 	}
-	sift_tier_unlock_compaction(s->rel, listed->part_id);
 	return !failed;
 }
 

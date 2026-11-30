@@ -49,19 +49,29 @@ chain_of(Relation rel, const SiftPartitionEntry *e, SiftColDeltaChain *chain)
 	return (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 && sift_col_delta_load_chain(rel, e, 0, chain);
 }
 
-SiftCdRemapMap *
-sift_cdi_remap_load(Relation rel, const SiftPartitionEntry *entry)
+static SiftCdRemapMap *
+remap_load(Relation rel, const SiftPartitionEntry *entry, uint32 *npages)
 {
 	SiftColDeltaChain chain;
 	SiftColDeltaOps ops;
 	SiftCdRemapMap *rm;
 
+	*npages = 0;
 	if (!chain_of(rel, entry, &chain))
 		return NULL;
 	sift_col_delta_ops_make(&ops, NULL, committed_or_current);
 	rm = sift_cd_remap_build(&chain, &ops);
+	*npages = chain.nchain;
 	sift_col_delta_chain_free(&chain);
 	return rm;
+}
+
+SiftCdRemapMap *
+sift_cdi_remap_load(Relation rel, const SiftPartitionEntry *entry)
+{
+	uint32		npages;
+
+	return remap_load(rel, entry, &npages);
 }
 
 /* ---- the scan ---- */
@@ -353,9 +363,8 @@ chain_entry(Relation index, SiftTxnStage *st, const SiftPartitionEntry *e)
 		return ent;
 	sift_cd_remap_free(ent->rm);
 	old = MemoryContextSwitchTo(c->cx);
-	ent->rm = sift_cdi_remap_load(index, e);
+	ent->rm = remap_load(index, e, &ent->chain_npages);
 	MemoryContextSwitchTo(old);
-	ent->chain_npages = (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 ? sift_manifest_read_col_delta(index, e).npages : 0;
 	ent->manifest_gen = e->manifest_gen;
 	ent->loaded = true;
 	return ent;
@@ -373,22 +382,9 @@ static bool
 not_moved_on(const SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, int row, void *arg)
 {
 	RowNow	   *n = arg;
-	SiftCdRemapMap *rm = n->st != NULL ? chain_entry(n->index, n->st, entry)->rm : sift_cdi_remap_load(n->index, entry);
-	bool		now = !sift_cd_remap_supersedes(rm, gb->pin->part_gen, gb->granule_id, row, n->tid);
+	SiftCdRemapMap *rm = chain_entry(n->index, n->st, entry)->rm;
 
-	if (n->st == NULL)
-		sift_cd_remap_free(rm);
-	return now;
-}
-
-bool
-sift_f2_locate_row_now(Relation rel, SiftF2Store *store, uint64 tid, SiftF2Loc *loc)
-{
-	RowNow		n = {rel, NULL, tid};
-
-	if (rel->rd_rel->relkind != RELKIND_INDEX)
-		return sift_f2_locate_published(rel, store, tid, loc);
-	return sift_f2_locate_published_if(rel, store, tid, not_moved_on, &n, loc);
+	return !sift_cd_remap_supersedes(rm, gb->pin->part_gen, gb->granule_id, row, n->tid);
 }
 
 static bool
@@ -477,6 +473,7 @@ unique_key_changed(Relation index, const SiftF2LeafDiff *d)
 typedef struct ProjLeaves
 {
 	RelFileLocator locator;
+	uint64		manifest_version;
 	uint64		gen;
 	uint64		bloom;
 } ProjLeaves;
@@ -526,12 +523,22 @@ load_proj_leaves(Relation index)
 static bool
 projected_leaf_changed(Relation index, const SiftF2LeafDiff *d)
 {
-	SiftColMetaPageData meta = sift_col_meta_read(index);
+	SiftShmIndexMeta meta;
 
-	if (meta.nprojs == 0)
+	if (d->nchanged == 0)
 		return false;
-	if (!RelFileLocatorEquals(proj_leaves.locator, index->rd_locator) || proj_leaves.gen != meta.proj_dir_gen)
-		proj_leaves = (ProjLeaves) {.locator = index->rd_locator,.gen = meta.proj_dir_gen,.bloom = load_proj_leaves(index)};
+	meta = sift_f2_manifest_meta(index);
+
+	if ((meta.ro_compat_flags & SIFT_ROCOMPAT_PROJECTIONS) == 0)
+		return false;
+	if (!RelFileLocatorEquals(proj_leaves.locator, index->rd_locator) || proj_leaves.manifest_version != meta.manifest_version)
+	{
+		SiftColMetaPageData disk = sift_col_meta_read(index);
+
+		if (!RelFileLocatorEquals(proj_leaves.locator, index->rd_locator) || proj_leaves.gen != disk.proj_dir_gen)
+			proj_leaves = (ProjLeaves) {.locator = index->rd_locator,.gen = disk.proj_dir_gen,.bloom = load_proj_leaves(index)};
+		proj_leaves.manifest_version = disk.manifest_version;
+	}
 	for (int i = 0; i < d->nchanged; i++)
 		if (proj_leaves.bloom & leaf_bit(d->leaf[i]))
 			return true;

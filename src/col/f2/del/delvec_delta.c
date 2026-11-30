@@ -14,9 +14,11 @@
 #include "storage/lmgr.h"
 
 #include "col/f2/cache.h"
+#include "col/f2/part/idx.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/page_io.h"
+#include "core/horizon.h"
 #include "core/xid_cache.h"
 #endif
 
@@ -455,8 +457,12 @@ sift_dvd_chunks_bytes(const SiftDvDeltaGran *g, int ng)
 	uint32		n = 0;
 
 	for (int i = 0; i < ng; i++)
+	{
+		if (g[i].granule_id > UINT16_MAX)
+			return 0;
 		for (uint32 left = g[i].nrows; left > 0; left -= Min(left, SIFT_DV_DELTA_MAX_MARKS))
 			n += SIFT_DV_CHUNK_BYTES(Min(left, SIFT_DV_DELTA_MAX_MARKS));
+	}
 	return n;
 }
 
@@ -465,7 +471,7 @@ sift_dvd_page_takes(const char *pg, uint32 chunk_bytes)
 {
 	const SiftDvHeaderData *h = (const SiftDvHeaderData *) SiftPageGetData(pg);
 
-	return sift_page_layout_ok(pg) && h->magic == SIFT_DV_MAGIC && h->stream_len == SiftPageGetUsed(pg) && h->ngranules <= UINT16_MAX &&
+	return sift_page_layout_ok(pg) && h->magic == SIFT_DV_MAGIC && h->stream_len == SiftPageGetUsed(pg) &&
 		(h->flags & SIFT_DV_FLAG_ALL_SETTLED) == 0 && h->stream_len % 4 == 0 && h->stream_len + chunk_bytes <= SIFT_PAGE_PAYLOAD;
 }
 
@@ -481,7 +487,7 @@ sift_dvd_page_append(char *pg, const SiftDvDeltaGran *g, int ng, TransactionId x
 	Assert(sift_dvd_page_takes(pg, sift_dvd_chunks_bytes(g, ng)));
 	for (int i = 0; i < ng; i++)
 	{
-		Assert(g[i].nrows > 0);
+		Assert(g[i].nrows > 0 && g[i].granule_id <= UINT16_MAX);
 		for (uint32 from = 0, n; from < g[i].nrows; from += n)
 		{
 			SiftDvDeltaChunkHdr c = {.magic = SIFT_DV_DELTA_MAGIC,.granule_id = g[i].granule_id,
@@ -556,7 +562,7 @@ sift_dv_append_delta_batch(Relation rel, uint32 part_id, const SiftDvDeltaPart *
 			Buffer		buf;
 
 			taken[j] = false;
-			if (!sift_dvd_part_takes(d))
+			if (bytes == 0 || !sift_dvd_part_takes(d))
 				continue;
 			buf = sift_blk_read(rel, d->dv_blk, BUFFER_LOCK_EXCLUSIVE);
 			sift_page_expect(rel, BufferGetPage(buf), d->dv_blk, SIFT_PT_DELVEC, d->dv_gen, SIFT_PART_ID_ANY);
@@ -686,7 +692,7 @@ sift_dv_part_ndead(Relation rel, const SiftPartDesc *d)
 #define SIFT_DV_CONSOLIDATE_TAIL_BYTES	1024
 
 static bool
-has_tail(Relation rel, const SiftPartDesc *d)
+tail_stamp(Relation rel, const SiftPartDesc *d, SiftChainStamp *stamp)
 {
 	Buffer		buf;
 	const SiftDvHeaderData *h;
@@ -698,92 +704,135 @@ has_tail(Relation rel, const SiftPartDesc *d)
 	h = DV_HDR(BufferGetPage(buf));
 	/* STOR[STOR-F2-06]: consolidate a delvec once its delta tail holds 1024 B or the page is 3/4 full (no page rewrite for a 16 B delta) */
 	tail = (h->flags & SIFT_DV_FLAG_DELTA_TAIL) != 0 && (h->stream_len - h->pad >= SIFT_DV_CONSOLIDATE_TAIL_BYTES || h->stream_len > SIFT_PAGE_PAYLOAD / 4 * 3);
+	*stamp = (SiftChainStamp) {.lsn = PageGetLSN(BufferGetPage(buf)),.count = h->ndead_total,.pages = h->stream_len,.max_xid = h->xid_max};
 	UnlockReleaseBuffer(buf);
 	return tail;
 }
 
-typedef struct Folds
+typedef struct Fold
 {
-	SiftPartDesc *parts;
-	SiftExtent *old_ext;
-	SiftDv	  **dvs;
-	SiftPartDesc **descs;
-	int			n;
-} Folds;
+	SiftPartDesc part;
+	SiftDvStream stream;
+	SiftChainStamp stamp;
+} Fold;
 
-static void
-folds_commit(Relation rel, uint64 part_id, const uint8 *key_lo, Folds *f)
+static bool
+fold_current(Relation rel, const Fold *fold, const SiftPartDesc *now)
 {
-	uint64		gen = sift_manifest_new_gen(rel, f->n);
-	SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo,.update_parts = f->parts,.nupdate = f->n,.release = f->old_ext,.nrelease = f->n};
+	SiftChainStamp stamp;
 
-	for (int i = 0; i < f->n; i++)
-	{
-		f->dvs[i]->dv_gen = gen + i;
-		f->descs[i] = &f->parts[i];
-	}
-	sift_dv_write_batch(rel, (uint32) part_id, (const SiftDv *const *) f->dvs, f->descs, f->n);
-	sift_manifest_commit(rel, &e);
-	f->n = 0;
+	if (now == NULL || now->header_blk != fold->part.header_blk || now->dv_gen != fold->part.dv_gen ||
+		now->dv_blk != fold->part.dv_blk || now->dv_nblocks != fold->part.dv_nblocks)
+		return false;
+	stamp = sift_dv_stamp(rel, now->dv_blk);
+	return stamp.lsn == fold->stamp.lsn && stamp.pages == fold->stamp.pages && stamp.count == fold->stamp.count;
 }
 
 static int
-folds_flush(Relation rel, uint64 part_id, const uint8 *key_lo, Folds *f, MemoryContext held)
+folds_flush(Relation rel, uint64 part_id, const uint8 *key_lo, Fold *folds, int n, MemoryContext held)
 {
-	int			n = f->n;
+	SiftPartitionEntry entry;
+	int			out = 0;
 
-	if (n > 0)
-		folds_commit(rel, part_id, key_lo, f);
+	if (n == 0)
+		return 0;
+	LockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+	if (sift_manifest_find_entry(rel, part_id, key_lo, &entry))
+	{
+		int			np;
+		SiftPartDesc *parts = sift_manifest_read_parts(rel, &entry, &np);
+		SiftPartGenIndex by_gen;
+		SiftPartDesc *updated = palloc(n * sizeof(*updated));
+		SiftPartDesc **descs = palloc(n * sizeof(*descs));
+		SiftExtent *release = palloc(n * sizeof(*release));
+		SiftDvStream *streams = palloc(n * sizeof(*streams));
+
+		sift_part_gen_idx_init(&by_gen, parts, np);
+		for (int i = 0; i < n; i++)
+		{
+			const SiftPartDesc *now = sift_part_gen_idx_find(&by_gen, folds[i].part.part_gen);
+
+			if (!fold_current(rel, &folds[i], now))
+				continue;
+			updated[out] = *now;
+			descs[out] = &updated[out];
+			release[out] = (SiftExtent) {now->dv_blk, now->dv_nblocks};
+			streams[out++] = folds[i].stream;
+		}
+		if (out > 0)
+		{
+			SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo,.update_parts = updated,.nupdate = out,.release = release,.nrelease = out};
+
+			sift_dv_write_streams(rel, (uint32) part_id, streams, descs, out);
+			sift_manifest_commit(rel, &e);
+		}
+		sift_part_gen_idx_free(&by_gen);
+		pfree(parts);
+		pfree(updated);
+		pfree(descs);
+		pfree(release);
+		pfree(streams);
+	}
+	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 	MemoryContextReset(held);
-	return n;
+	return out;
 }
 
 static void
-folds_add(Relation rel, uint64 part_id, const SiftPartDesc *d, Folds *f, MemoryContext cx)
+fold_prepare(Relation rel, uint64 part_id, const SiftPartDesc *d, Fold *fold, MemoryContext cx)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftPart   *part = sift_part_open_desc(rel, d, (uint32) part_id);
 	SiftGranuleDesc *dir = sift_part_granule_dir(rel, part);
 	uint16	   *grows = palloc(Max(part->hdr.ngranules, 1) * sizeof(uint16));
+	SiftDv	   *dv;
+	SiftDvHorizon hz;
 
 	for (uint32 g = 0; g < part->hdr.ngranules; g++)
 		grows[g] = dir[g].nrows;
-	f->dvs[f->n] = sift_dv_read(rel, d, (uint32) part_id, grows);
-	f->parts[f->n] = *d;
-	f->old_ext[f->n] = (SiftExtent) {d->dv_blk, d->dv_nblocks};
-	f->n++;
+	dv = sift_dv_read(rel, d, (uint32) part_id, grows);
+	dv->dv_gen = sift_manifest_new_gen(rel, 1);
+	sift_dvd_horizon_open(&hz);
+	fold->part = *d;
+	fold->stream.dv_gen = dv->dv_gen;
+	fold->stream.bytes = sift_dvd_serialize(dv, &hz.ops, &fold->stream.len);
 	MemoryContextSwitchTo(old);
 }
 
 int
 sift_dv_consolidate(Relation rel, uint64 part_id, const uint8 *key_lo)
 {
-	SiftManifestRead mr;
+	SiftPartitionEntry entry;
 	SiftPartDesc *parts;
 	SiftMemTracker mem;
-	Folds		f;
+	Fold	   *folds;
 	int			np,
+				n = 0,
 				total = 0;
 
-	LockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-	mr = sift_manifest_read_range(rel, key_lo, NULL);
-	if (mr.n == 0 || mr.entries[0].part_id != part_id)
-		ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("sift: partition %llu is not in the manifest", (unsigned long long) part_id)));
-	parts = sift_manifest_read_parts(rel, &mr.entries[0], &np);
-	f = (Folds) {palloc(Max(np, 1) * sizeof(SiftPartDesc)), palloc(Max(np, 1) * sizeof(SiftExtent)),
-				 palloc(Max(np, 1) * sizeof(SiftDv *)), palloc(Max(np, 1) * sizeof(SiftPartDesc *)), 0};
+	sift_horizon_vacuum_read_begin(rel);
+	if (!sift_manifest_find_entry(rel, part_id, key_lo, &entry))
+	{
+		sift_horizon_vacuum_read_end(rel);
+		return 0;
+	}
+	parts = sift_manifest_read_parts(rel, &entry, &np);
+	folds = palloc(Max(np, 1) * sizeof(*folds));
 	sift_mem_init(&mem, "f2_dv_consolidate", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
 	for (int p = 0; p < np; p++)
 	{
-		if (!has_tail(rel, &parts[p]))
+		if (!tail_stamp(rel, &parts[p], &folds[n].stamp))
 			continue;
-		folds_add(rel, part_id, &parts[p], &f, mem.root_cx);
+		fold_prepare(rel, part_id, &parts[p], &folds[n++], mem.root_cx);
 		if (sift_mem_pressure(&mem, true) != SIFT_MEM_OK)
-			total += folds_flush(rel, part_id, key_lo, &f, mem.root_cx);
+		{
+			total += folds_flush(rel, part_id, key_lo, folds, n, mem.root_cx);
+			n = 0;
+		}
 	}
-	total += folds_flush(rel, part_id, key_lo, &f, mem.root_cx);
+	total += folds_flush(rel, part_id, key_lo, folds, n, mem.root_cx);
 	sift_mem_end(&mem);
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+	sift_horizon_vacuum_read_end(rel);
 	return total;
 }
 

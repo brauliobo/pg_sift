@@ -263,7 +263,7 @@ SELECT sift._test_f2_scopes('t_idx', 10, 6) > 0 AS six;
 SELECT sift._test_f2_scopes('t_idx', 0, 3) > 0 AS three_more;
 SELECT scope_ord, flags, header_blk, meta_gen FROM sift._test_f2_scope_dir('t_idx');
 
--- A ref of an ordinal that is there is replaced, not added
+-- An identical scope ref reuses the directory page
 SELECT sift._test_f2_scopes('t_idx', 12, 1) > 0 AS replaced;
 SELECT count(*) AS scopes, min(scope_ord) AS lo, max(scope_ord) AS hi FROM sift._test_f2_scope_dir('t_idx');
 

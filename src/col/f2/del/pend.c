@@ -365,42 +365,71 @@ sift_pend_del_read_live(Relation rel, uint64 part_id, BlockNumber head, int *n)
 	return read_chain(rel, part_id, head, &settled, n, NULL, NULL);
 }
 
-/* The oldest page of the settled pages from settled back holds a pair whose deleter is past every horizon */
-static bool
-settled_droppable(Relation rel, uint64 part_id, BlockNumber settled)
+static BlockNumber
+copy_settled(Relation rel, uint32 part_id, const BlockNumber *blocks, int n)
 {
-	for (BlockNumber blk = settled;;)
+	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
+	BlockNumber head = InvalidBlockNumber;
+
+	for (int i = n - 1; i >= 0; i--)
 	{
-		Buffer		buf;
-		const SiftPendDelPageData *pd;
-		BlockNumber prev;
-		bool		droppable;
+		SiftMetaNew page = sift_meta_new(rel);
+		Buffer		buf = lock_pd(rel, blocks[i], part_id, BUFFER_LOCK_SHARE);
+		PGAlignedBlock image;
 
-		CHECK_FOR_INTERRUPTS();
-		buf = lock_pd(rel, blk, (uint32) part_id, BUFFER_LOCK_SHARE);
-		pd = PD(BufferGetPage(buf));
-		prev = pd->prev_blk;
-		droppable = prev == InvalidBlockNumber && GlobalVisCheckRemovableFullXid(NULL, pd->min_xid);
-
+		memcpy(image.data, BufferGetPage(buf), BLCKSZ);
 		UnlockReleaseBuffer(buf);
-		if (prev == InvalidBlockNumber)
-			return droppable;
-		blk = prev;
+		SiftPageGetOpaque(image.data)->gen = page.gen;
+		PD(image.data)->prev_blk = head;
+		sift_page_seal(image.data);
+		memcpy(sift_newlog_page(&log, page.blk), image.data, BLCKSZ);
+		head = page.blk;
 	}
+	sift_newlog_end(&log);
+	return head;
+}
+
+static BlockNumber
+trim_settled(Relation rel, uint32 part_id, BlockNumber head, BlockNumber **released, int *nreleased)
+{
+	int			n = 0,
+				keep = 0;
+	Size		cap = 8;
+	BlockNumber *blocks = palloc(cap * sizeof(BlockNumber));
+
+	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
+	{
+		Buffer		buf = lock_pd(rel, blk, part_id, BUFFER_LOCK_SHARE);
+		const SiftPendDelPageData *pd = PD(BufferGetPage(buf));
+
+		blocks[n++] = blk;
+		if (!GlobalVisCheckRemovableFullXid(NULL, pd->max_xid))
+			keep = n;
+		blk = pd->prev_blk;
+		UnlockReleaseBuffer(buf);
+		CHECK_FOR_INTERRUPTS();
+		if (n == cap)
+			blocks = repalloc_extended(blocks, (cap *= 2) * sizeof(BlockNumber), MCXT_ALLOC_HUGE);
+	}
+	if (keep == n)
+	{
+		pfree(blocks);
+		return head;
+	}
+	*released = blocks;
+	*nreleased = n;
+	return copy_settled(rel, part_id, blocks, keep);
 }
 
 SiftPendDelRec *
-sift_pend_del_read_unsettled(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled, int *n, BlockNumber **pages, int *npages)
+sift_pend_del_read_unsettled(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled,
+							int *n, BlockNumber **pages, int *npages, BlockNumber **released, int *nreleased)
 {
 	SiftPendDelRec *recs = read_chain(rel, part_id, head, settled, n, pages, npages);
 
-	if (*settled == InvalidBlockNumber || !settled_droppable(rel, part_id, *settled))
-		return recs;
-	pfree(recs);
-	if (pages != NULL)
-		pfree(*pages);
-	*settled = InvalidBlockNumber;
-	return read_chain(rel, part_id, head, NULL, n, pages, npages);
+	if (*settled != InvalidBlockNumber)
+		*settled = trim_settled(rel, (uint32) part_id, *settled, released, nreleased);
+	return recs;
 }
 
 SiftChainStamp
@@ -416,6 +445,11 @@ sift_pend_del_stamp(Relation rel, uint64 part_id, BlockNumber head)
 		CHECK_FOR_INTERRUPTS();
 		buf = lock_pd(rel, blk, (uint32) part_id, BUFFER_LOCK_SHARE);
 		pd = PD(BufferGetPage(buf));
+		if ((pd->flags & SIFT_PEND_DEL_SETTLED) != 0)
+		{
+			UnlockReleaseBuffer(buf);
+			break;
+		}
 		st.lsn += PageGetLSN(BufferGetPage(buf));
 		st.count += pd->nrecs;
 		st.pages++;

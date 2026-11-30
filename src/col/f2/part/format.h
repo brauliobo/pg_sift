@@ -248,6 +248,7 @@ typedef struct SiftLivePackedSet
 } SiftLivePackedSet;
 
 extern void sift_live_packed_set_build(Relation rel, SiftLivePackedSet *set);
+extern void sift_live_packed_set_remove(SiftLivePackedSet *set, BlockNumber blk, uint64 part_gen);
 extern void sift_live_packed_set_free(SiftLivePackedSet *set);
 
 /* sift_packed_unreferenced judged by a set built when the manifest was last read (leaving ascending by part_gen): parts it names that have left since keep their page for the next judgement, none that came since is missed */

@@ -5,6 +5,8 @@
  */
 #include "postgres.h"
 
+#include "utils/memutils.h"
+
 #include "col/f2/tid/hash.h"
 #include "core/damage.h"
 
@@ -30,37 +32,45 @@ sift_test_f2_tid_hash_stats(PG_FUNCTION_ARGS)
 }
 #endif
 
-bool
-sift_tid_hash_build(const SiftRows *rows, uint16 level, const int *gstart, int ng, bool rpack, StringInfo out)
+SiftTidHashHdr *
+sift_tid_hash_alloc(uint64 nrows, bool rpack, uint64 *len)
 {
-	const uint32 log2_buckets = sift_tid_hash_log2(rows->nrows, SIFT_TID_HASH_V2_LOAD),
+	uint32		log2_buckets = sift_tid_hash_log2(nrows, SIFT_TID_HASH_V2_LOAD),
 				nb = UINT32_C(1) << log2_buckets;
-	SiftTidHashHdr hdr = {SIFT_TID_HASH_MAGIC, SIFT_TID_HASH_VER_V2, rpack ? SIFT_TID_HASH_FLAG_RPACK : 0, log2_buckets, (uint32) rows->nrows};
+	Size		start_bytes = ((Size) nb + 1) * sizeof(uint32);
+	SiftTidHashHdr *hdr;
+
+	*len = sizeof(*hdr) + start_bytes + nrows * sizeof(SiftTidHashSlotV2);
+	/* check-memory: allow the address section of one part, bounded by the build or compaction batch */
+	hdr = MemoryContextAllocHuge(CurrentMemoryContext, *len);
+	*hdr = (SiftTidHashHdr) {SIFT_TID_HASH_MAGIC, SIFT_TID_HASH_VER_V2, rpack ? SIFT_TID_HASH_FLAG_RPACK : 0, log2_buckets, (uint32) nrows};
+	memset(hdr + 1, 0, start_bytes);
+	return hdr;
+}
+
+char *
+sift_tid_hash_build(const SiftRows *rows, uint16 level, const int *gstart, int ng, bool rpack, uint64 *len)
+{
+	SiftTidHashHdr *hdr;
 	SiftTidHashSlotV2 *slots;
-	uint32	   *start,
-			   *at;
+	uint32		nb;
+	uint32	   *start;
 
 	if (level == 0 || (rows->nsort == 0 && !rpack) || rows->ncol_ids == 0 || rows->nrows < SIFT_TID_HASH_MIN_ROWS || ng > UINT16_MAX + 1)
-		return false;
-	start = palloc0((nb + 1) * sizeof(uint32));
-	at = palloc(nb * sizeof(uint32));
-	for (uint64 r = 0; r < rows->nrows; r++)
-		start[sift_tid_hash_bucket(rows->tid[r], log2_buckets) + 1]++;
+		return NULL;
+	hdr = sift_tid_hash_alloc(rows->nrows, rpack, len);
+	nb = UINT32_C(1) << hdr->log2_buckets;
+	start = (uint32 *) (hdr + 1);
+	slots = (SiftTidHashSlotV2 *) (start + nb + 1);
+	for (int r = 0; r < rows->nrows; r++)
+		start[sift_tid_hash_bucket(rows->tid[r], hdr->log2_buckets) + 1]++;
 	for (uint32 b = 0; b < nb; b++)
 		start[b + 1] += start[b];
-	memcpy(at, start, nb * sizeof(uint32));
-	appendBinaryStringInfo(out, (char *) &hdr, sizeof(hdr));
-	appendBinaryStringInfo(out, (char *) start, (nb + 1) * sizeof(uint32));
-	enlargeStringInfo(out, (Size) rows->nrows * sizeof(SiftTidHashSlotV2));
-	slots = (SiftTidHashSlotV2 *) (out->data + out->len);
 	for (int g = 0; g < ng; g++)
 		for (int r = gstart[g]; r < gstart[g + 1]; r++)
-			slots[at[sift_tid_hash_bucket(rows->tid[r], log2_buckets)]++] = (SiftTidHashSlotV2) {(uint32) r, sift_tid_hash_fp(rows->tid[r]), (uint16) g};
-	out->len += (uint64) rows->nrows * sizeof(SiftTidHashSlotV2);
-	out->data[out->len] = '\0';
-	pfree(start);
-	pfree(at);
-	return true;
+			slots[start[sift_tid_hash_bucket(rows->tid[r], hdr->log2_buckets)]++] = (SiftTidHashSlotV2) {(uint32) r, sift_tid_hash_fp(rows->tid[r]), (uint16) g};
+	sift_tid_hash_restore_offsets(start, nb);
+	return (char *) hdr;
 }
 
 static SiftTidHashHdr

@@ -473,8 +473,8 @@ build(Relation rel, const SiftShmIndexMeta *meta, MemoryContext mcxt)
 }
 
 /* The version of the manifest as the registry in shared memory has it, without a read of Block 0; from Block 0 when it does not know the index yet, which then tells it */
-static SiftShmIndexMeta
-manifest_meta(Relation rel)
+SiftShmIndexMeta
+sift_f2_manifest_meta(Relation rel)
 {
 	SiftShmIndexMeta meta;
 
@@ -498,7 +498,7 @@ manifest_meta(Relation rel)
 const SiftPlanSnapshot *
 sift_plan_cache_get(Relation rel, MemoryContext mcxt)
 {
-	SiftShmIndexMeta meta = manifest_meta(rel);
+	SiftShmIndexMeta meta = sift_f2_manifest_meta(rel);
 	SiftPlanSnapshot *s;
 
 	if (cache == NULL)

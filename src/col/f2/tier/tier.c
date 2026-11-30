@@ -112,7 +112,7 @@ sift_tier_upload(SiftTierBackend *be, const char *key, const SiftTierPartSrc *pa
 		return sift_tier_fail(err, SIFT_TIER_E_ARG, "%s is not an object name", key);
 	if ((st = sift_tier_obj_build(&obj, part, err)) != SIFT_TIER_OK)
 		return st;
-	sift_tier_src_digest(&obj.src, &crc, sha);
+	sift_tier_obj_digest(&obj, &crc, sha);
 	sift_hex(sha, sizeof(sha), hex);
 	st = be->ops->put(be, key, &obj.src, hex, &info, err);
 	if (st == SIFT_TIER_OK)

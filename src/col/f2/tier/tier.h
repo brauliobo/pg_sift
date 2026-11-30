@@ -186,7 +186,7 @@ extern int	sift_tier_object_key(char *out, size_t cap, uint64 scope_id, uint32 r
 extern int	sift_tier_ref_key(char *out, size_t cap, uint64 scope_id, const SiftTierPartRef *ref);
 
 /* CRC32C and SHA-256 of the whole source, read in chunks */
-extern void sift_tier_src_digest(const SiftTierSrc *src, uint32 *crc, uint8 sha[SIFT_SHA256_LEN]);
+extern void sift_tier_obj_digest(SiftTierObj *obj, uint32 *crc, uint8 sha[SIFT_SHA256_LEN]);
 
 /* The header read from the first bytes of an object, checked against itself (magic, version, checksum, offsets) */
 extern SiftTierStatus sift_tier_obj_parse_header(const void *buf, SiftRemotePartHeader *hdr, SiftTierErr *err);

@@ -409,7 +409,6 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	StringInfoData dictsec,
 				skipsec,
 				pointsec,
-				tidhash,
 				rpacksec;
 	int64		tmin[SIFT_MANIFEST_TIME_COLS] = {0},
 				tmax[SIFT_MANIFEST_TIME_COLS] = {0};
@@ -417,7 +416,9 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	SiftColStatsBuilder *stats;
 	void	   *marks,
 			   *statsec;
-	uint64		marks_len,
+	char	   *tidhash = NULL;
+	uint64		tidhash_len,
+				marks_len,
 				stats_len;
 	SiftAuxBudget aux;
 	bool		stats_in,
@@ -455,7 +456,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		if (dicts != NULL || codecs->nentries > 0)
 			put_dicts(rows, tier, dicts, codecs, &dictsec);
 	}
-	if (want_preagg && sift_preagg_v2_plan(rows, (const SiftDictEnc *const *) dicts, &pa_plan))
+	if (want_preagg && sift_preagg_v2_plan(rows, (const SiftDictEnc *const *) dicts, gstart, ng, &pa_plan))
 		pa = sift_preagg_v2_begin(&pa_plan, ng, rows->preagg_share != NULL ? &rows->preagg_share->budget : NULL);
 	stats = sift_col_stats_begin((uint16) nc);
 	granule_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift part granule encode");
@@ -665,13 +666,14 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	initStringInfo(&pointsec);
 	if (level > 0 && sift_point_dir_build(rows, gstart, ng, gdata.len, &pointsec))
 		sift_part_add_section(secs, &nsec, SEC_POINT, 0, pointsec.data, pointsec.len, false);
-	initStringInfo(&tidhash);
 	initStringInfo(&rpacksec);
 	has_row_pack = indexed_table(rel, rows) && level > 0 && rows->nrows >= SIFT_TID_HASH_MIN_ROWS && sift_row_pack_build(rows, gdata.len, &rpacksec);
-	has_tid_hash = indexed_table(rel, rows) && sift_tid_hash_build(rows, level, gstart, ng, has_row_pack, &tidhash);
+	if (indexed_table(rel, rows))
+		tidhash = sift_tid_hash_build(rows, level, gstart, ng, has_row_pack, &tidhash_len);
+	has_tid_hash = tidhash != NULL;
 	has_row_pack = has_row_pack && has_tid_hash;
 	if (has_tid_hash)
-		sift_part_add_section(secs, &nsec, SEC_TID_HASH, 0, tidhash.data, tidhash.len, false);
+		sift_part_add_section(secs, &nsec, SEC_TID_HASH, 0, tidhash, tidhash_len, false);
 	if (has_row_pack)
 		sift_part_add_section(secs, &nsec, SEC_ROW_PACK, 0, rpacksec.data, rpacksec.len, false);
 	if (rows->kll != NULL && sift_aux_kll_k(&aux, UINT16_MAX) > 0)

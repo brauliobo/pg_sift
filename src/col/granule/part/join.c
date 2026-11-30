@@ -142,28 +142,20 @@ place_address(void *arg, uint64 tid, const SiftGranuleDesc *gd, uint32 granule, 
 }
 
 /* The directory of the joined part as sift_tid_hash_build makes it from the rows, the addresses read from the granules: its entries are the memory it takes, a granule's addresses the rest */
-static void
-join_tid_hash(Relation rel, SiftPart *const *src, int n, const uint32 *first, const SiftGranuleDesc *dir, uint64 nrows, StringInfo out)
+static char *
+join_tid_hash(Relation rel, SiftPart *const *src, int n, const uint32 *first, const SiftGranuleDesc *dir, uint64 nrows, uint64 *len)
 {
-	HashBuild	b = {.log2_buckets = sift_tid_hash_log2(nrows, SIFT_TID_HASH_V2_LOAD)};
-	const uint32 nb = UINT32_C(1) << b.log2_buckets;
-	SiftTidHashHdr hdr = {SIFT_TID_HASH_MAGIC, SIFT_TID_HASH_VER_V2, 0, b.log2_buckets, (uint32) nrows};
-	uint32	   *begin;
+	SiftTidHashHdr *hdr = sift_tid_hash_alloc(nrows, false, len);
+	uint32		nb = UINT32_C(1) << hdr->log2_buckets;
+	HashBuild	b = {.log2_buckets = hdr->log2_buckets,.start = (uint32 *) (hdr + 1)};
 
-	b.start = palloc0((nb + 1) * sizeof(uint32));
+	b.slots = (SiftTidHashSlotV2 *) (b.start + nb + 1);
 	each_address(rel, src, n, first, dir, count_address, &b);
 	for (uint32 k = 0; k < nb; k++)
 		b.start[k + 1] += b.start[k];
-	begin = memcpy(palloc((nb + 1) * sizeof(uint32)), b.start, (nb + 1) * sizeof(uint32));
-	appendBinaryStringInfo(out, (char *) &hdr, sizeof(hdr));
-	appendBinaryStringInfo(out, (char *) begin, (nb + 1) * sizeof(uint32));
-	enlargeStringInfo(out, nrows * sizeof(SiftTidHashSlotV2));
-	b.slots = (SiftTidHashSlotV2 *) (out->data + out->len);
 	each_address(rel, src, n, first, dir, place_address, &b);
-	out->len += nrows * sizeof(SiftTidHashSlotV2);
-	out->data[out->len] = '\0';
-	pfree(begin);
-	pfree(b.start);
+	sift_tid_hash_restore_offsets(b.start, nb);
+	return (char *) hdr;
 }
 
 /* The granules of the parts as the one section they become: asked for a range of its bytes, it reads the granule that holds it from its part (one at a time) and the padding between the granules is zero */
@@ -367,13 +359,13 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 		appendBinaryStringInfo(&ts, tstrides.data, tstrides.len);
 		sift_part_add_section(secs, &nsec, SEC_GRANULE_TSTRIDE, 0, ts.data, ts.len, false);
 	}
-	if (any_tid_hash(src, n))
+	if (ng <= UINT16_MAX + 1 && nrows <= UINT32_MAX && any_tid_hash(src, n))
 	{
-		StringInfoData th;
+		uint64		hash_len;
+		char	   *hash = join_tid_hash(rel, src, n, first, dir, nrows, &hash_len);
 
-		initStringInfo(&th);
-		join_tid_hash(rel, src, n, first, dir, nrows, &th);
-		sift_part_add_section(secs, &nsec, SEC_TID_HASH, 0, th.data, th.len, false);
+		ext_flags |= SIFT_PART_EXT_TID_HASH;
+		sift_part_add_section(secs, &nsec, SEC_TID_HASH, 0, hash, hash_len, false);
 	}
 	if (excs.len > 0)
 		sift_part_add_section(secs, &nsec, SEC_VARIANT_EXC, 0, excs.data, excs.len, false);
@@ -404,7 +396,7 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 	in.inline_extent_cap = -1;
 	in.bulk_tail = true;
 	d = sift_part_write(rel, &in);
-	d.ext_flags = ext_flags | (any_tid_hash(src, n) ? SIFT_PART_EXT_TID_HASH : 0) | (has_preagg ? SIFT_PART_EXT_PREAGG : 0);
+	d.ext_flags = ext_flags | (has_preagg ? SIFT_PART_EXT_PREAGG : 0);
 	if (fill.rec != NULL)
 		pfree(fill.rec);
 	*writer_bytes = fill.held_max + SIFT_PAGE_PAYLOAD;

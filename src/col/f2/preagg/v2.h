@@ -226,7 +226,7 @@ typedef struct SiftPreaggPlan
 } SiftPreaggPlan;
 
 /* False when the rows have no column a cube can hold; the parts that share a plan (SiftRows.preagg_share) take the one made from the rows of the first when their columns hold it */
-extern bool sift_preagg_v2_plan(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreaggPlan *plan);
+extern bool sift_preagg_v2_plan(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gstart, int ng, SiftPreaggPlan *plan);
 
 typedef struct SiftPreaggBuild SiftPreaggBuild;
 

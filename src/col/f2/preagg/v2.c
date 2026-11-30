@@ -148,29 +148,38 @@ plan_key(const SiftColIn *col, const SiftDictEnc *dict, SiftPreaggDimKind kind, 
 	return col->kind == SIFT_CELL_STR ? (int64) (col->dcode != NULL ? col->dcode[r] : dict->row_codes[r]) : col->i[r];
 }
 
-/* The distinct combinations of the values of the columns in the first granule of the rows, at most limit + 1 */
-static uint32
-observed_groups(const SiftRows *rows, const SiftDictEnc *const *dicts, const ColInfo *ci, const int *cols, int n, uint32 limit)
+static bool
+groups_fit(const SiftRows *rows, const SiftDictEnc *const *dicts, const ColInfo *ci, const int *cols, int n,
+           const int *gstart, int ng, uint32 limit)
 {
 	const uint32 size = pg_nextpower2_32((limit + 1) * 2);
-	uint64	   *seen = palloc0(size * sizeof(uint64));
-	uint32		groups = 0;
+	uint64	   *seen = palloc(size * sizeof(uint64));
+	const int	nsample = Min(ng, 4);
+	bool		fits = true;
 
-	for (int r = 0; r < Min(rows->nrows, SIFT_GRANULE_ROWS) && groups <= limit; r++)
+	for (int i = 0; i < nsample && fits; i++)
 	{
-		uint64		h = 0;
-		uint32		at;
+		int			g = (int64) i * (ng - 1) / Max(nsample - 1, 1);
+		uint32		groups = 0;
 
-		for (int i = 0; i < n; i++)
-			h = sift_fmix64(h ^ (uint64) plan_key(&rows->cols[cols[i]], dicts != NULL ? dicts[cols[i]] : NULL, ci[cols[i]].dkind, r)) + i;
-		h |= 1;
-		for (at = (uint32) h & (size - 1); seen[at] != 0 && seen[at] != h; at = (at + 1) & (size - 1))
-			;
-		groups += seen[at] == 0;
-		seen[at] = h;
+		memset(seen, 0, size * sizeof(uint64));
+		for (int r = gstart[g]; r < gstart[g + 1] && groups <= limit; r++)
+		{
+			uint64		h = 0;
+			uint32		at;
+
+			for (int k = 0; k < n; k++)
+				h = sift_fmix64(h ^ (uint64) plan_key(&rows->cols[cols[k]], dicts != NULL ? dicts[cols[k]] : NULL, ci[cols[k]].dkind, r)) + k;
+			h |= 1;
+			for (at = (uint32) h & (size - 1); seen[at] != 0 && seen[at] != h; at = (at + 1) & (size - 1))
+				;
+			groups += seen[at] == 0;
+			seen[at] = h;
+		}
+		fits = groups <= limit;
 	}
 	pfree(seen);
-	return groups;
+	return fits;
 }
 
 static void
@@ -190,31 +199,42 @@ cube_measures(SiftPreaggCubeDesc *cd, const ColInfo *ci, int nc, const int *dims
 		}
 }
 
-static void
-add_cube(SiftPreaggPlan *plan, const ColInfo *ci, int nc, const int *dims, int ndims, const int *dist, int ndist, uint32 groups)
+static SiftPreaggCubeDesc
+cube_desc(const ColInfo *ci, int nc, const int *dims, int ndims, const int *dist, int ndist)
 {
-	SiftPreaggCubeDesc *cd = &plan->cube[plan->ncubes++];
+	SiftPreaggCubeDesc cd = {.ndims = (uint8) ndims};
 
-	*cd = (SiftPreaggCubeDesc) {.ndims = (uint8) ndims,.max_groups_per_gran = groups};
 	for (int i = 0; i < ndims; i++)
 	{
-		cd->dim_leaf[i] = (uint16) dims[i];
-		cd->dim_kind[i] = (uint8) ci[dims[i]].dkind;
+		cd.dim_leaf[i] = (uint16) dims[i];
+		cd.dim_kind[i] = (uint8) ci[dims[i]].dkind;
 	}
-	cube_measures(cd, ci, nc, dims, ndims);
+	cube_measures(&cd, ci, nc, dims, ndims);
 	for (int i = 0; i < ndist; i++)
-		cd->dist_leaf[cd->ndistinct++] = (uint16) dist[i];
+		cd.dist_leaf[cd.ndistinct++] = (uint16) dist[i];
+	return cd;
 }
 
-/* The most bytes a cell of the cubes of the columns takes: the most measures and sets of distinct values it can have */
 static uint32
-cell_bytes_bound(const ColInfo *ci, int nc)
+cell_bytes_bound(const SiftPreaggCubeDesc *cd)
 {
-	int			nmeas = 0;
+	return sizeof(SiftPreaggGroupHdr) + cd->nmeasures * sizeof(SiftPreaggMeasure) + cd->ndistinct * sizeof(SiftPreaggDistRef);
+}
 
-	for (int c = 0; c < nc; c++)
-		nmeas += ci[c].numeric;
-	return sizeof(SiftPreaggGroupHdr) + Min(nmeas, SIFT_PREAGG_MAX_MEAS) * sizeof(SiftPreaggMeasure) + SIFT_PREAGG_MAX_DIST * sizeof(SiftPreaggDistRef);
+static uint32
+auto_groups(const SiftPreaggCubeDesc *cd)
+{
+	return cd->ndims == 0 ? 1 : Min(PAG_AUTO_GROUPS, PAG_AUTO_CELL_BYTES / cell_bytes_bound(cd));
+}
+
+static void
+add_cube(SiftPreaggPlan *plan, const ColInfo *ci, int nc, const int *dims, int ndims, const int *dist, int ndist, bool automatic)
+{
+	SiftPreaggCubeDesc cd = cube_desc(ci, nc, dims, ndims, dist, ndist);
+
+	Assert(plan->ncubes < lengthof(plan->cube));
+	cd.max_groups_per_gran = automatic ? auto_groups(&cd) : SIFT_PAG_DECLARED_GROUPS;
+	plan->cube[plan->ncubes++] = cd;
 }
 
 static int
@@ -263,9 +283,9 @@ declared_dims(const SiftPreaggDecl *dc, const ColInfo *ci, int nc, int *dims)
 	return n;
 }
 
-/* The cubes of a declaration: all the rows, each declared dimension, and the dimensions together when the groups of the first granule fit */
+/* The cubes of a declaration: all the rows, each declared dimension, and the dimensions together when the groups of the sampled granules fit */
 static void
-plan_declared(const SiftRows *rows, const SiftDictEnc *const *dicts, ColInfo *ci, int *dims, SiftPreaggPlan *plan)
+plan_declared(const SiftRows *rows, const SiftDictEnc *const *dicts, ColInfo *ci, int *dims, const int *gstart, int ng, SiftPreaggPlan *plan)
 {
 	const SiftPreaggDecl *dc = rows->preagg_decl;
 	const int	nc = rows->ncols;
@@ -274,46 +294,64 @@ plan_declared(const SiftRows *rows, const SiftDictEnc *const *dicts, ColInfo *ci
 	for (int c = 0; c < nc && dc->nmeas > 0; c++)
 		ci[c].numeric &= listed(dc->meas, dc->nmeas, c);
 	nd = declared_dims(dc, ci, nc, dims);
-	add_cube(plan, ci, nc, dims, 0, NULL, 0, SIFT_PAG_DECLARED_GROUPS);
+	add_cube(plan, ci, nc, dims, 0, NULL, 0, false);
 	for (int i = 0; i < nd; i++)
-		add_cube(plan, ci, nc, &dims[i], 1, NULL, 0, SIFT_PAG_DECLARED_GROUPS);
-	if (nd > 1 && observed_groups(rows, dicts, ci, dims, nd, SIFT_PAG_DECLARED_GROUPS) <= SIFT_PAG_DECLARED_GROUPS)
-		add_cube(plan, ci, nc, dims, nd, NULL, 0, SIFT_PAG_DECLARED_GROUPS);
+		add_cube(plan, ci, nc, &dims[i], 1, NULL, 0, false);
+	if (nd > 1 && groups_fit(rows, dicts, ci, dims, nd, gstart, ng, SIFT_PAG_DECLARED_GROUPS))
+		add_cube(plan, ci, nc, dims, nd, NULL, 0, false);
 }
 
 static bool
-plan_rows(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreaggPlan *plan)
+plan_rows(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gstart, int ng, SiftPreaggPlan *plan)
 {
 	const int	nc = rows->ncols;
 	ColInfo    *ci = palloc0(Max(nc, 1) * sizeof(ColInfo));
 	int		   *dims = palloc(Max(nc, 1) * sizeof(int)),
 			   *dist = palloc(Max(nc, 1) * sizeof(int));
 	int			nd,
-				ndist,
-				njoint = 0;
-	uint32		groups;
+				ndist;
 
 	*plan = (SiftPreaggPlan) {.ncols = nc};
 	for (int c = 0; c < nc; c++)
 		col_info(rows, dicts, c, &ci[c]);
 	if (rows->preagg_decl != NULL && rows->preagg_decl->ndims > 0)
-		plan_declared(rows, dicts, ci, dims, plan);
+		plan_declared(rows, dicts, ci, dims, gstart, ng, plan);
 	else
 	{
-		groups = Min(PAG_AUTO_GROUPS, PAG_AUTO_CELL_BYTES / cell_bytes_bound(ci, nc));
-		for (int c = 0; c < nc; c++)
-			ci[c].dim &= ci[c].card + 1 <= groups;
-		nd = ranked(ci, nc, true, SIFT_PREAGG_MAX_DIMS, dims);
-		for (int i = 0; i < nd; i++)
-			ci[dims[i]].chosen = true;
+		int			kept = 0;
+
+		nd = ranked(ci, nc, true, nc, dims);
 		ndist = ranked(ci, nc, false, SIFT_PREAGG_MAX_DIST, dist);
-		add_cube(plan, ci, nc, dims, 0, dist, ndist, groups);
+
+		for (int i = 0; i < nd && kept < SIFT_PREAGG_MAX_DIMS; i++)
+		{
+			int			c = dims[i];
+			SiftPreaggCubeDesc cd = cube_desc(ci, nc, &c, 1, dist, ndist);
+			uint32		groups = auto_groups(&cd);
+
+			if (ci[c].card + 1 > groups && !groups_fit(rows, dicts, ci, &c, 1, gstart, ng, groups))
+				continue;
+			ci[c].chosen = true;
+			dims[kept++] = c;
+		}
+		nd = kept;
+		ndist = ranked(ci, nc, false, SIFT_PREAGG_MAX_DIST, dist);
+		add_cube(plan, ci, nc, dims, 0, dist, ndist, true);
 		for (int i = 0; i < nd; i++)
-			add_cube(plan, ci, nc, &dims[i], 1, dist, ndist, groups);
-		for (njoint = nd; njoint > 1 && observed_groups(rows, dicts, ci, dims, njoint, groups) > groups; njoint--)
-			;
-		if (njoint > 1)
-			add_cube(plan, ci, nc, dims, njoint, dist, 0, groups);
+			add_cube(plan, ci, nc, &dims[i], 1, dist, ndist, true);
+		for (int njoint = nd; njoint > 1; njoint--)
+		{
+			SiftPreaggCubeDesc cd = cube_desc(ci, nc, dims, njoint, NULL, 0);
+
+			cd.max_groups_per_gran = auto_groups(&cd);
+
+			if (groups_fit(rows, dicts, ci, dims, njoint, gstart, ng, cd.max_groups_per_gran))
+			{
+				Assert(plan->ncubes < lengthof(plan->cube));
+				plan->cube[plan->ncubes++] = cd;
+				break;
+			}
+		}
 	}
 	sift_pag_add_elem_cubes(rows, dicts, plan);
 	for (int k = 0; k < plan->ncubes; k++)
@@ -359,19 +397,19 @@ plan_holds(const SiftRows *rows, const SiftDictEnc *const *dicts, const SiftPrea
 }
 
 bool
-sift_preagg_v2_plan(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreaggPlan *plan)
+sift_preagg_v2_plan(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gstart, int ng, SiftPreaggPlan *plan)
 {
 	SiftPreaggShare *share = rows->preagg_share;
 
 	if (share == NULL)
-		return plan_rows(rows, dicts, plan);
+		return plan_rows(rows, dicts, gstart, ng, plan);
 	if (!share->planned)
 	{
-		share->has_plan = plan_rows(rows, dicts, &share->plan);
+		share->has_plan = plan_rows(rows, dicts, gstart, ng, &share->plan);
 		share->planned = true;
 	}
 	if (!share->has_plan || !plan_holds(rows, dicts, &share->plan))
-		return plan_rows(rows, dicts, plan);
+		return plan_rows(rows, dicts, gstart, ng, plan);
 	*plan = share->plan;
 	return true;
 }

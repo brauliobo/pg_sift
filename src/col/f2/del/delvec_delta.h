@@ -81,7 +81,7 @@ extern uint32 sift_dvd_base_crc(const char *bytes, uint32 base_len);
 /* The marks of one statement for one part: the rows of each granule, ascending, the deleter the same */
 typedef struct SiftDvDeltaGran
 {
-	uint16		granule_id;
+	uint32		granule_id;
 	uint16		nrows;
 	const uint16 *rows;
 } SiftDvDeltaGran;
@@ -95,7 +95,7 @@ extern bool sift_dvd_page_takes(const char *pg, uint32 chunk_bytes);
 /* Appends the chunks past the end of the vector in the page (changing only the bytes past pd_lower and the header words above); the deleter is xmax and cmax */
 extern void sift_dvd_page_append(char *pg, const SiftDvDeltaGran *g, int ng, TransactionId xmax, CommandId cmax, FullTransactionId fxid);
 
-/* The descriptor of a part allows the append: one block, deleters not settled, a granule count a chunk can name */
+/* The descriptor of a part allows the append: one block, deleters not settled */
 static inline bool
 sift_dvd_part_takes(const SiftPartDesc *d)
 {

@@ -9,6 +9,7 @@
 #   put/<key>           stores a small object at <key> (a path below the bucket)
 #   keys                the keys that are stored, one per line
 #   count/<method>      how many requests of the method came
+import hashlib
 import re
 import sys
 import threading
@@ -86,6 +87,8 @@ class Handler(BaseHTTPRequestHandler):
             if state["key"] and (key is None or key.group(1) != state["key"]):
                 return self.reply(403, b"<Error><Code>ExpiredToken</Code></Error>")
             if self.command == "PUT":
+                if self.headers.get("x-amz-content-sha256") != hashlib.sha256(body).hexdigest():
+                    return self.reply(400, b"<Error><Code>XAmzContentSHA256Mismatch</Code></Error>")
                 objects[path] = body
                 return self.reply(200, b"", {"ETag": '"%x"' % hash(body)})
             if self.command == "DELETE":

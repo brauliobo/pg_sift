@@ -108,7 +108,7 @@ extern bool sift_pend_del_place(SiftXlog *x, Relation rel, uint64 part_id, Block
  */
 extern int	sift_pend_del_unpair(SiftPendDelRec *recs, int n, int spare, SiftPendDelRec **keep, int *nkeep);
 
-/* The stamp of the chain at head: one page header read for each page, no record copied */
+/* The stamp of the unsettled pages at head: one page header read for each page, no record copied */
 extern SiftChainStamp sift_pend_del_stamp(Relation rel, uint64 part_id, BlockNumber head);
 
 /* The records of the chain at head, in order, and the blocks of its pages */
@@ -117,11 +117,9 @@ extern SiftPendDelRec *sift_pend_del_read(Relation rel, uint64 part_id, BlockNum
 /* The unsettled records above the settled pages: what a SELECT scan needs (settled update pairs are already in the deletion vectors) */
 extern SiftPendDelRec *sift_pend_del_read_live(Relation rel, uint64 part_id, BlockNumber head, int *n);
 
-/*
- * The records a fold resolves and the pages that hold them: those above the settled pages (settled is the newest of them, InvalidBlockNumber when there are none or when the oldest of
- * them holds a pair that can be dropped: the whole chain is read then).
- */
-extern SiftPendDelRec *sift_pend_del_read_unsettled(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled, int *n, BlockNumber **pages, int *npages);
+/* The records and pages above the settled chain, its head after trimming, and any settled blocks the fold must release. */
+extern SiftPendDelRec *sift_pend_del_read_unsettled(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled, int *n, BlockNumber **pages, int *npages,
+														BlockNumber **released, int *nreleased);
 
 /* Whether a fold of the chain of the partition would resolve a plain delete or drop a pair: false while every record is a pair whose deleter some snapshot may still wait for */
 extern bool sift_pend_del_foldable(Relation rel, uint64 part_id, const uint8 *key_lo);

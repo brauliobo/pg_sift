@@ -181,7 +181,6 @@ typedef bool (*SiftF2RowAccept) (const SiftF2GranuleBuf *gb, const SiftPartition
 extern bool sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, SiftF2RowAccept accept, void *arg, SiftF2Loc *loc);
 
 /* The row of the address in a part of an index that the column delta chain has not moved on to another address; a table has no such rows, and finds the first (col/f2/col_delta/srv.c) */
-extern bool sift_f2_locate_row_now(Relation rel, SiftF2Store *store, uint64 tid, SiftF2Loc *loc);
 
 /*
  * Calls cb for every granule that may hold an address of [tid_lo, tid_hi], with the partition of its part; cb returns true to stop. The parts are found by the envelope of the
