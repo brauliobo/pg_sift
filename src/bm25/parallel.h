@@ -67,7 +67,9 @@ typedef struct SiftParShared
 	int			nfinished;
 	bool		emitter_taken;
 	bool		wbuf_taken;
-	bool		units_set;
+	pg_atomic_uint32 units_state;
+	ConditionVariable units_cv;
+	dsa_pointer units;
 	uint64		units_sig;
 	int64		units_n;
 	dsa_pointer bind;			/* ranked: bind of the leader, see sift_plan_export */
@@ -101,7 +103,8 @@ extern void sift_par_attach(SiftPar *par);
 extern bool sift_par_next_range(void *arg, uint32 *lo, uint32 *hi);
 
 /* Ranked: the unit list must be the same everywhere, errors if the participants disagree */
-extern void sift_par_check_units(SiftPar *par, int64 nunit, uint64 sig);
+extern void sift_par_share_units(SiftPar *par, void *units, int64 nunit, Size width, uint64 sig,
+								 int (*cmp) (const void *, const void *));
 
 /* Ranked: the next morsel of units [lo, hi) of nunit; false when all are claimed */
 extern bool sift_par_next_units(SiftPar *par, int64 nunit, int64 *lo, int64 *hi);

@@ -28,8 +28,8 @@
 #include "utils/typcache.h"
 
 #include "bm25/doc.h"
-#include "bm25/eval/eval.h"
-#include "bm25/query/int.h"
+#include "bm25/segment/segment.h"
+#include "bm25/wbuf.h"
 #include "core/compat.h"
 #include "core/f1/store/store.h"
 #include "core/memtrack.h"
@@ -150,6 +150,7 @@ typedef struct SegFilter
 {
 	bool		all;
 	const SiftDirSnapshot *seen;
+	uint32		layout;
 	const SiftDirSnapshot *read;	/* out: the segments the probe read */
 } SegFilter;
 
@@ -172,53 +173,113 @@ seg_kept(const SegFilter *f, const SiftSegEntry *e)
 	return e->kind != SIFT_SEG_IMMUTABLE || !seen_gen(f->seen, e->gen);
 }
 
-/* The state keeps its own copy of the directory, whose segments are opened when first read: the ones the filter drops are left out of it before */
-static SiftIndexState *
-state_of(Relation index, SegFilter *f, MemoryContext cx)
+static List *
+add_candidate(List *found, SiftKey key)
 {
-	SiftIndexState *st = sift_state_open_terms(index, cx);
-	int			n = 0;
+	ItemPointer tid = palloc(sizeof(ItemPointerData));
 
-	for (int i = 0; i < st->dir->nsegs; i++)
-		if (seg_kept(f, &st->dir->segs[i]))
-			st->dir->segs[n++] = st->dir->segs[i];
-	st->dir->nsegs = n;
-	f->read = st->dir;
-	return st;
+	sift_key_to_tid(key, tid);
+	return lappend(found, tid);
 }
 
-/* The entries of the postings of the key's term in the segments of f, the rows that may have the key */
 static List *
-candidates(Relation index, uint64 key, SegFilter *f, MemoryContext cx)
+segment_candidates(SiftSegment *seg, const char *term, List *found, MemoryContext cx)
 {
-	SiftIndexState *st = state_of(index, f, cx);
-	SiftQNode  *leaf = sift_query_new_node(SQ_TERM, 1);
-	SiftQuery	q = {.root = leaf,.nleaves = 1,.analyzed = true};
-	SiftQuery  *queries[1] = {&q};
-	SiftMatchIter *it;
-	SiftPageMatch pm;
-	List	   *found = NIL;
+	SiftTermInfo info;
 
-	leaf->text = palloc0(10);
-	for (int i = 0; i < 8; i++)
-		leaf->text[1 + i] = (char) (key >> (56 - 8 * i));
-	leaf->textlen = 9;
-	leaf->leafno = 0;
-	it = sift_iter_begin(sift_plan_bind(st, queries, 1, SIFT_BIND_NO_READS));
-	while (sift_iter_next(it, &pm))
-		for (int wd = 0; wd < SIFT_OFFMASK_WORDS; wd++)
-			for (uint64 m = pm.offmask[wd]; m; m &= m - 1)
-			{
-				ItemPointer t = palloc(sizeof(ItemPointerData));
+	if (sift_seg_lookup(seg, term, SIFT_UNIQUE_TERM_BYTES, &info))
+	{
+		sift_cur   *cur = sift_post_cursor(sift_seg_post_open(seg, &info, cx));
+		const sift_grp *g;
 
-				ItemPointerSet(t, pm.blk, wd * 64 + pg_rightmost_one_pos64(m) + 1);
-				found = lappend(found, t);
-			}
-	sift_iter_end(it);
-	sift_state_close(st);
+		for (uint32 sb = seg->hdr->sb_lo; (g = sift_seek(cur, sb)) != NULL; sb = g->gid + 1)
+		{
+			const uint8 *row = g->off;
+
+			for (int w = 0; w < SIFT_PAGEMASK_WORDS; w++)
+				for (uint64 pages = g->pages[w]; pages; pages &= pages - 1, row += g->w)
+				{
+					int			page = w * 64 + pg_rightmost_one_pos64(pages);
+					uint64		mask[SIFT_OFFMASK_WORDS] = {0};
+					SiftKey		base = ((SiftKey) g->gid * SIFT_SB_PAGES + page) << 16;
+
+					memcpy(mask, row, g->w);
+					sift_seg_live_mask(seg, g->gid, page, mask);
+					for (int j = 0; j < SIFT_OFFMASK_WORDS; j++)
+						for (uint64 m = mask[j]; m; m &= m - 1)
+							found = add_candidate(found, base | (j * 64 + pg_rightmost_one_pos64(m) + 1));
+				}
+			sift_sr_unlock(&seg->sr);
+			CHECK_FOR_INTERRUPTS();
+		}
+	}
 	return found;
 }
 
+static bool
+key_bloom(void *arg, const uint64 *bloom, int nwords)
+{
+	return sift_wbuf_bloom_has(bloom, nwords, *(const uint32 *) arg);
+}
+
+static List *
+wbuf_candidates(Relation index, const SiftSegEntry *entry, const char *term, uint32 hash, List *found, MemoryContext cx)
+{
+	SiftWbufReader *r = sift_wbuf_open(index, entry, cx, key_bloom, &hash);
+	SiftWbufDoc	doc;
+
+	while (sift_wbuf_next(r, &doc))
+	{
+		const char *at = doc.terms;
+
+		CHECK_FOR_INTERRUPTS();
+		if (doc.deleted)
+			continue;
+		for (uint32 j = 0; j < doc.nterms && doc.hash[j] <= hash; at += doc.len[j++])
+			if (doc.hash[j] == hash && doc.len[j] == SIFT_UNIQUE_TERM_BYTES && memcmp(at, term, SIFT_UNIQUE_TERM_BYTES) == 0)
+			{
+				found = add_candidate(found, sift_key_from_tid(&doc.tid));
+				break;
+			}
+	}
+	sift_wbuf_close(r);
+	return found;
+}
+
+static List *
+candidates(Relation index, uint64 key, SegFilter *f, MemoryContext cx)
+{
+	SiftDirSnapshot *dir = sift_dir_read_memo(index);
+	MemoryContext segcx = sift_mem_allocset_create(cx, "sift unique key probe");
+	char		term[SIFT_UNIQUE_TERM_BYTES];
+	uint32		hash;
+	List	   *found = NIL;
+
+	sift_bm25_unique_term(key, term);
+	hash = sift_term_hash(term, sizeof(term));
+	f->read = dir;
+	if (sift_dir_layout_differs(dir, f->layout))
+		sift_lane_layout_error(index, "analyzer options");
+	for (int i = 0; i < dir->nsegs; i++)
+	{
+		const SiftSegEntry *e = &dir->segs[i];
+
+		if (!seg_kept(f, e))
+			continue;
+		if (e->kind == SIFT_SEG_IMMUTABLE)
+		{
+			SiftSegment *seg = sift_seg_open(index, e, segcx);
+
+			found = segment_candidates(seg, term, found, segcx);
+			sift_seg_close(seg);
+		}
+		else
+			found = wbuf_candidates(index, e, term, hash, found, segcx);
+		MemoryContextReset(segcx);
+	}
+	MemoryContextDelete(segcx);
+	return found;
+}
 
 /* The key as BuildIndexValueDescription writes it, which cannot write a column of a class of any type; for a user who may read the table and whom no row-level security policy limits */
 static char *
@@ -299,7 +360,7 @@ find_duplicate(Prober *p, uint64 key, SegFilter *f, const Datum *values, const b
  */
 bool
 sift_bm25_unique_check(Relation index, Relation heap, const Datum *values, const bool *isnull,
-					   ItemPointer tid, IndexUniqueCheck check, uint64 key)
+					   ItemPointer tid, IndexUniqueCheck check, uint64 key, uint32 layout)
 {
 	Prober		p;
 	bool		duplicated;
@@ -311,7 +372,7 @@ sift_bm25_unique_check(Relation index, Relation heap, const Datum *values, const
 		TransactionId xwait = InvalidTransactionId;
 		ItemPointerData at;
 		uint32		token = 0;
-		SegFilter	immutable = {0};
+		SegFilter	immutable = {.layout = layout};
 
 		CHECK_FOR_INTERRUPTS();
 		duplicated = find_duplicate(&p, key, &immutable, values, isnull, tid, &xwait, &at, &token);
@@ -319,7 +380,7 @@ sift_bm25_unique_check(Relation index, Relation heap, const Datum *values, const
 		{
 			LockTuple(index, &lock, ExclusiveLock);
 			if (!duplicated)
-				duplicated = find_duplicate(&p, key, &(SegFilter) {.seen = immutable.read}, values, isnull, tid, &xwait, &at, &token);
+				duplicated = find_duplicate(&p, key, &(SegFilter) {.seen = immutable.read,.layout = layout}, values, isnull, tid, &xwait, &at, &token);
 			if (!TransactionIdIsValid(xwait))
 				break;
 			UnlockTuple(index, &lock, ExclusiveLock);
@@ -348,6 +409,7 @@ sift_bm25_unique_twins(Relation index, Relation heap, const ScanKeyData *keys, i
 	List	   *twins = NIL;
 	uint64		key;
 	Prober		p;
+	SiftAnalyzerConfig cfg;
 
 	for (int k = 0; k < nkeys; k++)
 	{
@@ -356,8 +418,9 @@ sift_bm25_unique_twins(Relation index, Relation heap, const ScanKeyData *keys, i
 	}
 	if (!sift_bm25_unique_key(index, values, isnull, &key))
 		return NIL;
+	sift_analyzer_config_from_index(index, &cfg);
 	prober_open(&p, heap, index);
-	foreach_ptr(ItemPointerData, cand, candidates(index, key, &(SegFilter) {.all = true}, CurrentMemoryContext))
+	foreach_ptr(ItemPointerData, cand, candidates(index, key, &(SegFilter) {.all = true,.layout = cfg.hash}, CurrentMemoryContext))
 	{
 		TransactionId xwait;
 		uint32		token;

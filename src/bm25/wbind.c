@@ -150,6 +150,8 @@ static bool
 doc_matches(const SiftPlan *p, const EvalNode *n, const bool *hit)
 {
 	check_stack_depth();
+	if (n->phrase >= 0 && p->phr[n->phrase].exclude)
+		return false;
 	switch (n->kind)
 	{
 		case EN_NOTHING:

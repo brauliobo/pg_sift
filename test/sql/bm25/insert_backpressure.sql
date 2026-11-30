@@ -11,12 +11,12 @@ CREATE INDEX bp_idx ON bp USING sift (body) WITH (write_buffer_limit = 64);
 -- every doc has enough distinct terms to fill a 64 kB write buffer
 DO $$
 BEGIN
-	FOR i IN 1..220 LOOP
+	FOR i IN 1..1100 LOOP
 		INSERT INTO bp (body) SELECT 'common ' || string_agg('t' || i || 'x' || g, ' ') FROM generate_series(1, 6000) g;
 	END LOOP;
 END $$;
 
-SELECT count(*) < 120 AS directory_has_room FROM sift.segments('bp_idx');
+SELECT count(*) < 1024 AS directory_has_room FROM sift.segments('bp_idx');
 SELECT count(*) FROM bp WHERE body @@> 'common';
 SELECT count(*) FROM bp WHERE body @@> 't7x5999';
 SELECT sift.promote('bp_idx') >= 0 AS promoted;

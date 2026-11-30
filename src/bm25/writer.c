@@ -39,10 +39,10 @@ struct SiftSegmentWriter
 	SiftDocSBRef *sbdir;
 	uint32		nsb;
 	uint32		maxsb;
-	/* format 2: the live rows of every SB, spooled, and where each region starts (by SB from sb_lo) */
+	/* format 2: the live rows of every SB, spooled, and where each present region ends */
 	int			fmt;
 	SiftSpool  *liverows;
-	uint64	   *reg;
+	SiftLive2RegionRef *reg;
 	uint32		nreg;
 	uint32		maxreg;
 	/* the INCLUDE columns (SIFT_SEGFMT_ATTR): the values of the SB being accumulated, and the records of the SBs flushed, spooled until the docmap ends */
@@ -101,7 +101,7 @@ sift_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, Memory
 	{
 		w->liverows = sift_spool_begin();
 		w->maxreg = 64;
-		w->reg = palloc(w->maxreg * sizeof(uint64));
+		w->reg = palloc(w->maxreg * sizeof(*w->reg));
 	}
 	w->termlen = -1;
 	MemoryContextSwitchTo(old);
@@ -130,18 +130,15 @@ write_region(SiftSegmentWriter *w, const uint64 *om, int np)
 		nw = Max(nw, (w->maxoff[p] + 63) / 64);
 	r.w = nw * sizeof(uint64);
 	memcpy(r.pages, w->pagemask, sizeof(r.pages));
-	while (w->nreg <= idx + 1)
+	if (w->nreg == w->maxreg)
 	{
-		if (w->nreg == w->maxreg)
-		{
-			w->maxreg *= 2;
-			w->reg = repalloc(w->reg, w->maxreg * sizeof(uint64));
-		}
-		w->reg[w->nreg] = w->nreg == 0 ? 0 : w->reg[w->nreg - 1];
-		w->nreg++;
+		w->maxreg *= 2;
+		/* check-memory: allow at most one region per superblock of a relation. */
+		SIFT_REGROW_HUGE_IN(w->mcxt, w->reg, (Size) w->maxreg * sizeof(*w->reg));
 	}
-	/* entries up to idx are the end of the region before; idx + 1 is the end of this one */
-	w->reg[idx + 1] = w->reg[idx] + sizeof(r) + (uint64) np * r.w;
+	w->reg[w->nreg] = (SiftLive2RegionRef) {.after = idx + 1,
+		.end = (w->nreg ? w->reg[w->nreg - 1].end : 0) + sizeof(r) + (uint64) np * r.w};
+	w->nreg++;
 	sift_spool_write(w->liverows, &r, sizeof(r));
 	for (; k < np; k++)
 		sift_spool_write(w->liverows, om + SIFT_OFFMASK_WORDS * k, r.w);
@@ -716,7 +713,7 @@ sift_segw_finish(SiftSegmentWriter *w, SiftSegEntry *entry)
 	ext = sift_sw_finish(w->sw, &n);
 	if (w->liverows)
 	{
-		sift_live2_write(w->wt, w->gen, w->hdr.sb_hi - w->hdr.sb_lo + 1, sift_dict_writer_nslots(w->dw), w->reg, w->liverows,
+		sift_live2_write(w->wt, w->gen, w->hdr.sb_hi - w->hdr.sb_lo + 1, sift_dict_writer_nslots(w->dw), w->reg, w->nreg, w->liverows,
 						 &w->hdr.live_first, &w->hdr.live_npages);
 		pfree(w->reg);
 		w->liverows = NULL;

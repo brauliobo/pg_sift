@@ -168,11 +168,9 @@ sift_match_any_clause(Node *clause, IndexOptInfo *index, Expr **array)
 
 /*
  * `key @@> 'a' OR key @@> 'b'` of the index: the OR of its branches' queries, which the scan evaluates as one query, so that
- * sift.score() of a row is the score of the query `a OR b` and the one scan ranks it. At most SIFT_OR_BRANCHES branches, each a plain
+ * sift.score() of a row is the score of the query `a OR b` and the one scan ranks it. Each branch is a plain
  * match of the index. *array is the text array of the queries: a constant when every branch is one, else the array of their operands.
  */
-#define SIFT_OR_BRANCHES	16
-
 static bool
 sift_match_or_clause(Node *clause, IndexOptInfo *index, Expr **array)
 {
@@ -185,7 +183,7 @@ sift_match_or_clause(Node *clause, IndexOptInfo *index, Expr **array)
 			return false;
 		clause = (Node *) ((RestrictInfo *) clause)->clause;
 	}
-	if (!is_orclause(clause) || list_length(((BoolExpr *) clause)->args) > SIFT_OR_BRANCHES)
+	if (!is_orclause(clause))
 		return false;
 	foreach_ptr(Node, branch, ((BoolExpr *) clause)->args)
 	{

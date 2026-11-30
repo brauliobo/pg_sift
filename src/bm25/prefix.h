@@ -12,12 +12,12 @@
  * (see sift_postw_end_term_mem; NULL for an inline term or no document) and fills info; info->df is 0 when
  * no live or dead document has such a word. key names the leaf (kind, field and text) for the cache, NULL
  * when it is not to be cached. With scoring false, tf and bounds are not computed
- * (every tf is 1), which is all a match or a count needs. Allocates the blob in mcxt.
+ * (every tf is 1), which is all a match or a count needs. Pins a cached blob until mcxt resets. A new blob is allocated in mcxt.
  * The terms with a bound below min_bound are left out (such a union is not cached); left_out is the largest bound of those, when it is not NULL.
  */
 extern const uint8 *sift_prefix_union(SiftSegment *seg, SiftTermMatcher *m, const char *key, int keylen,
 									  const SiftScoreRef *ref, bool scoring, int min_bound, MemoryContext mcxt, SiftTermInfo *info,
-									  uint8 *left_out);
+									  uint8 *left_out, bool *pinned);
 /* The index file is built again in place: the unions kept of its segments name the contents before */
 extern void sift_prefix_drop_file(const RelFileLocator *loc);
 

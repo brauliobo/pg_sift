@@ -9,84 +9,151 @@
 typedef struct DeadKey
 {
 	RelFileLocator rel;
-	uint32		unused;			/* the key is hashed as bytes: no padding */
+	uint32		unused;
 	uint64		gen;
-	uint64		blk;			/* the block of SIFT_BLK_PAGES pages of the segment */
 } DeadKey;
 
-typedef struct DeadEnt
+typedef struct DeadSeg
 {
-	DeadKey		key;			/* first: the hash key */
-	uint64		off[SIFT_BLK_PAGES][SIFT_OFFMASK_WORDS];
-} DeadEnt;
+	DeadKey		key;
+	struct DeadSeg *older;
+	struct DeadSeg *newer;
+	MemoryContext cx;
+	HTAB	   *blocks;
+	uint64		used;
+} DeadSeg;
 
-static HTAB *tab;
-static MemoryContext tab_cx;	/* holds tab: hash_destroy leaves a HASH_CONTEXT behind */
-static bool registered;
-static uint64 used;				/* sift_cache_tick() of the last doc kept */
+typedef struct DeadBlock
+{
+	uint32		block;
+	uint64		off[SIFT_BLK_PAGES][SIFT_OFFMASK_WORDS];
+} DeadBlock;
+
+static HTAB *segments;
+static DeadSeg *recent;
+static DeadSeg *oldest;
 
 static uint64
 deadkeys_oldest(void)
 {
-	return tab && hash_get_num_entries(tab) > 0 ? used : UINT64_MAX;
+	return oldest ? oldest->used : UINT64_MAX;
+}
+
+static void
+deadkeys_unlink(DeadSeg *s)
+{
+	if (s->older)
+		s->older->newer = s->newer;
+	else
+		oldest = s->newer;
+	if (s->newer)
+		s->newer->older = s->older;
+	else
+		recent = s->older;
+}
+
+static void
+deadkeys_touch(DeadSeg *s)
+{
+	s->newer = NULL;
+	s->older = recent;
+	if (recent)
+		recent->newer = s;
+	else
+		oldest = s;
+	recent = s;
+	s->used = sift_cache_tick();
+}
+
+static void
+deadkeys_drop(DeadSeg *s)
+{
+	deadkeys_unlink(s);
+	MemoryContextDelete(s->cx);
+	hash_search(segments, &s->key, HASH_REMOVE, NULL);
 }
 
 static bool
 deadkeys_evict_one(void)
 {
-	bool		had = tab != NULL;
+	DeadSeg    *s = oldest;
 
-	if (had)
-		MemoryContextDelete(tab_cx);
-	tab = NULL;
-	tab_cx = NULL;
-	return had;
+	if (s)
+		deadkeys_drop(s);
+	return s != NULL;
 }
 
 static void
 deadkeys_evict_all(void)
 {
-	deadkeys_evict_one();
+	while (deadkeys_evict_one())
+		;
 }
 
 static const SiftCacheKind deadkeys_kind = {"bm25_dead_docs", deadkeys_oldest, deadkeys_evict_one, deadkeys_evict_all};
 
-static void
-deadkey(DeadKey *k, const SiftSegment *seg, uint64 blk)
+static DeadKey
+deadkey(const SiftSegment *seg)
 {
-	*k = (DeadKey) {.rel = seg->index->rd_locator,.gen = seg->entry.gen,.blk = blk};
+	return (DeadKey) {.rel = seg->index->rd_locator,.gen = seg->entry.gen};
+}
+
+static DeadSeg *
+deadkeys_segment(const DeadKey *key)
+{
+	DeadSeg    *s;
+	bool		found;
+
+	if (segments == NULL)
+	{
+		HASHCTL		ctl = {.keysize = sizeof(DeadKey),.entrysize = sizeof(DeadSeg),
+			.hcxt = sift_cache_create_context("sift cache dead docs")};
+
+		segments = hash_create("sift dead segments", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		sift_cache_register(&deadkeys_kind);
+	}
+	s = hash_search(segments, key, HASH_ENTER, &found);
+	if (!found)
+	{
+		HASHCTL		ctl = {.keysize = sizeof(uint32),.entrysize = sizeof(DeadBlock)};
+
+		ctl.hcxt = s->cx = sift_cache_create_context("sift cache dead segment");
+		s->blocks = hash_create("sift dead blocks", 4, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		deadkeys_touch(s);
+	}
+	return s;
 }
 
 void
 sift_deadkeys_note(const SiftSegment *seg, SiftKey key)
 {
 	BlockNumber page = sift_key_block(key);
+	uint32		block = page / SIFT_BLK_PAGES;
 	int			off = (key & 0xFFFF) - 1;
-	DeadKey		k;
-	DeadEnt    *e;
+	DeadKey		k = deadkey(seg);
+	DeadSeg    *s;
+	DeadBlock  *e;
 	bool		found;
 
 	if (sift_backend_cache_kb <= 0)
 		return;
-	deadkey(&k, seg, page / SIFT_BLK_PAGES);
 	sift_host_cache_lock();
-	if (sift_cache_room(sizeof(DeadEnt)))
+	s = segments ? hash_search(segments, &k, HASH_FIND, NULL) : NULL;
+	e = s ? hash_search(s->blocks, &block, HASH_FIND, NULL) : NULL;
+	if (e == NULL && sift_cache_room(sizeof(DeadBlock)))
 	{
-		if (tab == NULL)
-		{
-			HASHCTL		ctl = {.keysize = sizeof(DeadKey),.entrysize = sizeof(DeadEnt)};
-
-			ctl.hcxt = tab_cx = sift_cache_create_context("sift cache dead docs");
-			tab = hash_create("sift dead docs", 64, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-			if (!registered)
-				sift_cache_register(&deadkeys_kind);
-			registered = true;
-		}
-		e = hash_search(tab, &k, HASH_ENTER, &found);
+		s = deadkeys_segment(&k);
+		e = hash_search(s->blocks, &block, HASH_ENTER, &found);
 		if (!found)
 			memset(e->off, 0, sizeof(e->off));
+	}
+	if (e)
+	{
 		e->off[page % SIFT_BLK_PAGES][off / 64] |= UINT64CONST(1) << (off % 64);
-		used = sift_cache_tick();
+		deadkeys_unlink(s);
+		deadkeys_touch(s);
+		if (!sift_cache_commit())
+			deadkeys_drop(s);
 	}
 	sift_host_cache_unlock();
 }
@@ -94,32 +161,34 @@ sift_deadkeys_note(const SiftSegment *seg, SiftKey key)
 void
 sift_deadkeys_clear(const SiftSegment *seg, uint32 sb, int b, uint64 (*res)[SIFT_OFFMASK_WORDS])
 {
-	DeadKey		k;
-	DeadEnt    *e;
+	DeadKey		k = deadkey(seg);
+	uint32		block = sb * SIFT_BLKS_PER_SB + b;
+	DeadSeg    *s;
+	DeadBlock  *e;
 
-	if (tab == NULL || hash_get_num_entries(tab) == 0)
-		return;
-	deadkey(&k, seg, ((uint64) sb * SIFT_SB_PAGES) / SIFT_BLK_PAGES + b);
 	sift_host_cache_lock();
-	if ((e = hash_search(tab, &k, HASH_FIND, NULL)) != NULL)
+	s = segments ? hash_search(segments, &k, HASH_FIND, NULL) : NULL;
+	e = s ? hash_search(s->blocks, &block, HASH_FIND, NULL) : NULL;
+	if (e)
+	{
 		for (int pg = 0; pg < SIFT_BLK_PAGES; pg++)
 			for (int w = 0; w < SIFT_OFFMASK_WORDS; w++)
 				res[pg][w] &= ~e->off[pg][w];
+		deadkeys_unlink(s);
+		deadkeys_touch(s);
+	}
 	sift_host_cache_unlock();
 }
 
 void
 sift_deadkeys_drop_file(const RelFileLocator *loc)
 {
-	HASH_SEQ_STATUS seq;
-	DeadEnt    *e;
-
-	if (tab == NULL)
-		return;
 	sift_host_cache_lock();
-	hash_seq_init(&seq, tab);
-	while ((e = hash_seq_search(&seq)) != NULL)
-		if (memcmp(&e->key.rel, loc, sizeof(*loc)) == 0)
-			hash_search(tab, &e->key, HASH_REMOVE, NULL);
+	for (DeadSeg *s = oldest, *next; s; s = next)
+	{
+		next = s->newer;
+		if (memcmp(&s->key.rel, loc, sizeof(*loc)) == 0)
+			deadkeys_drop(s);
+	}
 	sift_host_cache_unlock();
 }

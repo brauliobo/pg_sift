@@ -37,6 +37,12 @@ struct SiftDictWriter
 	uint64		maxroot;
 };
 
+typedef struct DictBlock
+{
+	uint8	   *data;
+	uint32		cap;
+} DictBlock;
+
 struct SiftDict
 {
 	SiftStreamReader *sr;
@@ -47,7 +53,7 @@ struct SiftDict
 	uint64		nterms;
 	uint64	   *root;
 	uint32		nroot;
-	uint8	   *blk;			/* copy of the current block */
+	DictBlock	blk;
 	bool		slots;			/* lookups count the terms without inline postings */
 	MemoryContext mcxt;
 };

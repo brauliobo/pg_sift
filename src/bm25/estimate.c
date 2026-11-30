@@ -7,6 +7,7 @@
 #include "postgres.h"
 
 #include "lib/stringinfo.h"
+#include "lib/ilist.h"
 #include "storage/relfilelocator.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
@@ -17,7 +18,6 @@
 #include "core/sift.h"
 #include "bm25/estimate.h"
 
-#define ESTIMATE_MEMO	8
 /* A query longer than this is not kept */
 #define ESTIMATE_MEMO_MAX_KEY	8192
 
@@ -30,6 +30,7 @@ typedef struct EstimateKey
 
 typedef struct EstimateMemo
 {
+	dlist_node	lru;
 	char	   *key;
 	Size		len;
 	SiftEstimate est;
@@ -37,18 +38,13 @@ typedef struct EstimateMemo
 	uint64		tick;
 } EstimateMemo;
 
-static EstimateMemo estimate_memo[ESTIMATE_MEMO];
+static dlist_head estimate_memo = DLIST_STATIC_INIT(estimate_memo);
 static MemoryContext estimate_cx;
 
 static EstimateMemo *
 memo_victim(void)
 {
-	EstimateMemo *lru = NULL;
-
-	for (int i = 0; i < ESTIMATE_MEMO; i++)
-		if (estimate_memo[i].key != NULL && (lru == NULL || estimate_memo[i].tick < lru->tick))
-			lru = &estimate_memo[i];
-	return lru;
+	return dlist_is_empty(&estimate_memo) ? NULL : dlist_tail_element(EstimateMemo, lru, &estimate_memo);
 }
 
 static uint64
@@ -66,8 +62,8 @@ memo_evict_one(void)
 
 	if (m == NULL)
 		return false;
+	dlist_delete(&m->lru);
 	MemoryContextDelete(m->cx);
-	*m = (EstimateMemo) {0};
 	return true;
 }
 
@@ -128,13 +124,20 @@ estimate_key(Relation index, const SiftQuerySrc *srcs, int nqueries, Size *len)
 static bool
 memo_find(const char *key, Size len, SiftEstimate *est)
 {
-	for (int i = 0; i < ESTIMATE_MEMO; i++)
-		if (estimate_memo[i].key != NULL && estimate_memo[i].len == len && memcmp(estimate_memo[i].key, key, len) == 0)
+	dlist_iter	it;
+
+	dlist_foreach(it, &estimate_memo)
+	{
+		EstimateMemo *m = dlist_container(EstimateMemo, lru, it.cur);
+
+		if (m->len == len && memcmp(m->key, key, len) == 0)
 		{
-			estimate_memo[i].tick = sift_cache_tick();
-			*est = estimate_memo[i].est;
+			m->tick = sift_cache_tick();
+			dlist_move_head(&estimate_memo, &m->lru);
+			*est = m->est;
 			return true;
 		}
+	}
 	return false;
 }
 
@@ -156,16 +159,15 @@ memo_store(const char *key, Size len, const SiftEstimate *est)
 	cx = AllocSetContextCreate(CurrentMemoryContext, "sift cache estimate", ALLOCSET_SMALL_SIZES);
 	kept = MemoryContextAlloc(cx, len);
 	memcpy(kept, key, len);
-	for (int i = 0; i < ESTIMATE_MEMO && m == NULL; i++)
-		if (estimate_memo[i].key == NULL)
-			m = &estimate_memo[i];
-	if (m == NULL)
-	{
-		m = memo_victim();
-		MemoryContextDelete(m->cx);
-	}
+	m = MemoryContextAlloc(cx, sizeof(*m));
 	MemoryContextSetParent(cx, estimate_cx);
 	*m = (EstimateMemo) {.key = kept,.len = len,.est = *est,.cx = cx,.tick = sift_cache_tick()};
+	dlist_push_head(&estimate_memo, &m->lru);
+	if (!sift_cache_commit())
+	{
+		dlist_delete(&m->lru);
+		MemoryContextDelete(m->cx);
+	}
 }
 
 void
@@ -202,10 +204,16 @@ sift_estimate_cached_src(Relation index, const SiftQuerySrc *srcs, int nqueries,
 void
 sift_estimate_drop_file(const RelFileLocator *loc)
 {
-	for (int i = 0; i < ESTIMATE_MEMO; i++)
-		if (estimate_memo[i].key != NULL && memcmp(estimate_memo[i].key, loc, sizeof(RelFileLocator)) == 0)
+	dlist_mutable_iter it;
+
+	dlist_foreach_modify(it, &estimate_memo)
+	{
+		EstimateMemo *m = dlist_container(EstimateMemo, lru, it.cur);
+
+		if (memcmp(m->key, loc, sizeof(*loc)) == 0)
 		{
-			MemoryContextDelete(estimate_memo[i].cx);
-			estimate_memo[i] = (EstimateMemo) {0};
+			dlist_delete(&m->lru);
+			MemoryContextDelete(m->cx);
 		}
+	}
 }

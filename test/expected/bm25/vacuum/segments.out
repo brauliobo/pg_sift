@@ -90,10 +90,10 @@ SELECT sift.verify('vs_idx', true);
 -- out of range
 ALTER INDEX vs_idx SET (vacuum_segments = 0);
 ERROR:  value 0 out of bounds for option "vacuum_segments"
-DETAIL:  Valid values are between "1" and "128".
-ALTER INDEX vs_idx SET (vacuum_segments = 129);
-ERROR:  value 129 out of bounds for option "vacuum_segments"
-DETAIL:  Valid values are between "1" and "128".
+DETAIL:  Valid values are between "1" and "1024".
+ALTER INDEX vs_idx SET (vacuum_segments = 1025);
+ERROR:  value 1025 out of bounds for option "vacuum_segments"
+DETAIL:  Valid values are between "1" and "1024".
 ALTER INDEX vs_idx RESET (vacuum_segments);
 SELECT sift.verify('vs_idx');
  verify 

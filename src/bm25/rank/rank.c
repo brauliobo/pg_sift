@@ -355,6 +355,17 @@ leaf_accum(SiftPlan *p, RankSeg *rs, int leaf, int b, const uint64 *cand, float4
 				np = 0;
 	bool		first = true;
 	const float4 *knorm = p->leaves[leaf].field ? wk->lknorm[p->leaves[leaf].field - 1] : wk->knorm;
+	int			ph = p->leaves[leaf].optional;
+
+	if (rs->phrase_group && ph >= 0)
+	{
+		const sift_grp *g = rs->phrase_group[ph];
+
+		if (g == NULL || !term_mask(g, b, wk->flt))
+			return;
+		sift_offmask_and(wk->flt[0], wk->flt[0], cand, SIFT_BLK_PAGES);
+		cand = wk->flt[0];
+	}
 
 	for (int i = 0; i < nt; i++)
 		np += term_in_block(&t[i], b);

@@ -177,7 +177,7 @@ typedef struct SiftDirectoryData
 /* The entries block 1 holds: a directory of more is chained */
 #define SIFT_DIR_FLAT_MAX	128
 /* The entries the policy of the writers keeps a directory within (they merge from 16 below it, the build cuts its segments to fit it): a count of the policy, not a capacity; the chain holds SIFT_DIR_WIDE_MAX */
-#define SIFT_DIR_POLICY_MAX	128
+#define SIFT_DIR_POLICY_MAX	1024
 StaticAssertDecl(offsetof(SiftDirectoryData, segs) + SIFT_DIR_FLAT_MAX * sizeof(SiftSegEntry)
 				 <= SIFT_PAGE_PAYLOAD, "directory must fit one page");
 

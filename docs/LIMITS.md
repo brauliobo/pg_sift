@@ -124,7 +124,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | Limit | Default | At the limit | Tuned by | Source |
 |---|---|---|---|---|
 | precision of a numeric in a wide leaf | `38 digits` | ERROR 54000 at build or merge | — | `core/wide_datum.h` `SIFT_COL_MAX_WIDE_SCALE` |
-| directory entries a writer of a sift or sift_col index keeps it within (a sift_table has sift.table_max_segments for a test); a directory of more is a chain of pages, which holds 32,768 | `128 segments` | writers merge the smallest closed segments from 16 entries below it; a forced seal leaves the write buffer open (NOTICE) | — | `core/f1/page.h` `SIFT_DIR_POLICY_MAX` |
+| directory entries a writer of a sift or sift_col index keeps it within (a sift_table has sift.table_max_segments for a test); a directory of more is a chain of pages, which holds 32,768 | `1,024 segments` | writers merge the smallest closed segments from 16 entries below it; a forced seal leaves the write buffer open (NOTICE) | — | `core/f1/page.h` `SIFT_DIR_POLICY_MAX` |
 | a BM25 token | `255 bytes` | the token is its first 236 bytes and a hash of all of it | — | `core/sift.h` `SIFT_MAX_TERM_BYTES` |
 | term frequency in one document | `255 occurrences` | saturated | — | `core/sift.h` `SIFT_MAX_TF` |
 | length of one document | `65,535 tokens` | saturated | — | `core/sift.h` `SIFT_MAX_DL` |

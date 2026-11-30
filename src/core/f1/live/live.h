@@ -102,7 +102,13 @@ extern void sift_live_repair(const SiftLive *l, const SiftLiveUnit *units, uint3
  * Writes the LIVE run of a new segment of format 2, all docs live and no SB dirty: reg[nsb + 1] are the region starts and the end
  * (reg[nsb] bytes long), rows the spool holding the regions (closed after), nslots the terms with a slot (their counters are zero)
  */
-extern void sift_live2_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint32 nslots, const uint64 *reg, SiftSpool *rows,
+typedef struct SiftLive2RegionRef
+{
+	uint32		after;
+	uint64		end;
+} SiftLive2RegionRef;
+
+extern void sift_live2_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint32 nslots, const SiftLive2RegionRef *reg, uint32 nreg, SiftSpool *rows,
 							 BlockNumber *first, uint32 *npages);
 
 /* The header, checked against the run (ERRCODE_INDEX_CORRUPTED when the run cannot hold what it lists) */
@@ -127,6 +133,6 @@ extern uint32 sift_live2_dead(const SiftLive *l, const SiftLive2HeaderData *h, u
 extern void sift_live2_dead_all(const SiftLive *l, const SiftLive2HeaderData *h, uint32 *out);
 
 /* Stores the table (the pages that differ, a generic WAL record each) and then sets tbl_ndead to ndead, with the header read again */
-extern void sift_live2_set_dead(const SiftLive *l, const SiftLive2HeaderData *h, const uint32 *dead);
+extern void sift_live2_set_dead(const SiftLive *l, const SiftLive2HeaderData *h, uint32 slot, uint32 nslots, const uint32 *dead);
 
 #endif							/* SIFT_LIVE_H */

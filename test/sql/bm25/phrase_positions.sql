@@ -67,7 +67,7 @@ SELECT q, cnt('po', q) AS positions, oracle('pf', q) AS oracle FROM qs() q WHERE
 RESET sift.enable_scan;
 RESET sift.enable_scan;
 
--- a required or an optional phrase reads no heap page; positions = off and a phrase under NOT recheck
+-- A positioned phrase needs no heap recheck, including under OR and NOT.
 CREATE FUNCTION heap_checks(tbl text, q text) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE j jsonb;
 BEGIN
@@ -77,7 +77,7 @@ BEGIN
 END $$;
 SELECT heap_checks('po', '"red running"') AS required, heap_checks('pf', '"red running"') > 0 AS off_required,
 	heap_checks('po', '"red running red"') AS three, heap_checks('po', '"red running" AND fox') AS conj,
-	heap_checks('po', '"red running" OR fox') AS optional, heap_checks('po', 'fox NOT "red running"') > 0 AS negated;
+	heap_checks('po', '"red running" OR fox') AS optional, heap_checks('po', 'fox NOT "red running"') AS negated;
 
 -- rare words (one or two documents) keep their positions in the dictionary: phrases of them read no heap either
 CREATE TABLE pr (id int PRIMARY KEY, body text);

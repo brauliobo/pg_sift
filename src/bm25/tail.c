@@ -73,7 +73,7 @@ leaf_release(EvalLeaf *l, int s)
 	{
 		LeafTerm   *t = &l->terms[s][i];
 
-		if (t->blob)
+		if (t->blob && !t->blob_pinned)
 			pfree((void *) t->blob);
 		if (t->term != l->wide)
 			pfree(t->term);
@@ -93,7 +93,7 @@ union_seg(SiftPlan *p, EvalLeaf *l, int s, int min_bound, uint8 *left_out)
 	SiftScoreRef ref = {(float4) p->st->dir->meta.k1, (float4) p->st->dir->meta.b, p->seg[s]->hdr->avgdl_ref};
 	LeafTerm   *t = MemoryContextAllocZero(p->mcxt, sizeof(LeafTerm));
 
-	t->blob = sift_prefix_union(p->seg[s], l->m, l->wide_key, l->wide_keylen, &ref, p->scoring && l->scoring, min_bound, p->mcxt, &t->info, left_out);
+	t->blob = sift_prefix_union(p->seg[s], l->m, l->wide_key, l->wide_keylen, &ref, p->scoring && l->scoring, min_bound, p->mcxt, &t->info, left_out, &t->blob_pinned);
 	t->term = l->wide;
 	t->len = l->widelen;
 	l->nterms[s] = t->info.df > 0;
@@ -332,8 +332,10 @@ sift_plan_warm_begin(SiftPlan *p, int64 k)
 void
 sift_plan_remember_theta(const SiftPlan *p, int64 k, float4 theta)
 {
-	if (p->nleaves == 1 && p->leaves[0].deferred && theta > -INFINITY)
-		sift_wide_memo_hint(p, &p->leaves[0], k, theta);
+	if (theta > -INFINITY)
+		for (int i = 0; i < p->nleaves; i++)
+			if (p->leaves[i].deferred)
+				sift_wide_memo_hint(p, &p->leaves[i], k, theta);
 }
 
 /* The terms of a scoring leaf that only write buffer docs have weigh like the others: by df over the whole index */
@@ -375,6 +377,12 @@ typedef struct TermStream
 } TermStream;
 
 /* The next live term of the leaf with a posting left in the source; sets more to false at the end */
+static bool
+stream_skip(void *arg, const char *term, int len, const char **next, int *nextlen)
+{
+	return sift_matcher_skip(arg, term, len, next, nextlen);
+}
+
 static void
 stream_next(TermStream *ts, const EvalLeaf *l, const char *hi, int hilen)
 {
@@ -393,12 +401,10 @@ stream_next(TermStream *ts, const EvalLeaf *l, const char *hi, int hilen)
 		ts->more = true;
 		return;
 	}
-	while (sift_dict_iter_next(ts->it, &term, &len, &info))
+	while (sift_dict_iter_next_skipping(ts->it, hi, hilen, sift_matcher_skips(l->m) ? stream_skip : NULL, l->m, &term, &len, &info))
 	{
 		bool		dirty = (ts->seg->entry.flags & SIFT_SEG_DIRTY) != 0;
 
-		if (hi && sift_term_cmp(term, len, hi, hilen) >= 0)
-			return;
 		if (!sift_matcher_match(l->m, term, len) || (dirty && !sift_seg_term_live(ts->seg, &info)))
 			continue;
 		sift_seg_term_stats(ts->seg, &info);
@@ -753,7 +759,10 @@ tail_wide_blended_df(SiftPlan *p, EvalLeaf *l, TopTerms *tt)
 	else
 		wide_merge(p, l, tt, ts, hi, hilen, &acc);
 	for (int s = 0; s < p->nsegs; s++)
+	{
+		sift_dict_iter_close(ts[s].it);
 		sift_sr_release(&p->seg[s]->sr);
+	}
 	pfree(ts);
 	pfree(wb);
 	return wide_result(&acc);

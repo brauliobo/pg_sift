@@ -9,6 +9,7 @@
 #include "postgres.h"
 
 #include "fmgr.h"
+#include "lib/ilist.h"
 #include "tsearch/ts_cache.h"
 #include "tsearch/ts_public.h"
 #include "nodes/miscnodes.h"
@@ -30,34 +31,23 @@ struct SiftTsStem
 	Oid			cfg;
 };
 
-/*
- * The words a configuration's dictionaries answered are kept by the backend (a statement analyzes a few words and a single-row INSERT was paying for
- * the dictionaries again every time): TS_MEMOS configurations, the least recently used one replaced, each up to its share of MEMO_MAX. A change to
- * the configurations or the dictionaries of the catalog empties them, as it does the text search cache of the server.
- */
-#define TS_MEMOS		4
-
 typedef struct MemoSlot
 {
+	dlist_node	lru;
 	Oid			cfg;
 	uint64		gen;			/* of the catalog changes the answers are from */
 	uint64		tick;			/* of the last use */
 	StemMemo	memo;
 } MemoSlot;
 
-static MemoSlot memo_slots[TS_MEMOS];
+static dlist_head memo_slots = DLIST_STATIC_INIT(memo_slots);
 static MemoryContext memo_cx;
 static uint64 memo_gen = 1;
 
 static MemoSlot *
 slot_victim(void)
 {
-	MemoSlot   *lru = NULL;
-
-	for (int i = 0; i < TS_MEMOS; i++)
-		if (memo_slots[i].memo.mcxt != NULL && (lru == NULL || memo_slots[i].tick < lru->tick))
-			lru = &memo_slots[i];
-	return lru;
+	return dlist_is_empty(&memo_slots) ? NULL : dlist_tail_element(MemoSlot, lru, &memo_slots);
 }
 
 static uint64
@@ -75,8 +65,8 @@ slots_evict_one(void)
 
 	if (s == NULL)
 		return false;
+	dlist_delete(&s->lru);
 	MemoryContextDelete(s->memo.mcxt);
-	*s = (MemoSlot) {.memo.max = MEMO_MAX / TS_MEMOS};
 	return true;
 }
 
@@ -107,41 +97,45 @@ memo_init(void)
 	CacheRegisterSyscacheCallback(TSDICTOID, memo_invalidate, (Datum) 0);
 	CacheRegisterSyscacheCallback(TSPARSEROID, memo_invalidate, (Datum) 0);
 	CacheRegisterSyscacheCallback(NAMESPACEOID, memo_invalidate, (Datum) 0);
-	for (int i = 0; i < TS_MEMOS; i++)
-		memo_slots[i].memo = (StemMemo) {.max = MEMO_MAX / TS_MEMOS};
 }
 
-static StemMemo *
+static MemoSlot *
 slot_memo(Oid cfg)
 {
 	MemoSlot   *s = NULL;
+	dlist_iter	it;
 
 	memo_init();
-	for (int i = 0; i < TS_MEMOS; i++)
-		if (memo_slots[i].cfg == cfg)
+	dlist_foreach(it, &memo_slots)
+	{
+		MemoSlot   *m = dlist_container(MemoSlot, lru, it.cur);
+
+		if (m->cfg == cfg)
 		{
-			s = &memo_slots[i];
+			s = m;
 			break;
 		}
+	}
 	if (s == NULL)
 	{
-		s = &memo_slots[0];
-		for (int i = 1; i < TS_MEMOS; i++)
-			if (memo_slots[i].tick < s->tick)
-				s = &memo_slots[i];
-		if (s->memo.mcxt != NULL)
-			MemoryContextDelete(s->memo.mcxt);
-		*s = (MemoSlot) {.cfg = cfg, .memo.max = MEMO_MAX / TS_MEMOS};
+		MemoryContext cx;
+
+		if (!sift_cache_room(96 * 1024))
+			return NULL;
+		cx = AllocSetContextCreate(memo_cx, "sift cache stem memo", 8 * 1024, 8 * 1024, 64 * 1024);
+		s = MemoryContextAllocZero(cx, sizeof(*s));
+		s->cfg = cfg;
+		s->memo.mcxt = cx;
+		dlist_push_head(&memo_slots, &s->lru);
 	}
-	if (s->memo.mcxt == NULL)
-		s->memo.mcxt = AllocSetContextCreate(memo_cx, "sift cache stem memo", 8 * 1024, 8 * 1024, 64 * 1024);
 	if (s->gen != memo_gen)
 	{
 		memo_clear(&s->memo);
 		s->gen = memo_gen;
 	}
+	dlist_move_head(&memo_slots, &s->lru);
 	s->tick = sift_cache_tick();
-	return &s->memo;
+	return s;
 }
 
 /*
@@ -295,5 +289,19 @@ ts_memo_fn(void *ts, char *w, int n)
 int
 sift_ts_stem(SiftTsStem *ts, char *w, int n)
 {
-	return memo_stem(slot_memo(ts->cfg), ts_memo_fn, ts, w, n);
+	MemoSlot   *s = slot_memo(ts->cfg);
+	uint32		cap, mask;
+	int			result;
+
+	if (s == NULL)
+		return ts_stem(ts, w, n);
+	cap = s->memo.cap;
+	mask = s->memo.tabmask;
+	result = memo_stem(&s->memo, ts_memo_fn, ts, w, n);
+	if ((cap != s->memo.cap || mask != s->memo.tabmask) && !sift_cache_commit())
+	{
+		dlist_delete(&s->lru);
+		MemoryContextDelete(s->memo.mcxt);
+	}
+	return result;
 }

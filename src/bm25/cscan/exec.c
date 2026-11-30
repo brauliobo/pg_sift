@@ -22,6 +22,7 @@
 #include "bm25/eval/eval.h"
 #include "bm25/planner/planner.h"
 #include "bm25/semi_cache.h"
+#include "bm25/segment/segment.h"
 #include "bm25/cscan/int.h"
 #include "core/cmp.h"
 #include "core/compat.h"
@@ -217,13 +218,25 @@ init_keys(SiftScanState *ss, CustomScan *cs)
 	ss->keyexpr = palloc(ss->nkeys * sizeof(ExprState *));
 	ss->keysort = palloc0(ss->nkeys * sizeof(SortSupportData));
 	ss->keylen = palloc(ss->nkeys * sizeof(int16));
+	ss->keytype = palloc(ss->nkeys * sizeof(Oid));
+	ss->keyinclude = palloc(ss->nkeys * sizeof(int));
 	ss->keybyval = palloc(ss->nkeys * sizeof(bool));
 	foreach_ptr(Expr, e, keys)
 	{
 		SortSupport ssup = &ss->keysort[i];
 
+		int			nkey = IndexRelationGetNumberOfKeyAttributes(ss->index);
+		int			ninc = Min(IndexRelationGetNumberOfAttributes(ss->index) - nkey, SIFT_ATTR_MAXCOLS);
+		Var		   *v = IsA(e, Var) ? (Var *) e : NULL;
+
 		ss->keyexpr[i] = ExecInitExpr(e, &ss->css.ss.ps);
-		get_typlenbyval(exprType((Node *) e), &ss->keylen[i], &ss->keybyval[i]);
+		ss->keytype[i] = exprType((Node *) e);
+		ss->keyinclude[i] = -1;
+		if (v && v->varno == INDEX_VAR && v->varattno > 0 && ss->col[v->varattno - 1].kind == COL_VAR)
+			for (int c = 0; c < ninc; c++)
+				if (ss->index->rd_index->indkey.values[nkey + c] == ss->col[v->varattno - 1].attno)
+					ss->keyinclude[i] = c;
+		get_typlenbyval(ss->keytype[i], &ss->keylen[i], &ss->keybyval[i]);
 		ssup->ssup_cxt = CurrentMemoryContext;
 		ssup->ssup_collation = DatumGetObjectId(list_nth_node(Const, ops, 3 * i + 1)->constvalue);
 		ssup->ssup_nulls_first = DatumGetBool(list_nth_node(Const, ops, 3 * i + 2)->constvalue);
@@ -253,7 +266,6 @@ sift_begin(CustomScanState *node, EState *estate, int eflags)
 		ExecInitQual(lsecond_node(List, cs->custom_exprs), &node->ss.ps);
 	ss->cuts = ExecInitQual(list_nth_node(List, cs->custom_exprs, 4), &node->ss.ps);
 	ss->secure = list_length(cs->custom_exprs) > SIFT_EXPR_SECURE;
-	init_keys(ss, cs);
 	init_attrs(ss, list_nth_node(List, cs->custom_private, SIFT_PRIV_ATTR));
 	ss->semi = list_nth_node(List, cs->custom_private, SIFT_PRIV_SEMI);
 	ss->ties = DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_TIES))->constvalue) != 0;
@@ -275,6 +287,7 @@ sift_begin(CustomScanState *node, EState *estate, int eflags)
 	ss->wd = SIFT_OFFMASK_WORDS;
 	ss->vm_sb = UINT32_MAX;
 	init_cols(ss, cs);
+	init_keys(ss, cs);
 	foreach_ptr(Plan, child, cs->custom_plans)
 		node->custom_ps = lappend(node->custom_ps, ExecInitNode(child, estate, eflags));
 	if (node->custom_ps)

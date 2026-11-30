@@ -29,7 +29,7 @@ typedef struct SiftIndexState
 {
 	Relation	index;
 	SiftDirSnapshot *dir;
-	SiftAnalyzer *analyzer;		/* NULL for a state of sift_state_open_terms */
+	SiftAnalyzer *analyzer;
 	int			nfields;
 	MemoryContext mcxt;
 	void	   *priv;			/* eval-private: opened segments */
@@ -42,7 +42,6 @@ typedef struct SiftIndexState
  */
 extern SiftIndexState *sift_state_open(Relation index, MemoryContext mcxt);
 /* The same for queries that are analyzed already (a term of its own): no analyzer is made, and a query text cannot be analyzed with it */
-extern SiftIndexState *sift_state_open_terms(Relation index, MemoryContext mcxt);
 extern void sift_state_close(SiftIndexState *st);	/* releases buffers only */
 
 /* The same on a directory snapshot read elsewhere: the participants of a parallel scan share one */

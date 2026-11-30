@@ -26,7 +26,7 @@ static EvalNode nothing = {EN_NOTHING, .phrase = -1};
 static EvalNode all = {EN_ALL, .phrase = -1};
 
 static SiftIndexState *
-state_open(Relation index, MemoryContext mcxt, const SiftDirSnapshot *dir, bool analyzer)
+state_open(Relation index, MemoryContext mcxt, const SiftDirSnapshot *dir)
 {
 	MemoryContext old = MemoryContextSwitchTo(mcxt);
 	SiftIndexState *st = palloc0(sizeof(SiftIndexState));
@@ -39,8 +39,7 @@ state_open(Relation index, MemoryContext mcxt, const SiftDirSnapshot *dir, bool 
 	if (sift_dir_layout_differs(st->dir, cfg.hash))
 		sift_lane_layout_error(index, "analyzer options");
 	st->nfields = cfg.nfields;
-	if (analyzer)
-		st->analyzer = sift_analyzer_create(&cfg, mcxt);
+	st->analyzer = sift_analyzer_create(&cfg, mcxt);
 	st->priv = palloc0(Max(st->dir->nsegs, 1) * sizeof(SiftSegment *));
 	MemoryContextSwitchTo(old);
 	return st;
@@ -49,19 +48,13 @@ state_open(Relation index, MemoryContext mcxt, const SiftDirSnapshot *dir, bool 
 SiftIndexState *
 sift_state_open_dir(Relation index, MemoryContext mcxt, const SiftDirSnapshot *dir)
 {
-	return state_open(index, mcxt, dir, true);
+	return state_open(index, mcxt, dir);
 }
 
 SiftIndexState *
 sift_state_open(Relation index, MemoryContext mcxt)
 {
-	return state_open(index, mcxt, NULL, true);
-}
-
-SiftIndexState *
-sift_state_open_terms(Relation index, MemoryContext mcxt)
-{
-	return state_open(index, mcxt, NULL, false);
+	return state_open(index, mcxt, NULL);
 }
 
 void
@@ -149,7 +142,7 @@ en_leaf(SiftPlan *p, const SiftQNode *node, Place at, const SiftQNode *phrase, i
 		SIFT_REGROW_IN(p->mcxt, p->leaves, p->maxleaves * sizeof(EvalLeaf));
 	}
 	p->leaves[p->nleaves] = (EvalLeaf) {.node = node,.field = field,.scoring = at.positive,.phrase = phrase,
-	.optional = phrase && !at.required};
+	.optional = -1};
 	if (field && at.positive)
 		p->fmask |= 1U << (field - 1);
 	p->rescore |= phrase && at.positive && !at.required;
@@ -242,7 +235,7 @@ phrase_first_terms(const SiftQNode *n, int *first)
  * phrase's boost
  */
 static EvalNode *
-relax_phrase(SiftPlan *p, const SiftQNode *n, Place at)
+relax_phrase(SiftPlan *p, const SiftQNode *n, Place at, bool over, bool positions)
 {
 	EvalNode  **kids = MemoryContextAlloc(p->mcxt, n->nterms * sizeof(EvalNode *));
 	int			nk = 0;
@@ -271,18 +264,23 @@ relax_phrase(SiftPlan *p, const SiftQNode *n, Place at)
 		leaf[i] = kids[nk - 1]->leaf;
 	}
 	pfree(first);
-	if (at.positive)
-	{
-		if (p->nphr == p->phrcap)
-		{
-			p->phrcap = Max(4, 2 * p->phrcap);
-			SIFT_REGROW_IN(p->mcxt, p->phr, (Size) p->phrcap * sizeof(PhraseCheck));
-		}
-		p->phr[p->nphr++] = (PhraseCheck) {n->nterms, leaf, NULL, n->offs, at.required};
-	}
 	and = en_make(p, EN_AND, nk, kids);
-	if (at.positive && !at.required)
-		and->phrase = p->nphr - 1;
+	if (!positions)
+		return and;
+	if (p->nphr == p->phrcap)
+	{
+		p->phrcap = Max(4, 2 * p->phrcap);
+		SIFT_REGROW_IN(p->mcxt, p->phr, (Size) p->phrcap * sizeof(PhraseCheck));
+	}
+	p->phr[p->nphr] = (PhraseCheck) {.nterms = n->nterms,.leaf = leaf,.offs = n->offs,
+		.required = at.required,.exclude = !over,.node = and};
+	if (!at.required)
+	{
+		and->phrase = p->nphr;
+		for (int i = 0; at.positive && i < n->nterms; i++)
+			p->leaves[leaf[i]].optional = p->nphr;
+	}
+	p->nphr++;
 	return and;
 }
 
@@ -294,7 +292,7 @@ relax_phrase(SiftPlan *p, const SiftQNode *n, Place at)
  * which an AND leaves out and an OR keeps (it matches the documents no leaf hits).
  */
 static EvalNode *
-relax(SiftPlan *p, const SiftQNode *n, bool over, Place at)
+relax(SiftPlan *p, const SiftQNode *n, bool over, Place at, bool sure)
 {
 	EvalNode  **kids;
 	EvalNode   *e;
@@ -310,18 +308,19 @@ relax(SiftPlan *p, const SiftQNode *n, bool over, Place at)
 		case SQ_ALL:
 			return &all;
 		case SQ_NOT:
-			e = relax(p, n->child[0], !over, (Place) {false, false});
+			e = relax(p, n->child[0], !over, (Place) {false, false}, sure);
 			return e->kind == EN_NOTHING ? &all : e->kind == EN_ALL ? &nothing : en_not(p, e);
 		case SQ_PHRASE:
+			if (sure)
+				return over ? relax_phrase(p, n, at, over, false) : &nothing;
 			p->recheck |= !(at.required && at.positive);
-			p->hardrecheck |= !at.positive;
-			return over ? relax_phrase(p, n, at) : &nothing;
+			return relax_phrase(p, n, at, over, true);
 		case SQ_AND:
 		case SQ_OR:
 			kids = MemoryContextAlloc(p->mcxt, n->nchild * sizeof(EvalNode *));
 			for (int i = 0; i < n->nchild; i++)
 			{
-				e = relax(p, n->child[i], over, (Place) {at.positive, at.required && and});
+				e = relax(p, n->child[i], over, (Place) {at.positive, at.required && and}, sure);
 				if (e->kind == EN_NOTHING && and)
 					return &nothing;
 				any_all |= e->kind == EN_ALL;
@@ -385,7 +384,7 @@ sure_tree(SiftPlan *p)
 
 	for (int i = 0; i < p->nqueries; i++)
 	{
-		roots[i] = relax(p, p->queries[i]->root, false, (Place) {true, true});
+		roots[i] = relax(p, p->queries[i]->root, false, (Place) {true, true}, true);
 		any &= roots[i]->kind != EN_NOTHING;
 	}
 	p->rescore = rescore;
@@ -581,7 +580,7 @@ resolve_leaf(SiftPlan *p, EvalLeaf *l)
 			   (!segment_dirty(p, s) || expand_segment(p, l, s, true, sift_max_expansions));
 	over |= !p->capped && distinct_terms(p, l) > sift_max_expansions &&
 		(!expand_live(p, l) || distinct_terms(p, l) > sift_max_expansions);
-	if (over && p->scoring && !p->recheck && p->nphr == 0 && l->scoring && l->phrase == NULL)
+	if (over && p->scoring && !p->recheck && l->scoring && l->phrase == NULL)
 		tail_defer_leaf(p, l);
 	else if (over)
 		tail_widen_leaf(p, l);
@@ -643,7 +642,7 @@ phrase_prepare(SiftPlan *p)
 	uint64	   *df = MemoryContextAllocZero(p->mcxt, Max(p->nleaves, 1) * sizeof(uint64));
 	bool	   *seen = palloc0(Max(p->nleaves, 1) * sizeof(bool));
 
-	p->heap = p->scoring ? p->recheck : p->hardrecheck;
+	p->heap = p->scoring && p->complement && p->rescore;
 	if (p->nphr == 0)
 	{
 		pfree(seen);
@@ -740,7 +739,7 @@ plan_bind(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags, cons
 
 	for (int i = 0; i < nqueries; i++)
 	{
-		roots[i] = relax(p, queries[i]->root, true, (Place) {true, true});
+		roots[i] = relax(p, queries[i]->root, true, (Place) {true, true}, false);
 		p->recheck |= p->rescore;
 		if (roots[i]->kind == EN_NOTHING)
 		{

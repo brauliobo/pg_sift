@@ -2,7 +2,7 @@
 -- phrase, a NOT of a superset) are not rechecked against the text, the others are, and every path
 -- (Sift BM25 Count, Sift BM25 Search, Bitmap Heap Scan) returns what a sequential evaluation does. Run without word
 -- positions (the heap decides every phrase) and with them (the heap decides only the documents the
--- positions do not cover: write buffers, a negated phrase)
+-- positions do not cover, including write buffers).
 CREATE EXTENSION pg_sift;
 
 CREATE TABLE s (id int PRIMARY KEY, body text, grp int);
@@ -86,8 +86,7 @@ SET min_parallel_index_scan_size = 0;
 SELECT * FROM report();
 RESET sift.parallel_scan;
 
--- with positions: the segments of the build decide their phrases, only the negated ones and the
--- documents beyond them are rechecked
+-- With positions, the segments decide positive and negated phrases.
 DROP INDEX s_idx;
 CREATE INDEX s_idx ON s USING sift (body) WITH (positions = on);
 VACUUM ANALYZE s;

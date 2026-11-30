@@ -56,7 +56,7 @@ defaultsizes	table/f1/scan.c	1
 defaultsizes	table/f1/reader.c	1
 defaultsizes	table/f1/reader_read.c	1
 huge	agg/distinct/distinct.c	1
-huge	bm25/cscan/keyed.c	3
+huge	bm25/cscan/keyed.c	1
 huge	bm25/doctext.c	1
 huge	bm25/inv.c	1
 huge	bm25/liveness.c	1

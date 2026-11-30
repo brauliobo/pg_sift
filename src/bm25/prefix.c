@@ -661,7 +661,8 @@ typedef struct CacheEnt
 	uint8		left_out;		/* the largest bound among the terms the union left out */
 	Size		size;
 	uint64		used;			/* sift_cache_tick() of its last use */
-	int			pins;			/* threads copying the blob: a pinned entry is out of the list, so no eviction reaches it */
+	bool		stale;
+	int			pins;			/* a pinned entry is out of the eviction list */
 	struct CacheEnt *newer;		/* the entries by use: the list ends are the newest and the oldest */
 	struct CacheEnt *older;
 } CacheEnt;
@@ -734,7 +735,8 @@ cache_oldest(void)
 static void
 cache_drop(CacheEnt *e)
 {
-	cache_unlink(e);
+	if (e->pins == 0 && !e->stale)
+		cache_unlink(e);
 	if (e->blob)
 		pfree(e->blob);
 	hash_search(cache, &e->key, HASH_REMOVE, NULL);
@@ -758,21 +760,29 @@ cache_evict_all(void)
 
 static const SiftCacheKind prefix_kind = {"bm25_prefix", cache_oldest, cache_evict_one, cache_evict_all};
 
-/* Every entry of the file is in the list: an entry is pinned only while a union is copied out of it */
+/* Pinned unions remain valid until the context of the caller is reset. */
 void
 sift_prefix_drop_file(const RelFileLocator *loc)
 {
+	HASH_SEQ_STATUS seq;
+	CacheEnt   *e;
+
 	sift_host_cache_lock();
-	for (CacheEnt *e = cache_lru, *newer; e; e = newer)
+	if (cache)
 	{
-		newer = e->newer;
-		if (memcmp(&e->key.rel, loc, sizeof(*loc)) == 0)
-			cache_drop(e);
+		hash_seq_init(&seq, cache);
+		while ((e = hash_seq_search(&seq)) != NULL)
+			if (memcmp(&e->key.rel, loc, sizeof(*loc)) == 0)
+			{
+				if (e->pins > 0)
+					e->stale = true;
+				else
+					cache_drop(e);
+			}
 	}
 	sift_host_cache_unlock();
 }
 
-/* MEM[MEM-BM25-02]: prefix cache_put (MCXT_ALLOC_HUGE, missing sift_cache_commit; 258B inline CacheKey) */
 static void
 cache_put(const CacheKey *k, const SiftTermInfo *info, const uint8 *blob, uint8 left_out)
 {
@@ -791,15 +801,17 @@ cache_put(const CacheKey *k, const SiftTermInfo *info, const uint8 *blob, uint8 
 	}
 	if (size > (Size) sift_backend_cache_kb * 1024 / 2 || !sift_cache_room(size) || hash_search(cache, k, HASH_FIND, NULL) != NULL)
 		return;
-	copy = blob_copy(cache_cx, blob, info, 0);
+	copy = blob_copy(cache_cx, blob, info, MCXT_ALLOC_HUGE);
 	e = hash_search(cache, k, HASH_ENTER, NULL);
 	e->info = *info;
 	e->blob = copy;
 	e->left_out = left_out;
 	e->size = size;
 	e->pins = 0;
+	e->stale = false;
 	cache_link_newest(e);
-	sift_cache_commit();
+	if (!sift_cache_commit())
+		cache_drop(e);
 }
 
 /*
@@ -820,8 +832,26 @@ cache_find(const SiftSegment *seg, const char *key, int keylen, bool scoring, in
 		{
 			cache_key(seg, key, keylen, !plain, bounds[b], &k);
 			e = hash_search(cache, &k, HASH_FIND, NULL);
+			if (e && e->stale)
+				e = NULL;
 		}
 	return e;
+}
+
+static void
+cache_unpin(void *arg)
+{
+	CacheEnt   *e = arg;
+
+	sift_host_cache_lock();
+	if (--e->pins == 0)
+	{
+		if (e->stale)
+			cache_drop(e);
+		else
+			cache_link_newest(e);
+	}
+	sift_host_cache_unlock();
 }
 
 /*
@@ -830,15 +860,17 @@ cache_find(const SiftSegment *seg, const char *key, int keylen, bool scoring, in
  */
 const uint8 *
 sift_prefix_union(SiftSegment *seg, SiftTermMatcher *m, const char *key, int keylen, const SiftScoreRef *ref,
-				  bool scoring, int min_bound, MemoryContext mcxt, SiftTermInfo *info, uint8 *left_out)
+				  bool scoring, int min_bound, MemoryContext mcxt, SiftTermInfo *info, uint8 *left_out, bool *pinned)
 {
 	bool		cached = key != NULL && sift_backend_cache_kb > 0;
 	const uint8 *blob;
 	uint8		left = 0;
 
+	*pinned = false;
 	if (cached)
 	{
 		CacheEnt   *e;
+		MemoryContextCallback *pin = MemoryContextAlloc(mcxt, sizeof(*pin));
 
 		sift_host_cache_lock();
 		e = cache_find(seg, key, keylen, scoring, min_bound);
@@ -850,14 +882,13 @@ sift_prefix_union(SiftSegment *seg, SiftTermMatcher *m, const char *key, int key
 			if (e->pins++ == 0)
 				cache_unlink(e);
 			sift_host_cache_unlock();
-			blob = blob_copy(mcxt, e->blob, info, MCXT_ALLOC_HUGE);
-			sift_host_cache_lock();
-			if (--e->pins == 0)
-				cache_link_newest(e);
-			sift_host_cache_unlock();
-			return blob;
+			*pin = (MemoryContextCallback) {.func = cache_unpin,.arg = e};
+			MemoryContextRegisterResetCallback(mcxt, pin);
+			*pinned = true;
+			return e->blob;
 		}
 		sift_host_cache_unlock();
+		pfree(pin);
 	}
 	blob = union_build(seg, m, ref, scoring, min_bound, mcxt, info, &left);
 	if (cached)

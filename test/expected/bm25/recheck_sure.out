@@ -2,7 +2,7 @@
 -- phrase, a NOT of a superset) are not rechecked against the text, the others are, and every path
 -- (Sift BM25 Count, Sift BM25 Search, Bitmap Heap Scan) returns what a sequential evaluation does. Run without word
 -- positions (the heap decides every phrase) and with them (the heap decides only the documents the
--- positions do not cover: write buffers, a negated phrase)
+-- positions do not cover, including write buffers).
 CREATE EXTENSION pg_sift;
 CREATE TABLE s (id int PRIMARY KEY, body text, grp int);
 INSERT INTO s SELECT i, (ARRAY['quick brown fox', 'fox quick', 'lazy dog', 'the quick red fox', 'brown dog quick',
@@ -182,8 +182,7 @@ SELECT * FROM report();
 (12 rows)
 
 RESET sift.parallel_scan;
--- with positions: the segments of the build decide their phrases, only the negated ones and the
--- documents beyond them are rechecked
+-- With positions, the segments decide positive and negated phrases.
 DROP INDEX s_idx;
 CREATE INDEX s_idx ON s USING sift (body) WITH (positions = on);
 VACUUM ANALYZE s;
@@ -194,14 +193,14 @@ SELECT * FROM report();
  dog OR "quick fox"                                  |     575 | t    |         0
  quick OR "quick fox"                                |     918 | t    |         0
  "quick fox" OR "fox quick"                          |     403 | t    |         0
- quick AND NOT "quick fox"                           |     716 | t    |       746
- fox AND NOT "quick fox"                             |     544 | t    |       746
+ quick AND NOT "quick fox"                           |     716 | t    |         0
+ fox AND NOT "quick fox"                             |     544 | t    |         0
  (dog OR "quick fox") AND w1                         |     104 | t    |         0
  "quick fox" AND w1                                  |      35 | t    |         0
- (brown OR "quick fox") AND NOT ("quick fox" AND w2) |     512 | t    |       236
+ (brown OR "quick fox") AND NOT ("quick fox" AND w2) |     512 | t    |         0
  dog OR ("fox quick" AND w3)                         |     407 | t    |         0
  quick fox                                           |     746 | t    |         0
- fox NOT "quick red"                                 |     575 | t    |       171
+ fox NOT "quick red"                                 |     575 | t    |         0
 (12 rows)
 
 DELETE FROM s WHERE id % 11 = 0;
@@ -212,14 +211,14 @@ SELECT * FROM report();
  dog OR "quick fox"                                  |     522 | t    |         0
  quick OR "quick fox"                                |     834 | t    |         0
  "quick fox" OR "fox quick"                          |     365 | t    |         0
- quick AND NOT "quick fox"                           |     651 | t    |       746
- fox AND NOT "quick fox"                             |     494 | t    |       746
+ quick AND NOT "quick fox"                           |     651 | t    |         0
+ fox AND NOT "quick fox"                             |     494 | t    |         0
  (dog OR "quick fox") AND w1                         |      95 | t    |         0
  "quick fox" AND w1                                  |      32 | t    |         0
- (brown OR "quick fox") AND NOT ("quick fox" AND w2) |     465 | t    |       236
+ (brown OR "quick fox") AND NOT ("quick fox" AND w2) |     465 | t    |         0
  dog OR ("fox quick" AND w3)                         |     370 | t    |         0
  quick fox                                           |     677 | t    |         0
- fox NOT "quick red"                                 |     521 | t    |       171
+ fox NOT "quick red"                                 |     521 | t    |         0
 (12 rows)
 
 -- the write buffer has no positions, the segment promoted from it has them: the index mixes both
@@ -231,14 +230,14 @@ SELECT * FROM report();
  dog OR "quick fox"                                  |     582 | t    |        90
  quick OR "quick fox"                                |     894 | t    |        60
  "quick fox" OR "fox quick"                          |     425 | t    |        60
- quick AND NOT "quick fox"                           |     681 | t    |       806
- fox AND NOT "quick fox"                             |     524 | t    |       806
+ quick AND NOT "quick fox"                           |     681 | t    |        60
+ fox AND NOT "quick fox"                             |     524 | t    |        60
  (dog OR "quick fox") AND w1                         |      95 | t    |         0
  "quick fox" AND w1                                  |      32 | t    |         0
- (brown OR "quick fox") AND NOT ("quick fox" AND w2) |     495 | t    |       296
+ (brown OR "quick fox") AND NOT ("quick fox" AND w2) |     495 | t    |        60
  dog OR ("fox quick" AND w3)                         |     400 | t    |        30
  quick fox                                           |     737 | t    |         0
- fox NOT "quick red"                                 |     581 | t    |       231
+ fox NOT "quick red"                                 |     581 | t    |        60
 (12 rows)
 
 VACUUM s;
@@ -255,14 +254,14 @@ SELECT * FROM report();
  dog OR "quick fox"                                  |     582 | t    |         0
  quick OR "quick fox"                                |     894 | t    |         0
  "quick fox" OR "fox quick"                          |     425 | t    |         0
- quick AND NOT "quick fox"                           |     681 | t    |       737
- fox AND NOT "quick fox"                             |     524 | t    |       737
+ quick AND NOT "quick fox"                           |     681 | t    |         0
+ fox AND NOT "quick fox"                             |     524 | t    |         0
  (dog OR "quick fox") AND w1                         |      95 | t    |         0
  "quick fox" AND w1                                  |      32 | t    |         0
- (brown OR "quick fox") AND NOT ("quick fox" AND w2) |     495 | t    |       244
+ (brown OR "quick fox") AND NOT ("quick fox" AND w2) |     495 | t    |         0
  dog OR ("fox quick" AND w3)                         |     400 | t    |         0
  quick fox                                           |     737 | t    |         0
- fox NOT "quick red"                                 |     581 | t    |       156
+ fox NOT "quick red"                                 |     581 | t    |         0
 (12 rows)
 
 -- merge
@@ -279,14 +278,14 @@ SELECT * FROM report();
  dog OR "quick fox"                                  |     582 | t    |         0
  quick OR "quick fox"                                |     894 | t    |         0
  "quick fox" OR "fox quick"                          |     425 | t    |         0
- quick AND NOT "quick fox"                           |     681 | t    |       737
- fox AND NOT "quick fox"                             |     524 | t    |       737
+ quick AND NOT "quick fox"                           |     681 | t    |         0
+ fox AND NOT "quick fox"                             |     524 | t    |         0
  (dog OR "quick fox") AND w1                         |      95 | t    |         0
  "quick fox" AND w1                                  |      32 | t    |         0
- (brown OR "quick fox") AND NOT ("quick fox" AND w2) |     495 | t    |       244
+ (brown OR "quick fox") AND NOT ("quick fox" AND w2) |     495 | t    |         0
  dog OR ("fox quick" AND w3)                         |     400 | t    |         0
  quick fox                                           |     737 | t    |         0
- fox NOT "quick red"                                 |     581 | t    |       156
+ fox NOT "quick red"                                 |     581 | t    |         0
 (12 rows)
 
 SET sift.parallel_scan = on;
@@ -297,14 +296,14 @@ SELECT * FROM report();
  dog OR "quick fox"                                  |     582 | t    |         0
  quick OR "quick fox"                                |     894 | t    |         0
  "quick fox" OR "fox quick"                          |     425 | t    |         0
- quick AND NOT "quick fox"                           |     681 | t    |       737
- fox AND NOT "quick fox"                             |     524 | t    |       737
+ quick AND NOT "quick fox"                           |     681 | t    |         0
+ fox AND NOT "quick fox"                             |     524 | t    |         0
  (dog OR "quick fox") AND w1                         |      95 | t    |         0
  "quick fox" AND w1                                  |      32 | t    |         0
- (brown OR "quick fox") AND NOT ("quick fox" AND w2) |     495 | t    |       244
+ (brown OR "quick fox") AND NOT ("quick fox" AND w2) |     495 | t    |         0
  dog OR ("fox quick" AND w3)                         |     400 | t    |         0
  quick fox                                           |     737 | t    |         0
- fox NOT "quick red"                                 |     581 | t    |       156
+ fox NOT "quick red"                                 |     581 | t    |         0
 (12 rows)
 
 RESET sift.parallel_scan;

@@ -85,6 +85,16 @@ all_cursor(SiftPlan *p, int s, SegCurs *cs, MemoryContext cx)
 	return c;
 }
 
+static sift_cur *
+make_phrase_cursor(SiftPlan *p, int s, int ph, sift_cur *kid, SegCurs *cs, const IterCurs *ic, MemoryContext cx)
+{
+	sift_cur   *c = phrase_cursor(p, s, ph, kid, ic, cx);
+
+	if (cs && c && c != kid)
+		cs->ops = lappend(cs->ops, c);
+	return c;
+}
+
 /* Cursor over the segment's matches of n, NULL when there are none; without cs, ic keeps every leaf's cursors */
 sift_cur *
 seg_cursor(SiftPlan *p, int s, const EvalNode *n, SegCurs *cs, const IterCurs *ic, MemoryContext cx)
@@ -109,7 +119,7 @@ seg_cursor(SiftPlan *p, int s, const EvalNode *n, SegCurs *cs, const IterCurs *i
 	}
 	if (n->kind == EN_LEAF)
 		return n->phrase < 0 ? leaf_cursor(p, s, &p->leaves[n->leaf], cs, ic, cx) :
-			phrase_cursor(p, s, n->phrase, leaf_cursor(p, s, &p->leaves[n->leaf], cs, ic, cx), ic, cx);
+			make_phrase_cursor(p, s, n->phrase, leaf_cursor(p, s, &p->leaves[n->leaf], cs, ic, cx), cs, ic, cx);
 	pos = MemoryContextAlloc(cx, (n->nchild + 1) * sizeof(sift_cur *));
 	neg = MemoryContextAlloc(cx, n->nchild * sizeof(sift_cur *));
 	for (int i = 0; i < n->nchild; i++)
@@ -135,7 +145,7 @@ seg_cursor(SiftPlan *p, int s, const EvalNode *n, SegCurs *cs, const IterCurs *i
 		return NULL;
 	c = op_cursor(cs, cx, n->kind, pos, npos);
 	if (n->phrase >= 0)
-		c = phrase_cursor(p, s, n->phrase, c, ic, cx);
+		c = make_phrase_cursor(p, s, n->phrase, c, cs, ic, cx);
 	if (nneg > 0)
 		c = andnot_cursor(cs, cx, c, op_cursor(cs, cx, EN_OR, neg, nneg));
 	return c;
@@ -176,7 +186,7 @@ sift_iter_begin(SiftPlan *plan)
 			it->curs[s].pos = it->pos;
 		}
 		it->root[s] = seg_cursor(plan, s, plan->root, NULL, it->curs ? &it->curs[s] : NULL, plan->mcxt);
-		if (it->sure && plan->sure)
+		if (it->sure && plan->sure && plan->segheap[s])
 			it->sure[s] = seg_cursor(plan, s, plan->sure, NULL, NULL, plan->mcxt);
 		sift_sr_release(&plan->seg[s]->sr);
 	}
@@ -266,7 +276,7 @@ filter_page_mask(const SiftFilter *f, const SiftFilterSB *fs, int page, uint64 *
 /*
  * ORs the live part of one segment's group into the SB buffer, minus the docs the positions refute. The sure
  * group (the sure tree's) goes to the buffer of the matches that need no recheck instead. So do the matches
- * of a segment whose positions decide every phrase, unless a negated phrase is left to the heap.
+ * of a segment whose positions decide every phrase.
  */
 static void
 iter_merge(SiftMatchIter *it, int s, const sift_grp *g, bool sure)
@@ -276,7 +286,7 @@ iter_merge(SiftMatchIter *it, int s, const sift_grp *g, bool sure)
 	const uint8 *off = g->off;
 	bool		dirty = (seg->entry.flags & SIFT_SEG_DIRTY) && sift_seg_sb_dirty(seg, g->gid);
 	bool		pos = !sure && p->npleaf > 0,
-				decided = !sure && it->som && !p->hardrecheck && (p->segheap == NULL || !p->segheap[s]);
+				decided = !sure && it->som && (p->segheap == NULL || !p->segheap[s]);
 	const SiftFilterSB *fs = iter_filter_sb(it);
 	SiftDocChunk dc;
 	SiftAttrBlock attr[SIFT_ATTR_MAXCOLS];
@@ -528,7 +538,7 @@ sift_iter_next(SiftMatchIter *it, SiftPageMatch *out)
 	memset(out->attr_sure, 0, sizeof(out->attr_sure));
 	if (it->apages[page / 64] >> (page & 63) & 1)
 		memcpy(out->attr_sure, it->aom[page], sizeof(out->attr_sure));
-	out->recheck = it->plan->hardrecheck || (it->heap[page / 64] >> (page & 63) & 1);
+	out->recheck = (it->heap[page / 64] >> (page & 63) & 1);
 	if (out->recheck && it->spages[page / 64] >> (page & 63) & 1)
 	{
 		uint64		undecided = 0;

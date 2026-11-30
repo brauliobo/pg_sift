@@ -289,7 +289,7 @@ phrase_cursor(SiftPlan *p, int s, int ph, sift_cur *kid, const IterCurs *ic, Mem
 	PhraseCur  *pc;
 
 	if (kid == NULL || ic == NULL || !p->phok[s * p->nphr + ph])
-		return kid;
+		return p->phr[ph].exclude ? NULL : kid;
 	pc = MemoryContextAllocZero(cx, sizeof(PhraseCur));
 	pc->c.seek = phrase_seek;
 	pc->c.buf = cursor_buf(cx);

@@ -38,7 +38,10 @@ sift_par_init(SiftParShared *sh, int nworkers, uint32 nsb)
 	sh->filter_bm = InvalidDsaPointer;
 	SpinLockInit(&sh->mutex);
 	sh->nattached = sh->nfinished = 0;
-	sh->emitter_taken = sh->wbuf_taken = sh->units_set = false;
+	sh->emitter_taken = sh->wbuf_taken = false;
+	pg_atomic_init_u32(&sh->units_state, SIFT_PAR_FILTER_NONE);
+	ConditionVariableInit(&sh->units_cv);
+	sh->units = InvalidDsaPointer;
 	sh->units_sig = 0;
 	sh->units_n = 0;
 	sh->bind = InvalidDsaPointer;
@@ -57,6 +60,8 @@ sift_par_reinit(SiftParShared *sh, dsa_area *area, int nworkers, uint32 nsb)
 		dsa_free(area, sh->bind);
 	if (DsaPointerIsValid(sh->filter_bm))
 		dsa_free(area, sh->filter_bm);
+	if (DsaPointerIsValid(sh->units))
+		dsa_free(area, sh->units);
 	sift_par_init(sh, nworkers, nsb);
 }
 
@@ -103,21 +108,34 @@ sift_par_next_range(void *arg, uint32 *lo, uint32 *hi)
 }
 
 void
-sift_par_check_units(SiftPar *par, int64 nunit, uint64 sig)
+sift_par_share_units(SiftPar *par, void *units, int64 nunit, Size width, uint64 sig,
+					 int (*cmp) (const void *, const void *))
 {
 	SiftParShared *sh = par->sh;
-	bool		same;
+	uint32		none = SIFT_PAR_FILTER_NONE;
+	Size		bytes = nunit * width;
 
-	SpinLockAcquire(&sh->mutex);
-	if (!sh->units_set)
+	if (pg_atomic_compare_exchange_u32(&sh->units_state, &none, SIFT_PAR_FILTER_BUILDING))
 	{
-		sh->units_set = true;
 		sh->units_n = nunit;
 		sh->units_sig = sig;
+		if (nunit > 0)
+		{
+			qsort(units, nunit, width, cmp);
+			sh->units = dsa_allocate_extended(par->area, bytes, DSA_ALLOC_HUGE);
+			memcpy(dsa_get_address(par->area, sh->units), units, bytes);
+		}
+		pg_atomic_write_membarrier_u32(&sh->units_state, SIFT_PAR_FILTER_READY);
+		ConditionVariableBroadcast(&sh->units_cv);
+		return;
 	}
-	same = sh->units_n == nunit && sh->units_sig == sig;
-	SpinLockRelease(&sh->mutex);
-	SIFT_INVARIANT(same, "sift: parallel participants bound different unit lists");
+	ConditionVariablePrepareToSleep(&sh->units_cv);
+	while (pg_atomic_read_membarrier_u32(&sh->units_state) != SIFT_PAR_FILTER_READY)
+		ConditionVariableSleep(&sh->units_cv, WAIT_EVENT_PARALLEL_FINISH);
+	ConditionVariableCancelSleep();
+	SIFT_INVARIANT(sh->units_n == nunit && sh->units_sig == sig, "sift: parallel participants bound different unit lists");
+	if (nunit > 0)
+		memcpy(units, dsa_get_address(par->area, sh->units), bytes);
 }
 
 bool
