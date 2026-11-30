@@ -7,6 +7,8 @@
 /* check-memory: allow-allocs the rows kept are the overlay of one snapshot, which sift_f2s_overlay_open and gone_open bound */
 #include "postgres.h"
 
+#include "access/xact.h"
+
 #include "core/page_io.h"
 
 #include "col/f2/col_delta/idx.h"
@@ -821,10 +823,19 @@ SiftScopeGone
 sift_f2s_gone_cube(void *arg, int64 scope_key, int32 month, SiftScopeCubeAcc *out)
 {
 	SiftF2ScopeParts *p = arg;
+	const bool	cacheable = month == SIFT_SCOPE_NO_MONTH && p->pair_gen != 0 && p->nchanged == 0 && !sift_f2s_mem_transient(p->sc->mem) &&
+		!p->snap->takenDuringRecovery && !TransactionIdIsValid(GetTopTransactionIdIfAny());
+	SiftScopeGone cached;
+	bool		have;
 
+	if (cacheable && sift_f2s_gone_cache_get(p, scope_key, out, &cached))
+		return cached;
 	if (!p->gone_read)
 		gone_open(p);
 	if (p->gone_many)
 		return p->excl_leaf >= 0 ? SIFT_GONE_ABORT : SIFT_GONE_MANY;
-	return p->gone != NULL && rowset_cube(p, p->gone, scope_key, sift_scope_span_month(month), out) ? SIFT_GONE_ROWS : SIFT_GONE_NONE;
+	have = p->gone != NULL && rowset_cube(p, p->gone, scope_key, sift_scope_span_month(month), out);
+	if (cacheable)
+		sift_f2s_gone_cache_put(p, scope_key, have ? out : NULL);
+	return have ? SIFT_GONE_ROWS : SIFT_GONE_NONE;
 }

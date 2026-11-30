@@ -272,6 +272,8 @@ extern bool sift_f2s_all_pair_edits(SiftF2ScopeParts *p, int64 **out, uint32 *no
 extern SiftScopePairMap *sift_f2s_object_pairs(SiftF2ScopeParts *p);
 extern bool sift_f2s_added_cube(void *arg, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out);
 extern SiftScopeGone sift_f2s_gone_cube(void *arg, int64 scope_key, int32 month, SiftScopeCubeAcc *out);
+extern bool sift_f2s_gone_cache_get(const SiftF2ScopeParts *p, int64 key, SiftScopeCubeAcc *out, SiftScopeGone *result);
+extern void sift_f2s_gone_cache_put(const SiftF2ScopeParts *p, int64 key, const SiftScopeCubeAcc *cube);
 extern bool sift_f2s_slot_dirty(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
 extern bool sift_f2s_slot_excl(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
 extern uint32 sift_f2s_added_months(void *arg, int64 scope_key, const int32 **months);
