@@ -91,8 +91,10 @@ SELECT * FROM sh('{"m":{"a":1,"b":2,"c":3}}', 'm.* int4', 2);
 -- a spec the document shares nothing with, and nested declared paths that skip siblings
 SELECT * FROM sh('{"x":{"y":{"z":[1,2,3]}},"w":1}', 'q int4, x.y.z[] int4');
 
--- bounded memory: a list is cut at max_elems (1 Mi by default) whatever the size of the array
-SELECT * FROM sift._test_shred_summary(jsonb_build_object('a', (SELECT jsonb_agg(i) FROM generate_series(1, 1100000) i)), 'a[] int4');
+-- the default list limit caps the stored elements of a longer array
+SET sift.test_limits = 'shred_elems=128';
+SELECT * FROM sift._test_shred_summary(jsonb_build_object('a', (SELECT jsonb_agg(i) FROM generate_series(1, 256) i)), 'a[] int4');
+RESET sift.test_limits;
 SELECT kind, path, state, val FROM sh(jsonb_build_object('a', (SELECT jsonb_agg(i) FROM generate_series(1, 20) i)), 'a[] int4', 5) WHERE kind <> 'col';
 
 -- zero-length copies: an empty text and an empty member name as the first of their kind

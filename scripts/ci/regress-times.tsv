@@ -1,4 +1,5 @@
 # Seconds per SQL test. Hosted timings from run 46488554401; unrecorded tests and zero weights measured locally.
+# Updated SQL fixtures use their local before/after ratios against the hosted weights, capped at the new local wall time.
 # TEST<TAB>SECONDS. scripts/ci/regress-times.sh reads the underlying pg_regress logs.
 agg/adaptive_star	0.93
 agg/append_children	0.42
@@ -189,7 +190,7 @@ agg/join/filter	8.27
 agg/join/filter_elem_text	2.80
 agg/join/filter_text	1.97
 agg/join/filter_uuid	3.50
-agg/join/flip_probe_consolidated	23.17
+agg/join/flip_probe_consolidated	12.05
 agg/join/grace_spill	1.21
 agg/join/none	0.38
 agg/join/parity	2.05
@@ -339,7 +340,7 @@ agg/par/blob_chunks	0.46
 agg/par/case_outputs	1.04
 agg/par/cte_outer_generic	0.20
 agg/par/dist_lean	3.50
-agg/par/distinct_dict	30.20
+agg/par/distinct_dict	13.53
 agg/par/distinct_dict_robust	2.49
 agg/par/distinct_exact	2.21
 agg/par/distinct_null_keys	0.80
@@ -359,7 +360,7 @@ agg/par/window	13.94
 agg/par_min_rows	0.37
 agg/parallel_2stage	3.70
 agg/parallel_2stage_robust	36.99
-agg/parallel_col_delta	33.70
+agg/parallel_col_delta	18.55
 agg/params_float_exec	0.93
 agg/parent_child	0.89
 agg/parent_exists_shapes	3.23
@@ -446,7 +447,7 @@ agg/scan_stats	0.41
 agg/scope/array_sublink	1.15
 agg/scope/choice	2.39
 agg/scope/cost	0.84
-agg/scope/exact_share	3.89
+agg/scope/exact_share	1.15
 agg/scope/group_key	12.77
 agg/scope/in5_parity	10.71
 agg/scope/key_table	2.00
@@ -518,7 +519,7 @@ agg/stats_shared	0.23
 agg/strict_placeholders	0.50
 agg/subplan_lat_exprkey	0.52
 agg/subplan_lookup_cost	0.69
-agg/subplan_lut	1.16
+agg/subplan_lut	1.73
 agg/sum/int128_max	0.37
 agg/sum/int_expr	0.72
 agg/sum/product_exact	1.02
@@ -612,7 +613,7 @@ agg/zone/or	2.71
 agg/zone/sets	0.96
 agg/zone_calendar	14.41
 bm25/analyze/encoding	0.23
-bm25/analyze/invariant	2.27
+bm25/analyze/invariant	0.91
 bm25/analyze/keyword	0.12
 bm25/analyze/long_token	0.19
 bm25/analyze/stem	0.17
@@ -818,7 +819,7 @@ col/auto_merge/basic	1.23
 col/auto_merge/partition	3.83
 col/batch_bits_bounds	0.15
 col/build/choose	5.56
-col/build/memory	70.64
+col/build/memory	11.43
 col/build/merge_ends	2.22
 col/build/merge_partitions	0.70
 col/build/open	3.70
@@ -880,7 +881,7 @@ col/dict/shared	1.95
 col/dict/shared_stale	0.24
 col/dict/stored	1.77
 col/dir_lineage	2.31
-col/dir_nested	11.88
+col/dir_nested	2.02
 col/dir_past_policy	4.58
 col/dirty_recheck	0.89
 col/dirty_recheck_parallel	0.32
@@ -939,10 +940,10 @@ col/f2/key_order	1.91
 col/f2/limits	0.57
 col/f2/limits_ios	0.63
 col/f2/map_cubes	4.20
-col/f2/marks_prewhere	5.07
+col/f2/marks_prewhere	3.22
 col/f2/merge_force	0.30
 col/f2/mergejoin_mark	0.22
-col/f2/meta_marks_suite	3.15
+col/f2/meta_marks_suite	1.59
 col/f2/mutation	0.26
 col/f2/mvcc_churn	0.30
 col/f2/on63c_parity	0.65
@@ -1008,7 +1009,7 @@ col/format4	0.47
 col/format5	0.76
 col/gorder/auto	2.40
 col/gorder/autogroup	4.79
-col/gorder/autogroup_kinds	7.07
+col/gorder/autogroup_kinds	7.04
 col/gorder/basic	0.59
 col/gorder/buffer	4.75
 col/gorder/chunks	0.52
@@ -1082,7 +1083,7 @@ col/key_cut/overlap	2.68
 col/key_cut/overlay_half	1.80
 col/key_cut/overlay_mass	3.14
 col/key_cut/overlay_pieces	2.46
-col/key_cut/overlays_suite	6.83
+col/key_cut/overlays_suite	7.18
 col/key_cut/paced	10.45
 col/key_cut/partition	1.45
 col/key_cut/point	1.14
@@ -1146,7 +1147,7 @@ col/overlay/merge	1.67
 col/overlay/unordered	0.29
 col/overlay/wide_units	1.95
 col/par_scan_own_rows	0.28
-col/partition/adopt	6.16
+col/partition/adopt	1.62
 col/parts_dead_delta	0.34
 col/paths_auto	0.23
 col/paths_nested	1.04
@@ -1293,7 +1294,7 @@ col/shred/jsonb_contains_numeric	0.44
 col/shred/kernels	0.33
 col/shred/retain	0.44
 col/shred/spec	0.14
-col/shred/values	0.89
+col/shred/values	0.28
 col/skip_index_option	0.35
 col/skip_map	6.23
 col/slice_aligned	1.26
@@ -1382,7 +1383,7 @@ col/unit_of_block	0.14
 col/update_uncovered_full_page	0.52
 col/f1/cic_wide_wbuf	1.00
 col/f1/star_part_preserved	0.29
-col/vacuum/dead_span	4.96
+col/vacuum/dead_span	3.53
 col/vacuum/parallel_baseline	0.18
 col/vacuum/parallel_keys	1.55
 col/vacuum/unanalyzed	0.42
@@ -1608,7 +1609,7 @@ table/f2/vacuum_full_key	0.76
 table/f2/vacuum_full_settled	0.46
 table/fast_paths	3.15
 table/fetch_dict	0.51
-table/fetch_sparse	1.60
+table/fetch_sparse	0.20
 table/filter	1.48
 table/foreign_keys	0.24
 table/generated	0.26
@@ -1616,7 +1617,7 @@ table/hot_sift_index	1.73
 table/hot_update	6.00
 table/index_build_columns	0.56
 table/index_dead_hint	0.32
-table/index_delete	7.40
+table/index_delete	1.29
 table/jsonb_exists	0.49
 table/jsonb_exists_f1	0.48
 table/jsonb_unnest	1.15

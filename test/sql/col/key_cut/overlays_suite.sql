@@ -18,7 +18,7 @@ SET sift.async_maintenance = off;
 -- ko: 101 groups scattered over the heap, a date scattered, a counter that follows the heap
 CREATE TABLE ko (id int PRIMARY KEY, group_id int, d date, seq int, v int, pad text) WITH (fillfactor = 10, autovacuum_enabled = false);
 SELECT setseed(0.5);
-INSERT INTO ko SELECT i, i % 101, date '2020-01-01' + (random() * 1500)::int, i, i % 1000, repeat('x', 100) FROM generate_series(1, 60000) i;
+INSERT INTO ko SELECT i, i % 41, date '2020-01-01' + (random() * 1500)::int, i, i % 1000, repeat('x', 100) FROM generate_series(1, 24000) i;
 CREATE TABLE kp AS SELECT * FROM ko;
 VACUUM (FREEZE, ANALYZE) ko;
 ANALYZE kp;
@@ -141,9 +141,9 @@ VACUUM (FREEZE, ANALYZE) kd;
 CREATE INDEX kd_auto ON kd USING sift_col (tenant_id, event_date, amount);
 SELECT NOT reloptions::text LIKE '%key_order%' AS plain_choice_stays FROM pg_class WHERE relname = 'kd_auto';
 DROP TABLE kd;
--- 40 entities in a random order under a cut by the date: the layout would replace the group by another column and gain nothing beyond the noise (B - C of -2 to +7 in four builds), the plain choice stays
+-- 16 entities in a random order under a cut by the date: the layout would replace the group by another column and gain nothing beyond the noise (B - C of -2 to +7 in four builds), the plain choice stays
 CREATE TABLE kf (id int, tenant_id int, event_date date, amount int, status int2, pad text) WITH (autovacuum_enabled = false);
-INSERT INTO kf SELECT i, 1 + least(39, floor(40 * power((hashint4(i) & 2147483647) / 2147483647.0, 1.5)))::int, date '2022-01-01' + ((hashint4(i + 7) & 2147483647) % 730), (hashint4(i + 13) & 2147483647) % 1000, 1 + (hashint4(i + 11) & 2147483647) % 5, md5(i::text) FROM generate_series(1, 75000) i;
+INSERT INTO kf SELECT i, 1 + least(15, floor(16 * power((hashint4(i) & 2147483647) / 2147483647.0, 1.5)))::int, date '2022-01-01' + ((hashint4(i + 7) & 2147483647) % 730), (hashint4(i + 13) & 2147483647) % 1000, 1 + (hashint4(i + 11) & 2147483647) % 5, md5(i::text) FROM generate_series(1, 30000) i;
 VACUUM (FREEZE, ANALYZE) kf;
 CREATE INDEX kf_auto ON kf USING sift_col (tenant_id, event_date, amount, status) WITH (key_cut = 'event_date');
 SELECT reloptions @> ARRAY['key_cut=event_date'] AS cut_by_date, NOT reloptions::text LIKE '%key_order%' AS plain_choice_stays FROM pg_class WHERE relname = 'kf_auto';

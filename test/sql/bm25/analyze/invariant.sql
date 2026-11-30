@@ -14,17 +14,25 @@ SELECT stemmer, c, a, string_agg(token, ' ' ORDER BY pos) AS tokens
   GROUP BY 1, 2, 3 ORDER BY 1, 2, 3;
 
 -- the Basic Multilingual Plane with the default analyzer, alone and next to letters
-SELECT count(*) AS bad FROM generate_series(1, 65535) cp
+WITH tokens AS (
+  -- Keep every BMP input while checking each emitted token once.
+  SELECT DISTINCT t.token FROM generate_series(1, 65535) cp,
+    LATERAL sift.tokenize(chr(cp) || ' x' || chr(cp) || ' ' || chr(cp) || 'a' || chr(cp) || chr(cp), NULL, NULL, NULL, NULL) t
   WHERE cp NOT BETWEEN 55296 AND 57343
-    AND bad_tokens(chr(cp) || ' x' || chr(cp) || ' ' || chr(cp) || 'a' || chr(cp) || chr(cp),
-                   NULL, NULL, NULL) > 0;
+)
+SELECT count(*) AS bad FROM tokens
+  WHERE ARRAY(SELECT token FROM sift.tokenize(tokens.token, NULL, NULL, NULL, NULL)) <> ARRAY[tokens.token];
 
 -- a sample of all planes in every configuration
-SELECT stemmer, c, a, count(*) FILTER (WHERE bad_tokens(chr(cp) || ' x' || chr(cp) || chr(769),
-                                                         stemmer, c, a) > 0) AS bad
-  FROM configs, generate_series(1, 1114111, 61) cp
+WITH tokens AS (
+  -- Sample the full Unicode range in each analyzer configuration.
+  SELECT DISTINCT stemmer, c, a, t.token FROM configs, generate_series(1, 1114111, 61) cp,
+    LATERAL sift.tokenize(chr(cp) || ' x' || chr(cp) || chr(769), NULL, stemmer, c, a) t
   WHERE cp NOT BETWEEN 55296 AND 57343
-  GROUP BY 1, 2, 3 ORDER BY 1, 2, 3;
+)
+SELECT stemmer, c, a, count(*) FILTER (
+    WHERE ARRAY(SELECT token FROM sift.tokenize(tokens.token, NULL, stemmer, c, a)) <> ARRAY[tokens.token]) AS bad
+  FROM tokens GROUP BY 1, 2, 3 ORDER BY 1, 2, 3;
 
 -- Porter2 is not idempotent, so stems are iterated to a fixpoint
 SELECT w, (SELECT string_agg(token, ' ') FROM sift.tokenize(w, stemmer => 'en')) AS stem,

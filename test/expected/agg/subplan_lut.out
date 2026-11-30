@@ -354,7 +354,7 @@ SELECT plan_of($$SELECT kind, count(*) FROM ev WHERE big_id NOT IN (SELECT dim_a
 (1 row)
 
 SET work_mem = '64kB'; SET hash_mem_multiplier = 1;
-SELECT plan_of($$SELECT kind, count(*) FROM ev WHERE dim_a_id NOT IN (SELECT i FROM generate_series(1, 4000000) i WHERE i % 7 = 0) GROUP BY kind$$, false) AS not_hashed;
+SELECT plan_of($$SELECT kind, count(*) FROM ev WHERE dim_a_id NOT IN (SELECT i FROM generate_series(7, 28000, 7) i) GROUP BY kind$$, false) AS not_hashed;
       not_hashed       
 -----------------------
  normal with SubPlan 1

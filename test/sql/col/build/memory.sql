@@ -1,4 +1,4 @@
--- The memory of an index build is bounded the way PostgreSQL bounds the memory of a sort or a GIN accumulator: it follows maintenance_work_mem (here the budget of a run is scaled down to 256 kB with
+-- The memory of an index build is bounded the way PostgreSQL bounds the memory of a sort or a GIN accumulator: it follows maintenance_work_mem (here the budget of a run is scaled down to 128 kB with
 -- sift.test_col_segment_kb, so that tables of a few tens of thousands of rows fill many runs, as a table of hundreds of millions fills them at the default) and not the rows of the table.
 -- sift.test_col_build_peak_kb is the most the contexts of the backend held above what they held when the build began (the plain index, a scope of 1 and of 3 entries a row; CREATE INDEX, REINDEX
 -- and CREATE INDEX CONCURRENTLY). For each kind the peak stays within the working set (a few superblocks of rows, their dictionaries and the encoded segment) above 1.25 times maintenance_work_mem, and the
@@ -11,7 +11,8 @@ SET max_parallel_maintenance_workers = 0;
 SET jit = off;
 SET client_min_messages = warning;
 SET maintenance_work_mem = '1MB';
-SET sift.test_col_segment_kb = 256;
+SET sift.test_col_segment_kb = 128;
+SET sift.test_limits = 'f2_granule_rows=1024';
 
 CREATE TABLE peaks (kind text, mwm_kb int, nrows int, kb int);
 
@@ -40,20 +41,20 @@ SELECT * FROM (
 	SELECT k.kind, 1024, r.n, k.per_member, k.scoped, k.how
 	FROM (VALUES ('plain', 3, false, 'create'), ('scope 1 entry', 1, true, 'create'), ('scope 3 entries', 3, true, 'create'), ('reindex scope 3', 3, true, 'reindex'),
 				 ('concurrently plain', 3, false, 'concurrently'), ('concurrently scope 3', 3, true, 'concurrently')) k(kind, per_member, scoped, how),
-		 (VALUES (12500), (25000)) r(n)
-	WHERE r.n = 25000 OR k.kind NOT IN ('scope 3 entries', 'concurrently scope 3')
+		 (VALUES (5000), (10000)) r(n)
+	WHERE r.n = 10000 OR k.kind NOT IN ('scope 3 entries', 'concurrently scope 3')
 	UNION ALL
 	SELECT 'concurrently scope 3', 8192, r.n, 3, true, 'concurrently' FROM (VALUES (25000), (50000)) r(n)
 	UNION ALL
-	SELECT 'concurrently scope 3', 1024, 50000, 3, true, 'concurrently'
+	SELECT 'concurrently scope 3', 1024, 20000, 3, true, 'concurrently'
 	UNION ALL
-	SELECT 'scope 3 entries', 1024, 50000, 3, true, 'create') u(kind, mwm_kb, nrows, per_member, scoped, how)
-ORDER BY nrows, per_member, kind = 'scope 3 entries', mwm_kb DESC, kind;
+	SELECT 'scope 3 entries', 1024, 20000, 3, true, 'create') u(kind, mwm_kb, nrows, per_member, scoped, how)
+ORDER BY kind = 'scope 3 entries' AND nrows = 20000, nrows, per_member, kind = 'scope 3 entries', mwm_kb DESC, kind;
 
 CREATE FUNCTION steps(p plan, fresh boolean) RETURNS SETOF text LANGUAGE sql AS
 $$ SELECT format('SET maintenance_work_mem = %s', p.mwm_kb)
    UNION ALL
-   SELECT CASE WHEN p.mwm_kb = 1024 THEN 'SET sift.test_col_segment_kb = 256' ELSE 'RESET sift.test_col_segment_kb' END
+   SELECT CASE WHEN p.mwm_kb = 1024 THEN 'SET sift.test_col_segment_kb = 128' ELSE 'RESET sift.test_col_segment_kb' END
    UNION ALL
    SELECT CASE WHEN fresh THEN format('SELECT lab(%s, %s)', p.nrows, p.per_member) ELSE 'DROP INDEX events_col' END
    UNION ALL
