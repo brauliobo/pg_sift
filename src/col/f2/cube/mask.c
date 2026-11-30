@@ -80,3 +80,24 @@ sift_scope_rmask_build(const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, 
 	for (uint32 w = 0; w < words; w++)
 		out->kept += (uint64) sift_pc64(out->want[w]);
 }
+
+bool
+sift_rmask_want_span(const SiftScopeReadMask *k, uint32 first, uint32 n)
+{
+	const uint64 end = (uint64) first + n;
+	uint32		word = first >> 6;
+	uint32		offset = first & 63;
+
+	if (end > k->n)
+		return true;
+	while ((uint64) word * 64 + offset < end)
+	{
+		const uint32 bits = (uint32) Min(end - (uint64) word * 64 - offset, 64 - offset);
+
+		if ((k->want[word] >> offset) << (64 - bits))
+			return true;
+		word++;
+		offset = 0;
+	}
+	return false;
+}

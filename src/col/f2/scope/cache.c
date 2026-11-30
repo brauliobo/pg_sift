@@ -204,8 +204,8 @@ load(Relation index, const SiftManifestScopeRef *ref, const ScopeKey *key, Memor
 	MemoryContext old,
 				scratch;
 	uint64		len;
-	char	   *obj,
-			   *bytes;
+	SiftPart   *part;
+	char	   *obj;
 	bool		ok;
 
 	/* MEM[MEM-SCOPE-04]: entry cx with cache blocks, SiftPart dropped (1 KB first, 64 KB max) */
@@ -213,12 +213,12 @@ load(Relation index, const SiftManifestScopeRef *ref, const ScopeKey *key, Memor
 	MemoryContextSetParent(fresh.cx, mcxt);
 	scratch = sift_mem_allocset_create(mcxt, "sift scope summary open");
 	old = MemoryContextSwitchTo(scratch);
-	obj = sift_f2_scope_read_object(index, sift_part_open(index, ref->header_blk, ref->meta_gen, 0), &len);
+	part = sift_part_open(index, ref->header_blk, ref->meta_gen, 0);
+	MemoryContextSwitchTo(fresh.cx);
+	obj = sift_f2_scope_read_object(index, part, &len);
 	if (obj == NULL)
 		SIFT_CORRUPT(index, "The summary of scope %d is damaged.", key->ord);
-	MemoryContextSwitchTo(fresh.cx);
-	bytes = memcpy(palloc(len), obj, len);
-	ok = sift_scope_meta_open_ex(&fresh.meta, bytes, len, SIFT_SMETA_OPEN_LAZY_TOPK);
+	ok = sift_scope_meta_open_ex(&fresh.meta, obj, len, SIFT_SMETA_OPEN_LAZY_TOPK);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
 	if (!ok)

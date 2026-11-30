@@ -140,7 +140,10 @@ sift_skip_query(const SiftSkipReader *r, const SiftColDef *def, const SiftColPre
 		if (p->op < SIFT_COLOP_EQ || p->op > SIFT_COLOP_NOTIN)
 			return NULL;
 		q->is_int = true;
-		if (p->op == SIFT_COLOP_IN || p->op == SIFT_COLOP_NOTIN)
+		q->ent[SIFT_SKIP_INT_BITSET64] = find_entry(r, p->col, SIFT_SKIP_INT_BITSET64);
+		q->ent[SIFT_SKIP_EXACT_SET] = find_entry(r, p->col, SIFT_SKIP_EXACT_SET);
+		if ((q->ent[SIFT_SKIP_INT_BITSET64] >= 0 || q->ent[SIFT_SKIP_EXACT_SET] >= 0) &&
+			(p->op == SIFT_COLOP_IN || p->op == SIFT_COLOP_NOTIN))
 		{
 			q->ivals = palloc(Max(p->nvals, 1) * sizeof(int64));
 			for (int j = 0; j < p->nvals; j++)
@@ -150,11 +153,10 @@ sift_skip_query(const SiftSkipReader *r, const SiftColDef *def, const SiftColPre
 				if (q->nivals == 0 || q->ivals[q->nivals - 1] != q->ivals[j])
 					q->ivals[q->nivals++] = q->ivals[j];
 		}
-		q->ent[SIFT_SKIP_INT_BITSET64] = find_entry(r, p->col, SIFT_SKIP_INT_BITSET64);
-		q->ent[SIFT_SKIP_EXACT_SET] = find_entry(r, p->col, SIFT_SKIP_EXACT_SET);
 		if (point)
-		{
 			q->ent[SIFT_SKIP_BLOOM_SB] = find_entry(r, p->col, SIFT_SKIP_BLOOM_SB);
+		if (q->ent[SIFT_SKIP_BLOOM_SB] >= 0)
+		{
 			q->hashes = palloc(Max(p->nvals, 1) * sizeof(uint64));
 			for (int j = 0; j < p->nvals; j++)
 				q->hashes[q->nhashes++] = sift_skip_hash_i64(p->vals[j].v.i);

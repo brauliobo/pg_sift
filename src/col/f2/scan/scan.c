@@ -876,6 +876,8 @@ walk_units(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap,
 			px = sift_f2_pending_index(rel, e, snap, staged_px);
 		for (int p = 0; p < list->nparts; p++)
 		{
+			if (s->router != NULL && !sift_scope_router_wants_part(s->router, list->parts[p].part_gen))
+				continue;
 			if (!sift_f2_part_overlaps(&list->parts[p], &s->keys) || part_skipped(s, list->parts[p].part_gen) || sift_f2_scan_bridge_part_skip(s, e, &list->parts[p]) ||
 				sift_f2_scan_tid_part_skip(s, e, &list->parts[p]))
 				continue;

@@ -183,6 +183,7 @@ sift_f2_scope_read_object(Relation index, const SiftPart *part, uint64 *len)
 	planes = palloc(h.rawlen);
 	if (!sift_colz_decompress(SIFT_CC_ALG_ZSTD, bytes + sizeof(h), plen - sizeof(h), planes, h.rawlen))
 		return NULL;
+	pfree(bytes);
 	if (h.alg == SCOPE_PACK_ZSTD)
 		return planes;
 	obj = palloc(h.rawlen);

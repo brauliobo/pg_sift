@@ -140,7 +140,7 @@ members_add(int64 **m, uint32 *n, uint32 *cap, int64 code)
 }
 
 bool
-sift_f2s_mem_translate(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, int64 **changed, uint32 *nchanged)
+sift_f2s_mem_translate(const SiftF2ScopeCfg *sc, int64 **changed, uint32 *nchanged)
 {
 	SiftF2Mem  *mem = sc->mem;
 	uint32		n = 0,
@@ -150,7 +150,6 @@ sift_f2s_mem_translate(Relation heap, Relation index, const SiftF2ScopeCfg *sc, 
 
 	if (mem == NULL || *nchanged == 0)
 		return true;
-	sift_spm_free(sift_f2s_load_pairs(heap, index, sc, snap, km, false));
 	m = palloc(cap * sizeof(int64));
 	sift_f2s_mem_hold(mem);
 	for (uint64 c = 0, total = sift_keystore_ncodes(mem->store); c < total; c++)

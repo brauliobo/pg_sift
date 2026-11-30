@@ -283,6 +283,46 @@ scope_object(Relation rel, const SiftPlanSnapshot *plan, int ord, MemoryContext 
 	return own;
 }
 
+uint64
+sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m)
+{
+	SiftGenMap	plan_map;
+	uint32		nplan = 0;
+	uint32	   *plan_where;
+
+	for (int k = 0; k < plan->npartitions; k++)
+		nplan += plan->partlists[k].nparts;
+	sift_f2s_gen_map_init(&plan_map, nplan);
+	plan_where = palloc(sizeof(uint32) * Max(nplan, 1) * 2);
+	nplan = 0;
+	for (int k = 0; k < plan->npartitions; k++)
+		for (int j = 0; j < plan->partlists[k].nparts; j++, nplan++)
+		{
+			uint32		have;
+
+			plan_where[2 * nplan] = (uint32) k;
+			plan_where[2 * nplan + 1] = (uint32) j;
+			if (!sift_f2s_gen_map_find(&plan_map, plan->partlists[k].parts[j].part_gen, &have))
+				sift_f2s_gen_map_put(&plan_map, plan->partlists[k].parts[j].part_gen, nplan);
+		}
+	for (uint32 i = 0; i < m->hdr.nparts; i++)
+	{
+		const SiftScopePartMapEntry *e = &m->parts[i];
+		uint32		at;
+		int			k,
+					j;
+
+		if (e->part_gen == 0)
+			continue;
+		if (!sift_f2s_gen_map_find(&plan_map, e->part_gen, &at))
+			return e->part_gen;
+		k = (int) plan_where[2 * at];
+		j = (int) plan_where[2 * at + 1];
+		(void) sift_f2s_parts_add(p, &plan->partlists[k].parts[j], plan->partitions[k].part_id, e->base_granule_idx, e->ngranules);
+	}
+	return 0;
+}
+
 /* live: the rows the summary lacks or counts too many for the snapshot are read from the parts (f2_scope_over.c); NULL when it cannot be served from the summary and the parts */
 static SiftF2Scope *
 scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const int64 *keys, uint32 nkeys, SiftKeyMap *km)
@@ -296,8 +336,7 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 	SiftF2ScopeCfg *cfg = palloc(sizeof(SiftF2ScopeCfg));
 	SiftF2ScopeParts *p;
 	const SiftScopeMeta *meta;
-	SiftGenMap	plan_map;
-	uint32	   *plan_where;
+	uint64		missing;
 	Relation	heap = sift_f2s_is_table(store) ? rel : table_open(sift_scope_fact_oid(rel), AccessShareLock);
 
 	meta = scope_object(rel, plan, ord, cx, live, &sc->meta);
@@ -321,65 +360,31 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 	p = sift_f2s_parts_new(rel, store, heap, cfg, snap, NULL, sc->meta.hdr.nparts);
 	p->excl_leaf = excl_col > 0 ? store->att_first[excl_col] : -1;
 	p->km = km;
-	{
-		SiftGenMap	in_plan;
-		uint32		nplan = 0;
-		uint32	   *where;
-
-		for (int k = 0; k < plan->npartitions; k++)
-			nplan += plan->partlists[k].nparts;
-		sift_f2s_gen_map_init(&in_plan, nplan);
-		where = palloc(sizeof(uint32) * Max(nplan, 1) * 2);
-		nplan = 0;
-		for (int k = 0; k < plan->npartitions; k++)
-			for (int j = 0; j < plan->partlists[k].nparts; j++, nplan++)
-			{
-				uint32		have;
-
-				where[2 * nplan] = (uint32) k;
-				where[2 * nplan + 1] = (uint32) j;
-				if (!sift_f2s_gen_map_find(&in_plan, plan->partlists[k].parts[j].part_gen, &have))
-					sift_f2s_gen_map_put(&in_plan, plan->partlists[k].parts[j].part_gen, nplan);
-			}
-		plan_where = where;
-		plan_map = in_plan;
-	}
-	for (uint32 i = 0; i < sc->meta.hdr.nparts; i++)
-	{
-		const SiftScopePartMapEntry *e = &sc->meta.parts[i];
-		bool		found = false;
-		uint32		at;
-
-		if (e->part_gen == 0)
-			continue;
-		if (sift_f2s_gen_map_find(&plan_map, e->part_gen, &at))
-		{
-			const int	k = (int) plan_where[2 * at],
-						j = (int) plan_where[2 * at + 1];
-
-			(void) sift_f2s_parts_add(p, &plan->partlists[k].parts[j], plan->partitions[k].part_id, e->base_granule_idx, e->ngranules);
-			found = true;
-		}
-		if (!found && live)
-			return scope_abandon(cx, old, rel, heap);
-		if (!found)
-			ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("the summary of scope %d of \"%s\" describes part %llu, which a compaction has replaced", ord,
-																					 RelationGetRelationName(rel), (unsigned long long) e->part_gen),
-							errhint("Run VACUUM on the table: it builds the summary again.")));
-	}
+	missing = sift_f2s_named_parts(p, plan, meta);
+	if (missing != 0 && live)
+		return scope_abandon(cx, old, rel, heap);
+	if (missing != 0)
+		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("the summary of scope %d of \"%s\" describes part %llu, which a compaction has replaced", ord,
+																					RelationGetRelationName(rel), (unsigned long long) missing),
+						errhint("Run VACUUM on the table: it builds the summary again.")));
 	if (p->excl_leaf >= 0 && !sift_f2s_leaf_direct(p, p->excl_leaf))
 		return scope_abandon(cx, old, rel, heap);
-	if (live && !(sift_f2s_deltas_clear(rel, store, ord, &mr) && sift_f2s_pair_edits(rel, ord, &sc->meta, snap, keys, nkeys, km, &sc->changed, &sc->nchanged) &&
-				  sift_f2s_mem_translate(heap, rel, cfg, snap, km, &sc->changed, &sc->nchanged)))
+	if (live && (!sift_f2s_deltas_clear(rel, store, ord, &mr) || !sift_f2s_pair_edits(rel, ord, &sc->meta, snap, keys, nkeys, km, &sc->changed, &sc->nchanged)))
 		return scope_abandon(cx, old, rel, heap);
 	p->pair_gen = live ? sift_f2_scope_cache_ref(plan, ord)->meta_gen : 0;
 	p->meta = &sc->meta;
 	if (live && sc->nchanged > 0)
 	{
+		p->pm = sift_f2s_probe_pairs(heap, rel, cfg, snap, km, keys, nkeys);
+		if (cfg->mem != NULL && p->pm == NULL)
+			p->pm = sift_f2s_load_pairs(heap, rel, cfg, snap, km, false);
+		if (!sift_f2s_mem_translate(cfg, &sc->changed, &sc->nchanged))
+			return scope_abandon(cx, old, rel, heap);
 		p->pm_object = sift_f2s_cached_pairs(rel, p->pair_gen, cx);
 		p->changed = sc->changed;
 		p->nchanged = sc->nchanged;
-		p->pm = sift_f2s_edited_pairs(heap, rel, cfg, snap, km, p->pm_object, keys, nkeys, sc->changed, sc->nchanged);
+		if (p->pm == NULL)
+			p->pm = sift_f2s_edited_pairs(heap, rel, cfg, snap, km, p->pm_object, keys, nkeys, sc->changed, sc->nchanged);
 	}
 	p->fkeys = keys;
 	p->nfkeys = nkeys;

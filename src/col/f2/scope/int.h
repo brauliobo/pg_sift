@@ -8,6 +8,7 @@
 #include "access/tableam.h"
 
 #include "col/f2/cache.h"
+#include "col/f2/cube/mask.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/store/store.h"
@@ -186,6 +187,7 @@ extern bool sift_f2s_int_type(Oid type);
 /* km: the map of the codes of the scope key (NULL: an integer key), the statement's own for a read; intern: km is a writer's (the build, the refresh), which gives the keys the store lacks a code */
 /* The pairs for a build: the keys of the scope, a member's keys asked of the btree (f2_scope_probe.c), or the load of all the pairs where that cannot be (a scope of two paths, a text member) */
 extern SiftScopePairMap *sift_f2s_build_pairs(Relation heap, Relation rel, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km);
+extern SiftScopePairMap *sift_f2s_probe_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys);
 extern SiftScopePairMap *sift_f2s_load_pairs(Relation heap, Relation rel, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, bool intern);
 /* The map of the codes of the key of the scope: NULL for an integer key */
 extern SiftKeyMap *sift_f2s_key_map(Relation heap, Relation index, const SiftScopeSpec *spec, bool write);
@@ -203,6 +205,8 @@ extern SiftScopeGranSource sift_f2s_source(SiftF2ScopeParts *p);
 extern SiftScopeEntity sift_f2s_entity(SiftF2ScopeParts *p);
 extern SiftPart *sift_f2s_slot_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
 extern const SiftGranuleDesc *sift_f2s_slot_gdir(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
+extern uint64 sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m);
+extern void sift_f2s_read_mask(SiftF2ScopeParts *p, const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged, SiftScopeReadMask *mask);
 extern SiftF2ScopeSlot *sift_f2s_slot_of(SiftF2ScopeParts *p, uint32 gidx, uint32 *g);
 extern SiftF2ScopeSlot *sift_f2s_slot_of_gen(SiftF2ScopeParts *p, uint64 gen);
 extern void sift_f2s_gen_map_init(SiftGenMap *gm, uint32 expected);
