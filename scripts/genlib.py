@@ -12,7 +12,7 @@ def strip_comments(text):
     """the text with every comment replaced by blanks (same offsets and lines); strings and character constants stay"""
     def blank(m):
         t = m.group(0)
-        return t if t[0] in '"\'' else re.sub(r'[^\n]', ' ', t)
+        return t if t[0] in '"\'' else '\n'.join(' ' * len(line) for line in t.split('\n'))
     return re.sub(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|/\*.*?\*/|//[^\n]*', blank, text, flags=re.S)
 
 

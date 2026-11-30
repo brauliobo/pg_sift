@@ -172,7 +172,7 @@ tree_cache() {
 }
 # the checks that take longest on a cold box start first (the longest processing time first: launched in the order of the list, gen-docs-skip, land and affected-* came 112th to 116th
 # and were the tail of the run); the output keeps the order of the list
-FIRST='plan-formats pg-includes plan-tooling plan-areas-files plan-shards-quick gen-docs-skip bench-resume land affected-wide affected-untracked options-selftest plan-areas-select plan-spread'
+FIRST='pg-includes portable plan-tooling plan-formats plan-shards-quick gen-docs-skip bench-resume land plan-areas-files affected-wide affected-untracked options-selftest plan-areas-select plan-spread'
 
 # the checks the macOS job runs: the shell syntax and the portability of the scripts (the BSD paste, stat, seq, wc and sed; bash 4), the portable core and the stubs of the SQLite and MariaDB hosts
 # (the clang of macOS), the runner and the helpers of the harness that call those tools. The 100 others (python, documents, policy of the sources) give the same answer on every system

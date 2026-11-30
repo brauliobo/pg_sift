@@ -71,10 +71,12 @@ def collect(srcs):
 
     opts = []
     for path, text in texts.items():
-        tl = testing_lines(text)
         calls = [(m.start(), m.end() - 1, 'guc', m.group(1)) for m in re.finditer(r'\bDefineCustom(Bool|Int|Real|String|Enum)Variable\(', text)]
         calls += [(m.start(), m.end() - 1, 'guc', 'Enum') for m in re.finditer(r'\bsift_host_enum_option\(', text) if not text[:m.start()].rstrip().endswith('define')]
         calls += [(m.start(), m.end() - 1, 'rel', m.group(1)) for m in re.finditer(r'\badd_(int|real|bool|string|enum)_reloption\(', text)]
+        if not calls:
+            continue
+        tl = testing_lines(text)
         for start, op, what, t in calls:
             line = text.count('\n', 0, start) + 1
             where = '%s:%d' % (path, line)

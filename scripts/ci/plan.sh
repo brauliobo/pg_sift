@@ -23,9 +23,7 @@ slope_shards() { local k; for (( k = 1; k <= SLOPE_SHARDS; k++ )); do job "tap-s
 fast_gate_jobs() {
 	(( PG_MAJOR >= 18 )) || return 0
 	[[ -z ${SIFT_PREBUILT_RELEASE:-} ]] || job fast-gate-release fast-gate 0 "$S/fast-gate.sh" --format release --root "$SIFT_PREBUILT_RELEASE"
-	local f1_args=()
-	if [[ $FORMAT == 1 ]] && kept shapes-matrix && kept shapes-surface; then f1_args+=(--skip-shapes); fi
-	job compat-f1-fast-gate fast-gate 0 "$S/fast-gate.sh" --format f1 "${f1_args[@]}"
+	job compat-f1-fast-gate fast-gate 0 "$S/fast-gate.sh" --format f1
 	if [[ -n ${SIFT_CI_ASSERT:-} || ${SIFT_CI_JOBS:-} == *assert* ]]; then
 		job fast-gate-assert fast-gate 0 "$S/fast-gate.sh" --format f2 --assert
 		W_PLAN[fast-gate-assert]=452  # run 46488554401, on the assertions server
@@ -73,8 +71,8 @@ release_library_tests() {
 RELEASE_BATCHES=6 RELEASE_BATCH_OVERHEAD=6   # the overhead: the install of the staged root, the start and stop of the cluster of the batch
 release_library_jobs() {
 	local i=0 load names tests
-	if (( PG_MAJOR < 18 )) || [[ -z ${SIFT_PREBUILT_RELEASE:-} ]]; then flavor_job release-library-regress release-library-regress "$S/release-library-check.sh" $(release_library_tests); return; fi
 	kept release-library-regress || return 0
+	if (( PG_MAJOR < 18 )) || [[ -z ${SIFT_PREBUILT_RELEASE:-} ]]; then flavor_job release-library-regress release-library-regress "$S/release-library-check.sh" $(release_library_tests); return; fi
 	tests=$(release_library_tests)
 	while read -r load names; do
 		queue "release-library-regress-$((++i))" release-library-regress 0 "$S/release-library-check.sh" $names

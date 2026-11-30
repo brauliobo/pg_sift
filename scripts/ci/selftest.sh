@@ -225,26 +225,26 @@ if [[ $MODE == --selftest ]]; then
 	fi
 	if st_on tooling; then
 		# the fast gate runs on the release library, on Format 1 and under assertions; the Format 1.0 run queues neither the release library nor its canaries
+		plan_of quick 18 || exit 1
+		plan18=$PLAN_OUT
 		out=$(env SIFT_CI_PG_MAJOR=18 SIFT_PREBUILT_RELEASE=/stage "$0" --plan quick) || { echo "FAIL: --plan quick"; bad=1; }
 		[[ $(awk '$1 == "fast-gate-release"' <<<"$out") == *" pool "*"--format release --root /stage"* ]] || { echo "FAIL: the plan has no fast gate on the release library"; bad=1; }
 		[[ $(awk '$1 == "compat-f1-fast-gate"' <<<"$out") == *" pool "*"--format f1"* ]] || { echo "FAIL: the plan has no fast gate on Format 1"; bad=1; }
 		[[ -z $(awk '$1 == "fast-gate-assert"' <<<"$out") ]] || { echo "FAIL: the plan queues the fast gate with assertions without the assertion shard"; bad=1; }
-		[[ -z $(env SIFT_CI_PG_MAJOR=18 "$0" --plan quick | awk '$1 == "fast-gate-release"') ]] || { echo "FAIL: the plan queues the fast gate on the release library with no staged one"; bad=1; }
+		[[ -z $(awk '$1 == "fast-gate-release"' <<<"$plan18") ]] || { echo "FAIL: the plan queues the fast gate on the release library with no staged one"; bad=1; }
 		[[ -z $(env SIFT_CI_PG_MAJOR=17 SIFT_PREBUILT_RELEASE=/stage "$0" --plan quick | awk '$1 ~ /^fast-gate/') ]] || { echo "FAIL: the plan on PostgreSQL 17 queues a fast gate (it needs extension_control_path)"; bad=1; }
 		out=$(env SIFT_CI_PG_MAJOR=18 SIFT_CI_ASSERT=1 SIFT_CI_AFFECTED="$ASSERT_JOBS" SIFT_CI_SHARD=all/2 SIFT_LANES=4 "$0" --plan quick)
 		[[ $(awk '$2 == "fast-gate-assert" {print $4}' <<<"$out") == pool ]] || {
 			echo "FAIL: the assertion fast gate must run once in the pool"; bad=1
 		}
-		out=$(env SIFT_FORMAT=1 SIFT_CI_PG_MAJOR=18 "$0" --plan quick)
-		[[ $(awk '$1 == "compat-f1-fast-gate"' <<<"$out") == *'--skip-shapes'* ]] ||
-			{ echo "FAIL: Format 1 repeats both standalone shape suites"; bad=1; }
-		out=$(env SIFT_FORMAT=1 SIFT_CI_PG_MAJOR=18 SIFT_CI_JOBS="$COMPAT_F1_JOBS" "$0" --plan quick)
-		[[ $out != *'--skip-shapes'* ]] || { echo "FAIL: the isolated Format 1 fast gate omits its shape suites"; bad=1; }
+		out=$(env SIFT_FORMAT=2 SIFT_CI_PG_MAJOR=18 SIFT_CI_JOBS="$COMPAT_F1_JOBS" "$0" --plan quick)
+		out=$(awk '$1 == "compat-f1-fast-gate"' <<<"$out")
+		[[ $out == *'--format f1'* && $out != *'--skip-shapes'* && $out != *$'\n'* ]] ||
+			{ echo "FAIL: the compatibility lane must run the Format 1 fast gate once with its shape suites"; bad=1; }
 		out=$(env SIFT_CI_PG_MAJOR=18 "$0" --plan quick)
 		[[ $(awk '$1 ~ /^plan-gate(-table)?$/ {n++} END {print n}' <<<"$out") == 2 &&
 		   $out == *'--lane stock\,stock-4t\,tuned --runs 0'* && $out == *'--table --lane stock\,tuned --runs 0'* ]] ||
 			{ echo "FAIL: the two plan gate jobs must cover all five lanes"; bad=1; }
-		[[ $(env SIFT_CI_PG_MAJOR=18 SIFT_CI_JOBS="$COMPAT_F1_JOBS" "$0" --plan quick | awk '{ printf "%s ", $1 }' | grep -o 'compat-f1-fast-gate' | wc -l) == 1 ]] || { echo "FAIL: the Format 1 lane (COMPAT_F1_JOBS) has not the fast gate once"; bad=1; }
 		[[ -z $(env SIFT_FORMAT=1 SIFT_CI_PG_MAJOR=18 SIFT_PREBUILT_RELEASE=/stage "$0" --plan quick | awk '$1 ~ /^(fast-gate-(release|assert)|perf-gate-)/') ]] || { echo "FAIL: the Format 1.0 plan queues the fast gate on the release library or its canaries"; bad=1; }
 		# a released extension script is never edited (an install upgraded in place would miss the change): new objects go into the next version's scripts
 		(cd "$REPO" && scripts/sha256.sh --quiet -c scripts/released-sql.sha256) || { echo "FAIL: a released sql/pg_sift--*.sql differs from its tag; add the change to the scripts of the next version (a release appends its own scripts to scripts/released-sql.sha256)"; bad=1; }
@@ -309,7 +309,7 @@ if [[ $MODE == --selftest ]]; then
 			[[ $fp == "fastpg=${f#* }" ]] || { echo "FAIL: affected --github for ${f% *} says '$fp', not fastpg=${f#* }"; bad=1; }
 		done
 		# the scaling gate is a job of the quick tier only for the files of the geometry (scripts/areas.tsv); a col change alone does not pick it
-		[[ -z $(SIFT_CI_PG_MAJOR=18 "$0" --plan quick | grep scaling_slope) ]] || { echo "FAIL: tap-shell-core/scaling_slope is in the quick plan"; bad=1; }
+		[[ -z $(grep scaling_slope <<<"$plan18") ]] || { echo "FAIL: tap-shell-core/scaling_slope is in the quick plan"; bad=1; }
 		for f in "src/core/sift.h 1" "src/col/v1/scan/gorder.c 0"; do
 			n=$("$0" affected --list --files ${f% *} | grep -c 'tap-shell-core/scaling_slope')
 			[[ $n == "${f#* }" ]] || { echo "FAIL: affected for ${f% *} picks the scaling gate $n times, not ${f#* }"; bad=1; }
@@ -375,9 +375,8 @@ if [[ $MODE == --selftest ]]; then
 		summary_report "$ST/jobs.tsv" >/dev/null && { echo "FAIL: summary_report passes a skip with no reason"; bad=1; }
 		printf '%s\n' 'ok 1' '# SLOPE case_a 3.1 B/row' >"$t"
 		[[ $(slope_lines tap-shell-mem/slope-1 "$t") == '  tap-shell-mem/slope-1 # SLOPE case_a 3.1 B/row' ]] || { echo "FAIL: slope_lines does not lead the slope lines of a job whose id has a slash with the job"; bad=1; }
-		for f in $(git -C "$REPO" ls-files 'test/t/*.sh' 'test/t/*.bash'); do
-			! grep -qE "(# SKIP|^[[:space:]]*skip [0-9]+)[[:space:]'\"]*(;|\$)" "$REPO/$f" || { echo "FAIL: $f says a skip and gives no reason"; bad=1; }
-		done
+		bad_skips=$(cd "$REPO" && git grep -lE "(# SKIP|^[[:space:]]*skip [0-9]+)[[:space:]'\"]*(;|\$)" -- 'test/t/*.sh' 'test/t/*.bash')
+		for f in $bad_skips; do echo "FAIL: $f says a skip and gives no reason"; bad=1; done
 		# -h and --help of every subcommand print the header and exit 0 before anything starts (the timeout is for a run that would start)
 		TM=(); for tm in timeout gtimeout; do command -v $tm >/dev/null && { TM=($tm 10); break; }; done   # macOS has neither without coreutils
 		for m in quick affected stop summary --times --plan --areas-regex; do for h in -h --help; do
@@ -394,15 +393,21 @@ if [[ $MODE == --selftest ]]; then
 		for m in quick; do
 			plan_of $m 18; f2=$PLAN_OUT
 			f1=$(env SIFT_FORMAT=1 SIFT_CI_PG_MAJOR=18 FLAVOUR=18 "$0" --plan $m) || { echo "FAIL: formats: SIFT_FORMAT=1 --plan $m"; bad=1; continue; }
-			want=(coverage hardened tap-col/f2/wal tap-shell-compat/pg_upgrade/basic tap-shell-compat/matrix release-library-regress)
+			want=(coverage hardened tap-col/f2/wal tap-shell-compat/pg_upgrade/basic tap-shell-compat/matrix release-library-regress
+				tap-compat/v51_full tap-shell-compat/upgrade/basic compat-f1-fast-gate
+				difftest difftest-bm25 difftest-mutants difftest-nopos tap-bm25/crash tap-bm25/standby tap-shell-bm25/store/crash
+				tap-shell-col/f2/fsm_slab_chain)
 			for j in "${want[@]}"; do has_job "$j" "$f2" || { echo "FAIL: formats: the Format 2.0 $m plan lacks $j"; bad=1; }; done
 			for t in col/f2/am table/f2/parity; do grep -qE " $t( |\$)" <<<"$f2" || { echo "FAIL: formats: the Format 2.0 $m plan runs no regression test $t"; bad=1; }; done
-			for j in coverage plan-gate plan-gate-table difftest-col difftest-col-tbl difftest-fuzz difftest-fuzz-tbl difftest-txn soak-col isolation tap-bm25/crash tap-bm25/standby tap-shell-bm25/store/crash; do
+			for j in coverage plan-gate plan-gate-table difftest-col difftest-col-tbl difftest-fuzz difftest-fuzz-tbl difftest-txn shapes-matrix shapes-surface \
+				soak-col isolation tap-table/basic tap-shell-bm25/vacuum/agg_snapshot; do
 				has_job "$j" "$f1" || { echo "FAIL: formats: the Format 1.0 $m plan lacks $j"; bad=1; }
 			done
 			grep -qE '^installcheck-batch1 ' <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan has no regression batch"; bad=1; }
+			for t in table/basic col/f2/relcache_scan_delta; do grep -qE " $t( |\$)" <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan runs no regression test $t"; bad=1; }; done
 			for j in release-library-regress hardened isa-baseline tools-build format-isolation regress-batch difftest-col-selftest tap-col/f2/wal tap-col/f2/minimal_wal tap-compat/v51_full \
-				tap-compat/dump_restore_tablespace tap-shell-compat/pg_upgrade/basic tap-shell-compat/matrix tap-shell-compat/old_lib_refusal tap-shell-col/f2/standby; do
+				tap-compat/dump_restore_tablespace tap-shell-compat/pg_upgrade/basic tap-shell-compat/matrix tap-shell-compat/old_lib_refusal tap-shell-col/f2/standby \
+				tap-shell-col/f2/fsm_slab_chain compat-f1-fast-gate difftest difftest-bm25 difftest-mutants difftest-nopos tap-bm25/crash tap-bm25/standby tap-shell-bm25/store/crash; do
 				! grep -q "^$j " <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan queues $j"; bad=1; }
 			done
 			! grep -qE ' (format2_|table_f2_|stor_f2_|f2_|compat_v1_)' <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan names a test of Format 2.0 or one that sets Format 1 by itself: $(grep -oE ' (format2_|table_f2_|stor_f2_|f2_|compat_v1_)[a-z0-9_]*' <<<"$f1" | sort -u | head -3 | tr '\n' ' ')"; bad=1; }

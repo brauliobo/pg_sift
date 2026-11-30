@@ -8,8 +8,7 @@
 # J_AFTER jobs run outside the pool on the last shard, or on the specified K/N shard when the run has N shards.
 declare -A J_SUITE J_CLUSTER J_CMD J_AFTER
 J_ID=() SUITES=()
-# skipped ID: the run never queues the job (SKIP_RE of config.sh). A Format 1.0 run queues no job that builds an older release either: those test the upgrade from released formats, which the Format 2.0 run covers
-skipped() { [[ -n $SKIP_RE && $1 =~ $SKIP_RE ]] || { [[ $FORMAT == 1 ]] && needs_git_history "$1"; }; }
+skipped() { [[ -n ${SIFT_CI_SKIP:-} && $1 =~ $SIFT_CI_SKIP ]] || { [[ $FORMAT == 1 ]] && format1_skips "$1"; }; }
 # kept ID: whether the filters of the run keep the job (SIFT_CI_JOBS, SIFT_CI_AFFECTED, skipped); a family of batches asks it for the name of the family
 kept() {
 	[[ -z ${SIFT_CI_JOBS:-} || $1 =~ $SIFT_CI_JOBS ]] || return 1
