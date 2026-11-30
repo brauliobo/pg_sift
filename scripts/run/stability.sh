@@ -20,7 +20,7 @@ while (( $# )); do case $1 in
 	--round) ROUND=${2:?}; shift ;; --lanes) LANES=${2:?}; shift ;; --only) ONLY=${2:?}; shift ;; --list) LIST=1 ;; --no-install) INSTALL= ;;
 	*) sed -n '2,13p' "$0"; exit 2 ;; esac; shift
 done
-(( LANES >= 1 && LANES <= 8 )) || { echo "stability: --lanes 1-8 (the ports of a lane are SIFT_PORT + 10 per lane in 56100-56299)" >&2; exit 2; }
+(( LANES >= 1 && LANES <= 8 )) || { echo "stability: --lanes 1-8 (the ports of a lane are SIFT_PORT + 10 per lane in 56100-56999)" >&2; exit 2; }
 
 declare -A POOL SLOTS LANE_OF
 while IFS=$'\t' read -r tag key pool; do [[ $tag == @pool ]] && POOL[$key]=$pool; done < "$PLAN"

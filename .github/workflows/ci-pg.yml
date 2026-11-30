@@ -1,7 +1,7 @@
 name: ci-pg
 
 # One (PostgreSQL major, architecture) entry of ci.yml, called once for each of them (`pg` there): its build stage and the test shards that install what it staged. The shards of an entry wait
-# for that entry's builds. The testing, release and 8-page flavors and the previous major's compiler cache have separate legs when the plan needs them.
+# for that entry's builds. Testing, release, standalone fuzzers, the 8-page library and the previous major's cache have separate legs when the plan needs them.
 on:
   workflow_call:
     inputs:
@@ -90,7 +90,7 @@ jobs:
           prefix="ccache-pg$BUILD_PG-$RUNNER_OS-$RUNNER_ARCH-gcc$(gcc -dumpfullversion)-$CACHE_FLAVOR-"
           version=$(pg_config --version | cut -d' ' -f2)
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "key=$prefix$version-${{ hashFiles('src/**', 'Makefile', 'scripts/build/harden.mk', 'scripts/ci/build.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix$version-${{ hashFiles('src/**', 'Makefile', 'scripts/build/harden.mk', 'scripts/ci/build.sh') }}${{ matrix.name == 'fuzz' && hashFiles('scripts/run/fuzz.sh', 'test/common/**', 'test/bench_on/**', 'test/fuzz/Makefile', 'test/fuzz/c/**', 'tools/**') || '' }}" >> "$GITHUB_OUTPUT"
 
       - name: Cache the compiler
         id: ccache-cache
@@ -104,12 +104,25 @@ jobs:
 
       # the flavors of the leg one after the other, each on every core, in one copy of the tree at a path that is the same in every run (the objects are keyed by content: scripts/ci/build.sh)
       - name: Build the flavors (${{ matrix.flavors }})
-        if: ${{ steps.postgres.outputs.available == 'true' }}
+        if: ${{ matrix.name != 'fuzz' && steps.postgres.outputs.available == 'true' }}
         env:
+          FLAVORS: ${{ matrix.flavors }}
           SIFT_SRC_DIR: ${{ runner.temp }}/sift-src
           SIFT_SKIP_BUILD_CHECKS: ${{ matrix.name == 'prev-pg' && '1' || '' }}
           SIFT_ROOT_NAME: ${{ matrix.name == 'prev-pg' && 'prev-pg' || '' }}
-        run: scripts/ci/build.sh "$RUNNER_TEMP/bin" ${{ matrix.flavors }}
+        run: |
+          read -ra flavors <<<"$FLAVORS"
+          scripts/ci/build.sh "$RUNNER_TEMP/bin" "${flavors[@]}"
+
+      - name: Stage the fuzz harnesses
+        if: matrix.name == 'fuzz'
+        env:
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_NOHASHDIR: 1
+        run: |
+          out="$RUNNER_TEMP/bin"
+          scripts/run/fuzz.sh --build-only "$out/root-fuzz"
+          tar -C "$out" -cf - root-fuzz | zstd -T4 -3 -q -o "$out/sift-bin.tar.zst"
 
       - name: Compiler cache statistics
         if: ${{ !cancelled() && steps.postgres.outputs.available == 'true' }}
@@ -361,6 +374,7 @@ jobs:
         env:
           SIFT_CI_NO_HARNESS: 1
           SIFT_CI_STATS: 1
+          FZ_PREBUILT: ${{ contains(fromJSON(inputs.builds).*.name, 'fuzz') && format('{0}/bin/root-fuzz', runner.temp) || '' }}
           # a job that hangs is stopped with the end of its log after 15 minutes (scripts/ci/config.sh): the limit of the workflow ends the whole shard, and its logs are lost; the exhaustive fault matrix (`only`) takes longer
           CI_JOB_TIMEOUT: ${{ matrix.long && '3600' || '' }}
 

@@ -24,11 +24,17 @@ fast_gate_jobs() {
 	(( PG_MAJOR >= 18 )) || return 0
 	[[ -z ${SIFT_PREBUILT_RELEASE:-} ]] || job fast-gate-release fast-gate 0 "$S/fast-gate.sh" --format release --root "$SIFT_PREBUILT_RELEASE"
 	job compat-f1-fast-gate fast-gate 0 "$S/fast-gate.sh" --format f1
-	if [[ -n ${SIFT_CI_ASSERT:-} || ${SIFT_CI_JOBS:-} == *assert* ]]; then
-		job fast-gate-assert fast-gate 0 "$S/fast-gate.sh" --format f2 --assert
-		W_PLAN[fast-gate-assert]=452  # run 46488554401, on the assertions server
+	if [[ -n ${SIFT_CI_ASSERT:-} || ${SIFT_CI_JOBS:-} == *assert* ]] && ! skipped fast-gate-assert; then
+		local id lanes
+		for id in fast-gate-assert-a fast-gate-assert-b; do
+			if ! kept "$id"; then kept fast-gate-assert && ! skipped "$id" || continue; fi
+			if [[ $id == *-a ]]; then lanes=1,2,3,9; W_PLAN[$id]=385
+			else lanes=4,6,7,8; W_PLAN[$id]=410; fi
+			queue "$id" fast-gate 0 "$S/fast-gate.sh" --format f2 --assert --lanes "$lanes"
+			EST_MB[$id]=800
+		done
 	fi
-	EST_MB[fast-gate-assert]=600 EST_MB[fast-gate-release]=600
+	EST_MB[fast-gate-release]=1000
 }
 # the black-box canaries of scripts/perf/gate.py on the staged release library, a job for each area of scripts/ci/areas.tsv (a change runs the jobs of the areas it is mapped to, the
 # core and the build run the smoke set). They need PostgreSQL 18 (extension_control_path) and the staged release library: a local run has none and queues none, `scripts/perf/selector.py --run gate` runs them there
@@ -82,8 +88,8 @@ release_library_jobs() {
 release_library_jobs
 tap_perl bm25/wal_consistency   # the biggest in scratch: it starts while the budget is free
 installcheck bm25/facets bm25/index/build_postings
-# one pass (--budget 1) of every target: its seeds and the inputs of the fixed findings are the same, the random and exhaustive loops shorter
-once_on_18 && job fuzz fuzz 1 env FZ_SECS=2 FZ_GQUANT_N=10 FZ_KERNELS_MILLIONS=0.05 FZ_GRID_STRIDE=7 FZ_CODEC_ITERS=100 FZ_ANALYZE_ITERS=5000 "$S/run/fuzz.sh" --budget 1 ${SIFT_FUZZ_TARGETS:-}
+# SIFT_QUICK=1 (config.sh) runs a single pass of every fuzzer.
+once_on_18 && job fuzz fuzz 1 "$S/run/fuzz.sh" ${SIFT_FUZZ_TARGETS:-}
 once_on_18 && flavor_job hardened hardened "$S/run/hardened.sh" --quick
 once_on_18 && job difftest-nopos difftest-nopos 1 env "INDEX_OPTS=WITH (positions = off)" "$S/run/difftest.sh" --jobs "$DIFF_JOBS" \
 	--docs 1000 --queries 12 --rounds 2 --minimize 1 --min-trials 10

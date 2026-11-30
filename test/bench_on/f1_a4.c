@@ -6,21 +6,13 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <time.h>
+
+#include "host.h"
 
 #undef printf
 #undef fprintf
 
 #include "table/f1/keyidx.h"
-
-static double
-clock_ns(void)
-{
-	struct timespec t;
-
-	clock_gettime(CLOCK_MONOTONIC, &t);
-	return t.tv_sec * 1e9 + t.tv_nsec;
-}
 
 static int
 scan_find(const uint64 *gen, int n, uint64 k)
@@ -41,7 +33,7 @@ run(int n, bool check)
 
 	for (int i = 0; i < n; i++)
 		gen[i] = (uint64) i * 2654435761u + (i % 3 == 0 ? 0 : UINT64CONST(1) << 40);
-	t0 = clock_ns();
+	t0 = bench_cpu_ns();
 	for (int i = 0; i < n; i++)
 		keyidx_put(NULL, &idx, gen[i], i);
 	for (int i = 0; i < n; i++)
@@ -50,7 +42,7 @@ run(int n, bool check)
 			fprintf(stderr, "FAIL: lookup of entry %d\n", i);
 			exit(1);
 		}
-	t1 = clock_ns();
+	t1 = bench_cpu_ns();
 	if (check)
 		for (int i = 0; i < n; i++)
 			if (keyidx_find(&idx, gen[i]) != scan_find(gen, n, gen[i]) || keyidx_find(&idx, gen[i] ^ 7) != scan_find(gen, n, gen[i] ^ 7))

@@ -3,7 +3,7 @@
 
 # the library users get has no sift.test_create_format1, and the builds and static checks do not change with the format
 release-library-regress hardened isa-baseline tools-build format-isolation regress-batch difftest-col-selftest
-fast-gate-release fast-gate-assert
+fast-gate-release fast-gate-assert*
 
 # the canaries of the release library, which only creates Format 2.0
 perf-gate-*

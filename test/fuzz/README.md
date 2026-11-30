@@ -45,13 +45,18 @@ checks then catch in assert-enabled builds. The standalone harnesses below use
 | `shred` | safety | `test/fuzz/c/shred.c`: a path spec and a JSON text through the shredder's event interface, the produced document checked (ranges, states, parents at every level), spec deparse a fixed point |
 | `sql` | tests | `test/fuzz/schema.sql` in the server: hostile SiftQL to `sift.parse_query` (failures other than 42601/54000/2201B; disagreements with the SQL reference parser are reported, not fatal) and hostile text to `sift.tokenize` (invariants) |
 
-`--scale` multiplies the iteration counts of every target (default 10, about
-3.5 minutes; `codec` runs 300 iterations and `kernels` 0.2 million per unit).
-`--budget SEC` runs scale-1 passes (about 25 s each) until SEC seconds have
-passed, the seeded targets with a new seed each pass; `scripts/ci.sh quick`
-uses a 20 s budget. Run `scripts/run/fuzz.sh` with no arguments, at nice 19, for
-long sessions. Every input of the `sql` target is logged as `sift_fuzz input`
-before use, so after a backend crash the script prints the input that killed it.
+`scripts/ci.sh quick` runs one scale-1 pass. Full mode defaults to scale 10.
+Codec iterations grow from 100 to 3,000, analyzer iterations from 5,000 to
+200,000, and random kernel calls from 50,000 to two million. Quick samples
+every seventh BM25 kernel grid entry. Full runs the entire grid. The guided
+targets use two seconds in quick mode and 60 seconds in full mode, after
+loading the generated corpus and fixed findings. Both modes run the same
+targets and exercise every supported SIMD level.
+
+`--scale N` controls size and `--budget SEC` repeats the seeded scale-1
+pass with a new seed until the run budget expires. `FZ_JOBS` caps concurrent
+targets. SQL and query replay have separate databases, and both run after
+the ASan canary. Each SQL input is logged as `sift_fuzz input` before use.
 
 ## Coverage-guided targets (test/fuzz)
 

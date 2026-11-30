@@ -23,11 +23,12 @@ class PgSift < Formula
   def install
     postgresqls.each do |postgresql|
       args = ["USE_PGXS=1", "PG_CONFIG=#{postgresql.opt_bin}/pg_config"]
+      args << "SIFT_BUILD_DIR=#{buildpath/".sift-build"/postgresql.name}" if build.head?
       system "make", *args
       system "make", "install", *args, "pkglibdir=#{lib/postgresql.name}",
                                       "datadir=#{share/postgresql.name}",
                                       "pkgincludedir=#{include/postgresql.name}"
-      system "make", "clean", *args
+      system "make", "clean", *args unless build.head?
     end
     pkgshare.install "packaging/smoke.sql"
   end

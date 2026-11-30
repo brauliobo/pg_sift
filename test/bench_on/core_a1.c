@@ -6,21 +6,13 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <time.h>
+
+#include "host.h"
 
 #undef printf
 #undef fprintf
 
 #include "core/u64set.h"
-
-static double
-clock_ns(void)
-{
-	struct timespec t;
-
-	clock_gettime(CLOCK_MONOTONIC, &t);
-	return t.tv_sec * 1e9 + t.tv_nsec;
-}
 
 static uint64
 mix(uint64 x)
@@ -52,12 +44,12 @@ run(uint32 n, bool check)
 	for (uint32 i = 0; i < n; i++)
 		keys[i] = (i % 17 == 0) ? i / 17 : mix(i);
 	sift_u64set_init(&set, n);
-	t0 = clock_ns();
+	t0 = bench_cpu_ns();
 	for (uint32 i = 0; i < n; i++)
 		(void) sift_u64set_add(&set, keys[i]);
 	for (uint32 i = 0; i < n; i++)
 		hits += sift_u64set_has(&set, i % 2 ? keys[i] : keys[i] + 1);
-	t1 = clock_ns();
+	t1 = bench_cpu_ns();
 	if (check)
 		for (uint32 i = 0; i < n; i++)
 		{

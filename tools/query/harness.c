@@ -109,6 +109,7 @@ lappend(List *list, void *datum)
 int
 pg_regcomp(regex_t *re, const pg_wchar *string, size_t len, int flags, Oid collation)
 {
+	*re = (regex_t) {0};
 	return REG_OKAY;
 }
 
@@ -379,6 +380,7 @@ main(int argc, char **argv)
 		}
 		fclose(in);
 	}
+	free(line);
 	printf("checked %ld (ok %ld, rejected %ld, bad %ld), relaxed-match rechecks %ld\n",
 		   n_ok + n_rej + n_bad, n_ok, n_rej, n_bad, n_relaxed);
 	return n_bad != 0;

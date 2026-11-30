@@ -6,6 +6,9 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
+
+#include "host.h"
 
 #undef fprintf
 #undef qsort
@@ -67,4 +70,13 @@ void
 errfinish(const char *filename, int lineno, const char *funcname)
 {
 	exit(1);
+}
+
+double
+bench_cpu_ns(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t);
+	return t.tv_sec * 1e9 + t.tv_nsec;
 }
