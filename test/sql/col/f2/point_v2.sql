@@ -4,6 +4,9 @@
 CREATE EXTENSION pg_sift_test CASCADE;
 CREATE EXTENSION pg_sift_helpers;
 SET sift.test_create_format1 = off;
+-- Build each index in one run so every part reaches the point directory's minimum row count.
+SET max_parallel_maintenance_workers = 0;
+SET maintenance_work_mem = '64MB';
 -- the helper compares through string_agg, which the aggregate engine takes over and reads without the directory: the scan of the index is what is asked
 SET sift.enable_agg = off;
 SET client_min_messages = warning;
