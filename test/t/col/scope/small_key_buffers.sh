@@ -3,16 +3,20 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+# Keep all probe members (including the deleted row of member 201) and force multiple stored parts.
+ENTITIES=$(knob SIFT_SCOPE_BUFFER_ENTITIES 150000 37500)
+EVENTS=$(knob SIFT_SCOPE_BUFFER_EVENTS 250000 125000)
+MEM_MB=$(knob SIFT_SCOPE_BUFFER_MEM_MB 8 4)
 done_testing
 node_init pg 0 "autovacuum = off
 sift.test_create_format1 = off
 sift.async_maintenance = off"
 node_start pg || bail "start failed"
-sql pg <<'SQL' || bail "setup failed"
+sql pg <<SQL || bail "setup failed"
 CREATE EXTENSION pg_sift_test CASCADE;
 CREATE TABLE group_entities (entity_id int NOT NULL, group_id int NOT NULL, deleted_at date);
 INSERT INTO group_entities
-SELECT entity_id, 1 + (entity_id - 1) / 50 FROM generate_series(1, 150000) entity_id;
+SELECT entity_id, 1 + (entity_id - 1) / 50 FROM generate_series(1, $ENTITIES) entity_id;
 INSERT INTO group_entities VALUES (125, 1, CURRENT_DATE);
 INSERT INTO group_entities SELECT entity_id, 0 FROM generate_series(501, 5450) entity_id;
 INSERT INTO group_entities SELECT entity_id, 0 FROM generate_series(351, 400) entity_id;
@@ -23,30 +27,30 @@ CREATE TABLE events (id int PRIMARY KEY, entity_id int NOT NULL, event_date date
 INSERT INTO events
 SELECT id, 1 + (id - 1) / 500, DATE '2025-01-01' + id % 365, id % 1000,
        CASE WHEN id % 317 = 0 THEN CURRENT_DATE END, jsonb_build_object('value', id % 17)
-FROM generate_series(1, 250000) id;
-SET maintenance_work_mem = '8MB';
+FROM generate_series(1, $EVENTS) id;
+SET maintenance_work_mem = '${MEM_MB}MB';
 CREATE INDEX events_scope ON events USING sift_col (id, entity_id, event_date, metric, deleted_at, attributes)
 WITH (key_order = 'entity_id, event_date', paths = 'attributes.value int',
       scope = 'group_id: entity_id -> group_entities(entity_id, group_id) using group_entities_active');
 VACUUM (FREEZE, ANALYZE) group_entities, events;
-DO $$ BEGIN
+DO \$\$ BEGIN
 	IF (SELECT parts FROM sift._test_f2_plan_snapshot('events_scope')) < 2 THEN
 		RAISE EXCEPTION 'expected multiple stored parts';
 	END IF;
-END $$;
+END \$\$;
 
-INSERT INTO events SELECT 250000 + id, id, DATE '2025-01-10', id, NULL, '{}' FROM generate_series(1, 100) id;
+INSERT INTO events SELECT $EVENTS + id, id, DATE '2025-01-10', id, NULL, '{}' FROM generate_series(1, 100) id;
 SELECT sift.col_promote('events_scope');
-INSERT INTO events VALUES (250101, 2, DATE '2025-01-10', 1, NULL, '{}'), (250102, 3, DATE '2025-01-10', 2, CURRENT_DATE, '{}');
+INSERT INTO events VALUES ($((EVENTS + 101)), 2, DATE '2025-01-10', 1, NULL, '{}'), ($((EVENTS + 102)), 3, DATE '2025-01-10', 2, CURRENT_DATE, '{}');
 DELETE FROM events WHERE id IN (1, 501, 100001);
-DO $$ BEGIN
+DO \$\$ BEGIN
 	IF NOT (SELECT bool_or(l0_parts > 0) AND bool_or(has_slab) FROM sift._test_f2_partitions('events_scope')) THEN
 		RAISE EXCEPTION 'expected an L0 part and slab';
 	END IF;
-END $$;
+END \$\$;
 
 CREATE FUNCTION measure(query text, OUT node text, OUT source text, OUT coverage text, OUT buffers int, OUT milliseconds numeric)
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql AS \$\$
 DECLARE
 	p jsonb;
 BEGIN
@@ -56,7 +60,7 @@ BEGIN
 	coverage := p->0->'Plan'->>'Summary Coverage';
 	buffers := (p->0->'Plan'->>'Shared Hit Blocks')::int + (p->0->'Plan'->>'Shared Read Blocks')::int;
 	milliseconds := (p->0->>'Execution Time')::numeric;
-END $$;
+END \$\$;
 SQL
 
 on="SET sift.enable_agg = on; SET sift.enable_col_scan = on; SET sift.agg_force = on; SET max_parallel_workers_per_gather = 0; SET jit = off; SET seq_page_cost = 1000; SET random_page_cost = 1000"

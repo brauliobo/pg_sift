@@ -16,12 +16,12 @@ autovacuum = off
 max_logical_replication_workers = 4
 max_worker_processes = 16
 shared_preload_libraries = 'pg_sift'"
-TABLES="CREATE TABLE h (id int PRIMARY KEY, g int NOT NULL, v int NOT NULL)
-CREATE INDEX h_c ON h USING sift_col (id, g, v)
-CREATE TABLE t (id int, v int) USING sift_table
-CREATE TABLE plain (id int)"
-define() { local n=$1 q; while IFS= read -r q; do sql "$n" "$q" >/dev/null || bail "ddl failed on $n: $q"; done <<<"CREATE EXTENSION pg_sift
-$TABLES"; }
+
+TABLES=("CREATE TABLE h (id int PRIMARY KEY, g int NOT NULL, v int NOT NULL)"
+	"CREATE INDEX h_c ON h USING sift_col (id, g, v)"
+	"CREATE TABLE t (id int, v int) USING sift_table"
+	"CREATE TABLE plain (id int)")
+define() { sql "$1" "CREATE EXTENSION pg_sift" "${TABLES[@]}" >/dev/null || bail "ddl failed on $1"; }
 drops() { sql "$1" "DROP INDEX h_c" "DROP TABLE t" "DROP TABLE plain" >/dev/null 2>&1; }
 identity() { sql "$1" "SELECT relreplident FROM pg_class WHERE oid = 'sift.table_option_values'::regclass"; }
 

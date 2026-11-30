@@ -4,14 +4,17 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+# Preserve multiple granules and all three writers.
+ROWS=$(knob SIFT_TOPN_SLAB_ROWS 50000 12500)
+GRANULE_ROWS=$(knob SIFT_TOPN_SLAB_GRANULE_ROWS 8192 2048)
 plan 2
 node_init p 3 "autovacuum = off
 shared_preload_libraries = 'pg_sift'
 sift.test_create_format1 = off
 max_parallel_workers_per_gather = 0"
 node_start p || bail "start failed"
-sql p "CREATE EXTENSION pg_sift" "CREATE TABLE tn (id int8, d1 int, v int8)" \
-	"INSERT INTO tn SELECT g, g % 50, (g * 7919) % 100003 FROM generate_series(1, 50000) g" "CREATE INDEX tn_ix ON tn USING sift_col (id, d1, v)" "VACUUM tn" >/dev/null || bail "setup"
+sql p "CREATE EXTENSION pg_sift" "SET sift.test_limits = 'f2_granule_rows=$GRANULE_ROWS'" "CREATE TABLE tn (id int8, d1 int, v int8)" \
+	"INSERT INTO tn SELECT g, g % 50, (g * 7919) % 100003 FROM generate_series(1, $ROWS) g" "CREATE INDEX tn_ix ON tn USING sift_col (id, d1, v)" "VACUUM tn" >/dev/null || bail "setup"
 D=$(dir p)
 TOPN="SELECT id, v FROM tn ORDER BY v DESC, id LIMIT 10"
 echo "INSERT INTO tn VALUES (50000 + (random() * 1e6)::int, 1, (random() * 200000)::int);" >"$D/w.sql"

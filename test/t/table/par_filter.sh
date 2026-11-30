@@ -7,8 +7,12 @@
 # uncommitted deletes, inserts and updates, those rolled back, and those committed after the snapshot of the statement.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+# Keep more than 16 eligible granules after pruning and keep the held DML in two distinct granules.
+GRANULE_ROWS=$(knob SIFT_PAR_FILTER_GRANULE_ROWS 8192 1024)
+ROWS=$(knob SIFT_PAR_FILTER_ROWS 300000 24576)
 plan 14
-node_init pf 63 "autovacuum = off"
+node_init pf 63 "autovacuum = off
+sift.test_limits = 'f2_granule_rows=$GRANULE_ROWS'"
 node_start pf || bail "start failed"
 D=$(dir pf)
 SET=("SET max_parallel_workers_per_gather = 3" "SET work_mem = '256MB'" "SET sift.gpu = off")
@@ -16,7 +20,7 @@ sql pf "CREATE EXTENSION pg_sift" >/dev/null || bail "extension failed"
 sql pf "SET sift.test_create_format1 = off" \
 	"CREATE TABLE pf (id int, g int, h smallint, v bigint, n int, d date) USING sift_table" \
 	"CREATE TABLE ph (id int, g int, h smallint, v bigint, n int, d date)" \
-	"INSERT INTO pf SELECT i, i % 7, i % 3, i * 3, CASE WHEN i % 10 = 0 THEN NULL ELSE i % 11 END, date '2024-01-01' + (i % 30) FROM generate_series(1, 300000) i" \
+	"INSERT INTO pf SELECT i, i % 7, i % 3, i * 3, CASE WHEN i % 10 = 0 THEN NULL ELSE i % 11 END, date '2024-01-01' + (i % 30) FROM generate_series(1, $ROWS) i" \
 	"INSERT INTO ph SELECT * FROM pf" "VACUUM (FREEZE, ANALYZE) pf" "ANALYZE ph" >/dev/null || bail "load failed"
 
 QD="SELECT g, count(DISTINCT v) FROM pf WHERE v >= 3000 AND h = 0 AND n IS NOT NULL AND d >= '2024-01-05' GROUP BY g ORDER BY g"
@@ -51,7 +55,7 @@ check "and answers as the heap does" test "$(rows <<<"$out")" == "$(heap "$QD")"
 out=$(thr "$QN")
 check "a null test and an IN list run on the threads, on the granules their zones keep" test "$(took <<<"$out")" -ge 16 -a "$(took <<<"$out")" -le "$ALL" -a "$(rows <<<"$out")" == "$(ref "$QN")"
 
-held "DELETE FROM pf WHERE id <= 100" "INSERT INTO pf SELECT i, 1, 0, i * 3, 1, date '2024-02-01' FROM generate_series(300001, 301000) i" "UPDATE pf SET v = v + 7 WHERE id BETWEEN 100000 AND 100100"
+held "DELETE FROM pf WHERE id <= 100" "INSERT INTO pf SELECT i, 1, 0, i * 3, 1, date '2024-02-01' FROM generate_series(300001, 301000) i" "UPDATE pf SET v = v + 7 WHERE id BETWEEN $((ROWS / 3)) AND $((ROWS / 3 + 100))"
 out=$(thr "$QD")
 check "uncommitted deletes, inserts and updates: no granule they can touch goes to the threads" test "$(took <<<"$out")" -lt "$FILTERED"
 check "and the rows are those of the heap: the other transaction's changes are not seen" test "$(rows <<<"$out")" == "$(ref "$QD")"

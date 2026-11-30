@@ -4,7 +4,11 @@
 # image the primary logged.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-BASE=("SET sift.test_col_segment_kb = 1024" "SET sift.test_col_partition_kb = 512" "SET max_parallel_maintenance_workers = 0" "SET sift.async_maintenance = off")
+# Scale the cut with the input (4:1) so even the short fixture must adopt more than four partitions.
+ROWS=$(knob SIFT_ADOPT_ROWS 400000 100000)
+PART_KB=$(knob SIFT_ADOPT_PART_KB 512 128)
+SEG_KB=$((2 * PART_KB))
+BASE=("SET sift.test_col_segment_kb = $SEG_KB" "SET sift.test_col_partition_kb = $PART_KB" "SET max_parallel_maintenance_workers = 0" "SET sift.async_maintenance = off")
 plan 5
 # Format 1: the partitions a Format 1 index adopts (sift._test_col_adopt) and their bounds on a replica
 node_init primary 2 "sift.test_create_format1 = on
@@ -15,7 +19,7 @@ wal_consistency_checking = 'generic'
 autovacuum = off"
 node_start primary || bail "primary start failed"
 sql primary "CREATE EXTENSION pg_sift_test CASCADE" "CREATE TABLE c (id int PRIMARY KEY, dim int NOT NULL, day date NOT NULL, v int, w int) WITH (autovacuum_enabled = false)" \
-	"INSERT INTO c SELECT g, 1 + (g::bigint * 7919 % 12)::int, date '2018-01-01' + (((g::bigint * 2654435761) % 4294967296 / 65536) % 2900)::int, g % 100, (g::bigint * 40503 % 1000003)::int FROM generate_series(1, 400000) g" \
+	"INSERT INTO c SELECT g, 1 + (g::bigint * 7919 % 12)::int, date '2018-01-01' + (((g::bigint * 2654435761) % 4294967296 / 65536) % 2900)::int, g % 100, (g::bigint * 40503 % 1000003)::int FROM generate_series(1, $ROWS) g" \
 	"VACUUM (FREEZE, ANALYZE) c" "${BASE[@]}" "SET sift.test_col_record_partitions = off" "CREATE INDEX c_idx ON c USING sift_col (id, dim, day, v, w) WITH (key_cut = 'dim, day')" >/dev/null || bail "setup failed"
 node_clone primary standby 3 "wal_consistency_checking = 'generic'
 hot_standby_feedback = on"

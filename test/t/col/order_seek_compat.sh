@@ -8,6 +8,8 @@ if ((PG_MAJOR != 18)); then echo '1..0 # SKIP the released libraries build on Po
 ref=$(git -C "$REPO" tag -l 'v4.2.*' --sort=-v:refname | head -n 1)
 [[ -n $ref ]] || { echo '1..0 # SKIP no release tag v4.2.*'; exit 0; }
 newroot=$ROOT
+# Both immutable runs retain multiple order array chunks and the original range probes.
+ROWS=$(knob SIFT_ORDER_SEEK_COMPAT_ROWS 60000 30000)
 plan 8
 
 build_old "$ref"; oldroot=$OLDROOT
@@ -17,10 +19,10 @@ max_parallel_maintenance_workers = 0'
 use_root sk "$newroot"
 node_start sk || bail "cannot start this tree"
 sql sk "CREATE EXTENSION pg_sift_test CASCADE" "SET sift.test_create_format1 = on" "CREATE TABLE au (id int, g int, ts timestamp, pad text)" \
-	"INSERT INTO au SELECT i, i % 50, timestamp '2026-01-01' + (i::bigint * 7919 % 100003) * interval '1 minute', md5(i::text) FROM generate_series(1, 60000) i" \
+	"INSERT INTO au SELECT i, i % 50, timestamp '2026-01-01' + (i::bigint * 7919 % 100003) * interval '1 minute', md5(i::text) FROM generate_series(1, $ROWS) i" \
 	"CREATE INDEX au_ix ON au USING sift_col (id, g, ts, pad) WITH (key_cut = 'off', order_array_columns = 'auto: ts')" \
 	"SET sift.test_limits = 'gord_seek_pct=0'" \
-	"INSERT INTO au SELECT i, i % 50, timestamp '2026-03-01' + (i::bigint * 6007 % 100003) * interval '1 minute', md5(i::text) FROM generate_series(60001, 90000) i" \
+	"INSERT INTO au SELECT i, i % 50, timestamp '2026-03-01' + (i::bigint * 6007 % 100003) * interval '1 minute', md5(i::text) FROM generate_series($((ROWS + 1)), $((ROWS * 3 / 2))) i" \
 	"SELECT sift.col_promote('au_ix')" >"$TAPDIR/setup.out" 2>&1 || { cat "$TAPDIR/setup.out" >&2; bail "the index cannot be made"; }
 FORMATS="SELECT string_agg(DISTINCT format::text, ',' ORDER BY format::text) FROM sift.col_segments('au_ix') WHERE kind = 'immutable'"
 check "the index has seekable (44) and plain (38) order chunks" test "$(sql sk "$FORMATS")" == 38,44

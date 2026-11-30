@@ -7,12 +7,14 @@
 
 plan 9
 # Format 1: the runs of a key_cut build of Format 1 segments, which its participants merge
+# Keep all 600 keys and the six-run serial and three-run parallel builds.
+ROWS=$(knob SIFT_KEY_CUT_MERGE_ROWS 100000 40000)
 node_init km 33 "sift.test_create_format1 = on
 autovacuum = off"
 node_start km || bail "start failed"
 sql km "CREATE EXTENSION pg_sift CASCADE" >/dev/null || bail "pg_sift"
 sql km "CREATE TABLE km (id int, cust int, d date, amount int, pad text) WITH (autovacuum_enabled = false, parallel_workers = 2)" \
-	"INSERT INTO km SELECT g, (g * 7919) % 600, date '2026-01-01' + (g * 31) % 300, g % 100, repeat('x', 100) FROM generate_series(1, 100000) g" \
+	"INSERT INTO km SELECT g, (g * 7919) % 600, date '2026-01-01' + (g * 31) % 300, g % 100, repeat('x', 100) FROM generate_series(1, $ROWS) g" \
 	"VACUUM (FREEZE, ANALYZE) km" >/dev/null || bail "setup failed"
 # no order array: a serial id gets one by default (column format 38) and the format below names the key-cut units alone
 DDL="ON km USING sift_col (id, cust, d, amount) WITH (key_cut = 'cust, d', point_tid_columns = 'off', order_array_columns = 'off')"

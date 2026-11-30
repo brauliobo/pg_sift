@@ -5,18 +5,21 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+# Keep the registry above 1,024 entries in both modes and scale the rows of each relation.
+ROWS=$(knob SIFT_LEAF_STATS_ROWS 30000 10000)
+PART_ROWS=$(knob SIFT_LEAF_STATS_PART_ROWS 100 32)
 plan 10
 node_init primary 2 "sift.test_create_format1 = on"
 node_start primary || bail "primary start failed"
-sql primary <<'SQL' >/dev/null || bail "setup failed"
+sql primary <<SQL >/dev/null || bail "setup failed"
 CREATE EXTENSION pg_sift;
 CREATE TABLE events (id int PRIMARY KEY, set_id int NOT NULL, kind_id int NOT NULL, ts date NOT NULL, amount float8);
-INSERT INTO events SELECT g, 1 + g % 30, 1 + g % 20, date '2025-01-01' + (g * 7919 % 360), g % 100 FROM generate_series(1, 30000) g;
+INSERT INTO events SELECT g, 1 + g % 30, 1 + g % 20, date '2025-01-01' + (g * 7919 % 360), g % 100 FROM generate_series(1, $ROWS) g;
 CREATE INDEX events_col ON events USING sift_col (id, set_id, kind_id, ts, amount);
 VACUUM (FREEZE, ANALYZE) events;
-CREATE FUNCTION plan_md5(q text) RETURNS text LANGUAGE plpgsql AS $$
+CREATE FUNCTION plan_md5(q text) RETURNS text LANGUAGE plpgsql AS \$\$
 DECLARE l text; t text := '';
-BEGIN FOR l IN EXECUTE 'EXPLAIN ' || q LOOP t := t || l || E'\n'; END LOOP; RETURN md5(t); END $$;
+BEGIN FOR l IN EXECUTE 'EXPLAIN ' || q LOOP t := t || l || E'\n'; END LOOP; RETURN md5(t); END \$\$;
 SQL
 
 # a new backend: the plan of a statement as an md5, then the leaf statistics it built and took
@@ -43,17 +46,17 @@ C=$(backend primary "SET sift.shared_cache_kb = 0")
 check "the setting at 0 folds them, to the same plan" test "$(stat "$C")|$(plan_of "$C")" == "$BUILT|$(plan_of "$A")"
 
 # a rewrite of the index moves the stamp of its segments: the statistics of the old ones are not read
-sql primary "INSERT INTO events SELECT g, 1 + g % 30, 1 + g % 20, date '2025-01-01' + (g * 7919 % 360), g % 100 FROM generate_series(30001, 60000) g" "SELECT sift.col_merge('events_col', true)" "ANALYZE events" >/dev/null || bail "merge failed"
+sql primary "INSERT INTO events SELECT g, 1 + g % 30, 1 + g % 20, date '2025-01-01' + (g * 7919 % 360), g % 100 FROM generate_series($((ROWS + 1)), $((2 * ROWS))) g" "SELECT sift.col_merge('events_col', true)" "ANALYZE events" >/dev/null || bail "merge failed"
 D=$(backend primary)
 E=$(backend primary)
 check "after the index changed the first backend folds them again" test "$(stat "$D")" == "$BUILT"
 check "and the next takes those, to the same plan" test "$(stat "$E")|$(plan_of "$E")" == "$SHARED|$(plan_of "$D")"
 
 # the partitions of a table are indexes of their own: more of them than one backend plans over in a statement keep their statistics here too
-sql primary <<'SQL' >/dev/null || bail "setup of the partitions failed"
+sql primary <<SQL >/dev/null || bail "setup of the partitions failed"
 CREATE TABLE spread (id int, set_id int NOT NULL, amount float8) PARTITION BY RANGE (id);
-SELECT format('CREATE TABLE spread_%s PARTITION OF spread FOR VALUES FROM (%s) TO (%s)', g, g * 100, g * 100 + 100) FROM generate_series(0, 1099) g \gexec
-INSERT INTO spread SELECT g, 1 + g % 7, g % 50 FROM generate_series(0, 109999) g;
+SELECT format('CREATE TABLE spread_%s PARTITION OF spread FOR VALUES FROM (%s) TO (%s)', g, g * $PART_ROWS, (g + 1) * $PART_ROWS) FROM generate_series(0, 1099) g \gexec
+INSERT INTO spread SELECT g, 1 + g % 7, g % 50 FROM generate_series(0, $((1100 * PART_ROWS - 1))) g;
 CREATE INDEX spread_col ON spread USING sift_col (id, set_id, amount);
 VACUUM (FREEZE, ANALYZE) spread;
 SQL

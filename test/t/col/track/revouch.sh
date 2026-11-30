@@ -47,8 +47,15 @@ diag "pg_upgrade from PostgreSQL $OLD_MAJOR to $PG_MAJOR"
 
 # the servers: this major from the staged install, the old one from the same or a build of this tree for its major
 overlay "$NEWCFG" "$OV/new" "$ROOT"
-if ((OLD_MAJOR == PG_MAJOR)) && [[ -z $OLD_REF ]]; then
-	overlay "$OLDCFG" "$OV/old" "$ROOT"
+if ((OLD_MAJOR == PG_MAJOR)); then
+	oldroot=$ROOT
+	if [[ -n $OLD_REF ]]; then
+		rc=0
+		oldroot=$(SIFT_OLD_REF=$OLD_REF "$REPO/scripts/compat/old-lib.sh" build) || rc=$?
+		((rc != 77)) || { echo "1..0 # SKIP the release $OLD_REF cannot be built for PostgreSQL $OLD_MAJOR"; exit 0; }
+		((rc == 0)) || bail "pg_sift does not build for PostgreSQL $OLD_MAJOR"
+	fi
+	overlay "$OLDCFG" "$OV/old" "$oldroot"
 else
 	build_old "$OLDCFG" "$OV/oldroot" || { (($? == 77)) && exit 0; tail -n 20 "$TAPDIR/old-build.log"; bail "pg_sift does not build for PostgreSQL $OLD_MAJOR"; }
 	overlay "$OLDCFG" "$OV/old" "$OV/oldroot"

@@ -7,13 +7,15 @@
 # the table (sift.test_count_gate, sift.test_cleanup_gate: a testing build), so there is no timing involved.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+ROWS=$(knob SIFT_BM25_VACUUM_COUNT_DEAD_ROWS 60000 24000)
+
 plan 3
 node_init vd 19 "autovacuum = off
 sift.async_maintenance = off"
 node_start vd || bail "start failed"
 D=$(dir vd)
 sql vd "CREATE EXTENSION pg_sift" "CREATE TABLE c (id int, body text)" \
-	"INSERT INTO c SELECT i, 'zzword w' || i || ' x' || (i % 97) FROM generate_series(1, 60000) i" \
+	"INSERT INTO c SELECT i, 'zzword w' || i || ' x' || (i % 97) FROM generate_series(1, $ROWS) i" \
 	"CREATE INDEX c_idx ON c USING sift (body)" "VACUUM c" "DELETE FROM c WHERE id % 5 = 0" "VACUUM c" "DELETE FROM c WHERE id % 7 = 0" >/dev/null || bail "setup failed"
 
 waiting() { sql vd "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"; }

@@ -5,10 +5,12 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-PAGES=2600
-ROOT_SLABS=4
+# Churn about 1.27 times the capacity of the root and one chain page in both modes.
+SLABS=$(knob SIFT_FSM_CHAIN_TEST_SLABS 4 2)
+PAGES=$((650 * SLABS))
+ROOT_SLABS=$SLABS
 POOL_SPAN=32
-CHAIN_SLABS=4
+CHAIN_SLABS=$SLABS
 plan 14
 
 p=fsc
@@ -16,7 +18,7 @@ node_init "$p" 87 "autovacuum = off
 max_parallel_maintenance_workers = 0
 sift.async_maintenance = off
 sift.on_corruption = error
-sift.test_limits = 'fsm_root_slabs=4,fsm_chain_slabs=4'"
+sift.test_limits = 'fsm_root_slabs=$ROOT_SLABS,fsm_chain_slabs=$CHAIN_SLABS'"
 node_start "$p" || bail "start failed"
 sql "$p" "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" "SET sift.test_create_format1 = off" \
 	"CREATE TABLE h (id int, a bigint)" "INSERT INTO h SELECT g, g FROM generate_series(1, 1000) g" \
@@ -85,7 +87,7 @@ size=$(file_blocks)
 check "the file shrinks back near its size before the churn ($size0 -> $size blocks)" test "$size" -le $((size0 * 2 + 1024))
 out=$(problems)
 check "sift.check is clean after the shrink" test -z "$out"
-out=$(churn 2000)
-check "the allocator serves metadata pages after the shrink" test "$out" == 2000
+out=$(churn "$((500 * SLABS))")
+check "the allocator serves metadata pages after the shrink" test "$out" == "$((500 * SLABS))"
 
 finish

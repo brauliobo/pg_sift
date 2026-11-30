@@ -6,8 +6,12 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+# Preserve the value cycle and keep over six granules, including the NaN-only bound.
+ROWS=$(knob SIFT_VEXPR_NAN_ROWS 50000 12500)
+GRANULE_ROWS=$(knob SIFT_VEXPR_NAN_GRANULE_ROWS 8192 2048)
 plan 28
 node_init nr 2 "autovacuum = off
+sift.test_limits = 'f2_granule_rows=$GRANULE_ROWS'
 max_parallel_workers_per_gather = 0"
 node_start nr || bail "start failed"
 sql nr "CREATE EXTENSION pg_sift" \
@@ -16,8 +20,8 @@ sql nr "CREATE EXTENSION pg_sift" \
 	"INSERT INTO nt SELECT i, i % 3, 1, CASE i % 10 WHEN 1 THEN 'NaN' WHEN 2 THEN -i / 4.0 WHEN 4 THEN NULL ELSE i / 4.0 END,
 		CASE i % 10 WHEN 5 THEN 'infinity' WHEN 6 THEN '-infinity' ELSE timestamp '2026-01-01' + i * interval '1 day' END,
 		jsonb_build_object('a', CASE WHEN i = 0 THEN 'oops' ELSE '1.5' END), ARRAY[CASE WHEN i = 7 THEN 'Apple' ELSE 'pear' || i END], 'common word'
-		FROM generate_series(0, 49999) i" \
-	"CREATE TABLE nf (id int, flag int, x numeric)" "INSERT INTO nf SELECT i % 2 + 1, 1, NULL FROM generate_series(1, 50000) i" \
+		FROM generate_series(0, $((ROWS - 1))) i" \
+	"CREATE TABLE nf (id int, flag int, x numeric)" "INSERT INTO nf SELECT i % 2 + 1, 1, NULL FROM generate_series(1, $ROWS) i" \
 	"CREATE INDEX nt_col ON nt USING sift_col (id, a, flag, x, ts, doc, tags) WITH (array_lengths = on, paths = 'doc.a text')" \
 	"CREATE INDEX nt_text ON nt USING sift (body)" \
 	"CREATE INDEX nf_col ON nf USING sift_col (id, flag, x)" "VACUUM (FREEZE, ANALYZE) nt" "VACUUM (FREEZE, ANALYZE) nf" >/dev/null || bail "setup failed"
@@ -37,7 +41,7 @@ same "and its rows pass IS NOT NULL" "SELECT count(*) FROM nt WHERE x IS NOT NUL
 same "nor in COALESCE" "SELECT count(*) FROM nt WHERE COALESCE(x, 0) = 0"
 same "nor in an expression of the filter" "SELECT count(*) FROM nt WHERE x + 1 IS NULL"
 same "NaN is greater than every number" "SELECT id, x FROM nt WHERE x > 0 ORDER BY id LIMIT 10"
-same "so a top-N above every number of a part keeps its NaN rows" "SELECT id, x FROM nt WHERE x > 12499 ORDER BY x, id LIMIT 10"
+same "so a top-N above every number of a part keeps its NaN rows" "SELECT id, x FROM nt WHERE x > $((ROWS / 4 - 1)) ORDER BY x, id LIMIT 10"
 same "and NaN is not smaller than one" "SELECT count(*) FROM nt WHERE x < 0"
 same "a group key of NaN is its own group" "SELECT x, count(*) FROM nt GROUP BY x ORDER BY x"
 same "so is a key of a group and a distinct count" "SELECT x, count(DISTINCT a) FROM nt GROUP BY x ORDER BY x"

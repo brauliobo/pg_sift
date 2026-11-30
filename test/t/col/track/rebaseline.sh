@@ -12,10 +12,11 @@ newroot=$ROOT
 build_old v4.1.0; oldroot=$OLDROOT
 plan 12
 
-ROWS=$(knob SIFT_RB_ROWS 20000 8000)
+# The 5th and 7th row updates overlap on every 35th row in either fixture.
+ROWS=$(knob SIFT_RB_ROWS 20000 3000)
 Q="SELECT string_agg(tenant || ':' || n || ':' || s, ' ' ORDER BY tenant) FROM (SELECT tenant, count(*) n, sum(amount) s FROM t GROUP BY tenant) q"
 # ans NODE MODE: the grouped answer by the heap-free scan (free), by the heap (heap); the older library has no sift.test_no_heapfree
-ans() { sql "$1" "SET max_parallel_workers_per_gather = 0" "SET sift.enable_agg = $([[ $2 == free ]] && echo on || echo off)" "$Q" | tail -1; }
+ans() { sql "$1" "SET max_parallel_workers_per_gather = 0" "SET sift.agg_force = on" "SET sift.enable_agg = $([[ $2 == free ]] && echo on || echo off)" "$Q" | tail -1; }
 right() { [[ $(ans "$1" free) == "$(ans "$1" heap)" ]]; }
 hf() { sql "$1" "SELECT heap_free FROM sift.col_tracking('t_c')"; }
 

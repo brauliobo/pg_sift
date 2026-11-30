@@ -4,15 +4,19 @@
 # The VACUUMs that follow a delete of most rows compact the index at its end and quarantine what they replace; a later one finds the quarantine matured and cuts the free run behind the part.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+# Keep the 90% delete in both modes and retain multiple granules before compaction.
+ROWS=$(knob SIFT_STANDBY_SHRINK_ROWS 400000 100000)
+GRANULE_ROWS=$(knob SIFT_STANDBY_SHRINK_GRANULE_ROWS 8192 2048)
 plan 3
 node_init primary 2 "wal_level = replica
 max_wal_senders = 4
 wal_keep_size = 256MB
 sift.test_create_format1 = off
 sift.standby_conflicts = off
+sift.test_limits = 'f2_granule_rows=$GRANULE_ROWS'
 autovacuum = off"
 node_start primary || bail "primary start failed"
-sql primary "CREATE EXTENSION pg_sift" "CREATE TABLE h (id int, a bigint, b int)" "INSERT INTO h SELECT g, g, g % 100 FROM generate_series(1, 400000) g" \
+sql primary "CREATE EXTENSION pg_sift" "CREATE TABLE h (id int, a bigint, b int)" "INSERT INTO h SELECT g, g, g % 100 FROM generate_series(1, $ROWS) g" \
 	"CREATE INDEX h_col ON h USING sift_col (id, a, b)" >/dev/null || bail "setup failed"
 node_clone primary standby 3 "hot_standby_feedback = off"
 node_start standby || bail "standby start failed"
@@ -21,7 +25,7 @@ size() { sql primary "SELECT relation_blocks FROM sift.space('h_col')"; }
 streams() { [[ $(sql primary "SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming'") == 1 ]]; }
 wait_for streams 30 || bail "the standby does not stream"
 
-sql primary "DELETE FROM h WHERE id > 40000" >/dev/null
+sql primary "DELETE FROM h WHERE id > $((ROWS / 10))" >/dev/null
 peak=0
 for _ in $(seq 6); do
 	sql primary "VACUUM h" >/dev/null

@@ -5,13 +5,15 @@
 # be copied to memory, about six times its size (265 MB here, 800 MB for a segment of 138 MB).
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+# The short write buffer must still be larger than the unscaled 30 MB gate.
+ROWS=$(knob SIFT_PROMOTE_MEMORY_ROWS 100000 80000)
 plan 3
 node_init mem 11 "autovacuum = off"
 node_start mem || bail "start failed"
 sql mem "CREATE EXTENSION pg_sift" "CREATE TABLE t (id serial, body text)" \
 	"CREATE INDEX t_idx ON t USING sift (body) WITH (write_buffer_limit = 1048576)" >/dev/null || bail "setup failed"
 sql mem "SET sift.async_maintenance = off" \
-	"INSERT INTO t (body) SELECT string_agg('w' || floor(power(random(), 3) * 100000)::int, ' ') FROM generate_series(1, 100000) g, generate_series(1, 40) j GROUP BY g" \
+	"INSERT INTO t (body) SELECT string_agg('w' || floor(power(random(), 3) * 100000)::int, ' ') FROM generate_series(1, $ROWS) g, generate_series(1, 40) j GROUP BY g" \
 	>/dev/null || bail "load failed"
 check "one write buffer of over 30 MB" test "$(sql mem "SELECT bytes > 30e6 AND kind = 'buffer' FROM sift.segments('t_idx')")" == t
 

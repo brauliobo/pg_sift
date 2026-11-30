@@ -19,6 +19,8 @@ new_id=$(define SIFT_TBL_RMGR_ID)
 new_name=$(define SIFT_TBL_RMGR_NAME | tr -d '"')
 legacy_name=$(define SIFT_TBL_LEGACY_RMGR_NAME | tr -d '"')
 legacy_id=128
+# Each batch includes inserts, updates and deletes above the fixed 2,000-record decoding floor.
+ROWS=$(knob SIFT_RMGR_ROWS 2000 1650)
 plan 14
 
 CONF="wal_level = logical
@@ -26,9 +28,9 @@ shared_preload_libraries = 'pg_sift'
 max_wal_senders = 4
 autovacuum = off"
 SETUP=("CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_walinspect" "CREATE TABLE orders (id int PRIMARY KEY, v int) USING sift_table" "CREATE PUBLICATION pub FOR TABLE orders")
-WRITE=("INSERT INTO orders SELECT g, g % 7 FROM generate_series(1, 2000) g" "UPDATE orders SET v = v + 1 WHERE id % 5 = 0"
+WRITE=("INSERT INTO orders SELECT g, g % 7 FROM generate_series(1, $ROWS) g" "UPDATE orders SET v = v + 1 WHERE id % 5 = 0"
 	"DELETE FROM orders WHERE id % 11 = 0")
-MORE=("INSERT INTO orders SELECT g, g % 7 FROM generate_series(10001, 12000) g" "UPDATE orders SET v = v + 1 WHERE id % 5 = 0"
+MORE=("INSERT INTO orders SELECT g, g % 7 FROM generate_series(10001, $((10000 + ROWS))) g" "UPDATE orders SET v = v + 1 WHERE id % 5 = 0"
 	"DELETE FROM orders WHERE id % 11 = 0")
 SUMMARY="SELECT count(*), sum(v) FROM orders"
 # wal_names NODE FROM_LSN: the resource managers of sift_table in the WAL since FROM_LSN, as pg_walinspect on the node (library preloaded) names them

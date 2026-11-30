@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # tap: pooled
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
+# One granule per member in either mode, with all 16 member ranges retained.
+MEMBER_ROWS=$(knob SIFT_SCOPE_ORDER_MEMBER_ROWS 8192 2048)
 plan 18
 
-node_init order 55 "sift.test_create_format1 = off"
+node_init order 55 "sift.test_create_format1 = off
+sift.test_limits = 'f2_granule_rows=$MEMBER_ROWS'"
 node_start order || bail "start failed"
 sql order <<'SQL' >/dev/null || bail "setup failed"
 CREATE EXTENSION pg_sift;
@@ -33,20 +36,20 @@ check "empty scoped index chooses the member and date" order_is events_order "$e
 check "empty scoped index without a date chooses the member" order_is entries_order "auto: child_id"
 check "choices reports the empty index as keyed" choice_is events_order "$keyed"
 
-sql order "INSERT INTO events SELECT i % 16, date '2026-01-01' + i / 16, i % 257 FROM generate_series(0, 131071) i" \
+sql order "INSERT INTO events SELECT i % 16, date '2026-01-01' + i / 16, i % 257 FROM generate_series(0, $((16 * MEMBER_ROWS - 1))) i" \
 	"REINDEX INDEX events_order" >/dev/null || bail "build failed"
 check "ordinary reindex retains the chosen order" order_is events_order "$expected"
 check "every granule contains exactly one member" test "$(sql order "
 	SELECT count(*) > 1 AND bool_and(split_part(zone, ':', 3) = split_part(zone, ':', 4))
 	FROM regexp_split_to_table(zone_dump('events_order', 'child_id'), ' ') zone")" = t
 pruned() {
-	sql order <<'SQL'
+	sql order <<SQL
 	SET enable_seqscan = off;
 	SET enable_indexscan = off;
 	SET sift.enable_agg = off;
 	SET max_parallel_workers_per_gather = 0;
 	SELECT sift._test_f2_scan_counters(true) IS NOT NULL AS reset \gset
-	SELECT count(*) = 8192 AS correct FROM events WHERE child_id = 3 \gset
+	SELECT count(*) = $MEMBER_ROWS AS correct FROM events WHERE child_id = 3 \gset
 	SELECT (sift._test_f2_scan_counters(false))[4] BETWEEN 1 AND (SELECT granules FROM sift.status('events_order')) - 1
 		AND :'correct'::boolean;
 SQL

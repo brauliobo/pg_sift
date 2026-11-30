@@ -4,13 +4,17 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+# Keep enough granules to leave a free tail after the delete and rewrite.
+ROWS=$(knob SIFT_SHRINK_BLOCKED_ROWS 300000 100000)
+GRANULE_ROWS=$(knob SIFT_SHRINK_BLOCKED_GRANULE_ROWS 8192 2048)
 plan 3
 node_init p 4 "autovacuum = off
 shared_preload_libraries = 'pg_sift'
 sift.test_create_format1 = off
+sift.test_limits = 'f2_granule_rows=$GRANULE_ROWS'
 sift.async_maintenance = off"
 node_start p || bail "start failed"
-sql p "CREATE EXTENSION pg_sift" "CREATE TABLE sh (id int, v int)" "INSERT INTO sh SELECT g, g FROM generate_series(1, 300000) g" \
+sql p "CREATE EXTENSION pg_sift" "CREATE TABLE sh (id int, v int)" "INSERT INTO sh SELECT g, g FROM generate_series(1, $ROWS) g" \
 	"CREATE INDEX sh_ix ON sh USING sift_col (id, v)" "DELETE FROM sh WHERE id > 1000" >/dev/null || bail "setup"
 D=$(dir p)
 sess_open p rd

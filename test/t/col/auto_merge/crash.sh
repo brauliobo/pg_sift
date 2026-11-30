@@ -5,6 +5,8 @@
 # are the heap's), the rewrite is still due, no block stays unaccounted for after the VACUUMs that sweep the orphan segment, and the rewrite asked again completes.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+ROWS=$(knob SIFT_COL_AUTO_MERGE_CRASH_ROWS 60000 30000)
+
 plan 10
 # Format 1: the rewrite that promotes the write buffer and merges segments, and its PANIC point between the new segment and the switch; Format 2 compacts parts
 node_init cr 21 "sift.test_create_format1 = on
@@ -12,7 +14,7 @@ autovacuum = off
 sift.test_col_net = off"
 node_start cr || bail "start failed"
 sql cr "CREATE EXTENSION pg_sift_test CASCADE" "CREATE TABLE facts (id int, key int, kind text, amount numeric(10,2), pad text) WITH (autovacuum_enabled = false)" \
-	"INSERT INTO facts SELECT g, g % 1000, 'cat_' || (g % 8), g % 997, repeat('x', 150) FROM generate_series(1, 60000) g" \
+	"INSERT INTO facts SELECT g, g % 1000, 'cat_' || (g % 8), g % 997, repeat('x', 150) FROM generate_series(1, $ROWS) g" \
 	"CREATE INDEX facts_idx ON facts USING sift_col (id, key, kind, amount)" "VACUUM facts" \
 	"UPDATE facts SET amount = amount + 1 WHERE id % 100 = 1" "DELETE FROM facts WHERE id % 100 = 51" \
 	"INSERT INTO facts SELECT 1000000 + g, g % 1000, 'cat_' || (g % 8), g % 997, repeat('x', 150) FROM generate_series(1, 600) g" "VACUUM facts" >/dev/null || bail "setup failed"
