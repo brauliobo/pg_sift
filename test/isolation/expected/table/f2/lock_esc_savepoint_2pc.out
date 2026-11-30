@@ -1,29 +1,29 @@
 Parsed test spec with 3 sessions
 
-starting permutation: s1begin s1lock100 s1sp s1big s1rb s2uout s2u50 s1c s2v
+starting permutation: s1begin s1lockfew s1sp s1big s1rb s2uout s2urow s1c s2v
 busy
 ----
 f   
 (1 row)
 
 step s1begin: BEGIN;
-step s1lock100: SELECT count(*) AS n FROM (SELECT id FROM iso_sp WHERE id <= 100 FOR SHARE) q;
-  n
----
-100
+step s1lockfew: SELECT count(*) AS n FROM (SELECT id FROM iso_sp WHERE id <= 32 FOR SHARE) q;
+ n
+--
+32
 (1 row)
 
 step s1sp: SAVEPOINT a;
-step s1big: UPDATE iso_sp SET val = val + 1 WHERE id BETWEEN 101 AND 34000;
+step s1big: UPDATE iso_sp SET val = val + 1 WHERE id BETWEEN 33 AND 104;
 step s1rb: ROLLBACK TO a;
-step s2uout: UPDATE iso_sp SET val = val + 100 WHERE id = 40000;
-step s2u50: UPDATE iso_sp SET val = val + 100 WHERE id = 50; <waiting ...>
+step s2uout: UPDATE iso_sp SET val = val + 100 WHERE id = 128;
+step s2urow: UPDATE iso_sp SET val = val + 100 WHERE id = 16; <waiting ...>
 step s1c: COMMIT;
-step s2u50: <... completed>
+step s2urow: <... completed>
 step s2v: SELECT count(*) AS n, sum(val) AS s FROM iso_sp;
-    n|  s
------+---
-60000|200
+  n|  s
+---+---
+160|200
 (1 row)
 
 
@@ -34,28 +34,28 @@ f
 (1 row)
 
 step s1begin: BEGIN;
-step s1lockmany: SELECT count(*) AS n FROM (SELECT id FROM iso_sp WHERE id <= 33000 FOR SHARE) q;
-    n
------
-33000
+step s1lockmany: SELECT count(*) AS n FROM (SELECT id FROM iso_sp WHERE id <= 80 FOR SHARE) q;
+ n
+--
+80
 (1 row)
 
 step s1sp: SAVEPOINT a;
-step s1all: UPDATE iso_sp SET val = val + 1 WHERE id <= 33000;
+step s1all: UPDATE iso_sp SET val = val + 1 WHERE id <= 80;
 step s1rb: ROLLBACK TO a;
-step s2shout: SELECT id FROM iso_sp WHERE id = 40000 FOR SHARE;
-   id
------
-40000
+step s2shout: SELECT id FROM iso_sp WHERE id = 128 FOR SHARE;
+ id
+---
+128
 (1 row)
 
-step s2uout: UPDATE iso_sp SET val = val + 100 WHERE id = 40000; <waiting ...>
+step s2uout: UPDATE iso_sp SET val = val + 100 WHERE id = 128; <waiting ...>
 step s1c: COMMIT;
 step s2uout: <... completed>
 step s2v: SELECT count(*) AS n, sum(val) AS s FROM iso_sp;
-    n|  s
------+---
-60000|100
+  n|  s
+---+---
+160|100
 (1 row)
 
 
@@ -67,32 +67,32 @@ f
 
 step s1begin: BEGIN;
 step s1sp: SAVEPOINT a;
-step s1big: UPDATE iso_sp SET val = val + 1 WHERE id BETWEEN 101 AND 34000;
+step s1big: UPDATE iso_sp SET val = val + 1 WHERE id BETWEEN 33 AND 104;
 step s1rel: RELEASE a;
-step s2uout: UPDATE iso_sp SET val = val + 100 WHERE id = 40000; <waiting ...>
+step s2uout: UPDATE iso_sp SET val = val + 100 WHERE id = 128; <waiting ...>
 step s1c: COMMIT;
 step s2uout: <... completed>
 step s2v: SELECT count(*) AS n, sum(val) AS s FROM iso_sp;
-    n|    s
------+-----
-60000|34000
+  n|  s
+---+---
+160|172
 (1 row)
 
 
-starting permutation: s1pb s1prep s1other s2t s2e s3cp s2u50 s3pending s2v
+starting permutation: s1pb s1prep s1other s2t s2e s3cp s2urow s3pending s2v
 busy
 ----
 f   
 (1 row)
 
-step s1pb: BEGIN; UPDATE iso_sp SET val = val + 1 WHERE id <= 34000;
+step s1pb: BEGIN; UPDATE iso_sp SET val = val + 1 WHERE id <= 96;
 step s1prep: PREPARE TRANSACTION 'sift_esc_2pc';
 step s1other: UPDATE iso_sp_other SET val = val + 1 WHERE id = 1;
-step s2t: BEGIN; SET LOCAL lock_timeout = '300ms'; UPDATE iso_sp SET val = val + 100 WHERE id = 50;
+step s2t: BEGIN; SET LOCAL lock_timeout = '100ms'; UPDATE iso_sp SET val = val + 100 WHERE id = 16;
 ERROR:  canceling statement due to lock timeout
 step s2e: ROLLBACK;
 step s3cp: COMMIT PREPARED 'sift_esc_2pc';
-step s2u50: UPDATE iso_sp SET val = val + 100 WHERE id = 50;
+step s2urow: UPDATE iso_sp SET val = val + 100 WHERE id = 16;
 step s3pending: SELECT count(*) AS prepared FROM pg_prepared_xacts;
 prepared
 --------
@@ -100,26 +100,26 @@ prepared
 (1 row)
 
 step s2v: SELECT count(*) AS n, sum(val) AS s FROM iso_sp;
-    n|    s
------+-----
-60000|34100
+  n|  s
+---+---
+160|196
 (1 row)
 
 
-starting permutation: s1pb s1prep s1other s2t s2e s3rp s2u50 s3pending s2v
+starting permutation: s1pb s1prep s1other s2t s2e s3rp s2urow s3pending s2v
 busy
 ----
 f   
 (1 row)
 
-step s1pb: BEGIN; UPDATE iso_sp SET val = val + 1 WHERE id <= 34000;
+step s1pb: BEGIN; UPDATE iso_sp SET val = val + 1 WHERE id <= 96;
 step s1prep: PREPARE TRANSACTION 'sift_esc_2pc';
 step s1other: UPDATE iso_sp_other SET val = val + 1 WHERE id = 1;
-step s2t: BEGIN; SET LOCAL lock_timeout = '300ms'; UPDATE iso_sp SET val = val + 100 WHERE id = 50;
+step s2t: BEGIN; SET LOCAL lock_timeout = '100ms'; UPDATE iso_sp SET val = val + 100 WHERE id = 16;
 ERROR:  canceling statement due to lock timeout
 step s2e: ROLLBACK;
 step s3rp: ROLLBACK PREPARED 'sift_esc_2pc';
-step s2u50: UPDATE iso_sp SET val = val + 100 WHERE id = 50;
+step s2urow: UPDATE iso_sp SET val = val + 100 WHERE id = 16;
 step s3pending: SELECT count(*) AS prepared FROM pg_prepared_xacts;
 prepared
 --------
@@ -127,8 +127,8 @@ prepared
 (1 row)
 
 step s2v: SELECT count(*) AS n, sum(val) AS s FROM iso_sp;
-    n|  s
------+---
-60000|100
+  n|  s
+---+---
+160|100
 (1 row)
 

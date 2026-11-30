@@ -5,20 +5,21 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-PAGES=110000
-ROOT_SLABS=200
+PAGES=2600
+ROOT_SLABS=4
 POOL_SPAN=32
-CHAIN_SLABS=203
+CHAIN_SLABS=4
 plan 14
 
 p=fsc
 node_init "$p" 87 "autovacuum = off
 max_parallel_maintenance_workers = 0
 sift.async_maintenance = off
-sift.on_corruption = error"
+sift.on_corruption = error
+sift.test_limits = 'fsm_root_slabs=4,fsm_chain_slabs=4'"
 node_start "$p" || bail "start failed"
 sql "$p" "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" "SET sift.test_create_format1 = off" \
-	"CREATE TABLE h (id int, a bigint)" "INSERT INTO h SELECT g, g FROM generate_series(1, 20000) g" \
+	"CREATE TABLE h (id int, a bigint)" "INSERT INTO h SELECT g, g FROM generate_series(1, 1000) g" \
 	"CREATE INDEX h_col ON h USING sift_col (id, a)" >/dev/null || bail "setup failed"
 
 meta_total() { sql "$p" "SELECT split_part(sift._test_f2_fsm('h_col'), '/', 3)"; }
@@ -49,7 +50,7 @@ size0=$(file_blocks)
 hold
 churn $((PAGES * 2)) >/dev/null 2>&1 &
 churner=$!
-wait_for "(( \$(file_blocks) > ROOT_SLABS * 256 + 30000 ))" 600 || bail "the churn did not pass the root"
+wait_for "(( \$(file_blocks) > ROOT_SLABS * 256 + 512 ))" 600 || bail "the churn did not pass the root"
 crash_restart "$churner"
 out=$(sql "$p" "SELECT sift._test_f2_sweep('h_col')" 2>&1)
 check "the sweep after the crash frees what the churn held in flight ($out blocks)" test "$out" -le $((POOL_SPAN * 4))
@@ -65,7 +66,7 @@ out=$(churn "$PAGES")
 check "$PAGES metadata pages released under a pinned horizon are allocated without an error" test "$out" == "$PAGES"
 total=$(meta_total)
 check "the slabs hold more than the root and a page of the chain have room for ($total metadata blocks)" test "$total" -gt $(((ROOT_SLABS + CHAIN_SLABS) * 256))
-out=$(sql "$p" "INSERT INTO h SELECT g, g FROM generate_series(20001, 21000) g" "UPDATE h SET a = a + 1 WHERE id % 10 = 0" "DELETE FROM h WHERE id % 13 = 0" 2>&1)
+out=$(sql "$p" "INSERT INTO h SELECT g, g FROM generate_series(1001, 1100) g" "UPDATE h SET a = a + 1 WHERE id % 10 = 0" "DELETE FROM h WHERE id % 13 = 0" 2>&1)
 check "INSERT, UPDATE and DELETE still commit" test -z "$out"
 out=$(problems)
 check "sift.check is clean while the chain is live" test -z "$out"

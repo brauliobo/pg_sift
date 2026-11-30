@@ -7,6 +7,7 @@
  * The ranges of a merge of segments (merge_ranges.c) are written and stitched the same way, from the input segments instead of runs.
  */
 #include "bm25/build/int.h"
+#include "core/spill_gate.h"
 
 #include "utils/wait_event.h"
 #include "core/memtrack.h"
@@ -296,7 +297,13 @@ sift_ranges_stitch(SiftBuildShared *shared, Relation index, SiftSegmentWriter *s
 		int			i;
 
 		if (range_fin(shared, next))
+		{
+#ifdef SIFT_TESTING
+			if (rg->nsegs > 0 && next == 0)
+				SIFT_SPILL_GATE(SIFT_GATE_BM25_MERGE_SPILL);
+#endif
 			stitch(shared, sw, g, next++);
+		}
 		else if (budget > 0 && !range_taken(shared, next) && (i = take_range(shared, g)) >= 0)
 			write_one(shared, index, g, i, budget);
 		else

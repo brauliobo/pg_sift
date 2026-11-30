@@ -2,6 +2,7 @@
 -- with a sift_col index, is one Sift Aggregate over its partitions, and so is the parallel one that steals granules across all of them. Every answer is the heap twin's, also with rows, deletes and updates
 -- of the open transaction (and of a savepoint it rolled back) that the workers see through the transaction's own versions.
 CREATE EXTENSION pg_sift;
+SET sift.test_limits = 'f2_granule_rows=512';
 CREATE EXTENSION pg_sift_helpers;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
@@ -15,8 +16,8 @@ SET cpu_tuple_cost = 100;
 SET random_page_cost = 10000;
 CREATE TABLE ts (id int, a int, b int, v int, n numeric(12,2), t text) USING sift_table WITH (autovacuum_enabled = false);
 CREATE TABLE th (LIKE ts) WITH (autovacuum_enabled = false);
--- 150000 rows are 19 granules of 8192 for the workers of a Gather to steal
-INSERT INTO ts SELECT g, g % 7, g % 101, g % 1000, (g % 997) / 8.0, CASE WHEN g % 13 = 0 THEN NULL ELSE 'k' || g % 11 END FROM generate_series(1, 150000) g;
+-- 12000 rows are 24 granules of up to 512 for the workers of a Gather to steal
+INSERT INTO ts SELECT g, g % 7, g % 101, g % 1000, (g % 997) / 8.0, CASE WHEN g % 13 = 0 THEN NULL ELSE 'k' || g % 11 END FROM generate_series(1, 12000) g;
 INSERT INTO th SELECT * FROM ts;
 ANALYZE ts;
 ANALYZE th;
@@ -108,8 +109,8 @@ SELECT parity('SELECT a, b, count(*), sum(v), sum(n) FROM @T GROUP BY a, b', 'ts
 
 -- the open transaction's own rows, deletes and updates, and a savepoint it rolls back
 BEGIN;
-INSERT INTO ts SELECT g, g % 7, g % 101, 5, 1.25, 'new' FROM generate_series(150001, 190000) g;
-INSERT INTO th SELECT g, g % 7, g % 101, 5, 1.25, 'new' FROM generate_series(150001, 190000) g;
+INSERT INTO ts SELECT g, g % 7, g % 101, 5, 1.25, 'new' FROM generate_series(12001, 15000) g;
+INSERT INTO th SELECT g, g % 7, g % 101, 5, 1.25, 'new' FROM generate_series(12001, 15000) g;
 SELECT parity('SELECT a, count(*), sum(v), sum(n) FROM @T GROUP BY a', 'ts', 'th') AS own_inserts;
  own_inserts 
 -------------
@@ -133,8 +134,8 @@ SELECT parity('SELECT a, count(*), sum(v), sum(n) FROM @T GROUP BY a', 'ts', 'th
 (1 row)
 
 SAVEPOINT s1;
-INSERT INTO ts SELECT g, g % 7, g % 101, 7, 2.5, 'sub' FROM generate_series(190001, 200000) g;
-INSERT INTO th SELECT g, g % 7, g % 101, 7, 2.5, 'sub' FROM generate_series(190001, 200000) g;
+INSERT INTO ts SELECT g, g % 7, g % 101, 7, 2.5, 'sub' FROM generate_series(15001, 16000) g;
+INSERT INTO th SELECT g, g % 7, g % 101, 7, 2.5, 'sub' FROM generate_series(15001, 16000) g;
 DELETE FROM ts WHERE id % 7 = 0;
 DELETE FROM th WHERE id % 7 = 0;
 UPDATE ts SET v = v + 2 WHERE id % 5 = 0;
@@ -146,7 +147,7 @@ SELECT parity('SELECT a, count(*), sum(v), sum(n) FROM @T GROUP BY a', 'ts', 'th
 (1 row)
 
 ROLLBACK TO s1;
-DELETE FROM th WHERE id > 190000;
+DELETE FROM th WHERE id > 15000;
 SELECT parity('SELECT a, count(*), sum(v), sum(n) FROM @T GROUP BY a', 'ts', 'th') AS after_rollback_to;
  after_rollback_to 
 -------------------
@@ -154,7 +155,7 @@ SELECT parity('SELECT a, count(*), sum(v), sum(n) FROM @T GROUP BY a', 'ts', 'th
 (1 row)
 
 ROLLBACK;
-DELETE FROM th WHERE id > 150000;
+DELETE FROM th WHERE id > 12000;
 SELECT parity('SELECT a, count(*), sum(v), sum(n) FROM @T GROUP BY a', 'ts', 'th') AS after_rollback;
  after_rollback 
 ----------------
@@ -163,13 +164,13 @@ SELECT parity('SELECT a, count(*), sum(v), sum(n) FROM @T GROUP BY a', 'ts', 'th
 
 -- partitions that are all sift_tables, one ten times the size of the others
 CREATE TABLE pp (id int, a int, b int, v int, n numeric(12,2)) PARTITION BY RANGE (id);
-CREATE TABLE pp1 PARTITION OF pp FOR VALUES FROM (0) TO (10000) USING sift_table;
-CREATE TABLE pp2 PARTITION OF pp FOR VALUES FROM (10000) TO (20000) USING sift_table;
-CREATE TABLE pp3 PARTITION OF pp FOR VALUES FROM (20000) TO (30000) USING sift_table;
-CREATE TABLE pp4 PARTITION OF pp FOR VALUES FROM (30000) TO (150000) USING sift_table;
+CREATE TABLE pp1 PARTITION OF pp FOR VALUES FROM (0) TO (1000) USING sift_table;
+CREATE TABLE pp2 PARTITION OF pp FOR VALUES FROM (1000) TO (2000) USING sift_table;
+CREATE TABLE pp3 PARTITION OF pp FOR VALUES FROM (2000) TO (3000) USING sift_table;
+CREATE TABLE pp4 PARTITION OF pp FOR VALUES FROM (3000) TO (12000) USING sift_table;
 CREATE TABLE ph (LIKE pp);
--- 139999 rows over four partitions, the last holding 110000 of them: the workers steal granules across partitions
-INSERT INTO pp SELECT g, g % 7, g % 101, g % 1000, (g % 997) / 8.0 FROM generate_series(1, 139999) g;
+-- 10999 rows over four partitions, the last holding 7999 of them: the workers steal granules across partitions
+INSERT INTO pp SELECT g, g % 7, g % 101, g % 1000, (g % 997) / 8.0 FROM generate_series(1, 10999) g;
 INSERT INTO ph SELECT * FROM pp;
 ANALYZE pp;
 ANALYZE ph;
@@ -203,13 +204,13 @@ SELECT parity('SELECT a, b, count(*), sum(v), sum(n) FROM @T GROUP BY a, b', 'pp
  t
 (1 row)
 
-SELECT parity('SELECT a, count(*), sum(v) FROM @T WHERE id >= 25000 AND id < 35000 GROUP BY a', 'pp', 'ph') AS partitioned_pruned;
+SELECT parity('SELECT a, count(*), sum(v) FROM @T WHERE id >= 2500 AND id < 3500 GROUP BY a', 'pp', 'ph') AS partitioned_pruned;
  partitioned_pruned 
 --------------------
  t
 (1 row)
 
-SELECT plan_has('SELECT a, sum(v) FROM pp WHERE id >= 25000 AND id < 35000 GROUP BY a', 'Partitions Considered: 2') AS pruned_partitions;
+SELECT plan_has('SELECT a, sum(v) FROM pp WHERE id >= 2500 AND id < 3500 GROUP BY a', 'Partitions Considered: 2') AS pruned_partitions;
  pruned_partitions 
 -------------------
  t
@@ -232,8 +233,8 @@ SELECT parity('SELECT a, b, count(*), sum(v) FROM @T GROUP BY a, b', 'pp', 'ph')
 (1 row)
 
 BEGIN;
-INSERT INTO pp SELECT g, g % 7, g % 101, 9, 1.5 FROM generate_series(140000, 149999) g;
-INSERT INTO ph SELECT g, g % 7, g % 101, 9, 1.5 FROM generate_series(140000, 149999) g;
+INSERT INTO pp SELECT g, g % 7, g % 101, 9, 1.5 FROM generate_series(11000, 11999) g;
+INSERT INTO ph SELECT g, g % 7, g % 101, 9, 1.5 FROM generate_series(11000, 11999) g;
 DELETE FROM pp WHERE id BETWEEN 5 AND 15;
 DELETE FROM ph WHERE id BETWEEN 5 AND 15;
 SELECT parity('SELECT a, count(*), sum(v) FROM @T GROUP BY a', 'pp', 'ph') AS partitioned_own_writes;
@@ -243,7 +244,7 @@ SELECT parity('SELECT a, count(*), sum(v) FROM @T GROUP BY a', 'pp', 'ph') AS pa
 (1 row)
 
 ROLLBACK;
-DELETE FROM ph WHERE id >= 140000;
+DELETE FROM ph WHERE id >= 11000;
 SELECT parity('SELECT a, count(*), sum(v) FROM @T GROUP BY a', 'pp', 'ph') AS partitioned_after_rollback;
  partitioned_after_rollback 
 ----------------------------
@@ -252,13 +253,13 @@ SELECT parity('SELECT a, count(*), sum(v) FROM @T GROUP BY a', 'pp', 'ph') AS pa
 
 -- sift_table partitions beside heap partitions with a sift_col index
 CREATE TABLE pm (id int, a int, b int, v int, n numeric(12,2)) PARTITION BY RANGE (id);
-CREATE TABLE pm1 PARTITION OF pm FOR VALUES FROM (0) TO (40000) USING sift_table;
-CREATE TABLE pm2 PARTITION OF pm FOR VALUES FROM (40000) TO (80000);
-CREATE TABLE pm3 PARTITION OF pm FOR VALUES FROM (80000) TO (120000) USING sift_table;
-CREATE TABLE pm4 PARTITION OF pm FOR VALUES FROM (120000) TO (140000);
+CREATE TABLE pm1 PARTITION OF pm FOR VALUES FROM (0) TO (2000) USING sift_table;
+CREATE TABLE pm2 PARTITION OF pm FOR VALUES FROM (2000) TO (4000);
+CREATE TABLE pm3 PARTITION OF pm FOR VALUES FROM (4000) TO (6000) USING sift_table;
+CREATE TABLE pm4 PARTITION OF pm FOR VALUES FROM (6000) TO (11000);
 CREATE INDEX pm2_sift ON pm2 USING sift_col (id, a, b, v, n);
 CREATE INDEX pm4_sift ON pm4 USING sift_col (id, a, b, v, n);
-INSERT INTO pm SELECT * FROM ph WHERE id < 140000;
+INSERT INTO pm SELECT * FROM ph WHERE id < 11000;
 ANALYZE pm;
 CREATE TABLE pmh (LIKE pm);
 INSERT INTO pmh SELECT * FROM pm;
@@ -309,12 +310,12 @@ SELECT parity('SELECT a, count(*), sum(v) FROM @T GROUP BY a', 'pm', 'pmh') AS m
 (1 row)
 
 BEGIN;
--- 15715 rows (every 7th id of 30000 to 139999) of the open transaction, which the workers see through its own versions
-INSERT INTO pm SELECT g, g % 7, g % 101, 4, 1.5 FROM generate_series(30000, 139999, 7) g;
+-- every seventh row between 3000 and 10999 of the open transaction, which the workers see through its own versions
+INSERT INTO pm SELECT g, g % 7, g % 101, 4, 1.5 FROM generate_series(3000, 10999, 7) g;
 -- the same rows in the heap twin
-INSERT INTO pmh SELECT g, g % 7, g % 101, 4, 1.5 FROM generate_series(30000, 139999, 7) g;
-DELETE FROM pm WHERE id BETWEEN 50000 AND 50100 OR id BETWEEN 90000 AND 90100;
-DELETE FROM pmh WHERE id BETWEEN 50000 AND 50100 OR id BETWEEN 90000 AND 90100;
+INSERT INTO pmh SELECT g, g % 7, g % 101, 4, 1.5 FROM generate_series(3000, 10999, 7) g;
+DELETE FROM pm WHERE id BETWEEN 2500 AND 2505 OR id BETWEEN 4500 AND 4505;
+DELETE FROM pmh WHERE id BETWEEN 2500 AND 2505 OR id BETWEEN 4500 AND 4505;
 SELECT parity('SELECT a, count(*), sum(v) FROM @T GROUP BY a', 'pm', 'pmh') AS mixed_own_writes;
  mixed_own_writes 
 ------------------

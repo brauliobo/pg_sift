@@ -3,6 +3,7 @@
  * arena does not even do that.
  */
 #include "postgres.h"
+#include "core/limits.h"
 
 #include "agg/group/cmp.h"
 
@@ -88,7 +89,9 @@ arena_cap_for(const Intern *in, Size need)
 {
 	if (in->arena != NULL && need <= in->arena_cap)
 		return in->arena_cap;
-	return need > MaxAllocSize ? 0 : Min(Max(Max(in->arena_cap * 2, need), 4096), MaxAllocSize);
+	const uint64 limit = (uint64) sift_limit(max_wide_alloc_bytes, MaxAllocSize);
+
+	return need > limit ? 0 : Min(Max(Max(in->arena_cap * 2, need), 4096), limit);
 }
 
 Size

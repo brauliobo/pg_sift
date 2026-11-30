@@ -2,6 +2,7 @@
  * col/l0_slab.c - the OLTP micro-slab of a partition (col/l0_slab.h).
  */
 #include "core/host.h"
+#include "core/limits.h"
 
 #include "access/xlog.h"
 #include "lib/stringinfo.h"
@@ -471,7 +472,7 @@ static void
 place_batch(Page pg, const char *rec, int pages, uint32 nrows)
 {
 	add_batch(pg, rec);
-	if (pages >= SIFT_L0_SLAB_MAX_PAGES || nrows + ((const SiftL0BatchHeader *) rec)->nrows >= SIFT_L0_SLAB_FLUSH_ROWS)
+	if (pages >= SIFT_L0_SLAB_MAX_PAGES || nrows + ((const SiftL0BatchHeader *) rec)->nrows >= sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS))
 	{
 		SL(pg)->flags |= SIFT_L0_SLAB_SEALED;
 		slab_seal(pg, SiftPageGetUsed(pg));

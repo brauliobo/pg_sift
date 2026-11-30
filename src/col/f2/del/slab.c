@@ -2,6 +2,7 @@
  * col/f2/del/slab.c - see f2_del_slab.h.
  */
 #include "core/host.h"
+#include "core/limits.h"
 
 #include "col/f2/del/slab.h"
 
@@ -39,7 +40,7 @@ sift_del_slab_hits(const uint64 *sorted_tids, uint32 nrefs, const SiftPendDelRec
 bool
 sift_l0_grace_due(uint32 rows, uint32 pages, bool inserters_settled)
 {
-	return rows >= SIFT_L0_HEAPREF_FLUSH_ROWS / 2 || pages >= SIFT_L0_GRACE_PAGES || inserters_settled;
+	return rows >= sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS) / 2 || pages >= SIFT_L0_GRACE_PAGES || inserters_settled;
 }
 
 #ifndef SIFT_S49_STANDALONE

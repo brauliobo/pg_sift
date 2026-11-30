@@ -12,6 +12,16 @@
 #include "core/f1/store/store.h"
 #include "core/restrict.h"
 #include "core/memtrack.h"
+#include "core/spill_gate.h"
+
+#ifdef SIFT_TESTING
+void
+sift_test_bm25_spool_wait(void)
+{
+	if (!IsInParallelMode() && !IsParallelWorker())
+		SIFT_SPILL_GATE(SIFT_GATE_BM25_MERGE_SPILL);
+}
+#endif
 
 PGDLLEXPORT void sift_merge_worker(dsm_segment *seg, shm_toc *toc);
 

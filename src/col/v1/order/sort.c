@@ -9,6 +9,7 @@
  * take, once, where a tuplesort's runs take every row uncompressed and then again for each merge pass; and the ranges do not overlap in the first leaf, as the sorted rows do not.
  */
 #include "postgres.h"
+#include "core/spill_gate.h"
 
 #include <math.h>
 
@@ -406,6 +407,7 @@ sift_colsort_done(SiftColSorter *s)
 			sift_test_col_spill_rows += (int) s->ranges->rows[i];
 #endif
 		}
+		SIFT_SPILL_GATE(SIFT_GATE_COL_SORT_SPILL);
 		elog(DEBUG1, "sift_col merge: %llu rows in %d key ranges", (unsigned long long) s->rows, s->ranges->n);
 		return;
 	}
@@ -414,7 +416,10 @@ sift_colsort_done(SiftColSorter *s)
 	tuplesort_get_stats(s->ts, &stats);
 	sift_test_cut_sort_rows += s->rows;
 	if (stats.spaceType == SORT_SPACE_TYPE_DISK)
+	{
 		sift_test_cut_sort_disk_kb += stats.spaceUsed;
+		SIFT_SPILL_GATE(SIFT_GATE_COL_SORT_SPILL);
+	}
 #endif
 	elog(DEBUG1, "sift_col merge: %llu rows sorted", (unsigned long long) s->rows);
 }

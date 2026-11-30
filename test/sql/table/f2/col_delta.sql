@@ -176,13 +176,19 @@ SELECT chk('WAL per patched row stays under 600 bytes', pg_wal_lsn_diff(pg_curre
 UPDATE oh SET state = state + 1 WHERE id BETWEEN 1000 AND 1299;
 SELECT chk('rows agree at the end', same_rows(), true);
 
--- 10. one statement updates 10000 rows: the row locks it takes escalate to the table and its memory does not grow with the rows
+-- 10. the first UPDATE escalates its row locks to the table
+SET sift.test_limits = 'rowlock_escalate_at=64';
 CREATE TABLE big (id int PRIMARY KEY, v int) USING sift_table;
-INSERT INTO big SELECT i, 0 FROM generate_series(1, 10000) i;
+INSERT INTO big SELECT i, 0 FROM generate_series(1, 128) i;
+BEGIN;
 UPDATE big SET v = v + 1;
-SELECT chk('every row of a 10000 row UPDATE changed', (SELECT count(*) FROM big WHERE v = 1), 10000::bigint);
-UPDATE big SET v = v + 1 WHERE id <= 5000;
-SELECT chk('a second statement sees the first', (SELECT sum(v) FROM big), 15000::bigint);
+SELECT chk('every row of a 128 row UPDATE changed', (SELECT count(*) FROM big WHERE v = 1), 128::bigint);
+SELECT chk('the transaction holds the escalated lock', EXISTS (
+	SELECT 1 FROM pg_locks WHERE locktype = 'page' AND pid = pg_backend_pid() AND relation = 'big'::regclass
+	AND mode IN ('ExclusiveLock', 'AccessExclusiveLock')), true);
+COMMIT;
+UPDATE big SET v = v + 1 WHERE id <= 64;
+SELECT chk('a second statement sees the first', (SELECT sum(v) FROM big), 192::bigint);
 RESET search_path;
 DROP SCHEMA f2cd CASCADE;
 DROP EXTENSION pageinspect;

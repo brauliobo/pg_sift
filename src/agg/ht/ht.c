@@ -2,6 +2,7 @@
  * agg/ht/ht.c - the salted hash table of agg/ht/ht.h.
  */
 #include "core/host.h"
+#include "core/limits.h"
 
 #include "utils/lsyscache.h"
 
@@ -273,7 +274,9 @@ ht_arena_put(SiftSaltedHT *ht, const void *key, uint32 len, const void *tail, ui
 	const uint32 off = ht->arena_used;
 	const uint64 total = (uint64) len + tail_len;
 
-	if ((uint64) off + total > MaxAllocSize)
+	const uint64 limit = (uint64) sift_limit(max_wide_alloc_bytes, MaxAllocSize);
+
+	if ((uint64) off + total > limit)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the group keys of an aggregate are over 1 GB"),
 						errdetail("A table of wide keys holds its keys in one allocation."), errhint("Group by fewer or shorter key columns.")));
 	if (off + total > ht->arena_cap)
@@ -281,7 +284,7 @@ ht_arena_put(SiftSaltedHT *ht, const void *key, uint32 len, const void *tail, ui
 		uint32		cap = Max(ht->arena_cap, 4096);
 
 		while (cap < off + total)
-			cap = cap > MaxAllocSize / 2 ? MaxAllocSize : cap << 1;
+			cap = cap > limit / 2 ? limit : cap << 1;
 		ht->arena = ht->arena ? repalloc(ht->arena, cap) : MemoryContextAlloc(ht->cxt, cap);
 		ht->arena_cap = cap;
 	}

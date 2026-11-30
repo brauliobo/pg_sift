@@ -155,7 +155,7 @@ chunk_budget(const SiftAggParNode *pn, int nparticipants, uint32 radix_nparts)
 	double		bytes;
 
 	for (uint32 i = 0; i < pn->plan.nrefs; i++)
-		rows += (double) sift_par_ref(pn->plan.refs, pn->plan.ref_bytes, i)->ngranules * SIFT_GRANULE_ROWS;
+		rows += (double) sift_par_ref(pn->plan.refs, pn->plan.ref_bytes, i)->ngranules * sift_f2_granule_rows();
 	group_recs = nparticipants * groups * (1.0 - exp(-rows / nparticipants / groups));
 	if (count_distinct(spec) == 0)
 		bytes = group_recs * rec_size;

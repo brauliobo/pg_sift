@@ -310,7 +310,7 @@ group_compact_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVe
 		return false;
 	}
 	budget = g->budget == UINT64_MAX ? UINT64_MAX : g->budget - g->dist_budget;
-	if (!cmp_reserve(c, n, budget) || (c->strk >= 0 && !compact_str_fits(c, keyvec[set->kidx[c->strk]], g->sel, n, Min(budget, SIFT_SPILL_ARENA_MAX))))
+	if (!cmp_reserve(c, n, budget) || (c->strk >= 0 && !compact_str_fits(c, keyvec[set->kidx[c->strk]], g->sel, n, Min(budget, sift_spill_arena_limit()))))
 	{
 		compact_flush(g, set, true);
 		return false;
@@ -595,7 +595,7 @@ flush_group(void *arg, const uint64 *slot)
 static void
 compact_flush(SiftAggGroup *g, AggSet *set, bool spill)
 {
-	Flush		f = {set, spill && !set->cmp->has_gid, Min((g->budget - g->dist_budget) / 4, SIFT_SPILL_ARENA_MAX)};
+	Flush		f = {set, spill && !set->cmp->has_gid, Min((g->budget - g->dist_budget) / 4, sift_spill_arena_limit())};
 	MemoryContext old;
 
 	if (set->cmp == NULL)

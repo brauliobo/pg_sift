@@ -37,7 +37,7 @@
 #include "core/par/pool.h"
 #include "core/sift.h"
 
-#define GRANULE_ROWS	8192.0
+#define GRANULE_ROWS	((double) sift_f2_granule_rows())
 #define SIFT_DICT_MAX_VALUES	65536.0
 
 extern PGDLLIMPORT bool sift_agg_exact_float;

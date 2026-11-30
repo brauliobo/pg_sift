@@ -2,6 +2,7 @@
  * col/f2/l0/stage_flush.c - primitive 1: the rows and the deletes a transaction staged (col/f2/l0/stage.c) are written for the partitions they belong to.
  */
 #include "core/host.h"
+#include "col/granule/granule.h"
 
 #include "access/relation.h"
 #include "access/xact.h"
@@ -289,7 +290,7 @@ write_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi
 	sift_rowbuf_sort(p->rb, &st->spec);
 	sift_rowbuf_cluster(p->rb, &st->spec, tier);
 	r = sift_rowbuf_rows(p->rb, cols, &st->spec);
-	r.bulk_tail = st->bulk_rows > 0 && p->rb->n >= SIFT_BATCH_COLD_MIN_ROWS;
+	r.bulk_tail = st->bulk_rows > 0 && p->rb->n >= sift_f2_granule_rows();
 	d = sift_part_write_rows(rel, (uint32) p->part_id, sift_manifest_new_gen(rel, 1), level, tier, &r);
 	if (!sift_l0_lock_range(rel, p->part_id, p->key_lo, key_hi, &now))
 	{

@@ -6,26 +6,26 @@ busy
 f   
 (1 row)
 
-step s1big: BEGIN; UPDATE iso_le SET val = val + 1 WHERE id <= 34000;
+step s1big: BEGIN; UPDATE iso_le SET val = val + 1 WHERE id <= 80;
 step s2other: UPDATE iso_other SET val = val + 1 WHERE id = 1;
-step s2read: SELECT count(*) AS n, sum(val) AS s FROM iso_le WHERE id <= 34000;
-    n|s
------+-
-34000|0
+step s2read: SELECT count(*) AS n, sum(val) AS s FROM iso_le WHERE id <= 80;
+ n|s
+--+-
+80|0
 (1 row)
 
-step s2ks: BEGIN; SELECT id FROM iso_le WHERE id = 100 FOR KEY SHARE;
- id
----
-100
+step s2ks: BEGIN; SELECT id FROM iso_le WHERE id = 10 FOR KEY SHARE;
+id
+--
+10
 (1 row)
 
 step s2c: COMMIT;
 step s1c: COMMIT;
 step s2v: SELECT count(*) AS n, sum(val) AS s FROM iso_le;
-    n|    s
------+-----
-80000|34000
+  n| s
+---+--
+256|80
 (1 row)
 
 
@@ -35,19 +35,19 @@ busy
 f   
 (1 row)
 
-step s1big: BEGIN; UPDATE iso_le SET val = val + 1 WHERE id <= 34000;
-step s2nowait: SELECT id FROM iso_le WHERE id = 100 FOR UPDATE NOWAIT;
+step s1big: BEGIN; UPDATE iso_le SET val = val + 1 WHERE id <= 80;
+step s2nowait: SELECT id FROM iso_le WHERE id = 10 FOR UPDATE NOWAIT;
 ERROR:  could not obtain lock on row in relation "iso_le"
-step s2skip: SELECT id FROM iso_le WHERE id IN (100, 35000) ORDER BY id FOR UPDATE SKIP LOCKED;
+step s2skip: SELECT id FROM iso_le WHERE id IN (10, 90) ORDER BY id FOR UPDATE SKIP LOCKED;
 id
 --
 (0 rows)
 
 step s1r: ROLLBACK;
 step s2v: SELECT count(*) AS n, sum(val) AS s FROM iso_le;
-    n|s
------+-
-80000|0
+  n|s
+---+-
+256|0
 (1 row)
 
 
@@ -57,14 +57,14 @@ busy
 f   
 (1 row)
 
-step s1big: BEGIN; UPDATE iso_le SET val = val + 1 WHERE id <= 34000;
-step s2gone: UPDATE iso_le SET val = val + 10 WHERE id = 100 AND val = 0; <waiting ...>
+step s1big: BEGIN; UPDATE iso_le SET val = val + 1 WHERE id <= 80;
+step s2gone: UPDATE iso_le SET val = val + 10 WHERE id = 10 AND val = 0; <waiting ...>
 step s1c: COMMIT;
 step s2gone: <... completed>
 step s2v: SELECT count(*) AS n, sum(val) AS s FROM iso_le;
-    n|    s
------+-----
-80000|34000
+  n| s
+---+--
+256|80
 (1 row)
 
 
@@ -74,14 +74,14 @@ busy
 f   
 (1 row)
 
-step s1big: BEGIN; UPDATE iso_le SET val = val + 1 WHERE id <= 34000;
-step s2kept: UPDATE iso_le SET val = val + 10 WHERE id = 100 AND val >= 0; <waiting ...>
+step s1big: BEGIN; UPDATE iso_le SET val = val + 1 WHERE id <= 80;
+step s2kept: UPDATE iso_le SET val = val + 10 WHERE id = 10 AND val >= 0; <waiting ...>
 step s1c: COMMIT;
 step s2kept: <... completed>
 step s2v: SELECT count(*) AS n, sum(val) AS s FROM iso_le;
-    n|    s
------+-----
-80000|34010
+  n| s
+---+--
+256|90
 (1 row)
 
 
@@ -91,14 +91,14 @@ busy
 f   
 (1 row)
 
-step s1big: BEGIN; UPDATE iso_le SET val = val + 1 WHERE id <= 34000;
-step s2kept: UPDATE iso_le SET val = val + 10 WHERE id = 100 AND val >= 0; <waiting ...>
+step s1big: BEGIN; UPDATE iso_le SET val = val + 1 WHERE id <= 80;
+step s2kept: UPDATE iso_le SET val = val + 10 WHERE id = 10 AND val >= 0; <waiting ...>
 step s1r: ROLLBACK;
 step s2kept: <... completed>
 step s2v: SELECT count(*) AS n, sum(val) AS s FROM iso_le;
-    n| s
------+--
-80000|10
+  n| s
+---+--
+256|10
 (1 row)
 
 
@@ -108,21 +108,21 @@ busy
 f   
 (1 row)
 
-step s2rr: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) AS n FROM iso_le WHERE id = 100;
+step s2rr: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) AS n FROM iso_le WHERE id = 10;
 n
 -
 1
 (1 row)
 
-step s1big: BEGIN; UPDATE iso_le SET val = val + 1 WHERE id <= 34000;
+step s1big: BEGIN; UPDATE iso_le SET val = val + 1 WHERE id <= 80;
 step s1c: COMMIT;
-step s2rrw: UPDATE iso_le SET val = 0 WHERE id = 100;
+step s2rrw: UPDATE iso_le SET val = 0 WHERE id = 10;
 ERROR:  could not serialize access due to concurrent update
 step s2e: ROLLBACK;
 step s2v: SELECT count(*) AS n, sum(val) AS s FROM iso_le;
-    n|    s
------+-----
-80000|34000
+  n| s
+---+--
+256|80
 (1 row)
 
 
@@ -132,20 +132,20 @@ busy
 f   
 (1 row)
 
-step s2rr: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) AS n FROM iso_le WHERE id = 100;
+step s2rr: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) AS n FROM iso_le WHERE id = 10;
 n
 -
 1
 (1 row)
 
-step s1big: BEGIN; UPDATE iso_le SET val = val + 1 WHERE id <= 34000;
+step s1big: BEGIN; UPDATE iso_le SET val = val + 1 WHERE id <= 80;
 step s1c: COMMIT;
-step s2rru: UPDATE iso_le SET val = val + 1 WHERE id = 35000;
+step s2rru: UPDATE iso_le SET val = val + 1 WHERE id = 90;
 step s2e: ROLLBACK;
 step s2v: SELECT count(*) AS n, sum(val) AS s FROM iso_le;
-    n|    s
------+-----
-80000|34000
+  n| s
+---+--
+256|80
 (1 row)
 
 
@@ -155,18 +155,18 @@ busy
 f   
 (1 row)
 
-step s1a: BEGIN; UPDATE iso_le SET val = val + 1 WHERE id <= 18000;
-step s2a: BEGIN; UPDATE iso_le SET val = val + 1 WHERE id BETWEEN 36001 AND 54000;
-step s1b: UPDATE iso_le SET val = val + 1 WHERE id BETWEEN 18001 AND 34000; <waiting ...>
-step s2b: UPDATE iso_le SET val = val + 1 WHERE id BETWEEN 54001 AND 72000; <waiting ...>
+step s1a: BEGIN; UPDATE iso_le SET val = val + 1 WHERE id <= 40;
+step s2a: BEGIN; UPDATE iso_le SET val = val + 1 WHERE id BETWEEN 97 AND 136;
+step s1b: UPDATE iso_le SET val = val + 1 WHERE id BETWEEN 41 AND 80; <waiting ...>
+step s2b: UPDATE iso_le SET val = val + 1 WHERE id BETWEEN 137 AND 176; <waiting ...>
 step s1b: <... completed>
 step s2b: <... completed>
 ERROR:  deadlock detected
 step s1c: COMMIT;
 step s2e: ROLLBACK;
 step s2v: SELECT count(*) AS n, sum(val) AS s FROM iso_le;
-    n|    s
------+-----
-80000|34000
+  n| s
+---+--
+256|80
 (1 row)
 

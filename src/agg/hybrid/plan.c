@@ -456,7 +456,7 @@ estimate(HybridPlan *h, SiftHybridEst *e)
 	RelOptInfo *rel = h->rel;
 	const double key_scale = h->key_scale = h->key_set != NULL && !h->params ? key_set_scale(h->root, h->key_set, rel->tuples) : 1.0;
 	double		rows = Max(rel->tuples, 1.0),
-				granules = Max(1.0, ceil(rows / SIFT_GRANULE_ROWS)),
+				granules = Max(1.0, ceil(rows / sift_f2_granule_rows())),
 				sel_col = h->quals == NIL ? 1.0 : Min(1.0, clauselist_selectivity(h->root, h->quals, rel->relid, JOIN_INNER, NULL) * key_scale),
 				cold = 1.0 - Min(1.0, (double) effective_cache_size / Max((double) rel->pages, 1.0)),
 				sel_bm25 = clause_selectivity(h->root, (Node *) h->match_expr, rel->relid, JOIN_INNER, NULL),

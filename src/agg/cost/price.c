@@ -77,7 +77,7 @@ sift_agg_card_group_estimate(PlannerInfo *root, RelOptInfo *rel, const IndexOptI
 static double
 yao_share(double sel)
 {
-	return sel >= 1.0 ? 1.0 : -expm1(SIFT_GRANULE_ROWS * log1p(-sel));
+	return sel >= 1.0 ? 1.0 : -expm1(sift_f2_granule_rows() * log1p(-sel));
 }
 
 /* |correlation| of the column of a Var with the order of the rows of the table, from its statistics; 0 without them. The first key column of a sorted store is the order itself, whatever
@@ -374,7 +374,7 @@ double
 sift_agg_index_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, List *clauses)
 {
 	const SiftCardStatsView *view = index_view(ix);
-	const double granules = view != NULL ? (double) Max(view->total_granules, 1) : Max(1.0, ceil(Max(rel->tuples, 1.0) / SIFT_GRANULE_ROWS));
+	const double granules = view != NULL ? (double) Max(view->total_granules, 1) : Max(1.0, ceil(Max(rel->tuples, 1.0) / sift_f2_granule_rows()));
 	return f_prune(root, rel, ix, view, granules, sift_agg_lead_heap_att(ix), clauses);
 }
 
@@ -482,7 +482,7 @@ filter_bytes(const SiftCardStatsView *view, const Bitmapset *filter, const Bitma
 static double
 granule_new_share(double ndv)
 {
-	return ndv * -expm1(-SIFT_GRANULE_ROWS / Max(ndv, 1.0)) / SIFT_GRANULE_ROWS;
+	return ndv * -expm1(-sift_f2_granule_rows() / Max(ndv, 1.0)) / sift_f2_granule_rows();
 }
 
 /* the distinct values of the column att of the table of rel, from the statistics of PostgreSQL: every row's own without them */
@@ -637,7 +637,7 @@ scan_bytes(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, AttrNumbe
 {
 	b->view = index_view(ix);
 	b->table_rows = b->view != NULL ? (double) Max(b->view->total_live_rows, 1) : Max(rel->tuples, 1.0);
-	b->granules = b->view != NULL ? (double) Max(b->view->total_granules, 1) : Max(1.0, ceil(b->table_rows / SIFT_GRANULE_ROWS));
+	b->granules = b->view != NULL ? (double) Max(b->view->total_granules, 1) : Max(1.0, ceil(b->table_rows / sift_f2_granule_rows()));
 	b->io_col_row = b->view != NULL ? Min((double) b->view->total_bytes / (Max(ix->ncolumns, 1) * b->table_rows), SIFT_WORD_BYTES) : SIFT_WORD_BYTES;
 	b->pages = Max((double) (ix != NULL ? ix->pages : rel->pages), 1.0);
 	b->surv = Min(Max(rel->rows, 1.0), b->table_rows);
@@ -659,7 +659,7 @@ scan_inputs(const ScanBytes *b)
 	const double decoded = Min(b->table_rows, Max(b->f_prune * b->table_rows, b->surv));
 
 	return (SiftCostInputs) {
-		.g_eff = decoded / SIFT_GRANULE_ROWS,
+		.g_eff = decoded / sift_f2_granule_rows(),
 		.b_dec = decoded * b->filter_row + b->surv * b->measure_row,
 		.b_io = decoded * b->filter_io_row + b->surv * b->measure_io_row,
 		.n_groups = 1.0,
@@ -878,7 +878,7 @@ sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 	price.in.n_groups = Max(groups, 1.0);
 	price.in.qual_row = pg_qual_cost(root, ix, spec->vqual) + in_lists_cost(b.view, ix, true, spec->indexqual) +
 		arrays_intern_ops(root, rel, ix, bms_union(filter, measure), true) * cpu_operator_cost;
-	price.selectivity = Min(b.surv / (price.in.g_eff * SIFT_GRANULE_ROWS), 1.0);
+	price.selectivity = Min(b.surv / (price.in.g_eff * sift_f2_granule_rows()), 1.0);
 	price.in.qual_row += derive_row * price.selectivity + pg_qual_rows_cost(root, rel, ix, spec->vqual, price.selectivity);
 	price.open = open_cost(scan_parts(&b) - (rel->baserestrictinfo == NIL && spec->indexqual == NIL && spec->jsonqual == NIL && spec->ext == NULL));
 	price.granule_rows = b.table_rows / b.granules;
@@ -918,7 +918,7 @@ sift_agg_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, 
 	in = scan_inputs(&b);
 	in.qual_row = in_lists_cost(b.view, ix, false, rel->baserestrictinfo) + arrays_intern_ops(root, rel, ix, bms_union(filter, measure), false) * cpu_operator_cost;
 	*open = open_cost(scan_parts(&b) - 1.0);
-	sift_agg_choose_workers(&in, Min(b.surv / (in.g_eff * SIFT_GRANULE_ROWS), 1.0), false, false, *open, 0, &startup, total);
+	sift_agg_choose_workers(&in, Min(b.surv / (in.g_eff * sift_f2_granule_rows()), 1.0), false, false, *open, 0, &startup, total);
 }
 
 /*

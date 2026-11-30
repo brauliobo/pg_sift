@@ -3,6 +3,7 @@
  * run that fits maintenance_work_mem and one manifest commit for each page of parts; compaction merges the runs.
  */
 #include "postgres.h"
+#include "col/granule/granule.h"
 
 #include "access/htup_details.h"
 #include "access/tableam.h"
@@ -77,7 +78,7 @@ run_full(const BuildState *bs)
 {
 	const SiftRowBuf *rb = bs->rb;
 
-	return rb->mem_bytes >= bs->budget || (rb->n % SIFT_GRANULE_ROWS == 0 && (double) rb->mem_bytes * (rb->n + SIFT_GRANULE_ROWS) / rb->n > (double) bs->budget);
+	return rb->mem_bytes >= bs->budget || (rb->n % sift_f2_granule_rows() == 0 && (double) rb->mem_bytes * (rb->n + sift_f2_granule_rows()) / rb->n > (double) bs->budget);
 }
 
 static void

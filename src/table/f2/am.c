@@ -5,6 +5,7 @@
  * allocator) is written when the file is made, with the file's own locator; a table has no TOAST table, and its visibility map is indexed by the virtual block of a row (table/f2/vm/vm.h).
  */
 #include "postgres.h"
+#include "core/limits.h"
 
 #include "access/genam.h"
 #include "access/multixact.h"
@@ -561,7 +562,8 @@ sift_tbl_f2_index_validate_scan(Relation table_rel, Relation index_rel, struct I
 {
 	const uint64 nvblocks = sift_tbl_f2_nvblocks(table_rel);
 	const uint64 budget = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2), MaxAllocSize) / sizeof(int64);
-	const uint64 max_addrs = Max(Min(budget, nvblocks * SIFT_TBL_ROWS_PER_VBLOCK), SIFT_TBL_ROWS_PER_VBLOCK);
+	const uint64 cap = (uint64) sift_limit_or(cic_val_window_blocks, nvblocks);
+	const uint64 max_addrs = Max(Min(budget, Min(nvblocks, cap) * SIFT_TBL_ROWS_PER_VBLOCK), SIFT_TBL_ROWS_PER_VBLOCK);
 	const uint64 step = max_addrs / SIFT_TBL_ROWS_PER_VBLOCK;
 	int64	   *window = palloc(max_addrs * sizeof(int64));
 	TableScanDesc scan = sift_table_beginscan(table_rel, snapshot, 0, NULL);

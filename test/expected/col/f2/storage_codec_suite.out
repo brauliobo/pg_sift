@@ -19,14 +19,15 @@ BEGIN
 	EXECUTE format('SELECT coalesce(string_agg(r::text, '','' ORDER BY r::text), '''') FROM (%s) r', q) INTO via_heap;
 	RETURN CASE WHEN via_index = via_heap THEN 'same' ELSE 'DIFFERENT: ' || via_index || ' / ' || via_heap END;
 END $$;
-CREATE TABLE runs (id bigint, grp int, tag text);
-INSERT INTO runs SELECT i, i % 7, CASE WHEN i % 11 = 0 THEN NULL ELSE 'tag-' || (i % 500) END FROM generate_series(1, 400000) i;
+CREATE TABLE runs (id bigint, grp int, tag text, pad text);
+SET sift.test_limits = 'f2_granule_rows=512';
+INSERT INTO runs SELECT i, i % 7, CASE WHEN i % 11 = 0 THEN NULL ELSE 'tag-' || (i % 500) END, repeat(md5(i::text), 48) FROM generate_series(1, 25000) i;
 SET maintenance_work_mem = '1MB';
-SET sift.test_col_segment_kb = 256;
-CREATE INDEX runs_idx ON runs USING sift_col (id, grp, tag) WITH (key_order = 'id');
+CREATE INDEX runs_idx ON runs USING sift_col (id, grp, tag, pad) WITH (key_order = 'id');
+RESET sift.test_limits;
 RESET maintenance_work_mem;
 SELECT count(*) > 36 AS more_runs_than_one_page, count(DISTINCT part_gen) = count(*) AS one_gen_each, min(level) = 2 AND max(level) = 2 AS level_of_a_compaction,
-	   sum(nrows) = 400000 AS rows_add_up, sum(ndead) = 0 AS none_dead
+	   sum(nrows) = 25000 AS rows_add_up, sum(ndead) = 0 AS none_dead
 FROM sift._test_f2_parts('runs_idx', 1, NULL);
  more_runs_than_one_page | one_gen_each | level_of_a_compaction | rows_add_up | none_dead 
 -------------------------+--------------+-----------------------+-------------+-----------
@@ -34,12 +35,12 @@ FROM sift._test_f2_parts('runs_idx', 1, NULL);
 (1 row)
 
 SELECT regexp_replace(sift._test_f2_check_keys('runs_idx'), 'parts=\d+ granules=\d+', 'parts=N granules=N') AS keys;
-                 keys                 
---------------------------------------
- parts=N granules=N rows=400000 exact
+                keys                 
+-------------------------------------
+ parts=N granules=N rows=25000 exact
 (1 row)
 
-SELECT f2_same('SELECT id, grp, tag FROM runs WHERE id BETWEEN 399000 AND 399500') AS range_read,
+SELECT f2_same('SELECT id, grp, tag FROM runs WHERE id BETWEEN 24000 AND 24500') AS range_read,
 	   f2_same('SELECT grp, count(*), count(tag), count(DISTINCT tag) FROM runs GROUP BY grp') AS aggregate_read,
 	   f2_same('SELECT id FROM runs WHERE tag = ''tag-7'' AND id % 1000 = 7') AS filter_read;
  range_read | aggregate_read | filter_read 
@@ -58,7 +59,7 @@ RESET client_min_messages;
 CREATE SCHEMA s2;
 GRANT USAGE ON SCHEMA s2 TO PUBLIC;
 SET search_path = s2, public;
--- A micro-slab of one-row transactions: each row is a compact batch (a 16-byte header and the row as varints), and a slab that reaches 4,096 rows is sealed and flushed into a part.
+-- A micro-slab of one-row transactions: each row is a compact batch (a 16-byte header and the row as varints), and a slab that reaches 64 rows is sealed and flushed into a part.
 -- The flush reads every compact batch back, so a batch that is not whole ("ends inside a number") or a sealed chain that takes one more batch shows here as an error or as a wrong count.
 \set VERBOSITY terse
 SET client_min_messages = warning;
@@ -66,17 +67,24 @@ SET sift.test_create_format1 = off;
 CREATE TABLE slab_t (id bigint PRIMARY KEY, g int NOT NULL, v numeric(12,2) NOT NULL, s text, ts timestamptz NOT NULL, j jsonb);
 INSERT INTO slab_t SELECT g, g % 10, g / 4.0, 's' || g, TIMESTAMPTZ '2024-01-01' + g * interval '1 minute', jsonb_build_object('k', g % 3) FROM generate_series(1, 2000) g;
 CREATE INDEX slab_idx ON slab_t USING sift_col (id, g, v, s, ts, j) WITH (track_changes = 'auto');
+SET sift.test_limits = 'f2_granule_rows=512,l0_slab_flush_rows=64';
 CREATE SEQUENCE slab_seq START 100000;
 DO $$
 BEGIN
-	FOR i IN 1 .. 4300 LOOP
+	FOR i IN 1 .. 100 LOOP
 		INSERT INTO slab_t VALUES (nextval('slab_seq'), i % 10, i / 8.0, CASE WHEN i % 11 = 0 THEN NULL ELSE 'row ' || i END, now(), CASE WHEN i % 5 = 0 THEN NULL ELSE jsonb_build_object('k', i % 3, 'x', i) END);
 		COMMIT;
 	END LOOP;
 END $$;
+SELECT EXISTS (SELECT FROM sift.parts('slab_idx') WHERE level = 0 AND granules > 0) AS flushed;
+ flushed 
+---------
+ t
+(1 row)
+
 DO $$
 BEGIN
-	FOR i IN 1 .. 1500 LOOP
+	FOR i IN 1 .. 100 LOOP
 		UPDATE slab_t SET v = v + 1, s = 'upd ' || i WHERE id = i;
 		COMMIT;
 		IF i % 3 = 0 THEN

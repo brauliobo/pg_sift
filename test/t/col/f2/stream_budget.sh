@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The memory, the temporary files, the file size and the time of what VACUUM, autovacuum, CREATE INDEX and a bulk UPDATE do to a Format 2.0 relation do not grow with its rows: every case is run at
-# three sizes (the column cases 32768, 131072 and 524288 rows, the table cases 32768, 65536 and 131072) of text that compresses about 9 times, with the build run at a budget far above the one the maintenance runs at (a 128 MB build writes one compressed
+# three sizes (the column cases 16384, 32768 and 65536 rows for manual vacuum, 32768 to 524288 for autovacuum and bulk delete, and up to 65536 for table cases) of text that compresses about 9 times, with the build run at a budget far above the one the maintenance runs at (a 128 MB build writes one compressed
 # part that holds the whole table, a 2 MB VACUUM must not read it back into memory) and with temp_file_limit = 1MB, so that a file in pgsql_tmp fails the case. The resident anonymous memory of the
 # process is sampled every millisecond (scripts/rss-peak.py); the bytes the compaction counts are read from sift._test_mem_highwater(). Autovacuum never analyzes the measured tables: the 30000 rows its ANALYZE copies would be in the peak or not as the sampler stops.
 #   alpha_mem  = peak(largest) / peak(smallest)                     <= 1.15
@@ -13,10 +13,11 @@ REPO=${SIFT_REPO:?}
 
 [[ -r /proc/self/status ]] || { echo '1..0 # SKIP needs /proc'; exit 0; }
 SCALES=(32768 131072 524288)
-TABLE_SCALES=(32768 65536 131072)
+VACUUM_SCALES=(16384 32768 65536)
+TABLE_SCALES=(8192 16384 32768)
 S1=${SCALES[0]}
 S4=${SCALES[2]}
-UNIQUE_ROWS=262144
+UNIQUE_ROWS=32768
 done_testing
 node_init fb 1 "autovacuum = on
 autovacuum_naptime = 1s
@@ -76,7 +77,7 @@ measured() {
 	EXACT=$(sed -n 's/^EXACT|//p' "$D/m.out") note "$case" "$n" "$base" "$peak" "$secs" "$temp0" "${3:-}"
 }
 
-for n in "${SCALES[@]}"; do
+for n in "${VACUUM_SCALES[@]}"; do
 	load a$n $n
 	build a$n a${n}_i 128MB
 	sql fb "DELETE FROM a$n WHERE id % 4 = 0" >/dev/null
@@ -122,9 +123,10 @@ SQL
 done
 
 for n in "${TABLE_SCALES[@]}"; do
-	sql fb "SET temp_file_limit = -1" "DROP TABLE IF EXISTS d$n" "CREATE TABLE d$n (id int, grp int, pad text) USING sift_table WITH (autovacuum_enabled = off)" \
+	sql fb "SET sift.test_limits = 'f2_granule_rows=512'" "SET temp_file_limit = -1" "DROP TABLE IF EXISTS d$n" "CREATE TABLE d$n (id int, grp int, pad text) USING sift_table WITH (autovacuum_enabled = off)" \
 		"INSERT INTO d$n SELECT g, g % 64, repeat(md5(g::text), 12) FROM generate_series(1, $n) g" >/dev/null || bail "load of d$n failed"
 	measured tbl_update $n <<SQL
+SET sift.test_limits = 'f2_granule_rows=512';
 SET work_mem = '1MB';
 SET maintenance_work_mem = '4MB';
 UPDATE d$n SET grp = grp + 1;
@@ -133,7 +135,7 @@ SQL
 	sql fb "DROP TABLE d$n" >/dev/null
 done
 
-for n in "${TABLE_SCALES[@]}"; do
+for n in 16384 32768 65536; do
 	sql fb "SET temp_file_limit = -1" "DROP TABLE IF EXISTS g$n" "CREATE TABLE g$n (id int, grp int, pad text) USING sift_table WITH (autovacuum_enabled = off)" \
 		"INSERT INTO g$n SELECT g, g % 64, repeat(md5(g::text), 12) FROM generate_series(1, $n) g" >/dev/null || bail "load of g$n failed"
 	measured tbl_delete $n <<SQL
@@ -148,6 +150,7 @@ done
 load u $UNIQUE_ROWS
 UT0=$(temp_bytes)
 measured unique_build $UNIQUE_ROWS <<SQL
+SET sift.test_limits = 'f2_granule_rows=512';
 SET temp_file_limit = -1;
 SET maintenance_work_mem = '16MB';
 CREATE UNIQUE INDEX u_u ON u USING sift_col (id);

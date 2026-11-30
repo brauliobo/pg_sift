@@ -17,6 +17,7 @@
  * neither.
  */
 #include "postgres.h"
+#include "core/limits.h"
 
 #include <sys/statvfs.h>
 
@@ -62,6 +63,12 @@ ring_bytes(bool *capped)
 	{
 		Size		room = Max((Size) 4 << 20, (Size) sv.f_blocks * sv.f_frsize / 4);
 
+#ifdef SIFT_TESTING
+		const int64 cap = sift_limit(dict_shm_cap_kb, 4096);
+
+		if (cap < 4096)
+			room = (Size) cap * 1024;
+#endif
 		if (bytes > room)
 		{
 			bytes = room;

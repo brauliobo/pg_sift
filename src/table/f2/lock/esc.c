@@ -5,6 +5,7 @@
  * cycle of the deadlock detector. The entries are given back only once the coarse lock is held, and the caller reads the row on disk again then, as after any wait.
  */
 #include "postgres.h"
+#include "core/limits.h"
 
 #include "access/transam.h"
 #include "access/twophase.h"
@@ -779,7 +780,7 @@ sift_esc_should_escalate(const RelFileLocator *loc, uint64 part_id, LockTupleMod
 		return true;
 	if ((rl->esc_mode >= 0 && (int) mode > rl->esc_mode) || (pl->esc_mode >= 0 && (int) mode > pl->esc_mode))
 		return true;
-	return (pl->tier1_rows >= SIFT_ROWLOCK_ESCALATE_AT && pl->tier1_rows >= pl->retry_at) ||
+	return (pl->tier1_rows >= sift_limit(rowlock_escalate_at, SIFT_ROWLOCK_ESCALATE_AT) && pl->tier1_rows >= pl->retry_at) ||
 		(rl->tier1_rows >= rel_row_cap() && rl->tier1_rows >= rl->retry_at);
 }
 

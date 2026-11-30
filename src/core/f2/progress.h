@@ -30,7 +30,6 @@
 #define SIFT_F2_PHASE_TRACK		14	/* installing change tracking */
 
 /* The counters of the rows are written when a granule of them has been read */
-#define SIFT_F2_PROGRESS_GRANULE_ROWS	8192
 
 /* The name of a subphase for ambuildphasename (NULL for none) */
 extern char *sift_f2_ambuildphasename(int64 phase);
@@ -57,7 +56,7 @@ extern void sift_f2_progress_rows_flush(SiftF2RowTicker *t);
 static inline void
 sift_f2_progress_row(SiftF2RowTicker *t)
 {
-	if (++t->pending >= SIFT_F2_PROGRESS_GRANULE_ROWS)
+	if (++t->pending >= sift_f2_granule_rows())
 		sift_f2_progress_rows_flush(t);
 }
 

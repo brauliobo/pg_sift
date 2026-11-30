@@ -2,6 +2,7 @@
  * l0_shard_dir.c - the sharded active L0 slab (l0_shard_dir.h).
  */
 #include "col/f2/l0/shard_dir.h"
+#include "core/limits.h"
 #include "core/f2/meta.h"
 #include "core/xid_cache.h"
 
@@ -529,7 +530,7 @@ note_flush(const SiftL0ShardDirData *d, SiftL0ShardShm *shm)
 		pages += d->slab_pages[s];
 	}
 	want = pages >= 2 * SIFT_L0_SLAB_MAX_PAGES ? SIFT_L0_FLUSH_NOW :
-		(rows >= 2 * SIFT_L0_SLAB_FLUSH_ROWS || pages >= SIFT_L0_SLAB_MAX_PAGES) ? SIFT_L0_FLUSH_ASYNC : SIFT_L0_FLUSH_NONE;
+		(rows >= 2 * sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS) || pages >= SIFT_L0_SLAB_MAX_PAGES) ? SIFT_L0_FLUSH_ASYNC : SIFT_L0_FLUSH_NONE;
 	cur = pg_atomic_read_u32(&shm->flush_wanted);
 	while (want > cur && !pg_atomic_compare_exchange_u32(&shm->flush_wanted, &cur, want))
 		;

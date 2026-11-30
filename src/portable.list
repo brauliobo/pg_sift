@@ -89,6 +89,7 @@ core/cmp.h
 core/format_ux.h
 core/hash.h
 core/i64set.h
+core/granule_rows.h
 core/limits.h
 core/cachebudget.h
 core/memtrack.h
@@ -135,6 +136,7 @@ bm25/segment/segment.h
 bm25/segment/int.h
 core/range.h
 core/span.h
+core/spill_gate.h
 core/spool.h
 core/f1/store/store.h
 core/store/relocate.h

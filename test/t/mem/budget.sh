@@ -64,12 +64,12 @@ wide_peak() { sql mb "SET work_mem = '$1'" "SET sift.agg_force = on" "SELECT cou
 wk_peaks() { for q in "SELECT k, count(*) FROM wk GROUP BY 1" "SELECT k, sum(v) FROM wk GROUP BY 1" "SELECT k, s, count(*) FROM wk GROUP BY 1, 2"; do wide_peak 8MB "$q"; done; }
 check "groups of 1 kB keys that leave the compact table hold under 2.5 times work_mem at 8MB (29 MB while its flush counted groups, not bytes)" \
 	test "$(wk_peaks | sort -n | tail -1)" -lt 20971520
-sql mb "SET sift.test_create_format1 = off" "CREATE TABLE wh AS SELECT g AS id, repeat(md5(g::text), 19200) AS k, g % 3 AS s FROM generate_series(1, 2048) g" \
-	"CREATE INDEX wh_col ON wh USING sift_col (id, k, s)" "VACUUM (FREEZE, ANALYZE) wh" >/dev/null || bail "600 kB key table failed"
+sql mb "SET sift.test_create_format1 = off" "SET sift.test_limits = 'f2_granule_rows=8'" "CREATE TABLE wh AS SELECT g AS id, repeat(md5(g::text), 6000) AS k, g % 3 AS s FROM generate_series(1, 32) g" \
+	"CREATE INDEX wh_col ON wh USING sift_col (id, k, s)" "VACUUM (FREEZE, ANALYZE) wh" >/dev/null || bail "wide key table failed"
 wh_counts() { for q in "SELECT k, count(*) FROM wh GROUP BY 1" "SELECT k, count(DISTINCT s) FROM wh GROUP BY 1" "SELECT k, s, count(*) FROM wh GROUP BY 1, 2"; do
-	sql mb "SET work_mem = '4GB'" "SET sift.agg_force = on" "SELECT count(x) FROM ($q) x" 2>&1 | tail -1; done | sort -u; }
-check "2,048 distinct 600 kB keys of a Format 2 index at work_mem 4GB group without an allocation past 1 GB (the compact strings and the key batch doubled into one)" \
-	test "$(wh_counts)" == "2048"
+	sql mb "SET work_mem = '4GB'" "SET sift.test_limits = 'max_wide_alloc_bytes=4194304'" "SET sift.agg_force = on" "SELECT count(x) FROM ($q) x" 2>&1 | tail -1; done | sort -u; }
+check "32 distinct 192 kB keys group across the 4 MB wide-allocation cap" \
+	test "$(wh_counts)" == "32"
 sql mb "DO \$\$ DECLARE n int; BEGIN FOREACH n IN ARRAY ARRAY[64, 256] LOOP
 	EXECUTE format('CREATE TABLE q%s (id int, g int, d date NOT NULL) PARTITION BY RANGE (d)', n);
 	FOR i IN 0..n - 1 LOOP EXECUTE format('CREATE TABLE q%s_%s PARTITION OF q%s FOR VALUES FROM (%L) TO (%L)', n, i, n, DATE '2000-01-01' + i, DATE '2000-01-02' + i); END LOOP;

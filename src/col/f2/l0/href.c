@@ -2,6 +2,7 @@
  * col/f2/l0/href.c - the heap-reference L0 slab (col/f2/l0/href.h).
  */
 #include "core/host.h"
+#include "core/limits.h"
 
 #include "col/f2/l0/href.h"
 #include "col/f2/l0/shard_dir.h"
@@ -456,7 +457,7 @@ chain_takes(Relation rel, uint64 part_id, BlockNumber tail, uint32 n)
 	Buffer		buf = sift_blk_read(rel, tail, BUFFER_LOCK_SHARE);
 	const SiftL0SlabPageData *sl = (const SiftL0SlabPageData *) SiftPageGetData(BufferGetPage(buf));
 	bool		ok = (sl->flags & (SIFT_L0_SLAB_HEAPREF | SIFT_L0_SLAB_SEALED)) == SIFT_L0_SLAB_HEAPREF &&
-		sl->chain_rows < SIFT_L0_HEAPREF_FLUSH_ROWS && sl->chain_pages < SIFT_L0_HEAPREF_MAX_PAGES && sl->chain_rows + n <= SIFT_L0_HEAPREF_MAX_PAGES * SIFT_L0_HEAPREF_CAP;
+		sl->chain_rows < sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS) && sl->chain_pages < SIFT_L0_HEAPREF_MAX_PAGES && sl->chain_rows + n <= SIFT_L0_HEAPREF_MAX_PAGES * SIFT_L0_HEAPREF_CAP;
 
 	sift_page_expect(rel, BufferGetPage(buf), tail, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
 	UnlockReleaseBuffer(buf);
@@ -472,7 +473,7 @@ seal_if_full(Relation rel, uint64 part_id, BlockNumber tail)
 	SiftXlog	x;
 
 	sift_page_expect(rel, BufferGetPage(buf), tail, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
-	if (sl->chain_rows < SIFT_L0_HEAPREF_FLUSH_ROWS && sl->chain_pages < SIFT_L0_HEAPREF_MAX_PAGES)
+	if (sl->chain_rows < sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS) && sl->chain_pages < SIFT_L0_HEAPREF_MAX_PAGES)
 	{
 		UnlockReleaseBuffer(buf);
 		return;

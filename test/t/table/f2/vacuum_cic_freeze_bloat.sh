@@ -16,14 +16,15 @@ sift.async_maintenance = off
 shared_buffers = 64MB
 max_wal_size = 1GB
 max_parallel_workers_per_gather = 0
-${SIFT_TESTING:+sift.test_create_format1 = off}"
+${SIFT_TESTING:+sift.test_create_format1 = off
+sift.test_limits = 'f2_granule_rows=256,cic_val_window_blocks=8'}"
 node_start vc || bail "start failed"
 sql vc "CREATE EXTENSION pg_sift" >/dev/null || bail "extension failed"
 D=$(dir vc)
 relfrozen() { sql vc "SELECT relfrozenxid::text::bigint FROM pg_class WHERE relname = '$1'"; }
 xid_of() { sed -n 's/^xid //p' "$D/$1.out" | tail -n 1; }
 
-# ---- cic: windows of 225 virtual blocks (the memory floor of the validation) over a table of 690, one window ahead of the rows of the insert that races the build
+# ---- cic: windows of eight virtual blocks across a table that spans at least three, one window ahead of the rows of the insert that races the build
 cic_race() {
 	local ddl=$1 name=$2 stmt=$3 pid
 	sess_open vc ga
@@ -47,16 +48,16 @@ via_index() {
 	sql vc "SET sift.enable_agg = off" "SET enable_seqscan = off" "SET enable_bitmapscan = off" "SET enable_indexonlyscan = off" "SELECT count(*) FROM cic WHERE v >= 0" | tail -n 1
 }
 
-sql vc "CREATE TABLE cic (id int, v int) USING sift_table" "INSERT INTO cic SELECT g, g FROM generate_series(1, 200000) g" >/dev/null || bail "cic load failed"
+sql vc "CREATE TABLE cic (id int, v int) USING sift_table" "INSERT INTO cic SELECT g, g FROM generate_series(1, 8000) g" >/dev/null || bail "cic load failed"
 vblocks=$(sql vc "SELECT max((ctid::text::point)[0])::int FROM cic")
-check "cic: the table spans at least three windows ($vblocks virtual blocks)" test "$vblocks" -ge 675
-cic_race "CREATE INDEX CONCURRENTLY cic_i ON cic (v)" cic_i "INSERT INTO cic SELECT 200000 + g, 200000 + g FROM generate_series(1, 3000) g"
+check "cic: the table spans at least three windows ($vblocks virtual blocks)" test "$vblocks" -ge 24
+cic_race "CREATE INDEX CONCURRENTLY cic_i ON cic (v)" cic_i "INSERT INTO cic SELECT 8000 + g, 8000 + g FROM generate_series(1, 300) g"
 out="rc $CIC_RC: $(<"$D/b.out")"
 check "cic: the build ends well" test "$CIC_RC" -eq 0
 out="plan: $(sql vc "SET sift.enable_agg = off" "SET enable_seqscan = off" "SET enable_bitmapscan = off" "SET enable_indexonlyscan = off" "EXPLAIN (COSTS OFF) SELECT count(*) FROM cic WHERE v >= 0")"
 check "cic: a scan reads the new index" grep -q cic_i <<<"$out"
 out="index $(via_index) of $(sql vc "SELECT count(*) FROM cic")"
-check "cic: the index holds the rows a concurrent insert added past the first window" test "$(via_index)" -eq 203000
+check "cic: the index holds the rows a concurrent insert added past the first window" test "$(via_index)" -eq 8300
 cic_race "CREATE UNIQUE INDEX CONCURRENTLY cic_u ON cic (id)" cic_u "INSERT INTO cic VALUES (5, 5)"
 out="rc $CIC_RC: $(<"$D/b.out")"
 refused() { [[ $CIC_RC -ne 0 ]] && grep -q 'duplicate key value violates unique constraint "cic_u"' "$D/b.out"; }
@@ -94,7 +95,7 @@ check "freeze: relfrozenxid advances past a frozen part with a delete not settle
 check "freeze: relfrozenxid does not pass the oldest open transaction" test "$after" -le "$xb"
 
 # ---- analyze
-sql vc "CREATE TABLE an (id int, v int) USING sift_table" "INSERT INTO an SELECT g, g FROM generate_series(1, 100000) g" \
+sql vc "CREATE TABLE an (id int, v int) USING sift_table" "INSERT INTO an SELECT g, g FROM generate_series(1, 12000) g" \
 	"DELETE FROM an WHERE id % 7 = 0" "UPDATE an SET v = v + 1 WHERE id % 11 = 0" "SELECT pg_stat_force_next_flush()" "ANALYZE an" "SELECT pg_stat_force_next_flush()" >/dev/null || bail "an failed"
 dead=$(sql vc "SELECT n_dead_tup FROM pg_stat_user_tables WHERE relname = 'an'")
 out="n_dead_tup $dead"
@@ -106,13 +107,13 @@ sql vc "ANALYZE ma, mb, mc" >/dev/null
 out=$(sql vc "SELECT relname || ' ' || reltuples FROM pg_class WHERE relname IN ('ma', 'mb', 'mc') ORDER BY 1")
 check "analyze: every table of one ANALYZE is sampled from its first granule" test "$(tr '\n' ',' <<<"$out")" = "ma 1000,mb 1000,mc 1000,"
 
-sql vc "CREATE TABLE bz (a int, b int, pad text) USING sift_table" "INSERT INTO bz SELECT g % 3, 7, 'x' FROM generate_series(1, 1000000) g" "VACUUM bz" "ANALYZE bz" >/dev/null || bail "bz failed"
+sql vc "CREATE TABLE bz (a int, b int, pad text) USING sift_table" "INSERT INTO bz SELECT g % 3, 7, 'x' FROM generate_series(1, 32000) g" "VACUUM bz" "ANALYZE bz" >/dev/null || bail "bz failed"
 granules=$(sql vc "SELECT sum(granules) FROM sift.parts('bz')")
 blocks=$(sql vc "SELECT pg_relation_size('bz') / 8192")
 est=$(sql vc "SELECT reltuples::bigint FROM pg_class WHERE relname = 'bz'")
-out="granules $granules blocks $blocks reltuples $est of 1000000"
+out="granules $granules blocks $blocks reltuples $est of 32000"
 check "analyze: the table has more granules than blocks" test "$granules" -gt "$blocks"
-check "analyze: reltuples is within 15% of the rows when the granules outnumber the blocks" test "$est" -ge 850000 -a "$est" -le 1150000
+check "analyze: reltuples is within 15% of the rows when the granules outnumber the blocks" test "$est" -ge 27200 -a "$est" -le 36800
 
 # ---- horizon: the VACUUM holds the vacuum-read lock of the manifest while it reads it
 cat >"$D/watch.sql" <<'SQL'

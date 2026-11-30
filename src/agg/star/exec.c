@@ -3,6 +3,7 @@
  */
 /* check-memory: allow-allocs every array here follows the rows of one small relation, which sift_star_dim_add stops at the budget of its shape and at one allocation */
 #include "core/host.h"
+#include "core/limits.h"
 
 #include <math.h>
 
@@ -110,7 +111,7 @@ sift_star_dense_est(const SiftStarShape *sh, double nrows, double span, double s
 	const double cap = Max(span * 1.5, 64.0);
 	const double dense = (double) sift_star_dense_bytes(sh, (uint64) cap, 0) + (str_bytes > 0 ? exp2(ceil(log2(Max(nrows * str_bytes, 1024.0)))) : 0);
 
-	return sift_star_dense_shape(sh) && cap <= PG_UINT32_MAX / 2 && dense <= (double) Min(sh->budget, MaxAllocSize) ? dense : -1;
+	return sift_star_dense_shape(sh) && cap <= sift_limit_or(lookup_dense_max, PG_UINT32_MAX / 2) && dense <= (double) Min(sh->budget, MaxAllocSize) ? dense : -1;
 }
 
 static void

@@ -31,6 +31,7 @@
 #include "col/keystore/keystore.h"
 #include "core/wide_datum.h"
 #include "core/limits.h"
+#include "core/f2/fsm/fsm.h"
 #include "core/maint/sched.h"
 #include "core/sift.h"
 #include "table/f2/gcache.h"
@@ -111,6 +112,13 @@ limits_check(char **newval, void **extra, GucSource source)
 		{
 			GUC_check_errmsg("invalid value \"%s\" for limit \"%s\"", eq + 1, item);
 			GUC_check_errhint("A value is a number from 0 to the default, " INT64_FORMAT ".", sift_limit_default[i]);
+			goto bad;
+		}
+		if (v == 0 && (i == SIFT_LIM_f2_granule_rows || i == SIFT_LIM_cic_val_window_blocks ||
+					   i == SIFT_LIM_fsm_root_slabs || i == SIFT_LIM_fsm_chain_slabs ||
+					   i == SIFT_LIM_tbl_wbuf_min_kb || i == SIFT_LIM_max_wide_alloc_bytes))
+		{
+			GUC_check_errmsg("limit \"%s\" must be positive", item);
 			goto bad;
 		}
 		ov[i] = v;
