@@ -66,16 +66,36 @@ check_range(Relation rel, const SiftPart *part, uint64 off, uint64 len)
 						 (unsigned long long) limit);
 }
 
-/* The bytes of one page of the stream */
+static const char *
+read_page(Relation rel, const SiftPart *part, BlockNumber block, Buffer *buf)
+{
+	SiftPartReadPage *saved = part->read_page;
+	const char *data;
+
+	*buf = InvalidBuffer;
+	if (saved != NULL && saved->part == part && saved->block == block)
+		return saved->data;
+	*buf = sift_blk_read(rel, block, BUFFER_LOCK_SHARE);
+	sift_page_expect(rel, BufferGetPage(*buf), block, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id);
+	data = SiftPageGetData(BufferGetPage(*buf));
+	if (saved != NULL)
+	{
+		saved->part = part;
+		saved->block = block;
+		memcpy(saved->data, data, SIFT_PAGE_PAYLOAD);
+	}
+	return data;
+}
+
 static void
 read_in_page(Relation rel, const SiftPart *part, uint64 page, uint64 in_page, uint64 n, char *out)
 {
-	BlockNumber blk = sift_part_page_block(part, page);
-	Buffer		buf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
+	Buffer		buf;
+	const char *data = read_page(rel, part, sift_part_page_block(part, page), &buf);
 
-	sift_page_expect(rel, BufferGetPage(buf), blk, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id);
-	memcpy(out, SiftPageGetData(BufferGetPage(buf)) + in_page, n);
-	UnlockReleaseBuffer(buf);
+	memcpy(out, data + in_page, n);
+	if (BufferIsValid(buf))
+		UnlockReleaseBuffer(buf);
 }
 
 void
@@ -180,12 +200,13 @@ sift_part_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *r
 	}
 	if (nreqs == 1)
 	{
-		Buffer		buf = sift_blk_read(rel, reqs[0].blkno, BUFFER_LOCK_SHARE);
+		Buffer		buf;
+		const char *data = read_page(rel, part, reqs[0].blkno, &buf);
 
-		sift_page_expect(rel, BufferGetPage(buf), reqs[0].blkno, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id);
 		for (uint32 s = 0; s < nslices; s++)
-			memcpy(dst_base + slices[s].dst_off, SiftPageGetData(BufferGetPage(buf)) + slices[s].page_off, slices[s].len);
-		UnlockReleaseBuffer(buf);
+			memcpy(dst_base + slices[s].dst_off, data + slices[s].page_off, slices[s].len);
+		if (BufferIsValid(buf))
+			UnlockReleaseBuffer(buf);
 	}
 	else if (nreqs > 1)
 		sift_ios_exec_slices(rel, reqs, nreqs, slices, dst_base, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id, mode);

@@ -760,6 +760,7 @@ static struct SiftF2ScopeRowSet *
 gone_rows(SiftF2ScopeParts *p, const struct GoneGranule *gran, uint32 ngran, uint32 total)
 {
 	struct SiftF2ScopeRowSet *a = rowset_new(p, false);
+	SiftPartReadPage *page = ngran > 0 ? palloc0(sizeof(*page)) : NULL;
 
 	rowset_room(a, total);
 	for (uint32 k = 0; k < ngran; k++)
@@ -769,6 +770,7 @@ gone_rows(SiftF2ScopeParts *p, const struct GoneGranule *gran, uint32 ngran, uin
 
 		MemoryContextReset(p->gcx);
 		old = MemoryContextSwitchTo(p->gcx);
+		sift_f2s_slot_part(p, gran[k].s)->read_page = page;
 		sift_f2s_decode_rows(p, gran[k].s, gran[k].g, gran[k].rows, gran[k].n, false, &r);
 		MemoryContextSwitchTo(old);
 		rowset_room(a, gran[k].n);

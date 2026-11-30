@@ -175,6 +175,13 @@ StaticAssertDecl(sizeof(SiftPackedSlot) == 16, "SiftPackedSlot must be 16 bytes"
 StaticAssertDecl(offsetof(SiftPackedPageData, crc32c) == SIFT_PAGE_CRC_OFF, "SiftPackedPageData.crc32c must sit at SIFT_PAGE_CRC_OFF");
 StaticAssertDecl(sizeof(SiftPackedPageData) == 272, "SiftPackedPageData must be 272 bytes");
 
+typedef struct SiftPartReadPage
+{
+	const struct SiftPart *part;
+	BlockNumber block;
+	char		data[BLCKSZ];
+} SiftPartReadPage;
+
 /* An opened part: the header, the table of sections, the extents (inline and indirect) and where each page of the stream starts */
 typedef struct SiftPart
 {
@@ -194,6 +201,7 @@ typedef struct SiftPart
 	bool		dicts_read;
 	void	   *key_marks;		/* SEC_KEY_MARKS opened (col/f2/marks.c), once key_marks_read; NULL: the part has none */
 	bool		key_marks_read;
+	SiftPartReadPage *read_page;
 	SiftIoMode	io_mode;		/* how the reads that span pages are streamed: SIFT_IOS_FULL_SEQ unless the opener (a compaction) says otherwise */
 } SiftPart;
 
